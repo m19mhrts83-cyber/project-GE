@@ -89,7 +89,7 @@ export const ROI_ASSETS: RoiAsset[] = [
     status: "owned",
     bought: "2025-12-25",
     bodyPrice: 46_000_000,
-    acquireCost: 1_132_000,
+    acquireCost: 2_711_790,
     acquireCostComplete: false,
     acquireCostNote:
       "",
