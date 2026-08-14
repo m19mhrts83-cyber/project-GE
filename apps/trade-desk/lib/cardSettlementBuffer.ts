@@ -77,7 +77,7 @@ export type TransferRail = {
 export const DEFAULT_TRANSFER_RAILS: TransferRail[] = [
   {
     id: "sbi_main_smbc",
-    label: "住信SBI本→SMBC刈谷",
+    label: "第一生命NEOBANK本（普通）→SMBC刈谷",
     amount_jpy: 0
     from_account_id: "sbi_net_main",
     to_account_id: "smbc_kariya",
@@ -93,7 +93,7 @@ export const DEFAULT_TRANSFER_RAILS: TransferRail[] = [
   },
   {
     id: "sbi_sub_smbc",
-    label: "住信SBI副→SMBC刈谷",
+    label: "第一生命NEOBANK副→SMBC刈谷",
     amount_jpy: 0
     from_account_id: "sbi_net_sub",
     to_account_id: "smbc_kariya",
@@ -206,7 +206,7 @@ export const CARD_SETTLEMENT_DOC =
 export const FREE_RAILS: FreeRail[] = [
   {
     id: "sbi_smbc",
-    title: "住信SBI ↔ 三井住友の無料振込枠",
+    title: "第一生命NEOBANK ↔ 三井住友の無料振込枠",
     use: "月内寄せの本線。SBI余剰 → Olive（SMBC）",
     caution: "無料回数・時間帯を超えず有料化しない",
   },
