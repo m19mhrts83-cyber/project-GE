@@ -55,6 +55,7 @@ DEST_BANK = "0009"
 
 RAILS: dict[str, dict[str, Any]] = {
     "sbi_main_smbc": {
+        # 8/20給与確認後寄せ（PayPayカード（非公開）＋バッファ（非公開）を本に残す）
         "amount_jpy": 0
         "keep_floor_jpy": 0
         "from_account_id": "sbi_net_main",
@@ -67,7 +68,10 @@ RAILS: dict[str, dict[str, Any]] = {
         "from_account_id": "sbi_net_sub",
         "label": "第一生命NEOBANK副→SMBC刈谷",
         "account_hint_env": "SBI_NET_SUB_ACCOUNT",
-        "note": "副がハイブリッドの場合、他行送金前に普通へ戻してから送ることがある",
+        "note": (
+            "副がハイブリッドの場合、他行送金前に普通へ戻してから送ることがある。"
+            " 8/20計画では原則「副→本の内部振替」を先に行い、本からSMBCへ送る"
+        ),
     },
 }
 
