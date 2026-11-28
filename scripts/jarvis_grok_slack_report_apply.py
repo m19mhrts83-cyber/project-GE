@@ -44,6 +44,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from jarvis_bucho_bridge_lib import folder, list_queue_files  # noqa: E402
+import hawk_slack_lib as hawk  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
@@ -316,6 +317,30 @@ def archive_path(path: Path) -> Path:
 
 
 def post_slack(channel: str, text: str, *, dry_run: bool) -> dict[str, Any]:
+    """ホーク名義（chat.postMessage）と Webhook の振り分け。
+
+    - 並走（HAWK_SLACK_PARALLEL=1・既定）: 両方出す。どちらかが成功すれば ok。
+    - 並走オフ: ホーク名義が成功したら Webhook は出さない。
+    - トークン無し・失敗: 今の Webhook にそのまま戻る（ログ1行）。
+    """
+    hawk_res: dict[str, Any] | None = None
+    if channel in hawk.CHANNEL_NAMES:
+        hawk_res = hawk.post_as_hawk(channel, text, dry_run=dry_run)
+        if dry_run:
+            hawk.log(f"dry-run: #{hawk.CHANNEL_NAMES[channel]} へ Webhook(Grok via Jarvis) でも出す予定"
+                     if (hawk.parallel_mode() or not hawk_res.get("ok")) else "dry-run: Webhookは出さない（並走オフ）")
+        elif hawk_res.get("ok") and not hawk.parallel_mode():
+            return {**hawk_res, "hawk": hawk_res, "webhook": None}
+    web = _post_webhook(channel, text, dry_run=dry_run)
+    if hawk_res is None or hawk_res.get("dry_run") and not hawk_res.get("ok"):
+        return web
+    if dry_run:
+        return {**web, "hawk": hawk_res}
+    web_ok = bool(web.get("ok"))
+    return {**web, "ok": web_ok or bool(hawk_res.get("ok")), "hawk": hawk_res, "webhook": web}
+
+
+def _post_webhook(channel: str, text: str, *, dry_run: bool) -> dict[str, Any]:
     if dry_run:
         return {"ok": True, "dry_run": True, "channel": channel, "chars": len(text)}
     if not POST.is_file():
