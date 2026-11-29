@@ -10,6 +10,8 @@ on:
       - "scripts/**"
       - "line_unofficial_poc/**"
       - "launchd/openchat_md_db_sync_runner.sh"
+      - "launchd/westudy_gdrive_archive_runner.sh"
+      - "config/op/westudy.env"
       - ".github/workflows/pr-checks.yml"
   workflow_dispatch:
 

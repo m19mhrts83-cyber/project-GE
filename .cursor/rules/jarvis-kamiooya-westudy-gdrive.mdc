@@ -54,6 +54,8 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 ~/git-repos/launchd/westudy_gdrive_archive_runner.sh
 ```
 
+WeStudy の ID・パスワード（2026-11-29〜）: 1Password「エージェント」保管庫のログイン項目 `westudy.co.jp`（場所は `config/op/westudy.env`）。読めなければ従来の `.env`。認証だけの確認は runner に `--check-auth`。
+
 無効化: `.env.jarvis_private` に `JARVIS_WESTUDY_GDRIVE_WEEKLY_DISABLE=1`  
 ログ: `~/Library/Logs/jarvis_westudy_gdrive/`  
 state: `~/git-repos/.jarvis_state/westudy_gdrive_weekly.json`

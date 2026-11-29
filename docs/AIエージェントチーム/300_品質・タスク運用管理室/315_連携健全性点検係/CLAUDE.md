@@ -88,6 +88,7 @@ WeStudy／GitHub Actions の失敗、LINE オープンチャット取込、**Gma
 - スクリプト: `scripts/jarvis_ops_health_315.py` / `jarvis_westudy_weekly_check.py` / `jarvis_gmail_token_health.py` / `jarvis_openchat_recover_worker.py`
 - launchd: `launchd/install_ops_health_315_launchd.sh`（Sun 21:45）
 - ルール: `jarvis-openchat-thread-health.mdc` / `jarvis-westudy-weekly-watch.mdc`
+- WeStudy Drive 添付アーカイブ（Mac・日曜 08:00）の認証（2026-11-29〜）: 1Password「エージェント」保管庫の `westudy.co.jp` → 無ければ従来の `.env`。失敗したら `launchd/westudy_gdrive_archive_runner.sh --check-auth` と `~/Library/Logs/jarvis_westudy_gdrive/` で、どこが読めないかを見る
 - Gmail: `docs/GCP_OAuth本番移行_Jarvis_20260826.md` / `reauth_estate_gmail_send.py`
 - コマンド正本: `docs/運用コマンド一覧.md`
 - ログ: このフォルダ `logs/` ／ `~/Library/Logs/jarvis_ops_health_315/`
