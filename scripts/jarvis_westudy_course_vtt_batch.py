@@ -30,6 +30,7 @@ REPO = Path(__file__).resolve().parents[1]
 QA_SCRIPTS = REPO / "215_kamiooya/C1_cursor/1c_神・大家さん倶楽部_AI推進/神・大家さん倶楽部情報Q&Aチャットボット/scripts"
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(QA_SCRIPTS))
+from jarvis_cloud_file import read_text_retry  # noqa: E402
 
 ONEDRIVE_215 = Path.home() / "Library/CloudStorage/OneDrive-個人用/215_神・大家さん倶楽部"
 TRANSCRIPT_REL = "C1_cursor/1c_神・大家さん倶楽部_AI推進/講座_文字起こし"
@@ -119,7 +120,7 @@ def run_course(client, course: str, *, skip: set[str], headless: bool, force: bo
         for i, L in enumerate(lessons, 1):
             path = out_dir / md_name(L["slug"])
             if path.exists() and path.stat().st_size > 200 and not force:
-                videos = summarize_md(path.read_text(encoding="utf-8"))
+                videos = summarize_md(read_text_retry(path))
             else:
                 data = None
                 for attempt in range(2):

@@ -33,6 +33,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
+from jarvis_cloud_file import read_text_retry  # noqa: E402
 CACHE = Path.home() / ".cache" / "kamiooya_whisper"
 CORRECTIONS = REPO / "config" / "kamiooya_transcript_corrections.tsv"
 MLX_MODEL = "mlx-community/whisper-large-v3-turbo"
@@ -236,14 +237,17 @@ def main() -> int:
         name = L.get("jarvis_file")
         if not name or L["slug"] in done or not (src_dir / name).exists():
             continue
-        vids = [v for v in missing_videos((src_dir / name).read_text(encoding="utf-8")) if v not in skip_vids]
+        vids = [v for v in missing_videos(read_text_retry(src_dir / name)) if v not in skip_vids]
         if vids:
             targets.append((L, vids))
     total = sum(len(v) for _, v in targets)
     print(f"# {course}: 字幕なし {len(targets)} レッスン / {total} 動画", flush=True)
 
-    if targets:
-        ensure_ffmpeg()
+    if not targets:  # やることなし = 成功。重いモデルや Selenium を立ち上げずに終わる
+        print(json.dumps({"course": course, "lessons_done": len(done), "videos_tried": 0, "failed": 0,
+                          "manifest": str(out_manifest), "note": "対象なし"}, ensure_ascii=False))
+        return 0
+    ensure_ffmpeg()
     transcribe = Transcriber(args.engine)
     resolver = EmbedResolver()
     count, failed = 0, []
