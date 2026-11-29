@@ -2,6 +2,7 @@
 """WeStudy の認証の読み方（1Password → 従来の .env）。op とキーチェーンは偽物に差し替える。"""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -127,6 +128,55 @@ class WestudyCredentialsTest(unittest.TestCase):
         out = self._run(self.op_missing, half, extra={"WESTUDY_USER": "iu", "WESTUDY_PASS": "ip"})
         self.assertIn("すでに環境変数にある値を使う", out)
         self.assertIn("got=iu/ip", out)
+
+
+@unittest.skipUnless(ZSH and Path("/usr/bin/caffeinate").exists(), "Mac の zsh と caffeinate が必要")
+class ArchiveRunnerExitTest(unittest.TestCase):
+    """取得が失敗した回を、成功として記録しない。"""
+
+    def _run_runner(self, scraper_exit: int) -> tuple[int, dict]:
+        td = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, td, True)
+        repo, home = td / "repo", td / "home"
+        for rel in ("launchd/westudy_gdrive_archive_runner.sh", "scripts/westudy_credentials.sh", "config/op/westudy.env"):
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(REPO / rel, repo / rel)
+        (home / "Library/CloudStorage/GoogleDrive-admin@livingsupport-matsu.co.jp/マイドライブ/215_神大家_WeStudyスクレイプ").mkdir(parents=True)  # public-ok: runner にある既存の Drive パス
+        fake_py = home / "selenium_env/venv/bin/python"
+        fake_py.parent.mkdir(parents=True)
+        fake_py.write_text(f"#!/bin/sh\nexit {scraper_exit}\n", encoding="utf-8")
+        fake_py.chmod(0o755)
+        bin_dir = td / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "pgrep").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        (bin_dir / "pgrep").chmod(0o755)
+        r = subprocess.run(
+            [ZSH, "-f", str(repo / "launchd/westudy_gdrive_archive_runner.sh")],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env={
+                "HOME": str(home),
+                "PATH": f"{bin_dir}:/usr/bin:/bin",
+                "USER": "tester",
+                "OP_BIN": str(td / "no-op"),
+                "WESTUDY_USER": "u",
+                "WESTUDY_PASS": "p",
+            },
+        )
+        state = json.loads((repo / ".jarvis_state/westudy_gdrive_weekly.json").read_text(encoding="utf-8"))
+        return r.returncode, state
+
+    def test_scraper_failure_is_recorded(self) -> None:
+        rc, state = self._run_runner(1)
+        self.assertEqual(rc, 1)
+        self.assertIs(state["last_ok"], False)
+        self.assertEqual(state["last_error"], "exit=1")
+
+    def test_scraper_success_is_recorded(self) -> None:
+        rc, state = self._run_runner(0)
+        self.assertEqual(rc, 0)
+        self.assertIs(state["last_ok"], True)
 
 
 if __name__ == "__main__":

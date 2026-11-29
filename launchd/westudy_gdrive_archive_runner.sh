@@ -120,9 +120,10 @@ set +e
     --force --save-attachments \
     --output-root "$OUT" \
     --state-dir "$STATE_DIR"
-  echo "# end exit=$?"
+  # 取得の終了コードは echo の前に控える（{} の終了コードは echo の 0 になる）
+  EC=$?
+  echo "# end exit=${EC}"
 } >>"$LOG" 2>&1
-EC=$?
 set -e
 write_state "$STARTED" "$(date '+%Y-%m-%dT%H:%M:%S+09:00')" "$EC"
 exit "$EC"
