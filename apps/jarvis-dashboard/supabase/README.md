@@ -20,7 +20,9 @@ Supabase は **2026-10-30** 以降、既存プロジェクトでも `public` の
 ```sql
 create table if not exists public.your_table ( ... );
 alter table public.your_table enable row level security;
--- policy ...
+-- 名簿の人だけ（2026-11-29〜。株の売買注文の表は private.app_is_owner()）
+create policy your_table_members on public.your_table for all to authenticated
+  using ((select private.app_is_member())) with check ((select private.app_is_member()));
 
 grant select, insert, update, delete on table public.your_table
   to authenticated, service_role;
@@ -29,6 +31,7 @@ grant usage, select on sequence public.your_table_id_seq
   to authenticated, service_role;
 ```
 
+- **`using (true)` は使わない**（`tests/rlsMembersGuard.test.mjs` が止める）。名簿は `private.app_members`（`migrations/20261129_app_members_a_table.sql`）
 - **anon には付けない**（ダッシュボードはログイン後の `authenticated` 想定）
 - サーバ専用表は `service_role` のみ（例: `westudy_transcript_compare`）
 - 一括明示: `migrations/20260926_data_api_explicit_grants.sql`
