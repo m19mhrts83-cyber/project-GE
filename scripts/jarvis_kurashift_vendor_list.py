@@ -36,6 +36,12 @@ import yaml
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
+from jarvis_vendor_url_lib import (  # noqa: E402
+    domain_duplicate_ids,
+    domain_key as _domain_key,
+    normalize_vendor_urls,
+    unwrap_redirect_url,
+)
 from jarvis_vendor_alive_lib import (  # noqa: E402
     ALIVE_STATUSES,
     build_alive_queue,
@@ -725,21 +731,8 @@ def peer_add_vendor(
     }
 
 
-def _domain_key(url: str) -> str:
-    s = (url or "").strip()
-    if not s:
-        return ""
-    try:
-        host = urlparse(s).netloc.lower()
-        if host.startswith("www."):
-            host = host[4:]
-        return host
-    except Exception:
-        return ""
-
-
 def outreach_route_key(v: dict[str, Any]) -> str:
-    cu = str(v.get("contact_url") or v.get("url") or "").strip()
+    cu = unwrap_redirect_url(str(v.get("contact_url") or v.get("url") or ""))
     if not cu:
         return ""
     try:
@@ -782,7 +775,7 @@ def infer_group_key(v: dict[str, Any]) -> str:
 
 
 def enrich_vendor(v: dict[str, Any]) -> dict[str, Any]:
-    out = dict(v)
+    out = normalize_vendor_urls(v)
     out["group_key"] = infer_group_key(v)
     out["outreach_route_key"] = outreach_route_key(v)
     out["priority"] = _parse_priority_raw(v.get("priority"))
@@ -859,7 +852,7 @@ def contacted_snapshot(data: dict[str, Any]) -> tuple[list[dict[str, Any]], list
             continue
         gk = infer_group_key(v)
         rk = outreach_route_key(v)
-        cu = str(v.get("contact_url") or v.get("url") or "")
+        cu = unwrap_redirect_url(str(v.get("contact_url") or v.get("url") or ""))
         contacted.append(
             {
                 "id": str(v["id"]),
@@ -917,6 +910,8 @@ def build_batch_week_payload(
         daily_limit = PHASE_DAILY_LIMIT.get(phase, 3)
     queue_size = batch_days * daily_limit
     excl = set(exclude_ids or ())
+    suspects = domain_duplicate_ids(data.get("vendors") or [])
+    excl |= suspects
     rows = [
         v
         for v in next_pending(limit=queue_size * 4 + len(excl))

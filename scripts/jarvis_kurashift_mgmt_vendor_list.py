@@ -33,6 +33,10 @@ import yaml
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
+from jarvis_vendor_url_lib import (  # noqa: E402
+    normalize_vendor_urls,
+    unwrap_redirect_url,
+)
 from jarvis_vendor_alive_lib import (  # noqa: E402
     ALIVE_STATUSES,
     build_alive_queue,
@@ -571,7 +575,7 @@ def summary() -> dict[str, Any]:
 
 def route_key(v: dict[str, Any]) -> str:
     """問合せ経路の同一性（host + path）。S2 の系列重複ルールと同じ粒度。"""
-    cu = str(v.get("contact_url") or v.get("url") or "").strip()
+    cu = unwrap_redirect_url(str(v.get("contact_url") or v.get("url") or ""))
     if not cu:
         return ""
     try:
@@ -710,7 +714,7 @@ def next_pending(
         if pl == "both":
             prop_url = share.get("kita_shiga") or share.get("midori_caramel") or ""
         return {
-            **v,
+            **normalize_vendor_urls(v),
             "contact_route": route_key(v),
             "precheck": {
                 "area_phrase": AREA_PHRASE.get(pl, AREA_PHRASE["kita_shiga"]),

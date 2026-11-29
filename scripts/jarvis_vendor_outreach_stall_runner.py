@@ -54,6 +54,10 @@ from jarvis_kurashift_repair_vendor_list import (  # noqa: E402
     next_for_contact as s4_next_for_contact,
     summary as s4_summary,
 )
+from jarvis_vendor_url_lib import (  # noqa: E402
+    domain_duplicate_ids,
+    normalize_vendor_urls,
+)
 
 JST = ZoneInfo("Asia/Tokyo")
 STATE_PATH = REPO / ".jarvis_state" / "vendor_outreach_stall.json"
@@ -135,6 +139,9 @@ SEND_RESUME_COOLDOWN_HOURS = 6
 # 以前は S9 福島土地（ボス了承待ち）が 6 時間ごとに通算47回、S2 chubu-083〜085（W40 で
 # 処理済み・skip）が繰り返し再投入され、他の社に進めず止まっていた（2026-11-06）。
 OFFER_HOLD_COUNT = 2
+# 保留にするのは最後に渡してからこの時間が過ぎても mark が無いとき（受け手が送る時間を残す。
+# 2026-11-28 松野さん了承）。N 回渡した社はこの猶予中も再投入しない（渡すと時計が戻るため）
+OFFER_HOLD_GRACE_HOURS = 24
 # 保留はこの日数で自動解除して 1 回だけ再挑戦（ボスが了承済みなら Grok が送る）
 OFFER_HOLD_DAYS = 14
 # S2 は週次バッチに一度載せた社を、この日数は次のバッチに入れない（Grok が skip／deferred 済み）
@@ -457,9 +464,9 @@ def s9_sendable_focus(
     6時間ごとの送信再開で同じ会社が再投入され続けた（2026-10-27 · 通算6回）。
     """
     lane = s9_focus_lane() or None
-    excl = set(exclude or ())
+    excl = set(exclude or ()) | domain_duplicate_ids(load_s9().get("vendors") or [])
     return [
-        v
+        normalize_vendor_urls(v)
         for v in s9_next_pending(limit=max(limit * 10, 10) + len(excl), lane=lane)
         if str(v.get("channel") or "") in S9_SENDABLE_CHANNELS
         and str(v.get("id") or "") not in excl
@@ -730,8 +737,18 @@ def write_s9_refill(*, dry_run: bool, exclude: set[str] | None = None) -> dict[s
     return out
 
 
-def write_s4_refill(*, dry_run: bool) -> dict[str, Any]:
-    items = s4_next_for_contact(limit=4, alive_ok_first=True)
+def s4_sendable(limit: int, *, exclude: set[str] | None = None) -> list[dict[str, Any]]:
+    """S4 の連絡候補（保留中・同ドメイン接触済みの疑いを除く）。"""
+    excl = set(exclude or ()) | domain_duplicate_ids(load_s4().get("vendors") or [])
+    return [
+        normalize_vendor_urls(v)
+        for v in s4_next_for_contact(limit=limit + len(excl), alive_ok_first=True)
+        if str(v.get("id") or "") not in excl
+    ][:limit]
+
+
+def write_s4_refill(*, dry_run: bool, exclude: set[str] | None = None) -> dict[str, Any]:
+    items = s4_sendable(4, exclude=exclude)
     payload = {
         "ok": True,
         "mode": "s4_alive_queue",
@@ -996,9 +1013,9 @@ def write_send_resume(
         data = load_s2()
         settings = data.get("settings") or {}
         _, daily = outreach_phase_settings(settings)
-        excl = set(exclude or ())
+        excl = set(exclude or ()) | domain_duplicate_ids(data.get("vendors") or [])
         vendors = [
-            _slim_vendor_for_kick(v)
+            _slim_vendor_for_kick(normalize_vendor_urls(v))
             for v in s2_next_pending(limit=daily * 4 + len(excl))
             if str(v.get("id") or "") not in excl
         ][:daily]
@@ -1027,12 +1044,9 @@ def write_send_resume(
         daily = int(settings.get("daily_outreach_limit") or data.get("daily_limit") or 2)
         if daily < 1:
             daily = 2
-        excl = set(exclude or ())
         vendors = [
-            _slim_vendor_for_kick(v)
-            for v in s4_next_for_contact(limit=daily * 4 + len(excl), alive_ok_first=True)
-            if str(v.get("id") or "") not in excl
-        ][:daily]
+            _slim_vendor_for_kick(v) for v in s4_sendable(daily, exclude=exclude)
+        ]
         how = (
             f"本日分 **{daily}社**（生存OK優先）へ定型連絡し、"
             "`--mark` を報告。探索レポートだけでは mark にならない。"
@@ -1145,9 +1159,10 @@ def record_offers(
         o.setdefault("first", at.isoformat())
 
 
-def held_ids(lst: dict[str, Any], *, now: datetime | None = None) -> set[str]:
-    """OFFER_HOLD_COUNT 回以上渡したのに mark が無い社（最終から OFFER_HOLD_DAYS 以内）。
+def no_reoffer_ids(lst: dict[str, Any], *, now: datetime | None = None) -> set[str]:
+    """再投入しない社: OFFER_HOLD_COUNT 回以上渡し、最終から OFFER_HOLD_DAYS 以内。
 
+    猶予中（まだ保留でない）の社と保留中の社の両方。バッチ・送信再開の除外に使う。
     呼び出し側は pending の社だけを候補にするので、mark 済みの社はここに残っても影響しない。
     """
     now = now or datetime.now(timezone.utc)
@@ -1159,6 +1174,18 @@ def held_ids(lst: dict[str, Any], *, now: datetime | None = None) -> set[str]:
         if last and (now - last) < timedelta(days=OFFER_HOLD_DAYS):
             out.add(vid)
     return out
+
+
+def held_ids(lst: dict[str, Any], *, now: datetime | None = None) -> set[str]:
+    """保留（人の判断待ち）: 再投入しない社のうち、最終から猶予時間を過ぎても mark が無い社。"""
+    now = now or datetime.now(timezone.utc)
+    grace = timedelta(hours=OFFER_HOLD_GRACE_HOURS)
+    offers = lane_offers(lst)
+    return {
+        vid
+        for vid in no_reoffer_ids(lst, now=now)
+        if now - parse_iso(offers[vid].get("last")) >= grace
+    }
 
 
 def s2_batched_ids(lst: dict[str, Any], *, now: datetime | None = None) -> set[str]:
@@ -1255,6 +1282,16 @@ def pending_vendors(lane: str, ids: set[str]) -> list[dict[str, Any]]:
     ]
 
 
+def lane_duplicate_suspects(lane: str) -> list[str]:
+    """同じドメインに接触済みの社があるので渡さない discovered 社（台帳は書き換えない）。"""
+    loader = {"s2": load_s2, "s4": load_s4, "s9": load_s9}[lane]
+    try:
+        return sorted(domain_duplicate_ids(loader().get("vendors") or []))
+    except Exception as e:
+        print(f"# {lane} duplicate check soft-fail: {e}", file=sys.stderr)
+        return []
+
+
 def build_held_consult(lane: str, vendors: list[dict[str, Any]], lst: dict[str, Any]) -> str:
     """保留になった社を #consult に 1 回だけ出す（末尾「次の担当」3行）。
 
@@ -1266,7 +1303,7 @@ def build_held_consult(lane: str, vendors: list[dict[str, Any]], lst: dict[str, 
     offers = lane_offers(lst)
     lines = [
         f"【consult】516 業者開拓フォロー｜{label}",
-        "送信再開を2回渡しても送られていない社があります。再依頼を止めて次の社に進めました。",
+        "2回以上渡して1日たっても送った記録が無い社があります。再依頼を止めて次の社に進めます。",
     ]
     for v in vendors[:5]:
         vid = str(v.get("id") or "")
@@ -1312,11 +1349,18 @@ def run_lane(
         f"{' skip_refill' if skip_refill else ''}"
     )
 
+    suspects = lane_duplicate_suspects(lane)
+    if suspects:
+        more = " …" if len(suspects) > 10 else ""
+        print(
+            f"📎 {lane} 重複の疑い {len(suspects)}件（同じドメインに接触済み・"
+            f"バッチ／送信再開に入れない）: {', '.join(suspects[:10])}{more}"
+        )
+
     thr = stale_marks_threshold_days(state)
     stale_reason = stale_marks_reason(q, threshold_days=thr, lane=lane)
     is_stale = bool(stale_reason)
     weekly_due = lane == "s2" and s2_weekly_rollover_due(lst.get("last_refill_at"))
-    held_before = held_ids(lst)
     # S2: Grok は週次バッチの箱からしか送らない（送信再開 MD は「通知のみ」扱い）。
     # 箱が空になって mark が止まったら、送信再開ではなく渡していない社で追加バッチを出す。
     s2_stale_refill = False
@@ -1338,6 +1382,32 @@ def run_lane(
     )
     refill_result: dict[str, Any] | None = None
     archived: list[str] = []
+
+    # 保留の判定はバッチ・送信再開を書く前にする（同じ実行で「送れ」と「保留」を出さない）。
+    # 新しく保留になった社は #consult に 1 回だけ出す
+    excluded = no_reoffer_ids(lst)
+    # 重複の疑いの社は送る相手ではないので、保留の相談にも出さない
+    held_pending = pending_vendors(lane, held_ids(lst) - set(suspects))
+    consulted = lst.get("held_consulted")
+    if not isinstance(consulted, dict):
+        consulted = {}
+        lst["held_consulted"] = consulted
+    new_held = [
+        v for v in held_pending if str(v.get("id") or "") not in consulted
+    ]
+    if new_held and not skip_refill:
+        cr = post_slack(
+            channel="consult",
+            text=build_held_consult(lane, new_held, lst),
+            dry_run=dry,
+        )
+        if cr.get("ok") and not dry:
+            for v in new_held:
+                consulted[str(v.get("id") or "")] = now_iso()
+    # 期限切れ（OFFER_HOLD_DAYS 超）の社は consult 記録も消す
+    for vid in list(consulted):
+        if vid not in excluded:
+            consulted.pop(vid, None)
 
     if skip_refill:
         refill_result = {
@@ -1375,13 +1445,13 @@ def run_lane(
                 if lane == "s2":
                     refill_result = write_s2_refill(
                         dry_run=dry,
-                        exclude=s2_batched_ids(lst),
+                        exclude=s2_batched_ids(lst) | excluded,
                         batch_id=s2_next_batch_id(lst),
                     )
                 elif lane == "s9":
-                    refill_result = write_s9_refill(dry_run=dry, exclude=held_before)
+                    refill_result = write_s9_refill(dry_run=dry, exclude=excluded)
                 else:
-                    refill_result = REFILLERS[lane](dry_run=dry)
+                    refill_result = REFILLERS[lane](dry_run=dry, exclude=excluded)
                 if s2_stale_refill:
                     refill_result["mode"] = "stale_refill"
                 if refill_result.get("ok") and not dry:
@@ -1421,7 +1491,7 @@ def run_lane(
             }
         else:
             print(f"# {lane} send_resume: {stale_reason}")
-            refill_result = write_send_resume(lane, dry_run=dry, exclude=held_before)
+            refill_result = write_send_resume(lane, dry_run=dry, exclude=excluded)
             if refill_result.get("ok") and not dry:
                 lst["last_send_resume_at"] = now_iso()
                 record_offers(
@@ -1429,30 +1499,6 @@ def run_lane(
                 )
     else:
         refill_result = {"ok": True, "skipped": True, "reason": "queue_ok"}
-
-    # 保留（同じ社を N 回渡しても mark なし）になった社は #consult に 1 回だけ出す
-    held_now = held_ids(lst)
-    held_pending = pending_vendors(lane, held_now)
-    consulted = lst.get("held_consulted")
-    if not isinstance(consulted, dict):
-        consulted = {}
-        lst["held_consulted"] = consulted
-    new_held = [
-        v for v in held_pending if str(v.get("id") or "") not in consulted
-    ]
-    if new_held and not skip_refill:
-        cr = post_slack(
-            channel="consult",
-            text=build_held_consult(lane, new_held, lst),
-            dry_run=dry,
-        )
-        if cr.get("ok") and not dry:
-            for v in new_held:
-                consulted[str(v.get("id") or "")] = now_iso()
-    # 保留が解けた（期限切れ・mark 済み）社は consult 記録も消す
-    for vid in list(consulted):
-        if vid not in held_now:
-            consulted.pop(vid, None)
 
     sync_ok: bool | None = None
     if not skip_sync:
@@ -1520,6 +1566,7 @@ def run_lane(
         "last_refill_at": lst.get("last_refill_at"),
         "last_sync_at": lst.get("last_sync_at"),
         "bridge_ok": bridge_ok,
+        "duplicate_suspects": len(suspects),
         "by_status": q["by_status"],
         "kurashift_url": cfg["url"],
         "extra": q.get("extra") or {},

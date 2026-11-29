@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """業者開拓 stall の S2・S9 停滞の再発防止（2026-11-06）の単体テスト（ネットワーク・Mac 不要）。
 
-- 同じ社を送信再開で 2 回渡して mark が無ければ「保留」→ 次の社に進む（S9 福島土地 47 回ループ）
+- 同じ社を送信再開で 2 回渡して 1 日たっても mark が無ければ「保留」→ 次の社に進む（S9 福島土地 47 回ループ）
 - S2 はバッチに載せた社を次のバッチに入れない（chubu-083〜085 の再掲）／フォーム先頭
 - S2 は mark 停滞時に送信再開ではなく追加バッチ（`-r2`）を出す
 - S9 候補: 台帳に電話のみで入っている社にメールが見つかったら経路を更新
@@ -40,8 +40,12 @@ class OfferHoldTests(unittest.TestCase):
         t = datetime(2026, 11, 5, 1, 0, tzinfo=UTC)
         runner.record_offers(lst, ["fukushima"], via="send_resume", at=t)
         runner.record_offers(lst, ["fukushima"], via="send_resume", at=t + timedelta(days=1))
+        # 2回目を渡した直後はまだ保留にしない。24時間たっても mark が無ければ保留
         self.assertEqual(
-            runner.held_ids(lst, now=t + timedelta(days=1, hours=1)), {"fukushima"}
+            runner.held_ids(lst, now=t + timedelta(days=1, hours=1)), set()
+        )
+        self.assertEqual(
+            runner.held_ids(lst, now=t + timedelta(days=2, hours=1)), {"fukushima"}
         )
 
     def test_hold_expires(self):
