@@ -143,7 +143,12 @@ class ArchiveRunnerExitTest(unittest.TestCase):
         td = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, td, True)
         repo, home = td / "repo", td / "home"
-        for rel in ("launchd/westudy_gdrive_archive_runner.sh", "scripts/westudy_credentials.sh", "config/op/westudy.env"):
+        for rel in (
+            "launchd/westudy_gdrive_archive_runner.sh",
+            "scripts/westudy_credentials.sh",
+            "scripts/macos_materialize_dataless.py",
+            "config/op/westudy.env",
+        ):
             (repo / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REPO / rel, repo / rel)
         (home / "Library/CloudStorage/GoogleDrive-admin@livingsupport-matsu.co.jp/マイドライブ/215_神大家_WeStudyスクレイプ").mkdir(parents=True)  # public-ok: runner にある既存の Drive パス

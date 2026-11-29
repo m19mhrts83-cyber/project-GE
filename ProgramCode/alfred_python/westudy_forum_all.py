@@ -36,6 +36,7 @@ import string
 import signal
 import shutil
 import argparse
+import errno
 import traceback
 import html as html_lib
 from dataclasses import dataclass
@@ -310,23 +311,54 @@ def log(msg: str):
         pass
 
 
-def write_json(path: Path, data: dict):
-    try:
+# 同期フォルダ（Google ドライブ等）で、少し待てば通ることがある失敗
+_TRANSIENT_IO_ERRNOS = {errno.EDEADLK, errno.ETIMEDOUT, errno.EAGAIN, errno.EBUSY, errno.EINTR, errno.EIO}
+# そのファイル固有で、何度やっても同じ失敗（保存先の不調ではない）
+_PER_FILE_IO_ERRNOS = {errno.ENAMETOOLONG, errno.EINVAL, errno.EILSEQ}
+IO_RETRY_WAITS_SEC: tuple[float, ...] = (2.0, 10.0, 30.0)
+
+
+def retry_io(fn, what: str):
+    """fn() を実行し、一時的な I/O エラーなら少し待ってやり直す。"""
+    for wait_sec in (*IO_RETRY_WAITS_SEC, None):
+        try:
+            return fn()
+        except OSError as e:
+            if wait_sec is None or e.errno not in _TRANSIENT_IO_ERRNOS:
+                raise
+            log(f"  ⏳ {what} を {wait_sec:g} 秒後にやり直し: [Errno {e.errno}] {e.strerror}")
+            time.sleep(wait_sec)
+
+
+def write_json(path: Path, data: dict, *, retry: bool = True) -> bool:
+    def _write():
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
         with tmp.open("w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
         tmp.replace(path)
+
+    try:
+        if retry:
+            retry_io(_write, f"JSON書き込み {path.name}")
+        else:
+            _write()
+        return True
     except Exception as e:
         log(f"⚠️ JSON書き込み失敗 {path.name}: {e}")
+        return False
+
+
+def _load_json(path: Path):
+    with path.open("r", encoding="utf-8") as f:
+        return json.load(f)
 
 
 def read_json(path: Path, default=None):
     if not path.exists():
         return default
     try:
-        with path.open("r", encoding="utf-8") as f:
-            return json.load(f)
+        return retry_io(lambda: _load_json(path), f"JSON読み込み {path.name}")
     except Exception as e:
         log(f"⚠️ JSON読み込み失敗 {path.name}: {e}")
         return default
@@ -904,7 +936,7 @@ def mark_progress(current_topic: str = "", current_url: str = "", harvested: int
         "run_id": RUN_ID,
         "headless": is_headless(),
     }
-    write_json(HEARTBEAT_PATH, hb)
+    write_json(HEARTBEAT_PATH, hb, retry=False)  # 何度も書くので待たない
 
 
 def start_watchdog(stop_event: Event):
@@ -1636,14 +1668,18 @@ def save_comment_attachments(
     rows: list[dict],
     topic_dir: Path,
     page_url: str,
+    storage_errors: list[str] | None = None,
 ) -> int:
-    """harvest 行の attachments を topic_dir/attachments/ へ保存し catalog を追記。"""
+    """harvest 行の attachments を topic_dir/attachments/ へ保存し catalog を追記。
+
+    storage_errors を渡すと、保存先に書けなかった添付を入れる（リンク切れ等の取得失敗は入れない）。
+    """
     attach_root = topic_dir / "attachments"
     attach_root.mkdir(parents=True, exist_ok=True)
     catalog_path = topic_dir / "attachments.jsonl"
     sess = selenium_cookie_session()
     saved = 0
-    with catalog_path.open("a", encoding="utf-8") as cat:
+    with retry_io(lambda: catalog_path.open("a", encoding="utf-8"), f"添付一覧を開く {topic_dir.name}") as cat:
         for row in rows:
             raw = row.get("attachments") or []
             if isinstance(raw, str):
@@ -1665,7 +1701,10 @@ def save_comment_attachments(
                     original_dest = attach_root / f"{cid}_{i:02d}_original_{safe_original}"
                     try:
                         if original_dest.exists() and original_dest.stat().st_size > 0:
-                            original_data = original_dest.read_bytes()
+                            # 保存時に画像と確かめ済み。中身は読まない（Drive から全件ダウンロードしないため）
+                            rec={**att,"original_source_url":preferred,"name":original_name,"comment_id":row.get("comment_id"),"author":row.get("author"),"local_path":str(original_dest)}
+                            cat.write(json.dumps(rec,ensure_ascii=False)+"\n");saved+=1
+                            continue
                         else:
                             response = sess.get(preferred, timeout=40, stream=True, allow_redirects=False)
                             try:
@@ -1718,6 +1757,12 @@ def save_comment_attachments(
                     }
                     cat.write(json.dumps(rec, ensure_ascii=False) + "\n")
                     saved += 1
+                except requests.RequestException as e:  # OSError の子なので先に受ける
+                    log(f"    添付失敗: {e.__class__.__name__}: {url[:120]}")
+                except OSError as e:
+                    log(f"    添付の保存失敗: [Errno {e.errno}] {e.strerror}: {url[:120]}")
+                    if storage_errors is not None and e.errno not in _PER_FILE_IO_ERRNOS:
+                        storage_errors.append(f"{dest.name}: {e.strerror}")
                 except Exception as e:
                     log(f"    添付失敗: {e.__class__.__name__}: {url[:120]}")
     return saved
@@ -1821,6 +1866,13 @@ def _selenium_cookie_session() -> requests.Session:
     return sess
 
 
+AJAX_RETRY_WAITS_SEC: tuple[float, ...] = (5.0, 20.0)
+
+
+def _strict() -> bool:
+    return bool(getattr(_CLI_ARGS, "strict", False))
+
+
 def harvest_via_more_comments_ajax(start_url: str) -> list[dict] | None:
     """
     WeStudy の more_comments_forum (admin-ajax) で全件取得。
@@ -1869,25 +1921,35 @@ def harvest_via_more_comments_ajax(start_url: str) -> list[dict] | None:
     while rounds < max_rounds:
         if max_n and top_num >= max_n:
             break
-        try:
-            r = sess.post(
-                endpoint,
-                data={
-                    "action": action,
-                    "num": top_num,
-                    "course_id": course_id,
-                    "comment_form_lesson": lesson,
-                    "post_id": post_id,
-                },
-                timeout=120,
-                headers={
-                    "X-Requested-With": "XMLHttpRequest",
-                    "Referer": start_url,
-                },
-            )
-            frag = _decode_ajax_html(r.text)
-        except Exception as e:
-            log(f"  ⚠️ AJAX 失敗: {e}")
+        frag = None
+        for wait_sec in (*AJAX_RETRY_WAITS_SEC, None):
+            try:
+                r = sess.post(
+                    endpoint,
+                    data={
+                        "action": action,
+                        "num": top_num,
+                        "course_id": course_id,
+                        "comment_form_lesson": lesson,
+                        "post_id": post_id,
+                    },
+                    timeout=120,
+                    headers={
+                        "X-Requested-With": "XMLHttpRequest",
+                        "Referer": start_url,
+                    },
+                )
+                if r.status_code >= 400:
+                    raise RuntimeError(f"HTTP {r.status_code}")
+                frag = _decode_ajax_html(r.text)
+                break
+            except Exception as e:
+                log(f"  ⚠️ AJAX 失敗: {e}")
+                if wait_sec is not None:
+                    time.sleep(wait_sec)
+        if frag is None:
+            if _strict():
+                raise RuntimeError(f"コメントを最後まで取れない（取得済み {len(by_id)} 件で AJAX 失敗）")
             break
         if not frag.strip():
             no_progress += 1
@@ -2003,14 +2065,17 @@ def write_topic_csv(csv_path: Path, rows: list[dict]):
         "body",
         "attachments_json",
     ]
-    with csv_path.open("w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=headers, extrasaction="ignore")
-        w.writeheader()
-        for r in rows:
-            rec = dict(r)
-            atts = rec.pop("attachments", []) or []
-            rec["attachments_json"] = json.dumps(atts, ensure_ascii=False)
-            w.writerow(rec)
+    def _write():
+        with csv_path.open("w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=headers, extrasaction="ignore")
+            w.writeheader()
+            for r in rows:
+                rec = dict(r)
+                atts = rec.pop("attachments", []) or []
+                rec["attachments_json"] = json.dumps(atts, ensure_ascii=False)
+                w.writerow(rec)
+
+    retry_io(_write, f"CSV書き出し {csv_path.name}")
 
 
 def should_skip_topic(url: str, done_flag: Path) -> bool:
@@ -2022,9 +2087,10 @@ def should_skip_topic(url: str, done_flag: Path) -> bool:
     return (url in (done_topics.get("urls") or [])) and (not _CLI_ARGS.force)
 
 
-def mark_topic_done(url: str, done_flag: Path, title: str, rows_count: int):
+def mark_topic_done(url: str, done_flag: Path, title: str, rows_count: int) -> bool:
+    """done フラグと done_topics.json を書く。両方書けたら True。"""
     # フラグファイル
-    write_json(done_flag, {
+    flag_ok = write_json(done_flag, {
         "url": url,
         "title": title,
         "rows": rows_count,
@@ -2032,17 +2098,57 @@ def mark_topic_done(url: str, done_flag: Path, title: str, rows_count: int):
         "run_id": RUN_ID,
     })
     # グローバル done_topics.json に記録
-    obj = read_json(DONE_TOPICS_PATH, default={"urls": []}) or {"urls": []}
+    # 読めないのを「空」とみなすと、これまでの一覧を今回の1件で上書きしてしまう
+    unreadable = object()
+    obj = read_json(DONE_TOPICS_PATH, default=unreadable)
+    if obj is unreadable:
+        if DONE_TOPICS_PATH.exists():
+            log(f"⚠️ {DONE_TOPICS_PATH.name} が読めないので上書きしない")
+            return False
+        obj = {"urls": []}
+    obj = obj or {"urls": []}
     urls = set(obj.get("urls") or [])
     urls.add(url)
     obj["urls"] = sorted(urls)
-    write_json(DONE_TOPICS_PATH, obj)
+    return write_json(DONE_TOPICS_PATH, obj) and flag_ok
+
+
+def shrink_problem(done_flag: Path, rows_count: int) -> str:
+    """前回より大きく減った（取り切れていない疑い）なら理由を返す。問題なければ空文字。"""
+    if not done_flag.exists():
+        return ""
+    prev = read_json(done_flag)
+    if not isinstance(prev, dict):
+        return f"前回の記録 {done_flag.name} が読めない"
+    prev_rows = int(prev.get("rows") or 0)
+    if prev_rows and (rows_count == 0 or (prev_rows >= 20 and rows_count < prev_rows * 0.5)):
+        return f"件数が前回 {prev_rows} → 今回 {rows_count}（本当に減ったなら {done_flag.name} を消す）"
+    return ""
+
+
+def save_topic(title: str, url: str, rows: list[dict], topic_dir: Path, csv_path: Path, done_flag: Path) -> str:
+    """CSV・添付・done 記録を保存する。--strict で取れていない／保存できていないときは理由を返す。"""
+    if _strict():
+        problem = shrink_problem(done_flag, len(rows))
+        if problem:
+            return problem  # 前回の CSV と done 記録は残す
+    write_topic_csv(csv_path, rows)
+    if getattr(_CLI_ARGS, "save_attachments", False):
+        storage_errors: list[str] = []
+        n_att = save_comment_attachments(rows, topic_dir, url, storage_errors)
+        log(f"  - 添付保存: {n_att} 件 → {topic_dir / 'attachments'}")
+        if _strict() and storage_errors:
+            return f"添付 {len(storage_errors)} 件を保存できない（例: {storage_errors[0]}）"
+    if not mark_topic_done(url, done_flag, title, len(rows)) and _strict():
+        return "完了の記録を書けない"
+    return ""
 
 
 # -------------------------
 # メイン
 # -------------------------
-def main():
+def main() -> int:
+    """返り値は終了コード。--strict では、1 板でも取れていなければ 2。"""
     global driver, wait
 
     if not OUTPUT_ROOT or not STATE_DIR:
@@ -2068,7 +2174,8 @@ def main():
         topics = get_topics()
         if not topics:
             log("⚠️ トピックが見つかりませんでした。")
-            return
+            return 2 if _strict() else 0
+        failed: list[str] = []
 
         # 簡易に「期待件数なし」として処理（サイト側の件数表示に依存すると壊れやすい）
         url_filters = [
@@ -2103,19 +2210,29 @@ def main():
                     rows = harvest_topic(title, url, expected_count=None)
                 except Exception as e2:
                     log(f"  ⚠️ このトピックをスキップ: {e2.__class__.__name__}: {e2}")
+                    failed.append(f"{title}: {e2.__class__.__name__}")
                     continue
             except Exception as e:
                 log(f"  ⚠️ このトピックをスキップ: {e.__class__.__name__}: {e}")
+                failed.append(f"{title}: {e.__class__.__name__}")
                 continue
 
             # CSV 書き出し
-            write_topic_csv(csv_path, rows)
-            if getattr(_CLI_ARGS, "save_attachments", False):
-                n_att = save_comment_attachments(rows, topic_dir, url)
-                log(f"  - 添付保存: {n_att} 件 → {topic_dir / 'attachments'}")
-            mark_topic_done(url, done_flag, title, len(rows))
+            try:
+                problem = save_topic(title, url, rows, topic_dir, csv_path, done_flag)
+            except OSError as e:
+                if not _strict():
+                    raise
+                problem = f"保存できない: [Errno {e.errno}] {e.strerror}"
+            if problem:
+                log(f"  ⚠️ このトピックは未完了: {problem}")
+                failed.append(f"{title}: {problem}")
 
+        if failed and _strict():
+            log(f"\n❌ {len(failed)} トピックが未完了です:\n" + "\n".join(f"  - {x}" for x in failed))
+            return 2
         log("\n🎉 全トピック処理が完了しました。")
+        return 0
     finally:
         stop_event.set()
         cleanup()
@@ -2177,6 +2294,11 @@ if __name__ == "__main__":
         default=None,
         help="出力フォルダ名に使う RUN_ID（--output-root 未指定かつ WESTUDY_OUTPUT_ROOT 未設定時のみ有効）",
     )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="1 板でも取れていない・保存できていなければ終了コード 2（Mac の Drive アーカイブ用）",
+    )
     _CLI_ARGS = parser.parse_args()
 
     configure_paths(
@@ -2186,10 +2308,11 @@ if __name__ == "__main__":
     )
 
     try:
-        main()
+        sys.exit(main())
     except KeyboardInterrupt:
         log("⛔ 中断されました（Ctrl+C）")
         cleanup()
+        sys.exit(130)
     except Exception as e:
         log(f"💥 異常終了: {e}\n{traceback.format_exc()}")
         cleanup()

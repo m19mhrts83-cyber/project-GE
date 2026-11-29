@@ -38,7 +38,11 @@ WeStudy（神大家 会員サイト）が使えなくなったり改ざんされ
 
 ## 実行（Mac）
 
-WeStudy の認証は週次取込と同じ `.env`（`WESTUDY_USER` / `WESTUDY_PASS`）を使う。
+WeStudy の認証（`WESTUDY_USER` / `WESTUDY_PASS`）は、runner（`launchd/westudy_html_backup_runner.sh`）が
+1Password（`config/op/westudy.env` に場所を書いた環境だけ）→ `.env` の順に読む（`scripts/westudy_credentials.sh`）。
+認証だけ確かめる: `launchd/westudy_html_backup_runner.sh --check-auth`（値は表示しない）。
+1Password を使わない環境は `.env` を用意し、`WESTUDY_ENV_FILE` でその場所を指定できる。
+下のように Python を直接動かすときは、先に `.env` を読み込む。
 
 ```bash
 cd ~/git-repos
@@ -62,6 +66,23 @@ caffeinate -dimsu ~/selenium_env/venv/bin/python scripts/westudy_html_backup.py
 
 Chrome は 40 ページごとに作り直し、セッション切れ（InvalidSessionId）のときもその場で作り直して再ログインする。
 1 ページの読み込みは 30 秒で打ち切る（`crawl.page_load_timeout_sec`）。
+
+## オンライン専用ファイル（Mac・2026-11-29）
+
+Google ドライブ・OneDrive・Dropbox の未ダウンロードのファイルは、launchd から開くと
+`[Errno 11] Resource deadlock avoided` で失敗する（ターミナルからは開けるので手では再現しない）。
+runner は `scripts/macos_materialize_dataless.py` を通して自分を起動し直し、ダウンロードを許可してから動く。
+Python を launchd から直接起動する仕組みを足すときも、このラッパーを通す。
+
+## 取り切れていない回
+
+次のときは保存先へ置かず、前回の分を残して失敗（終了コード 1）にする。今回の zip は作業用の場所に残る。
+
+- 取得できたページが 0 件
+- 取得に失敗したページが `completeness.max_error_ratio`（5%）を超える
+- ページ数が前回の `latest.json` の `completeness.min_ratio_of_previous`（80%）を下回る、または `latest.json` が読めない
+
+サイト側が本当に減ったなどで置いてよいときは `--allow-partial` を付けて実行する。
 
 ## 毎週の自動実行（Mac）
 
@@ -89,6 +110,8 @@ Chrome は 40 ページごとに作り直し、セッション切れ（InvalidSe
 | `launchd/westudy_html_backup_runner.sh` | 毎週の実行役。途中再開・二重起動防止・ソースコード書き出し |
 | `launchd/install_westudy_html_backup_launchd.sh` | Mac に毎週の予定を登録する |
 | `scripts/tests/test_westudy_html_backup.py` | 動作確認のテスト（ブラウザ不要） |
+| `scripts/westudy_credentials.sh` | WeStudy の ID・パスワードの読み込み（runner が使う） |
+| `scripts/macos_materialize_dataless.py` | Mac の同期フォルダのオンライン専用ファイルを launchd から読めるようにする |
 | `scripts/requirements_westudy_html_backup.txt` | 必要な Python パッケージ |
 | `scripts/README_westudy_html_backup.md` | この説明 |
 

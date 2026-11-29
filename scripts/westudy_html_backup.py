@@ -965,6 +965,38 @@ def make_zip(work: Path, zip_path: Path) -> None:
                 zf.write(p, p.relative_to(work).as_posix())
 
 
+def read_previous_latest(dest: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
+    """保存先の前回分（latest.json）。返り値は (内容, 読めない理由)。まだ無ければ (None, "")。"""
+    if dest.get("type") != "local":
+        return None, ""
+    p = Path(dest["path"]) / "latest.json"
+    if not p.exists():
+        return None, ""
+    try:
+        return json.loads(p.read_text(encoding="utf-8")), ""
+    except (OSError, ValueError) as e:
+        return None, f"前回の latest.json が読めない（{e.__class__.__name__}: {e}）"
+
+
+def completeness_problems(cfg: dict[str, Any], summary: dict[str, Any], previous: dict[str, Any] | None) -> list[str]:
+    """取り切れていない回かどうか。空なら保存先へ置いてよい。"""
+    ccfg = cfg.get("completeness") or {}
+    by_status = summary.get("pages_by_status") or {}
+    ok = int(by_status.get("ok", 0))
+    total = sum(int(v) for v in by_status.values())
+    if ok == 0:
+        return ["取得できたページが 0 件"]
+    problems = []
+    max_error = float(ccfg.get("max_error_ratio", 0.05))
+    if (total - ok) / total > max_error:
+        problems.append(f"取得失敗のページが多い（{total - ok}/{total}。許容 {max_error:.0%}）")
+    prev_ok = int(((previous or {}).get("pages_by_status") or {}).get("ok", 0))
+    min_ratio = float(ccfg.get("min_ratio_of_previous", 0.8))
+    if prev_ok and ok < prev_ok * min_ratio:
+        problems.append(f"ページ数が前回より大きく少ない（前回 {prev_ok} → 今回 {ok}。下限 {min_ratio:.0%}）")
+    return problems
+
+
 def deliver_local(dest: dict[str, Any], zip_path: Path, summary: dict[str, Any]) -> str:
     out_dir = Path(dest["path"])
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1051,6 +1083,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--work-root", type=Path, default=DEFAULT_WORK_ROOT)
     ap.add_argument("--no-upload", action="store_true", help="zip を作るだけで保存先へ置かない")
     ap.add_argument("--keep-work", action="store_true", help="展開済みの作業フォルダを残す")
+    ap.add_argument("--allow-partial", action="store_true",
+                    help="取得失敗が多い・前回より大幅に少ない回でも保存先へ置く（前回分は keep_last に従って消える）")
     ap.add_argument("--export-source", action="store_true",
                     help="終了後、引き渡し用ソースコード一式を handover.source_dest に写す")
     ap.add_argument("--export-source-only", action="store_true", help="巡回せずソースコードの書き出しだけ行う")
@@ -1092,6 +1126,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.no_upload:
         return 0
+    previous, unreadable = read_previous_latest(dest)
+    problems = ([unreadable] if unreadable else []) + completeness_problems(cfg, summary, previous)
+    if problems and not args.allow_partial:
+        log("❌ 取り切れていないので保存先へは置きません（前回の分はそのまま）: " + " / ".join(problems))
+        log(f"   今回の zip は {zip_path} に残しています。中身を確かめて置くなら --allow-partial で取り直します")
+        return 1
     where = deliver_local(dest, zip_path, summary) if dest["type"] == "local" else deliver_gdrive(dest, zip_path, summary)
     log(f"✅ 保存先へ配置: {where}")
     zip_path.unlink(missing_ok=True)
