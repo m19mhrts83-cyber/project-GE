@@ -11,6 +11,9 @@ on:
       - "line_unofficial_poc/**"
       - "launchd/openchat_md_db_sync_runner.sh"
       - "launchd/westudy_gdrive_archive_runner.sh"
+      - "launchd/westudy_html_backup_runner.sh"
+      - "ProgramCode/alfred_python/westudy_forum_all.py"
+      - "config/westudy_html_backup.yaml"
       - "config/op/westudy.env"
       - ".github/workflows/pr-checks.yml"
   workflow_dispatch:

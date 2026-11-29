@@ -6,6 +6,17 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+
+# launchd 配下では、オンライン専用（未ダウンロード）の Drive / OneDrive / Dropbox ファイルを開くと
+# 「Resource deadlock avoided」になる。実体化を有効にしてから自分を起動し直す（子プロセスにも引き継がれる）
+MATERIALIZE="${REPO_DIR}/scripts/macos_materialize_dataless.py"
+if [[ -n "${WESTUDY_MATERIALIZE_REEXEC:-}" ]]; then
+  unset WESTUDY_MATERIALIZE_REEXEC
+elif [[ "$OSTYPE" == darwin* && -f "$MATERIALIZE" ]]; then
+  export WESTUDY_MATERIALIZE_REEXEC=1
+  exec /usr/bin/python3 "$MATERIALIZE" /bin/zsh "${0:A}" "$@"
+fi
+
 PY="${HOME}/selenium_env/venv/bin/python"
 SCRAPER="${REPO_DIR}/ProgramCode/alfred_python/westudy_forum_all.py"
 DRIVE="${HOME}/Library/CloudStorage/GoogleDrive-admin@livingsupport-matsu.co.jp/マイドライブ/215_神大家_WeStudyスクレイプ"
@@ -117,7 +128,7 @@ set +e
   cd "$REPO_DIR"
   # 既存ファイルはスキップ。新規コメントの画像を拾うため --force
   /usr/bin/caffeinate -dimsu "$PY" -u "$SCRAPER" \
-    --force --save-attachments \
+    --force --save-attachments --strict \
     --output-root "$OUT" \
     --state-dir "$STATE_DIR"
   # 取得の終了コードは echo の前に控える（{} の終了コードは echo の 0 になる）
