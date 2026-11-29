@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { bearerMatches } from "@/lib/obsidianReviewAgent";
+import { stuckPendingAlert } from "@/lib/obsidianReviewInbox";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -40,6 +41,9 @@ export async function POST(request: NextRequest) {
     console.error("obsidian_review_monitor_state_failed", error?.code || "missing_state");
     return NextResponse.json({ ok: false, error: "monitor_state_unavailable" }, { status: 503 });
   }
+
+  // Reviews accepted from ChatGPT but not saved on the Mac (e.g. --reads-only, errors). Never blocks the poll check.
+  await reportStuckPending(supabase);
 
   const now = Date.now();
   const lastPoll = state.last_poll_at ? Date.parse(state.last_poll_at) : null;
@@ -109,4 +113,44 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "state_update_failed" }, { status: 503 });
   }
   return NextResponse.json({ ok: true, state: observedState, changed: true, last_poll_at: state.last_poll_at });
+}
+
+async function reportStuckPending(supabase: NonNullable<ReturnType<typeof createServiceClient>>): Promise<void> {
+  const [{ data: pending, error }, { data: memo, error: memoError }] = await Promise.all([
+    supabase.from("obsidian_review_inbox").select("review_id,created_at").eq("status", "pending").limit(50),
+    supabase.from("obsidian_review_agent_status").select("pending_alert_ids").eq("agent_id", "mac").maybeSingle(),
+  ]);
+  if (error || memoError) {
+    console.error("obsidian_review_stuck_check_failed", (error || memoError)?.code || "db_error");
+    return;
+  }
+  const previous = (memo?.pending_alert_ids as string | null) ?? null;
+  const alert = stuckPendingAlert(pending || [], previous, Date.now());
+  if (alert.notify) {
+    const webhook = (process.env.SLACK_WEBHOOK_AI_TEAM_OPS || "").trim();
+    if (!webhook) return;
+    const text = `【要確認】814 Obsidian日次連携\nMacに保存されていないレビュー ${alert.count}件（2時間超）。最古の受付: ${jst(alert.oldest)}（JST）。`;
+    try {
+      const res = await fetch(webhook, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        console.error("obsidian_review_stuck_slack_failed", `http_${res.status}`);
+        return;
+      }
+    } catch {
+      console.error("obsidian_review_stuck_slack_failed", "network_error");
+      return;
+    }
+  }
+  if (alert.ids !== (previous || "")) {
+    const { error: updateError } = await supabase
+      .from("obsidian_review_agent_status")
+      .update({ pending_alert_ids: alert.ids || null })
+      .eq("agent_id", "mac");
+    if (updateError) console.error("obsidian_review_stuck_memo_failed", updateError.code || "db_error");
+  }
 }

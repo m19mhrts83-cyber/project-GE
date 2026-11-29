@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from datetime import date
@@ -19,6 +21,10 @@ VAULT = Path.home() / "Documents/500_Obsidian_r1"
 RELATIVE_DIR = Path("01_Journaling/★Journal")
 DEFAULT_API = "https://jarvis-dashboard-amber.vercel.app"
 MAX_RESPONSE = 2 * 1024 * 1024
+OGD_DATA_JSON = Path(".obsidian/plugins/google-drive-sync/data.json")
+OGD_RETAG = Path(__file__).resolve().with_name("jarvis_obsidian_ogd_retag.py")
+OGD_STAMP = Path.home() / "Library/Logs/jarvis_obsidian_review/.ogd_upload_attempt"
+OGD_RETRY_SECONDS = 15 * 60
 
 
 class InboxError(RuntimeError):
@@ -126,7 +132,9 @@ def daily_note_contents(review_id: str, review_date: str, raw_log: str, tactical
             + raw_log + "\n\n## 戦術レビュー\n\n" + tactical + "\n")
 
 
-def write_review(item: dict) -> list[str]:
+def write_review(item: dict, allow_second_note: bool = False) -> list[str]:
+    """Save one review. With allow_second_note (one-off owner decision for a date),
+    a different review for the same day goes to YYYY-MM-DD_2.md, _3.md ... instead of failing."""
     review_id, review_date, raw_log, tactical = safe_review(item)
     vault = VAULT.expanduser().resolve()
     if not vault.is_dir():
@@ -141,12 +149,65 @@ def write_review(item: dict) -> list[str]:
         directory.mkdir(exist_ok=True)
         if not directory.resolve().is_relative_to(vault):
             raise InboxError("review directory resolves outside the Vault")
-    target = directory / relative.name
     content = daily_note_contents(review_id, review_date, raw_log, tactical)
-    write_no_clobber(target, content)
-    if target.is_symlink() or target.read_bytes() != content.encode("utf-8"):
-        raise InboxError("local note verification failed")
-    return [relative.as_posix()]
+    for n in range(1, 10 if allow_second_note else 2):
+        name = relative.name if n == 1 else f"{review_date}_{n}.md"
+        target = directory / name
+        try:
+            write_no_clobber(target, content)
+        except InboxError as exc:
+            if allow_second_note and "different note" in str(exc):
+                continue
+            raise
+        if target.is_symlink() or target.read_bytes() != content.encode("utf-8"):
+            raise InboxError("local note verification failed")
+        return [(relative.parent / name).as_posix()]
+    raise InboxError("too many different notes for this date")
+
+
+def monthly_notes_missing_from_ogd(vault: Path) -> list[str]:
+    """Monthly review notes that the OGD plugin (iPhone Pull) does not know yet.
+
+    The Mac rarely runs Obsidian, so the plugin's auto-push never sees these
+    files. Drive for desktop's "My Mac" backup is a different tree that OGD
+    cannot read (drive.file scope).
+    """
+    data = json.loads((vault / OGD_DATA_JSON).read_text(encoding="utf-8"))
+    known = set((data.get("driveIdToPath") or {}).values())
+    notes = sorted((vault / RELATIVE_DIR).glob("[0-9][0-9][0-9][0-9]-[0-9][0-9]/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*.md"))
+    paths = [p.relative_to(vault).as_posix() for p in notes if p.is_file() and not p.is_symlink()]
+    return [p for p in paths if p not in known]
+
+
+def push_monthly_notes_to_ogd(force: bool) -> bool:
+    """Upload missing monthly notes through the existing OGD retag helper. Never blocks saving."""
+    vault = VAULT.expanduser().resolve()
+    try:
+        missing = monthly_notes_missing_from_ogd(vault)
+    except (OSError, ValueError) as exc:
+        print(f"OGD check failed: {type(exc).__name__}", file=sys.stderr)
+        return False
+    if not missing:
+        return True
+    try:
+        recent = time.time() - OGD_STAMP.stat().st_mtime < OGD_RETRY_SECONDS
+    except OSError:
+        recent = False
+    if recent and not force:
+        return True
+    OGD_STAMP.parent.mkdir(parents=True, exist_ok=True)
+    OGD_STAMP.touch()
+    try:
+        done = subprocess.run([sys.executable, str(OGD_RETAG), *missing], capture_output=True,
+                              text=True, timeout=180, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"OGD upload failed: {type(exc).__name__}", file=sys.stderr)
+        return False
+    if done.returncode != 0:
+        print(f"OGD upload failed exit={done.returncode} pending={len(missing)}", file=sys.stderr)
+        return False
+    print(f"OGD upload ok {len(missing)} note(s): {', '.join(Path(p).name for p in missing)}")
+    return True
 
 
 def process_vault_read_requests(api: str, key: str, items: list) -> bool:
@@ -185,7 +246,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="list pending review IDs without saving")
     parser.add_argument("--reads-only", action="store_true", help="serve Vault reads while holding all review writes and acknowledgements")
+    parser.add_argument("--hold-date", action="append", default=[], type=date.fromisoformat, metavar="YYYY-MM-DD",
+                        help="keep reviews for this date pending in the cloud queue (repeatable)")
+    parser.add_argument("--allow-second-note-date", action="append", default=[], type=date.fromisoformat,
+                        metavar="YYYY-MM-DD", help="one-off: save a different same-day review as YYYY-MM-DD_2.md")
+    parser.add_argument("--no-ogd-push", action="store_true", help="skip uploading monthly notes for iPhone Pull")
     args = parser.parse_args()
+    hold_dates = {d.isoformat() for d in args.hold_date}
+    second_note_dates = {d.isoformat() for d in args.allow_second_note_date}
     api = (os.environ.get("OBSIDIAN_REVIEW_INBOX_URL") or DEFAULT_API).rstrip("/")
     key = (os.environ.get("OBSIDIAN_REVIEW_POLL_KEY") or "").strip()
     read_key = (os.environ.get("OBSIDIAN_VAULT_POLL_KEY") or "").strip()
@@ -211,10 +279,14 @@ def main() -> int:
     if isinstance(expired_count, int) and expired_count > 0:
         print(f"warning: {expired_count} pending review(s) expired before Mac delivery", file=sys.stderr)
     failed = False
+    saved_any = False
     for item in items:
         review_id = str(item.get("review_id") or "") if isinstance(item, dict) else "unknown"
         if args.reads_only:
             print(f"review held {review_id[:8]}; reads-only mode")
+            continue
+        if isinstance(item, dict) and str(item.get("review_date") or "") in hold_dates:
+            print(f"review held {review_id[:8]} {item.get('review_date')}; hold-date")
             continue
         try:
             if not isinstance(item, dict):
@@ -223,17 +295,21 @@ def main() -> int:
                 safe_review(item)
                 print(f"pending {review_id[:8]} {item.get('review_date')}")
                 continue
-            paths = write_review(item)
+            paths = write_review(item, allow_second_note=str(item.get("review_date") or "") in second_note_dates)
             api_request(
                 f"{api}/api/obsidian-review/inbox",
                 key,
                 method="POST",
                 payload={"review_id": review_id, "saved_paths": paths},
             )
-            print(f"saved locally {review_id[:8]} {item.get('review_date')}; existing Obsidian sync pending verification")
+            saved_any = True
+            print(f"saved locally {review_id[:8]} {item.get('review_date')}; Drive upload follows")
         except (InboxError, OSError, ValueError) as exc:
             failed = True
             print(f"review {review_id[:8]}: {exc}", file=sys.stderr)
+    if not args.dry_run and not args.reads_only and not args.no_ogd_push:
+        if not push_monthly_notes_to_ogd(force=saved_any):
+            failed = True
     read_items = result.get("vault_read_items") or []
     if read_key and not args.dry_run and not process_vault_read_requests(api, read_key, read_items):
         failed = True

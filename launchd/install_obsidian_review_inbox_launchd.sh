@@ -1,13 +1,22 @@
 #!/bin/zsh
 # Install ChatGPT review and read polling (every minute, Mac outbound-only).
 set -euo pipefail
+# Usage: $0 [--reads-only] [--hold-date YYYY-MM-DD]... [--no-ogd-push]
 MODE_ARG=""
-if [[ $# -eq 1 && "$1" == "--reads-only" ]]; then
-  MODE_ARG="<string>--reads-only</string>"
-elif [[ $# -ne 0 ]]; then
-  echo "usage: $0 [--reads-only]" >&2
-  exit 2
-fi
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --reads-only|--no-ogd-push)
+      MODE_ARG="${MODE_ARG}<string>$1</string>"; shift ;;
+    --hold-date)
+      if [[ $# -lt 2 || ! "$2" =~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' ]]; then
+        echo "--hold-date needs YYYY-MM-DD" >&2; exit 2
+      fi
+      MODE_ARG="${MODE_ARG}<string>--hold-date</string><string>$2</string>"; shift 2 ;;
+    *)
+      echo "usage: $0 [--reads-only] [--hold-date YYYY-MM-DD]... [--no-ogd-push]" >&2
+      exit 2 ;;
+  esac
+done
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 LABEL="com.matsunoma.jarvis.obsidian-review-inbox"
 PLIST="${HOME}/Library/LaunchAgents/${LABEL}.plist"
