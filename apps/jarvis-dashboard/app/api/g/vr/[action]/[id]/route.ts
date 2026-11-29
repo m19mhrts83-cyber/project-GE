@@ -7,8 +7,10 @@ import {
   htmlPage,
   isVendorReplyTriageId,
   parseVrAction,
+  vrLinkCheck,
   vrSigOk,
 } from "@/lib/vendorReplySlackAction";
+import { LINK_ERROR_TEXT } from "@/lib/actionKeys";
 
 export const runtime = "nodejs";
 
@@ -32,12 +34,9 @@ export async function GET(
   }
 
   const sig = request.nextUrl.searchParams.get("s");
-  if (!vrSigOk(id, action, sig)) {
-    return htmlPage(
-      "認証エラー",
-      "署名が無効です（リンクが古い／トークン不一致の可能性）",
-      false,
-    );
+  const check = vrLinkCheck(id, action, sig);
+  if (check !== "ok") {
+    return htmlPage(check === "expired" ? "期限切れ" : "認証エラー", LINK_ERROR_TEXT[check], false);
   }
 
   if (request.nextUrl.searchParams.get("cancel") === "1") {

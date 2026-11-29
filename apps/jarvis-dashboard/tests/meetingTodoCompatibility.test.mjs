@@ -12,7 +12,7 @@ function load(file,deps) {
 test('payload keeps candidate id and legacy shape remains readable',()=>{
  const action=load('todoist312SlackAction.ts',{
   'next/server':{NextResponse:class{}},'@/lib/meetingTodoAction':{},'@/lib/meetingTodoDeps':{},
-  '@/lib/todoistTasks':{},'@/lib/ownerDecisionLog':{}
+  '@/lib/todoistTasks':{},'@/lib/ownerDecisionLog':{},'@/lib/actionKeys':load('actionKeys.ts',{})
  });
  const old={n:1,lane:'ai_raimo',title:'Synthetic task',origin:'sb'};
  assert.equal(action.decodeT312Proposal(action.encodeT312Proposal(old)).title,old.title);

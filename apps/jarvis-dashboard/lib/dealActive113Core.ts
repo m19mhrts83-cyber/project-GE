@@ -25,15 +25,20 @@ export const D113_ICON: Record<D113Action, string> = {
   done: "✅",
 };
 
-/** 署名に使う秘密の候補（先頭で署名、全部で検証）。Python の ACTION_SECRET_NAMES と同じ順。 */
+/**
+ * 署名に使う秘密の候補（先頭で署名、全部で検証）。lib/actionKeys.ts と同じ規則
+ * （窓口の鍵 → 移行中の予備。ACTION_KEYS_STRICT=1 で予備なし）。node --test から読むため import しない。
+ */
 export const D113_SECRET_NAMES = [
   "DEAL_ACTIVE_113_ACTION_TOKEN",
   "PROPERTY_GATE_ACTION_TOKEN",
 ] as const;
 
 export function d113Secrets(env: Record<string, string | undefined> = process.env): string[] {
+  const strict = ["1", "true", "yes", "on"].includes(String(env.ACTION_KEYS_STRICT || "").trim().toLowerCase());
+  const names = strict ? D113_SECRET_NAMES.slice(0, 1) : D113_SECRET_NAMES;
   const out: string[] = [];
-  for (const name of D113_SECRET_NAMES) {
+  for (const name of names) {
     const s = (env[name] || "").trim();
     if (s && !out.includes(s)) out.push(s);
   }

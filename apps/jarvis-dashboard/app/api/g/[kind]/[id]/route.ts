@@ -4,20 +4,30 @@ import {
   fetchDealEvents,
   fetchDealForJudgment,
   htmlPage,
+  gateLinkCheck,
   judgmentDetailHtml,
   parseAction,
-  sigOk,
   type GateAction,
 } from "@/lib/propertyGateAction";
+import { LINK_ERROR_TEXT } from "@/lib/actionKeys";
 
 export const runtime = "nodejs";
 
 /**
  * 短縮ゲート URL
- *   Yes: /api/g/y/{deal_id}?s={hmac10}
- *   No:  /api/g/n/{deal_id}?s={hmac10}
- *   詳細: /api/g/d/{deal_id} → ログイン不要の判断材料表（Yes/No 付き）
+ *   Yes: /api/g/y/{deal_id}?s={署名}
+ *   No:  /api/g/n/{deal_id}?s={署名}
+ *   詳細: /api/g/d/{deal_id}?s={署名} → 判断材料表（Yes/No 付き）
+ * s は `<hmac10>.<期限>`（lib/actionKeys.ts）。署名の無いリンクは開かない。
  */
+
+function linkError(check: "expired" | "bad") {
+  return htmlPage(
+    check === "expired" ? "期限切れ" : "認証エラー",
+    `${LINK_ERROR_TEXT[check]}\nログイン後の Jarvis ダッシュボードからは、いつでも見られます。`,
+    false,
+  );
+}
 
 function kindToAction(kind: string): GateAction | null {
   const k = kind.trim().toLowerCase();
@@ -38,7 +48,11 @@ export async function GET(
     return htmlPage("エラー", "deal_id が不正です", false);
   }
 
+  const sig = request.nextUrl.searchParams.get("s");
+
   if (k === "d") {
+    const check = gateLinkCheck(dealId, "detail", sig);
+    if (check !== "ok") return linkError(check);
     const deal = await fetchDealForJudgment(dealId);
     if (!deal) {
       return htmlPage("エラー", "案件が見つかりません", false);
@@ -58,10 +72,8 @@ export async function GET(
     return htmlPage("エラー", "kind は y / n / d です", false);
   }
 
-  const sig = request.nextUrl.searchParams.get("s");
-  if (!sigOk(dealId, action, sig)) {
-    return htmlPage("認証エラー", "署名が無効です（リンクが古い可能性があります）", false);
-  }
+  const check = gateLinkCheck(dealId, action, sig);
+  if (check !== "ok") return linkError(check);
 
   const result = await applyGate(dealId, action, "slack_short_link");
   return htmlPage(
