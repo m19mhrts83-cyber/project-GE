@@ -123,3 +123,20 @@ Vault正本は `~/Documents/500_Obsidian_r1`。Google DriveはOGD同期ハブ、
 - APIの内部 `delivered` はローカル保存receiptを意味する。Google DriveやiPhoneへの反映確認とは分離する。旧2ファイル形式のreceiptは更新中の互換性のため受理する。
 - 11月12日分は旧2ファイルから本文を読み、新規日付ノートを作成する。既存2ファイルは削除せず保持する。Cloud本文は既に消去済みなので、元の送信本文とのバイト一致を遡って保証するものではない。
 - review_idによるChatGPTの保存状態照会tool追加は別途未実装。既存ログの古い `saved and synced` は現在のworkerでは `saved locally` として区別する。
+
+## 2026-11-30 保存再開・iPhone 経路の修正（現行）
+
+- 11/20〜11/29 は LaunchAgent が `--reads-only` のままで、11/19・11/24・11/26 が Cloud に pending のまま残っていた。11/29 23:39 に保存モードへ戻し、11/24・11/26 を保存・ack した（本文の文字数が受付時と一致）
+- **iPhone 経路の訂正**: 11/12〜11/16 の月別ノートは Drive for desktop の「マイ Mac/Documents」バックアップに入っていただけで、OGD プラグインの Drive ツリー（drive.file スコープ）には無かった。iPhone の Pull で見えなかったのはこのため。Mac の Obsidian はほぼ起動しないので、プラグインの自動 push には頼れない
+- 現在の worker は保存後（と15分ごとの再試行）に、OGD 管理表 `driveIdToPath` に無い月別ノート `★Journal/YYYY-MM/YYYY-MM-DD*.md` を既存 `scripts/jarvis_obsidian_ogd_retag.py` で OGD トークン経由・vault/path プロパティ付きで上げる。失敗しても保存と ack は止めない（ログに `OGD upload failed`）。止める: `--no-ogd-push`
+- `--hold-date YYYY-MM-DD`（複数可）: その日付のレビューだけ Cloud に pending のまま残す。`--allow-second-note-date YYYY-MM-DD`: 本人判断がある日付に限り、同日の別内容を `YYYY-MM-DD_2.md` に保存する（普段は従来どおり上書きせずエラー）。11/19 は松野さん判断で両方保存（先の版=`2026-11-19.md`、後の版=`2026-11-19_2.md`）
+- 監視: 5分監視が、pending が2時間以上 Mac に保存されないとき #ops に1行（新しく滞留した review_id ごとに1回。`obsidian_review_agent_status.pending_alert_ids`）
+- ログ: runner の14日超ログ削除が `exit` の後ろにあって動いていなかったのを修正
+- インストール: `zsh ~/.local/libexec/jarvis-obsidian-review/launchd/install_obsidian_review_inbox_launchd.sh [--reads-only] [--hold-date YYYY-MM-DD]... [--no-ogd-push]`。実行コピーの配置対象は worker・Vault reader・**OGD retag**・runner・installer の5ファイル
+- ChatGPT から review_id で保存状態を照会する道具は作らない（後で）。日常の確認は「iPhone で Pull → 出てこなければ Slack #ops を見る」
+
+### 日常の確認
+
+1. ChatGPT で「確定」→ 受付（review_id）
+2. 2分ほど後に iPhone の Obsidian で「Pull from Google Drive」→ `★Journal/YYYY-MM/YYYY-MM-DD.md` を開く
+3. 出てこなければ Slack #ops（Mac停止・2時間超の滞留を通知）を見て、Miss Lemon に「レビュー保存を確認して」と言う

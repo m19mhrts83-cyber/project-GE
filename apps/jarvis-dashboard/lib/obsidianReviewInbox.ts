@@ -67,7 +67,8 @@ export async function enqueueDailyReview(
 /** Accept one monthly daily note, plus legacy two-file receipts during rollout. */
 export function validSavedReviewPaths(reviewId: string, paths: unknown[]): boolean {
   if (paths.length === 1 && typeof paths[0] === "string") {
-    const m = /^01_Journaling\/★Journal\/(\d{4}-\d{2})\/(\d{4}-\d{2}-\d{2})\.md$/.exec(paths[0]);
+    // A second review for the same day (owner decision) is saved as YYYY-MM-DD_2.md.
+    const m = /^01_Journaling\/★Journal\/(\d{4}-\d{2})\/(\d{4}-\d{2}-\d{2})(?:_[2-9])?\.md$/.exec(paths[0]);
     if (!m || m[1] !== m[2].slice(0, 7)) return false;
     const date = new Date(`${m[2]}T00:00:00Z`);
     return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === m[2];
@@ -80,4 +81,28 @@ export function validSavedReviewPaths(reviewId: string, paths: unknown[]): boole
   if (!match) return false;
   const stem = `${prefix}${match[1]}_${suffix}`;
   return paths[0] === `${stem}_生ログ.md` && paths[1] === `${stem}_戦術レビュー.md`;
+}
+
+export const STUCK_PENDING_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * Decide whether pending reviews that the Mac has not saved for 2h+ need a new #ops line.
+ * Notifies once per newly stuck review_id; an empty stuck set clears the memory silently.
+ */
+export function stuckPendingAlert(
+  pending: { review_id: string; created_at: string }[],
+  alreadyNotified: string | null,
+  now: number,
+): { ids: string; notify: boolean; count: number; oldest: string | null } {
+  const stuck = pending
+    .filter((row) => now - Date.parse(row.created_at) >= STUCK_PENDING_MS)
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  const ids = stuck.map((row) => row.review_id.slice(0, 8));
+  const previous = new Set((alreadyNotified || "").split(",").filter(Boolean));
+  return {
+    ids: ids.join(","),
+    notify: ids.some((id) => !previous.has(id)),
+    count: ids.length,
+    oldest: stuck[0]?.created_at ?? null,
+  };
 }
