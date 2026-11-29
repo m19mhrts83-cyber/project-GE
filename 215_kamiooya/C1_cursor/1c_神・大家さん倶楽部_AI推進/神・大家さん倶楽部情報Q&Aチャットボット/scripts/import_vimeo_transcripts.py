@@ -17,6 +17,7 @@ REPO = next(p for p in HERE.parents if (p / "config/kamiooya_kiso_transcripts.ya
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / "scripts"))
 
+from jarvis_cloud_file import read_text_retry
 from embed_to_supabase import load_env, get_client, batch_embed_texts
 from notta_to_knowledge import Cue, chunk_cues, parse_timestamp
 from mirror_knowledge_to_raimo import get_json, post_json
@@ -180,7 +181,7 @@ def main() -> int:
             continue
         name = lesson.get('jarvis_file') or f"基礎講座文字起こし_{lesson['slug']}.md"
         origin = args.graph_root.rstrip('/') + '/' + name
-        text = ((args.input_dir/name).read_text() if args.input_dir else retry(lambda: read_file_graph(origin)).decode('utf-8-sig'))
+        text = (read_text_retry(args.input_dir/name) if args.input_dir else retry(lambda: read_file_graph(origin)).decode('utf-8-sig'))
         records = build_records(lesson, text, origin, args.course)
         if lesson.get('status') == 'vtt_ready' and not records:
             raise RuntimeError(f"字幕ありmanifestと本文の不一致: {lesson['slug']}")

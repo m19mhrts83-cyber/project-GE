@@ -82,6 +82,73 @@ class VideoDailyModeTest(unittest.TestCase):
         self.assertIn("新しい講義", msg)
         self.assertNotIn("Notta", msg)
 
+    def test_judge_only_real_failures(self):
+        ok = [{"step": "Whisper 神大家0.はじめに", "ok": True}, {"step": "登録", "ok": True}]
+        self.assertEqual(self.vw.judge(ok), "🟢正常")
+        self.assertEqual(self.vw.judge([]), "🟢正常")
+        self.assertEqual(self.vw.judge(ok + [{"step": "登録 X", "ok": False}]), "🔴要対応")
+        self.assertNotIn("要対応", self.vw.build_message("11/29", {"videos": 0, "chunks": 0, "whisper_videos": 0}, {}, ok,
+                                                       None, Path("r.md")))
+        self.assertIn("要対応", self.vw.build_message("11/29", {"videos": 0, "chunks": 0, "whisper_videos": 0}, {},
+                                                    ok + [{"step": "登録 X", "ok": False}], None, Path("r.md")))
+
+    def test_run_records_exit_code_and_ok(self):
+        import io
+        steps: list[dict] = []
+        log = io.StringIO()
+        self.vw.run("ok", [sys.executable, "-c", "print('x')"], log, steps)
+        self.vw.run("silent-fail", [sys.executable, "-c", "import sys; print('header'); sys.exit(3)"], log, steps)
+        self.assertTrue(steps[0]["ok"])
+        self.assertFalse(steps[1]["ok"])
+        self.assertIn("終了コード 3", steps[1]["tail"][-1])
+
+
+class CloudReadRetryTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(REPO / "scripts"))
+        cls.cf = _load("jarvis_cloud_file", REPO / "scripts/jarvis_cloud_file.py")
+
+    def test_retries_deadlock_then_reads(self):
+        import errno
+        from unittest import mock
+        real = Path.read_text
+        calls = {"n": 0}
+
+        def flaky(self, *a, **k):
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise OSError(errno.EDEADLK, "Resource deadlock avoided")
+            return real(self, *a, **k)
+
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a.md"
+            f.write_text("本文", encoding="utf-8")
+            with mock.patch.object(Path, "read_text", flaky):
+                self.assertEqual(self.cf.read_text_retry(f, wait_sec=0), "本文")
+        self.assertEqual(calls["n"], 3)
+
+    def test_persistent_deadlock_raises_and_missing_is_immediate(self):
+        import errno
+        from unittest import mock
+        with mock.patch.object(Path, "read_text", side_effect=OSError(errno.EDEADLK, "x")):
+            with self.assertRaises(OSError):
+                self.cf.read_text_retry(Path("/x"), attempts=2, wait_sec=0)
+        with self.assertRaises(FileNotFoundError):
+            self.cf.read_text_retry(Path("/nonexistent/zzz.md"), wait_sec=0)
+
+
+class WhisperNoTargetTest(unittest.TestCase):
+    def test_no_targets_exits_zero_without_models(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            m = Path(d) / "course9_status.json"
+            m.write_text(json.dumps({"lessons": [{"slug": "a", "status": "no_video", "jarvis_file": "a.md"}]}), encoding="utf-8")
+            p = subprocess.run([sys.executable, str(REPO / "scripts/jarvis_westudy_whisper_fallback.py"), "--manifest", str(m),
+                                "--input-dir", d, "--course", "テスト"], capture_output=True, text=True)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn("字幕なし 0 レッスン", p.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

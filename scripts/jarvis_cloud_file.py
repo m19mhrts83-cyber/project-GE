@@ -76,6 +76,29 @@ def read_text_cloud(
     return None
 
 
+def read_text_retry(
+    path: Path,
+    *,
+    encoding: str = "utf-8",
+    attempts: int = 5,
+    wait_sec: float = DEFAULT_WAIT_SEC,
+) -> str:
+    """read_text_cloud の「読めなければ例外」版。取込のように、読めない = 失敗にしたい所で使う。
+
+    EDEADLK／EAGAIN（未ダウンロードの実体化待ち）だけを再試行し、ファイルが無い等は即座に投げる。
+    """
+    import errno
+
+    for i in range(max(1, attempts)):
+        try:
+            return Path(path).read_text(encoding=encoding)
+        except OSError as exc:
+            if exc.errno not in (errno.EDEADLK, errno.EAGAIN, errno.EINTR) or i + 1 >= attempts:
+                raise
+            time.sleep(wait_sec)
+    raise AssertionError("unreachable")
+
+
 def copy_cloud(
     src: Path,
     dst: Path,
