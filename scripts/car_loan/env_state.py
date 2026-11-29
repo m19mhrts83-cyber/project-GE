@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import date
 from pathlib import Path
 
@@ -10,10 +11,27 @@ ENV_FILE = REPO_ROOT / ".env.jarvis_private"
 STATE_FILE = REPO_ROOT / ".jarvis_state" / "car_loan.json"
 
 
+MONEY_OP_ENV = REPO_ROOT / "config" / "op" / "money_personal.env"
+
+
+def _overlay_op_injected(env: dict[str, str]) -> dict[str, str]:
+    """scripts/jarvis_op_money_run.sh（op run）が渡した鍵は、プロセス環境の値を優先して入れる。"""
+    try:
+        lines = MONEY_OP_ENV.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return env
+    for line in lines:
+        key, sep, _ = line.partition("=")
+        key = key.strip()
+        if sep and key and not key.startswith("#") and os.environ.get(key):
+            env[key] = os.environ[key]
+    return env
+
+
 def load_env(path: Path = ENV_FILE) -> dict[str, str]:
     env: dict[str, str] = {}
     if not path.is_file():
-        return env
+        return _overlay_op_injected(env)
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -21,7 +39,7 @@ def load_env(path: Path = ENV_FILE) -> dict[str, str]:
         key, _, val = line.partition("=")
         val = val.strip().strip('"').strip("'")
         env[key.strip()] = val
-    return env
+    return _overlay_op_injected(env)
 
 
 def load_state(path: Path = STATE_FILE) -> dict:
