@@ -1,6 +1,8 @@
 #!/bin/zsh
 # WeStudy 自分用アーカイブ（admin Drive・本文＋添付）の週次更新。
 # GHA の CSV→Supabase/Raimo とは別。画像は CI に載せない。
+# WeStudy の ID・パスワードは 1Password（config/op/westudy.env の場所）→ 無ければ従来の .env。
+# 認証だけ確かめる（取得しない・state も書かない）: westudy_gdrive_archive_runner.sh --check-auth
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,6 +15,28 @@ LOG_DIR="${HOME}/Library/Logs/jarvis_westudy_gdrive"
 STATE_JSON="${REPO_DIR}/.jarvis_state/westudy_gdrive_weekly.json"
 ENV_ONEDRIVE="${HOME}/Library/CloudStorage/OneDrive-個人用/215_神・大家さん倶楽部/C1_cursor/1c_神・大家さん倶楽部_AI推進/神・大家さん倶楽部情報Q&Aチャットボット/scripts/.env"
 ENV_REPO="${REPO_DIR}/215_kamiooya/C1_cursor/1c_神・大家さん倶楽部_AI推進/神・大家さん倶楽部情報Q&Aチャットボット/scripts/.env"
+
+OP_REF_FILE="${REPO_DIR}/config/op/westudy.env"
+source "${REPO_DIR}/scripts/westudy_credentials.sh"
+
+load_credentials() {
+  westudy_load_credentials "$OP_REF_FILE" "$ENV_ONEDRIVE" "$ENV_REPO"
+}
+
+case "${1:-}" in
+  "") ;;
+  --check-auth)
+    RC=0
+    load_credentials || RC=2
+    print -rl -- "${westudy_cred_report[@]}"
+    echo "# check-auth exit=${RC}"
+    exit "$RC"
+    ;;
+  *)
+    echo "usage: $0 [--check-auth]" >&2
+    exit 64
+    ;;
+esac
 
 mkdir -p "$LOG_DIR" "${REPO_DIR}/.jarvis_state" "$OUT" "$STATE_DIR"
 STAMP="$(date +%Y%m%d_%H%M%S)"
@@ -74,20 +98,11 @@ if [[ ! -d "$DRIVE" ]]; then
   exit 2
 fi
 
-if [[ -f "$ENV_ONEDRIVE" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$ENV_ONEDRIVE"
-  set +a
-elif [[ -f "$ENV_REPO" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$ENV_REPO"
-  set +a
-fi
-
-if [[ -z "${WESTUDY_USER:-}" || -z "${WESTUDY_PASS:-}" ]]; then
-  echo "# WESTUDY_USER/PASS なし" >>"$LOG"
+if load_credentials; then
+  print -rl -- "${westudy_cred_report[@]}" >>"$LOG"
+else
+  # 手で回したときにも理由が見えるように、ログと stderr の両方へ
+  print -rl -- "${westudy_cred_report[@]}" | tee -a "$LOG" >&2
   write_state "$(date '+%Y-%m-%dT%H:%M:%S+09:00')" "$(date '+%Y-%m-%dT%H:%M:%S+09:00')" 2
   exit 2
 fi
@@ -105,9 +120,10 @@ set +e
     --force --save-attachments \
     --output-root "$OUT" \
     --state-dir "$STATE_DIR"
-  echo "# end exit=$?"
+  # 取得の終了コードは echo の前に控える（{} の終了コードは echo の 0 になる）
+  EC=$?
+  echo "# end exit=${EC}"
 } >>"$LOG" 2>&1
-EC=$?
 set -e
 write_state "$STARTED" "$(date '+%Y-%m-%dT%H:%M:%S+09:00')" "$EC"
 exit "$EC"
