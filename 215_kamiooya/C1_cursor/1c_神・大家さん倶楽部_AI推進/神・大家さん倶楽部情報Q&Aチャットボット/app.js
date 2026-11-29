@@ -6621,7 +6621,8 @@ const App = {
   // 待っている間のおすすめ講座（11/11 松野さん、いけともさんの事例）。質問の言葉と講座タイトルの重なりで最大3件。
   // データは画面に同梱している講座一覧（WESTUDY_COURSE_CATALOG）だけを使い、AIも追加の通信も使わない。
   answerWaitCourses: (query) => {
-    const cat=window.WESTUDY_COURSE_CATALOG||{};const q=String(query||'').replace(/[\s、。？！?!・「」（）()]/g,'');
+    // 11/29 松野さん「探して」と聞いた時に講座・動画・解説などの言葉で関係ない講座が並ばないよう、探す言い回しを外してから比べる。
+    const cat=window.WESTUDY_COURSE_CATALOG||{};const q=String(query||'').replace(/(講座|動画|セミナー|グルコン|レッスン|解説して(?:いる|る)?|解説|について|に関して|を?探して(?:ください|下さい|います|ます)?|探してる|探す|教えて(?:ください|下さい)?|ありますか|あります|一覧|見たい|おすすめ|オススメ|紹介して)/g,' ').replace(/[\s、。？！?!・「」（）()]/g,'');
     if(q.length<2)return [];
     const grams=new Set();for(let i=0;i<q.length-1;i++){const g=q.slice(i,i+2);if(!/^[ぁ-ん]{2}$/.test(g))grams.add(g);}
     if(!grams.size)return [];
@@ -6631,7 +6632,9 @@ const App = {
       const text=String(v.title)+' '+String(v.section||'');let score=0;grams.forEach((g)=>{if(text.indexOf(g)>=0)score+=1;});
       const key=String(v.title).replace(/\s+/g,'');if(score>=2&&!seen.has(key)){seen.add(key);rows.push({url:url,title:String(v.title),course:String(v.course||''),score:score});}
     });
-    return rows.sort((a,b)=>b.score-a.score).slice(0,3);
+    // 同点なら単独の講座を先、グルコンを後（講座動画探しの一覧と同じ並び）。
+    const gk=(r)=>/グルコン/.test(r.title+r.course)?1:0;
+    return rows.sort((a,b)=>b.score-a.score||gk(a)-gk(b)).slice(0,3);
   },
   answerWaitCoursesHtml: () => {
     const p=App.state.pendingAnswerRequest;const list=App.answerWaitCourses(p&&p.query);

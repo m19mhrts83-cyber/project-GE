@@ -503,7 +503,9 @@ function displaySourceTitle(title: string): string {
 const VIDEO_WORD_RE = /(動画|講座|セミナー|グルコン|レッスン)/;
 const FIND_WORD_RE = /(探|教えて|一覧|どれ|どこ|ありますか|ある[？?]|見たい|見れる|見られる|知りたい|おすすめ|オススメ|紹介)/;
 const TOPIC_CUT_RE = /^(.*?)(について|に関する|に関して|を解説|が分かる|がわかる|を学べる|を学ぶ|の(?:講座|動画|セミナー|グルコン|レッスン))/;
-const FINDER_NOISE_RE = /(講座|動画|セミナー|グルコン|レッスン|を?探して(?:ください|下さい)?|探す|教えて(?:ください|下さい)?|ありますか|一覧|見たい|おすすめ|オススメ|紹介して|解説している|解説|知りたい)/g;
+const FINDER_NOISE_RE = /(講座|動画|セミナー|グルコン|レッスン|を?探して(?:ください|下さい|います|ます|る)?|探す|教えて(?:ください|下さい)?|ありますか|あります|一覧|見たい|おすすめ|オススメ|紹介して|解説している|解説|知りたい)/g;
+// 11/29 松野さん「探してます」と聞いた時のずれ。テーマ以外の飾りの言葉（おすすめ・何か・〜に強い・〜したいので 等）を外す。
+const FINDER_ADORN_RE = /(何か|なにか|おすすめ|オススメ|お勧め|(?:に|が)?強い|(?:が)?いい|(?:が)?良い|について|に関して|(?:を)?勉強したい(?:ので)?|(?:を)?学びたい(?:ので)?|(?:を)?知りたい(?:ので)?|したい(?:ので)?|んですけど|ですけど|けど|ので|ってある|って|ます|います|てる)/g;
 export const VIDEO_FINDER_LIST_LIMIT = 8;
 const VIDEO_FINDER_CONTEXT_SOURCES = 3;
 const VIDEO_FINDER_CHUNKS_PER_SOURCE = 2;
@@ -515,10 +517,12 @@ export function videoFinderKeywords(query: string): string[] | null {
   const cut = s.match(TOPIC_CUT_RE);
   const topic = cut && cut[1].trim() ? cut[1] : s.replace(FINDER_NOISE_RE, " ");
   const words = topic
+    .replace(FINDER_NOISE_RE, " ")
+    .replace(FINDER_ADORN_RE, " ")
     .replace(/[?？「」『』"'()（）\\*%,]/g, " ")
-    .split(/[\s、・&＆/]+|や|と(?=[^\s]{2,})/)
+    .split(/[\s、・&＆/]+|や|と(?=[^\s]{2,})|(?<=[^\sぁ-ん]{2})(?:で|に)(?=[^\s])/)
     .map((w) => w.replace(/^(の|を|は|が|で|に)+|(の|を|は|が|で|に|など|とか)+$/g, "").trim())
-    .filter((w) => w.length >= 2 && !/^(神大家|神・大家|神大家さん倶楽部|会員サイト|サイト内)$/.test(w));
+    .filter((w) => w.length >= 2 && !/^[ぁ-ん]+$/.test(w) && !/^(神大家|神・大家|神大家さん倶楽部|会員サイト|サイト内)$/.test(w));
   const unique = Array.from(new Set(words)).slice(0, 4);
   return unique.length ? unique : null;
 }
