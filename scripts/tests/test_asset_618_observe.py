@@ -29,16 +29,18 @@ def database():
 class ObserveTests(unittest.TestCase):
     def test_inventory_separates_saved_old_missing_and_manual(self):
         r = monitor.inventory(database(), {'ok': True, 'rows': []}, now=NOW)
-        self.assertEqual(r['database_counts'], {'current_week': 2, 'older': 1, 'missing': 1})
+        self.assertEqual(r['database_counts'], {'current_week': 2, 'older': 1})
+        self.assertEqual(r['target_count'], 3)
         self.assertEqual(r['manual_reference_count'], 1)
         self.assertEqual(r['excluded_cards'], 1)
-        self.assertIn('ソニー子ども契約', r['slack_text'])
+        self.assertIn('対象外（本人判断）：ソニー子ども契約', r['slack_text'])
+        self.assertIn('未取得：なし', r['slack_text'])
         self.assertEqual(r['current_write'], 'not_verified')
         self.assertEqual(r['kurashift_display'], 'not_verified')
 
     def test_no_images_is_unregistered_not_capture_failure(self):
         r = monitor.inventory(database(), {'ok': True, 'rows': []}, now=NOW)
-        self.assertEqual(r['image_counts'], {'not_registered': 4})
+        self.assertEqual(r['image_counts'], {'not_registered': 3})
         self.assertIn('未登録は撮影失敗を意味しません', r['slack_text'])
 
     def test_failed_update_keeps_previous_good_distinct(self):
