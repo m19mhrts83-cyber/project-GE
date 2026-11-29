@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-11-28T04:34:12.183212+00:00",
+  "updated_at": "2026-11-29T03:50:17.227024+00:00",
   "lessons": {
     "lesson_desc_kamiooya-otoiawase": "e6d52b3fc7c4f46f",
     "lesson_desc_link": "062d064f62968839",
@@ -21,7 +21,7 @@
     "lesson_desc_step5_3": "24e535f810835087",
     "lesson_desc_step5-5": "e5925eebc01b8d6e",
     "lesson_desc_approach_chintaiheiyou": "b332246d5fc83a0d",
-    "lesson_desc_step6_1": "cc534a282e2d3558",
+    "lesson_desc_step6_1": "f4c2cffd3dce5d51",
     "lesson_desc_kamiooya-kiso-step7-1": "9771c17f7eba2b70",
     "lesson_desc_kamiooya-kiso-step8": "fdf3eb03dee29b07",
     "lesson_desc_kamiooya-kiso-step9": "9e805bb217da57c8",
@@ -65,7 +65,7 @@
     "lesson_desc_shouene_kaisei": "bd6d48f0e81f47e8",
     "lesson_desc_broadenterprise": "98c3814e3d4030ad",
     "lesson_desc_kaniejapan_toshigasu_puropan": "4a2508da74cda12a",
-    "lesson_desc_metax_puropan": "e284305d13cdecd9",
+    "lesson_desc_metax_puropan": "fbbab842a5ffd3bd",
     "lesson_desc_baikyaku": "2885b3057dd11bc4",
     "lesson_desc_sisannseiri": "b8bc146f2b31aa76",
     "lesson_desc_qa_baikyaku": "a65d7cee42e85b20",
@@ -93,6 +93,7 @@
     "lesson_desc_studysession-startguide": "7ccc99bd2710c0f4",
     "lesson_desc_seminar-lf": "341c84743afda993",
     "lesson_desc_seminar-orix": "7f0edd65960aeada",
+    "lesson_desc_seminar-agb": "9a3d24825fa65097",
     "lesson_desc_option_bukken_syoukai": "3cbff656fd1a4874",
     "lesson_desc_option_hudousan_listup": "542be61b8adeeab0",
     "lesson_desc_option_shuuzen_listup": "58ef0cd3b7ce459e",
@@ -283,7 +284,6 @@
     "lesson_desc_lesson-20260222_groupconsulting": "b8678ccbd5f3ab4d",
     "lesson_desc_lesson-20260125_groupconsulting": "170dd31892fe0632",
     "lesson_desc_lesson-20251228_groupconsulting": "a20387dff2338e75",
-    "lesson_desc_lesson-20251123_groupconsulting": "a698b82ad43f4379",
-    "lesson_desc_seminar-agb": "9a3d24825fa65097"
+    "lesson_desc_lesson-20251123_groupconsulting": "a698b82ad43f4379"
   }
 }
