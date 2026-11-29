@@ -95,6 +95,11 @@ class WestudyCredentialsTest(unittest.TestCase):
         self.assertIn(".env から読んだ", out)
         self.assertIn("got=file-user/file-pass", out)
 
+    def test_env_file_with_unset_reference_does_not_abort(self) -> None:
+        env_file = self._env_file("a.env", 'OTHER="$NOT_DEFINED"\nWESTUDY_USER=u\nWESTUDY_PASS=p\n')
+        out = self._run(self.op_missing, env_file)
+        self.assertIn("got=u/p", out)
+
     def test_second_env_file_is_tried(self) -> None:
         no_keys = self._env_file("a.env", "OTHER=1\n")
         has_keys = self._env_file("b.env", "WESTUDY_USER=u2\nWESTUDY_PASS=p2\n")

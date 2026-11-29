@@ -69,6 +69,8 @@ _westudy_from_1password() {
 }
 
 _westudy_from_env_file() {
+  # .env の中の未設定の参照で、表示を捨てたままスクリプトごと落ちないように
+  setopt localoptions unset
   local env_file="$1" err reason
   local had_user="${WESTUDY_USER:-}" had_pass="${WESTUDY_PASS:-}"
 
