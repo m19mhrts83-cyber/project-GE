@@ -3,32 +3,18 @@
 -- 前提: 20261129_app_members_a_table.sql を当て、private.app_members に本人（owner）を入れてあること。
 --       owner が1人もいなければ何も変えずに止まる（本人が締め出されないように）。
 -- 結果:
---   - お金・家計の表（下の owner_patterns に合う表）: owner だけが読み書きできる。
---   - それ以外の表: 名簿に載った人（owner と bot）が読み書きできる。
+--   - 株の売買注文の表（下の owner_patterns に合う表）: owner だけが読み書きできる。
+--   - それ以外の表（家計・健康なども）: 名簿に載った人（owner と bot）が読み書きできる。
 --   - service_role は規則の外なので、GitHub Actions・Mac のスクリプト・サーバ処理は変わらない。
 -- 1つのトランザクションで当てる（jarvis_supabase_apply_sql.py はファイル全体を1回で送る）。
 -- 何度当てても同じ結果になる（差し替え済みの規則は対象にならない）。
 
 do $$
 declare
-  -- owner だけにする表（表名の正規表現）。足す時はここに足し、B を当て直す。
+  -- owner だけにする表（表名の正規表現）。株の売買注文（trade_*）だけ。足す時はここに足し、B を当て直す。
+  -- 家計・健康・買付・lenders・metrics・money_ops（下書き）は名簿の人（本人・ボット）が使う（2026-11-29 松野さん決定）。
   owner_patterns text[] := array[
-    '^kurashift_finance_',
-    '^kurashift_household_',
-    '^kurashift_lifeplan_',
-    '^kurashift_loan_tracker_',
-    '^kurashift_money_ops$',
-    '^kurashift_mq_',
-    '^kurashift_tax_',
-    '^kurashift_plan_snapshots$',
-    '^kurashift_re_(actuals|annual_plans|gl_lines|statements)$',
-    '^liquidity_',
-    '^securities_',
-    '^portfolio_',
-    '^trade_',
-    '^cashflow_',
-    '^subscription_services$',
-    '^metrics$'
+    '^trade_'
   ];
   r record;
   is_owner boolean;
@@ -74,13 +60,13 @@ begin
     if is_owner then n_owner := n_owner + 1; else n_member := n_member + 1; end if;
   end loop;
 
-  -- 税の書類（Storage）は owner だけ
+  -- 税の書類（Storage）は名簿の人だけ
   if exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects'
              and policyname = 'kurashift_tax_objects_select') then
     drop policy kurashift_tax_objects_select on storage.objects;
-    create policy kurashift_tax_objects_owner_select on storage.objects
+    create policy kurashift_tax_objects_members_select on storage.objects
       for select to authenticated
-      using (bucket_id = 'kurashift-tax' and (select private.app_is_owner()));
+      using (bucket_id = 'kurashift-tax' and (select private.app_is_member()));
   end if;
 
   select count(*) into n_left
@@ -99,7 +85,7 @@ $$;
 -- 新しい表を作る時の規則（この後に作る表もこの形にする）:
 --   create policy <表>_members on public.<表> for all to authenticated
 --     using ((select private.app_is_member())) with check ((select private.app_is_member()));
---   お金・家計の表は private.app_is_owner() にし、上の owner_patterns にも足す。
+--   株の売買注文の表は private.app_is_owner() にし、上の owner_patterns にも足す。
 --
 -- 戻す時（緊急用。名簿で困った時だけ。本人の了承のうえで）:
 --   B で作った規則（<表>_owner / <表>_members）を消し、for all to authenticated using (true) with check (true) を作り直す。

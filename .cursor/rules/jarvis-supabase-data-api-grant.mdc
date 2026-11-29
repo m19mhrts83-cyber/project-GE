@@ -32,7 +32,7 @@ alwaysApply: true
 ```sql
 create table if not exists public.your_table ( ... );
 alter table public.your_table enable row level security;
--- 名簿の人だけ（using (true) は使わない。お金・家計の表は private.app_is_owner()）
+-- 名簿の人だけ（using (true) は使わない。株の売買注文の表は private.app_is_owner()）
 create policy your_table_members on public.your_table for all to authenticated
   using ((select private.app_is_member())) with check ((select private.app_is_member()));
 
