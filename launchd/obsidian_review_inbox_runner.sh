@@ -32,5 +32,6 @@ LOG="${LOG_DIR}/inbox_${STAMP}.log"
   fi
   echo "# end exit=${RC}"
 } >>"$LOG" 2>&1
-exit "$RC"
+# Keep two weeks of per-run logs (one file per minute). Must run before exit.
 find "$LOG_DIR" -name 'inbox_*.log' -mtime +14 -delete 2>/dev/null || true
+exit "$RC"

@@ -82,3 +82,28 @@ test("save receipts accept monthly notes and reject traversal, month mismatch, a
   assert.equal(validSavedReviewPaths(valid.review_id, [`${old}_生ログ.md`, `${old}_戦術レビュー.md`]), true);
   assert.equal(validSavedReviewPaths(valid.review_id, ["../elsewhere", `${old}_戦術レビュー.md`]), false);
 });
+
+test("stuck pending alert fires once per newly stuck review and clears silently", async () => {
+  const { stuckPendingAlert } = await import("../lib/obsidianReviewInbox.ts");
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const rows = [
+    { review_id: "b6c5e342-0000-4000-8000-000000000000", created_at: "2026-11-24T10:23:35Z" },
+    { review_id: "a35d74c8-0000-4000-8000-000000000000", created_at: "2026-11-19T10:50:35Z" },
+    { review_id: "ffffffff-0000-4000-8000-000000000000", created_at: "2026-11-30T11:30:00Z" },
+  ];
+  const first = stuckPendingAlert(rows, null, now);
+  assert.equal(first.notify, true);
+  assert.equal(first.count, 2);
+  assert.equal(first.ids, "a35d74c8,b6c5e342");
+  assert.equal(first.oldest, "2026-11-19T10:50:35Z");
+  assert.equal(stuckPendingAlert(rows, first.ids, now).notify, false);
+  const cleared = stuckPendingAlert([], first.ids, now);
+  assert.equal(cleared.notify, false);
+  assert.equal(cleared.ids, "");
+});
+
+test("saved path receipt accepts an owner-approved second note for the same day", () => {
+  const id = "9b6a6b45-0000-4000-8000-000000000000";
+  assert.equal(validSavedReviewPaths(id, ["01_Journaling/★Journal/2026-11/2026-11-19_2.md"]), true);
+  assert.equal(validSavedReviewPaths(id, ["01_Journaling/★Journal/2026-11/2026-11-19_x.md"]), false);
+});
