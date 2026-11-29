@@ -140,3 +140,9 @@ Vault正本は `~/Documents/500_Obsidian_r1`。Google DriveはOGD同期ハブ、
 1. ChatGPT で「確定」→ 受付（review_id）
 2. 2分ほど後に iPhone の Obsidian で「Pull from Google Drive」→ `★Journal/YYYY-MM/YYYY-MM-DD.md` を開く
 3. 出てこなければ Slack #ops（Mac停止・2時間超の滞留を通知）を見て、Miss Lemon に「レビュー保存を確認して」と言う
+
+### テストと iPhone の Pull（2026-11-30 追記）
+
+- `submit_daily_review` は日付を引数で受ける（サーバで今日に固定しない）。11/30 の音声テストでは「2099-12-30」と頼んでも ChatGPT が今日の日付で送り、本番の `2026-11-30.md` に入った（Vault の外の `~/.jarvis_reports/obsidian_test_quarantine/` へ移し、OGD Drive はゴミ箱へ）。音声チャットモードから保存ツールが動くことは確認できた
+- 保存経路のテストは Miss Lemon が submit API で 2099-12-31 を使って行う。ChatGPT から試すときは文字のチャットで、確認カードの `date` を見てから許可する。本番の日付に入ったら隔離する
+- iPhone の OGD プラグイン（v3.1.1）では、丸い矢印のリボンアイコンは **Push**。Pull はコマンドパレットの「Pull from Google Drive」だけ。起動時に自動で Pull が走り、その最中は Pull/Push を押しても通知なしで何もしない
