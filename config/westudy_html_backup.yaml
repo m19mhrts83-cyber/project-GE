@@ -40,8 +40,17 @@ handover:
     - scripts/tests/test_westudy_html_backup.py
     - ProgramCode/alfred_python/westudy_lesson_pages.py
     - launchd/westudy_html_backup_runner.sh
+    - scripts/westudy_credentials.sh
+    - scripts/macos_materialize_dataless.py
     - launchd/install_westudy_html_backup_launchd.sh
     - scripts/requirements_westudy_html_backup.txt
+
+# 取り切れていない回は保存先へ置かない（前回の分を消さない）。--allow-partial で無視できる
+completeness:
+  # 取得に失敗したページの割合がこれを超えたら中止
+  max_error_ratio: 0.05
+  # 取得できたページ数が、保存先の前回分のこの割合を下回ったら中止
+  min_ratio_of_previous: 0.8
 
 crawl:
   # 巡回の起点（コースタブ5つ＋フォーラム一覧）

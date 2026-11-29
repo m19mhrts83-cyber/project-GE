@@ -89,6 +89,7 @@ WeStudy／GitHub Actions の失敗、LINE オープンチャット取込、**Gma
 - launchd: `launchd/install_ops_health_315_launchd.sh`（Sun 21:45）
 - ルール: `jarvis-openchat-thread-health.mdc` / `jarvis-westudy-weekly-watch.mdc`
 - WeStudy Drive 添付アーカイブ（Mac・日曜 08:00）の認証（2026-11-29〜）: 1Password「エージェント」保管庫の `westudy.co.jp` → 無ければ従来の `.env`。失敗したら `launchd/westudy_gdrive_archive_runner.sh --check-auth` と `~/Library/Logs/jarvis_westudy_gdrive/` で、どこが読めないかを見る
+- WeStudy の Drive アーカイブと HTML バックアップ（日曜 12:00・`launchd/westudy_html_backup_runner.sh`、認証は同じ読み方）の「Resource deadlock avoided」: 同期フォルダのオンライン専用ファイルを launchd から開くと出る（手で動かすと出ない）。runner が `scripts/macos_materialize_dataless.py` を通すことで防ぐ（2026-11-29）。launchd から同期フォルダを読む仕組みを足すときも通す。取り切れていない回は成功にしない
 - Gmail: `docs/GCP_OAuth本番移行_Jarvis_20260826.md` / `reauth_estate_gmail_send.py`
 - コマンド正本: `docs/運用コマンド一覧.md`
 - ログ: このフォルダ `logs/` ／ `~/Library/Logs/jarvis_ops_health_315/`

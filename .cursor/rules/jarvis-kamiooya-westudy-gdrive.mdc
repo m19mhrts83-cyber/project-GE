@@ -57,6 +57,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 WeStudy の ID・パスワード（2026-11-29〜）: 1Password「エージェント」保管庫のログイン項目 `westudy.co.jp`（場所は `config/op/westudy.env`）。読めなければ従来の `.env`。認証だけの確認は runner に `--check-auth`。
 
 無効化: `.env.jarvis_private` に `JARVIS_WESTUDY_GDRIVE_WEEKLY_DISABLE=1`  
+Drive のオンライン専用ファイルは launchd から開けないので、runner は `scripts/macos_materialize_dataless.py` を通して起動し直す。`--strict` で動き、取れていない板がある回は失敗（2026-11-29）。  
 ログ: `~/Library/Logs/jarvis_westudy_gdrive/`  
 state: `~/git-repos/.jarvis_state/westudy_gdrive_weekly.json`
 
