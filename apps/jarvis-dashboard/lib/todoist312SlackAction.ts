@@ -1,9 +1,10 @@
 /**
  * 312 Todoist起票 — Slack ボタン／署名 URL
  * 提案ペイロード（lane/title 等）を base64url で載せ、HMAC で検証。
- * 署名候補は 313 と同系（PROPERTY_GATE 等）。
+ * 署名は 312 の窓口の鍵（TODOIST_312_ACTION_TOKEN。lib/actionKeys.ts）。
  */
 import { createHmac, timingSafeEqual } from "crypto";
+import { verifyKeys } from "@/lib/actionKeys";
 import { NextResponse } from "next/server";
 import { logOwnerDecision } from "@/lib/ownerDecisionLog";
 import { applyMeetingTodo } from "@/lib/meetingTodoAction";
@@ -28,24 +29,9 @@ export type T312Proposal = {
   labels?: string[];
 };
 
+/** 照合に使う鍵（先頭で署名）。窓口の鍵 → 移行中の予備（lib/actionKeys.ts）。 */
 function candidateSecrets(): string[] {
-  const raw = [
-    process.env.TODOIST_312_ACTION_TOKEN,
-    process.env.TODOIST_313_ACTION_TOKEN,
-    process.env.PROPERTY_GATE_ACTION_TOKEN,
-    process.env.MAIL_ACTION_TOKEN,
-    process.env.TODOIST_API_TOKEN,
-  ];
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const v of raw) {
-    const s = (v || "").trim();
-    if (s && !seen.has(s)) {
-      seen.add(s);
-      out.push(s);
-    }
-  }
-  return out;
+  return verifyKeys("t312");
 }
 
 function actionSecret(): string {

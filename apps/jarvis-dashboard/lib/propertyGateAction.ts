@@ -1,4 +1,5 @@
-import { createHmac, timingSafeEqual } from "crypto";
+import { timingSafeEqual } from "crypto";
+import { checkLink, signLink, type LinkCheck } from "@/lib/actionKeys";
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { usableLandRatioText } from "@/lib/landRatio";
@@ -34,28 +35,30 @@ export function tokenOk(token: string | null | undefined): boolean {
   }
 }
 
-/** 短縮 URL 用 HMAC（先頭10桁）。秘密は PROPERTY_GATE_ACTION_TOKEN。 */
-export function actionSig(dealId: string, action: GateAction): string {
-  const secret = (process.env.PROPERTY_GATE_ACTION_TOKEN || "").trim();
-  return createHmac("sha256", secret)
-    .update(`${dealId}:${action}`, "utf8")
-    .digest("hex")
-    .slice(0, 10);
+export type GateLinkKind = GateAction | "detail";
+
+function gateMsg(dealId: string, kind: GateLinkKind): string {
+  return `${dealId}:${kind}`;
 }
 
-export function sigOk(
+/** 物件ゲートのリンクの s= の値（期限つき）。鍵が無ければ空（照合で必ず拒否）。 */
+export function gateLinkToken(dealId: string, kind: GateLinkKind, nowMs: number = Date.now()): string {
+  return signLink("gate", gateMsg(dealId, kind), nowMs);
+}
+
+/** 物件ゲートのリンクの確認（署名・期限）。鍵が空なら必ず bad。 */
+export function gateLinkCheck(
   dealId: string,
-  action: GateAction,
-  sig: string | null | undefined,
-): boolean {
-  const expected = actionSig(dealId, action);
-  const got = (sig || "").trim().toLowerCase();
-  if (!got || got.length !== expected.length) return false;
-  try {
-    return timingSafeEqual(Buffer.from(got), Buffer.from(expected));
-  } catch {
-    return false;
-  }
+  kind: GateLinkKind,
+  token: string | null | undefined,
+  nowMs: number = Date.now(),
+): LinkCheck {
+  return checkLink("gate", gateMsg(dealId, kind), token, nowMs);
+}
+
+/** 署名と期限が通るか（真偽だけ）。 */
+export function sigOk(dealId: string, action: GateAction, token: string | null | undefined): boolean {
+  return gateLinkCheck(dealId, action, token) === "ok";
 }
 
 export function parseAction(raw: string | null | undefined): GateAction | null {
@@ -134,7 +137,7 @@ function fmtWhen(iso?: string | null): string {
   });
 }
 
-/** ログイン不要の判断材料表（Slack カードと同項目）。 */
+/** 判断材料表（Slack カードと同項目）。署名つきリンクで開く。 */
 export function judgmentDetailHtml(deal: DealRow, events: DealEvent[] = []): string {
   const sj =
     deal.summary_json && typeof deal.summary_json === "object"
@@ -334,8 +337,8 @@ export function judgmentDetailHtml(deal: DealRow, events: DealEvent[] = []): str
     )
     .join("\n");
 
-  const yes = `/api/g/y/${deal.id}?s=${actionSig(deal.id, "yes")}`;
-  const no = `/api/g/n/${deal.id}?s=${actionSig(deal.id, "no")}`;
+  const yes = `/api/g/y/${deal.id}?s=${gateLinkToken(deal.id, "yes")}`;
+  const no = `/api/g/n/${deal.id}?s=${gateLinkToken(deal.id, "no")}`;
   const title = esc(String(deal.title || "物件").slice(0, 100));
 
   const eventsHtml = events.length
@@ -412,7 +415,7 @@ export function judgmentDetailHtml(deal: DealRow, events: DealEvent[] = []): str
 <p class="note">押し間違え防止のため、ボタンは縦に間を空けています。</p>
 <h2>問合せ・判断履歴</h2>
 <ul class="ev">${eventsHtml}</ul>
-<p class="note">ログイン不要の判断ページです。KURASHIFT本体の詳細画面とは別です。</p>
+<p class="note">署名つきリンクの判断ページです（期限あり）。KURASHIFT本体の詳細画面とは別です。</p>
 </div></body></html>`;
 }
 

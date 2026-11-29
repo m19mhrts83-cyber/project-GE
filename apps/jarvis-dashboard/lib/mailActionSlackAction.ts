@@ -1,8 +1,8 @@
 /**
  * メール要対応 — Slack から返信／見送り／Todoist 追加
- * 署名は PROPERTY_GATE_ACTION_TOKEN（物件ゲートと同系）
+ * 署名はメール窓口の鍵（MAIL_ACTION_TOKEN。lib/actionKeys.ts）
  */
-import { createHmac, timingSafeEqual } from "crypto";
+import { checkLink, signLink, type LinkCheck } from "@/lib/actionKeys";
 import { isChatworkRow, postChatworkMessage, roomLabel } from "@/lib/chatworkSend";
 import { loadChatworkRooms } from "@/lib/commHistoryServer";
 import { revalidatePath } from "next/cache";
@@ -67,51 +67,34 @@ function esc(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function actionSecret(): string {
-  return (
-    (process.env.MAIL_ACTION_TOKEN || "").trim() ||
-    (process.env.PROPERTY_GATE_ACTION_TOKEN || "").trim()
-  );
+/** s= に入れる期限つきの署名（メール窓口の鍵）。鍵が無ければ空。 */
+export function maActionToken(id: string, action: MailActionSlackAction | "loopware"): string {
+  return signLink("mail", `ma:${id}:${action}`);
 }
 
-export function maActionSig(id: string, action: MailActionSlackAction): string {
-  const secret = actionSecret();
-  return createHmac("sha256", secret)
-    .update(`ma:${id}:${action}`, "utf8")
-    .digest("hex")
-    .slice(0, 10);
+/** 署名と期限の確認。鍵が空なら必ず拒否。 */
+export function maLinkCheck(
+  id: string,
+  action: MailActionSlackAction | "loopware",
+  token: string | null | undefined,
+): LinkCheck {
+  return checkLink("mail", `ma:${id}:${action}`, token);
 }
 
 export function maSigOk(
   id: string,
-  action: MailActionSlackAction,
-  sig: string | null | undefined,
+  action: MailActionSlackAction | "loopware",
+  token: string | null | undefined,
 ): boolean {
-  const expected = maActionSig(id, action);
-  const got = (sig || "").trim().toLowerCase();
-  if (!got || got.length !== expected.length) return false;
-  try {
-    return timingSafeEqual(Buffer.from(got), Buffer.from(expected));
-  } catch {
-    return false;
-  }
+  return maLinkCheck(id, action, token) === "ok";
 }
 
 /**
  * 判断デスク（loopware）からのサーバ間依頼の署名（下書き作成など、Slack ボタンに無い操作）。
- * 形は maActionSig と同じ `ma:{id}:{op}`。秘密も同じ（MAIL_ACTION_TOKEN）。
+ * 形は `ma:{id}:{op}`。鍵はメール窓口と同じ（MAIL_ACTION_TOKEN）。鍵が空なら拒否。
  */
-export function maOpSigOk(id: string, op: string, sig: string | null | undefined): boolean {
-  const secret = actionSecret();
-  if (!secret) return false;
-  const expected = createHmac("sha256", secret).update(`ma:${id}:${op}`, "utf8").digest("hex").slice(0, 10);
-  const got = (sig || "").trim().toLowerCase();
-  if (!got || got.length !== expected.length) return false;
-  try {
-    return timingSafeEqual(Buffer.from(got), Buffer.from(expected));
-  } catch {
-    return false;
-  }
+export function maOpSigOk(id: string, op: string, token: string | null | undefined): boolean {
+  return checkLink("mail", `ma:${id}:${op}`, token) === "ok";
 }
 
 export function parseMaAction(
@@ -996,7 +979,7 @@ export function maActionUrl(
   id: string,
   action: MailActionSlackAction,
 ): string {
-  const sig = maActionSig(id, action);
+  const sig = maActionToken(id, action);
   const base = dashboardBase();
   return `${base}/api/g/ma/${action}/${encodeURIComponent(id)}?s=${sig}`;
 }

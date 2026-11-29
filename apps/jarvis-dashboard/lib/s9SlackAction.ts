@@ -7,6 +7,7 @@
  * 台帳 YAML（config/kurashift_mgmt_vendor_list.yaml）へ反映する。
  */
 import { createHmac, timingSafeEqual } from "crypto";
+import { verifyKeys } from "@/lib/actionKeys";
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { logOwnerDecision } from "@/lib/ownerDecisionLog";
@@ -47,23 +48,9 @@ export type S9Candidate = {
   dt?: string;
 };
 
+/** 照合に使う鍵（先頭で署名）。窓口の鍵 → 移行中の予備（lib/actionKeys.ts）。 */
 function candidateSecrets(): string[] {
-  const raw = [
-    process.env.S9_ACTION_TOKEN,
-    process.env.PROPERTY_GATE_ACTION_TOKEN,
-    process.env.TODOIST_313_ACTION_TOKEN,
-    process.env.TODOIST_API_TOKEN,
-  ];
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const v of raw) {
-    const s = (v || "").trim();
-    if (s && !seen.has(s)) {
-      seen.add(s);
-      out.push(s);
-    }
-  }
-  return out;
+  return verifyKeys("s9");
 }
 
 function actionSecret(): string {

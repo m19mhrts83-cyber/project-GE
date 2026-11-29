@@ -7,7 +7,7 @@
 | 位置づけ | Grok=[Grok調査]作成 → **114=振分・#consult通知** → 人=Yes/No → **511=送信** |
 | きっかけ | Grok取込後／毎日11:15／手動 |
 | 報告 | B=`#consult`（要点＋詳細HTML表）、A/C=`#report` |
-| Slack体裁 | コードブロック表は使わない（モバイル崩れ防止）。表は `/api/g/d/{deal}` |
+| Slack体裁 | コードブロック表は使わない（モバイル崩れ防止）。表は `/api/g/d/{deal}?s=…`（署名つき・期限14日。`scripts/jarvis_action_keys.py`） |
 | 実行 | `jarvis_property_gate_degraded.py`（本線） |
 | 正本 | [23_物件進行ゲート…](../../23_物件進行ゲート_Grok調査_20261012.md) |
 | 上限時 | [24_次善策…](../../24_Jarvis上限時_物件進行ゲート_次善策_20261012.md) |

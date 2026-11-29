@@ -1,9 +1,9 @@
 /**
  * 地場業者返信 — Slack から送信／編集／返信なし
- * 署名は PROPERTY_GATE_ACTION_TOKEN（物件ゲートと同系）
+ * 署名は業者返信の窓口の鍵（VENDOR_REPLY_ACTION_TOKEN。lib/actionKeys.ts）
  */
 import { isBlockedRecipient } from "@/lib/gmail/blockedRecipient";
-import { createHmac, timingSafeEqual } from "crypto";
+import { checkLink, signLink, type LinkCheck } from "@/lib/actionKeys";
 import { NextResponse } from "next/server";
 import { sendGmailViaEnv } from "@/lib/gmail/sendFromEnv";
 import { createServiceClient } from "@/lib/supabase/admin";
@@ -45,34 +45,26 @@ function esc(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function actionSecret(): string {
-  return (
-    (process.env.VENDOR_REPLY_ACTION_TOKEN || "").trim() ||
-    (process.env.PROPERTY_GATE_ACTION_TOKEN || "").trim()
-  );
+/** s= に入れる期限つきの署名（業者返信の窓口の鍵）。鍵が無ければ空。 */
+export function vrActionToken(id: string, action: VendorReplySlackAction): string {
+  return signLink("vendor", `vr:${id}:${action}`);
 }
 
-export function vrActionSig(id: string, action: VendorReplySlackAction): string {
-  const secret = actionSecret();
-  return createHmac("sha256", secret)
-    .update(`vr:${id}:${action}`, "utf8")
-    .digest("hex")
-    .slice(0, 10);
+export function vrLinkCheck(
+  id: string,
+  action: VendorReplySlackAction,
+  token: string | null | undefined,
+): LinkCheck {
+  return checkLink("vendor", `vr:${id}:${action}`, token);
 }
 
+/** 署名と期限が通るか。鍵が空なら必ず拒否。 */
 export function vrSigOk(
   id: string,
   action: VendorReplySlackAction,
-  sig: string | null | undefined,
+  token: string | null | undefined,
 ): boolean {
-  const expected = vrActionSig(id, action);
-  const got = (sig || "").trim().toLowerCase();
-  if (!got || got.length !== expected.length) return false;
-  try {
-    return timingSafeEqual(Buffer.from(got), Buffer.from(expected));
-  } catch {
-    return false;
-  }
+  return vrLinkCheck(id, action, token) === "ok";
 }
 
 export function parseVrAction(
@@ -330,7 +322,7 @@ export function vrActionUrl(
   id: string,
   action: VendorReplySlackAction,
 ): string {
-  const sig = vrActionSig(id, action);
+  const sig = vrActionToken(id, action);
   const base = dashboardBase();
   return `${base}/api/g/vr/${action}/${encodeURIComponent(id)}?s=${sig}`;
 }

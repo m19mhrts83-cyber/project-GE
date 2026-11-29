@@ -105,10 +105,18 @@ export async function attachHistory(sb: SupabaseClient, cards: DeskCard[]): Prom
   return cards.map((c) => ({ ...c, history: historyNotes(c, decided) }));
 }
 
+/**
+ * Jarvis /api/g/ma・/api/g/lwdraft への依頼の署名（jarvis-dashboard の lib/actionKeys.ts と同じ規則）。
+ * 鍵はメール窓口の MAIL_ACTION_TOKEN（移行中は PROPERTY_GATE_ACTION_TOKEN。ACTION_KEYS_STRICT=1 で予備なし）。
+ * 期限 10 分つき（`<署名>.<期限>`）。サーバ間だけで付け、ブラウザには出さない。
+ */
 function maSig(id: string, action: string): string | null {
-  const secret = (process.env.MAIL_ACTION_TOKEN || process.env.PROPERTY_GATE_ACTION_TOKEN || "").trim();
+  const strict = ["1", "true", "yes", "on"].includes(String(process.env.ACTION_KEYS_STRICT || "").trim().toLowerCase());
+  const secret = (process.env.MAIL_ACTION_TOKEN || (strict ? "" : process.env.PROPERTY_GATE_ACTION_TOKEN) || "").trim();
   if (!secret) return null;
-  return createHmac("sha256", secret).update(`ma:${id}:${action}`, "utf8").digest("hex").slice(0, 10);
+  const exp = Math.floor(Date.now() / 1000) + 600;
+  const sig = createHmac("sha256", secret).update(`ma:${id}:${action}:e${exp}`, "utf8").digest("hex").slice(0, 10);
+  return `${sig}.${exp}`;
 }
 
 /** 残り案件（迷った・24時間たって未判断）に次の一手を付けて、古い順に */

@@ -36,6 +36,9 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from jarvis_action_keys import sign_link, signing_key  # noqa: E402
+
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
 MANUAL_DIR = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
@@ -231,10 +234,8 @@ def _consult_channel() -> str:
 
 
 def _action_secret() -> str:
-    return (
-        (os.environ.get("MAIL_ACTION_TOKEN") or "").strip()
-        or (os.environ.get("PROPERTY_GATE_ACTION_TOKEN") or "").strip()
-    )
+    """メール窓口の署名の鍵（MAIL_ACTION_TOKEN。移行中は PROPERTY_GATE_ACTION_TOKEN）。"""
+    return signing_key("mail")
 
 
 def _dashboard_base() -> str:
@@ -245,15 +246,8 @@ def _dashboard_base() -> str:
 
 
 def ma_sig(triage_id: str, action: str) -> str:
-    secret = _action_secret()
-    if not secret:
-        return "nosig"
-    dig = hmac.new(
-        secret.encode("utf-8"),
-        f"ma:{triage_id}:{action}".encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-    return dig[:10]
+    """s= に入れる期限つきの署名（`<署名>.<期限>`）。鍵が無ければ nosig（照合で拒否される）。"""
+    return sign_link("mail", f"ma:{triage_id}:{action}") or "nosig"
 
 
 def ma_url(triage_id: str, action: str) -> str:
@@ -1123,7 +1117,7 @@ def post_slack(
     thread_ts: str | None = None,
 ) -> tuple[int, str | None, str | None]:
     if not _action_secret():
-        print("⚠️ PROPERTY_GATE_ACTION_TOKEN 未設定（予備 URL 署名なし）", file=sys.stderr)
+        print("⚠️ 署名の鍵が未設定（MAIL_ACTION_TOKEN／移行中の PROPERTY_GATE_ACTION_TOKEN。予備 URL 署名なし）", file=sys.stderr)
     use_bot = bool(_bot_token()) and not force_webhook
     if use_bot:
         rc, ch, ts = post_bot_message(
@@ -2170,7 +2164,7 @@ def main() -> int:
     # URL ボタンは HMAC 必須。秘密が空だと s=nosig になり Vercel が「認証エラー」を返す
     if url_mode and not _action_secret():
         print(
-            "ERROR: PROPERTY_GATE_ACTION_TOKEN（または MAIL_ACTION_TOKEN）が未設定です。"
+            "ERROR: MAIL_ACTION_TOKEN（移行中は PROPERTY_GATE_ACTION_TOKEN）が未設定です。"
             " URL ボタンを署名できないため投稿を中止します"
             "（GHA Secrets / .env.jarvis_private を確認）。",
             file=sys.stderr,
