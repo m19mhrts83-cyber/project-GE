@@ -20,7 +20,7 @@ Supabase は **2026-10-30** 以降、既存プロジェクトでも `public` の
 ```sql
 create table if not exists public.your_table ( ... );
 alter table public.your_table enable row level security;
--- 名簿の人だけ（2026-11-29〜。お金・家計の表は private.app_is_owner()）
+-- 名簿の人だけ（2026-11-29〜。株の売買注文の表は private.app_is_owner()）
 create policy your_table_members on public.your_table for all to authenticated
   using ((select private.app_is_member())) with check ((select private.app_is_member()));
 

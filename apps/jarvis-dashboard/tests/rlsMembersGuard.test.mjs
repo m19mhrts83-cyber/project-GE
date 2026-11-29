@@ -24,10 +24,11 @@ test('名簿の後の migration に authenticated への using (true) が無い'
   assert.deepEqual(bad, [], '新しい表は private.app_is_member() / app_is_owner() で守る');
 });
 
-test('B は owner がいなければ止まり、owner 用の表を持つ', () => {
+test('B は owner がいなければ止まり、owner だけの表は株の売買注文（trade_*）だけ', () => {
   const b = readFileSync(new URL(SINCE, DIR), 'utf8');
   assert.match(b, /raise exception 'private\.app_members に owner がいません/);
-  for (const p of ['^kurashift_finance_', '^liquidity_', '^securities_', '^portfolio_', '^trade_', '^kurashift_money_ops$', '^kurashift_tax_', '^kurashift_loan_tracker_']) {
-    assert.ok(b.includes(`'${p}'`), p);
-  }
+  const m = b.match(/owner_patterns text\[\] := array\[([^\]]*)\]/);
+  assert.ok(m, 'owner_patterns');
+  const pats = [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
+  assert.deepEqual(pats, ['^trade_']);
 });
