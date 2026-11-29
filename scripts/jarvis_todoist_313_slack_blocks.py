@@ -3,7 +3,7 @@
 """313 Slack Block Kit ヘルパー（完了／延期ボタン）.
 
 Bot chat.postMessage 本線（action_id）／Webhook 時は URL ボタン。
-署名: PROPERTY_GATE_ACTION_TOKEN（または TODOIST_313_ACTION_TOKEN）。
+署名: 313 の窓口の鍵 TODOIST_313_ACTION_TOKEN（jarvis_action_keys。移行中は PROPERTY_GATE_ACTION_TOKEN）。
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import urllib.request
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from jarvis_action_keys import ACTION_KEY_ENV, signing_key_name  # noqa: E402
 from jarvis_nody_link import nody_link  # noqa: E402
 
 DEFAULT_CONSULT_CHANNEL = "C0C7R0UF3MM"
@@ -53,22 +54,11 @@ def loopware_313_url(task_id: str = "", *, tab: str = "cleanup") -> str:
 
 
 def _action_secret_name() -> str:
-    """どの env で署名するかを返す（値は出さない）。"""
-    for name in (
-        "TODOIST_313_ACTION_TOKEN",
-        "PROPERTY_GATE_ACTION_TOKEN",
-        "MAIL_ACTION_TOKEN",
-        "TODOIST_API_TOKEN",
-    ):
-        if (os.environ.get(name) or "").strip():
-            return name
-    return ""
+    """どの env で署名するかを返す（値は出さない）。窓口の鍵 → 移行中の予備（jarvis_action_keys）。"""
+    return signing_key_name("t313")
 
 
 def _action_secret() -> str:
-    # 本線は PROPERTY_GATE（116/511と同系）。未設定時は Todoist トークンで署名
-    # （Cloud／Vercel の両方に TODOIST_API_TOKEN があるため URL ボタンを通せる）
-    # 検証側（Vercel）は候補キーをすべて試すので、署名キーが異なっても通る。
     name = _action_secret_name()
     return (os.environ.get(name) or "").strip() if name else ""
 
@@ -530,10 +520,10 @@ def post_slack(
             "⚠️ 署名トークン未設定（URLボタンなし・番号返信を使用）",
             file=sys.stderr,
         )
-    elif sec_name != "PROPERTY_GATE_ACTION_TOKEN":
+    elif sec_name != ACTION_KEY_ENV["t313"]:
         print(
             f"ℹ️ 313 URL署名: {sec_name}"
-            "（本線は PROPERTY_GATE。Vercel は候補キーを照合）",
+            "（窓口の鍵が未設定のため移行中の予備で署名）",
             file=sys.stderr,
         )
     use_bot = bool(_bot_token()) and not force_webhook and not force_url_buttons

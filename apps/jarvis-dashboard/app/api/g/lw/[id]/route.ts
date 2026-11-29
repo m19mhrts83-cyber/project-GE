@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { htmlPage, isMailActionTriageId, maSigOk, type MailActionSlackAction } from "@/lib/mailActionSlackAction";
+import { htmlPage, isMailActionTriageId, maLinkCheck } from "@/lib/mailActionSlackAction";
+import { LINK_ERROR_TEXT } from "@/lib/actionKeys";
 import { loopwareHref } from "@/lib/loopwareLink";
 
 export const runtime = "nodejs";
 
 /**
  * Slack のメールカード → ループウェアの判断デスクへの中継。
- *   /api/g/lw/{triage_id}?s={hmac10}   （署名は ma:{id}:loopware、MAIL_ACTION_TOKEN）
+ *   /api/g/lw/{triage_id}?s={署名}   （署名は ma:{id}:loopware、メール窓口の鍵・期限つき）
  * ここで入場用の t=（LOOPWARE_ACCESS_KEY・7日）を付けて /desk?surface=triage&item= へ転送する。
  * 投稿スクリプト（GHA / Mac）にループウェアの鍵を持たせないため。
  */
@@ -17,8 +18,9 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
     return htmlPage("エラー", "ID が不正です", false);
   }
   const sig = request.nextUrl.searchParams.get("s");
-  if (!maSigOk(tid, "loopware" as MailActionSlackAction, sig)) {
-    return htmlPage("認証エラー", "リンクの署名が一致しません。Slack のカードから開き直してください", false);
+  const check = maLinkCheck(tid, "loopware", sig);
+  if (check !== "ok") {
+    return htmlPage(check === "expired" ? "期限切れ" : "認証エラー", LINK_ERROR_TEXT[check], false);
   }
   if (!(process.env.LOOPWARE_ACCESS_KEY || "").trim()) {
     return htmlPage(

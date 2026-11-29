@@ -387,8 +387,10 @@ ASK_LIMIT = 15  # 1枚に載せる上限（Slack の blocks 50 個制限の内�
 
 
 def action_secret(env: dict[str, str] | None = None) -> str:
+    """窓口の鍵 → 移行中の予備（ACTION_KEYS_STRICT=1 で予備なし）。jarvis_action_keys と同じ規則。"""
     env = os.environ if env is None else env
-    for name in ACTION_SECRET_NAMES:
+    strict = str(env.get("ACTION_KEYS_STRICT") or "").strip().lower() in {"1", "true", "yes", "on"}
+    for name in ACTION_SECRET_NAMES[:1] if strict else ACTION_SECRET_NAMES:
         v = (env.get(name) or "").strip()
         if v:
             return v

@@ -25,6 +25,9 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from jarvis_action_keys import ACTION_KEY_ENV, signing_key_name  # noqa: E402
+
 DEFAULT_CONSULT_CHANNEL = "C0C7R0UF3MM"
 AGENT_USERNAME = "S9 管理会社開拓"
 HEADER_MAX = 150
@@ -44,15 +47,8 @@ def _dashboard() -> str:
 
 
 def _action_secret_name() -> str:
-    for name in (
-        "S9_ACTION_TOKEN",
-        "PROPERTY_GATE_ACTION_TOKEN",
-        "TODOIST_313_ACTION_TOKEN",
-        "TODOIST_API_TOKEN",
-    ):
-        if (os.environ.get(name) or "").strip():
-            return name
-    return ""
+    """どの env で署名するかを返す（値は出さない）。窓口の鍵 → 移行中の予備（jarvis_action_keys）。"""
+    return signing_key_name("s9")
 
 
 def _action_secret() -> str:
