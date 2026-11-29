@@ -52,9 +52,16 @@ def run(step: str, cmd: list[str], log, steps: list[dict]) -> str:
     p = subprocess.run([str(c) for c in cmd], cwd=REPO, capture_output=True, text=True)
     log.write(p.stdout + p.stderr)
     log.flush()
-    steps.append({"step": step, "ok": p.returncode == 0, "sec": int(time.time() - t0),
-                  "tail": (p.stderr or p.stdout).strip().splitlines()[-1:] if p.returncode else []})
+    tail = (p.stderr.strip() or p.stdout.strip()).splitlines()[-1:] if p.returncode else []
+    if p.returncode and not p.stderr.strip():  # 理由が stderr に無い失敗は終了コードだけでも残す（負数=シグナル終了）
+        tail = tail + [f"(終了コード {p.returncode})"]
+    steps.append({"step": step, "ok": p.returncode == 0, "sec": int(time.time() - t0), "tail": tail})
     return p.stdout
+
+
+def judge(steps: list[dict]) -> str:
+    """結果の判定。本当に失敗したステップ（ok=False）があるときだけ「🔴要対応」。"""
+    return "🔴要対応" if any(not s["ok"] for s in steps) else "🟢正常"
 
 
 def last_json(out: str) -> dict:
@@ -107,6 +114,7 @@ def build_message(day: str, totals: dict, notta: dict, steps: list[dict], typo: 
         lines.append(f"・Notta差し替え: {notta.get('replaced', 0)}本、新規 {notta.get('new', 0)}本、要確認 {len(notta.get('hold') or [])}件")
     if typo:
         lines.append(f"・誤記候補: {typo.name}（確認後に補正表へ追加）")
+    lines.append(f"・結果: {judge(steps)}")
     if ng:
         lines.append("・失敗: " + "、".join(s["step"] for s in ng))
     lines.append(f"・レポート: {report.name}")
