@@ -1,0 +1,65 @@
+# 9:00 の朝確認の見張り（AI を呼ばない・Mac に依存しない）— 2026-11-30 松野さん了承（相互カバー15点の15）
+#
+# 9:00 JST に #ai-hub を読み、ホーク／番頭の朝確認（と、設定後は部長の本日分）が無い時だけ #ai-hub に1行。
+# このリポの schedule は 4〜11 時間遅れる（2026-11 実測）ので、時刻をずらして何回か起動し、
+# 9:00 の 5時間45分前以内に始まった回が 9:00 まで待つ。早すぎる回はすぐ終わる。18:00 より前に遅れて始まった回はその場で判定。
+# 待ち中の回は後の回が引き継ぐ（cancelled の表示は正常）。二重投稿は当日の投稿を見て防ぐ。
+#
+# 止める: リポジトリ変数 JARVIS_MORNING_CHECK_WATCH_DISABLE=1
+# 部長アプリを足す: リポジトリ変数 MORNING_WATCH_BUCHO に表示名かユーザーID（カンマ区切り可）
+name: Morning Check Watch
+
+on:
+  schedule:
+    # JST 20:17 / 22:17 / 0:17 / 2:17 / 4:17 / 6:17 の起動（実際は遅れて始まる）
+    - cron: "17 11,13,15,17,19,21 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Slack に出さず標準出力へ"
+        required: false
+        type: boolean
+        default: true
+      date:
+        description: "YYYY-MM-DD の 9:00 時点で判定（dry_run のみ。空は今）"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: morning-check-watch-${{ github.event_name == 'schedule' && 'schedule' || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 朝確認の見張り
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_WEBHOOK_AI_TEAM_HUB: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_HUB }}
+          MORNING_WATCH_BUCHO: ${{ vars.MORNING_WATCH_BUCHO }}
+          DISABLE: ${{ vars.JARVIS_MORNING_CHECK_WATCH_DISABLE }}
+          EVENT: ${{ github.event_name }}
+          IN_DRY: ${{ github.event.inputs.dry_run }}
+          IN_DATE: ${{ github.event.inputs.date }}
+        run: |
+          set -euo pipefail
+          if [[ "${DISABLE:-}" == "1" ]]; then
+            echo "::notice::JARVIS_MORNING_CHECK_WATCH_DISABLE=1 → 何もしない"
+            exit 0
+          fi
+          ARGS=()
+          if [[ "$EVENT" == "schedule" ]]; then ARGS+=(--wait); fi
+          if [[ "${IN_DRY:-false}" == "true" ]]; then ARGS+=(--dry-run); fi
+          if [[ -n "${IN_DATE:-}" ]]; then ARGS+=(--date "$IN_DATE"); fi
+          python scripts/jarvis_morning_check_watch.py "${ARGS[@]}"
