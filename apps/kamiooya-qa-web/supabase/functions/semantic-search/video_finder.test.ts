@@ -7,6 +7,14 @@ Deno.test('video finder picks the topic word from "find a lesson video" question
  assert.deepEqual(videoFinderKeywords('火災保険や修繕の動画を教えて'),['火災保険','修繕']);
  assert.equal(videoFinderKeywords('公庫の金利は何％ですか'),null);
  assert.equal(videoFinderKeywords('動画'),null);
+  // 11/29 松野さん「探してます」と聞いた時のずれ
+  assert.deepEqual(videoFinderKeywords('公庫の講座を探してます'),['公庫']);
+  assert.deepEqual(videoFinderKeywords('公庫の講座を探してるんですけど'),['公庫']);
+  assert.deepEqual(videoFinderKeywords('法人化について勉強したいので動画を探してます'),['法人化']);
+  assert.deepEqual(videoFinderKeywords('リフォームの講座ってありますか'),['リフォーム']);
+  assert.deepEqual(videoFinderKeywords('融資に強い講座を探してます'),['融資']);
+  assert.deepEqual(videoFinderKeywords('空室対策で何かおすすめの講座ありますか'),['空室対策']);
+  assert.equal(videoFinderKeywords('おすすめの講座を教えて'),null);
 });
 
 Deno.test('title matches put dedicated lessons before group consulting, with lesson links',()=>{
