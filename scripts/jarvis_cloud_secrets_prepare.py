@@ -224,11 +224,17 @@ def main(argv: list[str] | None = None) -> int:
     # Slack Incoming Webhook（Cloud から #report/#consult/#ops 等へ Bot 投稿＝通知が出る）
     _append_slack_webhooks(lines, missing, required=False)
 
-    # 313／116／511 URL 署名（任意。無いと Cloud は TODOIST_API_TOKEN で署名）
+    # 承認リンクの署名（任意。窓口ごとの鍵。無いと URL ボタンを出さない。jarvis_action_keys.py）
     for gate_k in (
         "PROPERTY_GATE_ACTION_TOKEN",
-        "TODOIST_313_ACTION_TOKEN",
         "MAIL_ACTION_TOKEN",
+        "VENDOR_REPLY_ACTION_TOKEN",
+        "TODOIST_312_ACTION_TOKEN",
+        "TODOIST_313_ACTION_TOKEN",
+        "S9_ACTION_TOKEN",
+        "DEAL_ACTIVE_113_ACTION_TOKEN",
+        "ACTION_KEYS_STRICT",
+        "ACTION_LINK_REQUIRE_EXPIRY",
     ):
         gate_v = (os.environ.get(gate_k) or "").strip()
         if gate_v:

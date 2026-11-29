@@ -1,8 +1,9 @@
 /**
  * 313 Todoistタスク処置 — Slack ボタン／署名 URL
- * 署名は PROPERTY_GATE_ACTION_TOKEN（116／511 と同系）
+ * 署名は 313 の窓口の鍵（TODOIST_313_ACTION_TOKEN。lib/actionKeys.ts）
  */
 import { createHmac, timingSafeEqual } from "crypto";
+import { verifyKeys } from "@/lib/actionKeys";
 import { NextResponse } from "next/server";
 import { logOwnerDecision } from "@/lib/ownerDecisionLog";
 import {
@@ -18,28 +19,12 @@ export const T313_ACTION_IDS = {
   drop: "todoist_313_drop",
 } as const;
 
-/** 署名候補（優先順）。Cloud は TODOIST のみ、Vercel は PROPERTY_GATE 優先になりがち。 */
+/** 照合に使う鍵（先頭で署名）。窓口の鍵 → 移行中の予備（lib/actionKeys.ts）。 */
 function candidateSecrets(): string[] {
-  const raw = [
-    process.env.TODOIST_313_ACTION_TOKEN,
-    process.env.PROPERTY_GATE_ACTION_TOKEN,
-    process.env.MAIL_ACTION_TOKEN,
-    process.env.TODOIST_API_TOKEN,
-  ];
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const v of raw) {
-    const s = (v || "").trim();
-    if (s && !seen.has(s)) {
-      seen.add(s);
-      out.push(s);
-    }
-  }
-  return out;
+  return verifyKeys("t313");
 }
 
 function actionSecret(): string {
-  // 本線 PROPERTY_GATE（116/511と同系）。無いときは TODOIST_API_TOKEN で署名
   return candidateSecrets()[0] || "";
 }
 
@@ -110,9 +95,7 @@ export function t313Sig(
 }
 
 /**
- * 検証は候補秘密をすべて試す。
- * Cloud（TODOIST署名）と Vercel（PROPERTY_GATE優先）の食い違いで
- * ボタンURLが「認証エラー」になるのを防ぐ。
+ * 検証は候補の鍵（窓口の鍵・移行中の予備）をすべて試す。鍵を入れ替えた直後も既に出したボタンが通る。
  */
 export function t313SigOk(
   taskId: string,

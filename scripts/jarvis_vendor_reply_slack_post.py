@@ -20,8 +20,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
-import hmac
 import json
 import os
 import sys
@@ -29,6 +27,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from jarvis_action_keys import sign_link, signing_key  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -49,21 +50,13 @@ def _dashboard() -> str:
 
 
 def _action_secret() -> str:
-    return (
-        (os.environ.get("VENDOR_REPLY_ACTION_TOKEN") or "").strip()
-        or (os.environ.get("PROPERTY_GATE_ACTION_TOKEN") or "").strip()
-    )
+    """業者返信の窓口の署名の鍵（VENDOR_REPLY_ACTION_TOKEN。移行中は PROPERTY_GATE_ACTION_TOKEN）。"""
+    return signing_key("vendor")
 
 
 def vr_sig(triage_id: str, action: str) -> str:
-    secret = _action_secret()
-    if not secret:
-        return ""
-    return hmac.new(
-        secret.encode("utf-8"),
-        f"vr:{triage_id}:{action}".encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()[:10]
+    """s= に入れる期限つきの署名（`<署名>.<期限>`）。鍵が無ければ空。"""
+    return sign_link("vendor", f"vr:{triage_id}:{action}")
 
 
 def vr_url(triage_id: str, action: str) -> str:
@@ -203,7 +196,7 @@ def post_webhook(payload: dict[str, Any], *, dry_run: bool) -> int:
 
 def post_slack(payload: dict[str, Any], *, dry_run: bool, force_webhook: bool) -> int:
     if not _action_secret():
-        print("⚠️ PROPERTY_GATE_ACTION_TOKEN 未設定（予備 URL 署名なし）", file=sys.stderr)
+        print("⚠️ 署名の鍵が未設定（VENDOR_REPLY_ACTION_TOKEN／移行中の PROPERTY_GATE_ACTION_TOKEN。予備 URL 署名なし）", file=sys.stderr)
     use_bot = bool(_bot_token()) and not force_webhook
     if use_bot:
         rc = post_bot_message(payload, dry_run=dry_run)

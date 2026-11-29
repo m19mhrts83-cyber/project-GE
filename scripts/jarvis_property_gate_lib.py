@@ -5,8 +5,6 @@
 """
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import os
 import re
@@ -18,6 +16,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from jarvis_action_keys import sign_link  # noqa: E402
 
 try:
     import fcntl
@@ -155,18 +156,14 @@ def inquiry_action(deal: dict[str, Any]) -> str:
 
 
 def deal_url(deal_id: str) -> str:
-    """詳細は短縮リダイレクト（長い trade-desk URL を Slack に出さない）。"""
-    return f"{DASHBOARD}/api/g/d/{deal_id}"
+    """判断材料表（署名つき・期限あり。長い trade-desk URL を Slack に出さない）。"""
+    return f"{DASHBOARD}/api/g/d/{deal_id}?s={sign_link('gate', f'{deal_id}:detail')}"
 
 
 def action_sig(deal_id: str, action: str) -> str:
-    token = (os.environ.get("PROPERTY_GATE_ACTION_TOKEN") or "").strip()
+    """s= に入れる期限つきの署名（`<署名>.<期限>`）。鍵が無ければ空（照合で拒否される）。"""
     act = "yes" if str(action).lower() in ("yes", "y") else "no"
-    return hmac.new(
-        token.encode("utf-8"),
-        f"{deal_id}:{act}".encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()[:10]
+    return sign_link("gate", f"{deal_id}:{act}")
 
 
 def action_url(deal_id: str, action: str) -> str:
