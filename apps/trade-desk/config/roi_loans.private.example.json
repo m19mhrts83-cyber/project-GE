@@ -1,0 +1,13 @@
+{
+  "_comment": "見本。実値は非公開リポの apps/trade-desk/config/roi_loans.private.json（ignore 済み）。読み手: scripts/gen-roi-loans.mjs",
+  "version": 1,
+  "assets": {
+    "sample": {
+      "loan": 0,
+      "monthlyPayBuy": 0,
+      "monthlyPayNow": 0,
+      "acquireCostNote": "",
+      "actualNote": ""
+    }
+  }
+}

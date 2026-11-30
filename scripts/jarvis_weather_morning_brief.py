@@ -32,7 +32,7 @@ from jarvis_weather_transit_hints import (  # noqa: E402
     gmail_reservation_snippets,
 )
 
-# 豊明市〇〇町付近（HOME_LAT 未設定時の既定）
+# 市の範囲の大まかな座標（HOME_LAT 未設定時の既定。正確な位置は公開リポに書かない）
 DEFAULT_LAT = 35.1
 DEFAULT_LON = 137.0
 

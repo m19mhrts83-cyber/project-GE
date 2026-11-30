@@ -1,0 +1,5 @@
+# 見本。実値は非公開リポの config/kurashift_re_ops_form_fillables.private.yaml（ignore 済み）。
+fillables: {}
+#  loan_terms: |-
+#    <金融機関・年数・金利・借入額・月返済>
+#  monthly_cf: <収支の式>

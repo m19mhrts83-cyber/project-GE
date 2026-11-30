@@ -15,6 +15,7 @@ import { fetchPropertyKeyNumbers } from "@/lib/notionPropertyKeys";
 import { dscrLabel, fmtDscr, simpleDscr } from "@/lib/reDscr";
 import {
   ROI_ASSETS,
+  ROI_LOANS_LOADED,
   unitBreakdown,
   type PropertyUnitRow,
 } from "@/lib/roiAssets";
@@ -115,6 +116,11 @@ export default async function RealEstatePropertiesPage() {
       <RealEstateLaneNav active="c" />
       <p className="page-kicker">③-C · 保有物件</p>
       <h1>物件マスタ</h1>
+      {ROI_LOANS_LOADED ? null : (
+        <p className="empty">
+          借入と返済の値（非公開データ）を読み込めていません。この画面の借入・返済とそれを使う計算は正しくありません。
+        </p>
+      )}
       <p className="sub">
         <code>property_units</code> の号室現況。ローン残高は{" "}
         <a

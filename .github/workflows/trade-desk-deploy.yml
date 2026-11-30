@@ -33,6 +33,20 @@ jobs:
           cache: npm
           cache-dependency-path: apps/trade-desk/package-lock.json
 
+      # 借入データは非公開リポの1ファイルだけを持ってくる（ほかは置かない）
+      - uses: actions/checkout@v4
+        with:
+          repository: m19mhrts83-cyber/project-GE-private
+          ssh-key: ${{ secrets.PRIVATE_DATA_DEPLOY_KEY }}
+          path: _private_data
+          persist-credentials: false
+          sparse-checkout: apps/trade-desk/config
+
+      - name: Place private loan data
+        run: |
+          cp _private_data/apps/trade-desk/config/roi_loans.private.json apps/trade-desk/config/
+          rm -rf _private_data
+
       - name: Install Vercel CLI
         run: npm i -g vercel@latest
 
@@ -49,6 +63,7 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           NEXT_PUBLIC_SITE_URL: https://jarvis-trade-desk.vercel.app
           NEXT_PUBLIC_DASHBOARD_URL: https://jarvis-dashboard-amber.vercel.app
+          ROI_LOANS_REQUIRED: "1"
 
       - name: Deploy to Production
         id: deploy

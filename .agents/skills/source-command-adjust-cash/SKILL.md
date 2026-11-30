@@ -35,7 +35,7 @@ Use this skill when the user asks to run the migrated source command `adjust_cas
 3. チャットに **`📎 資金確認（adjust-cash）`** ギャップ表＋寄せプラン案を出す。
 4. **「このプランで進めてよいですか？」** で止める（了承前に送金しない）。
 
-SBI本（`sbi_net_main`）から出す案では、解約済 Preferred 残債 **（非公開）円** を usable から必ず残す。
+SBI本（`sbi_net_main`）から出す案では、解約済 Preferred 残債 **（非公開）** を usable から必ず残す。
 
 ---
 

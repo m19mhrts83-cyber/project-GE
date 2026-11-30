@@ -5,7 +5,7 @@
 - **引落口座**: 三菱UFJ銀行 **熱田**（`mufg_atsuta`）
 - **SBI（本・副）からは引落されない** → カード引落バッファ／SBI資金計画に BMW 月額を足さない
 - **豊明（千景）≠ マイカー返済口座**（旧バッファ案の混同に注意）
-- 月額目安: `car_loan.json` の `monthly_repayment_yen`（約（非公開）円）／ボーナス月 1・7
+- 月額目安: `car_loan.json` の `monthly_repayment_yen`（約（非公開））／ボーナス月 1・7
 
 ## 正本（アプリ・Jarvis）
 

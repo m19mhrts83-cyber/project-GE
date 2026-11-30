@@ -191,7 +191,7 @@ def register_contract(
     is_corp = cid == "grandole_i_common"
 
     billing_postal = os.environ.get("CHUDEN_MIRAIZ_BILLING_POSTAL") or os.environ.get("HOME_POSTAL_CODE", "")
-    billing_banti = os.environ.get("HOME_ADDRESS_BANTI", "１２３番地４")
+    billing_banti = os.environ.get("HOME_ADDRESS_BANTI", "")
     notify_email = os.environ.get("CHUDEN_MIRAIZ_NOTIFY_EMAIL", "matsuno.estate@gmail.com")
     phone = re.sub(r"\D", "", os.environ.get("PERSONAL_PHONE", ""))
     applicant_name = os.environ.get("PERSONAL_NAME", "松野真治")
@@ -295,6 +295,8 @@ def register_contract(
                 zip3_bill,
                 zip4_bill,
             )
+            if not billing_banti:
+                raise RuntimeError("HOME_ADDRESS_BANTI が未設定です（.env.jarvis_private）")
             page.fill("#paymentSiteAddrBanti", billing_banti)
             page.fill("#paymentName", applicant_name)
 

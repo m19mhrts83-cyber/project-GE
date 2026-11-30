@@ -134,9 +134,12 @@ def fill_main_application(page: Page, env: dict, state: dict) -> list[str]:
         if val:
             _fill_visible_by_index(page, idx, val)
 
-    amount = str(state.get("loan_amount_requested", 0))
-    # 振込金額（円）
-    _fill_visible_by_index(page, 22, amount)
+    # 振込金額（円）。公開リポに既定の金額は持たない
+    amount = str(state.get("loan_amount_requested") or "")
+    if amount:
+        _fill_visible_by_index(page, 22, amount)
+    else:
+        warnings.append("振込金額（loan_amount_requested）が未設定です")
 
     bonus_months = state.get("loan_bonus_months") or [1, 7]
     if isinstance(bonus_months, str):

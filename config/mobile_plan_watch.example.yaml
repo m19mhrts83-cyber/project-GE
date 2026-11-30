@@ -1,0 +1,13 @@
+# 見本。実値は非公開リポの config/mobile_plan_watch.yaml（ignore 済み。private_data_sync.py が行き来させる）。
+# 読み手: scripts/jarvis_mobile_plan_check.py（番号は .env.jarvis_private の env_phone の変数から読む）
+current_contract:
+  carrier: ""
+  contracted_at: ""
+  plan: ""
+  data_gb: 0
+  lines:
+    - id: L1
+      role: main
+      name: ""
+      env_phone: YMOBILE_L1_PHONE
+      env_password: YMOBILE_L1_PASSWORD

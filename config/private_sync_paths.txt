@@ -71,3 +71,15 @@ config/owner_contact.private.json
 300_ai/01_販促物/【販促物】企業AI研修 ライモ Biz_販売代理店専用名刺.pdf
 
 # 500_obsidian/ は公開しないが、定期の写しには入れない（移した分は非公開リポにある。新しいメモは Documents の正本へ）
+
+# 借入・返済の金額、口座の資金計画、案件固有の金額（2026-12-01）
+apps/trade-desk/config/roi_loans.private.json
+config/known_recurring_debits.yaml
+config/kurashift_re_ops_form_fillables.private.yaml
+scripts/car_loan/configs/resona.yaml
+scripts/jarvis_kurashift_re_statement_ingest.py
+215_kamiooya/C1_cursor/tax_docs_tools/bank_submit_fill_excel.py
+docs/KURASHIFT_資金移動_カード引落バッファ_検討素案_20260814.md
+
+# 携帯契約のメモ（家族の名前・契約情報。見本 *.example.yaml は公開。2026-12-01）
+config/mobile_plan_watch.yaml
