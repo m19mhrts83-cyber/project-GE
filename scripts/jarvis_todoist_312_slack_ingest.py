@@ -26,6 +26,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import jarvis_slack_captain as captain  # noqa: E402
 from jarvis_todoist_mark import mark_title, strip_mark  # noqa: E402
 
 JST = timezone(timedelta(hours=9))
@@ -48,6 +49,7 @@ def _slack(method: str, params: dict[str, Any], token: str) -> dict[str, Any]:
 
 
 def _slack_post(payload: dict[str, Any], token: str) -> dict[str, Any]:
+    payload = {**payload, **captain.face_fields("312", token)}
     req = urllib.request.Request(
         "https://slack.com/api/chat.postMessage",
         data=json.dumps(payload).encode("utf-8"),

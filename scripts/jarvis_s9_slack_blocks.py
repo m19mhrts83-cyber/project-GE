@@ -27,6 +27,7 @@ from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from jarvis_action_keys import ACTION_KEY_ENV, signing_key_name  # noqa: E402
+import jarvis_slack_captain as captain  # noqa: E402
 
 DEFAULT_CONSULT_CHANNEL = "C0C7R0UF3MM"
 AGENT_USERNAME = "S9 管理会社開拓"
@@ -282,6 +283,7 @@ def _post_chat(body: dict[str, Any]) -> tuple[bool, str]:
     token = _bot_token()
     if not token:
         return False, "no_bot_token"
+    body = {**body, **captain.face_fields("516", token)}
     req = urllib.request.Request(
         "https://slack.com/api/chat.postMessage",
         data=json.dumps(body).encode("utf-8"),

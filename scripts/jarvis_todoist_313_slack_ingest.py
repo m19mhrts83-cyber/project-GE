@@ -25,6 +25,9 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jarvis_slack_captain as captain  # noqa: E402
+
 JST = timezone(timedelta(hours=9))
 CLOSE_MARKER = "閉じてよければ ✅番号で返信"
 OVERDUE_MARKER = "リスケしてよければ 📅番号で返信"
@@ -47,6 +50,7 @@ def _slack(method: str, params: dict[str, Any], token: str) -> dict[str, Any]:
 
 
 def _slack_post(payload: dict[str, Any], token: str) -> dict[str, Any]:
+    payload = {**payload, **captain.face_fields("313", token)}
     req = urllib.request.Request(
         "https://slack.com/api/chat.postMessage",
         data=json.dumps(payload).encode("utf-8"),
