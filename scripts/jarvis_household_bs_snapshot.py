@@ -46,6 +46,21 @@ def main(argv: list[str] | None = None) -> int:
     if not npx:
         print("# household-bs snapshot failed: npx not found", flush=True)
         return 127
+    # 借入データ（非公開）が読めないまま保存しない
+    node = shutil.which("node", path=env["PATH"])
+    if not node:
+        print("# household-bs snapshot failed: node not found", flush=True)
+        return 127
+    gen = subprocess.run(
+        [node, "scripts/gen-roi-loans.mjs"],
+        cwd=str(REPO / "apps" / "trade-desk"),
+        capture_output=True,
+        text=True,
+        env={**env, "ROI_LOANS_REQUIRED": "1"},
+    )
+    if gen.returncode != 0:
+        print(f"# household-bs snapshot failed: {(gen.stderr or '')[-300:]}", flush=True)
+        return gen.returncode
     cmd = [npx, "--yes", "tsx", "scripts/householdBsSnapshot.ts"]
     if args.year:
         cmd.extend(["--year", str(args.year)])

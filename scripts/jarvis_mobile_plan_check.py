@@ -219,7 +219,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if not CFG_PATH.is_file():
-        print("config/mobile_plan_watch.yaml がありません", file=sys.stderr)
+        print(
+            "config/mobile_plan_watch.yaml がありません（非公開リポ側。"
+            "python scripts/private_data_sync.py restore）",
+            file=sys.stderr,
+        )
         return 1
 
     cfg = load_cfg()

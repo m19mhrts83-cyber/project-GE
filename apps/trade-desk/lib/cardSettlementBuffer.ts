@@ -132,9 +132,9 @@ export const RAIL_STATUS_LABEL: Record<TransferRailStatus, string> = {
 
 /**
  * 定期引落の学習は
- * `knownRecurringDebits.ts` / `config/known_recurring_debits.yaml` を正とする。
+ * 非公開リポ側の `config/known_recurring_debits.yaml` を正とする。
  * - BMW=MUFG熱田 → SBI keep にマイカー月額を足さない
- * - 解約済 Preferred 残債 10,860円 → ドコモSMTB（sbi_net_main）の keep に必ず残す（〜2027-07）
+ * - 解約済 Preferred 残債 （非公開） → ドコモSMTB（sbi_net_main）の keep に必ず残す（〜2027-07）
  */
 /** Phase1 既定（config/kurashift_transfer_rails.yaml と同期） */
 export const DEFAULT_TRANSFER_RAILS: TransferRail[] = [
@@ -485,6 +485,6 @@ export function defaultCardSettlementRationale(input: {
     `Olive Infinite カード引落バッファ（${due}）。${need}。${cover}`,
     "無料レールでSMBCへ寄せ、不足時は利金→（定額返済可なら）貸付→Bloomoの順。",
     "定額返済カレンダーを書ける貸付は可。防衛・次物件・NISA9万を削るなら不可。衛星売却は宿題を早く閉じるとき。",
-    "あかつき元本・SBIコア売却は原則しない。詳細は docs/KURASHIFT_資金移動_カード引落バッファ_検討素案_20260814.md",
+    "あかつき元本・SBIコア売却は原則しない。詳細は非公開リポの docs/KURASHIFT_資金移動_カード引落バッファ_検討素案_20260814.md",
   ].join(" ");
 }

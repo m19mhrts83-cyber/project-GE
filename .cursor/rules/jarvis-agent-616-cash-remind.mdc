@@ -30,7 +30,7 @@ Cursor ルール: 本ファイル
 
 1. **読取のみ**でギャップを出す（秘密・銀行ログインはしない）
    - `.jarvis_state/card_debit_watch.json`
-   - `config/known_recurring_debits.yaml`（Preferred **10,860** → `sbi_net_main`）
+   - `config/known_recurring_debits.yaml`（Preferred **（非公開）** → `sbi_net_main`）
    - Zaim 年度 CSV で **settled を除外**（人に「済み？」と聞かない）
    - 給与余り: `jarvis_salary_pay_calendar.py`（あれば）
 2. 不足あり → Slack `#consult`（またはチャット）に短報。書き出しは **番号＋役割語**（`【相談】616 寄せリマインド｜…`）

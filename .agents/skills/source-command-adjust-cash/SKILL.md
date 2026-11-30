@@ -30,12 +30,12 @@ Use this skill when the user asks to run the migrated source command `adjust_cas
 2. 止まずに必要額・キープ・usable を集める:
    - `jarvis_card_debit_watch.py --fetch-vpass`
    - `jarvis_salary_pay_calendar.py`（大型寄せゲート）
-   - `config/known_recurring_debits.yaml`（Preferred 10,860・マイカー等）
+   - `config/known_recurring_debits.yaml`（Preferred （非公開）・マイカー等）
    - `config/kurashift_transfer_rails.yaml`
 3. チャットに **`📎 資金確認（adjust-cash）`** ギャップ表＋寄せプラン案を出す。
 4. **「このプランで進めてよいですか？」** で止める（了承前に送金しない）。
 
-SBI本（`sbi_net_main`）から出す案では、解約済 Preferred 残債 **10,860円** を usable から必ず残す。
+SBI本（`sbi_net_main`）から出す案では、解約済 Preferred 残債 **（非公開）** を usable から必ず残す。
 
 ---
 

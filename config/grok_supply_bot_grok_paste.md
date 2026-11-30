@@ -77,7 +77,7 @@
 - **場所（admin Google Drive / Obsidian ボルト）**:
   `マイドライブ/500_Obsidian_r1/01_Journaling/☆Real_Estate_Pick/`
 - **ファイル名**: `{YYYY-MM-DD}_{市区町村}_{物件短名}_S3.md`
-  （例: `2026-08-27_豊明市_間米町唐竹_S3.md`）
+  （例: `2026-08-27_〇〇市_〇〇町_S3.md`）
 - **コネクタ**: Google Drive（admin）。Obsidian 共有データソース＝Google Drive
 - **禁止**: matsuno.estate 宛の `[Grok需給]` メール送信（レガシ。新規はしない）
 - チャンネル1行: `S3 完了: {短名} · Obsidian保存済 · 判定: go|hold|pass · ファイル: {ファイル名}`

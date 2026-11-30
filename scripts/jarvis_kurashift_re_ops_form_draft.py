@@ -20,6 +20,9 @@ from typing import Any
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import jarvis_private_config as private_config  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[1]
 FORM_YAML = REPO / "config" / "kurashift_re_ops_form_1906a1a5.yaml"
 S1_PROFILE_YAML = REPO / "config" / "grok_s1_inquiry_profile.yaml"
@@ -273,6 +276,23 @@ def _kamiooya_drive_url(deal_id: str) -> str | None:
         return None
 
 
+FILLABLES_REL = "config/kurashift_re_ops_form_fillables.private.yaml"
+
+
+def _private_fillables() -> dict[str, str]:
+    """案件固有の金額が入る提案値は非公開。読めなければ空欄のまま（人が埋める）。"""
+    try:
+        path = private_config.resolve(FILLABLES_REL, REPO)
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        rows = data.get("fillables") or {}
+        return {str(k): str(v) for k, v in rows.items() if v is not None}
+    except private_config.PrivateConfigError as e:
+        print(f"# {e}", file=sys.stderr)
+    except (OSError, yaml.YAMLError, AttributeError):
+        print(f"# {FILLABLES_REL} を読めません", file=sys.stderr)
+    return {}
+
+
 def suggested_fillables(deal: dict[str, Any]) -> dict[str, str]:
     """ユーザー判断が薄い項目の提案値（記載例レベル・改行）。"""
     out: dict[str, str] = {}
@@ -304,38 +324,7 @@ def suggested_fillables(deal: dict[str, Any]) -> dict[str, str]:
     out["urgency"] = "本番\n・競合もいるので、急ぎたいです。"
     out["purchase_purpose"] = "a）長期所有目的（CF獲得目的）"
     out["offer_price"] = "未定"
-    out["loan_terms"] = (
-        "名古屋銀行＋愛知県信用保証協会\n"
-        "20年 2.4%\n"
-        "借入約630万円（購入480＋修繕150）\n"
-        "月返済約3.3万円"
-    )
-    out["repair_exterior"] = (
-        "TOTAL 50〜80万円想定\n"
-        "内訳：\n"
-        "雨漏り・屋根補修\n"
-        "外壁最低限"
-    )
-    out["repair_interior"] = (
-        "TOTAL 70〜100万円想定\n"
-        "内訳：\n"
-        "水回り・クロス・床（入居付け）"
-    )
-    out["repair_total_yield"] = (
-        "修繕費総額 約150万円\n"
-        "想定修繕後利回り 約14%"
-    )
-    out["monthly_cf"] = (
-        "月家賃7.4万 − 月返済約3.3万 − 諸経費0.74万\n"
-        "≒ 月CF 約＋3.4万円"
-    )
-    out["building_residual"] = "0"
-    out["annual_rent"] = (
-        "近隣類似・住宅扶助上限より\n"
-        "単身3.7万円×2棟＝月7.4万円\n"
-        "年88.8万円"
-    )
-    out["gross_yield"] = "表面利回り約18.5%、月家賃7.4万円"
+    out.update(_private_fillables())
     return out
 
 

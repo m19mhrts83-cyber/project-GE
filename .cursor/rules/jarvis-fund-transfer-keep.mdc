@@ -1,5 +1,5 @@
 ---
-description: 資金移動時の口座キープ（解約済Preferred残債10,860円等）。寄せ・振込・money-ops・カード引落バッファで適用。
+description: 資金移動時の口座キープ（解約済Preferred残債（非公開）等）。寄せ・振込・money-ops・カード引落バッファで適用。
 alwaysApply: true
 ---
 
@@ -10,15 +10,15 @@ alwaysApply: true
 資金を口座から出すとき、**「カードが使えない＝もう引落がない」とみなさない**。  
 解約・切替後も続く固定引落は、寄せ計画の **keep（先に残す）** に入れる。
 
-正本（金額・口座）: `config/known_recurring_debits.yaml`  
-UI写し: `apps/trade-desk/lib/knownRecurringDebits.ts`  
+正本（金額・口座）: `config/known_recurring_debits.yaml`（非公開リポ側）  
+（金額の定義は非公開リポ側の YAML だけに置く）  
 レール: `config/kurashift_transfer_rails.yaml` / KURASHIFT `/money-ops`
 
 ## 必須キープ（2026-10-18〜・期限付き）
 
 | ID | 内容 | 引落口座 | 月額 | 引落日 | 目安終了 |
 |---|---|---|---|---|---|
-| `smcc_preferred_residual_docomo_smtb` | 解約済 Preferred（Visa）残債 | **ドコモSMTBネット銀行 イチゴ支店**（`sbi_net_main`／第一生命NEOBANK本） | **10,860円** | **毎月26日** | **2027-06〜07**（`active_until: 2027-07`） |
+| `smcc_preferred_residual_docomo_smtb` | 解約済 Preferred（Visa）残債 | **ドコモSMTBネット銀行 イチゴ支店**（`sbi_net_main`／第一生命NEOBANK本） | **（非公開）** | **毎月26日** | **2027-06〜07**（`active_until: 2027-07`） |
 
 対象カードの呼び方（いずれも解約済でも引落あり）:
 
@@ -38,7 +38,7 @@ UI写し: `apps/trade-desk/lib/knownRecurringDebits.ts`
 ## Jarvis の必須動作
 
 1. **ドコモSMTB（`sbi_net_main`）から出す**案を出す前に、usable を  
-   `残高 − keep_floor − 10,860（Preferred残債・active_until前）` で見る。
+   `残高 − keep_floor − （非公開）（Preferred残債・active_until前）` で見る。
 2. 寄せプラン・レール金額を出すときは、**残債を抜いたあと**の余剰だけを送る案にする。
 3. 「解約したから SBI は空にしてよい」とは言わない（期限まで毎月引落）。
 4. `active_until`（2027-07）を過ぎたら、Zaim／明細で停止を確認してからキープを外す提案をする（勝手に YAML 削除しない）。
@@ -47,7 +47,7 @@ UI写し: `apps/trade-desk/lib/knownRecurringDebits.ts`
 ## やらないこと
 
 - 解約済 Preferred を「もうゼロ」として SBI本を空にする寄せ
-- 年会費カレンダーだけ見て残債 10,860円を忘れる
+- 年会費カレンダーだけ見て残債 （非公開）を忘れる
 - 引落口座を SMBC刈谷や SBI副に誤って割り当てる（正はドコモSMTB イチゴ／本）
 
 ## 関連
