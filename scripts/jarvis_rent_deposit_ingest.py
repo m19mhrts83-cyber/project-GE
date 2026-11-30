@@ -105,7 +105,7 @@ def parse_leaf(path: Path, text: str) -> list[dict[str, Any]]:
     ym = f"{int(m.group(1)):04d}-{int(m.group(2)):02d}" if m else None
     pid = match_property(text) or "grandole-i"
     out: list[dict[str, Any]] = []
-    # 2026/07105山中　駿之介 45,000 4,000 49,000
+    # 例（架空）: 2026/07999見本　太郎 10,000 1,000 11,000
     for m in re.finditer(
         r"(\d{4})/(\d{2})(\d{3})\D+([\d,]+)\s+([\d,]+)\s+([\d,]+)",
         text,
@@ -157,7 +157,7 @@ def parse_minitech(path: Path, text: str) -> list[dict[str, Any]]:
                 continue
         if current_room is None:
             continue
-        # ２６.０７ 家賃 45,000 / 26.07 家賃 45000
+        # ２６.０７ 家賃 10,000 / 26.07 家賃 10000（金額は架空）
         line_n = line.translate(ZEN)
         mm = re.search(
             r"(?:(\d{2})\.(\d{2})|(\d{4})/(\d{2}))\s*家賃\s*([0-9,]+)",
@@ -212,7 +212,7 @@ def parse_tcell(path: Path, text: str) -> list[dict[str, Any]]:
                 ym = f"{y:04d}-{int(m2.group(3)):02d}"
 
     out: list[dict[str, Any]] = []
-    # 行: 101 5月28日 ¥71,400 2026年6月 ¥61,000 ¥3,000 ...
+    # 行（架空）: 999 1月1日 ¥11,000 2026年1月 ¥10,000 ¥1,000 ...
     for m in re.finditer(
         r"(?m)^(\d{3})\s+\S+\s+¥?([\d,]+)\s+(\d{4})年(\d{1,2})月\s+¥?([\d,]+)",
         text,

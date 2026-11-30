@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """号室の家賃条件を手動セット（Jarvis 経路）。ダッシュボード「条件を修正」と同正本。
+（例の号室・金額は架空）
 
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  python scripts/jarvis_property_unit_set.py --unit grandole-ii-205 \\
-    --rent 47000 --mgmt 4000 --rent-year1 47000 --rent-year2 51000 \\
+  python scripts/jarvis_property_unit_set.py --unit grandole-ii-999 \\
+    --rent 10000 --mgmt 1000 --rent-year1 10000 --rent-year2 11000 \\
     --status occupied --reason '成約条件に合わせて修正'
-  python scripts/jarvis_property_unit_set.py --property II --room 205 \\
-    --rent-year1 45000 --reason 'キャンペーン反映'
+  python scripts/jarvis_property_unit_set.py --property II --room 999 \\
+    --rent-year1 10000 --reason 'キャンペーン反映'
 """
 from __future__ import annotations
 
@@ -69,7 +70,7 @@ def fmt(n: float | None) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="号室条件の手動セット")
-    ap.add_argument("--unit", help="例: grandole-ii-205")
+    ap.add_argument("--unit", help="例: grandole-ii-999")
     ap.add_argument("--property", help="I / II / C または property_id")
     ap.add_argument("--room", help="例: 205")
     ap.add_argument("--rent", help="現状家賃")
