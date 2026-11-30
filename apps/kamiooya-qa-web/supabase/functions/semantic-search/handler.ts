@@ -551,26 +551,94 @@ export function rankVideoMatches(rows: Array<Record<string, unknown>>, keywords:
 }
 
 /** 回答の最初に付ける講座動画の一覧（Markdown）。 */
-export function videoFinderHeader(matches: VideoMatch[], keywords: string[]): string {
-  if (!matches.length) return "";
-  const shown = matches.slice(0, VIDEO_FINDER_LIST_LIMIT);
-  const label = keywords.map((k) => `「${k}」`).join("・");
-  const lines = shown.map((m, i) => {
-    const name = m.title.length > 70 ? m.title.slice(0, 70) + "…" : m.title;
-    const linked = m.lessonUrl ? `[${name.replace(/[\[\]]/g, "")}](${m.lessonUrl})` : name;
-    return `${i + 1}. ${linked}${m.course ? `（${m.course}）` : ""}`;
-  });
-  const more = matches.length > shown.length ? `\nほかに${matches.length - shown.length}本あります。言葉を足して聞くと絞り込めます。` : "";
-  return `**${label}がタイトルに入っている講座動画**\n${lines.join("\n")}${more}\n\n---\n\n`;
+function videoLine(m: VideoMatch, i: number): string {
+  const name = m.title.length > 70 ? m.title.slice(0, 70) + "…" : m.title;
+  const linked = m.lessonUrl ? `[${name.replace(/[\[\]]/g, "")}](${m.lessonUrl})` : name;
+  return `${i + 1}. ${linked}${m.course ? `（${m.course}）` : ""}`;
 }
 
-async function findVideosByTitle(sb: SupabaseClient, keywords: string[]): Promise<{ matches: VideoMatch[]; rows: Array<Record<string, unknown>> }> {
+export function videoFinderHeader(matches: VideoMatch[], keywords: string[], talkMatches: VideoMatch[] = []): string {
+  const shown = matches.slice(0, VIDEO_FINDER_LIST_LIMIT);
+  const talk = talkMatches.slice(0, videoFinderTalkLimit(matches.length));
+  if (!shown.length && !talk.length) return "";
+  const label = keywords.map((k) => `「${k}」`).join("・");
+  const parts: string[] = [];
+  if (shown.length) {
+    const more = matches.length > shown.length ? `\nほかに${matches.length - shown.length}本あります。言葉を足して聞くと絞り込めます。` : "";
+    parts.push(`**${label}がタイトルに入っている講座動画**\n${shown.map(videoLine).join("\n")}${more}`);
+  }
+  if (talk.length) {
+    parts.push(`**話の中で${label}が出てくる講座動画**\n${talk.map(videoLine).join("\n")}\n字幕の聞き間違い（例:「公庫」が「高校」）も含めて探しています。`);
+  }
+  return `${parts.join("\n\n")}\n\n---\n\n`;
+}
+
+// 11/30 松野さん: 字幕に聞き間違いが残っていても「出てこない」を防ぐ。タイトルで足りない時だけ、
+// 字幕の本文を正しい字と、よくある聞き間違いの字の両方で探し、タイトル一致の下に出す。
+export const FINDER_MISHEARINGS: Record<string, string[]> = {
+  公庫: ["高校"], 支店: ["視点"], 融資: ["有志"], 共担: ["強大"], フリーローン: ["不利論"], 償還: ["召喚"],
+};
+const VIDEO_FINDER_TALK_LIMIT = 5;
+export function videoFinderTalkLimit(titleCount: number): number {
+  return Math.max(0, Math.min(VIDEO_FINDER_TALK_LIMIT, VIDEO_FINDER_LIST_LIMIT - titleCount));
+}
+export function finderSpellings(keywords: string[]): string[] {
+  return Array.from(new Set(keywords.flatMap((k) => [k, ...(FINDER_MISHEARINGS[k] || [])])));
+}
+
+/** 字幕の区切りで語が出てくる回数を動画ごとに数える。聞き間違いの字は正しい字の半分の重み。高校は融資の話の中だけ。 */
+export function rankTalkMatches(
+  chunks: Array<{ source_id: unknown; content: unknown }>, sources: Array<Record<string, unknown>>,
+  keywords: string[], exclude: Set<number>,
+): VideoMatch[] {
+  const score = new Map<number, { kw: Set<string>; n: number }>();
+  for (const c of chunks) {
+    const sid = Number(c.source_id);
+    if (!sid || exclude.has(sid)) continue;
+    const text = String(c.content || "");
+    for (const k of keywords) {
+      let n = text.split(k).length - 1;
+      for (const v of FINDER_MISHEARINGS[k] || []) {
+        if (v === "高校" && (!LOAN_CONTEXT_RE.test(text) || SCHOOL_CONTEXT_RE.test(text))) continue;
+        n += (text.split(v).length - 1) * 0.5;
+      }
+      if (!n) continue;
+      const e = score.get(sid) || { kw: new Set<string>(), n: 0 };
+      e.kw.add(k); e.n += n; score.set(sid, e);
+    }
+  }
+  const byId = new Map(sources.map((r) => [Number(r.id), r]));
+  return Array.from(score.entries()).filter(([id]) => byId.has(id)).map(([id, e]) => {
+    const row = byId.get(id)!;
+    const m = rankVideoMatches([row], [""])[0];
+    return { m: { ...m, hits: e.kw.size }, n: e.n };
+  }).sort((a, b) => b.m.hits - a.m.hits || b.n - a.n || Number(a.m.groupConsult) - Number(b.m.groupConsult) || a.m.id - b.m.id)
+    .map((x) => x.m);
+}
+
+async function findVideosByTitle(sb: SupabaseClient, keywords: string[]): Promise<{ matches: VideoMatch[]; rows: Array<Record<string, unknown>>; talk: VideoMatch[] }> {
   const or = keywords.map((k) => `title.ilike."*${k.replace(/["\\]/g, "")}*"`).join(",");
   const { data, error } = await sb.from("knowledge_sources")
     .select("id,source_key,title,video_url,origin_path,content_channel,meta_json").eq("content_channel", "seminar_video").or(or).limit(60);
   if (error) throw new Error(`knowledge_sources title search failed: ${error.message}`);
   const rows = (data || []) as Array<Record<string, unknown>>;
-  return { matches: rankVideoMatches(rows, keywords), rows };
+  const matches = rankVideoMatches(rows, keywords);
+  let talk: VideoMatch[] = [];
+  if (videoFinderTalkLimit(matches.length) > 0) {
+    try { talk = await findVideosByTalk(sb, keywords, new Set(matches.map((m) => m.id))); } catch { talk = []; }
+  }
+  return { matches, rows, talk };
+}
+
+async function findVideosByTalk(sb: SupabaseClient, keywords: string[], exclude: Set<number>): Promise<VideoMatch[]> {
+  const or = finderSpellings(keywords).map((k) => `content.ilike."*${k.replace(/["\\]/g, "")}*"`).join(",");
+  const { data, error } = await sb.from("knowledge_chunks").select("source_id,content").or(or).limit(400);
+  if (error || !data?.length) return [];
+  const ids = Array.from(new Set((data as Array<Record<string, unknown>>).map((r) => Number(r.source_id)).filter((id) => id && !exclude.has(id)))).slice(0, 150);
+  if (!ids.length) return [];
+  const src = await sb.from("knowledge_sources").select("id,title,meta_json").eq("content_channel", "seminar_video").in("id", ids);
+  if (src.error) return [];
+  return rankTalkMatches(data as Array<{ source_id: unknown; content: unknown }>, (src.data || []) as Array<Record<string, unknown>>, keywords, exclude);
 }
 
 /** タイトルで見つけた動画のうち、意味検索で拾えていない上位の動画の冒頭部分を参考情報に足す。 */
@@ -1149,8 +1217,8 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
     const finderOn = body?.video_finder === true;
     const finderKeywords = skipAnswer || !finderOn ? null : videoFinderKeywords(query);
     const finderResult = finderKeywords
-      ? findVideosByTitle(sb, finderKeywords).catch(() => ({ matches: [] as VideoMatch[], rows: [] as Array<Record<string, unknown>> }))
-      : Promise.resolve({ matches: [] as VideoMatch[], rows: [] as Array<Record<string, unknown>> });
+      ? findVideosByTitle(sb, finderKeywords).catch(() => ({ matches: [] as VideoMatch[], rows: [] as Array<Record<string, unknown>>, talk: [] as VideoMatch[] }))
+      : Promise.resolve({ matches: [] as VideoMatch[], rows: [] as Array<Record<string, unknown>>, talk: [] as VideoMatch[] });
 
     // Keyword retrieval does not depend on the vector. Start it immediately,
     // while retaining its rejection for the eventual join (including embed failure).
@@ -1276,8 +1344,9 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
       extra.forEach((row) => { if (!known.has(row.chunk_key)) relatedChunks.push(row); });
       chunksForAnswer = [...extra, ...chunksForAnswer.filter((row) => !extra.some((e) => e.chunk_key === row.chunk_key))];
     }
-    const finderNote = finder.matches.length
-      ? `[講座一覧] この質問は講座動画を探す依頼です。タイトルが合う講座動画: ${finder.matches.slice(0, VIDEO_FINDER_LIST_LIMIT).map((m) => m.title).join(" / ")}。一覧は画面で回答の最初に表示されるので、本文では各動画で何を話しているかを動画ごとに短く紹介すること。\n\n`
+    const talkShown = finder.talk.slice(0, videoFinderTalkLimit(finder.matches.length));
+    const finderNote = finder.matches.length || talkShown.length
+      ? `[講座一覧] この質問は講座動画を探す依頼です。${finder.matches.length ? `タイトルが合う講座動画: ${finder.matches.slice(0, VIDEO_FINDER_LIST_LIMIT).map((m) => m.title).join(" / ")}。` : ""}${talkShown.length ? `話の中でその言葉が出てくる講座動画: ${talkShown.map((m) => m.title).join(" / ")}。` : ""}一覧は画面で回答の最初に表示されるので、本文では各動画で何を話しているかを動画ごとに短く紹介すること。\n\n`
       : "";
     const answerContext = finderNote + buildAnswerContext(
       commentsForAnswer,
@@ -1289,7 +1358,7 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
     const retrievalMs=Math.round(performance.now()-retrievalStarted);
     const answerBody = skipAnswer ? "" : await summarizeAnswer(query, answerContext, geminiUsage, req.signal, liteAnswer, history, plan ? plan.searchQuery : "");
 
-    const answer = answerBody ? videoFinderHeader(finder.matches, finderKeywords || []) + answerBody : answerBody;
+    const answer = answerBody ? videoFinderHeader(finder.matches, finderKeywords || [], finder.talk) + answerBody : answerBody;
     const referenceLabels=labelAnswerSources(commentsForAnswer,chunksForAnswer,openchatsForAnswer);
     const knownLabels=new Set([...Object.values(referenceLabels.comments),...Object.values(referenceLabels.chunks),...Object.values(referenceLabels.openchats)]);
     const mentioned=mentionedSourceLabels(answer,knownLabels);
@@ -1328,7 +1397,7 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
       used_sources: usedSources,
       result_status: "ok",
       ...usageColumns(geminiUsage),
-      meta:{...(plan?{rewritten_query:plan.searchQuery}:{}),...(finderKeywords?{video_finder:{keywords:finderKeywords,matched:finder.matches.slice(0,VIDEO_FINDER_LIST_LIMIT).map((m)=>m.id)}}:{}),embedding_cache_hit:cached.cacheHit,embedding_ms:embeddingMs,embedding_provider_calls:embeddingProviderCalls,retrieval_ms:retrievalMs},
+      meta:{...(plan?{rewritten_query:plan.searchQuery}:{}),...(finderKeywords?{video_finder:{keywords:finderKeywords,matched:finder.matches.slice(0,VIDEO_FINDER_LIST_LIMIT).map((m)=>m.id),...(talkShown.length?{talk:talkShown.map((m)=>m.id)}:{})}}:{}),embedding_cache_hit:cached.cacheHit,embedding_ms:embeddingMs,embedding_provider_calls:embeddingProviderCalls,retrieval_ms:retrievalMs},
     });
 
     return json({
