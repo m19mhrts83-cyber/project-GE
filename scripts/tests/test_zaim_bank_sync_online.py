@@ -2,7 +2,9 @@
 """Zaim 銀行連携ウォッチ: 「Zaim の更新日時」も見る判定。架空の値だけ。ネットワーク・Playwright 不要。"""
 from __future__ import annotations
 
+import contextlib
 import csv
+import io
 import sys
 import tempfile
 import unittest
@@ -269,6 +271,63 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(res["alive_no_txn"], [])
         self.assertIn("更新日時は確認できず", res["summary"])
         self.assertIn("更新日時は確かめられなかった（未取得）", res["detail"])
+
+    def add_balance_only(self, **kw):
+        """CSV に1行も出ない口座（残高だけ）を足す。"""
+        self.cfg["accounts"] = [{"id": "z", "label": "残高だけ", "match": "テスト持株", **kw}]
+
+    def online_with(self, updated: str, **kw):
+        rows = zo.parse_online_accounts_html(
+            _bar("3日以内に更新予定") + "<table><tbody>" + _row("g", "テスト持株", "", updated, **kw) + "</tbody></table>"
+        )
+        return (rows, FETCHED, {"status": "ok", "fetched_at": FETCHED.isoformat()})
+
+    def test_not_in_csv_but_fresh_online_is_ok(self):
+        self.add_balance_only()
+        res = chk.evaluate(self.cfg, 2026, self.online_with("最終更新：2026年11月30日 09:00:00"))
+        self.assertEqual(self.states(res)["z"], ("ok", chk.SYNC_ALIVE))
+        self.assertEqual(res["missing"], [])
+        self.assertIsNone(res["ok"][0]["csv_name"])
+        self.assertEqual(res["level"], "ok")
+        self.assertNotIn("未検出", res["summary"])
+        self.assertIn("CSV に取引行はないが", res["detail"])
+
+    def test_not_in_csv_old_or_error_online_is_stale(self):
+        self.add_balance_only(stale_days=10)
+        res = chk.evaluate(self.cfg, 2026, self.online_with("最終更新：2026年11月01日 09:00:00"))
+        self.assertEqual(self.states(res)["z"], ("stale", chk.SYNC_STOPPED))
+        res = chk.evaluate(
+            self.cfg, 2026,
+            self.online_with("最終更新：2026年11月30日 09:00:00", notice="ログインの有効期限が切れました"),
+        )
+        self.assertEqual(self.states(res)["z"], ("stale", chk.SYNC_NEEDS_REAUTH))
+
+    def test_not_in_csv_and_unverifiable_stays_missing(self):
+        self.add_balance_only()
+        for online_info in (
+            ([], None, {"status": "unavailable", "reason": "未取得"}),
+            self.online,  # 一覧はあるがこの口座は無い
+            self.online_with("更新なし"),  # 日時が読めない
+        ):
+            res = chk.evaluate(self.cfg, 2026, online_info)
+            self.assertEqual([r["id"] for r in res["missing"]], ["z"])
+            self.assertEqual(res["ok"] + res["stale"], [])
+
+    def test_private_file_adds_online_match(self):
+        path = Path(self.tmp.name) / "private.json"
+        path.write_text('{"online_match": {"d": ["テスト銀行C"], "unknown": ["x"]}}', encoding="utf-8")
+        chk.apply_private_matches(self.cfg, path)
+        self.assertEqual(self.states(chk.evaluate(self.cfg, 2026, self.online))["d"], ("ok", chk.SYNC_ALIVE_NO_TXN))
+
+    def test_private_file_missing_or_broken_is_ignored(self):
+        path = Path(self.tmp.name) / "private.json"
+        before = [dict(a) for a in self.cfg["accounts"]]
+        chk.apply_private_matches(self.cfg, path)
+        for text in ("{", "[]", '{"online_match": 5}'):
+            path.write_text(text, encoding="utf-8")
+            with contextlib.redirect_stderr(io.StringIO()):
+                chk.apply_private_matches(self.cfg, path)
+        self.assertEqual(self.cfg["accounts"], before)
 
     def test_online_match_overrides_match(self):
         self.cfg["accounts"][2]["online_match"] = ["テスト銀行C"]  # D を画面上の別名 C に結びつける
