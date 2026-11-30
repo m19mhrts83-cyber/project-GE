@@ -55,6 +55,22 @@ class Morning(unittest.TestCase):
         self.assertFalse(self.found(msg("朝確認がホークから出ていません。代行します", BANTO)))
         self.assertFalse(self.found(msg("S9 の送信を終えました", BANTO)))
 
+    def test_stand_in_with_substance_counts_despite_absent_preamble(self):
+        head = "※ ホークの 6:15 朝確認が今朝は出ていないため、番頭が代行します。09:00 の再確認でホークの復帰を確認します。"
+        r = w.judge([msg(f"{head}\n\n■ 天気\n・晴れ\n\n■ 変化があった点\n・なし", BANTO, h=6, m=39)], [], "9:00")
+        self.assertIsNone(r["alert"])
+        self.assertEqual(r["morning"][1], "番頭")
+        self.assertTrue(self.found(msg(f"{head}\n本日の担当：番頭", BANTO)))
+        self.assertTrue(self.found(msg(f"{head}\n・台帳は一致\n・未返信1件", BANTO)))
+        self.assertTrue(self.found(msg(f"【Banto（Muse）より】\n{head}\n■ 天気\n・晴れ", w.OWNER)))
+        self.assertFalse(self.found(msg(f"{head}\n■ 天気\n・晴れ", TAISA)))
+
+    def test_short_absence_notice_does_not_count(self):
+        self.assertFalse(self.found(msg("朝確認が今朝は出ていないため、番頭が代行します。", BANTO)))
+        self.assertFalse(self.found(msg("朝確認がまだ出ていません。\n番頭が代行します。", BANTO)))
+        self.assertFalse(self.found(msg("朝確認は未投稿です。天気もまだです", BANTO)))
+        self.assertFalse(self.found(msg("朝確認が出ていません\n【Banto（Muse）より】\n*使用して送信されました* Cursor", w.OWNER)))
+
     def test_no_change_wording_still_counts(self):
         self.assertTrue(self.found(msg("朝の確認｜変化なし", HAWK)))
 
