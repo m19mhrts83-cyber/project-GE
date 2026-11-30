@@ -13,6 +13,10 @@ source "${REPO_DIR}/.env.jarvis_private"
 set +a
 PY="${HOME}/selenium_env/venv/bin/python"
 [[ -x "$PY" ]] || PY="python3"
+# 611: AI 使用量のいまの値を /ai-usage へ写す（この 30 分ごとの起動に相乗り・約2時間に1回・AI は呼ばない）。
+# 画面は 3 時間より古い値を「古い」と出すので、それより短い間隔で写す。追従が止まる日も写せるよう先に置き、失敗しても追従は続ける
+"$PY" scripts/jarvis_ai_usage_snapshot.py --push --min-interval-min 110 >/dev/null 2>>"${LOG_DIR}/sync.log" \
+  || echo "# ai_usage_snapshot exit=$? (continue)" >>"${LOG_DIR}/sync.log"
 {
   echo "# $(date '+%Y-%m-%d %H:%M:%S %z')"
   # 公開リポに入れないファイル（config/private_paths.txt）は非公開リポへ写してから追従し、追従で消えた分を戻す
