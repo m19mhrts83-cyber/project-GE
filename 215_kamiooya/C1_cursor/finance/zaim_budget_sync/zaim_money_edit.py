@@ -103,6 +103,8 @@ MODAL_SEL = ".modal.in"
 LIST_CAP_GUARD = 30
 WAIT_ROWS_MS = 20_000
 WAIT_MODAL_MS = 15_000
+GOTO_ATTEMPTS = 3
+NAV_INTERRUPTED = "interrupted by another navigation"  # Playwright の中断メッセージ
 
 ROWS_JS = r"""
 () => {
@@ -148,10 +150,30 @@ class EditError(RuntimeError):
     """画面操作の失敗（何も保存していない／確認できなかった）。"""
 
 
+def _goto_retry(page: Page, url: str) -> None:
+    """一覧を開く。保存直後は画面側の再読み込みと重なるので、その中断だけは待って開き直す。
+
+    開けなければ EditError（呼び出し側は『確認できない』として扱い、例外で全体を止めない）。
+    """
+    for attempt in range(1, GOTO_ATTEMPTS + 1):
+        try:
+            page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+            return
+        except Exception as e:
+            if NAV_INTERRUPTED not in str(e) or attempt == GOTO_ATTEMPTS:
+                lines = str(e).splitlines()
+                raise EditError(f"一覧を開けない: {lines[0] if lines else type(e).__name__}") from e
+        try:
+            page.wait_for_load_state("domcontentloaded", timeout=30_000)
+        except Exception:
+            pass
+        page.wait_for_timeout(1000 * attempt)
+
+
 def _goto_day(page: Page, day: str) -> None:
     """日別一覧を開き、行（body）が1件以上出るまで待つ。0行は失敗（固定待ちはしない）。"""
     url = f"{MONEY_URL}?start_date={day}&end_date={day}"
-    page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+    _goto_retry(page, url)
     if "login" in page.url or "id.zaim.net" in page.url or "kufu.jp" in page.url:
         raise EditError(f"未ログイン: {page.url}")
     try:
@@ -555,7 +577,11 @@ def run_apply(actions: list[dict[str, Any]], args: argparse.Namespace) -> int:
                 f"▶ {i+1}/{limit} [{action.get('action')}] "
                 f"{action.get('date')} ¥{action.get('amount')} → {dest}"
             )
-            r = apply_one_ex(page, action, shot_prefix=f"{i+1:02d}")
+            try:
+                r = apply_one_ex(page, action, shot_prefix=f"{i+1:02d}")
+            except Exception as e:  # 1件の失敗で残りと結果の記録を失わない
+                close_modal(page)
+                r = {"ok": False, "message": f"想定外の失敗（反映は未確認）: {type(e).__name__}: {e}"[:300]}
             ok, msg = bool(r["ok"]), str(r["message"])
             print(f"  {'OK' if ok else 'NG'}: {msg}")
             results.append(
