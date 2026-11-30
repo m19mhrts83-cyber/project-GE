@@ -26,6 +26,9 @@ from typing import Any
 
 from jarvis_trade_common import JST, REPO, today_jst
 
+sys.path.insert(0, str(REPO / "215_kamiooya" / "C1_cursor" / "finance" / "zaim_budget_sync"))
+import zaim_exclude_after_create as zex  # noqa: E402
+
 STATE_PATH = REPO / ".jarvis_state" / "akatsuki_zaim_weekly.json"
 FINANCE = REPO / "215_kamiooya" / "C1_cursor" / "finance"
 CREATE = FINANCE / "zaim_budget_sync" / "zaim_money_create.py"
@@ -175,6 +178,9 @@ def main() -> int:
 
     prev = int(prev)
     if st.get("last_posted_date") == day:
+        if zex.exclude_pending(st):
+            print(zex.pending_line(st.get("last_entry") or {}, "前回の実行から未確認"), file=sys.stderr)
+            return zex.EXIT_EXCLUDE_UNCONFIRMED
         print(f"# skip: already posted today ({day})")
         return 0
 
@@ -190,7 +196,8 @@ def main() -> int:
     )
     do_apply = args.apply and args.yes and not args.dry_run
     rc = post_zaim(entry, apply=do_apply, yes=args.yes, headless=args.headless)
-    if rc != 0:
+    # 4 = 登録済みだが集計除外が未確認。二重登録を防ぐため state は進め、失敗として返す
+    if rc not in (0, zex.EXIT_EXCLUDE_UNCONFIRMED):
         return rc
     if do_apply:
         save_state(
@@ -201,9 +208,13 @@ def main() -> int:
                 "last_posted_date": day,
                 "last_delta_jpy": curr - prev,
                 "last_entry": entry,
+                "last_exclude_ok": rc == 0,
             }
         )
         print(f"# posted and state updated value={curr:,}")
+        if rc != 0:
+            print(zex.pending_line(entry, "登録は済み・除外を確認できない"), file=sys.stderr)
+            return rc
     else:
         print("# dry-run: state の評価額は更新していません")
     return 0

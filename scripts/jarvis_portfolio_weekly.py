@@ -1386,7 +1386,7 @@ def _collect_main(args, run) -> int:
                     "--headless",
                 ],
                 cwd=str(REPO),
-                timeout=240,
+                timeout=480,  # 登録前後の一覧読み込みと集計除外の確認を含む
                 check=False,
                 capture_output=True,
                 text=True,
@@ -1431,7 +1431,7 @@ def _collect_main(args, run) -> int:
                     "--headless",
                 ],
                 cwd=str(REPO),
-                timeout=240,
+                timeout=480,  # 登録前後の一覧読み込みと集計除外の確認を含む
                 check=False,
                 capture_output=True,
                 text=True,

@@ -4,6 +4,10 @@
 過去実績（2026-04-15 CSV）:
   payment / α.B.C.投資 / 外国債減収 / あかつき証券 / 集計に含めない
 
+区分・内訳に「増収」「減収」がある明細は、--exclude が無くても必ず『集計に含めない』にする。
+登録 → 編集画面で除外 → 再読み込みで確認（zaim_exclude_after_create.py）。
+終了コード: 0=成功 / 1=登録できていない / 4=登録済みだが除外を確認できない（再登録しない。Slack #ops に知らせる）。
+
   python zaim_money_create.py --dry-run --kind payment --amount 50944 \\
     --account あかつき証券 --category 'α.B.C.投資' --genre 外国債減収 --exclude
   python zaim_money_create.py --apply --yes --kind payment --amount 100 \\
@@ -13,15 +17,17 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
-import time
 from pathlib import Path
 
 from playwright.sync_api import Page
 
 import zaim_budget_apply as zaim
+import zaim_exclude_after_create as zex
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+SLACK_POST = SCRIPT_DIR.parents[3] / "scripts" / "jarvis_slack_webhook_post.py"
 SHOT_DIR = SCRIPT_DIR / "screenshots" / "money_create"
 MONEY_URL = "https://zaim.net/money"
 
@@ -493,35 +499,10 @@ def _pick_account(page: Page, account: str, *, kind: str) -> None:
 
 
 def _set_exclude(page: Page, exclude: bool) -> None:
-    if not exclude:
-        return
-    if _select_native(page, "常に含めない"):
-        return
-    for lab in (
-        "常に含めない",
-        "この収入を集計に含めない",
-        "この支出を集計に含めない",
-        "集計に含めない",
-        "集計から除外",
-    ):
-        loc = page.get_by_text(lab, exact=True)
-        if loc.count() == 0:
-            loc = page.get_by_text(lab, exact=False)
-        if loc.count() == 0:
-            continue
-        try:
-            loc.first.click(timeout=2000)
-            page.wait_for_timeout(200)
-            return
-        except Exception:
-            continue
-    box = page.locator('input[type="checkbox"]')
-    if box.count() > 0:
-        try:
-            if not box.first.is_checked():
-                box.first.check()
-        except Exception:
-            pass
+    """新規入力画面に集計の設定欄があれば先に選ぶ（無くても登録後に必ず確認する）。
+    欄が無い画面で、関係ない文字やチェックボックスは押さない。"""
+    if exclude:
+        _select_native(page, "常に含めない")
 
 
 def _fill_comment(page: Page, comment: str) -> None:
@@ -582,7 +563,17 @@ def create_money(
     genre: str,
     comment: str,
     exclude: bool,
-) -> None:
+) -> dict | None:
+    """
+    登録する。exclude のときは除外と再読み込み確認の結果 {ok, zaim_id, message} を返す。
+    例外は『登録できていない』ときだけ。
+    """
+    zedit = None
+    before_ids = None
+    if exclude:
+        import zaim_money_edit as zedit
+
+        before_ids = zex.snapshot_ids(zedit, page, day, amount)
     _open_new_form(page, kind)
     _dismiss_overlays(page)
     # 金額を先に（日付ピッカーがフォーカスを奪うと電卓入力が 0 のままになる）
@@ -595,45 +586,56 @@ def create_money(
     _set_exclude(page, exclude)
     _fill_comment(page, comment)
     _shot(page, "before_submit")
-    _submit(page)
-    _shot(page, "after_submit")
-    if exclude:
-        _ensure_excluded_after_create(page, day=day, amount=amount, shop=account)
-
-
-def _ensure_excluded_after_create(
-    page: Page,
-    *,
-    day: str,
-    amount: int,
-    shop: str = "",
-) -> bool:
-    """
-    新規登録完了後、Zaim の仕様（新規入力画面では集計除外UIが効かない場合がある）に対応するため、
-    登録直後の明細を日次履歴画面から開き、集計設定を『常に含めない』に更新する。
-    """
     try:
-        import zaim_money_edit as zedit
-
-        print(f"# exclude: 登録後の明細を集計除外（常に含めない）に更新します: {day} ¥{amount:,} ({shop})")
-        page.wait_for_timeout(1000)
-        action = {
+        _submit(page)
+    except Exception:
+        # 完了表示が出なくても登録されていることがある。一覧に出ていれば除外まで進める
+        if not (exclude and comment):
+            raise
+        row, _ = zex.find_new_row(
+            zedit, page, day=day, amount=amount, account=account,
+            memo=comment[:80], before_ids=before_ids,
+        )
+        if row is None:
+            raise
+        print("# 完了表示は出ないが一覧に明細がある → 登録済みとして扱う")
+    else:
+        try:
+            _shot(page, "after_submit")
+        except Exception:
+            pass
+    if not exclude:
+        return None
+    return zex.after_submit(
+        zedit,
+        page,
+        {
             "date": day,
+            "kind": kind,
             "amount": amount,
-            "shop": shop,
-            "action": "set_aggregate",
-            "value": "exclude",
-        }
-        ok, msg = zedit.apply_one(page, action, shot_prefix="create_exclude")
-        if ok:
-            print(f"# exclude: 集計除外の更新に成功しました ({msg})")
-            return True
-        else:
-            print(f"# exclude: 集計除外の更新に失敗しました ({msg})", file=sys.stderr)
-            return False
-    except Exception as e:
-        print(f"# exclude: 集計除外の更新中にエラーが発生しました: {e}", file=sys.stderr)
-        return False
+            "account": account,
+            "category": category,
+            "genre": genre,
+            "comment": comment[:80],
+        },
+        before_ids=before_ids,
+    )
+
+
+def _notify_unconfirmed(entry: dict, reason: str, zaim_id: str) -> None:
+    """#ops に1回だけ知らせる（失敗しても終了コードは変えない）。"""
+    try:
+        r = subprocess.run(
+            [
+                sys.executable, str(SLACK_POST), "--channel", "ops",
+                "--text", zex.slack_text(entry, reason, zaim_id),
+                "--username", "613 Zaim集計除外", "--agent", "613",
+            ],
+            timeout=60,
+        )
+        print(f"# slack #ops rc={r.returncode}")
+    except Exception as exc:
+        print(f"# slack #ops 送れない: {type(exc).__name__}", file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -645,7 +647,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--category", default="")
     ap.add_argument("--genre", default="")
     ap.add_argument("--comment", default="")
-    ap.add_argument("--exclude", action="store_true", help="集計に含めない")
+    ap.add_argument("--exclude", action="store_true", help="集計に含めない（増収・減収は自動で付く）")
+    ap.add_argument("--allow-duplicate", action="store_true", help="同じ内容の登録記録があっても新しく登録する")
+    ap.add_argument("--no-slack", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--yes", action="store_true")
@@ -655,6 +659,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     day = args.date or __import__("datetime").date.today().isoformat()
+    if not args.exclude and zex.requires_exclude(args.category, args.genre):
+        print("# 増収・減収の記録は常に『集計に含めない』で登録します")
+        args.exclude = True
     print(
         f"# zaim_money_create {args.kind} {day} ¥{args.amount:,} "
         f"acct={args.account} cat={args.category}/{args.genre} exclude={args.exclude}"
@@ -665,6 +672,22 @@ def main(argv: list[str] | None = None) -> int:
     if not args.apply or not args.yes:
         print("--apply --yes が必要です（先に --dry-run）", file=sys.stderr)
         return 1
+
+    entry = {
+        "date": day,
+        "kind": args.kind,
+        "amount": args.amount,
+        "account": args.account,
+        "category": args.category,
+        "genre": args.genre,
+        "comment": args.comment[:80],
+    }
+    prior = None
+    if args.exclude and not args.allow_duplicate:
+        prior = zex.find_entry(zex.load_record(), zex.key_of(entry))
+    if prior and prior.get("status") not in zex.PENDING:
+        print(f"# 同じ内容は登録済み（状態={prior.get('status')}）— 再登録しない")
+        return zex.EXIT_OK
 
     from playwright.sync_api import sync_playwright
 
@@ -685,29 +708,48 @@ def main(argv: list[str] | None = None) -> int:
             manual=False,
         )
         try:
-            create_money(
-                page,
-                kind=args.kind,
-                amount=args.amount,
-                day=day,
-                account=args.account,
-                category=args.category,
-                genre=args.genre,
-                comment=args.comment,
-                exclude=args.exclude,
-            )
+            if prior:
+                print("# 同じ内容は登録済み → 再登録せず、集計の除外だけ行う")
+                import zaim_money_edit as zedit
+
+                result = zex.after_submit(zedit, page, prior)
+            else:
+                result = create_money(
+                    page,
+                    kind=args.kind,
+                    amount=args.amount,
+                    day=day,
+                    account=args.account,
+                    category=args.category,
+                    genre=args.genre,
+                    comment=args.comment,
+                    exclude=args.exclude,
+                )
         except Exception as exc:
             _shot(page, "fail")
             print(f"登録失敗: {exc}", file=sys.stderr)
             zaim.save_storage_state(ctx)
             if browser and not args.connect_cdp:
                 browser.close()
-            return 1
-        zaim.save_storage_state(ctx)
-        if browser and not args.connect_cdp:
-            browser.close()
+            return zex.EXIT_FAIL
+        # ここからは登録済み。後片付けの失敗で『未登録』扱いにしない
+        try:
+            zaim.save_storage_state(ctx)
+            if browser and not args.connect_cdp:
+                browser.close()
+        except Exception as exc:
+            print(f"# 後片付けに失敗: {type(exc).__name__}", file=sys.stderr)
+
+    if args.exclude and not (result and result.get("ok")):
+        reason = str((result or {}).get("message") or "反映を確認できない")
+        if not args.no_slack:
+            _notify_unconfirmed(entry, reason, str((result or {}).get("zaim_id") or ""))
+        print(zex.pending_line(entry, reason), file=sys.stderr)
+        return zex.EXIT_EXCLUDE_UNCONFIRMED
+    if args.exclude:
+        print(f"# exclude: 再読み込みで『集計に含めない』を確認（明細ID {result.get('zaim_id')}）")
     print(f"# ok shots={SHOT_DIR}")
-    return 0
+    return zex.EXIT_OK
 
 
 if __name__ == "__main__":

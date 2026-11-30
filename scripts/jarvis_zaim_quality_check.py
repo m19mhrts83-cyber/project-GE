@@ -541,6 +541,7 @@ def check_must_exclude(
     include = cfg.get("include_label") or INCLUDE
     exclude = cfg.get("exclude_label") or EXCLUDE
     out: list[dict[str, Any]] = []
+    seen_rows: set[int] = set()  # 複数ルールに当たる明細は1回だけ
     for rule in cfg.get("must_exclude") or []:
         acct_kw = rule.get("account_keywords") or []
         comment_kw = rule.get("comment_keywords") or []
@@ -576,12 +577,18 @@ def check_must_exclude(
             # 既に「集計に含めない」ならOK
             if agg_label(r, include, exclude) == "exclude":
                 continue
+            if id(r) in seen_rows:
+                continue
+            seen_rows.add(id(r))
 
+            # CSV の空欄は「-」。画面の行特定に使う店・口座は実際の値だけを渡す
+            real_shop = "" if shop in ("", "-") else shop
+            real_account = next((v for v in (pay, inc) if v not in ("", "-")), "")
             shop_val = (r.get("お店") or "").strip()
             if shop_val in ("", "-"):
                 shop_val = (r.get("品目") or "").strip()
             if shop_val in ("", "-"):
-                shop_val = pay or inc
+                shop_val = real_account
             target_shop = shop_val or "-"
 
             out.append(
@@ -591,7 +598,7 @@ def check_must_exclude(
                     "description": rule.get("description"),
                     "date": r.get("日付"),
                     "shop": target_shop,
-                    "pay": (pay or inc)[:40],
+                    "pay": real_account[:40],
                     "amount": amt,
                     "proposal": f"{rule.get('description')}: 『集計に含めない』へ変更を提案",
                     "action": {
@@ -600,8 +607,10 @@ def check_must_exclude(
                         "value": "exclude",
                         "date": r.get("日付"),
                         "shop": target_shop,
+                        # 画面の行特定用。お店が空欄の明細は店で絞らない（表示用の shop は口座名などになる）
+                        "row_shop": real_shop,
                         "amount": amt,
-                        "pay": (pay or inc)[:40],
+                        "pay": real_account[:40],
                     },
                 }
             )

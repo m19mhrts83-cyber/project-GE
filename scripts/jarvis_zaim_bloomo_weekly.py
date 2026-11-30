@@ -23,6 +23,9 @@ from typing import Any
 
 from jarvis_trade_common import JST, REPO, today_jst
 
+sys.path.insert(0, str(REPO / "215_kamiooya" / "C1_cursor" / "finance" / "zaim_budget_sync"))
+import zaim_exclude_after_create as zex  # noqa: E402
+
 STATE_PATH = REPO / ".jarvis_state" / "bloomo_zaim_weekly.json"
 FINANCE = REPO / "215_kamiooya" / "C1_cursor" / "finance"
 CREATE = FINANCE / "zaim_budget_sync" / "zaim_money_create.py"
@@ -228,7 +231,8 @@ def post_with_account_retry(
     yes: bool,
     headless: bool,
 ) -> tuple[int, dict[str, Any] | None, str | None]:
-    """口座名・減収内訳の候補を順に試す。成功した名前を返す。"""
+    """口座名・減収内訳の候補を順に試す。成功した名前を返す。
+    rc=4（登録済み・除外未確認）は entry を返して打ち切る（別候補で登録し直さない）。"""
     last_err = ""
     delta = curr - prev
     genre_list: tuple[str, ...] = GENRES_DOWN if delta < 0 else ("",)
@@ -242,8 +246,8 @@ def post_with_account_retry(
                 f"{entry['account']} ¥{entry['amount']:,} 集計除外  # {entry['comment']}"
             )
             rc, err = post_zaim(entry, apply=apply, yes=yes, headless=headless)
-            if rc == 0:
-                return 0, entry, acc
+            if rc in (0, zex.EXIT_EXCLUDE_UNCONFIRMED):
+                return rc, entry, acc
             last_err = err or f"exit={rc}"
             if is_account_missing(err):
                 print(f"# account miss → retry next alias (failed={acc!r})")
@@ -285,7 +289,7 @@ def main() -> int:
             or ""
         )
         posted = st.get("last_posted_date") or st.get("last_posted_at")
-        if posted and acc:
+        if posted and acc and not zex.exclude_pending(st):
             mark_sync_meta_bloomo_zaim_ok(
                 reason=f"healed: last post {posted} via {acc}"
             )
@@ -318,6 +322,9 @@ def main() -> int:
 
     prev = int(prev)
     if st.get("last_posted_date") == day:
+        if zex.exclude_pending(st):
+            print(zex.pending_line(st.get("last_entry") or {}, "前回の実行から未確認"), file=sys.stderr)
+            return zex.EXIT_EXCLUDE_UNCONFIRMED
         print(f"# skip: already posted today ({day})")
         # 週次本体が先に失敗メタを書いたあとに手動成功した場合の自己修復
         mark_sync_meta_bloomo_zaim_ok(
@@ -342,7 +349,7 @@ def main() -> int:
         print("📎 Bloomo財務: 動きなし")
         save_state({**st, "last_checked_at": now_iso(), "last_value_jpy": curr})
         return 0
-    if rc != 0 or entry is None:
+    if rc not in (0, zex.EXIT_EXCLUDE_UNCONFIRMED) or entry is None:
         print(f"# fail: {detail}")
         return rc if rc else 1
 
@@ -358,8 +365,13 @@ def main() -> int:
                 "last_entry": entry,
                 "preferred_zaim_account": winning_account,
                 "source": "moneyforward",
+                "last_exclude_ok": rc == 0,
             }
         )
+        if rc != 0:
+            # 二重登録を防ぐため state は進めるが、成功扱いにしない
+            print(zex.pending_line(entry, "登録は済み・除外を確認できない"), file=sys.stderr)
+            return rc
         mark_sync_meta_bloomo_zaim_ok(reason=f"posted via {winning_account}")
         print(f"# posted and state updated value={curr:,} account={winning_account}")
     else:

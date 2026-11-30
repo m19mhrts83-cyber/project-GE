@@ -8,7 +8,7 @@ Zaim 日別一覧の行を「ちょうど1件」に絞るための純粋ロジ�
   - 編集アイコン: edit セルの i[data-url="/money/{ID}/edit"]（明細IDが出る）
   - 集計アイコン: calc セルの i。緑 add_circle_outline=常に含める(標準) / 灰 not_interested=常に含めない
   - 金額: price セルの「¥1,234」
-  - 出金元: fromAccount セルの img alt
+  - 出金元: fromAccount セルの img alt。収入は出金元が空なので入金先（toAccount）を見る
 絞れない（0件・複数件）ときは None を返し、呼び出し側は何も変更せず止める。
 """
 from __future__ import annotations
@@ -42,6 +42,8 @@ R_DESCRIBED = "品目・メモの有無で1件に絞れない"
 R_MANY = "複数の行が残った"
 R_NO_ROWS = "日別一覧に行が出ない"
 R_ID_NOT_FOUND = "明細IDの行が見つからない"
+R_NO_NEW = "登録した明細（新しい行）が見つからない"
+R_NO_BEFORE = "登録前の一覧もメモも無く、登録した明細を特定できない"
 
 
 def nf(s: str | None) -> str:
@@ -81,6 +83,11 @@ def account_matches(alt: str | None, pay: str | None) -> bool:
     return a == p or a.startswith(p) or p.startswith(a)
 
 
+def row_account(row: dict[str, Any]) -> str:
+    """その行の口座。出金元があればそれ、無い行（収入）は入金先。"""
+    return row.get("acct") or row.get("to_acct") or ""
+
+
 def shop_matches(place: str | None, shop: str | None) -> bool:
     p, s = nf(place), nf(shop)
     if not s:
@@ -107,7 +114,7 @@ def select_row(
     group_size: int | None = 1,
 ) -> tuple[dict[str, Any] | None, str]:
     """
-    rows: {price, calc, acct, place, name, comment, edit_url, index} の一覧。
+    rows: {price, calc, acct, to_acct, place, name, comment, edit_url, index} の一覧。
     戻り値: (選んだ行 or None, 理由)。ちょうど1件でなければ None。
 
     group_size: 金額＋出金元＋お店で絞った行数が何件のはずか（型A=1、型B=2、None=見ない）。
@@ -118,7 +125,7 @@ def select_row(
     if not cand:
         return None, R_NO_PRICE
     if pay:
-        cand = [r for r in cand if account_matches(r.get("acct"), pay)]
+        cand = [r for r in cand if account_matches(row_account(r), pay)]
         if not cand:
             return None, R_NO_ACCOUNT
     if shop:
@@ -145,6 +152,46 @@ def select_row(
 def find_by_id(rows: list[dict[str, Any]], zaim_id: str) -> dict[str, Any] | None:
     hit = [r for r in rows if edit_id_from_url(r.get("edit_url")) == str(zaim_id)]
     return hit[0] if len(hit) == 1 else None
+
+
+def memo_matches(row_comment: str | None, memo: str | None) -> bool:
+    """一覧のメモは末尾が省略されることがあるので前方一致も許す。"""
+    c, m = nf(row_comment), nf(memo)
+    if not c or not m:
+        return False
+    return c.startswith(m) or m.startswith(c)
+
+
+def pick_new_row(
+    rows: list[dict[str, Any]],
+    *,
+    amount: int,
+    before_ids: set[str] | None,
+    account: str = "",
+    memo: str = "",
+) -> tuple[dict[str, Any] | None, str]:
+    """
+    いま登録した明細を『ちょうど1件』に特定する。
+    金額が完全一致し、登録前に無かった明細IDで、メモ（指定時）が合う行。
+    複数残るときだけ口座で絞る。before_ids=None（登録前の一覧が読めない）はメモ必須。
+    """
+    if before_ids is None and not nf(memo):
+        return None, R_NO_BEFORE
+    cand = []
+    for r in rows:
+        rid = edit_id_from_url(r.get("edit_url"))
+        if not rid or not price_matches_exactly(r.get("price"), amount):
+            continue
+        if before_ids is not None and rid in before_ids:
+            continue
+        if nf(memo) and not memo_matches(r.get("comment"), memo):
+            continue
+        cand.append(r)
+    if len(cand) > 1 and account:
+        cand = [r for r in cand if account_matches(row_account(r), account)]
+    if len(cand) == 1:
+        return cand[0], "ok"
+    return None, f"{R_MANY}（{len(cand)}件）" if cand else R_NO_NEW
 
 
 def modal_ready(snap: dict[str, Any] | None, zaim_id: str) -> bool:
