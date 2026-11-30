@@ -69,17 +69,24 @@ def _is_account_name(name: str) -> bool:
     return True
 
 
-def parse_accounts_from_text(text: str) -> list[dict[str, Any]]:
+def parse_accounts_from_text(text: str, *, all_balances: bool = False) -> list[dict[str, Any]]:
+    """画面テキストから「口座名 → 残高」を拾う。
+
+    既定は 1,000 円以上だけ（評価額の取得で雑音を避ける）。
+    all_balances=True は、口座名の次の行が金額だけの行なら、マイナス・0・少額も残高として拾う。
+    """
     rows: list[dict[str, Any]] = []
     lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
     i = 0
     while i < len(lines):
         name = lines[i]
         yen: int | None = None
+        balance_line = False
         if i + 1 < len(lines):
             m = YEN_LINE_RE.match(lines[i + 1])
             if m:
                 yen = int(m.group(1).replace(",", ""))
+                balance_line = True
         if yen is None:
             m2 = YEN_INLINE_RE.search(name)
             if not m2 and i + 1 < len(lines):
@@ -87,7 +94,7 @@ def parse_accounts_from_text(text: str) -> list[dict[str, Any]]:
             if m2:
                 raw = m2.group(1) or m2.group(2)
                 yen = int(raw.replace(",", ""))
-        if yen is not None and yen >= 1000 and _is_account_name(name):
+        if yen is not None and (yen >= 1000 or (all_balances and balance_line)) and _is_account_name(name):
             rows.append({"name": name, "value_jpy": yen})
         i += 1
     best: dict[str, dict[str, Any]] = {}
