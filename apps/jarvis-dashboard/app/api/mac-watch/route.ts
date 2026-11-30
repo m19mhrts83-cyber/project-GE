@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { bearerMatches } from "@/lib/obsidianReviewAgent";
 import { decide, isStale, type WatchState } from "@/lib/macWatch";
+import { sendSlackAsCaptain } from "@/lib/slackCaptain";
 
 /**
  * Mac 見張り（2026-11-13 従量課金ゼロ化で Mac の定額AIに寄せたため）。
@@ -83,11 +84,8 @@ export async function POST(request: NextRequest) {
       const text = d.notify === "down"
         ? `【停止】${c.title}\n判定: 🔴 要対応\n${c.down}\n最後の応答: ${jst(c.last)}（JST）`
         : `【復旧】${c.title}\n判定: 🟢 回っています\n${c.up}\n最終応答: ${jst(c.last)}（JST）`;
-      const res = await fetch(webhook, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }), cache: "no-store",
-      }).catch(() => null);
-      if (!res || !res.ok) return NextResponse.json({ ok: false, error: "notification_failed" }, { status: 503 });
+      // 横断の見張り → 000 シャア大佐
+      if (!(await sendSlackAsCaptain(webhook, text, "000"))) return NextResponse.json({ ok: false, error: "notification_failed" }, { status: 503 });
     }
     await sb.from("mac_watch_status")
       .update({

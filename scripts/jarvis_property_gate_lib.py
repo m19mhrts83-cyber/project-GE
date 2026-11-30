@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from jarvis_action_keys import sign_link  # noqa: E402
+import jarvis_slack_captain as captain  # noqa: E402
 
 try:
     import fcntl
@@ -412,6 +413,7 @@ def _post_slack_bot(
     blocks: list[dict[str, Any]] | None,
     *,
     dry_run: bool,
+    agent: str = "114",
 ) -> dict[str, Any]:
     token = _bot_token()
     channel = _consult_channel_id()
@@ -427,6 +429,7 @@ def _post_slack_bot(
         return {"ok": True, "dry_run": True, "via": "bot"}
     if not token:
         return {"ok": False, "error": "no_bot_token"}
+    body.update(captain.face_fields(agent, token))
     data = json.dumps(body).encode("utf-8")
     req = urllib.request.Request(
         "https://slack.com/api/chat.postMessage",
@@ -455,6 +458,7 @@ def _post_slack_webhook(
     *,
     dry_run: bool,
     username: str | None,
+    agent: str = "114",
 ) -> dict[str, Any]:
     if dry_run:
         print(f"[dry-run] slack webhook #{channel} blocks={len(blocks or [])}:\n{text[:800]}")
@@ -479,6 +483,11 @@ def _post_slack_webhook(
             "blocks": blocks,
             "username": username or "114 物件一次判定",
         }
+        cap = captain.post_as_captain(url, payload, agent)
+        if cap.sent:
+            return {"ok": True, "via": "captain"}
+        if cap.unknown:
+            return {"ok": False, "error": f"delivery_unknown:{cap.reason}", "via": "captain"}
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
             url,
@@ -497,7 +506,7 @@ def _post_slack_webhook(
     script = REPO / "scripts" / "jarvis_slack_webhook_post.py"
     if not script.is_file():
         return {"ok": False, "error": "webhook_post missing"}
-    cmd = [py(), str(script), "--channel", channel, "--text", text]
+    cmd = [py(), str(script), "--channel", channel, "--agent", agent, "--text", text]
     if username:
         cmd += ["--username", username]
     r = subprocess.run(
@@ -520,8 +529,12 @@ def post_slack(
     username: str | None = None,
     blocks: list[dict[str, Any]] | None = None,
     force_webhook: bool = False,
+    agent: str = "114",
 ) -> dict[str, Any]:
-    """Slack 投稿。consult + blocks は Bot chat.postMessage 優先。"""
+    """Slack 投稿。consult + blocks は Bot chat.postMessage 優先。
+
+    agent は社員番号（名前とアイコンを室の隊長にする）。
+    """
     ch = (channel or "report").strip().lstrip("#").lower()
     use_bot = (
         ch == "consult"
@@ -530,12 +543,12 @@ def post_slack(
         and not force_webhook
     )
     if use_bot:
-        pr = _post_slack_bot(text, blocks, dry_run=dry_run)
+        pr = _post_slack_bot(text, blocks, dry_run=dry_run, agent=agent)
         if pr.get("ok") or dry_run:
             return pr
         # Bot 失敗時は Webhook へ
     return _post_slack_webhook(
-        channel, text, blocks, dry_run=dry_run, username=username
+        channel, text, blocks, dry_run=dry_run, username=username, agent=agent
     )
 
 

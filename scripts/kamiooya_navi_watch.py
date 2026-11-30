@@ -25,6 +25,9 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import jarvis_slack_captain as captain  # noqa: E402
+
 APP_URL = "https://ma-54t2keqdelz3.raimo-app.buzz/"
 STATUS_PATH = Path(__file__).resolve().parents[1] / "docs" / "kamiooya-navi-status.json"
 JST = timezone(timedelta(hours=9))
@@ -91,6 +94,8 @@ def post_slack(text: str) -> None:
     hook = os.getenv("SLACK_WEBHOOK_AI_TEAM_OPS", "")
     if not hook:
         print("::warning::SLACK_WEBHOOK_AI_TEAM_OPS が無いので Slack には知らせません")
+        return
+    if captain.deliver(hook, {"text": text}, "000"):
         return
     body = json.dumps({"text": text}).encode("utf-8")
     req = urllib.request.Request(hook, data=body, headers={"Content-Type": "application/json"})
