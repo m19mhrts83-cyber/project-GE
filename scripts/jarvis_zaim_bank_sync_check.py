@@ -11,6 +11,8 @@ Zaim 銀行・カード連携の鮮度チェック（Phase1: 特定＋手動更�
 CSV の支払元/入金先の最終日付と、CSV 全体の最新日の差で「止まっていそう」を検知。
 さらに Zaim 連携設定ページの「最終更新」とエラー表示（jarvis_zaim_online_accounts.py が週2回
 取得したスナップショット）も見て、取引がなくても連携が生きていれば遅れ扱いにしない。
+CSV に取引行が1つも無い口座（残高だけの口座など）も、画面の一覧にあれば更新日時で判定する。
+画面の口座名との結び付けで公開できないものは .jarvis_state/zaim_bank_sync_watch.private.json に置く。
 更新日時が確かめられないときは従来の CSV 判定に戻し、その旨を表示する（安全側）。
 値（パスワード等）は出力しない。env_hint の変数名のみ示す。
 """
@@ -34,6 +36,8 @@ import jarvis_zaim_online_accounts as zonline  # noqa: E402
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
 CFG_PATH = REPO / "config" / "zaim_bank_sync_watch.yaml"
+# 公開リポに書かない online_match（見本: 同じ場所の *.private.example.json）
+PRIVATE_CFG_PATH = REPO / ".jarvis_state" / "zaim_bank_sync_watch.private.json"
 OUT_PATH = REPO / ".jarvis_state" / "zaim_bank_sync.json"
 EXAMPLE_PATH = REPO / ".jarvis_state" / "zaim_bank_sync.example.json"
 
@@ -42,8 +46,29 @@ def now_iso() -> str:
     return datetime.now(JST).strftime("%Y-%m-%dT%H:%M:%S%z")
 
 
+def apply_private_matches(cfg: dict[str, Any], path: Path) -> dict[str, Any]:
+    """非公開ファイルの {"online_match": {口座id: [画面上の名前, …]}} を YAML より優先して重ねる。
+
+    ファイルが無い・読めないときは何もしない（その口座は「更新日時未確認」のまま＝安全側）。
+    """
+    if not path.is_file():
+        return cfg
+    try:
+        matches = json.loads(path.read_text(encoding="utf-8")).get("online_match") or {}
+        items = dict(matches).items()
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        print(f"# {path.name} を読めないので無視: {type(e).__name__}", file=sys.stderr)
+        return cfg
+    by_id = {str(a.get("id") or ""): a for a in cfg.get("accounts") or []}
+    for aid, needles in items:
+        if aid in by_id and needles:
+            by_id[aid]["online_match"] = needles
+    return cfg
+
+
 def load_cfg() -> dict[str, Any]:
-    return yaml.safe_load(CFG_PATH.read_text(encoding="utf-8")) or {}
+    cfg = yaml.safe_load(CFG_PATH.read_text(encoding="utf-8")) or {}
+    return apply_private_matches(cfg, PRIVATE_CFG_PATH)
 
 
 def resolve_csv(cfg: dict[str, Any], year: int) -> Path:
@@ -205,6 +230,7 @@ def evaluate(
         online if online is not None else load_online(cfg)
     )
     alive_no_txn: list[dict[str, Any]] = []
+    online_only: list[dict[str, Any]] = []  # CSV に取引行が無く、更新日時で遅れなしと判定
     stale: list[dict[str, Any]] = []
     missing: list[dict[str, Any]] = []
     ok_list: list[dict[str, Any]] = []
@@ -231,7 +257,16 @@ def evaluate(
             continue
 
         name, info = match_account(acc, sources)
-        if not info or not name:
+        in_csv = bool(info and name)
+        last: date | None = info.get("last") if in_csv else None
+        lag = (csv_max - last).days if csv_max and last else None
+        thresh = int(acc.get("stale_days") or default_days)
+        csv_stale = lag is not None and lag >= thresh
+        needles = acc.get("online_match") or acc.get("match")
+        online_row = zonline.match_online_account(needles, online_accounts)
+        is_stale, sync_state, extra = judge_sync(csv_stale, online_row, thresh, online_fetched)
+        # CSV に無く、更新日時も確かめられない → 従来どおり「未検出」
+        if not in_csv and sync_state == SYNC_UNVERIFIED:
             row["status"] = "missing"
             row["csv_name"] = None
             row["last"] = None
@@ -239,22 +274,15 @@ def evaluate(
             missing.append(row)
             continue
 
-        last: date | None = info.get("last")
-        lag = (csv_max - last).days if csv_max and last else None
-        thresh = int(acc.get("stale_days") or default_days)
         row.update(
             {
-                "csv_name": name,
+                "csv_name": name if in_csv else None,
                 "last": last.isoformat() if last else None,
-                "count": info.get("count"),
+                "count": info.get("count") if in_csv else 0,
                 "lag_days": lag,
                 "stale_days_threshold": thresh,
             }
         )
-        csv_stale = lag is not None and lag >= thresh
-        needles = acc.get("online_match") or acc.get("match")
-        online_row = zonline.match_online_account(needles, online_accounts)
-        is_stale, sync_state, extra = judge_sync(csv_stale, online_row, thresh, online_fetched)
         row["sync_state"] = sync_state
         row["online_checked"] = sync_state != SYNC_UNVERIFIED
         row.update(extra)
@@ -266,6 +294,8 @@ def evaluate(
             ok_list.append(row)
             if sync_state == SYNC_ALIVE_NO_TXN:
                 alive_no_txn.append(row)
+            if not in_csv:
+                online_only.append(row)
 
     for note in cfg.get("unlinkable_notes") or []:
         unlinkable.append(
@@ -315,6 +345,10 @@ def evaluate(
             lines.append(
                 f"- {s['label']}: 最終取引 {s.get('last') or '—'}／Zaim 最終更新 {s.get('zaim_update_age_days')}日前"
             )
+    if online_only:
+        lines.append("■ CSV に取引行はないが、Zaim の更新日時は閾値内（残高だけの口座など）")
+        for s in online_only:
+            lines.append(f"- {s['label']}: Zaim 最終更新 {s.get('zaim_update_age_days')}日前")
     if online_info.get("status") != "ok":
         lines.append(
             "■ Zaim の更新日時は確かめられなかった"
