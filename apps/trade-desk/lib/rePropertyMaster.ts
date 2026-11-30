@@ -26,8 +26,8 @@ export type RePropertyMaster = {
   /** 7桁ハイフン付き（例: 462-0834） */
   postalCode: string;
   address: string;
-  /** Notion「所有物件関係」DB_物件情報の鍵番号。null は「なし」。ライブ取得時は上書き */
-  keyNumber: number | null;
+  /** Notion「所有物件関係」DB_物件情報の鍵番号。取得時だけ入る（null は「なし」、無しは未取得）。ここに番号を書かない */
+  keyNumber?: number | null;
   matchNames: string[];
   roomsExpected: number;
   managers: string[];
@@ -47,7 +47,6 @@ export const RE_PROPERTY_MASTER: RePropertyMaster[] = [
     acquired: "2025-02-28",
     postalCode: "462-0834",
     address: "愛知県名古屋市北区長田町4丁目69番地5",
-    keyNumber: 0000,
     matchNames: [
       "Grandole志賀本通I",
       "02_Grandole志賀本通I",
@@ -80,7 +79,6 @@ export const RE_PROPERTY_MASTER: RePropertyMaster[] = [
     acquired: "2022-09",
     postalCode: "462-0834",
     address: "愛知県名古屋市北区長田町4丁目69番地5",
-    keyNumber: 0000,
     matchNames: [
       "Grandole志賀本通II",
       "01_Grandole志賀本通II",
@@ -113,7 +111,6 @@ export const RE_PROPERTY_MASTER: RePropertyMaster[] = [
     acquired: "2025-12-26",
     postalCode: "459-8008",
     address: "愛知県名古屋市緑区文久山418",
-    keyNumber: null,
     matchNames: ["キャラメル", "03_キャラメル"],
     roomsExpected: 4,
     managers: ["Tcell"],
@@ -190,7 +187,7 @@ export function matchPropertyIdByNotionName(name: string): string | null {
   return null;
 }
 
-/** YAML キャッシュの上に Notion 取得分を載せる */
+/** 物件マスタの上に Notion 取得分の鍵番号を載せる */
 export function applyLiveKeyNumbers(
   rows: RePropertyMaster[],
   keys: Record<string, number | null>
@@ -212,9 +209,10 @@ export function fmtPostalCode(code: string | null | undefined): string {
   return `〒${raw}`;
 }
 
-/** 鍵番号。未設定は「なし」と明記する */
+/** 鍵番号の表示。null は Notion に番号が無い、undefined は取得できていない */
 export function fmtKeyNumber(n: number | null | undefined): string {
-  if (n == null || Number.isNaN(n)) return "なし";
+  if (n === undefined) return "取得できません";
+  if (n === null || Number.isNaN(n)) return "なし";
   return String(n);
 }
 

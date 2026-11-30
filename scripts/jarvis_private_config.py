@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""公開リポに置かない設定 YAML を読む（実値は非公開リポ project-GE-private の同じ相対パス）。
+"""公開リポに置かない設定（YAML・*.private.json）を読む（実値は非公開リポ project-GE-private の同じ相対パス）。
 
 探す順: この checkout の同じ相対パス（Mac では private_data_sync.py が戻した ignore 済みファイル）
 → 非公開リポの clone（PRIVATE_DATA_REPO_DIR または既定の場所。作業ツリーから動かすとき用）。
@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from private_data_sync import private_dir
 
 REPO = Path(__file__).resolve().parents[1]
 EXIT_CODE = 2
+OWNER_CONTACT_REL = "config/owner_contact.private.json"
 
 
 class PrivateConfigError(RuntimeError):
@@ -47,3 +49,16 @@ def load_units_yaml(rel: str, repo: Path = REPO) -> dict[str, Any]:
     if not isinstance(data, dict) or not isinstance(data.get("units"), list) or not data["units"]:
         raise PrivateConfigError(f"{rel} の units が空です")
     return data
+
+
+def owner_mobile(repo: Path = REPO) -> str:
+    """松野さんの携帯番号（署名・案内文用）。公開リポには書かない。"""
+    path = resolve(OWNER_CONTACT_REL, repo)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PrivateConfigError(f"{OWNER_CONTACT_REL} を JSON として読めません") from e
+    value = str(data.get("mobile") or "").strip() if isinstance(data, dict) else ""
+    if not value:
+        raise PrivateConfigError(f"{OWNER_CONTACT_REL} の mobile が空です")
+    return value

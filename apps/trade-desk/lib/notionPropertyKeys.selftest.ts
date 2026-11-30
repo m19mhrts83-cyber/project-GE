@@ -4,7 +4,6 @@
 import {
   fetchPropertyKeyNumbers,
   parseKeyNumberValue,
-  yamlKeyCache,
 } from "./notionPropertyKeys";
 import {
   applyLiveKeyNumbers,
@@ -24,7 +23,7 @@ assert(matchPropertyIdByNotionName("02_Grandole志賀本通I") === "grandole-i",
 assert(matchPropertyIdByNotionName("03_キャラメル") === "caramel", "caramel");
 assert(matchPropertyIdByNotionName("") === null, "empty");
 
-assert(parseKeyNumberValue({ number: 0000 }) === 0000, "number");
+assert(parseKeyNumberValue({ number: 1111 }) === 1111, "number");
 assert(parseKeyNumberValue({ number: null }) === null, "empty number");
 assert(
   parseKeyNumberValue({
@@ -34,35 +33,32 @@ assert(
 );
 assert(
   parseKeyNumberValue({
-    rich_text: [{ plain_text: "0000" }],
-  }) === 1555,
+    rich_text: [{ plain_text: "2222" }],
+  }) === 2222,
   "text digits"
 );
 assert(parseKeyNumberValue({ select: { name: "なし" } }) === null, "select none");
 
-const cached = yamlKeyCache();
-assert(cached["grandole-i"] === 0000, "yaml G1");
-assert(cached["caramel"] === null, "yaml caramel");
-
 const overlaid = applyLiveKeyNumbers(RE_PROPERTY_MASTER, {
-  "grandole-i": 2842,
-  "grandole-ii": 1555,
+  "grandole-i": 1111,
+  "grandole-ii": 2222,
   caramel: null,
 });
 assert(overlaid.find((p) => p.id === "caramel")?.keyNumber === null, "live none");
-assert(overlaid.find((p) => p.id === "grandole-i")?.keyNumber === 0000, "live G1");
+assert(overlaid.find((p) => p.id === "grandole-i")?.keyNumber === 1111, "live G1");
 
 async function main() {
   const fetched = await fetchPropertyKeyNumbers();
   if (!process.env.NOTION_API_TOKEN?.trim()) {
-    assert(fetched.source === "yaml_cache", "offline cache");
+    assert(fetched.source === "unavailable", "offline");
+    assert(Object.keys(fetched.keys).length === 0, "offline has no keys");
     assert(fetched.reason === "NOTION_API_TOKEN 未設定", "offline reason");
     console.log("notionPropertyKeys.selftest: ok (skip live, no token)");
     return;
   }
   assert(fetched.source === "notion", `live source: ${fetched.reason || ""}`);
-  assert(fetched.keys["grandole-i"] === 0000, "live G1 key");
-  assert(fetched.keys["grandole-ii"] === 0000, "live G2 key");
+  assert(typeof fetched.keys["grandole-i"] === "number", "live G1 key");
+  assert(typeof fetched.keys["grandole-ii"] === "number", "live G2 key");
   assert(fetched.keys["caramel"] == null, "live caramel none");
   console.log("notionPropertyKeys.selftest: ok (live Notion)");
 }

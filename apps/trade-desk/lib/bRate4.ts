@@ -150,7 +150,7 @@ function matchPrimaryLoan(
 
 /**
  * B-RATE-4: 保有物件の表面利回り − 合算ローン金利 ≈ 正味
- * 合算は物件紐づけローンの残高加重平均（docs/KURASHIFT_loan_tracker_Discover.md）。
+ * 合算は物件紐づけローンの残高加重平均（非公開リポの docs/KURASHIFT_loan_tracker_Discover.md）。
  */
 export function buildBRate4Rows(loans: LoanProjectionRow[]): BRate4Row[] {
   const owned = ROI_ASSETS.filter((a) => a.status === "owned");

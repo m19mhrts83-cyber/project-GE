@@ -35,10 +35,11 @@ S9 は **会社名とレーン（area_phrase）・Drive URL の差し替えの�
 
 松野真治
 matsuno.estate@gmail.com
-090-0000-0000
+{owner_phone}
 ```
 
 `{property_folder_url}` / `{common_folder_url}` は Jarvis `--next` の `precheck.*` を使う。空ならその行を省略（捏造しない）。
+`{owner_phone}` は `precheck.owner_phone` を使う。空なら番号を推測せず、送らずに松野さんへ確認する。
 
 ## 差し替え表
 

@@ -46,6 +46,7 @@ SCOPES = [
 ]
 
 sys.path.insert(0, str(REPO / "scripts"))
+import jarvis_private_config as private_config  # noqa: E402
 from jarvis_kurashift_mgmt_vendor_list import (  # noqa: E402
     ensure_precheck_fields,
     load_list,
@@ -216,7 +217,7 @@ def draft_reply_body(*, vendor_name: str, intent: str, their_snippet: str) -> st
             "ご事情承知いたしました。また機会がございましたらよろしくお願いいたします。\n\n"
             "松野真治\n"
             "matsuno.estate@gmail.com\n"
-            "090-0000-0000\n"
+            f"{private_config.owner_mobile()}\n"
         )
     # ok / unclear — 空室対象可否の確認を深掘りしつつ礼
     return (
@@ -229,7 +230,7 @@ def draft_reply_body(*, vendor_name: str, intent: str, their_snippet: str) -> st
         "追加で必要な情報があればお申し付けください。\n\n"
         "松野真治\n"
         "matsuno.estate@gmail.com\n"
-        "090-0000-0000\n"
+        f"{private_config.owner_mobile()}\n"
         "\n"
         "---\n"
         f"（相手文面抜粋）{their_snippet[:200]}\n"
@@ -408,6 +409,12 @@ def main() -> int:
     )
     args = ap.parse_args()
     dry = args.dry_run or not args.apply
+    if args.write_drafts:
+        try:
+            private_config.owner_mobile()  # 途中で止まらないよう、始める前に確かめる
+        except private_config.PrivateConfigError as e:
+            print(f"# {e}", file=sys.stderr)
+            return private_config.EXIT_CODE
     run(
         days=args.days,
         apply=bool(args.apply),

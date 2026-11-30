@@ -132,7 +132,7 @@ AI が Todoist にタスクを入れるときは、件名の先頭に印を付�
 
 - 起動（注入済み env を利用）:
   `NEXT_PUBLIC_SUPABASE_URL="$JARVIS_SUPABASE_URL" NEXT_PUBLIC_SITE_URL="http://localhost:3003" npm run dev`
-- ③-C 保有マスタの鍵番号ライブ取得には `NOTION_API_TOKEN`（Jarvis ダッシュボードと同じ Internal Integration）。未設定時は YAML キャッシュ（`config/property_info.yaml`）。
+- ③-C 保有マスタの鍵番号ライブ取得には `NOTION_API_TOKEN`（Jarvis ダッシュボードと同じ Internal Integration）。鍵番号は公開リポに書かない。未設定・失敗時、画面は「取得できません」と出す。
 - Cloud Secrets と Vercel プロジェクト `jarvis-trade-desk` の両方に入れる。対象 DB「DB_物件情報」（所有物件関係）を Integration の「接続」で共有すること。トークンの値はチャットに出さない。
 
 ### ルート静的サイト（不動産賃貸管理会社検索）

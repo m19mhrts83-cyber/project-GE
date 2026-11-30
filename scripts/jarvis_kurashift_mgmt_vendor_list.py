@@ -32,6 +32,7 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
+import jarvis_private_config as private_config  # noqa: E402
 
 from jarvis_vendor_url_lib import (  # noqa: E402
     normalize_vendor_urls,
@@ -707,6 +708,11 @@ def next_pending(
         stats["skipped_count"] = len(skipped)
 
     share = load_share_urls()
+    try:
+        owner_phone = private_config.owner_mobile()
+    except private_config.PrivateConfigError as e:
+        print(f"# {e}", file=sys.stderr)
+        owner_phone = ""
 
     def enrich(v: dict[str, Any]) -> dict[str, Any]:
         pl = str(v.get("property_lane") or "kita_shiga")
@@ -720,6 +726,7 @@ def next_pending(
                 "area_phrase": AREA_PHRASE.get(pl, AREA_PHRASE["kita_shiga"]),
                 "property_folder_url": prop_url,
                 "common_folder_url": share.get("common") or "",
+                "owner_phone": owner_phone,
                 "subject": (
                     "【空室対策のご相談】名古屋市緑区にアパートを所有している松野です"
                     if pl == "midori_caramel"

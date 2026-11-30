@@ -54,6 +54,6 @@ KURASHIFT `/realestate/finance-pack` の業務正本。
 
 ## 関連
 
-- 合算金利: [`KURASHIFT_loan_tracker_Discover.md`](KURASHIFT_loan_tracker_Discover.md) §B-RATE-4
+- 合算金利: `docs/KURASHIFT_loan_tracker_Discover.md`（非公開リポ） §B-RATE-4
 - 物件マスタ: `config/kurashift_re_property_master.yaml`
 - 借入投影: `scripts/jarvis_kurashift_loan_tracker_sync.py`

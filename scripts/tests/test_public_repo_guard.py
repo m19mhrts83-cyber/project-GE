@@ -48,7 +48,7 @@ class LineScanTest(unittest.TestCase):
     def test_detects_personal_info(self) -> None:
         self.assertTrue(g.scan_line("連絡先 taro.yamada@gmail.com", set()))
         self.assertTrue(g.scan_line("TEL 052-913-2741", set()))
-        self.assertTrue(g.scan_line("携帯 09000000000", set()))
+        self.assertTrue(g.scan_line("携帯 " + "090" + "2468" + "1357", set()))  # 架空（連番でない番号は止まる）
         self.assertTrue(g.scan_line("振込先 口座番号 3914276", set()))
         self.assertTrue(g.scan_line('"10","2026-01-01","名前","x@x.jp","本文","","153.126.4.20"', set()))
 

@@ -1,4 +1,4 @@
-/** 物件メタ（管理会社・鍵番号）。正本写し: config/property_info.yaml */
+/** 物件メタ（管理会社など）。正本写し: config/property_info.yaml。鍵番号は Notion が正本でここに書かない */
 
 export type PropertyRoomInfo = {
   manager?: string;
@@ -19,7 +19,6 @@ export type PropertyInfo = {
   managers: string[];
   /** 号室・メモで特定できないときの既定管理会社 */
   default_manager?: string;
-  key_number: number | null;
   /** 借入残高トラッカー id（任意） */
   loan_ids?: string[];
   rooms: Record<string, PropertyRoomInfo>;
@@ -36,7 +35,7 @@ export type PropertyInfoCatalog = {
   properties: Record<string, PropertyInfo>;
 };
 
-/** YAML の写し（ビルド同梱）。Notion API 成功時は key_number だけ上書き */
+/** YAML の写し（ビルド同梱） */
 export const PROPERTY_INFO: PropertyInfoCatalog = {
   notion: {
     database_id: "2e5f6bbe5a76801595f2c1bb8a5d23e7",
@@ -62,7 +61,6 @@ export const PROPERTY_INFO: PropertyInfoCatalog = {
       ],
       managers: ["LEAF", "Tcell"],
       default_manager: "ミニテック",
-      key_number: 0000,
       loan_ids: ["orix-g1-corp"],
       rooms: {
         "102": { manager: "Tcell" },
@@ -85,7 +83,6 @@ export const PROPERTY_INFO: PropertyInfoCatalog = {
         "Grandole志賀本通Ⅱ",
       ],
       managers: ["ホームプランナー"],
-      key_number: 0000,
       loan_ids: ["orix-g2-pers"],
       rooms: {},
     },
@@ -99,7 +96,6 @@ export const PROPERTY_INFO: PropertyInfoCatalog = {
       address: "愛知県名古屋市緑区文久山418",
       match_names: ["キャラメル", "03_キャラメル"],
       managers: ["Tcell"],
-      key_number: null,
       loan_ids: ["shiga-caramel", "shiga-caramel-cost"],
       rooms: {},
     },
@@ -153,8 +149,10 @@ export function managersForProperty(
   return [...set];
 }
 
+/** 鍵番号の表示。null は Notion に番号が無い、undefined は取得できていない */
 export function fmtKeyNumber(n: number | null | undefined): string {
-  if (n == null || Number.isNaN(n)) return "なし";
+  if (n === undefined) return "取得できません";
+  if (n === null || Number.isNaN(n)) return "なし";
   return String(n);
 }
 

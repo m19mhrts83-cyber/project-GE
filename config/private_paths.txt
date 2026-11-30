@@ -44,3 +44,14 @@ config/meeting_owner.private.json
 # 号室ごとの設定（実値は非公開。公開側は *.example.yaml の見本だけ。2026-12-01）
 config/rent_step_up.yaml
 config/property_units_extra.yaml
+
+# 借入の内訳（残高・契約番号。2026-12-01）
+docs/KURASHIFT_loan_inventory.md
+docs/KURASHIFT_loan_tracker_Discover.md
+
+# 携帯番号を含むもの（署名の実値は config/owner_contact.private.json。見本 *.example.json は公開。2026-12-01）
+config/owner_contact.private.json
+300_ai/01_販促物/【販促物】企業AI研修 ライモ Biz_販売代理店専用名刺.pdf
+
+# 日記・個人のノート（2026-12-01）。Mac の正本は ~/Documents/500_Obsidian_r1 で、ここは古い写し
+500_obsidian/

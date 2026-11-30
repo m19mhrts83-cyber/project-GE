@@ -932,6 +932,8 @@ def run_build(*, mark_done: bool, write_follow_drafts: bool = True) -> dict[str,
     if write_follow_drafts:
         try:
             follow_out = run_follow_drafts(result, dry_run=False)
+        except private_config.PrivateConfigError:
+            raise  # 署名の設定が読めないまま「下書きなし」で保存しない
         except Exception as e:
             print(f"# follow drafts failed: {e}", file=sys.stderr)
 

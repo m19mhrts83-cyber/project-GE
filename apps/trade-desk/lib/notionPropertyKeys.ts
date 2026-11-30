@@ -1,11 +1,8 @@
 /**
  * Notion「所有物件関係」DB_物件情報から鍵番号を取得。
- * 正本: config/property_info.yaml の notion.* 。トークン未設定・失敗時は YAML キャッシュ。
+ * 接続先の定義: config/property_info.yaml の notion.* 。番号は Notion が正本で、取れないときは持たない。
  */
-import {
-  RE_PROPERTY_MASTER,
-  matchPropertyIdByNotionName,
-} from "./rePropertyMaster";
+import { matchPropertyIdByNotionName } from "./rePropertyMaster";
 
 export const NOTION_PROPERTY_DB = {
   database_id: "2e5f6bbe5a76801595f2c1bb8a5d23e7",
@@ -21,7 +18,7 @@ export type PropertyKeysResult = {
   reason?: string;
   boardUrl: string;
   keys: Record<string, number | null>;
-  source: "notion" | "yaml_cache";
+  source: "notion" | "unavailable";
 };
 
 const NOTION_VERSION = "2022-06-28";
@@ -68,36 +65,29 @@ export function parseKeyNumberValue(prop: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export function yamlKeyCache(): Record<string, number | null> {
-  const out: Record<string, number | null> = {};
-  for (const p of RE_PROPERTY_MASTER) out[p.id] = p.keyNumber;
-  return out;
-}
-
 function dashedDatabaseId(raw: string): string {
   const dbId = raw.replace(/-/g, "");
   return `${dbId.slice(0, 8)}-${dbId.slice(8, 12)}-${dbId.slice(12, 16)}-${dbId.slice(16, 20)}-${dbId.slice(20)}`;
 }
 
-/** Notion DB_物件情報 から鍵番号を取得。未設定・失敗時は YAML キャッシュ */
+/** Notion DB_物件情報 から鍵番号を取得。未設定・失敗時は空を返す */
 export async function fetchPropertyKeyNumbers(): Promise<PropertyKeysResult> {
   const boardUrl = NOTION_PROPERTY_DB.board_url;
-  const cached = yamlKeyCache();
   const token = notionToken();
   if (!token) {
     return {
       connected: false,
       reason: "NOTION_API_TOKEN 未設定",
       boardUrl,
-      keys: cached,
-      source: "yaml_cache",
+      keys: {},
+      source: "unavailable",
     };
   }
 
   const dashed = dashedDatabaseId(NOTION_PROPERTY_DB.database_id);
 
   try {
-    const keys = { ...cached };
+    const keys: Record<string, number | null> = {};
     let cursor: string | undefined;
     let pages = 0;
     do {
@@ -126,8 +116,8 @@ export async function fetchPropertyKeyNumbers(): Promise<PropertyKeysResult> {
               ? "Notion DB 未共有（Integration に DB_物件情報を接続してください）"
               : `Notion API ${res.status}: ${body.slice(0, 120)}`,
           boardUrl,
-          keys: cached,
-          source: "yaml_cache",
+          keys: {},
+          source: "unavailable",
         };
       }
       const data = (await res.json()) as {
@@ -157,8 +147,8 @@ export async function fetchPropertyKeyNumbers(): Promise<PropertyKeysResult> {
       connected: false,
       reason: e instanceof Error ? e.message : String(e),
       boardUrl,
-      keys: cached,
-      source: "yaml_cache",
+      keys: {},
+      source: "unavailable",
     };
   }
 }

@@ -55,6 +55,18 @@ class PrivateConfigTest(unittest.TestCase):
                 pc.load_units_yaml(REL, self.repo)
             self.assertNotIn("secret-value", str(ctx.exception))
 
+    def test_owner_mobile_stops_when_missing_or_empty(self):
+        with self.assertRaises(pc.PrivateConfigError):
+            pc.owner_mobile(self.repo)
+        path = self.repo / pc.OWNER_CONTACT_REL
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for text in ('{}', '{"mobile": ""}', 'not json'):
+            path.write_text(text, encoding="utf-8")
+            with self.assertRaises(pc.PrivateConfigError):
+                pc.owner_mobile(self.repo)
+        path.write_text('{"mobile": "090-0000-0000"}', encoding="utf-8")
+        self.assertEqual(pc.owner_mobile(self.repo), "090-0000-0000")
+
     @unittest.skipIf(yaml is None, "PyYAML なし")
     def test_reads_units(self):
         self.write(self.private, "units:\n  - room: a\n")

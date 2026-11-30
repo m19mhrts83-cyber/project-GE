@@ -30,16 +30,14 @@ assert(
   "location includes postal"
 );
 
-assert(g1.keyNumber === 0000, "G1 key from Notion cache");
-assert(g2.keyNumber === 0000, "G2 key from Notion cache");
+for (const p of RE_PROPERTY_MASTER) {
+  assert(p.keyNumber === undefined, `${p.id} は鍵番号を持たない`);
+}
 assert(g1.matchNames.includes("Grandole志賀本通I"), "G1 match");
 assert(caramel.matchNames.includes("キャラメル"), "caramel match");
-assert(caramel.keyNumber === null, "caramel has no key");
-assert(fmtKeyNumber(g1.keyNumber) === "0000", "fmt G1 key");
-assert(fmtKeyNumber(g2.keyNumber) === "0000", "fmt G2 key");
-assert(fmtKeyNumber(caramel.keyNumber) === "なし", "caramel key is なし");
+assert(fmtKeyNumber(1111) === "1111", "fmt key");
 assert(fmtKeyNumber(null) === "なし", "null key");
-assert(fmtKeyNumber(undefined) === "なし", "undefined key");
+assert(fmtKeyNumber(undefined) === "取得できません", "undefined key");
 
 assert(g1.book && g1.book.bodyPriceJpy === 68_532_000, "G1 book body");
 assert(g1.entity === "corporate", "G1 entity");

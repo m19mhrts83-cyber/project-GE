@@ -15,10 +15,14 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import jarvis_private_config as private_config  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
@@ -342,7 +346,7 @@ def build_email_body(
             "行き違い・既にご対応済みでしたらご容赦ください。",
             "お忙しいところ恐縮ですが、ご確認のほどよろしくお願いいたします。",
             "",
-            "松野（090-0000-0000）",
+            f"松野（{private_config.owner_mobile()}）",
             "",
         ]
     )
@@ -546,15 +550,19 @@ def main() -> int:
     if not result.get("units"):
         print(
             "# no rent_step last_result — run jarvis_rent_step_monthly_check.py first",
-            file=__import__("sys").stderr,
+            file=sys.stderr,
         )
         return 1
 
-    out = run_from_result(
-        result,
-        dry_run=args.dry_run,
-        write_files=not args.no_write,
-    )
+    try:
+        out = run_from_result(
+            result,
+            dry_run=args.dry_run,
+            write_files=not args.no_write,
+        )
+    except private_config.PrivateConfigError as e:
+        print(f"# {e}", file=sys.stderr)
+        return private_config.EXIT_CODE
     state["follow_drafts"] = out
     if not args.dry_run:
         lr = dict(state.get("last_result") or {})
