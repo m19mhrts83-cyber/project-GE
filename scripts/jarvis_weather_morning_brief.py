@@ -32,9 +32,9 @@ from jarvis_weather_transit_hints import (  # noqa: E402
     gmail_reservation_snippets,
 )
 
-# 豊明市間米町付近（HOME_LAT 未設定時の既定）
-DEFAULT_LAT = 35.054
-DEFAULT_LON = 137.003
+# 市の範囲の大まかな座標（HOME_LAT 未設定時の既定。正確な位置は公開リポに書かない）
+DEFAULT_LAT = 35.1
+DEFAULT_LON = 137.0
 
 # 降水確率の時間帯（JST）— Slack UI FB 2026-10-22
 # 午前 5–11 / 午後 12–16 / 夕方 17–20 / 夜 21–4
