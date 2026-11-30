@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import sys
@@ -146,7 +147,8 @@ def scrape_zaim(*, headless: bool) -> tuple[list[dict[str, Any]], dict[str, Any]
 
     merged: dict[str, dict[str, Any]] = {}
     for t in texts:
-        for acc in zaim_acc.parse_accounts_from_text(t):
+        # 残高の記録なので、マイナスや少額の口座も落とさない（落とすと「未取得」になる）
+        for acc in zaim_acc.parse_accounts_from_text(t, all_balances=True):
             prev = merged.get(acc["name"])
             if not prev or acc["value_jpy"] > prev["value_jpy"]:
                 merged[acc["name"]] = acc
@@ -250,7 +252,10 @@ def main() -> int:
         ]
 
     try:
-        zaim_accounts, cashflow, _ = scrape_zaim(headless=not args.headed)
+        # Zaim 側のログイン等の表示は stderr へ。stdout は --json の1件だけにする
+        # （混ざると週次の親が読めず、保存確認が毎回エラーになる）
+        with contextlib.redirect_stdout(sys.stderr):
+            zaim_accounts, cashflow, _ = scrape_zaim(headless=not args.headed)
     except Exception as exc:
         err = {"status": "error", "reason": str(exc)[:400]}
         print(json.dumps(err, ensure_ascii=False) if args.json else f"# FAIL {err['reason']}")
