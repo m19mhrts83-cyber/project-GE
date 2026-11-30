@@ -72,7 +72,7 @@ def stale_text(days: int) -> str:
 def _post(text: str, level: str) -> int:
     r = subprocess.run(
         [sys.executable, str(POST), "--channel", "ops", "--text", text,
-         "--username", "メール要対応", "--signal", level],
+         "--username", "メール要対応", "--agent", "116", "--signal", level],
         cwd=str(REPO),
         check=False,
     )

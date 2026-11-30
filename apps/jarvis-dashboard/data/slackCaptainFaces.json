@@ -1,0 +1,63 @@
+{
+  "_note": "室→Slack の名前とアイコンの表（ここ1か所。Python は scripts/jarvis_slack_captain.py、Vercel は lib/slackCaptain.ts が読む）。アイコンは各隊長アプリのボットのプロフィール画像。2026-11-30 松野さん決定: 隊長のいない室（200・700・800）と横断・持ち場が曖昧な物は 000 シャア大佐。隊長ができたら rooms の行を足すだけ。",
+  "captains": {
+    "000": {
+      "username": "シャア大佐",
+      "icon_url": "https://avatars.slack-edge.com/2026-11-26/12705510201735_fdb202fbbac1a79c8b5d_72.png"
+    },
+    "100": {
+      "username": "こんぶ隊長",
+      "icon_url": "https://avatars.slack-edge.com/2026-11-26/12705509930919_d6b3976989055769a7a6_72.png"
+    },
+    "300": {
+      "username": "ラス隊長",
+      "icon_url": "https://avatars.slack-edge.com/2026-11-26/12715597411189_51ebcf233950839aad01_72.png"
+    },
+    "500": {
+      "username": "ペド隊長",
+      "icon_url": "https://avatars.slack-edge.com/2026-11-26/12714660225715_2f289d8bdb4ef9bb119d_72.png"
+    },
+    "600": {
+      "username": "ラコ隊長",
+      "icon_url": "https://avatars.slack-edge.com/2026-11-26/12749261288336_ed6e4e11120cc81bffde_72.png"
+    },
+    "hawk": {
+      "username": "Grok・ホーク",
+      "icon_url": "https://avatars.slack-edge.com/2026-11-28/12730644422915_258b865326ce77d0a116_72.png"
+    }
+  },
+  "default": "000",
+  "rooms": {
+    "000": "000",
+    "100": "100",
+    "200": "000",
+    "300": "300",
+    "400": "000",
+    "500": "500",
+    "600": "600",
+    "700": "000",
+    "800": "000"
+  },
+  "agent_aliases": {
+    "S9": "516"
+  },
+  "channels": {
+    "report": "C0C866FNU3C",
+    "consult": "C0C7R0UF3MM",
+    "ops": "C0C88A6CWQH",
+    "hub": "C0CA3M5SNNS",
+    "deal": "C0CAJQT7QQY"
+  },
+  "jarvis_app": {
+    "user_id": "U0C7TA8TA5D",
+    "app_id": "A0C8CC0B78C",
+    "bot_ids": [
+      "B0C83CKLHV3",
+      "B0C88GCUESE",
+      "B0C8CC6S3HA",
+      "B0C86NH2954",
+      "B0C9ZDQ6WFM",
+      "B0C9Q9NM2CX"
+    ]
+  }
+}

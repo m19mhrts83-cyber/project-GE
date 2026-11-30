@@ -346,12 +346,12 @@ def active_tasks() -> list[dict[str, Any]]:
     return rows
 
 
-def post_consult(text: str, dry: bool) -> None:
+def post_consult(text: str, dry: bool, agent: str = "312") -> None:
     if dry:
         print(f"--- dry-run（#consult）---\n{text}\n---")
         return
     r = subprocess.run(
-        [sys.executable, str(HERE / "jarvis_slack_webhook_post.py"), "--channel", "consult", "--text", text, "--no-fb-footer"],
+        [sys.executable, str(HERE / "jarvis_slack_webhook_post.py"), "--channel", "consult", "--agent", agent, "--text", text, "--no-fb-footer"],
         capture_output=True,
         text=True,
     )

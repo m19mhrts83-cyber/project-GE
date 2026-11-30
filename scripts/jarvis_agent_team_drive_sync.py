@@ -128,7 +128,7 @@ def report_conflicts(conflicts: list[Path], *, dry: bool) -> None:
     )
     try:
         subprocess.run(
-            [sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"), "--channel", "ops", "--text", text],
+            [sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"), "--channel", "ops", "--agent", "000", "--text", text],
             check=False,
             timeout=60,
         )

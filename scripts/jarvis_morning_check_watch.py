@@ -8,7 +8,8 @@
 GitHub Actions の schedule は数時間遅れるので、早めに起動して --wait で 9:00 JST まで待つ。
 正本: docs/AIエージェントチーム/62_ボット共通ルール入口_20261123.md「ホークと番頭の相互カバー」
 
-  SLACK_BOT_TOKEN             読み取り（channels:history。ボットが #ai-hub に参加していること）
+  SLACK_BOT_TOKEN             読み取り（channels:history。ボットが #ai-hub に参加していること）。
+                              chat:write.customize があれば、1行は 000 シャア大佐の名前で出る
   SLACK_WEBHOOK_AI_TEAM_HUB   #ai-hub への1行（未設定なら #report へ逃がさず失敗）
   MORNING_WATCH_BUCHO         部長アプリの表示名／ユーザーID／ボットID（カンマ区切り。任意）
 
@@ -34,6 +35,9 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import jarvis_slack_captain as captain  # noqa: E402
+
 JST = timezone(timedelta(hours=9))
 HUB_CHANNEL = "C0CA3M5SNNS"  # #ai-hub
 OWNER = "U0C7X79N4P7"  # 本人の名前で出る代筆投稿（Grok・Cursor 経由）
@@ -95,16 +99,21 @@ def _label(name: str) -> str:
 
 
 def sender_of(m: dict[str, Any]) -> str | None:
-    """ホーク／番頭の投稿ならその呼び名。他の人・他のボットは None。"""
+    """ホーク／番頭の投稿ならその呼び名。他の人・他のボットは None。
+
+    Jarvis アプリの投稿（共通送信。隊長やホークの名前・アイコンを付けて出す）は、
+    表示名では数えず、本文の名乗りで見分ける（Webhook で出していた時と同じ）。
+    """
     user = m.get("user") or ""
-    if user in SENDERS:
-        return SENDERS[user]
-    for n in names_of(m):
-        if n.lower() in SENDER_NAMES:
-            return SENDER_NAMES[n.lower()]
-    # 他のボットユーザー（大佐・隊長など）は、本文でホークに触れていても数えない
-    if user and user != OWNER:
-        return None
+    if not captain.is_jarvis_app(m):
+        if user in SENDERS:
+            return SENDERS[user]
+        for n in names_of(m):
+            if n.lower() in SENDER_NAMES:
+                return SENDER_NAMES[n.lower()]
+        # 他のボットユーザー（大佐・隊長など）は、本文でホークに触れていても数えない
+        if user and user != OWNER:
+            return None
     lines = [ln.strip().strip("*_ ") for ln in message_text(m).splitlines() if ln.strip()]
     lines = [ln for ln in lines if not SENT_WITH_RE.search(ln)]
     if not lines:
@@ -145,10 +154,10 @@ def is_bucho_today(m: dict[str, Any], bucho: list[str]) -> bool:
 
 
 def already_alerted(messages: list[dict[str, Any]]) -> bool:
-    """この見張り（Webhook 投稿）が当日すでに1行出したか。"""
+    """この見張り（Jarvis アプリの投稿）が当日すでに1行出したか。"""
     for m in messages:
         t = message_text(m)
-        if not m.get("user") and t.startswith(ALERT_HEAD) and (ALERT_MORNING in t or ALERT_BUCHO in t):
+        if (not m.get("user") or captain.is_jarvis_app(m)) and t.startswith(ALERT_HEAD) and (ALERT_MORNING in t or ALERT_BUCHO in t):
             return True
     return False
 
@@ -229,7 +238,7 @@ def post_hub(text: str) -> int:
         return 2
     return subprocess.run(
         [sys.executable, str(HERE / "jarvis_slack_webhook_post.py"), "--channel", "hub", "--text", text,
-         "--signal", "off", "--no-fb-footer", "--username", "朝の見張り"],
+         "--signal", "off", "--no-fb-footer", "--username", "朝の見張り", "--agent", "000"],
     ).returncode
 
 

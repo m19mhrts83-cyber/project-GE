@@ -34,6 +34,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import jarvis_slack_captain as captain  # noqa: E402
+
 REPO = Path(os.environ.get("JARVIS_AGENT_ACTIVITY_REPO") or Path(__file__).resolve().parents[1])
 CONFIG = Path(os.environ.get("JARVIS_AGENT_ACTIVITY_CONFIG") or REPO / "config" / "agent_weekly_activity.yaml")
 TEAM_JSON = REPO / "apps" / "jarvis-dashboard" / "data" / "agentTeam.json"
@@ -279,7 +282,9 @@ def attribute_slack(msg: dict[str, Any], agent_ids: set[str], grok_bots: dict[st
     """投稿の持ち主（社員番号 or grok:<bot>）。1行目＋送信名で決める"""
     text = slack_text(msg)
     first = (text.strip().splitlines() or [""])[0]
-    head = f"{msg.get('username') or ''} {first}"
+    # Jarvis アプリの表示名は室の隊長の名前（担当ではない）なので、持ち主の判定に使わない
+    name = "" if captain.is_jarvis_app(msg) else msg.get("username") or ""
+    head = f"{name} {first}"
     owners = [f for f in AGENT_NO_RE.findall(head) if f in agent_ids]
     if owners:
         return [owners[0]]

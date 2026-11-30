@@ -32,7 +32,7 @@ SAFE="$(printf '%s' "$OUT" | tail -c 300 | sed -E 's/[A-Za-z0-9._~+\/-]{40,}/[�
 echo "${STAMP} pending=あり exit=${RC} ${SAFE}" >>"$LOG"
 
 if [[ $RC -ne 0 ]]; then
-  "$PY" scripts/jarvis_slack_webhook_post.py --channel ops --signal off --no-fb-footer \
+  "$PY" scripts/jarvis_slack_webhook_post.py --channel ops --agent 000 --signal off --no-fb-footer \
     --text "【OneDrive書込の鍵 GHA同期】🔴止まった｜件:—｜次:Macで jarvis_ms_graph_sync_refresh.py --push-gha（ログ ~/Library/Logs/jarvis_ms_graph_sync/sync.log）" \
     >>"$LOG" 2>&1 || true
 fi

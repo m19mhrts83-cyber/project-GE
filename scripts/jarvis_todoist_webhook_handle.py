@@ -192,6 +192,8 @@ def _post_ops(text: str) -> int:
             "ops",
             "--username",
             "317 コメント起動",
+            "--agent",
+            "317",
             "--signal",
             "red",
             "--text",

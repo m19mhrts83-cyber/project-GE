@@ -39,6 +39,7 @@ jobs:
         env:
           JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
           JARVIS_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.JARVIS_SUPABASE_SERVICE_ROLE_KEY }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_WEBHOOK_AI_TEAM_HUB: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_HUB }}
           SLACK_WEBHOOK_AI_TEAM_REPORT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_REPORT }}
           ACTOR: ${{ github.event.inputs.recovery_actor || '' }}
@@ -57,6 +58,7 @@ jobs:
       - name: Finish (復旧窓口の結果)
         if: ${{ always() }}
         env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_WEBHOOK_AI_TEAM_HUB: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_HUB }}
           RECOVERY_ACTOR: ${{ github.event.inputs.recovery_actor || '' }}
         run: bash scripts/jarvis_job_finish.sh comm_reconcile "${{ job.status }}"

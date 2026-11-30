@@ -223,7 +223,7 @@ def main() -> int:
         print("--- dry-run #ops ---\n" + text)
         return 0
     r = subprocess.run(
-        [sys.executable, str(POST), "--channel", "ops", "--text", text],
+        [sys.executable, str(POST), "--channel", "ops", "--agent", "000", "--text", text],
         cwd=str(REPO),
         check=False,
     )

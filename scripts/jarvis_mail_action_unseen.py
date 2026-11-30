@@ -192,7 +192,7 @@ def post_decision_log_report(sb: Any, *, now: datetime, logged_unseen: int) -> N
 
     try:
         subprocess.run(
-            [sys.executable, post, "--channel", "report", "--text", text, "--username", "116 判断ログ"],
+            [sys.executable, post, "--channel", "report", "--text", text, "--username", "116 判断ログ", "--agent", "116"],
             check=False,
             timeout=60,
         )
