@@ -35,6 +35,9 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jarvis_slack_captain as captain  # noqa: E402
+
 JST = dt.timezone(dt.timedelta(hours=9))
 DEAL_ACTIVE_CHANNEL = "C0CAJQT7QQY"
 DEALS_UI = "https://jarvis-trade-desk.vercel.app/realestate/deals"
@@ -512,6 +515,8 @@ class Slack:
             print(f"# dry-run {method}")
             print(json.dumps(body, ensure_ascii=False, indent=2)[:3000])
             return {"ok": True, "ts": "dry-run"}
+        if method == "chat.postMessage":  # chat.update・delete には足さない
+            body.update(captain.face_fields("113", self.token))
         req = urllib.request.Request(
             f"https://slack.com/api/{method}",
             data=json.dumps(body).encode("utf-8"),
