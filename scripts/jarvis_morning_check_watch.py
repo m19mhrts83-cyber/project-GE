@@ -45,8 +45,10 @@ MAX_WAIT_SEC = 5 * 3600 + 45 * 60  # job の上限6時間に収める
 LATE_LIMIT_HOUR = 18  # 起動がこれより遅い日は見ない
 
 MORNING_RE = re.compile(r"朝\s*の?\s*確認|本日の担当")
-# 「朝確認が出ていません」という知らせは朝確認ではない
+# 「朝確認が出ていません」と伝えるだけの短い知らせは朝確認ではない（中身がある代行の投稿は has_substance で数える）
 ABSENT_RE = re.compile(r"朝の?確認(が|は)[^。\n]{0,30}(出ていません|出ていない|ありません|未投稿|未着|見当たりません|確認できません)")
+# 朝確認の中身（■の見出し・天気・本日の担当）
+SUBSTANCE_RE = re.compile(r"^[ \t*_>]*■|天気|本日の担当", re.M)
 # 代筆投稿の出し手は、1行目か末尾の署名で名乗っているものだけ数える
 HEAD_SENDER_RE = re.compile(r"^【\s*(?:Grok[・･]\s*)?(ホーク|Banto|番頭)|(Banto|番頭(?:さん)?)代行|^【(ホーク|Banto|番頭)[^】]*より】", re.I)
 TAIL_SENDER_RE = re.compile(r"^【\s*(?:Grok[・･]\s*)?(ホーク|Banto|番頭)[^】]*より】$", re.I)
@@ -113,10 +115,23 @@ def sender_of(m: dict[str, Any]) -> str | None:
     return _label(next(g for g in hit.groups() if g))
 
 
+def has_substance(text: str) -> bool:
+    """「出ていない」の行を除いた残りに中身があるか。代行の投稿は、残りが2行以上あれば中身ありとする。"""
+    rest = [
+        ln for ln in text.splitlines()
+        if ln.strip() and not ABSENT_RE.search(ln) and not SENT_WITH_RE.search(ln)
+        and not TAIL_SENDER_RE.search(ln.strip().strip("*_ "))
+    ]
+    if SUBSTANCE_RE.search("\n".join(rest)):
+        return True
+    return "代行" in text and len(rest) >= 2
+
+
 def is_morning_check(m: dict[str, Any]) -> bool:
+    """出し手の確認は呼び出し側（sender_of）で済ませる。"""
     text = message_text(m)
     first = (text.splitlines() or [""])[0]
-    if "見張り" in first or ABSENT_RE.search(text):
+    if "見張り" in first or (ABSENT_RE.search(text) and not has_substance(text)):
         return False
     return bool(MORNING_RE.search(text))
 
