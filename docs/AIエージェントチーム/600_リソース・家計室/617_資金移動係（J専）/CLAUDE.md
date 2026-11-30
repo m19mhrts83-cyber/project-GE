@@ -117,7 +117,7 @@ ID: **617**。リソース・家計室。
 1. 対象支払い・due・寄せ先を1行で確定
 2. **最新残高ゲート**（寄せ先＋送出口座。アプリ／IB 優先。古い Zaim だけで金額を決めない）
 3. Zaim で済んだ引落を除外／need を確定
-4. keep（Preferred 残債 10,860→`sbi_net_main` 等）を usable から控除
+4. keep（Preferred 残債 （非公開）→`sbi_net_main` 等）を usable から控除
 5. ギャップ表＋レール案（無料→AW→IB）を出し、**了承待ち**
 6. 了承後のみ入力・遷移。OTP／実行は人
 7. 完了を1行報告。money-ops／watch を必要なら更新

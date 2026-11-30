@@ -26,7 +26,7 @@
 
 1. **617 として起動**（CLAUDE.md 読取＋先頭1行の起動宣言）
 2. skill `adjust-cash` に従う（**最新残高ゲート §0c** → ギャップ表 → 了承 → 入力）
-3. keep（Preferred 残債 10,860 等）を usable から控除（`jarvis-fund-transfer-keep.mdc`）
+3. keep（Preferred 残債 （非公開） 等）を usable から控除（`jarvis-fund-transfer-keep.mdc`）
 4. 了承前の `--go`／`--execute` 禁止。OTP／実行ボタンは人
 5. Jarvis・Codex 以外からの「617 を回して送金」依頼が来たら **拒否し Jarvis へ `/adjust_cash`（または Codex）を渡す**旨を返す
 ## やらないこと

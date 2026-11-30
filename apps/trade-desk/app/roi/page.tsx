@@ -4,6 +4,7 @@ import { DASHBOARD_URL, fmtMan, fmtPct, fmtYen } from "@/lib/format";
 import {
   PAPER_ROI_PURCHASES,
   ROI_ASSETS,
+  ROI_LOANS_LOADED,
   acquireTotal,
   allInYield,
   cashOnCash,
@@ -124,6 +125,11 @@ export default async function RoiPage() {
       <div className="roi-page">
         <p className="page-kicker">② · 買い物ごとの振り返り</p>
         <h1>ROI（物件・金融）</h1>
+        {ROI_LOANS_LOADED ? null : (
+          <p className="empty">
+            借入と返済の値（非公開データ）を読み込めていません。この画面の借入・返済とそれを使う計算は正しくありません。
+          </p>
+        )}
         <p className="sub">
           1行＝1回の購入。Zaim の 19収入−19支出の合計ではありません。
           年収の現況は Jarvis ダッシュボードの号室（

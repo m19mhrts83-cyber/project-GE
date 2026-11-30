@@ -146,9 +146,9 @@ Supabase キー類の詳細は `jarvis-supabase-free-one-project.mdc` も参照�
 
 | 種類 | 正本での表記 | 例 |
 |---|---|---|
-| 住所（番地・丁目の数字） | **全角** | `３４２番地２５` |
-| 住所（都道府県・市区町村・町名） | 漢字のまま | `愛知県豊明市間米町唐竹` |
-| 郵便番号・電話・カード番号 | **半角**（別欄用） | `470-1132` / `090-0000-0000` |
+| 住所（番地・丁目の数字） | **全角** | `１２３番地４` |
+| 住所（都道府県・市区町村・町名） | 漢字のまま | `愛知県〇〇市〇〇町` |
+| 郵便番号・電話・カード番号 | **半角**（別欄用） | `000-0000` / `090-0000-0000` |
 
 - **`HOME_ADDRESS`** … 地図・経路用の全文（番地数字は全角）
 - **`HOME_ADDRESS_STREET` / `HOME_ADDRESS_BANTI`** … フォーム分割入力用（番地は `HOME_ADDRESS_BANTI`）
@@ -194,7 +194,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a && \
 - **Mac アプリ操作（Grok Bot 等 · CDP）**: `jarvis-mac-app-cdp.mdc`
 - **月次ルーティン**（ETC 割引・登録切れ防止）: `jarvis-monthly-routine.mdc`
 - **カード年会費ガード**（切替・退会・二重課金防止）: `jarvis-card-fee-guard.mdc`
-- **資金移動キープ**（解約済Preferred残債10,860円等）: `jarvis-fund-transfer-keep.mdc`
+- **資金移動キープ**（解約済Preferred残債（非公開）等）: `jarvis-fund-transfer-keep.mdc`
 - **大家火災保険・求償（代位）約款確認**: `jarvis-fire-insurance-subrogation.mdc`
 - **Obsidian 同期（Google Drive Sync 本線）**: `jarvis-obsidian-gdrive-sync.mdc`（書類正本＋`ogd_pull` / `ogd_retag`。Remotely Save は廃止）
 - **レーン要約確認・処置ログ**: `jarvis-lane-digest.mdc`

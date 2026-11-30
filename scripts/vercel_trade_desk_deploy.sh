@@ -24,6 +24,10 @@ if [[ ! -f .vercel/project.json ]]; then
   echo "WARN: .vercel/project.json がありません。vercel link でルートをリンクしてください。" >&2
 fi
 
+# 借入データ（非公開）が無いまま本番に出さない
+export ROI_LOANS_REQUIRED=1
+node apps/trade-desk/scripts/gen-roi-loans.mjs
+
 npx --yes vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
 npx --yes vercel build --prod --token "$VERCEL_TOKEN"
 DEPLOY_URL="$(npx --yes vercel deploy --prebuilt --prod --yes --token "$VERCEL_TOKEN" 2>&1 | tee /dev/stderr | rg -o 'https://jarvis-trade-desk[^ ]+\.vercel\.app' | head -1)"

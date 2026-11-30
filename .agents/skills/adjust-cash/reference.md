@@ -53,7 +53,7 @@
 | 症状 | 対処 |
 |---|---|
 | スクリプト終了＝送金完了と思った | 完了画面・残高で確認 |
-| SBI を空にしたら Preferred 残債で不足 | usable から 10,860 を先に残す |
+| SBI を空にしたら Preferred 残債で不足 | usable から （非公開） を先に残す |
 | Cursor ターミナルで OTP が進まない | Terminal.app で同じコマンド |
 | 千景 MUFG を AW 提案した | IB（または本人 AW）。真治 AW 直結不可 |
 | 給与前に大型寄せ | `jarvis_salary_pay_calendar.py` で余り待ち |

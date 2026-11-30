@@ -89,8 +89,8 @@ usable = 残高 − keep_floor − （該当する known_recurring の月額）
 
 | 口座 | keep |
 |---|---|
-| `sbi_net_main`（ドコモSMTB／第一生命NEOBANK本） | YAML `keep_floor` ＋ **解約済 Preferred 残債 10,860円**（〜2027-07・毎月26日） |
-| `mufg_atsuta` | BMW/MINI マイカー月額（約32,426・ボーナス月は別）を SBI keep に足さない |
+| `sbi_net_main`（ドコモSMTB／第一生命NEOBANK本） | YAML `keep_floor` ＋ **解約済 Preferred 残債 （非公開）**（〜2027-07・毎月26日） |
+| `mufg_atsuta` | BMW/MINI マイカー月額（約（非公開）・ボーナス月は別）を SBI keep に足さない |
 | その他 | レール YAML の `keep_floor_jpy` |
 
 「カード使えない＝引落なし」とみなさない。

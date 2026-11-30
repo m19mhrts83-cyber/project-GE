@@ -1,6 +1,13 @@
 /** 買い物ごとの ROI 正本（Zaim 19 合計ではない）。金額は円。 */
 
+import { ROI_LOANS } from "./roiLoans.generated";
+
 export type RoiStatus = "owned" | "sold";
+
+export type RoiLoanFields = Pick<
+  RoiAsset,
+  "loan" | "monthlyPayBuy" | "monthlyPayNow" | "acquireCostNote" | "actualNote"
+>;
 
 export type RoiAsset = {
   id: string;
@@ -32,7 +39,8 @@ export type RoiAsset = {
   unitPropertyId: string | null;
 };
 
-export const ROI_ASSETS: RoiAsset[] = [
+/** 借入・返済の値と、金額を含むメモは公開リポに書かない（config/roi_loans.private.json） */
+const ROI_BASE: Omit<RoiAsset, keyof RoiLoanFields>[] = [
   {
     id: "grandole-ii",
     name: "Grandole志賀本通II",
@@ -42,19 +50,13 @@ export const ROI_ASSETS: RoiAsset[] = [
     bodyPrice: 69_800_000,
     acquireCost: 5_957_433,
     acquireCostComplete: true,
-    acquireCostNote:
-      "Zaim 購入費用（仲介 223万・オリックス手数料 246万・登記 94万・火災 30万ほか）。手付のアペザン 200万と残金振込 6,639万は本体側",
     settlementPay: null,
-    loan: 65_000_000,
     rateBuy: "2.60%→3.50%",
-    monthlyPayBuy: 272_539,
-    monthlyPayNow: 300_746,
     fullRentBuy: 5_340_000,
     fullRentBuyNote: "図面満室 534万（経歴書 511.8万とは不一致。図面を採用）",
     equity: 4_800_000,
     occBuy: "87.5%（7/8）",
     occ2025: "76.2%（HP賃料 406.9万 / 図面534万）",
-    actualNote: "2025-10 以降 3.5%・月 300,746円。いま満室",
     unitPropertyId: "grandole-ii",
   },
   {
@@ -66,21 +68,14 @@ export const ROI_ASSETS: RoiAsset[] = [
     bodyPrice: 68_532_000,
     acquireCost: 4_142_915,
     acquireCostComplete: true,
-    acquireCostNote:
-      "決済案内の諸費用ネット（仲介 221万・ローン事務 68万・登記 99万・固都税 33万 − 賃料精算 7万）",
     settlementPay: 65_214_215,
-    loan: 61_700_000,
     rateBuy: "2.65%→2.90%",
-    monthlyPayBuy: 262_928,
-    monthlyPayNow: 262_928,
     fullRentBuy: 5_256_000,
     fullRentBuyNote:
       "2年目帯（キャンペーン終了後）家賃+管理費 月43.8万。現況は1年目混在で月41.6万→年499.2万。町費は含めない",
     equity: 7_535_531,
     occBuy: "19.5%（第1期）",
     occ2025: "第1期売上 973,104円（短縮決算）",
-    actualNote:
-      "計画 NET 388.6万 @稼働 77.4%。管理は LEAF / Tcell / ミニテック。1年目は号室により月4,000円引き",
     unitPropertyId: "grandole-i",
   },
   {
@@ -92,19 +87,13 @@ export const ROI_ASSETS: RoiAsset[] = [
     bodyPrice: 46_000_000,
     acquireCost: 2_711_790,
     acquireCostComplete: false,
-    acquireCostNote:
-      "シャルア精算案内の仲介158.4万＋所有権司法書士73.8万、キャスト抵当25.8万、滋賀銀事務手数料13.2万。火災保険と売主精算戻し22.9万は未反映。諸費用ローン100万は支払手段のため含めない",
     settlementPay: null,
-    loan: 45_000_000,
     rateBuy: "2.55%＋諸費用2.675%",
-    monthlyPayBuy: 188_482,
-    monthlyPayNow: 188_482,
     fullRentBuy: 3_560_808,
     fullRentBuyNote: "契約レントロール満室（駐車場込み）。号室合計とは差あり",
     equity: 1_000_000,
     occBuy: "100%（4/4）",
     occ2025: "決済12/26のためほぼ無し",
-    actualNote: "Tcell 送金 267,962円/月はパック差引後 NET。入居率の分母に使わない",
     unitPropertyId: "caramel",
   },
   {
@@ -117,18 +106,13 @@ export const ROI_ASSETS: RoiAsset[] = [
     bodyPrice: 14_800_000,
     acquireCost: null,
     acquireCostComplete: false,
-    acquireCostNote: "売却済み。経費内訳は Numbers に無し",
     settlementPay: null,
-    loan: null,
     rateBuy: null,
-    monthlyPayBuy: 63_900,
-    monthlyPayNow: null,
     fullRentBuy: 678_000,
     fullRentBuyNote: "Numbers 満室年収 67.8万",
     equity: null,
     occBuy: null,
     occ2025: null,
-    actualNote: "売却済み。購入時 ROI −11.6%（Numbers）",
     unitPropertyId: null,
   },
   {
@@ -141,18 +125,13 @@ export const ROI_ASSETS: RoiAsset[] = [
     bodyPrice: 15_100_000,
     acquireCost: null,
     acquireCostComplete: false,
-    acquireCostNote: "売却済み。経費内訳は Numbers に無し",
     settlementPay: null,
-    loan: null,
     rateBuy: null,
-    monthlyPayBuy: 60_300,
-    monthlyPayNow: null,
     fullRentBuy: 897_600,
     fullRentBuyNote: "Numbers 満室年収 89.76万",
     equity: null,
     occBuy: null,
     occ2025: null,
-    actualNote: "売却済み。購入時 ROI 24.0%（Numbers）",
     unitPropertyId: null,
   },
   {
@@ -165,21 +144,33 @@ export const ROI_ASSETS: RoiAsset[] = [
     bodyPrice: 12_900_000,
     acquireCost: null,
     acquireCostComplete: false,
-    acquireCostNote: "売却済み。経費内訳は Numbers に無し",
     settlementPay: null,
-    loan: null,
     rateBuy: null,
-    monthlyPayBuy: 50_700,
-    monthlyPayNow: null,
     fullRentBuy: 811_200,
     fullRentBuyNote: "Numbers 満室年収 81.12万",
     equity: null,
     occBuy: null,
     occ2025: null,
-    actualNote: "売却済み。購入時 ROI 33.3%（Numbers）",
     unitPropertyId: null,
   },
 ];
+
+const NO_LOAN_VALUES: RoiLoanFields = {
+  loan: null,
+  monthlyPayBuy: null,
+  monthlyPayNow: null,
+  acquireCostNote: "",
+  actualNote: "",
+};
+
+/** この環境で非公開の借入データを読み込めたか。false のとき借入・返済は空 */
+export const ROI_LOANS_LOADED = Object.keys(ROI_LOANS).length > 0;
+
+export const ROI_ASSETS: RoiAsset[] = ROI_BASE.map((a) => ({
+  ...a,
+  ...NO_LOAN_VALUES,
+  ...ROI_LOANS[a.id],
+}));
 
 export function acquireTotal(a: RoiAsset): number | null {
   if (a.bodyPrice == null) return null;

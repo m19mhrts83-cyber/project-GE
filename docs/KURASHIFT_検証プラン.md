@@ -239,7 +239,7 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_job_wo
 | ギャップ | α −3.0pp／β +8.7pp／γ +2.0pp |
 | 19不動産 CF | 収入 6,976,458 − 支出 16,936,341 = **−9,959,883** |
 | 教育 | 2,773,536円（世帯収入比 21.4%） |
-| ROI行 | CF同上・返済明示行 249,576（奨学金等） |
+| ROI行 | CF同上・返済明示行（金額は非公開）（奨学金等） |
 | Step4 | `budget_2025.csv` **268行**生成・`applied=false`・`confirm_apply=false` |
 | スナップ | `kurashift_plan_snapshots` へ **保存成功** |
 | 注意 | Numbers→Zaim マッピング対象外 **12件**（手取り・19ローン等）。本番適用はしない |
