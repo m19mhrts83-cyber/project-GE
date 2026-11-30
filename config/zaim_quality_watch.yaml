@@ -71,6 +71,12 @@ must_exclude:
       - 外国債
       - 株増収
       - 外国株
+  # 手入力や別のエージェントが登録した分の受け皿（口座を問わない）
+  - id: securities_valuation_any_account
+    description: "証券の増収・減収（評価の値動きメモ）は集計に含めない"
+    category_keywords:
+      - 増収
+      - 減収
 
 # 費目見直し（二段キー）
 # - その他／使途不明／未分類 → 店名キー（「この店ならこれ」8〜9割）。count>=2 で自動
