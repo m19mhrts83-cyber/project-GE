@@ -143,7 +143,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | `docs/KURASHIFT_品質保証点検_実行プラン_20260813.md` | Wave 定義・満足の定義 |
 | `docs/KURASHIFT_編集者引き継ぎ_不動産AB_20260813.md` | 開発→編集の意図 |
 | `docs/KURASHIFT_実務者引き継ぎ.md` | 再開入口（要更新） |
-| `docs/KURASHIFT_loan_tracker_Discover.md` §B-RATE-4 | 合算金利式 |
+| `docs/KURASHIFT_loan_tracker_Discover.md`（非公開リポ）§B-RATE-4 | 合算金利式 |
 | `docs/KURASHIFT_融資提出パック.md` | D 仕様 |
 
 ---

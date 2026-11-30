@@ -30,32 +30,29 @@ current_contract:
   receipt_no: "20260531039457A1"
   plan: シンプル3 M
   data_gb: 35
+  # 番号はここに書かない（.env.jarvis_private の env_phone の変数）
   lines:
     - id: L1
       role: main
       name: 真治
-      phone: "090-9670-7595"
       device: USIM（SIM単体・一括）
       env_phone: YMOBILE_L1_PHONE
       env_password: YMOBILE_L1_PASSWORD
     - id: L2
       role: sub
       name: 千景
-      phone: "090-4259-3687"
       device: USIM（SIM単体・一括）
       env_phone: YMOBILE_L2_PHONE
       env_password: YMOBILE_L2_PASSWORD
     - id: L3
       role: sub
       name: 珠己
-      phone: "070-1613-3238"
       device: iPhone 17e 256GB YM White（48回分割）
       env_phone: YMOBILE_L3_PHONE
       env_password: YMOBILE_L3_PASSWORD
     - id: L4
       role: sub
       name: 円香
-      phone: "070-2269-7244"
       device: USIM（SIM単体・一括）
       env_phone: YMOBILE_L4_PHONE
       env_password: YMOBILE_L4_PASSWORD

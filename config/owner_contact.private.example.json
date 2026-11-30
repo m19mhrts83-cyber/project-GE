@@ -1,0 +1,4 @@
+{
+  "_comment": "見本。実値は非公開リポの config/owner_contact.private.json（ignore 済み）。読み手: scripts/jarvis_private_config.py の owner_mobile()",
+  "mobile": "090-0000-0000"
+}

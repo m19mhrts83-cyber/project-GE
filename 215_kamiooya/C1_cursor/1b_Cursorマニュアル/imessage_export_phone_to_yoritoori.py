@@ -8,8 +8,8 @@
 - 他パートナーの重複追記を避けるため、電話番号単位で処理する。
 
 使い方例:
-  python imessage_export_phone_to_yoritoori.py --phone 09033005040 --base-dir "…/26_パートナー社への相談" --limit 5000
-  python imessage_export_phone_to_yoritoori.py --phone 09033005040 --base-dir "…/26_パートナー社への相談" --include-sent --limit 5000
+  python imessage_export_phone_to_yoritoori.py --phone 09000000000 --base-dir "…/26_パートナー社への相談" --limit 5000
+  python imessage_export_phone_to_yoritoori.py --phone 09000000000 --base-dir "…/26_パートナー社への相談" --include-sent --limit 5000
 """
 
 from __future__ import annotations
@@ -170,7 +170,7 @@ def reset_md_after_marker(md_path: Path) -> None:
 
 def main():
     ap = argparse.ArgumentParser(description="特定電話番号の iMessage/SMS を 5.やり取り.md に追記")
-    ap.add_argument("--phone", required=True, help="電話番号（例: 09033005040 / 090-3300-5040）")
+    ap.add_argument("--phone", required=True, help="電話番号（例: 09000000000 / 090-0000-0000）")
     ap.add_argument("--base-dir", required=True, help="`26_パートナー社への相談` フォルダへのパス")
     ap.add_argument("--limit", type=int, default=5000, help="最大取得件数（新しい順）")
     ap.add_argument("--include-sent", action="store_true", help="自分から送信も含める（やり取り.md へ追記）")

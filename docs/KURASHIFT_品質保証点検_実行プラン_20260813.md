@@ -163,7 +163,7 @@ flowchart TB
 **参照パス**
 
 - 開発者→編集: [`docs/KURASHIFT_編集者引き継ぎ_不動産AB_20260813.md`](docs/KURASHIFT_編集者引き継ぎ_不動産AB_20260813.md)
-- ロジック: [`docs/KURASHIFT_loan_tracker_Discover.md`](docs/KURASHIFT_loan_tracker_Discover.md) §B-RATE-4
+- ロジック: `docs/KURASHIFT_loan_tracker_Discover.md`（非公開リポ） §B-RATE-4
 - 融資パック: [`docs/KURASHIFT_融資提出パック.md`](docs/KURASHIFT_融資提出パック.md)
 - 買い進め Job: [`docs/KURASHIFT_買い進めJob仕様.md`](docs/KURASHIFT_買い進めJob仕様.md)
 

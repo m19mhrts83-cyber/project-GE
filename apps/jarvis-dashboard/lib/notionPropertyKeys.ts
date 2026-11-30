@@ -8,9 +8,9 @@ export type PropertyKeysResult = {
   connected: boolean;
   reason?: string;
   boardUrl: string;
-  /** property_id → 鍵番号（Notion 優先、失敗時は YAML キャッシュ） */
+  /** property_id → 鍵番号（Notion から取れた物件だけ。取得失敗時は空） */
   keys: Record<string, number | null>;
-  source: "notion" | "yaml_cache";
+  source: "notion" | "unavailable";
 };
 
 const NOTION_VERSION = "2022-06-28";
@@ -38,28 +38,19 @@ function numberProp(
   return typeof n === "number" && !Number.isNaN(n) ? n : null;
 }
 
-function yamlKeys(): Record<string, number | null> {
-  const out: Record<string, number | null> = {};
-  for (const [id, info] of Object.entries(PROPERTY_INFO.properties)) {
-    out[id] = info.key_number;
-  }
-  return out;
-}
-
-/** Notion DB_物件情報 から鍵番号を取得。未共有時は YAML キャッシュ */
+/** Notion DB_物件情報 から鍵番号を取得。取れないときは番号を持たない */
 export async function fetchPropertyKeyNumbers(
   catalog: PropertyInfoCatalog = PROPERTY_INFO,
 ): Promise<PropertyKeysResult> {
   const boardUrl = catalog.notion.board_url;
-  const cached = yamlKeys();
   const token = notionToken();
   if (!token) {
     return {
       connected: false,
       reason: "NOTION_API_TOKEN 未設定",
       boardUrl,
-      keys: cached,
-      source: "yaml_cache",
+      keys: {},
+      source: "unavailable",
     };
   }
 
@@ -67,7 +58,7 @@ export async function fetchPropertyKeyNumbers(
   const dashed = `${dbId.slice(0, 8)}-${dbId.slice(8, 12)}-${dbId.slice(12, 16)}-${dbId.slice(16, 20)}-${dbId.slice(20)}`;
 
   try {
-    const keys = { ...cached };
+    const keys: Record<string, number | null> = {};
     let cursor: string | undefined;
     let pages = 0;
     do {
@@ -93,8 +84,8 @@ export async function fetchPropertyKeyNumbers(
               ? "Notion DB 未共有（Jarvisダッシュボード Integration に接続してください）"
               : `Notion API ${res.status}: ${body.slice(0, 120)}`,
           boardUrl,
-          keys: cached,
-          source: "yaml_cache",
+          keys: {},
+          source: "unavailable",
         };
       }
       const data = (await res.json()) as {
@@ -124,8 +115,8 @@ export async function fetchPropertyKeyNumbers(
       connected: false,
       reason: e instanceof Error ? e.message : String(e),
       boardUrl,
-      keys: cached,
-      source: "yaml_cache",
+      keys: {},
+      source: "unavailable",
     };
   }
 }
