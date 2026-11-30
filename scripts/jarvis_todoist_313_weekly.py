@@ -535,7 +535,7 @@ def log_decision(sb, *, action: str, tid: str, subject: str, payload: dict[str, 
 def post_slack(text: str, *, signal: str) -> bool:
     r = subprocess.run(
         [sys.executable, str(HERE / "jarvis_slack_webhook_post.py"), "--channel", "consult", "--text", text,
-         "--no-fb-footer", "--signal", signal, "--username", "313 タスク処置"],
+         "--no-fb-footer", "--signal", signal, "--username", "313 タスク処置", "--agent", "313"],
         capture_output=True, text=True,
     )
     print(r.stdout.strip() or r.stderr.strip())

@@ -38,6 +38,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from jarvis_action_keys import sign_link, signing_key  # noqa: E402
+import jarvis_slack_captain as captain  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
@@ -1057,6 +1058,7 @@ def post_bot_message(
         return 0, channel, ("dry-run-ts" if not thread_ts else f"dry-run-card-{thread_ts}")
     if not token:
         return 3, None, None
+    body.update(captain.face_fields("116", token))
     data = json.dumps(body).encode("utf-8")
     req = urllib.request.Request(
         "https://slack.com/api/chat.postMessage",
@@ -1405,7 +1407,7 @@ def notify_rules_unavailable_ops(sb: Any | None, warnings: list[str], *, dry_run
     import subprocess
 
     subprocess.run(
-        [sys.executable, str(post), "--channel", "ops", "--text", text, "--username", "116 メール要対応"],
+        [sys.executable, str(post), "--channel", "ops", "--text", text, "--username", "116 メール要対応", "--agent", "116"],
         cwd=str(REPO),
         check=False,
     )
@@ -1464,7 +1466,7 @@ def post_run_report(rc: int) -> None:
     try:
         subprocess.run(
             [sys.executable, str(post), "--channel", "report", "--text", run_report_text(rc, s),
-             "--username", "116 メール要対応"],
+             "--username", "116 メール要対応", "--agent", "116"],
             cwd=str(REPO),
             check=False,
             timeout=60,
@@ -1513,7 +1515,7 @@ def notify_morning_zero_line(sb: Any | None, stats: dict[str, Any], *, dry_run: 
     import subprocess
 
     subprocess.run(
-        [sys.executable, str(post), "--channel", "report", "--text", text, "--username", "116 メール要対応"],
+        [sys.executable, str(post), "--channel", "report", "--text", text, "--username", "116 メール要対応", "--agent", "116"],
         cwd=str(REPO),
         check=False,
         timeout=60,
@@ -1594,7 +1596,7 @@ def notify_all_excluded_ops(sb: Any | None, stats: dict[str, Any], *, dry_run: b
     import subprocess
 
     subprocess.run(
-        [sys.executable, str(post), "--channel", "ops", "--text", text, "--username", "116 メール要対応"],
+        [sys.executable, str(post), "--channel", "ops", "--text", text, "--username", "116 メール要対応", "--agent", "116"],
         cwd=str(REPO),
         check=False,
         timeout=60,

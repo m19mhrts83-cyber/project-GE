@@ -817,6 +817,8 @@ def post_slack(*, channel: str, text: str, dry_run: bool) -> dict[str, Any]:
         text,
         "--username",
         "516 業者開拓フォロー",
+        "--agent",
+        "516",
     ]
     r = subprocess.run(
         cmd, cwd=str(REPO), env=os.environ.copy(), capture_output=True, text=True

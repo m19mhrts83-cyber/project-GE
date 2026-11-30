@@ -420,6 +420,8 @@ def cmd_health(reg: dict[str, Any], *, notify_ops: bool) -> int:
                         text,
                         "--username",
                         "116 メール要対応",
+                        "--agent",
+                        "116",
                     ],
                     cwd=str(REPO),
                     check=False,

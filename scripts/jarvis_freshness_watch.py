@@ -215,7 +215,7 @@ def main() -> int:
         r = subprocess.run(
             [
                 sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"),
-                "--channel", "ops", "--text", build_message(newly, recovered),
+                "--channel", "ops", "--agent", "315", "--text", build_message(newly, recovered),
             ],
             cwd=REPO,
         )

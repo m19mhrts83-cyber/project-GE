@@ -132,6 +132,8 @@ def _run_inquiry_311_gate(
                     "consult",
                     "--username",
                     "311 送信前品質",
+                    "--agent",
+                    "311",
                     "--text",
                     (
                         f"【相談】311 送信前品質｜物件問合せ {'要確認' if overall.upper() == 'REVIEW' else 'NG'}\n"

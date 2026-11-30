@@ -162,6 +162,8 @@ def post_ops(text: str) -> int:
             "ops",
             "--username",
             "814/815 Dash・KURASHIFT更新",
+            "--agent",
+            "814",
             "--text",
             text,
         ],

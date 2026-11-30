@@ -156,6 +156,8 @@ def main() -> int:
                         "ops",
                         "--username",
                         "211 返信案内下書き",
+                        "--agent",
+                        "211",
                         "--text",
                         f"【ops】211 返信案内下書き・GHA朝便\n・失敗: night_triage rc={rc}\n・正本書込は中止",
                     ],

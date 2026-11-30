@@ -25,6 +25,7 @@ jobs:
 
       - name: Check AI Navi
         env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_WEBHOOK_AI_TEAM_OPS: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_OPS }}
         run: python3 scripts/kamiooya_navi_watch.py
 

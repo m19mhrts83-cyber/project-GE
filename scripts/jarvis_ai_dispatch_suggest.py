@@ -385,7 +385,7 @@ def main() -> int:
     if args.post:
         save_queue(did, res["items"])
         r = subprocess.run([sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"),
-                            "--channel", "consult", "--username", "611 配車係", "--text", text])
+                            "--channel", "consult", "--username", "611 配車係", "--agent", "611", "--text", text])
         return r.returncode
     return 0
 

@@ -348,7 +348,7 @@ def post(channel: str, text: str, dry: bool):
         print(f"--- dry-run（#{channel}）---\n{text}\n---")
         return
     r = subprocess.run(
-        [sys.executable, str(HERE / "jarvis_slack_webhook_post.py"), "--channel", channel, "--text", text, "--no-fb-footer"],
+        [sys.executable, str(HERE / "jarvis_slack_webhook_post.py"), "--channel", channel, "--agent", "000", "--text", text, "--no-fb-footer"],
         capture_output=True,
         text=True,
     )

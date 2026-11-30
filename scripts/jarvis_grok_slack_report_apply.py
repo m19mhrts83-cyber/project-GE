@@ -329,6 +329,8 @@ def post_slack(channel: str, text: str, *, dry_run: bool) -> dict[str, Any]:
         text,
         "--username",
         "Grok via Jarvis",
+        "--agent",
+        "hawk",
     ]
     try:
         r = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True, timeout=60)

@@ -209,7 +209,7 @@ def _build_text(args: argparse.Namespace, total: int) -> str:
 
 def _post_cmd(text: str) -> list[str]:
     """POST コマンド。失敗がある晩（先頭 ⚠️）だけ黄色を明示する。"""
-    cmd = [PY, str(POST), "--channel", "report", "--text", text]
+    cmd = [PY, str(POST), "--channel", "report", "--agent", AGENT_ID, "--text", text]
     if text.startswith("⚠️"):
         cmd += ["--signal", "yellow"]
     return cmd

@@ -324,7 +324,7 @@ def post_slack(text: str, *, dry_run: bool) -> dict:
     if not POST.is_file():
         return {"ok": False, "error": "jarvis_slack_webhook_post.py missing"}
     r = subprocess.run(
-        [PY, str(POST), "--channel", "report", "--text", text],
+        [PY, str(POST), "--channel", "report", "--agent", "000", "--text", text],
         cwd=str(REPO),
         capture_output=True,
         text=True,

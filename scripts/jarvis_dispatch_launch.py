@@ -243,10 +243,14 @@ def reply(ts: str, text: str, *, dry: bool) -> None:
         print(f"[dry-run] スレッド返信: {text.splitlines()[0][:80]}")
         return
     try:
-        _slack("chat.postMessage", {"channel": CONSULT_CHANNEL, "thread_ts": ts, "text": text}, post=True)
+        sys.path.insert(0, str(SCRIPTS))
+        import jarvis_slack_captain as captain  # noqa: PLC0415
+
+        _slack("chat.postMessage", {"channel": CONSULT_CHANNEL, "thread_ts": ts, "text": text,
+                                    **captain.face_fields("611")}, post=True)
     except Exception as e:  # スレッド返信できなければ #consult に配車ID付きで出す
         subprocess.run([sys.executable, str(SCRIPTS / "jarvis_slack_webhook_post.py"), "--channel", "consult",
-                        "--username", "611 配車係", "--text", text], check=False)
+                        "--username", "611 配車係", "--agent", "611", "--text", text], check=False)
         print(f"# thread reply fallback: {type(e).__name__}", file=sys.stderr)
 
 

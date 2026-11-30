@@ -1,5 +1,7 @@
 # AIエージェントチーム — Slack ハブ（読取・監視用）
 # 投稿は既存 Webhook（SLACK_WEBHOOK_AI_TEAM_*）。読取は Cursor Slack MCP 本線。
+# 名前とアイコン（室の隊長）: apps/jarvis-dashboard/data/slackCaptainFaces.json（channels の ID は下と同じにする）。
+# 手順: docs/AIエージェントチーム/67_Slack隊長の名前とアイコン_20261130.md
 
 workspace_hint: aiwsnetwork.slack.com
 

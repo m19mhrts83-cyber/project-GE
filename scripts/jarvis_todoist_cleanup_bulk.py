@@ -346,6 +346,7 @@ def reflect(*, dry: bool, now: datetime) -> int:
                 + (f"／やめる（完了扱い） {by_action['stop']}" if by_action["stop"] else "")
                 + (f"／失敗 {n['failed']}（次回また試します）" if n["failed"] else ""),
                 dry=False,
+                agent="313",
             )
     return 0
 
