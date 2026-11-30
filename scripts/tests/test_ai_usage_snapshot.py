@@ -83,6 +83,16 @@ class HistoryTests(unittest.TestCase):
         self.assertNotIn("claude.weekly", h)
 
 
+class IntervalTests(unittest.TestCase):
+    def test_pushed_recently(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "last_push.json"
+            self.assertFalse(s.pushed_recently(110, NOW, p))
+            s.save_json(p, {"pushed_at": NOW - 30 * 60})
+            self.assertTrue(s.pushed_recently(110, NOW, p))
+            self.assertFalse(s.pushed_recently(110, NOW + 90 * 60, p))
+
+
 class SetClaudeTests(unittest.TestCase):
     def test_written_file_is_read_back_with_model_window(self):
         with tempfile.TemporaryDirectory() as d:

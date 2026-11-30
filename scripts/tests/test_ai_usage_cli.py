@@ -80,6 +80,93 @@ class DisplayTests(unittest.TestCase):
 
 
 
+class LiveReadTests(unittest.TestCase):
+    CLAUDE_RESP = {"rate_limits_available": True, "rate_limits": {
+        "five_hour": {"utilization": 0, "resets_at": None},
+        "seven_day": {"utilization": 40, "resets_at": "2026-12-01T22:00:00.5+00:00"},
+        "limits": [{"kind": "weekly_scoped", "percent": 9, "resets_at": "2026-12-01T22:00:00+00:00",
+                    "scope": {"model": {"display_name": "M"}}}],
+        "spend": {"used": {"amount_minor": 1}}}}
+
+    @staticmethod
+    def _boom():
+        raise RuntimeError("だめ")
+
+    def _saved(self, d, age_min):
+        p = os.path.join(d, "claude.json")
+        with open(p, "w") as fh:
+            json.dump({"saved_at": NOW - age_min * 60, "rate_limits": {
+                "seven_day": {"used_percentage": 10, "resets_at": NOW + 999}}}, fh)
+        return p
+
+    def test_claude_parse_keeps_only_windows(self):
+        rl = c.parse_claude_usage(self.CLAUDE_RESP)
+        self.assertEqual(sorted(rl), ["five_hour", "seven_day", "seven_day_model"])
+        self.assertEqual(rl["seven_day_model"]["label"], "M")
+        self.assertIsInstance(rl["seven_day"]["resets_at"], float)
+        with self.assertRaises(RuntimeError):
+            c.parse_claude_usage({"rate_limits_available": False})
+
+    def test_claude_live_replaces_old_record(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self._saved(d, 600)
+            out = c.read_claude(NOW, p, live=lambda: c.parse_claude_usage(self.CLAUDE_RESP))
+            self.assertEqual((out["weekly"]["used_percent"], out["age_min"]), (40, 0))
+
+    def test_claude_fresh_record_is_not_refetched(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = c.read_claude(NOW, self._saved(d, 3), live=self._boom)
+            self.assertNotIn("live_error", out)
+
+    def test_claude_live_failure_keeps_old_record_and_says_why(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = c.read_claude(NOW, self._saved(d, 600), live=self._boom)
+            self.assertEqual(out["age_min"], 600)
+            text = c.render({"claude": out}, NOW)
+            self.assertIn("割り振りに使えない", text)
+            self.assertIn("直接読めなかった", text)
+            missing = c.read_claude(NOW, os.path.join(d, "none.json"), live=self._boom)
+            self.assertIn("直接も読めない", missing["error"])
+
+    def test_codex_live_and_limit(self):
+        res = {"ordinaryUsageAllowed": False, "rateLimits": {
+            "primary": {"usedPercent": 100, "resetsAt": NOW + 60},
+            "secondary": {"usedPercent": 20, "resetsAt": NOW + 999}, "rateLimitReachedType": "rate_limit_reached"}}
+        out = c.read_codex(NOW, files=[], live=lambda: c.parse_codex_live(res))
+        self.assertEqual((out["weekly"]["used_percent"], out["age_min"], out["limited"]), (20, 0, True))
+        self.assertIn("制限中", c.render({"codex": out}, NOW))
+
+    def test_codex_live_failure_falls_back_to_logs(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "a.jsonl")
+            with open(f, "w") as fh:
+                fh.write(ev("2026-11-21T01:00:00Z", "codex", {"used_percent": 42.0, "resets_at": NOW + 3600},
+                            {"used_percent": 10.0, "resets_at": NOW + 99999}) + "\n")
+            out = c.read_codex(NOW, files=[f], live=self._boom)
+            self.assertEqual(out["five_hour"]["used_percent"], 42.0)
+            self.assertIn("だめ", out["live_error"])
+        self.assertIn("直接も読めない", c.read_codex(NOW, files=[], live=self._boom)["error"])
+
+    def test_cli_env_drops_api_key(self):
+        os.environ["ANTHROPIC_API_KEY"] = "x"
+        try:
+            self.assertNotIn("ANTHROPIC_API_KEY", c._cli_env())
+        finally:
+            del os.environ["ANTHROPIC_API_KEY"]
+
+    def test_json_rpc_waits_for_matching_reply(self):
+        script = "import sys,json\nfor l in sys.stdin:\n print('noise');print(json.dumps({'id':json.loads(l)['id']}),flush=True)"
+        with tempfile.TemporaryDirectory() as d:
+            old, c.STATE_DIR = c.STATE_DIR, d
+            try:
+                r = c._json_rpc([sys.executable, "-c", script], [({"id": 7}, lambda x: x.get("id") == 7)])
+                self.assertEqual(r, [{"id": 7}])
+                with self.assertRaises(RuntimeError):
+                    c._json_rpc([sys.executable, "-c", "pass"], [({"id": 1}, lambda x: True)], timeout=5)
+            finally:
+                c.STATE_DIR = old
+
+
 class CursorTokenExpiryTest(unittest.TestCase):
     @staticmethod
     def _jwt(exp):

@@ -212,7 +212,7 @@ export default async function AiUsagePage() {
         {a?.pro_ok_below ?? 20}%未満の週が{a?.weeks_needed ?? 2}週続いたら Pro への移行を提案します。
         この線は Miss Lemon の案で、まだ確定した基準ではありません。値が
         {Math.round((a?.stale_min ?? 180) / 60)}時間より古い時は、判断を出しません。
-        Claude の値はデスクトップアプリからは自動で入らないため、古い時は 設定→使用量 の数字が正です。
+        値は Mac が起きている間、約2時間ごとに写します。古い時は Mac が寝ていたか、読み取りに失敗しています。
       </p>
     </Shell>
   );
