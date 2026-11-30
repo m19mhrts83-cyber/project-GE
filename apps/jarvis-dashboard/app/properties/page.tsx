@@ -236,15 +236,15 @@ export default async function Page() {
         })
       )}
 
-      {propertyKeys.source === "yaml_cache" ? (
+      {propertyKeys.source === "unavailable" ? (
         <p className="meta">
-          鍵番号は{" "}
+          鍵番号を{" "}
           <a href={propertyKeys.boardUrl} target="_blank" rel="noreferrer">
             Notion DB_物件情報
           </a>{" "}
-          のキャッシュ表示
+          から取得できません
           {propertyKeys.reason ? `（${propertyKeys.reason}）` : ""}
-          。Integration に DB を接続すると自動更新されます。
+          。Integration に DB を接続すると表示されます。
         </p>
       ) : (
         <p className="meta">

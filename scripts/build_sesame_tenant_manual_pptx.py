@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import copy
 import shutil
+import sys
 import urllib.request
 from pathlib import Path
 
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import jarvis_private_config as private_config  # noqa: E402
 
 BASE_DIR = Path(
     "/Users/matsunomasaharu2/Library/CloudStorage/OneDrive-個人用/215_神・大家さん倶楽部/"
@@ -497,7 +501,7 @@ def build_content_slides(prs: Presentation, tpl: dict[str, int]) -> None:
             [
                 "大家（オーナー）",
                 "松野",
-                "090-9670-7595",
+                private_config.owner_mobile(),
             ],
             [
                 "セサミサポート",
@@ -517,6 +521,7 @@ def main() -> None:
     if not TEMPLATE.exists():
         raise SystemExit(f"Template not found: {TEMPLATE}")
 
+    private_config.owner_mobile()  # 読めなければ、出力ファイルを書き換える前に止まる
     ensure_assets()
     shutil.copy2(TEMPLATE, OUT)
     prs = Presentation(str(OUT))

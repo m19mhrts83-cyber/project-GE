@@ -649,7 +649,7 @@ export default async function RealEstatePage({
         <p className="meta" style={{ marginTop: 8 }}>
           合算金利 = Σ(残高×金利) ÷ Σ残高（物件紐づけローン）。正味 =
           表面利回り − 合算金利。計算式:{" "}
-          <code>docs/KURASHIFT_loan_tracker_Discover.md</code> §B-RATE-4
+          <code>docs/KURASHIFT_loan_tracker_Discover.md</code>（非公開リポ） §B-RATE-4
         </p>
         {bRate4.length === 0 ? (
           <p className="meta" style={{ marginTop: 8 }}>

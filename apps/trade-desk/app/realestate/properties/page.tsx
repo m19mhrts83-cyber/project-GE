@@ -144,7 +144,7 @@ export default async function RealEstatePropertiesPage() {
           鍵番号: Notion「所有物件関係」（DB_物件情報）
           {propertyKeys.source === "notion"
             ? " · API 取得"
-            : ` · YAML キャッシュ${propertyKeys.reason ? `（${propertyKeys.reason}）` : ""}`}
+            : ` · 取得できません${propertyKeys.reason ? `（${propertyKeys.reason}）` : ""}`}
         </p>
         <p className="meta" style={{ marginTop: 8 }}>
           レントロール合計と月返済を並べ、家賃−返済の関係が一目で分かるようにしています。
@@ -160,7 +160,7 @@ export default async function RealEstatePropertiesPage() {
           </a>
           {propertyKeys.source === "notion"
             ? " から取得。"
-            : ` のキャッシュ表示${propertyKeys.reason ? `（${propertyKeys.reason}）` : ""}。NOTION_API_TOKEN を入れると自動更新されます。`}
+            : ` から取得できません${propertyKeys.reason ? `（${propertyKeys.reason}）` : ""}。NOTION_API_TOKEN と DB の接続を確認してください。`}
         </p>
         <table>
           <thead>
@@ -333,7 +333,7 @@ export default async function RealEstatePropertiesPage() {
             まだ投影がありません。JSON:{" "}
             <code>240_融資/loan_tracker_export/loans.json</code> →{" "}
             <code>jarvis_kurashift_loan_tracker_sync.py --apply</code>。Discover:{" "}
-            <code>docs/KURASHIFT_loan_tracker_Discover.md</code>
+            <code>docs/KURASHIFT_loan_tracker_Discover.md</code>（非公開リポ）
           </p>
         ) : (
           <table>

@@ -64,6 +64,7 @@
 | midori_caramel | 【空室対策のご相談】名古屋市緑区にアパートを所有している松野です |
 
 本文（`{会社名}`・`{area_phrase}`・Drive URL のみ差し替え。URL 欠けたらその行を省略）:
+`{owner_phone}` は `precheck.owner_phone` を差し込む。空なら番号を推測せず、送らずに松野さんへ確認する。
 
 {会社名} 御中
 
@@ -85,7 +86,7 @@
 
 松野真治
 matsuno.estate@gmail.com
-090-9670-7595
+{owner_phone}
 
 | lane | `{area_phrase}` |
 |---|---|

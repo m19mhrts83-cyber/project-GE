@@ -144,7 +144,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 - `docs/KURASHIFT_不動産賃貸経営.md` — ③設計
 - `docs/KURASHIFT_買い進めJob仕様.md` — 千三つ
 - `docs/KURASHIFT_CF正規化メモ.md` — CF定義
-- `docs/KURASHIFT_loan_tracker_Discover.md` — ローン同期ブロッカー
+- `docs/KURASHIFT_loan_tracker_Discover.md`（非公開リポ）— ローン同期ブロッカー
 - `docs/KURASHIFT_検証プラン.md` — 受け入れ記録
 - `docs/KURASHIFT_改善ロードマップ.md` — ロードマップ
 
