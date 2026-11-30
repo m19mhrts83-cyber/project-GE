@@ -4,20 +4,32 @@
 インストール: cp scripts/ai_usage_cli.py ~/.local/bin/ai-usage && chmod +x ~/.local/bin/ai-usage
 --json で機械向け出力。秘密（トークン）は出力しない。
 
+Claude と Codex は、公式 CLI の「残量を読む口」を毎回たたく（モデルは呼ばない・トークンは扱わない）:
+  - Claude: `claude -p`（stream-json）に control_request の get_usage だけを送る。発言は送らない。
+  - Codex: `codex app-server` の account/rateLimits/read。
+  どちらも実験扱いの口なので、読めない時は手元の記録（statusLine の保存・Codex のセッション記録）に戻る。
+  手元の記録は、そのエージェントを使った時にしか増えない。
+
 読めない・古い・制限中を「None%」にしない:
-  - 古い値（STALE_MIN 分超）は「古い（N時間前）・割り振りに使えない」と出す。
+  - 手元の記録が古い（STALE_MIN 分超）時は「古い（N時間前の記録）・割り振りに使えない」と理由つきで出す。
   - 使用率100%以上は「制限中（回復 ○時）」。回復時刻を過ぎた値は「回復済みのはず（値は古い）」。
 """
 import datetime
 import glob
 import json
 import os
+import queue
 import re
+import shutil
 import subprocess
 import sys
+import threading
 import time
 
 STALE_MIN = 180  # これより古い値は割り振りに使わない
+LIVE_REUSE_MIN = 10  # Claude の保存がこれより新しければ、読み直さない（呼びすぎない）
+LIVE_TIMEOUT_SEC = 25
+STATE_DIR = os.path.expanduser("~/.local/state/ai-usage")
 
 
 def fmt_reset(ts):
@@ -49,21 +61,156 @@ def window_text(label, w, now, age_min):
     return f"{label} {pct:g}%（{reset} 回復）" if reset else f"{label} {pct:g}%"
 
 
-def line_text(name, windows, now, age_min):
-    """windows = [(label, w), ...]。古ければ判断不可と明示する。"""
+RECORD_HINT = {"claude": "手元の記録は画面つきの Claude を使った時などにしか増えない",
+               "codex": "手元の記録は Codex を使った時にしか増えない"}
+
+
+def line_text(name, windows, now, age_min, live_error=None):
+    """windows = [(label, w), ...]。古ければ判断不可と明示する。live_error = 直接読めなかった理由。"""
     body = " / ".join(window_text(l, w, now, age_min) for l, w in windows)
+    why = ""
+    if live_error:
+        hint = RECORD_HINT.get(name)
+        why = f"（直接読めなかった: {live_error}" + (f"。{hint}" if hint else "") + "）"
     if age_min is not None and age_min > STALE_MIN:
-        return f"{name:7} 【古い（{fmt_age(age_min)}）・割り振りに使えない】 最後の値: {body}"
-    return f"{name:7} {body} ※{fmt_age(age_min)}の値"
+        return f"{name:7} 【古い（{fmt_age(age_min)}の記録）・割り振りに使えない】 最後の値: {body}{why}"
+    return f"{name:7} {body} ※{fmt_age(age_min)}の値{why}"
 
 
-# ---- Claude: statusLine（~/.local/bin/claude-statusline-usage-tee.sh）が保存した値 ----
-def read_claude(now, path=None):
-    p = path or os.path.expanduser("~/.local/state/ai-usage/claude.json")
+# ---- 公式 CLI との行単位 JSON のやり取り（残量の読み取りだけ）----
+def _bin(name):
+    """launchd の PATH には ~/.local/bin が無いので、そこも見る。"""
+    local = os.path.expanduser(f"~/.local/bin/{name}")
+    return local if os.path.exists(local) else (shutil.which(name) or name)
+
+
+def _cli_env():
+    """呼び出し元の ANTHROPIC_*・CLAUDE* を渡さない（本人のログインで読む。API キー課金に切り替わらないように）。"""
+    env = {k: v for k, v in os.environ.items()
+           if k == "CLAUDE_CONFIG_DIR" or not (k.startswith("ANTHROPIC_") or k.startswith("CLAUDE"))}
+    env["DISABLE_AUTOUPDATER"] = "1"
+    return env
+
+
+def _json_rpc(cmd, steps, timeout=LIVE_TIMEOUT_SEC):
+    """steps = [(送る dict, 返事を見分ける関数 | None)]。順に送り、返事を待つものは待つ。返事の list を返す。"""
+    os.makedirs(STATE_DIR, exist_ok=True)
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         text=True, cwd=STATE_DIR, env=_cli_env())
+    q = queue.Queue()
+
+    def pump():
+        for line in p.stdout:
+            q.put(line)
+        q.put(None)
+
+    reader = threading.Thread(target=pump, daemon=True)
+    reader.start()
+    deadline, replies = time.time() + timeout, []
     try:
-        d = json.load(open(p))
+        for msg, match in steps:
+            p.stdin.write(json.dumps(msg) + "\n")
+            p.stdin.flush()
+            while match:
+                try:
+                    line = q.get(timeout=max(0.01, deadline - time.time()))
+                except queue.Empty:
+                    raise RuntimeError(f"{timeout}秒で返事なし")
+                if line is None:
+                    raise RuntimeError("返事の前に CLI が終了")
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(d, dict) and match(d):
+                    replies.append(d)
+                    break
+        return replies
+    finally:
+        try:
+            p.stdin.close()
+        except OSError:
+            pass
+        try:
+            p.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+        reader.join(timeout=2)
+        if not reader.is_alive():
+            p.stdout.close()
+
+
+# ---- Claude: CLI の get_usage（読めない時は保存した値）----
+def parse_claude_usage(resp):
+    """get_usage の返事 → claude.json の rate_limits と同じ形。使わない項目（金額など）は捨てる。"""
+    if not resp.get("rate_limits_available"):
+        raise RuntimeError("このログインでは枠が返らない")
+    rl = resp.get("rate_limits") or {}
+    out = {}
+    for key in ("five_hour", "seven_day"):
+        w = rl.get(key) or {}
+        if w.get("utilization") is not None:
+            out[key] = {"used_percentage": w["utilization"], "resets_at": _parse_ts(w.get("resets_at") or "")}
+    if "seven_day" not in out:
+        raise RuntimeError("返事に週枠がない（形が変わった可能性）")
+    scoped = [x for x in rl.get("limits") or [] if isinstance(x, dict) and x.get("kind") == "weekly_scoped"]
+    for i, x in enumerate(scoped):
+        if x.get("percent") is None:
+            continue
+        label = (((x.get("scope") or {}).get("model")) or {}).get("display_name") or "モデル別"
+        out["seven_day_model" if i == 0 else f"seven_day_model_{i + 1}"] = {
+            "used_percentage": x["percent"], "label": label, "resets_at": _parse_ts(x.get("resets_at") or "")}
+    return out
+
+
+def fetch_claude_live():
+    """発言を送らず control_request だけを送るので、モデルは呼ばれない。設定・フック・MCP・会話の保存は切る。"""
+    cmd = [_bin("claude"), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+           "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--tools", ""]
+    msg = {"type": "control_request", "request_id": "usage",
+           "request": {"subtype": "get_usage", "skip_behaviors": True}}
+    r = _json_rpc(cmd, [(msg, lambda d: d.get("type") == "control_response")])[0].get("response") or {}
+    if r.get("subtype") != "success":
+        raise RuntimeError(str(r.get("error") or r.get("subtype"))[:80])
+    return parse_claude_usage(r.get("response") or {})
+
+
+def _save_claude(rate_limits, now, path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump({"saved_at": int(now), "source": "cli_get_usage", "rate_limits": rate_limits}, fh,
+                  ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def _short_error(e):
+    return f"{type(e).__name__}: {e}"[:120]
+
+
+def read_claude(now, path=None, live=None):
+    """live（fetch_claude_live）を渡すと、保存が古い時に読み直して保存する。失敗したら保存した値＋理由。"""
+    p = path or os.path.join(STATE_DIR, "claude.json")
+    saved = _read_claude_saved(now, p)
+    if live is None or ("error" not in saved and saved["age_min"] <= LIVE_REUSE_MIN):
+        return saved
+    try:
+        _save_claude(live(), now, p)
+        return _read_claude_saved(now, p)
+    except Exception as e:
+        if "error" in saved:
+            return {"error": f"{saved['error']}・直接も読めない（{_short_error(e)}）"}
+        saved["live_error"] = _short_error(e)
+        return saved
+
+
+def _read_claude_saved(now, p):
+    try:
+        with open(p, encoding="utf-8") as fh:
+            d = json.load(fh)
     except FileNotFoundError:
-        return {"error": "まだ記録なし（対話型の Claude を一度動かすと記録される）"}
+        return {"error": "まだ記録なし"}
     rl = d.get("rate_limits") or {}
 
     def g(k):
@@ -153,7 +300,54 @@ def _codex_data(files):
         yield (text.splitlines(), mtime)
 
 
-def read_codex(now, files=None):
+def parse_codex_live(result):
+    """account/rateLimits/read の返事 → read_codex と同じ形。"""
+    rl = (result.get("rateLimitsByLimitId") or {}).get("codex") or result.get("rateLimits") or {}
+
+    def g(k):
+        w = rl.get(k) or {}
+        return {"used_percent": w.get("usedPercent"), "resets_at_ts": w.get("resetsAt")}
+
+    out = {"five_hour": g("primary"), "weekly": g("secondary"), "age_min": 0}
+    if out["five_hour"]["used_percent"] is None and out["weekly"]["used_percent"] is None:
+        raise RuntimeError("返事に枠がない（形が変わった可能性）")
+    if rl.get("rateLimitReachedType") or result.get("ordinaryUsageAllowed") is False:
+        full = [w for w in (out["five_hour"], out["weekly"]) if (w["used_percent"] or 0) >= 100]
+        retry = max((w["resets_at_ts"] or 0 for w in full), default=0)
+        out["limited"] = True
+        out["limit_error"] = {"at": None, "retry": fmt_reset(retry)}
+    return out
+
+
+def fetch_codex_live():
+    """app-server に残量を聞くだけ（会話は作らない・モデルは呼ばない）。"""
+    init = {"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "ai-usage", "version": "1"}}}
+    replies = _json_rpc([_bin("codex"), "app-server"], [
+        (init, lambda d: d.get("id") == 1),
+        ({"method": "initialized"}, None),
+        ({"id": 2, "method": "account/rateLimits/read"}, lambda d: d.get("id") == 2),
+    ])
+    r = replies[-1]
+    if "result" not in r:
+        raise RuntimeError(str((r.get("error") or {}).get("message") or "返事が不正")[:80])
+    return parse_codex_live(r["result"])
+
+
+def read_codex(now, files=None, live=None):
+    """live（fetch_codex_live）を渡すとまず直接読む。失敗したらセッション記録＋理由。"""
+    if live is None:
+        return _read_codex_logs(now, files)
+    try:
+        return live()
+    except Exception as e:
+        out = _read_codex_logs(now, files)
+        if "error" in out:
+            return {"error": f"{out['error']}・直接も読めない（{_short_error(e)}）"}
+        out["live_error"] = _short_error(e)
+        return out
+
+
+def _read_codex_logs(now, files=None):
     files = files if files is not None else _codex_files(now)
     data = _codex_data(files)
     best, err = pick_codex(data, now)
@@ -211,7 +405,7 @@ def _cursor_token_expiring(tok, now=None, margin_sec=300):
 def _cursor_refresh():
     """cursor-agent がキーチェーンの refresh token でアクセストークンを更新する（2026-11 時点で約1時間で失効）。"""
     try:
-        subprocess.run(["cursor-agent", "status"], capture_output=True, text=True, timeout=45)
+        subprocess.run([_bin("cursor-agent"), "status"], capture_output=True, text=True, timeout=45)
     except Exception:
         pass
 
@@ -298,7 +492,8 @@ def render(out, now):
             lines.append(f"{name:7} 制限中（エラー記録・回復目安 {v['limit_error'].get('retry') or '不明'}）"
                          f" ※{fmt_age(v.get('age_min'))}の記録")
         else:
-            line = line_text(name, [("5時間枠", v["five_hour"]), ("週枠", v["weekly"])], now, v.get("age_min"))
+            line = line_text(name, [("5時間枠", v["five_hour"]), ("週枠", v["weekly"])], now, v.get("age_min"),
+                             v.get("live_error"))
             if v.get("limited"):
                 line += f" ／ 使用量制限エラーを記録（回復目安 {v['limit_error'].get('retry') or '不明'}）"
             lines.append(line)
@@ -308,8 +503,8 @@ def render(out, now):
 def main(argv):
     now = time.time()
     out = {}
-    out["claude"] = _safe(lambda: read_claude(now))
-    out["codex"] = _safe(lambda: read_codex(now))
+    out["claude"] = _safe(lambda: read_claude(now, live=fetch_claude_live))
+    out["codex"] = _safe(lambda: read_codex(now, live=fetch_codex_live))
     out["cursor"] = _safe(lambda: {"monthly": read_cursor(), "age_min": 0})
     out["antigravity"] = _safe(read_antigravity)
     if "--json" in argv:
