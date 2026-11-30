@@ -30,6 +30,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import jarvis_slack_captain as captain  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[1]
 STATE_PATH = REPO / ".jarvis_state" / "todoist_312_digest.json"
 PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
@@ -308,6 +311,9 @@ def _post_consult(text: str) -> int:
         method="POST",
     )
     try:
+        if captain.deliver(url, payload, "312"):
+            print("✅ #consult 投稿 OK（隊長名義）" + (" (fallback #report)" if fallback else ""))
+            return 0
         with urllib.request.urlopen(req, timeout=30) as resp:
             print(
                 f"✅ #consult 投稿 OK status={resp.status}"
@@ -521,17 +527,18 @@ def cmd_apply(args: argparse.Namespace) -> int:
                 f"- {x.get('error')}" for x in results if not x.get("ok")
             )
             try:
-                urllib.request.urlopen(
-                    urllib.request.Request(
-                        ops,
-                        data=json.dumps(
-                            {"text": msg, "username": "312 Todoist起票整理"}
-                        ).encode("utf-8"),
-                        headers={"Content-Type": "application/json"},
-                        method="POST",
-                    ),
-                    timeout=20,
-                )
+                if not captain.deliver(ops, {"text": msg}, "312"):
+                    urllib.request.urlopen(
+                        urllib.request.Request(
+                            ops,
+                            data=json.dumps(
+                                {"text": msg, "username": "312 Todoist起票整理"}
+                            ).encode("utf-8"),
+                            headers={"Content-Type": "application/json"},
+                            method="POST",
+                        ),
+                        timeout=20,
+                    )
             except Exception:
                 pass
 
