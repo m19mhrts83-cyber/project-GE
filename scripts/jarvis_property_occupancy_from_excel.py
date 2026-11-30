@@ -19,6 +19,9 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import jarvis_private_config as private_config  # noqa: E402
+
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
 OUT_PATH = REPO / ".jarvis_state" / "property_occupancy.json"
@@ -34,7 +37,7 @@ PROPERTY_META = {
     "grandole-i": {"name": "Grandole志賀本通I", "short": "I"},
     "caramel": {"name": "キャラメル", "short": "C"},
 }
-EXTRA_YAML = REPO / "config" / "property_units_extra.yaml"
+EXTRA_YAML_REL = "config/property_units_extra.yaml"  # 非公開（見本は *.example.yaml）
 
 ROOM_RE = re.compile(r"^(\d{3})号室$")
 OCCUPIED_MARKERS = ("入居中", "入居済", "入居済み")
@@ -407,13 +410,7 @@ def parse_rent_map(path: Path) -> list[dict[str, Any]]:
 
 
 def load_extra_units() -> list[dict[str, Any]]:
-    if not EXTRA_YAML.is_file():
-        return []
-    try:
-        import yaml  # type: ignore
-    except ImportError:
-        return []
-    data = yaml.safe_load(EXTRA_YAML.read_text(encoding="utf-8")) or {}
+    data = private_config.load_units_yaml(EXTRA_YAML_REL, REPO)
     out: list[dict[str, Any]] = []
     for u in data.get("units") or []:
         pid = str(u.get("property_id") or "")
@@ -741,7 +738,13 @@ def main(argv: list[str] | None = None) -> int:
 
     units = parse_rent_map(path)
     # Excel に無い補完（キャラメル等）／家賃空欄の fill_missing
-    units = merge_extra_units(units, load_extra_units())
+    try:
+        extra = load_extra_units()
+    except private_config.PrivateConfigError as e:
+        # 補完なしの結果は保存も push もしない
+        print(f"# {e}", file=sys.stderr)
+        return private_config.EXIT_CODE
+    units = merge_extra_units(units, extra)
     if args.force_all_occupied:
         units = force_all_occupied(units)
     summary = summarize(units)

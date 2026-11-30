@@ -255,7 +255,7 @@ export default async function RentStepPage() {
           </li>
           <li>
             <strong>ホームプランナー</strong> — 紙明細のため MUFG 合算＋メモ（
-            <code>config/rent_step_up.yaml</code> の <code>aggregate_memos</code>）
+            非公開リポ側の <code>config/rent_step_up.yaml</code> の <code>aggregate_memos</code>）
           </li>
         </ul>
       </section>

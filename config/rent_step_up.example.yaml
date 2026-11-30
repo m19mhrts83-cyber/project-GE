@@ -1,0 +1,31 @@
+# 書き方の見本。実値は公開しない（非公開リポ project-GE-private の config/rent_step_up.yaml）。
+# Mac では同じ相対パス config/rent_step_up.yaml に置く（ignore 済み。scripts/private_data_sync.py が行き来させる）。
+# 読み手: scripts/jarvis_rent_step_monthly_check.py / scripts/jarvis_rent_deposit_ingest.py
+# この見本は読み込み先ではない。units が空だと読み手は止まる。
+
+version: 1
+defaults:
+  delta_yen: 0
+  upcoming_days: 0
+  anniversary_mode: exact_day
+  overdue_grace_days: 0
+  follow_draft_grace_days: 0
+  deposit_follow_grace_months: 0
+  deposit_mismatch_yen: 0
+  aggregate_gap_alert_yen: 0
+  property_ids: []          # 対象の物件 id
+  rent_source_priority: []  # 想定家賃を取る順
+
+deposit_accounts: {}        # <物件 id>: {bank_id: ..., zaim_match: ..., note: ...}
+managers: {}                # <管理会社名>: {mode: ..., partner: ...}
+aggregate_memos: {}         # "<管理会社の略号>:<物件 id>:<YYYY-MM>": 合算差のメモ
+
+units: []
+# 1 号室 = 1 件。必須は property_id と room。ほかは分かるものだけ。
+#  - property_id: <物件 id>
+#    room: "<号室>"
+#    move_in: "YYYY-MM-DD"
+#    campaign_end_ym: YYYY-MM
+#    year1_rent: <円>
+#    year2_rent: <円>
+#    note: <根拠>
