@@ -17,8 +17,8 @@
 
 | id | 口座 | 月額 | 日 | 期限 |
 |---|---|---|---|---|
-| `smcc_preferred_residual_docomo_smtb` | `sbi_net_main` | 10,860 | 26 | 〜2027-07 |
-| `bmw_mini_mufg_mycar` | `mufg_atsuta` | ≈32,426（ボーナス月別） | 21 | 継続 |
+| `smcc_preferred_residual_docomo_smtb` | `sbi_net_main` | （非公開） | 26 | 〜2027-07 |
+| `bmw_mini_mufg_mycar` | `mufg_atsuta` | ≈（非公開）（ボーナス月別） | 21 | 継続 |
 
 正本: `config/known_recurring_debits.yaml`
 
