@@ -17,6 +17,7 @@ from private_data_sync import private_dir
 REPO = Path(__file__).resolve().parents[1]
 EXIT_CODE = 2
 OWNER_CONTACT_REL = "config/owner_contact.private.json"
+TRANSFER_AMOUNTS_REL = "config/kurashift_transfer_amounts.private.yaml"
 
 
 class PrivateConfigError(RuntimeError):
@@ -62,3 +63,22 @@ def owner_mobile(repo: Path = REPO) -> str:
     if not value:
         raise PrivateConfigError(f"{OWNER_CONTACT_REL} の mobile が空です")
     return value
+
+
+def transfer_amounts(rail_id: str, repo: Path = REPO) -> dict[str, int]:
+    """送金アシストの既定の金額と残す下限（円）。片方でも欠ければ止める（0 や既定値で送らない）。"""
+    path = resolve(TRANSFER_AMOUNTS_REL, repo)
+    try:
+        import yaml
+    except ImportError as e:
+        raise PrivateConfigError("PyYAML が必要です") from e
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        row = data["rails"][rail_id]
+        amount, floor = row["amount_jpy"], row["keep_floor_jpy"]
+    except (OSError, yaml.YAMLError, KeyError, TypeError) as e:
+        raise PrivateConfigError(f"{TRANSFER_AMOUNTS_REL} に {rail_id} の金額がありません") from e
+    valid = all(type(v) is int for v in (amount, floor)) and amount > 0 and floor >= 0
+    if not valid:
+        raise PrivateConfigError(f"{TRANSFER_AMOUNTS_REL} の {rail_id} の金額が不正です")
+    return {"amount_jpy": amount, "keep_floor_jpy": floor}

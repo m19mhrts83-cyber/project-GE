@@ -83,3 +83,18 @@ docs/KURASHIFT_資金移動_カード引落バッファ_検討素案_20260814.md
 
 # 携帯契約のメモ（家族の名前・契約情報。見本 *.example.yaml は公開。2026-12-01）
 config/mobile_plan_watch.yaml
+
+# 送金の金額・口座残高のメモ・銀行の実行ログ、ほかの会員の投稿を含む控え（2026-12-01）
+apps/trade-desk/config/transfer_rails.private.json
+config/kurashift_transfer_amounts.private.yaml
+config/kurashift_transfer_rails.yaml
+config/kurashift_ib_mufg_chikage.yaml
+config/salary_pay_calendar.yaml
+215_kamiooya/C1_cursor/browser_automation/run_phase1_kyoto_to_smbc.sh
+215_kamiooya/C1_cursor/browser_automation/run_phase1_sbi_main_to_smbc.sh
+215_kamiooya/C1_cursor/browser_automation/run_phase1_sbi_sub_to_smbc.sh
+215_kamiooya/C1_cursor/browser_automation/run_phase1_shiga_to_smbc.sh
+215_kamiooya/C1_cursor/browser_automation/run_phase1_tokairokin_to_smbc.sh
+215_kamiooya/C1_cursor/browser_automation/tokairokin_run_latest.log
+215_kamiooya/C1_cursor/browser_automation/tokairokin_skill_verify_run.log
+line_unofficial_poc/open_chat_routes.yaml.bak_20260721

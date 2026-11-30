@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { fmtYen } from "@/lib/format";
 import {
-  DEFAULT_TRANSFER_RAILS,
   FREE_RAILS,
   FUNDING_LADDER,
   MANUAL_EXEC_PROGRESS,
@@ -14,9 +13,9 @@ import {
   TRANSFER_PHASES,
   WHERE_LABEL,
   buildCardSettlementAssistSteps,
-  buildDefaultTransferRails,
   computeGapView,
   defaultCardSettlementRationale,
+  type TransferRail,
 } from "@/lib/cardSettlementBuffer";
 
 export default function CardSettlementBufferForm({
@@ -25,7 +24,10 @@ export default function CardSettlementBufferForm({
   liquidityTotalYen,
   initialDueDate,
   initialNeedYen,
+  defaultRails,
 }: {
+  /** 非公開データから作る既定のレール。サーバー側のページが渡す */
+  defaultRails: TransferRail[];
   smbcBalanceYen?: number | null;
   smbcAccountLabel?: string;
   liquidityTotalYen?: number | null;
@@ -110,7 +112,7 @@ export default function CardSettlementBufferForm({
             free_rails: FREE_RAILS.map((r) => r.id),
             transfer_phases: TRANSFER_PHASES.map((p) => p.id),
             scenario_examples: SCENARIO_EXAMPLES.map((s) => s.id),
-            rails: buildDefaultTransferRails(),
+            rails: defaultRails.map((r) => ({ ...r })),
             transfer_assist: "kurashift_v0",
             steps: buildCardSettlementAssistSteps({
               dueDate,
@@ -242,7 +244,10 @@ export default function CardSettlementBufferForm({
           {MANUAL_EXEC_PROGRESS.automation_status}
         </p>
         <ol style={{ marginTop: 8, paddingLeft: 18 }}>
-          {DEFAULT_TRANSFER_RAILS.map((r) => (
+          {defaultRails.length === 0 ? (
+            <li>レールの値（非公開データ）を読み込めていません。</li>
+          ) : null}
+          {defaultRails.map((r) => (
             <li key={r.id} style={{ marginBottom: 10 }}>
               <strong>
                 {r.label} · {fmtYen(r.amount_jpy)}

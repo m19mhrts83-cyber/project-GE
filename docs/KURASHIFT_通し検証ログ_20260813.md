@@ -10,7 +10,7 @@
 | **① 資産** | ✅ 煙OK | `/` `/themes` `/portfolio` `/settings` = 200 |
 | **② LP・税** | ✅ 煙OK＋目視 | `/lifeplan` `/roi` `/tax` 表示確認 |
 | **③ 不動産** | ✅ 煙OK＋目視 | A/B計/B実/C/D。キャラメル合算金利 **2.55%**、DSCR 1.33× |
-| **買い進めデータ** | ✅ | versions=7（canonical 251124） |
+| **買い進めデータ** | ✅ | versions=7（canonical （非公開）） |
 | **財務実績年次** | ✅ | txns 2016–2026 あり |
 | **案件ファネル** | ✅ | info→viewing を1件実施（`b3d4dff7-…`）。画面 **情報14 / 内見19** |
 
@@ -104,7 +104,7 @@
 | 項目 | 結果 |
 |---|---|
 | ダッシュボード本番 | ホーム最上段ピン「Olive Infinite 引落 — 支払い準備」表示。文言に支払い準備・KURASHIFT 処置誘導あり（Playwright ログイン目視） |
-| watch_status | `card_debit_watch` level=warn→attention（plan_ready 後）。`pin_top` / `show_banner` / href=`/money-ops?due=2026-08-26&need=1596308` |
+| watch_status | `card_debit_watch` level=warn→attention（plan_ready 後）。`pin_top` / `show_banner` / href=`/money-ops?due=2026-08-26&need=（非公開）` |
 | 年会費分離 | `card_annual_fee` は別タイトル「カード年会費（Olive / PP）」 |
 | KURASHIFT `/money-ops` | プレイブック・SMBC不足・自動振込なし注記あり。既存 consulting を Vpass 確定額へ更新 |
 | 方針文言 | `POLICY_LOAN_UI_NOTE`＝短期ブリッジ・常態化禁止・返済原資必須。finance-philosophy に6段型 |

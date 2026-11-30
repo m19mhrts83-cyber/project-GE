@@ -24,9 +24,9 @@ if [[ ! -f .vercel/project.json ]]; then
   echo "WARN: .vercel/project.json がありません。vercel link でルートをリンクしてください。" >&2
 fi
 
-# 借入データ（非公開）が無いまま本番に出さない
-export ROI_LOANS_REQUIRED=1
-node apps/trade-desk/scripts/gen-roi-loans.mjs
+# 非公開データ（借入・送金レール）が無いまま本番に出さない
+export PRIVATE_DATA_REQUIRED=1
+node apps/trade-desk/scripts/gen-private-data.mjs
 
 npx --yes vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
 npx --yes vercel build --prod --token "$VERCEL_TOKEN"

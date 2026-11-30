@@ -3,6 +3,7 @@ import MoneyOpStatusActions from "@/components/MoneyOpStatusActions";
 import MoneyOpRailsPanel from "@/components/MoneyOpRailsPanel";
 import NewMoneyOpForm from "@/components/NewMoneyOpForm";
 import CardSettlementBufferForm from "@/components/CardSettlementBufferForm";
+import { buildDefaultTransferRails } from "@/lib/transferRails.server";
 import { createClient } from "@/lib/supabase/server";
 import { fmtYen } from "@/lib/format";
 import {
@@ -150,6 +151,7 @@ export default async function MoneyOpsPage({
         liquidityTotalYen={hasLiquidity ? liquidityTotal : null}
         initialDueDate={prefillDue || null}
         initialNeedYen={prefillNeed}
+        defaultRails={buildDefaultTransferRails()}
       />
 
       <NewMoneyOpForm />

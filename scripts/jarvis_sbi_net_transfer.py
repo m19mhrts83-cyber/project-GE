@@ -33,6 +33,7 @@ from playwright.sync_api import Page, sync_playwright
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
+import jarvis_private_config as private_config  # noqa: E402
 
 from car_loan.chrome_cdp import cdp_ready, start_cdp_chrome  # noqa: E402
 from car_loan.env_state import load_env  # noqa: E402
@@ -53,24 +54,21 @@ LOGIN_URL = "https://www.netbk.co.jp/contents/pages/wpl020601/i020601CT/DI020601
 COTRA_LIMIT = 100_000
 DEST_BANK = "0009"
 
+# 金額と残す下限は公開リポに書かない（config/kurashift_transfer_amounts.private.yaml）。
+# main() で読み込み、読めなければブラウザを開く前に止まる。
 RAILS: dict[str, dict[str, Any]] = {
     "sbi_main_smbc": {
-        # 8/20給与確認後寄せ（PayPayカード（非公開）＋バッファ（非公開）を本に残す）
-        "amount_jpy": 0
-        "keep_floor_jpy": 0
         "from_account_id": "sbi_net_main",
         "label": "第一生命NEOBANK本（普通）→SMBC刈谷",
         "account_hint_env": "SBI_NET_MAIN_ACCOUNT",
     },
     "sbi_sub_smbc": {
-        "amount_jpy": 0
-        "keep_floor_jpy": 0
         "from_account_id": "sbi_net_sub",
         "label": "第一生命NEOBANK副→SMBC刈谷",
         "account_hint_env": "SBI_NET_SUB_ACCOUNT",
         "note": (
             "副がハイブリッドの場合、他行送金前に普通へ戻してから送ることがある。"
-            " 8/20計画では原則「副→本の内部振替」を先に行い、本からSMBCへ送る"
+            " 計画では原則「副→本の内部振替」を先に行い、本からSMBCへ送る"
         ),
     },
 }
@@ -961,6 +959,11 @@ def main() -> int:
     args = p.parse_args()
     if not (args.preview or args.go or args.resume):
         p.error("--preview / --go / --resume のいずれかが必要です")
+    try:
+        RAILS[args.rail].update(private_config.transfer_amounts(args.rail))
+    except private_config.PrivateConfigError as e:
+        print(f"# {e}", file=sys.stderr)
+        return private_config.EXIT_CODE
     meta = RAILS[args.rail]
     amount = int(args.amount if args.amount is not None else meta["amount_jpy"])
     hold = not args.no_hold

@@ -82,11 +82,11 @@ Phase1 目安（2026-08 Infinite）:
 {
   "id": "tokairokin_smbc",
   "label": "東海労金→SMBC刈谷",
-  "amount_jpy": 232000,
+  "amount_jpy": （非公開）,
   "from_account_id": "tokairokin",
   "to_account_id": "smbc_kariya",
   "otp_channel": "app_onetime_pw",
-  "keep_floor_jpy": 121000,
+  "keep_floor_jpy": （非公開）,
   "status": "pending",
   "idempotency_key": null,
   "evidence": null,

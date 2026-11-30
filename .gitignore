@@ -273,3 +273,21 @@ config/mobile_plan_watch.yaml
 
 # 上の借入データから作る生成物（コミットしない）
 apps/trade-desk/lib/roiLoans.generated.ts
+
+# 送金の金額・口座残高のメモ・銀行の実行ログ、ほかの会員の投稿を含む控え（2026-12-01）
+apps/trade-desk/config/transfer_rails.private.json
+config/kurashift_transfer_amounts.private.yaml
+config/kurashift_transfer_rails.yaml
+config/kurashift_ib_mufg_chikage.yaml
+config/salary_pay_calendar.yaml
+215_kamiooya/C1_cursor/browser_automation/run_phase1_kyoto_to_smbc.sh
+215_kamiooya/C1_cursor/browser_automation/run_phase1_sbi_main_to_smbc.sh
+215_kamiooya/C1_cursor/browser_automation/run_phase1_sbi_sub_to_smbc.sh
+215_kamiooya/C1_cursor/browser_automation/run_phase1_shiga_to_smbc.sh
+215_kamiooya/C1_cursor/browser_automation/run_phase1_tokairokin_to_smbc.sh
+215_kamiooya/C1_cursor/browser_automation/tokairokin_run_latest.log
+215_kamiooya/C1_cursor/browser_automation/tokairokin_skill_verify_run.log
+line_unofficial_poc/open_chat_routes.yaml*
+
+# 非公開データから作る生成物（コミットしない）
+apps/trade-desk/lib/transferRails.generated.ts

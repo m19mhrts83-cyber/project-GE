@@ -136,103 +136,7 @@ export const RAIL_STATUS_LABEL: Record<TransferRailStatus, string> = {
  * - BMW=MUFG熱田 → SBI keep にマイカー月額を足さない
  * - 解約済 Preferred 残債 （非公開） → ドコモSMTB（sbi_net_main）の keep に必ず残す（〜2027-07）
  */
-/** Phase1 既定（config/kurashift_transfer_rails.yaml と同期） */
-export const DEFAULT_TRANSFER_RAILS: TransferRail[] = [
-  {
-    id: "sbi_main_smbc",
-    label: "第一生命NEOBANK本（普通）→SMBC刈谷",
-    amount_jpy: 0
-    from_account_id: "sbi_net_main",
-    to_account_id: "smbc_kariya",
-    otp_channel: "gmail_api",
-    keep_floor_jpy: 0
-    status: "pending",
-    order: 10,
-    free_rail: true,
-    where: "either",
-    keep_note: "",
-    manual_iphone:
-      "",
-  },
-  {
-    id: "sbi_sub_smbc",
-    label: "第一生命NEOBANK副→SMBC刈谷",
-    amount_jpy: 0
-    from_account_id: "sbi_net_sub",
-    to_account_id: "smbc_kariya",
-    otp_channel: "gmail_api",
-    keep_floor_jpy: 0
-    status: "pending",
-    order: 20,
-    free_rail: true,
-    where: "either",
-    keep_note: "",
-    manual_iphone:
-      "",
-  },
-  {
-    id: "tokairokin_smbc",
-    label: "東海労金→SMBC刈谷",
-    amount_jpy: 0
-    from_account_id: "tokairokin",
-    to_account_id: "smbc_kariya",
-    otp_channel: "app_onetime_pw",
-    keep_floor_jpy: 0
-    status: "pending",
-    order: 30,
-    free_rail: false,
-    where: "mac_ib",
-    keep_note: "",
-    manual_iphone:
-      "",
-  },
-  {
-    id: "mufg_airwallet",
-    label: "MUFG豊明（千景）→IB→SMBC刈谷",
-    amount_jpy: 0
-    from_account_id: "mufg_toyoake",
-    to_account_id: "smbc_kariya",
-    otp_channel: "app_onetime_pw",
-    keep_floor_jpy: 0
-    status: "pending",
-    order: 40,
-    free_rail: false,
-    where: "mac_ib",
-    keep_note: "",
-    manual_iphone:
-      "千景名義口座。エアウォレットは真治AWに紐づけ不可。IBで290,000＋手数料",
-  },
-  {
-    id: "shiga_smbc",
-    label: "滋賀銀行→SMBC刈谷",
-    amount_jpy: 0
-    from_account_id: "shiga",
-    to_account_id: "smbc_kariya",
-    otp_channel: "app_onetime_pw",
-    keep_floor_jpy: 0
-    status: "done",
-    order: 50,
-    where: "iphone_app",
-    keep_note: "",
-    manual_iphone:
-      "エアウォレットで出金（≤10万即時）。IB はフォールバック（時間外 BEQB0003）",
-  },
-  {
-    id: "kyoto_smbc",
-    label: "京都銀行刈谷→SMBC刈谷",
-    amount_jpy: 0
-    from_account_id: "kyoto_kariya",
-    to_account_id: "smbc_kariya",
-    otp_channel: "app_onetime_pw",
-    keep_floor_jpy: 0
-    status: "done",
-    order: 60,
-    where: "iphone_app",
-    keep_note: "",
-    manual_iphone:
-      "エアウォレットで出金（≤10万即時）。IB はフォールバック",
-  },
-];
+/** レールの既定値（金額・残す下限・口座のメモ）は公開リポに書かない。サーバー側の lib/transferRails.server.ts */
 
 /** iPhone 手動チェック用の進捗メタ（画面表示） */
 export const MANUAL_EXEC_PROGRESS = {
@@ -254,10 +158,6 @@ export const WHERE_LABEL: Record<NonNullable<TransferRail["where"]>, string> = {
 };
 export const TRANSFER_ASSIST_DOC =
   "docs/KURASHIFT_送金アシスト_実務者設計_20260814.md";
-
-export function buildDefaultTransferRails(): TransferRail[] {
-  return DEFAULT_TRANSFER_RAILS.map((r) => ({ ...r }));
-}
 
 /** Olive Infinite 引落の現金置き場（流動性マスタ正本） */
 export const SMBC_SETTLEMENT_ACCOUNT_ID = "smbc_kariya";
