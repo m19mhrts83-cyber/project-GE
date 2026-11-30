@@ -112,12 +112,14 @@ ROWS_JS = r"""
     const calc = g(r, 'calc') ? g(r, 'calc').querySelector('i') : null;
     const edit = g(r, 'edit') ? g(r, 'edit').querySelector('i') : null;
     const acct = g(r, 'fromAccount') ? g(r, 'fromAccount').querySelector('img') : null;
+    const toAcct = g(r, 'toAccount') ? g(r, 'toAccount').querySelector('img') : null;
     return {
       index: i,
       price: t(g(r, 'price')),
       calc: t(calc),
       calc_title: calc ? (calc.getAttribute('title') || '') : '',
       acct: acct ? (acct.getAttribute('alt') || '') : '',
+      to_acct: toAcct ? (toAcct.getAttribute('alt') || '') : '',
       place: t(g(r, 'place')),
       name: t(g(r, 'name')),
       comment: t(g(r, 'comment')),
@@ -166,6 +168,14 @@ def _goto_day(page: Page, day: str) -> None:
 
 def read_rows(page: Page) -> list[dict[str, Any]]:
     return page.evaluate(ROWS_JS)
+
+
+def search_form_present(page: Page) -> bool:
+    """履歴ページ自体は開けている（行が0件の日と、読み込み失敗を分ける）。"""
+    try:
+        return page.locator("[class*='MoneySearchForm-module__moneySearchForm']").count() > 0
+    except Exception:
+        return False
 
 
 def _narrow_by_form(page: Page, amount: int, agg_value: str | None) -> None:
@@ -240,7 +250,8 @@ def locate_target(page: Page, action: dict[str, Any]) -> tuple[dict[str, Any] | 
         rows,
         amount=amount,
         pay=str(action.get("pay") or ""),
-        shop=str(action.get("shop") or ""),
+        # row_shop があれば画面の行特定はそちら（空＝店で絞らない）。shop は表示用のことがある
+        shop=str(action.get("row_shop", action.get("shop")) or ""),
         expect_calc=expect_calc,
         described=action.get("described"),
         group_size=action.get("group_size", 1),
@@ -473,7 +484,7 @@ def apply_one_ex(page: Page, action: dict[str, Any], *, shot_prefix: str) -> dic
 
 
 def apply_one(page: Page, action: dict[str, Any], *, shot_prefix: str) -> tuple[bool, str]:
-    """互換 API（zaim_money_create などが使用）。"""
+    """互換 API（(ok, message) だけが要る呼び出し用）。"""
     r = apply_one_ex(page, action, shot_prefix=shot_prefix)
     return bool(r["ok"]), str(r["message"])
 
