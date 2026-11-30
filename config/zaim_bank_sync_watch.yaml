@@ -46,6 +46,9 @@ zaim_home_url: "https://zaim.net/"
 # match: CSV の 支払元 / 入金先 に部分一致（先に長い match を置く）
 # online_match: Zaim 画面の口座名・サービス名に合わせる名前（省略時は match。★と空白は無視）
 #   見つからない口座は「更新日時は確かめられなかった」と表示して従来の CSV 判定に戻る
+#   CSV に取引行が無くても画面の一覧にあれば、更新日時で判定する（無ければ従来どおり「未検出」）
+#   公開できない名前は .jarvis_state/zaim_bank_sync_watch.private.json に置く（YAML より優先）
+#   見本: .jarvis_state/zaim_bank_sync_watch.private.example.json
 # env_hint: .env.jarvis_private の変数名（値は出さない）。手動 OTP 時に Jarvis が読む
 # unlinkable: true → 事情で連携できない想定。注意事項に「連携不可（既知）」として出すが stale 警告にはしない
 # automation: off → stale 自動更新の対象外（検知・通知はする）
