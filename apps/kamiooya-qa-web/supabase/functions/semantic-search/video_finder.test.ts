@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {handleSemanticSearch,videoFinderKeywords,rankVideoMatches,videoFinderHeader,fixLoanMishearing} from './handler.ts';
+import {handleSemanticSearch,videoFinderKeywords,rankVideoMatches,videoFinderHeader,fixLoanMishearing,rankTalkMatches,finderSpellings,videoFinderTalkLimit} from './handler.ts';
 
 Deno.test('video finder picks the topic word from "find a lesson video" questions only',()=>{
  assert.deepEqual(videoFinderKeywords('公庫について解説している講座の動画を探して'),['公庫']);
@@ -74,4 +74,29 @@ Deno.test('a "find the 公庫 lesson video" question lists title matches first a
   assert.equal(off.answer,'公庫の基本を知るでは制度の全体を話しています（セミナー1）');
   assert.ok(!prompts[1].includes('[講座一覧]'));assert.equal(events[1].meta.video_finder,undefined);
  }finally{globalThis.fetch=originalFetch;keys.forEach((k,i)=>saved[i]===undefined?Deno.env.delete(k):Deno.env.set(k,saved[i]!));}
+});
+
+Deno.test('11/30 talk matches also count common mishearings, below title matches',()=>{
+ assert.deepEqual(finderSpellings(['公庫','修繕']),['公庫','高校','修繕']);
+ assert.equal(videoFinderTalkLimit(0),5);
+ assert.equal(videoFinderTalkLimit(6),2);
+ assert.equal(videoFinderTalkLimit(8),0);
+ const sources=[
+  {id:1,title:'【基礎】融資の流れ',meta_json:{course:'神大家1.基礎',lesson_url:'https://westudy.co.jp/lesson/a'}},
+  {id:2,title:'【応用】学区と物件',meta_json:{course:'神大家2.応用'}},
+  {id:3,title:'【応用】日本政策金融の話',meta_json:{course:'神大家2.応用'}},
+  {id:9,title:'タイトル一致済み',meta_json:{}},
+ ];
+ const chunks=[
+  {source_id:1,content:'高校の融資は審査が早い。高校の金利'},
+  {source_id:2,content:'近くに高校があって高校生が多い学区'},
+  {source_id:3,content:'公庫で融資を受けた'},
+  {source_id:9,content:'公庫'},
+ ];
+ const t=rankTalkMatches(chunks,sources,['公庫'],new Set([9]));
+ assert.deepEqual(t.map(m=>m.id),[1,3]);
+ const h=videoFinderHeader([],['公庫'],t);
+ assert.ok(h.startsWith('**話の中で「公庫」が出てくる講座動画**'));
+ assert.ok(h.includes('1. [【基礎】融資の流れ](https://westudy.co.jp/lesson/a)（神大家1.基礎）'));
+ assert.equal(videoFinderHeader([],['公庫'],[]),'');
 });
