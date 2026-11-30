@@ -71,6 +71,7 @@ main() {
     echo "$(date '+%F %T') FAIL #${fails} (main ${head}) ${why}" >>"$LOG"
     printf '{"last_success_date": "%s", "consecutive_failures": %d}\n' "$last_ok" "$fails" >"$STATE"
     if (( fails == 2 )); then
+      # --agent は付けない（WT が古いままだと知らせが落ちる。無指定は 000 の名前）
       emulate -R sh -c "set -a; . '${MAIN_REPO}/.env.jarvis_private'; set +a" 2>/dev/null || true
       "$PY" "${WT}/scripts/jarvis_slack_webhook_post.py" --channel ops --text \
 "【ops】神大家 名簿の自動取り込みが2回続けて失敗

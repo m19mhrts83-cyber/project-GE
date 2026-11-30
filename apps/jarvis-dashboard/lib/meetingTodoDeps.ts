@@ -2,12 +2,12 @@ import { createServiceClient } from "@/lib/supabase/admin";
 import { createTodoistTask } from "@/lib/todoistTasks";
 import { logOwnerDecision } from "@/lib/ownerDecisionLog";
 import { MEETING_TODO_PREFIX, type MeetingDeps } from "@/lib/meetingTodoAction";
+import { sendSlackAsCaptain } from "@/lib/slackCaptain";
 
 async function notify(kind: "REPORT" | "OPS", text: string) {
   const url = process.env[`SLACK_WEBHOOK_AI_TEAM_${kind}`];
   if (!url) throw new Error("Slack notification not configured");
-  const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text})});
-  if (!r.ok) throw new Error("Slack notification failed");
+  if (!(await sendSlackAsCaptain(url,text,"312"))) throw new Error("Slack notification failed");
 }
 export function meetingTodoDeps(source: string): MeetingDeps {
   const sb=createServiceClient();

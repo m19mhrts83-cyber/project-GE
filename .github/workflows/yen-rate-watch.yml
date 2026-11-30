@@ -28,6 +28,7 @@ jobs:
 
       - name: Fetch chart and report
         env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_WEBHOOK_AI_TEAM_REPORT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_REPORT }}
           SLACK_WEBHOOK_AI_TEAM_OPS: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_OPS }}
           TAVILY_API_KEY: ${{ contains(vars.METERED_AI_ALLOW, 'tavily') && secrets.TAVILY_API_KEY || '' }} # 従量課金は METERED_AI_ALLOW（2026-11-20）

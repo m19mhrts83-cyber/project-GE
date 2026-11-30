@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # GHA ジョブの最後に呼ぶ（if: always()）。復旧窓口・機械の予備の目印。
 #   成功: sync_meta に job_ok:<job> = {"at":..., "source":"gha", "run":...} を書く（heartbeat）
-#   窓口からの再実行（RECOVERY_ACTOR あり）: 結果を #ai-hub に1行（Webhook）
+#   窓口からの再実行（RECOVERY_ACTOR あり）: 結果を #ai-hub に1行（共通送信）
 # 失敗しても本体の結果は変えない（常に exit 0）。秘密の値は出さない。
 # 使い方: scripts/jarvis_job_finish.sh <job_id> <job.status>
 set -uo pipefail
@@ -31,9 +31,9 @@ if [[ -n "${RECOVERY_ACTOR:-}" && -n "${SLACK_WEBHOOK_AI_TEAM_HUB:-}" ]]; then
     *) MARK="⚠️ ${STATUS}" ;;
   esac
   JST="$(TZ=Asia/Tokyo date +%m/%d\ %H:%M)"
-  TEXT="🔧 再実行の結果｜${JOB}｜${RECOVERY_ACTOR}｜${JST} ${MARK}\n${RUN_URL}"
-  curl -sS -o /dev/null -w "slack hub http=%{http_code}\n" -X POST "$SLACK_WEBHOOK_AI_TEAM_HUB" \
-    -H "Content-Type: application/json" \
-    -d "$(printf '{"text":"%s","username":"Jarvis 復旧窓口"}' "$TEXT")" || echo "::warning::slack post failed"
+  TEXT="🔧 再実行の結果｜${JOB}｜${RECOVERY_ACTOR}｜${JST} ${MARK}"$'\n'"${RUN_URL}"
+  # 共通送信（000 シャア大佐の名前。権限が無ければ今の Webhook で出す）
+  python3 "$(dirname "$0")/jarvis_slack_webhook_post.py" --channel hub --agent 000 --signal off --no-fb-footer \
+    --username "Jarvis 復旧窓口" --text "$TEXT" || echo "::warning::slack post failed"
 fi
 exit 0

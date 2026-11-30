@@ -86,7 +86,7 @@ def notify_ops(text: str) -> bool:
     try:
         r = subprocess.run(
             [str(py if py.is_file() else sys.executable), str(SLACK_POST),
-             "--channel", "ops", "--text", text, "--username", "Grok部長メール取込"],
+             "--channel", "ops", "--text", text, "--username", "Grok部長メール取込", "--agent", "000"],
             cwd=str(REPO), env=os.environ.copy(), capture_output=True, text=True, timeout=60,
         )
         return r.returncode == 0

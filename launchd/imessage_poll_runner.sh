@@ -55,7 +55,7 @@ fi
 fails=${fails:-0}; notified=${notified:-0}
 
 post() {
-  "$PY" "${REPO_DIR}/scripts/jarvis_slack_webhook_post.py" --channel ops --signal off --no-fb-footer --text "$1" >/dev/null 2>&1 || true
+  "$PY" "${REPO_DIR}/scripts/jarvis_slack_webhook_post.py" --channel ops --agent 000 --signal off --no-fb-footer --text "$1" >/dev/null 2>&1 || true
 }
 
 if (( ok )); then

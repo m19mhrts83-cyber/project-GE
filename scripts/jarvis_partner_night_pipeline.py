@@ -223,7 +223,7 @@ def _ops_notice(
         return
     script = REPO / "scripts" / "jarvis_slack_webhook_post.py"
     code, _ = _run_capture(
-        [PY, str(script), "--channel", "ops", "--text", text, "--signal", "off", "--no-fb-footer"]
+        [PY, str(script), "--channel", "ops", "--agent", "111", "--text", text, "--signal", "off", "--no-fb-footer"]
     )
     if code != 0:
         print(f"⚠️ #ops 投稿失敗 exit={code}", file=sys.stderr)

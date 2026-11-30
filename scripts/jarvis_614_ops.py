@@ -126,7 +126,7 @@ def _default_poster(text: str) -> int:
     env["JARVIS_614_OPS_ACTIVE"] = "1"
     try:
         return subprocess.run(
-            [sys.executable, str(POST), "--channel", "ops", "--text", text],
+            [sys.executable, str(POST), "--channel", "ops", "--agent", "614", "--text", text],
             cwd=str(REPO), env=env, check=False, timeout=25,
         ).returncode
     except (OSError, subprocess.SubprocessError):

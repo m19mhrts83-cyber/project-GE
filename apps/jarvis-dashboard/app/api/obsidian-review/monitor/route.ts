@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { bearerMatches } from "@/lib/obsidianReviewAgent";
 import { stuckPendingAlert } from "@/lib/obsidianReviewInbox";
+import { sendSlackAsCaptain } from "@/lib/slackCaptain";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -85,20 +86,9 @@ export async function POST(request: NextRequest) {
   const message = observedState === "offline"
     ? `【障害】814 Obsidian日次連携\nMacのVaultポーラーから5分以上応答がありません。最後の応答: ${jst(state.last_poll_at)}（JST）。Mac／ネットワーク／LaunchAgentを確認してください。`
     : `【復旧】814 Obsidian日次連携\nMacのVaultポーラーが応答を再開しました。最終応答: ${jst(state.last_poll_at)}（JST）。`;
-  let slackResponse: Response;
-  try {
-    slackResponse = await fetch(webhook, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: message }),
-      cache: "no-store",
-    });
-  } catch {
-    console.error("obsidian_review_monitor_slack_post_failed", "network_error");
-    return NextResponse.json({ ok: false, error: "notification_failed" }, { status: 503 });
-  }
-  if (!slackResponse.ok) {
-    console.error("obsidian_review_monitor_slack_post_failed", `http_${slackResponse.status}`);
+  // 814（800 室は隊長がいないので 000 シャア大佐の名前になる）
+  if (!(await sendSlackAsCaptain(webhook, message, "814"))) {
+    console.error("obsidian_review_monitor_slack_post_failed");
     return NextResponse.json({ ok: false, error: "notification_failed" }, { status: 503 });
   }
 
@@ -130,19 +120,8 @@ async function reportStuckPending(supabase: NonNullable<ReturnType<typeof create
     const webhook = (process.env.SLACK_WEBHOOK_AI_TEAM_OPS || "").trim();
     if (!webhook) return;
     const text = `【要確認】814 Obsidian日次連携\nMacに保存されていないレビュー ${alert.count}件（2時間超）。最古の受付: ${jst(alert.oldest)}（JST）。`;
-    try {
-      const res = await fetch(webhook, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-        cache: "no-store",
-      });
-      if (!res.ok) {
-        console.error("obsidian_review_stuck_slack_failed", `http_${res.status}`);
-        return;
-      }
-    } catch {
-      console.error("obsidian_review_stuck_slack_failed", "network_error");
+    if (!(await sendSlackAsCaptain(webhook, text, "814"))) {
+      console.error("obsidian_review_stuck_slack_failed");
       return;
     }
   }

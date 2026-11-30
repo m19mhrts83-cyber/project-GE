@@ -226,7 +226,7 @@ def main() -> int:
     print(msg)
     changed = totals["videos"] or notta.get("replaced") or notta.get("new") or notta.get("hold") or any(not s["ok"] for s in steps)
     if args.post and changed:
-        subprocess.run([py, REPO / "scripts/jarvis_slack_webhook_post.py", "--channel", "ops", "--text", msg], cwd=REPO)
+        subprocess.run([py, REPO / "scripts/jarvis_slack_webhook_post.py", "--channel", "ops", "--agent", "000", "--text", msg], cwd=REPO)
     return 1 if any(not s["ok"] for s in steps) else 0
 
 

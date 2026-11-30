@@ -643,6 +643,8 @@ def slack(channel: str, text: str) -> None:
                 channel,
                 "--username",
                 "FRIDAY 715 家族会議週次係",
+                "--agent",
+                "715",
                 "--text",
                 text,
             ],

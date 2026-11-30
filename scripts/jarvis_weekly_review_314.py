@@ -562,7 +562,7 @@ def main() -> int:
         ok = post_slack(
             [
                 sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"),
-                "--channel", ch, "--username", "314 業務品質監査",
+                "--channel", ch, "--username", "314 業務品質監査", "--agent", "314",
                 "--signal", slack_signal(facts), "--text", slack_text(facts),
             ]
         )

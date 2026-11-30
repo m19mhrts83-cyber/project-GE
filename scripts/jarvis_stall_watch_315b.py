@@ -483,7 +483,7 @@ def push_dashboard(payload: dict[str, Any]) -> tuple[bool, str]:
 
 def post_ops(text: str) -> tuple[bool, str]:
     r = subprocess.run(
-        [sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"), "--channel", "ops", "--text", text],
+        [sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"), "--channel", "ops", "--agent", "315", "--text", text],
         cwd=REPO,
         capture_output=True,
         text=True,

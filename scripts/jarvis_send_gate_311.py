@@ -728,6 +728,8 @@ def _post_slack(channel: str, text: str) -> int:
         channel,
         "--username",
         "311 送信前品質",
+        "--agent",
+        "311",
         "--text",
         text,
     ]

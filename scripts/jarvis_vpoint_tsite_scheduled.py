@@ -141,7 +141,7 @@ def post_ops(text: str) -> bool:
     """#ops に1回。失敗しても本体は止めない。"""
     try:
         r = subprocess.run(
-            [sys.executable, str(SLACK_POST), "--channel", "ops", "--text", text],
+            [sys.executable, str(SLACK_POST), "--channel", "ops", "--agent", "614", "--text", text],
             cwd=str(REPO),
             timeout=60,
             capture_output=True,

@@ -98,6 +98,19 @@ class Alert(unittest.TestCase):
         self.assertIsNone(r["morning"])
         self.assertTrue(r["duplicate"])
 
+    def test_captain_faced_posts_are_judged_by_text(self):
+        """隊長の名前で出ると username・user・bot_id が変わる。Webhook の時と同じ判定にする。"""
+        app = {"bot_id": "B0C83CKLHV3", "subtype": "bot_message"}
+        grok_report = msg("【Grok定型報告】朝確認の台帳を更新", username="Grok・ホーク", **app)
+        self.assertIsNone(w.judge([grok_report], [], "9:00")["morning"])
+        for extra in ({}, {"user": "U0C7TA8TA5D"}):
+            stand_in = msg("【Grok・ホーク】朝確認\n■ 天気", username="Grok・ホーク", **app, **extra)
+            self.assertEqual(w.judge([stand_in], [], "9:00")["morning"][1], "ホーク")
+            first = w.judge([], [], "9:00")["alert"]
+            r = w.judge([msg(first, h=9, m=0, username="シャア大佐", **app, **extra)], [], "9:05")
+            self.assertIsNone(r["morning"])
+            self.assertTrue(r["duplicate"])
+
     def test_bucho(self):
         app = msg("本日分 11/30", "U0APP", h=7, bot_id="B2", bot_profile={"name": "Grok・不動産部長"})
         hawk = msg("朝確認", HAWK)

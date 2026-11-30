@@ -212,16 +212,14 @@ export function jstLabel(d: Date): string {
   }).format(d);
 }
 
-/** #ai-hub に1行（Webhook）。失敗しても本処理は止めない。 */
+/** #ai-hub に1行（000 シャア大佐の名前。権限が無ければ今の Webhook）。失敗しても本処理は止めない。 */
 export async function postHub(text: string): Promise<void> {
   const url = (process.env.SLACK_WEBHOOK_AI_TEAM_HUB || "").trim();
   if (!url) return;
   try {
-    await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, username: "Jarvis 復旧窓口" }),
-    });
+    // 使う時だけ読み込む（このファイルを単体で読むテストがあるため）
+    const { sendSlackAsCaptain } = await import("./slackCaptain");
+    await sendSlackAsCaptain(url, text, "000");
   } catch {
     /* noop */
   }

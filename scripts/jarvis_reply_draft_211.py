@@ -315,6 +315,8 @@ def _slack(channel: str, lines: list[str]) -> int:
         channel,
         "--username",
         "211 返信案内下書き",
+        "--agent",
+        "211",
         "--text",
         text,
     ]

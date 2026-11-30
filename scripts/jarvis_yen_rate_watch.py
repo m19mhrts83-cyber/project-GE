@@ -682,7 +682,7 @@ def _slack_post(text: str, *, channel: str = "report") -> int:
         return 1
     env = os.environ.copy()
     proc = subprocess.run(
-        [sys.executable, str(POST), "--channel", channel, "--text", text],
+        [sys.executable, str(POST), "--channel", channel, "--agent", AGENT_ID, "--text", text],
         cwd=str(REPO),
         env=env,
     )
