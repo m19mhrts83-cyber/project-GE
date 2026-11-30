@@ -8,7 +8,7 @@
 
 - **「振込先（銀行・支店・口座番号）・振込金額を教えてください」** と聞く。
 - ユーザーが回答したら、その内容を把握する。
-- 銀行コード・支店コードが必要な場合（例: 三菱UFJ 熱田支店 → 銀行0005、支店405）は調べて補完する。
+- 銀行コード・支店コードが必要な場合（銀行名・支店名から調べる）は調べて補完する。
 
 ---
 
@@ -28,15 +28,15 @@
 - **振込内容を指定して実行**（フォーム自動入力）:
   - `.env` に `TOKAIROKIN_DEFAULT_BANK_CODE` 等の既定振込先があれば、**金額だけ**指定して実行できる:
     ```
-    .venv/bin/python fetch_after_login.py tokairokin --amount 240000
+    .venv/bin/python fetch_after_login.py tokairokin --amount <金額>
     ```
   - 金融機関名・支店名で入力する場合（東海労金の検索画面向け）:
     ```
-    .venv/bin/python fetch_after_login.py tokairokin --bank-name "三菱UFJ銀行" --branch-name "熱田支店" --account 0526519 --amount 10000
+    .venv/bin/python fetch_after_login.py tokairokin --bank-name "<銀行名>" --branch-name "<支店名>" --account <口座番号> --amount <金額>
     ```
   - 銀行コード・支店コードで入力する場合:
     ```
-    .venv/bin/python fetch_after_login.py tokairokin --bank 0005 --branch 405 --account 0526519 --amount 10000
+    .venv/bin/python fetch_after_login.py tokairokin --bank <銀行コード> --branch <支店コード> --account <口座番号> --amount <金額>
     ```
 - 振込パラメータなしの場合は `python fetch_after_login.py tokairokin` のみ。
 - 無操作でセッション中断される場合・セレクタ検証のみのとき: `--inspect-transfer-screen`（振込URL表示直後に Enter 待ち）。待機中は `session_keepalive_*` で軽いページ操作を挟む。

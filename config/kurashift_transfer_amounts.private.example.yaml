@@ -1,0 +1,4 @@
+# 見本。実値は非公開リポの config/kurashift_transfer_amounts.private.yaml（ignore 済み）。
+# 読めないとき、送金アシストはブラウザを開く前に止まる。
+rails: {}
+#  <rail_id>: {amount_jpy: <円>, keep_floor_jpy: <円>}

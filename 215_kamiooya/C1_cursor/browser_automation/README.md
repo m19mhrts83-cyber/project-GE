@@ -80,7 +80,7 @@ python fetch_after_login.py nichinoken
    - **手動クリックモード**（既定: 有効）: トップページで「振込」が押せない場合、`manual_click_transfer_menu: true` のときは「画面上で振込をクリック → クリックしたら Enter」で次を自動実行。`false` にすると従来どおり自動で振込メニューをクリック
    - **振込の自動入力**（オプション）:
      ```bash
-     python fetch_after_login.py tokairokin --bank 0005 --branch 405 --account 0526519 --amount 100000
+     python fetch_after_login.py tokairokin --bank <銀行コード> --branch <支店コード> --account <口座番号> --amount <金額>
      ```
      - config_tokairokin.yaml の `transfer_form` に各入力欄のCSSセレクタを設定する必要あり
      - 振込フォーム入力後は OTP 処理へ（下記 5.）。`--amount` のみの既定振込先は `.env` の `TOKAIROKIN_DEFAULT_*` を参照

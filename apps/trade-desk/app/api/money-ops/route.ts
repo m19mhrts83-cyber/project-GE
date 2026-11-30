@@ -2,7 +2,8 @@ import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 import { botBlock } from "@/lib/botGuard";
 import { writeCardDebitLifecycle } from "@/lib/cardDebitLifecycle";
-import { buildCardSettlementAssistSteps, buildDefaultTransferRails } from "@/lib/cardSettlementBuffer";
+import { buildCardSettlementAssistSteps } from "@/lib/cardSettlementBuffer";
+import { buildDefaultTransferRails } from "@/lib/transferRails.server";
 
 const KINDS = new Set([
   "bank_transfer",

@@ -68,6 +68,26 @@ class PrivateConfigTest(unittest.TestCase):
         self.assertEqual(pc.owner_mobile(self.repo), "090-0000-0000")
 
     @unittest.skipIf(yaml is None, "PyYAML なし")
+    def test_transfer_amounts_stops_unless_both_are_valid(self):
+        with self.assertRaises(pc.PrivateConfigError):
+            pc.transfer_amounts("sample", self.repo)
+        path = self.repo / pc.TRANSFER_AMOUNTS_REL
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for body in (
+            "{}",
+            "sample: {amount_jpy: 1}",
+            "sample: {amount_jpy: 0, keep_floor_jpy: 1}",
+            "sample: {amount_jpy: '1', keep_floor_jpy: 1}",
+            "sample: {amount_jpy: true, keep_floor_jpy: 1}",
+            "sample: {amount_jpy: 1, keep_floor_jpy: -1}",
+        ):
+            path.write_text(f"rails:\n  {body}\n", encoding="utf-8")
+            with self.assertRaises(pc.PrivateConfigError):
+                pc.transfer_amounts("sample", self.repo)
+        path.write_text("rails:\n  sample: {amount_jpy: 2, keep_floor_jpy: 0}\n", encoding="utf-8")
+        self.assertEqual(pc.transfer_amounts("sample", self.repo), {"amount_jpy": 2, "keep_floor_jpy": 0})
+
+    @unittest.skipIf(yaml is None, "PyYAML なし")
     def test_reads_units(self):
         self.write(self.private, "units:\n  - room: a\n")
         self.assertEqual(pc.load_units_yaml(REL, self.repo)["units"], [{"room": "a"}])

@@ -30,11 +30,11 @@ Phase1 目安（2026-08 Infinite）:
 
 | rail_id | 額目安 | otp_channel | Jarvis 上限 |
 |---|---:|---|---|
-| `tokairokin_smbc` | 232,000 | `app_onetime_pw` | 確認まで＋ホールド。OTP ユーザー |
-| `sbi_main_smbc` | 26,000 | 調査後（gmail/sms/app） | 取れるなら実行まで |
-| `sbi_sub_smbc` | 161,000 | 同上 | 同上 |
-| `mufg_airwallet` | 290,000 | `sms_messages`（AW）／千景IBは別 | 初回着金証明ゲート＋SMS自動 |
-| `shiga_smbc` / `kyoto_smbc` | 62k／50k | `app_onetime_pw`（調査済） | IB=東海労金型。≤10万は AW 優先 |
+| `tokairokin_smbc` | （非公開）| `app_onetime_pw` | 確認まで＋ホールド。OTP ユーザー |
+| `sbi_main_smbc` | （非公開）| 調査後（gmail/sms/app） | 取れるなら実行まで |
+| `sbi_sub_smbc` | （非公開）| 同上 | 同上 |
+| `mufg_airwallet` | （非公開）| `sms_messages`（AW）／千景IBは別 | 初回着金証明ゲート＋SMS自動 |
+| `shiga_smbc` / `kyoto_smbc` | （非公開）／（非公開） | `app_onetime_pw`（調査済） | IB=東海労金型。≤10万は AW 優先 |
 | blocked | PayPay 等 | — | 起動禁止 |
 
 推奨順: 無料レール（SBI）→ **≤10万かつ AW 紐づけ可ならエアウォレット優先** → IB 他行（東海労金等）。同一 `from_account_id` の並列禁止。連続間隔 ≥60 秒。  
@@ -82,11 +82,11 @@ Phase1 目安（2026-08 Infinite）:
 {
   "id": "tokairokin_smbc",
   "label": "東海労金→SMBC刈谷",
-  "amount_jpy": 232000,
+  "amount_jpy": （非公開）,
   "from_account_id": "tokairokin",
   "to_account_id": "smbc_kariya",
   "otp_channel": "app_onetime_pw",
-  "keep_floor_jpy": 121000,
+  "keep_floor_jpy": （非公開）,
   "status": "pending",
   "idempotency_key": null,
   "evidence": null,
@@ -171,7 +171,7 @@ Jarvis: ログイン・入力・遷移・金額照合。実行クリックはし
 - Creds 本線3つ: `SBI_NET_USER` / `SBI_NET_LOGIN_PASSWORD` / `SBI_NET_TRADE_PASSWORD`（`SBI_SEC_*` と分離）
 - `SBI_NET_MAIN_ACCOUNT` … 代表（普通）口座番号のメモ（ログイン必須ではない）
 - `SBI_NET_SUB_ACCOUNT` … 任意。目的別等。**SBIハイブリッド預金は他行振込・ATM出金不可**。必ず **振替**（出金=ハイブリッド → 振替先=代表円普通、手数料無料）してから振込。画面: `…/wpl040201/…/DI04020100`。いわゆる「フルハイブリッドから直接出金」は不可（コース切替では解消しない）
-- 無料寄せ: ことらおおむね **1件10万**。副口座 161k は **100k+61k**（`--chunk 0/1`）
+- 無料寄せ: ことらおおむね **1件（非公開）**。副口座 （非公開） は **（非公開）+（非公開）**（`--chunk 0/1`）
 - 取引実行はスマート認証NEO（アプリ承認）が多い → Terminal で Enter または `--resume`
 
 ```bash

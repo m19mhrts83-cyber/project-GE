@@ -10,7 +10,7 @@
 | **① 資産** | ✅ 煙OK | `/` `/themes` `/portfolio` `/settings` = 200 |
 | **② LP・税** | ✅ 煙OK＋目視 | `/lifeplan` `/roi` `/tax` 表示確認 |
 | **③ 不動産** | ✅ 煙OK＋目視 | A/B計/B実/C/D。キャラメル合算金利 **2.55%**、DSCR 1.33× |
-| **買い進めデータ** | ✅ | versions=7（canonical 251124） |
+| **買い進めデータ** | ✅ | versions=7（canonical （非公開）） |
 | **財務実績年次** | ✅ | txns 2016–2026 あり |
 | **案件ファネル** | ✅ | info→viewing を1件実施（`b3d4dff7-…`）。画面 **情報14 / 内見19** |
 
@@ -92,7 +92,7 @@
 | P0-2 サイクル完了 | `settled_due` / `plan_ready_due`。money-ops done → `sync_meta.card_debit_lifecycle`。CLI `--dismiss-due` |
 | P0-3 due ack | `dashboard_ack_due`＋専用ボタン。汎用7日 ack 除外。push で remote ack 保護 |
 | P0-4/5 方針・文言 | finance-philosophy・UI `POLICY_LOAN_UI_NOTE`・Form 重複解消 |
-| 金額把握 | Vpass Web 本線。実測 Infinite ¥1,596,308 / due 2026-08-26 / 不足約92万 |
+| 金額把握 | Vpass Web 本線。実測 Infinite （非公開） / due 2026-08-26 / 不足約（非公開）|
 | 自動振込 | なし（確認済み） |
 
 受け入れチェックリストは設計書 §7 を参照（コード上クローズ）。
@@ -104,7 +104,7 @@
 | 項目 | 結果 |
 |---|---|
 | ダッシュボード本番 | ホーム最上段ピン「Olive Infinite 引落 — 支払い準備」表示。文言に支払い準備・KURASHIFT 処置誘導あり（Playwright ログイン目視） |
-| watch_status | `card_debit_watch` level=warn→attention（plan_ready 後）。`pin_top` / `show_banner` / href=`/money-ops?due=2026-08-26&need=1596308` |
+| watch_status | `card_debit_watch` level=warn→attention（plan_ready 後）。`pin_top` / `show_banner` / href=`/money-ops?due=2026-08-26&need=（非公開）` |
 | 年会費分離 | `card_annual_fee` は別タイトル「カード年会費（Olive / PP）」 |
 | KURASHIFT `/money-ops` | プレイブック・SMBC不足・自動振込なし注記あり。既存 consulting を Vpass 確定額へ更新 |
 | 方針文言 | `POLICY_LOAN_UI_NOTE`＝短期ブリッジ・常態化禁止・返済原資必須。finance-philosophy に6段型 |
@@ -113,10 +113,10 @@
 
 | 項目 | 内容 |
 |---|---|
-| 確定額 | **1,596,308円** / 引落 **2026-08-26**（Vpass Web） |
+| 確定額 | **（非公開）** / 引落 **2026-08-26**（Vpass Web） |
 | 方針 | **残してから寄せる**（月次引落＋バッファを各口座に残す）＋行き先も引落後バッファ確保 |
-| SMBC刈谷 | いま 678,379円 → **目標 1,696,308円**（引落＋引落後10万） |
-| 寄せ合計 | **約101.8万**（SBI本は Amex 用に50万残し・2.6万のみ／大垣・名銀・アパートは触らない） |
+| SMBC刈谷 | いま （非公開） → **目標 （非公開）**（引落＋引落後（非公開）） |
+| 寄せ合計 | **約（非公開）**（SBI本は Amex 用に（非公開）残し・（非公開）のみ／大垣・名銀・アパートは触らない） |
 | money-ops | id `88bbac98-…` consulting「残してから寄せる」 |
 | plan_ready_due | 2026-08-26 |
 | 状態 | **承認待ち**。振込は手動 → done |

@@ -1,0 +1,17 @@
+{
+  "_comment": "見本。実値は非公開リポの apps/trade-desk/config/transfer_rails.private.json（ignore 済み）。読み手: scripts/gen-private-data.mjs",
+  "version": 1,
+  "rails": [
+    {
+      "id": "sample",
+      "label": "",
+      "amount_jpy": 0,
+      "from_account_id": "",
+      "to_account_id": "",
+      "otp_channel": "gmail_api",
+      "keep_floor_jpy": 0,
+      "status": "pending",
+      "order": 1
+    }
+  ]
+}

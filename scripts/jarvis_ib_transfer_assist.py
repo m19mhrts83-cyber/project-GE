@@ -31,6 +31,7 @@ from playwright.sync_api import Page, sync_playwright
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
+import jarvis_private_config as private_config  # noqa: E402
 
 from car_loan.chrome_cdp import start_cdp_chrome  # noqa: E402
 from car_loan.env_state import load_env  # noqa: E402
@@ -43,12 +44,12 @@ from jarvis_transfer_audit import (  # noqa: E402
 )
 from jarvis_transfer_otp import NeedsUserOtp, OtpFetchError, fetch_otp  # noqa: E402
 
+# 金額と残す下限は公開リポに書かない（config/kurashift_transfer_amounts.private.yaml）。
+# main() で読み込み、読めなければブラウザを開く前に止まる。
 BANKS: dict[str, dict[str, Any]] = {
     "shiga": {
         "rail_id": "shiga_smbc",
         "label": "滋賀銀行→SMBC刈谷",
-        "amount_jpy": 62_000,
-        "keep_floor_jpy": 300_000,
         "user_env": "SHIGA_IB_USER",
         "pass_env": "SHIGA_IB_PASSWORD",
         "confirm_pin_env": "SHIGA_IB_CONFIRM_PIN",
@@ -60,8 +61,6 @@ BANKS: dict[str, dict[str, Any]] = {
     "kyoto": {
         "rail_id": "kyoto_smbc",
         "label": "京都銀行刈谷→SMBC刈谷",
-        "amount_jpy": 50_000,
-        "keep_floor_jpy": 51_000,
         "user_env": "KYOTO_IB_USER",
         "pass_env": "KYOTO_IB_PASSWORD",
         "config": REPO / "config" / "kurashift_ib_kyoto.yaml",
@@ -666,6 +665,11 @@ def main() -> int:
     p.add_argument("--amount", type=int, default=None)
     p.add_argument("--balance", type=int, default=None)
     args = p.parse_args()
+    try:
+        BANKS[args.bank].update(private_config.transfer_amounts(BANKS[args.bank]["rail_id"]))
+    except private_config.PrivateConfigError as e:
+        print(f"# {e}", file=sys.stderr)
+        return private_config.EXIT_CODE
     meta = BANKS[args.bank]
     amount = int(args.amount if args.amount is not None else meta["amount_jpy"])
     if args.preview and not args.go:
