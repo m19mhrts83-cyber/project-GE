@@ -935,6 +935,7 @@ def eval_rent_step(meta: dict) -> dict[str, Any]:
     src = meta.get("source") or ""
     # 当月未実行なら自動ビルド
     st0 = load_json(STATE / "rent_step_monthly.json") or {}
+    config_error = ""
     if not st0.get("disabled"):
         ym_now = datetime.now(JST).strftime("%Y-%m")
         if st0.get("last_check") != ym_now:
@@ -944,7 +945,7 @@ def eval_rent_step(meta: dict) -> dict[str, Any]:
             try:
                 import subprocess
 
-                subprocess.run(
+                proc = subprocess.run(
                     [exe, str(script), "--build-only"],
                     cwd=str(REPO),
                     capture_output=True,
@@ -952,6 +953,9 @@ def eval_rent_step(meta: dict) -> dict[str, Any]:
                     timeout=90,
                     check=False,
                 )
+                # 2 = 非公開の設定ファイルが読めない（jarvis_private_config.EXIT_CODE）
+                if proc.returncode == 2:
+                    config_error = (proc.stderr or "").strip()[-200:]
             except Exception as e:
                 print(f"# rent_step auto-build skipped: {e}", file=sys.stderr)
 
@@ -1061,7 +1065,7 @@ def eval_rent_step(meta: dict) -> dict[str, Any]:
         "note": lr.get("note"),
         "delta_yen": lr.get("delta_yen") or 4000,
     }
-    return card(
+    out = card(
         item_id=meta["id"],
         title=title,
         category=meta.get("category") or "",
@@ -1072,6 +1076,12 @@ def eval_rent_step(meta: dict) -> dict[str, Any]:
         source=src,
         payload=payload,
     )
+    if config_error:
+        # 画面の中身（前回の結果）は残し、今月分でないことを見出しで示す
+        out["level"] = "warn"
+        out["summary"] = "今月分を作れていません（非公開の設定ファイルが読めない）· 表示は前回分"
+        out["detail"] = config_error
+    return out
 
 
 def eval_line_export(meta: dict, data: dict | None) -> dict[str, Any]:

@@ -57,3 +57,7 @@ apps/jarvis-dashboard/config/partner_contacts.private.json
 
 # 714 owner aliases and confirmed per-meeting speaker mappings
 config/meeting_owner.private.json
+
+# 号室ごとの設定（実値は非公開。公開側は *.example.yaml の見本だけ。2026-12-01）
+config/rent_step_up.yaml
+config/property_units_extra.yaml

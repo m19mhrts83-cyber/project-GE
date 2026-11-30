@@ -2,8 +2,8 @@
 """号室メモ追記（Jarvis 経路）。ダッシュボード UI と同じ property_units.payload.memo_log。
 
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  python scripts/jarvis_property_unit_memo.py --unit grandole-ii-205 --text '内覧予定 8/20'
-  python scripts/jarvis_property_unit_memo.py --property II --room 205 --text '...'
+  python scripts/jarvis_property_unit_memo.py --unit grandole-ii-999 --text '内覧予定 8/20'
+  python scripts/jarvis_property_unit_memo.py --property II --room 999 --text '...'
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def resolve_unit_id(args: argparse.Namespace) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--unit", help="例: grandole-ii-205")
+    ap.add_argument("--unit", help="例: grandole-ii-999")
     ap.add_argument("--property", help="I / II / C または property_id")
     ap.add_argument("--room", help="例: 205")
     ap.add_argument("--text", required=True)
