@@ -124,3 +124,24 @@ executor: codex / status: done_implementation_and_deployment。本人が#report�
 初回GHA run43662707341成功、Slack着信確認。Claude Codeの本人Macルールを配置、既存ホームCLAUDEは保持。18ノード/戻り矢印2本/選択/メモJSON/390pxでの非クリップ/外部通信なしをブラウザ検証。引継ぎ `claude_*` は個別財務情報があるためprivate_paths/private_sync_paths/gitignoreへ登録。KURASHIFT上部リンクの本番確認とClaudeでの読込/受領は別工程。
 
 2026-11-15完了: PR #424をCI後merge、本番deploy43663656687成功。本人KURASHIFTで上部リンク表示→最新証拠画面への遷移確認。詳細の最終反映記録は非公開claude_handoff.md。Claude側の受領/チャット設定/実描画は未確認。
+
+
+## 2026-11-30 Claude：週次の「生活資金の保存確認エラー」修正と、未取得の戻し方
+
+executor: claude / status: PR確認待ち（本番はマージ＋Mac main追従後。実週次での確認は未実施）
+
+生活資金の保存確認エラーの原因は2つ。(1) 収集スクリプトの `--json` 出力にログイン状態保存の表示が混ざり、週次の親が読めず毎回 `liquidity_readback_unverified`。(2) 残高が1,000円未満（マイナスを含む）の口座を読み取りが捨て、(1)を直しても「一部未取得」になる。両方を修正。
+
+マネーフォワード経由の対象が「未ログイン」のとき（本人の操作。09:10の週次と重ねない）:
+
+1. `cd ~/git-repos && set -a && source .env.jarvis_private && set +a && ~/selenium_env/venv/bin/python scripts/jarvis_mf_*_balance.py --save-session`
+2. 開いた専用プロファイルの Chrome（普段使いの Chrome ではない）で、Google ボタンから本人がログインし、`"status": "ok"` まで待つ。
+3. 取り直しは週次の `--only <対象ID>`（Zaim へ書く後続の対象IDは別。書くときだけ足す）。内訳は `jarvis_securities_holdings.py` を当該対象だけ `--push-db` 付きで再実行。
+
+保険WEBがサイト停止中のとき:
+
+- 再開確認: お客さまWEBのログイン画面を開き（ログインしない）、利用停止の案内が消えて ID 入力欄が出ていること。公式のお知らせでも確認。
+- 再取得: 平日 8:00–24:00 に週次スクリプトの該当単独オプション（`--help`）。確認コードは本人対応。
+- 同じ週に収集が一度成功していると定期実行は同週を飛ばすため、停止中の対象は自動では取り直されない（手動か翌週）。ただし `--only` の部分再実行をした場合は、次の定期実行が全対象を走らせる（Zaim へ書く後続も含む）。
+
+残: 収集対象内訳の取得が未ログインでも 0 を DB に保存する（`jarvis_securities_holdings.py`）。未修正・過去行は削除していない。
