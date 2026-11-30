@@ -129,7 +129,7 @@ def main() -> int:
             f"deal_id=`{args.deal_id}`"
         )
         if not args.no_slack:
-            post_slack("consult", text, dry_run=args.dry_run)
+            post_slack("consult", text, dry_run=args.dry_run, agent="511")
         path = _log(json.dumps(result, ensure_ascii=False, indent=2))
         print(f"📎 {path}")
         print(f"KURASHIFT_RESULT:{json.dumps(result, ensure_ascii=False)}")
@@ -177,7 +177,7 @@ def main() -> int:
             f"deal_id=`{args.deal_id}`\n{str(err)[:400]}"
         )
     if not args.no_slack:
-        post_slack("consult", text, dry_run=args.dry_run)
+        post_slack("consult", text, dry_run=args.dry_run, agent="511")
 
     path = _log(json.dumps({"result": result, "out": result.get("out")}, ensure_ascii=False, indent=2)[:4000])
     print(f"📎 {path}")

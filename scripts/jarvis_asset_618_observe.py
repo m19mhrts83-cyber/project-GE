@@ -14,6 +14,7 @@ from pathlib import Path
 import urllib.request
 
 from jarvis_asset_618_report import JST, build_report, db_client, paged, read_database, safe_ref, valid_day
+import jarvis_slack_captain as captain
 
 LABELS = {
     'axa_life': 'アクサ', 'akatsuki_bond': 'あかつき', 'bloomo': 'Bloomo',
@@ -138,11 +139,12 @@ def main(argv=None):
             print('Report saved; report webhook unavailable.')
             return 2
         try:
-            req = urllib.request.Request(webhook, data=json.dumps({'text': result['slack_text']}).encode(),
-                                         headers={'Content-Type': 'application/json'})
-            with urllib.request.urlopen(req, timeout=30) as response:
-                if response.status != 200 or response.read().strip() != b'ok':
-                    raise ValueError('post_failed')
+            if not captain.deliver(webhook, {'text': result['slack_text']}, '618'):
+                req = urllib.request.Request(webhook, data=json.dumps({'text': result['slack_text']}).encode(),
+                                             headers={'Content-Type': 'application/json'})
+                with urllib.request.urlopen(req, timeout=30) as response:
+                    if response.status != 200 or response.read().strip() != b'ok':
+                        raise ValueError('post_failed')
         except Exception:
             print('Report saved; Slack posting failed (not retried).')
             return 2

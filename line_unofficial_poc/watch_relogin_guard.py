@@ -112,7 +112,7 @@ def notify_once(*, dry_run: bool, path: Path | None = None) -> str:
         print(text)
         return "dry_run"
     r = subprocess.run([sys.executable, str(POST_SCRIPT), "--channel", "ops",
-                        "--username", "LINE オプチャ監視", "--text", text],
+                        "--username", "LINE オプチャ監視", "--agent", "000", "--text", text],
                        env=_post_env(), capture_output=True, text=True)
     if r.returncode == 0:
         m["notified_at"] = _now()

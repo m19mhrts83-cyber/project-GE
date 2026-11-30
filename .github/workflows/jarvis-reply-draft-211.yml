@@ -59,6 +59,8 @@ jobs:
           MS_GRAPH_AUTHORITY: ${{ secrets.MS_GRAPH_AUTHORITY }}
           MS_GRAPH_USER_UPN: ${{ secrets.MS_GRAPH_USER_UPN }}
           MS_GRAPH_DRIVE_ID: ${{ secrets.MS_GRAPH_DRIVE_ID }}
+          # 隊長の名前で出す時だけ使う名前（SLACK_BOT_TOKEN にすると night_triage のメール要対応がボット送りに変わるため）
+          SLACK_CAPTAIN_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_WEBHOOK_AI_TEAM_REPORT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_REPORT }}
           SLACK_WEBHOOK_AI_TEAM_CONSULT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_CONSULT }}
           SLACK_WEBHOOK_AI_TEAM_OPS: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_OPS }}
@@ -90,6 +92,7 @@ jobs:
         env:
           JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
           JARVIS_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.JARVIS_SUPABASE_SERVICE_ROLE_KEY }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_WEBHOOK_AI_TEAM_HUB: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_HUB }}
           RECOVERY_ACTOR: ${{ github.event.inputs.recovery_actor || '' }}
           DRY: ${{ github.event.inputs.dry_run || 'false' }}

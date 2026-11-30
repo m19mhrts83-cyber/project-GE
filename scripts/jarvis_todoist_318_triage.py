@@ -1434,7 +1434,7 @@ def _post_default(channel: str, text: str) -> bool:
 
     r = subprocess.run(
         [sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"), "--channel", channel, "--text", text, "--no-fb-footer",
-         "--username", SLACK_USERNAME],
+         "--username", SLACK_USERNAME, "--agent", "318"],
         capture_output=True, text=True, timeout=60,
     )
     return r.returncode == 0

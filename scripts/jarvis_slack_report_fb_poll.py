@@ -33,6 +33,7 @@ from typing import Any
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import jarvis_slack_captain as captain  # noqa: E402
 from jarvis_slack_report_fb_lib import (  # noqa: E402
     REACTION_DONE,
     REACTION_SEEN,
@@ -171,6 +172,7 @@ def post_thread_ack(
         print("# dry-run chat.postMessage (thread ack)")
         print(json.dumps(body, ensure_ascii=False, indent=2)[:2000])
         return "dry-run"
+    body.update(captain.face_fields("317", token))
     out = _api_post("chat.postMessage", token, body)
     return str(out.get("ts") or "") or None
 

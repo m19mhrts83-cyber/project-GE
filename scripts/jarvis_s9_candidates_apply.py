@@ -248,7 +248,7 @@ def build_report(
 
 def _post(channel: str, text: str) -> int:
     return subprocess.run(
-        [sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"), "--channel", channel, "--text", text],
+        [sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"), "--channel", channel, "--agent", "516", "--text", text],
         cwd=REPO,
     ).returncode
 

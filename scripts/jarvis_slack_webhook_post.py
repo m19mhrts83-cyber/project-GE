@@ -12,6 +12,12 @@ JARVIS_SLACK_SIGNAL_DISABLE=1 で付けない。推定: 本文の🔴🟡🟢行
 【相談】【ops】【要手当て】などの札や #consult は🔴 → #ops は失敗の語があれば🔴 → それ以外🟢。
 運用系は --quiet-green-after <立ち上げ・変更日> を付けると、7日を過ぎた🟢は投稿しない。
 
+名前とアイコン（2026-11-30 松野さん・案C）: --agent に社員番号（または室 100／300…・hawk）を
+渡すと、その室の隊長の名前とアイコンで出す（無ければ --username の番号、それも無ければ 000 シャア大佐）。
+表は apps/jarvis-dashboard/data/slackCaptainFaces.json。SLACK_BOT_TOKEN に chat:write.customize が
+ある時だけ chat.postMessage で同じチャンネルへ出し、権限が無い・失敗した時は今の Webhook で出す
+（jarvis_slack_captain.py）。--dry-run は出し方だけ表示して投稿しない。
+
 FB スレ案内フッタは既定オフ（2026-10-25）。付けるなら JARVIS_SLACK_FB_FOOTER_ENABLE=1。
 --no-fb-footer / JARVIS_SLACK_FB_FOOTER_DISABLE=1 は常にオフ。
 """
@@ -32,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from jarvis_slack_report_fb_lib import append_fb_footer  # noqa: E402
+import jarvis_slack_captain as captain  # noqa: E402
 import jarvis_slack_signal as sig  # noqa: E402
 
 # 論理名 → 正規キー
@@ -253,7 +260,19 @@ def main() -> int:
     ap.add_argument(
         "--username",
         default="Jarvis AI Team",
-        help="表示名（Incoming Webhook が許可する場合）",
+        help="表示名（Webhook では Slack が無視する。--agent が無い時は中の社員番号で隊長を選ぶ）",
+    )
+    ap.add_argument(
+        "--agent",
+        "--room",
+        dest="agent",
+        default=None,
+        help="社員番号（114・S9）か室（100／300／500／600／000）か hawk。その室の隊長の名前とアイコンで出す",
+    )
+    ap.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="投稿せず、送り先・名前・出し方と本文を表示する",
     )
     ap.add_argument(
         "--no-fb-footer",
@@ -304,6 +323,14 @@ def main() -> int:
         text = append_fb_footer(text, channel=requested)
     resolved_display = _display_name(resolved)
 
+    who = args.agent or args.username
+    if args.dry_run:
+        _, why = captain.route(url)
+        name = captain.face_for(who).get("username") or "（表が読めない）"
+        way = f"chat.postMessage（名前「{name}」）" if not why else f"Webhook（隊長の名前にしない理由: {why}／権限が入れば「{name}」）"
+        print(f"# dry-run: #{resolved_display} へ {way}\n{text}")
+        return 0
+
     # 同一本文の連投防止（別スクリプト間の二重投稿もここで潰す）
     ttl = _dedupe_ttl()
     dedupe_key = _dedupe_key(resolved, text)
@@ -315,6 +342,21 @@ def main() -> int:
                 f"same text {int(age)}s ago (ttl={ttl}s)"
             )
             return 0
+
+    cap = captain.post_as_captain(url, {"text": text}, who)
+    if cap.sent:
+        remember_post(dedupe_key, ttl=ttl)
+        fb = " fallback→#report" if fallback else ""
+        print(
+            f"✅ Slack webhook OK（隊長名義・chat.postMessage） "
+            f"requested=#{display} resolved=#{resolved_display}{fb}"
+        )
+        return 0
+    if cap.unknown:
+        print(f"❌ Slack post failed: {cap.reason}（結果不明: 届いた可能性あり）", file=sys.stderr)
+        return EXIT_UNKNOWN
+    if cap.reason not in ("disabled", "no_bot_token", "unknown_destination", f"missing_scope:{captain.SCOPE}"):
+        print(f"# captain post → Webhook へ戻す: {cap.reason}", file=sys.stderr)
 
     payload = {"text": text, "username": args.username}
     data = json.dumps(payload).encode("utf-8")

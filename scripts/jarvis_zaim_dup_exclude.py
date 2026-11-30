@@ -283,7 +283,7 @@ def post_slack(channel: str, text: str, *, username: str = "613 Zaim重複除外
         print(f"# missing {SLACK_POST}", file=sys.stderr)
         return 2
     r = subprocess.run(
-        [EXE, str(SLACK_POST), "--channel", channel, "--text", text, "--username", username],
+        [EXE, str(SLACK_POST), "--channel", channel, "--text", text, "--username", username, "--agent", "613"],
         cwd=str(REPO),
         timeout=60,
     )

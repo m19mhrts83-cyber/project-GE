@@ -1156,7 +1156,7 @@ def post_slack(text: str, channel: str = "hub") -> int:
 
     script = Path(__file__).resolve().parent / "jarvis_slack_webhook_post.py"
     r = subprocess.run(
-        [sys.executable, str(script), "--channel", channel, "--text", text, "--signal", "off", "--no-fb-footer"],
+        [sys.executable, str(script), "--channel", channel, "--agent", "315", "--text", text, "--signal", "off", "--no-fb-footer"],
         check=False,
     )
     return r.returncode

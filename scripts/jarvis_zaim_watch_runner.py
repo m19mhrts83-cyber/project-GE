@@ -555,7 +555,7 @@ def post_category_slack_report(text: str, *, dry_run: bool = False) -> int:
         print(f"# missing {SLACK_POST}", file=sys.stderr)
         return 2
     r = subprocess.run(
-        [EXE, str(SLACK_POST), "--channel", "report", "--text", text, "--username", "613 Zaim費目学習"],
+        [EXE, str(SLACK_POST), "--channel", "report", "--text", text, "--username", "613 Zaim費目学習", "--agent", "613"],
         cwd=str(REPO),
         timeout=60,
     )

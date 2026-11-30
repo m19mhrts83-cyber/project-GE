@@ -187,9 +187,12 @@ def notify_ops():
     """Generic failure only: never send meeting text or credentials to diagnostics."""
     url=os.getenv('SLACK_WEBHOOK_AI_TEAM_OPS')
     if not url: return
-    req=urllib.request.Request(url,data=json.dumps({'text':'【ops】312 Todoist起票整理\n714候補の受け渡しに失敗・要照合。結果不明の投稿/起票は再送しません。'}).encode(),
+    payload={'text':'【ops】312 Todoist起票整理\n714候補の受け渡しに失敗・要照合。結果不明の投稿/起票は再送しません。'}
+    req=urllib.request.Request(url,data=json.dumps(payload).encode(),
         headers={'Content-Type':'application/json'},method='POST')
     try:
+        import jarvis_slack_captain as captain
+        if captain.deliver(url,payload,'312'): return
         with urllib.request.urlopen(req,timeout=15) as r:
             if r.status>=400: raise RuntimeError('ops notification failed')
     except Exception:

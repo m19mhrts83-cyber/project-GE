@@ -18,6 +18,7 @@ from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from jarvis_action_keys import ACTION_KEY_ENV, signing_key_name  # noqa: E402
+import jarvis_slack_captain as captain  # noqa: E402
 from jarvis_nody_link import nody_link  # noqa: E402
 
 DEFAULT_CONSULT_CHANNEL = "C0C7R0UF3MM"
@@ -458,6 +459,7 @@ def post_bot(payload: dict[str, Any], *, dry_run: bool) -> int:
         return 0
     if not token:
         return 3
+    body.update(captain.face_fields("313", token))
     req = urllib.request.Request(
         "https://slack.com/api/chat.postMessage",
         data=json.dumps(body).encode("utf-8"),

@@ -363,7 +363,7 @@ def _run_post(channel: str, text: str) -> int:
         env["JARVIS_614_OPS_ACTIVE"] = "1"  # ops 送信中の失敗から通知を作らない（再帰防止）
     try:
         return subprocess.run(
-            [sys.executable, str(POST), "--channel", channel, "--text", text],
+            [sys.executable, str(POST), "--channel", channel, "--agent", "614", "--text", text],
             cwd=str(REPO), env=env, check=False,
         ).returncode
     except OSError as e:

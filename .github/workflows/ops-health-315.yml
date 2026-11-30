@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      # 隊長の名前で出すためのボットのトークン（chat:write.customize が無ければ下の Webhook で出す）
+      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
       # Slack Incoming Webhook（#ops）。未設定なら投稿スキップで失敗にしない（本文はログ）
       SLACK_WEBHOOK_AI_TEAM_OPS: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_OPS }}
       SLACK_WEBHOOK_AI_TEAM_CONSULT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_CONSULT }}

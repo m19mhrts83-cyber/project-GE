@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import jarvis_slack_captain as captain  # noqa: E402
 import jarvis_todoist_313_http as http313  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
@@ -209,6 +210,9 @@ def _post(text: str) -> int:
         method="POST",
     )
     try:
+        if captain.deliver(url, payload, AGENT_ID):
+            print("✅ Slack 投稿 OK（隊長名義）")
+            return 0
         with urllib.request.urlopen(req, timeout=30) as r:
             print(f"✅ Slack 投稿 OK status={r.status}")
             return 0
