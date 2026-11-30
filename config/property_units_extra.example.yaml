@@ -1,0 +1,19 @@
+# 書き方の見本。実値は公開しない（非公開リポ project-GE-private の config/property_units_extra.yaml）。
+# Mac では同じ相対パス config/property_units_extra.yaml に置く（ignore 済み。scripts/private_data_sync.py が行き来させる）。
+# 読み手: scripts/jarvis_property_occupancy_from_excel.py
+# この見本は読み込み先ではない。units が空だと読み手は止まる。
+#
+# 用途: Excel（家賃マップ）に無い号室の補完と、家賃が空欄の号室の穴埋め。
+# fill_missing: true の行は、Excel に同 ID があるとき rent が空欄なら上書きする
+# （既存の status / note は Excel 側を維持）。
+
+units: []
+#  - property_id: <物件 id>
+#    property_name: <物件名>
+#    short: <略号>
+#    room: "<号室>"
+#    status: occupied        # occupied | vacant
+#    rent: <円>
+#    management_fee: <円>
+#    fill_missing: false
+#    note: <根拠>

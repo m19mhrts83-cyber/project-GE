@@ -23,11 +23,6 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 try:
-    import yaml
-except ImportError:
-    yaml = None  # type: ignore
-
-try:
     from pypdf import PdfReader
 except ImportError:
     PdfReader = None  # type: ignore
@@ -36,7 +31,7 @@ JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
 STATE_DIR = REPO / ".jarvis_state"
 OUT_PATH = STATE_DIR / "rent_deposits.json"
-CONFIG_PATH = REPO / "config" / "rent_step_up.yaml"
+CONFIG_REL = "config/rent_step_up.yaml"  # 非公開（見本は *.example.yaml）
 ONEDRIVE_215 = Path(
     "~/Library/CloudStorage/OneDrive-個人用/215_神・大家さん倶楽部"
 ).expanduser()
@@ -45,6 +40,7 @@ TAX = ONEDRIVE_215 / "50_税金,確定申告"
 ZAIM_CSV = TAX / "2026年度" / "Zaim.2026年度.csv"
 
 sys.path.insert(0, str(REPO / "scripts"))
+import jarvis_private_config as private_config  # noqa: E402
 from jarvis_partner_folder import (  # noqa: E402
     LEAF_FOLDER,
     TCELL_FOLDER,
@@ -62,9 +58,7 @@ def now_iso() -> str:
 
 
 def load_config() -> dict[str, Any]:
-    if CONFIG_PATH.is_file() and yaml is not None:
-        return yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {}
-    return {}
+    return private_config.load_units_yaml(CONFIG_REL, REPO)
 
 
 def pdf_text(path: Path) -> str:
@@ -557,7 +551,11 @@ def main() -> int:
         else:
             print("{}")
         return 0
-    data = run_ingest(args.ym)
+    try:
+        data = run_ingest(args.ym)
+    except private_config.PrivateConfigError as e:
+        print(f"# {e}", file=sys.stderr)
+        return private_config.EXIT_CODE
     c = data["counts"]
     print(
         f"# rent_deposits: room={c['room']} bank_agg={c['bank_agg']} errors={c['errors']} → {OUT_PATH}"

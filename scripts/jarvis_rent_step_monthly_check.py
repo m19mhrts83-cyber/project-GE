@@ -11,6 +11,7 @@
 データ:
   - 帳簿家賃: .jarvis_state/property_occupancy.json または Supabase property_units
   - 入居日: 家賃マップ note の「→入居 YY/M」等 + config/rent_step_up.yaml 上書き
+  - config/rent_step_up.yaml は非公開リポ側。無いときは終了コード 2 で止まる（何も保存しない）
   - 入金: scripts/jarvis_rent_deposit_ingest.py（LEAF/ミニテック/Tcell PDF）
   - 合算フォールバック: HP=MUFG、Tcell明細なし=物件口座（PayPay/滋賀）＋メモ
   - 入金未確認フォロー下書き: jarvis_rent_deposit_follow_drafts.py
@@ -35,12 +36,15 @@ try:
 except ImportError:
     yaml = None  # type: ignore
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import jarvis_private_config as private_config  # noqa: E402
+
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
 STATE_DIR = REPO / ".jarvis_state"
 STATE_PATH = STATE_DIR / "rent_step_monthly.json"
 EXAMPLE_PATH = STATE_DIR / "rent_step_monthly.example.json"
-CONFIG_PATH = REPO / "config" / "rent_step_up.yaml"
+CONFIG_REL = "config/rent_step_up.yaml"  # 非公開（見本は *.example.yaml）
 OCCUPANCY_PATH = STATE_DIR / "property_occupancy.json"
 DEPOSITS_PATH = STATE_DIR / "rent_deposits.json"
 BASELINE_PATH = STATE_DIR / "rent_vacancy_baseline.json"
@@ -103,16 +107,7 @@ def save_state(state: dict) -> None:
 
 
 def load_config() -> dict[str, Any]:
-    if not CONFIG_PATH.is_file() or yaml is None:
-        return {
-            "defaults": {
-                "delta_yen": 4000,
-                "upcoming_days": 45,
-                "property_ids": ["grandole-i", "grandole-ii"],
-            },
-            "units": [],
-        }
-    return yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {}
+    return private_config.load_units_yaml(CONFIG_REL, REPO)
 
 
 def yy_mm_to_date(yy: int, mm: int, dd: int = 1) -> date:
@@ -1044,10 +1039,14 @@ def main() -> int:
         print(json.dumps(st.get("last_result") or st, ensure_ascii=False, indent=2))
         return 0
 
-    result = run_build(
-        mark_done=args.mark_done or args.build_only,
-        write_follow_drafts=not args.no_follow_drafts,
-    )
+    try:
+        result = run_build(
+            mark_done=args.mark_done or args.build_only,
+            write_follow_drafts=not args.no_follow_drafts,
+        )
+    except private_config.PrivateConfigError as e:
+        print(f"# {e}", file=sys.stderr)
+        return private_config.EXIT_CODE
     print_block(result)
     return 0 if result.get("ok") else 1
 
