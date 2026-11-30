@@ -1,6 +1,11 @@
 import Link from "next/link";
 import Shell from "@/components/Shell";
 import RentStepAckButton from "@/components/RentStepAckButton";
+import RentStepPropertyUnits from "@/components/RentStepPropertyUnits";
+import {
+  parsePropertyUnits,
+  RENT_STEP_PROPERTY_UNITS_KEY,
+} from "@/lib/rentStepPropertyUnits";
 import { createClient } from "@/lib/supabase/server";
 
 const WATCH_ID = "rent_step";
@@ -94,6 +99,14 @@ export default async function RentStepPage() {
     .select("*")
     .eq("id", WATCH_ID)
     .maybeSingle();
+  const { data: extra, error: extraError } = await supabase
+    .from("sync_meta")
+    .select("value")
+    .eq("key", RENT_STEP_PROPERTY_UNITS_KEY)
+    .maybeSingle();
+  const propertyUnits = extraError
+    ? ({ ok: false, error: extraError.message } as const)
+    : parsePropertyUnits(extra?.value);
 
   const payload =
     watch?.payload && typeof watch.payload === "object"
@@ -446,6 +459,8 @@ export default async function RentStepPage() {
           </table>
         </div>
       </section>
+
+      <RentStepPropertyUnits data={propertyUnits} />
 
       <section>
         <h2>過去の家賃変動</h2>
