@@ -309,7 +309,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 「Chatworkで返信」等の URL ボタン: 開くのはアプリ側。ここでは受け取りだけ返す（警告マークを出さない）
-    if (actionId === "mail_action_open_app" || actionId === "mail_action_open_detail") {
+    if (actionId === "mail_action_open_app" || actionId === "mail_action_open_sms" || actionId === "mail_action_open_detail") {
       return new NextResponse("", { status: 200 });
     }
 
@@ -467,6 +467,7 @@ export async function POST(request: NextRequest) {
         channelId,
         messageTs,
         messageBlocks: (payload.message as { blocks?: unknown } | undefined)?.blocks,
+        messageThreadTs: (payload.message as { thread_ts?: string } | undefined)?.thread_ts,
       });
       if (result.kind === "modal_opened") {
         if (result.run) after(result.run);

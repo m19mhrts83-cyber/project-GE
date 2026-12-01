@@ -202,6 +202,21 @@ export async function saveMailActionPrep(
   await sb.from("triage_items").update(patch).eq("id", id);
 }
 
+/** 返信案の「本文だけ」メッセージの場所を payload に保存（null で消す）。作り直し・見送りで古い案を消すため */
+export async function saveChatDraftMsgRef(
+  id: string,
+  ref: { channel: string; ts: string } | null,
+): Promise<void> {
+  const sb = createServiceClient();
+  if (!sb) return;
+  const row = await fetchMailActionTriage(id);
+  if (!row) return;
+  const payload = asPayload(row.payload);
+  if (ref) payload.chat_draft_msg = ref;
+  else delete payload.chat_draft_msg;
+  await sb.from("triage_items").update({ payload, updated_at: new Date().toISOString() }).eq("id", id);
+}
+
 export async function fetchMailActionTriage(
   id: string,
 ): Promise<TriageRow | null> {

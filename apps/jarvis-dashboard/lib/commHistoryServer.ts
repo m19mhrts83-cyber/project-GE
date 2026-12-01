@@ -1,5 +1,6 @@
 import { createServiceClient } from "@/lib/supabase/admin";
 import { roomsFromChatIds, type ChatworkRoom } from "@/lib/chatworkSend";
+import { phonesFromChatIds } from "@/lib/maChatDraftCopy";
 import {
   formatHistoryBlock,
   matchPartyIds,
@@ -151,4 +152,17 @@ export async function loadChatworkRooms(folder: string | null | undefined): Prom
     for (const r of roomsFromChatIds((row as { chat_ids?: unknown }).chat_ids)) if (!seen.has(r.id)) seen.set(r.id, r);
   }
   return [...seen.values()];
+}
+
+/** 相手（フォルダ）に登録された電話番号（iMessage/SMS の宛先）。P 付き・無しの名簿行をまとめる */
+export async function loadPartyPhones(folder: string | null | undefined): Promise<string[]> {
+  const f = normFolder(folder);
+  const sb = createServiceClient();
+  if (!f || !sb) return [];
+  const { data } = await sb.from("comm_parties").select("chat_ids").in("partner_folder", [f, `P${f}`]);
+  const out: string[] = [];
+  for (const row of data || []) {
+    for (const p of phonesFromChatIds((row as { chat_ids?: unknown }).chat_ids)) if (!out.includes(p)) out.push(p);
+  }
+  return out;
 }
