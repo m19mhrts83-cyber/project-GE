@@ -72,8 +72,8 @@ agents:
   "312":
     gha: { workflows: [todoist-312-collect.yml] }
   "313":
-    expected_per_week: 7
-    note: 毎日 20:00。Slack の「313 本日のタスク処置」で数える
+    expected_per_week: 1
+    note: 週1回・金曜 20:00 の週の整理。Slack の「313 週の整理」（#consult）で数える
   "314":
     files:
       glob: .jarvis_state/weekly_review_314/facts_*.md
