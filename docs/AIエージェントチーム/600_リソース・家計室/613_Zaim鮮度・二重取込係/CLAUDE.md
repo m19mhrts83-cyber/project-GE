@@ -18,14 +18,14 @@
 | 柱 | 内容 |
 |---|---|
 | **入口** | Zaim CSV・`online_accounts`・前回 learn snapshot・学習ルール・`config/zaim_category_catalog.yaml` |
-| **確認** | 高確信度の集計／費目は自動適用。曖昧費目・OTP失敗・「おかしい」suppress 解除だけ人 |
+| **確認** | 高確信度の集計／費目は自動適用。曖昧費目・ログインOTPが取れない／失敗した時・「おかしい」suppress 解除だけ人 |
 | **履歴** | `/zaim` changelog・学習ルール JSON・Todoist（残留 stale）・本フォルダ `logs/` |
-| **停止** | `JARVIS_ZAIM_*_DISABLE`／口座 `automation: off`／Playwright lock 競合／OTP 不可口座は更新スキップ |
+| **停止** | `JARVIS_ZAIM_*_DISABLE`／口座 `automation: off`／Playwright lock 競合／OTP が取れない口座は更新スキップ |
 
 ## 1. 役割
 
 - **やること**
-  1. **銀行・カード連携の鮮度**: 遅れ（stale）検知 →（Mac）更新ボタン／OTP 可能なら再接続 → 再 check
+  1. **銀行・カード連携の鮮度**: 遅れ（stale）検知 →（Mac）更新ボタン／OTP が取れれば再接続（ログイン OTP は全ボット可） → 再 check
   2. **二重取込・集計の安全な直し**: Watch runner の高確信度アクションを適用
   3. **費目学習（二段）**: 前回CSV×今回CSVの費目変化を累積。**その他系→店名キー**（除外店以外）、**食費など→店+金額キー**。`count>=2` で Web 自動直し。結果を `/zaim` と Slack `#report` に載せる
   4. **開いたときの状態**: 定時サイクル後、ダッシュ冒頭が「遅れなし／学習・修正は確認用」に近づくこと
@@ -54,10 +54,10 @@
 | 外部連携（API） | ○ | Supabase `watch_status`（`zaim_quality`）投影 |
 | CLI | ○ | `jarvis_zaim_*` 一式（下記） |
 | ブラウザ／Playwright | ○ | Mac 専有。CSV export・銀行更新ボタン。GHA は check のみ |
-| 画面操作（OTP） | △ | Messages DB／メール OTP。値はチャットに出さない |
+| 画面操作（OTP） | △ | ログイン OTP は全ボット可。Messages DB／メール OTP。値はチャットに出さない |
 
 **秘密**: `.env.jarvis_private` のみ。本フォルダ `.env` はキー名だけ（[`.env.example`](./.env.example)）。  
-**人が確かめる**: `/zaim` の「確認した」「おかしい」、曖昧費目のピッカー、OTP が取れない口座の手動更新。
+**人が確かめる**: `/zaim` の「確認した」「おかしい」、曖昧費目のピッカー、ログイン OTP が取れない口座の手動更新。
 
 ## 4. 報告先
 
@@ -102,7 +102,7 @@
 1. `jarvis_zaim_bank_sync_check.py`（遅れ・欠落の数値化）。判定の軸は2つ:
    - CSV の最終取引日のラグ（従来）
    - Zaim の更新日時・エラー表示（2026-11-25〜）。**更新日時が閾値内でエラーなし → 取引が古くても stale にせず「取引なし・連携OK」（`sync_state: alive_no_txn`）**。更新日時が古い（`sync_stopped`）／エラー表示（`needs_reauth`・`sync_error`）→ stale。更新日時が取れない・口座が画面で見つからない（`unverified`）→ 従来の CSV 判定に戻し「更新日時は確かめられなかった」と表示（安全側）
-2. 許可時: `jarvis_zaim_bank_sync_manual.py --from-stale`（または `jarvis_zaim_reconnect.py --from-stale`）。OTP は YAML `otp_channel` がある口座のみ
+2. 許可時: `jarvis_zaim_bank_sync_manual.py --from-stale`（または `jarvis_zaim_reconnect.py --from-stale`）。ログイン OTP は YAML `otp_channel` がある口座のみ
 3. `jarvis_zaim_watch_runner.py --skip-finance`（二重取込・費目の安全適用）
 4. 残留 stale／失敗があれば Todoist または `#ops`（dedupe あり）
 
