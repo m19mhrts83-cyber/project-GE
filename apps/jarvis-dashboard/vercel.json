@@ -7,8 +7,13 @@
   "ignoreCommand": "git diff --quiet HEAD^ HEAD -- .",
   "git": {
     "deploymentEnabled": {
+      "**": false,
       "claude/**": false,
-      "codex/**": false
+      "codex/**": false,
+      "main": true
     }
+  },
+  "github": {
+    "silent": true
   }
 }
