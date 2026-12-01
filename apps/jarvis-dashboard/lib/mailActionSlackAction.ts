@@ -4,7 +4,9 @@
  */
 import { checkLink, signLink, type LinkCheck } from "@/lib/actionKeys";
 import { isChatworkRow, postChatworkMessage, roomLabel } from "@/lib/chatworkSend";
-import { loadChatworkRooms } from "@/lib/commHistoryServer";
+import { loadChatworkRooms, loadPartyPhones } from "@/lib/commHistoryServer";
+import { createHash } from "crypto";
+import { isImessageChannel } from "@/lib/maChatDraftCopy";
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { sendGmailViaEnv } from "@/lib/gmail/sendFromEnv";
@@ -215,6 +217,50 @@ export async function saveChatDraftMsgRef(
   if (ref) payload.chat_draft_msg = ref;
   else delete payload.chat_draft_msg;
   await sb.from("triage_items").update({ payload, updated_at: new Date().toISOString() }).eq("id", id);
+}
+
+/**
+ * iMessage の送信待ちに1通積む（Slack の［📤 iMessageで送る］→ 確認ダイアログの「送信する」）。
+ * 送るのは Mac の係（scripts/jarvis_imessage_send_worker.py）。ここでは送らない。
+ * 宛先は名簿 comm_parties.chat_ids.phones の1件だけ（複数・無しは送らない）。同じ要対応の二重積みは DB の一意索引で止める。
+ */
+export async function enqueueImessageSend(
+  id: string,
+  opts: { requestedBy?: string; slackChannel?: string; slackTs?: string },
+): Promise<{ ok: true; handle: string; body: string; who: string } | { ok: false; message: string }> {
+  const sb = createServiceClient();
+  if (!sb) return { ok: false, message: "Supabase が未設定です" };
+  const row = await fetchMailActionTriage(id);
+  if (!row) return { ok: false, message: "対象の要対応が見つかりません" };
+  if (String(row.status || "") === "sent") return { ok: false, message: "もう返信済みです（送っていません）" };
+  if (!isImessageChannel(String(row.channel || ""))) return { ok: false, message: "iMessage の要対応ではありません" };
+  const body = String(row.draft_text || "").trim();
+  if (!body) return { ok: false, message: "返信案がありません。「✍️ 返信案を作る」を先に押してください" };
+  const phones = await loadPartyPhones(row.folder);
+  if (phones.length !== 1) {
+    return {
+      ok: false,
+      message: phones.length
+        ? "名簿に番号が複数あり宛先を決められないので送っていません。「iMessageで開く」から送ってください"
+        : "名簿（連絡先一覧の phones）に番号が無いので送れません",
+    };
+  }
+  const handle = phones[0];
+  const { error } = await sb.from("chat_send_jobs").insert({
+    triage_id: id,
+    channel: "imessage",
+    to_handle: handle,
+    body,
+    body_hash: createHash("sha256").update(body, "utf8").digest("hex"),
+    requested_by: opts.requestedBy || null,
+    slack_channel: opts.slackChannel || null,
+    slack_ts: opts.slackTs || null,
+  });
+  if (error) {
+    if (error.code === "23505") return { ok: false, message: "この要対応はもう送信待ち（または送信済み）です。二重には送りません" };
+    return { ok: false, message: `送信待ちに積めませんでした: ${error.message}` };
+  }
+  return { ok: true, handle, body, who: String(row.partner || row.from_email || "相手") };
 }
 
 export async function fetchMailActionTriage(
