@@ -218,6 +218,29 @@ class WiringTests(unittest.TestCase):
                     with contextlib.redirect_stdout(io.StringIO()):
                         self.assertEqual(evidence._collect_main(SimpleNamespace(out=tmp,loans_json='none',only='all',executor='codex'),run),0)
                 self.assertEqual(set(run.data['results'].values()),{'skipped'})
+    def test_executor_collector_matrix(self):
+        """executor ごとに、どの取得器が動き/飛ばされるか（ログイン系6取得器は jarvis・orca のみ。残高読取と撮影だけ）。"""
+        keys=['paypay','sbi_net','axa','akatsuki','sony','prudential']
+        names={k:'capture_'+k for k in keys}
+        runs={'jarvis':set(keys),'orca':set(keys),
+              'codex':set(),'misslemon':set(),'friday':set()}
+        for executor,expected in runs.items():
+            with self.subTest(executor=executor), tempfile.TemporaryDirectory() as tmp, patch.object(rt.DecisionStore,'read',return_value=[]):
+                with rt.Run('evidence',keys,root=Path(tmp)/'logs') as run:
+                    with contextlib.ExitStack() as stack:
+                        mocks={k:stack.enter_context(patch.object(evidence,n)) for k,n in names.items()}
+                        stack.enter_context(patch.object(evidence,'_write_inventory'))
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            evidence._collect_main(SimpleNamespace(out=tmp,loans_json='none',only='all',executor=executor),run)
+                    self.assertEqual({k for k,m in mocks.items() if m.called},expected)
+                    for k in set(keys)-expected:self.assertEqual(run.data['results'][k],'skipped')
+    def test_orca_executor_is_accepted_by_cli(self):
+        with patch.object(sys,'argv',['x','--executor','orca','--dry-run']), patch.object(evidence,'Path',evidence.Path), contextlib.redirect_stdout(io.StringIO()) as out, \
+             patch('jarvis_portfolio_weekly.load_private_env'), patch.object(rt.DecisionStore,'read',return_value=[]), tempfile.TemporaryDirectory() as tmp:
+            original=rt.Run
+            with patch.object(rt,'Run',side_effect=lambda *a,**kw:original(*a,**kw,root=Path(tmp))):
+                self.assertEqual(evidence.main(),0)
+        self.assertIn('"preview": true',out.getvalue())
     def test_weekly_dry_run_does_not_create_client(self):
         args=SimpleNamespace(only='sbi_index',retry_run=None,sony_only=False,cloud_only=False,dry_run=True,force=False,run_id=None)
         original=rt.Run

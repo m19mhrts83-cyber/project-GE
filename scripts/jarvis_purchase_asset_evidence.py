@@ -257,6 +257,19 @@ def _write_inventory() -> None:
     (OUT / "_提出用一覧.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+# 金融機関ログインを伴う6取得器は Jarvis・Orca が実行者（保険・証券は 2026-12-02、銀行の残高取得も 2026-12-02 決定・item210）。
+# 銀行 paypay・sbi_net も残高の読取と画面撮影だけ（ログイン→スクショ。振込・取引・設定変更・確認コード入力へ進む経路は無い）。
+# 送金・IB の操作は人（617 の線）で、本ファイルでは行わない。
+LOGIN_COLLECTOR_KEYS = frozenset({'paypay', 'sbi_net', 'axa', 'akatsuki', 'sony', 'prudential'})
+LOGIN_COLLECTOR_EXECUTORS = frozenset({'jarvis', 'orca'})
+
+
+def collector_allowed(key: str, executor: str) -> bool:
+    if key in LOGIN_COLLECTOR_KEYS:
+        return executor in LOGIN_COLLECTOR_EXECUTORS
+    return True
+
+
 def _collect_main(args, run) -> int:
     global OUT, LOANS_JSON, CAPTURE_STARTED
     RESULTS.clear()
@@ -286,8 +299,8 @@ def _collect_main(args, run) -> int:
             continue
         before = len(RESULTS)
         CAPTURE_STARTED = datetime.now(timezone.utc).isoformat()
-        if key in ('paypay','sbi_net','axa','akatsuki','sony','prudential') and getattr(args,'executor','codex') != 'jarvis':
-            log('skip',key,'','jarvis_only_bank_ib_or_otp_capable_collector')
+        if not collector_allowed(key, getattr(args,'executor','codex')):
+            log('skip',key,'','jarvis_or_orca_only_login_collector')
             run.data['results'][key] = 'skipped'
             run.persist()
             continue
@@ -344,7 +357,7 @@ def main() -> int:
         default=str(LOANS_JSON),
         help="loan-tracker エクスポート JSON",
     )
-    ap.add_argument("--executor", choices=("codex","jarvis","misslemon","friday"), default="codex")
+    ap.add_argument("--executor", choices=("codex","jarvis","orca","misslemon","friday"), default="codex")
     ap.add_argument("--run-id", help="Reserved UUID for an explicit once-only decision")
     ap.add_argument("--retry-run")
     ap.add_argument("--dry-run", action="store_true")
