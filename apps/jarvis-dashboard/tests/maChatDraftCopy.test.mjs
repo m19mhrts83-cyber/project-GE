@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  IMSEND_EXPIRE_MIN,
+  MA_IMSEND_ACTION_ID,
   chatDraftHowTo,
+  imsendButton,
+  imsendQueuedBlocks,
   chatDraftMsgRef,
   isImessageChannel,
   phonesFromChatIds,
@@ -61,4 +65,28 @@ test("sms ページ: 番号は末尾4桁だけ見せ、本文はエスケープ�
   const none = smsPageHtml({ who: "x", draft: "a", phones: [], note: "番号なし" });
   assert.ok(!none.includes("location.href"));
   assert.ok(none.includes("番号なし"));
+});
+
+test("［📤 iMessageで送る］は確認ダイアログに相手・番号末尾・文面を出す（番号の全桁は出さない）", () => {
+  const b = imsendButton({ id: "t-123456", who: "水田塾", draft: "承知しました。", handle: "+819012345678" });
+  assert.equal(b.action_id, MA_IMSEND_ACTION_ID);
+  assert.equal(b.value, "ma:imsend:t-123456");
+  const c = b.confirm;
+  assert.equal(c.confirm.text, "送信する");
+  assert.match(c.text.text, /水田塾（•+5678）/);
+  assert.match(c.text.text, /承知しました。/);
+  assert.ok(!JSON.stringify(b).includes("9012345678"));
+  assert.ok(c.text.text.length <= 300);
+});
+
+test("送信待ちカードは番号末尾だけ・取りやめの分数を案内", () => {
+  const blocks = imsendQueuedBlocks({ who: "水田塾", handle: "+819012345678", draft: "a\nb" });
+  const all = JSON.stringify(blocks);
+  assert.ok(!all.includes("9012345678"));
+  assert.match(all, /送信待ち/);
+  assert.match(all, new RegExp(`${IMSEND_EXPIRE_MIN} 分`));
+});
+
+test("案内文: 送るボタンがある時は「送信する」で Mac から送る旨", () => {
+  assert.match(chatDraftHowTo({ channel: "iMessage/SMS", sms: true, imsend: true, plainPosted: true }), /Mac のメッセージから/);
 });

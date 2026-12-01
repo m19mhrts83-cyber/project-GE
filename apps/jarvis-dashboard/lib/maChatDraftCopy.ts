@@ -85,10 +85,15 @@ export function chatDraftHowTo(input: {
   appText?: string | null;
   sms?: boolean;
   plainPosted?: boolean;
+  /** ［📤 iMessageで送る］がある */
+  imsend?: boolean;
 }): string {
   const copy = input.plainPosted
     ? "スレッドの「案の本文」を長押し→「テキストをコピー」（本文だけ取れます。PC は選択）"
     : "案を選択してコピー";
+  if (input.imsend) {
+    return "「📤 iMessageで送る」→ 確認で「送信する」を押すと Mac のメッセージからこの案をそのまま送ります（1通ずつ）。直してから送る時は「iMessageで開く」→ 本文入りで開くので直して送信 → 「返信済みにする」";
+  }
   if (input.sms) {
     return `「iMessageで開く」→ 本文入りでメッセージが開くので、宛先と文面を確かめて送信 → 「返信済みにする」（開けない時は ${copy}）`;
   }
@@ -140,4 +145,65 @@ ${buttons}
 <script>document.getElementById("c").onclick=function(){var t=document.getElementById("d");t.select();(navigator.clipboard?navigator.clipboard.writeText(t.value):Promise.reject()).then(function(){document.getElementById("c").textContent="コピーしました";},function(){document.execCommand("copy");document.getElementById("c").textContent="コピーしました";});};</script>
 ${auto}
 </body></html>`;
+}
+
+// ---------------------------------------------------------------- 段階2: Slack から iMessage を送る
+
+/** ボタンの action_id（value は `ma:imsend:{id}`） */
+export const MA_IMSEND_ACTION_ID = "mail_action_imsend";
+
+/** 送信待ちが Mac に拾われないまま、この分を過ぎたら送らない（何時間も後に突然送らない） */
+export const IMSEND_EXPIRE_MIN = 30;
+
+/** 番号は末尾4桁だけ見せる */
+export function maskHandle(p: string): string {
+  const s = String(p || "");
+  return s.length > 4 ? `${"•".repeat(Math.min(7, s.length - 4))}${s.slice(-4)}` : s;
+}
+
+/**
+ * ［📤 iMessageで送る］。Slack の確認ダイアログに宛先（名前と番号の末尾）と文面を出し、
+ * 「送信する」のタップを1通ごとの了承にする。
+ */
+export function imsendButton(input: { id: string; who: string; draft: string; handle: string }): Record<string, unknown> {
+  const body = String(input.draft || "").trim();
+  const preview = body.length > 240 ? `${body.slice(0, 240)}…` : body;
+  return {
+    type: "button",
+    text: { type: "plain_text", text: "📤 iMessageで送る", emoji: true },
+    action_id: MA_IMSEND_ACTION_ID,
+    value: `ma:imsend:${input.id}`,
+    confirm: {
+      title: { type: "plain_text", text: "iMessageで送信" },
+      text: {
+        type: "plain_text",
+        text: `${input.who.slice(0, 30)}（${maskHandle(input.handle)}）に、この文面をそのまま送ります。\n\n${preview}`.slice(0, 300),
+      },
+      confirm: { type: "plain_text", text: "送信する" },
+      deny: { type: "plain_text", text: "やめる" },
+    },
+  };
+}
+
+/** 送信待ちに積んだ後のカード（Mac が送ったら「送信しました」に差し替わる） */
+export function imsendQueuedBlocks(input: { who: string; handle: string; draft: string }): Array<Record<string, unknown>> {
+  const body = String(input.draft || "").trim();
+  return [
+    {
+      type: "section",
+      text: {
+        type: "mrkdwn",
+        text: `⏳ *iMessage 送信待ち*（${input.who.slice(0, 40)}・${maskHandle(input.handle)}）\nMac のメッセージから送ります。送ったらこのカードが「送信しました」に変わります。\n>${body.slice(0, 600).replace(/\n/g, "\n>")}`.slice(0, 2900),
+      },
+    },
+    {
+      type: "context",
+      elements: [
+        {
+          type: "mrkdwn",
+          text: `${IMSEND_EXPIRE_MIN} 分たっても送られない時（Mac が止まっている等）は送らずに取りやめ、このカードでお知らせします。`,
+        },
+      ],
+    },
+  ];
 }

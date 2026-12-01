@@ -14,6 +14,7 @@ import {
   saveMailActionDraft,
   saveMailActionPrep,
   saveChatDraftMsgRef,
+  enqueueImessageSend,
   type MailActionSlackAction,
 } from "@/lib/mailActionSlackAction";
 import { signLink } from "@/lib/actionKeys";
@@ -21,6 +22,8 @@ import { loadPartyPhones } from "@/lib/commHistoryServer";
 import {
   chatDraftHowTo,
   chatDraftMsgRef,
+  imsendButton,
+  imsendQueuedBlocks,
   isImessageChannel,
   plainDraftMessage,
 } from "@/lib/maChatDraftCopy";
@@ -82,7 +85,7 @@ export function maTimingFromMeta(meta: MaModalMeta) {
 }
 
 /** カードのボタン。prep =「過去資料で回答案（後回し）」: 資料探し＋下書き＋Todoist */
-export type MaButtonAction = MailActionSlackAction | "prep" | "chatdraft" | "full";
+export type MaButtonAction = MailActionSlackAction | "prep" | "chatdraft" | "full" | "imsend";
 
 /** value: ma:reply|skip|todoist|done|prep:{triage_id} */
 export function parseMaButtonValue(
@@ -90,10 +93,10 @@ export function parseMaButtonValue(
 ): { action: MaButtonAction; id: string } | null {
   const m = String(value || "")
     .trim()
-    .match(/^ma:(reply|skip|todoist|done|prep|chatdraft|full):([a-zA-Z0-9_.:-]{6,80})$/i);
+    .match(/^ma:(reply|skip|todoist|done|prep|chatdraft|full|imsend):([a-zA-Z0-9_.:-]{6,80})$/i);
   if (!m) return null;
   const extra = m[1].toLowerCase();
-  if (extra === "prep" || extra === "chatdraft" || extra === "full") {
+  if (extra === "prep" || extra === "chatdraft" || extra === "full" || extra === "imsend") {
     return isMailActionTriageId(m[2]) ? { action: extra, id: m[2] } : null;
   }
   const action = parseMaAction(m[1]);
@@ -942,6 +945,8 @@ export async function handleMaBlockAction(opts: {
   messageBlocks?: unknown;
   /** カードがスレッド内ならその親の ts（返信案の本文を同じスレッドに出す） */
   messageThreadTs?: string;
+  /** 押した人（Slack user id。iMessage 送信の記録用） */
+  userId?: string;
 }): Promise<{
   kind: "replace" | "delete" | "ephemeral" | "modal_opened" | "error";
   text: string;
@@ -963,6 +968,21 @@ export async function handleMaBlockAction(opts: {
       messageBlocks: opts.messageBlocks,
       threadTs: opts.messageThreadTs,
     });
+  }
+
+  // ［📤 iMessageで送る］→ 確認ダイアログの「送信する」= 1通ごとの了承。送るのは Mac の係
+  if (action === "imsend") {
+    const q = await enqueueImessageSend(triageId, {
+      requestedBy: opts.userId,
+      slackChannel: channelId,
+      slackTs: messageTs,
+    });
+    if (!q.ok) return { kind: "ephemeral", text: `❌ ${q.message}` };
+    return {
+      kind: "replace",
+      text: `iMessage 送信待ち（${q.who}）`,
+      blocks: imsendQueuedBlocks({ who: q.who, handle: q.handle, draft: q.body }) as ReturnType<typeof maDoneBlocks>,
+    };
   }
 
   if (action === "full") {
@@ -1090,6 +1110,8 @@ export function maChatDraftBlocks(input: {
   smsUrl?: string | null;
   /** 同じスレッドに「案の本文だけ」のメッセージを出せたか（案内文を変える） */
   plainPosted?: boolean;
+  /** iMessage の宛先が名簿で1つに決まる時だけ［📤 iMessageで送る］を出す */
+  imsendHandle?: string | null;
 }): Array<Record<string, unknown>> {
   const head = `✍️ *${input.channel}の返信案*（${input.who.slice(0, 40)}）`;
   const text = input.draft.trim()
@@ -1105,6 +1127,9 @@ export function maChatDraftBlocks(input: {
       url: input.smsUrl,
       action_id: "mail_action_open_sms",
     });
+  }
+  if (input.imsendHandle && input.draft.trim()) {
+    elements.push(imsendButton({ id: input.id, who: input.who, draft: input.draft, handle: input.imsendHandle }));
   }
   if (input.app && !sms) {
     elements.push({
@@ -1147,6 +1172,7 @@ export function maChatDraftBlocks(input: {
     appText: input.app?.text,
     sms,
     plainPosted: Boolean(input.plainPosted && input.draft.trim()),
+    imsend: Boolean(input.imsendHandle && input.draft.trim()),
   });
   return [
     { type: "section", text: { type: "mrkdwn", text: text.slice(0, 2900) } },
@@ -1223,10 +1249,13 @@ async function startChatDraft(opts: {
         }).catch(() => false);
       }
       let smsLink: string | null = null;
+      let imsendHandle: string | null = null;
       if (draft.ok && isImessageChannel(channelRaw)) {
         const phones = await loadPartyPhones(row.folder).catch(() => [] as string[]);
         const sig = phones.length ? signLink("mail", `ma:${triageId}:sms`) : "";
         if (sig) smsLink = `${dashboardBase()}/api/g/sms/${encodeURIComponent(triageId)}?s=${encodeURIComponent(sig)}`;
+        // 段階2: 宛先が1つに決まる時だけ Slack から送れる（JARVIS_IMESSAGE_SEND=0 で出さない）
+        if (phones.length === 1 && (process.env.JARVIS_IMESSAGE_SEND || "1").trim() !== "0") imsendHandle = phones[0];
       }
       const blocks = maChatDraftBlocks({
         id: triageId,
@@ -1237,6 +1266,7 @@ async function startChatDraft(opts: {
         app,
         smsUrl: smsLink,
         plainPosted,
+        imsendHandle,
       });
       if (bot && channelId && messageTs) {
         await slackApi(bot, "chat.update", {

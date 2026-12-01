@@ -468,6 +468,7 @@ export async function POST(request: NextRequest) {
         messageTs,
         messageBlocks: (payload.message as { blocks?: unknown } | undefined)?.blocks,
         messageThreadTs: (payload.message as { thread_ts?: string } | undefined)?.thread_ts,
+        userId: (payload.user as { id?: string } | undefined)?.id,
       });
       if (result.kind === "modal_opened") {
         if (result.run) after(result.run);
