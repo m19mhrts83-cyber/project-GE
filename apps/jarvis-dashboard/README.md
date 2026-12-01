@@ -182,6 +182,8 @@ Site URL = `https://jarvis-dashboard-amber.vercel.app`、Redirect に `/auth/cal
 
 **本番自動デプロイ**: Vercel プロジェクト `jarvis-dashboard` は GitHub `m19mhrts83-cyber/project-GE` に接続済み（Root Directory = `apps/jarvis-dashboard`、Production Branch = `main`）。`main` への merge / push で本番へ自動デプロイ。モノレポの別アプリは `project-ge`（`apps/kamiooya-qa-web`）側。
 
+**通知と試し版を止めた（2026-12-02）**: `vercel.json` の `github.silent: true` で PR・コミットへの Vercel のコメントを止め、`git.deploymentEnabled` で `main` 以外の試し版（preview）を作らない。Vercel の決まりで複数パターンに当たる時は1つでも `true` があればデプロイするので、`"**": false` と `"main": true` で `main` の本番デプロイは残る。
+
 **取り残しに注意（2026-11-10）**: `vercel.json` の `ignoreCommand` は「main の一番新しいコミットがこのフォルダを変えたか」だけを見る。デプロイ回数の上限などでこのフォルダの変更が出そびれたあと、別フォルダの変更が main に入ると、その本番デプロイは「変更なし」でキャンセルされ、ダッシュボードの変更は出ないまま残る。そのときは Vercel の画面でこのフォルダを変えたコミットを指定して本番デプロイするか、このフォルダに触れる次の PR をマージする。
 
 1. （初回のみ）Vercel にログインし、ルートを `apps/jarvis-dashboard` にして import
