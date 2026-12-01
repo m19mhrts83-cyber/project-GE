@@ -257,6 +257,21 @@ def _write_inventory() -> None:
     (OUT / "_提出用一覧.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+# 銀行IB（送金・確認コードの線）は Jarvis のみ。保険・証券の4取得器は Jarvis・Orca が実行者（2026-12-02〜）。
+BANK_IB_KEYS = frozenset({'paypay', 'sbi_net'})
+INSURANCE_SECURITIES_KEYS = frozenset({'axa', 'akatsuki', 'sony', 'prudential'})
+BANK_IB_EXECUTORS = frozenset({'jarvis'})
+INSURANCE_SECURITIES_EXECUTORS = frozenset({'jarvis', 'orca'})
+
+
+def collector_allowed(key: str, executor: str) -> bool:
+    if key in BANK_IB_KEYS:
+        return executor in BANK_IB_EXECUTORS
+    if key in INSURANCE_SECURITIES_KEYS:
+        return executor in INSURANCE_SECURITIES_EXECUTORS
+    return True
+
+
 def _collect_main(args, run) -> int:
     global OUT, LOANS_JSON, CAPTURE_STARTED
     RESULTS.clear()
@@ -286,8 +301,8 @@ def _collect_main(args, run) -> int:
             continue
         before = len(RESULTS)
         CAPTURE_STARTED = datetime.now(timezone.utc).isoformat()
-        if key in ('paypay','sbi_net','axa','akatsuki','sony','prudential') and getattr(args,'executor','codex') != 'jarvis':
-            log('skip',key,'','jarvis_only_bank_ib_or_otp_capable_collector')
+        if not collector_allowed(key, getattr(args,'executor','codex')):
+            log('skip',key,'','jarvis_only_bank_ib' if key in BANK_IB_KEYS else 'jarvis_or_orca_only_otp_capable_collector')
             run.data['results'][key] = 'skipped'
             run.persist()
             continue
@@ -344,7 +359,7 @@ def main() -> int:
         default=str(LOANS_JSON),
         help="loan-tracker エクスポート JSON",
     )
-    ap.add_argument("--executor", choices=("codex","jarvis","misslemon","friday"), default="codex")
+    ap.add_argument("--executor", choices=("codex","jarvis","orca","misslemon","friday"), default="codex")
     ap.add_argument("--run-id", help="Reserved UUID for an explicit once-only decision")
     ap.add_argument("--retry-run")
     ap.add_argument("--dry-run", action="store_true")
