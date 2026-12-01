@@ -2,8 +2,11 @@ import Shell from "@/components/Shell";
 import { Suspense } from "react";
 import AgentTeamClient from "@/components/agent-team/AgentTeamClient";
 import MaturityPanel from "@/components/agent-team/MaturityPanel";
+import TimelinePanel from "@/components/agent-team/TimelinePanel";
 import TimeUsePanel from "@/components/agent-team/TimeUsePanel";
 import WeeklyActivityPanel from "@/components/agent-team/WeeklyActivityPanel";
+import scheduleData from "@/data/agentTeamSchedule.json";
+import faces from "@/data/slackCaptainFaces.json";
 import {
   getAgentTeam,
   getGenres,
@@ -12,6 +15,7 @@ import {
   getOpsMeta,
   getPermissionsMeta,
 } from "@/lib/agentTeam";
+import { buildTimeline, dayOfWeekJst } from "@/lib/agentTeamSchedule";
 
 export const dynamic = "force-dynamic";
 
@@ -21,11 +25,13 @@ export default function AgentTeamPage() {
   const genres = getGenres();
   const permissionsMeta = getPermissionsMeta();
   const opsMeta = getOpsMeta();
+  const timeline = buildTimeline(scheduleData, team, faces);
 
   return (
     <Shell active="/agent-team">
       <h1>AIエージェントチーム</h1>
       <TimeUsePanel />
+      <TimelinePanel timeline={timeline} today={dayOfWeekJst(new Date())} />
       <AgentTeamClient
         departments={team.departments}
         agents={team.agents}

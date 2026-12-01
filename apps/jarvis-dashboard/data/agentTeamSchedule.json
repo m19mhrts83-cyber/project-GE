@@ -1,0 +1,134 @@
+{
+  "_source": [
+    "/agent-team「いま、誰が・いつ・何を自動でしているか」の時刻と曜日の表（2026-12-01 確認）。画面のコードには時刻・名前を書かず、ここと agentTeam.json から出す。",
+    "社員の番号・名前・状態、隊の名前、隊長の名前、Grok 部長の名前: data/agentTeam.json（元は docs/AIエージェントチーム/agents_registry.yaml）から引く。ここには番号（agent）・隊（lead）・bot の id だけを書く。停止・廃止の社員は画面に出ない。顔は data/slackCaptainFaces.json。",
+    "時刻・曜日: Orca の予約一覧（隊長・大佐の定時）、Mac の launchd（111・114・211・313・315・318・618・715・814/815・Jarvis）、.github/workflows の cron（111・116・211・315・516・615）、116 の朝の起票は agents_registry.yaml の schedule。",
+    "313 は agents_registry.yaml の schedule が「毎日20:00」のままだが、実際の予約（scripts の install と launchd）は金曜だけなので金曜にしている。",
+    "番頭さん: docs/AIエージェントチーム/54_。ボットの持ち場: 62_・64_。顔と呼び名: 67_。Grok 部長の曜日と時刻: agentTeam.json の schedule と大佐のメモ grok_org_20261127。",
+    "時刻は記録上の予定で、毎回動いた保証ではない。公開リポなので、秘密・取引先名・物件名・金額・個人名は書かない。予約を変えたらこのファイルも直す。"
+  ],
+  "as_of": "2026-12-01",
+  "source_note": "出どころ：社員名・状態・隊長は agents_registry.yaml（/agent-team のデータ）。時刻・曜日は Orca の予約一覧、Mac と GitHub の定期実行、各ボットの決まり（54・62・64・67）、大佐のメモ。番頭さんとジョナサンの顔は未登録のため頭文字の仮の印です。",
+  "window": { "start": "05:00", "end": "24:00" },
+  "statuses": { "run": "運用中", "dev": "設計中", "cand": "候補" },
+  "status_map": { "運用": "run", "運用確認": "run", "設計中": "dev", "候補": "cand" },
+  "blocks": [
+    {
+      "key": "000",
+      "tone": "orca",
+      "lead": "000",
+      "face": "000",
+      "role": "★000 Orca全体のリーダー",
+      "how": "室をまたぐ件と原因の深い件を引き取る。隊長不在の200・700・800室は代わりに見る。水・土はTodoistの消化を束ね、第1土曜にGrokとOrcaを比べる。"
+    },
+    {
+      "key": "100",
+      "tone": "orca",
+      "lead": "100",
+      "face": "100",
+      "dept": "100",
+      "how": "配下111〜116の状態を把握し、大佐・ホークの割当と番頭さんの指摘を受けて室内の実行を進める。毎晩21:10に本日のまとめ。"
+    },
+    {
+      "key": "300",
+      "tone": "orca",
+      "lead": "300",
+      "face": "300",
+      "dept": "300",
+      "how": "配下311〜319の品質とTodoistまわりを見る。#opsに315の異常が出たら1手で直す。土曜は週次レビュー、金曜は生存確認。"
+    },
+    {
+      "key": "500",
+      "tone": "orca",
+      "lead": "500",
+      "face": "500",
+      "dept": "500",
+      "how": "問合せの準備と業者開拓の見守り。516の止まりを30分おきに見張り、平日朝夕にまとめる。金曜は生存確認。"
+    },
+    {
+      "key": "600",
+      "tone": "orca",
+      "lead": "600",
+      "face": "600",
+      "dept": "600",
+      "how": "円動向・資産記録・ポイント還元などの係を育てている最中。毎晩21:30にまとめ（試行）。"
+    },
+    {
+      "key": "grok",
+      "tone": "grok",
+      "name": "ホーク",
+      "face": "hawk",
+      "role": "Grok側の参謀・リーダー",
+      "how": "Grokの部長たちを束ね、日曜20:00に週次統括。できない所はSlack #ai-hubで大佐・隊長へ頼む。"
+    },
+    {
+      "key": "banto",
+      "tone": "banto",
+      "name": "番頭さん",
+      "mark": "番",
+      "role": "全体を見回る懐刀（Muse）",
+      "how": "朝5:50・平日昼11:50・夜21:30に巡回し、停滞・忘れ物・準備不足を見つけて指摘する。命令はしない。"
+    },
+    {
+      "key": "001",
+      "tone": "dx",
+      "name": "ジョナサン",
+      "mark": "J",
+      "role": "001 DX・AI教育のスペシャリスト",
+      "how": "定時の自動はまだ無し。依頼で動く。講座資料・教育まわりのまとめ役。"
+    }
+  ],
+  "events": [
+    { "time": "05:50", "block": "banto", "who": "番頭さん", "status": "run", "what": "朝の巡回。前夜からの変化を先回りで確認" },
+    { "time": "06:30", "block": "grok", "bot": "weather", "status": "run", "what": "天気をSlackへ直接投稿" },
+    { "time": "07:30", "block": "000", "agent": "211", "what": "返信・案内文の下書き（200室は大佐が代わりに見る）" },
+    { "time": "08:00", "block": "600", "agent": "615", "days": [1, 4], "what": "円相場の動きを報告" },
+    { "time": "08:30", "block": "000", "lead": "000", "status": "run", "days": [3, 6], "what": "Todoistの消化を束ねる" },
+    { "time": "08:38", "block": "100", "agent": "116", "days": "weekdays", "what": "朝のメールから要対応を拾う" },
+    { "time": "09:00", "block": "000", "lead": "000", "status": "run", "days": [6], "what": "週の候補出し（新設・やめる・格上げ）" },
+    { "time": "09:10", "block": "grok", "bot": "app_dev", "status": "run", "days": [0], "what": "アプリの週次点検、Jarvis向けカード最大3枚" },
+    { "time": "09:10", "block": "600", "agent": "618", "what": "資産の記録を取りに行く（週単位）" },
+    { "time": "09:30", "block": "500", "agent": "516", "days": "weekdays", "what": "定時まとめ（朝の回）" },
+    { "time": "09:40", "block": "300", "lead": "300", "status": "run", "days": [6], "what": "314 週次レビュー" },
+    { "time": "10:00", "block": "000", "lead": "000", "status": "run", "days": [6], "month_week": 1, "what": "GrokとOrcaの比べ" },
+    { "time": "10:00", "block": "000", "lead": "000", "status": "run", "days": [6], "month_week": 1, "what": "戦力・基盤の見直し" },
+    { "time": "10:30", "block": "300", "agent": "318", "what": "毎朝Todoistを消化" },
+    { "time": "11:15", "block": "100", "agent": "114", "what": "取り込んだ物件を一次判定" },
+    { "time": "11:50", "block": "100", "agent": "111", "what": "連絡を整理（GitHubの定期実行）" },
+    { "time": "11:50", "block": "banto", "who": "番頭さん", "status": "run", "days": "weekdays", "what": "平日昼の巡回。午前分の確認" },
+    { "time": "12:30", "block": "100", "agent": "116", "days": "weekdays", "what": "昼のメール確認" },
+    { "time": "12:30", "block": "000", "agent": "814", "who": "814・815 画面更新係", "what": "ダッシュボードとKURASHIFTを更新（800室は大佐が代わりに見る）" },
+    { "time": "16:00", "block": "500", "agent": "516", "days": "weekdays", "what": "業者開拓の進みを見守る" },
+    { "time": "16:30", "block": "grok", "bot": "resource", "status": "run", "days": [5], "what": "家計・税務などの週次" },
+    { "time": "17:00", "block": "grok", "bot": "partner_dx", "status": "cand", "days": [5], "what": "本業の社外パートナー向け週次" },
+    { "time": "17:30", "block": "500", "lead": "500", "status": "run", "days": [5], "what": "週次の生存確認" },
+    { "time": "18:00", "block": "grok", "bot": "somu", "status": "cand", "days": [5], "what": "本業チーム向けの週次" },
+    { "time": "18:00", "block": "000", "lead": "000", "status": "run", "days": [5], "what": "週の振り返り（新設・格上げ）" },
+    { "time": "18:30", "block": "500", "agent": "516", "days": "weekdays", "what": "定時まとめ（夕方の回）" },
+    { "time": "18:40", "block": "000", "who": "Jarvis", "status": "run", "days": [0], "what": "全部署分の材料パックをGrok側へ置く" },
+    { "time": "19:00", "block": "grok", "bot": "coaching", "status": "run", "days": [0], "what": "家族・総務・DXを束ねて首脳会議へ" },
+    { "time": "20:00", "block": "300", "agent": "313", "days": [5], "what": "Todoistの週の整理（済みました／やめる提案）" },
+    { "time": "20:00", "block": "grok", "bot": "hawk", "who": "ホーク", "status": "run", "days": [0], "what": "週次統括。各部長の成果をまとめて振り分け" },
+    { "time": "20:30", "block": "100", "agent": "111", "what": "夜の連絡整理（Mac）" },
+    { "time": "21:00", "block": "300", "agent": "315", "days": [0], "what": "連携の健全性を点検（GitHub）" },
+    { "time": "21:00", "block": "grok", "bot": "family", "status": "cand", "days": [0], "what": "家族の週次" },
+    { "time": "21:10", "block": "100", "lead": "100", "status": "run", "what": "本日のまとめを #report へ（試行）" },
+    { "time": "21:10", "block": "300", "lead": "300", "status": "run", "what": "本日のまとめを #report へ" },
+    { "time": "21:20", "block": "300", "lead": "300", "status": "run", "days": [5], "what": "週次の生存確認" },
+    { "time": "21:30", "block": "100", "lead": "100", "status": "run", "days": [5], "what": "週次の生存確認" },
+    { "time": "21:30", "block": "600", "lead": "600", "status": "run", "what": "毎晩のまとめ（試行）" },
+    { "time": "21:30", "block": "banto", "who": "番頭さん", "status": "run", "what": "夜の巡回。停滞・おかしな所・翌日の準備" },
+    { "time": "21:30", "block": "000", "agent": "715", "days": [0], "what": "家族会議の週次（700室は大佐が代わりに見る）" },
+    { "time": "21:45", "block": "300", "agent": "315", "days": [0], "what": "Mac側の点検" }
+  ],
+  "always": [
+    { "block": "000", "title": "大佐 呼びかけの受け口", "lead": "000", "status": "run", "what": "番頭さん・ホークからの呼びかけを5分おきに確認（新着がある時だけ動く）" },
+    { "block": "500", "title": "516 赤の検知", "agent": "516", "what": "30分おき（8〜21時台）に止まりを見張る" },
+    { "block": "300", "title": "315 異常 → ラス隊長", "lead": "300", "status": "run", "what": "#opsに異常が出たら1手で直す（出来事で起動）" },
+    { "block": "300", "title": "311・312 品質・起票", "agent": "311", "what": "送信前の点検とTodoist起票（出来事で起動）" },
+    { "block": "300", "title": "317 コメント起動係", "agent": "317", "what": "5分おきにコメントを拾う予定" }
+  ],
+  "monthly": [
+    { "when": "毎月1日", "time": "20:00", "block": "grok", "bot": "resource", "status": "run", "what": "月次の振り返り" }
+  ]
+}
