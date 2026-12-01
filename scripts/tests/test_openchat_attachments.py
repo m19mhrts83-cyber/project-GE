@@ -325,4 +325,70 @@ class DailyRuntimeTest(unittest.TestCase):
             self.assertNotIn('authToken',result)
         self.assertTrue(any('open_chat_watch_resume.sh' in str(args) for args in calls))
 
+class FailureReasonTest(unittest.TestCase):
+    """2026-11-18〜12-01: the stage failed twice a day and nothing said why."""
+    def daily(self):
+        sp=importlib.util.spec_from_file_location('daily_reason',ROOT/'scripts/jarvis_openchat_daily_runtime.py')
+        daily=importlib.util.module_from_spec(sp);sp.loader.exec_module(daily);return daily
+
+    def test_worker_reason_keeps_codes_but_never_library_messages(self):
+        self.assertEqual(w.failure_reason(ValueError('wrong_supabase_project')),'wrong_supabase_project')
+        self.assertEqual(w.failure_reason(w.Failure('storage_http_403')),'storage_http_403')
+        self.assertEqual(w.failure_reason(ValueError('bad value https://x?token=secret')),'unexpected_ValueError')
+        self.assertEqual(w.failure_reason(RuntimeError('secret')),'unexpected_RuntimeError')
+
+    def run_worker(self,**modules):
+        import io,types,contextlib
+        @contextlib.contextmanager
+        def session(*a,**k):yield
+        def login(*a,**k):raise SystemExit(2)
+        fake=types.SimpleNamespace(open_chat_session_lock=session,save_root_from_env=lambda:Path(self.temp),
+          build_logged_in_client=login,chrline_throttle=lambda:None)
+        out=io.StringIO()
+        with patch.dict(sys.modules,{'chrline_client_utils':fake}),patch.dict(os.environ,
+              {'LINE_OPENCHAT_ATTACHMENTS_DIR':self.temp}),patch.object(sys,'argv',['worker','--apply']),\
+              patch('sys.stdout',out),patch('sys.stderr',io.StringIO()):
+            code=w.main()
+        return code,json.loads(out.getvalue().strip().splitlines()[-1])
+
+    def test_worker_names_login_and_configuration_failures(self):
+        import types
+        with tempfile.TemporaryDirectory() as root:
+            self.temp=root
+            ok=types.SimpleNamespace(check_private=lambda:None)
+            with patch.object(w,'Store',return_value=ok):
+                self.assertEqual(self.run_worker(),(2,{'error':'line_login_required'}))
+            with patch.object(w,'Store',side_effect=ValueError('wrong_supabase_project')):
+                self.assertEqual(self.run_worker(),(1,{'error':'wrong_supabase_project'}))
+
+    def test_runtime_derives_a_safe_reason(self):
+        from types import SimpleNamespace as R
+        reason=self.daily().attachment_error
+        self.assertEqual(reason(R(returncode=1,stderr=''),'wrong_supabase_project',{}),'wrong_supabase_project')
+        self.assertEqual(reason(R(returncode=1,stderr=''),'https://x?token=secret',{}),'no_reason_reported')
+        self.assertEqual(reason(R(returncode=124,stderr=''),None,{}),'stage_timeout')
+        self.assertEqual(reason(R(returncode=1,stderr=''),None,{'scan':{'streams_failed':1}}),'scan_streams_failed')
+        self.assertEqual(reason(R(returncode=1,stderr=''),None,{'states':{'retry':1}}),'jobs_need_review')
+        self.assertEqual(reason(R(returncode=1,stderr="Traceback\nModuleNotFoundError: No module named 'secret'"),None,{}),
+          'worker_crashed_ModuleNotFoundError')
+
+    def test_runtime_writes_the_reason_to_health(self):
+        from types import SimpleNamespace
+        import io
+        daily=self.daily()
+        def run(args,**kw):
+            if args[:2]==['pgrep','-f']:return SimpleNamespace(returncode=0 if args[2]=='chrline_open_chat_realtime_watch.py' else 1)
+            failed=any(str(x).endswith('jarvis_openchat_attachments.py') for x in args)
+            return SimpleNamespace(returncode=1 if failed else 0,stdout='{"error":"wrong_supabase_project"}\n' if failed else '',stderr='')
+        with tempfile.TemporaryDirectory() as root,patch.object(daily.Path,'home',return_value=Path(root)),patch.object(daily.subprocess,'run',side_effect=run),patch.object(daily,'run_bounded',side_effect=run),patch.dict(os.environ,{},clear=True),patch.object(sys,'argv',['daily','--repo-root',root,'--attachments-only']),patch('sys.stdout',io.StringIO()):
+            self.assertEqual(daily.main(),1)
+            result=json.loads((Path(root)/'.local/share/jarvis/openchat-ops/daily_health.json').read_text())
+        self.assertEqual(result['attachment_error'],'wrong_supabase_project')
+
+    def test_installer_runs_the_checkout_not_a_pinned_copy(self):
+        text=(ROOT/'launchd/install_openchat_md_db_sync_launchd.sh').read_text()
+        self.assertIn('scripts/jarvis_openchat_daily_runtime.py',text)
+        self.assertIn('<string>--code-root</string>\n    <string>${REPO_DIR}</string>',text)
+        self.assertNotIn('openchat-backup-runtime',text)
+
 if __name__=='__main__':unittest.main()
