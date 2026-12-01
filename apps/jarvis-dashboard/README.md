@@ -21,6 +21,13 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
 夜間トリアージ後にも自動 push（`JARVIS_SUPABASE_SERVICE_ROLE_KEY` があるとき）。
 
+## /agent-team「いま、誰が・いつ・何を自動でしているか」
+
+- 時刻・曜日・何をするか: `data/agentTeamSchedule.json`（出どころはファイル先頭の `_source`）。**予約（Orca・launchd・GitHub の cron）を変えたらここも直す**
+- 社員の名前と状態・隊長・Grok 部長の名前は `data/agentTeam.json`、顔は `data/slackCaptainFaces.json` から引く。停止・廃止の社員は出ない
+- 組み立ては `lib/agentTeamSchedule.ts`、画面は `components/agent-team/TimelinePanel.tsx`。参照切れは `npm test` で落ちる
+- 公開リポなので、取引先名・物件名・金額・個人名は書かない
+
 ## 本番 URL
 
 https://jarvis-dashboard-amber.vercel.app/

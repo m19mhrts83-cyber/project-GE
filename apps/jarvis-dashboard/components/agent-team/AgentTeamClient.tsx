@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   flowforgeOpenLabel,
   flowforgeOpenUrl,
@@ -211,11 +211,15 @@ export default function AgentTeamClient({
   activityCount,
 }: Props) {
   const [tab, setTab] = useState<Tab>("genre");
+  const tabsRef = useRef<HTMLDivElement>(null);
   // ホームの「成熟度の詳細」から #maturity で来たら成熟度タブを開く
   useEffect(() => {
-    if (window.location.hash === "#maturity") setTab("maturity");
     // 週次レビュー（/review）・314 の Slack から #activity で来たら週次稼働タブを開く
-    if (window.location.hash === "#activity") setTab("activity");
+    const target = { "#maturity": "maturity", "#activity": "activity" }[window.location.hash] as Tab | undefined;
+    if (!target) return;
+    setTab(target);
+    // タブは上のパネル（時間の使い方・1日の流れ）より下にあるので、そこまで送る
+    window.requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ block: "start" }));
   }, []);
   const [genreFilter, setGenreFilter] = useState<string>("すべて");
   const [statusFilter, setStatusFilter] = useState<string>("すべて");
@@ -391,7 +395,7 @@ export default function AgentTeamClient({
         {permissionsUpdated ? ` · 権限正本: ${permissionsUpdated}` : null}
       </p>
 
-      <div className="at-tabs" role="tablist" aria-label="俯瞰ビュー">
+      <div className="at-tabs" role="tablist" aria-label="俯瞰ビュー" ref={tabsRef}>
         {(
           [
             ["genre", "ジャンル", genres.length],
