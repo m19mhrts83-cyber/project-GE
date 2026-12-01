@@ -24,7 +24,7 @@
 | 柱 | 内容 |
 |---|---|
 | **入口** | Vpass／smile-etc／Vポイント state（`teiki_*` / `etc_monthly` / `vpoint_*`） |
-| **確認** | 抽選・還元取得は自動。OTP・Wallet・規約未同意・ログイン失敗だけ人 |
+| **確認** | 抽選・還元取得は自動。OTP が取れない時・Wallet・規約未同意・ログイン失敗だけ人（ログイン OTP は全ボット可） |
 | **履歴** | Slack `#report` 控え（非公開 `.jarvis_state/points_rebate_reports/`）・各 state・ダッシュ `/vpoint` `/etc` |
 | **停止** | 各本線の `*_DISABLE` ／ `JARVIS_POINTS_REBATE_SLACK_REPORT_DISABLE=1` |
 
