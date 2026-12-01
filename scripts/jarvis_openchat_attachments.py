@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import time
@@ -38,6 +39,14 @@ class Failure(Exception):
     def __init__(self, code, state='retry'):
         self.code,self.state=code,state
         super().__init__(code)
+
+def failure_reason(exc):
+    """Short code for logs: our own constant codes, otherwise only the exception type.
+
+    Exception messages from libraries may carry URLs, tokens or message data.
+    """
+    code = exc.code if isinstance(exc, Failure) else str(exc) if isinstance(exc, ValueError) else ''
+    return code if re.fullmatch(r'[a-z0-9_]{1,64}', code) else 'unexpected_' + type(exc).__name__
 
 def checksum(path):
     h=hashlib.sha256()
@@ -382,7 +391,10 @@ def main():
                 store=Store();store.check_private()
                 if a.retry_held:
                     with q.db: q.db.execute("UPDATE jobs SET state='pending',next_at=0 WHERE state='held'")
-                cl=build_logged_in_client(save_root_from_env(),allow_qr_login=False)
+                try:cl=build_logged_in_client(save_root_from_env(),allow_qr_login=False)
+                except SystemExit: # the login helper exits instead of raising
+                    print(json.dumps({'error':'line_login_required'}))
+                    return 2
                 scanned=None
                 if a.scan:
                     if not a.routes_yaml:p.error('--scan requires --routes-yaml')
@@ -397,8 +409,10 @@ def main():
                 print(json.dumps(report))
                 return 1 if (scanned and scanned['streams_failed']) or any(report['states'].get(k,0) for k in ('retry','held','invalid','unsupported')) else 0
     except BlockingIOError:
+        print(json.dumps({'error':'session_busy'}))
         print('OpenChat session/worker busy; no competing login attempted',file=sys.stderr);return 75
-    except Exception:
+    except Exception as exc:
+        print(json.dumps({'error':failure_reason(exc)}))
         print('OpenChat attachment worker unavailable; check configuration/session',file=sys.stderr);return 1
     finally:q.close()
 

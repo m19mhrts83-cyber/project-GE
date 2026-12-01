@@ -45,3 +45,27 @@ The operational wrapper exposes `--scan-pages` and `--scan-threads` for a bounde
 ## Member delivery extension (2026-11-07)
 
 The backup-only description above is the original release scope. The requested member delivery is specified in `kamiooya_openchat_member_attachments_TASK.md`: dedicated attachment source IDs, guarded metadata/signing via the existing Edge, filename search / attachment-only browse, and citation links. Apply `20261107_openchat_attachment_sources.sql` before deploying that Edge or installing the new metadata worker. Storage remains private. No guessed join to MD-derived message IDs, no binary re-download, OCR or media transcription. Existing weekly metadata embedding may index the dedicated sources; listing and filename browse make no AI calls. Deployment and live verification status belong in the task document.
+
+## 定時実行は main checkout のコードを動かす（2026-12-01〜）
+
+2026-11-02 の「PR をマージせずに固定コピーを動かす」構成はやめた。コードは main に入っている。固定コピーは接続先と LINE の送信方式が古いまま残り、2026-11-18 夜から添付が保存されなくなった。
+
+| 期間（JST） | 添付の終了コード | 原因 |
+|---|---|---|
+| 11/18 20:32 | 2（本文も 2） | LINE が旧方式の `/enc` 経由を閉じ、ログインできない |
+| 11/19〜11/20 | 2（本文は 0） | 本文側は main の修正（LEGY 直送）で復旧。固定コピーは古いログイン処理のまま |
+| 11/21〜12/01 | 1 | AIナビの東京移設。固定コピーは旧 Supabase の ref を直書きしていて、接続先の確認で止まる |
+
+固定コピーを作り直さない。LaunchAgent は main checkout を指す（`main_checkout_sync_runner.sh` が追従する）。
+
+### 切り替え手順（Mac）
+
+1. 実行中の取込がないことを確認: `pgrep -fl 'jarvis_openchat_daily_runtime|openchat_md_db_sync|jarvis_openchat_attachments'` が空。
+2. 今の plist を退避: `cp ~/Library/LaunchAgents/com.matsunoma.jarvis.openchat-md-db-sync.plist ~/.local/share/jarvis/openchat-ops/openchat-md-db-sync.plist.before-20261201`
+3. 読み込み直す: `~/git-repos/launchd/install_openchat_md_db_sync_launchd.sh`。この修正が main に入る前は、`/usr/libexec/PlistBuddy` で `:ProgramArguments:1` を `~/git-repos/scripts/jarvis_openchat_daily_runtime.py`、`:ProgramArguments:5` を `~/git-repos` の絶対パスにして、`launchctl bootout` → `launchctl bootstrap`。
+4. 1回動かす: `launchctl kickstart gui/$(id -u)/com.matsunoma.jarvis.openchat-md-db-sync`
+5. 確認: `~/.local/share/jarvis/openchat-ops/daily_health.json` の `attachment_rc` が 0、`watch_running` が true。DB の `openchat_attachments` の `saved_at` が進んでいる。
+
+戻すとき: 退避した plist を元の場所へコピーし、`bootout` → `bootstrap`。固定コピーは消さずに残す（動かすと同じ失敗になる）。
+
+失敗したときは `daily_health.json` と `launchd.out.log` の `attachment_error` に理由の短い名前が出る（`wrong_supabase_project`・`line_login_required` など。本文・名前・鍵は出さない）。
