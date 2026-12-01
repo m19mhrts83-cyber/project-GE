@@ -219,10 +219,10 @@ class WiringTests(unittest.TestCase):
                         self.assertEqual(evidence._collect_main(SimpleNamespace(out=tmp,loans_json='none',only='all',executor='codex'),run),0)
                 self.assertEqual(set(run.data['results'].values()),{'skipped'})
     def test_executor_collector_matrix(self):
-        """executor ごとに、どの取得器が動き/飛ばされるか（銀行IBは jarvis のみ。保険・証券4は jarvis・orca）。"""
+        """executor ごとに、どの取得器が動き/飛ばされるか（ログイン系6取得器は jarvis・orca のみ。残高読取と撮影だけ）。"""
         keys=['paypay','sbi_net','axa','akatsuki','sony','prudential']
         names={k:'capture_'+k for k in keys}
-        runs={'jarvis':set(keys),'orca':{'axa','akatsuki','sony','prudential'},
+        runs={'jarvis':set(keys),'orca':set(keys),
               'codex':set(),'misslemon':set(),'friday':set()}
         for executor,expected in runs.items():
             with self.subTest(executor=executor), tempfile.TemporaryDirectory() as tmp, patch.object(rt.DecisionStore,'read',return_value=[]):

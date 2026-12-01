@@ -257,18 +257,16 @@ def _write_inventory() -> None:
     (OUT / "_提出用一覧.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-# 銀行IB（送金・確認コードの線）は Jarvis のみ。保険・証券の4取得器は Jarvis・Orca が実行者（2026-12-02〜）。
-BANK_IB_KEYS = frozenset({'paypay', 'sbi_net'})
-INSURANCE_SECURITIES_KEYS = frozenset({'axa', 'akatsuki', 'sony', 'prudential'})
-BANK_IB_EXECUTORS = frozenset({'jarvis'})
-INSURANCE_SECURITIES_EXECUTORS = frozenset({'jarvis', 'orca'})
+# 金融機関ログインを伴う6取得器は Jarvis・Orca が実行者（保険・証券は 2026-12-02、銀行の残高取得も 2026-12-02 決定・item210）。
+# 銀行 paypay・sbi_net も残高の読取と画面撮影だけ（ログイン→スクショ。振込・取引・設定変更・確認コード入力へ進む経路は無い）。
+# 送金・IB の操作は人（617 の線）で、本ファイルでは行わない。
+LOGIN_COLLECTOR_KEYS = frozenset({'paypay', 'sbi_net', 'axa', 'akatsuki', 'sony', 'prudential'})
+LOGIN_COLLECTOR_EXECUTORS = frozenset({'jarvis', 'orca'})
 
 
 def collector_allowed(key: str, executor: str) -> bool:
-    if key in BANK_IB_KEYS:
-        return executor in BANK_IB_EXECUTORS
-    if key in INSURANCE_SECURITIES_KEYS:
-        return executor in INSURANCE_SECURITIES_EXECUTORS
+    if key in LOGIN_COLLECTOR_KEYS:
+        return executor in LOGIN_COLLECTOR_EXECUTORS
     return True
 
 
@@ -302,7 +300,7 @@ def _collect_main(args, run) -> int:
         before = len(RESULTS)
         CAPTURE_STARTED = datetime.now(timezone.utc).isoformat()
         if not collector_allowed(key, getattr(args,'executor','codex')):
-            log('skip',key,'','jarvis_only_bank_ib' if key in BANK_IB_KEYS else 'jarvis_or_orca_only_otp_capable_collector')
+            log('skip',key,'','jarvis_or_orca_only_login_collector')
             run.data['results'][key] = 'skipped'
             run.persist()
             continue
