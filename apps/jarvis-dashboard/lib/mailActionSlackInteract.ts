@@ -13,8 +13,17 @@ import {
   parseMaAction,
   saveMailActionDraft,
   saveMailActionPrep,
+  saveChatDraftMsgRef,
   type MailActionSlackAction,
 } from "@/lib/mailActionSlackAction";
+import { signLink } from "@/lib/actionKeys";
+import { loadPartyPhones } from "@/lib/commHistoryServer";
+import {
+  chatDraftHowTo,
+  chatDraftMsgRef,
+  isImessageChannel,
+  plainDraftMessage,
+} from "@/lib/maChatDraftCopy";
 import { composeDraft, proofreadDraft, reviseDraft } from "@/lib/mailDraftCheck";
 import { retrieveYoritooriForAsk } from "@/lib/onedrive/retrieveYoritoori";
 import { searchMaterialFiles } from "@/lib/materialFiles";
@@ -366,7 +375,7 @@ async function slackApi(
   token: string,
   method: string,
   body: Record<string, unknown>,
-): Promise<{ ok: boolean; error?: string; viewId?: string }> {
+): Promise<{ ok: boolean; error?: string; viewId?: string; ts?: string; channel?: string }> {
   const res = await fetch(`https://slack.com/api/${method}`, {
     method: "POST",
     headers: {
@@ -375,9 +384,9 @@ async function slackApi(
     },
     body: JSON.stringify(body),
   });
-  const j = (await res.json()) as { ok?: boolean; error?: string; view?: { id?: string } };
+  const j = (await res.json()) as { ok?: boolean; error?: string; view?: { id?: string }; ts?: string; channel?: string };
   return j.ok
-    ? { ok: true, viewId: j.view?.id }
+    ? { ok: true, viewId: j.view?.id, ts: j.ts, channel: j.channel }
     : { ok: false, error: j.error || `${method} failed` };
 }
 
@@ -931,6 +940,8 @@ export async function handleMaBlockAction(opts: {
   messageTs?: string;
   /** 押されたカードのブロック（チャットの「○○で返信」URL を引き継ぐ） */
   messageBlocks?: unknown;
+  /** カードがスレッド内ならその親の ts（返信案の本文を同じスレッドに出す） */
+  messageThreadTs?: string;
 }): Promise<{
   kind: "replace" | "delete" | "ephemeral" | "modal_opened" | "error";
   text: string;
@@ -945,7 +956,13 @@ export async function handleMaBlockAction(opts: {
     return startMaterialPrep({ triageId, channelId, messageTs });
   }
   if (action === "chatdraft") {
-    return startChatDraft({ triageId, channelId, messageTs, messageBlocks: opts.messageBlocks });
+    return startChatDraft({
+      triageId,
+      channelId,
+      messageTs,
+      messageBlocks: opts.messageBlocks,
+      threadTs: opts.messageThreadTs,
+    });
   }
 
   if (action === "full") {
@@ -988,6 +1005,9 @@ export async function handleMaBlockAction(opts: {
     source: "slack_block_actions",
     keepCard: Boolean(channelId && messageTs),
   });
+
+  // 見送り成功 → 返信案の「本文だけ」メッセージは消す（古い案を残さない）
+  if (action === "skip" && result.ok) await removeChatDraftMsg(triageId).catch(() => {});
 
   // 見送り成功 → カードを1行に縮め、理由タグ（任意）と送り手の確認を出す
   if (action === "skip" && result.ok) {
@@ -1066,13 +1086,27 @@ export function maChatDraftBlocks(input: {
   draft: string;
   error?: string;
   app?: { url: string; text: string } | null;
+  /** iMessage: 本文入りでメッセージ app を開くページ（/api/g/sms/{id}） */
+  smsUrl?: string | null;
+  /** 同じスレッドに「案の本文だけ」のメッセージを出せたか（案内文を変える） */
+  plainPosted?: boolean;
 }): Array<Record<string, unknown>> {
   const head = `✍️ *${input.channel}の返信案*（${input.who.slice(0, 40)}）`;
   const text = input.draft.trim()
     ? `${head}\n\`\`\`${input.draft.trim().slice(0, 2600)}\`\`\``
     : `${head}\n❌ 返信案を作れませんでした（${input.error || "不明"}）。「作り直す」でもう一度どうぞ`;
   const elements: Array<Record<string, unknown>> = [];
-  if (input.app) {
+  const sms = Boolean(input.smsUrl && input.draft.trim());
+  if (sms) {
+    elements.push({
+      type: "button",
+      text: { type: "plain_text", text: "iMessageで開く", emoji: true },
+      style: "primary",
+      url: input.smsUrl,
+      action_id: "mail_action_open_sms",
+    });
+  }
+  if (input.app && !sms) {
     elements.push({
       type: "button",
       text: { type: "plain_text", text: input.app.text, emoji: true },
@@ -1108,9 +1142,12 @@ export function maChatDraftBlocks(input: {
       value: `ma:skip:${input.id}`,
     },
   );
-  const howTo = input.channel.startsWith("LINE")
-    ? "案を長押し（PC は選択）でコピー →「LINEで返信」でトーク一覧を開き、相手を選んで貼り付けて送信 → 「返信済みにする」"
-    : `案を長押し（PC は選択）でコピー →「${input.app?.text || "アプリで返信"}」で開いて貼り付けて送信 → 「返信済みにする」`;
+  const howTo = chatDraftHowTo({
+    channel: input.channel,
+    appText: input.app?.text,
+    sms,
+    plainPosted: Boolean(input.plainPosted && input.draft.trim()),
+  });
   return [
     { type: "section", text: { type: "mrkdwn", text: text.slice(0, 2900) } },
     { type: "context", elements: [{ type: "mrkdwn", text: howTo }] },
@@ -1127,6 +1164,7 @@ async function startChatDraft(opts: {
   channelId?: string;
   messageTs?: string;
   messageBlocks?: unknown;
+  threadTs?: string;
 }): Promise<{
   kind: "replace" | "error";
   text: string;
@@ -1173,6 +1211,23 @@ async function startChatDraft(opts: {
       if (draft.ok) {
         await saveMailActionPrep(triageId, { draft: draft.text, candidates: [], terms: [] }).catch(() => {});
       }
+      // iPhone で本文だけコピーできるよう、同じスレッドに「案の本文だけ」を出す（作り直しは差し替え）
+      let plainPosted = false;
+      if (bot && channelId && messageTs) {
+        plainPosted = await upsertChatDraftMsg({
+          bot,
+          triageId,
+          channelId,
+          threadTs: opts.threadTs || messageTs,
+          draft: draft.ok ? draft.text : "",
+        }).catch(() => false);
+      }
+      let smsLink: string | null = null;
+      if (draft.ok && isImessageChannel(channelRaw)) {
+        const phones = await loadPartyPhones(row.folder).catch(() => [] as string[]);
+        const sig = phones.length ? signLink("mail", `ma:${triageId}:sms`) : "";
+        if (sig) smsLink = `${dashboardBase()}/api/g/sms/${encodeURIComponent(triageId)}?s=${encodeURIComponent(sig)}`;
+      }
       const blocks = maChatDraftBlocks({
         id: triageId,
         who,
@@ -1180,6 +1235,8 @@ async function startChatDraft(opts: {
         draft: draft.ok ? draft.text : "",
         error: draft.ok ? undefined : draft.error,
         app,
+        smsUrl: smsLink,
+        plainPosted,
       });
       if (bot && channelId && messageTs) {
         await slackApi(bot, "chat.update", {
@@ -1191,6 +1248,46 @@ async function startChatDraft(opts: {
       }
     },
   };
+}
+
+/**
+ * 返信案の「本文だけ」メッセージを出す／差し替える。案が無ければ前の分を消す。
+ * 前の分は消して出し直す。場所は payload.chat_draft_msg。
+ */
+async function upsertChatDraftMsg(opts: {
+  bot: string;
+  triageId: string;
+  channelId: string;
+  threadTs: string;
+  draft: string;
+}): Promise<boolean> {
+  const { bot, triageId, channelId, threadTs } = opts;
+  const row = await fetchMailActionTriage(triageId);
+  const prev = chatDraftMsgRef(row?.payload);
+  const draft = opts.draft.trim();
+  if (!draft) {
+    if (prev) await removeChatDraftMsg(triageId).catch(() => {});
+    return false;
+  }
+  // chat.update は mrkdwn を切れないので、前の分は消して出し直す（スレッドの一番下に新しい案）
+  if (prev) await slackApi(bot, "chat.delete", { channel: prev.channel, ts: prev.ts }).catch(() => null);
+  const posted = await slackApi(bot, "chat.postMessage", { channel: channelId, thread_ts: threadTs, ...plainDraftMessage(draft) });
+  if (!posted.ok || !posted.ts) {
+    if (prev) await saveChatDraftMsgRef(triageId, null).catch(() => {});
+    return false;
+  }
+  await saveChatDraftMsgRef(triageId, { channel: posted.channel || channelId, ts: posted.ts }).catch(() => {});
+  return true;
+}
+
+/** 返信案の「本文だけ」メッセージを消し、payload からも外す（見送り・案が作れなかった時） */
+async function removeChatDraftMsg(triageId: string): Promise<void> {
+  const bot = (process.env.SLACK_BOT_TOKEN || "").trim();
+  const row = await fetchMailActionTriage(triageId);
+  const prev = chatDraftMsgRef(row?.payload);
+  if (!prev) return;
+  if (bot) await slackApi(bot, "chat.delete", { channel: prev.channel, ts: prev.ts }).catch(() => null);
+  await saveChatDraftMsgRef(triageId, null);
 }
 
 /** 「過去資料で回答案」で保存した候補（payload.material_candidates） */

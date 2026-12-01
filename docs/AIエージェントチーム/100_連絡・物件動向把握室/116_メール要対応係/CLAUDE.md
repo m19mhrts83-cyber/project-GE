@@ -84,6 +84,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-02 | チャットの返信案を iPhone でコピーできるように（松野さん報告「スマホでは文章コピペできなかった」。長押しでカード全体が見出し・``` つきで丸ごとコピーされ、本文だけを選べなかった）。案ができたら同じスレッドに「案の本文だけ」のプレーンなメッセージ（blocks なし・mrkdwn 無効）を別に出し、作り直しでは前の分を消して出し直す・見送りで消す（場所は `payload.chat_draft_msg`）。iMessage は名簿 `comm_parties.chat_ids.phones` に番号があれば「iMessageで開く」ボタン → 署名つき `/api/g/sms/{id}`（`ma:{id}:sms`）→ `sms:番号&body=案` でメッセージ app を本文入りで開く。送信は本人。番号は Slack に出さない |
 | 2026-11-27 | 見送り・Todoist・後回しをパートナー別に引けるように（松野さん了承・大佐 件127）。判断ログ（owner_decisions）に送り手の識別子 `payload.partner_key`（送信元アドレス、無ければパートナー名）を足す（migration `20261127_owner_decisions_partner_key.sql`・過去分は埋めない）。Todoist 登録直後のカードにも任意の理由タグ（調べてから返信／期限がある／人に確認してから／今は手が回らない）を出し、押したものだけ `reason_tags` に残す（理由は AI で補作しない）。Dashboard `/mail/partners`（ログイン必須）でパートナー別に絞り込み。`5.やり取り.md` は変えない |
 | 2026-11-15 | スター起票を 116 の入口（工程03）として正式に位置づけ（松野さん決定）。変更直後の1週間（〜11/22）は毎回の結果を #report に🟢で出す（`JARVIS_MAIL_ACTION_GREEN_UNTIL`） |
 | 2026-11-15 | 作業フロー v2（618 形式・20工程）を松野さん了承。判断 A＝スター起票の報告は #report に1通（予定タスクの指示を書換済）、B＝スター付き・Todoist済は116に出さない、C＝ルール帳を読めない回は続行＋「ルール未適用」の印・#ops・判断ログ。B・C は [TASK.md](./TASK.md) のとおり実装（PR #426・マージ待ち）。116 のボタン入口は残す。停止: `JARVIS_MAIL_ACTION_STAR_CHECK=0` |
