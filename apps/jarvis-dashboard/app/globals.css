@@ -5694,7 +5694,7 @@ tr.at-map-ai-only .at-map-missing {
 .atl * { min-width: 0; }
 .atl h2 { margin: 0 0 4px; font-size: 1.15rem; line-height: 1.35; }
 .atl h3 { margin: 0; font-size: 0.95rem; }
-.atl > .meta { margin: 0 0 8px; font-size: 0.84rem; }
+.atl > .meta, .atl-regular > .meta { margin: 0 0 8px; font-size: 0.84rem; }
 .atl .atl-orca { --atl-c: #1f4fa3; }
 .atl .atl-grok { --atl-c: #c2410c; }
 .atl .atl-banto { --atl-c: #a37a00; }
@@ -5876,6 +5876,7 @@ tr.at-map-ai-only .at-map-missing {
 .atl-table th, .atl-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .atl-table th { color: var(--muted); font-weight: 600; }
 .atl-when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.atl-btn.atl-fold { display: none; }
 .atl p.atl-source { margin: 12px 0 0; font-size: 0.76rem; }
 
 @media (max-width: 960px) {
@@ -5896,6 +5897,8 @@ tr.at-map-ai-only .at-map-missing {
   .atl-days > .meta { grid-column: 1 / -1; }
   .atl-days .atl-btn { min-width: 0; padding: 6px 0; }
   .atl-ticks i:nth-child(even) { display: none; }
+  .atl-btn.atl-fold { display: block; width: 100%; margin-top: 8px; border-radius: 10px; }
+  .atl-regular:not(.is-open) { display: none; }
   .atl-table thead { display: none; }
   .atl-table tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .atl-table td { display: flex; justify-content: space-between; gap: 12px; padding: 1px 0; border: 0; text-align: right; }

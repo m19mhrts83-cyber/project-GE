@@ -3,7 +3,6 @@
     "/agent-team「いま、誰が・いつ・何を自動でしているか」の時刻と曜日の表（2026-12-01 確認）。画面のコードには時刻・名前を書かず、ここと agentTeam.json から出す。",
     "社員の番号・名前・状態、隊の名前、隊長の名前、Grok 部長の名前: data/agentTeam.json（元は docs/AIエージェントチーム/agents_registry.yaml）から引く。ここには番号（agent）・隊（lead）・bot の id だけを書く。停止・廃止の社員は画面に出ない。顔は data/slackCaptainFaces.json。",
     "時刻・曜日: Orca の予約一覧（隊長・大佐の定時）、Mac の launchd（111・114・211・313・315・318・618・715・814/815・Jarvis）、.github/workflows の cron（111・116・211・315・516・615）、116 の朝の起票は agents_registry.yaml の schedule。",
-    "313 は agents_registry.yaml の schedule が「毎日20:00」のままだが、実際の予約（scripts の install と launchd）は金曜だけなので金曜にしている。",
     "番頭さん: docs/AIエージェントチーム/54_。ボットの持ち場: 62_・64_。顔と呼び名: 67_。Grok 部長の曜日と時刻: agentTeam.json の schedule と大佐のメモ grok_org_20261127。",
     "時刻は記録上の予定で、毎回動いた保証ではない。公開リポなので、秘密・取引先名・物件名・金額・個人名は書かない。予約を変えたらこのファイルも直す。"
   ],
