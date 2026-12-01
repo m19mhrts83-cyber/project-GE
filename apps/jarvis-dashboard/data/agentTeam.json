@@ -2133,11 +2133,11 @@
       "status_icon": "🟡",
       "report": "report",
       "trigger": "時間＋イベント",
-      "schedule": "毎日20:00（＋完了相当の即時）",
+      "schedule": "金曜20:00（週の整理・＋完了相当の即時）",
       "tool_assigned": "jarvis",
       "tool_fit": "B",
       "tool_notes": "L0確認のみclose／L1ダイジェスト把握／L2閉じてN。FlowForge実装同型済",
-      "note": "2026-10-21 運用確認。launchd 20:00 digest（自動closeなし）。L1＝残件把握、closeは明示了承または確認のみ",
+      "note": "2026-10-21 運用確認。2026-11-24 に毎晩20:00の片付けをやめ、金曜20:00の週の整理に一本化（根拠の強い件は先に閉じて7日戻せる。ほかは本人が選ぶ）",
       "summary": "確認のみ close／要判断はオーナー残し。**処置・完了は Todoist コメント必須**",
       "flow_summary": "完了相当をスキャン → 塩梅（L0確認のみ静かに／L1ダイジェスト見るだけ／L2個別了承）→ Slack → **了承または確認のみ例外で Todoist close**。新規起票は312。",
       "builder_tag": "",
@@ -2196,8 +2196,8 @@
           {
             "id": "schedule",
             "on": true,
-            "detail": "00** launchd `com.matsunoma.jarvis.todoist-313-digest` → 週の整理。2026-11-24 に毎日→金曜だけに変更。plist 入れ替え前でも runner が金曜以外は何もしない）",
-            "raw": "時間（**金曜 20:00** launchd `com.matsunoma.jarvis.todoist-313-digest` → 週の整理。2026-11-24 に毎日→金曜だけに変更。plist 入れ替え前でも runner が金曜以外は何もしない）"
+            "detail": "金曜 20:00 launchd com.matsunoma.jarvis.todoist-313-digest → 週の整理（2026-11-24 に毎日→金曜だけに変更。plist 入れ替え前でも runner が金曜以外は何もしない）",
+            "raw": "時間：金曜 20:00 launchd com.matsunoma.jarvis.todoist-313-digest → 週の整理（2026-11-24 に毎日→金曜だけに変更。plist 入れ替え前でも runner が金曜以外は何もしない）"
           },
           {
             "id": "event",
@@ -2220,9 +2220,9 @@
         ],
         "trigger_kinds_label": "人依頼 · 時間 · イベント · 見回り",
         "triggers_filled": true,
-        "when": "毎日20:00（＋完了相当の即時）",
+        "when": "金曜20:00（週の整理・＋完了相当の即時）",
         "registry_trigger": "時間＋イベント",
-        "registry_schedule": "毎日20:00（＋完了相当の即時）",
+        "registry_schedule": "金曜20:00（週の整理・＋完了相当の即時）",
         "primary_report": "report",
         "report_channels": [
           "report",
@@ -11966,7 +11966,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "2026-10-21 運用確認。launchd 20:00 digest（自動closeなし）。L1＝残件把握、closeは明示了承または確認のみ"
+        "role_split": "2026-10-21 運用確認。2026-11-24 に毎晩20:00の片付けをやめ、金曜20:00の週の整理に一本化（根拠の強い件は先に閉じて7日戻せる。ほかは本人が選ぶ）"
       },
       {
         "side": "ai_only",

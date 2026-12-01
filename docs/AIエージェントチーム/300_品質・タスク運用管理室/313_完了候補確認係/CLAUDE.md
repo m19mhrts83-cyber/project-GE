@@ -106,7 +106,7 @@
 - 目安: 実装・会話で完了相当／Todoist掃除・並列モード依頼
 - [x] 人が頼む（`/todoist-batch`・「Todoist掃除」「確認だけで消せるものは完了」「閉じて N」）
 - [x] ダイジェスト（`jarvis_todoist_313_digest.py` → `#consult`）
-- [x] 時間（**金曜 20:00** launchd `com.matsunoma.jarvis.todoist-313-digest` → 週の整理。2026-11-24 に毎日→金曜だけに変更。plist 入れ替え前でも runner が金曜以外は何もしない）
+- [x] 時間：金曜 20:00 launchd com.matsunoma.jarvis.todoist-313-digest → 週の整理（2026-11-24 に毎日→金曜だけに変更。plist 入れ替え前でも runner が金曜以外は何もしない）
 - [x] 何かが届いたら（hawk `owner_confirm` / `done` → スキャン合流）
 - [x] 変化・失敗を見回ったら（表確認カード・要フォローの事実確認）
 

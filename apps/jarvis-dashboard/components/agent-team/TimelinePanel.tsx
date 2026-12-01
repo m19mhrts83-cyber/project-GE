@@ -41,6 +41,8 @@ export default function TimelinePanel({ timeline, today }: { timeline: Timeline;
   const [day, setDay] = useState(today);
   const [cur, setCur] = useState(startMin);
   const [playing, setPlaying] = useState(false);
+  // 定例の表はスマホ幅だけ折りたたむ（広い画面では CSS で常に出す）
+  const [regularOpen, setRegularOpen] = useState(false);
 
   useEffect(() => {
     if (!playing) return;
@@ -261,29 +263,40 @@ export default function TimelinePanel({ timeline, today }: { timeline: Timeline;
       ) : null}
 
       <h3 className="atl-h3">週・月で決まっている仕事</h3>
-      <p className="meta">毎日ではない定例です。上で曜日を選ぶと、その日の分も線路に出ます。</p>
-      <table className="atl-table">
-        <thead>
-          <tr>
-            <th>いつ</th>
-            <th>誰</th>
-            <th>何をする</th>
-            <th>状態</th>
-          </tr>
-        </thead>
-        <tbody>
-          {regular.map((r) => (
-            <tr key={`${r.when} ${r.who} ${r.what}`}>
-              <td className="atl-when" data-l="いつ">
-                {r.when}
-              </td>
-              <td data-l="誰">{r.who}</td>
-              <td data-l="何をする">{r.what}</td>
-              <td data-l="状態">{statuses[r.status]}</td>
+      <button
+        type="button"
+        className="atl-btn atl-fold"
+        aria-expanded={regularOpen}
+        aria-controls="atl-regular"
+        onClick={() => setRegularOpen((v) => !v)}
+      >
+        {regularOpen ? "▲ 表を閉じる" : `▼ 表を開く（${regular.length}件）`}
+      </button>
+      <div id="atl-regular" className={`atl-regular ${regularOpen ? "is-open" : ""}`}>
+        <p className="meta">毎日ではない定例です。上で曜日を選ぶと、その日の分も線路に出ます。</p>
+        <table className="atl-table">
+          <thead>
+            <tr>
+              <th>いつ</th>
+              <th>誰</th>
+              <th>何をする</th>
+              <th>状態</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {regular.map((r) => (
+              <tr key={`${r.when} ${r.who} ${r.what}`}>
+                <td className="atl-when" data-l="いつ">
+                  {r.when}
+                </td>
+                <td data-l="誰">{r.who}</td>
+                <td data-l="何をする">{r.what}</td>
+                <td data-l="状態">{statuses[r.status]}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p className="meta atl-source">{timeline.sourceNote}</p>
     </section>
   );
