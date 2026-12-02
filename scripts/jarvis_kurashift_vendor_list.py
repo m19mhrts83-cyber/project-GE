@@ -113,7 +113,31 @@ def slug_id(name: str, area: str = "") -> str:
     return f"v-{h}"
 
 
+_DEFAULT_LIST_PATH = LIST_PATH
+LEDGER_KIND = "re"
+
+
+def ledger_db_mode(path: Path | None = None) -> bool:
+    """Supabase の業者表を正本として読む・書くか（段階2）。
+
+    JARVIS_VENDOR_LEDGER_BACKEND=supabase の時だけ。path 指定や LIST_PATH の差し替え
+    （テスト・取込の一時ファイル）は常に YAML。
+    """
+    from jarvis_vendor_ledger_store import db_enabled
+
+    return path is None and LIST_PATH == _DEFAULT_LIST_PATH and db_enabled()
+
+
+def ledger_available(path: Path | None = None) -> bool:
+    """台帳が読める状態か（DB 正本なら常に True、YAML ならファイルの有無）。"""
+    return ledger_db_mode(path) or (path or LIST_PATH).is_file()
+
+
 def load_list(path: Path | None = None) -> dict[str, Any]:
+    if ledger_db_mode(path):
+        from jarvis_vendor_ledger_store import load
+
+        return load(LEDGER_KIND)
     p = path or LIST_PATH
     if not p.is_file():
         if EXAMPLE_PATH.is_file():
@@ -126,6 +150,11 @@ def load_list(path: Path | None = None) -> dict[str, Any]:
 
 
 def save_list(data: dict[str, Any], path: Path | None = None) -> None:
+    if ledger_db_mode(path):
+        from jarvis_vendor_ledger_store import save
+
+        save(LEDGER_KIND, data)
+        return
     p = path or LIST_PATH
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(
@@ -1077,16 +1106,73 @@ def _apply_one_mark(
 
 
 def apply_marks_from_text(
-    text: str, *, dry_run: bool, default_date: str | None = None
+    text: str, *, dry_run: bool, default_date: str | None = None, source: str = "orca"
 ) -> dict[str, Any]:
     """日報等の --mark 行を台帳へ反映（冪等）。
 
     mgmt- は管理会社台帳、repair- は修繕台帳、他は RE 台帳。
     送信日は note の YYYY-MM-DD → default_date（メール日付 JST）→ 今日 JST。
+    段階2（DB 正本）では re / mgmt は記録表 kurashift_vendor_marks へ INSERT して反映する
+    （source=orca。日報メールは hawk）。修繕台帳（repair-）は従来どおり YAML。
     """
     cmds = parse_mark_commands(text)
     if not cmds:
         return {"ok": False, "error": "no --mark commands found", "parsed": 0}
+    if not ledger_db_mode():
+        return _apply_marks_yaml(cmds, dry_run=dry_run, default_date=default_date)
+    return _apply_marks_db(cmds, dry_run=dry_run, default_date=default_date, source=source)
+
+
+def _apply_marks_db(
+    cmds: list[dict[str, str]], *, dry_run: bool, default_date: str | None, source: str
+) -> dict[str, Any]:
+    from jarvis_kurashift_vendor_marks_apply import record_and_apply
+
+    db_cmds = [c for c in cmds if _route_mark_id(c["id"]) in ("re", "mgmt")]
+    other = [c for c in cmds if _route_mark_id(c["id"]) not in ("re", "mgmt")]
+    marks = []
+    for c in db_cmds:
+        extra: dict[str, Any] = {}
+        if default_date and not _date_from_note(c["note"]):
+            extra["at"] = default_date
+        marks.append(
+            {"list": _route_mark_id(c["id"]), "vendor_id": c["id"], "status": c["status"],
+             "note": c["note"], "extra": extra}
+        )
+    res = record_and_apply(marks, source=source, dry_run=dry_run) if marks else {
+        "applied_items": [], "errors": [], "unchanged": 0}
+    by_id = {c["id"]: c for c in db_cmds}
+    applied = [
+        {"id": it["vendor_id"], "status": it["status"], "note": by_id.get(it["vendor_id"], {}).get("note", ""),
+         "ledger": it["list"]}
+        for it in res.get("applied_items") or []
+    ]
+    errors = [{"id": e.get("vendor_id"), "error": e.get("error")} for e in res.get("errors") or []]
+    unchanged = int(res.get("unchanged") or 0)
+    url_updates: list[dict[str, str]] = []
+    if other:
+        o = _apply_marks_yaml(other, dry_run=dry_run, default_date=default_date)
+        applied += o.get("applied_items") or []
+        errors += o.get("errors") or []
+        unchanged += int(o.get("unchanged") or 0)
+        url_updates += o.get("url_updates") or []
+    return {
+        "ok": len(errors) == 0,
+        "parsed": len(cmds),
+        "applied": len(applied),
+        "applied_items": applied,
+        "unchanged": unchanged,
+        "failed": len(errors),
+        "url_updates": url_updates,
+        "errors": errors,
+        "dry_run": dry_run,
+        "backend": "supabase",
+    }
+
+
+def _apply_marks_yaml(
+    cmds: list[dict[str, str]], *, dry_run: bool, default_date: str | None = None
+) -> dict[str, Any]:
     import importlib
 
     kinds: dict[str, Any] = {}
@@ -1169,6 +1255,10 @@ def mark_vendor(
 ) -> dict[str, Any]:
     if status not in STATUSES:
         return {"ok": False, "error": f"invalid status: {status}"}
+    if ledger_db_mode():
+        return mark_via_record(
+            "re", vid, status=status, note=note, extra={"result": result}, dry_run=dry_run
+        )
     data = load_list()
     by_id = vendor_index(data)
     v = by_id.get(vid)
@@ -1191,6 +1281,39 @@ def mark_vendor(
     if not dry_run:
         save_list(data)
     return {"ok": True, "vendor": v, "dry_run": dry_run}
+
+
+def mark_via_record(
+    kind: str,
+    vid: str,
+    *,
+    status: str,
+    note: str,
+    extra: dict[str, Any],
+    dry_run: bool,
+    source: str = "orca",
+) -> dict[str, Any]:
+    """段階2: --mark を記録表へ INSERT してすぐ反映（Slack への貼り付けは不要）。
+
+    規則は --apply-marks と同じ（送信済みの社への contacted 再掲は日付を変えない）。
+    """
+    from jarvis_kurashift_vendor_marks_apply import record_and_apply
+
+    res = record_and_apply(
+        [{"list": kind, "vendor_id": vid, "status": status, "note": note, "extra": extra}],
+        source=source,
+        dry_run=dry_run,
+    )
+    errs = res.get("errors") or []
+    out: dict[str, Any] = {
+        "ok": not errs,
+        "backend": "supabase",
+        "result": "error" if errs else ("applied" if res.get("applied") else "unchanged"),
+        "dry_run": dry_run,
+    }
+    if errs:
+        out["error"] = errs[0].get("error")
+    return out
 
 
 def append_vendor_note(

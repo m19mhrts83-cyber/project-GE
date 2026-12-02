@@ -357,7 +357,7 @@ def apply_from_gmail(*, dry_run: bool, days: int, reprocess: bool, notify_fn=Non
         }
         if cmds:
             out = apply_marks_from_text(
-                body, dry_run=dry_run, default_date=mail_date_jst(msg.get("date") or "")
+                body, dry_run=dry_run, default_date=mail_date_jst(msg.get("date") or ""), source="hawk"
             )
             entry["apply"] = out
             total_marks += out.get("parsed", 0)

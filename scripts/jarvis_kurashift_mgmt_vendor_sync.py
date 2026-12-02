@@ -23,6 +23,7 @@ from jarvis_kurashift_mgmt_vendor_list import (  # noqa: E402
     ensure_precheck_fields,
     load_list,
 )
+from jarvis_kurashift_vendor_sync import ledger_extra  # noqa: E402
 from jarvis_vendor_alive_lib import alive_db_fields, ensure_alive_fields  # noqa: E402
 
 
@@ -68,8 +69,8 @@ def vendor_row(v: dict[str, Any], *, synced_at: str) -> dict[str, Any]:
         "discovered_at": _parse_date(v.get("discovered_at")),
         "contacted_at": _parse_date(v.get("contacted_at")),
         "replied_at": _parse_date(v.get("replied_at")),
-        "last_result": (str(v.get("last_result") or "")[:500] or None),
-        "notes": (str(v.get("notes") or "")[:1000] or None),
+        "last_result": (str(v.get("last_result") or "") or None),
+        "notes": (str(v.get("notes") or "") or None),
         "services": services,
         "property_area": v.get("property_area") or None,
         "property_lane": v.get("property_lane") or None,
@@ -83,10 +84,19 @@ def vendor_row(v: dict[str, Any], *, synced_at: str) -> dict[str, Any]:
         "updated_at": synced_at,
     }
     row.update(alive_db_fields(v, kind="mgmt"))
+    row["ledger_extra"] = ledger_extra(v, row)
     return row
 
 
 def sync_vendors(*, apply: bool) -> dict[str, Any]:
+    from jarvis_vendor_ledger_store import db_enabled
+
+    if db_enabled():
+        # 段階2: 業者表が正本。YAML からの投影はしない（上書き事故を防ぐ）
+        out = {"ok": True, "skipped": "ledger_backend=supabase", "dry_run": not apply}
+        print("📎 mgmt_vendor_sync: Supabase 正本のため YAML 投影はスキップ")
+        print("KURASHIFT_RESULT:" + json.dumps(out, ensure_ascii=False))
+        return out
     data = load_list()
     vendors = [v for v in (data.get("vendors") or []) if isinstance(v, dict) and v.get("id")]
     synced_at = now_iso()

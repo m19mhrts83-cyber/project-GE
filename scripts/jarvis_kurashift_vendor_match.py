@@ -13,10 +13,17 @@ REPO = Path(__file__).resolve().parents[1]
 LIST_PATH = REPO / "config" / "kurashift_re_vendor_list.yaml"
 EXAMPLE_PATH = REPO / "config" / "kurashift_re_vendor_list.example.yaml"
 
+_DEFAULT_LIST_PATH = LIST_PATH
+
 ACTIVE_STATUSES = frozenset({"contacted", "replied"})
 
 
 def load_list(path: Path | None = None) -> dict[str, Any]:
+    if path is None and LIST_PATH == _DEFAULT_LIST_PATH:
+        import jarvis_kurashift_vendor_list as relist
+
+        if relist.ledger_db_mode():
+            return relist.load_list()  # 段階2: Supabase 正本
     p = path or LIST_PATH
     if not p.is_file():
         if EXAMPLE_PATH.is_file():
