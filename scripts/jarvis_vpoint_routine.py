@@ -7,7 +7,7 @@ Vポイント定例ルーティン — 自動できること／Jarvis確認が�
   B. cadence 差分（既存スナップショット）: open_actions を整理
   C. テイチャン: interval 到来時に Vpass で確認＋券があれば抽選（失敗したら促し）
 
-  A2. Vpass 残高（基準日つき・OTPなし）: 窓Cで今月まだ成功していなければ取得し、取得日時・基準日・Tサイト履歴との
+  A2. Vpass 残高（基準日つき・OTPなし）: 窓Cで今月まだ成功していなければ（24日の Tサイト取得と同じ回に取れていればそれを採用、無ければ）取得し、取得日時・基準日・Tサイト履歴との
       照合を vpoint_monthly.json の vpass_balance と報告に出す。今回の取得で基準日が新しい時だけ成功
       （取れない・古い時は理由つきで成功にしない。付与サマリの成否・月印には影響しない）
 
@@ -57,6 +57,7 @@ PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
 WINDOW_C_START_DAY = 25
 
 VPASS_BALANCE_PATH_NAME = "vpoint_vpass_balance.json"
+TSITE_FETCH_DAY = 24  # Tサイト定期取得の日（launchd vpoint-tsite-fetch）。同じ回で Vpass 残高も取る
 VPASS_SYS = "vpass_balance"  # run 記録の系統（付与サマリの成否と混ぜない）
 
 
@@ -193,16 +194,34 @@ def vpass_due(prev: Any, now: datetime, *, in_window: bool, force: bool) -> tupl
     return True, "今月まだ成功していない"
 
 
-def fetch_vpass_balance(now: datetime) -> dict[str, Any]:
-    """Vpass 残高を取得し、今回の取得か・基準日が新しいかを確かめて結果を返す（実際のログインは子が行う）。
+def vpass_adopt_from(now: datetime) -> datetime:
+    """この日時以降に取れた保存記録は『今回の取得』として採用し、再ログインしない。
 
-    当日すでに取得済みで基準日が新しければ再ログインしない（reused_today）。"""
-    path = STATE_DIR / VPASS_BALANCE_PATH_NAME
+    Tサイトの定期取得（毎月24日）の直後に Vpass 残高も取る（2026-12-02）ので、窓C（25日〜）の定例は
+    今月24日以降の成功記録を採用する。24日以降でなければ当日だけ（従来どおり）。"""
     day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if now.day >= TSITE_FETCH_DAY:
+        return day_start.replace(day=TSITE_FETCH_DAY)
+    return day_start
+
+
+def fetch_vpass_balance(now: datetime) -> dict[str, Any]:
+    """Vpass 残高を確かめて結果を返す（実際のログインは子が行う）。
+
+    今月24日（Tサイト取得日）以降の保存記録が成功基準を満たしていれば、それを採用して再ログインしない
+    （24日に取れなかった・古かった時だけ、ここで取り直す）。成功基準は取得時と同じ assess_fetch。"""
+    path = STATE_DIR / VPASS_BALANCE_PATH_NAME
     saved = vpass614.load_saved(path)
-    pre = vpass614.assess_fetch(returncode=0, error=None, rec=saved, not_before=day_start)
+    adopt_from = vpass_adopt_from(now)
+    pre = vpass614.assess_fetch(returncode=0, error=None, rec=saved, not_before=adopt_from)
     if pre["status"] == "success":
-        return {**pre, "reused_today": True, "rec": saved}
+        fetched = vpass614._parse_dt((saved or {}).get("fetched_at"))
+        same_day = fetched is not None and fetched.date() == now.date()
+        res = {**pre, "reused_today": same_day, "rec": saved}
+        if not same_day and fetched is not None:
+            res["adopted_from"] = fetched.date().isoformat()
+            res["reason"] = f"{fetched.date().isoformat()} の取得を採用（再ログインなし）"
+        return res
     r = run_py([str(REPO / "scripts" / "jarvis_vpass_balance_fetch.py")], timeout=240)
     rec = vpass614.load_saved(path)
     a = vpass614.assess_fetch(
@@ -220,6 +239,8 @@ def vpass_state_summary(res: dict[str, Any], now: datetime) -> dict[str, Any]:
         "checked_at": now.isoformat(timespec="seconds"),
         "reused_today": bool(res.get("reused_today")),
     }
+    if res.get("adopted_from"):
+        out["adopted_from"] = res["adopted_from"]  # 24日の取得を採用した時、その日付
     rec = res.get("rec") or {}
     if res["status"] in ("success", "partial") and rec:
         out.update({
