@@ -6,7 +6,8 @@
 流れ（116 メール要対応のチャット返信案）:
   1. Slack カードの［📤 iMessageで送る］→ 確認ダイアログ「送信する」（= 1通ごとの了承）
   2. ダッシュボードが chat_send_jobs に queued で1件積む（宛先は名簿の phones 1件・本文は返信案）
-  3. この係が数秒ごとに拾い（queued → sending）、点検してから osascript で Messages から送る
+  3. この係が数秒ごとに拾い（queued → sending）、点検してから JarvisiMessageSender.app 経由で Messages から送る
+     （12/2: Python から直接 osascript だと「オートメーション」の許可が付かないため、bundle id 付きアプレットに包む）
   4. 結果を triage_items に記録し、Slack のカードを「送信しました」（失敗・取りやめはその旨）に差し替える
 
 安全:
@@ -18,6 +19,8 @@
   - 番号・本文はログに出さない
 
 launchd: launchd/install_imessage_send_worker_launchd.sh（KeepAlive）
+送信アプリ: launchd/build_imessage_sender_app.sh → ~/Applications/JarvisiMessageSender.app（com.matsunoma.jarvis.imessage-sender）
+  ~/selenium_env/venv/bin/python scripts/jarvis_imessage_send_worker.py --ping       # 送らずに許可ダイアログを出す
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   ~/selenium_env/venv/bin/python scripts/jarvis_imessage_send_worker.py --dry-run
   ~/selenium_env/venv/bin/python scripts/jarvis_imessage_send_worker.py --selftest   # 自分宛てに1通（TEST_TO 必須）
@@ -30,11 +33,14 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Callable
 
 POLL_SEC = 4
@@ -46,23 +52,6 @@ FAIL_WAIT_BASE_SEC = 10
 FAIL_WAIT_MAX_SEC = 300
 TABLE = "chat_send_jobs"
 
-# 送る AppleScript。番号と本文は引数で渡す（文字列に埋め込まないので引用符・改行で壊れない）。
-# 新しい Messages は account/participant、古いものは service/buddy。
-APPLESCRIPT = """on run argv
-  set h to item 1 of argv
-  set m to item 2 of argv
-  tell application "Messages"
-    try
-      set s to 1st account whose service type = iMessage
-      set b to participant h of s
-    on error
-      set s to 1st service whose service type = iMessage
-      set b to buddy h of s
-    end try
-    send m to b
-  end tell
-end run
-"""
 
 
 def now_utc() -> datetime:
@@ -256,22 +245,78 @@ class SendUnknown(Exception):
     """送れたか分からない（osascript が時間切れ等）。送り直さず人が確かめる。"""
 
 
+SEND_WAIT_SEC = 60
+PING_WAIT_SEC = 120
+SENDER_DIR = Path.home() / "Library/Application Support/jarvis-imessage-sender"
+
+
+def sender_app() -> Path:
+    """Messages を操作する名前付きアプリ（launchd/build_imessage_sender_app.sh で作る）。"""
+    return Path(os.environ.get("JARVIS_IMESSAGE_SENDER_APP") or str(Path.home() / "Applications/JarvisiMessageSender.app"))
+
+
+def _wait_file(p: Path, sec: float) -> str | None:
+    end = time.time() + sec
+    while time.time() < end:
+        if p.exists():
+            time.sleep(0.2)  # 書き終わりを待つ
+            return p.read_text(encoding="utf-8").strip()
+        time.sleep(0.5)
+    return None
+
+
 def send_imessage(handle: str, body: str) -> tuple[bool, str]:
+    """JarvisiMessageSender.app に依頼dirを渡して1通送る（12/2: Python から直接 osascript だと許可が付かない）。"""
+    app = sender_app()
+    if not app.exists():
+        return False, f"送信アプリが未導入です（launchd/build_imessage_sender_app.sh を実行: {app.name}）"
+    req_root = SENDER_DIR / "requests"
+    req_root.mkdir(parents=True, exist_ok=True)
+    os.chmod(SENDER_DIR, 0o700)
+    os.chmod(req_root, 0o700)
+    d = Path(tempfile.mkdtemp(prefix="job-", dir=req_root))
     try:
-        r = subprocess.run(
-            ["osascript", "-", handle, body], input=APPLESCRIPT, capture_output=True, text=True, timeout=60
-        )
-    except subprocess.TimeoutExpired:
-        # 番号・本文を含む例外の文字列はログに出さない
-        raise SendUnknown("osascript が 60 秒で終わりませんでした（Messages の操作許可の確認待ちの可能性）") from None
-    if r.returncode == 0:
+        # アプリは deadline を過ぎていたら送らない（こちらが諦めた後に許可が押されても送らない）
+        for name, val in (("handle", handle), ("body", body), ("deadline", str(int(time.time()) + SEND_WAIT_SEC - 5))):
+            f = d / name
+            f.write_text(val, encoding="utf-8")
+            os.chmod(f, 0o600)
+        r = subprocess.run(["open", "-g", "-a", str(app), str(d)], capture_output=True, text=True, timeout=30)
+        if r.returncode != 0:
+            return False, (r.stderr or r.stdout or "").strip()[:300] or f"open rc={r.returncode}"
+        res = _wait_file(d / "result", SEND_WAIT_SEC)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)  # 依頼を取り下げる（アプリは handle が無ければ送らない）
+    if res is None:
+        raise SendUnknown(f"送信アプリが {SEND_WAIT_SEC} 秒で終わりませんでした（Messages の操作許可の確認待ちの可能性）")
+    if res == "ok":
         return True, ""
-    err = (r.stderr or r.stdout or "").strip().replace(handle, mask(handle))
-    return False, err[:300] or f"osascript rc={r.returncode}"
+    return False, res.replace(handle, mask(handle))[:300]
+
+
+def ping_sender() -> tuple[bool, str]:
+    """送らずに、アプリから Messages に1回話しかける（初回は許可ダイアログが出る）。"""
+    app = sender_app()
+    if not app.exists():
+        return False, f"送信アプリが未導入です（launchd/build_imessage_sender_app.sh を実行: {app}）"
+    SENDER_DIR.mkdir(parents=True, exist_ok=True)
+    out = SENDER_DIR / "ping.result"
+    out.unlink(missing_ok=True)
+    r = subprocess.run(["open", "-g", "-a", str(app)], capture_output=True, text=True, timeout=30)
+    if r.returncode != 0:
+        return False, (r.stderr or r.stdout or "").strip()[:300]
+    res = _wait_file(out, PING_WAIT_SEC)
+    if res is None:
+        return False, f"{PING_WAIT_SEC} 秒待っても返事がありません（許可ダイアログが出ていれば［許可］を押してから --ping をもう一度）"
+    return res.startswith("ok"), res
 
 
 def test_to() -> str:
-    return e164(os.environ.get("JARVIS_IMESSAGE_SEND_TEST_TO") or "")
+    """自分宛てテストの宛先。電話番号か、iMessage のメールアドレス（自分の iMessage がメールだけの時）。"""
+    v = (os.environ.get("JARVIS_IMESSAGE_SEND_TEST_TO") or "").strip()
+    if re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", v):
+        return v.lower()
+    return e164(v)
 
 
 def check_job(sb: Any, job: dict[str, Any]) -> tuple[str, str, dict[str, Any] | None]:
@@ -386,7 +431,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--once", action="store_true", help="1 巡だけ")
     ap.add_argument("--dry-run", action="store_true", help="送信待ちの件数を表示するだけ（送らない・DB を変えない）")
     ap.add_argument("--selftest", action="store_true", help="JARVIS_IMESSAGE_SEND_TEST_TO（自分）に1通だけ送る")
+    ap.add_argument("--ping", action="store_true", help="送らずに送信アプリから Messages に1回話しかける（許可ダイアログを出す）")
     args = ap.parse_args(argv)
+    if args.ping:
+        ok, msg = ping_sender()
+        print(f"ping: {'ok' if ok else 'NG'} {msg}")
+        return 0 if ok else 1
     if (os.environ.get("JARVIS_IMESSAGE_SEND_WORKER_DISABLE") or "").strip() == "1":
         print("# imessage_send_worker disabled")
         return 0

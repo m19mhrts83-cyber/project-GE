@@ -1,5 +1,6 @@
 #!/bin/zsh
-# install: iMessage 送信係（KeepAlive 常駐・4 秒ごとに chat_send_jobs を見る）。初回は「Messages を制御する」許可を出す
+# install: iMessage 送信係（KeepAlive 常駐・4 秒ごとに chat_send_jobs を見る）。
+# 先に launchd/build_imessage_sender_app.sh で JarvisiMessageSender.app を作り、--ping で「Messages を制御する」許可を出す
 set -euo pipefail
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 LABEL="com.matsunoma.jarvis.imessage-send-worker"
