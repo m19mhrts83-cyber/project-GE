@@ -141,6 +141,7 @@ class DbBase(unittest.TestCase):
             "kurashift_re_mgmt_vendors": [
                 {"id": "mgmt-sample-x", "name": "架空管理X", "status": "pending", "channel": "email",
                  "services": {}, "vacancy_listing_ok": None, "precheck_sent_at": None,
+                 "property_lane": mgmt.infer_property_lane(property_area="", city="", notes=""),
                  "alive_status": "unknown", "alive_due_days": 180, "ledger_extra": {}},
             ],
             "kurashift_vendor_list_settings": [{"list": "re", "settings": {"daily_outreach_limit": 3}}],
@@ -285,6 +286,27 @@ class MarkViaRecordTests(DbBase):
         self.assertEqual(out["applied"], 1, out)
         self.assertEqual(out["mode"], "ledger_db")
         self.assertEqual(self.row("kurashift_re_vendors", "chubu-901")["replied_at"], "2026-12-01")
+
+
+class ExportYamlTests(DbBase):
+    def test_export_then_compare_matches(self):
+        import tempfile
+
+        import jarvis_vendor_ledger_migrate as mig
+
+        with tempfile.TemporaryDirectory() as d:
+            rp, mp = Path(d) / "re.yaml", Path(d) / "mgmt.yaml"
+            rp.write_text("settings: {}\nvendors: []\n", encoding="utf-8")
+            with mock.patch.object(relist, "_DEFAULT_LIST_PATH", rp), \
+                 mock.patch.object(mgmt, "_DEFAULT_LIST_PATH", mp):
+                out = mig.export_yaml("re")
+                self.assertEqual(out["vendors"], 2)
+                self.assertTrue(out["previous_kept_as"].startswith("re.yaml.before-export-"))
+                res = mig.compare("re")
+                self.assertTrue(mig.ok(res), res)
+                mig.export_yaml("mgmt")
+                res = mig.compare("mgmt")
+                self.assertTrue(mig.ok(res), res)
 
 
 class SyncNoopTests(DbBase):
