@@ -1788,6 +1788,10 @@ def parse_lanes(raw: str) -> list[str]:
     return out or ["s2"]
 
 
+def report_post_enabled() -> bool:
+    return (os.environ.get("JARVIS_VENDOR_STALL_REPORT_POST") or "").strip() == "1"
+
+
 def run(*, args: argparse.Namespace) -> int:
     state = load_state()
     if state.get("disabled") and not args.force_refill:
@@ -1858,7 +1862,11 @@ def run(*, args: argparse.Namespace) -> int:
                     state["last_ops_alert_at"] = r["lst"]["last_ops_alert_at"]
 
     # evening／daily-report: 見回りは毎日。#report は週次ゲート（healthy のみ）
+    # 2026-12-02: 500室の報告はペド隊長の定時まとめに一本化。#report 投稿は env=1 のときだけ
     do_weekly_slot = bool(args.daily_report or args.evening)
+    if do_weekly_slot and not report_post_enabled():
+        print("# #report 投稿は停止中（JARVIS_VENDOR_STALL_REPORT_POST=1 で再開）")
+        do_weekly_slot = False
     if do_weekly_slot and results and green_signal_active(state, dry=dry):
         today_s = now_jst().date().isoformat()
         if state.get("last_green_signal_day") != today_s or args.force_report:
