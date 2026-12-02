@@ -15,6 +15,7 @@ Deno.test('named summaries use complete registered transcript without unrelated 
    ...(scenario==='ambiguous'?[{id:122,title,meta_json:{lesson_slug:'different'}}]:[])
   ]);
   if(url.pathname.endsWith('/knowledge_chunks')){
+   if(url.searchParams.has('or'))return Response.json([]);
    assert.equal(url.searchParams.get('source_id'),'in.(121)');
    return Response.json(Array.from({length:6},(_,i)=>({chunk_key:'k'+i,source_id:121,start_sec:i*90,content:'字'.repeat(650)+(i===5?'最後の結論':'')})));
   }
@@ -24,8 +25,8 @@ Deno.test('named summaries use complete registered transcript without unrelated 
   // A named lesson must not call embeddings or any general semantic/keyword RPC.
   throw new Error('unexpected request '+url.pathname);
  };
- const ask=async(query:string)=>{
-  const r=await handleSemanticSearch(new Request('https://fixture.supabase.co/functions/v1/semantic-search',{method:'POST',headers:{'x-qa-ops-secret':'fixture-ops-secret-0123456789abcdef'},body:JSON.stringify({query,named_lesson_summary:true,clarify:true,answer_tier:'lite',history:[{question:'前の別の話題',answer:'別動画の話'}]})}));
+ const ask=async(query:string,options:Record<string,unknown>={})=>{
+  const r=await handleSemanticSearch(new Request('https://fixture.supabase.co/functions/v1/semantic-search',{method:'POST',headers:{'x-qa-ops-secret':'fixture-ops-secret-0123456789abcdef'},body:JSON.stringify({query,...options,named_lesson_summary:true,clarify:true,answer_tier:'lite',history:options.lesson_choices?[]:[{question:'前の別の話題',answer:'別動画の話'}]})}));
   assert.equal(r.status,200);return r.json();
  };
  try{
@@ -37,6 +38,13 @@ Deno.test('named summaries use complete registered transcript without unrelated 
   await ask('https://westudy.co.jp/lesson/fixture を要約して');assert.equal(generated,2);
   scenario='missing'; assert.ok((await ask(`「${title}」動画を要約して`)).answer.includes('特定できません'));
   scenario='ambiguous';assert.ok((await ask(`「${title}」動画を要約して`)).answer.includes('複数'));
+  const choices={lesson_choices:true};
+  assert.deepEqual((await ask('こんな講座があったと思うんだけど、探して',choices)).lessonChoices.map((r:any)=>r.id),[121,122]);
+  assert.deepEqual((await ask('「'+title+'」を要約して',choices)).lessonChoices.map((r:any)=>r.id),[121,122]);
   assert.equal(generated,2);
+  await ask('タイトルの表記が変わっても要約', {...choices,lesson_source_id:121});
+  assert.equal(generated,3);
+  assert.ok((await ask('「'+title+'」を要約', {...choices,lesson_source_id:999})).answer.includes('特定できません'));
+  assert.equal(generated,3);
  }finally{globalThis.fetch=fetch;keys.forEach((k,i)=>saved[i]===undefined?Deno.env.delete(k):Deno.env.set(k,saved[i]!));}
 });

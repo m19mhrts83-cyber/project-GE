@@ -1291,6 +1291,25 @@ html.theme-a .admin-btn-main { background: #FE910B; }
 .rt-more > summary::-webkit-details-marker { display: none; }
 .rt-more[open] > summary { color: #475569; }
 
+.lesson-summary-choices {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+.lesson-summary-choices button {
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  color: #174c75;
+  background: #f4f9fd;
+  text-align: left;
+  font-size: 1rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
 /* ==== tailwindcss 3.4.17（scripts/build_tailwind_css.mjs が書き出す。手で直さない） ==== */
 *, ::before, ::after {
   --tw-border-spacing-x: 0;
