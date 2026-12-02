@@ -447,6 +447,8 @@ const App = {
     const toLoginBtn = document.getElementById('toLoginBtn');
     if (toLoginBtn) toLoginBtn.addEventListener('click', App.showLoginTab);
     App.elements.loginForm.addEventListener('submit', App.handleLogin);
+    // HTML では読込前の早押し対策で disabled。submit 処理を付けた後に押せるようにする（2026-12-02）
+    if (App.elements.loginSubmitBtn) App.elements.loginSubmitBtn.disabled = false;
     App.elements.registerForm.addEventListener('submit', App.handleRegister);
     const toForgotBtn = document.getElementById('toForgotPasswordBtn');
     if (toForgotBtn) {
