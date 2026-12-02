@@ -16,16 +16,16 @@ const hash=async(value:string)=>Array.from(new Uint8Array(await crypto.subtle.di
 
 export function createAnswerJobs(d:{
  store:AnswerJobStore;schedule(task:Promise<void>):void;authorize(job:AnswerJob):Promise<boolean>;
- execute(job:AnswerJob,signal:AbortSignal):Promise<unknown>;now?:()=>number;timeout?:(ms:number)=>AbortSignal;
+ execute(job:AnswerJob,signal:AbortSignal,lessonSourceId?:number):Promise<unknown>;now?:()=>number;timeout?:(ms:number)=>AbortSignal;
 }){
  const now=d.now||Date.now, timeout=d.timeout||AbortSignal.timeout.bind(AbortSignal);
  const visible=(job:AnswerJob)=>({job_id:job.id,status:job.status,...(job.status==='done'?{result:job.result}:{}),...(job.status==='failed'?{error:job.error_code||'answer_failed'}:{})});
- const run=async(job:AnswerJob)=>{
+ const run=async(job:AnswerJob,lessonSourceId?:number)=>{
   try{
    if(!await d.authorize(job)){await d.store.finish(job.id,null,'authorization_changed');return;}
    const remaining=Date.parse(job.deadline_at)-now()-15000;
    if(remaining<=0){await d.store.finish(job.id,null,'answer_timeout');return;}
-   const result=await d.execute(job,timeout(remaining));
+   const result=await d.execute(job,timeout(remaining),lessonSourceId);
    if(now()>=Date.parse(job.deadline_at)){await d.store.finish(job.id,null,'answer_timeout');return;}
    await d.store.finish(job.id,result);
   }catch(error){
@@ -38,13 +38,15 @@ export function createAnswerJobs(d:{
   async start(actor:AnswerActor,chatId:string,input:Record<string,unknown>){
    const requestId=String(input.request_id||''),query=typeof input.query==='string'?input.query.trim():'',mode=String(input.mode||'');
    if(!uuid.test(requestId)||!query||query.length>4000||!['normal','semantic','fast','deep'].includes(mode))throw new AnswerJobError('invalid_answer_request');
-   const inputHash=await hash(JSON.stringify([chatId,mode,query]));
+   const lessonSourceId=input.lesson_source_id;
+   if(lessonSourceId!==undefined && (typeof lessonSourceId!=='number'||!Number.isSafeInteger(lessonSourceId)||lessonSourceId<1||mode!=='semantic'))throw new AnswerJobError('invalid_answer_request');
+   const inputHash=await hash(JSON.stringify(lessonSourceId===undefined?[chatId,mode,query]:[chatId,mode,query,lessonSourceId]));
    const admitted=await d.store.admit({user_id:actor.id,chat_id:chatId,request_id:requestId,request_hash:inputHash,auth_version:actor.authVersion,parent_session_ref:actor.sessionRef,mode:mode as AnswerMode,query,deadline_at:new Date(now()+ANSWER_BUDGET_MS).toISOString()});
    if(admitted.conflict)throw new AnswerJobError('answer_request_conflict',409);
    if(admitted.busy)throw new AnswerJobError('answer_in_progress',409);
    if(!admitted.job)throw new AnswerJobError('answer_unavailable',503);
    if(admitted.job.auth_version!==actor.authVersion)throw new AnswerJobError('answer_not_found',404);
-   if(admitted.created)d.schedule(run(admitted.job));
+   if(admitted.created)d.schedule(run(admitted.job,lessonSourceId as number|undefined));
    return visible(admitted.job);
   },
   async get(actor:AnswerActor,chatId:string,id:string){
@@ -80,5 +82,5 @@ export function compactAnswerResult(value:any){
  const sourceKeys=['id','source_key','title','video_url','content_channel'];
  const lineKeys=['id','route_id','chat_title','chat_name','stream_type','thread_title','posted_at','post_date','sender_name','content','citation_label'];
  const used=value?.usedSources||value?.used_sources||'';
- return {answer:String(value?.answer||''),usedSources:typeof used==='string'?used:JSON.stringify(used),relatedComments:clip(value?.relatedComments,commentKeys),relatedLessonComments:clip(value?.relatedLessonComments,commentKeys),relatedChunks:clip(value?.relatedChunks,chunkKeys),relatedSources:clip(value?.relatedSources,sourceKeys),relatedOpenchat:clip(value?.relatedOpenchat,lineKeys),referenceLabels:value?.referenceLabels||{},referenceSelection:['mentioned','provided-context'].includes(value?.referenceSelection)?value.referenceSelection:'unknown'};
+ return {...(Array.isArray(value?.lessonChoices)?{lessonChoices:value.lessonChoices.slice(0,5).map((row:any)=>project(row,['id','title','course']))}:{}),answer:String(value?.answer||''),usedSources:typeof used==='string'?used:JSON.stringify(used),relatedComments:clip(value?.relatedComments,commentKeys),relatedLessonComments:clip(value?.relatedLessonComments,commentKeys),relatedChunks:clip(value?.relatedChunks,chunkKeys),relatedSources:clip(value?.relatedSources,sourceKeys),relatedOpenchat:clip(value?.relatedOpenchat,lineKeys),referenceLabels:value?.referenceLabels||{},referenceSelection:['mentioned','provided-context'].includes(value?.referenceSelection)?value.referenceSelection:'unknown'};
 }

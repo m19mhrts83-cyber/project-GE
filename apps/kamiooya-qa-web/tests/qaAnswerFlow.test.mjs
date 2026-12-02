@@ -124,3 +124,16 @@ test('named lesson flag is server-owned and preview answers bypass the shared an
   else assert.ok(cache.length>0);
  }
 });
+
+test('lesson selection requires the server rollout and carries the numeric source id',async()=>{
+ for(const allowed of [true,false]){
+  const f=fixture({flags:[{feature:'lesson_choices',stage:'owner',owner_ids:allowed?['one']:[]} ]});
+  f.user.role='admin';
+  const token=await login(f);
+  const r=await f.request('/chat-sessions/mine/answer-jobs',{...input('semantic'),lesson_choices:true,lesson_source_id:123},token);
+  assert.equal(r.status,allowed?202:404);
+  await Promise.all(f.tasks);
+  if(allowed)assert.equal(f.semanticInputs[0].lesson_source_id,123);
+  else assert.equal(f.jobs.size,0);
+ }
+});

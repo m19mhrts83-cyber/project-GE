@@ -208,7 +208,7 @@ const App = {
   },
 
   // 改善機能の段階公開（2026-11-10）。判定の正本はサーバー。ここは表示の切り替えだけ。
-  featureLabels: { cost_saving: '(1)使用量の削減', answer_feedback: '(2)回答の評価', auto_approval: '(3)自動承認', design_theme: '(5)デザイン', change_log: '改善履歴', conversation_signals: 'うまくいかなかった会話', chat_context: '前の質問の引き継ぎ', keyword_all: 'キーワード検索（全データ）', ranking_themes: '(4)質問ランキング・講座テーマ案', openchat_ranking: '(4)オープンチャットの質問ランキング', openchat_threads: 'オプチャのスレッド番号', mobile_layout: 'スマホ縦の表示', openchat_23: '23番オプチャ（成果達成者限定）' },
+  featureLabels: { lesson_choices: '講座を選んで要約', cost_saving: '(1)使用量の削減', answer_feedback: '(2)回答の評価', auto_approval: '(3)自動承認', design_theme: '(5)デザイン', change_log: '改善履歴', conversation_signals: 'うまくいかなかった会話', chat_context: '前の質問の引き継ぎ', keyword_all: 'キーワード検索（全データ）', ranking_themes: '(4)質問ランキング・講座テーマ案', openchat_ranking: '(4)オープンチャットの質問ランキング', openchat_threads: 'オプチャのスレッド番号', mobile_layout: 'スマホ縦の表示', openchat_23: '23番オプチャ（成果達成者限定）' },
   // 会員全員に公開済み（members）の機能は「新しい版で見る」を外しても会員と同じく出す（2026-11-18）
   featureOn: (name) => { const f = App.state.features && App.state.features[name]; return !!(f && (f.members || App.state.featureViewNew)); },
   loadFeatures: async () => {
@@ -1831,7 +1831,8 @@ const App = {
   hydrateHistoricalReferences: async (sessionId, loadGeneration) => {
     if(!App.authGatewayBase)return;
     const assistants=(App.state.chatMessages||[]).filter(m=>m.role==='assistant'&&m.id!=null);
-    if(!assistants.some(m=>{const refs=(App.state.citationsByMessageId||{})[String(m.id)]||[];return !refs.length||refs.some(c=>!c.citationLabel);}))return;
+    const restoreChoices=App.featureOn('lesson_choices');
+    if(!restoreChoices&&!assistants.some(m=>{const refs=(App.state.citationsByMessageId||{})[String(m.id)]||[];return !refs.length||refs.some(c=>!c.citationLabel);}))return;
     const uid=String((App.state.currentUser||{}).id||'');
     const current=()=>String((App.state.currentUser||{}).id||'')===uid&&App.state.messageLoadGeneration===loadGeneration&&String(App.state.currentSessionId)===String(sessionId);
     try{
@@ -1842,12 +1843,16 @@ const App = {
       messages.forEach((message,index)=>{
         if(message.role!=='assistant'||message.id==null)return;
         const old=(App.state.citationsByMessageId||{})[String(message.id)]||[];
-        if(old.length&&old.every(c=>c.citationLabel))return;
+        if(!restoreChoices&&old.length&&old.every(c=>c.citationLabel))return;
         const user=messages.slice(0,index).reverse().find(m=>m.role==='user');if(!user)return;
         const posted=App.referenceDateParts(message.created_at);if(!posted)return;
         const completed=(data.jobs||[]).filter(job=>{const date=App.referenceDateParts(job.finished_at);return date&&Math.abs(date.ms-posted.ms)<10000&&String(job.query||'').trim()===String(user.content||'').trim();});
         if(completed.length===1&&completed[0].result){
           const r=completed[0].result,used=App.parseUsedSources(r.usedSources||'');
+          if(restoreChoices&&Array.isArray(r.lessonChoices)&&r.answer===message.content){
+            message.lessonChoices=r.lessonChoices;changed=true;
+          }
+          if(old.length&&old.every(c=>c.citationLabel))return;
           const refs=App.buildCitationsFromRelated([].concat(r.relatedComments||[],r.relatedLessonComments||[]),r.relatedChunks||[],r.relatedSources||[],used.ok?{commentIds:used.commentIds,chunkKeys:used.chunkKeys,openchatIds:used.openchatIds,strict:true}:null,r.relatedOpenchat||[],r.referenceSelection);
           if(refs.length){App.saveCitationsForMessage(sessionId,String(message.id),refs);changed=true;return;}
         }
@@ -3952,6 +3957,19 @@ const App = {
         (m.role === 'assistant' ? App.renderCitationsPanel(messageCitations, msgId, m.content) : '') +
         (m.role === 'assistant' && msgId && App.featureOn('answer_feedback') ? App.renderFeedbackBox(msgId) : '');
 
+      if(m.role==='assistant' && App.featureOn('lesson_choices') && Array.isArray(m.lessonChoices)){
+        const choices=document.createElement('div');
+        choices.className='lesson-summary-choices';
+        for(const lesson of m.lessonChoices){
+          if(!Number.isSafeInteger(lesson.id)||lesson.id<1||!lesson.title)continue;
+          const button=document.createElement('button');
+          button.type='button';
+          button.textContent=lesson.title+(lesson.course?'（'+lesson.course+'）':'')+' を要約する';
+          button.addEventListener('click',()=>App.sendQuestion('「'+lesson.title+'」を要約してください',true,lesson.id));
+          choices.appendChild(button);
+        }
+        bubble.querySelector('.md-body').after(choices);
+      }
       wrap.appendChild(bubble);
       wrap.setAttribute('data-role', m.role === 'user' ? 'user' : 'assistant');
       area.appendChild(wrap);
@@ -6684,16 +6702,16 @@ const App = {
     signal.addEventListener('abort',cancel,{once:true});if(signal.aborted)cancel();
   }),
 
-  runAnswerJob: async (sessionId,query,mode,signal) => {
+  runAnswerJob: async (sessionId,query,mode,signal,lessonSourceId) => {
     const uid=String((App.state.currentUser||{}).id||'');
     const current=()=>!signal.aborted&&String((App.state.currentUser||{}).id||'')===uid;
     let pending=App.state.pendingAnswerRequest||App.readPendingAnswer();
-    if(pending&&(pending.query!==query||pending.mode!==mode||String(pending.sessionId)!==String(sessionId)))throw new Error('前の回答を作成中です。「回答の取得を再開」から確認してください。');
-    if(!pending){pending={userId:uid,sessionId:String(sessionId),query:query,mode:mode,requestId:crypto.randomUUID(),startedAt:Date.now(),jobId:null};App.savePendingAnswer(pending);}
+    if(pending&&(pending.query!==query||pending.mode!==mode||pending.lessonSourceId!==lessonSourceId||String(pending.sessionId)!==String(sessionId)))throw new Error('前の回答を作成中です。「回答の取得を再開」から確認してください。');
+    if(!pending){pending={userId:uid,sessionId:String(sessionId),query:query,mode:mode,lessonSourceId,requestId:crypto.randomUUID(),startedAt:Date.now(),jobId:null};App.savePendingAnswer(pending);}
     App.state.answerJobStatus='回答を作成中です。数分かかる場合があります。';App.renderAnswerJobStatus();
     const call=(method,path,body)=>App.retryRead(()=>App.apiClient(method,path,body,{signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])}),current);
     try{
-      let state=pending.jobId?null:await call('POST','/chat-sessions/'+sessionId+'/answer-jobs',{request_id:pending.requestId,query:query,mode:mode});
+      let state=pending.jobId?null:await call('POST','/chat-sessions/'+sessionId+'/answer-jobs',{request_id:pending.requestId,query:query,mode:mode,...(lessonSourceId?{lesson_source_id:lessonSourceId}:{})});
       if(!current()){const error=new Error('aborted');error.name='AbortError';throw error;}
       if(state){if(!/^[0-9a-f-]{36}$/i.test(state.job_id||''))throw new Error('回答の受付結果を確認できませんでした。取得を再開してください。');pending.jobId=state.job_id;App.savePendingAnswer(pending);}
       const pollStartedAt=Date.now();
@@ -6722,7 +6740,7 @@ const App = {
     const pending=App.state.pendingAnswerRequest||App.readPendingAnswer();if(!pending)return;
     App.state.pendingAnswerRequest=pending;App.state.currentSessionId=pending.sessionId;
     App.state.semanticMode=pending.mode==='semantic'||pending.mode==='deep';App.state.deepMode=pending.mode==='deep';App.updateSemanticModeButton();
-    await App.sendQuestion(pending.query,true);
+    await App.sendQuestion(pending.query,true,pending.lessonSourceId);
   },
 
   // スマホの入力欄（2026-11-19 松野さん「文章を読むときに邪魔にならない工夫を」）。PC（768px以上）は従来どおり。
@@ -6778,7 +6796,7 @@ const App = {
     App.setComposerOpen(true);
   },
 
-  sendQuestion: async (questionText, fromSuggested) => {
+  sendQuestion: async (questionText, fromSuggested, lessonSourceId) => {
     if (!questionText) {
       App.showToast('質問内容が空です', 'error');
       return;
@@ -6838,8 +6856,8 @@ const App = {
         try {
           if(App.authGatewayBase){
             const pending=App.state.pendingAnswerRequest||App.readPendingAnswer();
-            const mode=pending?pending.mode:App.currentAnswerMode(fast);
-            msgRes=await App.runAnswerJob(sessionId,questionText,mode,controller.signal);
+            const mode=pending?pending.mode:lessonSourceId?'semantic':App.currentAnswerMode(fast);
+            msgRes=await App.runAnswerJob(sessionId,questionText,mode,controller.signal,lessonSourceId);
           } else {
             msgRes = await App.apiClient(
               'POST',
@@ -6900,6 +6918,8 @@ const App = {
       const assistantMsgId = App.findLastAssistantMessageId(App.state.chatMessages || []);
       if (assistantMsgId) {
         App.saveCitationsForMessage(sessionId, assistantMsgId, pendingCitations);
+        const message=App.state.chatMessages.find(m=>String(m.id)===String(assistantMsgId));
+        if(message&&message.content===msgRes.answer&&Array.isArray(msgRes.lessonChoices))message.lessonChoices=msgRes.lessonChoices;
       }
       App.renderChatMessages();
       try{await App.loadSuggestedQuestions();}catch(error){}

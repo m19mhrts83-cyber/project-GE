@@ -150,6 +150,10 @@ export function createRaimoAuthGateway(d: GatewayDependencies) {
         if(await d.chatOwner(answerJob[1])!==user.id)return json({error:'forbidden'},403);
         const raw=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token!)));
         const actor={id:user.id,authVersion:user.authVersion,sessionRef:Array.from(raw,b=>b.toString(16).padStart(2,'0')).join('')};
+        if(req.method==='POST'&&!answerJob[2]&&input.lesson_source_id!==undefined){
+          const flags=await d.featureFlags?.();
+          requireFeature(Array.isArray(flags)?flags:[],'lesson_choices',user);
+        }
         if(req.method==='POST'&&!answerJob[2])return json(stripPrivate(await d.jobs.start(actor,answerJob[1],input)),202);
         if(req.method==='GET'&&answerJob[2])return json(stripPrivate(await d.jobs.get(actor,answerJob[1],answerJob[2])));
         return json({error:'invalid_answer_request'},400);
