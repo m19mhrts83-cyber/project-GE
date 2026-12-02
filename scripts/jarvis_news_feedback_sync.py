@@ -354,6 +354,11 @@ def summarize(posts: list[dict[str, Any]], events: list[dict[str, Any]], *,
 
 # ---------- Slack（読むだけ） ----------
 
+def slack_oldest(now_epoch: float, days: int) -> str:
+    """conversations.history の oldest。小数が7桁以上だと Slack は0件を返すので6桁に揃える。"""
+    return f"{now_epoch - days * 86400:.6f}"
+
+
 def _slack_api(method: str, token: str, params: dict[str, str]) -> dict[str, Any]:
     url = f"https://slack.com/api/{method}?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"}, method="GET")
@@ -366,7 +371,7 @@ def _slack_api(method: str, token: str, params: dict[str, str]) -> dict[str, Any
 
 def fetch_threads(channel: str, *, token: str, days: int) -> list[dict[str, Any]]:
     """番頭さんの親投稿（replies 付き）を返す。"""
-    oldest = str(time.time() - days * 86400)
+    oldest = slack_oldest(time.time(), days)
     out: list[dict[str, Any]] = []
     cursor = ""
     while True:

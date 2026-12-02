@@ -68,6 +68,11 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(nf.owner_reactions(msg), [("minus1", "-1::skin-tone-2")])
 
 
+class SlackParamTests(unittest.TestCase):
+    def test_oldest_six_decimals(self):
+        self.assertEqual(nf.slack_oldest(1796220424.8549602, 3), "1795961224.854960")
+
+
 class SummaryTests(unittest.TestCase):
     def test_summary(self):
         posts = [
