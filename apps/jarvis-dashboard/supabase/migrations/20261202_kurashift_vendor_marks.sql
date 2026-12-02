@@ -12,6 +12,7 @@
 --   - トークンは平文を DB に置かず sha256 だけを kurashift_private.vendor_marks_tokens に保存。
 --     平文は .env.jarvis_private（KURASHIFT_VENDOR_MARKS_TOKEN）。差し替えは revoked_at を入れて新しい行を足す。
 --   - publishable key だけでは INSERT できない（トークン不一致は RLS で拒否）。
+--   - ダッシュボードからの閲覧は名簿の人だけ（private.app_is_member()・20261129 の方針）。
 --   - 反映プログラムは service_role（RLS バイパス）で読む・applied_at を入れる。
 
 create schema if not exists kurashift_private;
@@ -108,4 +109,4 @@ drop policy if exists kurashift_vendor_marks_auth_read on public.kurashift_vendo
 create policy kurashift_vendor_marks_auth_read
   on public.kurashift_vendor_marks
   for select to authenticated
-  using (true);
+  using ((select private.app_is_member()));
