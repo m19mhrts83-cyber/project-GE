@@ -26,3 +26,22 @@ test('1Password の自動入力の手掛かり（name・autocomplete・label）�
   assert.match(form, /<label for="loginPassword"/);
   assert.match(form, /name="password"[^>]*autocomplete="current-password"/);
 });
+
+test('app.js が遅い・失敗した時は「読み込み中」と再読み込みの案内を出し、準備後に消す', () => {
+  assert.match(form, /<button id="loginSubmitBtn"[^>]*>\s*読み込み中…\s*<\/button>/);
+  assert.match(form, /<div id="loginLoadSlow" class="hidden[^"]*"[\s\S]*?onclick="location\.reload\(\)"/);
+  assert.match(form, /setTimeout\([\s\S]*?loginLoadSlow[\s\S]*?15000\)/);
+  assert.match(js, /loginSubmitBtn\.textContent = 'ログイン';/);
+  assert.match(js, /getElementById\('loginLoadSlow'\)/);
+});
+
+test('ログインの通信は 30 秒で打ち切り、案内を出す', () => {
+  assert.match(js, /setTimeout\(\(\) => loginAbort\.abort\(\), 30000\)/);
+  assert.match(js, /AbortError'\) throw new Error\('通信に時間がかかっています/);
+});
+
+test('管理者の一覧は「処理中です」の覆いの外で読む', () => {
+  const body = js.slice(js.indexOf('  refreshInitialData: async () => {'), js.indexOf('  logout: () => {'));
+  const release = body.indexOf('App.setLoading(false);');
+  assert.ok(release > 0 && body.indexOf('await App.loadApprovedUsers();') > release);
+});

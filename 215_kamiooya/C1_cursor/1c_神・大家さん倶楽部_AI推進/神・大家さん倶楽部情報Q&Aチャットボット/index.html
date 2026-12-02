@@ -76,8 +76,13 @@
           <label for="loginPassword" class="sr-only">パスワード</label>
           <input id="loginPassword" name="password" type="password" autocomplete="current-password" class="w-full border rounded-md px-3 py-2" placeholder="パスワード" required />
           <button id="loginSubmitBtn" type="submit" disabled class="w-full py-2 rounded-md bg-blue-900 text-white disabled:opacity-50">
-            ログイン
+            読み込み中…
           </button>
+          <!-- 2026-12-02 app.js（約1.2MB）が遅い・失敗した時の案内。Slack などのアプリ内ブラウザには再読み込みボタンが無いため、ここから読み直せるようにする -->
+          <div id="loginLoadSlow" class="hidden rounded-md border border-amber-200 bg-amber-50 text-amber-900 text-xs p-2" role="status">
+            画面の読み込みに時間がかかっています。電波の良い所で<button type="button" class="underline font-bold ml-1" onclick="location.reload()">再読み込み</button>
+          </div>
+          <script>setTimeout(function(){try{var b=document.getElementById('loginSubmitBtn');if(b&&b.disabled&&!b.dataset.ready){document.getElementById('loginLoadSlow').classList.remove('hidden');}}catch(e){}},15000);</script>
           <!-- 改修: パスワードリマインダー画面へのリンク -->
           <div class="text-right mt-2">
             <button type="button" id="toForgotPasswordBtn" class="auth-link text-xs text-blue-600 underline hover:text-blue-800">

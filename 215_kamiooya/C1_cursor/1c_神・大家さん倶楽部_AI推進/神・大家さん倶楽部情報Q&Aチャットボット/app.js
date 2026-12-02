@@ -448,7 +448,13 @@ const App = {
     if (toLoginBtn) toLoginBtn.addEventListener('click', App.showLoginTab);
     App.elements.loginForm.addEventListener('submit', App.handleLogin);
     // HTML では読込前の早押し対策で disabled。submit 処理を付けた後に押せるようにする（2026-12-02）
-    if (App.elements.loginSubmitBtn) App.elements.loginSubmitBtn.disabled = false;
+    if (App.elements.loginSubmitBtn) {
+      App.elements.loginSubmitBtn.disabled = false;
+      App.elements.loginSubmitBtn.dataset.ready = '1';
+      App.elements.loginSubmitBtn.textContent = 'ログイン';
+    }
+    const loginLoadSlow = document.getElementById('loginLoadSlow');
+    if (loginLoadSlow) loginLoadSlow.classList.add('hidden');
     App.elements.registerForm.addEventListener('submit', App.handleRegister);
     const toForgotBtn = document.getElementById('toForgotPasswordBtn');
     if (toForgotBtn) {
@@ -1471,10 +1477,21 @@ const App = {
     App.setButtonLoading(App.elements.loginSubmitBtn, true, 'ログイン中');
     App.setLoading(true);
     try {
-      const res = await App.apiClient('POST', '/auth/login', {
-        email: email,
-        password_hash: password
-      });
+      // 返事が来ないまま「ログイン中」で止まらないよう 30 秒で打ち切る（2026-12-02）
+      const loginAbort = typeof AbortController === 'function' ? new AbortController() : null;
+      const loginTimer = loginAbort ? setTimeout(() => loginAbort.abort(), 30000) : null;
+      let res;
+      try {
+        res = await App.apiClient('POST', '/auth/login', {
+          email: email,
+          password_hash: password
+        }, loginAbort ? { signal: loginAbort.signal } : null);
+      } catch (loginErr) {
+        if (loginErr && loginErr.name === 'AbortError') throw new Error('通信に時間がかかっています。電波の良い所でもう一度お試しください');
+        throw loginErr;
+      } finally {
+        if (loginTimer) clearTimeout(loginTimer);
+      }
       App.state.authToken = App.authGatewayBase ? String(res.auth_token || '') : '';
       App.state.currentUser = res.user;
       App.saveAuth(App.state.authToken, res.user, res.expires_in);
@@ -1543,16 +1560,24 @@ const App = {
         App.loadChatSessions(),
         App.loadSuggestedQuestions()
       ]);
-      if (App.isStaffAdmin()) {
-        await App.loadPendingUsers();
-        await App.loadApprovedUsers();
-        await App.loadRoleRequests();
-      }
       App.renderAll();
     } catch (error) {
       App.showToast(error.message || '初期データ取得に失敗しました', 'error');
     } finally {
       App.setLoading(false);
+    }
+    // 管理者の一覧（会員一覧など）は「処理中です」の覆いの外で読む。遅い回線でもチャット画面を先に使えるようにする（2026-12-02）
+    if (App.isStaffAdmin()) {
+      void (async () => {
+        try {
+          await App.loadPendingUsers();
+          await App.loadApprovedUsers();
+          await App.loadRoleRequests();
+          App.renderAll();
+        } catch (error) {
+          App.showToast(error.message || '管理者の一覧の取得に失敗しました', 'error');
+        }
+      })();
     }
   },
 
