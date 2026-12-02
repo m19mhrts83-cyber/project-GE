@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """本多さん型（DX互助会 2026-10-18）周辺MAP 試走。
+【旧・Google マップ版】2026-12-02 から周辺MAPの土台は OpenStreetMap 版（scripts/shuhen_osm_map.py）。
+このスクリプトは Google の地図画像を作るため、仲介会社へ配る資料には使わない（比較・記録用に残す）。
 
 Phase A: 確定済み施設表を埋めた状態から開始（空欄のまま本番に入らない）
 Phase B: Geocode / Places / Static Map → HTML 組版 →（任意）PDF

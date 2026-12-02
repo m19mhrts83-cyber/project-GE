@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""周辺MAP 単独Web — Gemini連鎖 + Places + Static + C0（＋任意C1）.
+"""周辺MAP 単独Web — Gemini連鎖 + OpenStreetMap（位置・徒歩・地図） + C0（＋任意C1）.
 
+2026-12-02: Google マップ（Geocoding / Places / Static Maps）をやめ、OpenStreetMap に置き換えた。
+地図の土台・施設の位置・徒歩分数は scripts/shuhen_osm_map.py（手元の Geofabrik 抽出データ）で作る。
+Google のジオコード・Places の結果は Google の地図以外に載せられないため、位置もすべて OSM 側で求める。
 秘密は環境変数のみ。キーを print しない。
 
   set -a && source .env.jarvis_private && set +a
@@ -22,35 +25,21 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+from PIL import Image, ImageDraw
+
+import shuhen_osm_map as osm
 
 ROOT = Path(__file__).resolve().parents[1]
 JOBS_DIR = ROOT / ".jarvis_state" / "shuhen_auto_jobs"
 DEFAULT_MODEL = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
 IMAGE_MODEL = os.environ.get("GEMINI_IMAGE_MODEL") or "gemini-2.5-flash-image"
 
-# A4横（297×210mm）・300dpi 相当。Static API は 640x453×scale=2 取得後にリサイズ。
-A4_LANDSCAPE_PX = (3508, 2480)
-STATIC_MAP_SIZE = "640x453"  # ≈ A4 横比率（Google Static 上限 640）
+# A4横（297×210mm）・300dpi 相当（OSM 版は最初からこの大きさで描く）。
+A4_LANDSCAPE_PX = (osm.PAGE_W * osm.PNG_SCALE, osm.PAGE_H * osm.PNG_SCALE)
 WALK_M_PER_MIN = 80.0  # 不動産慣例の目安
 WALK_PREFER_MIN = 7
 WALK_SOFT_MAX_MIN = 20
 WALK_HARD_MAX_MIN = 30
-
-STYLE_PARAMS = [
-    "feature:poi|visibility:off",
-    "feature:poi.business|visibility:off",
-    "feature:administrative|element:labels|visibility:off",
-    "feature:administrative.neighborhood|element:labels|visibility:off",
-    "feature:administrative.land_parcel|element:labels|visibility:off",
-    "feature:administrative.locality|element:labels|visibility:off",
-    "feature:landscape|element:labels|visibility:off",
-    "feature:water|element:labels|visibility:off",
-    "feature:road|element:labels|visibility:off",
-    "feature:transit|element:labels|visibility:off",
-    "feature:transit|element:labels.icon|visibility:off",
-    "feature:transit.station|element:labels|visibility:off",
-]
 
 C1_PROMPT = """あなたは賃貸物件の周辺MAP用の地図下地を整える画像編集アシスタントです。
 添付の地図画像（ピンなし・クリーン表示）の色味だけを、ベージュ／クリーム紙面のガイドマップ風に寄せてください。
@@ -206,49 +195,30 @@ def http_get_json(url: str) -> dict[str, Any]:
         return json.load(r)
 
 
-def geocode(address: str, *, maps_key: str) -> dict[str, Any] | None:
-    q = urllib.parse.urlencode(
-        {"address": address, "language": "ja", "region": "jp", "key": maps_key}
-    )
-    data = http_get_json(f"https://maps.googleapis.com/maps/api/geocode/json?{q}")
-    results = data.get("results") or []
-    if not results:
+def geocode(address: str) -> dict[str, Any] | None:
+    """住所 → 位置（国土地理院 → Nominatim）。Google は使わない."""
+    hit = osm.geocode_address(address)
+    if not hit:
         return None
-    loc = results[0]["geometry"]["location"]
-    return {
-        "lat": loc["lat"],
-        "lng": loc["lng"],
-        "formatted": results[0].get("formatted_address") or address,
-        "ok": True,
-    }
+    return {"lat": hit["lat"], "lng": hit["lng"], "formatted": hit.get("matched") or address, "ok": True,
+            "source": hit.get("source") or ""}
 
 
-def find_place(query: str, *, lat: float, lng: float, maps_key: str) -> dict[str, Any]:
-    q = urllib.parse.urlencode(
-        {
-            "input": query,
-            "inputtype": "textquery",
-            "fields": "name,geometry,formatted_address,place_id",
-            "locationbias": f"point:{lat},{lng}",
-            "language": "ja",
-            "key": maps_key,
-        }
-    )
-    data = http_get_json(
-        f"https://maps.googleapis.com/maps/api/place/findplacefromtext/json?{q}"
-    )
-    cands = data.get("candidates") or []
-    if not cands:
-        return {"ok": False, "status": data.get("status") or "ZERO"}
-    c = cands[0]
-    loc = c["geometry"]["location"]
+def find_place(query: str, *, lat: float, lng: float) -> dict[str, Any]:
+    """施設名 → 位置（手元の OSM データの名前一致 → Nominatim）."""
+    ctx = osm.get_context(lat, lng)
+    row = ctx.locate({"query": query, "name": query})
+    if not row.get("ok"):
+        return {"ok": False, "status": "ZERO"}
     return {
         "ok": True,
-        "name": c.get("name") or query,
-        "lat": loc["lat"],
-        "lng": loc["lng"],
-        "formatted": c.get("formatted_address") or "",
-        "place_id": c.get("place_id") or "",
+        "name": row.get("matched") or query,
+        "lat": row["lat"],
+        "lng": row["lng"],
+        "formatted": "",
+        "place_id": "",
+        "source": row.get("source") or "",
+        "outline": row.get("outline"),
     }
 
 
@@ -264,7 +234,7 @@ def haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 
 
 def walk_min_from_m(meters: float) -> float:
-    return round(meters / WALK_M_PER_MIN, 1)
+    return float(osm.walk_minutes(meters))
 
 
 def looks_like_station(row: dict[str, Any]) -> bool:
@@ -275,13 +245,22 @@ def looks_like_station(row: dict[str, Any]) -> bool:
 def annotate_distance(
     rows: list[dict[str, Any]], *, prop_lat: float, prop_lng: float
 ) -> list[dict[str, Any]]:
+    """徒歩分数: OSM 道路網の道のり ÷ 80m（1分未満切り上げ）。道がつながらない時だけ直線の概算."""
+    ctx = osm.get_context(prop_lat, prop_lng)
     out = []
     for r in rows:
         row = dict(r)
         if row.get("ok") and row.get("lat") is not None and row.get("lng") is not None:
-            dm = haversine_m(prop_lat, prop_lng, float(row["lat"]), float(row["lng"]))
-            row["distance_m"] = int(round(dm))
-            row["walk_min_approx"] = walk_min_from_m(dm)
+            w = ctx.walk({"lat": float(row["lat"]), "lng": float(row["lng"]), "outline": row.get("outline")})
+            if w.get("walk_m") is not None:
+                row["distance_m"] = w["walk_m"]
+                row["walk_min_approx"] = w["walk_min"]
+                row["distance_basis"] = "OSM道のり"
+            else:
+                dm = haversine_m(prop_lat, prop_lng, float(row["lat"]), float(row["lng"]))
+                row["distance_m"] = int(round(dm))
+                row["walk_min_approx"] = walk_min_from_m(dm)
+                row["distance_basis"] = "直線概算"
             row["walk_band"] = (
                 "prefer"
                 if row["walk_min_approx"] <= WALK_PREFER_MIN
@@ -308,14 +287,14 @@ def filter_by_walk_radius(
     dropped: list[dict[str, Any]] = []
     for r in failed:
         d = dict(r)
-        d["drop_reason"] = "Places未ヒット"
+        d["drop_reason"] = "位置が見つからない（OSM）"
         dropped.append(d)
 
     near = [r for r in ok_rows if (r.get("walk_min_approx") or 999) <= WALK_HARD_MAX_MIN]
     far = [r for r in ok_rows if (r.get("walk_min_approx") or 999) > WALK_HARD_MAX_MIN]
     for r in far:
         d = dict(r)
-        d["drop_reason"] = f"徒歩約{r.get('walk_min_approx')}分（上限{WALK_HARD_MAX_MIN}分超・直線換算）"
+        d["drop_reason"] = f"徒歩約{r.get('walk_min_approx')}分（上限{WALK_HARD_MAX_MIN}分超）"
         dropped.append(d)
 
     # 駅は近いものを最低1件確保（near に無ければ far の最寄りを例外採用）
@@ -357,63 +336,30 @@ def filter_by_walk_radius(
     return kept, dropped
 
 
-def upscale_to_a4(img: Image.Image) -> Image.Image:
-    return img.convert("RGB").resize(A4_LANDSCAPE_PX, Image.Resampling.LANCZOS)
-
-
-def static_map_png(
-    pins: list[dict[str, Any]],
-    *,
-    maps_key: str,
-    with_markers: bool,
-    size: str = STATIC_MAP_SIZE,
-) -> bytes:
-    ok = [p for p in pins if p.get("ok") and p.get("lat") is not None]
-    if not ok:
-        raise RuntimeError("no pins for static map")
-    # 徒歩圏に寄せた余白（遠すぎる1点が全体を引き伸ばさないよう pad は控えめ）
-    lats = [p["lat"] for p in ok]
-    lngs = [p["lng"] for p in ok]
-    pad = 0.0015
-    visible = f"{min(lats) - pad},{min(lngs) - pad}|{max(lats) + pad},{max(lngs) + pad}"
-    params: list[tuple[str, str]] = [
-        ("size", size),
-        ("scale", "2"),
-        ("maptype", "roadmap"),
-        ("language", "ja"),
-        ("visible", visible),
-        ("key", maps_key),
-    ]
-    for s in STYLE_PARAMS:
-        params.append(("style", s))
-    if with_markers:
-        for p in ok:
-            color = "red" if p.get("id") == "P0" or p.get("isProperty") else "blue"
-            lab = str(p.get("id", "X")).replace("P", "")[:1] or "X"
-            params.append(
-                ("markers", f"color:{color}|label:{lab}|{p['lat']},{p['lng']}")
-            )
-    url = "https://maps.googleapis.com/maps/api/staticmap?" + urllib.parse.urlencode(
-        params
-    )
-    req = urllib.request.Request(url, headers={"User-Agent": "ShuhenAuto/1.0"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        data = r.read()
-        ctype = r.headers.get("Content-Type", "")
-        if "image" not in ctype and data[:8] != b"\x89PNG\r\n\x1a\n":
-            raise RuntimeError(f"static map failed: {ctype} {data[:80]!r}")
-        return data
-
-
 def render_c0_pair(
-    pins_for_map: list[dict[str, Any]], *, maps_key: str
+    pins_for_map: list[dict[str, Any]], *, out_dir: Path | None = None
 ) -> tuple[Image.Image, Image.Image, Image.Image]:
-    """Returns (clean_a4, c0_a4, c0_with_pins_a4)."""
-    clean_bytes = static_map_png(pins_for_map, maps_key=maps_key, with_markers=False)
-    clean_img = upscale_to_a4(Image.open(io.BytesIO(clean_bytes)).convert("RGB"))
-    c0 = tone_wash(clean_img)
-    c0_pins = recompose(c0, pins_for_map)
-    return clean_img, c0, c0_pins
+    """Returns (clean_a4, c0_a4, c0_with_pins_a4).
+
+    OpenStreetMap のデータを手元で描く（タイル・Google Static は使わない）。
+    clean / c0 は文字なしの土台（出典・縮尺だけ入る）、c0_with_pins は番号ピン入り。
+    施設名・分数は out_dir の map.svg / map.pptx のテキストに入る（画像に焼き込まない）。
+    """
+    prop = next((p for p in pins_for_map if p.get("isProperty") or p.get("id") == "P0"), None)
+    if not prop:
+        raise RuntimeError("物件ピンがありません")
+    ctx = osm.get_context(float(prop["lat"]), float(prop["lng"]))
+    rows = []
+    for p in pins_for_map:
+        if p is prop or not p.get("ok") or p.get("lat") is None:
+            continue
+        mins = p.get("walk_min_approx")
+        rows.append({"ok": True, "lat": float(p["lat"]), "lng": float(p["lng"]),
+                     "num": str(p.get("id") or "").replace("P", "") or "?",
+                     "label": p.get("name") or "", "sub": f"徒歩{int(mins)}分" if mins else ""})
+    out = osm.render_layers(ctx, prop.get("name") or "物件", rows, out_dir, routes=False)
+    clean_img = out["images"]["base"].convert("RGB")
+    return clean_img, clean_img.copy(), out["images"]["pins"].convert("RGB")
 
 
 def research_policy() -> dict[str, Any]:
@@ -424,31 +370,18 @@ def research_policy() -> dict[str, Any]:
         "walk_m_per_min": WALK_M_PER_MIN,
         "output_size_px": list(A4_LANDSCAPE_PX),
         "output_note": "A4横 300dpi相当（297×210mm）",
-        "distance_note": "徒歩分は直線距離÷80m/分の概算（要実測）",
+        "distance_note": "徒歩分は OSM 道路網の道のり÷80m/分（1分未満切り上げ）。駅は入口でなく駅の位置のため要確認",
+        "map_source": "OpenStreetMap（© OpenStreetMap contributors・ODbL）",
     }
 
 
-def tone_wash(base: Image.Image) -> Image.Image:
-    img = base.convert("RGB")
-    img = ImageEnhance.Color(img).enhance(0.32)
-    img = ImageEnhance.Contrast(img).enhance(0.86)
-    img = ImageEnhance.Brightness(img).enhance(1.10)
-    paper = Image.new("RGB", img.size, (232, 218, 192))
-    img = Image.blend(img, paper, 0.34)
-    soft = img.filter(ImageFilter.SMOOTH_MORE)
-    return Image.blend(img, soft, 0.40)
-
-
 def latlng_to_xy(
-    lat: float, lng: float, pins: list[dict], w: int, h: int, pad: float = 0.002
+    lat: float, lng: float, pins: list[dict], w: int, h: int
 ):
-    lats = [p["lat"] for p in pins]
-    lngs = [p["lng"] for p in pins]
-    min_lat, max_lat = min(lats) - pad, max(lats) + pad
-    min_lng, max_lng = min(lngs) - pad, max(lngs) + pad
-    x = (lng - min_lng) / (max_lng - min_lng) * (w - 40) + 20
-    y = (max_lat - lat) / (max_lat - min_lat) * (h - 40) + 20
-    return x, y
+    """OSM 版の地図（render_c0_pair）と同じ投影で、画像上の位置を返す（C1 にピンを重ねる用）."""
+    proj = osm.Projector([(float(p["lat"]), float(p["lng"])) for p in pins], osm.PAGE_W, osm.PAGE_H)
+    x, y = proj(lat, lng)
+    return x * w / osm.PAGE_W, y * h / osm.PAGE_H
 
 
 def draw_pin(draw: ImageDraw.ImageDraw, x: float, y: float, label: str, is_property: bool):
@@ -509,11 +442,8 @@ def run_pipeline(
     job_id: str | None = None,
 ) -> dict[str, Any]:
     gemini_key = _env("SHUHEN_GEMINI_API_KEY") or _env("GEMINI_API_KEY")  # 周辺MAP専用の従量鍵（2026-11-13 松野さん: 周辺MAPは残す）
-    maps_key = _env("GOOGLE_MAPS_API_KEY")
     if not gemini_key:
         raise RuntimeError("SHUHEN_GEMINI_API_KEY 未設定")
-    if not maps_key:
-        raise RuntimeError("GOOGLE_MAPS_API_KEY 未設定")
 
     target = target.strip() or "単身〜カップル想定の一般向け"
     facility_count = max(8, min(int(facility_count or 15), 20))
@@ -547,7 +477,7 @@ def run_pipeline(
         raise
 
     # 3) geocode + places
-    prop = geocode(address, maps_key=maps_key)
+    prop = geocode(address)
     if not prop:
         steps.append({"id": "places", "ok": False, "detail": "物件ジオコード失敗"})
         raise RuntimeError("物件住所のジオコードに失敗しました")
@@ -572,7 +502,6 @@ def run_pipeline(
             f.get("query") or f.get("name") or "",
             lat=prop["lat"],
             lng=prop["lng"],
-            maps_key=maps_key,
         )
         row = {
             "id": f.get("id") or f"P{len(resolved)+1}",
@@ -587,10 +516,11 @@ def run_pipeline(
             "lng": found.get("lng"),
             "formatted": found.get("formatted") or "",
             "resolvedName": found.get("name") or "",
+            "outline": found.get("outline"),
             "isProperty": False,
         }
         if not row["ok"]:
-            errors.append(f"{row['id']} Places未ヒット: {row['name']}")
+            errors.append(f"{row['id']} 位置が見つからない（OSM）: {row['name']}")
         resolved.append(row)
 
     resolved = annotate_distance(resolved, prop_lat=prop["lat"], prop_lng=prop["lng"])
@@ -608,15 +538,15 @@ def run_pipeline(
         }
     )
     if ok_count == 0:
-        raise RuntimeError("施設の Places 確定が0件です（徒歩圏フィルタ後）")
+        raise RuntimeError("施設の位置確定が0件です（徒歩圏フィルタ後）")
 
     pins_for_map = [property_pin] + kept
 
     # 4) static clean (no markers) + C0（A4横）
     try:
-        clean_img, c0, c0_pins = render_c0_pair(pins_for_map, maps_key=maps_key)
-        steps.append({"id": "static", "ok": True, "detail": f"A4 {A4_LANDSCAPE_PX[0]}x{A4_LANDSCAPE_PX[1]}"})
-        steps.append({"id": "c0", "ok": True, "detail": "beige wash ok"})
+        clean_img, c0, c0_pins = render_c0_pair(pins_for_map, out_dir=JOBS_DIR / job_id / "osm")
+        steps.append({"id": "static", "ok": True, "detail": f"OSM A4 {A4_LANDSCAPE_PX[0]}x{A4_LANDSCAPE_PX[1]}"})
+        steps.append({"id": "c0", "ok": True, "detail": "OSM base ok（文字は osm/map.svg・map.pptx）"})
     except Exception as e:
         steps.append({"id": "static", "ok": False, "detail": str(e)})
         steps.append({"id": "c0", "ok": False, "detail": str(e)})
@@ -790,7 +720,6 @@ def run_deep_research(
             "（実験再開: SHUHEN_AUTO_DEEP_API=1）"
         )
     gemini_key = _env("SHUHEN_GEMINI_API_KEY") or _env("GEMINI_API_KEY")  # 周辺MAP専用の従量鍵（2026-11-13 松野さん: 周辺MAPは残す）
-    maps_key = _env("GOOGLE_MAPS_API_KEY")
     if not gemini_key:
         raise RuntimeError("SHUHEN_GEMINI_API_KEY 未設定")
     job_dir = JOBS_DIR / job_id
@@ -839,9 +768,6 @@ def run_deep_research(
     if not apply:
         return {**prev, "images": prev.get("images") or {}}
 
-    if not maps_key:
-        raise RuntimeError("GOOGLE_MAPS_API_KEY 未設定（反映には必要）")
-
     property_pin = prev.get("property_pin")
     if not property_pin:
         raise RuntimeError("物件ピンがありません")
@@ -884,7 +810,6 @@ def run_deep_research(
             add.get("query") or add.get("name") or "",
             lat=float(property_pin["lat"]),
             lng=float(property_pin["lng"]),
-            maps_key=maps_key,
         )
         row = {
             "id": f"Ptmp{len(facilities)+1}",
@@ -899,6 +824,7 @@ def run_deep_research(
             "lng": found.get("lng"),
             "formatted": found.get("formatted") or "",
             "resolvedName": found.get("name") or "",
+            "outline": found.get("outline"),
             "isProperty": False,
             "from_deep": True,
         }
@@ -915,7 +841,7 @@ def run_deep_research(
         raise RuntimeError("深掘り反映後に掲載施設が0件になりました")
 
     pins_for_map = [property_pin] + kept
-    clean_img, c0, c0_pins = render_c0_pair(pins_for_map, maps_key=maps_key)
+    clean_img, c0, c0_pins = render_c0_pair(pins_for_map, out_dir=job_dir / "osm")
 
     deep["applied"] = True
     research["deep"] = deep
@@ -959,9 +885,6 @@ def rebuild_from_exclusions(
     job_id: str, *, exclude_ids: list[str] | None = None
 ) -> dict[str, Any]:
     """ユーザー除外を反映して地図・C0を再生成（Geminiは再実行しない）."""
-    maps_key = _env("GOOGLE_MAPS_API_KEY")
-    if not maps_key:
-        raise RuntimeError("GOOGLE_MAPS_API_KEY 未設定")
     job_dir = JOBS_DIR / job_id
     result_path = job_dir / "result.json"
     if not result_path.exists():
@@ -1006,7 +929,7 @@ def rebuild_from_exclusions(
         raise RuntimeError("除外後に掲載できる施設がありません")
 
     pins_for_map = [property_pin] + kept
-    clean_img, c0, c0_pins = render_c0_pair(pins_for_map, maps_key=maps_key)
+    clean_img, c0, c0_pins = render_c0_pair(pins_for_map, out_dir=job_dir / "osm")
 
     research = dict(research)
     research["policy"] = research_policy()

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-11-07",
+  "updated": "2026-12-02",
   "items": [
     {
       "id": "kurashift",
@@ -47,7 +47,7 @@
       "kind": "app",
       "title": "周辺MAP 自動作成（単独Web）",
       "url": "http://127.0.0.1:8770/shuhen-auto.html",
-      "note": "自分用フル自動（要 shuhen_auto_open.sh）。Pages/RaimoはUIのみAPIなし",
+      "note": "自分用フル自動（要 shuhen_auto_open.sh）。12/02〜地図・位置・徒歩分数は OpenStreetMap（Google 不使用）。施設名・分数は osm/map.svg・map.pptx の文字で直す。Pages/RaimoはUIのみAPIなし（Pages 版は Google のまま）",
       "tags": [
         "周辺MAP",
         "C0",
@@ -62,7 +62,7 @@
       "kind": "app",
       "title": "周辺MAP 番号ピン（Step2）",
       "url": "https://m19mhrts83-cyber.github.io/project-GE/shuhen-map.html",
-      "note": "クリーン番号ピン地図。スクショして色味寄せへ",
+      "note": "旧・Google マップ版（画面のスクショは仲介配布物に使わない）。配布用は OSM 版（scripts/shuhen_osm_map.py）",
       "tags": [
         "周辺MAP",
         "Step2"

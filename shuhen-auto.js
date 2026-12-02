@@ -520,7 +520,9 @@ function applyPipelineResult(result) {
 
   apiKey = resolveApiKey();
   if (!apiKey) {
-    showError('地図表示用の Maps API Key がありません（下地画像は取得済みです）。');
+    // 2026-12-02: ローカルの周辺MAPは OpenStreetMap の下地（C0）だけで確認する。Google の地図は出さない。
+    const mapEl = document.getElementById('map');
+    if (mapEl) mapEl.style.display = 'none';
   } else {
     if (!hasEmbeddedMapsKey()) localStorage.setItem('googleMapsApiKey', apiKey);
     loadGoogleMapsScript(() => renderMapFromResult(lastResult));
