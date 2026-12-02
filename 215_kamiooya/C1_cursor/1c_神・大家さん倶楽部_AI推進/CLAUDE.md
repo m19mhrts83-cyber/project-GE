@@ -50,6 +50,7 @@ Claudeプロジェクト「神大家AI推進_運営相談」と同じ前提で�
 
 - ログインフォームは `method="post"`、既存idに結び付く見た目に出ないlabel、`name` と `autocomplete="username"`／`"current-password"` でパスワード管理に対応する。
 - JSのsubmit処理（`preventDefault`）と固定8時間の認証保持は維持する。確認時はダミー入力と通信の差し替えを使い、会員ログインや認証情報のURL出力は行わない。
+- app.js は本文末尾で読まれるため、読込前の早押しでライモの `/` へページごと POST しないよう、form に `onsubmit="event.preventDefault();"`、ログインボタンは HTML で `disabled`・`bindEvents` で submit 処理を付けた後に有効化する（2026-12-02、#800 の副作用の直し・請求外）。確認は app.js を遅らせる再現で行う。
 
 ## 応答
 
