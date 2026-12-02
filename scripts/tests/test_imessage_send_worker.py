@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -173,13 +174,43 @@ class ProcessJobTest(unittest.TestCase):
         self.assertEqual(db.tables["chat_send_jobs"][0]["status"], "unknown")
         self.assertEqual(db.tables["triage_items"][0]["status"], "pending")
 
-    def test_osascript_timeout_message_has_no_number(self, slack):
-        import subprocess
+    def test_sender_timeout_is_unknown_and_withdraws_request(self, slack):
+        with tempfile.TemporaryDirectory() as t:
+            app = Path(t) / "JarvisiMessageSender.app"
+            app.mkdir()
+            ok_open = mock.Mock(returncode=0, stdout="", stderr="")
+            with mock.patch.dict(os.environ, {"JARVIS_IMESSAGE_SENDER_APP": str(app)}), \
+                    mock.patch.object(w, "SENDER_DIR", Path(t) / "q"), \
+                    mock.patch.object(w.subprocess, "run", return_value=ok_open) as run, \
+                    mock.patch.object(w, "_wait_file", return_value=None):
+                with self.assertRaises(w.SendUnknown) as cm:
+                    w.send_imessage("+819012345678", BODY)
+            self.assertNotIn("9012345678", str(cm.exception))
+            # 番号・本文はコマンド行に載せない（依頼dirで渡す）
+            self.assertNotIn("+819012345678", " ".join(run.call_args.args[0]))
+            # 諦めたら依頼dirを消す（アプリは handle が無ければ送らない）
+            self.assertEqual(list((Path(t) / "q" / "requests").iterdir()), [])
 
-        with mock.patch.object(w.subprocess, "run", side_effect=subprocess.TimeoutExpired(["osascript", "-", "+819012345678", BODY], 60)):
-            with self.assertRaises(w.SendUnknown) as cm:
-                w.send_imessage("+819012345678", BODY)
-        self.assertNotIn("9012345678", str(cm.exception))
+    def test_sender_error_is_masked(self, slack):
+        with tempfile.TemporaryDirectory() as t:
+            app = Path(t) / "JarvisiMessageSender.app"
+            app.mkdir()
+            ok_open = mock.Mock(returncode=0, stdout="", stderr="")
+            with mock.patch.dict(os.environ, {"JARVIS_IMESSAGE_SENDER_APP": str(app)}), \
+                    mock.patch.object(w, "SENDER_DIR", Path(t) / "q"), \
+                    mock.patch.object(w.subprocess, "run", return_value=ok_open), \
+                    mock.patch.object(w, "_wait_file", return_value="error -1728 no buddy +819012345678"):
+                ok, err = w.send_imessage("+819012345678", BODY)
+        self.assertFalse(ok)
+        self.assertNotIn("9012345678", err)
+
+    def test_missing_app_fails_without_sending(self, slack):
+        with mock.patch.dict(os.environ, {"JARVIS_IMESSAGE_SENDER_APP": "/nonexistent/X.app"}), \
+                mock.patch.object(w.subprocess, "run") as run:
+            ok, err = w.send_imessage("+819012345678", BODY)
+        self.assertFalse(ok)
+        self.assertIn("未導入", err)
+        run.assert_not_called()
 
     def test_test_to_sends_to_self_and_keeps_pending(self, slack):
         db = _db()
@@ -211,9 +242,11 @@ class HelpersTest(unittest.TestCase):
     def test_mask(self):
         self.assertEqual(w.mask("+819012345678"), "•••••••5678")
 
-    def test_applescript_takes_args_not_inline_text(self):
-        self.assertIn("item 1 of argv", w.APPLESCRIPT)
-        self.assertIn("item 2 of argv", w.APPLESCRIPT)
+    def test_applet_checks_deadline_and_withdrawal_before_send(self):
+        src = (Path(__file__).resolve().parents[1] / "imessage_sender_app" / "JarvisiMessageSender.applescript").read_text(encoding="utf-8")
+        self.assertLess(src.index("deadline passed"), src.index("send m to b"))
+        self.assertLess(src.index("request withdrawn"), src.index("send m to b"))
+        self.assertIn('readText(d & "handle")', src)
 
     def test_selftest_without_test_to_does_not_send(self):
         with mock.patch.dict(os.environ, {"JARVIS_IMESSAGE_SEND_TEST_TO": ""}), mock.patch.object(w, "send_imessage") as s:
