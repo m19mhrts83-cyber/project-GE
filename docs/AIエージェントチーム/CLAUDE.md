@@ -21,7 +21,7 @@ Claude Code / Cursor（Jarvis）/ Codex / GenCode / Grok Bot など、**どの�
 | [`61_業務設計・実装・運用管理の役割分担`](61_AI社員の業務設計・実装・運用管理の役割分担_20261121.md) | **AI 社員を作る・直す時の進め方：FlowForge＝業務設計／ChatGPT＝設計・仕様／BL＝棚卸し・進行管理／Claude Code＝実装／Jarvis ダッシュボード＝運用実績。FlowForge の編集の決まり（`patch_flowforge_flow` 優先・了承後・`verified=true`）** |
 | [`62_ボット共通ルール入口`](62_ボット共通ルール入口_20261123.md) | **新しいボットが最初に読む入口（毎回読む12項目＋正本リンク）** |
 | [`55_Banto_Grok連携運用`](55_Banto_Grok連携運用_20261107.md) | **番頭さん（Banto/Muse）とホーク（Grok）の役割、監視・完了確認・権限境界、試験運用中の未確定事項** |
-| [`57_ニュース配信_Webhook評価`](57_ニュース配信_Webhook評価_20261108.md) | **本人向けニュース4本：Bantoが#report Webhook投稿、Jarvisが👍👎回収** |
+| [`57_ニュース配信_Webhook評価`](57_ニュース配信_Webhook評価_20261108.md) | **本人向けニュース：番頭さんが #news に親＝要約・スレ＝詳細で投稿、Jarvis が松野さんの👍👎を毎日21:30に記録・興味要約** |
 | [`54_Grok×番頭相互補完`](54_Grok_番頭Banto相互補完_20261107.md) | **Grok Bot＝攻め／番頭（Banto・Muse）＝守り・先回り。指摘〜解決確認・省コスト・権限。Jarvisは二重巡回しない** |
 | [`48_読まなくてよいMD一覧`](48_読まなくてよいMD一覧_20261024.md) | 名指し時だけ開く MD（AI 使用量の節約） |
 | 家ルール例 | [`config/claude_code_home_CLAUDE.example.md`](../../config/claude_code_home_CLAUDE.example.md) → `~/.claude/CLAUDE.md` |
