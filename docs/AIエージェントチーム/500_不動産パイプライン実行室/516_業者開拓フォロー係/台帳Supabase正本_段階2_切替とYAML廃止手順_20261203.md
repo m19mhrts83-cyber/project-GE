@@ -47,7 +47,27 @@
    gh workflow run kurashift-vendor-outreach-stall.yml -f dry_run=true -f lane=all
    mv config/kurashift_re_vendor_list.yaml{.stage2-hold,}; mv config/kurashift_mgmt_vendor_list.yaml{.stage2-hold,}
    ```
-   戻す時は env とリポ変数を消すだけ（YAML は切替時点のまま残っている。切替後の変更は表にだけある）。
+
+## 切替の記録（2026-12-03 JST 早朝・Claude）
+
+- 移し替え直前の照合: re 510・mgmt 88、件数・状態の集計・全列・設定が YAML と表で一致（終了コード 0）。
+- YAML を外した作業ツリーで確認: 台帳 `--summary`・`--next`・`--mark --dry-run`・stall runner・定期情報・日報メール取込・生存確認・照合・問合せ窓口・記録表の反映がすべて表から動いた。
+- 切替: Mac `.env.jarvis_private` に `JARVIS_VENDOR_LEDGER_BACKEND=supabase`、GitHub リポ変数に同じ値。GHA 見守りの dry-run は「S2/S9 は表から直接読む（B64 不使用）」で成功。
+- YAML ファイルと B64 Secret は消していない（切替時点の内容のまま残る）。
+
+## 元に戻す（YAML 正本へ）
+
+**値を消すだけでは戻さない。** 切替後の変更は表にだけあり、YAML は切替時点で止まっている。
+そのまま env を消すと、YAML→表 sync が古い YAML で表を上書きしてしまう。順番:
+
+1. 表 → YAML を書き戻す（今の YAML は `*.before-export-YYYYMMDDHHMM` に退避される。消さない）:
+   ```bash
+   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+   ~/selenium_env/venv/bin/python scripts/jarvis_vendor_ledger_migrate.py --export-yaml   # 終了コード 0 で一致
+   ```
+2. `.env.jarvis_private` の `JARVIS_VENDOR_LEDGER_BACKEND=supabase` の行を消す。GitHub リポ変数 `JARVIS_VENDOR_LEDGER_BACKEND` を消す（または空にする）。
+3. GHA 見守りは B64 Secret を読むので、YAML から Secret を作り直す（re は 64KB を超えて入らないため、Supabase からの上書き読みで補われる）。
+4. `--export-yaml` の往復（表→YAML→照合）は 2026-12-03 に作業ツリーで一致を確認済み（本番の YAML には触れていない）。
 
 ## YAML と B64 Secret をやめる手順（消すのは大佐が了承を取ってから）
 

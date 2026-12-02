@@ -9,6 +9,10 @@
 
 既存の YAML→表 sync は notes を 1000 字・last_result を 500 字で切っていた。--apply で全文に戻す。
 表にだけある社（YAML に無い id）は消さず、件数として出す。
+
+元に戻す（YAML 正本へ）時は、先に表 → YAML を書き戻す（切替後の変更は表にだけあるため）:
+  ~/selenium_env/venv/bin/python scripts/jarvis_vendor_ledger_migrate.py --export-yaml
+  # 書き戻した YAML と表が一致するか（--check が 0 で終われば一致）→ そのあと env とリポ変数を消す
 """
 from __future__ import annotations
 
@@ -108,13 +112,39 @@ def apply(kind: str) -> dict[str, Any]:
     return {"upserted": len(rows)}
 
 
+def export_yaml(kind: str) -> dict[str, Any]:
+    """表 → YAML（元に戻す用）。既存 YAML は *.before-export-YYYYMMDDHHMM に退避してから書く。"""
+    mod = MODS[kind]
+    data = store.load(kind)
+    data.pop("_db", None)
+    p = Path(mod._DEFAULT_LIST_PATH)
+    kept = ""
+    if p.is_file():
+        bak = p.with_name(p.name + ".before-export-" + datetime.now().strftime("%Y%m%d%H%M"))
+        p.replace(bak)
+        kept = bak.name
+    vendors = []
+    for v in data.get("vendors") or []:
+        v = {k: val for k, val in v.items() if k != "ledger_extra"}
+        vendors.append(v)
+    mod.save_list({"settings": data.get("settings") or {}, "vendors": vendors}, p)
+    return {"written": p.name, "vendors": len(vendors), "previous_kept_as": kept}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--kind", choices=["re", "mgmt", "all"], default="all")
+    ap.add_argument("--export-yaml", action="store_true", help="表 → YAML（元に戻す用）")
     args = ap.parse_args()
     kinds = ["re", "mgmt"] if args.kind == "all" else [args.kind]
+    if args.export_yaml:
+        res = {k: export_yaml(k) for k in kinds}
+        res.update({f"{k}_check": compare(k) for k in kinds})
+        good = all(ok(res[f"{k}_check"]) for k in kinds)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if good else 1
     out: dict[str, Any] = {}
     all_ok = True
     for k in kinds:
