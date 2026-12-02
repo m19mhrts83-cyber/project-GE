@@ -40,14 +40,50 @@ class QualityTest(unittest.TestCase):
         self.assertIsNone(mc.history_asof(None))
 
     def _q(self, **kw):
-        base = dict(target_month="2026-10", asof=date(2026, 11, 1), has_history=True,
+        base = dict(target_month="2026-10", asof=date(2026, 11, 12), has_history=True,
                     used_fallback=False, entry_count=2)
         base.update(kw)
         return mc.assess_grant_quality(**base)
 
-    def test_success_on_or_after_month_end(self):
-        self.assertEqual(self._q(asof=date(2026, 10, 31))["quality"], "success")
-        self.assertEqual(self._q(asof=date(2026, 11, 2))["quality"], "success")
+    def test_success_on_or_after_grant_date(self):
+        # 成功＝基準日が対象月末以降 かつ 付与予定日（翌月10日・仮値）以降
+        self.assertEqual(self._q(asof=date(2026, 11, 10))["quality"], "success")
+        self.assertEqual(self._q(asof=date(2026, 11, 25))["quality"], "success")
+
+    def test_before_grant_date_is_partial_and_not_no_grant(self):
+        # 月末は過ぎているが付与予定日より前に取った履歴＝『付与なし』とは判定しない（部分成功・月印なし）
+        for d in (date(2026, 10, 31), date(2026, 11, 1), date(2026, 11, 9)):
+            q = self._q(asof=d)
+            self.assertEqual(q["quality"], "partial", d)
+            self.assertTrue(q["pre_grant"])
+            self.assertEqual(q["expected_grant_date"], "2026-11-10")
+            self.assertIn("付与予定日より前", q["quality_reason"])
+            self.assertIn("未確認の仮値", q["quality_reason"])
+            self.assertIn("判定しない", q["quality_reason"])
+
+    def test_grant_day_is_configurable(self):
+        self.assertEqual(self._q(asof=date(2026, 11, 14), grant_day=15)["quality"], "partial")
+        self.assertEqual(self._q(asof=date(2026, 11, 15), grant_day=15)["quality"], "success")
+        self.assertEqual(self._q(asof=date(2026, 11, 3), grant_day=1)["quality"], "success")
+
+    def test_grant_day_from_env(self):
+        self.assertEqual(mc.grant_day_from_env({}), (10, "default"))
+        self.assertEqual(mc.grant_day_from_env({"VPOINT_GRANT_DAY": "15"}), (15, "env"))
+        for bad in ("0", "29", "abc", "10日", "-1"):
+            self.assertEqual(mc.grant_day_from_env({"VPOINT_GRANT_DAY": bad}), (10, "env_invalid_default"), bad)
+
+    def test_expected_grant_date_crosses_year(self):
+        self.assertEqual(mc.expected_grant_date("2026-12"), date(2027, 1, 10))
+        self.assertEqual(mc.expected_grant_date("2026-10", 31), date(2026, 11, 28))  # 28日まで
+        self.assertIsNone(mc.expected_grant_date("bad"))
+
+    def test_stale_beats_pre_grant_reason(self):
+        self.assertIn("履歴が古い", self._q(asof=date(2026, 10, 30))["quality_reason"])
+        self.assertFalse(self._q(asof=date(2026, 10, 30))["pre_grant"])
+
+    def test_confirmed_flag_is_false_until_official_check(self):
+        self.assertFalse(mc.GRANT_DAY_CONFIRMED)
+        self.assertFalse(self._q()["grant_day_confirmed"])
 
     def test_stale_history_is_partial_with_asof(self):
         q = self._q(asof=date(2026, 10, 30))
@@ -105,9 +141,24 @@ class MarkDoneTest(unittest.TestCase):
         self.assertEqual(st["grant_history"][0]["quality"], "partial")
 
     def test_fresh_history_stamps(self):
-        st = self._run("2026-11-02T09:00:00+09:00")
+        st = self._run("2026-11-12T09:00:00+09:00")
         self.assertEqual(st["last_check_c"], mc.month_key(mc.datetime.now(mc.JST)))
         self.assertEqual(st["last_result_c"]["grant_quality"], "success")
+        self.assertEqual(st["last_result_c"]["expected_grant_date"], "2026-11-10")
+
+    def test_before_grant_date_does_not_stamp_and_does_not_flag_missing_grants(self):
+        st = self._run("2026-11-02T09:00:00+09:00")  # 月末は過ぎたが付与予定日(11/10)より前
+        self.assertIsNone(st.get("last_check_c"))
+        rc = st["last_result_c"]
+        self.assertEqual(rc["grant_quality"], "partial")
+        self.assertFalse(rc["marked_last_check_c"])
+        self.assertIn("付与予定日より前", rc["quality_reason"])
+        gs = rc["grant_summary"]
+        self.assertTrue(gs["pre_grant"])
+        self.assertIsNone(gs["condition_grants_ok"])  # situation_watch は is False だけ警告する
+        self.assertFalse(any("月次条件系の付与行が当月サマリに無い" in i for i in gs["insights"]))
+        self.assertEqual(st["grant_history"][0]["quality"], "partial")
+        self.assertTrue(st["grant_history"][0]["pre_grant"])
 
 
 class SlackWordingTest(unittest.TestCase):

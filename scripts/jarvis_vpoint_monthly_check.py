@@ -35,6 +35,14 @@ HISTORY_GLOB = "vpoint_tsite_history_*.json"
 
 DEFAULT_TSUMITATE_YEN = 90_000
 
+# 付与予定日＝対象月（利用月）の翌月の N 日（614 U19・2026-12-02）。
+# N=10 は『Olive クレジットは利用月の翌月10日ごろ付与』という聞き取り（アイテム73）による仮の既定値で、
+# 三井住友カード／Vポイントの公式ページでは確かめていない（未確認）。変えるときは
+# .env.jarvis_private の VPOINT_GRANT_DAY（1〜28）。公式で確かめたら GRANT_DAY_CONFIRMED を True にする。
+DEFAULT_GRANT_DAY = 10
+GRANT_DAY_ENV = "VPOINT_GRANT_DAY"
+GRANT_DAY_CONFIRMED = False
+
 MONTHLY_KW = (
     "投信積立カード決済特典",
     "選べる特典",
@@ -111,6 +119,25 @@ def month_end_date(target_month: str) -> date | None:
     return date(y, mo, calendar.monthrange(y, mo)[1])
 
 
+def grant_day_from_env(env: dict[str, str] | None) -> tuple[int, str]:
+    """付与予定日の『日』と出どころ。設定が無い・読めない・1〜28の外なら既定値（出どころに理由を残す）。"""
+    raw = str((env or {}).get(GRANT_DAY_ENV) or "").strip()
+    if not raw:
+        return DEFAULT_GRANT_DAY, "default"
+    if re.fullmatch(r"\d{1,2}", raw) and 1 <= int(raw) <= 28:
+        return int(raw), "env"
+    return DEFAULT_GRANT_DAY, "env_invalid_default"
+
+
+def expected_grant_date(target_month: str, grant_day: int = DEFAULT_GRANT_DAY) -> date | None:
+    """対象月（利用月）の翌月 grant_day 日。対象月の形式が違えば None。"""
+    end = month_end_date(target_month)
+    if end is None:
+        return None
+    y, m = (end.year + 1, 1) if end.month == 12 else (end.year, end.month + 1)
+    return date(y, m, min(max(int(grant_day), 1), 28))
+
+
 def history_asof(hist: dict | None) -> date | None:
     """Tサイト履歴の基準日（取得日）。fetched_at が読めなければ None（古い扱いにする）。"""
     if not hist:
@@ -134,33 +161,57 @@ def assess_grant_quality(
     has_history: bool,
     used_fallback: bool,
     entry_count: int,
+    grant_day: int = DEFAULT_GRANT_DAY,
 ) -> dict[str, Any]:
     """付与サマリの成否（614 flow.md §8・F4・ノード27）。
 
-    成功: 基準日が対象月の末日以降で、Tサイト履歴の当月行から作れた
-    部分成功: 基準日が対象月の末日より前／基準日が読めない／監査フォールバック
+    成功: 基準日（取得日）が対象月の末日以降 かつ 付与予定日以降で、Tサイト履歴の当月行から作れた
+    部分成功: 基準日が対象月の末日より前／付与予定日より前／基準日が読めない／監査フォールバック
     失敗: 履歴も監査フォールバックも無く、集計できる行が0件
     月印(last_check_c)を付けてよいのは成功の時だけ。
+
+    付与予定日（翌月 grant_day 日。既定10日は未確認の仮値）より前に取った履歴は、まだ付与されていない
+    だけかもしれない。その月の『付与なし』とは判定せず、部分成功（pre_grant=True）として理由を残す。
     """
     asof_s = asof.isoformat() if asof else None
     end = month_end_date(target_month)
+    grant_on = expected_grant_date(target_month, grant_day)
+    meta = {
+        "expected_grant_date": grant_on.isoformat() if grant_on else None,
+        "grant_day": grant_day,
+        "grant_day_confirmed": GRANT_DAY_CONFIRMED,
+        "pre_grant": False,
+    }
     if not has_history and entry_count == 0:
-        return {"quality": "failed", "history_asof": None, "quality_reason": "履歴なし・集計できる行が0件"}
+        return {"quality": "failed", "history_asof": None, "quality_reason": "履歴なし・集計できる行が0件", **meta}
     if asof is None:
-        return {"quality": "partial", "history_asof": None, "quality_reason": "履歴の基準日が読めない"}
+        return {"quality": "partial", "history_asof": None, "quality_reason": "履歴の基準日が読めない", **meta}
     if end is not None and asof < end:
         return {
             "quality": "partial",
             "history_asof": asof_s,
             "quality_reason": f"履歴が古い・基準日={asof_s}（対象月末 {end.isoformat()} より前）",
+            **meta,
+        }
+    if grant_on is not None and asof < grant_on:
+        note = "未確認の仮値" if not GRANT_DAY_CONFIRMED else "確認済み"
+        return {
+            "quality": "partial",
+            "history_asof": asof_s,
+            "quality_reason": (
+                f"付与予定日より前の取得・基準日={asof_s}（付与予定 {grant_on.isoformat()}＝翌月{grant_day}日・{note}）。"
+                "付与の有無は判定しない"
+            ),
+            **{**meta, "pre_grant": True},
         }
     if used_fallback:
         return {
             "quality": "partial",
             "history_asof": asof_s,
             "quality_reason": f"監査フォールバック（Tサイト当月行なし）・基準日={asof_s}",
+            **meta,
         }
-    return {"quality": "success", "history_asof": asof_s, "quality_reason": "ok"}
+    return {"quality": "success", "history_asof": asof_s, "quality_reason": "ok", **meta}
 
 
 def _to_int(v: Any) -> int | None:
@@ -432,6 +483,8 @@ def upsert_grant_history(state: dict, summary: dict) -> None:
         "source_note": summary.get("source_note"),
         "quality": summary.get("quality"),
         "history_asof": summary.get("history_asof"),
+        "expected_grant_date": summary.get("expected_grant_date"),
+        "pre_grant": summary.get("pre_grant"),
     }
     hist = [h for h in (state.get("grant_history") or []) if isinstance(h, dict)]
     prev = next((h for h in hist if h.get("target_month") == target), None)
@@ -597,8 +650,17 @@ def main() -> int:
             has_history=qmeta["has_history"],
             used_fallback=qmeta["used_fallback"],
             entry_count=int(grant.get("entry_count") or 0),
+            grant_day=grant_day_from_env(env)[0],
         )
     )
+    if grant.get("pre_grant"):
+        # 付与前に取った履歴で『付与なし』『意図外』と読ませない（situation_watch は is False だけ警告する）
+        grant["condition_grants_ok"] = None
+        grant["insights"] = [
+            "付与予定日より前の取得のため、この月の付与の有無は判定しない"
+            if "月次条件系の付与行が当月サマリに無い" in i else i
+            for i in (grant.get("insights") or [])
+        ]
 
     if args.status:
         print(
@@ -654,6 +716,9 @@ def main() -> int:
             "grant_quality": grant.get("quality"),
             "history_asof": grant.get("history_asof"),
             "quality_reason": grant.get("quality_reason"),
+            "expected_grant_date": grant.get("expected_grant_date"),
+            "grant_day": grant.get("grant_day"),
+            "grant_day_confirmed": grant.get("grant_day_confirmed"),
             "marked_last_check_c": bool(stamp),
         }
         upsert_grant_history(state, grant)
