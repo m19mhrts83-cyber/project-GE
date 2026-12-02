@@ -173,9 +173,18 @@ def _vendor_emails() -> dict[str, str]:
     if _vendor_cache is not None:
         return _vendor_cache
     out: dict[str, str] = {}
-    if VENDOR_LIST.is_file():
+    try:
+        import jarvis_kurashift_vendor_list as relist
+
+        use_db = VENDOR_LIST == relist._DEFAULT_LIST_PATH and relist.ledger_db_mode()
+    except Exception:
+        use_db = False
+    if use_db or VENDOR_LIST.is_file():
         try:
-            doc = yaml.safe_load(VENDOR_LIST.read_text(encoding="utf-8")) or {}
+            if use_db:
+                doc = relist.load_list()  # 段階2: Supabase 正本
+            else:
+                doc = yaml.safe_load(VENDOR_LIST.read_text(encoding="utf-8")) or {}
             for v in doc.get("vendors") or []:
                 vid = str(v.get("id") or "").strip()
                 em = str(v.get("contact_email") or "").strip()

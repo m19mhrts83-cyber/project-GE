@@ -173,7 +173,31 @@ def slug_id(name: str, area: str = "") -> str:
     return f"mgmt-{h}"
 
 
+_DEFAULT_LIST_PATH = LIST_PATH
+LEDGER_KIND = "mgmt"
+
+
+def ledger_db_mode(path: Path | None = None) -> bool:
+    """Supabase の業者表を正本として読む・書くか（段階2）。
+
+    JARVIS_VENDOR_LEDGER_BACKEND=supabase の時だけ。path 指定や LIST_PATH の差し替え
+    （テスト・取込の一時ファイル）は常に YAML。
+    """
+    from jarvis_vendor_ledger_store import db_enabled
+
+    return path is None and LIST_PATH == _DEFAULT_LIST_PATH and db_enabled()
+
+
+def ledger_available(path: Path | None = None) -> bool:
+    """台帳が読める状態か（DB 正本なら常に True、YAML ならファイルの有無）。"""
+    return ledger_db_mode(path) or (path or LIST_PATH).is_file()
+
+
 def load_list(path: Path | None = None) -> dict[str, Any]:
+    if ledger_db_mode(path):
+        from jarvis_vendor_ledger_store import load
+
+        return load(LEDGER_KIND)
     p = path or LIST_PATH
     if not p.is_file():
         if EXAMPLE_PATH.is_file():
@@ -189,6 +213,11 @@ def load_list(path: Path | None = None) -> dict[str, Any]:
 
 
 def save_list(data: dict[str, Any], path: Path | None = None) -> None:
+    if ledger_db_mode(path):
+        from jarvis_vendor_ledger_store import save
+
+        save(LEDGER_KIND, data)
+        return
     p = path or LIST_PATH
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(
@@ -793,6 +822,19 @@ def mark_vendor(
 ) -> dict[str, Any]:
     if status not in STATUSES:
         return {"ok": False, "error": f"invalid status: {status}"}
+    if at and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", at):
+        return {"ok": False, "error": f"invalid --at (YYYY-MM-DD): {at}"}
+    if ledger_db_mode():
+        from jarvis_kurashift_vendor_list import mark_via_record
+
+        extra = {
+            "at": at or "",
+            "result": result,
+            "vacancy_listing_ok": vacancy_listing_ok or "",
+            "kodate_mgmt_ok": kodate_mgmt_ok or "",
+            "property_lane": property_lane if property_lane in LANES else "",
+        }
+        return mark_via_record("mgmt", vid, status=status, note=note, extra=extra, dry_run=dry_run)
     data = load_list()
     by_id = vendor_index(data)
     v = by_id.get(vid)

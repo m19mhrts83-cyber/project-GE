@@ -783,6 +783,22 @@ REFILLERS: dict[str, Callable[..., dict[str, Any]]] = {
 }
 
 
+def ledger_ok(lane: str) -> bool:
+    """台帳が読めるか。S2/S9 は段階2で Supabase 正本（JARVIS_VENDOR_LEDGER_BACKEND=supabase）なら常に可。"""
+    if lane == "s2":
+        import jarvis_kurashift_vendor_list as m
+
+        if m.ledger_db_mode():
+            return True
+    elif lane == "s9":
+        import jarvis_kurashift_mgmt_vendor_list as m
+
+        if m.ledger_db_mode():
+            return True
+    path = {"s2": S2_LIST, "s4": S4_LIST, "s9": S9_LIST}.get(lane) or LANE_CFG[lane]["list_path"]
+    return Path(path).is_file()
+
+
 def run_sync(script: Path, *, dry_run: bool) -> dict[str, Any]:
     if not script.is_file():
         return {"ok": False, "error": f"missing {script.name}"}
@@ -1504,7 +1520,7 @@ def run_lane(
 
     sync_ok: bool | None = None
     if not skip_sync:
-        if not cfg["list_path"].is_file():
+        if not ledger_ok(lane):
             print(f"# {lane} YAML missing: {cfg['list_path']}", file=sys.stderr)
             sync_ok = False
         else:
@@ -1825,10 +1841,10 @@ def run(*, args: argparse.Namespace) -> int:
             print(f"# offers seed soft-fail: {e}", file=sys.stderr)
 
     for i, lane in enumerate(lanes):
-        if not LANE_CFG[lane]["list_path"].is_file() and lane != "s2":
+        if not ledger_ok(lane) and lane != "s2":
             print(f"# skip {lane}: YAML missing", file=sys.stderr)
             continue
-        if lane == "s2" and not S2_LIST.is_file():
+        if lane == "s2" and not ledger_ok("s2"):
             print(f"❌ S2 YAML なし: {S2_LIST}", file=sys.stderr)
             if len(lanes) == 1:
                 return 1

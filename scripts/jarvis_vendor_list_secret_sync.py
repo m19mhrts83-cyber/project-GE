@@ -76,7 +76,16 @@ def sync_secret(path: Path, secret_name: str, *, repo: str | None = None) -> tup
     return True, f"{secret_name} を更新"
 
 
+DB_BACKED_SECRETS = frozenset({"KURASHIFT_RE_VENDOR_LIST_B64", "KURASHIFT_MGMT_VENDOR_LIST_B64"})
+
+
 def run_with_secret_sync(main: Callable[[], int], list_path: Path, secret_name: str) -> int:
+    if secret_name in DB_BACKED_SECRETS:
+        from jarvis_vendor_ledger_store import db_enabled
+
+        if db_enabled():
+            # 段階2: GHA も Supabase から読むので B64 Secret は使わない
+            return main()
     before = _digest(list_path)
     rc = main()
     reason = _disabled()

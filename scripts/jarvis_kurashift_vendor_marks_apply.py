@@ -52,16 +52,19 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # 業者表で印が触る列（YAML から投影し直して Supabase へ送る）
 MARK_COLUMNS = {
-    "re": ("status", "contacted_at", "replied_at", "notes", "url", "contact_url", "updated_at"),
+    "re": ("status", "contacted_at", "replied_at", "notes", "last_result", "url", "contact_url", "updated_at"),
     "mgmt": (
         "status",
         "contacted_at",
         "replied_at",
         "notes",
+        "last_result",
         "url",
         "contact_url",
         "precheck_sent_at",
         "vacancy_listing_ok",
+        "services",
+        "property_lane",
         "updated_at",
     ),
 }
@@ -144,6 +147,19 @@ def validate_mark(mark: dict[str, Any]) -> str:
             return f"invalid {k} (YYYY-MM-DD): {extra.get(k)}"
     if extra.get("precheck_sent_at") and lst != "mgmt":
         return "precheck_sent_at is mgmt only"
+    for k in ("kodate_mgmt_ok", "property_lane"):
+        if extra.get(k) not in (None, "") and lst != "mgmt":
+            return f"{k} is mgmt only"
+    if extra.get("kodate_mgmt_ok") not in (None, ""):
+        try:
+            parse_tristate(extra.get("kodate_mgmt_ok"))
+        except ValueError:
+            return f"invalid kodate_mgmt_ok: {extra.get('kodate_mgmt_ok')}"
+    lane = extra.get("property_lane")
+    if lane not in (None, "") and lane not in mgmt_list.LANES:
+        return f"invalid property_lane: {lane}"
+    if extra.get("result") not in (None, "") and len(str(extra.get("result"))) > 500:
+        return "result too long (<=500)"
     url = str(extra.get("discovered_url") or "").strip()
     if url and not re.match(r"^https?://\S+$", url):
         return f"invalid discovered_url: {url[:80]}"
@@ -179,11 +195,26 @@ def apply_mark_to_vendor(v: dict[str, Any], mark: dict[str, Any]) -> bool:
             if val is False and status == "replied" and v.get("status") != "skip":
                 v["status"] = "skip"
                 changed = True
+        kg, kval = parse_tristate(extra.get("kodate_mgmt_ok"))
+        if kg and kval is not None:
+            services = dict(v.get("services")) if isinstance(v.get("services"), dict) else {}
+            if services.get("kodate_mgmt_ok") is not kval:
+                services["kodate_mgmt_ok"] = kval
+                v["services"] = services
+                changed = True
+        lane = str(extra.get("property_lane") or "").strip()
+        if lane and v.get("property_lane") != lane:
+            v["property_lane"] = lane
+            changed = True
         pre = _valid_date(extra.get("precheck_sent_at"))
         if pre and str(v.get("precheck_sent_at") or "")[:10] != pre:
             v["precheck_sent_at"] = pre
             changed = True
 
+    result = str(extra.get("result") or "").strip()
+    if result and str(v.get("last_result") or "") != result:
+        v["last_result"] = result
+        changed = True
     discovered = str(extra.get("discovered_url") or "").strip() or re_list.extract_discovered_url(note)
     if discovered:
         if not str(v.get("contact_url") or "").strip():
@@ -215,8 +246,11 @@ def db_fields_from_row(lst: str, row: dict[str, Any]) -> dict[str, Any]:
     for k in ("contacted_at", "replied_at", "precheck_sent_at"):
         if k in out:
             out[k] = (str(out[k])[:10] if out[k] else None)
-    if out.get("notes"):
-        out["notes"] = str(out["notes"])[:1000]
+    for k, val in list(out.items()):
+        if val == "" and k not in ("notes",):
+            out[k] = None
+    if out.get("notes") == "":
+        out["notes"] = None
     return out
 
 
@@ -250,6 +284,10 @@ class SupabaseStore:
     def update_vendor(self, lst: str, vid: str, fields: dict[str, Any]) -> None:
         self.sb.table(VENDOR_TABLES[lst]).update(fields).eq("id", vid).execute()
 
+    def insert_marks(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        res = self.sb.table(MARKS_TABLE).insert(rows).execute()
+        return list(res.data or [])
+
     def finish(self, mark_id: str, *, result: str | None, error: str | None) -> None:
         body: dict[str, Any] = {"apply_error": (error or None) and error[:500]}
         if error:
@@ -261,8 +299,9 @@ class SupabaseStore:
         self.sb.table(MARKS_TABLE).update(body).eq("id", mark_id).execute()
 
 
-def _yaml_ready(lst: str) -> bool:
-    return Path(LIST_MODULES[lst].LIST_PATH).is_file()
+def _ledger_ready(lst: str) -> bool:
+    """台帳が読めるか（段階2: DB 正本なら常に True、YAML ならファイルの有無）。"""
+    return bool(LIST_MODULES[lst].ledger_available())
 
 
 def apply_pending(
@@ -274,6 +313,16 @@ def apply_pending(
     db_only: bool = False,
 ) -> dict[str, Any]:
     marks = store.fetch_pending(limit=limit, retry_errors=retry_errors)
+    return apply_rows(store, marks, dry_run=dry_run, db_only=db_only)
+
+
+def apply_rows(
+    store: Store,
+    marks: list[dict[str, Any]],
+    *,
+    dry_run: bool,
+    db_only: bool = False,
+) -> dict[str, Any]:
     ledgers: dict[str, dict[str, Any]] = {}
 
     def ledger(lst: str) -> dict[str, Any]:
@@ -301,7 +350,7 @@ def apply_pending(
             continue
         lst = mark["list"]
         vid = mark["vendor_id"]
-        use_yaml = _yaml_ready(lst) and not db_only
+        use_yaml = _ledger_ready(lst) and not db_only
         if not use_yaml and not db_only:
             # YAML が無いと次の sync で消えるため、ここでは当てずに残す（エラーにもしない）
             deferred.append({**item, "reason": "yaml ledger missing"})
@@ -313,11 +362,13 @@ def apply_pending(
                 if v is None:
                     raise LookupError(f"vendor not found ({lst}): {vid}")
                 changed = apply_mark_to_vendor(v, mark)
-                fields = db_fields_from_vendor(lst, v)
+                fields = {} if led["mod"].ledger_db_mode() else db_fields_from_vendor(lst, v)
                 if not dry_run:
                     if changed:
                         led["mod"].save_list(led["data"])
-                    store.update_vendor(lst, vid, fields)
+                    if not led["mod"].ledger_db_mode():
+                        # 段階1（YAML 正本）: 表にも同じ値を当てる。段階2は save_list が表へ書く
+                        store.update_vendor(lst, vid, fields)
             else:
                 row = store.get_vendor(lst, vid)
                 if row is None:
@@ -353,8 +404,41 @@ def apply_pending(
         "errors": errors,
         "deferred_items": deferred,
         "dry_run": dry_run,
-        "mode": "db_only" if db_only else "yaml+db",
+        "mode": "db_only" if db_only else ("ledger_db" if all(LIST_MODULES[k].ledger_db_mode() for k in LIST_MODULES) else "yaml+db"),
     }
+
+
+def record_and_apply(
+    marks: list[dict[str, Any]],
+    *,
+    source: str = "orca",
+    dry_run: bool,
+    store: Any = None,
+) -> dict[str, Any]:
+    """--mark / --apply-marks（段階2）: 記録表へ INSERT してから、その印だけすぐ反映する。
+
+    marks: [{list, vendor_id, status, note, extra}]。dry_run では記録せず当てた結果だけ見る。
+    """
+    rows = [
+        {
+            "list": m["list"],
+            "vendor_id": str(m["vendor_id"]),
+            "status": str(m.get("status") or "").strip().lower(),
+            "note": str(m.get("note") or "")[:2000],
+            "extra": {k: v for k, v in (m.get("extra") or {}).items() if v not in (None, "")},
+            "source": source,
+        }
+        for m in marks
+    ]
+    if not rows:
+        return apply_rows(store, [], dry_run=dry_run)
+    if dry_run:
+        stamp = now_iso()
+        fake = [{**r, "id": f"dry-{i}", "marked_at": stamp} for i, r in enumerate(rows)]
+        return apply_rows(store, fake, dry_run=True)
+    store = store or SupabaseStore()
+    inserted = store.insert_marks(rows)
+    return apply_rows(store, inserted, dry_run=False)
 
 
 TOKEN_ENV = "KURASHIFT_VENDOR_MARKS_TOKEN"

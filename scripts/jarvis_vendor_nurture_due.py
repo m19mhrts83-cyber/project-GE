@@ -43,7 +43,20 @@ def _parse_day(raw: Any) -> date | None:
         return None
 
 
+def _db_ledger_for(path: Path) -> bool:
+    """既定の地場業者台帳を指していて、段階2（Supabase 正本）なら True。"""
+    try:
+        import jarvis_kurashift_vendor_list as relist
+    except Exception:
+        return False
+    return Path(path).resolve() == relist._DEFAULT_LIST_PATH.resolve() and relist.ledger_db_mode()
+
+
 def _load_yaml(path: Path) -> dict[str, Any]:
+    if _db_ledger_for(path):
+        import jarvis_kurashift_vendor_list as relist
+
+        return relist.load_list()
     if not path.is_file():
         return {}
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -324,7 +337,7 @@ def main() -> int:
         print(f"📎 nurture mark ({mode}): {res['vendor_id']} → {res['nurture_last_sent_at']}")
         return 0
 
-    if not list_path.is_file():
+    if not list_path.is_file() and not _db_ledger_for(list_path):
         print(f"list yaml missing: {list_path}", file=sys.stderr)
         return 2
 

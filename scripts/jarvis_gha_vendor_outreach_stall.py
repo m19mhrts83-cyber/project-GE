@@ -127,7 +127,7 @@ def _fetch_rows(sb, table: str) -> list[dict]:
         start += step
 
 
-def overlay_from_supabase(cfg: Path) -> list[str]:
+def overlay_from_supabase(cfg: Path, only: set[str] | None = None) -> list[str]:
     """Supabase の業者表で YAML を最新化する。失敗しても Secret のまま進める（soft-fail）。"""
     if not _overlay_enabled():
         print("# supabase overlay: disabled", file=sys.stderr)
@@ -147,6 +147,8 @@ def overlay_from_supabase(cfg: Path) -> list[str]:
         return []
     done: list[str] = []
     for name, table in SUPABASE_TABLES.items():
+        if only is not None and name not in only:
+            continue
         dest = cfg / name
         try:
             rows = _fetch_rows(sb, table)
@@ -167,10 +169,30 @@ def overlay_from_supabase(cfg: Path) -> list[str]:
     return done
 
 
+DB_LEDGER_YAMLS = frozenset({"kurashift_re_vendor_list.yaml", "kurashift_mgmt_vendor_list.yaml"})
+
+
+def _ledger_db() -> bool:
+    return (os.environ.get("JARVIS_VENDOR_LEDGER_BACKEND") or "").strip().lower() == "supabase"
+
+
 def materialize_yamls() -> list[str]:
     cfg = REPO / "config"
     written: list[str] = []
     missing: list[str] = []
+    if _ledger_db():
+        # 段階2: S2（re）・S9（mgmt）はスクリプトが Supabase の業者表を直接読む。
+        # B64 Secret も YAML も作らない。修繕（S4）だけ従来どおり。
+        for env_key, name in YAML_SECRETS:
+            if name in DB_LEDGER_YAMLS:
+                continue
+            if _b64_write(env_key, cfg / name):
+                written.append(name)
+        for name in overlay_from_supabase(cfg, only={"kurashift_repair_vendor_list.yaml"}):
+            if name not in written:
+                written.append(name)
+        print("# ledger backend=supabase: S2/S9 は表から直接読む（B64 不使用）", file=sys.stderr)
+        return written
     for env_key, name in YAML_SECRETS:
         dest = cfg / name
         if _b64_write(env_key, dest):
