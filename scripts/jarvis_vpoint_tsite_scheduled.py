@@ -9,6 +9,11 @@
   4. 止まった時は #ops に1日1回だけ知らせる。定例（jarvis_vpoint_routine.py）は壊さない
 成功の判定は「終了コード0」かつ「当日分の履歴ファイルを読み戻せた」こと。
 
+Tサイトが成功した回の直後に、同じ日の Vpass 残高（基準日つき・OTPなし）も1回取る（2026-12-02・松野さんの決定）。
+基準日が同日になり、Tサイト残高との照合が成り立つ。Vpass 側の失敗・古さは Tサイトの成否・終了コードに影響させず、
+理由を run 状態の vpass に残すだけ（#ops には出さない）。24日に取れなかった時は、窓C（25日〜）の定例が従来どおり取り直す。
+停止スイッチ JARVIS_VPASS_BALANCE_DISABLE=1。
+
 Mac がスリープで朝に動かなかった時は、launchd の StartCalendarInterval が復帰時に1回実行する
 （既存の時刻指定ジョブと同じ。新しい常駐は作らない）。
 
@@ -29,6 +34,9 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import jarvis_vpass_balance_fetch as vpass614  # noqa: E402
+
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
 STATE_DIR = REPO / ".jarvis_state"
@@ -37,6 +45,8 @@ HISTORY_PREFIX = "vpoint_tsite_history_"
 FETCH_SCRIPT = REPO / "scripts" / "jarvis_vpoint_tsite_fetch.py"
 SLACK_POST = REPO / "scripts" / "jarvis_slack_webhook_post.py"
 PRIVATE_ENV = REPO / ".env.jarvis_private"
+VPASS_SCRIPT = REPO / "scripts" / "jarvis_vpass_balance_fetch.py"
+VPASS_TIMEOUT_SEC = 240
 
 MAX_ATTEMPTS = 2  # 最初の1回＋再試行1回（1日あたり）
 RETRY_WAIT_SEC = 600
@@ -169,6 +179,34 @@ def run_fetch() -> tuple[int | None, str, bool]:
         return None, str(exc), False
 
 
+def vpass_disabled(env: dict[str, str]) -> bool:
+    v = os.environ.get("JARVIS_VPASS_BALANCE_DISABLE") or env.get("JARVIS_VPASS_BALANCE_DISABLE", "")
+    return v.strip() == "1"
+
+
+def run_vpass_balance(started: datetime) -> dict[str, Any]:
+    """Vpass 残高を1回取り、今回の取得か・基準日が新しいかを確かめる（成功の定義は定例と同じ assess_fetch）。
+
+    戻り値は {status, code, reason}。残高の実額は含めない。"""
+    returncode: int | None = None
+    error: str | None = None
+    try:
+        r = subprocess.run(
+            [sys.executable, "-u", str(VPASS_SCRIPT)],
+            cwd=str(REPO), timeout=VPASS_TIMEOUT_SEC, capture_output=True, text=True,
+        )
+        returncode = r.returncode
+    except subprocess.TimeoutExpired:
+        error = "timeout"
+    except OSError as exc:
+        error = type(exc).__name__
+    rec = vpass614.load_saved(STATE_DIR / "vpoint_vpass_balance.json")
+    a = vpass614.assess_fetch(
+        returncode=returncode, error=error, rec=rec, not_before=started.replace(microsecond=0)
+    )
+    return {"status": a["status"], "code": a["code"], "reason": a["reason"]}
+
+
 def log(msg: str) -> None:
     print(f"{now_jst().strftime('%Y-%m-%d %H:%M:%S %z')} {msg}", flush=True)
 
@@ -192,6 +230,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.dry_run:
         log(f"dry-run: 取得する予定（{why}）")
+        log("dry-run: 成功したら続けて Vpass 残高も取る予定" + ("（停止スイッチで無効）" if vpass_disabled(env) else ""))
         return 0
 
     attempts = int(state.get("attempts") or 0) if state.get("date") == today else 0
@@ -227,6 +266,17 @@ def main(argv: list[str] | None = None) -> int:
             new_state["ops_notified"] = post_ops(ops_text(status, today, attempts))
             log(f"#ops 通知: {'送信' if new_state['ops_notified'] else '送れず'}")
     save_state(new_state)
+    if status == "ok" and not vpass_disabled(env):
+        # Tサイトが成功した直後に同じ日の Vpass 残高。ここでの失敗・例外は Tサイトの結果を変えない
+        started = now_jst()
+        try:
+            res = run_vpass_balance(started)
+        except Exception as exc:  # noqa: BLE001
+            res = {"status": "failed", "code": "unexpected_error",
+                   "reason": f"想定外のエラー（{type(exc).__name__}）"}
+        log(f"Vpass残高: {res['status']}（{res['code']}）")  # 理由・残高はログに書かない
+        new_state["vpass"] = {**res, "at": now_jst().isoformat(timespec="seconds")}
+        save_state(new_state)
     return 0 if status == "ok" else 1
 
 

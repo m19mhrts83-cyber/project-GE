@@ -325,6 +325,38 @@ class RoutineVpassTest(unittest.TestCase):
         v = self.state()["vpass_balance"]
         self.assertEqual((v["status"], v["reused_today"]), ("success", True))
 
+    def test_record_from_24th_is_adopted_without_login(self):
+        # Tサイト定期取得（24日）と同じ回に取れた記録＝同日の照合が成り立つ。25日の定例は再ログインしない
+        same_day = {"tsite_asof": "2099-01-24", "tsite_balance_pt": 1234, "same_day": True, "match": True, "reason": "一致"}
+        self.vfile.write_text(json.dumps(rec(fetched_at="2099-01-24T08:36:00+09:00", asof="2099-01-24",
+                                             tsite_check=same_day)))
+        self.run_routine("--apply", "--push")
+        self.assertEqual(self.vpass_calls(), [])
+        v = self.state()["vpass_balance"]
+        self.assertEqual((v["status"], v["reused_today"], v["adopted_from"]), ("success", False, "2099-01-24"))
+        self.assertTrue(v["tsite_check"]["match"])
+        self.assertIn("2099-01-24 の取得を採用", v["reason"])
+        self.assertIn("照合: 一致", self.stdout)
+        self.assertEqual(self.vpass_stage()["status"], "success")
+
+    def test_record_before_24th_is_not_adopted(self):
+        self.vpass = {"returncode": 0, "write": rec()}
+        self.vfile.write_text(json.dumps(rec(fetched_at="2099-01-23T08:36:00+09:00", asof="2099-01-23", bal=777)))
+        self.run_routine("--apply")
+        self.assertEqual(len(self.vpass_calls()), 1)  # 24日に取れていない＝従来どおり窓Cで取り直す
+        self.assertEqual(self.state()["vpass_balance"]["balance_pt"], 1234)
+
+    def test_failed_24th_record_is_retaken_in_window_c(self):
+        # 24日の取得が基準日古いで部分成功相当なら採用しない（成功の定義は変えない）
+        self.vfile.write_text(json.dumps(rec(fetched_at="2099-01-24T08:36:00+09:00", asof="2099-01-15", bal=777)))
+        self.run_routine("--apply")
+        self.assertEqual(len(self.vpass_calls()), 1)
+        self.assertEqual(self.state()["vpass_balance"]["status"], "success")
+
+    def test_adopt_window_helpers(self):
+        self.assertEqual(rt.vpass_adopt_from(datetime(2099, 1, 27, 9, 40, tzinfo=JST)), datetime(2099, 1, 24, tzinfo=JST))
+        self.assertEqual(rt.vpass_adopt_from(datetime(2099, 1, 10, 9, 40, tzinfo=JST)), datetime(2099, 1, 10, tzinfo=JST))
+
     def test_stop_switch(self):
         self.env_file.write_text("JARVIS_VPASS_BALANCE_DISABLE=1\n")
         self.run_routine("--apply")
