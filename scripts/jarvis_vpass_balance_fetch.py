@@ -8,7 +8,8 @@
   - 照合: 最新の Tサイト履歴（vpoint_tsite_history_*.json）と、基準日が同日なら残高の一致を見る。
           別の日なら「照合できない」（不一致とは書かない）
   - 触らないもの: ポイント交換・支払・チャージ・設定変更は一切しない。ログインとMyページの閲覧のみ
-  - routine への組み込みはしない（P1 = PR #647 のマージ後に別 PR で）
+  - 定例（jarvis_vpoint_routine.py）が窓Cの付与サマリと一緒に呼ぶ。成否は assess_fetch で『今回の取得か・基準日が新しいか』を
+    見て判定する（exit 0・ファイルがあることだけでは成功にしない）
 
 認証: .env.jarvis_private の VPASS_ID / VPASS_PASSWORD（値は出さない）。
 プロファイル: ~/.jarvis_state/chrome_vpass_audit（jarvis_vpoint_audit.py と同じ流儀）。
@@ -25,7 +26,7 @@ import json
 import re
 import sys
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -44,6 +45,17 @@ _ASOF_RE = re.compile(r"(20\d{2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*�
 # 『Vポイント』の直後に数字＋pt が来る行だけ（キャンペーン文の「Vポイントが…」は拾わない）
 _BALANCE_RE = re.compile(r"Vポイント\s*([0-9][0-9,]*)\s*pt", re.I)
 _EXPIRY_RE = re.compile(r"最短有効期限\s*[：:]\s*(20\d{2})\s*[/年.]\s*(\d{1,2})\s*[/月.]\s*(\d{1,2})")
+
+
+# 基準日が取得日より何日以上前なら『古い』とするか（Myページは当日現在の表示が基本。休日の反映遅れを見て2日）
+MAX_ASOF_LAG_DAYS = 2
+
+# 取得部品の終了コード（main）→ 理由
+_EXIT_REASONS = {
+    1: "ログインまたは取得に失敗（アクセス集中・認証・未設定など）",
+    2: "Myページから基準日・残高を読めない（画面の形が変わった可能性）",
+    3: "保存の読み戻しで取得日時・残高が一致しない",
+}
 
 
 def now_iso() -> str:
@@ -152,6 +164,83 @@ def save_verified(record: dict[str, Any], path: Path | None = None) -> bool:
     except (OSError, json.JSONDecodeError):
         return False
     return back.get("fetched_at") == record.get("fetched_at") and back.get("balance_pt") == record.get("balance_pt")
+
+
+def _parse_dt(raw: Any) -> datetime | None:
+    try:
+        dt = datetime.fromisoformat(str(raw or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt.astimezone(JST) if dt.tzinfo else dt.replace(tzinfo=JST)
+
+
+def load_saved(path: Path | None = None) -> dict[str, Any] | None:
+    """保存済みの残高記録。無い・壊れている時は None。"""
+    try:
+        data = json.loads((path or OUT_PATH).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def assess_fetch(*, returncode: int | None, error: str | None, rec: dict[str, Any] | None,
+                 not_before: datetime) -> dict[str, Any]:
+    """Vpass 残高の取得結果を判定する（614・2026-12-02）。status は success / partial / failed / unverified。
+
+    成功にする条件（すべて）: 子が終了コード0／保存記録が読める／取得日時が not_before 以降（＝今回の取得。
+    古い保存ファイルを読んだだけではない）／基準日と残高が読めている／基準日が取得日の
+    MAX_ASOF_LAG_DAYS 日以内（かつ取得日より後でない）。
+    exit 0 とファイルの存在だけでは成功にしない。理由は reason／code に残す（残高の実額は書かない）。
+    """
+    def out(status: str, code: str, reason: str) -> dict[str, Any]:
+        return {"status": status, "code": code, "reason": reason}
+
+    if error:
+        return out("failed", "run_error", f"実行できず: {error}"[:150])
+    if returncode not in (0, None):
+        return out("failed", f"exit_{returncode}", _EXIT_REASONS.get(returncode, f"終了コード{returncode}"))
+    if rec is None:
+        return out("unverified", "no_record", "保存記録を読めない（取得できたか確認できない）")
+    fetched = _parse_dt(rec.get("fetched_at"))
+    if fetched is None:
+        return out("unverified", "no_fetched_at", "保存記録に取得日時が無い・読めない")
+    if fetched < not_before:
+        return out("unverified", "stale_file",
+                   f"保存記録の取得日時({fetched.isoformat(timespec='minutes')})が今回の実行より前。今回の取得は確認できない")
+    if not rec.get("ok") or rec.get("asof") is None or rec.get("balance_pt") is None:
+        return out("failed", "unreadable", "基準日または残高を読めていない")
+    try:
+        asof = date.fromisoformat(str(rec["asof"]))
+    except ValueError:
+        return out("failed", "bad_asof", "基準日の形式が不正")
+    lag = (fetched.date() - asof).days
+    if lag < 0:
+        return out("partial", "asof_in_future", f"基準日({asof})が取得日({fetched.date()})より後。読み違えの疑い")
+    if lag > MAX_ASOF_LAG_DAYS:
+        return out("partial", "asof_stale", f"基準日({asof})が取得日({fetched.date()})より{lag}日前で古い")
+    return out("success", "ok", "今回の取得・基準日が新しい")
+
+
+def compare_label(chk: dict[str, Any] | None) -> str:
+    """Tサイトとの照合結果を短い語に（match: True/False/None）。"""
+    chk = chk or {}
+    if chk.get("match") is True:
+        return "一致"
+    if chk.get("match") is False:
+        return "同日だが残高が違う"
+    if chk.get("same_day") is False:
+        return "基準日が違うので照合せず"
+    return "照合できず"
+
+
+def fetch_text_for_report(rec: dict[str, Any] | None, assessed: dict[str, Any]) -> str:
+    """短報・chat 用の1行（Slack は本人宛なので残高・基準日を出してよい。公開リポ側には実値を持ち込まない）。"""
+    if assessed["status"] not in ("success", "partial") or not rec:
+        return f"Vpass残高: {assessed['status']}（{assessed['reason']}）"
+    chk = rec.get("tsite_check") or {}
+    head = "Vpass残高" if assessed["status"] == "success" else f"Vpass残高(部分成功: {assessed['reason']})"
+    return (f"{head} {rec.get('balance_pt')}pt・基準日 {rec.get('asof')}・"
+            f"Tサイト履歴の基準日 {chk.get('tsite_asof') or '不明'}・照合: {compare_label(chk)}")
 
 
 def scrape_mypage_text() -> str:
