@@ -88,8 +88,32 @@ def load_state() -> dict[str, Any]:
     return {"disabled": False, "processed": {}, "last_run_at": None}
 
 
+DONE_FIELDS = ("done_at", "done_ts", "done_summary")
+
+
+def merge_done_from_disk(st: dict[str, Any], disk: dict[str, Any]) -> dict[str, Any]:
+    """保存直前に、ディスク側で付いた done_* を残す（巡回と --done の同時実行で消えないように）。"""
+    mem = st.get("processed")
+    if not isinstance(mem, dict):
+        return st
+    for key, dv in (disk.get("processed") or {}).items():
+        if not isinstance(dv, dict) or not dv.get("done_at"):
+            continue
+        mv = mem.get(key)
+        if isinstance(mv, dict) and not mv.get("done_at"):
+            for f in DONE_FIELDS:
+                if f in dv:
+                    mv[f] = dv[f]
+    return st
+
+
 def save_state(st: dict[str, Any]) -> None:
     STATE.parent.mkdir(parents=True, exist_ok=True)
+    if STATE.is_file():
+        try:
+            merge_done_from_disk(st, json.loads(STATE.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError):
+            pass
     STATE.write_text(json.dumps(st, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
