@@ -239,6 +239,12 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(w.e164("+81 90 1234 5678"), "+819012345678")
         self.assertEqual(w.e164("123"), "")
 
+    def test_test_to_accepts_imessage_email(self):
+        with mock.patch.dict(os.environ, {"JARVIS_IMESSAGE_SEND_TEST_TO": " Me@Example.com "}):
+            self.assertEqual(w.test_to(), "me@example.com")
+        with mock.patch.dict(os.environ, {"JARVIS_IMESSAGE_SEND_TEST_TO": "not an address"}):
+            self.assertEqual(w.test_to(), "")
+
     def test_mask(self):
         self.assertEqual(w.mask("+819012345678"), "•••••••5678")
 

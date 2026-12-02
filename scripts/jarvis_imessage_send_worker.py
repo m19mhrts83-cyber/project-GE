@@ -312,7 +312,11 @@ def ping_sender() -> tuple[bool, str]:
 
 
 def test_to() -> str:
-    return e164(os.environ.get("JARVIS_IMESSAGE_SEND_TEST_TO") or "")
+    """自分宛てテストの宛先。電話番号か、iMessage のメールアドレス（自分の iMessage がメールだけの時）。"""
+    v = (os.environ.get("JARVIS_IMESSAGE_SEND_TEST_TO") or "").strip()
+    if re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", v):
+        return v.lower()
+    return e164(v)
 
 
 def check_job(sb: Any, job: dict[str, Any]) -> tuple[str, str, dict[str, Any] | None]:
