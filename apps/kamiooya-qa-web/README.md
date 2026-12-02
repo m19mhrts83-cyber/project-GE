@@ -24,3 +24,27 @@
 - 確かめ: gateway 証明（`X-Gateway-Proof`）で本番 `semantic-search` に `video_finder:true` で「公庫について解説している講座の動画を探して」を1回投げた。回答の最初に「公庫」がタイトルに入る5件（先頭が「【実践】公庫の基本を知る」）が出た。検索ログ `app_qa_search_events` に確かめ分は1件（session_id `verify-709-20261128`）。
 - 注意: `~/git-repos/.env.jarvis_private` の `SEMANTIC_SEARCH_URL` は移行前の旧プロジェクトを指していて、確かめには使えない（東京の `/functions/v1/semantic-search` を使う）。
 - 全員に広げる手順（松野さんの了承後）: `update public.qa_feature_flags set stage='all' where feature='video_finder';` 戻す時は `'admins'` または `'off'`。
+
+## 講座名・レッスンURLを指定した要約（準備、2026-12-02）
+
+`named_lesson_summary` は `video_finder` とは別の段階公開スイッチ。
+「探して」型でない要約依頼は従来の動画探しを通らず、意味の近い別動画だけを選ぶ場合があった。
+字幕の区切りが少ないことだけでは、字幕欠落の根拠にならない。
+
+- raimo-auth が本人のスイッチを確認し、許可された質問だけ semantic-search に渡す。ブラウザからの申告は採用しない。
+- 正確な講座タイトル（表記・空白・記号を正規化）、引用符内のタイトル、WeStudy の `https://westudy.co.jp/lesson/...` を講座一覧と照合する。意味検索や質問の言い換えより先に行う。
+- 特定したレッスンの全動画を時刻順に読み、その字幕だけを回答根拠にする。6万字・160区切りを超える場合は全体から抜粋し、その旨を表示する。通常の600字切り詰め・lite用15区切りの上限は適用しない。
+- 複数レッスンに合う、指定が見つからない、字幕が無い場合は説明と確認を返す。別動画やオプチャで補完しない。字幕の誤りや網羅性についても断定しない。
+- スイッチ対象者は共通回答キャッシュを読み書きしない（旧回答の再利用・試用回答の会員への混入を防ぐ）。通常検索・fast は対象外で、意味検索・deep が対象。
+
+本番反映は本人の了承後に行う。PR作成・マージだけではDB・Edge関数へ反映されない。
+
+1. 東京プロジェクトへの接続と `answer_feedback.owner_ids` が正しい本人だけであることを確認する。空なら機能は誰にも出ない。
+2. 承認済みコミットから `kamiooya-qa-release.yml` を実行し、migration に `20261202_qa_feature_named_lesson_summary.sql`、functions に `semantic-search,raimo-auth` を指定する。migration は既存ownerのみコピーし、reviewerは空、stage=ownerで追加する（既存行は上書きしない）。
+3. 本人で講座名指定・URL指定・見つからない指定を確認し、一般会員では新しい分岐に入らないことを確認する。検索ログの `meta.named_lesson_summary` と `used_sources` で別講座が混じっていないことを確認する。
+4. この変更にRaimo画面・API YAMLの更新は不要。戻す場合は `named_lesson_summary` を `off` にする。全員への拡大は別途了承を得る。
+
+字幕を取り直す必要がある場合は、実尺・VTTの末尾・DB本文を比較してから判断する。
+既存 `jarvis_westudy_whisper_fallback.py` は字幕ゼロだけを対象にするため、字幕あり動画にはそのまま使えない。
+ローカルの `EmbedResolver`・`download_audio`・`Transcriber` で別版を準備できるが、原本は残す。
+既存取込は字幕ハッシュが変わると停止する仕様なので、取り直した版の登録はバックアップ・旧チャンクの扱い・再埋め込み費用を確認した別の承認作業にする。
