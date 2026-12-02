@@ -31,6 +31,7 @@ Grok S系（**S2 / S4 / S9**）の **見守り係**（枯渇検知・Drive補給
 - [x] 人が頼む — 「業者開拓フォローして」→ `…stall_runner.py --apply --lane all --force-refill`（必要なら `--daily-report`）
 - [x] 時間 — **GHA 平日16:00**（`kurashift-vendor-outreach-stall.yml`・見守り／`--skip-refill`）／Mac **朝** soft-fail・**夕方** `--evening`（補給保険）
 - [x] 何かが届いたら — `jarvis_bucho_inbox_poll` 成功後フック（再生成依頼・`--next` 依頼 MD）
+- [x] 印が記録されたら — Supabase `kurashift_vendor_marks` の未反映行を Mac の 15 分ポーリング（`launchd/bucho_inbox_poll_runner.sh`）で `scripts/jarvis_kurashift_vendor_marks_apply.py --apply` が YAML＋業者表へ反映（AI なし）。書き方: [`印の記録_書き方_Supabase_20261202.md`](./印の記録_書き方_Supabase_20261202.md)
 - [x] 変化・失敗を見回ったら:
   - `needs_refill`（送信可能件数が日次枠未満）
   - `no_marks` / stale（最終 contacted から平日2日以上・本日 mark なし）
@@ -157,3 +158,4 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-11-18 | **定型は了承なしで送る（松野さん判断 2026-11-17 #consult 516スレ・次回基準）**。本人の言葉:「業者開拓は定型フォームなので了承なしで送ってください。何回も送るとか誤字脱字等、懸念事項があれば止めて具体的に私に聞いてください」「『止まってます』以上の内容がつながってやりとりできるように」。対応: 送信再開 MD に方針と「止めた社は社名・何が気になるか・どうすれば送れるかを部長日報に1行ずつ」を明記／保留の #consult は「次: 人判断のみ」をやめ、Grok がスレに社ごとの止めた理由を書く・理由が無ければ次の送信再開で送る形に変更。Grok 側（Drive の手順）の了承待ち条件の書き換えは Jarvis 経由（Todoist）。317 FB 対応 20261118-2310 | Claude |
 | 2026-11-25 | 日報メールの `--mark` 取込（PR #668）: `mgmt-`（S9）は管理会社台帳、`repair-` は修繕台帳、他は RE 台帳へ振り分け。送信日は note の日付→メール日付（JST）。失敗行（台帳に無い id 等）があるメールは処理済みにせず次回再取込、3回続けて失敗で #ops に1回通知。同じ id・日付の再取込は冪等 |
 | 2026-11-30 | **保留ロジック修正**。週次バッチで渡した社が同じ実行で保留になり、バッチは「送れ」・#consult は「保留」で食い違った（W49: 21社中11社）。保留判定を書き込み前に移し、最後に渡してから24時間の猶予を追加（S9 の直しは 11/28 松野さん了承）。あわせて、Gmail の包み URL を出力時に外し、接触済みと同じドメインの `discovered` 社を「重複の疑い」として外す | Claude |
+| 2026-12-02 | **台帳の Supabase 正本化・段階1**（松野さん了承 12/2）。印の記録表 `kurashift_vendor_marks`（anon は INSERT のみ・書き込みトークン必須）と反映プログラム `jarvis_kurashift_vendor_marks_apply.py` を追加。移行期間は YAML にも同じ印を当て、既存 sync で上書きされないようにする。YAML が無い所では当てずに残す。番頭さん向け手順は `印の記録_書き方_Supabase_20261202.md`。段階2（約18本の読み先切替・YAML/B64 Secret 廃止）は未着手 | Claude |
