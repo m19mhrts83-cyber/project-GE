@@ -58,11 +58,15 @@ SEPIA = {
     "text": "#7a6a58",
 }
 
-CATEGORIES = ("station", "bus", "supermarket", "convenience", "cafe", "bakery", "park", "mall", "property", "other")
+CATEGORIES = ("station", "bus", "supermarket", "convenience", "cafe", "bakery", "park", "mall", "property",
+              "drugstore", "hospital", "school", "post", "restaurant", "people", "other")
 CATEGORY_ALIASES = {
     "駅": "station", "バス": "bus", "バス停": "bus", "スーパー": "supermarket", "コンビニ": "convenience",
     "カフェ": "cafe", "喫茶": "cafe", "パン": "bakery", "ベーカリー": "bakery", "公園": "park",
     "商業施設": "mall", "ショッピングモール": "mall", "モール": "mall", "物件": "property",
+    "ドラッグストア": "drugstore", "薬局": "drugstore", "病院": "hospital", "クリニック": "hospital",
+    "学校": "school", "保育園": "school", "幼稚園": "school", "郵便局": "post", "役所": "post",
+    "飲食": "restaurant", "レストラン": "restaurant", "人物": "people",
 }
 
 COL = {
@@ -232,44 +236,153 @@ def overlap(a: Box, b: Box) -> float:
 
 
 def out_of_page(b: Box, m: float = 8) -> float:
-    o = max(0, m - b[0]) + max(0, m - b[1]) + max(0, b[2] - (PAGE_W - m)) + max(0, b[3] - (PAGE_H - m))
-    return o
+    return max(0, m - b[0]) + max(0, m - b[1]) + max(0, b[2] - (PAGE_W - m)) + max(0, b[3] - (PAGE_H - m))
 
 
 def centered(cx: float, cy: float, w: float, h: float) -> Box:
     return (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
 
 
+def union(a: Box, b: Box) -> Box:
+    return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+
+
+def seg_hits_box(p: Tuple[float, float], q: Tuple[float, float], b: Box, pad: float = 0) -> bool:
+    """線分 p→q が箱 b（pad だけ広げる）を通るか（Liang–Barsky）."""
+    x0, y0, x1, y1 = b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    t0, t1 = 0.0, 1.0
+    for pp, qq in ((-dx, p[0] - x0), (dx, x1 - p[0]), (-dy, p[1] - y0), (dy, y1 - p[1])):
+        if pp == 0:
+            if qq < 0:
+                return False
+            continue
+        t = qq / pp
+        if pp < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+        if t0 > t1:
+            return False
+    return True
+
+
 class Layout:
     def __init__(self) -> None:
         self.obstacles: List[Tuple[Box, float]] = []
+        self.segments: List[Tuple[Tuple[float, float], Tuple[float, float]]] = []  # ピンの軸（またがせない）
 
     def add(self, b: Box, weight: float = 1.0) -> None:
         self.obstacles.append((b, weight))
 
-    def cost(self, b: Box) -> float:
+    def cost(self, b: Box, skip: Optional[List[Box]] = None) -> float:
         c = out_of_page(b) * 5000
         for o, wt in self.obstacles:
+            if skip and o in skip:
+                continue
             c += overlap(b, o) * wt
+        for p_, q_ in self.segments:
+            if seg_hits_box(p_, q_, b, 2):
+                c += 30000
         return c
 
     def best(self, cands: List[Tuple[Box, float]]) -> Box:
         return min(cands, key=lambda bc: self.cost(bc[0]) + bc[1])[0]
 
 
+# ---------------------------------------------------------------- 素材（アイコン・イラスト）
+# 素材集のカテゴリのフォルダ名（日本語）。素材集の場所はリポに書かない（--assets／SHUHEN_ASSETS_DIR／施設表の assets_dir）
+ASSET_DIRS = {
+    "station": "駅", "bus": "バス", "supermarket": "スーパー", "convenience": "コンビニ", "cafe": "カフェ",
+    "bakery": "パン屋", "park": "公園", "mall": "商業施設", "property": "物件", "people": "人物",
+    "drugstore": "ドラッグストア", "hospital": "病院", "school": "学校・保育園", "post": "郵便局・役所",
+    "restaurant": "飲食",
+}
+IMG_EXT = (".png", ".PNG", ".jpg", ".jpeg", ".webp")
+
+
+def find_asset(category: str, assets_dir: Optional[Path], icon_set: Optional[str] = None,
+               *, allow_builtin: bool = True) -> Tuple[Optional[Path], str]:
+    """カテゴリの素材を探す。素材集（カテゴリのフォルダ、icon_set はファイル名の頭）→ 同梱の代わりアイコン.
+
+    戻り値は (パス, 種類)。種類は "asset"（素材集のイラスト）か "builtin"（同梱の丸アイコン）."""
+    if assets_dir and icon_set != "builtin":
+        files: List[Path] = []
+        for d in (assets_dir / ASSET_DIRS.get(category, category), assets_dir / category):
+            if d.is_dir():
+                files += sorted(p for p in d.iterdir() if p.suffix in IMG_EXT and not p.name.startswith("."))
+        for ext in IMG_EXT:  # 古い置き方: <フォルダ>/<カテゴリ>.png
+            if (assets_dir / f"{category}{ext}").exists():
+                files.append(assets_dir / f"{category}{ext}")
+        if icon_set:
+            picked = [p for p in files if p.name.startswith(icon_set + "_")]
+            files = picked or ([] if allow_builtin else files)
+        if files:
+            return files[0], "asset"
+    if not allow_builtin:
+        return None, ""
+    for name in (category, "other"):
+        p = ICON_DIR / f"{name}.png"
+        if p.exists():
+            return p, "builtin"
+    return None, ""
+
+
+def category_color(category: str) -> str:
+    try:
+        import shuhen_icons_build as ib  # noqa: WPS433
+        return ib.CATEGORY_ICONS.get(category, ib.CATEGORY_ICONS["other"])[1]
+    except Exception:  # noqa: BLE001
+        return COL["pin"]
+
+
+def fit_box(path: Path, box: Box, *, bottom: bool = True) -> Box:
+    """画像の縦横比を保って box に収めた位置（bottom=True なら下寄せ）."""
+    from PIL import Image  # noqa: WPS433
+    w0, h0 = Image.open(path).size
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    k = min(bw / w0, bh / h0)
+    w, h = w0 * k, h0 * k
+    x = box[0] + (bw - w) / 2
+    y = box[3] - h if bottom else box[1] + (bh - h) / 2
+    return (x, y, x + w, y + h)
+
+
+# ---------------------------------------------------------------- 置き場所
 def plan_layout(fac: Dict[str, Any], prop: Dict[str, Any], places: List[Dict[str, Any]],
-                proj: FitProjector, decor_sizes: List[Tuple[float, float]]) -> Dict[str, Any]:
-    """全部の置き場所を決める（ページ座標 150dpi px）。重なりの少ない候補を順に選ぶ."""
+                proj: FitProjector, decor_sizes: List[Tuple[float, float]],
+                markers: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """全部の置き場所を決める（ページ座標 150dpi px）。
+
+    1. ピン（施設の位置）は動かさない。アイコンはピンと一体（ピンの真上。混んでいる所だけ軸を斜めに伸ばす）
+    2. 名前はアイコンのすぐ横か下
+    3. 吹き出しはアイコンの近く。しっぽは短く、ほかのピン・アイコンの上を通らない
+    markers: {id: {"style": "circle"|"above", "size": px}}（無ければ丸アイコン）
+    """
+    markers = markers or {}
     L = Layout()
-    L.add(CREDIT_BOX, 3)
+    L.add(CREDIT_BOX, 200)  # 出典は隠さない
     pins = []
     px, py = proj(prop["lat"], prop["lng"])
     pins.append({"id": "property", "x": px, "y": py, "is_property": True})
     for p in places:
         x, y = proj(p["lat"], p["lng"])
         pins.append({"id": p["id"], "x": x, "y": y, "is_property": False})
+    point_boxes = [(pn["x"] - 12, pn["y"] - 12, pn["x"] + 12, pn["y"] + 8) for pn in pins]
+    for b in point_boxes:
+        L.add(b, 12)
+
+    def marker_size(pid: str) -> Tuple[float, float]:
+        mk = markers.get(pid) or {}
+        size = float(mk.get("size") or (96 if pid == "property" else 80))
+        return size, (16 if (mk.get("style") or "circle") == "circle" else 20)
+
+    # アイコンの既定の場所（ピンの真上）を先に取っておく（タイトル・Access がそこを避けるように）
+    default_box: Dict[str, Box] = {}
     for pn in pins:
-        L.add((pn["x"] - 22, pn["y"] - 56, pn["x"] + 22, pn["y"] + 4), 6)
+        size, stem0 = marker_size(pn["id"])
+        default_box[pn["id"]] = (pn["x"] - size / 2, pn["y"] - stem0 - size, pn["x"] + size / 2, pn["y"] - stem0)
+        L.add(default_box[pn["id"]], 6)
 
     # タイトル・エリアの一言・Access・飾り（家族）: 候補の中でピンと重ならない所
     title_w, title_h = 560, 250
@@ -289,82 +402,192 @@ def plan_layout(fac: Dict[str, Any], prop: Dict[str, Any], places: List[Dict[str
         cands.append(((tb, cb), 0 if tx > PAGE_W / 2 else 2000))
     (tb, cb) = min(cands, key=lambda c: L.cost(c[0][0]) + L.cost(c[0][1]) + c[1])[0]
     fixed["title"], fixed["copy"] = tb, cb
-    L.add(tb, 4)
-    L.add(cb, 4)
-    decor_boxes = []
-    for (dw, dh) in decor_sizes:
+    L.add(tb, 15)
+    L.add(cb, 15)
+    decor_boxes, decor_bubbles = [], []
+    for i, (dw, dh) in enumerate(decor_sizes):
         db = (PAGE_W - 20 - dw, PAGE_H - dh, PAGE_W - 20, PAGE_H)
         decor_boxes.append(db)
         L.add(db, 4)
+        dec = (fac.get("decor") or [])[i] if i < len(fac.get("decor") or []) else {}
+        if dec.get("comment"):
+            rows = wrap_comment(dec["comment"], 9)
+            bw, bh = bubble_size(rows, BUBBLE_FS)
+            bb = (db[2] - 10 - bw, db[1] - bh - 30, db[2] - 10, db[1] - 30)
+            decor_bubbles.append({"box": bb, "lines": rows, "fs": BUBBLE_FS,
+                                  "tip": (db[0] + (db[2] - db[0]) * 0.55, db[1] + 20)})
+            L.add(bb, 4)
+        else:
+            decor_bubbles.append(None)
     fixed["decor"] = decor_boxes
+    fixed["decor_bubbles"] = decor_bubbles
     acc_cands = []
-    for fy in (0.40, 0.55, 0.25, 0.70):
+    for fy in (0.40, 0.55, 0.25, 0.70, 0.48, 0.62):
         y0 = PAGE_H * fy
         acc_cands.append(((24, y0, 24 + acc_w, y0 + acc_h), abs(fy - 0.45) * 1000))
+        # 右側（地図の空いている方）も候補にする
+        acc_cands.append(((PAGE_W - 24 - acc_w, y0, PAGE_W - 24, y0 + acc_h), 1500 + abs(fy - 0.45) * 1000))
     y0 = PAGE_H - 30 - acc_h
-    acc_cands.append(((PAGE_W / 2 - acc_w / 2, y0, PAGE_W / 2 + acc_w / 2, y0 + acc_h), 900))
+    acc_cands.append(((24, y0, 24 + acc_w, y0 + acc_h), 1200))
+    acc_cands.append(((PAGE_W / 2 - acc_w / 2, y0, PAGE_W / 2 + acc_w / 2, y0 + acc_h), 1800))
     fixed["access"] = L.best(acc_cands) if acc else None
     if fixed["access"]:
-        L.add(fixed["access"], 4)
+        L.add(fixed["access"], 15)
 
-    # 施設ごと: アイコン＋名前（ひとかたまり）をピンの近くへ
-    icon = 92
-    lab_fs = 22
-    clusters: Dict[str, Dict[str, Any]] = {}
+    # 1. アイコン（ピンと一体）: 既定はピンの真上。重なる時だけ軸を斜め・長めにする
     items = [{"id": "property", "name": prop.get("name") or "", "min": None, "pin": pins[0]}]
     items += [{"id": p["id"], "name": p.get("name") or "", "min": p.get("min"), "pin": pn}
               for p, pn in zip(places, pins[1:])]
-    for it in items:
+    order = sorted(items, key=lambda it: (it["id"] != "property",
+                                          -sum(1 for o in pins if math.hypot(o["x"] - it["pin"]["x"],
+                                                                             o["y"] - it["pin"]["y"]) < 150)))
+    bodies: Dict[str, Box] = {}
+    for it in order:
         pn = it["pin"]
-        lines = [it["name"]] + ([it["min"]] if it["min"] else [])
-        lw = max(text_w(s, lab_fs) for s in lines) + 44
-        lh = lab_fs * 1.35 * len(lines) + 16
-        cw, ch = max(icon, lw), icon + 6 + lh
-        hx, hy = pn["x"], pn["y"] - 30
-        offs = []
-        for sc in (1.0, 1.5, 2.1):
-            g = 18 * sc
-            offs += [(g + cw / 2 + 14, 0), (-(g + cw / 2 + 14), 0), (0, -(g + 26 + ch / 2)), (0, g + 30 + ch / 2),
-                     (g + cw / 2, -(g + ch / 2)), (-(g + cw / 2), -(g + ch / 2)),
-                     (g + cw / 2, g + ch / 2), (-(g + cw / 2), g + ch / 2)]
-        cands = [(centered(hx + dx, hy + dy, cw, ch), math.hypot(dx, dy) * 3) for dx, dy in offs]
-        cb = L.best(cands)
-        L.add(cb, 8)
-        cx = (cb[0] + cb[2]) / 2
-        clusters[it["id"]] = {
-            "box": cb,
-            "icon": (cx - icon / 2, cb[1], cx + icon / 2, cb[1] + icon),
-            "label": (cx - lw / 2, cb[1] + icon + 6, cx + lw / 2, cb[3]),
-            "label_lines": lines,
-            "label_fs": lab_fs,
-        }
+        size, stem0 = marker_size(it["id"])
+        own = [point_boxes[pins.index(pn)], default_box[it["id"]]]
+        cands = []
+        for extra in (0, 40, 85, 130):
+            for deg in ((-90,) if extra == 0 else (-90, -60, -120, -35, -145, -10, -170, 20, 160, 90)):
+                r = stem0 + size / 2 + extra
+                a = math.radians(deg)
+                c = (pn["x"] + r * math.cos(a), pn["y"] + r * math.sin(a))
+                box = centered(c[0], c[1], size, size)
+                # 真上から離すほど不利（混んでいて重なる時だけずらす）
+                cands.append((box, extra * 500 + abs(deg + 90) * 40 + (6000 if deg == 90 else 0)))
+        best = min(cands, key=lambda bc: L.cost(bc[0], skip=own) + bc[1])[0]
+        bodies[it["id"]] = best
+        L.add(best, 10)
+        bx_, by_ = (best[0] + best[2]) / 2, (best[1] + best[3]) / 2
+        if abs(bx_ - pn["x"]) > 1:  # ずらした時は軸を引くので、ほかの物がまたがないようにする
+            L.segments.append(((pn["x"], pn["y"]), (bx_, by_)))
 
-    # 吹き出し: 一言のある施設だけ。かたまりから少し離れた、何とも重ならない所
-    bubbles: Dict[str, Dict[str, Any]] = {}
-    b_fs = BUBBLE_FS
+    # 既定の場所の取り置きは、実際のアイコンが決まったら外す
+    L.obstacles = [(o, wt) for o, wt in L.obstacles if o not in default_box.values() or o in bodies.values()]
+
+    # 2. 名前: アイコンのすぐ横か下
+    lab_fs = 22
+    clusters: Dict[str, Dict[str, Any]] = {}
+    label_cands: Dict[str, List[Tuple[Box, float]]] = {}
+    for it in items:
+        body = bodies[it["id"]]
+        lines = [it["name"]] + ([it["min"]] if it["min"] else [])
+        lw = max(text_w(s, lab_fs) for s in lines) + 40
+        lh = lab_fs * 1.35 * len(lines) + 14
+        bx, by = (body[0] + body[2]) / 2, (body[1] + body[3]) / 2
+        cands = [
+            (centered(body[2] + 6 + lw / 2, by, lw, lh), 0),
+            (centered(body[0] - 6 - lw / 2, by, lw, lh), 10),
+            (centered(bx, body[3] + 6 + lh / 2, lw, lh), 30),
+            (centered(bx, body[1] - 6 - lh / 2, lw, lh), 40),
+            (centered(body[2] + 6 + lw / 2, body[3] - lh / 2, lw, lh), 20),
+            (centered(body[0] - 6 - lw / 2, body[3] - lh / 2, lw, lh), 25),
+            (centered(body[2] + 6 + lw / 2, body[1] + lh / 2, lw, lh), 20),
+            (centered(body[0] - 6 - lw / 2, body[1] + lh / 2, lw, lh), 25),
+        ]
+        lb = L.best(cands)
+        L.add(lb, 40)  # 名前は吹き出しで隠さない
+        label_cands[it["id"]] = cands
+        clusters[it["id"]] = {"box": union(body, lb), "icon": body, "label": lb, "label_lines": lines,
+                              "label_fs": lab_fs, "pin": it["pin"]}
+
+    # 3. 吹き出し: 一言のある施設だけ。アイコンの近くで、しっぽがほかのピン・アイコンをまたがない所
+    others_for: Dict[str, List[Box]] = {}
+    for it in items:
+        others_for[it["id"]] = [bodies[o["id"]] for o in items if o["id"] != it["id"]] + \
+                               [clusters[o["id"]]["label"] for o in items if o["id"] != it["id"]] + \
+                               [b for b, pn in zip(point_boxes, pins) if pn["id"] != it["id"]]
+    # 候補はほかの吹き出しに関係なく先に作り、置く順番を何通りか試して重なりの合計が少ない並べ方にする
+    bub_cands: Dict[str, Tuple[List[Tuple[Box, float]], List[str]]] = {}
     for p in places:
         if not p.get("comment"):
             continue
         lines = wrap_comment(p["comment"])
-        bw, bh = bubble_size(lines, b_fs)
-        cl = clusters[p["id"]]["box"]
-        ccx, ccy = (cl[0] + cl[2]) / 2, (cl[1] + cl[3]) / 2
+        bw, bh = bubble_size(lines, BUBBLE_FS)
+        grp = clusters[p["id"]]["box"]
+        target = bodies[p["id"]]
+        tx_, ty_ = (target[0] + target[2]) / 2, (target[1] + target[3]) / 2
         cands = []
-        for d in (60, 120, 190, 270, 360):
-            for a in range(0, 360, 20):
-                r = math.radians(a)
-                dx = math.cos(r) * ((cl[2] - cl[0]) / 2 + bw / 2 + d)
-                dy = math.sin(r) * ((cl[3] - cl[1]) / 2 + bh / 2 + d * 0.7)
-                cands.append((centered(ccx + dx, ccy + dy, bw, bh), d * 40))
-        bb = L.best(cands)
-        L.add(bb, 6)
-        bubbles[p["id"]] = {"box": bb, "lines": lines, "fs": b_fs, "target": cl}
+        rx = (target[2] - target[0]) / 2 + bw / 2 + TAIL_HARD
+        ry = (target[3] - target[1]) / 2 + bh / 2 + TAIL_HARD
+        step = 20
+        for ix in range(-int(rx // step), int(rx // step) + 1):
+            for iy in range(-int(ry // step), int(ry // step) + 1):
+                box = centered(tx_ + ix * step, ty_ + iy * step, bw, bh)
+                if overlap(box, grp) > 0:
+                    continue
+                tip, base = tail_tip(box, target, max_len=TAIL_HARD, with_base=True)
+                tl = math.hypot(tip[0] - base[0], tip[1] - base[1])
+                if tl > TAIL_HARD + 1 or _gap(box, target, tip) > 10:
+                    continue  # しっぽが届かない
+                pen = tl * 30
+                if tl > TAIL_MAX:
+                    pen += (tl - TAIL_MAX) * 150  # 短いほどよい。ほかと重なる時だけ少し伸ばす
+                if any(seg_hits_box(base, tip, ob, 4) for ob in others_for[p["id"]]):
+                    pen += 1e6  # しっぽがほかのピン・アイコン・名前をまたぐ
+                cands.append((box, pen))
+        if not cands:  # どこにも届かない時（念のため）は右上に置く
+            cands.append((centered(target[2] + bw / 2 + 20, target[1] - bh / 2, bw, bh), 0))
+        bub_cands[p["id"]] = (cands, lines)
+
+    def place_bubbles(order: List[str]) -> Tuple[float, Dict[str, Box]]:
+        saved = list(L.obstacles)
+        total, chosen = 0.0, {}
+        for pid in order:
+            cands = bub_cands[pid][0]
+            bb, pen = min(cands, key=lambda bc: L.cost(bc[0]) + bc[1])
+            total += L.cost(bb) + pen
+            chosen[pid] = bb
+            L.add(bb, 20)
+        L.obstacles = saved
+        return total, chosen
+
+    ids = list(bub_cands)
+    def crowd(pid: str) -> int:
+        b = bodies[pid]
+        return sum(1 for o in bodies.values() if overlap(centered((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 500, 500), o) > 0)
+    orders = [ids, sorted(ids, key=lambda i: -crowd(i))]
+    if len(ids) <= 6:
+        import itertools  # noqa: WPS433
+        orders = [list(o) for o in itertools.permutations(ids)]
+    best_total, best_chosen = min((place_bubbles(o) for o in orders), key=lambda tc: tc[0])
+    bubbles: Dict[str, Dict[str, Any]] = {}
+    for pid in ids:
+        L.add(best_chosen[pid], 20)
+        bubbles[pid] = {"box": best_chosen[pid], "lines": bub_cands[pid][1], "fs": BUBBLE_FS, "target": bodies[pid]}
+    # 4. 吹き出し（しっぽを含む）が名前に掛かった時は、名前のほうをほかの候補へ動かす
+    for b in bubbles.values():
+        tip, base = tail_tip(b["box"], b["target"], TAIL_HARD, with_base=True)
+        L.segments.append((base, tip))
+    for pid, cl in clusters.items():
+        lb = cl["label"]
+        if not any(overlap(lb, b["box"]) > 0 for b in bubbles.values()) and \
+                not any(seg_hits_box(p_, q_, lb, 2) for p_, q_ in L.segments):
+            continue
+        L.obstacles = [(o, wt) for o, wt in L.obstacles if o is not lb]
+        nb = L.best(label_cands[pid])
+        L.add(nb, 40)
+        cl["label"] = nb
+        cl["box"] = union(cl["icon"], nb)
+    if os.environ.get("SHUHEN_DEBUG"):
+        print("bubbles total", round(best_total), {k: [round(v) for v in b] for k, b in best_chosen.items()})
     return {"pins": pins, "clusters": clusters, "bubbles": bubbles, "fixed": fixed,
             "copy_lines": copy_lines, "copy_fs": copy_fs, "acc_fs": acc_fs}
 
 
-def tail_tip(bubble: Box, target: Box, max_len: float = 420) -> Tuple[float, float]:
-    """吹き出しのしっぽの先: 吹き出しの中心から target の方へ、target の手前まで（長すぎない）."""
+TAIL_MAX = 80    # ふつうのしっぽの長さの上限
+TAIL_HARD = 130  # 混んでいて重なる時だけ、ここまで伸ばしてよい
+
+
+def _gap(bubble: Box, target: Box, tip: Tuple[float, float]) -> float:
+    """しっぽの先から target の箱までの距離（0 なら届いている）."""
+    dx = max(target[0] - tip[0], 0, tip[0] - target[2])
+    dy = max(target[1] - tip[1], 0, tip[1] - target[3])
+    return math.hypot(dx, dy)
+
+
+def tail_tip(bubble: Box, target: Box, max_len: float = TAIL_MAX, *, with_base: bool = False) -> Any:
+    """吹き出しのしっぽの先: 楕円の縁から target の方へ、target の縁の少し手前まで（max_len まで）."""
     bx, by = (bubble[0] + bubble[2]) / 2, (bubble[1] + bubble[3]) / 2
     tx, ty = (target[0] + target[2]) / 2, (target[1] + target[3]) / 2
     dx, dy = tx - bx, ty - by
@@ -372,21 +595,87 @@ def tail_tip(bubble: Box, target: Box, max_len: float = 420) -> Tuple[float, flo
     ux, uy = dx / dist, dy / dist
     a, b = (bubble[2] - bubble[0]) / 2, (bubble[3] - bubble[1]) / 2
     edge = 1 / math.sqrt((ux / a) ** 2 + (uy / b) ** 2)  # 楕円の縁までの長さ
-    # target の箱の縁までの長さ（中心からの直線と箱の交点）
-    hw, hh = (target[2] - target[0]) / 2, (target[3] - target[1]) / 2
+    hw, hh = (target[2] - target[0]) / 2 * 0.8, (target[3] - target[1]) / 2 * 0.8
     t_edge = min(hw / abs(ux) if ux else 1e9, hh / abs(uy) if uy else 1e9)
-    reach = dist - t_edge - 6
-    length = max(edge + 24, min(reach, edge + max_len))
-    return bx + ux * length, by + uy * length
+    reach = dist - t_edge
+    length = max(edge + 16, min(reach, edge + max_len))
+    tip = (bx + ux * length, by + uy * length)
+    if with_base:
+        return tip, (bx + ux * edge, by + uy * edge)
+    return tip
 
 
-def leader(pin: Dict[str, Any], box: Box) -> Optional[Tuple[float, float, float, float]]:
-    """ピンの頭から、アイコン＋名前のかたまりの一番近い所への細い線（離れている時だけ）."""
-    hx, hy = pin["x"], pin["y"] - 35
-    nx, ny = min(max(hx, box[0]), box[2]), min(max(hy, box[1]), box[3])
-    if math.hypot(nx - hx, ny - hy) < 28:
-        return None
-    return (hx, hy, nx, ny)
+# ---------------------------------------------------------------- 手描き風の吹き出し（画像）
+def hand_bubble_png(path: Path, box: Box, tip: Tuple[float, float], *, seed: int = 0, scale: int = 2) -> Box:
+    """手描き風（太くゆらいだ黒い枠）の吹き出しを PNG に描く。プログラムで描く（AI ではない）.
+
+    戻り値は画像を置く箱（しっぽを含む・ページ座標）。文字は pptx の別の文字枠で載せる."""
+    from PIL import Image, ImageDraw  # noqa: WPS433
+    import random  # noqa: WPS433
+
+    rnd = random.Random(seed)
+    pad = 14
+    frame = (min(box[0], tip[0]) - pad, min(box[1], tip[1]) - pad, max(box[2], tip[0]) + pad, max(box[3], tip[1]) + pad)
+    W, H = int((frame[2] - frame[0]) * scale), int((frame[3] - frame[1]) * scale)
+    cx, cy = ((box[0] + box[2]) / 2 - frame[0]) * scale, ((box[1] + box[3]) / 2 - frame[1]) * scale
+    a, b = (box[2] - box[0]) / 2 * scale, (box[3] - box[1]) / 2 * scale
+    tx, ty = (tip[0] - frame[0]) * scale, (tip[1] - frame[1]) * scale
+    ang_tip = math.atan2((ty - cy) / b, (tx - cx) / a)
+    ph = [rnd.uniform(0, 6.28) for _ in range(3)]
+    amp = min(a, b) * 0.035
+    pts = []
+    n = 160
+    half = 0.17
+    for i in range(n):
+        t = -math.pi + 2 * math.pi * i / n
+        d = (t - ang_tip + math.pi) % (2 * math.pi) - math.pi
+        if abs(d) < half:
+            if not any(p == "tip" for p in pts):
+                pts.append("tip")
+            continue
+        r = 1 + (amp / min(a, b)) * (math.sin(3 * t + ph[0]) + 0.6 * math.sin(5 * t + ph[1]) + 0.3 * math.sin(9 * t + ph[2]))
+        pts.append((cx + a * r * math.cos(t), cy + b * r * math.sin(t)))
+    poly = []
+    for p in pts:
+        if p == "tip":
+            poly.append((tx, ty))
+        else:
+            poly.append(p)
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(img)
+    dr.polygon(poly, fill=(255, 255, 255, 255))
+    lw = int(5.5 * scale)
+    closed = poly + [poly[0]]
+    dr.line(closed, fill=(20, 20, 20, 255), width=lw, joint="curve")
+    jit = [(x + rnd.uniform(-1.2, 1.2) * scale, y + rnd.uniform(-1.2, 1.2) * scale) for x, y in closed]
+    dr.line(jit, fill=(20, 20, 20, 255), width=max(1, lw // 2), joint="curve")
+    img.save(path)
+    return frame
+
+
+# ---------------------------------------------------------------- 字体
+FALLBACK_FONT = "Hiragino Maru Gothic ProN"  # Mac 標準の丸ゴシック（ヒラギノ丸ゴ ProN）
+FONT_DIRS = ("/System/Library/Fonts", "/System/Library/AssetsV2", "/Library/Fonts", str(Path.home() / "Library/Fonts"))
+
+
+def font_installed(name: str) -> bool:
+    """字体のファイルが手元にあるか（ファイル名の空白を除いて比べる）."""
+    import glob  # noqa: WPS433
+    key = name.replace(" ", "").lower()
+    for root in FONT_DIRS:
+        for f in glob.glob(os.path.join(root, "**", "*.[ot]t[fc]"), recursive=True):
+            if key in Path(f).name.replace(" ", "").replace("-", "").lower():
+                return True
+    return False
+
+
+def resolve_font(fac: Dict[str, Any]) -> Tuple[str, str]:
+    """pptx に書く字体。指定（既定 Zen Maru Gothic）が手元に無ければ Mac 標準の丸ゴシックにする."""
+    want = fac.get("font") or "Zen Maru Gothic"
+    fb = fac.get("font_fallback") or FALLBACK_FONT
+    if want == fb or font_installed(want):
+        return want, f"{want}（手元にある）"
+    return fb, f"{want} が手元に無いため {fb} にした（施設表の font／font_fallback で変えられる）"
 
 
 # ---------------------------------------------------------------- pptx
@@ -448,140 +737,153 @@ def _style(shape: Any, fill: Optional[str], line: Optional[str], line_px: float 
     shape.shadow.inherit = False
 
 
-def icon_path(category: str, icons_dir: Optional[Path]) -> Optional[Path]:
-    """松野さんの画像フォルダ（<カテゴリ>.png）を優先。無ければ同梱の代わりアイコン."""
-    for d in ([icons_dir] if icons_dir else []) + [ICON_DIR]:
-        for ext in (".png", ".PNG", ".jpg", ".jpeg"):
-            p = d / f"{category}{ext}"
-            if p.exists():
-                return p
-    p = ICON_DIR / "other.png"
-    return p if p.exists() else None
+def marker_geometry(pin: Dict[str, Any], body: Box, mk: Dict[str, Any]) -> Dict[str, Any]:
+    """ピンとアイコンをつなぐ形（真上なら短い三角／混んで斜めにずらした時は軸の線）."""
+    x, y = pin["x"], pin["y"]
+    cx, cy = (body[0] + body[2]) / 2, (body[1] + body[3]) / 2
+    straight = abs(cx - x) < 1 and cy < y
+    img = fit_box(mk["icon"], body, bottom=(mk["style"] == "above")) if mk.get("icon") else body
+    if mk["style"] == "circle":
+        r = (body[2] - body[0]) / 2 * 0.92
+        d = math.hypot(x - cx, y - cy) or 1
+        ex, ey = cx + (x - cx) / d * r, cy + (y - cy) / d * r
+    else:
+        if straight:
+            ex, ey = x, img[3]
+        else:
+            # 画像の箱の縁で、ピンに向かう所
+            d = math.hypot(x - cx, y - cy) or 1
+            ux, uy = (x - cx) / d, (y - cy) / d
+            hw, hh = (img[2] - img[0]) / 2 * 0.85, (img[3] - img[1]) / 2 * 0.85
+            t = min(hw / abs(ux) if ux else 1e9, hh / abs(uy) if uy else 1e9)
+            ex, ey = cx + ux * t, cy + uy * t
+    return {"img": img, "edge": (ex, ey), "straight": straight, "point": (x, y)}
+
+
+def _star_pts(x: float, y: float, r: float) -> List[Tuple[float, float]]:
+    pts = []
+    for i in range(10):
+        rr = r if i % 2 == 0 else r * 0.42
+        a = -math.pi / 2 + i * math.pi / 5
+        pts.append((x + rr * math.cos(a), y + rr * math.sin(a)))
+    return pts
 
 
 def write_pptx(path: Path, base_png: Path, fac: Dict[str, Any], prop: Dict[str, Any], places: List[Dict[str, Any]],
-               lay: Dict[str, Any], *, icons_dir: Optional[Path], decor: List[Dict[str, Any]]) -> None:
+               lay: Dict[str, Any], *, markers: Dict[str, Dict[str, Any]], decor: List[Dict[str, Any]],
+               font: str, bubble_style: str = "plain", parts_dir: Optional[Path] = None) -> None:
     from pptx import Presentation  # noqa: WPS433
-    from pptx.enum.shapes import MSO_SHAPE  # noqa: WPS433
+    from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE  # noqa: WPS433
+    from pptx.util import Pt  # noqa: WPS433
 
-    font = fac.get("font") or "Zen Maru Gothic"
     prs = Presentation()
     prs.slide_width, prs.slide_height = _emu(PAGE_W), _emu(PAGE_H)
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     sh = slide.shapes
 
-    def rect(kind: Any, b: Box, name: str) -> Any:
-        s = sh.add_shape(kind, _emu(b[0]), _emu(b[1]), _emu(b[2] - b[0]), _emu(b[3] - b[1]))
+    def rect(shapes: Any, kind: Any, b: Box, name: str) -> Any:
+        s = shapes.add_shape(kind, _emu(b[0]), _emu(b[1]), _emu(b[2] - b[0]), _emu(b[3] - b[1]))
+        s.name = name
+        return s
+
+    def pic(shapes: Any, p: Path, b: Box, name: str) -> Any:
+        s = shapes.add_picture(str(p), _emu(b[0]), _emu(b[1]), _emu(b[2] - b[0]), _emu(b[3] - b[1]))
         s.name = name
         return s
 
     bg = sh.add_picture(str(base_png), 0, 0, prs.slide_width, prs.slide_height)
     bg.name = "下地_白地図（OpenStreetMap）"
 
-    # タイトル・エリアの一言
     tb = lay["fixed"]["title"]
-    t = rect(MSO_SHAPE.ROUNDED_RECTANGLE, tb, "タイトル")
+    t = rect(sh, MSO_SHAPE.ROUNDED_RECTANGLE, tb, "タイトル")
     t.adjustments[0] = 0.12
     _style(t, COL["panel"], None)
     _text(t, [(fac.get("title") or prop.get("name") or "", 76, True, COL["text"]),
               (fac.get("title_sub") or "周辺MAP", 76, True, COL["text"])], font)
-    inner = (tb[0] + 22, tb[1] + 18, tb[2] - 22, tb[3] - 18)
-    fr = rect(MSO_SHAPE.RECTANGLE, inner, "タイトル_飾り枠")
+    fr = rect(sh, MSO_SHAPE.RECTANGLE, (tb[0] + 22, tb[1] + 18, tb[2] - 22, tb[3] - 18), "タイトル_飾り枠")
     _style(fr, None, "#4a4038", 2)
     if lay["copy_lines"]:
-        c = sh.add_textbox(*[_emu(v) for v in (lay["fixed"]["copy"][0], lay["fixed"]["copy"][1],
-                                                lay["fixed"]["copy"][2] - lay["fixed"]["copy"][0],
-                                                lay["fixed"]["copy"][3] - lay["fixed"]["copy"][1])])
+        cb = lay["fixed"]["copy"]
+        c = sh.add_textbox(_emu(cb[0]), _emu(cb[1]), _emu(cb[2] - cb[0]), _emu(cb[3] - cb[1]))
         c.name = "エリアの一言"
         _text(c, [(s, lay["copy_fs"], True, COL["copy"]) for s in lay["copy_lines"]], font)
-
-    # Access
     ab = lay["fixed"]["access"]
     if ab:
-        a = rect(MSO_SHAPE.PLAQUE, ab, "Access")
+        a = rect(sh, MSO_SHAPE.ROUNDED_RECTANGLE, ab, "Access")  # PLAQUE は Quick Look で描かれなかった
         _style(a, COL["panel"], COL["line"], 5)
         rows = [("Access", 46, False, COL["text"])]
         rows += [(f"{r['line']}　{r.get('min') or ''}".rstrip(), lay["acc_fs"], True, COL["text"])
                  for r in fac.get("access") or []]
         _text(a, rows, font, margin=14)
 
-    # 飾り（家族のイラストなど、松野さんの素材）と、その吹き出し
-    for d, db in zip(decor, lay["fixed"]["decor"]):
-        pic = sh.add_picture(str(d["_path"]), _emu(db[0]), _emu(db[1]), _emu(db[2] - db[0]), _emu(db[3] - db[1]))
-        pic.name = "飾り_" + Path(d["_path"]).stem
-        if d.get("comment"):
-            lines = wrap_comment(d["comment"], 9)
-            fs = BUBBLE_FS
-            bw, bh = bubble_size(lines, fs)
-            bx1 = db[2] - 10
-            bb = (bx1 - bw, db[1] - bh - 30, bx1, db[1] - 30)
-            _bubble(sh, bb, (db[0] + (db[2] - db[0]) * 0.55, db[1] + 20), lines, fs, font, "吹き出し_飾り")
+    def bubble(b: Box, tip: Tuple[float, float], rows: List[str], fs: float, name: str, seed: int) -> None:
+        if bubble_style == "hand" and parts_dir:
+            parts_dir.mkdir(parents=True, exist_ok=True)
+            png = parts_dir / f"bubble_{seed}.png"
+            frame = hand_bubble_png(png, b, tip, seed=seed)
+            grp = sh.add_group_shape()
+            grp.name = name
+            pic(grp.shapes, png, frame, name + "_枠")
+            tx = grp.shapes.add_textbox(_emu(b[0]), _emu(b[1]), _emu(b[2] - b[0]), _emu(b[3] - b[1]))
+            tx.name = name + "_文字"
+            _text(tx, [(ln, fs, True, COL["text"]) for ln in rows], font, margin=0, wrap=False)
+            return
+        s = rect(sh, MSO_SHAPE.OVAL_CALLOUT, b, name)
+        w, h = b[2] - b[0], b[3] - b[1]
+        s.adjustments[0] = (tip[0] - (b[0] + w / 2)) / w
+        s.adjustments[1] = (tip[1] - (b[1] + h / 2)) / h
+        _style(s, "#ffffff", COL["line"], 7)
+        _text(s, [(ln, fs, True, COL["text"]) for ln in rows], font, margin=0, wrap=False)
 
-    # 施設: つなぎ線 → アイコン → 名前 → ピン → 吹き出し
-    from pptx.enum.shapes import MSO_CONNECTOR  # noqa: WPS433
-    from pptx.util import Pt  # noqa: WPS433
+    for i, (d, db) in enumerate(zip(decor, lay["fixed"]["decor"])):
+        pic(sh, d["_path"], db, "飾り_" + Path(d["_path"]).stem)
+        dbub = lay["fixed"]["decor_bubbles"][i]
+        if dbub:
+            bubble(dbub["box"], dbub["tip"], dbub["lines"], dbub["fs"], "吹き出し_飾り", 900 + i)
+
     by_id = {p["id"]: p for p in places}
+
+    def name_of(pid: str) -> str:
+        return str(prop.get("name") if pid == "property" else by_id[pid].get("name"))
+
+    # 名前 → 吹き出し → ピン（アイコンと一体。いちばん上）
     for pn in lay["pins"]:
-        ln = leader(pn, lay["clusters"][pn["id"]]["box"])
-        if ln:
-            c = sh.add_connector(MSO_CONNECTOR.STRAIGHT, *[_emu(v) for v in ln])
-            c.name = "つなぎ線_" + str(prop.get("name") if pn["is_property"] else by_id[pn["id"]].get("name"))
-            c.line.color.rgb = _rgb("#555555")
-            c.line.width = Pt(1.5)
-            c.line.dash_style = 4  # MSO_LINE.DASH
-    for pn in lay["pins"]:
-        pid = pn["id"]
-        cl = lay["clusters"][pid]
-        cat = "property" if pn["is_property"] else by_id[pid]["category"]
-        nm = prop.get("name") if pn["is_property"] else by_id[pid].get("name")
-        ip = icon_path(cat, icons_dir)
-        if ip:
-            b = cl["icon"]
-            pic = sh.add_picture(str(ip), _emu(b[0]), _emu(b[1]), _emu(b[2] - b[0]), _emu(b[3] - b[1]))
-            pic.name = f"アイコン_{nm}"
-        lb = cl["label"]
-        lab = rect(MSO_SHAPE.ROUNDED_RECTANGLE, lb, f"名前_{nm}")
+        cl = lay["clusters"][pn["id"]]
+        lab = rect(sh, MSO_SHAPE.ROUNDED_RECTANGLE, cl["label"], f"名前_{name_of(pn['id'])}")
         lab.adjustments[0] = 0.5
         _style(lab, "#ffffff", COL["line"], 3)
         color = COL["prop"] if pn["is_property"] else COL["text"]
         rows = [(cl["label_lines"][0], cl["label_fs"], True, color)]
         rows += [(s, cl["label_fs"] * 0.9, True, COL["pin"]) for s in cl["label_lines"][1:]]
         _text(lab, rows, font, margin=2, wrap=False)
-    for pid, bub in lay["bubbles"].items():
-        nm = by_id[pid].get("name")
-        tip = tail_tip(bub["box"], bub["target"])
-        _bubble(sh, bub["box"], tip, bub["lines"], bub["fs"], font, f"吹き出し_{nm}")
-    for pn in lay["pins"]:  # ピンはいちばん上（吹き出しのしっぽに隠れないように）
-        nm = prop.get("name") if pn["is_property"] else by_id[pn["id"]].get("name")
-        _pin(sh, pn["x"], pn["y"], pn["is_property"], nm)
+    for k, (pid, bub) in enumerate(lay["bubbles"].items()):
+        bubble(bub["box"], tail_tip(bub["box"], bub["target"], TAIL_HARD), bub["lines"], bub["fs"], f"吹き出し_{name_of(pid)}", k)
+    for pn in lay["pins"]:
+        pid = pn["id"]
+        mk = markers[pid]
+        body = lay["clusters"][pid]["icon"]
+        g = marker_geometry(pn, body, mk)
+        grp = sh.add_group_shape()
+        grp.name = f"ピン_{name_of(pid)}"
+        (x, y), (ex, ey) = g["point"], g["edge"]
+        if mk["style"] == "circle" and g["straight"]:
+            tri = grp.shapes.add_shape(MSO_SHAPE.ISOSCELES_TRIANGLE, _emu(x - 11), _emu(ey - 4), _emu(22),
+                                       _emu(max(6, y - ey + 4)))
+            tri.rotation = 180
+            _style(tri, mk["color"], None)
+        else:
+            ln = grp.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, _emu(x), _emu(y), _emu(ex), _emu(ey))
+            ln.line.color.rgb = _rgb(mk["color"])
+            ln.line.width = Pt(3)
+        if mk.get("icon"):
+            pic(grp.shapes, mk["icon"], g["img"], f"アイコン_{name_of(pid)}")
+        if pn["is_property"]:
+            st = grp.shapes.add_shape(MSO_SHAPE.STAR_5_POINT, _emu(x - 17), _emu(y - 17), _emu(34), _emu(33))
+            _style(st, COL["prop"], "#ffffff", 3)
+        elif not (mk["style"] == "circle" and g["straight"]):
+            dot = grp.shapes.add_shape(MSO_SHAPE.OVAL, _emu(x - 9), _emu(y - 9), _emu(18), _emu(18))
+            _style(dot, mk["color"], "#ffffff", 3)
     prs.save(str(path))
-
-
-def _pin(sh: Any, x: float, y: float, is_property: bool, name: str) -> None:
-    from pptx.enum.shapes import MSO_SHAPE  # noqa: WPS433
-    if is_property:
-        s = sh.add_shape(MSO_SHAPE.STAR_5_POINT, _emu(x - 26), _emu(y - 52), _emu(52), _emu(50))
-        s.name = f"ピン_{name}"
-        _style(s, COL["prop"], "#ffffff", 3)
-        return
-    grp = sh.add_group_shape()
-    grp.name = f"ピン_{name}"
-    tri = grp.shapes.add_shape(MSO_SHAPE.ISOSCELES_TRIANGLE, _emu(x - 10), _emu(y - 26), _emu(20), _emu(26))
-    tri.rotation = 180
-    _style(tri, COL["pin"], None)
-    head = grp.shapes.add_shape(MSO_SHAPE.OVAL, _emu(x - 17), _emu(y - 52), _emu(34), _emu(34))
-    _style(head, COL["pin"], "#ffffff", 3)
-
-
-def _bubble(sh: Any, b: Box, tip: Tuple[float, float], lines: List[str], fs: float, font: str, name: str) -> None:
-    from pptx.enum.shapes import MSO_SHAPE  # noqa: WPS433
-    s = sh.add_shape(MSO_SHAPE.OVAL_CALLOUT, _emu(b[0]), _emu(b[1]), _emu(b[2] - b[0]), _emu(b[3] - b[1]))
-    s.name = name
-    w, h = b[2] - b[0], b[3] - b[1]
-    s.adjustments[0] = (tip[0] - (b[0] + w / 2)) / w
-    s.adjustments[1] = (tip[1] - (b[1] + h / 2)) / h
-    _style(s, "#ffffff", COL["line"], 5)
-    _text(s, [(ln, fs, True, COL["text"]) for ln in lines], font, margin=0, wrap=False)
 
 
 # ---------------------------------------------------------------- ピン確認ページ
@@ -668,7 +970,7 @@ def preview_font() -> Optional[str]:
     env = os.environ.get("SHUHEN_PREVIEW_FONT")
     if env and Path(env).exists():
         return env
-    for root in ("/System/Library/AssetsV2", "/System/Library/Fonts", "/Library/Fonts", str(Path.home() / "Library/Fonts")):
+    for root in FONT_DIRS:
         for pat in ("*ZenMaruGothic-Bold*", "*ヒラギノ丸ゴ ProN W4*", "*HiraginoMaru*"):
             hits = glob.glob(os.path.join(root, "**", pat), recursive=True)
             if hits:
@@ -677,12 +979,9 @@ def preview_font() -> Optional[str]:
 
 
 def render_preview(out_png: Path, base_png: Path, fac: Dict[str, Any], prop: Dict[str, Any],
-                   places: List[Dict[str, Any]], lay: Dict[str, Any], *, icons_dir: Optional[Path],
-                   decor: List[Dict[str, Any]]) -> None:
-    """確認用 PNG。pptx と同じ置き場所を Pillow で描く（LibreOffice は日本語が四角になるため使わない）。
-
-    字体は手元のもの（Canva では pptx の字体で出る）。配布には pptx（または Canva で直したもの）を使う.
-    """
+                   places: List[Dict[str, Any]], lay: Dict[str, Any], *, markers: Dict[str, Dict[str, Any]],
+                   decor: List[Dict[str, Any]], bubble_style: str = "plain", parts_dir: Optional[Path] = None) -> None:
+    """確認用 PNG。pptx と同じ置き場所を Pillow で描く（この Mac の LibreOffice は日本語が四角になるため）."""
     from PIL import Image, ImageDraw, ImageFont  # noqa: WPS433
 
     S = osm.PNG_SCALE
@@ -704,19 +1003,25 @@ def render_preview(out_png: Path, base_png: Path, fac: Dict[str, Any], prop: Dic
             y += px * gap
 
     def paste(path: Path, b: Box) -> None:
-        im = Image.open(path).convert("RGBA").resize((int((b[2] - b[0]) * S), int((b[3] - b[1]) * S)))
+        im = Image.open(path).convert("RGBA").resize((max(1, int((b[2] - b[0]) * S)), max(1, int((b[3] - b[1]) * S))))
         img.alpha_composite(im, (int(b[0] * S), int(b[1] * S)))
 
-    def bubble(b: Box, tip: Tuple[float, float], rows: List[str], fs: float) -> None:
-        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
-        a_, b_ = (b[2] - b[0]) / 2, (b[3] - b[1]) / 2
-        ang = math.atan2(tip[1] - cy, tip[0] - cx)
-        base = [(cx + a_ * 0.92 * math.cos(ang + d), cy + b_ * 0.92 * math.sin(ang + d)) for d in (-0.22, 0.22)]
-        tri = [(x * S, y * S) for x, y in (base[0], tip, base[1])]
-        dr.polygon(tri, fill="#ffffff", outline=COL["line"], width=5)
-        dr.ellipse(B(b), fill="#ffffff", outline=COL["line"], width=int(2.4 * S))
-        dr.polygon([tri[0], ((cx + a_ * 0.6 * math.cos(ang)) * S, (cy + b_ * 0.6 * math.sin(ang)) * S), tri[2]],
-                   fill="#ffffff")
+    def bubble(b: Box, tip: Tuple[float, float], rows: List[str], fs: float, seed: int) -> None:
+        if bubble_style == "hand" and parts_dir:
+            parts_dir.mkdir(parents=True, exist_ok=True)
+            png = parts_dir / f"bubble_{seed}.png"
+            frame = hand_bubble_png(png, b, tip, seed=seed)
+            paste(png, frame)
+        else:
+            cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+            a_, b_ = (b[2] - b[0]) / 2, (b[3] - b[1]) / 2
+            ang = math.atan2(tip[1] - cy, tip[0] - cx)
+            base = [(cx + a_ * 0.92 * math.cos(ang + d), cy + b_ * 0.92 * math.sin(ang + d)) for d in (-0.22, 0.22)]
+            tri = [(x * S, y * S) for x, y in (base[0], tip, base[1])]
+            dr.polygon(tri, fill="#ffffff", outline=COL["line"], width=7)
+            dr.ellipse(B(b), fill="#ffffff", outline=COL["line"], width=int(3.4 * S))
+            dr.polygon([tri[0], ((cx + a_ * 0.6 * math.cos(ang)) * S, (cy + b_ * 0.6 * math.sin(ang)) * S), tri[2]],
+                       fill="#ffffff")
         lines_in(b, [(r, fs, COL["text"]) for r in rows], 1.4)
 
     tb = lay["fixed"]["title"]
@@ -732,101 +1037,125 @@ def render_preview(out_png: Path, base_png: Path, fac: Dict[str, Any], prop: Dic
         rows = [("Access", 46, COL["text"])] + [(f"{r['line']}　{r.get('min') or ''}".rstrip(), lay["acc_fs"],
                                                  COL["text"]) for r in fac.get("access") or []]
         lines_in(ab, rows, 1.5)
-    for d, db in zip(decor, lay["fixed"]["decor"]):
+    for i, (d, db) in enumerate(zip(decor, lay["fixed"]["decor"])):
         paste(d["_path"], db)
-        if d.get("comment"):
-            rows = wrap_comment(d["comment"], 9)
-            fs = BUBBLE_FS
-            bw, bh = bubble_size(rows, fs)
-            bb = (db[2] - 10 - bw, db[1] - bh - 30, db[2] - 10, db[1] - 30)
-            bubble(bb, (db[0] + (db[2] - db[0]) * 0.55, db[1] + 20), rows, fs)
-    by_id = {p["id"]: p for p in places}
-    for pn in lay["pins"]:
-        ln = leader(pn, lay["clusters"][pn["id"]]["box"])
-        if ln:
-            x0, y0, x1, y1 = ln
-            n = max(1, int(math.hypot(x1 - x0, y1 - y0) / 10))
-            for i in range(0, n, 2):
-                dr.line([((x0 + (x1 - x0) * i / n) * S, (y0 + (y1 - y0) * i / n) * S),
-                         ((x0 + (x1 - x0) * (i + 1) / n) * S, (y0 + (y1 - y0) * (i + 1) / n) * S)],
-                        fill="#555555", width=3)
+        dbub = lay["fixed"]["decor_bubbles"][i]
+        if dbub:
+            bubble(dbub["box"], dbub["tip"], dbub["lines"], dbub["fs"], 900 + i)
     for pn in lay["pins"]:
         cl = lay["clusters"][pn["id"]]
-        cat = "property" if pn["is_property"] else by_id[pn["id"]]["category"]
-        ip = icon_path(cat, icons_dir)
-        if ip:
-            paste(ip, cl["icon"])
         dr.rounded_rectangle(B(cl["label"]), radius=(cl["label"][3] - cl["label"][1]) / 2 * S, fill="#ffffff",
                              outline=COL["line"], width=int(1.5 * S))
         rows = [(cl["label_lines"][0], cl["label_fs"], COL["prop"] if pn["is_property"] else COL["text"])]
         rows += [(t, cl["label_fs"] * 0.9, COL["pin"]) for t in cl["label_lines"][1:]]
         lines_in(cl["label"], rows, 1.3)
-    for pid, bub in lay["bubbles"].items():
-        bubble(bub["box"], tail_tip(bub["box"], bub["target"]), bub["lines"], bub["fs"])
-    for pn in lay["pins"]:  # ピンはいちばん上
-        x, y = pn["x"], pn["y"]
-        if pn["is_property"]:
-            pts = []
-            for i in range(10):
-                r = 27 if i % 2 == 0 else 11
-                a = -math.pi / 2 + i * math.pi / 5
-                pts.append(((x + r * math.cos(a)) * S, (y - 26 + r * math.sin(a)) * S))
-            dr.polygon(pts, fill=COL["prop"], outline="#ffffff", width=3)
+    for k, (pid, bub) in enumerate(lay["bubbles"].items()):
+        bubble(bub["box"], tail_tip(bub["box"], bub["target"], TAIL_HARD), bub["lines"], bub["fs"], k)
+    for pn in lay["pins"]:
+        mk = markers[pn["id"]]
+        g = marker_geometry(pn, lay["clusters"][pn["id"]]["icon"], mk)
+        (x, y), (ex, ey) = g["point"], g["edge"]
+        if mk["style"] == "circle" and g["straight"]:
+            dr.polygon([((x - 11) * S, (ey - 4) * S), (x * S, y * S), ((x + 11) * S, (ey - 4) * S)], fill=mk["color"])
         else:
-            dr.polygon([((x - 10) * S, (y - 30) * S), (x * S, y * S), ((x + 10) * S, (y - 30) * S)], fill=COL["pin"])
-            dr.ellipse(((x - 17) * S, (y - 52) * S, (x + 17) * S, (y - 18) * S), fill=COL["pin"], outline="#ffffff",
+            dr.line([(x * S, y * S), (ex * S, ey * S)], fill=mk["color"], width=int(3 * 150 / 72 * S))
+        if mk.get("icon"):
+            paste(mk["icon"], g["img"])
+        if pn["is_property"]:
+            dr.polygon([(px_ * S, py_ * S) for px_, py_ in _star_pts(x, y, 18)], fill=COL["prop"], outline="#ffffff",
+                       width=3)
+        elif not (mk["style"] == "circle" and g["straight"]):
+            dr.ellipse(((x - 9) * S, (y - 9) * S, (x + 9) * S, (y + 9) * S), fill=mk["color"], outline="#ffffff",
                        width=3 * S)
     img.convert("RGB").save(out_png)
 
 
 # ---------------------------------------------------------------- まとめ
-def build(fac_path: Path, out: Path, *, pins_path: Optional[Path] = None, icons_dir: Optional[Path] = None,
-          pbf: Optional[Path] = None, preview: bool = True) -> Dict[str, Any]:
+def resolve_assets_dir(fac: Dict[str, Any], fac_path: Path, given: Optional[Path]) -> Optional[Path]:
+    """素材集の場所: --assets → 環境変数 SHUHEN_ASSETS_DIR → 施設表の assets_dir（icons_dir も可）."""
+    raw = given or os.environ.get("SHUHEN_ASSETS_DIR") or fac.get("assets_dir") or fac.get("icons_dir")
+    if not raw:
+        return None
+    p = Path(os.path.expanduser(str(raw)))
+    if not p.is_absolute():
+        p = (fac_path.parent / p).resolve()
+    return p if p.is_dir() else None
+
+
+def build(fac_path: Path, out: Path, *, pins_path: Optional[Path] = None, assets_dir: Optional[Path] = None,
+          icon_set: Optional[str] = None, bubble_style: str = "plain", pbf: Optional[Path] = None,
+          preview: bool = True) -> Dict[str, Any]:
     from PIL import Image  # noqa: WPS433
 
     fac = load_json(fac_path)
     out.mkdir(parents=True, exist_ok=True)
+    parts = out / "_parts"
+    parts.mkdir(exist_ok=True)
     pins_path = pins_path or (out / "pins.json")
     pins = load_json(pins_path) if pins_path.exists() else {}
     res = resolve_facilities(fac, pins)
     prop, places = res["property"], res["places"]
-    icons_dir = icons_dir or (Path(os.path.expanduser(fac["icons_dir"])) if fac.get("icons_dir") else None)
-    if icons_dir and not icons_dir.is_absolute():
-        icons_dir = (fac_path.parent / icons_dir).resolve()
+    assets = resolve_assets_dir(fac, fac_path, assets_dir)
+    font, font_note = resolve_font(fac)
 
-    decor = []
-    sizes = []
+    # ピンと一体にするアイコン: 素材集のイラストは「ピンの真上」、同梱の丸アイコンは「アイコン入りの丸ピン」
+    markers: Dict[str, Dict[str, Any]] = {}
+    icons_used: Dict[str, str] = {}
+    for pid, cat in [("property", "property")] + [(p["id"], p["category"]) for p in places]:
+        path, kind = find_asset(cat, assets, icon_set)
+        style = "above" if kind == "asset" else "circle"
+        size = (124 if pid == "property" else 104) if style == "above" else (96 if pid == "property" else 80)
+        color = COL["prop"] if pid == "property" else (category_color(cat) if style == "circle" else COL["pin"])
+        markers[pid] = {"icon": path, "kind": kind, "style": style, "size": size, "color": color}
+        icons_used[pid] = f"{kind}: {path.name if path else 'なし'}"
+
+    decor, sizes = [], []
     for d in fac.get("decor") or []:
-        p = Path(os.path.expanduser(d["image"]))
-        if not p.is_absolute():
-            p = (fac_path.parent / p).resolve()
-        if not p.exists():
-            res["skipped"].append({"id": "decor", "name": str(p.name), "reason": "画像が無い"})
+        p = None
+        if d.get("category"):
+            p, _ = find_asset(d["category"], assets, icon_set, allow_builtin=False)
+            if p is None and assets:
+                p, _ = find_asset(d["category"], assets, None, allow_builtin=False)
+        if p is None and d.get("image"):
+            p = Path(os.path.expanduser(d["image"]))
+            if not p.is_absolute():
+                p = (fac_path.parent / p).resolve()
+        if p is None or not p.exists():
+            res["skipped"].append({"id": "decor", "name": str(d.get("image") or d.get("category")), "reason": "画像が無い"})
             continue
         w0, h0 = Image.open(p).size
         dw = float(d.get("width_px") or 380)
         decor.append({**d, "_path": p})
         sizes.append((dw, dw * h0 / w0))
+        icons_used["decor_" + p.stem] = f"decor: {p.name}"
+    fac_for_layout = {**fac, "decor": [{k: v for k, v in d.items() if k != "_path"} for d in decor]}
 
     proj = build_base(prop, places, out, pbf=pbf)
     write_pins_html(out / "pins.html", proj, prop, places)
-    lay = plan_layout(fac, prop, places, proj, sizes)
-    write_pptx(out / "map.pptx", out / "base.png", fac, prop, places, lay, icons_dir=icons_dir, decor=decor)
+    lay = plan_layout(fac_for_layout, prop, places, proj, sizes, markers)
+    write_pptx(out / "map.pptx", out / "base.png", fac, prop, places, lay, markers=markers, decor=decor, font=font,
+               bubble_style=bubble_style, parts_dir=parts)
     note = None
     if preview:
-        render_preview(out / "preview.png", out / "base.png", fac, prop, places, lay, icons_dir=icons_dir, decor=decor)
+        render_preview(out / "preview.png", out / "base.png", fac, prop, places, lay, markers=markers, decor=decor,
+                       bubble_style=bubble_style, parts_dir=parts)
     else:
         note = "preview なし（指定）"
-    icon_used = {p["category"]: str(icon_path(p["category"], icons_dir)) for p in places}
-    icon_used["property"] = str(icon_path("property", icons_dir))
     record = {
         "property": {k: prop.get(k) for k in ("name", "lat", "lng", "coord_source", "pos_from")},
         "places": [{k: p.get(k) for k in ("id", "name", "category", "lat", "lng", "min", "coord_source", "pos_from")}
                    for p in places],
         "skipped": res["skipped"],
-        "icons": icon_used,
-        "layout": {"pins": lay["pins"], "clusters": {k: {"box": v["box"]} for k, v in lay["clusters"].items()},
-                   "bubbles": {k: {"box": v["box"]} for k, v in lay["bubbles"].items()}, "fixed": lay["fixed"]},
+        "icons": icons_used,
+        "icon_set": icon_set or "（指定なし: 素材集の名前順の先頭 → 無ければ同梱）",
+        "assets_dir_found": bool(assets),
+        "bubble_style": bubble_style,
+        "font": font,
+        "font_note": font_note,
+        "layout": {"pins": lay["pins"], "clusters": {k: {"icon": v["icon"], "label": v["label"]}
+                                                     for k, v in lay["clusters"].items()},
+                   "bubbles": {k: {"box": v["box"]} for k, v in lay["bubbles"].items()},
+                   "fixed": {k: v for k, v in lay["fixed"].items() if k != "decor_bubbles"}},
         "preview_note": note,
         "credit": f"{osm.CREDIT} / https://www.{osm.CREDIT_URL}",
     }
@@ -834,20 +1163,55 @@ def build(fac_path: Path, out: Path, *, pins_path: Optional[Path] = None, icons_
     return record
 
 
+def compare_image(items: List[Tuple[str, Path]], out_png: Path, width: int = 1400) -> None:
+    """見比べ用: 確認用 PNG を横に並べ、上に案の名前を書く."""
+    from PIL import Image, ImageDraw, ImageFont  # noqa: WPS433
+    ims = [Image.open(p).convert("RGB") for _, p in items]
+    h = int(width * ims[0].height / ims[0].width)
+    head = 70
+    W = Image.new("RGB", (width * len(ims) + 20 * (len(ims) + 1), h + head + 20), "#ffffff")
+    dr = ImageDraw.Draw(W)
+    fp = preview_font()
+    f = ImageFont.truetype(fp, 40) if fp else ImageFont.load_default()
+    for i, ((label, _), im) in enumerate(zip(items, ims)):
+        x = 20 + i * (width + 20)
+        dr.text((x, 14), label, font=f, fill="#222222")
+        W.paste(im.resize((width, h)), (x, head))
+    W.save(out_png)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="周辺MAP v2（OSM 白地図＋施設表 → pptx）")
     ap.add_argument("--facilities", required=True, type=Path, help="施設表 JSON")
     ap.add_argument("--out", required=True, type=Path, help="出力フォルダ")
     ap.add_argument("--pins", type=Path, help="ピン確認ページで保存した pins.json（既定: 出力フォルダの pins.json）")
-    ap.add_argument("--icons", type=Path, help="カテゴリ名.png を入れた画像フォルダ（無ければ同梱アイコン）")
+    ap.add_argument("--assets", type=Path,
+                    help="素材集のフォルダ（カテゴリのフォルダに PNG）。既定は環境変数 SHUHEN_ASSETS_DIR か施設表の assets_dir")
+    ap.add_argument("--icon-set", help="素材の種類（ファイル名の頭。例 irasutoya／fluent）。builtin なら同梱の丸アイコン")
+    ap.add_argument("--bubble", choices=("plain", "hand"), default="plain", help="吹き出し: plain=図形／hand=手描き風の枠")
+    ap.add_argument("--variants", help="見比べ用に続けて作る。例 'A_いらすとや:irasutoya:hand,B_Fluent:fluent:hand,C_Tabler:builtin:plain'")
     ap.add_argument("--pbf", type=Path, help="OSM の pbf（既定 ~/.cache/shuhen_osm/chubu-latest.osm.pbf）")
     ap.add_argument("--no-preview", action="store_true")
     a = ap.parse_args(argv)
-    r = build(a.facilities, a.out, pins_path=a.pins, icons_dir=a.icons, pbf=a.pbf, preview=not a.no_preview)
+    if a.variants:
+        made = []
+        for spec in a.variants.split(","):
+            label, iset, bstyle = (spec.split(":") + ["", "plain"])[:3]
+            sub = a.out / label
+            r = build(a.facilities, sub, pins_path=a.pins, assets_dir=a.assets, icon_set=iset or None,
+                      bubble_style=bstyle or "plain", pbf=a.pbf)
+            print(f"{label}: 字体 {r['font']} / {r['font_note']}")
+            made.append((label.replace("_", " "), sub / "preview.png"))
+        compare_image(made, a.out / "compare.png")
+        print("出力:", a.out / "compare.png")
+        return 0
+    r = build(a.facilities, a.out, pins_path=a.pins, assets_dir=a.assets, icon_set=a.icon_set,
+              bubble_style=a.bubble, pbf=a.pbf, preview=not a.no_preview)
     for p in r["places"]:
         print(f"- {p['name']}（{p['category']}）{p.get('min') or ''}  位置: {p['pos_from']}")
     for s in r["skipped"]:
         print(f"! 外した: {s['name']}（{s['reason']}）")
+    print("字体:", r["font_note"])
     if r["preview_note"]:
         print("preview:", r["preview_note"])
     print("出力:", a.out)

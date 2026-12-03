@@ -59,8 +59,41 @@ class ProjectorTest(unittest.TestCase):
             self.assertAlmostEqual(lo, lo2, places=7)
 
 
+def _markers(fac: dict, places: list) -> dict:
+    mk = {"property": {"icon": None, "kind": "builtin", "style": "circle", "size": 96, "color": "#c8601f"}}
+    for p in places:
+        mk[p["id"]] = {"icon": None, "kind": "builtin", "style": "circle", "size": 80, "color": "#2f5fd0"}
+    return mk
+
+
+class AssetTest(unittest.TestCase):
+    def test_folder_by_category_with_icon_set_prefix_and_builtin_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "カフェ").mkdir()
+            (root / "カフェ" / "fluent_cup.png").write_bytes(b"x")
+            (root / "カフェ" / "irasutoya_cup.png").write_bytes(b"x")
+            path, kind = v2.find_asset("cafe", root, "irasutoya")
+            self.assertEqual((path.name, kind), ("irasutoya_cup.png", "asset"))
+            path, kind = v2.find_asset("cafe", root, "fluent")
+            self.assertEqual(path.name, "fluent_cup.png")
+            # 素材集に無いカテゴリは同梱の代わりアイコン
+            path, kind = v2.find_asset("bakery", root, "irasutoya")
+            self.assertEqual(kind, "builtin")
+            # builtin を選んだ時は素材集を見ない
+            path, kind = v2.find_asset("cafe", root, "builtin")
+            self.assertEqual(kind, "builtin")
+
+
+class FontTest(unittest.TestCase):
+    def test_missing_font_falls_back_to_mac_round_gothic(self) -> None:
+        font, note = v2.resolve_font({"font": "No Such Font 123"})
+        self.assertEqual(font, v2.FALLBACK_FONT)
+        self.assertIn("No Such Font 123", note)
+
+
 class PptxTest(unittest.TestCase):
-    def test_all_text_is_editable_shapes_and_bubbles_do_not_overlap_pins(self) -> None:
+    def test_all_text_is_editable_shapes_and_layout_keeps_clear(self) -> None:
         try:
             from PIL import Image
             from pptx import Presentation
@@ -71,28 +104,44 @@ class PptxTest(unittest.TestCase):
         prop, places = res["property"], res["places"]
         pr = v2.FitProjector([(prop["lat"], prop["lng"])] + [(p["lat"], p["lng"]) for p in places],
                              v2.PAGE_W, v2.PAGE_H)
-        lay = v2.plan_layout(fac, prop, places, pr, [])
-        for bub in lay["bubbles"].values():
-            for pn in lay["pins"]:
-                pin_box = (pn["x"] - 22, pn["y"] - 56, pn["x"] + 22, pn["y"] + 4)
-                self.assertEqual(v2.overlap(bub["box"], pin_box), 0)
+        markers = _markers(fac, places)
+        lay = v2.plan_layout(fac, prop, places, pr, [], markers)
+        for pid, bub in lay["bubbles"].items():
+            tip, base = v2.tail_tip(bub["box"], bub["target"], v2.TAIL_HARD, with_base=True)
+            self.assertLessEqual(((tip[0] - base[0]) ** 2 + (tip[1] - base[1]) ** 2) ** 0.5, v2.TAIL_HARD + 1)
+            for oid, cl in lay["clusters"].items():
+                if oid == pid:
+                    continue
+                # 吹き出しはほかのアイコン・名前を隠さず、しっぽもまたがない
+                self.assertEqual(v2.overlap(bub["box"], cl["icon"]), 0)
+                self.assertEqual(v2.overlap(bub["box"], cl["label"]), 0)
+                self.assertFalse(v2.seg_hits_box(base, tip, cl["icon"], 0))
+        for cl in lay["clusters"].values():  # アイコンはピンの真上（空いている時）
+            icon, pin = cl["icon"], cl["pin"]
+            self.assertAlmostEqual((icon[0] + icon[2]) / 2, pin["x"], delta=1)
+            self.assertLess(icon[3], pin["y"])
         with tempfile.TemporaryDirectory() as d:
             base = Path(d) / "base.png"
             Image.new("RGB", (200, 140), "#efe6d7").save(base)
-            out = Path(d) / "map.pptx"
-            v2.write_pptx(out, base, fac, prop, places, lay, icons_dir=None, decor=[])
-            texts = []
-            names = []
-            for sh in Presentation(str(out)).slides[0].shapes:
-                names.append(sh.name)
-                if sh.has_text_frame:
-                    texts.append(sh.text_frame.text)
-            joined = "\n".join(texts)
-            for s in ("テスト物件", "テスト駅", "徒歩5分", "テストカフェ", "Access", "一行目"):
-                self.assertIn(s, joined)
-            self.assertIn("吹き出し_テストカフェ", names)
-            self.assertIn("下地_白地図（OpenStreetMap）", names)
-            self.assertNotIn("位置なし", joined)  # 施設表で位置の無い店は描かない
+            for style in ("plain", "hand"):
+                out = Path(d) / f"map_{style}.pptx"
+                v2.write_pptx(out, base, fac, prop, places, lay, markers=markers, decor=[],
+                              font="Hiragino Maru Gothic ProN", bubble_style=style, parts_dir=Path(d) / style)
+                texts, names, fonts = [], [], set()
+                for sh in Presentation(str(out)).slides[0].shapes:
+                    names.append(sh.name)
+                    subs = list(sh.shapes) if sh.shape_type == 6 else [sh]
+                    for x in subs:
+                        if x.has_text_frame:
+                            texts.append(x.text_frame.text)
+                            fonts |= {r.font.name for pa in x.text_frame.paragraphs for r in pa.runs}
+                joined = "\n".join(texts)
+                for s_ in ("テスト物件", "テスト駅", "徒歩5分", "テストカフェ", "Access", "一行目", "静かで"):
+                    self.assertIn(s_, joined)
+                self.assertTrue(any(n.startswith("吹き出し_テストカフェ") for n in names), names)
+                self.assertIn("下地_白地図（OpenStreetMap）", names)
+                self.assertNotIn("位置なし", joined)  # 施設表で位置の無い店は描かない
+                self.assertEqual(fonts, {"Hiragino Maru Gothic ProN"})
 
 
 if __name__ == "__main__":
