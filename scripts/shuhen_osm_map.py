@@ -569,8 +569,8 @@ def build_base_shapes(area: Area, proj: Projector, routes: List[List[Tuple[float
         sh.append({"t": "line", "pts": P(rl), "w": 6, "c": PALETTE["rail_dark"]})
         sh.append({"t": "line", "pts": P(rl), "w": 3.2, "c": PALETTE["rail_light"], "dash": (14, 14)})
     for rt in routes:
-        sh.append({"t": "line", "pts": P(rt), "w": 4, "c": PALETTE["route"], "dash": (2, 9), "cap": "round",
-                   "opacity": 0.85})
+        # 下の道路が透けて見えるよう、ふちは付けずに点線だけ重ねる（道なりと分かるように）
+        sh.append({"t": "line", "pts": P(rt), "w": 5, "c": PALETTE["route"], "dash": (3, 8), "cap": "round"})
     return sh
 
 
