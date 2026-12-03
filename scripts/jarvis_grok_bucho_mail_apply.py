@@ -290,7 +290,7 @@ def apply_from_gmail(*, dry_run: bool, days: int, reprocess: bool, notify_fn=Non
         apply_marks_from_text,
         merge_vendors_from_text,
         parse_discovery_yaml_from_text,
-        parse_mark_commands,
+        parse_mark_lines,
     )
 
     notify_fn = notify_fn or notify_ops
@@ -340,6 +340,7 @@ def apply_from_gmail(*, dry_run: bool, days: int, reprocess: bool, notify_fn=Non
     fail_counts: dict[str, int] = dict(state.get("fail_counts") or {})
     notified: set[str] = set(state.get("fail_notified_ids") or [])
     total_failed = 0
+    total_skipped = 0
     for msg in messages:
         mid = msg["id"]
         if mid in processed and not reprocess:
@@ -347,7 +348,7 @@ def apply_from_gmail(*, dry_run: bool, days: int, reprocess: bool, notify_fn=Non
             _archive(msg)
             continue
         body = msg.get("body") or ""
-        cmds = parse_mark_commands(body)
+        cmds, placeholders = parse_mark_lines(body)
         discovery_preview = parse_discovery_yaml_from_text(body)
         entry: dict[str, Any] = {
             "message_id": mid,
@@ -355,7 +356,19 @@ def apply_from_gmail(*, dry_run: bool, days: int, reprocess: bool, notify_fn=Non
             "parsed_marks": len(cmds),
             "parsed_discovery": len(discovery_preview),
         }
-        if cmds:
+        if placeholders:
+            # ひな形のまま（{上のid} 等）の行は適用せず飛ばす。再試行は続けないが、黙って成功にもしない
+            skipped = [{"id": p["raw_id"], "status": p["status"], "reason": "placeholder id"}
+                       for p in placeholders]
+            entry["skipped_marks"] = skipped
+            entry["result"] = "partial"
+            total_skipped += len(skipped)
+            print(
+                f"# grok_bucho skip placeholder --mark id={mid}: "
+                + ", ".join(s["id"] for s in skipped),
+                file=sys.stderr,
+            )
+        if cmds or placeholders:
             out = apply_marks_from_text(
                 body, dry_run=dry_run, default_date=mail_date_jst(msg.get("date") or ""), source="hawk"
             )
@@ -425,6 +438,7 @@ def apply_from_gmail(*, dry_run: bool, days: int, reprocess: bool, notify_fn=Non
         "marks_parsed": total_marks,
         "marks_applied": total_applied,
         "marks_failed": total_failed,
+        "marks_skipped_placeholder": total_skipped,
         "discovery_parsed": total_discovery_parsed,
         "discovery_added": total_discovery_added,
         "dry_run": dry_run,
@@ -437,6 +451,8 @@ def apply_from_gmail(*, dry_run: bool, days: int, reprocess: bool, notify_fn=Non
     print(f"- 対象: 直近{days}日 · subject {BUCHO_PREFIX}")
     print(f"- 処理: {len(results)}通（一覧{len(messages)}通）")
     print(f"- --mark: 解析 {total_marks} 件 · 反映 {total_applied} 件 · 失敗 {total_failed} 件")
+    if total_skipped:
+        print(f"- --mark ひな形のまま飛ばした: {total_skipped} 件（id が {{上のid}} 等。results の skipped_marks）")
     print(
         f"- 探索追記: 解析 {total_discovery_parsed} 件 · 新規追加 {total_discovery_added} 件"
     )
