@@ -80,6 +80,10 @@
     .step b { display: inline-block; min-width: 3.6em; }
     .arrow { text-align: center; color: var(--line); line-height: 1; font-size: 0.9em; }
 
+    .hflow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr; gap: 0.4rem; align-items: stretch; }
+    .hflow .step { font-size: 0.88em; }
+    .harrow { align-self: center; color: var(--line); }
+    .appx { background: #f4f1ea; }
     .blank td { height: 2.1em; }
     .fill { border: 1.5px dashed var(--line); border-radius: 10px; min-height: 3.2em; padding: 0.5em 0.8em; color: var(--ink-soft); background: rgba(255,255,255,0.4); }
 
@@ -88,7 +92,8 @@
       body { padding: 1.25rem 1rem; }
       .slide { aspect-ratio: auto; padding: 1.4rem 1.1rem 2rem; font-size: 0.92rem; }
       .slide h3 { font-size: 1.3em; }
-      .grid2, .grid3 { grid-template-columns: 1fr; }
+      .grid2, .grid3, .hflow { grid-template-columns: 1fr; }
+      .harrow { transform: rotate(90deg); justify-self: center; }
       .cover .title { font-size: 1.6em; }
       .cover .body { min-height: 14rem; }
       .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -109,17 +114,18 @@
   <div class="page-head">
     <h1>第5回 — 2026年12月9日（水）11:00〜12:00</h1>
     <p class="sub">神大家さんクラブのAI推進相談</p>
-    <p class="sub">この2週間のご報告 → <strong>いちばん決めたいこと：1月の一般公開での承認の方法</strong> → その他の決めたいこと → 次回までの ToDo。</p>
+    <p class="sub">この2週間のご報告 → <strong>いちばん決めたいこと：1月の一般公開での承認の方法</strong> → その他の決めたいこと → 次回までの ToDo（最後に付録：ほかに考えた案）。</p>
     <ul class="toc">
       <li><a href="#s1">1 表紙</a></li>
       <li><a href="#s3">3 利用状況</a></li>
       <li><a href="#s4">4 進展</a></li>
       <li><a href="#s6">6 持ち帰り事項</a></li>
       <li><a href="#s7">7 承認の方法</a></li>
-      <li><a href="#s9">9 3案の比較</a></li>
-      <li><a href="#s11">11 決めたいこと</a></li>
-      <li><a href="#s13">13 その他</a></li>
-      <li><a href="#s14">14 ToDo</a></li>
+      <li><a href="#s9">9 決めたいこと</a></li>
+      <li><a href="#s10">10 教えていただきたいこと</a></li>
+      <li><a href="#s11">11 その他</a></li>
+      <li><a href="#s12">12 ToDo</a></li>
+      <li><a href="#s13">13 付録：ほかに考えた案</a></li>
     </ul>
   </div>
 
@@ -134,21 +140,20 @@
       </div>
       <span class="no">1</span>
     </section>
-
     <!-- 2 本日の流れ -->
     <section class="slide" id="s2">
       <h3>本日の流れ（60分）</h3>
       <div class="body">
         <ol class="flow">
           <li><span class="min">10分</span><span class="txt">1. この2週間のご報告（利用状況・進展・持ち帰り事項）</span></li>
-          <li><span class="min">25分</span><span class="txt">2. <strong>本日いちばん決めたいこと</strong>：1月の一般公開での承認の方法</span></li>
+          <li><span class="min">25分</span><span class="txt">2. <strong>本日いちばん決めたいこと</strong>：1月の一般公開での承認の方法（第4回の方向＝事務局のリストで進めるための決めごと）</span></li>
           <li><span class="min">15分</span><span class="txt">3. その他の決めたいこと（改善履歴のお知らせ・Vimeo 退避・WeStudy のバックアップ）</span></li>
           <li><span class="min">10分</span><span class="txt">4. 次回までの ToDo の確認</span></li>
         </ol>
+        <p class="foot">ほかに考えた案（案B・案C）は、最後の付録にまとめています。</p>
       </div>
       <span class="no">2</span>
     </section>
-
     <!-- 3 利用状況 -->
     <section class="slide" id="s3">
       <h3>神大家AIナビの利用状況</h3>
@@ -172,7 +177,6 @@
       </div>
       <span class="no">3</span>
     </section>
-
     <!-- 4 前回からの進展① -->
     <section class="slide" id="s4">
       <h3>前回（11/25）からの進展①</h3>
@@ -187,7 +191,6 @@
       </div>
       <span class="no">4</span>
     </section>
-
     <!-- 5 前回からの進展② -->
     <section class="slide" id="s5">
       <h3>前回からの進展② 12/2〜の改修とバックアップの復旧</h3>
@@ -201,7 +204,6 @@
       </div>
       <span class="no">5</span>
     </section>
-
     <!-- 6 持ち帰り事項 -->
     <section class="slide" id="s6">
       <h3>持ち帰り事項の状況</h3>
@@ -223,12 +225,12 @@
       </div>
       <span class="no">6</span>
     </section>
-
     <!-- 7 承認：分かっていること -->
     <section class="slide" id="s7">
       <h3>本日いちばん決めたいこと：1月の一般公開での承認の方法</h3>
       <div class="body">
-        <h4>分かっていること（第4回・11/25 目黒さんのご回答より）</h4>
+        <p>第4回で方向はほぼ決まりました。本日は、その方向で1月に間に合わせるための細かい点を決めたいと思います。</p>
+        <h4>決まっていること（第4回・11/25 目黒さんのご回答より）</h4>
         <ul>
           <li>有料は月額のサブスク。支払いの確認と、承認リストの手入れは事務局が担える。</li>
           <li>判定は「決済済みの一覧」で行い、申込者を毎回目で確かめることはしない。</li>
@@ -240,98 +242,42 @@
       </div>
       <span class="no">7</span>
     </section>
-
-    <!-- 8 3案の流れ -->
+    <!-- 8 案Aの流れ -->
     <section class="slide" id="s8">
-      <h3>3つの案の流れ</h3>
+      <h3>承認の方法：事務局のリストを正にする</h3>
       <div class="body">
-        <div class="grid3">
-          <div class="plan">
-            <h4>案A　事務局のリストだけを正にする</h4>
-            <div class="step"><b>事務局</b>支払いを確かめ、共有シートに1行足す（状態「有効」）</div>
-            <div class="arrow">▼</div>
-            <div class="step"><b>AIナビ</b>毎朝シートを読み込む（急ぎはボタンで即時）</div>
-            <div class="arrow">▼</div>
-            <div class="step"><b>会員</b>会員番号＋メールを入力。合えばその場で使える</div>
-            <div class="arrow">▼</div>
-            <div class="step"><b>退会</b>状態を「停止」に。翌朝から使えない</div>
-          </div>
-          <div class="plan">
-            <h4>案B　申込フォームの一覧をそのまま読む</h4>
-            <div class="step"><b>会員</b>オレンジフォームで申し込む</div>
-            <div class="arrow">▼</div>
-            <div class="step"><b>事務局</b>支払いを確かめ、「支払い済み」の列に印を付ける</div>
-            <div class="arrow">▼</div>
-            <div class="step"><b>AIナビ</b>毎朝フォームの一覧を読み、印のある人を通す</div>
-            <div class="arrow">▼</div>
-            <div class="step"><b>退会</b>印を外す（退会の情報はフォームに無いため、別の手当てが要る）</div>
-          </div>
-          <div class="plan">
-            <h4>案C　招待メールから登録する</h4>
-            <div class="step"><b>事務局</b>支払いを確かめる</div>
-            <div class="arrow">▼</div>
-            <div class="step"><b>事務局</b>管理画面から1人ずつ招待メールを送る</div>
-            <div class="arrow">▼</div>
-            <div class="step"><b>会員</b>メールのリンクから登録して使う</div>
-            <div class="arrow">▼</div>
-            <div class="step"><b>退会</b>管理画面でその人を1人ずつ停止する</div>
-          </div>
+        <div class="hflow">
+          <div class="step"><b>① 事務局</b><br>支払いを確かめ、共有シートに1行足す（会員番号・氏名・都道府県・メール・状態「有効」）</div>
+          <div class="harrow">▶</div>
+          <div class="step"><b>② AIナビ</b><br>毎朝シートを読み込む（急ぎの時は管理画面の「今すぐ読み込む」ボタン）</div>
+          <div class="harrow">▶</div>
+          <div class="step"><b>③ 会員</b><br>登録画面で会員番号とメールを入力。両方合えば、承認待ちなしでその場で使える</div>
+          <div class="harrow">▶</div>
+          <div class="step"><b>④ 退会・未払い</b><br>状態を「停止」にする。翌朝からログインできなくなる</div>
         </div>
-      </div>
-      <span class="no">8</span>
-    </section>
-
-    <!-- 9 3案の比較 -->
-    <section class="slide" id="s9">
-      <h3>3つの案の比べ</h3>
-      <div class="body">
-        <div class="scroll">
-          <table class="t">
-            <thead><tr><th style="width:13%"></th><th class="rec" style="width:29%">案A　事務局のリスト</th><th style="width:29%">案B　申込フォームの一覧</th><th style="width:29%">案C　招待メール</th></tr></thead>
-            <tbody>
-              <tr><th>事務局の手間</th><td class="rec">1人ごとに1行足す・状態を変える</td><td>「支払い済み」の印を付けるだけ</td><td>1人ごとに招待メールを送る</td></tr>
-              <tr><th>会員が使えるまで</th><td class="rec">1行足した翌朝（ボタンで即時も可）</td><td>印を付けた翌朝</td><td>招待メールを受け取ってすぐ</td></tr>
-              <tr><th>退会の扱い</th><td class="rec">「停止」にすれば翌朝から止まる</td><td>フォームに退会の情報が無く、別の一覧か列が要る</td><td>管理画面で1人ずつ停止</td></tr>
-              <tr><th>表記ゆれへの強さ</th><td class="rec">強い（会員番号＋メールで照合。氏名は使わない）</td><td>ふつう（申込時の入力をそのまま使うので、打ち間違いが残る）</td><td>強い（リンクで本人が決まる）</td></tr>
-              <tr><th>作業の見込み</th><td class="rec">約8時間（第4回 ToDo「承認の作り直し」の範囲）</td><td>方針が決まれば見積もります</td><td>方針が決まれば見積もります</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="foot">案B・案Cの作業時間は、まだ見積もっていません。</p>
-      </div>
-      <span class="no">9</span>
-    </section>
-
-    <!-- 10 おすすめ -->
-    <section class="slide" id="s10">
-      <h3>松野のおすすめ：案A</h3>
-      <div class="body">
         <div class="grid2">
           <div class="box green">
             <h4>よい所</h4>
             <ul>
-              <li>照合に氏名を使わないので、表記の違いで外れない。</li>
-              <li>運営の手作業は「1行足す・状態を変える」だけ。</li>
-              <li>退会・未払いも同じシートの「停止」で済む。</li>
-              <li>第4回で決めた「Google ドライブのリスト」「2段階」に沿っている。</li>
+              <li>照合に氏名を使わないので、空白や全角・半角の違いで外れない。</li>
+              <li>事務局の手作業は「1行足す・状態を変える」だけ。</li>
+              <li>第4回で決めた「Google ドライブのリスト」「先に登録→本人がアカウント作成の2段階」のとおり。</li>
             </ul>
           </div>
           <div class="box pink">
             <h4>気になる所</h4>
             <ul>
-              <li>事務局が1行足すまで使えない（最大で翌朝まで。管理画面のボタンで即時にもできる）。</li>
-              <li>番号とメールが合わない人は「事務局へお問い合わせください」と出し、管理画面の保留一覧に残す（運営の方が見て判断）。</li>
+              <li>事務局が1行足すまでは使えない（最大で翌朝まで。ボタンで即時にもできる）。</li>
+              <li><strong>番号とメールが合わない人</strong>には「事務局へお問い合わせください」と出し、管理画面の<strong>保留一覧</strong>に残します。運営の方が見て、リストを直すか判断してください。</li>
             </ul>
           </div>
         </div>
-        <p class="foot">比べたうえで、事務局の皆さまの回しやすさを優先して決めていただければと思います。</p>
       </div>
-      <span class="no">10</span>
+      <span class="no">8</span>
     </section>
-
-    <!-- 11 決めたいこと5つ -->
-    <section class="slide" id="s11">
-      <h3>承認の方法で、本日決めたいこと（5つ）</h3>
+    <!-- 9 決めたいこと5つ -->
+    <section class="slide" id="s9">
+      <h3>この方法で、本日決めたいこと（5つ）</h3>
       <div class="body">
         <ol>
           <li><strong>リストの持ち主と置き場所</strong>：持ち主は事務局。共有ドライブのどこに置くか。</li>
@@ -341,12 +287,11 @@
           <li><strong>今のエグゼ会員の利用者（約20人）の移し方</strong>：リストに載せれば、そのまま使えるようにします。</li>
         </ol>
       </div>
-      <span class="no">11</span>
+      <span class="no">9</span>
     </section>
-
-    <!-- 12 未確認4つ -->
-    <section class="slide" id="s12">
-      <h3>承認の方法で、教えていただきたいこと（4つ）</h3>
+    <!-- 10 教えていただきたいこと4つ -->
+    <section class="slide" id="s10">
+      <h3>この方法で、教えていただきたいこと（4つ）</h3>
       <div class="body">
         <ol>
           <li>会員番号は、オレンジフォームの申込の時点で決まっていますか（入会と同時に番号が出ますか）。</li>
@@ -355,11 +300,10 @@
           <li>消し漏れへの備えとして、月1回、決済の件数とリストの「有効」の件数を管理画面に並べてお見せしましょうか。</li>
         </ol>
       </div>
-      <span class="no">12</span>
+      <span class="no">10</span>
     </section>
-
-    <!-- 13 その他 -->
-    <section class="slide" id="s13">
+    <!-- 11 その他 -->
+    <section class="slide" id="s11">
       <h3>その他の決めたいこと</h3>
       <div class="body">
         <div class="grid3">
@@ -381,11 +325,10 @@
           <div class="fill">（12/5 の個別相談の結果をここに入れます）</div>
         </div>
       </div>
-      <span class="no">13</span>
+      <span class="no">11</span>
     </section>
-
-    <!-- 14 ToDo -->
-    <section class="slide" id="s14">
+    <!-- 12 ToDo -->
+    <section class="slide" id="s12">
       <h3>次回までの ToDo</h3>
       <div class="body">
         <div class="scroll">
@@ -402,6 +345,56 @@
           </table>
         </div>
         <p class="foot">本日の決定を受けて記入します。</p>
+      </div>
+      <span class="no">12</span>
+    </section>
+    <!-- 13 付録：ほかに考えた案（流れ） -->
+    <section class="slide appx" id="s13">
+      <h3>付録：ほかに考えた案（案B・案Cの流れ）</h3>
+      <div class="body">
+        <div class="grid2">
+          <div class="plan">
+            <h4>案B　申込フォームの一覧をそのまま読む</h4>
+            <div class="step"><b>会員</b>オレンジフォームで申し込む</div>
+            <div class="arrow">▼</div>
+            <div class="step"><b>事務局</b>支払いを確かめ、「支払い済み」の列に印を付ける</div>
+            <div class="arrow">▼</div>
+            <div class="step"><b>AIナビ</b>毎朝フォームの一覧を読み、印のある人を通す</div>
+            <div class="arrow">▼</div>
+            <div class="step"><b>退会</b>印を外す（退会の情報はフォームに無いため、別の手当てが要る）</div>
+          </div>
+          <div class="plan">
+            <h4>案C　招待メールから登録する</h4>
+            <div class="step"><b>事務局</b>支払いを確かめる</div>
+            <div class="arrow">▼</div>
+            <div class="step"><b>事務局</b>管理画面から1人ずつ招待メールを送る</div>
+            <div class="arrow">▼</div>
+            <div class="step"><b>会員</b>メールのリンクから登録して使う</div>
+            <div class="arrow">▼</div>
+            <div class="step"><b>退会</b>管理画面でその人を1人ずつ停止する</div>
+          </div>
+        </div>
+        <p class="foot">本編の方法（事務局のリストを正にする）を「案A」として比べています。</p>
+      </div>
+      <span class="no">13</span>
+    </section>
+    <!-- 14 付録：比べ -->
+    <section class="slide appx" id="s14">
+      <h3>付録：ほかに考えた案（比べ）</h3>
+      <div class="body">
+        <div class="scroll">
+          <table class="t">
+            <thead><tr><th style="width:13%"></th><th class="rec" style="width:29%">案A　事務局のリスト</th><th style="width:29%">案B　申込フォームの一覧</th><th style="width:29%">案C　招待メール</th></tr></thead>
+            <tbody>
+              <tr><th>事務局の手間</th><td class="rec">1人ごとに1行足す・状態を変える</td><td>「支払い済み」の印を付けるだけ</td><td>1人ごとに招待メールを送る</td></tr>
+              <tr><th>会員が使えるまで</th><td class="rec">1行足した翌朝（ボタンで即時も可）</td><td>印を付けた翌朝</td><td>招待メールを受け取ってすぐ</td></tr>
+              <tr><th>退会の扱い</th><td class="rec">「停止」にすれば翌朝から止まる</td><td>フォームに退会の情報が無く、別の一覧か列が要る</td><td>管理画面で1人ずつ停止</td></tr>
+              <tr><th>表記ゆれへの強さ</th><td class="rec">強い（会員番号＋メールで照合。氏名は使わない）</td><td>ふつう（申込時の入力をそのまま使うので、打ち間違いが残る）</td><td>強い（リンクで本人が決まる）</td></tr>
+              <tr><th>作業の見込み</th><td class="rec">約8時間（第4回 ToDo「承認の作り直し」の範囲）</td><td>見積もっていません</td><td>見積もっていません</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="foot">案Aは本編の方法です。案B・案Cの作業時間は見積もっていません。</p>
       </div>
       <span class="no">14</span>
     </section>
