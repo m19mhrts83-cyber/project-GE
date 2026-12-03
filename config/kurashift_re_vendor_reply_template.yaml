@@ -2,6 +2,9 @@
 # 正本: grok_vendor_outreach_format.md の返信裁きと整合
 
 settings:
+  # 松野さんの返信がこの回数になった業者は OneDrive にやり取りフォルダ（V_業者名/5.やり取り.md）を作る
+  # scripts/jarvis_vendor_thread_folder.py（2026-12-04）。環境変数 JARVIS_VENDOR_THREAD_MIN_REPLIES でも上書き可
+  thread_folder_min_replies: 3
   from_name: 松野真治
   from_email: matsuno.estate@gmail.com
   signature: |
