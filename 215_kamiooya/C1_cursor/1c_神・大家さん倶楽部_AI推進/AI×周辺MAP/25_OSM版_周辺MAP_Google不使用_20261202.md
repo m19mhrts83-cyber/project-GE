@@ -96,3 +96,8 @@ curl -L -o ~/.cache/shuhen_osm/chubu-latest.osm.pbf https://download.geofabrik.d
 - 物件の位置は国土地理院の住所検索（地番の代表点）。建物の玄関とずれることがある
 - OSM に載っていない店は Nominatim でも見つからないことがある → spec に lat/lng を直接書く
 - ODbL の produced work の扱い（出典表記のみで足りるか）は専門家確認なし
+
+## 次の形（v2・2026-12-03）
+
+OpenStreetMap は文字なしの白地図だけに使い、場所は人が調べた「施設表」から pptx を組み立てる形を
+`26_周辺MAP_v2_白地図とpptx_20261203.md`（`scripts/shuhen_map_v2.py`）に作った。
