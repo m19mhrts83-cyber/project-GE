@@ -22,7 +22,13 @@
 spec.json の形:
   {"name": "物件A", "address": "...", "lat": null, "lng": null,
    "places": [{"name": "地下鉄「市役所」駅", "query": "市役所駅", "short": "市役所駅",
-               "lat": null, "lng": null, "show_min": true, "min_override": null}]}
+               "lat": null, "lng": null, "coord_source": null,
+               "walk_to": null, "show_min": true, "display_min": null}]}
+  - display_min: 地図に出す分数（本人が決めた値。数字だけなら「徒歩N分」）。空なら測った値を出す。
+    測った値は points.json と measured.md に「参考」として別に残る（表示の分数とは混ぜない）
+  - show_min: false なら名前だけ（分数を出さない）
+  - lat/lng + coord_source: OSM に無い施設を手で足す（OSM 本体は編集しない）。出典を必ず書く
+  - walk_to: {"lat", "lng", "ref"} 道のりを測る行き先（駅の出入口など）。ピンの位置は lat/lng のまま
 
 必要なもの: pip install osmium pillow python-pptx（無料）。データは
   curl -L -o ~/.cache/shuhen_osm/chubu-latest.osm.pbf https://download.geofabrik.de/asia/japan/chubu-latest.osm.pbf
@@ -406,7 +412,7 @@ def match_poi(area: Area, query: str, near: Tuple[float, float], kind: Optional[
 def resolve_place(area: Area, place: Dict[str, Any], near: Tuple[float, float]) -> Dict[str, Any]:
     row = dict(place)
     if row.get("lat") is not None and row.get("lng") is not None:
-        row.update({"ok": True, "source": row.get("source") or "指定"})
+        row.update({"ok": True, "source": row.get("coord_source") or row.get("source") or "手入力（出典未記入）"})
         return row
     kind = wanted_kind(row.get("name"), row.get("short"), row.get("category"))
     for q in [row.get("query"), row.get("short"), row.get("name")]:
@@ -873,7 +879,13 @@ class OsmContext:
         """row（lat/lng、あれば outline）に walk_m・walk_min・_route を入れる."""
         row["straight_m"] = int(round(haversine_m(self.near[0], self.near[1], row["lat"], row["lng"])))
         outline = row.get("outline")
-        targets = [tuple(t) for t in outline][:: max(1, len(outline) // 60)] if outline else [(row["lat"], row["lng"])]
+        to = row.get("walk_to") or {}
+        if to.get("lat") is not None and to.get("lng") is not None:
+            targets = [(float(to["lat"]), float(to["lng"]))]  # 駅の出入口など、道のりを測る行き先
+        elif outline:
+            targets = [tuple(t) for t in outline][:: max(1, len(outline) // 60)]
+        else:
+            targets = [(row["lat"], row["lng"])]
         best = None
         for tp in targets:
             nid, snap = self.graph.nearest(*tp)
@@ -943,7 +955,8 @@ def build_map(spec: Dict[str, Any], out_dir: Path, *, pbf: Optional[Path] = None
     out_dir.mkdir(parents=True, exist_ok=True)
     name = spec.get("name") or "物件"
     if spec.get("lat") is not None and spec.get("lng") is not None:
-        prop = {"lat": float(spec["lat"]), "lng": float(spec["lng"]), "source": "指定"}
+        prop = {"lat": float(spec["lat"]), "lng": float(spec["lng"]),
+                "source": spec.get("coord_source") or "手入力（出典未記入）"}
     else:
         prop = geocode_address(spec["address"])
         if not prop:
@@ -956,8 +969,7 @@ def build_map(spec: Dict[str, Any], out_dir: Path, *, pbf: Optional[Path] = None
         if row["ok"]:
             ctx.walk(row)
             row["label"] = row.get("short") or row.get("name")
-            mins = row.get("min_override") or (f"徒歩{row['walk_min']}分" if row.get("walk_min") else "")
-            row["sub"] = mins if row.get("show_min", True) else ""
+            row["sub"] = display_minutes(row)
         rows.append(row)
     out = render_layers(ctx, name, rows, out_dir)
     for r in rows:
@@ -966,14 +978,51 @@ def build_map(spec: Dict[str, Any], out_dir: Path, *, pbf: Optional[Path] = None
     result = {
         "property": {"name": name, "address": spec.get("address"), **prop, "snap_m": round(ctx.src_snap)},
         "places": rows,
-        "rule": "徒歩分数は OSM 道路網の最短の道のり ÷ 80m（1分未満切り上げ）。駅・施設は OSM の位置（入口とは限らない）",
+        "rule": "測った値は OSM 道路網の最短の道のり ÷ 80m（1分未満切り上げ）。行き先は walk_to（駅の出入口など）があればそこ、無ければ施設の位置。地図に出す分数は display_min（本人の決定）を優先",
         "data": {"source": "OpenStreetMap（Geofabrik 抽出）", "pbf": ctx.pbf.name,
                  "pbf_mtime": time.strftime("%Y-%m-%d", time.localtime(ctx.pbf.stat().st_mtime)),
                  "license": "ODbL 1.0", "credit": f"{CREDIT} / https://www.openstreetmap.org/copyright"},
         "files": out["files"],
     }
     (out_dir / "points.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out_dir / "measured.md").write_text(measured_report(result), encoding="utf-8")
     return result
+
+
+def display_minutes(row: Dict[str, Any]) -> str:
+    """地図に出す分数。本人が決めた display_min を優先し、無ければ測った値。show_min=false なら出さない."""
+    if row.get("show_min") is False:
+        return ""
+    shown = row.get("display_min", row.get("min_override"))
+    if shown not in (None, ""):
+        shown = str(shown).strip()
+        return f"徒歩{shown}分" if shown.isdigit() else shown
+    return f"徒歩{row['walk_min']}分" if row.get("walk_min") else ""
+
+
+def measured_report(result: Dict[str, Any]) -> str:
+    """測った値（参考）と地図に出す分数を並べた表。地図には出さない."""
+    p = result["property"]
+    lines = [
+        "# 周辺MAP 測った値（参考）",
+        "",
+        f"- 物件の位置: {p['lat']:.6f}, {p['lng']:.6f}（{p.get('source', '')}）",
+        f"- {result['rule']}",
+        f"- データ: {result['data']['source']} {result['data']['pbf']}（{result['data']['pbf_mtime']}）",
+        "",
+        "| # | 施設 | 地図に出す | 測った道のり | 測った分数 | 位置の出典 | 道のりの行き先 |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for r in result["places"]:
+        if not r.get("ok"):
+            lines.append(f"| {r['num']} | {r.get('name')} | （載せない） | － | － | 位置が見つからない | － |")
+            continue
+        to = r.get("walk_to") or {}
+        lines.append(
+            f"| {r['num']} | {r.get('name')} | {r.get('sub') or '名前だけ'} | {r.get('walk_m')}m | "
+            f"{('徒歩' + str(r['walk_min']) + '分') if r.get('walk_min') else '－'} | "
+            f"{r.get('source', '')} {r.get('matched', '')} | {to.get('ref') or 'ピンの位置'} |")
+    return "\n".join(lines) + "\n"
 
 
 def main(argv: Optional[List[str]] = None) -> int:

@@ -60,16 +60,39 @@ curl -L -o ~/.cache/shuhen_osm/chubu-latest.osm.pbf https://download.geofabrik.d
 周辺MAP 単独Web（`shuhen_auto_server.py`）と `jarvis_shuhen_map_gen.py` も同じ仕組みに切り替え済み。
 ジョブフォルダの `osm/` に map.svg・map.pptx が出る。Gemini で施設を選ぶ所は従来どおり。
 
-## まだ Google が残っている所（今回は触っていない）
+## 会員向けブラウザ版（GitHub Pages）— 2026-12-03 追加
 
-- GitHub Pages の `shuhen-map.html/js`・`shuhen-auto.html/js`（会員向けのブラウザ版。Maps JavaScript API・Places・Directions）
-- `shuhen-osm.html/js`（ブラウザ版の OSM 叩き台）は、編集画面で公式タイルを表示し、書き出し時にもタイルを取得している。書き出し部分は公式タイルのポリシーに照らすと要見直し
+`shuhen-osm.html`（叩き台）・`shuhen-map.html`（番号ピン）・`shuhen-auto.html`（単独Web）も Google をやめた。共通部品は `shuhen-osm-core.js`。
+
+| 工程 | 使うもの | 理由 |
+|---|---|---|
+| 地図の土台 | **OpenFreeMap**（OSM のベクトル地図）を MapLibre GL で表示。文字・アイコンの層を全部外す | 商用可・キー不要・表示数の上限なし（https://openfreemap.org/ 、利用規約 https://openfreemap.org/tos/ ）。見ている画面をそのまま画像にするだけで、タイルを先回りして集めない |
+| 住所 → 位置 | 国土地理院の住所検索 → Nominatim | 1秒1件・同じ問い合わせは保存して再利用 |
+| 施設 → 位置 | Nominatim（物件のまわりに限定） | 同上 |
+| 徒歩の道のり | FOSSGIS の経路計算（routing.openstreetmap.de） | 1秒1件・地図1枚で数件の少量利用 |
+| 出典 | 地図の右下に「© OpenStreetMap contributors」、紙面に「地図表示 OpenFreeMap © OpenMapTiles」も | OpenFreeMap は印刷物に出典を求めている |
+
+- 公式タイル（tile.openstreetmap.org）と Overpass 本家は使わない（旧 `shuhen-osm` の書き出しはタイルを集めていたので廃止）。
+- Pages の配信ワークフローから Google Maps キーの埋め込みをやめた。GitHub の Secret `GOOGLE_MAPS_BROWSER_KEY` は消していない（消すかは松野さん判断）。
+- 地図画像に文字を焼き込まない。施設名・分数は紙面の一覧（HTML の文字）と「文字編集用SVG」（`<text>` の層）で直す。
+
+## 分数を手で決める・施設を手で足す（2026-12-03）
+
+- **表示する分数**: Python 版は spec の `display_min`（数字だけなら「徒歩N分」）。ブラウザ版は一覧の「表示する分数」欄。空なら測った値。
+  測った値は `measured.md`（Python）・一覧の「測った値」（ブラウザ）に参考として別に出し、表示の分数と混ぜない。
+- **名前だけ**: `show_min: false`／一覧の「名前だけ」。
+- **OSM に無い施設**: spec に `lat`・`lng`・`coord_source`（出典）を書く／ブラウザ版は一覧の「位置」に「緯度,経度」。OSM 本体は編集しない。
+- **駅の出入口まで測る**: spec の `walk_to`（`lat`・`lng`・`ref`=OSM の要素 ID）。ピンは駅の位置のまま、道のりだけ出入口まで。
+
+## まだ残っているもの
+
 - 旧スクリプト `jarvis_shuhen_static_clean.py`・`jarvis_shuhen_capture_clean.py`・`shuhen_honda_style_trial.py`（記録用。冒頭に「旧・Google版」と表示）
+- キー管理スクリプト（`jarvis_maps_key_*`・`jarvis_gcp_maps_api_key_create.py`）と Secret
 - Prompt Share／Raimo の各プロンプト本文（「Googleマップ検索クエリ」の言い回し）
 
 ## 未確認点
 
-- 駅の分数は OSM の駅の点（ホーム中央付近）までの道のり。公正競争規約どおり「駅の出入口まで」にするには出入口の点を指定する（spec の lat/lng）
+- 駅の分数は、`walk_to` を書かないと OSM の駅の点（ホーム中央付近）までの道のり。出入口まで測る時は `walk_to` に出入口の点を書く
 - 物件の位置は国土地理院の住所検索（地番の代表点）。建物の玄関とずれることがある
 - OSM に載っていない店は Nominatim でも見つからないことがある → spec に lat/lng を直接書く
 - ODbL の produced work の扱い（出典表記のみで足りるか）は専門家確認なし

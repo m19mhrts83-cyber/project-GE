@@ -1,19 +1,10 @@
-// 周辺MAP 叩き台（OpenStreetMap版・試作）
+// 周辺MAP 叩き台（OpenStreetMap版）
 // 構成案B: AI（ネタ出し・実在確認）は会員のチャット、ここは「表 → 地図・番号ピン・一覧・徒歩分 → A4」だけを担う。
-// サーバ不要。外部に出るのは地図タイル・住所検索・経路計算（白地図を選んだときは Overpass も）だけで、本展開時は CONFIG を商用プランへ差し替える。
-
+// 2026-12-03: 地図の土台を OpenFreeMap（OSM のベクトルデータ・商用可・キー不要）の文字なし表示に変更。
+// 公式タイル（tile.openstreetmap.org）と Overpass 本家は使わない。共通部品は shuhen-osm-core.js。
 const CONFIG = {
-    // 試験公開（30〜50人）までは OSM 財団の無料配信。本展開時は商用プラン（Stadia Maps / MapTiler 等）の URL＋ドメイン制限キーへ。
-    tileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    // 白地図（道路・線路・川・公園の形だけで文字なし）は、OSM の生データを Overpass で取ってこのページで描く。文字のないタイルはキーが要るため
-    overpassUrl: 'https://overpass-api.de/api/interpreter',
-    geocodeUrl: 'https://nominatim.openstreetmap.org/search',
-    walkRouteUrl: 'https://routing.openstreetmap.de/routed-foot/route/v1/driving/',
-    carRouteUrl: 'https://routing.openstreetmap.de/routed-car/route/v1/driving/',
-    geocodeIntervalMs: 1100, // Nominatim 利用規約: 1秒1件まで
     walkMaxMinutes: 25, // これより遠い徒歩の施設は別の場所に当たったとみなす
-    metersPerMinute: 80, // 不動産公取規約: 80m＝1分（端数切り上げ）
-    credit: '地図データ © OpenStreetMap contributors（https://www.openstreetmap.org/copyright）',
+    credit: ShuhenOsm.CORE.creditLong,
 };
 
 const SAMPLE = {
@@ -37,12 +28,13 @@ const SAMPLE = {
 };
 
 let editMap = null;
-let markerLayer = null;
+let markers = [];
 let property = null; // {name, lat, lng}
 let propertyAddr = '';
 let rows = []; // {no, kind:'walk'|'car', name, type, hint, note, lat, lng, approx, minutes, minutesApprox, route}
 let bubbles = [];
 let sheetDataUrl = null;
+let lastSnap = null;
 
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -93,18 +85,7 @@ function parseTable(text) {
 
 // ---------- 住所・施設の位置 ----------
 
-let lastGeocodeAt = 0;
-async function nominatim(q, box) {
-    const wait = lastGeocodeAt + CONFIG.geocodeIntervalMs - Date.now();
-    if (wait > 0) await sleep(wait);
-    lastGeocodeAt = Date.now();
-    const p = new URLSearchParams({ q, format: 'jsonv2', limit: '1', countrycodes: 'jp', 'accept-language': 'ja' });
-    if (box) { p.set('viewbox', box.join(',')); p.set('bounded', '1'); }
-    const res = await fetch(`${CONFIG.geocodeUrl}?${p}`);
-    if (!res.ok) throw new Error(`住所検索に失敗しました（${res.status}）`);
-    const data = await res.json();
-    return data[0] ? { lat: Number(data[0].lat), lng: Number(data[0].lon), label: data[0].display_name } : null;
-}
+const nominatim = (q, box) => ShuhenOsm.nominatim(q, box);
 
 // OSMは「杉栄町二丁目」のように漢数字で持っていることが多い
 const KANJI_NUM = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
@@ -129,13 +110,9 @@ function addressVariants(addr) {
     return [...new Set(v.flatMap(x => [x, chomeToKanji(x)]))];
 }
 
-function boxAround(lat, lng, km) {
-    const dLat = km / 111;
-    const dLng = km / (111 * Math.cos(lat * Math.PI / 180));
-    return [lng - dLng, lat + dLat, lng + dLng, lat - dLat];
-}
-
 async function locateProperty(addr) {
+    const gsi = await ShuhenOsm.gsiAddress(addr); // 国土地理院（地番まで当たりやすい）
+    if (gsi) return { ...gsi, approx: false };
     for (const q of addressVariants(addr)) {
         const hit = await nominatim(q);
         if (hit) return { ...hit, approx: q !== addressVariants(addr)[0] };
@@ -170,7 +147,7 @@ function hintVariants(hint) {
 
 async function locateFacility(row) {
     const km = row.kind === 'car' ? 15 : 2.5;
-    const box = boxAround(property.lat, property.lng, km);
+    const box = ShuhenOsm.boxAround(property.lat, property.lng, km);
     const name = stripLine(row.name);
     const plain = name.split(/\s*[&＆・／/(（【]/)[0].trim();
     const tries = [[name, box], [`${name} ${row.hint}`, box], [name.replace(/\s+/g, ''), box]];
@@ -191,35 +168,19 @@ async function locateFacility(row) {
 
 // ---------- 徒歩分・車の分 ----------
 
-function haversine(a, b) {
-    const R = 6371000, toR = d => d * Math.PI / 180;
-    const dLat = toR(b.lat - a.lat), dLng = toR(b.lng - a.lng);
-    const h = Math.sin(dLat / 2) ** 2 + Math.cos(toR(a.lat)) * Math.cos(toR(b.lat)) * Math.sin(dLng / 2) ** 2;
-    return 2 * R * Math.asin(Math.sqrt(h));
-}
+const haversine = ShuhenOsm.haversine;
 
 async function measure(row) {
-    const base = row.kind === 'car' ? CONFIG.carRouteUrl : CONFIG.walkRouteUrl;
-    try {
-        const res = await fetch(`${base}${property.lng},${property.lat};${row.lng},${row.lat}?overview=full&geometries=geojson`);
-        if (!res.ok) throw new Error(String(res.status));
-        const data = await res.json();
-        const r = data.routes && data.routes[0];
-        if (!r) throw new Error('no route');
-        row.route = r.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-        row.meters = r.distance;
-        row.minutes = row.kind === 'car' ? Math.max(1, Math.ceil(r.duration / 60)) : Math.ceil(r.distance / CONFIG.metersPerMinute);
-        row.minutesApprox = false;
-    } catch (e) {
-        // 経路が取れないときは直線距離×1.25で概算し、紙面で「概算」と分かるようにする
-        const m = haversine(property, row) * 1.25;
-        row.route = null;
-        row.meters = m;
-        row.minutes = row.kind === 'car' ? Math.max(1, Math.ceil(m / 400)) : Math.ceil(m / CONFIG.metersPerMinute);
-        row.minutesApprox = true;
-    }
+    const r = await ShuhenOsm.route(property, row, row.kind);
+    row.route = r.path ? r.path.map(p => [p.lat, p.lng]) : null;
+    row.meters = r.meters;
+    row.minutes = r.minutes;
+    row.minutesApprox = r.approx;
     markTooFar(row);
 }
+
+// 紙面に出す分数: 「表示する分数」の欄（本人が決めた値）を優先、空なら測った値。分数なしにもできる
+const minuteText = r => ShuhenOsm.displayMinutes(r);
 
 // 目印からの推定などで同じ地点に複数のピンが落ちたら、まわりに円く並べ直す（約30m）
 function spreadDuplicates() {
@@ -260,44 +221,42 @@ function markTooFar(r) {
 
 // ---------- 編集用地図 ----------
 
-function pinIcon(label, color) {
-    return L.divIcon({
-        className: '',
-        html: `<div style="width:26px;height:26px;border-radius:50%;background:${color};color:#fff;font:700 12px sans-serif;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)">${label}</div>`,
-        iconSize: [26, 26],
-        iconAnchor: [13, 13],
-    });
-}
-
-function drawEditMap() {
+async function drawEditMap() {
     $('editPanel').hidden = false;
     if (!editMap) {
-        editMap = L.map('editMap', { zoomSnap: 1 });
-        L.tileLayer(CONFIG.tileUrl, { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(editMap);
-        markerLayer = L.layerGroup().addTo(editMap);
+        editMap = await ShuhenOsm.createMap('editMap', { center: property, zoom: 15 });
     }
-    markerLayer.clearLayers();
-    L.marker([property.lat, property.lng], { icon: pinIcon('★', '#c8553d'), draggable: true })
-        .on('dragend', async e => { Object.assign(property, e.target.getLatLng()); await remeasureAll(); })
-        .bindTooltip(property.name).addTo(markerLayer);
+    markers.forEach(m => m.remove());
+    markers = [];
+    const add = (lat, lng, el, onDrag, title) => {
+        el.title = title;
+        const m = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([lng, lat]).addTo(editMap);
+        m.on('dragend', () => { const ll = m.getLngLat(); onDrag({ lat: ll.lat, lng: ll.lng }); });
+        markers.push(m);
+    };
+    add(property.lat, property.lng, ShuhenOsm.pinElement('★', '#c8553d', 30), async ll => { Object.assign(property, ll); await remeasureAll(); }, property.name);
     for (const r of rows) {
         if (r.lat == null) continue;
-        L.marker([r.lat, r.lng], { icon: pinIcon(r.excluded ? '×' : r.tooFar ? '?' : r.no, r.excluded || r.tooFar ? '#999' : r.kind === 'car' ? '#7a6a3a' : '#2f6f8f'), draggable: true })
-            .on('dragend', async e => { Object.assign(r, e.target.getLatLng()); r.approx = false; await measure(r); renumber(); drawEditMap(); drawRowTable(); })
-            .bindTooltip(r.excluded ? `${r.name}（載せない）` : r.tooFar ? `${r.name}（遠すぎるため紙面から外しています。正しい場所へドラッグしてください）` : `${r.no}. ${r.name}`).addTo(markerLayer);
+        add(r.lat, r.lng, ShuhenOsm.pinElement(r.excluded ? '×' : r.tooFar ? '?' : String(r.no), r.excluded || r.tooFar ? '#999' : r.kind === 'car' ? '#7a6a3a' : '#2f6f8f', 26),
+            async ll => { Object.assign(r, ll); r.approx = false; r.coordSource = '地図で手直し'; await measure(r); renumber(); await drawEditMap(); drawRowTable(); },
+            r.excluded ? `${r.name}（載せない）` : r.tooFar ? `${r.name}（遠すぎるため紙面から外しています。正しい場所へドラッグしてください）` : `${r.no}. ${r.name}`);
     }
-    const walk = rows.filter(r => r.kind === 'walk' && r.lat != null && !r.tooFar);
-    const dists = walk.map(r => haversine(property, r)).sort((a, b) => a - b);
-    const limit = Math.max(700, (dists[Math.floor(dists.length / 2)] || 0) * 2.2);
-    const walkPts = walk.filter(r => haversine(property, r) <= limit).map(r => [r.lat, r.lng]);
-    editMap.fitBounds(L.latLngBounds([[property.lat, property.lng], ...walkPts]).pad(0.12));
+    const station = rows.filter(r => r.kind === 'walk' && /駅/.test(r.type + r.name) && r.route && onSheet(r)).sort((a, b) => a.minutes - b.minutes)[0];
+    ShuhenOsm.setRouteLine(editMap, 'stationRoute', station ? station.route.map(([lat, lng]) => ({ lat, lng })) : null);
+    if (!drawEditMap.fitted) {
+        const walk = rows.filter(r => r.kind === 'walk' && r.lat != null && !r.tooFar);
+        const dists = walk.map(r => haversine(property, r)).sort((a, b) => a - b);
+        const limit = Math.max(700, (dists[Math.floor(dists.length / 2)] || 0) * 2.2);
+        ShuhenOsm.fitTo(editMap, [property, ...walk.filter(r => haversine(property, r) <= limit)], 50);
+        drawEditMap.fitted = true;
+    }
 }
 
 async function remeasureAll() {
     setStatus('徒歩分を計算し直しています…');
     for (const r of rows) if (r.lat != null) await measure(r);
     renumber();
-    drawEditMap();
+    await drawEditMap();
     drawRowTable();
     setStatus('計算し直しました。');
 }
@@ -305,23 +264,47 @@ async function remeasureAll() {
 function drawRowTable() {
     const btn = (r, i) => r.lat == null || r.tooFar ? '' : `<button type="button" class="toggleRow${r.excluded ? ' secondary' : ''}" data-i="${i}">${r.excluded ? '載せる' : '載せない'}</button>`;
     const where = r => {
-        if (r.lat == null) return '<span class="warn">見つからず（紙面に載りません。そのままで大丈夫です）</span>';
+        if (r.lat == null) return '<span class="warn">見つからず。右の「位置」に緯度,経度を入れると載せられます</span>';
         if (r.excluded) return '<span class="warn">載せない（紙面から外しています）</span>';
-        return (r.kind === 'car' ? '車' : '徒歩') + `約${r.minutes}分`
+        return `測った値: ${r.kind === 'car' ? '車' : '徒歩'}${r.minutesApprox ? '約' : ''}${r.minutes}分（${Math.round(r.meters)}m）`
             + (r.tooFar ? '<span class="warn">（遠すぎます。別の場所に当たった可能性が高いので紙面から外しています。地図で灰色の？を正しい場所へドラッグしてください）</span>' : '')
             + (r.minutesApprox ? '<span class="warn">（概算）</span>' : '')
-            + (r.approx ? '<span class="warn">（店名が地図データになく、目印から推定。だいたいの場所に出ています。違っていたら「載せない」でよい）</span>' : '');
+            + (r.approx ? '<span class="warn">（店名が地図データになく、目印から推定。だいたいの場所に出ています。違っていたら「載せない」でよい）</span>' : '')
+            + (r.coordSource ? `<br><small>位置: ${esc(r.coordSource)}</small>` : '');
     };
-    const tr = rows.map((r, i) => `<tr${r.excluded ? ' style="opacity:.55"' : ''}><td>${r.no}</td><td>${esc(r.name)}${r.unchecked ? '<br><span class="warn">AIが実在を確かめきれていません</span>' : ''}</td><td>${esc(r.type)}</td><td>${where(r)}</td><td>${btn(r, i)}</td><td>${esc(r.note)}</td></tr>`).join('');
-    $('rowTable').innerHTML = `<tr><th>#</th><th>施設名</th><th>種類</th><th>所要</th><th>紙面</th><th>吹き出し</th></tr>${tr}`;
+    const shown = (r, i) => `<input type="text" class="dispMin" data-i="${i}" value="${esc(r.displayMinutes ?? '')}" placeholder="空＝測った値" style="width:7em">`
+        + `<label style="display:inline;font-weight:400;font-size:12px"><input type="checkbox" class="noMin" data-i="${i}"${r.showMinutes === false ? ' checked' : ''}> 名前だけ</label>`;
+    const pos = (r, i) => `<input type="text" class="manualPos" data-i="${i}" placeholder="35.05,136.96" value="${r.lat != null ? `${r.lat.toFixed(6)},${r.lng.toFixed(6)}` : ''}" style="width:12em">`;
+    const tr = rows.map((r, i) => `<tr${r.excluded ? ' style="opacity:.55"' : ''}><td>${r.no}</td><td>${esc(r.name)}${r.unchecked ? '<br><span class="warn">AIが実在を確かめきれていません</span>' : ''}</td><td>${esc(r.type)}</td><td>${where(r)}</td><td>${shown(r, i)}</td><td>${pos(r, i)}</td><td>${btn(r, i)}</td><td>${esc(r.note)}</td></tr>`).join('');
+    $('rowTable').innerHTML = `<tr><th>#</th><th>施設名</th><th>種類</th><th>所要</th><th>表示する分数</th><th>位置（緯度,経度）</th><th>紙面</th><th>吹き出し</th></tr>${tr}`;
     for (const b of $('rowTable').querySelectorAll('button.toggleRow')) b.addEventListener('click', () => toggleRow(rows[Number(b.dataset.i)]));
+    for (const el of $('rowTable').querySelectorAll('input.dispMin')) el.addEventListener('change', () => { rows[Number(el.dataset.i)].displayMinutes = el.value.trim(); refreshSheet(); });
+    for (const el of $('rowTable').querySelectorAll('input.noMin')) el.addEventListener('change', () => { rows[Number(el.dataset.i)].showMinutes = !el.checked; refreshSheet(); });
+    for (const el of $('rowTable').querySelectorAll('input.manualPos')) el.addEventListener('change', () => setManualPos(rows[Number(el.dataset.i)], el.value));
+}
+
+// 地図データに無い施設は、緯度,経度を手で入れて載せる（OSM 本体は編集しない）
+async function setManualPos(r, text) {
+    const m = String(text).match(/(-?\d+(?:\.\d+)?)\s*[,、\s]\s*(-?\d+(?:\.\d+)?)/);
+    if (!m) { setStatus('位置は「35.0538,136.9589」のように 緯度,経度 で入れてください。'); return; }
+    r.lat = Number(m[1]); r.lng = Number(m[2]); r.approx = false; r.coordSource = '手入力';
+    await measure(r);
+    renumber();
+    drawEditMap.fitted = false; // 手で足した施設も入るように範囲を合わせ直す
+    await drawEditMap();
+    drawRowTable();
+    setStatus(`${r.name} の位置を手で入れました。`);
+}
+
+async function refreshSheet() {
+    if (!$('sheetHost').hidden) await buildSheet();
 }
 
 // 貼った表を書き換えずに、施設を紙面から外す／戻す（番号を詰め直し、A4 ができていれば作り直す）
 async function toggleRow(r) {
     r.excluded = !r.excluded;
     renumber();
-    drawEditMap();
+    await drawEditMap();
     drawRowTable();
     setStatus(`${r.name} を${r.excluded ? '紙面から外しました' : '紙面に戻しました'}。`);
     if (!$('sheetHost').hidden) await buildSheet();
@@ -352,7 +335,8 @@ async function run() {
         }
         spreadDuplicates();
         renumber();
-        drawEditMap();
+        drawEditMap.fitted = false;
+        await drawEditMap();
         drawRowTable();
         const miss = rows.filter(r => r.lat == null).length;
         const far = rows.filter(r => r.tooFar).length;
@@ -367,102 +351,15 @@ async function run() {
 
 // ---------- A4 叩き台（地図は実タイルを合成した画像） ----------
 
-function loadImage(src) {
-    return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => resolve(img);
-        img.onerror = reject;
-        img.src = src;
-    });
-}
-
-function isWhiteMap() {
-    return $('mapStyle').value === 'white';
-}
-
-// 白地図: 表示範囲の道路・線路・川・公園を OSM から取り、線と面だけで描く（地名・店名は描かない）
-async function drawWhiteMap(ctx, W, H, xy, u) {
-    const b = editMap.getBounds();
-    const bbox = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(v => v.toFixed(6)).join(',');
-    const q = `[out:json][timeout:25];(
-way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|service)(_link)?$"](${bbox});
-way["railway"~"^(rail|subway|light_rail|narrow_gauge)$"](${bbox});
-way["waterway"~"^(river|canal|stream)$"](${bbox});
-way["natural"="water"](${bbox});
-way["leisure"="park"](${bbox});
-);out geom;`;
-    let res;
-    for (let i = 0; i < 3; i++) { // Overpass は混んでいると 429/504 を返すので少し待って取り直す
-        res = await fetch(CONFIG.overpassUrl, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }).catch(() => null);
-        if (res && res.ok) break;
-        setStatus(`白地図のデータを取り直しています…（${i + 1}回目）`);
-        await new Promise(ok => setTimeout(ok, 4000 * (i + 1)));
-    }
-    if (!res || !res.ok) throw new Error('白地図のデータを取得できませんでした（' + (res ? res.status : '通信エラー') + '）。少し待ってもう一度押してください');
-    const ways = (await res.json()).elements.filter(e => e.geometry && e.geometry.length > 1);
-    const path = (w, close) => {
-        ctx.beginPath();
-        w.geometry.forEach((g, i) => { const [x, y] = xy(g.lat, g.lon); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-        if (close) ctx.closePath();
-    };
-    ctx.fillStyle = '#f6f4ef'; ctx.fillRect(0, 0, W, H);
-    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    for (const w of ways) {
-        const t = w.tags || {};
-        if (t.leisure === 'park') { path(w, true); ctx.fillStyle = '#e3eedb'; ctx.fill(); }
-        else if (t.natural === 'water') { path(w, true); ctx.fillStyle = '#d6e6f2'; ctx.fill(); }
-    }
-    for (const w of ways.filter(w => (w.tags || {}).waterway)) {
-        path(w); ctx.strokeStyle = '#d6e6f2'; ctx.lineWidth = (w.tags.waterway === 'stream' ? 3 : 8) * u; ctx.stroke();
-    }
-    const roadWidth = { motorway: 10, trunk: 10, primary: 9, secondary: 8, tertiary: 6.5, unclassified: 4.5, residential: 4.5, living_street: 4, pedestrian: 3.5, service: 2.5 };
-    const roads = ways.filter(w => (w.tags || {}).highway).map(w => ({ w, width: roadWidth[w.tags.highway.replace('_link', '')] || 3 })).sort((a, c) => a.width - c.width);
-    for (const pass of [0, 1]) { // 縁取り → 白い道
-        for (const { w, width } of roads) {
-            path(w);
-            ctx.strokeStyle = pass ? '#ffffff' : '#d9d4ca';
-            ctx.lineWidth = (pass ? width : width + 1.6) * u;
-            ctx.stroke();
-        }
-    }
-    for (const w of ways.filter(w => (w.tags || {}).railway)) {
-        const under = w.tags.railway === 'subway' || w.tags.tunnel === 'yes' || Number(w.tags.layer) < 0;
-        path(w);
-        ctx.strokeStyle = under ? '#b9b4ab' : '#8d8a84'; ctx.lineWidth = (under ? 2.2 : 3) * u;
-        ctx.setLineDash(under ? [6 * u, 5 * u] : []); ctx.stroke(); ctx.setLineDash([]);
-    }
-}
-
-async function drawTiles(ctx, W, H, origin, zoom) {
-    const t0x = Math.floor(origin.x / 256), t0y = Math.floor(origin.y / 256);
-    const t1x = Math.floor((origin.x + W) / 256), t1y = Math.floor((origin.y + H) / 256);
-    const jobs = [];
-    for (let tx = t0x; tx <= t1x; tx++) {
-        for (let ty = t0y; ty <= t1y; ty++) {
-            const url = CONFIG.tileUrl.replace('{z}', zoom).replace('{x}', tx).replace('{y}', ty);
-            jobs.push(loadImage(url).then(img => ctx.drawImage(img, tx * 256 - origin.x, ty * 256 - origin.y)).catch(() => {}));
-        }
-    }
-    await Promise.all(jobs);
-    // 紙面向けに少し淡く
-    ctx.fillStyle = 'rgba(251,248,242,0.28)'; ctx.fillRect(0, 0, W, H);
-}
-
+// 地図の土台は、編集用地図の今の表示（OpenFreeMap・文字なし）をそのまま画像にする。出典は右下に入る
 async function renderMapImage() {
-    const size = editMap.getSize();
-    const zoom = editMap.getZoom() + 1; // 2倍解像度
-    const scale = 2;
-    const W = size.x * scale, H = size.y * scale;
-    const origin = editMap.project(editMap.getBounds().getNorthWest(), zoom).round();
-    const canvas = document.createElement('canvas');
-    canvas.width = W; canvas.height = H;
+    const snap = await ShuhenOsm.snapshotBase(editMap);
+    const canvas = snap.canvas;
+    const W = canvas.width, H = canvas.height;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#f2efe9'; ctx.fillRect(0, 0, W, H);
     const u = W / 760; // 紙面での見た目をそろえる基準
-    const xy = (lat, lng) => { const p = editMap.project([lat, lng], zoom); return [p.x - origin.x, p.y - origin.y]; };
-    if (isWhiteMap()) await drawWhiteMap(ctx, W, H, xy, u);
-    else await drawTiles(ctx, W, H, origin, zoom);
+    const xy = (lat, lng) => snap.project(lat, lng);
+    lastSnap = snap;
 
     // 最寄り駅（徒歩・種類に「駅」）→物件の動線
     const station = rows.filter(r => r.kind === 'walk' && /駅/.test(r.type + r.name) && r.route && onSheet(r)).sort((a, b) => a.minutes - b.minutes)[0];
@@ -483,10 +380,8 @@ async function renderMapImage() {
     };
     const [px, py] = xy(property.lat, property.lng);
     dot(px, py, 17 * u, '#c8553d', '★', `700 ${17 * u}px sans-serif`);
-    ctx.font = `700 ${14 * u}px sans-serif`;
-    const tw = ctx.measureText(property.name).width;
-    ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.fillRect(px - tw / 2 - 6 * u, py + 21 * u, tw + 12 * u, 22 * u);
-    ctx.fillStyle = '#c8553d'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(property.name, px, py + 32 * u);
+    // 地図画像に文字（物件名・施設名・分数）は焼き込まない。名前は紙面の見出し・一覧と「文字編集用SVG」の文字の層
+    const tw = 0;
     // 施設ピンは物件ラベルより手前に描く。近すぎるピンは描く位置だけ押し離す
     const R = 13 * u;
     const pins = [];
@@ -520,23 +415,12 @@ async function renderMapImage() {
         }
         if (!moved) break;
     }
-    // 白地図は地名が無いので、駅だけ名前を添える
-    if (isWhiteMap()) {
-        ctx.font = `700 ${12 * u}px sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        for (const { r, x, y } of pins.filter(p => /駅/.test(p.r.type + p.r.name))) {
-            const label = (r.name.match(/[^\s]+駅/) || [r.name])[0];
-            const lw = ctx.measureText(label).width;
-            const lx = x + R + 4 * u + lw > W ? x - R - 4 * u - lw : x + R + 4 * u;
-            ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillRect(lx - 3 * u, y - 9 * u, lw + 6 * u, 18 * u);
-            ctx.fillStyle = '#4a4a4a'; ctx.fillText(label, lx, y + 1);
-        }
-    }
     for (const { r, x, y } of pins) dot(x, y, R, r.kind === 'car' ? '#7a6a3a' : '#2f6f8f', String(r.no), `700 ${14 * u}px sans-serif`);
     return canvas.toDataURL('image/png');
 }
 
 function sheetHtml(imgSrc) {
-    const li = r => `<li class="${r.kind}"><span class="no">${r.no}</span><span class="name">${esc(r.name)}</span><span class="min">${r.kind === 'car' ? '車' : '徒歩'}${r.minutesApprox ? '約' : ''}${r.minutes}分${r.offMap ? '（地図外）' : ''}</span>${r.note ? `<span class="note">${esc(r.note)}</span>` : ''}</li>`;
+    const li = r => `<li class="${r.kind}"><span class="no">${r.no}</span><span class="name">${esc(r.name)}</span><span class="min">${esc(minuteText(r))}${r.offMap ? '（地図外）' : ''}</span>${r.note ? `<span class="note">${esc(r.note)}</span>` : ''}</li>`;
     const walk = rows.filter(r => r.kind === 'walk' && onSheet(r));
     const car = rows.filter(r => r.kind === 'car' && onSheet(r));
     const approx = rows.some(r => r.minutesApprox && onSheet(r));
@@ -550,7 +434,7 @@ ${$('areaCopy').value.trim() ? `<p class="area">${esc($('areaCopy').value.trim()
 ${car.length ? `<div><h3>車で行ける</h3><ol>${car.map(li).join('')}</ol></div>` : ''}
 </div>
 ${bubbles.length ? `<div class="bubbles">${bubbles.slice(0, 2).map(b => `<div class="bubble">${esc(b)}</div>`).join('')}</div>` : ''}
-<p class="credit">徒歩分は道のりの距離から80m＝1分で計算（端数切り上げ）。${approx ? '一部は直線距離からの概算です。' : ''}掲載情報は作成時点のものです。<br>${esc(CONFIG.credit)}</p>
+<p class="credit">徒歩分は道のり80m＝1分（端数切り上げ）。表示の分数は作成者が確かめた値です。${approx ? '一部は直線距離からの概算です。' : ''}掲載情報は作成時点のものです。<br>${esc(CONFIG.credit)}</p>
 </div>`;
 }
 
@@ -563,6 +447,7 @@ async function buildSheet() {
         $('sheetHost').hidden = false;
         $('btnPrint').disabled = false;
         $('btnHtml').disabled = false;
+        $('btnSvg').disabled = false;
         $('finishPanel').hidden = false;
         $('sheetHost').scrollIntoView({ behavior: 'smooth' });
         setStatus('叩き台ができました。下に表示しています。');
@@ -596,9 +481,9 @@ function finishCheck(html) {
     const plain = s => s.replace(/\s+/g, '');
     const lost = [];
     for (const r of rows.filter(onSheet)) {
-        const min = `${r.kind === 'car' ? '車' : '徒歩'}${r.minutesApprox ? '約' : ''}${r.minutes}分`;
+        const min = plain(minuteText(r));
         if (!text.includes(plain(r.name))) lost.push(`${r.no}. ${r.name} の名前`);
-        else if (!text.includes(min)) lost.push(`${r.no}. ${r.name} の「${min}」`);
+        else if (min && !text.includes(min)) lost.push(`${r.no}. ${r.name} の「${min}」`);
     }
     if (!text.includes('OpenStreetMap')) lost.push('出典表記（© OpenStreetMap contributors）');
     if (!html.includes(MAP_PLACEHOLDER)) lost.push('地図画像（src="map.png"）');
@@ -644,3 +529,12 @@ try { savedMode = localStorage.getItem('shuhenOsmMode'); } catch (e) { /* noop *
 setBeginner(savedMode !== 'advanced');
 $('btnPrint').addEventListener('click', () => window.print());
 $('btnHtml').addEventListener('click', saveHtml);
+
+// 文字を直せる地図（SVG）: 土台は画像、ピン番号・施設名・分数・出典は文字の層
+$('btnSvg').addEventListener('click', () => {
+    if (!lastSnap) return;
+    const pins = [{ no: '★', lat: property.lat, lng: property.lng, color: '#c8553d', label: property.name, sub: '' }]
+        .concat(rows.filter(onSheet).map(r => ({ no: String(r.no), lat: r.lat, lng: r.lng, color: r.kind === 'car' ? '#7a6a3a' : '#2f6f8f', label: r.name, sub: minuteText(r) })));
+    const svg = ShuhenOsm.buildEditableSvg(lastSnap, pins);
+    ShuhenOsm.download(`${property.name}_周辺MAP_文字編集用.svg`, new Blob([svg], { type: 'image/svg+xml' }));
+});

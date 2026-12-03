@@ -40,6 +40,16 @@ class WalkMinutesTest(unittest.TestCase):
         self.assertEqual(osm.walk_minutes(2400), 30)
 
 
+class DisplayMinutesTest(unittest.TestCase):
+    def test_owner_value_wins_and_measured_is_kept_apart(self) -> None:
+        row = {"walk_min": 22, "display_min": "23"}
+        self.assertEqual(osm.display_minutes(row), "徒歩23分")
+        self.assertEqual(row["walk_min"], 22)
+        self.assertEqual(osm.display_minutes({"walk_min": 22}), "徒歩22分")
+        self.assertEqual(osm.display_minutes({"walk_min": 8, "show_min": False, "display_min": "3"}), "")
+        self.assertEqual(osm.display_minutes({"walk_min": 8, "display_min": "徒歩約3分"}), "徒歩約3分")
+
+
 class GraphTest(unittest.TestCase):
     def test_route_uses_walkable_roads_only(self) -> None:
         g = osm.WalkGraph(_toy_area())
@@ -47,6 +57,19 @@ class GraphTest(unittest.TestCase):
         # 高速道路(0→3 直結)は歩けないので 100m + 300m を回る
         self.assertAlmostEqual(dist[3], 400, delta=3)
         self.assertAlmostEqual(dist[2], 200, delta=2)
+
+    def test_walk_to_entrance_overrides_pin_position(self) -> None:
+        ctx = osm.OsmContext.__new__(osm.OsmContext)
+        ctx.area = _toy_area()
+        ctx.graph = osm.WalkGraph(ctx.area)
+        ctx.near = ctx.graph.pos[0]
+        ctx.src, ctx.src_snap = 0, 0.0
+        ctx.dist, ctx.prev = ctx.graph.dijkstra(0)
+        p3, p2 = ctx.graph.pos[3], ctx.graph.pos[2]
+        row = ctx.walk({"lat": p3[0], "lng": p3[1]})
+        self.assertAlmostEqual(row["walk_m"], 400, delta=3)
+        row = ctx.walk({"lat": p3[0], "lng": p3[1], "walk_to": {"lat": p2[0], "lng": p2[1]}})
+        self.assertAlmostEqual(row["walk_m"], 200, delta=3)
 
 
 class MatchTest(unittest.TestCase):
