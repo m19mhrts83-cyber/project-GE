@@ -150,9 +150,22 @@ const App = {
   // 切り分け用の版（2026-12-03）。index.html の data-html-build と合わせて上げる
   BUILD: '20261203a',
   // ログイン画面の下に「動作の版」と「サーバーまで届くか」を出す。届くかはログイン不要の確認（401 が返れば届いている）。本人情報は送らない
+  // 表示は本人だけ（2026-12-03 松野さん「私にだけ」）。ログイン前なのでサーバーの判定は使えない。
+  // URL に ?diag=1 を付けて開いた端末だけ出し、その端末に覚える。?diag=0 で消す。通信の確認もこの時だけ送る。
+  diagEnabled: () => {
+    let on = false;
+    try {
+      const q = new URLSearchParams(location.search).get('diag');
+      if (q === '1') localStorage.setItem('qa_diag', '1');
+      if (q === '0') localStorage.removeItem('qa_diag');
+      on = localStorage.getItem('qa_diag') === '1';
+    } catch (e) { on = /[?&]diag=1(&|$)/.test(location.search); }
+    return on;
+  },
   showBuildAndReach: () => {
     const label = document.getElementById('buildLabel');
-    if (!label) return;
+    if (!label || !App.diagEnabled()) return;
+    label.classList.remove('hidden');
     const base = '画面 ' + (label.getAttribute('data-html-build') || '?') + ' / 動作 ' + App.BUILD;
     label.textContent = base + ' / 通信 確認中';
     if (!App.authGatewayBase || typeof fetch !== 'function') { label.textContent = base; return; }
