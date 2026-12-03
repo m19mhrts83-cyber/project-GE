@@ -45,3 +45,17 @@ test('管理者の一覧は「処理中です」の覆いの外で読む', () =>
   const release = body.indexOf('App.setLoading(false);');
   assert.ok(release > 0 && body.indexOf('await App.loadApprovedUsers();') > release);
 });
+
+test('ログイン画面に画面と動作の版を出し、版は index.html と app.js でそろえる', () => {
+  const htmlBuild = (html.match(/data-html-build="([0-9a-z]+)"/) || [])[1];
+  const jsBuild = (js.match(/BUILD: '([0-9a-z]+)'/) || [])[1];
+  assert.ok(htmlBuild && jsBuild);
+  assert.equal(htmlBuild, jsBuild);
+  assert.match(js, /App\.authGatewayBase \+ '\/features'/);
+});
+
+test('版と通信の表示は ?diag=1 で開いた端末だけ（ほかの人には出さず、通信の確認も送らない）', () => {
+  assert.match(html, /<p id="buildLabel" class="hidden /);
+  assert.match(js, /if \(!label \|\| !App\.diagEnabled\(\)\) return;/);
+  assert.match(js, /get\('diag'\)/);
+});
