@@ -69,12 +69,27 @@ PEER_PRIORITY = 0
 
 JARVIS_PRIVATE = REPO / ".env.jarvis_private"
 
+# id・note は引用符つきでも受ける（"…" '…' “…” ‘…’ 「…」 『…』）。外す処理は _strip_quotes。
+_QUOTED = (
+    r'"{2,3}[^"]+"{2,3}'  # 二重・三重に付いた引用符
+    r'|"(?:[^"\\]|\\.)*"'
+    r"|'[^']*'"
+    r"|“[^”]*”"
+    r"|‘[^’]*’"
+    r"|「[^」]*」"
+    r"|『[^』]*』"
+)
 MARK_CMD_RE = re.compile(
-    r"--mark\s+(?P<id>[^\s]+)\s+--status\s+(?P<status>[^\s]+)"
-    r'(?:\s+--note\s+"(?P<note_dq>(?:[^"\\]|\\.)*)"|'
+    rf"--mark\s+(?P<id>{_QUOTED}|[^\s]+)\s+--status\s+(?P<status>[^\s]+)"
+    rf"(?:\s+--note\s+(?P<note_q>{_QUOTED})|"
     r"\s+--note\s+(?P<note_sq>[^\s]+))?",
     re.I,
 )
+_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "「": "」", "『": "』", "`": "`", "”": "”"}
+_QUOTE_CHARS = "\"'“”‘’「」『』`"
+# ひな形の書き残し（{上のid}・<id>・[id] など）。台帳の id は英数・ハイフン・社名で、括弧では囲まない
+_PLACEHOLDER_ID_RE = re.compile(r"[{}｛｝<>＜＞]|^\[.*\]$|^【.*】$")
+_PLACEHOLDER_ID_WORDS = {"id", "vendor_id", "上のid", "業者id", "xxx", "...", "…"}
 
 DISCOVERED_URL_RE = re.compile(
     r"discovered_url:\s*(https?://[^\s|\"'<>]+)",
@@ -1021,18 +1036,52 @@ def extract_discovered_url(note: str) -> str:
     return m.group(1).rstrip(".,)")
 
 
-def parse_mark_commands(text: str) -> list[dict[str, str]]:
-    """Grok サマリー等から --mark 行を抽出（同一 id は最後 wins）。"""
+def _strip_quotes(value: str, *, loose: bool = False) -> str:
+    """前後の対になった引用符を外す（入れ子も外す）。
+
+    loose=True（id 用）は片側だけ残った引用符も外す。id に引用符は含まれないため。
+    """
+    s = (value or "").strip()
+    while len(s) >= 2 and s[0] in _QUOTE_PAIRS and s[-1] == _QUOTE_PAIRS[s[0]]:
+        s = s[1:-1].strip()
+    if loose:
+        s = s.strip(_QUOTE_CHARS).strip()
+    return s
+
+
+def is_placeholder_mark_id(vid: str) -> bool:
+    """ひな形の文字が埋まらずに残った id か（{上のid} など）。"""
+    v = (vid or "").strip()
+    return not v or bool(_PLACEHOLDER_ID_RE.search(v)) or v.lower() in _PLACEHOLDER_ID_WORDS
+
+
+def parse_mark_lines(text: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """--mark 行を (適用する行, ひな形のまま飛ばす行) に分けて返す（同一 id は最後 wins）。"""
     by_id: dict[str, dict[str, str]] = {}
+    skipped: dict[str, dict[str, str]] = {}
     for line in text.splitlines():
         for m in MARK_CMD_RE.finditer(line):
-            note = (m.group("note_dq") or m.group("note_sq") or "").strip()
-            by_id[m.group("id")] = {
-                "id": m.group("id"),
-                "status": m.group("status").lower(),
+            vid = _strip_quotes(m.group("id"), loose=True)
+            raw_note = m.group("note_q") or m.group("note_sq") or ""
+            note = _strip_quotes(raw_note)
+            if m.group("note_q") and raw_note.startswith('"'):
+                note = note.replace('\\"', '"')
+            item = {
+                "id": vid,
+                "status": _strip_quotes(m.group("status"), loose=True).lower(),
                 "note": note,
             }
-    return list(by_id.values())
+            if is_placeholder_mark_id(vid):
+                item["raw_id"] = m.group("id")
+                skipped[m.group("id")] = item
+                continue
+            by_id[vid] = item
+    return list(by_id.values()), list(skipped.values())
+
+
+def parse_mark_commands(text: str) -> list[dict[str, str]]:
+    """Grok サマリー等から --mark 行を抽出（同一 id は最後 wins）。ひな形のままの行は除く。"""
+    return parse_mark_lines(text)[0]
 
 
 _ISO_DATE_RE = re.compile(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)")
@@ -1115,12 +1164,22 @@ def apply_marks_from_text(
     段階2（DB 正本）では re / mgmt は記録表 kurashift_vendor_marks へ INSERT して反映する
     （source=orca。日報メールは hawk）。修繕台帳（repair-）は従来どおり YAML。
     """
-    cmds = parse_mark_commands(text)
+    cmds, placeholders = parse_mark_lines(text)
+    skipped = [{"id": p["raw_id"], "status": p["status"], "reason": "placeholder id"} for p in placeholders]
     if not cmds:
+        if skipped:
+            # ひな形だけの行は適用しない。失敗の再試行も続けず、飛ばした事実を結果に残す
+            return {"ok": True, "parsed": 0, "applied": 0, "applied_items": [], "unchanged": 0,
+                    "failed": 0, "url_updates": [], "errors": [], "dry_run": dry_run,
+                    "skipped": len(skipped), "skipped_items": skipped}
         return {"ok": False, "error": "no --mark commands found", "parsed": 0}
     if not ledger_db_mode():
-        return _apply_marks_yaml(cmds, dry_run=dry_run, default_date=default_date)
-    return _apply_marks_db(cmds, dry_run=dry_run, default_date=default_date, source=source)
+        out = _apply_marks_yaml(cmds, dry_run=dry_run, default_date=default_date)
+    else:
+        out = _apply_marks_db(cmds, dry_run=dry_run, default_date=default_date, source=source)
+    out["skipped"] = len(skipped)
+    out["skipped_items"] = skipped
+    return out
 
 
 def _apply_marks_db(
