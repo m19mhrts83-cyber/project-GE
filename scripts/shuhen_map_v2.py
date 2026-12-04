@@ -292,6 +292,10 @@ class Layout:
 
 # ---------------------------------------------------------------- 素材（アイコン・イラスト）
 # 素材集のカテゴリのフォルダ名（日本語）。素材集の場所はリポに書かない（--assets／SHUHEN_ASSETS_DIR／施設表の assets_dir）
+# 既定の見た目（2026-12-04 松野さん決定: 案A＝いらすとや＋手描き風の吹き出し）
+DEFAULT_ICON_SET = "irasutoya"
+DEFAULT_BUBBLE = "hand"
+
 ASSET_DIRS = {
     "station": "駅", "bus": "バス", "supermarket": "スーパー", "convenience": "コンビニ", "cafe": "カフェ",
     "bakery": "パン屋", "park": "公園", "mall": "商業施設", "property": "物件", "people": "人物",
@@ -771,7 +775,7 @@ def _star_pts(x: float, y: float, r: float) -> List[Tuple[float, float]]:
 
 def write_pptx(path: Path, base_png: Path, fac: Dict[str, Any], prop: Dict[str, Any], places: List[Dict[str, Any]],
                lay: Dict[str, Any], *, markers: Dict[str, Dict[str, Any]], decor: List[Dict[str, Any]],
-               font: str, bubble_style: str = "plain", parts_dir: Optional[Path] = None) -> None:
+               font: str, bubble_style: str = DEFAULT_BUBBLE, parts_dir: Optional[Path] = None) -> None:
     from pptx import Presentation  # noqa: WPS433
     from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE  # noqa: WPS433
     from pptx.util import Pt  # noqa: WPS433
@@ -980,7 +984,7 @@ def preview_font() -> Optional[str]:
 
 def render_preview(out_png: Path, base_png: Path, fac: Dict[str, Any], prop: Dict[str, Any],
                    places: List[Dict[str, Any]], lay: Dict[str, Any], *, markers: Dict[str, Dict[str, Any]],
-                   decor: List[Dict[str, Any]], bubble_style: str = "plain", parts_dir: Optional[Path] = None) -> None:
+                   decor: List[Dict[str, Any]], bubble_style: str = DEFAULT_BUBBLE, parts_dir: Optional[Path] = None) -> None:
     """確認用 PNG。pptx と同じ置き場所を Pillow で描く（この Mac の LibreOffice は日本語が四角になるため）."""
     from PIL import Image, ImageDraw, ImageFont  # noqa: WPS433
 
@@ -1083,7 +1087,7 @@ def resolve_assets_dir(fac: Dict[str, Any], fac_path: Path, given: Optional[Path
 
 
 def build(fac_path: Path, out: Path, *, pins_path: Optional[Path] = None, assets_dir: Optional[Path] = None,
-          icon_set: Optional[str] = None, bubble_style: str = "plain", pbf: Optional[Path] = None,
+          icon_set: Optional[str] = DEFAULT_ICON_SET, bubble_style: str = DEFAULT_BUBBLE, pbf: Optional[Path] = None,
           preview: bool = True) -> Dict[str, Any]:
     from PIL import Image  # noqa: WPS433
 
@@ -1180,26 +1184,32 @@ def compare_image(items: List[Tuple[str, Path]], out_png: Path, width: int = 140
     W.save(out_png)
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="周辺MAP v2（OSM 白地図＋施設表 → pptx）")
     ap.add_argument("--facilities", required=True, type=Path, help="施設表 JSON")
     ap.add_argument("--out", required=True, type=Path, help="出力フォルダ")
     ap.add_argument("--pins", type=Path, help="ピン確認ページで保存した pins.json（既定: 出力フォルダの pins.json）")
     ap.add_argument("--assets", type=Path,
                     help="素材集のフォルダ（カテゴリのフォルダに PNG）。既定は環境変数 SHUHEN_ASSETS_DIR か施設表の assets_dir")
-    ap.add_argument("--icon-set", help="素材の種類（ファイル名の頭。例 irasutoya／fluent）。builtin なら同梱の丸アイコン")
-    ap.add_argument("--bubble", choices=("plain", "hand"), default="plain", help="吹き出し: plain=図形／hand=手描き風の枠")
+    ap.add_argument("--icon-set", default=DEFAULT_ICON_SET,
+                    help=f"素材の種類（ファイル名の頭。例 irasutoya／fluent）。builtin なら同梱の丸アイコン（既定 {DEFAULT_ICON_SET}）")
+    ap.add_argument("--bubble", choices=("plain", "hand"), default=DEFAULT_BUBBLE,
+                    help=f"吹き出し: plain=図形／hand=手描き風の枠（既定 {DEFAULT_BUBBLE}）")
     ap.add_argument("--variants", help="見比べ用に続けて作る。例 'A_いらすとや:irasutoya:hand,B_Fluent:fluent:hand,C_Tabler:builtin:plain'")
     ap.add_argument("--pbf", type=Path, help="OSM の pbf（既定 ~/.cache/shuhen_osm/chubu-latest.osm.pbf）")
     ap.add_argument("--no-preview", action="store_true")
-    a = ap.parse_args(argv)
+    return ap
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    a = build_parser().parse_args(argv)
     if a.variants:
         made = []
         for spec in a.variants.split(","):
-            label, iset, bstyle = (spec.split(":") + ["", "plain"])[:3]
+            label, iset, bstyle = (spec.split(":") + [DEFAULT_ICON_SET, DEFAULT_BUBBLE])[:3]
             sub = a.out / label
-            r = build(a.facilities, sub, pins_path=a.pins, assets_dir=a.assets, icon_set=iset or None,
-                      bubble_style=bstyle or "plain", pbf=a.pbf)
+            r = build(a.facilities, sub, pins_path=a.pins, assets_dir=a.assets, icon_set=iset or DEFAULT_ICON_SET,
+                      bubble_style=bstyle or DEFAULT_BUBBLE, pbf=a.pbf)
             print(f"{label}: 字体 {r['font']} / {r['font_note']}")
             made.append((label.replace("_", " "), sub / "preview.png"))
         compare_image(made, a.out / "compare.png")

@@ -85,6 +85,17 @@ class AssetTest(unittest.TestCase):
             self.assertEqual(kind, "builtin")
 
 
+class DefaultsTest(unittest.TestCase):
+    def test_default_is_plan_a_irasutoya_with_hand_drawn_bubbles(self) -> None:
+        a = v2.build_parser().parse_args(["--facilities", "f.json", "--out", "o"])
+        self.assertEqual(a.icon_set, "irasutoya")
+        self.assertEqual(a.bubble, "hand")
+        import inspect
+        sig = inspect.signature(v2.build)
+        self.assertEqual(sig.parameters["icon_set"].default, "irasutoya")
+        self.assertEqual(sig.parameters["bubble_style"].default, "hand")
+
+
 class FontTest(unittest.TestCase):
     def test_missing_font_falls_back_to_mac_round_gothic(self) -> None:
         font, note = v2.resolve_font({"font": "No Such Font 123"})
