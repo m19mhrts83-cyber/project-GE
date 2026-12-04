@@ -49,6 +49,7 @@ class StaleOpsTest(Base):
         self.assertEqual(dry["colonel_stale"], {"new": 1, "continuing": 0, "unknown": 0})
         self.assertFalse(path.exists())
         self.assertFalse(self.paths.history.exists())
+        self.paths.history.write_text(json.dumps({"tasks": {"a": {"last_evaluated": TODAY.isoformat()}}}))
         self.run_once(reader)
         items = json.loads(path.read_text())["items"]
         self.assertEqual([(i["task_id"], i["last_activity_day"], i["owner_answer"]) for i in items],
