@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoanConsultSection from "@/components/LoanConsultSection";
 import {
   ACQ_STAGES,
   VIEWING_CHECKLIST,
@@ -548,6 +549,10 @@ export default function DealProgressPanel({
             .map((s) => `${s.label} ${acq.dates?.[s.key]}`)
             .join(" · ")}
         </div>
+      ) : null}
+
+      {stage === "loan_applied" || stage === "loan_approved" ? (
+        <LoanConsultSection dealId={deal.id} />
       ) : null}
 
       <div style={{ marginTop: 10 }}>

@@ -30,7 +30,42 @@ export type ViewingState = {
   desk_rent_man?: number | null;
   /** 修繕概算（万円）。内見後に入れて指値ラインから引く */
   repair_man?: number | null;
+  /** 業者の修繕見積と過去事例との比較 */
+  repair_quotes?: RepairQuote[];
   updated_at?: string;
+};
+
+export type RepairQuote = {
+  vendor: string;
+  amount_man: number | null;
+  items?: string;
+  /** 過去事例との差（言葉で） */
+  case_diff?: string;
+  verdict?: string;
+};
+
+export type OfferRound = {
+  date: string;
+  asking_man?: number | null;
+  offer_man?: number | null;
+  basis?: string;
+  reply?: string;
+  result?: string;
+};
+
+/**
+ * summary_json の追加項目（migration 不要）。viewing.repair_quotes は ViewingState 側。
+ * applyProgress はここの項目を書き換えず、そのまま残す。
+ */
+export type DealRecordFields = {
+  /** 行くべき理由の1枚 */
+  push_sheet?: string | Record<string, unknown>;
+  /** 指値のやり取り */
+  offer?: OfferRound[];
+  /** 見送り理由 */
+  rejection_reason?: string;
+  /** 協議の結論とリンク */
+  council?: { conclusion: string; url?: string; date?: string };
 };
 
 export const VIEWING_STEP_LABEL: Record<ViewingStep, string> = {
