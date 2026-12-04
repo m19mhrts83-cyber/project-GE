@@ -296,6 +296,11 @@ def consult_text(new_cards: list[dict[str, Any]], total: int, url: str) -> str:
     return "\n".join(lines)
 
 
+def stale_report_line(counts: dict[str, int]) -> str:
+    return (f"大佐へ回す（30日動きなし）{counts['new'] + counts['continuing']}件"
+            f"（新規{counts['new']}・継続{counts['continuing']}）／未確認{counts['unknown']}件")
+
+
 def hub_report_text(run: dict[str, Any]) -> str:
     c = run["counts"]
     sig = {"success": "🟢", "partial": "🟡", "failed": "🔴", "stopped": "⏸"}.get(run["result"], "")
@@ -306,6 +311,8 @@ def hub_report_text(run: dict[str, Any]) -> str:
         f"①{c['cat1']} ②{c['cat2']} ③{c['cat3']}／繰越 {c['carried_over']}",
         f"/313/bulk 待ち {c.get('queued', 0)}／週次へ {c.get('handoff', 0)}",
     ]
+    if run.get("colonel_stale"):
+        lines.append(stale_report_line(run["colonel_stale"]))
     if run.get("done"):
         lines.append(f"済みらしい {c.get('done_likely', 0)}（確認 {c.get('done_checked', 0)}）／古い物 {c.get('picked_old_stale', 0) + c.get('picked_old_nodue', 0)}")
     cmt = run.get("comments") or {}

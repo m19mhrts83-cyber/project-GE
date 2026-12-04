@@ -542,6 +542,87 @@ def _added_or_updated(t: dict) -> date | None:
     return max([d for d in (_d(t.get("updated_at")), _d(t.get("added_at"))) if d], default=None)
 
 
+def activity_day(value: Any) -> date | None:
+    if not value:
+        return None
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return (stamp.astimezone(JST) if stamp.tzinfo else stamp).date()
+    except ValueError:
+        return None
+
+
+def colonel_stale(
+    active: list[dict], user_id: str, basis: Basis, reader: Reader,
+    known_comments: dict[str, list[dict]], remaining_reads: int,
+    within_time: Callable[[], bool], started: datetime,
+) -> tuple[list[dict], dict[str, int]]:
+    """分類の上限とは別に未完了一覧を確認し、コメントの読取は残り枠内で行う。"""
+    history = basis.history["tasks"]
+    cutoff = started.date() - timedelta(days=OLD_DAYS)
+    items = []
+    unknown = set()
+    new = 0
+    flagged = set()
+    # 要読取の件が上限を超えたら、次の回はまだ確認していない件を先に見る。
+    for task in sorted(active, key=lambda t: (history.get(str(t["id"])) or {}).get("stale_comments_checked", "")):
+        tid = str(task["id"])
+        if (task.get("checked") or task.get("completed_at") or task.get("is_deleted")
+                or task.get("responsible_uid") not in (None, "", user_id)):
+            continue
+        last = activity_day(task.get("updated_at") or task.get("added_at"))
+        if last is None:
+            unknown.add(tid)
+            continue
+        if last > cutoff:
+            continue
+        row = history.setdefault(tid, {})
+        count = note_count_of(task)
+        signature = [count, task.get("updated_at")]
+        if tid in known_comments:
+            comments = known_comments[tid]
+        elif count == "0":
+            comments = []
+        elif count and row.get("stale_comment_signature") == signature:
+            comments = None  # 同じ更新日時・件数で確認済み
+        elif remaining_reads > 0 and within_time():
+            remaining_reads -= 1
+            row["stale_comments_checked"] = started.isoformat()
+            try:
+                comments = paginate(reader, f"/comments?task_id={urllib.parse.quote(tid)}", limit=100)
+            except Exception:
+                unknown.add(tid)
+                continue
+        else:
+            unknown.add(tid)
+            continue
+        if comments is not None:
+            days = [activity_day(c.get("posted_at")) for c in comments if not c.get("is_deleted")]
+            if None in days:
+                unknown.add(tid)
+                continue
+            row["stale_latest_comment"] = max(days).isoformat() if days else None
+            row["stale_comment_signature"] = signature
+        last = max(last, _d(row.get("stale_latest_comment")) or last)
+        if last > cutoff:
+            continue
+        flagged.add(tid)
+        if not row.get("stale_since"):
+            new += 1
+            row["stale_since"] = started.date().isoformat()
+        row["stale_for_colonel"] = True
+        row["stale_last_activity_day"] = last.isoformat()
+        answer = basis.owner_answers.get(tid) or row.get("owner_answer") or {}
+        items.append({"task_id": tid, "title": task.get("content", ""), "last_activity_day": last.isoformat(),
+                      "owner_answer": answer.get("action")})
+    for tid, row in history.items():
+        if tid not in flagged and row.get("stale_since"):
+            for key in ("stale_for_colonel", "stale_since", "stale_last_activity_day"):
+                if key != "stale_since" or tid not in unknown:
+                    row.pop(key, None)
+    return items, {"new": new, "continuing": len(items) - new, "unknown": len(unknown)}
+
+
 def last_change_day(t: dict, row: dict[str, Any]) -> date | None:
     """最後に変化があった日: Todoist の更新日・作成日と、318 が最後に分類し直した日の新しい方。"""
     return max([d for d in (_added_or_updated(t), _d(str(row.get("last_evaluated") or "")[:10])) if d], default=None)
@@ -836,6 +917,8 @@ def build_report_draft(run: dict[str, Any]) -> str:
         f"仕分け ①{c['cat1']} ②{c['cat2']} ③{c['cat3']}（大規模 {c['large']}）／回答取込 {c['answered']}件",
         f"/313/bulk 待ち {c['queued']}件（313で質問中 {c['asked_313']}）／週次へ {c['handoff']}件",
     ]
+    if run.get("colonel_stale"):
+        lines.append(ho.stale_report_line(run["colonel_stale"]))
     if (run.get("flags") or {}).get("execute_auto"):
         lines.append(
             f"①自律 着手 {c.get('work_started', 0)}／やり切り {c.get('work_done', 0)}・途中 {c.get('work_partial', 0)}"
@@ -904,10 +987,11 @@ def execute(
     *,
     now_fn: Callable[[], datetime] = now_jst,
     clock: Callable[[], float] = time.monotonic,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     started = now_fn()
     t0 = clock()
-    run_id = new_run_id(started)
+    run_id = run_id or new_run_id(started)
     run: dict[str, Any] = {
         "run_id": run_id,
         "agent_id": AGENT_ID,
@@ -1023,6 +1107,7 @@ def execute(
         checked_changed: set[str] = set()  # 今回、変化があって見直した件（済み検出の対象）
         capped = False
 
+        known_comments = {}
         comment_reads = 0
         for pos, (t, pick) in enumerate(work_list, 1):
             tid = str(t.get("id"))
@@ -1068,6 +1153,7 @@ def execute(
                 if "comments_checked" not in entry:
                     comment_reads += 1
                     comments = paginate(reader, f"/comments?task_id={urllib.parse.quote(tid)}", limit=100)
+                    known_comments[tid] = comments
                     entry["comments_checked"] = "read"
             except Exception as e:  # noqa: BLE001
                 code = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
@@ -1195,6 +1281,10 @@ def execute(
                 packet.append(_packet_row(t, comments, snap_id, cls))
 
         active_by_id = {str(t.get("id")): t for t in active}
+        stale_items, run["colonel_stale"] = colonel_stale(
+            active, user_id, basis, reader, known_comments, opts.comment_cap - comment_reads,
+            lambda: (clock() - t0) / 60 < opts.max_minutes, started,
+        )
         if opts.detect_done:
             _run_done_detection(run, paths, opts, env, hist_tasks, active_by_id, checked_changed,
                                 {str(t.get("id")) for t, k in old_picks}, started)
@@ -1224,6 +1314,7 @@ def execute(
         # 保存（失敗は正常完了にしない）
         try:
             if run["result"] in ("success", "partial") and not opts.dry_run:
+                atomic_write_json(paths.root / "colonel_stale.json", {"run_id": run_id, **run["colonel_stale"], "items": stale_items})
                 save_hist()
             if opts.emit_packet and packet:
                 atomic_write_json(paths.packet, {"run_id": run_id, "note": _PACKET_NOTE, "tasks": packet})
@@ -1254,6 +1345,19 @@ def execute(
                     run["saved"] = False
                     run["result"] = "failed"
                     run["stop_reason"] = (run.get("stop_reason") or "") + f"／コメント後の内部ログ保存に失敗（{type(e).__name__}）"
+        if opts.send_slack and not opts.dry_run and run["result"] == "failed":
+            poster = opts.poster or _post_default
+            reason = " ".join(run["stop_reason"].splitlines()) or "実行異常"
+            try:
+                sent = poster("ops", f"【300 ラス隊長】🔴318 Todoist消化係 停止｜{reason}｜次回10:30に再試行")
+            except Exception:
+                sent = False
+            run.setdefault("notify", {})["ops_sent"] = sent
+            run["writes"]["slack"] += int(sent)
+            try:
+                atomic_write_json(paths.runs / f"{run_id}.json", run)
+            except OSError:
+                pass  # runner が当該 run の記録を確認して補完する
         # 終了報告（#ai-hub）は内部ログを保存できた後だけ。313 は #report なので重ならない
         if opts.send_slack and not opts.dry_run and run.get("saved") and run["result"] != "stopped":
             poster = opts.poster or _post_default
@@ -1434,7 +1538,7 @@ def _post_default(channel: str, text: str) -> bool:
 
     r = subprocess.run(
         [sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"), "--channel", channel, "--text", text, "--no-fb-footer",
-         "--username", SLACK_USERNAME, "--agent", "318"],
+         "--username", SLACK_USERNAME, "--agent", "318", *(["--signal", "off"] if channel == "ops" else [])],
         capture_output=True, text=True, timeout=60,
     )
     return r.returncode == 0
@@ -1596,7 +1700,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         work_results=work_results,
         detect_done=not args.no_detect_done,
     )
-    run = execute(paths, Path(args.criteria), dict(os.environ), TodoistReader, opts)
+    run_id = new_run_id(now_jst())
+    print(f"318_run_id={run_id}", flush=True)
+    run = execute(paths, Path(args.criteria), dict(os.environ), TodoistReader, opts, run_id=run_id)
     print(run["report_draft"])
     print(f"📎 run_id={run['run_id']} mode={run['mode']} saved={run.get('saved')} log=todoist_318/runs/{run['run_id']}.json")
     return {"success": 0, "stopped": 0, "partial": 1}.get(run["result"], 2)
