@@ -10,7 +10,7 @@ PY="${HOME}/selenium_env/venv/bin/python"
 LOG_DIR="${HOME}/Library/Logs/jarvis_todoist_318"
 mkdir -p "$LOG_DIR"
 STAMP="$(date +%Y%m%d_%H%M%S)"
-LOG="${LOG_DIR}/run_${STAMP}.log"
+LOG="${LOG_DIR}/run_${STAMP}_$$.log"
 
 cd "$REPO_DIR"
 export PYTHONUNBUFFERED=1
@@ -37,6 +37,25 @@ done
   "$PY" -u "${REPO_DIR}/scripts/jarvis_todoist_318_triage.py" run --trigger schedule "${EXTRA[@]}"
   rc=$?
   set -e
+  if (( rc != 0 && ${EXTRA[(Ie)--send-slack]} )); then
+    # 同時起動や前回の通知を混同しないよう、このプロセスの run だけ確認。
+    run_id=$(sed -nE 's/^318_run_id=(r318-[0-9]{8}T[0-9]{6}-[0-9a-f]{4})$/\1/p' "$LOG")
+    if [[ -z "$run_id" ]] || ! /usr/bin/python3 -c '
+import json, sys
+from pathlib import Path
+try:
+    sent = json.loads(Path(sys.argv[1]).read_text()).get("notify", {}).get("ops_sent") is True
+except (OSError, ValueError, AttributeError):
+    sent = False
+sys.exit(0 if sent else 1)
+' ".jarvis_state/todoist_318/runs/${run_id}.json"; then
+      post_py="$PY"
+      [[ -x "$post_py" ]] || post_py=/usr/bin/python3
+      "$post_py" scripts/jarvis_slack_webhook_post.py \
+        --channel ops --signal off --username "300 ラス隊長" --agent 318 --no-fb-footer \
+        --text "【300 ラス隊長】🔴318 Todoist消化係 異常終了（exit ${rc}）｜次回10:30に再試行" || echo "# ops 通知失敗"
+    fi
+  fi
   echo "# end exit=${rc}"
 } >>"$LOG" 2>&1
-exit 0
+exit "$rc"

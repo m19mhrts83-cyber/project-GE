@@ -9,6 +9,8 @@ on:
     paths:
       - "scripts/**"
       - "line_unofficial_poc/**"
+      - "docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/tests/**"
+      - "launchd/jarvis_todoist_318_runner.sh"
       - "launchd/openchat_md_db_sync_runner.sh"
       - "launchd/westudy_gdrive_archive_runner.sh"
       - "launchd/westudy_html_backup_runner.sh"
@@ -41,3 +43,4 @@ jobs:
       # オプチャ常駐監視のランナー（launchd/open_chat_watch_runner.sh）は Mac の zsh 前提。テストで実際に動かすため入れる
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
       - run: python -m unittest discover -s scripts/tests -v
+      - run: python -m unittest discover -s "docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/tests" -v
