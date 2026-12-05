@@ -16,7 +16,8 @@ import { agoLabel, stateLine, type DeskCard, type DeskChoice } from "@/lib/deskC
 
 /**
  * 判断デスク（/desk?surface=triage）。メールを1件ずつ大きく出して判断する。
- * - 1 返信する（このデスクの返信欄で 声→下書き→直す→送信。2026-11-17〜）／2 見送る／3 ToDo／4 迷う／0 回答不要
+ * - 1 返信する＝採る（このデスクの返信欄で 声→下書き→直す→送信。2026-11-17〜）／2 見送る／3 迷う／4 ToDo／0 回答不要
+ *   （2026-12-05 松野さん: 1採る 2見送る 3迷う に全画面でそろえ、ToDo は 4 へ）
  * - 理由はすべて任意。押さなくても 5 秒で次へ
  * - 迷った・見ていないは NG に混ぜない（粒の色が違う）
  * - 表示から判断までの時間を測って一緒に残す
@@ -318,7 +319,7 @@ export default function DeskClient() {
     [tallyWeek, beads.length, next],
   );
 
-  // キーボード: 1〜4・0。理由の画面では 1〜6 でタグ、Enter で飛ばす
+  // キーボード: 1 返信（採る）・2 見送る・3 迷う・4 ToDo・0 回答不要。理由の画面では 1〜6 でタグ、Enter で飛ばす
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTypingTarget(e.target as HTMLElement | null) || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
@@ -338,8 +339,8 @@ export default function DeskClient() {
       }
       if (e.key === "1") openReply();
       if (e.key === "2") void decide("skip");
-      if (e.key === "3") void decide("todo");
-      if (e.key === "4") void decide("hesitate");
+      if (e.key === "3") void decide("hesitate");
+      if (e.key === "4") void decide("todo");
       if (e.key === "0") void decide("done");
     };
     window.addEventListener("keydown", onKey);
@@ -471,11 +472,11 @@ export default function DeskClient() {
               <button className="d-skip" onClick={() => decide("skip")}>
                 <kbd>2</kbd>見送る
               </button>
-              <button className="d-take" onClick={() => decide("todo")}>
-                <kbd>3</kbd>ToDo
-              </button>
               <button className="d-hold" onClick={() => decide("hesitate")}>
-                <kbd>4</kbd>迷う
+                <kbd>3</kbd>迷う
+              </button>
+              <button className="d-take" onClick={() => decide("todo")}>
+                <kbd>4</kbd>ToDo
               </button>
               <button className="ghost" onClick={() => decide("done")}>
                 <kbd>0</kbd>回答不要

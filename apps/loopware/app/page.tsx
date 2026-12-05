@@ -40,7 +40,7 @@ export default function HubPage() {
         </span>
         <span className="txt">
           <strong>判断デスク</strong>
-          <span className="meta">1件ずつ。返信／見送る／ToDo／迷う</span>
+          <span className="meta">1件ずつ。返信／見送る／迷う／ToDo</span>
         </span>
         <HubBadge k="desk" />
         <Icon name="next" size={18} />
