@@ -34,6 +34,17 @@ export type FlowNode = {
   evidence: string;
   artifacts: { path: string; kind: string }[];
   uses: string[];
+  /** 人向けの工程名（flow.json の plain_title。空なら画面で工程名から括弧を落とす） */
+  plain_title?: string;
+};
+
+/** 人向けの層（社員ページの上半分）。flow.json の plain。専門用語・ファイル名・ID は入れない決まり */
+export type FlowPlain = {
+  one_line: string;
+  when: string[];
+  looks_at: string[];
+  outputs: string[];
+  owner_judges: string[];
 };
 
 export type FlowEdge = {
@@ -68,6 +79,7 @@ export type AgentFlow = {
   unconfirmed: string[];
   acceptance: string[];
   review_log: ReviewLogRow[];
+  plain?: FlowPlain;
   counts: {
     nodes: number;
     edges: number;
@@ -85,7 +97,10 @@ export type AgentFlowPayload = {
   source_note: string;
   mode: "new" | "diff" | "stopped";
   flow: AgentFlow;
-  mermaid: { normal: string; all: string };
+  /** normal・all は技術の名前の図、plain は人向けの図（平易な工程名・きっかけ・報告の出口） */
+  mermaid: { normal: string; all: string; plain?: string };
+  /** 工程ごとの合図・報告の出口（Slack のチャンネル id。"slack" はチャンネル未記入） */
+  node_channels?: Record<string, string[]>;
   prompts: { own: string; share: string; review: string; lanes?: Record<string, string> } | null;
   node_fix_prompts: Record<string, string>;
   links: Record<string, string>;
@@ -145,3 +160,21 @@ export function summarizeFlow(p: AgentFlowPayload): AgentFlowSummary {
     source: p.flow.source?.kind || "flow.json",
   };
 }
+
+/** 人向けの工程名。plain_title が無ければ工程名から括弧書き・先頭の「A:」を落とす（Python の plain_title と同じ） */
+export function plainTitle(n: FlowNode): string {
+  if (n.plain_title) return n.plain_title;
+  const t = n.title.replace(/[（(][^）)]*[）)]/g, "").replace(/^\s*[A-Z]\s*[:：]\s*/, "").replace(/\s+/g, " ").trim();
+  return t || n.title;
+}
+
+/** 種別（いけとも式の「AIエージェント／ツール／人間」に寄せた言い方） */
+export const ACTOR_KIND: Record<string, string> = {
+  人: "人間",
+  AI: "AI エージェント",
+  プログラム: "プログラム（AI なし）",
+  外部サービス: "外部サービス",
+  未確認: "未確認",
+};
+
+export const CHANNEL_WORD: Record<string, string> = { report: "報告", consult: "相談", ops: "異常" };

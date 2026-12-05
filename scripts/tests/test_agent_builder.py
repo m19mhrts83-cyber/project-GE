@@ -242,6 +242,23 @@ class PromptTest(unittest.TestCase):
         self.assertIn("==>", full)
         self.assertIn('subgraph L0["取込"]', full)
 
+    def test_mermaid_report_outlets_and_plain(self):
+        """合図・報告の出口（Slack #チャンネル）を別の形で描き、人向けの図は平易な工程名（2026-12-06）"""
+        flow = {**self.flow, "nodes": [dict(n) for n in self.flow["nodes"]]}
+        flow["nodes"][-1]["report"] = "Slack #report に件数のみ"
+        flow["nodes"][0]["plain_title"] = "メールを読む"
+        full = abp.build_mermaid(flow, with_returns=True, agent={"trigger": "時間", "schedule": "毎朝7時"})
+        self.assertIn("Slack #35;report", full)
+        self.assertIn('-->|"報告"| ch_n_report', full)
+        self.assertIn("▶ きっかけ: 時間・毎朝7時", full)
+        self.assertIn("linkStyle", full)
+        plain = abp.build_plain_mermaid(flow, {"trigger": "時間", "schedule": "毎朝7時"})
+        self.assertIn("メールを読む", plain)
+        self.assertNotIn("subgraph L0", plain)
+        self.assertNotIn("-.->", plain)
+        self.assertEqual(abp.node_report_channels({"report": "未記入", "title": "失敗を #ops に通知"}), ["ops"])
+        self.assertEqual(abp.node_report_channels({"report": "なし", "title": "Slack報告内容の整形（送信しない）"}), [])
+
     def test_profile_example_has_no_secret_values(self):
         vals = abp.flatten_profile(abp.load_profile())
         for k, v in vals.items():
