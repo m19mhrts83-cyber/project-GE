@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cursor はじめの4つ</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;600;800&display=swap">
+<style>
+/* VOICE everyday learning handout for club members starting Cursor
+   IDEA a printed quick-start card that sits beside the screen
+   PICTURE a drawn (not captured) Cursor window in Editor layout, its three panes numbered to the steps
+   COLOUR white ground, ink #14181f, cobalt #1240e0 lead, pale #eef2ff panels, coral marks
+   TYPE Noto Sans JP 800 + Noto Sans JP
+   LAYOUT laptop: cobalt band with title left, window drawing right; steps as rows; phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0e1a);--ink:light-dark(#14181f,#e8ebf3);--sub:light-dark(#4a5263,#a7afc2);--lead:light-dark(#1240e0,#8aa5ff);--pale:light-dark(#eef2ff,#151c36);--rule:light-dark(#d6dbea,#29325a);--mark:#ff5a4e;--win:light-dark(#f7f8fc,#1b2240);--pane:light-dark(#ffffff,#222a4d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+.head{background:#1240e0;color:#fff;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 2.6rem)}
+.headgrid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(20px,4vw,48px);align-items:center}
+.head h1{font-size:clamp(30px,4.4vw,46px);line-height:1.15;letter-spacing:-.02em;margin:0 0 .7rem;font-weight:800}
+.head p{margin:.4rem 0;max-width:40em}
+.head .src{font-size:13px;opacity:.88}
+.win{background:#f7f8fc;border-radius:12px;overflow:hidden;box-shadow:0 2px 0 rgba(0,0,0,.15);color:#14181f}
+.bar{display:flex;align-items:center;gap:6px;padding:8px 10px;background:#e6e9f3;font-size:12px}
+.bar i{width:10px;height:10px;border-radius:50%;background:#c7ccd9;display:inline-block}
+.bar span{margin-left:auto;display:inline-flex;align-items:center;gap:4px}
+.panes{display:grid;grid-template-columns:1fr 1.4fr 1.3fr;gap:8px;padding:16px 10px 8px;min-height:220px}
+.pane{background:#fff;border-radius:6px;padding:10px;font-size:12px;line-height:1.5;position:relative}
+.pane b{display:block;font-size:12px;color:#4a5263;margin-bottom:6px}
+.ln{height:7px;border-radius:4px;background:#e3e7f1;margin:7px 0}
+.f{padding:2px 4px;border-radius:4px}
+.f.on{outline:2px solid var(--mark)}
+.tag{position:absolute;top:-12px;right:-8px;width:38px;height:38px;border-radius:50%;background:var(--mark);color:#fff;font-weight:800;font-size:21px;box-shadow:0 0 0 3px #fff;display:flex;align-items:center;justify-content:center}
+.chatbox{border:1px solid #d6dbea;border-radius:6px;padding:6px;margin-top:10px;font-size:11px;color:#6b7386}
+.mode{display:inline-block;margin-top:6px;padding:1px 8px;border-radius:10px;background:#eef2ff;color:#1240e0;outline:2px solid var(--mark)}
+.wcap{font-size:13px;opacity:.9;margin-top:8px}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;margin-top:1.4rem}
+.sum div{background:rgba(255,255,255,.14);border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.5}
+.sum b{display:block;font-size:18px}
+.step{display:grid;grid-template-columns:56px minmax(0,1fr) minmax(0,1fr);gap:clamp(14px,3vw,36px);padding-block:26px;border-top:1px solid var(--rule)}
+.step:first-child{border-top:0}
+.no{width:44px;height:44px;border-radius:50%;background:var(--lead);color:var(--bg);font-weight:800;font-size:21px;display:flex;align-items:center;justify-content:center}
+.step h2{font-size:23px;line-height:1.35;margin:0 0 .5rem;letter-spacing:-.01em}
+.step p{margin:.4rem 0}
+.how{background:var(--pale);border-radius:10px;padding:14px 16px;font-size:15px}
+.how h3{margin:0 0 .4rem;font-size:15px;color:var(--lead)}
+.how ol{margin:0;padding-left:1.3em}
+.how li{margin:.2rem 0}
+.k{display:inline-block;border:1px solid var(--rule);background:var(--bg);border-radius:5px;padding:0 6px;font-size:14px;white-space:nowrap}
+.stuck{margin-top:.7rem;font-size:14px;color:var(--sub)}
+h2.sec{font-size:26px;letter-spacing:-.01em;margin:0 0 1rem}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px}
+.card{border:1px solid var(--rule);border-radius:10px;padding:16px}
+.card h3{margin:0 0 .4rem;font-size:17px;color:var(--lead)}
+.card p{margin:0;font-size:15px}
+.card a{color:var(--lead)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{color:var(--sub);font-weight:600}
+td:first-child{font-weight:600;width:28%}
+.shot{margin:.9rem 0 0}
+.shot img{display:block;width:100%;border:1px solid var(--rule);border-radius:8px;background:#fff}
+.shot.wide{grid-column:1 / -1;margin:4px 0 0}
+.shot.wide img{width:auto;max-width:100%;margin:0 auto}
+.shot.wide a{display:block}
+.shot.wide figcaption{text-align:center;font-size:14px}
+.shot figcaption{font-size:13px;color:var(--sub);margin-top:4px}
+.note{font-size:13px;color:var(--sub);margin-top:1rem}
+.alt{background:var(--pale)}
+dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;font-size:15px}
+dt{font-weight:600}
+dd{margin:0}
+@media(max-width:820px){.headgrid{grid-template-columns:minmax(0,1fr)}.step{grid-template-columns:44px minmax(0,1fr)}.step .how{grid-column:2}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:7px 5px}.panes{grid-template-columns:1fr 1fr 1fr;padding-top:14px}.pane{font-size:10px;padding:8px 6px}.pane b{font-size:10px}.chatbox{font-size:9px}dl{grid-template-columns:minmax(0,1fr)}dd{margin-bottom:8px}}
+</style>
+</head>
+<body>
+
+<header class="band head">
+  <div class="wrap headgrid">
+    <div>
+      <h1>Cursor を使い始めたら、まず覚える4つ</h1>
+      <p>Cursor（カーソル）は、AIに頼みながら資料やプログラムを作れるアプリです。入れたばかりの人に、互助会のチャットで毎回お伝えしている初めの使い方をここにまとめました。</p>
+      <p class="src">元：東海DX互助会のチャット（2026年10月3日〜11月16日）の内容を整理したものです。画面の名前は 2026年10月〜11月時点のものです。画面写真は、フォルダ名・作業中の内容・メールアドレスなどをグレーで隠しています。</p>
+    </div>
+    <figure style="margin:0">
+      <div class="win" role="img" aria-label="Cursor の画面の模式図。左にフォルダ、真ん中にファイル、右にAIのチャット。">
+        <div class="bar"><i></i><i></i><i></i><span>⚙ 歯車（設定）</span></div>
+        <div class="panes">
+          <div class="pane"><span class="tag">2</span><b>フォルダ（ワークスペース）</b>
+            <div class="f">資料フォルダA</div><div class="f on">調べたい資料</div><div class="f">保存先フォルダ</div>
+          </div>
+          <div class="pane mid"><span class="tag">1</span><b>開いているファイル</b>
+            <div class="ln" style="width:80%"></div><div class="ln"></div><div class="ln" style="width:65%"></div><div class="ln" style="width:90%"></div><div class="ln" style="width:50%"></div>
+          </div>
+          <div class="pane"><span class="tag">3</span><b>AIとのチャット</b>
+            <div class="ln" style="width:85%"></div><div class="ln" style="width:60%"></div>
+            <div class="chatbox">@調べたい資料 を見て、要点をまとめて<br><span class="mode">Agent ▾</span> <span style="float:right" aria-hidden="true">4</span></div>
+          </div>
+        </div>
+      </div>
+      <figcaption class="wcap">画面の形を説明するための図です（実際の画面の写しではありません）。番号は下の手順に対応します。</figcaption>
+    </figure>
+  </div>
+  <div class="wrap sum">
+    <div><b>① 画面の形</b>設定で「Editor」レイアウトにする</div>
+    <div><b>② 読ませるフォルダ</b>ワークスペースに追加する</div>
+    <div><b>③ AIへの渡し方</b>フォルダを右クリックしてチャットへ</div>
+    <div><b>④ モード</b>基本は Agent、仕組みづくりは Plan</div>
+  </div>
+</header>
+
+<main>
+<section class="band alt">
+  <div class="wrap">
+    <h2 class="sec">Cursor が向いていること</h2>
+    <div class="cols">
+      <div class="card">
+        <h3>仕事を自動化する仕組みづくり</h3>
+        <p>「どの順番で、何を確かめ、どこに報告するか」をAIと相談しながら組み立てられます。<br>例：毎月の入金の確認と、未入金のお知らせの流れを作る</p>
+      </div>
+      <div class="card">
+        <h3>パソコンの中の資料を見ながら直す</h3>
+        <p>自分のパソコンのフォルダを整理し、そこにある資料を読ませて、文章を直してもらえます。<br>例：過去の案内文のフォルダを読ませて、新しい案内文を同じ書き方に直す</p>
+      </div>
+      <div class="card">
+        <h3>文書や資料づくり</h3>
+        <p>仕組みづくりだけでなく、文書や資料を作るのもやりやすいです。<br>例：メンバーが仲介業者さん向けの FAX、物件の紹介資料（マイソク）、周辺の地図を作ってみたら、割とうまくできたそうです（10月18日）</p>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="band">
+  <div class="wrap">
+
+    <div class="step">
+      <div class="no">1</div>
+      <div>
+        <h2>画面は「Editor」レイアウトにする</h2>
+        <p>左にフォルダ、真ん中にファイル、右にAIとのチャットが並ぶ形です。どのファイルを見ながら頼んでいるかが分かりやすくなります。</p>
+        <p>画面の色は好みで構いません。色の変え方は、Cursor のチャットに「画面の色を明るくしたい」と聞けば教えてくれます。</p>
+      </div>
+      <div class="how">
+        <h3>手順</h3>
+        <ol>
+          <li>右上の <span class="k">歯車</span> を押す</li>
+          <li>左の一覧で <span class="k">General</span> を押す</li>
+          <li><span class="k">Window Layout</span> の欄で <span class="k">Editor</span> を選ぶ</li>
+        </ol>
+        <p class="stuck">見つからない時：Cursor の版によって場所が変わることがあります。チャットに「Window Layout を Editor にしたい」と聞いてください。</p>
+      </div>
+    
+      <figure class="shot wide"><a href="img/step1.jpg" target="_blank" rel="noopener"><img src="img/step1.jpg" alt="手順1の画面" loading="lazy"></a><figcaption>設定画面。赤丸の順に押します。（押すと元の大きさで開きます）</figcaption></figure>
+    </div>
+
+    <div class="step">
+      <div class="no">2</div>
+      <div>
+        <h2>読ませたいフォルダは、ワークスペースに追加する</h2>
+        <p>ワークスペースは、Cursor の左側に並べる「作業用の棚」のようなものです。ここに並べたフォルダの中身を、AIが見て答えます。</p>
+        <p>関係のないフォルダまで並べると、AIが迷うことがあります。最初は使うフォルダだけにしておくと安心です。</p>
+      </div>
+      <div class="how">
+        <h3>手順</h3>
+        <ol>
+          <li>画面いちばん上のメニューで <span class="k">ファイル</span> を押す</li>
+          <li><span class="k">フォルダーをワークスペースに追加...</span> を選ぶ</li>
+          <li>読ませたいフォルダを選んで追加する</li>
+        </ol>
+        <p class="stuck">メニューが英語の時は <span class="k">File</span> →「Add Folder to Workspace...」です。</p>
+      </div>
+    
+      <figure class="shot wide"><a href="img/step2.jpg" target="_blank" rel="noopener"><img src="img/step2.jpg" alt="手順2の画面" loading="lazy"></a><figcaption>ファイルメニューの赤枠を選びます。（押すと元の大きさで開きます）</figcaption></figure>
+    </div>
+
+    <div class="step">
+      <div class="no">3</div>
+      <div>
+        <h2>フォルダを右クリックして、チャットに渡す</h2>
+        <p>「このフォルダを見て」「調べた結果はこのフォルダに保存して」と頼む時は、そのフォルダをチャット欄へ渡します。場所を文字で説明しなくて済みます。</p>
+      </div>
+      <div class="how">
+        <h3>手順</h3>
+        <ol>
+          <li>左に並んだフォルダを右クリックする</li>
+          <li><span class="k">Add Directory to Cursor Chat</span> を選ぶ</li>
+          <li>チャット欄にフォルダが入ったら、続けて頼みたいことを書く</li>
+        </ol>
+        <p class="stuck">場所を文字で貼りたい時は、右クリック → <span class="k">パスのコピー</span> を選び、チャット欄に貼り付けます。</p>
+      </div>
+    
+      <figure class="shot wide"><a href="img/step3.jpg" target="_blank" rel="noopener"><img src="img/step3.jpg" alt="手順3の画面" loading="lazy"></a><figcaption>右クリックメニューの赤枠2つ。（押すと元の大きさで開きます）</figcaption></figure>
+    </div>
+
+    <div class="step">
+      <div class="no">4</div>
+      <div>
+        <h2>モードは基本「Agent」、仕組みづくりは「Plan」</h2>
+        <p><b>Agent</b>（エージェント）は、AIが自分で調べたりファイルを作ったりしながら進めるモードです。ふだんの依頼はこのままで大丈夫です。</p>
+        <p><b>Plan</b>（プラン）は、作り始める前に進め方を一緒に考えるモードです。「情報の整理の仕方を決めたい」「仕組みを作りたい」「これを自動化したい」という大きめの相談の時だけ使います。じっくり決めたい時は、Plan にして性能の高いモデルで考えてもらいます。</p>
+        <p>ほかのモード（Debug・Multitask・Ask など）は、最初はほぼ使いません。</p>
+      </div>
+      <div class="how">
+        <h3>手順</h3>
+        <ol>
+          <li>チャット欄の左下の <span class="k">Agent</span> を押す</li>
+          <li>出てきた一覧で <span class="k">Agent</span> か <span class="k">Plan</span> を選ぶ</li>
+        </ol>
+        <p class="stuck">迷ったら Agent のままで構いません。Plan に変え忘れても、やり直せます。</p>
+      </div>
+    
+      <figure class="shot wide"><a href="img/step4.jpg" target="_blank" rel="noopener"><img src="img/step4.jpg" alt="手順4の画面" loading="lazy"></a><figcaption>使うのは赤枠の2つだけ。（押すと元の大きさで開きます）</figcaption></figure>
+    </div>
+
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap">
+    <div class="step" style="border-top:0;padding-top:0">
+      <div class="no" style="background:var(--mark)">＋</div>
+      <div>
+        <h2>入れておくと便利：Excel と PDF を Cursor の中で見る</h2>
+        <p>そのままだと、Cursor では Excel や PDF の中身が見えません。「拡張機能」（Cursor に機能を足す追加部品）を2つ入れると、表やページをその場で見られます。</p>
+        <ul>
+          <li><b>Office Viewer</b>（発行元 cweijan、ID cweijan.vscode-office）：Excel を表で見る。Word・Markdown も見られます</li>
+          <li><b>vscode-pdf</b>（発行元 tomoki1207、ID tomoki1207.pdf）：PDF をページで見る</li>
+        </ul>
+        <p>ほかに欲しい機能があれば、Cursor のチャットに「こういうことをしたい」と伝えると、合う拡張機能を探してくれます。</p>
+      </div>
+      <div class="how">
+        <h3>手順</h3>
+        <ol>
+          <li>左の四角いアイコン <span class="k">拡張機能</span> を押す（Mac は <span class="k">Cmd + Shift + X</span>、Windows は <span class="k">Ctrl + Shift + X</span>）</li>
+          <li>上の名前か ID で検索する</li>
+          <li>発行元が同じか確かめて <span class="k">Install</span> を押す</li>
+          <li><span class="k">Reload</span>（再読み込み）が出たら押す</li>
+        </ol>
+        <p class="stuck">開かない時：ファイルを右クリック → <span class="k">Open With…</span>（別のエディターで開く）→ 上の拡張機能を選びます。見るためのもので、Excel や Acrobat の代わりにはなりません。似た名前の拡張機能を増やしすぎないようにしてください。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" style="padding-top:0">
+  <div class="wrap">
+    <h2 class="sec">おまけ：チャットで出た話</h2>
+    <div class="cols">
+      <div class="card">
+        <h3>最初はうまくいかなくて普通</h3>
+        <p>「3時間試しても使いこなせず焦った」という声に対して、何に使えるかを試し、分からないことはAIに聞きながら慣れていくのが近道、という話になりました。入れて試せている時点で十分です。</p>
+      </div>
+      <div class="card">
+        <h3>MD ファイルを先に知っておく</h3>
+        <p>AIに渡す資料は、MD（マークダウン）という書式のテキストファイルが基本です。互助会の第1回資料で説明しています。AIやWeb検索で調べても大丈夫です。<br><a href="https://m19mhrts83-cyber.github.io/dx-slides/">第1回資料を開く</a></p>
+      </div>
+      <div class="card">
+        <h3>/goal というコマンド</h3>
+        <p>「寝る前にこれを考えておいて」と頼む時に使うと、途中でこちらに聞かずに、目標に向けて自分で試行錯誤してくれるそうです。最初は知らなくて大丈夫な話です。</p>
+      </div>
+      <div class="card">
+        <h3>この先</h3>
+        <p>11月15日の互助会では、この続きとして「頼み方」と「フォルダの作り方」を一緒にやりました。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2 class="sec">どのAIにお金を払うか（10月に出た意見）</h2>
+    <p>「使っていたらすぐ使用量の上限が来た。課金するか迷う」という相談から出た意見です。使い方によって合うものは変わり、正解は一つではありません。無料の範囲で試してから決めても構いません。</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>話に出た点</th><th>中身</th></tr></thead>
+        <tbody>
+          <tr><td>どれでもできることは近い</td><td>Cursor・Claude Code・Codex・Antigravity などで、できることはほぼ同じ。今使っているものがあれば、無理に乗り換えなくてよい。</td></tr>
+          <tr><td>始めるなら</td><td>操作のしやすさで Cursor の有料プランを勧める声が多かった（10月4日。当時の名前は Pro・月20ドル）。費用を重く見るなら ChatGPT Plus の Codex という意見も。</td></tr>
+          <tr><td>Cursor の料金プランが変わった（10月18日）</td><td>いま新しく入るのは Premium（月30ドル）。旧 Pro（月20ドル）は新しくは選べない。対応はおおむね、旧 Pro → Premium、旧 Pro+ → Super、Ultra はそのまま。すでに旧プランの人は、変えなければそのまま続く。</td></tr>
+          <tr><td>Cursor を推す理由</td><td>Auto（モデルの自動選択）で消費が少なめ。5時間ごとの利用上限に引っかかりにくい。スマホアプリからも操作できる。</td></tr>
+          <tr><td>複数を組み合わせる</td><td>Cursor・Claude Pro・ChatGPT Plus の3つで月60ドル程度に収める使い方も（10月4日の料金で）。同じ質問を複数のAIに投げて比べ、互いに確かめさせられる。</td></tr>
+          <tr><td>複数使う時のコツ</td><td>必要な情報をパソコンのフォルダにまとめ、どのAIもそこを読む形にする。定期実行やスキル（AIへの決まった指示）がAIごとにばらけないようにする。</td></tr>
+          <tr><td>費用を抑える考え方</td><td>判断はAI、決まった作業は GitHub Actions（自動実行の仕組み）や安いモデルに任せる。外部ツールとの連携は API（アプリ同士をつなぐ窓口）を優先し、画面を操作させるのは最後の手段にする（消費が大きいため）。決まった作業は別のAIツールに回して、Cursor の使用量を月末まで持たせている、という使い方も（10月18日）。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">料金・プラン名は 2026年10月時点のメンバーの発言です。料金は変わることがあるので、最新は各サービスの公式ページ（Cursor は <a href="https://cursor.com/pricing" style="color:var(--lead)">cursor.com/pricing</a>）で確かめてください。</p>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap">
+    <h2 class="sec">ことばの言い換え</h2>
+    <dl>
+      <dt>ワークスペース</dt><dd>Cursor の左側に並べる、作業に使うフォルダのまとまり</dd>
+      <dt>チャット</dt><dd>画面右の、AIに文字で頼む欄</dd>
+      <dt>モード</dt><dd>AIの動き方の切り替え（Agent・Plan など）</dd>
+      <dt>拡張機能</dt><dd>Cursor に機能を足す追加部品。Excel や PDF を見られるようにするものなど</dd>
+      <dt>パス</dt><dd>フォルダやファイルの場所を表す文字列</dd>
+      <dt>MD（マークダウン）</dt><dd>見出しや箇条書きを記号で書く、シンプルなテキストの書式</dd>
+    </dl>
+    <p class="note">分からないところは、止まった画面のスクショを添えて、いつものチャットや LINE で気軽に聞いてください。</p>
+  </div>
+</section>
+</main>
+
+</body>
+</html>
