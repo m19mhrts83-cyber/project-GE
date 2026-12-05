@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>神大家AI推進 第5回 運営協議</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif; background: #1a1a2e; color: #eee; min-height: 100vh; padding: 2rem 3rem; }
+    h1 { font-size: 1.75rem; margin: 0 0 0.5rem; border-bottom: 2px solid #4a9; padding-bottom: 0.5rem; }
+    h2 { font-size: 1.15rem; margin: 2rem 0 0.75rem; color: #9fd; }
+    .sub { color: #8b949e; margin-bottom: 1rem; font-size: 0.95rem; }
+    .note { background: #0f3460; padding: 0.75rem 1rem; border-radius: 8px; font-size: 0.9rem; margin-top: 2rem; color: #8b949e; }
+    .back { margin-bottom: 1.5rem; font-size: 0.95rem; }
+    .back a { display: inline-block; background: transparent; border: 1px solid #6a9; color: #8cf; padding: 0.4rem 0.8rem; border-radius: 8px; text-decoration: none; }
+    .back a:hover { background: #0f3460; color: #fff; }
+    .toc { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0; margin: 0 0 1rem; list-style: none; }
+    .toc a { display: inline-block; font-size: 0.85rem; color: #8cf; border: 1px solid #4a9; border-radius: 6px; padding: 0.25rem 0.6rem; text-decoration: none; background: #16213e; }
+    .toc a:hover { background: #0f3460; color: #fff; }
+
+    /* ===== スライド（第4回の資料と同じ、生成りの紙・こげ茶の文字・淡い水彩の色） ===== */
+    .deck { max-width: 1100px; margin: 0 auto; }
+    .slide {
+      --ink: #4a3b2f; --ink-soft: #6e5d4e; --line: #8a735f;
+      --blue: #dbe9f3; --orange: #f6dfc4; --green: #dcebd6; --pink: #f3d9dc; --purple: #e6dcef; --yellow: #f7ecc6;
+      position: relative; color: var(--ink);
+      background:
+        radial-gradient(ellipse at 8% 12%, rgba(240, 214, 180, 0.55), transparent 45%),
+        radial-gradient(ellipse at 92% 88%, rgba(200, 222, 238, 0.6), transparent 50%),
+        radial-gradient(ellipse at 85% 10%, rgba(214, 230, 240, 0.45), transparent 40%),
+        #fbf7ef;
+      border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,0.35);
+      margin: 0 0 2rem; padding: 2.2rem 3rem 2.6rem;
+      aspect-ratio: 16 / 9; display: flex; flex-direction: column; overflow: hidden;
+      font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
+      font-size: clamp(0.85rem, 1.45vw, 1.1rem); line-height: 1.6;
+      scroll-margin-top: 1rem;
+    }
+    .slide .no { position: absolute; right: 1.1rem; bottom: 0.6rem; font-size: 0.75rem; color: var(--ink-soft); }
+    .slide h3 { font-size: 1.75em; margin: 0 auto 1.1rem; padding: 0 0.6em 0.25rem; border-bottom: 2px solid var(--line); text-align: center; font-weight: 700; letter-spacing: 0.02em; }
+    .slide h4 { font-size: 1.05em; margin: 0 0 0.4rem; }
+    .slide p { margin: 0.3rem 0; }
+    .slide ul, .slide ol { margin: 0.2rem 0; padding-left: 1.3em; }
+    .slide li { margin: 0.25rem 0; }
+    .slide .body { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 0.8rem; min-height: 0; }
+    .slide small, .slide .foot { font-size: 0.8em; color: var(--ink-soft); }
+    .slide .foot { margin-top: 0.6rem; }
+    .pill { display: inline-block; font-size: 0.8em; padding: 0.05em 0.6em; border-radius: 999px; border: 1px solid var(--line); background: #fff8; white-space: nowrap; }
+    .box { border: 1.5px solid var(--line); border-radius: 14px; padding: 0.7em 1em; background: rgba(255,255,255,0.55); }
+    .box.blue { background: var(--blue); } .box.orange { background: var(--orange); } .box.green { background: var(--green); }
+    .box.pink { background: var(--pink); } .box.purple { background: var(--purple); } .box.yellow { background: var(--yellow); }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.8rem; }
+    table.t { width: 100%; border-collapse: collapse; font-size: 0.92em; background: rgba(255,255,255,0.6); border-radius: 10px; overflow: hidden; }
+    table.t th, table.t td { border-bottom: 1px solid #d8cbbb; padding: 0.4em 0.6em; text-align: left; vertical-align: top; }
+    table.t th { background: #efe3d2; font-weight: 700; }
+    table.t td.num, table.t th.num { text-align: right; white-space: nowrap; }
+    table.t tr:last-child td { border-bottom: none; }
+    table.t .rec { background: rgba(220, 235, 214, 0.7); }
+    .bar { display: inline-block; height: 0.7em; background: #c9a77f; border-radius: 3px; vertical-align: middle; margin-left: 0.4em; }
+    .bar.b2 { background: #8fb3cf; }
+    .big { font-size: 1.4em; font-weight: 700; }
+
+    /* 表紙 */
+    .cover .body { align-items: center; text-align: center; }
+    .cover .title { font-size: 2.3em; font-weight: 700; margin: 0; line-height: 1.35; }
+    .cover .date { font-size: 1.15em; margin-top: 0.6rem; }
+    .cover .who { margin-top: 1.2rem; color: var(--ink-soft); }
+
+    /* 流れ */
+    .flow { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.7rem; }
+    .flow li { display: flex; align-items: center; gap: 0.8rem; margin: 0; }
+    .flow .min { flex: 0 0 4.2em; height: 4.2em; border-radius: 50%; border: 2px solid var(--line); display: flex; align-items: center; justify-content: center; font-weight: 700; background: #fff9; }
+    .flow .txt { flex: 1; border: 1.5px solid var(--line); border-radius: 999px; padding: 0.45em 1.2em; background: rgba(255,255,255,0.6); }
+
+    /* 3案の流れ */
+    .plan { display: flex; flex-direction: column; gap: 0.35rem; }
+    .plan h4 { text-align: center; }
+    .step { border: 1.5px solid var(--line); border-radius: 10px; padding: 0.35em 0.6em; background: rgba(255,255,255,0.7); font-size: 0.88em; }
+    .step b { display: inline-block; min-width: 3.6em; }
+    .arrow { text-align: center; color: var(--line); line-height: 1; font-size: 0.9em; }
+
+    .hflow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr; gap: 0.4rem; align-items: stretch; }
+    .hflow .step { font-size: 0.88em; }
+    .harrow { align-self: center; color: var(--line); }
+    .appx { background: #f4f1ea; }
+    .blank td { height: 2.1em; }
+    .fill { border: 1.5px dashed var(--line); border-radius: 10px; min-height: 3.2em; padding: 0.5em 0.8em; color: var(--ink-soft); background: rgba(255,255,255,0.4); }
+
+    /* スマホ: 16:9 をやめて縦に伸ばす */
+    @media (max-width: 760px) {
+      body { padding: 1.25rem 1rem; }
+      .slide { aspect-ratio: auto; padding: 1.4rem 1.1rem 2rem; font-size: 0.92rem; }
+      .slide h3 { font-size: 1.3em; }
+      .grid2, .grid3, .hflow { grid-template-columns: 1fr; }
+      .harrow { transform: rotate(90deg); justify-self: center; }
+      .cover .title { font-size: 1.6em; }
+      .cover .body { min-height: 14rem; }
+      .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .scroll table.t { min-width: 34rem; }
+    }
+    @media print {
+      @page { size: A4 landscape; margin: 0; }
+      body { background: #fff; padding: 0; }
+      .back, .page-head, .note { display: none; }
+      .slide { box-shadow: none; border-radius: 0; margin: 0; width: 100vw; height: 100vh; aspect-ratio: auto; page-break-after: always; break-after: page; font-size: 14pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <p class="back"><a href="kamiooya-ai.html">← 神大家AI推進相談 トップへ</a>
+    · <a href="index.html">DX互助会 勉強会資料へ</a>
+    · <a href="kamiooya-ai-05-motion.html">モーション版</a>
+  </p>
+  <div class="page-head">
+    <h1>第5回 運営協議 — 2026年12月9日（水）11:00〜12:00</h1>
+    <p class="sub">神大家さんクラブのAI推進相談</p>
+    <p class="sub">この2週間のご報告 → <strong>いちばん決めたいこと：1月の一般公開での承認の方法</strong> → その他：決まった進め方 → 次回までの ToDo（最後に付録：ほかに考えた案）。</p>
+    <ul class="toc">
+      <li><a href="#s1">1 表紙</a></li>
+      <li><a href="#s3">3 利用状況</a></li>
+      <li><a href="#s4">4 進展</a></li>
+      <li><a href="#s6">6 持ち帰り事項</a></li>
+      <li><a href="#s7">7 承認の方法</a></li>
+      <li><a href="#s9">9 決めたいこと</a></li>
+      <li><a href="#s10">10 教えていただきたいこと</a></li>
+      <li><a href="#s11">11 その他</a></li>
+      <li><a href="#s12">12 付録：ほかに考えた案</a></li>
+      <li><a href="#s14">14 付録：作業の見込み</a></li>
+    </ul>
+  </div>
+
+  <div class="deck">
+
+    <!-- 1 表紙 -->
+    <section class="slide cover" id="s1">
+      <div class="body">
+        <p class="title">神大家AI推進 第5回 運営協議</p>
+        <p class="date">2026年12月9日（水）11:00〜12:00</p>
+        <p class="who">神大家さんクラブのAI推進相談　／　松野</p>
+      </div>
+      <span class="no">1</span>
+    </section>
+    <!-- 2 本日の流れ -->
+    <section class="slide" id="s2">
+      <h3>本日の流れ（60分）</h3>
+      <div class="body">
+        <ol class="flow">
+          <li><span class="min">10分</span><span class="txt">1. この2週間のご報告（利用状況・進展・持ち帰り事項）</span></li>
+          <li><span class="min">25分</span><span class="txt">2. <strong>本日いちばん決めたいこと</strong>：1月の一般公開での承認の方法（第4回の方向＝事務局のリストで進めるための決めごと）</span></li>
+          <li><span class="min">15分</span><span class="txt">3. その他：決まった進め方の確認（改善履歴のお知らせ・Vimeo 退避・WeStudy のバックアップ）</span></li>
+          <li><span class="min">10分</span><span class="txt">4. 次回までの ToDo の確認</span></li>
+        </ol>
+        <p class="foot">ほかに考えた案（案B・案C）は、最後の付録にまとめています。</p>
+      </div>
+      <span class="no">2</span>
+    </section>
+    <!-- 3 利用状況 -->
+    <section class="slide" id="s3">
+      <h3>神大家AIナビの利用状況</h3>
+      <div class="body">
+        <div class="scroll">
+          <table class="t">
+            <thead><tr><th>週（月曜〜）</th><th class="num">利用アカウント</th><th class="num">Q&amp;Aチャットでの質問数</th><th class="num">検索タブから検索した数<br><small>（オプチャとサイトのコメントをまとめて検索）</small></th></tr></thead>
+            <tbody>
+              <tr><td>11/9〜</td><td class="num">4</td><td class="num">9<span class="bar" style="width:0.9em"></span></td><td class="num">6<span class="bar b2" style="width:0.6em"></span></td></tr>
+              <tr><td>11/16〜 <span class="pill">11/20 エグゼ会員へご案内</span></td><td class="num">10</td><td class="num">32<span class="bar" style="width:3.2em"></span></td><td class="num">3<span class="bar b2" style="width:0.3em"></span></td></tr>
+              <tr><td>11/23〜</td><td class="num">15</td><td class="num">42<span class="bar" style="width:4.2em"></span></td><td class="num">1<span class="bar b2" style="width:0.1em"></span></td></tr>
+              <tr><td>11/30〜 <span class="pill">12/1 会員全員へ講座動画探しを公開</span></td><td class="num">12</td><td class="num">45<span class="bar" style="width:4.5em"></span></td><td class="num">1<span class="bar b2" style="width:0.1em"></span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <ul>
+          <li>11/20 以降、<strong>21アカウント</strong>が利用し、うち <strong>13</strong> が2日以上使っています。</li>
+          <li>回答の評価（11/20 以降）：良い <strong>5件</strong>・悪い <strong>0件</strong>。</li>
+        </ul>
+        <p class="foot">数字は12月5日時点（11/30〜の週は12/5までの6日分）。松野の利用は除き、個人に戻せない件数だけを数えています。運営の皆さまの利用は含まれる可能性があります。</p>
+      </div>
+      <span class="no">3</span>
+    </section>
+    <!-- 4 前回からの進展① -->
+    <section class="slide" id="s4">
+      <h3>前回（11/25）からの進展①</h3>
+      <div class="body">
+        <div class="grid2">
+          <div class="box orange"><h4>講座動画を探しやすく</h4>講座のタイトルからも探し、回答の最初に「講座名・WeStudyリンク・コース」の一覧（最大8本）を出します。12/1 に会員全員へ公開。<br><small>例：「公庫について解説している講座の動画を探して」→「公庫の基本を知る」などが並ぶ</small></div>
+          <div class="box blue"><h4>字幕の誤字</h4>聞き間違いの<strong>137語</strong>を直して全講座に反映。迷う<strong>36語</strong>は確認ページで「直す／直さない／あとで」を判定中。<br><small>例：融資の話の「高校」は「公庫」に／学校の話の「高校」はそのまま。銀行の話の「視点」は「支店」に</small></div>
+          <div class="box green"><h4>停止への備え</h4>15分ごとの見回りと、「一時停止中」をお知らせする入口ページを用意しました。</div>
+          <div class="box purple"><h4>11/22 の停止</h4>提供元の回答（原因と対応）を 11/25 に共有しました。</div>
+          <div class="box yellow"><h4>オプチャ一覧</h4>本文の表示を広げ、列の幅を調整できるようにしました。</div>
+        </div>
+      </div>
+      <span class="no">4</span>
+    </section>
+    <!-- 5 前回からの進展② -->
+    <section class="slide" id="s5">
+      <h3>前回からの進展② 12/2〜の改修</h3>
+      <div class="body">
+        <div class="grid2">
+          <div class="box orange"><h4>講座を名指しした要約</h4>「〇〇の講座を要約して」と聞かれた時は、その講座の字幕だけをもとに要約するようにしました。別の講座やオプチャの内容が混ざりません。</div>
+          <div class="box blue"><h4>候補をボタンで選んで要約</h4>講座名があいまいな時は、候補の講座をボタンで出し、選んだ講座を要約します。<br><small>いまは管理者の画面でお試しいただける状態です。</small></div>
+        </div>
+      </div>
+      <span class="no">5</span>
+    </section>
+    <!-- 6 持ち帰り事項 -->
+    <section class="slide" id="s6">
+      <h3>持ち帰り事項の状況</h3>
+      <div class="body">
+        <div class="scroll">
+          <table class="t">
+            <thead><tr><th>事項</th><th>担当</th><th>状況</th></tr></thead>
+            <tbody>
+              <tr><td>承認の作り直し（自動承認がうまく働かない原因と、負担を減らす方法）</td><td>松野</td><td>12/9 の決定を受けて着手</td></tr>
+              <tr><td>質問数からの費用の試算と、予測・実績の表示</td><td>松野</td><td>試算済み。実績は随時更新</td></tr>
+              <tr><td>入口のURL見直し（停止表示に必要）</td><td>松野</td><td>ドメインのご回答待ち</td></tr>
+              <tr><td>利用者への使い心地の聞き取り</td><td>運営</td><td>12/9 に確認</td></tr>
+              <tr><td>復元作業の整理の共有／今後の取り組みリスト</td><td>運営</td><td>伺いたい</td></tr>
+              <tr><td>Vimeo 動画退避の打ち合わせ設定／個別相談のご案内</td><td>運営</td><td>伺いたい</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <span class="no">6</span>
+    </section>
+    <!-- 7 承認：分かっていること -->
+    <section class="slide" id="s7">
+      <h3>本日いちばん決めたいこと：1月の一般公開での承認の方法</h3>
+      <div class="body">
+        <p>第4回で方向はほぼ決まりました。本日は、その方向で1月に間に合わせるための細かい点を決めたいと思います。</p>
+        <h4>決まっていること（第4回・11/25 目黒さんのご回答より）</h4>
+        <ul>
+          <li>有料は月額のサブスク。支払いの確認と、承認リストの手入れは事務局が担える。</li>
+          <li>判定は「決済済みの一覧」で行い、申込者を毎回目で確かめることはしない。</li>
+          <li>承認用リストは Google ドライブに置く。項目は会員番号・氏名・AIナビ用メール。</li>
+          <li>先に対象者を登録し、その後で本人がアカウントを作る2段階。</li>
+          <li>退会はリストから消す運用。ただし消し漏れが起きることがある。</li>
+        </ul>
+        <div class="box pink"><strong>いまの課題：</strong>今の自動承認は名簿（約2,700件）と<strong>氏名の表記</strong>で照合しており、空白や全角・半角の違いで外れてしまいます。新規登録は 11/28 から止めています。</div>
+      </div>
+      <span class="no">7</span>
+    </section>
+    <!-- 8 案Aの流れ -->
+    <section class="slide" id="s8">
+      <h3>承認の方法：氏名ではなく「会員番号＋メール」で照合する</h3>
+      <div class="body">
+        <div class="box yellow"><strong>照合のしかたを変えます：</strong>氏名ではなく<strong>「会員番号＋メールアドレス」</strong>で照合します。氏名は人が見て確かめる用で、照合には使いません。</div>
+        <div class="hflow">
+          <div class="step"><b>① 申込</b><br>会員がオレンジフォームで申し込むと、共有シート（Google ドライブ）に1行入る</div>
+          <div class="harrow">▶</div>
+          <div class="step"><b>② 支払い確認</b><br>事務局が支払いを確かめたら、その行の「支払い確認済み」に印を付ける</div>
+          <div class="harrow">▶</div>
+          <div class="step"><b>③ 登録</b><br>印が付いた方は承認待ちなしで新規登録へ進み、パスワードなどを設定すればログインできる</div>
+          <div class="harrow">▶</div>
+          <div class="step"><b>④ リストにない・印がない方</b><br>承認者にメールが届き、承認するか・しないかを選ぶ（今の手動承認を残す形）</div>
+        </div>
+        <div class="grid2">
+          <div class="box green">
+            <h4>よい所</h4>
+            <ul>
+              <li>事務局の作業は「支払い確認済みに印を付ける」だけ。</li>
+              <li>氏名の表記の違い（空白・全角／半角）で外れない。</li>
+            </ul>
+          </div>
+          <div class="box pink">
+            <h4>気になる所</h4>
+            <ul>
+              <li>シートの読み込みは1日1回（急ぎは管理画面のボタン）。</li>
+              <li>それまでの間は、メールでの承認に回ります。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <span class="no">8</span>
+    </section>
+    <!-- 9 決めたいこと4つ -->
+    <section class="slide" id="s9">
+      <h3>この方法で、本日決めたいこと（4つ）</h3>
+      <div class="body">
+        <ol>
+          <li><strong>リストの持ち主と置き場所</strong>：持ち主は事務局。共有ドライブのどこに置くか。</li>
+          <li><strong>列</strong>：会員番号・氏名・メール・支払い確認済み・状態（有効／停止）・更新日。都道府県は入れません。パスワードは入れません。</li>
+          <li><strong>照合のしかた</strong>：「会員番号＋メール」でよいか。</li>
+          <li><strong>退会・未払い</strong>：「停止」にするか、行を消すか。</li>
+        </ol>
+      </div>
+      <span class="no">9</span>
+    </section>
+    <!-- 10 教えていただきたいこと4つ -->
+    <section class="slide" id="s10">
+      <h3>この方法で、教えていただきたいこと（3つ）</h3>
+      <div class="body">
+        <ol>
+          <li>照合はオレンジフォームから入ったメールで行います。AIナビで別のメールを使いたい方がいても、それで問題ないでしょうか。</li>
+          <li>オレンジフォームの申込が入る共有シートを、AIナビから直接読める形にできますか。置き場所はどこにしますか。</li>
+          <li><strong>ご提案</strong>：消し漏れへの備えとして、月1回、月初めに先月分を更新し、申込の件数とリストの『有効』の件数を AIナビの管理画面に並べてお見せします。</li>
+        </ol>
+      </div>
+      <span class="no">10</span>
+    </section>
+    <!-- 11 その他 -->
+    <section class="slide" id="s11">
+      <h3>その他：決まった進め方</h3>
+      <div class="body">
+        <div class="grid3">
+          <div class="box yellow">
+            <h4>① 改善履歴のお知らせ</h4>
+            <p>トップページで会員の皆さまにお知らせする方針に決まりました（確認は不要）。</p>
+          </div>
+          <div class="box blue">
+            <h4>② Vimeo 動画の退避</h4>
+            <p>12/5 に今村さんと相談済み。今村さんに作業の様子を動画に撮っていただき、その流れをもとに自動化の仕組みを考えて、結果を共有します。まず Dropbox にも確保します（止まった時の代わりの配信は別途）。</p>
+          </div>
+          <div class="box purple">
+            <h4>③ WeStudy のバックアップ</h4>
+            <p>すべてを戻す前提にせず、必要なものに絞ります（ユーザー一覧が中心。要否は啓太さんに確認）。learningBOX のアカウントをいただき、1コース分で復元の検証まで行い、手順と見込み時間をまとめます。</p>
+          </div>
+        </div>
+      </div>
+      <span class="no">11</span>
+    </section>
+    <!-- 12 付録：ほかに考えた案（流れ） -->
+    <section class="slide appx" id="s12">
+      <h3>付録：ほかに考えた案（案B・案Cの流れ）</h3>
+      <div class="body">
+        <div class="grid2">
+          <div class="plan">
+            <h4>案B　申込フォームの一覧をそのまま読む</h4>
+            <div class="step"><b>会員</b>オレンジフォームで申し込む</div>
+            <div class="arrow">▼</div>
+            <div class="step"><b>事務局</b>支払いを確かめ、「支払い済み」の列に印を付ける</div>
+            <div class="arrow">▼</div>
+            <div class="step"><b>AIナビ</b>毎朝フォームの一覧を読み、印のある人を通す</div>
+            <div class="arrow">▼</div>
+            <div class="step"><b>退会</b>印を外す（退会の情報はフォームに無いため、別の手当てが要る）</div>
+          </div>
+          <div class="plan">
+            <h4>案C　招待メールから登録する</h4>
+            <div class="step"><b>事務局</b>支払いを確かめる</div>
+            <div class="arrow">▼</div>
+            <div class="step"><b>事務局</b>管理画面から1人ずつ招待メールを送る</div>
+            <div class="arrow">▼</div>
+            <div class="step"><b>会員</b>メールのリンクから登録して使う</div>
+            <div class="arrow">▼</div>
+            <div class="step"><b>退会</b>管理画面でその人を1人ずつ停止する</div>
+          </div>
+        </div>
+        <p class="foot">本編の方法（事務局のリストを正にする）を「案A」として比べています。</p>
+      </div>
+      <span class="no">12</span>
+    </section>
+    <!-- 13 付録：比べ -->
+    <section class="slide appx" id="s13">
+      <h3>付録：ほかに考えた案（比べ）</h3>
+      <div class="body">
+        <div class="scroll">
+          <table class="t">
+            <thead><tr><th style="width:13%"></th><th class="rec" style="width:29%">案A　事務局のリスト</th><th style="width:29%">案B　申込フォームの一覧</th><th style="width:29%">案C　招待メール</th></tr></thead>
+            <tbody>
+              <tr><th>事務局の手間</th><td class="rec">「支払い確認済み」に印を付けるだけ</td><td>「支払い済み」の印を付けるだけ</td><td>1人ごとに招待メールを送る</td></tr>
+              <tr><th>会員が使えるまで</th><td class="rec">印を付けた翌朝（ボタンで即時も可。それまではメールで承認）</td><td>印を付けた翌朝</td><td>招待メールを受け取ってすぐ</td></tr>
+              <tr><th>退会の扱い</th><td class="rec">「停止」にすれば翌朝から止まる</td><td>フォームに退会の情報が無く、別の一覧か列が要る</td><td>管理画面で1人ずつ停止</td></tr>
+              <tr><th>表記ゆれへの強さ</th><td class="rec">強い（会員番号＋メールで照合。氏名は使わない）</td><td>ふつう（申込時の入力をそのまま使うので、打ち間違いが残る）</td><td>強い（リンクで本人が決まる）</td></tr>
+              <tr><th>作業の見込み</th><td class="rec">約13時間（基本11時間＋見込み違いへの備え2割）。内訳は次のページ</td><td>見積もっていません</td><td>見積もっていません</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="foot">案Aは本編の方法です。案B・案Cの作業時間は見積もっていません。</p>
+      </div>
+      <span class="no">13</span>
+    </section>
+    <!-- 14 付録：作業の見込み -->
+    <section class="slide appx" id="s14">
+      <h3>付録：本編の方法（案A）の作業の見込み</h3>
+      <div class="body">
+        <div class="scroll">
+          <table class="t" style="font-size:0.74em;line-height:1.35">
+            <thead><tr><th style="width:4%"></th><th style="width:22%">工程</th><th>内容</th><th class="num" style="width:9%">時間</th></tr></thead>
+            <tbody>
+              <tr><td>1</td><td>仕様の詰め</td><td>申込シートの列名・置き場所・読み取りの許可、停止か削除か、件数の数え方を、12/9 の決定に合わせて運営と確認</td><td class="num">1.0</td></tr>
+              <tr><td>2</td><td>申込シートの読み込み</td><td>今ある毎朝の名簿取り込みを作り替え、印があり「有効」の行だけを照合用に置く</td><td class="num">1.5</td></tr>
+              <tr><td>3</td><td>会員番号＋メールで照合</td><td>登録時の自動承認と管理画面の照合表示を、氏名からメールに切り替え（同じ番号の二重登録の確認は今のものを使う）</td><td class="num">1.0</td></tr>
+              <tr><td>4</td><td>印がない方の承認メール</td><td>今ある登録のお知らせメールに「リストにない／印がない」を書き添える（承認の画面は今のまま）</td><td class="num">0.5</td></tr>
+              <tr><td>5</td><td>急ぎのボタン</td><td>管理画面から読み込みを今すぐ動かせるようにする（今は Mac で毎朝動かしているため、GitHub の定期実行へ移す）</td><td class="num">2.0</td></tr>
+              <tr><td>6</td><td>停止の反映</td><td>「停止」の方を翌朝からログインできないようにする（今ある退会の処理を使う）</td><td class="num">1.0</td></tr>
+              <tr><td>7</td><td>月1回の件数並べ</td><td>月初めに先月分の申込件数と「有効」の件数を記録し、管理画面に並べる</td><td class="num">1.5</td></tr>
+              <tr><td>8</td><td>テスト</td><td>自動テストの追加と、試験用スイッチで自分のメールを使った通し確認</td><td class="num">1.5</td></tr>
+              <tr><td>9</td><td>本番の切り替え</td><td>公開・切り替えと、事務局向けの手順1枚</td><td class="num">1.0</td></tr>
+              <tr><th></th><th>小計</th><td></td><td class="num">11.0</td></tr>
+              <tr><th></th><th>見込み違いへの備え（2割）</th><td>共有シートの形や読み取りの許可が分かってから決まる部分があるため</td><td class="num">2.2</td></tr>
+              <tr><th></th><th>合計</th><td><strong>約13時間</strong></td><td class="num"><strong>13.2</strong></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="foot" style="margin-top:0.4em">今ある仕組み（毎朝の名簿取り込み・登録時の自動承認・承認待ちのお知らせメール・管理画面の照合表示・退会の処理）を作り替えて使う前提です。共有シートを直接読めない場合や、12/9 の決定で範囲が変わる場合は見直します。</p>
+      </div>
+      <span class="no">14</span>
+    </section>
+
+  </div>
+
+  <p class="note">※ スマホでは1枚ずつ縦に読めます。印刷（PDF保存）すると、1ページ1枚の横向きで出ます。</p>
+</body>
+</html>
