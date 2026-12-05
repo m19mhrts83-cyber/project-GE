@@ -21,7 +21,7 @@ Claude Code / Cursor（Jarvis）/ Codex / GenCode / Grok Bot など、**どの�
 | [`61_業務設計・実装・運用管理の役割分担`](61_AI社員の業務設計・実装・運用管理の役割分担_20261121.md) | **AI 社員を作る・直す時の進め方：FlowForge＝業務設計／ChatGPT＝設計・仕様／BL＝棚卸し・進行管理／Claude Code＝実装／Jarvis ダッシュボード＝運用実績。FlowForge の編集の決まり（`patch_flowforge_flow` 優先・了承後・`verified=true`）** |
 | [`62_ボット共通ルール入口`](62_ボット共通ルール入口_20261123.md) | **新しいボットが最初に読む入口（毎回読む12項目＋正本リンク）** |
 | [`55_Banto_Grok連携運用`](55_Banto_Grok連携運用_20261107.md) | **番頭さん（Banto/Muse）とホーク（Grok）の役割、監視・完了確認・権限境界、試験運用中の未確定事項** |
-| [`57_ニュース配信_Webhook評価`](57_ニュース配信_Webhook評価_20261108.md) | **本人向けニュース4本：Bantoが#report Webhook投稿、Jarvisが👍👎回収** |
+| [`57_ニュース配信_Webhook評価`](57_ニュース配信_Webhook評価_20261108.md) | **本人向けニュース：番頭さんが #news に親＝要約・スレ＝詳細で投稿、Jarvis が松野さんの👍👎を毎日21:30に記録・興味要約** |
 | [`54_Grok×番頭相互補完`](54_Grok_番頭Banto相互補完_20261107.md) | **Grok Bot＝攻め／番頭（Banto・Muse）＝守り・先回り。指摘〜解決確認・省コスト・権限。Jarvisは二重巡回しない** |
 | [`48_読まなくてよいMD一覧`](48_読まなくてよいMD一覧_20261024.md) | 名指し時だけ開く MD（AI 使用量の節約） |
 | 家ルール例 | [`config/claude_code_home_CLAUDE.example.md`](../../config/claude_code_home_CLAUDE.example.md) → `~/.claude/CLAUDE.md` |
@@ -57,9 +57,9 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_agent_run_lock.p
 1. **フォルダ名（`NNN_名前`）は状態で変えない**
 2. `agents_registry.yaml` の `status` を正とする（`候補` / `設計中` / `運用確認` / `運用` / `停止`）
 3. **status を変えるときは先にチャットで提案**し、松野了承後にだけ registry／マーカーを更新する（無言で `運用` に上げない）
-4. 社員フォルダ: `設計中` 以上ならマーカー  
-   `00_🔵設計中.md` / `00_🟡運用確認.md` / `00_🟢運用.md` / `00_⛔停止.md`  
-   （**ファイル名が印。中を開かなくてよい**。`候補`はマーカーなし）
+4. 社員フォルダ: 全社員にマーカー  
+   `00_⚪候補.md` / `00_🔵設計中.md` / `00_🟡運用確認.md` / `00_🟢運用.md` / `00_⛔停止.md`  
+   （**ファイル名が印。中を開かなくてよい**）。フォルダの 00_ シグナル（`00_⚪候補.md` 等）は週次（土曜 07:30・GHA agent-team-sync）で registry から自動更新。手で付け替えない（registry を直す）（2026-12-06）
 5. 部門直下: **`00_状態ボード.md`** を同期（配下一覧）
 6. README 見出しに `【運用】` 等の接頭辞
 7. 了承後の反映は手書きより **同期スクリプト**:

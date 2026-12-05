@@ -284,7 +284,7 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       const [u,parent,owner]=await Promise.all([deps.member(job.user_id),parentSession(job.parent_session_ref),deps.chatOwner(job.chat_id)]);
       return !!(u&&u.status==='approved'&&u.authVersion===job.auth_version&&sessionActive(job.user_id,parent,u)&&owner===job.user_id);
     },
-    execute:async(job,signal)=>{
+    execute:async(job,signal,lessonSourceId)=>{
       // deep = (1)の「より詳しく調べる」。意味検索を上位のモデルで、使い回しなしで答える。
       if(job.mode!=='semantic'&&job.mode!=='deep'){
         const result=compactAnswerResult(await backend('POST','/chat-sessions/'+job.chat_id+(job.mode==='fast'?'/messages-fast':'/messages'),{content:job.query,actor_user_id:job.user_id},signal));
@@ -294,7 +294,7 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       }
       await backend('POST','/chat-sessions/'+job.chat_id+'/messages-append',{role:'user',content:job.query},signal);
       // (1) 使用量の削減。スイッチ cost_saving が見える人の質問だけ。読めなければ今までどおり。
-      let saving=false,withContext=false,videoFinder=false;
+      let saving=false,withContext=false,videoFinder=false,namedLesson=false,lessonChoices=false;
       try{
         const flags=await deps.featureFlags!();const list=Array.isArray(flags)?flags:[];
         // オフ・全員公開のときは本人を引き直さない（会員情報の読み出しを増やさない）
@@ -311,7 +311,10 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
         withContext=await allowed('chat_context');
         // 「〇〇の講座動画を探して」でタイトルからも探し、回答の最初に講座一覧を出す（スイッチ video_finder、2026-11-27）。
         videoFinder=await allowed('video_finder');
-      }catch{saving=false;withContext=false;videoFinder=false;}
+        namedLesson=await allowed('named_lesson_summary');
+        lessonChoices=await allowed('lesson_choices');
+      }catch{saving=false;withContext=false;videoFinder=false;namedLesson=false;lessonChoices=false;}
+      if(lessonSourceId!==undefined&&!lessonChoices)throw new Error('lesson selection unavailable');
       let history:{question:string;answer:string}[]=[];
       if(withContext){
         try{
@@ -322,7 +325,7 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       }
       const deep=job.mode==='deep';
       // 前のやり取りを踏まえた答えは、同じ文面の質問でも中身が変わるので使い回さない・保存しない。
-      const reuse=saving&&!deep&&!history.length;
+      const reuse=saving&&!deep&&!history.length&&!namedLesson&&!lessonChoices;
       const key=reuse?await queryKey(job.query):'';
       if(reuse){
         try{
@@ -337,7 +340,7 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
         }catch{/* 使い回しが読めなくても答えは作る */}
       }
       const tier=saving&&!deep?answerTier(job.query):'standard';
-      const response=await jobsRuntime.semantic(new Request(semanticUrl,{method:'POST',headers:{'Content-Type':'application/json','X-Gateway-Proof':c.gatewaySecret},body:JSON.stringify({query:job.query,session_id:job.chat_id,user_id:job.user_id,comment_limit:100,chunk_limit:50,openchat_limit:20,match_threshold:0.22,...(tier==='lite'?{answer_tier:'lite'}:{}),...(history.length?{history}:{}),...(withContext?{clarify:true}:{}),...(videoFinder?{video_finder:true}:{})}),signal}));
+      const response=await jobsRuntime.semantic(new Request(semanticUrl,{method:'POST',headers:{'Content-Type':'application/json','X-Gateway-Proof':c.gatewaySecret},body:JSON.stringify({query:job.query,session_id:job.chat_id,user_id:job.user_id,comment_limit:100,chunk_limit:50,openchat_limit:20,match_threshold:0.22,...(tier==='lite'?{answer_tier:'lite'}:{}),...(history.length?{history}:{}),...(withContext?{clarify:true}:{}),...(videoFinder?{video_finder:true}:{}),...(namedLesson?{named_lesson_summary:true}:{}),...(lessonChoices?{lesson_choices:true,lesson_source_id:lessonSourceId}:{})}),signal}));
       const result=await response.json();
       if(!response.ok){if(signal.aborted)throw signal.reason;throw new UpstreamError(result?.code==='semantic_disabled'?'semantic_disabled':'operation_failed',503);}
       const answer=String(result.answer||'').trim();if(!answer)throw new Error('empty_answer');

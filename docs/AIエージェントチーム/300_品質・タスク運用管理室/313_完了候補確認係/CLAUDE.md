@@ -1,5 +1,7 @@
 # Todoistタスク処置（313）
 
+> **2026-12-05 318へ統合（松野さん決定）**: 313 の定時（金曜20:00 週の整理・毎日19:30 閉じ漏れ検知）は止め、318 の毎朝10:30 の runner（`launchd/jarvis_todoist_318_runner.sh`）が回す（週の整理＝金曜の朝・閉じ漏れ＝毎朝）。このフォルダ・スクリプト・手動の `--weekly --undo` は残す。
+
 **作業を始めたら、まず [`PROGRESS.md`](./PROGRESS.md) を読む**（続き・運用格上げがここにある）。
 
 ビルダー「物件と連絡の見守り隊」由来。Todoist の完了候補を仕分けし、**確認のみは自動クローズ**、**要判断だけ人に残す**。  
@@ -16,7 +18,13 @@
 
 ## AIオートメーション（作業フロー）
 
-- **FlowForge（開く）**: [flow_HyQRXkqw8SMz_Jg1ipPsQVcp](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HyQRXkqw8SMz_Jg1ipPsQVcp)
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/313](https://jarvis-dashboard-amber.vercel.app/agent-team/313)。flow.json はまだ（[`flow.md`](./flow.md) の図が今の正）
+- FlowForge は移行期間の参考・読むだけ: [flow_HyQRXkqw8SMz_Jg1ipPsQVcp](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HyQRXkqw8SMz_Jg1ipPsQVcp)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
+- **FlowForge（移行期間の参考・読むだけ）**: [flow_HyQRXkqw8SMz_Jg1ipPsQVcp](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HyQRXkqw8SMz_Jg1ipPsQVcp)
 - 一覧・進捗: [`15_FlowForge全体系_進捗_20261010.md`](../../15_FlowForge全体系_進捗_20261010.md)
 - 設計の流れ図: [`flow.md`](./flow.md)（微修正はここを見て人が直す）
 - Phase1: [`docs/phase1-l1-digest.md`](./docs/phase1-l1-digest.md)

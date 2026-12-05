@@ -5,7 +5,12 @@
 
 ## AIオートメーション（作業フロー）
 
-- **FlowForge（開く）**: 未作成。当面の正は [`flow.md`](./flow.md)（v2・618 形式の20工程、2026-11-15 松野さん了承）
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/116](https://jarvis-dashboard-amber.vercel.app/agent-team/116)と、このフォルダの [`flow.json`](./flow.json)（図は [`flow.md`](./flow.md)）
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
+- **FlowForge（移行期間の参考・読むだけ）**: 未作成。当面の正は [`flow.md`](./flow.md)（v2・618 形式の20工程、2026-11-15 松野さん了承）
 - 一覧・進捗: [`15_FlowForge全体系_進捗_20261010.md`](../../15_FlowForge全体系_進捗_20261010.md)
 - 設計正本: [`Jarvis_メール要対応_Slack操作_20261019.md`](../../../Jarvis_メール要対応_Slack操作_20261019.md)
 
@@ -84,6 +89,8 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-02 | iMessage 送信係の「Messages の操作許可が付けられない」対策。原因の見当: 係の Python（uv の python3.11）は識別子のない linker の ad-hoc 署名（`Identifier=-`）で、launchd から osascript を呼ぶと TCC が名前付きの項目を作れず、オートメーションの一覧に出ない・ダイアログも出ないまま60秒待ちになっていた。送信部分を bundle id 付きアプレット `~/Applications/JarvisiMessageSender.app`（`com.matsunoma.jarvis.imessage-sender`・Dock に出ない）に包み、係は `open -g -a` で依頼dir（`~/Library/Application Support/jarvis-imessage-sender/requests/`・700／600・番号と本文はコマンド行に出さない）を渡して結果ファイルを待つ。アプリは deadline（係の待ち時間−5秒）を過ぎた・依頼dirが消えた時は送らない（許可ダイアログを後から押しても遅れて送らない）。作る: `launchd/build_imessage_sender_app.sh`（ソースが同じなら作り直さない。作り直すと ad-hoc 署名が変わり許可は付け直し）。許可確認（送らない）: `scripts/jarvis_imessage_send_worker.py --ping` → 12/2 Orca から `ok accounts=6`（ダイアログなしで通った）。自分宛てテストの宛先 `JARVIS_IMESSAGE_SEND_TEST_TO` は電話番号のほか iMessage のメールアドレスも可（松野さんの iMessage はメールのアカウントだけ。chat.db の自分発信 `message.account` の `E:` から取り `.env.jarvis_private` に追加）。12/2 23:25 `--selftest` ok・chat.db で自分発信と受信の両方を確認 |
+| 2026-12-02 | 段階2を本番反映（松野さん了承）: #787 マージ（d2ce86a9）、Supabase に `20261202_chat_send_jobs` 適用（RLS 有効・anon 不可）、Mac に launchd `com.matsunoma.jarvis.imessage-send-worker` を導入（running・心拍 `sync_meta.imessage_send_worker_at`・ログ `~/Library/Logs/jarvis_imessage_send/worker.*.log`）。launchd 経由の自分宛て `--selftest` は osascript が60秒で終わらず未送信（Messages の自動操作許可が未付与とみられる）。許可が出るまで、本番カードで押すと「送れたか不明」になる。許可の対象は係の Python（`~/.local/share/uv/python/cpython-3.11…/bin/python3.11`）→「メッセージ」（システム設定 › プライバシーとセキュリティ › オートメーション） |
 | 2026-12-02 | iMessage を Slack から送る（段階2・松野さん希望）。返信案カードに［📤 iMessageで送る］（名簿の phones が1件の時だけ。`JARVIS_IMESSAGE_SEND=0` で出さない）→ Slack の確認ダイアログ「送信する」＝1通ごとの了承 → `chat_send_jobs` に queued（migration `20261202_chat_send_jobs.sql`。同じ要対応は一意索引で1件だけ）→ Mac の係 `scripts/jarvis_imessage_send_worker.py`（launchd `install_imessage_send_worker_launchd.sh`・KeepAlive）が点検（返信済みでない・宛先が名簿の番号・本文が積んだ時と同じ・30分以内）してから osascript で送信 → triage を sent・本文メッセージ削除・カードを「✅ 送信しました」に。自動の再送なし（止まった・時間切れは unknown／expired で人が確認）。`JARVIS_IMESSAGE_SEND_TEST_TO` で自分宛てに差し替え、`--selftest`・`--dry-run`。導入時に Mac で「Messages を制御する」許可が要る（12/2 Orca からの自分宛てテストは許可待ちで60秒タイムアウト・未送信） |
 | 2026-12-02 | チャットの返信案を iPhone でコピーできるように（松野さん報告「スマホでは文章コピペできなかった」。長押しでカード全体が見出し・``` つきで丸ごとコピーされ、本文だけを選べなかった）。案ができたら同じスレッドに「案の本文だけ」のプレーンなメッセージ（blocks なし・mrkdwn 無効）を別に出し、作り直しでは前の分を消して出し直す・見送りで消す（場所は `payload.chat_draft_msg`）。iMessage は名簿 `comm_parties.chat_ids.phones` に番号があれば「iMessageで開く」ボタン → 署名つき `/api/g/sms/{id}`（`ma:{id}:sms`）→ `sms:番号&body=案` でメッセージ app を本文入りで開く。送信は本人。番号は Slack に出さない |
 | 2026-11-27 | 見送り・Todoist・後回しをパートナー別に引けるように（松野さん了承・大佐 件127）。判断ログ（owner_decisions）に送り手の識別子 `payload.partner_key`（送信元アドレス、無ければパートナー名）を足す（migration `20261127_owner_decisions_partner_key.sql`・過去分は埋めない）。Todoist 登録直後のカードにも任意の理由タグ（調べてから返信／期限がある／人に確認してから／今は手が回らない）を出し、押したものだけ `reason_tags` に残す（理由は AI で補作しない）。Dashboard `/mail/partners`（ログイン必須）でパートナー別に絞り込み。`5.やり取り.md` は変えない |

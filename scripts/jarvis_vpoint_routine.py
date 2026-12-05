@@ -7,6 +7,10 @@ Vポイント定例ルーティン — 自動できること／Jarvis確認が�
   B. cadence 差分（既存スナップショット）: open_actions を整理
   C. テイチャン: interval 到来時に Vpass で確認＋券があれば抽選（失敗したら促し）
 
+  A2. Vpass 残高（基準日つき・OTPなし）: 窓Cで今月まだ成功していなければ（24日の Tサイト取得と同じ回に取れていればそれを採用、無ければ）取得し、取得日時・基準日・Tサイト履歴との
+      照合を vpoint_monthly.json の vpass_balance と報告に出す。今回の取得で基準日が新しい時だけ成功
+      （取れない・古い時は理由つきで成功にしない。付与サマリの成否・月印には影響しない）
+
 【自動にしない（Jarvis ↔ ユーザー）】
   - Tサイト新規スクレイプ（メールOTP）
   - Wallet／Visaタッチ実機確認
@@ -36,6 +40,7 @@ import jarvis_614_display as display614  # noqa: E402
 import jarvis_614_ops as ops614  # noqa: E402
 import jarvis_614_runlog as runlog614  # noqa: E402
 import jarvis_614_verified_state as vs  # noqa: E402
+import jarvis_vpass_balance_fetch as vpass614  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
@@ -50,6 +55,10 @@ PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
 
 # 付与サマリ更新窓（月次ウィンドウC）
 WINDOW_C_START_DAY = 25
+
+VPASS_BALANCE_PATH_NAME = "vpoint_vpass_balance.json"
+TSITE_FETCH_DAY = 24  # Tサイト定期取得の日（launchd vpoint-tsite-fetch）。同じ回で Vpass 残高も取る
+VPASS_SYS = "vpass_balance"  # run 記録の系統（付与サマリの成否と混ぜない）
 
 
 def load_dotenv(path: Path) -> dict[str, str]:
@@ -172,6 +181,76 @@ def run_py(args: list[str], *, timeout: int = 300) -> dict[str, Any]:
         return {"ok": False, "error": str(e)}
 
 
+def vpass_due(prev: Any, now: datetime, *, in_window: bool, force: bool) -> tuple[bool, str]:
+    """Vpass 残高をこの定例で取りに行くか。ログインを増やしすぎない（今日試行済み・今月成功済みは取らない）。"""
+    if not in_window:
+        return False, "窓C外"
+    prev = prev if isinstance(prev, dict) else {}
+    at = parse_iso(prev.get("checked_at"))
+    if at is not None and at.astimezone(JST).date() == now.date() and not force:
+        return False, "今日は試行済み"
+    if at is not None and month_key(at.astimezone(JST)) == month_key(now) and prev.get("status") == "success":
+        return False, "今月は取得済み"
+    return True, "今月まだ成功していない"
+
+
+def vpass_adopt_from(now: datetime) -> datetime:
+    """この日時以降に取れた保存記録は『今回の取得』として採用し、再ログインしない。
+
+    Tサイトの定期取得（毎月24日）の直後に Vpass 残高も取る（2026-12-02）ので、窓C（25日〜）の定例は
+    今月24日以降の成功記録を採用する。24日以降でなければ当日だけ（従来どおり）。"""
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if now.day >= TSITE_FETCH_DAY:
+        return day_start.replace(day=TSITE_FETCH_DAY)
+    return day_start
+
+
+def fetch_vpass_balance(now: datetime) -> dict[str, Any]:
+    """Vpass 残高を確かめて結果を返す（実際のログインは子が行う）。
+
+    今月24日（Tサイト取得日）以降の保存記録が成功基準を満たしていれば、それを採用して再ログインしない
+    （24日に取れなかった・古かった時だけ、ここで取り直す）。成功基準は取得時と同じ assess_fetch。"""
+    path = STATE_DIR / VPASS_BALANCE_PATH_NAME
+    saved = vpass614.load_saved(path)
+    adopt_from = vpass_adopt_from(now)
+    pre = vpass614.assess_fetch(returncode=0, error=None, rec=saved, not_before=adopt_from)
+    if pre["status"] == "success":
+        fetched = vpass614._parse_dt((saved or {}).get("fetched_at"))
+        same_day = fetched is not None and fetched.date() == now.date()
+        res = {**pre, "reused_today": same_day, "rec": saved}
+        if not same_day and fetched is not None:
+            res["adopted_from"] = fetched.date().isoformat()
+            res["reason"] = f"{fetched.date().isoformat()} の取得を採用（再ログインなし）"
+        return res
+    r = run_py([str(REPO / "scripts" / "jarvis_vpass_balance_fetch.py")], timeout=240)
+    rec = vpass614.load_saved(path)
+    a = vpass614.assess_fetch(
+        returncode=r.get("returncode"), error=r.get("error"), rec=rec,
+        not_before=now.replace(microsecond=0),
+    )
+    return {**a, "reused_today": False, "rec": rec}
+
+
+def vpass_state_summary(res: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """vpoint_monthly.json に残す要約。成功・部分成功だけ残高と基準日を載せ、失敗・確認不能は理由だけ
+    （古い保存ファイルの残高を今の値として残さない）。"""
+    out: dict[str, Any] = {
+        "status": res["status"], "code": res["code"], "reason": res["reason"],
+        "checked_at": now.isoformat(timespec="seconds"),
+        "reused_today": bool(res.get("reused_today")),
+    }
+    if res.get("adopted_from"):
+        out["adopted_from"] = res["adopted_from"]  # 24日の取得を採用した時、その日付
+    rec = res.get("rec") or {}
+    if res["status"] in ("success", "partial") and rec:
+        out.update({
+            "fetched_at": rec.get("fetched_at"), "asof": rec.get("asof"),
+            "balance_pt": rec.get("balance_pt"), "nearest_expiry": rec.get("nearest_expiry"),
+            "tsite_check": rec.get("tsite_check"),
+        })
+    return out
+
+
 def build_jarvis_asks(
     *,
     env: dict[str, str],
@@ -183,6 +262,7 @@ def build_jarvis_asks(
     grant_source: str,
     grant_quality: str = "",
     grant_quality_reason: str = "",
+    vpass_balance: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """プログラム化できない／人手確認が必要な項目。"""
     asks: list[dict[str, str]] = []
@@ -229,6 +309,16 @@ def build_jarvis_asks(
                 "id": "grant_partial",
                 "level": "ask",
                 "text": f"付与サマリは{'部分成功' if grant_quality == 'partial' else '失敗'}（{grant_quality_reason}）。月印は付けていません。『Tサイト取って』で履歴を取り直すと次の定例で成功にできます。",
+            }
+        )
+
+    if isinstance(vpass_balance, dict) and vpass_balance.get("status") not in (None, "success"):
+        asks.append(
+            {
+                "id": "vpass_balance",
+                "level": "suggest",
+                "text": f"Vpass残高が取れていません（{vpass_balance.get('reason') or vpass_balance.get('status')}）。"
+                        "Tサイト履歴の基準日の確認は取れるまで保留。窓Cの次の定例で再取得します（成功扱いにしていません）。",
             }
         )
 
@@ -466,6 +556,36 @@ def _main() -> int:
     else:
         _stage("fetch", "unverified", "付与サマリの結果を確認できず")
 
+    # --- Auto A2: Vpass 残高（基準日つき・OTPなし）。付与サマリの成否・月印には影響させない ---
+    vpass_res: dict[str, Any] | None = None  # 今回取りに行った時だけ
+    vpass_summary: dict[str, Any] | None = None
+    prev_vpass = monthly.get("vpass_balance")
+    if env.get("JARVIS_VPASS_BALANCE_DISABLE") == "1":
+        report["auto"]["vpass_balance"] = {"planned": False, "reason": "disabled"}
+        _stage("fetch", "skipped", "停止スイッチ JARVIS_VPASS_BALANCE_DISABLE", system=VPASS_SYS)
+    else:
+        due, due_why = vpass_due(prev_vpass, now, in_window=do_window, force=args.force_window_c)
+        report["auto"]["vpass_balance"] = {"planned": due, "reason": due_why}
+        if not due:
+            _stage("fetch", "skipped", due_why, system=VPASS_SYS)
+        elif args.dry_run or not args.apply:
+            report["auto"]["vpass_balance"]["status"] = "dry_run_or_no_apply"
+            _stage("fetch", "not_applicable", "dry-run／--apply なし（ログインしない）", system=VPASS_SYS)
+        else:
+            try:
+                vpass_res = fetch_vpass_balance(now)
+            except Exception as e:  # noqa: BLE001 - Vpass の失敗で定例本線を止めない
+                vpass_res = {"status": "failed", "code": "unexpected_error",
+                             "reason": f"想定外のエラー（{type(e).__name__}）", "rec": None}
+            vpass_summary = vpass_state_summary(vpass_res, now)
+            report["auto"]["vpass_balance"].update({
+                "status": vpass_res["status"], "code": vpass_res["code"], "reason": vpass_res["reason"],
+                "reused_today": bool(vpass_res.get("reused_today")),
+                "text": vpass614.fetch_text_for_report(vpass_res.get("rec"), vpass_res),
+            })
+            _stage("fetch", vpass_res["status"], vpass_res["reason"],
+                   None if vpass_res["status"] == "success" else f"vpass_{vpass_res['code']}", system=VPASS_SYS)
+
     # --- Auto B: cadence (state-only, no browser) ---
     if not args.skip_cadence and not cadence.get("disabled"):
         if args.dry_run or not args.apply:
@@ -534,6 +654,7 @@ def _main() -> int:
         grant_source=grant_source,
         grant_quality=grant_quality,
         grant_quality_reason=grant_quality_reason,
+        vpass_balance=vpass_summary,
     )
     report["manual"]["jarvis_asks"] = asks
     report["manual"]["split"] = {
@@ -541,6 +662,7 @@ def _main() -> int:
             "付与サマリ生成（既存履歴／監査フォールバック）",
             "cadence open_actions の差分整理",
             "テイチャン確認・抽選（Vpass・interval到来時）",
+            "Vpass残高（基準日つき）の取得（窓C・今月まだ成功していない時。Tサイト履歴の基準日の確認用）",
             "ダッシュボード /vpoint 反映",
         ],
         "needs_jarvis_user": [
@@ -558,6 +680,8 @@ def _main() -> int:
             "jarvis_asks": asks,
             "routine_split": report["manual"]["split"],
         }
+        if vpass_summary is not None:
+            routine_fields["vpass_balance"] = vpass_summary  # 今回取りに行った時だけ（試行しない日は前回分を残す）
         # F3: PDCA は子プロセスが state を読み直して書く。先に保存しておかないと
         # 直後の load_json で last_routine_at／asks が消える（11/23 に確認）。
         monthly = load_json(MONTHLY_PATH)
@@ -611,6 +735,10 @@ def _main() -> int:
             lines.append(
                 f"- 付与サマリの結果: {'部分成功' if grant_quality == 'partial' else '失敗'}（{grant_quality_reason}）"
             )
+        if vpass_res is not None:
+            lines.append("- " + report["auto"]["vpass_balance"]["text"])
+        elif report["auto"].get("vpass_balance", {}).get("reason") == "今日は試行済み":
+            lines.append("- Vpass残高: 今日は試行済み（再ログインしない）")
         if save_failed:
             lines.append(
                 "- ⚠ 保存の読み戻しで不一致（" + "; ".join(report["save_verify"]["errors"])[:150]
@@ -672,6 +800,8 @@ def _main() -> int:
             note_bits.append(f"付与={report['auto']['grant_summary']['status']}")
         # 結果語は成功(checked)／部分成功(partial)／失敗(failed)（D6・n27）。
         # 月印が付かなかった日を『定例ウォッチ更新』と読ませない。
+        if vpass_res is not None:
+            note_bits.append(report["auto"]["vpass_balance"]["text"])
         slack_outcome, slack_extra = "checked", []
         if save_failed:
             slack_outcome = "failed"
@@ -698,7 +828,7 @@ def _main() -> int:
             "--asks",
             str(len(asks)),
             "--note",
-            " · ".join(note_bits)[:200],
+            " · ".join(note_bits)[:300],
         ]
         report["slack"] = run_py(slack_cmd, timeout=60)
         src = report["slack"].get("returncode")

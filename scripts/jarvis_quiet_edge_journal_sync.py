@@ -142,6 +142,19 @@ def excerpt_text(text: str, signal: str, max_chars: int = 900) -> str:
     return out[:max_chars]
 
 
+def dedupe_by_date(rows: list[dict]) -> list[dict]:
+    """同じ日のファイルが2つある時（直下の空の写しと月フォルダの本体など）は本文の長い方だけ残す。
+
+    同じ recorded_at を1回の upsert に入れると全体が失敗する（2026-11-30〜12-05 に同期が停止）。
+    """
+    best: dict[str, dict] = {}
+    for r in rows:
+        cur = best.get(r["recorded_at"])
+        if cur is None or r["char_count"] > cur["char_count"]:
+            best[r["recorded_at"]] = r
+    return [best[k] for k in sorted(best)]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=60)
@@ -190,6 +203,7 @@ def main() -> int:
             }
         )
 
+    rows = dedupe_by_date(rows)
     print(f"dir={jdir} files={len(rows)} since={since.isoformat()}")
     if args.dry_run:
         for r in rows[-5:]:

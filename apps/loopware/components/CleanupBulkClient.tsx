@@ -1,5 +1,6 @@
 "use client";
 
+import { decideClass } from "@/lib/decideTone";
 import { useEffect, useMemo, useState } from "react";
 import AllClear from "./AllClear";
 import { cleanupItem, LEVEL_LABEL, type Level } from "@/lib/allCore";
@@ -211,7 +212,7 @@ export default function CleanupBulkClient() {
               {acts.map((a) => (
                 <button
                   key={a}
-                  className={v?.act === a ? "primary" : ""}
+                  className={`${decideClass(a)} ${v?.act === a ? "primary" : ""}`}
                   onClick={() => setOne(c.id, v?.act === a ? null : { act: a, due: a === "reschedule" ? addDaysIso(todayIso(), 7) : undefined })}
                 >
                   {actLabel(c, a)}

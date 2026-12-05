@@ -110,3 +110,30 @@ test('video_finder: only people the switch allows ask the search to look at less
   assert.equal(f.semanticInputs[0].video_finder,undefined);
  }
 });
+
+test('named lesson flag is server-owned and preview answers bypass the shared answer cache',async()=>{
+ for(const allowed of [true,false]){
+  const cache=[],f=fixture({cache,flags:[
+   {feature:'cost_saving',stage:'all'},
+   {feature:'named_lesson_summary',stage:'owner',owner_ids:[allowed?'owner@example.test':'else@example.test']}
+  ]}),token=await login(f);
+  await f.request('/chat-sessions/mine/answer-jobs',{...input('semantic'),named_lesson_summary:true},token);
+  await Promise.all(f.tasks);
+  assert.equal(f.semanticInputs[0].named_lesson_summary,allowed?true:undefined);
+  if(allowed)assert.deepEqual(cache,[]);
+  else assert.ok(cache.length>0);
+ }
+});
+
+test('lesson selection requires the server rollout and carries the numeric source id',async()=>{
+ for(const allowed of [true,false]){
+  const f=fixture({flags:[{feature:'lesson_choices',stage:'owner',owner_ids:allowed?['one']:[]} ]});
+  f.user.role='admin';
+  const token=await login(f);
+  const r=await f.request('/chat-sessions/mine/answer-jobs',{...input('semantic'),lesson_choices:true,lesson_source_id:123},token);
+  assert.equal(r.status,allowed?202:404);
+  await Promise.all(f.tasks);
+  if(allowed)assert.equal(f.semanticInputs[0].lesson_source_id,123);
+  else assert.equal(f.jobs.size,0);
+ }
+});

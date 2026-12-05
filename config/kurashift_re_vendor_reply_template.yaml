@@ -2,6 +2,9 @@
 # 正本: grok_vendor_outreach_format.md の返信裁きと整合
 
 settings:
+  # 松野さんの返信がこの回数になった業者は OneDrive にやり取りフォルダ（V_業者名/5.やり取り.md）を作る
+  # scripts/jarvis_vendor_thread_folder.py（2026-12-04）。環境変数 JARVIS_VENDOR_THREAD_MIN_REPLIES でも上書き可
+  thread_folder_min_replies: 3
   from_name: 松野真治
   from_email: matsuno.estate@gmail.com
   signature: |
@@ -17,8 +20,8 @@ templates:
     お問い合わせありがとうございます。松野真治です。
     ご質問いただいた内容、承知しました。
 
-    引き続き、愛知・岐阜・静岡（滋賀リストの場合は滋賀）の戸建てで、
-    予算500万〜3,000万円程度・築古可の物件情報をお待ちしております。
+    引き続き、愛知・岐阜・三重（滋賀リストの場合は滋賀）の戸建てで、
+    予算500万円以下中心・築古可の物件情報をお待ちしております。
     概要資料（PDF等）があれば matsuno.estate@gmail.com 宛にご送付ください。
 
     よろしくお願いいたします。

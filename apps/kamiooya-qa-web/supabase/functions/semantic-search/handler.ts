@@ -2,6 +2,7 @@ import {labelAnswerSources,attachReferenceLabels,mentionedSourceLabels} from '..
 import {createQueryEmbeddingCache,embeddingKey} from '../../../lib/queryEmbeddingCache.ts';
 import {RESTRICTED_OPENCHATS,filterOpenchatRows,hiddenOpenchats,isRestrictedOpenchat,needsViewer,sameSecret,viewerFromToken,type RestrictedOpenchat} from '../../../lib/openchatAccess.ts';
 import type {FeatureFlag} from '../../../lib/featureFlags.ts';
+import {resolveNamedLesson,lessonExcerpts} from '../../../lib/namedLesson.ts';
 import {sameServerSecret,serverAuthorized} from '../../../lib/serverAuth.ts';
 // Supabase Edge Function: semantic search + answer summary.
 // Auth: サーバー側の鍵だけ（X-Gateway-Proof / X-Qa-Ops-Secret。lib/serverAuth.ts）。Deploy with --no-verify-jwt.
@@ -55,6 +56,10 @@ type SemanticSearchRequest = {
   with_threads?: boolean;
   /** スイッチ video_finder が見える人の質問だけ raimo-auth が付ける（2026-11-27） */
   video_finder?: boolean;
+  /** raimo-auth evaluates the owner-only flag; never copied from browser input. */
+  named_lesson_summary?: boolean;
+  lesson_choices?: boolean;
+  lesson_source_id?: number;
   /** 一覧でスレッドごとに読む: chat_title（完全一致）＋この番号のスレッドの書き込みを古い順に返す */
   thread_no?: number;
   secret?: string;
@@ -527,6 +532,19 @@ export function videoFinderKeywords(query: string): string[] | null {
   return unique.length ? unique : null;
 }
 
+// Conversational searches often describe a remembered detail instead of a full title.
+export function lessonSearchTerms(query: string): string[] {
+  const cleaned = query.normalize('NFKC').replace(/https?:\/\/\S+/g, ' ')
+    .replace(/(?:こんな|そんな|この|あの)?(?:講座|動画|セミナー|グルコン|レッスン)|あったと思う|あったはず|扱っていた|について|の話|探して|思う|以前|前に|要約|内容|教えて|説明|解説|まとめて/g, ' ');
+  return Array.from(new Set(cleaned.match(/[一-龯々]{2,}|[ァ-ヶー]{2,}|[a-zA-Z0-9]{2,}/g) || [])).slice(0,4);
+}
+
+function lessonIdentity(row: Record<string,unknown>): string {
+  const m = sourceMeta(row);
+  const slug = asString(m.lesson_slug) || asString(m.lesson_url).match(/^https:\/\/westudy\.co\.jp\/lesson\/([^/?#]+)/)?.[1];
+  return slug ? 'lesson:'+slug : 'source:'+row.id;
+}
+
 type VideoMatch = { id: number; title: string; course: string; lessonUrl: string; hits: number; groupConsult: boolean };
 
 function sourceMeta(row: Record<string, unknown>): Record<string, unknown> {
@@ -641,6 +659,30 @@ async function findVideosByTalk(sb: SupabaseClient, keywords: string[], exclude:
   return rankTalkMatches(data as Array<{ source_id: unknown; content: unknown }>, (src.data || []) as Array<Record<string, unknown>>, keywords, exclude);
 }
 
+async function chooseLessons(
+  sb: SupabaseClient, catalogue: Array<Record<string, unknown>>,
+  target: ReturnType<typeof resolveNamedLesson>, query: string, lookup: boolean, previousQuestion: string,
+): Promise<VideoMatch[]> {
+  const rememberedTerms = lessonSearchTerms(query);
+  const terms = Array.from(new Set([...(rememberedTerms.length ? videoFinderKeywords(query) || [] : []), ...rememberedTerms])).slice(0, 6);
+  if (!terms.length && lookup) terms.push(...lessonSearchTerms(previousQuestion));
+  const options = target.rows.length ? rankVideoMatches(target.rows, ['']) : rankVideoMatches(catalogue, terms);
+  if (!target.rows.length && terms.length && options.length < 5) {
+    options.push(...await findVideosByTalk(sb, terms, new Set(options.map(m => m.id))));
+  }
+  if (!options.length && !terms.length && lookup && !target.requested) {
+    options.push(...rankVideoMatches(catalogue, ['']));
+  }
+  const identities = new Map(catalogue.map(row => [Number(row.id), lessonIdentity(row)]));
+  const seen = new Set<string>();
+  return options.filter(m => {
+    const key = identities.get(m.id);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 5);
+}
+
 /** タイトルで見つけた動画のうち、意味検索で拾えていない上位の動画の冒頭部分を参考情報に足す。 */
 async function videoFinderChunks(
   sb: SupabaseClient, matches: VideoMatch[], already: Set<number>
@@ -681,7 +723,8 @@ function buildAnswerContext(
   chunks: ChunkRow[],
   sourcesById: Map<number, Record<string, unknown>>,
   openchats: OpenchatRow[] = [],
-  fixMishearing = false
+  fixMishearing = false,
+  chunkSnippetLimit = ANSWER_SNIPPET_LIMIT
 ): string {
   const parts: string[] = [];
   comments.forEach((row, index) => {
@@ -692,7 +735,7 @@ function buildAnswerContext(
     );
   });
   chunks.forEach((row, index) => {
-    const snippet = buildSnippet(row.content, ANSWER_SNIPPET_LIMIT);
+    const snippet = buildSnippet(row.content, chunkSnippetLimit);
     const body = fixMishearing ? fixLoanMishearing(snippet) : snippet;
     if (!body) return;
     const sourceId = row.source_id != null ? Number(row.source_id) : null;
@@ -1199,6 +1242,86 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
       : DEFAULT_MATCH_THRESHOLD;
     const skipAnswer = body?.skip_answer === true;
     const liteAnswer = body?.answer_tier === "lite";
+
+    // A named lesson is an identity constraint, not a similarity hint. Resolve it
+    // before query rewriting so that the title/URL cannot be lost in a plan.
+    const choicesOn = body?.lesson_choices === true;
+    if ((body?.named_lesson_summary === true || choicesOn) && !skipAnswer) {
+      const catalogue: Array<Record<string, unknown>> = [];
+      for (let offset = 0; ; offset += 500) {
+        const page = await sb.from('knowledge_sources')
+          .select('id,source_key,title,video_url,origin_path,content_channel,meta_json')
+          .eq('content_channel', 'seminar_video').order('id').range(offset, offset + 499);
+        if (page.error) throw new Error('named lesson catalogue unavailable');
+        catalogue.push(...(page.data || []));
+        if ((page.data || []).length < 500) break;
+      }
+      const selectedId = choicesOn ? body.lesson_source_id : undefined;
+      const selected = selectedId === undefined ? undefined : catalogue.find(row => Number(row.id) === selectedId);
+      const target = selectedId === undefined ? resolveNamedLesson(query, catalogue) : {
+        requested:true, rows:selected ? catalogue.filter(row => lessonIdentity(row) === lessonIdentity(selected)) : [],
+      };
+      const lookup = VIDEO_WORD_RE.test(query) && (FIND_WORD_RE.test(query) || /あった|覚えて|思い出|だった/.test(query));
+      const vagueSummary = VIDEO_WORD_RE.test(query) && /要約|まとめて/.test(query);
+      const identities = new Set(target.rows.map(lessonIdentity));
+      if (choicesOn && selectedId === undefined && (identities.size > 1 || (!identities.size && (lookup || vagueSummary || target.requested)) || (lookup && /探|一覧|おすすめ/.test(query) && !/要約|まとめて/.test(query)))) {
+        const choices = await chooseLessons(sb, catalogue, target, query, lookup, history.at(-1)?.question || '');
+        const answer = choices.length ? 'どの講座をお探しですか？\n\n'+choices.map(videoLine).join('\n')
+          : '講座を絞り込めませんでした。覚えているテーマやタイトルの一部を教えてください。';
+        await logSearchEvent(sb,{...baseEvent,result_status:'ok',comment_hit_count:0,chunk_hit_count:0,meta:{lesson_choices:choices.length}});
+        return json({answer,lessonChoices:choices.map(({id,title,course})=>({id,title,course})),clarification:true,hitCount:choices.length});
+      }
+      if (target.requested) {
+        const sources = target.rows;
+        // Multiple videos in one lesson are allowed; different lessons need clarification.
+        const lessons = choicesOn ? new Set(sources.map(lessonIdentity)) : new Set(sources.map(s => {
+          const m = sourceMeta(s);
+          return asString(m.lesson_slug) || asString(m.lesson_url) || asString(s.source_key);
+        }));
+        let chunks: ChunkRow[] = [], partial = false;
+        if (lessons.size === 1) {
+          const ids = sources.map(s => Number(s.id));
+          const all: ChunkRow[] = [];
+          for (let offset = 0; ; offset += 500) {
+            const page = await sb.from('knowledge_chunks')
+              .select('chunk_key,source_id,start_sec,end_sec,speaker,content')
+              .in('source_id', ids).order('source_id').order('start_sec').order('chunk_key').range(offset, offset + 499);
+            if (page.error) throw new Error('named lesson transcript unavailable');
+            all.push(...(page.data || []).map((r: Record<string, unknown>) => ({
+              chunk_key: asString(r.chunk_key), source_id: asNullableNumber(r.source_id),
+              start_sec: asNullableNumber(r.start_sec), end_sec: asNullableNumber(r.end_sec),
+              speaker: asString(r.speaker) || null, content: asString(r.content), similarity: 1,
+              source_key: asString(sources.find(s => Number(s.id) === Number(r.source_id))?.source_key),
+            })));
+            if ((page.data || []).length < 500) break;
+          }
+          const excerpts = lessonExcerpts(all);
+          chunks = excerpts.rows; partial = excerpts.partial;
+        }
+        const sourceMap = new Map(sources.map(s => [Number(s.id), s]));
+        const notice = '指定された講座の登録済み字幕をもとにまとめます。字幕の欠落・聞き間違いがある可能性があります。'
+          + (partial ? '長いため全体から抜粋した範囲の要約です。' : '');
+        const context = '[指定講座] この講座の字幕だけを根拠に回答する。別の講座・一般知識で補わない。字幕だけで確認できない内容や動画全体の網羅性は断定しない。\n'
+          + buildAnswerContext([], chunks, sourceMap, [], true, 60000);
+        const answer = chunks.length
+          ? notice + '\n\n' + await summarizeAnswer(query, context, geminiUsage, req.signal, false, [])
+          : lessons.size > 1 ? '指定に合う講座が複数あります。正確な講座名かWeStudyのレッスンURLを教えてください。'
+          : sources.length ? '指定の講座は見つかりましたが、要約に使える字幕が登録されていません。'
+          : '指定の講座を特定できませんでした。正確な講座名かWeStudyのレッスンURLを教えてください。';
+        const referenceLabels = labelAnswerSources([], chunks, []);
+        const usedSources = JSON.stringify({comment_ids: [], chunk_keys: chunks.map(c => c.chunk_key), openchat_ids: []});
+        await logSearchEvent(sb, {...baseEvent, comment_hit_count: 0, chunk_hit_count: chunks.length,
+          answer_comment_count: 0, answer_chunk_count: chunks.length, used_sources: usedSources,
+          result_status: 'ok', ...usageColumns(geminiUsage),
+          meta: {named_lesson_summary: {source_ids: sources.map(s => s.id), partial, status: chunks.length ? 'resolved' : 'unresolved'}}});
+        return json({answer, usedSources, relatedComments: [], relatedOpenchat: [],
+          relatedChunks: attachReferenceLabels(chunks.map(c => ({...c, content: buildSnippet(c.content, 240)})), 'chunk_key', referenceLabels.chunks),
+          relatedSources: sources.map(({meta_json: _meta, ...s}) => s), referenceLabels,
+          referenceSelection: 'provided-context', answerModel: geminiUsage.calls ? geminiUsage.model : '',
+          restrictedUsed: false, hitCount: chunks.length,
+          meta: {answerChunkCount: chunks.length, answerCommentCount: 0, answerOpenchatCount: 0, embeddingProviderCalls: 0}});
+      }
+    }
 
     // 調べる前に、省略を補った質問に言い直す。意図が読めなければ調べずに聞き返す（chat_context の人だけ）。
     let plan: QueryPlan | null = null;

@@ -1,12 +1,16 @@
 import Link from "next/link";
 import FocusCard from "@/components/FocusCard";
+import HomeToday from "@/components/HomeToday";
 import Icon from "@/components/Icon";
 import { HubBadge, HubCountsProvider, HubSummary } from "@/components/HubBadges";
 
 export default function HubPage() {
   return (
     <HubCountsProvider>
-    <main>
+    <main className="hub-home">
+      {/* スマホだけ: 今日の残り・判断をはじめる（PC では出さない） */}
+      <HomeToday />
+
       <div className="brand">
         <div className="logo">
           <Icon name="bolt" size={20} />
@@ -40,7 +44,7 @@ export default function HubPage() {
         </span>
         <span className="txt">
           <strong>判断デスク</strong>
-          <span className="meta">1件ずつ。返信／見送る／ToDo／迷う</span>
+          <span className="meta">1件ずつ。返信／見送る／迷う／ToDo</span>
         </span>
         <HubBadge k="desk" />
         <Icon name="next" size={18} />

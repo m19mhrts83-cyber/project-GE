@@ -1,5 +1,11 @@
 # フロー（AIオートメーション／Flowforge 写し）
 
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/516](https://jarvis-dashboard-amber.vercel.app/agent-team/516)と、このフォルダの [`flow.json`](./flow.json)
+- FlowForge は移行期間の参考・読むだけ: [flow_dCheumorewDolXnfpksSuWKu](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_dCheumorewDolXnfpksSuWKu)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 第2段階（動きの作り込み）の正。編成は第1段階（ビルダー）で先に固める。  
 作り方: [`06_社員の作り方_二段階_20261009.md`](../../06_社員の作り方_二段階_20261009.md)
 
@@ -40,9 +46,31 @@
    - **即時** `#ops`（異常・枯渇）
    - 要ボスのみ `#consult`
 
+## 業者返信の全文表示とやり取りフォルダ（2026-12-04 松野さん依頼）
+
+業者からの返信メール（estate）は朝の取込 `jarvis_kurashift_vendor_reply_triage.py --push --mark-inbound-replied --slack`（Mac 朝バンドル）が拾う。その中で次の3つを足した。
+
+| 番号 | 工程 | 実行者／道具 | 入力 → 出力 | 成功／失敗 |
+|---|---|---|---|---|
+| 1 | 取込（既存） | プログラム／Gmail estate → Supabase `triage_items` | 業者からの最新メール → 業者返信の行 | 失敗は朝バンドルの soft-fail |
+| 2 | やり取りフォルダ同期（新） | プログラム／`scripts/jarvis_vendor_thread_folder.py` | estate Gmail のその業者との送受信 → OneDrive `26_パートナー社への相談/V_<業者名>/5.やり取り.md` と `payload.vendor_thread` | 業者ごとに失敗を数える。失敗しても 3 は出す |
+| 3 | Slack `#consult` に全文（変更） | プログラム／`jarvis_vendor_reply_slack_post.py`（516 の顔） | 受信本文を全文（引用・署名は省略、3000 字ごとに分割）＋返信 N 回 | 投稿済み印 `slack_vr_posted_at` |
+| 4 | 判断（既存） | 人（松野さん）／Slack ボタン・ダッシュボード | 送信／返信なし／担当待ち | 送信は松野さんのボタンだけ |
+| 5 | ダッシュボードのスレッド表示（新） | プログラム／jarvis-dashboard `/mail/[id]` | estate Gmail を読んで「この業者とのやり取り」を新しい順に | Gmail が読めない時は取込済みの行だけで表示し、そう書く |
+
+決めたこと（変えるならここ）:
+
+- **共用の自動配信アドレスは対象外**（2026-12-05）: アットホームの `noreplyto@…` のように複数の会社が同じアドレスで送る差出人は、2 のフォルダ同期にも 5 のスレッド表示にも使わない（他社のメールが混ざるため）。5 はその旨だけを表示する。
+- **「松野さんの応答」の数え方**: その業者から最初にメールが届いた後に、estate から**その業者宛てに送ったメール**の数。最初の問合せ（S2 送付）は数えない。Slack の「この草案で送信」も Gmail 送信なので数える。メルマガ（一斉配信）と二重配信は数えない・載せない。
+- **しきい値**: 既定 3 回。`config/kurashift_re_vendor_reply_template.yaml` の `settings.thread_folder_min_replies`、環境変数 `JARVIS_VENDOR_THREAD_MIN_REPLIES`、`--min-replies` の順に上書き。
+- **置き場所**: 既存のパートナーやり取りと同じ `215_神・大家さん倶楽部/C2_ルーティン作業/26_パートナー社への相談/` の下に `V_<業者名>`。P 番号（連絡先一覧の名簿）には足さない（足すと業者返信カードが出なくなる）。
+- **書き方**: 既存の 5.やり取り.md と同じ見出し（`### 日時｜業者名｜相手から返信/自分から送信｜要約`、新しい順、`---` 区切り）。見出しの下に `<!-- gmail:<id> -->` を入れて二重追記を防ぐ。一度作った業者は件数に関係なく以後も追記。
+- 手で回す: `scripts/jarvis_vendor_thread_folder.py --dry-run`（既定）／`--apply`／`--email <業者アドレス>`。止める: 取込に `--no-thread-folder`。
+
 ## やらないこと
 
 - FlowForge を実行エンジンにする（設計図・ラベル用）
 - GHA から Drive outbox を書く
 - 部長ボックスへの「再生成して」再依頼の洪水（Mac 自律 refill に寄せる）
 - FlowForge 内で YAML を手編集する二重経路
+- 業者返信の自動送信（スレッド同期・全文表示は読むだけ。送るのは松野さんのボタンだけ）

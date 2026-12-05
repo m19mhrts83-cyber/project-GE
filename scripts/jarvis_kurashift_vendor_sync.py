@@ -47,6 +47,31 @@ def _parse_date(val: Any) -> str | None:
     return s
 
 
+def _int_or_none(val: Any) -> int | None:
+    if val is None or val == "":
+        return None
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
+
+
+def _json_safe(val: Any) -> Any:
+    if isinstance(val, (date, datetime)):
+        return val.isoformat()
+    if isinstance(val, dict):
+        return {str(k): _json_safe(x) for k, x in val.items()}
+    if isinstance(val, (list, tuple)):
+        return [_json_safe(x) for x in val]
+    return val
+
+
+def ledger_extra(v: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
+    """表の列に無い YAML のキー（nurture_* 等）を落とさず持つ。"""
+    skip = set(row) | {"ledger_extra", "synced_at"}
+    return {str(k): _json_safe(val) for k, val in v.items() if k not in skip}
+
+
 def vendor_row(v: dict[str, Any], *, synced_at: str) -> dict[str, Any]:
     ensure_alive_fields(v, kind="re")
     row = {
@@ -66,16 +91,30 @@ def vendor_row(v: dict[str, Any], *, synced_at: str) -> dict[str, Any]:
         "contacted_at": _parse_date(v.get("contacted_at")),
         "replied_at": _parse_date(v.get("replied_at")),
         "ops_contacted_at": _parse_date(v.get("ops_contacted_at")),
-        "last_result": (str(v.get("last_result") or "")[:500] or None),
-        "notes": (str(v.get("notes") or "")[:1000] or None),
+        "last_result": (str(v.get("last_result") or "") or None),
+        "notes": (str(v.get("notes") or "") or None),
+        "list_no": _int_or_none(v.get("list_no")),
+        "list_region": v.get("list_region") or None,
+        "priority": _int_or_none(v.get("priority")),
+        "priority_reason": v.get("priority_reason") or None,
+        "priority_until": _parse_date(v.get("priority_until")),
         "synced_at": synced_at,
         "updated_at": synced_at,
     }
     row.update(alive_db_fields(v, kind="re"))
+    row["ledger_extra"] = ledger_extra(v, row)
     return row
 
 
 def sync_vendors(*, apply: bool) -> dict[str, Any]:
+    from jarvis_vendor_ledger_store import db_enabled
+
+    if db_enabled():
+        # 段階2: 業者表が正本。YAML からの投影はしない（上書き事故を防ぐ）
+        out = {"ok": True, "skipped": "ledger_backend=supabase", "dry_run": not apply}
+        print("📎 vendor_sync: Supabase 正本のため YAML 投影はスキップ")
+        print("KURASHIFT_RESULT:" + json.dumps(out, ensure_ascii=False))
+        return out
     data = load_list()
     vendors = [v for v in (data.get("vendors") or []) if isinstance(v, dict) and v.get("id")]
     synced_at = now_iso()

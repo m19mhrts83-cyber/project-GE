@@ -105,14 +105,31 @@ def classify_fb_reply(text: str) -> str:
     return "unknown"
 
 
-def build_ack_text(kind: str, *, reply_preview: str = "") -> str:
+def build_ack_text(kind: str, *, reply_preview: str = "", count: int = 1) -> str:
     """受けた（見た）の返信。ラベルの付け直しは頼まない（分類は毎日の FB 対応で読んで決める）。
 
     reply_preview は互換のため受けるが本文には出さない（元コメントが直上にある）。
+    count: 同じスレで1回の実行に拾った返信の数。2件以上はまとめて1通にする（2026-12-03 連投対策）。
     """
     label = kind_label_ja(kind)
-    head = f"{TEAM_PREFIX}受けた" if kind == "unknown" else f"{TEAM_PREFIX}受けた（{label}）"
+    parts = [] if kind == "unknown" else [label]
+    if count > 1:
+        parts.append(f"{count}件")
+    head = f"{TEAM_PREFIX}受けた" + (f"（{'・'.join(parts)}）" if parts else "")
     return f"{head}\n直したらこのスレで「対応したよ」と返します"
+
+
+_MENTION_RE = re.compile(r"<@([UW][A-Z0-9]+)(?:\|[^>]*)?>")
+
+
+def mentioned_user_ids(text: str) -> set[str]:
+    """本文の <@U…> メンションの利用者 ID。"""
+    return set(_MENTION_RE.findall(text or ""))
+
+
+def is_own_post(msg: dict[str, Any]) -> bool:
+    """AIチーム（この仕組み）自身の「受けた／対応したよ」投稿か。"""
+    return str(msg.get("text") or "").startswith(OWN_PREFIXES)
 
 
 def is_ack_or_bot_reply(msg: dict[str, Any]) -> bool:

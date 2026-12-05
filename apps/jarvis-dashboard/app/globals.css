@@ -120,6 +120,7 @@ main {
   margin: 0 auto;
   padding: 32px 22px 88px;
   width: 100%;
+  min-width: 0; /* 横に長いメール本文でページ全体がはみ出さないように */
 }
 
 h1 {
@@ -3854,6 +3855,16 @@ p.back {
 @media (max-width: 800px) {
   .nav-toggle {
     display: inline-flex;
+    transition: transform 0.2s ease, opacity 0.2s ease;
+  }
+  .nav-toggle.is-hidden {
+    transform: translateY(-64px);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .nav-toggle.is-hidden:focus-visible {
+    transform: none;
+    opacity: 1;
   }
 
   .nav-scrim {
@@ -5907,4 +5918,45 @@ tr.at-map-ai-only .at-map-missing {
 @media (prefers-reduced-motion: reduce) {
   .atl-ev { animation: none; }
   .atl-stop { transition: none; }
+}
+
+/* /agent-team 隊長・スペシャリスト（Orca）と最終更新日（2026-12-05） */
+.at-orca-list {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.at-orca-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.at-orca-team_lead {
+  border-color: color-mix(in srgb, var(--med) 45%, var(--line));
+}
+
+.at-orca-specialist {
+  border-style: dashed;
+}
+
+.at-fresh {
+  font-variant-numeric: tabular-nums;
+}
+
+.at-fresh.is-stale {
+  color: color-mix(in srgb, var(--med) 75%, var(--ink));
+  background: color-mix(in srgb, var(--med) 18%, transparent);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-weight: 600;
 }

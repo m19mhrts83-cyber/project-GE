@@ -7,6 +7,8 @@ import MailBodyView from "@/components/MailBodyView";
 import MailTaskHandoff from "@/components/MailTaskHandoff";
 import TriageStatusActions from "@/components/TriageStatusActions";
 import VendorReplyJudgmentButtons from "@/components/VendorReplyJudgmentButtons";
+import CommTimeline from "@/components/CommTimeline";
+import { loadVendorThread } from "@/lib/vendorThreadServer";
 import { parseVendorJudgment } from "@/lib/vendorJudgment";
 import { ensureMailJa } from "@/app/actions/triage";
 import { gmailSendConfigured } from "@/lib/gmail/sendFromEnv";
@@ -85,6 +87,12 @@ export default async function MailDetailPage({
   const vendorJudgment = parseVendorJudgment(payload.vendor_judgment);
   const snoozeUntil =
     typeof payload.snooze_until === "string" ? payload.snooze_until : null;
+  // 業者返信: この業者との過去のやり取り（パートナーのやり取り画面と同じスレッド表示）
+  const vendorThread = isVendorReply ? await loadVendorThread(it.from_email) : null;
+  const vendorThreadMeta =
+    payload.vendor_thread && typeof payload.vendor_thread === "object"
+      ? (payload.vendor_thread as Record<string, unknown>)
+      : null;
   const folderLinks = getFolderLinksMany([
     partnerFolderKey(it.folder, it.partner),
   ]);
@@ -221,6 +229,28 @@ export default async function MailDetailPage({
             />
           </details>
         )}
+        {vendorThread ? (
+          <section style={{ marginTop: 20 }} aria-label="この業者とのやり取り">
+            <h2 style={{ fontSize: "1rem" }}>この業者とのやり取り（スレッド）</h2>
+            {vendorThread.shared ? null : (
+              <p className="sub">
+                直近 {vendorThread.items.length} 件（新しい順・メルマガと過去メールの引用は省略）。松野さんの返信{" "}
+                {vendorThread.myReplies} 回
+                {typeof vendorThreadMeta?.folder === "string" && vendorThreadMeta.folder
+                  ? `。全文の正本は OneDrive の 26_パートナー社への相談/${vendorThreadMeta.folder}/5.やり取り.md です。`
+                  : typeof vendorThreadMeta?.threshold === "number"
+                    ? `（${vendorThreadMeta.threshold} 回で OneDrive にやり取りフォルダを作ります）。`
+                    : "。"}
+              </p>
+            )}
+            {vendorThread.notice ? <p className="meta">{vendorThread.notice}</p> : null}
+            {vendorThread.shared ? null : vendorThread.items.length === 0 ? (
+              <p className="empty">やり取りはまだありません。</p>
+            ) : (
+              <CommTimeline items={vendorThread.items} />
+            )}
+          </section>
+        ) : null}
         <MailTaskHandoff id={it.id} path={path} payload={it.payload} />
       </article>
     </Shell>

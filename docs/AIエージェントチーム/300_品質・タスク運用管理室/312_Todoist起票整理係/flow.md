@@ -1,5 +1,11 @@
 # 714会議候補の接続（2026-11-22本人承認）
 
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/312](https://jarvis-dashboard-amber.vercel.app/agent-team/312)と、このフォルダの [`flow.json`](./flow.json)
+- FlowForge は移行期間の参考・読むだけ: [flow_k3luzQfsGTzYu7-2q5fibdXd](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_k3luzQfsGTzYu7-2q5fibdXd)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 [FlowForge共有](https://flowforge-259747770348.asia-northeast1.run.app/share/vg-hTz_zTJwBGVMK)。flow_k3luzQfsGTzYu7-2q5fibdXd。11ノード/8辺。同期と共有内容を照合しverified=true。
 
 6 AI＋既存処理:担当・重複・期限の照合、L1/L2整理 → 7 プログラム:Slack #consultへ起票/見送りカード → 8 人間:候補ごとに起票/見送り → 9 プログラム:重複再確認・Todoist登録・出典/結果記録 → 成功#report、失敗#ops。

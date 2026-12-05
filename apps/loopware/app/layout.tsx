@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import TabBar from "@/components/TabBar";
+import { Suspense } from "react";
+import TopNav from "@/components/TopNav";
 import LogCelebration from "@/components/LogCelebration";
 
 export const metadata: Metadata = {
@@ -30,8 +31,10 @@ export default function RootLayout({
         />
       </head>
       <body>
+        <Suspense>
+          <TopNav />
+        </Suspense>
         {children}
-        <TabBar />
         <LogCelebration />
       </body>
     </html>

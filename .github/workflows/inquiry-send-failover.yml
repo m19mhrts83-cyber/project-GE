@@ -19,7 +19,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: config/kurashift_re_inquiry_auto.yaml
+          sparse-checkout-cone-mode: false
+      - name: Check inquiry send stop (全停止)
+        id: stop
+        env:
+          JARVIS_INQUIRY_SEND_STOP: ${{ vars.JARVIS_INQUIRY_SEND_STOP }}
+        run: |
+          set -euo pipefail
+          STOP=""
+          case "${JARVIS_INQUIRY_SEND_STOP:-}" in 1|true|yes|on) STOP="env";; esac
+          CFG=config/kurashift_re_inquiry_auto.yaml
+          if [[ ! -f "$CFG" ]]; then
+            STOP="config_missing"
+          elif grep -Eq '^inquiry_send_stop:[[:space:]]*true' "$CFG"; then
+            STOP="config"
+          fi
+          echo "stop=${STOP}" >> "$GITHUB_OUTPUT"
+          if [[ -n "$STOP" ]]; then echo "🛑 全停止中（${STOP}）: Vercel 予備送信を呼ばない"; fi
       - name: GET /api/inquiry-send-failover
+        if: steps.stop.outputs.stop == ''
         env:
           PROPERTY_GATE_ACTION_TOKEN: ${{ secrets.PROPERTY_GATE_ACTION_TOKEN }}
         run: |

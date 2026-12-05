@@ -1,6 +1,7 @@
 # Jarvis × NotebookLM Studio 自動化
 
-**目的**: Studio の Infographic／Slide Deck を Jarvis（headed Playwright）で操作する。  
+**目的**: Studio の Infographic／Slide Deck を Jarvis（Playwright）で操作する。  
+**ブラウザの出し方（2026-12-05〜）**: 既定は headless（画面に出さない）。ログインのやり直しなど人が見る時だけ `--headed`、headless が弾かれた時は `--offscreen`（画面外）。決まりは [62_](../AIエージェントチーム/62_ボット共通ルール入口_20261123.md)。  
 **品質の本線**は引き続き NotebookLM Studio。Jarvis はボタン操作・プロンプト貼付・成果物保存を担当する。
 
 関連: [運用まとめ_会話からの記録.md](運用まとめ_会話からの記録.md) §3.3（MCP だけでは Studio 不可）

@@ -93,6 +93,19 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 - 投稿済み印は `triage_items.payload.slack_vr_posted_at`。`jarvis_kurashift_vendor_reply_triage.py --push` の再取込（upsert）で payload を作り直しても、既存の `slack_*` 印は `merge_posted_marks` で引き継ぐ。
 - 以前は再取込のたびに印が消え、同じカードが何度も出ていた（11/04 山村不動産が3回）。テスト: `scripts/tests/test_vendor_reply_triage_posted_mark.py`
 
+## 全文表示とスレッド（2026-12-04）
+
+松野さん: 「確認すべきメールは少ないので、業者開拓で届いたメールは Slack で全文表示」「3回くらい応答したら OneDrive のパートナーやり取りにフォルダ」「ダッシュボードでも過去のやり取りをスレッド形式で」。
+
+| 何 | どこ |
+|---|---|
+| 本文の整え方（引用・署名を省く、Slack 3000 字ごとに分割） | `scripts/jarvis_vendor_mail_text.py`（TS 版 `apps/jarvis-dashboard/lib/vendorThread.ts`） |
+| `#consult` カード | 「受け取った文面（全文）」＋省略した行数＋「松野さんの返信 N 回」。以前は 900 字で切っていた |
+| やり取りフォルダ | `scripts/jarvis_vendor_thread_folder.py`。取込（`--push`）の後・Slack 投稿の前に回る。`26_パートナー社への相談/V_<業者名>/5.やり取り.md` |
+| ダッシュボード | `/mail/[id]` の「この業者とのやり取り（スレッド）」。表示部品は `/partners/[name]` と共用（`components/CommTimeline.tsx`） |
+
+数え方・しきい値・置き場所の決め: `docs/AIエージェントチーム/500_不動産パイプライン実行室/516_業者開拓フォロー係/flow.md`。
+
 ## 関連
 
 - Dashboard 下書き: `docs/Jarvis_Dashboard_業者返信下書き.md`

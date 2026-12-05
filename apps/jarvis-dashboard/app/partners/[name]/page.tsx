@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Shell from "@/components/Shell";
-import { CHANNEL_LABEL, cleanBody, clip, itemText, jstStamp } from "@/lib/commHistory";
+import CommTimeline from "@/components/CommTimeline";
+import { cleanBody, clip, jstStamp } from "@/lib/commHistory";
 import { loadPartyTimeline } from "@/lib/commHistoryServer";
 import { loopwareHref } from "@/lib/loopwareLink";
 
@@ -50,23 +51,7 @@ export default async function PartnerTimelinePage({ params }: { params: Promise<
             </section>
           ) : null}
           {r.items.length === 0 ? <p className="empty">やり取りはまだありません。</p> : null}
-          {r.items.map((it, i) => {
-            const body = itemText(it);
-            const head = clip(cleanBody(it.summary || it.subject || body).replace(/\s+/g, " "), 90);
-            return (
-              <details key={it.id} className="card" open={i < 3} style={{ marginBottom: 8 }}>
-                <summary>
-                  <span className="meta">
-                    {jstStamp(it.occurred_at)}｜{CHANNEL_LABEL[it.channel] || it.channel}｜
-                    {it.direction === "outbound" ? "自分から送信" : "相手から"}
-                  </span>{" "}
-                  {it.channel === "gmail" && it.subject ? <strong>{cleanBody(it.subject)} </strong> : null}
-                  {i < 3 ? null : head}
-                </summary>
-                <pre style={{ whiteSpace: "pre-wrap", margin: "8px 0 0", fontFamily: "inherit" }}>{body}</pre>
-              </details>
-            );
-          })}
+          <CommTimeline items={r.items} />
         </>
       ) : null}
     </Shell>

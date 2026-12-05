@@ -19,6 +19,8 @@ Chatwork API からメッセージを取得し、連絡先一覧.yaml の設定�
   python chatwork_to_yoritoori.py --backfill-attachments --partner 神大家AI推進
 """
 
+from __future__ import annotations
+
 import argparse
 import copy
 import json

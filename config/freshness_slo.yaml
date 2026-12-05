@@ -197,8 +197,9 @@ stall_watch_315b:
     - id: "313"
       label: 313 完了候補確認
       owner: 313 完了候補確認係
-      action: "launchctl list | grep 313 → ~/Library/Logs/jarvis_todoist_313_digest/todoist_313_digest.err.log の末尾"
-      # 2026-11-24〜 週1回（金曜 20:00）の「週の整理」だけ。--apply が終わった回に state の at が書かれる
+      action: "launchctl list | grep todoist-318 → ~/Library/Logs/jarvis_todoist_318/run_*.log の「# 313 週の整理」以降"
+      # 2026-12-05〜 318 の毎朝 10:30 の runner が金曜だけ回す（313 の launchd は外した）。
+      # 2026-11-24〜 週1回（金曜）の「週の整理」だけ。--apply が終わった回に state の at が書かれる
       # 金曜→次の金曜 168h ＋遅れの余裕で 200h。旧 done_elsewhere.json／cleanup.json は毎晩の片付けをやめたので見ない
       stop:
         kind: json_time

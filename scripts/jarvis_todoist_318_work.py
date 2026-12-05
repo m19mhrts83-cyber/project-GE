@@ -30,6 +30,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
+from lib.quality_gate import observe
+
 MAX_ITEMS = 15  # 1回に材料へ出す件数（triage の MAX_TASKS と同じ）
 MAX_ARTIFACTS = 5
 MAX_ARTIFACT_CHARS = 20000
@@ -283,6 +285,26 @@ def import_results(
                     row.update(outcome="save_failed", reason=f"成果物を保存できない（{type(e).__name__}）。次の回にやり直す")
         out.append(row)
     return out, stopped
+
+
+def observe_done_comment(row: dict, item: dict, work_dir: Path) -> None:
+    """Use the request's explicit markers and read back only this import's saved files."""
+    markers = {str(label).strip() for label in item.get("labels", [])}
+    markers.update(line.strip() for line in str(item.get("description") or "").splitlines())
+    required = "成果物必須" in markers
+    optional = "成果物不要" in markers
+    count = 0
+    if row.get("saved_dir"):
+        for name in row.get("artifact_names", []):
+            try:
+                path = work_dir / row["saved_dir"] / name
+                if path.read_text(encoding="utf-8").strip():
+                    count += 1
+            except (OSError, UnicodeError):
+                continue
+    observe("318", "todoist_done_comment", str(row["task_id"]), {
+        "required": required if required != optional else None, "readable_count": count,
+    })
 
 
 def format_work_comment(r: dict[str, Any], run_id: str, prefix: str, id_label: str) -> str:

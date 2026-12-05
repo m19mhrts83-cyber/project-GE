@@ -47,7 +47,7 @@ export default function FocusCard() {
     return (
       <div className="glass" style={{ padding: 20, display: "flex", flexDirection: "column", gap: 8 }}>
         <div className="eyebrow acc">今日の仕分け</div>
-        <p style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>いまは仕分ける提案がありません</p>
+        <p style={{ margin: 0, fontSize: "var(--fs-lg)", fontWeight: 700 }}>いまは仕分ける提案がありません</p>
         <p className="meta" style={{ margin: 0 }}>拾い漏れスキャンの結果が届くと、ここに件数が出ます。</p>
       </div>
     );
@@ -59,7 +59,7 @@ export default function FocusCard() {
         <div className="eyebrow acc" style={{ color: "var(--positive)", display: "flex", gap: 8, alignItems: "center" }}>
           <Icon name="check" size={16} stroke={3} /> TODAY DONE
         </div>
-        <p style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>今日の仕分けは完了</p>
+        <p style={{ margin: 0, fontSize: "var(--fs-lg)", fontWeight: 700 }}>今日の仕分けは完了</p>
         <p className="meta" style={{ margin: 0 }}>
           {total}件を仕分けました。判断ログ {logs}件が溜まっています。週1のレビューで基準へ。
         </p>

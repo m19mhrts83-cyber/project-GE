@@ -1,28 +1,27 @@
 #!/usr/bin/env python3
-"""KURASHIFT Tier3 — 高スコア自動問合せ（YAML enabled 時のみ実送信）。
+"""KURASHIFT Tier3 — 高スコア候補を 114（物件一次判定）の振分へ渡す。ここでは送信しない。
 
-正本: config/kurashift_re_inquiry_auto.yaml → tier3_auto_send.enabled
-仕様:
-  - 1仲介会社1日1通制限 ＆ 最高スコア優先選定（Company Rate Limit）
-  - 即死級ネガティブキーワード除外（再建築不可・借地権・事故物件等）
-  - 送信間隔ランダムジッター（60-120秒の待機でスパム誤判定を物理回避）
-  - 朝刊サマリー自動出力（専用LINE通知 ＆ Jarvis Box outbox_to_teams/re/書込）
+2026-12-05〜（松野さん依頼）: 問合せ送信は 114 経由・511 の送信キュー1本にそろえた。
+  - Tier3 候補（即死KW除外・1社1日1通・最高スコア優先）を 114 の classify_lane で A/B/C に振る
+  - A（自動送信の条件がそろう）→ 511 の送信キュー（enqueue_inquiry_job, auto=True）。
+    1日の上限・全停止・source=orca の拒否は 511 側でまとめて判定
+  - B → #consult の Yes/No（カード投稿は Mac の 114 定期が出す。ここからは投稿しない）
+  - C → 報告のみ
+  - 全停止: config/kurashift_re_inquiry_auto.yaml の inquiry_send_stop / env JARVIS_INQUIRY_SEND_STOP
 
-既定は dry-run（候補一覧のみ）。実送信は:
-  --i-confirm-send かつ YAML enabled: true
+既定は dry-run（振分の確認のみ）。511 キューに積むのは:
+  --i-confirm-send（互換の名前。意味は「511 へ渡す」）かつ YAML tier3_auto_send.enabled: true
 
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_tier3_auto_send.py
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_tier3_auto_send.py --i-confirm-send
+  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_tier3_auto_send.py --i-confirm-send --dry-run-send
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
-import random
 import sys
-import time
 import urllib.request
 from datetime import date
 from pathlib import Path
@@ -31,44 +30,22 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
-from jarvis_kurashift_re_inquiry import (  # noqa: E402
-    build_preview,
-    sb_client,
-    send_inquiry,
-)
 from jarvis_kurashift_re_inquiry_rules import (  # noqa: E402
     evaluate_inquiry_candidate,
     filter_tier3_by_company_rate_limit,
     find_instant_death_keyword,
+    inquiry_send_stop_reason,
     load_config,
     score_of,
 )
 
+SOURCE_TIER3_A = "tier3_via_114_a"
 
-def _today_sent_count(sb: Any) -> int:
-    try:
-        r = (
-            sb.table("kurashift_re_deals")
-            .select("id, inquiry_sent_at, summary_json")
-            .in_(
-                "inquiry_status",
-                ["awaiting_reply", "awaiting_grok", "has_reply", "sending"],
-            )
-            .limit(500)
-            .execute()
-        )
-    except Exception:
-        return 0
-    today = date.today().isoformat()
-    n = 0
-    for d in r.data or []:
-        sent = d.get("inquiry_sent_at")
-        if not sent:
-            sj = d.get("summary_json") if isinstance(d.get("summary_json"), dict) else {}
-            sent = sj.get("inquiry_sent_at")
-        if sent and str(sent)[:10] == today:
-            n += 1
-    return n
+
+def sb_client() -> Any:
+    from jarvis_kurashift_re_inquiry import sb_client as _sb
+
+    return _sb()
 
 
 def list_tier3_candidates(
@@ -153,248 +130,164 @@ def write_jarvis_box_report(title: str, body: str) -> bool:
 def build_morning_report(
     *,
     today_str: str,
-    sent_items: list[dict[str, Any]],
+    queued_items: list[dict[str, Any]],
+    lane_counts: dict[str, int],
+    held: list[dict[str, Any]],
     skipped_by_company: list[dict[str, Any]],
-    daily_cap: int,
-    already_sent: int,
     is_dry_run: bool,
 ) -> str:
     status_header = "【試行・確認】" if is_dry_run else "【完了】"
     lines = [
-        f"☀️ 【KURASHIFT 朝刊】第一問合せ自動送信レポート {status_header}",
+        f"☀️ 【KURASHIFT】Tier3 候補→114振分レポート {status_header}",
         f"日付: {today_str}",
-        f"送信実績: {len(sent_items)}件（本日累計: {already_sent + len(sent_items)}/{daily_cap}件）",
+        f"振分: A={lane_counts.get('A', 0)} / B={lane_counts.get('B', 0)} / C={lane_counts.get('C', 0)}",
+        f"511 送信キューへ: {len(queued_items)}件（送信は 511 の Mac worker。上限は 511 側で全経路まとめて数える）",
         "",
-        "■ 本日自動送信した案件:",
+        "■ 511 へ渡した案件:",
     ]
-    if sent_items:
-        for idx, item in enumerate(sent_items, 1):
-            lines.append(
-                f"{idx}. [{item.get('score')}点] {item.get('title')[:35]}… "
-                f"→ 宛先: {item.get('to')}"
-            )
+    if queued_items:
+        for idx, item in enumerate(queued_items, 1):
+            lines.append(f"{idx}. [{item.get('score')}点] {str(item.get('title'))[:35]}…")
     else:
-        lines.append("（本日の自動送信対象はありませんでした）")
-
+        lines.append("（なし）")
+    if held:
+        lines.append("")
+        lines.append(f"■ 511 で止めた（上限・全停止・重複など）: {len(held)}件")
+        for h in held[:5]:
+            lines.append(f"  · {h.get('skipped')}: {str(h.get('title'))[:30]}…")
     if skipped_by_company:
         lines.append("")
-        lines.append(f"■ 1社1通制限で保留（同一業者の最高スコアを優先）: {len(skipped_by_company)}件")
-        for s in skipped_by_company[:5]:
-            lines.append(f"  · [{s.get('score')}点] {str(s.get('title'))[:30]}…")
-
+        lines.append(f"■ 1社1通制限で保留: {len(skipped_by_company)}件")
     lines.extend([
         "",
-        "■ 次のアクション:",
-        "夕方18:00に業者から届いた資料・番地情報をもとに、GrokBot（S1/S5/S3/S7）がハザード・路線価・ペルソナ詳細調査を自動実行します。",
+        "■ B（要判断）は Mac の 114 定期が #consult に Yes/No カードを出します。",
     ])
     return "\n".join(lines)
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Tier3 auto inquiry (gated by YAML)")
+    ap = argparse.ArgumentParser(description="Tier3 候補を 114 振分→511 キューへ（ここでは送信しない）")
     ap.add_argument(
         "--i-confirm-send",
         action="store_true",
-        help="YAML enabled のときだけ実送信",
+        help="YAML enabled のときだけ A を 511 キューへ積む（名前は互換）",
     )
-    ap.add_argument("--limit", type=int, default=0, help="送信上限（0=日次 cap 残り）")
+    ap.add_argument("--limit", type=int, default=0, help="今回 511 へ渡す上限（0=制限なし。1日上限は 511 側）")
     ap.add_argument(
         "--dry-run-send",
         action="store_true",
-        help="enabled 時も send_inquiry(dry_run=True) で止める",
-    )
-    ap.add_argument(
-        "--no-jitter",
-        action="store_true",
-        help="送信間隔ジッター（待機）を無効化",
-    )
-    ap.add_argument(
-        "--jitter-min",
-        type=int,
-        default=0,
-        help="ジッター最小秒数（指定無き場合はYAML設定）",
-    )
-    ap.add_argument(
-        "--jitter-max",
-        type=int,
-        default=0,
-        help="ジッター最大秒数（指定無き場合はYAML設定）",
+        help="511 キューにも積まず、振分と判定だけ見る",
     )
     args = ap.parse_args()
 
     cfg = load_config()
     t3_cfg = cfg.get("tier3_auto_send") or {}
     enabled = bool(t3_cfg.get("enabled"))
-    daily_cap = int(cfg.get("daily_send_cap") or 5)
 
-    jitter_cfg = t3_cfg.get("anti_spam_jitter") or {}
-    jitter_min = args.jitter_min if args.jitter_min > 0 else int(jitter_cfg.get("min_seconds", 60))
-    jitter_max = args.jitter_max if args.jitter_max > 0 else int(jitter_cfg.get("max_seconds", 120))
-    if jitter_max < jitter_min:
-        jitter_max = jitter_min
+    stop = inquiry_send_stop_reason(cfg)
+    print("📎 KURASHIFT Tier3 → 114 振分（送信は 511 の1本）")
+    print(f"- YAML tier3_auto_send.enabled: {enabled}")
+    print(f"- 全停止: {stop or 'なし'}")
+    if stop:
+        print("🛑 全停止中のため、Tier3 からは何も渡しません。")
+        print(
+            "KURASHIFT_RESULT:"
+            + json.dumps(
+                {"enabled": enabled, "queued": 0, "skipped_reason": "send_stopped", "stop": stop},
+                ensure_ascii=False,
+            )
+        )
+        return 0
+
+    from jarvis_property_gate_114 import hand_a_to_511
+    from jarvis_property_gate_lib import classify_lane
 
     sb = sb_client()
     raw_candidates = list_tier3_candidates(sb, cfg)
-    # 1社1通制限・最高スコア優先選定
     accepted_candidates, skipped_by_company = filter_tier3_by_company_rate_limit(
         raw_candidates, cfg
     )
+    print(
+        f"- 候補全件: {len(raw_candidates)}件 → 1社1通フィルタ後: {len(accepted_candidates)}件"
+        f" (同社保留: {len(skipped_by_company)}件)"
+    )
 
-    already = _today_sent_count(sb)
-    remain = max(0, daily_cap - already)
-    limit = args.limit if args.limit > 0 else remain
-    will_try_count = min(limit, len(accepted_candidates))
+    apply = bool(args.i_confirm_send) and enabled
+    dry = not apply or bool(args.dry_run_send)
+    if args.i_confirm_send and not enabled:
+        print("ℹ️ tier3_auto_send.enabled が false のため、511 へは渡さず振分だけ表示します。")
 
-    print("📎 KURASHIFT Tier3 安全自動送信（クラウド自走版）")
-    print(f"- YAML enabled: {enabled}")
-    print(f"- daily_cap: {daily_cap} / 本日送信済: {already} / 残り枠: {remain}")
-    print(f"- 候補全件: {len(raw_candidates)}件 → 1社1通フィルタ後: {len(accepted_candidates)}件 (同社保留: {len(skipped_by_company)}件)")
-    print(f"- 今回送信予定: {will_try_count}件 (ジッター設定: {jitter_min}〜{jitter_max}秒)")
-
-    for deal, ev in accepted_candidates[:10]:
-        print(
-            f"  · [スコア={score_of(deal):.1f}] {(deal.get('title') or '')[:50]} "
-            f"badges={ev.get('badges')}"
-        )
-
-    if not args.i_confirm_send:
-        print("\n[Dry-Run プレビュー完了] 送信するには --i-confirm-send を指定してください。")
-        print(
-            "KURASHIFT_RESULT:"
-            + json.dumps(
-                {
-                    "enabled": enabled,
-                    "candidates": len(accepted_candidates),
-                    "skipped_by_company": len(skipped_by_company),
-                    "dry_run": True,
-                },
-                ensure_ascii=False,
-            )
-        )
-        return 0
-
-    if not enabled:
-        print(
-            "ℹ️ tier3_auto_send.enabled が false のため、送信をスキップしました。"
-            "（自動送信を有効化する場合は config/kurashift_re_inquiry_auto.yaml の tier3_auto_send.enabled を true に設定してください）"
-        )
-        print(
-            "KURASHIFT_RESULT:"
-            + json.dumps(
-                {
-                    "enabled": False,
-                    "candidates": len(accepted_candidates),
-                    "skipped_by_company": len(skipped_by_company),
-                    "dry_run": False,
-                    "skipped_reason": "tier3_auto_send_disabled",
-                },
-                ensure_ascii=False,
-            )
-        )
-        return 0
-
-    sent_items: list[dict[str, Any]] = []
-    sent_count = 0
-    skipped_count = 0
-    errors_count = 0
-
-    targets = accepted_candidates[:limit]
-    for idx, (deal, ev) in enumerate(targets):
-        deal_id = str(deal["id"])
-        deal_title = str(deal.get("title") or deal_id)
+    lane_counts = {"A": 0, "B": 0, "C": 0}
+    queued_items: list[dict[str, Any]] = []
+    held: list[dict[str, Any]] = []
+    errors = 0
+    for deal, ev in accepted_candidates:
+        lane = classify_lane(deal)
+        ln = lane.get("lane") or "C"
+        lane_counts[ln] = lane_counts.get(ln, 0) + 1
+        title = str(deal.get("title") or deal.get("id"))
         score = score_of(deal)
-
-        try:
-            prev = build_preview(deal)
-        except Exception as e:
-            print(f"  [プレビュー作成失敗] {deal_title[:40]}: {e}")
-            errors_count += 1
+        line = f"  · lane={ln} [スコア={score:.1f}] {title[:40]} — {lane.get('reason')}"
+        if ln != "A" or not lane.get("auto_send"):
+            print(line)
             continue
-
-        to_email = (prev.get("to") or "").strip()
-        channel = prev.get("inquiry_channel") or ev.get("inquiry_channel")
-        if not to_email or "@" not in to_email:
-            print(f"  [宛先なしスキップ] {deal_title[:40]}")
-            skipped_count += 1
+        if args.limit > 0 and len(queued_items) >= args.limit:
+            held.append({"title": title, "skipped": "run_limit"})
+            print(line + " → 今回の上限で保留")
             continue
-
-        dry = bool(args.dry_run_send)
-        r = send_inquiry(
-            sb,
-            deal_id,
-            to_email=to_email,
-            subject=None,
-            body=None,
-            confirm=True,
-            dry_run=dry,
-            inquiry_channel=str(channel) if channel else None,
-        )
-
-        if r.get("ok"):
-            if r.get("skipped"):
-                skipped_count += 1
-                print(f"  [送信スキップ] {r.get('skipped')}: {deal_title[:40]}")
-            else:
-                sent_count += 1
-                mode = "dry" if dry else "sent"
-                print(f"  ✅ [{mode}] {deal_title[:40]} → {to_email}")
-                sent_items.append({
-                    "id": deal_id,
-                    "title": deal_title,
-                    "score": score,
-                    "to": to_email,
-                    "channel": channel,
-                })
-
-                # スパム防止ランダムジッター（次がある場合のみ）
-                if not dry and not args.no_jitter and idx < len(targets) - 1:
-                    sleep_sec = random.randint(jitter_min, jitter_max)
-                    print(f"  ⏳ [スパム防止待機] 次の送信まで {sleep_sec} 秒待機中...")
-                    time.sleep(sleep_sec)
+        r = hand_a_to_511(sb, deal, lane, source=SOURCE_TIER3_A, dry_run=dry) or {}
+        if not r.get("ok"):
+            errors += 1
+            print(line + f" → 511 失敗: {r.get('error')}")
+        elif r.get("skipped"):
+            held.append({"title": title, "skipped": r.get("skipped")})
+            print(line + f" → 511 で止めた: {r.get('skipped')}")
         else:
-            errors_count += 1
-            print(f"  ❌ [送信失敗] {r.get('error')}: {deal_title[:40]}")
+            queued_items.append({"id": str(deal.get("id")), "title": title, "score": score})
+            print(line + (" → 511 へ（dry-run）" if dry else f" → 511 キュー job={r.get('job_id')}"))
 
-    # 朝刊レポート生成
     today_str = date.today().isoformat()
     report_text = build_morning_report(
         today_str=today_str,
-        sent_items=sent_items,
+        queued_items=queued_items,
+        lane_counts=lane_counts,
+        held=held,
         skipped_by_company=skipped_by_company,
-        daily_cap=daily_cap,
-        already_sent=already,
-        is_dry_run=bool(args.dry_run_send),
+        is_dry_run=dry,
     )
-
     print("\n" + "=" * 50)
     print(report_text)
     print("=" * 50 + "\n")
 
-    # LINE通知 ＆ Jarvis Box出力
-    line_ok = send_line_notification(report_text)
-    if line_ok:
-        print("  📱 [LINE通知]: 送信成功")
-    box_ok = write_jarvis_box_report(
-        title=f"朝刊_第一問合せ実績_{today_str}",
-        body=report_text,
-    )
+    line_ok = False
+    box_ok = False
+    if not dry and queued_items:
+        line_ok = send_line_notification(report_text)
+        box_ok = write_jarvis_box_report(
+            title=f"Tier3振分_{today_str}",
+            body=report_text,
+        )
 
     print(
         "KURASHIFT_RESULT:"
         + json.dumps(
             {
                 "enabled": enabled,
-                "sent": sent_count,
-                "skipped": skipped_count,
+                "dry_run": dry,
+                "candidates": len(accepted_candidates),
+                "lanes": lane_counts,
+                "queued": len(queued_items),
+                "held": len(held),
                 "skipped_by_company": len(skipped_by_company),
-                "errors": errors_count,
+                "errors": errors,
+                "direct_send": 0,
                 "line_notified": line_ok,
                 "box_written": box_ok,
             },
             ensure_ascii=False,
         )
     )
-    return 0 if errors_count == 0 else 1
+    return 0 if errors == 0 else 1
 
 
 if __name__ == "__main__":

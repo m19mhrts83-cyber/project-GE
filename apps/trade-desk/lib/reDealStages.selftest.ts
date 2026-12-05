@@ -6,7 +6,10 @@ import {
   applyProgress,
   filterViewingBoardDeals,
   getAcquisition,
+  getViewing,
   viewingNextStep,
+  type DealRecordFields,
+  type ProgressBody,
 } from "./reDealStages";
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -89,5 +92,31 @@ const nx2 = acquisitionNextStep({
   },
 });
 assert(nx2.label === "融資申込へ進める" && nx2.urgent, `advance: ${nx2.label}`);
+
+// 追加項目（push_sheet・repair_quotes・offer・rejection_reason・council）は更新しても消えない
+const extras: DealRecordFields = {
+  push_sheet: "架空の理由",
+  offer: [{ date: "2030-01-10", asking_man: 111, offer_man: 99, result: "架空" }],
+  rejection_reason: "架空の理由",
+  council: { conclusion: "架空の結論", url: "https://example.com/t" },
+};
+const quotes = [{ vendor: "架空業者", amount_man: 12, verdict: "架空" }];
+const base = { status: "viewing", summary_json: { ...extras, viewing: { repair_quotes: quotes } } };
+for (const body of [
+  { kind: "viewing", patch: { memo: "m" } },
+  { kind: "viewing", patch: { step: "done", verdict: "pass" } },
+  { kind: "start_acquisition" },
+  { kind: "acquisition", patch: { stage: "loan_applied" } },
+] satisfies ProgressBody[]) {
+  const out = applyProgress(base, body, NOW);
+  assert(out.ok, `extras: ${body.kind}`);
+  for (const [k, v] of Object.entries(extras)) {
+    assert(JSON.stringify(out.summary_json[k]) === JSON.stringify(v), `${body.kind} keeps ${k}`);
+  }
+  assert(
+    JSON.stringify(getViewing(out).repair_quotes) === JSON.stringify(quotes),
+    `${body.kind} keeps repair_quotes`
+  );
+}
 
 console.log("reDealStages selftest OK");

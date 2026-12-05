@@ -1,5 +1,7 @@
 # Todoist消化係（318・仮）
 
+> **2026-12-05 313 を統合（松野さん決定）**: 毎朝10:30 の runner が 318 の処理の後に 313 閉じ漏れ検知（毎朝・提案だけ）と 313 週の整理（金曜だけ・313 の既存ルールのまま）を回す。313 分だけ止める時は `TODOIST_318_SKIP_313=1`。313 の launchd 2本は外した。金曜の回が失敗・取り逃しになった時は次の朝にやり直す。318 の停止スイッチは 313 分も止める（314・2026-12-05）。
+
 **作業を始めたら、まず [`PROGRESS.md`](./PROGRESS.md) を読む**（どの Phase まで出来ているか・持ち越しがここにある）。
 
 Todoist の未完了タスクを優先順に拾い、前回から変わっていない件は飛ばし、①AIのみ／②松野さんの判断／③本人操作に仕分ける。
@@ -14,6 +16,14 @@ Phase 3 準備として【318】コメント（`--write-comments`）と 10:30 �
 - 実装: `scripts/jarvis_todoist_318_triage.py`（本体）・`scripts/jarvis_todoist_318_handoff.py`（Phase 2 の部品）・`scripts/jarvis_todoist_318_comment.py`（【318】コメント）・`scripts/jarvis_todoist_morning_slot.py`（朝枠の排他）／基準: `config/todoist_318_criteria.yaml`／テスト: `scripts/tests/test_todoist_318_triage.py`・`test_todoist_318_phase2.py`・`test_todoist_318_phase3.py`
 - 10:30 の移管: [`移管手順_10時30分.md`](./移管手順_10時30分.md)（止める順番・戻し方。launchd は 2026-11-23 登録済み）
 - 関係: 起票は [312](../312_Todoist起票整理係/CLAUDE.md)、済み・やめるの週の整理（金曜）は [313](../313_完了候補確認係/CLAUDE.md)、コメント起動は [317](../317_コメント起動係/CLAUDE.md)
+
+## AIオートメーション（作業フロー）
+
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/318](https://jarvis-dashboard-amber.vercel.app/agent-team/318)と、このフォルダの [`flow.json`](./flow.json)（図は [`flow.md`](./flow.md)）
+- FlowForge は移行期間の参考・読むだけ: [flow_HMy15MUxWiSpw5QgAPYa_8e4](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HMy15MUxWiSpw5QgAPYa_8e4)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
 
 ## 1. 役割
 
@@ -131,3 +141,15 @@ touch .jarvis_state/todoist_318/STOP                         # 停止スイッ�
 | 2026-11-26 | Slack 表示名は 300 ラス隊長（項目48の方針）。#consult・#ai-hub の投稿に `--username` を渡す（本文・送る条件は変えない） |
 | 2026-11-27 | 分類基準を 62_「聞く基準」へ（ラス隊長決定・大佐案 件119の1）: ②は影響が大きい／お金／対外送信／削除／取り返せない／舵取りの印がある時だけ。印が無い物は①（既定 `R1-DEFAULT-62`・decision_id D-20261127-62-ask-criteria）。②語に経営・投資・融資・借入・売却・購入・発注等を追加。①の実行は従来どおり `--execute-auto`・承認が要る語は始める前の確認で②へ。|
 | 2026-11-27 | 件119の2〜5: 1日の上限 5→15 件・1回 60→90 分・①の作業着手は60分まで（定数化）／古い物を毎回拾う（30日以上変化なし3件＋期限なし古い3件）／② で止まっている物は7日ごとに済み検出だけ当て直す／済み検出（Gmail・Slack・GitHub の根拠つき「済みらしい」コメントと大佐向けの一覧。318 は閉じない） |
+
+### 停止通知と大佐への一覧（2026-12-05）
+
+- 本実行で `--send-slack` を付けた回は、`failed` なら #ops に理由と次の再試行時刻を1行で送る。定時 runner は Python の終了コードを返し、非ゼロ（partial を含む）で今回の run JSON に `notify.ops_sent=true` がなければ補完する。停止スイッチと朝枠が313のときは意図した停止（stopped・終了コード0）。#ai-hub の終了報告は従来どおり。
+- 本人担当または未割当の未完了タスクを対象に、Todoist 更新日（なければ作成日）と最新コメント日を日本時間で比較する。新しい方が30日以上前なら、history に `stale_for_colonel`・初めて印を付けた日・最終動き日を記録し、非公開の `.jarvis_state/todoist_318/colonel_stale.json` に一覧を保存する。通常の古い物の巡回枠とは別に判定し、defer も対象。Todoist への印付けやコメントは行わない。
+- コメントは今回の読取結果、0件の件数、または更新日時・件数が一致する前回の読取結果を利用する。残り枠で確認できないものは「未確認」とし、今回の一覧から外す。再確認後も同じ印が続いていれば継続と数える。dry-run は件数を報告し、本番一覧・履歴を保持する。
+
+## 品質ゲート　並行判定中（記録だけ）
+
+doneの最終コメント作成時、依頼のラベルまたは説明の独立した1行「成果物必須」「成果物不要」で判定する。両方または指定なしは要確認。必須で保存後に読み戻せた非空の成果物が0件ならNG。件数は読み戻せた成果物数。 既存の処理はそのまま続く。
+実行日ごとの記録は `~/.jarvis_state/quality_gate/318/YYYY-MM-DD.jsonl`。1行＝判定1回、再試行も1回として数える。各行に規則ID・状態・件数を記録する。dry-runは対象外。
+`config/quality_gate.yaml` の対象出口の mode は `observe`。記録を休止する場合は `"off"` を指定する。

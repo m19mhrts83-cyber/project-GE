@@ -69,12 +69,27 @@ PEER_PRIORITY = 0
 
 JARVIS_PRIVATE = REPO / ".env.jarvis_private"
 
+# id・note は引用符つきでも受ける（"…" '…' “…” ‘…’ 「…」 『…』）。外す処理は _strip_quotes。
+_QUOTED = (
+    r'"{2,3}[^"]+"{2,3}'  # 二重・三重に付いた引用符
+    r'|"(?:[^"\\]|\\.)*"'
+    r"|'[^']*'"
+    r"|“[^”]*”"
+    r"|‘[^’]*’"
+    r"|「[^」]*」"
+    r"|『[^』]*』"
+)
 MARK_CMD_RE = re.compile(
-    r"--mark\s+(?P<id>[^\s]+)\s+--status\s+(?P<status>[^\s]+)"
-    r'(?:\s+--note\s+"(?P<note_dq>(?:[^"\\]|\\.)*)"|'
+    rf"--mark\s+(?P<id>{_QUOTED}|[^\s]+)\s+--status\s+(?P<status>[^\s]+)"
+    rf"(?:\s+--note\s+(?P<note_q>{_QUOTED})|"
     r"\s+--note\s+(?P<note_sq>[^\s]+))?",
     re.I,
 )
+_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "「": "」", "『": "』", "`": "`", "”": "”"}
+_QUOTE_CHARS = "\"'“”‘’「」『』`"
+# ひな形の書き残し（{上のid}・<id>・[id] など）。台帳の id は英数・ハイフン・社名で、括弧では囲まない
+_PLACEHOLDER_ID_RE = re.compile(r"[{}｛｝<>＜＞]|^\[.*\]$|^【.*】$")
+_PLACEHOLDER_ID_WORDS = {"id", "vendor_id", "上のid", "業者id", "xxx", "...", "…"}
 
 DISCOVERED_URL_RE = re.compile(
     r"discovered_url:\s*(https?://[^\s|\"'<>]+)",
@@ -113,7 +128,31 @@ def slug_id(name: str, area: str = "") -> str:
     return f"v-{h}"
 
 
+_DEFAULT_LIST_PATH = LIST_PATH
+LEDGER_KIND = "re"
+
+
+def ledger_db_mode(path: Path | None = None) -> bool:
+    """Supabase の業者表を正本として読む・書くか（段階2）。
+
+    JARVIS_VENDOR_LEDGER_BACKEND=supabase の時だけ。path 指定や LIST_PATH の差し替え
+    （テスト・取込の一時ファイル）は常に YAML。
+    """
+    from jarvis_vendor_ledger_store import db_enabled
+
+    return path is None and LIST_PATH == _DEFAULT_LIST_PATH and db_enabled()
+
+
+def ledger_available(path: Path | None = None) -> bool:
+    """台帳が読める状態か（DB 正本なら常に True、YAML ならファイルの有無）。"""
+    return ledger_db_mode(path) or (path or LIST_PATH).is_file()
+
+
 def load_list(path: Path | None = None) -> dict[str, Any]:
+    if ledger_db_mode(path):
+        from jarvis_vendor_ledger_store import load
+
+        return load(LEDGER_KIND)
     p = path or LIST_PATH
     if not p.is_file():
         if EXAMPLE_PATH.is_file():
@@ -126,6 +165,11 @@ def load_list(path: Path | None = None) -> dict[str, Any]:
 
 
 def save_list(data: dict[str, Any], path: Path | None = None) -> None:
+    if ledger_db_mode(path):
+        from jarvis_vendor_ledger_store import save
+
+        save(LEDGER_KIND, data)
+        return
     p = path or LIST_PATH
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(
@@ -992,18 +1036,52 @@ def extract_discovered_url(note: str) -> str:
     return m.group(1).rstrip(".,)")
 
 
-def parse_mark_commands(text: str) -> list[dict[str, str]]:
-    """Grok サマリー等から --mark 行を抽出（同一 id は最後 wins）。"""
+def _strip_quotes(value: str, *, loose: bool = False) -> str:
+    """前後の対になった引用符を外す（入れ子も外す）。
+
+    loose=True（id 用）は片側だけ残った引用符も外す。id に引用符は含まれないため。
+    """
+    s = (value or "").strip()
+    while len(s) >= 2 and s[0] in _QUOTE_PAIRS and s[-1] == _QUOTE_PAIRS[s[0]]:
+        s = s[1:-1].strip()
+    if loose:
+        s = s.strip(_QUOTE_CHARS).strip()
+    return s
+
+
+def is_placeholder_mark_id(vid: str) -> bool:
+    """ひな形の文字が埋まらずに残った id か（{上のid} など）。"""
+    v = (vid or "").strip()
+    return not v or bool(_PLACEHOLDER_ID_RE.search(v)) or v.lower() in _PLACEHOLDER_ID_WORDS
+
+
+def parse_mark_lines(text: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """--mark 行を (適用する行, ひな形のまま飛ばす行) に分けて返す（同一 id は最後 wins）。"""
     by_id: dict[str, dict[str, str]] = {}
+    skipped: dict[str, dict[str, str]] = {}
     for line in text.splitlines():
         for m in MARK_CMD_RE.finditer(line):
-            note = (m.group("note_dq") or m.group("note_sq") or "").strip()
-            by_id[m.group("id")] = {
-                "id": m.group("id"),
-                "status": m.group("status").lower(),
+            vid = _strip_quotes(m.group("id"), loose=True)
+            raw_note = m.group("note_q") or m.group("note_sq") or ""
+            note = _strip_quotes(raw_note)
+            if m.group("note_q") and raw_note.startswith('"'):
+                note = note.replace('\\"', '"')
+            item = {
+                "id": vid,
+                "status": _strip_quotes(m.group("status"), loose=True).lower(),
                 "note": note,
             }
-    return list(by_id.values())
+            if is_placeholder_mark_id(vid):
+                item["raw_id"] = m.group("id")
+                skipped[m.group("id")] = item
+                continue
+            by_id[vid] = item
+    return list(by_id.values()), list(skipped.values())
+
+
+def parse_mark_commands(text: str) -> list[dict[str, str]]:
+    """Grok サマリー等から --mark 行を抽出（同一 id は最後 wins）。ひな形のままの行は除く。"""
+    return parse_mark_lines(text)[0]
 
 
 _ISO_DATE_RE = re.compile(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)")
@@ -1077,16 +1155,83 @@ def _apply_one_mark(
 
 
 def apply_marks_from_text(
-    text: str, *, dry_run: bool, default_date: str | None = None
+    text: str, *, dry_run: bool, default_date: str | None = None, source: str = "orca"
 ) -> dict[str, Any]:
     """日報等の --mark 行を台帳へ反映（冪等）。
 
     mgmt- は管理会社台帳、repair- は修繕台帳、他は RE 台帳。
     送信日は note の YYYY-MM-DD → default_date（メール日付 JST）→ 今日 JST。
+    段階2（DB 正本）では re / mgmt は記録表 kurashift_vendor_marks へ INSERT して反映する
+    （source=orca。日報メールは hawk）。修繕台帳（repair-）は従来どおり YAML。
     """
-    cmds = parse_mark_commands(text)
+    cmds, placeholders = parse_mark_lines(text)
+    skipped = [{"id": p["raw_id"], "status": p["status"], "reason": "placeholder id"} for p in placeholders]
     if not cmds:
+        if skipped:
+            # ひな形だけの行は適用しない。失敗の再試行も続けず、飛ばした事実を結果に残す
+            return {"ok": True, "parsed": 0, "applied": 0, "applied_items": [], "unchanged": 0,
+                    "failed": 0, "url_updates": [], "errors": [], "dry_run": dry_run,
+                    "skipped": len(skipped), "skipped_items": skipped}
         return {"ok": False, "error": "no --mark commands found", "parsed": 0}
+    if not ledger_db_mode():
+        out = _apply_marks_yaml(cmds, dry_run=dry_run, default_date=default_date)
+    else:
+        out = _apply_marks_db(cmds, dry_run=dry_run, default_date=default_date, source=source)
+    out["skipped"] = len(skipped)
+    out["skipped_items"] = skipped
+    return out
+
+
+def _apply_marks_db(
+    cmds: list[dict[str, str]], *, dry_run: bool, default_date: str | None, source: str
+) -> dict[str, Any]:
+    from jarvis_kurashift_vendor_marks_apply import record_and_apply
+
+    db_cmds = [c for c in cmds if _route_mark_id(c["id"]) in ("re", "mgmt")]
+    other = [c for c in cmds if _route_mark_id(c["id"]) not in ("re", "mgmt")]
+    marks = []
+    for c in db_cmds:
+        extra: dict[str, Any] = {}
+        if default_date and not _date_from_note(c["note"]):
+            extra["at"] = default_date
+        marks.append(
+            {"list": _route_mark_id(c["id"]), "vendor_id": c["id"], "status": c["status"],
+             "note": c["note"], "extra": extra}
+        )
+    res = record_and_apply(marks, source=source, dry_run=dry_run) if marks else {
+        "applied_items": [], "errors": [], "unchanged": 0}
+    by_id = {c["id"]: c for c in db_cmds}
+    applied = [
+        {"id": it["vendor_id"], "status": it["status"], "note": by_id.get(it["vendor_id"], {}).get("note", ""),
+         "ledger": it["list"]}
+        for it in res.get("applied_items") or []
+    ]
+    errors = [{"id": e.get("vendor_id"), "error": e.get("error")} for e in res.get("errors") or []]
+    unchanged = int(res.get("unchanged") or 0)
+    url_updates: list[dict[str, str]] = []
+    if other:
+        o = _apply_marks_yaml(other, dry_run=dry_run, default_date=default_date)
+        applied += o.get("applied_items") or []
+        errors += o.get("errors") or []
+        unchanged += int(o.get("unchanged") or 0)
+        url_updates += o.get("url_updates") or []
+    return {
+        "ok": len(errors) == 0,
+        "parsed": len(cmds),
+        "applied": len(applied),
+        "applied_items": applied,
+        "unchanged": unchanged,
+        "failed": len(errors),
+        "url_updates": url_updates,
+        "errors": errors,
+        "dry_run": dry_run,
+        "backend": "supabase",
+    }
+
+
+def _apply_marks_yaml(
+    cmds: list[dict[str, str]], *, dry_run: bool, default_date: str | None = None
+) -> dict[str, Any]:
     import importlib
 
     kinds: dict[str, Any] = {}
@@ -1169,6 +1314,10 @@ def mark_vendor(
 ) -> dict[str, Any]:
     if status not in STATUSES:
         return {"ok": False, "error": f"invalid status: {status}"}
+    if ledger_db_mode():
+        return mark_via_record(
+            "re", vid, status=status, note=note, extra={"result": result}, dry_run=dry_run
+        )
     data = load_list()
     by_id = vendor_index(data)
     v = by_id.get(vid)
@@ -1191,6 +1340,39 @@ def mark_vendor(
     if not dry_run:
         save_list(data)
     return {"ok": True, "vendor": v, "dry_run": dry_run}
+
+
+def mark_via_record(
+    kind: str,
+    vid: str,
+    *,
+    status: str,
+    note: str,
+    extra: dict[str, Any],
+    dry_run: bool,
+    source: str = "orca",
+) -> dict[str, Any]:
+    """段階2: --mark を記録表へ INSERT してすぐ反映（Slack への貼り付けは不要）。
+
+    規則は --apply-marks と同じ（送信済みの社への contacted 再掲は日付を変えない）。
+    """
+    from jarvis_kurashift_vendor_marks_apply import record_and_apply
+
+    res = record_and_apply(
+        [{"list": kind, "vendor_id": vid, "status": status, "note": note, "extra": extra}],
+        source=source,
+        dry_run=dry_run,
+    )
+    errs = res.get("errors") or []
+    out: dict[str, Any] = {
+        "ok": not errs,
+        "backend": "supabase",
+        "result": "error" if errs else ("applied" if res.get("applied") else "unchanged"),
+        "dry_run": dry_run,
+    }
+    if errs:
+        out["error"] = errs[0].get("error")
+    return out
 
 
 def append_vendor_note(

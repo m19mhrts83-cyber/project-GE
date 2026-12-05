@@ -1,0 +1,330 @@
+{
+  "schema_version": 1,
+  "agent_id": "514",
+  "flow_id": "514-from-flowforge",
+  "title": "融資協議ログ日次整理ワークフロー（FlowForge から移した下書き）",
+  "version": "2026-12-06 FlowForge からの機械変換（下書き）",
+  "reference_date": "2026-12-06",
+  "purpose": "金融機関との送受信メールおよび直近の返済スケジュール表から協議要点と次回アクションを自動抽出し、担当者のレビューを経てNotion財務管理台帳へ反映・報告する自動化フロー。",
+  "state": "draft",
+  "confirmed_by": "",
+  "confirmed_at": "",
+  "source": {
+    "kind": "flowforge",
+    "flow_id": "flow_P0B-nu1re0B-l0ngWfHNCIpv",
+    "share_id": "cSRAHaqC5m7AuA6B",
+    "flow_updated_at": "2026-10-09T22:40:27.104Z",
+    "fetched_at": "2026-12-06T07:08:37+09:00",
+    "converter": "scripts/agent_flow_from_flowforge.py",
+    "note": "FlowForge は読むだけの保管（2026-12-06 松野さん決定）。直すのはこの flow.json（会話→PR）"
+  },
+  "runtime_ai_nodes": null,
+  "legend": {
+    "actor": [
+      "人",
+      "AI",
+      "プログラム",
+      "外部サービス",
+      "未確認"
+    ],
+    "implementation": [
+      "実装済",
+      "一部",
+      "手動",
+      "未実装(提案)",
+      "未確認"
+    ],
+    "edge_kind": [
+      "normal",
+      "branch",
+      "retry",
+      "next_run"
+    ]
+  },
+  "lanes": [
+    {
+      "id": "main",
+      "title": "起動・入口・報告（サブフローの外）"
+    },
+    {
+      "id": "sub_collect",
+      "title": "協議ログ抽出・突合（フェーズ1）"
+    },
+    {
+      "id": "sub_update",
+      "title": "台帳更新・結果反映（フェーズ2）"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "n01",
+      "source_id": "514-FF-start",
+      "number": 1,
+      "lane": "main",
+      "title": "毎日7:00に起動",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "start",
+      "executor": "Claude Code / Codex のスケジューラー",
+      "trigger": "schedule",
+      "input": "未記入",
+      "process": "毎朝7:00に自動実行開始\n前営業日以降のメール履歴および最新の返済スケジュール表を処理対象とする\n金融機関ごとの最新やり取りが存在することを確認\n（FlowForge の補足: スケジュールトリガー）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n02",
+      "source_id": "514-FF-node_fetchml",
+      "number": 2,
+      "lane": "sub_collect",
+      "title": "送受信メール取得",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "tool/mcp",
+      "executor": "Gmail",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "前日以降に届いた金融機関ドメインの送受信メールを検索取得\n各スレッドの本文および送信元・件名を構造化テキストとして保持\n対象メールが存在しない場合はスキップフラグを設定\n（FlowForge の補足: Gmail MCP連携）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_fetchml から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n03",
+      "source_id": "514-FF-node_fetchsc",
+      "number": 3,
+      "lane": "sub_collect",
+      "title": "返済予定表取得",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "tool/mcp",
+      "executor": "Google Drive",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "直近の返済スケジュール表（Spreadsheet/PDF）を検索取得\n次回期日や残高、金利条件等の数値を読み取りテキスト化\nファイル更新日が最新であることを確認\n（FlowForge の補足: Google Drive MCP連携）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_fetchsc から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n04",
+      "source_id": "514-FF-node_aianaly",
+      "number": 4,
+      "lane": "sub_collect",
+      "title": "折衝論点とサマリー整理",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "claude/think",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "メール内容から金融機関別の協議ステータスや追加依頼事項を抽出\n返済スケジュールと突合し資金繰りへの影響度を分類\nNotion台帳登録用の進捗サマリー形式に整形\n（FlowForge の補足: AI推論・構造化）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_aianaly から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n05",
+      "source_id": "514-FF-node_revchk",
+      "number": 5,
+      "lane": "main",
+      "title": "サマリーと記載内容の確認",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "human/human",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "AIが抽出した協議サマリーおよび論点整理を確認\n金融機関への返答期日や優先度のニュアンスを微修正\n台帳更新の承認を実行\n（FlowForge の補足: 担当者レビュー）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_revchk から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n06",
+      "source_id": "514-FF-node_notion",
+      "number": 6,
+      "lane": "sub_update",
+      "title": "進捗サマリー登録",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "tool/mcp",
+      "executor": "Notion",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "Notion財務管理台帳の各金融機関レコードに新規協議ログを追加\n次回アクション・期日・ステータスプロパティを更新\n重複登録防止のため日付キーによる照合を実施\n（FlowForge の補足: Notion MCP連携）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_notion から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n07",
+      "source_id": "514-FF-node_notres",
+      "number": 7,
+      "lane": "sub_update",
+      "title": "更新結果と留意点の集約",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "claude/think",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "Notionへの登録成否と更新レコード数をチェック\n本日中に対応すべき緊急タスクや期日超過リスクを抽出\n最終報告向け通知文案を生成\n（FlowForge の補足: 結果テキスト整理）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_notres から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n08",
+      "source_id": "514-FF-end",
+      "number": 8,
+      "lane": "main",
+      "title": "整理完了レポートを報告",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "end",
+      "executor": "Slack",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "Notion財務管理台帳への反映完了件数と要対応事項をSlackで通知\n本日対応が必要な金融機関別タスクの一覧を共有\nエラー発生時やメール取得漏れがあった場合は警告アラートを併記\n（FlowForge の補足: Slack通知）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    }
+  ],
+  "edges": [
+    {
+      "from": "n01",
+      "to": "n02",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n02",
+      "to": "n03",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n03",
+      "to": "n04",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n04",
+      "to": "n05",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n05",
+      "to": "n06",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n06",
+      "to": "n07",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n07",
+      "to": "n08",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    }
+  ],
+  "decided": [],
+  "unconfirmed": [
+    {
+      "id": "FF1",
+      "item": "主体は文書（flow.md・CLAUDE.md）と scripts に根拠がある工程だけ埋めた（人 0・プログラム 0・AI 0・外部サービス 0・未確認 8）。根拠は各工程の evidence。照合は文字の似かたによる機械の当て込みなので、人が確かめるまで下書き"
+    },
+    {
+      "id": "FF2",
+      "item": "入力・出力・成功／一部／失敗・判断・実装状態は FlowForge に欄が無く未記入。実物を見て埋め、根拠を evidence に書く"
+    },
+    {
+      "id": "FF3",
+      "item": "接続の種類は全部 normal で入れた。分かれ道・今回のやり直し・次回の基準は人と確かめて付ける"
+    },
+    {
+      "id": "FF4",
+      "item": "接続の条件は FlowForge に無く空。説明文に書かれた分岐（例: OK／NG）は図に反映していない"
+    }
+  ]
+}

@@ -4,6 +4,7 @@
 # アプリ開発 [Grok開発] カードも同帯で Todoist apps へ起票
 # due+@cal の完了・ラベル外しは同帯で Googleカレンダー予定を削除
 # ホーム要フォロー → Todoist 受信箱（watch_id dedup）
+# 業者開拓の印（Supabase 記録表）を YAML と業者表へ反映（jarvis_kurashift_vendor_marks_apply.py）
 set -euo pipefail
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PY="${HOME}/selenium_env/venv/bin/python"
@@ -23,6 +24,8 @@ fi
 {
   echo "# start $(date '+%Y-%m-%d %H:%M:%S %z')"
   "$PY" "${REPO_DIR}/scripts/jarvis_bucho_inbox_poll.py" --push
+  # 業者開拓・管理会社開拓の印（Supabase kurashift_vendor_marks）→ YAML＋業者表（AIなし・2026-12-02）
+  "$PY" "${REPO_DIR}/scripts/jarvis_kurashift_vendor_marks_apply.py" --apply || true
   "$PY" "${REPO_DIR}/scripts/jarvis_kurashift_obsidian_pick_sync.py" --apply || true
   "$PY" "${REPO_DIR}/scripts/jarvis_app_dev_todoist_sync.py" --apply || true
   "$PY" "${REPO_DIR}/scripts/jarvis_todoist_calendar_sync.py" --apply || true

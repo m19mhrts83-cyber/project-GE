@@ -6,8 +6,10 @@ import TimelinePanel from "@/components/agent-team/TimelinePanel";
 import TimeUsePanel from "@/components/agent-team/TimeUsePanel";
 import WeeklyActivityPanel from "@/components/agent-team/WeeklyActivityPanel";
 import scheduleData from "@/data/agentTeamSchedule.json";
+import syncState from "@/data/agentTeamSyncState.json";
 import faces from "@/data/slackCaptainFaces.json";
 import {
+  daysSince,
   getAgentTeam,
   getGenres,
   getGrok,
@@ -16,6 +18,9 @@ import {
   getPermissionsMeta,
 } from "@/lib/agentTeam";
 import { buildTimeline, dayOfWeekJst } from "@/lib/agentTeamSchedule";
+import { getAgentFlowSummaries } from "@/lib/agentFlowData";
+import Link from "next/link";
+import "../agent-builder.css";
 
 export const dynamic = "force-dynamic";
 
@@ -26,10 +31,21 @@ export default function AgentTeamPage() {
   const permissionsMeta = getPermissionsMeta();
   const opsMeta = getOpsMeta();
   const timeline = buildTimeline(scheduleData, team, faces);
+  // 古さは「中身が変わった日」と「週次で突き合わせた日」の新しい方から数える
+  const checkedAt = syncState.checked_at || "";
+  const freshDays = [daysSince(team.updated), daysSince(checkedAt)]
+    .filter((d): d is number => d !== null)
+    .reduce<number | null>((m, d) => (m === null ? d : Math.min(m, d)), null);
 
   return (
     <Shell active="/agent-team">
+      <div className="ab-scope">
       <h1>AIエージェントチーム</h1>
+      <p className="meta" style={{ marginTop: -6 }}>
+        <Link href="/agent-team/setup" style={{ textDecoration: "underline" }}>
+          この仕組みを自分の PC に入れるには
+        </Link>
+      </p>
       <TimeUsePanel />
       <TimelinePanel timeline={timeline} today={dayOfWeekJst(new Date())} />
       <AgentTeamClient
@@ -38,8 +54,11 @@ export default function AgentTeamPage() {
         genres={genres}
         genreNote={team.genre_note}
         teamLead={team.team_lead}
+        orcaBots={team.orca_bots}
         counts={team.counts}
         updated={team.updated}
+        checkedAt={checkedAt}
+        updatedDays={freshDays}
         flowforgeNote={team.flowforge_open_note}
         builderUrl={team.builder.url}
         builderTitle={team.builder.title}
@@ -53,6 +72,8 @@ export default function AgentTeamPage() {
             <MaturityPanel />
           </Suspense>
         }
+        flowSummaries={getAgentFlowSummaries()}
+        advisors={team.advisors || []}
         activityCount={team.agents.filter((a) => a.status === "運用確認" || a.status === "運用" || a.status === "設計中").length}
         activity={
           <Suspense fallback={<p className="meta">週次稼働を読み込み中…</p>}>
@@ -60,6 +81,7 @@ export default function AgentTeamPage() {
           </Suspense>
         }
       />
+      </div>
     </Shell>
   );
 }

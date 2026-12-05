@@ -8,3 +8,5 @@ supabase.com
 google.com
 googleapis.com
 gserviceaccount.com
+# 業者向けの返信先（業者開拓の文面に載せて配る窓口。個人の宛先ではない）2026-12-05 松野了承（item 232）
+matsuno.estate@gmail.com

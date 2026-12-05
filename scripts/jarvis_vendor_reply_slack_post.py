@@ -30,7 +30,13 @@ from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from jarvis_action_keys import sign_link, signing_key  # noqa: E402
+from lib.quality_gate import observe
 import jarvis_slack_captain as captain  # noqa: E402
+from jarvis_vendor_mail_text import (  # noqa: E402
+    clean_mail_body,
+    slack_escape,
+    split_for_slack,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -108,15 +114,41 @@ def _button_elements(tid: str, *, url_mode: bool) -> list[dict[str, Any]]:
     ]
 
 
-def build_payload(row: dict[str, Any], *, url_mode: bool) -> dict[str, Any]:
+def inbound_blocks(original_body: str, *, tid: str) -> list[dict[str, Any]]:
+    """受け取ったメールを全文で（引用・署名は省き、長文は section を分けて）出す。
+
+    2026-12-04 松野さん: 業者開拓で届いたメールは Slack で全文表示してほしい。
+    以前は 900 字で切っていた。
+    """
+    cleaned = clean_mail_body(original_body)
+    parts, truncated = split_for_slack(slack_escape(cleaned.text or "(本文なし)"))
+    blocks: list[dict[str, Any]] = [
+        {"type": "section", "text": {"type": "mrkdwn", "text": "*受け取った文面（全文）*"}}
+    ]
+    for part in parts:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": part}})
+    notes = []
+    if cleaned.folded_note():
+        notes.append(cleaned.folded_note())
+    if truncated:
+        notes.append("長いので途中まで。続きはダッシュボード")
+    if notes:
+        notes.append(f"Dashboard `/mail/{tid}` に元の全文とやり取りの流れ")
+        blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": " · ".join(notes)}]})
+    return blocks
+
+
+def build_payload(row: dict[str, Any], *, url_mode: bool, record_gate: bool = False) -> dict[str, Any]:
     tid = str(row.get("id") or "")
-    partner = str(row.get("partner") or (row.get("payload") or {}).get("vendor_name") or "業者")
+    pl = row.get("payload") or {}
+    partner = str(row.get("partner") or pl.get("vendor_name") or "業者")
     subject = str(row.get("subject") or "(件名なし)")
-    inbound = truncate(str(row.get("original_body") or ""), 900)
     draft = truncate(str(row.get("draft_text") or ""), 900)
-    vid = str((row.get("payload") or {}).get("vendor_id") or "")
-    prop = (row.get("payload") or {}).get("has_property_signal")
+    vid = str(pl.get("vendor_id") or "")
+    prop = pl.get("has_property_signal")
     prop_s = "物件シグナルあり" if prop else "質問／その他"
+    received = str(row.get("received_at") or "")
+    thread = pl.get("vendor_thread") if isinstance(pl.get("vendor_thread"), dict) else {}
     send_u = vr_url(tid, "send")
     edit_u = vr_url(tid, "edit")
     skip_u = vr_url(tid, "skip")
@@ -128,10 +160,18 @@ def build_payload(row: dict[str, Any], *, url_mode: bool) -> dict[str, Any]:
     )
     if url_mode:
         text += f"\n送信確認: {send_u}\n編集: {edit_u}\n返信なし確認: {skip_u}"
+    head_meta = f"*件名*\n{slack_escape(subject)}\n*{prop_s}*" + (f" · `{vid}`" if vid else "")
+    if received:
+        head_meta += f"\n受信 {received}"
+    if thread.get("my_replies") is not None:
+        head_meta += f"\nこの業者への松野さんの返信 {thread.get('my_replies')} 回"
+        if thread.get("folder"):
+            head_meta += f"（やり取りフォルダ `{thread.get('folder')}`）"
     blocks: list[dict[str, Any]] = [
         {"type": "header", "text": {"type": "plain_text", "text": f"業者返信 — {partner[:40]}", "emoji": True}},
-        {"type": "section", "text": {"type": "mrkdwn", "text": f"*件名*\n{subject}\n*{prop_s}*" + (f" · `{vid}`" if vid else "")}},
-        {"type": "section", "text": {"type": "mrkdwn", "text": f"*受け取った文面*\n```{inbound or '(本文なし)'}```"}},
+        {"type": "section", "text": {"type": "mrkdwn", "text": head_meta}},
+        *inbound_blocks(str(row.get("original_body") or ""), tid=tid),
+        {"type": "divider"},
         {"type": "section", "text": {"type": "mrkdwn", "text": f"*返信草案*\n```{draft or '(草案なし)'}```"}},
         {"type": "actions", "block_id": f"vr_actions_{tid[:24]}", "elements": _button_elements(tid, url_mode=url_mode)},
         {"type": "context", "elements": [{"type": "mrkdwn", "text": (
@@ -139,6 +179,14 @@ def build_payload(row: dict[str, Any], *, url_mode: bool) -> dict[str, Any]:
             + (f"\n確認URL: <{send_u}|送信確認> · <{edit_u}|編集> · <{skip_u}|返信なし確認>" if url_mode else "")
         )}]},
     ]
+    if record_gate:
+        send_action = any(
+            button.get("action_id") == VR_ACTION_IDS["send"] or button.get("url", "").partition("?")[0] == send_u.partition("?")[0]
+            for block in blocks if block["type"] == "actions" for button in block["elements"]
+        )
+        observe("516", "vendor_reply_send_card", tid, {
+            "send_action": send_action, "has_draft": bool(str(row.get("draft_text") or "").strip()),
+        })
     return {"text": text, "blocks": blocks, "username": "Jarvis 業者返信"}
 
 
@@ -219,7 +267,7 @@ def load_pending_from_supabase(*, limit: int) -> list[dict[str, Any]]:
     r = (
         sb.table("triage_items")
         .select(
-            "id,status,subject,draft_text,original_body,from_email,partner,payload,updated_at"
+            "id,status,subject,draft_text,original_body,from_email,partner,payload,received_at,updated_at"
         )
         .eq("status", "pending")
         .order("updated_at", desc=True)
@@ -276,7 +324,7 @@ def fetch_one(tid: str) -> dict[str, Any] | None:
     r = (
         sb.table("triage_items")
         .select(
-            "id,status,subject,draft_text,original_body,from_email,partner,payload"
+            "id,status,subject,draft_text,original_body,from_email,partner,payload,received_at"
         )
         .eq("id", tid)
         .maybe_single()
@@ -333,7 +381,7 @@ def main() -> int:
     posted: list[str] = []
     for row in rows:
         tid = str(row.get("id") or "")
-        payload = build_payload(row, url_mode=url_mode)
+        payload = build_payload(row, url_mode=url_mode, record_gate=not args.dry_run)
         rc = post_slack(payload, dry_run=args.dry_run, force_webhook=args.webhook)
         if rc != 0:
             return rc
