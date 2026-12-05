@@ -53,10 +53,10 @@ const PLAIN = [
   "source_ref",
 ] as const;
 
-function toForm(c: LoanConsult | null): Form {
+function toForm(c: LoanConsult | null, forLoan: boolean): Form {
   const f: Form = {
-    scheme: c?.scheme || "other",
-    purpose: c?.purpose || "購入",
+    scheme: c?.scheme || (forLoan ? "refinance" : "other"),
+    purpose: c?.purpose || (forLoan ? "借換え" : "購入"),
     status: c?.status || "打診中",
   };
   for (const k of PLAIN) f[k] = c?.[k] != null ? String(c[k]) : "";
@@ -94,8 +94,13 @@ function offeredText(c: LoanConsult) {
   return parts.length ? parts.join(" / ") : "—";
 }
 
-export default function LoanConsultSection({ dealId }: { dealId: string }) {
-  const url = `/api/re/deals/${dealId}/loan-consults`;
+/** 案件（dealId）か借入（loanId）のどちらかの打診を扱う */
+type Props = { dealId: string; loanId?: never } | { loanId: string; dealId?: never };
+
+export default function LoanConsultSection({ dealId, loanId }: Props) {
+  const url = loanId
+    ? `/api/re/loans/${encodeURIComponent(loanId)}/loan-consults`
+    : `/api/re/deals/${dealId}/loan-consults`;
   const [consults, setConsults] = useState<LoanConsult[] | null>(null);
   const [lenders, setLenders] = useState<Lender[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -131,7 +136,7 @@ export default function LoanConsultSection({ dealId }: { dealId: string }) {
 
   function open(c: LoanConsult | null) {
     setEditing(c ? c.id : "new");
-    setForm(toForm(c));
+    setForm(toForm(c, Boolean(loanId)));
     setMsg(null);
   }
 

@@ -1,3 +1,4 @@
+import LoanConsultRow from "@/components/LoanConsultRow";
 import Shell from "@/components/Shell";
 import RealEstateLaneNav from "@/components/RealEstateLaneNav";
 import { createClient } from "@/lib/supabase/server";
@@ -71,6 +72,15 @@ export default async function RealEstatePropertiesPage() {
     .limit(80);
 
   const loanRows = (loans || []) as LoanRow[];
+  const { data: consultRows, error: consultError } = await supabase
+    .from("kurashift_re_loan_consults")
+    .select("loan_id")
+    .not("loan_id", "is", null);
+  const consultCounts = new Map<string, number>();
+  for (const c of consultRows || []) {
+    const key = String(c.loan_id);
+    consultCounts.set(key, (consultCounts.get(key) || 0) + 1);
+  }
   const propertyKeys = await fetchPropertyKeyNumbers();
   const masterRows = applyLiveKeyNumbers(
     RE_PROPERTY_MASTER,
@@ -351,11 +361,17 @@ export default async function RealEstatePropertiesPage() {
                 <th>残高</th>
                 <th>月返済</th>
                 <th>金利</th>
+                <th>打診</th>
               </tr>
             </thead>
             <tbody>
               {loanRows.map((l) => (
-                <tr key={l.id}>
+                <LoanConsultRow
+                  key={l.id}
+                  loanId={l.id}
+                  count={consultError ? null : consultCounts.get(l.id) || 0}
+                  colSpan={7}
+                >
                   <td className="meta">{l.category_major || "—"}</td>
                   <td>{l.name}</td>
                   <td className="meta">{l.lender || "—"}</td>
@@ -370,7 +386,7 @@ export default async function RealEstatePropertiesPage() {
                   <td className="meta">
                     {l.rate_pct != null ? `${Number(l.rate_pct)}%` : "—"}
                   </td>
-                </tr>
+                </LoanConsultRow>
               ))}
             </tbody>
           </table>
