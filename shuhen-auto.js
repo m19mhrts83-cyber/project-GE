@@ -1,63 +1,13 @@
 // 周辺MAP 単独Web（メンバー向け自動作成）
-// Pages ビルド時は EMBEDDED_MAPS_KEY の値だけを運営キーへ置換する。
-const EMBEDDED_MAPS_KEY = '__GOOGLE_MAPS_BROWSER_KEY__';
-const MAPS_KEY_PLACEHOLDER = '__GOOGLE_MAPS_BROWSER_KEY__';
+// 2026-12-03: Google マップ（Maps JS・Directions）をやめ、OpenStreetMap 版（OpenFreeMap・文字なし）で表示する。
+// 共通部品は shuhen-osm-core.js。APIキーは不要。
 
 let map;
 let markers = [];
-let infoWindow;
-let apiKey = '';
 let lastCoords = [];
 let lastRoute = null;
-let routePolyline = null;
-let routeInfoMarker = null;
 let lastResult = null;
 let adoptedC1 = null;
-
-const CLEAN_MAP_STYLES = [
-  { featureType: 'poi', stylers: [{ visibility: 'off' }] },
-  { featureType: 'poi.business', stylers: [{ visibility: 'off' }] },
-  { featureType: 'poi.attraction', stylers: [{ visibility: 'off' }] },
-  { featureType: 'poi.park', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'administrative', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'administrative.neighborhood', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'administrative.land_parcel', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'administrative.locality', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'landscape', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'water', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'road', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
-  { featureType: 'transit', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'transit', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
-  { featureType: 'transit.station', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-];
-
-function hasEmbeddedMapsKey() {
-  return Boolean(EMBEDDED_MAPS_KEY) && EMBEDDED_MAPS_KEY !== MAPS_KEY_PLACEHOLDER;
-}
-
-function resolveApiKey() {
-  if (hasEmbeddedMapsKey()) return EMBEDDED_MAPS_KEY.trim();
-  const input = document.getElementById('apiKeyInput');
-  if (input && input.value.trim()) return input.value.trim();
-  return (localStorage.getItem('googleMapsApiKey') || '').trim();
-}
-
-function syncApiKeyUi() {
-  const section = document.getElementById('apiKeySection');
-  const input = document.getElementById('apiKeyInput');
-  if (hasEmbeddedMapsKey()) {
-    if (section) section.style.display = 'none';
-    apiKey = EMBEDDED_MAPS_KEY.trim();
-    return;
-  }
-  if (section) section.style.display = '';
-  const saved = localStorage.getItem('googleMapsApiKey');
-  if (saved && input) {
-    input.value = saved;
-    apiKey = saved;
-  }
-}
 
 function apiBase() {
   const params = new URLSearchParams(location.search);
@@ -84,14 +34,6 @@ function authHeaders() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  syncApiKeyUi();
-  const input = document.getElementById('apiKeyInput');
-  if (input && !hasEmbeddedMapsKey()) {
-    input.addEventListener('change', (e) => {
-      apiKey = e.target.value.trim();
-      localStorage.setItem('googleMapsApiKey', apiKey);
-    });
-  }
   const hint = document.getElementById('apiHint');
   const base = apiBase();
   if (hint) {
@@ -101,11 +43,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   const cleanToggle = document.getElementById('cleanStyleToggle');
   const routeToggle = document.getElementById('walkRouteToggle');
-  if (cleanToggle) {
-    cleanToggle.addEventListener('change', () => {
-      if (map) map.setOptions({ styles: cleanToggle.checked ? CLEAN_MAP_STYLES : [] });
-    });
-  }
+  if (cleanToggle) cleanToggle.disabled = true; // 土台はいつも文字なし（OSM）
   if (routeToggle) {
     routeToggle.addEventListener('change', () => {
       if (lastCoords.length && map) updateWalkRoute(lastCoords).catch(console.error);
@@ -188,50 +126,13 @@ function downloadB64(filename, b64) {
   a.click();
 }
 
-function numberedIcon(label, isProperty) {
-  const bg = isProperty ? '#c0392b' : '#2980b9';
-  const svg = encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="44" viewBox="0 0 36 44">
-      <path fill="${bg}" stroke="#fff" stroke-width="2" d="M18 1C9.2 1 2 8.2 2 17c0 11.5 16 26 16 26s16-14.5 16-26C34 8.2 26.8 1 18 1z"/>
-      <circle cx="18" cy="16" r="10" fill="#fff"/>
-      <text x="18" y="20" text-anchor="middle" font-size="10" font-family="Arial,sans-serif" font-weight="bold" fill="${bg}">${label}</text>
-    </svg>`
-  );
-  return {
-    url: `data:image/svg+xml,${svg}`,
-    scaledSize: new google.maps.Size(36, 44),
-    anchor: new google.maps.Point(18, 44),
-  };
-}
-
-function loadGoogleMapsScript(callback) {
-  if (typeof google !== 'undefined' && google.maps) {
-    callback();
-    return;
-  }
-  const script = document.createElement('script');
-  script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}&libraries=places&language=ja`;
-  script.async = true;
-  script.defer = true;
-  script.onload = callback;
-  script.onerror = () => showError('Google Maps APIの読み込みに失敗しました。');
-  document.head.appendChild(script);
-}
-
 function clearMarkers() {
-  markers.forEach((m) => m.setMap(null));
+  markers.forEach((m) => m.remove());
   markers = [];
 }
 
 function clearRouteOverlay() {
-  if (routePolyline) {
-    routePolyline.setMap(null);
-    routePolyline = null;
-  }
-  if (routeInfoMarker) {
-    routeInfoMarker.setMap(null);
-    routeInfoMarker = null;
-  }
+  if (map) ShuhenOsm.setRouteLine(map, 'walkRoute', null);
   lastRoute = null;
   const el = document.getElementById('routeSummary');
   if (el) el.textContent = '';
@@ -243,25 +144,6 @@ function looksLikeStation(row) {
   return /駅/.test(blob);
 }
 
-function requestWalkingRoute(origin, destination) {
-  return new Promise((resolve) => {
-    const service = new google.maps.DirectionsService();
-    service.route(
-      {
-        origin,
-        destination,
-        travelMode: google.maps.TravelMode.WALKING,
-        language: 'ja',
-        region: 'jp',
-      },
-      (result, status) => {
-        if (status === 'OK' && result?.routes?.[0]) resolve(result);
-        else resolve(null);
-      }
-    );
-  });
-}
-
 async function updateWalkRoute(rows) {
   clearRouteOverlay();
   const summary = document.getElementById('routeSummary');
@@ -270,43 +152,24 @@ async function updateWalkRoute(rows) {
     if (summary) summary.textContent = '';
     return;
   }
-  if (!map || !google?.maps) return;
+  if (!map) return;
   const property = rows.find((r) => r.isProperty && r.ok && r.lat != null);
   const stations = rows.filter((r) => r.ok && r.lat != null && looksLikeStation(r));
   if (!property || !stations.length) {
     if (summary) summary.textContent = '徒歩動線: 駅または物件が不足';
     return;
   }
-  const origin = { lat: property.lat, lng: property.lng };
   let best = null;
   for (const st of stations) {
-    const result = await requestWalkingRoute({ lat: st.lat, lng: st.lng }, origin);
-    if (!result) continue;
-    const leg = result.routes[0].legs[0];
-    const meters = leg.distance ? leg.distance.value : Number.POSITIVE_INFINITY;
-    if (!best || meters < best.meters) {
-      best = {
-        station: st,
-        result,
-        meters,
-        distanceText: leg.distance?.text || '',
-        durationText: leg.duration?.text || '',
-      };
-    }
+    const r = await ShuhenOsm.route({ lat: st.lat, lng: st.lng }, { lat: property.lat, lng: property.lng }, 'walk');
+    if (!r || r.approx || !r.path) continue;
+    if (!best || r.meters < best.meters) best = { station: st, ...r };
   }
   if (!best) return;
-  const path = best.result.routes[0].overview_path.map((p) => ({ lat: p.lat(), lng: p.lng() }));
-  routePolyline = new google.maps.Polyline({
-    path,
-    geodesic: true,
-    strokeColor: '#c0392b',
-    strokeOpacity: 0.95,
-    strokeWeight: 5,
-    map,
-    zIndex: 50,
-  });
+  ShuhenOsm.setRouteLine(map, 'walkRoute', best.path, '#c0392b');
+  lastRoute = { fromStationId: best.station.id, meters: Math.round(best.meters), minutes: best.minutes };
   if (summary) {
-    summary.textContent = `徒歩動線: ${best.station.id} ${best.station.name} → 物件（約${best.durationText} / ${best.distanceText}）`;
+    summary.textContent = `徒歩動線: ${best.station.id} ${best.station.name} → 物件（徒歩${best.minutes}分 / ${Math.round(best.meters)}m・測った値）`;
   }
 }
 
@@ -518,13 +381,7 @@ function applyPipelineResult(result) {
   const hint = document.getElementById('rebuildHint');
   if (hint) hint.textContent = '';
 
-  apiKey = resolveApiKey();
-  if (!apiKey) {
-    showError('地図表示用の Maps API Key がありません（下地画像は取得済みです）。');
-  } else {
-    if (!hasEmbeddedMapsKey()) localStorage.setItem('googleMapsApiKey', apiKey);
-    loadGoogleMapsScript(() => renderMapFromResult(lastResult));
-  }
+  renderMapFromResult(lastResult).catch((err) => showError(`地図を表示できませんでした: ${err.message || err}`));
 }
 
 function getExcludedIds() {
@@ -564,7 +421,7 @@ async function rebuildWithExclusions() {
   }
 }
 
-function renderMapFromResult(result) {
+async function renderMapFromResult(result) {
   const prop = result.property_pin;
   if (!prop?.ok) {
     showError('物件ピンがありません');
@@ -576,39 +433,16 @@ function renderMapFromResult(result) {
   ];
   lastCoords = rows;
   clearMarkers();
+  if (!map) map = await ShuhenOsm.createMap('map', { center: prop, zoom: 15 });
   clearRouteOverlay();
-  infoWindow = new google.maps.InfoWindow();
-  const clean = document.getElementById('cleanStyleToggle')?.checked !== false;
-  map = new google.maps.Map(document.getElementById('map'), {
-    center: { lat: prop.lat, lng: prop.lng },
-    zoom: 15,
-    mapTypeControl: false,
-    streetViewControl: false,
-    fullscreenControl: true,
-    styles: clean ? CLEAN_MAP_STYLES : [],
+  const ok = rows.filter((r) => r.ok && r.lat != null);
+  ok.forEach((r) => {
+    const el = ShuhenOsm.pinElement(r.isProperty ? '★' : String(r.id || '?').replace(/^P/, '') || '?', r.isProperty ? '#c0392b' : '#2980b9', r.isProperty ? 30 : 26);
+    el.title = `${r.id} ${r.name}${r.blurb ? ` — ${r.blurb}` : ''}`;
+    markers.push(new maplibregl.Marker({ element: el }).setLngLat([r.lng, r.lat]).addTo(map));
   });
-  const bounds = new google.maps.LatLngBounds();
-  rows
-    .filter((r) => r.ok && r.lat != null)
-    .forEach((r) => {
-      const pos = { lat: r.lat, lng: r.lng };
-      bounds.extend(pos);
-      const marker = new google.maps.Marker({
-        map,
-        position: pos,
-        title: `${r.id} ${r.name}`,
-        icon: numberedIcon(String(r.id || '?').replace(/^P/, '') || '?', r.isProperty),
-        zIndex: r.isProperty ? 1000 : 100,
-      });
-      marker.addListener('click', () => {
-        infoWindow.setContent(
-          `<div style="padding:4px 8px"><strong>${r.id}</strong> ${r.name}<br><small>${r.blurb || r.formatted || ''}</small></div>`
-        );
-        infoWindow.open(map, marker);
-      });
-      markers.push(marker);
-    });
-  if (!bounds.isEmpty()) map.fitBounds(bounds, 48);
+  setTimeout(() => map.resize(), 50);
+  ShuhenOsm.fitTo(map, ok, 48);
   updateWalkRoute(rows).catch(console.error);
 }
 

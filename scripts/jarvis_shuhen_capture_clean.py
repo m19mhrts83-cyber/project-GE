@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Capture clean-base screenshots from local shuhen-map.html via Playwright.
+【旧・Google マップ版】2026-12-02 から周辺MAPの土台は OpenStreetMap 版（scripts/shuhen_osm_map.py）。
+このスクリプトは Google の地図画像を作るため、仲介会社へ配る資料には使わない（比較・記録用に残す）。
 
 Saves pinless / with-pins PNGs into AI×周辺MAP/試走出力 (git-repos + OneDrive).
 Uses GOOGLE_MAPS_API_KEY from .env.jarvis_private (never printed).
