@@ -30,6 +30,8 @@ LABELS = {
     'smbc_kariya': '三井住友銀行', 'suica': 'Suica', 'tokai_roukin': '東海ろうきん', 'wallet': '現金',
 }
 END = valid_day('2026-12-12')  # Four weeks; no silent extension.
+# Owner decision (2026-11-29 Slack #report): small amount, not relied on -> do not track.
+OWNER_EXCLUDED = {'sony_life_sovani_kids'}
 
 
 def read_images(client):
@@ -52,6 +54,8 @@ def inventory(database, images, *, now=None):
             continue
         for account in data.get('accounts', []):
             ident = account['id']
+            if ident in OWNER_EXCLUDED:
+                continue
             ref = safe_ref(scope, ident)
             numeric = next((x for x in base['items'] if x['scope'] == scope and x['ref'] == ref), None)
             if numeric is None:
@@ -71,6 +75,9 @@ def inventory(database, images, *, now=None):
               'scope_verified': base['scope_verified'], 'database_counts': counts,
               'image_read_ok': bool(images.get('ok')), 'image_counts': image_counts,
               'manual_reference_count': sum(x['source_kind'] == 'manual_reference' for x in items),
+              'owner_excluded': [LABELS.get(x, x) for x in sorted(OWNER_EXCLUDED)
+                                 if any(a.get('id') == x for s in ('portfolio', 'liquidity')
+                                        for a in database.get(s, {}).get('accounts', []))],
               'excluded_cards': sum(len(database.get(s, {}).get('excluded_non_balance', [])) for s in ('portfolio', 'liquidity')),
               'current_write': 'not_verified', 'kurashift_display': 'not_verified', 'items': items}
     result['slack_text'] = make_text(result)
@@ -98,6 +105,7 @@ def make_text(r):
         f"保存先：Supabase\n資産・保険等{portfolio_saved}／銀行・現金等{cash_saved}件",
         '未取得：' + ('、'.join(gaps) if gaps else 'なし（読取不可の範囲は除く）'),
         '古い記録：' + ('、'.join(old) if old else 'なし（読取不可の範囲は除く）'),
+        *(['対象外（本人判断）：' + '、'.join(r['owner_excluded'])] if r.get('owner_excluded') else []),
         f"手入力参考値：{r['manual_reference_count']}件\n今週の記録日も取得元の日付保証ではありません",
         (f"正常画像登録：{ic.get('registered', 0) + ic.get('previous_good_held', 0)}対象\n未登録{ic.get('not_registered', 0)}／失敗{ic.get('failed', 0)}／確認待ち{ic.get('pending', 0)}"
          if r['image_read_ok'] else '画像登録状況：読取不可'),
