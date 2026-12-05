@@ -2,6 +2,8 @@
 
 import { logged } from "@/lib/logPulse";
 import { useEffect, useState } from "react";
+import Skeleton from "./Skeleton";
+import { useDecisionKeys } from "./useDecisionKeys";
 import { LADDER, ladderStep, type AdoptedRule, type RuleCandidate } from "@/lib/rules";
 
 /**
@@ -50,12 +52,24 @@ export default function RulesClient() {
     return Boolean(j.ok);
   }
 
+  // 押した瞬間に判断済みにする（楽観的更新）。記録できなければ戻して知らせる
   async function decide(c: RuleCandidate, verdict: "accept" | "once" | "reject") {
+    setDecided((d) => ({ ...d, [c.id]: VERDICT_LABEL[verdict] }));
     if (await send({ verdict, candidate: c })) {
-      setDecided((d) => ({ ...d, [c.id]: VERDICT_LABEL[verdict] }));
       logged({ beads: [verdict === "accept" ? "take" : verdict === "once" ? "later" : "ng"], label: VERDICT_LABEL[verdict] });
+    } else {
+      setDecided((d) => {
+        const n = { ...d };
+        delete n[c.id];
+        return n;
+      });
+      setMsg((m) => `${m || "記録できませんでした"}。「${c.text}」を戻しました`);
     }
   }
+
+  // キー 1＝採用・2＝今回だけ・3＝違う。対象はまだ決めていない先頭の候補
+  const head = (cands || []).find((c) => !decided[c.id]);
+  useDecisionKeys({ "1": "accept", "2": "once", "3": "reject" } as const, (v) => head && void decide(head, v), Boolean(head));
 
   async function revert(a: AdoptedRule) {
     if (!a.ruleId) return;
@@ -74,6 +88,7 @@ export default function RulesClient() {
       </header>
       <p className="meta">あなたの判断から見つけたルールの候補です。「採用」1回で反映します（あとから取り消せます）。月曜まで答えがなければ保留のままにします。</p>
       {msg ? <p className="meta" style={{ color: "var(--alert)" }}>{msg}</p> : null}
+      {!cands ? <Skeleton cards={2} lines={2} actions={3} /> : null}
       {cands && !cands.length ? (
         <div className="glass desk-empty">
           <p className="desk-empty-title">今週の候補はありません</p>
@@ -97,9 +112,9 @@ export default function RulesClient() {
             <p className="meta" style={{ margin: 0 }}>{decided[c.id]}</p>
           ) : (
             <div className="btn-row">
-              <button className="d-take" onClick={() => void decide(c, "accept")}>採用</button>
-              <button className="d-once" onClick={() => void decide(c, "once")}>今回だけ</button>
-              <button className="d-wrong" onClick={() => void decide(c, "reject")}>違う</button>
+              <button className="d-take" onClick={() => void decide(c, "accept")}>{c === head ? <kbd>1</kbd> : null}採用</button>
+              <button className="d-once" onClick={() => void decide(c, "once")}>{c === head ? <kbd>2</kbd> : null}今回だけ</button>
+              <button className="d-wrong" onClick={() => void decide(c, "reject")}>{c === head ? <kbd>3</kbd> : null}違う</button>
             </div>
           )}
         </article>

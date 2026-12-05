@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Icon from "./Icon";
+import Skeleton from "./Skeleton";
+import { useDecisionKeys } from "./useDecisionKeys";
 import VoiceDock, { CommentList } from "./VoiceDock";
 import { useVoiceLog } from "./useVoiceLog";
 import SaveSheet, { type SaveLine, type SaveStatus } from "./SaveSheet";
@@ -131,6 +133,20 @@ export default function ProposeClient() {
     else delete next[id];
     setVerdict(next);
   }
+
+  // キー 1＝採る・2＝見送る・3＝保留。対象は枠が光っているカード。決めたら次の未仕分けへ移る
+  useDecisionKeys({ "1": "take", "2": "skip", "3": "hold" } as const, (x) => {
+    if (!activeId) return;
+    setV(activeId, x);
+    const rest = items.filter((it) => it.id !== activeId && !verdict[it.id]);
+    const nextId = rest[0]?.id;
+    if (nextId) {
+      setActiveId(nextId);
+      window.requestAnimationFrame(() =>
+        document.querySelector(`[data-pid="${CSS.escape(nextId)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }),
+      );
+    }
+  }, step === "sort" && !saved && Boolean(activeId));
 
   function toggleWhy(id: string, tag: string) {
     const cur = why[id] ?? [];
@@ -276,7 +292,7 @@ export default function ProposeClient() {
 
   /* ---------- 仕分け済み ---------- */
   if (!loaded) {
-    return <p className="meta">候補を読み込んでいます…</p>;
+    return <Skeleton cards={2} lines={4} actions={3} />;
   }
   if (!items.length) {
     return (
@@ -435,6 +451,7 @@ export default function ProposeClient() {
           <div
             key={it.id}
             data-tid={tid(it)}
+            data-pid={it.id}
             data-tlabel={it.taskTitle}
             className={`card pcard targetable ${v ?? ""} ${activeId === it.id ? "is-target" : ""}`}
             onClick={() => setActiveId(it.id)}
@@ -465,13 +482,14 @@ export default function ProposeClient() {
 
             {!v ? (
               <div className="v3">
-                {VERDICTS.map((x) => (
+                {VERDICTS.map((x, i) => (
                   <button
                     key={x.id}
                     type="button"
                     className={`vbtn ${x.id}`}
                     onClick={() => setV(it.id, x.id)}
                   >
+                    {activeId === it.id ? <kbd className="vkbd">{i + 1}</kbd> : null}
                     <Icon name={x.icon} size={20} stroke={2.4} />
                     <strong>{x.label}</strong>
                     <small>{x.desc}</small>
