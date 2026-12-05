@@ -1,5 +1,11 @@
 # 618 資産記録・エビデンス係 — 作業フロー
 
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/618](https://jarvis-dashboard-amber.vercel.app/agent-team/618)。flow.json はまだ（この flow.md の図が今の正）
+- FlowForge は移行期間の参考・読むだけ: [flow_fQRxeChymx2NZAzi70ppxMtb](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_fQRxeChymx2NZAzi70ppxMtb)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 > 2026-11-14追記：了承済みの本番反映と画面・権限確認が完了。最新状態はdeploy_report.md。以下の未適用記述は設計・実装段階の記録。実画像取得と新runの照合は次の実行時に確認。
 確認日: 2026-11-14 / Codex。Todoist: 6j2JmFvx7fhQcv7M。
 目的: 既存の資産収集・撮影資産を再利用し、Slackで結果と要対応を確認できる運用に整える。

@@ -1,5 +1,11 @@
 # フロー（Flowforge 写し）— 815 KURASHIFT更新係
 
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/815](https://jarvis-dashboard-amber.vercel.app/agent-team/815)と、このフォルダの [`flow.json`](./flow.json)
+- FlowForge は移行期間の参考・読むだけ: [flow_Xy85GrVwta9qwVlLQcHAwNjI](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_Xy85GrVwta9qwVlLQcHAwNjI)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 - Flowforge: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_Xy85GrVwta9qwVlLQcHAwNjI
 - 指示書: [`CLAUDE.md`](CLAUDE.md)
 - 状態: **案（2026-10-29 Claude 作成・松野確認待ち）**。了承後に FlowForge のノード文言へ写し、エージェント指示を作る

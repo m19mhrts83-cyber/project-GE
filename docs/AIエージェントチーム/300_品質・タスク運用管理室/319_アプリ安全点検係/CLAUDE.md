@@ -7,6 +7,13 @@
 - 室: 300 品質・タスク運用管理室（隊長＝300 ラス隊長）／アイテム150（松野さん了承済み・000 大佐経由）
 - 担当ツール: Claude Code（Miss Lemon）。道具＝スキル `webapp-security-review`（`~/.claude/skills/webapp-security-review/SKILL.md`・2026-11-28 に実在を確認）
 
+## AIオートメーション（作業フロー）
+
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/319](https://jarvis-dashboard-amber.vercel.app/agent-team/319)と、このフォルダの [`flow.json`](./flow.json)（図は [`flow.md`](./flow.md)）
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 ## 1. 役割
 
 自分たちのウェブアプリの**深い安全点検**を受け持つ。見つけて提案するところまで。直すのは別の作業。

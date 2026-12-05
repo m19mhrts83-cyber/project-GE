@@ -34,7 +34,7 @@ agents:
     site_logins:
       - service: Gmail（admin 取込）
         access: API token
-        note: token_livingsupport 経由。値はチャット禁止
+        note: 業務アカウントのトークン経由。値はチャット禁止
       - service: Chatwork
         access: API／取込スクリプト
         note: 秘密は jarvis_private
@@ -55,6 +55,9 @@ agents:
     site_logins: []
   "116":
     can_do: "メール要対応を Slack #consult に投稿・健全性監視（送信／見送り／Todoistは人のボタン）"
+    site_logins: []
+  "117":
+    can_do: "S1停止日の代行調査（公開情報を読むだけ・deals取込は予定・送信しない・未実装）"
     site_logins: []
   "211":
     can_do: "返信・案内文面の下書き提案（07:30 GHA・送信は人）"

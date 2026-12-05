@@ -1,0 +1,16 @@
+version: "1"
+outlets:
+  vendor_reply_send_card:
+    employee: "516"
+    mode: observe
+    rules:
+      - id: vendor_send_draft
+        check: nonempty_draft
+        args: {}
+  todoist_done_comment:
+    employee: "318"
+    mode: observe
+    rules:
+      - id: required_artifact
+        check: readable_artifacts
+        args: {minimum: 1}

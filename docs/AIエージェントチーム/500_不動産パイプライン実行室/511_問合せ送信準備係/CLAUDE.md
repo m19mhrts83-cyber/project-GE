@@ -5,7 +5,13 @@ Grok 調査の再発明はしない。
 
 ## AIオートメーション（作業フロー）
 
-- **FlowForge（開く）**: [flow_Gr7OKXW7L1ElR7yW_XbBCbNH](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_Gr7OKXW7L1ElR7yW_XbBCbNH)
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/511](https://jarvis-dashboard-amber.vercel.app/agent-team/511)と、このフォルダの [`flow.json`](./flow.json)（図は [`flow.md`](./flow.md)）
+- FlowForge は移行期間の参考・読むだけ: [flow_Gr7OKXW7L1ElR7yW_XbBCbNH](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_Gr7OKXW7L1ElR7yW_XbBCbNH)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
+- **FlowForge（移行期間の参考・読むだけ）**: [flow_Gr7OKXW7L1ElR7yW_XbBCbNH](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_Gr7OKXW7L1ElR7yW_XbBCbNH)
 - **実行本線**: Mac CLI ＋ `kurashift_jobs`（Cursor 不要）— [`flow.md`](./flow.md)
 - 正本: [`23_物件進行ゲート_Grok調査_20261012.md`](../../23_物件進行ゲート_Grok調査_20261012.md)
 - 上限時: [`24_Jarvis上限時_物件進行ゲート_次善策_20261012.md`](../../24_Jarvis上限時_物件進行ゲート_次善策_20261012.md)

@@ -14,3 +14,12 @@
 | フロー | [flow.md](./flow.md) |
 
 候補（指示書充填済・2026-10-14）。FlowForge の作り込みは別チャット。
+
+## AIオートメーション（作業フロー）
+
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/613](https://jarvis-dashboard-amber.vercel.app/agent-team/613)と、このフォルダの [`flow.json`](./flow.json)（図は [`flow.md`](./flow.md)）
+- FlowForge は移行期間の参考・読むだけ: [flow_5GzzES3EaIqhlotG9IGGNXjF](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_5GzzES3EaIqhlotG9IGGNXjF)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+

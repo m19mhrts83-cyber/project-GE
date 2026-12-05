@@ -118,7 +118,7 @@ export default function CleanupClient({
             <div className="eyebrow" style={{ margin: 0 }}>TASK</div>
             <input
               type="text"
-              style={{ fontSize: 17, fontWeight: 700 }}
+              style={{ fontSize: "var(--fs-lg)", fontWeight: 700 }}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="タスク名"
@@ -270,9 +270,9 @@ export default function CleanupClient({
 }
 
 const ACTS = [
-  { id: "close", label: "済んだ", desc: "終わっていると判断（Todoist の完了は Slack／CLI で）", icon: "check", color: "var(--positive)" },
-  { id: "reschedule", label: "いつ・優先", desc: "期日を動かすと判断（外すことも選べる）", icon: "calendar", color: "var(--accent)" },
-  { id: "drop", label: "やめる", desc: "やめると判断（完了とコメントは Slack／CLI で）", icon: "trash", color: "var(--alert)" },
+  { id: "close", label: "済んだ", desc: "終わっていると判断（Todoist の完了は Slack／CLI で）", icon: "check", color: "var(--decide-take)" },
+  { id: "reschedule", label: "いつ・優先", desc: "期日を動かすと判断（外すことも選べる）", icon: "calendar", color: "var(--decide-hold)" },
+  { id: "drop", label: "やめる", desc: "やめると判断（完了とコメントは Slack／CLI で）", icon: "trash", color: "var(--decide-wrong)" },
 ] as const;
 
 function ymd(plusDays: number) {

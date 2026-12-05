@@ -1,0 +1,18 @@
+# 相談役（Orca の外のボット）。/agent-team の組織図の一番上（Orca の層）に出す（2026-12-06 大佐の点検）。
+# Orca のボット（大佐・隊長・スペシャリスト）は config/orca_bots.json（orca bot list の書き出し）が正。ここは Orca 外だけ。
+# 手で書く。秘密・Slack の ID は書かない。
+updated: '2026-12-06'
+advisors:
+  - id: banto
+    name: 番頭
+    tool: Muse
+    role: 相談役。指摘と見張り（指示は松野さんと同じに扱う。実行した物は大佐が点検）
+  - id: hawk
+    name: ホーク
+    tool: Grok
+    role: 参謀・取りまとめ。配下は Grok Bot タブ
+    tab: grok
+  - id: jugem
+    name: ジュゲム
+    tool: ChatGPT
+    role: 相談役（おせっかい AI）。Codex と同じ枠を使う

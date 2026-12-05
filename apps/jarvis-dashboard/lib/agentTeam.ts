@@ -120,6 +120,8 @@ export type AgentTeamAgent = {
   genre_id?: string;
   genre_name?: string;
   status: AgentStatus;
+  /** registry に理由付きで書いた状態（例: 停止（318へ統合 2026-12-05））。status は5段階に寄せた値 */
+  status_detail?: string;
   status_icon: string;
   report: string;
   trigger: string;
@@ -156,7 +158,48 @@ export type AgentTeamDept = {
   genre_id?: string;
   genre_name?: string;
   /** BL（ブランチリーダー）＝室のリーダー役ボット。置いた室だけ入る */
-  lead?: { name: string; kind?: string; status?: string };
+  lead?: { name: string; kind?: string; status?: string; bot_name?: string; area?: string };
+  /** 室の状態。registry の departments.<id>.status。停止の室だけ入る */
+  status?: string;
+  /** 停止した室の役目の移り先（例: "000"＝大佐） */
+  moved_to?: string;
+  status_detail?: string;
+};
+
+/** 停止した室か（registry の status: 停止 → sync で投影） */
+export function isDeptStopped(d: Pick<AgentTeamDept, "status">): boolean {
+  return (d.status || "").startsWith("停止");
+}
+
+/** Orca のボット（大佐・隊長・スペシャリスト）。config/orca_bots.json → sync で投影 */
+export type OrcaBot = {
+  code: string;
+  name: string;
+  nickname: string;
+  area: string;
+  kind: "team_lead" | "captain" | "specialist" | "other" | string;
+  room: string;
+  room_name: string;
+  paused: boolean;
+};
+
+export type OrcaBotsPayload = {
+  exported_at: string;
+  source?: string;
+  bots: OrcaBot[];
+  rooms_without_lead?: string[];
+  /** 停止した室（隊長待ちに数えない） */
+  rooms_stopped?: string[];
+};
+
+/** 相談役（Orca の外のボット：番頭・ホーク・ジュゲム）。config/agent_team_advisors.yaml → sync */
+export type AgentTeamAdvisor = {
+  id: string;
+  name: string;
+  tool: string;
+  role: string;
+  /** 配下を見るタブ（例 grok） */
+  tab?: string;
 };
 
 export type AgentTeamGenre = {
@@ -254,7 +297,6 @@ export type AgentTeamPayload = {
   permissions_updated?: string;
   flowforge_base: string;
   flowforge_login_hint: string;
-  flowforge_login_email?: string;
   flowforge_open_note: string;
   builder: { title: string; url: string; share_id: string };
   counts: Record<string, number>;
@@ -263,6 +305,8 @@ export type AgentTeamPayload = {
   grok_orca?: GrokOrcaRelations;
   /** チーム Orca の全体リーダー（隊長たちの上） */
   team_lead?: { id: string; name: string; role?: string; does?: string };
+  orca_bots?: OrcaBotsPayload | null;
+  advisors?: AgentTeamAdvisor[];
   departments: AgentTeamDept[];
   agents: AgentTeamAgent[];
   grok?: GrokPayload;
@@ -470,6 +514,9 @@ export function flowforgeOpenUrl(agent: AgentTeamAgent): string {
 
 export function flowforgeOpenLabel(agent: AgentTeamAgent): string {
   if (agent.flowforge_share_url) return "閲覧で開く";
-  if (agent.flowforge_edit_url || agent.flowforge_url) return "編集で開く（m19m）";
+  if (agent.flowforge_edit_url || agent.flowforge_url) return "編集で開く（作成アカウント）";
   return "—";
 }
+
+
+export { daysSince, STALE_DAYS } from "./agentTeamFreshness";

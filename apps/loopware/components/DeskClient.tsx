@@ -7,16 +7,23 @@ import LogJar, { type Bead } from "./LogJar";
 import { logged } from "@/lib/logPulse";
 import VoicePanel from "./VoicePanel";
 import ReplyComposer from "./ReplyComposer";
+import Skeleton from "./Skeleton";
+import { useSwipe } from "./useSwipe";
+import { UNDO_MS, swipeNeed, swipeTilt } from "@/lib/swipe";
+import { invalidateDesk, takeDesk } from "./deskPrefetch";
+import { isTypingTarget } from "@/lib/keys";
 import { MAIL_REASON_TAGS, STAY_REASON_TAGS, type WeekTally } from "@/lib/decisionContract";
 import { SENDER_POLICIES, type SenderPolicy } from "@/lib/senderPolicyCore";
 import { agoLabel, stateLine, type DeskCard, type DeskChoice } from "@/lib/deskCore";
 
 /**
  * 判断デスク（/desk?surface=triage）。メールを1件ずつ大きく出して判断する。
- * - 1 返信する（このデスクの返信欄で 声→下書き→直す→送信。2026-11-17〜）／2 見送る／3 ToDo／4 迷う／0 回答不要
+ * - 1 返信する＝採る（このデスクの返信欄で 声→下書き→直す→送信。2026-11-17〜）／2 見送る／3 迷う／4 ToDo／0 回答不要
+ *   （2026-12-05 松野さん: 1採る 2見送る 3迷う に全画面でそろえ、ToDo は 4 へ）
  * - 理由はすべて任意。押さなくても 5 秒で次へ
  * - 迷った・見ていないは NG に混ぜない（粒の色が違う）
  * - 表示から判断までの時間を測って一緒に残す
+ * - 押した瞬間に次のカードを出す（保存は後ろで。断られたらカードを戻して知らせる・電波切れは端末に預かる。2026-12-05）
  */
 
 type Phase =
@@ -26,6 +33,8 @@ type Phase =
 
 const QUEUE_KEY = "loopware_desk_queue_v1";
 const AUTO_MS = 5000;
+/** /api/desk が一度に返す上限（lib/desk.ts の既定）。ここに届いたら全体の件数は分からない */
+const DESK_PAGE = 30;
 
 const MAIL_TAGS = (["no_reply", "self_or_grok", "handled", "notnow", "not_important", "other"] as const).map((k) => ({
   k,
@@ -70,7 +79,8 @@ function writeQueue(q: Queued[]) {
 }
 
 async function post(url: string, body: unknown): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  // keepalive: 画面を閉じる直前に送る分（スワイプの保存待ち）も届くように
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: true });
   let json: Record<string, unknown> = {};
   try {
     json = await r.json();
@@ -93,12 +103,16 @@ export default function DeskClient() {
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
   const [dash, setDash] = useState("https://jarvis-dashboard-amber.vercel.app");
-  const [busy, setBusy] = useState(false);
   const [left, setLeft] = useState(AUTO_MS);
   const [selLine, setSelLine] = useState<number | null>(null);
   const [pending, setPending] = useState(0);
+  const [showMore, setShowMore] = useState(false);
+  const [capped, setCapped] = useState(false);
+  const [undoLeft, setUndoLeft] = useState(0);
   const [autoClosed, setAutoClosed] = useState<{ id: string; subject: string; who: string; at: string }[]>([]);
 
+  const idxRef = useRef(0);
+  idxRef.current = idx;
   const shownAt = useRef<string>(new Date().toISOString());
   const firstTouch = useRef<string | null>(null);
   const card = cards ? cards[idx] : undefined;
@@ -128,10 +142,13 @@ export default function DeskClient() {
     void flush();
     (async () => {
       try {
-        const r = await fetch(`/api/desk?surface=triage${item ? `&item=${encodeURIComponent(item)}` : ""}`, { cache: "no-store" });
-        const j = await r.json();
+        // item 指定なしなら、上部タブが先に読んでおいた分をそのまま使う
+        const j = item
+          ? await (await fetch(`/api/desk?surface=triage&item=${encodeURIComponent(item)}`, { cache: "no-store" })).json()
+          : await takeDesk("desk");
         if (!j.ok) throw new Error(j.error || "読めませんでした");
         setCards(j.cards || []);
+        setCapped(!item && Array.isArray(j.cards) && j.cards.length >= DESK_PAGE);
         setTallyWeek(j.tally || null);
         if (j.dashboard) setDash(j.dashboard);
       } catch (e) {
@@ -168,6 +185,7 @@ export default function DeskClient() {
     shownAt.current = new Date().toISOString();
     firstTouch.current = null;
     setSelLine(null);
+    setShowMore(false);
   }, [idx, cards]);
 
   const touch = useCallback(() => {
@@ -184,50 +202,147 @@ export default function DeskClient() {
     window.setTimeout(() => setToast(""), 2400);
   };
 
-  const decide = useCallback(
-    async (choice: DeskChoice) => {
-      if (!card || busy) return;
-      touch();
-      const key = `lw-desk-${uid()}`;
-      const body = {
-        itemId: card.id,
-        choice,
-        idemKey: key,
-        subject: card.subject,
-        partner: card.who,
-        lane: card.lane,
-        appliedRules: card.appliedRules,
-        timing: { shown_at: shownAt.current, first_touch_at: firstTouch.current, decided_at: new Date().toISOString() },
-      };
-      setBusy(true);
-      // 粒は先に落とす（押した手応え）。失敗したら端末に溜めて後で送る
-      setBeads((b) => [...b, CHOICE_BEAD[choice]]);
+  // 保存が断られたら、そのカードを今の位置に戻して知らせる（押した手応えの粒も取り消す）
+  const revert = useCallback((c: DeskCard, why: string) => {
+    setCards((cs) => {
+      if (!cs) return cs;
+      const at = Math.min(idxRef.current, cs.length);
+      const rest = cs.filter((x, i) => !(i >= at && x.id === c.id));
+      return [...rest.slice(0, at), c, ...rest.slice(at)];
+    });
+    setBeads((b) => b.slice(0, -1));
+    setPhase({ k: "card" });
+    flash(`保存できませんでした（${why}）。カードを戻しました`);
+  }, []);
+
+  // 保存を後ろで送る。断られたら戻す・電波切れ／5xx は端末に預かる
+  const send = useCallback(
+    async (c: DeskCard, choice: DeskChoice, body: Record<string, unknown>) => {
       try {
         const r = await post("/api/desk/decide", body);
-        if (!r.ok && r.status !== 409) throw new Error(String(r.json.error || r.status));
-        if (!r.ok) {
-          flash(String(r.json.error || "Jarvis 側で処理できませんでした"));
-        } else {
+        if (r.ok) {
           const n = (tallyWeek?.total || 0) + beads.length + 1;
           flash(`✓ ${CHOICE_LABEL[choice]}・判断ログに記録（今週 ${n} 件）`);
           logged({ beads: [CHOICE_BEAD[choice]], compact: true });
+          return;
         }
+        if (r.status >= 500) throw new Error(String(r.status));
+        revert(c, String(r.json.error || "Jarvis 側で処理できませんでした"));
       } catch {
         writeQueue([...readQueue(), { url: "/api/desk/decide", body }]);
         setPending(readQueue().length);
         flash("電波が弱いので端末に預かりました。次に開いたとき送ります");
-      } finally {
-        setBusy(false);
       }
+    },
+    [tallyWeek, beads.length, revert],
+  );
+
+  const bodyOf = useCallback(
+    (c: DeskCard, choice: DeskChoice, key: string) => ({
+      itemId: c.id,
+      choice,
+      idemKey: key,
+      subject: c.subject,
+      partner: c.who,
+      lane: c.lane,
+      appliedRules: c.appliedRules,
+      timing: { shown_at: shownAt.current, first_touch_at: firstTouch.current, decided_at: new Date().toISOString() },
+    }),
+    [],
+  );
+
+  // スワイプは「元に戻す」を数秒出してから保存する（それまでは何も送らない）
+  const [undo, setUndo] = useState<{ c: DeskCard; choice: DeskChoice } | null>(null);
+  const swipeHold = useRef<{ c: DeskCard; choice: DeskChoice; body: Record<string, unknown>; timer: number } | null>(null);
+
+  const commitSwipe = useCallback(() => {
+    const h = swipeHold.current;
+    if (!h) return;
+    swipeHold.current = null;
+    window.clearTimeout(h.timer);
+    setUndo(null);
+    void send(h.c, h.choice, h.body);
+  }, [send]);
+
+  const decide = useCallback(
+    (choice: DeskChoice) => {
+      if (!card) return;
+      commitSwipe();
+      touch();
+      const key = `lw-desk-${uid()}`;
+      const body = bodyOf(card, choice, key);
+      const c = card;
+      invalidateDesk();
+      // 先に次へ進める（楽観的更新）。粒も先に落とす
+      setBeads((b) => [...b, CHOICE_BEAD[choice]]);
       if (choice === "skip" || choice === "hesitate" || choice === "done") {
         setLeft(AUTO_MS);
-        setPhase({ k: "reason", key, choice, itemId: card.id });
+        setPhase({ k: "reason", key, choice, itemId: c.id });
       } else {
         next();
       }
+      void send(c, choice, body);
     },
-    [card, busy, touch, next, tallyWeek, beads.length],
+    [card, touch, next, send, bodyOf, commitSwipe],
   );
+
+  // 右＝ToDo（採る色）、左＝見送る。理由は聞かずに次へ（理由はもともと任意）
+  const swipe = useCallback(
+    (choice: DeskChoice) => {
+      if (!card || phase.k !== "card") return;
+      commitSwipe();
+      touch();
+      const c = card;
+      const body = bodyOf(c, choice, `lw-desk-${uid()}`);
+      invalidateDesk();
+      setBeads((b) => [...b, CHOICE_BEAD[choice]]);
+      next();
+      const timer = window.setTimeout(() => commitRef.current(), UNDO_MS);
+      swipeHold.current = { c, choice, body, timer };
+      setUndo({ c, choice });
+    },
+    [card, phase.k, touch, bodyOf, next, commitSwipe],
+  );
+
+  // 取り消しの残り秒（4→1）
+  useEffect(() => {
+    if (!undo) return;
+    const t0 = Date.now();
+    setUndoLeft(UNDO_MS);
+    const iv = window.setInterval(() => setUndoLeft(Math.max(0, UNDO_MS - (Date.now() - t0))), 200);
+    return () => window.clearInterval(iv);
+  }, [undo]);
+
+  const undoSwipe = useCallback(() => {
+    const h = swipeHold.current;
+    if (!h) return;
+    swipeHold.current = null;
+    window.clearTimeout(h.timer);
+    setUndo(null);
+    // スワイプしたカードは1つ前にあるので、位置を1つ戻せばそのカードに戻る
+    setIdx((i) => Math.max(0, i - 1));
+    setBeads((b) => b.slice(0, -1));
+    flash("元に戻しました（まだ何も記録していません）");
+  }, []);
+
+  // 画面を離れる・アプリを切り替えるときは、待っている分をすぐ送る（再描画では送らない）
+  const commitRef = useRef(commitSwipe);
+  commitRef.current = commitSwipe;
+  useEffect(() => {
+    const flushNow = () => commitRef.current();
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flushNow();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", flushNow);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", flushNow);
+      flushNow();
+    };
+  }, []);
+
+  const { dx, bind } = useSwipe({ onRight: () => swipe("todo"), onLeft: () => swipe("skip"), enabled: phase.k === "card" });
 
   const tag = useCallback(
     async (key: string, choice: DeskChoice, tagKey: string) => {
@@ -296,10 +411,10 @@ export default function DeskClient() {
     [tallyWeek, beads.length, next],
   );
 
-  // キーボード: 1〜4・0。理由の画面では 1〜6 でタグ、Enter で飛ばす
+  // キーボード: 1 返信（採る）・2 見送る・3 迷う・4 ToDo・0 回答不要。理由の画面では 1〜6 でタグ、Enter で飛ばす
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (isTypingTarget(e.target as HTMLElement | null) || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       if (phase.k === "reason") {
         const tags = phase.choice === "hesitate" ? STAY_TAGS : MAIL_TAGS;
         const n = Number(e.key);
@@ -316,8 +431,8 @@ export default function DeskClient() {
       }
       if (e.key === "1") openReply();
       if (e.key === "2") void decide("skip");
-      if (e.key === "3") void decide("todo");
-      if (e.key === "4") void decide("hesitate");
+      if (e.key === "3") void decide("hesitate");
+      if (e.key === "4") void decide("todo");
       if (e.key === "0") void decide("done");
     };
     window.addEventListener("keydown", onKey);
@@ -325,10 +440,14 @@ export default function DeskClient() {
   }, [phase, decide, tag, next, openReply]);
 
   const remaining = cards ? Math.max(0, cards.length - idx) : 0;
+  const total = cards ? cards.length : 0;
+  const lead = card ? card.summary || card.bodyLines.filter((l) => l.trim()).slice(0, 4).join(" ") : "";
+  const width = typeof window === "undefined" ? 375 : window.innerWidth || 375;
+  const past = dx !== 0 && Math.abs(dx) >= swipeNeed(width);
   const ago = useMemo(() => agoLabel(card?.receivedAt || null), [card]);
 
   return (
-    <div className="desk" onPointerDown={touch}>
+    <div className={`desk${card ? " has-card" : ""}`} onPointerDown={touch}>
       <header className="desk-top">
         <div>
           <div className="eyebrow acc">判断デスク・メール</div>
@@ -358,6 +477,20 @@ export default function DeskClient() {
       {pending ? <p className="meta">端末に預かっている判断 {pending} 件（つながったら送ります）</p> : null}
       {error ? <p className="meta" style={{ color: "var(--alert)" }}>{error}</p> : null}
 
+      {!cards && !error ? <Skeleton lines={5} actions={4} /> : null}
+
+      {card && total > 0 ? (
+        <div className="desk-progress" aria-label={`${Math.min(idx, total)} / ${total}${capped ? "+" : ""} 件`}>
+          <i>
+            <u style={{ width: `${(Math.min(idx, total) / total) * 100}%` }} />
+          </i>
+          <span>
+            {Math.min(idx, total)} / {total}
+            {capped ? "+" : ""} 件
+          </span>
+        </div>
+      ) : null}
+
       {cards && !card ? (
         <div className="glass desk-empty">
           <div className="eyebrow acc" style={{ color: "var(--positive)" }}>ALL CLEAR</div>
@@ -368,7 +501,18 @@ export default function DeskClient() {
       ) : null}
 
       {card ? (
-        <article className="glass desk-card" key={card.id}>
+        <div className="swipe-stage">
+          {dx ? (
+            <div className={`swipe-under ${dx > 0 ? "to-take" : "to-skip"}`} aria-hidden>
+              <span style={{ opacity: Math.min(1, Math.abs(dx) / 48) }}>{dx > 0 ? "ToDo に入れる" : "見送る"}</span>
+            </div>
+          ) : null}
+        <article
+          className={`glass desk-card swipeable${dx ? ` dragging ${dx > 0 ? "drag-take" : "drag-skip"}` : ""}`}
+          key={card.id}
+          {...bind}
+          style={dx ? { transform: `translateX(${dx}px) rotate(${swipeTilt(dx, width)}deg)` } : undefined}
+        >
           <div className="desk-meta">
             <span>{card.who || card.fromEmail}</span>
             {ago ? <span className="mono">{ago}</span> : null}
@@ -376,6 +520,19 @@ export default function DeskClient() {
             {card.hesitatedAt ? <span className="pill hes">迷った</span> : null}
           </div>
           <h2 className="desk-subject">{card.subject}</h2>
+          {/* スマホだけ: 件名の下に本文の要点（PC は下の元の位置に要約） */}
+          {lead ? <p className="desk-lead">{lead}</p> : null}
+          {card.draftText ? (
+            <div className="desk-chips">
+              <span className="chip-ai">AI案：返信（下書きあり）</span>
+            </div>
+          ) : null}
+          {phase.k !== "reply" ? (
+            <button type="button" className="desk-more-btn" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}>
+              {showMore ? "閉じる" : "本文をすべて見る"}
+            </button>
+          ) : null}
+          <div className={`desk-more${showMore ? " open" : ""}`}>
           <p className="desk-state">{stateLine(card)}</p>
           {card.history.map((h) => (
             <p key={h} className="desk-history">{h}</p>
@@ -438,31 +595,49 @@ export default function DeskClient() {
           ) : (
             <p className="meta">下書きはまだありません</p>
           )}
-
-          {phase.k === "card" ? (
-            <div className="desk-actions">
-              <button className="primary" onClick={openReply} disabled={busy}>
-                <kbd>1</kbd>返信する
-              </button>
-              <button onClick={() => void decide("skip")} disabled={busy}>
-                <kbd>2</kbd>見送る
-              </button>
-              <button onClick={() => void decide("todo")} disabled={busy}>
-                <kbd>3</kbd>ToDo
-              </button>
-              <button className="hes" onClick={() => void decide("hesitate")} disabled={busy}>
-                <kbd>4</kbd>迷う
-              </button>
-              <button className="ghost" onClick={() => void decide("done")} disabled={busy}>
-                <kbd>0</kbd>回答不要
-              </button>
-            </div>
-          ) : null}
+          </div>
 
           {phase.k === "reply" ? (
             <ReplyComposer card={card} dash={dash} onSent={onSent} onBack={() => setPhase({ k: "card" })} />
           ) : null}
         </article>
+        </div>
+      ) : null}
+
+      {card && phase.k === "card" ? (
+        <p className={`swipe-guide${past ? " past" : ""}`} aria-hidden>
+          {past ? (dx > 0 ? "指を離すと ToDo に入ります" : "指を離すと見送ります") : "← 左で見送る　　右で ToDo →"}
+        </p>
+      ) : null}
+
+      {card ? (
+        <>
+            {phase.k === "card" ? (
+              <div className="desk-actions" aria-label="判断（スマホでは画面の下に固定。カードを右へ＝ToDo・左へ＝見送る）">
+                {/* PC では行の枠は無いのと同じ（display: contents）。スマホでは上段3つ・下段2つ */}
+                <div className="desk-act-row main">
+                  <button className="primary" onClick={openReply}>
+                    <kbd>1</kbd>返信する<small className="desk-act-key">1 採る</small>
+                  </button>
+                  <button className="d-skip" onClick={() => decide("skip")}>
+                    <kbd>2</kbd>見送る<small className="desk-act-key">2</small>
+                  </button>
+                  <button className="d-hold" onClick={() => decide("hesitate")}>
+                    <kbd>3</kbd>迷う<small className="desk-act-key">3</small>
+                  </button>
+                </div>
+                <div className="desk-act-row sub">
+                  <button className="d-take" onClick={() => decide("todo")}>
+                    <kbd>4</kbd>ToDo<span className="m-only">に入れる</span>
+                    <small className="desk-act-key">4</small>
+                  </button>
+                  <button className="ghost" onClick={() => decide("done")}>
+                    <kbd>0</kbd>回答不要<small className="desk-act-key">0</small>
+                  </button>
+                </div>
+              </div>
+            ) : null}
+        </>
       ) : null}
 
       {card && phase.k === "card" ? (
@@ -510,6 +685,14 @@ export default function DeskClient() {
           ) : null}
           <div className="desk-timer" style={{ width: `${(left / AUTO_MS) * 100}%` }} />
           <button className="ghost" onClick={next}>理由なしで次へ</button>
+        </div>
+      ) : null}
+
+      {undo ? (
+        <div className="undo-bar" role="status">
+          <span title={undo.c.subject}>前のメールを{undo.choice === "todo" ? " ToDo に入れました" : "見送りました"}</span>
+          <button onClick={undoSwipe}>取り消す {Math.max(1, Math.ceil(undoLeft / 1000))}秒</button>
+          <i className="undo-timer" style={{ animationDuration: `${UNDO_MS}ms` }} />
         </div>
       ) : null}
 

@@ -28,6 +28,20 @@ export default function ShellFrame({
   children,
 }: Props) {
   const [navOpen, setNavOpen] = useState(false);
+  // スマホ: 下へ読み進める間はメニューボタンを隠し、本文の字に重ねない。上へ戻すと出る（2026-12-06）
+  const [toggleHidden, setToggleHidden] = useState(false);
+  useEffect(() => {
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (y < 40) setToggleHidden(false);
+      else if (y > last + 4) setToggleHidden(true);
+      else if (y < last - 4) setToggleHidden(false);
+      last = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdPreferHelp, setCmdPreferHelp] = useState(false);
 
@@ -95,7 +109,7 @@ export default function ShellFrame({
       <div className={`layout${navOpen ? " nav-open" : ""}`}>
         <button
           type="button"
-          className="nav-toggle"
+          className={`nav-toggle${toggleHidden && !navOpen ? " is-hidden" : ""}`}
           aria-label={navOpen ? "メニューを閉じる" : "メニューを開く"}
           aria-expanded={navOpen}
           onClick={() => setNavOpen((v) => !v)}

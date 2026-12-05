@@ -15,3 +15,12 @@ Genspark／JPR の録音から「Notion に残す価値あり」を提案し、�
 | 停止 | `JARVIS_MEETING_MINUTES_CURATE_DISABLE=1` |
 
 FlowForge共有（2026-11-22登録）: [flow_q41qaFFwQ_pX4m6qg04oLb3H](https://flowforge-259747770348.asia-northeast1.run.app/share/HI4KOYwORPb7ZG1d)。
+
+## AIオートメーション（作業フロー）
+
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/714](https://jarvis-dashboard-amber.vercel.app/agent-team/714)と、このフォルダの [`flow.json`](./flow.json)（図は [`flow.md`](./flow.md)）
+- FlowForge は移行期間の参考・読むだけ: [flow_q41qaFFwQ_pX4m6qg04oLb3H](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_q41qaFFwQ_pX4m6qg04oLb3H)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+

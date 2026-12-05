@@ -14,6 +14,7 @@ Grok: config/grok_bots_registry.yaml（組織・社員・対応表）
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import json
@@ -33,24 +34,38 @@ GENRE_REG = REPO / "config" / "agent_team_genres.yaml"
 RELATIONS_REG = REPO / "config" / "grok_orca_relations.yaml"
 PERMS_REG = REPO / "config" / "agent_team_permissions.yaml"
 OPS_REG = REPO / "config" / "agent_team_ops.yaml"
+# 相談役（Orca の外のボット：番頭・ホーク・ジュゲム）。組織図の一番上に出す（2026-12-06）
+ADVISORS_REG = REPO / "config" / "agent_team_advisors.yaml"
 PERM_MD = HUB / "25_実行権限一覧_20261015.md"
 OPS_MD = HUB / "26_合図手順報告一覧_20261015.md"
 DASH_JSON = REPO / "apps" / "jarvis-dashboard" / "data" / "agentTeam.json"
-GITHUB_BLOB = "https://github.com/m19mhrts83-cyber/project-GE/blob/main"
+# Orca ボット（大佐・隊長・スペシャリスト）の書き出し。Mac で jarvis_orca_bots_export.py が更新
+ORCA_BOTS_JSON = REPO / "config" / "orca_bots.json"
+# 週次の確認記録（GHA が毎週土曜に書く）。画面の「最終確認」と古さの判定に使う
+DASH_SYNC_STATE = REPO / "apps" / "jarvis-dashboard" / "data" / "agentTeamSyncState.json"
+# 個人の値（リポの URL・Drive の置き場・FlowForge のログイン名）は直書きしない（社員ビルダー第2弾 2026-12-06）。
+# ダッシュに出す値は見本 config/profile.example.yaml から（CI と Mac で同じ）。Drive は profile.yaml（Git に入れない）だけ。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agent_profile  # noqa: E402
+
+_PROFILE_SHARED = agent_profile.load()
+_PROFILE_LOCAL = agent_profile.load(local=True)
+GITHUB_BLOB = agent_profile.get(_PROFILE_SHARED, "repo.web_base")
 # 閲覧共有URLの正本（git追跡）。ローカル上書きは .jarvis_state 側
 FLOWFORGE_SHARE_CONFIG = REPO / "config" / "flowforge_share_urls.json"
 FLOWFORGE_SHARE_STATE = REPO / ".jarvis_state" / "flowforge_share_urls.json"
-FLOWFORGE_LOGIN_EMAIL = "m19m.hrts83@gmail.com"
-DRIVE_HUB = (
-    Path.home()
-    / "Library/CloudStorage/GoogleDrive-admin@livingsupport-matsu.co.jp"
-    / "マイドライブ"
-    / "★AIエージェントチーム"
+FLOWFORGE_BASE = agent_profile.get(_PROFILE_SHARED, "flowforge.base_url")
+# FlowForge 作成アカウントの呼び名（画面の案内用）。メールアドレスは載せない
+FLOWFORGE_LOGIN_HINT = agent_profile.get(_PROFILE_SHARED, "flowforge.login_hint")
+# Drive の写し先。profile.yaml の paths.agent_hub_drive（無ければ env）。どちらも無ければ Drive へは写さない
+DRIVE_HUB = agent_profile.expand_path(
+    os.environ.get("AGENT_HUB_DRIVE") or agent_profile.get(_PROFILE_LOCAL, "paths.agent_hub_drive")
 )
 JST = ZoneInfo("Asia/Tokyo")
-FLOWFORGE_LOGIN_HINT = "m19m"  # FlowForge 作成アカウント（セミナー・作成文脈）
 
 MARKER = {
+    # 全社員にそろえる（候補も・止めた／廃止した社員も ⛔停止 で。2026-12-06）
+    "候補": "00_⚪候補.md",
     "設計中": "00_🔵設計中.md",
     "運用確認": "00_🟡運用確認.md",
     "運用": "00_🟢運用.md",
@@ -63,6 +78,8 @@ ICON = {
     "運用": "🟢",
     "停止": "⛔",
 }
+# 社員の画面（jarvis-dashboard の /agent-team/<社員番号>）。URL の頭は profile の dashboard.base_url（直書きしない）
+DASHBOARD_BASE = str(agent_profile.get(_PROFILE_SHARED, "dashboard.base_url") or "").rstrip("/")
 README_PREFIX = {
     "設計中": "【設計中】",
     "運用確認": "【運用確認】",
@@ -71,47 +88,119 @@ README_PREFIX = {
 }
 
 
+def base_status(raw: str | None) -> str:
+    """registry の status を5段階へ寄せる。
+
+    「停止（318へ統合 2026-12-05）」「廃止（611へ統合）」のように理由付きで書いても
+    件数・マーカー・絞り込みは「停止」として扱う（理由は status_detail に残す）。
+    """
+    t = str(raw or "").strip() or "候補"
+    for st in ("運用確認", "設計中", "運用", "停止", "候補"):
+        if t == st or t.startswith(st + "（") or t.startswith(st + "("):
+            return st
+    if t.startswith("廃止"):
+        return "停止"
+    return t
+
+
+def status_detail(raw: str | None) -> str:
+    t = str(raw or "").strip()
+    return "" if t == base_status(t) else t
+
+
 def load_registry() -> dict:
     return yaml.safe_load(REG.read_text(encoding="utf-8"))
 
 
-def wipe_markers(folder: Path) -> None:
-    if not folder.is_dir():
-        return
-    for p in folder.iterdir():
-        if not p.is_file():
-            continue
-        n = p.name
-        if n == "STATUS.md" or n in MARKER.values():
-            p.unlink(missing_ok=True)
-            continue
-        if n.startswith("00_") and any(
-            x in n for x in ("運用", "設計中", "停止", "🟢", "🟡", "🔵", "⛔")
-        ):
-            p.unlink(missing_ok=True)
+MARKER_KEYWORDS = ("運用", "設計中", "停止", "候補", "🟢", "🟡", "🔵", "⛔", "⚪")
 
 
-def write_marker(folder: Path, aid: str, name: str, status: str, dry: bool) -> str | None:
-    fname = MARKER.get(status)
-    if dry:
-        return fname
-    folder.mkdir(parents=True, exist_ok=True)
-    wipe_markers(folder)
-    if not fname:
-        return None
-    depth = len(Path(folder.relative_to(HUB)).parts)
-    rel22 = "/".join([".."] * depth) + "/22_運用状態の識別_20261011.md"
-    body = (
-        f"# {status}\n\n"
-        f"この**ファイル名**が状態の印です（中身を開かなくてよい）。\n\n"
-        f"- ID: `{aid}`\n"
-        f"- 名前: {name}\n"
-        f"- 正本: `agents_registry.yaml` → `agents[\"{aid}\"].status`\n"
-        f"- ルール: [`22_運用状態の識別_20261011.md`]({rel22})\n"
-        f"- 更新: {date.today().isoformat()}\n"
+def is_marker_name(n: str) -> bool:
+    return n == "STATUS.md" or n in MARKER.values() or (
+        n.startswith("00_") and n.endswith(".md") and any(x in n for x in MARKER_KEYWORDS)
     )
-    (folder / fname).write_text(body, encoding="utf-8")
-    return fname
+
+
+def wipe_markers(folder: Path, keep: str | None = None) -> list[str]:
+    """古い 00_<印><状態>.md を消す（keep は残す）。消した名前を返す。"""
+    removed: list[str] = []
+    if not folder.is_dir():
+        return removed
+    for p in folder.iterdir():
+        if p.is_file() and p.name != keep and is_marker_name(p.name):
+            p.unlink(missing_ok=True)
+            removed.append(p.name)
+    return removed
+
+
+def dashboard_ref(aid: str) -> str:
+    """社員の画面への参照。base_url が無い時は道筋だけ（推測で URL を作らない）。"""
+    path = f"/agent-team/{aid}"
+    if DASHBOARD_BASE:
+        return f"[Jarvis ダッシュボード {path}]({DASHBOARD_BASE}{path})"
+    return f"Jarvis ダッシュボード `{path}`"
+
+
+def _marker_reason(a: dict) -> str:
+    detail = status_detail(a.get("status"))
+    note = re.sub(r"\s+", " ", str(a.get("note") or "")).strip()
+    if len(note) > 240:
+        note = note[:240].rstrip() + "…"
+    # 状態の行に理由付きの status を出すので、根拠は note を優先（無ければ status の理由）
+    return note or detail or "（registry に記載なし）"
+
+
+_MARKER_DATE_RE = re.compile(r"^- 更新: (\d{4}-\d{2}-\d{2})", re.M)
+
+
+def render_marker(folder: Path, aid: str, a: dict, status: str, updated: str) -> str:
+    depth = len(Path(folder.relative_to(HUB)).parts)
+    up = "/".join([".."] * depth)
+    return (
+        f"# {ICON.get(status, '')}{status}\n\n"
+        f"この**ファイル名**が状態の印です（中身を開かなくてよい）。"
+        f"週次で自動更新（手で付け替えない。直す時は registry）。\n\n"
+        f"- ID: `{aid}`\n"
+        f"- 名前: {a.get('name') or ''}\n"
+        f"- 状態: {status_detail(a.get('status')) or status}\n"
+        f"- 判断の根拠: {_marker_reason(a)}\n"
+        f"- 画面: {dashboard_ref(aid)}\n"
+        f"- 正本: [`agents_registry.yaml`]({up}/agents_registry.yaml) → `agents[\"{aid}\"].status`\n"
+        f"- ルール: [`22_運用状態の識別_20261011.md`]({up}/22_運用状態の識別_20261011.md)\n"
+        f"- 更新: {updated}\n"
+    )
+
+
+def write_marker(
+    folder: Path, aid: str, a: dict, status: str, dry: bool, *, today: str | None = None
+) -> tuple[str | None, bool]:
+    """状態シグナル 00_<印><状態>.md を registry にそろえる。(ファイル名, 変わったか)。
+
+    何度流しても同じ結果: 状態も中身も同じなら書かない。「更新」は状態が変わった日
+    （同じ名前のファイルが既にあれば、その日付を引き継ぐ）。
+    """
+    fname = MARKER.get(status)
+    if not fname:
+        return None, False
+    today = today or datetime.now(JST).date().isoformat()
+    target = folder / fname
+    updated = today
+    old = target.read_text(encoding="utf-8") if target.is_file() else ""
+    if old:
+        m = _MARKER_DATE_RE.search(old)
+        if m:
+            updated = m.group(1)
+    body = render_marker(folder, aid, a, status, updated)
+    if old and old != body and updated != today:
+        # 根拠・名前などが変わった時は、その日を更新日にする
+        body = render_marker(folder, aid, a, status, today)
+    stale = [p.name for p in folder.iterdir() if p.is_file() and p.name != fname and is_marker_name(p.name)] if folder.is_dir() else []
+    changed = old != body or bool(stale)
+    if changed and not dry:
+        folder.mkdir(parents=True, exist_ok=True)
+        wipe_markers(folder, keep=fname)
+        target.write_text(body, encoding="utf-8")
+    return fname, changed
 
 
 def ensure_readme_prefix(readme: Path, status: str, dry: bool) -> None:
@@ -122,8 +211,6 @@ def ensure_readme_prefix(readme: Path, status: str, dry: bool) -> None:
     lines = text.splitlines()
     if not lines:
         return
-    import re
-
     m = re.match(r"^#\s*(【[^】]+】)?\s*(.+)$", lines[0])
     if not m:
         return
@@ -142,33 +229,44 @@ def ensure_readme_prefix(readme: Path, status: str, dry: bool) -> None:
 
 def write_dept_board(
     dept_id: str, dept: dict, agents: list[tuple[str, dict]], dry: bool
-) -> Path:
+) -> tuple[Path, bool]:
+    """部門の状態ボード。表が同じなら書かない（更新日は表が変わった日）。(パス, 変わったか)。"""
     dpath = HUB / dept["path"]
     out = dpath / "00_状態ボード.md"
     rows = []
     for aid, a in sorted(agents, key=lambda x: x[0]):
-        st = a.get("status") or "候補"
+        st = base_status(a.get("status"))
         icon = ICON.get(st, "⚪")
-        mark = MARKER.get(st, "—（候補はマーカーなし）")
+        mark = MARKER.get(st, "—")
         folder = Path(a["path"]).name
+        label = status_detail(a.get("status")) or st
         rows.append(
-            f"| `{aid}` | {icon} | {st} | [{folder}](./{folder}/) | `{mark}` |"
+            f"| `{aid}` | {icon} | {label} | [{folder}](./{folder}/) | `{mark}` |"
         )
-    body = (
-        f"# {dept_id} {dept['name']} — 状態ボード\n\n"
-        f"部門を展開したときに**一目で**配下の運用状態がわかる一覧。\n\n"
-        f"- 正本: [`../agents_registry.yaml`](../agents_registry.yaml) の `status`\n"
-        f"- 識別ルール: [`../22_運用状態の識別_20261011.md`](../22_運用状態の識別_20261011.md)\n"
-        f"- 同期: `scripts/jarvis_agent_team_status_sync.py`（作成・status変更のあと実行）\n"
-        f"- 更新: {date.today().isoformat()}\n\n"
-        f"| ID | 印 | 状態 | フォルダ | マーカーファイル |\n"
-        f"|---|---|---|---|---|\n"
-        + "\n".join(rows)
-        + "\n"
-    )
+    def render(updated: str) -> str:
+        return (
+            f"# {dept_id} {dept['name']} — 状態ボード\n\n"
+            f"部門を展開したときに**一目で**配下の運用状態がわかる一覧。\n\n"
+            f"- 正本: [`../agents_registry.yaml`](../agents_registry.yaml) の `status`\n"
+            f"- 識別ルール: [`../22_運用状態の識別_20261011.md`](../22_運用状態の識別_20261011.md)\n"
+            f"- 同期: `scripts/jarvis_agent_team_status_sync.py`（週次で自動。作成・status変更のあとも実行）\n"
+            f"- 更新: {updated}\n\n"
+            f"| ID | 印 | 状態 | フォルダ | マーカーファイル |\n"
+            f"|---|---|---|---|---|\n"
+            + "\n".join(rows)
+            + "\n"
+        )
+
+    old = out.read_text(encoding="utf-8") if out.is_file() else ""
+    m = _MARKER_DATE_RE.search(old)
+    body = render(m.group(1)) if m else ""
+    if body != old:
+        body = render(datetime.now(JST).date().isoformat())
+    changed = body != old
     if not dry:
         dpath.mkdir(parents=True, exist_ok=True)
-        out.write_text(body, encoding="utf-8")
+        if changed:
+            out.write_text(body, encoding="utf-8")
         # link from 01_部門.md if present（並び: 00_状態ボード → 01_部門）
         dept_md = dpath / "01_部門.md"
         legacy = dpath / "00_部門.md"
@@ -184,12 +282,12 @@ def write_dept_board(
                     "（registry 同期）\n"
                 )
                 dept_md.write_text(t, encoding="utf-8")
-    return out
+    return out, changed
 
 
 def sync_drive(rel: Path, dry: bool, *, dst_rel: Path | None = None) -> None:
     """HUB/rel → DRIVE_HUB/(dst_rel or rel)。dst_rel で Drive 側だけ別パスに写せる。"""
-    if dry or not DRIVE_HUB.is_dir():
+    if dry or DRIVE_HUB is None or not DRIVE_HUB.is_dir():
         return
     src = HUB / rel
     if not src.exists():
@@ -952,7 +1050,7 @@ def build_grok_orca(data: dict, grok_reg: dict) -> dict:
             if not a:
                 print(f"  ⚠ 関係表: {d.get('id')} の社員 {aid} が registry に無い", file=sys.stderr)
                 continue
-            members.append({"id": str(aid), "name": a.get("name") or "", "status": a.get("status") or "候補"})
+            members.append({"id": str(aid), "name": a.get("name") or "", "status": base_status(a.get("status"))})
             rooms.append(str(aid)[0] + "00")
         leads: list[str] = []
         for rid in dict.fromkeys(rooms):
@@ -1132,10 +1230,11 @@ def load_flowforge_share_map() -> dict[str, str]:
     """agent_id / flow_id → share URL（閲覧専用・外部ブラウザ向け）.
 
     正本は config/flowforge_share_urls.json（git追跡）。
-    .jarvis_state にあれば上書きマージ（ローカル再取得分）。
+    .jarvis_state は config に無いキーだけ補う（2026-12-05: 古い state が新しい正本を
+    上書きして、Mac と CI で agentTeam.json がずれていたため config 優先に変更）。
     """
     out: dict[str, str] = {}
-    for path in (FLOWFORGE_SHARE_CONFIG, FLOWFORGE_SHARE_STATE):
+    for path in (FLOWFORGE_SHARE_STATE, FLOWFORGE_SHARE_CONFIG):
         if not path.is_file():
             continue
         try:
@@ -1148,17 +1247,13 @@ def load_flowforge_share_map() -> dict[str, str]:
 
 
 def flowforge_edit_via_account_chooser(flow_url: str) -> str:
-    """外部ブラウザ向け: m19m を選ばせる AccountChooser 経由."""
+    """外部ブラウザ向け: Google のアカウント選択を挟む（どのアカウントかは本人が選ぶ。メールは URL に入れない）."""
     from urllib.parse import quote
 
     if not flow_url:
         return ""
     cont = quote(flow_url, safe="")
-    email = quote(FLOWFORGE_LOGIN_EMAIL, safe="")
-    return (
-        "https://accounts.google.com/AccountChooser?"
-        f"Email={email}&continue={cont}"
-    )
+    return f"https://accounts.google.com/AccountChooser?continue={cont}"
 
 
 def build_grok_payload(
@@ -1327,7 +1422,74 @@ def build_grok_payload(
     }
 
 
-def write_dashboard_json(data: dict, dry: bool) -> Path:
+def load_advisors() -> list[dict]:
+    if not ADVISORS_REG.is_file():
+        return []
+    reg = yaml.safe_load(ADVISORS_REG.read_text(encoding="utf-8")) or {}
+    return [
+        {k: str(a.get(k) or "") for k in ("id", "name", "tool", "role", "tab")}
+        for a in (reg.get("advisors") or []) if isinstance(a, dict)
+    ]
+
+
+def load_orca_bots() -> dict:
+    """config/orca_bots.json（Mac の orca bot list 書き出し）。無ければ空."""
+    if not ORCA_BOTS_JSON.is_file():
+        return {}
+    try:
+        raw = json.loads(ORCA_BOTS_JSON.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def dept_is_stopped(dept: dict) -> bool:
+    """室の status が「停止」か（「停止（000へ統合）」のような理由付きも停止）."""
+    return str(dept.get("status") or "").strip().startswith("停止")
+
+
+def build_orca_bots_payload(orca: dict, depts: dict) -> dict | None:
+    """大佐・隊長・スペシャリストをダッシュ用に並べる（名前・番号・持ち場・担当する室）."""
+    bots = [b for b in (orca.get("bots") or []) if isinstance(b, dict) and b.get("code")]
+    if not bots:
+        return None
+    out = []
+    for b in sorted(bots, key=lambda x: str(x.get("code"))):
+        room = str(b.get("room") or "")
+        room_name = ((depts.get(room) or {}).get("name") or "") if room else ""
+        out.append(
+            {
+                "code": str(b.get("code") or ""),
+                "name": str(b.get("name") or ""),
+                "nickname": str(b.get("nickname") or ""),
+                "area": str(b.get("area") or ""),
+                "kind": str(b.get("kind") or ""),
+                "room": room,
+                "room_name": room_name,
+                "paused": bool(b.get("paused")),
+            }
+        )
+    rooms_with_lead = {b["room"] for b in out if b["kind"] == "captain" and b["room"]}
+    # 停止の室（registry の departments.<id>.status: 停止）は隊長待ちに数えない
+    rooms_stopped = {
+        str(k) for k, v in depts.items() if isinstance(v, dict) and dept_is_stopped(v)
+    }
+    return {
+        "exported_at": str(orca.get("exported_at") or ""),
+        "source": "config/orca_bots.json（Mac で orca bot list を書き出し）",
+        "bots": out,
+        "rooms_without_lead": [
+            str(k)
+            for k in sorted(depts, key=str)
+            if str(k) not in rooms_with_lead and str(k) not in rooms_stopped
+        ],
+        "rooms_stopped": sorted(rooms_stopped),
+    }
+
+
+def write_dashboard_json(
+    data: dict, dry: bool, *, check: bool = False, dashboard_only: bool = False
+) -> Path | bool:
     """registry → jarvis-dashboard 投影 JSON."""
     depts = data.get("departments") or {}
     agents = data.get("agents") or {}
@@ -1352,6 +1514,13 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
         d["genre_id"] = gid
         d["genre_name"] = genre_name.get(gid, "")
 
+    orca_payload = build_orca_bots_payload(load_orca_bots(), {str(k): v for k, v in depts.items()})
+    captain_by_room = {
+        b["room"]: b
+        for b in ((orca_payload or {}).get("bots") or [])
+        if b["kind"] == "captain" and b["room"] and not b["paused"]
+    }
+
     dept_list = []
     for did, dept in sorted(depts.items(), key=lambda x: str(x[0])):
         sid = str(did)
@@ -1363,6 +1532,13 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
             "genre_id": gid,
             "genre_name": genre_name.get(gid, ""),
         }
+        # 室の状態。停止の室は画面で「停止」と出し、隊長待ちに数えない
+        if dept_is_stopped(dept):
+            entry["status"] = "停止"
+            if dept.get("moved_to"):
+                entry["moved_to"] = str(dept.get("moved_to"))
+            if dept.get("note"):
+                entry["status_detail"] = str(dept.get("note"))
         # BL（室のリーダー役ボット）。registry に lead がある室だけ載せる
         lead = dept.get("lead")
         if isinstance(lead, dict) and lead.get("name"):
@@ -1370,6 +1546,17 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
                 "name": str(lead.get("name")),
                 "kind": str(lead.get("kind") or ""),
                 "status": str(lead.get("status") or ""),
+            }
+        # Orca に隊長ボットがいれば、その名前を正とする（registry が「これから」のままでも出る）
+        bot = captain_by_room.get(sid)
+        if bot:
+            prev = entry.get("lead") or {}
+            entry["lead"] = {
+                "name": bot["nickname"] or bot["name"],
+                "kind": "orca_bot",
+                "status": str(prev.get("status") or "") if prev.get("kind") == "orca_bot" else "",
+                "bot_name": bot["name"],
+                "area": bot["area"],
             }
         dept_list.append(entry)
 
@@ -1390,7 +1577,7 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
     }
     agent_list = []
     for aid, a in sorted(agents.items(), key=lambda x: str(x[0])):
-        st = a.get("status") or "候補"
+        st = base_status(a.get("status"))
         counts[st] = counts.get(st, 0) + 1
         folder = HUB / (a.get("path") or "")
         role = _extract_readme_role(folder / "README.md")
@@ -1437,6 +1624,7 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
                 "genre_id": gid,
                 "genre_name": genre_name.get(gid, ""),
                 "status": st,
+                "status_detail": status_detail(a.get("status")),
                 "status_icon": ICON.get(st, "⚪"),
                 "report": a.get("report") or "",
                 "trigger": a.get("trigger") or "",
@@ -1480,13 +1668,11 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
         "updated": now,
         "registry_updated": data.get("updated") or "",
         "permissions_updated": perms_reg.get("updated") or "",
-        "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
+        "flowforge_base": FLOWFORGE_BASE,
         "flowforge_login_hint": FLOWFORGE_LOGIN_HINT,
-        "flowforge_login_email": FLOWFORGE_LOGIN_EMAIL,
         "flowforge_open_note": (
-            "Safari／Chrome で編集URLを開くと「同期失敗」「新しいフロー」になりやすいです。"
-            "見るだけなら共有（閲覧）リンクを使う。"
-            f" 編集は Cursor インブラウザで {FLOWFORGE_LOGIN_HINT}（{FLOWFORGE_LOGIN_EMAIL}）ログイン。"
+            "工程の正本は社員フォルダの flow.json（会話で直す・作るのは Orca の Claude Code）。"
+            "FlowForge は読むだけの保管（閲覧リンクで見る。新しい編集はしない・2026-12-06）。"
         ),
         "builder": {
             "title": builder.get("title") or "",
@@ -1497,6 +1683,8 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
         "genres": genres,
         "genre_note": genre_reg.get("note") or "",
         "team_lead": team_lead,
+        "orca_bots": orca_payload,
+        "advisors": load_advisors(),
         "departments": dept_list,
         "agents": agent_list,
         "grok": grok_payload,
@@ -1524,10 +1712,35 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
             ),
         },
     }
-    write_permissions_md(
-        agent_list, list(grok_payload.get("bots") or []), perms_reg, dry
-    )
-    write_ops_md(agent_list, list(grok_payload.get("bots") or []), ops_reg, dry)
+    # 中身が変わらない時は updated を据え置く（＝画面の「最終更新日」は中身が変わった日）
+    old = None
+    if DASH_JSON.is_file():
+        try:
+            old = json.loads(DASH_JSON.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            old = None
+    if isinstance(old, dict):
+        cmp_old = {k: v for k, v in old.items() if k != "updated"}
+        cmp_new = {k: v for k, v in payload.items() if k != "updated"}
+        if cmp_old == cmp_new and old.get("updated"):
+            payload["updated"] = old["updated"]
+    if check:
+        same = isinstance(old, dict) and old == payload
+        if not same:
+            changed = sorted(
+                k for k in set(payload) | set(old or {})
+                if k != "updated" and (old or {}).get(k) != payload.get(k)
+            )
+            print(f"  ✗ agentTeam.json が registry とずれています（差: {', '.join(changed) or '—'}）")
+            print("    → python scripts/jarvis_agent_team_status_sync.py --dashboard-only を実行して commit")
+        else:
+            print("  ✓ agentTeam.json は registry と一致")
+        return same
+    if not dashboard_only:
+        write_permissions_md(
+            agent_list, list(grok_payload.get("bots") or []), perms_reg, dry
+        )
+        write_ops_md(agent_list, list(grok_payload.get("bots") or []), ops_reg, dry)
     if dry:
         print(
             f"  dashboard JSON (dry): {len(agent_list)} agents / "
@@ -1549,6 +1762,67 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
     return DASH_JSON
 
 
+def export_agent_flows(data: dict, check: bool = False) -> bool:
+    """社員ビルダー: flow.json のある社員の工程表・図・プロンプトの写し（data/agentFlows/）。
+
+    生成は scripts/agent_builder_prompt.py（AI 不使用）。flow.json が壊れていれば止める（2026-12-06）。
+    """
+    sys.path.insert(0, str(REPO / "scripts"))
+    import agent_builder_prompt as abp
+
+    try:
+        same = abp.export_dashboard(check=check, registry=data)
+    except abp.FlowError as e:
+        # 壊れた flow.json は画面に出す前にここ（PR のチェック）で止める
+        print(f"  ✗ flow.json が読めません: {e}")
+        return False
+    if check and not same:
+        # 写しの作り直し忘れは止めない（main へのマージ後に agent-team-sync が自動で作り直す）
+        print("::warning::data/agentFlows が flow.json より古い（マージ後に自動で作り直します。手元なら python scripts/agent_builder_prompt.py --export）")
+    return True
+
+
+def _agents_by_dept(data: dict) -> dict[str, list[tuple[str, dict]]]:
+    depts = data.get("departments") or {}
+    by_dept: dict[str, list[tuple[str, dict]]] = {str(k): [] for k in depts}
+    for aid, a in (data.get("agents") or {}).items():
+        p = str(a.get("path") or "")
+        top = Path(p).parts[0] if p else ""
+        did = top[:3] if len(top) >= 3 and top[:3].isdigit() else str(aid)[:1] + "00"
+        by_dept.setdefault(did, []).append((str(aid), a))
+    return by_dept
+
+
+def sync_signals(data: dict, dry: bool) -> dict[str, int]:
+    """社員フォルダの状態シグナル（00_<印><状態>.md）と部門の状態ボードを registry にそろえる。
+
+    週次の GHA（agent-team-sync）と手動の全体同期の両方から呼ぶ。何度流しても同じ結果
+    （状態も中身も同じなら書かない）。返り値: 印ごとの件数と、変わった数（changed）。
+    """
+    counts: dict[str, int] = {}
+    changed = 0
+    for aid, a in sorted((data.get("agents") or {}).items(), key=lambda x: str(x[0])):
+        st = base_status(a.get("status"))
+        folder = HUB / a["path"]
+        if not folder.is_dir():
+            print(f"  ✗ [{aid}] フォルダが無い: {a['path']}（作らない）")
+            continue
+        fname, ch = write_marker(folder, str(aid), a, st, dry)
+        counts[fname or "—"] = counts.get(fname or "—", 0) + 1
+        if ch:
+            changed += 1
+            print(f"  [{aid}] {st} → {fname}{'（予定）' if dry else ''}")
+    by_dept = _agents_by_dept(data)
+    for did, dept in sorted((data.get("departments") or {}).items(), key=lambda x: str(x[0])):
+        alist = by_dept.get(str(did), [])
+        out, ch = write_dept_board(str(did), dept, alist, dry)
+        if ch:
+            changed += 1
+            print(f"  board {did}: {out.relative_to(HUB)}{'（予定）' if dry else ''}")
+    counts["changed"] = changed
+    return counts
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dry-run", action="store_true")
@@ -1557,25 +1831,76 @@ def main() -> int:
         action="store_true",
         help="Drive ★AIエージェントチーム へ写さない",
     )
+    ap.add_argument(
+        "--dashboard-only",
+        action="store_true",
+        help="agentTeam.json だけ再生成（マーカー・状態ボード・25_/26_・Drive は触らない。CI・週次用）",
+    )
+    ap.add_argument(
+        "--stamp-check",
+        action="store_true",
+        help="--dashboard-only のあと agentTeamSyncState.json に確認日時を書く（週次 GHA 用）",
+    )
+    ap.add_argument(
+        "--signals-only",
+        action="store_true",
+        help="社員フォルダの状態シグナル 00_<印><状態>.md と部門の状態ボードだけそろえる（週次 GHA 用）",
+    )
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="agentTeam.json が registry 等と一致するかだけ確かめる（ずれていれば終了コード1）",
+    )
     args = ap.parse_args()
     data = load_registry()
+    if args.check:
+        ok = write_dashboard_json(data, True, check=True)
+        ok = export_agent_flows(data, check=True) and ok
+        sig = sync_signals(data, True)
+        if sig["changed"]:
+            # シグナルのずれは止めない（週次の agent-team-sync が registry から付け替える）
+            print(f"::warning::状態シグナルが registry とずれています（{sig['changed']} 件。週次で自動で付け替え。手元なら --signals-only）")
+        return 0 if ok else 1
+    if args.signals_only:
+        print("📎 agent_team status signals")
+        sig = sync_signals(data, args.dry_run)
+        summary = " / ".join(f"{k}={v}" for k, v in sorted(sig.items()) if k != "changed")
+        print(f"  signals: {summary}（変わった数 {sig['changed']}）")
+        return 0
+    if args.dashboard_only:
+        print("📎 agent_team dashboard sync（dashboard-only）")
+        before = DASH_JSON.read_text(encoding="utf-8") if DASH_JSON.is_file() else ""
+        write_dashboard_json(data, args.dry_run, dashboard_only=True)
+        if not args.dry_run:
+            export_agent_flows(data)
+        if args.stamp_check and not args.dry_run:
+            after = json.loads(DASH_JSON.read_text(encoding="utf-8"))
+            changed = before != DASH_JSON.read_text(encoding="utf-8")
+            state = {
+                "checked_at": datetime.now(JST).isoformat(timespec="seconds"),
+                "result": "updated" if changed else "unchanged",
+                "updated": after.get("updated") or "",
+                "orca_bots_exported_at": ((after.get("orca_bots") or {}).get("exported_at") or ""),
+                "by": "agent-team-sync（GHA 週次）",
+            }
+            DASH_SYNC_STATE.write_text(
+                json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            print(f"  stamp: {DASH_SYNC_STATE.relative_to(REPO)} ({state['result']})")
+        return 0
+    if not args.no_drive and (DRIVE_HUB is None or not DRIVE_HUB.is_dir()):
+        print("  drive: 写し先が未設定か見つからないので写しません（config/profile.yaml の paths.agent_hub_drive）")
+        args.no_drive = True
     agents = data.get("agents") or {}
     depts = data.get("departments") or {}
 
-    by_dept: dict[str, list[tuple[str, dict]]] = {str(k): [] for k in depts}
-    for aid, a in agents.items():
-        p = str(a.get("path") or "")
-        top = Path(p).parts[0] if p else ""
-        did = top[:3] if len(top) >= 3 and top[:3].isdigit() else str(aid)[:1] + "00"
-        by_dept.setdefault(did, []).append((str(aid), a))
-
     print("📎 agent_team status sync")
+    sync_signals(data, args.dry_run)
     for aid, a in sorted(agents.items(), key=lambda x: str(x[0])):
-        st = a.get("status") or "候補"
-        folder = HUB / a["path"]
-        fname = write_marker(folder, str(aid), a.get("name") or "", st, args.dry_run)
+        st = base_status(a.get("status"))
+        fname = MARKER.get(st)
         if not args.dry_run:
-            ensure_readme_prefix(folder / "README.md", st, False)
+            ensure_readme_prefix(HUB / a["path"] / "README.md", st, False)
             if not args.no_drive:
                 # Drive 側もマーカーを一旦消してから正を写す（旧印の二重残し防止）
                 drive_folder = DRIVE_HUB / a["path"]
@@ -1584,22 +1909,17 @@ def main() -> int:
                     sync_drive(Path(a["path"]) / fname, False)
                 sync_drive(Path(a["path"]) / "README.md", False)
                 (drive_folder / "STATUS.md").unlink(missing_ok=True)
-        mark = fname or "—"
-        print(f"  [{aid}] {st} → {mark}")
 
-    for did, dept in sorted(depts.items(), key=lambda x: str(x[0])):
-        alist = by_dept.get(str(did), [])
-        out = write_dept_board(str(did), dept, alist, args.dry_run)
-        print(f"  board {did}: {out.relative_to(HUB)} ({len(alist)} agents)")
-        if not args.dry_run and not args.no_drive:
+    if not args.dry_run and not args.no_drive:
+        for did, dept in sorted(depts.items(), key=lambda x: str(x[0])):
             sync_drive(Path(dept["path"]) / "00_状態ボード.md", False)
             sync_drive(Path(dept["path"]) / "01_部門.md", False)
             # 旧名の残骸を Drive から消す
-            old_drive = DRIVE_HUB / dept["path"] / "00_部門.md"
-            if not args.dry_run:
-                old_drive.unlink(missing_ok=True)
+            (DRIVE_HUB / dept["path"] / "00_部門.md").unlink(missing_ok=True)
 
     write_dashboard_json(data, args.dry_run)
+    if not args.dry_run:
+        export_agent_flows(data)
 
     if not args.dry_run and not args.no_drive:
         # Drive ハブ直下は入口だけ。番号付き設計MDは 90_ハブ文書/ へ写す

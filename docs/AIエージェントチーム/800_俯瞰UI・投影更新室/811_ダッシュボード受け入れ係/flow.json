@@ -1,0 +1,330 @@
+{
+  "schema_version": 1,
+  "agent_id": "811",
+  "flow_id": "811-from-flowforge",
+  "title": "ダッシュボード受入点検自動化ワークフロー（FlowForge から移した下書き）",
+  "version": "2026-12-06 FlowForge からの機械変換（下書き）",
+  "reference_date": "2026-12-06",
+  "purpose": "投影データの更新差分とUI表示状態を突合し、ダッシュボードの表示更新を受け入れ点検して不整合を検知・記録・報告するワークフロー。",
+  "state": "draft",
+  "confirmed_by": "",
+  "confirmed_at": "",
+  "source": {
+    "kind": "flowforge",
+    "flow_id": "flow_ju7-AkIAiaWd0Wustr5WjV-R",
+    "share_id": "1QCq20LMom0NXais",
+    "flow_updated_at": "2026-10-09T23:10:32.392Z",
+    "fetched_at": "2026-12-06T07:08:37+09:00",
+    "converter": "scripts/agent_flow_from_flowforge.py",
+    "note": "FlowForge は読むだけの保管（2026-12-06 松野さん決定）。直すのはこの flow.json（会話→PR）"
+  },
+  "runtime_ai_nodes": null,
+  "legend": {
+    "actor": [
+      "人",
+      "AI",
+      "プログラム",
+      "外部サービス",
+      "未確認"
+    ],
+    "implementation": [
+      "実装済",
+      "一部",
+      "手動",
+      "未実装(提案)",
+      "未確認"
+    ],
+    "edge_kind": [
+      "normal",
+      "branch",
+      "retry",
+      "next_run"
+    ]
+  },
+  "lanes": [
+    {
+      "id": "main",
+      "title": "起動・入口・報告（サブフローの外）"
+    },
+    {
+      "id": "sub_collect_compare",
+      "title": "データ取得と表示突合（フェーズ1）"
+    },
+    {
+      "id": "sub_record_ticket",
+      "title": "点検記録とインシデント管理（フェーズ2）"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "n01",
+      "source_id": "811-FF-start",
+      "number": 1,
+      "lane": "main",
+      "title": "毎日17:45に起動",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "start",
+      "executor": "Claude Code / Codex のスケジューラー",
+      "trigger": "schedule",
+      "input": "未記入",
+      "process": "毎日夕方17:45に自動起動\n当日の投影データ更新処理が完了していることを前提とする\n未更新時は待機または警告を出す\n（FlowForge の補足: スケジュール実行）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n02",
+      "source_id": "811-FF-node_fetch_ui",
+      "number": 2,
+      "lane": "sub_collect_compare",
+      "title": "UI表示状態のキャプチャ取得",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "tool/browser",
+      "executor": "Playwright",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "対象物件ダッシュボードの各画面にアクセス\n最新のUIレンダリング結果と表示数値をスクレイピング\n証跡用スクリーンショットを保存\n（FlowForge の補足: Playwrightによる自動巡回）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_fetch_ui から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n03",
+      "source_id": "811-FF-node_fetch_diff",
+      "number": 3,
+      "lane": "sub_collect_compare",
+      "title": "投影データ更新差分の取得",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "tool/api",
+      "executor": "API",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "データ基盤から当日分の投影データ更新差分ログを取得\n物件別のステータス更新・数値変更差分を抽出\n検証用の中間形式に整形\n（FlowForge の補足: データ基盤API連携）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_fetch_diff から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n04",
+      "source_id": "811-FF-node_compare_diff",
+      "number": 4,
+      "lane": "sub_collect_compare",
+      "title": "データとUIの突合・不整合検知",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "claude/think",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "投影データの更新差分とUI表示数値を突合判定\n数値のズレ・更新漏れ・画面表示欠損を抽出\n受入点検サマリと不整合メモを作成\n（FlowForge の補足: 差分突合・推論）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_compare_diff から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n05",
+      "source_id": "811-FF-node_review_result",
+      "number": 5,
+      "lane": "main",
+      "title": "受入点検結果・不整合メモの確認",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "human/human",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "AIが検知した不整合箇所と点検サマリを確認\n検知結果が真のエラーか仕様変更かを判断\n対応方針（チケット起票・緊急連絡など）を承認\n（FlowForge の補足: 担当者レビュー）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_review_result から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n06",
+      "source_id": "811-FF-node_save_log",
+      "number": 6,
+      "lane": "sub_record_ticket",
+      "title": "受入点検結果の保存",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "tool/mcp",
+      "executor": "Internal API",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "受入点検結果レコードを点検管理アプリに新規登録\n点検日時・対象画面・正常/異常ステータスを格納\nスクリーンショット添付と詳細メモを紐付け\n※正本: jarvis-dashboard／.jarvis_state。当社スタックのみ\n（FlowForge の補足: Jarvis／Driveへ結果蓄積／正本: jarvis-dashboard／.jarvis_state。当社スタックのみ）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_save_log から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n07",
+      "source_id": "811-FF-node_create_issue",
+      "number": 7,
+      "lane": "sub_record_ticket",
+      "title": "不整合課題の自動起票",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "tool/mcp",
+      "executor": "Backlog",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "不整合が検知された場合のみ調査課題を起票\n発生箇所・期待値・実測値・差分ログを課題本文に記載\n重要度と担当開発チームを設定\n（FlowForge の補足: Backlog連携（不整合あり時のみ））",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_create_issue から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n08",
+      "source_id": "811-FF-end",
+      "number": 8,
+      "lane": "main",
+      "title": "点検結果と不整合メモを報告",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "end",
+      "executor": "Slack",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "当日の受入点検サマリ（点検画面数・整合率）を報告\n不整合が検知された場合は該当画面と起票チケットURLを通知\n全件正常の場合は完了ステータスのみを共有\n（FlowForge の補足: Slack通知）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    }
+  ],
+  "edges": [
+    {
+      "from": "n01",
+      "to": "n02",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n02",
+      "to": "n03",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n03",
+      "to": "n04",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n04",
+      "to": "n05",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n05",
+      "to": "n06",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n06",
+      "to": "n07",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n07",
+      "to": "n08",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    }
+  ],
+  "decided": [],
+  "unconfirmed": [
+    {
+      "id": "FF1",
+      "item": "主体は文書（flow.md・CLAUDE.md）と scripts に根拠がある工程だけ埋めた（人 0・プログラム 0・AI 0・外部サービス 0・未確認 8）。根拠は各工程の evidence。照合は文字の似かたによる機械の当て込みなので、人が確かめるまで下書き"
+    },
+    {
+      "id": "FF2",
+      "item": "入力・出力・成功／一部／失敗・判断・実装状態は FlowForge に欄が無く未記入。実物を見て埋め、根拠を evidence に書く"
+    },
+    {
+      "id": "FF3",
+      "item": "接続の種類は全部 normal で入れた。分かれ道・今回のやり直し・次回の基準は人と確かめて付ける"
+    },
+    {
+      "id": "FF4",
+      "item": "接続の条件は FlowForge に無く空。説明文に書かれた分岐（例: OK／NG）は図に反映していない"
+    }
+  ]
+}

@@ -32,6 +32,7 @@ team_lead:
   role: 特命・隊長たちの上
   does: 室をまたぐ件・原因が深い件・指示の割り振り・どの室にも属さない定時の仕事。エージェントの道具の使いこなしとプログラムの組み方を深く検討する
 # 室の隊長（lead）。kind: orca_bot＝Orca ボットの隊長 / pending＝隊長これから（2026-11-26 松野さん）
+# 室の状態（任意）status: 停止 ＋ moved_to: 役目の移り先。停止の室は「隊長これから」に数えない（2026-12-05）
 departments:
   '100':
     name: 連絡・物件動向把握室
@@ -45,7 +46,6 @@ departments:
     lead:
       name: 隊長これから
       kind: pending
-    note: 【統合済み・停止】2026-11-28 に411〜415を000（大佐）の月1「Grok×Orca 比べ」（毎月第1土曜10時）へ統合。フォルダは残す
   '300':
     name: 品質・タスク運用管理室
     path: 300_品質・タスク運用管理室
@@ -57,6 +57,10 @@ departments:
   '400':
     name: ミックス・取捨判断室
     path: 400_ミックス・取捨判断室
+    # 室の状態。停止の室は画面で「停止」と出し、隊長待ちに数えない（2026-12-05）
+    status: 停止
+    moved_to: '000'
+    note: 【統合済み・停止】2026-11-28 に411〜415を000（大佐）の月1「Grok×Orca 比べ」（毎月第1土曜10時）へ統合。役目は 000（大佐）へ移った。フォルダは残す
     lead:
       name: 隊長これから
       kind: pending
@@ -165,6 +169,17 @@ agents:
     tool_notes: triage→#consult 返信／見送り／後回し(Todoist)。VRは516。mute学習あり。スター付き（人が選んだもの）は116の工程03＝Claude予定タスク（平日8:38・#report報告）が起票し、カードには出さない
     schedule: '朝バンドル／昼12:30GHA／night後／手動／スター起票 平日8:38（Claude予定タスク・116工程03）'
     note: '設計中（2026-10-19）。正本 docs/Jarvis_メール要対応_Slack操作_20261019.md'
+  '117':
+    name: 物件調査代行係
+    path: 100_連絡・物件動向把握室/117_物件調査代行係
+    flowforge_id: flow_ImDyYxGnAiO8PZyhWPlHJwoY
+    flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_ImDyYxGnAiO8PZyhWPlHJwoY
+    status: 設計中
+    report: report
+    trigger: 時間＋イベント＋人
+    tool_notes: S1（Grok物件調査）が枠切れで止まった日だけ Orca が代行して114の手前へ渡すBCP係。送信しない。動かす仕組みは未実装
+    schedule: '毎日11:30の停止点検（案・未実装）／ホークの止まり予告／手動'
+    note: '設計中（2026-12-05）。flow.md が正。未決5点あり'
   '211':
     name: 返信案内下書き係
     path: 200_返信・案内文面制作室/211_返信案内下書き係
@@ -211,14 +226,14 @@ agents:
     path: 300_品質・タスク運用管理室/313_完了候補確認係
     flowforge_id: flow_HyQRXkqw8SMz_Jg1ipPsQVcp
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HyQRXkqw8SMz_Jg1ipPsQVcp
-    status: 運用確認
+    status: 停止（318へ統合 2026-12-05）
     report: report
     trigger: 時間＋イベント
     tool_assigned: jarvis
     tool_fit: B
     tool_notes: L0確認のみclose／L1ダイジェスト把握／L2閉じてN。FlowForge実装同型済
-    schedule: 金曜20:00（週の整理・＋完了相当の即時）
-    note: 2026-10-21 運用確認。2026-11-24 に毎晩20:00の片付けをやめ、金曜20:00の週の整理に一本化（根拠の強い件は先に閉じて7日戻せる。ほかは本人が選ぶ）
+    schedule: なし（318 の毎朝10:30に統合。週の整理は金曜の朝・閉じ漏れ検知は毎朝）
+    note: 【318へ統合】2026-12-05 松野さん決定で定時2本（金曜20:00 週の整理・毎日19:30 閉じ漏れ検知）を318の毎朝10:30の runner に移し、313の launchd は外した。フォルダ・スクリプト・手動の --undo は残す。以前は 2026-10-21 運用確認。2026-11-24 に毎晩20:00の片付けをやめ、金曜20:00の週の整理に一本化（根拠の強い件は先に閉じて7日戻せる。ほかは本人が選ぶ）
   '314':
     name: 業務品質監査係
     path: 300_品質・タスク運用管理室/314_業務品質監査係
@@ -282,7 +297,7 @@ agents:
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HMy15MUxWiSpw5QgAPYa_8e4
     status: 設計中
     trigger: 時間
-    note: 2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は未登録
+    note: 2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）
   '319':
     name: アプリ安全点検係（仮）
     path: 300_品質・タスク運用管理室/319_アプリ安全点検係

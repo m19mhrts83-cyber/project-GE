@@ -1,5 +1,11 @@
 # フロー — コメント起動係（317）素案
 
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/317](https://jarvis-dashboard-amber.vercel.app/agent-team/317)と、このフォルダの [`flow.json`](./flow.json)
+- FlowForge は移行期間の参考・読むだけ: [flow_xSUdJZJb541Dn4FPzRlJ_m22](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_xSUdJZJb541Dn4FPzRlJ_m22)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 - FlowForge（閲覧／編集）: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_xSUdJZJb541Dn4FPzRlJ_m22
 - FlowForge（閲覧専用 share）: https://flowforge-259747770348.asia-northeast1.run.app/share/qbbUffZBcoAq1lKG
 - Flowforge 入口: https://flowforge-259747770348.asia-northeast1.run.app/

@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import filecmp
 import re
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -33,11 +34,11 @@ from jarvis_cloud_file import copy_cloud  # noqa: E402 — import 時に Drive �
 REPO = Path(__file__).resolve().parents[1]
 HUB = REPO / "docs" / "AIエージェントチーム"
 REG = HUB / "agents_registry.yaml"
-DRIVE_HUB = (
-    Path.home()
-    / "Library/CloudStorage/GoogleDrive-admin@livingsupport-matsu.co.jp"
-    / "マイドライブ"
-    / "★AIエージェントチーム"
+# 写し先は config/profile.yaml の paths.agent_hub_drive（Git に入れない）か env AGENT_HUB_DRIVE。直書きしない（2026-12-06）
+import agent_profile  # noqa: E402
+
+DRIVE_HUB = agent_profile.expand_path(
+    os.environ.get("AGENT_HUB_DRIVE") or agent_profile.get(agent_profile.load(local=True), "paths.agent_hub_drive")
 )
 RULES_DIR = Path("91_ルール")
 LOG = "📎 agent_team drive sync"
@@ -140,6 +141,9 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
+    if DRIVE_HUB is None:
+        print(f"{LOG}: 写し先が未設定（config/profile.yaml の paths.agent_hub_drive）。何もしません", file=sys.stderr)
+        return 0
     if not DRIVE_HUB.is_dir():
         print(f"{LOG}: Drive が見つからない（Google Drive 未起動？）: {DRIVE_HUB}", file=sys.stderr)
         return 1

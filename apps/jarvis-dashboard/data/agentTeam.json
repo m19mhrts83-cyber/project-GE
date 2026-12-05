@@ -1,11 +1,10 @@
 {
-  "updated": "2026-11-28T16:53:35+09:00",
+  "updated": "2026-12-06T07:02:33+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
-  "flowforge_login_hint": "m19m",
-  "flowforge_login_email": "m19m.hrts83@gmail.com",
-  "flowforge_open_note": "Safari／Chrome で編集URLを開くと「同期失敗」「新しいフロー」になりやすいです。見るだけなら共有（閲覧）リンクを使う。 編集は Cursor インブラウザで m19m（m19m.hrts83@gmail.com）ログイン。",
+  "flowforge_login_hint": "",
+  "flowforge_open_note": "工程の正本は社員フォルダの flow.json（会話で直す・作るのは Orca の Claude Code）。FlowForge は読むだけの保管（閲覧リンクで見る。新しい編集はしない・2026-12-06）。",
   "builder": {
     "title": "物件と連絡の見守り隊",
     "url": "https://agent-team-builder-teal.vercel.app/s/uksxiDIzE1AEckKH",
@@ -13,13 +12,10 @@
   },
   "counts": {
     "候補": 16,
-    "設計中": 11,
-    "運用確認": 11,
+    "設計中": 13,
+    "運用確認": 10,
     "運用": 0,
-    "停止": 0,
-    "停止（凍結・600室へ移管 2026-11-28）": 1,
-    "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）": 5,
-    "廃止（611へ統合）": 1
+    "停止": 8
   },
   "genres": [
     {
@@ -51,6 +47,7 @@
         "114",
         "115",
         "116",
+        "117",
         "211",
         "511",
         "512",
@@ -76,10 +73,10 @@
         "s13"
       ],
       "counts": {
-        "ai": 13,
+        "ai": 14,
         "grok": 14,
         "paired": 8,
-        "ai_only": 5,
+        "ai_only": 6,
         "grok_only": 2
       }
     },
@@ -256,6 +253,7 @@
         "316",
         "317",
         "318",
+        "319",
         "411",
         "412",
         "413",
@@ -267,21 +265,148 @@
         "weather"
       ],
       "counts": {
-        "ai": 13,
+        "ai": 14,
         "grok": 2,
         "paired": 5,
-        "ai_only": 8,
+        "ai_only": 9,
         "grok_only": 2
       }
     }
   ],
-  "genre_note": "Jarvis は横断の束ね。各ジャンルは Grok 部（リーダー付き）と AI 室が並行し、 ダッシュ /agent-team のジャンルビューで横並びにする。\n",
+  "genre_note": "横断の束ねは ★000 シャア大佐（Orca）。各ジャンルは Grok 部（リーダー付き・参謀はホーク）と AI 室が並行し、 ダッシュ /agent-team のジャンルビューで横並びにする。\n",
   "team_lead": {
     "id": "000",
     "name": "シャア大佐",
     "role": "特命・隊長たちの上",
     "does": "室をまたぐ件・原因が深い件・指示の割り振り・どの室にも属さない定時の仕事。エージェントの道具の使いこなしとプログラムの組み方を深く検討する"
   },
+  "orca_bots": {
+    "exported_at": "2026-12-05T20:15:23+09:00",
+    "source": "config/orca_bots.json（Mac で orca bot list を書き出し）",
+    "bots": [
+      {
+        "code": "000",
+        "name": "★000特命_シャア大佐",
+        "nickname": "シャア大佐",
+        "area": "特命",
+        "kind": "team_lead",
+        "room": "",
+        "room_name": "",
+        "paused": false
+      },
+      {
+        "code": "001",
+        "name": "001DX・AI教育_ジョナサン",
+        "nickname": "ジョナサン",
+        "area": "DX・AI教育",
+        "kind": "specialist",
+        "room": "",
+        "room_name": "",
+        "paused": false
+      },
+      {
+        "code": "002",
+        "name": "002神大家AI推進_ジョセフ",
+        "nickname": "ジョセフ",
+        "area": "神大家AI推進",
+        "kind": "specialist",
+        "room": "",
+        "room_name": "",
+        "paused": false
+      },
+      {
+        "code": "003",
+        "name": "003物件コンセプト・デザイン_ディオ",
+        "nickname": "ディオ",
+        "area": "物件コンセプト・デザイン",
+        "kind": "specialist",
+        "room": "",
+        "room_name": "",
+        "paused": false
+      },
+      {
+        "code": "004",
+        "name": "004大家業・買い進め_ワムウ",
+        "nickname": "ワムウ",
+        "area": "大家業・買い進め",
+        "kind": "specialist",
+        "room": "",
+        "room_name": "",
+        "paused": false
+      },
+      {
+        "code": "100",
+        "name": "100連絡・物件動向_こんぶ隊長",
+        "nickname": "こんぶ隊長",
+        "area": "連絡・物件動向",
+        "kind": "captain",
+        "room": "100",
+        "room_name": "連絡・物件動向把握室",
+        "paused": false
+      },
+      {
+        "code": "300",
+        "name": "300品質・タスク_ラス隊長",
+        "nickname": "ラス隊長",
+        "area": "品質・タスク",
+        "kind": "captain",
+        "room": "300",
+        "room_name": "品質・タスク運用管理室",
+        "paused": false
+      },
+      {
+        "code": "500",
+        "name": "500不動産パイプライン_ペド隊長",
+        "nickname": "ペド隊長",
+        "area": "不動産パイプライン",
+        "kind": "captain",
+        "room": "500",
+        "room_name": "不動産パイプライン実行室",
+        "paused": false
+      },
+      {
+        "code": "600",
+        "name": "600リソース・家計_ラコ隊長",
+        "nickname": "ラコ隊長",
+        "area": "リソース・家計",
+        "kind": "captain",
+        "room": "600",
+        "room_name": "リソース・家計室",
+        "paused": false
+      }
+    ],
+    "rooms_without_lead": [
+      "200",
+      "700",
+      "800"
+    ],
+    "rooms_stopped": [
+      "400"
+    ]
+  },
+  "advisors": [
+    {
+      "id": "banto",
+      "name": "番頭",
+      "tool": "Muse",
+      "role": "相談役。指摘と見張り（指示は松野さんと同じに扱う。実行した物は大佐が点検）",
+      "tab": ""
+    },
+    {
+      "id": "hawk",
+      "name": "ホーク",
+      "tool": "Grok",
+      "role": "参謀・取りまとめ。配下は Grok Bot タブ",
+      "tab": "grok"
+    },
+    {
+      "id": "jugem",
+      "name": "ジュゲム",
+      "tool": "ChatGPT",
+      "role": "相談役（おせっかい AI）。Codex と同じ枠を使う",
+      "tab": ""
+    }
+  ],
   "departments": [
     {
       "id": "100",
@@ -292,7 +417,9 @@
       "lead": {
         "name": "こんぶ隊長",
         "kind": "orca_bot",
-        "status": ""
+        "status": "",
+        "bot_name": "100連絡・物件動向_こんぶ隊長",
+        "area": "連絡・物件動向"
       }
     },
     {
@@ -316,7 +443,9 @@
       "lead": {
         "name": "ラス隊長",
         "kind": "orca_bot",
-        "status": "試行"
+        "status": "試行",
+        "bot_name": "300品質・タスク_ラス隊長",
+        "area": "品質・タスク"
       }
     },
     {
@@ -325,6 +454,9 @@
       "path": "400_ミックス・取捨判断室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
+      "status": "停止",
+      "moved_to": "000",
+      "status_detail": "【統合済み・停止】2026-11-28 に411〜415を000（大佐）の月1「Grok×Orca 比べ」（毎月第1土曜10時）へ統合。役目は 000（大佐）へ移った。フォルダは残す",
       "lead": {
         "name": "隊長これから",
         "kind": "pending",
@@ -340,7 +472,9 @@
       "lead": {
         "name": "ペド隊長",
         "kind": "orca_bot",
-        "status": ""
+        "status": "",
+        "bot_name": "500不動産パイプライン_ペド隊長",
+        "area": "不動産パイプライン"
       }
     },
     {
@@ -352,7 +486,9 @@
       "lead": {
         "name": "ラコ隊長",
         "kind": "orca_bot",
-        "status": ""
+        "status": "",
+        "bot_name": "600リソース・家計_ラコ隊長",
+        "area": "リソース・家計"
       }
     },
     {
@@ -390,6 +526,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "report",
       "trigger": "時間＋変化",
@@ -406,7 +543,7 @@
       "flowforge_id": "flow_AZNxdNkT5-DNZyL5pK4AMrbj",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_AZNxdNkT5-DNZyL5pK4AMrbj",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/Ss4t4l_MR9p80CVH",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_AZNxdNkT5-DNZyL5pK4AMrbj",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_AZNxdNkT5-DNZyL5pK4AMrbj",
       "permissions": {
         "can_do": "パートナー連絡の差分取込・要約・#report 材料（送信は人）",
         "methods": [
@@ -437,7 +574,7 @@
           {
             "service": "Gmail（admin 取込）",
             "access": "API token",
-            "note": "token_livingsupport 経由。値はチャット禁止"
+            "note": "業務アカウントのトークン経由。値はチャット禁止"
           },
           {
             "service": "Chatwork",
@@ -467,7 +604,7 @@
           {
             "id": "schedule",
             "on": true,
-            "detail": "11:50 JST（GitHub Actions） / 20:30 以降に Mac を開いたとき（未実施なら）",
+            "detail": "11:50 JST（GitHub Actions） / 20:30 以降に Mac を開いたとき（未実施なら） / `com.matsunoma.jarvis.imessage-poll` が **20分おき**に `imessage_to_yoritoori.py` を実行（処理済み ROWID で二重なし）。ログ `~/Library/Logs/jarvis_imessage/`。**フルディスクアクセス要**（実行する python の実体に付与。読めない・連続2回失敗は #ops に1回だけ、復旧で1行）。",
             "raw": "**時間（本線・昼）**: 11:50 JST（GitHub Actions）"
           },
           {
@@ -607,6 +744,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "時間＋異常",
@@ -623,7 +761,7 @@
       "flowforge_id": "flow_OOxjAupKzLROOX30fZVV6Mzo",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_OOxjAupKzLROOX30fZVV6Mzo",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/LPTt0kOkzNIsshqx",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_OOxjAupKzLROOX30fZVV6Mzo",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_OOxjAupKzLROOX30fZVV6Mzo",
       "permissions": {
         "can_do": "LINE 同期・健全性の見回り（候補）",
         "methods": [
@@ -804,6 +942,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "report",
       "trigger": "イベント＋時間",
@@ -820,7 +959,7 @@
       "flowforge_id": "flow_RM18Xwo_pNXzMLpYwB9mU-pM",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_RM18Xwo_pNXzMLpYwB9mU-pM",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/ldfexQlYPR_rboUN",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_RM18Xwo_pNXzMLpYwB9mU-pM",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_RM18Xwo_pNXzMLpYwB9mU-pM",
       "permissions": {
         "can_do": "KURASHIFT 買い進め進捗の見回り（Grok部長と弱対応）",
         "methods": [
@@ -988,6 +1127,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "consult",
       "trigger": "イベント＋時間",
@@ -1004,7 +1144,7 @@
       "flowforge_id": "flow_O1OMOoN2vkVf9SKLD9T_mvBy",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_O1OMOoN2vkVf9SKLD9T_mvBy",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/QIh18CyrhBFyM8Q4",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_O1OMOoN2vkVf9SKLD9T_mvBy",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_O1OMOoN2vkVf9SKLD9T_mvBy",
       "permissions": {
         "can_do": "物件一次判定ゲート A/B/C 振分 → Slack（送信は 511）",
         "methods": [
@@ -1172,6 +1312,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "report",
       "trigger": "イベント",
@@ -1188,7 +1329,7 @@
       "flowforge_id": "flow_8Oz3uZqP3nmvAm9-3S4MjiaR",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_8Oz3uZqP3nmvAm9-3S4MjiaR",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/VD6WQKft9SS4uRN6",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_8Oz3uZqP3nmvAm9-3S4MjiaR",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_8Oz3uZqP3nmvAm9-3S4MjiaR",
       "permissions": {
         "can_do": "修繕進捗の要約（パートナー確認ついで・候補）",
         "methods": [
@@ -1361,6 +1502,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "consult",
       "trigger": "時間＋イベント＋人＋健全性",
@@ -1556,6 +1698,181 @@
       }
     },
     {
+      "id": "117",
+      "name": "物件調査代行係",
+      "path": "100_連絡・物件動向把握室/117_物件調査代行係",
+      "department_id": "100",
+      "department_name": "連絡・物件動向把握室",
+      "genre_id": "property",
+      "genre_name": "物件",
+      "status": "設計中",
+      "status_detail": "",
+      "status_icon": "🔵",
+      "report": "report",
+      "trigger": "時間＋イベント＋人",
+      "schedule": "毎日11:30の停止点検（案・未実装）／ホークの止まり予告／手動",
+      "tool_assigned": "",
+      "tool_fit": "",
+      "tool_notes": "S1（Grok物件調査）が枠切れで止まった日だけ Orca が代行して114の手前へ渡すBCP係。送信しない。動かす仕組みは未実装",
+      "note": "設計中（2026-12-05）。flow.md が正。未決5点あり",
+      "summary": "Grok の物件調査（S1）が枠切れで止まった日だけ、Orca が代わりに調べて 114 の手前へ渡す（BCP）",
+      "flow_summary": "S1 が枠切れで止まった日だけ、調査待ち5件を公開情報で調べて deals に入れ、114 の振分へ渡す（送信はしない。114では必ずBで止め、松野さんのYesを待つ）。",
+      "builder_tag": "",
+      "mixup_kind": "",
+      "grok_counterpart": "",
+      "flowforge_id": "flow_ImDyYxGnAiO8PZyhWPlHJwoY",
+      "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_ImDyYxGnAiO8PZyhWPlHJwoY",
+      "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/aBOZuCfPWyNipGsD",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_ImDyYxGnAiO8PZyhWPlHJwoY",
+      "permissions": {
+        "can_do": "S1停止日の代行調査（公開情報を読むだけ・deals取込は予定・送信しない・未実装）",
+        "methods": [
+          {
+            "name": "チャット・検索",
+            "level": "○（予定）",
+            "detail": "公開情報を読むだけ"
+          },
+          {
+            "name": "CLI",
+            "level": "○（予定）",
+            "detail": "点検・取込・振分"
+          },
+          {
+            "name": "launchd／定時",
+            "level": "×（今回は作らない）",
+            "detail": ""
+          },
+          {
+            "name": "ログインが要るブラウザ操作",
+            "level": "×",
+            "detail": ""
+          },
+          {
+            "name": "送信",
+            "level": "×",
+            "detail": ""
+          }
+        ],
+        "methods_filled": true,
+        "env_keys": [],
+        "site_logins": [],
+        "site_logins_summary": "なし",
+        "has_site_logins": false,
+        "human_gate": "工程10（Yes/No）。117が調べた物件（`source=orca`）は114で必ずBにし、511の送信前で止める（2026-12-05 松野さん。114側のコードに反映済み 2026-12-05）。秘密は MD に書かない。公開リポに物件名・取引先名・金額を書かない。",
+        "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
+        "source": "claude+permissions_yaml"
+      },
+      "ops": {
+        "trigger_kinds": [
+          {
+            "id": "human",
+            "on": false,
+            "detail": "大佐・松野さん",
+            "raw": "人が頼む: 大佐・松野さん"
+          },
+          {
+            "id": "schedule",
+            "on": false,
+            "detail": "S1稼働日（月・水・金）11:30 の停止点検",
+            "raw": "時間: S1稼働日（月・水・金）11:30 の停止点検"
+          },
+          {
+            "id": "schedule",
+            "on": true,
+            "detail": "毎日11:30の停止点検（案・未実装）／ホークの止まり予告／手動",
+            "raw": "",
+            "from_registry": true
+          },
+          {
+            "id": "event",
+            "on": false,
+            "detail": "ホークの止まり予告",
+            "raw": "何かが届いたら: ホークの止まり予告"
+          },
+          {
+            "id": "event",
+            "on": true,
+            "detail": "毎日11:30の停止点検（案・未実装）／ホークの止まり予告／手動",
+            "raw": "",
+            "from_registry": true
+          },
+          {
+            "id": "watch",
+            "on": false,
+            "detail": "",
+            "raw": ""
+          }
+        ],
+        "trigger_kinds_on": [
+          "schedule",
+          "event"
+        ],
+        "trigger_kinds_label": "時間 · イベント",
+        "triggers_filled": true,
+        "when": "毎日11:30の停止点検（案・未実装）／ホークの止まり予告／手動",
+        "registry_trigger": "時間＋イベント＋人",
+        "registry_schedule": "毎日11:30の停止点検（案・未実装）／ホークの止まり予告／手動",
+        "primary_report": "report",
+        "report_channels": [
+          "report"
+        ],
+        "reports": [
+          {
+            "kind": "完了・部分成功・失敗・不明",
+            "destination": "Slack `#report`",
+            "channels": [
+              "report"
+            ]
+          },
+          {
+            "kind": "担当の宣言・区別できない時",
+            "destination": "Slack `#ai-hub`",
+            "channels": []
+          }
+        ],
+        "procedures": [
+          {
+            "title": "FlowForge（作業フロー）",
+            "path": "",
+            "url": "https://flowforge-259747770348.asia-northeast1.run.app/share/aBOZuCfPWyNipGsD",
+            "kind": "flowforge"
+          },
+          {
+            "title": "CLAUDE.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/CLAUDE.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/CLAUDE.md",
+            "kind": "doc"
+          },
+          {
+            "title": "TASK.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/TASK.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/TASK.md",
+            "kind": "doc"
+          },
+          {
+            "title": "flow.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/flow.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/flow.md",
+            "kind": "doc"
+          },
+          {
+            "title": "README.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/README.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/README.md",
+            "kind": "doc"
+          },
+          {
+            "title": "AGENTS.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/AGENTS.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/AGENTS.md",
+            "kind": "doc"
+          }
+        ],
+        "procedure_count": 6,
+        "source": "claude+registry+ops_yaml"
+      }
+    },
+    {
       "id": "211",
       "name": "返信案内下書き係",
       "path": "200_返信・案内文面制作室/211_返信案内下書き係",
@@ -1564,6 +1881,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "report",
       "trigger": "時間",
@@ -1580,7 +1898,7 @@
       "flowforge_id": "flow_gvDWblu8H38otZzGm66S4Znv",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_gvDWblu8H38otZzGm66S4Znv",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/NoPD9-z7LzE1j9i4",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_gvDWblu8H38otZzGm66S4Znv",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_gvDWblu8H38otZzGm66S4Znv",
       "permissions": {
         "can_do": "返信・案内文面の下書き提案（07:30 GHA・送信は人）",
         "methods": [],
@@ -1715,6 +2033,7 @@
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "report",
       "trigger": "イベント",
@@ -1731,7 +2050,7 @@
       "flowforge_id": "flow_jTD-Wasy2tAaUlkDk_1EFdTk",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_jTD-Wasy2tAaUlkDk_1EFdTk",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/tzFi37vNihjDMlGW",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_jTD-Wasy2tAaUlkDk_1EFdTk",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_jTD-Wasy2tAaUlkDk_1EFdTk",
       "permissions": {
         "can_do": "送信前の文面・添付チェック（送信クリックは人）",
         "methods": [
@@ -1920,6 +2239,7 @@
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "consult",
       "trigger": "イベント",
@@ -1936,7 +2256,7 @@
       "flowforge_id": "flow_k3luzQfsGTzYu7-2q5fibdXd",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_k3luzQfsGTzYu7-2q5fibdXd",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/vg-hTz_zTJwBGVMK",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_k3luzQfsGTzYu7-2q5fibdXd",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_k3luzQfsGTzYu7-2q5fibdXd",
       "permissions": {
         "can_do": "Todoist起票の本線（L0整理／L1ダイジェスト見るだけ／L2了承後create。closeはしない）",
         "methods": [
@@ -2129,15 +2449,16 @@
       "department_name": "品質・タスク運用管理室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "運用確認",
-      "status_icon": "🟡",
+      "status": "停止",
+      "status_detail": "停止（318へ統合 2026-12-05）",
+      "status_icon": "⛔",
       "report": "report",
       "trigger": "時間＋イベント",
-      "schedule": "金曜20:00（週の整理・＋完了相当の即時）",
+      "schedule": "なし（318 の毎朝10:30に統合。週の整理は金曜の朝・閉じ漏れ検知は毎朝）",
       "tool_assigned": "jarvis",
       "tool_fit": "B",
       "tool_notes": "L0確認のみclose／L1ダイジェスト把握／L2閉じてN。FlowForge実装同型済",
-      "note": "2026-10-21 運用確認。2026-11-24 に毎晩20:00の片付けをやめ、金曜20:00の週の整理に一本化（根拠の強い件は先に閉じて7日戻せる。ほかは本人が選ぶ）",
+      "note": "【318へ統合】2026-12-05 松野さん決定で定時2本（金曜20:00 週の整理・毎日19:30 閉じ漏れ検知）を318の毎朝10:30の runner に移し、313の launchd は外した。フォルダ・スクリプト・手動の --undo は残す。以前は 2026-10-21 運用確認。2026-11-24 に毎晩20:00の片付けをやめ、金曜20:00の週の整理に一本化（根拠の強い件は先に閉じて7日戻せる。ほかは本人が選ぶ）",
       "summary": "確認のみ close／要判断はオーナー残し。**処置・完了は Todoist コメント必須**",
       "flow_summary": "完了相当をスキャン → 塩梅（L0確認のみ静かに／L1ダイジェスト見るだけ／L2個別了承）→ Slack → **了承または確認のみ例外で Todoist close**。新規起票は312。",
       "builder_tag": "",
@@ -2146,7 +2467,7 @@
       "flowforge_id": "flow_HyQRXkqw8SMz_Jg1ipPsQVcp",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HyQRXkqw8SMz_Jg1ipPsQVcp",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/-Tm7DJiCfI9HjIbx",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_HyQRXkqw8SMz_Jg1ipPsQVcp",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_HyQRXkqw8SMz_Jg1ipPsQVcp",
       "permissions": {
         "can_do": "Todoist完了の本線（L0確認のみclose／L1残件ダイジェスト／L2閉じてN。新規createはしない）",
         "methods": [
@@ -2220,9 +2541,9 @@
         ],
         "trigger_kinds_label": "人依頼 · 時間 · イベント · 見回り",
         "triggers_filled": true,
-        "when": "金曜20:00（週の整理・＋完了相当の即時）",
+        "when": "なし（318 の毎朝10:30に統合。週の整理は金曜の朝・閉じ漏れ検知は毎朝）",
         "registry_trigger": "時間＋イベント",
-        "registry_schedule": "金曜20:00（週の整理・＋完了相当の即時）",
+        "registry_schedule": "なし（318 の毎朝10:30に統合。週の整理は金曜の朝・閉じ漏れ検知は毎朝）",
         "primary_report": "report",
         "report_channels": [
           "report",
@@ -2348,6 +2669,7 @@
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "ops",
       "trigger": "時間",
@@ -2364,7 +2686,7 @@
       "flowforge_id": "flow_33PanU2Pe9a6Wm2upTvxTQ_4",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_33PanU2Pe9a6Wm2upTvxTQ_4",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/89dFkV_d9-MVrkTy",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_33PanU2Pe9a6Wm2upTvxTQ_4",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_33PanU2Pe9a6Wm2upTvxTQ_4",
       "permissions": {
         "can_do": "週次レビュー（今週の仕組みを点検）・修正PR作成（マージ・Slack投稿・対外は人）",
         "methods": [
@@ -2525,6 +2847,7 @@
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "ops",
       "trigger": "時間＋Fail",
@@ -2541,7 +2864,7 @@
       "flowforge_id": "flow_S5g_i7CCiE0P6RKIp2_MkMTA",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_S5g_i7CCiE0P6RKIp2_MkMTA",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/2bg4-Vc8WOFzjEGe",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_S5g_i7CCiE0P6RKIp2_MkMTA",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_S5g_i7CCiE0P6RKIp2_MkMTA",
       "extra_flows": [
         {
           "id": "315-B",
@@ -2715,8 +3038,9 @@
       "department_name": "品質・タスク運用管理室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "停止（凍結・600室へ移管 2026-11-28）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（凍結・600室へ移管 2026-11-28）",
+      "status_icon": "⛔",
       "report": "ops",
       "trigger": "時間",
       "schedule": "夜間ずらす",
@@ -2732,7 +3056,7 @@
       "flowforge_id": "flow_TA9fHAyKHFlfTFb8fvpDG6Nh",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_TA9fHAyKHFlfTFb8fvpDG6Nh",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/_L8OhLPjy8ephOGz",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_TA9fHAyKHFlfTFb8fvpDG6Nh",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_TA9fHAyKHFlfTFb8fvpDG6Nh",
       "permissions": {
         "can_do": "データ分析・集計メモ（候補）",
         "methods": [
@@ -2905,6 +3229,7 @@
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "report",
       "trigger": "時間＋イベント",
@@ -2921,7 +3246,7 @@
       "flowforge_id": "flow_xSUdJZJb541Dn4FPzRlJ_m22",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_xSUdJZJb541Dn4FPzRlJ_m22",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/i4ebHaVsHvIVAfwi",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_xSUdJZJb541Dn4FPzRlJ_m22",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_xSUdJZJb541Dn4FPzRlJ_m22",
       "permissions": {
         "can_do": "Slack FB／Todoistコメントの常駐拾い・Ack・許可リスト内AI処置（対外・金は人）。冗長はGHA L1／Cloud L2",
         "methods": [
@@ -3099,6 +3424,7 @@
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "",
       "trigger": "時間",
@@ -3106,8 +3432,8 @@
       "tool_assigned": "",
       "tool_fit": "",
       "tool_notes": "",
-      "note": "2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は未登録",
-      "summary": "2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は未登録",
+      "note": "2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）",
+      "summary": "2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）",
       "flow_summary": "",
       "builder_tag": "",
       "mixup_kind": "",
@@ -3115,9 +3441,9 @@
       "flowforge_id": "flow_HMy15MUxWiSpw5QgAPYa_8e4",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HMy15MUxWiSpw5QgAPYa_8e4",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/DJc5DtKvcq5ZgjiV",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_HMy15MUxWiSpw5QgAPYa_8e4",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_HMy15MUxWiSpw5QgAPYa_8e4",
       "permissions": {
-        "can_do": "2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は未登録",
+        "can_do": "2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）",
         "methods": [
           {
             "name": "外部連携（API）",
@@ -3230,6 +3556,155 @@
       }
     },
     {
+      "id": "319",
+      "name": "アプリ安全点検係（仮）",
+      "path": "300_品質・タスク運用管理室/319_アプリ安全点検係",
+      "department_id": "300",
+      "department_name": "品質・タスク運用管理室",
+      "genre_id": "jarvis_cross",
+      "genre_name": "Jarvis横断",
+      "status": "設計中",
+      "status_detail": "",
+      "status_icon": "🔵",
+      "report": "",
+      "trigger": "時間＋手動（案・確定は松野さんが流れ図を見て）",
+      "schedule": "",
+      "tool_assigned": "claude_code",
+      "tool_fit": "",
+      "tool_notes": "深い安全点検。道具は webapp-security-review。点検と提案だけ（直しは別アイテム・別PR）。1本目は KURASHIFT の内部点検。定時実行は未登録",
+      "note": "2026-11-28 新設（アイテム150・松野さん了承）。CLAUDE.md 下書きと流れ図まで。FlowForge 未登録・flow_confirmed_at なし（流れ図は松野さんの確認待ち）。実点検・定時実行はしていない",
+      "summary": "2026-11-28 新設（アイテム150・松野さん了承）。CLAUDE.md 下書きと流れ図まで。FlowForge 未登録・flow_confirmed_at なし（流れ図は松野さんの確認待ち）。実点検・定時実行はしていない",
+      "flow_summary": "",
+      "builder_tag": "",
+      "mixup_kind": "",
+      "grok_counterpart": "",
+      "flowforge_id": "",
+      "flowforge_url": "",
+      "flowforge_share_url": "",
+      "flowforge_edit_url": "",
+      "permissions": {
+        "can_do": "2026-11-28 新設（アイテム150・松野さん了承）。CLAUDE.md 下書きと流れ図まで。FlowForge 未登録・flow_confirmed_at なし（流れ図は松野さんの確認待ち）。実点検・定時実行はしていない",
+        "methods": [
+          {
+            "name": "手元のコード・設定ファイルの読み取り",
+            "level": "○",
+            "detail": "読むだけ。秘密が入りそうなファイルは全文を出さず項目名だけ"
+          },
+          {
+            "name": "読み取りだけのコマンド",
+            "level": "○",
+            "detail": "依存の取得・ビルド・アプリの実行はしない"
+          },
+          {
+            "name": "Vercel・Supabase の読み取り専用の入り口",
+            "level": "△",
+            "detail": "**000 大佐が用意**（未確認＝まだ見ていない）。使う前に付与された権限を読んで「読み取りだけ」を確かめる。書ける権限なら使わず止めて大佐へ"
+          },
+          {
+            "name": "書き込み・設定変更・データ変更",
+            "level": "×",
+            "detail": "持たない・使わない"
+          },
+          {
+            "name": "アプリの公開 URL を訪問者として見る・ツールのインストール",
+            "level": "△",
+            "detail": "先に松野さんの了承"
+          },
+          {
+            "name": "大量リクエスト・ログイン突破・他人のデータ取得・攻撃的な走査",
+            "level": "×",
+            "detail": "しない"
+          },
+          {
+            "name": "外部へ送る・Slack 自発投稿",
+            "level": "×",
+            "detail": "報告の型（§5）の1行だけ。指摘の中身は送らない"
+          }
+        ],
+        "methods_filled": true,
+        "env_keys": [],
+        "site_logins": [],
+        "site_logins_summary": "なし",
+        "has_site_logins": false,
+        "human_gate": "お金・外に出す・消す",
+        "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
+        "source": "claude+permissions_yaml"
+      },
+      "ops": {
+        "trigger_kinds": [
+          {
+            "id": "human",
+            "on": true,
+            "detail": "人が頼む（手動・アイテムで依頼）",
+            "raw": "人が頼む（手動・アイテムで依頼）"
+          },
+          {
+            "id": "schedule",
+            "on": false,
+            "detail": "月1／大きな変更の前／四半期（案・定時実行は未登録。登録するなら GHA か launchd。Claude の定期タスクに本番を固定しない）",
+            "raw": "月1／大きな変更の前／四半期（**案**・定時実行は未登録。登録するなら GHA か launchd。Claude の定期タスクに本番を固定しない）"
+          },
+          {
+            "id": "event",
+            "on": false,
+            "detail": "",
+            "raw": ""
+          },
+          {
+            "id": "watch",
+            "on": false,
+            "detail": "",
+            "raw": ""
+          }
+        ],
+        "trigger_kinds_on": [
+          "human"
+        ],
+        "trigger_kinds_label": "人依頼",
+        "triggers_filled": true,
+        "when": "人が頼む（手動・アイテムで依頼）",
+        "registry_trigger": "時間＋手動（案・確定は松野さんが流れ図を見て）",
+        "registry_schedule": "",
+        "primary_report": "",
+        "report_channels": [],
+        "reports": [],
+        "procedures": [
+          {
+            "title": "CLAUDE.md",
+            "path": "docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/CLAUDE.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/CLAUDE.md",
+            "kind": "doc"
+          },
+          {
+            "title": "TASK.md",
+            "path": "docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/TASK.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/TASK.md",
+            "kind": "doc"
+          },
+          {
+            "title": "flow.md",
+            "path": "docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/flow.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/flow.md",
+            "kind": "doc"
+          },
+          {
+            "title": "PROGRESS.md",
+            "path": "docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/PROGRESS.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/PROGRESS.md",
+            "kind": "doc"
+          },
+          {
+            "title": "AGENTS.md",
+            "path": "docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/AGENTS.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/AGENTS.md",
+            "kind": "doc"
+          }
+        ],
+        "procedure_count": 5,
+        "source": "claude+registry+ops_yaml"
+      }
+    },
+    {
       "id": "411",
       "name": "Grok材料取込係",
       "path": "400_ミックス・取捨判断室/411_Grok材料取込係",
@@ -3237,8 +3712,9 @@
       "department_name": "ミックス・取捨判断室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
+      "status_icon": "⛔",
       "report": "consult",
       "trigger": "時間",
       "schedule": "日次／週次",
@@ -3254,7 +3730,7 @@
       "flowforge_id": "flow_0CETz0AjmFUkUarpofjGHAp0",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_0CETz0AjmFUkUarpofjGHAp0",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/AxPinebyYlSm-EaH",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_0CETz0AjmFUkUarpofjGHAp0",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_0CETz0AjmFUkUarpofjGHAp0",
       "permissions": {
         "can_do": "Grok inbox／チャンネル材料の取込・要約入口",
         "methods": [
@@ -3432,8 +3908,9 @@
       "department_name": "ミックス・取捨判断室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
+      "status_icon": "⛔",
       "report": "consult",
       "trigger": "人依頼＋時間",
       "schedule": "ミックス時",
@@ -3449,7 +3926,7 @@
       "flowforge_id": "flow_-9F4-5weQBcdsima3vddp_BQ",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_-9F4-5weQBcdsima3vddp_BQ",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/JyMgvujv9f1NW1wx",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_-9F4-5weQBcdsima3vddp_BQ",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_-9F4-5weQBcdsima3vddp_BQ",
       "permissions": {
         "can_do": "AI社員成果と Grok 材料の両系統比較",
         "methods": [
@@ -3635,8 +4112,9 @@
       "department_name": "ミックス・取捨判断室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
+      "status_icon": "⛔",
       "report": "consult",
       "trigger": "人依頼",
       "schedule": "比較後",
@@ -3652,7 +4130,7 @@
       "flowforge_id": "flow_ke1371iDffRaTdOwDs6WJAtC",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_ke1371iDffRaTdOwDs6WJAtC",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/NCCCuCP0Xu4j6JwN",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_ke1371iDffRaTdOwDs6WJAtC",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_ke1371iDffRaTdOwDs6WJAtC",
       "permissions": {
         "can_do": "取捨判断ドラフト（採用最終は人）",
         "methods": [
@@ -3830,8 +4308,9 @@
       "department_name": "ミックス・取捨判断室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
+      "status_icon": "⛔",
       "report": "report",
       "trigger": "人依頼",
       "schedule": "採用後",
@@ -3847,7 +4326,7 @@
       "flowforge_id": "flow_y_dlQIKJ1HHXApQeHD8pBaov",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_y_dlQIKJ1HHXApQeHD8pBaov",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/1JDfXix5qWm3XVux",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_y_dlQIKJ1HHXApQeHD8pBaov",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_y_dlQIKJ1HHXApQeHD8pBaov",
       "permissions": {
         "can_do": "採用結果の Grok outbox 返送準備",
         "methods": [
@@ -4026,8 +4505,9 @@
       "department_name": "ミックス・取捨判断室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
+      "status_icon": "⛔",
       "report": "ops",
       "trigger": "時間",
       "schedule": "見回りずらす",
@@ -4043,7 +4523,7 @@
       "flowforge_id": "flow_bfH_iUwm7JmE7XLpfzGIRXL0",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_bfH_iUwm7JmE7XLpfzGIRXL0",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/593ki59o01-pDzeV",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_bfH_iUwm7JmE7XLpfzGIRXL0",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_bfH_iUwm7JmE7XLpfzGIRXL0",
       "permissions": {
         "can_do": "Todoist／inbox の二重起票・競合監視",
         "methods": [
@@ -4223,6 +4703,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "consult",
       "trigger": "イベント",
@@ -4239,7 +4720,7 @@
       "flowforge_id": "flow_Gr7OKXW7L1ElR7yW_XbBCbNH",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_Gr7OKXW7L1ElR7yW_XbBCbNH",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/dGqN792qAaebcXmW",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_Gr7OKXW7L1ElR7yW_XbBCbNH",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_Gr7OKXW7L1ElR7yW_XbBCbNH",
       "permissions": {
         "can_do": "問合せ送信準備・ゲート後の Gmail 送信（job／了承ゲート）",
         "methods": [
@@ -4415,6 +4896,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "report",
       "trigger": "イベント",
@@ -4431,7 +4913,7 @@
       "flowforge_id": "flow_guoe9DBEATd6KvkKT_Jki0Kf",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_guoe9DBEATd6KvkKT_Jki0Kf",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/21BcD2OM1XfI-P30",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_guoe9DBEATd6KvkKT_Jki0Kf",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_guoe9DBEATd6KvkKT_Jki0Kf",
       "permissions": {
         "can_do": "仲介返信の取込・整理・停滞見回り（送信は人）",
         "methods": [
@@ -4601,6 +5083,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "report",
       "trigger": "時間",
@@ -4617,7 +5100,7 @@
       "flowforge_id": "flow_dd86n-D2nu5pFF1iiQiqRcoc",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_dd86n-D2nu5pFF1iiQiqRcoc",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/JEmliuimy5D_ypKt",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_dd86n-D2nu5pFF1iiQiqRcoc",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_dd86n-D2nu5pFF1iiQiqRcoc",
       "permissions": {
         "can_do": "需給・ペルソナ材料の突合・整形",
         "methods": [
@@ -4787,6 +5270,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "consult",
       "trigger": "人依頼",
@@ -4803,7 +5287,7 @@
       "flowforge_id": "flow_P0B-nu1re0B-l0ngWfHNCIpv",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_P0B-nu1re0B-l0ngWfHNCIpv",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/cSRAHaqC5m7AuA6B",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_P0B-nu1re0B-l0ngWfHNCIpv",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_P0B-nu1re0B-l0ngWfHNCIpv",
       "permissions": {
         "can_do": "融資打診の書類・下書き検収（送信は人）",
         "methods": [
@@ -4972,6 +5456,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "時間",
@@ -4988,7 +5473,7 @@
       "flowforge_id": "flow_d4e_RNt_JmLxU7eqAEB2laAX",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_d4e_RNt_JmLxU7eqAEB2laAX",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/IREb96M-CuHts57R",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_d4e_RNt_JmLxU7eqAEB2laAX",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_d4e_RNt_JmLxU7eqAEB2laAX",
       "permissions": {
         "can_do": "購入後クリエイティブの Drive／Prompt 同期点検",
         "methods": [
@@ -5158,6 +5643,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "report",
       "trigger": "時間",
@@ -5174,7 +5660,7 @@
       "flowforge_id": "flow_dCheumorewDolXnfpksSuWKu",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_dCheumorewDolXnfpksSuWKu",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/WtPrc_hWAMHTvY3g",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_dCheumorewDolXnfpksSuWKu",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_dCheumorewDolXnfpksSuWKu",
       "permissions": {
         "can_do": "業者開拓の枯渇検知・補給・sync（定型送信の正は Grok）",
         "methods": [
@@ -5221,7 +5707,7 @@
           {
             "id": "schedule",
             "on": true,
-            "detail": "00**（`kurashift-vendor-outreach-stall.yml`・見守り／`--skip-refill`）／Mac **朝** soft-fail・**夕方** `--evening`（補給保険）",
+            "detail": "00**（`kurashift-vendor-outreach-stall.yml`・見守り／`--skip-refill`）／Mac **朝** soft-fail・**夕方** `--evening`（補給保険） / [`印の記録_書き方_Supabase_20261202.md`](./印の記録_書き方_Supabase_20261202.md)",
             "raw": "時間 — **GHA 平日16:00**（`kurashift-vendor-outreach-stall.yml`・見守り／`--skip-refill`）／Mac **朝** soft-fail・**夕方** `--evening`（補給保険）"
           },
           {
@@ -5368,6 +5854,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "時間＋逼迫",
@@ -5384,7 +5871,7 @@
       "flowforge_id": "flow_azD9MyV6Lk3Pn63YMzf9uIFo",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_azD9MyV6Lk3Pn63YMzf9uIFo",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/3K1I4izRqz4gwrD_",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_azD9MyV6Lk3Pn63YMzf9uIFo",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_azD9MyV6Lk3Pn63YMzf9uIFo",
       "permissions": {
         "can_do": "リソース制約の週次要約（枠の本番変更は人）",
         "methods": [
@@ -5556,6 +6043,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "時間",
@@ -5572,7 +6060,7 @@
       "flowforge_id": "flow_1SiiCbmQIq7YL560XmunCwBY",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_1SiiCbmQIq7YL560XmunCwBY",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/lC6FOFZumyQNRtaq",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_1SiiCbmQIq7YL560XmunCwBY",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_1SiiCbmQIq7YL560XmunCwBY",
       "permissions": {
         "can_do": "課金・年会費カレンダーのガード見回り",
         "methods": [],
@@ -5679,6 +6167,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "時間",
@@ -5695,7 +6184,7 @@
       "flowforge_id": "flow_5GzzES3EaIqhlotG9IGGNXjF",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_5GzzES3EaIqhlotG9IGGNXjF",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/v2D2xrS4Gm9bY0bP",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_5GzzES3EaIqhlotG9IGGNXjF",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_5GzzES3EaIqhlotG9IGGNXjF",
       "permissions": {
         "can_do": "Zaim 鮮度・二重取込・高確信度学習適用（OTP／曖昧費目は人）",
         "methods": [
@@ -5722,7 +6211,7 @@
           {
             "name": "画面操作（OTP）",
             "level": "△",
-            "detail": "Messages DB／メール OTP。値はチャットに出さない"
+            "detail": "ログイン OTP は全ボット可。Messages DB／メール OTP。値はチャットに出さない"
           }
         ],
         "methods_filled": true,
@@ -5743,7 +6232,7 @@
         ],
         "site_logins_summary": "Zaim Web（Playwright・Mac専有）",
         "has_site_logins": true,
-        "human_gate": "`/zaim` の「確認した」「おかしい」、曖昧費目のピッカー、OTP が取れない口座の手動更新。",
+        "human_gate": "`/zaim` の「確認した」「おかしい」、曖昧費目のピッカー、ログイン OTP が取れない口座の手動更新。",
         "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
         "source": "claude+permissions_yaml"
       },
@@ -5898,6 +6387,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "report",
       "trigger": "時間",
@@ -6082,6 +6572,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "report",
       "trigger": "時間",
@@ -6289,6 +6780,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "consult",
       "trigger": "時間＋変化",
@@ -6503,6 +6995,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "report",
       "trigger": "人依頼",
@@ -6519,7 +7012,7 @@
       "flowforge_id": "flow_duOrNmGET7-E_c7AAQE9fLfO",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_duOrNmGET7-E_c7AAQE9fLfO",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/NYLpUySk0tY27PvI",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_duOrNmGET7-E_c7AAQE9fLfO",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_duOrNmGET7-E_c7AAQE9fLfO",
       "permissions": {
         "can_do": "資金移動係（J専）— 定型手順の保持。実行は Jarvis・Codex（/adjust_cash・人が頼む。2026-11-19〜）。他ツールは送金・銀行ログインしない",
         "methods": [
@@ -6560,7 +7053,7 @@
           },
           {
             "name": "**確認**",
-            "level": "ギャップ表の了承 → 最終画面 → OTP／実行は人。了承前 `--go` 禁止",
+            "level": "ギャップ表の了承 → 最終画面 → 送金の確認コード／実行は人。了承前 `--go` 禁止",
             "detail": ""
           },
           {
@@ -6583,7 +7076,7 @@
         "site_logins": [],
         "site_logins_summary": "なし",
         "has_site_logins": false,
-        "human_gate": "プラン了承・最終画面・OTP／アプリ承認・実行ボタン。",
+        "human_gate": "プラン了承・最終画面・送金の確認コード／アプリ承認・実行ボタン。",
         "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
         "source": "claude+permissions_yaml"
       },
@@ -6722,6 +7215,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "report",
       "trigger": "時間",
@@ -6738,7 +7232,7 @@
       "flowforge_id": "flow_fQRxeChymx2NZAzi70ppxMtb",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_fQRxeChymx2NZAzi70ppxMtb",
       "flowforge_share_url": "",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_fQRxeChymx2NZAzi70ppxMtb",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_fQRxeChymx2NZAzi70ppxMtb",
       "permissions": {
         "can_do": "資産数値の記録・読戻し、確認済み画像の非公開保存、KURASHIFT表示照合、Slack下書き（実送信は本人了承後）",
         "methods": [],
@@ -6845,6 +7339,7 @@
       "genre_id": "coaching",
       "genre_name": "コーチング",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "report",
       "trigger": "時間",
@@ -6861,7 +7356,7 @@
       "flowforge_id": "flow_RG36AFjCWVCR-1j3cp2GeLut",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_RG36AFjCWVCR-1j3cp2GeLut",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/QLtPohyVvplCNYxC",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_RG36AFjCWVCR-1j3cp2GeLut",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_RG36AFjCWVCR-1j3cp2GeLut",
       "permissions": {
         "can_do": "家族 Journal 週次材料の抽出（評価の正は Grok）",
         "methods": [],
@@ -6968,6 +7463,7 @@
       "genre_id": "coaching",
       "genre_name": "コーチング",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "report",
       "trigger": "時間",
@@ -6984,7 +7480,7 @@
       "flowforge_id": "flow_IiBZKm1hgAZJ5AH7Vv6p9ZLl",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_IiBZKm1hgAZJ5AH7Vv6p9ZLl",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/zoaTBOwNhI2dxilt",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_IiBZKm1hgAZJ5AH7Vv6p9ZLl",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_IiBZKm1hgAZJ5AH7Vv6p9ZLl",
       "permissions": {
         "can_do": "アドバイザー週次パック材料の整形",
         "methods": [],
@@ -7091,6 +7587,7 @@
       "genre_id": "coaching",
       "genre_name": "コーチング",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "report",
       "trigger": "時間",
@@ -7107,7 +7604,7 @@
       "flowforge_id": "flow_kQekwhhUuGTiEJJGOFu-b2zK",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_kQekwhhUuGTiEJJGOFu-b2zK",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/Cd2BWvlQSUkmcggP",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_kQekwhhUuGTiEJJGOFu-b2zK",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_kQekwhhUuGTiEJJGOFu-b2zK",
       "permissions": {
         "can_do": "総務・DX コーチ材料の週次整理",
         "methods": [],
@@ -7214,6 +7711,7 @@
       "genre_id": "coaching",
       "genre_name": "コーチング",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "report",
       "trigger": "人依頼",
@@ -7230,7 +7728,7 @@
       "flowforge_id": "flow_q41qaFFwQ_pX4m6qg04oLb3H",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_q41qaFFwQ_pX4m6qg04oLb3H",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/HI4KOYwORPb7ZG1d",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_q41qaFFwQ_pX4m6qg04oLb3H",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_q41qaFFwQ_pX4m6qg04oLb3H",
       "permissions": {
         "can_do": "Genspark／JPR 議事録の Notion 電話面談 Inbox 候補提案（了承後のみ作成。家族会議除外）",
         "methods": [
@@ -7415,6 +7913,7 @@
       "genre_id": "coaching",
       "genre_name": "コーチング",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "report",
       "trigger": "時間",
@@ -7605,6 +8104,7 @@
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "人依頼",
@@ -7621,7 +8121,7 @@
       "flowforge_id": "flow_ju7-AkIAiaWd0Wustr5WjV-R",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_ju7-AkIAiaWd0Wustr5WjV-R",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/1QCq20LMom0NXais",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_ju7-AkIAiaWd0Wustr5WjV-R",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_ju7-AkIAiaWd0Wustr5WjV-R",
       "permissions": {
         "can_do": "ダッシュボード受け入れ確認（設計中〜候補）",
         "methods": [
@@ -7801,6 +8301,7 @@
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "時間",
@@ -7817,7 +8318,7 @@
       "flowforge_id": "flow_Bg6KgS6OkPTWMeQZ1DnJLf59",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_Bg6KgS6OkPTWMeQZ1DnJLf59",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/T0sBAYB6aiUdY2Mi",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_Bg6KgS6OkPTWMeQZ1DnJLf59",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_Bg6KgS6OkPTWMeQZ1DnJLf59",
       "permissions": {
         "can_do": "残り棚の棚卸し（設計中〜候補）",
         "methods": [
@@ -7996,8 +8497,9 @@
       "department_name": "俯瞰UI・投影更新室",
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
-      "status": "廃止（611へ統合）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "廃止（611へ統合）",
+      "status_icon": "⛔",
       "report": "ops",
       "trigger": "枠切れ",
       "schedule": "枠切れ時",
@@ -8013,7 +8515,7 @@
       "flowforge_id": "flow_whqVaN6KcGoUZnFpJKJjL7jN",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_whqVaN6KcGoUZnFpJKJjL7jN",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/rEX1fW_70HpOd1fN",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_whqVaN6KcGoUZnFpJKJjL7jN",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_whqVaN6KcGoUZnFpJKJjL7jN",
       "permissions": {
         "can_do": "代行指揮枠の切替提案（本番切替は人）",
         "methods": [
@@ -8181,6 +8683,7 @@
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "ops",
       "trigger": "時間＋失敗",
@@ -8197,7 +8700,7 @@
       "flowforge_id": "flow_wkFbA0v6bq3ouq9dmpX-cxc1",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_wkFbA0v6bq3ouq9dmpX-cxc1",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/XY-L9PStHQBvqw74",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_wkFbA0v6bq3ouq9dmpX-cxc1",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_wkFbA0v6bq3ouq9dmpX-cxc1",
       "permissions": {
         "can_do": "Jarvis ダッシュボード投影の更新ランナー",
         "methods": [
@@ -8374,6 +8877,7 @@
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "ops",
       "trigger": "時間＋停滞",
@@ -8390,7 +8894,7 @@
       "flowforge_id": "flow_Xy85GrVwta9qwVlLQcHAwNjI",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_Xy85GrVwta9qwVlLQcHAwNjI",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/nLogx2WnuLg8E6N3",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_Xy85GrVwta9qwVlLQcHAwNjI",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_Xy85GrVwta9qwVlLQcHAwNjI",
       "permissions": {
         "can_do": "KURASHIFT 投影・UI 更新ランナー",
         "methods": [
@@ -8567,6 +9071,7 @@
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "814/815後",
@@ -8583,7 +9088,7 @@
       "flowforge_id": "flow_YzSnhByHLBiMDfPvLPcY7NRM",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_YzSnhByHLBiMDfPvLPcY7NRM",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/aQIrSpSaOyYhEuUi",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_YzSnhByHLBiMDfPvLPcY7NRM",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_YzSnhByHLBiMDfPvLPcY7NRM",
       "permissions": {
         "can_do": "Slack 俯瞰連携・Webhook 投稿補助",
         "methods": [
@@ -11922,6 +12427,18 @@
       },
       {
         "side": "ai_only",
+        "agent_id": "117",
+        "agent_name": "物件調査代行係",
+        "builder_tag": "",
+        "mixup_kind": "ai_only",
+        "grok_counterpart": "",
+        "grok_ids": [],
+        "grok_labels": [],
+        "grok_department": "",
+        "role_split": "設計中（2026-12-05）。flow.md が正。未決5点あり"
+      },
+      {
+        "side": "ai_only",
         "agent_id": "211",
         "agent_name": "返信案内下書き係",
         "builder_tag": "",
@@ -11966,7 +12483,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "2026-10-21 運用確認。2026-11-24 に毎晩20:00の片付けをやめ、金曜20:00の週の整理に一本化（根拠の強い件は先に閉じて7日戻せる。ほかは本人が選ぶ）"
+        "role_split": "【318へ統合】2026-12-05 松野さん決定で定時2本（金曜20:00 週の整理・毎日19:30 閉じ漏れ検知）を318の毎朝10:30の runner に移し、313の launchd は外した。フォルダ・スクリプト・手動の --undo は残す。以前は 2026-10-21 運用確認。2026-11-24 に毎晩20:00の片付けをやめ、金曜20:00の週の整理に一本化（根拠の強い件は先に閉じて7日戻せる。ほかは本人が選ぶ）"
       },
       {
         "side": "ai_only",
@@ -12026,7 +12543,19 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は未登録"
+        "role_split": "2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）"
+      },
+      {
+        "side": "ai_only",
+        "agent_id": "319",
+        "agent_name": "アプリ安全点検係（仮）",
+        "builder_tag": "",
+        "mixup_kind": "ai_only",
+        "grok_counterpart": "",
+        "grok_ids": [],
+        "grok_labels": [],
+        "grok_department": "",
+        "role_split": "2026-11-28 新設（アイテム150・松野さん了承）。CLAUDE.md 下書きと流れ図まで。FlowForge 未登録・flow_confirmed_at なし（流れ図は松野さんの確認待ち）。実点検・定時実行はしていない"
       },
       {
         "side": "paired",
@@ -12815,9 +13344,9 @@
     ],
     "mapping_counts": {
       "paired": 18,
-      "ai_only": 27,
+      "ai_only": 29,
       "grok_only": 23,
-      "all": 68
+      "all": 70
     },
     "note": "対応表は全件。対応あり／AI社員のみ／Grokのみ（AI社員対応なし）を含む。〔Grok:◯◯〕は置き換えではなく並べて比較する相手。"
   },
@@ -13484,7 +14013,7 @@
             {
               "id": "813",
               "name": "代行指揮枠切替係",
-              "status": "廃止（611へ統合）"
+              "status": "停止"
             },
             {
               "id": "814",
@@ -13549,27 +14078,27 @@
             {
               "id": "411",
               "name": "Grok材料取込係",
-              "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）"
+              "status": "停止"
             },
             {
               "id": "412",
               "name": "両系統比較係",
-              "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）"
+              "status": "停止"
             },
             {
               "id": "413",
               "name": "取捨判断ドラフト係",
-              "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）"
+              "status": "停止"
             },
             {
               "id": "414",
               "name": "フィードバック返送係",
-              "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）"
+              "status": "停止"
             },
             {
               "id": "415",
               "name": "二重起票・競合監視係",
-              "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）"
+              "status": "停止"
             }
           ],
           "leads": [
@@ -13609,7 +14138,7 @@
             {
               "id": "313",
               "name": "Todoistタスク処置係",
-              "status": "運用確認"
+              "status": "停止"
             },
             {
               "id": "314",
@@ -13624,7 +14153,7 @@
             {
               "id": "316",
               "name": "データアナリスト",
-              "status": "停止（凍結・600室へ移管 2026-11-28）"
+              "status": "停止"
             },
             {
               "id": "317",

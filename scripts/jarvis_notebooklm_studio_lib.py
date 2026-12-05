@@ -151,3 +151,83 @@ def first_match(page, selectors: list[str], timeout_ms: int = 2000):
         except Exception:
             continue
     return None, None
+
+
+# ---------------------------------------------------------------------------
+# ブラウザの出し方（2026-12-05 松野さん: 自動作業は裏で・前面に出さない）
+#   headless  … 画面に出さない（既定）。2026-12-05 に Studio 表示まで確認済み
+#   offscreen … headless を Google に弾かれた時の逃げ道。窓を画面外に置く
+#   headed    … ログインのやり直しなど、人が画面を見る時だけ明示で使う
+# 既定は環境変数 NOTEBOOKLM_BROWSER_DISPLAY で変えられる（無ければ headless）。
+# bring_to_front / activate は呼ばない。
+# ---------------------------------------------------------------------------
+DISPLAY_MODES = ("headless", "offscreen", "headed")
+DISPLAY_ENV = "NOTEBOOKLM_BROWSER_DISPLAY"
+OFFSCREEN_POSITION = "-32000,-32000"
+CHROME_INFO_PLIST = Path("/Applications/Google Chrome.app/Contents/Info.plist")
+
+
+def default_display() -> str:
+    v = (os.environ.get(DISPLAY_ENV) or "").strip().lower()
+    return v if v in DISPLAY_MODES else "headless"
+
+
+def add_display_args(ap, *, help_suffix: str = "") -> None:
+    """--display / --headed / --headless / --offscreen を argparse に足す。
+
+    既存の呼び出し（--headless・引数なし）はそのまま動く。--headed は明示時だけ前面に出す。
+    """
+    g = ap.add_argument_group("ブラウザの出し方")
+    g.add_argument(
+        "--display",
+        choices=DISPLAY_MODES,
+        default=None,
+        help=f"headless（既定）| offscreen（画面外）| headed（前面・人が見る時だけ）{help_suffix}",
+    )
+    g.add_argument("--headed", action="store_true", help="前面に出す（ログインなど人が見る時だけ）")
+    g.add_argument("--headless", action="store_true", help="画面に出さない（既定）")
+    g.add_argument("--offscreen", action="store_true", help="窓を画面外に置く（headless が弾かれた時）")
+
+
+def resolve_display(args) -> str:
+    if getattr(args, "display", None):
+        return args.display
+    if getattr(args, "headed", False):
+        return "headed"
+    if getattr(args, "offscreen", False):
+        return "offscreen"
+    if getattr(args, "headless", False):
+        return "headless"
+    return default_display()
+
+
+def _chrome_major_version() -> str | None:
+    try:
+        import plistlib
+
+        with CHROME_INFO_PLIST.open("rb") as f:
+            ver = str(plistlib.load(f).get("CFBundleShortVersionString") or "")
+        major = ver.split(".")[0]
+        return major if major.isdigit() else None
+    except Exception:
+        return None
+
+
+def display_launch_kwargs(display: str, extra_args: list[str] | None = None) -> dict[str, Any]:
+    """launch_persistent_context に渡す headless / args / user_agent を返す。"""
+    if display not in DISPLAY_MODES:
+        raise ValueError(f"unknown display: {display}")
+    args = list(extra_args or [])
+    kw: dict[str, Any] = {"headless": display == "headless"}
+    if display == "headless":
+        # UA の「HeadlessChrome」で弾かれないよう、通常の Chrome と同じ表記にそろえる
+        major = _chrome_major_version()
+        if major:
+            kw["user_agent"] = (
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                f"(KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
+            )
+    elif display == "offscreen":
+        args.append(f"--window-position={OFFSCREEN_POSITION}")
+    kw["args"] = args
+    return kw

@@ -1,5 +1,11 @@
 # 318 Todoist消化係 — 作業フロー（読み方メモ）
 
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/318](https://jarvis-dashboard-amber.vercel.app/agent-team/318)と、このフォルダの [`flow.json`](./flow.json)
+- FlowForge は移行期間の参考・読むだけ: [flow_HMy15MUxWiSpw5QgAPYa_8e4](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HMy15MUxWiSpw5QgAPYa_8e4)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 正本は FlowForge [flow_HMy15MUxWiSpw5QgAPYa_8e4](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HMy15MUxWiSpw5QgAPYa_8e4)（承認済み 15 ノード・11 接続）。
 ここは「どのノードがどのコードか」の対応表だけ。仕様の文言は FlowForge の各ノードの説明文を見る（ここに写して二重にしない）。
 
@@ -40,3 +46,7 @@ flowchart LR
 
 ① のコード修正・テスト・PR 作成（将来）・定期起動の登録・313 の 0.5 の移管・他エージェントへの依頼。① の実行は `--execute-auto` の時だけ。Todoist へのコメントは仕組みとテストまで（`--write-comments` は松野さんの了承後）。
 Slack 送信と /313/bulk・週次への掲載は、仕組みとテストまで。実際に載せる・送るのは松野さんの了承後に `--publish`／`--send-slack` を付けて動かす。
+
+未完了一覧 → Todoist の更新／作成とコメントの最終日を比較 → 30日以上なら履歴と大佐向け一覧へ → #ai-hub の報告に新規・継続の内訳。読取枠を超えた件や日時が不明な件は未確認と表示する。
+
+終了判定 → 本実行の `--send-slack` で failed なら #ops。定時 runner は非ゼロ終了時に当該 run の通知済み印を確認して補完する。停止スイッチと313担当の正常スキップは通知対象外。

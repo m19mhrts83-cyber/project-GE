@@ -9,6 +9,15 @@
       "needless": 3,
       "memo": "初回は大佐の見積もり・区分を 11/27 に変更",
       "source": "65_ 決定記録の行・Orca の Needs you"
+    },
+    {
+      "week_start": "2026-11-30",
+      "steering": 11,
+      "clarity": 6,
+      "policy": 6,
+      "needless": 3,
+      "memo": "大佐の見積もり。65_ の行13を区分（見せ方3は直し・決まり6は方針）し、Orca の Needs you 回答7を舵取りに足した",
+      "source": "65_ 決定記録 11/30〜12/4 の行・Orca の Needs you"
     }
   ]
 }

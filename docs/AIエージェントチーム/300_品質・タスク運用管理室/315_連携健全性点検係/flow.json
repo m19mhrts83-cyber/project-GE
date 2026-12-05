@@ -1,0 +1,298 @@
+{
+  "schema_version": 1,
+  "agent_id": "315",
+  "flow_id": "315-from-flowforge",
+  "title": "連携異常の夜間点検ワークフロー（FlowForge から移した下書き）",
+  "version": "2026-12-06 FlowForge からの機械変換（下書き）",
+  "reference_date": "2026-12-06",
+  "purpose": "WeStudy・GitHub Actions・LINEオープンチャットの連携状態を夜間に定期巡回し、実行ログやエラーを突合して連携健全性レポートを作成・報告します。連携先への変更操作は行わず参照・点検に特化します。",
+  "state": "draft",
+  "confirmed_by": "",
+  "confirmed_at": "",
+  "source": {
+    "kind": "flowforge",
+    "flow_id": "flow_S5g_i7CCiE0P6RKIp2_MkMTA",
+    "share_id": "2bg4-Vc8WOFzjEGe",
+    "flow_updated_at": "2026-11-21T13:06:11.288Z",
+    "fetched_at": "2026-12-06T07:08:37+09:00",
+    "converter": "scripts/agent_flow_from_flowforge.py",
+    "note": "FlowForge は読むだけの保管（2026-12-06 松野さん決定）。直すのはこの flow.json（会話→PR）"
+  },
+  "runtime_ai_nodes": null,
+  "legend": {
+    "actor": [
+      "人",
+      "AI",
+      "プログラム",
+      "外部サービス",
+      "未確認"
+    ],
+    "implementation": [
+      "実装済",
+      "一部",
+      "手動",
+      "未実装(提案)",
+      "未確認"
+    ],
+    "edge_kind": [
+      "normal",
+      "branch",
+      "retry",
+      "next_run"
+    ]
+  },
+  "lanes": [
+    {
+      "id": "main",
+      "title": "起動・入口・報告（サブフローの外）"
+    },
+    {
+      "id": "sub_collect",
+      "title": "連携ログ・稼働状態の収集（フェーズ1）"
+    },
+    {
+      "id": "sub_diagnose",
+      "title": "連携健全性・異常値の突合判定（フェーズ2）"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "n01",
+      "source_id": "315-FF-start",
+      "number": 1,
+      "lane": "main",
+      "title": "本線：毎週日曜21:00 JST（GitHub Actions）",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "start",
+      "executor": "GitHub Actions / workflow ops-health-315.yml",
+      "trigger": "schedule",
+      "input": "未記入",
+      "process": "本線は毎週日曜21:00 JSTにGitHub Actionsで起動する。WeStudy週次Fail時と手動workflow_dispatchも起動条件。Mac補完は日曜21:45に既知復旧を1回試み、未解決事項を#consultへ通知する別経路。日次の停止・空回り監視（315-B）とは独立して運用する。\n（FlowForge の補足: 夜間定時バッチ）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "文書で照合（実ログ未確認）",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: .github/workflows/ops-health-315.yml（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.48「- [x] **時間（本線）: 毎週日曜 21:00 JST — GitHub Actions `ops-health-」"
+    },
+    {
+      "id": "n02",
+      "source_id": "315-FF-node_fetch_gha",
+      "number": 2,
+      "lane": "sub_collect",
+      "title": "GHA実行結果の取得",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "tool/mcp",
+      "executor": "GitHub Actions",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "project-GEの正本 workflow ops-health-315.yml と jarvis_ops_health_315.py --cloud --post の実行結果を取得します。秘密情報やトークン値は取得・記録しません。\n（FlowForge の補足: workflow ops-health-315.yml の実行履歴）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "文書で照合（実ログ未確認）",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_fetch_gha から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: .github/workflows/ops-health-315.yml（AI の呼び出しなし・grep）・scripts/jarvis_ops_health_315.py（AI の呼び出しなし・grep）・scripts/jarvis_westudy_weekly_check.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.23「| GHA実行結果取得 | 315自身のmain完了履歴＋既存 `jarvis_westudy_weekly_check」"
+    },
+    {
+      "id": "n03",
+      "source_id": "315-FF-node_fetch_westudy",
+      "number": 3,
+      "lane": "sub_collect",
+      "title": "Square probeで稼働状態を確認",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "tool/cli",
+      "executor": "project-GE / 既存 Square probe",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "既存のhealth確認にあるSquare probeを実行し、稼働状態を確認します。秘密情報やトークン値をログ・レポートに含めません。\n（FlowForge の補足: 既存 health の Square probe）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_fetch_westudy から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.140「- Squareは常駐の状態ファイルで判定: state=running・最終確認(heartbeat_at)が24時間」（主体を決める印なし）"
+    },
+    {
+      "id": "n04",
+      "source_id": "315-FF-node_fetch_line",
+      "number": 4,
+      "lane": "sub_collect",
+      "title": "CHRLINE healthで連携状態を確認",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "tool/cli",
+      "executor": "project-GE / chrline_line_health",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "既存healthの正本 chrline_line_health でLINE連携状態を確認します。LINE Messaging公式APIや自動QRログインは使用せず、秘密情報・トークン値を出力しません。\n（FlowForge の補足: 既存 health の chrline_line_health）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_fetch_line から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/flow.md l.82「確定FlowForge（9ノード）の工程対応と差分は [315a-alignment](docs/315a-alignm」（主体を決める印なし）"
+    },
+    {
+      "id": "n05",
+      "source_id": "315-FF-node_ai_analyze",
+      "number": 5,
+      "lane": "sub_diagnose",
+      "title": "異常相関の分析と分類",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "claude/think",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "GHA（workflow ops-health-315.yml / jarvis_ops_health_315.py --cloud --post）、既存Square probe、chrline_line_healthの結果を突合して異常を分類します。秘密・トークンは扱わず、トークンを破壊する自動復旧操作は提案・実行しません。\n（FlowForge の補足: GHA・Square probe・CHRLINE healthの突合）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "文書で照合（実ログ未確認）",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_ai_analyze から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: .github/workflows/ops-health-315.yml（AI の呼び出しなし・grep）・scripts/jarvis_ops_health_315.py（AI の呼び出しなし・grep）"
+    },
+    {
+      "id": "n06",
+      "source_id": "315-FF-node_ai_summarize",
+      "number": 6,
+      "lane": "sub_diagnose",
+      "title": "健全性レポートのドラフト生成",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "claude/think",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "収集元の結果をもとに報告案を作成します。異常・通常の結果はいずれも最終報告先をSlack #opsとし、要判断事項はSlack #consultへの通知対象として明示します。秘密・トークン値は記載しません。\n（FlowForge の補足: 異常・通常結果と要判断事項を整理）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "文書で照合（実ログ未確認）",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_ai_summarize から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_ops_health_315.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.26「| 健全性レポート | `jarvis_ops_health_315.py` が本文生成 → `#ops` |」"
+    },
+    {
+      "id": "n07",
+      "source_id": "315-FF-end",
+      "number": 7,
+      "lane": "main",
+      "title": "連携健全性点検結果をSlack #opsへ報告",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "end",
+      "executor": "Slack #ops",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "315-Aの週次連携健全性点検結果を#opsへ報告する。315-Bの日次監視による異常発生・回復時のみの通知とは区別する。秘密情報・トークン値は記載しない。\n（FlowForge の補足: 通常・異常ともSlack #opsのみ）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.1「# 連携健全性点検係」（主体を決める印なし）"
+    }
+  ],
+  "edges": [
+    {
+      "from": "n01",
+      "to": "n02",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n02",
+      "to": "n03",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n03",
+      "to": "n04",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n04",
+      "to": "n05",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n05",
+      "to": "n06",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n06",
+      "to": "n07",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    }
+  ],
+  "decided": [],
+  "unconfirmed": [
+    {
+      "id": "FF1",
+      "item": "主体は文書（flow.md・CLAUDE.md）と scripts に根拠がある工程だけ埋めた（人 0・プログラム 4・AI 0・外部サービス 0・未確認 3）。根拠は各工程の evidence。照合は文字の似かたによる機械の当て込みなので、人が確かめるまで下書き"
+    },
+    {
+      "id": "FF2",
+      "item": "入力・出力・成功／一部／失敗・判断・実装状態は FlowForge に欄が無く未記入。実物を見て埋め、根拠を evidence に書く"
+    },
+    {
+      "id": "FF3",
+      "item": "接続の種類は全部 normal で入れた。分かれ道・今回のやり直し・次回の基準は人と確かめて付ける"
+    },
+    {
+      "id": "FF4",
+      "item": "接続の条件は FlowForge に無く空。説明文に書かれた分岐（例: OK／NG）は図に反映していない"
+    }
+  ]
+}

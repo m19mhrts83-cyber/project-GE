@@ -615,6 +615,23 @@ def classify_lane(deal: dict[str, Any]) -> dict[str, Any]:
         f"価格帯/スコア: {deal.get('price_man') or g.get('price_man') or '—'}万 / score={score}",
     ]
 
+    # 117 の代行分（source=orca）は A にせず必ず B（511 の送信前で止める。2026-12-05 決定）
+    from jarvis_kurashift_re_inquiry_rules import is_orca_source
+
+    if is_orca_source(deal):
+        return {
+            "lane": "B",
+            "reason": "117代行（source=orca）は人ゲート",
+            "listen": listen,
+            "inquiry_action": action,
+            "inquiry_status": inq,
+            "has_to": has_to,
+            "tier3": bool(ev.get("tier3")),
+            "three_points": three,
+            "eval": ev,
+            "orca": True,
+        }
+
     # C: 保留・見送り・investigate_only
     if action == "investigate_only" or listen in ("保留", "見送り", "見送り候補"):
         return {
@@ -629,56 +646,45 @@ def classify_lane(deal: dict[str, Any]) -> dict[str, Any]:
             "eval": ev,
         }
 
-    # A: portal_sent 済 / Tier3 / 聞く+portal
+    base = {
+        "listen": listen,
+        "inquiry_action": action,
+        "inquiry_status": inq,
+        "has_to": has_to,
+        "tier3": bool(ev.get("tier3")),
+        "three_points": three,
+        "eval": ev,
+    }
+
+    # A（送信しない）: ポータル送信済 → 返信待ち
     portal_sent = action == "portal_sent" or inq == "awaiting_reply" and (
         sj.get("s1_inquiry_action") == "portal_sent"
         or sj.get("portal_sent") is True
     )
-    if listen == "聞く" and (portal_sent or bool(ev.get("tier3"))):
-        # Tier3 で To 無しは B へ落とす
-        if bool(ev.get("tier3")) and not has_to and not portal_sent:
-            return {
-                "lane": "B",
-                "reason": "tier3相当だが To 未解決",
-                "listen": listen,
-                "inquiry_action": action,
-                "inquiry_status": inq,
-                "has_to": has_to,
-                "tier3": True,
-                "three_points": three,
-                "eval": ev,
-            }
-        return {
-            "lane": "A",
-            "reason": "portal_sent" if portal_sent else "tier3_auto",
-            "listen": listen,
-            "inquiry_action": action,
-            "inquiry_status": inq,
-            "has_to": has_to,
-            "tier3": bool(ev.get("tier3")),
-            "three_points": three,
-            "eval": ev,
-            "auto_send": not portal_sent and bool(ev.get("tier3")) and has_to,
-        }
+    if listen == "聞く" and portal_sent:
+        return {**base, "lane": "A", "reason": "portal_sent", "auto_send": False}
 
-    # B: 聞く・送信待ち・境界
+    # 聞く・送信待ち・handoff → ふるい線で A/B/C（2026-12-05 松野さん決定）
     if listen == "聞く" or inq == "awaiting_first_inquiry" or action == "kurashift_handoff":
-        reason = "要人ゲート"
+        from jarvis_inquiry_sieve import decide_lane, evaluate_sieve, trial_status
+
+        sv = evaluate_sieve(deal)
+        ln, reason, code = decide_lane(sv)
+        out = {**base, "lane": ln, "reason": reason, "reason_code": code, "sieve": sv}
+        if ln != "A":
+            return out
         if not has_to:
-            reason = "To曖昧／未解決"
-        elif inq == "awaiting_first_inquiry":
-            reason = "第一問合せ待ち"
-        return {
-            "lane": "B",
-            "reason": reason,
-            "listen": listen,
-            "inquiry_action": action,
-            "inquiry_status": inq,
-            "has_to": has_to,
-            "tier3": bool(ev.get("tier3")),
-            "three_points": three,
-            "eval": ev,
-        }
+            return {**out, "lane": "B", "reason": "ふるい合格だが To 未解決", "reason_code": "sieve_pass_no_to"}
+        tr = trial_status()
+        if not tr.get("active"):
+            return {
+                **out,
+                "lane": "B",
+                "reason": f"ふるい合格・試し期間外のため提案（{tr.get('reason')}）",
+                "reason_code": "sieve_pass_trial_off",
+                "trial": tr,
+            }
+        return {**out, "auto_send": True, "trial": tr}
 
     return {
         "lane": "C",
@@ -1774,15 +1780,80 @@ def fetch_gate_candidates(sb: Any, *, limit: int = 80) -> list[dict[str, Any]]:
     return rows
 
 
+def _today_start_utc_iso() -> str:
+    today = datetime.now(JST).replace(hour=0, minute=0, second=0, microsecond=0)
+    return today.astimezone(timezone.utc).isoformat()
+
+
+def _days_ago_start_utc_iso(days: int) -> str:
+    start = datetime.now(JST).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(
+        days=days
+    )
+    return start.astimezone(timezone.utc).isoformat()
+
+
+def _inquiry_jobs_since(sb: Any, since_iso: str) -> list[dict[str, Any]]:
+    resp = (
+        sb.table("kurashift_jobs")
+        .select("id, status, payload")
+        .eq("job_type", "re_deal_inquiry_send")
+        .in_("status", ["queued", "running", "succeeded"])
+        .gte("created_at", since_iso)
+        .limit(1000)
+        .execute()
+    )
+    return list(resp.data or [])
+
+
+def _is_auto_job(j: dict[str, Any]) -> bool:
+    p = j.get("payload") if isinstance(j.get("payload"), dict) else {}
+    return bool(p.get("auto"))
+
+
+def count_today_inquiry_jobs(sb: Any) -> int:
+    """今日（JST）積まれた第一問合せジョブ数（失敗・取消を除く）。経路をまとめて数える。"""
+    return len(_inquiry_jobs_since(sb, _today_start_utc_iso()))
+
+
+def count_auto_inquiry_jobs(sb: Any) -> tuple[int, int]:
+    """自動分（payload.auto）の (今日, 直近7日) 件数。JST の今日を含む7日。"""
+    today = [j for j in _inquiry_jobs_since(sb, _today_start_utc_iso()) if _is_auto_job(j)]
+    week = [j for j in _inquiry_jobs_since(sb, _days_ago_start_utc_iso(6)) if _is_auto_job(j)]
+    return len(today), len(week)
+
+
+def daily_send_cap() -> int:
+    from jarvis_kurashift_re_inquiry_rules import load_config
+
+    try:
+        return int((load_config() or {}).get("daily_send_cap") or 5)
+    except (TypeError, ValueError):
+        return 5
+
+
 def enqueue_inquiry_job(
     sb: Any,
     deal: dict[str, Any],
     *,
     source: str,
     dry_run: bool = False,
+    auto: bool = False,
 ) -> dict[str, Any]:
-    """既存 re_deal_inquiry_send ジョブを積む（Mac worker が送信）。"""
+    """既存 re_deal_inquiry_send ジョブを積む（Mac worker が送信）。送信経路は 511 のここ1本。
+
+    auto=True（114 A レーン・Tier3 からの自動分）は、source=orca を拒否し、試し期間の外は積まない。
+    1日の上限（daily_send_cap）は全経路のジョブ数で、試しの上限（日3・週10）は自動分だけで数える。
+    積んだ自動分には試しの印（payload.trial_id・reason_code）を残す。
+    人の Yes（B）は上限で止めない（数には入る）。全停止はどちらも止める。
+    """
+    from jarvis_kurashift_re_inquiry_rules import inquiry_send_stop_reason, is_orca_source
+
     deal_id = str(deal["id"])
+    stop = inquiry_send_stop_reason()
+    if stop:
+        return {"ok": True, "skipped": "send_stopped", "reason": stop}
+    if auto and is_orca_source(deal):
+        return {"ok": True, "skipped": "orca_requires_b"}
     inq = inquiry_status(deal)
     if inq in ("sending", "awaiting_reply", "has_reply"):
         return {"ok": True, "skipped": "already_active", "inquiry_status": inq}
@@ -1810,6 +1881,28 @@ def enqueue_inquiry_job(
     except Exception as e:
         return {"ok": False, "error": f"job_list: {e}"}
 
+    trial: dict[str, Any] = {}
+    if auto:
+        from jarvis_inquiry_sieve import REASON_SIEVE_PASS, trial_status
+
+        # 試し期間の外は自動分を積まない（2026-12-05 ふるい試し。終了後は自動しない側）
+        trial = trial_status()
+        if not trial.get("active"):
+            return {"ok": True, "skipped": "trial_inactive", "reason": trial.get("reason")}
+        cap = daily_send_cap()
+        acap, awcap = int(trial.get("auto_daily_cap") or 0), int(trial.get("auto_weekly_cap") or 0)
+        try:
+            today_n = count_today_inquiry_jobs(sb)
+            auto_today, auto_week = count_auto_inquiry_jobs(sb)
+        except Exception as e:  # 数えられない時は自動分を積まない
+            return {"ok": False, "error": f"daily_cap_count: {e}"}
+        if today_n >= cap:
+            return {"ok": True, "skipped": "daily_cap", "today": today_n, "cap": cap}
+        if auto_today >= acap:
+            return {"ok": True, "skipped": "auto_daily_cap", "today": auto_today, "cap": acap}
+        if auto_week >= awcap:
+            return {"ok": True, "skipped": "auto_weekly_cap", "week": auto_week, "cap": awcap}
+
     now = now_iso()
     title = str(deal.get("title") or "")[:60]
     payload = {
@@ -1820,6 +1913,11 @@ def enqueue_inquiry_job(
         "confirm_source": source,
         "idempotency_key": f"{deal_id}:first_inquiry",
     }
+    if auto:
+        # 2週間後の見直し用の印（件数・返事の率・「送らなければよかった」を後で数える）
+        payload["auto"] = True
+        payload["trial_id"] = trial.get("trial_id")
+        payload["reason_code"] = REASON_SIEVE_PASS
     if dry_run:
         return {"ok": True, "dry_run": True, "payload": payload}
 
@@ -1831,6 +1929,10 @@ def enqueue_inquiry_job(
         "at": now,
         "source": source,
     }
+    if auto:
+        sj["property_gate"].update(
+            {"auto": True, "trial_id": payload["trial_id"], "reason_code": payload["reason_code"]}
+        )
     try:
         sb.table("kurashift_re_deals").update(
             {
@@ -1844,22 +1946,144 @@ def enqueue_inquiry_job(
             {"summary_json": sj, "updated_at": now}
         ).eq("id", deal_id).execute()
 
-    ins = (
-        sb.table("kurashift_jobs")
-        .insert(
-            {
-                "job_type": "re_deal_inquiry_send",
-                "title": f"第一問合せ(ゲート): {title}",
-                "status": "queued",
-                "payload": payload,
-                "created_by": "property_gate",
-            }
+    from postgrest.exceptions import APIError
+
+    try:
+        ins = (
+            sb.table("kurashift_jobs")
+            .insert(
+                {
+                    "job_type": "re_deal_inquiry_send",
+                    "title": f"第一問合せ(ゲート): {title}",
+                    "status": "queued",
+                    "payload": payload,
+                    "created_by": "property_gate",
+                }
+            )
+            .select("id")
+            .execute()
         )
-        .select("id")
-        .execute()
-    )
+    except APIError as exc:
+        if exc.code == "23505" and '"kurashift_jobs_active_inquiry_deal_uidx"' in (exc.message or ""):
+            return {"ok": True, "skipped": "job_exists"}
+        raise
     job_id = (ins.data or [{}])[0].get("id")
     return {"ok": True, "job_id": job_id, "inquiry_status": "sending"}
+
+
+def trial_summary(sb: Any, trial_id: str) -> dict[str, Any]:
+    """ふるい試しの見直し材料（読むだけ）。
+
+    - queued: payload.trial_id が一致する送信ジョブ数（状態別は by_status）
+    - sent: そのうち送信済み（succeeded）の物件数
+    - replied / reply_rate: 送信済みの物件のうち返事が来た数と率
+      （inquiry_status=has_reply か summary_json.agent_reply あり）
+    - regret: 「送らなければよかった」の印（property_gate.trial_regret=true）の数。
+      印は人が `--trial-regret` で付ける（自動では付けない）。
+    """
+    if not trial_id:
+        return {"trial_id": "", "error": "trial_id_missing"}
+    resp = (
+        sb.table("kurashift_jobs")
+        .select("id, status, payload, created_at")
+        .eq("job_type", "re_deal_inquiry_send")
+        .order("created_at", desc=True)
+        .limit(2000)
+        .execute()
+    )
+    jobs = [
+        j for j in (resp.data or [])
+        if isinstance(j.get("payload"), dict) and j["payload"].get("trial_id") == trial_id
+    ]
+    by_status: dict[str, int] = {}
+    for j in jobs:
+        k = str(j.get("status") or "?")
+        by_status[k] = by_status.get(k, 0) + 1
+    sent_ids = list(dict.fromkeys(
+        str(j["payload"].get("deal_id"))
+        for j in jobs
+        if j["payload"].get("deal_id") and j.get("status") == "succeeded"
+    ))
+    deals = fetch_deals_by_ids(sb, sent_ids) if sent_ids else {}
+    replied = 0
+    regret_ids: list[str] = []
+    for did in sent_ids:
+        d = deals.get(did)
+        if not d:
+            continue
+        sj = sj_of(d)
+        if inquiry_status(d) == "has_reply" or sj.get("agent_reply"):
+            replied += 1
+        gate = sj.get("property_gate") if isinstance(sj.get("property_gate"), dict) else {}
+        if gate.get("trial_regret") is True:
+            regret_ids.append(did)
+    sent = len(sent_ids)
+    return {
+        "trial_id": trial_id,
+        "queued": len(jobs),
+        "by_status": by_status,
+        "sent": sent,
+        "replied": replied,
+        "reply_rate": round(replied / sent, 3) if sent else None,
+        "regret": len(regret_ids),
+        "regret_deal_ids": regret_ids,
+    }
+
+
+def mark_trial_regret(
+    sb: Any,
+    deal_id: str,
+    *,
+    reason: str,
+    by: str,
+    undo: bool = False,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """「送らなければよかった」の印を1件付ける（undo=True で外す）。見直し用で送信には関わらない。
+
+    印は summary_json.property_gate に trial_regret / trial_regret_reason / _by / _at。
+    試しの自動送信分（property_gate.trial_id あり）にだけ付ける。理由は本人の言葉をそのまま。
+    """
+    deal_id = str(deal_id or "").strip()
+    if not deal_id:
+        return {"ok": False, "error": "deal_id_missing"}
+    if not undo and not str(reason or "").strip():
+        return {"ok": False, "error": "reason_missing"}
+    resp = sb.table("kurashift_re_deals").select("*").eq("id", deal_id).limit(1).execute()
+    rows = resp.data or []
+    if not rows:
+        return {"ok": False, "error": "deal_not_found", "deal_id": deal_id}
+    deal = rows[0]
+    sj = sj_of(deal)
+    gate = dict(sj.get("property_gate") if isinstance(sj.get("property_gate"), dict) else {})
+    if not gate.get("trial_id"):
+        return {"ok": False, "error": "not_trial_auto_send", "deal_id": deal_id}
+    if undo:
+        for k in ("trial_regret", "trial_regret_reason", "trial_regret_by", "trial_regret_at"):
+            gate.pop(k, None)
+    else:
+        gate.update(
+            {
+                "trial_regret": True,
+                "trial_regret_reason": str(reason).strip()[:500],
+                "trial_regret_by": str(by or "").strip()[:60],
+                "trial_regret_at": now_iso(),
+            }
+        )
+    sj["property_gate"] = gate
+    out = {
+        "ok": True,
+        "deal_id": deal_id,
+        "trial_id": gate.get("trial_id"),
+        "trial_regret": bool(gate.get("trial_regret")),
+    }
+    if dry_run:
+        return {**out, "dry_run": True}
+    # summary_json だけ直す（inquiry_status・status など送信の状態には触れない）
+    sb.table("kurashift_re_deals").update(
+        {"summary_json": sj, "updated_at": now_iso()}
+    ).eq("id", deal_id).execute()
+    return out
 
 
 def mark_skip_no(sb: Any, deal: dict[str, Any], *, source: str) -> dict[str, Any]:

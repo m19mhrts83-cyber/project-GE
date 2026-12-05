@@ -81,8 +81,8 @@ export default function ZaimClient() {
                 onChange={(e) => setNote((n) => ({ ...n, [f.id]: e.target.value }))}
               />
               <div className="btn-row">
-                <button className="primary" onClick={() => void judge(f, "good")}>正しい</button>
-                <button onClick={() => void judge(f, "wrong")}>違う</button>
+                <button className="d-take" onClick={() => void judge(f, "good")}>正しい</button>
+                <button className="d-wrong" onClick={() => void judge(f, "wrong")}>違う</button>
               </div>
             </>
           )}

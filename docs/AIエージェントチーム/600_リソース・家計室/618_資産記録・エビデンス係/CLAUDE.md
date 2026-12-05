@@ -7,6 +7,14 @@
 FlowForge（保存確認済み）: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_fQRxeChymx2NZAzi70ppxMtb
 社員具体化の入口: [エージェント指示_618具体化.md](./エージェント指示_618具体化.md)。生成原文は別保存。
 
+## AIオートメーション（作業フロー）
+
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/618](https://jarvis-dashboard-amber.vercel.app/agent-team/618)。flow.json はまだ（[`flow.md`](./flow.md) の図が今の正）
+- FlowForge は移行期間の参考・読むだけ: [flow_fQRxeChymx2NZAzi70ppxMtb](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_fQRxeChymx2NZAzi70ppxMtb)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 ## 1. 目的と方針（2026-11-14更新）
 
 数値の週次履歴をSupabaseに残し、必要な時に最新の資産証拠画像を確認できるようにする。松野さん指示により、毎回の画像保管・月別アーカイブ・12か月分の画像保管を必須にしない。以前の月次撮影方針はこの方針で置き換える。

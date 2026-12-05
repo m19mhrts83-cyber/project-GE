@@ -86,7 +86,7 @@ def _area_line(template: dict[str, Any], list_region: str) -> str:
     if not isinstance(lines, dict):
         lines = {}
     region = (list_region or "").strip() or "default"
-    return str(lines.get(region) or lines.get("default") or "愛知・岐阜・静岡")
+    return str(lines.get(region) or lines.get("default") or "愛知・岐阜・三重")
 
 
 def render_template(

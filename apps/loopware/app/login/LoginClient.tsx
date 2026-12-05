@@ -40,7 +40,7 @@ export default function LoginClient() {
   return (
     <div className="glass" style={{ padding: 20 }}>
       <div className="eyebrow acc">LOOPWARE</div>
-      <p style={{ margin: "8px 0 4px", fontSize: 16, fontWeight: 700 }}>この端末で使い始める</p>
+      <p style={{ margin: "8px 0 4px", fontSize: "var(--fs-base)", fontWeight: 700 }}>この端末で使い始める</p>
       {setup ? (
         <p className="meta">
           判断デスクには件名や相手の名前が出るため、鍵を決めてから開きます。Vercel の

@@ -1,5 +1,6 @@
 "use client";
 
+import { decideClass } from "@/lib/decideTone";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -366,7 +367,7 @@ export default function AllClient() {
             )}
             <div className="all-acts">
               {it.options.map((o) => (
-                <button key={o.act} className={`${v === o.act ? "primary" : ""} ${it.suggest === o.act ? "sug" : ""}`} onClick={() => choose(it, o.act)}>
+                <button key={o.act} className={`${decideClass(o.act)} ${v === o.act ? "primary" : ""} ${it.suggest === o.act ? "sug" : ""}`} onClick={() => choose(it, o.act)}>
                   {o.label}
                   {it.suggest === o.act ? " ★" : ""}
                 </button>

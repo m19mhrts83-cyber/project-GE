@@ -1,0 +1,76 @@
+{
+ "generated_by": "scripts/agent_decisions_sync.py",
+ "read_at": "2026-12-06T07:10:28+09:00",
+ "status": "ok",
+ "reason": "",
+ "rule": "採用済み＝rule_accept で取り消し（rule_revert）の無い物。rule_once・未判断・提案・見送りは入れない",
+ "by_agent": {
+  "000": [
+   {
+    "decision_id": 1100,
+    "decided_at": "2026-12-02",
+    "surface": "slack_feedback"
+   }
+  ],
+  "116": [
+   {
+    "decision_id": 41,
+    "decided_at": "2026-11-09",
+    "surface": "rule_review"
+   },
+   {
+    "decision_id": 814,
+    "decided_at": "2026-11-25",
+    "surface": "rule_review"
+   },
+   {
+    "decision_id": 815,
+    "decided_at": "2026-11-25",
+    "surface": "rule_review"
+   },
+   {
+    "decision_id": 1183,
+    "decided_at": "2026-12-05",
+    "surface": "rule_review"
+   }
+  ],
+  "211": [
+   {
+    "decision_id": 813,
+    "decided_at": "2026-11-25",
+    "surface": "rule_review"
+   }
+  ],
+  "814": [
+   {
+    "decision_id": 106,
+    "decided_at": "2026-11-13",
+    "surface": "uiux_rule"
+   },
+   {
+    "decision_id": 107,
+    "decided_at": "2026-11-13",
+    "surface": "uiux_rule"
+   },
+   {
+    "decision_id": 109,
+    "decided_at": "2026-11-13",
+    "surface": "uiux_rule"
+   }
+  ],
+  "番頭": [
+   {
+    "decision_id": 1079,
+    "decided_at": "2026-12-01",
+    "surface": "slack_feedback"
+   }
+  ],
+  "番頭・ホーク": [
+   {
+    "decision_id": 1080,
+    "decided_at": "2026-12-01",
+    "surface": "slack_feedback"
+   }
+  ]
+ }
+}

@@ -358,6 +358,11 @@ def main(argv: list[str] | None = None) -> int:
         help="push 後、pending を Slack #consult に草案＋操作ボタン投稿",
     )
     ap.add_argument("--slack-limit", type=int, default=5)
+    ap.add_argument(
+        "--no-thread-folder",
+        action="store_true",
+        help="push 後の「やり取りフォルダ」同期（jarvis_vendor_thread_folder.py）をしない",
+    )
     args = ap.parse_args(argv)
 
     print("使用アカウント: estate / Gmail API（業者返信 triage）")
@@ -388,6 +393,21 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     n = push_rows(rows)
     print(f"# pushed={n}")
+    if not args.no_thread_folder:
+        # 2026-12-04: 松野さんの返信が しきい値（既定3）回 になった業者は OneDrive にやり取りフォルダ。
+        # Slack 投稿より先に回し、カードに「返信 N 回・フォルダ」を出せるようにする。失敗しても本線は止めない。
+        try:
+            import jarvis_vendor_thread_folder as vtf
+
+            st = vtf.run(
+                dry_run=False,
+                threshold=vtf.min_replies_setting(),
+                days=90,
+                rows=rows,
+            )
+            print(f"# thread folder: {st}")
+        except Exception as e:
+            print(f"# thread folder soft-fail: {e}", file=sys.stderr)
     if args.slack:
         import subprocess
 

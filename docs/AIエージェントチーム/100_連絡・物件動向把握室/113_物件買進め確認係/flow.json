@@ -1,0 +1,334 @@
+{
+  "schema_version": 1,
+  "agent_id": "113",
+  "flow_id": "113-from-flowforge",
+  "title": "KURASHIFT進捗見回り・停滞案件抽出ワークフロー（FlowForge から移した下書き）",
+  "version": "2026-12-06 FlowForge からの機械変換（下書き）",
+  "reference_date": "2026-12-06",
+  "purpose": "KURASHIFTの物件進捗を定期的に見回り、更新停滞や確認が必要な案件を自動判定して要約レポートを作成・報告します。",
+  "state": "draft",
+  "confirmed_by": "",
+  "confirmed_at": "",
+  "source": {
+    "kind": "flowforge",
+    "flow_id": "flow_RM18Xwo_pNXzMLpYwB9mU-pM",
+    "share_id": "ldfexQlYPR_rboUN",
+    "flow_updated_at": "2026-10-09T22:14:03.805Z",
+    "fetched_at": "2026-12-06T07:08:37+09:00",
+    "converter": "scripts/agent_flow_from_flowforge.py",
+    "note": "FlowForge は読むだけの保管（2026-12-06 松野さん決定）。直すのはこの flow.json（会話→PR）"
+  },
+  "runtime_ai_nodes": null,
+  "legend": {
+    "actor": [
+      "人",
+      "AI",
+      "プログラム",
+      "外部サービス",
+      "未確認"
+    ],
+    "implementation": [
+      "実装済",
+      "一部",
+      "手動",
+      "未実装(提案)",
+      "未確認"
+    ],
+    "edge_kind": [
+      "normal",
+      "branch",
+      "retry",
+      "next_run"
+    ]
+  },
+  "lanes": [
+    {
+      "id": "main",
+      "title": "起動・入口・報告（サブフローの外）"
+    },
+    {
+      "id": "sub_collect",
+      "title": "KURASHIFT進捗データ取得"
+    },
+    {
+      "id": "sub_analyze",
+      "title": "停滞判定と要約レポート生成"
+    },
+    {
+      "id": "sub_record",
+      "title": "見回りログの記録と台帳更新"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "n01",
+      "source_id": "113-FF-start",
+      "number": 1,
+      "lane": "main",
+      "title": "毎日10:00に定期実行で起動",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "start",
+      "executor": "Claude Code / Codex のスケジューラー",
+      "trigger": "schedule",
+      "input": "未記入",
+      "process": "毎日10:00に自動トリガー\n前日までのKURASHIFT更新データを対象に設定\n定期巡回バッチとして起動",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n02",
+      "source_id": "113-FF-node_fetch01",
+      "number": 2,
+      "lane": "sub_collect",
+      "title": "案件進捗一覧のエクスポート",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "tool/browser",
+      "executor": "Playwright",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "KURASHIFT管理画面へログイン\n進行中の物件一覧および進捗タイムラインを取得\n最終更新日時と担当者情報を抽出\n（FlowForge の補足: KURASHIFT管理画面スクレイピング）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_fetch01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n03",
+      "source_id": "113-FF-node_parse01",
+      "number": 3,
+      "lane": "sub_collect",
+      "title": "進捗データの構造化整理",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "claude/think",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "取得した案件情報を案件ID単位に構造化\nフェーズごとの滞留日数と更新履歴を算出\n次ステップの判定用リストへ成形",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_parse01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n04",
+      "source_id": "113-FF-node_judge01",
+      "number": 4,
+      "lane": "sub_analyze",
+      "title": "停滞案件・確認候補の抽出",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "claude/think",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "一定日数以上更新がない案件を停滞フラグとして抽出\n次回アクション予定日の超過案件を特定\n確認が必要な案件の優先度（高・中・低）を判定",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_judge01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n05",
+      "source_id": "113-FF-node_summ01",
+      "number": 5,
+      "lane": "sub_analyze",
+      "title": "進捗要約とアクション案の生成",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "claude/think",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "停滞案件一覧と現在フェーズのサマリを作成\n停滞理由の推測と担当者への確認事項を箇条書き化\n報告用フォーマットに整形",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_summ01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n06",
+      "source_id": "113-FF-node_review01",
+      "number": 6,
+      "lane": "main",
+      "title": "停滞案件リストと要約の確認",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "human/human",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "AIが抽出した停滞案件と要約内容を目視確認\n除外すべき案件や追加確認事項の要否をチェック\n報告先や個別連絡の優先度を判断",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_review01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n07",
+      "source_id": "113-FF-node_save01",
+      "number": 7,
+      "lane": "sub_record",
+      "title": "見回り履歴の保存",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "tool/mcp",
+      "executor": "Notion",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "見回り実施日時・停滞案件数を管理DBに追記\n要確認案件のフラグと担当者名を記録\n過去の滞留傾向比較用データを更新\n（FlowForge の補足: 社内管理DBへの保存）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_save01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n08",
+      "source_id": "113-FF-end",
+      "number": 8,
+      "lane": "main",
+      "title": "見回り結果・停滞案件一覧を報告",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "end",
+      "executor": "Slack",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "本日の巡回結果（総案件数・停滞案件数）を報告\n要確認候補の進捗要約と推奨アクションを通知\n取得失敗やエラー発生時はアラートを送信",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    }
+  ],
+  "edges": [
+    {
+      "from": "n01",
+      "to": "n02",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n02",
+      "to": "n03",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n03",
+      "to": "n04",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n04",
+      "to": "n05",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n05",
+      "to": "n06",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n06",
+      "to": "n07",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n07",
+      "to": "n08",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    }
+  ],
+  "decided": [],
+  "unconfirmed": [
+    {
+      "id": "FF1",
+      "item": "主体は文書（flow.md・CLAUDE.md）と scripts に根拠がある工程だけ埋めた（人 0・プログラム 0・AI 0・外部サービス 0・未確認 8）。根拠は各工程の evidence。照合は文字の似かたによる機械の当て込みなので、人が確かめるまで下書き"
+    },
+    {
+      "id": "FF2",
+      "item": "入力・出力・成功／一部／失敗・判断・実装状態は FlowForge に欄が無く未記入。実物を見て埋め、根拠を evidence に書く"
+    },
+    {
+      "id": "FF3",
+      "item": "接続の種類は全部 normal で入れた。分かれ道・今回のやり直し・次回の基準は人と確かめて付ける"
+    },
+    {
+      "id": "FF4",
+      "item": "接続の条件は FlowForge に無く空。説明文に書かれた分岐（例: OK／NG）は図に反映していない"
+    }
+  ]
+}

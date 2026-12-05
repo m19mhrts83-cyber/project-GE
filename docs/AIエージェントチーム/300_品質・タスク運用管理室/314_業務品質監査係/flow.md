@@ -1,5 +1,11 @@
 # フロー — 業務品質監査係（314）
 
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/314](https://jarvis-dashboard-amber.vercel.app/agent-team/314)と、このフォルダの [`flow.json`](./flow.json)
+- FlowForge は移行期間の参考・読むだけ: [flow_33PanU2Pe9a6Wm2upTvxTQ_4](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_33PanU2Pe9a6Wm2upTvxTQ_4)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 文字1行: **土曜 9:00 機械チェック（AI なし）→ 9:30 Miss Lemon が今週の変更をレビュー → 修正 PR → 人がマージ**
 
 ```mermaid

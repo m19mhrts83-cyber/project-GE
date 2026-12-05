@@ -1,0 +1,8 @@
+# このリポの運用値（Git に入れる・CI と Mac で同じ）。社員ビルダーの profile の仕組みの一段（2026-12-06）。
+# 読む順: profile.example.yaml（見本・空欄）→ このファイル（このリポの運用値）→ profile.yaml（その PC だけ・Git に入れない）。
+# 公開してよい値だけ書く（秘密・個人のメールアドレス・Drive の置き場は書かない）。
+# 他の人がこの仕組みを使う時は、このファイルを自分の値に差し替えるか消す（消せば見本の空欄に戻る）。
+
+dashboard:
+  # 社員の画面 /agent-team/<社員番号> の頭。社員フォルダの flow.md・CLAUDE.md・README.md・00_ シグナルのリンクに使う
+  base_url: https://jarvis-dashboard-amber.vercel.app

@@ -5,7 +5,13 @@ ID: **114**。Grok S1 調査後の **進行ゲート（3レーン振分）**。
 
 ## AIオートメーション（作業フロー）
 
-- **FlowForge（開く）**: [flow_O1OMOoN2vkVf9SKLD9T_mvBy](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_O1OMOoN2vkVf9SKLD9T_mvBy)
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/114](https://jarvis-dashboard-amber.vercel.app/agent-team/114)と、このフォルダの [`flow.json`](./flow.json)（図は [`flow.md`](./flow.md)）
+- FlowForge は移行期間の参考・読むだけ: [flow_O1OMOoN2vkVf9SKLD9T_mvBy](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_O1OMOoN2vkVf9SKLD9T_mvBy)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
+- **FlowForge（移行期間の参考・読むだけ）**: [flow_O1OMOoN2vkVf9SKLD9T_mvBy](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_O1OMOoN2vkVf9SKLD9T_mvBy)
 - **実行本線**: Mac CLI／launchd（Cursor 不要）— [`flow.md`](./flow.md)
 - 正本: [`23_物件進行ゲート_Grok調査_20261012.md`](../../23_物件進行ゲート_Grok調査_20261012.md)
 - 上限時: [`24_Jarvis上限時_物件進行ゲート_次善策_20261012.md`](../../24_Jarvis上限時_物件進行ゲート_次善策_20261012.md)
@@ -17,9 +23,12 @@ ID: **114**。Grok S1 調査後の **進行ゲート（3レーン振分）**。
   - deals／`[Grok調査]` 要約からレーン **A / B / C** を振る
   - B → Slack `#consult` カード（位置づけ明記・要点箇条書き・詳細HTML表・Yes/No URL。コードブロック表は使わない）
   - C → `#report` ダイジェスト（1日まとめて可）
-  - A → `#report` 1行＋511／Tier へ渡す合図
+  - A → `#report` 1行。自動送信の条件がそろえば 511 の送信キューへ（GHA Tier3 定時の候補もここを通る）
+  - `source=orca`（117 の代行分）は必ず B（511 の送信前で止める）
   - handoff 誤ラベルを `awaiting_first_inquiry` へ heal
 - やらないこと: Web 再調査・対外送信・了承なしの close
+- **ふるい線（2026-12-05 松野さん決定・2週間の試し）**: 全部に合う→A（511 キュー・`#report` 1行）、1つ外れ→B（`#consult`）、2つ以上→C。1棟もの・土地値など不明・試し期間外→B。値は `config/kurashift_re_inquiry_auto.yaml` の `inquiry_sieve` 1か所、表は [`flow.md`](./flow.md)。自動分は日3・週10、印は `trial_id`。**試しは 2026-12-06〜12-19**。見直しは `--trial-regret <deal_id> --reason …` で印を付け、`--trial-summary` で数える
+- 送信経路は 114→511 の1本（2026-12-05）。1日上限は 511 側で全経路まとめて数える。全停止は `config/kurashift_re_inquiry_auto.yaml` の `inquiry_send_stop: true`（または `JARVIS_INQUIRY_SEND_STOP=1`）。経路一覧は [`flow.md`](./flow.md)
 
 ## 2. 動き出す合図
 
@@ -82,3 +91,5 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-10-13 | Bカードに **土地値の評価**／**利回りの評価** を独立節として詳述（基準・クリア/惜しい/未達）。先頭に判断軸1行。詳細HTMLも同軸カード |
 | 2026-10-17 | 共通フォルダ規格パイロット: TASK.md / config / input / output / tests / scripts |
 | 2026-10-30 | Slackの物件判断からTodoist判断チケットが抜ける穴を確認。`slack-fb-daily` が当日 `#consult` の要ボス／Jarvis依頼を重複確認し、判断用Todoistへ落とす取りこぼし保険を追加 |
+| 2026-12-05 | 送信経路を 114→511 の1本に（Tier3 定時の直接送信を廃止・114 振分へ）。上限は 511 側で集計。source=orca は必ず B。全停止 `inquiry_send_stop` 追加 |
+| 2026-12-05 | 送信経路を 114→511 の1本に（#835）。ふるい線と2週間の試し（自動分 日3・週10・trial_id）を追加 |

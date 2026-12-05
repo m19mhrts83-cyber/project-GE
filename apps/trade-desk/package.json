@@ -14,7 +14,7 @@
     "pretest:household": "node scripts/gen-private-data.mjs",
     "test:household": "npx --yes tsx lib/householdBsCompose.selftest.ts && npx --yes tsx lib/householdReFlow.selftest.ts && npx --yes tsx lib/householdReFiled.selftest.ts",
     "pretest:re": "node scripts/gen-private-data.mjs",
-    "test:re": "npx --yes tsx lib/rePropertyMaster.selftest.ts && npx --yes tsx lib/reDealsListUi.selftest.ts && npx --yes tsx lib/notionPropertyKeys.selftest.ts && npx --yes tsx lib/reDealStages.selftest.ts && npx --yes tsx lib/reViewingGate.selftest.ts",
+    "test:re": "npx --yes tsx lib/rePropertyMaster.selftest.ts && npx --yes tsx lib/reDealsListUi.selftest.ts && npx --yes tsx lib/notionPropertyKeys.selftest.ts && npx --yes tsx lib/reDealStages.selftest.ts && npx --yes tsx lib/reViewingGate.selftest.ts && npx --yes tsx lib/reLoanConsults.selftest.ts",
     "pretest": "node scripts/gen-private-data.mjs",
     "test": "npm run test:mq && npm run test:re && npm run test:household && npm run test:decisions && npm run test:assets",
     "pretest:decisions": "node scripts/gen-private-data.mjs",
