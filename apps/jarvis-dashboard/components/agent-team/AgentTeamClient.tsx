@@ -20,8 +20,98 @@ import {
   type GrokOrcaRelations,
   type GrokPayload,
   type OpsMeta,
+  type OrcaBotsPayload,
   type PermissionsMeta,
+  STALE_DAYS,
 } from "@/lib/agentTeam";
+
+const ORCA_KIND_LABEL: Record<string, string> = {
+  team_lead: "特命",
+  captain: "隊長",
+  specialist: "スペシャリスト",
+};
+
+/** 隊長・スペシャリスト（Orca のボット）。名前・番号・持ち場・担当する室 */
+function OrcaBotsSection({
+  orcaBots,
+  departments,
+}: {
+  orcaBots?: OrcaBotsPayload | null;
+  departments: AgentTeamDept[];
+}) {
+  const bots = orcaBots?.bots || [];
+  if (!bots.length) return null;
+  const pending = departments.filter((d) =>
+    (orcaBots?.rooms_without_lead || []).includes(d.id)
+  );
+  return (
+    <section className="home-section at-orca-bots" aria-label="隊長・スペシャリスト">
+      <div className="home-section-head">
+        <h2 style={{ fontSize: "1.08rem", margin: 0 }}>
+          隊長・スペシャリスト（Orca）
+        </h2>
+        <span className="meta">
+          {bots.length}人
+          {orcaBots?.exported_at ? ` · 一覧の書き出し: ${orcaBots.exported_at.slice(0, 10)}` : ""}
+        </span>
+      </div>
+      <ul className="at-orca-list">
+        {bots.map((b) => (
+          <li key={b.code} className={`at-orca-card at-orca-${b.kind}`}>
+            <span className="at-genre-leader-label">
+              {b.code} · {ORCA_KIND_LABEL[b.kind] || b.kind}
+              {b.paused ? "（休止中）" : ""}
+            </span>
+            <strong>{b.nickname || b.name}</strong>
+            <span className="meta">持ち場: {b.area || "—"}</span>
+            <span className="meta">
+              {b.kind === "captain" && b.room
+                ? `担当する室: ${b.room} ${b.room_name}`
+                : b.kind === "team_lead"
+                  ? "担当: 室をまたぐ件・隊長たちの上"
+                  : "担当: 室をまたぐ専任"}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {pending.length ? (
+        <p className="meta">
+          隊長これから:{" "}
+          {pending.map((d) => `${d.id} ${d.name}`).join(" · ")}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** 最終更新日。STALE_DAYS 日以上あいたら注意の色 */
+function FreshnessBadge({
+  updated,
+  checkedAt,
+  days,
+}: {
+  updated: string;
+  checkedAt?: string;
+  /** 最終更新日と最終確認日の新しい方からの日数 */
+  days: number | null;
+}) {
+  const stale = days !== null && days >= STALE_DAYS;
+  return (
+    <span
+      className={`at-fresh ${stale ? "is-stale" : "is-ok"}`}
+      title={
+        stale
+          ? `${STALE_DAYS}日以上、社員・隊長の変化が反映されていません。週の見直しで registry とボット一覧を確認してください`
+          : "registry・ボット一覧から再生成した日（中身が変わった日）"
+      }
+    >
+      最終更新日: {updated ? updated.slice(0, 10) : "—"}
+      {checkedAt ? ` · 最終確認: ${checkedAt.slice(0, 10)}` : ""}
+      {days !== null ? `（${days === 0 ? "今日" : `${days}日前`}）` : ""}
+      {stale ? " ⚠ 古い可能性" : ""}
+    </span>
+  );
+}
 
 /** 詳細パンくず `/agent-team#genre-{id}` — Next.js はハッシュ着地が弱いので再試行してスクロール */
 function genreHashDomId(): string | null {
@@ -173,8 +263,13 @@ type Props = {
   genres: AgentTeamGenre[];
   genreNote?: string;
   teamLead?: { id: string; name: string; role?: string; does?: string };
+  orcaBots?: OrcaBotsPayload | null;
   counts: Record<string, number>;
   updated: string;
+  /** 週次 GHA が registry と突き合わせた日時（agentTeamSyncState.json） */
+  checkedAt?: string;
+  /** サーバーで数えた「最終更新・最終確認の新しい方」からの日数（表示ずれを避けるため） */
+  updatedDays?: number | null;
   flowforgeNote: string;
   builderUrl: string;
   builderTitle: string;
@@ -196,8 +291,11 @@ export default function AgentTeamClient({
   genres,
   genreNote,
   teamLead,
+  orcaBots,
   counts,
   updated,
+  checkedAt,
+  updatedDays = null,
   flowforgeNote,
   builderUrl,
   builderTitle,
@@ -382,7 +480,7 @@ export default function AgentTeamClient({
         チャンネルで行います。
       </p>
       <p className="meta" style={{ marginBottom: 12 }}>
-        最終同期: {updated}
+        <FreshnessBadge updated={updated} checkedAt={checkedAt} days={updatedDays} />
         {" · "}
         <a href={builderUrl} target="_blank" rel="noopener noreferrer">
           ビルダー参考: {builderTitle || "物件と連絡の見守り隊"} ↗
@@ -471,6 +569,7 @@ export default function AgentTeamClient({
               </div>
             </div>
           ) : null}
+          <OrcaBotsSection orcaBots={orcaBots} departments={departments} />
           <div className="at-filters" style={{ marginBottom: 14 }}>
             <label>
               ジャンル{" "}
@@ -577,7 +676,7 @@ export default function AgentTeamClient({
                             <Link href={`/agent-team/${a.id}`}>
                               <span
                                 className={statusClass(a.status)}
-                                title={a.status}
+                                title={a.status_detail || a.status}
                               >
                                 {a.status_icon}
                               </span>
@@ -659,9 +758,11 @@ export default function AgentTeamClient({
 
           <p className="at-hint">{flowforgeNote}</p>
 
+          <OrcaBotsSection orcaBots={orcaBots} departments={departments} />
+
           <section className="home-section">
             <div className="home-section-head">
-              <h2 style={{ fontSize: "1.08rem", margin: 0 }}>組織図（8室）</h2>
+              <h2 style={{ fontSize: "1.08rem", margin: 0 }}>組織図（{departments.length}室）</h2>
             </div>
             <div className="at-org">
               {departments.map((d) => {
@@ -688,7 +789,7 @@ export default function AgentTeamClient({
                           <Link href={`/agent-team/${a.id}`}>
                             <span
                               className={statusClass(a.status)}
-                              title={a.status}
+                              title={a.status_detail || a.status}
                             >
                               {a.status_icon}
                             </span>

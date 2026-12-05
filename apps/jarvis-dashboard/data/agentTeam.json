@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-05T14:10:24+09:00",
+  "updated": "2026-12-05T20:15:23+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -16,11 +16,7 @@
     "設計中": 13,
     "運用確認": 10,
     "運用": 0,
-    "停止": 0,
-    "停止（318へ統合 2026-12-05）": 1,
-    "停止（凍結・600室へ移管 2026-11-28）": 1,
-    "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）": 5,
-    "廃止（611へ統合）": 1
+    "停止": 8
   },
   "genres": [
     {
@@ -285,6 +281,108 @@
     "role": "特命・隊長たちの上",
     "does": "室をまたぐ件・原因が深い件・指示の割り振り・どの室にも属さない定時の仕事。エージェントの道具の使いこなしとプログラムの組み方を深く検討する"
   },
+  "orca_bots": {
+    "exported_at": "2026-12-05T20:15:23+09:00",
+    "source": "config/orca_bots.json（Mac で orca bot list を書き出し）",
+    "bots": [
+      {
+        "code": "000",
+        "name": "★000特命_シャア大佐",
+        "nickname": "シャア大佐",
+        "area": "特命",
+        "kind": "team_lead",
+        "room": "",
+        "room_name": "",
+        "paused": false
+      },
+      {
+        "code": "001",
+        "name": "001DX・AI教育_ジョナサン",
+        "nickname": "ジョナサン",
+        "area": "DX・AI教育",
+        "kind": "specialist",
+        "room": "",
+        "room_name": "",
+        "paused": false
+      },
+      {
+        "code": "002",
+        "name": "002神大家AI推進_ジョセフ",
+        "nickname": "ジョセフ",
+        "area": "神大家AI推進",
+        "kind": "specialist",
+        "room": "",
+        "room_name": "",
+        "paused": false
+      },
+      {
+        "code": "003",
+        "name": "003物件コンセプト・デザイン_ディオ",
+        "nickname": "ディオ",
+        "area": "物件コンセプト・デザイン",
+        "kind": "specialist",
+        "room": "",
+        "room_name": "",
+        "paused": false
+      },
+      {
+        "code": "004",
+        "name": "004大家業・買い進め_ワムウ",
+        "nickname": "ワムウ",
+        "area": "大家業・買い進め",
+        "kind": "specialist",
+        "room": "",
+        "room_name": "",
+        "paused": false
+      },
+      {
+        "code": "100",
+        "name": "100連絡・物件動向_こんぶ隊長",
+        "nickname": "こんぶ隊長",
+        "area": "連絡・物件動向",
+        "kind": "captain",
+        "room": "100",
+        "room_name": "連絡・物件動向把握室",
+        "paused": false
+      },
+      {
+        "code": "300",
+        "name": "300品質・タスク_ラス隊長",
+        "nickname": "ラス隊長",
+        "area": "品質・タスク",
+        "kind": "captain",
+        "room": "300",
+        "room_name": "品質・タスク運用管理室",
+        "paused": false
+      },
+      {
+        "code": "500",
+        "name": "500不動産パイプライン_ペド隊長",
+        "nickname": "ペド隊長",
+        "area": "不動産パイプライン",
+        "kind": "captain",
+        "room": "500",
+        "room_name": "不動産パイプライン実行室",
+        "paused": false
+      },
+      {
+        "code": "600",
+        "name": "600リソース・家計_ラコ隊長",
+        "nickname": "ラコ隊長",
+        "area": "リソース・家計",
+        "kind": "captain",
+        "room": "600",
+        "room_name": "リソース・家計室",
+        "paused": false
+      }
+    ],
+    "rooms_without_lead": [
+      "200",
+      "400",
+      "700",
+      "800"
+    ]
+  },
   "departments": [
     {
       "id": "100",
@@ -295,7 +393,9 @@
       "lead": {
         "name": "こんぶ隊長",
         "kind": "orca_bot",
-        "status": ""
+        "status": "",
+        "bot_name": "100連絡・物件動向_こんぶ隊長",
+        "area": "連絡・物件動向"
       }
     },
     {
@@ -319,7 +419,9 @@
       "lead": {
         "name": "ラス隊長",
         "kind": "orca_bot",
-        "status": "試行"
+        "status": "試行",
+        "bot_name": "300品質・タスク_ラス隊長",
+        "area": "品質・タスク"
       }
     },
     {
@@ -343,7 +445,9 @@
       "lead": {
         "name": "ペド隊長",
         "kind": "orca_bot",
-        "status": ""
+        "status": "",
+        "bot_name": "500不動産パイプライン_ペド隊長",
+        "area": "不動産パイプライン"
       }
     },
     {
@@ -355,7 +459,9 @@
       "lead": {
         "name": "ラコ隊長",
         "kind": "orca_bot",
-        "status": ""
+        "status": "",
+        "bot_name": "600リソース・家計_ラコ隊長",
+        "area": "リソース・家計"
       }
     },
     {
@@ -393,6 +499,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "report",
       "trigger": "時間＋変化",
@@ -610,6 +717,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "時間＋異常",
@@ -807,6 +915,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "report",
       "trigger": "イベント＋時間",
@@ -991,6 +1100,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "consult",
       "trigger": "イベント＋時間",
@@ -1175,6 +1285,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "report",
       "trigger": "イベント",
@@ -1364,6 +1475,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "consult",
       "trigger": "時間＋イベント＋人＋健全性",
@@ -1567,6 +1679,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "report",
       "trigger": "時間＋イベント＋人",
@@ -1576,7 +1689,7 @@
       "tool_notes": "S1（Grok物件調査）が枠切れで止まった日だけ Orca が代行して114の手前へ渡すBCP係。送信しない。動かす仕組みは未実装",
       "note": "設計中（2026-12-05）。flow.md が正。未決5点あり",
       "summary": "Grok の物件調査（S1）が枠切れで止まった日だけ、Orca が代わりに調べて 114 の手前へ渡す（BCP）",
-      "flow_summary": "S1 が枠切れで止まった日だけ、調査待ち5件を公開情報で調べて deals に入れ、114 の振分へ渡す（送信はしない）。",
+      "flow_summary": "S1 が枠切れで止まった日だけ、調査待ち5件を公開情報で調べて deals に入れ、114 の振分へ渡す（送信はしない。114では必ずBで止め、松野さんのYesを待つ）。",
       "builder_tag": "",
       "mixup_kind": "",
       "grok_counterpart": "",
@@ -1618,7 +1731,7 @@
         "site_logins": [],
         "site_logins_summary": "なし",
         "has_site_logins": false,
-        "human_gate": "工程10（Yes/No）。秘密は MD に書かない。公開リポに物件名・取引先名・金額を書かない。",
+        "human_gate": "工程10（Yes/No）。117が調べた物件（`source=orca`）は114で必ずBにし、511の送信前で止める（2026-12-05 松野さん。114側のコードに反映済み 2026-12-05）。秘密は MD に書かない。公開リポに物件名・取引先名・金額を書かない。",
         "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
         "source": "claude+permissions_yaml"
       },
@@ -1633,8 +1746,8 @@
           {
             "id": "schedule",
             "on": false,
-            "detail": "毎日11:30 の停止点検",
-            "raw": "時間: 毎日11:30 の停止点検"
+            "detail": "S1稼働日（月・水・金）11:30 の停止点検",
+            "raw": "時間: S1稼働日（月・水・金）11:30 の停止点検"
           },
           {
             "id": "schedule",
@@ -1741,6 +1854,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "report",
       "trigger": "時間",
@@ -1892,6 +2006,7 @@
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "report",
       "trigger": "イベント",
@@ -2097,6 +2212,7 @@
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "consult",
       "trigger": "イベント",
@@ -2306,8 +2422,9 @@
       "department_name": "品質・タスク運用管理室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "停止（318へ統合 2026-12-05）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（318へ統合 2026-12-05）",
+      "status_icon": "⛔",
       "report": "report",
       "trigger": "時間＋イベント",
       "schedule": "なし（318 の毎朝10:30に統合。週の整理は金曜の朝・閉じ漏れ検知は毎朝）",
@@ -2525,6 +2642,7 @@
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "ops",
       "trigger": "時間",
@@ -2702,6 +2820,7 @@
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "ops",
       "trigger": "時間＋Fail",
@@ -2892,8 +3011,9 @@
       "department_name": "品質・タスク運用管理室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "停止（凍結・600室へ移管 2026-11-28）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（凍結・600室へ移管 2026-11-28）",
+      "status_icon": "⛔",
       "report": "ops",
       "trigger": "時間",
       "schedule": "夜間ずらす",
@@ -3082,6 +3202,7 @@
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "report",
       "trigger": "時間＋イベント",
@@ -3276,6 +3397,7 @@
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "",
       "trigger": "時間",
@@ -3415,6 +3537,7 @@
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "",
       "trigger": "時間＋手動（案・確定は松野さんが流れ図を見て）",
@@ -3562,8 +3685,9 @@
       "department_name": "ミックス・取捨判断室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
+      "status_icon": "⛔",
       "report": "consult",
       "trigger": "時間",
       "schedule": "日次／週次",
@@ -3757,8 +3881,9 @@
       "department_name": "ミックス・取捨判断室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
+      "status_icon": "⛔",
       "report": "consult",
       "trigger": "人依頼＋時間",
       "schedule": "ミックス時",
@@ -3960,8 +4085,9 @@
       "department_name": "ミックス・取捨判断室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
+      "status_icon": "⛔",
       "report": "consult",
       "trigger": "人依頼",
       "schedule": "比較後",
@@ -4155,8 +4281,9 @@
       "department_name": "ミックス・取捨判断室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
+      "status_icon": "⛔",
       "report": "report",
       "trigger": "人依頼",
       "schedule": "採用後",
@@ -4351,8 +4478,9 @@
       "department_name": "ミックス・取捨判断室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）",
+      "status_icon": "⛔",
       "report": "ops",
       "trigger": "時間",
       "schedule": "見回りずらす",
@@ -4548,6 +4676,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "consult",
       "trigger": "イベント",
@@ -4740,6 +4869,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "report",
       "trigger": "イベント",
@@ -4926,6 +5056,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "report",
       "trigger": "時間",
@@ -5112,6 +5243,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "consult",
       "trigger": "人依頼",
@@ -5297,6 +5429,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "時間",
@@ -5483,6 +5616,7 @@
       "genre_id": "property",
       "genre_name": "物件",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "report",
       "trigger": "時間",
@@ -5693,6 +5827,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "時間＋逼迫",
@@ -5881,6 +6016,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "時間",
@@ -6004,6 +6140,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "時間",
@@ -6223,6 +6360,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "report",
       "trigger": "時間",
@@ -6407,6 +6545,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "report",
       "trigger": "時間",
@@ -6614,6 +6753,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "consult",
       "trigger": "時間＋変化",
@@ -6828,6 +6968,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "report",
       "trigger": "人依頼",
@@ -7047,6 +7188,7 @@
       "genre_id": "resource",
       "genre_name": "リソース・家計",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "report",
       "trigger": "時間",
@@ -7170,6 +7312,7 @@
       "genre_id": "coaching",
       "genre_name": "コーチング",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "report",
       "trigger": "時間",
@@ -7293,6 +7436,7 @@
       "genre_id": "coaching",
       "genre_name": "コーチング",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "report",
       "trigger": "時間",
@@ -7416,6 +7560,7 @@
       "genre_id": "coaching",
       "genre_name": "コーチング",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "report",
       "trigger": "時間",
@@ -7539,6 +7684,7 @@
       "genre_id": "coaching",
       "genre_name": "コーチング",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "report",
       "trigger": "人依頼",
@@ -7740,6 +7886,7 @@
       "genre_id": "coaching",
       "genre_name": "コーチング",
       "status": "運用確認",
+      "status_detail": "",
       "status_icon": "🟡",
       "report": "report",
       "trigger": "時間",
@@ -7930,6 +8077,7 @@
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "人依頼",
@@ -8126,6 +8274,7 @@
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "時間",
@@ -8321,8 +8470,9 @@
       "department_name": "俯瞰UI・投影更新室",
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
-      "status": "廃止（611へ統合）",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "廃止（611へ統合）",
+      "status_icon": "⛔",
       "report": "ops",
       "trigger": "枠切れ",
       "schedule": "枠切れ時",
@@ -8506,6 +8656,7 @@
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "ops",
       "trigger": "時間＋失敗",
@@ -8699,6 +8850,7 @@
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
       "status": "設計中",
+      "status_detail": "",
       "status_icon": "🔵",
       "report": "ops",
       "trigger": "時間＋停滞",
@@ -8892,6 +9044,7 @@
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
       "status": "候補",
+      "status_detail": "",
       "status_icon": "⚪",
       "report": "ops",
       "trigger": "814/815後",
@@ -13833,7 +13986,7 @@
             {
               "id": "813",
               "name": "代行指揮枠切替係",
-              "status": "廃止（611へ統合）"
+              "status": "停止"
             },
             {
               "id": "814",
@@ -13898,27 +14051,27 @@
             {
               "id": "411",
               "name": "Grok材料取込係",
-              "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）"
+              "status": "停止"
             },
             {
               "id": "412",
               "name": "両系統比較係",
-              "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）"
+              "status": "停止"
             },
             {
               "id": "413",
               "name": "取捨判断ドラフト係",
-              "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）"
+              "status": "停止"
             },
             {
               "id": "414",
               "name": "フィードバック返送係",
-              "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）"
+              "status": "停止"
             },
             {
               "id": "415",
               "name": "二重起票・競合監視係",
-              "status": "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）"
+              "status": "停止"
             }
           ],
           "leads": [
@@ -13958,7 +14111,7 @@
             {
               "id": "313",
               "name": "Todoistタスク処置係",
-              "status": "停止（318へ統合 2026-12-05）"
+              "status": "停止"
             },
             {
               "id": "314",
@@ -13973,7 +14126,7 @@
             {
               "id": "316",
               "name": "データアナリスト",
-              "status": "停止（凍結・600室へ移管 2026-11-28）"
+              "status": "停止"
             },
             {
               "id": "317",

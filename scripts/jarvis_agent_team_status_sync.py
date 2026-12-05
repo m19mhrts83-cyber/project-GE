@@ -36,6 +36,10 @@ OPS_REG = REPO / "config" / "agent_team_ops.yaml"
 PERM_MD = HUB / "25_実行権限一覧_20261015.md"
 OPS_MD = HUB / "26_合図手順報告一覧_20261015.md"
 DASH_JSON = REPO / "apps" / "jarvis-dashboard" / "data" / "agentTeam.json"
+# Orca ボット（大佐・隊長・スペシャリスト）の書き出し。Mac で jarvis_orca_bots_export.py が更新
+ORCA_BOTS_JSON = REPO / "config" / "orca_bots.json"
+# 週次の確認記録（GHA が毎週土曜に書く）。画面の「最終確認」と古さの判定に使う
+DASH_SYNC_STATE = REPO / "apps" / "jarvis-dashboard" / "data" / "agentTeamSyncState.json"
 GITHUB_BLOB = "https://github.com/m19mhrts83-cyber/project-GE/blob/main"
 # 閲覧共有URLの正本（git追跡）。ローカル上書きは .jarvis_state 側
 FLOWFORGE_SHARE_CONFIG = REPO / "config" / "flowforge_share_urls.json"
@@ -69,6 +73,26 @@ README_PREFIX = {
     "運用": "【運用】",
     "停止": "【停止】",
 }
+
+
+def base_status(raw: str | None) -> str:
+    """registry の status を5段階へ寄せる。
+
+    「停止（318へ統合 2026-12-05）」「廃止（611へ統合）」のように理由付きで書いても
+    件数・マーカー・絞り込みは「停止」として扱う（理由は status_detail に残す）。
+    """
+    t = str(raw or "").strip() or "候補"
+    for st in ("運用確認", "設計中", "運用", "停止", "候補"):
+        if t == st or t.startswith(st + "（") or t.startswith(st + "("):
+            return st
+    if t.startswith("廃止"):
+        return "停止"
+    return t
+
+
+def status_detail(raw: str | None) -> str:
+    t = str(raw or "").strip()
+    return "" if t == base_status(t) else t
 
 
 def load_registry() -> dict:
@@ -147,12 +171,13 @@ def write_dept_board(
     out = dpath / "00_状態ボード.md"
     rows = []
     for aid, a in sorted(agents, key=lambda x: x[0]):
-        st = a.get("status") or "候補"
+        st = base_status(a.get("status"))
         icon = ICON.get(st, "⚪")
         mark = MARKER.get(st, "—（候補はマーカーなし）")
         folder = Path(a["path"]).name
+        label = status_detail(a.get("status")) or st
         rows.append(
-            f"| `{aid}` | {icon} | {st} | [{folder}](./{folder}/) | `{mark}` |"
+            f"| `{aid}` | {icon} | {label} | [{folder}](./{folder}/) | `{mark}` |"
         )
     body = (
         f"# {dept_id} {dept['name']} — 状態ボード\n\n"
@@ -952,7 +977,7 @@ def build_grok_orca(data: dict, grok_reg: dict) -> dict:
             if not a:
                 print(f"  ⚠ 関係表: {d.get('id')} の社員 {aid} が registry に無い", file=sys.stderr)
                 continue
-            members.append({"id": str(aid), "name": a.get("name") or "", "status": a.get("status") or "候補"})
+            members.append({"id": str(aid), "name": a.get("name") or "", "status": base_status(a.get("status"))})
             rooms.append(str(aid)[0] + "00")
         leads: list[str] = []
         for rid in dict.fromkeys(rooms):
@@ -1132,10 +1157,11 @@ def load_flowforge_share_map() -> dict[str, str]:
     """agent_id / flow_id → share URL（閲覧専用・外部ブラウザ向け）.
 
     正本は config/flowforge_share_urls.json（git追跡）。
-    .jarvis_state にあれば上書きマージ（ローカル再取得分）。
+    .jarvis_state は config に無いキーだけ補う（2026-12-05: 古い state が新しい正本を
+    上書きして、Mac と CI で agentTeam.json がずれていたため config 優先に変更）。
     """
     out: dict[str, str] = {}
-    for path in (FLOWFORGE_SHARE_CONFIG, FLOWFORGE_SHARE_STATE):
+    for path in (FLOWFORGE_SHARE_STATE, FLOWFORGE_SHARE_CONFIG):
         if not path.is_file():
             continue
         try:
@@ -1327,7 +1353,52 @@ def build_grok_payload(
     }
 
 
-def write_dashboard_json(data: dict, dry: bool) -> Path:
+def load_orca_bots() -> dict:
+    """config/orca_bots.json（Mac の orca bot list 書き出し）。無ければ空."""
+    if not ORCA_BOTS_JSON.is_file():
+        return {}
+    try:
+        raw = json.loads(ORCA_BOTS_JSON.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def build_orca_bots_payload(orca: dict, depts: dict) -> dict | None:
+    """大佐・隊長・スペシャリストをダッシュ用に並べる（名前・番号・持ち場・担当する室）."""
+    bots = [b for b in (orca.get("bots") or []) if isinstance(b, dict) and b.get("code")]
+    if not bots:
+        return None
+    out = []
+    for b in sorted(bots, key=lambda x: str(x.get("code"))):
+        room = str(b.get("room") or "")
+        room_name = ((depts.get(room) or {}).get("name") or "") if room else ""
+        out.append(
+            {
+                "code": str(b.get("code") or ""),
+                "name": str(b.get("name") or ""),
+                "nickname": str(b.get("nickname") or ""),
+                "area": str(b.get("area") or ""),
+                "kind": str(b.get("kind") or ""),
+                "room": room,
+                "room_name": room_name,
+                "paused": bool(b.get("paused")),
+            }
+        )
+    rooms_with_lead = {b["room"] for b in out if b["kind"] == "captain" and b["room"]}
+    return {
+        "exported_at": str(orca.get("exported_at") or ""),
+        "source": "config/orca_bots.json（Mac で orca bot list を書き出し）",
+        "bots": out,
+        "rooms_without_lead": [
+            str(k) for k in sorted(depts, key=str) if str(k) not in rooms_with_lead
+        ],
+    }
+
+
+def write_dashboard_json(
+    data: dict, dry: bool, *, check: bool = False, dashboard_only: bool = False
+) -> Path | bool:
     """registry → jarvis-dashboard 投影 JSON."""
     depts = data.get("departments") or {}
     agents = data.get("agents") or {}
@@ -1352,6 +1423,13 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
         d["genre_id"] = gid
         d["genre_name"] = genre_name.get(gid, "")
 
+    orca_payload = build_orca_bots_payload(load_orca_bots(), {str(k): v for k, v in depts.items()})
+    captain_by_room = {
+        b["room"]: b
+        for b in ((orca_payload or {}).get("bots") or [])
+        if b["kind"] == "captain" and b["room"] and not b["paused"]
+    }
+
     dept_list = []
     for did, dept in sorted(depts.items(), key=lambda x: str(x[0])):
         sid = str(did)
@@ -1370,6 +1448,17 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
                 "name": str(lead.get("name")),
                 "kind": str(lead.get("kind") or ""),
                 "status": str(lead.get("status") or ""),
+            }
+        # Orca に隊長ボットがいれば、その名前を正とする（registry が「これから」のままでも出る）
+        bot = captain_by_room.get(sid)
+        if bot:
+            prev = entry.get("lead") or {}
+            entry["lead"] = {
+                "name": bot["nickname"] or bot["name"],
+                "kind": "orca_bot",
+                "status": str(prev.get("status") or "") if prev.get("kind") == "orca_bot" else "",
+                "bot_name": bot["name"],
+                "area": bot["area"],
             }
         dept_list.append(entry)
 
@@ -1390,7 +1479,7 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
     }
     agent_list = []
     for aid, a in sorted(agents.items(), key=lambda x: str(x[0])):
-        st = a.get("status") or "候補"
+        st = base_status(a.get("status"))
         counts[st] = counts.get(st, 0) + 1
         folder = HUB / (a.get("path") or "")
         role = _extract_readme_role(folder / "README.md")
@@ -1437,6 +1526,7 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
                 "genre_id": gid,
                 "genre_name": genre_name.get(gid, ""),
                 "status": st,
+                "status_detail": status_detail(a.get("status")),
                 "status_icon": ICON.get(st, "⚪"),
                 "report": a.get("report") or "",
                 "trigger": a.get("trigger") or "",
@@ -1497,6 +1587,7 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
         "genres": genres,
         "genre_note": genre_reg.get("note") or "",
         "team_lead": team_lead,
+        "orca_bots": orca_payload,
         "departments": dept_list,
         "agents": agent_list,
         "grok": grok_payload,
@@ -1524,10 +1615,35 @@ def write_dashboard_json(data: dict, dry: bool) -> Path:
             ),
         },
     }
-    write_permissions_md(
-        agent_list, list(grok_payload.get("bots") or []), perms_reg, dry
-    )
-    write_ops_md(agent_list, list(grok_payload.get("bots") or []), ops_reg, dry)
+    # 中身が変わらない時は updated を据え置く（＝画面の「最終更新日」は中身が変わった日）
+    old = None
+    if DASH_JSON.is_file():
+        try:
+            old = json.loads(DASH_JSON.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            old = None
+    if isinstance(old, dict):
+        cmp_old = {k: v for k, v in old.items() if k != "updated"}
+        cmp_new = {k: v for k, v in payload.items() if k != "updated"}
+        if cmp_old == cmp_new and old.get("updated"):
+            payload["updated"] = old["updated"]
+    if check:
+        same = isinstance(old, dict) and old == payload
+        if not same:
+            changed = sorted(
+                k for k in set(payload) | set(old or {})
+                if k != "updated" and (old or {}).get(k) != payload.get(k)
+            )
+            print(f"  ✗ agentTeam.json が registry とずれています（差: {', '.join(changed) or '—'}）")
+            print("    → python scripts/jarvis_agent_team_status_sync.py --dashboard-only を実行して commit")
+        else:
+            print("  ✓ agentTeam.json は registry と一致")
+        return same
+    if not dashboard_only:
+        write_permissions_md(
+            agent_list, list(grok_payload.get("bots") or []), perms_reg, dry
+        )
+        write_ops_md(agent_list, list(grok_payload.get("bots") or []), ops_reg, dry)
     if dry:
         print(
             f"  dashboard JSON (dry): {len(agent_list)} agents / "
@@ -1557,8 +1673,44 @@ def main() -> int:
         action="store_true",
         help="Drive ★AIエージェントチーム へ写さない",
     )
+    ap.add_argument(
+        "--dashboard-only",
+        action="store_true",
+        help="agentTeam.json だけ再生成（マーカー・状態ボード・25_/26_・Drive は触らない。CI・週次用）",
+    )
+    ap.add_argument(
+        "--stamp-check",
+        action="store_true",
+        help="--dashboard-only のあと agentTeamSyncState.json に確認日時を書く（週次 GHA 用）",
+    )
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="agentTeam.json が registry 等と一致するかだけ確かめる（ずれていれば終了コード1）",
+    )
     args = ap.parse_args()
     data = load_registry()
+    if args.check:
+        return 0 if write_dashboard_json(data, True, check=True) else 1
+    if args.dashboard_only:
+        print("📎 agent_team dashboard sync（dashboard-only）")
+        before = DASH_JSON.read_text(encoding="utf-8") if DASH_JSON.is_file() else ""
+        write_dashboard_json(data, args.dry_run, dashboard_only=True)
+        if args.stamp_check and not args.dry_run:
+            after = json.loads(DASH_JSON.read_text(encoding="utf-8"))
+            changed = before != DASH_JSON.read_text(encoding="utf-8")
+            state = {
+                "checked_at": datetime.now(JST).isoformat(timespec="seconds"),
+                "result": "updated" if changed else "unchanged",
+                "updated": after.get("updated") or "",
+                "orca_bots_exported_at": ((after.get("orca_bots") or {}).get("exported_at") or ""),
+                "by": "agent-team-sync（GHA 週次）",
+            }
+            DASH_SYNC_STATE.write_text(
+                json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            print(f"  stamp: {DASH_SYNC_STATE.relative_to(REPO)} ({state['result']})")
+        return 0
     agents = data.get("agents") or {}
     depts = data.get("departments") or {}
 
@@ -1571,7 +1723,7 @@ def main() -> int:
 
     print("📎 agent_team status sync")
     for aid, a in sorted(agents.items(), key=lambda x: str(x[0])):
-        st = a.get("status") or "候補"
+        st = base_status(a.get("status"))
         folder = HUB / a["path"]
         fname = write_marker(folder, str(aid), a.get("name") or "", st, args.dry_run)
         if not args.dry_run:

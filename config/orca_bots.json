@@ -1,0 +1,88 @@
+{
+  "exported_at": "2026-12-05T20:15:23+09:00",
+  "source": "orca bot list --json（scripts/jarvis_orca_bots_export.py）",
+  "note": "番号・名前・持ち場・担当する室だけ。SOUL.md の本文は公開リポに載せない",
+  "bots": [
+    {
+      "code": "000",
+      "name": "★000特命_シャア大佐",
+      "nickname": "シャア大佐",
+      "area": "特命",
+      "kind": "team_lead",
+      "room": "",
+      "paused": false
+    },
+    {
+      "code": "001",
+      "name": "001DX・AI教育_ジョナサン",
+      "nickname": "ジョナサン",
+      "area": "DX・AI教育",
+      "kind": "specialist",
+      "room": "",
+      "paused": false
+    },
+    {
+      "code": "002",
+      "name": "002神大家AI推進_ジョセフ",
+      "nickname": "ジョセフ",
+      "area": "神大家AI推進",
+      "kind": "specialist",
+      "room": "",
+      "paused": false
+    },
+    {
+      "code": "003",
+      "name": "003物件コンセプト・デザイン_ディオ",
+      "nickname": "ディオ",
+      "area": "物件コンセプト・デザイン",
+      "kind": "specialist",
+      "room": "",
+      "paused": false
+    },
+    {
+      "code": "004",
+      "name": "004大家業・買い進め_ワムウ",
+      "nickname": "ワムウ",
+      "area": "大家業・買い進め",
+      "kind": "specialist",
+      "room": "",
+      "paused": false
+    },
+    {
+      "code": "100",
+      "name": "100連絡・物件動向_こんぶ隊長",
+      "nickname": "こんぶ隊長",
+      "area": "連絡・物件動向",
+      "kind": "captain",
+      "room": "100",
+      "paused": false
+    },
+    {
+      "code": "300",
+      "name": "300品質・タスク_ラス隊長",
+      "nickname": "ラス隊長",
+      "area": "品質・タスク",
+      "kind": "captain",
+      "room": "300",
+      "paused": false
+    },
+    {
+      "code": "500",
+      "name": "500不動産パイプライン_ペド隊長",
+      "nickname": "ペド隊長",
+      "area": "不動産パイプライン",
+      "kind": "captain",
+      "room": "500",
+      "paused": false
+    },
+    {
+      "code": "600",
+      "name": "600リソース・家計_ラコ隊長",
+      "nickname": "ラコ隊長",
+      "area": "リソース・家計",
+      "kind": "captain",
+      "room": "600",
+      "paused": false
+    }
+  ]
+}
