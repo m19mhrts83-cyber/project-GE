@@ -1364,6 +1364,11 @@ def load_orca_bots() -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
+def dept_is_stopped(dept: dict) -> bool:
+    """室の status が「停止」か（「停止（000へ統合）」のような理由付きも停止）."""
+    return str(dept.get("status") or "").strip().startswith("停止")
+
+
 def build_orca_bots_payload(orca: dict, depts: dict) -> dict | None:
     """大佐・隊長・スペシャリストをダッシュ用に並べる（名前・番号・持ち場・担当する室）."""
     bots = [b for b in (orca.get("bots") or []) if isinstance(b, dict) and b.get("code")]
@@ -1386,13 +1391,20 @@ def build_orca_bots_payload(orca: dict, depts: dict) -> dict | None:
             }
         )
     rooms_with_lead = {b["room"] for b in out if b["kind"] == "captain" and b["room"]}
+    # 停止の室（registry の departments.<id>.status: 停止）は隊長待ちに数えない
+    rooms_stopped = {
+        str(k) for k, v in depts.items() if isinstance(v, dict) and dept_is_stopped(v)
+    }
     return {
         "exported_at": str(orca.get("exported_at") or ""),
         "source": "config/orca_bots.json（Mac で orca bot list を書き出し）",
         "bots": out,
         "rooms_without_lead": [
-            str(k) for k in sorted(depts, key=str) if str(k) not in rooms_with_lead
+            str(k)
+            for k in sorted(depts, key=str)
+            if str(k) not in rooms_with_lead and str(k) not in rooms_stopped
         ],
+        "rooms_stopped": sorted(rooms_stopped),
     }
 
 
@@ -1441,6 +1453,13 @@ def write_dashboard_json(
             "genre_id": gid,
             "genre_name": genre_name.get(gid, ""),
         }
+        # 室の状態。停止の室は画面で「停止」と出し、隊長待ちに数えない
+        if dept_is_stopped(dept):
+            entry["status"] = "停止"
+            if dept.get("moved_to"):
+                entry["moved_to"] = str(dept.get("moved_to"))
+            if dept.get("note"):
+                entry["status_detail"] = str(dept.get("note"))
         # BL（室のリーダー役ボット）。registry に lead がある室だけ載せる
         lead = dept.get("lead")
         if isinstance(lead, dict) and lead.get("name"):
