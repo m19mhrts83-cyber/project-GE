@@ -92,6 +92,7 @@ class FakeSB:
 
 
 def sample_deal(deal_id="d-1", *, source="mail", listen="聞く", score=8.0):
+    """ふるい（2026-12-05）に全部合う架空の戸建。"""
     return {
         "id": deal_id,
         "title": "見本物件",
@@ -99,8 +100,36 @@ def sample_deal(deal_id="d-1", *, source="mail", listen="聞く", score=8.0):
         "status": "info",
         "inquiry_status": "none",
         "match_score": score,
-        "summary_json": {"grok": {"listen_value": listen}},
+        "structure": "戸建",
+        "price_man": 400,
+        "yield_pct": 14,
+        "summary_json": {
+            "grok": {
+                "listen_value": listen,
+                "location": "愛知県見本市",
+                "hazard_flood": "0.5〜3.0m帯",
+                "land_appraisal_man": "500",
+            }
+        },
     }
+
+
+ACTIVE_TRIAL = {
+    "active": True, "trial_id": "trial-test", "reason": "",
+    "auto_daily_cap": 3, "auto_weekly_cap": 10,
+}
+
+
+def setUpModule():
+    import jarvis_inquiry_sieve as sieve
+
+    global _TRIAL_PATCH
+    _TRIAL_PATCH = mock.patch.object(sieve, "trial_status", return_value=ACTIVE_TRIAL)
+    _TRIAL_PATCH.start()
+
+
+def tearDownModule():
+    _TRIAL_PATCH.stop()
 
 
 TIER3_EV = {"tier3": True, "tier3_eligible": True, "has_to": True, "badges": []}

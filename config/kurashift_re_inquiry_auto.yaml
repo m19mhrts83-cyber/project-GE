@@ -43,6 +43,34 @@ tier3_auto_send:
 
 daily_send_cap: 5
 
+# ─────────────────────────────────────────────────────────────
+# 物件問合せの「ふるい線」（2026-12-05 松野さん決定・大佐経由）
+#   全部に合う → A（511 の送信キューへ・#report に1行）
+#   1つだけ外れる → B（#consult に Yes/No）／2つ以上外れる → C（報告のみ）
+#   1棟もの・材料不足（土地値などが出せない）・To 未解決・試し期間外 → B
+#   source=orca（117 代行分）は従来どおり必ず B。全停止は上の inquiry_send_stop。
+# 値はここ1か所で変える。【差し替え】は環境（本番の試し開始など）ごとに入れる所。
+# コード: scripts/jarvis_inquiry_sieve.py
+# ─────────────────────────────────────────────────────────────
+inquiry_sieve:
+  prefectures: [愛知, 岐阜, 三重]          # 所在（県名を含むこと）
+  area_aliases: [名古屋, 一宮, 春日井, 豊橋, 豊田, 岡崎, 大垣, 各務原, 四日市, 鈴鹿, 桑名]  # 県名が無い時に所在とみなす地名
+  min_surface_yield_pct: 13.0              # 表面利回り（%）以上
+  detached_max_price_man: 500              # 戸建の価格（万円）以下。戸建以外（区分・土地）は外れ
+  land_ratio_min_pct: 100                  # 土地値率（土地値÷価格・%）以上。出せる時だけ判定、不明は B
+  flood_depth_max_m: 3.0                   # 想定浸水深がこの値（m）以上なら外れ
+  urbanization_control_keywords: [市街化調整]
+  no_rebuild_keywords: [再建築不可, 再建築できない, 再建築NG]
+  building_always_b: true                  # 1棟もの（アパート・マンション等）は自動にせず毎回 B
+  trial:
+    id: "sieve-trial-1"                    # 自動送信分に付ける試しの印（payload.trial_id）
+    start: ""                              # 【差し替え】開始日 YYYY-MM-DD。空＝試しは無効（自動送信しない）
+    end: ""                                # 【差し替え】終了日。空なら start から days 日間
+    days: 14
+    auto_daily_cap: 3                      # 試しの自動分（payload.auto）だけ数えて1日3通まで
+    auto_weekly_cap: 10                    # 同じく直近7日で10通まで。人の Yes は止めない
+    # 全経路の1日上限 daily_send_cap（上の5）も自動分に効く（人の Yes・Tier2 は従来どおり）
+
 tiers:
   tier0_exclude_inquiry_status:
     - sending

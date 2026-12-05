@@ -66,14 +66,24 @@ def _write_log(rows: list[dict]) -> Path:
 
 
 def hand_a_to_511(
-    sb, deal: dict, lane: dict, *, source: str, dry_run: bool
+    sb, deal: dict, lane: dict, *, source: str, dry_run: bool, post_report: bool = True
 ) -> dict | None:
-    """A レーンで自動送信の条件がそろう時だけ 511 の送信キューへ（上限・全停止・orca は 511 側で判定）。"""
+    """A レーンでふるい合格（auto_send）の時だけ 511 の送信キューへ。
+
+    試し期間・上限・全停止・orca は 511 側（enqueue_inquiry_job）で判定。
+    実際に積めた時だけ #report に1行（既存の報告経路 post_slack）。
+    """
     if lane.get("lane") != "A" or not lane.get("auto_send"):
         return None
     from jarvis_property_gate_lib import enqueue_inquiry_job
 
-    return enqueue_inquiry_job(sb, deal, source=source, dry_run=dry_run, auto=True)
+    r = enqueue_inquiry_job(sb, deal, source=source, dry_run=dry_run, auto=True)
+    if post_report and not dry_run and r.get("ok") and r.get("job_id") and not r.get("skipped"):
+        from jarvis_inquiry_sieve import format_report_line, trial_status
+
+        line = format_report_line(deal, trial_status().get("trial_id") or "", r.get("job_id"))
+        r["report"] = post_slack("report", line, dry_run=False)
+    return r
 
 
 def process_deal(
@@ -160,6 +170,37 @@ def process_deal(
             out["preview"] = text
         return out
 
+    if lane["lane"] == "A" and lane.get("auto_send"):
+        # ふるい合格 → 511 の送信キューへ（#report の1行は積めた時だけ hand_a_to_511 が出す）
+        jr = hand_a_to_511(
+            sb,
+            deal,
+            lane,
+            source="gate_114_auto_a",
+            dry_run=dry_run or not (post or run_a511),
+        )
+        out["enqueue"] = jr
+        queued = bool(jr and jr.get("ok") and not jr.get("skipped") and not jr.get("dry_run"))
+        if not queued:
+            # 上限・試し期間外などで積めなかった物は印を付けず、次回また振る
+            out["held"] = (jr or {}).get("skipped") or (jr or {}).get("error") or (
+                "dry_run" if (jr or {}).get("dry_run") else "not_queued"
+            )
+        elif not dry_run:
+            mark_deal_state(
+                st,
+                deal_id,
+                deal=deal,
+                lane="A",
+                a_done_at=now_iso(),
+                reason=lane.get("reason"),
+                trial_id=(lane.get("trial") or {}).get("trial_id"),
+            )
+            from jarvis_property_gate_lib import save_state
+
+            save_state(st)
+        return out
+
     if lane["lane"] == "A":
         text = format_a_line(deal, lane)
         if post:
@@ -200,12 +241,17 @@ def main() -> int:
     ap.add_argument(
         "--auto-a-send",
         action="store_true",
-        help="Aレーンで Tier3+To ありなら送信ジョブを積む",
+        help="（互換）--post なしでも、ふるい合格の A を 511 の送信キューへ積む。--post 時は常に積む",
     )
     ap.add_argument(
         "--heal-handoff",
         action="store_true",
         help="awaiting_grok 誤ラベルを awaiting_first_inquiry へ一括修復",
+    )
+    ap.add_argument(
+        "--trial-summary",
+        action="store_true",
+        help="ふるい試しの見直し材料（自動送信の件数・返事・送らなければよかった）を数える（読むだけ）",
     )
     ap.add_argument("--limit", type=int, default=60)
     ap.add_argument(
@@ -227,6 +273,16 @@ def main() -> int:
 
     sb = sb_client()
     st = load_state()
+
+    if args.trial_summary:
+        from jarvis_inquiry_sieve import trial_status
+        from jarvis_property_gate_lib import trial_summary
+
+        tr = trial_status()
+        print("KURASHIFT_RESULT:" + json.dumps(
+            {"trial": tr, **trial_summary(sb, tr.get("trial_id") or "")}, ensure_ascii=False
+        ))
+        return 0
 
     if args.heal_handoff:
         n = 0
@@ -274,6 +330,10 @@ def main() -> int:
             extra += f" skipped={r['skipped']}"
         if r.get("deferred"):
             extra += " deferred=1"
+        if r.get("held"):
+            extra += f" held={r['held']}"
+        elif r.get("enqueue"):
+            extra += f" queued={(r['enqueue'] or {}).get('job_id') or 'dry-run'}"
         if r.get("slack"):
             extra += f" slack_ok={r['slack'].get('ok')}"
         print(
