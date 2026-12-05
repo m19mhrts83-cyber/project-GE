@@ -31,6 +31,9 @@ from typing import Any
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agent_profile  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[1]
 HUB_REL = "docs/AIエージェントチーム"
 HUB = REPO / HUB_REL
@@ -40,6 +43,8 @@ SCHEMA = REPO / "config" / "agent_flow.schema.json"
 DASH_FLOWS = REPO / "apps" / "jarvis-dashboard" / "data" / "agentFlows"
 BUILDER_DIR = HUB / "社員ビルダー"
 HEARING_PROMPT = BUILDER_DIR / "導入の聞き取りプロンプト.md"
+# 判断ログ（採用済みの基準）の写し。scripts/agent_decisions_sync.py が作る（本文は入れない・第2弾 2026-12-06）
+DECISIONS_COPY = REPO / "apps" / "jarvis-dashboard" / "data" / "agentDecisions.json"
 
 SCHEMA_VERSION = 1
 SOURCE_NOTE = (
@@ -69,13 +74,11 @@ class FlowError(ValueError):
 
 
 def load_profile(path: Path | None = None) -> dict[str, Any]:
-    p = path or PROFILE_EXAMPLE
-    if not p.is_file():
-        raise FlowError(f"profile が読めません: {p}（値を推測しないで止めます）")
-    data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-    if not isinstance(data, dict):
-        raise FlowError(f"profile の形が違います: {p}")
-    return data
+    """既定は見本。repo.web_base が空なら git remote／GITHUB_REPOSITORY から作る（agent_profile）。"""
+    try:
+        return agent_profile.load(path or PROFILE_EXAMPLE)
+    except agent_profile.ProfileError as e:
+        raise FlowError(str(e)) from e
 
 
 def flatten_profile(data: dict[str, Any], prefix: str = "") -> dict[str, str]:
@@ -474,6 +477,41 @@ def _edge_list(flow: dict[str, Any], kind: str) -> str:
     return " ／ ".join(rows) if rows else "なし"
 
 
+def decision_lines(agent_id: str, *, own: bool = True, path: Path | None = None) -> list[str]:
+    """「今回当てはめる、採用済みの基準」の行。読めた・0件・読取失敗・未取得を混ぜない。"""
+    tail = "  基準なしとは扱わず、始める前に置き場と中身を私に確かめてください。"
+    if not own:
+        return ["- 今回当てはめる、採用済みの基準: **未取得**（あなたの判断ログの置き場を最初に確かめる）。", tail]
+    p = path or DECISIONS_COPY
+    if not p.is_file():
+        return ["- 今回当てはめる、採用済みの基準: **未取得**（判断ログの写しがまだ無い。"
+                "`python scripts/agent_decisions_sync.py` で作る）。", tail]
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ["- 今回当てはめる、採用済みの基準: **読取失敗**（判断ログの写しが壊れている）。", tail]
+    read_at = str(data.get("read_at") or "")[:16]
+    if data.get("status") != "ok":
+        return [f"- 今回当てはめる、採用済みの基準: **読取失敗**（{read_at}・{data.get('reason') or '理由不明'}）。", tail]
+    items = (data.get("by_agent") or {}).get(str(agent_id)) or []
+    stale = data.get("last_attempt") or {}
+    note = (
+        f"（{read_at} に読めた写し。その後 {str(stale.get('read_at') or '')[:16]} の読取は失敗）"
+        if stale.get("status") == "read_failed" else f"（{read_at} に判断ログから読んだ写し）"
+    )
+    if not items:
+        return [
+            f"- 今回当てはめる、採用済みの基準: **0 件**{note}。読めた上で、この社員に採用済みの基準は無い。",
+            "  始める前に最新を読み直す（`python scripts/agent_decisions_sync.py`）。読めなければ「読取失敗」と書き、0 件と混同しない。",
+        ]
+    ids = "・".join(f"#{x.get('decision_id')}（{x.get('decided_at')}・{x.get('surface')}）" for x in items)
+    return [
+        f"- 今回当てはめる、採用済みの基準: **{len(items)} 件**{note}: {ids}",
+        f"  本文は公開の写しに入れていない。`python scripts/agent_decisions_sync.py --agent {agent_id} --show` で読む。",
+        "  始める前に最新を読み直し、当てはめた decision_id と結果を記録する。取り消し・今回だけ・提案は基準にしない。",
+    ]
+
+
 def _guard_section(mode: str, agent_id: str, agent_path: str) -> str:
     head = (
         f"- 社員の登記簿（{HUB_REL}/agents_registry.yaml）に id「{agent_id}」があるか、"
@@ -627,8 +665,8 @@ def build_prompt(
     w("  - 条件の無い繰り返しや、自動の承認は足さないでください。")
     w("- 判断の記録: 事項・AI の案・私の選択・私が述べた理由・対象・今回だけ／次回から・")
     w("  期限／取消／改定・実行の番号。理由を AI が補って書かない。決めていない事を採用扱いにしない。")
-    w("- 今回当てはめる、採用済みの基準: **未取得**（この生成器は判断ログをまだ読まない）。")
-    w("  基準なしとは扱わず、始める前に置き場と中身を私に確かめてください。")
+    for line in decision_lines(aid, own=profile is not None):
+        w(line)
     w("- この図の分類名（AI・ツールなど）だけを根拠に、確かめていない接続や新しい仕組みを前提にしないでください。")
     w("")
     w("---")
@@ -679,6 +717,10 @@ def build_prompt(
     w("### 7. 進み具合と書類")
     w("- フォルダは共通の型（AGENTS.md・CLAUDE.md・README.md・TASK.md・PROGRESS.md・flow.md・")
     w("  flow.json・config・input・output・scripts・tests・logs・.env.example）。差分モードでは足りない物だけ。")
+    if mode != "diff":
+        w("- 新しいフォルダは手で作らず、ひな形のスクリプトで作る（既定は見るだけ。既にあるフォルダは触らない）:")
+        w(f"  `python scripts/agent_scaffold.py --agent {aid} --name <社員名> --room <室のフォルダ> --flow <flow.json>`")
+        w("  → 作る物の一覧を私に見せ、了承後に `--write` を付けて書く。registry への追記は別に了承を取る。")
     w("- CLAUDE.md に書く事: 役割・動き出す合図・実行権限・報告先・成果物の置き場・手順・直した記録。")
     w("- 直した中身は、チャットだけで終わらせず指示書（CLAUDE.md）に書き足す（次回から効かせる）。")
     w("- 人がやる工程には、人向けの手順書を1枚ずつ。")

@@ -22,14 +22,18 @@ on:
       - "apps/jarvis-dashboard/data/agentTeam.json"
       - "apps/jarvis-dashboard/data/agentFlows/**"
       - "scripts/agent_builder_prompt.py"
+      - "scripts/agent_profile.py"
       - "config/profile.example.yaml"
+      - "apps/jarvis-dashboard/data/agentDecisions.json"
       - ".github/workflows/agent-team-sync.yml"
   push:
     branches: [main]
     paths:
       - "docs/AIエージェントチーム/**/flow.json"
       - "scripts/agent_builder_prompt.py"
+      - "scripts/agent_profile.py"
       - "config/profile.example.yaml"
+      - "apps/jarvis-dashboard/data/agentDecisions.json"
       - "config/agent_flow.schema.json"
       - "docs/AIエージェントチーム/社員ビルダー/導入の聞き取りプロンプト.md"
   schedule:

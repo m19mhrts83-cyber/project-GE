@@ -297,7 +297,6 @@ export type AgentTeamPayload = {
   permissions_updated?: string;
   flowforge_base: string;
   flowforge_login_hint: string;
-  flowforge_login_email?: string;
   flowforge_open_note: string;
   builder: { title: string; url: string; share_id: string };
   counts: Record<string, number>;

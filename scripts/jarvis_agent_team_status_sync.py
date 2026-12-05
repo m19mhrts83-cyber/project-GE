@@ -14,6 +14,7 @@ Grok: config/grok_bots_registry.yaml（組織・社員・対応表）
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import json
@@ -42,19 +43,25 @@ DASH_JSON = REPO / "apps" / "jarvis-dashboard" / "data" / "agentTeam.json"
 ORCA_BOTS_JSON = REPO / "config" / "orca_bots.json"
 # 週次の確認記録（GHA が毎週土曜に書く）。画面の「最終確認」と古さの判定に使う
 DASH_SYNC_STATE = REPO / "apps" / "jarvis-dashboard" / "data" / "agentTeamSyncState.json"
-GITHUB_BLOB = "https://github.com/m19mhrts83-cyber/project-GE/blob/main"
+# 個人の値（リポの URL・Drive の置き場・FlowForge のログイン名）は直書きしない（社員ビルダー第2弾 2026-12-06）。
+# ダッシュに出す値は見本 config/profile.example.yaml から（CI と Mac で同じ）。Drive は profile.yaml（Git に入れない）だけ。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agent_profile  # noqa: E402
+
+_PROFILE_SHARED = agent_profile.load()
+_PROFILE_LOCAL = agent_profile.load(local=True)
+GITHUB_BLOB = agent_profile.get(_PROFILE_SHARED, "repo.web_base")
 # 閲覧共有URLの正本（git追跡）。ローカル上書きは .jarvis_state 側
 FLOWFORGE_SHARE_CONFIG = REPO / "config" / "flowforge_share_urls.json"
 FLOWFORGE_SHARE_STATE = REPO / ".jarvis_state" / "flowforge_share_urls.json"
-FLOWFORGE_LOGIN_EMAIL = "m19m.hrts83@gmail.com"
-DRIVE_HUB = (
-    Path.home()
-    / "Library/CloudStorage/GoogleDrive-admin@livingsupport-matsu.co.jp"
-    / "マイドライブ"
-    / "★AIエージェントチーム"
+FLOWFORGE_BASE = agent_profile.get(_PROFILE_SHARED, "flowforge.base_url")
+# FlowForge 作成アカウントの呼び名（画面の案内用）。メールアドレスは載せない
+FLOWFORGE_LOGIN_HINT = agent_profile.get(_PROFILE_SHARED, "flowforge.login_hint")
+# Drive の写し先。profile.yaml の paths.agent_hub_drive（無ければ env）。どちらも無ければ Drive へは写さない
+DRIVE_HUB = agent_profile.expand_path(
+    os.environ.get("AGENT_HUB_DRIVE") or agent_profile.get(_PROFILE_LOCAL, "paths.agent_hub_drive")
 )
 JST = ZoneInfo("Asia/Tokyo")
-FLOWFORGE_LOGIN_HINT = "m19m"  # FlowForge 作成アカウント（セミナー・作成文脈）
 
 MARKER = {
     "設計中": "00_🔵設計中.md",
@@ -216,7 +223,7 @@ def write_dept_board(
 
 def sync_drive(rel: Path, dry: bool, *, dst_rel: Path | None = None) -> None:
     """HUB/rel → DRIVE_HUB/(dst_rel or rel)。dst_rel で Drive 側だけ別パスに写せる。"""
-    if dry or not DRIVE_HUB.is_dir():
+    if dry or DRIVE_HUB is None or not DRIVE_HUB.is_dir():
         return
     src = HUB / rel
     if not src.exists():
@@ -1176,17 +1183,13 @@ def load_flowforge_share_map() -> dict[str, str]:
 
 
 def flowforge_edit_via_account_chooser(flow_url: str) -> str:
-    """外部ブラウザ向け: m19m を選ばせる AccountChooser 経由."""
+    """外部ブラウザ向け: Google のアカウント選択を挟む（どのアカウントかは本人が選ぶ。メールは URL に入れない）."""
     from urllib.parse import quote
 
     if not flow_url:
         return ""
     cont = quote(flow_url, safe="")
-    email = quote(FLOWFORGE_LOGIN_EMAIL, safe="")
-    return (
-        "https://accounts.google.com/AccountChooser?"
-        f"Email={email}&continue={cont}"
-    )
+    return f"https://accounts.google.com/AccountChooser?continue={cont}"
 
 
 def build_grok_payload(
@@ -1601,9 +1604,8 @@ def write_dashboard_json(
         "updated": now,
         "registry_updated": data.get("updated") or "",
         "permissions_updated": perms_reg.get("updated") or "",
-        "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
+        "flowforge_base": FLOWFORGE_BASE,
         "flowforge_login_hint": FLOWFORGE_LOGIN_HINT,
-        "flowforge_login_email": FLOWFORGE_LOGIN_EMAIL,
         "flowforge_open_note": (
             "工程の正本は社員フォルダの flow.json（会話で直す・作るのは Orca の Claude Code）。"
             "FlowForge は読むだけの保管（閲覧リンクで見る。新しい編集はしない・2026-12-06）。"
@@ -1766,6 +1768,9 @@ def main() -> int:
             )
             print(f"  stamp: {DASH_SYNC_STATE.relative_to(REPO)} ({state['result']})")
         return 0
+    if not args.no_drive and (DRIVE_HUB is None or not DRIVE_HUB.is_dir()):
+        print("  drive: 写し先が未設定か見つからないので写しません（config/profile.yaml の paths.agent_hub_drive）")
+        args.no_drive = True
     agents = data.get("agents") or {}
     depts = data.get("departments") or {}
 

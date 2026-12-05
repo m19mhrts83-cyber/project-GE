@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -212,6 +213,153 @@ def convert(payload: dict[str, Any], *, agent_id: str, share_id: str = "", fetch
     }
 
 
+# ---------------------------------------------------------------- 根拠つきの主体（第2弾 2026-12-06）
+# 主体は「CLAUDE.md・flow.md・scripts に根拠がある所だけ」埋める。根拠はファイル:行。無ければ未確認のまま。
+# 決め方（プログラムの規則で決める。AI で推し量らない）:
+#   人        … FlowForge の種類が human かつ、工程の題とよく似た文書の行に人の印（人が確かめる・（人）・松野・本人）がある
+#   プログラム … 工程の文や、よく似た文書の行に出てくるスクリプト／workflow が実在し、その中に AI の呼び出しが無い
+#   AI        … 同じく実在するスクリプトに AI の呼び出し（anthropic／openai／genai の import・claude -p など）がある
+DOC_NAMES = ("flow.md", "CLAUDE.md")
+HUMAN_MARK_RE = re.compile(r"人が確かめる|（人）|\(人\)|\|\s*人\s*\||松野|本人|人が")
+SCRIPT_REF_RE = re.compile(r"[A-Za-z0-9_\-./]+\.(?:py|sh|mjs|cjs|ts|yml|yaml)\b|\bjarvis_[a-z0-9_]{3,}\b")
+AI_CALL_RE = re.compile(
+    r"^\s*(?:import|from)\s+(?:anthropic|openai|google\.genai|google\.generativeai)\b"
+    r"|\bclaude\s+-p\b|api\.anthropic\.com|api\.openai\.com|generativelanguage\.googleapis\.com",
+    re.M,
+)
+MATCH_MIN = 0.34
+# 工程の文書に「7 プログラム:」「8 人間｜」の形で主体が書いてある時（作業フロー確認の書き方）
+NUM_ACTOR_RE = re.compile(r"(?<![\d.])(\d{1,2})\s*(人間|人|AI|プログラム|外部サービス)(＋[^:：｜|]{1,8})?\s*[:：｜|]")
+TITLE_NUM_RE = re.compile(r"^\s*(\d{1,2})\s")
+ACTOR_NORMAL = {"人間": "人", "人": "人", "AI": "AI", "プログラム": "プログラム", "外部サービス": "外部サービス"}
+
+
+def _bigrams(text: str) -> set[str]:
+    t = re.sub(r"[\s`*|｜（）()「」『』【】:：、。・/／\-]+", "", text)
+    return {t[i : i + 2] for i in range(len(t) - 1)}
+
+
+def _similar(a: str, b: str) -> float:
+    x, y = _bigrams(a), _bigrams(b)
+    if not x or not y:
+        return 0.0
+    return len(x & y) / min(len(x), len(y))
+
+
+def _doc_lines(agent_dir: Path) -> list[tuple[str, int, str]]:
+    out: list[tuple[str, int, str]] = []
+    for name in DOC_NAMES:
+        f = agent_dir / name
+        if not f.is_file():
+            continue
+        for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), start=1):
+            if len(line.strip()) >= 6:
+                out.append((name, i, line))
+    return out
+
+
+def _resolve_script(ref: str, agent_dir: Path) -> Path | None:
+    name = Path(ref).name
+    if "*" in name or len(name) < 4:
+        return None
+    names = [name] if "." in name else [name + ".py", name + ".sh"]
+    for base in (agent_dir / "scripts", REPO / "scripts", REPO / ".github" / "workflows", agent_dir):
+        for nm in names:
+            cand = base / nm
+            if cand.is_file():
+                return cand
+    direct = REPO / ref
+    return direct if direct.is_file() else None
+
+
+def _ai_call_line(path: Path) -> int:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return 0
+    m = AI_CALL_RE.search(text)
+    return text[: m.start()].count("\n") + 1 if m else 0
+
+
+def _rel(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO))
+    except ValueError:
+        return path.name
+
+
+def fill_actors_from_docs(data: dict[str, Any], agent_dir: Path, ff_kinds: dict[str, str] | None = None) -> dict[str, int]:
+    """data（convert の結果）の主体を、根拠がある工程だけ埋める。数を返す。上書きは「未確認」の工程だけ。"""
+    lines = _doc_lines(agent_dir)
+    counts = {"人": 0, "プログラム": 0, "AI": 0, "外部サービス": 0, "未確認": 0}
+    labeled: dict[str, tuple[str, str, int, str]] = {}
+    for name, no, line in lines:
+        for m in NUM_ACTOR_RE.finditer(line):
+            if m.group(3):  # 「AI＋既存処理」のような混ざりは決めない
+                continue
+            labeled.setdefault(m.group(1), (ACTOR_NORMAL[m.group(2)], name, no, line[max(0, m.start() - 4) : m.start() + 56]))
+    for node in data.get("nodes") or []:
+        if node.get("actor") not in (None, "", "未確認"):
+            continue
+        title = str(node.get("title") or "")
+        scored = sorted(
+            ((sc, name, no, line) for name, no, line in lines if (sc := _similar(title, line)) >= MATCH_MIN),
+            key=lambda x: -x[0],
+        )
+        best = scored[0] if scored else None
+        human_hit = next((x for x in scored[:5] if HUMAN_MARK_RE.search(x[3])), None)
+        tnum = TITLE_NUM_RE.match(title)
+        label = labeled.get(tnum.group(1)) if tnum else None
+        texts = [title, str(node.get("executor") or ""), str(node.get("process") or "")]
+        if best:
+            texts.append(best[3])
+        scripts: list[Path] = []
+        for t in texts:
+            for ref in SCRIPT_REF_RE.findall(t):
+                sp = _resolve_script(ref, agent_dir)
+                if sp and sp not in scripts:
+                    scripts.append(sp)
+        kind = (node.get("source_kind") or "").split("/")[0]
+        where = ""
+        if best:
+            excerpt = re.sub(r"\s+", " ", best[3].strip())[:60]
+            where = f"{_rel(agent_dir / best[1])} l.{best[2]}「{excerpt}」"
+        actor = "未確認"
+        why = ""
+        if label:
+            ex = re.sub(r"\s+", " ", label[3].strip())[:60]
+            actor, why = label[0], f"{_rel(agent_dir / label[1])} l.{label[2]}「{ex}」（工程番号と主体の記載）"
+        elif kind == "human" and human_hit:
+            ex = re.sub(r"\s+", " ", human_hit[3].strip())[:60]
+            actor, why = "人", f"{_rel(agent_dir / human_hit[1])} l.{human_hit[2]}「{ex}」（人の印）"
+        elif scripts:
+            ai_hits = [(sp, _ai_call_line(sp)) for sp in scripts]
+            ai_hits = [(sp, ln) for sp, ln in ai_hits if ln]
+            if ai_hits:
+                sp, ln = ai_hits[0]
+                actor, why = "AI", f"{_rel(sp)} l.{ln}（AI の呼び出し）" + (f"・{where}" if where else "")
+            else:
+                actor = "プログラム"
+                why = "・".join(f"{_rel(sp)}（AI の呼び出しなし・grep）" for sp in scripts[:3]) + (f"・{where}" if where else "")
+        counts[actor] += 1
+        if actor == "未確認":
+            if where:
+                node["evidence"] = f"{node.get('evidence', '')}。照合の候補: {where}（主体を決める印なし）"
+            continue
+        node["actor"] = actor
+        node["runtime_ai"] = (actor == "AI") if actor in ("AI", "プログラム") else None
+        node["evidence"] = f"{node.get('evidence', '')}。主体の根拠: {why}"
+        node["confirmed"] = "文書で照合（実ログ未確認）"
+    for u in data.get("unconfirmed") or []:
+        if u.get("id") == "FF1":
+            u["item"] = (
+                f"主体は文書（{'・'.join(DOC_NAMES)}）と scripts に根拠がある工程だけ埋めた"
+                f"（人 {counts['人']}・プログラム {counts['プログラム']}・AI {counts['AI']}・外部サービス {counts['外部サービス']}・未確認 {counts['未確認']}）。"
+                "根拠は各工程の evidence。照合は文字の似かたによる機械の当て込みなので、人が確かめるまで下書き"
+            )
+    return counts
+
+
 def _share_id_for_agent(agent_id: str) -> str:
     from jarvis_flowforge_share_fetch import SHARE_URLS, share_id_from_url
 
@@ -237,19 +385,85 @@ def write_guarded(out: Path, data: dict[str, Any]) -> None:
     out.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+SKIP_STATUS = ("停止", "廃止")
+
+
+def batch_drafts(*, share_dir: Path | None, fill: bool, dry_run: bool) -> list[dict[str, str]]:
+    """閲覧リンクのある社員を全部まわし、下書きを作る。既にある flow.json・停止／廃止の社員は作らない。"""
+    import time
+
+    from jarvis_flowforge_share_fetch import DEFAULT_BASE, SHARE_URLS, fetch_share, share_id_from_url
+
+    urls = (json.loads(SHARE_URLS.read_text(encoding="utf-8")).get("by_agent_id") or {})
+    reg = (yaml.safe_load(REG.read_text(encoding="utf-8")) or {}).get("agents") or {}
+    rows: list[dict[str, str]] = []
+    for aid in sorted(urls, key=str):
+        row = reg.get(aid) or {}
+        status = str(row.get("status") or "")
+        if not row.get("path"):
+            rows.append({"agent": aid, "result": "作らない", "why": "registry に無い"})
+            continue
+        out = HUB / str(row["path"]) / "flow.json"
+        if out.exists():
+            rows.append({"agent": aid, "result": "作らない", "why": "flow.json が既にある（上書きしない）"})
+            continue
+        if status.startswith(SKIP_STATUS):
+            rows.append({"agent": aid, "result": "作らない", "why": f"状態が「{status}」"})
+            continue
+        try:
+            share_id = share_id_from_url(urls[aid])
+            cached = share_dir / f"{aid}.json" if share_dir else None
+            if cached and cached.is_file():
+                raw = json.loads(cached.read_text(encoding="utf-8"))
+                payload = raw.get("payload", raw)
+            else:
+                try:
+                    payload = fetch_share(DEFAULT_BASE, share_id, 30.0)
+                except SystemExit as e:  # share_fetch は HTTP の失敗で SystemExit を投げる
+                    raise ConvertError(str(e)) from e
+                time.sleep(2.5)  # FlowForge は 1 分 30 回まで
+            fetched = datetime.now(JST).isoformat(timespec="seconds")
+            data = convert(payload, agent_id=aid, share_id=share_id, fetched_at=fetched)
+            counts = fill_actors_from_docs(data, out.parent) if fill else {}
+            if not dry_run:
+                write_guarded(out, data)
+            filled = sum(v for k, v in counts.items() if k != "未確認")
+            rows.append({
+                "agent": aid, "result": "作った" if not dry_run else "作れる（dry-run）",
+                "why": f"{len(data['nodes'])} 工程・主体を根拠つきで {filled} 件（残り未確認 {counts.get('未確認', len(data['nodes']))}）",
+            })
+        except ConvertError as e:
+            rows.append({"agent": aid, "result": "作れない", "why": str(e)[:160]})
+    return rows
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--agent", required=True, help="社員 id（例 311）")
+    ap.add_argument("--agent", help="社員 id（例 311）")
+    ap.add_argument("--all", action="store_true", help="閲覧リンクのある社員を全部（既にある・停止は作らない）")
+    ap.add_argument("--share-dir", type=Path, help="--all で使う取得済み JSON の置き場（<id>.json）")
+    ap.add_argument("--fill-from-docs", action="store_true", help="主体を CLAUDE.md・flow.md・scripts の根拠がある所だけ埋める")
+    ap.add_argument("--dry-run", action="store_true", help="--all で書かずに一覧だけ")
     ap.add_argument("--share-json", type=Path, help="share_fetch で保存した JSON（無ければ閲覧リンクから取る）")
     ap.add_argument("--share", help="shareId を直接指定")
     ap.add_argument("--out", type=Path, help="書き出し先（既定は registry の社員フォルダ/flow.json）")
     ap.add_argument("--stdout", action="store_true", help="書かずに標準出力へ")
     args = ap.parse_args()
+    if args.all:
+        rows = batch_drafts(share_dir=args.share_dir, fill=args.fill_from_docs, dry_run=args.dry_run)
+        for r in rows:
+            print(f"{r['agent']}\t{r['result']}\t{r['why']}")
+        made = sum(1 for r in rows if r["result"].startswith("作"))
+        print(f"— 作った {sum(1 for r in rows if r['result'] == '作った')}・作れない {sum(1 for r in rows if r['result'] == '作れない')}・作らない {sum(1 for r in rows if r['result'] == '作らない')}（全 {len(rows)}）")
+        return 0
+    if not args.agent:
+        ap.error("--agent か --all を指定してください")
     try:
         aid = str(args.agent)
         share_id = args.share or ""
         if args.share_json:
-            payload = json.loads(args.share_json.read_text(encoding="utf-8"))
+            raw = json.loads(args.share_json.read_text(encoding="utf-8"))
+            payload = raw.get("payload", raw) if isinstance(raw, dict) and "flow" not in raw else raw
         else:
             from jarvis_flowforge_share_fetch import DEFAULT_BASE, fetch_share
 
@@ -257,12 +471,14 @@ def main() -> int:
             payload = fetch_share(DEFAULT_BASE, share_id, 30.0)
         fetched = datetime.now(JST).isoformat(timespec="seconds")
         data = convert(payload, agent_id=aid, share_id=share_id, fetched_at=fetched)
+        out = args.out or agent_flow_path(aid)
+        if args.fill_from_docs:
+            fill_actors_from_docs(data, out.parent)
         if args.stdout:
             sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
             return 0
-        out = args.out or agent_flow_path(aid)
         write_guarded(out, data)
-        print(f"書きました: {out}（{len(data['nodes'])} 工程・{len(data['edges'])} 接続・主体は全部未確認）")
+        print(f"書きました: {out}（{len(data['nodes'])} 工程・{len(data['edges'])} 接続）")
         return 0
     except ConvertError as e:
         print(f"止めました: {e}", file=sys.stderr)

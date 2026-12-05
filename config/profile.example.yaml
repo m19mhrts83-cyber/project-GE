@@ -12,14 +12,16 @@ owner:
 
 repo:
   # 公開リポの表示・生ファイルの入口（ダッシュの「直す時に読む正本」とチャッピー点検の依頼文で使う）。
-  # 他の人は自分のリポに書き換える。非公開リポなら空にする（リンクを出さない）
-  web_base: https://github.com/m19mhrts83-cyber/project-GE/blob/main
-  raw_base: https://raw.githubusercontent.com/m19mhrts83-cyber/project-GE/main
+  # 空なら自動（CI は GITHUB_REPOSITORY、手元は git remote origin）。直書きしない。
+  # 非公開リポでリンクを出したくない時は "-" ではなく profile.yaml 側で別の値を入れる
+  web_base: ""
+  raw_base: ""
 
 paths:
   repo_root: ~/git-repos
   agent_hub: docs/AIエージェントチーム   # repo からの相対
   cloud_drive: ""           # 種類＋パス（OneDrive／Google Drive／なし）。個人の値は profile.yaml だけに
+  agent_hub_drive: ""       # ハブの写し先（Drive など）。空なら写さない。個人の値は profile.yaml だけに
   reports: ~/.jarvis_reports
   logs: ~/Library/Logs
 
@@ -45,6 +47,11 @@ dashboard:
   kind: Vercel              # Vercel／ローカル／なし
   base_url: ""              # 個人の URL は profile.yaml だけに
 
+flowforge:
+  # 読むだけの保管（2026-12-06〜）。使わない人は空のまま
+  base_url: https://flowforge-259747770348.asia-northeast1.run.app/
+  login_hint: ""            # 作成アカウントの呼び名（画面の案内用）。メールアドレスは書かない
+
 ai:
   main: Claude Code
   others: [Codex, Cursor]
@@ -54,6 +61,7 @@ scheduler:
 
 secrets:
   kind: .env                # .env／1Password
+  env_file: .env            # 秘密の値を置く .env の名前（repo 直下か paths.repo_root から）。値は Git に入れない
   vault_env: ""             # 1Password の保管庫名を入れる env 名（使う時だけ）
 
 os: Mac
