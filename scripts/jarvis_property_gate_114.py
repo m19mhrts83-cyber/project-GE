@@ -253,6 +253,20 @@ def main() -> int:
         action="store_true",
         help="ふるい試しの見直し材料（自動送信の件数・返事・送らなければよかった）を数える（読むだけ）",
     )
+    ap.add_argument(
+        "--trial-regret",
+        default="",
+        metavar="DEAL_ID",
+        help="試しの自動送信分に「送らなければよかった」の印を付ける（--reason 必須。--dry-run で書かずに確認）",
+    )
+    ap.add_argument(
+        "--trial-regret-undo",
+        default="",
+        metavar="DEAL_ID",
+        help="「送らなければよかった」の印を外す",
+    )
+    ap.add_argument("--reason", default="", help="--trial-regret の理由（本人の言葉そのまま）")
+    ap.add_argument("--by", default="", help="印を付けた人（例: 100こんぶ隊長）")
     ap.add_argument("--limit", type=int, default=60)
     ap.add_argument(
         "--max-b",
@@ -273,6 +287,20 @@ def main() -> int:
 
     sb = sb_client()
     st = load_state()
+
+    if args.trial_regret or args.trial_regret_undo:
+        from jarvis_property_gate_lib import mark_trial_regret
+
+        r = mark_trial_regret(
+            sb,
+            args.trial_regret or args.trial_regret_undo,
+            reason=args.reason,
+            by=args.by,
+            undo=bool(args.trial_regret_undo),
+            dry_run=args.dry_run,
+        )
+        print("KURASHIFT_RESULT:" + json.dumps(r, ensure_ascii=False))
+        return 0 if r.get("ok") else 1
 
     if args.trial_summary:
         from jarvis_inquiry_sieve import trial_status

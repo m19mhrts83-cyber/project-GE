@@ -64,7 +64,7 @@ inquiry_sieve:
   building_always_b: true                  # 1棟もの（アパート・マンション等）は自動にせず毎回 B
   trial:
     id: "sieve-trial-1"                    # 自動送信分に付ける試しの印（payload.trial_id）
-    start: ""                              # 【差し替え】開始日 YYYY-MM-DD。空＝試しは無効（自動送信しない）
+    start: "2026-12-06"                    # 【差し替え】開始日 YYYY-MM-DD。空＝試しは無効（自動送信しない）。12/5 松野さん決定
     end: ""                                # 【差し替え】終了日。空なら start から days 日間
     days: 14
     auto_daily_cap: 3                      # 試しの自動分（payload.auto）だけ数えて1日3通まで
