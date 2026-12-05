@@ -393,6 +393,9 @@ def parse_grok_report(text: str) -> dict[str, Any]:
             except Exception:
                 pass
     for key, label in (
+        ("property_type", "種別"),
+        ("city_planning", "都市計画"),
+        ("rebuildability", "再建築可否"),
         ("land_area", "土地面積"),
         ("building", "建物"),
         ("parking", "駐車場"),
@@ -401,6 +404,9 @@ def parse_grok_report(text: str) -> dict[str, Any]:
         val = _field_in_section(text, "物件", label) or _field_after_label(text, label)
         if val:
             out[key] = val
+    gross = _field_in_section(text, "収支・利回り", "表面利回り_%")
+    if gross:
+        out["表面利回り_%"] = gross
     # 土地評価（## 土地評価 セクション）
     land_sec = _section_text(text, "土地評価")
     for key, label in (

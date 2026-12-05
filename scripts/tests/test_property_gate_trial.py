@@ -34,6 +34,35 @@ class TrialTest(unittest.TestCase):
             with self.subTest(changes=changes), patch.object(trial, "trial_mode", return_value="preview"):
                 self.assertEqual(trial.classify_trial({**fixture(), **changes}, self.legacy)["lane"], expected)
 
+    def test_imported_report_and_older_snippet(self):
+        from jarvis_kurashift_property_mail_match import parse_grok_report
+
+        report = """## 物件
+- 種別: 戸建
+- 所在: 三重県
+- 都市計画: 市街化区域
+- 再建築可否: 可
+- 価格_万: 500
+## 収支・利回り
+- 表面利回り_%: 13
+## 土地評価
+- 土地値100%_比率: 100%
+## ハザード
+- 洪水: なし
+- 高潮: なし
+- 内水: なし
+"""
+        grok = parse_grok_report(report)
+        deal = {"area": "市内", "summary_json": {"grok": grok, "snippet": report}}
+        with patch.object(trial, "trial_mode", return_value="preview"):
+            self.assertEqual(trial.classify_trial(deal, self.legacy)["lane"], "A")
+            for key in ("city_planning", "rebuildability", "property_type", "表面利回り_%"):
+                del grok[key]
+            self.assertEqual(trial.classify_trial(deal, self.legacy)["lane"], "A")
+            del grok["land100_ratio"]
+            grok["land_ratio"] = "1.1"  # 評価倍率だけでは土地値は出せない
+            self.assertEqual(trial.classify_trial(deal, self.legacy)["lane"], "B")
+
     def test_dates_and_default(self):
         for day, expected in [(4, "outside"), (5, "preview"), (18, "preview"), (19, "outside")]:
             self.assertEqual(trial.trial_mode(date(2026, 12, day)), expected)

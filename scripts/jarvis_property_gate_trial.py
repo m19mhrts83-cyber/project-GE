@@ -34,7 +34,7 @@ def number(raw, suffix=""):
 
 
 def below_flood_limit(text):
-    if text in ("区域外", "浸水なし"):
+    if text in ("区域外", "浸水なし", "なし", "該当なし"):
         return True
     depth = number(text, "m")
     if depth is not None:
@@ -52,10 +52,18 @@ def classify_trial(deal, legacy):
     g, sj = grok_of(deal), sj_of(deal)
 
     def field(*keys):
-        for row in (deal, g, sj):
-            for key in keys:
+        for key in keys:
+            for row in (deal, g, sj):
                 if row.get(key) not in (None, ""):
                     return unicodedata.normalize("NFKC", str(row[key])).strip()
+        return ""
+
+    def labeled(label):
+        # 旧取込分は、保存済み本文に明記された項目だけを拾う。
+        for key in ("body", "snippet"):
+            match = re.search(rf"(?m)^\s*[-*]?\s*{label}\s*[:：][ \t]*([^\r\n]+)$", field(key))
+            if match:
+                return match[1].strip()
         return ""
 
     def lane(value, reason):
@@ -68,17 +76,19 @@ def classify_trial(deal, legacy):
             or inquiry_action(deal) in ("portal_sent", "investigate_only")):
         return lane("C", "問合せ済み・見送り・調査のみ")
     kind = " ".join(field(k) for k in ("property_type", "building_type", "building", "structure"))
+    kind += " " + labeled("種別")
     if re.search(r"一棟|[1１]棟|アパート|共同住宅|\bAP\b", kind + " " + field("title"), re.I):
         return lane("B", "1棟もの・個別判断")
 
     area = field("prefecture", "location", "area")
-    price = number(field("price_man"), "万円")
-    raw_yield = field("yield_pct", "surface_yield_pct", "gross_yield_pct", "表面利回り_%", "表面利回り")
+    price = number(field("price_man_raw", "price_man"), "万円")
+    stated_pct = field("表面利回り_%") or labeled("表面利回り_%")
+    raw_yield = stated_pct or field("yield_pct", "surface_yield_pct", "gross_yield_pct", "表面利回り")
     gross = number(raw_yield, "%")
-    if gross is not None and "%" not in raw_yield and gross < 1:
+    if gross is not None and not stated_pct and "%" not in raw_yield and gross < 1:
         gross *= 100
-    zone = field("city_planning", "urban_planning", "zoning", "都市計画")
-    rebuild = field("rebuildable", "rebuildability", "再建築")
+    zone = field("city_planning", "urban_planning", "zoning", "都市計画") or labeled("都市計画")
+    rebuild = field("rebuildable", "rebuildability", "再建築") or labeled("再建築(?:可否)?")
     flood = field("flood_depth_m", "hazard_flood")
     other_depths = [field(k) for k in ("hazard_flood", "hazard_inland", "hazard_storm_surge")]
     evidence = " ".join(str(row.get(k) or "") for row in (deal, g, sj)
@@ -100,7 +110,7 @@ def classify_trial(deal, legacy):
         return lane("C" if len(misses) > 1 else "B", "条件外・不明：" + "、".join(misses))
 
     appraisal = number(field("land_appraisal_man"), "万円")
-    ratio = number(field("land100_ratio", "land_ratio", "land100"), "%")
+    ratio = number(field("land100_ratio", "land100"), "%")
     raw_area = field("land_area")
     area_m2 = _area_m2(raw_area) if re.fullmatch(r"[0-9,.]+\s*(?:m2|平米|坪)?", raw_area) else None
     unit = _route_price_tsubo_man(field("route_price_tsubo"))
