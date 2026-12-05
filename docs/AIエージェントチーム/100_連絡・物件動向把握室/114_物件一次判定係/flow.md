@@ -53,7 +53,7 @@
 - **文面**: 511 の今の型だけ（新しい文面は作らない）。
 - **試しの印**: 自動分の送信ジョブに `payload.trial_id`・`reason_code=sieve_pass`・`auto=true`、物件の `summary_json.property_gate` にも `trial_id`。
 - **2週間後の見直し**: `scripts/jarvis_property_gate_114.py --trial-summary`（読むだけ）で、自動送信の件数・返事の数と率・「送らなければよかった」の数（`property_gate.trial_regret=true` を人が後で付ける）を出す。
-- **PR #（ふるい）時点の設定**: `trial.start` は空（＝無効）。マージ後、こんぶ隊長が松野さんに開始日を確認して入れる。
+- **PR #838 時点の設定**: `trial.start` は空（＝無効）。マージ後、こんぶ隊長が松野さんに開始日を確認して入れる。
 
 ## きっかけ（確定 2026-10-12）
 
