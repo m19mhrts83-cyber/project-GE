@@ -42,7 +42,7 @@ def scanned_files() -> list[Path]:
     if dec.is_file():
         out.append(dec)
     for name in ("agent_builder_prompt.py", "agent_flow_from_flowforge.py", "agent_flow_from_flowmd.py",
-                 "agent_profile.py", "agent_scaffold.py", "agent_decisions_sync.py",
+                 "agent_profile.py", "agent_scaffold.py", "agent_decisions_sync.py", "agent_flow_source_links.py",
                  "jarvis_agent_team_status_sync.py", "jarvis_agent_team_drive_sync.py",
                  "jarvis_flowforge_share_fetch.py"):
         out.append(REPO / "scripts" / name)

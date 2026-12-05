@@ -1,5 +1,11 @@
 # フロー — Zaim鮮度・二重取込係（613）
 
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: Jarvis ダッシュボード `/agent-team/613`と、このフォルダの [`flow.json`](./flow.json)
+- FlowForge は移行期間の参考・読むだけ: [flow_5GzzES3EaIqhlotG9IGGNXjF](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_5GzzES3EaIqhlotG9IGGNXjF)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 **状態**: **第1稿**（Claude・2026-11-24）。松野さんの判断点4件の回答（K1〜K4）を反映した。ChatGPT での確認・松野さんの図の確認はこれから。**コード・Zaim・実データ・DB・設定は変えていない（docs のみ）**。
 親: 600 リソース・家計BL ラコ #41／#42（『魂を込める』の進め方＝作業フローを ChatGPT のチャットで松野さんが見ながら確認して固める）。
 図（同じ内容）: [`flow.json`](./flow.json)（正本）・[`flow.html`](./flow.html)（ブラウザで開く。金融サイト・DB・Slack に接続しない）。ChatGPT 持ち込み: [`chatgpt_review_pack.md`](./chatgpt_review_pack.md)。

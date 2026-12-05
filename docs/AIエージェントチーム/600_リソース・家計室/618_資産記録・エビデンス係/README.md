@@ -13,3 +13,12 @@
 
 - FlowForge: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_fQRxeChymx2NZAzi70ppxMtb
 - 次の具体化: [エージェント指示_618具体化.md](./エージェント指示_618具体化.md)（Codex/ミスレモン/GenCode向け）。
+
+## AIオートメーション（作業フロー）
+
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: Jarvis ダッシュボード `/agent-team/618`。flow.json はまだ（[`flow.md`](./flow.md) の図が今の正）
+- FlowForge は移行期間の参考・読むだけ: [flow_fQRxeChymx2NZAzi70ppxMtb](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_fQRxeChymx2NZAzi70ppxMtb)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+

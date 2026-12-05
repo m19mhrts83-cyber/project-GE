@@ -5,7 +5,13 @@ ID: **415**。部門: ミックス・取捨判断室（400）。
 
 ## AIオートメーション（作業フロー）
 
-- **FlowForge（開く）**: [flow_bfH_iUwm7JmE7XLpfzGIRXL0](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_bfH_iUwm7JmE7XLpfzGIRXL0)
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: Jarvis ダッシュボード `/agent-team/415`。flow.json はまだ（[`flow.md`](./flow.md) の図が今の正）
+- FlowForge は移行期間の参考・読むだけ: [flow_bfH_iUwm7JmE7XLpfzGIRXL0](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_bfH_iUwm7JmE7XLpfzGIRXL0)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
+- **FlowForge（移行期間の参考・読むだけ）**: [flow_bfH_iUwm7JmE7XLpfzGIRXL0](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_bfH_iUwm7JmE7XLpfzGIRXL0)
 - 一覧・進捗: [`15_FlowForge全体系_進捗_20261010.md`](../../15_FlowForge全体系_進捗_20261010.md)
 - 設計の流れ図（あれば）: [`flow.md`](./flow.md)
 

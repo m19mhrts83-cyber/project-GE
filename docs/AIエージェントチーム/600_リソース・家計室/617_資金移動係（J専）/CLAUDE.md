@@ -27,7 +27,13 @@ ID: **617**。リソース・家計室。
 
 ## AIオートメーション（作業フロー）
 
-- **FlowForge（開く）**: [flow_duOrNmGET7-E_c7AAQE9fLfO](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_duOrNmGET7-E_c7AAQE9fLfO) · [閲覧](https://flowforge-259747770348.asia-northeast1.run.app/share/NYLpUySk0tY27PvI)
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: Jarvis ダッシュボード `/agent-team/617`と、このフォルダの [`flow.json`](./flow.json)（図は [`flow.md`](./flow.md)）
+- FlowForge は移行期間の参考・読むだけ: [flow_duOrNmGET7-E_c7AAQE9fLfO](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_duOrNmGET7-E_c7AAQE9fLfO)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
+- **FlowForge（移行期間の参考・読むだけ）**: [flow_duOrNmGET7-E_c7AAQE9fLfO](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_duOrNmGET7-E_c7AAQE9fLfO) · [閲覧](https://flowforge-259747770348.asia-northeast1.run.app/share/NYLpUySk0tY27PvI)
 - 素案正本: [`flow.md`](./flow.md)（ノードは（J専）注釈・残高ゲート・了承／残高NG停止あり）
 - 一覧・進捗: [`15_FlowForge全体系_進捗_20261010.md`](../../15_FlowForge全体系_進捗_20261010.md)
 - 実行手順の正本（コード側）: `~/git-repos/.cursor/skills/adjust-cash/SKILL.md`

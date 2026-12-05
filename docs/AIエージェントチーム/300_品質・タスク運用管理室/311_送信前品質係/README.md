@@ -2,6 +2,12 @@
 
 ## 作業フロー（FlowForge）
 
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: Jarvis ダッシュボード `/agent-team/311`と、このフォルダの [`flow.json`](./flow.json)（図は [`flow.md`](./flow.md)）
+- FlowForge は移行期間の参考・読むだけ: [flow_jTD-Wasy2tAaUlkDk_1EFdTk](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_jTD-Wasy2tAaUlkDk_1EFdTk)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 DX向けデモのため、**変更前フローは上書きせず残す**。本線の磨きは改訂版。
 
 **書き込み（編集）は `/flows/…` のみ。** `/share/…` は閲覧専用（読み取り専用と出る）。  

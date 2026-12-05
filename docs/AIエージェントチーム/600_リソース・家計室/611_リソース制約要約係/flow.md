@@ -1,5 +1,11 @@
 # フロー（AIオートメーション／Flowforge 写し）— 611 リソース制約・配車係（813 を統合）
 
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: Jarvis ダッシュボード `/agent-team/611`と、このフォルダの [`flow.json`](./flow.json)
+- FlowForge は移行期間の参考・読むだけ: [flow_azD9MyV6Lk3Pn63YMzf9uIFo](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_azD9MyV6Lk3Pn63YMzf9uIFo)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 - Flowforge: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_azD9MyV6Lk3Pn63YMzf9uIFo
 - 指示書: [`CLAUDE.md`](CLAUDE.md)
 - 状態: **動きA（使用量集計）は稼働、動きB（配車案）は試行中（2026-11-09 更新）**。2026-11-05 に 611 と 813 の統合を了承。registry・索引・BCP・CLAUDE.md は統合後の姿に更新済み（PR #246）。FlowForge への写しは未実施

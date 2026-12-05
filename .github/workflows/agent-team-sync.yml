@@ -5,6 +5,8 @@ name: Agent team dashboard sync
 #    社員フォルダの flow.json を変えたのに data/agentFlows/（工程表・図・プロンプトの写し）を作り直していなくても落とす（2026-12-06）
 # 2) 週1（土曜 07:30 JST ＝大佐の「週の候補出し」9:00 の前）: 再生成して差分があれば main へ commit、
 #    あわせて確認日時（agentTeamSyncState.json）を書く。画面の「最終確認」と古さの色はここから。
+#    同じ回で社員フォルダの状態シグナル 00_<印><状態>.md と部門の 00_状態ボード.md も registry から付け替える
+#    （2026-12-06。新しい定時は増やさず、この週次に乗せた。変化が無ければ commit しない）。
 # ボット一覧 config/orca_bots.json は CI から orca を呼べないため Mac で書き出す
 #   （scripts/jarvis_orca_bots_export.py --open-pr。手順は docs/AIエージェントチーム/22_運用状態の識別_20261011.md）。
 # GitHub Actions は PR を作れない設定（can_approve_pull_request_reviews=false）なので、週次は直接 commit。
@@ -23,6 +25,7 @@ on:
       - "apps/jarvis-dashboard/data/agentFlows/**"
       - "scripts/agent_builder_prompt.py"
       - "scripts/agent_profile.py"
+      - "scripts/agent_flow_source_links.py"
       - "config/profile.example.yaml"
       - "apps/jarvis-dashboard/data/agentDecisions.json"
       - ".github/workflows/agent-team-sync.yml"
@@ -59,6 +62,10 @@ jobs:
       - run: python -m pip install --quiet pyyaml
       - name: agentTeam.json が registry とそろっているか
         run: python scripts/jarvis_agent_team_status_sync.py --check
+      - name: 入口の「フローの正」がそろっているか（ずれは警告だけ）
+        run: |
+          python scripts/agent_flow_source_links.py --check || \
+            echo "::warning::flow.md・CLAUDE.md・README.md の「フローの正」がずれています（python scripts/agent_flow_source_links.py --write）"
 
   weekly:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -74,17 +81,20 @@ jobs:
       - run: python -m pip install --quiet pyyaml
       - name: 再生成と確認日時の記録
         run: python scripts/jarvis_agent_team_status_sync.py --dashboard-only --stamp-check
+      - name: 社員フォルダの状態シグナルを registry にそろえる
+        run: python scripts/jarvis_agent_team_status_sync.py --signals-only
       - name: main へ commit（生成物だけ）
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add apps/jarvis-dashboard/data/agentTeam.json apps/jarvis-dashboard/data/agentTeamSyncState.json apps/jarvis-dashboard/data/agentFlows
+          git add -A -- 'docs/AIエージェントチーム/*/00_*.md'
           if git diff --cached --quiet; then
             echo "変化なし"
             exit 0
           fi
-          git commit -m "chore(agent-team): 週次の同期確認（agentTeam.json）"
+          git commit -m "chore(agent-team): 週次の同期確認（agentTeam.json・状態シグナル）"
           for i in 1 2 3; do
             if git push; then
               echo "pushed (attempt $i)"

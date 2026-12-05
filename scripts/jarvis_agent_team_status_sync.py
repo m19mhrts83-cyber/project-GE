@@ -64,6 +64,8 @@ DRIVE_HUB = agent_profile.expand_path(
 JST = ZoneInfo("Asia/Tokyo")
 
 MARKER = {
+    # 全社員にそろえる（候補も・止めた／廃止した社員も ⛔停止 で。2026-12-06）
+    "候補": "00_⚪候補.md",
     "設計中": "00_🔵設計中.md",
     "運用確認": "00_🟡運用確認.md",
     "運用": "00_🟢運用.md",
@@ -76,6 +78,8 @@ ICON = {
     "運用": "🟢",
     "停止": "⛔",
 }
+# 社員の画面（jarvis-dashboard の /agent-team/<社員番号>）。URL の頭は profile の dashboard.base_url（直書きしない）
+DASHBOARD_BASE = str(agent_profile.get(_PROFILE_SHARED, "dashboard.base_url") or "").rstrip("/")
 README_PREFIX = {
     "設計中": "【設計中】",
     "運用確認": "【運用確認】",
@@ -108,43 +112,95 @@ def load_registry() -> dict:
     return yaml.safe_load(REG.read_text(encoding="utf-8"))
 
 
-def wipe_markers(folder: Path) -> None:
-    if not folder.is_dir():
-        return
-    for p in folder.iterdir():
-        if not p.is_file():
-            continue
-        n = p.name
-        if n == "STATUS.md" or n in MARKER.values():
-            p.unlink(missing_ok=True)
-            continue
-        if n.startswith("00_") and any(
-            x in n for x in ("運用", "設計中", "停止", "🟢", "🟡", "🔵", "⛔")
-        ):
-            p.unlink(missing_ok=True)
+MARKER_KEYWORDS = ("運用", "設計中", "停止", "候補", "🟢", "🟡", "🔵", "⛔", "⚪")
 
 
-def write_marker(folder: Path, aid: str, name: str, status: str, dry: bool) -> str | None:
-    fname = MARKER.get(status)
-    if dry:
-        return fname
-    folder.mkdir(parents=True, exist_ok=True)
-    wipe_markers(folder)
-    if not fname:
-        return None
-    depth = len(Path(folder.relative_to(HUB)).parts)
-    rel22 = "/".join([".."] * depth) + "/22_運用状態の識別_20261011.md"
-    body = (
-        f"# {status}\n\n"
-        f"この**ファイル名**が状態の印です（中身を開かなくてよい）。\n\n"
-        f"- ID: `{aid}`\n"
-        f"- 名前: {name}\n"
-        f"- 正本: `agents_registry.yaml` → `agents[\"{aid}\"].status`\n"
-        f"- ルール: [`22_運用状態の識別_20261011.md`]({rel22})\n"
-        f"- 更新: {date.today().isoformat()}\n"
+def is_marker_name(n: str) -> bool:
+    return n == "STATUS.md" or n in MARKER.values() or (
+        n.startswith("00_") and n.endswith(".md") and any(x in n for x in MARKER_KEYWORDS)
     )
-    (folder / fname).write_text(body, encoding="utf-8")
-    return fname
+
+
+def wipe_markers(folder: Path, keep: str | None = None) -> list[str]:
+    """古い 00_<印><状態>.md を消す（keep は残す）。消した名前を返す。"""
+    removed: list[str] = []
+    if not folder.is_dir():
+        return removed
+    for p in folder.iterdir():
+        if p.is_file() and p.name != keep and is_marker_name(p.name):
+            p.unlink(missing_ok=True)
+            removed.append(p.name)
+    return removed
+
+
+def dashboard_ref(aid: str) -> str:
+    """社員の画面への参照。base_url が無い時は道筋だけ（推測で URL を作らない）。"""
+    path = f"/agent-team/{aid}"
+    if DASHBOARD_BASE:
+        return f"[Jarvis ダッシュボード {path}]({DASHBOARD_BASE}{path})"
+    return f"Jarvis ダッシュボード `{path}`"
+
+
+def _marker_reason(a: dict) -> str:
+    detail = status_detail(a.get("status"))
+    note = re.sub(r"\s+", " ", str(a.get("note") or "")).strip()
+    if len(note) > 240:
+        note = note[:240].rstrip() + "…"
+    # 状態の行に理由付きの status を出すので、根拠は note を優先（無ければ status の理由）
+    return note or detail or "（registry に記載なし）"
+
+
+_MARKER_DATE_RE = re.compile(r"^- 更新: (\d{4}-\d{2}-\d{2})", re.M)
+
+
+def render_marker(folder: Path, aid: str, a: dict, status: str, updated: str) -> str:
+    depth = len(Path(folder.relative_to(HUB)).parts)
+    up = "/".join([".."] * depth)
+    return (
+        f"# {ICON.get(status, '')}{status}\n\n"
+        f"この**ファイル名**が状態の印です（中身を開かなくてよい）。"
+        f"週次で自動更新（手で付け替えない。直す時は registry）。\n\n"
+        f"- ID: `{aid}`\n"
+        f"- 名前: {a.get('name') or ''}\n"
+        f"- 状態: {status_detail(a.get('status')) or status}\n"
+        f"- 判断の根拠: {_marker_reason(a)}\n"
+        f"- 画面: {dashboard_ref(aid)}\n"
+        f"- 正本: [`agents_registry.yaml`]({up}/agents_registry.yaml) → `agents[\"{aid}\"].status`\n"
+        f"- ルール: [`22_運用状態の識別_20261011.md`]({up}/22_運用状態の識別_20261011.md)\n"
+        f"- 更新: {updated}\n"
+    )
+
+
+def write_marker(
+    folder: Path, aid: str, a: dict, status: str, dry: bool, *, today: str | None = None
+) -> tuple[str | None, bool]:
+    """状態シグナル 00_<印><状態>.md を registry にそろえる。(ファイル名, 変わったか)。
+
+    何度流しても同じ結果: 状態も中身も同じなら書かない。「更新」は状態が変わった日
+    （同じ名前のファイルが既にあれば、その日付を引き継ぐ）。
+    """
+    fname = MARKER.get(status)
+    if not fname:
+        return None, False
+    today = today or datetime.now(JST).date().isoformat()
+    target = folder / fname
+    updated = today
+    old = target.read_text(encoding="utf-8") if target.is_file() else ""
+    if old:
+        m = _MARKER_DATE_RE.search(old)
+        if m:
+            updated = m.group(1)
+    body = render_marker(folder, aid, a, status, updated)
+    if old and old != body and updated != today:
+        # 根拠・名前などが変わった時は、その日を更新日にする
+        body = render_marker(folder, aid, a, status, today)
+    stale = [p.name for p in folder.iterdir() if p.is_file() and p.name != fname and is_marker_name(p.name)] if folder.is_dir() else []
+    changed = old != body or bool(stale)
+    if changed and not dry:
+        folder.mkdir(parents=True, exist_ok=True)
+        wipe_markers(folder, keep=fname)
+        target.write_text(body, encoding="utf-8")
+    return fname, changed
 
 
 def ensure_readme_prefix(readme: Path, status: str, dry: bool) -> None:
@@ -155,8 +211,6 @@ def ensure_readme_prefix(readme: Path, status: str, dry: bool) -> None:
     lines = text.splitlines()
     if not lines:
         return
-    import re
-
     m = re.match(r"^#\s*(【[^】]+】)?\s*(.+)$", lines[0])
     if not m:
         return
@@ -175,34 +229,44 @@ def ensure_readme_prefix(readme: Path, status: str, dry: bool) -> None:
 
 def write_dept_board(
     dept_id: str, dept: dict, agents: list[tuple[str, dict]], dry: bool
-) -> Path:
+) -> tuple[Path, bool]:
+    """部門の状態ボード。表が同じなら書かない（更新日は表が変わった日）。(パス, 変わったか)。"""
     dpath = HUB / dept["path"]
     out = dpath / "00_状態ボード.md"
     rows = []
     for aid, a in sorted(agents, key=lambda x: x[0]):
         st = base_status(a.get("status"))
         icon = ICON.get(st, "⚪")
-        mark = MARKER.get(st, "—（候補はマーカーなし）")
+        mark = MARKER.get(st, "—")
         folder = Path(a["path"]).name
         label = status_detail(a.get("status")) or st
         rows.append(
             f"| `{aid}` | {icon} | {label} | [{folder}](./{folder}/) | `{mark}` |"
         )
-    body = (
-        f"# {dept_id} {dept['name']} — 状態ボード\n\n"
-        f"部門を展開したときに**一目で**配下の運用状態がわかる一覧。\n\n"
-        f"- 正本: [`../agents_registry.yaml`](../agents_registry.yaml) の `status`\n"
-        f"- 識別ルール: [`../22_運用状態の識別_20261011.md`](../22_運用状態の識別_20261011.md)\n"
-        f"- 同期: `scripts/jarvis_agent_team_status_sync.py`（作成・status変更のあと実行）\n"
-        f"- 更新: {date.today().isoformat()}\n\n"
-        f"| ID | 印 | 状態 | フォルダ | マーカーファイル |\n"
-        f"|---|---|---|---|---|\n"
-        + "\n".join(rows)
-        + "\n"
-    )
+    def render(updated: str) -> str:
+        return (
+            f"# {dept_id} {dept['name']} — 状態ボード\n\n"
+            f"部門を展開したときに**一目で**配下の運用状態がわかる一覧。\n\n"
+            f"- 正本: [`../agents_registry.yaml`](../agents_registry.yaml) の `status`\n"
+            f"- 識別ルール: [`../22_運用状態の識別_20261011.md`](../22_運用状態の識別_20261011.md)\n"
+            f"- 同期: `scripts/jarvis_agent_team_status_sync.py`（週次で自動。作成・status変更のあとも実行）\n"
+            f"- 更新: {updated}\n\n"
+            f"| ID | 印 | 状態 | フォルダ | マーカーファイル |\n"
+            f"|---|---|---|---|---|\n"
+            + "\n".join(rows)
+            + "\n"
+        )
+
+    old = out.read_text(encoding="utf-8") if out.is_file() else ""
+    m = _MARKER_DATE_RE.search(old)
+    body = render(m.group(1)) if m else ""
+    if body != old:
+        body = render(datetime.now(JST).date().isoformat())
+    changed = body != old
     if not dry:
         dpath.mkdir(parents=True, exist_ok=True)
-        out.write_text(body, encoding="utf-8")
+        if changed:
+            out.write_text(body, encoding="utf-8")
         # link from 01_部門.md if present（並び: 00_状態ボード → 01_部門）
         dept_md = dpath / "01_部門.md"
         legacy = dpath / "00_部門.md"
@@ -218,7 +282,7 @@ def write_dept_board(
                     "（registry 同期）\n"
                 )
                 dept_md.write_text(t, encoding="utf-8")
-    return out
+    return out, changed
 
 
 def sync_drive(rel: Path, dry: bool, *, dst_rel: Path | None = None) -> None:
@@ -1718,6 +1782,47 @@ def export_agent_flows(data: dict, check: bool = False) -> bool:
     return True
 
 
+def _agents_by_dept(data: dict) -> dict[str, list[tuple[str, dict]]]:
+    depts = data.get("departments") or {}
+    by_dept: dict[str, list[tuple[str, dict]]] = {str(k): [] for k in depts}
+    for aid, a in (data.get("agents") or {}).items():
+        p = str(a.get("path") or "")
+        top = Path(p).parts[0] if p else ""
+        did = top[:3] if len(top) >= 3 and top[:3].isdigit() else str(aid)[:1] + "00"
+        by_dept.setdefault(did, []).append((str(aid), a))
+    return by_dept
+
+
+def sync_signals(data: dict, dry: bool) -> dict[str, int]:
+    """社員フォルダの状態シグナル（00_<印><状態>.md）と部門の状態ボードを registry にそろえる。
+
+    週次の GHA（agent-team-sync）と手動の全体同期の両方から呼ぶ。何度流しても同じ結果
+    （状態も中身も同じなら書かない）。返り値: 印ごとの件数と、変わった数（changed）。
+    """
+    counts: dict[str, int] = {}
+    changed = 0
+    for aid, a in sorted((data.get("agents") or {}).items(), key=lambda x: str(x[0])):
+        st = base_status(a.get("status"))
+        folder = HUB / a["path"]
+        if not folder.is_dir():
+            print(f"  ✗ [{aid}] フォルダが無い: {a['path']}（作らない）")
+            continue
+        fname, ch = write_marker(folder, str(aid), a, st, dry)
+        counts[fname or "—"] = counts.get(fname or "—", 0) + 1
+        if ch:
+            changed += 1
+            print(f"  [{aid}] {st} → {fname}{'（予定）' if dry else ''}")
+    by_dept = _agents_by_dept(data)
+    for did, dept in sorted((data.get("departments") or {}).items(), key=lambda x: str(x[0])):
+        alist = by_dept.get(str(did), [])
+        out, ch = write_dept_board(str(did), dept, alist, dry)
+        if ch:
+            changed += 1
+            print(f"  board {did}: {out.relative_to(HUB)}{'（予定）' if dry else ''}")
+    counts["changed"] = changed
+    return counts
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dry-run", action="store_true")
@@ -1737,6 +1842,11 @@ def main() -> int:
         help="--dashboard-only のあと agentTeamSyncState.json に確認日時を書く（週次 GHA 用）",
     )
     ap.add_argument(
+        "--signals-only",
+        action="store_true",
+        help="社員フォルダの状態シグナル 00_<印><状態>.md と部門の状態ボードだけそろえる（週次 GHA 用）",
+    )
+    ap.add_argument(
         "--check",
         action="store_true",
         help="agentTeam.json が registry 等と一致するかだけ確かめる（ずれていれば終了コード1）",
@@ -1746,7 +1856,17 @@ def main() -> int:
     if args.check:
         ok = write_dashboard_json(data, True, check=True)
         ok = export_agent_flows(data, check=True) and ok
+        sig = sync_signals(data, True)
+        if sig["changed"]:
+            # シグナルのずれは止めない（週次の agent-team-sync が registry から付け替える）
+            print(f"::warning::状態シグナルが registry とずれています（{sig['changed']} 件。週次で自動で付け替え。手元なら --signals-only）")
         return 0 if ok else 1
+    if args.signals_only:
+        print("📎 agent_team status signals")
+        sig = sync_signals(data, args.dry_run)
+        summary = " / ".join(f"{k}={v}" for k, v in sorted(sig.items()) if k != "changed")
+        print(f"  signals: {summary}（変わった数 {sig['changed']}）")
+        return 0
     if args.dashboard_only:
         print("📎 agent_team dashboard sync（dashboard-only）")
         before = DASH_JSON.read_text(encoding="utf-8") if DASH_JSON.is_file() else ""
@@ -1774,20 +1894,13 @@ def main() -> int:
     agents = data.get("agents") or {}
     depts = data.get("departments") or {}
 
-    by_dept: dict[str, list[tuple[str, dict]]] = {str(k): [] for k in depts}
-    for aid, a in agents.items():
-        p = str(a.get("path") or "")
-        top = Path(p).parts[0] if p else ""
-        did = top[:3] if len(top) >= 3 and top[:3].isdigit() else str(aid)[:1] + "00"
-        by_dept.setdefault(did, []).append((str(aid), a))
-
     print("📎 agent_team status sync")
+    sync_signals(data, args.dry_run)
     for aid, a in sorted(agents.items(), key=lambda x: str(x[0])):
         st = base_status(a.get("status"))
-        folder = HUB / a["path"]
-        fname = write_marker(folder, str(aid), a.get("name") or "", st, args.dry_run)
+        fname = MARKER.get(st)
         if not args.dry_run:
-            ensure_readme_prefix(folder / "README.md", st, False)
+            ensure_readme_prefix(HUB / a["path"] / "README.md", st, False)
             if not args.no_drive:
                 # Drive 側もマーカーを一旦消してから正を写す（旧印の二重残し防止）
                 drive_folder = DRIVE_HUB / a["path"]
@@ -1796,20 +1909,13 @@ def main() -> int:
                     sync_drive(Path(a["path"]) / fname, False)
                 sync_drive(Path(a["path"]) / "README.md", False)
                 (drive_folder / "STATUS.md").unlink(missing_ok=True)
-        mark = fname or "—"
-        print(f"  [{aid}] {st} → {mark}")
 
-    for did, dept in sorted(depts.items(), key=lambda x: str(x[0])):
-        alist = by_dept.get(str(did), [])
-        out = write_dept_board(str(did), dept, alist, args.dry_run)
-        print(f"  board {did}: {out.relative_to(HUB)} ({len(alist)} agents)")
-        if not args.dry_run and not args.no_drive:
+    if not args.dry_run and not args.no_drive:
+        for did, dept in sorted(depts.items(), key=lambda x: str(x[0])):
             sync_drive(Path(dept["path"]) / "00_状態ボード.md", False)
             sync_drive(Path(dept["path"]) / "01_部門.md", False)
             # 旧名の残骸を Drive から消す
-            old_drive = DRIVE_HUB / dept["path"] / "00_部門.md"
-            if not args.dry_run:
-                old_drive.unlink(missing_ok=True)
+            (DRIVE_HUB / dept["path"] / "00_部門.md").unlink(missing_ok=True)
 
     write_dashboard_json(data, args.dry_run)
     if not args.dry_run:

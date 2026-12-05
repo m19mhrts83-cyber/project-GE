@@ -1,5 +1,10 @@
 # フロー — ポイント・還元ウォッチ係（614）
 
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: Jarvis ダッシュボード `/agent-team/614`と、このフォルダの [`flow.json`](./flow.json)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 **状態**: **第2稿**（Codex レビュー反映・Claude 2026-11-23）。第1稿は PR #595。Codex の再確認・松野さんの図の確認はこれから。  
 親: 600 リソース・家計BL ラコ #36（『魂を込める』今週の社員＝614）。  
 図（同じ内容）: [`flow.json`](./flow.json)（正本）・[`flow.html`](./flow.html)（ブラウザで開く。金融サイト・DB・Slack に接続しない）。  
