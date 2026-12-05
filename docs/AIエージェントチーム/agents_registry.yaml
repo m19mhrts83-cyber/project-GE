@@ -165,6 +165,17 @@ agents:
     tool_notes: triage→#consult 返信／見送り／後回し(Todoist)。VRは516。mute学習あり。スター付き（人が選んだもの）は116の工程03＝Claude予定タスク（平日8:38・#report報告）が起票し、カードには出さない
     schedule: '朝バンドル／昼12:30GHA／night後／手動／スター起票 平日8:38（Claude予定タスク・116工程03）'
     note: '設計中（2026-10-19）。正本 docs/Jarvis_メール要対応_Slack操作_20261019.md'
+  '117':
+    name: 物件調査代行係
+    path: 100_連絡・物件動向把握室/117_物件調査代行係
+    flowforge_id: flow_ImDyYxGnAiO8PZyhWPlHJwoY
+    flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_ImDyYxGnAiO8PZyhWPlHJwoY
+    status: 設計中
+    report: report
+    trigger: 時間＋イベント＋人
+    tool_notes: S1（Grok物件調査）が枠切れで止まった日だけ Orca が代行して114の手前へ渡すBCP係。送信しない。動かす仕組みは未実装
+    schedule: '毎日11:30の停止点検（案・未実装）／ホークの止まり予告／手動'
+    note: '設計中（2026-12-05）。flow.md が正。未決5点あり'
   '211':
     name: 返信案内下書き係
     path: 200_返信・案内文面制作室/211_返信案内下書き係
