@@ -8,6 +8,14 @@ import MqFactsForm from "@/components/MqFactsForm";
 import MqPlanForm from "@/components/MqPlanForm";
 import MqZaimIngestPanel from "@/components/MqZaimIngestPanel";
 import MqStrackPanel from "@/components/MqStrackPanel";
+import MqPqBreakdown from "@/components/MqPqBreakdown";
+import {
+  buildOccupancyUnits,
+  buildPqRows,
+  occupancyForMonth,
+  occupancyRecordedThrough,
+  type PropertyUnitLite,
+} from "@/lib/mqOccupancy";
 import { fmtMqMan } from "@/lib/mqUnits";
 import {
   aggregatePlanAnnual,
@@ -223,6 +231,17 @@ export default async function MqPage({
     .select("property_id", { count: "exact", head: true })
     .eq("status", "occupied");
 
+  // Q（入居戸数）の月数え用。号室メモ（payload.status_raw）と現況だけを使う
+  const { data: propertyUnitRowsRaw } = await supabase
+    .from("property_units")
+    .select("property_id,property_name,room,status,rent,updated_at,payload");
+  const occupancy = buildOccupancyUnits(
+    (propertyUnitRowsRaw ?? []) as PropertyUnitLite[]
+  );
+  const occupancyThrough = occupancyRecordedThrough(occupancy.units);
+  const occEntity =
+    entity === "personal" || entity === "corporate" ? entity : "combined";
+
   let rows: MqFactRow[];
   let error: Error | null = null;
   try {
@@ -417,6 +436,23 @@ export default async function MqPage({
         }),
       };
     }
+    if (
+      grain === "month" &&
+      line === "realestate" &&
+      agg.computed &&
+      occupancy.units.length > 0
+    ) {
+      const occ = occupancyForMonth(occupancy.units, period, occEntity);
+      return {
+        ...agg,
+        computed: computeMq({
+          pq: agg.input.pq,
+          vq: agg.input.vq,
+          f: agg.input.f,
+          q: occ.occupied > 0 ? occ.occupied : null,
+        }),
+      };
+    }
     if (subset.length > 0 || grain !== "year" || line !== "realestate") {
       return agg;
     }
@@ -570,6 +606,33 @@ export default async function MqPage({
     };
     byLine = [];
   }
+
+  // 月ごとの P×Q=PQ（不動産のみ・選んだ年の実績月）
+  const pqYear = periodA.slice(0, 4);
+  const pqMonths = line === "realestate" && occupancy.units.length > 0
+    ? months.filter(
+        (m) =>
+          m.startsWith(pqYear) &&
+          filterFactsMonth(rows, "realestate", entity, m).length > 0
+      )
+    : [];
+  const sumPq = (ent: EntityFilter, m: string): number | null => {
+    const sub = filterFactsMonth(rows, "realestate", ent, m);
+    return sub.length ? aggregateRows(sub, "month").input.pq : null;
+  };
+  const pqRows = buildPqRows(
+    occupancy.units,
+    pqMonths,
+    Object.fromEntries(pqMonths.map((m) => [m, sumPq(entity, m)])),
+    {
+      entity: occEntity,
+      recordedThrough: occupancyThrough,
+      pqByEntityMonth: {
+        personal: Object.fromEntries(pqMonths.map((m) => [m, sumPq("personal", m)])),
+        corporate: Object.fromEntries(pqMonths.map((m) => [m, sumPq("corporate", m)])),
+      },
+    }
+  );
 
   function href(next: Record<string, string>) {
     const p = new URLSearchParams({
@@ -1507,6 +1570,16 @@ export default async function MqPage({
           </p>
         ) : null}
       </div>
+
+          {pqRows.length > 0 && mode !== "pp" ? (
+            <MqPqBreakdown
+              rows={pqRows}
+              highlightMonth={grain === "month" ? periodA : null}
+              showEntityBreakdown={entity === "combined"}
+              recordedThrough={occupancyThrough}
+              unmatched={occupancy.unmatched}
+            />
+          ) : null}
 
           <div className="mq-dual" style={{ marginTop: 12 }}>
             <MqStrackPanel

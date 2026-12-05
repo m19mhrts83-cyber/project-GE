@@ -4,7 +4,13 @@
 import { useMemo, useState } from "react";
 import type { MqComputed } from "@/lib/mqEquations";
 import { formatRatio } from "@/lib/mqEquations";
-import { fmtMqMan } from "@/lib/mqUnits";
+import { fmtManUnit, fmtMqMan } from "@/lib/mqUnits";
+
+/** 単価は万円整数だと粗いので、PQ÷Q 等を小数1桁で出す */
+function unitOrDash(total: number, q: number | null): string {
+  if (q == null || !(q > 0)) return "—";
+  return fmtManUnit(total / q);
+}
 
 type AccountMapSummary = {
   category_match: string;
@@ -125,7 +131,7 @@ export default function MqStrackPanel({
           <div className="mq-box-label">PQ 売上</div>
           <div className="mq-box-val">{yenOrDash(c.pq)}</div>
           <div className="meta">
-            P {yenOrDash(c.p)} × Q {c.q ?? "—"}
+            P {unitOrDash(c.pq, c.q)} × Q {c.q ?? "—"}
             {qUnitLabel ? `（${qUnitLabel}）` : ""}
           </div>
         </div>
@@ -389,11 +395,11 @@ export default function MqStrackPanel({
             {c.q == null ? "要確認" : `${c.q.toLocaleString("ja-JP")}${qUnitLabel ? ` ${qUnitLabel}` : ""}`}
           </div>
           <div className="k">P = PQ ÷ Q</div>
-          <div className="v">{c.p == null ? "要確認" : fmtMqMan(c.p)}</div>
+          <div className="v">{c.p == null ? "要確認" : unitOrDash(c.pq, c.q)}</div>
           <div className="k">V = VQ ÷ Q</div>
-          <div className="v">{c.v == null ? "要確認" : fmtMqMan(c.v)}</div>
+          <div className="v">{c.v == null ? "要確認" : unitOrDash(c.vq, c.q)}</div>
           <div className="k">M = MQ ÷ Q = P - V</div>
-          <div className="v">{c.m == null ? "要確認" : fmtMqMan(c.m)}</div>
+          <div className="v">{c.m == null ? "要確認" : unitOrDash(c.mq, c.q)}</div>
           <div className="k">m/p</div>
           <div className="v">{formatRatio(c.mOverP)}</div>
         </div>

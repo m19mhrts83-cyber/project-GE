@@ -2254,3 +2254,16 @@ code {
   gap: 8px;
   margin-top: 10px;
 }
+
+/* MQ: 月ごとの P×Q=PQ */
+.mq-pq-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.mq-pq-table {
+  width: 100%;
+  white-space: nowrap;
+}
+.mq-pq-table tr.mq-pq-hl td {
+  background: color-mix(in srgb, var(--accent, #4a7) 10%, transparent);
+}

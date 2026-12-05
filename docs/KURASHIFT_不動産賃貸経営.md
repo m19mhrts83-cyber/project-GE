@@ -298,6 +298,14 @@ kurashift_re_deals (
 
 ---
 
+## MQ実績の PQ＝P×Q（2026-12-06〜）
+
+`/mq` の不動産・実績に、月ごとの「P 平均賃料 × Q 入居戸数 ＝ PQ 賃料収入」表を出す（`apps/trade-desk/lib/mqOccupancy.ts`・`components/MqPqBreakdown.tsx`）。DB 書き込みなし・画面計算。
+
+- **Q**: `property_units` の号室メモ（`payload.status_raw` の「空室 YY/M → 入居 YY/M」）と現況 status。空室月〜入居月の前月を空室、月単位。名義・取得月は物件マスタ。メール由来の `property_occupancy_events` は使わない（ぶれが大きい）。
+- **P**: PQ÷Q（入金ベースの平均）。契約賃料の平均（`rent`）は参考で添える。
+- 空室記録が何月まで反映済みかを画面に出す。記録が追いつくまでの本人申告は `OWNER_VACANCY_NOTES`（名義単位）に置き、画面に注記する。記録を更新し続ける仕組みは別件（アイテム287）。
+
 ## 参照
 
 - 製品: `docs/Trade_Desk.md`
