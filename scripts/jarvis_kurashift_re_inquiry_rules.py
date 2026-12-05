@@ -55,6 +55,40 @@ def load_config() -> dict[str, Any]:
     return yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {}
 
 
+# 全停止（2026-12-05 松野さん）: どの経路からも物件問合せを送らない。
+# YAML `inquiry_send_stop: true` か env `JARVIS_INQUIRY_SEND_STOP=1` のどちらかで止まる。
+SEND_STOP_ENV = "JARVIS_INQUIRY_SEND_STOP"
+SEND_STOP_KEY = "inquiry_send_stop"
+
+
+def inquiry_send_stop_reason(cfg: dict[str, Any] | None = None) -> str:
+    """止めるべきなら理由（空文字なら送信可）。設定が読めない時は止める側に倒す。"""
+    v = (os.environ.get(SEND_STOP_ENV) or "").strip().lower()
+    if v in ("1", "true", "yes", "on"):
+        return f"env:{SEND_STOP_ENV}"
+    if cfg is None:
+        if not CONFIG_PATH.is_file():
+            return "config_missing"
+        try:
+            cfg = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {}
+        except Exception as e:  # 読取失敗を「止めない」と扱わない
+            return f"config_unreadable:{type(e).__name__}"
+    if bool((cfg or {}).get(SEND_STOP_KEY)):
+        return f"config:{SEND_STOP_KEY}"
+    return ""
+
+
+def is_orca_source(deal: dict[str, Any]) -> bool:
+    """117 物件調査代行係の代行分（source=orca）。114 で必ず B（自動送信しない）。"""
+    if str(deal.get("source") or "").strip().lower() == "orca":
+        return True
+    sj = deal.get("summary_json") if isinstance(deal.get("summary_json"), dict) else {}
+    for k in ("source", "research_source"):
+        if str(sj.get(k) or "").strip().lower() == "orca":
+            return True
+    return False
+
+
 def find_instant_death_keyword(
     deal: dict[str, Any], cfg: dict[str, Any] | None = None
 ) -> str | None:

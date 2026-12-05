@@ -543,6 +543,16 @@ def send_inquiry(
     if not confirm and not dry_run:
         return {"ok": False, "error": "need --i-confirm-send or --dry-run"}
 
+    # 全停止（config inquiry_send_stop / env JARVIS_INQUIRY_SEND_STOP）。送信の最終関門。
+    if not dry_run:
+        from jarvis_kurashift_re_inquiry_rules import inquiry_send_stop_reason
+
+        stop = inquiry_send_stop_reason()
+        if stop:
+            out = {"ok": False, "error": "send_stopped", "reason": stop, "deal_id": deal_id}
+            print(f"KURASHIFT_RESULT:{json.dumps(out, ensure_ascii=False)}")
+            return out
+
     # 311 送信前品質（誤送防止）。二重送信ロックではない。
     if confirm and not dry_run and not handoff:
         gate = _run_inquiry_311_gate(

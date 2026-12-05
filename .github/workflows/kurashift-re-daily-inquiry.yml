@@ -4,11 +4,11 @@ name: KURASHIFT RE Daily Inquiry (Tier3 Cloud Auto)
 # 1. 仲介業者メールの新着取込・スコア判定・自動既読化
 # 2. 仲介業者返信メールの取込・添付PDF保存・返信既読化
 # 3. 候補一覧の鮮度維持（stale cleanup）
-# 4. Tier3 第一問合せ（資料請求）の安全自動送信
-#    - 1仲介会社1日1通（最高スコア優先選定）
-#    - 即死級ネガティブキーワード除外（再建築不可・借地権・事故物件等）
-#    - スパム防止ランダムジッター（60-120秒待機）
-#    - 朝刊/夕刊サマリー生成（専用LINE通知 & ログ出力）
+# 4. Tier3 候補を 114（物件一次判定）の振分へ渡す（2026-12-05〜 ここからは直接送信しない）
+#    - 1仲介会社1日1通（最高スコア優先選定）・即死級ネガティブキーワード除外
+#    - A → 511 の送信キュー（送信は Mac worker。1日上限・全停止・source=orca 拒否は 511 側）
+#    - B → #consult Yes/No（Mac の 114 定期が投稿）／C → 報告のみ
+#    - 全停止: config/kurashift_re_inquiry_auto.yaml の inquiry_send_stop か repo 変数 JARVIS_INQUIRY_SEND_STOP=1
 # 5. 障害時は jarvis-ops-fail-watch が自動検知
 
 on:
@@ -26,7 +26,7 @@ on:
         type: boolean
         default: false
       limit:
-        description: "送信上限（0=日次cap残り）"
+        description: "今回 511 へ渡す上限（0=制限なし。1日上限は 511 側）"
         required: false
         default: "5"
       skip_ingest:
@@ -110,8 +110,9 @@ jobs:
           echo "🧹 候補一覧の鮮度維持（30日放置・14日低スコアの自動見送り退避）を実行中..."
           python scripts/jarvis_kurashift_re_cleanup.py --apply
 
-      - name: Step 4 - Tier3 Safe Auto Inquiry Send
+      - name: Step 4 - Tier3 candidates to 114 gate (A goes to 511 queue)
         env:
+          JARVIS_INQUIRY_SEND_STOP: ${{ vars.JARVIS_INQUIRY_SEND_STOP }}
           JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
           JARVIS_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.JARVIS_SUPABASE_SERVICE_ROLE_KEY }}
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
@@ -120,7 +121,7 @@ jobs:
           LIMIT: ${{ github.event.inputs.limit || '5' }}
         run: |
           set -euo pipefail
-          echo "🚀 Tier3 安全自動送信（1社1通制限・即死KW除外・ジッター待機）を実行中..."
+          echo "🚦 Tier3 候補 → 114 振分（A は 511 キューへ。ここでは送信しない）..."
           ARGS=(--i-confirm-send)
           if [[ "$DRY_RUN" == "true" ]]; then
             ARGS+=(--dry-run-send)

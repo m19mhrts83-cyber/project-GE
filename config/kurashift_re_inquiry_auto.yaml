@@ -3,9 +3,15 @@
 # Python: scripts/jarvis_kurashift_re_inquiry_rules.py
 
 version: 2
-updated: "2026-10-12"
+updated: "2026-12-05"
 
-# Tier3 完全自動送信 — ユーザー明示合意により完全自走有効化
+# 全停止（止める1行）: true にすると、どの経路からも物件問合せを送らない。
+#   114→511 のキュー積み・Tier3 定時・Mac job worker の送信・Vercel 予備送信（GHA ping）が止まる。
+#   env JARVIS_INQUIRY_SEND_STOP=1 でも同じ（Vercel 本体は env だけ見る）。
+inquiry_send_stop: false
+
+# Tier3 — 高スコア候補の自動進行（ユーザー明示合意 2026-09-07）
+# 2026-12-05〜 GHA から直接送信しない。114 の振分へ渡し、A だけ 511 の送信キューへ（上限は 511 側）。
 tier3_auto_send:
   enabled: true
   enable_after_note: "2026-09-07 ユーザー明示合意により完全自動送信（Tier3）を有効化。1社1日1通・最高スコア優先・即死KW除外・ジッター待機・朝昼夕夜レポート稼働"

@@ -615,6 +615,23 @@ def classify_lane(deal: dict[str, Any]) -> dict[str, Any]:
         f"価格帯/スコア: {deal.get('price_man') or g.get('price_man') or '—'}万 / score={score}",
     ]
 
+    # 117 の代行分（source=orca）は A にせず必ず B（511 の送信前で止める。2026-12-05 決定）
+    from jarvis_kurashift_re_inquiry_rules import is_orca_source
+
+    if is_orca_source(deal):
+        return {
+            "lane": "B",
+            "reason": "117代行（source=orca）は人ゲート",
+            "listen": listen,
+            "inquiry_action": action,
+            "inquiry_status": inq,
+            "has_to": has_to,
+            "tier3": bool(ev.get("tier3")),
+            "three_points": three,
+            "eval": ev,
+            "orca": True,
+        }
+
     # C: 保留・見送り・investigate_only
     if action == "investigate_only" or listen in ("保留", "見送り", "見送り候補"):
         return {
@@ -1774,15 +1791,56 @@ def fetch_gate_candidates(sb: Any, *, limit: int = 80) -> list[dict[str, Any]]:
     return rows
 
 
+def _today_start_utc_iso() -> str:
+    today = datetime.now(JST).replace(hour=0, minute=0, second=0, microsecond=0)
+    return today.astimezone(timezone.utc).isoformat()
+
+
+def count_today_inquiry_jobs(sb: Any) -> int:
+    """今日（JST）積まれた第一問合せジョブ数（失敗・取消を除く）。経路をまとめて数える。"""
+    resp = (
+        sb.table("kurashift_jobs")
+        .select("id, status")
+        .eq("job_type", "re_deal_inquiry_send")
+        .in_("status", ["queued", "running", "succeeded"])
+        .gte("created_at", _today_start_utc_iso())
+        .limit(500)
+        .execute()
+    )
+    return len(resp.data or [])
+
+
+def daily_send_cap() -> int:
+    from jarvis_kurashift_re_inquiry_rules import load_config
+
+    try:
+        return int((load_config() or {}).get("daily_send_cap") or 5)
+    except (TypeError, ValueError):
+        return 5
+
+
 def enqueue_inquiry_job(
     sb: Any,
     deal: dict[str, Any],
     *,
     source: str,
     dry_run: bool = False,
+    auto: bool = False,
 ) -> dict[str, Any]:
-    """既存 re_deal_inquiry_send ジョブを積む（Mac worker が送信）。"""
+    """既存 re_deal_inquiry_send ジョブを積む（Mac worker が送信）。送信経路は 511 のここ1本。
+
+    auto=True（114 A レーン・Tier3 からの自動分）は、source=orca を拒否し、
+    1日の上限（daily_send_cap）を全経路の当日ジョブ数でまとめて数える。
+    人の Yes（B）は上限で止めない（数には入る）。全停止はどちらも止める。
+    """
+    from jarvis_kurashift_re_inquiry_rules import inquiry_send_stop_reason, is_orca_source
+
     deal_id = str(deal["id"])
+    stop = inquiry_send_stop_reason()
+    if stop:
+        return {"ok": True, "skipped": "send_stopped", "reason": stop}
+    if auto and is_orca_source(deal):
+        return {"ok": True, "skipped": "orca_requires_b"}
     inq = inquiry_status(deal)
     if inq in ("sending", "awaiting_reply", "has_reply"):
         return {"ok": True, "skipped": "already_active", "inquiry_status": inq}
@@ -1809,6 +1867,15 @@ def enqueue_inquiry_job(
                 }
     except Exception as e:
         return {"ok": False, "error": f"job_list: {e}"}
+
+    if auto:
+        cap = daily_send_cap()
+        try:
+            today_n = count_today_inquiry_jobs(sb)
+        except Exception as e:  # 数えられない時は自動分を積まない
+            return {"ok": False, "error": f"daily_cap_count: {e}"}
+        if today_n >= cap:
+            return {"ok": True, "skipped": "daily_cap", "today": today_n, "cap": cap}
 
     now = now_iso()
     title = str(deal.get("title") or "")[:60]

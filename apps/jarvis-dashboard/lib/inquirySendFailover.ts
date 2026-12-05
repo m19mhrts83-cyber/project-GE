@@ -91,6 +91,14 @@ async function claimJobSafe(
   return Boolean(data?.id);
 }
 
+/** env JARVIS_INQUIRY_SEND_STOP=1|true|yes|on で、どの問合せも送らない。 */
+export function inquirySendStopped(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const v = (env.JARVIS_INQUIRY_SEND_STOP || "").trim().toLowerCase();
+  return ["1", "true", "yes", "on"].includes(v);
+}
+
 export type FailoverResult = {
   ok: boolean;
   processed: number;
@@ -103,6 +111,10 @@ export async function runInquirySendFailover(opts?: {
 }): Promise<FailoverResult> {
   if ((process.env.INQUIRY_VERCEL_FAILOVER || "1").trim() === "0") {
     return { ok: true, processed: 0, results: [{ skipped: "disabled" }] };
+  }
+  // 全停止（2026-12-05）。リポの config inquiry_send_stop は GHA ping 側で見て呼ばない。
+  if (inquirySendStopped()) {
+    return { ok: true, processed: 0, results: [{ skipped: "send_stopped" }] };
   }
   const client = sb();
   if (!client) {
