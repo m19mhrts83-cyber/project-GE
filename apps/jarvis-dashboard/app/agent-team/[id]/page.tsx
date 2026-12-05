@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import Shell from "@/components/Shell";
+import AgentFlowSection from "@/components/agent-team/builder/AgentFlowSection";
+import { getAgentFlow } from "@/lib/agentFlowData";
+import "../../agent-builder.css";
 import {
   flowforgeOpenLabel,
   flowforgeOpenUrl,
@@ -36,6 +39,10 @@ export default async function AgentTeamDetailPage({
   const editUrl = agent.flowforge_edit_url || agent.flowforge_url || "";
   const primaryUrl = flowforgeOpenUrl(agent);
   const ops = agent.ops;
+  // 社員ビルダー: flow.json がある社員は工程表・図・プロンプトを出す（無ければ今の表示のまま）
+  const flowPayload = getAgentFlow(id);
+  // FlowForge のログイン名は agentTeam.json（sync の設定）から。画面のコードに直書きしない
+  const ffHint = team.flowforge_login_hint || "作成アカウント";
 
   return (
     <Shell active="/agent-team">
@@ -305,6 +312,7 @@ export default async function AgentTeamDetailPage({
           )}
         </section>
 
+        {flowPayload ? null : (
         <section className="card at-detail-card">
           <header>
             <strong>作業フロー（AIオートメーション）</strong>
@@ -319,7 +327,7 @@ export default async function AgentTeamDetailPage({
             <strong>Safari／Chrome で編集URLを開くと「同期失敗」「新しいフロー」になりやすいです。</strong>
             <span>
               原因はログインアカウント違い（正は{" "}
-              {team.flowforge_login_email || "m19m.hrts83@gmail.com"}
+              {team.flowforge_login_email || "FlowForge を作ったアカウント"}
               ）。ダッシュの admin とは別です。
             </span>
           </div>
@@ -342,9 +350,9 @@ export default async function AgentTeamDetailPage({
                   href={editUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title="m19m を選んでください"
+                  title={`${ffHint} を選んでください`}
                 >
-                  {viewUrl ? "編集（m19m選択） ↗" : `${flowforgeOpenLabel(agent)} ↗`}
+                  {viewUrl ? `編集（${ffHint}選択） ↗` : `${flowforgeOpenLabel(agent)} ↗`}
                 </a>
               ) : null}
             </p>
@@ -361,16 +369,21 @@ export default async function AgentTeamDetailPage({
             </li>
             <li>
               <strong>直す・作り込む</strong> → Cursor の Simple Browser（インブラウザ）で FlowForge を開き、
-              {team.flowforge_login_hint || "m19m"} でログイン。チャットで「〇〇のフローを開いて」でも可。
+              {ffHint} でログイン。チャットで「〇〇のフローを開いて」でも可。
             </li>
             <li>
-              外部ブラウザで編集するなら「編集（m19m選択）」→ Google で{" "}
-              <code>{team.flowforge_login_email || "m19m.hrts83@gmail.com"}</code>{" "}
+              外部ブラウザで編集するなら「編集（{ffHint}選択）」→ Google で{" "}
+              <code>{team.flowforge_login_email || "FlowForge を作ったアカウント"}</code>{" "}
               を選ぶ。admin のままだと空フローになります。
             </li>
           </ol>
         </section>
+        )}
       </div>
+
+      {flowPayload ? (
+        <AgentFlowSection payload={flowPayload} agentName={agent.name} flowforgeViewUrl={viewUrl || undefined} />
+      ) : null}
 
       <p className="meta" style={{ marginTop: 24 }}>
         フォルダ: <code>{agent.path}</code>

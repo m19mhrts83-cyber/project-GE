@@ -18,6 +18,9 @@ import {
   getPermissionsMeta,
 } from "@/lib/agentTeam";
 import { buildTimeline, dayOfWeekJst } from "@/lib/agentTeamSchedule";
+import { getAgentFlowSummaries } from "@/lib/agentFlowData";
+import Link from "next/link";
+import "../agent-builder.css";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +40,11 @@ export default function AgentTeamPage() {
   return (
     <Shell active="/agent-team">
       <h1>AIエージェントチーム</h1>
+      <p className="meta" style={{ marginTop: -6 }}>
+        <Link href="/agent-team/setup" style={{ textDecoration: "underline" }}>
+          この仕組みを自分の PC に入れるには
+        </Link>
+      </p>
       <TimeUsePanel />
       <TimelinePanel timeline={timeline} today={dayOfWeekJst(new Date())} />
       <AgentTeamClient
@@ -63,6 +71,7 @@ export default function AgentTeamPage() {
             <MaturityPanel />
           </Suspense>
         }
+        flowSummaries={getAgentFlowSummaries()}
         activityCount={team.agents.filter((a) => a.status === "運用確認" || a.status === "運用" || a.status === "設計中").length}
         activity={
           <Suspense fallback={<p className="meta">週次稼働を読み込み中…</p>}>

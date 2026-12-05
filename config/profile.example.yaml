@@ -1,0 +1,62 @@
+# 社員ビルダーの変数（profile）の見本。Git に入れてよいのはこの見本だけ。
+# 自分用は同じ形で config/profile.yaml に写して書く（.gitignore 済み・Git に入れない）。
+# 秘密の値（パスワード・鍵・トークン・個人のメールアドレス）は書かない。鍵は「env の名前」だけ書き、値は .env／1Password。
+# 生成器: scripts/agent_builder_prompt.py（{{chat.channels.report}} の形で差し込む。配布用は変数のまま残す）
+# 設計: 社員ビルダー設計書 2026-12-06 §7（変数一覧）。配布の入れ物（別リポ）は今回作らない。
+
+owner:
+  display_name: ""          # 呼び名（空なら変数のまま残る）
+  mail:
+    main_env: OWNER_MAIL_MAIN      # 使うメールアドレスの env 名（値は .env）
+    work_env: OWNER_MAIL_WORK
+
+repo:
+  # 公開リポの表示・生ファイルの入口（ダッシュの「直す時に読む正本」とチャッピー点検の依頼文で使う）。
+  # 他の人は自分のリポに書き換える。非公開リポなら空にする（リンクを出さない）
+  web_base: https://github.com/m19mhrts83-cyber/project-GE/blob/main
+  raw_base: https://raw.githubusercontent.com/m19mhrts83-cyber/project-GE/main
+
+paths:
+  repo_root: ~/git-repos
+  agent_hub: docs/AIエージェントチーム   # repo からの相対
+  cloud_drive: ""           # 種類＋パス（OneDrive／Google Drive／なし）。個人の値は profile.yaml だけに
+  reports: ~/.jarvis_reports
+  logs: ~/Library/Logs
+
+chat:
+  kind: Slack               # Slack／なし／他
+  channels:
+    report: "#report"
+    consult: "#consult"
+    ops: "#ops"
+    hub: "#ai-hub"
+  webhook_env: SLACK_WEBHOOK_URL   # env 名だけ
+
+tasks:
+  kind: Todoist             # Todoist／なし／他
+  project_env: TODOIST_PROJECT_ID
+
+db:
+  kind: Supabase            # Supabase／なし
+  url_env: SUPABASE_URL
+  key_env: SUPABASE_SERVICE_ROLE_KEY
+
+dashboard:
+  kind: Vercel              # Vercel／ローカル／なし
+  base_url: ""              # 個人の URL は profile.yaml だけに
+
+ai:
+  main: Claude Code
+  others: [Codex, Cursor]
+
+scheduler:
+  kind: GHA                 # GHA／launchd／タスクスケジューラ／なし
+
+secrets:
+  kind: .env                # .env／1Password
+  vault_env: ""             # 1Password の保管庫名を入れる env 名（使う時だけ）
+
+os: Mac
+
+org:
+  rooms: []                 # 室の番号と名前（そのまま／自分用に変える）。空なら registry の室を使う

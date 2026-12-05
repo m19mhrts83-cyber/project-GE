@@ -504,7 +504,7 @@ export function flowforgeOpenUrl(agent: AgentTeamAgent): string {
 
 export function flowforgeOpenLabel(agent: AgentTeamAgent): string {
   if (agent.flowforge_share_url) return "閲覧で開く";
-  if (agent.flowforge_edit_url || agent.flowforge_url) return "編集で開く（m19m）";
+  if (agent.flowforge_edit_url || agent.flowforge_url) return "編集で開く（作成アカウント）";
   return "—";
 }
 

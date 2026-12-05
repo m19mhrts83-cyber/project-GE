@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agent_flow.schema.json",
+  "title": "社員フォルダの flow.json（工程の正本）",
+  "description": "社員ビルダー（2026-12-06）。scripts/agent_builder_prompt.py が読む前にこの形を確かめる。壊れていれば画面ではなくテスト・sync で止める。613・614 の既存の形と、FlowForge から移した下書きの両方を通す。",
+  "type": "object",
+  "required": ["title", "nodes"],
+  "properties": {
+    "schema_version": {"type": "integer"},
+    "agent_id": {"type": "string"},
+    "flow_id": {"type": "string"},
+    "title": {"type": "string", "minLength": 1},
+    "version": {"type": "string"},
+    "reference_date": {"type": ["string", "null"]},
+    "purpose": {"type": "string"},
+    "state": {"type": "string", "enum": ["draft", "confirmed"]},
+    "confirmed_by": {"type": "string"},
+    "confirmed_at": {"type": "string"},
+    "source": {"type": "object"},
+    "lanes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {"id": {"type": "string"}, "title": {"type": "string"}}
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "title"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "source_id": {"type": "string"},
+          "number": {"type": "integer"},
+          "lane": {"type": "string"},
+          "title": {"type": "string"},
+          "actor": {"type": "string"},
+          "runtime_ai": {"type": ["boolean", "null"]},
+          "executor": {"type": "string"},
+          "implementation": {"type": "string"},
+          "confirmed": {"type": "string"},
+          "run_state": {"type": "string"},
+          "artifacts": {"type": "array"},
+          "uses": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to"],
+        "properties": {
+          "from": {"type": "string"},
+          "to": {"type": "string"},
+          "condition": {"type": "string"},
+          "kind": {"type": "string", "enum": ["normal", "branch", "retry", "next_run"]},
+          "status": {"type": "string"},
+          "max_retry": {"type": "integer"},
+          "stop_condition": {"type": "string"}
+        }
+      }
+    },
+    "decided": {"type": ["array", "integer"]},
+    "unconfirmed": {"type": "array"},
+    "acceptance": {"type": "array", "items": {"type": "string"}},
+    "review_log": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["date", "change"],
+        "properties": {
+          "date": {"type": "string"},
+          "change": {"type": "string"},
+          "by": {"type": "string"},
+          "source_url": {"type": "string"}
+        }
+      }
+    }
+  }
+}
