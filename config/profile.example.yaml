@@ -45,7 +45,7 @@ db:
 
 dashboard:
   kind: Vercel              # Vercel／ローカル／なし
-  base_url: ""              # 個人の URL は profile.yaml だけに
+  base_url: ""              # 見本は空。このリポの運用値は config/profile.repo.yaml（公開してよい URL）、PC だけの値は profile.yaml
 
 flowforge:
   # 読むだけの保管（2026-12-06〜）。使わない人は空のまま

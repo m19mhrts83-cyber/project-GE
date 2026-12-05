@@ -1,5 +1,10 @@
 # 319 アプリ安全点検係 — 作業フロー（流れ図・設計中）
 
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/319](https://jarvis-dashboard-amber.vercel.app/agent-team/319)と、このフォルダの [`flow.json`](./flow.json)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 型: [`workflow-review/README.md`](../../workflow-review/README.md)・[`prompt-template.md`](../../workflow-review/prompt-template.md)。
 **この図は松野さんの確認待ち。** 確認済みの印（registry の `flow_confirmed_at`）は入れていない。FlowForge には未登録（Mermaid の md が正本）。
 図の状態は設計であり、実システムでは何も動いていない（実点検・定時実行・権限の発行はまだ無い）。

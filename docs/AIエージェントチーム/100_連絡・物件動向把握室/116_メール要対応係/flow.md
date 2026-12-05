@@ -1,5 +1,10 @@
 # フロー — メール要対応係（116）v2
 
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/116](https://jarvis-dashboard-amber.vercel.app/agent-team/116)と、このフォルダの [`flow.json`](./flow.json)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 618 と同じ形（工程番号・人間/AI/プログラム・担当/道具・判断点・取り直し/次回基準の戻り矢印・保存/画面/報告の分離）で並べ直した版。今ある仕組みを作り直していない。
 
 - 更新: 2026-11-15（v2・松野さん了承。判断 A/B/C と Codex 確認コメントを反映）

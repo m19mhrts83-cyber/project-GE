@@ -1,5 +1,11 @@
 # フロー — Todoistタスク処置（313）
 
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/313](https://jarvis-dashboard-amber.vercel.app/agent-team/313)。flow.json はまだ（この flow.md の図が今の正）
+- FlowForge は移行期間の参考・読むだけ: [flow_HyQRXkqw8SMz_Jg1ipPsQVcp](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HyQRXkqw8SMz_Jg1ipPsQVcp)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
 第2段階の作業フロー正本（312と同型コンセプト・2026-10-21）。  
 作り方: [`06_社員の作り方_二段階_20261009.md`](../../06_社員の作り方_二段階_20261009.md)
 

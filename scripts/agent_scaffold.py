@@ -29,6 +29,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_builder_prompt as abp  # noqa: E402
+import agent_flow_source_links as afs  # noqa: E402
 import agent_profile  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
@@ -220,6 +221,15 @@ flowchart TD
   A --> R["{report}"]
 ```
 """
+    # 入口に「フローの正」（ダッシュボード／flow.json、FlowForge は参考）を既存社員と同じ形で置く（2026-12-06）
+    base = afs.dashboard_base(profile)
+    for fname, kind, fn in (
+        ("flow.md", "flow", afs.apply_flow_md),
+        ("CLAUDE.md", "entry", afs.apply_entry_md),
+        ("README.md", "entry", afs.apply_entry_md),
+    ):
+        block = afs.render_flow_block(agent_id, has_flow_json=flow is not None, base=base, kind=kind)
+        files[fname] = fn(files[fname], block)
     for d, why in SUBDIRS.items():
         files[f"{d}/README.md"] = f"# {d}/\n\n{why}\n"
     files["logs/.gitkeep"] = ""

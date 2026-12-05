@@ -4,7 +4,13 @@ ID: **117**。Grok の物件調査（S1）の **BCP 係**。状態は **設計�
 
 ## AIオートメーション（作業フロー）
 
-- **FlowForge（開く）**: [flow_ImDyYxGnAiO8PZyhWPlHJwoY](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_ImDyYxGnAiO8PZyhWPlHJwoY) ／ [閲覧](https://flowforge-259747770348.asia-northeast1.run.app/share/aBOZuCfPWyNipGsD)
+<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
+- **フローの正**: [Jarvis ダッシュボード /agent-team/117](https://jarvis-dashboard-amber.vercel.app/agent-team/117)と、このフォルダの [`flow.json`](./flow.json)（図は [`flow.md`](./flow.md)）
+- FlowForge は移行期間の参考・読むだけ: [flow_ImDyYxGnAiO8PZyhWPlHJwoY](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_ImDyYxGnAiO8PZyhWPlHJwoY)
+- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
+<!-- flow-source:end -->
+
+- **FlowForge（移行期間の参考・読むだけ）**: [flow_ImDyYxGnAiO8PZyhWPlHJwoY](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_ImDyYxGnAiO8PZyhWPlHJwoY) ／ [閲覧](https://flowforge-259747770348.asia-northeast1.run.app/share/aBOZuCfPWyNipGsD)
 - フロー（正）: [`flow.md`](./flow.md)
 - 前後の係: [`114 物件一次判定係`](../114_物件一次判定係/CLAUDE.md)（振分）・511（問合せ送信）
 - S1 の調査項目の正本: `config/grok_property_report_format.md`
