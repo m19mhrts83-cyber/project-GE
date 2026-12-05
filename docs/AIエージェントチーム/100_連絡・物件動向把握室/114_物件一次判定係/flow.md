@@ -52,8 +52,16 @@
 - **試しの期間**: `inquiry_sieve.trial.start`（空＝無効）〜`end`（空なら start から14日）。期間外・設定が読めない時は自動送信しない（A に合っても B）。511 側でも期間外の自動分は積まない（`trial_inactive`）。
 - **文面**: 511 の今の型だけ（新しい文面は作らない）。
 - **試しの印**: 自動分の送信ジョブに `payload.trial_id`・`reason_code=sieve_pass`・`auto=true`、物件の `summary_json.property_gate` にも `trial_id`。
-- **2週間後の見直し**: `scripts/jarvis_property_gate_114.py --trial-summary`（読むだけ）で、自動送信の件数・返事の数と率・「送らなければよかった」の数（`property_gate.trial_regret=true` を人が後で付ける）を出す。
-- **PR #838 時点の設定**: `trial.start` は空（＝無効）。マージ後、こんぶ隊長が松野さんに開始日を確認して入れる。
+- **試しの期間（確定）**: **2026-12-06(土)〜12-19(土)**（`trial.start: "2026-12-06"`、`end` は空＝14日間。12/5 松野さん決定）。12/20 以降は自動送信しない（A に合っても B）。
+- **自動送信の起動元と時刻**（どれも 114 の振分→511 キューを通る。送信本体は Mac job worker）:
+  - Mac launchd `property-gate-114`: 毎日 **11:15**（`jarvis_property_gate_degraded.py` → `--scan --post`）
+  - Mac launchd 昼 Grok 取込 runner: 毎日 **11:00** 開始の末尾で同じ degraded（取込後）／朝バンドル（Grok 取込直後）
+  - GHA `kurashift-re-daily-inquiry` Step 4（Tier3 候補だけ）: **7:30・12:30・17:30・20:30** JST
+  - 送信: Mac job worker（常駐・積まれたらすぐ）。予備は Vercel（GHA ping 15分ごと・5分以上 queued の時だけ）
+  - Mac は `~/git-repos` の checkout を読むので、マージ後に main を pull して初めて開始日が効く（GHA は main をそのまま読む）
+- **2週間後の見直し**（こんぶ隊長）:
+  - 印を付ける: `scripts/jarvis_property_gate_114.py --trial-regret <deal_id> --reason "<本人の言葉そのまま>" --by "100こんぶ隊長"`（`--dry-run` で書かずに確認、外す時は `--trial-regret-undo <deal_id>`）。試しの自動送信分（`property_gate.trial_id` あり）にだけ付く。`summary_json.property_gate` の `trial_regret`・理由・付けた人・時刻だけ直し、送信の状態には触れない
+  - 数える: `scripts/jarvis_property_gate_114.py --trial-summary`（読むだけ）→ 積んだ数（状態別）・送信済みの物件数・返事の数と率・「送らなければよかった」の数と deal_id
 
 ## きっかけ（確定 2026-10-12）
 
@@ -122,3 +130,4 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-10-12 | FlowForge キャンバスを heal→A/B/C→Slack に同期（設計図） |
 | 2026-12-05 | 送信経路を 114→511 の1本に。Tier3 定時の直接送信をやめ 114 振分へ。1日上限は 511 側で全経路まとめて数える。source=orca は必ず B。全停止 `inquiry_send_stop` を追加 |
 | 2026-12-05 | ふるい線（所在・表面13%以上・戸建500万以下・調整区域/再建築不可/浸水3m以上でない・土地値）で A/B/C。1つ外れ→B、2つ→C、1棟・不明→B。2週間の試し（開始日は空＝無効で出し、マージ後に確認して入れる）。自動分は日3・週10、試しの印 trial_id |
+| 2026-12-05 | 試しの開始日を 2026-12-06 に（12/19 まで）。「送らなければよかった」の印を付けるコマンド `--trial-regret` と `--trial-summary` の返事の率・regret 件数 |

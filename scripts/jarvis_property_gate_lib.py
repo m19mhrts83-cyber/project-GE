@@ -1967,10 +1967,12 @@ def enqueue_inquiry_job(
 def trial_summary(sb: Any, trial_id: str) -> dict[str, Any]:
     """ふるい試しの見直し材料（読むだけ）。
 
-    - sent: payload.trial_id が一致する送信ジョブ数（状態別）
-    - replied: その物件のうち返事が来た数（inquiry_status=has_reply か agent_reply あり）
-    - regret: 「送らなければよかった」の印（summary_json.property_gate.trial_regret=true）の数。
-      印は人が後で付ける（自動では付けない）。
+    - queued: payload.trial_id が一致する送信ジョブ数（状態別は by_status）
+    - sent: そのうち送信済み（succeeded）の物件数
+    - replied / reply_rate: 送信済みの物件のうち返事が来た数と率
+      （inquiry_status=has_reply か summary_json.agent_reply あり）
+    - regret: 「送らなければよかった」の印（property_gate.trial_regret=true）の数。
+      印は人が `--trial-regret` で付ける（自動では付けない）。
     """
     if not trial_id:
         return {"trial_id": "", "error": "trial_id_missing"}
@@ -1990,25 +1992,91 @@ def trial_summary(sb: Any, trial_id: str) -> dict[str, Any]:
     for j in jobs:
         k = str(j.get("status") or "?")
         by_status[k] = by_status.get(k, 0) + 1
-    ids = [str(j["payload"].get("deal_id")) for j in jobs if j["payload"].get("deal_id")]
-    deals = fetch_deals_by_ids(sb, ids) if ids else {}
-    replied = regret = 0
-    for d in deals.values():
+    sent_ids = list(dict.fromkeys(
+        str(j["payload"].get("deal_id"))
+        for j in jobs
+        if j["payload"].get("deal_id") and j.get("status") == "succeeded"
+    ))
+    deals = fetch_deals_by_ids(sb, sent_ids) if sent_ids else {}
+    replied = 0
+    regret_ids: list[str] = []
+    for did in sent_ids:
+        d = deals.get(did)
+        if not d:
+            continue
         sj = sj_of(d)
         if inquiry_status(d) == "has_reply" or sj.get("agent_reply"):
             replied += 1
         gate = sj.get("property_gate") if isinstance(sj.get("property_gate"), dict) else {}
         if gate.get("trial_regret") is True:
-            regret += 1
-    sent = len(jobs)
+            regret_ids.append(did)
+    sent = len(sent_ids)
     return {
         "trial_id": trial_id,
-        "sent": sent,
+        "queued": len(jobs),
         "by_status": by_status,
+        "sent": sent,
         "replied": replied,
         "reply_rate": round(replied / sent, 3) if sent else None,
-        "regret": regret,
+        "regret": len(regret_ids),
+        "regret_deal_ids": regret_ids,
     }
+
+
+def mark_trial_regret(
+    sb: Any,
+    deal_id: str,
+    *,
+    reason: str,
+    by: str,
+    undo: bool = False,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """「送らなければよかった」の印を1件付ける（undo=True で外す）。見直し用で送信には関わらない。
+
+    印は summary_json.property_gate に trial_regret / trial_regret_reason / _by / _at。
+    試しの自動送信分（property_gate.trial_id あり）にだけ付ける。理由は本人の言葉をそのまま。
+    """
+    deal_id = str(deal_id or "").strip()
+    if not deal_id:
+        return {"ok": False, "error": "deal_id_missing"}
+    if not undo and not str(reason or "").strip():
+        return {"ok": False, "error": "reason_missing"}
+    resp = sb.table("kurashift_re_deals").select("*").eq("id", deal_id).limit(1).execute()
+    rows = resp.data or []
+    if not rows:
+        return {"ok": False, "error": "deal_not_found", "deal_id": deal_id}
+    deal = rows[0]
+    sj = sj_of(deal)
+    gate = dict(sj.get("property_gate") if isinstance(sj.get("property_gate"), dict) else {})
+    if not gate.get("trial_id"):
+        return {"ok": False, "error": "not_trial_auto_send", "deal_id": deal_id}
+    if undo:
+        for k in ("trial_regret", "trial_regret_reason", "trial_regret_by", "trial_regret_at"):
+            gate.pop(k, None)
+    else:
+        gate.update(
+            {
+                "trial_regret": True,
+                "trial_regret_reason": str(reason).strip()[:500],
+                "trial_regret_by": str(by or "").strip()[:60],
+                "trial_regret_at": now_iso(),
+            }
+        )
+    sj["property_gate"] = gate
+    out = {
+        "ok": True,
+        "deal_id": deal_id,
+        "trial_id": gate.get("trial_id"),
+        "trial_regret": bool(gate.get("trial_regret")),
+    }
+    if dry_run:
+        return {**out, "dry_run": True}
+    # summary_json だけ直す（inquiry_status・status など送信の状態には触れない）
+    sb.table("kurashift_re_deals").update(
+        {"summary_json": sj, "updated_at": now_iso()}
+    ).eq("id", deal_id).execute()
+    return out
 
 
 def mark_skip_no(sb: Any, deal: dict[str, Any], *, source: str) -> dict[str, Any]:

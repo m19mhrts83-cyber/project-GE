@@ -219,12 +219,18 @@ class TrialWindowTest(unittest.TestCase):
     def test_missing_section_is_inactive(self):
         self.assertFalse(sieve.trial_status({}, today=date(2026, 12, 10))["active"])
 
-    def test_repo_config_ships_trial_off(self):
-        """PR では試しを無効（開始日は空）。マージ後に確認して入れる。"""
+    def test_repo_config_trial_is_12_06_to_12_19(self):
+        """12/5 松野さん決定: 2026-12-06 開始・終了日は空（14日間で 12/19 まで）。"""
         cfg = rules.load_config()
-        self.assertIn("inquiry_sieve", cfg)
-        self.assertEqual(str(cfg["inquiry_sieve"]["trial"]["start"] or ""), "")
-        self.assertFalse(sieve.trial_status(cfg)["active"])
+        t = cfg["inquiry_sieve"]["trial"]
+        self.assertEqual(str(t["start"]), "2026-12-06")
+        self.assertEqual(str(t.get("end") or ""), "")
+        f = lambda d: sieve.trial_status(cfg, today=d)  # noqa: E731
+        self.assertFalse(f(date(2026, 12, 5))["active"])
+        self.assertTrue(f(date(2026, 12, 6))["active"])
+        self.assertTrue(f(date(2026, 12, 19))["active"])
+        r = f(date(2026, 12, 20))
+        self.assertEqual((r["active"], r["end"]), (False, "2026-12-19"))
 
 
 # --- 511 キュー（上限・期間・全停止） ----------------------------------------
