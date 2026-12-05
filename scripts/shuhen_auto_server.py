@@ -38,7 +38,12 @@ from shuhen_auto_pipeline import (  # noqa: E402
 PORT = int(os.environ.get("SHUHEN_AUTO_PORT") or "8770")
 TOKEN = (os.environ.get("SHUHEN_AUTO_TOKEN") or "").strip()
 RATE = int(os.environ.get("SHUHEN_AUTO_RATE_PER_HOUR") or "20")
-MAPS_KEY_PLACEHOLDER = "__GOOGLE_MAPS_BROWSER_KEY__"
+
+
+def osm_data_path() -> Path:
+    import shuhen_osm_map as osm
+
+    return Path(os.environ.get("SHUHEN_OSM_PBF") or osm.DEFAULT_PBF)
 
 _rate_lock = threading.Lock()
 _rate_hits: dict[str, list[float]] = defaultdict(list)
@@ -92,26 +97,6 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _serve_js_with_maps_key(self) -> bool:
-        """ローカル検証用: shuhen-auto.js のプレースホルダへ Maps キーを注入する."""
-        key = (os.environ.get("GOOGLE_MAPS_API_KEY") or "").strip()
-        if not key:
-            return False
-        js_path = ROOT / "shuhen-auto.js"
-        if not js_path.is_file():
-            return False
-        text = js_path.read_text(encoding="utf-8")
-        if MAPS_KEY_PLACEHOLDER not in text:
-            return False
-        body = text.replace(MAPS_KEY_PLACEHOLDER, key, 1).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/javascript; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
-        return True
-
     def _read_json(self) -> dict:
         length = int(self.headers.get("Content-Length") or "0")
         raw = self.rfile.read(length) if length else b"{}"
@@ -133,13 +118,12 @@ class Handler(SimpleHTTPRequestHandler):
                 {
                     "ok": True,
                     "gemini": bool(os.environ.get("SHUHEN_GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY")),
-                    "maps": bool(os.environ.get("GOOGLE_MAPS_API_KEY")),
+                    # 2026-12-02: 地図は OpenStreetMap の手元データ（Google Maps キーは使わない）
+                    "osm_data": osm_data_path().is_file(),
                     "token_required": bool(TOKEN),
                     "port": PORT,
                 },
             )
-            return
-        if path == "/shuhen-auto.js" and self._serve_js_with_maps_key():
             return
         return super().do_GET()
 
@@ -240,8 +224,8 @@ class Handler(SimpleHTTPRequestHandler):
 def main() -> int:
     if not (os.environ.get("SHUHEN_GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY")):
         print("WARN: SHUHEN_GEMINI_API_KEY 未設定", file=sys.stderr)
-    if not os.environ.get("GOOGLE_MAPS_API_KEY"):
-        print("WARN: GOOGLE_MAPS_API_KEY 未設定", file=sys.stderr)
+    if not osm_data_path().is_file():
+        print(f"WARN: OSM データがありません: {osm_data_path()}（scripts/shuhen_osm_map.py の説明を参照）", file=sys.stderr)
 
     class ReuseHTTPServer(ThreadingHTTPServer):
         allow_reuse_address = True

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Fetch Google Static Maps (styled / clean) from 基準_coords_Grandole.json.
+【旧・Google マップ版】2026-12-02 から周辺MAPの土台は OpenStreetMap 版（scripts/shuhen_osm_map.py）。
+このスクリプトは Google の地図画像を作るため、仲介会社へ配る資料には使わない（比較・記録用に残す）。
 
 Saves:
   - 基準_下地_Grandole_クリーン.png  (POI off, no markers)

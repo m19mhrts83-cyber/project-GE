@@ -50,11 +50,6 @@
     </header>
 
     <div class="search-section" id="controlsSection">
-      <div class="api-key-section" id="apiKeySection" style="margin-bottom: 16px;">
-        <label for="apiKeyInput">Google Maps API Key（ローカル開発用）</label>
-        <input type="password" id="apiKeyInput" placeholder="Pages公開時は運営キーのため不要">
-      </div>
-
       <div class="form-grid">
         <div>
           <label for="propertyName">物件名</label>
@@ -144,10 +139,11 @@
 
       <h3 style="margin-top:18px;">地図（番号ピン）</h3>
       <div class="form-row shuhen-toggles" style="margin-bottom:8px;">
-        <label class="toggle-label"><input type="checkbox" id="cleanStyleToggle" checked> クリーン表示</label>
+        <label class="toggle-label"><input type="checkbox" id="cleanStyleToggle" checked disabled> クリーン表示（OSM・文字なし）</label>
         <label class="toggle-label"><input type="checkbox" id="walkRouteToggle"> 徒歩動線</label>
       </div>
       <p id="routeSummary" class="subtitle"></p>
+      <p class="subtitle">地図データ © OpenStreetMap contributors ／ 地図表示 OpenFreeMap © OpenMapTiles</p>
       <div id="mapContainer" class="map-container map-container-tall">
         <div id="map"></div>
       </div>
@@ -184,6 +180,7 @@
     </div>
   </div>
 
+  <script src="shuhen-osm-core.js"></script>
   <script src="shuhen-auto.js"></script>
 </body>
 </html>

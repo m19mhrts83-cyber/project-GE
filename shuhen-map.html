@@ -14,12 +14,6 @@
         </header>
 
         <div class="search-section" id="controlsSection">
-            <div class="api-key-section" id="apiKeySection" style="margin-bottom: 16px;">
-                <label for="apiKeyInput">Google Maps API Key（ローカル開発用）:</label>
-                <input type="password" id="apiKeyInput" placeholder="Pages公開時は運営キー注入のため不要">
-                <small>※ 公開版は運営キー埋め込み。この欄はプレースホルダ未置換時のみ表示</small>
-            </div>
-
             <div class="form-row bulk-paste-row">
                 <label for="bulkStep2Paste">## E 一括貼付（推奨）</label>
                 <textarea id="bulkStep2Paste" rows="8" spellcheck="false" placeholder="Step1.2の「## E」コードブロック1つを貼る（===== 物件住所 ===== 形式／デモ用txt全体でも可）&#10;→「振り分け」または「ピンを表示」で住所・ラベル・施設リストへ自動分解"></textarea>
@@ -47,8 +41,8 @@
 
             <div class="form-row shuhen-toggles">
                 <label class="toggle-label">
-                    <input type="checkbox" id="cleanStyleToggle" checked>
-                    クリーン表示（丁目・店名・道名オフ／道路線は残す）
+                    <input type="checkbox" id="cleanStyleToggle" checked disabled>
+                    クリーン表示（OpenStreetMap の地図を文字なしで表示。いつもオン）
                 </label>
                 <label class="toggle-label">
                     <input type="checkbox" id="hidePinsToggle">
@@ -88,18 +82,18 @@
         <div class="instructions" id="instructionsSection">
             <h3>使い方</h3>
             <ol>
-                <li>公開版はAPIキー入力不要。ローカルのみキー欄を使う</li>
+                <li>地図は OpenStreetMap（OpenFreeMap・文字なし）。APIキーは不要。施設検索は1秒1件なので件数ぶん時間がかかります</li>
                 <li><strong>推奨</strong>: Step1.2 の「## E」を上の<strong>一括貼付</strong>へそのまま貼る →「ピンを表示」（自動で3欄に振り分け）</li>
                 <li>従来どおり、物件住所・物件ラベル・店リストを個別に貼っても可</li>
                 <li>「ピンを表示」→ 東西・近接を目視確認し、<strong>ビュー範囲を確定</strong></li>
-                <li>地名ラベルが見えないとき: <strong>クリーン表示をオフ</strong> →「表示を更新」（クリーンは下地用で地名を消します）</li>
+                <li>ずれているピンはドラッグで直せます（OpenStreetMap 本体は変えません）</li>
                 <li>ピンが無いとき: 「ピンを隠す」がオフか確認。失敗カードの検索語を見直す</li>
-                <li>任意で<strong>徒歩動線</strong>（最寄駅1本・赤線）。駅候補はリスト名に「駅」を含む行</li>
+                <li>任意で<strong>徒歩動線</strong>（最寄駅1本・赤線）。駅候補はリスト名に「駅」を含む行。分数は道のり80m=1分の測った値（紙面の分数は本人が決めて書く）</li>
                 <li>下地用:「ピンを隠す」→「表示を更新」→「マップのみ表示」→ スクショ</li>
                 <li>仕上げ本線は <strong>Canva</strong>（Step3画像モードは任意）</li>
             </ol>
             <p>公開URL: <a href="https://m19mhrts83-cyber.github.io/project-GE/shuhen-map.html">Pages shuhen-map</a>（トラブル時はこちら直開き）／ Raimo入口: <a href="https://ma-8cfk63x74bh5.raimo-app.buzz">マイミニアプリ</a></p>
-            <p>公開版のAPIキーは運営負担（入力不要）。制限・移管手順: <code>運用手順_周辺MAP_MapsAPIキー_運営移管.md</code></p>
+            <p>地図データ © OpenStreetMap contributors（openstreetmap.org/copyright）／ 地図表示 OpenFreeMap © OpenMapTiles。スクショを使う時もこの出典を残してください。</p>
         </div>
     </div>
 
@@ -107,6 +101,7 @@
         <button type="button" class="secondary-btn" onclick="toggleMapOnly()">通常表示に戻す</button>
     </div>
 
+    <script src="shuhen-osm-core.js"></script>
     <script src="shuhen-map.js"></script>
 </body>
 </html>

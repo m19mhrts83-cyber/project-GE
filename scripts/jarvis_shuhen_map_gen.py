@@ -5,7 +5,7 @@ Grok Bot「周辺マップ作成職人」が出力した情報、または物件
 A4横クリーン地図、ピン位置合わせ用ガイド地図、およびCanva組立シートを一括生成する。
 
 使い方:
-  # 1. 完全自動生成（Places APIで施設を自動選定＋地図生成）
+  # 1. 完全自動生成（Gemini で施設を選定 → OpenStreetMap で位置・徒歩・地図）
   python scripts/jarvis_shuhen_map_gen.py --property "Grandole志賀本通Ⅰ" --address "愛知県名古屋市北区長田町4丁目69番地5"
 
   # 2. 施設名を指定して生成（Grok Botが厳選した8施設を反映）
@@ -143,14 +143,11 @@ def generate_map(
     custom_blurbs: list[str] | None = None,
     out_dir: Path | None = None,
 ) -> dict[str, Any]:
-    maps_key = sap._env("GOOGLE_MAPS_API_KEY")
-    if not maps_key:
-        raise RuntimeError("GOOGLE_MAPS_API_KEY が設定されていません。")
-
+    # 2026-12-02: 地図・位置・徒歩は OpenStreetMap（shuhen_osm_map.py）。Google Maps キーは使わない。
     print(f"# 開始: {property_name} ({address})")
 
     # 物件ジオコード
-    prop_geo = sap.geocode(address, maps_key=maps_key)
+    prop_geo = sap.geocode(address)
     if not prop_geo:
         raise RuntimeError(f"住所のジオコードに失敗しました: {address}")
 
@@ -177,20 +174,19 @@ def generate_map(
                 fname,
                 lat=prop_pin["lat"],
                 lng=prop_pin["lng"],
-                maps_key=maps_key,
             )
             if not found.get("ok"):
                 print(f"  - ⚠️ 見つかりませんでした: {fname}")
                 continue
-            dist_m = sap.haversine_m(
-                prop_pin["lat"], prop_pin["lng"],
-                found["lat"], found["lng"]
-            )
-            walk_min = sap.walk_min_from_m(dist_m)
+            walked = sap.annotate_distance(
+                [{**found, "ok": True}], prop_lat=prop_pin["lat"], prop_lng=prop_pin["lng"]
+            )[0]
+            dist_m = walked["distance_m"]
+            walk_min = walked["walk_min_approx"]
             blurb_text = (
                 custom_blurbs[i - 1]
                 if custom_blurbs and i - 1 < len(custom_blurbs) and custom_blurbs[i - 1].strip()
-                else f"徒歩約{round(walk_min, 1)}分。毎日の生活に便利なスポットです。"
+                else f"徒歩{int(walk_min)}分。毎日の生活に便利なスポットです。"
             )
             facilities.append({
                 "id": str(i),
@@ -208,7 +204,7 @@ def generate_map(
                 "blurb": blurb_text,
             })
     else:
-        print("# 施設自動選定パイプライン（Gemini + Places）を実行中...")
+        print("# 施設自動選定パイプライン（Gemini + OpenStreetMap）を実行中...")
         res = sap.run_pipeline(property_name=property_name, address=address, target=target)
         job_id = res["job_id"]
         prop_pin = res["property_pin"]
@@ -217,13 +213,12 @@ def generate_map(
     # 地図画像ペアのレンダリング
     print("# A4横クリーン地図 ＆ ピン位置合わせ用ガイド地図をレンダリング中...")
     pins_for_map = [prop_pin] + facilities
-    clean_img, c0_base, c0_with_pins = sap.render_c0_pair(pins_for_map, maps_key=maps_key)
-
-    # 出力先決定
     date_str = datetime.date.today().strftime("%Y%m%d")
     folder_name = f"{_safe_name(property_name)}_{date_str}"
     target_dir = out_dir or (ONEDRIVE_BASE / folder_name)
     target_dir.mkdir(parents=True, exist_ok=True)
+    # 文字を後から直せる版（map.svg / map.pptx）は 00_編集用 に出す
+    clean_img, c0_base, c0_with_pins = sap.render_c0_pair(pins_for_map, out_dir=target_dir / "00_編集用")
 
     # 保存
     clean_map_path = target_dir / "01_クリーン地図_A4横.png"

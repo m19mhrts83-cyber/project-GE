@@ -3,8 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>周辺MAP 叩き台（OpenStreetMap版・試作）</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+    <title>周辺MAP 叩き台（OpenStreetMap版）</title>
     <style>
         :root {
             --ink: #2b2b2b;
@@ -139,15 +138,12 @@
         <small class="adv">　ずれているピンはドラッグで直せます（徒歩分も計算し直します）。地図の表示範囲が、そのまま叩き台の地図範囲になります。</small>
         <div id="editMap" style="margin-top:8px"></div>
         <table class="rows" id="rowTable"></table>
-        <label for="mapStyle">紙面の地図</label>
-        <select id="mapStyle">
-            <option value="normal">ふつうの地図（地名・道路名あり）</option>
-            <option value="white">白地図（道路と線路だけ・文字なし）</option>
-        </select>
+        <small>地図は OpenStreetMap のデータ（OpenFreeMap）を文字なしで表示しています。施設名・分数は紙面の一覧と「文字編集用SVG」の文字で直せます。</small>
         <div class="actions">
             <button id="btnSheet">A4にする</button>
             <button id="btnPrint" class="secondary" disabled>印刷・PDF保存</button>
             <button id="btnHtml" class="secondary adv" disabled>叩き台HTMLを保存（AI仕上げ用）</button>
+            <button id="btnSvg" class="secondary" disabled>文字編集用SVGを保存</button>
         </div>
     </div>
 
@@ -166,7 +162,7 @@
 
 <div id="sheetHost" class="wrap" hidden></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="shuhen-osm-core.js"></script>
 <script src="shuhen-osm.js"></script>
 </body>
 </html>
