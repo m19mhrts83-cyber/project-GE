@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   flowforgeOpenLabel,
   flowforgeOpenUrl,
+  isDeptStopped,
   mappingSideLabel,
   mixupKindLabel,
   permissionLevelClass,
@@ -41,9 +42,11 @@ function OrcaBotsSection({
 }) {
   const bots = orcaBots?.bots || [];
   if (!bots.length) return null;
-  const pending = departments.filter((d) =>
-    (orcaBots?.rooms_without_lead || []).includes(d.id)
+  // 停止の室は隊長待ちに数えない（古い JSON でも室の status で外す）
+  const pending = departments.filter(
+    (d) => (orcaBots?.rooms_without_lead || []).includes(d.id) && !isDeptStopped(d)
   );
+  const stopped = departments.filter(isDeptStopped);
   return (
     <section className="home-section at-orca-bots" aria-label="隊長・スペシャリスト">
       <div className="home-section-head">
@@ -78,6 +81,14 @@ function OrcaBotsSection({
         <p className="meta">
           隊長これから:{" "}
           {pending.map((d) => `${d.id} ${d.name}`).join(" · ")}
+        </p>
+      ) : null}
+      {stopped.length ? (
+        <p className="meta">
+          停止:{" "}
+          {stopped
+            .map((d) => `${d.id} ${d.name}${d.moved_to ? `（役目は ${d.moved_to} へ）` : ""}`)
+            .join(" · ")}
         </p>
       ) : null}
     </section>
@@ -660,7 +671,15 @@ export default function AgentTeamClient({
                       {aiRooms.map((d) => (
                         <p key={d.id} className="meta at-genre-sub">
                           {d.id} 隊長:{" "}
-                          {d.lead?.name && d.lead.kind !== "pending" ? (
+                          {isDeptStopped(d) ? (
+                            <span
+                              className={statusClass("停止")}
+                              title={d.status_detail || "停止"}
+                            >
+                              ⛔ 停止
+                              {d.moved_to ? `（役目は ${d.moved_to} へ）` : ""}
+                            </span>
+                          ) : d.lead?.name && d.lead.kind !== "pending" ? (
                             <>
                               {d.lead.name}
                               {d.lead.status ? `（${d.lead.status}）` : ""}
@@ -777,7 +796,13 @@ export default function AgentTeamClient({
                     {d.genre_name ? (
                       <p className="meta at-org-meta">{d.genre_name}</p>
                     ) : null}
-                    {d.lead?.name ? (
+                    {isDeptStopped(d) ? (
+                      <p className="meta at-org-meta" title={d.status_detail || "停止"}>
+                        <span className={statusClass("停止")}>
+                          ⛔ 停止{d.moved_to ? `（役目は ${d.moved_to} へ）` : ""}
+                        </span>
+                      </p>
+                    ) : d.lead?.name ? (
                       <p className="meta at-org-meta">
                         BL: {d.lead.name}
                         {d.lead.status ? `（${d.lead.status}）` : ""}

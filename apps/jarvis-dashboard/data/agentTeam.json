@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-05T20:15:23+09:00",
+  "updated": "2026-12-05T21:40:24+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -378,9 +378,11 @@
     ],
     "rooms_without_lead": [
       "200",
-      "400",
       "700",
       "800"
+    ],
+    "rooms_stopped": [
+      "400"
     ]
   },
   "departments": [
@@ -430,6 +432,9 @@
       "path": "400_ミックス・取捨判断室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
+      "status": "停止",
+      "moved_to": "000",
+      "status_detail": "【統合済み・停止】2026-11-28 に411〜415を000（大佐）の月1「Grok×Orca 比べ」（毎月第1土曜10時）へ統合。役目は 000（大佐）へ移った。フォルダは残す",
       "lead": {
         "name": "隊長これから",
         "kind": "pending",

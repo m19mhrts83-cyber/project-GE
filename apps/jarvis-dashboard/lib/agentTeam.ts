@@ -159,7 +159,17 @@ export type AgentTeamDept = {
   genre_name?: string;
   /** BL（ブランチリーダー）＝室のリーダー役ボット。置いた室だけ入る */
   lead?: { name: string; kind?: string; status?: string; bot_name?: string; area?: string };
+  /** 室の状態。registry の departments.<id>.status。停止の室だけ入る */
+  status?: string;
+  /** 停止した室の役目の移り先（例: "000"＝大佐） */
+  moved_to?: string;
+  status_detail?: string;
 };
+
+/** 停止した室か（registry の status: 停止 → sync で投影） */
+export function isDeptStopped(d: Pick<AgentTeamDept, "status">): boolean {
+  return (d.status || "").startsWith("停止");
+}
 
 /** Orca のボット（大佐・隊長・スペシャリスト）。config/orca_bots.json → sync で投影 */
 export type OrcaBot = {
@@ -178,6 +188,8 @@ export type OrcaBotsPayload = {
   source?: string;
   bots: OrcaBot[];
   rooms_without_lead?: string[];
+  /** 停止した室（隊長待ちに数えない） */
+  rooms_stopped?: string[];
 };
 
 export type AgentTeamGenre = {
