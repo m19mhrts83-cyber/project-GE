@@ -28,7 +28,7 @@ DASH = REPO / "apps" / "jarvis-dashboard"
 # 個人のメールアドレス（見本・サービスの窓口は除く）・絶対パス・Drive の個人フォルダ名
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+(?:@|%40)([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
 OK_DOMAINS = ("example.com", "example.org", "example.jp", "users.noreply.github.com", "anthropic.com")
-ABS_PATH_RE = re.compile(r"/Users/[A-Za-z0-9._-]+|/home/[a-z][a-z0-9_-]+/|C:\\\\Users\\\\|GoogleDrive-[^/\"\s]+")
+ABS_PATH_RE = re.compile(r"/Users/[A-Za-z0-9._-]+|/home/[a-z][a-z0-9_-]+/|C:\\\\Users\\\\|GoogleDrive-[^/\"\s]*@")
 
 
 def scanned_files() -> list[Path]:

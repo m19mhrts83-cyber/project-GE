@@ -176,6 +176,10 @@ export default function AgentFlowSection({
             </>
           ) : null}
         </p>
+      ) : flow.source?.kind === "flow.md" ? (
+        <p className="ab-note" role="note">
+          {`flow.md の図（Mermaid）から機械で移した下書きです。主体は図の記載と文書の根拠がある所だけ（工程の「根拠」に行番号）。未確認の主体 ${c.actor_unconfirmed}。入力・出力・成功／失敗は「未記入」のまま。`}
+        </p>
       ) : null}
 
       {/* 社員を作る */}

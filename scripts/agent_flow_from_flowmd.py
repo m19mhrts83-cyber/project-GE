@@ -170,6 +170,19 @@ def _edge_kind(e: dict[str, Any], shape_from: str) -> str:
     return "branch" if cond and shape_from == "diamond" else "normal"
 
 
+def purpose_from_md(md: str) -> str:
+    """「## いまの結論」の下の最初の1行（無ければ未記入）。"""
+    lines = md.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("## ") and "いまの結論" in line:
+            for nxt in lines[i + 1 :]:
+                if nxt.startswith("#"):
+                    break
+                if nxt.strip():
+                    return re.sub(r"\*\*|`", "", nxt.strip())[:300]
+    return UNFILLED
+
+
 def convert_flowmd(md: str, *, agent_id: str, agent_dir: Path, name: str, generated_at: str) -> dict[str, Any]:
     body, first = extract_mermaid(md)
     g = parse_mermaid(body, first)
@@ -234,7 +247,7 @@ def convert_flowmd(md: str, *, agent_id: str, agent_dir: Path, name: str, genera
         "title": f"{name}（flow.md の図から移した下書き）",
         "version": f"{generated_at[:10]} flow.md の Mermaid からの機械変換（下書き）",
         "reference_date": generated_at[:10],
-        "purpose": UNFILLED,
+        "purpose": purpose_from_md(md),
         "state": "draft",
         "confirmed_by": "",
         "confirmed_at": "",
