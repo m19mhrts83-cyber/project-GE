@@ -444,13 +444,13 @@ export default function DeskClient() {
               <button className="primary" onClick={openReply} disabled={busy}>
                 <kbd>1</kbd>返信する
               </button>
-              <button onClick={() => void decide("skip")} disabled={busy}>
+              <button className="d-skip" onClick={() => void decide("skip")} disabled={busy}>
                 <kbd>2</kbd>見送る
               </button>
-              <button onClick={() => void decide("todo")} disabled={busy}>
+              <button className="d-take" onClick={() => void decide("todo")} disabled={busy}>
                 <kbd>3</kbd>ToDo
               </button>
-              <button className="hes" onClick={() => void decide("hesitate")} disabled={busy}>
+              <button className="d-hold" onClick={() => void decide("hesitate")} disabled={busy}>
                 <kbd>4</kbd>迷う
               </button>
               <button className="ghost" onClick={() => void decide("done")} disabled={busy}>

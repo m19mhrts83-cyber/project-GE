@@ -150,8 +150,8 @@ export default function LeftClient() {
             </div>
           ) : (
             <div className="btn-row">
-              <button className="primary" disabled={state[c.id] === "busy"} onClick={() => void judge(c, "good")}>良い</button>
-              <button disabled={state[c.id] === "busy"} onClick={() => void judge(c, "wrong")}>違う</button>
+              <button className="d-take" disabled={state[c.id] === "busy"} onClick={() => void judge(c, "good")}>良い</button>
+              <button className="d-wrong" disabled={state[c.id] === "busy"} onClick={() => void judge(c, "wrong")}>違う</button>
             </div>
           )}
         </article>

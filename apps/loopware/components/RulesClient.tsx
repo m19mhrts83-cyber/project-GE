@@ -97,9 +97,9 @@ export default function RulesClient() {
             <p className="meta" style={{ margin: 0 }}>{decided[c.id]}</p>
           ) : (
             <div className="btn-row">
-              <button className="primary" onClick={() => void decide(c, "accept")}>採用</button>
-              <button onClick={() => void decide(c, "once")}>今回だけ</button>
-              <button onClick={() => void decide(c, "reject")}>違う</button>
+              <button className="d-take" onClick={() => void decide(c, "accept")}>採用</button>
+              <button className="d-once" onClick={() => void decide(c, "once")}>今回だけ</button>
+              <button className="d-wrong" onClick={() => void decide(c, "reject")}>違う</button>
             </div>
           )}
         </article>

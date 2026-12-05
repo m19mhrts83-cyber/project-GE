@@ -1,5 +1,6 @@
 "use client";
 
+import { decideClass } from "@/lib/decideTone";
 import { useEffect, useMemo, useState } from "react";
 import { UIUX_PLAN_REASON_TAGS, UIUX_RULE_REASON_TAGS } from "@/lib/decisionContract";
 import { UIUX_APP_LABEL, pickComplete, type PlanVerdict, type UiuxApp, type UiuxRound, type UiuxRule } from "@/lib/uiuxCore";
@@ -233,7 +234,7 @@ export default function UiuxClient() {
                 {p.applied.length ? <p className="meta" style={{ margin: 0 }}>使った好み：{p.applied.map((k) => ruleText[k] || k).join("／")}</p> : null}
                 <div className="btn-row">
                   {(["good", "wrong", "hesitated"] as PlanVerdict[]).map((x) => (
-                    <button key={x} className={v === x ? "primary" : undefined} aria-pressed={v === x} onClick={() => setVerdict(p.id, x)}>
+                    <button key={x} className={`${decideClass(x)}${v === x ? " primary" : ""}`} aria-pressed={v === x} onClick={() => setVerdict(p.id, x)}>
                       {VERDICT_LABEL[x]}
                     </button>
                   ))}
@@ -301,9 +302,9 @@ export default function UiuxClient() {
                       ))}
                     </div>
                     <div className="btn-row">
-                      <button className="primary" disabled={busy} onClick={() => void decideRule(p.id, "accept")}>採用</button>
-                      <button disabled={busy} onClick={() => void decideRule(p.id, "once")}>今回だけ</button>
-                      <button disabled={busy} onClick={() => void decideRule(p.id, "reject")}>違う</button>
+                      <button className="d-take" disabled={busy} onClick={() => void decideRule(p.id, "accept")}>採用</button>
+                      <button className="d-once" disabled={busy} onClick={() => void decideRule(p.id, "once")}>今回だけ</button>
+                      <button className="d-wrong" disabled={busy} onClick={() => void decideRule(p.id, "reject")}>違う</button>
                     </div>
                   </>
                 )}

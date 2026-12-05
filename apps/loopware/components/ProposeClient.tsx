@@ -281,7 +281,7 @@ export default function ProposeClient() {
   if (!items.length) {
     return (
       <div className="glass" style={{ padding: 20 }}>
-        <p style={{ margin: "0 0 6px", fontSize: 18, fontWeight: 700 }}>いまは仕分ける提案がありません</p>
+        <p style={{ margin: "0 0 6px", fontSize: "var(--fs-lg)", fontWeight: 700 }}>いまは仕分ける提案がありません</p>
         <p className="meta" style={{ margin: 0 }}>
           {excluded
             ? `前に採る／見送るを決めた ${excluded}件は、もう出していません。新しい候補は拾い漏れスキャンが届くと出ます。`
@@ -363,7 +363,7 @@ export default function ProposeClient() {
             <div key={it.id} className="card" style={{ marginBottom: 12 }}>
               <div className="row" style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 6 }}>
                 <span className={`vchip ${v}`}>{vLabel(v)}</span>
-                <strong style={{ fontSize: 14 }}>{it.taskTitle}</strong>
+                <strong style={{ fontSize: "var(--fs-base)" }}>{it.taskTitle}</strong>
               </div>
               <div className="tags">
                 {WHY_TAGS[v].map((t) => {
