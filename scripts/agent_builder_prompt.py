@@ -58,6 +58,7 @@ STEP_ACTION = {
 }
 UNFILLED = "未記入"
 MAX_RETRY_DEFAULT = 2
+LONG_PROMPT_CHARS = 15000  # これを超えたら冒頭に「まず⓪〜②だけ」の注意を入れる
 
 
 class FlowError(ValueError):
@@ -495,8 +496,12 @@ def build_prompt(
     *,
     mode: str,
     profile: dict[str, str] | None,
+    lane_id: str | None = None,
 ) -> str:
-    """「社員を作る」プロンプト（ステップバイステップ）。profile=None は配布用（変数のまま）。"""
+    """「社員を作る」プロンプト（ステップバイステップ）。profile=None は配布用（変数のまま）。
+
+    lane_id を渡すと、そのレーンの工程だけのステップにする（長いフローを分けて貼る用）。
+    """
     if mode == "stopped":
         raise FlowError("停止の社員にはプロンプトを出しません")
     aid = flow["agent_id"]
@@ -563,6 +568,8 @@ def build_prompt(
     w("")
     step = 0
     for li, lane in enumerate(flow["lanes"], start=1):
+        if lane_id and lane["id"] != lane_id:
+            continue
         lane_nodes = [n for n in nodes if n["lane"] == lane["id"]]
         w(f"## {li}. {lane['title']}（{len(lane_nodes)} 工程）")
         w("")
@@ -703,7 +710,24 @@ def build_prompt(
     w("")
     w("終わる時は、変えた物／確かめた結果／まだの物・確かめていない物／次の一手、を短く。")
     w("設計しただけ・作った・本番で動いている、を混ぜて書かないでください。")
+    if lane_id:
+        li = next(i for i, l in enumerate(flow["lanes"], start=1) if l["id"] == lane_id)
+        lane_note = (
+            f"> **このプロンプトはレーン {li}「{flow['lanes'][li - 1]['title']}」の工程だけです**"
+            f"（全 {len(flow['lanes'])} レーン）。他のレーンは、このレーンが終わってから別に貼ります。"
+            "つながり（備考）には他のレーンの工程番号も出てきますが、今回は触らないでください。\n"
+        )
+        out.insert(2, lane_note)
     text = "\n".join(out) + "\n"
+    if len(text) > LONG_PROMPT_CHARS:
+        long_note = (
+            f"> **長いプロンプトです（約 {len(text) // 1000 + 1},000 字・{flow['counts']['nodes']} 工程）。"
+            "最初は一番下の「最初に出してほしい物」（⓪〜②）だけを返してください。**"
+            "工程の実装は、私が「次へ」と言ってから1レーンずつ進めます。"
+            "画面の「レーンを選ぶ」で、レーンごとに分けたプロンプトも出せます。\n"
+        )
+        out.insert(2, long_note)
+        text = "\n".join(out) + "\n"
     return fill_vars(text, profile)
 
 
@@ -798,6 +822,11 @@ def build_payload(
             "own": build_prompt(flow, agent, mode=mode, profile=profile_vals),
             "share": build_prompt(flow, agent, mode=mode, profile=None),
             "review": build_review_prompt(flow, agent, profile_vals),
+            # レーン単位（自分用だけ。レーンが2つ以上の時）
+            "lanes": (
+                {l["id"]: build_prompt(flow, agent, mode=mode, profile=profile_vals, lane_id=l["id"]) for l in flow["lanes"]}
+                if len(flow["lanes"]) > 1 else {}
+            ),
         }
         payload["node_fix_prompts"] = {
             n["id"]: build_node_fix_prompt(flow, agent, n) for n in flow["nodes"]
@@ -899,6 +928,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--agent", help="社員 id（例 613）")
     ap.add_argument("--mode", choices=("own", "share"), default="own")
+    ap.add_argument("--lane", help="このレーン id の工程だけのプロンプトにする（長いフローを分けて貼る）")
     ap.add_argument("--profile", type=Path, help="profile.yaml（既定は config/profile.example.yaml）")
     ap.add_argument("--mermaid", action="store_true", help="プロンプトの代わりに工程図（戻りも）を出す")
     ap.add_argument("--export", action="store_true", help="ダッシュ用の写しを作る")
@@ -920,7 +950,10 @@ def main() -> int:
             return 0
         mode = build_mode(aid, reg)
         vals = None if args.mode == "share" else flatten_profile(load_profile(args.profile))
-        sys.stdout.write(build_prompt(flow, (reg.get("agents") or {}).get(aid) or {}, mode=mode, profile=vals))
+        if args.lane and args.lane not in {l["id"] for l in flow["lanes"]}:
+            print(f"レーン {args.lane} はありません（{', '.join(l['id'] for l in flow['lanes'])}）", file=sys.stderr)
+            return 2
+        sys.stdout.write(build_prompt(flow, (reg.get("agents") or {}).get(aid) or {}, mode=mode, profile=vals, lane_id=args.lane))
         return 0
     except FlowError as e:
         print(f"止めました: {e}", file=sys.stderr)

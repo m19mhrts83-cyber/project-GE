@@ -33,6 +33,8 @@ GENRE_REG = REPO / "config" / "agent_team_genres.yaml"
 RELATIONS_REG = REPO / "config" / "grok_orca_relations.yaml"
 PERMS_REG = REPO / "config" / "agent_team_permissions.yaml"
 OPS_REG = REPO / "config" / "agent_team_ops.yaml"
+# 相談役（Orca の外のボット：番頭・ホーク・ジュゲム）。組織図の一番上に出す（2026-12-06）
+ADVISORS_REG = REPO / "config" / "agent_team_advisors.yaml"
 PERM_MD = HUB / "25_実行権限一覧_20261015.md"
 OPS_MD = HUB / "26_合図手順報告一覧_20261015.md"
 DASH_JSON = REPO / "apps" / "jarvis-dashboard" / "data" / "agentTeam.json"
@@ -1353,6 +1355,16 @@ def build_grok_payload(
     }
 
 
+def load_advisors() -> list[dict]:
+    if not ADVISORS_REG.is_file():
+        return []
+    reg = yaml.safe_load(ADVISORS_REG.read_text(encoding="utf-8")) or {}
+    return [
+        {k: str(a.get(k) or "") for k in ("id", "name", "tool", "role", "tab")}
+        for a in (reg.get("advisors") or []) if isinstance(a, dict)
+    ]
+
+
 def load_orca_bots() -> dict:
     """config/orca_bots.json（Mac の orca bot list 書き出し）。無ければ空."""
     if not ORCA_BOTS_JSON.is_file():
@@ -1593,9 +1605,8 @@ def write_dashboard_json(
         "flowforge_login_hint": FLOWFORGE_LOGIN_HINT,
         "flowforge_login_email": FLOWFORGE_LOGIN_EMAIL,
         "flowforge_open_note": (
-            "Safari／Chrome で編集URLを開くと「同期失敗」「新しいフロー」になりやすいです。"
-            "見るだけなら共有（閲覧）リンクを使う。"
-            f" 編集は Cursor インブラウザで {FLOWFORGE_LOGIN_HINT}（{FLOWFORGE_LOGIN_EMAIL}）ログイン。"
+            "工程の正本は社員フォルダの flow.json（会話で直す・作るのは Orca の Claude Code）。"
+            "FlowForge は読むだけの保管（閲覧リンクで見る。新しい編集はしない・2026-12-06）。"
         ),
         "builder": {
             "title": builder.get("title") or "",
@@ -1607,6 +1618,7 @@ def write_dashboard_json(
         "genre_note": genre_reg.get("note") or "",
         "team_lead": team_lead,
         "orca_bots": orca_payload,
+        "advisors": load_advisors(),
         "departments": dept_list,
         "agents": agent_list,
         "grok": grok_payload,

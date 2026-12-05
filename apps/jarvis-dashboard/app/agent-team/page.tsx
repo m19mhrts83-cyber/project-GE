@@ -39,6 +39,7 @@ export default function AgentTeamPage() {
 
   return (
     <Shell active="/agent-team">
+      <div className="ab-scope">
       <h1>AIエージェントチーム</h1>
       <p className="meta" style={{ marginTop: -6 }}>
         <Link href="/agent-team/setup" style={{ textDecoration: "underline" }}>
@@ -72,6 +73,7 @@ export default function AgentTeamPage() {
           </Suspense>
         }
         flowSummaries={getAgentFlowSummaries()}
+        advisors={team.advisors || []}
         activityCount={team.agents.filter((a) => a.status === "運用確認" || a.status === "運用" || a.status === "設計中").length}
         activity={
           <Suspense fallback={<p className="meta">週次稼働を読み込み中…</p>}>
@@ -79,6 +81,7 @@ export default function AgentTeamPage() {
           </Suspense>
         }
       />
+      </div>
     </Shell>
   );
 }

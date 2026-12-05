@@ -192,6 +192,16 @@ export type OrcaBotsPayload = {
   rooms_stopped?: string[];
 };
 
+/** 相談役（Orca の外のボット：番頭・ホーク・ジュゲム）。config/agent_team_advisors.yaml → sync */
+export type AgentTeamAdvisor = {
+  id: string;
+  name: string;
+  tool: string;
+  role: string;
+  /** 配下を見るタブ（例 grok） */
+  tab?: string;
+};
+
 export type AgentTeamGenre = {
   id: string;
   name: string;
@@ -297,6 +307,7 @@ export type AgentTeamPayload = {
   /** チーム Orca の全体リーダー（隊長たちの上） */
   team_lead?: { id: string; name: string; role?: string; does?: string };
   orca_bots?: OrcaBotsPayload | null;
+  advisors?: AgentTeamAdvisor[];
   departments: AgentTeamDept[];
   agents: AgentTeamAgent[];
   grok?: GrokPayload;

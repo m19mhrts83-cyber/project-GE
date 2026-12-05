@@ -99,6 +99,7 @@ export default function AgentFlowSection({
   const [playIndex, setPlayIndex] = useState<number | null>(null);
   const [promptKind, setPromptKind] = useState<"own" | "share">("own");
   const [showPrompt, setShowPrompt] = useState(false);
+  const [promptLane, setPromptLane] = useState("");
   const playingId = playIndex === null ? null : flow.nodes[playIndex]?.id;
   const fold = c.nodes > FOLD_OVER;
   const [openLanes, setOpenLanes] = useState<Record<string, boolean>>(() =>
@@ -120,7 +121,10 @@ export default function AgentFlowSection({
 
   const buildLabel = mode === "new" ? "社員を作る" : "社員を作る（既存のため差分だけ）";
   const unconfirmedCount = flow.unconfirmed.length + c.actor_unconfirmed;
-  const promptText = prompts ? prompts[promptKind] : "";
+  const laneKeys = prompts?.lanes ? Object.keys(prompts.lanes) : [];
+  const lanePrompt = promptLane && prompts?.lanes ? prompts.lanes[promptLane] : "";
+  const promptText = prompts ? lanePrompt || prompts[promptKind] : "";
+  const allDocs = c.actor_unconfirmed === c.nodes;
 
   return (
     <section className="card ab-flow" aria-labelledby="ab-flow-h">
@@ -160,7 +164,9 @@ export default function AgentFlowSection({
       </dl>
       {flow.source?.kind === "flowforge" ? (
         <p className="ab-note" role="note">
-          FlowForge から移した下書きです。主体は全部「未確認」、入力・出力・成功／失敗は「未記入」のまま（AI で埋めていません）。
+          {allDocs
+            ? "FlowForge から移した下書きです。主体は全部「未確認」、入力・出力・成功／失敗は「未記入」のまま（AI で埋めていません）。"
+            : `FlowForge から移した下書きに、社員フォルダの文書の根拠がある所だけ書き足しました（工程の「根拠」に行番号。確認は文書まで・実ログは未確認）。未確認の主体 ${c.actor_unconfirmed}。`}
           {flowforgeViewUrl ? (
             <>
               {" "}
@@ -192,12 +198,40 @@ export default function AgentFlowSection({
             <button type="button" className={`ab-btn ${promptKind === "own" ? "is-on" : ""}`} aria-pressed={promptKind === "own"} onClick={() => setPromptKind("own")}>
               自分用
             </button>
-            <button type="button" className={`ab-btn ${promptKind === "share" ? "is-on" : ""}`} aria-pressed={promptKind === "share"} onClick={() => setPromptKind("share")}>
+            <button
+              type="button"
+              className={`ab-btn ${promptKind === "share" ? "is-on" : ""}`}
+              aria-pressed={promptKind === "share"}
+              disabled={!!promptLane}
+              title={promptLane ? "レーン別は自分用だけ" : undefined}
+              onClick={() => setPromptKind("share")}
+            >
               配布用（変数のまま）
             </button>
+            {laneKeys.length ? (
+              <label className="ab-speed ab-lanepick">
+                <span>レーンを選ぶ</span>
+                <select
+                  value={promptLane}
+                  onChange={(e) => {
+                    setPromptLane(e.target.value);
+                    if (e.target.value) setPromptKind("own");
+                  }}
+                >
+                  <option value="">全部</option>
+                  {flow.lanes
+                    .filter((l) => laneKeys.includes(l.id))
+                    .map((l, k) => (
+                      <option key={l.id} value={l.id}>
+                        {k + 1}. {l.title}（{byLane.get(l.id)?.length || 0}）
+                      </option>
+                    ))}
+                </select>
+              </label>
+            ) : null}
             <CopyButton text={promptText} label="プロンプトをコピー" className="ab-btn-primary" />
             <span className="meta">
-              {promptText.length.toLocaleString()} 字・{c.nodes} ステップ／AI は呼ばずに差し込みで作成
+              {promptText.length.toLocaleString()} 字・{promptLane ? byLane.get(promptLane)?.length || 0 : c.nodes} ステップ／AI は呼ばずに差し込みで作成
             </span>
           </div>
           <p className="meta">

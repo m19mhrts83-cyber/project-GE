@@ -86,7 +86,7 @@ export type AgentFlowPayload = {
   mode: "new" | "diff" | "stopped";
   flow: AgentFlow;
   mermaid: { normal: string; all: string };
-  prompts: { own: string; share: string; review: string } | null;
+  prompts: { own: string; share: string; review: string; lanes?: Record<string, string> } | null;
   node_fix_prompts: Record<string, string>;
   links: Record<string, string>;
 };

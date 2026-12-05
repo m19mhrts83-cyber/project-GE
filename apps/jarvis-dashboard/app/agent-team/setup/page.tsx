@@ -11,6 +11,7 @@ export default function AgentTeamSetupPage() {
   const hub = info.profile["paths.agent_hub"] || "docs/AIエージェントチーム";
   return (
     <Shell active="/agent-team">
+      <div className="ab-scope">
       <p className="meta" style={{ marginBottom: 8 }}>
         <Link href="/agent-team">← AIエージェントチーム</Link>
       </p>
@@ -102,6 +103,7 @@ export default function AgentTeamSetupPage() {
           )}
           <p className="meta">{info.source_note}</p>
         </section>
+      </div>
       </div>
     </Shell>
   );

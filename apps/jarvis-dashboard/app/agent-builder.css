@@ -98,7 +98,11 @@
 .ab-player-count { margin-left: auto; }
 .ab-speed { font-size: 0.82rem; display: inline-flex; align-items: center; gap: 4px; }
 .ab-speed select { font: inherit; min-height: 32px; }
+.ab-lanepick { flex-wrap: wrap; max-width: 100%; min-width: 0; }
+.ab-lanepick > span { white-space: nowrap; }
+.ab-lanepick select { max-width: 100%; min-width: 0; }
 .ab-rail {
+  position: relative; /* 丸の位置（offsetLeft）をこの枠から測る */
   list-style: none;
   display: flex;
   gap: 6px;
@@ -371,4 +375,106 @@
   .ab-rail-dot, .ab-rail-progress span, .ab-node, .ab-lane > summary::after { transition: none; }
   .ab-rail-dot.is-on, .ab-stage, .ab-intro-card, .ab-intro-icon, .ab-intro-fill,
   .at-org.ab-org-anim .at-org-col, .at-org.ab-org-anim .at-org-col li { animation: none; }
+}
+
+/* ---- 頭のメタ情報（1行＋詳しく） ---- */
+.ab-headmeta { margin: 0 0 12px; }
+.ab-headmeta > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.86rem; }
+.ab-headmeta > summary::-webkit-details-marker { display: none; }
+.ab-headmeta-more { color: var(--accent); text-decoration: underline; font-size: 0.8rem; }
+.ab-headmeta[open] .ab-headmeta-more::after { content: "（閉じる）"; }
+.ab-headmeta p { margin: 6px 0 0; }
+
+/* ---- Orca の層 ---- */
+.ab-orca { display: grid; gap: 10px; margin: 0 0 14px; }
+.ab-orca-row { display: grid; grid-template-columns: 7.5em 1fr; gap: 6px 10px; align-items: start; }
+.ab-orca-label { font-size: 0.78rem; color: var(--muted); padding-top: 8px; }
+.ab-orca-row ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ab-orca-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  padding: 6px 10px;
+  font-size: 0.84rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 140px;
+  animation: ab-in 0.45s ease both;
+}
+.ab-orca-card a { display: flex; gap: 6px; align-items: baseline; }
+.ab-orca-card a:hover .ab-orca-room { color: var(--accent); text-decoration: underline; }
+.ab-orca-code { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.78rem; }
+.ab-orca-role { font-size: 0.76rem; color: var(--muted); }
+.ab-orca-room { font-weight: 600; }
+.ab-orca-lead-wrap { display: flex; justify-content: center; position: relative; }
+.ab-orca-card.is-lead {
+  border: 2px solid var(--accent);
+  background: var(--accent-soft, #e0f1fb);
+  min-width: 220px;
+  text-align: center;
+  align-items: center;
+  font-size: 0.95rem;
+}
+.ab-orca-card.is-room { border-left: 4px solid var(--accent); }
+.ab-orca-card.is-nolead { border-left-style: dashed; }
+.ab-orca-card.is-stopped { opacity: 0.55; border-left-color: #b91c1c; }
+.ab-orca-card.is-spec { border-left: 4px solid #6b4fd8; }
+.ab-orca-card.is-advisor { border-style: dashed; }
+.ab-orca-src { font-size: 0.72rem; margin: 0; }
+.ab-linkbtn { font: inherit; font-size: 0.76rem; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; align-self: flex-start; }
+@media (max-width: 600px) {
+  .ab-orca-row { grid-template-columns: 1fr; }
+  .ab-orca-label { padding-top: 0; }
+  .ab-orca-card { min-width: 0; flex: 1 1 140px; }
+}
+@media (prefers-reduced-motion: reduce) { .ab-orca-card { animation: none; } }
+
+/* ---- ダーク（agent-team 配下だけ。OS の設定に合わせる・2026-12-06） ----
+ * ダッシュ全体のダークは別件。.ab-scope を含むページだけ色を差し替える */
+@media (prefers-color-scheme: dark) {
+  :root:has(.ab-scope) {
+    color-scheme: dark;
+    --bg: #0f141b;
+    --surface-0: #0f141b;
+    --surface-1: #18202a;
+    --surface-2: #1f2934;
+    --card: #18202a;
+    --ink: #e6edf5;
+    --text: #e6edf5;
+    --pb-ink: #e6edf5;
+    --muted: #9fb0c3;
+    --pb-ink-muted: #9fb0c3;
+    --line: #2e3b49;
+    --pb-line: #2e3b49;
+    --accent: #5cb8ff;
+    --pb-accent: #5cb8ff;
+    --accent-soft: #15324a;
+  }
+  :root:has(.ab-scope) body { background: var(--bg); color: var(--ink); }
+  .ab-scope :is(.card, .home-section, .at-org-col, .at-genre-card, .at-genre-col, .at-genre-leaders > div,
+    .at-tab, .at-count, .at-legend, .at-orca-card, .at-table-wrap, .at-timeline, .at-detail-card, .at-ff-warn,
+    .tl-card, .tu-card, .mt-card, select, input) {
+    background: var(--card) !important;
+    color: var(--ink) !important;
+    border-color: var(--line) !important;
+  }
+  .ab-scope :is(.at-table th, .at-table td, table th, table td) { border-color: var(--line) !important; color: var(--ink); background: transparent !important; }
+  .ab-scope :is(.meta, .sub, .at-hint, .at-org-meta, .at-org-id, .at-org-n, .at-legend-mean) { color: var(--muted) !important; }
+  .ab-scope a { color: inherit; }
+  .ab-scope .at-tab.is-on { border-color: var(--accent) !important; }
+  .ab-scope .ab-btn-primary { background: #2f8fd8; border-color: #2f8fd8; }
+  .ab-scope .ab-stage { color: #1b1f27; }
+  .ab-scope .ab-note { background: #3a2d12; color: #f6e2b8; border-left-color: #c79a3f; }
+  .ab-scope .ab-diagram-box { background: #fff; } /* 図は白地のまま（色分けを保つ） */
+  .ab-scope :is(.ab-impl-done) { background: #12352b; color: #8fe0c2; border-color: #2f7a62; }
+  .ab-scope :is(.ab-impl-part) { background: #3a2d12; color: #f1cf8a; border-color: #8a6a2a; }
+  .ab-scope :is(.ab-impl-manual) { background: #3a2a14; color: #f0c38f; border-color: #8a5f2a; }
+  .ab-scope :is(.ab-impl-todo) { background: #3d1a1a; color: #f3a9a9; border-color: #8a3a3a; }
+  .ab-scope :is(.ab-impl-unk) { background: #262d36; color: #c3ccd6; border-color: #4a5563; }
+  .ab-scope .ab-flow-badge { background: #15324a; color: #a9d8ff; border-color: #2f6b99; }
+  .ab-scope .ab-state-draft { background: #3a2d12; color: #f1cf8a; border-color: #8a6a2a; }
+  .ab-scope .ab-state-confirmed { background: #12352b; color: #8fe0c2; border-color: #2f7a62; }
+  .ab-scope .ab-chip { color: #1b1f27; }
+  .ab-scope .ab-intro { background: linear-gradient(135deg, var(--card), var(--surface-2)); }
 }

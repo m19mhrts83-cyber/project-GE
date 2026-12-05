@@ -46,8 +46,13 @@ export default function FlowPlayer({
 
   useEffect(() => {
     if (index === null) return;
-    const el = railRef.current?.querySelector<HTMLElement>(`[data-i="${index}"]`);
-    el?.scrollIntoView({ block: "nearest", inline: "center", behavior: reduced ? "auto" : "smooth" });
+    // 今の番号が常に見えるよう、丸の並びだけを横に送る（ページ全体は動かさない）
+    const rail = railRef.current;
+    const el = rail?.querySelector<HTMLElement>(`[data-i="${index}"]`);
+    if (rail && el) {
+      const left = el.offsetLeft - (rail.clientWidth - el.clientWidth) / 2;
+      rail.scrollTo({ left: Math.max(0, left), behavior: reduced ? "auto" : "smooth" });
+    }
   }, [index, reduced]);
 
   if (!cur) return null;

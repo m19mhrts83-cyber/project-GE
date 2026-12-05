@@ -119,7 +119,36 @@ class LoadFlowTest(unittest.TestCase):
         self.assertEqual(f613["counts"]["nodes"], 31)
         f311 = abp.load_flow("311", reg)
         self.assertEqual(f311["source"]["kind"], "flowforge")
-        self.assertEqual(f311["counts"]["actor_unconfirmed"], f311["counts"]["nodes"])
+        # 12/6: 文書（CLAUDE.md・flow.md・スクリプト）で 2〜12 を埋めた。1 だけ未確認・実行時 AI は 0
+        self.assertEqual(f311["counts"]["actor_unconfirmed"], 1)
+        self.assertEqual(f311["counts"]["runtime_ai"], 0)
+        for n in f311["nodes"]:
+            if n["actor"] != "未確認":
+                self.assertIn("l.", n["evidence"])
+                self.assertIn("実ログ未確認", n["confirmed"])
+
+    def test_lane_prompt_and_long_note(self):
+        reg = abp.load_registry()
+        f613 = abp.load_flow("613", reg)
+        agent = {"name": "613"}
+        full = abp.build_prompt(f613, agent, mode="diff", profile=None)
+        self.assertIn("長いプロンプトです", full)
+        lane = f613["lanes"][1]["id"]
+        part = abp.build_prompt(f613, agent, mode="diff", profile=None, lane_id=lane)
+        self.assertLess(len(part), len(full))
+        others = [n for n in f613["nodes"] if n["lane"] != lane]
+        mine = [n for n in f613["nodes"] if n["lane"] == lane]
+        self.assertIn(mine[0]["title"], part)
+        self.assertNotIn(f"（工程 {others[0]['number']}・ID {others[0]['source_id']}）", part)
+
+    def test_advisors_load(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("sync", REPO / "scripts" / "jarvis_agent_team_status_sync.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        adv = mod.load_advisors()
+        self.assertEqual({a["id"] for a in adv}, {"banto", "hawk", "jugem"})
+        self.assertEqual([a["tab"] for a in adv if a["id"] == "hawk"], ["grok"])
 
 
 class GuardTest(unittest.TestCase):
