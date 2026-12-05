@@ -1,5 +1,6 @@
 # Jarvis NotebookLM Studio 自動化
-# MCP（チャット）とは別。headed Playwright で Infographic / Slide Deck を操作する。
+# MCP（チャット）とは別。Playwright で Infographic / Slide Deck を操作する。
+# ブラウザは既定で画面に出さない（headless）。人が見る時だけ --headed（2026-12-05）。
 
 version: 1
 

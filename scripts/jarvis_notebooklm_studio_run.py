@@ -32,6 +32,8 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
 from jarvis_notebooklm_studio_lib import (  # noqa: E402
+    add_display_args,
+    display_launch_kwargs,
     expand,
     extract_prompt_section,
     extract_slide_page_prompt,
@@ -40,12 +42,13 @@ from jarvis_notebooklm_studio_lib import (  # noqa: E402
     load_selectors,
     resolve_drive_out,
     resolve_notebook_meta,
+    resolve_display,
     resolve_notebook_url,
     write_run_state,
 )
 
 
-def _launch(headed: bool, downloads_path: Path):
+def _launch(display: str, downloads_path: Path):
     from playwright.sync_api import sync_playwright
 
     cfg = load_cfg()
@@ -58,9 +61,8 @@ def _launch(headed: bool, downloads_path: Path):
     pw = sync_playwright().start()
     context = pw.chromium.launch_persistent_context(
         user_data_dir=str(profile),
-        headless=not headed,
         channel="chrome",
-        args=["--disable-blink-features=AutomationControlled"],
+        **display_launch_kwargs(display, ["--disable-blink-features=AutomationControlled"]),
         viewport={"width": 1600, "height": 1000},
         ignore_default_args=["--enable-automation"],
         accept_downloads=True,
@@ -779,10 +781,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--wait-and-save", action="store_true")
     ap.add_argument("--output-name", default=None, help="保存ファイル名 stem")
-    ap.add_argument("--headed", action="store_true", default=True)
-    ap.add_argument("--headless", action="store_true")
+    add_display_args(ap)
     args = ap.parse_args(argv)
-    headed = not args.headless
+    display = resolve_display(args)
+    print(f"# browser display: {display}", file=sys.stderr)
 
     cfg = load_cfg()
     selectors = load_selectors()
@@ -876,7 +878,7 @@ def main(argv: list[str] | None = None) -> int:
     write_run_state(state)
 
     downloads = out_dir if args.mode == "save" else expand(cfg.get("downloads_dir") or "~/Downloads")
-    pw, context, page = _launch(headed, downloads)
+    pw, context, page = _launch(display, downloads)
     try:
         page.goto(
             url,

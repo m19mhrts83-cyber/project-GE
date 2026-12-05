@@ -24,8 +24,12 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
 from jarvis_notebooklm_studio_lib import (  # noqa: E402
+    add_display_args,
+    default_display,
+    display_launch_kwargs,
     expand,
     load_cfg,
+    resolve_display,
 )
 
 DRIVE_ROOT = Path(
@@ -82,6 +86,7 @@ def create_and_upload(
     title: str | None = None,
     files: list[str] | None = None,
     headed: bool = False,
+    display: str | None = None,
 ) -> dict:
     from playwright.sync_api import sync_playwright
 
@@ -110,6 +115,9 @@ def create_and_upload(
     password = os.environ.get("NOTEBOOKLM_PASSWORD") or ""
 
     PROFILE_STUDIO.mkdir(parents=True, exist_ok=True)
+    # 既定は画面に出さない。headed=True（旧引数）か display="headed" の時だけ前面に出す
+    display = display or ("headed" if headed else default_display())
+    print(f"# browser display: {display}", file=sys.stderr)
 
     result = {
         "ok": False,
@@ -123,9 +131,8 @@ def create_and_upload(
     with sync_playwright() as p:
         context = p.chromium.launch_persistent_context(
             user_data_dir=str(PROFILE_STUDIO),
-            headless=not headed,
             channel="chrome",
-            args=["--disable-blink-features=AutomationControlled"],
+            **display_launch_kwargs(display, ["--disable-blink-features=AutomationControlled"]),
             ignore_default_args=["--enable-automation"],
         )
         page = context.pages[0] if context.pages else context.new_page()
@@ -280,14 +287,14 @@ def main():
     parser.add_argument("--folder", required=True, help="Folder name under 200_NoteBookLM")
     parser.add_argument("--title", help="Notebook title")
     parser.add_argument("--files", nargs="*", help="Specific filenames to upload (default: all *.md)")
-    parser.add_argument("--headed", action="store_true", help="Run headed browser")
+    add_display_args(parser)
 
     args = parser.parse_args()
     res = create_and_upload(
         folder_name=args.folder,
         title=args.title,
         files=args.files,
-        headed=args.headed,
+        display=resolve_display(args),
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0 if res["ok"] else 1

@@ -10,6 +10,7 @@
     --file '/path/to/07_....md'
 
 使用プロファイル: studio（admin でログイン済み）
+ブラウザは既定で画面に出さない（headless）。人が見る時だけ --headed（2026-12-05）。
 失敗時は /tmp/notebooklm_add_source/ にスクリーンショットと DOM ダンプを残す。
 """
 from __future__ import annotations
@@ -17,6 +18,13 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jarvis_notebooklm_studio_lib import (  # noqa: E402
+    add_display_args,
+    display_launch_kwargs,
+    resolve_display,
+)
 
 STUDIO_PROFILE = Path.home() / "Library/Application Support/notebooklm-studio/chrome_profile"
 DEBUG = Path("/tmp/notebooklm_add_source")
@@ -75,7 +83,10 @@ def main() -> int:
     ap.add_argument("--notebook-url", required=True)
     ap.add_argument("--file", required=True, help="追加するファイル（.md 等）")
     ap.add_argument("--dry-run", action="store_true")
+    add_display_args(ap)
     args = ap.parse_args()
+    display = resolve_display(args)
+    print(f"# browser display: {display}", file=sys.stderr)
 
     src = Path(args.file).expanduser()
     if not src.is_file():
@@ -93,10 +104,9 @@ def main() -> int:
             # ログイン(jarvis_notebooklm_mcp_login)・Studio ランナーと同じ Chrome 本体で開く。
             # 付属 Chromium だと Chrome で保存したログイン情報を読めずログアウト扱いになる。
             channel="chrome",
-            headless=False,
+            **display_launch_kwargs(display, ["--disable-blink-features=AutomationControlled"]),
             viewport={"width": 1400, "height": 950},
             locale="ja-JP",
-            args=["--disable-blink-features=AutomationControlled"],
         )
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         page.goto(args.notebook_url, wait_until="domcontentloaded", timeout=60000)
