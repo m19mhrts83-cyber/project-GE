@@ -8,6 +8,8 @@ import { logged } from "@/lib/logPulse";
 import VoicePanel from "./VoicePanel";
 import ReplyComposer from "./ReplyComposer";
 import Skeleton from "./Skeleton";
+import { useSwipe } from "./useSwipe";
+import { UNDO_MS } from "@/lib/swipe";
 import { invalidateDesk, takeDesk } from "./deskPrefetch";
 import { isTypingTarget } from "@/lib/keys";
 import { MAIL_REASON_TAGS, STAY_REASON_TAGS, type WeekTally } from "@/lib/decisionContract";
@@ -75,7 +77,8 @@ function writeQueue(q: Queued[]) {
 }
 
 async function post(url: string, body: unknown): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  // keepalive: 画面を閉じる直前に送る分（スワイプの保存待ち）も届くように
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: true });
   let json: Record<string, unknown> = {};
   try {
     json = await r.json();
@@ -205,21 +208,62 @@ export default function DeskClient() {
     flash(`保存できませんでした（${why}）。カードを戻しました`);
   }, []);
 
+  // 保存を後ろで送る。断られたら戻す・電波切れ／5xx は端末に預かる
+  const send = useCallback(
+    async (c: DeskCard, choice: DeskChoice, body: Record<string, unknown>) => {
+      try {
+        const r = await post("/api/desk/decide", body);
+        if (r.ok) {
+          const n = (tallyWeek?.total || 0) + beads.length + 1;
+          flash(`✓ ${CHOICE_LABEL[choice]}・判断ログに記録（今週 ${n} 件）`);
+          logged({ beads: [CHOICE_BEAD[choice]], compact: true });
+          return;
+        }
+        if (r.status >= 500) throw new Error(String(r.status));
+        revert(c, String(r.json.error || "Jarvis 側で処理できませんでした"));
+      } catch {
+        writeQueue([...readQueue(), { url: "/api/desk/decide", body }]);
+        setPending(readQueue().length);
+        flash("電波が弱いので端末に預かりました。次に開いたとき送ります");
+      }
+    },
+    [tallyWeek, beads.length, revert],
+  );
+
+  const bodyOf = useCallback(
+    (c: DeskCard, choice: DeskChoice, key: string) => ({
+      itemId: c.id,
+      choice,
+      idemKey: key,
+      subject: c.subject,
+      partner: c.who,
+      lane: c.lane,
+      appliedRules: c.appliedRules,
+      timing: { shown_at: shownAt.current, first_touch_at: firstTouch.current, decided_at: new Date().toISOString() },
+    }),
+    [],
+  );
+
+  // スワイプは「元に戻す」を数秒出してから保存する（それまでは何も送らない）
+  const [undo, setUndo] = useState<{ c: DeskCard; choice: DeskChoice } | null>(null);
+  const swipeHold = useRef<{ c: DeskCard; choice: DeskChoice; body: Record<string, unknown>; timer: number } | null>(null);
+
+  const commitSwipe = useCallback(() => {
+    const h = swipeHold.current;
+    if (!h) return;
+    swipeHold.current = null;
+    window.clearTimeout(h.timer);
+    setUndo(null);
+    void send(h.c, h.choice, h.body);
+  }, [send]);
+
   const decide = useCallback(
     (choice: DeskChoice) => {
       if (!card) return;
+      commitSwipe();
       touch();
       const key = `lw-desk-${uid()}`;
-      const body = {
-        itemId: card.id,
-        choice,
-        idemKey: key,
-        subject: card.subject,
-        partner: card.who,
-        lane: card.lane,
-        appliedRules: card.appliedRules,
-        timing: { shown_at: shownAt.current, first_touch_at: firstTouch.current, decided_at: new Date().toISOString() },
-      };
+      const body = bodyOf(card, choice, key);
       const c = card;
       invalidateDesk();
       // 先に次へ進める（楽観的更新）。粒も先に落とす
@@ -230,27 +274,59 @@ export default function DeskClient() {
       } else {
         next();
       }
-      void (async () => {
-        try {
-          const r = await post("/api/desk/decide", body);
-          if (r.ok) {
-            const n = (tallyWeek?.total || 0) + beads.length + 1;
-            flash(`✓ ${CHOICE_LABEL[choice]}・判断ログに記録（今週 ${n} 件）`);
-            logged({ beads: [CHOICE_BEAD[choice]], compact: true });
-            return;
-          }
-          // サーバが落ちている（5xx）は端末に預かって後で送る。それ以外（409 など）は断られたので戻す
-          if (r.status >= 500) throw new Error(String(r.status));
-          revert(c, String(r.json.error || "Jarvis 側で処理できませんでした"));
-        } catch {
-          writeQueue([...readQueue(), { url: "/api/desk/decide", body }]);
-          setPending(readQueue().length);
-          flash("電波が弱いので端末に預かりました。次に開いたとき送ります");
-        }
-      })();
+      void send(c, choice, body);
     },
-    [card, touch, next, tallyWeek, beads.length, revert],
+    [card, touch, next, send, bodyOf, commitSwipe],
   );
+
+  // 右＝ToDo（採る色）、左＝見送る。理由は聞かずに次へ（理由はもともと任意）
+  const swipe = useCallback(
+    (choice: DeskChoice) => {
+      if (!card || phase.k !== "card") return;
+      commitSwipe();
+      touch();
+      const c = card;
+      const body = bodyOf(c, choice, `lw-desk-${uid()}`);
+      invalidateDesk();
+      setBeads((b) => [...b, CHOICE_BEAD[choice]]);
+      next();
+      const timer = window.setTimeout(() => commitRef.current(), UNDO_MS);
+      swipeHold.current = { c, choice, body, timer };
+      setUndo({ c, choice });
+    },
+    [card, phase.k, touch, bodyOf, next, commitSwipe],
+  );
+
+  const undoSwipe = useCallback(() => {
+    const h = swipeHold.current;
+    if (!h) return;
+    swipeHold.current = null;
+    window.clearTimeout(h.timer);
+    setUndo(null);
+    // スワイプしたカードは1つ前にあるので、位置を1つ戻せばそのカードに戻る
+    setIdx((i) => Math.max(0, i - 1));
+    setBeads((b) => b.slice(0, -1));
+    flash("元に戻しました（まだ何も記録していません）");
+  }, []);
+
+  // 画面を離れる・アプリを切り替えるときは、待っている分をすぐ送る（再描画では送らない）
+  const commitRef = useRef(commitSwipe);
+  commitRef.current = commitSwipe;
+  useEffect(() => {
+    const flushNow = () => commitRef.current();
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flushNow();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", flushNow);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", flushNow);
+      flushNow();
+    };
+  }, []);
+
+  const { dx, bind } = useSwipe({ onRight: () => swipe("todo"), onLeft: () => swipe("skip"), enabled: phase.k === "card" });
 
   const tag = useCallback(
     async (key: string, choice: DeskChoice, tagKey: string) => {
@@ -393,7 +469,17 @@ export default function DeskClient() {
       ) : null}
 
       {card ? (
-        <article className="glass desk-card" key={card.id}>
+        <article
+          className={`glass desk-card swipeable${dx ? " dragging" : ""}`}
+          key={card.id}
+          {...bind}
+          style={dx ? { transform: `translateX(${dx}px) rotate(${dx / 40}deg)` } : undefined}
+        >
+          {dx ? (
+            <div className={`swipe-hint ${dx > 0 ? "right d-take" : "left d-skip"}`} style={{ opacity: Math.min(1, Math.abs(dx) / 96) }} aria-hidden>
+              {dx > 0 ? "ToDo →" : "← 見送る"}
+            </div>
+          ) : null}
           <div className="desk-meta">
             <span>{card.who || card.fromEmail}</span>
             {ago ? <span className="mono">{ago}</span> : null}
@@ -464,30 +550,35 @@ export default function DeskClient() {
             <p className="meta">下書きはまだありません</p>
           )}
 
-          {phase.k === "card" ? (
-            <div className="desk-actions">
-              <button className="primary" onClick={openReply}>
-                <kbd>1</kbd>返信する
-              </button>
-              <button className="d-skip" onClick={() => decide("skip")}>
-                <kbd>2</kbd>見送る
-              </button>
-              <button className="d-hold" onClick={() => decide("hesitate")}>
-                <kbd>3</kbd>迷う
-              </button>
-              <button className="d-take" onClick={() => decide("todo")}>
-                <kbd>4</kbd>ToDo
-              </button>
-              <button className="ghost" onClick={() => decide("done")}>
-                <kbd>0</kbd>回答不要
-              </button>
-            </div>
-          ) : null}
 
           {phase.k === "reply" ? (
             <ReplyComposer card={card} dash={dash} onSent={onSent} onBack={() => setPhase({ k: "card" })} />
           ) : null}
         </article>
+      ) : null}
+
+      {card ? (
+        <>
+            {phase.k === "card" ? (
+              <div className="desk-actions" aria-label="判断（スマホでは画面の下に固定。カードを右へ＝ToDo・左へ＝見送る）">
+                <button className="primary" onClick={openReply}>
+                  <kbd>1</kbd>返信する
+                </button>
+                <button className="d-skip" onClick={() => decide("skip")}>
+                  <kbd>2</kbd>見送る
+                </button>
+                <button className="d-hold" onClick={() => decide("hesitate")}>
+                  <kbd>3</kbd>迷う
+                </button>
+                <button className="d-take" onClick={() => decide("todo")}>
+                  <kbd>4</kbd>ToDo
+                </button>
+                <button className="ghost" onClick={() => decide("done")}>
+                  <kbd>0</kbd>回答不要
+                </button>
+              </div>
+            ) : null}
+        </>
       ) : null}
 
       {card && phase.k === "card" ? (
@@ -535,6 +626,16 @@ export default function DeskClient() {
           ) : null}
           <div className="desk-timer" style={{ width: `${(left / AUTO_MS) * 100}%` }} />
           <button className="ghost" onClick={next}>理由なしで次へ</button>
+        </div>
+      ) : null}
+
+      {undo ? (
+        <div className="undo-bar" role="status">
+          <span>
+            {undo.choice === "todo" ? "ToDo" : "見送る"}にしました：<b>{undo.c.subject}</b>
+          </span>
+          <button onClick={undoSwipe}>元に戻す</button>
+          <i className="undo-timer" style={{ animationDuration: `${UNDO_MS}ms` }} />
         </div>
       ) : null}
 
