@@ -18,10 +18,42 @@
 | 5 | 送信キューの実行: Mac job worker | プログラム | `jarvis_kurashift_re_inquiry.py --send-deal-id`（311 品質ゲートあり） |
 | 6 | 送信キューの予備実行: Vercel `/api/inquiry-send-failover`（GHA ping 15分） | プログラム | queued が5分以上残った時だけ |
 
-- **上限（1日5通 `daily_send_cap`）**: 511 側（`enqueue_inquiry_job`）で、当日 JST に積まれた送信ジョブを全経路まとめて数える。自動分（A・Tier3）は上限で止める。人の Yes は止めない（数には入る）。
+- **上限**: 511 側（`enqueue_inquiry_job`）で数え、自動分（A・Tier3）だけ止める。人の Yes は止めない。
+  - 全経路の1日上限 `daily_send_cap`（5通）: 当日 JST に積まれた送信ジョブを全経路まとめて数える（人の分も数に入る）。
+  - ふるい試しの上限: 自動分（`payload.auto`）だけ数えて **1日3通・直近7日で10通**（`inquiry_sieve.trial.auto_daily_cap`／`auto_weekly_cap`）。
 - **source=orca（117 の代行分）**: 114 で必ず B。511 も自動分としては受け付けない（`orca_requires_b`）。Yes 待ちで止まる。
 - **全停止（止める1行）**: `config/kurashift_re_inquiry_auto.yaml` の `inquiry_send_stop: true`（または env／リポ変数 `JARVIS_INQUIRY_SEND_STOP=1`）。効く所: 511 キュー積み・Tier3・送信本体（`send_inquiry`）・Mac job worker（問合せジョブを queued のまま残す）・GHA ping（Vercel 予備を呼ばない）。Vercel 本体は env だけ見る。設定が読めない時は止める側に倒す。
   - GHA は main の設定を読む。Mac は `~/git-repos` の checkout を読む（main 追従が遅れると効かないので、急ぎは env／リポ変数）。
+
+## ふるい線（2026-12-05 松野さん決定・大佐経由。2週間の試し）
+
+値は `config/kurashift_re_inquiry_auto.yaml` の `inquiry_sieve` 1か所（【差し替え】＝環境ごとに入れる所）。判定コードは `scripts/jarvis_inquiry_sieve.py`。
+
+| # | 条件（初期値） | 外れの扱い | 不明の時 |
+|---|---|---|---|
+| 1 | 所在：愛知・岐阜・三重 | 外れ1つ | B（提案） |
+| 2 | 表面利回り 13%以上 | 外れ1つ | B（提案） |
+| 3 | 戸建 500万円以下（区分・土地は外れ） | 外れ1つ | B（提案） |
+| 4 | 市街化調整区域でない（記載の言葉で判定） | 外れ1つ | — |
+| 5 | 再建築不可でない（記載の言葉で判定） | 外れ1つ | — |
+| 6 | 想定浸水深 3m 未満（帯「A〜Bm」の下限・「Xm以上」で読む。距離・標高は読まない） | 外れ1つ | B（提案） |
+| 7 | 土地値率（土地値÷価格）100%以上。出せる時だけ判定 | 外れ1つ | B（提案） |
+
+振分（対象は 聞く／第一問合せ待ち／handoff。Grok の 保留・見送り・investigate_only は従来どおり C）:
+
+1. `source=orca`（117 代行分）→ **B**（従来どおり）
+2. ポータル送信済 → **A**（送らない・返信待ち）
+3. 1棟もの（アパート・マンション等）→ **B**（毎回提案）
+4. 外れ2つ以上 → **C**（報告のみ）
+5. 外れ1つ → **B**（`#consult` に「惜しい：○○だけ外れ」で Yes/No）
+6. 不明あり → **B**（提案。土地値不明など）
+7. 全部に合う → To 未解決なら **B**、試し期間外なら **B**、そうでなければ **A**＝511 の送信キューへ（`#report` に1行。上限で積めない時は印を付けず次回へ）
+
+- **試しの期間**: `inquiry_sieve.trial.start`（空＝無効）〜`end`（空なら start から14日）。期間外・設定が読めない時は自動送信しない（A に合っても B）。511 側でも期間外の自動分は積まない（`trial_inactive`）。
+- **文面**: 511 の今の型だけ（新しい文面は作らない）。
+- **試しの印**: 自動分の送信ジョブに `payload.trial_id`・`reason_code=sieve_pass`・`auto=true`、物件の `summary_json.property_gate` にも `trial_id`。
+- **2週間後の見直し**: `scripts/jarvis_property_gate_114.py --trial-summary`（読むだけ）で、自動送信の件数・返事の数と率・「送らなければよかった」の数（`property_gate.trial_regret=true` を人が後で付ける）を出す。
+- **PR #（ふるい）時点の設定**: `trial.start` は空（＝無効）。マージ後、こんぶ隊長が松野さんに開始日を確認して入れる。
 
 ## きっかけ（確定 2026-10-12）
 
@@ -37,7 +69,7 @@
 | 項目 | 正 |
 |---|---|
 | **B 要判断** | Slack **`#consult`**（deal_id・見てほしい3点・Yes/No URL） |
-| **A 自動** | Slack **`#report`** 1行。自動送信の条件がそろえば **511 の送信キュー**（上限・全停止・orca は 511 側で判定） |
+| **A 自動** | ふるい合格（試し期間中）→ **511 の送信キュー**。積めた時だけ Slack **`#report`** に1行（上限・試し期間・全停止・orca は 511 側でも判定） |
 | **C 報告のみ** | Slack **`#report`** 日次ダイジェスト（1日1通） |
 | **出さない** | 対外メール送信・Web再調査 |
 | **ログ** | 社員フォルダ `logs/` ／ Mac `~/Library/Logs/jarvis_property_gate/` |
@@ -47,7 +79,7 @@
 1. **起動** — 取込後／11:15／手動  
 2. **修復** — `kurashift_handoff` 誤ラベル `awaiting_grok` → `awaiting_first_inquiry`（`--heal-handoff`）  
 3. **取得** — deals の score・聞く価値・inquiry_action・inquiry_status・To（要約フィールドのみ）  
-4. **振分** — **A** 自動／**B** 要人／**C** 報告のみ（`source=orca` は必ず **B**）  
+4. **振分** — ふるい線で **A** 自動／**B** 要人（惜しい・1棟・不明）／**C** 報告のみ（`source=orca` は必ず **B**）  
 5. **報告** — B→`#consult`、A/C→`#report`。**送信はしない**（Yes 後は **511**）
 
 ```mermaid
@@ -55,10 +87,11 @@ flowchart TD
   ingest[Grok取込or11:15] --> heal[heal-handoff]
   tier3["GHA Tier3 候補（1日4回）"] --> classify
   heal --> classify[A/B/C振分 source=orcaは必ずB]
-  classify -->|A| reportA["#report 1行"]
-  classify -->|A 自動条件| agent511
-  classify -->|B| consult["#consult Yes/Noカード"]
-  classify -->|C| digest["#report ダイジェスト"]
+  classify -->|A ふるい合格・試し期間中| agent511
+  agent511 -->|積めた時| reportA["#report 1行"]
+  classify -->|B 惜しい1つ外れ・1棟・不明| consult
+  consult["#consult Yes/Noカード"]
+  classify -->|C 2つ以上外れ| digest["#report ダイジェスト"]
   consult --> yesno[松野 Yes/No]
   yesno -->|Yes| agent511["511 送信キュー（上限・全停止）"]
   agent511 --> worker["Mac job worker（予備: Vercel）"]
@@ -88,3 +121,4 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-10-12 | **本線を launchd／朝バンドル／degraded に確定**（Jarvis上限でも可） |
 | 2026-10-12 | FlowForge キャンバスを heal→A/B/C→Slack に同期（設計図） |
 | 2026-12-05 | 送信経路を 114→511 の1本に。Tier3 定時の直接送信をやめ 114 振分へ。1日上限は 511 側で全経路まとめて数える。source=orca は必ず B。全停止 `inquiry_send_stop` を追加 |
+| 2026-12-05 | ふるい線（所在・表面13%以上・戸建500万以下・調整区域/再建築不可/浸水3m以上でない・土地値）で A/B/C。1つ外れ→B、2つ→C、1棟・不明→B。2週間の試し（開始日は空＝無効で出し、マージ後に確認して入れる）。自動分は日3・週10、試しの印 trial_id |
