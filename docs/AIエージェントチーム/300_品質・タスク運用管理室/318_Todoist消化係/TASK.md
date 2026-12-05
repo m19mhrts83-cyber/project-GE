@@ -1,5 +1,7 @@
 # TASK — 318 Todoist消化係
 
+> 2026-12-05 313 を統合: 毎朝10:30 の runner が 313 閉じ漏れ検知（毎朝）と 313 週の整理（金曜）も回す。テスト `tests/test_stale_ops.py` の Runner313Test。
+
 規格: [`30_共通Agentフォルダ規格_BCP`](../../30_共通Agentフォルダ規格_BCP_20261017.md)
 
 | 項目 | 値 |

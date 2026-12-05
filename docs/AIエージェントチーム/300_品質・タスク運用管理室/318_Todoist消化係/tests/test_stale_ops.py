@@ -85,6 +85,8 @@ class RunnerTest(unittest.TestCase):
                 "from pathlib import Path\nimport sys\nassert '--channel' in sys.argv and 'ops' in sys.argv\n"
                 "Path('posted').touch()\n")
             marker = root / "posted"
+            for name in ("jarvis_todoist_313_done_elsewhere.py", "jarvis_todoist_313_weekly.py"):
+                (scripts / name).write_text("raise SystemExit(0)")
             logs = root / ".jarvis_state/todoist_318/runs"
             logs.mkdir(parents=True)
             rid = "r318-20261204T103005-abcd"
@@ -99,3 +101,64 @@ class RunnerTest(unittest.TestCase):
                 self.assertEqual(result.returncode, rc)
                 self.assertEqual(marker.exists(), expected)
                 marker.unlink(missing_ok=True)
+
+
+@unittest.skipUnless(shutil.which("zsh"), "launchd runner requires zsh")
+class Runner313Test(unittest.TestCase):
+    """313 の定時2本（閉じ漏れ＝毎朝・週の整理＝金曜だけ）を 318 の runner で回す（2026-12-05 統合）。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = root = Path(self._tmp.name)
+        self.runner = root / "launchd/jarvis_todoist_318_runner.sh"
+        self.runner.parent.mkdir()
+        shutil.copy2(ROOT / "launchd" / self.runner.name, self.runner)
+        py = root / "selenium_env/venv/bin/python"
+        py.parent.mkdir(parents=True)
+        py.symlink_to(sys.executable)
+        self.scripts = root / "scripts"
+        self.scripts.mkdir()
+        (self.scripts / "jarvis_slack_webhook_post.py").write_text(
+            "from pathlib import Path\nimport sys\nPath('posted').write_text(sys.argv[-1])\n")
+        (self.scripts / "jarvis_todoist_318_triage.py").write_text("raise SystemExit(0)")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def fake(self, name, rc=0):
+        (self.scripts / name).write_text(
+            "from pathlib import Path\nimport sys\n"
+            f"Path('ran_{name}').write_text(' '.join(sys.argv[1:]))\nraise SystemExit({rc})")
+
+    def run_runner(self, dow, **extra):
+        env = dict(os.environ, HOME=str(self.root), TODOIST_318_RUN_FLAGS="--send-slack", T318_DOW_OVERRIDE=dow)
+        env.update(extra)
+        return subprocess.run(["zsh", str(self.runner)], env=env).returncode
+
+    def ran(self, name):
+        p = self.root / f"ran_{name}"
+        return p.read_text() if p.exists() else None
+
+    def test_weekly_only_on_friday_and_leak_every_day(self):
+        self.fake("jarvis_todoist_313_done_elsewhere.py")
+        self.fake("jarvis_todoist_313_weekly.py")
+        self.assertEqual(self.run_runner("3"), 0)
+        self.assertEqual(self.ran("jarvis_todoist_313_done_elsewhere.py"), "--publish")
+        self.assertIsNone(self.ran("jarvis_todoist_313_weekly.py"))
+        self.assertEqual(self.run_runner("5"), 0)
+        self.assertEqual(self.ran("jarvis_todoist_313_weekly.py"), "--apply")
+        self.assertFalse((self.root / "posted").exists())
+
+    def test_313_failure_is_reported_and_exit_nonzero(self):
+        self.fake("jarvis_todoist_313_done_elsewhere.py", rc=2)
+        self.fake("jarvis_todoist_313_weekly.py")
+        self.assertEqual(self.run_runner("5"), 1)
+        self.assertIsNotNone(self.ran("jarvis_todoist_313_weekly.py"))  # 片方が落ちても他方は回す
+        self.assertIn("313閉じ漏れ exit 2", (self.root / "posted").read_text())
+
+    def test_skip_switch(self):
+        self.fake("jarvis_todoist_313_done_elsewhere.py")
+        self.fake("jarvis_todoist_313_weekly.py")
+        self.assertEqual(self.run_runner("5", TODOIST_318_SKIP_313="1"), 0)
+        self.assertIsNone(self.ran("jarvis_todoist_313_done_elsewhere.py"))
+        self.assertIsNone(self.ran("jarvis_todoist_313_weekly.py"))

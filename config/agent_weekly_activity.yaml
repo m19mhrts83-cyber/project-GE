@@ -73,7 +73,7 @@ agents:
     gha: { workflows: [todoist-312-collect.yml] }
   "313":
     expected_per_week: 1
-    note: 週1回・金曜 20:00 の週の整理。Slack の「313 週の整理」（#consult）で数える
+    note: 週1回・金曜の朝（318 の 10:30 の runner。2026-12-05〜）の週の整理。Slack の「313 週の整理」（#consult）で数える
   "314":
     files:
       glob: .jarvis_state/weekly_review_314/facts_*.md
