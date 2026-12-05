@@ -801,6 +801,23 @@ def push_lanes_finance_subscriptions() -> tuple[int, int, int, int]:
             print(r.stdout or "", file=sys.stderr, end="")
     except Exception as e:
         print(f"# occupancy mail failed: {e}", file=sys.stderr)
+    # 118 号室入居台帳: 送金明細で月の入居を確定（メールの予兆のあとに読む）
+    try:
+        r = subprocess.run(
+            [
+                exe,
+                str(REPO / "scripts" / "jarvis_property_occupancy_monthly.py"),
+                "--push",
+            ],
+            cwd=str(REPO),
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        print(r.stderr or "", file=sys.stderr, end="")
+        print(r.stdout or "", file=sys.stderr, end="")
+    except Exception as e:
+        print(f"# occupancy monthly (118) failed: {e}", file=sys.stderr)
     return cards_n, fin_n, sub_n, occ_n
 
 

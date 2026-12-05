@@ -1,6 +1,8 @@
 import Link from "next/link";
 import TriageKanbanLane from "@/components/TriageKanbanLane";
 import UnitFloorMap from "@/components/properties/UnitFloorMap";
+import OccupancyConfirmPanel from "@/components/properties/OccupancyConfirmPanel";
+import type { OccupancyPending } from "@/app/actions/occupancyConfirm";
 import {
   fmtYen,
   groupUnitsByProperty,
@@ -46,6 +48,19 @@ export default async function Page() {
     .limit(80);
   const eventList = (events || []) as OccupancyEvent[];
 
+  const { data: confirmMeta } = await supabase
+    .from("sync_meta")
+    .select("value")
+    .eq("key", "occupancy_confirm_pending")
+    .maybeSingle();
+  let confirmItems: OccupancyPending[] = [];
+  try {
+    const v = JSON.parse(confirmMeta?.value || "[]");
+    confirmItems = Array.isArray(v) ? (v as OccupancyPending[]) : [];
+  } catch {
+    confirmItems = [];
+  }
+
   const allManagers = [
     ...new Set(
       groups.flatMap((g) =>
@@ -84,6 +99,8 @@ export default async function Page() {
           全物件・賃料合計 <strong>{fmtYen(allTotalRent || null)}</strong>
         </div>
       </div>
+
+      <OccupancyConfirmPanel items={confirmItems} />
 
       <section className="prop-mgmt-summary" aria-label="管理会社一覧">
         <h2>管理会社一覧</h2>

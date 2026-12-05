@@ -180,6 +180,16 @@ agents:
     tool_notes: S1（Grok物件調査）が枠切れで止まった日だけ Orca が代行して114の手前へ渡すBCP係。送信しない。動かす仕組みは未実装
     schedule: '毎日11:30の停止点検（案・未実装）／ホークの止まり予告／手動'
     note: '設計中（2026-12-05）。flow.md が正。未決5点あり'
+  '118':
+    name: 号室入居台帳係
+    path: 100_連絡・物件動向把握室/118_号室入居台帳係
+    status: 設計中
+    report: report
+    trigger: 時間（毎日12:30 dashboard-push）＋人（確認ボタン）
+    tool_assigned: launchd
+    tool_notes: 送金明細の部屋行で号室の入居・空室を確定（月の正）。やり取りは予兆。食い違いだけ Jarvis /properties の確認ボタン。変化時だけ #report
+    schedule: '毎日12:30（Mac launchd dashboard-push 内）／紙明細の写真は届いた時に手動で読み取り'
+    note: '設計中（2026-12-06）。判断事項は了承済み・図の確認は後追い。flow.json が正'
   '211':
     name: 返信案内下書き係
     path: 200_返信・案内文面制作室/211_返信案内下書き係
