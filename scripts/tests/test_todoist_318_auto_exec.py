@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import timedelta
 from pathlib import Path
 
@@ -33,6 +35,13 @@ def result(item: dict, status: str = "done", **kw) -> dict:
 
 
 class AutoBase(P3Base):
+    def setUp(self):
+        super().setUp()
+        self.observations = self.state / "observations"
+        env = patch.dict(os.environ, JARVIS_QUALITY_GATE_DIR=str(self.observations))
+        env.start()
+        self.addCleanup(env.stop)
+
     def packet(self):
         return json.loads(self.paths.work_packet.read_text(encoding="utf-8"))["items"]
 
@@ -152,6 +161,17 @@ class ImportTest(AutoBase):
         self.assertTrue(td.posts[0][1].startswith("【318】やり切った"))
         self.assertIn("Todoist は閉じていない", td.posts[0][1])
         self.assertTrue(all(p.startswith(("/user", "/tasks", "/comments")) for p in td.paths))  # 読むだけ＋コメント
+
+    def test_shadow_ng_keeps_done_and_retry_does_not_complete_twice(self):
+        td = FakeTodoist([task("a", content=AI_TASK, description="成果物必須")])
+        _, items = self.start(td)
+        answer = result(items[0], artifacts=[])
+        for hour in (1, 2):
+            self.run_once(td, now=self.later(hour), execute_auto=True, work_results=[answer], write_comments=True)
+        log, = (self.observations / "318").glob("*.jsonl")
+        self.assertEqual(json.loads(log.read_text()), [{"rule_id": "required_artifact", "status": "NG", "count": 0}])
+        self.assertEqual(len(td.posts), 1)
+        self.assertTrue(td.posts[0][1].startswith("【318】やり切った"))
 
     def test_partial_records_remaining(self):
         td = FakeTodoist([task("a", content=AI_TASK)])
