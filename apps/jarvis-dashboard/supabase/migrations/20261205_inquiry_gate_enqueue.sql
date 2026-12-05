@@ -14,7 +14,7 @@ begin
   select * into strict d from public.kurashift_re_deals where id = p_deal for update;
   select id into job from public.kurashift_jobs
     where job_type = 're_deal_inquiry_send' and status in ('queued','running','succeeded')
-      and (payload->>'deal_id' = p_deal::text or (trial and nullif(d.property_fingerprint,'') is not null
+      and (payload->>'deal_id' = p_deal::text or ((trial or created_by = 'property_gate_trial') and nullif(d.property_fingerprint,'') is not null
            and exists (select 1 from public.kurashift_re_deals other
                        where other.property_fingerprint = d.property_fingerprint
                          and other.id::text = payload->>'deal_id'))) limit 1;

@@ -194,14 +194,13 @@ def process_deal(
 
 def report_trial_sends(sb, st):
     """511 の送信結果を通知。Slack が失敗した分は次の走査で再試行する。"""
-    jobs = (sb.table("kurashift_jobs").select("id,payload,result")
-            .eq("created_by", "property_gate_trial").eq("status", "succeeded")
-            .execute().data or [])
-    for job in jobs:
-        sent = (job.get("result") or {}).get("parsed") or {}
-        if not sent.get("gmail_id") or sent.get("skipped"):
+    receipts = (sb.table("kurashift_re_deal_messages").select("deal_id,gmail_id")
+                .eq("payload->>confirm_source", SOURCE)
+                .eq("direction", "outbound").eq("kind", "first_inquiry").execute().data or [])
+    for receipt in receipts:
+        if not receipt.get("gmail_id"):
             continue
-        deal_id = job["payload"]["deal_id"]
+        deal_id = receipt["deal_id"]
         if (st.get("deals", {}).get(deal_id) or {}).get("trial_reported"):
             continue
         if post_slack("report", f"【511 問合せ】第一問合せ送信済み <{deal_url(deal_id)}|物件を見る>", agent="511").get("ok"):

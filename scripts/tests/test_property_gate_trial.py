@@ -60,10 +60,10 @@ class TrialTest(unittest.TestCase):
 
     def test_report_only_after_send_and_retry_failed_notification(self):
         sb, st = MagicMock(), {}
-        jobs = sb.table.return_value.select.return_value.eq.return_value.eq.return_value
-        jobs.execute.return_value.data = [
-            {"id": "queued", "payload": {"deal_id": "queued"}, "result": {}},
-            {"id": "sent", "payload": {"deal_id": "sent"}, "result": {"parsed": {"gmail_id": "sample"}}},
+        receipts = sb.table.return_value.select.return_value.eq.return_value.eq.return_value.eq.return_value
+        receipts.execute.return_value.data = [
+            {"deal_id": "draft", "gmail_id": None},
+            {"deal_id": "sent", "gmail_id": "sample"},
         ]
         with patch.object(scan, "post_slack", side_effect=[{"ok": False}, {"ok": True}]) as slack, patch.object(scan, "save_state"):
             for _ in range(3):
@@ -71,6 +71,18 @@ class TrialTest(unittest.TestCase):
         self.assertEqual(slack.call_count, 2)
         self.assertEqual(slack.call_args.args[0], "report")
         self.assertTrue(st["deals"]["sent"]["trial_reported"])
+
+    def test_live_reservation_uses_existing_511_job(self):
+        sb = MagicMock()
+        sb.table.return_value.select.return_value.eq.return_value.in_.return_value.eq.return_value.limit.return_value.execute.return_value.data = []
+        sb.rpc.return_value.execute.return_value.data = {"ok": True, "job_id": "sample"}
+        with patch.object(trial, "trial_mode", return_value="live"), patch.object(lib, "count_inquiry_jobs", return_value=0):
+            result = lib.enqueue_inquiry_job(sb, fixture(), source=trial.SOURCE, auto=True)
+        args = sb.rpc.call_args.args[1]
+        self.assertEqual(result["job_id"], "sample")
+        self.assertEqual((args["p_day"], args["p_week"]), (3, 10))
+        self.assertEqual(args["p_payload"]["confirm_source"], trial.SOURCE)
+        self.assertTrue({"to", "body", "subject"}.isdisjoint(args["p_payload"]))
 
     def test_jst_week_starts_on_monday(self):
         with patch.object(lib, "datetime", wraps=datetime) as clock:

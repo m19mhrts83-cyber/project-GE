@@ -625,7 +625,7 @@ def send_inquiry(
     reserved = os.environ.get("JARVIS_GATE_TRIAL_RESERVED_AT")
     if reserved:
         from jarvis_property_gate_lib import classify_lane
-        from jarvis_property_gate_trial import JST, classify_trial, trial_mode
+        from jarvis_property_gate_trial import JST, SOURCE, classify_trial, trial_mode
 
         try:
             reserved_day = datetime.fromisoformat(reserved).astimezone(JST).date()
@@ -690,7 +690,10 @@ def send_inquiry(
             "subject": subject,
             "body_text": body,
             "occurred_at": now_iso(),
-            "payload": {"account": payload_account, "handoff": bool(handoff)},
+            "payload": {
+                "account": payload_account, "handoff": bool(handoff),
+                **({"confirm_source": SOURCE} if reserved else {}),
+            },
         },
     )
     next_status = "awaiting_grok" if handoff else "awaiting_reply"
