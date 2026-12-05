@@ -274,9 +274,9 @@ export default function SlidesClient() {
                       ))}
                     </div>
                     <div className="btn-row">
-                      <button className="primary" disabled={busy} onClick={() => void decideRule(p.id, "accept")}>採用</button>
-                      <button disabled={busy} onClick={() => void decideRule(p.id, "once")}>今回だけ</button>
-                      <button disabled={busy} onClick={() => void decideRule(p.id, "reject")}>違う</button>
+                      <button className="d-take" disabled={busy} onClick={() => void decideRule(p.id, "accept")}>採用</button>
+                      <button className="d-once" disabled={busy} onClick={() => void decideRule(p.id, "once")}>今回だけ</button>
+                      <button className="d-wrong" disabled={busy} onClick={() => void decideRule(p.id, "reject")}>違う</button>
                     </div>
                   </>
                 )}

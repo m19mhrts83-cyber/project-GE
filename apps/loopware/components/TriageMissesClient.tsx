@@ -91,8 +91,8 @@ export default function TriageMissesClient() {
             <p className="meta" style={{ margin: 0 }}>{done[c.id]}</p>
           ) : (
             <div className="btn-row">
-              <button className="primary" onClick={() => void judge(c, "miss")}>要対応だった</button>
-              <button onClick={() => void judge(c, "ok")}>出さなくてよい</button>
+              <button className="d-take" onClick={() => void judge(c, "miss")}>要対応だった</button>
+              <button className="d-skip" onClick={() => void judge(c, "ok")}>出さなくてよい</button>
             </div>
           )}
           {errs[c.id] ? <p className="meta" style={{ margin: 0, color: "var(--alert)" }}>{errs[c.id]}</p> : null}
