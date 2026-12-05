@@ -41,6 +41,7 @@
     "run_state": "未検証",
     "artifacts": [],
     "uses": [],
+    "plain_title": "",
     "trigger": "毎月5日前後の送金・随時の連絡",
     "input": "—",
     "process": "送金明細（PDF／紙）と入退去の連絡を送ってくる",
@@ -68,6 +69,7 @@
     "run_state": "未検証",
     "artifacts": [],
     "uses": [],
+    "plain_title": "",
     "trigger": "111 の既存定時",
     "input": "各チャネル",
     "process": "本文を 5.やり取り.md、添付を 1.受信添付(Stock)/日付/ に保存",
@@ -95,6 +97,7 @@
     "run_state": "未検証",
     "artifacts": [],
     "uses": [],
+    "plain_title": "",
     "trigger": "紙明細の写真が届いた時（手動・月1）",
     "input": "写真",
     "process": "号室ごとの家賃・共益費・空室の注記を読み取り JSON にする。読めない所は unreadables に残し推測で埋めない",
@@ -122,6 +125,7 @@
     "run_state": "未検証",
     "artifacts": [],
     "uses": [],
+    "plain_title": "",
     "trigger": "毎日 12:30",
     "input": "Stock 等の明細 PDF",
     "process": "OneDrive の PDF を cp してから pypdf で読む（Errno 11 回避）",
@@ -149,6 +153,7 @@
     "run_state": "未検証",
     "artifacts": [],
     "uses": [],
+    "plain_title": "",
     "trigger": "工程4の後",
     "input": "明細テキスト・写真 JSON",
     "process": "部屋行を 入金／退去日つき／空欄／空室表記／契約者のみ に分ける",
@@ -176,6 +181,7 @@
     "run_state": "未検証",
     "artifacts": [],
     "uses": [],
+    "plain_title": "",
     "trigger": "毎日 12:30（工程5の前）",
     "input": "各 5.やり取り.md・空室対策メール履歴",
     "process": "退去予告・募集・申込（審査中）を予兆として保存。status と events は変えない。返信ごとの重複・2棟件名の号室取り違え・審査中＝空室の誤判定を防ぐ",
@@ -203,6 +209,7 @@
     "run_state": "未検証",
     "artifacts": [],
     "uses": [],
+    "plain_title": "",
     "trigger": "工程5・6の後",
     "input": "plan・signals・property_units・判断ログ",
     "process": "一致→何もしない／明細で確定（入金・退去日経過・空室表記・空欄＋前月退去か予兆）→保存／空欄だけ・契約者のみ→確認待ち。退去月は入居、翌月から空室",
@@ -230,6 +237,7 @@
     "run_state": "未検証",
     "artifacts": [],
     "uses": [],
+    "plain_title": "",
     "trigger": "工程7で確認待ちが出た時",
     "input": "号室・月・根拠（明細行・予兆）",
     "process": "入居／空室／保留を押す。理由は本人が書いた時だけ",
@@ -257,6 +265,7 @@
     "run_state": "未検証",
     "artifacts": [],
     "uses": [],
+    "plain_title": "",
     "trigger": "工程7の確定分",
     "input": "確定した号室",
     "process": "property_units.status・memo_log（source=remittance）・events は部屋×月で1件（重複は書かない）",
@@ -284,6 +293,7 @@
     "run_state": "未検証",
     "artifacts": [],
     "uses": [],
+    "plain_title": "",
     "trigger": "工程9の後",
     "input": "property_units",
     "process": "保存した結果の入居戸数と、MQ の Q が読む status=occupied の数が一致するか",
@@ -311,6 +321,7 @@
     "run_state": "未検証",
     "artifacts": [],
     "uses": [],
+    "plain_title": "",
     "trigger": "変化・新しい確認待ち・読めない明細・反映ずれがあった時",
     "input": "実行結果",
     "process": "iPhone 向けに 号室の変化／確認待ち件数／読めない明細 を出す",
@@ -464,6 +475,13 @@
   ],
   "acceptance": [],
   "review_log": [],
+  "plain": {
+   "one_line": "",
+   "when": [],
+   "looks_at": [],
+   "outputs": [],
+   "owner_judges": []
+  },
   "counts": {
    "nodes": 11,
    "edges": 17,
@@ -487,8 +505,20 @@
   }
  },
  "mermaid": {
-  "normal": "flowchart TD\n  subgraph L0[\"号室入居台帳\"]\n    n_n01[\"1 🌐 明細・入退去連絡が届く\"]\n    n_n02[\"2 ⚙️ やり取りと添付を取り込む\"]\n    n_n03[\"3 🤖 紙明細の写真を読み取る\"]\n    n_n04[\"4 ⚙️ 新しい送金明細を読む\"]\n    n_n05[\"5 ⚙️ 部屋行から号室×月の状態を出す\"]\n    n_n06[\"6 ⚙️ やり取りから予兆を拾う\"]\n    n_n07[\"7 ⚙️ 明細の確定・予兆・今の記録を照合\"]\n    n_n08[\"8 👤 食い違いを確認ボタンで決める\"]\n    n_n09[\"9 ⚙️ 号室の記録を保存\"]\n    n_n10[\"10 ⚙️ 画面の反映を確かめる\"]\n    n_n11[\"11 ⚙️ 変化があった時だけ報告\"]\n  end\n  n_n01 --> n_n02\n  n_n01 -->|\"紙明細の時\"| n_n03\n  n_n02 --> n_n04\n  n_n02 --> n_n06\n  n_n03 --> n_n05\n  n_n04 --> n_n05\n  n_n05 --> n_n07\n  n_n06 --> n_n07\n  n_n07 -->|\"一致以外で明細が根拠\"| n_n09\n  n_n07 -->|\"空欄だけ・契約者のみ\"| n_n08\n  n_n08 -->|\"入居／空室\"| n_n09\n  n_n08 -->|\"保留\"| n_n11\n  n_n09 --> n_n10\n  n_n10 --> n_n11\n  classDef human fill:#fde7c8,stroke:#b8741a,color:#3b2405\n  classDef ai fill:#e3dcfb,stroke:#6b4fd8,color:#21124d\n  classDef prog fill:#d6ecfa,stroke:#2a7ab8,color:#0b2a40\n  classDef ext fill:#d9f2e2,stroke:#2f8f57,color:#0d3320\n  classDef unk fill:#eeeeee,stroke:#888888,color:#222222,stroke-dasharray:4 3\n  class n_n08 human\n  class n_n03 ai\n  class n_n02,n_n04,n_n05,n_n06,n_n07,n_n09,n_n10,n_n11 prog\n  class n_n01 ext\n",
-  "all": "flowchart TD\n  subgraph L0[\"号室入居台帳\"]\n    n_n01[\"1 🌐 明細・入退去連絡が届く\"]\n    n_n02[\"2 ⚙️ やり取りと添付を取り込む\"]\n    n_n03[\"3 🤖 紙明細の写真を読み取る\"]\n    n_n04[\"4 ⚙️ 新しい送金明細を読む\"]\n    n_n05[\"5 ⚙️ 部屋行から号室×月の状態を出す\"]\n    n_n06[\"6 ⚙️ やり取りから予兆を拾う\"]\n    n_n07[\"7 ⚙️ 明細の確定・予兆・今の記録を照合\"]\n    n_n08[\"8 👤 食い違いを確認ボタンで決める\"]\n    n_n09[\"9 ⚙️ 号室の記録を保存\"]\n    n_n10[\"10 ⚙️ 画面の反映を確かめる\"]\n    n_n11[\"11 ⚙️ 変化があった時だけ報告\"]\n  end\n  n_n01 --> n_n02\n  n_n01 -->|\"紙明細の時\"| n_n03\n  n_n02 --> n_n04\n  n_n02 --> n_n06\n  n_n03 --> n_n05\n  n_n04 --> n_n05\n  n_n05 --> n_n07\n  n_n06 --> n_n07\n  n_n07 -->|\"一致以外で明細が根拠\"| n_n09\n  n_n07 -->|\"空欄だけ・契約者のみ\"| n_n08\n  n_n08 -->|\"入居／空室\"| n_n09\n  n_n08 -->|\"保留\"| n_n11\n  n_n09 --> n_n10\n  n_n10 --> n_n11\n  n_n05 -.->|\"今回の取り直し: 明細が読めな…\"| n_n04\n  n_n10 -.->|\"今回の取り直し: 反映がずれた\"| n_n09\n  n_n08 ==>|\"次回基準: 松野さんが『この言…\"| n_n06\n  classDef human fill:#fde7c8,stroke:#b8741a,color:#3b2405\n  classDef ai fill:#e3dcfb,stroke:#6b4fd8,color:#21124d\n  classDef prog fill:#d6ecfa,stroke:#2a7ab8,color:#0b2a40\n  classDef ext fill:#d9f2e2,stroke:#2f8f57,color:#0d3320\n  classDef unk fill:#eeeeee,stroke:#888888,color:#222222,stroke-dasharray:4 3\n  class n_n08 human\n  class n_n03 ai\n  class n_n02,n_n04,n_n05,n_n06,n_n07,n_n09,n_n10,n_n11 prog\n  class n_n01 ext\n"
+  "normal": "flowchart TD\n  subgraph L0[\"号室入居台帳\"]\n    n_n01[\"1 🌐 明細・入退去連絡が届く\"]\n    n_n02[\"2 ⚙️ やり取りと添付を取り込む\"]\n    n_n03[\"3 🤖 紙明細の写真を読み取る\"]\n    n_n04[\"4 ⚙️ 新しい送金明細を読む\"]\n    n_n05[\"5 ⚙️ 部屋行から号室×月の状態を出す\"]\n    n_n06[\"6 ⚙️ やり取りから予兆を拾う\"]\n    n_n07[\"7 ⚙️ 明細の確定・予兆・今の記録を照合\"]\n    n_n08[\"8 👤 食い違いを確認ボタンで決める\"]\n    n_n09[\"9 ⚙️ 号室の記録を保存\"]\n    n_n10[\"10 ⚙️ 画面の反映を確かめる\"]\n    n_n11[\"11 ⚙️ 変化があった時だけ報告\"]\n  end\n  start_([\"▶ きっかけ: 時間（毎日12:30 dashboard-push）＋人（確認ボタ…\"])\n  start_ --> n_n01\n  n_n01 --> n_n02\n  n_n01 -->|\"紙明細の時\"| n_n03\n  n_n02 --> n_n04\n  n_n02 --> n_n06\n  n_n03 --> n_n05\n  n_n04 --> n_n05\n  n_n05 --> n_n07\n  n_n06 --> n_n07\n  n_n07 -->|\"一致以外で明細が根拠\"| n_n09\n  n_n07 -->|\"空欄だけ・契約者のみ\"| n_n08\n  n_n08 -->|\"入居／空室\"| n_n09\n  n_n08 -->|\"保留\"| n_n11\n  n_n09 --> n_n10\n  n_n10 --> n_n11\n  subgraph OUT_[\"Slack の報告先\"]\n    ch_n_report{{\"📣 Slack #35;report\"}}\n  end\n  n_n04 -->|\"報告\"| ch_n_report\n  n_n10 -->|\"報告\"| ch_n_report\n  n_n11 -->|\"報告\"| ch_n_report\n  linkStyle 0 stroke:#0f766e,stroke-width:2px\n  linkStyle 15 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  linkStyle 16 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  linkStyle 17 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  classDef human fill:#fde7c8,stroke:#b8741a,color:#3b2405\n  classDef ai fill:#e3dcfb,stroke:#6b4fd8,color:#21124d\n  classDef prog fill:#d6ecfa,stroke:#2a7ab8,color:#0b2a40\n  classDef ext fill:#d9f2e2,stroke:#2f8f57,color:#0d3320\n  classDef unk fill:#eeeeee,stroke:#888888,color:#222222,stroke-dasharray:4 3\n  classDef start fill:#ccfbf1,stroke:#0f766e,color:#073b36,stroke-width:2px\n  classDef reportnode stroke-width:3px\n  class start_ start\n  style ch_n_report fill:#ffffff,stroke:#15803d,color:#15803d,stroke-width:2px\n  class n_n08 human\n  class n_n03 ai\n  class n_n02,n_n04,n_n05,n_n06,n_n07,n_n09,n_n10,n_n11 prog\n  class n_n01 ext\n  class n_n04,n_n10,n_n11 reportnode\n",
+  "all": "flowchart TD\n  subgraph L0[\"号室入居台帳\"]\n    n_n01[\"1 🌐 明細・入退去連絡が届く\"]\n    n_n02[\"2 ⚙️ やり取りと添付を取り込む\"]\n    n_n03[\"3 🤖 紙明細の写真を読み取る\"]\n    n_n04[\"4 ⚙️ 新しい送金明細を読む\"]\n    n_n05[\"5 ⚙️ 部屋行から号室×月の状態を出す\"]\n    n_n06[\"6 ⚙️ やり取りから予兆を拾う\"]\n    n_n07[\"7 ⚙️ 明細の確定・予兆・今の記録を照合\"]\n    n_n08[\"8 👤 食い違いを確認ボタンで決める\"]\n    n_n09[\"9 ⚙️ 号室の記録を保存\"]\n    n_n10[\"10 ⚙️ 画面の反映を確かめる\"]\n    n_n11[\"11 ⚙️ 変化があった時だけ報告\"]\n  end\n  start_([\"▶ きっかけ: 時間（毎日12:30 dashboard-push）＋人（確認ボタ…\"])\n  start_ --> n_n01\n  n_n01 --> n_n02\n  n_n01 -->|\"紙明細の時\"| n_n03\n  n_n02 --> n_n04\n  n_n02 --> n_n06\n  n_n03 --> n_n05\n  n_n04 --> n_n05\n  n_n05 --> n_n07\n  n_n06 --> n_n07\n  n_n07 -->|\"一致以外で明細が根拠\"| n_n09\n  n_n07 -->|\"空欄だけ・契約者のみ\"| n_n08\n  n_n08 -->|\"入居／空室\"| n_n09\n  n_n08 -->|\"保留\"| n_n11\n  n_n09 --> n_n10\n  n_n10 --> n_n11\n  n_n05 -.->|\"今回の取り直し: 明細が読めな…\"| n_n04\n  n_n10 -.->|\"今回の取り直し: 反映がずれた\"| n_n09\n  n_n08 ==>|\"次回基準: 松野さんが『この言…\"| n_n06\n  subgraph OUT_[\"Slack の報告先\"]\n    ch_n_report{{\"📣 Slack #35;report\"}}\n  end\n  n_n04 -->|\"報告\"| ch_n_report\n  n_n10 -->|\"報告\"| ch_n_report\n  n_n11 -->|\"報告\"| ch_n_report\n  linkStyle 0 stroke:#0f766e,stroke-width:2px\n  linkStyle 18 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  linkStyle 19 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  linkStyle 20 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  classDef human fill:#fde7c8,stroke:#b8741a,color:#3b2405\n  classDef ai fill:#e3dcfb,stroke:#6b4fd8,color:#21124d\n  classDef prog fill:#d6ecfa,stroke:#2a7ab8,color:#0b2a40\n  classDef ext fill:#d9f2e2,stroke:#2f8f57,color:#0d3320\n  classDef unk fill:#eeeeee,stroke:#888888,color:#222222,stroke-dasharray:4 3\n  classDef start fill:#ccfbf1,stroke:#0f766e,color:#073b36,stroke-width:2px\n  classDef reportnode stroke-width:3px\n  class start_ start\n  style ch_n_report fill:#ffffff,stroke:#15803d,color:#15803d,stroke-width:2px\n  class n_n08 human\n  class n_n03 ai\n  class n_n02,n_n04,n_n05,n_n06,n_n07,n_n09,n_n10,n_n11 prog\n  class n_n01 ext\n  class n_n04,n_n10,n_n11 reportnode\n",
+  "plain": "flowchart TD\n    n_n01[\"1 🌐 明細・入退去連絡が届く\"]\n    n_n02[\"2 ⚙️ やり取りと添付を取り込む\"]\n    n_n03[\"3 🤖 紙明細の写真を読み取る\"]\n    n_n04[\"4 ⚙️ 新しい送金明細を読む\"]\n    n_n05[\"5 ⚙️ 部屋行から号室×月の状態を出す\"]\n    n_n06[\"6 ⚙️ やり取りから予兆を拾う\"]\n    n_n07[\"7 ⚙️ 明細の確定・予兆・今の記録を照合\"]\n    n_n08[\"8 👤 食い違いを確認ボタンで決める\"]\n    n_n09[\"9 ⚙️ 号室の記録を保存\"]\n    n_n10[\"10 ⚙️ 画面の反映を確かめる\"]\n    n_n11[\"11 ⚙️ 変化があった時だけ報告\"]\n  start_([\"▶ きっかけ: 時間（毎日12:30 dashboard-push）＋人（確認ボタ…\"])\n  start_ --> n_n01\n  n_n01 --> n_n02\n  n_n01 -->|\"紙明細の時\"| n_n03\n  n_n02 --> n_n04\n  n_n02 --> n_n06\n  n_n03 --> n_n05\n  n_n04 --> n_n05\n  n_n05 --> n_n07\n  n_n06 --> n_n07\n  n_n07 -->|\"一致以外で明細が根拠\"| n_n09\n  n_n07 -->|\"空欄だけ・契約者のみ\"| n_n08\n  n_n08 -->|\"入居／空室\"| n_n09\n  n_n08 -->|\"保留\"| n_n11\n  n_n09 --> n_n10\n  n_n10 --> n_n11\n  subgraph OUT_[\"Slack の報告先\"]\n    ch_n_report{{\"📣 Slack #35;report\"}}\n  end\n  n_n04 -->|\"報告\"| ch_n_report\n  n_n10 -->|\"報告\"| ch_n_report\n  n_n11 -->|\"報告\"| ch_n_report\n  linkStyle 0 stroke:#0f766e,stroke-width:2px\n  linkStyle 15 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  linkStyle 16 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  linkStyle 17 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  classDef human fill:#fde7c8,stroke:#b8741a,color:#3b2405\n  classDef ai fill:#e3dcfb,stroke:#6b4fd8,color:#21124d\n  classDef prog fill:#d6ecfa,stroke:#2a7ab8,color:#0b2a40\n  classDef ext fill:#d9f2e2,stroke:#2f8f57,color:#0d3320\n  classDef unk fill:#eeeeee,stroke:#888888,color:#222222,stroke-dasharray:4 3\n  classDef start fill:#ccfbf1,stroke:#0f766e,color:#073b36,stroke-width:2px\n  classDef reportnode stroke-width:3px\n  class start_ start\n  style ch_n_report fill:#ffffff,stroke:#15803d,color:#15803d,stroke-width:2px\n  class n_n08 human\n  class n_n03 ai\n  class n_n02,n_n04,n_n05,n_n06,n_n07,n_n09,n_n10,n_n11 prog\n  class n_n01 ext\n  class n_n04,n_n10,n_n11 reportnode\n"
+ },
+ "node_channels": {
+  "n04": [
+   "report"
+  ],
+  "n10": [
+   "report"
+  ],
+  "n11": [
+   "report"
+  ]
  },
  "prompts": {
   "own": "# AI 社員づくりの伴走のお願い — 118 号室入居台帳係\n\n<!-- 構成（並びと進め方）は池田朋弘さん（Workstyle Evolution）のハンズオン「自分専用AIエージェントチーム構築術」の配布プロンプトの型を参考。本文は自作。 生成: scripts/agent_builder_prompt.py（AI 不使用） -->\n\n下の業務フローどおりに動くよう、**既にいるこの社員を** 整えたいです（差分モード・作り直さない）。\nいきなり全部を自動にせず、簡単な所から1ステップずつ、私と一緒に進めてください。\nこの文は、作業フォルダ（~/git-repos）を開いた状態で貼っています。\nファイルを触れない環境の場合は「設計の確認まで」と最初に言い、\n「最初に出してほしい物」の⓪だけを返してください。\n\n---\n\n## 対象の業務フロー\n\n### 118 号室入居台帳係（送金明細で月の入居を確定）\n\n毎月の送金明細の部屋行で号室の入居・空室を確定し、やり取りは予兆として扱う。食い違いだけ松野さんの確認ボタン。保存→MQ の Q→変化時だけ #report。\n\n- 工程の正本: docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/flow.json（版 2026-12-06 初版（提案_号室入居台帳の更新_20261206 から）・基準日 2026-12-06・状態 下書き（本人の確認前））\n- 社員フォルダ: docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係\n- 工程 11 件・接続 17 件\n- 実行時に AI を呼ぶ工程: 1 件（それ以外はプログラム・人・外部サービス）\n- 決まっている事:\n  - D1 月の正は送金明細。やり取りは予兆（2026-12-06 松野さん）\n  - D2 退去月は入居扱い、翌月から空室（2026-12-06）\n  - D3 持ち場は 100 室の新社員 118（111 とはきっかけが違う）\n  - D4 確認ボタンは Jarvis /properties。変化した時だけ #report\n  - D5 PDF をくれない管理会社は今の写真のまま（依頼しない）。写真の読み取りを工程3に入れる\n  - D6 定期実行は Mac launchd（既存 dashboard-push 12:30）。Claude の予定タスクにはしない\n- まだ確かめていない事（決まった事として扱わない）:\n  - U1 写真の明細が毎月届く時期と、工程3を誰が起こすか（今は手動）\n  - U2 5〜8月のぶれた events の扱い（消すのは了承後）\n  - U3 契約者名だけで当月の入金が無い号室（滞納の可能性）の扱い\n\n---\n\n## 開始トリガー：明細・入退去連絡が届く\n\n- きっかけ: 毎月5日前後の送金・随時の連絡\n  （合図の種類は4つ: 人が頼む／決まった時刻／何かが届いたら／見回って変化があったら）\n- 起動する場所・道具: 管理会社（LINE／メール／Chatwork／紙）\n- 重なって起動した時・起動できなかった時の扱いを、作る前に確かめる（flow.json に無ければ聞く）。\n\n---\n\n## 1. 号室入居台帳（11 工程）\n\n### ステップ 1／詳細1-1. 外部サービス：明細・入退去連絡が届く（工程 1・ID 118-01）\n\n- 実行者・道具: 管理会社（LINE／メール／Chatwork／紙）　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 毎月5日前後の送金・随時の連絡\n- 入力: —\n- やる事: 送金明細（PDF／紙）と入退去の連絡を送ってくる\n- 出力・保存先: 先方→各チャネル\n- 画面の反映先: —\n- うまくいった: —　／　一部だけ: —　／　だめだった時: —\n- 人が確かめる事: —\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 実装済（根拠: 既存の運用（PDF をくれない社は紙のまま・依頼はしない 2026-12-06 松野さん））\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 2／詳細1-2. プログラム：やり取りと添付を取り込む（工程 2・ID 118-02）\n\n- 実行者・道具: 111 パートナー連絡整理係の既存取込（GHA 朝・LINE OA 15分・夜 CHRLINE）　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 111 の既存定時\n- 入力: 各チャネル\n- やる事: 本文を 5.やり取り.md、添付を 1.受信添付(Stock)/日付/ に保存\n- 出力・保存先: OneDrive パートナーフォルダ\n- 画面の反映先: —\n- うまくいった: 111 の定義どおり　／　一部だけ: —　／　だめだった時: —\n- 人が確かめる事: —\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 実装済（根拠: 111 の flow.md）\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 3／詳細1-3. AI：紙明細の写真を読み取る（工程 3・ID 118-03）\n\n- 実行者・道具: Miss Lemon（Claude Code・定額枠）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 紙明細の写真が届いた時（手動・月1）\n- 入力: 写真\n- やる事: 号室ごとの家賃・共益費・空室の注記を読み取り JSON にする。読めない所は unreadables に残し推測で埋めない\n- 出力・保存先: .jarvis_state/hp_remittance_<棟>_<年月>.json\n- 画面の反映先: —\n- うまくいった: 全号室を読めた　／　一部だけ: 読めない号室あり（unreadables）　／　だめだった時: 写真が読めない→松野さんに撮り直しを頼む\n- 人が確かめる事: —\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 手動（根拠: 既存の手仕分け JSON（8月分）。読み取り結果は工程5が読む）\n- 今回やる事: 人向けの手順書を書く。自動にしない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 4／詳細1-4. プログラム：新しい送金明細を読む（工程 4・ID 118-04）\n\n- 実行者・道具: jarvis_rent_deposit_ingest.pdf_text（一時フォルダへ cp してから読む）／launchd dashboard-push 12:30　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 毎日 12:30\n- 入力: Stock 等の明細 PDF\n- やる事: OneDrive の PDF を cp してから pypdf で読む（Errno 11 回避）\n- 出力・保存先: テキスト（メモリ）\n- 画面の反映先: —\n- うまくいった: 全部読めた　／　一部だけ: 一部読めない　／　だめだった時: 全部読めない\n- 人が確かめる事: —\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 実装済（根拠: 2026-12-06 初回: 読取失敗 0 件（前は 28 件失敗））\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 5／詳細1-5. プログラム：部屋行から号室×月の状態を出す（工程 5・ID 118-05）\n\n- 実行者・道具: scripts/jarvis_property_occupancy_monthly.py　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 工程4の後\n- 入力: 明細テキスト・写真 JSON\n- やる事: 部屋行を 入金／退去日つき／空欄／空室表記／契約者のみ に分ける\n- 出力・保存先: plan（.jarvis_state/occupancy_monthly.json）\n- 画面の反映先: —\n- うまくいった: 全棟の最新月が出た　／　一部だけ: 一部の棟の明細が2か月より古い（stale・変えない）　／　だめだった時: 明細0件\n- 人が確かめる事: —\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 実装済（根拠: tests: test_property_occupancy_monthly）\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 6／詳細1-6. プログラム：やり取りから予兆を拾う（工程 6・ID 118-06）\n\n- 実行者・道具: scripts/jarvis_property_occupancy_from_mail.py --push（dashboard-push 内）　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 毎日 12:30（工程5の前）\n- 入力: 各 5.やり取り.md・空室対策メール履歴\n- やる事: 退去予告・募集・申込（審査中）を予兆として保存。status と events は変えない。返信ごとの重複・2棟件名の号室取り違え・審査中＝空室の誤判定を防ぐ\n- 出力・保存先: sync_meta.occupancy_mail_signals\n- 画面の反映先: —\n- うまくいった: 予兆を保存　／　一部だけ: —　／　だめだった時: 読めない md はスキップ\n- 人が確かめる事: —\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 実装済（根拠: 2026-12-06 改修）\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 7／詳細1-7. プログラム：明細の確定・予兆・今の記録を照合（工程 7・ID 118-07）\n\n- 実行者・道具: jarvis_property_occupancy_monthly.decide_unit　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 工程5・6の後\n- 入力: plan・signals・property_units・判断ログ\n- やる事: 一致→何もしない／明細で確定（入金・退去日経過・空室表記・空欄＋前月退去か予兆）→保存／空欄だけ・契約者のみ→確認待ち。退去月は入居、翌月から空室\n- 出力・保存先: plan の action\n- 画面の反映先: —\n- うまくいった: —　／　一部だけ: —　／　だめだった時: sync_meta 読取失敗→中止（基準なしと扱わない）\n- 人が確かめる事: 明細の空欄だけでは自動で空室にしない\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 実装済（根拠: 2026-12-06 松野さん決定）\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 8／詳細1-8. 人：食い違いを確認ボタンで決める（工程 8・ID 118-08）\n\n- 実行者・道具: 松野さん（Jarvis /properties の確認ボタン）　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 工程7で確認待ちが出た時\n- 入力: 号室・月・根拠（明細行・予兆）\n- やる事: 入居／空室／保留を押す。理由は本人が書いた時だけ\n- 出力・保存先: property_units・sync_meta.occupancy_decisions（decision_id）\n- 画面の反映先: Jarvis /properties\n- うまくいった: 押した　／　一部だけ: 保留（状態は変えず判断ログだけ。同じ月は再び聞かない）　／　だめだった時: —\n- 人が確かめる事: 入居／空室／保留\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 実装済（根拠: apps/jarvis-dashboard/app/actions/occupancyConfirm.ts）\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 9／詳細1-9. プログラム：号室の記録を保存（工程 9・ID 118-09）\n\n- 実行者・道具: jarvis_property_occupancy_monthly.apply_plan（Supabase）　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 工程7の確定分\n- 入力: 確定した号室\n- やる事: property_units.status・memo_log（source=remittance）・events は部屋×月で1件（重複は書かない）\n- 出力・保存先: Supabase property_units／property_occupancy_events／sync_meta.occupancy_summary\n- 画面の反映先: —\n- うまくいった: 保存できた　／　一部だけ: 一部失敗　／　だめだった時: 保存できない→#report に出す\n- 人が確かめる事: —\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 実装済（根拠: 未記入）\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 10／詳細1-10. プログラム：画面の反映を確かめる（工程 10・ID 118-10）\n\n- 実行者・道具: jarvis_property_occupancy_monthly（status=occupied を読み直す）　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 工程9の後\n- 入力: property_units\n- やる事: 保存した結果の入居戸数と、MQ の Q が読む status=occupied の数が一致するか\n- 出力・保存先: 実行ログ\n- 画面の反映先: KURASHIFT MQ の Q・Jarvis /properties\n- うまくいった: 一致　／　一部だけ: —　／　だめだった時: ずれ\n- 人が確かめる事: —\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 実装済（根拠: 保存の成功と反映確認は別に判定）\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 11／詳細1-11. プログラム：変化があった時だけ報告（工程 11・ID 118-11）\n\n- 実行者・道具: scripts/jarvis_slack_webhook_post.py --agent 118　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 変化・新しい確認待ち・読めない明細・反映ずれがあった時\n- 入力: 実行結果\n- やる事: iPhone 向けに 号室の変化／確認待ち件数／読めない明細 を出す\n- 出力・保存先: Slack #report\n- 画面の反映先: —\n- うまくいった: 投稿　／　一部だけ: —　／　だめだった時: Webhook 失敗→ログだけ\n- 人が確かめる事: —\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 実装済（根拠: 変化なしの日は送らない）\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n---\n\n## 終了報告：変化があった時だけ報告\n\n- この flow.json での報告: Slack #report\n- 報告（やった事と結果。うまくいかなかった事も）: Slack の #report\n- 相談（私が決める事。材料と選択肢つき）: #consult\n- 不具合: #ops\n- Slack が「なし」の時は ~/.jarvis_reports にファイルで置く。\n- スマホの1画面に収まる長さ。結論を先に。秘密の値と個人情報は載せない。\n- 一部だけできた時は「どこまで済み・どこが未」を分けて書く。\n\n---\n\n## このフローについて（先に読んでほしい備考）\n\n- このフローはたたき台です。作りながら気づいた事は、相談して直します。\n  直す時は同じ工程の番号と ID のまま、docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/flow.json の差分として見せてください。\n- つながり方:\n  - ふつうの流れ: 1→2（条件未記入） ／ 2→4（条件未記入） ／ 2→6（条件未記入） ／ 3→5（条件未記入） ／ 4→5（条件未記入） ／ 5→7（条件未記入） ／ 6→7（条件未記入） ／ 8→9（入居／空室） ／ 9→10（条件未記入） ／ 10→11（条件未記入）\n  - 分かれ道: 1→3（紙明細の時） ／ 7→9（一致以外で明細が根拠） ／ 7→8（空欄だけ・契約者のみ） ／ 8→11（保留）\n  - 今回のやり直し: 5→4（今回の取り直し: 明細が読めない（翌日の 12:30 に再読）・2回まで・止める条件 2回で止めて人へ） ／ 10→9（今回の取り直し: 反映がずれた・2回まで・止める条件 2回で止めて人へ）\n  - 次回からの基準へ: 8→6（次回基準: 松野さんが『この言い方は退去の予兆』を採用した時だけ）\n  - 条件の無い繰り返しや、自動の承認は足さないでください。\n- 判断の記録: 事項・AI の案・私の選択・私が述べた理由・対象・今回だけ／次回から・\n  期限／取消／改定・実行の番号。理由を AI が補って書かない。決めていない事を採用扱いにしない。\n- 今回当てはめる、採用済みの基準: **0 件**（2026-12-06T07:10 に判断ログから読んだ写し）。読めた上で、この社員に採用済みの基準は無い。\n  始める前に最新を読み直す（`python scripts/agent_decisions_sync.py`）。読めなければ「読取失敗」と書き、0 件と混同しない。\n- この図の分類名（AI・ツールなど）だけを根拠に、確かめていない接続や新しい仕組みを前提にしないでください。\n\n---\n\n## 進め方の方針（守ってほしい事）\n\n### 大原則: 返事は短く\n- チャットの返事は要点だけ。長くなる中身はファイルに書き、場所を伝える。\n- おすすめは1つに絞り、理由を1行で。\n- 私へのお願いは、私にしかできない事だけを番号付きで。\n\n### 1. 既にある物を先に使う\n- 最初に、リポ直下の AGENTS.md、docs/AIエージェントチーム/CLAUDE.md、共通ルールの入口、docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/flow.json を読む。\n- 既にあるスクリプト・つながっている連携・定額の枠を先に使う。\n  従量課金の AI API や新しい定期実行の仕組みを、断りなく必須にしない。\n- 私と決めた運用（保存先・報告先・権限・判断の流れ）を、一般的な案内より優先する。\n\n### 2. 既にいる社員を作り直さない（ガード）\n- 社員の登記簿（docs/AIエージェントチーム/agents_registry.yaml）に id「118」があるか、フォルダ docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係 があるかを確かめる。\n  - どちらも無い → 新しく作る。ひな形づくりは、まず「何ができるか」だけ見せてから実行。\n  - どちらかがある → **差分だけ**。既存のファイルは上書きしない。足りない物だけ足し、\n    中身を変える時は差分を見せてから。別の社員として作らない。\n- **この社員は既にいます（id 118・フォルダあり）。今回は差分モードです。**\n  フォルダを作り直さない・既存ファイルを上書きしない・番号を振り直さない。\n\n### 3. 段階的に\n- 見る・取り出すだけ → 小さく作る → うまくいかない場面を確かめる → 了承された範囲で本番、の順。\n  定期実行は、手で1回動かして成功してから。\n- 工程は番号順に1つずつ。「次へ進む条件」を満たしてから次へ。\n- 同じ工程のやり直しは2回まで。3回目は止めて相談する。\n\n### 4. 環境\n- 勝手に入れない・消さない。入れる必要がある時は、何を・なぜ・どこに、を先に言う。\n- config/profile.yaml を読む。無い・読めない時は止まって知らせる（値を推測しない）。\n- 秘密（パスワード・鍵）をチャット・ファイル・ログに出さない。鍵は名前だけ書く（値は .env）。\n  ログインや二段階認証の入力は、私が自分でやる。\n\n### 5. 人が確かめる3つ\n- お金が動く（支払い・購入・契約・送金・課金の変更）\n- 外に出す（送信・投稿・申し込み・公開）\n- 消すと戻せない（削除・上書き）\nこの3つは、今回はっきり了承した範囲だけ。迷ったら止まって聞く。\n社員の状態（候補→設計中→運用確認→運用）も、私の了承があるまで上げない。\n\n### 6. 動いたかの確かめ\n- 「できた」で終わらせず、受け入れ条件を1つずつ確かめる:\n  - [ ] 重ねて起動しても二重に処理しない\n  - [ ] 失敗した時に黙って止まらない（報告先に1行出る）\n  - [ ] docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/flow.json の「今の状態」が実物に合っている\n\n### 7. 進み具合と書類\n- フォルダは共通の型（AGENTS.md・CLAUDE.md・README.md・TASK.md・PROGRESS.md・flow.md・\n  flow.json・config・input・output・scripts・tests・logs・.env.example）。差分モードでは足りない物だけ。\n- CLAUDE.md に書く事: 役割・動き出す合図・実行権限・報告先・成果物の置き場・手順・直した記録。\n- 直した中身は、チャットだけで終わらせず指示書（CLAUDE.md）に書き足す（次回から効かせる）。\n- 人がやる工程には、人向けの手順書を1枚ずつ。\n\n---\n\n## 環境別の補足（自分に当てはまる所だけ読んでください）\n\n- **フォルダを直接触れる AI（Claude Code・Codex・Cursor など）**: 上のとおり進める。\n  作業は本体のフォルダではなく、作業用の写し（worktree）で。変更は PR にまとめる。\n- **Orca の工兵として動く時**: 着手時に作業ロックを取り、TASK.md に依頼・完了条件・実行者を書く。\n  進み具合は項目のメモへ。振り分けの決まりは共通ルールに従う。\n- **フォルダを触れない AI（チャットだけ）**: ⓪と①まで。実装は、触れる AI に引き継ぐ文を作る。\n\n---\n\n## 最初に出してほしい物\n\n### ⓪ 環境と既存の確認（5〜7行）\n- 使える道具とつながっている連携／読めた物・読めなかった物\n- ガードの結果（新しく作る／差分だけ）。この生成器の判定: 差分だけ\n- profile と採用済みの基準が読めたか\n\n### ① 段階の道筋（3〜4段。各1行）\n\n### ② 「まずはこれを進めましょう」\n- 最初に作る物1つと、その完了条件\n- 私へのお願い（あれば・番号付き）\n\n終わる時は、変えた物／確かめた結果／まだの物・確かめていない物／次の一手、を短く。\n設計しただけ・作った・本番で動いている、を混ぜて書かないでください。\n",
