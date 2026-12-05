@@ -7,7 +7,9 @@
 # - 313 統合（2026-12-05・松野さん決定）: 313 の定時2本（金曜20:00 週の整理・毎日19:30 閉じ漏れ検知）はここへ移した
 #   毎朝: 313 閉じ漏れ検知（提案を Nody /313?tab=misses に置くだけ。Todoist は触らない）
 #   金曜の朝だけ: 313 週の整理（A 根拠のはっきりした済みを閉じて7日戻せる＋B やめる提案を /313/bulk・#consult に1通）
-#   どちらも 318 のフラグに関係なく従来どおり動く。313 分だけ止める: TODOIST_318_SKIP_313=1
+#   金曜の回が失敗した・Mac が寝ていて逃した時は、次の朝にやり直す（前回の成功が直近の金曜より前の時）
+#   どちらも 318 のフラグに関係なく動く。313 分だけ止める: TODOIST_318_SKIP_313=1
+#   318 の停止スイッチ（STOP／TODOIST_318_STOP=1）を入れた時は 313 分も止まる
 set -euo pipefail
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PY="${HOME}/selenium_env/venv/bin/python"
@@ -44,7 +46,11 @@ done
 
   # 313 の定時分（318 の後に回す。週の整理は 318 の待ちを除くので順番が大事）
   fails313=()
-  if [[ "${TODOIST_318_SKIP_313:-}" != "1" ]]; then
+  stop313=""
+  [[ "${TODOIST_318_SKIP_313:-}" == "1" ]] && stop313="TODOIST_318_SKIP_313=1"
+  [[ "${(L)TODOIST_318_STOP:-}" == (1|true|on|yes) ]] && stop313="TODOIST_318_STOP"
+  [[ -e .jarvis_state/todoist_318/STOP ]] && stop313="停止ファイル STOP"
+  if [[ -z "$stop313" ]]; then
     export TODOIST_313_AUTHOR="${TODOIST_313_AUTHOR:-FRIDAY}"
     set +e
     echo "# 313 閉じ漏れ検知"
@@ -53,16 +59,34 @@ done
     set -e
     (( leak_rc == 0 )) || fails313+=("313閉じ漏れ exit ${leak_rc}")
     DOW="${T318_DOW_OVERRIDE:-$(TZ=Asia/Tokyo date +%u)}"  # 1=月 … 5=金
+    # 金曜は回す。ほかの曜日は、前回の成功が直近の金曜より前なら取り戻す（記録が読めなければ回さない）
+    weekly_due=0
     if [[ "$DOW" == "5" ]]; then
+      weekly_due=1
+    elif /usr/bin/python3 -c '
+import json, sys
+from datetime import datetime, timedelta, timezone
+today = datetime.now(timezone(timedelta(hours=9))).date()
+friday = today - timedelta(days=(int(sys.argv[1]) - 5) % 7)
+try:
+    at = json.load(open(".jarvis_state/todoist_313_weekly.json"))["at"]
+    due = datetime.fromisoformat(at).date() < friday
+except Exception:
+    due = False
+sys.exit(0 if due else 1)
+' "$DOW"; then
+      weekly_due=1
+    fi
+    if (( weekly_due )); then
       set +e
-      echo "# 313 週の整理（金曜）"
+      echo "# 313 週の整理"
       "$PY" -u "${REPO_DIR}/scripts/jarvis_todoist_313_weekly.py" --apply
       weekly_rc=$?
       set -e
       (( weekly_rc == 0 )) || fails313+=("313週の整理 exit ${weekly_rc}")
     fi
   else
-    echo "# 313 分は TODOIST_318_SKIP_313=1 で見送り"
+    echo "# 313 分は見送り（${stop313}）"
   fi
 
   if (( ${EXTRA[(Ie)--send-slack]} )); then

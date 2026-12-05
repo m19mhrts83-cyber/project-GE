@@ -41,9 +41,10 @@ ERROR_RE = re.compile(
     r"Traceback|Error|FAIL|not_in_channel|HTTP [45]\d\d|❌|soft-fail", re.I
 )
 # 「failed=0」「failed: なし」のような正常の集計行はエラーとみなさない。
+# `"errors": []` の空の一覧も正常（2026-12-05: 取込結果の行が ×231 の誤検知）
 # JSON の `"streams_failed": 0` も正常（2026-11-14: openchat_sync が毎週 ×20 前後の誤検知）
 ZERO_COUNT_RE = re.compile(
-    r"(?<![a-z])(fail|failed|errors?)\"?\s*[=:]?\s*(0|なし)(?!\d)", re.I
+    r"(?<![a-z])(fail|failed|errors?)\"?\s*[=:]?\s*(0(?!\d)|なし|\[\])", re.I
 )
 # 行頭に [ok]／[update]／✅ の印がある行は「処理できた」の記録。処理した項目の名前に fail が入っていても
 # エラーではない（2026-11-21: 部長ブリッジの「· [ok] gha_workflow_fail」が ×84 の誤検知）
