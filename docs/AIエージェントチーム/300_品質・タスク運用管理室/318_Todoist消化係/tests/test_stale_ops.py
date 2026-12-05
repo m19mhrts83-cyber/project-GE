@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError
 
@@ -155,6 +155,33 @@ class Runner313Test(unittest.TestCase):
         self.assertEqual(self.run_runner("5"), 1)
         self.assertIsNotNone(self.ran("jarvis_todoist_313_weekly.py"))  # 片方が落ちても他方は回す
         self.assertIn("313閉じ漏れ exit 2", (self.root / "posted").read_text())
+
+    def set_last_weekly(self, days_ago):
+        state = self.root / ".jarvis_state/todoist_313_weekly.json"
+        state.parent.mkdir(exist_ok=True)
+        at = datetime.now(timezone(timedelta(hours=9))) - timedelta(days=days_ago)
+        state.write_text(json.dumps({"at": at.isoformat()}))
+
+    def test_missed_friday_is_caught_up(self):
+        self.fake("jarvis_todoist_313_done_elsewhere.py")
+        self.fake("jarvis_todoist_313_weekly.py")
+        self.set_last_weekly(0)
+        self.assertEqual(self.run_runner("6"), 0)
+        self.assertIsNone(self.ran("jarvis_todoist_313_weekly.py"))
+        self.set_last_weekly(8)
+        self.assertEqual(self.run_runner("6"), 0)
+        self.assertEqual(self.ran("jarvis_todoist_313_weekly.py"), "--apply")
+
+    def test_318_stop_switch_also_stops_313(self):
+        self.fake("jarvis_todoist_313_done_elsewhere.py")
+        self.fake("jarvis_todoist_313_weekly.py")
+        self.assertEqual(self.run_runner("5", TODOIST_318_STOP="1"), 0)
+        stop = self.root / ".jarvis_state/todoist_318/STOP"
+        stop.parent.mkdir(parents=True)
+        stop.touch()
+        self.assertEqual(self.run_runner("5"), 0)
+        self.assertIsNone(self.ran("jarvis_todoist_313_done_elsewhere.py"))
+        self.assertIsNone(self.ran("jarvis_todoist_313_weekly.py"))
 
     def test_skip_switch(self):
         self.fake("jarvis_todoist_313_done_elsewhere.py")
