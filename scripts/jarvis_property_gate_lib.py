@@ -425,7 +425,6 @@ def _post_slack_bot(
         body["blocks"] = blocks
     if dry_run:
         print(f"[dry-run] chat.postMessage #{channel} blocks={len(blocks or [])}")
-        print(json.dumps(body, ensure_ascii=False)[:1200])
         return {"ok": True, "dry_run": True, "via": "bot"}
     if not token:
         return {"ok": False, "error": "no_bot_token"}
@@ -461,7 +460,7 @@ def _post_slack_webhook(
     agent: str = "114",
 ) -> dict[str, Any]:
     if dry_run:
-        print(f"[dry-run] slack webhook #{channel} blocks={len(blocks or [])}:\n{text[:800]}")
+        print(f"[dry-run] slack webhook #{channel} blocks={len(blocks or [])}")
         return {"ok": True, "dry_run": True, "via": "webhook"}
     # blocks 付きは webhook へ直接 POST（CLI は text のみ）
     if blocks:
@@ -1791,19 +1790,21 @@ def fetch_gate_candidates(sb: Any, *, limit: int = 80) -> list[dict[str, Any]]:
     return rows
 
 
-def _today_start_utc_iso() -> str:
+def _period_start_utc_iso(weekly: bool = False) -> str:
     today = datetime.now(JST).replace(hour=0, minute=0, second=0, microsecond=0)
+    if weekly:
+        today -= timedelta(days=today.weekday())
     return today.astimezone(timezone.utc).isoformat()
 
 
-def count_today_inquiry_jobs(sb: Any) -> int:
-    """今日（JST）積まれた第一問合せジョブ数（失敗・取消を除く）。経路をまとめて数える。"""
+def count_inquiry_jobs(sb: Any, *, weekly: bool = False) -> int:
+    """当日または当週（JST）に積まれた第一問合せジョブ数（失敗・取消を除く）。経路をまとめて数える。"""
     resp = (
         sb.table("kurashift_jobs")
         .select("id, status")
         .eq("job_type", "re_deal_inquiry_send")
         .in_("status", ["queued", "running", "succeeded"])
-        .gte("created_at", _today_start_utc_iso())
+        .gte("created_at", _period_start_utc_iso(weekly))
         .limit(500)
         .execute()
     )
@@ -1814,9 +1815,9 @@ def daily_send_cap() -> int:
     from jarvis_kurashift_re_inquiry_rules import load_config
 
     try:
-        return int((load_config() or {}).get("daily_send_cap") or 5)
+        return int((load_config() or {}).get("daily_send_cap", 3))
     except (TypeError, ValueError):
-        return 5
+        return 3
 
 
 def enqueue_inquiry_job(
@@ -1852,8 +1853,8 @@ def enqueue_inquiry_job(
             .select("id, status, payload")
             .eq("job_type", "re_deal_inquiry_send")
             .in_("status", ["queued", "running", "succeeded"])
-            .order("created_at", desc=True)
-            .limit(40)
+            .eq("payload->>deal_id", deal_id)
+            .limit(1)
             .execute()
         )
         for j in jobs.data or []:
@@ -1868,17 +1869,28 @@ def enqueue_inquiry_job(
     except Exception as e:
         return {"ok": False, "error": f"job_list: {e}"}
 
+    from jarvis_property_gate_trial import SOURCE, trial_mode
+    from jarvis_kurashift_re_inquiry_rules import load_config
+
+    cap = daily_send_cap()
+    week_cap = int(load_config().get("weekly_send_cap", 10))
     if auto:
-        cap = daily_send_cap()
+        if source == SOURCE and trial_mode() == "outside":
+            return {"ok": True, "skipped": "trial_outside"}
         try:
-            today_n = count_today_inquiry_jobs(sb)
+            today_n = count_inquiry_jobs(sb)
+            week_n = count_inquiry_jobs(sb, weekly=True)
         except Exception as e:  # 数えられない時は自動分を積まない
             return {"ok": False, "error": f"daily_cap_count: {e}"}
         if today_n >= cap:
             return {"ok": True, "skipped": "daily_cap", "today": today_n, "cap": cap}
 
+        if week_n >= week_cap:
+            return {"ok": True, "skipped": "weekly_cap"}
+        if source == SOURCE and trial_mode() != "live":
+            return {"ok": True, "skipped": "trial_preview"}
+
     now = now_iso()
-    title = str(deal.get("title") or "")[:60]
     payload = {
         "deal_id": deal_id,
         "ui_confirmed": True,
@@ -1890,43 +1902,10 @@ def enqueue_inquiry_job(
     if dry_run:
         return {"ok": True, "dry_run": True, "payload": payload}
 
-    sj = sj_of(deal)
-    sj["inquiry_status"] = "sending"
-    sj["property_gate"] = {
-        **(sj.get("property_gate") if isinstance(sj.get("property_gate"), dict) else {}),
-        "decision": "yes",
-        "at": now,
-        "source": source,
-    }
-    try:
-        sb.table("kurashift_re_deals").update(
-            {
-                "inquiry_status": "sending",
-                "summary_json": sj,
-                "updated_at": now,
-            }
-        ).eq("id", deal_id).execute()
-    except Exception:
-        sb.table("kurashift_re_deals").update(
-            {"summary_json": sj, "updated_at": now}
-        ).eq("id", deal_id).execute()
-
-    ins = (
-        sb.table("kurashift_jobs")
-        .insert(
-            {
-                "job_type": "re_deal_inquiry_send",
-                "title": f"第一問合せ(ゲート): {title}",
-                "status": "queued",
-                "payload": payload,
-                "created_by": "property_gate",
-            }
-        )
-        .select("id")
-        .execute()
-    )
-    job_id = (ins.data or [{}])[0].get("id")
-    return {"ok": True, "job_id": job_id, "inquiry_status": "sending"}
+    return sb.rpc("enqueue_gate_inquiry", {
+        "p_deal": deal_id, "p_payload": payload, "p_auto": auto,
+        "p_day": cap, "p_week": week_cap,
+    }).execute().data
 
 
 def mark_skip_no(sb: Any, deal: dict[str, Any], *, source: str) -> dict[str, Any]:

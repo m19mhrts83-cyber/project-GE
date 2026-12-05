@@ -21,12 +21,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
+from jarvis_property_gate_trial import SOURCE, classify_trial
 from jarvis_property_gate_lib import (  # noqa: E402
     JST,
     already_gated,
     classify_lane,
+    deal_url,
     fetch_gate_candidates,
-    format_a_line,
     b_card_blocks,
     format_b_card,
     prefer_url_buttons,
@@ -59,7 +60,7 @@ def _write_log(rows: list[dict]) -> Path:
     for r in rows:
         lines.append(
             f"- lane={r.get('lane')} deal=`{r.get('deal_id')}` "
-            f"{r.get('title', '')[:40]} — {r.get('reason')}"
+            f"{r.get('trial_result') or r.get('reason')}"
         )
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
@@ -84,13 +85,12 @@ def process_deal(
     post: bool,
     dry_run: bool,
     force: bool,
-    run_a511: bool,
     post_b: bool = True,
 ) -> dict:
     healed = heal_handoff_status(sb, deal)
     if healed:
         deal = healed
-    lane = classify_lane(deal)
+    lane = classify_trial(deal, classify_lane(deal))
     deal_id = str(deal["id"])
     title = str(deal.get("title") or "")
     out = {
@@ -102,6 +102,33 @@ def process_deal(
         "inquiry_action": lane.get("inquiry_action"),
         "inquiry_status": lane.get("inquiry_status"),
     }
+    if lane["lane"] == "A":
+        from jarvis_property_gate_lib import deal_fp_key
+        from jarvis_property_gate_trial import trial_mode
+
+        prev = (st.get("deals") or {}).get(deal_id) or {}
+        same = (st.get("by_fp") or {}).get(deal_fp_key(deal)) or {}
+        if any(row.get("decision") or row.get("b_card_posted_at") or row.get("b_deferred_at")
+               for row in (prev, same)):
+            out["skipped"] = "prior_decision_or_pending"
+            return out
+        if trial_mode() == "preview" and prev.get("trial_preview") and not force:
+            out["skipped"] = "already_previewed"
+            return out
+        result = hand_a_to_511(sb, deal, lane, source=SOURCE, dry_run=dry_run or not post)
+        skipped = result.get("skipped")
+        if skipped in ("daily_cap", "weekly_cap", "trial_outside"):
+            lane.update(lane="B", reason="期間外・上限到達のため個別判断")
+            out.update(lane="B", reason=lane["reason"])
+        else:
+            out["enqueue"] = result
+            if skipped == "trial_preview":
+                out["trial_result"] = "試運転：送るはずだった"
+                if post and not dry_run:
+                    mark_deal_state(st, deal_id, deal=deal, trial_preview=True)
+            elif not result.get("ok"):
+                raise RuntimeError("511 enqueue failed")
+            return out
     if already_gated(st, deal_id, lane["lane"], deal=deal) and not force:
         out["skipped"] = "already_gated"
         return out
@@ -160,34 +187,26 @@ def process_deal(
             out["preview"] = text
         return out
 
-    if lane["lane"] == "A":
-        text = format_a_line(deal, lane)
-        if post:
-            pr = post_slack("report", text, dry_run=dry_run)
-            out["slack"] = pr
-        else:
-            out["preview"] = text
-        if run_a511:
-            jr = hand_a_to_511(sb, deal, lane, source="gate_114_auto_a", dry_run=dry_run)
-            if jr is not None:
-                out["enqueue"] = jr
-        if post and not dry_run:
-            mark_deal_state(
-                st,
-                deal_id,
-                deal=deal,
-                lane="A",
-                a_done_at=now_iso(),
-                reason=lane.get("reason"),
-            )
-            from jarvis_property_gate_lib import save_state
-
-            save_state(st)
-        return out
-
     # C — digest later
     out["_c_pair"] = (deal, lane)
     return out
+
+
+def report_trial_sends(sb, st):
+    """511 の送信結果を通知。Slack が失敗した分は次の走査で再試行する。"""
+    jobs = (sb.table("kurashift_jobs").select("id,payload,result")
+            .eq("created_by", "property_gate_trial").eq("status", "succeeded")
+            .execute().data or [])
+    for job in jobs:
+        sent = (job.get("result") or {}).get("parsed") or {}
+        if not sent.get("gmail_id") or sent.get("skipped"):
+            continue
+        deal_id = job["payload"]["deal_id"]
+        if (st.get("deals", {}).get(deal_id) or {}).get("trial_reported"):
+            continue
+        if post_slack("report", f"【511 問合せ】第一問合せ送信済み <{deal_url(deal_id)}|物件を見る>", agent="511").get("ok"):
+            mark_deal_state(st, deal_id, trial_reported=True)
+            save_state(st)
 
 
 def main() -> int:
@@ -200,7 +219,7 @@ def main() -> int:
     ap.add_argument(
         "--auto-a-send",
         action="store_true",
-        help="Aレーンで Tier3+To ありなら送信ジョブを積む",
+        help=argparse.SUPPRESS,  # 旧 CLI と互換。試行の許可は設定で管理
     )
     ap.add_argument(
         "--heal-handoff",
@@ -249,6 +268,9 @@ def main() -> int:
         ap.print_help()
         return 2
 
+    if args.scan and args.post and not args.dry_run:
+        report_trial_sends(sb, st)
+
     results: list[dict] = []
     c_pairs: list = []
     b_posted = 0
@@ -260,7 +282,6 @@ def main() -> int:
             post=args.post,
             dry_run=args.dry_run,
             force=args.force,
-            run_a511=args.auto_a_send,
             post_b=b_posted < args.max_b,
         )
         if (r.get("slack") or {}).get("ok"):
@@ -278,7 +299,7 @@ def main() -> int:
             extra += f" slack_ok={r['slack'].get('ok')}"
         print(
             f"lane={r.get('lane')} {r.get('deal_id')} "
-            f"{(r.get('title') or '')[:40]} — {r.get('reason')}{extra}"
+            f"{r.get('trial_result') or r.get('reason')}{extra}"
         )
 
     # C ダイジェスト（1日1通）
@@ -288,7 +309,7 @@ def main() -> int:
         else:
             text = format_c_digest(c_pairs, detail=bool(args.c_list))
             pr = post_slack("report", text, dry_run=args.dry_run)
-            print(f"C digest: {pr}")
+            print(f"C digest: ok={pr.get('ok')}")
             if pr.get("ok") and not args.dry_run:
                 st["digest_c_date"] = now_jst_date()
                 for deal, lane in c_pairs:

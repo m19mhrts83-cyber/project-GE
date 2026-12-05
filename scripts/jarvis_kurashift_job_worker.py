@@ -634,13 +634,18 @@ def run_one(sb: Any, row: dict[str, Any], *, dry_run: bool) -> str:
             ).eq("id", job_id).execute()
             return "ok" if ok else "fail"
 
+        from jarvis_property_gate_trial import SOURCE
+        trial = job_type == INQUIRY_SEND_JOB and payload.get("confirm_source") == SOURCE
+        child_env = {**os.environ, "KURASHIFT_JOB_ID": str(job_id)}
+        if trial:
+            child_env["JARVIS_GATE_TRIAL_RESERVED_AT"] = str(row.get("created_at") or "invalid")
         proc = subprocess.run(
             cmd,
             cwd=str(REPO),
             capture_output=True,
             text=True,
             timeout=int(payload.get("timeout_sec") or 1800),
-            env={**os.environ, "KURASHIFT_JOB_ID": str(job_id)},
+            env=child_env,
         )
         log = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
         ok = proc.returncode == 0
@@ -652,13 +657,18 @@ def run_one(sb: Any, row: dict[str, Any], *, dry_run: bool) -> str:
                     result["parsed"] = json.loads(line[len("KURASHIFT_RESULT:") :])
                 except json.JSONDecodeError:
                     pass
+        if trial:
+            # 511 の通常出力には宛先・物件名が入る。試行ログには送信確認だけ残す。
+            parsed = result.get("parsed") or {}
+            result["parsed"] = {k: parsed[k] for k in ("gmail_id", "skipped") if k in parsed}
+            log = "511 trial sent" if parsed.get("gmail_id") else "511 trial completed"
         result = merge_result_preserving_ack(sb, job_id, result, payload)
         sb.table("kurashift_jobs").update(
             {
                 "status": "succeeded" if ok else "failed",
                 "log_text": log[-50000:],
                 "result": result,
-                "error_text": None if ok else (proc.stderr or f"exit {proc.returncode}")[:4000],
+                "error_text": None if ok else (f"exit {proc.returncode}" if trial else (proc.stderr or f"exit {proc.returncode}")[:4000]),
                 "artifacts": (result.get("parsed") or {}).get("artifacts") or [],
                 "finished_at": now_iso(),
             }

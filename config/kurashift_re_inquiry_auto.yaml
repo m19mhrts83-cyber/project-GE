@@ -41,7 +41,12 @@ tier3_auto_send:
     max_per_company_per_day: 1
     strategy: highest_score_priority
 
-daily_send_cap: 5
+daily_send_cap: 3
+weekly_send_cap: 10  # 月曜 0:00 JST から
+property_gate_trial:
+  live_send: false
+  start: "2026-12-05"
+  end: "2026-12-18"  # JST、両端を含む
 
 tiers:
   tier0_exclude_inquiry_status:

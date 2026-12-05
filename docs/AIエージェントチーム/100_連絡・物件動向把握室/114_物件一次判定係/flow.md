@@ -12,14 +12,16 @@
 | # | 経路 | 種別 | 2026-12-05 以降 |
 |---|---|---|---|
 | 1 | GHA `kurashift-re-daily-inquiry`（1日4回）Step 4 Tier3 | プログラム | **直接送信をやめた**。候補（即死KW除外・1社1日1通）を 114 の振分（`classify_lane`）へ。A→511 キュー、B→Mac の 114 定期が `#consult`、C→報告のみ |
-| 2 | 114 A レーン（`--auto-a-send`／Tier3 から） | プログラム | 511 の送信キュー（`enqueue_inquiry_job`, auto）へ |
+| 2 | 114 A レーン（試行／Tier3 から） | プログラム | 511 の送信キュー（`enqueue_inquiry_job`, auto）へ |
 | 3 | B の Yes（Slack／CLI `jarvis_property_gate_511.py`） | 人→プログラム | 511 の送信キューへ（`--direct` は Mac で即送信） |
 | 4 | trade-desk 画面の手動・Tier2 一括 | 人→プログラム | 同じ送信キュー（`re_deal_inquiry_send`）へ積む（既存のまま） |
 | 5 | 送信キューの実行: Mac job worker | プログラム | `jarvis_kurashift_re_inquiry.py --send-deal-id`（311 品質ゲートあり） |
 | 6 | 送信キューの予備実行: Vercel `/api/inquiry-send-failover`（GHA ping 15分） | プログラム | queued が5分以上残った時だけ |
 
-- **上限（1日5通 `daily_send_cap`）**: 511 側（`enqueue_inquiry_job`）で、当日 JST に積まれた送信ジョブを全経路まとめて数える。自動分（A・Tier3）は上限で止める。人の Yes は止めない（数には入る）。
+- **上限（1日3通・月曜起点の週10通 `daily_send_cap`／`weekly_send_cap`）**: 511 側（`enqueue_inquiry_job`）で、JST の当日・当週に積まれた送信ジョブを全経路まとめて数える。自動分（A・Tier3）は上限で止める。人の Yes は止めない（数には入る）。
 - **source=orca（117 の代行分）**: 114 で必ず B。511 も自動分としては受け付けない（`orca_requires_b`）。Yes 待ちで止まる。
+- **戸建問合せの試行**（12/5〜12/18、両端を含む JST）：通常の114走査が愛知・岐阜・三重の戸建、価格500万円以下、表面13%以上、調整区域外・再建築可・浸水3m未満を確認する。土地値が分かれば A。条件が1つ外れる／不明、土地値不明、1棟は B。複数条件外は C。117 代行は B。期間外・上限超過の A 候補も B にする。
+- **試運転と有効化**：既定は A を「送るはずだった」と匿名のログに記録。導入時は共有キュー用の `20261205_inquiry_gate_enqueue.sql` をコード切替前に適用する。Mac worker と Vercel 予備側の更新を確認後、本人了承を得たこんぶ隊長が `config/kurashift_re_inquiry_auto.yaml` の `property_gate_trial.live_send` を `true` にして Mac へ反映する。実送信は当日予約を Mac の 511 が再判定し既存テンプレで実行。次の走査で送信結果から #report に1行通知する。試行を止める時は同じ値を `false` に戻す。
 - **全停止（止める1行）**: `config/kurashift_re_inquiry_auto.yaml` の `inquiry_send_stop: true`（または env／リポ変数 `JARVIS_INQUIRY_SEND_STOP=1`）。効く所: 511 キュー積み・Tier3・送信本体（`send_inquiry`）・Mac job worker（問合せジョブを queued のまま残す）・GHA ping（Vercel 予備を呼ばない）。Vercel 本体は env だけ見る。設定が読めない時は止める側に倒す。
   - GHA は main の設定を読む。Mac は `~/git-repos` の checkout を読む（main 追従が遅れると効かないので、急ぎは env／リポ変数）。
 

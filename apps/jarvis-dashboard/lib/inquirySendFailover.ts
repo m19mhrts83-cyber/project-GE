@@ -133,6 +133,8 @@ export async function runInquirySendFailover(opts?: {
     .select("id, payload, created_at, status, title")
     .eq("job_type", "re_deal_inquiry_send")
     .eq("status", "queued")
+    // 試行分は当日の条件を再確認できる Mac 版 511 が処理する。
+    .or("created_by.is.null,created_by.neq.property_gate_trial")
     .lt("created_at", cutoff)
     .order("created_at", { ascending: true })
     .limit(limit);

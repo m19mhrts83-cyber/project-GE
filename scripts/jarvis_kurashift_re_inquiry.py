@@ -622,6 +622,23 @@ def send_inquiry(
         print(f"KURASHIFT_RESULT:{json.dumps(result, ensure_ascii=False)}")
         return result
 
+    reserved = os.environ.get("JARVIS_GATE_TRIAL_RESERVED_AT")
+    if reserved:
+        from jarvis_property_gate_lib import classify_lane
+        from jarvis_property_gate_trial import JST, classify_trial, trial_mode
+
+        try:
+            reserved_day = datetime.fromisoformat(reserved).astimezone(JST).date()
+        except ValueError:
+            reserved_day = None
+        fresh = get_deal(sb, deal_id)
+        if (reserved_day != datetime.now(JST).date() or trial_mode() != "live"
+                or classify_trial(fresh, classify_lane(fresh))["lane"] != "A"
+                or fresh != deal or handoff or inquiry_send_stop_reason()):
+            out = {"ok": False, "error": "trial_requires_recheck"}
+            print(f"KURASHIFT_RESULT:{json.dumps(out)}")
+            return out
+
     # 先に sending と送信開始の印を書いてから送る（クラッシュ時の二重送信を抑止）
     update_inquiry(
         sb,
