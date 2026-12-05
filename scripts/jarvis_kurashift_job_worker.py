@@ -523,10 +523,26 @@ def reap_stale_running(sb: Any, *, minutes: int = 30) -> int:
     return len(resp.data or [])
 
 
+INQUIRY_SEND_JOB = "re_deal_inquiry_send"
+
+
+def inquiry_send_stopped() -> str:
+    """全停止中なら理由。問合せ送信ジョブは claim せず queued のまま残す。"""
+    sys.path.insert(0, str(REPO / "scripts"))
+    from jarvis_kurashift_re_inquiry_rules import inquiry_send_stop_reason
+
+    return inquiry_send_stop_reason()
+
+
 def run_one(sb: Any, row: dict[str, Any], *, dry_run: bool) -> str:
     job_id = row["id"]
     job_type = row["job_type"]
     payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    if job_type == INQUIRY_SEND_JOB:
+        stop = inquiry_send_stopped()
+        if stop:
+            print(f"# job {job_id} type={job_type} held (send_stopped: {stop})")
+            return "send_stopped"
     allowed = load_allowed()
     if job_type not in allowed:
         err = f"job_type not allowed: {job_type}"
@@ -677,13 +693,11 @@ def main() -> int:
         n = reap_stale_running(sb, minutes=args.reap_stale_minutes)
         if n:
             print(f"# reaped stale running={n}")
-    q = (
-        sb.table("kurashift_jobs")
-        .select("*")
-        .eq("status", "queued")
-        .order("created_at")
-        .limit(1 if args.once else args.limit)
-    )
+    q = sb.table("kurashift_jobs").select("*").eq("status", "queued")
+    if inquiry_send_stopped():
+        # 全停止中は問合せ送信ジョブを飛ばし、他の定型ジョブだけ進める
+        q = q.neq("job_type", INQUIRY_SEND_JOB)
+    q = q.order("created_at").limit(1 if args.once else args.limit)
     rows = q.execute().data or []
     if not rows:
         print("# no queued jobs")

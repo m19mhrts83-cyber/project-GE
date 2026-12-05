@@ -65,6 +65,17 @@ def _write_log(rows: list[dict]) -> Path:
     return path
 
 
+def hand_a_to_511(
+    sb, deal: dict, lane: dict, *, source: str, dry_run: bool
+) -> dict | None:
+    """A レーンで自動送信の条件がそろう時だけ 511 の送信キューへ（上限・全停止・orca は 511 側で判定）。"""
+    if lane.get("lane") != "A" or not lane.get("auto_send"):
+        return None
+    from jarvis_property_gate_lib import enqueue_inquiry_job
+
+    return enqueue_inquiry_job(sb, deal, source=source, dry_run=dry_run, auto=True)
+
+
 def process_deal(
     sb,
     deal: dict,
@@ -156,13 +167,10 @@ def process_deal(
             out["slack"] = pr
         else:
             out["preview"] = text
-        if run_a511 and lane.get("auto_send"):
-            from jarvis_property_gate_lib import enqueue_inquiry_job
-
-            jr = enqueue_inquiry_job(
-                sb, deal, source="gate_114_auto_a", dry_run=dry_run
-            )
-            out["enqueue"] = jr
+        if run_a511:
+            jr = hand_a_to_511(sb, deal, lane, source="gate_114_auto_a", dry_run=dry_run)
+            if jr is not None:
+                out["enqueue"] = jr
         if post and not dry_run:
             mark_deal_state(
                 st,

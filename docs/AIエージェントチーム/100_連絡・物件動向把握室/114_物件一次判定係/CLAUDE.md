@@ -17,9 +17,11 @@ ID: **114**。Grok S1 調査後の **進行ゲート（3レーン振分）**。
   - deals／`[Grok調査]` 要約からレーン **A / B / C** を振る
   - B → Slack `#consult` カード（位置づけ明記・要点箇条書き・詳細HTML表・Yes/No URL。コードブロック表は使わない）
   - C → `#report` ダイジェスト（1日まとめて可）
-  - A → `#report` 1行＋511／Tier へ渡す合図
+  - A → `#report` 1行。自動送信の条件がそろえば 511 の送信キューへ（GHA Tier3 定時の候補もここを通る）
+  - `source=orca`（117 の代行分）は必ず B（511 の送信前で止める）
   - handoff 誤ラベルを `awaiting_first_inquiry` へ heal
 - やらないこと: Web 再調査・対外送信・了承なしの close
+- 送信経路は 114→511 の1本（2026-12-05）。1日上限は 511 側で全経路まとめて数える。全停止は `config/kurashift_re_inquiry_auto.yaml` の `inquiry_send_stop: true`（または `JARVIS_INQUIRY_SEND_STOP=1`）。経路一覧は [`flow.md`](./flow.md)
 
 ## 2. 動き出す合図
 
@@ -82,3 +84,4 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-10-13 | Bカードに **土地値の評価**／**利回りの評価** を独立節として詳述（基準・クリア/惜しい/未達）。先頭に判断軸1行。詳細HTMLも同軸カード |
 | 2026-10-17 | 共通フォルダ規格パイロット: TASK.md / config / input / output / tests / scripts |
 | 2026-10-30 | Slackの物件判断からTodoist判断チケットが抜ける穴を確認。`slack-fb-daily` が当日 `#consult` の要ボス／Jarvis依頼を重複確認し、判断用Todoistへ落とす取りこぼし保険を追加 |
+| 2026-12-05 | 送信経路を 114→511 の1本に（Tier3 定時の直接送信を廃止・114 振分へ）。上限は 511 側で集計。source=orca は必ず B。全停止 `inquiry_send_stop` 追加 |
