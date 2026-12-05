@@ -18,16 +18,19 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
 from jarvis_notebooklm_studio_lib import (  # noqa: E402
+    add_display_args,
+    display_launch_kwargs,
     expand,
     first_match,
     load_cfg,
     load_selectors,
+    resolve_display,
     resolve_notebook_url,
     save_selectors,
 )
 
 
-def _launch(headed: bool):
+def _launch(display: str):
     from playwright.sync_api import sync_playwright
 
     cfg = load_cfg()
@@ -36,9 +39,8 @@ def _launch(headed: bool):
     pw = sync_playwright().start()
     context = pw.chromium.launch_persistent_context(
         user_data_dir=str(profile),
-        headless=not headed,
         channel="chrome",
-        args=["--disable-blink-features=AutomationControlled"],
+        **display_launch_kwargs(display, ["--disable-blink-features=AutomationControlled"]),
         viewport={"width": 1400, "height": 900},
         ignore_default_args=["--enable-automation"],
         accept_downloads=True,
@@ -85,11 +87,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="NotebookLM Studio UI probe")
     ap.add_argument("--notebook-url", default=None)
     ap.add_argument("--notebook-key", default=None, help="config notebooks.* key")
-    ap.add_argument("--headed", action="store_true", default=True)
-    ap.add_argument("--headless", action="store_true")
+    add_display_args(ap)
     ap.add_argument("--update-selectors", action="store_true", help="write probe hits into selectors yaml")
     args = ap.parse_args(argv)
-    headed = not args.headless
+    display = resolve_display(args)
 
     cfg = load_cfg()
     selectors = load_selectors()
@@ -107,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"# notebook={url}", file=sys.stderr)
     print(f"# out={run_dir}", file=sys.stderr)
 
-    pw, context, page = _launch(headed)
+    pw, context, page = _launch(display)
     report: dict = {
         "notebook_url": url,
         "started_at": stamp,
