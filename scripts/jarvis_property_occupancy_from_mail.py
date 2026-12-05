@@ -3,7 +3,11 @@
 パートナーやり取り＋空室対策メール履歴から空室／入居を検知し
 property_units / events / memo_log を更新。
 
-高確度パターンのみ自動適用。曖昧な候補は sync_meta.occupancy_mail_pending に残す。
+2026-12-06〜（118 号室入居台帳）: 入居・空室の「正」は毎月の送金明細
+（scripts/jarvis_property_occupancy_monthly.py）。このスクリプトは**予兆**だけを扱い、
+property_units.status と property_occupancy_events は変えない。
+予兆は sync_meta.occupancy_mail_signals と .jarvis_state/property_occupancy_mail.json に残し、
+号室メモ（memo_log）と募集条件（家賃）だけ更新する。曖昧な候補は sync_meta.occupancy_mail_pending。
 
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   python scripts/jarvis_property_occupancy_from_mail.py
@@ -157,7 +161,31 @@ def detect_property(text: str) -> tuple[str, str] | None:
     for pat, pid, name in PROPERTY_PATTERNS:
         if pat.search(text):
             return pid, name
+    try:
+        from jarvis_rent_deposit_ingest import match_property  # noqa: PLC0415
+    except Exception:
+        return None
+    pid = match_property(text)
+    if pid == "caramel":
+        return pid, pid
     return None
+
+
+SUBJECT_PREFIX_RE = re.compile(r"^\s*(?:(?:re|fw|fwd)\s*[:：]\s*|【?返信】?\s*)+", re.I)
+
+
+def normalize_subject(subject: str) -> str:
+    """Re:/RE:/Fwd: を外し空白を詰める（返信ごとの重複登録を防ぐ）。"""
+    s = SUBJECT_PREFIX_RE.sub("", subject or "")
+    return re.sub(r"\s+", "", s)[:80]
+
+
+# 「募集状況（審査中）」「申込が入った」は入居直前。空室にも入居確定にもしない
+SCREENING_RE = re.compile(r"審査中|入居審査|申込(?:が|を)?(?:入|受け|いただ)|お申込み?(?:が|を)?(?:入|受け)")
+
+
+def signal_dedupe_key(pid: str, room: str, event_type: str | None, subject: str) -> str:
+    return f"{pid}|{room}|{event_type or 'amb'}|{normalize_subject(subject)}"
 
 
 def _bldg_token_to_prop(token: str) -> tuple[str, str] | None:
@@ -316,6 +344,10 @@ def classify_event_for_room(
     """号室単位の分類。混在件名（成約＋募集再開）に対応。"""
     blob = f"{subject}\n{body}"
     local = _room_context(blob, property_id, room)
+    if SCREENING_RE.search(local) and not re.search(
+        r"入居決定|入居確定|契約を締結|賃貸借契約を締結|審査.{0,6}通りました|入居キャンセル|退去", local
+    ):
+        return "applied", "strong"
 
     # 事後精算・原状回復の連絡（新規空室ではない）をガード
     is_settlement = bool(
@@ -452,6 +484,7 @@ def scan(days: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     seen = load_seen()
     applied: list[dict[str, Any]] = []
     pending: list[dict[str, Any]] = []
+    run_keys: set[str] = set()
 
     # 1) パートナーやり取り（P付き正本・旧形式ディレクトリ互換）
     for folder in PARTNER_FOLDERS:
@@ -477,12 +510,10 @@ def scan(days: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                 )
                 if conf == "none":
                     continue
-                key = (
-                    f"{block['date']}|{pid}|{room}|"
-                    f"{event_type or 'amb'}|{block['subject'][:80]}"
-                )
-                if key in seen:
+                key = signal_dedupe_key(pid, room, event_type, block["subject"])
+                if key in seen or key in run_keys:
                     continue
+                run_keys.add(key)
                 item = {
                     "key": key,
                     "occurred_on": block["date"],
@@ -500,7 +531,7 @@ def scan(days: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                         f"{block['date']} {block['subject'][:120]}".strip()
                     ),
                 }
-                if conf == "strong" and event_type in ("vacant", "occupied"):
+                if conf == "strong" and event_type in ("vacant", "occupied", "applied"):
                     applied.append(item)
                 else:
                     pending.append(item)
@@ -532,12 +563,10 @@ def scan(days: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                 if terms_only:
                     et = None
                     c = "strong"
-                key = (
-                    f"campaign|{block['date']}|{pid}|{room}|"
-                    f"{et or 'terms'}|{block['ref']}"
-                )
-                if key in seen:
+                key = "campaign|" + signal_dedupe_key(pid, room, et or "terms", block["subject"])
+                if key in seen or key in run_keys:
                     continue
+                run_keys.add(key)
                 item = {
                     "key": key,
                     "occurred_on": block["date"],
@@ -556,7 +585,7 @@ def scan(days: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                     ),
                     "terms_only": terms_only,
                 }
-                if c == "strong" and (et in ("vacant", "occupied") or terms_only):
+                if c == "strong" and (et in ("vacant", "occupied", "applied") or terms_only):
                     applied.append(item)
                 else:
                     pending.append(item)
@@ -638,8 +667,7 @@ def apply_push(applied: list[dict[str, Any]], pending: list[dict[str, Any]]) -> 
                 "updated_at": now,
                 "payload": payload,
             }
-            if status in ("vacant", "occupied") and row.get("status") != status:
-                update["status"] = status
+            # status は送金明細（118 monthly）が正。メールでは変えない（予兆として signals へ）
             if terms.get("rent_year2") is not None:
                 if status == "occupied" and terms.get("rent_year1") is not None:
                     update["rent"] = terms["rent_year1"]
@@ -650,57 +678,11 @@ def apply_push(applied: list[dict[str, Any]], pending: list[dict[str, Any]]) -> 
 
             sb.table("property_units").update(update).eq("id", uid).execute()
         else:
-            payload = {
-                "short": short,
-                "last_mail_on": item.get("occurred_on"),
-                "last_mail_ref": item.get("ref"),
-            }
-            for k, v in terms.items():
-                if v is not None:
-                    payload[k] = v
-            if terms.get("management_fee") is not None:
-                payload["mgmt_fee"] = terms["management_fee"]
-            payload = _append_memo_log(
-                payload,
-                text=str(memo_src.get("memo_text") or item.get("ref") or ""),
-                at=now,
-                source="mail",
-            )
-            rent = terms.get("rent_year1") or terms.get("rent_year2")
-            sb.table("property_units").upsert(
-                {
-                    "id": uid,
-                    "property_id": item["property_id"],
-                    "property_name": item["property_name"],
-                    "room": item["room"],
-                    "status": status or "occupied",
-                    "rent": rent,
-                    "source": item.get("source") or "mail",
-                    "note": str(memo_src.get("memo_text") or item.get("ref") or "")[
-                        :500
-                    ],
-                    "payload": payload,
-                    "updated_at": now,
-                }
-            ).execute()
+            # 台帳に無い号室はメールからは作らない（号室の追加は家賃マップ／手動）
+            seen.add(item["key"])
+            continue
 
-        if status in ("vacant", "occupied"):
-            sb.table("property_occupancy_events").insert(
-                {
-                    "occurred_on": item["occurred_on"],
-                    "event_type": status,
-                    "property_id": item["property_id"],
-                    "property_name": item["property_name"],
-                    "room": item["room"],
-                    "source": item.get("source") or "mail",
-                    "ref": item.get("ref"),
-                    "note": item.get("note"),
-                    "payload": {
-                        "confidence": "strong",
-                        "terms": terms or None,
-                    },
-                }
-            ).execute()
+        # events は 118 monthly（送金明細）だけが書く（部屋×月で1件）。ここでは書かない
         seen.add(item["key"])
         if memo_src.get("key"):
             seen.add(memo_src["key"])
@@ -708,6 +690,35 @@ def apply_push(applied: list[dict[str, Any]], pending: list[dict[str, Any]]) -> 
     for item in applied:
         seen.add(item["key"])
 
+    signals = [
+        {
+            k: it.get(k)
+            for k in ("occurred_on", "event_type", "property_id", "room", "ref", "confidence", "partner_folder", "key")
+        }
+        for it in applied
+        if it.get("event_type") in ("vacant", "occupied", "applied")
+    ]
+    prev_signals: list[dict[str, Any]] = []
+    try:
+        r = sb.table("sync_meta").select("value").eq("key", "occupancy_mail_signals").limit(1).execute()
+        if r.data:
+            prev_signals = json.loads(r.data[0].get("value") or "[]")
+    except Exception:
+        prev_signals = []
+    merged: dict[str, dict[str, Any]] = {str(x.get("key")): x for x in prev_signals if isinstance(x, dict)}
+    for x in signals:
+        merged[str(x.get("key"))] = x
+    keep = sorted(merged.values(), key=lambda x: str(x.get("occurred_on") or ""))[-200:]
+    sb.table("sync_meta").upsert(
+        {"key": "occupancy_mail_signals", "value": json.dumps(keep, ensure_ascii=False), "updated_at": now}
+    ).execute()
+
+    write_occupancy_summary(sb, now)
+    _write_mail_pending(sb, pending, now)
+    save_seen(seen)
+
+
+def write_occupancy_summary(sb: Any, now: str) -> dict[str, Any]:
     units = (sb.table("property_units").select("*").execute().data) or []
     total = len(units)
     occupied = sum(1 for u in units if u.get("status") == "occupied")
@@ -752,6 +763,10 @@ def apply_push(applied: list[dict[str, Any]], pending: list[dict[str, Any]]) -> 
             "updated_at": now,
         }
     ).execute()
+    return summary
+
+
+def _write_mail_pending(sb: Any, pending: list[dict[str, Any]], now: str) -> None:
     sb.table("sync_meta").upsert(
         {
             "key": "occupancy_mail_pending",
@@ -767,8 +782,6 @@ def apply_push(applied: list[dict[str, Any]], pending: list[dict[str, Any]]) -> 
                 "updated_at": now,
             }
         ).execute()
-
-    save_seen(seen)
 
 
 def main(argv: list[str] | None = None) -> int:

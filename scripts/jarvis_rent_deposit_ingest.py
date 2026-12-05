@@ -62,10 +62,30 @@ def load_config() -> dict[str, Any]:
 
 
 def pdf_text(path: Path) -> str:
+    """OneDrive 上の PDF は一時フォルダへ cp してから読む。
+
+    launchd から OneDrive の実体を直接開くと `[Errno 11] Resource deadlock avoided`
+    で失敗する（2026-12 確認。cp すれば読める）。
+    """
     if PdfReader is None:
         raise RuntimeError("pypdf が必要です")
-    reader = PdfReader(str(path))
-    return "\n".join((p.extract_text() or "") for p in reader.pages)
+    import shutil
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="jarvis_pdf_") as td:
+        tmp = Path(td) / "statement.pdf"
+        last: Exception | None = None
+        for _ in range(3):
+            try:
+                shutil.copyfile(path, tmp)
+                last = None
+                break
+            except OSError as e:
+                last = e
+        if last is not None:
+            raise last
+        reader = PdfReader(str(tmp))
+        return "\n".join((p.extract_text() or "") for p in reader.pages)
 
 
 def yen_int(s: str) -> int | None:

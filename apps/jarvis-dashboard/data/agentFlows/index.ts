@@ -10,6 +10,7 @@ import f114 from "./114.json";
 import f115 from "./115.json";
 import f116 from "./116.json";
 import f117 from "./117.json";
+import f118 from "./118.json";
 import f211 from "./211.json";
 import f311 from "./311.json";
 import f312 from "./312.json";
@@ -50,6 +51,7 @@ export const AGENT_FLOWS: Record<string, AgentFlowPayload> = {
   "115": f115 as unknown as AgentFlowPayload,
   "116": f116 as unknown as AgentFlowPayload,
   "117": f117 as unknown as AgentFlowPayload,
+  "118": f118 as unknown as AgentFlowPayload,
   "211": f211 as unknown as AgentFlowPayload,
   "311": f311 as unknown as AgentFlowPayload,
   "312": f312 as unknown as AgentFlowPayload,

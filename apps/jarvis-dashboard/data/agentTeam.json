@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-06T07:02:33+09:00",
+  "updated": "2026-12-06T08:52:42+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -12,7 +12,7 @@
   },
   "counts": {
     "候補": 16,
-    "設計中": 13,
+    "設計中": 14,
     "運用確認": 10,
     "運用": 0,
     "停止": 8
@@ -48,6 +48,7 @@
         "115",
         "116",
         "117",
+        "118",
         "211",
         "511",
         "512",
@@ -73,10 +74,10 @@
         "s13"
       ],
       "counts": {
-        "ai": 14,
+        "ai": 15,
         "grok": 14,
         "paired": 8,
-        "ai_only": 6,
+        "ai_only": 7,
         "grok_only": 2
       }
     },
@@ -1865,6 +1866,155 @@
             "title": "AGENTS.md",
             "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/AGENTS.md",
             "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/AGENTS.md",
+            "kind": "doc"
+          }
+        ],
+        "procedure_count": 6,
+        "source": "claude+registry+ops_yaml"
+      }
+    },
+    {
+      "id": "118",
+      "name": "号室入居台帳係",
+      "path": "100_連絡・物件動向把握室/118_号室入居台帳係",
+      "department_id": "100",
+      "department_name": "連絡・物件動向把握室",
+      "genre_id": "property",
+      "genre_name": "物件",
+      "status": "設計中",
+      "status_detail": "",
+      "status_icon": "🔵",
+      "report": "report",
+      "trigger": "時間（毎日12:30 dashboard-push）＋人（確認ボタン）",
+      "schedule": "毎日12:30（Mac launchd dashboard-push 内）／紙明細の写真は届いた時に手動で読み取り",
+      "tool_assigned": "launchd",
+      "tool_fit": "",
+      "tool_notes": "送金明細の部屋行で号室の入居・空室を確定（月の正）。やり取りは予兆。食い違いだけ Jarvis /properties の確認ボタン。変化時だけ",
+      "note": "設計中（2026-12-06）。判断事項は了承済み・図の確認は後追い。flow.json が正",
+      "summary": "未記入",
+      "flow_summary": "",
+      "builder_tag": "",
+      "mixup_kind": "",
+      "grok_counterpart": "",
+      "flowforge_id": "",
+      "flowforge_url": "",
+      "flowforge_share_url": "",
+      "flowforge_edit_url": "",
+      "permissions": {
+        "can_do": "送金明細で号室の入居・空室を確定し property_units を更新（食い違いは確認ボタン・送信しない）",
+        "methods": [
+          {
+            "name": "CLI",
+            "level": "○",
+            "detail": "`jarvis_property_occupancy_monthly.py`（明細を読む・Supabase に保存）"
+          },
+          {
+            "name": "外部連携（API）",
+            "level": "○",
+            "detail": "Supabase（`property_units`・`property_occupancy_events`・`sync_meta`）。鍵は `.env.jarvis_private` の `JARVIS_SUPABASE_*`"
+          },
+          {
+            "name": "launchd",
+            "level": "○",
+            "detail": "既存 dashboard-push に同居（新しい定時は作らない）"
+          },
+          {
+            "name": "チャット・AI",
+            "level": "△",
+            "detail": "工程3の写真読み取りだけ（定額枠の Miss Lemon）。実行時に従量 API は呼ばない"
+          },
+          {
+            "name": "送信・対外",
+            "level": "×",
+            "detail": ""
+          }
+        ],
+        "methods_filled": true,
+        "env_keys": [],
+        "site_logins": [],
+        "site_logins_summary": "なし",
+        "has_site_logins": false,
+        "human_gate": "工程8（確認ボタン: 入居／空室／保留）。秘密は MD に書かない。公開リポに物件名・金額・取引先名を書かない。",
+        "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
+        "source": "claude+permissions_yaml"
+      },
+      "ops": {
+        "trigger_kinds": [
+          {
+            "id": "human",
+            "on": true,
+            "detail": "`python scripts/jarvis_property_occupancy_monthly.py --push`（下記）",
+            "raw": "人が頼む: `python scripts/jarvis_property_occupancy_monthly.py --push`（下記）"
+          },
+          {
+            "id": "schedule",
+            "on": true,
+            "detail": "毎日 12:30（Mac launchd `com.matsunoma.jarvis.dashboard-push` → `scripts/jarvis_dashboard_push.py` の中で、メール予兆 → 118 の順に実行）",
+            "raw": "時間: 毎日 12:30（Mac launchd `com.matsunoma.jarvis.dashboard-push` → `scripts/jarvis_dashboard_push.py` の中で、メール予兆 → 118 の順に実行）"
+          },
+          {
+            "id": "event",
+            "on": true,
+            "detail": "新しい明細 PDF は 111 の取込で Stock に入り、次の 12:30 で読まれる",
+            "raw": "何かが届いたら: 新しい明細 PDF は 111 の取込で Stock に入り、次の 12:30 で読まれる"
+          },
+          {
+            "id": "watch",
+            "on": false,
+            "detail": "",
+            "raw": ""
+          }
+        ],
+        "trigger_kinds_on": [
+          "human",
+          "schedule",
+          "event"
+        ],
+        "trigger_kinds_label": "人依頼 · 時間 · イベント",
+        "triggers_filled": true,
+        "when": "毎日12:30（Mac launchd dashboard-push 内）／紙明細の写真は届いた時に手動で読み取り",
+        "registry_trigger": "時間（毎日12:30 dashboard-push）＋人（確認ボタン）",
+        "registry_schedule": "毎日12:30（Mac launchd dashboard-push 内）／紙明細の写真は届いた時に手動で読み取り",
+        "primary_report": "report",
+        "report_channels": [
+          "report"
+        ],
+        "reports": [],
+        "procedures": [
+          {
+            "title": "CLAUDE.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/CLAUDE.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/CLAUDE.md",
+            "kind": "doc"
+          },
+          {
+            "title": "TASK.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/TASK.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/TASK.md",
+            "kind": "doc"
+          },
+          {
+            "title": "flow.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/flow.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/flow.md",
+            "kind": "doc"
+          },
+          {
+            "title": "README.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/README.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/README.md",
+            "kind": "doc"
+          },
+          {
+            "title": "PROGRESS.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/PROGRESS.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/PROGRESS.md",
+            "kind": "doc"
+          },
+          {
+            "title": "AGENTS.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/AGENTS.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/118_号室入居台帳係/AGENTS.md",
             "kind": "doc"
           }
         ],
@@ -12439,6 +12589,18 @@
       },
       {
         "side": "ai_only",
+        "agent_id": "118",
+        "agent_name": "号室入居台帳係",
+        "builder_tag": "",
+        "mixup_kind": "ai_only",
+        "grok_counterpart": "",
+        "grok_ids": [],
+        "grok_labels": [],
+        "grok_department": "",
+        "role_split": "設計中（2026-12-06）。判断事項は了承済み・図の確認は後追い。flow.json が正"
+      },
+      {
+        "side": "ai_only",
         "agent_id": "211",
         "agent_name": "返信案内下書き係",
         "builder_tag": "",
@@ -13344,9 +13506,9 @@
     ],
     "mapping_counts": {
       "paired": 18,
-      "ai_only": 29,
+      "ai_only": 30,
       "grok_only": 23,
-      "all": 70
+      "all": 71
     },
     "note": "対応表は全件。対応あり／AI社員のみ／Grokのみ（AI社員対応なし）を含む。〔Grok:◯◯〕は置き換えではなく並べて比較する相手。"
   },

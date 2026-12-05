@@ -1,0 +1,485 @@
+{
+  "schema_version": 1,
+  "agent_id": "118",
+  "flow_id": "118-occupancy-ledger",
+  "title": "118 号室入居台帳係（送金明細で月の入居を確定）",
+  "version": "2026-12-06 初版（提案_号室入居台帳の更新_20261206 から）",
+  "reference_date": "2026-12-06",
+  "purpose": "毎月の送金明細の部屋行で号室の入居・空室を確定し、やり取りは予兆として扱う。食い違いだけ松野さんの確認ボタン。保存→MQ の Q→変化時だけ #report。",
+  "state": "draft",
+  "confirmed_by": "松野さん（判断事項 2026-12-06・図の確認は後追い）",
+  "confirmed_at": "2026-12-06",
+  "source": {
+    "kind": "conversation",
+    "note": "大佐経由の松野さん判断（2026-12-06）"
+  },
+  "runtime_ai_nodes": [
+    "n03"
+  ],
+  "legend": {
+    "actor": [
+      "人",
+      "AI",
+      "プログラム",
+      "外部サービス",
+      "未確認"
+    ],
+    "implementation": [
+      "実装済",
+      "一部",
+      "手動",
+      "未実装(提案)",
+      "未確認"
+    ],
+    "edge_kind": [
+      "normal",
+      "branch",
+      "retry",
+      "next_run"
+    ]
+  },
+  "lanes": [
+    {
+      "id": "main",
+      "title": "号室入居台帳"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "n01",
+      "source_id": "118-01",
+      "number": 1,
+      "lane": "main",
+      "title": "明細・入退去連絡が届く",
+      "actor": "外部サービス",
+      "runtime_ai": false,
+      "source_kind": "step",
+      "executor": "管理会社（LINE／メール／Chatwork／紙）",
+      "trigger": "毎月5日前後の送金・随時の連絡",
+      "input": "—",
+      "process": "送金明細（PDF／紙）と入退去の連絡を送ってくる",
+      "output": "先方→各チャネル",
+      "screen": "—",
+      "report": "—",
+      "success": "—",
+      "partial": "—",
+      "failure": "—",
+      "decision": "—",
+      "implementation": "実装済",
+      "confirmed": "確定",
+      "run_state": "未検証",
+      "evidence": "既存の運用（PDF をくれない社は紙のまま・依頼はしない 2026-12-06 松野さん）"
+    },
+    {
+      "id": "n02",
+      "source_id": "118-02",
+      "number": 2,
+      "lane": "main",
+      "title": "やり取りと添付を取り込む",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "step",
+      "executor": "111 パートナー連絡整理係の既存取込（GHA 朝・LINE OA 15分・夜 CHRLINE）",
+      "trigger": "111 の既存定時",
+      "input": "各チャネル",
+      "process": "本文を 5.やり取り.md、添付を 1.受信添付(Stock)/日付/ に保存",
+      "output": "OneDrive パートナーフォルダ",
+      "screen": "—",
+      "report": "111 の定義どおり",
+      "success": "111 の定義どおり",
+      "partial": "—",
+      "failure": "—",
+      "decision": "—",
+      "implementation": "実装済",
+      "confirmed": "確定",
+      "run_state": "未検証",
+      "evidence": "111 の flow.md"
+    },
+    {
+      "id": "n03",
+      "source_id": "118-03",
+      "number": 3,
+      "lane": "main",
+      "title": "紙明細の写真を読み取る",
+      "actor": "AI",
+      "runtime_ai": true,
+      "source_kind": "step",
+      "executor": "Miss Lemon（Claude Code・定額枠）",
+      "trigger": "紙明細の写真が届いた時（手動・月1）",
+      "input": "写真",
+      "process": "号室ごとの家賃・共益費・空室の注記を読み取り JSON にする。読めない所は unreadables に残し推測で埋めない",
+      "output": ".jarvis_state/hp_remittance_<棟>_<年月>.json",
+      "screen": "—",
+      "report": "—",
+      "success": "全号室を読めた",
+      "partial": "読めない号室あり（unreadables）",
+      "failure": "写真が読めない→松野さんに撮り直しを頼む",
+      "decision": "—",
+      "implementation": "手動",
+      "confirmed": "確定",
+      "run_state": "未検証",
+      "evidence": "既存の手仕分け JSON（8月分）。読み取り結果は工程5が読む"
+    },
+    {
+      "id": "n04",
+      "source_id": "118-04",
+      "number": 4,
+      "lane": "main",
+      "title": "新しい送金明細を読む",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "step",
+      "executor": "jarvis_rent_deposit_ingest.pdf_text（一時フォルダへ cp してから読む）／launchd dashboard-push 12:30",
+      "trigger": "毎日 12:30",
+      "input": "Stock 等の明細 PDF",
+      "process": "OneDrive の PDF を cp してから pypdf で読む（Errno 11 回避）",
+      "output": "テキスト（メモリ）",
+      "screen": "—",
+      "report": "読めない明細は #report の件数に出す",
+      "success": "全部読めた",
+      "partial": "一部読めない",
+      "failure": "全部読めない",
+      "decision": "—",
+      "implementation": "実装済",
+      "confirmed": "確定",
+      "run_state": "未検証",
+      "evidence": "2026-12-06 初回: 読取失敗 0 件（前は 28 件失敗）"
+    },
+    {
+      "id": "n05",
+      "source_id": "118-05",
+      "number": 5,
+      "lane": "main",
+      "title": "部屋行から号室×月の状態を出す",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "step",
+      "executor": "scripts/jarvis_property_occupancy_monthly.py",
+      "trigger": "工程4の後",
+      "input": "明細テキスト・写真 JSON",
+      "process": "部屋行を 入金／退去日つき／空欄／空室表記／契約者のみ に分ける",
+      "output": "plan（.jarvis_state/occupancy_monthly.json）",
+      "screen": "—",
+      "report": "—",
+      "success": "全棟の最新月が出た",
+      "partial": "一部の棟の明細が2か月より古い（stale・変えない）",
+      "failure": "明細0件",
+      "decision": "—",
+      "implementation": "実装済",
+      "confirmed": "確定",
+      "run_state": "未検証",
+      "evidence": "tests: test_property_occupancy_monthly"
+    },
+    {
+      "id": "n06",
+      "source_id": "118-06",
+      "number": 6,
+      "lane": "main",
+      "title": "やり取りから予兆を拾う",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "step",
+      "executor": "scripts/jarvis_property_occupancy_from_mail.py --push（dashboard-push 内）",
+      "trigger": "毎日 12:30（工程5の前）",
+      "input": "各 5.やり取り.md・空室対策メール履歴",
+      "process": "退去予告・募集・申込（審査中）を予兆として保存。status と events は変えない。返信ごとの重複・2棟件名の号室取り違え・審査中＝空室の誤判定を防ぐ",
+      "output": "sync_meta.occupancy_mail_signals",
+      "screen": "—",
+      "report": "—",
+      "success": "予兆を保存",
+      "partial": "—",
+      "failure": "読めない md はスキップ",
+      "decision": "—",
+      "implementation": "実装済",
+      "confirmed": "確定",
+      "run_state": "未検証",
+      "evidence": "2026-12-06 改修"
+    },
+    {
+      "id": "n07",
+      "source_id": "118-07",
+      "number": 7,
+      "lane": "main",
+      "title": "明細の確定・予兆・今の記録を照合",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "step",
+      "executor": "jarvis_property_occupancy_monthly.decide_unit",
+      "trigger": "工程5・6の後",
+      "input": "plan・signals・property_units・判断ログ",
+      "process": "一致→何もしない／明細で確定（入金・退去日経過・空室表記・空欄＋前月退去か予兆）→保存／空欄だけ・契約者のみ→確認待ち。退去月は入居、翌月から空室",
+      "output": "plan の action",
+      "screen": "—",
+      "report": "—",
+      "success": "—",
+      "partial": "—",
+      "failure": "sync_meta 読取失敗→中止（基準なしと扱わない）",
+      "decision": "明細の空欄だけでは自動で空室にしない",
+      "implementation": "実装済",
+      "confirmed": "確定",
+      "run_state": "未検証",
+      "evidence": "2026-12-06 松野さん決定"
+    },
+    {
+      "id": "n08",
+      "source_id": "118-08",
+      "number": 8,
+      "lane": "main",
+      "title": "食い違いを確認ボタンで決める",
+      "actor": "人",
+      "runtime_ai": false,
+      "source_kind": "step",
+      "executor": "松野さん（Jarvis /properties の確認ボタン）",
+      "trigger": "工程7で確認待ちが出た時",
+      "input": "号室・月・根拠（明細行・予兆）",
+      "process": "入居／空室／保留を押す。理由は本人が書いた時だけ",
+      "output": "property_units・sync_meta.occupancy_decisions（decision_id）",
+      "screen": "Jarvis /properties",
+      "report": "—",
+      "success": "押した",
+      "partial": "保留（状態は変えず判断ログだけ。同じ月は再び聞かない）",
+      "failure": "—",
+      "decision": "入居／空室／保留",
+      "implementation": "実装済",
+      "confirmed": "確定",
+      "run_state": "未検証",
+      "evidence": "apps/jarvis-dashboard/app/actions/occupancyConfirm.ts"
+    },
+    {
+      "id": "n09",
+      "source_id": "118-09",
+      "number": 9,
+      "lane": "main",
+      "title": "号室の記録を保存",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "step",
+      "executor": "jarvis_property_occupancy_monthly.apply_plan（Supabase）",
+      "trigger": "工程7の確定分",
+      "input": "確定した号室",
+      "process": "property_units.status・memo_log（source=remittance）・events は部屋×月で1件（重複は書かない）",
+      "output": "Supabase property_units／property_occupancy_events／sync_meta.occupancy_summary",
+      "screen": "—",
+      "report": "—",
+      "success": "保存できた",
+      "partial": "一部失敗",
+      "failure": "保存できない→#report に出す",
+      "decision": "—",
+      "implementation": "実装済",
+      "confirmed": "確定",
+      "run_state": "未検証",
+      "evidence": ""
+    },
+    {
+      "id": "n10",
+      "source_id": "118-10",
+      "number": 10,
+      "lane": "main",
+      "title": "画面の反映を確かめる",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "step",
+      "executor": "jarvis_property_occupancy_monthly（status=occupied を読み直す）",
+      "trigger": "工程9の後",
+      "input": "property_units",
+      "process": "保存した結果の入居戸数と、MQ の Q が読む status=occupied の数が一致するか",
+      "output": "実行ログ",
+      "screen": "KURASHIFT MQ の Q・Jarvis /properties",
+      "report": "ずれは #report",
+      "success": "一致",
+      "partial": "—",
+      "failure": "ずれ",
+      "decision": "—",
+      "implementation": "実装済",
+      "confirmed": "確定",
+      "run_state": "未検証",
+      "evidence": "保存の成功と反映確認は別に判定"
+    },
+    {
+      "id": "n11",
+      "source_id": "118-11",
+      "number": 11,
+      "lane": "main",
+      "title": "変化があった時だけ報告",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "step",
+      "executor": "scripts/jarvis_slack_webhook_post.py --agent 118",
+      "trigger": "変化・新しい確認待ち・読めない明細・反映ずれがあった時",
+      "input": "実行結果",
+      "process": "iPhone 向けに 号室の変化／確認待ち件数／読めない明細 を出す",
+      "output": "Slack #report",
+      "screen": "—",
+      "report": "Slack #report",
+      "success": "投稿",
+      "partial": "—",
+      "failure": "Webhook 失敗→ログだけ",
+      "decision": "—",
+      "implementation": "実装済",
+      "confirmed": "確定",
+      "run_state": "未検証",
+      "evidence": "変化なしの日は送らない"
+    }
+  ],
+  "edges": [
+    {
+      "from": "n01",
+      "to": "n02",
+      "condition": "",
+      "kind": "normal",
+      "status": "確定"
+    },
+    {
+      "from": "n01",
+      "to": "n03",
+      "condition": "紙明細の時",
+      "kind": "branch",
+      "status": "確定"
+    },
+    {
+      "from": "n02",
+      "to": "n04",
+      "condition": "",
+      "kind": "normal",
+      "status": "確定"
+    },
+    {
+      "from": "n02",
+      "to": "n06",
+      "condition": "",
+      "kind": "normal",
+      "status": "確定"
+    },
+    {
+      "from": "n03",
+      "to": "n05",
+      "condition": "",
+      "kind": "normal",
+      "status": "確定"
+    },
+    {
+      "from": "n04",
+      "to": "n05",
+      "condition": "",
+      "kind": "normal",
+      "status": "確定"
+    },
+    {
+      "from": "n05",
+      "to": "n07",
+      "condition": "",
+      "kind": "normal",
+      "status": "確定"
+    },
+    {
+      "from": "n06",
+      "to": "n07",
+      "condition": "",
+      "kind": "normal",
+      "status": "確定"
+    },
+    {
+      "from": "n07",
+      "to": "n09",
+      "condition": "一致以外で明細が根拠",
+      "kind": "branch",
+      "status": "確定"
+    },
+    {
+      "from": "n07",
+      "to": "n08",
+      "condition": "空欄だけ・契約者のみ",
+      "kind": "branch",
+      "status": "確定"
+    },
+    {
+      "from": "n08",
+      "to": "n09",
+      "condition": "入居／空室",
+      "kind": "normal",
+      "status": "確定"
+    },
+    {
+      "from": "n08",
+      "to": "n11",
+      "condition": "保留",
+      "kind": "branch",
+      "status": "確定"
+    },
+    {
+      "from": "n09",
+      "to": "n10",
+      "condition": "",
+      "kind": "normal",
+      "status": "確定"
+    },
+    {
+      "from": "n10",
+      "to": "n11",
+      "condition": "",
+      "kind": "normal",
+      "status": "確定"
+    },
+    {
+      "from": "n05",
+      "to": "n04",
+      "condition": "今回の取り直し: 明細が読めない（翌日の 12:30 に再読）",
+      "kind": "retry",
+      "status": "確定"
+    },
+    {
+      "from": "n10",
+      "to": "n09",
+      "condition": "今回の取り直し: 反映がずれた",
+      "kind": "retry",
+      "status": "確定"
+    },
+    {
+      "from": "n08",
+      "to": "n06",
+      "condition": "次回基準: 松野さんが『この言い方は退去の予兆』を採用した時だけ",
+      "kind": "next_run",
+      "status": "確定"
+    }
+  ],
+  "decided": [
+    {
+      "id": "D1",
+      "item": "月の正は送金明細。やり取りは予兆（2026-12-06 松野さん）"
+    },
+    {
+      "id": "D2",
+      "item": "退去月は入居扱い、翌月から空室（2026-12-06）"
+    },
+    {
+      "id": "D3",
+      "item": "持ち場は 100 室の新社員 118（111 とはきっかけが違う）"
+    },
+    {
+      "id": "D4",
+      "item": "確認ボタンは Jarvis /properties。変化した時だけ #report"
+    },
+    {
+      "id": "D5",
+      "item": "PDF をくれない管理会社は今の写真のまま（依頼しない）。写真の読み取りを工程3に入れる"
+    },
+    {
+      "id": "D6",
+      "item": "定期実行は Mac launchd（既存 dashboard-push 12:30）。Claude の予定タスクにはしない"
+    }
+  ],
+  "unconfirmed": [
+    {
+      "id": "U1",
+      "item": "写真の明細が毎月届く時期と、工程3を誰が起こすか（今は手動）"
+    },
+    {
+      "id": "U2",
+      "item": "5〜8月のぶれた events の扱い（消すのは了承後）"
+    },
+    {
+      "id": "U3",
+      "item": "契約者名だけで当月の入金が無い号室（滞納の可能性）の扱い"
+    }
+  ]
+}
