@@ -233,6 +233,7 @@ button:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
 /* 表を大きめに */
 .tb{width:100%;border-collapse:collapse;font-size:24px;line-height:1.45}
 .tb th{text-align:left;font-size:20px;font-weight:700;color:var(--sub);padding:0 14px 10px;border-bottom:3px solid var(--brand)}
+.tb.est td{padding:5px 12px;line-height:1.35}.tb.est th{padding:0 12px 6px}
 .tb td{padding:12px 14px;border-bottom:1.5px solid var(--line);vertical-align:top;color:#3b475e}
 .tb td:first-child{font-weight:900;color:var(--ink)}
 .tb tr.sum td{border-bottom:0;background:var(--tint);font-weight:900;color:var(--brand);font-size:28px}
@@ -830,10 +831,34 @@ button:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
         <tr><td>会員が使えるまで</td><td class="col-hi">印を付けた翌朝（ボタンで即時も可。それまではメールで承認）</td><td>印を付けた翌朝</td><td>招待メールを受け取ってすぐ</td></tr>
         <tr><td>退会の扱い</td><td class="col-hi">「停止」にすれば翌朝から止まる</td><td>フォームに退会の情報が無く、別の一覧か列が要る</td><td>管理画面で1人ずつ停止</td></tr>
         <tr><td>表記ゆれへの強さ</td><td class="col-hi">強い（会員番号＋メールで照合。氏名は使わない）</td><td>ふつう（申込時の入力をそのまま使うので、打ち間違いが残る）</td><td>強い（リンクで本人が決まる）</td></tr>
-        <tr><td>作業の見込み</td><td class="col-hi">約8時間（第4回 ToDo「承認の作り直し」の範囲）</td><td>見積もっていません</td><td>見積もっていません</td></tr>
+        <tr><td>作業の見込み</td><td class="col-hi">約13時間（基本11時間＋見込み違いへの備え2割）。内訳は次のページ</td><td>見積もっていません</td><td>見積もっていません</td></tr>
       </tbody>
     </table>
     <p class="note" data-a="fade" style="--d:1s;margin-top:auto">案Aは本編の方法です。案B・案Cの作業時間は見積もっていません。</p>
+  </div>
+</section>
+<section class="pg st" data-ch="4">
+  <div class="hd">付録｜作業の見込み</div><div class="tag">APPENDIX</div>
+  <div class="body" style="gap:14px">
+    <h2 class="t" data-a="up" style="--d:.2s;font-size:46px">本編の方法（案A）の<em>作業の見込み</em>：約13時間</h2>
+    <table class="tb est" data-a="up" style="--d:.5s;font-size:17px">
+      <thead><tr><th style="width:24%">工程</th><th>内容</th><th style="width:8%;text-align:right">時間</th></tr></thead>
+      <tbody>
+        <tr><td>1　仕様の詰め</td><td>申込シートの列名・置き場所・読み取りの許可、停止か削除か、件数の数え方を、12/9 の決定に合わせて運営と確認</td><td style="text-align:right">1.0</td></tr>
+        <tr><td>2　申込シートの読み込み</td><td>今ある毎朝の名簿取り込みを作り替え、印があり「有効」の行だけを照合用に置く</td><td style="text-align:right">1.5</td></tr>
+        <tr><td>3　会員番号＋メールで照合</td><td>登録時の自動承認と管理画面の照合表示を、氏名からメールに切り替え（同じ番号の二重登録の確認は今のものを使う）</td><td style="text-align:right">1.0</td></tr>
+        <tr><td>4　印がない方の承認メール</td><td>今ある登録のお知らせメールに「リストにない／印がない」を書き添える（承認の画面は今のまま）</td><td style="text-align:right">0.5</td></tr>
+        <tr><td>5　急ぎのボタン</td><td>管理画面から読み込みを今すぐ動かせるようにする（今は Mac で毎朝動かしているため、GitHub の定期実行へ移す）</td><td style="text-align:right">2.0</td></tr>
+        <tr><td>6　停止の反映</td><td>「停止」の方を翌朝からログインできないようにする（今ある退会の処理を使う）</td><td style="text-align:right">1.0</td></tr>
+        <tr><td>7　月1回の件数並べ</td><td>月初めに先月分の申込件数と「有効」の件数を記録し、管理画面に並べる</td><td style="text-align:right">1.5</td></tr>
+        <tr><td>8　テスト</td><td>自動テストの追加と、試験用スイッチで自分のメールを使った通し確認</td><td style="text-align:right">1.5</td></tr>
+        <tr><td>9　本番の切り替え</td><td>公開・切り替えと、事務局向けの手順1枚</td><td style="text-align:right">1.0</td></tr>
+        <tr><td><b>小計</b></td><td></td><td style="text-align:right"><b>11.0</b></td></tr>
+        <tr><td>見込み違いへの備え（2割）</td><td>共有シートの形や読み取りの許可が分かってから決まる部分があるため</td><td style="text-align:right">2.2</td></tr>
+        <tr><td><b>合計</b></td><td><b>約13時間</b></td><td style="text-align:right"><b>13.2</b></td></tr>
+      </tbody>
+    </table>
+    <p class="note" data-a="fade" style="--d:1s;margin-top:auto;font-size:17px">今ある仕組み（毎朝の名簿取り込み・登録時の自動承認・承認待ちのお知らせメール・管理画面の照合表示・退会の処理）を作り替えて使う前提です。共有シートを直接読めない場合や、12/9 の決定で範囲が変わる場合は見直します。</p>
   </div>
 </section>
 </div>
