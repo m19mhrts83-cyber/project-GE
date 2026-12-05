@@ -27,6 +27,7 @@ on:
       - "scripts/agent_profile.py"
       - "scripts/agent_flow_source_links.py"
       - "config/profile.example.yaml"
+      - "config/profile.repo.yaml"
       - "apps/jarvis-dashboard/data/agentDecisions.json"
       - ".github/workflows/agent-team-sync.yml"
   push:

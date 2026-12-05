@@ -158,5 +158,47 @@ class RepoStateTest(unittest.TestCase):
         self.assertNotIn("—", res)
 
 
+class DashboardUrlTest(unittest.TestCase):
+    """週次の GHA（profile.yaml の無い CI）でも、Mac と同じダッシュボードの URL でリンクを作る。"""
+
+    REPO = Path(__file__).resolve().parents[2]
+
+    def test_repo_value_is_committed_not_ignored(self):
+        import subprocess
+        p = self.REPO / "config" / "profile.repo.yaml"
+        self.assertTrue(p.is_file())
+        r = subprocess.run(["git", "-C", str(self.REPO), "check-ignore", "-q", str(p)], check=False)
+        self.assertNotEqual(r.returncode, 0, "profile.repo.yaml が .gitignore で外れている")
+
+    def test_ci_and_mac_use_the_same_url(self):
+        import agent_profile
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            (root / "config").mkdir()
+            for name in ("profile.example.yaml", "profile.repo.yaml"):
+                (root / "config" / name).write_text(
+                    (self.REPO / "config" / name).read_text(encoding="utf-8"), encoding="utf-8")
+            ci = agent_profile.load(repo=root)  # CI: profile.yaml が無い
+            (root / "config" / "profile.yaml").write_text(
+                "dashboard:\n  base_url: https://other.example.com\n", encoding="utf-8")
+            mac_shared = agent_profile.load(repo=root)  # Mac でもリンク作りは共有の値だけ
+        want = "https://jarvis-dashboard-amber.vercel.app"
+        self.assertEqual(afs.dashboard_base(ci), want)
+        self.assertEqual(afs.dashboard_base(mac_shared), want)
+        self.assertEqual(afs.dashboard_base(), want)
+        self.assertEqual(sync.DASHBOARD_BASE, want)
+        self.assertIn(f"]({want}/agent-team/311)", sync.dashboard_ref("311"))
+
+    def test_example_stays_blank(self):
+        import yaml
+        ex = yaml.safe_load((self.REPO / "config" / "profile.example.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(ex["dashboard"]["base_url"], "")
+
+    def test_repo_files_link_to_dashboard(self):
+        f = self.REPO / "docs" / "AIエージェントチーム" / "300_品質・タスク運用管理室" / "311_送信前品質係"
+        for name in ("flow.md", "CLAUDE.md", "README.md", "00_🟡運用確認.md"):
+            self.assertIn("https://jarvis-dashboard-amber.vercel.app/agent-team/311", (f / name).read_text(encoding="utf-8"), name)
+
+
 if __name__ == "__main__":
     unittest.main()

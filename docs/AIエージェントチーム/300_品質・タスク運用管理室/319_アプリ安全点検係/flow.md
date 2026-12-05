@@ -1,7 +1,7 @@
 # 319 アプリ安全点検係 — 作業フロー（流れ図・設計中）
 
 <!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
-- **フローの正**: Jarvis ダッシュボード `/agent-team/319`と、このフォルダの [`flow.json`](./flow.json)
+- **フローの正**: [Jarvis ダッシュボード /agent-team/319](https://jarvis-dashboard-amber.vercel.app/agent-team/319)と、このフォルダの [`flow.json`](./flow.json)
 - 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
 <!-- flow-source:end -->
 

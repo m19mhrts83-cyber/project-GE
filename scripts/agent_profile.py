@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """社員ビルダーの変数（profile）を読む共通部品（第2弾 2026-12-06）。
 
-- Git にあるのは見本 config/profile.example.yaml だけ。個人の値は config/profile.yaml（.gitignore 済み）。
+- Git にあるのは見本 config/profile.example.yaml と、このリポの運用値 config/profile.repo.yaml（公開してよい値だけ）。
+  個人の値は config/profile.yaml（.gitignore 済み）。読む順は 見本 → 運用値 → profile.yaml（local=True の時だけ）。
 - ダッシュの写し（agentTeam.json・agentFlows）は CI と Mac で同じ結果にするため **見本** から作る。
   個人の値（Drive の置き場など、その PC でしか使わない物）は local=True で profile.yaml を重ねて読む。
 - リポの URL（repo.web_base／raw_base）は空なら、CI は GITHUB_REPOSITORY、手元は git remote origin から作る。
@@ -22,6 +23,8 @@ import yaml
 REPO = Path(__file__).resolve().parents[1]
 PROFILE_EXAMPLE = REPO / "config" / "profile.example.yaml"
 PROFILE_LOCAL = REPO / "config" / "profile.yaml"
+# このリポの運用値（Git に入れる・公開してよい値だけ）。見本の上に重ね、CI と Mac で同じ結果にする（2026-12-06）
+PROFILE_REPO = REPO / "config" / "profile.repo.yaml"
 
 
 class ProfileError(ValueError):
@@ -78,11 +81,14 @@ def fill_repo_defaults(data: dict[str, Any], repo: Path = REPO) -> dict[str, Any
 
 
 def load(path: Path | None = None, *, local: bool = False, repo: Path = REPO) -> dict[str, Any]:
-    """path を渡せばそれだけ。local=True は見本に profile.yaml（あれば）を重ねる。既定は見本だけ。"""
+    """path を渡せばそれだけ。既定は見本＋このリポの運用値（profile.repo.yaml）。local=True はさらに profile.yaml を重ねる。"""
     if path is not None:
         data = _read(path)
     else:
         data = _read(PROFILE_EXAMPLE if repo == REPO else repo / "config" / "profile.example.yaml")
+        repo_p = PROFILE_REPO if repo == REPO else repo / "config" / "profile.repo.yaml"
+        if repo_p.is_file():
+            data = _merge(data, _read(repo_p))
         local_p = PROFILE_LOCAL if repo == REPO else repo / "config" / "profile.yaml"
         if local and local_p.is_file():
             data = _merge(data, _read(local_p))
