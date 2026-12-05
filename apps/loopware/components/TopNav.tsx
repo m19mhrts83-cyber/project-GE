@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { NAV_TABS, navHidden, navState } from "@/lib/nav";
@@ -29,6 +29,19 @@ export default function TopNav() {
     return () => window.clearTimeout(id);
   }, [hidden, page?.key]);
 
+  // 画面の行が横にはみ出す幅でも、今いる画面が見えるところまで送る
+  const pagesRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = pagesRef.current?.querySelector<HTMLElement>("a.on");
+    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [page?.key]);
+
+  // 指が触れた時点でデスク・残りのカードを読み始める（スマホでは手が空く時を待たない）
+  const warm = (key: string) => {
+    if (key === "desk") prefetchDesk("desk");
+    if (key === "left") prefetchDesk("left");
+  };
+
   if (hidden) return null;
   return (
     <nav className="topnav" aria-label="メイン">
@@ -42,15 +55,22 @@ export default function TopNav() {
               aria-selected={t.key === tab}
               aria-current={t.key === tab ? "page" : undefined}
               className={t.key === tab ? "active" : ""}
+              onPointerDown={() => warm(t.key)}
             >
               {t.label}
             </Link>
           ))}
         </div>
         {pages.length > 1 ? (
-          <div className="topnav-pages" aria-label="この中の画面">
+          <div className="topnav-pages" aria-label="この中の画面" ref={pagesRef}>
             {pages.map((p) => (
-              <Link key={p.key} href={p.href} className={page?.key === p.key ? "on" : ""} aria-current={page?.key === p.key ? "location" : undefined}>
+              <Link
+                key={p.key}
+                href={p.href}
+                className={page?.key === p.key ? "on" : ""}
+                aria-current={page?.key === p.key ? "location" : undefined}
+                onPointerDown={() => warm(p.key)}
+              >
                 {p.label}
               </Link>
             ))}
