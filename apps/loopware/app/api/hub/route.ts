@@ -12,6 +12,7 @@ import { loadSlides } from "@/lib/slides";
 import { loadUiux } from "@/lib/uiux";
 import type { CleanupSnapshot } from "@/lib/cleanupBulk";
 import type { Snapshot as WeekSnapshot } from "@/lib/weekPick";
+import { jstDayStartIso, medianDecideMs, todayBeads, type TodayBead } from "@/lib/homeToday";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,6 +37,10 @@ export type HubCounts = {
   uiux: number | null;
   /** 判断デスクの読み込み上限に達した（60件以上） */
   deskCapped: boolean;
+  /** 今日のメール判断の粒（古い順）。読めなければ null（0件の [] とは別） */
+  todayBeads: TodayBead[] | null;
+  /** 判断デスクの表示→判断の時間の中央値（直近14日・実測5件以上のときだけ） */
+  decideMedianMs: number | null;
 };
 
 const DESK_LIMIT = 60;
@@ -58,6 +63,8 @@ export async function GET() {
     slides: null,
     uiux: null,
     deskCapped: false,
+    todayBeads: null,
+    decideMedianMs: null,
   };
   let topics: number | null = null;
   let cleanup: number | null = null;
@@ -71,6 +78,28 @@ export async function GET() {
       c.deskCapped = cards.length >= DESK_LIMIT;
       const now = new Date();
       c.left = cards.filter((x) => isLeftover(x, now)).length;
+    }),
+    safe(async () => {
+      const { data, error } = await sb
+        .from("owner_decisions")
+        .select("action,payload")
+        .like("surface", "triage%")
+        .gte("decided_at", jstDayStartIso())
+        .order("decided_at", { ascending: true })
+        .limit(500);
+      if (!error) c.todayBeads = todayBeads(data || []);
+    }),
+    safe(async () => {
+      const since = new Date(Date.now() - 14 * 86400_000).toISOString();
+      const { data, error } = await sb
+        .from("owner_decisions")
+        .select("payload")
+        .like("surface", "triage%")
+        .gte("decided_at", since)
+        .not("payload->decide_ms", "is", null)
+        .order("decided_at", { ascending: false })
+        .limit(300);
+      if (!error) c.decideMedianMs = medianDecideMs(data || []);
     }),
     safe(async () => {
       c.misses = (await loadMisses(sb)).length;

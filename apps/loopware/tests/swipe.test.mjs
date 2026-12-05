@@ -28,3 +28,11 @@ test('ボタン・入力欄・下書きの行からはスワイプしない', ()
 test('元に戻すは数秒出す', () => {
   assert.ok(s.UNDO_MS >= 3000 && s.UNDO_MS <= 6000);
 });
+
+test('傾きは決まる距離で 4 度まで', () => {
+  assert.equal(s.swipeNeed(375), 96);
+  assert.equal(s.swipeTilt(0, 375), 0);
+  assert.equal(s.swipeTilt(48, 375), 2);
+  assert.equal(s.swipeTilt(500, 375), 4);
+  assert.equal(s.swipeTilt(-500, 375), -4);
+});

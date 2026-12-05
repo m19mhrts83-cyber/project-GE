@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { propTopicId } from "@/lib/proposals";
 import { jstDay, loadStore } from "@/lib/storage";
+import type { TodayBead } from "@/lib/homeToday";
 
 /** ハブのバッジのキー。/api/hub の項目と同じ */
 export type HubKey =
@@ -19,7 +20,11 @@ export type HubKey =
   | "slides"
   | "uiux";
 
-type Counts = Partial<Record<HubKey, number | null>> & { deskCapped?: boolean };
+type Counts = Partial<Record<HubKey, number | null>> & {
+  deskCapped?: boolean;
+  todayBeads?: TodayBead[] | null;
+  decideMedianMs?: number | null;
+};
 type State = { ready: boolean; c: Counts };
 
 const Ctx = createContext<State>({ ready: false, c: {} });
@@ -57,6 +62,11 @@ export function HubCountsProvider({ children }: { children: ReactNode }) {
       .catch(() => setS({ ready: true, c: {} }));
   }, []);
   return <Ctx.Provider value={s}>{children}</Ctx.Provider>;
+}
+
+/** ハブの件数（読めた分だけ）。ホームの「今日の残り」でも使う */
+export function useHubCounts(): State {
+  return useContext(Ctx);
 }
 
 /** 項目の右端のバッジ。残りがあれば赤い数字、0件は✓、読めないときは出さない */

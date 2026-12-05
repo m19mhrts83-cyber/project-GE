@@ -26,3 +26,15 @@ export function isSwipeBlocked(t: { closest?: (sel: string) => unknown } | null 
   if (!t || typeof t.closest !== "function") return false;
   return Boolean(t.closest("button, a, input, textarea, select, summary, label, [contenteditable='true'], .desk-draft li, .no-swipe"));
 }
+
+/** この幅で決まるまでの距離（swipeDecision と同じ） */
+export function swipeNeed(width: number): number {
+  return Math.min(SWIPE_MIN_PX, Math.max(48, width * SWIPE_RATIO));
+}
+
+/** カードの傾き（度）。決まる距離で最大 4 度、それ以上は傾けない */
+export const SWIPE_TILT_DEG = 4;
+export function swipeTilt(dx: number, width: number): number {
+  const r = dx / swipeNeed(width);
+  return Math.max(-1, Math.min(1, r)) * SWIPE_TILT_DEG;
+}
