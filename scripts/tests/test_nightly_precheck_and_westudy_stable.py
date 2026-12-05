@@ -37,6 +37,7 @@ class Room300PrecheckTest(unittest.TestCase):
         self.runs.mkdir()
         self.state = self.td / "state.json"
         self.patches = [
+            mock.patch.object(pc, "open_fb_pr_numbers", return_value=[]),
             mock.patch.object(pc, "STALL", self.stall),
             mock.patch.object(pc, "RUNS_318", self.runs),
             mock.patch.object(pc, "ERR_LOGS", [self.td / "e.log"]),
@@ -54,6 +55,13 @@ class Room300PrecheckTest(unittest.TestCase):
         self.stall.write_text(json.dumps(_stall([_row("311"), _row("313")])))
         self.assertEqual(self.run_pc(), lib.SKIP)
         self.assertEqual(json.loads(self.state.read_text())["last_verdict"], "skip")
+
+    def test_fb_review_wakes_normal_night(self) -> None:
+        self.stall.write_text(json.dumps(_stall([])))
+        with mock.patch.object(pc, "open_fb_pr_numbers", return_value=[1]):
+            self.assertEqual(self.run_pc(), lib.RUN)
+        with mock.patch.object(pc, "open_fb_pr_numbers", side_effect=OSError):
+            self.assertEqual(self.run_pc(), lib.RUN)
 
     def test_missing_state_runs(self) -> None:
         self.assertEqual(self.run_pc(), lib.RUN)
