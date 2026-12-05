@@ -55,6 +55,12 @@ export default function MqPqBreakdown({
                   <td>
                     {r.month}
                     {r.beyondRecord || r.ownerNotes.length ? <sup>※</sup> : null}
+                    <div className="mq-pq-eq-phone">
+                      {fmtManUnit(r.p)} × {r.q}戸 ＝ {r.pq == null ? "—" : fmtMqMan(r.pq)}
+                      <span className="meta">
+                        {" "}前月 {fmtDelta(r.qDelta)}・空室 {r.vacant}/{r.total}・{pct(r.rate)}
+                      </span>
+                    </div>
                     {showEntityBreakdown ? (
                       <div className="meta" style={{ fontWeight: 400 }}>
                         法人 {fmtManUnit(r.byEntity.corporate.p)}×{r.byEntity.corporate.q}
