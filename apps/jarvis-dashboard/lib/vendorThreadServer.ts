@@ -10,7 +10,7 @@ import type { gmail_v1 } from "googleapis";
 import type { CommItem } from "@/lib/commHistory";
 import { gmailClientFromEnv } from "@/lib/gmail/clientFromEnv";
 import { createServiceClient } from "@/lib/supabase/admin";
-import { countMyReplies, htmlToText, toCommItems, type VendorMail } from "@/lib/vendorThread";
+import { countMyReplies, htmlToText, isSharedSender, toCommItems, type VendorMail } from "@/lib/vendorThread";
 
 const MAX_MESSAGES = 40;
 
@@ -19,6 +19,8 @@ export type VendorThreadResult = {
   myReplies: number;
   source: "gmail" | "triage";
   notice?: string;
+  /** 共用の配信アドレス: スレッドを作らない（notice だけ出す） */
+  shared?: boolean;
 };
 
 type Part = gmail_v1.Schema$MessagePart;
@@ -140,6 +142,15 @@ export async function loadVendorThread(vendorEmail: string | null | undefined): 
   const email = String(vendorEmail || "").trim().toLowerCase();
   if (!/^[^\s()"'<>]+@[^\s()"'<>]+$/.test(email)) {
     return { items: [], myReplies: 0, source: "triage", notice: "差出人アドレスが無い" };
+  }
+  if (isSharedSender(email)) {
+    return {
+      items: [],
+      myReplies: 0,
+      source: "triage",
+      shared: true,
+      notice: `${email} は複数の会社が使う自動配信のアドレスのため、業者ごとのやり取りは表示できません（他社のメールが混ざるため）`,
+    };
   }
   try {
     const r = await fromGmail(email);

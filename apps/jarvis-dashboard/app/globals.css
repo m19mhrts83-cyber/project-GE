@@ -120,6 +120,7 @@ main {
   margin: 0 auto;
   padding: 32px 22px 88px;
   width: 100%;
+  min-width: 0; /* 横に長いメール本文でページ全体がはみ出さないように */
 }
 
 h1 {

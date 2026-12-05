@@ -65,6 +65,9 @@ TEMPLATE_PATH = REPO / "config" / "kurashift_re_vendor_reply_template.yaml"
 DEFAULT_MIN_REPLIES = 3
 GMAIL_ID_RE = re.compile(r"<!--\s*gmail:([0-9a-zA-Z]+)\s*-->")
 META_RE = re.compile(r"<!--\s*(vendor_email|vendor_id):\s*([^\s>]+)\s*-->")
+# 複数の会社が同じアドレスで送る自動配信（アットホームの noreplyto@ など）。アドレスで集めると
+# 他社のメールが混ざるので対象外。apps/jarvis-dashboard/lib/vendorThread.ts の SHARED_SENDER_RE と同じ。
+SHARED_SENDER_RE = re.compile(r"^(no[-_.]?reply|do[-_.]?not[-_.]?reply)[^@]*@", re.I)
 
 
 # ---------------------------------------------------------------- 純粋関数（テスト対象）
@@ -332,7 +335,7 @@ def merge_targets(rows: Iterable[dict[str, Any]], folders: dict[str, Path]) -> d
     out: dict[str, VendorTarget] = {}
     for row in rows:
         email = str(row.get("from_email") or "").strip().lower()
-        if not email or "@" not in email:
+        if not email or "@" not in email or SHARED_SENDER_RE.search(email):
             continue
         pl = row.get("payload") or {}
         name = str(row.get("partner") or pl.get("vendor_name") or email.split("@")[1])
@@ -394,6 +397,9 @@ def run(
     targets = merge_targets(src_rows, folders)
     if only_email:
         only = only_email.strip().lower()
+        if SHARED_SENDER_RE.search(only):
+            print(f"# skip shared sender: {only}", file=sys.stderr)
+            return stats
         targets = {k: v for k, v in targets.items() if k == only} or {only: VendorTarget(email=only, name=only.split("@")[1])}
     svc, my_email = gmail_service()
     today = datetime.now(JST).strftime("%Y-%m-%d")

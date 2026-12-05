@@ -1,7 +1,7 @@
 // 業者開拓のやり取りスレッド（2026-12-04 松野さん依頼）。テストデータは架空。
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanMailBody, countMyReplies, foldedNote, toCommItems } from "../lib/vendorThread.ts";
+import { cleanMailBody, countMyReplies, foldedNote, isSharedSender, toCommItems } from "../lib/vendorThread.ts";
 
 const REPLY = `松野　様
 
@@ -62,4 +62,10 @@ test("CommItem（パートナーのやり取りと同じ形）に新しい順で
   assert.equal(items[0].channel, "gmail");
   assert.equal(items[0].direction, "outbound");
   assert.match(items[1].body_text, /（過去メールの引用 \d+ 行・署名 \d+ 行を省略）$/);
+});
+
+test("共用の自動配信アドレスはスレッドを作らない", () => {
+  assert.equal(isSharedSender("noreplyto@portal.example.invalid"), true);
+  assert.equal(isSharedSender("no-reply@example.invalid"), true);
+  assert.equal(isSharedSender("info@example.invalid"), false);
 });

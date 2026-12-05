@@ -34,6 +34,17 @@ const SIG_MAX_LINES = 15;
 const NEWSLETTER_RE =
   /(メルマガ|メールマガジン|配信停止|配信解除|配信を停止|バックナンバー|unsubscribe|毎号|今回の記事は|本メールでは[\s\S]{0,60}お届け)/i;
 
+/**
+ * 複数の会社が同じアドレスで送る自動配信（アットホームの noreplyto@ など）。
+ * アドレスで集めると他社のメールが混ざるので、業者ごとのスレッドは作らない。
+ * scripts/jarvis_vendor_thread_folder.py の SHARED_SENDER_RE と同じ。
+ */
+const SHARED_SENDER_RE = /^(no[-_.]?reply|do[-_.]?not[-_.]?reply)[^@]*@/i;
+
+export function isSharedSender(email: string): boolean {
+  return SHARED_SENDER_RE.test(email.trim());
+}
+
 export function isVendorNewsletter(subject: string, body: string): boolean {
   return NEWSLETTER_RE.test(`${subject || ""}\n${body || ""}`);
 }
