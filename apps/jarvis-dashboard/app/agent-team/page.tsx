@@ -6,8 +6,10 @@ import TimelinePanel from "@/components/agent-team/TimelinePanel";
 import TimeUsePanel from "@/components/agent-team/TimeUsePanel";
 import WeeklyActivityPanel from "@/components/agent-team/WeeklyActivityPanel";
 import scheduleData from "@/data/agentTeamSchedule.json";
+import syncState from "@/data/agentTeamSyncState.json";
 import faces from "@/data/slackCaptainFaces.json";
 import {
+  daysSince,
   getAgentTeam,
   getGenres,
   getGrok,
@@ -26,6 +28,11 @@ export default function AgentTeamPage() {
   const permissionsMeta = getPermissionsMeta();
   const opsMeta = getOpsMeta();
   const timeline = buildTimeline(scheduleData, team, faces);
+  // 古さは「中身が変わった日」と「週次で突き合わせた日」の新しい方から数える
+  const checkedAt = syncState.checked_at || "";
+  const freshDays = [daysSince(team.updated), daysSince(checkedAt)]
+    .filter((d): d is number => d !== null)
+    .reduce<number | null>((m, d) => (m === null ? d : Math.min(m, d)), null);
 
   return (
     <Shell active="/agent-team">
@@ -38,8 +45,11 @@ export default function AgentTeamPage() {
         genres={genres}
         genreNote={team.genre_note}
         teamLead={team.team_lead}
+        orcaBots={team.orca_bots}
         counts={team.counts}
         updated={team.updated}
+        checkedAt={checkedAt}
+        updatedDays={freshDays}
         flowforgeNote={team.flowforge_open_note}
         builderUrl={team.builder.url}
         builderTitle={team.builder.title}
