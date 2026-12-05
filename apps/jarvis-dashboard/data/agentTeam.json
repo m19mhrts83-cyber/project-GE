@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-28T16:53:35+09:00",
+  "updated": "2026-12-05T14:10:24+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -13,10 +13,11 @@
   },
   "counts": {
     "候補": 16,
-    "設計中": 11,
-    "運用確認": 11,
+    "設計中": 13,
+    "運用確認": 10,
     "運用": 0,
     "停止": 0,
+    "停止（318へ統合 2026-12-05）": 1,
     "停止（凍結・600室へ移管 2026-11-28）": 1,
     "停止（000 月1の Grok×Orca 比べへ統合 2026-11-28）": 5,
     "廃止（611へ統合）": 1
@@ -51,6 +52,7 @@
         "114",
         "115",
         "116",
+        "117",
         "211",
         "511",
         "512",
@@ -76,10 +78,10 @@
         "s13"
       ],
       "counts": {
-        "ai": 13,
+        "ai": 14,
         "grok": 14,
         "paired": 8,
-        "ai_only": 5,
+        "ai_only": 6,
         "grok_only": 2
       }
     },
@@ -256,6 +258,7 @@
         "316",
         "317",
         "318",
+        "319",
         "411",
         "412",
         "413",
@@ -267,10 +270,10 @@
         "weather"
       ],
       "counts": {
-        "ai": 13,
+        "ai": 14,
         "grok": 2,
         "paired": 5,
-        "ai_only": 8,
+        "ai_only": 9,
         "grok_only": 2
       }
     }
@@ -467,7 +470,7 @@
           {
             "id": "schedule",
             "on": true,
-            "detail": "11:50 JST（GitHub Actions） / 20:30 以降に Mac を開いたとき（未実施なら）",
+            "detail": "11:50 JST（GitHub Actions） / 20:30 以降に Mac を開いたとき（未実施なら） / `com.matsunoma.jarvis.imessage-poll` が **20分おき**に `imessage_to_yoritoori.py` を実行（処理済み ROWID で二重なし）。ログ `~/Library/Logs/jarvis_imessage/`。**フルディスクアクセス要**（実行する python の実体に付与。読めない・連続2回失敗は #ops に1回だけ、復旧で1行）。",
             "raw": "**時間（本線・昼）**: 11:50 JST（GitHub Actions）"
           },
           {
@@ -1556,6 +1559,180 @@
       }
     },
     {
+      "id": "117",
+      "name": "物件調査代行係",
+      "path": "100_連絡・物件動向把握室/117_物件調査代行係",
+      "department_id": "100",
+      "department_name": "連絡・物件動向把握室",
+      "genre_id": "property",
+      "genre_name": "物件",
+      "status": "設計中",
+      "status_icon": "🔵",
+      "report": "report",
+      "trigger": "時間＋イベント＋人",
+      "schedule": "毎日11:30の停止点検（案・未実装）／ホークの止まり予告／手動",
+      "tool_assigned": "",
+      "tool_fit": "",
+      "tool_notes": "S1（Grok物件調査）が枠切れで止まった日だけ Orca が代行して114の手前へ渡すBCP係。送信しない。動かす仕組みは未実装",
+      "note": "設計中（2026-12-05）。flow.md が正。未決5点あり",
+      "summary": "Grok の物件調査（S1）が枠切れで止まった日だけ、Orca が代わりに調べて 114 の手前へ渡す（BCP）",
+      "flow_summary": "S1 が枠切れで止まった日だけ、調査待ち5件を公開情報で調べて deals に入れ、114 の振分へ渡す（送信はしない）。",
+      "builder_tag": "",
+      "mixup_kind": "",
+      "grok_counterpart": "",
+      "flowforge_id": "flow_ImDyYxGnAiO8PZyhWPlHJwoY",
+      "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_ImDyYxGnAiO8PZyhWPlHJwoY",
+      "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/aBOZuCfPWyNipGsD",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_ImDyYxGnAiO8PZyhWPlHJwoY",
+      "permissions": {
+        "can_do": "S1停止日の代行調査（公開情報を読むだけ・deals取込は予定・送信しない・未実装）",
+        "methods": [
+          {
+            "name": "チャット・検索",
+            "level": "○（予定）",
+            "detail": "公開情報を読むだけ"
+          },
+          {
+            "name": "CLI",
+            "level": "○（予定）",
+            "detail": "点検・取込・振分"
+          },
+          {
+            "name": "launchd／定時",
+            "level": "×（今回は作らない）",
+            "detail": ""
+          },
+          {
+            "name": "ログインが要るブラウザ操作",
+            "level": "×",
+            "detail": ""
+          },
+          {
+            "name": "送信",
+            "level": "×",
+            "detail": ""
+          }
+        ],
+        "methods_filled": true,
+        "env_keys": [],
+        "site_logins": [],
+        "site_logins_summary": "なし",
+        "has_site_logins": false,
+        "human_gate": "工程10（Yes/No）。秘密は MD に書かない。公開リポに物件名・取引先名・金額を書かない。",
+        "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
+        "source": "claude+permissions_yaml"
+      },
+      "ops": {
+        "trigger_kinds": [
+          {
+            "id": "human",
+            "on": false,
+            "detail": "大佐・松野さん",
+            "raw": "人が頼む: 大佐・松野さん"
+          },
+          {
+            "id": "schedule",
+            "on": false,
+            "detail": "毎日11:30 の停止点検",
+            "raw": "時間: 毎日11:30 の停止点検"
+          },
+          {
+            "id": "schedule",
+            "on": true,
+            "detail": "毎日11:30の停止点検（案・未実装）／ホークの止まり予告／手動",
+            "raw": "",
+            "from_registry": true
+          },
+          {
+            "id": "event",
+            "on": false,
+            "detail": "ホークの止まり予告",
+            "raw": "何かが届いたら: ホークの止まり予告"
+          },
+          {
+            "id": "event",
+            "on": true,
+            "detail": "毎日11:30の停止点検（案・未実装）／ホークの止まり予告／手動",
+            "raw": "",
+            "from_registry": true
+          },
+          {
+            "id": "watch",
+            "on": false,
+            "detail": "",
+            "raw": ""
+          }
+        ],
+        "trigger_kinds_on": [
+          "schedule",
+          "event"
+        ],
+        "trigger_kinds_label": "時間 · イベント",
+        "triggers_filled": true,
+        "when": "毎日11:30の停止点検（案・未実装）／ホークの止まり予告／手動",
+        "registry_trigger": "時間＋イベント＋人",
+        "registry_schedule": "毎日11:30の停止点検（案・未実装）／ホークの止まり予告／手動",
+        "primary_report": "report",
+        "report_channels": [
+          "report"
+        ],
+        "reports": [
+          {
+            "kind": "完了・部分成功・失敗・不明",
+            "destination": "Slack `#report`",
+            "channels": [
+              "report"
+            ]
+          },
+          {
+            "kind": "担当の宣言・区別できない時",
+            "destination": "Slack `#ai-hub`",
+            "channels": []
+          }
+        ],
+        "procedures": [
+          {
+            "title": "FlowForge（作業フロー）",
+            "path": "",
+            "url": "https://flowforge-259747770348.asia-northeast1.run.app/share/aBOZuCfPWyNipGsD",
+            "kind": "flowforge"
+          },
+          {
+            "title": "CLAUDE.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/CLAUDE.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/CLAUDE.md",
+            "kind": "doc"
+          },
+          {
+            "title": "TASK.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/TASK.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/TASK.md",
+            "kind": "doc"
+          },
+          {
+            "title": "flow.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/flow.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/flow.md",
+            "kind": "doc"
+          },
+          {
+            "title": "README.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/README.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/README.md",
+            "kind": "doc"
+          },
+          {
+            "title": "AGENTS.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/AGENTS.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/AGENTS.md",
+            "kind": "doc"
+          }
+        ],
+        "procedure_count": 6,
+        "source": "claude+registry+ops_yaml"
+      }
+    },
+    {
       "id": "211",
       "name": "返信案内下書き係",
       "path": "200_返信・案内文面制作室/211_返信案内下書き係",
@@ -2129,15 +2306,15 @@
       "department_name": "品質・タスク運用管理室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "運用確認",
-      "status_icon": "🟡",
+      "status": "停止（318へ統合 2026-12-05）",
+      "status_icon": "⚪",
       "report": "report",
       "trigger": "時間＋イベント",
-      "schedule": "金曜20:00（週の整理・＋完了相当の即時）",
+      "schedule": "なし（318 の毎朝10:30に統合。週の整理は金曜の朝・閉じ漏れ検知は毎朝）",
       "tool_assigned": "jarvis",
       "tool_fit": "B",
       "tool_notes": "L0確認のみclose／L1ダイジェスト把握／L2閉じてN。FlowForge実装同型済",
-      "note": "2026-10-21 運用確認。2026-11-24 に毎晩20:00の片付けをやめ、金曜20:00の週の整理に一本化（根拠の強い件は先に閉じて7日戻せる。ほかは本人が選ぶ）",
+      "note": "【318へ統合】2026-12-05 松野さん決定で定時2本（金曜20:00 週の整理・毎日19:30 閉じ漏れ検知）を318の毎朝10:30の runner に移し、313の launchd は外した。フォルダ・スクリプト・手動の --undo は残す。以前は 2026-10-21 運用確認。2026-11-24 に毎晩20:00の片付けをやめ、金曜20:00の週の整理に一本化（根拠の強い件は先に閉じて7日戻せる。ほかは本人が選ぶ）",
       "summary": "確認のみ close／要判断はオーナー残し。**処置・完了は Todoist コメント必須**",
       "flow_summary": "完了相当をスキャン → 塩梅（L0確認のみ静かに／L1ダイジェスト見るだけ／L2個別了承）→ Slack → **了承または確認のみ例外で Todoist close**。新規起票は312。",
       "builder_tag": "",
@@ -2220,9 +2397,9 @@
         ],
         "trigger_kinds_label": "人依頼 · 時間 · イベント · 見回り",
         "triggers_filled": true,
-        "when": "金曜20:00（週の整理・＋完了相当の即時）",
+        "when": "なし（318 の毎朝10:30に統合。週の整理は金曜の朝・閉じ漏れ検知は毎朝）",
         "registry_trigger": "時間＋イベント",
-        "registry_schedule": "金曜20:00（週の整理・＋完了相当の即時）",
+        "registry_schedule": "なし（318 の毎朝10:30に統合。週の整理は金曜の朝・閉じ漏れ検知は毎朝）",
         "primary_report": "report",
         "report_channels": [
           "report",
@@ -3106,8 +3283,8 @@
       "tool_assigned": "",
       "tool_fit": "",
       "tool_notes": "",
-      "note": "2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は未登録",
-      "summary": "2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は未登録",
+      "note": "2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）",
+      "summary": "2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）",
       "flow_summary": "",
       "builder_tag": "",
       "mixup_kind": "",
@@ -3117,7 +3294,7 @@
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/DJc5DtKvcq5ZgjiV",
       "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_HMy15MUxWiSpw5QgAPYa_8e4",
       "permissions": {
-        "can_do": "2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は未登録",
+        "can_do": "2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）",
         "methods": [
           {
             "name": "外部連携（API）",
@@ -3226,6 +3403,154 @@
           }
         ],
         "procedure_count": 6,
+        "source": "claude+registry+ops_yaml"
+      }
+    },
+    {
+      "id": "319",
+      "name": "アプリ安全点検係（仮）",
+      "path": "300_品質・タスク運用管理室/319_アプリ安全点検係",
+      "department_id": "300",
+      "department_name": "品質・タスク運用管理室",
+      "genre_id": "jarvis_cross",
+      "genre_name": "Jarvis横断",
+      "status": "設計中",
+      "status_icon": "🔵",
+      "report": "",
+      "trigger": "時間＋手動（案・確定は松野さんが流れ図を見て）",
+      "schedule": "",
+      "tool_assigned": "claude_code",
+      "tool_fit": "",
+      "tool_notes": "深い安全点検。道具は webapp-security-review。点検と提案だけ（直しは別アイテム・別PR）。1本目は KURASHIFT の内部点検。定時実行は未登録",
+      "note": "2026-11-28 新設（アイテム150・松野さん了承）。CLAUDE.md 下書きと流れ図まで。FlowForge 未登録・flow_confirmed_at なし（流れ図は松野さんの確認待ち）。実点検・定時実行はしていない",
+      "summary": "2026-11-28 新設（アイテム150・松野さん了承）。CLAUDE.md 下書きと流れ図まで。FlowForge 未登録・flow_confirmed_at なし（流れ図は松野さんの確認待ち）。実点検・定時実行はしていない",
+      "flow_summary": "",
+      "builder_tag": "",
+      "mixup_kind": "",
+      "grok_counterpart": "",
+      "flowforge_id": "",
+      "flowforge_url": "",
+      "flowforge_share_url": "",
+      "flowforge_edit_url": "",
+      "permissions": {
+        "can_do": "2026-11-28 新設（アイテム150・松野さん了承）。CLAUDE.md 下書きと流れ図まで。FlowForge 未登録・flow_confirmed_at なし（流れ図は松野さんの確認待ち）。実点検・定時実行はしていない",
+        "methods": [
+          {
+            "name": "手元のコード・設定ファイルの読み取り",
+            "level": "○",
+            "detail": "読むだけ。秘密が入りそうなファイルは全文を出さず項目名だけ"
+          },
+          {
+            "name": "読み取りだけのコマンド",
+            "level": "○",
+            "detail": "依存の取得・ビルド・アプリの実行はしない"
+          },
+          {
+            "name": "Vercel・Supabase の読み取り専用の入り口",
+            "level": "△",
+            "detail": "**000 大佐が用意**（未確認＝まだ見ていない）。使う前に付与された権限を読んで「読み取りだけ」を確かめる。書ける権限なら使わず止めて大佐へ"
+          },
+          {
+            "name": "書き込み・設定変更・データ変更",
+            "level": "×",
+            "detail": "持たない・使わない"
+          },
+          {
+            "name": "アプリの公開 URL を訪問者として見る・ツールのインストール",
+            "level": "△",
+            "detail": "先に松野さんの了承"
+          },
+          {
+            "name": "大量リクエスト・ログイン突破・他人のデータ取得・攻撃的な走査",
+            "level": "×",
+            "detail": "しない"
+          },
+          {
+            "name": "外部へ送る・Slack 自発投稿",
+            "level": "×",
+            "detail": "報告の型（§5）の1行だけ。指摘の中身は送らない"
+          }
+        ],
+        "methods_filled": true,
+        "env_keys": [],
+        "site_logins": [],
+        "site_logins_summary": "なし",
+        "has_site_logins": false,
+        "human_gate": "お金・外に出す・消す",
+        "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
+        "source": "claude+permissions_yaml"
+      },
+      "ops": {
+        "trigger_kinds": [
+          {
+            "id": "human",
+            "on": true,
+            "detail": "人が頼む（手動・アイテムで依頼）",
+            "raw": "人が頼む（手動・アイテムで依頼）"
+          },
+          {
+            "id": "schedule",
+            "on": false,
+            "detail": "月1／大きな変更の前／四半期（案・定時実行は未登録。登録するなら GHA か launchd。Claude の定期タスクに本番を固定しない）",
+            "raw": "月1／大きな変更の前／四半期（**案**・定時実行は未登録。登録するなら GHA か launchd。Claude の定期タスクに本番を固定しない）"
+          },
+          {
+            "id": "event",
+            "on": false,
+            "detail": "",
+            "raw": ""
+          },
+          {
+            "id": "watch",
+            "on": false,
+            "detail": "",
+            "raw": ""
+          }
+        ],
+        "trigger_kinds_on": [
+          "human"
+        ],
+        "trigger_kinds_label": "人依頼",
+        "triggers_filled": true,
+        "when": "人が頼む（手動・アイテムで依頼）",
+        "registry_trigger": "時間＋手動（案・確定は松野さんが流れ図を見て）",
+        "registry_schedule": "",
+        "primary_report": "",
+        "report_channels": [],
+        "reports": [],
+        "procedures": [
+          {
+            "title": "CLAUDE.md",
+            "path": "docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/CLAUDE.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/CLAUDE.md",
+            "kind": "doc"
+          },
+          {
+            "title": "TASK.md",
+            "path": "docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/TASK.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/TASK.md",
+            "kind": "doc"
+          },
+          {
+            "title": "flow.md",
+            "path": "docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/flow.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/flow.md",
+            "kind": "doc"
+          },
+          {
+            "title": "PROGRESS.md",
+            "path": "docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/PROGRESS.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/PROGRESS.md",
+            "kind": "doc"
+          },
+          {
+            "title": "AGENTS.md",
+            "path": "docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/AGENTS.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/300_品質・タスク運用管理室/319_アプリ安全点検係/AGENTS.md",
+            "kind": "doc"
+          }
+        ],
+        "procedure_count": 5,
         "source": "claude+registry+ops_yaml"
       }
     },
@@ -5221,7 +5546,7 @@
           {
             "id": "schedule",
             "on": true,
-            "detail": "00**（`kurashift-vendor-outreach-stall.yml`・見守り／`--skip-refill`）／Mac **朝** soft-fail・**夕方** `--evening`（補給保険）",
+            "detail": "00**（`kurashift-vendor-outreach-stall.yml`・見守り／`--skip-refill`）／Mac **朝** soft-fail・**夕方** `--evening`（補給保険） / [`印の記録_書き方_Supabase_20261202.md`](./印の記録_書き方_Supabase_20261202.md)",
             "raw": "時間 — **GHA 平日16:00**（`kurashift-vendor-outreach-stall.yml`・見守り／`--skip-refill`）／Mac **朝** soft-fail・**夕方** `--evening`（補給保険）"
           },
           {
@@ -5722,7 +6047,7 @@
           {
             "name": "画面操作（OTP）",
             "level": "△",
-            "detail": "Messages DB／メール OTP。値はチャットに出さない"
+            "detail": "ログイン OTP は全ボット可。Messages DB／メール OTP。値はチャットに出さない"
           }
         ],
         "methods_filled": true,
@@ -5743,7 +6068,7 @@
         ],
         "site_logins_summary": "Zaim Web（Playwright・Mac専有）",
         "has_site_logins": true,
-        "human_gate": "`/zaim` の「確認した」「おかしい」、曖昧費目のピッカー、OTP が取れない口座の手動更新。",
+        "human_gate": "`/zaim` の「確認した」「おかしい」、曖昧費目のピッカー、ログイン OTP が取れない口座の手動更新。",
         "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
         "source": "claude+permissions_yaml"
       },
@@ -6560,7 +6885,7 @@
           },
           {
             "name": "**確認**",
-            "level": "ギャップ表の了承 → 最終画面 → OTP／実行は人。了承前 `--go` 禁止",
+            "level": "ギャップ表の了承 → 最終画面 → 送金の確認コード／実行は人。了承前 `--go` 禁止",
             "detail": ""
           },
           {
@@ -6583,7 +6908,7 @@
         "site_logins": [],
         "site_logins_summary": "なし",
         "has_site_logins": false,
-        "human_gate": "プラン了承・最終画面・OTP／アプリ承認・実行ボタン。",
+        "human_gate": "プラン了承・最終画面・送金の確認コード／アプリ承認・実行ボタン。",
         "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
         "source": "claude+permissions_yaml"
       },
@@ -11922,6 +12247,18 @@
       },
       {
         "side": "ai_only",
+        "agent_id": "117",
+        "agent_name": "物件調査代行係",
+        "builder_tag": "",
+        "mixup_kind": "ai_only",
+        "grok_counterpart": "",
+        "grok_ids": [],
+        "grok_labels": [],
+        "grok_department": "",
+        "role_split": "設計中（2026-12-05）。flow.md が正。未決5点あり"
+      },
+      {
+        "side": "ai_only",
         "agent_id": "211",
         "agent_name": "返信案内下書き係",
         "builder_tag": "",
@@ -11966,7 +12303,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "2026-10-21 運用確認。2026-11-24 に毎晩20:00の片付けをやめ、金曜20:00の週の整理に一本化（根拠の強い件は先に閉じて7日戻せる。ほかは本人が選ぶ）"
+        "role_split": "【318へ統合】2026-12-05 松野さん決定で定時2本（金曜20:00 週の整理・毎日19:30 閉じ漏れ検知）を318の毎朝10:30の runner に移し、313の launchd は外した。フォルダ・スクリプト・手動の --undo は残す。以前は 2026-10-21 運用確認。2026-11-24 に毎晩20:00の片付けをやめ、金曜20:00の週の整理に一本化（根拠の強い件は先に閉じて7日戻せる。ほかは本人が選ぶ）"
       },
       {
         "side": "ai_only",
@@ -12026,7 +12363,19 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は未登録"
+        "role_split": "2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）"
+      },
+      {
+        "side": "ai_only",
+        "agent_id": "319",
+        "agent_name": "アプリ安全点検係（仮）",
+        "builder_tag": "",
+        "mixup_kind": "ai_only",
+        "grok_counterpart": "",
+        "grok_ids": [],
+        "grok_labels": [],
+        "grok_department": "",
+        "role_split": "2026-11-28 新設（アイテム150・松野さん了承）。CLAUDE.md 下書きと流れ図まで。FlowForge 未登録・flow_confirmed_at なし（流れ図は松野さんの確認待ち）。実点検・定時実行はしていない"
       },
       {
         "side": "paired",
@@ -12815,9 +13164,9 @@
     ],
     "mapping_counts": {
       "paired": 18,
-      "ai_only": 27,
+      "ai_only": 29,
       "grok_only": 23,
-      "all": 68
+      "all": 70
     },
     "note": "対応表は全件。対応あり／AI社員のみ／Grokのみ（AI社員対応なし）を含む。〔Grok:◯◯〕は置き換えではなく並べて比較する相手。"
   },
@@ -13609,7 +13958,7 @@
             {
               "id": "313",
               "name": "Todoistタスク処置係",
-              "status": "運用確認"
+              "status": "停止（318へ統合 2026-12-05）"
             },
             {
               "id": "314",

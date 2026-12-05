@@ -56,6 +56,9 @@ agents:
   "116":
     can_do: "メール要対応を Slack #consult に投稿・健全性監視（送信／見送り／Todoistは人のボタン）"
     site_logins: []
+  "117":
+    can_do: "S1停止日の代行調査（公開情報を読むだけ・deals取込は予定・送信しない・未実装）"
+    site_logins: []
   "211":
     can_do: "返信・案内文面の下書き提案（07:30 GHA・送信は人）"
     site_logins: []
