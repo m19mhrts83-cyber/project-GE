@@ -194,5 +194,14 @@ class ThreadFolderTest(unittest.TestCase):
                 os.environ["JARVIS_VENDOR_THREAD_MIN_REPLIES"] = old
 
 
+class SharedSenderTest(unittest.TestCase):
+    def test_shared_sender_is_not_a_target(self) -> None:
+        rows = [
+            {"id": "a", "from_email": "noreplyto@portal.example.invalid", "partner": "みどり不動産"},
+            {"id": "b", "from_email": "info@example.invalid", "partner": "あおば不動産"},
+        ]
+        self.assertEqual(list(vtf.merge_targets(rows, {})), ["info@example.invalid"])
+
+
 if __name__ == "__main__":
     unittest.main()

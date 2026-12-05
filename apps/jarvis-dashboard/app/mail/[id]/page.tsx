@@ -232,17 +232,19 @@ export default async function MailDetailPage({
         {vendorThread ? (
           <section style={{ marginTop: 20 }} aria-label="この業者とのやり取り">
             <h2 style={{ fontSize: "1rem" }}>この業者とのやり取り（スレッド）</h2>
-            <p className="sub">
-              直近 {vendorThread.items.length} 件（新しい順・メルマガと過去メールの引用は省略）。松野さんの返信{" "}
-              {vendorThread.myReplies} 回
-              {typeof vendorThreadMeta?.folder === "string" && vendorThreadMeta.folder
-                ? `。全文の正本は OneDrive の 26_パートナー社への相談/${vendorThreadMeta.folder}/5.やり取り.md です。`
-                : typeof vendorThreadMeta?.threshold === "number"
-                  ? `（${vendorThreadMeta.threshold} 回で OneDrive にやり取りフォルダを作ります）。`
-                  : "。"}
-            </p>
+            {vendorThread.shared ? null : (
+              <p className="sub">
+                直近 {vendorThread.items.length} 件（新しい順・メルマガと過去メールの引用は省略）。松野さんの返信{" "}
+                {vendorThread.myReplies} 回
+                {typeof vendorThreadMeta?.folder === "string" && vendorThreadMeta.folder
+                  ? `。全文の正本は OneDrive の 26_パートナー社への相談/${vendorThreadMeta.folder}/5.やり取り.md です。`
+                  : typeof vendorThreadMeta?.threshold === "number"
+                    ? `（${vendorThreadMeta.threshold} 回で OneDrive にやり取りフォルダを作ります）。`
+                    : "。"}
+              </p>
+            )}
             {vendorThread.notice ? <p className="meta">{vendorThread.notice}</p> : null}
-            {vendorThread.items.length === 0 ? (
+            {vendorThread.shared ? null : vendorThread.items.length === 0 ? (
               <p className="empty">やり取りはまだありません。</p>
             ) : (
               <CommTimeline items={vendorThread.items} />
