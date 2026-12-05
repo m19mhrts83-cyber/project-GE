@@ -1,10 +1,9 @@
 {
-  "updated": "2026-12-06T06:34:59+09:00",
+  "updated": "2026-12-06T07:02:33+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
-  "flowforge_login_hint": "m19m",
-  "flowforge_login_email": "m19m.hrts83@gmail.com",
+  "flowforge_login_hint": "",
   "flowforge_open_note": "工程の正本は社員フォルダの flow.json（会話で直す・作るのは Orca の Claude Code）。FlowForge は読むだけの保管（閲覧リンクで見る。新しい編集はしない・2026-12-06）。",
   "builder": {
     "title": "物件と連絡の見守り隊",
@@ -544,7 +543,7 @@
       "flowforge_id": "flow_AZNxdNkT5-DNZyL5pK4AMrbj",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_AZNxdNkT5-DNZyL5pK4AMrbj",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/Ss4t4l_MR9p80CVH",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_AZNxdNkT5-DNZyL5pK4AMrbj",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_AZNxdNkT5-DNZyL5pK4AMrbj",
       "permissions": {
         "can_do": "パートナー連絡の差分取込・要約・#report 材料（送信は人）",
         "methods": [
@@ -575,7 +574,7 @@
           {
             "service": "Gmail（admin 取込）",
             "access": "API token",
-            "note": "token_livingsupport 経由。値はチャット禁止"
+            "note": "業務アカウントのトークン経由。値はチャット禁止"
           },
           {
             "service": "Chatwork",
@@ -762,7 +761,7 @@
       "flowforge_id": "flow_OOxjAupKzLROOX30fZVV6Mzo",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_OOxjAupKzLROOX30fZVV6Mzo",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/LPTt0kOkzNIsshqx",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_OOxjAupKzLROOX30fZVV6Mzo",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_OOxjAupKzLROOX30fZVV6Mzo",
       "permissions": {
         "can_do": "LINE 同期・健全性の見回り（候補）",
         "methods": [
@@ -960,7 +959,7 @@
       "flowforge_id": "flow_RM18Xwo_pNXzMLpYwB9mU-pM",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_RM18Xwo_pNXzMLpYwB9mU-pM",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/ldfexQlYPR_rboUN",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_RM18Xwo_pNXzMLpYwB9mU-pM",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_RM18Xwo_pNXzMLpYwB9mU-pM",
       "permissions": {
         "can_do": "KURASHIFT 買い進め進捗の見回り（Grok部長と弱対応）",
         "methods": [
@@ -1145,7 +1144,7 @@
       "flowforge_id": "flow_O1OMOoN2vkVf9SKLD9T_mvBy",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_O1OMOoN2vkVf9SKLD9T_mvBy",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/QIh18CyrhBFyM8Q4",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_O1OMOoN2vkVf9SKLD9T_mvBy",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_O1OMOoN2vkVf9SKLD9T_mvBy",
       "permissions": {
         "can_do": "物件一次判定ゲート A/B/C 振分 → Slack（送信は 511）",
         "methods": [
@@ -1330,7 +1329,7 @@
       "flowforge_id": "flow_8Oz3uZqP3nmvAm9-3S4MjiaR",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_8Oz3uZqP3nmvAm9-3S4MjiaR",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/VD6WQKft9SS4uRN6",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_8Oz3uZqP3nmvAm9-3S4MjiaR",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_8Oz3uZqP3nmvAm9-3S4MjiaR",
       "permissions": {
         "can_do": "修繕進捗の要約（パートナー確認ついで・候補）",
         "methods": [
@@ -1724,7 +1723,7 @@
       "flowforge_id": "flow_ImDyYxGnAiO8PZyhWPlHJwoY",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_ImDyYxGnAiO8PZyhWPlHJwoY",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/aBOZuCfPWyNipGsD",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_ImDyYxGnAiO8PZyhWPlHJwoY",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_ImDyYxGnAiO8PZyhWPlHJwoY",
       "permissions": {
         "can_do": "S1停止日の代行調査（公開情報を読むだけ・deals取込は予定・送信しない・未実装）",
         "methods": [
@@ -1899,7 +1898,7 @@
       "flowforge_id": "flow_gvDWblu8H38otZzGm66S4Znv",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_gvDWblu8H38otZzGm66S4Znv",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/NoPD9-z7LzE1j9i4",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_gvDWblu8H38otZzGm66S4Znv",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_gvDWblu8H38otZzGm66S4Znv",
       "permissions": {
         "can_do": "返信・案内文面の下書き提案（07:30 GHA・送信は人）",
         "methods": [],
@@ -2051,7 +2050,7 @@
       "flowforge_id": "flow_jTD-Wasy2tAaUlkDk_1EFdTk",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_jTD-Wasy2tAaUlkDk_1EFdTk",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/tzFi37vNihjDMlGW",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_jTD-Wasy2tAaUlkDk_1EFdTk",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_jTD-Wasy2tAaUlkDk_1EFdTk",
       "permissions": {
         "can_do": "送信前の文面・添付チェック（送信クリックは人）",
         "methods": [
@@ -2257,7 +2256,7 @@
       "flowforge_id": "flow_k3luzQfsGTzYu7-2q5fibdXd",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_k3luzQfsGTzYu7-2q5fibdXd",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/vg-hTz_zTJwBGVMK",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_k3luzQfsGTzYu7-2q5fibdXd",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_k3luzQfsGTzYu7-2q5fibdXd",
       "permissions": {
         "can_do": "Todoist起票の本線（L0整理／L1ダイジェスト見るだけ／L2了承後create。closeはしない）",
         "methods": [
@@ -2468,7 +2467,7 @@
       "flowforge_id": "flow_HyQRXkqw8SMz_Jg1ipPsQVcp",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HyQRXkqw8SMz_Jg1ipPsQVcp",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/-Tm7DJiCfI9HjIbx",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_HyQRXkqw8SMz_Jg1ipPsQVcp",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_HyQRXkqw8SMz_Jg1ipPsQVcp",
       "permissions": {
         "can_do": "Todoist完了の本線（L0確認のみclose／L1残件ダイジェスト／L2閉じてN。新規createはしない）",
         "methods": [
@@ -2687,7 +2686,7 @@
       "flowforge_id": "flow_33PanU2Pe9a6Wm2upTvxTQ_4",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_33PanU2Pe9a6Wm2upTvxTQ_4",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/89dFkV_d9-MVrkTy",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_33PanU2Pe9a6Wm2upTvxTQ_4",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_33PanU2Pe9a6Wm2upTvxTQ_4",
       "permissions": {
         "can_do": "週次レビュー（今週の仕組みを点検）・修正PR作成（マージ・Slack投稿・対外は人）",
         "methods": [
@@ -2865,7 +2864,7 @@
       "flowforge_id": "flow_S5g_i7CCiE0P6RKIp2_MkMTA",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_S5g_i7CCiE0P6RKIp2_MkMTA",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/2bg4-Vc8WOFzjEGe",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_S5g_i7CCiE0P6RKIp2_MkMTA",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_S5g_i7CCiE0P6RKIp2_MkMTA",
       "extra_flows": [
         {
           "id": "315-B",
@@ -3057,7 +3056,7 @@
       "flowforge_id": "flow_TA9fHAyKHFlfTFb8fvpDG6Nh",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_TA9fHAyKHFlfTFb8fvpDG6Nh",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/_L8OhLPjy8ephOGz",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_TA9fHAyKHFlfTFb8fvpDG6Nh",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_TA9fHAyKHFlfTFb8fvpDG6Nh",
       "permissions": {
         "can_do": "データ分析・集計メモ（候補）",
         "methods": [
@@ -3247,7 +3246,7 @@
       "flowforge_id": "flow_xSUdJZJb541Dn4FPzRlJ_m22",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_xSUdJZJb541Dn4FPzRlJ_m22",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/i4ebHaVsHvIVAfwi",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_xSUdJZJb541Dn4FPzRlJ_m22",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_xSUdJZJb541Dn4FPzRlJ_m22",
       "permissions": {
         "can_do": "Slack FB／Todoistコメントの常駐拾い・Ack・許可リスト内AI処置（対外・金は人）。冗長はGHA L1／Cloud L2",
         "methods": [
@@ -3442,7 +3441,7 @@
       "flowforge_id": "flow_HMy15MUxWiSpw5QgAPYa_8e4",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HMy15MUxWiSpw5QgAPYa_8e4",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/DJc5DtKvcq5ZgjiV",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_HMy15MUxWiSpw5QgAPYa_8e4",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_HMy15MUxWiSpw5QgAPYa_8e4",
       "permissions": {
         "can_do": "2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）",
         "methods": [
@@ -3731,7 +3730,7 @@
       "flowforge_id": "flow_0CETz0AjmFUkUarpofjGHAp0",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_0CETz0AjmFUkUarpofjGHAp0",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/AxPinebyYlSm-EaH",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_0CETz0AjmFUkUarpofjGHAp0",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_0CETz0AjmFUkUarpofjGHAp0",
       "permissions": {
         "can_do": "Grok inbox／チャンネル材料の取込・要約入口",
         "methods": [
@@ -3927,7 +3926,7 @@
       "flowforge_id": "flow_-9F4-5weQBcdsima3vddp_BQ",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_-9F4-5weQBcdsima3vddp_BQ",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/JyMgvujv9f1NW1wx",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_-9F4-5weQBcdsima3vddp_BQ",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_-9F4-5weQBcdsima3vddp_BQ",
       "permissions": {
         "can_do": "AI社員成果と Grok 材料の両系統比較",
         "methods": [
@@ -4131,7 +4130,7 @@
       "flowforge_id": "flow_ke1371iDffRaTdOwDs6WJAtC",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_ke1371iDffRaTdOwDs6WJAtC",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/NCCCuCP0Xu4j6JwN",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_ke1371iDffRaTdOwDs6WJAtC",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_ke1371iDffRaTdOwDs6WJAtC",
       "permissions": {
         "can_do": "取捨判断ドラフト（採用最終は人）",
         "methods": [
@@ -4327,7 +4326,7 @@
       "flowforge_id": "flow_y_dlQIKJ1HHXApQeHD8pBaov",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_y_dlQIKJ1HHXApQeHD8pBaov",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/1JDfXix5qWm3XVux",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_y_dlQIKJ1HHXApQeHD8pBaov",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_y_dlQIKJ1HHXApQeHD8pBaov",
       "permissions": {
         "can_do": "採用結果の Grok outbox 返送準備",
         "methods": [
@@ -4524,7 +4523,7 @@
       "flowforge_id": "flow_bfH_iUwm7JmE7XLpfzGIRXL0",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_bfH_iUwm7JmE7XLpfzGIRXL0",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/593ki59o01-pDzeV",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_bfH_iUwm7JmE7XLpfzGIRXL0",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_bfH_iUwm7JmE7XLpfzGIRXL0",
       "permissions": {
         "can_do": "Todoist／inbox の二重起票・競合監視",
         "methods": [
@@ -4721,7 +4720,7 @@
       "flowforge_id": "flow_Gr7OKXW7L1ElR7yW_XbBCbNH",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_Gr7OKXW7L1ElR7yW_XbBCbNH",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/dGqN792qAaebcXmW",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_Gr7OKXW7L1ElR7yW_XbBCbNH",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_Gr7OKXW7L1ElR7yW_XbBCbNH",
       "permissions": {
         "can_do": "問合せ送信準備・ゲート後の Gmail 送信（job／了承ゲート）",
         "methods": [
@@ -4914,7 +4913,7 @@
       "flowforge_id": "flow_guoe9DBEATd6KvkKT_Jki0Kf",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_guoe9DBEATd6KvkKT_Jki0Kf",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/21BcD2OM1XfI-P30",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_guoe9DBEATd6KvkKT_Jki0Kf",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_guoe9DBEATd6KvkKT_Jki0Kf",
       "permissions": {
         "can_do": "仲介返信の取込・整理・停滞見回り（送信は人）",
         "methods": [
@@ -5101,7 +5100,7 @@
       "flowforge_id": "flow_dd86n-D2nu5pFF1iiQiqRcoc",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_dd86n-D2nu5pFF1iiQiqRcoc",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/JEmliuimy5D_ypKt",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_dd86n-D2nu5pFF1iiQiqRcoc",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_dd86n-D2nu5pFF1iiQiqRcoc",
       "permissions": {
         "can_do": "需給・ペルソナ材料の突合・整形",
         "methods": [
@@ -5288,7 +5287,7 @@
       "flowforge_id": "flow_P0B-nu1re0B-l0ngWfHNCIpv",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_P0B-nu1re0B-l0ngWfHNCIpv",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/cSRAHaqC5m7AuA6B",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_P0B-nu1re0B-l0ngWfHNCIpv",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_P0B-nu1re0B-l0ngWfHNCIpv",
       "permissions": {
         "can_do": "融資打診の書類・下書き検収（送信は人）",
         "methods": [
@@ -5474,7 +5473,7 @@
       "flowforge_id": "flow_d4e_RNt_JmLxU7eqAEB2laAX",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_d4e_RNt_JmLxU7eqAEB2laAX",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/IREb96M-CuHts57R",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_d4e_RNt_JmLxU7eqAEB2laAX",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_d4e_RNt_JmLxU7eqAEB2laAX",
       "permissions": {
         "can_do": "購入後クリエイティブの Drive／Prompt 同期点検",
         "methods": [
@@ -5661,7 +5660,7 @@
       "flowforge_id": "flow_dCheumorewDolXnfpksSuWKu",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_dCheumorewDolXnfpksSuWKu",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/WtPrc_hWAMHTvY3g",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_dCheumorewDolXnfpksSuWKu",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_dCheumorewDolXnfpksSuWKu",
       "permissions": {
         "can_do": "業者開拓の枯渇検知・補給・sync（定型送信の正は Grok）",
         "methods": [
@@ -5872,7 +5871,7 @@
       "flowforge_id": "flow_azD9MyV6Lk3Pn63YMzf9uIFo",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_azD9MyV6Lk3Pn63YMzf9uIFo",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/3K1I4izRqz4gwrD_",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_azD9MyV6Lk3Pn63YMzf9uIFo",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_azD9MyV6Lk3Pn63YMzf9uIFo",
       "permissions": {
         "can_do": "リソース制約の週次要約（枠の本番変更は人）",
         "methods": [
@@ -6061,7 +6060,7 @@
       "flowforge_id": "flow_1SiiCbmQIq7YL560XmunCwBY",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_1SiiCbmQIq7YL560XmunCwBY",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/lC6FOFZumyQNRtaq",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_1SiiCbmQIq7YL560XmunCwBY",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_1SiiCbmQIq7YL560XmunCwBY",
       "permissions": {
         "can_do": "課金・年会費カレンダーのガード見回り",
         "methods": [],
@@ -6185,7 +6184,7 @@
       "flowforge_id": "flow_5GzzES3EaIqhlotG9IGGNXjF",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_5GzzES3EaIqhlotG9IGGNXjF",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/v2D2xrS4Gm9bY0bP",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_5GzzES3EaIqhlotG9IGGNXjF",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_5GzzES3EaIqhlotG9IGGNXjF",
       "permissions": {
         "can_do": "Zaim 鮮度・二重取込・高確信度学習適用（OTP／曖昧費目は人）",
         "methods": [
@@ -7013,7 +7012,7 @@
       "flowforge_id": "flow_duOrNmGET7-E_c7AAQE9fLfO",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_duOrNmGET7-E_c7AAQE9fLfO",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/NYLpUySk0tY27PvI",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_duOrNmGET7-E_c7AAQE9fLfO",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_duOrNmGET7-E_c7AAQE9fLfO",
       "permissions": {
         "can_do": "資金移動係（J専）— 定型手順の保持。実行は Jarvis・Codex（/adjust_cash・人が頼む。2026-11-19〜）。他ツールは送金・銀行ログインしない",
         "methods": [
@@ -7233,7 +7232,7 @@
       "flowforge_id": "flow_fQRxeChymx2NZAzi70ppxMtb",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_fQRxeChymx2NZAzi70ppxMtb",
       "flowforge_share_url": "",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_fQRxeChymx2NZAzi70ppxMtb",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_fQRxeChymx2NZAzi70ppxMtb",
       "permissions": {
         "can_do": "資産数値の記録・読戻し、確認済み画像の非公開保存、KURASHIFT表示照合、Slack下書き（実送信は本人了承後）",
         "methods": [],
@@ -7357,7 +7356,7 @@
       "flowforge_id": "flow_RG36AFjCWVCR-1j3cp2GeLut",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_RG36AFjCWVCR-1j3cp2GeLut",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/QLtPohyVvplCNYxC",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_RG36AFjCWVCR-1j3cp2GeLut",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_RG36AFjCWVCR-1j3cp2GeLut",
       "permissions": {
         "can_do": "家族 Journal 週次材料の抽出（評価の正は Grok）",
         "methods": [],
@@ -7481,7 +7480,7 @@
       "flowforge_id": "flow_IiBZKm1hgAZJ5AH7Vv6p9ZLl",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_IiBZKm1hgAZJ5AH7Vv6p9ZLl",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/zoaTBOwNhI2dxilt",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_IiBZKm1hgAZJ5AH7Vv6p9ZLl",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_IiBZKm1hgAZJ5AH7Vv6p9ZLl",
       "permissions": {
         "can_do": "アドバイザー週次パック材料の整形",
         "methods": [],
@@ -7605,7 +7604,7 @@
       "flowforge_id": "flow_kQekwhhUuGTiEJJGOFu-b2zK",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_kQekwhhUuGTiEJJGOFu-b2zK",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/Cd2BWvlQSUkmcggP",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_kQekwhhUuGTiEJJGOFu-b2zK",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_kQekwhhUuGTiEJJGOFu-b2zK",
       "permissions": {
         "can_do": "総務・DX コーチ材料の週次整理",
         "methods": [],
@@ -7729,7 +7728,7 @@
       "flowforge_id": "flow_q41qaFFwQ_pX4m6qg04oLb3H",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_q41qaFFwQ_pX4m6qg04oLb3H",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/HI4KOYwORPb7ZG1d",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_q41qaFFwQ_pX4m6qg04oLb3H",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_q41qaFFwQ_pX4m6qg04oLb3H",
       "permissions": {
         "can_do": "Genspark／JPR 議事録の Notion 電話面談 Inbox 候補提案（了承後のみ作成。家族会議除外）",
         "methods": [
@@ -8122,7 +8121,7 @@
       "flowforge_id": "flow_ju7-AkIAiaWd0Wustr5WjV-R",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_ju7-AkIAiaWd0Wustr5WjV-R",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/1QCq20LMom0NXais",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_ju7-AkIAiaWd0Wustr5WjV-R",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_ju7-AkIAiaWd0Wustr5WjV-R",
       "permissions": {
         "can_do": "ダッシュボード受け入れ確認（設計中〜候補）",
         "methods": [
@@ -8319,7 +8318,7 @@
       "flowforge_id": "flow_Bg6KgS6OkPTWMeQZ1DnJLf59",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_Bg6KgS6OkPTWMeQZ1DnJLf59",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/T0sBAYB6aiUdY2Mi",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_Bg6KgS6OkPTWMeQZ1DnJLf59",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_Bg6KgS6OkPTWMeQZ1DnJLf59",
       "permissions": {
         "can_do": "残り棚の棚卸し（設計中〜候補）",
         "methods": [
@@ -8516,7 +8515,7 @@
       "flowforge_id": "flow_whqVaN6KcGoUZnFpJKJjL7jN",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_whqVaN6KcGoUZnFpJKJjL7jN",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/rEX1fW_70HpOd1fN",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_whqVaN6KcGoUZnFpJKJjL7jN",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_whqVaN6KcGoUZnFpJKJjL7jN",
       "permissions": {
         "can_do": "代行指揮枠の切替提案（本番切替は人）",
         "methods": [
@@ -8701,7 +8700,7 @@
       "flowforge_id": "flow_wkFbA0v6bq3ouq9dmpX-cxc1",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_wkFbA0v6bq3ouq9dmpX-cxc1",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/XY-L9PStHQBvqw74",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_wkFbA0v6bq3ouq9dmpX-cxc1",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_wkFbA0v6bq3ouq9dmpX-cxc1",
       "permissions": {
         "can_do": "Jarvis ダッシュボード投影の更新ランナー",
         "methods": [
@@ -8895,7 +8894,7 @@
       "flowforge_id": "flow_Xy85GrVwta9qwVlLQcHAwNjI",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_Xy85GrVwta9qwVlLQcHAwNjI",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/nLogx2WnuLg8E6N3",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_Xy85GrVwta9qwVlLQcHAwNjI",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_Xy85GrVwta9qwVlLQcHAwNjI",
       "permissions": {
         "can_do": "KURASHIFT 投影・UI 更新ランナー",
         "methods": [
@@ -9089,7 +9088,7 @@
       "flowforge_id": "flow_YzSnhByHLBiMDfPvLPcY7NRM",
       "flowforge_url": "https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_YzSnhByHLBiMDfPvLPcY7NRM",
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/aQIrSpSaOyYhEuUi",
-      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?Email=m19m.hrts83%40gmail.com&continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_YzSnhByHLBiMDfPvLPcY7NRM",
+      "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_YzSnhByHLBiMDfPvLPcY7NRM",
       "permissions": {
         "can_do": "Slack 俯瞰連携・Webhook 投稿補助",
         "methods": [

@@ -247,7 +247,8 @@ class PromptTest(unittest.TestCase):
         for k, v in vals.items():
             self.assertNotIn("@", v, k)
             self.assertFalse(v.startswith(("xox", "sk-", "ghp_")), k)
-            if not k.startswith("repo."):  # 公開リポの入口だけは URL を許す
+            # 公開リポの入口と、皆が使う公開ツール（FlowForge）の入口だけは URL を許す
+            if not k.startswith(("repo.", "flowforge.base_url")):
                 self.assertFalse(v.startswith(("http://", "https://")), k)
 
     def test_missing_profile_stops(self):

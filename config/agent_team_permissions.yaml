@@ -34,7 +34,7 @@ agents:
     site_logins:
       - service: Gmail（admin 取込）
         access: API token
-        note: token_livingsupport 経由。値はチャット禁止
+        note: 業務アカウントのトークン経由。値はチャット禁止
       - service: Chatwork
         access: API／取込スクリプト
         note: 秘密は jarvis_private

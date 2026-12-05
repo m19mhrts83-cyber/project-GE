@@ -1,0 +1,334 @@
+{
+  "schema_version": 1,
+  "agent_id": "513",
+  "flow_id": "513-from-flowforge",
+  "title": "賃貸物件の需給動向・想定入居者像材料整理フロー（FlowForge から移した下書き）",
+  "version": "2026-12-06 FlowForge からの機械変換（下書き）",
+  "reference_date": "2026-12-06",
+  "purpose": "賃貸物件の需給動向と想定入居者像に関する材料を自動収集・分析し、物件検討や家賃収支監査に使える形式で整理・記録するワークフロー。",
+  "state": "draft",
+  "confirmed_by": "",
+  "confirmed_at": "",
+  "source": {
+    "kind": "flowforge",
+    "flow_id": "flow_dd86n-D2nu5pFF1iiQiqRcoc",
+    "share_id": "JEmliuimy5D_ypKt",
+    "flow_updated_at": "2026-10-09T22:36:28.042Z",
+    "fetched_at": "2026-12-06T07:08:37+09:00",
+    "converter": "scripts/agent_flow_from_flowforge.py",
+    "note": "FlowForge は読むだけの保管（2026-12-06 松野さん決定）。直すのはこの flow.json（会話→PR）"
+  },
+  "runtime_ai_nodes": null,
+  "legend": {
+    "actor": [
+      "人",
+      "AI",
+      "プログラム",
+      "外部サービス",
+      "未確認"
+    ],
+    "implementation": [
+      "実装済",
+      "一部",
+      "手動",
+      "未実装(提案)",
+      "未確認"
+    ],
+    "edge_kind": [
+      "normal",
+      "branch",
+      "retry",
+      "next_run"
+    ]
+  },
+  "lanes": [
+    {
+      "id": "main",
+      "title": "起動・入口・報告（サブフローの外）"
+    },
+    {
+      "id": "sub_collect",
+      "title": "物件情報および需給材料の収集（フェーズ1）"
+    },
+    {
+      "id": "sub_analysis",
+      "title": "需給分析とペルソナ策定（フェーズ2）"
+    },
+    {
+      "id": "sub_output",
+      "title": "検討資料の記録と反映（フェーズ3）"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "n01",
+      "source_id": "513-FF-start",
+      "number": 1,
+      "lane": "main",
+      "title": "毎日15:00に起動",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "start",
+      "executor": "Claude Code / Codex のスケジューラー",
+      "trigger": "schedule",
+      "input": "未記入",
+      "process": "毎日15:00のスケジュールにより自動起動\n検討対象物件リストの更新有無を確認\n前日未処理分の物件をキューから抽出\n（FlowForge の補足: 日次定期スケジュール）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n02",
+      "source_id": "513-FF-node_get_notes",
+      "number": 2,
+      "lane": "sub_collect",
+      "title": "物件条件と検討メモの取得",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "tool/mcp",
+      "executor": "Notion",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "対象物件の所在地・賃料・間取り・設備等の条件を取得\n既存の物件検討メモや過去の審査履歴を読み出し\n整理対象の物件情報を前処理用データとして整形\n（FlowForge の補足: 物件DB読み取り）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_get_notes から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n03",
+      "source_id": "513-FF-node_web_search",
+      "number": 3,
+      "lane": "sub_collect",
+      "title": "公開需給データの調査",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "claude/web",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "物件所在エリアの周辺競合・空室傾向をWeb検索\n公的統計やポータル掲載の駅別賃料相場情報を収集\n周辺の生活利便施設・開発動向の最新情報を確認\n（FlowForge の補足: Web需給情報リサーチ）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_web_search から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n04",
+      "source_id": "513-FF-node_anl_market",
+      "number": 4,
+      "lane": "sub_analysis",
+      "title": "需給動向の要約整理",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "claude/think",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "対象物件と競合供給の賃料・設備差分を比較分析\nエリア内の供給過剰感・需要の強弱を箇条書きで要約\n収支監査上のリスク要因（競合過多・価格下落懸念）を抽出\n（FlowForge の補足: 需給ギャップ分析）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_anl_market から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n05",
+      "source_id": "513-FF-node_gen_persona",
+      "number": 5,
+      "lane": "sub_analysis",
+      "title": "想定入居者像と根拠の策定",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "claude/think",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "世帯構成・職業層・通勤圏を考慮したペルソナを策定\n賃料水準と年収負担比率の整合性を検証\n物件を選定する決定的な動機と選ばれる根拠を構造化\n（FlowForge の補足: ペルソナプロファイリング）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_gen_persona から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n06",
+      "source_id": "513-FF-node_human_review",
+      "number": 6,
+      "lane": "main",
+      "title": "需給要約・ペルソナの確認",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "human/human",
+      "executor": "未記入",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "AIが整理した需給動向要約とペルソナの妥当性を確認\n現地特有の定性情報や監査基準を踏まえた修正\n検討資料としての承認可否を判定\n（FlowForge の補足: 担当者レビュー）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/500_不動産パイプライン実行室/513_需給・ペルソナ材料係/CLAUDE.md l.1「# 需給・ペルソナ材料係」（主体を決める印なし）"
+    },
+    {
+      "id": "n07",
+      "source_id": "513-FF-node_save_doc",
+      "number": 7,
+      "lane": "sub_output",
+      "title": "検討シートへの書き込み",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "tool/mcp",
+      "executor": "Notion",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "対象物件ページに需給動向要約とペルソナ情報を保存\n監査ステータスを「材料整理済」に更新\n次回検討会議向けに資料リンクを整備\n（FlowForge の補足: DB更新）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node node_save_doc から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    },
+    {
+      "id": "n08",
+      "source_id": "513-FF-end",
+      "number": 8,
+      "lane": "main",
+      "title": "材料整理完了の報告",
+      "actor": "未確認",
+      "runtime_ai": null,
+      "source_kind": "end",
+      "executor": "Slack",
+      "trigger": "未記入",
+      "input": "未記入",
+      "process": "本日の整理完了物件数と更新された検討ページURLを通知\n担当者レビューで確認された特記事項・懸念点を共有\n収集エラーや不整合が発生した物件の有無を報告\n（FlowForge の補足: 結果通知）",
+      "output": "未記入",
+      "screen": "未記入",
+      "report": "未記入",
+      "success": "未記入",
+      "partial": "未記入",
+      "failure": "未記入",
+      "decision": "未記入",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+    }
+  ],
+  "edges": [
+    {
+      "from": "n01",
+      "to": "n02",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n02",
+      "to": "n03",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n03",
+      "to": "n04",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n04",
+      "to": "n05",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n05",
+      "to": "n06",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n06",
+      "to": "n07",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n07",
+      "to": "n08",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    }
+  ],
+  "decided": [],
+  "unconfirmed": [
+    {
+      "id": "FF1",
+      "item": "主体は文書（flow.md・CLAUDE.md）と scripts に根拠がある工程だけ埋めた（人 0・プログラム 0・AI 0・外部サービス 0・未確認 8）。根拠は各工程の evidence。照合は文字の似かたによる機械の当て込みなので、人が確かめるまで下書き"
+    },
+    {
+      "id": "FF2",
+      "item": "入力・出力・成功／一部／失敗・判断・実装状態は FlowForge に欄が無く未記入。実物を見て埋め、根拠を evidence に書く"
+    },
+    {
+      "id": "FF3",
+      "item": "接続の種類は全部 normal で入れた。分かれ道・今回のやり直し・次回の基準は人と確かめて付ける"
+    },
+    {
+      "id": "FF4",
+      "item": "接続の条件は FlowForge に無く空。説明文に書かれた分岐（例: OK／NG）は図に反映していない"
+    }
+  ]
+}
