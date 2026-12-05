@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 import LogJar, { type Bead } from "./LogJar";
+import Skeleton from "./Skeleton";
+import { invalidateDesk, takeDesk } from "./deskPrefetch";
+import { useDecisionKeys } from "./useDecisionKeys";
 import { logged } from "@/lib/logPulse";
 import { STAY_REASON_TAGS, type WeekTally } from "@/lib/decisionContract";
 import { agoLabel, type DeskCard, type NextStep } from "@/lib/deskCore";
@@ -10,6 +13,7 @@ import { agoLabel, type DeskCard, type NextStep } from "@/lib/deskCore";
  * 残り案件（/desk?surface=triage&view=left）。
  * 迷ったもの・時間がなくて見ていないものを NG にせず、型で「次の一手」を出して 良い／違う で決める。
  * 違うときだけ、残っている理由を（任意で）聞く。
+ * 押した瞬間に次へ進める（保存は後ろで。失敗したら戻して知らせる）。キー 1＝良い・2＝違う（先頭のカード）
  */
 type LeftCard = DeskCard & { next: NextStep };
 
@@ -35,8 +39,7 @@ export default function LeftClient() {
   useEffect(() => {
     (async () => {
       try {
-        const r = await fetch("/api/desk?surface=triage&view=left", { cache: "no-store" });
-        const j = await r.json();
+        const j = (await takeDesk("left")) as { ok?: boolean; error?: string; cards?: LeftCard[]; tally?: WeekTally; dashboard?: string };
         if (!j.ok) throw new Error(j.error || "読めませんでした");
         setCards(j.cards || []);
         setTallyWeek(j.tally || null);
@@ -49,7 +52,11 @@ export default function LeftClient() {
   }, []);
 
   async function judge(c: LeftCard, verdict: "good" | "wrong", stayReason?: string) {
-    setState((s) => ({ ...s, [c.id]: "busy" }));
+    // 先に片付けた表示にする（楽観的更新）
+    invalidateDesk();
+    const bead: Bead = verdict === "good" ? "take" : "note";
+    setBeads((b) => [...b, bead]);
+    setState((s) => ({ ...s, [c.id]: verdict === "wrong" && !stayReason ? "ask" : "done" }));
     if (verdict === "good" && c.next.effect === "reply") {
       window.open(`${dash}/mail/${encodeURIComponent(c.id)}`, "_blank", "noopener");
     }
@@ -70,11 +77,11 @@ export default function LeftClient() {
       });
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || "失敗");
-      setBeads((b) => [...b, verdict === "good" ? "take" : "note"]);
-      logged({ beads: [verdict === "good" ? "take" : "note"], label: verdict === "good" ? "この次でよい" : "違うと記録しました" });
-      setState((s) => ({ ...s, [c.id]: verdict === "wrong" && !stayReason ? "ask" : "done" }));
+      logged({ beads: [bead], label: verdict === "good" ? "この次でよい" : "違うと記録しました" });
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : String(e));
+      // 戻して知らせる
+      setBeads((b) => b.slice(0, -1));
+      setMsg(`保存できませんでした（${e instanceof Error ? e.message : String(e)}）。「${c.subject}」を戻しました`);
       setState((s) => ({ ...s, [c.id]: "err" }));
     }
   }
@@ -101,6 +108,8 @@ export default function LeftClient() {
   }
 
   const open = (cards || []).filter((c) => state[c.id] !== "done");
+  const head = open.find((c) => state[c.id] !== "ask");
+  useDecisionKeys({ "1": "good", "2": "wrong" } as const, (v) => head && void judge(head, v), Boolean(head));
 
   return (
     <div className="desk">
@@ -115,6 +124,8 @@ export default function LeftClient() {
       </header>
       <p className="meta">迷ったもの・24時間たったものです。NG にはしません。次の一手が合っていれば「良い」、違えば「違う」。</p>
       {msg ? <p className="meta" style={{ color: "var(--alert)" }}>{msg}</p> : null}
+
+      {!cards ? <Skeleton cards={2} lines={2} actions={2} /> : null}
 
       {cards && !open.length ? (
         <div className="glass desk-empty">
@@ -150,8 +161,8 @@ export default function LeftClient() {
             </div>
           ) : (
             <div className="btn-row">
-              <button className="d-take" disabled={state[c.id] === "busy"} onClick={() => void judge(c, "good")}>良い</button>
-              <button className="d-wrong" disabled={state[c.id] === "busy"} onClick={() => void judge(c, "wrong")}>違う</button>
+              <button className="d-take" onClick={() => void judge(c, "good")}>{c === head ? <kbd>1</kbd> : null}良い</button>
+              <button className="d-wrong" onClick={() => void judge(c, "wrong")}>{c === head ? <kbd>2</kbd> : null}違う</button>
             </div>
           )}
         </article>
