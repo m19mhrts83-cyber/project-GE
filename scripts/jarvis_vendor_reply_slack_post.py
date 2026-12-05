@@ -30,6 +30,7 @@ from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from jarvis_action_keys import sign_link, signing_key  # noqa: E402
+from lib.quality_gate import observe
 import jarvis_slack_captain as captain  # noqa: E402
 from jarvis_vendor_mail_text import (  # noqa: E402
     clean_mail_body,
@@ -137,7 +138,7 @@ def inbound_blocks(original_body: str, *, tid: str) -> list[dict[str, Any]]:
     return blocks
 
 
-def build_payload(row: dict[str, Any], *, url_mode: bool) -> dict[str, Any]:
+def build_payload(row: dict[str, Any], *, url_mode: bool, record_gate: bool = False) -> dict[str, Any]:
     tid = str(row.get("id") or "")
     pl = row.get("payload") or {}
     partner = str(row.get("partner") or pl.get("vendor_name") or "業者")
@@ -178,6 +179,14 @@ def build_payload(row: dict[str, Any], *, url_mode: bool) -> dict[str, Any]:
             + (f"\n確認URL: <{send_u}|送信確認> · <{edit_u}|編集> · <{skip_u}|返信なし確認>" if url_mode else "")
         )}]},
     ]
+    if record_gate:
+        send_action = any(
+            button.get("action_id") == VR_ACTION_IDS["send"] or button.get("url", "").partition("?")[0] == send_u.partition("?")[0]
+            for block in blocks if block["type"] == "actions" for button in block["elements"]
+        )
+        observe("516", "vendor_reply_send_card", tid, {
+            "send_action": send_action, "has_draft": bool(str(row.get("draft_text") or "").strip()),
+        })
     return {"text": text, "blocks": blocks, "username": "Jarvis 業者返信"}
 
 
@@ -372,7 +381,7 @@ def main() -> int:
     posted: list[str] = []
     for row in rows:
         tid = str(row.get("id") or "")
-        payload = build_payload(row, url_mode=url_mode)
+        payload = build_payload(row, url_mode=url_mode, record_gate=not args.dry_run)
         rc = post_slack(payload, dry_run=args.dry_run, force_webhook=args.webhook)
         if rc != 0:
             return rc

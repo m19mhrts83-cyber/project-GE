@@ -1424,6 +1424,7 @@ def _run_work(
         if stopped:
             work_log["stopped"] = stopped + "。残りの結果は取り込まず材料に残した（中断点）"
             run["stop_reason"] = run.get("stop_reason") or work_log["stopped"]
+        packet_by_work = {item["work_id"]: item for item in old_packet if "work_id" in item}
         for r in outs:
             tid, oc = r.get("task_id", ""), r.get("outcome")
             if oc in ("done", "partial", "to2", "to3", "discarded", "invalid") and not opts.dry_run:
@@ -1448,6 +1449,8 @@ def _run_work(
                 row.update(last_category="3", queue_state=None, last_reason=str(r.get("reason") or "")[:200])
                 cat = "3"
             row["work_318"] = w
+            if oc == "done" and not opts.dry_run:
+                wk.observe_done_comment(r, packet_by_work.get(r.get("work_id"), {}), paths.work)
             run["tasks"].append({
                 "task_id": tid, "status": "work_result", "category": cat, "work": r,
                 "processed_at": at, "comment_draft": wk.format_work_comment(r, run_id, cm.PREFIX, cm.ID_LABEL),
