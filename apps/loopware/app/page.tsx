@@ -1,12 +1,16 @@
 import Link from "next/link";
 import FocusCard from "@/components/FocusCard";
+import HomeToday from "@/components/HomeToday";
 import Icon from "@/components/Icon";
 import { HubBadge, HubCountsProvider, HubSummary } from "@/components/HubBadges";
 
 export default function HubPage() {
   return (
     <HubCountsProvider>
-    <main>
+    <main className="hub-home">
+      {/* スマホだけ: 今日の残り・判断をはじめる（PC では出さない） */}
+      <HomeToday />
+
       <div className="brand">
         <div className="logo">
           <Icon name="bolt" size={20} />
