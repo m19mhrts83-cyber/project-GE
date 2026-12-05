@@ -26,7 +26,8 @@ class ShadowTests(unittest.TestCase):
         log, = (self.root / employee).glob("*.jsonl")
         return [json.loads(line)[0] for line in log.read_text().splitlines()]
 
-    def test_cards_and_retry_preserve_payload(self):
+    @patch.object(cards, "vr_sig", return_value="fixture")
+    def test_cards_and_retry_preserve_payload(self, _signature):
         for mode in (False, True):
             for draft in ("example draft", "　 "):
                 row = {"id": "private-id", "draft_text": draft}
