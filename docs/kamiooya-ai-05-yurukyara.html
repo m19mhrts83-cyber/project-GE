@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>神大家AI推進 第5回（ゆるキャラ版）</title>
+  <style>
+    /* ゆるキャラ版：案内役「やねまる」が各ページでひとこと。配色は神大家のロゴ（紺・オレンジ・黄緑） */
+    :root {
+      --navy: #11366A; --orange: #FE910B; --green: #84C372;
+      --navy-soft: #e3eaf5; --orange-soft: #fff0dc; --green-soft: #ebf6e3; --cream: #fffaf1;
+      --ink: #1f2f4d; --ink-soft: #5b6680; --line: #c9d4e6;
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0; color: var(--ink); min-height: 100vh; padding: 1.6rem 2rem 3rem;
+      font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+      background:
+        radial-gradient(circle at 10% 8%, rgba(132,195,114,.18) 0 14rem, transparent 14rem),
+        radial-gradient(circle at 92% 30%, rgba(254,145,11,.12) 0 11rem, transparent 11rem),
+        radial-gradient(circle at 20% 78%, rgba(17,54,106,.08) 0 13rem, transparent 13rem),
+        #f6f3ea;
+      overflow-x: hidden;
+    }
+    a { color: var(--navy); }
+    .back { max-width: 1100px; margin: 0 auto 1rem; font-size: .92rem; display: flex; flex-wrap: wrap; gap: .5rem; }
+    .back a { display: inline-block; border: 2px solid var(--navy); border-radius: 999px; padding: .3rem .9rem; text-decoration: none; background: #fff; font-weight: 700; }
+    .back a:hover { background: var(--navy); color: #fff; }
+    .page-head { max-width: 1100px; margin: 0 auto 1.4rem; }
+    .page-head h1 { font-size: 1.5rem; margin: 0 0 .3rem; color: var(--navy); }
+    .page-head p { margin: .2rem 0; color: var(--ink-soft); font-size: .95rem; }
+    .toc { display: flex; flex-wrap: wrap; gap: .4rem; padding: 0; margin: .8rem 0 0; list-style: none; }
+    .toc a { display: inline-block; font-size: .85rem; border: 1.5px solid var(--line); border-radius: 999px; padding: .2rem .7rem; text-decoration: none; background: #fff; }
+
+    .deck { max-width: 1100px; margin: 0 auto; }
+    .slide {
+      position: relative; background: var(--cream); border: 3px solid var(--navy); border-radius: 28px;
+      box-shadow: 0 8px 0 rgba(17,54,106,.12); margin: 0 0 2.2rem; padding: 1.6rem 2.4rem 2rem;
+      aspect-ratio: 16 / 9; display: flex; flex-direction: column; overflow: hidden;
+      font-size: clamp(.82rem, 1.4vw, 1.06rem); line-height: 1.6; scroll-margin-top: 1rem;
+    }
+    .slide::before { /* やわらかい水玉 */
+      content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .5;
+      background-image: radial-gradient(rgba(17,54,106,.07) 2px, transparent 2.5px); background-size: 26px 26px;
+    }
+    .slide > * { position: relative; }
+    .slide .no { position: absolute; right: 1.2rem; bottom: .7rem; font-size: .75rem; color: var(--ink-soft); font-weight: 700; }
+
+    /* 見出し行：左に見出し、右に案内役とふきだし */
+    .head { display: flex; align-items: center; gap: 1rem; margin-bottom: .8rem; }
+    .head h2 { flex: 1; margin: 0; font-size: 1.6em; line-height: 1.3; color: var(--navy); }
+    .head h2 .tagno { display: inline-flex; align-items: center; justify-content: center; width: 1.7em; height: 1.7em; border-radius: 50%; background: var(--orange); color: #fff; font-size: .62em; vertical-align: .25em; margin-right: .4em; }
+    .guide { flex: 0 0 auto; display: flex; align-items: center; gap: .3rem; max-width: 46%; }
+    .guide svg { width: 4.6em; height: 5em; flex: 0 0 auto; }
+    .bubble {
+      position: relative; order: -1; background: #fff; border: 2.5px solid var(--navy); border-radius: 18px;
+      padding: .45em .9em; font-weight: 700; font-size: .95em; line-height: 1.45; color: var(--navy);
+    }
+    .bubble::after { content: ""; position: absolute; right: -11px; top: 50%; width: 16px; height: 16px; background: #fff; border-right: 2.5px solid var(--navy); border-top: 2.5px solid var(--navy); transform: translateY(-50%) rotate(45deg); }
+    .bubble b { color: var(--orange); }
+
+    .body { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: .75rem; min-height: 0; }
+    .body p { margin: .2rem 0; }
+    .body ul, .body ol { margin: .1rem 0; padding-left: 1.3em; }
+    .body li { margin: .2rem 0; }
+    h4 { margin: 0 0 .3rem; font-size: 1.05em; color: var(--navy); }
+    small, .foot { font-size: .8em; color: var(--ink-soft); }
+    .card { border: 2.5px solid var(--navy); border-radius: 20px; padding: .7em 1em; background: #fff; }
+    .card.o { background: var(--orange-soft); border-color: var(--orange); }
+    .card.g { background: var(--green-soft); border-color: var(--green); }
+    .card.n { background: var(--navy-soft); }
+    .card.warn { background: #fff3e6; border-color: var(--orange); border-style: dashed; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; }
+    .pill { display: inline-block; font-size: .78em; padding: .05em .6em; border-radius: 999px; background: var(--green); color: #fff; white-space: nowrap; font-weight: 700; }
+    .hl { background: linear-gradient(transparent 60%, rgba(254,145,11,.35) 60%); font-weight: 700; }
+
+    table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .92em; background: #fff; border: 2.5px solid var(--navy); border-radius: 16px; overflow: hidden; }
+    table.t th, table.t td { border-bottom: 1.5px solid var(--line); padding: .4em .7em; text-align: left; vertical-align: top; }
+    table.t th { background: var(--navy-soft); color: var(--navy); }
+    table.t td.num, table.t th.num { text-align: right; white-space: nowrap; }
+    table.t tr:last-child td, table.t tr:last-child th { border-bottom: none; }
+    table.t .rec { background: var(--green-soft); }
+    .bar { display: inline-block; height: .7em; background: var(--orange); border-radius: 999px; vertical-align: middle; margin-left: .4em; }
+    .bar.b2 { background: var(--green); }
+
+    /* 表紙 */
+    .cover { justify-content: center; align-items: center; text-align: center; background: linear-gradient(160deg, #fffaf1 0 60%, var(--green-soft) 60% 100%); }
+    .cover .big-guide { display: flex; align-items: flex-end; gap: 1.2rem; justify-content: center; }
+    .cover .big-guide svg { width: 10em; height: 11em; }
+    .cover .bubble { order: 0; font-size: 1.1em; }
+    .cover .bubble::after { right: auto; left: -11px; transform: translateY(-50%) rotate(-135deg); }
+    .cover .title { font-size: 2.3em; font-weight: 800; margin: .6rem 0 0; color: var(--navy); line-height: 1.3; }
+    .cover .date { font-size: 1.15em; margin-top: .4rem; font-weight: 700; }
+    .cover .who { margin-top: .6rem; color: var(--ink-soft); }
+
+    /* 流れ（すごろく） */
+    .road { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: .8rem; }
+    .road li { margin: 0; border: 2.5px solid var(--navy); border-radius: 22px; background: #fff; padding: .8em .9em; display: flex; flex-direction: column; gap: .3em; position: relative; }
+    .road li .min { align-self: flex-start; background: var(--navy); color: #fff; border-radius: 999px; padding: .05em .7em; font-weight: 700; font-size: .9em; }
+    .road li.main { background: var(--orange-soft); border-color: var(--orange); }
+    .road li.main .min { background: var(--orange); }
+
+    /* 案Aの流れ */
+    .hflow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr; gap: .4rem; align-items: stretch; }
+    .step { border: 2.5px solid var(--navy); border-radius: 18px; padding: .45em .7em; background: #fff; font-size: .88em; }
+    .step b { display: inline-block; color: var(--navy); }
+    .step.o { border-color: var(--orange); background: var(--orange-soft); }
+    .step.g { border-color: var(--green); background: var(--green-soft); }
+    .harrow { align-self: center; color: var(--orange); font-size: 1.3em; }
+    .plan { display: flex; flex-direction: column; gap: .3rem; }
+    .plan h4 { text-align: center; }
+    .arrow { text-align: center; color: var(--orange); line-height: 1; }
+    .appx { background: #f4f2ec; border-style: dashed; }
+    .blank td { height: 2.1em; }
+    .fill { border: 2px dashed var(--navy); border-radius: 16px; min-height: 3em; padding: .5em .8em; color: var(--ink-soft); background: rgba(255,255,255,.6); }
+
+    .numlist { counter-reset: n; list-style: none; padding: 0 !important; display: grid; gap: .5rem; }
+    .numlist li { counter-increment: n; display: grid; grid-template-columns: 2em 1fr; gap: .6em; align-items: start; background: #fff; border: 2px solid var(--line); border-radius: 16px; padding: .35em .8em; margin: 0 !important; }
+    .numlist li::before { content: counter(n); display: flex; align-items: center; justify-content: center; width: 1.8em; height: 1.8em; border-radius: 50%; background: var(--green); color: #fff; font-weight: 800; }
+    .numlist.o li::before { background: var(--orange); }
+
+    /* スマホ：16:9をやめて縦に伸ばす。横スクロールは出さない */
+    @media (max-width: 760px) {
+      body { padding: 1rem .8rem 2rem; }
+      .slide { aspect-ratio: auto; padding: 1.2rem 1rem 1.8rem; font-size: .92rem; border-radius: 22px; }
+      .head { flex-direction: column; align-items: stretch; gap: .5rem; }
+      .head h2 { font-size: 1.3em; }
+      .guide { max-width: none; justify-content: flex-end; }
+      .guide svg { width: 3.6em; height: 3.9em; }
+      .grid2, .grid3, .hflow, .road { grid-template-columns: 1fr; }
+      .harrow { transform: rotate(90deg); justify-self: center; }
+      .cover .title { font-size: 1.6em; }
+      .cover .big-guide svg { width: 7em; height: 7.7em; }
+      table.t { font-size: .85em; }
+      table.t th, table.t td { padding: .35em .45em; }
+      /* 比べの表はカード型に */
+      table.stack, table.stack tbody, table.stack tr, table.stack td, table.stack th { display: block; width: auto !important; }
+      table.stack thead { display: none; }
+      table.stack tr { border-bottom: 2px solid var(--navy); padding: .3em 0; }
+      table.stack tr:last-child { border-bottom: none; }
+      table.stack th { background: var(--navy-soft); border-bottom: none; }
+      table.stack td { border-bottom: none; padding: .25em .7em; }
+      table.stack td::before { content: attr(data-l); display: block; font-size: .8em; color: var(--ink-soft); font-weight: 700; }
+    }
+    @media print {
+      @page { size: A4 landscape; margin: 0; }
+      body { background: #fff; padding: 0; }
+      .back, .page-head, .note { display: none; }
+      .slide { box-shadow: none; border-radius: 0; border: 0; margin: 0; width: 100vw; height: 100vh; aspect-ratio: auto; break-after: page; font-size: 14pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+    .note { max-width: 1100px; margin: 0 auto; font-size: .88rem; color: var(--ink-soft); }
+  </style>
+</head>
+<body>
+  <!-- 案内役「やねまる」（オリジナル）。屋根は紺、ほっぺはオレンジ、えんとつの芽は黄緑 -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <g id="ym-base">
+        <ellipse cx="60" cy="124" rx="34" ry="5" fill="rgba(17,54,106,.15)"/>
+        <!-- 足 -->
+        <rect x="38" y="110" width="14" height="12" rx="6" fill="#FE910B"/>
+        <rect x="68" y="110" width="14" height="12" rx="6" fill="#FE910B"/>
+        <!-- からだ -->
+        <rect x="20" y="52" width="80" height="64" rx="22" fill="#fffdf6" stroke="#11366A" stroke-width="3.5"/>
+        <!-- えんとつと芽 -->
+        <rect x="80" y="20" width="13" height="26" rx="3" fill="#11366A"/>
+        <path d="M86.5 20 C86 13 82 9 75 9 C76 15 80 19 86.5 20 Z" fill="#84C372"/>
+        <path d="M86.5 20 C87 12 91 7 99 7 C98 14 93 19 86.5 20 Z" fill="#84C372"/>
+        <!-- 屋根 -->
+        <path d="M8 60 L60 16 L112 60 Q114 66 107 66 L13 66 Q6 66 8 60 Z" fill="#11366A" stroke="#11366A" stroke-width="3" stroke-linejoin="round"/>
+        <circle cx="60" cy="44" r="7" fill="#fffdf6"/>
+        <path d="M60 38 V50 M54 44 H66" stroke="#11366A" stroke-width="2.4"/>
+        <!-- ほっぺ -->
+        <ellipse cx="37" cy="95" rx="7" ry="4.5" fill="#FE910B" opacity=".55"/>
+        <ellipse cx="83" cy="95" rx="7" ry="4.5" fill="#FE910B" opacity=".55"/>
+      </g>
+      <g id="ym-eyes">
+        <circle cx="46" cy="85" r="5" fill="#11366A"/><circle cx="74" cy="85" r="5" fill="#11366A"/>
+        <circle cx="47.6" cy="83.4" r="1.7" fill="#fff"/><circle cx="75.6" cy="83.4" r="1.7" fill="#fff"/>
+      </g>
+      <symbol id="ym" viewBox="0 0 120 130"><!-- にっこり -->
+        <use href="#ym-base"/><use href="#ym-eyes"/>
+        <path d="M53 95 Q60 102 67 95" fill="none" stroke="#11366A" stroke-width="3" stroke-linecap="round"/>
+        <path d="M20 88 Q10 92 8 102" fill="none" stroke="#11366A" stroke-width="4" stroke-linecap="round"/>
+        <path d="M100 88 Q110 92 112 102" fill="none" stroke="#11366A" stroke-width="4" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="ym-yay" viewBox="0 0 120 130"><!-- ばんざい -->
+        <use href="#ym-base"/>
+        <path d="M41 86 Q46 80 51 86 M69 86 Q74 80 79 86" fill="none" stroke="#11366A" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="M52 94 Q60 106 68 94 Z" fill="#FE910B" stroke="#11366A" stroke-width="2.6" stroke-linejoin="round"/>
+        <path d="M20 84 Q8 76 6 64" fill="none" stroke="#11366A" stroke-width="4" stroke-linecap="round"/>
+        <path d="M100 84 Q112 76 114 64" fill="none" stroke="#11366A" stroke-width="4" stroke-linecap="round"/>
+        <path d="M2 54 l3 5 l5 1 l-4 3 l1 5 l-5 -3 l-5 3 l1 -5 l-4 -3 l5 -1 Z" fill="#84C372"/>
+      </symbol>
+      <symbol id="ym-point" viewBox="0 0 120 130"><!-- ゆびさし -->
+        <use href="#ym-base"/><use href="#ym-eyes"/>
+        <path d="M54 95 Q60 100 66 95" fill="none" stroke="#11366A" stroke-width="3" stroke-linecap="round"/>
+        <path d="M20 88 Q10 92 8 102" fill="none" stroke="#11366A" stroke-width="4" stroke-linecap="round"/>
+        <path d="M100 82 Q110 74 118 70" fill="none" stroke="#11366A" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="118" cy="70" r="3.5" fill="#FE910B"/>
+      </symbol>
+      <symbol id="ym-think" viewBox="0 0 120 130"><!-- うーん -->
+        <use href="#ym-base"/>
+        <path d="M41 85 H51 M69 85 H79" stroke="#11366A" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="M54 98 Q60 94 66 98" fill="none" stroke="#11366A" stroke-width="3" stroke-linecap="round"/>
+        <path d="M20 88 Q10 92 8 102" fill="none" stroke="#11366A" stroke-width="4" stroke-linecap="round"/>
+        <path d="M100 90 Q106 84 98 78" fill="none" stroke="#11366A" stroke-width="4" stroke-linecap="round"/>
+        <path d="M27 68 C24 74 24 78 27 79 C30 78 30 74 27 68 Z" fill="#6fb6e8"/>
+      </symbol>
+      <symbol id="ym-ask" viewBox="0 0 120 130"><!-- おねがい -->
+        <use href="#ym-base"/><use href="#ym-eyes"/>
+        <ellipse cx="60" cy="97" rx="4" ry="3.5" fill="none" stroke="#11366A" stroke-width="2.8"/>
+        <path d="M22 92 Q40 104 54 106 M98 92 Q80 104 66 106" fill="none" stroke="#11366A" stroke-width="4" stroke-linecap="round"/>
+        <text x="104" y="40" font-size="22" font-weight="900" fill="#FE910B" font-family="sans-serif">?</text>
+      </symbol>
+    </defs>
+  </svg>
+
+  <p class="back"><a href="kamiooya-ai.html">← 神大家AI推進相談 トップへ</a><a href="kamiooya-ai-05.html">ふつうの版</a><a href="kamiooya-ai-05-motion.html">モーション版</a></p>
+  <div class="page-head">
+    <h1>第5回 — 2026年12月9日（水）11:00〜12:00（ゆるキャラ版）</h1>
+    <p>神大家さんクラブのAI推進相談。中身はふつうの版と同じです。案内役の「やねまる」が、各ページの要点をひとことでお伝えします。</p>
+    <ul class="toc">
+      <li><a href="#s1">1 表紙</a></li><li><a href="#s3">3 利用状況</a></li><li><a href="#s4">4 進展</a></li>
+      <li><a href="#s6">6 持ち帰り事項</a></li><li><a href="#s7">7 承認の方法</a></li><li><a href="#s9">9 決めたいこと</a></li>
+      <li><a href="#s10">10 教えていただきたいこと</a></li><li><a href="#s11">11 その他</a></li><li><a href="#s12">12 ToDo</a></li><li><a href="#s13">13 付録</a></li>
+    </ul>
+  </div>
+
+  <div class="deck">
+
+    <!-- 1 表紙 -->
+    <section class="slide cover" id="s1">
+      <div class="big-guide">
+        <svg role="img" aria-label="案内役のやねまる"><use href="#ym-yay"/></svg>
+        <div class="bubble">こんにちは、<b>やねまる</b>です。<br>今日のご案内をします！</div>
+      </div>
+      <p class="title">神大家AI推進 第5回 定例</p>
+      <p class="date">2026年12月9日（水）11:00〜12:00</p>
+      <p class="who">神大家さんクラブのAI推進相談　／　松野</p>
+      <span class="no">1</span>
+    </section>
+
+    <!-- 2 本日の流れ -->
+    <section class="slide" id="s2">
+      <div class="head">
+        <h2>本日の流れ（60分）</h2>
+        <div class="guide"><div class="bubble">今日のいちばんは<br><b>「承認の方法」</b>だよ</div><svg aria-hidden="true"><use href="#ym-point"/></svg></div>
+      </div>
+      <div class="body">
+        <ol class="road">
+          <li><span class="min">10分</span><strong>1. この2週間のご報告</strong><small>利用状況・進展・持ち帰り事項</small></li>
+          <li class="main"><span class="min">25分</span><strong>2. 本日いちばん決めたいこと</strong><small>1月の一般公開での承認の方法（第4回の方向＝事務局のリストで進めるための決めごと）</small></li>
+          <li><span class="min">15分</span><strong>3. その他の決めたいこと</strong><small>改善履歴のお知らせ・Vimeo 退避・WeStudy のバックアップ</small></li>
+          <li><span class="min">10分</span><strong>4. 次回までの ToDo の確認</strong></li>
+        </ol>
+        <p class="foot">ほかに考えた案（案B・案C）は、最後の付録にまとめています。</p>
+      </div>
+      <span class="no">2</span>
+    </section>
+
+    <!-- 3 利用状況 -->
+    <section class="slide" id="s3">
+      <div class="head">
+        <h2>神大家AIナビの利用状況</h2>
+        <div class="guide"><div class="bubble"><b>20アカウント</b>が<br>使ってくれたよ</div><svg aria-hidden="true"><use href="#ym-yay"/></svg></div>
+      </div>
+      <div class="body">
+        <table class="t">
+          <thead><tr><th>週（月曜〜）</th><th class="num">利用アカウント</th><th class="num">質問・検索</th><th class="num">オプチャ一覧の表示</th></tr></thead>
+          <tbody>
+            <tr><td>11/9〜</td><td class="num">3</td><td class="num">9<span class="bar" style="width:.9em"></span></td><td class="num">0</td></tr>
+            <tr><td>11/16〜 <span class="pill">11/20 エグゼ会員へご案内</span></td><td class="num">9</td><td class="num">32<span class="bar" style="width:3.2em"></span></td><td class="num">21<span class="bar b2" style="width:2.1em"></span></td></tr>
+            <tr><td>11/23〜</td><td class="num">15</td><td class="num">42<span class="bar" style="width:4.2em"></span></td><td class="num">24<span class="bar b2" style="width:2.4em"></span></td></tr>
+            <tr><td>11/30〜 <span class="pill">12/1 会員全員へ講座動画探しを公開</span></td><td class="num">8</td><td class="num">31<span class="bar" style="width:3.1em"></span></td><td class="num">10<span class="bar b2" style="width:1em"></span></td></tr>
+          </tbody>
+        </table>
+        <div class="grid2">
+          <div class="card g">11/20 以降、<span class="hl">20アカウント</span>が利用し、うち <span class="hl">13</span> が2日以上使っています。</div>
+          <div class="card o">回答の評価（11/20 以降）：良い <span class="hl">4件</span>・悪い <span class="hl">0件</span>。</div>
+        </div>
+        <p class="foot">数字は12月3日時点（11/30〜の週は12/3までの4日分）。松野の利用は除き、個人に戻せない件数だけを数えています。運営の皆さまの利用は含まれる可能性があります。</p>
+      </div>
+      <span class="no">3</span>
+    </section>
+
+    <!-- 4 進展① -->
+    <section class="slide" id="s4">
+      <div class="head">
+        <h2>前回（11/25）からの進展①</h2>
+        <div class="guide"><div class="bubble">講座動画が<br><b>探しやすく</b>なったよ</div><svg aria-hidden="true"><use href="#ym"/></svg></div>
+      </div>
+      <div class="body">
+        <div class="grid3">
+          <div class="card o"><h4>講座動画を探しやすく</h4>講座名でも探し、回答の最初に一覧を表示。12/1 に会員全員へ公開しました。</div>
+          <div class="card n"><h4>字幕の誤字</h4>「高校→公庫」「有志→融資」などの聞き間違いを直し、全講座に反映しました。</div>
+          <div class="card g"><h4>停止への備え</h4>15分ごとの見回りと、「一時停止中」をお知らせする入口ページを用意しました。</div>
+        </div>
+        <div class="grid2">
+          <div class="card"><h4>11/22 の停止</h4>提供元の回答（原因と対応）を 11/25 に共有しました。</div>
+          <div class="card"><h4>オプチャ一覧</h4>本文の表示を広げ、列の幅を調整できるようにしました。</div>
+        </div>
+      </div>
+      <span class="no">4</span>
+    </section>
+
+    <!-- 5 進展② -->
+    <section class="slide" id="s5">
+      <div class="head">
+        <h2>前回からの進展② 12/2〜の改修とバックアップの復旧</h2>
+        <div class="guide"><div class="bubble">名指しの要約は<br><b>その講座だけ</b>で答えるよ</div><svg aria-hidden="true"><use href="#ym-point"/></svg></div>
+      </div>
+      <div class="body">
+        <div class="grid3">
+          <div class="card o"><h4>講座を名指しした要約</h4>「〇〇の講座を要約して」と聞かれた時は、その講座の字幕だけをもとに要約するようにしました。別の講座やオプチャの内容が混ざりません。</div>
+          <div class="card n"><h4>候補をボタンで選んで要約</h4>講座名があいまいな時は、候補の講座をボタンで出し、選んだ講座を要約します。<br><small>いまは管理者の画面でお試しいただける状態です。</small></div>
+          <div class="card g"><h4>WeStudy バックアップの復旧</h4>毎週日曜12時に、講座ページとフォーラム（約330ページ）を Dropbox へ保存する動きが元に戻りました。</div>
+        </div>
+      </div>
+      <span class="no">5</span>
+    </section>
+
+    <!-- 6 持ち帰り事項 -->
+    <section class="slide" id="s6">
+      <div class="head">
+        <h2>持ち帰り事項の状況</h2>
+        <div class="guide"><div class="bubble">運営の皆さまの分も<br><b>教えてください</b></div><svg aria-hidden="true"><use href="#ym-ask"/></svg></div>
+      </div>
+      <div class="body">
+        <table class="t">
+          <thead><tr><th>事項</th><th>担当</th><th>状況</th></tr></thead>
+          <tbody>
+            <tr><td>質問数からの費用の試算と、予測・実績の表示</td><td>松野</td><td>12/9 の決定を受けて着手</td></tr>
+            <tr><td>承認の作り直し（自動承認がうまく働かない原因と、負担を減らす方法）</td><td>松野</td><td>12/9 の決定を受けて着手</td></tr>
+            <tr><td>入口のURL見直し（停止表示に必要）</td><td>松野</td><td>ドメインのご回答待ち</td></tr>
+            <tr><td>利用者への使い心地の聞き取り（11/29 まで）</td><td>運営</td><td>結果を伺いたい</td></tr>
+            <tr><td>復元作業の整理の共有／今後の取り組みリスト</td><td>運営</td><td>伺いたい</td></tr>
+            <tr><td>Vimeo 動画退避の打ち合わせ設定／個別相談のご案内</td><td>運営</td><td>伺いたい</td></tr>
+          </tbody>
+        </table>
+        <p class="foot">LINE連携は 11/25 の決定により、この表から外しています。</p>
+      </div>
+      <span class="no">6</span>
+    </section>
+
+    <!-- 7 承認：分かっていること -->
+    <section class="slide" id="s7">
+      <div class="head">
+        <h2><span class="tagno">★</span>本日いちばん決めたいこと：1月の一般公開での承認の方法</h2>
+        <div class="guide"><div class="bubble">いまは<b>氏名の表記</b>で<br>外れてしまうんだ</div><svg aria-hidden="true"><use href="#ym-think"/></svg></div>
+      </div>
+      <div class="body">
+        <p>第4回で方向はほぼ決まりました。本日は、その方向で1月に間に合わせるための細かい点を決めたいと思います。</p>
+        <div class="card g">
+          <h4>決まっていること（第4回・11/25 目黒さんのご回答より）</h4>
+          <ul>
+            <li>有料は月額のサブスク。支払いの確認と、承認リストの手入れは事務局が担える。</li>
+            <li>判定は「決済済みの一覧」で行い、申込者を毎回目で確かめることはしない。</li>
+            <li>承認用リストは Google ドライブに置く。項目は会員番号・氏名・都道府県・AIナビ用メール。</li>
+            <li>先に対象者を登録し、その後で本人がアカウントを作る2段階。</li>
+            <li>退会はリストから消す運用。ただし消し漏れが起きることがある。</li>
+          </ul>
+        </div>
+        <div class="card warn"><strong>いまの課題：</strong>今の自動承認は名簿（約2,700件）と<strong>氏名の表記</strong>で照合しており、空白や全角・半角の違いで外れてしまいます。新規登録は 11/28 から止めています。</div>
+      </div>
+      <span class="no">7</span>
+    </section>
+
+    <!-- 8 案Aの流れ -->
+    <section class="slide" id="s8">
+      <div class="head">
+        <h2>承認の方法：事務局のリストを正にする</h2>
+        <div class="guide"><div class="bubble"><b>番号とメール</b>で照合。<br>名前は使わないよ</div><svg aria-hidden="true"><use href="#ym-point"/></svg></div>
+      </div>
+      <div class="body">
+        <div class="hflow">
+          <div class="step o"><b>① 事務局</b><br>支払いを確かめ、共有シートに1行足す（会員番号・氏名・都道府県・メール・状態「有効」）</div>
+          <div class="harrow">▶</div>
+          <div class="step"><b>② AIナビ</b><br>毎朝シートを読み込む（急ぎの時は管理画面の「今すぐ読み込む」ボタン）</div>
+          <div class="harrow">▶</div>
+          <div class="step g"><b>③ 会員</b><br>登録画面で会員番号とメールを入力。両方合えば、承認待ちなしでその場で使える</div>
+          <div class="harrow">▶</div>
+          <div class="step"><b>④ 退会・未払い</b><br>状態を「停止」にする。翌朝からログインできなくなる</div>
+        </div>
+        <div class="grid2">
+          <div class="card g">
+            <h4>よい所</h4>
+            <ul>
+              <li>照合に氏名を使わないので、空白や全角・半角の違いで外れない。</li>
+              <li>事務局の手作業は「1行足す・状態を変える」だけ。</li>
+              <li>第4回で決めた「Google ドライブのリスト」「先に登録→本人がアカウント作成の2段階」のとおり。</li>
+            </ul>
+          </div>
+          <div class="card o">
+            <h4>気になる所</h4>
+            <ul>
+              <li>事務局が1行足すまでは使えない（最大で翌朝まで。ボタンで即時にもできる）。</li>
+              <li><strong>番号とメールが合わない人</strong>には「事務局へお問い合わせください」と出し、管理画面の<strong>保留一覧</strong>に残します。運営の方が見て、リストを直すか判断してください。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <span class="no">8</span>
+    </section>
+
+    <!-- 9 決めたいこと5つ -->
+    <section class="slide" id="s9">
+      <div class="head">
+        <h2>この方法で、本日決めたいこと（5つ）</h2>
+        <div class="guide"><div class="bubble">この5つが決まれば<br><b>作り始められる</b>よ</div><svg aria-hidden="true"><use href="#ym-yay"/></svg></div>
+      </div>
+      <div class="body">
+        <ol class="numlist o">
+          <li><span><strong>リストの持ち主と置き場所</strong>：持ち主は事務局。共有ドライブのどこに置くか。</span></li>
+          <li><span><strong>列</strong>：会員番号・氏名・都道府県・メール・状態（有効／停止）・更新日。パスワードは入れません。</span></li>
+          <li><span><strong>照合のしかた</strong>：「会員番号＋メール」でよいか。</span></li>
+          <li><span><strong>退会・未払い</strong>：「停止」にするか、行を消すか。</span></li>
+          <li><span><strong>今のエグゼ会員の利用者（約20人）の移し方</strong>：リストに載せれば、そのまま使えるようにします。</span></li>
+        </ol>
+      </div>
+      <span class="no">9</span>
+    </section>
+
+    <!-- 10 教えていただきたいこと4つ -->
+    <section class="slide" id="s10">
+      <div class="head">
+        <h2>この方法で、教えていただきたいこと（4つ）</h2>
+        <div class="guide"><div class="bubble">ここは運営の皆さまに<br><b>教えてほしい</b>な</div><svg aria-hidden="true"><use href="#ym-ask"/></svg></div>
+      </div>
+      <div class="body">
+        <ol class="numlist">
+          <li><span>会員番号は、オレンジフォームの申込の時点で決まっていますか（入会と同時に番号が出ますか）。</span></li>
+          <li><span>申込のメールと、AIナビで使いたいメールが違う方は、どう扱いますか。</span></li>
+          <li><span>決済サービスの名前と、その一覧を直接読めるか（読めれば事務局の手入れをさらに減らせます）。</span></li>
+          <li><span>消し漏れへの備えとして、月1回、決済の件数とリストの「有効」の件数を管理画面に並べてお見せしましょうか。</span></li>
+        </ol>
+      </div>
+      <span class="no">10</span>
+    </section>
+
+    <!-- 11 その他 -->
+    <section class="slide" id="s11">
+      <div class="head">
+        <h2>その他の決めたいこと</h2>
+        <div class="guide"><div class="bubble">ほかにも<br><b>3つ</b>決めたいよ</div><svg aria-hidden="true"><use href="#ym"/></svg></div>
+      </div>
+      <div class="body">
+        <div class="grid3">
+          <div class="card o"><h4>① 改善履歴のお知らせ</h4><p>AIナビの改善の記録を、トップページで会員の皆さまにお知らせするか。</p></div>
+          <div class="card n"><h4>② Vimeo 動画の退避</h4><p>退避の方法と作業の権限。打ち合わせの日程を決めたい。</p></div>
+          <div class="card g"><h4>③ WeStudy のバックアップ</h4><p>保存する対象と権限、止まった時の戻し方。</p></div>
+        </div>
+        <div>
+          <h4>12/5 の個別相談の結果</h4>
+          <div class="fill">（12/5 の個別相談の結果をここに入れます）</div>
+        </div>
+      </div>
+      <span class="no">11</span>
+    </section>
+
+    <!-- 12 ToDo -->
+    <section class="slide" id="s12">
+      <div class="head">
+        <h2>次回までの ToDo</h2>
+        <div class="guide"><div class="bubble">今日決まったことを<br><b>書きこもう</b></div><svg aria-hidden="true"><use href="#ym-point"/></svg></div>
+      </div>
+      <div class="body">
+        <table class="t blank">
+          <thead><tr><th style="width:55%">事項</th><th style="width:15%">担当</th><th style="width:30%">期限</th></tr></thead>
+          <tbody>
+            <tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr>
+            <tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr>
+          </tbody>
+        </table>
+        <p class="foot">本日の決定を受けて記入します。</p>
+      </div>
+      <span class="no">12</span>
+    </section>
+
+    <!-- 13 付録：案B・案C -->
+    <section class="slide appx" id="s13">
+      <div class="head">
+        <h2>付録：ほかに考えた案（案B・案Cの流れ）</h2>
+        <div class="guide"><div class="bubble">ほかにも<br><b>2つ</b>考えてみたよ</div><svg aria-hidden="true"><use href="#ym-think"/></svg></div>
+      </div>
+      <div class="body">
+        <div class="grid2">
+          <div class="plan">
+            <h4>案B　申込フォームの一覧をそのまま読む</h4>
+            <div class="step"><b>会員</b>　オレンジフォームで申し込む</div><div class="arrow">▼</div>
+            <div class="step"><b>事務局</b>　支払いを確かめ、「支払い済み」の列に印を付ける</div><div class="arrow">▼</div>
+            <div class="step"><b>AIナビ</b>　毎朝フォームの一覧を読み、印のある人を通す</div><div class="arrow">▼</div>
+            <div class="step"><b>退会</b>　印を外す（退会の情報はフォームに無いため、別の手当てが要る）</div>
+          </div>
+          <div class="plan">
+            <h4>案C　招待メールから登録する</h4>
+            <div class="step"><b>事務局</b>　支払いを確かめる</div><div class="arrow">▼</div>
+            <div class="step"><b>事務局</b>　管理画面から1人ずつ招待メールを送る</div><div class="arrow">▼</div>
+            <div class="step"><b>会員</b>　メールのリンクから登録して使う</div><div class="arrow">▼</div>
+            <div class="step"><b>退会</b>　管理画面でその人を1人ずつ停止する</div>
+          </div>
+        </div>
+        <p class="foot">本編の方法（事務局のリストを正にする）を「案A」として比べています。</p>
+      </div>
+      <span class="no">13</span>
+    </section>
+
+    <!-- 14 付録：比べ -->
+    <section class="slide appx" id="s14">
+      <div class="head">
+        <h2>付録：ほかに考えた案（比べ）</h2>
+        <div class="guide"><div class="bubble">表にすると<br><b>違い</b>が見えるね</div><svg aria-hidden="true"><use href="#ym"/></svg></div>
+      </div>
+      <div class="body">
+        <table class="t stack">
+          <thead><tr><th style="width:13%"></th><th class="rec" style="width:29%">案A　事務局のリスト</th><th style="width:29%">案B　申込フォームの一覧</th><th style="width:29%">案C　招待メール</th></tr></thead>
+          <tbody>
+            <tr><th>事務局の手間</th><td class="rec" data-l="案A　事務局のリスト">1人ごとに1行足す・状態を変える</td><td data-l="案B　申込フォームの一覧">「支払い済み」の印を付けるだけ</td><td data-l="案C　招待メール">1人ごとに招待メールを送る</td></tr>
+            <tr><th>会員が使えるまで</th><td class="rec" data-l="案A　事務局のリスト">1行足した翌朝（ボタンで即時も可）</td><td data-l="案B　申込フォームの一覧">印を付けた翌朝</td><td data-l="案C　招待メール">招待メールを受け取ってすぐ</td></tr>
+            <tr><th>退会の扱い</th><td class="rec" data-l="案A　事務局のリスト">「停止」にすれば翌朝から止まる</td><td data-l="案B　申込フォームの一覧">フォームに退会の情報が無く、別の一覧か列が要る</td><td data-l="案C　招待メール">管理画面で1人ずつ停止</td></tr>
+            <tr><th>表記ゆれへの強さ</th><td class="rec" data-l="案A　事務局のリスト">強い（会員番号＋メールで照合。氏名は使わない）</td><td data-l="案B　申込フォームの一覧">ふつう（申込時の入力をそのまま使うので、打ち間違いが残る）</td><td data-l="案C　招待メール">強い（リンクで本人が決まる）</td></tr>
+            <tr><th>作業の見込み</th><td class="rec" data-l="案A　事務局のリスト">約8時間（第4回 ToDo「承認の作り直し」の範囲）</td><td data-l="案B　申込フォームの一覧">見積もっていません</td><td data-l="案C　招待メール">見積もっていません</td></tr>
+          </tbody>
+        </table>
+        <p class="foot">案Aは本編の方法です。案B・案Cの作業時間は見積もっていません。</p>
+      </div>
+      <span class="no">14</span>
+    </section>
+
+  </div>
+
+  <p class="note">※ スマホでは1枚ずつ縦に読めます。印刷（PDF保存）すると、1ページ1枚の横向きで出ます。案内役の「やねまる」はこの資料のために描いたオリジナルです。</p>
+</body>
+</html>
