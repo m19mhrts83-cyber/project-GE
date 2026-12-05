@@ -545,8 +545,10 @@ def _nice_scale(m_per_px: float, target_px: float = 220) -> Tuple[int, float]:
     return 5000, 5000 / m_per_px
 
 
-def build_base_shapes(area: Area, proj: Projector, routes: List[List[Tuple[float, float]]]) -> List[Dict[str, Any]]:
-    """文字を含まない地図の図形（描く順）。"""
+def build_base_shapes(area: Area, proj: Projector, routes: List[List[Tuple[float, float]]],
+                      palette: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
+    """文字を含まない地図の図形（描く順）。palette で色を差し替えられる（v2 のセピア白地図など）."""
+    pal = {**PALETTE, **(palette or {})}
     sh: List[Dict[str, Any]] = []
 
     def P(pts: List[Tuple[float, float]]) -> List[Tuple[float, float]]:
@@ -555,22 +557,22 @@ def build_base_shapes(area: Area, proj: Projector, routes: List[List[Tuple[float
     for kind in ("green", "wood", "water"):
         for poly in area.polys:
             if poly["kind"] == kind:
-                sh.append({"t": "poly", "rings": [P(r) for r in poly["rings"]], "fill": PALETTE[kind]})
+                sh.append({"t": "poly", "rings": [P(r) for r in poly["rings"]], "fill": pal[kind]})
     for ww in area.waterways:
-        sh.append({"t": "line", "pts": P(ww), "w": 3, "c": PALETTE["water_line"]})
+        sh.append({"t": "line", "pts": P(ww), "w": 3, "c": pal["water_line"]})
     roads = [r for r in area.roads if r["cls"] in ROAD_WIDTH and not r.get("area") and not r.get("tunnel")]
     order = sorted(roads, key=lambda r: ROAD_WIDTH[r["cls"]])
     for r in order:
-        sh.append({"t": "line", "pts": P(r["coords"]), "w": ROAD_WIDTH[r["cls"]] + 2.4, "c": PALETTE["road_casing"]})
+        sh.append({"t": "line", "pts": P(r["coords"]), "w": ROAD_WIDTH[r["cls"]] + 2.4, "c": pal["road_casing"]})
     for r in order:
-        c = PALETTE["road_major"] if r["cls"] in MAJOR else PALETTE["road"]
+        c = pal["road_major"] if r["cls"] in MAJOR else pal["road"]
         sh.append({"t": "line", "pts": P(r["coords"]), "w": ROAD_WIDTH[r["cls"]], "c": c})
     for rl in area.rails:
-        sh.append({"t": "line", "pts": P(rl), "w": 6, "c": PALETTE["rail_dark"]})
-        sh.append({"t": "line", "pts": P(rl), "w": 3.2, "c": PALETTE["rail_light"], "dash": (14, 14)})
+        sh.append({"t": "line", "pts": P(rl), "w": 6, "c": pal["rail_dark"]})
+        sh.append({"t": "line", "pts": P(rl), "w": 3.2, "c": pal["rail_light"], "dash": (14, 14)})
     for rt in routes:
         # 下の道路が透けて見えるよう、ふちは付けずに点線だけ重ねる（道なりと分かるように）
-        sh.append({"t": "line", "pts": P(rt), "w": 5, "c": PALETTE["route"], "dash": (3, 8), "cap": "round"})
+        sh.append({"t": "line", "pts": P(rt), "w": 5, "c": pal["route"], "dash": (3, 8), "cap": "round"})
     return sh
 
 
@@ -699,11 +701,13 @@ def _svg_pin(p: Dict[str, Any]) -> str:
 
 # ---------------------------------------------------------------- PNG（Pillow）
 def render_png(path: Path, base: List[Dict[str, Any]], furn: List[Dict[str, Any]],
-               pins: Optional[List[Dict[str, Any]]], *, with_labels: bool) -> Any:
+               pins: Optional[List[Dict[str, Any]]], *, with_labels: bool,
+               palette: Optional[Dict[str, str]] = None) -> Any:
     from PIL import Image, ImageDraw, ImageFont  # noqa: WPS433
 
+    pal = {**PALETTE, **(palette or {})}
     ss = PNG_SCALE * 2  # 2 倍で描いて縮小（線をなめらかに）
-    img = Image.new("RGB", (PAGE_W * ss, PAGE_H * ss), PALETTE["paper"])
+    img = Image.new("RGB", (PAGE_W * ss, PAGE_H * ss), pal["paper"])
     dr = ImageDraw.Draw(img, "RGBA")
     fpath, fbold = find_font(False), find_font(True)
 
@@ -718,7 +722,7 @@ def render_png(path: Path, base: List[Dict[str, Any]], furn: List[Dict[str, Any]
         c = c.lstrip("#")
         return (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16), int(255 * op))
 
-    def text(x: float, y: float, s: str, size: float, anchor: str = "start", fill: str = PALETTE["text"],
+    def text(x: float, y: float, s: str, size: float, anchor: str = "start", fill: str = pal["text"],
              bold: bool = False) -> None:
         anc = {"start": "ls", "middle": "ms", "end": "rs"}[anchor]
         dr.text((x * ss, y * ss), s, font=font(size, bold), fill=rgba(fill), anchor=anc)
