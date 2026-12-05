@@ -19,6 +19,8 @@ Orca の定時実行の precheck に設定する:
 """
 from __future__ import annotations
 
+import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -45,6 +47,16 @@ STALL_MAX_AGE_H = 14.0
 def _is_error_line():
     import jarvis_weekly_review_314 as wr  # 週次レビューと同じ「エラー行」の定義を使う
     return wr.is_error_line
+
+
+def open_fb_pr_numbers() -> list[int]:
+    policy = json.loads((REPO / "config/fb_pr_policy.json").read_text(encoding="utf-8"))
+    result = subprocess.run(
+        ["gh", "pr", "list", "-R", SLUG, "--state", "open", "--search", policy["head_search"],
+         "--limit", "1000", "--json", "number"],
+        check=True, capture_output=True, text=True, timeout=30,
+    )
+    return [row["number"] for row in json.loads(result.stdout)]
 
 
 def collect(ctx: Ctx) -> None:
@@ -95,6 +107,16 @@ def collect(ctx: Ctx) -> None:
         ctx.add("red", "gha_312", f"312 の GHA が失敗: {', '.join(bad[:3])}")
     elif why:
         ctx.add("yellow", "gha_312_unreadable", f"312 の GHA を読めなかった（{why}）")
+
+    # 5. 317 の FB対応PR。既存の21:10に確認先を渡す。検出だけではマージしない。
+    try:
+        numbers = open_fb_pr_numbers()
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+        ctx.add("red", "fb_pr_unreadable", "317の未処理PRを確認できない。再確認し、判定不能なら松野さんへ")
+    else:
+        if numbers:
+            refs = " ".join(f"#{n}" for n in numbers)
+            ctx.add("red", "fb_pr_review", f"300 ラス隊長：317 CLAUDE.md「FB対応PR」に従い確認：{refs}")
 
 
 def main() -> int:
