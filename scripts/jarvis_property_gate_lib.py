@@ -1946,20 +1946,27 @@ def enqueue_inquiry_job(
             {"summary_json": sj, "updated_at": now}
         ).eq("id", deal_id).execute()
 
-    ins = (
-        sb.table("kurashift_jobs")
-        .insert(
-            {
-                "job_type": "re_deal_inquiry_send",
-                "title": f"第一問合せ(ゲート): {title}",
-                "status": "queued",
-                "payload": payload,
-                "created_by": "property_gate",
-            }
+    from postgrest.exceptions import APIError
+
+    try:
+        ins = (
+            sb.table("kurashift_jobs")
+            .insert(
+                {
+                    "job_type": "re_deal_inquiry_send",
+                    "title": f"第一問合せ(ゲート): {title}",
+                    "status": "queued",
+                    "payload": payload,
+                    "created_by": "property_gate",
+                }
+            )
+            .select("id")
+            .execute()
         )
-        .select("id")
-        .execute()
-    )
+    except APIError as exc:
+        if exc.code == "23505" and '"kurashift_jobs_active_inquiry_deal_uidx"' in (exc.message or ""):
+            return {"ok": True, "skipped": "job_exists"}
+        raise
     job_id = (ins.data or [{}])[0].get("id")
     return {"ok": True, "job_id": job_id, "inquiry_status": "sending"}
 

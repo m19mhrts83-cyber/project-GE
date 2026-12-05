@@ -22,6 +22,7 @@
   - 全経路の1日上限 `daily_send_cap`（5通）: 当日 JST に積まれた送信ジョブを全経路まとめて数える（人の分も数に入る）。
   - ふるい試しの上限: 自動分（`payload.auto`）だけ数えて **1日3通・直近7日で10通**（`inquiry_sieve.trial.auto_daily_cap`／`auto_weekly_cap`）。
 - **source=orca（117 の代行分）**: 114 で必ず B。511 も自動分としては受け付けない（`orca_requires_b`）。Yes 待ちで止まる。
+- **同時予約**：第一問合せが同じ案件で予約中・進行中なら、DBの部分一意索引が後着の登録を止める。114・Tier3は既存予約として扱い、追加の予約報告を出さない。
 - **全停止（止める1行）**: `config/kurashift_re_inquiry_auto.yaml` の `inquiry_send_stop: true`（または env／リポ変数 `JARVIS_INQUIRY_SEND_STOP=1`）。効く所: 511 キュー積み・Tier3・送信本体（`send_inquiry`）・Mac job worker（問合せジョブを queued のまま残す）・GHA ping（Vercel 予備を呼ばない）。Vercel 本体は env だけ見る。設定が読めない時は止める側に倒す。
   - GHA は main の設定を読む。Mac は `~/git-repos` の checkout を読む（main 追従が遅れると効かないので、急ぎは env／リポ変数）。
 

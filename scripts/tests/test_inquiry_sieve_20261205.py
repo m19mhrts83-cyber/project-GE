@@ -332,6 +332,22 @@ class Enqueue511Test(unittest.TestCase):
         gate = sb.updates[0]["summary_json"]["property_gate"]
         self.assertEqual(gate["trial_id"], "trial-test")
 
+    def test_overlapping_sources_skip_only_the_active_deal_conflict(self):
+        from postgrest.exceptions import APIError
+        from jarvis_property_gate_114 import hand_a_to_511
+
+        lane = {"lane": "A", "auto_send": True}
+        conflict = APIError({"code": "23505", "message":
+            'duplicate key value violates unique constraint "kurashift_jobs_active_inquiry_deal_uidx"'})
+        with mock.patch.object(Q, "insert", side_effect=conflict), mock.patch("jarvis_property_gate_114.post_slack") as report:
+            for source in ("gate_114_auto_a", "tier3_via_114_a"):
+                result = hand_a_to_511(SB(), deal(), lane, source=source, dry_run=False)
+                self.assertEqual(result, {"ok": True, "skipped": "job_exists"})
+            report.assert_not_called()
+        with mock.patch.object(Q, "insert", side_effect=APIError({"code": "23505", "message": "another index"})):
+            with self.assertRaises(APIError):
+                self.enq(SB())
+
     def test_daily_auto_cap_3(self):
         self.assertTrue(self.enq(SB(today_auto=2), dry_run=True).get("dry_run"))
         r = self.enq(SB(today_auto=3))
