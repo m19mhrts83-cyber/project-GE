@@ -6,6 +6,24 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "上流から渡された1件の送信下書きに対し、宛先整合・本人名義・運営除外の3点のみを点検し、OK/NG判定および理由をSlack各チャンネルに報告するワークフロー。",
+  "plain": {
+    "one_line": "送る前のメール下書きを、宛先・送り主・送ってはいけない相手の3点だけ機械で確かめ、OK か NG かを知らせる係。送信はしない。",
+    "when": [
+      "上流の係が下書きを置いた時（置き場は15分ごとに見に行く）",
+      "手で頼まれた時"
+    ],
+    "looks_at": [
+      "上流の係が作った、送る前の下書き（1件ずつ）"
+    ],
+    "outputs": [
+      "OK なら件数だけを Slack #report へ",
+      "NG なら理由1行を Slack #consult へ"
+    ],
+    "owner_judges": [
+      "NG の下書きを直すか、送るのをやめるか（#consult を見て決める）",
+      "送信ボタンを押すのは松野さん（この係は送らない）"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -75,7 +93,8 @@
       "implementation": "未確認",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "311 CLAUDE.md l.17（上流: 211 apply後自動enqueue／ホーク send_gate_311）・311 flow.md l.35（draft_path＋source のみ）・scripts/jarvis_send_gate_311.py l.3–7（--enqueue）"
+      "evidence": "311 CLAUDE.md l.17（上流: 211 apply後自動enqueue／ホーク send_gate_311）・311 flow.md l.35（draft_path＋source のみ）・scripts/jarvis_send_gate_311.py l.3–7（--enqueue）",
+      "plain_title": "下書きが届く（上流の係から）"
     },
     {
       "id": "n02",
@@ -100,7 +119,8 @@
       "implementation": "実装済",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "311 CLAUDE.md l.14・l.16（--from-inbox・launchd 15分）・311 flow.md l.30（経路A）・scripts/jarvis_send_gate_311.py l.997–1075（inbox 処理・processed/ へ移動・l.1068 読めない時は残す）"
+      "evidence": "311 CLAUDE.md l.14・l.16（--from-inbox・launchd 15分）・311 flow.md l.30（経路A）・scripts/jarvis_send_gate_311.py l.997–1075（inbox 処理・processed/ へ移動・l.1068 読めない時は残す）",
+      "plain_title": "置き場の下書きを見つける"
     },
     {
       "id": "n03",
@@ -125,7 +145,8 @@
       "implementation": "実装済",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "311 CLAUDE.md l.10（点検本体はルールエンジン Python）・l.12–15・scripts/jarvis_send_gate_311.py l.2（LLMなし）・l.78（終了コード）・l.882〜（main）"
+      "evidence": "311 CLAUDE.md l.10（点検本体はルールエンジン Python）・l.12–15・scripts/jarvis_send_gate_311.py l.2（LLMなし）・l.78（終了コード）・l.882〜（main）",
+      "plain_title": "点検を始める"
     },
     {
       "id": "n04",
@@ -150,7 +171,8 @@
       "implementation": "実装済",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "scripts/jarvis_send_gate_311.py l.304–310（_read_draft・DraftNotReady）"
+      "evidence": "scripts/jarvis_send_gate_311.py l.304–310（_read_draft・DraftNotReady）",
+      "plain_title": "下書きを読む"
     },
     {
       "id": "n05",
@@ -175,7 +197,8 @@
       "implementation": "実装済",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "scripts/jarvis_send_gate_311.py l.440–509（点検1 宛先）・l.511–558（点検1b 本文宛名↔実To）・311 CLAUDE.md l.45–50"
+      "evidence": "scripts/jarvis_send_gate_311.py l.440–509（点検1 宛先）・l.511–558（点検1b 本文宛名↔実To）・311 CLAUDE.md l.45–50",
+      "plain_title": "宛先が合っているか確かめる"
     },
     {
       "id": "n06",
@@ -200,7 +223,8 @@
       "implementation": "実装済",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "scripts/jarvis_send_gate_311.py l.560–587（点検2 送信者名義）・311 CLAUDE.md l.23"
+      "evidence": "scripts/jarvis_send_gate_311.py l.560–587（点検2 送信者名義）・311 CLAUDE.md l.23",
+      "plain_title": "送り主が本人名義か確かめる"
     },
     {
       "id": "n07",
@@ -225,7 +249,8 @@
       "implementation": "実装済",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "scripts/jarvis_send_gate_311.py l.589–605（点検3 禁止宛先）・311 CLAUDE.md l.19（banned_patterns.yaml）"
+      "evidence": "scripts/jarvis_send_gate_311.py l.589–605（点検3 禁止宛先）・311 CLAUDE.md l.19（banned_patterns.yaml）",
+      "plain_title": "送ってはいけない宛先がないか確かめる"
     },
     {
       "id": "n08",
@@ -250,7 +275,8 @@
       "implementation": "実装済",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "scripts/jarvis_send_gate_311.py l.120–129（3状態と終了コード）・l.607–614（理由）・311 CLAUDE.md l.23・311 flow.md l.35"
+      "evidence": "scripts/jarvis_send_gate_311.py l.120–129（3状態と終了コード）・l.607–614（理由）・311 CLAUDE.md l.23・311 flow.md l.35",
+      "plain_title": "OK か NG かを決める"
     },
     {
       "id": "n09",
@@ -275,7 +301,8 @@
       "implementation": "実装済",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "scripts/jarvis_send_gate_311.py l.703（OK→report）・l.722–740（_post_slack）・l.863–867・311 CLAUDE.md l.11・l.38・l.100–102"
+      "evidence": "scripts/jarvis_send_gate_311.py l.703（OK→report）・l.722–740（_post_slack）・l.863–867・311 CLAUDE.md l.11・l.38・l.100–102",
+      "plain_title": "OK を Slack で知らせる（件数だけ）"
     },
     {
       "id": "n10",
@@ -300,7 +327,8 @@
       "implementation": "未確認",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "scripts/jarvis_send_gate_311.py l.857–870（判定後に1回だけ投稿して終了）・311 CLAUDE.md l.38"
+      "evidence": "scripts/jarvis_send_gate_311.py l.857–870（判定後に1回だけ投稿して終了）・311 CLAUDE.md l.38",
+      "plain_title": "点検を終える"
     },
     {
       "id": "n11",
@@ -325,7 +353,8 @@
       "implementation": "実装済",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "scripts/jarvis_send_gate_311.py l.693・l.719（要確認・NG→consult）・l.722–740・311 CLAUDE.md l.22・l.38・l.101"
+      "evidence": "scripts/jarvis_send_gate_311.py l.693・l.719（要確認・NG→consult）・l.722–740・311 CLAUDE.md l.22・l.38・l.101",
+      "plain_title": "NG の理由を Slack で相談に出す"
     },
     {
       "id": "n12",
@@ -350,7 +379,8 @@
       "implementation": "実装済",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "311 CLAUDE.md l.13（経路B）・311 flow.md l.31（経路B: CLI 直呼び）・scripts/jarvis_send_gate_311.py l.1078–1090"
+      "evidence": "311 CLAUDE.md l.13（経路B）・311 flow.md l.31（経路B: CLI 直呼び）・scripts/jarvis_send_gate_311.py l.1078–1090",
+      "plain_title": "手で点検を頼む"
     }
   ],
   "edges": [
@@ -481,6 +511,12 @@
       "date": "2026-12-06",
       "change": "311 の CLAUDE.md・flow.md・jarvis_send_gate_311.py の行番号を根拠に、主体・実行者・入力／出力・成功／失敗・接続（12→3・8→11・11→10）を埋めた。確認は「文書で確認（実ログ未確認）」",
       "by": "Claude Code（大佐の点検 12/6 への直し）",
+      "source_url": ""
+    },
+    {
+      "date": "2026-12-06",
+      "change": "人向けの層（plain: 1文・見る物・出す物・松野さんが判断する所）と工程の言い換え（plain_title）を追加。社員ページの型の見本",
+      "by": "Claude Code（社員ページの見せ方の直し）",
       "source_url": ""
     }
   ]

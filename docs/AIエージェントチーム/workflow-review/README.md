@@ -27,6 +27,11 @@ Claudeチャット：添付のフローHTMLをArtifactとして表示（必要�
 Claude Code：同じフローJSON/MDを読み、番号を宣言して実行・検証。ローカルHTMLをブラウザで開いて参照できる。実行状態はTASK.md/実run記録が正本、Artifactの手動状態は補助。
 Claudeの文脈だけでDB保存/対外送信が可能とは限らない。利用可能ツールと権限を確認し、接続がなければ実装TASKへ渡す。
 
+## 社員ページに出す時（2026-12-06）
+
+ダッシュボードの社員ページは二層（上＝本人が判断する物・専門用語なし／下＝詳細・AI 向け）と「図→直す→プロンプト」の並び。
+図には開始のきっかけと Slack の報告先（チャンネルごと）を別の形・色で描く。決まりとひな形は `docs/AIエージェントチーム/社員ビルダー/README.md` の「社員ページの型」。
+
 ## ノードと状態の契約
 
 `flow.json`のnodes/edgesを図とプロンプトの共通入力にする。nodesにはid、source_id、number、title、actor、executor、input/output、success/failure、implementation。edgesにはfrom/to、condition、kind（normal/branch/retry/next_run）。

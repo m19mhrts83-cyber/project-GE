@@ -13,6 +13,17 @@
     "version": {"type": "string"},
     "reference_date": {"type": ["string", "null"]},
     "purpose": {"type": "string"},
+    "plain": {
+      "type": ["object", "null"],
+      "description": "人向けの層（社員ページの上半分・2026-12-06）。専門用語・ファイル名・スクリプト名・ID を書かない",
+      "properties": {
+        "one_line": {"type": "string"},
+        "when": {"type": "array", "items": {"type": "string"}},
+        "looks_at": {"type": "array", "items": {"type": "string"}},
+        "outputs": {"type": "array", "items": {"type": "string"}},
+        "owner_judges": {"type": "array", "items": {"type": "string"}}
+      }
+    },
     "state": {"type": "string", "enum": ["draft", "confirmed"]},
     "confirmed_by": {"type": "string"},
     "confirmed_at": {"type": "string"},
@@ -44,7 +55,8 @@
           "confirmed": {"type": "string"},
           "run_state": {"type": "string"},
           "artifacts": {"type": "array"},
-          "uses": {"type": "array", "items": {"type": "string"}}
+          "uses": {"type": "array", "items": {"type": "string"}},
+          "plain_title": {"type": "string", "description": "人向けの工程名（平易な動詞。例「メールを読む」「Slack で知らせる」）。技術の名前は title に書く"}
         }
       }
     },

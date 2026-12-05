@@ -301,6 +301,8 @@ def normalize_flow(raw: Any, *, agent_id: str, flow_rel: str) -> dict[str, Any]:
                 for a in (n.get("artifacts") or [])
             ],
             "uses": [str(u) for u in (n.get("uses") or [])],
+            # 人向けの言い換え（平易な動詞。無ければ工程名から括弧・記号を落とした物。2026-12-06）
+            "plain_title": _text(n.get("plain_title")),
         }
         for f in NODE_FIELDS:
             node[f] = _text(n.get(f)) or UNFILLED
@@ -370,6 +372,7 @@ def normalize_flow(raw: Any, *, agent_id: str, flow_rel: str) -> dict[str, Any]:
             for r in (raw.get("review_log") or []) if isinstance(r, dict)
         ],
     }
+    flow["plain"] = _plain_block(raw.get("plain"))
     flow["counts"] = {
         "nodes": len(nodes),
         "edges": len(edges),
@@ -383,6 +386,32 @@ def normalize_flow(raw: Any, *, agent_id: str, flow_rel: str) -> dict[str, Any]:
         "by_kind": {k: sum(1 for e in edges if e["kind"] == k) for k in ("normal", "branch", "retry", "next_run")},
     }
     return flow
+
+
+def _plain_block(raw: Any) -> dict[str, Any]:
+    """人向けの層（社員ページの上半分）。flow.json の plain。無い欄は空（画面は他の情報から出すか「未記入」）。"""
+    r = raw if isinstance(raw, dict) else {}
+
+    def rows(k: str) -> list[str]:
+        v = r.get(k)
+        return [_text(x) for x in v if _text(x)] if isinstance(v, list) else ([_text(v)] if _text(v) else [])
+
+    return {
+        "one_line": _text(r.get("one_line")),
+        "when": rows("when"),
+        "looks_at": rows("looks_at"),
+        "outputs": rows("outputs"),
+        "owner_judges": rows("owner_judges"),
+    }
+
+
+def plain_title(node: dict[str, Any]) -> str:
+    """人向けの工程名。plain_title が無ければ、工程名から括弧書き・先頭の「A:」などを落とす（言い換えはしない）。"""
+    if node.get("plain_title"):
+        return str(node["plain_title"])
+    t = re.sub(r"[（(][^）)]*[）)]", "", str(node.get("title") or ""))
+    t = re.sub(r"^\s*[A-Z]\s*[:：]\s*", "", t)
+    return re.sub(r"\s+", " ", t).strip() or str(node.get("title") or "")
 
 
 def load_flow(agent_id: str, registry: dict[str, Any], hub: Path = HUB) -> dict[str, Any] | None:
@@ -415,24 +444,82 @@ ACTOR_ICON = {"人": "👤", "AI": "🤖", "プログラム": "⚙️", "外部�
 ACTOR_CLASS = {"人": "human", "AI": "ai", "プログラム": "prog", "外部サービス": "ext", "未確認": "unk"}
 
 
-def build_mermaid(flow: dict[str, Any], *, with_returns: bool) -> str:
-    """工程図。通常の流れ（normal・branch）だけ／戻り（retry＝点線・next_run＝太線）も出す。"""
+# 報告・合図の出口（2026-12-06 松野さん: 図で「どこへ合図・報告が出るか」を見えるように。いけとも式の「開始トリガー／終了報告」に寄せる）
+REPORT_EMPTY = {"", "未記入", "なし", "—", "-"}
+CHANNEL_RE = re.compile(r"#([a-z][a-z0-9_-]{1,30})")
+CHANNEL_STYLE = {
+    # チャンネル: (図の色, 矢印の言葉)
+    "report": ("#15803d", "報告"),
+    "consult": ("#c2410c", "相談"),
+    "ops": ("#b91c1c", "異常"),
+}
+
+
+def node_report_channels(node: dict[str, Any], *, title_only: bool = False) -> list[str]:
+    """工程が合図・報告を出す Slack のチャンネル。report 欄が空なら工程名から。チャンネルが無く Slack とだけある時は "slack"。
+
+    title_only: 工程名に Slack・#チャンネルがある「知らせる工程」だけ（工程が多い図で線が絡まないように）。"""
+    rep = _text(node.get("report"))
+    title = _text(node.get("_orig_title") or node.get("title"))
+    src = title if title_only else (rep if rep not in REPORT_EMPTY else title)
+    chans: list[str] = []
+    for m in CHANNEL_RE.finditer(src):
+        if m.group(1) not in chans:
+            chans.append(m.group(1))
+    if not chans and re.search(r"slack", src, re.I) and not re.search(r"送信しない|整形", src):
+        chans.append("slack")
+    return chans
+
+
+def start_label(agent: dict[str, Any] | None) -> str:
+    """開始のきっかけ（registry の trigger／schedule）。無ければ空。"""
+    if not agent:
+        return ""
+    trig, sched = _text(agent.get("trigger")), _text(agent.get("schedule"))
+    parts = [x for x in (trig, sched) if x]
+    return "・".join(parts)
+
+
+def build_mermaid(
+    flow: dict[str, Any],
+    *,
+    with_returns: bool,
+    agent: dict[str, Any] | None = None,
+    lanes: bool = True,
+    title_limit: int = 28,
+) -> str:
+    """工程図。通常の流れ（normal・branch）だけ／戻り（retry＝点線・next_run＝太線）も出す。
+
+    いけとも式に寄せて、開始のきっかけ（▶）と、合図・報告の出口（📣 Slack #チャンネル）を別の形・色で描く。
+    """
     lines = ["flowchart TD"]
     by_lane: dict[str, list[dict[str, Any]]] = {}
     for n in flow["nodes"]:
         by_lane.setdefault(n["lane"], []).append(n)
     # 工程が多い時（613 は31）はレーンの枠を描かない。枠があると横に広がり余白だらけになるため、
     # 工程名の頭にレーン番号（L1…）を付けて代わりにする
-    use_lanes = len(flow["nodes"]) <= SUBGRAPH_MAX
+    use_lanes = lanes and len(flow["nodes"]) <= SUBGRAPH_MAX
     for i, lane in enumerate(flow["lanes"]):
         if use_lanes:
             lines.append(f'  subgraph L{i}["{_mm(lane["title"], 40)}"]')
         for n in by_lane.get(lane["id"], []):
             icon = ACTOR_ICON.get(n["actor"], "❔")
-            tag = "" if use_lanes else f"L{i + 1}・"
-            lines.append(f'    {_safe_id(n["id"])}["{tag}{n["number"]} {icon} {_mm(n["title"])}"]')
+            tag = "" if use_lanes or not lanes else f"L{i + 1}・"
+            lines.append(f'    {_safe_id(n["id"])}["{tag}{n["number"]} {icon} {_mm(n["title"], title_limit)}"]')
         if use_lanes:
             lines.append("  end")
+    link = 0  # linkStyle の番号（描いた矢印の順）
+    link_styles: list[str] = []
+    # 開始のきっかけ: 入ってくる矢印の無い工程へ
+    start = start_label(agent)
+    if start and flow["nodes"]:
+        incoming = {e["to"] for e in flow["edges"] if e["kind"] in ("normal", "branch")}
+        entries = [n for n in flow["nodes"] if n["id"] not in incoming][:3] or flow["nodes"][:1]
+        lines.append(f'  start_(["▶ きっかけ: {_mm(start, 34)}"])')
+        for n in entries:
+            lines.append(f"  start_ --> {_safe_id(n['id'])}")
+            link_styles.append(f"  linkStyle {link} stroke:#0f766e,stroke-width:2px")
+            link += 1
     for e in flow["edges"]:
         if e["kind"] in ("retry", "next_run") and not with_returns:
             continue
@@ -440,18 +527,59 @@ def build_mermaid(flow: dict[str, Any], *, with_returns: bool) -> str:
         label = _mm(e["condition"], 16) if e["condition"] else ""
         arrow = {"retry": "-.->", "next_run": "==>"}.get(e["kind"], "-->")
         lines.append(f'  {a} {arrow}|"{label}"| {b}' if label else f"  {a} {arrow} {b}")
+        link += 1
+    # 合図・報告の出口（Slack のチャンネルごとに1つ）。矢印は色つきの破線で、工程の流れと分ける
+    reporters: dict[str, list[dict[str, Any]]] = {}
+    title_only = len(flow["nodes"]) > SUBGRAPH_MAX
+    for n in flow["nodes"]:
+        for ch in node_report_channels(n, title_only=title_only):
+            reporters.setdefault(ch, []).append(n)
+    if reporters:
+        lines.append('  subgraph OUT_["Slack の報告先"]')
+        for ch in reporters:
+            name = "Slack（チャンネル未記入）" if ch == "slack" else f"Slack #35;{ch}"
+            lines.append(f'    ch_{_safe_id(ch)}{{{{"📣 {name}"}}}}')
+        lines.append("  end")
+        for ch, nodes in reporters.items():
+            color, word = CHANNEL_STYLE.get(ch, ("#7c3aed", "合図"))
+            for n in nodes:
+                lines.append(f'  {_safe_id(n["id"])} -->|"{word}"| ch_{_safe_id(ch)}')
+                link_styles.append(f"  linkStyle {link} stroke:{color},stroke-width:2px,stroke-dasharray:6 4")
+                link += 1
+    lines += link_styles
     lines += [
         "  classDef human fill:#fde7c8,stroke:#b8741a,color:#3b2405",
         "  classDef ai fill:#e3dcfb,stroke:#6b4fd8,color:#21124d",
         "  classDef prog fill:#d6ecfa,stroke:#2a7ab8,color:#0b2a40",
         "  classDef ext fill:#d9f2e2,stroke:#2f8f57,color:#0d3320",
         "  classDef unk fill:#eeeeee,stroke:#888888,color:#222222,stroke-dasharray:4 3",
+        "  classDef start fill:#ccfbf1,stroke:#0f766e,color:#073b36,stroke-width:2px",
+        "  classDef reportnode stroke-width:3px",
     ]
+    if start and flow["nodes"]:
+        lines.append("  class start_ start")
+    for ch in reporters:
+        color = CHANNEL_STYLE.get(ch, ("#7c3aed", ""))[0]
+        lines.append(f"  style ch_{_safe_id(ch)} fill:#ffffff,stroke:{color},color:{color},stroke-width:2px")
     for cls in ACTOR_CLASS.values():
         ids = [_safe_id(n["id"]) for n in flow["nodes"] if ACTOR_CLASS.get(n["actor"], "unk") == cls]
         if ids:
             lines.append(f"  class {','.join(ids)} {cls}")
+    rep_ids = sorted({_safe_id(n["id"]) for ns in reporters.values() for n in ns})
+    if rep_ids:
+        lines.append(f"  class {','.join(rep_ids)} reportnode")
     return "\n".join(lines) + "\n"
+
+
+def build_plain_mermaid(flow: dict[str, Any], agent: dict[str, Any] | None = None) -> str:
+    """人向けの図（社員ページの上の層）。平易な工程名・レーンの枠なし・通常の流れだけ。
+    開始のきっかけ（▶）と合図・報告の出口（📣 Slack #チャンネル）は build_mermaid と同じ形・色。"""
+    plain = {**flow, "nodes": [{**n, "title": plain_title(n), "_orig_title": n["title"]} for n in flow["nodes"]], "lanes": [{"id": "_", "title": ""}]}
+    plain["nodes"] = [{**n, "lane": "_"} for n in plain["nodes"]]
+    when = (flow.get("plain") or {}).get("when") or []
+    start_agent = {"trigger": "", "schedule": when[0]} if when else agent
+    text = build_mermaid(plain, with_returns=False, agent=start_agent, lanes=False, title_limit=22)
+    return text
 
 
 def _safe_id(nid: str) -> str:
@@ -852,9 +980,12 @@ def build_payload(
         "mode": mode,
         "flow": flow,
         "mermaid": {
-            "normal": build_mermaid(flow, with_returns=False),
-            "all": build_mermaid(flow, with_returns=True),
+            "normal": build_mermaid(flow, with_returns=False, agent=agent),
+            "all": build_mermaid(flow, with_returns=True, agent=agent),
+            "plain": build_plain_mermaid(flow, agent),
         },
+        # 工程ごとの合図・報告の出口（図と工程表で同じ物を使う）
+        "node_channels": {n["id"]: node_report_channels(n) for n in flow["nodes"] if node_report_channels(n)},
         "prompts": None,
         "node_fix_prompts": {},
         "links": build_links(flow, agent, profile_vals),
@@ -988,7 +1119,7 @@ def main() -> int:
             print(f"{aid}: flow.json がありません（先に会話で起こすか、FlowForge から移す）", file=sys.stderr)
             return 2
         if args.mermaid:
-            sys.stdout.write(build_mermaid(flow, with_returns=True))
+            sys.stdout.write(build_mermaid(flow, with_returns=True, agent=(reg.get("agents") or {}).get(aid)))
             return 0
         mode = build_mode(aid, reg)
         vals = None if args.mode == "share" else flatten_profile(load_profile(args.profile))

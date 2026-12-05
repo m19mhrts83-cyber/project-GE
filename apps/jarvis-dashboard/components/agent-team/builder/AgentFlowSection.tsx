@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ACTOR_CLASS,
   ACTOR_ICON,
+  ACTOR_KIND,
   FLOW_REFLECT_NOTE,
+  plainTitle,
   type AgentFlowPayload,
   type FlowNode,
 } from "@/lib/agentFlow";
@@ -32,14 +34,29 @@ function implClass(k: string) {
   return { 実装済: "done", 一部: "part", 手動: "manual", 未実装: "todo", 未確認: "unk" }[k] || "unk";
 }
 
+function ChannelChips({ channels }: { channels?: string[] }) {
+  if (!channels?.length) return null;
+  return (
+    <span className="ab-chs">
+      {channels.map((c) => (
+        <span key={c} className={`ab-ch ab-ch-${c}`} title={c === "slack" ? "Slack（チャンネル未記入）" : `Slack #${c}`}>
+          📣 {c === "slack" ? "Slack" : `#${c}`}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function NodeCard({
   node,
   fixPrompt,
   playing,
+  channels,
 }: {
   node: FlowNode;
   fixPrompt?: string;
   playing: boolean;
+  channels?: string[];
 }) {
   return (
     <li className={`ab-node ab-a-${ACTOR_CLASS[node.actor] || "unk"} ${playing ? "is-playing" : ""}`} id={`step-${node.id}`}>
@@ -49,7 +66,11 @@ function NodeCard({
           <span className="ab-chip" title={node.actor} aria-label={`主体 ${node.actor}`}>
             {ACTOR_ICON[node.actor] || "❔"}
           </span>
-          <span className="ab-node-title">{node.title}</span>
+          <span className="ab-node-title">
+            <span className="ab-node-kind">{ACTOR_KIND[node.actor] || node.actor}：</span>
+            {node.title}
+            <ChannelChips channels={channels} />
+          </span>
           <span className={`ab-impl ab-impl-${implClass(node.implementation)}`}>{node.implementation}</span>
         </summary>
         <div className="ab-node-body">
@@ -85,21 +106,159 @@ function NodeCard({
   );
 }
 
-export default function AgentFlowSection({
-  payload,
-  agentName,
-  flowforgeViewUrl,
-}: {
-  payload: AgentFlowPayload;
-  agentName: string;
-  flowforgeViewUrl?: string;
-}) {
+/** ①図を見る → ②直す → ③プロンプトを出す（人向けの層・図のすぐ下にプロンプト） */
+export function AgentFlowHuman({ payload, agentName }: { payload: AgentFlowPayload; agentName: string }) {
   const { flow, prompts, mode } = payload;
   const c = flow.counts;
-  const [playIndex, setPlayIndex] = useState<number | null>(null);
   const [promptKind, setPromptKind] = useState<"own" | "share">("own");
   const [showPrompt, setShowPrompt] = useState(false);
   const [promptLane, setPromptLane] = useState("");
+  const [fixId, setFixId] = useState(flow.nodes[0]?.id || "");
+
+  const byLane = useMemo(() => {
+    const m = new Map<string, FlowNode[]>();
+    for (const n of flow.nodes) m.set(n.lane, [...(m.get(n.lane) || []), n]);
+    return m;
+  }, [flow.nodes]);
+
+  const buildLabel = mode === "new" ? "社員を作るプロンプトを出す" : "具体化するプロンプトを出す（既存のため差分だけ）";
+  const unconfirmedCount = flow.unconfirmed.length + c.actor_unconfirmed;
+  const laneKeys = prompts?.lanes ? Object.keys(prompts.lanes) : [];
+  const lanePrompt = promptLane && prompts?.lanes ? prompts.lanes[promptLane] : "";
+  const promptText = prompts ? lanePrompt || prompts[promptKind] : "";
+  const fixPrompt = payload.node_fix_prompts[fixId] || "";
+
+  return (
+    <section className="card ab-flow ab-steps" aria-labelledby="ab-flow-h">
+      <header className="ab-flow-head">
+        <h2 id="ab-flow-h">流れを見て、直して、プロンプトを出す</h2>
+        <span className={`ab-state ab-state-${flow.state}`}>{flow.state === "confirmed" ? "本人確認済み" : "下書き"}</span>
+      </header>
+      <ol className="ab-stepper" aria-label="進め方">
+        <li><a href="#ab-step-1"><b>1</b>図を見る</a></li>
+        <li aria-hidden="true">→</li>
+        <li><a href="#ab-step-2"><b>2</b>直す</a></li>
+        <li aria-hidden="true">→</li>
+        <li><a href="#ab-step-3"><b>3</b>プロンプトを出す</a></li>
+      </ol>
+
+      <div className="ab-step" id="ab-step-1">
+        <h3 className="ab-step-h"><b>1</b>図を見る</h3>
+        <FlowDiagram normal={payload.mermaid.normal} all={payload.mermaid.all} plain={payload.mermaid.plain} />
+      </div>
+
+      <div className="ab-step" id="ab-step-2">
+        <h3 className="ab-step-h"><b>2</b>直す（図を見ながら）</h3>
+        <p className="ab-step-lead">直したい工程を選んで依頼文をコピー → Claude Code に貼り、話して直します。直した結果は図に戻って確かめます。</p>
+        {flow.nodes.length ? (
+          <div className="ab-fix-row">
+            <label className="ab-fix-pick">
+              <span className="ab-sr">直す工程</span>
+              <select value={fixId} onChange={(e) => setFixId(e.target.value)}>
+                {flow.nodes.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.number}. {plainTitle(n)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {fixPrompt ? <CopyButton text={fixPrompt} label="この工程を直す依頼文をコピー" /> : null}
+            {prompts ? <CopyButton text={prompts.review} label="全体を点検してもらう文をコピー（チャッピー）" /> : null}
+          </div>
+        ) : null}
+        {unconfirmedCount ? <p className="ab-warn">まだ確かめていない所が {unconfirmedCount} 件あります（プロンプトにも一覧が入ります）。</p> : null}
+      </div>
+
+      <div className="ab-step" id="ab-step-3">
+        <h3 className="ab-step-h"><b>3</b>プロンプトを出す（直してから）</h3>
+        {prompts ? (
+          <>
+            <p className="ab-step-lead">図の通りで良ければ、この社員を具体化するプロンプトをコピーして Claude Code に貼ります。</p>
+            <div className="ab-build">
+              <CopyButton text={prompts.own} label="プロンプトをコピー" className="ab-btn-primary" />
+              <button type="button" className="ab-btn" aria-expanded={showPrompt} aria-controls="ab-prompt" onClick={() => setShowPrompt((v) => !v)}>
+                {showPrompt ? "中身を閉じる" : `中身を見る・選ぶ（${buildLabel}）`}
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="meta">停止の社員なのでプロンプトは出しません。</p>
+        )}
+        {prompts && showPrompt ? (
+          <div className="ab-prompt" id="ab-prompt">
+            <div className="ab-prompt-bar" role="group" aria-label="プロンプトの種類">
+              <button type="button" className={`ab-btn ${promptKind === "own" ? "is-on" : ""}`} aria-pressed={promptKind === "own"} onClick={() => setPromptKind("own")}>
+                自分用
+              </button>
+              <button
+                type="button"
+                className={`ab-btn ${promptKind === "share" ? "is-on" : ""}`}
+                aria-pressed={promptKind === "share"}
+                disabled={!!promptLane}
+                title={promptLane ? "レーン別は自分用だけ" : undefined}
+                onClick={() => setPromptKind("share")}
+              >
+                配布用（変数のまま）
+              </button>
+              {laneKeys.length ? (
+                <label className="ab-speed ab-lanepick">
+                  <span>レーンを選ぶ</span>
+                  <select
+                    value={promptLane}
+                    onChange={(e) => {
+                      setPromptLane(e.target.value);
+                      if (e.target.value) setPromptKind("own");
+                    }}
+                  >
+                    <option value="">全部</option>
+                    {flow.lanes
+                      .filter((l) => laneKeys.includes(l.id))
+                      .map((l, k) => (
+                        <option key={l.id} value={l.id}>
+                          {k + 1}. {l.title}（{byLane.get(l.id)?.length || 0}）
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              ) : null}
+              <CopyButton text={promptText} label="この中身をコピー" className="ab-btn-primary" />
+              <span className="meta">
+                {promptText.length.toLocaleString()} 字・{promptLane ? byLane.get(promptLane)?.length || 0 : c.nodes} ステップ／AI は呼ばずに差し込みで作成
+              </span>
+            </div>
+            <p className="meta">
+              {mode === "diff"
+                ? `${flow.agent_id} ${agentName} は既にいるので、作り直さず差分だけ整えるプロンプトです（既存ファイルは上書きしない）。`
+                : "新しい社員のプロンプトです。フォルダづくりは「何ができるか」を見せてから。"}
+            </p>
+            <pre className="ab-prompt-text" tabIndex={0} aria-label="プロンプト全文">
+              {promptText}
+            </pre>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/** 詳細・AI 向け: いけとも式の工程表（開始トリガー → 番号つきの工程 → 終了報告）と、版・履歴・直し方 */
+export function AgentFlowDetail({
+  payload,
+  flowforgeViewUrl,
+  startLabel,
+  routes,
+}: {
+  payload: AgentFlowPayload;
+  flowforgeViewUrl?: string;
+  /** 開始トリガー（種類・時刻）。registry の trigger・schedule */
+  startLabel: string;
+  /** 終了報告の行（ツール・チャンネル・何を） */
+  routes: { what: string; tool: string; channel: string; note: string }[];
+}) {
+  const { flow } = payload;
+  const c = flow.counts;
+  const channels = payload.node_channels || {};
+  const [playIndex, setPlayIndex] = useState<number | null>(null);
   const playingId = playIndex === null ? null : flow.nodes[playIndex]?.id;
   const fold = c.nodes > FOLD_OVER;
   const [openLanes, setOpenLanes] = useState<Record<string, boolean>>(() =>
@@ -118,20 +277,11 @@ export default function AgentFlowSection({
     for (const n of flow.nodes) m.set(n.lane, [...(m.get(n.lane) || []), n]);
     return m;
   }, [flow.nodes]);
-
-  const buildLabel = mode === "new" ? "社員を作る" : "社員を作る（既存のため差分だけ）";
-  const unconfirmedCount = flow.unconfirmed.length + c.actor_unconfirmed;
-  const laneKeys = prompts?.lanes ? Object.keys(prompts.lanes) : [];
-  const lanePrompt = promptLane && prompts?.lanes ? prompts.lanes[promptLane] : "";
-  const promptText = prompts ? lanePrompt || prompts[promptKind] : "";
   const allDocs = c.actor_unconfirmed === c.nodes;
 
   return (
-    <section className="card ab-flow" aria-labelledby="ab-flow-h">
-      <header className="ab-flow-head">
-        <h2 id="ab-flow-h">作業フロー（flow.json）</h2>
-        <span className={`ab-state ab-state-${flow.state}`}>{flow.state === "confirmed" ? "本人確認済み" : "下書き"}</span>
-      </header>
+    <section className="ab-flow-detail" aria-labelledby="ab-table-h">
+      <h3 className="ab-h3" id="ab-table-h">工程表（flow.json）</h3>
       <p className="sum">{flow.purpose}</p>
       <dl className="ab-meta">
         <div>
@@ -182,76 +332,10 @@ export default function AgentFlowSection({
         </p>
       ) : null}
 
-      {/* 社員を作る */}
-      <div className="ab-build">
-        {prompts ? (
-          <>
-            <button type="button" className="ab-btn ab-btn-primary" aria-expanded={showPrompt} aria-controls="ab-prompt" onClick={() => setShowPrompt((v) => !v)}>
-              {buildLabel}
-            </button>
-            {unconfirmedCount ? <span className="ab-warn">未確認 {unconfirmedCount} 件（プロンプトにも一覧あり）</span> : null}
-            <CopyButton text={prompts.review} label="チャッピーに点検を頼む文をコピー" />
-          </>
-        ) : (
-          <p className="meta">停止の社員なので「社員を作る」は出しません。</p>
-        )}
+      <div className="ab-ff-start" role="group" aria-label="開始トリガー">
+        <span className="ab-ff-tag ab-ff-tag-start">開始トリガー</span>
+        <span>{startLabel || "（registry の trigger・schedule が未記入）"}</span>
       </div>
-      {prompts && showPrompt ? (
-        <div className="ab-prompt" id="ab-prompt">
-          <div className="ab-prompt-bar" role="group" aria-label="プロンプトの種類">
-            <button type="button" className={`ab-btn ${promptKind === "own" ? "is-on" : ""}`} aria-pressed={promptKind === "own"} onClick={() => setPromptKind("own")}>
-              自分用
-            </button>
-            <button
-              type="button"
-              className={`ab-btn ${promptKind === "share" ? "is-on" : ""}`}
-              aria-pressed={promptKind === "share"}
-              disabled={!!promptLane}
-              title={promptLane ? "レーン別は自分用だけ" : undefined}
-              onClick={() => setPromptKind("share")}
-            >
-              配布用（変数のまま）
-            </button>
-            {laneKeys.length ? (
-              <label className="ab-speed ab-lanepick">
-                <span>レーンを選ぶ</span>
-                <select
-                  value={promptLane}
-                  onChange={(e) => {
-                    setPromptLane(e.target.value);
-                    if (e.target.value) setPromptKind("own");
-                  }}
-                >
-                  <option value="">全部</option>
-                  {flow.lanes
-                    .filter((l) => laneKeys.includes(l.id))
-                    .map((l, k) => (
-                      <option key={l.id} value={l.id}>
-                        {k + 1}. {l.title}（{byLane.get(l.id)?.length || 0}）
-                      </option>
-                    ))}
-                </select>
-              </label>
-            ) : null}
-            <CopyButton text={promptText} label="プロンプトをコピー" className="ab-btn-primary" />
-            <span className="meta">
-              {promptText.length.toLocaleString()} 字・{promptLane ? byLane.get(promptLane)?.length || 0 : c.nodes} ステップ／AI は呼ばずに差し込みで作成
-            </span>
-          </div>
-          <p className="meta">
-            {mode === "diff"
-              ? `${flow.agent_id} ${agentName} は既にいるので、作り直さず差分だけ整えるプロンプトです（既存ファイルは上書きしない）。`
-              : "新しい社員のプロンプトです。フォルダづくりは「何ができるか」を見せてから。"}
-          </p>
-          <pre className="ab-prompt-text" tabIndex={0} aria-label="プロンプト全文">
-            {promptText}
-          </pre>
-        </div>
-      ) : null}
-
-      <FlowPlayer flow={flow} index={playIndex} onIndex={setPlayIndex} />
-
-      <h3 className="ab-h3">工程表</h3>
       {fold ? <p className="meta">{c.nodes} 工程あるので、最初のレーン以外は畳んでいます。</p> : null}
       <div className="ab-lanes">
         {flow.lanes.map((lane, li) => {
@@ -273,16 +357,36 @@ export default function AgentFlowSection({
               </summary>
               <ol className="ab-nodes">
                 {nodes.map((n) => (
-                  <NodeCard key={n.id} node={n} fixPrompt={payload.node_fix_prompts[n.id]} playing={n.id === playingId} />
+                  <NodeCard
+                    key={n.id}
+                    node={n}
+                    fixPrompt={payload.node_fix_prompts[n.id]}
+                    playing={n.id === playingId}
+                    channels={channels[n.id]}
+                  />
                 ))}
               </ol>
             </details>
           );
         })}
       </div>
+      <div className="ab-ff-end" role="group" aria-label="終了報告">
+        <span className="ab-ff-tag ab-ff-tag-end">終了報告</span>
+        {routes.length ? (
+          <ul>
+            {routes.map((r, k) => (
+              <li key={`${r.channel}-${k}`}>
+                報告先 ツール: {r.tool}／チャンネル: {r.channel} — {r.what}
+                {r.note ? <span className="meta">（{r.note}）</span> : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <span className="meta">報告先は未記入</span>
+        )}
+      </div>
 
-      <h3 className="ab-h3">フロー図</h3>
-      <FlowDiagram normal={payload.mermaid.normal} all={payload.mermaid.all} />
+      <FlowPlayer flow={flow} index={playIndex} onIndex={setPlayIndex} />
 
       {flow.decided.length || flow.unconfirmed.length ? (
         <div className="ab-two">
@@ -336,7 +440,7 @@ export default function AgentFlowSection({
       <div className="ab-howto">
         <p>
           <strong>この工程を直す時は</strong>: 工程の「この工程を直す」で依頼文をコピー → Claude Code に貼って会話で直す →
-          flow.json の差分を PR → マージで画面に反映。番号と ID は変えない。
+          flow.json の差分を PR → マージで画面に反映。番号と ID は変えない。人向けの言い換えは flow.json の plain と各工程の plain_title。
         </p>
         <p className="meta">{FLOW_REFLECT_NOTE}</p>
         {Object.keys(payload.links).length ? (
