@@ -7,6 +7,9 @@ import LogJar, { type Bead } from "./LogJar";
 import { logged } from "@/lib/logPulse";
 import VoicePanel from "./VoicePanel";
 import ReplyComposer from "./ReplyComposer";
+import Skeleton from "./Skeleton";
+import { invalidateDesk, takeDesk } from "./deskPrefetch";
+import { isTypingTarget } from "@/lib/keys";
 import { MAIL_REASON_TAGS, STAY_REASON_TAGS, type WeekTally } from "@/lib/decisionContract";
 import { SENDER_POLICIES, type SenderPolicy } from "@/lib/senderPolicyCore";
 import { agoLabel, stateLine, type DeskCard, type DeskChoice } from "@/lib/deskCore";
@@ -17,6 +20,7 @@ import { agoLabel, stateLine, type DeskCard, type DeskChoice } from "@/lib/deskC
  * - 理由はすべて任意。押さなくても 5 秒で次へ
  * - 迷った・見ていないは NG に混ぜない（粒の色が違う）
  * - 表示から判断までの時間を測って一緒に残す
+ * - 押した瞬間に次のカードを出す（保存は後ろで。断られたらカードを戻して知らせる・電波切れは端末に預かる。2026-12-05）
  */
 
 type Phase =
@@ -93,12 +97,13 @@ export default function DeskClient() {
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
   const [dash, setDash] = useState("https://jarvis-dashboard-amber.vercel.app");
-  const [busy, setBusy] = useState(false);
   const [left, setLeft] = useState(AUTO_MS);
   const [selLine, setSelLine] = useState<number | null>(null);
   const [pending, setPending] = useState(0);
   const [autoClosed, setAutoClosed] = useState<{ id: string; subject: string; who: string; at: string }[]>([]);
 
+  const idxRef = useRef(0);
+  idxRef.current = idx;
   const shownAt = useRef<string>(new Date().toISOString());
   const firstTouch = useRef<string | null>(null);
   const card = cards ? cards[idx] : undefined;
@@ -128,8 +133,10 @@ export default function DeskClient() {
     void flush();
     (async () => {
       try {
-        const r = await fetch(`/api/desk?surface=triage${item ? `&item=${encodeURIComponent(item)}` : ""}`, { cache: "no-store" });
-        const j = await r.json();
+        // item 指定なしなら、上部タブが先に読んでおいた分をそのまま使う
+        const j = item
+          ? await (await fetch(`/api/desk?surface=triage&item=${encodeURIComponent(item)}`, { cache: "no-store" })).json()
+          : await takeDesk("desk");
         if (!j.ok) throw new Error(j.error || "読めませんでした");
         setCards(j.cards || []);
         setTallyWeek(j.tally || null);
@@ -184,9 +191,22 @@ export default function DeskClient() {
     window.setTimeout(() => setToast(""), 2400);
   };
 
+  // 保存が断られたら、そのカードを今の位置に戻して知らせる（押した手応えの粒も取り消す）
+  const revert = useCallback((c: DeskCard, why: string) => {
+    setCards((cs) => {
+      if (!cs) return cs;
+      const at = Math.min(idxRef.current, cs.length);
+      const rest = cs.filter((x, i) => !(i >= at && x.id === c.id));
+      return [...rest.slice(0, at), c, ...rest.slice(at)];
+    });
+    setBeads((b) => b.slice(0, -1));
+    setPhase({ k: "card" });
+    flash(`保存できませんでした（${why}）。カードを戻しました`);
+  }, []);
+
   const decide = useCallback(
-    async (choice: DeskChoice) => {
-      if (!card || busy) return;
+    (choice: DeskChoice) => {
+      if (!card) return;
       touch();
       const key = `lw-desk-${uid()}`;
       const body = {
@@ -199,34 +219,36 @@ export default function DeskClient() {
         appliedRules: card.appliedRules,
         timing: { shown_at: shownAt.current, first_touch_at: firstTouch.current, decided_at: new Date().toISOString() },
       };
-      setBusy(true);
-      // 粒は先に落とす（押した手応え）。失敗したら端末に溜めて後で送る
+      const c = card;
+      invalidateDesk();
+      // 先に次へ進める（楽観的更新）。粒も先に落とす
       setBeads((b) => [...b, CHOICE_BEAD[choice]]);
-      try {
-        const r = await post("/api/desk/decide", body);
-        if (!r.ok && r.status !== 409) throw new Error(String(r.json.error || r.status));
-        if (!r.ok) {
-          flash(String(r.json.error || "Jarvis 側で処理できませんでした"));
-        } else {
-          const n = (tallyWeek?.total || 0) + beads.length + 1;
-          flash(`✓ ${CHOICE_LABEL[choice]}・判断ログに記録（今週 ${n} 件）`);
-          logged({ beads: [CHOICE_BEAD[choice]], compact: true });
-        }
-      } catch {
-        writeQueue([...readQueue(), { url: "/api/desk/decide", body }]);
-        setPending(readQueue().length);
-        flash("電波が弱いので端末に預かりました。次に開いたとき送ります");
-      } finally {
-        setBusy(false);
-      }
       if (choice === "skip" || choice === "hesitate" || choice === "done") {
         setLeft(AUTO_MS);
-        setPhase({ k: "reason", key, choice, itemId: card.id });
+        setPhase({ k: "reason", key, choice, itemId: c.id });
       } else {
         next();
       }
+      void (async () => {
+        try {
+          const r = await post("/api/desk/decide", body);
+          if (r.ok) {
+            const n = (tallyWeek?.total || 0) + beads.length + 1;
+            flash(`✓ ${CHOICE_LABEL[choice]}・判断ログに記録（今週 ${n} 件）`);
+            logged({ beads: [CHOICE_BEAD[choice]], compact: true });
+            return;
+          }
+          // サーバが落ちている（5xx）は端末に預かって後で送る。それ以外（409 など）は断られたので戻す
+          if (r.status >= 500) throw new Error(String(r.status));
+          revert(c, String(r.json.error || "Jarvis 側で処理できませんでした"));
+        } catch {
+          writeQueue([...readQueue(), { url: "/api/desk/decide", body }]);
+          setPending(readQueue().length);
+          flash("電波が弱いので端末に預かりました。次に開いたとき送ります");
+        }
+      })();
     },
-    [card, busy, touch, next, tallyWeek, beads.length],
+    [card, touch, next, tallyWeek, beads.length, revert],
   );
 
   const tag = useCallback(
@@ -299,7 +321,7 @@ export default function DeskClient() {
   // キーボード: 1〜4・0。理由の画面では 1〜6 でタグ、Enter で飛ばす
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (isTypingTarget(e.target as HTMLElement | null) || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       if (phase.k === "reason") {
         const tags = phase.choice === "hesitate" ? STAY_TAGS : MAIL_TAGS;
         const n = Number(e.key);
@@ -357,6 +379,8 @@ export default function DeskClient() {
 
       {pending ? <p className="meta">端末に預かっている判断 {pending} 件（つながったら送ります）</p> : null}
       {error ? <p className="meta" style={{ color: "var(--alert)" }}>{error}</p> : null}
+
+      {!cards && !error ? <Skeleton lines={5} actions={4} /> : null}
 
       {cards && !card ? (
         <div className="glass desk-empty">
@@ -441,19 +465,19 @@ export default function DeskClient() {
 
           {phase.k === "card" ? (
             <div className="desk-actions">
-              <button className="primary" onClick={openReply} disabled={busy}>
+              <button className="primary" onClick={openReply}>
                 <kbd>1</kbd>返信する
               </button>
-              <button className="d-skip" onClick={() => void decide("skip")} disabled={busy}>
+              <button className="d-skip" onClick={() => decide("skip")}>
                 <kbd>2</kbd>見送る
               </button>
-              <button className="d-take" onClick={() => void decide("todo")} disabled={busy}>
+              <button className="d-take" onClick={() => decide("todo")}>
                 <kbd>3</kbd>ToDo
               </button>
-              <button className="d-hold" onClick={() => void decide("hesitate")} disabled={busy}>
+              <button className="d-hold" onClick={() => decide("hesitate")}>
                 <kbd>4</kbd>迷う
               </button>
-              <button className="ghost" onClick={() => void decide("done")} disabled={busy}>
+              <button className="ghost" onClick={() => decide("done")}>
                 <kbd>0</kbd>回答不要
               </button>
             </div>
