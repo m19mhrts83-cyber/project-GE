@@ -15,6 +15,7 @@ import {
   sortAgents,
   statusClass,
   triggerKindLabel,
+  type AgentTeamAdvisor,
   type AgentTeamAgent,
   type AgentTeamDept,
   type AgentTeamGenre,
@@ -25,6 +26,9 @@ import {
   type PermissionsMeta,
   STALE_DAYS,
 } from "@/lib/agentTeam";
+import type { AgentFlowSummary } from "@/lib/agentFlow";
+import AgentTeamIntro from "@/components/agent-team/builder/AgentTeamIntro";
+import OrcaLayer from "@/components/agent-team/builder/OrcaLayer";
 
 const ORCA_KIND_LABEL: Record<string, string> = {
   team_lead: "特命",
@@ -133,14 +137,14 @@ function genreHashDomId(): string | null {
 }
 
 const STATUS_FILTERS = ["すべて", "運用確認", "設計中", "運用", "候補", "停止"] as const;
-type Tab = "genre" | "ai" | "grok" | "relation" | "map" | "perms" | "ops" | "maturity" | "activity";
+type Tab = "genre" | "ai" | "org" | "grok" | "relation" | "map" | "perms" | "ops" | "maturity" | "activity";
 type PermsSide = "ai" | "grok" | "site";
 type OpsView = "triggers" | "procedures" | "reports";
 
 /** AI社員の状態シグナル（色・印）— docs/AIエージェントチーム/22_運用状態の識別 */
 const STATUS_LEGEND = [
   { status: "運用確認", icon: "🟡", meaning: "定時が動いている仕上げ中" },
-  { status: "設計中", icon: "🔵", meaning: "FlowForge／実装着手〜" },
+  { status: "設計中", icon: "🔵", meaning: "flow.json づくり／実装着手〜" },
   { status: "運用", icon: "🟢", meaning: "意図OK済みの定常運用" },
   { status: "候補", icon: "⚪", meaning: "指示書スタブのみ（未着手）" },
   { status: "停止", icon: "⛔", meaning: "止めている" },
@@ -294,7 +298,24 @@ type Props = {
   /** 週次稼働タブの中身（サーバーで描画した WeeklyActivityPanel） */
   activity?: ReactNode;
   activityCount?: number;
+  /** 社員ビルダー: flow.json のある社員の要約（id → 工程数など） */
+  flowSummaries?: Record<string, AgentFlowSummary>;
+  /** 相談役（番頭・ホーク・ジュゲム） */
+  advisors?: AgentTeamAdvisor[];
 };
+
+/** 組織図の行に付ける「工程 N」の印（flow.json がある社員だけ） */
+function FlowBadge({ s }: { s?: AgentFlowSummary }) {
+  if (!s) return null;
+  return (
+    <span
+      className={`ab-flow-badge ${s.state === "draft" ? "is-draft" : ""}`}
+      title={s.state === "draft" ? "flow.json あり（下書き）" : "flow.json あり（本人確認済み）"}
+    >
+      工程{s.nodes}
+    </span>
+  );
+}
 
 export default function AgentTeamClient({
   departments,
@@ -318,13 +339,15 @@ export default function AgentTeamClient({
   maturity,
   activity,
   activityCount,
+  flowSummaries = {},
+  advisors = [],
 }: Props) {
   const [tab, setTab] = useState<Tab>("genre");
   const tabsRef = useRef<HTMLDivElement>(null);
   // ホームの「成熟度の詳細」から #maturity で来たら成熟度タブを開く
   useEffect(() => {
     // 週次レビュー（/review）・314 の Slack から #activity で来たら週次稼働タブを開く
-    const target = { "#maturity": "maturity", "#activity": "activity" }[window.location.hash] as Tab | undefined;
+    const target = { "#maturity": "maturity", "#activity": "activity", "#org": "org" }[window.location.hash] as Tab | undefined;
     if (!target) return;
     setTab(target);
     // タブは上のパネル（時間の使い方・1日の流れ）より下にあるので、そこまで送る
@@ -486,29 +509,31 @@ export default function AgentTeamClient({
   return (
     <>
       <p className="sub">
-        上位ジャンルで Grok Bot 組織と AIエージェントチームを横並びで俯瞰します。作り込みは{" "}
-        <strong>Cursor インブラウザの FlowForge</strong>、Grok の作業は Bot
-        チャンネルで行います。
+        Orca の AI 社員と Grok Bot を横並びで俯瞰します。工程は社員フォルダの <strong>flow.json</strong>（会話で直す）、
+        作るのは <strong>Orca（Claude Code）</strong>、FlowForge は読むだけの保管です。
       </p>
-      <p className="meta" style={{ marginBottom: 12 }}>
-        <FreshnessBadge updated={updated} checkedAt={checkedAt} days={updatedDays} />
-        {" · "}
-        <a href={builderUrl} target="_blank" rel="noopener noreferrer">
-          ビルダー参考: {builderTitle || "物件と連絡の見守り隊"} ↗
-        </a>
-        {" · "}
-        <span title="組織図の正は agents_registry → 本画面。ビルダー共有は編成の参考（localStorage依存）">
-          組織図正＝registry
-        </span>
-        {grok.updated ? ` · Grok正本: ${grok.updated}` : null}
-        {permissionsUpdated ? ` · 権限正本: ${permissionsUpdated}` : null}
-      </p>
+      <details className="ab-headmeta">
+        <summary>
+          <FreshnessBadge updated={updated} checkedAt={checkedAt} days={updatedDays} />
+          <span className="ab-headmeta-more">詳しく</span>
+        </summary>
+        <p className="meta">
+          <a href={builderUrl} target="_blank" rel="noopener noreferrer">
+            ビルダー参考: {builderTitle || "編成の叩き台"} ↗
+          </a>
+          {" · "}
+          <span title="組織図の正は agents_registry → 本画面。ビルダー共有は編成の参考">組織図の正＝registry</span>
+          {grok.updated ? ` · Grok正本: ${grok.updated}` : null}
+          {permissionsUpdated ? ` · 権限正本: ${permissionsUpdated}` : null}
+        </p>
+      </details>
 
       <div className="at-tabs" role="tablist" aria-label="俯瞰ビュー" ref={tabsRef}>
         {(
           [
             ["genre", "ジャンル", genres.length],
             ["ai", "AIエージェントチーム", agents.length],
+            ["org", "組織紹介", departments.length],
             ["grok", "Grok Bot", grok.bots.length],
             ["relation", "関係", grokOrca?.domains.length ?? 0],
             ["map", "対応表", grok.mapping_counts?.all ?? grok.mappings.length],
@@ -775,19 +800,20 @@ export default function AgentTeamClient({
             ))}
           </div>
 
-          <p className="at-hint">{flowforgeNote}</p>
+          <AgentTeamIntro />
 
-          <OrcaBotsSection orcaBots={orcaBots} departments={departments} />
+          <p className="at-hint">{flowforgeNote}</p>
 
           <section className="home-section">
             <div className="home-section-head">
               <h2 style={{ fontSize: "1.08rem", margin: 0 }}>組織図（{departments.length}室）</h2>
             </div>
-            <div className="at-org">
-              {departments.map((d) => {
+            <OrcaLayer orcaBots={orcaBots} departments={departments} advisors={advisors} onAdvisorTab={(t) => setTab(t as Tab)} />
+            <div className="at-org ab-org-anim">
+              {departments.map((d, di) => {
                 const list = byDept.get(d.id) || [];
                 return (
-                  <div key={d.id} className="at-org-col">
+                  <div key={d.id} id={`org-dept-${d.id}`} className="at-org-col" style={{ ["--ab-i" as string]: di }}>
                     <h3>
                       <span className="at-org-id">{d.id}</span>
                       {d.name}
@@ -809,8 +835,8 @@ export default function AgentTeamClient({
                       </p>
                     ) : null}
                     <ul>
-                      {list.map((a) => (
-                        <li key={a.id}>
+                      {list.map((a, ai) => (
+                        <li key={a.id} style={{ ["--ab-j" as string]: ai }}>
                           <Link href={`/agent-team/${a.id}`}>
                             <span
                               className={statusClass(a.status)}
@@ -821,6 +847,7 @@ export default function AgentTeamClient({
                             <span className="at-org-name">
                               {a.id} {a.name}
                             </span>
+                            <FlowBadge s={flowSummaries[a.id]} />
                           </Link>
                         </li>
                       ))}
@@ -892,6 +919,7 @@ export default function AgentTeamClient({
                     <th>報告</th>
                     <th>ツール</th>
                     <th>Grok</th>
+                    <th>工程</th>
                     <th>フロー</th>
                   </tr>
                 </thead>
@@ -924,6 +952,16 @@ export default function AgentTeamClient({
                       <td className="meta">
                         {a.builder_tag || a.grok_counterpart || "—"}
                       </td>
+                      <td className="meta">
+                        {flowSummaries[a.id] ? (
+                          <Link href={`/agent-team/${a.id}`}>
+                            {flowSummaries[a.id].nodes}
+                            {flowSummaries[a.id].state === "draft" ? "（下書き）" : ""}
+                          </Link>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
                       <td>
                         {flowforgeOpenUrl(a) ? (
                           <a
@@ -933,7 +971,7 @@ export default function AgentTeamClient({
                             title={
                               a.flowforge_share_url
                                 ? "閲覧専用（外部ブラウザOK）"
-                                : "編集は m19m。同期失敗なら詳細の案内を見て"
+                                : "編集は作成アカウントで。同期失敗なら詳細の案内を見て"
                             }
                           >
                             {flowforgeOpenLabel(a)} ↗
@@ -949,6 +987,71 @@ export default function AgentTeamClient({
             </div>
           </section>
         </>
+      ) : null}
+
+      {tab === "org" ? (
+        <section className="home-section" aria-label="組織紹介">
+          <p className="ab-diff-line">
+            <strong>ビルダー</strong>＝考え方の叩き台（いけともさんの Agent Team Builder で作った編成の参考）／
+            <strong>右の組織図</strong>＝今の実際（registry と flow.json から毎回作る）。
+          </p>
+          <div className="ab-intro-org">
+            <div>
+              <iframe
+                className="ab-builder-frame"
+                src={builderUrl}
+                title={`Agent Team Builder（${builderTitle || "編成の叩き台"}）`}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                sandbox="allow-scripts allow-same-origin allow-popups"
+              />
+              <p className="meta" style={{ marginTop: 6 }}>
+                <a className="ab-btn" href={builderUrl} target="_blank" rel="noopener noreferrer">
+                  ビルダーで開く ↗
+                </a>{" "}
+                表示されない時はこのボタンで開いてください（ビルダー側の都合で埋め込めなくなる事があります）。
+              </p>
+            </div>
+            <div>
+              <h2 style={{ fontSize: "1rem", margin: "0 0 8px" }}>今の組織図（{departments.length}室・{agents.length}人）</h2>
+              <OrcaLayer orcaBots={orcaBots} departments={departments} advisors={advisors} onAdvisorTab={(t) => setTab(t as Tab)} />
+              <div className="at-org ab-org-anim" style={{ gridTemplateColumns: "1fr" }}>
+                {departments.map((d, di) => {
+                  const list = byDept.get(d.id) || [];
+                  return (
+                    <div key={d.id} className="at-org-col" style={{ ["--ab-i" as string]: di }}>
+                      <h3>
+                        <span className="at-org-id">{d.id}</span>
+                        {d.name}
+                        <span className="at-org-n">{list.length}</span>
+                      </h3>
+                      {isDeptStopped(d) ? (
+                        <p className="meta at-org-meta">
+                          <span className={statusClass("停止")}>⛔ 停止</span>
+                        </p>
+                      ) : null}
+                      <ul>
+                        {list.map((a, ai) => (
+                          <li key={a.id} style={{ ["--ab-j" as string]: ai }}>
+                            <Link href={`/agent-team/${a.id}`}>
+                              <span className={statusClass(a.status)} title={a.status_detail || a.status}>
+                                {a.status_icon}
+                              </span>
+                              <span className="at-org-name">
+                                {a.id} {a.name}
+                              </span>
+                              <FlowBadge s={flowSummaries[a.id]} />
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
       ) : null}
 
       {tab === "grok" ? (
@@ -1373,7 +1476,7 @@ export default function AgentTeamClient({
               !grok.bots.some((b) => b.permissions?.has_site_logins) ? (
                 <p className="meta">
                   現時点でサイトID／パスワードを渡している Grok Bot
-                  はありません（既定どおり Jarvis 側のみ）。
+                  はありません（既定どおり Orca・Mac 側のみ）。
                 </p>
               ) : (
                 <div className="at-table-wrap">

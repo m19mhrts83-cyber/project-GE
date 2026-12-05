@@ -3855,6 +3855,16 @@ p.back {
 @media (max-width: 800px) {
   .nav-toggle {
     display: inline-flex;
+    transition: transform 0.2s ease, opacity 0.2s ease;
+  }
+  .nav-toggle.is-hidden {
+    transform: translateY(-64px);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .nav-toggle.is-hidden:focus-visible {
+    transform: none;
+    opacity: 1;
   }
 
   .nav-scrim {

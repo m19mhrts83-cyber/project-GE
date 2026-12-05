@@ -1,0 +1,355 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  ACTOR_CLASS,
+  ACTOR_ICON,
+  FLOW_REFLECT_NOTE,
+  type AgentFlowPayload,
+  type FlowNode,
+} from "@/lib/agentFlow";
+import CopyButton from "./CopyButton";
+import FlowDiagram from "./FlowDiagram";
+import FlowPlayer from "./FlowPlayer";
+
+const FOLD_OVER = 30; // 30工程を超えたら、最初のレーン以外は畳んでおく
+
+const FIELDS: [keyof FlowNode, string][] = [
+  ["trigger", "きっかけ"],
+  ["input", "入力"],
+  ["process", "やる事"],
+  ["output", "出力・保存先"],
+  ["screen", "画面の反映先"],
+  ["report", "報告"],
+  ["success", "うまくいった"],
+  ["partial", "一部だけ"],
+  ["failure", "だめだった時"],
+  ["decision", "人が確かめる事"],
+  ["evidence", "根拠"],
+];
+
+function implClass(k: string) {
+  return { 実装済: "done", 一部: "part", 手動: "manual", 未実装: "todo", 未確認: "unk" }[k] || "unk";
+}
+
+function NodeCard({
+  node,
+  fixPrompt,
+  playing,
+}: {
+  node: FlowNode;
+  fixPrompt?: string;
+  playing: boolean;
+}) {
+  return (
+    <li className={`ab-node ab-a-${ACTOR_CLASS[node.actor] || "unk"} ${playing ? "is-playing" : ""}`} id={`step-${node.id}`}>
+      <details open={playing || undefined}>
+        <summary>
+          <span className="ab-node-no">{node.number}</span>
+          <span className="ab-chip" title={node.actor} aria-label={`主体 ${node.actor}`}>
+            {ACTOR_ICON[node.actor] || "❔"}
+          </span>
+          <span className="ab-node-title">{node.title}</span>
+          <span className={`ab-impl ab-impl-${implClass(node.implementation)}`}>{node.implementation}</span>
+        </summary>
+        <div className="ab-node-body">
+          <p className="meta">
+            実行者・道具: {node.executor}　／　実行時に AI:{" "}
+            {node.runtime_ai === true ? "呼ぶ" : node.runtime_ai === false ? "呼ばない" : "未確認"}　／　ID {node.source_id}
+          </p>
+          <dl className="ab-dl">
+            {FIELDS.map(([k, label]) => {
+              const v = String(node[k] ?? "");
+              return (
+                <div key={k} className={v === "未記入" ? "is-blank" : ""}>
+                  <dt>{label}</dt>
+                  <dd>{v}</dd>
+                </div>
+              );
+            })}
+            <div>
+              <dt>状態</dt>
+              <dd>
+                実装: {node.implementation_raw}　／　確認: {node.confirmed}　／　実行: {node.run_state}
+              </dd>
+            </div>
+          </dl>
+          {fixPrompt ? (
+            <p className="ab-node-fix">
+              <CopyButton text={fixPrompt} label="この工程を直す（依頼文をコピー）" />
+            </p>
+          ) : null}
+        </div>
+      </details>
+    </li>
+  );
+}
+
+export default function AgentFlowSection({
+  payload,
+  agentName,
+  flowforgeViewUrl,
+}: {
+  payload: AgentFlowPayload;
+  agentName: string;
+  flowforgeViewUrl?: string;
+}) {
+  const { flow, prompts, mode } = payload;
+  const c = flow.counts;
+  const [playIndex, setPlayIndex] = useState<number | null>(null);
+  const [promptKind, setPromptKind] = useState<"own" | "share">("own");
+  const [showPrompt, setShowPrompt] = useState(false);
+  const [promptLane, setPromptLane] = useState("");
+  const playingId = playIndex === null ? null : flow.nodes[playIndex]?.id;
+  const fold = c.nodes > FOLD_OVER;
+  const [openLanes, setOpenLanes] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(flow.lanes.map((l, i) => [l.id, !fold || i === 0]))
+  );
+
+  // 再生中の工程のレーンは開く
+  useEffect(() => {
+    if (!playingId) return;
+    const lane = flow.nodes.find((n) => n.id === playingId)?.lane;
+    if (lane && !openLanes[lane]) setOpenLanes((o) => ({ ...o, [lane]: true }));
+  }, [playingId, flow.nodes, openLanes]);
+
+  const byLane = useMemo(() => {
+    const m = new Map<string, FlowNode[]>();
+    for (const n of flow.nodes) m.set(n.lane, [...(m.get(n.lane) || []), n]);
+    return m;
+  }, [flow.nodes]);
+
+  const buildLabel = mode === "new" ? "社員を作る" : "社員を作る（既存のため差分だけ）";
+  const unconfirmedCount = flow.unconfirmed.length + c.actor_unconfirmed;
+  const laneKeys = prompts?.lanes ? Object.keys(prompts.lanes) : [];
+  const lanePrompt = promptLane && prompts?.lanes ? prompts.lanes[promptLane] : "";
+  const promptText = prompts ? lanePrompt || prompts[promptKind] : "";
+  const allDocs = c.actor_unconfirmed === c.nodes;
+
+  return (
+    <section className="card ab-flow" aria-labelledby="ab-flow-h">
+      <header className="ab-flow-head">
+        <h2 id="ab-flow-h">作業フロー（flow.json）</h2>
+        <span className={`ab-state ab-state-${flow.state}`}>{flow.state === "confirmed" ? "本人確認済み" : "下書き"}</span>
+      </header>
+      <p className="sum">{flow.purpose}</p>
+      <dl className="ab-meta">
+        <div>
+          <dt>版</dt>
+          <dd>{flow.version}</dd>
+        </div>
+        <div>
+          <dt>基準日</dt>
+          <dd>{flow.reference_date}</dd>
+        </div>
+        <div>
+          <dt>工程</dt>
+          <dd>
+            {c.nodes}（接続 {c.edges}・やり直し {c.by_kind.retry}・次回へ {c.by_kind.next_run}）
+          </dd>
+        </div>
+        <div>
+          <dt>実行時に AI</dt>
+          <dd>
+            {c.runtime_ai} 工程{c.runtime_ai_unknown ? `（未確認 ${c.runtime_ai_unknown}）` : ""}
+          </dd>
+        </div>
+        <div>
+          <dt>実装</dt>
+          <dd>
+            済 {c.by_impl["実装済"]}・一部 {c.by_impl["一部"]}・手動 {c.by_impl["手動"]}・未 {c.by_impl["未実装"]}
+            {c.by_impl["未確認"] ? `・未確認 ${c.by_impl["未確認"]}` : ""}
+          </dd>
+        </div>
+      </dl>
+      {flow.source?.kind === "flowforge" ? (
+        <p className="ab-note" role="note">
+          {allDocs
+            ? "FlowForge から移した下書きです。主体は全部「未確認」、入力・出力・成功／失敗は「未記入」のまま（AI で埋めていません）。"
+            : `FlowForge から移した下書きに、社員フォルダの文書の根拠がある所だけ書き足しました（工程の「根拠」に行番号。確認は文書まで・実ログは未確認）。未確認の主体 ${c.actor_unconfirmed}。`}
+          {flowforgeViewUrl ? (
+            <>
+              {" "}
+              <a href={flowforgeViewUrl} target="_blank" rel="noopener noreferrer">
+                元の FlowForge（読むだけの保管） ↗
+              </a>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+
+      {/* 社員を作る */}
+      <div className="ab-build">
+        {prompts ? (
+          <>
+            <button type="button" className="ab-btn ab-btn-primary" aria-expanded={showPrompt} aria-controls="ab-prompt" onClick={() => setShowPrompt((v) => !v)}>
+              {buildLabel}
+            </button>
+            {unconfirmedCount ? <span className="ab-warn">未確認 {unconfirmedCount} 件（プロンプトにも一覧あり）</span> : null}
+            <CopyButton text={prompts.review} label="チャッピーに点検を頼む文をコピー" />
+          </>
+        ) : (
+          <p className="meta">停止の社員なので「社員を作る」は出しません。</p>
+        )}
+      </div>
+      {prompts && showPrompt ? (
+        <div className="ab-prompt" id="ab-prompt">
+          <div className="ab-prompt-bar" role="group" aria-label="プロンプトの種類">
+            <button type="button" className={`ab-btn ${promptKind === "own" ? "is-on" : ""}`} aria-pressed={promptKind === "own"} onClick={() => setPromptKind("own")}>
+              自分用
+            </button>
+            <button
+              type="button"
+              className={`ab-btn ${promptKind === "share" ? "is-on" : ""}`}
+              aria-pressed={promptKind === "share"}
+              disabled={!!promptLane}
+              title={promptLane ? "レーン別は自分用だけ" : undefined}
+              onClick={() => setPromptKind("share")}
+            >
+              配布用（変数のまま）
+            </button>
+            {laneKeys.length ? (
+              <label className="ab-speed ab-lanepick">
+                <span>レーンを選ぶ</span>
+                <select
+                  value={promptLane}
+                  onChange={(e) => {
+                    setPromptLane(e.target.value);
+                    if (e.target.value) setPromptKind("own");
+                  }}
+                >
+                  <option value="">全部</option>
+                  {flow.lanes
+                    .filter((l) => laneKeys.includes(l.id))
+                    .map((l, k) => (
+                      <option key={l.id} value={l.id}>
+                        {k + 1}. {l.title}（{byLane.get(l.id)?.length || 0}）
+                      </option>
+                    ))}
+                </select>
+              </label>
+            ) : null}
+            <CopyButton text={promptText} label="プロンプトをコピー" className="ab-btn-primary" />
+            <span className="meta">
+              {promptText.length.toLocaleString()} 字・{promptLane ? byLane.get(promptLane)?.length || 0 : c.nodes} ステップ／AI は呼ばずに差し込みで作成
+            </span>
+          </div>
+          <p className="meta">
+            {mode === "diff"
+              ? `${flow.agent_id} ${agentName} は既にいるので、作り直さず差分だけ整えるプロンプトです（既存ファイルは上書きしない）。`
+              : "新しい社員のプロンプトです。フォルダづくりは「何ができるか」を見せてから。"}
+          </p>
+          <pre className="ab-prompt-text" tabIndex={0} aria-label="プロンプト全文">
+            {promptText}
+          </pre>
+        </div>
+      ) : null}
+
+      <FlowPlayer flow={flow} index={playIndex} onIndex={setPlayIndex} />
+
+      <h3 className="ab-h3">工程表</h3>
+      {fold ? <p className="meta">{c.nodes} 工程あるので、最初のレーン以外は畳んでいます。</p> : null}
+      <div className="ab-lanes">
+        {flow.lanes.map((lane, li) => {
+          const nodes = byLane.get(lane.id) || [];
+          return (
+            <details
+              key={lane.id}
+              className="ab-lane"
+              open={openLanes[lane.id]}
+              onToggle={(e) => {
+                const open = (e.currentTarget as HTMLDetailsElement).open;
+                if (open !== openLanes[lane.id]) setOpenLanes((o) => ({ ...o, [lane.id]: open }));
+              }}
+            >
+              <summary>
+                <span className="ab-lane-no">{li + 1}</span>
+                <span className="ab-lane-title">{lane.title}</span>
+                <span className="meta">{nodes.length} 工程</span>
+              </summary>
+              <ol className="ab-nodes">
+                {nodes.map((n) => (
+                  <NodeCard key={n.id} node={n} fixPrompt={payload.node_fix_prompts[n.id]} playing={n.id === playingId} />
+                ))}
+              </ol>
+            </details>
+          );
+        })}
+      </div>
+
+      <h3 className="ab-h3">フロー図</h3>
+      <FlowDiagram normal={payload.mermaid.normal} all={payload.mermaid.all} />
+
+      {flow.decided.length || flow.unconfirmed.length ? (
+        <div className="ab-two">
+          {flow.decided.length ? (
+            <details>
+              <summary>決まっている事（{flow.decided.length}）</summary>
+              <ul>
+                {flow.decided.map((d) => (
+                  <li key={d}>{d}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+          {flow.unconfirmed.length ? (
+            <details>
+              <summary>まだ確かめていない事（{flow.unconfirmed.length}）</summary>
+              <ul>
+                {flow.unconfirmed.map((d) => (
+                  <li key={d}>{d}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </div>
+      ) : null}
+
+      <h3 className="ab-h3">見直しの履歴</h3>
+      <ul className="ab-history">
+        <li>
+          <strong>{flow.reference_date}</strong> 版 {flow.version}
+          {flow.confirmed_at ? `（本人確認 ${flow.confirmed_at}${flow.confirmed_by ? `・${flow.confirmed_by}` : ""}）` : ""}
+        </li>
+        {flow.review_log.map((r, k) => (
+          <li key={`${r.date}-${k}`}>
+            <strong>{r.date}</strong> {r.change}
+            {r.by ? <span className="meta">（{r.by}）</span> : null}
+            {r.source_url ? (
+              <>
+                {" "}
+                <a href={r.source_url} target="_blank" rel="noopener noreferrer">
+                  元のやり取り ↗
+                </a>
+              </>
+            ) : null}
+          </li>
+        ))}
+        {!flow.review_log.length ? (
+          <li className="meta">flow.json の review_log はまだ空です（直した時に日付・中身・スレッドのリンクを足す）。</li>
+        ) : null}
+      </ul>
+      <div className="ab-howto">
+        <p>
+          <strong>この工程を直す時は</strong>: 工程の「この工程を直す」で依頼文をコピー → Claude Code に貼って会話で直す →
+          flow.json の差分を PR → マージで画面に反映。番号と ID は変えない。
+        </p>
+        <p className="meta">{FLOW_REFLECT_NOTE}</p>
+        {Object.keys(payload.links).length ? (
+          <p className="ab-links">
+            直す時に読む正本:{" "}
+            {Object.entries(payload.links).map(([label, url], k) => (
+              <span key={label}>
+                {k ? " ・ " : ""}
+                <a href={url} target="_blank" rel="noopener noreferrer">
+                  {label}
+                </a>
+              </span>
+            ))}
+          </p>
+        ) : null}
+        <p className="meta">正本: {flow.flow_json_path}</p>
+      </div>
+    </section>
+  );
+}

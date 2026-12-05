@@ -1,11 +1,11 @@
 {
-  "updated": "2026-12-05T21:40:24+09:00",
+  "updated": "2026-12-06T06:34:59+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
   "flowforge_login_hint": "m19m",
   "flowforge_login_email": "m19m.hrts83@gmail.com",
-  "flowforge_open_note": "Safari／Chrome で編集URLを開くと「同期失敗」「新しいフロー」になりやすいです。見るだけなら共有（閲覧）リンクを使う。 編集は Cursor インブラウザで m19m（m19m.hrts83@gmail.com）ログイン。",
+  "flowforge_open_note": "工程の正本は社員フォルダの flow.json（会話で直す・作るのは Orca の Claude Code）。FlowForge は読むだけの保管（閲覧リンクで見る。新しい編集はしない・2026-12-06）。",
   "builder": {
     "title": "物件と連絡の見守り隊",
     "url": "https://agent-team-builder-teal.vercel.app/s/uksxiDIzE1AEckKH",
@@ -274,7 +274,7 @@
       }
     }
   ],
-  "genre_note": "Jarvis は横断の束ね。各ジャンルは Grok 部（リーダー付き）と AI 室が並行し、 ダッシュ /agent-team のジャンルビューで横並びにする。\n",
+  "genre_note": "横断の束ねは ★000 シャア大佐（Orca）。各ジャンルは Grok 部（リーダー付き・参謀はホーク）と AI 室が並行し、 ダッシュ /agent-team のジャンルビューで横並びにする。\n",
   "team_lead": {
     "id": "000",
     "name": "シャア大佐",
@@ -385,6 +385,29 @@
       "400"
     ]
   },
+  "advisors": [
+    {
+      "id": "banto",
+      "name": "番頭",
+      "tool": "Muse",
+      "role": "相談役。指摘と見張り（指示は松野さんと同じに扱う。実行した物は大佐が点検）",
+      "tab": ""
+    },
+    {
+      "id": "hawk",
+      "name": "ホーク",
+      "tool": "Grok",
+      "role": "参謀・取りまとめ。配下は Grok Bot タブ",
+      "tab": "grok"
+    },
+    {
+      "id": "jugem",
+      "name": "ジュゲム",
+      "tool": "ChatGPT",
+      "role": "相談役（おせっかい AI）。Codex と同じ枠を使う",
+      "tab": ""
+    }
+  ],
   "departments": [
     {
       "id": "100",

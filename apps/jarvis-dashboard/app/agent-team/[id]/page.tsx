@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import Shell from "@/components/Shell";
+import AgentFlowSection from "@/components/agent-team/builder/AgentFlowSection";
+import { getAgentFlow } from "@/lib/agentFlowData";
+import "../../agent-builder.css";
 import {
-  flowforgeOpenLabel,
   flowforgeOpenUrl,
   getAgentById,
   getAgentTeam,
@@ -33,12 +35,14 @@ export default async function AgentTeamDetailPage({
   const opsMeta = getOpsMeta();
   const mapping = getMappingsForAgent(id);
   const viewUrl = agent.flowforge_share_url || "";
-  const editUrl = agent.flowforge_edit_url || agent.flowforge_url || "";
   const primaryUrl = flowforgeOpenUrl(agent);
   const ops = agent.ops;
+  // 社員ビルダー: flow.json がある社員は工程表・図・プロンプトを出す（無ければ今の表示のまま）
+  const flowPayload = getAgentFlow(id);
 
   return (
     <Shell active="/agent-team">
+      <div className="ab-scope">
       <p className="meta" style={{ marginBottom: 8 }}>
         <Link href="/agent-team">← AIエージェントチーム</Link>
         {agent.genre_name ? (
@@ -143,7 +147,7 @@ export default async function AgentTeamDetailPage({
             </>
           ) : (
             <p className="meta">
-              Grok 同型なし（Jarvis／Slack／Mac 本線）。対応表タブにも載りません。
+              Grok 同型なし（Orca／Slack／Mac 本線）。対応表タブにも載りません。
             </p>
           )}
           <p className="meta" style={{ marginTop: 10 }}>
@@ -305,78 +309,50 @@ export default async function AgentTeamDetailPage({
           )}
         </section>
 
+        {flowPayload ? null : (
         <section className="card at-detail-card">
           <header>
-            <strong>作業フロー（AIオートメーション）</strong>
+            <strong>作業フロー</strong>
           </header>
           {agent.flow_summary ? (
             <p className="sum">{agent.flow_summary}</p>
           ) : (
             <p className="meta">flow.md の結論行は未整備です。</p>
           )}
-
-          <div className="at-ff-warn" role="note">
-            <strong>Safari／Chrome で編集URLを開くと「同期失敗」「新しいフロー」になりやすいです。</strong>
-            <span>
-              原因はログインアカウント違い（正は{" "}
-              {team.flowforge_login_email || "m19m.hrts83@gmail.com"}
-              ）。ダッシュの admin とは別です。
-            </span>
-          </div>
-
-          {primaryUrl ? (
-            <p style={{ marginTop: 14, display: "flex", flexWrap: "wrap", gap: 10 }}>
-              {viewUrl ? (
-                <a
-                  className="at-ff-cta"
-                  href={viewUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  閲覧で開く（推奨） ↗
-                </a>
-              ) : null}
-              {editUrl ? (
-                <a
-                  className="at-ff-cta at-ff-cta-secondary"
-                  href={editUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="m19m を選んでください"
-                >
-                  {viewUrl ? "編集（m19m選択） ↗" : `${flowforgeOpenLabel(agent)} ↗`}
-                </a>
-              ) : null}
+          <p className="at-hint" style={{ marginTop: 10 }}>
+            この社員はまだ工程の正本（社員フォルダの flow.json）がありません。工程は会話で flow.json に起こし（作るのは Orca の
+            Claude Code）、PR → マージでここに工程表・図・「社員を作る」が出ます。FlowForge は読むだけの保管です。
+          </p>
+          {viewUrl ? (
+            <p style={{ marginTop: 12, display: "flex", flexWrap: "wrap", gap: 10 }}>
+              <a className="at-ff-cta" href={viewUrl} target="_blank" rel="noopener noreferrer">
+                FlowForge を見る（閲覧・読むだけ） ↗
+              </a>
+            </p>
+          ) : primaryUrl ? (
+            <p className="meta" style={{ marginTop: 12 }}>
+              FlowForge は編集リンクだけ登録されています（閲覧リンクは未登録。編集はしない）。
             </p>
           ) : (
-            <p className="meta">FlowForge URL 未設定</p>
+            <p className="meta">FlowForge のフローなし</p>
           )}
-
-          <p className="at-hint" style={{ marginTop: 12 }}>
+          <p className="meta" style={{ marginTop: 8 }}>
             {team.flowforge_open_note}
           </p>
-          <ol className="at-ff-steps">
-            <li>
-              <strong>見るだけ</strong> → 「閲覧で開く」。ログイン不要でノード構成が見えます（編集不可）。
-            </li>
-            <li>
-              <strong>直す・作り込む</strong> → Cursor の Simple Browser（インブラウザ）で FlowForge を開き、
-              {team.flowforge_login_hint || "m19m"} でログイン。チャットで「〇〇のフローを開いて」でも可。
-            </li>
-            <li>
-              外部ブラウザで編集するなら「編集（m19m選択）」→ Google で{" "}
-              <code>{team.flowforge_login_email || "m19m.hrts83@gmail.com"}</code>{" "}
-              を選ぶ。admin のままだと空フローになります。
-            </li>
-          </ol>
         </section>
+        )}
       </div>
+
+      {flowPayload ? (
+        <AgentFlowSection payload={flowPayload} agentName={agent.name} flowforgeViewUrl={viewUrl || undefined} />
+      ) : null}
 
       <p className="meta" style={{ marginTop: 24 }}>
         フォルダ: <code>{agent.path}</code>
         {" · "}
         <Link href="/agent-team">一覧へ戻る</Link>
       </p>
+      </div>
     </Shell>
   );
 }
