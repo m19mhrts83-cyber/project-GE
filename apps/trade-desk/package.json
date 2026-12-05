@@ -10,7 +10,7 @@
     "build": "next build",
     "start": "next start --port 3003",
     "pretest:mq": "node scripts/gen-private-data.mjs",
-    "test:mq": "npx --yes tsx lib/mqEquations.selftest.ts && npx --yes tsx lib/mqZaimMap.selftest.ts && npx --yes tsx lib/mqBs.selftest.ts && npx --yes tsx lib/mqMonthCloseNotice.selftest.ts && npx --yes tsx lib/mqAggregate.selftest.ts && npx --yes tsx lib/mqRefreshPolicy.selftest.ts && npx --yes tsx lib/mqIngestApply.selftest.ts && npx --yes tsx lib/mqUnits.selftest.ts && npx --yes tsx lib/mqTaxCompare.selftest.ts && npx --yes tsx lib/mqCashflowClassify.selftest.ts && npx --yes tsx lib/mqCashflowLineItems.selftest.ts && npx --yes tsx lib/mqCashflowProject.selftest.ts && npx --yes tsx lib/mqEquityTrend.selftest.ts",
+    "test:mq": "npx --yes tsx lib/mqEquations.selftest.ts && npx --yes tsx lib/mqZaimMap.selftest.ts && npx --yes tsx lib/mqBs.selftest.ts && npx --yes tsx lib/mqMonthCloseNotice.selftest.ts && npx --yes tsx lib/mqAggregate.selftest.ts && npx --yes tsx lib/mqRefreshPolicy.selftest.ts && npx --yes tsx lib/mqIngestApply.selftest.ts && npx --yes tsx lib/mqUnits.selftest.ts && npx --yes tsx lib/mqTaxCompare.selftest.ts && npx --yes tsx lib/mqCashflowClassify.selftest.ts && npx --yes tsx lib/mqCashflowLineItems.selftest.ts && npx --yes tsx lib/mqCashflowProject.selftest.ts && npx --yes tsx lib/mqEquityTrend.selftest.ts && npx --yes tsx lib/mqOccupancy.selftest.ts",
     "pretest:household": "node scripts/gen-private-data.mjs",
     "test:household": "npx --yes tsx lib/householdBsCompose.selftest.ts && npx --yes tsx lib/householdReFlow.selftest.ts && npx --yes tsx lib/householdReFiled.selftest.ts",
     "pretest:re": "node scripts/gen-private-data.mjs",

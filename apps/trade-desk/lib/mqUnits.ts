@@ -53,3 +53,19 @@ export function fmtMqManSigned(n: number | null | undefined): string {
   if (v < 0) return `−${body}`;
   return "±0万";
 }
+
+/** 万円（小数） → 「5.8万」 */
+export function fmtManUnit(man: number | null | undefined): string {
+  if (man == null || !Number.isFinite(man)) return "—";
+  return `${(Math.round(man * 10) / 10).toLocaleString("ja-JP", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })}万`;
+}
+
+export function fmtDelta(n: number | null | undefined): string {
+  if (n == null) return "—";
+  if (n > 0) return `+${n}`;
+  if (n < 0) return `−${Math.abs(n)}`;
+  return "±0";
+}
