@@ -225,5 +225,22 @@ class AckCountTextTest(unittest.TestCase):
         self.assertEqual(lib.build_ack_text("unknown").split("\n")[0], "【AIチーム】受けた")
 
 
+class MergeDoneFromDiskTest(unittest.TestCase):
+    def test_keeps_done_written_by_other_process(self):
+        mem = {"processed": {"consult:1": {"ack_ts": "9"}, "consult:2": {"ack_ts": "8"}}}
+        disk = {"processed": {"consult:1": {"ack_ts": "9", "done_at": "x", "done_ts": "y", "done_summary": "z"}}}
+        poll.merge_done_from_disk(mem, disk)
+        self.assertEqual(mem["processed"]["consult:1"]["done_at"], "x")
+        self.assertEqual(mem["processed"]["consult:1"]["done_summary"], "z")
+        self.assertNotIn("done_at", mem["processed"]["consult:2"])
+        self.assertFalse(poll.is_pending(mem["processed"]["consult:1"]))
+
+    def test_memory_done_wins(self):
+        mem = {"processed": {"consult:1": {"ack_ts": "9", "done_at": "new"}}}
+        disk = {"processed": {"consult:1": {"ack_ts": "9", "done_at": "old"}}}
+        poll.merge_done_from_disk(mem, disk)
+        self.assertEqual(mem["processed"]["consult:1"]["done_at"], "new")
+
+
 if __name__ == "__main__":
     unittest.main()
