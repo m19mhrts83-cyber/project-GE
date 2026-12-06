@@ -26,6 +26,7 @@ export default function OrgMotion({
   onAdvisorTab,
   ownerName = "松野さん",
   compact = false,
+  ledgerCounts,
 }: {
   org: OrgSkeleton;
   agents: AgentTeamAgent[];
@@ -36,6 +37,8 @@ export default function OrgMotion({
   ownerName?: string;
   /** 幅の狭い枠に置く時（横に並べず、縦の幹に室をぶら下げる） */
   compact?: boolean;
+  /** 室の台帳の数（行数・欠け）。あれば室の見出しに「台帳」を出し、押すと下の室の台帳がその室に切り替わる */
+  ledgerCounts?: Record<string, { rows: number; missing: number; stopped: boolean }>;
 }) {
   const reduced = useReducedMotion();
   const view = useMemo(
@@ -202,6 +205,16 @@ export default function OrgMotion({
                 <span className="om-code">{r.id}</span>
                 <strong>{r.name}</strong>
                 <span className="om-room-n">{r.members.length}</span>
+                {ledgerCounts?.[r.id] && !compact ? (
+                  <a
+                    className={`om-ledger ${ledgerCounts[r.id].missing ? "has-miss" : ""}`}
+                    href={`#room-ledger-${r.id}`}
+                    title="この室の台帳（設計の変更の履歴）"
+                  >
+                    台帳 {ledgerCounts[r.id].rows}
+                    {ledgerCounts[r.id].missing ? `・欠${ledgerCounts[r.id].missing}` : ""}
+                  </a>
+                ) : null}
                 <span className="om-cap">
                   {r.stopped
                     ? `止めている${r.movedTo ? `（役目は ${r.movedTo} へ）` : ""}`

@@ -1,0 +1,664 @@
+{
+  "generated_by": "scripts/agent_team_room_ledger.py",
+  "source_note": "各社員の flow.json の review_log と、registry の段階の変化（agentTeamChanges.json）から作成。手で書かない。PR は review_log の pr か、行が入ったコミットの題から",
+  "row_rule": "review_log の1行 = date（日付）・change（何を）・decided_by（誰の決定で）・why（なぜ）。by（書いた人）・pr・source_url は任意",
+  "repo_url": "https://github.com/m19mhrts83-cyber/project-GE",
+  "rooms": [
+    {
+      "id": "100",
+      "name": "連絡・物件動向把握室",
+      "has_folder": true,
+      "stopped": false,
+      "watcher": "隊長 こんぶ隊長",
+      "rows": [
+        {
+          "member": "117",
+          "member_name": "物件調査代行係",
+          "kind": "review",
+          "date": "2026-12-06",
+          "change": "チャッピーとの設計（2026-12-06）から反映",
+          "decided_by": "",
+          "why": "",
+          "by": "Miss Lemon（Claude Code・大佐の工兵）",
+          "pr": "867",
+          "missing": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "117",
+          "member_name": "物件調査代行係",
+          "kind": "review",
+          "date": "2026-12-06",
+          "change": "■実行者から主体を自動で埋めた（2026-12-06）",
+          "decided_by": "",
+          "why": "",
+          "by": "scripts/agent_flow_from_flowforge.py",
+          "pr": "864",
+          "missing": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "118",
+          "member_name": "号室入居台帳係",
+          "kind": "stage",
+          "stage": "created",
+          "date": "2026-12-06",
+          "week_start": "2026-11-30",
+          "change": "段階: 新しく作った（設計中）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "117",
+          "member_name": "物件調査代行係",
+          "kind": "stage",
+          "stage": "created",
+          "date": "2026-12-06",
+          "week_start": "2026-11-30",
+          "change": "段階: 新しく作った（設計中）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "113",
+          "member_name": "物件買進め確認係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2026-11-08",
+          "week_start": "2026-11-02",
+          "change": "段階: 格上げ（候補→設計中）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "116",
+          "member_name": "メール要対応係",
+          "kind": "stage",
+          "stage": "created",
+          "date": "2026-10-25",
+          "week_start": "2026-10-19",
+          "change": "段階: 新しく作った（設計中）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        }
+      ],
+      "counts": {
+        "rows": 6,
+        "review": 2,
+        "stage": 4,
+        "missing": 2
+      },
+      "missing": [
+        {
+          "member": "117",
+          "member_name": "物件調査代行係",
+          "date": "2026-12-06",
+          "change": "■実行者から主体を自動で埋めた（2026-12-06）",
+          "lack": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "117",
+          "member_name": "物件調査代行係",
+          "date": "2026-12-06",
+          "change": "チャッピーとの設計（2026-12-06）から反映",
+          "lack": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        }
+      ],
+      "hidden": [],
+      "unreadable": []
+    },
+    {
+      "id": "200",
+      "name": "返信・案内文面制作室",
+      "has_folder": true,
+      "stopped": false,
+      "watcher": "大佐 シャア大佐（隊長がいない室）",
+      "rows": [],
+      "counts": {
+        "rows": 0,
+        "review": 0,
+        "stage": 0,
+        "missing": 0
+      },
+      "missing": [],
+      "hidden": [],
+      "unreadable": []
+    },
+    {
+      "id": "300",
+      "name": "品質・タスク運用管理室",
+      "has_folder": true,
+      "stopped": false,
+      "watcher": "隊長 ラス隊長",
+      "rows": [
+        {
+          "member": "311",
+          "member_name": "送信前品質係",
+          "kind": "review",
+          "date": "2026-12-06",
+          "change": "人向けの層（plain: 1文・見る物・出す物・松野さんが判断する所）と工程の言い換え（plain_title）を追加。社員ページの型の見本",
+          "decided_by": "",
+          "why": "",
+          "by": "Claude Code（社員ページの見せ方の直し）",
+          "pr": "861",
+          "missing": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "311",
+          "member_name": "送信前品質係",
+          "kind": "review",
+          "date": "2026-12-06",
+          "change": "311 の CLAUDE.md・flow.md・jarvis_send_gate_311.py の行番号を根拠に、主体・実行者・入力／出力・成功／失敗・接続（12→3・8→11・11→10）を埋めた。確認は「文書で確認（実ログ未確認）」",
+          "decided_by": "",
+          "why": "",
+          "by": "Claude Code（大佐の点検 12/6 への直し）",
+          "pr": "854",
+          "missing": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "311",
+          "member_name": "送信前品質係",
+          "kind": "review",
+          "date": "2026-12-06",
+          "change": "FlowForge（読むだけの保管）の本線フロー 13ノード・9接続を flow.json の下書きへ機械変換。主体は全部未確認・入力／出力／成功／失敗は未記入のまま",
+          "decided_by": "",
+          "why": "",
+          "by": "Claude Code（社員ビルダー第1弾）",
+          "pr": "854",
+          "missing": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "313",
+          "member_name": "Todoistタスク処置係",
+          "kind": "stage",
+          "stage": "stopped",
+          "date": "2026-12-06",
+          "week_start": "2026-11-30",
+          "change": "段階: 止めた（運用確認→停止）",
+          "decided_by": "",
+          "why": "318へ統合 2026-12-05",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "319",
+          "member_name": "アプリ安全点検係（仮）",
+          "kind": "stage",
+          "stage": "created",
+          "date": "2026-11-29",
+          "week_start": "2026-11-23",
+          "change": "段階: 新しく作った（設計中）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "316",
+          "member_name": "データアナリスト",
+          "kind": "stage",
+          "stage": "stopped",
+          "date": "2026-11-29",
+          "week_start": "2026-11-23",
+          "change": "段階: 止めた（候補→停止）",
+          "decided_by": "",
+          "why": "凍結・600室へ移管 2026-11-28",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "318",
+          "member_name": "Todoist消化係（仮）",
+          "kind": "stage",
+          "stage": "created",
+          "date": "2026-11-22",
+          "week_start": "2026-11-16",
+          "change": "段階: 新しく作った（設計中）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "317",
+          "member_name": "コメント起動係",
+          "kind": "stage",
+          "stage": "created",
+          "date": "2026-10-25",
+          "week_start": "2026-10-19",
+          "change": "段階: 新しく作った（設計中）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "314",
+          "member_name": "業務品質監査係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2026-10-25",
+          "week_start": "2026-10-19",
+          "change": "段階: 格上げ（候補→運用確認）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "313",
+          "member_name": "Todoist完了候補確認係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2026-10-25",
+          "week_start": "2026-10-19",
+          "change": "段階: 格上げ（候補→運用確認）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "312",
+          "member_name": "Todoist起票整理係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2026-10-25",
+          "week_start": "2026-10-19",
+          "change": "段階: 格上げ（候補→運用確認）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "311",
+          "member_name": "送信前品質係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2026-10-18",
+          "week_start": "2026-10-12",
+          "change": "段階: 格上げ（候補→運用確認）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        }
+      ],
+      "counts": {
+        "rows": 12,
+        "review": 3,
+        "stage": 9,
+        "missing": 3
+      },
+      "missing": [
+        {
+          "member": "311",
+          "member_name": "送信前品質係",
+          "date": "2026-12-06",
+          "change": "FlowForge（読むだけの保管）の本線フロー 13ノード・9接続を flow",
+          "lack": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "311",
+          "member_name": "送信前品質係",
+          "date": "2026-12-06",
+          "change": "311 の CLAUDE.md・flow.md・jarvis_send_gate",
+          "lack": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "311",
+          "member_name": "送信前品質係",
+          "date": "2026-12-06",
+          "change": "人向けの層（plain: 1文・見る物・出す物・松野さんが判断する所）と工程の言",
+          "lack": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        }
+      ],
+      "hidden": [],
+      "unreadable": []
+    },
+    {
+      "id": "400",
+      "name": "ミックス・取捨判断室",
+      "has_folder": true,
+      "stopped": true,
+      "watcher": "対象外（止めている室・役目は 000 へ）",
+      "rows": [
+        {
+          "member": "415",
+          "member_name": "二重起票・競合監視係",
+          "kind": "stage",
+          "stage": "stopped",
+          "date": "2026-11-29",
+          "week_start": "2026-11-23",
+          "change": "段階: 止めた（候補→停止）",
+          "decided_by": "",
+          "why": "000 月1の Grok×Orca 比べへ統合 2026-11-28",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "414",
+          "member_name": "フィードバック返送係",
+          "kind": "stage",
+          "stage": "stopped",
+          "date": "2026-11-29",
+          "week_start": "2026-11-23",
+          "change": "段階: 止めた（候補→停止）",
+          "decided_by": "",
+          "why": "000 月1の Grok×Orca 比べへ統合 2026-11-28",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "413",
+          "member_name": "取捨判断ドラフト係",
+          "kind": "stage",
+          "stage": "stopped",
+          "date": "2026-11-29",
+          "week_start": "2026-11-23",
+          "change": "段階: 止めた（候補→停止）",
+          "decided_by": "",
+          "why": "000 月1の Grok×Orca 比べへ統合 2026-11-28",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "412",
+          "member_name": "両系統比較係",
+          "kind": "stage",
+          "stage": "stopped",
+          "date": "2026-11-29",
+          "week_start": "2026-11-23",
+          "change": "段階: 止めた（候補→停止）",
+          "decided_by": "",
+          "why": "000 月1の Grok×Orca 比べへ統合 2026-11-28",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "411",
+          "member_name": "Grok材料取込係",
+          "kind": "stage",
+          "stage": "stopped",
+          "date": "2026-11-29",
+          "week_start": "2026-11-23",
+          "change": "段階: 止めた（候補→停止）",
+          "decided_by": "",
+          "why": "000 月1の Grok×Orca 比べへ統合 2026-11-28",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        }
+      ],
+      "counts": {
+        "rows": 5,
+        "review": 0,
+        "stage": 5,
+        "missing": 0
+      },
+      "missing": [],
+      "hidden": [],
+      "unreadable": []
+    },
+    {
+      "id": "500",
+      "name": "不動産パイプライン実行室",
+      "has_folder": true,
+      "stopped": false,
+      "watcher": "隊長 ペド隊長",
+      "rows": [
+        {
+          "member": "516",
+          "member_name": "業者開拓フォロー係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2026-10-18",
+          "week_start": "2026-10-12",
+          "change": "段階: 格上げ（候補→運用確認）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        }
+      ],
+      "counts": {
+        "rows": 1,
+        "review": 0,
+        "stage": 1,
+        "missing": 0
+      },
+      "missing": [],
+      "hidden": [],
+      "unreadable": []
+    },
+    {
+      "id": "600",
+      "name": "リソース・家計室",
+      "has_folder": true,
+      "stopped": false,
+      "watcher": "隊長 ラコ隊長",
+      "rows": [
+        {
+          "member": "618",
+          "member_name": "資産記録・エビデンス係",
+          "kind": "stage",
+          "stage": "created",
+          "date": "2026-11-15",
+          "week_start": "2026-11-09",
+          "change": "段階: 新しく作った（設計中）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "617",
+          "member_name": "資金移動係（J専）",
+          "kind": "stage",
+          "stage": "created",
+          "date": "2026-10-25",
+          "week_start": "2026-10-19",
+          "change": "段階: 新しく作った（候補）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "616",
+          "member_name": "寄せリマインド係",
+          "kind": "stage",
+          "stage": "created",
+          "date": "2026-10-25",
+          "week_start": "2026-10-19",
+          "change": "段階: 新しく作った（設計中）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "615",
+          "member_name": "円動向報告係",
+          "kind": "stage",
+          "stage": "created",
+          "date": "2026-10-18",
+          "week_start": "2026-10-12",
+          "change": "段階: 新しく作った（設計中）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "614",
+          "member_name": "ポイント・還元ウォッチ係",
+          "kind": "stage",
+          "stage": "created",
+          "date": "2026-10-18",
+          "week_start": "2026-10-12",
+          "change": "段階: 新しく作った（設計中）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        }
+      ],
+      "counts": {
+        "rows": 5,
+        "review": 0,
+        "stage": 5,
+        "missing": 0
+      },
+      "missing": [],
+      "hidden": [],
+      "unreadable": []
+    },
+    {
+      "id": "700",
+      "name": "コーチング支援室",
+      "has_folder": true,
+      "stopped": false,
+      "watcher": "大佐 シャア大佐（隊長がいない室）",
+      "rows": [
+        {
+          "member": "715",
+          "member_name": "家族会議週次係",
+          "kind": "stage",
+          "stage": "created",
+          "date": "2026-10-25",
+          "week_start": "2026-10-19",
+          "change": "段階: 新しく作った（運用確認）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "714",
+          "member_name": "議事録整理係",
+          "kind": "stage",
+          "stage": "created",
+          "date": "2026-10-18",
+          "week_start": "2026-10-12",
+          "change": "段階: 新しく作った（設計中）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        }
+      ],
+      "counts": {
+        "rows": 2,
+        "review": 0,
+        "stage": 2,
+        "missing": 0
+      },
+      "missing": [],
+      "hidden": [],
+      "unreadable": []
+    },
+    {
+      "id": "800",
+      "name": "俯瞰UI・投影更新室",
+      "has_folder": true,
+      "stopped": false,
+      "watcher": "大佐 シャア大佐（隊長がいない室）",
+      "rows": [
+        {
+          "member": "813",
+          "member_name": "代行指揮枠切替係",
+          "kind": "stage",
+          "stage": "stopped",
+          "date": "2026-11-08",
+          "week_start": "2026-11-02",
+          "change": "段階: 止めた（候補→停止）",
+          "decided_by": "",
+          "why": "611へ統合",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        }
+      ],
+      "counts": {
+        "rows": 1,
+        "review": 0,
+        "stage": 1,
+        "missing": 0
+      },
+      "missing": [],
+      "hidden": [],
+      "unreadable": []
+    }
+  ],
+  "counts": {
+    "rows": 32,
+    "review": 5,
+    "stage": 27,
+    "missing": 5,
+    "hidden": 0,
+    "unreadable": 0
+  }
+}

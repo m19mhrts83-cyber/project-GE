@@ -369,8 +369,11 @@ def normalize_flow(raw: Any, *, agent_id: str, flow_rel: str) -> dict[str, Any]:
             {
                 "date": _text(r.get("date")),
                 "change": _text(r.get("change")),
+                "decided_by": _text(r.get("decided_by")),
+                "why": _text(r.get("why")),
                 "by": _text(r.get("by")),
                 "source_url": _text(r.get("source_url")),
+                "pr": _text(r.get("pr")),
             }
             for r in (raw.get("review_log") or []) if isinstance(r, dict)
         ],
@@ -979,7 +982,7 @@ def build_iketomo_house(flow: dict[str, Any], agent: dict[str, Any], *, mode: st
     w(f"  - 今回のやり直し: {_edge_list(flow, 'retry')}")
     w(f"  - 次回からの基準へ: {_edge_list(flow, 'next_run')}")
     w("  - 条件の無い繰り返しや、自動の承認は足さない。")
-    w(f"- 直したら flow.json の review_log に1行足す: 日付・何を直したか・どの点検（日付・点検した AI）と{who}の気づきから直したか。")
+    w(f"- 直したら flow.json の review_log に1行足す: date（日付）・change（何を直したか）・decided_by（誰の決定で）・why（なぜ。どの点検と{who}の気づきから。理由を AI が補って書かない）。室の台帳はここから週1で自動で作る（手で書かない）。")
     w("- 直した後は `python scripts/agent_builder_prompt.py --export` で画面の写しも更新し、PR にまとめる（マージすると社員ページの図が変わる）。")
     w(f"- 社員ページの欄A（点検の結果）・欄B（{who}の思った事）から作る「直す依頼文」が届いたら、指摘ごとに 直す／直さない（理由）／本人に聞く を表で見せてから直す。")
     w("- 社員ページの人向けの言い換え（`plain`・各工程の `plain_title` など）も flow.json に書く。ファイル名・スクリプト名・ID は入れない。")
@@ -1131,7 +1134,7 @@ def build_fix_request(flow: dict[str, Any], agent: dict[str, Any], profile: dict
         "- 工程の番号と ID は変えない。推測で埋めない。未確認は未確認のまま残す\n"
         "- 人が確かめる3つ（お金・外に出す・消す）は、人の工程を通す。自動の承認を足さない\n"
         "- 次回の基準（next_run）にするのは、本人が採用した物だけ。提案・見送り・未判断は基準にしない\n"
-        "- review_log に1行足す: 日付・何を直したか・どの点検（日付・点検した AI）と本人の気づきから直したか\n"
+        "- review_log に1行足す: date（日付）・change（何を）・decided_by（誰の決定で）・why（なぜ。どの点検と本人の気づきから。理由を AI が補って書かない）。室の台帳は自動\n"
         "- 直した後は scripts/agent_builder_prompt.py --export で画面の写しも更新し、PR にまとめる（マージすると画面の図が変わる）\n"
     )
 

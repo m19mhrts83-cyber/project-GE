@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { roomOfMember } from "@/lib/agentRoomLedger";
 import {
   ACTOR_CLASS,
   ACTOR_KIND,
@@ -480,6 +481,8 @@ export function AgentFlowDetail({
         {flow.review_log.map((r, k) => (
           <li key={`${r.date}-${k}`}>
             <strong>{r.date}</strong> {r.change}
+            {r.decided_by ? <span>・決定: {r.decided_by}</span> : <span className="ab-miss">・決定: 未記入</span>}
+            {r.why ? <span>・なぜ: {r.why}</span> : <span className="ab-miss">・なぜ: 未記入</span>}
             {r.by ? <span className="meta">（{r.by}）</span> : null}
             {r.source_url ? (
               <>
@@ -492,9 +495,17 @@ export function AgentFlowDetail({
           </li>
         ))}
         {!flow.review_log.length ? (
-          <li className="meta">flow.json の review_log はまだ空です（直した時に日付・中身・スレッドのリンクを足す）。</li>
+          <li className="meta">flow.json の review_log はまだ空です（直した時に日付・何を・誰の決定で・なぜを足す）。</li>
         ) : null}
       </ul>
+      {roomOfMember(flow.agent_id) ? (
+        <p className="meta" style={{ margin: "4px 0 0" }}>
+          <a href={`/agent-team#room-ledger-${roomOfMember(flow.agent_id)}`} style={{ textDecoration: "underline" }}>
+            {roomOfMember(flow.agent_id)} 室の台帳で見る
+          </a>
+          （室の全員の設計の変更を、毎週土曜に自動でまとめた物）
+        </p>
+      ) : null}
       <div className="ab-howto">
         <p>
           <strong>この工程を直す時は</strong>: 工程の「この工程を直す」で依頼文をコピー → Claude Code に貼って会話で直す →
