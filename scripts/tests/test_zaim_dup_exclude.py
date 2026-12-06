@@ -332,6 +332,13 @@ class CliSafetyTests(unittest.TestCase):
     def test_apply_requires_yes_and_default_is_dry_run(self):
         self.assertEqual(dup.main(["--apply"]), 1)
 
+    def test_types_option_exists_and_weekly_runner_uses_type_a_only(self):
+        runner = (REPO / "launchd" / "zaim_csv_weekly_runner.sh").read_text(encoding="utf-8")
+        self.assertIn("--apply --yes --types A --max 5", runner)
+        self.assertNotIn("--types AB", runner)
+        with self.assertRaises(SystemExit):
+            dup.main(["--types"])  # 値なしは argparse エラー
+
     def test_max_is_capped(self):
         self.assertEqual(dup.MAX_PER_RUN, 5)
 

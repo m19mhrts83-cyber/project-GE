@@ -9,7 +9,9 @@ Zaim 重複（二重取込）を『集計に含めない』へ直す — 安全�
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   python scripts/jarvis_zaim_dup_exclude.py                    # 既定 = --dry-run（候補と Zaim 上の行特定だけ。変更なし）
   python scripts/jarvis_zaim_dup_exclude.py --no-web           # CSV だけで候補を出す（Zaim を開かない）
-  python scripts/jarvis_zaim_dup_exclude.py --apply --yes      # 実際に保存（1回の上限5件。マージ後、ラコの明示指示まで実行しない）
+  python scripts/jarvis_zaim_dup_exclude.py --apply --yes      # 実際に保存（1回の上限5件）
+  python scripts/jarvis_zaim_dup_exclude.py --apply --yes --types A   # weekly 自動の呼び方（型Aのみ。型Bは候補数を出すだけ）
+  自動実行: 2026-12-06 松野さん決定で週2回自動（型Aのみ・1回5件まで）。launchd/zaim_csv_weekly_runner.sh が CSV 取込み成功後に呼ぶ。
   python scripts/jarvis_zaim_dup_exclude.py --revert 12345678  # Zaim の明細IDで戻す（既定は dry-run。--apply --yes で実行）
   python scripts/jarvis_zaim_dup_exclude.py --revert-run dup-20261124-153000 --apply --yes
 
@@ -543,6 +545,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--retry-manual", action="store_true", help="要手動になった候補を再試行する")
     ap.add_argument("--revert", nargs="*", default=None, metavar="ZAIM_ID", help="明細IDで戻す")
     ap.add_argument("--revert-run", nargs="*", default=None, metavar="RUN_ID", help="実行IDの除外を全部戻す")
+    ap.add_argument("--types", default="AB", help="対象の型（例: A）。対象外の型B は候補数だけ表示（weekly 自動は A）")
     ap.add_argument("--no-slack", action="store_true")
     ap.add_argument("--headed", action="store_true")
     ap.add_argument("--login-method", choices=["email", "google"], default="email")
@@ -588,9 +591,15 @@ def main(argv: list[str] | None = None) -> int:
     # ---- 候補
     payments, cfg, csv_path = load_payments(args.year)
     cands, skips = find_candidates(payments, cfg)
+    want = set(str(args.types).upper())
+    held_b = sum(1 for c in cands if c["type"] == "B" and "B" not in want)
+    cands = [c for c in cands if c["type"] in want]
     print(f"# CSV: {csv_path.name}  実行ID: {run_id}  モード: {'APPLY' if apply else 'dry-run'}")
     print_candidates(cands, skips)
+    if held_b:
+        print(f"# 型B候補 {held_b}件（自動では外さない・候補のみ）")
     if args.no_web or not cands:
+        print(f"# DUP_SUMMARY run={run_id} mode={'APPLY' if apply else 'dry-run'} excluded=0 typeB_candidates={held_b} left_over={len(cands)}")
         return 0
 
     zedit = _import_edit()
@@ -627,12 +636,23 @@ def main(argv: list[str] | None = None) -> int:
         c = r["cand"]
         print(f"  [{r['state']}] 型{c['type']} {c['date']} ¥{int(c['amount']):,} id={r.get('zaim_id')} {r.get('message')}")
 
+    done_n = sum(1 for r in results if r["state"] in (ST_EXCLUDED, ST_FAILED, ST_MANUAL))
+    left_over = max(0, len(cands) - done_n - states.get("identified", 0) - states.get("unmatched", 0)) if apply else 0
+    ex = [r for r in results if r["state"] == ST_EXCLUDED]
+    for r in ex:
+        c = r["cand"]
+        print(f"# DUP_EXCLUDED {c['date']} ¥{int(c['amount']):,} {c['shop']}")
+    print(f"# DUP_SUMMARY run={run_id} mode={'APPLY' if apply else 'dry-run'} excluded={len(ex)} typeB_candidates={held_b} left_over={left_over}")
     if apply and not args.no_slack:
         this_run = [e for e in rec.get("entries") or [] if e.get("run_id") == run_id]
         text = build_report_text(this_run, run_id)
         if text:
             if unmatched:
                 text += f"\n（絞れず未適用 {sum(unmatched.values())}件）"
+            if held_b:
+                text += f"\n（型B候補 {held_b}件は自動では外さず・確認待ち）"
+            if left_over:
+                text += f"\n（上限で残り {left_over}件・次回）"
             post_slack("report", text)
         ops = build_ops_text(new_manual, run_id)
         if ops:
