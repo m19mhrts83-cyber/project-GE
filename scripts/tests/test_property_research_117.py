@@ -260,3 +260,224 @@ class Weekly(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------- 本番の書き込み（--mode apply）と dry-run（2026-12-06 松野さん決定）
+
+
+class _Resp:
+    def __init__(self, data):
+        self.data = data
+
+
+class _Query:
+    def __init__(self, db, table):
+        self.db, self.table, self.filters, self.op, self.arg, self.kw = db, table, [], "select", None, {}
+        self.rng = None
+
+    def select(self, *_a, **_k):
+        self.op = "select"
+        return self
+
+    def eq(self, k, v):
+        self.filters.append((k, v))
+        return self
+
+    def order(self, *_a, **_k):
+        return self
+
+    def limit(self, *_a):
+        return self
+
+    def range(self, a, b):
+        self.rng = (a, b)
+        return self
+
+    def insert(self, row):
+        self.op, self.arg = "insert", row
+        return self
+
+    def update(self, patch):
+        self.op, self.arg = "update", patch
+        return self
+
+    def upsert(self, rows, **kw):
+        self.op, self.arg, self.kw = "upsert", rows, kw
+        return self
+
+    def execute(self):
+        db = self.db
+        db.calls.append((self.table, self.op, self.arg, self.kw))
+        if self.table in db.fail_tables and self.op != "select":
+            raise RuntimeError("書けない（テスト）")
+        rows = db.tables.setdefault(self.table, [])
+        if self.op == "select":
+            hit = [r for r in rows if all(str(r.get(k)) == str(v) for k, v in self.filters)]
+            if self.rng:
+                hit = hit[self.rng[0]:self.rng[1] + 1]
+            return _Resp([dict(r) for r in hit])
+        if self.op == "insert":
+            new = {"id": f"deal-{len(rows) + 1}", **self.arg}
+            rows.append(new)
+            return _Resp([new])
+        if self.op == "update":
+            for r in rows:
+                if all(str(r.get(k)) == str(v) for k, v in self.filters):
+                    r.update(self.arg)
+            return _Resp([])
+        if self.op == "upsert":
+            key = self.kw.get("on_conflict")
+            for new in self.arg if isinstance(self.arg, list) else [self.arg]:
+                rows[:] = [r for r in rows if r.get(key) != new.get(key)] + [new]
+            return _Resp([])
+        raise AssertionError(self.op)
+
+
+class FakeSb:
+    def __init__(self):
+        self.tables, self.calls, self.fail_tables = {}, [], set()
+
+    def table(self, name):
+        return _Query(self, name)
+
+
+class WriteModes(Base):
+    def setUp(self):
+        super().setUp()
+        self.sb = FakeSb()
+        p = patch.object(m, "sb_connect", lambda: self.sb)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def two_targets(self):
+        self.candidates([{"listing_url": f"https://example.com/l/{i}", "title": f"架空{i}", "area": "架空市"}
+                         for i in range(2)])
+        code, out, rid = self.prepare()
+        self.assertEqual(code, 0, out)
+        return rid
+
+    def dry_lines(self, out):
+        return [json.loads(ln[len("DRY_RUN:"):]) for ln in out.splitlines() if ln.startswith("DRY_RUN:")]
+
+    def test_dry_run_writes_nothing_and_shows_payloads(self):
+        rid = self.two_targets()
+        with patch.dict(os.environ, {"JARVIS_SUPABASE_URL": "", "JARVIS_SUPABASE_SERVICE_ROLE_KEY": ""}):
+            code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)),
+                                     "--mode", "dry-run")
+        self.assertEqual(code, 0, out)
+        lines = self.dry_lines(out)
+        ups = [x for x in lines if x["kind"] == "kurashift_upsert"]
+        led = [x for x in lines if x["kind"] == "ledger_upsert"]
+        self.assertEqual(len(ups), 2)
+        self.assertEqual({u["op"] for u in ups}, {"upsert"})  # 環境変数が無ければ照合しない
+        p = ups[0]["payload"]
+        self.assertEqual(p["source"], "other")
+        self.assertEqual(p["summary_json"]["source"], "orca")
+        self.assertTrue(p["title"].startswith("[117調査]"))
+        self.assertEqual(len(led), 1)
+        row = led[0]["row"]
+        self.assertEqual((row["result"], row["holder"], row["is_proxy"], row["b_lane"]), ("success", "orca", False, 2))
+        self.assertEqual(led[0]["on_conflict"], "run_id")
+        # 何も書いていない: Supabase・回の記録・重複除去・試運転ファイル
+        self.assertEqual(self.sb.calls, [])
+        self.assertIsNone(m.load_run(rid)["final_status"])
+        self.assertFalse((self.dir / "s" / "seen.json").exists())
+        self.assertFalse((self.dir / "s" / "kurashift_deals_trial.jsonl").exists())
+        # 同じ回をそのまま apply で仕上げられる
+        code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)),
+                                 "--mode", "apply")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(self.sb.tables["kurashift_re_deals"]), 2)
+
+    def test_dry_run_with_db_tells_insert_or_update(self):
+        rid = self.two_targets()
+        k1, _ = self.keys(rid)
+        self.sb.tables["kurashift_re_deals"] = [{"id": "old-1", "title": "既存", "property_fingerprint": k1,
+                                                 "source": "mail_grok", "summary_json": {}}]
+        with patch.dict(os.environ, {"JARVIS_SUPABASE_URL": "x", "JARVIS_SUPABASE_SERVICE_ROLE_KEY": "y"}):
+            code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)),
+                                     "--mode", "dry-run")
+        ops = sorted(x["op"] for x in self.dry_lines(out) if x["kind"] == "kurashift_upsert")
+        self.assertEqual(ops, ["insert", "update"])
+        self.assertTrue(all(c[1] == "select" for c in self.sb.calls))  # 読むだけ
+
+    def test_apply_upserts_by_fingerprint_and_writes_one_ledger_row(self):
+        rid = self.two_targets()
+        k1, k2 = self.keys(rid)
+        self.sb.tables["kurashift_re_deals"] = [{"id": "old-1", "title": "既存", "property_fingerprint": k1,
+                                                 "source": "mail_grok", "summary_json": {"keep": 1}}]
+        code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)),
+                                 "--mode", "apply")
+        self.assertEqual(code, 0, out)
+        deals = {d["id"]: d for d in self.sb.tables["kurashift_re_deals"]}
+        self.assertEqual(len(deals), 2)  # 既存は update、新しい物件だけ insert（重複を作らない）
+        old = deals["old-1"]
+        self.assertEqual((old["source"], old["title"]), ("mail_grok", "既存"))  # 題名・列 source は変えない
+        self.assertEqual(old["summary_json"]["keep"], 1)
+        self.assertEqual(old["summary_json"]["research_source"], "orca")
+        new = next(d for d in deals.values() if d["id"] != "old-1")
+        self.assertEqual((new["source"], new["property_fingerprint"]), ("other", k2))
+        self.assertEqual(new["summary_json"]["research_117"]["run_id"], rid)
+        run = m.load_run(rid)
+        self.assertEqual(run["final_status"], "正常")
+        self.assertEqual((run["stages"]["n08"]["inserted"], run["stages"]["n08"]["updated"]), (1, 1))
+        self.assertEqual(run["counts"]["b_lane"], 2)  # 114 の振分で必ず B（source=orca）
+        events = [c[2]["event_type"] for c in self.sb.calls if c[0] == "kurashift_re_deal_events"]
+        self.assertEqual(sorted(events), ["created", "note"])
+        (led,) = self.sb.tables["property_research_117_runs"]
+        self.assertEqual((led["run_id"], led["result"], led["inserted"], led["updated"], led["mode"]),
+                         (rid, "success", 1, 1, "apply"))
+        self.assertNotIn("example.com", json.dumps(led, ensure_ascii=False))  # 台帳に URL・名前を書かない
+        self.assertNotIn("架空", json.dumps(led, ensure_ascii=False))
+        self.assertTrue(run["ledger"]["written"])
+        self.assertFalse((self.dir / "s" / "kurashift_deals_trial.jsonl").exists())
+
+    def test_apply_same_result_again_is_not_duplicated(self):
+        rid = self.two_targets()
+        self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)), "--mode", "apply")
+        row = m.deal_row(m.load_run(rid)["targets"][0],
+                         {"fields": good_fields(), "researcher": "orca"}, rid)
+        idx = m.fingerprint_index(self.sb)
+        res = m.kurashift_upsert(self.sb, row, idx, dry_run=False)
+        self.assertEqual(res["op"], "same")
+        self.assertEqual(len(self.sb.tables["kurashift_re_deals"]), 2)
+
+    def test_apply_connect_failure_keeps_rows_for_next_time(self):
+        rid = self.two_targets()
+        with patch.object(m, "sb_connect", side_effect=SystemExit("env なし")):
+            code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)),
+                                     "--mode", "apply")
+        run = m.load_run(rid)
+        self.assertEqual(run["final_status"], "失敗")
+        self.assertEqual(len(json.loads((self.dir / "s" / "pending_imports.json").read_text())), 2)
+        self.assertFalse(run["ledger"]["written"])
+        self.assertEqual(run["ledger"]["queued"], 1)  # 台帳も書けない → 待ち行列に残す
+        # 次の apply の回で、待っていた台帳の行も一緒に書く
+        self.candidates([])
+        code, out, rid2 = self.prepare("orca", "--mode", "apply")
+        self.run_cli("finish", "--run-id", rid2)
+        ids = {r["run_id"] for r in self.sb.tables["property_research_117_runs"]}
+        self.assertEqual(ids, {rid, rid2})
+        self.assertFalse((self.dir / "s" / "ledger_pending.jsonl").exists())
+        self.assertEqual(len(self.sb.tables["kurashift_re_deals"]), 2)  # 再調査せず再取込
+
+    def test_proxy_day_is_marked_in_ledger(self):
+        os.environ["JARVIS_117_NOW"] = MONDAY
+        self.candidates([])
+        code, out, _ = self.prepare("orca", "--trigger", "stop_notice", "--mode", "apply", "--is-test")
+        self.assertEqual(code, 0, out)
+        (led,) = self.sb.tables["property_research_117_runs"]
+        self.assertEqual((led["planned_owner"], led["holder"], led["is_proxy"], led["result"], led["is_test"]),
+                         ("hawk", "orca", True, "success", True))
+        self.assertEqual(led["final_status"], "正常0件")
+
+    def test_trial_mode_never_touches_supabase(self):
+        rid = self.two_targets()
+        self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)))
+        self.assertEqual(self.sb.calls, [])
+        self.assertFalse(m.load_run(rid)["ledger"]["written"])
+
+    def test_ledger_result_words(self):
+        self.assertEqual([m.ledger_result(x) for x in ("正常", "正常0件", "担当外", "一部", "失敗", "異常（114 の振分）",
+                                                       "途中停止", None)],
+                         ["success"] * 3 + ["partial"] + ["failed"] * 4)

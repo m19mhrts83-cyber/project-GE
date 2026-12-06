@@ -336,18 +336,18 @@
       "executor": "プログラム（KURASHIFT は保存先として使うだけ）",
       "trigger": "合格済み調査データ（工程06）",
       "input": "点検済み結果、調査元、掲載ID",
-      "process": "【設計v3（2026-12-06 チャッピー×松野さん）】点検済みの結果を KURASHIFT deals へ直接取り込み、読み返して照合する。source=orca を失わないことが必須条件。調査済みデータを再利用し、取込失敗を理由に再調査しない。取込に成功した物件は重複登録しない。登録方法・API・権限は未確認。\n■保存先（設計上）: KURASHIFT deals（失敗分は非公開の調査結果保管場所に残す）",
+      "process": "【設計v3（2026-12-06 チャッピー×松野さん）】点検済みの結果を KURASHIFT deals へ直接取り込み、読み返して照合する。source=orca を失わないことが必須条件。調査済みデータを再利用し、取込失敗を理由に再調査しない。取込に成功した物件は重複登録しない。【2026-12-06 松野さん決定】114 と同じ経路（jarvis_property_gate_lib の Supabase 接続・service_role）で kurashift_re_deals へ直接書き込む。重複は物件の指紋（property_fingerprint。物件メール取込と同じ考え方）で引いて、あれば調査結果を追記（update）、無ければ新規（insert）の upsert で避ける。列 source の制約に orca が無いため、列は other にして調査元 orca は summary_json に持つ（114 が読む）。\n■保存先: KURASHIFT kurashift_re_deals（--mode apply の時だけ。失敗分は非公開の pending_imports.json に残す）",
       "output": "登録・照合済み物件情報",
-      "screen": "KURASHIFT の物件情報画面（設計上。表示は未検証）",
+      "screen": "KURASHIFT の物件の記録（[117調査] の行・調査元 orca）。表示は未検証",
       "report": "異常時 #report",
       "success": "登録後の読み返しと調査元の保持を確認した",
       "partial": "一部だけ登録・確認できた",
       "failure": "登録できない、照合が合わない、調査元が消えた",
       "decision": "分岐: 取込確認済み → 工程08／全件取込失敗 → 日次報告（工程09）。次回: 失敗分だけ、次回の担当確保・重複確認のあとに保存済み結果を再取込（再調査はしない）",
-      "implementation": "一部（試運転・2026-12-06。書き込みは非公開の試運転用ファイル ~/.jarvis_state/117/ だけ。本番DB・Slack・定時は未接続）",
+      "implementation": "一部（2026-12-06: --mode apply で kurashift_re_deals へ upsert・読み返しまで実装。本番での実行はまだ。既定は試運転 trial、dry-run は書かずに内容を出す）",
       "confirmed": "設計v3で決定・試運転1回（図の本人確認は後追い）",
       "run_state": "試運転1回（2026-12-06 run_id 117-20261206-124540-orca-59bb・手動）",
-      "evidence": "scripts/jarvis_property_research_117.py（finish）。本番の KURASHIFT deals へは書かず、非公開の kurashift_deals_trial.jsonl に追記して読み返し、source=orca と調査項目の一致を照合。「本番なら kurashift_re_deals へ insert」と回の記録（would_write）に残す。失敗分は pending_imports.json に残し、次回は再調査せず再取込（テスト済み）。根拠: scripts/tests/test_property_research_117.py ／ 試運転 117-20261206-124540-orca-59bb。設計の出どころ: 設計v3（2026-12-06 チャッピー×松野さん）",
+      "evidence": "scripts/jarvis_property_research_117.py（finish --mode trial／dry-run／apply）。apply は 114 と同じ sb_client で、指紋の索引（fetch_all_deals＋deal_fingerprint）を引いて update か insert、読み返して source=orca（summary_json）と調査項目の一致を照合、kurashift_re_deal_events に created／note を1行。dry-run は DRY_RUN: 行に upsert の中身を出し、回を閉じず状態も変えない。根拠: scripts/tests/test_property_research_117.py（偽の Supabase で insert／update／重複なし／接続失敗の持越し）。試運転 117-20261206-124540-orca-59bb（trial）。設計の出どころ: 設計v3＋2026-12-06 松野さん決定",
       "plain_title": "調べた結果を物件の記録へ保存し、読み返す",
       "artifacts": [
         {
@@ -408,18 +408,18 @@
       "executor": "プログラム（Slack は投稿先として使うだけ）",
       "trigger": "日次処理の結果（工程02〜08のどこからでも）",
       "input": "調査・点検・取込・判定・担当の実績",
-      "process": "【設計v3＋成果の比較（2026-12-06 松野さん）】報告項目は担当、調査件数、取込件数、B判定件数、保留・失敗・残件、使用量。担当者ごとの件数・取込・B判定・失敗を並べて比べられる形にする。調査結果0件の時も状態（正常0件・途中停止など）を区別する。Aへの誤振分は異常として扱う。投稿結果が不明な時は重複投稿を防ぐ。\n■保存先: 117日次ログ（物理保存先は未確認。試運転は非公開ファイル）",
+      "process": "【設計v3＋成果の比較（2026-12-06 松野さん）】報告項目は担当、調査件数、取込件数、B判定件数、保留・失敗・残件、使用量。担当者ごとの件数・取込・B判定・失敗を並べて比べられる形にする。調査結果0件の時も状態（正常0件・途中停止など）を区別する。Aへの誤振分は異常として扱う。投稿結果が不明な時は重複投稿を防ぐ。\n【2026-12-06 松野さん決定】回ごとの記録（台帳）は Supabase に置き、Jarvis ダッシュボードで見る。日付・予定の担当・実際の担当・代理かどうか・件数・状態（成功／部分成功／失敗）・run_id を1行（物件名・URL・金額は書かない）。\n■保存先: Supabase property_research_117_runs（--mode apply・run_id で upsert。書けない時は非公開の ledger_pending.jsonl に残し次の apply で書く）と非公開の日次ログ",
       "output": "日次報告",
-      "screen": "なし（設計上の画面反映先は未定）",
+      "screen": "Jarvis ダッシュボード /agent-handoffs の「117 物件調査の台帳（直近2週）」",
       "report": "#report",
       "success": "日次結果の保存と投稿を確認した",
       "partial": "保存済みだが未投稿",
       "failure": "保存・投稿ともできない",
       "decision": "戻り: 報告処理だけ再試行。保存済みの日次ログは週次振返り（工程10）が後で読む（日次は待たない）",
-      "implementation": "一部（試運転・2026-12-06。書き込みは非公開の試運転用ファイル ~/.jarvis_state/117/ だけ。本番DB・Slack・定時は未接続）",
+      "implementation": "一部（2026-12-06: 台帳の1行を Supabase へ書く処理と画面まで実装。migration は未適用・本番の実行はまだ。Slack 投稿は未接続）",
       "confirmed": "設計v3で決定・試運転1回（図の本人確認は後追い）",
       "run_state": "試運転1回（2026-12-06 run_id 117-20261206-124540-orca-59bb・手動）",
-      "evidence": "scripts/jarvis_property_research_117.py（finish）。日次報告の文面を ~/.jarvis_state/117/reports/<run_id>.txt に保存（同じ回は1回だけ）。状態（正常・正常0件・一部・担当外・失敗・途中停止）と担当別の今週の成果を並べる。Slack へは投稿していない（本番なら #report、代行しない日は #ai-hub）。根拠: scripts/tests/test_property_research_117.py ／ 試運転 117-20261206-124540-orca-59bb。設計の出どころ: 設計v3（2026-12-06 チャッピー×松野さん）",
+      "evidence": "scripts/jarvis_property_research_117.py（write_ledger）・apps/jarvis-dashboard/supabase/migrations/20261206_property_research_117_runs.sql・apps/jarvis-dashboard/app/agent-handoffs/page.tsx（lib/research117.ts）。日次報告の文面は ~/.jarvis_state/117/reports/<run_id>.txt（同じ回は1回だけ・Slack へは未投稿）。根拠: scripts/tests/test_property_research_117.py・apps/jarvis-dashboard/tests/research117.test.mjs",
       "plain_title": "1日の結果を Slack で知らせる",
       "artifacts": [
         {
@@ -429,6 +429,14 @@
         {
           "path": "scripts/tests/test_property_research_117.py",
           "kind": "test"
+        },
+        {
+          "path": "apps/jarvis-dashboard/supabase/migrations/20261206_property_research_117_runs.sql",
+          "kind": "migration"
+        },
+        {
+          "path": "apps/jarvis-dashboard/app/agent-handoffs/page.tsx",
+          "kind": "screen"
         }
       ]
     },
@@ -779,6 +787,13 @@
       "item": "正本",
       "decision": "設計の正本はこの flow.json。FlowForge は読むだけの参考",
       "note": "2026-12-06 松野さん決定"
+    },
+    {
+      "id": "V3-10",
+      "date": "2026-12-06",
+      "item": "台帳と取込の経路",
+      "decision": "調べ結果の記録（台帳）は Supabase（property_research_117_runs）に置き Jarvis ダッシュボードで見る。KURASHIFT への取込は 114 と同じ経路で直接書き込む（指紋で upsert）",
+      "note": "2026-12-06 松野さん決定"
     }
   ],
   "unconfirmed": [
@@ -819,7 +834,7 @@
     },
     {
       "id": "U8",
-      "item": "deals への直接取込の API・権限",
+      "item": "deals への直接取込の API・権限（2026-12-06: 114 と同じ service_role の接続で書く形に実装。列 source の制約に orca が無いので列は other・調査元は summary_json。本番での書き込みは未実行＝大佐が松野さんの確認後）",
       "related": "n08"
     },
     {
@@ -834,7 +849,7 @@
     },
     {
       "id": "U11",
-      "item": "日次・週次ログの物理保存先（試運転は ~/.jarvis_state/117/daily_log.jsonl・weekly/ で代用）",
+      "item": "日次・週次ログの物理保存先（試運転は ~/.jarvis_state/117/daily_log.jsonl・weekly/ で代用）（2026-12-06 松野さん決定: 回ごとの台帳は Supabase property_research_117_runs。migration は未適用）",
       "related": "n10・n11・n13"
     },
     {
@@ -916,6 +931,14 @@
       "source_url": "",
       "decided_by": "松野さん（12/6）",
       "why": "S1 の定時（月水金）に合わせ、水曜だけ番頭へ"
+    },
+    {
+      "date": "2026-12-06",
+      "change": "n08 を KURASHIFT kurashift_re_deals への直接書き込み（114 と同じ接続・指紋で upsert）に、n10 に Supabase の台帳 property_research_117_runs（回ごとに1行）と画面 /agent-handoffs を足した。--mode trial／dry-run／apply。migration の適用と本番の初回は大佐が松野さんの確認後",
+      "by": "Miss Lemon（Claude Code・大佐の工兵）",
+      "source_url": "",
+      "decided_by": "松野さん（12/6）",
+      "why": "調べ結果をダッシュボードで見られるようにし、KURASHIFT への取込を 114 と同じ経路にそろえるため"
     }
   ]
 }
