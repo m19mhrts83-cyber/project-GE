@@ -97,3 +97,20 @@ test('形の崩れたトークンは bad', () => {
     assert.equal(checkLink('gate', 'id:yes', t, NOW, legacyOnly), 'bad', String(t));
   }
 });
+
+test('再ログインの窓口（relogin）は専用の鍵で署名し、秒単位の短い期限を付けられる（Python と同じ規則）', () => {
+  const env = { ...legacyOnly, RELOGIN_ACTION_TOKEN: 'rl-key' };
+  assert.equal(signingKeyName('relogin', env), 'RELOGIN_ACTION_TOKEN');
+  const tok = signLink('relogin', 'rl:rl-abc:open', NOW, env, 1800);
+  const [sig, exp] = tok.split('.');
+  assert.equal(Number(exp), Math.floor(NOW / 1000) + 1800);
+  assert.equal(sig, hmac10('rl-key', `rl:rl-abc:open:e${exp}`));
+  assert.equal(checkLink('relogin', 'rl:rl-abc:open', tok, NOW + 1000 * 1799, env), 'ok');
+  assert.equal(checkLink('relogin', 'rl:rl-abc:open', tok, NOW + 1000 * 1801, env), 'expired');
+  // 別の動作・別の依頼には使えない
+  assert.equal(checkLink('relogin', 'rl:rl-abc:later', tok, NOW, env), 'bad');
+  assert.equal(checkLink('relogin', 'rl:rl-xyz:open', tok, NOW, env), 'bad');
+  // ttlSec を渡さなければ従来どおり日数
+  const old = signLink('relogin', 'rl:rl-abc:open', NOW, env);
+  assert.equal(Number(old.split('.')[1]), Math.floor(NOW / 1000) + 14 * 86400);
+});

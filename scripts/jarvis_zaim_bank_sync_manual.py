@@ -52,7 +52,11 @@ import jarvis_login_otp as login_otp  # noqa: E402
 import jarvis_relogin_audit as audit  # noqa: E402
 from jarvis_relogin_gate import (  # noqa: E402
     account_by_match,
+    fill_form,
     gate_names,
+    human_otp_step,
+    build_human,
+    open_help_requests,
     log_attempt,
     normalize_otp_channel,
     resolve_otp_form,
@@ -187,17 +191,6 @@ def release_playwright_lock() -> None:
         pass
 
 
-def fill_otp_on_page(inp, btn, code: str, page) -> bool:
-    """解決済みの入力欄へ入れ、解決済みのボタンを押す。コードはログに出さない。"""
-    try:
-        inp.fill(code)
-        btn.click()
-    except Exception:
-        return False
-    page.wait_for_timeout(2500)
-    return True
-
-
 def try_fill_otp(
     page, name: str, cfg: dict[str, Any], *, since_epoch: float, run_id: str = ""
 ) -> dict[str, Any]:
@@ -221,7 +214,7 @@ def try_fill_otp(
             "otp_form", run_id=run_id, site=site, step="N06", actor="program",
             result="stopped", reason=why, otp_obtained=False, otp_channel=channel,
         )
-        return {"otp": "needs_user", "channel": channel, "reason": f"form_{why}"}
+        return {"otp": "needs_user", "channel": channel, "detail": f"form_{why}"}
     obtained = False
     try:
         code = login_otp.fetch_login_otp(
@@ -235,7 +228,7 @@ def try_fill_otp(
             return {"otp": "empty", "channel": channel}
         obtained = True
         audit.register_secret(code)
-        ok = fill_otp_on_page(inp, btn, code, page)
+        ok = fill_form(inp, btn, code, page)
         # メモリ上の code をここで捨てる
         del code
         if not ok:
@@ -249,9 +242,9 @@ def try_fill_otp(
     except login_otp.NeedsUserOtp:
         return {"otp": "needs_user", "channel": channel}
     except login_otp.OtpFetchError as e:
-        return {"otp": "fetch_failed", "channel": channel, "reason": str(e)}
+        return {"otp": "fetch_failed", "channel": channel, "detail": str(e)}
     except Exception as e:
-        return {"otp": "error", "channel": channel, "reason": type(e).__name__}
+        return {"otp": "error", "channel": channel, "detail": type(e).__name__}
     finally:
         audit.record(
             "otp_fetch", run_id=run_id, site=site, step="N06", actor="program",
@@ -260,7 +253,13 @@ def try_fill_otp(
 
 
 def update_one(
-    page, name: str, *, try_otp: bool, cfg: dict[str, Any], run_id: str = ""
+    page,
+    name: str,
+    *,
+    try_otp: bool,
+    cfg: dict[str, Any],
+    run_id: str = "",
+    human=None,
 ) -> dict:
     name_el = page.locator('[class*="accountName"]', has_text=name).first
     if name_el.count() == 0:
@@ -294,29 +293,24 @@ def update_one(
         dismiss(page)
         return {"name": name, "ok": False, "reason": "captcha", "clicked": clicked}
     if blocker == "otp_required":
+        otp_info: dict[str, Any] = {}
         if try_otp:
             print(f"# otp attempt for {name} (code not logged)", file=sys.stderr)
             otp_info = try_fill_otp(
                 page, name, cfg, since_epoch=clicked_at, run_id=run_id
             )
-            if otp_info.get("otp") == "submitted":
-                dismiss(page)
-                return {
-                    "name": name,
-                    "ok": True,
-                    "clicked": clicked,
-                    "otp": "submitted",
-                }
+        # 自動で取れなかった時、松野さんが［今やる］を押した依頼の中なら、入力ページの値で 1 回だけ入れる
+        if otp_info.get("otp") != "submitted" and human is not None:
+            acc = account_by_match(cfg, name)
+            otp_info = human_otp_step(
+                page, acc, human, detect_blocker=detect_auth_blocker,
+                site=site_id_for(acc, name), run_id=run_id,
+            )
+        if otp_info.get("otp") == "submitted":
             dismiss(page)
-            return {
-                "name": name,
-                "ok": False,
-                "reason": "otp_required",
-                "clicked": clicked,
-                **otp_info,
-            }
+            return {"name": name, "ok": True, "clicked": clicked, "otp": "submitted", **({"by": "human"} if otp_info.get("by") else {})}
         dismiss(page)
-        return {"name": name, "ok": False, "reason": "otp_required", "clicked": clicked}
+        return {"name": name, "ok": False, "reason": "otp_required", "clicked": clicked, **otp_info}
     dismiss(page)
     return {"name": name, "ok": bool(clicked), "clicked": clicked}
 
@@ -368,6 +362,11 @@ def main(argv: list[str] | None = None) -> int:
         default=0,
         help="Playwright 共有ロック待ち秒（0=即スキップ）",
     )
+    ap.add_argument(
+        "--request-id",
+        default="",
+        help="再ログイン依頼の id（松野さんが［今やる］を押した依頼の中で動く時。コードは入力ページから受ける）",
+    )
     ap.add_argument("--headed", action="store_true", default=True)
     ap.add_argument("--headless", action="store_true")
     args = ap.parse_args(argv)
@@ -415,6 +414,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if all(r.get("ok") for r in skipped) else 1
 
     results: list[dict] = []
+    human = build_human(args.request_id)
     if not acquire_playwright_lock(wait_sec=args.lock_wait):
         print(
             json.dumps(
@@ -444,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             for name in names:
                 print(f"# update {name}", file=sys.stderr)
-                res = update_one(page, name, try_otp=args.try_otp, cfg=cfg, run_id=run_id)
+                res = update_one(page, name, try_otp=args.try_otp, cfg=cfg, run_id=run_id, human=human)
                 results.append(res)
                 log_attempt(name, cfg, res, run_id=run_id, launchd=launchd)
                 if "online_accounts" not in page.url:
@@ -456,6 +456,8 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         release_playwright_lock()
 
+    if not args.request_id:
+        open_help_requests(results, cfg, run_id=run_id)
     record_attempts(results)  # クールダウン用。始めなかった口座（skipped）は数えない
     print(json.dumps(results + skipped, ensure_ascii=False, indent=2))
     if any(r.get("reason") in ("otp_required", "captcha") for r in results):

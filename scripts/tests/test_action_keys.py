@@ -75,5 +75,18 @@ class ActionKeysTest(unittest.TestCase):
             self.assertEqual(s, h10("g", f"00000000-0000-0000-0000-000000000001:yes:e{e}"))
 
 
+class ReloginChannelTest(unittest.TestCase):
+    def test_relogin_channel_and_short_ttl(self):
+        env = {"PROPERTY_GATE_ACTION_TOKEN": "g", "RELOGIN_ACTION_TOKEN": "rl"}
+        self.assertEqual(ak.signing_key_name("relogin", env), "RELOGIN_ACTION_TOKEN")
+        tok = ak.sign_link("relogin", "rl:rl-abc:open", NOW, env, ttl_sec=1800)
+        sig, exp = tok.split(".")
+        self.assertEqual(int(exp), NOW + 1800)
+        self.assertEqual(sig, h10("rl", f"rl:rl-abc:open:e{exp}"))
+        # ttl_sec 無しは従来どおり日数
+        old = ak.sign_link("relogin", "rl:rl-abc:open", NOW, env)
+        self.assertEqual(int(old.split(".")[1]), NOW + 14 * 86400)
+
+
 if __name__ == "__main__":
     unittest.main()
