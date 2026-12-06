@@ -17,9 +17,9 @@ export default function DemoAgentTeamPage() {
   return (
     <main>
       <div className="ab-scope">
-        <h1>AIエージェントチーム（見本）</h1>
+        <h1>AIエージェントチーム{DEMO_TEAM.sample ? "（見本）" : ""}</h1>
         <p className="meta" style={{ marginTop: -2 }}>
-          {DEMO_TEAM.departments.length} 室・社員 {agents.length} 人の架空のチームです。社員の札を押すと、その社員の仕事の流れ（図・再生・作るためのプロンプト）が見られます。
+          {DEMO_TEAM.departments.length} 室・社員 {agents.length} 人{DEMO_TEAM.sample ? "の架空のチーム" : ""}です。社員の札を押すと、その社員の仕事の流れ（図・再生・作るためのプロンプト）が見られます。
         </p>
         <AgentTeamIntro />
         <section className="home-section">
@@ -34,7 +34,8 @@ export default function DemoAgentTeamPage() {
             ledgerCounts={DEMO_LEDGER ? ledgerCountsByRoom(DEMO_LEDGER) : undefined}
             ownerName={DEMO_OWNER}
             leadRole="室をまたぐ件の割り振り"
-            footNote="見本チームの登記簿から作っています（実際の運用では、社員フォルダの一覧から自動で作り直します）。"
+            emptyLeadText="まとめ役は未登録（いなくても動きます）"
+            footNote="社員の登記簿（agents_registry.yaml）から作っています。社員を足したら python3 scripts/agent_builder_demo.py で作り直します。"
           />
         </section>
         {DEMO_LEDGER ? <RoomLedgerPanel ledger={DEMO_LEDGER} /> : null}

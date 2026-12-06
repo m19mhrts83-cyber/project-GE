@@ -49,7 +49,7 @@ export default async function DemoAgentPage({ params }: { params: Promise<{ id: 
     <main>
       <div className="ab-scope ap">
         <nav className="ap-crumb" aria-label="現在地">
-          <Link href="/agent-team">AIエージェントチーム（見本）</Link>
+          <Link href="/agent-team">AIエージェントチーム</Link>
           <span aria-hidden="true">/</span>
           <span>
             {agent.department_id} {agent.department_name}

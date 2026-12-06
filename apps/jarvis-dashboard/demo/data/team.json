@@ -2,6 +2,7 @@
  "generated_by": "scripts/agent_builder_demo.py",
  "source_note": "架空の見本チーム。実在の人・会社・物件・金額・連絡先は入れていない",
  "owner": "オーナー",
+ "sample": true,
  "updated": "2026-12-06",
  "departments": [
   {
