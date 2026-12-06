@@ -341,6 +341,22 @@ def collect_cursor() -> dict[str, Any]:
     }
 
 
+def _grok_src(cu: dict[str, Any], now: datetime | None = None) -> str:
+    """Grok の値の出どころ。取得が8日より古い時は「古い」と日付を出す（11/21 の 100% が2週間出ていた件）。"""
+    if cu.get("grok_bot_weekly_pct") is None:
+        return "—"
+    src = "自動" if cu.get("fetch_source") == "auto" else "手入力"
+    at = cu.get("auto_fetched_at")
+    try:
+        t = datetime.strptime(str(at), "%Y-%m-%dT%H:%M:%S%z")
+    except (TypeError, ValueError):
+        return src
+    now = now or datetime.now(t.tzinfo)
+    if (now - t).days >= 8:
+        return f"{src}・古い（{t.strftime('%m/%d')} 取得）"
+    return src
+
+
 def collect_manual(tool: str) -> dict[str, Any]:
     e = (load_json(MANUAL_PATH).get(tool) or {})
     return {"source": "manual", "available": e.get("pct") is not None,
@@ -394,8 +410,7 @@ def build_rows(rep: dict[str, Any]) -> list[dict[str, Any]]:
          "volume": "—", "hits": None},
         {"tool": "Grok Bot（Cursor 内・週次）", "auto": "取れる（ログイン済みブラウザ）",
          "pct": cu.get("grok_bot_weekly_pct"),
-         "pct_src": ("自動" if cu.get("fetch_source") == "auto" else "手入力")
-         if cu.get("grok_bot_weekly_pct") is not None else "—",
+         "pct_src": _grok_src(cu),
          "volume": f"リセット {cu.get('grok_bot_resets_at')}" if cu.get("grok_bot_resets_at") else "—",
          "hits": None},
         {"tool": "GenCode（フライデー）", "auto": "取れない（手入力）",
