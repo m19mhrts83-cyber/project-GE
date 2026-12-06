@@ -3,8 +3,8 @@
 
 ボットが変えたパスワードを置く・読む入口を 1 つに集約する。
 保存先（バックエンド）は差し替え可能（JARVIS_CRED_BACKEND）。
-  - keychain  : Mac キーチェーン（暫定。既定）
-  - 1password : エージェント保管庫（本線。書込み鍵 jarvis-agents-rw。2026-12-06 松野さん決定・65_ の決まり3つ）
+  - keychain  : Mac キーチェーン（暫定。予備）
+  - 1password : エージェント保管庫（本線・既定。書込み鍵 jarvis-agents-rw。2026-12-06 松野さん決定・65_ の決まり3つ）
                 ①消さない（直すだけ。欄を空にすることはあっても項目・欄は消さない）
                 ②変えたら Slack で一報（項目と時刻だけ。値なし）③値はログ・チャット・Slack に出さない
 
@@ -297,7 +297,7 @@ def register_backend(name: str, factory: Callable[[], Backend]) -> None:
 
 
 def default_backend() -> Backend:
-    name = os.environ.get("JARVIS_CRED_BACKEND", "keychain").strip() or "keychain"
+    name = os.environ.get("JARVIS_CRED_BACKEND", "1password").strip() or "1password"
     try:
         return _BACKENDS[name]()
     except KeyError as e:

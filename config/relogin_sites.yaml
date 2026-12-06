@@ -1,0 +1,44 @@
+# 財務連携の再ログイン：サイトごとの設定（アイテム321 P4・設計案 N02）
+#
+# ここは公開リポ。**実際のログイン URL・入力欄のセレクタ・口座を特定できる情報は書かない**。
+# 実値は非公開の上書き `.jarvis_state/relogin_sites.private.json`（同じ形の JSON・サイト id で重ねる）に置く。
+# 見本: .jarvis_state/relogin_sites.private.example.json
+#
+# 使う前に必ず: python scripts/jarvis_relogin_site_run.py --site <id> --dry-run
+# 本番は 1 サイトずつ「実画面を見て設定 → dry-run → 1 回だけ本番（--live-once --yes）」。設定が足りないサイトは動かない。
+#
+# してよい操作は 3 つだけ（ALLOWED_OPS）: login_check（ログインの確認）／password_change（強制された時だけ）／logout
+# 振込・送金・設定変更・取引は開かない（既定の禁止パターン＋サイトごとの forbidden_path_patterns。範囲外のアドレスへ出る前に遮断）。
+#
+# 欄の意味:
+#   layer: L1 Zaim 本体 / L2 Zaim の中の金融機関連携 / L3 金融機関の公式サイト / L4 618 の取得器（後段）
+#   allowed_hosts: 開いてよいホスト名（完全一致）。空なら動かない
+#   login_url / login: 入力欄・ボタンのセレクタ（見えている要素が 1 つの時だけ使う。推測しない）
+#   markers: 画面の判定に使う表示の文（部分一致）。どれにも当たらない画面は「不明」＝押さずに止める
+#   otp: 追加認証（channel: sms_messages|gmail_api|none・sender_hint・digits・入力欄とボタン）
+#   password_change.enabled: 既定 false。true でも、保存先に「今」のパスワードがあるサイトで、サイトが変更を強制した時だけ
+#   limits: daily_limit（既定 2）・password_retries（0 固定。打ち直さない）
+sites:
+  - id: nomura_mochikabu
+    label: "野村持株会"
+    layer: L3
+    login_url: ""
+    allowed_hosts: []
+    login: {username_selector: "", password_selector: "", submit_selector: "", logout_selector: "", logout_text: ""}
+    markers:
+      success_selector: ""
+      wrong_password: []
+      locked: []
+      maintenance: []
+      change_required: []
+      otp_required: []
+    otp: {channel: none, sender_hint: "", digits: 6, input_selector: "", submit_text: "", submit_selector: ""}
+    password_change:
+      enabled: false
+      current_selector: ""
+      new_selector: ""
+      confirm_selector: ""
+      submit_selector: ""
+      success_text: []
+      policy: {min_length: 12, max_length: 20, symbols: "!#$%&*+-=?@_"}
+    limits: {daily_limit: 2}

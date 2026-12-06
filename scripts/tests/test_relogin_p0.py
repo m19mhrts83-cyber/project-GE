@@ -602,7 +602,9 @@ class CredentialStoreTest(_TmpState):
             with self.assertRaises(store.CredentialStoreError):
                 store.exists(bad, "password", backend=store.MemoryBackend())
 
-    def test_default_backend_is_keychain_and_swappable(self) -> None:
+    def test_default_backend_is_1password_and_swappable(self) -> None:
+        with mock.patch.dict(os.environ, {"JARVIS_CRED_BACKEND": ""}):
+            self.assertEqual(store.default_backend().name, "1password")  # 65_（12/6）の本線
         with mock.patch.dict(os.environ, {"JARVIS_CRED_BACKEND": "keychain"}):
             self.assertEqual(store.default_backend().name, "keychain")
         with mock.patch.dict(os.environ, {"JARVIS_CRED_BACKEND": "nope"}):
