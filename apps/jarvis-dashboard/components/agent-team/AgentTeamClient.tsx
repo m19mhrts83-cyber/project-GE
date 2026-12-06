@@ -137,7 +137,68 @@ function genreHashDomId(): string | null {
 }
 
 const STATUS_FILTERS = ["すべて", "運用確認", "設計中", "運用", "候補", "停止"] as const;
-type Tab = "genre" | "ai" | "org" | "grok" | "relation" | "map" | "perms" | "ops" | "maturity" | "activity";
+type Tab = "genre" | "ai" | "status" | "org" | "grok" | "relation" | "map" | "perms" | "ops" | "maturity" | "activity";
+
+/**
+ * タブの構成（2026-12-06 構成の見直し）。上のタブは4つ、その中の見方を切り替える。
+ * 名前・並び・最初に開く見方は、この表と DEFAULT_VIEW だけ直せば差し替えられる（中身の部品は触らない）。
+ * 決まり: docs/AIエージェントチーム/社員ビルダー/AIエージェント画面_棚卸しと構成案_20261206.md
+ */
+type TabGroup = { id: string; label: string; pickLabel: string; views: { id: Tab; label: string }[] };
+const TAB_GROUPS: TabGroup[] = [
+  {
+    id: "people",
+    label: "社員",
+    pickLabel: "並べ方",
+    views: [
+      { id: "ai", label: "室ごと" },
+      { id: "genre", label: "分野ごと" },
+      { id: "status", label: "状態ごと" },
+      { id: "org", label: "編成の考え方" },
+    ],
+  },
+  {
+    id: "results",
+    label: "動きと成績",
+    pickLabel: "見る物",
+    views: [
+      { id: "activity", label: "今週の動き" },
+      { id: "maturity", label: "成熟度" },
+    ],
+  },
+  {
+    id: "rules",
+    label: "決まりごと",
+    pickLabel: "見る物",
+    views: [
+      { id: "ops", label: "合図と報告先" },
+      { id: "perms", label: "実行権限" },
+    ],
+  },
+  {
+    id: "grok",
+    label: "Grok との関係",
+    pickLabel: "見る物",
+    views: [
+      { id: "grok", label: "Grok Bot の一覧" },
+      { id: "relation", label: "つながり" },
+      { id: "map", label: "対応表" },
+    ],
+  },
+];
+/** 最初に開く見方（社員・室ごと） */
+const DEFAULT_VIEW: Tab = "ai";
+const groupOf = (view: Tab) => TAB_GROUPS.find((g) => g.views.some((v) => v.id === view)) || TAB_GROUPS[0];
+
+/** 状態ごとの並び（動いている物を上に。止めた物は畳む）と、平易な言い方 */
+const STATUS_ORDER = ["運用", "運用確認", "設計中", "候補", "停止"] as const;
+const STATUS_PLAIN: Record<string, string> = {
+  運用: "動いている",
+  運用確認: "試運転中",
+  設計中: "作っている途中",
+  候補: "まだ案",
+  停止: "止めている",
+};
 type PermsSide = "ai" | "grok" | "site";
 type OpsView = "triggers" | "procedures" | "reports";
 
@@ -342,16 +403,35 @@ export default function AgentTeamClient({
   flowSummaries = {},
   advisors = [],
 }: Props) {
-  const [tab, setTab] = useState<Tab>("genre");
+  const [tab, setTab] = useState<Tab>(DEFAULT_VIEW);
+  const group = groupOf(tab);
+  // タブごとに、最後に見ていた見方を覚えておく（タブを行き来しても戻れる）
+  const [lastView, setLastView] = useState<Record<string, Tab>>({});
+  useEffect(() => {
+    setLastView((m) => (m[group.id] === tab ? m : { ...m, [group.id]: tab }));
+  }, [group.id, tab]);
   const tabsRef = useRef<HTMLDivElement>(null);
   // ホームの「成熟度の詳細」から #maturity で来たら成熟度タブを開く
   useEffect(() => {
     // 週次レビュー（/review）・314 の Slack から #activity で来たら週次稼働タブを開く
-    const target = { "#maturity": "maturity", "#activity": "activity", "#org": "org" }[window.location.hash] as Tab | undefined;
-    if (!target) return;
-    setTab(target);
-    // タブは上のパネル（時間の使い方・1日の流れ）より下にあるので、そこまで送る
-    window.requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ block: "start" }));
+    const open = () => {
+      const hash = window.location.hash;
+      // 見方の名前そのまま（#perms・#ops・#map など）でも開ける。社員ページの「…で一覧」から来る
+      const named = (TAB_GROUPS.flatMap((g) => g.views.map((v) => v.id)) as string[]).includes(hash.slice(1)) ? (hash.slice(1) as Tab) : undefined;
+      const target = hash.startsWith("#genre-") ? "genre" : named;
+      if (!target) return;
+      if (hash.startsWith("#genre-")) {
+        setTab("genre");
+        return; // 分野の札までの送りは下の genreHashDomId が受け持つ
+      }
+      setTab(target);
+      // タブは上のパネル（時間の使い方・1日の流れ・今週の変化）より下にあるので、そこまで送る
+      window.requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ block: "start" }));
+    };
+    open();
+    // 同じページの中のリンク（今週の変化 →「動きと成績」）でも開く
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
   }, []);
   const [genreFilter, setGenreFilter] = useState<string>("すべて");
   const [statusFilter, setStatusFilter] = useState<string>("すべて");
@@ -508,72 +588,97 @@ export default function AgentTeamClient({
 
   return (
     <>
-      <p className="sub">
-        Orca の AI 社員と Grok Bot を横並びで俯瞰します。工程は社員フォルダの <strong>flow.json</strong>（会話で直す）、
-        作るのは <strong>Orca（Claude Code）</strong>、FlowForge は読むだけの保管です。
-      </p>
-      <details className="ab-headmeta">
-        <summary>
-          <FreshnessBadge updated={updated} checkedAt={checkedAt} days={updatedDays} />
-          <span className="ab-headmeta-more">詳しく</span>
-        </summary>
-        <p className="meta">
-          <a href={builderUrl} target="_blank" rel="noopener noreferrer">
-            ビルダー参考: {builderTitle || "編成の叩き台"} ↗
-          </a>
-          {" · "}
-          <span title="組織図の正は agents_registry → 本画面。ビルダー共有は編成の参考">組織図の正＝registry</span>
-          {grok.updated ? ` · Grok正本: ${grok.updated}` : null}
-          {permissionsUpdated ? ` · 権限正本: ${permissionsUpdated}` : null}
-        </p>
-      </details>
-
-      <div className="at-tabs" role="tablist" aria-label="俯瞰ビュー" ref={tabsRef}>
-        {(
-          [
-            ["genre", "ジャンル", genres.length],
-            ["ai", "AIエージェントチーム", agents.length],
-            ["org", "組織紹介", departments.length],
-            ["grok", "Grok Bot", grok.bots.length],
-            ["relation", "関係", grokOrca?.domains.length ?? 0],
-            ["map", "対応表", grok.mapping_counts?.all ?? grok.mappings.length],
-            [
-              "perms",
-              "実行権限",
-              (permissionsMeta?.site_login_agent_ids?.length || 0) +
-                (permissionsMeta?.site_login_bot_ids?.length || 0),
-            ],
-            ["ops", "運用", agents.length],
-            ["maturity", "成熟度", 10],
-            ["activity", "週次稼働", activityCount ?? agents.length],
-          ] as const
-        ).map(([id, label, n]) => (
+      <div className="at-tabs at-tabs-4" role="tablist" aria-label="AIエージェントチームの見方" ref={tabsRef}>
+        {TAB_GROUPS.map((g) => (
           <button
-            key={id}
+            key={g.id}
             type="button"
             role="tab"
-            aria-selected={tab === id}
-            className={`at-tab ${tab === id ? "is-on" : ""}`}
-            onClick={() => setTab(id)}
+            aria-selected={group.id === g.id}
+            className={`at-tab ${group.id === g.id ? "is-on" : ""}`}
+            onClick={() => setTab(lastView[g.id] || g.views[0].id)}
           >
-            {label}
-            <span className="at-tab-n">{n}</span>
+            {g.label}
+            {g.id === "people" ? <span className="at-tab-n">{agents.length}</span> : null}
           </button>
         ))}
       </div>
+      <div className="at-views" role="group" aria-label={group.pickLabel}>
+        <span className="at-views-label">{group.pickLabel}</span>
+        <span className="at-views-seg">
+          {group.views.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              aria-pressed={tab === v.id}
+              className={`at-view ${tab === v.id ? "is-on" : ""}`}
+              onClick={() => setTab(v.id)}
+            >
+              {v.label}
+            </button>
+          ))}
+        </span>
+      </div>
 
-      <p className="at-legend" aria-label="AI社員ステータスの凡例">
-        <span className="at-legend-title">状態シグナル</span>
-        {STATUS_LEGEND.map((row) => (
-          <span key={row.status} className="at-legend-item" title={row.meaning}>
-            <span className={statusClass(row.status)} aria-hidden>
-              {row.icon}
+      {group.id === "people" && tab !== "status" ? (
+        <p className="at-legend" aria-label="AI社員ステータスの凡例">
+          <span className="at-legend-title">状態シグナル</span>
+          {STATUS_LEGEND.map((row) => (
+            <span key={row.status} className="at-legend-item" title={row.meaning}>
+              <span className={statusClass(row.status)} aria-hidden>
+                {row.icon}
+              </span>
+              <span className={statusClass(row.status)}>{row.status}</span>
+              <span className="at-legend-mean">{row.meaning}</span>
             </span>
-            <span className={statusClass(row.status)}>{row.status}</span>
-            <span className="at-legend-mean">{row.meaning}</span>
-          </span>
-        ))}
-      </p>
+          ))}
+        </p>
+      ) : null}
+
+      {tab === "status" ? (
+        <div className="at-bystatus">
+          {STATUS_ORDER.map((st) => {
+            const list = agents.filter((a) => a.status === st);
+            if (!list.length) return null;
+            const meta = STATUS_LEGEND.find((x) => x.status === st);
+            const rows = (
+              <ul className="at-bystatus-list">
+                {list.map((a) => (
+                  <li key={a.id}>
+                    <Link href={`/agent-team/${a.id}`}>
+                      <span className="at-bystatus-id">{a.id}</span>
+                      <span className="at-bystatus-name">{a.name}</span>
+                      <span className="at-bystatus-room">{a.department_name}</span>
+                      {flowSummaries[a.id] ? <span className="at-bystatus-flow">工程 {flowSummaries[a.id].nodes}</span> : null}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            );
+            const head = (
+              <>
+                <span className={statusClass(st)} aria-hidden>
+                  {meta?.icon}
+                </span>
+                <strong>{STATUS_PLAIN[st] || st}</strong>
+                <span className="at-bystatus-raw">{st}</span>
+                <span className="at-bystatus-n">{list.length} 人</span>
+              </>
+            );
+            return st === "停止" ? (
+              <details key={st} className="card at-bystatus-card is-stopped">
+                <summary>{head}</summary>
+                {rows}
+              </details>
+            ) : (
+              <section key={st} className="card at-bystatus-card">
+                <h2>{head}</h2>
+                {rows}
+              </section>
+            );
+          })}
+        </div>
+      ) : null}
 
       {tab === "genre" ? (
         <>
@@ -1881,6 +1986,28 @@ export default function AgentTeamClient({
       ) : null}
       {tab === "maturity" ? <div id="maturity">{maturity}</div> : null}
       {tab === "activity" ? <div id="activity">{activity}</div> : null}
+      <details className="at-source">
+        <summary>この画面の元データ</summary>
+      <p className="sub">
+        Orca の AI 社員と Grok Bot を横並びで俯瞰します。工程は社員フォルダの <strong>flow.json</strong>（会話で直す）、
+        作るのは <strong>Orca（Claude Code）</strong>、FlowForge は読むだけの保管です。
+      </p>
+      <details className="ab-headmeta">
+        <summary>
+          <FreshnessBadge updated={updated} checkedAt={checkedAt} days={updatedDays} />
+          <span className="ab-headmeta-more">詳しく</span>
+        </summary>
+        <p className="meta">
+          <a href={builderUrl} target="_blank" rel="noopener noreferrer">
+            ビルダー参考: {builderTitle || "編成の叩き台"} ↗
+          </a>
+          {" · "}
+          <span title="組織図の正は agents_registry → 本画面。ビルダー共有は編成の参考">組織図の正＝registry</span>
+          {grok.updated ? ` · Grok正本: ${grok.updated}` : null}
+          {permissionsUpdated ? ` · 権限正本: ${permissionsUpdated}` : null}
+        </p>
+      </details>
+      </details>
     </>
   );
 }

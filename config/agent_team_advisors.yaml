@@ -10,7 +10,7 @@ advisors:
   - id: hawk
     name: ホーク
     tool: Grok
-    role: 参謀・取りまとめ。配下は Grok Bot タブ
+    role: 参謀・取りまとめ。配下は「Grok との関係」
     tab: grok
   - id: jugem
     name: ジュゲム
