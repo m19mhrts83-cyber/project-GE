@@ -21,8 +21,11 @@ flowchart TD
     n_n08["8 👤 松野さんが見て指摘する"]
     n_n09["9 🤖 指摘を記録し、同じ週のうちに直す"]
     n_n10["10 🤖 第4・5週：3アプリを採点し直す"]
+    n_n11["11 🤖 週の初めの調べ（改善ポイントを選ぶ前）"]
+    n_n12["12 🤖 松野さんの提案を受ける"]
   end
-  n_n01 --> n_n02
+  n_n01 --> n_n11
+  n_n11 --> n_n02
   n_n02 -->|"大きい変更の時だけ"| n_n03
   n_n02 -->|"小さい変更"| n_n04
   n_n03 --> n_n04
@@ -36,13 +39,15 @@ flowchart TD
   n_n01 -->|"第4・5週だけ"| n_n10
   n_n10 --> n_n07
   n_n09 ==>|"次の月曜（次の週へ）"| n_n02
+  n_n12 -->|"次の週の候補の一番上に置く"| n_n02
+  n_n12 -->|"小さい物だけ（その週のアプリで…"| n_n04
   subgraph OUT_["Slack の報告先"]
     ch_n_report{{"📣 Slack #35;report"}}
   end
   n_n07 -->|"報告"| ch_n_report
   n_n10 -->|"報告"| ch_n_report
-  linkStyle 14 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4
-  linkStyle 15 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4
+  linkStyle 17 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4
+  linkStyle 18 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4
   classDef human fill:#fde7c8,stroke:#b8741a,color:#3b2405
   classDef ai fill:#e3dcfb,stroke:#6b4fd8,color:#21124d
   classDef prog fill:#d6ecfa,stroke:#2a7ab8,color:#0b2a40
@@ -52,7 +57,7 @@ flowchart TD
   classDef reportnode stroke-width:3px
   style ch_n_report fill:#ffffff,stroke:#15803d,color:#15803d,stroke-width:2px
   class n_n08 human
-  class n_n02,n_n03,n_n04,n_n05,n_n07,n_n09,n_n10 ai
+  class n_n02,n_n03,n_n04,n_n05,n_n07,n_n09,n_n10,n_n11,n_n12 ai
   class n_n01,n_n06 prog
   class n_n07,n_n10 reportnode
 
@@ -72,3 +77,5 @@ flowchart TD
 | 8 | 松野さんが見て指摘する | 人 | 松野さん（Slack か大佐） | 未着手 |
 | 9 | 指摘を記録し、同じ週のうちに直す | AI | 隊長＋ scripts/jarvis_uiux_loop.py log-fix | 未着手 |
 | 10 | 第4・5週：3アプリを採点し直す | AI | 隊長（Claude） | 未着手 |
+| 11 | 週の初めの調べ（改善ポイントを選ぶ前） | AI | 隊長（Claude）＋ Web 検索 | 未着手 |
+| 12 | 松野さんの提案を受ける | AI | 隊長（Claude）。提案は松野さん → 大佐経由で届く | 未着手 |
