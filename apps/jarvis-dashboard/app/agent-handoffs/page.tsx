@@ -15,6 +15,15 @@ import {
   type HandoffRow,
   type UsageNow,
 } from "@/lib/agentHandoffs";
+import {
+  countCell,
+  ownerCell,
+  RESEARCH117_COLS,
+  RESULT117_LABEL,
+  summarize117,
+  triggerLabel,
+  type Research117Row,
+} from "@/lib/research117";
 
 export const dynamic = "force-dynamic";
 
@@ -81,7 +90,7 @@ async function load() {
   const sb = createServiceClient();
   if (!sb) return null;
   const since = new Date(Date.now() - 8 * 7 * DAY).toISOString();
-  const [rows, meta, metrics, s1] = await Promise.all([
+  const [rows, meta, metrics, s1, r117] = await Promise.all([
     sb.from("agent_handoffs").select(COLS).gte("happened_at", since).order("happened_at", { ascending: false }).limit(1000),
     sb.from("sync_meta").select("key,value").in("key", ["ai_usage_now", "agent_handoff_weekly"]),
     sb
@@ -99,6 +108,14 @@ async function load() {
       .gte("created_at", new Date(Date.now() - 28 * DAY).toISOString())
       .order("created_at", { ascending: false })
       .limit(2000),
+    // 117 物件調査代行係の台帳（回ごとに1行・件数と成否だけ）
+    sb
+      .from("property_research_117_runs")
+      .select(RESEARCH117_COLS)
+      .gte("run_date", new Date(Date.now() - 14 * DAY).toISOString().slice(0, 10))
+      .order("run_date", { ascending: false })
+      .order("finished_at", { ascending: false })
+      .limit(60),
   ]);
   const metaMap = new Map((meta.data || []).map((m) => [m.key as string, m.value as string]));
   return {
@@ -108,6 +125,8 @@ async function load() {
     weekly: parseHandoffWeekly(metaMap.get("agent_handoff_weekly")),
     metrics: (metrics.data || []) as MetricRow[],
     s1At: s1.error ? null : ((s1.data || []) as { created_at: string }[]).map((r) => r.created_at),
+    r117: r117.error ? null : ((r117.data || []) as Research117Row[]),
+    r117Error: r117.error?.message || null,
   };
 }
 
@@ -265,6 +284,70 @@ export default async function AgentHandoffsPage() {
             </p>
           </>
         )}
+      </section>
+
+      <h2 id="research-117">117 物件調査の台帳（直近2週）</h2>
+      <section className="billing-cursor-usage card">
+        {!d.r117 ? (
+          <p className="meta">
+            台帳が読めませんでした（{d.r117Error || "不明"}）。表がまだ無い時は migration
+            20261206_property_research_117_runs.sql が未適用です。
+          </p>
+        ) : d.r117.length === 0 ? (
+          <p className="meta">まだ記録がありません。117 を --mode apply で動かすと、回ごとに1行ここへ出ます。</p>
+        ) : (
+          <>
+            {(() => {
+              const s = summarize117(d.r117);
+              return (
+                <p className="cursor-usage-plan">
+                  {s.runs}回（成功{s.success}・部分成功{s.partial}・失敗{s.failed}）・代理{s.proxy}回・取込{s.imported}件・B{s.b_lane}件
+                </p>
+              );
+            })()}
+            <table className="prop-event-table">
+              <thead>
+                <tr>
+                  <th>日</th>
+                  <th>担当</th>
+                  <th>件数</th>
+                  <th>状態</th>
+                  <th>run_id</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.r117.slice(0, 20).map((r) => (
+                  <tr key={r.run_id}>
+                    <td>
+                      {r.run_date.slice(5)}
+                      {r.trigger ? <span className="meta">（{triggerLabel(r.trigger)}）</span> : null}
+                    </td>
+                    <td>{ownerCell(r)}</td>
+                    <td className="meta">{countCell(r)}</td>
+                    <td>
+                      <strong>{RESULT117_LABEL[r.result] || r.result}</strong>
+                      {r.final_status ? <span className="meta">（{r.final_status}）</span> : null}
+                      {r.is_test ? <span className="meta">・試し</span> : null}
+                      {r.reason && r.result !== "success" ? (
+                        <>
+                          <br />
+                          <span className="meta">{r.reason}</span>
+                        </>
+                      ) : null}
+                    </td>
+                    <td className="meta">
+                      <code>{r.run_id}</code>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+        <p className="meta">
+          元は Supabase の property_research_117_runs（117 が回ごとに1行書く・件数と成否だけ）。物件の中身は KURASHIFT
+          の物件の記録（[117調査] の行・調査元 orca）。上の集計は試しの行を除きます。
+        </p>
       </section>
 
       <h2>直近の交代</h2>

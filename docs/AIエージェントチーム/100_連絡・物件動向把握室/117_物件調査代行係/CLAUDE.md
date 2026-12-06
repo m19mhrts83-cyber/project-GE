@@ -33,7 +33,7 @@ ID: **117**。物件調査を毎日続けるための **調査・代行・担当
 | 方法 | 使う？ | 内容 |
 |---|---|---|
 | チャット・検索 | ○（予定） | 公開情報を読むだけ |
-| CLI | ○（試運転） | `scripts/jarvis_property_research_117.py`（書き込みは `~/.jarvis_state/117/` だけ） |
+| CLI | ○（試運転） | `scripts/jarvis_property_research_117.py`（既定 `--mode trial` は `~/.jarvis_state/117/` だけ。`--mode apply` は 114 と同じ Supabase 接続で KURASHIFT deals に upsert・台帳 `property_research_117_runs` に1行。apply の本番初回と定時は大佐が松野さんの確認後） |
 | launchd／定時 | ×（今回は作らない） | |
 | ログインが要るブラウザ操作 | × | |
 | 送信 | × | |
@@ -73,6 +73,10 @@ python3 scripts/jarvis_property_research_117.py status
 - 置き場（非公開・`~/.jarvis_state/117/`）: `input/candidates.json`（候補）・`research/`（依頼と結果）・`runs/`（回の記録）・`ledger.json`（担当台帳）・`kurashift_deals_trial.jsonl`（取込の代わり）・`reports/`（日次報告の文面）・`daily_log.jsonl`（件数と成否だけ）・`weekly/`
 - 担当の決め方: 基本の担当が「止まっている」と判定できた時だけ 117 が代理。分からない時は奪わない。117 自身が動けない日は代行しない（本番なら `#ai-hub` に1行）
 - 点検（工程06）は AI を呼ばない。品質係の記録は `scripts/lib/quality_gate.py`（outlet `property_research_check`・観察だけ）
+- 書き込みの段（2026-12-06 松野さん決定: 台帳は Supabase・KURASHIFT へは 114 と同じ経路で直接）:
+  - `--mode dry-run`（finish に付ける）: 何も書かず、KURASHIFT への upsert と台帳の1行を `DRY_RUN:` 行に出す。回は閉じないので、同じ回をそのまま `--mode apply` で仕上げられる。環境変数があれば照合（insert か update か）のために deals を読むだけ読む
+  - `--mode apply`: `kurashift_re_deals` に指紋（property_fingerprint）で upsert（あれば調査結果を追記・無ければ `[117調査]` の行を新規）。列 source は制約に orca が無いので other、調査元 orca は summary_json に持つ（114 が必ず B にする）。台帳 `property_research_117_runs` に run_id で1行（書けなければ `ledger_pending.jsonl` に残し次の apply で書く）
+  - 台帳の画面: Jarvis ダッシュボード `/agent-handoffs` の「117 物件調査の台帳」。migration は `apps/jarvis-dashboard/supabase/migrations/20261206_property_research_117_runs.sql`（未適用）
 - テスト: `python3 -m unittest scripts/tests/test_property_research_117.py`
 - 進み具合: [`PROGRESS.md`](./PROGRESS.md)
 
@@ -85,5 +89,6 @@ python3 scripts/jarvis_property_research_117.py status
 | 2026-12-05 | 決定（source=orca は必ずB）と大佐コメント（点検は月水金・工程2はweekly-usage判定・工程11は別の枝・担当台帳は .jarvis_state・基準はS1と同じ12月版）を反映（案・可視化だけ） |
 | 2026-12-06 | 担当の割り振りを変更（松野さん）: 曜日ごとの基本の担当・代理は117だけ・担当別の成果を比べる。`config/week_plan.yaml` |
 | 2026-12-06 | 曜日を確定（松野さん）: ホーク=月金・番頭=水・117=火木土日。S1 の定時（月水金）に合わせ、水曜だけ番頭へ |
+| 2026-12-06 | 台帳を Supabase に・KURASHIFT へ直接書き込み（松野さん決定）: `--mode trial／dry-run／apply`、migration・画面 `/agent-handoffs` を追加（本番には未適用・未実行） |
 | 2026-12-06 | 第1段: 試運転用プログラム（工程00〜04・06〜09・11・12）、05 は手動、10 は器だけ。試運転1回（2件・正常） |
 | 2026-12-06 | 設計v3（チャッピー×松野さん）を flow.json に反映。13工程のまま、主体をプログラム11・AI2、分岐・戻り・次回・非同期（週次）を付けた。flow.md も書き直し（設計だけ・実装なし） |
