@@ -192,7 +192,7 @@ export function AgentFlowHuman({
             <span className="ap-act-no">2</span>
             <div>
               <strong>別の目で点検したい時（任意）</strong>
-              <p>点検は必須ではありません。{words.reviewer}など別の AI に、抜けや矛盾を最大7件、工程番号つきで返してもらい、その指摘から{words.fixWho}あての依頼文を作ります。</p>
+              <p>普段は、図を見て気になった所を{words.fixWho}に直接言えば足ります。別の目が欲しい時だけ、{words.reviewer}に指摘をもらいます（{words.reviewer}は指摘まで）。</p>
               {prompts && prompts.summaries && prompts.fix_request ? (
                 <ReviewLoop review={prompts.review} ownerBlock={prompts.review_owner_block || ""} fixRequest={prompts.fix_request} summaries={prompts.summaries} />
               ) : prompts ? (

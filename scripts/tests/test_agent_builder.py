@@ -295,7 +295,7 @@ class ExportTest(unittest.TestCase):
         self.assertIn(summ["slots"]["owner_notes"], fix)
         self.assertIn("review_log", fix)
         self.assertIn(summ["slots"]["owner_notes"], payload["prompts"]["review_owner_block"])
-        self.assertEqual(len(summ["loop"]["steps"]), 4)
+        self.assertEqual(len(summ["loop"]["steps"]), 3)
         self.assertIn("CLAUDE.md", payload["links"])
 
     def test_export_writes_into_temp_dir(self):
