@@ -24,7 +24,6 @@ Claude と Codex の値は、公式 CLI の残量を読む口から直接読む�
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import os
 import sys
@@ -36,6 +35,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ai_usage_cli as cli  # noqa: E402
+import grok_usage  # noqa: E402
 
 STATE_DIR = Path(os.path.expanduser("~/.local/state/ai-usage"))
 CLAUDE_PATH = STATE_DIR / "claude.json"
@@ -43,7 +43,8 @@ HISTORY_PATH = STATE_DIR / "history.json"
 LAST_PUSH_PATH = STATE_DIR / "last_push.json"
 SYNC_KEY = "ai_usage_now"
 # ホーク（Grok Bot アプリ）が自分で保存している週枠の読み（percentUsed・nextResetMs）。アカウント名は出さない
-GROK_DIR = Path.home() / "Library" / "Application Support" / "Grok Bot" / "sand-client-persistence"
+GROK_DIR = grok_usage.GROK_DIR
+CURSOR_STATE_PATH = Path(__file__).resolve().parents[1] / ".jarvis_state" / "cursor_usage_watch.json"
 GROK_STALE_MIN = 48 * 60  # アプリを2日開いていない値は写さない
 
 HISTORY_KEEP = 16
@@ -102,47 +103,30 @@ def read_claude_all(now: float, path: Path | None = None, live: Any = None) -> d
     return out
 
 
-def _b32_name(fname: str) -> str:
-    n = fname.rsplit(".", 1)[0].upper()
+def _load_cursor_state() -> dict[str, Any] | None:
     try:
-        return base64.b32decode(n + "=" * (-len(n) % 8)).decode("utf-8", "replace")
-    except Exception:
-        return ""
+        d = json.loads(CURSOR_STATE_PATH.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
 
 
-def read_grok_usage(now: float, base: Path = GROK_DIR) -> dict[str, Any] | None:
-    """Grok Bot アプリの weekly-usage キャッシュを読む。無い・古い・形が違う時は None。"""
-    if not base.is_dir():
+def read_grok_usage(now: float, base: Path = GROK_DIR,
+                    cursor_state: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """ホークの週枠。アプリのキャッシュが主、cursor_usage_watch.json は測った時刻が新しい時だけ（grok_usage.pick）。
+    測ってから GROK_STALE_MIN を過ぎた値は今日の行として写さない（古い値を今日の日付で残さない）。"""
+    g = grok_usage.current(now, cursor_state, base)
+    if g is None or g.get("read_at_ts") is None or (now - g["read_at_ts"]) / 60 > GROK_STALE_MIN:
         return None
-    best: dict[str, Any] | None = None
-    for f in base.glob("*.blob"):
-        if not _b32_name(f.name).endswith(".weekly-usage.cache"):
-            continue
-        try:
-            d = json.loads(f.read_text(encoding="utf-8"))
-            reading = d["value"]["reading"]
-            u = reading["usage"]
-            pct = float(u["percentUsed"])
-            read_at = float(reading.get("readAtMs") or f.stat().st_mtime * 1000) / 1000
-        except Exception:
-            continue
-        if best is None or read_at > best["read_at_ts"]:
-            reset = u.get("nextResetMs")
-            best = {"used_percent": pct, "read_at_ts": read_at,
-                    "resets_at_ts": float(reset) / 1000 if reset else None,
-                    "plan": u.get("grokPlanLabel")}
-    if best is None or (now - best["read_at_ts"]) / 60 > GROK_STALE_MIN:
-        return None
-    return best
+    return g
 
 
 def grok_metric_row(g: dict[str, Any], now: float) -> dict[str, Any]:
-    """metrics（metric, entity, recorded_at で一意）の1行。同じ日は最新の読みで上書き。"""
+    """metrics（metric, entity, recorded_at で一意）の1行。同じ日は最新の読みで上書き。
+    recorded_at は写した日。測った時刻は payload.observed_at（画面はこちらを出す）。"""
     day = datetime.fromtimestamp(now, timezone.utc).astimezone(ZoneInfo("Asia/Tokyo")).date().isoformat()
     return {"metric": "ai_usage_now_pct", "entity": "grok_bot", "value": float(g["used_percent"]), "unit": "pct",
-            "recorded_at": day,
-            "payload": {"source": "grok_app_cache", "observed_at": iso(g["read_at_ts"]),
-                        "resets_at": iso(g.get("resets_at_ts")), "plan": g.get("plan")}}
+            "recorded_at": day, "payload": grok_usage.payload(g)}
 
 
 def push_grok_metric(g: dict[str, Any] | None, now: float) -> bool:
@@ -428,7 +412,7 @@ def main() -> int:
         save_json(HISTORY_PATH, hist)
         ok = push(rep)
         # ホークの残量は metrics へ（失敗しても本線の写しは止めない）
-        push_grok_metric(read_grok_usage(now), now)
+        push_grok_metric(read_grok_usage(now, cursor_state=_load_cursor_state()), now)
         if ok:
             save_json(LAST_PUSH_PATH, {"pushed_at": int(now)})
     print(json.dumps(rep, ensure_ascii=False, indent=1) if args.json else render(rep))

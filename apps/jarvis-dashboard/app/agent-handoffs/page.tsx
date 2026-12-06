@@ -9,6 +9,7 @@ import {
   RESULT_LABEL,
   s1ArrivalsByDay,
   s1SwitchCandidate,
+  staleReasons,
   weeklyCounts,
   type AgentName,
   type HandoffRow,
@@ -30,6 +31,46 @@ const ENTITY_LABEL: Record<string, string> = {
 };
 
 type MetricRow = { metric: string; entity: string; value: number; recorded_at: string; payload: Record<string, unknown> | null };
+
+const SOURCE_LABEL: Record<string, string> = {
+  grok_app_cache: "Grok アプリの記録",
+  cursor_usage_watch: "Cursor 画面（自動取得）",
+  auto: "自動取得",
+  manual: "手入力",
+  local_log: "ローカルのログ",
+};
+
+const pstr = (m: MetricRow | undefined, k: string) => {
+  const v = m?.payload?.[k];
+  return typeof v === "string" && v ? v : null;
+};
+
+/** ホークの metrics 行 → 残量。測った時刻は payload.observed_at（recorded_at は写した日なので使わない） */
+function grokUsage(m: MetricRow | undefined): UsageNow | undefined {
+  if (!m) return undefined;
+  return {
+    pct: m.value,
+    observed_at: pstr(m, "observed_at"),
+    resets_at: pstr(m, "resets_at"),
+    expires_at: pstr(m, "expires_at"),
+    label: "Grok 週枠",
+  };
+}
+
+/** 2つの行のうち、測った時刻が新しい方（時刻の無い行は後回し） */
+function newerObserved(a: MetricRow | undefined, b: MetricRow | undefined): MetricRow | undefined {
+  const t = (m: MetricRow | undefined) => {
+    const v = pstr(m, "observed_at");
+    return v ? Date.parse(v) : -Infinity;
+  };
+  if (!a) return b;
+  if (!b) return a;
+  return t(b) > t(a) ? b : a;
+}
+
+function staleNote(reasons: string[]): string {
+  return reasons.length ? `古い値（${reasons.join("・")}）` : "";
+}
 
 function fromAiRow(r: AiUsageRow | undefined, label: string): UsageNow | undefined {
   if (!r) return undefined;
@@ -90,18 +131,13 @@ export default async function AgentHandoffsPage() {
     if (!latest.has(k)) latest.set(k, m);
   }
   const grok = latest.get("ai_usage_now_pct:grok_bot");
+  // ホークの残量は「いま」（約2時間ごと）と 611 週次の行のうち、測った時刻が新しい方
+  const grokPick = newerObserved(grok, latest.get("ai_usage_weekly_pct:grok_bot"));
   const findAi = (agent: string) => d.aiNow?.rows.find((r) => r.agent === agent && r.window === "weekly");
   const usage: Partial<Record<AgentName, UsageNow>> = {
     大佐: fromAiRow(findAi("claude"), "Claude 週枠"),
     ジュゲム: fromAiRow(findAi("codex"), "ChatGPT（Codex）週枠"),
-    ホーク: grok
-      ? {
-          pct: grok.value,
-          observed_at: (grok.payload?.observed_at as string) || null,
-          resets_at: (grok.payload?.resets_at as string) || null,
-          label: "Grok 週枠",
-        }
-      : undefined,
+    ホーク: grokUsage(grokPick),
   };
 
   const pres = presenceNow(d.rows, usage, now);
@@ -172,7 +208,13 @@ export default async function AgentHandoffsPage() {
                   <td className="meta">
                     {u?.pct == null
                       ? "記録なし"
-                      : `使用 ${Math.round(u.pct)}%${u.observed_at ? `（${formatJstMmDdHm(u.observed_at)} 時点）` : ""}`}
+                      : `使用 ${Math.round(u.pct)}%（測った ${u.observed_at ? formatJstMmDdHm(u.observed_at) : "時刻不明"}）`}
+                    {u?.pct != null && staleReasons(u, now).length ? (
+                      <>
+                        <br />
+                        <strong>{staleNote(staleReasons(u, now))}</strong>
+                      </>
+                    ) : null}
                   </td>
                 </tr>
               );
@@ -181,6 +223,7 @@ export default async function AgentHandoffsPage() {
         </table>
         <p className="meta">
           不在は「不在の記録（24時間か戻り見込みまで）」か「残量100%」で決めます。残量が読めない・古い時は不在にしません。番頭の残量はまだ記録口がありません。
+          ホークの残量は Grok アプリが画面を更新した時にしか記録されません。7日より前・アプリの期限切れ・週のリセット後の値は「古い値」と出し、当番の判断に使いません。
         </p>
       </section>
 
@@ -306,32 +349,44 @@ export default async function AgentHandoffsPage() {
               <tr>
                 <th>道具</th>
                 <th>使用</th>
-                <th>日付</th>
+                <th>測った時刻</th>
+                <th>写した日</th>
                 <th>出どころ</th>
               </tr>
             </thead>
             <tbody>
-              {grok ? (
-                <tr>
-                  <td>{ENTITY_LABEL.grok_bot}・いま</td>
-                  <td>{Math.round(grok.value)}%</td>
-                  <td>{grok.recorded_at}</td>
-                  <td className="meta">Grok アプリの記録</td>
-                </tr>
-              ) : null}
-              {weeklyPct.map((m) => (
-                <tr key={m.entity}>
-                  <td>{ENTITY_LABEL[m.entity] || m.entity}・週の集計</td>
-                  <td>{Math.round(m.value)}%</td>
-                  <td>{m.recorded_at}</td>
-                  <td className="meta">{String(m.payload?.source ?? "")}</td>
-                </tr>
-              ))}
+              {(grok ? [grok] : []).concat(weeklyPct).map((m) => {
+                const isGrok = m.entity === "grok_bot";
+                const obs = pstr(m, "observed_at");
+                // ホークの行だけ測った時刻を持つ。古い値は値の横に理由つきで出す（推測で埋めない）
+                const note = isGrok ? staleNote(staleReasons(grokUsage(m), now)) : "";
+                const src = String(m.payload?.source ?? "");
+                return (
+                  <tr key={`${m.metric}:${m.entity}`}>
+                    <td>
+                      {ENTITY_LABEL[m.entity] || m.entity}・{m.metric === "ai_usage_now_pct" ? "いま" : "週の集計"}
+                    </td>
+                    <td>
+                      {Math.round(m.value)}%
+                      {note ? (
+                        <>
+                          <br />
+                          <strong>{note}</strong>
+                        </>
+                      ) : null}
+                    </td>
+                    <td>{obs ? formatJstMmDdHm(obs) : isGrok ? "記録なし（古い形の行）" : "—"}</td>
+                    <td className="meta">{m.recorded_at}</td>
+                    <td className="meta">{SOURCE_LABEL[src] || src}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
         <p className="meta">
           Claude・Codex のいまの値は <a href="/ai-usage">AI 使用量</a>（約2時間ごと）。週の集計は土曜の 611。
+          「写した日」は metrics に書いた日で、測った日ではありません。ホークは Grok アプリの記録が主で、Cursor 画面の値は測った時刻が新しい時だけ使います。
         </p>
       </section>
     </Shell>

@@ -125,6 +125,9 @@ def statuses(raw: dict[str, Any]) -> dict[str, Any]:
 
 def apply_to_state(state: dict[str, Any], vals: dict[str, Any], st: dict[str, Any]) -> dict[str, Any]:
     out = dict(state)
+    if vals.get("grok_bot_weekly_pct") is not None:
+        # Grok の値を測った時刻（611・/agent-handoffs が古さとアプリのキャッシュとの新旧を見る）
+        out["grok_bot_fetched_at"] = now_iso()
     if vals.get("cursor_models_pct_used") is not None or vals.get("other_models_pct_used") is not None:
         out.update(vals)
         out["updated_at"] = now_iso()

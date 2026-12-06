@@ -456,6 +456,23 @@ def activity_lines(today: str, path: Path = ACTIVITY_LATEST) -> list[str]:
     return lines + stage_lines(today)
 
 
+AI_USAGE_COPY = REPO / ".jarvis_state" / "ai_usage_weekly.json"
+
+
+def cursor_fetch_flag(today: str, path: Path = AI_USAGE_COPY) -> str | None:
+    """同じ日の 611 週次（scripts/jarvis_ai_usage_weekly.py）で Cursor の自動取得が失敗のままなら1行。
+    取得スクリプトは失敗しても 0 で返り runner では黙るので、ここで要確認に出す"""
+    try:
+        rep = (json.loads(path.read_text(encoding="utf-8")).get("latest") or {})
+    except (OSError, ValueError, AttributeError):
+        return None
+    if str(rep.get("generated_at", ""))[:10] != today or not rep.get("cursor_fetch_line"):
+        return None
+    cu = (rep.get("tools") or {}).get("cursor") or {}
+    last = str(cu.get("auto_fetched_at") or "")[5:16].replace("-", "/").replace("T", " ") or "不明"
+    return f"611 Cursor 使用量の自動取得が失敗（最後 {last}）。再ログインは松野さん"
+
+
 def stage_lines(today: str, path: Path = STAGE_LATEST) -> list[str]:
     """同じ日に作った AI社員の段階の提案（scripts/jarvis_agent_stage_review.py）"""
     try:
@@ -539,6 +556,12 @@ def main() -> int:
     except Exception as exc:  # 稼働の集計が読めなくても 314 は止めない
         print(f"{LOG}: activity FAIL: {exc}", file=sys.stderr)
         facts["activity"] = []
+    try:
+        cf = cursor_fetch_flag(facts["date"])
+        if cf:
+            facts["flags"].append(cf)
+    except Exception as exc:  # 読めなくても 314 は止めない
+        print(f"{LOG}: cursor_fetch_flag FAIL: {exc}", file=sys.stderr)
     for key in ("commits", "gha", "tests"):
         if facts[key].get("error"):
             facts["flags"].append(f"収集失敗: {key} — {facts[key]['error'][:80]}")

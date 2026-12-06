@@ -35,12 +35,16 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 from zoneinfo import ZoneInfo
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import grok_usage as gu  # noqa: E402
+
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
 STATE_DIR = REPO / ".jarvis_state"
 OUT_PATH = STATE_DIR / "ai_usage_weekly.json"
 MANUAL_PATH = STATE_DIR / "ai_usage_manual.json"
 CURSOR_PATH = STATE_DIR / "cursor_usage_watch.json"
+GROK_DIR = gu.GROK_DIR  # ホーク（Grok Bot アプリ）の週枠キャッシュ（テストで差し替え）
 
 HOME = Path.home()
 CLAUDE_DIRS = [HOME / ".claude" / "projects"]
@@ -338,23 +342,42 @@ def collect_cursor() -> dict[str, Any]:
         "auto_fetched_at": st.get("auto_fetched_at"),
         "updated_at": st.get("updated_at"),
         "level": st.get("level"), "verdict": st.get("verdict"),
+        "fetch_failed": cursor_fetch_failed(st),
+        "last_fetch_error": st.get("last_fetch_error"),
     }
 
 
-def _grok_src(cu: dict[str, Any], now: datetime | None = None) -> str:
-    """Grok の値の出どころ。取得が8日より古い時は「古い」と日付を出す（11/21 の 100% が2週間出ていた件）。"""
-    if cu.get("grok_bot_weekly_pct") is None:
-        return "—"
-    src = "自動" if cu.get("fetch_source") == "auto" else "手入力"
-    at = cu.get("auto_fetched_at")
-    try:
-        t = datetime.strptime(str(at), "%Y-%m-%dT%H:%M:%S%z")
-    except (TypeError, ValueError):
-        return src
-    now = now or datetime.now(t.tzinfo)
-    if (now - t).days >= 8:
-        return f"{src}・古い（{t.strftime('%m/%d')} 取得）"
-    return src
+def cursor_fetch_failed(st: dict[str, Any]) -> bool:
+    """最後の自動取得が失敗のまま（失敗の時刻が最後に取れた時刻より新しい）か。"""
+    err = st.get("last_fetch_error")
+    if not isinstance(err, dict):
+        return False
+    err_at, ok_at = gu._ts(err.get("at")), gu._ts(st.get("auto_fetched_at"))
+    return err_at is not None and (ok_at is None or err_at > ok_at)
+
+
+def _jst_short(v: Any) -> str:
+    ts = gu._ts(v)
+    return datetime.fromtimestamp(ts, JST).strftime("%m/%d %H:%M") if ts is not None else "不明"
+
+
+def cursor_fetch_line(cu: dict[str, Any]) -> str | None:
+    """Cursor 自動取得の失敗を週次の報告に出す1行。成功・未設定なら None。"""
+    if not cu.get("fetch_failed"):
+        return None
+    err = cu.get("last_fetch_error") or {}
+    return (f"Cursor 使用量の自動取得が失敗（{_jst_short(err.get('at'))}・未ログインか API 変更）。"
+            f"最後に取れたのは {_jst_short(cu.get('auto_fetched_at'))}。"
+            "Cursor の値は古いまま（再ログインは松野さんが jarvis_cursor_usage_fetch.py --login）")
+
+
+def collect_grok(now: datetime | None = None, base: Path | None = None) -> dict[str, Any]:
+    """ホークの週枠。アプリのキャッシュが主、cursor_usage_watch.json は測った時刻が新しい時だけ（grok_usage）。"""
+    ts = (now or datetime.now(JST)).timestamp()
+    g = gu.current(ts, load_json(CURSOR_PATH), base or GROK_DIR)
+    if g is None:
+        return {"available": False, "pct": None, "stale": True, "reasons": ["値なし"]}
+    return {"available": True, "pct": g["used_percent"], **gu.payload(g)}
 
 
 def collect_manual(tool: str) -> dict[str, Any]:
@@ -405,14 +428,11 @@ def build_rows(rep: dict[str, Any]) -> list[dict[str, Any]]:
          "hits": None},
         {"tool": "Cursor（ジャービス）", "auto": "取れる（ログイン済みブラウザ）／失敗時は手入力",
          "pct": cu.get("pct"),
-         "pct_src": ("自動" if cu.get("fetch_source") == "auto" else "手入力")
+         "pct_src": (("自動" if cu.get("fetch_source") == "auto" else "手入力")
+                     + (f"・{_jst_short(cu.get('updated_at'))}時点" if cu.get("fetch_failed") else ""))
          if cu.get("pct") is not None else "—",
          "volume": "—", "hits": None},
-        {"tool": "Grok Bot（Cursor 内・週次）", "auto": "取れる（ログイン済みブラウザ）",
-         "pct": cu.get("grok_bot_weekly_pct"),
-         "pct_src": _grok_src(cu),
-         "volume": f"リセット {cu.get('grok_bot_resets_at')}" if cu.get("grok_bot_resets_at") else "—",
-         "hits": None},
+        grok_row(t.get("grok") or {}),
         {"tool": "GenCode（フライデー）", "auto": "取れない（手入力）",
          "pct": t["gencode"].get("pct"), "pct_src": "手入力" if t["gencode"].get("pct") is not None else "—",
          "volume": "—", "hits": None},
@@ -422,8 +442,24 @@ def build_rows(rep: dict[str, Any]) -> list[dict[str, Any]]:
          "volume": "—", "hits": None},
     ]
     for r in rows:
-        r["level"] = level_for(r["pct"])
+        r["level"] = "stale" if r.get("stale") else level_for(r["pct"])
     return rows
+
+
+GROK_SRC_LABEL = {"grok_app_cache": "Grok アプリ", "cursor_usage_watch": "Cursor 画面"}
+
+
+def grok_row(g: dict[str, Any]) -> dict[str, Any]:
+    """推測で埋めない: 値は測った時刻つきで出し、古い時は「古い値」と書く（判定は stale）。"""
+    pct = g.get("pct")
+    src = GROK_SRC_LABEL.get(g.get("source") or "", "—") if pct is not None else "—"
+    measured = f"測った {_jst_short(g.get('observed_at'))}" if pct is not None else "値なし"
+    if pct is not None and g.get("stale"):
+        measured = f"古い値（{measured}・{'・'.join(g.get('stale_reasons') or [])}）"
+    vol = measured + (f"・リセット {_jst_short(g.get('resets_at'))}" if g.get("resets_at") else "")
+    return {"tool": "Grok Bot（ホーク・週枠）", "auto": "取れる（アプリの記録／Cursor 画面）",
+            "pct": pct, "pct_src": src, "volume": vol, "hits": None,
+            "stale": bool(pct is not None and g.get("stale")), "observed_at": g.get("observed_at")}
 
 
 def render_md(rep: dict[str, Any]) -> str:
@@ -431,6 +467,8 @@ def render_md(rep: dict[str, Any]) -> str:
              "| ツール | 自動取得 | 週次％ | 出所 | 量（窓内） | 判定 |", "|---|---|---|---|---|---|"]
     for r in rep["rows"]:
         pct = f"{r['pct']:.0f}%" if isinstance(r["pct"], (int, float)) else "—"
+        if r.get("stale") and pct != "—":
+            pct += "（古い値）"
         vol = r["volume"] + (f"・枠到達{r['hits']}回" if r.get("hits") else "")
         lines.append(f"| {r['tool']} | {r['auto']} | {pct} | {r['pct_src']} | {vol} | {r['level']} |")
     cx = rep["tools"]["codex"].get("limits_latest") or {}
@@ -442,6 +480,8 @@ def render_md(rep: dict[str, Any]) -> str:
                   f"週 {rep['tools']['codex'].get('weekly_pct_max')}%"]
     for h in rep["tools"]["claude_code"].get("limit_hits") or []:
         lines.append(f"- Claude 枠到達: {h['at']} {h['type']}（リセット {h.get('resets_at') or '—'}）")
+    if rep.get("cursor_fetch_line"):
+        lines.append(f"- {rep['cursor_fetch_line']}")
     return "\n".join(lines)
 
 
@@ -458,9 +498,11 @@ def build_report(days: int, now: datetime | None = None) -> dict[str, Any]:
             "claude_plan": collect_manual("claude_plan"),
             "gencode": collect_manual("gencode"),
             "chatgpt_mode": collect_manual("chatgpt_mode"),
+            "grok": collect_grok(now),
         },
         "llm_used": False,
     }
+    rep["cursor_fetch_line"] = cursor_fetch_line(rep["tools"]["cursor"])
     rep["rows"] = build_rows(rep)
     return rep
 
@@ -498,9 +540,12 @@ def metric_rows(rep: dict[str, Any]) -> list[dict[str, Any]]:
         "gencode": (t["gencode"].get("pct"), "manual"),
         "chatgpt_mode": (t["chatgpt_mode"].get("pct"), "manual"),
     }
-    pcts["grok_bot"] = (t["cursor"].get("grok_bot_weekly_pct"), t["cursor"].get("fetch_source") or "manual")
     for tool, (pct, src) in pcts.items():
         add("ai_usage_weekly_pct", TOOL_ENTITY[tool], pct, "pct", {"source": src})
+    # ホーク: recorded_at は写した日。測った時刻・古い値かどうかは payload に（画面はそれを出す）
+    g = t.get("grok") or {}
+    add("ai_usage_weekly_pct", "grok_bot", g.get("pct"), "pct",
+        {k: g.get(k) for k in ("source", "observed_at", "resets_at", "expires_at", "stale", "stale_reasons")})
     cx, cl = t["codex"], t["claude_code"]
     if cx.get("available"):
         add("ai_usage_weekly_pct_max", "codex", cx.get("weekly_pct_max"), "pct", {"source": "local_log"})

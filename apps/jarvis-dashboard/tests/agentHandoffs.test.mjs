@@ -5,6 +5,7 @@ import { presenceNow, dutyToday, weeklyCounts, weekLabel, parseHandoffWeekly } f
 const NOW = Date.parse('2026-12-06T03:00:00Z'); // 日 12:00 JST
 const iso = (msAgo) => new Date(NOW - msAgo).toISOString();
 const H = 3600_000;
+const DAY6 = 6 * 24 * H;
 const row = (o) => ({ id: 1, kind: 'handoff', task: 'S1', from_agent: 'ホーク', to_agent: 'Orca', model: null,
   reason: null, result: 'done', until_at: null, is_test: false, happened_at: iso(H), ...o });
 
@@ -84,4 +85,24 @@ test('S1 取込の到着: 日ごとの初件・最終件・件数、無い日は
   const c = s1SwitchCandidate(d);
   assert.deepEqual(c, { latestFirst: '11:40', latestDate: '2026-11-29', candidate: '12:10' });
   assert.equal(s1SwitchCandidate(s1ArrivalsByDay([], NOW)), null);
+});
+
+test('古い値: 7日より前・期限切れ・リセット後・時刻不明（推測で埋めない）', async () => {
+  const { staleReasons } = await import('../lib/agentHandoffs.ts');
+  assert.deepEqual(staleReasons({ observed_at: iso(H), resets_at: iso(-DAY6), expires_at: iso(-H) }, NOW), []);
+  assert.deepEqual(staleReasons({ observed_at: iso(25 * H), resets_at: null, expires_at: iso(H) }, NOW), ['アプリの期限切れ']);
+  assert.deepEqual(staleReasons({ observed_at: iso(15 * 24 * H), resets_at: iso(14 * 24 * H) }, NOW),
+    ['7日より前に測った値', '週のリセット後（前の週の値）']);
+  assert.deepEqual(staleReasons({ observed_at: null }, NOW), ['測った時刻が不明']);
+  assert.deepEqual(staleReasons(undefined, NOW), ['値なし']);
+});
+
+test('古い値のホークは当番の判断に使わない（100%でも不在にしない・別の目線は大佐）', () => {
+  const u = { ホーク: { pct: 100, observed_at: iso(H), resets_at: iso(2 * H), label: 'Grok' } };
+  assert.equal(presenceNow([], u, NOW).find((x) => x.agent === 'ホーク').absent, false);
+  const room = { ホーク: { pct: 0, observed_at: iso(25 * H), resets_at: null, expires_at: iso(H), label: 'Grok' } };
+  const p = presenceNow([row({ from_agent: 'ジュゲム', kind: 'presence', result: 'absent', task: null, to_agent: null })], room, NOW);
+  const d = dutyToday(p, room, NOW);
+  const second = d.lines.find((l) => l.task === '別の目線');
+  assert.deepEqual([second.who, second.note], ['大佐', 'ホークの残量が古い値']);
 });
