@@ -12,7 +12,7 @@
 - 判断ループ: 実行前に有効な採用基準をDBから取得 → 実行・結果確認 → 本人の判断と理由をDBへ追記 → 次回へ。共通owner_decisionsの618向け接続は未実装。詳細output_spec.md。
 
 - FlowForge: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_fQRxeChymx2NZAzi70ppxMtb
-- 次の具体化: [エージェント指示_618具体化.md](./エージェント指示_618具体化.md)（Codex/ミスレモン/GenCode向け）。
+- 次の具体化: [エージェント指示_618具体化.md](./エージェント指示_618具体化.md)（Codex/ミスレモン/GenCode向け。本文は非公開リポ project-GE-private の `エージェント指示_618具体化.private.md`・2026-12-06）。
 
 ## AIオートメーション（作業フロー）
 

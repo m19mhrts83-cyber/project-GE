@@ -5,7 +5,7 @@
 正本: 本書（運用方針）／[flow.md](./flow.md)（現状と工程）／[output_spec.md](./output_spec.md)（トリガー・保存・画面反映）／[TASK.md](./TASK.md)（残作業）。
 
 FlowForge（保存確認済み）: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_fQRxeChymx2NZAzi70ppxMtb
-社員具体化の入口: [エージェント指示_618具体化.md](./エージェント指示_618具体化.md)。生成原文は別保存。
+社員具体化の入口: 非公開リポ project-GE-private の `エージェント指示_618具体化.private.md`（FlowForge の原文を含むため移した・2026-12-06。公開側の [エージェント指示_618具体化.md](./エージェント指示_618具体化.md) は置き場の案内だけ）。生成原文（`エージェント指示_FlowForge原文.private.md`）も非公開リポ。
 
 ## AIオートメーション（作業フロー）
 

@@ -56,16 +56,21 @@ class IketomoPartsTest(unittest.TestCase):
         # 原文の中で、この家の文に出てこない長めの行（40字以上）を目印にする
         marks = [l.strip() for l in (tpl["head"] + "\n" + tpl["tail"]).splitlines() if len(l.strip()) >= 40]
         self.assertGreater(len(marks), 20)
-        files = list((DASH / "data" / "agentFlows").glob("*.json")) + [
-            REPO / "scripts" / "agent_builder_prompt.py",
-            DASH / "lib" / "iketomoPrompt.ts",
-            DASH / "app" / "api" / "agent-team" / "prompt" / "route.ts",
-            DASH / "components" / "agent-team" / "builder" / "AgentFlowSection.tsx",
-        ]
-        for f in files:
-            text = f.read_text(encoding="utf-8")
-            for m in marks:
-                self.assertNotIn(m, text, f"{f.name} に原文の行: {m[:30]}")
+        # 公開リポに入る全ファイル（Git に載る物と、まだ載せていない新しい物。gitignore の *.private.* は除く）
+        import subprocess
+
+        listed = subprocess.run(
+            ["git", "-c", "core.quotepath=off", "ls-files", "-co", "--exclude-standard"],
+            cwd=REPO, capture_output=True, text=True, check=True,
+        ).stdout.splitlines()
+        for rel in listed:
+            f = REPO / rel
+            if f.suffix.lower() not in (".md", ".json", ".ts", ".tsx", ".py", ".txt", ".html", ".yaml", ".yml") or not f.is_file():
+                continue
+            text = f.read_text(encoding="utf-8", errors="ignore")
+            hit = sum(1 for m in marks if m in text)
+            # 1行だけ同じは前置きの一文が偶然重なる程度（114 などの貼付メモ）。3行以上は原文の写し
+            self.assertLess(hit, 3, f"{rel} に原文の行が {hit} 本")
 
 
 if __name__ == "__main__":

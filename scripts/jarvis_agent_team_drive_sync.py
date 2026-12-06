@@ -11,7 +11,7 @@
   docs/・output/・tests/・config/ の文書。input/・logs/・scripts/ は写さない
 - ルール: Drive 直下 91_ルール/（家ルール例・Cursor ルール・チーム設定・運用コマンド一覧）
 - 内容が同じファイルは書かない。Drive にしか無いファイル（outbox/ など）は消さない
-- 秘密っぽい名前（env／secret／token／credential）と大きいファイル（20MB 超）は写さない
+- 秘密っぽい名前（env／secret／token／credential）・非公開リポ側の *.private.*・大きいファイル（20MB 超）は写さない
 - 同期衝突の「名前 2.md」等を見つけたら #ops に知らせる（消さない）
 
 repo は書き換えないので launchd の日次実行に使える（install_agent_team_drive_sync_launchd.sh）。
@@ -68,6 +68,9 @@ def wanted(path: Path) -> bool:
     if path.suffix.lower() not in DOC_EXT:
         return False
     if SECRET_NAME_RE.search(path.name):
+        return False
+    # 非公開リポ側のファイル（*.private.*。受講者向け資料の原文など）は Drive にも写さない（2026-12-06）
+    if ".private." in path.name:
         return False
     try:
         return path.stat().st_size <= MAX_BYTES
