@@ -170,19 +170,22 @@ export function AgentFlowHuman({
 
       <div className="ap-acts" id="ab-acts">
         <h3 className="ap-acts-h">図を見たあとにできる事</h3>
+        <p className="ap-acts-lead">
+          直したい所は、<strong>大佐</strong>に頼めば図と実装に入ります（Orca のチャットか Slack #ai-hub）。工程を押して作った依頼文を貼っても、話し言葉でも大丈夫です。
+        </p>
         <ol className="ap-acts-grid">
           <li className="ap-act">
             <span className="ap-act-no">1</span>
             <div>
               <strong>1つの工程を直す</strong>
-              <p>上の図で直したい工程を押すと、依頼文をコピーするボタンが出ます。</p>
+              <p>上の図で直したい工程を押すと、大佐あての依頼文をコピーするボタンが出ます。</p>
             </div>
           </li>
           <li className="ap-act ap-act-wide">
             <span className="ap-act-no">2</span>
             <div>
-              <strong>全体を別の AI に点検してもらい、直す</strong>
-              <p>抜けや矛盾を最大7件、工程番号つきで返してもらい、その指摘から直す依頼文を作ります。</p>
+              <strong>別の目で点検したい時（任意）</strong>
+              <p>点検は必須ではありません。チャッピーなど別の AI に、抜けや矛盾を最大7件、工程番号つきで返してもらい、その指摘から大佐あての依頼文を作ります。</p>
               {prompts && prompts.summaries && prompts.fix_request ? (
                 <ReviewLoop review={prompts.review} ownerBlock={prompts.review_owner_block || ""} fixRequest={prompts.fix_request} summaries={prompts.summaries} />
               ) : prompts ? (
@@ -508,7 +511,7 @@ export function AgentFlowDetail({
       ) : null}
       <div className="ab-howto">
         <p>
-          <strong>この工程を直す時は</strong>: 工程の「この工程を直す」で依頼文をコピー → Claude Code に貼って会話で直す →
+          <strong>この工程を直す時は</strong>: 工程の「この工程を直す」で依頼文をコピー → 大佐に貼って会話で直す →
           flow.json の差分を PR → マージで画面に反映。番号と ID は変えない。人向けの言い換えは flow.json の plain と各工程の plain_title。
         </p>
         <p className="meta">{FLOW_REFLECT_NOTE}</p>

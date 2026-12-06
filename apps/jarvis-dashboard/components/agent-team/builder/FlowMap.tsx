@@ -188,7 +188,7 @@ export default function FlowMap({
                   </button>
                 ) : null}
               </div>
-              <p className="fm-act-hint">コピーした文を Claude Code に貼ると、この工程だけを話して直せます。</p>
+              <p className="fm-act-hint">コピーした文を大佐に貼ると、この工程だけを話して直せます。</p>
             </div>
           ) : null}
         </div>
@@ -283,6 +283,14 @@ export default function FlowMap({
             <li>
               <span className="fm-lg fm-lg-back" aria-hidden="true" />
               失敗した時の戻り
+            </li>
+            <li className="fm-lg-impl">
+              <span className="fm-lg-impl-h">工程の右の札（実装の状態）:</span>
+              {Object.keys(IMPL_WORD).map((k) => (
+                <span key={k} className={`fm-impl fm-impl-${IMPL_CLASS[k]}`}>
+                  {IMPL_WORD[k]}
+                </span>
+              ))}
             </li>
           </ul>
           <div className="fm-start">

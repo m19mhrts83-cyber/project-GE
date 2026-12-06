@@ -91,7 +91,7 @@ export default function ReviewLoop({
 
       <section className="rl-block" aria-labelledby={`${idA}-h`}>
         <h4 id={`${idA}-h`}>
-          <span className="rl-tag">手順 1</span>点検を頼む文（外の AI に貼る）
+          <span className="rl-tag">手順 1</span>点検を頼む文（別の AI に貼る・任意）
         </h4>
         <PromptSummaryBox summary={summaries.review} />
         <label className="rl-label" htmlFor={idA}>
@@ -106,11 +106,11 @@ export default function ReviewLoop({
 
       <section className="rl-block" aria-labelledby={`${idB}-h`}>
         <h4 id={`${idB}-h`}>
-          <span className="rl-tag">手順 2</span>直す依頼文（Claude Code に貼る）
+          <span className="rl-tag">手順 2</span>直す依頼文（大佐に貼る）
         </h4>
         <PromptSummaryBox summary={summaries.fix} />
         <label className="rl-label" htmlFor={idB}>
-          外の AI の点検結果を貼る<small>上の「私が思ったこと」も一緒に入ります</small>
+          別の AI の点検結果を貼る<small>上の「私が思ったこと」も一緒に入ります</small>
         </label>
         <textarea id={idB} className="rl-input" rows={5} value={result} onChange={(e) => setResult(e.target.value)} placeholder="返ってきた指摘を、そのまま貼る" />
         <div className="rl-row">

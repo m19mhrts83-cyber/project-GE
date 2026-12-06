@@ -45,3 +45,25 @@ test("室の台帳: 社員ページから室へ・数の札・週の日付", () 
   assert.equal(ledgerDate({ kind: "stage", date: "2026-12-06" }), "〜2026-12-06（週）");
   assert.equal(prUrl("", "1"), "");
 });
+
+import { chronicleMonths, chronicleStats, isRankUp } from "../lib/agentRoomLedger.ts";
+
+test("年代記: 全行が古い順の月ごとに並び、台帳の行数と合う", () => {
+  const months = chronicleMonths(ledger);
+  assert.equal(months.reduce((s, m) => s + m.rows.length, 0), ledger.counts.rows);
+  const keys = months.map((m) => m.month);
+  assert.deepEqual(keys, [...keys].sort());
+  const dates = months.flatMap((m) => m.rows.map((r) => r.date));
+  assert.deepEqual(dates, [...dates].sort());
+  assert.equal(months.reduce((s, m) => s + m.ups, 0), chronicleStats(ledger).ups);
+});
+
+test("年代記: 小さな数字は台帳の行から数えただけ", () => {
+  const s = chronicleStats(ledger);
+  const rows = ledger.rooms.flatMap((r) => r.rows);
+  assert.equal(s.ups, rows.filter(isRankUp).length);
+  assert.equal(s.reviews, ledger.counts.review);
+  assert.equal(s.members, new Set(rows.map((r) => r.member)).size);
+  assert.equal(s.first, "2026-10-18");
+  assert.equal(chronicleStats({ rooms: [] }), null);
+});
