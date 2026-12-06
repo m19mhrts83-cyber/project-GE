@@ -423,7 +423,7 @@ class OpenHelpRequestsTest(_Tmp):
             {"name": "★MUFG(アパート経営)", "ok": False, "reason": "otp_required", "otp": "needs_user"},
             {"name": "★住信SBI", "ok": False, "reason": "otp_required", "otp": "needs_user", "detail": "form_no_input"},
             {"name": "★滋賀銀行", "ok": True},
-            {"name": "★京都", "ok": False, "reason": "captcha"},
+            {"name": "★京都", "ok": False, "reason": "not found"},
         ]
         made = gate.open_help_requests(results, self.CFG, run_id="r1", store=self.store)
         self.assertEqual([(m["site"], m["kind"]) for m in made], [("mufg_ap", "otp"), ("sbi", "unknown_screen")])
