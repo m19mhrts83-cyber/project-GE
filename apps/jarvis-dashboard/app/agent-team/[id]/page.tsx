@@ -3,7 +3,10 @@ import { notFound } from "next/navigation";
 import Shell from "@/components/Shell";
 import { AgentFlowDetail, AgentFlowHuman } from "@/components/agent-team/builder/AgentFlowSection";
 import { getAgentFlow } from "@/lib/agentFlowData";
-import { ACTOR_ICON, plainTitle } from "@/lib/agentFlow";
+import { ACTOR_CLASS, plainTitle } from "@/lib/agentFlow";
+import { pageStats, stripMarks } from "@/lib/agentFlowMap";
+import AiLayer from "@/components/agent-team/builder/AiLayer";
+import Icon, { ACTOR_ICON_NAME } from "@/components/agent-team/builder/Icons";
 import { reportRoutes, scheduleRows } from "@/lib/agentRunSummary";
 import "../../agent-builder.css";
 import {
@@ -30,6 +33,12 @@ const STATUS_PLAIN: Record<string, string> = {
   停止: "止めている",
 };
 
+/** 状態の色（頭の印）。動いている＝緑、試運転＝黄、作っている途中＝青、案＝灰、止めている＝赤 */
+const STATUS_TONE: Record<string, string> = { 運用: "run", 運用確認: "trial", 設計中: "build", 候補: "idea", 停止: "stop" };
+const IMPL_TONE: Record<string, string> = { 実装済: "done", 一部: "part", 手動: "manual", 未実装: "todo", 未確認: "unk" };
+/** 主体の人向けの言い方 */
+const ACTOR_WORD: Record<string, string> = { 人: "人", AI: "AI", プログラム: "決まった手順", 外部サービス: "外のサービス", 未確認: "確かめていない" };
+
 export function generateStaticParams() {
   return getAgentTeam().agents.map((a) => ({ id: a.id }));
 }
@@ -54,19 +63,18 @@ export default async function AgentTeamDetailPage({
   const plain = flowPayload?.flow.plain;
   const routes = reportRoutes(agent);
   const schedule = plain?.when?.length
-    ? plain.when.map((w, k) => ({ id: `p${k}`, icon: "⏰", label: "", detail: w }))
+    ? plain.when.map((w, k) => ({ id: `p${k}`, icon: "", label: "", detail: w }))
     : scheduleRows(agent, opsMeta.trigger_kinds);
   const slackRoutes = routes.filter((r) => r.tool === "Slack");
   const otherRoutes = routes.filter((r) => r.tool !== "Slack");
   const humanNodes = flowPayload ? flowPayload.flow.nodes.filter((n) => n.actor === "人") : [];
-  const judges = plain?.owner_judges?.length
-    ? plain.owner_judges
-    : Array.from(
-        new Set([
-          ...humanNodes.map((n) => plainTitle(n)),
-          ...(routes.some((r) => r.channelId === "consult") ? ["Slack #consult に来た相談に答える"] : []),
-        ])
-      );
+  // 判断の場面: 言い換えがあればそれ。無ければ主体が「人」の工程（番号つきで図へ飛べる）
+  const judges: { text: string; nodeId?: string; number?: number }[] = plain?.owner_judges?.length
+    ? plain.owner_judges.map((text) => ({ text }))
+    : [
+        ...humanNodes.map((n) => ({ text: plainTitle(n), nodeId: n.id, number: n.number })),
+        ...(routes.some((r) => r.channelId === "consult") ? [{ text: "Slack #consult に来た相談に答える" }] : []),
+      ];
   const actorCounts = flowPayload
     ? (["人", "AI", "プログラム", "外部サービス", "未確認"] as const)
         .map((a) => ({ a, n: flowPayload.flow.nodes.filter((x) => x.actor === a).length }))
@@ -75,156 +83,231 @@ export default async function AgentTeamDetailPage({
   const aiCount = actorCounts.find((x) => x.a === "AI")?.n || 0;
   const startLabel = [agent.trigger, agent.schedule].filter(Boolean).join("・");
 
+  const stats = flowPayload ? pageStats(flowPayload.flow) : null;
+  const oneLine = plain?.one_line || stripMarks(agent.summary || agent.note || "");
+  // 図のいちばん上の「きっかけ」。言い換えがあればその文、無ければ合図の種類だけ（長い元の記録は上の「いつ動く」に出ている）
+  const startLines = schedule.map((r) => r.label || r.detail).filter(Boolean);
+  const statusTone = STATUS_TONE[agent.status] || "idle";
+
   return (
     <Shell active="/agent-team">
-      <div className="ab-scope">
-      <p className="meta" style={{ marginBottom: 8 }}>
-        <Link href="/agent-team">← AIエージェントチーム</Link>
+      <div className="ab-scope ap">
+      <nav className="ap-crumb" aria-label="現在地">
+        <Link href="/agent-team">AIエージェントチーム</Link>
+        <span aria-hidden="true">/</span>
         {agent.genre_name ? (
           <>
-            {" · "}
-            <Link href={`/agent-team#genre-${agent.genre_id}`}>
-              {agent.genre_name}
-            </Link>
+            <Link href={`/agent-team#genre-${agent.genre_id}`}>{agent.genre_name}</Link>
+            <span aria-hidden="true">/</span>
           </>
         ) : null}
-        {" · "}
-        {agent.department_id} {agent.department_name}
-      </p>
-      <h1>
-        {agent.id} {agent.name}{" "}
-        <span className={statusClass(agent.status)} title={STATUS_PLAIN[agent.status] || ""}>
-          {agent.status_icon} {agent.status}
-          {STATUS_PLAIN[agent.status] ? `（${STATUS_PLAIN[agent.status]}）` : ""}
+        <span>
+          {agent.department_id} {agent.department_name}
         </span>
-      </h1>
+      </nav>
 
-      {/* 上の層: 松野さんが判断するための物 */}
-      <section className="card ab-human" aria-label="この社員の要点">
-        <p className="ab-oneline">{plain?.one_line || agent.summary || agent.note || "（何をする社員かの1文は未記入）"}</p>
-        <div className="ab-h-grid">
-          <div className="ab-h-box">
-            <h2 className="ab-h-h">⏰ いつ動く</h2>
-            {schedule.length ? (
-              <ul className="ab-h-list">
-                {schedule.map((r) => (
-                  <li key={r.id}>
-                    {r.label ? (
-                      <span className={`ab-h-trig ab-h-trig-${r.id}`}>
-                        {r.icon} {r.label}
-                      </span>
-                    ) : null}
-                    <span>{r.detail}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="meta">まだ書いていません</p>
-            )}
-          </div>
-          <div className="ab-h-box">
-            <h2 className="ab-h-h">👀 何を見る</h2>
-            {plain?.looks_at?.length ? (
-              <ul className="ab-h-list">
-                {plain.looks_at.map((x) => (
-                  <li key={x}>{x}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="meta">まだ書いていません（下の「詳細・AI 向け」の工程表にあります）</p>
-            )}
-          </div>
-          <div className="ab-h-box ab-h-box-out">
-            <h2 className="ab-h-h">📣 何を出す・どこへ知らせる</h2>
-            {plain?.outputs?.length ? (
-              <ul className="ab-h-list">
-                {plain.outputs.map((x) => (
-                  <li key={x}>{x}</li>
-                ))}
-              </ul>
-            ) : null}
-            {slackRoutes.length ? (
-              <p className="ab-route-line" aria-label="報告の手順">
-                <span className="ab-route-tool">Slack で知らせる</span>
-                <span aria-hidden="true"> → </span>
-                {slackRoutes.map((r, k) => (
-                  <span key={`${r.channel}-${k}`}>
-                    {k ? "・" : ""}
-                    <span className={`ab-ch ab-ch-${r.channelId}`}>{r.channel}</span> に{r.what}
-                  </span>
-                ))}
-              </p>
-            ) : null}
-            {routes.length ? (
-              <table className="ab-route-table">
-                <thead>
-                  <tr>
-                    <th scope="col">ツール</th>
-                    <th scope="col">チャンネル・画面</th>
-                    <th scope="col">何を</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...slackRoutes, ...otherRoutes].map((r, k) => (
-                    <tr key={`${r.channel}-${k}`}>
-                      <td>{r.tool}</td>
-                      <td>
-                        <span className={r.channelId ? `ab-ch ab-ch-${r.channelId}` : ""}>{r.channel}</span>
-                      </td>
-                      <td>
-                        {r.what}
-                        {r.note ? <span className="meta">（{r.note}）</span> : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <p className="meta">報告先はまだ書いていません</p>
-            )}
-          </div>
+      {/* 頭: 名前・状態・1文。ここだけ読めば「何をする社員で、今どの段階か」が分かる */}
+      <header className="ap-head">
+        <div className="ap-head-title">
+          <h1>
+            <span className="ap-id">{agent.id}</span>
+            {agent.name}
+          </h1>
+          <span className={`ap-status ap-status-${statusTone}`} title={`登録の状態: ${agent.status}`}>
+            <span className="ap-status-dot" aria-hidden="true" />
+            {STATUS_PLAIN[agent.status] || agent.status}
+            <span className="ap-status-raw">{agent.status}</span>
+          </span>
         </div>
-        <div className="ab-h-judge">
-          <h2 className="ab-h-h">🙋 松野さんが判断する所</h2>
+        <p className="ap-oneline">{oneLine || "（何をする社員かの1文は未記入）"}</p>
+        {stats ? (
+          <dl className="ap-kpis" aria-label="今の状態">
+            <div className="ap-kpi ap-kpi-wide">
+              <dt>出来具合</dt>
+              <dd>
+                <span className="ap-bar" role="img" aria-label={stats.impl.map((x) => `${x.label} ${x.n}`).join("、")}>
+                  {stats.impl.map((x) => (
+                    <span key={x.key} className={`ap-bar-seg ap-impl-${IMPL_TONE[x.key] || "unk"}`} style={{ flexGrow: x.n }} />
+                  ))}
+                </span>
+                <span className="ap-bar-legend">
+                  {stats.impl.map((x) => (
+                    <span key={x.key}>
+                      <i className={`ap-dot ap-impl-${IMPL_TONE[x.key] || "unk"}`} aria-hidden="true" />
+                      {x.label} <b>{x.n}</b>
+                    </span>
+                  ))}
+                  <span className="ap-bar-total">／全 {stats.nodes} 工程</span>
+                </span>
+              </dd>
+            </div>
+            <div className="ap-kpi">
+              <dt>松野さんが決める所</dt>
+              <dd>
+                <b className="ap-num">{judges.length}</b>
+                <a href="#ap-judge">見る</a>
+              </dd>
+            </div>
+            <div className="ap-kpi">
+              <dt>まだ確かめていない所</dt>
+              <dd>
+                <b className={`ap-num${stats.unconfirmed ? " is-warn" : ""}`}>{stats.unconfirmed}</b>
+                {stats.unconfirmed ? <a href="#ai-unconfirmed">見る</a> : null}
+              </dd>
+            </div>
+            <div className="ap-kpi">
+              <dt>最後に見直した日</dt>
+              <dd>
+                <b className="ap-date">{stats.lastReviewed || "—"}</b>
+                <span className="ap-kpi-sub">{stats.state === "confirmed" ? "本人確認済み" : "下書き"}</span>
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <p className="ap-noflow">この社員は、まだ工程（仕事の流れ）を書いていません。下の「詳細・AI 向け」に今ある記録があります。</p>
+        )}
+      </header>
+
+      {/* 上の層: 松野さんが判断するための物（専門用語・ファイル名・ID を出さない） */}
+      <section className="card ap-brief" aria-label="この社員の動き">
+        {flowPayload && !plain ? (
+          <p className="ap-raw-note">やさしい言い換えはまだ書いていません。下の3つは元の記録のまま出しています。</p>
+        ) : null}
+        <dl className="ap-facts">
+          <div className="ap-fact">
+            <dt>
+              <Icon name="clock" /> いつ動く
+            </dt>
+            <dd>
+              {schedule.length ? (
+                <ul className="ap-list">
+                  {schedule.map((r) => (
+                    <li key={r.id}>
+                      {r.label ? <span className="ap-tag">{r.label}</span> : null}
+                      <span>{r.detail}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="ap-empty">まだ書いていません</span>
+              )}
+            </dd>
+          </div>
+          <div className="ap-fact">
+            <dt>
+              <Icon name="eye" /> 何を見る
+            </dt>
+            <dd>
+              {plain?.looks_at?.length ? (
+                <ul className="ap-list">
+                  {plain.looks_at.map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="ap-empty">まだ書いていません</span>
+              )}
+            </dd>
+          </div>
+          <div className="ap-fact">
+            <dt>
+              <Icon name="megaphone" /> 何を出す・どこへ知らせる
+            </dt>
+            <dd>
+              {plain?.outputs?.length ? (
+                <ul className="ap-list">
+                  {plain.outputs.map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {routes.length ? (
+                <ul className="ap-routes" aria-label="知らせる先（ツールとチャンネル）">
+                  {[...slackRoutes, ...otherRoutes].map((r, k) => (
+                    <li key={`${r.channel}-${k}`}>
+                      <span className="ap-route-tool">{r.tool}</span>
+                      <span className={r.channelId ? `ab-ch ab-ch-${r.channelId}` : "ap-route-place"}>{r.channel}</span>
+                      {plain?.outputs?.length ? null : (
+                        <span className="ap-route-what">
+                          {r.what}
+                          {r.note ? <span className="ap-route-note">（{r.note}）</span> : null}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="ap-empty">報告先はまだ書いていません</span>
+              )}
+            </dd>
+          </div>
+        </dl>
+        <div className="ap-judge" id="ap-judge">
+          <h2>
+            <Icon name="decide" /> 松野さんが決める所
+          </h2>
           {judges.length ? (
-            <ul className="ab-h-list">
-              {judges.map((x) => (
-                <li key={x}>{x}</li>
+            <ul className="ap-list">
+              {judges.map((j) => (
+                <li key={j.text + (j.nodeId || "")}>
+                  {j.nodeId ? (
+                    <a href={`#fm-${j.nodeId}`}>
+                      <span className="ap-judge-no">工程 {j.number}</span>
+                      {j.text}
+                    </a>
+                  ) : (
+                    j.text
+                  )}
+                </li>
               ))}
             </ul>
           ) : (
-            <p className="meta">決まった判断の場面はまだ書いていません</p>
+            <p className="ap-empty">決まった判断の場面はまだ書いていません</p>
           )}
         </div>
         {actorCounts.length ? (
-          <p className="ab-h-split">
-            <span className="ab-h-split-h">人と AI の分担</span>
+          <p className="ap-split">
+            <span className="ap-split-h">だれがやるか</span>
             {actorCounts.map((x) => (
-              <span key={x.a} className="ab-h-split-chip">
-                {ACTOR_ICON[x.a]} {x.a} {x.n}
+              <span key={x.a} className={`ap-split-chip ab-a-${ACTOR_CLASS[x.a] || "unk"}`}>
+                <Icon name={ACTOR_ICON_NAME[x.a] || "unk"} size={14} />
+                {ACTOR_WORD[x.a] || x.a} <b>{x.n}</b>
               </span>
             ))}
-            <span className="ab-h-split-note">
-              {aiCount
-                ? `AI を使うのは ${aiCount} 工程（図の 🤖）。ほかは決まった手順で動きます。`
-                : "AI は使いません。決まった手順（プログラム）で動きます。"}
+            <span className="ap-split-note">
+              {aiCount ? `AI を使うのは ${aiCount} 工程。ほかは決まった手順で動きます。` : "AI は使いません。決まった手順で動きます。"}
             </span>
           </p>
         ) : null}
       </section>
 
-      {flowPayload ? <AgentFlowHuman payload={flowPayload} agentName={agent.name} /> : null}
+      {flowPayload ? <AgentFlowHuman payload={flowPayload} agentName={agent.name} startLines={startLines} /> : null}
 
       {/* 下の層: AI が読んで実装・修正に使う情報（正確さ優先） */}
-      <details className="ab-ai-layer">
-        <summary>
-          <span className="ab-ai-h">詳細・AI 向け</span>
-          <span className="meta">工程表・入出力・使う道具・権限・正本のファイル（実装や修正に使う）</span>
-        </summary>
+      <AiLayer
+        summary={
+          <>
+            <span className="ab-ai-h">詳細・AI 向け</span>
+            <span className="meta">実装や修正に使う正確な記録（工程表・入出力・権限・正本のファイル）</span>
+          </>
+        }
+      >
+      <nav className="ap-ai-nav" aria-label="詳細の目次">
+        {flowPayload ? <a href="#ai-data">AI に渡すデータ</a> : null}
+        {flowPayload ? <a href="#ab-table-h">工程表</a> : null}
+        {flowPayload ? <a href="#ai-history">見直しの履歴</a> : null}
+        <a href="#ai-registry">登録・合図・権限</a>
+      </nav>
       {flowPayload ? (
-        <AgentFlowDetail payload={flowPayload} flowforgeViewUrl={viewUrl || undefined} startLabel={startLabel} routes={routes} />
+        <AgentFlowDetail
+          payload={flowPayload}
+          flowforgeViewUrl={viewUrl || undefined}
+          startLabel={startLabel}
+          routes={routes}
+          agent={{ id: agent.id, name: agent.name, status: agent.status, path: agent.path, trigger: agent.trigger, schedule: agent.schedule }}
+        />
       ) : null}
-      <div className="at-detail-grid">
+      <div className="at-detail-grid" id="ai-registry">
         <section className="card at-detail-card">
           <header>
             <strong>登録の中身（registry）</strong>
@@ -524,7 +607,7 @@ export default async function AgentTeamDetailPage({
         {" · "}
         <Link href="/agent-team">一覧へ戻る</Link>
       </p>
-      </details>
+      </AiLayer>
       </div>
     </Shell>
   );
