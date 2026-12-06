@@ -5,6 +5,8 @@ import MaturityPanel from "@/components/agent-team/MaturityPanel";
 import TimelinePanel from "@/components/agent-team/TimelinePanel";
 import TimeUsePanel from "@/components/agent-team/TimeUsePanel";
 import WeeklyActivityPanel from "@/components/agent-team/WeeklyActivityPanel";
+import WeeklyChangesPanel, { type WeeklyChangeWeek } from "@/components/agent-team/WeeklyChangesPanel";
+import changesData from "@/data/agentTeamChanges.json";
 import scheduleData from "@/data/agentTeamSchedule.json";
 import syncState from "@/data/agentTeamSyncState.json";
 import faces from "@/data/slackCaptainFaces.json";
@@ -48,6 +50,7 @@ export default function AgentTeamPage() {
       </p>
       <TimeUsePanel />
       <TimelinePanel timeline={timeline} today={dayOfWeekJst(new Date())} />
+      <WeeklyChangesPanel weeks={changesData.weeks as WeeklyChangeWeek[]} source={changesData.source} />
       <AgentTeamClient
         departments={team.departments}
         agents={team.agents}

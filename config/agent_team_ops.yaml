@@ -1,7 +1,7 @@
 # AIエージェントチーム — 合図（4種）・手順書・報告先の俯瞰メタ
 # 友利さん／いけとも資料の「動き出す合図」4種に揃える。
 # 詳細の正は各社員 CLAUDE.md §2／§4／§6 と agents_registry の trigger・schedule・report。
-# sync → agentTeam.json → ダッシュ /agent-team「運用」タブ
+# sync → agentTeam.json → ダッシュ /agent-team「決まりごと」（合図と報告先）
 #
 # 更新タイミング: 合図・スケジュール・報告先・手順書を変えた／社員を追加したとき
 # → CLAUDE.md と registry を直し → jarvis_agent_team_status_sync.py → push
@@ -66,4 +66,4 @@ trigger_hint_map:
 
 note: |
   CLAUDE.md のチェックが正。registry の trigger／schedule／report は要約。
-  ダッシュ「運用」タブで合図・手順書・報告先を切り替えて見る。
+  ダッシュ「決まりごと」で合図・手順書・報告先を切り替えて見る。

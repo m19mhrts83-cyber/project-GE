@@ -394,11 +394,11 @@ export default async function AgentTeamDetailPage({
             </>
           ) : (
             <p className="meta">
-              Grok 同型なし（Orca／Slack／Mac 本線）。対応表タブにも載りません。
+              Grok 同型なし（Orca／Slack／Mac 本線）。「Grok との関係」の対応表にも載りません。
             </p>
           )}
           <p className="meta" style={{ marginTop: 10 }}>
-            <Link href="/agent-team">対応表タブで一覧</Link>
+            <Link href="/agent-team#map">「Grok との関係」の対応表で一覧</Link>
           </p>
         </section>
 
@@ -484,7 +484,7 @@ export default async function AgentTeamDetailPage({
                 </ul>
               ) : null}
               <p className="meta" style={{ marginTop: 10 }}>
-                <Link href="/agent-team">運用タブで一覧</Link>
+                <Link href="/agent-team#ops">「決まりごと」で一覧</Link>
               </p>
             </>
           ) : (
@@ -558,7 +558,7 @@ export default async function AgentTeamDetailPage({
                 </ul>
               ) : null}
               <p className="meta" style={{ marginTop: 10 }}>
-                <Link href="/agent-team">実行権限タブで一覧</Link>
+                <Link href="/agent-team#perms">「決まりごと」の実行権限で一覧</Link>
               </p>
             </>
           ) : (

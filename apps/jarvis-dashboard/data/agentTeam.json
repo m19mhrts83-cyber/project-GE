@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-06T08:52:42+09:00",
+  "updated": "2026-12-06T09:22:12+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -397,7 +397,7 @@
       "id": "hawk",
       "name": "ホーク",
       "tool": "Grok",
-      "role": "参謀・取りまとめ。配下は Grok Bot タブ",
+      "role": "参謀・取りまとめ。配下は「Grok との関係」",
       "tab": "grok"
     },
     {
@@ -14403,6 +14403,6 @@
     },
     "doc": "docs/AIエージェントチーム/26_合図手順報告一覧_20261015.md",
     "yaml": "config/agent_team_ops.yaml",
-    "note": "CLAUDE.md のチェックが正。registry の trigger／schedule／report は要約。\nダッシュ「運用」タブで合図・手順書・報告先を切り替えて見る。\n"
+    "note": "CLAUDE.md のチェックが正。registry の trigger／schedule／report は要約。\nダッシュ「決まりごと」で合図・手順書・報告先を切り替えて見る。\n"
   }
 }
