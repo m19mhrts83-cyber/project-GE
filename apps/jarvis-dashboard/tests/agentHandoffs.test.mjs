@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { presenceNow, dutyToday, weeklyCounts, weekLabel, parseHandoffWeekly } from '../lib/agentHandoffs.ts';
 
-const NOW = Date.parse('2026-12-06T03:00:00Z'); // 土 12:00 JST
+const NOW = Date.parse('2026-12-06T03:00:00Z'); // 日 12:00 JST
 const iso = (msAgo) => new Date(NOW - msAgo).toISOString();
 const H = 3600_000;
 const row = (o) => ({ id: 1, kind: 'handoff', task: 'S1', from_agent: 'ホーク', to_agent: 'Orca', model: null,
@@ -70,4 +70,18 @@ test('週ごとの回数（試しと在・不在は数えない）', () => {
 test('週次の写しを読む', () => {
   assert.equal(parseHandoffWeekly('x'), null);
   assert.equal(parseHandoffWeekly(JSON.stringify({ suggestions: ['a'] })).suggestions[0], 'a');
+});
+
+import { s1ArrivalsByDay, s1SwitchCandidate } from '../lib/agentHandoffs.ts';
+
+test('S1 取込の到着: 日ごとの初件・最終件・件数、無い日は不明のまま', () => {
+  const at = ['2026-12-06T02:08:00Z', '2026-12-06T03:24:00Z', '2026-11-30T02:07:00Z', '2026-11-29T02:40:00Z'];
+  const d = s1ArrivalsByDay(at, NOW, 28);
+  assert.equal(d.length, 28);
+  assert.deepEqual(d[0], { date: '2026-12-06', weekday: '日', count: 2, first: '11:08', last: '12:24' });
+  const none = d.find((x) => x.date === '2026-12-05');
+  assert.deepEqual([none.count, none.first, none.last], [0, null, null]);
+  const c = s1SwitchCandidate(d);
+  assert.deepEqual(c, { latestFirst: '11:40', latestDate: '2026-11-29', candidate: '12:10' });
+  assert.equal(s1SwitchCandidate(s1ArrivalsByDay([], NOW)), null);
 });

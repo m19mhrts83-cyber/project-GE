@@ -7,6 +7,8 @@ import {
   parseHandoffWeekly,
   presenceNow,
   RESULT_LABEL,
+  s1ArrivalsByDay,
+  s1SwitchCandidate,
   weeklyCounts,
   type AgentName,
   type HandoffRow,
@@ -38,7 +40,7 @@ async function load() {
   const sb = createServiceClient();
   if (!sb) return null;
   const since = new Date(Date.now() - 8 * 7 * DAY).toISOString();
-  const [rows, meta, metrics] = await Promise.all([
+  const [rows, meta, metrics, s1] = await Promise.all([
     sb.from("agent_handoffs").select(COLS).gte("happened_at", since).order("happened_at", { ascending: false }).limit(1000),
     sb.from("sync_meta").select("key,value").in("key", ["ai_usage_now", "agent_handoff_weekly"]),
     sb
@@ -48,6 +50,14 @@ async function load() {
       .gte("recorded_at", new Date(Date.now() - 21 * DAY).toISOString().slice(0, 10))
       .order("recorded_at", { ascending: false })
       .limit(200),
+    // S1（[Grok調査]）の取込が届いた時刻に近い値。KURASHIFT の deals の created_at
+    sb
+      .from("kurashift_re_deals")
+      .select("created_at")
+      .like("title", "%[Grok調査]%")
+      .gte("created_at", new Date(Date.now() - 28 * DAY).toISOString())
+      .order("created_at", { ascending: false })
+      .limit(2000),
   ]);
   const metaMap = new Map((meta.data || []).map((m) => [m.key as string, m.value as string]));
   return {
@@ -56,6 +66,7 @@ async function load() {
     aiNow: parseAiUsage(metaMap.get("ai_usage_now")),
     weekly: parseHandoffWeekly(metaMap.get("agent_handoff_weekly")),
     metrics: (metrics.data || []) as MetricRow[],
+    s1At: s1.error ? null : ((s1.data || []) as { created_at: string }[]).map((r) => r.created_at),
   };
 }
 
@@ -99,6 +110,8 @@ export default async function AgentHandoffsPage() {
   const maxCount = Math.max(1, ...counts.map((c) => c.count));
   const recent = d.rows.filter((r) => !r.is_test).slice(0, 20);
   const tests = d.rows.filter((r) => r.is_test).length;
+  const s1Days = d.s1At ? s1ArrivalsByDay(d.s1At, now, 28) : null;
+  const s1Cand = s1Days ? s1SwitchCandidate(s1Days) : null;
   const weeklyPct = [...latest.values()].filter((m) => m.metric === "ai_usage_weekly_pct");
 
   return (
@@ -169,6 +182,46 @@ export default async function AgentHandoffsPage() {
         <p className="meta">
           不在は「不在の記録（24時間か戻り見込みまで）」か「残量100%」で決めます。残量が読めない・古い時は不在にしません。番頭の残量はまだ記録口がありません。
         </p>
+      </section>
+
+      <h2>S1 取込の到着（117 の代行判断用）</h2>
+      <section className="billing-cursor-usage card">
+        {!s1Days ? (
+          <p className="meta">KURASHIFT の deals が読めませんでした。届いた時刻は不明です。</p>
+        ) : (
+          <>
+            <p className="cursor-usage-plan">
+              {s1Cand
+                ? `切り替え時刻の候補 ${s1Cand.candidate}（過去4週で一番遅い初件 ${s1Cand.latestFirst}・${s1Cand.latestDate} ＋30分）`
+                : "過去4週に届いた日が無いため、切り替え時刻の候補は出せません"}
+            </p>
+            <table className="prop-event-table">
+              <thead>
+                <tr>
+                  <th>日</th>
+                  <th>曜</th>
+                  <th>初件</th>
+                  <th>最終件</th>
+                  <th>件数</th>
+                </tr>
+              </thead>
+              <tbody>
+                {s1Days.slice(0, 14).map((x) => (
+                  <tr key={x.date}>
+                    <td>{x.date.slice(5)}</td>
+                    <td>{x.weekday}</td>
+                    <td>{x.first ?? "不明"}</td>
+                    <td>{x.last ?? "不明"}</td>
+                    <td>{x.count ? `${x.count}件` : "取込なし"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="meta">
+              元は KURASHIFT の deals の [Grok調査] 行の作成時刻（取込の時刻に近い値。重複の統合で実際の到着とずれることがあります）。行の無い日は届いた時刻を「不明」とし、推測で埋めません。表は直近2週、候補は4週から。
+            </p>
+          </>
+        )}
       </section>
 
       <h2>直近の交代</h2>

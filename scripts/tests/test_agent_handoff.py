@@ -12,7 +12,7 @@ import agent_handoff_log as log  # noqa: E402
 import agent_handoff_weekly as wk  # noqa: E402
 import jarvis_ai_usage_snapshot as snap  # noqa: E402
 
-NOW = datetime(2026, 12, 6, 3, 0, tzinfo=timezone.utc)  # 土曜 12:00 JST
+NOW = datetime(2026, 12, 6, 3, 0, tzinfo=timezone.utc)  # 日曜 12:00 JST
 
 
 class LogRowTests(unittest.TestCase):
@@ -93,6 +93,20 @@ class GrokUsageTests(unittest.TestCase):
 
     def test_missing_dir(self):
         self.assertIsNone(snap.read_grok_usage(NOW.timestamp(), Path("/nonexistent/grok")))
+
+
+
+class S1ArrivalTests(unittest.TestCase):
+    def test_days_and_candidate(self):
+        at = ["2026-12-06T02:08:00Z", "2026-12-06T03:24:00Z", "2026-11-30T02:07:00Z", "2026-11-29T02:40:00Z"]
+        d = wk.s1_arrivals(at, NOW)
+        self.assertEqual(len(d), 28)
+        self.assertEqual(d[0], {"date": "2026-12-06", "weekday": "日", "count": 2, "first": "11:08", "last": "12:24"})
+        gap = next(x for x in d if x["date"] == "2026-12-05")
+        self.assertEqual((gap["count"], gap["first"], gap["last"]), (0, None, None))
+        c = wk.s1_switch_candidate(d)
+        self.assertEqual((c["latest_first"], c["candidate"], c["days_with_arrival"]), ("11:40", "12:10", 3))
+        self.assertIsNone(wk.s1_switch_candidate(wk.s1_arrivals([], NOW)))
 
 
 if __name__ == "__main__":

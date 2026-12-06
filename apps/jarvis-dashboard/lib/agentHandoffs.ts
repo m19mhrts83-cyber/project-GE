@@ -192,3 +192,63 @@ export const RESULT_LABEL: Record<string, string> = {
   absent: "不在",
   present: "戻った",
 };
+
+// ------------------------------------------------------------------ S1 取込の到着時刻
+// 117 の代行判断は S1 の後に「取込が来たか」で見る（12/6 #ai-hub）。元は KURASHIFT kurashift_re_deals の
+// [Grok調査] 行の created_at（取込の時刻に近い値。重複の統合などで実際の到着とずれることがある）。
+// 行が無い日は「取込なし」で、届いた時刻は不明のまま（推測で埋めない）。
+
+export type S1ArrivalDay = {
+  date: string; // JST YYYY-MM-DD
+  weekday: string;
+  count: number;
+  first: string | null; // JST HH:MM
+  last: string | null;
+};
+
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+
+function jstParts(ms: number) {
+  const d = new Date(ms + 9 * 3600_000);
+  const date = d.toISOString().slice(0, 10);
+  return { date, weekday: WEEKDAYS[d.getUTCDay()], hm: d.toISOString().slice(11, 16), min: d.getUTCHours() * 60 + d.getUTCMinutes() };
+}
+
+/** 新しい日が先頭。days 日ぶん、行の無い日も入れる。 */
+export function s1ArrivalsByDay(createdAts: string[], nowMs: number, days = 28): S1ArrivalDay[] {
+  const by = new Map<string, number[]>();
+  for (const s of createdAts) {
+    const t = Date.parse(s);
+    if (Number.isNaN(t)) continue;
+    const k = jstParts(t).date;
+    if (!by.has(k)) by.set(k, []);
+    by.get(k)!.push(t);
+  }
+  const out: S1ArrivalDay[] = [];
+  for (let i = 0; i < days; i++) {
+    const p = jstParts(nowMs - i * DAY);
+    const ts = (by.get(p.date) || []).sort((a, b) => a - b);
+    out.push({
+      date: p.date,
+      weekday: p.weekday,
+      count: ts.length,
+      first: ts.length ? jstParts(ts[0]).hm : null,
+      last: ts.length ? jstParts(ts[ts.length - 1]).hm : null,
+    });
+  }
+  return out;
+}
+
+/** 代行の切り替え時刻の候補 = 届いた日の「初件」のうち一番遅い時刻 + 30分。届いた日が無ければ null。 */
+export function s1SwitchCandidate(days: S1ArrivalDay[]): { latestFirst: string; latestDate: string; candidate: string } | null {
+  let best: S1ArrivalDay | null = null;
+  const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+  for (const d of days) {
+    if (!d.first) continue;
+    if (!best || toMin(d.first) > toMin(best.first!)) best = d;
+  }
+  if (!best) return null;
+  const m = Math.min(toMin(best.first!) + 30, 23 * 60 + 59);
+  const candidate = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  return { latestFirst: best.first!, latestDate: best.date, candidate };
+}

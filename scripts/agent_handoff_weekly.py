@@ -6,6 +6,9 @@ agent_handoffs（試しの行 is_test は除く）を読み、
   - 今週の理由の多い順（数字は N にまとめる：「残量18%」と「残量12%」は同じ「残量N%」）
   - 同じ理由の繰り返し（今週3回以上、または2週続けて出た理由）
   - 改善の候補 1〜3行
+  - S1（[Grok調査]）取込の到着: 日ごとの曜日・初件・最終件・件数と、
+    代行の切り替え時刻の候補（過去4週で一番遅い初件＋30分）。元は kurashift_re_deals の created_at。
+    行の無い日は届いた時刻を不明のまま（推測で埋めない）
 を作り、sync_meta `agent_handoff_weekly` と metrics（agent_handoffs_weekly）に写す。画面は /agent-handoffs。
 
   python3 scripts/agent_handoff_weekly.py            # 表示だけ
@@ -108,6 +111,42 @@ def summarize(rows: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
     }
 
 
+WEEKDAYS = "月火水木金土日"
+S1_DAYS = 28
+S1_MARGIN_MIN = 30
+
+
+def s1_arrivals(created_ats: list[str], now: datetime, days: int = S1_DAYS) -> list[dict[str, Any]]:
+    """新しい日が先頭。行の無い日も入れ、first/last は None（不明）。"""
+    by: dict[str, list[datetime]] = defaultdict(list)
+    for s in created_ats:
+        try:
+            t = _parse(s).astimezone(JST)
+        except (ValueError, AttributeError):
+            continue
+        by[t.date().isoformat()].append(t)
+    out = []
+    today = now.astimezone(JST).date()
+    for i in range(days):
+        d = today - timedelta(days=i)
+        ts = sorted(by.get(d.isoformat(), []))
+        out.append({"date": d.isoformat(), "weekday": WEEKDAYS[d.weekday()], "count": len(ts),
+                    "first": ts[0].strftime("%H:%M") if ts else None,
+                    "last": ts[-1].strftime("%H:%M") if ts else None})
+    return out
+
+
+def s1_switch_candidate(days: list[dict[str, Any]]) -> dict[str, Any] | None:
+    got = [d for d in days if d["first"]]
+    if not got:
+        return None
+    best = max(got, key=lambda d: d["first"])
+    h, m = map(int, best["first"].split(":"))
+    total = min(h * 60 + m + S1_MARGIN_MIN, 23 * 60 + 59)
+    return {"latest_first": best["first"], "latest_date": best["date"],
+            "candidate": f"{total // 60:02d}:{total % 60:02d}", "days_with_arrival": len(got), "days": len(days)}
+
+
 def _rest(path: str, *, method: str = "GET", body: Any = None, prefer: str | None = None) -> Any:
     url = os.environ["JARVIS_SUPABASE_URL"].strip().rstrip("/")
     key = os.environ["JARVIS_SUPABASE_SERVICE_ROLE_KEY"].strip()
@@ -131,6 +170,13 @@ def fetch(now: datetime) -> list[dict[str, Any]]:
     return _rest(f"agent_handoffs?{q}") or []
 
 
+def fetch_s1(now: datetime) -> list[str]:
+    since = (now - timedelta(days=S1_DAYS + 1)).astimezone(timezone.utc).isoformat(timespec="seconds")
+    q = urllib.parse.urlencode({"select": "created_at", "title": "like.*[Grok調査]*",
+                                "created_at": f"gte.{since}", "order": "created_at.desc", "limit": "2000"})
+    return [r["created_at"] for r in (_rest(f"kurashift_re_deals?{q}") or [])]
+
+
 def push(rep: dict[str, Any]) -> None:
     _rest("sync_meta?on_conflict=key", method="POST", prefer="resolution=merge-duplicates",
           body={"key": SYNC_KEY, "value": json.dumps(rep, ensure_ascii=False), "updated_at": rep["generated_at"]})
@@ -147,6 +193,14 @@ def render(rep: dict[str, Any]) -> str:
     for r in tw["reasons"][:3]:
         lines.append(f"- 理由 {r['reason']}：{r['count']}件")
     lines += [f"→ {s}" for s in rep["suggestions"]]
+    s1 = rep.get("s1_arrival") or {}
+    c = s1.get("candidate")
+    if s1.get("error"):
+        lines.append("S1 取込の到着: 読めなかった（不明）")
+    elif c:
+        lines.append(f"S1 取込の切り替え時刻の候補 {c['candidate']}（過去4週で一番遅い初件 {c['latest_first']}・{c['latest_date']} ＋30分）")
+    else:
+        lines.append("S1 取込: 過去4週に届いた日が無い（候補なし）")
     return "\n".join(lines)
 
 
@@ -162,6 +216,12 @@ def main() -> int:
     now = datetime.now(timezone.utc)
     try:
         rep = summarize(fetch(now), now)
+        try:
+            days = s1_arrivals(fetch_s1(now), now)
+            rep["s1_arrival"] = {"days": days, "candidate": s1_switch_candidate(days),
+                                 "source": "kurashift_re_deals.created_at（[Grok調査]）"}
+        except Exception as e:  # noqa: BLE001 — 読めない時は不明と残す
+            rep["s1_arrival"] = {"error": f"{type(e).__name__}"}
         if args.push:
             push(rep)
     except Exception as e:  # noqa: BLE001
