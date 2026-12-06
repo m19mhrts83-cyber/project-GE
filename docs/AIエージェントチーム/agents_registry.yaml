@@ -518,7 +518,7 @@ agents:
     path: 600_リソース・家計室/613_Zaim鮮度・二重取込係
     flowforge_id: flow_5GzzES3EaIqhlotG9IGGNXjF
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_5GzzES3EaIqhlotG9IGGNXjF
-    status: 候補
+    status: 製作中
     report: ops
     mixup_kind: none
     trigger: 時間

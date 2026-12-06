@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-06T13:10:29+09:00",
+  "updated": "2026-12-06T14:06:49+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -11,9 +11,9 @@
     "share_id": "uksxiDIzE1AEckKH"
   },
   "counts": {
-    "候補": 16,
+    "候補": 15,
     "設計中": 11,
-    "製作中": 3,
+    "製作中": 4,
     "運用確認": 10,
     "運用": 0,
     "停止": 8
@@ -6316,9 +6316,9 @@
       "department_name": "リソース・家計室",
       "genre_id": "resource",
       "genre_name": "リソース・家計",
-      "status": "候補",
+      "status": "製作中",
       "status_detail": "",
-      "status_icon": "⚪",
+      "status_icon": "🟠",
       "report": "ops",
       "trigger": "時間",
       "schedule": "火金09鮮度／火金12CSV",
@@ -13918,7 +13918,7 @@
             {
               "id": "613",
               "name": "Zaim鮮度・二重取込係",
-              "status": "候補"
+              "status": "製作中"
             },
             {
               "id": "614",
