@@ -14,7 +14,9 @@
 
 移せる物: 題・説明（→ やる事）・道具名（→ 実行者）・きっかけ・親子（サブフロー→レーン）・接続。
 移せない物: 主体・入力・出力・成功／失敗・判断・実装状態は FlowForge に欄が無い。
-  主体は全部「未確認」、空欄は「未記入」のまま入れ、AI で埋めたふりをしない（設計書 §4）。
+  主体は「未確認」、空欄は「未記入」のまま入れ、AI で埋めたふりをしない（設計書 §4）。
+  例外: 説明欄に「■実行者: …」がある工程だけ、規則で主体を決める（fill_actors_from_executor_marks・2026-12-06）。
+  既にある flow.json へ当てる時: python scripts/agent_flow_from_flowforge.py --fill-executor-marks [flow.json …]
   FlowForge の種類 claude は「AI」とは限らない（311 は Python の判定）。元の種類は source_kind に残す。
   接続の種類（retry／next_run）も無いので全部 normal。戻りは人と確かめて付ける。
 ガード: 行き先に flow.json があれば何も書かずに止める（上書きの選択肢は作らない）。
@@ -179,7 +181,7 @@ def convert(payload: dict[str, Any], *, agent_id: str, share_id: str = "", fetch
     ]
     if isolated:
         unconfirmed.append({"id": "FF5", "item": "FlowForge で矢印がつながっていない工程: " + "・".join(isolated)})
-    return {
+    data = {
         "schema_version": 1,
         "agent_id": agent_id,
         "flow_id": f"{agent_id}-from-flowforge",
@@ -211,6 +213,104 @@ def convert(payload: dict[str, Any], *, agent_id: str, share_id: str = "", fetch
         "decided": [],
         "unconfirmed": unconfirmed,
     }
+    fill_actors_from_executor_marks(data)
+    return data
+
+
+# ---------------------------------------------------------------- 説明欄の「■実行者」から主体（2026-12-06 松野さん）
+# FlowForge の説明に「■実行者: プログラム＋補助AI」の形で書いてある時だけ、プログラムの規則で主体を決める。AI は呼ばない。
+#   1つだけ  : プログラム→プログラム／AI→AI／人（〜）→人／Slack・外部サービス→外部サービス
+#   組合せ   : AI を含む→AI（runtime_ai=true）／AI を含まず人を含む→人／それ以外でプログラムを含む→プログラム
+#   決まっていない（「AIまたは人」など）・知らない言葉が混ざる → 未確認のまま
+#   元の文字列は executor（「未記入」の時だけ）に残す。印が無い工程（開始・終了など）は触らない。
+EXEC_MARK_RE = re.compile(r"■\s*実行者\s*[:：]\s*([^\n■]+)")
+EXEC_EITHER_RE = re.compile(r"または|もしくは|あるいは|いずれか|どちらか|[/／]|\bor\b", re.I)
+EXEC_SPLIT_RE = re.compile(r"\s*[＋+、,，・&＆]\s*")
+EXEC_EXTERNAL = ("外部サービス", "Slack", "Gmail", "LINE", "Chatwork", "Google", "Notion", "Todoist", "GitHub", "Vercel")
+EXEC_MARK_DATE = "2026-12-06"
+
+
+def _exec_part(part: str) -> str | None:
+    p = part.strip().strip("（）()「」 ")
+    if not p:
+        return None
+    if re.search(r"AI|ＡＩ", p):
+        return "AI"
+    if re.match(r"(人間|人|松野|本人)", p):
+        return "人"
+    if "プログラム" in p or "スクリプト" in p:
+        return "プログラム"
+    if any(k.lower() in p.lower() for k in EXEC_EXTERNAL):
+        return "外部サービス"
+    return None
+
+
+def actor_from_executor_mark(text: str) -> tuple[str, str] | None:
+    """説明欄の「■実行者: …」から (主体, 元の文字列) を返す。印が無ければ None。決まらなければ主体は「未確認」。"""
+    m = EXEC_MARK_RE.search(text or "")
+    if not m:
+        return None
+    raw = m.group(1).strip()
+    if not raw or EXEC_EITHER_RE.search(raw):
+        return ("未確認", raw)
+    kinds = [_exec_part(x) for x in EXEC_SPLIT_RE.split(raw) if x.strip()]
+    if not kinds or None in kinds:
+        return ("未確認", raw)
+    if "AI" in kinds:
+        return ("AI", raw)
+    if "人" in kinds:
+        return ("人", raw)
+    if "プログラム" in kinds:
+        return ("プログラム", raw)
+    return ("外部サービス", raw)
+
+
+def fill_actors_from_executor_marks(data: dict[str, Any]) -> list[dict[str, str]]:
+    """主体が「未確認」の工程だけ、説明欄の「■実行者」から埋める。変えた工程の一覧を返す（印が無い工程は入れない）。"""
+    rows: list[dict[str, str]] = []
+    for node in data.get("nodes") or []:
+        hit = actor_from_executor_mark(str(node.get("process") or ""))
+        if not hit:
+            continue
+        actor, raw = hit
+        before = str(node.get("actor") or "未確認")
+        if before not in ("", "未確認"):
+            continue
+        if str(node.get("executor") or UNFILLED) in ("", UNFILLED):
+            node["executor"] = raw
+        rows.append({"id": str(node.get("id")), "number": str(node.get("number")), "before": before, "after": actor, "raw": raw})
+        if actor == "未確認":
+            continue
+        node["actor"] = actor
+        node["runtime_ai"] = (actor == "AI") if actor in ("AI", "プログラム") else None
+        note = f"主体の根拠: 説明欄の「■実行者: {raw}」を規則で読んだ（{EXEC_MARK_DATE}〜・AI 不使用。実物は未照合）"
+        if note not in str(node.get("evidence") or ""):
+            node["evidence"] = f"{node.get('evidence', '')}。{note}".lstrip("。")
+    filled = [r for r in rows if r["after"] != "未確認"]
+    if filled:
+        left = sum(1 for n in data.get("nodes") or [] if n.get("actor") in (None, "", "未確認"))
+        for u in data.get("unconfirmed") or []:
+            if u.get("id") == "FF1" and "■実行者" not in str(u.get("item") or ""):
+                u["item"] = (
+                    f"主体は説明欄の「■実行者」がある工程だけ規則で埋めた（{len(filled)} 工程）。"
+                    f"残り {left} 工程は未確認（印が無い・「AIまたは人」のように決まっていない）。"
+                    "FlowForge の種類は source_kind に残しただけ。実物（スクリプト・ログ）とはまだ照合していない"
+                )
+    return rows
+
+
+def apply_executor_marks_to_file(path: Path, *, by: str = "", dry_run: bool = False) -> list[dict[str, str]]:
+    """既にある flow.json に「■実行者」の規則を当てる（未確認の工程だけ）。変わった時だけ書き、review_log に1行足す。"""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows = fill_actors_from_executor_marks(data)
+    changed = [r for r in rows if r["after"] != r["before"]]
+    if changed and not dry_run:
+        log = data.setdefault("review_log", [])
+        change = f"■実行者から主体を自動で埋めた（{EXEC_MARK_DATE}）"
+        if not any(r.get("change") == change for r in log if isinstance(r, dict)):
+            log.append({"date": EXEC_MARK_DATE, "change": change, "by": by or "scripts/agent_flow_from_flowforge.py", "source_url": ""})
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return rows
 
 
 # ---------------------------------------------------------------- 根拠つきの主体（第2弾 2026-12-06）
@@ -448,7 +548,18 @@ def main() -> int:
     ap.add_argument("--share", help="shareId を直接指定")
     ap.add_argument("--out", type=Path, help="書き出し先（既定は registry の社員フォルダ/flow.json）")
     ap.add_argument("--stdout", action="store_true", help="書かずに標準出力へ")
+    ap.add_argument(
+        "--fill-executor-marks", nargs="*", type=Path, metavar="FLOW_JSON",
+        help="既にある flow.json の未確認の主体を、説明欄の「■実行者」から埋める（指定なしなら社員フォルダの flow.json 全部）",
+    )
     args = ap.parse_args()
+    if args.fill_executor_marks is not None:
+        paths = args.fill_executor_marks or sorted(HUB.rglob("flow.json"))
+        for path in paths:
+            rows = apply_executor_marks_to_file(path, dry_run=args.dry_run)
+            for r in rows:
+                print(f"{_rel(path)}\t{r['number']}\t{r['id']}\t{r['before']}→{r['after']}\t{r['raw']}")
+        return 0
     if args.all:
         rows = batch_drafts(share_dir=args.share_dir, fill=args.fill_from_docs, dry_run=args.dry_run)
         for r in rows:

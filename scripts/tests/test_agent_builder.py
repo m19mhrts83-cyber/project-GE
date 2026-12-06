@@ -400,5 +400,65 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(flow["counts"]["actor_unconfirmed"], len(flow["nodes"]))
 
 
+class ExecutorMarkTest(unittest.TestCase):
+    """説明欄の「■実行者」から主体を決める規則（2026-12-06 松野さん）。"""
+
+    def test_rules(self):
+        cases = {
+            "プログラム": "プログラム",
+            "AI": "AI",
+            "人（松野）": "人",
+            "Slack": "外部サービス",
+            "外部サービス": "外部サービス",
+            "プログラム＋補助AI": "AI",
+            "AI＋プログラム＋人": "AI",
+            "プログラム＋人": "人",
+            "プログラム＋Slack": "プログラム",
+            "プログラム＋外部サービス": "プログラム",
+            "AIまたは人": "未確認",
+            "AI／人": "未確認",
+            "プログラム＋謎の箱": "未確認",
+        }
+        for raw, want in cases.items():
+            self.assertEqual(conv.actor_from_executor_mark(f"説明。\n■実行者: {raw}\n■入力: x"), (want, raw), raw)
+        self.assertIsNone(conv.actor_from_executor_mark("印なし"))
+
+    def _sample(self):
+        import copy
+        ff = copy.deepcopy(FF_SAMPLE)
+        nodes = ff["payload"]["nodes"] if "payload" in ff else ff["flow"]["nodes"]
+        by = {n["id"]: n for n in nodes}
+        by["c1"]["data"]["description"] = "照合する\n■実行者: プログラム＋補助AI\n■入力: x"
+        by["c2"]["data"]["description"] = "通知\n■実行者: AIまたは人"
+        by["lonely"]["data"]["description"] = "■実行者: プログラム＋Slack"
+        return ff
+
+    def test_converter_fills_from_marks_and_keeps_raw(self):
+        data = conv.convert(self._sample(), agent_id="990", share_id="s", fetched_at="2026-12-06T00:00:00+09:00")
+        n = {x["title"]: x for x in data["nodes"]}
+        self.assertEqual((n["照合"]["actor"], n["照合"]["runtime_ai"], n["照合"]["executor"]), ("AI", True, "プログラム＋補助AI"))
+        self.assertEqual((n["通知"]["actor"], n["通知"]["executor"]), ("未確認", "Slack"))  # 道具名は残し、決まらない主体は未確認
+        self.assertEqual((n["つながっていない"]["actor"], n["つながっていない"]["runtime_ai"]), ("プログラム", False))
+        self.assertEqual(n["起動"]["actor"], "未確認")  # 印の無い開始・終了は推測しない
+        self.assertEqual(n["完了"]["actor"], "未確認")
+        self.assertEqual(abp.schema_errors(data, json.loads(abp.SCHEMA.read_text(encoding="utf-8"))), [])
+
+    def test_apply_to_file_only_unconfirmed_and_logs_once(self):
+        import tempfile
+        data = conv.convert(FF_SAMPLE, agent_id="990", share_id="s", fetched_at="2026-12-06T00:00:00+09:00")
+        data["nodes"][1]["process"] = "■実行者: プログラム"
+        data["nodes"][2]["process"] = "■実行者: AI"
+        data["nodes"][2]["actor"] = "人"  # 人が決めた主体は上書きしない
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "flow.json"
+            p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            conv.apply_executor_marks_to_file(p)
+            conv.apply_executor_marks_to_file(p)
+            out = json.loads(p.read_text(encoding="utf-8"))
+        self.assertEqual(out["nodes"][1]["actor"], "プログラム")
+        self.assertEqual(out["nodes"][2]["actor"], "人")
+        self.assertEqual(sum(1 for r in out["review_log"] if "■実行者" in r["change"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
