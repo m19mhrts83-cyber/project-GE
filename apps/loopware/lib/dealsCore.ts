@@ -172,6 +172,13 @@ export function listingUrl(sj: Record<string, unknown>): string {
   }
 }
 
+/** 利回りを % に揃える。Grok 調査の行は 0.1469＝14.69% のように割合で入っていることがある（1 未満は割合とみなす） */
+export function yieldPercent(v: number | null): number | null {
+  if (v === null || v <= 0) return v;
+  const pct = v < 1 ? v * 100 : v;
+  return Math.round(pct * 100) / 100;
+}
+
 export function dealCard(d: DealRow, reqs?: Partial<Record<RequestKind, RequestView>>): DealCard {
   const sj = d.summary_json && typeof d.summary_json === "object" ? d.summary_json : {};
   const g = sj.grok && typeof sj.grok === "object" ? (sj.grok as Record<string, unknown>) : {};
@@ -182,7 +189,7 @@ export function dealCard(d: DealRow, reqs?: Partial<Record<RequestKind, RequestV
     status: String(d.status || ""),
     area: area.slice(0, 80),
     priceMan: num(d.price_man ?? g.price_man),
-    yieldPct: num(d.yield_pct ?? g.yield_pct),
+    yieldPct: yieldPercent(num(d.yield_pct ?? g.yield_pct)),
     score: num(d.match_score),
     url: listingUrl(sj),
     seenAt: d.first_seen_at || d.created_at || null,

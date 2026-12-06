@@ -7,6 +7,7 @@ import {
   isMissingTable,
   listingUrl,
   parseActBody,
+  yieldPercent,
   type DealRequestRow,
   type DealRow,
 } from "../lib/dealsCore.ts";
@@ -97,4 +98,10 @@ test("表が無い（migration 未適用）を見分ける", () => {
   assert.equal(isMissingTable({ code: "42P01" }), true);
   assert.equal(isMissingTable({ code: "23505", message: "duplicate key" }), false);
   assert.equal(isMissingTable(null), false);
+});
+
+test("利回り: 割合（0.1469）は % に直す・% のままの値はそのまま", () => {
+  assert.equal(yieldPercent(0.1469), 14.69);
+  assert.equal(yieldPercent(14.2), 14.2);
+  assert.equal(yieldPercent(null), null);
 });
