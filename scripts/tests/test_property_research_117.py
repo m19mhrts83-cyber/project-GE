@@ -120,6 +120,11 @@ class HappyPath(Base):
 
 
 class Branches(Base):
+    def test_weekday_plan_confirmed_20261206(self):
+        # 松野さん確定（2026-12-06）: ホーク=月金・番頭=水・117=火木土日
+        owners = m.load_plan()["weekday_owner"]
+        self.assertEqual([owners[i] for i in range(7)], ["hawk", "orca", "banto", "orca", "hawk", "orca", "orca"])
+
     def test_missing_candidates_file_is_reported_not_silent(self):
         code, out, _ = self.prepare()
         self.assertEqual(code, 1)
