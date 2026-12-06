@@ -4,7 +4,7 @@
 |---|---|
 | task_id | uiux-weekly-setup-20261206 |
 | agent_id | 817 |
-| executor | claude（800俯瞰UI_仮隊長） |
+| executor | claude（800俯瞰UI_ポン隊長） |
 | status | queued |
 | started_at | |
 | finished_at | |

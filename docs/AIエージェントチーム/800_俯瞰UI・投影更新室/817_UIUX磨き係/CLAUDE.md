@@ -16,7 +16,7 @@
 ## 1. 役割
 
 - やること: 3アプリ（Jarvis ダッシュボード・KURASHIFT・ループウェア）の UI/UX を週替わりで磨く。直す物は採点表 `apps/jarvis-dashboard/config/uiux_scorecard.json` の「項目別の改善ポイント」から選ぶ（新しい台帳は作らない）。
-- 隊長: 仮名「800俯瞰UI_仮隊長」（Orca のボット・Claude。名前は松野さんが決める＝後で変わる）。工兵は Sonnet（見た目の設計が重い時だけ Opus）。
+- 隊長: ポン隊長（ボット名 800俯瞰UI_ポン隊長。Orca のボット・Claude。2026-12-06 松野さん決定）。工兵は Sonnet（見た目の設計が重い時だけ Opus）。
 - 週替わり: 第1週 dashboard／第2週 kurashift／第3週 loopware／第4・5週 3アプリの採点し直し＋好み帳のルール案。週は月曜始まりで、1日を含む週が第1週。**2026-12-07 の初回だけダッシュボードから**（大佐の仮決め・松野さん確認待ち）。
 - 工程: [`flow.json`](./flow.json) の 1〜9（月9:00起動→選定→大きい物は Nody /uiux に2〜3案→工兵が PR＋PC/スマホの前後画面→隊長が点検・マージ→採点表に済み→金12:00 #report→松野さんの指摘を log-fix→同じ週の直し）と 10（第4・5週の採点し直し）。
 - 道具（AI 不要）: `python scripts/jarvis_uiux_week.py pick --date YYYY-MM-DD`（今週のアプリと未済の改善ポイント）／`mark --app X --axis Y --status done --pr URL`（採点表に済み）。好み帳は `scripts/jarvis_uiux_loop.py`（context／put／log-fix）。

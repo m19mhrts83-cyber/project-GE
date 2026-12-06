@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-06T23:08:16+09:00",
+  "updated": "2026-12-06T23:10:44+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -9420,7 +9420,7 @@
       "tool_assigned": "claude_code",
       "tool_fit": "B",
       "tool_notes": "隊長ボット＋工兵。scripts/jarvis_uiux_week.py（AI不要）",
-      "note": "週替わりで3アプリのUI/UXを磨く。隊長は仮名（800俯瞰UI_仮隊長）。採点表の改善ポイントから選ぶ",
+      "note": "週替わりで3アプリのUI/UXを磨く。隊長はポン隊長（ボット名 800俯瞰UI_ポン隊長）。採点表の改善ポイントから選ぶ",
       "summary": "未記入",
       "flow_summary": "",
       "builder_tag": "",
@@ -9431,7 +9431,7 @@
       "flowforge_share_url": "",
       "flowforge_edit_url": "",
       "permissions": {
-        "can_do": "週替わりで3アプリのUI/UXを磨く。隊長は仮名（800俯瞰UI_仮隊長）。採点表の改善ポイントから選ぶ",
+        "can_do": "週替わりで3アプリのUI/UXを磨く。隊長はポン隊長（ボット名 800俯瞰UI_ポン隊長）。採点表の改善ポイントから選ぶ",
         "methods": [
           {
             "name": "チャット・検索",
@@ -13289,7 +13289,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "週替わりで3アプリのUI/UXを磨く。隊長は仮名（800俯瞰UI_仮隊長）。採点表の改善ポイントから選ぶ"
+        "role_split": "週替わりで3アプリのUI/UXを磨く。隊長はポン隊長（ボット名 800俯瞰UI_ポン隊長）。採点表の改善ポイントから選ぶ"
       },
       {
         "side": "grok_only",

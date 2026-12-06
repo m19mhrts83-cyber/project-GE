@@ -754,7 +754,7 @@ agents:
     path: 800_俯瞰UI・投影更新室/817_UIUX磨き係
     status: 設計中
     report: report
-    note: 週替わりで3アプリのUI/UXを磨く。隊長は仮名（800俯瞰UI_仮隊長）。採点表の改善ポイントから選ぶ
+    note: 週替わりで3アプリのUI/UXを磨く。隊長はポン隊長（ボット名 800俯瞰UI_ポン隊長）。採点表の改善ポイントから選ぶ
     trigger: 時間（月9:00起動・金12:00報告）
     tool_assigned: claude_code
     tool_fit: B
