@@ -9,6 +9,7 @@ import { ACTOR_CLASS, plainTitle } from "@/lib/agentFlow";
 import { pageStats, stripMarks } from "@/lib/agentFlowMap";
 import { DEMO_OWNER, demoAgent, demoAgents, demoFlow, demoRoutes, demoWhen } from "@/demo/demoData";
 import { ACTOR_WORD, IMPL_TONE, STATUS_PLAIN, STATUS_TONE } from "@/demo/status";
+import StageMap from "@/components/agent-team/builder/StageMap";
 import "../../agent-builder.css";
 
 /**
@@ -64,11 +65,12 @@ export default async function DemoAgentPage({ params }: { params: Promise<{ id: 
             </h1>
             <span className={`ap-status ap-status-${statusTone}`} title={`登録の状態: ${agent.status}`}>
               <span className="ap-status-dot" aria-hidden="true" />
-              {STATUS_PLAIN[agent.status] || agent.status}
-              <span className="ap-status-raw">{agent.status}</span>
+              {agent.status}
+              {STATUS_PLAIN[agent.status] ? <span className="ap-status-raw">{STATUS_PLAIN[agent.status]}</span> : null}
             </span>
           </div>
           <p className="ap-oneline">{oneLine || "（何をする社員かの1文は未記入）"}</p>
+          <StageMap status={agent.status} progress={stats?.progress} />
           {stats ? (
             <dl className="ap-kpis" aria-label="今の状態">
               <div className="ap-kpi ap-kpi-wide">
@@ -119,7 +121,7 @@ export default async function DemoAgentPage({ params }: { params: Promise<{ id: 
           )}
         </header>
 
-        {showReplay ? <StoryReplayCta stageWord={STATUS_PLAIN[agent.status] || agent.status} /> : null}
+        {showReplay ? <StoryReplayCta stageWord={agent.status} /> : null}
 
         <section className="card ap-brief" aria-label="この社員の動き">
           <dl className="ap-facts">

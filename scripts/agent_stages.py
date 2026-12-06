@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-STAGES_JSON = ROOT / "apps" / "jarvis-dashboard" / "config" / "agent_stages.json"
+# このリポは apps/jarvis-dashboard、配る入れ物（scripts/agent_builder_starter.py）は apps/agent-builder に置く
+_CANDIDATES = [ROOT / "apps" / app / "config" / "agent_stages.json" for app in ("jarvis-dashboard", "agent-builder")]
+STAGES_JSON = next((p for p in _CANDIDATES if p.is_file()), _CANDIDATES[0])
 
 _DATA: dict[str, Any] = json.loads(STAGES_JSON.read_text(encoding="utf-8"))
 
