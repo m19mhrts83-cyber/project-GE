@@ -3,6 +3,8 @@ import Link from "next/link";
 import "./globals.css";
 import "./theme-jarvis.css";
 import "./demo.css";
+import { BuilderWordsProvider } from "@/components/agent-team/builder/words";
+import { DEMO_WORDS } from "@/demo/demoData";
 
 /**
  * 社員ビルダーのデモ（AGENT_BUILDER_DEMO=1 の時だけビルドに入る。2026-12-06）。
@@ -28,7 +30,7 @@ export default function DemoLayout({ children }: { children: React.ReactNode }) 
           </Link>
           <span className="demo-note">中身は架空の見本チームです（実在の人・会社・物件・金額は入っていません）</span>
         </header>
-        {children}
+        <BuilderWordsProvider words={DEMO_WORDS}>{children}</BuilderWordsProvider>
       </body>
     </html>
   );

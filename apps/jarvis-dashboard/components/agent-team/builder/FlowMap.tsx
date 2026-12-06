@@ -6,6 +6,7 @@ import { buildFlowMap, isKeyStep, summarize, type MapJump, type MapStep } from "
 import CopyButton from "./CopyButton";
 import FlowDiagram from "./FlowDiagram";
 import Icon, { ACTOR_ICON_NAME } from "./Icons";
+import { useBuilderWords } from "./words";
 
 /** これより多い工程は、最初のまとまり以外を畳んで出す（スマホで長くなりすぎないように） */
 const FOLD_OVER = 16;
@@ -67,6 +68,7 @@ export default function FlowMap({
   /** 人の判断の主語（デモは「オーナー」） */
   ownerLabel?: string;
 }) {
+  const words = useBuilderWords();
   const lanes = useMemo(() => buildFlowMap(flow, nodeChannels || {}), [flow, nodeChannels]);
   const total = flow.nodes.length;
   const fold = total > FOLD_OVER;
@@ -191,7 +193,7 @@ export default function FlowMap({
                   </button>
                 ) : null}
               </div>
-              <p className="fm-act-hint">コピーした文を大佐に貼ると、この工程だけを話して直せます。</p>
+              <p className="fm-act-hint">コピーした文を{words.fixWho}に貼ると、この工程だけを話して直せます。</p>
             </div>
           ) : null}
         </div>

@@ -1,9 +1,12 @@
 import Link from "next/link";
 import AgentTeamIntro from "@/components/agent-team/builder/AgentTeamIntro";
 import OrgMotion from "@/components/agent-team/builder/OrgMotion";
+import RoomLedgerPanel from "@/components/agent-team/RoomLedgerPanel";
+import ChroniclePanel from "@/components/agent-team/ChroniclePanel";
+import { ledgerCountsByRoom } from "@/lib/agentRoomLedger";
 import type { AgentTeamAgent, AgentTeamDept } from "@/lib/agentTeam";
 import { stripMarks } from "@/lib/agentFlowMap";
-import { DEMO_ORG, DEMO_OWNER, DEMO_TEAM, demoAgents, demoFlow, demoFlowSummaries } from "@/demo/demoData";
+import { DEMO_LEDGER, DEMO_ORG, DEMO_OWNER, DEMO_TEAM, demoAgents, demoFlow, demoFlowSummaries } from "@/demo/demoData";
 import { STATUS_PLAIN, STATUS_TONE } from "@/demo/status";
 import "../agent-builder.css";
 
@@ -28,11 +31,13 @@ export default function DemoAgentTeamPage() {
             agents={agents as unknown as AgentTeamAgent[]}
             departments={DEMO_TEAM.departments as unknown as AgentTeamDept[]}
             flowSummaries={summaries}
+            ledgerCounts={DEMO_LEDGER ? ledgerCountsByRoom(DEMO_LEDGER) : undefined}
             ownerName={DEMO_OWNER}
             leadRole="室をまたぐ件の割り振り"
             footNote="見本チームの登記簿から作っています（実際の運用では、社員フォルダの一覧から自動で作り直します）。"
           />
         </section>
+        {DEMO_LEDGER ? <RoomLedgerPanel ledger={DEMO_LEDGER} /> : null}
         <section className="home-section">
           <div className="home-section-head">
             <h2 style={{ fontSize: "1.08rem", margin: 0 }}>社員の一覧</h2>
@@ -68,6 +73,7 @@ export default function DemoAgentTeamPage() {
             })}
           </ul>
         </section>
+        {DEMO_LEDGER ? <ChroniclePanel ledger={DEMO_LEDGER} /> : null}
       </div>
     </main>
   );

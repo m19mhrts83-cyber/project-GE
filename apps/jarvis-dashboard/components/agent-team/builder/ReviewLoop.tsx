@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import type { PromptSummary, PromptSummaries } from "@/lib/agentFlow";
 import CopyButton from "./CopyButton";
+import { useBuilderWords } from "./words";
 
 /** 「この依頼文で頼んでいること」。依頼文の全文と同じ表（Python）から作った短い要約。要約だけも写せる */
 export function PromptSummaryBox({ summary, copyLabel = "概要をコピー" }: { summary: PromptSummary; copyLabel?: string }) {
@@ -64,6 +65,7 @@ export default function ReviewLoop({
   fixRequest: string;
   summaries: PromptSummaries;
 }) {
+  const words = useBuilderWords();
   const [notes, setNotes] = useState("");
   const [result, setResult] = useState("");
   const idA = useId();
@@ -106,7 +108,7 @@ export default function ReviewLoop({
 
       <section className="rl-block" aria-labelledby={`${idB}-h`}>
         <h4 id={`${idB}-h`}>
-          <span className="rl-tag">手順 2</span>直す依頼文（大佐に貼る）
+          <span className="rl-tag">手順 2</span>直す依頼文（{words.fixWho}に貼る）
         </h4>
         <PromptSummaryBox summary={summaries.fix} />
         <label className="rl-label" htmlFor={idB}>

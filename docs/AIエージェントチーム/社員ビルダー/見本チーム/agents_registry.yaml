@@ -28,6 +28,14 @@ specialists:
     name: 調べもの係
     area: 公開情報の下調べ
 
+# 段階の変化の記録（見本）。本物は registry の Git の履歴から週ごとに作る。デモの台帳・年代記に「格上げ」などで出る
+history:
+  - {week_start: '2026-09-28', week_end: '2026-10-04', changes: [{id: '221', name: 月次まとめ係, kind: created, to: 設計中}]}
+  - {week_start: '2026-10-05', week_end: '2026-10-11', changes: [{id: '121', name: 問い合わせ仕分け係, kind: created, to: 設計中}]}
+  - {week_start: '2026-10-26', week_end: '2026-11-01', changes: [{id: '221', name: 月次まとめ係, kind: up, from: 運用確認, to: 運用, reason: 3か月続けて読み返しまで通った}]}
+  - {week_start: '2026-11-09', week_end: '2026-11-15', changes: [{id: '121', name: 問い合わせ仕分け係, kind: up, from: 運用確認, to: 運用, reason: 取り違えが無くなった}, {id: '322', name: 週次ふりかえり係, kind: stopped, from: 運用確認, to: 停止, reason: 役目を 121 のまとめに寄せた}]}
+  - {week_start: '2026-11-23', week_end: '2026-11-29', changes: [{id: '122', name: 返信下書き係, kind: up, from: 設計中, to: 運用確認}]}
+
 departments:
   '100':
     name: 問い合わせ受付室

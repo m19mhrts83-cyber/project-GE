@@ -31,9 +31,13 @@ NO_DECISIONS = REPO / "config" / "__demo_no_decisions__.json"  # 存在しない
 
 # 生成器の文に入っている、この家だけの呼び名を一般の言葉にする（デモで見せる文だけ）
 GENERIC_WORDS = (
-    ("外の AI（チャッピーなど）", "外の AI（ChatGPT など）"),
+    ("（チャッピーなど）", "（ChatGPT など）"),
+    ("チャッピー（ChatGPT／Codex）", "ChatGPT など別の AI"),
     ("Claude Code（大佐か隊長のチャット）", "Claude Code（まとめ役か隊長のチャット）"),
-    ("大佐へ相談する", "まとめ役へ相談する"),
+    ("Orca の工兵として動く時", "複数の AI に振り分けて動く時"),
+    # 残りの呼び名（依頼の宛先など）はまとめて一般の言葉に
+    ("チャッピー", "ChatGPT"),
+    ("大佐", "まとめ役"),
 )
 
 HEADER = (
@@ -163,7 +167,27 @@ def build(hub: Path) -> dict[str, str]:
         "changes": [],
     }
     files["org.json"] = json.dumps(org, ensure_ascii=False, indent=1) + "\n"
+    files["ledger.json"] = json.dumps(build_ledger(hub, reg, org, team), ensure_ascii=False, indent=1) + "\n"
     return files
+
+
+def build_ledger(hub: Path, reg: dict[str, Any], org: dict[str, Any], team: dict[str, Any]) -> dict[str, Any] | None:
+    """室の台帳・年代記（本物と同じ scripts/agent_team_room_ledger.py の build）。段階の変化は登記簿の history から。
+    その部品が無い所（配る入れ物）では null（画面は台帳と年代記を出さない）。"""
+    try:
+        import agent_team_room_ledger as led  # noqa: PLC0415
+    except ImportError:
+        return None
+    flows = led.scan_flows(hub)
+    changes = {"weeks": reg.get("history") or []}
+    member_room = {a["id"]: a["department_id"] for a in team["agents"]}
+    data = led.build(flows, changes, org, team, member_room, {}, set(), pr_lookup=lambda _p, _c: "", repo="")
+    data["generated_by"] = "scripts/agent_builder_demo.py（scripts/agent_team_room_ledger.py の build）"
+    lead = (org.get("lead") or {}).get("name") or ""
+    for room in data["rooms"]:
+        # 隊長のいない室を見る人の言い方（この家の「大佐」を見本のまとめ役に）
+        room["watcher"] = room["watcher"].replace(f"大佐 {lead}", lead).replace("大佐", "まとめ役")
+    return data
 
 
 def main() -> int:
