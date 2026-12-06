@@ -167,3 +167,81 @@ def log_attempt(
         result="ok" if res.get("ok") else "failed", reason=res.get("reason") or res.get("otp") or "",
         attempt_no=n, otp_channel=res.get("channel") or "", launchd=launchd,
     )
+
+
+def fill_form(inp, btn, code: str, page) -> bool:
+    """解決済みの入力欄へ入れ、解決済みのボタンを押す。コードはログに出さない。"""
+    try:
+        inp.fill(code)
+        btn.click()
+    except Exception:
+        return False
+    page.wait_for_timeout(2500)
+    return True
+
+
+def human_otp_step(page, acc: dict[str, Any] | None, human, *, detect_blocker, site: str, run_id: str = "") -> dict[str, Any]:
+    """自動で取れなかったログインのコードを、松野さんが入力ページに入れた値で入れる（1 回だけ）。
+
+    入力欄・ボタンが設定どおりに見つからない時は、人にも頼まない（頼んでも入れられない）。
+    """
+    inp, btn, why = resolve_otp_form(page, acc)
+    if why != "ok":
+        audit.record("otp_form", run_id=run_id, site=site, step="N12", actor="program", result="stopped", reason=why)
+        return {"otp": "needs_user", "detail": f"form_{why}"}
+    code = human.ask(kind="otp", hint=f"{(acc or {}).get('otp_digits') or 6}桁")
+    if not code:
+        return {"otp": "human_timeout"}
+    ok = fill_form(inp, btn, code, page)
+    del code
+    if not ok:
+        return {"otp": "fill_failed"}
+    blocker = detect_blocker(page)
+    if blocker == "captcha":
+        return {"otp": "captcha_after_fill"}
+    if blocker == "otp_required":
+        return {"otp": "still_required"}
+    return {"otp": "submitted", "by": "human"}
+
+
+def build_human(request_id: str):
+    """［今やる］の依頼の中でだけ、入力ページ経由の人の入力口を作る。"""
+    if not request_id:
+        return None
+    try:
+        from jarvis_relogin_human import HumanChannel
+        from jarvis_relogin_requests import SupabaseStore
+
+        return HumanChannel(SupabaseStore(), request_id)
+    except Exception as e:  # 入力口が作れない時は人に頼まず、いつもどおり止まる
+        print(f"# human channel unavailable: {type(e).__name__}", file=sys.stderr)
+        return None
+
+
+def open_help_requests(results: list[dict], cfg: dict[str, Any], *, run_id: str, store=None) -> list[dict]:
+    """人が要る結果だけ、依頼の行を作る（N10）。手続きは始めない・知らせは待ち受けが出す。
+
+    - コードを自動で取れなかった（アプリのコード・取得失敗）→ otp（入力ページで入れてもらう）
+    - 入力欄の設定が無い・画面が分からない → unknown_screen（確認だけ。ここでは押さない）
+    - 画像文字は P3 で扱う（ここでは依頼を作らない）
+    """
+    try:
+        from jarvis_relogin_requests import SupabaseStore, create_request
+
+        store = store or SupabaseStore()
+    except Exception:
+        return []
+    made: list[dict] = []
+    for r in results:
+        if r.get("reason") != "otp_required":
+            continue
+        acc = account_by_match(cfg, str(r.get("name") or ""))
+        site = site_id_for(acc, str(r.get("name") or ""))
+        # 入力欄の設定が無い・見つからない（detail=form_*）は「分からない画面」。それ以外は入力ページで入れてもらう
+        kind = "unknown_screen" if str(r.get("detail") or "").startswith("form_") else "otp"
+        try:
+            row, _new = create_request(store, site=site, kind=kind, label=str((acc or {}).get("label") or r.get("name") or ""), run_id=run_id)
+            made.append(row)
+        except Exception:
+            continue
+    return made
