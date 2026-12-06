@@ -11,6 +11,14 @@ Zaim 連携設定ページで、指定口座の「連携データを更新」を
 YAML の automation: off / cooldown は --from-stale 時に尊重。
 OTP 値は標準出力・ログに出さない（--try-otp 時も同様）。
 画像認証は対象外。CSV export と共有ロック（zaim_playwright.lock）。
+
+2026-12-06 アイテム321 P0:
+  - コードは jarvis_login_otp（ログイン専用）で取る。「更新」を押した後に届いた物だけ・差出人一致必須・
+    振込/送金の語は除外。送金アシストの fetch_otp は使わない。
+  - OTP 入力欄/ボタンは YAML の otp_input_selector / otp_submit_selector / otp_submit_text だけ
+    （既定は autocomplete=one-time-code の欄 1 つのみ）。見つからない・複数ある時はコードを取らずに人へ。
+  - --try-otp は最初に chat.db（フルディスクアクセス）を確かめ、読めない SMS 口座は始めない。
+  - 試行は再ログイン台帳（1 サイト 1 日 2 回・夜間なし）と監査ログ（値なし）に残す。
 """
 from __future__ import annotations
 
@@ -40,6 +48,16 @@ sys.path.insert(0, str(ZAIM_DIR))
 sys.path.insert(0, str(REPO / "scripts"))
 import zaim_budget_apply as zaim  # noqa: E402
 from jarvis_zaim_online_accounts import is_automation_off  # noqa: E402
+import jarvis_login_otp as login_otp  # noqa: E402
+import jarvis_relogin_audit as audit  # noqa: E402
+from jarvis_relogin_gate import (  # noqa: E402
+    account_by_match,
+    gate_names,
+    log_attempt,
+    normalize_otp_channel,
+    resolve_otp_form,
+    site_id_for,
+)
 
 JST = ZoneInfo("Asia/Tokyo")
 ONLINE = "https://zaim.net/online_accounts"
@@ -59,17 +77,6 @@ OTP_MARKERS = (
     "追加認証",
     "本人確認",
 )
-CHANNEL_ALIASES = {
-    "sms": "sms_messages",
-    "sms_messages": "sms_messages",
-    "gmail": "gmail_api",
-    "gmail_api": "gmail_api",
-    "none": "none",
-    "off": "none",
-    "": "none",
-}
-
-
 def now_iso() -> str:
     return datetime.now(JST).strftime("%Y-%m-%dT%H:%M:%S%z")
 
@@ -97,21 +104,6 @@ def load_json(path: Path) -> dict[str, Any]:
 def save_json(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-
-def normalize_otp_channel(raw: str | None) -> str:
-    key = str(raw or "").strip().lower()
-    return CHANNEL_ALIASES.get(key, key)
-
-
-def account_by_match(cfg: dict[str, Any], name: str) -> dict[str, Any] | None:
-    for acc in cfg.get("accounts") or []:
-        if not isinstance(acc, dict):
-            continue
-        m = str(acc.get("match") or "")
-        if m and (m in name or name in m):
-            return acc
-    return None
 
 
 def in_cooldown(auto: dict[str, Any], name: str, hours: int) -> bool:
@@ -195,76 +187,55 @@ def release_playwright_lock() -> None:
         pass
 
 
-def fill_otp_on_page(page, code: str) -> bool:
-    """OTP 入力欄を探して埋める。コードはログに出さない。"""
-    filled = False
-    for sel in (
-        "input[autocomplete='one-time-code']",
-        "input[name*='otp' i]",
-        "input[name*='code' i]",
-        "input[type='tel']",
-        "input[type='password']",
-        "input[type='text']",
-    ):
-        loc = page.locator(sel)
-        if loc.count() == 0:
-            continue
-        try:
-            el = loc.first
-            if el.is_visible():
-                el.fill(code)
-                filled = True
-                break
-        except Exception:
-            continue
-    if not filled:
+def fill_otp_on_page(inp, btn, code: str, page) -> bool:
+    """解決済みの入力欄へ入れ、解決済みのボタンを押す。コードはログに出さない。"""
+    try:
+        inp.fill(code)
+        btn.click()
+    except Exception:
         return False
-    clicked = False
-    for pattern in (r"送信", r"認証", r"次へ", r"確認", r"OK", r"完了"):
-        btn = page.get_by_role("button", name=re.compile(pattern))
-        if btn.count():
-            try:
-                if btn.first.is_visible():
-                    btn.first.click()
-                    clicked = True
-                    break
-            except Exception:
-                continue
-    if not clicked:
-        # リンク型ボタン
-        for label in ("送信", "認証する", "次へ", "確認"):
-            cand = page.get_by_text(label, exact=False)
-            for i in range(min(cand.count(), 5)):
-                el = cand.nth(i)
-                try:
-                    if el.is_visible():
-                        el.click()
-                        clicked = True
-                        break
-                except Exception:
-                    continue
-            if clicked:
-                break
     page.wait_for_timeout(2500)
     return True
 
 
-def try_fill_otp(page, name: str, cfg: dict[str, Any]) -> dict[str, Any]:
-    """YAML otp_channel で OTP 取得→画面入力。値は返さない。"""
+def try_fill_otp(
+    page, name: str, cfg: dict[str, Any], *, since_epoch: float, run_id: str = ""
+) -> dict[str, Any]:
+    """YAML otp_channel で OTP 取得→画面入力。値は返さない。
+
+    since_epoch は「連携データを更新」を押した時刻。それより前に届いた物は使わない。
+    """
     acc = account_by_match(cfg, name) or {}
     channel = normalize_otp_channel(acc.get("otp_channel"))
+    site = site_id_for(acc, name)
     if channel in ("none", "off"):
         return {"otp": "skipped_no_channel"}
     if channel not in ("sms_messages", "gmail_api"):
         return {"otp": "unsupported_channel", "channel": channel}
     hint = str(acc.get("otp_sender_hint") or "")
+    digits = acc.get("otp_digits") or (6,)
+    # 入力欄とボタンが設定どおりに見つかってから、はじめてコードを取りにいく
+    inp, btn, why = resolve_otp_form(page, acc)
+    if why != "ok":
+        audit.record(
+            "otp_form", run_id=run_id, site=site, step="N06", actor="program",
+            result="stopped", reason=why, otp_obtained=False, otp_channel=channel,
+        )
+        return {"otp": "needs_user", "channel": channel, "reason": f"form_{why}"}
+    obtained = False
     try:
-        from jarvis_transfer_otp import NeedsUserOtp, OtpFetchError, fetch_otp
-
-        code = fetch_otp(otp_channel=channel, sender_hint=hint, timeout_sec=60)
+        code = login_otp.fetch_login_otp(
+            otp_channel=channel,
+            sender_hint=hint,
+            since_epoch=since_epoch,
+            digits=digits,
+            timeout_sec=60,
+        )
         if not code:
             return {"otp": "empty", "channel": channel}
-        ok = fill_otp_on_page(page, code)
+        obtained = True
+        audit.register_secret(code)
+        ok = fill_otp_on_page(inp, btn, code, page)
         # メモリ上の code をここで捨てる
         del code
         if not ok:
@@ -275,15 +246,22 @@ def try_fill_otp(page, name: str, cfg: dict[str, Any]) -> dict[str, Any]:
         if blocker == "otp_required":
             return {"otp": "still_required", "channel": channel}
         return {"otp": "submitted", "channel": channel}
-    except NeedsUserOtp:
+    except login_otp.NeedsUserOtp:
         return {"otp": "needs_user", "channel": channel}
-    except OtpFetchError as e:
+    except login_otp.OtpFetchError as e:
         return {"otp": "fetch_failed", "channel": channel, "reason": str(e)}
     except Exception as e:
         return {"otp": "error", "channel": channel, "reason": type(e).__name__}
+    finally:
+        audit.record(
+            "otp_fetch", run_id=run_id, site=site, step="N06", actor="program",
+            otp_obtained=obtained, otp_channel=channel,
+        )
 
 
-def update_one(page, name: str, *, try_otp: bool, cfg: dict[str, Any]) -> dict:
+def update_one(
+    page, name: str, *, try_otp: bool, cfg: dict[str, Any], run_id: str = ""
+) -> dict:
     name_el = page.locator('[class*="accountName"]', has_text=name).first
     if name_el.count() == 0:
         return {"name": name, "ok": False, "reason": "not found"}
@@ -297,11 +275,14 @@ def update_one(page, name: str, *, try_otp: bool, cfg: dict[str, Any]) -> dict:
     pulldown.click()
     page.wait_for_timeout(600)
     clicked = None
+    # この時刻より後に届いたコードだけを使う（押す前の古いコードを拾わない）
+    clicked_at = time.time()
     for label in ("連携データを更新", "データを更新する", "データを更新"):
         cand = page.get_by_text(label, exact=False)
         for i in range(cand.count()):
             el = cand.nth(i)
             if el.is_visible():
+                clicked_at = time.time()
                 el.click()
                 clicked = label
                 break
@@ -315,7 +296,9 @@ def update_one(page, name: str, *, try_otp: bool, cfg: dict[str, Any]) -> dict:
     if blocker == "otp_required":
         if try_otp:
             print(f"# otp attempt for {name} (code not logged)", file=sys.stderr)
-            otp_info = try_fill_otp(page, name, cfg)
+            otp_info = try_fill_otp(
+                page, name, cfg, since_epoch=clicked_at, run_id=run_id
+            )
             if otp_info.get("otp") == "submitted":
                 dismiss(page)
                 return {
@@ -416,6 +399,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"先に login: {zaim.STORAGE_STATE}", file=sys.stderr)
         return 1
 
+    run_id = audit.new_run_id("zaimsync")
+    launchd = login_otp.launched_by_launchd()
+    # 事前点検・台帳の確認。通らないサイトは始めない（試行回数も使わない）
+    names, skipped = gate_names(
+        names,
+        cfg,
+        run_id=run_id,
+        launchd=launchd,
+        try_otp=args.try_otp,
+        enforce_ledger=args.from_stale and not args.ignore_automation,
+    )
+    if not names:
+        print(json.dumps(skipped, ensure_ascii=False, indent=2))
+        return 0 if all(r.get("ok") for r in skipped) else 1
+
+    results: list[dict] = []
     if not acquire_playwright_lock(wait_sec=args.lock_wait):
         print(
             json.dumps(
@@ -431,7 +430,6 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 4
 
-    results: list[dict] = []
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=not headed)
@@ -446,9 +444,9 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             for name in names:
                 print(f"# update {name}", file=sys.stderr)
-                results.append(
-                    update_one(page, name, try_otp=args.try_otp, cfg=cfg)
-                )
+                res = update_one(page, name, try_otp=args.try_otp, cfg=cfg, run_id=run_id)
+                results.append(res)
+                log_attempt(name, cfg, res, run_id=run_id, launchd=launchd)
                 if "online_accounts" not in page.url:
                     page.goto(ONLINE, wait_until="domcontentloaded")
                     page.wait_for_timeout(2000)
@@ -458,11 +456,11 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         release_playwright_lock()
 
-    record_attempts(results)
-    print(json.dumps(results, ensure_ascii=False, indent=2))
+    record_attempts(results)  # クールダウン用。始めなかった口座（skipped）は数えない
+    print(json.dumps(results + skipped, ensure_ascii=False, indent=2))
     if any(r.get("reason") in ("otp_required", "captcha") for r in results):
         return 3
-    return 0 if all(r.get("ok") for r in results) else 1
+    return 0 if all(r.get("ok") for r in results + skipped) else 1
 
 
 if __name__ == "__main__":
