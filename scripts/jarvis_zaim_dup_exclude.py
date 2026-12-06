@@ -11,7 +11,7 @@ Zaim 重複（二重取込）を『集計に含めない』へ直す — 安全�
   python scripts/jarvis_zaim_dup_exclude.py --no-web           # CSV だけで候補を出す（Zaim を開かない）
   python scripts/jarvis_zaim_dup_exclude.py --apply --yes      # 実際に保存（1回の上限5件）
   python scripts/jarvis_zaim_dup_exclude.py --apply --yes --types A   # weekly 自動の呼び方（型Aのみ。型Bは候補数を出すだけ）
-  自動実行: 2026-12-06 松野さん決定で週2回自動（型Aのみ・1回5件まで）。launchd/zaim_csv_weekly_runner.sh が CSV 取込み成功後に呼ぶ。
+  自動実行: 2026-12-06 松野さん決定で毎日自動（CSV 取込みごと・型Aのみ・1回5件まで）。launchd/zaim_csv_weekly_runner.sh が CSV 取込み成功後に呼ぶ。
   python scripts/jarvis_zaim_dup_exclude.py --revert 12345678  # Zaim の明細IDで戻す（既定は dry-run。--apply --yes で実行）
   python scripts/jarvis_zaim_dup_exclude.py --revert-run dup-20261124-153000 --apply --yes
 

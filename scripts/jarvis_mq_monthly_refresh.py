@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MQ会計評価 — 月次自動更新（流動年度の全明細再取込→再集計）
 
-Zaim CSV 週次成功後に相乗り。毎月5日以降の当月初回のみ実行。
+Zaim CSV runner の金曜実行に相乗り（2026-12-06〜）。毎月5日以降の当月初回のみ実行。
 
   ~/selenium_env/venv/bin/python scripts/jarvis_mq_monthly_refresh.py
   ~/selenium_env/venv/bin/python scripts/jarvis_mq_monthly_refresh.py --dry-run

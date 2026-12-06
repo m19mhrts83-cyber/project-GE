@@ -525,7 +525,7 @@ agents:
     tool_assigned: gencode
     tool_fit: B
     tool_notes: 鮮度＋費目学習。Mac Playwright／GHAはcheckのみ
-    schedule: 火金09鮮度／火金12CSV
+    schedule: 火金09鮮度／毎日12CSV
     note: 指示書充填済（2026-10-14）。役割=連携鮮度・二重取込・費目学習。出口=/zaim。FlowForge作り込み待ち。status上げは了承後。Slack短報は次波（異常時#ops）。
   '614':
     name: ポイント・還元ウォッチ係

@@ -6321,7 +6321,7 @@
       "status_icon": "🟠",
       "report": "ops",
       "trigger": "時間",
-      "schedule": "火金09鮮度／火金12CSV",
+      "schedule": "火金09鮮度／毎日12CSV",
       "tool_assigned": "gencode",
       "tool_fit": "B",
       "tool_notes": "鮮度＋費目学習。Mac Playwright／GHAはcheckのみ",
@@ -6397,7 +6397,7 @@
           {
             "id": "schedule",
             "on": true,
-            "detail": "火・金 **09:00** JST — bank check ＋（設定時）stale 更新 ＋ Watch（`--skip-finance`） / 火・金 **12:00** JST — CSV 取込 → learn → Watch → snapshot / GHA `zaim-finance-sync` — check と Watch（**更新ボタンは押さない**）",
+            "detail": "火・金 **09:00** JST — bank check ＋（設定時）stale 更新 ＋ Watch（`--skip-finance`） / 毎日 **12:00** JST（2026-12-06 松野さん決定） — CSV 取込 → learn → Watch → snapshot / GHA `zaim-finance-sync` — check と Watch（**更新ボタンは押さない**）",
             "raw": "**時間（本線・朝）**: 火・金 **09:00** JST — bank check ＋（設定時）stale 更新 ＋ Watch（`--skip-finance`）"
           },
           {
@@ -6419,9 +6419,9 @@
         ],
         "trigger_kinds_label": "人依頼 · 時間",
         "triggers_filled": true,
-        "when": "火金09鮮度／火金12CSV",
+        "when": "火金09鮮度／毎日12CSV",
         "registry_trigger": "時間",
-        "registry_schedule": "火金09鮮度／火金12CSV",
+        "registry_schedule": "火金09鮮度／毎日12CSV",
         "primary_report": "ops",
         "report_channels": [
           "ops",

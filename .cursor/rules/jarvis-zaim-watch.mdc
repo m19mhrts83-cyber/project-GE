@@ -9,7 +9,7 @@ alwaysApply: true
 
 ## トリガー
 
-- 火・金 CSV runner の後（自動・12:00）
+- 毎日 CSV runner の後（自動・12:00）
 - 火・金 銀行連携／Watch runner の後（自動・09:00・`--skip-finance`）
 - ユーザーが Zaim／財務／二重取込／集計設定／費目に言及したとき → 同 runner を実行してよい
 - 状況ウォッチ評価時（検知のみ。自動 apply は runner）
@@ -38,7 +38,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 - Suica 画像認証・ANA／NRK は対象外または手動
 - ナビ本線はお金グループ。状況ウォッチからも `/zaim` へ誘導
 - GHA 毎日: CSV＋Watch＋`bank_sync_check`（更新ボタンは押さない）
-- launchd: 火・金 09:00（銀行 check＋Watch＋**stale のみ**更新＋Todoist 通知）／火・金 12:00（CSV+Watch）
+- launchd: 火・金 09:00（銀行 check＋Watch＋**stale のみ**更新＋Todoist 通知）／毎日 12:00（CSV+Watch）
 - 朝オープン: refresh_queue poll ＋ 軽量 `bank_sync_check`
 - 再接続: `scripts/jarvis_zaim_reconnect.py --from-stale [--notify] [--try-otp]`（OTP は画面入力まで。値はチャット禁止）
 - 通知: `scripts/jarvis_zaim_bank_notify.py`（要Jarvis連携・dedupe）

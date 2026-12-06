@@ -284,7 +284,7 @@ export default async function ZaimWatchPage() {
       <p className="sub">
         財務の年間収支と、集計・二重取込・費目の学習結果（常駐）。確信度の高い直しは Jarvis
         が適用し、ここは確認用です。学習は取込のたび自動。違うときだけ「おかしい」。
-        CSV はクラウド毎日＋ Mac 火金（OneDrive 正本）。開いただけでは銀行は更新されません。
+        CSV はクラウド毎日＋ Mac 毎日（OneDrive 正本）。開いただけでは銀行は更新されません。
         分類不明や提案中の費目は、下の選択表から大分類・内訳を選んで「反映」できます（Mac 側で Zaim に適用し、学習に記録します）。
         詳細な月次は{" "}
         <Link href="/metrics" style={{ color: "var(--accent)", fontWeight: 600 }}>
