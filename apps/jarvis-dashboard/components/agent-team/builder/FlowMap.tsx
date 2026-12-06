@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { ACTOR_CLASS, CHANNEL_WORD, type AgentFlow } from "@/lib/agentFlow";
 import { buildFlowMap, isKeyStep, summarize, type MapJump, type MapStep } from "@/lib/agentFlowMap";
-import { implRow } from "@/lib/agentStages";
+import { IMPLS, implRow } from "@/lib/agentStages";
 import CopyButton from "./CopyButton";
 import FlowDiagram from "./FlowDiagram";
 import Icon, { ACTOR_ICON_NAME } from "./Icons";
@@ -286,9 +286,9 @@ export default function FlowMap({
             </li>
             <li className="fm-lg-impl">
               <span className="fm-lg-impl-h">工程の右の札（実装の状態）:</span>
-              {Object.keys(IMPL_WORD).map((k) => (
-                <span key={k} className={`fm-impl fm-impl-${IMPL_CLASS[k]}`}>
-                  {IMPL_WORD[k]}
+              {IMPLS.map((x) => (
+                <span key={x.key} className={`fm-impl fm-impl-${x.tone}`} title={x.meaning}>
+                  {x.key}
                 </span>
               ))}
             </li>
