@@ -6,6 +6,8 @@
   2. 枠ごとの「その週（月）の最大値」の履歴
   3. プランを上げ下げする判断の目安（このペースで枠の何割まで行くか）
 を sync_meta の `ai_usage_now` に写す。画面は Jarvis Dashboard の /ai-usage。
+あわせて、ホーク（Grok Bot アプリ）が保存している週枠の読み（percentUsed・nextResetMs）を
+metrics（metric=ai_usage_now_pct・entity=grok_bot・1日1行を最新で上書き）に写す。画面は /agent-handoffs。
 
   python3 scripts/jarvis_ai_usage_snapshot.py            # 表示だけ
   python3 scripts/jarvis_ai_usage_snapshot.py --push     # 履歴を更新して Supabase へ写す
@@ -22,6 +24,7 @@ Claude と Codex の値は、公式 CLI の残量を読む口から直接読む�
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import sys
@@ -29,6 +32,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ai_usage_cli as cli  # noqa: E402
@@ -38,6 +42,9 @@ CLAUDE_PATH = STATE_DIR / "claude.json"
 HISTORY_PATH = STATE_DIR / "history.json"
 LAST_PUSH_PATH = STATE_DIR / "last_push.json"
 SYNC_KEY = "ai_usage_now"
+# ホーク（Grok Bot アプリ）が自分で保存している週枠の読み（percentUsed・nextResetMs）。アカウント名は出さない
+GROK_DIR = Path.home() / "Library" / "Application Support" / "Grok Bot" / "sand-client-persistence"
+GROK_STALE_MIN = 48 * 60  # アプリを2日開いていない値は写さない
 
 HISTORY_KEEP = 16
 WEEK_SEC = 7 * 86400
@@ -93,6 +100,66 @@ def read_claude_all(now: float, path: Path | None = None, live: Any = None) -> d
     if extra:
         out["extra"] = extra
     return out
+
+
+def _b32_name(fname: str) -> str:
+    n = fname.rsplit(".", 1)[0].upper()
+    try:
+        return base64.b32decode(n + "=" * (-len(n) % 8)).decode("utf-8", "replace")
+    except Exception:
+        return ""
+
+
+def read_grok_usage(now: float, base: Path = GROK_DIR) -> dict[str, Any] | None:
+    """Grok Bot アプリの weekly-usage キャッシュを読む。無い・古い・形が違う時は None。"""
+    if not base.is_dir():
+        return None
+    best: dict[str, Any] | None = None
+    for f in base.glob("*.blob"):
+        if not _b32_name(f.name).endswith(".weekly-usage.cache"):
+            continue
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            reading = d["value"]["reading"]
+            u = reading["usage"]
+            pct = float(u["percentUsed"])
+            read_at = float(reading.get("readAtMs") or f.stat().st_mtime * 1000) / 1000
+        except Exception:
+            continue
+        if best is None or read_at > best["read_at_ts"]:
+            reset = u.get("nextResetMs")
+            best = {"used_percent": pct, "read_at_ts": read_at,
+                    "resets_at_ts": float(reset) / 1000 if reset else None,
+                    "plan": u.get("grokPlanLabel")}
+    if best is None or (now - best["read_at_ts"]) / 60 > GROK_STALE_MIN:
+        return None
+    return best
+
+
+def grok_metric_row(g: dict[str, Any], now: float) -> dict[str, Any]:
+    """metrics（metric, entity, recorded_at で一意）の1行。同じ日は最新の読みで上書き。"""
+    day = datetime.fromtimestamp(now, timezone.utc).astimezone(ZoneInfo("Asia/Tokyo")).date().isoformat()
+    return {"metric": "ai_usage_now_pct", "entity": "grok_bot", "value": float(g["used_percent"]), "unit": "pct",
+            "recorded_at": day,
+            "payload": {"source": "grok_app_cache", "observed_at": iso(g["read_at_ts"]),
+                        "resets_at": iso(g.get("resets_at_ts")), "plan": g.get("plan")}}
+
+
+def push_grok_metric(g: dict[str, Any] | None, now: float) -> bool:
+    if not g:
+        return False
+    url = (os.environ.get("JARVIS_SUPABASE_URL") or "").strip()
+    key = (os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+    if not url or not key:
+        return False
+    try:
+        from supabase import create_client
+        create_client(url, key).table("metrics").upsert(
+            grok_metric_row(g, now), on_conflict="metric,entity,recorded_at").execute()
+        return True
+    except Exception as e:
+        print(f"# grok metric skip: {type(e).__name__}: {e}"[:200], file=sys.stderr)
+        return False
 
 
 def normalize(raw: dict[str, Any], now: float) -> list[dict[str, Any]]:
@@ -360,6 +427,8 @@ def main() -> int:
     if args.push:
         save_json(HISTORY_PATH, hist)
         ok = push(rep)
+        # ホークの残量は metrics へ（失敗しても本線の写しは止めない）
+        push_grok_metric(read_grok_usage(now), now)
         if ok:
             save_json(LAST_PUSH_PATH, {"pushed_at": int(now)})
     print(json.dumps(rep, ensure_ascii=False, indent=1) if args.json else render(rep))
