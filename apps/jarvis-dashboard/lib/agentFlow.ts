@@ -59,7 +59,8 @@ export type FlowEdge = {
   stop_condition?: string;
 };
 
-export type ReviewLogRow = { date: string; change: string; by: string; source_url: string };
+/** review_log の1行: date・change（何を）・decided_by（誰の決定で）・why（なぜ）。by・source_url・pr は任意（2026-12-06 室の台帳） */
+export type ReviewLogRow = { date: string; change: string; decided_by?: string; why?: string; by: string; source_url: string; pr?: string };
 
 export type AgentFlow = {
   schema_version: number;

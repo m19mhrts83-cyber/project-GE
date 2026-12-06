@@ -1,0 +1,47 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { ledgerCountsByRoom, memberLedgerRows, roomOfMember, ledgerDate, prUrl } from "../lib/agentRoomLedger.ts";
+
+const read = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), "utf8"));
+const ledger = read("agentRoomLedger");
+const org = read("agentOrg");
+
+test("室の台帳: 組織図の室が全部あり、数が行と合う", () => {
+  assert.deepEqual(ledger.rooms.map((r) => r.id), org.rooms.map((r) => r.id));
+  for (const r of ledger.rooms) {
+    assert.equal(r.counts.rows, r.rows.length, r.id);
+    assert.equal(r.counts.missing, r.missing.length, r.id);
+  }
+  assert.equal(ledger.counts.rows, ledger.rooms.reduce((s, r) => s + r.rows.length, 0));
+});
+
+test("室の台帳: 117 の 12/6 の設計 v3 反映が 100 室の最初の行（PR #867）", () => {
+  const r100 = ledger.rooms.find((r) => r.id === "100");
+  const first = r100.rows[0];
+  assert.equal(first.member, "117");
+  assert.equal(first.kind, "review");
+  assert.equal(first.date, "2026-12-06");
+  assert.match(first.change, /チャッピーとの設計/);
+  assert.equal(first.pr, "867");
+  assert.equal(prUrl(ledger.repo_url, first.pr).endsWith("/pull/867"), true);
+});
+
+test("室の台帳: 止めている室（400）は点検の対象外、隊長がいない室は大佐が見る", () => {
+  const r400 = ledger.rooms.find((r) => r.id === "400");
+  assert.equal(r400.stopped, true);
+  assert.equal(r400.counts.missing, 0);
+  assert.match(r400.watcher, /対象外/);
+  for (const id of ["200", "700", "800"]) assert.match(ledger.rooms.find((r) => r.id === id).watcher, /大佐/);
+});
+
+test("室の台帳: 社員ページから室へ・数の札・週の日付", () => {
+  assert.equal(roomOfMember("117"), "100");
+  assert.equal(roomOfMember("x"), "");
+  assert.ok(memberLedgerRows(ledger, "117").every((r) => r.member === "117"));
+  const c = ledgerCountsByRoom(ledger);
+  assert.equal(c["100"].rows, ledger.rooms.find((r) => r.id === "100").counts.rows);
+  assert.deepEqual(ledgerCountsByRoom(null), {});
+  assert.equal(ledgerDate({ kind: "stage", date: "2026-12-06" }), "〜2026-12-06（週）");
+  assert.equal(prUrl("", "1"), "");
+});

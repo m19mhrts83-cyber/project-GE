@@ -61,6 +61,7 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_agent_run_lock.p
    `00_⚪候補.md` / `00_🔵設計中.md` / `00_🟡運用確認.md` / `00_🟢運用.md` / `00_⛔停止.md`  
    （**ファイル名が印。中を開かなくてよい**）。フォルダの 00_ シグナル（`00_⚪候補.md` 等）は週次（土曜 07:30・GHA agent-team-sync）で registry から自動更新。手で付け替えない（registry を直す）（2026-12-06）
 5. 部門直下: **`00_状態ボード.md`** を同期（配下一覧）
+   部門直下の **`00_台帳.md`**（室ごとの設計の変更の履歴）は週次で各社員の `flow.json` の `review_log` から自動生成（`scripts/agent_team_room_ledger.py`）。手で書かない。設計を変えたら `review_log` に1行（何を・誰の決定で・なぜ）（2026-12-06）
 6. README 見出しに `【運用】` 等の接頭辞
 7. 了承後の反映は手書きより **同期スクリプト**:
 

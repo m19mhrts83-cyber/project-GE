@@ -86,10 +86,13 @@
         "type": "object",
         "required": ["date", "change"],
         "properties": {
-          "date": {"type": "string"},
-          "change": {"type": "string"},
-          "by": {"type": "string"},
-          "source_url": {"type": "string"}
+          "date": {"type": "string", "description": "日付 YYYY-MM-DD"},
+          "change": {"type": "string", "description": "何を変えたか"},
+          "decided_by": {"type": "string", "description": "誰の決定で（例: 松野さん・こんぶ隊長・シャア大佐）。無い行は室の台帳の点検で「欠け」に数える"},
+          "why": {"type": "string", "description": "なぜ（本人や決めた人が述べた理由。AI が補って書かない）。無い行は点検で「欠け」に数える"},
+          "by": {"type": "string", "description": "書いた人・道具（任意）"},
+          "source_url": {"type": "string", "description": "元のやり取り（任意）"},
+          "pr": {"type": ["string", "integer"], "description": "PR の番号か URL（任意。無ければ台帳の生成が git log から探す）"}
         }
       }
     }

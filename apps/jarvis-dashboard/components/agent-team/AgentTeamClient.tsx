@@ -28,6 +28,8 @@ import {
 import type { AgentFlowSummary } from "@/lib/agentFlow";
 import AgentTeamIntro from "@/components/agent-team/builder/AgentTeamIntro";
 import OrgMotion from "@/components/agent-team/builder/OrgMotion";
+import RoomLedgerPanel from "@/components/agent-team/RoomLedgerPanel";
+import { ledgerCountsByRoom, type RoomLedger } from "@/lib/agentRoomLedger";
 import type { OrgSkeleton } from "@/lib/agentOrg";
 
 const ORCA_KIND_LABEL: Record<string, string> = {
@@ -363,6 +365,8 @@ type Props = {
   flowSummaries?: Record<string, AgentFlowSummary>;
   /** 動く組織図の骨組み（data/agentOrg.json。scripts/agent_team_org_chart.py が作る） */
   org: OrgSkeleton;
+  /** 室の台帳（scripts/agent_team_room_ledger.py が週1で作る） */
+  ledger?: RoomLedger | null;
 };
 
 export default function AgentTeamClient({
@@ -389,6 +393,7 @@ export default function AgentTeamClient({
   activityCount,
   flowSummaries = {},
   org,
+  ledger = null,
 }: Props) {
   const [tab, setTab] = useState<Tab>(DEFAULT_VIEW);
   const group = groupOf(tab);
@@ -900,8 +905,10 @@ export default function AgentTeamClient({
             <div className="home-section-head">
               <h2 style={{ fontSize: "1.08rem", margin: 0 }}>組織図（{departments.length}室）</h2>
             </div>
-            <OrgMotion org={org} agents={agents} departments={departments} orcaBots={orcaBots} flowSummaries={flowSummaries} onAdvisorTab={(t) => setTab(t as Tab)} />
+            <OrgMotion org={org} agents={agents} departments={departments} orcaBots={orcaBots} flowSummaries={flowSummaries} onAdvisorTab={(t) => setTab(t as Tab)} ledgerCounts={ledgerCountsByRoom(ledger)} />
           </section>
+
+          {ledger ? <RoomLedgerPanel ledger={ledger} /> : null}
 
           <section className="home-section">
             <div className="home-section-head">
