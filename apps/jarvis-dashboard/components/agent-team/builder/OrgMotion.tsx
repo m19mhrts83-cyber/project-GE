@@ -29,6 +29,7 @@ export default function OrgMotion({
   ledgerCounts,
   leadRole = "全体のまとめ役",
   footNote = "社員フォルダの一覧から自動で作り直します。",
+  emptyLeadText = "まとめ役は未登録",
 }: {
   org: OrgSkeleton;
   agents: AgentTeamAgent[];
@@ -45,6 +46,8 @@ export default function OrgMotion({
   leadRole?: string;
   /** 下の注記（作り直しの仕組み） */
   footNote?: string;
+  /** 2 段目が空の時の言葉 */
+  emptyLeadText?: string;
 }) {
   const reduced = useReducedMotion();
   const view = useMemo(
@@ -175,7 +178,7 @@ export default function OrgMotion({
               <span className="om-node-role">{leadRole}{view.lead.paused ? "（休止中）" : ""}</span>
             </div>
           ) : (
-            <div className="om-node om-lead is-empty">大佐は未登録</div>
+            <div className="om-node om-lead is-empty">{emptyLeadText}</div>
           )}
           {view.specialists.length ? (
             <div className="om-side">
