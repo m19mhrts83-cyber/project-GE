@@ -46,6 +46,17 @@ class StarterTest(unittest.TestCase):
         self.assertTrue(team["sample"])
         self.assertEqual(len(team["agents"]), 8)
 
+    def test_kit_reads_six_stages(self) -> None:
+        # 段階（6つ）と工程ごとの実装（6つ）の正の表が入れ物にも入り、入れ物の中の Python から読める（2026-12-06）
+        self.assertTrue((self.kit / "apps/agent-builder/config/agent_stages.json").is_file())
+        self.assertTrue((self.kit / "apps/agent-builder/lib/agentStages.ts").is_file())
+        code = "import sys; sys.path.insert(0, 'scripts'); import agent_stages as s; print(','.join(s.STAGE_KEYS) + '|' + ','.join(s.IMPL_KINDS))"
+        r = run("-c", code, cwd=self.kit)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "候補,設計中,製作中,運用確認,運用,停止|未着手,器だけ,試運転,稼働,手動,未確認")
+        team = json.loads((self.kit / "apps/agent-builder/demo/data/team.json").read_text(encoding="utf-8"))
+        self.assertIn("製作中", {a["status"] for a in team["agents"]})
+
     def test_refuses_non_empty_out(self) -> None:
         r = run(str(REPO / "scripts" / "agent_builder_starter.py"), "--out", str(self.kit), cwd=REPO)
         self.assertNotEqual(r.returncode, 0)

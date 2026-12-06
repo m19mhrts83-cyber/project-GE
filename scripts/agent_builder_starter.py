@@ -45,6 +45,9 @@ WEB_FILES = [
     "app/icon.svg",
     "demo/demoData.ts",
     "demo/status.ts",
+    # 段階（6つ）と工程ごとの実装（6つ）の正の表。画面は lib/agentStages.ts、Python は scripts/agent_stages.py が読む
+    "config/agent_stages.json",
+    "lib/agentStages.ts",
     "lib/agentFlow.ts",
     "lib/agentFlowMap.ts",
     "lib/agentFlowStory.ts",
@@ -58,6 +61,7 @@ WEB_FILES = [
 WEB_DIRS = ["components/agent-team/builder"]
 SCRIPT_FILES = [
     "agent_builder_prompt.py",
+    "agent_stages.py",
     "agent_builder_demo.py",
     "agent_builder_setup.py",
     "agent_profile.py",

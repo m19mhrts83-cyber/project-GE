@@ -78,7 +78,7 @@ class LoadFlowTest(unittest.TestCase):
     def test_normalizes_words_and_counts(self):
         self.fake.add("990", "見本係", flow=sample_flow())
         flow = abp.load_flow("990", self.fake.registry, self.fake.hub)
-        self.assertEqual([n["implementation"] for n in flow["nodes"]], ["実装済", "手動", "未実装"])
+        self.assertEqual([n["implementation"] for n in flow["nodes"]], ["稼働", "手動", "未着手"])  # 6つ（2026-12-06）。古い書き方も寄せて読む
         self.assertEqual(flow["counts"]["by_kind"], {"normal": 1, "branch": 1, "retry": 1, "next_run": 1})
         self.assertEqual(flow["nodes"][1]["input"], abp.UNFILLED)  # 空欄は埋めない
         self.assertEqual(flow["state"], "draft")  # 確認の印が無ければ下書き

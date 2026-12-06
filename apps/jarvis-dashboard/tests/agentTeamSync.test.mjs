@@ -11,9 +11,11 @@ import test from "node:test";
 import { daysSince, STALE_DAYS } from "../lib/agentTeamFreshness.ts";
 
 const team = JSON.parse(readFileSync(new URL("../data/agentTeam.json", import.meta.url), "utf8"));
-const STATUSES = ["候補", "設計中", "運用確認", "運用", "停止"];
+// 6段階（2026-12-06 製作中を新設）。正の表 config/agent_stages.json と同じ並び
+const STATUSES = JSON.parse(readFileSync(new URL("../config/agent_stages.json", import.meta.url), "utf8")).stages.map((s) => s.key);
 
-test("状態は5段階だけで、件数の合計が社員数と一致", () => {
+test("状態は6段階だけで、件数の合計が社員数と一致", () => {
+  assert.deepEqual(STATUSES, ["候補", "設計中", "製作中", "運用確認", "運用", "停止"]);
   for (const a of team.agents) assert.ok(STATUSES.includes(a.status), `${a.id}: ${a.status}`);
   assert.deepEqual(Object.keys(team.counts).sort(), [...STATUSES].sort());
   const sum = Object.values(team.counts).reduce((x, y) => x + y, 0);

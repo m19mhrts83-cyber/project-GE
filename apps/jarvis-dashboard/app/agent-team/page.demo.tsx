@@ -7,7 +7,7 @@ import { ledgerCountsByRoom } from "@/lib/agentRoomLedger";
 import type { AgentTeamAgent, AgentTeamDept } from "@/lib/agentTeam";
 import { stripMarks } from "@/lib/agentFlowMap";
 import { DEMO_LEDGER, DEMO_ORG, DEMO_OWNER, DEMO_TEAM, demoAgents, demoFlow, demoFlowSummaries } from "@/demo/demoData";
-import { STATUS_PLAIN, STATUS_TONE } from "@/demo/status";
+import { STATUS_TONE } from "@/demo/status";
 import "../agent-builder.css";
 
 /** デモの一覧: 動く組織図と社員の札（見本チーム・架空） */
@@ -59,7 +59,7 @@ export default function DemoAgentTeamPage() {
                         </strong>
                         <span className={`ap-status ap-status-${tone}`}>
                           <span className="ap-status-dot" aria-hidden="true" />
-                          {STATUS_PLAIN[a.status] || a.status}
+                          {a.status}
                         </span>
                       </div>
                       <p className="demo-card-room">

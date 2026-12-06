@@ -6,7 +6,7 @@
 #   tool_assigned: jarvis | gencode | claude_code | codex | grok_bot | gha
 #   tool_fit: A | B | C | D | A+B …
 #   tool_notes / trigger / schedule
-# 状態 status: 候補 | 設計中 | 運用確認 | 運用 | 停止
+# 状態 status: 候補 | 設計中 | 製作中 | 運用確認 | 運用 | 停止（6段階・製作中は 2026-12-06 新設。正の表は 22_運用状態の識別）
 #   → フォルダ名は変えない。00_🟢運用.md 等 + README【接頭辞】（22_運用状態の識別）
 # FlowForge: flowforge_id / flowforge_url
 # ミックス: mixup_kind / grok_counterpart / builder_tag
@@ -174,7 +174,7 @@ agents:
     path: 100_連絡・物件動向把握室/117_物件調査代行係
     flowforge_id: flow_ImDyYxGnAiO8PZyhWPlHJwoY
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_ImDyYxGnAiO8PZyhWPlHJwoY
-    status: 設計中
+    status: 製作中
     report: report
     trigger: 時間＋イベント＋人
     tool_notes: 曜日ごとの基本の担当（ホーク月木・番頭水・117火金土日）で当日の担当を1者だけ決め、動けない時だけ117が代理。公開情報で調べて deals に保存し114へ渡す（設計v3・2026-12-06）。代行分は114で必ずB。送信しない。試運転用プログラムあり（scripts/jarvis_property_research_117.py・本番未接続）
@@ -183,7 +183,7 @@ agents:
   '118':
     name: 号室入居台帳係
     path: 100_連絡・物件動向把握室/118_号室入居台帳係
-    status: 設計中
+    status: 製作中
     report: report
     trigger: 時間（毎日12:30 dashboard-push）＋人（確認ボタン）
     tool_assigned: launchd
@@ -532,7 +532,7 @@ agents:
     path: 600_リソース・家計室/614_ポイント・還元ウォッチ係
     flowforge_id: ''
     flowforge_url: ''
-    status: 設計中
+    status: 製作中
     report: report
     mixup_kind: none
     trigger: 時間

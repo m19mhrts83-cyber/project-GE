@@ -31,8 +31,10 @@ REGISTRY_REL = f"{HUB_REL}/agents_registry.yaml"
 OUT = ROOT / "apps" / "jarvis-dashboard" / "data" / "agentTeamChanges.json"
 JST = timezone(timedelta(hours=9))
 
-# 状態の順（上がる＝格上げ）。停止は順の外
-RANK = {"候補": 0, "設計中": 1, "運用確認": 2, "運用": 3}
+# 状態の順（上がる＝格上げ）。停止は順の外。正の表 apps/jarvis-dashboard/config/agent_stages.json から（6段階・2026-12-06 製作中を新設）
+sys.path.insert(0, str(ROOT / "scripts"))
+from agent_stages import RANK  # noqa: E402
+from agent_stages import base_status as _base_status  # noqa: E402
 STOP = "停止"
 
 
@@ -50,15 +52,8 @@ def week_start(d: date) -> date:
 
 
 def base_status(raw: Any) -> str:
-    """registry の status を5段階へ寄せる（jarvis_agent_team_status_sync.py の base_status と同じ決まり）。
-    「停止（318へ統合 …）」「廃止（…）」のような理由つきも「停止」。空は「候補」。"""
-    t = str(raw or "").strip() or "候補"
-    for st in ("運用確認", "設計中", "運用", "停止", "候補"):
-        if t == st or t.startswith(st + "（") or t.startswith(st + "("):
-            return st
-    if t.startswith("廃止"):
-        return "停止"
-    return t
+    """registry の status を6段階へ寄せる（scripts/agent_stages.py の base_status。理由つきの停止・廃止も「停止」。空は「候補」）。"""
+    return _base_status(raw)
 
 
 def status_reason(raw: Any) -> str:

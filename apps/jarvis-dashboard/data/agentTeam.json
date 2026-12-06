@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-06T12:48:39+09:00",
+  "updated": "2026-12-06T13:10:29+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -12,7 +12,8 @@
   },
   "counts": {
     "候補": 16,
-    "設計中": 14,
+    "設計中": 11,
+    "製作中": 3,
     "運用確認": 10,
     "運用": 0,
     "停止": 8
@@ -1706,9 +1707,9 @@
       "department_name": "連絡・物件動向把握室",
       "genre_id": "property",
       "genre_name": "物件",
-      "status": "設計中",
+      "status": "製作中",
       "status_detail": "",
-      "status_icon": "🔵",
+      "status_icon": "🟠",
       "report": "report",
       "trigger": "時間＋イベント＋人",
       "schedule": "毎日の定時（時刻未決・未実装）／ホークの止まり予告／手動／週次振返り（非同期・未実装）",
@@ -1880,9 +1881,9 @@
       "department_name": "連絡・物件動向把握室",
       "genre_id": "property",
       "genre_name": "物件",
-      "status": "設計中",
+      "status": "製作中",
       "status_detail": "",
-      "status_icon": "🔵",
+      "status_icon": "🟠",
       "report": "report",
       "trigger": "時間（毎日12:30 dashboard-push）＋人（確認ボタン）",
       "schedule": "毎日12:30（Mac launchd dashboard-push 内）／紙明細の写真は届いた時に手動で読み取り",
@@ -6535,9 +6536,9 @@
       "department_name": "リソース・家計室",
       "genre_id": "resource",
       "genre_name": "リソース・家計",
-      "status": "設計中",
+      "status": "製作中",
       "status_detail": "",
-      "status_icon": "🔵",
+      "status_icon": "🟠",
       "report": "report",
       "trigger": "時間",
       "schedule": "月木テイチャン／毎月20-26ETC／窓CVポイント",
@@ -13922,7 +13923,7 @@
             {
               "id": "614",
               "name": "ポイント・還元ウォッチ係",
-              "status": "設計中"
+              "status": "製作中"
             },
             {
               "id": "615",

@@ -5,7 +5,8 @@
  */
 
 export type FlowActor = "人" | "AI" | "プログラム" | "外部サービス" | "未確認";
-export type FlowImpl = "実装済" | "一部" | "手動" | "未実装" | "未確認";
+/** 工程ごとの実装（6つ・2026-12-06）。正の表は config/agent_stages.json */
+export type FlowImpl = "未着手" | "器だけ" | "試運転" | "稼働" | "手動" | "未確認";
 export type FlowEdgeKind = "normal" | "branch" | "retry" | "next_run";
 
 export type FlowNode = {
@@ -19,6 +20,8 @@ export type FlowNode = {
   runtime_ai: boolean | null;
   implementation: FlowImpl;
   implementation_raw: string;
+  /** 6つへ移し替える前の書き方（2026-12-06 の移し替えで残したメモ） */
+  implementation_memo?: string;
   confirmed: string;
   run_state: string;
   trigger: string;

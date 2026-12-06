@@ -43,10 +43,11 @@
       "未確認"
     ],
     "implementation": [
-      "実装済",
-      "一部",
+      "未着手",
+      "器だけ",
+      "試運転",
+      "稼働",
       "手動",
-      "未実装(提案)",
       "未確認"
     ],
     "edge_kind": [
@@ -83,11 +84,12 @@
       "partial": "—",
       "failure": "—",
       "decision": "—",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "確定",
       "run_state": "未検証",
       "evidence": "既存の運用（PDF をくれない社は紙のまま・依頼はしない 2026-12-06 松野さん）",
-      "plain_title": "明細と入退去の連絡が届く"
+      "plain_title": "明細と入退去の連絡が届く",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n02",
@@ -109,11 +111,12 @@
       "partial": "—",
       "failure": "—",
       "decision": "—",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "確定",
       "run_state": "未検証",
       "evidence": "111 の flow.md",
-      "plain_title": "やり取りと添付を取り込む"
+      "plain_title": "やり取りと添付を取り込む",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n03",
@@ -161,11 +164,12 @@
       "partial": "一部読めない",
       "failure": "全部読めない",
       "decision": "—",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "確定",
       "run_state": "未検証",
       "evidence": "2026-12-06 初回: 読取失敗 0 件（前は 28 件失敗）",
-      "plain_title": "新しい送金明細を読む"
+      "plain_title": "新しい送金明細を読む",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n05",
@@ -187,11 +191,12 @@
       "partial": "一部の棟の明細が2か月より古い（stale・変えない）",
       "failure": "明細0件",
       "decision": "—",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "確定",
       "run_state": "未検証",
       "evidence": "tests: test_property_occupancy_monthly",
-      "plain_title": "号室ごと・月ごとの状態を出す"
+      "plain_title": "号室ごと・月ごとの状態を出す",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n06",
@@ -213,11 +218,12 @@
       "partial": "—",
       "failure": "読めない md はスキップ",
       "decision": "—",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "確定",
       "run_state": "未検証",
       "evidence": "2026-12-06 改修",
-      "plain_title": "やり取りから前ぶれを拾う"
+      "plain_title": "やり取りから前ぶれを拾う",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n07",
@@ -239,11 +245,12 @@
       "partial": "—",
       "failure": "sync_meta 読取失敗→中止（基準なしと扱わない）",
       "decision": "明細の空欄だけでは自動で空室にしない",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "確定",
       "run_state": "未検証",
       "evidence": "2026-12-06 松野さん決定",
-      "plain_title": "明細・前ぶれ・今の記録を照らす"
+      "plain_title": "明細・前ぶれ・今の記録を照らす",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n08",
@@ -265,11 +272,12 @@
       "partial": "保留（状態は変えず判断ログだけ。同じ月は再び聞かない）",
       "failure": "—",
       "decision": "入居／空室／保留",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "確定",
       "run_state": "未検証",
       "evidence": "apps/jarvis-dashboard/app/actions/occupancyConfirm.ts",
-      "plain_title": "松野さんが食い違いをボタンで決める"
+      "plain_title": "松野さんが食い違いをボタンで決める",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n09",
@@ -291,11 +299,12 @@
       "partial": "一部失敗",
       "failure": "保存できない→#report に出す",
       "decision": "—",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "確定",
       "run_state": "未検証",
       "evidence": "",
-      "plain_title": "号室の記録を保存する"
+      "plain_title": "号室の記録を保存する",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n10",
@@ -317,11 +326,12 @@
       "partial": "—",
       "failure": "ずれ",
       "decision": "—",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "確定",
       "run_state": "未検証",
       "evidence": "保存の成功と反映確認は別に判定",
-      "plain_title": "画面に反映されたか確かめる"
+      "plain_title": "画面に反映されたか確かめる",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n11",
@@ -343,11 +353,12 @@
       "partial": "—",
       "failure": "Webhook 失敗→ログだけ",
       "decision": "—",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "確定",
       "run_state": "未検証",
       "evidence": "変化なしの日は送らない",
-      "plain_title": "変化があれば Slack で知らせる"
+      "plain_title": "変化があれば Slack で知らせる",
+      "implementation_memo": "実装済"
     }
   ],
   "edges": [
@@ -509,6 +520,15 @@
     {
       "id": "U3",
       "item": "契約者名だけで当月の入金が無い号室（滞納の可能性）の扱い"
+    }
+  ],
+  "review_log": [
+    {
+      "date": "2026-12-06",
+      "change": "段階を 設計中 → 製作中 に付け替え（段階を6つにし、製作中を新設）",
+      "decided_by": "松野さん（2026-12-06 段階を6つに）",
+      "why": "設計中のうち、工程に試運転・稼働・器だけが1つでもある社員は、作るプロンプトで実装を始めている＝製作中にあたるため",
+      "by": "Miss Lemon（Claude Code）"
     }
   ]
 }

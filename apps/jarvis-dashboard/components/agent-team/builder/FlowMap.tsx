@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { ACTOR_CLASS, CHANNEL_WORD, type AgentFlow } from "@/lib/agentFlow";
 import { buildFlowMap, isKeyStep, summarize, type MapJump, type MapStep } from "@/lib/agentFlowMap";
+import { IMPLS, implRow } from "@/lib/agentStages";
 import CopyButton from "./CopyButton";
 import FlowDiagram from "./FlowDiagram";
 import Icon, { ACTOR_ICON_NAME } from "./Icons";
@@ -22,14 +23,7 @@ const ACTOR_WORD: Record<string, string> = {
   未確認: "だれがやるか確かめていない",
 };
 
-const IMPL_WORD: Record<string, string> = {
-  実装済: "できている",
-  一部: "一部だけ",
-  手動: "手でやっている",
-  未実装: "まだ",
-  未確認: "確かめていない",
-};
-const IMPL_CLASS: Record<string, string> = { 実装済: "done", 一部: "part", 手動: "manual", 未実装: "todo", 未確認: "unk" };
+/** 工程ごとの実装（6つ・正の表 config/agent_stages.json）。言葉は正の表の名前、意味は title に */
 
 function Channel({ id }: { id: string }) {
   const word = CHANNEL_WORD[id];
@@ -130,7 +124,8 @@ export default function FlowMap({
   function Step({ s, brief = false, linked = false }: { s: MapStep; brief?: boolean; linked?: boolean }) {
     const n = s.node;
     const on = selected === n.id;
-    const impl = IMPL_CLASS[n.implementation] || "unk";
+    const implR = implRow(n.implementation);
+    const impl = implR.tone;
     return (
       <li
         key={n.id}
@@ -156,7 +151,7 @@ export default function FlowMap({
               <span className="ab-sr">工程 {n.number}：</span>
               {s.title}
             </span>
-            <span className={`fm-impl fm-impl-${impl}`}>{IMPL_WORD[n.implementation] || n.implementation}</span>
+            <span className={`fm-impl fm-impl-${impl}`} title={implR.meaning}>{implR.key}</span>
           </button>
           {s.channels.length ? (
             <p className="fm-out">
@@ -291,9 +286,9 @@ export default function FlowMap({
             </li>
             <li className="fm-lg-impl">
               <span className="fm-lg-impl-h">工程の右の札（実装の状態）:</span>
-              {Object.keys(IMPL_WORD).map((k) => (
-                <span key={k} className={`fm-impl fm-impl-${IMPL_CLASS[k]}`}>
-                  {IMPL_WORD[k]}
+              {IMPLS.map((x) => (
+                <span key={x.key} className={`fm-impl fm-impl-${x.tone}`} title={x.meaning}>
+                  {x.key}
                 </span>
               ))}
             </li>

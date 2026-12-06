@@ -1,0 +1,87 @@
+{
+  "decided": "2026-12-06 松野さん（社員の段階を6つに・製作中を新設）",
+  "doc": "docs/AIエージェントチーム/22_運用状態の識別_20261011.md",
+  "note": "社員の段階・いけとも式の段・工程ごとの実装の書き方の正の表（機械が読む版）。人が読む版は doc。registry の status・フォルダの印・ダッシュボード・週次の更新・台帳・組織図はここに合わせる",
+  "stages": [
+    {
+      "key": "候補",
+      "icon": "⚪",
+      "marker": "00_⚪候補.md",
+      "readme_prefix": "",
+      "tone": "idea",
+      "rank": 0,
+      "iketomo": "編成図",
+      "enter": "案が出た",
+      "next": "流れ図を書き始めた",
+      "plain": "まだ案"
+    },
+    {
+      "key": "設計中",
+      "icon": "🔵",
+      "marker": "00_🔵設計中.md",
+      "readme_prefix": "【設計中】",
+      "tone": "build",
+      "rank": 1,
+      "iketomo": "流れ図",
+      "enter": "流れ図を書き始めた",
+      "next": "流れ図が固まった（本人が見た）",
+      "plain": "流れ図を書いている"
+    },
+    {
+      "key": "製作中",
+      "icon": "🟠",
+      "marker": "00_🟠製作中.md",
+      "readme_prefix": "【製作中】",
+      "tone": "make",
+      "rank": 2,
+      "iketomo": "作る",
+      "enter": "作るプロンプトで実装を始めた",
+      "next": "全工程が試運転できる",
+      "plain": "作っている"
+    },
+    {
+      "key": "運用確認",
+      "icon": "🟡",
+      "marker": "00_🟡運用確認.md",
+      "readme_prefix": "【運用確認】",
+      "tone": "trial",
+      "rank": 3,
+      "iketomo": "育てる（試運転）",
+      "enter": "試運転を始めた",
+      "next": "14日続けて動いた・黙らない・直し2回以下・別の者が点検",
+      "plain": "試運転中"
+    },
+    {
+      "key": "運用",
+      "icon": "🟢",
+      "marker": "00_🟢運用.md",
+      "readme_prefix": "【運用】",
+      "tone": "run",
+      "rank": 4,
+      "iketomo": "育てる（本番）",
+      "enter": "格上げ",
+      "next": "",
+      "plain": "本番で動いている"
+    },
+    {
+      "key": "停止",
+      "icon": "⛔",
+      "marker": "00_⛔停止.md",
+      "readme_prefix": "【停止】",
+      "tone": "stop",
+      "rank": null,
+      "iketomo": "",
+      "enter": "止めた",
+      "next": "",
+      "plain": "止めている"
+    }
+  ],
+  "implementation": [
+    {"key": "未着手", "tone": "todo", "meaning": "まだ作っていない", "action": "作る。確かめ方も用意する"},
+    {"key": "器だけ", "tone": "part", "meaning": "入れ物（スクリプト・設定）はあるが中身が足りない", "action": "足りない所だけ作る"},
+    {"key": "試運転", "tone": "trial", "meaning": "作った。本番ではまだ確かめていない", "action": "本番で動くか確かめる。直すのは食い違った所だけ"},
+    {"key": "稼働", "tone": "done", "meaning": "本番で動いているのを確かめた", "action": "動きを確かめるだけ。直さない"},
+    {"key": "手動", "tone": "manual", "meaning": "人がやる工程（自動にしない）", "action": "人向けの手順書を書く。自動にしない"},
+    {"key": "未確認", "tone": "unk", "meaning": "実物を見ていない・読めない", "action": "まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後"}
+  ]
+}

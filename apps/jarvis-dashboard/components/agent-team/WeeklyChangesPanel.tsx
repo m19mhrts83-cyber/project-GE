@@ -26,13 +26,6 @@ export type WeeklyChangeWeek = {
   total: number;
 };
 
-const STATUS_PLAIN: Record<string, string> = {
-  運用: "動いている",
-  運用確認: "試運転中",
-  設計中: "作っている途中",
-  候補: "まだ案",
-  停止: "止めている",
-};
 const KIND: Record<WeeklyChange["kind"], { label: string; tone: string }> = {
   created: { label: "新しく作った", tone: "new" },
   up: { label: "格上げ", tone: "up" },
@@ -42,7 +35,8 @@ const KIND: Record<WeeklyChange["kind"], { label: string; tone: string }> = {
   removed: { label: "登録から外した", tone: "stop" },
 };
 const md = (s: string) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`;
-const plain = (st: string) => STATUS_PLAIN[st] || st;
+/** 段階は正の表の名前のまま出す（6つ・2026-12-06。言い換えで別の言葉にしない） */
+const plain = (st: string) => st;
 
 export default function WeeklyChangesPanel({ weeks, source }: { weeks: WeeklyChangeWeek[]; source?: string }) {
   const [i, setI] = useState(0);

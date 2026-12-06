@@ -1,7 +1,8 @@
 import data from "@/data/agentTeam.json";
 import { findFlowRef, findFlowRefByFlowId, type FlowRef } from "@/lib/flowforgeAgentRef";
 
-export type AgentStatus = "候補" | "設計中" | "運用確認" | "運用" | "停止" | string;
+/** 社員の段階（6つ・2026-12-06 製作中を新設）。正の表は config/agent_stages.json */
+export type AgentStatus = "候補" | "設計中" | "製作中" | "運用確認" | "運用" | "停止" | string;
 
 export type PermissionMethod = {
   name: string;
@@ -374,10 +375,11 @@ export function permissionLevelClass(level: string): string {
 
 const STATUS_RANK: Record<string, number> = {
   運用確認: 0,
-  設計中: 1,
-  運用: 2,
-  候補: 3,
-  停止: 4,
+  製作中: 1,
+  設計中: 2,
+  運用: 3,
+  候補: 4,
+  停止: 5,
 };
 
 export function getAgentTeam(): AgentTeamPayload {
@@ -447,6 +449,8 @@ export function statusClass(status: string): string {
       return "at-st at-st-run";
     case "運用確認":
       return "at-st at-st-check";
+    case "製作中":
+      return "at-st at-st-make";
     case "設計中":
       return "at-st at-st-design";
     case "停止":

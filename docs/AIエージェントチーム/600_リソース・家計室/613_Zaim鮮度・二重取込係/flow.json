@@ -87,10 +87,12 @@
       "外部サービス"
     ],
     "implementation": [
-      "実装済",
-      "一部",
+      "未着手",
+      "器だけ",
+      "試運転",
+      "稼働",
       "手動",
-      "未実装(提案)"
+      "未確認"
     ],
     "confirmed": [
       "確認済み",
@@ -161,12 +163,13 @@
       "partial": "—",
       "failure": "ログが無い（Mac スリープ等）／rc≠0 → 25",
       "decision": "なし",
-      "implementation": "実装済",
+      "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "launchd の予定は火・金 12:00（install_zaim_csv_weekly_launchd.sh）。~/Library/Logs/jarvis_zaim/ に 11/10・13・17・20 のログがある（中身は未読）",
       "source_id": "613-N01",
-      "plain_title": "定時・ボタン・頼まれて始まる"
+      "plain_title": "定時・ボタン・頼まれて始まる",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n02",
@@ -185,12 +188,13 @@
       "partial": "—",
       "failure": "読めない→安全側（その系統だけ止める）",
       "decision": "なし（停止は人だけが決める）",
-      "implementation": "一部",
+      "implementation": "器だけ",
       "confirmed": "一部確認",
       "run_state": "未検証",
       "evidence": "bank sync の DISABLE は jarvis_zaim_bank_sync_check.py で確認。重複・費目の自動適用を止める専用スイッチは未実装（§10 の提案）",
       "source_id": "613-N02",
-      "plain_title": "止める印と重なりを確かめる"
+      "plain_title": "止める印と重なりを確かめる",
+      "implementation_memo": "一部"
     },
     {
       "id": "n03",
@@ -209,12 +213,13 @@
       "partial": "古い日付まで／一部の年度だけ",
       "failure": "ログイン壁・書き出し失敗",
       "decision": "なし",
-      "implementation": "実装済",
+      "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "2026年度 CSV は 1/1〜11/18 の 6,970 payment 行を読めた（列は日付〜集計の設定。明細 ID の列は無い）。GHA だけでは読めない（Mac の OneDrive 配下）",
       "source_id": "613-N03",
-      "plain_title": "家計簿の明細を取り込む"
+      "plain_title": "家計簿の明細を取り込む",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n04",
@@ -233,12 +238,13 @@
       "partial": "一部の年度だけ OK",
       "failure": "検査自体が失敗→以降を止める（成功とみなさない）",
       "decision": "検査の閾値（急減の目安）は本人と決める",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "現行は検証なしで 学習（12）へ進む（3→12）",
       "source_id": "613-N04",
-      "plain_title": "取り込めた中身を確かめる"
+      "plain_title": "取り込めた中身を確かめる",
+      "implementation_memo": "未実装(提案)"
     },
     {
       "id": "n05",
@@ -257,12 +263,13 @@
       "partial": "一部の基準だけ読めた→読めた分だけ使う（残りは判断キュー）",
       "failure": "読めない→『基準なし』とせず重複系だけ止める",
       "decision": "なし",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "618 の jarvis_asset_618_runtime.py に同型の実装がある（読み方・期限・取消・run 限定）。zaim_dup の surface は未登録",
       "source_id": "613-N05",
-      "plain_title": "採った重複の基準を読む"
+      "plain_title": "採った重複の基準を読む",
+      "implementation_memo": "未実装(提案)"
     },
     {
       "id": "n06",
@@ -281,12 +288,13 @@
       "partial": "対象外の判定が曖昧な行は『迷い』へ",
       "failure": "CSV が読めない→4 へ",
       "decision": "なし（範囲は決定済み）",
-      "implementation": "一部",
+      "implementation": "器だけ",
       "confirmed": "確認済み",
       "run_state": "未検証",
       "evidence": "型A は実装済（日常店キーワード・±1日・±3円）。型B・拡張は未実装。2026年度の概数: 同カード同日同額 195 グループ（うち交通 101）、残り 94",
       "source_id": "613-N06",
-      "plain_title": "重複の候補を選ぶ"
+      "plain_title": "重複の候補を選ぶ",
+      "implementation_memo": "一部"
     },
     {
       "id": "n07",
@@ -305,12 +313,13 @@
       "partial": "基準が読めなかった分は③へ",
       "failure": "分類不能→③へ（自動で重複にしない）",
       "decision": "『既定＝重複』の対象は決定済み。例外基準の鍵は未決",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "自動で重複にした行は『本人の判断』ではない。学習の根拠にしない（§6・§8）",
       "source_id": "613-N07",
-      "plain_title": "候補を3つに分ける"
+      "plain_title": "候補を3つに分ける",
+      "implementation_memo": "未実装(提案)"
     },
     {
       "id": "n08",
@@ -329,12 +338,13 @@
       "partial": "一部しか出ない",
       "failure": "出ない→件数だけ #ops",
       "decision": "なし",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "現行の /zaim は『学習した費目直しの正しい／違う』のみ（zaimCore.ts・api/zaim/route.ts）",
       "source_id": "613-N08",
-      "plain_title": "判断待ちを画面に出す"
+      "plain_title": "判断待ちを画面に出す",
+      "implementation_memo": "未実装(提案)"
     },
     {
       "id": "n09",
@@ -353,12 +363,13 @@
       "partial": "一部だけ判断した→残りは判断待ちのまま（採用扱いにしない）",
       "failure": "判断しない→判断待ち（既定＝重複を自動で当てない）",
       "decision": "理由は任意（本人の言葉のまま）。AI が補作しない",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "見送り・保留は恒久基準にしない",
       "source_id": "613-N09",
-      "plain_title": "松野さんが重複かどうか決める"
+      "plain_title": "松野さんが重複かどうか決める",
+      "implementation_memo": "未実装(提案)"
     },
     {
       "id": "n10",
@@ -377,12 +388,13 @@
       "partial": "端末のみ（保存失敗）",
       "failure": "保存失敗は黙って通さない",
       "decision": "surface 名は未決（zaim_dup 案）",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "contract は decisionContract.ts が正本。surface を足すと写し2本とテストの更新が要る",
       "source_id": "613-N10",
-      "plain_title": "決めた事を記録する"
+      "plain_title": "決めた事を記録する",
+      "implementation_memo": "未実装(提案)"
     },
     {
       "id": "n11",
@@ -401,12 +413,13 @@
       "partial": "一部の行だけ明細 ID が取れた",
       "failure": "明細 ID が取れない行は反映しない（金額＋店名では探さない）",
       "decision": "残す側（レシート側／記述あり側）は未決",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "CSV に明細 ID 列は無い（列を確認済み）。明細 ID の取り方は Zaim 画面診断（別 worker）の結果が前提",
       "source_id": "613-N11",
-      "plain_title": "反映の依頼を作る"
+      "plain_title": "反映の依頼を作る",
+      "implementation_memo": "未実装(提案)"
     },
     {
       "id": "n12",
@@ -425,12 +438,13 @@
       "partial": "同一 row_key の行は区別できず1行扱い",
       "failure": "索引が読めない→学習をスキップ",
       "decision": "なし（内訳も学習する＝決定済み）",
-      "implementation": "一部",
+      "implementation": "器だけ",
       "confirmed": "確認済み",
       "run_state": "未検証",
       "evidence": "現行は費目の変化だけ検出（内訳だけは continue）。自己適用の除外は見当たらない（実データ未検証）。同一 row_key は辞書で上書きされる（コードで確認）",
       "source_id": "613-N12",
-      "plain_title": "手直しを見つける"
+      "plain_title": "手直しを見つける",
+      "implementation_memo": "一部"
     },
     {
       "id": "n13",
@@ -449,12 +463,13 @@
       "partial": "端末のみ",
       "failure": "保存失敗を黙って通さない",
       "decision": "なし",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "現行の zaim_category は『正しい／違う』の確認のみ",
       "source_id": "613-N13",
-      "plain_title": "手直しを記録する"
+      "plain_title": "手直しを記録する",
+      "implementation_memo": "未実装(提案)"
     },
     {
       "id": "n14",
@@ -473,12 +488,13 @@
       "partial": "一部の鍵だけ",
       "failure": "衝突（conflict）は仮説にしない",
       "decision": "鍵の種類と金額帯の切り方は未決",
-      "implementation": "一部",
+      "implementation": "器だけ",
       "confirmed": "確認済み",
       "run_state": "未検証",
       "evidence": "現行は 798 ルール／自動可 773／手直し由来 37／残りは多数決の bootstrap。内訳はルールに入るが直しのきっかけにならない",
       "source_id": "613-N14",
-      "plain_title": "手直しから決まりの案を作る"
+      "plain_title": "手直しから決まりの案を作る",
+      "implementation_memo": "一部"
     },
     {
       "id": "n15",
@@ -497,12 +513,13 @@
       "partial": "一部だけ採用（外した分は仮説に戻す）",
       "failure": "採用しない→773件は自動適用を止めて提案のみ",
       "decision": "件数と範囲は本人が決める",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "決定済み（2026-11-24）。現行の自動適用は『本人採用前』に動いている点を直す",
       "source_id": "613-N15",
-      "plain_title": "松野さんが過去分をまとめて採る"
+      "plain_title": "松野さんが過去分をまとめて採る",
+      "implementation_memo": "未実装(提案)"
     },
     {
       "id": "n16",
@@ -521,12 +538,13 @@
       "partial": "基準が読めた分だけ",
       "failure": "読めない→提案しない（基準なしとして自動に倒さない）",
       "decision": "自動にする範囲は Stage で決める",
-      "implementation": "一部",
+      "implementation": "器だけ",
       "confirmed": "確認済み",
       "run_state": "未検証",
       "evidence": "現行の resolve_suggestion は『その他系は店名鍵／それ以外は店＋金額鍵』で、しきい値 count≥2",
       "source_id": "613-N16",
-      "plain_title": "費目・内訳の提案を作る"
+      "plain_title": "費目・内訳の提案を作る",
+      "implementation_memo": "一部"
     },
     {
       "id": "n17",
@@ -545,12 +563,13 @@
       "partial": "一部のみ",
       "failure": "判断しない→提案のまま（自動にしない）",
       "decision": "理由は任意",
-      "implementation": "一部",
+      "implementation": "器だけ",
       "confirmed": "一部確認",
       "run_state": "未検証",
       "evidence": "現行の /zaim は反映後の『正しい／違う』確認。承認が先の流れは未実装",
       "source_id": "613-N17",
-      "plain_title": "松野さんが提案を採るか決める"
+      "plain_title": "松野さんが提案を採るか決める",
+      "implementation_memo": "一部"
     },
     {
       "id": "n18",
@@ -569,12 +588,13 @@
       "partial": "一部の鍵だけ",
       "failure": "基準が読めない→出さない",
       "decision": "範囲（今年度のみ／全期間）と時期は未決",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "134 行は 2026年度 CSV と 11/20 時点のルールでの数え方。最近直した行はルール側が古いだけの可能性",
       "source_id": "613-N18",
-      "plain_title": "過去のずれを見直す"
+      "plain_title": "過去のずれを見直す",
+      "implementation_memo": "未実装(提案)"
     },
     {
       "id": "n19",
@@ -593,12 +613,13 @@
       "partial": "一部の行だけ成功",
       "failure": "行が見つからない・保存ボタンが無い・モーダル待ちで止まる（同額2行で止まる＝申し送り）",
       "decision": "なし",
-      "implementation": "一部",
+      "implementation": "器だけ",
       "confirmed": "確認済み",
       "run_state": "未検証",
       "evidence": "現行は金額＋店名で行を探す。changelog（8/2〜11/20）では費目直しの失敗が55件（重複除く）、集計直しの失敗が7件。理由は『明細行が見つからない』『保存ボタンが見つからない』が中心",
       "source_id": "613-N19",
-      "plain_title": "家計簿の画面で直す"
+      "plain_title": "家計簿の画面で直す",
+      "implementation_memo": "一部"
     },
     {
       "id": "n20",
@@ -617,12 +638,13 @@
       "partial": "一部の行だけ",
       "failure": "保存できない→19 に1回だけ戻す（以降は人）",
       "decision": "なし",
-      "implementation": "一部",
+      "implementation": "器だけ",
       "confirmed": "一部確認",
       "run_state": "未検証",
       "evidence": "現行は rc と changelog の status（failed／pending_confirm／confirmed）。『保存した』と『画面に出た』は別の確認",
       "source_id": "613-N20",
-      "plain_title": "保存できたか確かめる"
+      "plain_title": "保存できたか確かめる",
+      "implementation_memo": "一部"
     },
     {
       "id": "n21",
@@ -641,12 +663,13 @@
       "partial": "一部の行だけ",
       "failure": "読めない→『未確認』とし、成功にしない",
       "decision": "なし",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "保存の確認（20）とは別の成否。CSV が火・金だけなので確認は最大3〜4日遅れる",
       "source_id": "613-N21",
-      "plain_title": "次の取り込みで反映を確かめる"
+      "plain_title": "次の取り込みで反映を確かめる",
+      "implementation_memo": "未実装(提案)"
     },
     {
       "id": "n22",
@@ -665,12 +688,13 @@
       "partial": "判断ログだけ失敗など",
       "failure": "保存失敗は #ops",
       "decision": "なし",
-      "implementation": "一部",
+      "implementation": "器だけ",
       "confirmed": "確認済み",
       "run_state": "未検証",
       "evidence": "changelog は現行。適用 decision_id の記録は未実装",
       "source_id": "613-N22",
-      "plain_title": "結果を保存する"
+      "plain_title": "結果を保存する",
+      "implementation_memo": "一部"
     },
     {
       "id": "n23",
@@ -689,12 +713,13 @@
       "partial": "一部だけ",
       "failure": "送れない→ #ops",
       "decision": "なし",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "確認済み",
       "run_state": "未検証",
       "evidence": "本番画面の表示は今回開いていない（未確認）",
       "source_id": "613-N23",
-      "plain_title": "画面に出す"
+      "plain_title": "画面に出す",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n24",
@@ -713,12 +738,13 @@
       "partial": "一部だけ",
       "failure": "投稿失敗は #ops。控えは配信の証拠にしない",
       "decision": "なし",
-      "implementation": "一部",
+      "implementation": "器だけ",
       "confirmed": "一部確認",
       "run_state": "未検証",
       "evidence": "費目の短報は現行（直し／学習が1件以上の時だけ。JARVIS_ZAIM_CATEGORY_SLACK_REPORT_DISABLE=1 でオフ）。重複の短報は未実装",
       "source_id": "613-N24",
-      "plain_title": "Slack で短く知らせる"
+      "plain_title": "Slack で短く知らせる",
+      "implementation_memo": "一部"
     },
     {
       "id": "n25",
@@ -737,12 +763,13 @@
       "partial": "—",
       "failure": "通知失敗→次回に持ち越し",
       "decision": "なし",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "一部確認",
       "run_state": "未検証",
       "evidence": "取込失敗時の #ops 通知は未確認",
       "source_id": "613-N25",
-      "plain_title": "失敗を Slack #ops で知らせる"
+      "plain_title": "失敗を Slack #ops で知らせる",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n26",
@@ -761,12 +788,13 @@
       "partial": "一部が未確認",
       "failure": "集約失敗→個別の成否を残す",
       "decision": "なし",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "614 の flow.md のノード31（集約）と同じ考え方",
       "source_id": "613-N26",
-      "plain_title": "1回ぶんの結果をまとめる"
+      "plain_title": "1回ぶんの結果をまとめる",
+      "implementation_memo": "未実装(提案)"
     },
     {
       "id": "n27",
@@ -785,12 +813,13 @@
       "partial": "—",
       "failure": "—",
       "decision": "なし",
-      "implementation": "一部",
+      "implementation": "器だけ",
       "confirmed": "一部確認",
       "run_state": "未検証",
       "evidence": "現行は候補0でも learn→watch が回る。『正常スキップ』の印は未整備",
       "source_id": "613-N27",
-      "plain_title": "やる事が無ければ終わる"
+      "plain_title": "やる事が無ければ終わる",
+      "implementation_memo": "一部"
     },
     {
       "id": "n28",
@@ -809,12 +838,13 @@
       "partial": "—",
       "failure": "—",
       "decision": "取り直す対象（行・グループ）",
-      "implementation": "実装済",
+      "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "/zaim の『確認した』『おかしい』が現行の入口",
       "source_id": "613-N28",
-      "plain_title": "松野さんが見て、取り直しを頼む"
+      "plain_title": "松野さんが見て、取り直しを頼む",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n29",
@@ -833,12 +863,13 @@
       "partial": "一部の行だけ",
       "failure": "before 値が無い行は人が手で戻す",
       "decision": "取消の範囲（1件／この条件ぜんぶ）",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "11 で before 値を控えるのが前提",
       "source_id": "613-N29",
-      "plain_title": "判断を取り消し、元に戻す"
+      "plain_title": "判断を取り消し、元に戻す",
+      "implementation_memo": "未実装(提案)"
     },
     {
       "id": "n30",
@@ -857,12 +888,13 @@
       "partial": "一部だけ",
       "failure": "読めない→『基準なし』と扱わず、その系統だけ止める",
       "decision": "なし",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "規則5・6。618 に同型の実装あり",
       "source_id": "613-N30",
-      "plain_title": "次回、有効な基準だけ読む"
+      "plain_title": "次回、有効な基準だけ読む",
+      "implementation_memo": "未実装(提案)"
     },
     {
       "id": "n31",
@@ -881,12 +913,13 @@
       "partial": "—",
       "failure": "—",
       "decision": "昇格の条件の数字は本人が決める",
-      "implementation": "未実装(提案)",
+      "implementation": "未着手",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "自動で重複にした行は分母に入れない",
       "source_id": "613-N31",
-      "plain_title": "例外と失敗の割合を見守る"
+      "plain_title": "例外と失敗の割合を見守る",
+      "implementation_memo": "未実装(提案)"
     }
   ],
   "edges": [

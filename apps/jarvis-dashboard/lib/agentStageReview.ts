@@ -1,5 +1,5 @@
 /**
- * AI社員の段階（設計中 → 運用確認 → 運用）の週次見直し（/review「AI社員の段階」）。
+ * AI社員の段階（設計中 → 製作中 → 運用確認 → 運用）の週次見直し（/review「AI社員の段階」）。
  *
  * 提案を作るのは土曜 9:00 の scripts/jarvis_agent_stage_review.py（週次稼働の履歴と判断ログから・AI なし）→ sync_meta.agent_stage_review。
  * 松野さんが 上げる／見送る／来週また＋理由 を押すと owner_decisions（surface=agent_stage）に残り、
@@ -7,7 +7,7 @@
  */
 import { createServiceClient } from "@/lib/supabase/admin";
 
-export type Stage = "設計中" | "運用確認" | "運用";
+export type Stage = "設計中" | "製作中" | "運用確認" | "運用";
 
 export type StageProposal = {
   key: string;

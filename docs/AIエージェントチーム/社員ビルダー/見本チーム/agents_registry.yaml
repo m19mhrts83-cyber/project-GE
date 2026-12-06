@@ -1,7 +1,7 @@
 # 社員ビルダーの見本チーム（架空）。実在の人・会社・物件・金額・連絡先は入れていない。
 # 形は本物の docs/AIエージェントチーム/agents_registry.yaml と同じ（必要な所だけ）。
 # 使い道: デモ画面のデータ（scripts/agent_builder_demo.py）と、自分のチームを始める時の書き方の見本。
-# 状態 status: 候補 | 設計中 | 運用確認 | 運用 | 停止
+# 状態 status: 候補 | 設計中 | 製作中 | 運用確認 | 運用 | 停止（6段階）
 
 hub: docs/AIエージェントチーム/社員ビルダー/見本チーム
 # 見本（架空）の印。画面の頭に「デモ・架空の見本」と出す。自分のチームにしたら消す（agent_builder_setup.py が消す）
@@ -76,7 +76,7 @@ agents:
   '123':
     name: 見学予約受付係
     path: 100_問い合わせ受付室/123_見学予約受付係
-    status: 設計中
+    status: 製作中
     report: consult
     trigger: イベント
     schedule: 予約フォームの送信
