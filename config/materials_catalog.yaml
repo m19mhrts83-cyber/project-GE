@@ -182,7 +182,27 @@ items:
   lane: iketomo
   title: 自前の型の一覧（Claude 用のデザインの型）
   url: https://github.com/m19mhrts83-cyber/project-GE-private/blob/main/docs/%E3%81%84%E3%81%91%E3%81%A8%E3%82%82_NanoBanana2_showcase/claude_design/%E5%9E%8B%E3%81%AE%E4%B8%80%E8%A6%A7.md
-  note: スタイル見本を手本にした型。絵つきで選ぶ。非公開リポ（GitHub にログインした本人だけ見える）
+  note: スタイル見本を手本にした型（見た目の型8・並べ方の型3。採用＝和モダン・ダッシュボード・パステル）。絵つきで選ぶ。非公開リポ（GitHub にログインした本人だけ見える）
+- id: iketomo-nb2-ds-wa-modern
+  lane: iketomo
+  title: "Claude の Design System: 和モダン"
+  url: https://claude.ai/artifact/ErsrBPWvfsGBMP9QEAjE6b
+  note: 神大家の物件資料の表紙・方針の発表向け。スライドを頼む時に名前を言う。本人だけ見える
+- id: iketomo-nb2-ds-dashboard
+  lane: iketomo
+  title: "Claude の Design System: 数字ボード"
+  url: https://claude.ai/artifact/XxrL8cK5ketVJc6PK13MLc
+  note: 社内報告・月次の数字向け（ダッシュボードの型）。本人だけ見える
+- id: iketomo-nb2-ds-pastel
+  lane: iketomo
+  title: "Claude の Design System: パステル研修"
+  url: https://claude.ai/artifact/JUPyb4ep5eqEfPYwSZ6ti1
+  note: DX互助会の講座資料向け。Slides で選んで1枚作れた（2026-12-06）。本人だけ見える
+- id: iketomo-nb2-ds-zen
+  lane: iketomo
+  title: "Claude の Design System: 竹と白の誌面"
+  url: https://claude.ai/artifact/V9KFSG69S1Wa7yJNWxR5b9
+  note: 写真入りの物件資料・章扉向け。本人だけ見える
 - id: iketomo-202610-agent-team
   lane: iketomo
   title: 2026-10 自分専用AIエージェントチーム構築術（Day1+Day2）
