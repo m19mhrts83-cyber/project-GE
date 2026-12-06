@@ -93,7 +93,7 @@ export default function ReviewLoop({
 
       <section className="rl-block" aria-labelledby={`${idA}-h`}>
         <h4 id={`${idA}-h`}>
-          <span className="rl-tag">手順 1</span>点検を頼む文（別の AI に貼る・任意）
+          <span className="rl-tag">手順 1</span>点検を頼む文（{words.reviewer}に貼る）
         </h4>
         <PromptSummaryBox summary={summaries.review} />
         <label className="rl-label" htmlFor={idA}>
@@ -106,13 +106,17 @@ export default function ReviewLoop({
         <FullText text={reviewText} />
       </section>
 
+      <details className="rl-optional">
+        <summary>
+          手順 2 は、返ってきた指摘をそのまま{words.fixWho}に貼って「これ直して」で足ります。依頼文に組み立てたい時だけ、ここを開く（任意）
+        </summary>
       <section className="rl-block" aria-labelledby={`${idB}-h`}>
         <h4 id={`${idB}-h`}>
-          <span className="rl-tag">手順 2</span>直す依頼文（{words.fixWho}に貼る）
+          <span className="rl-tag">欄B・任意</span>直す依頼文を組み立てたい時だけ（{words.fixWho}に貼る）
         </h4>
         <PromptSummaryBox summary={summaries.fix} />
         <label className="rl-label" htmlFor={idB}>
-          別の AI の点検結果を貼る<small>上の「私が思ったこと」も一緒に入ります</small>
+          点検結果を貼る<small>上の「私が思ったこと」も一緒に入ります</small>
         </label>
         <textarea id={idB} className="rl-input" rows={5} value={result} onChange={(e) => setResult(e.target.value)} placeholder="返ってきた指摘を、そのまま貼る" />
         <div className="rl-row">
@@ -121,6 +125,7 @@ export default function ReviewLoop({
         </div>
         <FullText text={fixText} />
       </section>
+      </details>
 
       <p className="rl-note">
         欄に書いた中身は、この画面の中で依頼文に差し込むだけです。どこにも送らず、保存もしません（ページを閉じると消えます）。flow.json を直すのは、今までどおり会話と PR です。

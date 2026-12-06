@@ -1394,3 +1394,8 @@
   .ab-scope .ap-stagemap-step.is-now.ap-stagemap-run { background: #12352b; border-color: #86efac; }
   .ab-scope .ap-stagemap-step.is-now.ap-stagemap-idea { border-color: #c3ccd6; }
 }
+
+/* 欄B（直す依頼文の組み立て）は任意なので畳む（2026-12-06） */
+.rl-optional { border: 1px dashed var(--line); border-radius: var(--ap-r); padding: 8px var(--ap-s3); min-width: 0; }
+.rl-optional > summary { cursor: pointer; font-size: 0.85rem; color: var(--muted); }
+.rl-optional[open] > summary { margin-bottom: 10px; }
