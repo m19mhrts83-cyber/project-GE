@@ -21,6 +21,7 @@ test('今の場所: 画面ごとにタブと画面が1つに決まる', () => {
   assert.equal(at('/312', 'tab=misses'), 'desk/312');
   assert.equal(at('/313/bulk'), 'left/313');
   assert.equal(at('/drafts/abc'), 'desk/drafts');
+  assert.equal(at('/deals'), 'desk/deals');
   assert.equal(at('/week'), 'week/week');
   assert.equal(at('/rules'), 'week/rules');
   assert.equal(at('/review'), 'week/review');
@@ -30,7 +31,7 @@ test('今の場所: 画面ごとにタブと画面が1つに決まる', () => {
 });
 
 test('全部の画面がどこかのタブに載っている（app/ の page と突き合わせ）', () => {
-  const pages = ['/', '/all', '/desk', '/drafts', '/misses', '/review', '/rules', '/slides', '/uiux', '/week', '/zaim', '/312', '/313'];
+  const pages = ['/', '/all', '/deals', '/desk', '/drafts', '/misses', '/review', '/rules', '/slides', '/uiux', '/week', '/zaim', '/312', '/313'];
   for (const p of pages) assert.ok(nav.navState(p, '').page, p);
   assert.equal(nav.navHidden('/login'), true);
   assert.equal(nav.navHidden('/'), false);

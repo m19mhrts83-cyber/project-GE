@@ -2538,3 +2538,7 @@ button.primary:disabled,
   .topnav-in { padding: 0 8px; }
   .topnav-pages a { padding: 0 8px; }
 }
+
+/* 物件の判断ボタン（/deals）。3つを横に等分し、スマホでも押しやすい高さ */
+.deal-acts { flex-wrap: nowrap; }
+.deal-acts button { flex: 1 1 0; min-width: 0; height: auto; min-height: 48px; padding: 6px 8px; line-height: 1.3; }

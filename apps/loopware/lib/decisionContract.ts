@@ -113,6 +113,9 @@ export const ACTIONS = [
   "defer", // おすすめに出たが今週は見送り（候補に残す）
   "left", // 先週残ったものの振り返り（理由と次の手）
   "commit", // その週の割付を確定（反映の単位）
+  // 物件（kurashift_deal・Nody の物件判断ボタン。アイテム307）
+  "inquiry_draft", // 問い合わせメールの下書きを頼んだ（送信はしない）
+  "deep_research", // 内見の判断のため詳しい調査に回した
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -156,6 +159,8 @@ const OUTCOME_OF: Record<string, Outcome> = {
   rule_revert: "note",
   left: "note",
   commit: "note",
+  inquiry_draft: "take",
+  deep_research: "take",
 };
 
 export function outcomeOf(action: string): Outcome {

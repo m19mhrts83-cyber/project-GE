@@ -3,7 +3,7 @@
  * 今いる場所は「タブ（太字・下線）＋その下の行の現在の画面（塗り）」で示す。
  * 今の行き来（ハブのリンク・下部タブ）から決めた:
  *   ホーム … ハブと、毎日は開かない画面（Zaim・資料・画面の好み）
- *   デスク … その場で決める画面（メール・まとめて・見落とし・下書き・312 入口）
+ *   デスク … その場で決める画面（メール・物件・まとめて・見落とし・下書き・312 入口）
  *   残り   … 決めきれなかった・片付けが残っているもの（残り・次の一手・313 出口）
  *   週次   … 週に1回の画面（今週の9件・今週の学び・週1のレビュー）
  */
@@ -27,6 +27,7 @@ export const NAV_PAGES: NavPage[] = [
   { key: "uiux", label: "画面の好み", href: "/uiux", tab: "home", match: under("/uiux") },
 
   { key: "desk", label: "メール", href: "/desk?surface=triage", tab: "desk", match: (p, q) => under("/desk")(p) && q.get("view") !== "left" },
+  { key: "deals", label: "物件", href: "/deals", tab: "desk", match: under("/deals") },
   { key: "all", label: "まとめて", href: "/all", tab: "desk", match: under("/all") },
   { key: "misses", label: "見落とし", href: "/misses?surface=triage", tab: "desk", match: under("/misses") },
   { key: "drafts", label: "下書き", href: "/drafts", tab: "desk", match: under("/drafts") },
