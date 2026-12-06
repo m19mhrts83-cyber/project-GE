@@ -14,3 +14,10 @@ outlets:
       - id: required_artifact
         check: readable_artifacts
         args: {minimum: 1}
+  property_research_check:
+    employee: "117"
+    mode: observe
+    rules:
+      - id: research_sources
+        check: readable_artifacts
+        args: {minimum: 1}
