@@ -404,11 +404,25 @@ export default function AgentTeamClient({
     setLastView((m) => (m[group.id] === tab ? m : { ...m, [group.id]: tab }));
   }, [group.id, tab]);
   const tabsRef = useRef<HTMLDivElement>(null);
+  // ページ上の「社員を1体ずつ紹介する動きを見る」（#builder）: 組織紹介タブへ移り、ビルダーの枠まで送る
+  const [builderJump, setBuilderJump] = useState(0);
+  useEffect(() => {
+    if (!builderJump || tab !== "org") return;
+    const id = window.requestAnimationFrame(() =>
+      document.getElementById("builder")?.scrollIntoView({ block: "start", behavior: "smooth" })
+    );
+    return () => window.cancelAnimationFrame(id);
+  }, [builderJump, tab]);
   // ホームの「成熟度の詳細」から #maturity で来たら成熟度タブを開く
   useEffect(() => {
     // 週次レビュー（/review）・314 の Slack から #activity で来たら週次稼働タブを開く
     const open = () => {
       const hash = window.location.hash;
+      if (hash === "#builder") {
+        setTab("org");
+        setBuilderJump((n) => n + 1);
+        return;
+      }
       // 見方の名前そのまま（#perms・#ops・#map など）でも開ける。社員ページの「…で一覧」から来る
       const named = (TAB_GROUPS.flatMap((g) => g.views.map((v) => v.id)) as string[]).includes(hash.slice(1)) ? (hash.slice(1) as Tab) : undefined;
       const target = hash.startsWith("#genre-") ? "genre" : named;
@@ -1047,11 +1061,21 @@ export default function AgentTeamClient({
 
       {tab === "org" ? (
         <section className="home-section" aria-label="組織紹介">
+          <div id="builder" className="ab-builder-howto" role="note">
+            <strong>ビルダーの使い方</strong>
+            <ol>
+              <li>
+                下の枠の上の方の <b>「▶ 説明を再生」</b> を押すと、社員が1体ずつ紹介される動きが始まります（約4分）。初めて開いた時は自動で始まることもあります。
+              </li>
+              <li>再生中は、スペースで一時停止・矢印キーで前後・「スキップ」で閉じます。</li>
+              <li>組織図の社員を押すと、その社員の仕事が見られます。</li>
+            </ol>
+          </div>
           <p className="ab-diff-line">
             <strong>ビルダー</strong>＝考え方の叩き台（いけともさんの Agent Team Builder で作った編成の参考）／
-            <strong>右の組織図</strong>＝今の実際（registry と flow.json から毎回作る）。
+            <strong>下の組織図</strong>＝今の実際（registry と flow.json から毎回作る）。
           </p>
-          <div className="ab-intro-org">
+          <div className="ab-builder-wide">
             <div>
               <iframe
                 className="ab-builder-frame"
@@ -1068,6 +1092,8 @@ export default function AgentTeamClient({
                 表示されない時はこのボタンで開いてください（ビルダー側の都合で埋め込めなくなる事があります）。
               </p>
             </div>
+          </div>
+          <div className="ab-builder-now">
             <div>
               <h2 style={{ fontSize: "1rem", margin: "0 0 8px" }}>今の組織図（{departments.length}室・{agents.length}人）</h2>
               <OrgMotion org={org} agents={agents} departments={departments} orcaBots={orcaBots} flowSummaries={flowSummaries} onAdvisorTab={(t) => setTab(t as Tab)} compact {...ORG_LABELS} />

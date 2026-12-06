@@ -52,6 +52,12 @@ export default function AgentTeamPage() {
           この仕組みを自分の PC に入れるには
         </Link>
       </p>
+      <p className="ab-builder-cta">
+        <a className="ab-builder-cta-btn" href="#builder">
+          ▶ 社員を1体ずつ紹介する動きを見る
+          <small>いけともさんの Agent Team Builder ／ 押すと下の「編成の考え方」のビルダーへ移ります</small>
+        </a>
+      </p>
       <TimeUsePanel />
       <TimelinePanel timeline={timeline} today={dayOfWeekJst(new Date())} />
       <WeeklyChangesPanel weeks={changesData.weeks as WeeklyChangeWeek[]} source={changesData.source} />
