@@ -110,6 +110,7 @@
    - CSV の最終取引日のラグ（従来）
    - Zaim の更新日時・エラー表示（2026-11-25〜）。**更新日時が閾値内でエラーなし → 取引が古くても stale にせず「取引なし・連携OK」（`sync_state: alive_no_txn`）**。更新日時が古い（`sync_stopped`）／エラー表示（`needs_reauth`・`sync_error`）→ stale。更新日時が取れない・口座が画面で見つからない（`unverified`）→ 従来の CSV 判定に戻し「更新日時は確かめられなかった」と表示（安全側）
 2. 許可時: `jarvis_zaim_bank_sync_manual.py --from-stale`（または `jarvis_zaim_reconnect.py --from-stale`）。ログイン OTP は YAML `otp_channel` がある口座のみ。**コードの取得はログイン専用の `jarvis_login_otp.py`（2026-12-06 アイテム321 P0）**：「更新」を押した後に届いた物だけ・差出人（具体名）一致必須・振込/送金の語は除外・桁数固定。入力欄とボタンは YAML の `otp_input_selector`／`otp_submit_selector`／`otp_submit_text` にある物だけ（無ければ人へ）。`--try-otp` は最初に chat.db（フルディスクアクセス）を確かめ、読めない SMS 口座は始めない。試行は再ログイン台帳（1サイト1日2回・22〜7時なし・停止中は試さない）と監査ログ（`.jarvis_state/relogin_audit.jsonl`、値なし）に残る。送金アシストの `jarvis_transfer_otp.fetch_otp` は再ログインでは使わない
+   - **パスワードの保存（2026-12-06 アイテム321 P1）**：`jarvis_credential_store.py` の `exists／read／save_next／promote` が唯一の入口。保存先は `JARVIS_CRED_BACKEND`（`1password`＝エージェント保管庫・書込み鍵 jarvis-agents-rw／`keychain`＝暫定）。項目は `relogin_<サイト>`（セキュアノート）、欄は `password_current／_next／_previous`。変えたら `#ai-hub` に項目と時刻だけ一報（値なし）。消さない（空にするだけ）。旧キーチェーンからの一度きりの移行は `jarvis_credential_migrate.py`（既定は計画だけ・`--apply` で実行・移し先に違う値があれば上書きしない）
 3. `jarvis_zaim_watch_runner.py --skip-finance`（二重取込・費目の安全適用）
 4. 残留 stale／失敗があれば Todoist または `#ops`（dedupe あり）
 
