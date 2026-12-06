@@ -35,7 +35,7 @@
   2. **二重取込・集計の安全な直し**: Watch runner の高確信度アクションを適用
   3. **費目学習（二段）**: 前回CSV×今回CSVの費目変化を累積。**その他系→店名キー**（除外店以外）、**食費など→店+金額キー**。`count>=2` で Web 自動直し。結果を `/zaim` と Slack `#report` に載せる
   4. **開いたときの状態**: 定時サイクル後、ダッシュ冒頭が「遅れなし／学習・修正は確認用」に近づくこと
-- **重複外しの自動実行（2026-12-06 松野さん決定）**: weekly（火・金12:00、`launchd/zaim_csv_weekly_runner.sh`）の CSV 取込み成功後に `scripts/jarvis_zaim_dup_exclude.py --apply --yes --types A` を自動で呼ぶ。**型Aのみ・1回5件まで**。型B（同カード・日・額・店で片方だけメモあり）は自動で外さず、候補数をログと報告に出すだけ。失敗しても取込みは失敗にしない。記録は `.jarvis_state/zaim_dup_exclusions.json`（run_id 付き）、戻すのは `--revert-run`。
+- **重複外しの自動実行（2026-12-06 松野さん決定）**: weekly（毎日12:00、`launchd/zaim_csv_weekly_runner.sh`）の CSV 取込み成功後に `scripts/jarvis_zaim_dup_exclude.py --apply --yes --types A` を自動で呼ぶ。**型Aのみ・1回5件まで**。型B（同カード・日・額・店で片方だけメモあり）は自動で外さず、候補数をログと報告に出すだけ。失敗しても取込みは失敗にしない。記録は `.jarvis_state/zaim_dup_exclusions.json`（run_id 付き）、戻すのは `--revert-run`。
 - **登録の決まり（2026-11-30）**: 証券の増収・減収（評価の値動きメモ）は履歴として残し収支に入れない。誰が登録しても必ず「集計に含めない（常に含めない）」を選び、再読み込みで確認する（確認できなければ成功扱いにせず `#ops`）。登録は `zaim_money_create.py`（区分に増収・減収があれば自動で除外・終了コード4＝登録済みで未確認＝再登録しない）、やり直し・戻すは `zaim_exclude_after_create.py`。手入力の漏れは Watch の `must_exclude` が拾う
 - **やらないこと**
   - 対外送信・秘密の再掲・勝手な Todoist close
@@ -47,7 +47,7 @@
 ## 2. 動き出す合図
 
 - [x] **時間（本線・朝）**: 火・金 **09:00** JST — bank check ＋（設定時）stale 更新 ＋ Watch（`--skip-finance`）
-- [x] **時間（本線・昼）**: 火・金 **12:00** JST — CSV 取込 → learn → Watch → snapshot
+- [x] **時間（本線・昼）**: 毎日 **12:00** JST（2026-12-06 松野さん決定） — CSV 取込 → learn → Watch → snapshot
 - [x] **時間／CI**: GHA `zaim-finance-sync` — check と Watch（**更新ボタンは押さない**）
 - [x] **人が頼む（副）**: 「Zaim 見て」「再接続して」「費目直して」等 → runner／reconnect
 - [x] **ダッシュキュー**: `/zaim`「今すぐ更新」→ Mac `refresh_queue` poll
@@ -113,7 +113,7 @@
 3. `jarvis_zaim_watch_runner.py --skip-finance`（二重取込・費目の安全適用）
 4. 残留 stale／失敗があれば Todoist または `#ops`（dedupe あり）
 
-### B. 火・金 12:00（CSV＋学習）
+### B. 毎日 12:00（CSV＋学習。前年 metrics・MQ月次 refresh・エアウォレット確認は金曜のみ）
 
 1. Zaim CSV export（Playwright・`zaim_playwright.lock` 共有）
 2. finance／energy メトリクス push（既存 runner）
@@ -138,7 +138,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
 | ノード案 | 既存スクリプト／手段 |
 |---|---|
-| 起動（火金09 / 火金12 / キュー／人） | launchd / GHA / refresh_queue / 会話 |
+| 起動（火金09 / 毎日12 / キュー／人） | launchd / GHA / refresh_queue / 会話 |
 | Zaim 更新日時の取得 | `jarvis_zaim_online_accounts.py --fetch`（読み取り専用・火金09:00 の runner が先に1回） |
 | check | `jarvis_zaim_bank_sync_check.py` |
 | stale 更新 | `jarvis_zaim_bank_sync_manual.py` / `reconnect`（Mac） |
@@ -169,6 +169,6 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_agent_team_statu
 | 2026-10-22 | その他系は店名キー、それ以外は店+金額の二段に。Amazon／アオキ等は店名キー除外 |
 | 2026-11-25 | 銀行連携ウォッチの誤検知を直した（ラコ #57）。CSV の最終取引日だけでは「取引がないだけ」を遅れと誤る（滋賀銀行が14日遅れ扱い）ため、Zaim 連携設定ページの「最終更新」・エラー表示も判定に加えた。取得は読み取り専用で火・金の既存 runner 内に1回（新しい常駐なし）。取れないときは従来判定に戻し明示。口座名が画面と合わないものは YAML `online_match` で結ぶ |
 | 2026-11-24 | 作業フロー第1稿を作成（flow.md 全面改訂・flow.json・flow.html・chatgpt_review_pack.md）。重複（型A・型B・拡張＝判断キュー）と費目・内訳の学習を Loopware の判断ログへ。決定済み: 重複の既定対象・置き場=Loopware・既存773件の一括採用→新規は提案→承認・内訳の学習。docs のみ（コード・Zaim・実データは未変更）。status は変えていない |
-| 2026-11-30 | 集計設定の自動直しで、保存直後の画面の再読み込みと確認の開き直しが重なると例外で全体が落ち、**保存できていても失敗扱い・残りの件も未実行**になっていた。中断だけ開き直す（最大3回）・想定外の失敗は1件ごとに記録して続行。読み方の注意: Mac の品質ウォッチは火・金昼の CSV を見るので、直した後も次の CSV まで同じ指摘が残る（今の状態はクラウド同期の最新 CSV か Zaim で確かめる）。銀行連携の「未検出」は CSV の支払元／入金先だけで見るため、取引行が出ない残高だけの口座は Zaim の更新日時一覧にあっても未検出になる（未修正） |
+| 2026-11-30 | 集計設定の自動直しで、保存直後の画面の再読み込みと確認の開き直しが重なると例外で全体が落ち、**保存できていても失敗扱い・残りの件も未実行**になっていた。中断だけ開き直す（最大3回）・想定外の失敗は1件ごとに記録して続行。読み方の注意: Mac の品質ウォッチは毎日昼の CSV を見るので、直した後も次の CSV まで同じ指摘が残る（今の状態はクラウド同期の最新 CSV か Zaim で確かめる）。銀行連携の「未検出」は CSV の支払元／入金先だけで見るため、取引行が出ない残高だけの口座は Zaim の更新日時一覧にあっても未検出になる（未修正） |
 | 2026-11-30 | 銀行連携ウォッチの直し: CSV に取引行が無い口座（残高だけの口座など）も、Zaim の更新日時一覧にあればその日時で判定する（一覧に無い・取れないときは従来どおり「未検出」。上の行の未修正はこれで解消）。一覧が代表口座名＋ほかN件の表示で名前が合わない口座は、非公開の `.jarvis_state/zaim_bank_sync_watch.private.json` の `online_match` で接続に結ぶ（見本 `*.private.example.json`）。クラウド（GHA）は一覧も非公開ファイルも持たないので従来判定のまま |
-| 2026-12-06 | 重複外しを週2回自動に（型Aのみ・1回5件まで。型Bは候補数を出すだけ。松野さん決定） |
+| 2026-12-06 | CSV 取込みを毎日12:00に（火・金→毎日。前年 metrics・MQ月次 refresh・エアウォレット確認は金曜のみ。外部負荷を増やさない）。重複外しも取込みごとの毎日自動に（型Aのみ・1回5件まで。型Bは候補数を出すだけ。松野さん決定） |

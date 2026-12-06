@@ -57,7 +57,7 @@ Zaim（家計簿）の**収入・支出の財務記録を正しく保つ**。①
 
 | 資産 | 中身 | 状態 | 確認した根拠 |
 |---|---|---|---|
-| Zaim CSV 取込 | `zaim_csv_export.py`（Playwright・Mac のみ）。launchd 火・金 12:00（`zaim_csv_weekly_runner.sh`）。出力は OneDrive 配下の `Zaim.<年>年度.csv` | 実装済 | launchd の予定を確認。ログが 11/10・13・17・20 にある（中身は未読）。2026年度 CSV は 1/1〜11/18 の payment 6,970 行。**列に明細 ID は無い**（日付・方法・カテゴリ・カテゴリの内訳・支払元・品目・メモ・お店・支出・集計の設定ほか） |
+| Zaim CSV 取込 | `zaim_csv_export.py`（Playwright・Mac のみ）。launchd 毎日 12:00（`zaim_csv_weekly_runner.sh`）。出力は OneDrive 配下の `Zaim.<年>年度.csv` | 実装済 | launchd の予定を確認。ログが 11/10・13・17・20 にある（中身は未読）。2026年度 CSV は 1/1〜11/18 の payment 6,970 行。**列に明細 ID は無い**（日付・方法・カテゴリ・カテゴリの内訳・支払元・品目・メモ・お店・支出・集計の設定ほか） |
 | 品質検知（重複） | `jarvis_zaim_quality_check.py` の `find_pairs`＝**型A**（スマートレシート合計＝カード1行。日常店キーワード・±1日・±3円）、Amazon サイト×カード、must_include／must_exclude、費目レビュー | 一部 | 型B・拡張（同カード同日同額・行数ちがい）は無い。2026年度の既存ウォッチは 127 組中 5 組が『両方含める』 |
 | Watch runner | `jarvis_zaim_watch_runner.py`＝学習→品質検知→安全な集計／高確信度費目の自動適用→snapshot→changelog→push。`--limit 8`・`--skip-apply`・`--skip-learn`・`--dry-run` | 一部 | 自動適用は本人採用の前に動く（count≥2） |
 | Zaim 画面の反映 | `215_kamiooya/C1_cursor/finance/zaim_budget_sync/zaim_money_edit.py`（Playwright）＝`set_aggregate`（集計に含める／含めない）・`set_category`（費目＋内訳）。Zaim API には『集計に含めない』が無いため画面操作 | 一部 | **行は金額＋店名で探す**。changelog（8/2〜11/20・重複除く）で費目直しの失敗 55／成功系 13、集計直しの失敗 7／成功系 11。理由は『明細行が見つからない』『保存ボタンが見つからない』が中心 |
@@ -229,7 +229,7 @@ flowchart TD
 
 | # | 工程（主体｜実行者・道具／開始） | 入力 → 処理 | 保存先／画面／報告 | 成功／部分成功／失敗 | 判断点 | 実装・今回の状態 |
 |---|---|---|---|---|---|---|
-| 1 | **起動（定時／GHA／「今すぐ更新」キュー／人の依頼）**<br>プログラム｜launchd 火・金 12:00（zaim_csv_weekly_runner.sh）／GHA zaim-finance-sync（check と Watch。取込はしない）／jarvis_zaim_refresh_queue_poll.py／人（会話）<br>開始: カレンダー時刻・キュー・依頼 | なし（runner が .env.jarvis_private を読む。値はログに出さない）<br>→ 該当スクリプトを起動し ~/Library/Logs/jarvis_zaim/ にログを残す | 保存: Mac ログ<br>画面: なし<br>報告: なし（結果は 24／25） | 成功: ログ末尾が正常終了<br>部分: —<br>失敗: ログが無い（Mac スリープ等）／rc≠0 → 25 | なし | 実装済<br>今回: 確認済／確認済み<br><sub>根拠: launchd の予定は火・金 12:00（install_zaim_csv_weekly_launchd.sh）。~/Library/Logs/jarvis_zaim/ に 11/10・13・17・20 のログがある（中身は未読）</sub> |
+| 1 | **起動（定時／GHA／「今すぐ更新」キュー／人の依頼）**<br>プログラム｜launchd 毎日 12:00（zaim_csv_weekly_runner.sh）／GHA zaim-finance-sync（check と Watch。取込はしない）／jarvis_zaim_refresh_queue_poll.py／人（会話）<br>開始: カレンダー時刻・キュー・依頼 | なし（runner が .env.jarvis_private を読む。値はログに出さない）<br>→ 該当スクリプトを起動し ~/Library/Logs/jarvis_zaim/ にログを残す | 保存: Mac ログ<br>画面: なし<br>報告: なし（結果は 24／25） | 成功: ログ末尾が正常終了<br>部分: —<br>失敗: ログが無い（Mac スリープ等）／rc≠0 → 25 | なし | 実装済<br>今回: 確認済／確認済み<br><sub>根拠: launchd の予定は火・金 12:00（install_zaim_csv_weekly_launchd.sh）。~/Library/Logs/jarvis_zaim/ に 11/10・13・17・20 のログがある（中身は未読）</sub> |
 | 2 | **停止スイッチ・排他ロックの確認**<br>プログラム｜zaim_playwright.lock・口座 automation:off・JARVIS_ZAIM_*_DISABLE（確認できたのは bank sync と 費目 Slack 報告の2つ）<br>開始: 起動直後 | env・state の disabled・ロックファイル<br>→ 止める印があれば取込・反映をしない。Playwright は 1 本ずつ | 保存: ログ<br>画面: なし<br>報告: 停止・ロック競合は #ops（ゼロ報告は連投しない） | 成功: 止める印を守って進む／止まる<br>部分: —<br>失敗: 読めない→安全側（その系統だけ止める） | なし（停止は人だけが決める） | 一部<br>今回: 未検証／一部確認<br><sub>根拠: bank sync の DISABLE は jarvis_zaim_bank_sync_check.py で確認。重複・費目の自動適用を止める専用スイッチは未実装（§10 の提案）</sub> |
 | 3 | **Zaim CSV 取込（2026年度の明細）**<br>プログラム｜zaim_csv_export.py（Playwright）→ OneDrive 配下の Zaim.<年>年度.csv（Mac のみ）<br>開始: ノード1 の後 | Zaim の Web ログイン状態（秘密は出さない）<br>→ CSV を書き出す | 保存: OneDrive 配下の CSV<br>画面: なし<br>報告: 失敗は 25 | 成功: CSV が最新日付まで書けた<br>部分: 古い日付まで／一部の年度だけ<br>失敗: ログイン壁・書き出し失敗 | なし | 実装済<br>今回: 確認済／確認済み<br><sub>根拠: 2026年度 CSV は 1/1〜11/18 の 6,970 payment 行を読めた（列は日付〜集計の設定。明細 ID の列は無い）。GHA だけでは読めない（Mac の OneDrive 配下）</sub> |
 | 4 | **取込結果の検証（行数・日付範囲・列・前回との差）**<br>プログラム｜新規の小さな検査（jarvis_zaim_quality_check.py に足す想定）<br>開始: ノード3 の後 | 今回 CSV・前回の索引（zaim_learn_csv_index.json）<br>→ 列が揃っているか・日付が進んだか・行数が急に減っていないか。NG なら以降を止める | 保存: ログ・判断ログの run 記録<br>画面: なし<br>報告: NG は #ops | 成功: OK→重複・費目へ<br>部分: 一部の年度だけ OK<br>失敗: 検査自体が失敗→以降を止める（成功とみなさない） | 検査の閾値（急減の目安）は本人と決める | 未実装(提案)<br>今回: 未実行／提案<br><sub>根拠: 現行は検証なしで 学習（12）へ進む（3→12）</sub> |
@@ -264,7 +264,7 @@ flowchart TD
 |---|---|---|---|---|---|---|
 | 19 | **Zaim 画面で反映（集計から除く／費目・内訳を直す）**<br>プログラム｜215_kamiooya/C1_cursor/finance/zaim_budget_sync/zaim_money_edit.py（Playwright）。担当は別 worker<br>開始: 承認・自動条件を満たした行ごと | 反映依頼（11／16）・明細 ID<br>→ Zaim API には『集計に含めない』が無いため画面操作。明細 ID の詳細画面を直接開く案（URL に ID が出る＝申し送り）。1行ずつ・--limit を守る | 保存: Zaim（外部）<br>画面: Zaim の画面<br>報告: なし（結果は 22） | 成功: 行ごとに保存まで進んだ<br>部分: 一部の行だけ成功<br>失敗: 行が見つからない・保存ボタンが無い・モーダル待ちで止まる（同額2行で止まる＝申し送り） | なし | 一部<br>今回: 未検証／確認済み<br><sub>根拠: 現行は金額＋店名で行を探す。changelog（8/2〜11/20）では費目直しの失敗が55件（重複除く）、集計直しの失敗が7件。理由は『明細行が見つからない』『保存ボタンが見つからない』が中心</sub> |
 | 20 | **保存の確認（モーダルが閉じたか・失敗理由）**<br>プログラム｜zaim_money_edit.py（同じ Playwright セッション内）<br>開始: ノード19 の直後 | 画面の状態<br>→ 保存後にモーダルが閉じ、同じ明細を開き直して値が変わったかを見る。待ち時間は上限つき。失敗理由を行ごとに残す | 保存: changelog（zaim_watch_changelog.json）<br>画面: なし<br>報告: 失敗は #ops | 成功: 保存まで確認できた<br>部分: 一部の行だけ<br>失敗: 保存できない→19 に1回だけ戻す（以降は人） | なし | 一部<br>今回: 未検証／一部確認<br><sub>根拠: 現行は rc と changelog の status（failed／pending_confirm／confirmed）。『保存した』と『画面に出た』は別の確認</sub> |
-| 21 | **画面反映の確認（次の CSV で読み戻す）**<br>プログラム｜jarvis_zaim_quality_check.py（読み戻しの比較を足す）<br>開始: 次の CSV 取込の後（火・金） | 反映依頼・次の CSV<br>→ 『集計の設定』『カテゴリ』『内訳』が期待どおりになったかを、明細 ID か row_key＋連番で行ごとに比べる | 保存: 判断ログ（結果）<br>画面: Loopware /zaim<br>報告: 差が残る行を #report | 成功: 期待どおり<br>部分: 一部の行だけ<br>失敗: 読めない→『未確認』とし、成功にしない | なし | 未実装(提案)<br>今回: 未実行／提案<br><sub>根拠: 保存の確認（20）とは別の成否。CSV が火・金だけなので確認は最大3〜4日遅れる</sub> |
+| 21 | **画面反映の確認（次の CSV で読み戻す）**<br>プログラム｜jarvis_zaim_quality_check.py（読み戻しの比較を足す）<br>開始: 次の CSV 取込の後（毎日） | 反映依頼・次の CSV<br>→ 『集計の設定』『カテゴリ』『内訳』が期待どおりになったかを、明細 ID か row_key＋連番で行ごとに比べる | 保存: 判断ログ（結果）<br>画面: Loopware /zaim<br>報告: 差が残る行を #report | 成功: 期待どおり<br>部分: 一部の行だけ<br>失敗: 読めない→『未確認』とし、成功にしない | なし | 未実装(提案)<br>今回: 未実行／提案<br><sub>根拠: 保存の確認（20）とは別の成否。CSV が火・金だけなので確認は最大3〜4日遅れる</sub> |
 
 ### 保存・画面・報告
 
@@ -356,7 +356,7 @@ flowchart TD
 
 ## 7. 費目・内訳（検出・学習・提案→承認・自動・過去分134行の見直し）
 
-**検出**（ノード12）: 火・金の CSV 前後差分。直す点（K4）: ①費目が同じでも**内訳だけ変わった行**を拾う ②Jarvis 自身の適用行（snapshot の `auto_applied`）を除く ③同一 row_key の行は連番か明細 ID で区別する。
+**検出**（ノード12）: 毎日の CSV 前後差分。直す点（K4）: ①費目が同じでも**内訳だけ変わった行**を拾う ②Jarvis 自身の適用行（snapshot の `auto_applied`）を除く ③同一 row_key の行は連番か明細 ID で区別する。
 
 **学習**（ノード13→14）: 本人が直した行だけを入力にする。鍵＝店／店＋金額／店＋品目の語／店＋金額帯。**費目と内訳を一組**で持つ。count≥2 は『仮説』に上げるだけ。**CSV 多数決（bootstrap）と自動適用の行は入力にしない**（K6）。衝突（conflict）は仮説にしない。
 
@@ -515,7 +515,7 @@ flowchart TD
 
 **D. 運用して回った証拠**（Stage ごと。ログ・判断ログ・読み戻しで確認）
 
-- [ ] 【Stage 0】型A・型B の PR（別 worker）がマージされ、次の CSV 取込（火・金 12:00）で、直した行の『集計の設定』が読み戻しで期待どおりになった（行ごと。失敗の行は人）
+- [ ] 【Stage 0】型A・型B の PR（別 worker）がマージされ、次の CSV 取込（毎日 12:00）で、直した行の『集計の設定』が読み戻しで期待どおりになった（行ごと。失敗の行は人）
 - [ ] 基準の取得ができ、読取失敗の時に重複系だけ止まった（実際に確認）
 - [ ] 判断が owner_decisions に保存され（persisted:true）、適用 decision_id が run に残った
 - [ ] 『重複じゃない』の判断が次回の基準として効いた（本人が『次も』を選んだ分だけ）
@@ -523,7 +523,7 @@ flowchart TD
 
 ## 付記: 重複除外ツールの実装（ノード11・19・20・29 の先行実装、2026-11-24）
 
-判断キュー（5・7〜10）は未実装のまま、画面側の反映（11・19・20）と戻す（29）だけを先に作った。`scripts/jarvis_zaim_dup_exclude.py`（既定 dry-run。2026-12-06 松野さん決定で、weekly（火・金12:00の CSV 取込み成功後）に `--apply --yes --types A` を自動実行＝型Aのみ・1回5件まで。型Bは自動で外さず候補数をログ・報告に出すだけ）。
+判断キュー（5・7〜10）は未実装のまま、画面側の反映（11・19・20）と戻す（29）だけを先に作った。`scripts/jarvis_zaim_dup_exclude.py`（既定 dry-run。2026-12-06 松野さん決定で、weekly（毎日12:00の CSV 取込み成功後）に `--apply --yes --types A` を自動実行＝型Aのみ・1回5件まで。型Bは自動で外さず候補数をログ・報告に出すだけ）。
 
 - **対象**: 型A（レシート内訳の合計＝同日・同額・一意のカード行→カード行）と型B（同カード・同日・同額・同店のちょうど2行で片方だけ品目/メモあり→記述なし側）。3行以上・交通（高速・ETC）・スマートレシート同士・すでに除外済み・記述あり側が除外済み（逆向き）は対象外。1回の上限5件。
 - **19（行の特定）**: 金額の完全一致＋出金元＋お店（＋型Bは記述の有無）で**ちょうど1件**のときだけ。0件・複数件は何もしない。明細IDは edit アイコンの `data-url=/money/{ID}/edit`。30行以上の日は検索フォームの金額下限=上限（＋集計設定）で絞る。

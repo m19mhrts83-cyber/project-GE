@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Jarvis: Zaim CSV 火・金 12:00 エクスポート → finance / energy metrics push
+# Jarvis: Zaim CSV 毎日 12:00（2026-12-06 松野さん決定）エクスポート → finance / energy metrics push
 # （Mac 朝オープン時の取りこぼしフォールバックからも呼ばれる）
 # ログ: ~/Library/Logs/jarvis_zaim/
 #
@@ -186,7 +186,17 @@ LOCAL_CSV="${LOCAL_CSV_DIR}/Zaim.${YEAR}年度.local_copy.csv"
     PUSH_OK=0
     echo "# WARN: finance_metrics failed after retries rc=${FM_RC}"
   fi
-  "$PY" "${REPO_DIR}/scripts/jarvis_finance_metrics.py" --year "$((YEAR - 1))" --push
+  # 毎日: CSV 取込み・今年の metrics・energy・Watch・重複外し・見張り類・残高系（2026-12-06 松野さん）。
+  # 金曜だけ: 前年 metrics・MQ 月次 refresh・エアウォレット確認（土日に見るため。火曜は外す）。
+  # 手動で全部回すなら ZAIM_CSV_HEAVY=1。
+  DOW="$(date +%u)"  # 1=月 … 5=金
+  HEAVY=0
+  if [[ "${ZAIM_CSV_HEAVY:-0}" == "1" || "$DOW" == "5" ]]; then HEAVY=1; fi
+  if [[ "$HEAVY" -eq 1 ]]; then
+    "$PY" "${REPO_DIR}/scripts/jarvis_finance_metrics.py" --year "$((YEAR - 1))" --push
+  else
+    echo "# skip prev-year finance_metrics (金曜のみ。今日 dow=${DOW})"
+  fi
   for attempt in 1 2 3; do
     "$PY" "${REPO_DIR}/scripts/jarvis_energy_cf_collect.py" --push
     EN_RC=$?
@@ -202,8 +212,16 @@ LOCAL_CSV="${LOCAL_CSV_DIR}/Zaim.${YEAR}年度.local_copy.csv"
   "$PY" "${REPO_DIR}/scripts/jarvis_zaim_watch_runner.py" --skip-finance
   # 銀行鮮度（更新ボタンは押さない）
   "$PY" "${REPO_DIR}/scripts/jarvis_zaim_bank_sync_check.py" || true
-  "$PY" "${REPO_DIR}/scripts/jarvis_mq_monthly_refresh.py"
-  "$PY" "${REPO_DIR}/scripts/jarvis_airwallet_banks_weekly.py"
+  if [[ "$HEAVY" -eq 1 ]]; then
+    "$PY" "${REPO_DIR}/scripts/jarvis_mq_monthly_refresh.py"
+  else
+    echo "# skip mq_monthly_refresh (金曜のみ)"
+  fi
+  if [[ "$HEAVY" -eq 1 ]]; then
+    "$PY" "${REPO_DIR}/scripts/jarvis_airwallet_banks_weekly.py"
+  else
+    echo "# skip airwallet_banks_weekly (金曜のみ)"
+  fi
   "$PY" "${REPO_DIR}/scripts/jarvis_situation_watch.py" --write
   "$PY" "${REPO_DIR}/scripts/jarvis_dashboard_push.py" --watch-only
   "$PY" "${REPO_DIR}/scripts/jarvis_zaim_refresh_queue_poll.py" --ack-only || true
@@ -215,7 +233,7 @@ LOCAL_CSV="${LOCAL_CSV_DIR}/Zaim.${YEAR}年度.local_copy.csv"
     # export 自体は成功。push 一部失敗でも last_ok=true（CSV 正本は新しい）
     write_state "1" "export ok · push partial fail（ログ参照・再実行可）" "$CSV_OUT" "push_partial"
   fi
-  # Zaim 重複外し（型Aのみ・1回5件まで）。2026-12-06 松野さん決定で週2回自動。
+  # Zaim 重複外し（型Aのみ・1回5件まで）。2026-12-06 松野さん決定で CSV 取込みと同じ毎日。
   # CSV 取込み成功後だけ。失敗しても取込み全体は失敗にしない。型Bは候補数だけ出す。
   # dup_exclude 自身が Playwright 共有ロックを取るため、runner 側のロックを先に手放す。
   rm -rf "$PW_LOCK" 2>/dev/null || true

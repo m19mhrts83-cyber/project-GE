@@ -114,7 +114,7 @@
 
 | 作業 | 中身 |
 |---|---|
-| Zaim CSV（火・金 12:00） | Playwright でログインして CSV を取得 |
+| Zaim CSV（毎日 12:00） | Playwright でログインして CSV を取得 |
 | ETC 還元額（毎月 20〜26日） | 公式サイトにログインして取得 |
 | Vポイント定例 | T サイト等から取得。OTP や Wallet が出たら `jarvis_asks` に残す |
 | WeStudy 投稿 | Playwright で投稿（キューがあるときだけ起動） |
