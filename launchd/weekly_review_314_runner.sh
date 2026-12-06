@@ -27,4 +27,7 @@ mkdir -p "$REPO_DIR/.jarvis_state/loopware"
 # AI社員の段階（設計中→運用確認→運用）の上げる／戻す提案。週次稼働と判断ログから作り /review「AI社員の段階」に置く（AI なし）
 # 決めるのは松野さん（理由つきで owner_decisions surface=agent_stage）。採用分の registry 反映は 9:30 の 314 点検（--apply --commit）
 "$PY" "$REPO_DIR/scripts/jarvis_agent_stage_review.py" --push >/dev/null || echo "agent_stage_review failed" >&2
+# 4者の交代（代行）の振り返り: 回数・理由の多い順・同じ理由の繰り返し・改善の候補1〜3行（AI なし）
+# 結果は sync_meta(agent_handoff_weekly)・metrics(agent_handoffs_weekly) → ダッシュ /agent-handoffs。失敗しても 314 は止めない
+"$PY" "$REPO_DIR/scripts/agent_handoff_weekly.py" --push >/dev/null || echo "agent_handoff_weekly failed" >&2
 exec "$PY" "$REPO_DIR/scripts/jarvis_weekly_review_314.py" --post

@@ -1,0 +1,286 @@
+import Shell from "@/components/Shell";
+import { createServiceClient } from "@/lib/supabase/admin";
+import { formatJstMmDdHm, formatJstYmdHm } from "@/lib/formatJst";
+import { parseAiUsage, type AiUsageRow } from "@/lib/aiUsage";
+import {
+  dutyToday,
+  parseHandoffWeekly,
+  presenceNow,
+  RESULT_LABEL,
+  weeklyCounts,
+  type AgentName,
+  type HandoffRow,
+  type UsageNow,
+} from "@/lib/agentHandoffs";
+
+export const dynamic = "force-dynamic";
+
+const DAY = 86_400_000;
+const COLS = "id,happened_at,kind,task,from_agent,to_agent,model,reason,result,until_at,is_test";
+
+const ENTITY_LABEL: Record<string, string> = {
+  claude_code: "Claude（大佐）",
+  codex: "Codex＝ChatGPT（ジュゲムと共用）",
+  cursor: "Cursor",
+  gencode: "GenCode",
+  chatgpt_mode: "ChatGPT モード",
+  grok_bot: "Grok Bot（ホーク）",
+};
+
+type MetricRow = { metric: string; entity: string; value: number; recorded_at: string; payload: Record<string, unknown> | null };
+
+function fromAiRow(r: AiUsageRow | undefined, label: string): UsageNow | undefined {
+  if (!r) return undefined;
+  return { pct: r.used_percent, observed_at: r.observed_at, resets_at: r.resets_at, label };
+}
+
+async function load() {
+  const sb = createServiceClient();
+  if (!sb) return null;
+  const since = new Date(Date.now() - 8 * 7 * DAY).toISOString();
+  const [rows, meta, metrics] = await Promise.all([
+    sb.from("agent_handoffs").select(COLS).gte("happened_at", since).order("happened_at", { ascending: false }).limit(1000),
+    sb.from("sync_meta").select("key,value").in("key", ["ai_usage_now", "agent_handoff_weekly"]),
+    sb
+      .from("metrics")
+      .select("metric,entity,value,recorded_at,payload")
+      .in("metric", ["ai_usage_weekly_pct", "ai_usage_now_pct"])
+      .gte("recorded_at", new Date(Date.now() - 21 * DAY).toISOString().slice(0, 10))
+      .order("recorded_at", { ascending: false })
+      .limit(200),
+  ]);
+  const metaMap = new Map((meta.data || []).map((m) => [m.key as string, m.value as string]));
+  return {
+    rows: (rows.data || []) as HandoffRow[],
+    rowsError: rows.error?.message || null,
+    aiNow: parseAiUsage(metaMap.get("ai_usage_now")),
+    weekly: parseHandoffWeekly(metaMap.get("agent_handoff_weekly")),
+    metrics: (metrics.data || []) as MetricRow[],
+  };
+}
+
+export default async function AgentHandoffsPage() {
+  const d = await load();
+  const now = Date.now();
+
+  if (!d) {
+    return (
+      <Shell active="/agent-handoffs">
+        <h1>交代の今と履歴</h1>
+        <p className="meta">サーバーの Supabase 設定が無いため読めません。</p>
+      </Shell>
+    );
+  }
+
+  // 最新の値（metric, entity ごとに一番新しい日）
+  const latest = new Map<string, MetricRow>();
+  for (const m of d.metrics) {
+    const k = `${m.metric}:${m.entity}`;
+    if (!latest.has(k)) latest.set(k, m);
+  }
+  const grok = latest.get("ai_usage_now_pct:grok_bot");
+  const findAi = (agent: string) => d.aiNow?.rows.find((r) => r.agent === agent && r.window === "weekly");
+  const usage: Partial<Record<AgentName, UsageNow>> = {
+    大佐: fromAiRow(findAi("claude"), "Claude 週枠"),
+    ジュゲム: fromAiRow(findAi("codex"), "ChatGPT（Codex）週枠"),
+    ホーク: grok
+      ? {
+          pct: grok.value,
+          observed_at: (grok.payload?.observed_at as string) || null,
+          resets_at: (grok.payload?.resets_at as string) || null,
+          label: "Grok 週枠",
+        }
+      : undefined,
+  };
+
+  const pres = presenceNow(d.rows, usage, now);
+  const duty = dutyToday(pres, usage, now);
+  const counts = weeklyCounts(d.rows, now);
+  const maxCount = Math.max(1, ...counts.map((c) => c.count));
+  const recent = d.rows.filter((r) => !r.is_test).slice(0, 20);
+  const tests = d.rows.filter((r) => r.is_test).length;
+  const weeklyPct = [...latest.values()].filter((m) => m.metric === "ai_usage_weekly_pct");
+
+  return (
+    <Shell active="/agent-handoffs">
+      <h1>交代の今と履歴</h1>
+      <p className="sub">
+        4者（大佐・番頭・ホーク・ジュゲム）の当番と、代わった記録。記録口は <code>scripts/agent_handoff_log.py</code>
+        （番頭・ボットは REST で同じ形）。決まりは 49_ の R13。
+      </p>
+
+      {d.rowsError ? <p className="meta">交代の記録が読めませんでした（{d.rowsError}）。下の当番は残量だけで出しています。</p> : null}
+
+      <h2>今日の当番</h2>
+      <section className="billing-cursor-usage card">
+        <p className="cursor-usage-plan">{duty.headline}</p>
+        <table className="prop-event-table">
+          <tbody>
+            {duty.lines.map((l) => (
+              <tr key={l.task}>
+                <td>{l.task}</td>
+                <td>
+                  <strong>{l.who}</strong>
+                </td>
+                <td className="meta">{l.note || ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {duty.notes.map((n) => (
+          <p key={n} className="meta">
+            {n}
+          </p>
+        ))}
+      </section>
+
+      <h2>各者の在・不在</h2>
+      <section className="billing-cursor-usage card">
+        <table className="prop-event-table">
+          <thead>
+            <tr>
+              <th>者</th>
+              <th>今</th>
+              <th>理由</th>
+              <th>残量</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pres.map((p) => {
+              const u = usage[p.agent];
+              return (
+                <tr key={p.agent}>
+                  <td>{p.agent}</td>
+                  <td>{p.absent ? "不在" : "在"}</td>
+                  <td className="meta">
+                    {p.why}
+                    {p.until_at ? `（戻り ${formatJstMmDdHm(p.until_at)}）` : ""}
+                  </td>
+                  <td className="meta">
+                    {u?.pct == null
+                      ? "記録なし"
+                      : `使用 ${Math.round(u.pct)}%${u.observed_at ? `（${formatJstMmDdHm(u.observed_at)} 時点）` : ""}`}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <p className="meta">
+          不在は「不在の記録（24時間か戻り見込みまで）」か「残量100%」で決めます。残量が読めない・古い時は不在にしません。番頭の残量はまだ記録口がありません。
+        </p>
+      </section>
+
+      <h2>直近の交代</h2>
+      <section className="billing-cursor-usage card">
+        {recent.length === 0 ? (
+          <p className="meta">まだ記録がありません。{tests ? `（試しの行 ${tests} 件は除いています）` : ""}</p>
+        ) : (
+          <table className="prop-event-table">
+            <thead>
+              <tr>
+                <th>時刻</th>
+                <th>仕事</th>
+                <th>誰→誰</th>
+                <th>モデル</th>
+                <th>理由</th>
+                <th>結果</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recent.map((r) => (
+                <tr key={r.id}>
+                  <td>{formatJstMmDdHm(r.happened_at)}</td>
+                  <td>{r.kind === "presence" ? "（在・不在）" : r.task}</td>
+                  <td>{r.kind === "presence" ? r.from_agent : `${r.from_agent}→${r.to_agent ?? "?"}`}</td>
+                  <td className="meta">{r.model || ""}</td>
+                  <td className="meta">{r.reason || ""}</td>
+                  <td>{RESULT_LABEL[r.result || ""] || r.result || ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {tests && recent.length ? <p className="meta">試しの行 {tests} 件は表と回数から除いています。</p> : null}
+      </section>
+
+      <h2>週ごとの交代の回数</h2>
+      <section className="billing-cursor-usage card">
+        {counts.map((c) => (
+          <div key={c.week} className="cursor-usage-bar-row">
+            <div className="cursor-usage-bar-label">
+              <span>{c.week}</span>
+              <span className="meta">{c.count}件</span>
+            </div>
+            <div className="cursor-usage-bar-track" aria-hidden>
+              <div className="cursor-usage-bar-fill tone-ok" style={{ width: `${(c.count / maxCount) * 100}%` }} />
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <h2>土曜の振り返り</h2>
+      <section className="billing-cursor-usage card">
+        {!d.weekly ? (
+          <p className="meta">まだ集計がありません。土曜 9:00 の週次（314 runner）で作ります。</p>
+        ) : (
+          <>
+            <p className="billing-summary-kicker">
+              {d.weekly.week}・{d.weekly.this_week.count}件（集計 {formatJstYmdHm(d.weekly.generated_at)}）
+            </p>
+            {d.weekly.this_week.reasons.length ? (
+              <p className="meta">
+                理由の多い順：{d.weekly.this_week.reasons.slice(0, 5).map((r) => `${r.reason} ${r.count}件`).join("・")}
+              </p>
+            ) : null}
+            <ul>
+              {d.weekly.suggestions.map((s) => (
+                <li key={s}>{s}</li>
+              ))}
+            </ul>
+            <p className="meta">ルールだけの集計（AI なし）。候補は案で、決めるのは大佐と松野さん。</p>
+          </>
+        )}
+      </section>
+
+      <h2>使用量（metrics の最新値）</h2>
+      <section className="billing-cursor-usage card">
+        {weeklyPct.length === 0 && !grok ? (
+          <p className="meta">metrics にまだ値がありません。</p>
+        ) : (
+          <table className="prop-event-table">
+            <thead>
+              <tr>
+                <th>道具</th>
+                <th>使用</th>
+                <th>日付</th>
+                <th>出どころ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {grok ? (
+                <tr>
+                  <td>{ENTITY_LABEL.grok_bot}・いま</td>
+                  <td>{Math.round(grok.value)}%</td>
+                  <td>{grok.recorded_at}</td>
+                  <td className="meta">Grok アプリの記録</td>
+                </tr>
+              ) : null}
+              {weeklyPct.map((m) => (
+                <tr key={m.entity}>
+                  <td>{ENTITY_LABEL[m.entity] || m.entity}・週の集計</td>
+                  <td>{Math.round(m.value)}%</td>
+                  <td>{m.recorded_at}</td>
+                  <td className="meta">{String(m.payload?.source ?? "")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <p className="meta">
+          Claude・Codex のいまの値は <a href="/ai-usage">AI 使用量</a>（約2時間ごと）。週の集計は土曜の 611。
+        </p>
+      </section>
+    </Shell>
+  );
+}
