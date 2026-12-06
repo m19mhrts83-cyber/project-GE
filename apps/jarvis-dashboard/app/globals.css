@@ -5543,6 +5543,8 @@ tr.at-map-ai-only .at-map-missing {
 .ux-imps { margin: 6px 0 10px; padding-left: 1.4em; display: grid; gap: 8px; font-size: .82rem; }
 .ux-imps li > * { display: block; }
 .ux-imp-gap { color: var(--muted); font-size: .76rem; }
+.ux-imps li.ux-imp-done { opacity: .55; }
+.ux-imp-badge { margin-left: .5em; font-size: .72rem; color: var(--muted); }
 @media (max-width: 640px) {
   .ux-asof { text-align: left; }
   .ux-axis { grid-template-columns: 7.5em minmax(0, 1fr) 2em; }

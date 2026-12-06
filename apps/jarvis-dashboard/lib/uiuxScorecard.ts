@@ -11,7 +11,9 @@ export type AppDef = { key: string; label: string; href: string };
 export type Benchmark = { name: string; url: string };
 /** target_region が目標。もう一方の地域の点は参考線（一流水準）として表示する */
 export type Goal = { set_on: string; review_on: string; target_region: Region; world: number; japan: number; note?: string };
-export type Improvement = { axis: string; gap: string; next: string };
+export type ImprovementStatus = "todo" | "doing" | "done";
+/** status なし＝todo 扱い。done_on（YYYY-MM-DD）と pr（URL）は済みにした時に付ける */
+export type Improvement = { axis: string; gap: string; next: string; status?: ImprovementStatus; done_on?: string; pr?: string };
 export type Evaluation = {
   date: string;
   method: string;
@@ -55,6 +57,10 @@ export function history(appKey: string, region: Region, evals: Evaluation[] = so
     if (t != null) out.push({ date: e.date, score: t });
   }
   return out;
+}
+
+export function improvementStatus(m: Improvement): ImprovementStatus {
+  return m.status === "doing" || m.status === "done" ? m.status : "todo";
 }
 
 export function todayJst(now = new Date()): string {

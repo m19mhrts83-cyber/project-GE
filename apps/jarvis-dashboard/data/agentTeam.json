@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-06T22:32:35+09:00",
+  "updated": "2026-12-06T23:10:44+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -12,7 +12,7 @@
   },
   "counts": {
     "候補": 15,
-    "設計中": 11,
+    "設計中": 12,
     "製作中": 4,
     "運用確認": 10,
     "運用": 0,
@@ -211,16 +211,17 @@
         "813",
         "814",
         "815",
-        "816"
+        "816",
+        "817"
       ],
       "grok_bot_ids": [
         "app_dev"
       ],
       "counts": {
-        "ai": 6,
+        "ai": 7,
         "grok": 1,
         "paired": 0,
-        "ai_only": 6,
+        "ai_only": 7,
         "grok_only": 1
       }
     },
@@ -9401,6 +9402,149 @@
         "procedure_count": 6,
         "source": "claude+registry+ops_yaml"
       }
+    },
+    {
+      "id": "817",
+      "name": "UIUX磨き係",
+      "path": "800_俯瞰UI・投影更新室/817_UIUX磨き係",
+      "department_id": "800",
+      "department_name": "俯瞰UI・投影更新室",
+      "genre_id": "apps",
+      "genre_name": "アプリ・俯瞰",
+      "status": "設計中",
+      "status_detail": "",
+      "status_icon": "🔵",
+      "report": "report",
+      "trigger": "時間（月9:00起動・金12:00報告）",
+      "schedule": "月9:00",
+      "tool_assigned": "claude_code",
+      "tool_fit": "B",
+      "tool_notes": "隊長ボット＋工兵。scripts/jarvis_uiux_week.py（AI不要）",
+      "note": "週替わりで3アプリのUI/UXを磨く。隊長はポン隊長（ボット名 800俯瞰UI_ポン隊長）。採点表の改善ポイントから選ぶ",
+      "summary": "未記入",
+      "flow_summary": "",
+      "builder_tag": "",
+      "mixup_kind": "",
+      "grok_counterpart": "",
+      "flowforge_id": "",
+      "flowforge_url": "",
+      "flowforge_share_url": "",
+      "flowforge_edit_url": "",
+      "permissions": {
+        "can_do": "週替わりで3アプリのUI/UXを磨く。隊長はポン隊長（ボット名 800俯瞰UI_ポン隊長）。採点表の改善ポイントから選ぶ",
+        "methods": [
+          {
+            "name": "チャット・検索",
+            "level": "○",
+            "detail": ""
+          },
+          {
+            "name": "外部連携（API/MCP）",
+            "level": "○",
+            "detail": "Slack #report、Nody /uiux（loopware）"
+          },
+          {
+            "name": "CLI",
+            "level": "○",
+            "detail": "scripts/jarvis_uiux_week.py・jarvis_uiux_loop.py、gh（PR）"
+          },
+          {
+            "name": "ブラウザ",
+            "level": "○",
+            "detail": "前後の画面の確認（PC とスマホ幅）"
+          }
+        ],
+        "methods_filled": true,
+        "env_keys": [],
+        "site_logins": [],
+        "site_logins_summary": "なし",
+        "has_site_logins": false,
+        "human_gate": "お金・外に出す・消す。",
+        "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
+        "source": "claude+permissions_yaml"
+      },
+      "ops": {
+        "trigger_kinds": [
+          {
+            "id": "human",
+            "on": false,
+            "detail": "人が頼む",
+            "raw": "人が頼む"
+          },
+          {
+            "id": "schedule",
+            "on": true,
+            "detail": "月 9:00（Orca 定時・未作成）。報告は金 12:00",
+            "raw": "時間（スケジュール）: 月 9:00（Orca 定時・未作成）。報告は金 12:00"
+          },
+          {
+            "id": "event",
+            "on": false,
+            "detail": "何かが届いたら",
+            "raw": "何かが届いたら:"
+          },
+          {
+            "id": "watch",
+            "on": true,
+            "detail": "松野さんの指摘（Slack／大佐）→ 同じ週のうちに直す",
+            "raw": "変化・失敗を見回ったら: 松野さんの指摘（Slack／大佐）→ 同じ週のうちに直す"
+          }
+        ],
+        "trigger_kinds_on": [
+          "schedule",
+          "watch"
+        ],
+        "trigger_kinds_label": "時間 · 見回り",
+        "triggers_filled": true,
+        "when": "月9:00",
+        "registry_trigger": "時間（月9:00起動・金12:00報告）",
+        "registry_schedule": "月9:00",
+        "primary_report": "report",
+        "report_channels": [
+          "report"
+        ],
+        "reports": [],
+        "procedures": [
+          {
+            "title": "CLAUDE.md",
+            "path": "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/CLAUDE.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/CLAUDE.md",
+            "kind": "doc"
+          },
+          {
+            "title": "TASK.md",
+            "path": "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/TASK.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/TASK.md",
+            "kind": "doc"
+          },
+          {
+            "title": "flow.md",
+            "path": "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.md",
+            "kind": "doc"
+          },
+          {
+            "title": "README.md",
+            "path": "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/README.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/README.md",
+            "kind": "doc"
+          },
+          {
+            "title": "PROGRESS.md",
+            "path": "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/PROGRESS.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/PROGRESS.md",
+            "kind": "doc"
+          },
+          {
+            "title": "AGENTS.md",
+            "path": "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/AGENTS.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/AGENTS.md",
+            "kind": "doc"
+          }
+        ],
+        "procedure_count": 6,
+        "source": "claude+registry+ops_yaml"
+      }
     }
   ],
   "grok": {
@@ -13136,6 +13280,18 @@
         "role_split": "Slack報告整形。将来Slackアプリの窓口"
       },
       {
+        "side": "ai_only",
+        "agent_id": "817",
+        "agent_name": "UIUX磨き係",
+        "builder_tag": "",
+        "mixup_kind": "ai_only",
+        "grok_counterpart": "",
+        "grok_ids": [],
+        "grok_labels": [],
+        "grok_department": "",
+        "role_split": "週替わりで3アプリのUI/UXを磨く。隊長はポン隊長（ボット名 800俯瞰UI_ポン隊長）。採点表の改善ポイントから選ぶ"
+      },
+      {
         "side": "grok_only",
         "agent_id": "",
         "agent_name": "AI社員対応なし",
@@ -13506,9 +13662,9 @@
     ],
     "mapping_counts": {
       "paired": 18,
-      "ai_only": 30,
+      "ai_only": 31,
       "grok_only": 23,
-      "all": 71
+      "all": 72
     },
     "note": "対応表は全件。対応あり／AI社員のみ／Grokのみ（AI社員対応なし）を含む。〔Grok:◯◯〕は置き換えではなく並べて比較する相手。"
   },

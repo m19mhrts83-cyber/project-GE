@@ -749,6 +749,17 @@ agents:
     tool_fit: A+B
     tool_notes: Slack整形。将来アプリ窓口
     schedule: 報告後
+  '817':
+    name: UIUX磨き係
+    path: 800_俯瞰UI・投影更新室/817_UIUX磨き係
+    status: 設計中
+    report: report
+    note: 週替わりで3アプリのUI/UXを磨く。隊長はポン隊長（ボット名 800俯瞰UI_ポン隊長）。採点表の改善ポイントから選ぶ
+    trigger: 時間（月9:00起動・金12:00報告）
+    tool_assigned: claude_code
+    tool_fit: B
+    tool_notes: 隊長ボット＋工兵。scripts/jarvis_uiux_week.py（AI不要）
+    schedule: 月9:00
 phase_h_note: '2026-10-11: 315本線=GHA日曜21:00。Mac補完=21:45 --remediate-once（旧09:15置換）。'
 phase_i_note: '2026-10-11: tool_assigned/tool_fit初版を全社員に充填（07_準拠）。'
 status_marker_doc: 22_運用状態の識別_20261011.md
