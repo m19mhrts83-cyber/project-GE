@@ -14,7 +14,7 @@
 | 工程の正本 | 社員フォルダの `flow.json` | 会話（Claude Code）→ PR |
 | 形（契約） | `config/agent_flow.schema.json` | 壊れた flow.json はテスト・sync で止まる |
 | 生成器 | `scripts/agent_builder_prompt.py` | プログラム（AI 不使用） |
-| FlowForge から移す | `scripts/agent_flow_from_flowforge.py`（読むのは `jarvis_flowforge_share_fetch.py`） | プログラム。`--fill-from-docs` で主体を根拠つきの所だけ埋める。空欄は「未記入」 |
+| FlowForge から移す | `scripts/agent_flow_from_flowforge.py`（読むのは `jarvis_flowforge_share_fetch.py`） | プログラム。`--fill-from-docs` で主体を根拠つきの所だけ埋める。説明欄に「■実行者: …」があれば規則で主体を決める（AI を含む→AI／AI 無しで人を含む→人／それ以外でプログラム→プログラム／1つだけの Slack 等→外部サービス／「AIまたは人」は未確認。元の文字列は executor へ・2026-12-06）。空欄は「未記入」 |
 | flow.md の図から移す | `scripts/agent_flow_from_flowmd.py`（FlowForge の無い社員） | プログラム。Mermaid の図だけ。文章だけの図は作らない |
 | フォルダのひな形 | `scripts/agent_scaffold.py`（`--dry-run` 既定・既にあるフォルダは触らない） | プログラム |
 | 判断ログの写し | `scripts/agent_decisions_sync.py` → `apps/jarvis-dashboard/data/agentDecisions.json`（本文なし） | プログラム（Mac。秘密は .env） |
@@ -35,6 +35,7 @@ python3 scripts/agent_builder_prompt.py --agent 613 --mermaid    # 図の元の�
 python3 scripts/agent_builder_prompt.py --export                 # 画面用の写しを作る（status sync でも作る）
 python3 scripts/agent_flow_from_flowforge.py --agent 311         # FlowForge の閲覧リンクから下書きへ（既にあれば止まる）
 python3 scripts/agent_flow_from_flowforge.py --all --fill-from-docs --dry-run  # 閲覧リンクのある社員を全部（既にある・停止は作らない）
+python3 scripts/agent_flow_from_flowforge.py --fill-executor-marks [--dry-run]  # 既にある flow.json の未確認の主体を「■実行者」から埋める（未確認の工程だけ・review_log に1行）
 python3 scripts/agent_flow_from_flowmd.py --all --dry-run       # FlowForge の無い社員は flow.md の Mermaid から
 python3 scripts/agent_scaffold.py --agent 990 --name 見本係 --room 900_見本室 --flow x/flow.json  # ひな形（見るだけ）→ --write
 python3 scripts/agent_decisions_sync.py                         # 判断ログの写し（Mac）→ 続けて --export
