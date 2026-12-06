@@ -55,6 +55,23 @@ def attempt_zaim(request: dict[str, Any], human: HumanChannel) -> str:
     return {0: "passed", 3: "retry"}.get(rc, "failed")
 
 
+def apply_manual_choices(store: req.Store) -> int:
+    """松野さんが「このサイトは手動」を選んだ依頼を、台帳の停止に反映する（N17→次回の基準）。
+
+    選んだ事実だけを記録する。理由は松野さんが述べた時だけ別に残す（AI で補わない）。
+    解除は松野さんの選択（ledger.clear_stop）。
+    """
+    n = 0
+    for r in store.list(("manual",)):
+        if r.get("result"):
+            continue
+        ledger.stop(r["site"], "owner_manual")
+        store.update(r["id"], {"result": "manual_applied"})
+        audit.record("owner_choice", site=r["site"], step="N17", actor="human", result="manual", reason="owner_manual")
+        n += 1
+    return n
+
+
 def run_once(
     store: req.Store,
     attempt: Attempt,
@@ -71,6 +88,7 @@ def run_once(
         return out
     out["expired"] = req.expire_stale(store, now)
     out["notice"] = req.notice_cycle(store, now=now, poster=poster)
+    out["manual"] = apply_manual_choices(store)
     starts = store.list(("start_requested",))
     if not starts:
         return out

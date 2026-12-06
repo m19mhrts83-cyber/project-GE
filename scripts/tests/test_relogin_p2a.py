@@ -312,6 +312,17 @@ class ListenerTest(_Tmp):
         out = self.run_once(lambda r, h: "passed")
         self.assertEqual(out.get("blocked"), "stopped")
 
+    def test_owner_manual_choice_stops_site_and_is_recorded_once(self) -> None:
+        a = self.mk()
+        self.store.update(a["id"], {"state": "manual"})
+        out = self.run_once(lambda r, h: "passed")
+        self.assertEqual(out["manual"], 1)
+        self.assertEqual(ledger.check("mufg_ap", now=DAY).reason, "stopped")
+        self.assertEqual(self.store.get(a["id"])["result"], "manual_applied")
+        self.assertEqual(self.run_once(lambda r, h: "passed")["manual"], 0)  # 二重に記録しない
+        self.assertIn('"owner_choice"', self.audit_text())
+        self.assertTrue(ledger.clear_stop("mufg_ap"))  # 解除は人の選択
+
     def test_dry_run_changes_nothing(self) -> None:
         a = self.mk()
         self.store.update(a["id"], {"state": "start_requested"})
