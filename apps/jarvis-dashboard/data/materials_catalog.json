@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-11-07",
+  "updated": "2026-12-06",
   "pages_base": "https://m19mhrts83-cyber.github.io/project-GE/docs",
   "lanes": [
     {
@@ -238,6 +238,20 @@
       "title": "2026-03-21 Nano Banana 2 × Google AI Studio",
       "url": "https://drive.google.com/drive/folders/10zP_bd3HXTRz5A3yWi2kDsc81A0q9Kky",
       "note": "動画・資料・Studio Tips。Luma iketomo260321"
+    },
+    {
+      "id": "iketomo-20260321-nb2-showcase",
+      "lane": "iketomo",
+      "title": "Nano Banana 2 スタイル見本130件（Image Style Showcase）",
+      "url": "https://loquacious-kataifi-5b178c.netlify.app/",
+      "note": "2026-03-21 の回の配布物。8分類・ログイン不要。写しは非公開リポ docs/いけとも_NanoBanana2_showcase/"
+    },
+    {
+      "id": "iketomo-nb2-own-kata",
+      "lane": "iketomo",
+      "title": "自前の型の一覧（Claude 用のデザインの型）",
+      "url": "https://github.com/m19mhrts83-cyber/project-GE-private/blob/main/docs/%E3%81%84%E3%81%91%E3%81%A8%E3%82%82_NanoBanana2_showcase/claude_design/%E5%9E%8B%E3%81%AE%E4%B8%80%E8%A6%A7.md",
+      "note": "スタイル見本を手本にした型。絵つきで選ぶ。非公開リポ（GitHub にログインした本人だけ見える）"
     },
     {
       "id": "iketomo-202610-agent-team",
