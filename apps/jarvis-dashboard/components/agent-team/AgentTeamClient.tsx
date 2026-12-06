@@ -15,7 +15,6 @@ import {
   sortAgents,
   statusClass,
   triggerKindLabel,
-  type AgentTeamAdvisor,
   type AgentTeamAgent,
   type AgentTeamDept,
   type AgentTeamGenre,
@@ -28,7 +27,8 @@ import {
 } from "@/lib/agentTeam";
 import type { AgentFlowSummary } from "@/lib/agentFlow";
 import AgentTeamIntro from "@/components/agent-team/builder/AgentTeamIntro";
-import OrcaLayer from "@/components/agent-team/builder/OrcaLayer";
+import OrgMotion from "@/components/agent-team/builder/OrgMotion";
+import type { OrgSkeleton } from "@/lib/agentOrg";
 
 const ORCA_KIND_LABEL: Record<string, string> = {
   team_lead: "特命",
@@ -361,22 +361,9 @@ type Props = {
   activityCount?: number;
   /** 社員ビルダー: flow.json のある社員の要約（id → 工程数など） */
   flowSummaries?: Record<string, AgentFlowSummary>;
-  /** 相談役（番頭・ホーク・ジュゲム） */
-  advisors?: AgentTeamAdvisor[];
+  /** 動く組織図の骨組み（data/agentOrg.json。scripts/agent_team_org_chart.py が作る） */
+  org: OrgSkeleton;
 };
-
-/** 組織図の行に付ける「工程 N」の印（flow.json がある社員だけ） */
-function FlowBadge({ s }: { s?: AgentFlowSummary }) {
-  if (!s) return null;
-  return (
-    <span
-      className={`ab-flow-badge ${s.state === "draft" ? "is-draft" : ""}`}
-      title={s.state === "draft" ? "flow.json あり（下書き）" : "flow.json あり（本人確認済み）"}
-    >
-      工程{s.nodes}
-    </span>
-  );
-}
 
 export default function AgentTeamClient({
   departments,
@@ -401,7 +388,7 @@ export default function AgentTeamClient({
   activity,
   activityCount,
   flowSummaries = {},
-  advisors = [],
+  org,
 }: Props) {
   const [tab, setTab] = useState<Tab>(DEFAULT_VIEW);
   const group = groupOf(tab);
@@ -913,54 +900,7 @@ export default function AgentTeamClient({
             <div className="home-section-head">
               <h2 style={{ fontSize: "1.08rem", margin: 0 }}>組織図（{departments.length}室）</h2>
             </div>
-            <OrcaLayer orcaBots={orcaBots} departments={departments} advisors={advisors} onAdvisorTab={(t) => setTab(t as Tab)} />
-            <div className="at-org ab-org-anim">
-              {departments.map((d, di) => {
-                const list = byDept.get(d.id) || [];
-                return (
-                  <div key={d.id} id={`org-dept-${d.id}`} className="at-org-col" style={{ ["--ab-i" as string]: di }}>
-                    <h3>
-                      <span className="at-org-id">{d.id}</span>
-                      {d.name}
-                      <span className="at-org-n">{list.length}</span>
-                    </h3>
-                    {d.genre_name ? (
-                      <p className="meta at-org-meta">{d.genre_name}</p>
-                    ) : null}
-                    {isDeptStopped(d) ? (
-                      <p className="meta at-org-meta" title={d.status_detail || "停止"}>
-                        <span className={statusClass("停止")}>
-                          ⛔ 停止{d.moved_to ? `（役目は ${d.moved_to} へ）` : ""}
-                        </span>
-                      </p>
-                    ) : d.lead?.name ? (
-                      <p className="meta at-org-meta">
-                        BL: {d.lead.name}
-                        {d.lead.status ? `（${d.lead.status}）` : ""}
-                      </p>
-                    ) : null}
-                    <ul>
-                      {list.map((a, ai) => (
-                        <li key={a.id} style={{ ["--ab-j" as string]: ai }}>
-                          <Link href={`/agent-team/${a.id}`}>
-                            <span
-                              className={statusClass(a.status)}
-                              title={a.status_detail || a.status}
-                            >
-                              {a.status_icon}
-                            </span>
-                            <span className="at-org-name">
-                              {a.id} {a.name}
-                            </span>
-                            <FlowBadge s={flowSummaries[a.id]} />
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                );
-              })}
-            </div>
+            <OrgMotion org={org} agents={agents} departments={departments} orcaBots={orcaBots} flowSummaries={flowSummaries} onAdvisorTab={(t) => setTab(t as Tab)} />
           </section>
 
           <section className="home-section">
@@ -1119,41 +1059,7 @@ export default function AgentTeamClient({
             </div>
             <div>
               <h2 style={{ fontSize: "1rem", margin: "0 0 8px" }}>今の組織図（{departments.length}室・{agents.length}人）</h2>
-              <OrcaLayer orcaBots={orcaBots} departments={departments} advisors={advisors} onAdvisorTab={(t) => setTab(t as Tab)} />
-              <div className="at-org ab-org-anim" style={{ gridTemplateColumns: "1fr" }}>
-                {departments.map((d, di) => {
-                  const list = byDept.get(d.id) || [];
-                  return (
-                    <div key={d.id} className="at-org-col" style={{ ["--ab-i" as string]: di }}>
-                      <h3>
-                        <span className="at-org-id">{d.id}</span>
-                        {d.name}
-                        <span className="at-org-n">{list.length}</span>
-                      </h3>
-                      {isDeptStopped(d) ? (
-                        <p className="meta at-org-meta">
-                          <span className={statusClass("停止")}>⛔ 停止</span>
-                        </p>
-                      ) : null}
-                      <ul>
-                        {list.map((a, ai) => (
-                          <li key={a.id} style={{ ["--ab-j" as string]: ai }}>
-                            <Link href={`/agent-team/${a.id}`}>
-                              <span className={statusClass(a.status)} title={a.status_detail || a.status}>
-                                {a.status_icon}
-                              </span>
-                              <span className="at-org-name">
-                                {a.id} {a.name}
-                              </span>
-                              <FlowBadge s={flowSummaries[a.id]} />
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  );
-                })}
-              </div>
+              <OrgMotion org={org} agents={agents} departments={departments} orcaBots={orcaBots} flowSummaries={flowSummaries} onAdvisorTab={(t) => setTab(t as Tab)} compact />
             </div>
           </div>
         </section>

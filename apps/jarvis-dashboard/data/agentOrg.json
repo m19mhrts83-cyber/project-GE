@@ -1,0 +1,384 @@
+{
+  "generated_by": "scripts/agent_team_org_chart.py",
+  "source_note": "社員フォルダ（docs/AIエージェントチーム/<室>/<社員>/）・agents_registry.yaml・config/orca_bots.json・config/agent_team_advisors.yaml から作成。手で書かない。段階の色は画面が agentTeam.json から重ねる",
+  "lead": {
+    "code": "000",
+    "name": "シャア大佐",
+    "role": "特命・隊長たちの上"
+  },
+  "advisors": [
+    {
+      "id": "banto",
+      "name": "番頭",
+      "tool": "Muse",
+      "role": "相談役。指摘と見張り（指示は松野さんと同じに扱う。実行した物は大佐が点検）",
+      "tab": ""
+    },
+    {
+      "id": "hawk",
+      "name": "ホーク",
+      "tool": "Grok",
+      "role": "参謀・取りまとめ。配下は「Grok との関係」",
+      "tab": "grok"
+    },
+    {
+      "id": "jugem",
+      "name": "ジュゲム",
+      "tool": "ChatGPT",
+      "role": "相談役（おせっかい AI）。Codex と同じ枠を使う",
+      "tab": ""
+    }
+  ],
+  "specialists": [
+    {
+      "code": "001",
+      "name": "ジョナサン",
+      "area": "DX・AI教育"
+    },
+    {
+      "code": "002",
+      "name": "ジョセフ",
+      "area": "神大家AI推進"
+    },
+    {
+      "code": "003",
+      "name": "ディオ",
+      "area": "物件コンセプト・デザイン"
+    },
+    {
+      "code": "004",
+      "name": "ワムウ",
+      "area": "大家業・買い進め"
+    }
+  ],
+  "rooms": [
+    {
+      "id": "100",
+      "name": "連絡・物件動向把握室",
+      "has_folder": true,
+      "captain": {
+        "code": "100",
+        "name": "こんぶ隊長"
+      },
+      "members": [
+        {
+          "id": "111",
+          "name": "パートナー連絡整理係",
+          "registered": true
+        },
+        {
+          "id": "112",
+          "name": "LINE同期監視係",
+          "registered": true
+        },
+        {
+          "id": "113",
+          "name": "物件買進め確認係",
+          "registered": true
+        },
+        {
+          "id": "114",
+          "name": "物件一次判定係",
+          "registered": true
+        },
+        {
+          "id": "115",
+          "name": "修繕進捗要約係",
+          "registered": true
+        },
+        {
+          "id": "116",
+          "name": "メール要対応係",
+          "registered": true
+        },
+        {
+          "id": "117",
+          "name": "物件調査代行係",
+          "registered": true
+        },
+        {
+          "id": "118",
+          "name": "号室入居台帳係",
+          "registered": true
+        }
+      ]
+    },
+    {
+      "id": "200",
+      "name": "返信・案内文面制作室",
+      "has_folder": true,
+      "captain": null,
+      "members": [
+        {
+          "id": "211",
+          "name": "返信案内下書き係",
+          "registered": true
+        }
+      ]
+    },
+    {
+      "id": "300",
+      "name": "品質・タスク運用管理室",
+      "has_folder": true,
+      "captain": {
+        "code": "300",
+        "name": "ラス隊長"
+      },
+      "members": [
+        {
+          "id": "311",
+          "name": "送信前品質係",
+          "registered": true
+        },
+        {
+          "id": "312",
+          "name": "Todoist起票整理係",
+          "registered": true
+        },
+        {
+          "id": "313",
+          "name": "Todoistタスク処置係",
+          "registered": true
+        },
+        {
+          "id": "314",
+          "name": "業務品質監査係",
+          "registered": true
+        },
+        {
+          "id": "315",
+          "name": "連携健全性点検係",
+          "registered": true
+        },
+        {
+          "id": "316",
+          "name": "データアナリスト",
+          "registered": true
+        },
+        {
+          "id": "317",
+          "name": "コメント起動係",
+          "registered": true
+        },
+        {
+          "id": "318",
+          "name": "Todoist消化係（仮）",
+          "registered": true
+        },
+        {
+          "id": "319",
+          "name": "アプリ安全点検係（仮）",
+          "registered": true
+        }
+      ]
+    },
+    {
+      "id": "400",
+      "name": "ミックス・取捨判断室",
+      "has_folder": true,
+      "captain": null,
+      "members": [
+        {
+          "id": "411",
+          "name": "Grok材料取込係",
+          "registered": true
+        },
+        {
+          "id": "412",
+          "name": "両系統比較係",
+          "registered": true
+        },
+        {
+          "id": "413",
+          "name": "取捨判断ドラフト係",
+          "registered": true
+        },
+        {
+          "id": "414",
+          "name": "フィードバック返送係",
+          "registered": true
+        },
+        {
+          "id": "415",
+          "name": "二重起票・競合監視係",
+          "registered": true
+        }
+      ]
+    },
+    {
+      "id": "500",
+      "name": "不動産パイプライン実行室",
+      "has_folder": true,
+      "captain": {
+        "code": "500",
+        "name": "ペド隊長"
+      },
+      "members": [
+        {
+          "id": "511",
+          "name": "問合せ送信準備係",
+          "registered": true
+        },
+        {
+          "id": "512",
+          "name": "仲介返信取込係",
+          "registered": true
+        },
+        {
+          "id": "513",
+          "name": "需給・ペルソナ材料係",
+          "registered": true
+        },
+        {
+          "id": "514",
+          "name": "融資打診準備係",
+          "registered": true
+        },
+        {
+          "id": "515",
+          "name": "購入後クリエイティブ係",
+          "registered": true
+        },
+        {
+          "id": "516",
+          "name": "業者開拓フォロー係",
+          "registered": true
+        }
+      ]
+    },
+    {
+      "id": "600",
+      "name": "リソース・家計室",
+      "has_folder": true,
+      "captain": {
+        "code": "600",
+        "name": "ラコ隊長"
+      },
+      "members": [
+        {
+          "id": "611",
+          "name": "リソース制約・配車係",
+          "registered": true
+        },
+        {
+          "id": "612",
+          "name": "課金・年会費ガード係",
+          "registered": true
+        },
+        {
+          "id": "613",
+          "name": "Zaim鮮度・二重取込係",
+          "registered": true
+        },
+        {
+          "id": "614",
+          "name": "ポイント・還元ウォッチ係",
+          "registered": true
+        },
+        {
+          "id": "615",
+          "name": "円動向報告係",
+          "registered": true
+        },
+        {
+          "id": "616",
+          "name": "寄せリマインド係",
+          "registered": true
+        },
+        {
+          "id": "617",
+          "name": "資金移動係（J専）",
+          "registered": true
+        },
+        {
+          "id": "618",
+          "name": "資産記録・エビデンス係",
+          "registered": true
+        }
+      ]
+    },
+    {
+      "id": "700",
+      "name": "コーチング支援室",
+      "has_folder": true,
+      "captain": null,
+      "members": [
+        {
+          "id": "711",
+          "name": "家族Journal週次材料係",
+          "registered": true
+        },
+        {
+          "id": "712",
+          "name": "アドバイザー週次パック係",
+          "registered": true
+        },
+        {
+          "id": "713",
+          "name": "総務・DXコーチ材料係",
+          "registered": true
+        },
+        {
+          "id": "714",
+          "name": "議事録整理係",
+          "registered": true
+        },
+        {
+          "id": "715",
+          "name": "家族会議週次係",
+          "registered": true
+        }
+      ]
+    },
+    {
+      "id": "800",
+      "name": "俯瞰UI・投影更新室",
+      "has_folder": true,
+      "captain": null,
+      "members": [
+        {
+          "id": "811",
+          "name": "ダッシュボード受け入れ係",
+          "registered": true
+        },
+        {
+          "id": "812",
+          "name": "残り棚棚卸し係",
+          "registered": true
+        },
+        {
+          "id": "813",
+          "name": "代行指揮枠切替係",
+          "registered": true
+        },
+        {
+          "id": "814",
+          "name": "Jarvisダッシュボード更新係",
+          "registered": true
+        },
+        {
+          "id": "815",
+          "name": "KURASHIFT更新係",
+          "registered": true
+        },
+        {
+          "id": "816",
+          "name": "Slack俯瞰連携係",
+          "registered": true
+        }
+      ]
+    }
+  ],
+  "mismatch": {
+    "folder_only": [],
+    "registry_only": []
+  },
+  "counts": {
+    "rooms": 8,
+    "members": 48,
+    "captains": 4,
+    "specialists": 4,
+    "advisors": 3
+  },
+  "changes": []
+}
