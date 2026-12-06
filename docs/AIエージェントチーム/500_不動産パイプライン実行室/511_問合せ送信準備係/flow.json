@@ -6,6 +6,22 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "物件への問合せに必要な条件・確認事項を整理し、送信文案を自動準備して担当者の確認へ回す業務フローです。",
+  "plain": {
+    "one_line": "松野さんが Yes と答えた物件だけ、問合せを送る順番に入れて送り、結果を知らせる係。No は見送りとして記録する。",
+    "when": [
+      "松野さんが Slack で Yes/No を押した時",
+      "手で頼まれた時"
+    ],
+    "looks_at": [
+      "一次判定で B になった物件への Yes/No の答え"
+    ],
+    "outputs": [
+      "処理の結果を1行で Slack #consult へ（宛先が分からない等の確かめたい事も）"
+    ],
+    "owner_judges": [
+      "物件に問い合わせるか（Yes/No。この答えが出発点）"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -71,7 +87,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_property_gate_511.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/500_不動産パイプライン実行室/511_問合せ送信準備係/flow.md l.7「- **受信**: jarvis-dashboard `GET|POST /api/slack/consult-acti」"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_property_gate_511.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/500_不動産パイプライン実行室/511_問合せ送信準備係/flow.md l.7「- **受信**: jarvis-dashboard `GET|POST /api/slack/consult-acti」",
+      "plain_title": "Yes/No が押されて始まる"
     },
     {
       "id": "n02",
@@ -96,7 +113,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_property_gate_511.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/500_不動産パイプライン実行室/511_問合せ送信準備係/CLAUDE.md l.34「| CLI | ○ | gate_511 |」"
+      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_property_gate_511.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/500_不動産パイプライン実行室/511_問合せ送信準備係/CLAUDE.md l.34「| CLI | ○ | gate_511 |」",
+      "plain_title": "二重の Yes・送信済みを外す"
     },
     {
       "id": "n03",
@@ -121,7 +139,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_Co8wZHRj から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/500_不動産パイプライン実行室/511_問合せ送信準備係/flow.md l.24「| **Yes の後** | `re_deal_inquiry_send` ジョブ → Mac job worker →」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_Co8wZHRj から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/500_不動産パイプライン実行室/511_問合せ送信準備係/flow.md l.24「| **Yes の後** | `re_deal_inquiry_send` ジョブ → Mac job worker →」（主体を決める印なし）",
+      "plain_title": "Yes なら送る順番に入れる"
     },
     {
       "id": "n04",
@@ -146,7 +165,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_zkIce_v1 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/500_不動産パイプライン実行室/511_問合せ送信準備係/flow.md l.25「| **No の後** | deal 見送り（`passed`）・再調査しない |」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_zkIce_v1 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/500_不動産パイプライン実行室/511_問合せ送信準備係/flow.md l.25「| **No の後** | deal 見送り（`passed`）・再調査しない |」（主体を決める印なし）",
+      "plain_title": "No なら見送りと記録する"
     },
     {
       "id": "n05",
@@ -171,7 +191,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_5Qbd5oTC から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_kurashift_re_inquiry.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/500_不動産パイプライン実行室/511_問合せ送信準備係/CLAUDE.md l.3「ID: **511**。Slack **Yes**（または Aレーン）のあと、既存 KURASHIFT 問合せ送信を実行」"
+      "evidence": "FlowForge の node node_5Qbd5oTC から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_kurashift_re_inquiry.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/500_不動産パイプライン実行室/511_問合せ送信準備係/CLAUDE.md l.3「ID: **511**。Slack **Yes**（または Aレーン）のあと、既存 KURASHIFT 問合せ送信を実行」",
+      "plain_title": "問合せを送る（Yes の後）"
     },
     {
       "id": "n06",
@@ -196,7 +217,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/500_不動産パイプライン実行室/511_問合せ送信準備係/CLAUDE.md l.1「# 問合せ送信準備係」（主体を決める印なし）"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/500_不動産パイプライン実行室/511_問合せ送信準備係/CLAUDE.md l.1「# 問合せ送信準備係」（主体を決める印なし）",
+      "plain_title": "結果を Slack で知らせる"
     }
   ],
   "edges": [

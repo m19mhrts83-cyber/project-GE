@@ -6,6 +6,24 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "管理会社からの新着連絡や見守り要約を基に、物件状況に応じた返信文面を自動起案し、OneDriveの正本ファイル（4.送信下書き.txt）へ保存するワークフロー。オーナーの明示承認ゲートを経て、起案時のみSlackへ完了報告します。",
+  "plain": {
+    "one_line": "管理会社からの連絡を読み、返信の下書きを作って決まった置き場に保存する係。送信はしない（松野さんが OK と言うまで送られない）。",
+    "when": [
+      "毎朝 7:30"
+    ],
+    "looks_at": [
+      "管理会社とのやり取りの記録",
+      "物件・管理会社ごとのタスク",
+      "退去・修繕が絡む時は見積"
+    ],
+    "outputs": [
+      "返信の下書き（件名つき）",
+      "下書きを作った時だけ Slack #report へ（件数と状態だけ）"
+    ],
+    "owner_judges": [
+      "下書きの内容で送ってよいか（「これで送って OK」と言うまで送らない）"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -79,7 +97,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: .github/workflows/jarvis-reply-draft-211.yml（AI の呼び出しなし・grep）・scripts/jarvis_gha_reply_draft_211.py（AI の呼び出しなし・grep）"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: .github/workflows/jarvis-reply-draft-211.yml（AI の呼び出しなし・grep）・scripts/jarvis_gha_reply_draft_211.py（AI の呼び出しなし・grep）",
+      "plain_title": "毎朝 7:30 に始まる"
     },
     {
       "id": "n02",
@@ -104,7 +123,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_ctx001 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_ctx001 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "やり取りの記録とタスクを読む"
     },
     {
       "id": "n03",
@@ -129,7 +149,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_ctx002 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_ctx002 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "返信が要るか・方針を決める"
     },
     {
       "id": "n04",
@@ -154,7 +175,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_ctx003 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_ctx003 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "退去者に見せる見積があるか確かめる"
     },
     {
       "id": "n05",
@@ -179,7 +201,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_drf001 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_drf001 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "返信の文を作る"
     },
     {
       "id": "n06",
@@ -204,7 +227,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_drf002 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_drf002 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "進行中のタスクの要約を添える"
     },
     {
       "id": "n07",
@@ -229,7 +253,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_drf003 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/200_返信・案内文面制作室/211_返信案内下書き係/CLAUDE.md l.58「| OneDrive ファイル | ○ | `5.やり取り.md` 読／`4.送信下書き.txt` 書 |」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_drf003 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/200_返信・案内文面制作室/211_返信案内下書き係/CLAUDE.md l.58「| OneDrive ファイル | ○ | `5.やり取り.md` 読／`4.送信下書き.txt` 書 |」（主体を決める印なし）",
+      "plain_title": "下書きを置き場に保存する"
     },
     {
       "id": "n08",
@@ -254,7 +279,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_notify1 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/200_返信・案内文面制作室/211_返信案内下書き係/CLAUDE.md l.99「```bash」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_notify1 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/200_返信・案内文面制作室/211_返信案内下書き係/CLAUDE.md l.99「```bash」（主体を決める印なし）",
+      "plain_title": "タスクと画面の状態を更新する"
     },
     {
       "id": "n09",
@@ -279,7 +305,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_gate01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_gate01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "松野さんが下書きを確かめる"
     },
     {
       "id": "n10",
@@ -304,7 +331,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/200_返信・案内文面制作室/211_返信案内下書き係/CLAUDE.md l.35「| 終了報告（本線） | Slack `#report`（起案あり時のみ）。迷い=`#consult`／失敗=`#ops」（主体を決める印なし）"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/200_返信・案内文面制作室/211_返信案内下書き係/CLAUDE.md l.35「| 終了報告（本線） | Slack `#report`（起案あり時のみ）。迷い=`#consult`／失敗=`#ops」（主体を決める印なし）",
+      "plain_title": "作った時だけ Slack で知らせる"
     }
   ],
   "edges": [

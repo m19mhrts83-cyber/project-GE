@@ -6,6 +6,24 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "不動産関連業者の連絡履歴とフォロー期限を毎日確認し、期限到来・超過案件の抽出、フォロー文案の生成、人間の承認を経たメール送信および台帳更新を自動化します。",
+  "plain": {
+    "one_line": "業者との連絡の記録を毎日見て、フォローの期限が来た・過ぎた相手を選び、フォローの文を作る係。送るのは松野さんの OK の後。",
+    "when": [
+      "平日 16:00（朝と夕方に Mac で補う）"
+    ],
+    "looks_at": [
+      "業者との連絡の記録",
+      "フォローの予定日"
+    ],
+    "outputs": [
+      "フォローの下書き",
+      "OK の後にメールを送り、連絡の記録を更新",
+      "結果を Slack #report へ"
+    ],
+    "owner_judges": [
+      "文面と、送ってよいか"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -83,7 +101,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: .github/workflows/kurashift-vendor-outreach-stall.yml（AI の呼び出しなし・grep）・docs/AIエージェントチーム/500_不動産パイプライン実行室/516_業者開拓フォロー係/flow.md l.9「- **見守り本線**: GHA `kurashift-vendor-outreach-stall.yml`（平日16:」"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: .github/workflows/kurashift-vendor-outreach-stall.yml（AI の呼び出しなし・grep）・docs/AIエージェントチーム/500_不動産パイプライン実行室/516_業者開拓フォロー係/flow.md l.9「- **見守り本線**: GHA `kurashift-vendor-outreach-stall.yml`（平日16:」",
+      "plain_title": "夕方の定時に始まる"
     },
     {
       "id": "n02",
@@ -108,7 +127,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_recs から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_fetch_recs から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "業者の連絡の記録を取る"
     },
     {
       "id": "n03",
@@ -133,7 +153,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_eval_dead から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_eval_dead から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "期限が来た・過ぎた相手を選ぶ"
     },
     {
       "id": "n04",
@@ -158,7 +179,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_gen_draft から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_gen_draft から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "相手ごとにフォローの文を作る"
     },
     {
       "id": "n05",
@@ -183,7 +205,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_save_draft から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_save_draft から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "下書きを作る"
     },
     {
       "id": "n06",
@@ -208,7 +231,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_human_rev から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_human_rev から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "松野さんが文を確かめ、OK を出す"
     },
     {
       "id": "n07",
@@ -233,7 +257,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_send_mail から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/500_不動産パイプライン実行室/516_業者開拓フォロー係/CLAUDE.md l.27「- やらないこと: 対外送信の無断実行／Grok調査の丸写し再実装／秘密の再掲／探索の再スクレイプ／nurture の非」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_send_mail から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/500_不動産パイプライン実行室/516_業者開拓フォロー係/CLAUDE.md l.27「- やらないこと: 対外送信の無断実行／Grok調査の丸写し再実装／秘密の再掲／探索の再スクレイプ／nurture の非」（主体を決める印なし）",
+      "plain_title": "OK の出たメールを送る"
     },
     {
       "id": "n08",
@@ -258,7 +283,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_update_db から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_update_db から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "連絡の記録を更新する"
     },
     {
       "id": "n09",
@@ -283,7 +309,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "結果を Slack で知らせる"
     }
   ],
   "edges": [

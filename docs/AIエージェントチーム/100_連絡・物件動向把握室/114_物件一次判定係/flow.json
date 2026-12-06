@@ -6,6 +6,27 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "新着deals情報と買付基準を突き合わせ、AIが条件適合性を一次判定して一次判定シートに結果を出力・報告するワークフローです。",
+  "plain": {
+    "one_line": "新しく入った物件を買付の基準に当て、A・B・C に振り分ける係。迷う B だけ松野さんに Yes/No を聞く。問合せの送信はしない。",
+    "when": [
+      "物件の取り込みが終わった時",
+      "毎日 11:15",
+      "手で頼まれた時"
+    ],
+    "looks_at": [
+      "取り込み済みの物件の情報（新しく調べ直さない）",
+      "買付の基準"
+    ],
+    "outputs": [
+      "B は見てほしい3点と Yes/No を Slack #consult へ",
+      "A は1行、C は1日分のまとめ",
+      "一次判定の表と物件の状態を更新"
+    ],
+    "owner_judges": [
+      "B の物件を問い合わせるか（Yes/No）",
+      "判定の直し"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -83,7 +104,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_property_gate_degraded.py（AI の呼び出しなし・grep）・scripts/jarvis_property_gate_114.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/100_連絡・物件動向把握室/114_物件一次判定係/CLAUDE.md l.30「- [x] 時間（毎日 11:15 launchd）」"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_property_gate_degraded.py（AI の呼び出しなし・grep）・scripts/jarvis_property_gate_114.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/100_連絡・物件動向把握室/114_物件一次判定係/CLAUDE.md l.30「- [x] 時間（毎日 11:15 launchd）」",
+      "plain_title": "取り込みの後・定時・手動で始まる"
     },
     {
       "id": "n02",
@@ -108,7 +130,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_deals から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_property_gate_degraded.py（AI の呼び出しなし・grep）・scripts/jarvis_property_gate_114.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/100_連絡・物件動向把握室/114_物件一次判定係/flow.md l.89「2. **修復** — `kurashift_handoff` 誤ラベル `awaiting_grok` → `awai」"
+      "evidence": "FlowForge の node node_fetch_deals から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_property_gate_degraded.py（AI の呼び出しなし・grep）・scripts/jarvis_property_gate_114.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/100_連絡・物件動向把握室/114_物件一次判定係/flow.md l.89「2. **修復** — `kurashift_handoff` 誤ラベル `awaiting_grok` → `awai」",
+      "plain_title": "引き渡しの印の付け間違いを直す"
     },
     {
       "id": "n03",
@@ -133,7 +156,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_criteria から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_fetch_criteria から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "物件の情報を取る"
     },
     {
       "id": "n04",
@@ -158,7 +182,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_preprocess から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_preprocess から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "買付の基準を読む"
     },
     {
       "id": "n05",
@@ -183,7 +208,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_ai_evaluate から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/114_物件一次判定係/flow.md l.98「heal --> classify[A/B/C振分 source=orcaは必ずB]」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_ai_evaluate から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/114_物件一次判定係/flow.md l.98「heal --> classify[A/B/C振分 source=orcaは必ずB]」（主体を決める印なし）",
+      "plain_title": "A・B・C に振り分ける"
     },
     {
       "id": "n06",
@@ -208,7 +234,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_ai_summarize から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_ai_summarize から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "知らせる内容を整える"
     },
     {
       "id": "n07",
@@ -233,7 +260,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_RdJ0c8mv から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/114_物件一次判定係/CLAUDE.md l.47「| B 要判断 | Slack `#consult` |」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_RdJ0c8mv から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/114_物件一次判定係/CLAUDE.md l.47「| B 要判断 | Slack `#consult` |」（主体を決める印なし）",
+      "plain_title": "B を Slack で相談に出す"
     },
     {
       "id": "n08",
@@ -258,7 +286,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/114_物件一次判定係/CLAUDE.md l.1「# 物件一次判定係」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/114_物件一次判定係/CLAUDE.md l.1「# 物件一次判定係」（主体を決める印なし）",
+      "plain_title": "人が判定を確かめ、直す"
     },
     {
       "id": "n09",
@@ -283,7 +312,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_write_sheet から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/114_物件一次判定係/CLAUDE.md l.1「# 物件一次判定係」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_write_sheet から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/114_物件一次判定係/CLAUDE.md l.1「# 物件一次判定係」（主体を決める印なし）",
+      "plain_title": "一次判定の表に書き込む"
     },
     {
       "id": "n10",
@@ -308,7 +338,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_update_deals_status から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_update_deals_status から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "物件の状態を「判定済み」にする"
     },
     {
       "id": "n11",
@@ -333,7 +364,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "終わる（送信はしない）"
     }
   ],
   "edges": [

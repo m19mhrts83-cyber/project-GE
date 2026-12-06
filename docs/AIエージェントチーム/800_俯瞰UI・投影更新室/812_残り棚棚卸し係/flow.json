@@ -6,6 +6,22 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "支出契約監査支援班における保留・停滞案件や未完了タスクを週次で自動収集・分析し、優先度整理案と棚卸しレポートを提示して担当者の判断を支援するワークフロー。",
+  "plain": {
+    "one_line": "止まっている案件と終わっていないタスクを週ごとに集め、止まっている理由と優先度の案をまとめる係。",
+    "when": [
+      "週に1度"
+    ],
+    "looks_at": [
+      "終わっていないタスク",
+      "保留になっている案件の記録"
+    ],
+    "outputs": [
+      "棚卸しの報告を Slack #ops へ"
+    ],
+    "owner_judges": [
+      "閉じてよい案件・保留を続ける案件・優先度"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -79,7 +95,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "週に1度、定時に始まる"
     },
     {
       "id": "n02",
@@ -104,7 +121,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_tasks から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_fetch_tasks から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "終わっていないタスクと保留を集める"
     },
     {
       "id": "n03",
@@ -129,7 +147,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_analyze_stagnation から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_analyze_stagnation から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "止まっている理由と優先度を分ける"
     },
     {
       "id": "n04",
@@ -154,7 +173,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_draft_report から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_draft_report から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "棚卸しの報告の下書きを作る"
     },
     {
       "id": "n05",
@@ -179,7 +199,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "人が結果と優先度を確かめる"
     },
     {
       "id": "n06",
@@ -204,7 +225,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_update_ から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_todoist_api.py（AI の呼び出しなし・grep）"
+      "evidence": "FlowForge の node node_update_ から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_todoist_api.py（AI の呼び出しなし・grep）",
+      "plain_title": "タスクの状態を更新する"
     },
     {
       "id": "n07",
@@ -229,7 +251,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_summarize_report から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_summarize_report から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "共有用のまとめを作る"
     },
     {
       "id": "n08",
@@ -254,7 +277,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/812_残り棚棚卸し係/CLAUDE.md l.1「# 残り棚棚卸し係」（主体を決める印なし）"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/812_残り棚棚卸し係/CLAUDE.md l.1「# 残り棚棚卸し係」（主体を決める印なし）",
+      "plain_title": "週の報告を Slack で知らせる"
     }
   ],
   "edges": [

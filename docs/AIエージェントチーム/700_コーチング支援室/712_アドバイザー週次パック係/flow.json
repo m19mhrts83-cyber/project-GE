@@ -6,6 +6,25 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "アドバイザーへの週次報告に必要な事業数値と進捗ログを収集・分析し、財務機関折衝の論点を整理した報告パックをドラフト作成・人間レビューを経て生成するワークフローです。",
+  "plain": {
+    "one_line": "アドバイザーへの週の報告に使う数字と進み具合を集め、報告の下書きを作る係。この係は送らない。",
+    "when": [
+      "毎週金曜（家族の記録の材料と同じきっかけ）"
+    ],
+    "looks_at": [
+      "事業の数字のまとめ",
+      "主な進み具合の記録"
+    ],
+    "outputs": [
+      "報告の下書きを決まった置き場へ",
+      "判断が要る点を Slack #consult へ",
+      "下書きの状況を Slack #report へ"
+    ],
+    "owner_judges": [
+      "論点の補足・直し",
+      "下書きを送るかどうか"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -79,7 +98,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "毎週金曜に始まる"
     },
     {
       "id": "n02",
@@ -104,7 +124,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_data から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_fetch_data から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "数字と進み具合の記録を取る"
     },
     {
       "id": "n03",
@@ -129,7 +150,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_analyze_diff から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_analyze_diff から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "違いと大事な話題を選ぶ"
     },
     {
       "id": "n04",
@@ -154,7 +176,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_draft_agenda から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/700_コーチング支援室/712_アドバイザー週次パック係/CLAUDE.md l.1「# アドバイザー週次パック係」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_draft_agenda から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/700_コーチング支援室/712_アドバイザー週次パック係/CLAUDE.md l.1「# アドバイザー週次パック係」（主体を決める印なし）",
+      "plain_title": "報告の下書きを作る"
     },
     {
       "id": "n05",
@@ -179,7 +202,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_BUoeITQL から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/700_コーチング支援室/712_アドバイザー週次パック係/CLAUDE.md l.22「正本: [`38_Slack書き出し_FRIDAY_Jarvis_20261018.md`](../../38_Slac」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_BUoeITQL から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/700_コーチング支援室/712_アドバイザー週次パック係/CLAUDE.md l.22「正本: [`38_Slack書き出し_FRIDAY_Jarvis_20261018.md`](../../38_Slac」（主体を決める印なし）",
+      "plain_title": "判断が要る点を Slack で知らせる"
     },
     {
       "id": "n06",
@@ -204,7 +228,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_mid_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_mid_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "松野さんが論点を確かめる"
     },
     {
       "id": "n07",
@@ -229,7 +254,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_format_pack から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/700_コーチング支援室/712_アドバイザー週次パック係/CLAUDE.md l.1「# アドバイザー週次パック係」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_format_pack から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/700_コーチング支援室/712_アドバイザー週次パック係/CLAUDE.md l.1「# アドバイザー週次パック係」（主体を決める印なし）",
+      "plain_title": "下書きを整える"
     },
     {
       "id": "n08",
@@ -254,7 +280,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_save_drive から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_save_drive から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "下書きを置き場に保存する"
     },
     {
       "id": "n09",
@@ -279,7 +306,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_final_check から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_final_check から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "松野さんが下書きを見て、送るか決める"
     },
     {
       "id": "n10",
@@ -304,7 +332,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_-lHqffkV から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/700_コーチング支援室/712_アドバイザー週次パック係/flow.md l.16「4. Slack へ報告」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_-lHqffkV から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/700_コーチング支援室/712_アドバイザー週次パック係/flow.md l.16「4. Slack へ報告」（主体を決める印なし）",
+      "plain_title": "異常の時だけ #ops で知らせる"
     },
     {
       "id": "n11",
@@ -329,7 +358,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "下書きの状況を Slack で知らせる"
     }
   ],
   "edges": [

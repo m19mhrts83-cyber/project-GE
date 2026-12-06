@@ -6,6 +6,24 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "財務機関折衝支援班向けに、各班の日次進捗データを収集してJarvisダッシュボードの投影表示を更新し、更新失敗や同期ズレなどの異常を検知・報告する自動化ワークフローです。",
+  "plain": {
+    "one_line": "各係の1日のまとめを集めて Jarvis ダッシュボードの表示を更新し、更新の失敗やずれを知らせる係。",
+    "when": [
+      "毎日 12:30（今ある定時に相乗り）",
+      "更新が失敗した時"
+    ],
+    "looks_at": [
+      "各係の1日のまとめ",
+      "画面の更新の状態"
+    ],
+    "outputs": [
+      "画面の更新",
+      "結果と異常を Slack #ops へ"
+    ],
+    "owner_judges": [
+      "異常の時に、対応するか・次にどうするか"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -83,7 +101,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "今ある定時に相乗りして始まる"
     },
     {
       "id": "n02",
@@ -108,7 +127,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_status から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_fetch_status から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "各係のまとめと更新の状態を取る"
     },
     {
       "id": "n03",
@@ -133,7 +153,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_validate_data から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_validate_data から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "中身を確かめ、秘密を外す"
     },
     {
       "id": "n04",
@@ -158,7 +179,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_save_payload から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_save_payload から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "画面用のデータを用意する"
     },
     {
       "id": "n05",
@@ -183,7 +205,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_exec_update から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_dashboard_push.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/800_俯瞰UI・投影更新室/814_Jarvisダッシュボード更新係/flow.md l.13「| 更新 | `jarvis_dashboard_push.py` で Supabase へ投影（triage/watc」"
+      "evidence": "FlowForge の node node_exec_update から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_dashboard_push.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/800_俯瞰UI・投影更新室/814_Jarvisダッシュボード更新係/flow.md l.13「| 更新 | `jarvis_dashboard_push.py` で Supabase へ投影（triage/watc」",
+      "plain_title": "画面のデータを更新する"
     },
     {
       "id": "n06",
@@ -208,7 +231,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_verify_display から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_verify_display から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "更新できたか確かめる"
     },
     {
       "id": "n07",
@@ -233,7 +257,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_analyze_anomaly から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_analyze_anomaly から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "異常を整理し、判断の材料を作る"
     },
     {
       "id": "n08",
@@ -258,7 +283,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_human_recovery から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_human_recovery から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "人が異常の対応を決める"
     },
     {
       "id": "n09",
@@ -283,7 +309,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_record_audit から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_record_audit から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "実行の記録を残す"
     },
     {
       "id": "n10",
@@ -308,7 +335,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_format_alert から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_format_alert から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "知らせる文を整える"
     },
     {
       "id": "n11",
@@ -333,7 +361,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/814_Jarvisダッシュボード更新係/CLAUDE.md l.13「- やること: Jarvisダッシュボード（triage/watch/cards/メトリクス等）の定期投影・更新サイクル」（主体を決める印なし）"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/814_Jarvisダッシュボード更新係/CLAUDE.md l.13「- やること: Jarvisダッシュボード（triage/watch/cards/メトリクス等）の定期投影・更新サイクル」（主体を決める印なし）",
+      "plain_title": "結果を Slack で知らせる"
     }
   ],
   "edges": [

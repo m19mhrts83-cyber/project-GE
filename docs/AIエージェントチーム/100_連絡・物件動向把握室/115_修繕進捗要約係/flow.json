@@ -6,6 +6,22 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "パートナーから届いた修繕確認連絡と案件進捗情報を照合し、工事ごとの進捗状況要約および未確認事項一覧を作成・共有するワークフローです。",
+  "plain": {
+    "one_line": "パートナーから届いた修繕の連絡を工事ごとに照らし合わせ、進み具合の要約と、まだ確かめていない事の一覧を作る係。",
+    "when": [
+      "パートナーの連絡を確かめる時（定時は未定）"
+    ],
+    "looks_at": [
+      "修繕についてのパートナーからの連絡",
+      "進行中の修繕の記録"
+    ],
+    "outputs": [
+      "工事ごとの要約と未確認の一覧を Slack #report へ"
+    ],
+    "owner_judges": [
+      "要約が合っているか・どれを先に確かめるか"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -83,7 +99,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "決まった時刻に始まる"
     },
     {
       "id": "n02",
@@ -108,7 +125,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_msg から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/115_修繕進捗要約係/flow.md l.3「1. 合図（パートナー確認ついで）」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_fetch_msg から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/115_修繕進捗要約係/flow.md l.3「1. 合図（パートナー確認ついで）」（主体を決める印なし）",
+      "plain_title": "修繕の連絡を取る"
     },
     {
       "id": "n03",
@@ -133,7 +151,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_db から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_fetch_db から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "進行中の修繕の記録を取る"
     },
     {
       "id": "n04",
@@ -158,7 +177,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_align_data から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_align_data から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "連絡と工事を照らし合わせる"
     },
     {
       "id": "n05",
@@ -183,7 +203,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_gen_summary から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/115_修繕進捗要約係/CLAUDE.md l.1「# 修繕進捗要約係」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_gen_summary から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/115_修繕進捗要約係/CLAUDE.md l.1「# 修繕進捗要約係」（主体を決める印なし）",
+      "plain_title": "進み具合と未確認の事をまとめる"
     },
     {
       "id": "n06",
@@ -208,7 +229,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_draft_save から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_draft_save から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "要約を下書きとして残す"
     },
     {
       "id": "n07",
@@ -233,7 +255,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "人が要約を確かめる"
     },
     {
       "id": "n08",
@@ -258,7 +281,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_commit_db から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_commit_db から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "確かめた要約を記録に反映する"
     },
     {
       "id": "n09",
@@ -283,7 +307,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/115_修繕進捗要約係/CLAUDE.md l.1「# 修繕進捗要約係」（主体を決める印なし）"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/115_修繕進捗要約係/CLAUDE.md l.1「# 修繕進捗要約係」（主体を決める印なし）",
+      "plain_title": "結果を Slack で知らせる"
     }
   ],
   "edges": [

@@ -6,6 +6,23 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "Slack・Todoist経由のコメントキューを検知し、MacローカルまたはGitHub Actions failover環境で安全にディスパッチとエージェント実行を行うワークフローです。",
+  "plain": {
+    "one_line": "Slack やタスクのコメントで頼まれた仕事を数分おきに拾い、手元の Mac かクラウドの AI に実行させる係。送信・振込・解約は人の OK まで止める。",
+    "when": [
+      "数分おき（夜中 0〜6 時はクラウド側を休む）",
+      "コメントで頼まれた時"
+    ],
+    "looks_at": [
+      "Slack・タスクのコメントで届いた依頼"
+    ],
+    "outputs": [
+      "終わった事を Slack #report へ",
+      "相談や、実行できない物は Slack #consult へ"
+    ],
+    "owner_judges": [
+      "送信・振込・解約に当たる依頼を実行してよいか"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -79,7 +96,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "数分おきに始まる"
     },
     {
       "id": "n02",
@@ -104,7 +122,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_check_qb から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_check_qb から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "振り分けの処理を動かす"
     },
     {
       "id": "n03",
@@ -129,7 +148,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_sync_meta から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_sync_meta から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "動いている印を残し、依頼を取る"
     },
     {
       "id": "n04",
@@ -154,7 +174,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_classify から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_classify から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "依頼を分け、実行先を決める"
     },
     {
       "id": "n05",
@@ -179,7 +200,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_human_gate から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_human_gate から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "人が危ない依頼を確かめる"
     },
     {
       "id": "n06",
@@ -204,7 +226,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_run_agent から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/317_コメント起動係/CLAUDE.md l.79「- **Slack FB の毎日の対応記録**: `output/YYYYMMDD_FB対応.md`（Claude 定期」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_run_agent から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/317_コメント起動係/CLAUDE.md l.79「- **Slack FB の毎日の対応記録**: `output/YYYYMMDD_FB対応.md`（Claude 定期」（主体を決める印なし）",
+      "plain_title": "AI に仕事を実行させる"
     },
     {
       "id": "n07",
@@ -229,7 +252,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_update_db から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_update_db から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "結果と状態を記録する"
     },
     {
       "id": "n08",
@@ -254,7 +278,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_notify_consult から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_notify_consult から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "相談・実行できない物を知らせる"
     },
     {
       "id": "n09",
@@ -279,7 +304,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/317_コメント起動係/CLAUDE.md l.25「- L2 完了を Slack `#report`「対応したよ」＋Todoist 同文。冗長時は `(failover)`」（主体を決める印なし）"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/317_コメント起動係/CLAUDE.md l.25「- L2 完了を Slack `#report`「対応したよ」＋Todoist 同文。冗長時は `(failover)`」（主体を決める印なし）",
+      "plain_title": "終わった事を Slack で知らせる"
     }
   ],
   "edges": [

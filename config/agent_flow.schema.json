@@ -33,7 +33,7 @@
       "items": {
         "type": "object",
         "required": ["id"],
-        "properties": {"id": {"type": "string"}, "title": {"type": "string"}}
+        "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "plain_title": {"type": "string", "description": "人向けのまとまりの名前（技術の名前を入れない）"}}
       }
     },
     "nodes": {
@@ -69,6 +69,7 @@
           "from": {"type": "string"},
           "to": {"type": "string"},
           "condition": {"type": "string"},
+          "plain_condition": {"type": "string", "description": "人向けの条件（平易な言葉）。condition に技術の名前が入る時に書く。無ければ画面は condition を出し、技術の名前が入っていれば上の層では出さない"},
           "kind": {"type": "string", "enum": ["normal", "branch", "retry", "next_run"]},
           "status": {"type": "string"},
           "max_retry": {"type": "integer"},

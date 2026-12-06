@@ -6,6 +6,22 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "WeStudy・GitHub Actions・LINEオープンチャットの連携状態を夜間に定期巡回し、実行ログやエラーを突合して連携健全性レポートを作成・報告します。連携先への変更操作は行わず参照・点検に特化します。",
+  "plain": {
+    "one_line": "外の仕組みとのつながり（WeStudy・自動実行・LINE）が動いているかを週に1度見回り、結果を知らせる係。相手側は変えず、見るだけ。",
+    "when": [
+      "毎週日曜 21:00（Mac は 21:45）",
+      "週次の処理が失敗した時",
+      "手で頼まれた時"
+    ],
+    "looks_at": [
+      "自動実行の結果",
+      "つながりの点検の結果"
+    ],
+    "outputs": [
+      "点検の結果を Slack #ops へ"
+    ],
+    "owner_judges": []
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -79,7 +95,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: .github/workflows/ops-health-315.yml（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.48「- [x] **時間（本線）: 毎週日曜 21:00 JST — GitHub Actions `ops-health-」"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: .github/workflows/ops-health-315.yml（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.48「- [x] **時間（本線）: 毎週日曜 21:00 JST — GitHub Actions `ops-health-」",
+      "plain_title": "毎週日曜 21:00 に始まる"
     },
     {
       "id": "n02",
@@ -104,7 +121,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_gha から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: .github/workflows/ops-health-315.yml（AI の呼び出しなし・grep）・scripts/jarvis_ops_health_315.py（AI の呼び出しなし・grep）・scripts/jarvis_westudy_weekly_check.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.23「| GHA実行結果取得 | 315自身のmain完了履歴＋既存 `jarvis_westudy_weekly_check」"
+      "evidence": "FlowForge の node node_fetch_gha から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: .github/workflows/ops-health-315.yml（AI の呼び出しなし・grep）・scripts/jarvis_ops_health_315.py（AI の呼び出しなし・grep）・scripts/jarvis_westudy_weekly_check.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.23「| GHA実行結果取得 | 315自身のmain完了履歴＋既存 `jarvis_westudy_weekly_check」",
+      "plain_title": "自動実行の結果を取る"
     },
     {
       "id": "n03",
@@ -129,7 +147,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_westudy から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.140「- Squareは常駐の状態ファイルで判定: state=running・最終確認(heartbeat_at)が24時間」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_fetch_westudy から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.140「- Squareは常駐の状態ファイルで判定: state=running・最終確認(heartbeat_at)が24時間」（主体を決める印なし）",
+      "plain_title": "仕組みが動いているか確かめる"
     },
     {
       "id": "n04",
@@ -154,7 +173,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_line から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/flow.md l.82「確定FlowForge（9ノード）の工程対応と差分は [315a-alignment](docs/315a-alignm」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_fetch_line から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/flow.md l.82「確定FlowForge（9ノード）の工程対応と差分は [315a-alignment](docs/315a-alignm」（主体を決める印なし）",
+      "plain_title": "LINE のつながりを確かめる"
     },
     {
       "id": "n05",
@@ -179,7 +199,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_ai_analyze から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: .github/workflows/ops-health-315.yml（AI の呼び出しなし・grep）・scripts/jarvis_ops_health_315.py（AI の呼び出しなし・grep）"
+      "evidence": "FlowForge の node node_ai_analyze から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: .github/workflows/ops-health-315.yml（AI の呼び出しなし・grep）・scripts/jarvis_ops_health_315.py（AI の呼び出しなし・grep）",
+      "plain_title": "異常を見分けて分類する"
     },
     {
       "id": "n06",
@@ -204,7 +225,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_ai_summarize から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_ops_health_315.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.26「| 健全性レポート | `jarvis_ops_health_315.py` が本文生成 → `#ops` |」"
+      "evidence": "FlowForge の node node_ai_summarize から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_ops_health_315.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.26「| 健全性レポート | `jarvis_ops_health_315.py` が本文生成 → `#ops` |」",
+      "plain_title": "報告の下書きを作る"
     },
     {
       "id": "n07",
@@ -229,7 +251,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.1「# 連携健全性点検係」（主体を決める印なし）"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md l.1「# 連携健全性点検係」（主体を決める印なし）",
+      "plain_title": "結果を Slack #ops で知らせる"
     }
   ],
   "edges": [

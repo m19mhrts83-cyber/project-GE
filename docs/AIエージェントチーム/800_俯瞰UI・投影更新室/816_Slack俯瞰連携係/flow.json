@@ -6,6 +6,22 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "各係の更新結果（ダッシュボード更新結果およびdeals更新サマリー）を集約・整形し、財務折衝の全体俯瞰サマリーを作成して人間承認後にSlackへ報告・連携窓口ログを保存するワークフロー。",
+  "plain": {
+    "one_line": "各係の更新の結果を1つに集め、全体を見渡す要約の案を作る係。この係は Slack へ送らず、松野さんの確認用に案を出すまで。",
+    "when": [
+      "夕方のまとめが終わった時（ダッシュボード更新・物件更新の係の後）"
+    ],
+    "looks_at": [
+      "各係の更新のまとめ",
+      "物件の更新の差"
+    ],
+    "outputs": [
+      "全体を見渡す要約の案（チャットに出す）"
+    ],
+    "owner_judges": [
+      "要約が正しいか・どのチャンネル向けにするか"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -79,7 +95,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/816_Slack俯瞰連携係/flow.md l.11「3. まとめ」（主体を決める印なし）"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/816_Slack俯瞰連携係/flow.md l.11「3. まとめ」（主体を決める印なし）",
+      "plain_title": "夕方のまとめの後に始まる"
     },
     {
       "id": "n02",
@@ -104,7 +121,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_fetch01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "各係の更新のまとめを取る"
     },
     {
       "id": "n03",
@@ -129,7 +147,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch02 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_fetch02 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "物件の更新の差を取る"
     },
     {
       "id": "n04",
@@ -154,7 +173,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_check01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_check01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "対象の範囲と秘密の混入を確かめる"
     },
     {
       "id": "n05",
@@ -179,7 +199,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_gen0001 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_gen0001 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "全体を見渡す要約を作る"
     },
     {
       "id": "n06",
@@ -204,7 +225,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_gen0002 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_gen0002 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "チャンネル別の案に整える"
     },
     {
       "id": "n07",
@@ -229,7 +251,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_review1 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_review1 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "松野さんが要約の案を確かめる"
     },
     {
       "id": "n08",
@@ -254,7 +277,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "確認用の案を出す"
     }
   ],
   "edges": [

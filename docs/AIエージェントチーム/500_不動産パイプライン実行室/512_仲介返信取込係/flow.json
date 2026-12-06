@@ -6,6 +6,24 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "仲介会社からの受信メールを定期取得し、AIで物件・希望条件・次期アクションを解析・突合した上で物件台帳へ履歴登録と対応タスク化を行う自動化フロー。",
+  "plain": {
+    "one_line": "仲介会社から届いた返信メールを読み、どの物件の話かを当てて要約し、物件の記録と次のタスクに残す係。",
+    "when": [
+      "仲介会社の返信が届いた時（時刻は未定）"
+    ],
+    "looks_at": [
+      "仲介会社からの新しい返信メール",
+      "募集中の物件の一覧"
+    ],
+    "outputs": [
+      "物件ごとの連絡の記録を更新",
+      "次にやる事をタスクに",
+      "取り込みの結果を Slack #report へ"
+    ],
+    "owner_judges": [
+      "物件の当てはめと要約が合っているか"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -79,7 +97,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "決まった時刻に始まる"
     },
     {
       "id": "n02",
@@ -104,7 +123,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_getmails から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_getmails から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "新しい返信メールを取る"
     },
     {
       "id": "n03",
@@ -129,7 +149,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetchprop から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_fetchprop から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "物件の一覧を取る"
     },
     {
       "id": "n04",
@@ -154,7 +175,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_analyze から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_analyze から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "メールを読み、物件と要点を当てる"
     },
     {
       "id": "n05",
@@ -179,7 +201,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "人が当てはめと要約を確かめる"
     },
     {
       "id": "n06",
@@ -204,7 +227,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_updhist から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_updhist から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "物件ごとの連絡の記録を更新する"
     },
     {
       "id": "n07",
@@ -229,7 +253,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_taskgen から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_taskgen から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "次にやる事をタスクにする"
     },
     {
       "id": "n08",
@@ -254,7 +279,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "結果を Slack で知らせる"
     }
   ],
   "edges": [

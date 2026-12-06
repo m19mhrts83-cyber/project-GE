@@ -6,6 +6,24 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "Todoist内の未完了タスクを優先順位順に抽出し、AIによる自律処理と人間による確認を組み合わせて計画的に消化・記録するフロー。",
+  "plain": {
+    "one_line": "残っているタスクを毎朝見て、AI だけで進められる物は進め、松野さんの判断や操作が要る物は分けて知らせる係。送信・削除・支払いは勝手にしない。",
+    "when": [
+      "毎朝 10:30（設計中）"
+    ],
+    "looks_at": [
+      "終わっていないタスク",
+      "松野さんが採った基準と、これまでの判断"
+    ],
+    "outputs": [
+      "判断が要る物を Slack #consult へ",
+      "変わったタスクにだけコメントを足す",
+      "1日の結果の報告"
+    ],
+    "owner_judges": [
+      "判断が要るタスクをどうするか（通知のリンク先でまとめて決める）"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -83,7 +101,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.26「| start 毎朝の定時実行で起動 | プログラム | `run`（手動）／`run --trigger schedu」（主体を決める印なし）"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.26「| start 毎朝の定時実行で起動 | プログラム | `run`（手動）／`run --trigger schedu」（主体を決める印なし）",
+      "plain_title": "毎朝の定時に始まる"
     },
     {
       "id": "n02",
@@ -108,7 +127,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_YopbrZa4 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.27「| node_YopbrZa4 採用済み基準・判断履歴の読込 | プログラム | `load_basis`（基準 YAM」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_YopbrZa4 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.27「| node_YopbrZa4 採用済み基準・判断履歴の読込 | プログラム | `load_basis`（基準 YAM」（主体を決める印なし）",
+      "plain_title": "採った基準と過去の判断を読む"
     },
     {
       "id": "n03",
@@ -133,7 +153,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_todoist_313_overdue.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.28「| node_fetch 対象タスクの抽出 | プログラム | `candidate_filter`＋`rank`（31」"
+      "evidence": "FlowForge の node node_fetch から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_todoist_313_overdue.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.28「| node_fetch 対象タスクの抽出 | プログラム | `candidate_filter`＋`rank`（31」",
+      "plain_title": "対象のタスクを選ぶ"
     },
     {
       "id": "n04",
@@ -158,7 +179,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_5cc62if9 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.29「| node_5cc62if9 前回から変化なしの除外 | プログラム | `snapshot`／`detect_cha」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_5cc62if9 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.29「| node_5cc62if9 前回から変化なしの除外 | プログラム | `snapshot`／`detect_cha」（主体を決める印なし）",
+      "plain_title": "前回から変わらない物を外す"
     },
     {
       "id": "n05",
@@ -183,7 +205,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_classify から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.30「| node_classify タスクの3分類判定 | AI（この実行の Claude Code）＋プログラム | `c」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_classify から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.30「| node_classify タスクの3分類判定 | AI（この実行の Claude Code）＋プログラム | `c」（主体を決める印なし）",
+      "plain_title": "タスクを3つに分ける"
     },
     {
       "id": "n06",
@@ -208,7 +231,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_run_a から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.30「| node_classify タスクの3分類判定 | AI（この実行の Claude Code）＋プログラム | `c」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_run_a から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.30「| node_classify タスクの3分類判定 | AI（この実行の Claude Code）＋プログラム | `c」（主体を決める印なし）",
+      "plain_title": "AI だけで進められる物を進める"
     },
     {
       "id": "n07",
@@ -233,7 +257,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_halt_check から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_halt_check から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "止める所・OK が要る所を見分ける"
     },
     {
       "id": "n08",
@@ -258,7 +283,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_znkxTG8H から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.32「| node_znkxTG8H #consult へ通知 | 外部サービス | `handoff.consult_tex」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_znkxTG8H から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.32「| node_znkxTG8H #consult へ通知 | 外部サービス | `handoff.consult_tex」（主体を決める印なし）",
+      "plain_title": "判断の依頼を Slack で知らせる"
     },
     {
       "id": "n09",
@@ -283,7 +309,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.42「Slack 送信と /313/bulk・週次への掲載は、仕組みとテストまで。実際に載せる・送るのは松野さんの了承後に `」（人の印）"
+      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.42「Slack 送信と /313/bulk・週次への掲載は、仕組みとテストまで。実際に載せる・送るのは松野さんの了承後に `」（人の印）",
+      "plain_title": "松野さんが通知を見て決める"
     },
     {
       "id": "n10",
@@ -308,7 +335,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_format_log から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_todoist_318_comment.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.35「| node_format_log 判断履歴の整形 | プログラム | 内部ログ（`runs/<run_id>.json」"
+      "evidence": "FlowForge の node node_format_log から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_todoist_318_comment.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.35「| node_format_log 判断履歴の整形 | プログラム | 内部ログ（`runs/<run_id>.json」",
+      "plain_title": "判断の記録とコメントを整える"
     },
     {
       "id": "n11",
@@ -333,7 +361,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_comment から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_todoist_318_comment.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.36「| node_comment Todoist コメント反映 | 外部サービス | `jarvis_todoist_318」"
+      "evidence": "FlowForge の node node_comment から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_todoist_318_comment.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.36「| node_comment Todoist コメント反映 | 外部サービス | `jarvis_todoist_318」",
+      "plain_title": "変わったタスクにだけコメントする"
     },
     {
       "id": "n12",
@@ -358,7 +387,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.37「| end 日次結果判定・報告 | プログラム | success／partial／failed／stopped の判定」（主体を決める印なし）"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/flow.md l.37「| end 日次結果判定・報告 | プログラム | success／partial／failed／stopped の判定」（主体を決める印なし）",
+      "plain_title": "1日の結果を決め、知らせる"
     }
   ],
   "edges": [

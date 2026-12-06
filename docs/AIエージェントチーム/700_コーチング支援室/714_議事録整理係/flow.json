@@ -6,6 +6,23 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "会議議事録から本人担当TODOをAIで抽出し、人間の承認後にNotionへ保存してTodoist起票係へ引き渡す自動化ワークフローです。",
+  "plain": {
+    "one_line": "会議の録音から議事録を整え、松野さんが担当する「やる事」の候補を抜き出す係。松野さんの了承の後に Notion へ保存し、タスク登録の係へ渡す。",
+    "when": [
+      "松野さんが整理を頼んだ時",
+      "朝の回収"
+    ],
+    "looks_at": [
+      "会議の録音・文字起こし"
+    ],
+    "outputs": [
+      "整えた議事録を Notion へ",
+      "やる事の候補をタスク登録の係へ"
+    ],
+    "owner_judges": [
+      "議事録を Notion に保存してよいか"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -71,7 +88,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "頼まれた時に始まる"
     },
     {
       "id": "n02",
@@ -96,7 +114,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node m714_request から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/CLAUDE.md l.65「| 2026-11-15 | 松野さん依頼で手動整理（Claude Code）。所要45分〜4時間の録音を会議候補とし、」（人の印）"
+      "evidence": "FlowForge の node m714_request から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/CLAUDE.md l.65「| 2026-11-15 | 松野さん依頼で手動整理（Claude Code）。所要45分〜4時間の録音を会議候補とし、」（人の印）",
+      "plain_title": "松野さんが録音の整理を頼む"
     },
     {
       "id": "n03",
@@ -121,7 +140,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node m714_scan から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node m714_scan から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "まだ整理していない会議を取る"
     },
     {
       "id": "n04",
@@ -146,7 +166,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node m714_curate から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/CLAUDE.md l.69「議事録整理と本人TODO抽出を同時に行い、Notion保存成功後だけ312へ。Notion了承と起票了承は別。起票はSl」（主体を決める印なし）"
+      "evidence": "FlowForge の node m714_curate から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/CLAUDE.md l.69「議事録整理と本人TODO抽出を同時に行い、Notion保存成功後だけ312へ。Notion了承と起票了承は別。起票はSl」（主体を決める印なし）",
+      "plain_title": "議事録を整え、やる事の候補を出す"
     },
     {
       "id": "n05",
@@ -171,7 +192,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node m714_approve から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/CLAUDE.md l.69「議事録整理と本人TODO抽出を同時に行い、Notion保存成功後だけ312へ。Notion了承と起票了承は別。起票はSl」（人の印）"
+      "evidence": "FlowForge の node m714_approve から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/CLAUDE.md l.69「議事録整理と本人TODO抽出を同時に行い、Notion保存成功後だけ312へ。Notion了承と起票了承は別。起票はSl」（人の印）",
+      "plain_title": "松野さんが保存を了承する"
     },
     {
       "id": "n06",
@@ -196,7 +218,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node m714_save_dispatch から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/CLAUDE.md l.69「議事録整理と本人TODO抽出を同時に行い、Notion保存成功後だけ312へ。Notion了承と起票了承は別。起票はSl」（主体を決める印なし）"
+      "evidence": "FlowForge の node m714_save_dispatch から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/CLAUDE.md l.69「議事録整理と本人TODO抽出を同時に行い、Notion保存成功後だけ312へ。Notion了承と起票了承は別。起票はSl」（主体を決める印なし）",
+      "plain_title": "Notion に保存し、候補を渡す"
     },
     {
       "id": "n07",
@@ -221,7 +244,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "終わる（タスク登録は次の係）"
     }
   ],
   "edges": [

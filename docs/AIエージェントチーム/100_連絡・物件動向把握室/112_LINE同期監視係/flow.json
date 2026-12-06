@@ -6,6 +6,24 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "LINE連携の同期状態と受信異常を定期監視し、ログ突合とAIによる異常検知を行って保守担当者へ迅速に通知・エスカレーションする自動化フローです。",
+  "plain": {
+    "one_line": "LINE の取り込みが止まっていないか・遅れていないかを点検し、異常を知らせる係。再認証や返信はしない。",
+    "when": [
+      "頼まれた時",
+      "今ある見張りが失敗した時（新しい定時は作らない）"
+    ],
+    "looks_at": [
+      "LINE の受信の記録",
+      "見張りと同期の状態"
+    ],
+    "outputs": [
+      "異常は Slack #ops へ",
+      "問題なしのまとめは Slack #report へ"
+    ],
+    "owner_judges": [
+      "QR の再認証をするか（人の手で行う）"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -79,7 +97,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "頼まれた時か、見張りの失敗で始まる"
     },
     {
       "id": "n02",
@@ -104,7 +123,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_logs から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_fetch_logs から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "LINE の受信の記録を取る"
     },
     {
       "id": "n03",
@@ -129,7 +149,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_status から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: line_unofficial_poc/run_patch.sh（AI の呼び出しなし・grep）"
+      "evidence": "FlowForge の node node_fetch_status から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: line_unofficial_poc/run_patch.sh（AI の呼び出しなし・grep）",
+      "plain_title": "見張りと同期の状態を確かめる"
     },
     {
       "id": "n04",
@@ -154,7 +175,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_ai_anomaly_detection から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_ai_anomaly_detection から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "止まり・遅れを見分ける"
     },
     {
       "id": "n05",
@@ -179,7 +201,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_save_inspection から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_save_inspection から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "点検の結果を記録する"
     },
     {
       "id": "n06",
@@ -204,7 +227,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_create_alert_msg から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/112_LINE同期監視係/CLAUDE.md l.63「3. Slack に報告」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_create_alert_msg から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/112_LINE同期監視係/CLAUDE.md l.63「3. Slack に報告」（主体を決める印なし）",
+      "plain_title": "知らせる文を整える"
     },
     {
       "id": "n07",
@@ -229,7 +253,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "人が確かめ、必要なら再認証する"
     },
     {
       "id": "n08",
@@ -254,7 +279,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/112_LINE同期監視係/CLAUDE.md l.40「| 完了報告 | Slack `#ops` |」（主体を決める印なし）"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/100_連絡・物件動向把握室/112_LINE同期監視係/CLAUDE.md l.40「| 完了報告 | Slack `#ops` |」（主体を決める印なし）",
+      "plain_title": "異常か問題なしかを知らせる"
     }
   ],
   "edges": [

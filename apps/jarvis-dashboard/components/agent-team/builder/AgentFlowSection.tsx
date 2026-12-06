@@ -9,6 +9,7 @@ import {
   type FlowNode,
 } from "@/lib/agentFlow";
 import CopyButton from "./CopyButton";
+import ReviewLoop, { PromptSummaryBox } from "./ReviewLoop";
 import FlowMap from "./FlowMap";
 import Icon, { ACTOR_ICON_NAME } from "./Icons";
 import { aiPageData, aiPageMarkdown } from "@/lib/agentFlowMap";
@@ -157,15 +158,21 @@ export function AgentFlowHuman({
               <p>上の図で直したい工程を押すと、依頼文をコピーするボタンが出ます。</p>
             </div>
           </li>
-          <li className="ap-act">
+          <li className="ap-act ap-act-wide">
             <span className="ap-act-no">2</span>
             <div>
-              <strong>全体を別の AI に点検してもらう</strong>
-              <p>抜けや矛盾を最大7件、工程番号つきで返してもらう文です。</p>
-              {prompts ? <CopyButton text={prompts.review} label="点検を頼む文をコピー" /> : <p className="meta">停止の社員なので出しません。</p>}
+              <strong>全体を別の AI に点検してもらい、直す</strong>
+              <p>抜けや矛盾を最大7件、工程番号つきで返してもらい、その指摘から直す依頼文を作ります。</p>
+              {prompts && prompts.summaries && prompts.fix_request ? (
+                <ReviewLoop review={prompts.review} ownerBlock={prompts.review_owner_block || ""} fixRequest={prompts.fix_request} summaries={prompts.summaries} />
+              ) : prompts ? (
+                <CopyButton text={prompts.review} label="点検を頼む文をコピー" />
+              ) : (
+                <p className="meta">停止の社員なので出しません。</p>
+              )}
             </div>
           </li>
-          <li className="ap-act">
+          <li className="ap-act ap-act-wide">
             <span className="ap-act-no">3</span>
             <div>
               <strong>{mode === "new" ? "この社員を作る" : "この社員を具体化する"}</strong>
@@ -174,11 +181,12 @@ export function AgentFlowHuman({
                   ? "図の通りで良ければ、作るためのプロンプトを Claude Code に貼ります。"
                   : "既にいる社員なので、作り直さず足りない所だけ整えるプロンプトです。"}
               </p>
+              {prompts?.summaries ? <PromptSummaryBox summary={prompts.summaries.own} /> : null}
               {prompts ? (
                 <div className="ap-act-row">
                   <CopyButton text={prompts.own} label="プロンプトをコピー" className="ab-btn-primary" />
                   <button type="button" className="ab-btn" aria-expanded={showPrompt} aria-controls="ab-prompt" onClick={() => setShowPrompt((v) => !v)}>
-                    {showPrompt ? "中身を閉じる" : "中身を見る"}
+                    {showPrompt ? "全文を閉じる" : "全文を見る"}
                   </button>
                 </div>
               ) : (

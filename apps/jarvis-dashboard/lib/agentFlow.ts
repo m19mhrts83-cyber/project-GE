@@ -51,6 +51,8 @@ export type FlowEdge = {
   from: string;
   to: string;
   condition: string;
+  /** 人向けの条件（flow.json の plain_condition。無ければ condition） */
+  plain_condition?: string;
   kind: FlowEdgeKind;
   status: string;
   max_retry?: number;
@@ -72,7 +74,7 @@ export type AgentFlow = {
   confirmed_by: string;
   confirmed_at: string;
   source: { kind?: string; flow_id?: string; share_id?: string; fetched_at?: string; note?: string } | null;
-  lanes: { id: string; title: string; count: number }[];
+  lanes: { id: string; title: string; count: number; plain_title?: string }[];
   nodes: FlowNode[];
   edges: FlowEdge[];
   decided: string[];
@@ -92,6 +94,17 @@ export type AgentFlow = {
   };
 };
 
+/** 画面に出す「この依頼文で頼んでいること」（全文と同じ表から Python が作る） */
+export type PromptSummary = { title: string; rows: { label: string; items: string[] }[] };
+export type PromptSummaries = {
+  review: PromptSummary;
+  fix: PromptSummary;
+  own: PromptSummary;
+  loop: { steps: string[]; limit: string };
+  slots: { review_result: string; owner_notes: string };
+  owner_label: string;
+};
+
 export type AgentFlowPayload = {
   generated_by: string;
   source_note: string;
@@ -101,7 +114,17 @@ export type AgentFlowPayload = {
   mermaid: { normal: string; all: string; plain?: string };
   /** 工程ごとの合図・報告の出口（Slack のチャンネル id。"slack" はチャンネル未記入） */
   node_channels?: Record<string, string[]>;
-  prompts: { own: string; share: string; review: string; lanes?: Record<string, string> } | null;
+  prompts: {
+    own: string;
+    share: string;
+    review: string;
+    lanes?: Record<string, string>;
+    /** 点検の依頼文に足す「本人の気づき」（欄に書いた時だけ） */
+    review_owner_block?: string;
+    /** 「flow.json を直す依頼文」のひな形（貼る所は summaries.slots の印のまま） */
+    fix_request?: string;
+    summaries?: PromptSummaries;
+  } | null;
   node_fix_prompts: Record<string, string>;
   links: Record<string, string>;
 };

@@ -6,6 +6,26 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "連絡ログや議事メモから宿題事項・ToDoを自動抽出し、担当者・期日・優先度を構造化した上で人間レビューを経てTodoistへ一括起票するワークフロー。",
+  "plain": {
+    "one_line": "連絡や議事録から出た「やる事」の候補を整理し、松野さんが1件ずつ OK した物だけタスクに登録する係。",
+    "when": [
+      "材料ができた時（議事録の保存が済んだ時など）",
+      "朝の回収"
+    ],
+    "looks_at": [
+      "保存済みの議事録から出た候補",
+      "ほかの入口から来た材料",
+      "登録済み・見送り済みの記録"
+    ],
+    "outputs": [
+      "候補ごとのカードを Slack #consult へ",
+      "登録できたら Slack #report へ",
+      "失敗は Slack #ops へ"
+    ],
+    "owner_judges": [
+      "候補ごとに 登録する・見送る（返事が無ければ登録しない）"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -79,7 +99,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "材料が届いた時か、朝に始まる"
     },
     {
       "id": "n02",
@@ -104,7 +125,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_fetch01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "候補とこれまでの入力を受け取る"
     },
     {
       "id": "n03",
@@ -129,7 +151,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_think01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/312_Todoist起票整理係/flow.md l.5「6 AI＋既存処理:担当・重複・期限の照合、L1/L2整理 → 7 プログラム:Slack #consultへ起票/見送」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_think01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/312_Todoist起票整理係/flow.md l.5「6 AI＋既存処理:担当・重複・期限の照合、L1/L2整理 → 7 プログラム:Slack #consultへ起票/見送」（主体を決める印なし）",
+      "plain_title": "担当・重なり・期限を照らす"
     },
     {
       "id": "n04",
@@ -154,7 +177,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fmt01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_fmt01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "候補とカードの中身を整える"
     },
     {
       "id": "n05",
@@ -179,7 +203,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_slack312 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/300_品質・タスク運用管理室/312_Todoist起票整理係/flow.md l.5「理 → 7 プログラム:Slack #consultへ起票/見送りカード → 8 人間:候補ごとに起票/見送り → 9」（工程番号と主体の記載）"
+      "evidence": "FlowForge の node node_slack312 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/300_品質・タスク運用管理室/312_Todoist起票整理係/flow.md l.5「理 → 7 プログラム:Slack #consultへ起票/見送りカード → 8 人間:候補ごとに起票/見送り → 9」（工程番号と主体の記載）",
+      "plain_title": "Slack に候補ごとのカードを出す"
     },
     {
       "id": "n06",
@@ -204,7 +229,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_rev01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/300_品質・タスク運用管理室/312_Todoist起票整理係/flow.md l.5「ド → 8 人間:候補ごとに起票/見送り → 9 プログラム:重複再確認・Todoist登録・出典/結果記録 → 成功#」（工程番号と主体の記載）"
+      "evidence": "FlowForge の node node_rev01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/300_品質・タスク運用管理室/312_Todoist起票整理係/flow.md l.5「ド → 8 人間:候補ごとに起票/見送り → 9 プログラム:重複再確認・Todoist登録・出典/結果記録 → 成功#」（工程番号と主体の記載）",
+      "plain_title": "松野さんが1件ずつ決める"
     },
     {
       "id": "n07",
@@ -229,7 +255,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_todo01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/300_品質・タスク運用管理室/312_Todoist起票整理係/flow.md l.5「り → 9 プログラム:重複再確認・Todoist登録・出典/結果記録 → 成功#report、失敗#ops。」（工程番号と主体の記載）"
+      "evidence": "FlowForge の node node_todo01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/300_品質・タスク運用管理室/312_Todoist起票整理係/flow.md l.5「り → 9 プログラム:重複再確認・Todoist登録・出典/結果記録 → 成功#report、失敗#ops。」（工程番号と主体の記載）",
+      "plain_title": "重なりを確かめ、タスクに登録する"
     },
     {
       "id": "n08",
@@ -254,7 +281,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_log01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_todoist_api.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/312_Todoist起票整理係/flow.md l.5「6 AI＋既存処理:担当・重複・期限の照合、L1/L2整理 → 7 プログラム:Slack #consultへ起票/見送」"
+      "evidence": "FlowForge の node node_log01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: scripts/jarvis_todoist_api.py（AI の呼び出しなし・grep）・docs/AIエージェントチーム/300_品質・タスク運用管理室/312_Todoist起票整理係/flow.md l.5「6 AI＋既存処理:担当・重複・期限の照合、L1/L2整理 → 7 プログラム:Slack #consultへ起票/見送」",
+      "plain_title": "出どころ・決めた事・結果を記録する"
     },
     {
       "id": "n09",
@@ -279,7 +307,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/312_Todoist起票整理係/flow.md l.5「6 AI＋既存処理:担当・重複・期限の照合、L1/L2整理 → 7 プログラム:Slack #consultへ起票/見送」（主体を決める印なし）"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/300_品質・タスク運用管理室/312_Todoist起票整理係/flow.md l.5「6 AI＋既存処理:担当・重複・期限の照合、L1/L2整理 → 7 プログラム:Slack #consultへ起票/見送」（主体を決める印なし）",
+      "plain_title": "成功と失敗を Slack で知らせる"
     }
   ],
   "edges": [
