@@ -57,6 +57,7 @@
     table.t td.num, table.t th.num { text-align: right; white-space: nowrap; }
     table.t tr:last-child td { border-bottom: none; }
     #s6 table.t { font-size: 0.78em; } #s6 table.t th, #s6 table.t td { padding: 0.22em 0.6em; } #s6 .box { font-size: 0.82em; padding: 0.5em 0.9em; }
+    #s15 table.t th, #s15 table.t td { padding: 0.16em 0.5em; }
     table.t tr.grp td { background: #f6ecdf; font-weight: 700; color: #7a4a2a; }
     table.t .rec { background: rgba(220, 235, 214, 0.7); }
     .bar { display: inline-block; height: 0.7em; background: #c9a77f; border-radius: 3px; vertical-align: middle; margin-left: 0.4em; }
@@ -126,9 +127,10 @@
       <li><a href="#s7">7 承認の方法</a></li>
       <li><a href="#s9">9 決めたいこと</a></li>
       <li><a href="#s10">10 教えていただきたいこと</a></li>
-      <li><a href="#s11">11 その他</a></li>
-      <li><a href="#s12">12 付録：ほかに考えた案</a></li>
-      <li><a href="#s14">14 付録：作業の見込み</a></li>
+      <li><a href="#s11">11 会員から見た登録の流れ</a></li>
+      <li><a href="#s12">12 その他</a></li>
+      <li><a href="#s13">13 付録：ほかに考えた案</a></li>
+      <li><a href="#s15">15 付録：作業の見込み</a></li>
     </ul>
   </div>
 
@@ -305,8 +307,27 @@
       </div>
       <span class="no">10</span>
     </section>
-    <!-- 11 その他 -->
+    <!-- 11 会員から見た登録の流れ -->
     <section class="slide" id="s11">
+      <h3>会員から見た登録の流れ（1本にそろえる）</h3>
+      <div class="body">
+        <ol>
+          <li>オレンジフォームで申し込む</li>
+          <li>神大家AIナビを開き、「新規作成」を押して必要事項（ユーザーID・パスワードなど）を入れる</li>
+          <li>「登録を受け付けました。承認されるとメールでお知らせします。しばらくお待ちください」と出る</li>
+          <li>承認のメールが届く</li>
+          <li><strong>入れたユーザーIDとパスワードでログインする</strong></li>
+        </ol>
+        <div class="grid2" style="margin-top:0.5em">
+          <div class="box green"><h4>印あり（支払い確認済み）</h4>AIナビがリストと照合して自動で承認 → 会員に承認メール（すぐ届く）</div>
+          <div class="box yellow"><h4>印なし・リストにない</h4>承認者にメール → 承認されたら会員に承認メール</div>
+        </div>
+        <p class="foot">どちらも会員には同じ画面・同じメール。差が出るのはメールが届くまでの時間だけです。気になる所：シートの読み込みは1日1回（急ぎは管理画面のボタン）のため、印を付けた直後の方は承認者メールに回ることがあります。</p>
+      </div>
+      <span class="no">11</span>
+    </section>
+    <!-- 12 その他 -->
+    <section class="slide" id="s12">
       <h3>その他：決まった進め方</h3>
       <div class="body">
         <div class="grid3">
@@ -320,14 +341,14 @@
           </div>
           <div class="box purple">
             <h4>③ WeStudy のバックアップ</h4>
-            <p>すべてを戻す前提にせず、必要なものに絞ります（ユーザー一覧が中心。要否は啓太さんに確認）。learningBOX のアカウントをいただき、1コース分で復元の検証まで行い、手順と見込み時間をまとめます。</p>
+            <p>すべてを戻す前提にせず、必要なものに絞ります（ユーザー一覧が中心。要否は目黒さんに確認）。learningBOX のアカウントをいただき、1コース分で復元の検証まで行い、手順と見込み時間をまとめます。</p>
           </div>
         </div>
       </div>
-      <span class="no">11</span>
+      <span class="no">12</span>
     </section>
     <!-- 12 付録：ほかに考えた案（流れ） -->
-    <section class="slide appx" id="s12">
+    <section class="slide appx" id="s13">
       <h3>付録：ほかに考えた案（案B・案Cの流れ）</h3>
       <div class="body">
         <div class="grid2">
@@ -354,10 +375,10 @@
         </div>
         <p class="foot">本編の方法（事務局のリストを正にする）を「案A」として比べています。</p>
       </div>
-      <span class="no">12</span>
+      <span class="no">13</span>
     </section>
     <!-- 13 付録：比べ -->
-    <section class="slide appx" id="s13">
+    <section class="slide appx" id="s14">
       <h3>付録：ほかに考えた案（比べ）</h3>
       <div class="body">
         <div class="scroll">
@@ -368,16 +389,16 @@
               <tr><th>会員が使えるまで</th><td class="rec">印を付けた翌朝（ボタンで即時も可。それまではメールで承認）</td><td>印を付けた翌朝</td><td>招待メールを受け取ってすぐ</td></tr>
               <tr><th>退会の扱い</th><td class="rec">「停止」にすれば翌朝から止まる</td><td>フォームに退会の情報が無く、別の一覧か列が要る</td><td>管理画面で1人ずつ停止</td></tr>
               <tr><th>表記ゆれへの強さ</th><td class="rec">強い（会員番号＋メールで照合。氏名は使わない）</td><td>ふつう（申込時の入力をそのまま使うので、打ち間違いが残る）</td><td>強い（リンクで本人が決まる）</td></tr>
-              <tr><th>作業の見込み</th><td class="rec">約13時間（基本11時間＋見込み違いへの備え2割）。内訳は次のページ</td><td>見積もっていません</td><td>見積もっていません</td></tr>
+              <tr><th>作業の見込み</th><td class="rec">約14時間（基本12時間＋見込み違いへの備え2割）。内訳は次のページ</td><td>見積もっていません</td><td>見積もっていません</td></tr>
             </tbody>
           </table>
         </div>
         <p class="foot">案Aは本編の方法です。案B・案Cの作業時間は見積もっていません。</p>
       </div>
-      <span class="no">13</span>
+      <span class="no">14</span>
     </section>
     <!-- 14 付録：作業の見込み -->
-    <section class="slide appx" id="s14">
+    <section class="slide appx" id="s15">
       <h3>付録：本編の方法（案A）の作業の見込み</h3>
       <div class="body">
         <div class="scroll">
@@ -388,20 +409,21 @@
               <tr><td>2</td><td>申込シートの読み込み</td><td>今ある毎朝の名簿取り込みを作り替え、印があり「有効」の行だけを照合用に置く</td><td class="num">1.5</td></tr>
               <tr><td>3</td><td>会員番号＋メールで照合</td><td>登録時の自動承認と管理画面の照合表示を、氏名からメールに切り替え（同じ番号の二重登録の確認は今のものを使う）</td><td class="num">1.0</td></tr>
               <tr><td>4</td><td>印がない方の承認メール</td><td>今ある登録のお知らせメールに「リストにない／印がない」を書き添える（承認の画面は今のまま）</td><td class="num">0.5</td></tr>
-              <tr><td>5</td><td>急ぎのボタン</td><td>管理画面から読み込みを今すぐ動かせるようにする（今は Mac で毎朝動かしているため、GitHub の定期実行へ移す）</td><td class="num">2.0</td></tr>
-              <tr><td>6</td><td>停止の反映</td><td>「停止」の方を翌朝からログインできないようにする（今ある退会の処理を使う）</td><td class="num">1.0</td></tr>
-              <tr><td>7</td><td>月1回の件数並べ</td><td>月初めに先月分の申込件数と「有効」の件数を記録し、管理画面に並べる</td><td class="num">1.5</td></tr>
-              <tr><td>8</td><td>テスト</td><td>自動テストの追加と、試験用スイッチで自分のメールを使った通し確認</td><td class="num">1.5</td></tr>
-              <tr><td>9</td><td>本番の切り替え</td><td>公開・切り替えと、事務局向けの手順1枚</td><td class="num">1.0</td></tr>
-              <tr><th></th><th>小計</th><td></td><td class="num">11.0</td></tr>
-              <tr><th></th><th>見込み違いへの備え（2割）</th><td>共有シートの形や読み取りの許可が分かってから決まる部分があるため</td><td class="num">2.2</td></tr>
-              <tr><th></th><th>合計</th><td><strong>約13時間</strong></td><td class="num"><strong>13.2</strong></td></tr>
+              <tr><td>5</td><td>会員向けの画面とメール</td><td>新規作成直後の文言を「承認されるとメールでお知らせします」に統一し、自動承認の方にも承認メールを送る（今は手動承認の時だけ送っている）</td><td class="num">1.0</td></tr>
+              <tr><td>6</td><td>急ぎのボタン</td><td>管理画面から読み込みを今すぐ動かせるようにする（今は Mac で毎朝動かしているため、GitHub の定期実行へ移す）</td><td class="num">2.0</td></tr>
+              <tr><td>7</td><td>停止の反映</td><td>「停止」の方を翌朝からログインできないようにする（今ある退会の処理を使う）</td><td class="num">1.0</td></tr>
+              <tr><td>8</td><td>月1回の件数並べ</td><td>月初めに先月分の申込件数と「有効」の件数を記録し、管理画面に並べる</td><td class="num">1.5</td></tr>
+              <tr><td>9</td><td>テスト</td><td>自動テストの追加と、試験用スイッチで自分のメールを使った通し確認</td><td class="num">1.5</td></tr>
+              <tr><td>10</td><td>本番の切り替え</td><td>公開・切り替えと、事務局向けの手順1枚</td><td class="num">1.0</td></tr>
+              <tr><th></th><th>小計</th><td></td><td class="num">12.0</td></tr>
+              <tr><th></th><th>見込み違いへの備え（2割）</th><td>共有シートの形や読み取りの許可が分かってから決まる部分があるため</td><td class="num">2.4</td></tr>
+              <tr><th></th><th>合計</th><td><strong>約14時間</strong></td><td class="num"><strong>14.4</strong></td></tr>
             </tbody>
           </table>
         </div>
-        <p class="foot" style="margin-top:0.4em">今ある仕組み（毎朝の名簿取り込み・登録時の自動承認・承認待ちのお知らせメール・管理画面の照合表示・退会の処理）を作り替えて使う前提です。共有シートを直接読めない場合や、12/9 の決定で範囲が変わる場合は見直します。</p>
+        <p class="foot" style="margin-top:0.4em">今ある仕組み（毎朝の名簿取り込み・登録時の自動承認・承認待ちのお知らせメール・承認完了メール・管理画面の照合表示・退会の処理）を作り替えて使う前提です。共有シートを直接読めない場合や、12/9 の決定で範囲が変わる場合は見直します。</p>
       </div>
-      <span class="no">14</span>
+      <span class="no">15</span>
     </section>
 
   </div>
