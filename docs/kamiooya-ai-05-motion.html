@@ -237,6 +237,13 @@ button:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
 .tb td{padding:12px 14px;border-bottom:1.5px solid var(--line);vertical-align:top;color:#3b475e}
 .tb td:first-child{font-weight:900;color:var(--ink)}
 .tb tr.sum td{border-bottom:0;background:var(--tint);font-weight:900;color:var(--brand);font-size:28px}
+.tb tr.grp td{background:var(--tint);color:var(--brand);font-weight:900;font-size:20px;letter-spacing:.06em;padding:6px 12px;border-bottom:2px solid var(--brand)}
+.box.cost{padding:16px 24px;gap:8px}
+.box.cost .costhd{display:flex;align-items:baseline;gap:16px}.box.cost h3{font-size:26px}
+.costg{gap:14px}.costg>div{display:flex;flex-direction:column;gap:2px;border-left:3px solid var(--line);padding-left:12px}
+.costg small{font-size:16px;color:var(--sub);font-weight:700}.costg b{font-size:26px;font-weight:900;color:var(--ink)}.costg span{font-size:15px;color:var(--sub)}
+.costg .tot{border-left-color:var(--brand)}.costg .tot b{color:var(--brand)}
+.box.cost p.costnote{font-size:16px;line-height:1.5;color:var(--sub)}
 .tb .col-hi{background:rgba(67,173,255,.10)}
 .tb.c4 td:first-child{width:19%}
 .big{font:900 120px/1 var(--f-mono);color:var(--brand)}
@@ -493,6 +500,7 @@ button:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
     <ol class="sum abs" style="left:760px;top:160px;width:720px">
       <li data-a="left" style="--d:.5s;--t:.5s"><i>1</i><span>講座を名指しした要約<small>その講座の字幕だけ。別の講座やオプチャは混ざらない</small></span></li>
       <li data-a="left" style="--d:.62s;--t:.5s"><i>2</i><span>候補をボタンで選んで要約<small>いまは管理者の画面でお試しいただける状態</small></span></li>
+      <li data-a="left" style="--d:.74s;--t:.5s"><i>3</i><span>対応時間：計11分（ご報告）<small>内訳：仕様調整・確認 11分（12/2）。AIの作業時間は含みません</small></span></li>
     </ol>
   </div></section>
 
@@ -506,17 +514,29 @@ button:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
   <div class="hd">ご報告｜持ち帰り事項の状況</div><div class="tag">SECTION 01</div>
   <div class="body" style="gap:22px">
     <h2 class="t" data-a="up" style="--d:.2s;font-size:60px">持ち帰り事項の<em>状況</em></h2>
-    <table class="tb" data-a="up" style="--d:.5s;font-size:23px">
-      <thead><tr><th>事項</th><th>担当</th><th>状況</th></tr></thead>
+    <table class="tb est" data-a="up" style="--d:.5s;font-size:21px">
+      <thead><tr><th>事項</th><th style="width:9%">担当</th><th style="width:30%">状況</th></tr></thead>
       <tbody>
+        <tr class="grp"><td colspan="3">神大家AIナビ</td></tr>
         <tr><td>承認の作り直し（自動承認がうまく働かない原因と、負担を減らす方法）</td><td>松野</td><td>12/9 の決定を受けて着手</td></tr>
-        <tr><td>質問数からの費用の試算と、予測・実績の表示</td><td>松野</td><td>試算済み。実績は随時更新</td></tr>
+        <tr><td>質問数からの費用の試算と、予測・実績の表示</td><td>松野</td><td>試算済み（下の枠）。実績は随時更新</td></tr>
         <tr><td>入口のURL見直し（停止表示に必要）</td><td>松野</td><td>ドメインのご回答待ち</td></tr>
         <tr><td>利用者への使い心地の聞き取り</td><td>運営</td><td>12/9 に確認</td></tr>
+        <tr class="grp"><td colspan="3">バックアップ（WeStudy・Vimeo）</td></tr>
         <tr><td>復元作業の整理の共有／今後の取り組みリスト</td><td>運営</td><td>伺いたい</td></tr>
         <tr><td>Vimeo 動画退避の打ち合わせ設定／個別相談のご案内</td><td>運営</td><td>伺いたい</td></tr>
       </tbody>
     </table>
+    <div class="box cost" data-a="up" style="--d:.8s">
+      <div class="costhd"><span class="k">COST</span><h3>質問数からの費用の試算（月の見込み）</h3></div>
+      <div class="g4 costg">
+        <div><small>いまの質問数</small><b>月 約225件</b><span>45件／6日（11/30〜の週）</span></div>
+        <div><small>AI（Gemini）</small><b>約340〜1,350円</b><span>1件あたり約1.5〜6円</span></div>
+        <div><small>データベース（Supabase Pro）</small><b>約4,000〜5,000円</b><span>月25米ドル</span></div>
+        <div class="tot"><small>合計の目安</small><b>月 約4,300〜6,400円</b><span>月1,000問なら約6,000〜11,000円</span></div>
+      </div>
+      <p class="costnote">計算：45件÷6日×30日≒225件 × 約1.5〜6円 ＋ Supabase Pro 月25米ドル（1米ドル150円の仮置き）。質問数は12/5時点・松野の利用を除くQ&amp;Aチャット分。実際の請求額ではなく目安です。</p>
+    </div>
   </div>
 </section>
 
@@ -790,6 +810,7 @@ button:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
     <li data-a="left" style="--d:.5s;--t:.5s"><i>1</i><span>承認の方法：会員番号＋メールで照合する<small>持ち主と置き場所・列・照合のしかた・停止か削除か</small></span></li>
     <li data-a="left" style="--d:.62s;--t:.5s"><i>2</i><span>教えていただきたいこと 3つ<small>別のメールを使う方・共有シートを直接読めるか・月1回の件数確認（ご提案）</small></span></li>
     <li data-a="left" style="--d:.74s;--t:.5s"><i>3</i><span>その他は決まった進め方の確認<small>改善履歴のお知らせ・Vimeo 退避・WeStudy のバックアップ</small></span></li>
+    <li data-a="left" style="--d:.86s;--t:.5s"><i>4</i><span>12/2〜の改修：計11分（ご報告）<small>名指しの要約・候補ボタンの仕様調整と確認</small></span></li>
   </ol>
 </section>
 
