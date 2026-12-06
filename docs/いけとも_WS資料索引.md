@@ -4,7 +4,7 @@
 容量・詳細リンクの正本は admin Drive [`240_いけとも`](https://drive.google.com/drive/folders/1UrfAzlxQDVkQBkIeyGNWmWZ1RYAjNHsr)。  
 Jarvis ダッシュボード: [/materials](https://jarvis-dashboard-amber.vercel.app/materials)（レーン「いけともWS」）
 
-更新: 2026-11-09
+更新: 2026-12-06
 
 ## 受講済みセミナー
 
@@ -15,7 +15,7 @@ Jarvis ダッシュボード: [/materials](https://jarvis-dashboard-amber.vercel
 | 2026-02-14 | 資料・ツール制作ハンズオン | [フォルダ](https://drive.google.com/drive/folders/1DWZ1V9_Muix2I_rSGb3P5iqJgEYiRV29) / [00_参照一覧](https://drive.google.com/file/d/1lieR306osuCxV7f5JM4y4GhKxvDNt88c/view) | [動画](https://www.youtube.com/watch?v=jwkZBI-T5Vk) · [資料](https://bit.ly/4qAEQYq) |
 | 2026-02-28 | AIでExcelの面倒作業を“1クリック化” | [フォルダ](https://drive.google.com/drive/folders/1oUhNh9yJ7YDIW-zPmsmxRhd5HlAHAGMm) / [00_参照一覧](https://drive.google.com/file/d/1JrrjbKfjOO5xy5HQoGA_thrYCJTGiZqw/view) | [動画](https://youtu.be/uaWoe9ggxnE) · [資料](https://drive.google.com/file/d/1lli3B7R3e0o6xgF9Ob6PCPtZaUsVKO4z/view) · Notionメモ |
 | 2026-03-11 | Google AI Studioで自分専用ツール制作 | [フォルダ](https://drive.google.com/drive/folders/1TrR94bLgY6k4Z-XzUtHa3KjwEGv1gVlE) / [00_参照一覧](https://drive.google.com/file/d/1hJn5OYMPsakvsD6ub3b7OfTo5bAQ3ZjP/view) | [資料](https://bit.ly/4ltjQCi) · [Luma](https://luma.com/iketomo260311) · Notionメモ |
-| 2026-03-21 | Nano Banana 2 × Google AI Studio | [フォルダ](https://drive.google.com/drive/folders/10zP_bd3HXTRz5A3yWi2kDsc81A0q9Kky) / [00_参照一覧](https://drive.google.com/file/d/1h85vtPzf50YPRnL2IMCzTa_OuTnb1Ldb/view) | [動画](https://www.youtube.com/watch?v=ecURqvl3mWc) · [資料](https://bit.ly/41i7d3p) · [Luma](https://luma.com/iketomo260321) |
+| 2026-03-21 | Nano Banana 2 × Google AI Studio | [フォルダ](https://drive.google.com/drive/folders/10zP_bd3HXTRz5A3yWi2kDsc81A0q9Kky) / [00_参照一覧](https://drive.google.com/file/d/1h85vtPzf50YPRnL2IMCzTa_OuTnb1Ldb/view) | [動画](https://www.youtube.com/watch?v=ecURqvl3mWc) · [資料](https://bit.ly/41i7d3p) · [Luma](https://luma.com/iketomo260321) · [スタイル見本130件（Nano Banana 2 Image Style Showcase）](https://loquacious-kataifi-5b178c.netlify.app/)（非公開の写しと Claude 用の型は project-GE-private の `docs/いけとも_NanoBanana2_showcase/`） |
 | 2026-10-03 | 自分専用AIエージェントチーム構築術 Day1 | [Day1フォルダ](https://drive.google.com/drive/folders/1YCpo6UWH8IK7mhelT_oGJ7h0jeVBb6I3) / [00_参照一覧](https://drive.google.com/file/d/1N2Su75eeO2ld_U99zYj8wVBqqVJX87XJ/view) | [Day1 PDF](https://drive.google.com/file/d/10gO1nvtGGM7zIxsA-cXDdKtm_89K_URd/view) · [Luma](https://luma.com/iketomo261003) · Notion |
 | 2026-10-04 | 自分専用AIエージェントチーム構築術 Day2 | [Day2フォルダ](https://drive.google.com/drive/folders/17wKl29yq1mbE8LAXbhja-Woixeqgktob) / [00_参照一覧](https://drive.google.com/file/d/1EKeCWPpXKSuUkdYwWwknleCT5UmMVLqR/view) | [Day2 PDF](https://drive.google.com/file/d/1jlXVsJIQ2UjyPRTlgoDocj8su8GnqpKu/view) · [Luma](https://luma.com/iketomo261004) |
 
