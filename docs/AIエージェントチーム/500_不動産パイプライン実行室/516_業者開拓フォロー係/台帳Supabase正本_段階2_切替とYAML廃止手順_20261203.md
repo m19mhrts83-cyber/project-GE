@@ -83,3 +83,16 @@
    `jarvis_vendor_list_secret_sync.py` の re/mgmt、`jarvis_gha_vendor_outreach_stall.py` の re/mgmt 復元、
    example YAML の案内を削る。env が無い時に YAML へ戻る分岐は、その PR で「env 無しは止める」に変える。
 5. 516 `CLAUDE.md` の「YAML 正本」表記を表へ書き換える。
+
+## 日報メールの --mark が入らなかった件（2026-12-06）
+
+- 症状: 12/3〜12/5 の日報の管理会社（mgmt-）送信が台帳に入らず pending のまま → 516 見守りが「送った記録が無い」と誤検知（該当 4 社は 12/6 に手で反映済み）。
+- 原因: 段階2（Supabase 正本）ではなく、**日報メール本文の固定幅の折り返し**。mgmt- の id は長いので
+  `--mark mgmt-… --status` と `contacted --note "…"` の 2 行に分かれ、1 行ずつ読む取込で落ちていた（失敗にもならず黙って消えた）。
+  re（S2）側も note の途中で折り返され、note の日付・discovered_url が欠けていた（id は短いので行は入っていた）。
+- 直し: `jarvis_kurashift_vendor_list.parse_mark_lines` が、ちぎれた --mark 行を次の行と継いでから読む
+  （空行・別の `--mark`・`📎` 見出しで止める）。継いでも `--status` の値が無い行は「飛ばした行」として結果とログに残す。
+  `--at YYYY-MM-DD` が行にあれば送信日に使う（無ければ note の日付 → メールの日付）。
+  note に ` | ` を含む再掲（`… | discovered_url:…`）が毎回 notes に重ねて足される問題も直した（冪等）。
+- 確認: 実メール（12/1〜12/6）を Supabase 正本のまま dry-run で読み、mgmt 行がすべて解析されること・
+  すでに反映済みの社は状態・日付が変わらず notes の追記だけになることを確かめた（台帳には書いていない）。
