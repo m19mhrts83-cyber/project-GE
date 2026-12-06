@@ -1,3 +1,3 @@
 # scripts/ — 117
 
-未実装（設計中）。実装するプログラムは `~/git-repos/scripts/` 側を本線にする案。
+本線は `~/git-repos/scripts/jarvis_property_research_117.py`（試運転・2026-12-06）。テストは `scripts/tests/test_property_research_117.py`。

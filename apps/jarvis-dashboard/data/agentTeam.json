@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-06T12:11:10+09:00",
+  "updated": "2026-12-06T12:48:39+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -1714,8 +1714,8 @@
       "schedule": "毎日の定時（時刻未決・未実装）／ホークの止まり予告／手動／週次振返り（非同期・未実装）",
       "tool_assigned": "",
       "tool_fit": "",
-      "tool_notes": "週の担当表で当日の担当を1者だけ決め、公開情報で調べて deals に保存し114へ渡す（設計v3・2026-12-06）。代行分は114で必ずB。送信しない。動かす仕組みは未実装",
-      "note": "設計中（2026-12-06 設計v3）。flow.json が正。未確認16点あり",
+      "tool_notes": "曜日ごとの基本の担当（ホーク月木・番頭水・117火金土日）で当日の担当を1者だけ決め、動けない時だけ117が代理。公開情報で調べて deals に保存し114へ渡す（設計v3・2026-12-06）。代行分は114で必ずB。送信しない。試運転用プログラムあり（scripts/jarvis_property_research_117.py・本番未接続）",
+      "note": "設計中（2026-12-06 設計v3・第1段の試運転1回）。flow.json が正。未確認17点あり",
       "summary": "ホークの使用量・稼働に左右されず毎日の物件調査を続ける。週の担当表で当日の担当を1者だけ決め、公開情報で調べて 114 へ渡す（設計v3・2026-12-06）",
       "flow_summary": "ホークの使用量・稼働に左右されず毎日の調査を続ける。週の担当表で当日の担当を1者だけ確保し、公開情報で調べて KURASHIFT deals に保存し、114へ渡す（117の代行分 `source=orca` は114で必ずB。松野さんのYesまで送信しない。117は送信しない）。週次振返りは日次の流れとは別に動く。",
       "builder_tag": "",
@@ -1735,8 +1735,8 @@
           },
           {
             "name": "CLI",
-            "level": "○（予定）",
-            "detail": "点検・取込・振分"
+            "level": "○（試運転）",
+            "detail": "`scripts/jarvis_property_research_117.py`（書き込みは `~/.jarvis_state/117/` だけ）"
           },
           {
             "name": "launchd／定時",
@@ -1767,9 +1767,9 @@
         "trigger_kinds": [
           {
             "id": "human",
-            "on": false,
-            "detail": "大佐・松野さん",
-            "raw": "人が頼む: 大佐・松野さん"
+            "on": true,
+            "detail": "大佐・松野さん（試運転: `prepare` → 工程05を手で → `finish`）",
+            "raw": "人が頼む: 大佐・松野さん（試運転: `prepare` → 工程05を手で → `finish`）"
           },
           {
             "id": "schedule",
@@ -1778,24 +1778,10 @@
             "raw": "時間: 毎日の定時（時刻は未決。以前の案は S1 稼働日の月水金 11:30）。週次振返りは別の定時（未決）"
           },
           {
-            "id": "schedule",
-            "on": true,
-            "detail": "毎日の定時（時刻未決・未実装）／ホークの止まり予告／手動／週次振返り（非同期・未実装）",
-            "raw": "",
-            "from_registry": true
-          },
-          {
             "id": "event",
             "on": false,
             "detail": "ホークの止まり予告",
             "raw": "何かが届いたら: ホークの止まり予告"
-          },
-          {
-            "id": "event",
-            "on": true,
-            "detail": "毎日の定時（時刻未決・未実装）／ホークの止まり予告／手動／週次振返り（非同期・未実装）",
-            "raw": "",
-            "from_registry": true
           },
           {
             "id": "watch",
@@ -1805,10 +1791,9 @@
           }
         ],
         "trigger_kinds_on": [
-          "schedule",
-          "event"
+          "human"
         ],
-        "trigger_kinds_label": "時間 · イベント",
+        "trigger_kinds_label": "人依頼",
         "triggers_filled": true,
         "when": "毎日の定時（時刻未決・未実装）／ホークの止まり予告／手動／週次振返り（非同期・未実装）",
         "registry_trigger": "時間＋イベント＋人",
@@ -1871,13 +1856,19 @@
             "kind": "doc"
           },
           {
+            "title": "PROGRESS.md",
+            "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/PROGRESS.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/PROGRESS.md",
+            "kind": "doc"
+          },
+          {
             "title": "AGENTS.md",
             "path": "docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/AGENTS.md",
             "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/AGENTS.md",
             "kind": "doc"
           }
         ],
-        "procedure_count": 6,
+        "procedure_count": 7,
         "source": "claude+registry+ops_yaml"
       }
     },
@@ -12593,7 +12584,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "設計中（2026-12-06 設計v3）。flow.json が正。未確認16点あり"
+        "role_split": "設計中（2026-12-06 設計v3・第1段の試運転1回）。flow.json が正。未確認17点あり"
       },
       {
         "side": "ai_only",

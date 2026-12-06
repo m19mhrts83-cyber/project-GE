@@ -1,0 +1,257 @@
+"""117 物件調査代行係（試運転）: 架空の入力と一時フォルダだけで、工程00〜12 の分岐・戻り・二重起動を確かめる。
+
+本番 DB・Slack・ネットワークには触らない（ai-usage も呼ばず、保存済みの形を渡す）。
+"""
+import io
+import json
+import os
+import sys
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import jarvis_property_research_117 as m  # noqa: E402
+
+SUNDAY = "2026-12-06T10:00:00+09:00"  # 日曜＝Orca の日
+MONDAY = "2026-12-07T10:00:00+09:00"  # 月曜＝ホークの日
+
+
+def usage(f5=10, wk=20):
+    return {"claude": {"five_hour": {"used_percent": f5}, "weekly": {"used_percent": wk}}}
+
+
+def cell(v, url="https://example.com/public"):
+    return {"value": v, "basis": "架空の根拠", "source_url": url if v != m.UNKNOWN else ""}
+
+
+def good_fields():
+    return {"price_man": cell(1000), "yield_pct": cell(12.0), "land_value_man": cell(1100),
+            "land_ratio_pct": cell(110.0), "land_method": cell("路線価"), "hazard_flood": cell("なし"),
+            "seismic": cell("新耐震"), "rebuild": cell(m.UNKNOWN), "urbanization": cell("市街化区域"),
+            "road_access": cell(m.UNKNOWN)}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        env = patch.dict(os.environ, {"JARVIS_117_STATE_DIR": str(self.dir / "s"),
+                                      "JARVIS_QUALITY_GATE_DIR": str(self.dir / "qg"),
+                                      "JARVIS_117_NOW": SUNDAY})
+        env.start()
+        self.addCleanup(env.stop)
+        self.usage_path = self.dir / "usage.json"
+        self.usage_path.write_text(json.dumps(usage()))
+
+    def candidates(self, items):
+        p = self.dir / "s" / "input" / "candidates.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(items, ensure_ascii=False))
+
+    def run_cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = m.main(list(args))
+        return code, out.getvalue() + err.getvalue()
+
+    def prepare(self, who="orca", *extra):
+        code, out = self.run_cli("prepare", "--as", who, "--usage-json", str(self.usage_path), *extra)
+        rid = next((ln.split(": ", 1)[1] for ln in out.splitlines() if ln.startswith("run_id: ")), None)
+        return code, out, rid
+
+    def research(self, rid, keys, fields=None, source="orca"):
+        p = self.dir / f"r-{len(list(self.dir.glob('r-*')))}.json"
+        p.write_text(json.dumps({"run_id": rid, "researcher": "orca", "items": [
+            {"target_key": k, "source": source, "annual_rent_man": 120, "fields": fields or good_fields()}
+            for k in keys]}, ensure_ascii=False))
+        return str(p)
+
+    def keys(self, rid):
+        return [t["target_key"] for t in m.load_run(rid)["targets"]]
+
+    def ledger(self):
+        return json.loads((self.dir / "s" / "ledger.json").read_text())
+
+
+class HappyPath(Base):
+    def test_two_targets_end_to_end(self):
+        self.candidates([{"listing_url": f"https://example.com/l/{i}", "title": f"架空{i}"} for i in range(4)]
+                        + [{"listing_url": "https://example.com/b", "kind": "inquiry_backlog"}])
+        code, out, rid = self.prepare()
+        self.assertEqual(code, 0, out)
+        run = m.load_run(rid)
+        self.assertEqual(len(run["targets"]), 2)  # 試運転の上限 2
+        self.assertEqual(run["stages"]["n05"]["skipped"]["backlog"], 1)
+        self.assertEqual(self.ledger()["active"]["run_id"], rid)
+        code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)))
+        self.assertEqual(code, 0, out)
+        run = m.load_run(rid)
+        self.assertEqual(run["final_status"], "正常")
+        self.assertEqual(run["stages"]["n08"]["imported"], 2)
+        self.assertEqual(run["counts"]["b_lane"], 2)  # 114 で必ず B
+        self.assertIsNone(self.ledger()["active"])
+        self.assertEqual([h["event"] for h in self.ledger()["history"]], ["claimed", "released"])
+        rows = [json.loads(x) for x in (self.dir / "s" / "kurashift_deals_trial.jsonl").read_text().splitlines()]
+        self.assertTrue(all(r["source"] == "orca" for r in rows))
+        targets = {w["target"] for w in run["would_write"]}
+        self.assertIn("KURASHIFT kurashift_re_deals", targets)
+        daily = (self.dir / "s" / "daily_log.jsonl").read_text()
+        self.assertNotIn("example.com", daily)  # 日次ログに URL・名前を書かない
+        self.assertNotIn("架空", daily)
+        self.assertTrue(list((self.dir / "qg" / "117").glob("*.jsonl")))
+        # 2回目の finish は二重に処理しない
+        code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, []))
+        self.assertEqual(code, 3)
+        # 次の回は同じ物件を選ばない（重複除去）
+        code, out, rid2 = self.prepare()
+        self.assertEqual(len(m.load_run(rid2)["targets"]), 2)
+        self.assertFalse(set(self.keys(rid2)) & set(self.keys(rid)))
+
+    def test_zero_targets_is_normal_end(self):
+        self.candidates([])
+        code, out, _ = self.prepare()
+        self.assertEqual(code, 0, out)
+        self.assertIn("正常0件", out)
+        self.assertIsNone(self.ledger()["active"])
+
+
+class Branches(Base):
+    def test_missing_candidates_file_is_reported_not_silent(self):
+        code, out, _ = self.prepare()
+        self.assertEqual(code, 1)
+        self.assertIn("対象を取得できない", out)
+        self.assertTrue(list((self.dir / "s" / "reports").glob("*.txt")))
+
+    def test_hawk_day_orca_does_not_take_over_without_proof(self):
+        os.environ["JARVIS_117_NOW"] = MONDAY
+        self.candidates([{"listing_url": "https://example.com/x"}])
+        code, out, rid = self.prepare()
+        self.assertEqual(code, 0)
+        self.assertIn("担当外", out)
+        self.assertFalse((self.dir / "s" / "ledger.json").exists())
+
+    def test_stop_notice_lets_orca_take_over(self):
+        os.environ["JARVIS_117_NOW"] = MONDAY
+        self.candidates([{"listing_url": "https://example.com/x"}])
+        code, out, rid = self.prepare("orca", "--trigger", "stop_notice")
+        self.assertEqual(code, 0, out)
+        run = m.load_run(rid)
+        self.assertEqual(run["stages"]["n04"]["reselect"], 1)  # 代理は 117 だけ
+        self.assertIn("117 が代理", run["stages"]["n04"]["reason"])
+
+    def test_banto_day_and_orca_down_does_not_proxy(self):
+        os.environ["JARVIS_117_NOW"] = "2026-12-09T10:00:00+09:00"  # 水曜＝番頭
+        self.candidates([{"listing_url": "https://example.com/x"}])
+        code, out, _ = self.prepare()
+        self.assertIn("基本の担当は banto", out)
+        self.usage_path.write_text(json.dumps(usage(f5=99)))
+        os.environ["JARVIS_117_NOW"] = "2026-12-08T10:00:00+09:00"  # 火曜＝117 の日だが 117 が動けない
+        code, out, _ = self.prepare()
+        self.assertIn("代行しない", out)
+        run = m.load_run(sorted((self.dir / "s" / "runs").glob("*.json"))[-1].stem)
+        self.assertIn("Slack #ai-hub", {w["target"] for w in run["would_write"]})
+
+    def test_usage_unreadable_goes_to_report(self):
+        self.candidates([{"listing_url": "https://example.com/x"}])
+        code, out = self.run_cli("prepare", "--as", "orca", "--no-usage")
+        self.assertEqual(code, 1)
+        self.assertIn("稼働を判定できない", out)
+
+    def test_over_threshold_orca_stops(self):
+        self.usage_path.write_text(json.dumps(usage(f5=95)))
+        self.candidates([{"listing_url": "https://example.com/x"}])
+        code, out, _ = self.prepare()
+        self.assertIn("担当外", out)
+
+    def test_second_claim_conflicts(self):
+        self.candidates([{"listing_url": "https://example.com/x"}, {"listing_url": "https://example.com/y"}])
+        _, _, rid = self.prepare()
+        code, out, _ = self.prepare()
+        self.assertEqual(code, 1)
+        self.assertIn("失敗（担当を確保できない）", out)
+        self.assertEqual(self.ledger()["active"]["run_id"], rid)  # 他者の担当権を解除しない
+
+    def test_concurrent_start_is_refused(self):
+        with m.file_lock("run.lock") as got:
+            self.assertTrue(got)
+            code, out, _ = self.prepare()
+        self.assertEqual(code, 3)
+        self.assertIn("重複起動", out)
+
+    def test_expired_unfinished_run_is_marked_stopped(self):
+        self.candidates([{"listing_url": "https://example.com/x"}, {"listing_url": "https://example.com/y"}])
+        _, _, rid = self.prepare()
+        os.environ["JARVIS_117_NOW"] = "2026-12-06T20:00:00+09:00"  # 期限（仮 6時間）切れ
+        code, out, rid2 = self.prepare()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(m.load_run(rid)["final_status"], "途中停止")
+        events = [h["event"] for h in self.ledger()["history"]]
+        self.assertIn("own_expired_reclaimed", events)
+
+
+class CheckAndRetry(Base):
+    def test_check_item_rules(self):
+        self.assertEqual(m.check_item({"source": "orca", "annual_rent_man": 120, "fields": good_fields()}), [])
+        f = good_fields()
+        f["land_ratio_pct"] = cell(150.0)
+        f["price_man"] = {"value": 1000, "basis": "", "source_url": ""}
+        del f["seismic"]
+        bad = m.check_item({"source": "hawk", "fields": f})
+        for code in ("source_not_orca", "calc:land_ratio_pct", "no_basis:price_man",
+                     "no_source_url:price_man", "missing:seismic"):
+            self.assertIn(code, bad)
+
+    def test_failed_item_goes_back_once_then_held(self):
+        self.candidates([{"listing_url": "https://example.com/x"}, {"listing_url": "https://example.com/y"}])
+        _, _, rid = self.prepare()
+        k1, k2 = self.keys(rid)
+        bad = good_fields()
+        bad["yield_pct"] = cell(30.0)  # 計算が合わない
+        p = self.dir / "mixed.json"
+        p.write_text(json.dumps({"run_id": rid, "items": [
+            {"target_key": k1, "source": "orca", "annual_rent_man": 120, "fields": good_fields()},
+            {"target_key": k2, "source": "orca", "annual_rent_man": 120, "fields": bad}]}))
+        code, out = self.run_cli("finish", "--run-id", rid, "--research", str(p))
+        self.assertIn("工程05 へ1回戻す", out)
+        self.assertIsNone(m.load_run(rid)["final_status"])
+        code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, [k2], bad))
+        run = m.load_run(rid)
+        self.assertEqual(run["final_status"], "一部")
+        self.assertEqual((len(run["passed"]), len(run["held"])), (1, 1))
+
+    def test_import_failure_is_kept_and_reimported_without_research(self):
+        self.candidates([{"listing_url": "https://example.com/x"}])
+        _, _, rid = self.prepare()
+        (k,) = self.keys(rid)
+        with patch.dict(os.environ, {"JARVIS_117_FAIL_IMPORT": k}):
+            code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, [k]))
+        self.assertEqual(m.load_run(rid)["final_status"], "失敗")
+        self.assertEqual(len(json.loads((self.dir / "s" / "pending_imports.json").read_text())), 1)
+        self.candidates([])
+        code, out, rid2 = self.prepare()
+        self.assertIsNotNone(rid2, out)  # 対象0件でも残件の再取込へ進む
+        code, out = self.run_cli("finish", "--run-id", rid2)
+        run2 = m.load_run(rid2)
+        self.assertEqual(run2["stages"]["n08"]["imported"], 1)
+        self.assertEqual(run2["stages"]["n08"]["from_pending"], 1)
+        self.assertEqual(json.loads((self.dir / "s" / "pending_imports.json").read_text()), [])
+
+
+class Weekly(Base):
+    def test_weekly_shell_counts_only(self):
+        self.candidates([])
+        self.prepare()
+        code, out = self.run_cli("weekly")
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual(data["runs"], 1)
+        self.assertIn("器だけ", data["proposal"])
+        self.assertIn("orca", data["by_owner"])
+
+
+if __name__ == "__main__":
+    unittest.main()
