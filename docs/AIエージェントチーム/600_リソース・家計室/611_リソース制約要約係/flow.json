@@ -6,6 +6,26 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "AI使用状況を把握し、レビュー結果を踏まえて各社員の動く頻度を減らす／増やす案を出す。本番の頻度変更は人確認後のみ。813代行指揮と連携。kintone不使用。",
+  "plain": {
+    "one_line": "AI の使用量を週ごとにまとめ、各社員が動く回数を減らす・増やす案を出す係。回数を実際に変えるのは松野さんの確認の後。",
+    "when": [
+      "週に1度（今ある週次に相乗り）",
+      "使用量が足りなくなりそうな時",
+      "頼まれた時"
+    ],
+    "looks_at": [
+      "先週の動きの記録",
+      "AI の使用量と上限"
+    ],
+    "outputs": [
+      "使用状況を Slack #ops へ",
+      "増減の案を Slack #consult へ",
+      "週のメモを下書き保存"
+    ],
+    "owner_judges": [
+      "動く回数の増減の案を採るか"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -83,7 +103,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/600_リソース・家計室/611_リソース制約要約係/CLAUDE.md l.25「- [x] 時間: **週次**（既存週次に相乗り。専用スケジューラ乱立禁止）」（主体を決める印なし）"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/600_リソース・家計室/611_リソース制約要約係/CLAUDE.md l.25「- [x] 時間: **週次**（既存週次に相乗り。専用スケジューラ乱立禁止）」（主体を決める印なし）",
+      "plain_title": "週次・ひっ迫時・頼まれて始まる"
     },
     {
       "id": "n02",
@@ -108,7 +129,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_log から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_fetch_log から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "動きの記録と使用量を取る"
     },
     {
       "id": "n03",
@@ -133,7 +155,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_calc_usage から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_calc_usage から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "使った割合と超えそうな兆しを出す"
     },
     {
       "id": "n04",
@@ -158,7 +181,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_summarize から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/600_リソース・家計室/611_リソース制約要約係/CLAUDE.md l.75「### 頻度コントロール表（型）」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_summarize から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/600_リソース・家計室/611_リソース制約要約係/CLAUDE.md l.75「### 頻度コントロール表（型）」（主体を決める印なし）",
+      "plain_title": "まとめと回数の調整表を作る"
     },
     {
       "id": "n05",
@@ -183,7 +207,8 @@
       "implementation": "未確認",
       "confirmed": "文書で照合（実ログ未確認）",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/600_リソース・家計室/611_リソース制約要約係/flow.md l.68「| 報告 | **Slack `#consult` に割り振り案を出す**（作業／割り振り先／理由／渡し票のリンク。末尾」（人の印）"
+      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/600_リソース・家計室/611_リソース制約要約係/flow.md l.68「| 報告 | **Slack `#consult` に割り振り案を出す**（作業／割り振り先／理由／渡し票のリンク。末尾」（人の印）",
+      "plain_title": "松野さんが増減の案を確かめる"
     },
     {
       "id": "n06",
@@ -208,7 +233,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_save_notion から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_save_notion から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "週のメモを下書き保存する"
     },
     {
       "id": "n07",
@@ -233,7 +259,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/600_リソース・家計室/611_リソース制約要約係/CLAUDE.md l.72「5. `#ops` にサマリー、増減案は `#consult`（または同報で「確認ください」）」（主体を決める印なし）"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/600_リソース・家計室/611_リソース制約要約係/CLAUDE.md l.72「5. `#ops` にサマリー、増減案は `#consult`（または同報で「確認ください」）」（主体を決める印なし）",
+      "plain_title": "使用状況と案を Slack で知らせる"
     }
   ],
   "edges": [

@@ -71,3 +71,29 @@ test("AI に渡すデータ: 欄の名前は flow.json のまま・未記入は�
 test("人向けの文は記法の印だけ落とす", () => {
   assert.equal(stripMarks("開いたとき `/zaim` が **整って** いる"), "開いたとき /zaim が 整って いる");
 });
+
+test("人向けの条件: 言い換えがあればそれ・技術の名前が入る条件は上の層に出さない", async () => {
+  const { plainCondition } = await import("../lib/agentFlowMap.ts");
+  assert.equal(plainCondition({ condition: "run を集約", plain_condition: "1回ぶんをまとめる" }), "1回ぶんをまとめる");
+  assert.equal(plainCondition({ condition: "【次回基準】取消（rule_revert）を反映" }), "");
+  assert.equal(plainCondition({ condition: "--force 付きで再実行" }), "");
+  assert.equal(plainCondition({ condition: "NG の時は Slack #consult へ" }), "NG の時は Slack #consult へ");
+  assert.equal(plainCondition({ condition: "" }), "");
+});
+
+test("要点だけ: 始まり・人が決める所・知らせる所・終わりを残し、間は1行にまとめる", async () => {
+  const { buildFlowMap, summarize, isKeyStep } = await import("../lib/agentFlowMap.ts");
+  const node = (i, actor = "プログラム") => ({ id: `n${i}`, number: i, lane: "main", title: `工程${i}`, actor });
+  const flow = {
+    lanes: [{ id: "main", title: "本線", count: 6 }],
+    nodes: [node(1), node(2), node(3), node(4, "人"), node(5), node(6)],
+    edges: [1, 2, 3, 4, 5].map((i) => ({ from: `n${i}`, to: `n${i + 1}`, condition: "", kind: "normal", status: "" })),
+  };
+  const lanes = buildFlowMap(flow, { n5: ["report"] });
+  const rows = summarize(lanes);
+  assert.deepEqual(
+    rows.map((r) => (r.kind === "step" ? r.step.node.number : `gap${r.steps.length}`)),
+    [1, "gap2", 4, 5, 6]
+  );
+  assert.equal(lanes[0].steps.filter(isKeyStep).length, 4);
+});

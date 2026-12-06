@@ -45,6 +45,40 @@ export type MapLane = { id: string; title: string; steps: MapStep[]; decisions: 
 
 const FORWARD = (e: FlowEdge) => e.kind === "normal" || e.kind === "branch";
 
+/** 上の層に出してよい英字（サービスの名前・Slack のチャンネル）。これ以外の英字の識別子は技術の名前とみなす */
+const PLAIN_WORDS = /slack|report|consult|ops|ai-hub|zaim|notion|line|todoist|jarvis|iphone|mac|yes|no|ok|ng|etc|pdf|qr/gi;
+const TECH = /[a-z]+_[a-z]|--[a-z]|\.(py|json|md|ya?ml|sh)\b|\bn\d{2}\b|[A-Za-z]{4,}/;
+
+/**
+ * 人向けの層に出す条件。plain_condition があればそれ。無ければ condition をそのまま出すが、
+ * 技術の名前（スクリプト名・変数名・フラグ・工程 ID）が入っている時は出さない（詳細・AI 向けの層には元の文が出る）。
+ */
+export function plainCondition(e: Pick<FlowEdge, "condition" | "plain_condition">): string {
+  if (e.plain_condition) return e.plain_condition;
+  const c = e.condition || "";
+  return TECH.test(c.replace(PLAIN_WORDS, "")) ? "" : c;
+}
+
+/** 要点の工程: 始まり・松野さんが決める所・知らせる所・終わり。工程の多い図は、まずこれだけを出す */
+export const isKeyStep = (s: MapStep) => s.isStart || s.isDecision || s.isEnd || s.channels.length > 0;
+
+export type SummaryRow = { kind: "step"; step: MapStep } | { kind: "gap"; id: string; steps: MapStep[] };
+
+/** 要点だけの並び。要点の間にある工程は「ほか n 工程」の1行にまとめる（押すと開く） */
+export function summarize(lanes: MapLane[]): SummaryRow[] {
+  const rows: SummaryRow[] = [];
+  for (const s of lanes.flatMap((l) => l.steps)) {
+    if (isKeyStep(s)) {
+      rows.push({ kind: "step", step: s });
+      continue;
+    }
+    const last = rows[rows.length - 1];
+    if (last && last.kind === "gap") last.steps.push(s);
+    else rows.push({ kind: "gap", id: s.node.id, steps: [s] });
+  }
+  return rows;
+}
+
 /** 番号の順に並べ、線を「すぐ下へ」「飛び先」「戻り」に分ける */
 export function buildFlowMap(flow: AgentFlow, nodeChannels: Record<string, string[]> = {}): MapLane[] {
   const byId = new Map(flow.nodes.map((n) => [n.id, n]));
@@ -57,7 +91,7 @@ export function buildFlowMap(flow: AgentFlow, nodeChannels: Record<string, strin
       toId: to.id,
       toNumber: to.number,
       toTitle: plainTitle(to),
-      condition: e.condition || "",
+      condition: plainCondition(e),
       kind: e.kind,
       maxRetry: e.max_retry,
       stopCondition: e.stop_condition,
@@ -69,7 +103,7 @@ export function buildFlowMap(flow: AgentFlow, nodeChannels: Record<string, strin
     const next = ordered[i + 1];
     const prev = ordered[i - 1];
     // すぐ下へ進むだけ（条件なし・行き先が1つ）なら、線だけで足りるので行き先の札は出さない
-    const plainFallthrough = forward.length === 1 && next && forward[0].to === next.id && !forward[0].condition;
+    const plainFallthrough = forward.length === 1 && next && forward[0].to === next.id && !plainCondition(forward[0]);
     return {
       node,
       title: plainTitle(node),
@@ -87,7 +121,7 @@ export function buildFlowMap(flow: AgentFlow, nodeChannels: Record<string, strin
   const runs: string[] = [];
   for (const s of steps) if (runs[runs.length - 1] !== s.node.lane) runs.push(s.node.lane);
   const contiguous = new Set(runs).size === runs.length;
-  const titleOf = new Map(flow.lanes.map((l) => [l.id, l.title]));
+  const titleOf = new Map(flow.lanes.map((l) => [l.id, l.plain_title || l.title]));
   const lanes: MapLane[] = contiguous
     ? runs.map((id) => ({ id, title: titleOf.get(id) || id, steps: [], decisions: 0, channels: [] }))
     : [{ id: "all", title: "", steps: [], decisions: 0, channels: [] }];

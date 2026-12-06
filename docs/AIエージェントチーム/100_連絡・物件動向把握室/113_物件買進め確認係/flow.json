@@ -6,6 +6,22 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "KURASHIFTの物件進捗を定期的に見回り、更新停滞や確認が必要な案件を自動判定して要約レポートを作成・報告します。",
+  "plain": {
+    "one_line": "買い進め中の物件の進み具合を見回り、更新が止まっている案件と確かめたい点をまとめて知らせる係。",
+    "when": [
+      "物件の進み具合が動いた時",
+      "決まった時刻の見回り（時刻は設計中）"
+    ],
+    "looks_at": [
+      "物件の進み具合の一覧（最後に更新した日・担当）"
+    ],
+    "outputs": [
+      "止まっている案件の一覧と要約を Slack #report へ"
+    ],
+    "owner_judges": [
+      "外す案件・追加で確かめる事・先に連絡する相手"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -83,7 +99,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "決まった時刻に見回りを始める"
     },
     {
       "id": "n02",
@@ -108,7 +125,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_fetch01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "進み具合の一覧を取る"
     },
     {
       "id": "n03",
@@ -133,7 +151,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_parse01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_parse01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "案件ごとに整理する"
     },
     {
       "id": "n04",
@@ -158,7 +177,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_judge01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_judge01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "止まっている案件を選ぶ"
     },
     {
       "id": "n05",
@@ -183,7 +203,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_summ01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_summ01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "要約と次の一手の案を作る"
     },
     {
       "id": "n06",
@@ -208,7 +229,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_review01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_review01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "人が一覧と要約を確かめる"
     },
     {
       "id": "n07",
@@ -233,7 +255,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_save01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_save01 から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "見回りの記録を残す"
     },
     {
       "id": "n08",
@@ -258,7 +281,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "結果を Slack で知らせる"
     }
   ],
   "edges": [

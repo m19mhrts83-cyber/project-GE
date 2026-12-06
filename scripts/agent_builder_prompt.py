@@ -326,14 +326,17 @@ def normalize_flow(raw: Any, *, agent_id: str, flow_rel: str) -> dict[str, Any]:
             "kind": kind,
             "status": _text(e.get("status")) or "未確認",
         }
+        if _text(e.get("plain_condition")):
+            edge["plain_condition"] = _text(e.get("plain_condition"))  # 人向けの層に出す条件（平易な言葉）
         if kind == "retry":
             edge["max_retry"] = int(e.get("max_retry") or MAX_RETRY_DEFAULT)
             edge["stop_condition"] = _text(e.get("stop_condition")) or f"{edge['max_retry']}回で止めて人へ"
         edges.append(edge)
 
     used_lanes = {n["lane"] for n in nodes}
+    lane_plain = {str(l.get("id")): _text(l.get("plain_title")) for l in lanes_raw if isinstance(l, dict) and _text(l.get("plain_title"))}
     lanes = [
-        {"id": lid, "title": lane_titles[lid], "count": sum(1 for n in nodes if n["lane"] == lid)}
+        {"id": lid, "title": lane_titles[lid], "count": sum(1 for n in nodes if n["lane"] == lid), **({"plain_title": lane_plain[lid]} if lid in lane_plain else {})}
         for lid in lane_order if lid in used_lanes
     ]
     decided = raw.get("decided")
@@ -576,6 +579,8 @@ def build_plain_mermaid(flow: dict[str, Any], agent: dict[str, Any] | None = Non
     開始のきっかけ（▶）と合図・報告の出口（📣 Slack #チャンネル）は build_mermaid と同じ形・色。"""
     plain = {**flow, "nodes": [{**n, "title": plain_title(n), "_orig_title": n["title"]} for n in flow["nodes"]], "lanes": [{"id": "_", "title": ""}]}
     plain["nodes"] = [{**n, "lane": "_"} for n in plain["nodes"]]
+    # 矢印の条件も人向けの言い換えがあればそれを使う
+    plain["edges"] = [{**e, "condition": e.get("plain_condition") or e["condition"]} for e in flow["edges"]]
     when = (flow.get("plain") or {}).get("when") or []
     start_agent = {"trigger": "", "schedule": when[0]} if when else agent
     text = build_mermaid(plain, with_returns=False, agent=start_agent, lanes=False, title_limit=22)
@@ -854,6 +859,7 @@ def build_prompt(
     w("- 人がやる工程には、人向けの手順書を1枚ずつ。")
     w("- ダッシュボードの社員ページに出す人向けの言い換えを flow.json に書く: `plain`（1文・いつ動く・何を見る・")
     w("  何を出す・本人が決める所）と各工程の `plain_title`（平易な動詞で20字まで）。ファイル名・スクリプト名・ID は入れない。")
+    w("  矢印の条件に技術の名前が入る時は、その線に `plain_condition`（平易な言葉の条件）も書く。まとまりの名前は `lanes[].plain_title`。")
     w("  事実は CLAUDE.md・flow.json の根拠にある事だけ、分からない欄は空のまま。")
     w(f"  決まり: {{{{paths.agent_hub}}}}/社員ビルダー/社員ページの見せ方の決まり.md（画面の部品は社員ごとに作らない）。")
     w("")
@@ -917,12 +923,48 @@ def build_node_fix_prompt(flow: dict[str, Any], agent: dict[str, Any], node: dic
     )
 
 
+# 点検で見てほしい所（短い名前, 依頼文に入れる文）。画面の「指示の概要」と依頼文の全文を同じ表から作る（ずれないように）
+REVIEW_POINTS: list[tuple[str, str]] = [
+    ("主体の取り違え", "実行時に AI を呼ばない工程が「AI」になっていないか（AI が書いたコードでも、動く時に AI を呼ばなければプログラム）"),
+    ("抜け", "開始のきっかけ・終了の報告・失敗した時の行き先が全部あるか。どこにもつながらない工程"),
+    ("成功／一部／失敗の定義", "確かめられる形か（観測できる物で書いてあるか）。保存できた事と画面に出た事を分けているか"),
+    ("戻り", "今回のやり直し（retry）に回数の上限と止める条件があるか。次回の基準（next_run）は本人が採用した物だけか"),
+    ("人が確かめる3つ", "（お金・外に出す・消す）が、人の工程を通るか。自動の承認が入っていないか"),
+    ("1体の大きさ", "アルバイト1人分を超えていないか（分けた方がよいなら案を1つ）"),
+]
+# 返し方（短い名前, 依頼文に入れる文）
+REVIEW_REPLY: list[tuple[str, str]] = [
+    ("指摘は最大7件", "指摘は最大7件。各1〜2行で「工程番号・ID／何が問題か／flow.json をどう直すか（欄名と新しい値の案）」"),
+    ("いちばん効く1件に★", "いちばん効く1件に「★」"),
+    ("分からない所は「未確認」", "分からない所は「未確認」と書き、推測で埋めない"),
+    ("最後に はい／直してから", "最後に「このまま実装に進めてよいか」を はい／直してから のどちらかで1行"),
+]
+# 画面の欄から差し込む場所（ブラウザの中で置き換えるだけ。どこにも送らない・保存しない）
+SLOT_REVIEW_RESULT = "[[点検の結果をここに貼る]]"
+SLOT_OWNER_NOTES = "[[思った事をここに書く（無ければ「なし」）]]"
+# 点検して直す往復の手順（画面・README・workflow-review で同じ文を使う）
+REVIEW_LOOP_STEPS = [
+    "「点検を頼む文」をコピーして、外の AI（チャッピーなど）に貼る。思った事があれば、先に欄に書いておく",
+    "返ってきた指摘を欄に貼り、「直す依頼文」をコピーして Claude Code（大佐か隊長のチャット）に貼る",
+    "AI が flow.json の差分を作り、PR で反映する。マージされると、このページの図が変わり、見直しの履歴に1行残る",
+    "もう一度 1 で点検する。「はい」が出たら次の段（実装・運用確認）へ",
+]
+REVIEW_LOOP_LIMIT = "往復は2回までが目安。3回目でも「直してから」なら、大佐へ相談する。"
+
+
+def owner_label(profile: dict[str, str] | None) -> str:
+    """依頼文の中での本人の呼び名。profile に無ければ「本人」（個人の値を直書きしない）"""
+    return (profile or {}).get("owner.display_name") or "本人"
+
+
 def build_review_prompt(flow: dict[str, Any], agent: dict[str, Any], profile: dict[str, str] | None) -> str:
     """チャッピー（ChatGPT／Codex）に flow.json を点検してもらう依頼文。磨き上げを別の目に任せ、総消費を抑える。
 
     2026-12-06 松野さん決定: 確認先を FlowForge から flow.json に変える（FlowForge は読むだけの保管）。
     """
     c = flow["counts"]
+    points = "".join(f"{i}. {name}: {body}\n" if not body.startswith("（") else f"{i}. {name}{body}\n" for i, (name, body) in enumerate(REVIEW_POINTS, 1))
+    reply = "".join(f"- {body}\n" for _, body in REVIEW_REPLY)
     text = (
         f"# flow.json の点検のお願い — {flow['agent_id']} {agent.get('name', '')}\n\n"
         "あなたは業務フローの点検役です。下の flow.json（AI 社員の工程の正本）を読み、"
@@ -932,20 +974,83 @@ def build_review_prompt(flow: dict[str, Any], agent: dict[str, Any], profile: di
         f"- 工程 {c['nodes']} 件・接続 {c['edges']} 件・状態 {flow['state']}・版 {flow['version']}\n"
         f"- 主体が未確認の工程 {c['actor_unconfirmed']} 件・入力／出力／成功／失敗に未記入がある工程 {c['unfilled_nodes']} 件\n\n"
         "## 見てほしい所（この順で）\n"
-        "1. 主体の取り違え: 実行時に AI を呼ばない工程が「AI」になっていないか（AI が書いたコードでも、動く時に AI を呼ばなければプログラム）\n"
-        "2. 抜け: 開始のきっかけ・終了の報告・失敗した時の行き先が全部あるか。どこにもつながらない工程\n"
-        "3. 成功／一部／失敗の定義: 確かめられる形か（観測できる物で書いてあるか）。保存できた事と画面に出た事を分けているか\n"
-        "4. 戻り: 今回のやり直し（retry）に回数の上限と止める条件があるか。次回の基準（next_run）は本人が採用した物だけか\n"
-        "5. 人が確かめる3つ（お金・外に出す・消す）が、人の工程を通るか。自動の承認が入っていないか\n"
-        "6. 1体の大きさ: アルバイト1人分を超えていないか（分けた方がよいなら案を1つ）\n\n"
+        f"{points}\n"
         "## 返し方（1往復で終える）\n"
-        "- 指摘は最大7件。各1〜2行で「工程番号・ID／何が問題か／flow.json をどう直すか（欄名と新しい値の案）」\n"
-        "- いちばん効く1件に「★」\n"
-        "- 分からない所は「未確認」と書き、推測で埋めない\n"
-        "- 最後に「このまま実装に進めてよいか」を はい／直してから のどちらかで1行\n\n"
+        f"{reply}\n"
         "返ってきた指摘は、私が Claude Code に貼って flow.json の差分にします（PR で反映）。\n"
     )
     return fill_vars(text, profile)
+
+
+def build_review_owner_block(profile: dict[str, str] | None) -> str:
+    """点検の依頼文に足す「本人の気づき」。画面の欄に書いた時だけ、依頼文の末尾に付ける。"""
+    return (
+        f"\n## {owner_label(profile)}の気づき（この点も点検してください）\n"
+        f"{SLOT_OWNER_NOTES}\n"
+        "上の気づきが妥当か・flow.json のどこをどう直すとよいかも、指摘の中に入れてください（7件の内数）。\n"
+    )
+
+
+def build_fix_request(flow: dict[str, Any], agent: dict[str, Any], profile: dict[str, str] | None) -> str:
+    """点検の結果と本人の気づきから「flow.json を直す依頼文」を作るひな形。貼る所は SLOT_* のまま出す（画面が差し込む）。"""
+    who = owner_label(profile)
+    return (
+        f"# flow.json を直す依頼 — {flow['agent_id']} {agent.get('name', '')}\n\n"
+        f"正本: {flow['flow_json_path']}\n"
+        f"外の AI の点検の結果と、{who}の思った事をもとに、flow.json を直してください。\n\n"
+        "## 【点検の結果】（点検した AI と日付も書く）\n"
+        f"{SLOT_REVIEW_RESULT}\n\n"
+        f"## 【{who}の思った事】\n"
+        f"{SLOT_OWNER_NOTES}\n\n"
+        "## 直す時の決まり\n"
+        "- まず指摘ごとに「直す／直さない（理由）／本人に聞く」を表で見せ、flow.json の差分の案と、おすすめを1つ出す\n"
+        "- 工程の番号と ID は変えない。推測で埋めない。未確認は未確認のまま残す\n"
+        "- 人が確かめる3つ（お金・外に出す・消す）は、人の工程を通す。自動の承認を足さない\n"
+        "- 次回の基準（next_run）にするのは、本人が採用した物だけ。提案・見送り・未判断は基準にしない\n"
+        "- review_log に1行足す: 日付・何を直したか・どの点検（日付・点検した AI）と本人の気づきから直したか\n"
+        "- 直した後は scripts/agent_builder_prompt.py --export で画面の写しも更新し、PR にまとめる（マージすると画面の図が変わる）\n"
+    )
+
+
+def build_prompt_summaries(flow: dict[str, Any], agent: dict[str, Any], mode: str, profile: dict[str, str] | None) -> dict[str, Any]:
+    """画面に出す「この依頼文で頼んでいること」。全文と同じ表から作る（概要と全文がずれないように）。"""
+    who = owner_label(profile)
+    return {
+        "review": {
+            "title": "この依頼文で頼んでいること",
+            "rows": [
+                {"label": "読む物", "items": [f"この社員の flow.json（{flow['agent_id']} {agent.get('name', '')}・工程 {flow['counts']['nodes']} 件）。書き換えはさせない"]},
+                {"label": "見る所 6つ", "items": [name for name, _ in REVIEW_POINTS]},
+                {"label": "返し方", "items": [name for name, _ in REVIEW_REPLY]},
+            ],
+        },
+        "fix": {
+            "title": "この依頼文で頼んでいること",
+            "rows": [
+                {"label": "渡す物", "items": ["外の AI の点検の結果", f"{who}の思った事"]},
+                {"label": "頼む事", "items": ["指摘ごとに 直す／直さない／本人に聞く を表で見せる", "flow.json の差分の案と、おすすめを1つ", "PR で反映し、見直しの履歴に1行残す"]},
+                {"label": "決まり", "items": ["工程の番号と ID は変えない", "推測で埋めない（未確認は未確認のまま）", "お金・外に出す・消す は人の工程を通す", "次回の基準は本人が採用した物だけ"]},
+            ],
+        },
+        "own": {
+            "title": "このプロンプトで頼んでいること",
+            "rows": [
+                {"label": "読む物", "items": ["この社員の flow.json と社員フォルダの決まり"]},
+                {
+                    "label": "頼む事",
+                    "items": (
+                        ["既にいる社員なので作り直さない", "足りない所だけを差分で整える（既存のファイルは上書きしない）"]
+                        if mode == "diff"
+                        else ["先に「何ができるか」を見せる", "了承の後に社員フォルダを作る"]
+                    ),
+                },
+                {"label": "決まり", "items": ["まだ確かめていない所は一覧で出す", "お金・外に出す・消す は人の了承まで実行しない"]},
+            ],
+        },
+        "loop": {"steps": REVIEW_LOOP_STEPS, "limit": REVIEW_LOOP_LIMIT},
+        "slots": {"review_result": SLOT_REVIEW_RESULT, "owner_notes": SLOT_OWNER_NOTES},
+        "owner_label": who,
+    }
 
 
 def build_links(flow: dict[str, Any], agent: dict[str, Any], profile: dict[str, str]) -> dict[str, str]:
@@ -999,6 +1104,10 @@ def build_payload(
             "own": build_prompt(flow, agent, mode=mode, profile=profile_vals),
             "share": build_prompt(flow, agent, mode=mode, profile=None),
             "review": build_review_prompt(flow, agent, profile_vals),
+            # 点検して直す往復（2026-12-06）: 本人の気づきを足す文・直す依頼のひな形・画面に出す概要
+            "review_owner_block": build_review_owner_block(profile_vals),
+            "fix_request": build_fix_request(flow, agent, profile_vals),
+            "summaries": build_prompt_summaries(flow, agent, mode, profile_vals),
             # レーン単位（自分用だけ。レーンが2つ以上の時）
             "lanes": (
                 {l["id"]: build_prompt(flow, agent, mode=mode, profile=profile_vals, lane_id=l["id"]) for l in flow["lanes"]}

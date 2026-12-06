@@ -6,6 +6,23 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "賃貸物件の需給動向と想定入居者像に関する材料を自動収集・分析し、物件検討や家賃収支監査に使える形式で整理・記録するワークフロー。",
+  "plain": {
+    "one_line": "検討中の物件の周りの空室・家賃の相場を調べ、どんな人が住みそうかを根拠つきでまとめる係。",
+    "when": [
+      "決まった時刻（ほかの係と時間をずらす。時刻は未定）"
+    ],
+    "looks_at": [
+      "物件の条件と検討のメモ",
+      "公開されている統計・家賃の相場"
+    ],
+    "outputs": [
+      "需給の要約と、想定する入居者像を検討の表へ保存",
+      "終わった事を Slack #report へ"
+    ],
+    "owner_judges": [
+      "要約と入居者像が妥当か（現地の事情を足して直す）"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -83,7 +100,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "決まった時刻に始まる"
     },
     {
       "id": "n02",
@@ -108,7 +126,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_get_notes から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_get_notes から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "物件の条件と検討メモを取る"
     },
     {
       "id": "n03",
@@ -133,7 +152,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_web_search から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_web_search から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "公開の需給データを調べる"
     },
     {
       "id": "n04",
@@ -158,7 +178,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_anl_market から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_anl_market から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "需給の動きを要約する"
     },
     {
       "id": "n05",
@@ -183,7 +204,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_gen_persona から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_gen_persona から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "住みそうな人と根拠をまとめる"
     },
     {
       "id": "n06",
@@ -208,7 +230,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/500_不動産パイプライン実行室/513_需給・ペルソナ材料係/CLAUDE.md l.1「# 需給・ペルソナ材料係」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/500_不動産パイプライン実行室/513_需給・ペルソナ材料係/CLAUDE.md l.1「# 需給・ペルソナ材料係」（主体を決める印なし）",
+      "plain_title": "人が要約を確かめる"
     },
     {
       "id": "n07",
@@ -233,7 +256,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_save_doc から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_save_doc から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "検討の表に書き込む"
     },
     {
       "id": "n08",
@@ -258,7 +282,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "終わった事を Slack で知らせる"
     }
   ],
   "edges": [

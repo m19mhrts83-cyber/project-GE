@@ -285,6 +285,17 @@ class ExportTest(unittest.TestCase):
         payload = abp.build_payload("613", reg, vals)
         self.assertEqual(out, payload["prompts"]["own"])
         self.assertIn("613", payload["prompts"]["review"])
+        # 点検して直す往復: 概要は依頼文と同じ表から作る・直す依頼のひな形に貼る所の印がある
+        summ = payload["prompts"]["summaries"]
+        self.assertEqual(len(summ["review"]["rows"][1]["items"]), 6)
+        for name in summ["review"]["rows"][1]["items"]:
+            self.assertIn(name, payload["prompts"]["review"])
+        fix = payload["prompts"]["fix_request"]
+        self.assertIn(summ["slots"]["review_result"], fix)
+        self.assertIn(summ["slots"]["owner_notes"], fix)
+        self.assertIn("review_log", fix)
+        self.assertIn(summ["slots"]["owner_notes"], payload["prompts"]["review_owner_block"])
+        self.assertEqual(len(summ["loop"]["steps"]), 4)
         self.assertIn("CLAUDE.md", payload["links"])
 
     def test_export_writes_into_temp_dir(self):

@@ -6,6 +6,24 @@
   "version": "2026-12-06 初版（提案_号室入居台帳の更新_20261206 から）",
   "reference_date": "2026-12-06",
   "purpose": "毎月の送金明細の部屋行で号室の入居・空室を確定し、やり取りは予兆として扱う。食い違いだけ松野さんの確認ボタン。保存→MQ の Q→変化時だけ #report。",
+  "plain": {
+    "one_line": "毎月の送金明細から、号室ごとの入居・空室を確定して記録する係。明細と今の記録が食い違う所だけ松野さんに聞く。",
+    "when": [
+      "毎日 12:30",
+      "紙の明細の写真は、届いた時に手で読み取り"
+    ],
+    "looks_at": [
+      "管理会社の送金明細（PDF・紙）",
+      "入退去についてのやり取り"
+    ],
+    "outputs": [
+      "号室の記録を更新",
+      "変化があった時だけ Slack #report へ（変化・確認待ちの数・読めない明細）"
+    ],
+    "owner_judges": [
+      "食い違った号室を 入居・空室・保留 のどれにするか"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "松野さん（判断事項 2026-12-06・図の確認は後追い）",
   "confirmed_at": "2026-12-06",
@@ -68,7 +86,8 @@
       "implementation": "実装済",
       "confirmed": "確定",
       "run_state": "未検証",
-      "evidence": "既存の運用（PDF をくれない社は紙のまま・依頼はしない 2026-12-06 松野さん）"
+      "evidence": "既存の運用（PDF をくれない社は紙のまま・依頼はしない 2026-12-06 松野さん）",
+      "plain_title": "明細と入退去の連絡が届く"
     },
     {
       "id": "n02",
@@ -93,7 +112,8 @@
       "implementation": "実装済",
       "confirmed": "確定",
       "run_state": "未検証",
-      "evidence": "111 の flow.md"
+      "evidence": "111 の flow.md",
+      "plain_title": "やり取りと添付を取り込む"
     },
     {
       "id": "n03",
@@ -118,7 +138,8 @@
       "implementation": "手動",
       "confirmed": "確定",
       "run_state": "未検証",
-      "evidence": "既存の手仕分け JSON（8月分）。読み取り結果は工程5が読む"
+      "evidence": "既存の手仕分け JSON（8月分）。読み取り結果は工程5が読む",
+      "plain_title": "紙の明細の写真を読み取る"
     },
     {
       "id": "n04",
@@ -143,7 +164,8 @@
       "implementation": "実装済",
       "confirmed": "確定",
       "run_state": "未検証",
-      "evidence": "2026-12-06 初回: 読取失敗 0 件（前は 28 件失敗）"
+      "evidence": "2026-12-06 初回: 読取失敗 0 件（前は 28 件失敗）",
+      "plain_title": "新しい送金明細を読む"
     },
     {
       "id": "n05",
@@ -168,7 +190,8 @@
       "implementation": "実装済",
       "confirmed": "確定",
       "run_state": "未検証",
-      "evidence": "tests: test_property_occupancy_monthly"
+      "evidence": "tests: test_property_occupancy_monthly",
+      "plain_title": "号室ごと・月ごとの状態を出す"
     },
     {
       "id": "n06",
@@ -193,7 +216,8 @@
       "implementation": "実装済",
       "confirmed": "確定",
       "run_state": "未検証",
-      "evidence": "2026-12-06 改修"
+      "evidence": "2026-12-06 改修",
+      "plain_title": "やり取りから前ぶれを拾う"
     },
     {
       "id": "n07",
@@ -218,7 +242,8 @@
       "implementation": "実装済",
       "confirmed": "確定",
       "run_state": "未検証",
-      "evidence": "2026-12-06 松野さん決定"
+      "evidence": "2026-12-06 松野さん決定",
+      "plain_title": "明細・前ぶれ・今の記録を照らす"
     },
     {
       "id": "n08",
@@ -243,7 +268,8 @@
       "implementation": "実装済",
       "confirmed": "確定",
       "run_state": "未検証",
-      "evidence": "apps/jarvis-dashboard/app/actions/occupancyConfirm.ts"
+      "evidence": "apps/jarvis-dashboard/app/actions/occupancyConfirm.ts",
+      "plain_title": "松野さんが食い違いをボタンで決める"
     },
     {
       "id": "n09",
@@ -268,7 +294,8 @@
       "implementation": "実装済",
       "confirmed": "確定",
       "run_state": "未検証",
-      "evidence": ""
+      "evidence": "",
+      "plain_title": "号室の記録を保存する"
     },
     {
       "id": "n10",
@@ -293,7 +320,8 @@
       "implementation": "実装済",
       "confirmed": "確定",
       "run_state": "未検証",
-      "evidence": "保存の成功と反映確認は別に判定"
+      "evidence": "保存の成功と反映確認は別に判定",
+      "plain_title": "画面に反映されたか確かめる"
     },
     {
       "id": "n11",
@@ -318,7 +346,8 @@
       "implementation": "実装済",
       "confirmed": "確定",
       "run_state": "未検証",
-      "evidence": "変化なしの日は送らない"
+      "evidence": "変化なしの日は送らない",
+      "plain_title": "変化があれば Slack で知らせる"
     }
   ],
   "edges": [

@@ -6,6 +6,24 @@
   "version": "2026-12-06 FlowForge からの機械変換（下書き）",
   "reference_date": "2026-12-06",
   "purpose": "毎日10:30に最新物件情報とKURASHIFT dealsデータを突合し、進捗の更新実行および停滞案件の抽出・アラート通知を行うワークフロー。",
+  "plain": {
+    "one_line": "物件の進み具合の更新と、止まっている案件を毎日見回り、要約して知らせる係。外への問合せはしない。",
+    "when": [
+      "朝と 12:30（今ある日次に相乗り）"
+    ],
+    "looks_at": [
+      "更新のあった案件",
+      "止まっている案件の情報"
+    ],
+    "outputs": [
+      "見回りの要約の報告",
+      "判断が要る事は Slack #consult へ",
+      "異常は Slack #ops へ"
+    ],
+    "owner_judges": [
+      "要約に出た判断事項をどうするか"
+    ]
+  },
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -75,7 +93,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/815_KURASHIFT更新係/CLAUDE.md l.1「# KURASHIFT更新係」（主体を決める印なし）"
+      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/815_KURASHIFT更新係/CLAUDE.md l.1「# KURASHIFT更新係」（主体を決める印なし）",
+      "plain_title": "今ある日次に相乗りして始まる"
     },
     {
       "id": "n02",
@@ -100,7 +119,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_fetch_data から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/815_KURASHIFT更新係/flow.md l.28「4. **「deals 停滞の見回り」は他の社員と重なる**。案件の停滞は 516（業者開拓）と日次ダイジェストが見てい」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_fetch_data から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/815_KURASHIFT更新係/flow.md l.28「4. **「deals 停滞の見回り」は他の社員と重なる**。案件の停滞は 516（業者開拓）と日次ダイジェストが見てい」（主体を決める印なし）",
+      "plain_title": "更新と止まりの情報を取る"
     },
     {
       "id": "n03",
@@ -125,7 +145,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_VT_Ovf5d から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/815_KURASHIFT更新係/flow.md l.41「| 報告 | OK は `logs/` のみ。NG は `#ops` に1〜2行（古い画面＋原因ジョブ＋次の一手）。81」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_VT_Ovf5d から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/815_KURASHIFT更新係/flow.md l.41「| 報告 | OK は `logs/` のみ。NG は `#ops` に1〜2行（古い画面＋原因ジョブ＋次の一手）。81」（主体を決める印なし）",
+      "plain_title": "異常の時だけ #ops で知らせる"
     },
     {
       "id": "n04",
@@ -150,7 +171,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_analyze_diff から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_analyze_diff から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "止まりを見回り、要約を作る"
     },
     {
       "id": "n05",
@@ -175,7 +197,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_JJGwU3nR から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/815_KURASHIFT更新係/CLAUDE.md l.65「4. 要判断は #consult」（主体を決める印なし）"
+      "evidence": "FlowForge の node node_JJGwU3nR から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/815_KURASHIFT更新係/CLAUDE.md l.65「4. 要判断は #consult」（主体を決める印なし）",
+      "plain_title": "判断が要る事を Slack で相談に出す"
     },
     {
       "id": "n06",
@@ -200,7 +223,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_export_plan から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_export_plan から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "要約を一時的に保存する"
     },
     {
       "id": "n07",
@@ -225,7 +249,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node node_human_review から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "人が要約と判断事項を確かめる"
     },
     {
       "id": "n08",
@@ -250,7 +275,8 @@
       "implementation": "未確認",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合"
+      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "plain_title": "見回りの要約を知らせる"
     }
   ],
   "edges": [
