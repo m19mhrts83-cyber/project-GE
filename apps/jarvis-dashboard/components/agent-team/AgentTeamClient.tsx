@@ -29,6 +29,7 @@ import type { AgentFlowSummary } from "@/lib/agentFlow";
 import AgentTeamIntro from "@/components/agent-team/builder/AgentTeamIntro";
 import OrgMotion from "@/components/agent-team/builder/OrgMotion";
 import RoomLedgerPanel from "@/components/agent-team/RoomLedgerPanel";
+import ChroniclePanel from "@/components/agent-team/ChroniclePanel";
 import { ledgerCountsByRoom, type RoomLedger } from "@/lib/agentRoomLedger";
 import type { OrgSkeleton } from "@/lib/agentOrg";
 
@@ -1038,6 +1039,8 @@ export default function AgentTeamClient({
               </table>
             </div>
           </section>
+
+          {ledger ? <ChroniclePanel ledger={ledger} /> : null}
         </>
       ) : null}
 

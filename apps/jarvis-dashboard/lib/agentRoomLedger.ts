@@ -67,3 +67,49 @@ export function ledgerDate(r: LedgerRow): string {
 export function prUrl(repo: string, pr: string): string {
   return repo && /^\d+$/.test(pr) ? `${repo}/pull/${pr}` : "";
 }
+
+/** 年代記（2026-12-06 松野さん）: 全室の台帳の行を、日付の古い順に月ごとに並べる。新しい記録は作らず、台帳の行を並べ替えるだけ（AI 不使用）。 */
+export type ChronicleRow = LedgerRow & { room: string; room_name: string };
+export type ChronicleMonth = { month: string; rows: ChronicleRow[]; ups: number };
+export type ChronicleStats = { days: number; members: number; ups: number; reviews: number; first: string; last: string };
+
+/** 段階が上がった出来事（registry の格上げ） */
+export function isRankUp(r: LedgerRow): boolean {
+  return r.kind === "stage" && r.stage === "up";
+}
+
+export function chronicleMonths(ledger: RoomLedger | null | undefined): ChronicleMonth[] {
+  const all: ChronicleRow[] = [];
+  for (const room of ledger?.rooms || []) for (const r of room.rows) all.push({ ...r, room: room.id, room_name: room.name });
+  all.sort((a, b) => a.date.localeCompare(b.date) || a.room.localeCompare(b.room) || a.member.localeCompare(b.member));
+  const months: ChronicleMonth[] = [];
+  for (const r of all) {
+    const m = r.date.slice(0, 7);
+    let cur = months[months.length - 1];
+    if (!cur || cur.month !== m) {
+      cur = { month: m, rows: [], ups: 0 };
+      months.push(cur);
+    }
+    cur.rows.push(r);
+    if (isRankUp(r)) cur.ups += 1;
+  }
+  return months;
+}
+
+/** 小さな数字。台帳の行を数えるだけ。日数は最初の行から最後の行まで（今日の日付は使わない＝画面と生成物がずれない） */
+export function chronicleStats(ledger: RoomLedger | null | undefined): ChronicleStats | null {
+  const rows = (ledger?.rooms || []).flatMap((r) => r.rows);
+  if (!rows.length) return null;
+  const dates = rows.map((r) => r.date).sort();
+  const first = dates[0];
+  const last = dates[dates.length - 1];
+  const days = Math.round((Date.parse(`${last}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / 86400000) + 1;
+  return {
+    days,
+    members: new Set(rows.map((r) => r.member)).size,
+    ups: rows.filter(isRankUp).length,
+    reviews: rows.filter((r) => r.kind === "review").length,
+    first,
+    last,
+  };
+}

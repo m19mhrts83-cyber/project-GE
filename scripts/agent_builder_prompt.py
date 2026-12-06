@@ -1041,7 +1041,7 @@ def build_iketomo_parts(flow: dict[str, Any], agent: dict[str, Any], *, mode: st
 def build_node_fix_prompt(flow: dict[str, Any], agent: dict[str, Any], node: dict[str, Any]) -> str:
     """「この工程を直す」短い依頼文。"""
     return (
-        f"{flow['agent_id']} {agent.get('name', '')} の工程 {node['number']}「{node['title']}」"
+        f"大佐へ。{flow['agent_id']} {agent.get('name', '')} の工程 {node['number']}「{node['title']}」"
         f"（ID {node['source_id']}）を直したいです。\n"
         f"正本は {flow['flow_json_path']} です。まず今の中身（入力・やる事・出力・うまくいった時／だめだった時・"
         "つながり）を短く見せてください。これから直したい所を話します。\n"
@@ -1071,8 +1071,8 @@ SLOT_REVIEW_RESULT = "[[点検の結果をここに貼る]]"
 SLOT_OWNER_NOTES = "[[思った事をここに書く（無ければ「なし」）]]"
 # 点検して直す往復の手順（画面・README・workflow-review で同じ文を使う）
 REVIEW_LOOP_STEPS = [
-    "「点検を頼む文」をコピーして、外の AI（チャッピーなど）に貼る。思った事があれば、先に欄に書いておく",
-    "返ってきた指摘を欄に貼り、「直す依頼文」をコピーして Claude Code（大佐か隊長のチャット）に貼る",
+    "「点検を頼む文」をコピーして、別の AI（チャッピーなど）に貼る。思った事があれば、先に欄に書いておく",
+    "返ってきた指摘を欄に貼り、「直す依頼文」をコピーして大佐に貼る",
     "AI が flow.json の差分を作り、PR で反映する。マージされると、このページの図が変わり、見直しの履歴に1行残る",
     "もう一度 1 で点検する。「はい」が出たら次の段（実装・運用確認）へ",
 ]
