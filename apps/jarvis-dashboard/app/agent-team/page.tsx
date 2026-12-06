@@ -82,7 +82,7 @@ export default function AgentTeamPage() {
         flowSummaries={getAgentFlowSummaries()}
         org={orgData as OrgSkeleton}
         ledger={ledgerData as RoomLedger}
-        activityCount={team.agents.filter((a) => a.status === "運用確認" || a.status === "運用" || a.status === "設計中").length}
+        activityCount={team.agents.filter((a) => a.status === "運用確認" || a.status === "運用" || a.status === "製作中" || a.status === "設計中").length}
         activity={
           <Suspense fallback={<p className="meta">週次稼働を読み込み中…</p>}>
             <WeeklyActivityPanel />

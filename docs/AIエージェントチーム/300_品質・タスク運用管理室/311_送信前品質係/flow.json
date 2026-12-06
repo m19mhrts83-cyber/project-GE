@@ -46,10 +46,11 @@
       "未確認"
     ],
     "implementation": [
-      "実装済",
-      "一部",
+      "未着手",
+      "器だけ",
+      "試運転",
+      "稼働",
       "手動",
-      "未実装(提案)",
       "未確認"
     ],
     "edge_kind": [
@@ -116,11 +117,12 @@
       "partial": "未記入",
       "failure": "1件読めない時は MD を inbox に残し次回読み直す（poll 全体は落とさない）",
       "decision": "未記入",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
       "evidence": "311 CLAUDE.md l.14・l.16（--from-inbox・launchd 15分）・311 flow.md l.30（経路A）・scripts/jarvis_send_gate_311.py l.997–1075（inbox 処理・processed/ へ移動・l.1068 読めない時は残す）",
-      "plain_title": "置き場の下書きを見つける"
+      "plain_title": "置き場の下書きを見つける",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n03",
@@ -142,11 +144,12 @@
       "partial": "未記入",
       "failure": "未記入",
       "decision": "未記入",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
       "evidence": "311 CLAUDE.md l.10（点検本体はルールエンジン Python）・l.12–15・scripts/jarvis_send_gate_311.py l.2（LLMなし）・l.78（終了コード）・l.882〜（main）",
-      "plain_title": "点検を始める"
+      "plain_title": "点検を始める",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n04",
@@ -168,11 +171,12 @@
       "partial": "未記入",
       "failure": "ファイルが無い→エラー／Drive 未同期で読めない→次の poll で読み直す",
       "decision": "未記入",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
       "evidence": "scripts/jarvis_send_gate_311.py l.304–310（_read_draft・DraftNotReady）",
-      "plain_title": "下書きを読む"
+      "plain_title": "下書きを読む",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n05",
@@ -194,11 +198,12 @@
       "partial": "未記入",
       "failure": "不一致は NG。To 空欄などは要確認",
       "decision": "未記入",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
       "evidence": "scripts/jarvis_send_gate_311.py l.440–509（点検1 宛先）・l.511–558（点検1b 本文宛名↔実To）・311 CLAUDE.md l.45–50",
-      "plain_title": "宛先が合っているか確かめる"
+      "plain_title": "宛先が合っているか確かめる",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n06",
@@ -220,11 +225,12 @@
       "partial": "未記入",
       "failure": "本人外の名義は NG。From なし・経路不明は要確認",
       "decision": "未記入",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
       "evidence": "scripts/jarvis_send_gate_311.py l.560–587（点検2 送信者名義）・311 CLAUDE.md l.23",
-      "plain_title": "送り主が本人名義か確かめる"
+      "plain_title": "送り主が本人名義か確かめる",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n07",
@@ -246,11 +252,12 @@
       "partial": "未記入",
       "failure": "禁止宛先・運営宛の混入は NG",
       "decision": "未記入",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
       "evidence": "scripts/jarvis_send_gate_311.py l.589–605（点検3 禁止宛先）・311 CLAUDE.md l.19（banned_patterns.yaml）",
-      "plain_title": "送ってはいけない宛先がないか確かめる"
+      "plain_title": "送ってはいけない宛先がないか確かめる",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n08",
@@ -272,11 +279,12 @@
       "partial": "NG なし・確認できない項目あり → 要確認（exit 11・送信許可ではない）",
       "failure": "1つでも NG → NG（exit 10）",
       "decision": "未記入",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
       "evidence": "scripts/jarvis_send_gate_311.py l.120–129（3状態と終了コード）・l.607–614（理由）・311 CLAUDE.md l.23・311 flow.md l.35",
-      "plain_title": "OK か NG かを決める"
+      "plain_title": "OK か NG かを決める",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n09",
@@ -298,11 +306,12 @@
       "partial": "未記入",
       "failure": "投稿の失敗は終了コードで返す（実ログ未確認）",
       "decision": "未記入",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
       "evidence": "scripts/jarvis_send_gate_311.py l.703（OK→report）・l.722–740（_post_slack）・l.863–867・311 CLAUDE.md l.11・l.38・l.100–102",
-      "plain_title": "OK を Slack で知らせる（件数だけ）"
+      "plain_title": "OK を Slack で知らせる（件数だけ）",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n10",
@@ -350,11 +359,12 @@
       "partial": "未記入",
       "failure": "未記入",
       "decision": "未記入",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
       "evidence": "scripts/jarvis_send_gate_311.py l.693・l.719（要確認・NG→consult）・l.722–740・311 CLAUDE.md l.22・l.38・l.101",
-      "plain_title": "NG の理由を Slack で相談に出す"
+      "plain_title": "NG の理由を Slack で相談に出す",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n12",
@@ -376,11 +386,12 @@
       "partial": "未記入",
       "failure": "未記入",
       "decision": "未記入",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "文書で確認（実ログ未確認）",
       "run_state": "未検証",
       "evidence": "311 CLAUDE.md l.13（経路B）・311 flow.md l.31（経路B: CLI 直呼び）・scripts/jarvis_send_gate_311.py l.1078–1090",
-      "plain_title": "手で点検を頼む"
+      "plain_title": "手で点検を頼む",
+      "implementation_memo": "実装済"
     }
   ],
   "edges": [

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { ACTOR_CLASS, type AgentFlow } from "@/lib/agentFlow";
 import { buildStory, storySeconds, type StoryScene } from "@/lib/agentFlowStory";
+import { implRow } from "@/lib/agentStages";
 import Icon, { ACTOR_ICON_NAME, type IconName } from "./Icons";
 import { useReducedMotion } from "./useReducedMotion";
 
@@ -12,7 +13,7 @@ const SLOT = 68;
 const RAIL_H = 124;
 const RAIL_Y = 84;
 
-const IMPL_WORD: Record<string, string> = { 実装済: "できている", 一部: "一部だけ", 手動: "手でやっている", 未実装: "まだ", 未確認: "確かめていない" };
+// 工程ごとの実装（6つ）の言葉と色は正の表（lib/agentStages）から
 const ACTOR_SHORT: Record<string, string> = { 人: "人", AI: "AI", プログラム: "プログラム", 外部サービス: "外のサービス", 未確認: "未確認" };
 
 /** 再生を外から始める合図（頭の「流れを再生で振り返る」から） */
@@ -280,7 +281,7 @@ export default function FlowStory({
                 <Icon name={sceneIcon(scene)} size={18} />
               </span>
               <span className="fs-lead-text">{scene.lead}</span>
-              {scene.impl ? <span className={`fs-impl fs-impl-${scene.impl === "実装済" ? "done" : scene.impl === "未確認" ? "unk" : "part"}`}>{IMPL_WORD[scene.impl] || scene.impl}</span> : null}
+              {scene.impl ? <span className={`fs-impl fs-impl-${implRow(scene.impl).tone}`} title={implRow(scene.impl).meaning}>{implRow(scene.impl).key}</span> : null}
             </p>
             <h3 className="fs-title">
               {scene.kind === "step" ? <span className="fs-title-no">{scene.number}</span> : null}

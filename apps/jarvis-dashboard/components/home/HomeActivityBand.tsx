@@ -49,7 +49,7 @@ export default async function HomeActivityBand() {
       )}
       {stage ? (
         <p className="sum wa-band-stage">
-          段階: 設計中 {stage.counts["設計中"] ?? 0}・運用確認 {stage.counts["運用確認"] ?? 0}・運用 {stage.counts["運用"] ?? 0}
+          段階: 設計中 {stage.counts["設計中"] ?? 0}・製作中 {stage.counts["製作中"] ?? 0}・運用確認 {stage.counts["運用確認"] ?? 0}・運用 {stage.counts["運用"] ?? 0}
           {open.length ? (
             <>
               {" "}

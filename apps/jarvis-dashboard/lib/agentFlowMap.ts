@@ -4,6 +4,7 @@
  * 決まりの正本: docs/AIエージェントチーム/社員ビルダー/社員ページの見せ方の決まり.md
  */
 import type { AgentFlow, AgentFlowPayload, FlowEdge, FlowNode } from "./agentFlow";
+import { implProgressLine } from "./agentStages.ts";
 
 /** 人向けの工程名（agentFlow.ts の plainTitle と同じ決まり。テストから型なしで読めるよう、ここにも置く） */
 function plainTitle(n: FlowNode): string {
@@ -145,6 +146,8 @@ export type PageStats = {
   /** 出来具合（実装の状態ごとの工程数。0 の物は入れない） */
   impl: { key: string; label: string; n: number }[];
   donePct: number;
+  /** 工程の進み具合の1行（例「13工程中 稼働2・試運転5・未着手6」） */
+  progress: string;
   decisions: number;
   ai: number;
   unconfirmed: number;
@@ -152,13 +155,8 @@ export type PageStats = {
   state: "draft" | "confirmed";
 };
 
-const IMPL_ORDER: [string, string][] = [
-  ["実装済", "できている"],
-  ["一部", "一部だけ"],
-  ["手動", "手でやっている"],
-  ["未実装", "まだ"],
-  ["未確認", "確かめていない"],
-];
+/** 工程ごとの実装の並び（6つ・正の表 config/agent_stages.json）。進んでいる物を左に。言葉は正の表の名前のまま */
+const IMPL_ORDER: [string, string][] = (["稼働", "試運転", "器だけ", "手動", "未着手", "未確認"] as const).map((k) => [k, k]);
 
 /** 頭の帯に出す数字（判断に要る物だけ） */
 export function pageStats(flow: AgentFlow): PageStats {
@@ -170,7 +168,8 @@ export function pageStats(flow: AgentFlow): PageStats {
   return {
     nodes: c.nodes,
     impl,
-    donePct: c.nodes ? Math.round(((c.by_impl["実装済"] || 0) / c.nodes) * 100) : 0,
+    donePct: c.nodes ? Math.round(((c.by_impl["稼働"] || 0) / c.nodes) * 100) : 0,
+    progress: implProgressLine(c.by_impl, c.nodes),
     decisions: flow.nodes.filter((n) => n.actor === "人").length,
     ai: flow.nodes.filter((n) => n.actor === "AI").length,
     unconfirmed: flow.unconfirmed.length + c.actor_unconfirmed,

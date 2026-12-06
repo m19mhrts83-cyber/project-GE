@@ -25,6 +25,7 @@ import {
   type PermissionsMeta,
   STALE_DAYS,
 } from "@/lib/agentTeam";
+import { STAGES, STAGE_ORDER_DESC } from "@/lib/agentStages";
 import type { AgentFlowSummary } from "@/lib/agentFlow";
 import AgentTeamIntro from "@/components/agent-team/builder/AgentTeamIntro";
 import OrgMotion from "@/components/agent-team/builder/OrgMotion";
@@ -147,7 +148,7 @@ function genreHashDomId(): string | null {
   return hash;
 }
 
-const STATUS_FILTERS = ["すべて", "運用確認", "設計中", "運用", "候補", "停止"] as const;
+const STATUS_FILTERS = ["すべて", "運用確認", "製作中", "設計中", "運用", "候補", "停止"] as const;
 type Tab = "genre" | "ai" | "status" | "org" | "grok" | "relation" | "map" | "perms" | "ops" | "maturity" | "activity";
 
 /**
@@ -201,26 +202,17 @@ const TAB_GROUPS: TabGroup[] = [
 const DEFAULT_VIEW: Tab = "ai";
 const groupOf = (view: Tab) => TAB_GROUPS.find((g) => g.views.some((v) => v.id === view)) || TAB_GROUPS[0];
 
-/** 状態ごとの並び（動いている物を上に。止めた物は畳む）と、平易な言い方 */
-const STATUS_ORDER = ["運用", "運用確認", "設計中", "候補", "停止"] as const;
-const STATUS_PLAIN: Record<string, string> = {
-  運用: "動いている",
-  運用確認: "試運転中",
-  設計中: "作っている途中",
-  候補: "まだ案",
-  停止: "止めている",
-};
+/** 状態ごとの並び（動いている物を上に。止めた物は畳む）。段階名を主にし、平易な言い方は小さく添える（正の表 config/agent_stages.json） */
+const STATUS_ORDER = STAGE_ORDER_DESC;
+const STATUS_PLAIN: Record<string, string> = Object.fromEntries(STAGES.map((s) => [s.key, s.plain]));
 type PermsSide = "ai" | "grok" | "site";
 type OpsView = "triggers" | "procedures" | "reports";
 
-/** AI社員の状態シグナル（色・印）— docs/AIエージェントチーム/22_運用状態の識別 */
-const STATUS_LEGEND = [
-  { status: "運用確認", icon: "🟡", meaning: "定時が動いている仕上げ中" },
-  { status: "設計中", icon: "🔵", meaning: "flow.json づくり／実装着手〜" },
-  { status: "運用", icon: "🟢", meaning: "意図OK済みの定常運用" },
-  { status: "候補", icon: "⚪", meaning: "指示書スタブのみ（未着手）" },
-  { status: "停止", icon: "⛔", meaning: "止めている" },
-] as const;
+/** AI社員の状態シグナル（色・印）— 正の表 docs/AIエージェントチーム/22_運用状態の識別（6段階・2026-12-06） */
+const STATUS_LEGEND = (["運用確認", "製作中", "設計中", "運用", "候補", "停止"] as const).map((k) => {
+  const s = STAGES.find((x) => x.key === k)!;
+  return { status: s.key, icon: s.icon, meaning: s.next ? `${s.iketomo || s.plain}。次へ: ${s.next}` : s.iketomo || s.plain };
+});
 
 const REL_LABEL: Record<string, string> = {
   compete: "競う",
@@ -661,8 +653,8 @@ export default function AgentTeamClient({
                 <span className={statusClass(st)} aria-hidden>
                   {meta?.icon}
                 </span>
-                <strong>{STATUS_PLAIN[st] || st}</strong>
-                <span className="at-bystatus-raw">{st}</span>
+                <strong>{st}</strong>
+                <span className="at-bystatus-raw">{STATUS_PLAIN[st] || ""}</span>
                 <span className="at-bystatus-n">{list.length} 人</span>
               </>
             );
@@ -880,6 +872,7 @@ export default function AgentTeamClient({
             {(
               [
                 ["運用確認", "🟡", counts["運用確認"] ?? 0],
+                ["製作中", "🟠", counts["製作中"] ?? 0],
                 ["設計中", "🔵", counts["設計中"] ?? 0],
                 ["運用", "🟢", counts["運用"] ?? 0],
                 ["候補", "⚪", counts["候補"] ?? 0],

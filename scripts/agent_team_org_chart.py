@@ -10,7 +10,7 @@
   config/orca_bots.json                               大佐・隊長（担当する室）・スペシャリスト
   config/agent_team_advisors.yaml                     相談役（番頭・ホーク・ジュゲム）
 
-骨組みだけを持つ。社員の段階（設計中・運用確認など）・室の停止・ボットの休止は、画面が agentTeam.json から重ねる
+骨組みだけを持つ。社員の段階（6つ: 候補・設計中・製作中・運用確認・運用・停止）・室の停止・ボットの休止は、画面が agentTeam.json から重ねる
 （段階が変わっただけでは、このファイルは変わらない）。
 
   python scripts/agent_team_org_chart.py            # 増減・名前の変更・室の移動がある時だけ書く（無ければ何もしない）

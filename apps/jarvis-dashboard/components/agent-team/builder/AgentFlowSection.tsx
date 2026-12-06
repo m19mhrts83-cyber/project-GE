@@ -15,6 +15,7 @@ import FlowMap from "./FlowMap";
 import Icon, { ACTOR_ICON_NAME } from "./Icons";
 import { aiPageData, aiPageMarkdown } from "@/lib/agentFlowMap";
 import { useBuilderWords } from "./words";
+import { implProgressLine, implRow } from "@/lib/agentStages";
 
 const FOLD_OVER = 30; // 30工程を超えたら、最初のレーン以外は畳んでおく
 
@@ -33,7 +34,7 @@ const FIELDS: [keyof FlowNode, string][] = [
 ];
 
 function implClass(k: string) {
-  return { 実装済: "done", 一部: "part", 手動: "manual", 未実装: "todo", 未確認: "unk" }[k] || "unk";
+  return implRow(k).tone;
 }
 
 function ChannelChips({ channels }: { channels?: string[] }) {
@@ -92,7 +93,8 @@ function NodeCard({
             <div>
               <dt>状態</dt>
               <dd>
-                実装: {node.implementation_raw}　／　確認: {node.confirmed}　／　実行: {node.run_state}
+                実装: {node.implementation_raw}
+                {node.implementation_memo ? `（移し替え前: ${node.implementation_memo}）` : ""}　／　確認: {node.confirmed}　／　実行: {node.run_state}
               </dd>
             </div>
           </dl>
@@ -374,8 +376,7 @@ export function AgentFlowDetail({
         <div>
           <dt>実装</dt>
           <dd>
-            済 {c.by_impl["実装済"]}・一部 {c.by_impl["一部"]}・手動 {c.by_impl["手動"]}・未 {c.by_impl["未実装"]}
-            {c.by_impl["未確認"] ? `・未確認 ${c.by_impl["未確認"]}` : ""}
+            {implProgressLine(c.by_impl, c.nodes)}
           </dd>
         </div>
       </dl>

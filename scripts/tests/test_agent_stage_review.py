@@ -20,8 +20,8 @@ def wk(*sigs, runs=7):
 AGENTS = [
     {"id": "114", "name": "物件一次判定係", "status": "運用確認"},
     {"id": "311", "name": "送信前品質係", "status": "運用確認"},
-    {"id": "814", "name": "UI点検係", "status": "設計中", "flow_confirmed_at": "2026-11-10"},
-    {"id": "615", "name": "為替見張り係", "status": "設計中", "flow_confirmed_at": "2026-11-10"},
+    {"id": "814", "name": "UI点検係", "status": "製作中", "flow_confirmed_at": "2026-11-10"},
+    {"id": "615", "name": "為替見張り係", "status": "製作中", "flow_confirmed_at": "2026-11-10"},
     {"id": "816", "name": "未確認係", "status": "設計中"},
     {"id": "900", "name": "定常係", "status": "運用"},
 ]
@@ -58,18 +58,21 @@ class ProposeTests(unittest.TestCase):
         rep = self.run_({"114": wk("🟢", "🟢", "🔴")})
         self.assertFalse(any(p["id"] == "114" for p in rep["proposals"]))
 
-    def test_design_to_check_when_running(self):
+    def test_make_to_check_when_running(self):
         rep = self.run_({"814": wk("🟢"), "615": wk("⚪", runs=0)})
         keys = [p["key"] for p in rep["proposals"]]
-        self.assertIn("814:設計中>運用確認", keys)
-        self.assertNotIn("615:設計中>運用確認", keys)
+        self.assertIn("814:製作中>運用確認", keys)
+        self.assertNotIn("615:製作中>運用確認", keys)
 
-    def test_design_to_check_needs_flow_confirmation(self):
-        # 動いていても、図の確認と松野さんの判断の印が無ければ提案しない
+    def test_design_to_make_needs_flow_confirmation(self):
+        # 6段階（2026-12-06）: 設計中の次は製作中。図の確認と松野さんの判断の印が無ければ提案しない
         rep = self.run_({"816": wk("🟢")})
         self.assertFalse(any(p["id"] == "816" for p in rep["proposals"]))
         w = {p["key"]: p for p in rep["watch"]}
-        self.assertTrue(any("flow_confirmed_at" in b for b in w["816:設計中>運用確認"]["blockers"]))
+        self.assertTrue(any("flow_confirmed_at" in b for b in w["816:設計中>製作中"]["blockers"]))
+        extra = AGENTS + [{"id": "817", "name": "図確認済み係", "status": "設計中", "flow_confirmed_at": "2026-11-10"}]
+        rep2 = s.build(extra, {}, [], CFG, NOW)
+        self.assertIn("817:設計中>製作中", [p["key"] for p in rep2["proposals"]])
 
     def test_design_to_check_needs_running_even_if_confirmed(self):
         rep = self.run_({"814": wk("⚪", runs=0)})

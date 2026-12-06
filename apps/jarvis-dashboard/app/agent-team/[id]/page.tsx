@@ -8,6 +8,8 @@ import { pageStats, stripMarks } from "@/lib/agentFlowMap";
 import AiLayer from "@/components/agent-team/builder/AiLayer";
 import FlowStory from "@/components/agent-team/builder/FlowStory";
 import StoryReplayCta from "@/components/agent-team/builder/StoryReplayCta";
+import StageMap from "@/components/agent-team/builder/StageMap";
+import { implRow, stageOf } from "@/lib/agentStages";
 import Icon, { ACTOR_ICON_NAME } from "@/components/agent-team/builder/Icons";
 import { reportRoutes, scheduleRows } from "@/lib/agentRunSummary";
 import "../../agent-builder.css";
@@ -26,18 +28,8 @@ import {
   getOpsMeta,
 } from "@/lib/agentTeam";
 
-/** 状態の言い換え（上の層。2026-12-06） */
-const STATUS_PLAIN: Record<string, string> = {
-  候補: "まだ案",
-  設計中: "作っている途中",
-  運用確認: "試運転中",
-  運用: "動いている",
-  停止: "止めている",
-};
-
-/** 状態の色（頭の印）。動いている＝緑、試運転＝黄、作っている途中＝青、案＝灰、止めている＝赤 */
-const STATUS_TONE: Record<string, string> = { 運用: "run", 運用確認: "trial", 設計中: "build", 候補: "idea", 停止: "stop" };
-const IMPL_TONE: Record<string, string> = { 実装済: "done", 一部: "part", 手動: "manual", 未実装: "todo", 未確認: "unk" };
+/** 段階（6つ）の名前・色・平易な言い方と、工程ごとの実装の色は正の表（config/agent_stages.json・2026-12-06）から。段階名を主にし、言い換えは小さく添える */
+const IMPL_TONE = (k: string) => implRow(k).tone;
 /** 主体の人向けの言い方 */
 const ACTOR_WORD: Record<string, string> = { 人: "人", AI: "AI", プログラム: "決まった手順", 外部サービス: "外のサービス", 未確認: "確かめていない" };
 
@@ -89,7 +81,8 @@ export default async function AgentTeamDetailPage({
   const oneLine = plain?.one_line || stripMarks(agent.summary || agent.note || "");
   // 図のいちばん上の「きっかけ」。言い換えがあればその文、無ければ合図の種類だけ（長い元の記録は上の「いつ動く」に出ている）
   const startLines = schedule.map((r) => r.label || r.detail).filter(Boolean);
-  const statusTone = STATUS_TONE[agent.status] || "idle";
+  const stage = stageOf(agent.status);
+  const statusTone = stage?.tone || "idle";
   // 流れを再生: 最後の場面（知らせる先）。言い換えがあればその文、無ければ報告先の表から
   const storyEnd = plain?.outputs?.length ? plain.outputs : routes.map((r) => `${r.tool} ${r.channel} へ（${r.what}）`);
   // 人の工程の主語。このページのほかの所（「松野さんが決める所」）と同じ呼び名にそろえる
@@ -123,11 +116,12 @@ export default async function AgentTeamDetailPage({
           </h1>
           <span className={`ap-status ap-status-${statusTone}`} title={`登録の状態: ${agent.status}`}>
             <span className="ap-status-dot" aria-hidden="true" />
-            {STATUS_PLAIN[agent.status] || agent.status}
-            <span className="ap-status-raw">{agent.status}</span>
+            {stage?.key || agent.status}
+            {stage?.plain ? <span className="ap-status-raw">{stage.plain}</span> : null}
           </span>
         </div>
         <p className="ap-oneline">{oneLine || "（何をする社員かの1文は未記入）"}</p>
+        <StageMap status={agent.status} progress={stats?.progress} />
         {stats ? (
           <dl className="ap-kpis" aria-label="今の状態">
             <div className="ap-kpi ap-kpi-wide">
@@ -135,13 +129,13 @@ export default async function AgentTeamDetailPage({
               <dd>
                 <span className="ap-bar" role="img" aria-label={stats.impl.map((x) => `${x.label} ${x.n}`).join("、")}>
                   {stats.impl.map((x) => (
-                    <span key={x.key} className={`ap-bar-seg ap-impl-${IMPL_TONE[x.key] || "unk"}`} style={{ flexGrow: x.n }} />
+                    <span key={x.key} className={`ap-bar-seg ap-impl-${IMPL_TONE(x.key)}`} style={{ flexGrow: x.n }} />
                   ))}
                 </span>
                 <span className="ap-bar-legend">
                   {stats.impl.map((x) => (
                     <span key={x.key}>
-                      <i className={`ap-dot ap-impl-${IMPL_TONE[x.key] || "unk"}`} aria-hidden="true" />
+                      <i className={`ap-dot ap-impl-${IMPL_TONE(x.key)}`} aria-hidden="true" />
                       {x.label} <b>{x.n}</b>
                     </span>
                   ))}
@@ -176,7 +170,7 @@ export default async function AgentTeamDetailPage({
         )}
       </header>
 
-      {showReplay ? <StoryReplayCta stageWord={STATUS_PLAIN[agent.status] || agent.status} /> : null}
+      {showReplay ? <StoryReplayCta stageWord={stage?.key || agent.status} /> : null}
 
       {/* 上の層: 松野さんが判断するための物（専門用語・ファイル名・ID を出さない） */}
       <section className="card ap-brief" aria-label="この社員の動き">

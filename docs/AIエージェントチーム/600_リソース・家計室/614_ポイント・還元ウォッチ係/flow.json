@@ -97,10 +97,12 @@
       "外部サービス"
     ],
     "implementation": [
-      "実装済",
-      "一部実装",
+      "未着手",
+      "器だけ",
+      "試運転",
+      "稼働",
       "手動",
-      "未実装(提案)"
+      "未確認"
     ],
     "confirmed": [
       "確認済み",
@@ -180,12 +182,13 @@
       "partial": "—",
       "failure": "ログが無い（Mac スリープ等）→ ノード2が補う／exit≠0 → ノード20",
       "decision": "なし",
-      "implementation": "実装済",
+      "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "一部",
       "evidence": "launchctl print と plist（2026-11-23）。teiki=月・木10:15で runs=3・最終 exit 0／etc=20〜26日で runs=3・最終 exit 0／vpoint=runs=0（再読込で数え直された可能性。10/27〜31 のログ中身は有り）／card-benefit=11/23 00:20 に plist 作成・未実行（初回の本番は 11/28）",
       "source_id": "614-N01",
-      "plain_title": "定時に始まる"
+      "plain_title": "定時に始まる",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n02",
@@ -204,12 +207,13 @@
       "partial": "—",
       "failure": "起動失敗はログ（spawn failed）のみ。通知なし",
       "decision": "なし",
-      "implementation": "実装済",
+      "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "teiki: 11/6〜11/20 は1日5〜7件の run ログ（起動回数。11/10 は 05:11〜05:19 に6件）、11/21〜23 は1件。コード上、朝の条件は『state の券数>0 または interval 到来』（jarvis_morning_mac_refresh.py:501-529）で、state の券数=2 が残っている間は毎朝真になる。ただしこれが毎日・多重起動の原因かは**未特定**（呼び出し元・重複の原因は未確認。launchd は月・木のみ）。etc: 11/20 05:12 に朝の取りこぼしで起動し取得成功",
       "source_id": "614-N02",
-      "plain_title": "朝、取りこぼしを拾って始まる"
+      "plain_title": "朝、取りこぼしを拾って始まる",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n03",
@@ -252,12 +256,13 @@
       "partial": "—",
       "failure": "env を読めない→停止なしとして進む（読取失敗＝基準なし扱いになる点は未確認）",
       "decision": "止めるかどうかは松野さん（ここは自動で止めない）",
-      "implementation": "実装済（全体停止は PR-P1・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "state の disabled は teiki／etc／vpoint いずれも false（2026-11-23）。env の中身は確認していない",
       "source_id": "614-N04",
-      "plain_title": "止める印を確かめる"
+      "plain_title": "止める印を確かめる",
+      "implementation_memo": "実装済（全体停止は PR-P1・本番未確認）"
     },
     {
       "id": "n05",
@@ -276,12 +281,13 @@
       "partial": "—",
       "failure": "state が壊れて読めない→再実行側に倒れる（etc・vpoint の読込例外は『要実行』扱い）",
       "decision": "なし（人の依頼 n03 は窓外でも --force で動かせる）",
-      "implementation": "実装済",
+      "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "etc: 11/21・11/22 09:30 のログが『history already has 2026-10』で正常スキップ。年間特典: 11/23 時点で last_monthly_run なし＝初回は 11/28",
       "source_id": "614-N05",
-      "plain_title": "今回動くかどうかを決める"
+      "plain_title": "今回動くかどうかを決める",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n06",
@@ -300,12 +306,13 @@
       "partial": "ログイン途中で止まる（login_incomplete）",
       "failure": "ブラウザ例外→ノード20",
       "decision": "なし（規約未同意・OTP は人）",
-      "implementation": "実装済",
+      "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "一部",
       "evidence": "11/23 05:13 のログと画面写真: ログインは通ったが画面は『システムメンテナンスにより一時停止』。10/22・10/29・10/31・11/23 の写真を Claude が目視（Codex による写真の検証は未実施）。10/21 の写真は通常サイズ・10/22 朝の写真からメンテ画面なので、開始は『観測間隔内（10/21〜10/22 朝）の推定』。10/31 は再開予定11/16、11/23 は延期で『再開時期が決まり次第』。失敗の控えは 10/27・10/29・11/2・11/10 の4件（『Target page, context or browser has been closed』）",
       "source_id": "614-N06",
-      "plain_title": "会員サイトに入り、抽選の画面を取る"
+      "plain_title": "会員サイトに入り、抽選の画面を取る",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n07",
@@ -324,12 +331,13 @@
       "partial": "本文が想定外（未知の文言）→『読めず』として #ops 相談へ",
       "failure": "判定の取りこぼし→今と同じ『確認のみ』報告（現状）",
       "decision": "D4（4a 頻度／4b 通知／4c 再開検知）。ここは『検知する』ことだけを扱う",
-      "implementation": "実装済（D4・2026-11-23。実環境での初回は次回の確認）",
+      "implementation": "試運転",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "D4 で実装：画面本文に『メンテナンス』と停止の文言があれば site_status=maintenance、再開予定の行を保存。停止中は規約同意などの画面操作をせず、券数・規約は前回値のまま。判定は 11/23 の画面の文言で単体テスト（偽ページ）。未確認: 実サイトでの検知（次回の確認）、未知の文言は『通常』として従来どおり。",
       "source_id": "614-N07",
-      "plain_title": "サイトの状態を見分ける"
+      "plain_title": "サイトの状態を見分ける",
+      "implementation_memo": "実装済（D4・2026-11-23。実環境での初回は次回の確認）"
     },
     {
       "id": "n08",
@@ -348,12 +356,13 @@
       "partial": "抽選したが結果文が読めない",
       "failure": "押下失敗→ノード20",
       "decision": "D4: 追加候補（SBI・コミュファ・AXA・Chatwork 等）を対象に入れるか（画面確認は人）",
-      "implementation": "実装済",
+      "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "保留",
       "evidence": "最終抽選は 10/11（draw_history 3件: 9/10・9/11・10/11）。以後サイトが停止中（10/22 朝の写真からメンテ画面＝開始は観測間隔内の推定）のため抽選の実績なし",
       "source_id": "614-N08",
-      "plain_title": "抽選券があれば抽選する"
+      "plain_title": "抽選券があれば抽選する",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n09",
@@ -372,12 +381,13 @@
       "partial": "還元額は取れたがNEXCOポイントが読めない（参考値のため成功扱い）。付与前（最新の明細が付与月より前・特典行も開始残高も無い）は『取得待ち』（失敗ではない）：月印なし・窓内は翌日に再確認（同じ日は再取得しない）・短報は最初の1回だけ・窓の最終日（26日）まで未付与なら #ops（PR-P0b（2026-11-24 実装・本番未確認。マージは 11/25 09:40 の窓C の後））",
       "failure": "ログイン・画面変更・付与月を飛び越えている等の技術障害・対象月の不一致→ノード20（失敗・終了コード1）。保存の読み戻し不一致も失敗（取得済みは pending に保持し、保存だけ1回再試行）。窓外の手動取得（--target-month）は従来どおり可",
       "decision": "なし（異常値かどうかは松野さんが /etc で見る）",
-      "implementation": "実装済（取得待ち・対象月検証・保存読み戻しは PR-P0b・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "11/20 05:12 取得成功（10月利用分・source=smile-etc_auto）・Slack 控えあり。11/21・11/22 09:30 は履歴済みで正常スキップ。10月窓の取得日は未確認（10/21〜26 のログはスキップ。10/17 の控えあり）。PR-P0b（2026-11-24 実装・本番未確認。マージは 11/25 09:40 の窓C の後）：分類・検証・月印の条件・取得待ちの扱いを単体テスト（架空値・サイトはモック）",
       "source_id": "614-N09",
-      "plain_title": "ETC の前月の還元額を取る"
+      "plain_title": "ETC の前月の還元額を取る",
+      "implementation_memo": "実装済（取得待ち・対象月検証・保存読み戻しは PR-P0b・本番未確認）"
     },
     {
       "id": "n10",
@@ -396,12 +406,13 @@
       "partial": "監査のフォールバックや古い履歴から作った（source_note に出る）",
       "failure": "履歴が無い→要手動項目に出す。スクリプト例外→ノード20",
       "decision": "D6（6a 取得時期／6b 品質基準）。『印が付いた＝成功』をやめ、基準日の鮮度で成功／部分成功を分けるか（ノード27）",
-      "implementation": "実装済",
+      "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "一部",
       "evidence": "10月窓: Slack 控え 10/25〜10/31 の7日分。Mac の run ログは 10/25 に2本（083502・094437）・10/26 に1本があるが**どれも0バイト＝実行成功の証拠にならない**。中身があるのは 10/27〜31。last_check_c=2026-10。現行は履歴の古さを見ずに月印を書ける（jarvis_vpoint_monthly_check.py:543-559・Codex 確認）。9月分の付与サマリの出どころは 9/10 取得のTサイト履歴（月末前のスナップのため不完全の疑い・未確認）。11月窓は 11/25 開始で未到来",
       "source_id": "614-N10",
-      "plain_title": "付いたポイントをまとめる"
+      "plain_title": "付いたポイントをまとめる",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n11",
@@ -420,12 +431,13 @@
       "partial": "PDCA だけ失敗",
       "failure": "保存されない（下記の疑い）→画面は古い asks のまま",
       "decision": "なし",
-      "implementation": "実装済",
+      "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "一部",
       "evidence": "【D6 で修正済み】疑い（コード読解＋state で一致。Codex も同コードを確認 jarvis_vpoint_routine.py:427-440・**再現試験なし**）: pdca 実行後に state を読み直してから保存するため last_routine_at と jarvis_asks が上書きされて残らない。state の last_routine_at は 2026-09-10 のまま（10/27〜31 に定例は動いている）。結果語は常に checked の短報（同:475-501）",
       "source_id": "614-N11",
-      "plain_title": "手で確かめる項目を整理する"
+      "plain_title": "手で確かめる項目を整理する",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n12",
@@ -468,12 +480,13 @@
       "partial": "メール0件（未着）→『古い』表示付きで続行",
       "failure": "Gmail 検索失敗・本文取得失敗・本文の解析失敗は『失敗』（error_code 付き）として state の sources に残し、watch --refresh は終了コード2。月印なし・#ops（PR-P0a（2026-11-24 実装・本番未確認））。メール未着は『取得待ち』、基準日が45日超は『部分成功』で区別",
       "decision": "なし",
-      "implementation": "実装済",
+      "implementation": "試運転",
       "confirmed": "確認済み",
       "run_state": "未検証",
       "evidence": "11/23 の dry-run 控え（state 側）で Olive は『10/15 時点』の確定値。次の11/15 現在分は 11/25〜27 ごろ届く見込み＝11/28 の実行ログで確認する。PR-P0a（2026-11-24 実装・本番未確認）：成否の5状態分類と単体テスト（架空値・Gmail はモック）。本番は未確認",
       "source_id": "614-N13",
-      "plain_title": "メールから確定の利用額を取る"
+      "plain_title": "メールから確定の利用額を取る",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n14",
@@ -492,12 +505,13 @@
       "partial": "基準日が古い→『Zaim が古い』を併記",
       "failure": "Zaim index 不在・読めない・形式不正は『失敗』（前回値は消さないが最新として扱わない）、該当行なしは『未確認』、**CSV の取込範囲が10日超前まで**・振替CSVを読めない時は『部分成功』。月印なし（PR-P0a（2026-11-24 実装・本番未確認））",
       "decision": "なし",
-      "implementation": "実装済",
+      "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "一部",
       "evidence": "11/23 の dry-run 控え: Bonvoy 行の最新日 11/12 を基準日にして『Zaim が古い』と併記（CSV は 11/20 取込）、振替20件を含む概算。PR-P0a（2026-11-24 実装・本番未確認）：5状態分類と単体テスト（架空値）。CSV 範囲を基準にする修正は #619 のレビューで追加（最終利用日が古くても CSV 範囲が新しければ成功／CSV 範囲が古ければ部分成功を単体テスト）。本番は未確認",
       "source_id": "614-N14",
-      "plain_title": "家計簿から年間特典を概算する"
+      "plain_title": "家計簿から年間特典を概算する",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n15",
@@ -516,12 +530,13 @@
       "partial": "基準が古い・推定の金額→目安と併記。信頼できる両カードの情報が揃わない時はカード間の寄せ先推奨を保留し、取れた方の達成率だけ表示（PR-P0a（2026-11-24 実装・本番未確認））",
       "failure": "全カードが実額なしの時は『出せません』。片方が失敗・取得待ち・古い・未取得・振替未加算なら推奨を保留して理由を表示（F9 修正。PR-P0a（2026-11-24 実装・本番未確認））",
       "decision": "D1: 今月どちらに寄せるか／D2: 条件金額を『確認済み』に上げるか／D3: 出口の優先表示（Slack に金額を載せるかは決定済み）",
-      "implementation": "実装済（推奨停止は PR-P0a・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み",
       "run_state": "未検証",
       "evidence": "条件金額は Olive=推定・Bonvoy=要確認（config、11/23）。公式で確認できるまで『目安』扱い",
       "source_id": "614-N15",
-      "plain_title": "達成率とおすすめの寄せ先を出す"
+      "plain_title": "達成率とおすすめの寄せ先を出す",
+      "implementation_memo": "実装済（推奨停止は PR-P0a・本番未確認）"
     },
     {
       "id": "n16",
@@ -540,12 +555,13 @@
       "partial": "一部の state だけ書けた",
       "failure": "年間特典: 読み戻し不一致→取得済みデータを非公開領域（pending）に残し、保存だけ1回再試行。なお不一致なら保存失敗として #ops・月印なし。破損 state は {} 扱いで上書きしない。他の系統は従来どおり（書込失敗→ログのみ。読み直し確認なし＝ノード28・31）",
       "decision": "なし",
-      "implementation": "実装済",
+      "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "teiki_barai_chance.json 11/23 05:13／etc_monthly.json 11/20 05:13／vpoint_monthly.json 10/31 09:40／card_benefit_watch.json 11/23 00:52 の更新日を確認",
       "source_id": "614-N16",
-      "plain_title": "結果を保存する"
+      "plain_title": "結果を保存する",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n17",
@@ -564,12 +580,13 @@
       "partial": "一部の項目だけ反映",
       "failure": "push 失敗は保存済み state から最大1回だけ再 push。なお失敗なら画面反映は『失敗』（取得・保存・月印は取り消さない）・#ops へ（PR-P1（2026-11-25 実装・本番未確認。マージは 11/28 の年間特典の初回の結果を確認した後））",
       "decision": "なし",
-      "implementation": "実装済（年間特典の直接 push・失敗時の再 push は PR-P1・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み",
       "run_state": "一部",
       "evidence": "teiki 11/23 05:13 の push は ok・returncode 0。dashboard-push の最終実行ログは 11/22 12:30。年間特典の画面反映は『最短で当日12:30』の見込み（未確認）。P2（2026-11-28 実装・本番未確認）：再 push を自動対策 repush として連続3回の停止に接続（n36）",
       "source_id": "614-N17",
-      "plain_title": "画面へ送る"
+      "plain_title": "画面へ送る",
+      "implementation_memo": "実装済（年間特典の直接 push・失敗時の再 push は PR-P1・本番未確認）"
     },
     {
       "id": "n18",
@@ -588,12 +605,13 @@
       "partial": "一部の欄だけ新しい",
       "failure": "不一致が再 push 後も残る→画面反映『失敗』・#ops（工程 n17/18）。読み戻せない→『未確認』",
       "decision": "D7: 自動の読み返しを作るか（作るなら 614 の実装 TASK）",
-      "implementation": "実装済（PR-P1・本番未確認。目視の画面確認は人）",
+      "implementation": "試運転",
       "confirmed": "提案",
       "run_state": "未検証",
       "evidence": "今回、本番画面は開いていない（保存・push の結果だけ確認）。PR-P1（2026-11-25 実装・本番未確認。マージは 11/28 の年間特典の初回の結果を確認した後）：scripts/jarvis_614_display.py。単体テスト（架空値・Supabase はモック）で、一致／不一致→再 push 1回／回復／再 push 後も不一致／push 失敗／読み戻し不可＝未確認 を確認",
       "source_id": "614-N18",
-      "plain_title": "画面に出たか確かめる"
+      "plain_title": "画面に出たか確かめる",
+      "implementation_memo": "実装済（PR-P1・本番未確認。目視の画面確認は人）"
     },
     {
       "id": "n19",
@@ -612,12 +630,13 @@
       "partial": "結果不明（届いたか確認できず）・控えの結果追記だけ失敗 など。どちらも再投稿しない",
       "failure": "届いていないと確定した失敗は次の run で再試行可。控えを保存できない時は投稿を保留。いずれも #ops（工程・原因・次の対応つき）",
       "decision": "D5: Vポイントを窓C 7日間ほぼ毎日出すか／月1にまとめるか",
-      "implementation": "実装済（投稿前の控え・台帳・結果不明の扱いは PR-P1・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "11/23 05:13 ログ『Slack webhook OK status=200』。Slack の投稿そのものはコネクタで未照会。控えファイルは dry-run でも作られる（slack_report.py:277-294）ので、控え単独は配信の証拠にならない。Vポイントの結果語は常に『checked』（付与サマリの失敗も成功と同じ語）",
       "source_id": "614-N19",
-      "plain_title": "Slack で短く知らせる"
+      "plain_title": "Slack で短く知らせる",
+      "implementation_memo": "実装済（投稿前の控え・台帳・結果不明の扱いは PR-P1・本番未確認）"
     },
     {
       "id": "n20",
@@ -636,12 +655,13 @@
       "partial": "—",
       "failure": "Webhook 自体が落ちている→pending に保存して次回再送。保存も失敗→緊急ログ。全体停止中→保留に積むだけで送らない",
       "decision": "なし（取り直しは人が依頼＝ノード3）",
-      "implementation": "実装済（PR-P1・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "テイチャンの失敗控え4件（10/27・10/29・11/2・11/10）。ETC の付与前失敗の実例は無し（未確認）。PR-P1（2026-11-25 実装・本番未確認。マージは 11/28 の年間特典の初回の結果を確認した後）：scripts/jarvis_614_ops.py。単体テストで 送信失敗→保留→次回再送／5回で諦めて緊急ログ／全体停止中は送らず OFF 後に再送／再帰抑止／同日重複なし／結果不明は再送しない／同時起動でも二重に送らない を確認",
       "source_id": "614-N20",
-      "plain_title": "失敗を Slack #ops で知らせる"
+      "plain_title": "失敗を Slack #ops で知らせる",
+      "implementation_memo": "実装済（PR-P1・本番未確認）"
     },
     {
       "id": "n21",
@@ -660,12 +680,13 @@
       "partial": "—",
       "failure": "保存失敗→保存だけ1回再試行→なお失敗なら #report の投稿を保留して #ops（#ops 自身の控え失敗では投稿を止めない）。結果の追記だけ失敗→追記だけ再試行、なお失敗なら緊急ログ（再投稿しない）",
       "decision": "なし",
-      "implementation": "実装済（F8・2026-11-23。投稿前保存・結果追記は PR-P1・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "F8 の決定（2026-11-23）で、ETC・テイチャン・Vポイントの控えを公開リポ docs から非公開 state 側へ移した（金額・基準日・券数を含み得るため全種別）。dry-run の控えは別名。既存の公開側の控え41件は消していない（履歴に残るため扱いは松野さんに確認）。単体テスト test_points_rebate_report_archive.py。以下は実装前: Mac の実体は47件、git（この worktree）は41件＝11/19〜11/23 分の6件は未取り込み。11/23 の年間特典の控え（state 側）は dry-run の産物",
       "source_id": "614-N21",
-      "plain_title": "知らせた文の控えを残す"
+      "plain_title": "知らせた文の控えを残す",
+      "implementation_memo": "実装済（F8・2026-11-23。投稿前保存・結果追記は PR-P1・本番未確認）"
     },
     {
       "id": "n22",
@@ -684,12 +705,13 @@
       "partial": "保留",
       "failure": "未判断のまま→基準にしない（見送り・保留・今回だけは次回基準に入れない）",
       "decision": "上記 D1〜D7",
-      "implementation": "手動＋記録CLI実装済",
+      "implementation": "手動",
       "confirmed": "確定",
       "run_state": "未実行",
       "evidence": "寄せ先の方針メモ（定期払いは Olive に寄せ済み／今後の支払いを Bonvoy に寄せて狙い、狙えなければ打ち切り・年会費の前に判断）は既存。P2（2026-11-28 実装・本番未確認）：判断の記録は decisions.jsonl（n23）へ。判断の中身（D1〜D7）はまだ1件も登録していない",
       "source_id": "614-N22",
-      "plain_title": "松野さんが見て決める"
+      "plain_title": "松野さんが見て決める",
+      "implementation_memo": "手動＋記録CLI実装済"
     },
     {
       "id": "n23",
@@ -708,12 +730,13 @@
       "partial": "理由が無い→『理由なし』のまま保存",
       "failure": "追記できない・ログが壊れている→記録せず停止（今回の判断だけ有効・次回基準にしない）",
       "decision": "D8（保存先）は TASK 4.12 に従い既存の 614_watch に実装。変えたければ指示",
-      "implementation": "実装済（P2・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み（単体テスト）",
       "run_state": "未検証",
       "evidence": "P2（2026-11-28 実装・本番未確認）。scripts/tests/test_614_p2.py：理由の原文保持と補作なし・見送り／保留／今回だけを採用しない・改定／取消の履歴・壊れたログへ追記しない。実際の判断はまだ登録していない（空のログ）",
       "source_id": "614-N23",
-      "plain_title": "決めた事を記録する"
+      "plain_title": "決めた事を記録する",
+      "implementation_memo": "実装済（P2・本番未確認）"
     },
     {
       "id": "n24",
@@ -732,12 +755,13 @@
       "partial": "期限切れ→再判断待ち（推奨だけ停止・数値は表示）",
       "failure": "読取失敗→その系統の推奨を保留・#ops（基準なしとはみなさない）",
       "decision": "D2: 条件金額を公式確認して confirmed に上げた時は config を直し、ノード15へ戻る",
-      "implementation": "一部実装（P2・年間特典のみ接続）",
+      "implementation": "器だけ",
       "confirmed": "確認済み（単体テスト）",
       "run_state": "未検証",
       "evidence": "P2（2026-11-28 実装・本番未確認）。テスト：期限内は適用してIDが run に残る／期限切れは適用せず参考表示・推奨停止／新しい見送り・保留では古い基準へ戻らない／読取失敗は基準なしにしない／他の系統は影響なし。テイチャン・ETC・Vポイントは判断に依存する出力がまだ無いため未接続（接続する時は CRITERIA_CONSUMERS と読む側を同じ PR で足す）",
       "source_id": "614-N24",
-      "plain_title": "次回、有効な基準だけ読む"
+      "plain_title": "次回、有効な基準だけ読む",
+      "implementation_memo": "一部実装（P2・年間特典のみ接続）"
     },
     {
       "id": "n25",
@@ -756,13 +780,14 @@
       "partial": "一部が古い／片方だけ取れた→取れた方だけで目安、推奨は条件付き",
       "failure": "取込失敗→推奨を止め #ops",
       "decision": "D1（推奨を出す条件）。公式条件の確認（D2）とは別",
-      "implementation": "実装済（PR-P0a・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "PR-P0a（2026-11-24 実装・本番未確認）：jarvis_card_benefit_watch.py（fetch_olive_checked／refresh_bonvoy_checked／refresh_sources／recommend）。単体テスト（架空値）で F5・F9 を再現して解消を確認。旧記述: 失敗をメモ扱いにして exit 0（watch.py:143-150,256-263,643-661）、recommend は鮮度を見ない。本番（11/28）は未確認",
       "source_id": "614-N25",
       "added_in": "第2稿",
-      "plain_title": "取得元ごとの成否を見分ける（案）"
+      "plain_title": "取得元ごとの成否を見分ける（案）",
+      "implementation_memo": "実装済（PR-P0a・本番未確認）"
     },
     {
       "id": "n26",
@@ -781,13 +806,14 @@
       "partial": "片方だけ成功→印なし・対象だけ再試行",
       "failure": "両方失敗→印なし・#ops",
       "decision": "なし（再試行の窓・回数は実装 TASK で松野さんに確認）",
-      "implementation": "実装済（PR-P0a・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "PR-P0a（2026-11-24 実装・本番未確認）：jarvis_card_benefit_monthly.py。単体テスト（架空値）で、取得失敗は印なし／Slack 失敗でも印は消えない／成功済みの取得元は取り直さない／dry-run は進みを記録しない、を確認。--force は『28日前でも動かす』だけの意味に絞り、全再取得は --all。launchd の入れ直しは不要。本番（11/28）は未確認",
       "source_id": "614-N26",
       "added_in": "第2稿",
-      "plain_title": "月の印とやり直しを分ける（案）"
+      "plain_title": "月の印とやり直しを分ける（案）",
+      "implementation_memo": "実装済（PR-P0a・本番未確認）"
     },
     {
       "id": "n27",
@@ -806,13 +832,14 @@
       "partial": "古い履歴／付与予定日より前の取得（付与の有無は判定しない）／フォールバックで作成（いずれも印なし）",
       "failure": "履歴なし・例外",
       "decision": "D6（6b 品質基準）・D11（付与予定日以降）",
-      "implementation": "実装済（D6・2026-11-23／付与予定日の条件 D11・2026-12-02。本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み（単体テスト・dry-run）。付与予定日の日付（翌月10日）は公式で未確認の仮値（U25）",
       "run_state": "未実行",
       "evidence": "D6 の決定（2026-11-23）：取得時期は決めず、履歴が古い時は『部分成功』と読む線だけ先に実装。基準日=Tサイト履歴の fetched_at（日付）が対象月の末日以降なら成功、前・不明・監査フォールバックは部分成功、履歴も行も無ければ失敗。月印(last_check_c)は成功の時だけ。部分成功は短報に『部分成功（履歴が古い・基準日=…）』（Slack は本人通知なので具体値あり）、asks に『Tサイト取って』。付与サマリ以外の定例（cadence・テイチャン・PDCA）は止めない。dry-run（現行の state の写し・対象10月）で部分成功・基準日 9/10・月印なしを確認。PR-P0b（2026-11-24 実装・本番未確認。マージは 11/25 09:40 の窓C の後）：D6 の確認テストを追加（定例全体で、成功＝月印あり／部分成功＝月印なし・asks と更新日時は残る・短報の結果語 partial／失敗＝failed。D6 のコードは再実装していない）。D11（2026-12-02）：成功の定義に『取得日が付与予定日以降』を追加（松野さんの採用＝アイテム73 e1004）。付与予定日より前の取得は部分成功・理由『付与予定日より前の取得（…未確認の仮値）。付与の有無は判定しない』で、月印なし。窓C前日（24日）の取得は毎月この条件を満たす。単体テストは架空の日付で境界（付与予定日の前日／当日）と設定変更・不正値を確認",
       "source_id": "614-N27",
       "added_in": "第2稿",
-      "plain_title": "基準日で成功か一部成功か決める"
+      "plain_title": "基準日で成功か一部成功か決める",
+      "implementation_memo": "実装済（D6・2026-11-23／付与予定日の条件 D11・2026-12-02。本番未確認）"
     },
     {
       "id": "n28",
@@ -831,13 +858,14 @@
       "partial": "一部の項目だけ一致",
       "failure": "不一致→ノード20",
       "decision": "なし",
-      "implementation": "実装済（Vポイント・年間特典・ETC の保存読み戻しは PR-P0a／P0b・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "D6 で保存の順を直した（routine.py：PDCA の子プロセスの前に last_routine_at／asks を保存し、後でも再適用）。単体テストで『子が state を書き直しても残る』を確認。年間特典は PR-P0a、Vポイント・ETC は PR-P0b で jarvis_614_verified_state.py により読み戻し照合（PR-P0b（2026-11-24 実装・本番未確認。マージは 11/25 09:40 の窓C の後））。読み戻し不一致では保存を pending に残し、保存だけ1回再試行、なお不一致なら #ops（失敗）・終了コード1・ダッシュボード push なし。旧記述: 現行コードは pdca 後の再読込で last_routine_at と asks が失われていた（Codex 確認）。P2（2026-11-28 実装・本番未確認）：保存だけのやり直しを自動対策 save_retry として連続3回の停止に接続（n36）",
       "source_id": "614-N28",
       "added_in": "第2稿",
-      "plain_title": "保存を読み直して確かめる（案）"
+      "plain_title": "保存を読み直して確かめる（案）",
+      "implementation_memo": "実装済（Vポイント・年間特典・ETC の保存読み戻しは PR-P0a／P0b・本番未確認）"
     },
     {
       "id": "n29",
@@ -856,13 +884,14 @@
       "partial": "—",
       "failure": "ロック残り→一定時間で解除してログに残す",
       "decision": "D4a（頻度）",
-      "implementation": "一部（排他は実装済 D4・Vポイント定例の排他は PR-P1。起動間隔は 29 の通り実装済）",
+      "implementation": "器だけ",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "D4 で実装：停止中は券数>0 でも毎朝起動せず3日に1回（朝の再起動条件 morning_refresh と本線 is_due の両方）。本線に flock の排他（.jarvis_state/teiki_barai_chance/run.lock・取れなければ起動せず終了）。朝バンドル全体のロック（11/19）は既存。1日5〜7件の run ログの原因は未特定のまま（U14）。PR-P1（2026-11-25 実装・本番未確認。マージは 11/28 の年間特典の初回の結果を確認した後）：Vポイント定例（vpoint_routine.lock）・年間特典（card_benefit_watch.lock）・#ops 保留の再送にも排他",
       "source_id": "614-N29",
       "added_in": "第2稿",
-      "plain_title": "二重に動かないようにする"
+      "plain_title": "二重に動かないようにする",
+      "implementation_memo": "一部（排他は実装済 D4・Vポイント定例の排他は PR-P1。起動間隔は 29 の通り実装済）"
     },
     {
       "id": "n30",
@@ -881,13 +910,14 @@
       "partial": "通常画面だが券数が読めない",
       "failure": "想定外の画面→#ops",
       "decision": "D4b（通知）・D4c（再開検知）",
-      "implementation": "実装済（D4・2026-11-23。実環境で再開した時が初回）",
+      "implementation": "試運転",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "D4 で実装：停止中も3日ごとの確認で画面を見て、通常画面に戻れば site_status=normal・maintenance_ended_at を記録し通常の間隔（月・木 10:15・朝の取りこぼし・券>0 の起動）に戻る。再開した回の短報に『メンテナンス明けを検知』を特記。再開通知を別に1回出す設計にはしていない",
       "source_id": "614-N30",
       "added_in": "第2稿",
-      "plain_title": "サイトの再開に気づく"
+      "plain_title": "サイトの再開に気づく",
+      "implementation_memo": "実装済（D4・2026-11-23。実環境で再開した時が初回）"
     },
     {
       "id": "n31",
@@ -906,13 +936,14 @@
       "partial": "一部が失敗・未確認",
       "failure": "全て失敗",
       "decision": "D7（画面反映の自動確認）・D8（run_id の保存先）",
-      "implementation": "実装済（PR-P1・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "提案",
       "run_state": "未実行",
       "evidence": "現行は保存・push の失敗がログのみだった。PR-P1（2026-11-25 実装・本番未確認。マージは 11/28 の年間特典の初回の結果を確認した後）：scripts/jarvis_614_runlog.py を年間特典・ETC・Vポイント・テイチャン（粗い記録）に組み込み。単体テストで、工程の独立・dry-run／スキップ／未確認は成功に数えない・記録失敗で本線を落とさない・削除しない を確認。月次集約は未実装（集計関数は success_count／stage_counts）。P2（2026-11-28 実装・本番未確認）：実行前の有効基準取得（criteria 工程・applied_decisions）を run に追加し、run の終了時に障害の識別（n35）へ渡す",
       "source_id": "614-N31",
       "added_in": "第2稿",
-      "plain_title": "1回ぶんの結果をまとめる（案）"
+      "plain_title": "1回ぶんの結果をまとめる（案）",
+      "implementation_memo": "実装済（PR-P1・本番未確認）"
     },
     {
       "id": "n32",
@@ -931,13 +962,14 @@
       "partial": "—",
       "failure": "動くべきなのにスキップした（月印だけ付いて取込失敗した月など）→提案ノード31で検出",
       "decision": "なし",
-      "implementation": "実装済",
+      "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "etc 11/21・11/22 09:30 のログ『history already has 2026-10』。Vポイントは月印後もスキップせず定例全体が動く（ノード5）",
       "source_id": "614-N32",
       "added_in": "第2稿",
-      "plain_title": "やる事が無ければ終わる"
+      "plain_title": "やる事が無ければ終わる",
+      "implementation_memo": "実装済"
     },
     {
       "id": "n33",
@@ -956,13 +988,14 @@
       "partial": "認証待ちで止まった（OTP が届かない・認証が通らない。再試行しない）→ 松野さんが『Tサイト取って』で取り直す",
       "failure": "2回試して取れず／タイムアウト → #ops に1回",
       "decision": "D10（2026-11-25 決定）・D12（Vpass 残高を同じ回に取る）。付与予定日以降の条件は D11 で実装済み（n27）",
-      "implementation": "実装済（launchd は導入済み・plist の変更なし。同じ回の Vpass 残高は 2026-12-02 に追加・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み（単体テスト・--dry-run。本番の初回は 12/24 08:30）",
       "run_state": "未実行",
       "evidence": "取得本体（jarvis_vpoint_tsite_fetch.py）は 11/25 の手動1回で成功を確認済み（n12 の evidence）。包み役（ガード・再試行・認証待ち・#ops 1回・読み戻し）は単体テスト（架空の値）で確認。本番の定期実行は未実行。2026-12-02：成功の直後に Vpass 残高を1回取る処理を追加（jarvis_vpoint_tsite_scheduled.py の run_vpass_balance。成功の定義は定例と同じ assess_fetch）。単体テスト（架空の値・子はモック）で、Tサイト成功後に1回だけ・Tサイト失敗や認証待ちの日は取らない・Vpass が失敗しても Tサイトの結果と #ops は変わらない・停止スイッチ・dry-run はログインしないを確認。本番の初回は 12/24 08:30",
       "source_id": "614-N33",
       "added_in": "第3稿",
-      "plain_title": "毎月、ポイントの履歴を取る"
+      "plain_title": "毎月、ポイントの履歴を取る",
+      "implementation_memo": "実装済（launchd は導入済み・plist の変更なし。同じ回の Vpass 残高は 2026-12-02 に追加・本番未確認）"
     },
     {
       "id": "n34",
@@ -981,18 +1014,19 @@
       "partial": "基準日が古い（取得日から2日超）／基準日が取得日より後（読み違えの疑い）。Tサイトと基準日が違う（照合できない）だけなら成功のまま『照合せず』と書く",
       "failure": "ログイン不可・画面の形が変わって読めない・保存の読み戻し失敗は『失敗』。終了コード0でも保存記録が無い・取得日時が今回より前・取得日時が無いは『確認不能』（成功にしない）",
       "decision": "D10（残高の基準日の確認用。付与履歴の代わりにはならない）。付与サマリの成否・月印には影響させない",
-      "implementation": "実装済（定例へ組み込み・2026-12-02。本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み（単体テスト・--dry-run。Vpass へのログインは子プロセスをモックして確認）。実機のログインから保存までの通しは未実行",
       "run_state": "未実行",
       "evidence": "11/25 調査（読み取り専用・Vpass ログイン4回成功・OTP なし）。Vpass は付与履歴を出さない（ID連携後の履歴は Vサイトへ誘導）ので、照合できるのは残高だけ。2026-12-02：定例（jarvis_vpoint_routine.py）に組み込み。判定は assess_fetch（成功／部分成功／失敗／確認不能）。単体テスト（架空の値）で、終了コード0でもファイルが無い・古いファイル・基準日が古い・ログイン失敗・予期しない例外・今日試行済み・今月成功済み・窓外・dry-run・停止スイッチを確認。注意：Tサイト取得は24日・窓Cは25日以降のため、そのままでは基準日が違って『照合せず』になりやすい（U26）。2026-12-02（D12）：24日の Tサイト取得と同じ回に取るよう変更。定例は24日以降の成功記録を採用（単体テストで、24日の記録を採用して再ログインしない・23日以前の記録や基準日が古い記録は採用せず取り直すことを確認）。『Tサイトと基準日が違い照合せず』（U26）は、24日に取れた月は解消する",
       "source_id": "614-N34",
       "added_in": "第3稿",
-      "plain_title": "ポイントの残高を取り、照らす"
+      "plain_title": "ポイントの残高を取り、照らす",
+      "implementation_memo": "実装済（定例へ組み込み・2026-12-02。本番未確認）"
     },
     {
       "lane": "incident",
       "actor": "プログラム",
-      "implementation": "実装済（P2・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み（単体テスト）",
       "run_state": "未検証",
       "added_in": "第3稿 P2",
@@ -1013,12 +1047,13 @@
       "decision": "エラーコード欠落時の代替識別（未決・実装しない）",
       "evidence": "scripts/tests/test_614_p2.py：識別の粒度・同一 run の二重計上なし・検索の決定論と事実／原因／本人判断の分離・壊れたログでは自動対策を実行しない・dry-run は記録しない",
       "source_id": "614-N35",
-      "plain_title": "同じ障害かを見分ける"
+      "plain_title": "同じ障害かを見分ける",
+      "implementation_memo": "実装済（P2・本番未確認）"
     },
     {
       "lane": "incident",
       "actor": "プログラム",
-      "implementation": "実装済（P2・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み（単体テスト）",
       "run_state": "未検証",
       "added_in": "第3稿 P2",
@@ -1039,12 +1074,13 @@
       "decision": "抽選済みか不明な時の自動再抽選（保留）。Slack の控え保存・投稿のやり直しはこの停止に未接続（台帳で二重投稿を防止）",
       "evidence": "scripts/tests/test_614_p2.py：3回目で停止（保存・再 push の実接続）・自動復旧の成功だけでは戻らない・次回通常成功で戻る・スキップ／停止／dry-run／別系統では戻らない・停止は回数が戻っても残り承認でだけ再開・記録が揃わないと承認できない・未承認の対策は実行しない",
       "source_id": "614-N36",
-      "plain_title": "安全な範囲で自動で直す"
+      "plain_title": "安全な範囲で自動で直す",
+      "implementation_memo": "実装済（P2・本番未確認）"
     },
     {
       "lane": "incident",
       "actor": "プログラム",
-      "implementation": "実装済（P2・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み（単体テスト）",
       "run_state": "未検証",
       "added_in": "第3稿 P2",
@@ -1065,12 +1101,13 @@
       "decision": "主・代替保存先の全面障害時の安全停止・復旧（未決）",
       "evidence": "scripts/tests/test_614_p2.py：runs ↔ incidents ↔ decisions を ID で追える・失敗した対策も残る・壊れたログでも本線を落とさない",
       "source_id": "614-N37",
-      "plain_title": "障害の対応を記録する"
+      "plain_title": "障害の対応を記録する",
+      "implementation_memo": "実装済（P2・本番未確認）"
     },
     {
       "lane": "incident",
       "actor": "プログラム",
-      "implementation": "実装済（P2・本番未確認）",
+      "implementation": "試運転",
       "confirmed": "確認済み（単体テスト）",
       "run_state": "未検証",
       "added_in": "第3稿 P2",
@@ -1091,7 +1128,8 @@
       "decision": "なし",
       "evidence": "scripts/tests/test_614_p2.py：決定論・非公開権限・手編集の検出と再生成・記録のたびの自動生成",
       "source_id": "614-N38",
-      "plain_title": "参照用のまとめを作る"
+      "plain_title": "参照用のまとめを作る",
+      "implementation_memo": "実装済（P2・本番未確認）"
     }
   ],
   "edges": [
@@ -2094,6 +2132,15 @@
       "findings": "—",
       "proposal": "判断ログと採用ID取得、読取失敗時の対象限定停止（必須要件は既存ルール）",
       "when": "実装済み（P2・2026-11-28。本番未確認）。保存先は既存の 614_watch（TASK 4.12）"
+    }
+  ],
+  "review_log": [
+    {
+      "date": "2026-12-06",
+      "change": "段階を 設計中 → 製作中 に付け替え（段階を6つにし、製作中を新設）",
+      "decided_by": "松野さん（2026-12-06 段階を6つに）",
+      "why": "設計中のうち、工程に試運転・稼働・器だけが1つでもある社員は、作るプロンプトで実装を始めている＝製作中にあたるため",
+      "by": "Miss Lemon（Claude Code）"
     }
   ]
 }

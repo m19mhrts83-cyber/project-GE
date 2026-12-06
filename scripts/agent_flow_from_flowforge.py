@@ -204,7 +204,7 @@ def convert(payload: dict[str, Any], *, agent_id: str, share_id: str = "", fetch
         "runtime_ai_nodes": None,
         "legend": {
             "actor": ["人", "AI", "プログラム", "外部サービス", "未確認"],
-            "implementation": ["実装済", "一部", "手動", "未実装(提案)", "未確認"],
+            "implementation": ["未着手", "器だけ", "試運転", "稼働", "手動", "未確認"],  # 正の表 apps/jarvis-dashboard/config/agent_stages.json（2026-12-06）
             "edge_kind": ["normal", "branch", "retry", "next_run"],
         },
         "lanes": lanes,

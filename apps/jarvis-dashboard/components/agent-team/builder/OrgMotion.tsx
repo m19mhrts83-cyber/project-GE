@@ -122,6 +122,7 @@ export default function OrgMotion({
                 className={`om-leg om-s-${s.key} ${filter === s.key ? "is-on" : ""}`}
                 aria-pressed={filter === s.key}
                 onClick={() => setFilter((f) => (f === s.key ? null : s.key))}
+                title={s.plain || undefined}
               >
                 <i className="om-dot" aria-hidden="true" />
                 {s.word}

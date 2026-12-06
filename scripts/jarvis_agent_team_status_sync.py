@@ -63,44 +63,12 @@ DRIVE_HUB = agent_profile.expand_path(
 )
 JST = ZoneInfo("Asia/Tokyo")
 
-MARKER = {
-    # 全社員にそろえる（候補も・止めた／廃止した社員も ⛔停止 で。2026-12-06）
-    "候補": "00_⚪候補.md",
-    "設計中": "00_🔵設計中.md",
-    "運用確認": "00_🟡運用確認.md",
-    "運用": "00_🟢運用.md",
-    "停止": "00_⛔停止.md",
-}
-ICON = {
-    "候補": "⚪",
-    "設計中": "🔵",
-    "運用確認": "🟡",
-    "運用": "🟢",
-    "停止": "⛔",
-}
+# 段階の印・色記号・README の接頭辞は正の表（apps/jarvis-dashboard/config/agent_stages.json）から。
+# 6段階: 候補・設計中・製作中・運用確認・運用・停止（製作中は 2026-12-06 新設）。全社員にそろえる（止めた／廃止した社員も ⛔停止）
+from agent_stages import ICON, ICONS, MARKER, README_PREFIX, STAGE_KEYS, base_status  # noqa: E402
+
 # 社員の画面（jarvis-dashboard の /agent-team/<社員番号>）。URL の頭は profile の dashboard.base_url（直書きしない）
 DASHBOARD_BASE = str(agent_profile.get(_PROFILE_SHARED, "dashboard.base_url") or "").rstrip("/")
-README_PREFIX = {
-    "設計中": "【設計中】",
-    "運用確認": "【運用確認】",
-    "運用": "【運用】",
-    "停止": "【停止】",
-}
-
-
-def base_status(raw: str | None) -> str:
-    """registry の status を5段階へ寄せる。
-
-    「停止（318へ統合 2026-12-05）」「廃止（611へ統合）」のように理由付きで書いても
-    件数・マーカー・絞り込みは「停止」として扱う（理由は status_detail に残す）。
-    """
-    t = str(raw or "").strip() or "候補"
-    for st in ("運用確認", "設計中", "運用", "停止", "候補"):
-        if t == st or t.startswith(st + "（") or t.startswith(st + "("):
-            return st
-    if t.startswith("廃止"):
-        return "停止"
-    return t
 
 
 def status_detail(raw: str | None) -> str:
@@ -112,7 +80,7 @@ def load_registry() -> dict:
     return yaml.safe_load(REG.read_text(encoding="utf-8"))
 
 
-MARKER_KEYWORDS = ("運用", "設計中", "停止", "候補", "🟢", "🟡", "🔵", "⛔", "⚪")
+MARKER_KEYWORDS = tuple(k for k in STAGE_KEYS) + ICONS
 
 
 def is_marker_name(n: str) -> bool:
@@ -1568,13 +1536,7 @@ def write_dashboard_json(
         else None
     )
 
-    counts: dict[str, int] = {
-        "候補": 0,
-        "設計中": 0,
-        "運用確認": 0,
-        "運用": 0,
-        "停止": 0,
-    }
+    counts: dict[str, int] = {k: 0 for k in STAGE_KEYS}
     agent_list = []
     for aid, a in sorted(agents.items(), key=lambda x: str(x[0])):
         st = base_status(a.get("status"))

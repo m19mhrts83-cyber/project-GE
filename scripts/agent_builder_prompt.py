@@ -53,14 +53,12 @@ SOURCE_NOTE = (
 )
 
 ACTORS = ("人", "AI", "プログラム", "外部サービス")
-IMPL_KINDS = ("実装済", "一部", "手動", "未実装", "未確認")
-STEP_ACTION = {
-    "実装済": "動きを確かめるだけ。直さない",
-    "一部": "足りない所だけ作る",
-    "手動": "人向けの手順書を書く。自動にしない",
-    "未実装": "作る。確かめ方も用意する",
-    "未確認": "まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後",
-}
+# 工程ごとの実装の書き方（6つ: 未着手・器だけ・試運転・稼働・手動・未確認）と、段階の寄せ方は正の表から（2026-12-06）
+from agent_stages import IMPL_ACTION, IMPL_KINDS  # noqa: E402
+from agent_stages import base_status as _stage_base_status  # noqa: E402
+from agent_stages import impl_kind as _stage_impl_kind  # noqa: E402
+
+STEP_ACTION = dict(IMPL_ACTION)
 UNFILLED = "未記入"
 MAX_RETRY_DEFAULT = 2
 LONG_PROMPT_CHARS = 15000  # これを超えたら冒頭に「まず⓪〜②だけ」の注意を入れる
@@ -168,13 +166,7 @@ def load_registry() -> dict[str, Any]:
 
 
 def base_status(raw: Any) -> str:
-    t = str(raw or "").strip() or "候補"
-    for st in ("運用確認", "設計中", "運用", "停止", "候補"):
-        if t == st or t.startswith(st + "（") or t.startswith(st + "("):
-            return st
-    if t.startswith("廃止"):
-        return "停止"
-    return t
+    return _stage_base_status(raw)
 
 
 def build_mode(agent_id: str, registry: dict[str, Any], hub: Path = HUB) -> str:
@@ -200,16 +192,8 @@ def build_mode(agent_id: str, registry: dict[str, Any], hub: Path = HUB) -> str:
 
 
 def impl_kind(raw: Any) -> str:
-    t = str(raw or "").strip()
-    if t.startswith("実装済"):
-        return "実装済"
-    if t.startswith("一部"):
-        return "一部"
-    if t.startswith("手動"):
-        return "手動"
-    if t.startswith("未実装"):
-        return "未実装"
-    return "未確認"
+    """6つへ寄せる。移し替え前の古い語（実装済・一部・未実装(提案)）も読む（scripts/agent_stages.py）。"""
+    return _stage_impl_kind(raw)
 
 
 def _text(v: Any) -> str:
@@ -293,6 +277,8 @@ def normalize_flow(raw: Any, *, agent_id: str, flow_rel: str) -> dict[str, Any]:
             "runtime_ai": runtime_ai,
             "implementation": impl_kind(n.get("implementation")),
             "implementation_raw": _text(n.get("implementation")) or "未確認",
+            # 6つへ移し替える前の文字（2026-12-06 の移し替えで残したメモ。情報を落とさない）
+            "implementation_memo": _text(n.get("implementation_memo")),
             "confirmed": _text(n.get("confirmed")) or "未確認",
             "run_state": _text(n.get("run_state")) or "未実行",
             "artifacts": [
@@ -764,7 +750,8 @@ def build_prompt(
             w(f"- うまくいった: {n['success']}　／　一部だけ: {n['partial']}　／　だめだった時: {n['failure']}")
             w(f"- 人が確かめる事: {n['decision']}")
             w(f"- この工程で作る物: {arts}")
-            w(f"- 今の状態: {n['implementation_raw']}（根拠: {n['evidence']}）")
+            memo = f"・移し替え前の書き方: {n['implementation_memo']}" if n.get("implementation_memo") else ""
+            w(f"- 今の状態: {n['implementation_raw']}（根拠: {n['evidence']}{memo}）")
             w(f"- 今回やる事: {STEP_ACTION[n['implementation']]}")
             if n["actor"] == "未確認":
                 w("- 主体（人／AI／プログラム／外部サービス）が未確認。実行時に AI を呼ぶかを実物で確かめ、flow.json に書いてから進む。")
@@ -840,7 +827,7 @@ def build_prompt(
     w("- 外に出す（送信・投稿・申し込み・公開）")
     w("- 消すと戻せない（削除・上書き）")
     w("この3つは、今回はっきり了承した範囲だけ。迷ったら止まって聞く。")
-    w("社員の状態（候補→設計中→運用確認→運用）も、私の了承があるまで上げない。")
+    w("社員の状態（候補→設計中→製作中→運用確認→運用）も、私の了承があるまで上げない。")
     w("")
     w("### 6. 動いたかの確かめ")
     w("- 「できた」で終わらせず、受け入れ条件を1つずつ確かめる:")
@@ -995,7 +982,7 @@ def build_iketomo_house(flow: dict[str, Any], agent: dict[str, Any], *, mode: st
     w("")
     w("### 人が確かめる3つ")
     w("- お金が動く・外に出す・消すと戻せない、の3つは、今回はっきり了承した範囲だけ。迷ったら止まって聞く。")
-    w("- 社員の状態（候補→設計中→運用確認→運用）も、私の了承があるまで上げない。")
+    w("- 社員の状態（候補→設計中→製作中→運用確認→運用）も、私の了承があるまで上げない。")
     w("- 秘密（パスワード・鍵）をチャット・ファイル・ログに出さない。鍵は名前だけ書く（値は {{secrets.kind}}）。")
     w("")
     w("### 動いたかの確かめ")
@@ -1074,7 +1061,7 @@ REVIEW_LOOP_STEPS = [
     "「点検を頼む文」をコピーして、別の AI（チャッピーなど）に貼る。思った事があれば、先に欄に書いておく",
     "返ってきた指摘を欄に貼り、「直す依頼文」をコピーして大佐に貼る",
     "AI が flow.json の差分を作り、PR で反映する。マージされると、このページの図が変わり、見直しの履歴に1行残る",
-    "もう一度 1 で点検する。「はい」が出たら次の段（実装・運用確認）へ",
+    "もう一度 1 で点検する。「はい」が出たら次の段（製作中＝作る）へ",
 ]
 REVIEW_LOOP_LIMIT = "往復は2回までが目安。3回目でも「直してから」なら、大佐へ相談する。"
 

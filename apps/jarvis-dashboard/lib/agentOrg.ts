@@ -2,7 +2,9 @@
  * 動く組織図（2026-12-06）: 骨組み（data/agentOrg.json）に、社員の段階・室の停止・ボットの休止を重ねる。
  * 骨組みは scripts/agent_team_org_chart.py が社員フォルダ・registry・Orca のボット一覧・相談役から作る（手で書かない）。
  * 段階などの「今の状態」は agentTeam.json（registry の投影）から。画面（OrgMotion）とテストで同じ関数を使う。
+ * 段階の名前・印・色の鍵は正の表（config/agent_stages.json・lib/agentStages.ts。6つ・2026-12-06）から。
  */
+import { STAGES, baseStage } from "./agentStages.ts";
 
 export type OrgSkeleton = {
   generated_by: string;
@@ -22,19 +24,23 @@ export type OrgSkeleton = {
   changes: { date: string; line: string }[];
 };
 
-/** 段階の色の鍵。run＝動いている／trial＝試運転中／build＝作っている途中／idea＝まだ案／stop＝止めている／unk＝登録がまだ */
-export type OrgStage = "run" | "trial" | "build" | "idea" | "stop" | "unk";
+/** 段階の色の鍵。idea＝候補／build＝設計中／make＝製作中／trial＝運用確認／run＝運用／stop＝停止／unk＝登録がまだ */
+export type OrgStage = "run" | "trial" | "make" | "build" | "idea" | "stop" | "unk";
 
-export const ORG_STAGES: { key: OrgStage; status: string; word: string }[] = [
-  { key: "run", status: "運用", word: "動いている" },
-  { key: "trial", status: "運用確認", word: "試運転中" },
-  { key: "build", status: "設計中", word: "作っている途中" },
-  { key: "idea", status: "候補", word: "まだ案" },
-  { key: "stop", status: "停止", word: "止めている" },
-  { key: "unk", status: "", word: "登録がまだ" },
+/** 凡例の並び（動いている物を上に）。word は段階名（主）、plain は平易な言い方（小さく添える） */
+export const ORG_STAGES: { key: OrgStage; status: string; word: string; plain: string; icon: string }[] = [
+  ...(["運用", "運用確認", "製作中", "設計中", "候補", "停止"] as const).map((k) => {
+    const s = STAGES.find((x) => x.key === k)!;
+    return { key: s.tone as OrgStage, status: s.key, word: s.key, plain: s.plain, icon: s.icon };
+  }),
+  { key: "unk", status: "", word: "登録がまだ", plain: "", icon: "" },
 ];
 
-const STAGE_OF: Record<string, OrgStage> = { 運用: "run", 運用確認: "trial", 設計中: "build", 候補: "idea", 停止: "stop" };
+function stageOfStatus(status: string): OrgStage {
+  const k = baseStage(status);
+  if (!k || !status) return "unk";
+  return (STAGES.find((x) => x.key === k)?.tone as OrgStage) || "unk";
+}
 
 export type OrgMemberView = { id: string; name: string; stage: OrgStage; status: string; word: string; flowNodes: number };
 export type OrgRoomView = {
@@ -69,7 +75,7 @@ export function buildOrgView(
   const statusOf = new Map(agents.map((a) => [a.id, a.status]));
   const deptOf = new Map(departments.map((d) => [d.id, d]));
   const paused = new Set(bots.filter((b) => b.paused).map((b) => b.code));
-  const stageCounts: Record<OrgStage, number> = { run: 0, trial: 0, build: 0, idea: 0, stop: 0, unk: 0 };
+  const stageCounts: Record<OrgStage, number> = { run: 0, trial: 0, make: 0, build: 0, idea: 0, stop: 0, unk: 0 };
   const rooms = org.rooms.map((r) => {
     const d = deptOf.get(r.id);
     return {
@@ -80,7 +86,7 @@ export function buildOrgView(
       captain: r.captain ? { ...r.captain, paused: paused.has(r.captain.code) } : null,
       members: r.members.map((m) => {
         const status = statusOf.get(m.id) || "";
-        const stage = STAGE_OF[status] || "unk";
+        const stage = stageOfStatus(status);
         stageCounts[stage] += 1;
         return { id: m.id, name: m.name, stage, status, word: ORG_STAGES.find((s) => s.key === stage)!.word, flowNodes: flowNodes[m.id] || 0 };
       }),

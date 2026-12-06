@@ -229,7 +229,7 @@ export default async function WeeklyActivityPanel() {
       ) : null}
 
       <p className="meta">
-        この稼働をもとに、週次レビューで「設計中→運用確認」「運用確認→運用」を決めます → <a href="/review#stage">AI社員の段階</a>
+        この稼働をもとに、週次レビューで「設計中→製作中」「製作中→運用確認」「運用確認→運用」を決めます → <a href="/review#stage">AI社員の段階</a>
       </p>
 
       <h3 className="mx-h">

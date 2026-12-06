@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""AI社員の段階（設計中 → 運用確認 → 運用）を週次レビューで見直す（AI なし）。
+"""AI社員の段階（設計中 → 製作中 → 運用確認 → 運用）を週次レビューで見直す（AI なし）。
+段階の正の表は apps/jarvis-dashboard/config/agent_stages.json（2026-12-06 製作中を新設）。
 
 土曜 9:00（314 週次に相乗り）: 週次稼働（scripts/jarvis_agent_weekly_activity.py の metrics 履歴）と
 松野さんの判断ログ（owner_decisions）から「上げる／戻す提案」を作り、sync_meta(agent_stage_review) に置く。
@@ -43,7 +44,7 @@ ACTIVITY_LATEST = REPO / ".jarvis_state" / "agent_weekly_activity" / "latest.jso
 STATE_DIR = REPO / ".jarvis_state" / "agent_stage_review"
 REVIEW_URL = "https://jarvis-dashboard-amber.vercel.app/review#stage"
 SURFACE = "agent_stage"
-STAGES = ("設計中", "運用確認", "運用")
+STAGES = ("設計中", "製作中", "運用確認", "運用")
 LOG = "agent_stage_review"
 
 
@@ -210,17 +211,20 @@ def propose(agents: list[dict[str, str]], hist: dict[str, list[dict[str, Any]]],
             elif rt["n"]:
                 reasons.append(f"松野さんの判断はまだ {rt['n']} 件（少ないので稼働の判定で見る）")
         elif a["status"] == "設計中":
-            to = "運用確認"
-            runs = latest.get("runs") if latest else None
-            # 22_（2026-11-23）: 運用確認へ上げる＝図の確認済み＋松野さんの判断＋運用の開始。
+            # 正の表（2026-12-06）: 設計中 → 製作中 ＝ 流れ図が固まった（本人が見た）。
             # 図確認と判断の印は registry の flow_confirmed_at。印が無い間は提案しない（見守りに置く）。
+            to = "製作中"
             confirmed = str(a.get("flow_confirmed_at") or "").strip()
             if confirmed:
-                reasons.append(f"図の確認と松野さんの判断が済み（{confirmed}）")
+                reasons.append(f"図の確認と松野さんの判断が済み（{confirmed}）＝作るプロンプトで実装を始められる")
             else:
                 blockers.append("図の確認と松野さんの判断の印（registry の flow_confirmed_at）がまだない")
+        elif a["status"] == "製作中":
+            # 製作中 → 運用確認 ＝ 全工程が試運転できる・試運転を始めた（今週動いた）。
+            to = "運用確認"
+            runs = latest.get("runs") if latest else None
             if latest and (runs or 0) >= int(chk.get("min_runs") or 1) and sigs[0] in (chk.get("ok_signals") or ["🟢", "🟡"]):
-                reasons.append(f"今週 {runs} 回動いた（{sigs[0]} {latest['why']}）＝運用が始まった")
+                reasons.append(f"今週 {runs} 回動いた（{sigs[0]} {latest['why']}）＝試運転が始まった")
             elif not latest:
                 blockers.append("動いた跡を数える場所が未登録（config/agent_weekly_activity.yaml）" if hist
                                 else "週次稼働の記録がまだない")
@@ -284,7 +288,7 @@ def _line(p: dict[str, Any]) -> str:
 def slack_lines(rep: dict[str, Any], limit: int = 5) -> list[str]:
     ps = rep.get("proposals") or []
     c = rep.get("counts") or {}
-    head = f"段階: 設計中{c.get('設計中', 0)}・運用確認{c.get('運用確認', 0)}・運用{c.get('運用', 0)}"
+    head = f"段階: 設計中{c.get('設計中', 0)}・製作中{c.get('製作中', 0)}・運用確認{c.get('運用確認', 0)}・運用{c.get('運用', 0)}"
     if not ps:
         return [head + "／今週の提案なし"]
     out = [head + f"／提案 {len(ps)} 件（/review で上げる・見送るを決めてください）"]

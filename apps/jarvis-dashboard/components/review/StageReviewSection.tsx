@@ -28,13 +28,13 @@ export default async function StageReviewSection() {
   const { review, decided } = await loadStageReview();
   return (
     <section id="stage" className="stg">
-      <h2 style={{ marginTop: 24 }}>AI社員の段階（設計中 → 運用確認 → 運用）</h2>
+      <h2 style={{ marginTop: 24 }}>AI社員の段階（設計中 → 製作中 → 運用確認 → 運用）</h2>
       {!review ? (
         <p className="empty">まだ提案がありません。土曜 9:00 の週次稼働の集計のあとに入ります。</p>
       ) : (
         <>
           <p className="sub">
-            {review.week}・{md(review.generated_at)} 作成。いま 設計中 {review.counts["設計中"] ?? 0}・運用確認 {review.counts["運用確認"] ?? 0}・運用{" "}
+            {review.week}・{md(review.generated_at)} 作成。いま 設計中 {review.counts["設計中"] ?? 0}・製作中 {review.counts["製作中"] ?? 0}・運用確認 {review.counts["運用確認"] ?? 0}・運用{" "}
             {review.counts["運用"] ?? 0}。週次稼働の🟢が2週続き、松野さんの見送りが3割以下なら「運用」に上げる提案が出ます。決めた理由は判断ログに残り、来週の提案に効きます。
           </p>
           {review.errors.length ? <p className="empty">{review.errors.join(" ／ ")}</p> : null}
