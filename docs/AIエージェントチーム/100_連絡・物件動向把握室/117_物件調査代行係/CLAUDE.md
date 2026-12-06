@@ -33,7 +33,7 @@ ID: **117**。物件調査を毎日続けるための **調査・代行・担当
 | 方法 | 使う？ | 内容 |
 |---|---|---|
 | チャット・検索 | ○（予定） | 公開情報を読むだけ |
-| CLI | ○（試運転） | `scripts/jarvis_property_research_117.py`（既定 `--mode trial` は `~/.jarvis_state/117/` だけ。`--mode apply` は 114 と同じ Supabase 接続で KURASHIFT deals に upsert・台帳 `property_research_117_runs` に1行。apply の本番初回と定時は大佐が松野さんの確認後） |
+| CLI | ○（試運転） | `scripts/jarvis_property_research_117.py`（既定 `--mode trial` は `~/.jarvis_state/117/` だけ。`--mode apply` は 114 と同じ Supabase 接続で KURASHIFT deals に upsert・台帳 `property_research_117_runs` に1行。本番初回は 2026-12-06 に手動で実施済み。定時は松野さんの確認後） |
 | launchd／定時 | ×（今回は作らない） | |
 | ログインが要るブラウザ操作 | × | |
 | 送信 | × | |
@@ -90,5 +90,7 @@ python3 scripts/jarvis_property_research_117.py status
 | 2026-12-06 | 担当の割り振りを変更（松野さん）: 曜日ごとの基本の担当・代理は117だけ・担当別の成果を比べる。`config/week_plan.yaml` |
 | 2026-12-06 | 曜日を確定（松野さん）: ホーク=月金・番頭=水・117=火木土日。S1 の定時（月水金）に合わせ、水曜だけ番頭へ |
 | 2026-12-06 | 台帳を Supabase に・KURASHIFT へ直接書き込み（松野さん決定）: `--mode trial／dry-run／apply`、migration・画面 `/agent-handoffs` を追加（本番には未適用・未実行） |
+| 2026-12-06 | 本番初回（松野さん了承「①②まで・定時は後で」）: migration を本番 Supabase に適用、手動1回を dry-run→apply（run_id `117-20261206-230204-orca-e7e6`・1件 insert・B1・台帳1行）。定時は未登録 |
+| 2026-12-06 | 初回で見つかった2点を直した: insert に match_score（S1 と同じ計算）・日次報告の「試運転」表記を段に合わせる。KURASHIFT の一覧に直近14日の候補を足す |
 | 2026-12-06 | 第1段: 試運転用プログラム（工程00〜04・06〜09・11・12）、05 は手動、10 は器だけ。試運転1回（2件・正常） |
 | 2026-12-06 | 設計v3（チャッピー×松野さん）を flow.json に反映。13工程のまま、主体をプログラム11・AI2、分岐・戻り・次回・非同期（週次）を付けた。flow.md も書き直し（設計だけ・実装なし） |

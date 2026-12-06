@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-06T23:10:44+09:00",
+  "updated": "2026-12-06T23:18:21+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -1738,7 +1738,7 @@
           {
             "name": "CLI",
             "level": "○（試運転）",
-            "detail": "`scripts/jarvis_property_research_117.py`（既定 `--mode trial` は `~/.jarvis_state/117/` だけ。`--mode apply` は 114 と同じ Supabase 接続で KURASHIFT deals に upsert・台帳 `property_research_117_runs` に1行。apply の本番初回と定時は大佐が松野さんの確認後）"
+            "detail": "`scripts/jarvis_property_research_117.py`（既定 `--mode trial` は `~/.jarvis_state/117/` だけ。`--mode apply` は 114 と同じ Supabase 接続で KURASHIFT deals に upsert・台帳 `property_research_117_runs` に1行。本番初回は 2026-12-06 に手動で実施済み。定時は松野さんの確認後）"
           },
           {
             "name": "launchd／定時",
