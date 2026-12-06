@@ -75,29 +75,36 @@ def _single_visible(locator):
     return seen[0] if len(seen) == 1 else None
 
 
-def resolve_otp_form(page, acc: dict[str, Any] | None) -> tuple[Any, Any, str]:
+def resolve_form(page, *, input_selector: str, submit_selector: str = "", submit_text: str = "") -> tuple[Any, Any, str]:
     """設定にある欄とボタンだけを探す。戻り: (入力欄, 送信ボタン, 理由)。理由は ok / no_input / no_submit。
 
-    入力欄: otp_input_selector（無ければ autocomplete=one-time-code のみ）。見えている要素が 1 つだけの時に限る。
-    ボタン: otp_submit_selector か otp_submit_text（完全一致のボタン／リンク）。設定が無ければ押さない。
+    見えている要素がちょうど 1 つの時だけ採る。ボタンは CSS か、ボタン／リンクの文字の完全一致。設定が無ければ押さない。
     """
-    acc = acc or {}
-    in_sel = str(acc.get("otp_input_selector") or "").strip() or DEFAULT_OTP_INPUT
-    inp = _single_visible(page.locator(in_sel))
+    inp = _single_visible(page.locator(input_selector)) if input_selector else None
     if inp is None:
         return None, None, "no_input"
-    sub_sel = str(acc.get("otp_submit_selector") or "").strip()
-    sub_text = str(acc.get("otp_submit_text") or "").strip()
     btn = None
-    if sub_sel:
-        btn = _single_visible(page.locator(sub_sel))
-    elif sub_text:
-        btn = _single_visible(page.get_by_role("button", name=sub_text, exact=True))
+    if submit_selector:
+        btn = _single_visible(page.locator(submit_selector))
+    elif submit_text:
+        btn = _single_visible(page.get_by_role("button", name=submit_text, exact=True))
         if btn is None:
-            btn = _single_visible(page.get_by_role("link", name=sub_text, exact=True))
+            btn = _single_visible(page.get_by_role("link", name=submit_text, exact=True))
     if btn is None:
         return None, None, "no_submit"
     return inp, btn, "ok"
+
+
+def resolve_otp_form(page, acc: dict[str, Any] | None) -> tuple[Any, Any, str]:
+    """ログインのコード用。入力欄は otp_input_selector（無ければ autocomplete=one-time-code のみ）。
+    ボタンは otp_submit_selector か otp_submit_text。"""
+    acc = acc or {}
+    return resolve_form(
+        page,
+        input_selector=str(acc.get("otp_input_selector") or "").strip() or DEFAULT_OTP_INPUT,
+        submit_selector=str(acc.get("otp_submit_selector") or "").strip(),
+        submit_text=str(acc.get("otp_submit_text") or "").strip(),
+    )
 
 
 def gate_names(
@@ -223,7 +230,7 @@ def open_help_requests(results: list[dict], cfg: dict[str, Any], *, run_id: str,
 
     - コードを自動で取れなかった（アプリのコード・取得失敗）→ otp（入力ページで入れてもらう）
     - 入力欄の設定が無い・画面が分からない → unknown_screen（確認だけ。ここでは押さない）
-    - 画像文字は P3 で扱う（ここでは依頼を作らない）
+    - 画像文字で AI が外れた／使えない → captcha（入力ページで画像を見て入れてもらう）。パズル型・チェック型 → decision
     """
     try:
         from jarvis_relogin_requests import SupabaseStore, create_request
@@ -233,12 +240,20 @@ def open_help_requests(results: list[dict], cfg: dict[str, Any], *, run_id: str,
         return []
     made: list[dict] = []
     for r in results:
-        if r.get("reason") != "otp_required":
+        reason = r.get("reason")
+        if reason not in ("otp_required", "captcha"):
             continue
         acc = account_by_match(cfg, str(r.get("name") or ""))
         site = site_id_for(acc, str(r.get("name") or ""))
-        # 入力欄の設定が無い・見つからない（detail=form_*）は「分からない画面」。それ以外は入力ページで入れてもらう
-        kind = "unknown_screen" if str(r.get("detail") or "").startswith("form_") else "otp"
+        detail = str(r.get("detail") or "")
+        # 入力欄の設定が無い・見つからない（detail=form_*）は「分からない画面」、パズル型・チェック型は人が画面で（decision）。
+        # それ以外は入力ページで入れてもらう
+        if detail.startswith("form_"):
+            kind = "unknown_screen"
+        elif detail == "unsupported_type":
+            kind = "decision"
+        else:
+            kind = "captcha" if reason == "captcha" else "otp"
         try:
             row, _new = create_request(store, site=site, kind=kind, label=str((acc or {}).get("label") or r.get("name") or ""), run_id=run_id)
             made.append(row)

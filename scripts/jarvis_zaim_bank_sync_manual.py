@@ -48,6 +48,7 @@ sys.path.insert(0, str(ZAIM_DIR))
 sys.path.insert(0, str(REPO / "scripts"))
 import zaim_budget_apply as zaim  # noqa: E402
 from jarvis_zaim_online_accounts import is_automation_off  # noqa: E402
+import jarvis_captcha as captcha_mod  # noqa: E402
 import jarvis_login_otp as login_otp  # noqa: E402
 import jarvis_relogin_audit as audit  # noqa: E402
 from jarvis_relogin_gate import (  # noqa: E402
@@ -260,6 +261,7 @@ def update_one(
     cfg: dict[str, Any],
     run_id: str = "",
     human=None,
+    try_captcha_ai: bool = False,
 ) -> dict:
     name_el = page.locator('[class*="accountName"]', has_text=name).first
     if name_el.count() == 0:
@@ -290,8 +292,18 @@ def update_one(
     page.wait_for_timeout(3500)
     blocker = detect_auth_blocker(page)
     if blocker == "captcha":
+        # 画像文字（文字入力型）: 人の入力口があれば人が読む。無ければ（許可時だけ）AI が 1 回だけ読む。
+        # 外れた・設定が無い・パズル型/チェック型は人へ（依頼の行になる）。
+        acc = account_by_match(cfg, name)
+        cap = captcha_mod.solve_captcha_step(
+            page, acc, human=human,
+            ai_reader=captcha_mod.read_with_ai if try_captcha_ai else None,
+            detect_blocker=detect_auth_blocker, site=site_id_for(acc, name), run_id=run_id,
+        )
         dismiss(page)
-        return {"name": name, "ok": False, "reason": "captcha", "clicked": clicked}
+        if cap.get("captcha") == "passed":
+            return {"name": name, "ok": True, "clicked": clicked, "captcha": "passed", "by": cap.get("by")}
+        return {"name": name, "ok": False, "reason": "captcha", "clicked": clicked, **cap}
     if blocker == "otp_required":
         otp_info: dict[str, Any] = {}
         if try_otp:
@@ -361,6 +373,12 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         default=0,
         help="Playwright 共有ロック待ち秒（0=即スキップ）",
+    )
+    ap.add_argument(
+        "--try-captcha-ai",
+        action="store_true",
+        default=os.environ.get("JARVIS_CAPTCHA_AI", "").strip() == "1",
+        help="画像文字（文字入力型）を AI に 1 回だけ読ませる（JARVIS_CAPTCHA_AI_CMD が要る。外れたら人へ）",
     )
     ap.add_argument(
         "--request-id",
@@ -444,7 +462,10 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             for name in names:
                 print(f"# update {name}", file=sys.stderr)
-                res = update_one(page, name, try_otp=args.try_otp, cfg=cfg, run_id=run_id, human=human)
+                res = update_one(
+                    page, name, try_otp=args.try_otp, cfg=cfg, run_id=run_id, human=human,
+                    try_captcha_ai=args.try_captcha_ai,
+                )
                 results.append(res)
                 log_attempt(name, cfg, res, run_id=run_id, launchd=launchd)
                 if "online_accounts" not in page.url:
