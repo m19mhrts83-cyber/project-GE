@@ -4,24 +4,29 @@
 
 | 項目 | 値 |
 |---|---|
-| task_id | `20261205-117-setup` |
+| task_id | `20261206-117-stage1-trial`（Orca task_74103a817748） |
 | agent_id | 117 |
-| executor | claude_code |
+| executor | claude_code（大佐の工兵・Miss Lemon） |
 | status | done |
-| started_at | 2026-12-05 |
-| finished_at | 2026-12-05 |
+| started_at | 2026-12-06 |
+| finished_at | 2026-12-06 |
 
 ## 依頼
 
-松野さん（2026-12-05）「117を社員として作って。フォルダ構成とFlowForge初期登録をやってほしい」。
+大佐（2026-12-06・松野さんの方針「設計 v3 は固まったので渋らず実装へ進め、動かしながら磨く」）: 第1段＝試運転できる形まで。途中で担当の割り振り変更（松野さん 12/6）と review_log の形（PR #869）を反映。
 
 ## 完了条件
 
-- [x] フォルダ構成（114 と同じ形）
-- [x] `agents_registry.yaml` に登録（設計中・`flow_confirmed_at` なし）
-- [x] `flow.md` に11工程（案）と未決5点
-- [x] FlowForge に新規フローを1つ作成し読み返す
+- [x] 工程00〜04・06〜09・11・12 を試運転用プログラムで動く形に（書き込みは `~/.jarvis_state/117/` だけ）
+- [x] 工程05 は手で1回（公開情報だけ・最大2件）。工程10 は器だけ
+- [x] 重ねて起動しても二重に処理しない／失敗時に報告文が残る（テスト）
+- [x] flow.json の implementation・run_state・evidence を実物に合わせる。review_log に1行ずつ
+- [x] テスト `scripts/tests/test_property_research_117.py`
 
-## 今回やっていないこと
+## 今回やっていないこと（松野さんの了承が要る）
 
-定時の追加・調査の実行・deals への書込・Slack 投稿・問合せ送信。
+KURASHIFT deals への書込・Slack 投稿・定時の登録・114/511 の変更・問合せ・ログイン・資料請求。
+
+## 前回
+
+`20261205-117-setup`（フォルダ構成・FlowForge 初期登録・done）。
