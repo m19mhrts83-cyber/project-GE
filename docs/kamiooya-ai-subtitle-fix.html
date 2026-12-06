@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>字幕の誤字の直し方</title>
+<style>
+:root{--brand:#084690;--sky:#43adff;--ink:#131f39;--sub:#56627a;--line:#dbe1ea;--paper:#fff;--tint:#f3f6fa;--acc:#BC3359;--fix:#2f6b4f;--fixbg:#e3efe7;--keep:#6b6f78;--keepbg:#eceef1;--later:#a36a12;--laterbg:#fbefd9;--hl:#fde7a6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--tint);color:var(--ink);font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","BIZ UDPGothic",sans-serif;line-height:1.75;font-size:17px}
+.wrap{max-width:960px;margin:0 auto;padding:28px 24px 72px}
+.back{font-size:.9rem;margin:0 0 20px}.back a{color:var(--brand)}
+.hero{background:var(--brand);color:#fff;border-radius:18px;padding:40px 40px 36px;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-60px;top:-60px;width:240px;height:240px;border-radius:50%;background:rgba(67,173,255,.25)}
+.lbl{font:700 14px ui-monospace,Menlo,monospace;letter-spacing:.3em;color:var(--sky)}
+.hero h1{font-size:clamp(30px,6vw,52px);font-weight:900;line-height:1.25;margin:10px 0 12px;letter-spacing:-.01em}
+.hero p{margin:0;color:#d9e7fb;font-size:1.02rem}
+section{margin-top:44px}
+h2{font-size:clamp(24px,4.4vw,34px);font-weight:900;line-height:1.35;margin:6px 0 16px}
+h2 em,.hero h1 em{font-style:normal;background:linear-gradient(transparent 62%,rgba(67,173,255,.35) 62%)}
+.hero h1 em{background:linear-gradient(transparent 62%,rgba(67,173,255,.5) 62%)}
+.card{background:var(--paper);border:2px solid var(--line);border-radius:16px;padding:22px 26px}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.ex{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:1.35rem;font-weight:900}
+.ex s{color:var(--sub);font-weight:700}.ex .ar{color:var(--acc)}
+.ex small{display:block;width:100%;font-size:.88rem;font-weight:700;color:var(--sub)}
+.num{text-align:center}.num b{display:block;font:900 clamp(40px,8vw,64px)/1.1 "Helvetica Neue",Arial,sans-serif;color:var(--brand)}.num span{font-weight:700;color:var(--sub);font-size:.95rem}
+ol.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px}
+ol.steps li{display:grid;grid-template-columns:56px 1fr;gap:16px;background:var(--paper);border:2px solid var(--line);border-radius:16px;padding:18px 22px}
+ol.steps li i{display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;background:var(--brand);color:#fff;font:700 22px "Helvetica Neue",Arial,sans-serif;font-style:normal}
+ol.steps h3{margin:0 0 4px;font-size:1.2rem;font-weight:900}
+ol.steps p{margin:0;color:#3b475e}
+.tag{display:inline-block;font-size:.8rem;font-weight:700;padding:2px 10px;border-radius:999px;margin-left:8px;vertical-align:2px}
+.tag.done{background:var(--fixbg);color:var(--fix)}.tag.run{background:var(--laterbg);color:var(--later)}
+/* 画面の見本 */
+.shot{background:#f5f6f3;border:2px solid var(--line);border-radius:16px;padding:18px;font-family:"BIZ UDPGothic","Hiragino Sans",sans-serif}
+.shot .bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:.95rem;border-bottom:1px solid #d9dfd8;padding-bottom:10px;margin-bottom:12px}
+.shot .meter{flex:1;min-width:120px;height:10px;background:#d9dfd8;border-radius:5px;overflow:hidden}.shot .meter i{display:block;height:100%;width:89%;background:#2f6b4f}
+.wc{background:#fff;border:1px solid #d9dfd8;border-left:6px solid #2f6b4f;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.wc .top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.wc .w{font-size:1.3rem;font-weight:700}.wc .r{font-size:1.15rem;font-weight:700;border:1px solid #d9dfd8;border-radius:6px;padding:2px 10px;background:#f5f6f3}
+.wc .pill{font-size:.78rem;padding:2px 10px;border-radius:999px;background:var(--laterbg);color:var(--later)}
+.wc .why{margin:0;color:#5d6a60;font-size:.95rem}
+.wc .ch{display:flex;gap:8px;flex-wrap:wrap}
+.wc .ch span{border:1px solid #d9dfd8;border-radius:8px;padding:8px 16px;font-weight:700;background:#fff}
+.wc .ch .on{background:#2f6b4f;border-color:#2f6b4f;color:#fff}
+.wc ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.wc li{border-top:1px dashed #d9dfd8;padding-top:6px;font-size:.98rem}
+.wc mark{background:var(--hl);font-weight:700;padding:0 2px;border-radius:3px}
+.cap{font-size:.88rem;color:var(--sub);margin:10px 0 0}
+.ask{background:var(--paper);border:3px solid var(--acc);border-radius:16px;padding:22px 26px}
+.ask h3{margin:0 0 6px;color:var(--acc);font-size:1.15rem}
+.foot{font-size:.85rem;color:var(--sub);margin-top:36px;border-top:1px solid var(--line);padding-top:14px}
+@media (max-width:700px){.wrap{padding:18px 16px 56px}.hero{padding:28px 22px}.g2,.g3{grid-template-columns:1fr}.card{padding:18px}ol.steps li{grid-template-columns:44px 1fr;padding:14px 16px;gap:12px}ol.steps li i{width:40px;height:40px;font-size:18px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="back"><a href="kamiooya-ai.html">← 神大家AI推進相談 トップへ</a> · <a href="kamiooya-ai-05-motion.html">第5回 運営協議の資料へ</a></p>
+
+  <header class="hero">
+    <div class="lbl">講座動画 × 神大家AIナビ</div>
+    <h1>字幕の<em>誤字</em>を、<br>こうして直しました</h1>
+    <p>講座動画の自動字幕にある聞き間違いを、一括で直す語と、前後を見て1か所ずつ決める語に分けて直しています。</p>
+  </header>
+
+  <section>
+    <div class="lbl">PROBLEM</div>
+    <h2>何が<em>困っていた</em>か</h2>
+    <p>講座動画の字幕は自動で文字にしているため、同じ音の別の言葉に変わってしまう所があります。AIナビは字幕をもとに講座を探したり要約したりするので、誤字があると「公庫の講座」が見つからない、要約に別の言葉が混ざる、といったことが起きます。</p>
+    <div class="g2">
+      <div class="card"><div class="ex"><small>融資の話</small><s>高校</s><span class="ar">→</span>公庫</div></div>
+      <div class="card"><div class="ex"><small>銀行の話</small><s>視点</s><span class="ar">→</span>支店</div></div>
+    </div>
+    <p class="cap">ただし学校の話の「高校」、ものの見方の「視点」は正しいので、直してはいけません。ここが難しいところです。</p>
+  </section>
+
+  <section>
+    <div class="lbl">NUMBERS</div>
+    <h2>数字で見ると</h2>
+    <div class="g3">
+      <div class="card num"><b>137</b><span>明らかな誤りとして<br>まとめて直した語</span></div>
+      <div class="card num"><b>36</b><span>前後の話で正解が変わる<br>「迷う語」</span></div>
+      <div class="card num"><b>244</b><span>迷う語のうち、<br>1か所ずつ判断した箇所</span></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="lbl">HOW</div>
+    <h2>やったこと（<em>4つの手順</em>）</h2>
+    <ol class="steps">
+      <li><i>1</i><div><h3>誤りの候補を洗い出す</h3><p>全講座の字幕を、コミュニティでよく使われる言葉（公庫・融資・フルローンなど）と照らし合わせ、聞き間違いらしい語を拾い出しました。</p></div></li>
+      <li><i>2</i><div><h3>明らかな誤り137語は、まとめて直す<span class="tag done">反映済み</span></h3><p>「有志→融資」「フルロン→フルローン」のように、どの講座でも誤りと言える137語を補正表にまとめ、全講座の字幕に反映しました。学校の話の「高校」などは直らないように守りを入れています。</p></div></li>
+      <li><i>3</i><div><h3>迷う36語は、確認ページで1語ずつ判定<span class="tag done">反映済み</span></h3><p>実際の字幕の前後を見ながら「直す／直さない／あとで」を押すだけのページを作りました。押した結果はその場で保存され、字幕に反映します。36語のうち32語はこのページで判定し、件数の多い語（視点・不利・強大・高校）は、さらに1か所ずつ244か所を判断しました。</p></div></li>
+      <li><i>4</i><div><h3>新しい誤字は、毎週拾って同じように判定<span class="tag run">運用中</span></h3><p>新しく取り込んだ字幕から誤字の候補を週ごとに拾い、同じく押して判定するページで決めて、補正表に足していきます。</p></div></li>
+    </ol>
+  </section>
+
+  <section>
+    <div class="lbl">SCREEN</div>
+    <h2>確認ページの<em>画面の見本</em></h2>
+    <div class="shot" aria-label="確認ページの画面の見本">
+      <div class="bar"><strong>32 / 36 判定済み</strong><div class="meter"><i></i></div><span style="color:#5d6a60">保存しました</span></div>
+      <div class="wc">
+        <div class="top"><span class="w">視点</span><span style="color:#5d6a60">→</span><span class="r">支店</span><span class="pill">要確認</span></div>
+        <p class="why">ほとんどは正しい「視点」。金融機関の支店の箇所だけ直す</p>
+        <div class="ch"><span class="on">直す</span><span>直さない</span><span>あとで</span></div>
+        <ul>
+          <li>…ネットで申し込むより、<mark>視点</mark>に直接持ち込んだ方が…</li>
+          <li>…この<mark>視点</mark>で物件を見ると…</li>
+        </ul>
+      </div>
+    </div>
+    <p class="cap">実際の確認ページを再現した見本です（語と短い前後だけ。講座名や人の名前は載せていません）。この例では、1行目は「支店」に直し、2行目はそのまま残します。</p>
+  </section>
+
+  <section>
+    <div class="lbl">REQUEST</div>
+    <div class="ask">
+      <h3>運営の皆さまへ（できればで結構です）</h3>
+      <p style="margin:0">WeStudy 側で講座の字幕・文字起こしを直していただける場合は、こちらの補正表（よく出る聞き間違いの一覧）をお渡しできます。元の字幕が直っていると、AIナビ以外で動画を見る会員の皆さまにも読みやすくなります。</p>
+    </div>
+  </section>
+
+  <p class="foot">数字は 2026年12月6日時点。出どころ：字幕補正の作業記録（明らかな誤り137語の追加、迷う36語の確認ページでの判定32語、個別チェック244か所の登録）。補正表は今、合わせて929件の直し方を持っています（10月末の477語から増えました）。</p>
+</div>
+</body>
+</html>

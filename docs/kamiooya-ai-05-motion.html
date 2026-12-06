@@ -442,7 +442,7 @@ button:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
     <h2 class="t" data-a="up" style="--d:.2s;font-size:60px">講座動画が<em>探しやすく</em>なりました</h2>
     <div class="g3" style="gap:18px">
       <div class="box hi" data-a="up" style="--d:.5s"><span class="k">01</span><h3 style="font-size:32px">講座動画を探しやすく</h3><p style="font-size:23px">講座のタイトルからも探し、回答の最初に「講座名・WeStudyリンク・コース」の一覧（最大8本）を出します。12/1 に会員全員へ公開。</p><p style="font-size:19px;color:var(--mute);margin-top:8px">例：「公庫について解説している講座の動画を探して」→「公庫の基本を知る」などが並ぶ</p></div>
-      <div class="box" data-a="up" style="--d:.62s"><span class="k">02</span><h3 style="font-size:32px">字幕の誤字</h3><p style="font-size:23px">聞き間違いの <b>137語</b> を直して全講座に反映。迷う <b>36語</b> は確認ページで「直す／直さない／あとで」を判定中。</p><p style="font-size:19px;color:var(--mute);margin-top:8px">例：融資の話の「高校」は「公庫」に／学校の話の「高校」はそのまま。銀行の話の「視点」は「支店」に</p></div>
+      <div class="box" data-a="up" style="--d:.62s"><span class="k">02</span><h3 style="font-size:32px">字幕の誤字</h3><p style="font-size:23px">聞き間違いの <b>137語</b> を直して全講座に反映。迷う <b>36語</b> は確認ページで「直す／直さない／あとで」を判定中。</p><p style="font-size:19px;color:var(--mute);margin-top:8px">例：融資の話の「高校」は「公庫」に／学校の話の「高校」はそのまま。銀行の話の「視点」は「支店」に</p><p style="font-size:19px;margin-top:6px"><a href="kamiooya-ai-subtitle-fix.html" style="color:var(--brand);font-weight:700">詳しくはこちら →</a></p></div>
       <div class="box" data-a="up" style="--d:.74s"><span class="k">03</span><h3 style="font-size:32px">停止への備え</h3><p>15分ごとの見回りと、「一時停止中」をお知らせする入口ページを用意しました。</p></div>
     </div>
     <div class="g2" style="gap:18px">
@@ -1047,7 +1047,7 @@ addEventListener('keydown',function(e){
   else if(k==='Home'){go(0);}else if(k==='End'){go(N-1);}
   else if(k==='f'||k==='F'){var d=document.documentElement;if(!document.fullscreenElement){if(d.requestFullscreen)d.requestFullscreen().catch(function(){});}else if(document.exitFullscreen)document.exitFullscreen().catch(function(){});}
 });
-deck.addEventListener('click',function(e){if(e.target.closest('button'))return;var r=deck.getBoundingClientRect();if(e.clientX<r.left+r.width*.25)prev();else next();});
+deck.addEventListener('click',function(e){if(e.target.closest('button,a'))return;var r=deck.getBoundingClientRect();if(e.clientX<r.left+r.width*.25)prev();else next();});
 var tx=null;
 addEventListener('touchstart',function(e){tx=e.touches[0].clientX;},{passive:true});
 addEventListener('touchend',function(e){if(tx===null)return;var dx=e.changedTouches[0].clientX-tx;tx=null;if(Math.abs(dx)>50){if(dx<0)next();else prev();}},{passive:true});
