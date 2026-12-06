@@ -911,6 +911,130 @@ def build_prompt(
     return fill_vars(text, profile)
 
 
+# ---------------------------------------------------------------- いけともさんの原文の型へ差し込む値（2026-12-06）
+#
+# 原文（受講者に配られたプロンプトの型）はこの公開リポに置かない。Supabase の agent_prompt_templates にだけ置き、
+# ダッシュボードがログイン後にサーバー側で読んで、ここで作る「社員の値」と「この家の追加」を差し込む
+# （apps/jarvis-dashboard/lib/iketomoPrompt.ts）。ここで作る物は全部この家の自作・社員のデータだけ。
+IKETOMO_SOURCE_LINE = "いけともさんのプロンプトを元にしています（受講者向け）"
+IKETOMO_HOUSE_HEADING = "## この家の追加（いけともさんの原文には無い部分。この家の決まり）"
+_EMPTY_VALUES = {"", UNFILLED, "なし", "—", "-"}
+
+
+def _filled(v: str) -> bool:
+    return str(v or "").strip() not in _EMPTY_VALUES
+
+
+def _iketomo_node_lines(n: dict[str, Any]) -> list[str]:
+    """工程1つ分の「・」行（FlowForge の説明欄に当たる所）。値は flow.json のまま。"""
+    lines = [f"・実行者・道具：{n['executor']}"]
+    if _filled(n["process"]):
+        lines.append(f"・{n['process']}")
+    for key, label in (("input", "入力"), ("output", "出力・保存先"), ("screen", "画面の反映先"), ("report", "報告")):
+        if _filled(n[key]):
+            lines.append(f"・{label}：{n[key]}")
+    ok = [f"{label}：{n[key]}" for key, label in (("success", "うまくいった"), ("partial", "一部だけ"), ("failure", "だめだった時")) if _filled(n[key])]
+    if ok:
+        lines.append("・" + "／".join(ok))
+    if _filled(n["decision"]):
+        lines.append(f"・人が確かめる事：{n['decision']}")
+    lines.append(f"・【{n['implementation_raw'] or n['implementation']}】{STEP_ACTION[n['implementation']]}")
+    return lines
+
+
+def build_iketomo_house(flow: dict[str, Any], agent: dict[str, Any], *, mode: str, profile: dict[str, str] | None) -> str:
+    """原文の後ろに足す「この家の追加」。flow.json を直す時の決まり・欄A/B・review_log・ガードなど、原文に無い所だけ。"""
+    aid = flow["agent_id"]
+    name = str(agent.get("name") or "")
+    agent_path = str(agent.get("path") or f"{aid}_{name}")
+    fpath = flow["flow_json_path"]
+    who = owner_label(profile)
+    state_ja = "本人確認済み" if flow["state"] == "confirmed" else "下書き（本人の確認前）"
+    out: list[str] = []
+    w = out.append
+    w(IKETOMO_HOUSE_HEADING)
+    w("")
+    w(f"上の原文の進め方に従ったうえで、この家では次も守ってください。食い違う時はこちらを優先します。")
+    w("")
+    w("### 正本と既にある物")
+    w(f"- 工程の正本: {fpath}（版 {flow['version']}・基準日 {flow['reference_date']}・状態 {state_ja}）")
+    w(f"- 社員フォルダ: {{{{paths.agent_hub}}}}/{agent_path}")
+    w(f"- 最初に、リポ直下の AGENTS.md、{{{{paths.agent_hub}}}}/CLAUDE.md、共通ルールの入口、{fpath} を読む。")
+    w("- 既にあるスクリプト・つながっている連携・定額の枠を先に使う。従量課金の AI API や新しい定期実行の仕組みを、断りなく必須にしない。")
+    w("- 決まっている事:")
+    w(_bullets(flow["decided"], "（flow.json に記載なし）"))
+    w("- まだ確かめていない事（決まった事として扱わない）:")
+    w(_bullets(flow["unconfirmed"], "（flow.json に記載なし。無いとは限らない）"))
+    w("")
+    w("### 既にいる社員を作り直さない（ガード）")
+    w(_guard_section(mode, aid, agent_path))
+    if mode != "diff":
+        w(f"- 新しいフォルダは手で作らず `python scripts/agent_scaffold.py --agent {aid} --name <社員名> --room <室のフォルダ> --flow <flow.json>` で作る（既定は見るだけ。了承後に `--write`）。")
+    w("")
+    w("### flow.json を直す時の決まり")
+    w(f"- 直す時は同じ工程の番号と ID のまま、{fpath} の差分として見せる。推測で埋めない。未確認は未確認のまま残す。")
+    w("- つながり方:")
+    w(f"  - ふつうの流れ: {_edge_list(flow, 'normal')}")
+    w(f"  - 分かれ道: {_edge_list(flow, 'branch')}")
+    w(f"  - 今回のやり直し: {_edge_list(flow, 'retry')}")
+    w(f"  - 次回からの基準へ: {_edge_list(flow, 'next_run')}")
+    w("  - 条件の無い繰り返しや、自動の承認は足さない。")
+    w(f"- 直したら flow.json の review_log に1行足す: 日付・何を直したか・どの点検（日付・点検した AI）と{who}の気づきから直したか。")
+    w("- 直した後は `python scripts/agent_builder_prompt.py --export` で画面の写しも更新し、PR にまとめる（マージすると社員ページの図が変わる）。")
+    w(f"- 社員ページの欄A（点検の結果）・欄B（{who}の思った事）から作る「直す依頼文」が届いたら、指摘ごとに 直す／直さない（理由）／本人に聞く を表で見せてから直す。")
+    w("- 社員ページの人向けの言い換え（`plain`・各工程の `plain_title` など）も flow.json に書く。ファイル名・スクリプト名・ID は入れない。")
+    w(f"  決まり: {{{{paths.agent_hub}}}}/社員ビルダー/社員ページの見せ方の決まり.md")
+    w("")
+    w("### 判断の記録")
+    w("- 事項・AI の案・私の選択・私が述べた理由・対象・今回だけ／次回から・期限／取消／改定・実行の番号。理由を AI が補って書かない。決めていない事を採用扱いにしない。")
+    for line in decision_lines(aid, own=profile is not None):
+        w(line)
+    w("")
+    w("### 人が確かめる3つ")
+    w("- お金が動く・外に出す・消すと戻せない、の3つは、今回はっきり了承した範囲だけ。迷ったら止まって聞く。")
+    w("- 社員の状態（候補→設計中→運用確認→運用）も、私の了承があるまで上げない。")
+    w("- 秘密（パスワード・鍵）をチャット・ファイル・ログに出さない。鍵は名前だけ書く（値は {{secrets.kind}}）。")
+    w("")
+    w("### 動いたかの確かめ")
+    for a in flow["acceptance"]:
+        w(f"- [ ] {a}")
+    w("- [ ] 重ねて起動しても二重に処理しない")
+    w("- [ ] 失敗した時に黙って止まらない（報告先に1行出る）")
+    w(f"- [ ] {fpath} の「今の状態」が実物に合っている。根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行。保存できた事と画面に出た事は別々に確かめる")
+    w("")
+    w("### 報告先（この家）")
+    w("- 報告: {{chat.kind}} の {{chat.channels.report}}／相談: {{chat.channels.consult}}／不具合: {{chat.channels.ops}}（スマホの1画面・結論を先に）")
+    w("- Orca の工兵として動く時は、作業用の写し（worktree）で進め、変更は PR にまとめる。")
+    w("- 終わる時は、変えた物／確かめた結果／まだの物・確かめていない物／次の一手、を短く。設計しただけ・作った・本番で動いている、を混ぜない。")
+    return fill_vars("\n".join(out) + "\n", profile)
+
+
+def build_iketomo_parts(flow: dict[str, Any], agent: dict[str, Any], *, mode: str, profile: dict[str, str]) -> dict[str, Any]:
+    """原文の型の差し込み口に入れる値（自分用だけ）。原文の言い回しはここに持たない。"""
+    nodes = flow["nodes"]
+    first, last = nodes[0], nodes[-1]
+    kind = str(first.get("trigger") or "").strip() or UNFILLED
+    return {
+        "vars": {
+            "flow_title": f"{flow['agent_id']} {agent.get('name', '')} — {flow['title']}",
+            "purpose": flow["purpose"],
+            "trigger_title": first["title"],
+            "trigger_kind": kind,
+            "trigger_place": first["executor"],
+            "trigger_detail": f"工程 {first['number']}（ID {first['source_id']}）から始まる。重なって起動した時・起動できなかった時の扱いは、作る前に確かめる。",
+            "report_title": last["title"],
+            "report_to": last["report"] if _filled(last["report"]) else fill_vars("{{chat.kind}} の {{chat.channels.report}}", profile),
+            "report_detail": f"工程 {last['number']}（ID {last['source_id']}）で終わる。うまくいかなかった事も必ず知らせる。",
+        },
+        "nodes": [
+            {"number": n["number"], "actor": n["actor"], "title": n["title"], "lines": _iketomo_node_lines(n)}
+            for n in nodes
+        ],
+        "house": build_iketomo_house(flow, agent, mode=mode, profile=profile),
+        "source_line": IKETOMO_SOURCE_LINE,
+    }
+
+
 def build_node_fix_prompt(flow: dict[str, Any], agent: dict[str, Any], node: dict[str, Any]) -> str:
     """「この工程を直す」短い依頼文。"""
     return (
@@ -1047,6 +1171,22 @@ def build_prompt_summaries(flow: dict[str, Any], agent: dict[str, Any], mode: st
                 {"label": "決まり", "items": ["まだ確かめていない所は一覧で出す", "お金・外に出す・消す は人の了承まで実行しない"]},
             ],
         },
+        # いけともさんの原文の型が読めた時に出す概要（読めない時は上の own）。文は自作の要約で、原文は写さない
+        "own_iketomo": {
+            "title": "このプロンプトで頼んでいること",
+            "rows": [
+                {"label": "元にした物", "items": ["いけともさんの伴走依頼プロンプト（FlowForge・受講者向け）に、この社員の工程を差し込んだ物"]},
+                {"label": "頼む事", "items": ["簡単な所から段階的に、一緒に進める", "おすすめは1つに絞り、理由をやさしく", "私へのお願いは番号付きの TODO で"]},
+                {"label": "最初に出す物", "items": ["⓪ 環境と連携の確認（5〜7行）", "① 段階的ロードマップ", "② まずはこれを進めましょう"]},
+                {
+                    "label": "この家の追加",
+                    "items": (
+                        ["既にいる社員なので作り直さない（差分だけ）"] if mode == "diff" else ["フォルダはひな形のスクリプトで、見せてから作る"]
+                    )
+                    + ["flow.json の番号と ID は変えない・直したら review_log に1行", "お金・外に出す・消す は人の了承まで実行しない"],
+                },
+            ],
+        },
         "loop": {"steps": REVIEW_LOOP_STEPS, "limit": REVIEW_LOOP_LIMIT},
         "slots": {"review_result": SLOT_REVIEW_RESULT, "owner_notes": SLOT_OWNER_NOTES},
         "owner_label": who,
@@ -1108,6 +1248,8 @@ def build_payload(
             "review_owner_block": build_review_owner_block(profile_vals),
             "fix_request": build_fix_request(flow, agent, profile_vals),
             "summaries": build_prompt_summaries(flow, agent, mode, profile_vals),
+            # いけともさんの原文の型へ差し込む値（型そのものは Supabase。配布用 share は自作の文のまま）
+            "iketomo": build_iketomo_parts(flow, agent, mode=mode, profile=profile_vals),
             # レーン単位（自分用だけ。レーンが2つ以上の時）
             "lanes": (
                 {l["id"]: build_prompt(flow, agent, mode=mode, profile=profile_vals, lane_id=l["id"]) for l in flow["lanes"]}

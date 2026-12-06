@@ -100,9 +100,18 @@ export type PromptSummaries = {
   review: PromptSummary;
   fix: PromptSummary;
   own: PromptSummary;
+  /** いけともさんの原文の型が読めた時の概要（読めない時は own） */
+  own_iketomo?: PromptSummary;
   loop: { steps: string[]; limit: string };
   slots: { review_result: string; owner_notes: string };
   owner_label: string;
+};
+
+export type IketomoParts = {
+  vars: Record<string, string>;
+  nodes: { number: number; actor: string; title: string; lines: string[] }[];
+  house: string;
+  source_line: string;
 };
 
 export type AgentFlowPayload = {
@@ -124,6 +133,8 @@ export type AgentFlowPayload = {
     /** 「flow.json を直す依頼文」のひな形（貼る所は summaries.slots の印のまま） */
     fix_request?: string;
     summaries?: PromptSummaries;
+    /** いけともさんの原文の型へ差し込む値（型は Supabase。サーバー側で組み立てる） */
+    iketomo?: IketomoParts;
   } | null;
   node_fix_prompts: Record<string, string>;
   links: Record<string, string>;

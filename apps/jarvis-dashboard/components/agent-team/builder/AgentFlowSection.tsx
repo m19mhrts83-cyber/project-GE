@@ -127,6 +127,26 @@ export function AgentFlowHuman({
   const [promptKind, setPromptKind] = useState<"own" | "share">("own");
   const [showPrompt, setShowPrompt] = useState(false);
   const [promptLane, setPromptLane] = useState("");
+  // いけともさんの原文の型で組んだ自分用（サーバーで組み立て。読めない時は null のまま＝自作の文）
+  const [iketomo, setIketomo] = useState<{ text: string; source_line: string } | null>(null);
+  const [iketomoState, setIketomoState] = useState<"loading" | "ok" | "fallback">(prompts?.iketomo ? "loading" : "fallback");
+  useEffect(() => {
+    if (!prompts?.iketomo) return;
+    let alive = true;
+    fetch(`/api/agent-team/prompt?id=${encodeURIComponent(flow.agent_id)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!alive) return;
+        if (j?.ok && typeof j.text === "string") {
+          setIketomo({ text: j.text, source_line: j.source_line || "" });
+          setIketomoState("ok");
+        } else setIketomoState("fallback");
+      })
+      .catch(() => alive && setIketomoState("fallback"));
+    return () => {
+      alive = false;
+    };
+  }, [flow.agent_id, prompts?.iketomo]);
 
   const byLane = useMemo(() => {
     const m = new Map<string, FlowNode[]>();
@@ -137,7 +157,9 @@ export function AgentFlowHuman({
   const unconfirmedCount = flow.unconfirmed.length + c.actor_unconfirmed;
   const laneKeys = prompts?.lanes ? Object.keys(prompts.lanes) : [];
   const lanePrompt = promptLane && prompts?.lanes ? prompts.lanes[promptLane] : "";
-  const promptText = prompts ? lanePrompt || prompts[promptKind] : "";
+  const ownText = iketomo?.text || prompts?.own || "";
+  const promptText = prompts ? lanePrompt || (promptKind === "own" ? ownText : prompts.share) : "";
+  const ownSummary = iketomo && prompts?.summaries?.own_iketomo ? prompts.summaries.own_iketomo : prompts?.summaries?.own;
 
   return (
     <section className="card ab-flow ap-flow" aria-labelledby="ab-flow-h">
@@ -181,10 +203,15 @@ export function AgentFlowHuman({
                   ? "図の通りで良ければ、作るためのプロンプトを Claude Code に貼ります。"
                   : "既にいる社員なので、作り直さず足りない所だけ整えるプロンプトです。"}
               </p>
-              {prompts?.summaries ? <PromptSummaryBox summary={prompts.summaries.own} /> : null}
+              {iketomo ? (
+                <p className="ap-source-line">{iketomo.source_line}</p>
+              ) : iketomoState === "loading" ? (
+                <p className="meta">いけともさんのプロンプトの型を読んでいます…</p>
+              ) : null}
+              {ownSummary ? <PromptSummaryBox summary={ownSummary} /> : null}
               {prompts ? (
                 <div className="ap-act-row">
-                  <CopyButton text={prompts.own} label="プロンプトをコピー" className="ab-btn-primary" />
+                  <CopyButton text={ownText} label="プロンプトをコピー" className="ab-btn-primary" />
                   <button type="button" className="ab-btn" aria-expanded={showPrompt} aria-controls="ab-prompt" onClick={() => setShowPrompt((v) => !v)}>
                     {showPrompt ? "全文を閉じる" : "全文を見る"}
                   </button>
@@ -240,6 +267,15 @@ export function AgentFlowHuman({
                 {promptText.length.toLocaleString()} 字・{promptLane ? byLane.get(promptLane)?.length || 0 : c.nodes} 工程／AI は呼ばずに差し込みで作成
               </span>
             </div>
+            <p className="meta">
+              {promptLane
+                ? "まとまり別は、この家の自作の文です。"
+                : promptKind === "share"
+                  ? "配布用は、この家の自作の文です（いけともさんの原文は配りません）。"
+                  : iketomo
+                    ? `${iketomo.source_line}。原文の後ろに「この家の追加」を足しています。`
+                    : "いけともさんのプロンプトの型が読めなかったので、この家の自作の文を出しています。"}
+            </p>
             <p className="meta">
               {mode === "diff"
                 ? `${flow.agent_id} ${agentName} は既にいるので、作り直さず差分だけ整えるプロンプトです（既存ファイルは上書きしない）。`

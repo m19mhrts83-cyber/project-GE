@@ -6,6 +6,12 @@
 - 決定（2026-12-06 松野さん）: 工程は会話で `flow.json` を直す（画面は見るだけ）／第1弾は 613（見る→プロンプト）と 311（FlowForge から移す試し）／FlowForge は読むだけの保管、磨き上げはチャッピーで `flow.json` を点検／配布は別リポ（今回は作らない）、profile の土台だけ。
 - 設計書（Mac のみ）: `~/.jarvis_reports/agent_builder_design_20261206.md`（本体）・`agent_builder_flow_20261206.md`・`agent_builder_prompts_20261206.md`
 - 出どころ: プロンプトの構成（並びと進め方）は池田朋弘さん（Workstyle Evolution）のハンズオン「自分専用AIエージェントチーム構築術」の配布プロンプトの型を参考。本文は自作で、原文は写していない。
+- いけともさんの原文の型（2026-12-06 松野さん依頼・受講者として了承あり）: 「この社員を作る」の **自分用** は、FlowForge（ハンズオン Day2 の AIオートメーション）の伴走依頼プロンプトの原文に、この社員の値（番号・名前・工程・報告先）を差し込み、後ろに「この家の追加」（flow.json を直す時の決まり・欄A/B・review_log・ガード・判断の記録）を足した文を出す。原文の言い回しは変えない。画面に「出どころ: いけともさんのプロンプトを元にしています（受講者向け）」を1行。
+  - 原文は **公開リポに置かない**。置き場は Supabase `agent_prompt_templates`（service_role だけが読める。キー `flowforge_companion`）。元のファイルは非公開の `config/iketomo_prompt_templates.private.json`（project-GE-private に写す）。置き直しは `python scripts/agent_prompt_template_seed.py`（`--check` で形だけ）。
+  - 画面はログイン後に `/api/agent-team/prompt?id=<番号>` がサーバー側で型を読み、`lib/iketomoPrompt.ts` で組み立てる。読めない・型が崩れている時は、今までの自作の文に戻る（落ちない）。
+  - **配布用（share）とまとまり別は自作の文のまま**（原文を配らない）。点検を頼む文・直す依頼文・工程1つを直す文は、対応する原文が見つからなかったので自作のまま。
+  - Supabase を選んだ理由: Vercel のダッシュボードは実行時に非公開リポを読めない（GitHub の鍵が要る）。既に service_role の読み書き（flowforge_edit_queue 等）がある。
+  - 写真: `screens_20261206/311_iketomo_*`（act＝概要、prompt＝全文、share＝配布用。pc と sp＝390px）。
 
 ## 置き場
 
@@ -23,7 +29,8 @@
 | 変数の見本 | `config/profile.example.yaml`（自分用は `config/profile.yaml`、Git に入れない） | 人 |
 | 社員ページの型 | [`社員ページの見せ方の決まり.md`](./社員ページの見せ方の決まり.md)（画面は `/agent-team/<番号>`） | 人（UI/UX の決まり） |
 | 導入の聞き取り | [`導入の聞き取りプロンプト.md`](./導入の聞き取りプロンプト.md)（画面は `/agent-team/setup`） | 自作（型は参考） |
-| テスト | `scripts/tests/test_agent_builder.py`・`test_agent_builder_phase2.py`（直書きの検査を含む） | — |
+| いけともさんの原文の型 | Supabase `agent_prompt_templates`（原文は公開リポに置かない）・置き直し `scripts/agent_prompt_template_seed.py`・組み立て `apps/jarvis-dashboard/lib/iketomoPrompt.ts` | 原文＝いけともさん（受講者向け）・差し込み＝プログラム |
+| テスト | `scripts/tests/test_agent_builder.py`・`test_agent_builder_phase2.py`（直書きの検査を含む）・`test_agent_builder_iketomo.py`（写しに原文が無いことの照合を含む） | — |
 
 ## 使い方
 
