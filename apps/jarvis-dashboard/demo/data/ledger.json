@@ -1,0 +1,286 @@
+{
+ "generated_by": "scripts/agent_builder_demo.py（scripts/agent_team_room_ledger.py の build）",
+ "source_note": "各社員の flow.json の review_log と、registry の段階の変化（agentTeamChanges.json）から作成。手で書かない。PR は review_log の pr か、行が入ったコミットの題から",
+ "row_rule": "review_log の1行 = date（日付）・change（何を）・decided_by（誰の決定で）・why（なぜ）。by（書いた人）・pr・source_url は任意",
+ "repo_url": "",
+ "rooms": [
+  {
+   "id": "100",
+   "name": "問い合わせ受付室",
+   "has_folder": true,
+   "stopped": false,
+   "watcher": "隊長 受付隊長",
+   "rows": [
+    {
+     "member": "121",
+     "member_name": "問い合わせ仕分け係",
+     "kind": "review",
+     "date": "2026-12-06",
+     "change": "まとめの報告を夕方5時にも出すようにした",
+     "decided_by": "オーナー",
+     "why": "夕方に届いた急ぎに翌朝まで気づかなかった",
+     "by": "見本",
+     "pr": "",
+     "missing": []
+    },
+    {
+     "member": "123",
+     "member_name": "見学予約受付係",
+     "kind": "review",
+     "date": "2026-11-30",
+     "change": "工程の下書きを起こした（5工程）",
+     "decided_by": "オーナー",
+     "why": "見学の日程調整の往復を減らしたい",
+     "by": "見本",
+     "pr": "",
+     "missing": []
+    },
+    {
+     "member": "122",
+     "member_name": "返信下書き係",
+     "kind": "stage",
+     "stage": "up",
+     "date": "2026-11-29",
+     "week_start": "2026-11-23",
+     "change": "段階: 格上げ（設計中→運用確認）",
+     "decided_by": "",
+     "why": "",
+     "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+     "pr": "",
+     "missing": []
+    },
+    {
+     "member": "122",
+     "member_name": "返信下書き係",
+     "kind": "review",
+     "date": "2026-11-24",
+     "change": "直しの理由を「決まりの候補」に残す工程を足した",
+     "decided_by": "オーナー",
+     "why": "同じ直しを何度も頼んでいた",
+     "by": "見本",
+     "pr": "",
+     "missing": []
+    },
+    {
+     "member": "121",
+     "member_name": "問い合わせ仕分け係",
+     "kind": "stage",
+     "stage": "up",
+     "date": "2026-11-15",
+     "week_start": "2026-11-09",
+     "change": "段階: 格上げ（運用確認→運用）",
+     "decided_by": "",
+     "why": "取り違えが無くなった",
+     "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+     "pr": "",
+     "missing": []
+    },
+    {
+     "member": "121",
+     "member_name": "問い合わせ仕分け係",
+     "kind": "review",
+     "date": "2026-11-02",
+     "change": "AI の種類分けに「自信が低い時は1回だけ読み直す」を足した",
+     "decided_by": "オーナー",
+     "why": "急ぎを通常に分けた取り違えが2件あった",
+     "by": "見本",
+     "pr": "",
+     "missing": []
+    },
+    {
+     "member": "122",
+     "member_name": "返信下書き係",
+     "kind": "review",
+     "date": "2026-10-20",
+     "change": "最初の工程を起こした（7工程）",
+     "decided_by": "オーナー",
+     "why": "返信の下書きを毎回ゼロから書いていた",
+     "by": "見本",
+     "pr": "",
+     "missing": []
+    },
+    {
+     "member": "121",
+     "member_name": "問い合わせ仕分け係",
+     "kind": "stage",
+     "stage": "created",
+     "date": "2026-10-11",
+     "week_start": "2026-10-05",
+     "change": "段階: 新しく作った（設計中）",
+     "decided_by": "",
+     "why": "",
+     "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+     "pr": "",
+     "missing": []
+    },
+    {
+     "member": "121",
+     "member_name": "問い合わせ仕分け係",
+     "kind": "review",
+     "date": "2026-10-05",
+     "change": "最初の工程を起こした（7工程）",
+     "decided_by": "オーナー",
+     "why": "問い合わせの見落としを減らしたい",
+     "by": "見本",
+     "pr": "",
+     "missing": []
+    }
+   ],
+   "counts": {
+    "rows": 9,
+    "review": 6,
+    "stage": 3,
+    "missing": 0
+   },
+   "missing": [],
+   "hidden": [],
+   "unreadable": []
+  },
+  {
+   "id": "200",
+   "name": "書類づくり室",
+   "has_folder": true,
+   "stopped": false,
+   "watcher": "まとめ役（隊長がいない室）",
+   "rows": [
+    {
+     "member": "222",
+     "member_name": "書類点検係",
+     "kind": "review",
+     "date": "2026-11-10",
+     "change": "最初の工程を起こした（4工程）",
+     "decided_by": "オーナー",
+     "why": "書類の抜けを見落とした",
+     "by": "見本",
+     "pr": "",
+     "missing": []
+    },
+    {
+     "member": "221",
+     "member_name": "月次まとめ係",
+     "kind": "review",
+     "date": "2026-11-01",
+     "change": "保存の後に画面で読み返す工程を分けた",
+     "decided_by": "まとめ役",
+     "why": "保存できても画面に出ていない月があった",
+     "by": "見本",
+     "pr": "",
+     "missing": []
+    },
+    {
+     "member": "221",
+     "member_name": "月次まとめ係",
+     "kind": "stage",
+     "stage": "up",
+     "date": "2026-11-01",
+     "week_start": "2026-10-26",
+     "change": "段階: 格上げ（運用確認→運用）",
+     "decided_by": "",
+     "why": "3か月続けて読み返しまで通った",
+     "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+     "pr": "",
+     "missing": []
+    },
+    {
+     "member": "221",
+     "member_name": "月次まとめ係",
+     "kind": "stage",
+     "stage": "created",
+     "date": "2026-10-04",
+     "week_start": "2026-09-28",
+     "change": "段階: 新しく作った（設計中）",
+     "decided_by": "",
+     "why": "",
+     "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+     "pr": "",
+     "missing": []
+    },
+    {
+     "member": "221",
+     "member_name": "月次まとめ係",
+     "kind": "review",
+     "date": "2026-09-28",
+     "change": "最初の工程を起こした（6工程）。AI は使わない",
+     "decided_by": "オーナー",
+     "why": "月末の集計を手で数えていた",
+     "by": "見本",
+     "pr": "",
+     "missing": []
+    }
+   ],
+   "counts": {
+    "rows": 5,
+    "review": 3,
+    "stage": 2,
+    "missing": 0
+   },
+   "missing": [],
+   "hidden": [],
+   "unreadable": []
+  },
+  {
+   "id": "300",
+   "name": "見守り室",
+   "has_folder": true,
+   "stopped": false,
+   "watcher": "隊長 見守り隊長",
+   "rows": [
+    {
+     "member": "321",
+     "member_name": "設備点検の見守り係",
+     "kind": "review",
+     "date": "2026-12-01",
+     "change": "工程の下書きを起こした（5工程）",
+     "decided_by": "受付隊長",
+     "why": "",
+     "by": "見本",
+     "pr": "",
+     "missing": [
+      "なぜ"
+     ]
+    },
+    {
+     "member": "322",
+     "member_name": "週次ふりかえり係",
+     "kind": "stage",
+     "stage": "stopped",
+     "date": "2026-11-15",
+     "week_start": "2026-11-09",
+     "change": "段階: 止めた（運用確認→停止）",
+     "decided_by": "",
+     "why": "役目を 121 のまとめに寄せた",
+     "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+     "pr": "",
+     "missing": []
+    }
+   ],
+   "counts": {
+    "rows": 2,
+    "review": 1,
+    "stage": 1,
+    "missing": 1
+   },
+   "missing": [
+    {
+     "member": "321",
+     "member_name": "設備点検の見守り係",
+     "date": "2026-12-01",
+     "change": "工程の下書きを起こした（5工程）",
+     "lack": [
+      "なぜ"
+     ]
+    }
+   ],
+   "hidden": [],
+   "unreadable": []
+  }
+ ],
+ "counts": {
+  "rows": 16,
+  "review": 10,
+  "stage": 6,
+  "missing": 1,
+  "hidden": 0,
+  "unreadable": 0
+ }
+}

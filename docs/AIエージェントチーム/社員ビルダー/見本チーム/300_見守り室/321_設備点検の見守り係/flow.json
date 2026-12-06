@@ -1,0 +1,221 @@
+{
+ "schema_version": 1,
+ "agent_id": "321",
+ "flow_id": "321-sample",
+ "title": "321 設備点検の見守り係",
+ "version": "見本 v1",
+ "reference_date": "2026-12-06",
+ "purpose": "設備の点検日を見守り、近づいたら知らせる。",
+ "plain": {
+  "one_line": "設備の点検日が近づいたら知らせ、終わったかを見守る係（作っている途中）。",
+  "when": [
+   "毎週月曜の朝"
+  ],
+  "looks_at": [
+   "設備の点検予定表"
+  ],
+  "outputs": [
+   "点検が近い物を報告の部屋へ",
+   "遅れている物を相談の部屋へ"
+  ],
+  "owner_judges": [
+   "遅れている点検をどうするか"
+  ]
+ },
+ "state": "draft",
+ "confirmed_by": "",
+ "confirmed_at": "",
+ "source": {
+  "kind": "sample",
+  "note": "社員ビルダーの見本（架空のチーム）。実在の人・会社・物件・金額は入れていない"
+ },
+ "lanes": [
+  {
+   "id": "main",
+   "title": "本線",
+   "plain_title": "本線"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "n01",
+   "number": 1,
+   "lane": "main",
+   "title": "開始｜毎週月曜",
+   "plain_title": "毎週月曜に始まる",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "毎週月曜 9時",
+   "input": "",
+   "process": "",
+   "output": "",
+   "screen": "",
+   "report": "",
+   "success": "",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n02",
+   "number": 2,
+   "lane": "main",
+   "title": "予定表を読む",
+   "plain_title": "予定表を読む",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "一部",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "点検予定表",
+   "process": "",
+   "output": "点検の一覧",
+   "screen": "",
+   "report": "",
+   "success": "",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n03",
+   "number": 3,
+   "lane": "main",
+   "title": "近い・遅れを分ける",
+   "plain_title": "近い物と遅れている物を分ける",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "未実装",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "",
+   "process": "",
+   "output": "",
+   "screen": "",
+   "report": "",
+   "success": "",
+   "partial": "",
+   "failure": "",
+   "decision": "遅れがあるか",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n04",
+   "number": 4,
+   "lane": "main",
+   "title": "近い物を知らせる → #report",
+   "plain_title": "近い物を知らせる",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "未実装",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "",
+   "process": "",
+   "output": "",
+   "screen": "",
+   "report": "#report",
+   "success": "",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n05",
+   "number": 5,
+   "lane": "main",
+   "title": "遅れの対応を決める → #consult",
+   "plain_title": "オーナーが遅れの対応を決める",
+   "actor": "人",
+   "runtime_ai": false,
+   "implementation": "手動",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "オーナー",
+   "trigger": "",
+   "input": "",
+   "process": "",
+   "output": "",
+   "screen": "",
+   "report": "#consult",
+   "success": "",
+   "partial": "",
+   "failure": "",
+   "decision": "どうするか",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  }
+ ],
+ "edges": [
+  {
+   "from": "n01",
+   "to": "n02",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n02",
+   "to": "n03",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n03",
+   "to": "n04",
+   "condition": "近いだけ",
+   "kind": "branch",
+   "status": "見本",
+   "plain_condition": "遅れが無い時"
+  },
+  {
+   "from": "n03",
+   "to": "n05",
+   "condition": "遅れあり",
+   "kind": "branch",
+   "status": "見本",
+   "plain_condition": "遅れがある時"
+  },
+  {
+   "from": "n04",
+   "to": "n01",
+   "condition": "翌週",
+   "kind": "next_run",
+   "status": "見本",
+   "plain_condition": "翌週の月曜にまた"
+  },
+  {
+   "from": "n05",
+   "to": "n01",
+   "condition": "翌週",
+   "kind": "next_run",
+   "status": "見本",
+   "plain_condition": "翌週の月曜にまた"
+  }
+ ],
+ "decided": [],
+ "unconfirmed": [],
+ "acceptance": [],
+ "review_log": [
+  {
+   "date": "2026-12-01",
+   "change": "工程の下書きを起こした（5工程）",
+   "decided_by": "受付隊長",
+   "why": "",
+   "by": "見本"
+  }
+ ]
+}

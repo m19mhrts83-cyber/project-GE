@@ -14,6 +14,7 @@ import ReviewLoop, { PromptSummaryBox } from "./ReviewLoop";
 import FlowMap from "./FlowMap";
 import Icon, { ACTOR_ICON_NAME } from "./Icons";
 import { aiPageData, aiPageMarkdown } from "@/lib/agentFlowMap";
+import { useBuilderWords } from "./words";
 
 const FOLD_OVER = 30; // 30工程を超えたら、最初のレーン以外は畳んでおく
 
@@ -114,12 +115,16 @@ export function AgentFlowHuman({
   payload,
   agentName,
   startLines,
+  ownerLabel,
 }: {
   payload: AgentFlowPayload;
   agentName: string;
   /** きっかけ（人向けの言葉）。図のいちばん上に出す */
   startLines: string[];
+  /** 人の判断の主語（既定は FlowMap の既定。デモは「オーナー」） */
+  ownerLabel?: string;
 }) {
+  const words = useBuilderWords();
   const { flow, prompts, mode } = payload;
   const c = flow.counts;
   const [promptKind, setPromptKind] = useState<"own" | "share">("own");
@@ -166,26 +171,26 @@ export function AgentFlowHuman({
         <span className="ap-sec-sub">{c.nodes} 工程</span>
         <span className={`ab-state ab-state-${flow.state}`}>{flow.state === "confirmed" ? "本人確認済み" : "下書き"}</span>
       </header>
-      <FlowMap flow={flow} nodeChannels={payload.node_channels} fixPrompts={payload.node_fix_prompts} startLines={startLines} mermaid={payload.mermaid} />
+      <FlowMap flow={flow} nodeChannels={payload.node_channels} fixPrompts={payload.node_fix_prompts} startLines={startLines} mermaid={payload.mermaid} ownerLabel={ownerLabel} />
 
       <div className="ap-acts" id="ab-acts">
         <h3 className="ap-acts-h">図を見たあとにできる事</h3>
         <p className="ap-acts-lead">
-          直したい所は、<strong>大佐</strong>に頼めば図と実装に入ります（Orca のチャットか Slack #ai-hub）。工程を押して作った依頼文を貼っても、話し言葉でも大丈夫です。
+          直したい所は、<strong>{words.fixWho}</strong>に頼めば図と実装に入ります（{words.fixWhere}）。工程を押して作った依頼文を貼っても、話し言葉でも大丈夫です。
         </p>
         <ol className="ap-acts-grid">
           <li className="ap-act">
             <span className="ap-act-no">1</span>
             <div>
               <strong>1つの工程を直す</strong>
-              <p>上の図で直したい工程を押すと、大佐あての依頼文をコピーするボタンが出ます。</p>
+              <p>上の図で直したい工程を押すと、{words.fixWho}あての依頼文をコピーするボタンが出ます。</p>
             </div>
           </li>
           <li className="ap-act ap-act-wide">
             <span className="ap-act-no">2</span>
             <div>
               <strong>別の目で点検したい時（任意）</strong>
-              <p>点検は必須ではありません。チャッピーなど別の AI に、抜けや矛盾を最大7件、工程番号つきで返してもらい、その指摘から大佐あての依頼文を作ります。</p>
+              <p>点検は必須ではありません。{words.reviewer}など別の AI に、抜けや矛盾を最大7件、工程番号つきで返してもらい、その指摘から{words.fixWho}あての依頼文を作ります。</p>
               {prompts && prompts.summaries && prompts.fix_request ? (
                 <ReviewLoop review={prompts.review} ownerBlock={prompts.review_owner_block || ""} fixRequest={prompts.fix_request} summaries={prompts.summaries} />
               ) : prompts ? (
@@ -309,6 +314,7 @@ export function AgentFlowDetail({
   /** 「データでコピー」に入れる社員の基本（registry のまま） */
   agent: { id: string; name: string; status: string; path: string; trigger?: string; schedule?: string };
 }) {
+  const words = useBuilderWords();
   const { flow } = payload;
   const c = flow.counts;
   const channels = payload.node_channels || {};
@@ -501,17 +507,17 @@ export function AgentFlowDetail({
           <li className="meta">flow.json の review_log はまだ空です（直した時に日付・何を・誰の決定で・なぜを足す）。</li>
         ) : null}
       </ul>
-      {roomOfMember(flow.agent_id) ? (
+      {words.ledger && roomOfMember(flow.agent_id) ? (
         <p className="meta" style={{ margin: "4px 0 0" }}>
           <a href={`/agent-team#room-ledger-${roomOfMember(flow.agent_id)}`} style={{ textDecoration: "underline" }}>
             {roomOfMember(flow.agent_id)} 室の台帳で見る
           </a>
-          （室の全員の設計の変更を、毎週土曜に自動でまとめた物）
+          （室の全員の設計の変更を、{words.rebuild}まとめた物）
         </p>
       ) : null}
       <div className="ab-howto">
         <p>
-          <strong>この工程を直す時は</strong>: 工程の「この工程を直す」で依頼文をコピー → 大佐に貼って会話で直す →
+          <strong>この工程を直す時は</strong>: 工程の「この工程を直す」で依頼文をコピー → {words.fixWho}に貼って会話で直す →
           flow.json の差分を PR → マージで画面に反映。番号と ID は変えない。人向けの言い換えは flow.json の plain と各工程の plain_title。
         </p>
         <p className="meta">{FLOW_REFLECT_NOTE}</p>

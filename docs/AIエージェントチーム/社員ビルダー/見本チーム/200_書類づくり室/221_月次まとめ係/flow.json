@@ -1,0 +1,257 @@
+{
+ "schema_version": 1,
+ "agent_id": "221",
+ "flow_id": "221-sample",
+ "title": "221 月次まとめ係",
+ "version": "見本 v1",
+ "reference_date": "2026-12-06",
+ "purpose": "月末に台帳を集計し、1枚のまとめ表を作る。AI は使わない。",
+ "plain": {
+  "one_line": "月末に台帳の数字を集めて、1枚のまとめ表を作る係。AI は使わない。",
+  "when": [
+   "毎月1日の朝"
+  ],
+  "looks_at": [
+   "問い合わせの台帳",
+   "作業の記録"
+  ],
+  "outputs": [
+   "月のまとめ表をダッシュボードへ",
+   "出来上がりを報告の部屋へ"
+  ],
+  "owner_judges": []
+ },
+ "state": "confirmed",
+ "confirmed_by": "オーナー",
+ "confirmed_at": "2026-12-06",
+ "source": {
+  "kind": "sample",
+  "note": "社員ビルダーの見本（架空のチーム）。実在の人・会社・物件・金額は入れていない"
+ },
+ "lanes": [
+  {
+   "id": "main",
+   "title": "本線",
+   "plain_title": "本線"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "n01",
+   "number": 1,
+   "lane": "main",
+   "title": "開始｜毎月1日",
+   "plain_title": "毎月1日に始まる",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "毎月1日 7時",
+   "input": "",
+   "process": "",
+   "output": "起動記録",
+   "screen": "",
+   "report": "",
+   "success": "",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n02",
+   "number": 2,
+   "lane": "main",
+   "title": "台帳を読む",
+   "plain_title": "台帳を読む",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "先月の台帳",
+   "process": "",
+   "output": "先月の行",
+   "screen": "",
+   "report": "",
+   "success": "",
+   "partial": "",
+   "failure": "読めない→止める",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n03",
+   "number": 3,
+   "lane": "main",
+   "title": "集計する",
+   "plain_title": "数える・足す",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "先月の行",
+   "process": "",
+   "output": "集計の数字",
+   "screen": "",
+   "report": "",
+   "success": "集計できた",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n04",
+   "number": 4,
+   "lane": "main",
+   "title": "まとめ表を作る",
+   "plain_title": "表にする",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "集計の数字",
+   "process": "",
+   "output": "まとめ表",
+   "screen": "ダッシュボードのまとめ",
+   "report": "",
+   "success": "",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n05",
+   "number": 5,
+   "lane": "main",
+   "title": "読み返して確かめる",
+   "plain_title": "画面に出たか確かめる",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "まとめ表",
+   "process": "保存したあと画面で読み返す（保存と画面に出たことは別に確かめる）",
+   "output": "",
+   "screen": "",
+   "report": "",
+   "success": "読み返せた",
+   "partial": "",
+   "failure": "出ていない",
+   "decision": "読み返せたか",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n06",
+   "number": 6,
+   "lane": "main",
+   "title": "出来上がりを報告 → #report",
+   "plain_title": "出来上がりを知らせる",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "",
+   "process": "",
+   "output": "報告",
+   "screen": "",
+   "report": "#report",
+   "success": "",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  }
+ ],
+ "edges": [
+  {
+   "from": "n01",
+   "to": "n02",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n02",
+   "to": "n03",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n03",
+   "to": "n04",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n04",
+   "to": "n05",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n05",
+   "to": "n04",
+   "condition": "画面に出ていない",
+   "kind": "retry",
+   "status": "見本",
+   "plain_condition": "画面に出ていなければ作り直す",
+   "max_retry": 1
+  },
+  {
+   "from": "n05",
+   "to": "n06",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n06",
+   "to": "n01",
+   "condition": "翌月1日",
+   "kind": "next_run",
+   "status": "見本",
+   "plain_condition": "翌月1日にまた始まる"
+  }
+ ],
+ "decided": [],
+ "unconfirmed": [],
+ "acceptance": [],
+ "review_log": [
+  {
+   "date": "2026-09-28",
+   "change": "最初の工程を起こした（6工程）。AI は使わない",
+   "decided_by": "オーナー",
+   "why": "月末の集計を手で数えていた",
+   "by": "見本"
+  },
+  {
+   "date": "2026-11-01",
+   "change": "保存の後に画面で読み返す工程を分けた",
+   "decided_by": "まとめ役",
+   "why": "保存できても画面に出ていない月があった",
+   "by": "見本"
+  }
+ ]
+}

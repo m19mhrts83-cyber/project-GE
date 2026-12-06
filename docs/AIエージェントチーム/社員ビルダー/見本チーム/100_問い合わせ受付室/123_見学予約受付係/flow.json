@@ -1,0 +1,217 @@
+{
+ "schema_version": 1,
+ "agent_id": "123",
+ "flow_id": "123-sample",
+ "title": "123 見学予約受付係",
+ "version": "見本 v1",
+ "reference_date": "2026-12-06",
+ "purpose": "予約フォームから入った見学の希望を、空き時間と照らして仮押さえする。",
+ "plain": {
+  "one_line": "見学の予約の希望を受け取り、空いている時間に仮押さえする係（作っている途中）。",
+  "when": [
+   "予約フォームに新しい希望が入った時"
+  ],
+  "looks_at": [
+   "予約フォーム",
+   "オーナーの予定表"
+  ],
+  "outputs": [
+   "仮押さえの知らせをチャットの相談の部屋へ"
+  ],
+  "owner_judges": [
+   "仮押さえを確定にするか"
+  ]
+ },
+ "state": "draft",
+ "confirmed_by": "",
+ "confirmed_at": "",
+ "source": {
+  "kind": "sample",
+  "note": "社員ビルダーの見本（架空のチーム）。実在の人・会社・物件・金額は入れていない"
+ },
+ "lanes": [
+  {
+   "id": "main",
+   "title": "本線",
+   "plain_title": "本線"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "n01",
+   "number": 1,
+   "lane": "main",
+   "title": "予約フォームに希望が入る",
+   "plain_title": "予約フォームに希望が入る",
+   "actor": "外部サービス",
+   "runtime_ai": false,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "外のサービス",
+   "trigger": "フォームの送信",
+   "input": "",
+   "process": "",
+   "output": "希望の日時",
+   "screen": "",
+   "report": "",
+   "success": "",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n02",
+   "number": 2,
+   "lane": "main",
+   "title": "予定表の空きと照らす",
+   "plain_title": "空いている時間を探す",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "未実装",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "希望の日時・予定表",
+   "process": "",
+   "output": "空きの候補",
+   "screen": "",
+   "report": "",
+   "success": "候補あり",
+   "partial": "",
+   "failure": "空きなし",
+   "decision": "空きがあるか",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n03",
+   "number": 3,
+   "lane": "main",
+   "title": "仮押さえ → #consult",
+   "plain_title": "仮押さえして知らせる",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "未実装",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "空きの候補",
+   "process": "",
+   "output": "仮押さえ",
+   "screen": "",
+   "report": "#consult",
+   "success": "",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n04",
+   "number": 4,
+   "lane": "main",
+   "title": "確定・別日の連絡",
+   "plain_title": "オーナーが確定する",
+   "actor": "人",
+   "runtime_ai": false,
+   "implementation": "手動",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "オーナー",
+   "trigger": "",
+   "input": "仮押さえ",
+   "process": "",
+   "output": "確定／別日の案",
+   "screen": "",
+   "report": "",
+   "success": "",
+   "partial": "",
+   "failure": "",
+   "decision": "確定するか",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n05",
+   "number": 5,
+   "lane": "main",
+   "title": "空きなしを知らせる → #consult",
+   "plain_title": "空きが無いと知らせる",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "未実装",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "",
+   "process": "",
+   "output": "知らせ",
+   "screen": "",
+   "report": "#consult",
+   "success": "",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  }
+ ],
+ "edges": [
+  {
+   "from": "n01",
+   "to": "n02",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n02",
+   "to": "n03",
+   "condition": "空きあり",
+   "kind": "branch",
+   "status": "見本",
+   "plain_condition": "空きがある時"
+  },
+  {
+   "from": "n02",
+   "to": "n05",
+   "condition": "空きなし",
+   "kind": "branch",
+   "status": "見本",
+   "plain_condition": "空きが無い時"
+  },
+  {
+   "from": "n03",
+   "to": "n04",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n05",
+   "to": "n04",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  }
+ ],
+ "decided": [],
+ "unconfirmed": [
+  {
+   "id": "U1",
+   "item": "予定表をどこから読むか（未決）"
+  }
+ ],
+ "acceptance": [],
+ "review_log": [
+  {
+   "date": "2026-11-30",
+   "change": "工程の下書きを起こした（5工程）",
+   "decided_by": "オーナー",
+   "why": "見学の日程調整の往復を減らしたい",
+   "by": "見本"
+  }
+ ]
+}

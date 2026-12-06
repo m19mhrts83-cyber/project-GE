@@ -33,6 +33,13 @@ import ChroniclePanel from "@/components/agent-team/ChroniclePanel";
 import { ledgerCountsByRoom, type RoomLedger } from "@/lib/agentRoomLedger";
 import type { OrgSkeleton } from "@/lib/agentOrg";
 
+/** 動く組織図のこの家の呼び名（部品の既定は一般の言葉。デモは見本の言葉を渡す） */
+const ORG_LABELS = {
+  ownerName: "松野さん",
+  leadRole: "チーム Orca の束ね",
+  footNote: "社員フォルダとボットの一覧から、毎週土曜に自動で作り直します。",
+};
+
 const ORCA_KIND_LABEL: Record<string, string> = {
   team_lead: "特命",
   captain: "隊長",
@@ -906,7 +913,7 @@ export default function AgentTeamClient({
             <div className="home-section-head">
               <h2 style={{ fontSize: "1.08rem", margin: 0 }}>組織図（{departments.length}室）</h2>
             </div>
-            <OrgMotion org={org} agents={agents} departments={departments} orcaBots={orcaBots} flowSummaries={flowSummaries} onAdvisorTab={(t) => setTab(t as Tab)} ledgerCounts={ledgerCountsByRoom(ledger)} />
+            <OrgMotion org={org} agents={agents} departments={departments} orcaBots={orcaBots} flowSummaries={flowSummaries} onAdvisorTab={(t) => setTab(t as Tab)} ledgerCounts={ledgerCountsByRoom(ledger)} {...ORG_LABELS} />
           </section>
 
           {ledger ? <RoomLedgerPanel ledger={ledger} /> : null}
@@ -1069,7 +1076,7 @@ export default function AgentTeamClient({
             </div>
             <div>
               <h2 style={{ fontSize: "1rem", margin: "0 0 8px" }}>今の組織図（{departments.length}室・{agents.length}人）</h2>
-              <OrgMotion org={org} agents={agents} departments={departments} orcaBots={orcaBots} flowSummaries={flowSummaries} onAdvisorTab={(t) => setTab(t as Tab)} compact />
+              <OrgMotion org={org} agents={agents} departments={departments} orcaBots={orcaBots} flowSummaries={flowSummaries} onAdvisorTab={(t) => setTab(t as Tab)} compact {...ORG_LABELS} />
             </div>
           </div>
         </section>

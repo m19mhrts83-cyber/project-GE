@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "next dev --port 3001",
     "build": "next build",
+    "build:demo": "AGENT_BUILDER_DEMO=1 next build",
+    "dev:demo": "AGENT_BUILDER_DEMO=1 next dev --port 3002",
     "start": "next start --port 3001",
     "lint": "next lint",
     "test": "node --experimental-strip-types --test tests/*.test.mjs"

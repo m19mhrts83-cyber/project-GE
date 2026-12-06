@@ -1,0 +1,109 @@
+{
+ "generated_by": "scripts/agent_builder_demo.py",
+ "source_note": "見本チームの登記簿から作成（架空）",
+ "lead": {
+  "code": "000",
+  "name": "まとめ役",
+  "role": "室をまたぐ件の割り振り"
+ },
+ "advisors": [
+  {
+   "id": "adv1",
+   "name": "相談役",
+   "tool": "別の AI",
+   "role": "工程の点検・設計の相談",
+   "tab": ""
+  }
+ ],
+ "specialists": [
+  {
+   "code": "050",
+   "name": "調べもの係",
+   "area": "公開情報の下調べ"
+  }
+ ],
+ "rooms": [
+  {
+   "id": "100",
+   "name": "問い合わせ受付室",
+   "has_folder": true,
+   "captain": {
+    "code": "100",
+    "name": "受付隊長"
+   },
+   "members": [
+    {
+     "id": "121",
+     "name": "問い合わせ仕分け係",
+     "registered": true
+    },
+    {
+     "id": "122",
+     "name": "返信下書き係",
+     "registered": true
+    },
+    {
+     "id": "123",
+     "name": "見学予約受付係",
+     "registered": true
+    }
+   ]
+  },
+  {
+   "id": "200",
+   "name": "書類づくり室",
+   "has_folder": true,
+   "captain": null,
+   "members": [
+    {
+     "id": "221",
+     "name": "月次まとめ係",
+     "registered": true
+    },
+    {
+     "id": "222",
+     "name": "書類点検係",
+     "registered": true
+    },
+    {
+     "id": "223",
+     "name": "案内文づくり係",
+     "registered": true
+    }
+   ]
+  },
+  {
+   "id": "300",
+   "name": "見守り室",
+   "has_folder": true,
+   "captain": {
+    "code": "300",
+    "name": "見守り隊長"
+   },
+   "members": [
+    {
+     "id": "321",
+     "name": "設備点検の見守り係",
+     "registered": true
+    },
+    {
+     "id": "322",
+     "name": "週次ふりかえり係",
+     "registered": true
+    }
+   ]
+  }
+ ],
+ "mismatch": {
+  "folder_only": [],
+  "registry_only": []
+ },
+ "counts": {
+  "rooms": 3,
+  "members": 8,
+  "captains": 2,
+  "specialists": 1,
+  "advisors": 1
+ },
+ "changes": []
+}

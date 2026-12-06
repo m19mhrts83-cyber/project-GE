@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ledgerDate, prUrl, type RoomLedger } from "@/lib/agentRoomLedger";
+import { useBuilderWords } from "@/components/agent-team/builder/words";
 
 const HASH = /^#room-ledger-(\d00)$/;
 
@@ -11,6 +12,7 @@ const HASH = /^#room-ledger-(\d00)$/;
  * 元は各社員の flow.json の review_log と registry の段階の変化（週1で自動生成。手で書かない）。
  */
 export default function RoomLedgerPanel({ ledger }: { ledger: RoomLedger }) {
+  const words = useBuilderWords();
   const rooms = ledger.rooms;
   const [sel, setSel] = useState<string>(rooms.find((r) => r.counts.rows > 0)?.id || rooms[0]?.id || "");
 
@@ -34,7 +36,7 @@ export default function RoomLedgerPanel({ ledger }: { ledger: RoomLedger }) {
         </span>
       </div>
       <p className="meta rl-note">
-        設計を変えたら、その社員の flow.json の review_log に1行（何を・誰の決定で・なぜ）。台帳は毎週土曜に自動で作り直します（手で書かない）。
+        設計を変えたら、その社員の flow.json の review_log に1行（何を・誰の決定で・なぜ）。台帳は{words.rebuild}作り直します（手で書かない）。
       </p>
       <div className="rl-tabs" role="tablist" aria-label="室を選ぶ">
         {rooms.map((r) => (

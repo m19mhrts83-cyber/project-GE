@@ -6,6 +6,7 @@ import { buildFlowMap, isKeyStep, summarize, type MapJump, type MapStep } from "
 import CopyButton from "./CopyButton";
 import FlowDiagram from "./FlowDiagram";
 import Icon, { ACTOR_ICON_NAME } from "./Icons";
+import { useBuilderWords } from "./words";
 
 /** これより多い工程は、最初のまとまり以外を畳んで出す（スマホで長くなりすぎないように） */
 const FOLD_OVER = 16;
@@ -56,6 +57,7 @@ export default function FlowMap({
   fixPrompts,
   startLines,
   mermaid,
+  ownerLabel = "本人",
 }: {
   flow: AgentFlow;
   nodeChannels?: Record<string, string[]>;
@@ -63,7 +65,10 @@ export default function FlowMap({
   /** きっかけ（いつ・何で動き出すか）。人向けの言葉 */
   startLines: string[];
   mermaid: { normal: string; all: string; plain?: string };
+  /** 人の判断の主語（デモは「オーナー」） */
+  ownerLabel?: string;
 }) {
+  const words = useBuilderWords();
   const lanes = useMemo(() => buildFlowMap(flow, nodeChannels || {}), [flow, nodeChannels]);
   const total = flow.nodes.length;
   const fold = total > FOLD_OVER;
@@ -143,7 +148,7 @@ export default function FlowMap({
           <button type="button" className="fm-main" aria-expanded={on} onClick={() => setSelected(on ? "" : n.id)}>
             <span className="fm-kind">
               <Icon name={ACTOR_ICON_NAME[n.actor] || "unk"} size={15} />
-              {s.isDecision ? "松野さんが決める" : ACTOR_WORD[n.actor] || n.actor}
+              {s.isDecision ? `${ownerLabel}が決める` : ACTOR_WORD[n.actor] || n.actor}
               {s.isStart ? <span className="fm-edge-tag">ここから</span> : null}
               {s.isEnd ? <span className="fm-edge-tag">ここで終わり</span> : null}
             </span>
@@ -188,7 +193,7 @@ export default function FlowMap({
                   </button>
                 ) : null}
               </div>
-              <p className="fm-act-hint">コピーした文を大佐に貼ると、この工程だけを話して直せます。</p>
+              <p className="fm-act-hint">コピーした文を{words.fixWho}に貼ると、この工程だけを話して直せます。</p>
             </div>
           ) : null}
         </div>
@@ -278,7 +283,7 @@ export default function FlowMap({
               <span className="fm-lg-ico fm-lg-decide">
                 <Icon name="decide" size={13} />
               </span>
-              松野さんが決める所
+              {ownerLabel}が決める所
             </li>
             <li>
               <span className="fm-lg fm-lg-back" aria-hidden="true" />
@@ -312,7 +317,7 @@ export default function FlowMap({
             <p className="fm-sum" aria-live="polite">
               全 {total} 工程のうち、
               {mode === "summary" ? <b>要点の {keyCount} 工程</b> : <b>全部</b>}
-              を出しています。松野さんが決める所 <b>{count((s) => s.isDecision)}</b>・知らせる所 <b>{count((s) => s.channels.length > 0)}</b>・始まり{" "}
+              を出しています。{ownerLabel}が決める所 <b>{count((s) => s.isDecision)}</b>・知らせる所 <b>{count((s) => s.channels.length > 0)}</b>・始まり{" "}
               <b>{count((s) => s.isStart)}</b>・終わり <b>{count((s) => s.isEnd)}</b>
             </p>
           ) : null}

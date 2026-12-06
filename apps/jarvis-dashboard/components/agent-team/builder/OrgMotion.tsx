@@ -24,9 +24,11 @@ export default function OrgMotion({
   orcaBots,
   flowSummaries = {},
   onAdvisorTab,
-  ownerName = "松野さん",
+  ownerName = "本人",
   compact = false,
   ledgerCounts,
+  leadRole = "全体のまとめ役",
+  footNote = "社員フォルダの一覧から自動で作り直します。",
 }: {
   org: OrgSkeleton;
   agents: AgentTeamAgent[];
@@ -39,6 +41,10 @@ export default function OrgMotion({
   compact?: boolean;
   /** 室の台帳の数（行数・欠け）。あれば室の見出しに「台帳」を出し、押すと下の室の台帳がその室に切り替わる */
   ledgerCounts?: Record<string, { rows: number; missing: number; stopped: boolean }>;
+  /** 2 段目（全体のまとめ役）の役目の言葉 */
+  leadRole?: string;
+  /** 下の注記（作り直しの仕組み） */
+  footNote?: string;
 }) {
   const reduced = useReducedMotion();
   const view = useMemo(
@@ -166,7 +172,7 @@ export default function OrgMotion({
             <div className="om-node om-lead">
               <span className="om-code">{view.lead.code}</span>
               <strong>{view.lead.name}</strong>
-              <span className="om-node-role">チーム Orca の束ね{view.lead.paused ? "（休止中）" : ""}</span>
+              <span className="om-node-role">{leadRole}{view.lead.paused ? "（休止中）" : ""}</span>
             </div>
           ) : (
             <div className="om-node om-lead is-empty">大佐は未登録</div>
@@ -253,7 +259,7 @@ export default function OrgMotion({
 
       <p className="om-foot">
         {n} 室・社員 {total} 人・隊長 {view.rooms.filter((r) => r.captain).length}・スペシャリスト {view.specialists.length}・相談役 {view.advisors.length}。
-        社員フォルダとボットの一覧から、毎週土曜に自動で作り直します。
+        {footNote}
         {view.lastChange ? (
           <>
             {" "}
