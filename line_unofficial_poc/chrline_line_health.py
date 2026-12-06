@@ -60,6 +60,8 @@ def build_health_snapshot(inv: dict) -> dict:
         "queue_exhausted": int(rq.get("queue_exhausted", 0)),
         "decode_seen": int(dq.get("seen", 0)),
         "decode_textual": int(dq.get("textual", 0)),
+        # 本文取得率の分母（一意の textual + 一意の placeholder。画像・スタンプ除く）
+        "decode_rate_base": int(dq.get("rate_base", dq.get("seen", 0))),
         "textual_rate_pct": float(dq.get("textual_rate_pct", 0.0)),
     }
 
@@ -77,10 +79,12 @@ def evaluate_alerts(current: dict, previous: dict | None) -> list[str]:
         if cur_q > prev_q + 20:
             alerts.append(f"retryキューが急増（{prev_q} → {cur_q}）")
 
+    # 本文取得率は「一意の発言のうち本文が読めた割合」（画像・スタンプ・読み直しを除く。
+    # 数え方は chrline_placeholder_inventory._decode_stats_summary）。標本数も同じ分母で見る。
     rate = float(current.get("textual_rate_pct", 0.0))
-    seen = int(current.get("decode_seen", 0))
-    if seen >= 20 and rate < 5.0:
-        alerts.append(f"直近の本文取得率が低い（textual {rate}%）— E2EE 未復号の可能性")
+    base = int(current.get("decode_rate_base", current.get("decode_seen", 0)))
+    if base >= 20 and rate < 5.0:
+        alerts.append(f"直近の本文取得率が低い（textual {rate}%・母数{base}）— E2EE 未復号の可能性")
 
     exhausted = int(current.get("queue_exhausted", 0))
     if previous is not None and "queue_exhausted" in previous:
@@ -131,7 +135,7 @@ def render_routine_block(
             warn_flags.append("MDプレースホルダー増加")
     if float(cur["textual_rate_pct"]) >= 5.0:
         ok_flags.append("復号率OK")
-    elif int(cur.get("decode_seen", 0)) < 10:
+    elif int(cur.get("decode_rate_base", cur.get("decode_seen", 0))) < 10:
         ok_flags.append("復号率サンプル少")
     else:
         warn_flags.append("復号率要フォロー")
