@@ -77,6 +77,7 @@ class ManualTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             u.MANUAL_PATH = Path(d) / "m.json"
             u.CURSOR_PATH = Path(d) / "none.json"
+            u.GROK_DIR = Path(d) / "grok"  # この Mac の Grok アプリの値を読まない
             u.CLAUDE_DIRS = [Path(d) / "c"]
             u.CODEX_DIRS = [Path(d) / "x"]
             u.set_manual("gencode", 95, "目視")

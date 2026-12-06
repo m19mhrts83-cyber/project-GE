@@ -160,9 +160,9 @@ def grok_readings(cursor_state: dict[str, Any], base: Path = GROK_DIR) -> list[d
     """ホークの週枠の読み。測った時刻つき。古くても捨てない（古さを判定するため）。"""
     out: list[dict[str, Any]] = []
     try:
-        import jarvis_ai_usage_snapshot as snap
-        # now=0 を渡すと古さで捨てない（読みの時刻 read_at だけ使い、古さはこちらで判定する）
-        g = snap.read_grok_usage(0.0, base) if base.is_dir() else None
+        import grok_usage as gu
+        # 年齢で切らずに読む（読みの時刻 read_at だけ使い、古さはこちらで判定する）
+        g = gu.read_app_cache(base)
         if g:
             out.append({"source": "Grok Bot アプリ", "used_percent": g["used_percent"],
                         "observed_ts": g["read_at_ts"], "resets_at_ts": g.get("resets_at_ts")})

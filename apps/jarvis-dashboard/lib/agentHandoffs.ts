@@ -27,6 +27,8 @@ export type UsageNow = {
   /** 値を読んだ時刻（ISO） */
   observed_at: string | null;
   resets_at: string | null;
+  /** アプリのキャッシュの期限（ホークだけ。ISO） */
+  expires_at?: string | null;
   label: string;
 };
 
@@ -49,8 +51,32 @@ export const HAWK_SECOND_VIEW_MAX_USED = 80;
 /** Codex 残り10%以下（使用90%以上）なら ChatGPT 枠はジュゲム専用 */
 export const CODEX_RESERVE_USED = 90;
 
+/** これより前に測った値は「古い値」（scripts/grok_usage.py の STALE_DAYS と同じ） */
+export const USAGE_OLD_DAYS = 7;
+
+/**
+ * 値が「古い値」になる理由（空なら古くない）。推測で埋めないため、画面は値と測った時刻とこの理由を並べる。
+ * 決まりは scripts/grok_usage.py の freshness と同じ: 測った時刻が不明／7日より前／期限切れ／週のリセット後。
+ */
+export function staleReasons(
+  u: { observed_at?: string | null; resets_at?: string | null; expires_at?: string | null } | undefined,
+  nowMs: number,
+): string[] {
+  if (!u) return ["値なし"];
+  const out: string[] = [];
+  const obs = u.observed_at ? Date.parse(u.observed_at) : NaN;
+  if (Number.isNaN(obs)) out.push("測った時刻が不明");
+  else if (nowMs - obs > USAGE_OLD_DAYS * DAY) out.push(`${USAGE_OLD_DAYS}日より前に測った値`);
+  const exp = u.expires_at ? Date.parse(u.expires_at) : NaN;
+  if (!Number.isNaN(exp) && nowMs > exp) out.push("アプリの期限切れ");
+  const rst = u.resets_at ? Date.parse(u.resets_at) : NaN;
+  if (!Number.isNaN(rst) && nowMs > rst) out.push("週のリセット後（前の週の値）");
+  return out;
+}
+
 function fresh(u: UsageNow | undefined, agent: string, nowMs: number): boolean {
   if (!u || u.pct == null || !u.observed_at) return false;
+  if (staleReasons(u, nowMs).length) return false;
   const lim = USAGE_STALE_MS[agent] ?? 3 * 3600_000;
   return nowMs - Date.parse(u.observed_at) <= lim;
 }
@@ -126,7 +152,13 @@ export function dutyToday(
       lines.push({
         task: "別の目線",
         who: "大佐",
-        note: hawk ? "ホークも不在" : hu?.pct == null ? "ホークの残量が読めない" : "ホークの残りが20%未満",
+        note: hawk
+          ? "ホークも不在"
+          : hu?.pct == null
+            ? "ホークの残量が読めない"
+            : !fresh(hu, "ホーク", nowMs)
+              ? "ホークの残量が古い値"
+              : "ホークの残りが20%未満",
       });
     }
   } else {
