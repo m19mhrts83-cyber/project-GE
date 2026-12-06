@@ -114,11 +114,14 @@ export function AgentFlowHuman({
   payload,
   agentName,
   startLines,
+  ownerLabel,
 }: {
   payload: AgentFlowPayload;
   agentName: string;
   /** きっかけ（人向けの言葉）。図のいちばん上に出す */
   startLines: string[];
+  /** 人の判断の主語（既定は FlowMap の既定。デモは「オーナー」） */
+  ownerLabel?: string;
 }) {
   const { flow, prompts, mode } = payload;
   const c = flow.counts;
@@ -166,7 +169,7 @@ export function AgentFlowHuman({
         <span className="ap-sec-sub">{c.nodes} 工程</span>
         <span className={`ab-state ab-state-${flow.state}`}>{flow.state === "confirmed" ? "本人確認済み" : "下書き"}</span>
       </header>
-      <FlowMap flow={flow} nodeChannels={payload.node_channels} fixPrompts={payload.node_fix_prompts} startLines={startLines} mermaid={payload.mermaid} />
+      <FlowMap flow={flow} nodeChannels={payload.node_channels} fixPrompts={payload.node_fix_prompts} startLines={startLines} mermaid={payload.mermaid} ownerLabel={ownerLabel} />
 
       <div className="ap-acts" id="ab-acts">
         <h3 className="ap-acts-h">図を見たあとにできる事</h3>

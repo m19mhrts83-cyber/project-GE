@@ -1,0 +1,105 @@
+# 社員ビルダーの見本チーム（架空）。実在の人・会社・物件・金額・連絡先は入れていない。
+# 形は本物の docs/AIエージェントチーム/agents_registry.yaml と同じ（必要な所だけ）。
+# 使い道: デモ画面のデータ（scripts/agent_builder_demo.py）と、自分のチームを始める時の書き方の見本。
+# 状態 status: 候補 | 設計中 | 運用確認 | 運用 | 停止
+
+hub: docs/AIエージェントチーム/社員ビルダー/見本チーム
+updated: '2026-12-06'
+numbering: '3桁の番号。百の位＝室、十の位＝まとまり、一の位＝社員。'
+
+# 本人（決める人）の呼び名。実名は書かない
+owner:
+  display_name: オーナー
+
+# チーム全体のまとめ役（室をまたぐ件・割り振り）。いなければ消してよい
+team_lead:
+  id: '000'
+  name: まとめ役
+  role: 室をまたぐ件の割り振り
+
+# 相談役（設計の相談相手。人でも別の AI でもよい）とスペシャリスト（室に属さない専門の係）
+advisors:
+  - id: adv1
+    name: 相談役
+    tool: 別の AI
+    role: 工程の点検・設計の相談
+specialists:
+  - code: '050'
+    name: 調べもの係
+    area: 公開情報の下調べ
+
+departments:
+  '100':
+    name: 問い合わせ受付室
+    path: 100_問い合わせ受付室
+    lead:
+      name: 受付隊長
+      kind: bot
+  '200':
+    name: 書類づくり室
+    path: 200_書類づくり室
+    lead:
+      name: 隊長これから
+      kind: pending
+  '300':
+    name: 見守り室
+    path: 300_見守り室
+    lead:
+      name: 見守り隊長
+      kind: bot
+
+agents:
+  '121':
+    name: 問い合わせ仕分け係
+    path: 100_問い合わせ受付室/121_問い合わせ仕分け係
+    status: 運用
+    report: report
+    trigger: 時間＋人
+    schedule: 毎朝8時・夕方5時
+  '122':
+    name: 返信下書き係
+    path: 100_問い合わせ受付室/122_返信下書き係
+    status: 運用確認
+    report: report
+    trigger: イベント
+    schedule: 台帳に新しい行が入った時
+  '123':
+    name: 見学予約受付係
+    path: 100_問い合わせ受付室/123_見学予約受付係
+    status: 設計中
+    report: consult
+    trigger: イベント
+    schedule: 予約フォームの送信
+  '221':
+    name: 月次まとめ係
+    path: 200_書類づくり室/221_月次まとめ係
+    status: 運用
+    report: report
+    trigger: 時間
+    schedule: 毎月1日 7時
+  '222':
+    name: 書類点検係
+    path: 200_書類づくり室/222_書類点検係
+    status: 運用確認
+    report: consult
+    trigger: イベント
+    schedule: 置き場に新しい書類が入った時
+  '223':
+    name: 案内文づくり係
+    path: 200_書類づくり室/223_案内文づくり係
+    status: 候補
+    report: report
+    note: まだ案。工程（flow.json）はこれから会話で起こす
+  '321':
+    name: 設備点検の見守り係
+    path: 300_見守り室/321_設備点検の見守り係
+    status: 設計中
+    report: report
+    trigger: 時間
+    schedule: 毎週月曜 9時
+  '322':
+    name: 週次ふりかえり係
+    path: 300_見守り室/322_週次ふりかえり係
+    status: 停止
+    report: report
+    note: 止めている（役目は 121 のまとめに寄せた、という見本）

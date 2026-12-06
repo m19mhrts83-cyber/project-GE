@@ -1,0 +1,170 @@
+{
+ "schema_version": 1,
+ "agent_id": "222",
+ "flow_id": "222-sample",
+ "title": "222 書類点検係",
+ "version": "見本 v1",
+ "reference_date": "2026-12-06",
+ "purpose": "届いた書類の抜け・食い違いを点検し、直す所を一覧にする。",
+ "plain": {
+  "one_line": "届いた書類の抜けや食い違いを点検して、直す所を一覧にする係。",
+  "when": [
+   "書類の置き場に新しいファイルが入った時"
+  ],
+  "looks_at": [
+   "書類の置き場",
+   "点検の項目表"
+  ],
+  "outputs": [
+   "直す所の一覧を相談の部屋へ"
+  ],
+  "owner_judges": [
+   "直す所の一覧を相手に返すか"
+  ]
+ },
+ "state": "confirmed",
+ "confirmed_by": "オーナー",
+ "confirmed_at": "2026-12-06",
+ "source": {
+  "kind": "sample",
+  "note": "社員ビルダーの見本（架空のチーム）。実在の人・会社・物件・金額は入れていない"
+ },
+ "lanes": [
+  {
+   "id": "main",
+   "title": "本線",
+   "plain_title": "本線"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "n01",
+   "number": 1,
+   "lane": "main",
+   "title": "置き場に新しい書類が入る",
+   "plain_title": "書類が届く",
+   "actor": "外部サービス",
+   "runtime_ai": false,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "外のサービス",
+   "trigger": "置き場への追加",
+   "input": "",
+   "process": "",
+   "output": "ファイル",
+   "screen": "",
+   "report": "",
+   "success": "",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n02",
+   "number": 2,
+   "lane": "main",
+   "title": "文字を取り出す",
+   "plain_title": "書類の文字を読む",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "ファイル",
+   "process": "",
+   "output": "文字",
+   "screen": "",
+   "report": "",
+   "success": "",
+   "partial": "",
+   "failure": "読めない形式",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n03",
+   "number": 3,
+   "lane": "main",
+   "title": "項目表と照らして抜け・食い違いを探す",
+   "plain_title": "AI が抜けを探す",
+   "actor": "AI",
+   "runtime_ai": true,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "AI（定額の道具）",
+   "trigger": "",
+   "input": "文字・点検の項目表",
+   "process": "",
+   "output": "気になる所の一覧",
+   "screen": "",
+   "report": "",
+   "success": "一覧ができた",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n04",
+   "number": 4,
+   "lane": "main",
+   "title": "一覧を確認 → #consult",
+   "plain_title": "オーナーが一覧を確かめる",
+   "actor": "人",
+   "runtime_ai": false,
+   "implementation": "手動",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "オーナー",
+   "trigger": "",
+   "input": "",
+   "process": "",
+   "output": "返す／返さない",
+   "screen": "",
+   "report": "#consult",
+   "success": "",
+   "partial": "",
+   "failure": "",
+   "decision": "相手に返すか",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  }
+ ],
+ "edges": [
+  {
+   "from": "n01",
+   "to": "n02",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n02",
+   "to": "n03",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n03",
+   "to": "n04",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  }
+ ],
+ "decided": [],
+ "unconfirmed": [],
+ "acceptance": [],
+ "review_log": [
+  {
+   "date": "2026-12-06",
+   "change": "見本として作成",
+   "by": "見本"
+  }
+ ]
+}

@@ -302,7 +302,7 @@ export default async function AgentTeamDetailPage({
         />
       ) : null}
 
-      {flowPayload ? <AgentFlowHuman payload={flowPayload} agentName={agent.name} startLines={startLines} /> : null}
+      {flowPayload ? <AgentFlowHuman payload={flowPayload} agentName={agent.name} startLines={startLines} ownerLabel={ownerLabel} /> : null}
 
       {/* 下の層: AI が読んで実装・修正に使う情報（正確さ優先） */}
       <AiLayer

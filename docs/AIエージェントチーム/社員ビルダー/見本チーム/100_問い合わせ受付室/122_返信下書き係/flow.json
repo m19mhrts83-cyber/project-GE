@@ -1,0 +1,296 @@
+{
+ "schema_version": 1,
+ "agent_id": "122",
+ "flow_id": "122-sample",
+ "title": "122 返信下書き係",
+ "version": "見本 v1",
+ "reference_date": "2026-12-06",
+ "purpose": "通常の問い合わせに返信の下書きを作り、オーナーが確かめてから送る。",
+ "plain": {
+  "one_line": "通常の問い合わせに返信の下書きを作る係。送るのはオーナーが確かめてから。",
+  "when": [
+   "仕分けの係が通常の問い合わせを台帳に書いた時"
+  ],
+  "looks_at": [
+   "問い合わせの台帳",
+   "返信の決まりごと（言い回しの好み）"
+  ],
+  "outputs": [
+   "返信の下書きをオーナーの確認の画面へ",
+   "送った記録を報告の部屋へ"
+  ],
+  "owner_judges": [
+   "下書きをこのまま送ってよいか",
+   "直しを次からの決まりにするか"
+  ]
+ },
+ "state": "confirmed",
+ "confirmed_by": "オーナー",
+ "confirmed_at": "2026-12-06",
+ "source": {
+  "kind": "sample",
+  "note": "社員ビルダーの見本（架空のチーム）。実在の人・会社・物件・金額は入れていない"
+ },
+ "lanes": [
+  {
+   "id": "main",
+   "title": "本線",
+   "plain_title": "本線"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "n01",
+   "number": 1,
+   "lane": "main",
+   "title": "開始｜台帳に通常の問い合わせが書かれた",
+   "plain_title": "新しい問い合わせで始まる",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "台帳の新しい行",
+   "input": "台帳の行",
+   "process": "",
+   "output": "対象の一覧",
+   "screen": "",
+   "report": "",
+   "success": "対象を拾えた",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n02",
+   "number": 2,
+   "lane": "main",
+   "title": "返信の決まりごとを読む",
+   "plain_title": "決まりごとを読む",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "採用済みの決まりごと",
+   "process": "オーナーが採用した言い回しの決まりを読む。読めなければ止める（決まり無しとは扱わない）",
+   "output": "今回使う決まり",
+   "screen": "",
+   "report": "",
+   "success": "読めた",
+   "partial": "",
+   "failure": "読めない→止めて知らせる",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n03",
+   "number": 3,
+   "lane": "main",
+   "title": "返信の下書きを作る",
+   "plain_title": "AI が下書きを書く",
+   "actor": "AI",
+   "runtime_ai": true,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "AI（定額の道具）",
+   "trigger": "",
+   "input": "問い合わせ・今回使う決まり",
+   "process": "決まりに沿って下書きを書く",
+   "output": "下書き",
+   "screen": "",
+   "report": "",
+   "success": "下書きができた",
+   "partial": "",
+   "failure": "書けない",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n04",
+   "number": 4,
+   "lane": "main",
+   "title": "下書きの点検（宛先・禁止語・長さ）",
+   "plain_title": "下書きを点検する",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "下書き",
+   "process": "宛先が問い合わせと同じか、使わない言葉が無いか、長すぎないかを見る",
+   "output": "点検の結果",
+   "screen": "",
+   "report": "",
+   "success": "通った",
+   "partial": "",
+   "failure": "通らない",
+   "decision": "点検に通ったか",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n05",
+   "number": 5,
+   "lane": "main",
+   "title": "下書きを確認・直し",
+   "plain_title": "オーナーが下書きを確かめる",
+   "actor": "人",
+   "runtime_ai": false,
+   "implementation": "手動",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "オーナー",
+   "trigger": "",
+   "input": "下書き",
+   "process": "オーナーが読み、OK か直しを返す",
+   "output": "OK／直し",
+   "screen": "確認の画面",
+   "report": "",
+   "success": "OK",
+   "partial": "直しあり",
+   "failure": "",
+   "decision": "このまま送るか、直すか",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n06",
+   "number": 6,
+   "lane": "main",
+   "title": "返信を送る",
+   "plain_title": "オーナーが送る",
+   "actor": "人",
+   "runtime_ai": false,
+   "implementation": "手動",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "オーナー",
+   "trigger": "",
+   "input": "OK の下書き",
+   "process": "オーナーが自分で送る（自動では送らない）",
+   "output": "送った返信",
+   "screen": "",
+   "report": "",
+   "success": "送った",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  },
+  {
+   "id": "n07",
+   "number": 7,
+   "lane": "main",
+   "title": "送った記録・直しを残す → #report",
+   "plain_title": "記録を残して知らせる",
+   "actor": "プログラム",
+   "runtime_ai": false,
+   "implementation": "実装済",
+   "confirmed": "見本（架空の社員）",
+   "run_state": "見本",
+   "executor": "決まった手順のスクリプト",
+   "trigger": "",
+   "input": "送った返信・直しの理由",
+   "process": "台帳に送った日を書き、直しの理由を「決まりの候補」に残す（決まりにするかはオーナーが決める）",
+   "output": "記録・決まりの候補",
+   "screen": "",
+   "report": "#report",
+   "success": "記録した",
+   "partial": "",
+   "failure": "",
+   "decision": "",
+   "evidence": "見本のため実物なし（説明用の架空の工程）"
+  }
+ ],
+ "edges": [
+  {
+   "from": "n01",
+   "to": "n02",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n02",
+   "to": "n03",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n03",
+   "to": "n04",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n04",
+   "to": "n03",
+   "condition": "点検に通らない",
+   "kind": "retry",
+   "status": "見本",
+   "plain_condition": "点検に通らなければ書き直す",
+   "max_retry": 2
+  },
+  {
+   "from": "n04",
+   "to": "n05",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n05",
+   "to": "n03",
+   "condition": "直しあり",
+   "kind": "retry",
+   "status": "見本",
+   "plain_condition": "直しがあれば書き直す",
+   "max_retry": 2,
+   "stop_condition": "2回で止めてオーナーが自分で書く"
+  },
+  {
+   "from": "n05",
+   "to": "n06",
+   "condition": "OK",
+   "kind": "branch",
+   "status": "見本",
+   "plain_condition": "OK なら"
+  },
+  {
+   "from": "n06",
+   "to": "n07",
+   "condition": "",
+   "kind": "normal",
+   "status": "見本"
+  },
+  {
+   "from": "n07",
+   "to": "n02",
+   "condition": "直しを次の基準候補に",
+   "kind": "next_run",
+   "status": "見本",
+   "plain_condition": "採用された直しは次の回から決まりとして読む"
+  }
+ ],
+ "decided": [],
+ "unconfirmed": [],
+ "acceptance": [
+  "自動では送らない（送るのはオーナー）",
+  "直しの理由はオーナーの言葉のまま残す"
+ ],
+ "review_log": [
+  {
+   "date": "2026-12-06",
+   "change": "見本として作成",
+   "by": "見本"
+  }
+ ]
+}

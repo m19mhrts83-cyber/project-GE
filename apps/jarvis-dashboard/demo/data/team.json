@@ -1,0 +1,124 @@
+{
+ "generated_by": "scripts/agent_builder_demo.py",
+ "source_note": "架空の見本チーム。実在の人・会社・物件・金額・連絡先は入れていない",
+ "owner": "オーナー",
+ "updated": "2026-12-06",
+ "departments": [
+  {
+   "id": "100",
+   "name": "問い合わせ受付室",
+   "status": "",
+   "moved_to": ""
+  },
+  {
+   "id": "200",
+   "name": "書類づくり室",
+   "status": "",
+   "moved_to": ""
+  },
+  {
+   "id": "300",
+   "name": "見守り室",
+   "status": "",
+   "moved_to": ""
+  }
+ ],
+ "agents": [
+  {
+   "id": "121",
+   "name": "問い合わせ仕分け係",
+   "path": "docs/AIエージェントチーム/社員ビルダー/見本チーム/100_問い合わせ受付室/121_問い合わせ仕分け係",
+   "department_id": "100",
+   "department_name": "問い合わせ受付室",
+   "status": "運用",
+   "report": "report",
+   "trigger": "時間＋人",
+   "schedule": "毎朝8時・夕方5時",
+   "note": ""
+  },
+  {
+   "id": "122",
+   "name": "返信下書き係",
+   "path": "docs/AIエージェントチーム/社員ビルダー/見本チーム/100_問い合わせ受付室/122_返信下書き係",
+   "department_id": "100",
+   "department_name": "問い合わせ受付室",
+   "status": "運用確認",
+   "report": "report",
+   "trigger": "イベント",
+   "schedule": "台帳に新しい行が入った時",
+   "note": ""
+  },
+  {
+   "id": "123",
+   "name": "見学予約受付係",
+   "path": "docs/AIエージェントチーム/社員ビルダー/見本チーム/100_問い合わせ受付室/123_見学予約受付係",
+   "department_id": "100",
+   "department_name": "問い合わせ受付室",
+   "status": "設計中",
+   "report": "consult",
+   "trigger": "イベント",
+   "schedule": "予約フォームの送信",
+   "note": ""
+  },
+  {
+   "id": "221",
+   "name": "月次まとめ係",
+   "path": "docs/AIエージェントチーム/社員ビルダー/見本チーム/200_書類づくり室/221_月次まとめ係",
+   "department_id": "200",
+   "department_name": "書類づくり室",
+   "status": "運用",
+   "report": "report",
+   "trigger": "時間",
+   "schedule": "毎月1日 7時",
+   "note": ""
+  },
+  {
+   "id": "222",
+   "name": "書類点検係",
+   "path": "docs/AIエージェントチーム/社員ビルダー/見本チーム/200_書類づくり室/222_書類点検係",
+   "department_id": "200",
+   "department_name": "書類づくり室",
+   "status": "運用確認",
+   "report": "consult",
+   "trigger": "イベント",
+   "schedule": "置き場に新しい書類が入った時",
+   "note": ""
+  },
+  {
+   "id": "223",
+   "name": "案内文づくり係",
+   "path": "docs/AIエージェントチーム/社員ビルダー/見本チーム/200_書類づくり室/223_案内文づくり係",
+   "department_id": "200",
+   "department_name": "書類づくり室",
+   "status": "候補",
+   "report": "report",
+   "trigger": "",
+   "schedule": "",
+   "note": "まだ案。工程（flow.json）はこれから会話で起こす"
+  },
+  {
+   "id": "321",
+   "name": "設備点検の見守り係",
+   "path": "docs/AIエージェントチーム/社員ビルダー/見本チーム/300_見守り室/321_設備点検の見守り係",
+   "department_id": "300",
+   "department_name": "見守り室",
+   "status": "設計中",
+   "report": "report",
+   "trigger": "時間",
+   "schedule": "毎週月曜 9時",
+   "note": ""
+  },
+  {
+   "id": "322",
+   "name": "週次ふりかえり係",
+   "path": "docs/AIエージェントチーム/社員ビルダー/見本チーム/300_見守り室/322_週次ふりかえり係",
+   "department_id": "300",
+   "department_name": "見守り室",
+   "status": "停止",
+   "report": "report",
+   "trigger": "",
+   "schedule": "",
+   "note": "止めている（役目は 121 のまとめに寄せた、という見本）"
+  }
+ ]
+}

@@ -21,3 +21,27 @@ jobs:
     uses: ./.github/workflows/_app-build.yml
     with:
       app: jarvis-dashboard
+
+  # 社員ビルダーのデモ（AGENT_BUILDER_DEMO=1・ログイン無し・見本データだけ）もビルドできるか（2026-12-06）
+  demo-build:
+    name: app-build (agent-builder demo)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/jarvis-dashboard
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/jarvis-dashboard/package-lock.json
+      - run: npm ci
+      - run: npm run build:demo
+      # デモに本番のページ・ログインが入っていないこと
+      - run: |
+          test ! -e .next/server/middleware && test ! -e .next/server/middleware.js
+          ! ls .next/server/app | grep -Ev '^(agent-team|index|_not-found|_global-error|apple-icon|icon|page|favicon)' 
