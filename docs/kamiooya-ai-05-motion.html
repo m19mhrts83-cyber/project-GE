@@ -775,6 +775,73 @@ button:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
   </div>
 </section>
 
+<!-- MOTION 会員から見た登録の流れ -->
+<section class="pg mo" data-ch="2">
+<div class="mg" style="--bg:#EEF6F1;--fg:#12302a;--mute:#56746a;--acc:#1F8A5B;--card:#fff;--line:#c4dccf;--ink2:#fff;--gridc:rgba(18,48,42,.05)">
+  <div class="grid"></div>
+  <div class="hd">承認の方法｜会員から見た登録の流れ</div><div class="tag">SECTION 02</div>
+
+  <section class="scene" data-dur="3.5" data-name="問い"><div class="cam">
+    <div class="lbl abs" style="left:120px;top:250px;--d:.2s" data-a="fade">QUESTION</div>
+    <h2 class="ttl abs" style="left:120px;top:300px;width:1360px;font-size:96px">
+      <span class="mask"><span data-a="rise" style="--d:.4s">会員の方から見ると、</span></span>
+      <span class="mask"><span data-a="rise" style="--d:.54s">登録は<em class="em">どう進む？</em></span></span>
+    </h2>
+  </div></section>
+
+  <section class="scene" data-dur="7.5" data-name="申込〜登録"><div class="cam">
+    <div class="lbl a abs" style="left:120px;top:140px;--d:.1s" data-a="fade">会員の方の操作 ①〜③</div>
+    <h2 class="ttl abs" style="left:120px;top:185px;font-size:68px"><span class="mask"><span data-a="rise" style="--d:.3s">申し込んで、<em class="em">新規作成</em>するだけ</span></span></h2>
+    <div class="card abs" style="left:120px;top:360px;width:400px;font-size:28px;--d:.8s" data-a="up"><small>① 申し込む</small>オレンジフォームで申込</div>
+    <div class="arrow abs" style="left:540px;top:400px;--d:1.1s" data-a="left">→</div>
+    <div class="card abs" style="left:600px;top:360px;width:420px;font-size:28px;--d:1.3s" data-a="up"><small>② AIナビで「新規作成」</small>ユーザーID・パスワードなどを入れる</div>
+    <div class="arrow abs" style="left:1040px;top:400px;--d:1.6s" data-a="left">→</div>
+    <div class="card acc abs" style="left:1100px;top:360px;width:380px;font-size:28px;--d:1.8s" data-a="pop"><small>③ 画面に出る</small>登録を受け付けました</div>
+    <div class="abs" data-a="up" style="left:600px;top:590px;width:880px;--d:2.4s;border:3px solid var(--acc);border-radius:18px;background:#fff;padding:22px 30px;font-size:28px;font-weight:800;line-height:1.5;color:var(--fg)">「登録を受け付けました。承認されるとメールでお知らせします。しばらくお待ちください」</div>
+  </div></section>
+
+  <section class="scene" data-dur="7" data-name="メール〜ログイン"><div class="cam">
+    <div class="lbl a abs" style="left:120px;top:140px;--d:.1s" data-a="fade">会員の方の操作 ④〜⑤</div>
+    <h2 class="ttl abs" style="left:120px;top:185px;font-size:72px"><span class="mask"><span data-a="rise" style="--d:.3s">メールが届いたら<em class="em">ログインできる</em></span></span></h2>
+    <div class="card acc abs" style="left:160px;top:400px;width:520px;font-size:40px;--d:.9s" data-a="pop"><small>④ 届く</small>承認のメール</div>
+    <div class="arrow abs" style="left:730px;top:440px;--d:1.4s" data-a="left">→</div>
+    <div class="card abs" style="left:860px;top:400px;width:620px;font-size:32px;--d:1.7s" data-a="left"><small>⑤ ログイン</small>入れたユーザーIDとパスワードで</div>
+    <div class="abs" style="left:900px;top:620px;transform:rotate(-4deg)"><div data-a="stamp" style="--d:2.4s;--t:.6s"><span class="stampbox">流れは1本だけ</span></div></div>
+  </div></section>
+
+  <section class="scene" data-dur="8" data-name="裏側"><div class="cam">
+    <div class="lbl a abs" style="left:120px;top:140px;--d:.1s" data-a="fade">裏側（運営・AIナビ）</div>
+    <h2 class="ttl abs" style="left:120px;top:185px;font-size:64px"><span class="mask"><span data-a="rise" style="--d:.3s">違うのは<em class="em">メールが届くまでの時間</em>だけ</span></span></h2>
+    <div class="card abs" style="left:120px;top:360px;width:560px;font-size:28px;--d:.8s" data-a="left"><small>印あり（支払い確認済み）</small>AIナビがリストと照合して自動で承認</div>
+    <div class="card ghost abs" style="left:120px;top:540px;width:560px;font-size:28px;--d:1s;color:var(--fg)" data-a="left"><small>印なし・リストにない</small>承認者にメール → 承認する</div>
+    <svg class="ln" viewBox="0 0 1600 900"><path class="r" d="M700 410 C820 410 860 500 980 500" pathLength="1" stroke-dasharray="1" data-a="draw" style="--d:1.4s;--t:.5s"/><path class="m" d="M700 590 C820 590 860 520 980 520" pathLength="1" stroke-dasharray="1" data-a="draw" style="--d:1.55s;--t:.5s"/></svg>
+    <div class="card acc abs" style="left:1000px;top:440px;width:480px;font-size:34px;--d:1.9s" data-a="pop"><small>会員には</small>同じ画面・同じ承認メール</div>
+    <p class="ex abs" style="left:120px;top:700px;width:1360px;font-size:23px;--d:2.5s" data-a="fade">印ありは すぐ届く／印なしは 承認者が承認した後に届く。気になる所：シートの読み込みは1日1回（急ぎは管理画面のボタン）のため、印を付けた直後の方は承認者メールに回ることがあります。</p>
+  </div></section>
+
+  <section class="scene" data-dur="8" data-name="まとめ"><div class="cam">
+    <div class="abs" style="left:120px;top:160px;width:600px">
+      <div class="lbl a" data-a="fade" style="--d:.1s">SUMMARY</div>
+      <h2 class="ttl" style="font-size:60px;margin-top:20px">
+        <span class="mask"><span data-a="rise" style="--d:.25s">会員から見た流れは</span></span>
+        <span class="mask"><span data-a="rise" style="--d:.39s"><em class="em">1本にそろえる</em></span></span>
+      </h2>
+      <p class="ex" data-a="fade" style="margin-top:40px;font-size:22px;--d:1.1s">印の有無で変わるのは運営側の作業と、メールが届くまでの時間だけです。</p>
+    </div>
+    <ol class="sum abs" style="left:760px;top:130px;width:720px;gap:10px">
+      <li data-a="left" style="--d:.5s;--t:.5s;font-size:25px;padding:11px 20px"><i>1</i><span>オレンジフォームで申し込む</span></li>
+      <li data-a="left" style="--d:.6s;--t:.5s;font-size:25px;padding:11px 20px"><i>2</i><span>AIナビで「新規作成」<small>ユーザーID・パスワードなどを入れる</small></span></li>
+      <li data-a="left" style="--d:.7s;--t:.5s;font-size:25px;padding:11px 20px"><i>3</i><span>「登録を受け付けました」と出る<small>承認されるとメールでお知らせします</small></span></li>
+      <li data-a="left" style="--d:.8s;--t:.5s;font-size:25px;padding:11px 20px"><i>4</i><span>承認のメールが届く<small>印ありは すぐ／印なしは 承認者の承認後</small></span></li>
+      <li data-a="left" style="--d:.9s;--t:.5s;font-size:25px;padding:11px 20px"><i>5</i><span>入れたユーザーIDとパスワードでログイン</span></li>
+    </ol>
+  </div></section>
+
+  <div class="segs"></div>
+  <div class="ctl"><button type="button" data-c="restart">最初から</button><button type="button" data-c="play">一時停止</button><button type="button" data-c="skip">スキップ</button></div>
+</div>
+</section>
+
 <!-- ===== 第3章 その他 ===== -->
 <section class="pg door" data-ch="3">
   <div class="no" data-a="fade" style="--d:.1s">CHAPTER 03</div>
@@ -790,7 +857,7 @@ button:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
     <div class="g3">
       <div class="box" data-a="up" style="--d:.5s"><span class="k">01</span><h3 style="font-size:32px">改善履歴のお知らせ</h3><p style="font-size:24px">トップページで会員の皆さまにお知らせする方針に決まりました（確認は不要）。</p></div>
       <div class="box" data-a="up" style="--d:.62s"><span class="k">02</span><h3 style="font-size:32px">Vimeo 動画の退避</h3><p style="font-size:24px">12/5 に今村さんと相談済み。今村さんに作業の様子を動画に撮っていただき、その流れをもとに自動化の仕組みを考えて、結果を共有します。まず Dropbox にも確保します（止まった時の代わりの配信は別途）。</p></div>
-      <div class="box" data-a="up" style="--d:.74s"><span class="k">03</span><h3 style="font-size:32px">WeStudy のバックアップ</h3><p style="font-size:24px">すべてを戻す前提にせず、必要なものに絞ります（ユーザー一覧が中心。要否は啓太さんに確認）。learningBOX のアカウントをいただき、1コース分で復元の検証まで行い、手順と見込み時間をまとめます。</p></div>
+      <div class="box" data-a="up" style="--d:.74s"><span class="k">03</span><h3 style="font-size:32px">WeStudy のバックアップ</h3><p style="font-size:24px">すべてを戻す前提にせず、必要なものに絞ります（ユーザー一覧が中心。要否は目黒さんに確認）。learningBOX のアカウントをいただき、1コース分で復元の検証まで行い、手順と見込み時間をまとめます。</p></div>
     </div>
   </div>
 </section>
@@ -853,7 +920,7 @@ button:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
         <tr><td>会員が使えるまで</td><td class="col-hi">印を付けた翌朝（ボタンで即時も可。それまではメールで承認）</td><td>印を付けた翌朝</td><td>招待メールを受け取ってすぐ</td></tr>
         <tr><td>退会の扱い</td><td class="col-hi">「停止」にすれば翌朝から止まる</td><td>フォームに退会の情報が無く、別の一覧か列が要る</td><td>管理画面で1人ずつ停止</td></tr>
         <tr><td>表記ゆれへの強さ</td><td class="col-hi">強い（会員番号＋メールで照合。氏名は使わない）</td><td>ふつう（申込時の入力をそのまま使うので、打ち間違いが残る）</td><td>強い（リンクで本人が決まる）</td></tr>
-        <tr><td>作業の見込み</td><td class="col-hi">約13時間（基本11時間＋見込み違いへの備え2割）。内訳は次のページ</td><td>見積もっていません</td><td>見積もっていません</td></tr>
+        <tr><td>作業の見込み</td><td class="col-hi">約14時間（基本12時間＋見込み違いへの備え2割）。内訳は次のページ</td><td>見積もっていません</td><td>見積もっていません</td></tr>
       </tbody>
     </table>
     <p class="note" data-a="fade" style="--d:1s;margin-top:auto">案Aは本編の方法です。案B・案Cの作業時間は見積もっていません。</p>
@@ -862,7 +929,7 @@ button:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
 <section class="pg st" data-ch="4">
   <div class="hd">付録｜作業の見込み</div><div class="tag">APPENDIX</div>
   <div class="body" style="gap:14px">
-    <h2 class="t" data-a="up" style="--d:.2s;font-size:46px">本編の方法（案A）の<em>作業の見込み</em>：約13時間</h2>
+    <h2 class="t" data-a="up" style="--d:.2s;font-size:46px">本編の方法（案A）の<em>作業の見込み</em>：約14時間</h2>
     <table class="tb est" data-a="up" style="--d:.5s;font-size:17px">
       <thead><tr><th style="width:24%">工程</th><th>内容</th><th style="width:8%;text-align:right">時間</th></tr></thead>
       <tbody>
@@ -870,17 +937,18 @@ button:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
         <tr><td>2　申込シートの読み込み</td><td>今ある毎朝の名簿取り込みを作り替え、印があり「有効」の行だけを照合用に置く</td><td style="text-align:right">1.5</td></tr>
         <tr><td>3　会員番号＋メールで照合</td><td>登録時の自動承認と管理画面の照合表示を、氏名からメールに切り替え（同じ番号の二重登録の確認は今のものを使う）</td><td style="text-align:right">1.0</td></tr>
         <tr><td>4　印がない方の承認メール</td><td>今ある登録のお知らせメールに「リストにない／印がない」を書き添える（承認の画面は今のまま）</td><td style="text-align:right">0.5</td></tr>
-        <tr><td>5　急ぎのボタン</td><td>管理画面から読み込みを今すぐ動かせるようにする（今は Mac で毎朝動かしているため、GitHub の定期実行へ移す）</td><td style="text-align:right">2.0</td></tr>
-        <tr><td>6　停止の反映</td><td>「停止」の方を翌朝からログインできないようにする（今ある退会の処理を使う）</td><td style="text-align:right">1.0</td></tr>
-        <tr><td>7　月1回の件数並べ</td><td>月初めに先月分の申込件数と「有効」の件数を記録し、管理画面に並べる</td><td style="text-align:right">1.5</td></tr>
-        <tr><td>8　テスト</td><td>自動テストの追加と、試験用スイッチで自分のメールを使った通し確認</td><td style="text-align:right">1.5</td></tr>
-        <tr><td>9　本番の切り替え</td><td>公開・切り替えと、事務局向けの手順1枚</td><td style="text-align:right">1.0</td></tr>
-        <tr><td><b>小計</b></td><td></td><td style="text-align:right"><b>11.0</b></td></tr>
-        <tr><td>見込み違いへの備え（2割）</td><td>共有シートの形や読み取りの許可が分かってから決まる部分があるため</td><td style="text-align:right">2.2</td></tr>
-        <tr><td><b>合計</b></td><td><b>約13時間</b></td><td style="text-align:right"><b>13.2</b></td></tr>
+        <tr><td>5　会員向けの画面とメール</td><td>新規作成直後の文言を「承認されるとメールでお知らせします」に統一し、自動承認の方にも承認メールを送る（今は手動承認の時だけ送っている）</td><td style="text-align:right">1.0</td></tr>
+        <tr><td>6　急ぎのボタン</td><td>管理画面から読み込みを今すぐ動かせるようにする（今は Mac で毎朝動かしているため、GitHub の定期実行へ移す）</td><td style="text-align:right">2.0</td></tr>
+        <tr><td>7　停止の反映</td><td>「停止」の方を翌朝からログインできないようにする（今ある退会の処理を使う）</td><td style="text-align:right">1.0</td></tr>
+        <tr><td>8　月1回の件数並べ</td><td>月初めに先月分の申込件数と「有効」の件数を記録し、管理画面に並べる</td><td style="text-align:right">1.5</td></tr>
+        <tr><td>9　テスト</td><td>自動テストの追加と、試験用スイッチで自分のメールを使った通し確認</td><td style="text-align:right">1.5</td></tr>
+        <tr><td>10　本番の切り替え</td><td>公開・切り替えと、事務局向けの手順1枚</td><td style="text-align:right">1.0</td></tr>
+        <tr><td><b>小計</b></td><td></td><td style="text-align:right"><b>12.0</b></td></tr>
+        <tr><td>見込み違いへの備え（2割）</td><td>共有シートの形や読み取りの許可が分かってから決まる部分があるため</td><td style="text-align:right">2.4</td></tr>
+        <tr><td><b>合計</b></td><td><b>約14時間</b></td><td style="text-align:right"><b>14.4</b></td></tr>
       </tbody>
     </table>
-    <p class="note" data-a="fade" style="--d:1s;margin-top:auto;font-size:17px">今ある仕組み（毎朝の名簿取り込み・登録時の自動承認・承認待ちのお知らせメール・管理画面の照合表示・退会の処理）を作り替えて使う前提です。共有シートを直接読めない場合や、12/9 の決定で範囲が変わる場合は見直します。</p>
+    <p class="note" data-a="fade" style="--d:1s;margin-top:auto;font-size:17px">今ある仕組み（毎朝の名簿取り込み・登録時の自動承認・承認待ちのお知らせメール・承認完了メール・管理画面の照合表示・退会の処理）を作り替えて使う前提です。共有シートを直接読めない場合や、12/9 の決定で範囲が変わる場合は見直します。</p>
   </div>
 </section>
 </div>
