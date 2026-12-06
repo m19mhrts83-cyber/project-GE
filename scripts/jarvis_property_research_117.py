@@ -557,7 +557,52 @@ def fingerprint_index(sb: Any) -> dict[str, str]:
     return index
 
 
-def kurashift_insert_payload(row: dict[str, Any]) -> dict[str, Any]:
+def deal_match_score(row: dict[str, Any], criteria_blob: str | None) -> float | None:
+    """物件メール取込（S1 の [Grok調査] 行）と同じ計算で match_score を出す。
+
+    score_text（題名・地域・価格・調査項目の文）＋ grok_match_score（路線価・浸水の該当）。
+    KURASHIFT 千三つの一覧は match_score 順なので、未計算（null）だと一覧に出ない。
+    計算の部品を読めない環境（Gmail の部品が無い等）では None（列を入れない）。
+    """
+    if criteria_blob is None:
+        return None
+    try:
+        from jarvis_kurashift_property_mail_match import grok_match_score, score_text
+    except Exception:
+        return None
+    fields = (row.get("summary_json") or {}).get("research_117", {}).get("fields") or {}
+    vals = {k: str((v or {}).get("value") or "") for k, v in fields.items() if isinstance(v, dict)}
+    parts = [str(row.get("title") or ""), str(row.get("area") or "")]
+    if row.get("price_man") is not None:
+        parts.append(f"価格 {row['price_man']:g}万円" if isinstance(row["price_man"], (int, float)) else "")
+    labels = {"yield_pct": "表面利回り", "land_value_man": "土地値", "land_ratio_pct": "土地値割合",
+              "land_method": "土地評価", "hazard_flood": "浸水", "seismic": "耐震", "rebuild": "再建築",
+              "urbanization": "都市計画", "road_access": "接道"}
+    for k, label in labels.items():
+        v = vals.get(k)
+        if v and v != UNKNOWN:
+            parts.append(f"{label} {v}")
+    grok = {
+        "land_method": "路線価" if vals.get("land_method", "").startswith("路線価") else "",
+        "route_price_tsubo": vals.get("land_value_man") if vals.get("land_method", "").startswith("路線価") else "",
+        "hazard_flood": "該当" if vals.get("hazard_flood") not in (None, "", UNKNOWN, "なし", "該当なし", "対象外")
+        and "なし" not in vals.get("hazard_flood", "") else "",
+    }
+    base, _hits = score_text("\n".join(p for p in parts if p), criteria_blob)
+    return grok_match_score(grok, base)
+
+
+def load_criteria_blob(sb: Any) -> str | None:
+    """買い進め条件（S1 の物件メール取込と同じ読み方）。読めない時は None（match_score を付けない）。"""
+    try:
+        from jarvis_kurashift_property_mail_match import load_criteria_blob as _load
+
+        return _load(sb)
+    except Exception:
+        return None
+
+
+def kurashift_insert_payload(row: dict[str, Any], criteria_blob: str | None = None) -> dict[str, Any]:
     """新しい物件として入れる時の行。列 source は other、117 の印は summary_json に持つ。"""
     fields = (row.get("summary_json") or {}).get("research_117", {}).get("fields") or {}
     yld = _num((fields.get("yield_pct") or {}).get("value"))
@@ -573,6 +618,9 @@ def kurashift_insert_payload(row: dict[str, Any]) -> dict[str, Any]:
     }
     if yld is not None:
         out["yield_pct"] = yld
+    score = deal_match_score(row, criteria_blob)
+    if score is not None:
+        out["match_score"] = score
     return out
 
 
@@ -599,7 +647,7 @@ def _readback_ok(got: dict[str, Any] | None, row: dict[str, Any]) -> bool:
 
 
 def kurashift_upsert(sb: Any, row: dict[str, Any], index: dict[str, str] | None, *,
-                     dry_run: bool) -> dict[str, Any]:
+                     dry_run: bool, criteria_blob: str | None = None) -> dict[str, Any]:
     """1件を upsert。戻り値: {op: insert/update/same/upsert, ok, deal_id, deal（読み返し）, payload}。
 
     指紋に一意制約は無い（20260825 の索引は一意でない）ので、DB の on_conflict ではなく
@@ -610,12 +658,12 @@ def kurashift_upsert(sb: Any, row: dict[str, Any], index: dict[str, str] | None,
     if dry_run:
         if index is None:
             op = "upsert"  # 照合していない（環境変数なし）
-            payload: dict[str, Any] = kurashift_insert_payload(row)
+            payload: dict[str, Any] = kurashift_insert_payload(row, criteria_blob)
         elif existing:
             op, payload = "update", {"deal_id": existing, "summary_json.research_source": "orca",
                                      "summary_json.research_117": row["summary_json"]["research_117"]}
         else:
-            op, payload = "insert", kurashift_insert_payload(row)
+            op, payload = "insert", kurashift_insert_payload(row, criteria_blob)
         return {"op": op, "ok": True, "deal_id": existing or row["id"], "payload": payload, "deal": None}
     from jarvis_kurashift_deal_events import insert_deal_event
 
@@ -634,7 +682,7 @@ def kurashift_upsert(sb: Any, row: dict[str, Any], index: dict[str, str] | None,
                               payload={"run_id": row["summary_json"]["research_117"].get("run_id"), "agent": "117"})
         deal_id = existing
     else:
-        ins = sb.table(DEALS_TABLE).insert(kurashift_insert_payload(row)).execute()
+        ins = sb.table(DEALS_TABLE).insert(kurashift_insert_payload(row, criteria_blob)).execute()
         deal_id = str((ins.data or [{}])[0].get("id") or "")
         op = "insert"
         if index is not None and deal_id:
@@ -667,11 +715,13 @@ def step07_import(run: dict[str, Any]) -> list[dict[str, Any]]:
     fail_keys = set((os.environ.get("JARVIS_117_FAIL_IMPORT") or "").split(","))  # テスト用
     sb: Any = None
     index: dict[str, str] | None = None
+    criteria_blob: str | None = None
     if mode in ("apply", "dry-run") and rows:
         if mode == "apply" or sb_env_ready():
             try:
                 sb = sb_connect()
                 index = fingerprint_index(sb)
+                criteria_blob = load_criteria_blob(sb)
             except (Exception, SystemExit) as e:  # 接続できない時は全件を次回へ（再調査しない）
                 if mode == "apply":
                     write_json(state_dir() / "pending_imports.json", rows)
@@ -704,7 +754,7 @@ def step07_import(run: dict[str, Any]) -> list[dict[str, Any]]:
                                        "trial_target": "~/.jarvis_state/117/kurashift_deals_trial.jsonl"})
             continue
         try:
-            res = kurashift_upsert(sb, row, index, dry_run=(mode == "dry-run"))
+            res = kurashift_upsert(sb, row, index, dry_run=(mode == "dry-run"), criteria_blob=criteria_blob)
         except Exception as e:
             res = {"op": "error", "ok": False, "reason": type(e).__name__}
         if not res.get("ok"):
@@ -822,12 +872,15 @@ def report_text(run: dict[str, Any], status: str) -> str:
     s = run.get("stages", {})
     h = s.get("n03", {}).get("health", {})
     use = h.get("orca", {}).get("why", "—")
+    mode = run.get("mode") or "trial"
+    title = {"trial": "試運転", "dry-run": "dry-run"}.get(mode)
+    imported_word = {"trial": "取込(試)", "dry-run": "取込(予定)"}.get(mode, "取込")
     lines = [
-        "【報告】117 物件調査代行・試運転",
+        "【報告】117 物件調査代行" + (f"・{title}" if title else ""),
         f"状態: {status}",
         f"担当: {run.get('claim', {}).get('holder', '—')}（予定 {run.get('planned', '—')}）",
         f"調査 {len(run.get('targets', []))}・合格 {len(run.get('passed', []))}・"
-        f"取込(試) {s.get('n08', {}).get('imported', 0)}・B {run['counts'].get('b_lane', 0)}",
+        f"{imported_word} {s.get('n08', {}).get('imported', 0)}・B {run['counts'].get('b_lane', 0)}",
         f"保留 {len(run.get('held', []))}・取込失敗 {s.get('n08', {}).get('failed', 0)}",
         f"使用量: {use}",
     ]
@@ -840,7 +893,9 @@ def report_text(run: dict[str, Any], status: str) -> str:
     if week:
         lines.append("今週の担当別（記録のある分）:")
         lines += owner_lines(by_owner(week))
-    lines.append("（試運転: Slack へは投稿していない）")
+    lines.append({"trial": "（試運転: Slack へは投稿していない）",
+                  "dry-run": "（dry-run: 何も書いていない・Slack へは投稿していない）"}.get(
+        mode, "（KURASHIFT・台帳へ書き込み済み。Slack へはまだ投稿していない）"))
     return "\n".join(lines)
 
 
@@ -860,7 +915,9 @@ def step09_report(run: dict[str, Any]) -> None:
     if "#ai-hub" in why or status.startswith("失敗（稼働") or "代理" in why:
         run["would_write"].append({"step": "n10", "target": "Slack #ai-hub", "op": "担当変更・代行しない日の1行",
                                    "line": f"117 物件調査代行: {why or status}"})
-    stage(run, "n10", "一部", saved=True, posted=False, note="保存済みだが未投稿（試運転は投稿しない）")
+    note = "保存済みだが未投稿（試運転は投稿しない）" if (run.get("mode") or "trial") == "trial" \
+        else "保存済みだが未投稿（Slack 投稿は未実装）"
+    stage(run, "n10", "一部", saved=True, posted=False, note=note)
 
 
 # ---------------------------------------------------------------- 工程11 担当権返却・工程12 終了

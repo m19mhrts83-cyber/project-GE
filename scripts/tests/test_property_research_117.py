@@ -481,3 +481,51 @@ class WriteModes(Base):
         self.assertEqual([m.ledger_result(x) for x in ("正常", "正常0件", "担当外", "一部", "失敗", "異常（114 の振分）",
                                                        "途中停止", None)],
                          ["success"] * 3 + ["partial"] + ["failed"] * 4)
+
+    def test_apply_insert_gets_match_score_like_s1_rows(self):
+        # KURASHIFT 千三つの一覧は match_score 順。S1 の [Grok調査] 行と同じ計算で付ける（2026-12-06）
+        import types
+
+        calls = {}
+
+        def score_text(text, blob):
+            calls["text"], calls["blob"] = text, blob
+            return 7.0, ["戸建"]
+
+        def grok_match_score(grok, base):
+            calls["grok"] = grok
+            return base + 0.5
+
+        fake = types.SimpleNamespace(score_text=score_text, grok_match_score=grok_match_score,
+                                     load_criteria_blob=lambda sb: "条件")
+        rid = self.two_targets()
+        with patch.dict(sys.modules, {"jarvis_kurashift_property_mail_match": fake}):
+            code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)),
+                                     "--mode", "apply")
+        self.assertEqual(code, 0, out)
+        scores = [d.get("match_score") for d in self.sb.tables["kurashift_re_deals"]]
+        self.assertEqual(scores, [7.5, 7.5])
+        self.assertEqual(calls["blob"], "条件")
+        self.assertIn("表面利回り 12", calls["text"])
+        self.assertEqual(calls["grok"]["land_method"], "路線価")
+        self.assertEqual(calls["grok"]["hazard_flood"], "")  # 「なし」は該当にしない
+
+    def test_match_score_is_left_out_when_parts_unreadable(self):
+        row = m.deal_row({"target_key": "k", "title": "架空", "area": "架空市"},
+                         {"fields": good_fields(), "researcher": "orca"}, "r")
+        self.assertNotIn("match_score", m.kurashift_insert_payload(row, None))
+        with patch.dict(sys.modules, {"jarvis_kurashift_property_mail_match": None}):  # import できない
+            self.assertIsNone(m.deal_match_score(row, "条件"))
+
+    def test_report_words_follow_mode(self):
+        rid = self.two_targets()
+        code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)),
+                                 "--mode", "apply")
+        self.assertEqual(code, 0, out)
+        text = (self.dir / "s" / "reports" / f"{rid}.txt").read_text()
+        self.assertNotIn("試運転", text)
+        self.assertNotIn("取込(試)", text)
+        self.assertIn("【報告】117 物件調査代行\n", text)
+        self.assertIn("取込 2", text)
+        run = {"mode": "trial", "stages": {}, "counts": {}, "targets": [], "claim": {}}
+        self.assertIn("試運転", m.report_text(run, "正常0件"))
