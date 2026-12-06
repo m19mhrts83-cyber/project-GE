@@ -18,7 +18,7 @@ WeStudy／GitHub Actions の失敗、LINE オープンチャット取込、**Gma
 - **FlowForge（移行期間の参考・読むだけ）**: [flow_S5g_i7CCiE0P6RKIp2_MkMTA](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_S5g_i7CCiE0P6RKIp2_MkMTA)
 - 一覧・進捗: [`15_FlowForge全体系_進捗_20261010.md`](../../15_FlowForge全体系_進捗_20261010.md)
 - 設計の流れ図: [`flow.md`](./flow.md)
-- FlowForge「エージェントへの指示」貼付: [`flowforge_エージェントへの指示.md`](./flowforge_エージェントへの指示.md)（たたき台。下の表が実装正）
+- FlowForge「エージェントへの指示」貼付: 全文は非公開リポ project-GE-private の `flowforge_エージェントへの指示.private.md`（いけともさんの受講者向け資料のため・2026-12-06。公開側の [`flowforge_エージェントへの指示.md`](./flowforge_エージェントへの指示.md) は置き場の案内だけ）（たたき台。下の表が実装正）
 - 異常時: [`docs/incident-flow.md`](./docs/incident-flow.md)
 
 ### FlowForge指示 → 実装の具体化（2026-10-11）

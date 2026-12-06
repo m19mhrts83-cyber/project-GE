@@ -91,3 +91,9 @@ apps/trade-desk/lib/transferRails.generated.ts
 
 # いけともさん（池田朋弘さん）ハンズオンの配布プロンプトの型（受講者だけが使う。公開しない。画面は Supabase の agent_prompt_templates から読む。2026-12-06）
 config/iketomo_prompt_templates.private.json
+
+# いけともさんの FlowForge「エージェントへの指示」原文を含む md（受講者向け資料。公開側は案内だけ。2026-12-06）
+docs/AIエージェントチーム/100_連絡・物件動向把握室/111_パートナー連絡整理係/エージェント指示_FlowForge貼付.private.md
+docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/flowforge_エージェントへの指示.private.md
+docs/AIエージェントチーム/600_リソース・家計室/618_資産記録・エビデンス係/エージェント指示_618具体化.private.md
+docs/AIエージェントチーム/600_リソース・家計室/618_資産記録・エビデンス係/エージェント指示_FlowForge原文.private.md
