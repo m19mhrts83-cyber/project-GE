@@ -35,7 +35,8 @@ while ! mkdir "$PW_LOCK" 2>/dev/null; do
   sleep 3
 done
 echo "csv_weekly pid=$$ at=$(date +%Y-%m-%dT%H:%M:%S%z)" >"${PW_LOCK}/owner.txt"
-trap 'rm -rf "$PW_LOCK" 2>/dev/null || true; rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT INT TERM
+PW_HELD=1
+trap '[[ "$PW_HELD" -eq 1 ]] && rm -rf "$PW_LOCK" 2>/dev/null; rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT INT TERM
 STAMP="$(date +%Y%m%d_%H%M%S)"
 LOG="${LOG_DIR}/weekly_${STAMP}.log"
 YEAR="$(date +%Y)"
@@ -214,5 +215,16 @@ LOCAL_CSV="${LOCAL_CSV_DIR}/Zaim.${YEAR}年度.local_copy.csv"
     # export 自体は成功。push 一部失敗でも last_ok=true（CSV 正本は新しい）
     write_state "1" "export ok · push partial fail（ログ参照・再実行可）" "$CSV_OUT" "push_partial"
   fi
+  # Zaim 重複外し（型Aのみ・1回5件まで）。2026-12-06 松野さん決定で週2回自動。
+  # CSV 取込み成功後だけ。失敗しても取込み全体は失敗にしない。型Bは候補数だけ出す。
+  # dup_exclude 自身が Playwright 共有ロックを取るため、runner 側のロックを先に手放す。
+  rm -rf "$PW_LOCK" 2>/dev/null || true
+  PW_HELD=0
+  echo "# --- zaim dup exclude (type A only, max 5) ---"
+  set +e
+  "$PY" "${REPO_DIR}/scripts/jarvis_zaim_dup_exclude.py" --apply --yes --types A --max 5
+  DUP_RC=$?
+  set -e
+  echo "# zaim dup exclude rc=${DUP_RC}（0以外でも取込みは成功扱い。上の DUP_SUMMARY 行を参照）"
   echo "# end ok $(date '+%Y-%m-%d %H:%M:%S %z') push_ok=${PUSH_OK}"
 } >>"$LOG" 2>&1
