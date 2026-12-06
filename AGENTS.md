@@ -11,7 +11,7 @@
 
 決まり:
 1. 場所の一覧は `config/private_paths.txt`（`.gitignore` にも同じ行）。新しい種類の機微なフォルダを作ったら、そこに足してから使う。非公開リポへ写す（バックアップする）範囲は `config/private_sync_paths.txt` で、写したいなら両方に足す。ブラウザのプロファイル・Cookie・キャッシュは非公開リポにも置かない
-2. Mac ではファイルは今の場所のまま。`launchd/main_checkout_sync_runner.sh` が 30 分ごとに `scripts/private_data_sync.py` で非公開リポへ写す（push）・戻す（restore）。スクリプトのパスは変えない
+2. Mac ではファイルは今の場所のまま。`launchd/main_checkout_sync_runner.sh` が 30 分ごとに `scripts/private_data_sync.py` で非公開リポへ写す（push）・戻す（restore）。スクリプトのパスは変えない。非公開側で PR マージした新しい版は push が Mac へ戻し、両方で変わったものは上書きせず #ai-hub に出す（2026-12-06〜・手順は `docs/運用コマンド一覧.md` の main checkout 追従）
 3. Actions で写しが要るときは `.github/actions/private-data`（`secrets.PRIVATE_DATA_DEPLOY_KEY`、読み取り専用）で重ねる。コミットはしない
 4. PR と main への push は `Public guard`（`scripts/public_repo_guard.py`）が変更分を見て、非公開の場所・メールアドレス・電話番号・口座番号らしき数字・IP・会員の列を持つ CSV・録音を止める。Mac では `sh scripts/install_git_hooks.sh` でコミット前にも止まる
 5. ガードに止められたら、まず非公開リポへ移す。見本や公式窓口など公開してよいものだけ、その行に `public-ok`（理由つき）か `config/public_guard_allow.txt`。迷ったら公開しない
