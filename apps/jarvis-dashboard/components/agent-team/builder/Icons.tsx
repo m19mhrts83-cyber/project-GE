@@ -20,7 +20,12 @@ export type IconName =
   | "retry"
   | "nextrun"
   | "copy"
-  | "data";
+  | "data"
+  | "pause"
+  | "prev"
+  | "skip"
+  | "bolt"
+  | "replay";
 
 const PATHS: Record<IconName, ReactNode> = {
   clock: (
@@ -82,6 +87,11 @@ const PATHS: Record<IconName, ReactNode> = {
   next: <path d="M5 12h13M13 7l5 5-5 5" />,
   retry: <path d="M9 14 4.500 9.500 9 5M5 9.500h9a5.500 5.500 0 0 1 0 11h-3" />,
   nextrun: <path d="M4 17c5 0 7-3 9-6s4-5 7-5M16 6h4v4" />,
+  pause: <path d="M8.5 5.5v13M15.5 5.5v13" />,
+  prev: <path d="M17.5 6v12L8 12l9.5-6ZM6 6v12" />,
+  skip: <path d="M6.5 6v12L16 12 6.500 6ZM18 6v12" />,
+  bolt: <path d="M13 3 5 13.500h5.500L9.500 21l8.500-11h-5.500L13 3Z" />,
+  replay: <path d="M5 12a7 7 0 1 0 2.200-5.100M5 4.500V8h3.500" />,
   copy: (
     <>
       <rect x="8.500" y="8.500" width="11" height="11" rx="2" />

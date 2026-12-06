@@ -59,6 +59,11 @@ export function plainCondition(e: Pick<FlowEdge, "condition" | "plain_condition"
   return TECH.test(c.replace(PLAIN_WORDS, "")) ? "" : c;
 }
 
+/** 人向けの層に出してよい文か（技術の名前＝スクリプト名・変数名・フラグ・工程 ID が入っていない）。再生の字幕でも使う */
+export function isPlainText(s: string): boolean {
+  return !TECH.test((s || "").replace(PLAIN_WORDS, ""));
+}
+
 /** 要点の工程: 始まり・松野さんが決める所・知らせる所・終わり。工程の多い図は、まずこれだけを出す */
 export const isKeyStep = (s: MapStep) => s.isStart || s.isDecision || s.isEnd || s.channels.length > 0;
 

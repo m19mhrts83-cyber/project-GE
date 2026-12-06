@@ -1,6 +1,6 @@
 # 社員ビルダー（工程を見る・社員を作る）— 第1弾・第2弾 2026-12-06
 
-ダッシュボードの `/agent-team/[id]` で、社員フォルダの `flow.json` から **工程表・フロー図・▶工程の再生・「社員を作る」プロンプト** を出す仕組み。
+ダッシュボードの `/agent-team/[id]` で、社員フォルダの `flow.json` から **工程表・フロー図・流れを再生（動画のような再生）・「社員を作る」プロンプト** を出す仕組み。
 プロンプトは AI を呼ばずにテンプレート差し込みで作る（同じ `flow.json` から、画面と CLI で同じ文）。
 
 - 決定（2026-12-06 松野さん）: 工程は会話で `flow.json` を直す（画面は見るだけ）／第1弾は 613（見る→プロンプト）と 311（FlowForge から移す試し）／FlowForge は読むだけの保管、磨き上げはチャッピーで `flow.json` を点検／配布は別リポ（今回は作らない）、profile の土台だけ。
@@ -28,6 +28,8 @@
 | 画面用の写し | `apps/jarvis-dashboard/data/agentFlows/<id>.json`・`index.ts`・`builder.json` | 生成器（手で直さない） |
 | 変数の見本 | `config/profile.example.yaml`（自分用は `config/profile.yaml`、Git に入れない） | 人 |
 | 社員ページの型 | [`社員ページの見せ方の決まり.md`](./社員ページの見せ方の決まり.md)（画面は `/agent-team/<番号>`） | 人（UI/UX の決まり） |
+| 流れを再生 | `apps/jarvis-dashboard/lib/agentFlowStory.ts`（場面と字幕）・`components/agent-team/builder/FlowStory.tsx`・再生だけのページ `/agent-team/<番号>/story`・録画 `apps/jarvis-dashboard/scripts/record_flow_story.mjs`（手で動かす） | プログラム（AI 不使用）。決まりは「社員ページの見せ方の決まり」§9 |
+| 動く組織図 | `scripts/agent_team_org_chart.py` → `apps/jarvis-dashboard/data/agentOrg.json`（週次で自動・増減がある時だけ）・`components/agent-team/builder/OrgMotion.tsx` | プログラム（手で書かない） |
 | 導入の聞き取り | [`導入の聞き取りプロンプト.md`](./導入の聞き取りプロンプト.md)（画面は `/agent-team/setup`） | 自作（型は参考） |
 | いけともさんの原文の型 | Supabase `agent_prompt_templates`（原文は公開リポに置かない）・置き直し `scripts/agent_prompt_template_seed.py`・組み立て `apps/jarvis-dashboard/lib/iketomoPrompt.ts` | 原文＝いけともさん（受講者向け）・差し込み＝プログラム |
 | テスト | `scripts/tests/test_agent_builder.py`・`test_agent_builder_phase2.py`（直書きの検査を含む）・`test_agent_builder_iketomo.py`（写しに原文が無いことの照合を含む） | — |

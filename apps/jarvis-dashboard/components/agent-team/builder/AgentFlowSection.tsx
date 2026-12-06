@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ACTOR_CLASS,
   ACTOR_KIND,
@@ -13,7 +13,6 @@ import ReviewLoop, { PromptSummaryBox } from "./ReviewLoop";
 import FlowMap from "./FlowMap";
 import Icon, { ACTOR_ICON_NAME } from "./Icons";
 import { aiPageData, aiPageMarkdown } from "@/lib/agentFlowMap";
-import FlowPlayer from "./FlowPlayer";
 
 const FOLD_OVER = 30; // 30工程を超えたら、最初のレーン以外は畳んでおく
 
@@ -51,17 +50,15 @@ function ChannelChips({ channels }: { channels?: string[] }) {
 function NodeCard({
   node,
   fixPrompt,
-  playing,
   channels,
 }: {
   node: FlowNode;
   fixPrompt?: string;
-  playing: boolean;
   channels?: string[];
 }) {
   return (
-    <li className={`ab-node ab-a-${ACTOR_CLASS[node.actor] || "unk"} ${playing ? "is-playing" : ""}`} id={`step-${node.id}`}>
-      <details open={playing || undefined}>
+    <li className={`ab-node ab-a-${ACTOR_CLASS[node.actor] || "unk"}`} id={`step-${node.id}`}>
+      <details>
         <summary>
           <span className="ab-node-no">{node.number}</span>
           <span className="ab-chip" title={node.actor} aria-label={`主体 ${node.actor}`}>
@@ -311,19 +308,10 @@ export function AgentFlowDetail({
   const { flow } = payload;
   const c = flow.counts;
   const channels = payload.node_channels || {};
-  const [playIndex, setPlayIndex] = useState<number | null>(null);
-  const playingId = playIndex === null ? null : flow.nodes[playIndex]?.id;
   const fold = c.nodes > FOLD_OVER;
   const [openLanes, setOpenLanes] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(flow.lanes.map((l, i) => [l.id, !fold || i === 0]))
   );
-
-  // 再生中の工程のレーンは開く
-  useEffect(() => {
-    if (!playingId) return;
-    const lane = flow.nodes.find((n) => n.id === playingId)?.lane;
-    if (lane && !openLanes[lane]) setOpenLanes((o) => ({ ...o, [lane]: true }));
-  }, [playingId, flow.nodes, openLanes]);
 
   const byLane = useMemo(() => {
     const m = new Map<string, FlowNode[]>();
@@ -430,7 +418,6 @@ export function AgentFlowDetail({
                     key={n.id}
                     node={n}
                     fixPrompt={payload.node_fix_prompts[n.id]}
-                    playing={n.id === playingId}
                     channels={channels[n.id]}
                   />
                 ))}
@@ -454,8 +441,6 @@ export function AgentFlowDetail({
           <span className="meta">報告先は未記入</span>
         )}
       </div>
-
-      <FlowPlayer flow={flow} index={playIndex} onIndex={setPlayIndex} />
 
       <span id="ai-unconfirmed" className="ap-anchor" />
       {c.actor_unconfirmed ? (

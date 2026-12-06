@@ -6,6 +6,8 @@ import { getAgentFlow } from "@/lib/agentFlowData";
 import { ACTOR_CLASS, plainTitle } from "@/lib/agentFlow";
 import { pageStats, stripMarks } from "@/lib/agentFlowMap";
 import AiLayer from "@/components/agent-team/builder/AiLayer";
+import FlowStory from "@/components/agent-team/builder/FlowStory";
+import StoryReplayCta from "@/components/agent-team/builder/StoryReplayCta";
 import Icon, { ACTOR_ICON_NAME } from "@/components/agent-team/builder/Icons";
 import { reportRoutes, scheduleRows } from "@/lib/agentRunSummary";
 import "../../agent-builder.css";
@@ -88,6 +90,12 @@ export default async function AgentTeamDetailPage({
   // 図のいちばん上の「きっかけ」。言い換えがあればその文、無ければ合図の種類だけ（長い元の記録は上の「いつ動く」に出ている）
   const startLines = schedule.map((r) => r.label || r.detail).filter(Boolean);
   const statusTone = STATUS_TONE[agent.status] || "idle";
+  // 流れを再生: 最後の場面（知らせる先）。言い換えがあればその文、無ければ報告先の表から
+  const storyEnd = plain?.outputs?.length ? plain.outputs : routes.map((r) => `${r.tool} ${r.channel} へ（${r.what}）`);
+  // 人の工程の主語。このページのほかの所（「松野さんが決める所」）と同じ呼び名にそろえる
+  const ownerLabel = "松野さん";
+  // 仕上げの振り返り: 試運転中・動いている社員だけ、上の方に「流れを再生で振り返る」を出す
+  const showReplay = !!flowPayload && (agent.status === "運用確認" || agent.status === "運用");
 
   return (
     <Shell active="/agent-team">
@@ -167,6 +175,8 @@ export default async function AgentTeamDetailPage({
           <p className="ap-noflow">この社員は、まだ工程（仕事の流れ）を書いていません。下の「詳細・AI 向け」に今ある記録があります。</p>
         )}
       </header>
+
+      {showReplay ? <StoryReplayCta stageWord={STATUS_PLAIN[agent.status] || agent.status} /> : null}
 
       {/* 上の層: 松野さんが判断するための物（専門用語・ファイル名・ID を出さない） */}
       <section className="card ap-brief" aria-label="この社員の動き">
@@ -280,6 +290,17 @@ export default async function AgentTeamDetailPage({
           </p>
         ) : null}
       </section>
+
+      {flowPayload ? (
+        <FlowStory
+          flow={flowPayload.flow}
+          nodeChannels={flowPayload.node_channels}
+          startLines={startLines}
+          endLines={storyEnd}
+          ownerLabel={ownerLabel}
+          agentLabel={`${agent.id} ${agent.name}`}
+        />
+      ) : null}
 
       {flowPayload ? <AgentFlowHuman payload={flowPayload} agentName={agent.name} startLines={startLines} /> : null}
 

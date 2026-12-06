@@ -7,6 +7,8 @@ import TimeUsePanel from "@/components/agent-team/TimeUsePanel";
 import WeeklyActivityPanel from "@/components/agent-team/WeeklyActivityPanel";
 import WeeklyChangesPanel, { type WeeklyChangeWeek } from "@/components/agent-team/WeeklyChangesPanel";
 import changesData from "@/data/agentTeamChanges.json";
+import orgData from "@/data/agentOrg.json";
+import type { OrgSkeleton } from "@/lib/agentOrg";
 import scheduleData from "@/data/agentTeamSchedule.json";
 import syncState from "@/data/agentTeamSyncState.json";
 import faces from "@/data/slackCaptainFaces.json";
@@ -76,7 +78,7 @@ export default function AgentTeamPage() {
           </Suspense>
         }
         flowSummaries={getAgentFlowSummaries()}
-        advisors={team.advisors || []}
+        org={orgData as OrgSkeleton}
         activityCount={team.agents.filter((a) => a.status === "運用確認" || a.status === "運用" || a.status === "設計中").length}
         activity={
           <Suspense fallback={<p className="meta">週次稼働を読み込み中…</p>}>
