@@ -25,8 +25,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_builder_prompt as abp  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
-SAMPLE_HUB = REPO / "docs" / "AIエージェントチーム" / "社員ビルダー" / "見本チーム"
-OUT = REPO / "apps" / "jarvis-dashboard" / "demo" / "data"
+# このリポでは見本チーム→ダッシュボードの demo/data。配布用の入れ物（scripts/agent_builder_starter.py で作る）では
+# 自分のチーム docs/AIエージェントチーム → apps/agent-builder/demo/data（あるほうを使う）
+_SAMPLE = REPO / "docs" / "AIエージェントチーム" / "社員ビルダー" / "見本チーム"
+SAMPLE_HUB = _SAMPLE if _SAMPLE.is_dir() else REPO / "docs" / "AIエージェントチーム"
+_DASH = REPO / "apps" / "jarvis-dashboard"
+OUT = (_DASH if _DASH.is_dir() else REPO / "apps" / "agent-builder") / "demo" / "data"
 NO_DECISIONS = REPO / "config" / "__demo_no_decisions__.json"  # 存在しない置き場（本物の判断ログを読まない）
 
 # 生成器の文に入っている、この家だけの呼び名を一般の言葉にする（デモで見せる文だけ）
@@ -63,7 +67,10 @@ def _rel(hub: Path) -> str:
 
 
 def build(hub: Path) -> dict[str, str]:
-    reg = yaml.safe_load((hub / "agents_registry.yaml").read_text(encoding="utf-8")) or {}
+    reg_path = hub / "agents_registry.yaml"
+    if not reg_path.is_file():
+        raise OSError(f"登記簿がありません: {reg_path}")
+    reg = yaml.safe_load(reg_path.read_text(encoding="utf-8")) or {}
     owner = str((reg.get("owner") or {}).get("display_name") or "オーナー")
     vals = demo_profile(owner)
     hub_rel = _rel(hub)
@@ -125,6 +132,8 @@ def build(hub: Path) -> dict[str, str]:
         "generated_by": "scripts/agent_builder_demo.py",
         "source_note": "架空の見本チーム。実在の人・会社・物件・金額・連絡先は入れていない",
         "owner": owner,
+        # 見本（架空）のチームか。画面の頭に「デモ・架空の見本」と出すかどうか
+        "sample": bool(reg.get("sample")),
         "updated": str(reg.get("updated") or ""),
         "departments": [
             {"id": did, "name": str(d.get("name") or ""), "status": str(d.get("status") or ""), "moved_to": str(d.get("moved_to") or "")}

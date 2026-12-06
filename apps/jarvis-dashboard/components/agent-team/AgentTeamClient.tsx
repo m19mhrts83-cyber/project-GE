@@ -38,6 +38,7 @@ const ORG_LABELS = {
   ownerName: "松野さん",
   leadRole: "チーム Orca の束ね",
   footNote: "社員フォルダとボットの一覧から、毎週土曜に自動で作り直します。",
+  emptyLeadText: "大佐は未登録",
 };
 
 const ORCA_KIND_LABEL: Record<string, string> = {

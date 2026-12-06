@@ -33,6 +33,7 @@
 | 導入の聞き取り | [`導入の聞き取りプロンプト.md`](./導入の聞き取りプロンプト.md)（画面は `/agent-team/setup`） | 自作（型は参考） |
 | いけともさんの原文の型 | Supabase `agent_prompt_templates`（原文は公開リポに置かない）・置き直し `scripts/agent_prompt_template_seed.py`・組み立て `apps/jarvis-dashboard/lib/iketomoPrompt.ts` | 原文＝いけともさん（受講者向け）・差し込み＝プログラム |
 | デモ画面（ログイン無し・見本だけ） | [`デモ画面.md`](./デモ画面.md)・見本チーム [`見本チーム/`](./見本チーム/)・生成 `scripts/agent_builder_demo.py` → `apps/jarvis-dashboard/demo/data/`・ビルド `AGENT_BUILDER_DEMO=1`（`npm run build:demo`） | プログラム（AI 不使用） |
+| 人に渡す（相手の環境に入れる） | 手順書 [`相手の環境に入れる手順.md`](./相手の環境に入れる手順.md)・入れ物を作る `scripts/agent_builder_starter.py --out <空のフォルダ>`・相手が1回だけ動かす `scripts/agent_builder_setup.py`（profile・登記簿・最初の1体・画面のデータ）・写真 `screens_handoff_20261206/` | プログラム（AI 不使用）。テスト `test_agent_builder_starter.py` |
 | テスト | `scripts/tests/test_agent_builder.py`・`test_agent_builder_phase2.py`（直書きの検査を含む）・`test_agent_builder_iketomo.py`（写しに原文が無いことの照合を含む） | — |
 
 ## 使い方
