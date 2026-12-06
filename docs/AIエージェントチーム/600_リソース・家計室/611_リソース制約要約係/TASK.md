@@ -71,6 +71,20 @@
 - 配車案の `--post` で `.jarvis_state/dispatch_queue/<配車ID>.json` を残し、投稿に「配車ID」を入れる
 - 未了: `JARVIS_DISPATCH_LAUNCH_ENABLE=1` の有効化（最初の 1 件を松野さんに見せてから）、SLACK_BOT_TOKEN でスレッド返信できるかの確認、`claude -p`／`codex exec` の権限設定の実地確認
 
+## 使用量の見張りと是正（2026-12-06 松野さん「使用量の把握は最重要」）
+
+- 目的: ①使用量の取り込みを毎日見張り、おかしい時は是正の一手まで出す ②使用量にまつわる判断と結果を判断ログに貯め、改善のサイクルを回す
+- 実装: `scripts/jarvis_ai_usage_watch.py`（AI なし）＋テスト `scripts/tests/test_ai_usage_watch.py`
+- 工程:
+  1. プログラム（launchd `freshness_watch_runner.sh`・毎日 08:20／18:20）: 4者の枠を snapshot と同じ口で読む（直接読めない者は1回だけ読み直す）、Cursor の Chrome 取得の state、ホークの読み（Grok Bot アプリ・cursor.com の古い方を捨てず、測った時刻の新しい方）、`/ai-usage` の最後の写しを読む
+  2. プログラム: (a) 古さ (b) 取得の失敗 (c) ペース超過 (d) 方針の線 (e) 写しの停止 を判定
+  3. 外部サービス（Slack #ai-hub・既存 Webhook の口）: 1件1〜2行＋次の一手（コマンドは1コマンド1ブロック）。同じ問題は1日1回、段階が上がれば再掲、直ったら復旧1行。投稿に失敗したら状態を進めず次の回にもう一度
+  4. プログラム（Supabase owner_decisions・surface=`ai_usage_watch`）: 警告・復旧をボットの判断として1行ずつ（idem_key で重ねない）。状態は `~/.local/state/ai-usage/watch_state.json`
+  5. 人間／ボット: 次の一手で動き、`--respond <キー> --by owner|<ボット名> --did '…'` で1行（理由は本人の言葉の時だけ `--reason`）
+  6. プログラム（土曜 9:00 の 314 週次 runner）: `--weekly --push --post` で件数・原因の多い順・直るまでの時間・繰り返し・直し候補1〜3行。sync_meta `ai_usage_watch_weekly`、警告があった週だけ #ai-hub → 閾値・手順の直しは松野さんが決めて 2. に戻す
+- 成功／部分成功／失敗: 投稿と記録の両方できた＝成功。投稿できて記録が soft-fail＝部分成功（stderr とログ `~/Library/Logs/jarvis_ai_usage/watch.log`）。投稿できない＝失敗（exit 1・次の回にもう一度）
+- 未確認: launchd 上での初回の実投稿（マージ後の 18:20 か翌 08:20）、`/ai-usage` 画面への週次の表示（今は sync_meta だけ。画面は別作業）
+
 ## 以前の完了タスクの記録（2026-11-01）
 
 以下は `ai-usage-management-20261101` の調査完了記録です。上の `611-impl-1` とは別タスクとして保持します。

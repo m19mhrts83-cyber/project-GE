@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-06T14:06:49+09:00",
+  "updated": "2026-12-06T14:41:38+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -6068,7 +6068,7 @@
           {
             "id": "schedule",
             "on": true,
-            "detail": "**週次**（既存週次に相乗り。専用スケジューラ乱立禁止）",
+            "detail": "**週次**（既存週次に相乗り。専用スケジューラ乱立禁止） / **毎日 08:20・18:20 使用量の見張り**（鮮度監視に相乗り・AI なし。`jarvis_ai_usage_watch.py`。流れは `49_` R13 の 7.）",
             "raw": "時間: **週次**（既存週次に相乗り。専用スケジューラ乱立禁止）"
           },
           {

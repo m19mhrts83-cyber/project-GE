@@ -11,10 +11,15 @@ source "$REPO_DIR/.env.jarvis_private"
 set +a
 PY="${JARVIS_PYTHON:-/Users/matsunomasaharu2/selenium_env/venv/bin/python}"
 # 611 Cursor 使用量の自動取得（非公開 API。失敗しても 0 で返り、手入力値が残る）
-"$PY" "$REPO_DIR/scripts/jarvis_cursor_usage_fetch.py" >/dev/null || echo "611 cursor_usage_fetch failed" >&2
+# 11/21〜12/06 ログイン切れの失敗が >/dev/null で誰にも見えなかった。結果はログに残し、失敗（last_fetch_error）は毎日の 611 見張りが #ai-hub に出す
+mkdir -p "$HOME/Library/Logs/jarvis_ai_usage"
+"$PY" "$REPO_DIR/scripts/jarvis_cursor_usage_fetch.py" >>"$HOME/Library/Logs/jarvis_ai_usage/cursor_fetch.log" 2>&1 || echo "611 cursor_usage_fetch failed" >&2
 # 611 AI 使用量の週次集計（相乗り。失敗しても 314 は止めない）
 # --push: 個人 jarvis-dashboard の既存 metrics／sync_meta(ai_usage_weekly) に書く（2026-11-09 松野さん了承）
 "$PY" "$REPO_DIR/scripts/jarvis_ai_usage_weekly.py" --push >/dev/null || echo "611 ai_usage_weekly failed" >&2
+# 611 使用量の見張りの週の振り返り: 警告の件数・原因の多い順・直るまでの時間・繰り返し・直しの候補1〜3行（AI なし）
+# 結果は sync_meta(ai_usage_watch_weekly)。警告があった週だけ #ai-hub に数行。失敗しても 314 は止めない
+"$PY" "$REPO_DIR/scripts/jarvis_ai_usage_watch.py" --weekly --push --post >>"$HOME/Library/Logs/jarvis_ai_usage/watch.log" 2>&1 || echo "611 ai_usage_watch weekly failed" >&2
 # ループウェア: 判断ログを機械で束ね、ルール候補（最大3件）を loopware「今週の学び」に置く（AI なし・失敗しても続ける）
 mkdir -p "$REPO_DIR/.jarvis_state/loopware"
 "$PY" "$REPO_DIR/scripts/jarvis_loopware_weekly.py" --publish \
