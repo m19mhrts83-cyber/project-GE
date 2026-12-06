@@ -154,7 +154,7 @@ class MailFlowTests(Base):
         with mock.patch("builtins.print") as pr:
             bucho.apply_from_gmail(dry_run=True, days=14, reprocess=False, notify_fn=self.notify)
         out = "\n".join(str(c.args[0]) for c in pr.call_args_list if c.args)
-        self.assertIn("ひな形のまま飛ばした: 1 件", out)
+        self.assertIn("--mark 飛ばした: 1 件", out)
 
 
 if __name__ == "__main__":

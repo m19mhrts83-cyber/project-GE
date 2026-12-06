@@ -1055,12 +1055,69 @@ def is_placeholder_mark_id(vid: str) -> bool:
     return not v or bool(_PLACEHOLDER_ID_RE.search(v)) or v.lower() in _PLACEHOLDER_ID_WORDS
 
 
+_MARK_START_RE = re.compile(r"^\s*--mark\s+\S")
+_MARK_STATUS_RE = re.compile(r"--status\s+\S")
+_MARK_AT_RE = re.compile(r"--at\s+[\"'“「]?(\d{4}-\d{2}-\d{2})")
+_OPEN_CLOSE = (('"', '"'), ("“", "”"), ("「", "」"), ("『", "』"))
+_MAX_WRAP_JOIN = 4
+
+
+def _mark_line_incomplete(line: str) -> bool:
+    """--mark 行がメールの折り返しで途中切れか（--status の値・--note の値・閉じ引用符が無い）。"""
+    tail = line[line.rfind("--mark"):]
+    if not _MARK_STATUS_RE.search(tail):
+        return True
+    if re.search(r"--(?:note|at|status)\s*$", tail):
+        return True
+    m = re.search(r"--note\s+(.*)$", tail)
+    if m:
+        note = m.group(1)
+        for op, cl in _OPEN_CLOSE:
+            if note.startswith(op):
+                body = note[len(op):]
+                return cl not in body.replace('\\"', "")
+    return False
+
+
+def _join_wrapped_mark_lines(text: str) -> list[str]:
+    """日報メールの固定幅折り返しでちぎれた --mark 行を 1 行に戻す（2026-12-06）。
+
+    例: 「--mark mgmt-長いid --status」の次行が「contacted --note "…"」。
+    次の行が空・別の --mark・📎 見出しなら継ぎ足さない。
+    """
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        if _MARK_START_RE.match(line):
+            joins = 0
+            while joins < _MAX_WRAP_JOIN and i < len(lines):
+                nxt = lines[i].strip()
+                if not nxt or "--mark" in nxt or nxt.startswith("📎"):
+                    break
+                if not (_mark_line_incomplete(line) or nxt.startswith(("--note", "--at"))):
+                    break
+                line = f"{line.rstrip()} {nxt}"
+                i += 1
+                joins += 1
+        out.append(line)
+    return out
+
+
 def parse_mark_lines(text: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
-    """--mark 行を (適用する行, ひな形のまま飛ばす行) に分けて返す（同一 id は最後 wins）。"""
+    """--mark 行を (適用する行, 飛ばす行) に分けて返す（同一 id は最後 wins）。
+
+    飛ばす行: ひな形のまま（{上のid} 等）の id と、継ぎ足しても --status の値が無い行。
+    メールの折り返しでちぎれた行は継ぎ足してから読む。--at YYYY-MM-DD があれば送信日に使う。
+    """
     by_id: dict[str, dict[str, str]] = {}
     skipped: dict[str, dict[str, str]] = {}
-    for line in text.splitlines():
+    for line in _join_wrapped_mark_lines(text):
+        found = False
         for m in MARK_CMD_RE.finditer(line):
+            found = True
             vid = _strip_quotes(m.group("id"), loose=True)
             raw_note = m.group("note_q") or m.group("note_sq") or ""
             note = _strip_quotes(raw_note)
@@ -1071,11 +1128,21 @@ def parse_mark_lines(text: str) -> tuple[list[dict[str, str]], list[dict[str, st
                 "status": _strip_quotes(m.group("status"), loose=True).lower(),
                 "note": note,
             }
+            nxt = line.find("--mark", m.end())
+            at_m = _MARK_AT_RE.search(line[m.end() : nxt if nxt >= 0 else len(line)])
+            if at_m and _date_from_note(at_m.group(1)):
+                item["at"] = at_m.group(1)
             if is_placeholder_mark_id(vid):
                 item["raw_id"] = m.group("id")
+                item["reason"] = "placeholder id"
                 skipped[m.group("id")] = item
                 continue
             by_id[vid] = item
+        if not found and _MARK_START_RE.match(line) and "--status" in line:
+            # 継ぎ足しても --status の値が無い（ちぎれたまま）。黙って捨てず飛ばした行として残す
+            raw = line.split()[1] if len(line.split()) > 1 else ""
+            skipped[raw] = {"id": _strip_quotes(raw, loose=True), "raw_id": raw, "status": "",
+                            "note": "", "reason": "incomplete --mark line"}
     return list(by_id.values()), list(skipped.values())
 
 
@@ -1103,7 +1170,12 @@ def _append_note_once(v: dict[str, Any], note: str) -> bool:
     if not note:
         return False
     cur = str(v.get("notes") or "")
-    if note in [seg.strip() for seg in cur.split(" | ")]:
+    segs = [seg.strip() for seg in cur.split(" | ")]
+    if note in segs:
+        return False
+    # note 自体が " | " を含む（"送信 2026-12-01 | discovered_url:…"）時は、連続した区切りとして載っているか
+    parts = [seg.strip() for seg in note.split(" | ")]
+    if len(parts) > 1 and any(segs[i : i + len(parts)] == parts for i in range(len(segs))):
         return False
     v["notes"] = note if not cur else f"{cur} | {note}"
     return True
@@ -1165,7 +1237,8 @@ def apply_marks_from_text(
     （source=orca。日報メールは hawk）。修繕台帳（repair-）は従来どおり YAML。
     """
     cmds, placeholders = parse_mark_lines(text)
-    skipped = [{"id": p["raw_id"], "status": p["status"], "reason": "placeholder id"} for p in placeholders]
+    skipped = [{"id": p["raw_id"], "status": p["status"], "reason": p.get("reason") or "placeholder id"}
+               for p in placeholders]
     if not cmds:
         if skipped:
             # ひな形だけの行は適用しない。失敗の再試行も続けず、飛ばした事実を結果に残す
@@ -1192,7 +1265,9 @@ def _apply_marks_db(
     marks = []
     for c in db_cmds:
         extra: dict[str, Any] = {}
-        if default_date and not _date_from_note(c["note"]):
+        if c.get("at"):
+            extra["at"] = c["at"]
+        elif default_date and not _date_from_note(c["note"]):
             extra["at"] = default_date
         marks.append(
             {"list": _route_mark_id(c["id"]), "vendor_id": c["id"], "status": c["status"],
@@ -1270,7 +1345,7 @@ def _apply_marks_yaml(
         if not v:
             errors.append({"id": vid, "error": f"vendor not found ({kind})"})
             continue
-        send_date = _date_from_note(note) or fallback_date
+        send_date = cmd.get("at") or _date_from_note(note) or fallback_date
         changed = _apply_one_mark(v, status=status, note=note, send_date=send_date, kind=kind)
         discovered = extract_discovered_url(note)
         if discovered:

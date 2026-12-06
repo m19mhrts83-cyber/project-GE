@@ -358,14 +358,14 @@ def apply_from_gmail(*, dry_run: bool, days: int, reprocess: bool, notify_fn=Non
         }
         if placeholders:
             # ひな形のまま（{上のid} 等）の行は適用せず飛ばす。再試行は続けないが、黙って成功にもしない
-            skipped = [{"id": p["raw_id"], "status": p["status"], "reason": "placeholder id"}
+            skipped = [{"id": p["raw_id"], "status": p["status"], "reason": p.get("reason") or "placeholder id"}
                        for p in placeholders]
             entry["skipped_marks"] = skipped
             entry["result"] = "partial"
             total_skipped += len(skipped)
             print(
-                f"# grok_bucho skip placeholder --mark id={mid}: "
-                + ", ".join(s["id"] for s in skipped),
+                f"# grok_bucho skip --mark id={mid}: "
+                + ", ".join(f"{s['id']}（{s['reason']}）" for s in skipped),
                 file=sys.stderr,
             )
         if cmds or placeholders:
@@ -452,7 +452,10 @@ def apply_from_gmail(*, dry_run: bool, days: int, reprocess: bool, notify_fn=Non
     print(f"- 処理: {len(results)}通（一覧{len(messages)}通）")
     print(f"- --mark: 解析 {total_marks} 件 · 反映 {total_applied} 件 · 失敗 {total_failed} 件")
     if total_skipped:
-        print(f"- --mark ひな形のまま飛ばした: {total_skipped} 件（id が {{上のid}} 等。results の skipped_marks）")
+        print(
+            f"- --mark 飛ばした: {total_skipped} 件（id が {{上のid}} 等のひな形・"
+            "折り返しを継いでも --status の値が無い行。results の skipped_marks）"
+        )
     print(
         f"- 探索追記: 解析 {total_discovery_parsed} 件 · 新規追加 {total_discovery_added} 件"
     )
