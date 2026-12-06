@@ -98,3 +98,6 @@ config/salary_pay_calendar.yaml
 215_kamiooya/C1_cursor/browser_automation/tokairokin_run_latest.log
 215_kamiooya/C1_cursor/browser_automation/tokairokin_skill_verify_run.log
 line_unofficial_poc/open_chat_routes.yaml.bak_20260721
+
+# いけともさん（池田朋弘さん）ハンズオンの配布プロンプトの型（受講者だけが使う。公開しない。画面は Supabase の agent_prompt_templates から読む。2026-12-06）
+config/iketomo_prompt_templates.private.json

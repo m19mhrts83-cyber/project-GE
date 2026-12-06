@@ -88,3 +88,6 @@ line_unofficial_poc/open_chat_routes.yaml*
 
 # 非公開データから作る生成物（コミットしない）
 apps/trade-desk/lib/transferRails.generated.ts
+
+# いけともさん（池田朋弘さん）ハンズオンの配布プロンプトの型（受講者だけが使う。公開しない。画面は Supabase の agent_prompt_templates から読む。2026-12-06）
+config/iketomo_prompt_templates.private.json

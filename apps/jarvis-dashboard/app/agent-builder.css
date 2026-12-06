@@ -985,3 +985,7 @@
 @media (prefers-color-scheme: dark) {
   .ab-scope .rl-tag { color: #062a27; }
 }
+
+/* プロンプトの出どころ（いけともさんの原文の型を使った時だけ。2026-12-06） */
+.ap-source-line { margin: 6px 0; font-size: 0.8rem; color: var(--muted, #6b7280); }
+.ap-source-line::before { content: "出どころ: "; font-weight: 600; }

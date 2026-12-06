@@ -294,3 +294,6 @@ apps/trade-desk/lib/transferRails.generated.ts
 
 # 社員ビルダーの個人の変数（見本は config/profile.example.yaml・2026-12-06）
 config/profile.yaml
+
+# いけともさんハンズオンの配布プロンプトの型（受講者だけ。Supabase agent_prompt_templates から読む。2026-12-06）
+config/iketomo_prompt_templates.private.json
