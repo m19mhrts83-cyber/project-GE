@@ -41,7 +41,7 @@ cd ~/git-repos && /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/j
 ## ユーザーへの依頼（操作）
 
 1. LINE → 設定 → トーク → **トーク履歴を送信**
-2. **EmailMe** → `matsuno.estate@gmail.com`（推奨。admin@ 転送あり）または `000_共通/LINE公式エクスポート/inbox/` に `.txt` 保存
+2. **EmailMe** → `matsuno.estate@gmail.com`（推奨）か admin の受信箱（どちらも取り込む）または `000_共通/LINE公式エクスポート/inbox/` に `.txt` 保存
 3. **「保存した」の一声は不要**。`line-export-poll`（15分定常）が自動で `5.やり取り.md` まで反映する（下記）
 
 ## 定常自動取込（Phase 4 実装済・2026-09-30）
@@ -49,6 +49,8 @@ cd ~/git-repos && /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/j
 `com.matsunoma.jarvis.line-export-poll`（launchd・15分/RunAtLoad）が段階3→段階1+2 を回す。
 - ログ: `~/Library/Logs/jarvis_line_export/poll_*.log`
 - 設置/解除: `launchd/install_line_export_poll_launchd.sh` / `uninstall_line_export_poll_launchd.sh`
+- 受信箱は estate と admin（`token_livingsupport.json`）の両方を読む。同じメールは Message-ID と添付の中身で1回だけ保存。追加分は routes yaml の `gmail.extra_accounts` で上書き（`[]` で無効）
+- 追記するのは `5.やり取り.md` にまだ無いメッセージだけ（書き出しは毎回全履歴のため）
 - 取込は読み取り専用で可（`token_estate.json` が readonly 単独でもブラウザ再同意しない）
 - 取込成功時は `last_import_at` が更新され、本促しの suggest/ask が下がる
 
