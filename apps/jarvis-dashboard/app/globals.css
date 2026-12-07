@@ -5965,3 +5965,106 @@ tr.at-map-ai-only .at-map-missing {
   padding: 1px 6px;
   font-weight: 600;
 }
+
+/* ===== スマホ（〜800px）：押す場所を 48px 以上に（UI/UX 磨き・ホームとパートナー）=====
+   見た目の組み替えはしない。ボタン・リンク・タブ・チェック・要約行の「押せる範囲」だけ広げる。 */
+@media (max-width: 800px) {
+  .btn,
+  .btn-ghost,
+  .draft-tab,
+  .nav-toggle {
+    min-height: 48px;
+  }
+  .btn,
+  .btn-ghost,
+  .draft-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+  .nav-toggle {
+    min-width: 48px;
+  }
+  .side-link {
+    min-height: 48px;
+    box-sizing: border-box;
+    align-items: center;
+  }
+  /* 「すべて見る」などの単独リンク・行内の一語リンク */
+  .home-more,
+  .ux-app-name,
+  .watch-todoist a,
+  .home-lane-links a,
+  .today-queue-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 48px;
+    box-sizing: border-box;
+  }
+  /* 折りたたみの見出し行 */
+  summary {
+    min-height: 48px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+  }
+  /* 入力・選択・チェック */
+  .draft-instruction,
+  input[type="text"],
+  input[type="search"],
+  select {
+    min-height: 48px;
+    box-sizing: border-box;
+  }
+  .draft-engine-opt {
+    min-height: 48px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .draft-engine-opt input[type="checkbox"],
+  .draft-engine-opt input[type="radio"] {
+    width: 24px;
+    height: 24px;
+  }
+  /* 文中リンク：見た目は変えず、押せる範囲だけ上下左右に広げる */
+  .home-hero .sub a,
+  .home-meta a,
+  .orig-details a,
+  .ux-detail a,
+  dd a,
+  h3 > a {
+    position: relative;
+  }
+  .home-hero .sub a::after,
+  .home-meta a::after,
+  .orig-details a::after,
+  .ux-detail a::after,
+  dd a::after,
+  h3 > a::after {
+    content: "";
+    position: absolute;
+    inset: -17px -8px;
+  }
+  /* 2行にまたがる長いリンクは、行を作って上下に余白を足す（押す範囲が隣と重ならない） */
+  .wa-band-stage a,
+  .intent-promoted a,
+  .other-mail-actions li a {
+    display: inline-block;
+    padding-block: 14px;
+    box-sizing: border-box;
+  }
+  .other-mail-actions li a {
+    display: block;
+  }
+  /* 比較相手のリンク（読点で区切って折り返す並び）：1つずつ 48px の行にする */
+  .uiux-bench a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 48px;
+  }
+  .uiux-bench a::after {
+    content: none;
+  }
+}
