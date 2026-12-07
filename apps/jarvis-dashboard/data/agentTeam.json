@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-06T23:18:21+09:00",
+  "updated": "2026-12-08T08:03:11+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -8049,9 +8049,15 @@
             "path": "docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/docs/saved-minutes-to-todo.md",
             "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/docs/saved-minutes-to-todo.md",
             "kind": "doc"
+          },
+          {
+            "title": "話者声紋照合_PoC_20261208.md",
+            "path": "docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/docs/話者声紋照合_PoC_20261208.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/docs/話者声紋照合_PoC_20261208.md",
+            "kind": "doc"
           }
         ],
-        "procedure_count": 7,
+        "procedure_count": 8,
         "source": "claude+registry+ops_yaml"
       }
     },
