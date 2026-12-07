@@ -6068,3 +6068,19 @@ tr.at-map-ai-only .at-map-missing {
     content: none;
   }
 }
+
+/* ホーム: 「いまやること」「判断待ち」以外は「その他」1つの折りたたみ（初期は閉じる） */
+.home-rest { margin-top: 8px; }
+.home-rest > summary {
+  cursor: pointer;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--card, transparent);
+}
+.home-rest[open] > summary { margin-bottom: 12px; }
