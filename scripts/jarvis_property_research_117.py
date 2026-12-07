@@ -341,6 +341,7 @@ def step03_claim(run: dict[str, Any], plan: dict[str, Any], health: dict[str, di
         led["history"].append({**claim, "event": "claimed", "reason": why})
         write_json(ledger_path(), led)
     run["claim"] = claim
+    new_claim_take(run, plan, owner)  # 共通の表にも取る（失敗しても止めない・ローカル台帳が判断の正）
     run["would_write"].append({"step": "n04", "target": "共通担当台帳（物理保存先は未確認 U3）",
                                "op": "担当権を確保", "trial_target": "~/.jarvis_state/117/ledger.json"})
     stage(run, "n04", "一部" if reselect else "うまくいった", owner=owner, reason=why, reselect=reselect)
@@ -940,6 +941,7 @@ def step11_release(run: dict[str, Any]) -> None:
         led["active"] = None
         led["history"].append({**act, "event": "released", "at": iso()})  # 履歴は消さない
         write_json(ledger_path(), led)
+    new_claim_release(run)  # 共通の表も返す（失敗しても止めない）
     stage(run, "n12", "うまくいった", released=True)
 
 
@@ -1038,9 +1040,79 @@ def write_ledger(run: dict[str, Any]) -> None:
         for r in rows:
             append_jsonl(path, r)
         run["ledger"] = {"written": False, "queued": len(rows), "reason": type(e).__name__}
+        new_run_insert(run, row)
         return
     path.unlink(missing_ok=True)
     run["ledger"] = {"written": True, "rows": len(rows), "table": LEDGER_TABLE}
+    new_run_insert(run, row)  # 共通の表にも1行（今の台帳への書込みは上のまま・失敗しても止めない）
+
+
+# ---------------------------------------------------------------- 共通の表（第2段・二重書き）
+# property_research_claims／runs へ追加だけの関数（claim_take／claim_release／run_insert）で書く。
+# 判断（誰が担当か）は今のローカル台帳のまま。新しい表への書込みは apply の時だけで、失敗しても本処理は止めず
+# 非公開のログ（new_tables.log.jsonl）に残す。物件名・所在・URL・金額・鍵は書かない。
+
+
+def new_tables_log(run_id: str, op: str, **detail: Any) -> None:
+    append_jsonl(state_dir() / "new_tables.log.jsonl", {"at": iso(), "run_id": run_id, "op": op, **detail})
+
+
+def new_tables_rpc(run: dict[str, Any], op: str, params: dict[str, Any]) -> dict[str, Any] | None:
+    """apply の回だけ RPC を呼ぶ。失敗（接続・権限・拒否）は握りつぶさずログに残し、None を返す。"""
+    if (run.get("mode") or "trial") != "apply":
+        return None
+    try:
+        res = sb_connect().rpc(op, params).execute()
+        data = res.data
+        if isinstance(data, list):
+            data = data[0] if data else None
+        if not isinstance(data, dict):
+            new_tables_log(run["run_id"], op, ok=False, error="unexpected_response")
+            return None
+        if not data.get("ok"):
+            new_tables_log(run["run_id"], op, ok=False, kind=data.get("kind"), holder=data.get("holder"))
+        return data
+    except (Exception, SystemExit) as e:
+        new_tables_log(run["run_id"], op, ok=False, error=type(e).__name__)
+        return None
+
+
+def new_claim_take(run: dict[str, Any], plan: dict[str, Any], owner: str) -> None:
+    ttl_min = max(1, min(1440, int(float((plan.get("provisional") or {}).get("claim_ttl_hours", 6)) * 60)))
+    data = new_tables_rpc(run, "claim_take", {
+        "p_agent": owner, "p_claim_date": run.get("date"), "p_slot": "main",
+        "p_planned_owner": run.get("planned"), "p_run_id": run["run_id"], "p_ttl_minutes": ttl_min,
+        "p_reason": "planned" if owner == run.get("planned") else "proxy",
+        "p_source": "mac_117", "p_is_test": bool(run.get("is_test"))})
+    if data is not None:
+        run["new_claim"] = {"ok": bool(data.get("ok")), "claim_id": data.get("claim_id"), "kind": data.get("kind")}
+
+
+def new_claim_release(run: dict[str, Any]) -> None:
+    nc = run.get("new_claim") or {}
+    if not nc.get("ok"):
+        return
+    data = new_tables_rpc(run, "claim_release", {"p_agent": (run.get("claim") or {}).get("holder"),
+                                                 "p_run_id": run["run_id"]})
+    if data is not None:
+        run["new_claim"]["released"] = bool(data.get("ok"))
+
+
+def new_run_insert(run: dict[str, Any], row: dict[str, Any]) -> None:
+    nc = run.get("new_claim") or {}
+    params = {
+        "p_agent": row["executor"], "p_run_id": row["run_id"], "p_run_date": row["run_date"],
+        "p_result": row["result"], "p_claim_id": nc.get("claim_id") if nc.get("ok") else None,
+        "p_planned_owner": row["planned_owner"], "p_holder": row["holder"], "p_is_proxy": row["is_proxy"],
+        "p_trigger": row["trigger"], "p_targets": row["targets"], "p_passed": row["passed"],
+        "p_held": row["held"], "p_imported": row["imported"], "p_inserted": row["inserted"],
+        "p_updated": row["updated"], "p_import_failed": row["import_failed"], "p_b_lane": row["b_lane"],
+        "p_final_status": row["final_status"], "p_mode": row["mode"], "p_reason": row["reason"],
+        "p_source": "mac_117", "p_is_test": row["is_test"], "p_started_at": row["started_at"],
+        "p_finished_at": row["finished_at"], "p_payload": row["payload"]}
+    data = new_tables_rpc(run, "run_insert", params)
+    if data is not None:
+        run["new_run"] = {"ok": bool(data.get("ok")), "inserted": data.get("inserted"), "kind": data.get("kind")}
 
 
 def close_out(run: dict[str, Any]) -> dict[str, Any]:
