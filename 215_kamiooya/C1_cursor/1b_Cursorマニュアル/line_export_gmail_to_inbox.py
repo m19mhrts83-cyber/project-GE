@@ -5,6 +5,10 @@ Gmail 着信の LINE 公式トーク履歴メールから .txt 添付を取り�
 
 スマホの「トーク履歴を送信」→ 自分宛メール → 本スクリプト → inbox → line_export_inbox_to_yoritoori.py
 
+受信箱は主アカウント（gmail.account / token_file）に加えて admin の受信箱も読む。
+追加分は line_export_routes.yaml の gmail.extra_accounts で上書きできる（[] で無効）。
+同じメールが両方に届いても、Message-ID と添付の中身（sha256）で1回だけ保存する。
+
 使い方:
   python line_export_gmail_to_inbox.py
   python line_export_gmail_to_inbox.py --dry-run
@@ -14,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import re
@@ -47,6 +52,7 @@ DEFAULT_GMAIL_QUERY = (
 
 DEFAULT_GMAIL_ACCOUNT = "matsuno.estate@gmail.com"
 DEFAULT_GMAIL_TOKEN = "token_estate.json"
+DEFAULT_EXTRA_ACCOUNTS = [{"token_file": "token_livingsupport.json"}]  # admin の受信箱
 
 
 @dataclass
@@ -68,12 +74,7 @@ def load_gmail_config(routes_path: Path) -> dict:
     return g if isinstance(g, dict) else {}
 
 
-def resolve_gmail_token_path(cfg: dict) -> Path | None:
-    raw = (
-        cfg.get("token_file")
-        or os.environ.get("LINE_EXPORT_GMAIL_TOKEN")
-        or DEFAULT_GMAIL_TOKEN
-    ).strip()
+def resolve_gmail_token_path(raw: str) -> Path | None:
     p = Path(raw).expanduser()
     if not p.is_absolute():
         p = SCRIPT_DIR / raw
@@ -157,24 +158,7 @@ def is_line_export_attachment(filename: str) -> bool:
     return low.endswith(".txt") or low.endswith(".text")
 
 
-def save_attachment_to_inbox(
-    service,
-    message_id: str,
-    part: dict,
-    inbox: Path,
-    *,
-    subject: str,
-    date_prefix: str,
-    dry_run: bool,
-) -> str | None:
-    fname = part.get("filename") or "line_export.txt"
-    if not is_line_export_attachment(fname):
-        return None
-    safe_subj = sanitize_filename(subject)[:60]
-    dest_name = f"{safe_subj}_{date_prefix}_{sanitize_filename(fname)}"
-    dest = unique_dest(inbox, dest_name)
-    if dry_run:
-        return dest.name
+def download_attachment(service, message_id: str, part: dict) -> bytes:
     att = (
         service.users()
         .messages()
@@ -183,10 +167,190 @@ def save_attachment_to_inbox(
         .execute()
     )
     data = att.get("data", "").replace("-", "+").replace("_", "/")
-    buf = base64.b64decode(data)
-    inbox.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(buf)
-    return dest.name
+    return base64.b64decode(data + "=" * (-len(data) % 4))
+
+
+def rfc_message_id(headers: list[dict]) -> str:
+    """送信元が付ける Message-ID。受信箱が違っても同じメールなら一致する。"""
+    for h in headers:
+        if h.get("name", "").lower() == "message-id":
+            return (h.get("value") or "").strip()
+    return ""
+
+
+def mail_accounts(cfg: dict) -> list[dict]:
+    """読む受信箱の一覧（主アカウントが先頭）。"""
+    primary = {
+        "token_file": (
+            cfg.get("token_file")
+            or os.environ.get("LINE_EXPORT_GMAIL_TOKEN")
+            or DEFAULT_GMAIL_TOKEN
+        ).strip(),
+        "account": expected_gmail_account(cfg),
+    }
+    extra = cfg.get("extra_accounts")
+    if extra is None:
+        extra = DEFAULT_EXTRA_ACCOUNTS
+    accounts = [primary]
+    seen = {primary["token_file"]}
+    for item in extra:
+        if not isinstance(item, dict):
+            continue
+        token_file = str(item.get("token_file") or "").strip()
+        if not token_file or token_file in seen:
+            continue
+        seen.add(token_file)
+        accounts.append(
+            {"token_file": token_file, "account": str(item.get("account") or "").strip()}
+        )
+    return accounts
+
+
+def connect_account(account: dict, stats: GmailFetchStats):
+    """(service, email) を返す。使えなければ理由を stats に残して None。"""
+    token_path = resolve_gmail_token_path(account["token_file"])
+    if token_path is None:
+        stats.messages.append(f"token がありません: {account['token_file']}")
+        return None
+    try:
+        token_data = json.loads(token_path.read_text(encoding="utf-8"))
+    except Exception:
+        token_data = {}
+    try:
+        service, email_addr = build_service_for_token(
+            token_path,
+            scopes=resolve_read_scopes_for_token(token_data),
+            open_browser=False,
+        )
+    except Exception as e:
+        stats.messages.append(f"Gmail認証失敗 ({token_path.name}): {e}")
+        return None
+    expected = account.get("account") or ""
+    if expected and email_addr.lower() != expected.lower():
+        stats.messages.append(f"警告: 期待アカウント {expected} ≠ 実際 {email_addr}")
+    return service, email_addr
+
+
+def backfill_rfc_id(service, mid: str, entry: dict) -> bool:
+    """Message-ID を持たない過去の記録へ補う（別の受信箱の同じメールを見分けるため）。"""
+    if "rfc_id" in entry:
+        return False
+    try:
+        msg = (
+            service.users()
+            .messages()
+            .get(userId="me", id=mid, format="metadata", metadataHeaders=["Message-ID"])
+            .execute()
+        )
+    except Exception:
+        return False  # 次回また試す
+    entry["rfc_id"] = rfc_message_id((msg.get("payload") or {}).get("headers") or [])
+    return True
+
+
+def seen_elsewhere(known: dict, mid: str, *, rfc_id: str = "", digest: str = "") -> bool:
+    for other_mid, entry in known.items():
+        if other_mid == mid:
+            continue
+        if rfc_id and entry.get("rfc_id") == rfc_id:
+            return True
+        if digest and digest in (entry.get("sha256") or []):
+            return True
+    return False
+
+
+def fetch_from_account(
+    service,
+    email_addr: str,
+    *,
+    query: str,
+    inbox: Path,
+    state: dict,
+    state_path: Path,
+    stats: GmailFetchStats,
+    dry_run: bool,
+    max_messages: int,
+) -> None:
+    res = (
+        service.users()
+        .messages()
+        .list(userId="me", q=query, maxResults=max_messages)
+        .execute()
+    )
+    items = res.get("messages") or []
+    if not items:
+        stats.messages.append(f"該当メールなし（{email_addr}）")
+
+    known = state.setdefault("messages", {})
+
+    def remember(mid: str, entry: dict) -> None:
+        known[mid] = {
+            **entry,
+            "account": email_addr,
+            "ts": datetime.now().isoformat(timespec="seconds"),
+        }
+        if not dry_run:
+            save_state(state_path, state)
+
+    for item in items:
+        mid = item.get("id")
+        if not mid:
+            continue
+        if mid in known:
+            if backfill_rfc_id(service, mid, known[mid]) and not dry_run:
+                save_state(state_path, state)
+            if not dry_run:
+                stats.skipped += 1
+                continue
+        stats.scanned += 1
+        msg = service.users().messages().get(userId="me", id=mid, format="full").execute()
+        payload = msg.get("payload") or {}
+        headers = payload.get("headers") or []
+        subject = subject_from_headers(headers)
+        rfc_id = rfc_message_id(headers)
+        if seen_elsewhere(known, mid, rfc_id=rfc_id):
+            stats.skipped += 1
+            stats.messages.append(f"スキップ（別の受信箱で取得済み）: {email_addr} / {subject[:40]}")
+            remember(mid, {"files": [], "subject": subject, "rfc_id": rfc_id})
+            continue
+
+        date_prefix = message_date_jst(headers)
+        saved_names: list[str] = []
+        digests: list[str] = []
+        duplicated = False
+        for part in collect_attachment_parts(payload):
+            fname = part.get("filename") or "line_export.txt"
+            if not is_line_export_attachment(fname):
+                continue
+            buf = download_attachment(service, mid, part)
+            digest = hashlib.sha256(buf).hexdigest()
+            if seen_elsewhere(known, mid, digest=digest):
+                duplicated = True
+                digests.append(digest)
+                continue
+            safe_subj = sanitize_filename(subject)[:60]
+            dest = unique_dest(inbox, f"{safe_subj}_{date_prefix}_{sanitize_filename(fname)}")
+            if not dry_run:
+                inbox.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(buf)
+            digests.append(digest)
+            saved_names.append(dest.name)
+            stats.saved += 1
+            stats.files.append(dest.name)
+
+        if saved_names:
+            stats.messages.append(
+                f"保存: {email_addr} / {subject[:40]} → {', '.join(saved_names)}"
+            )
+        else:
+            stats.skipped += 1
+            if duplicated:
+                stats.messages.append(f"スキップ（同じ添付を取得済み）: {email_addr} / {subject[:40]}")
+        if saved_names or duplicated:
+            remember(
+                mid,
+                {"files": saved_names, "subject": subject, "rfc_id": rfc_id, "sha256": digests},
+            )
 
 
 def fetch_line_exports_from_gmail(
@@ -213,93 +377,30 @@ def fetch_line_exports_from_gmail(
     )
     state = load_state(sp)
     stats = GmailFetchStats(query=query)
-    expected = expected_gmail_account(cfg)
 
-    token_path = resolve_gmail_token_path(cfg)
-    if token_path is None:
-        stats.messages.append(
-            f"token がありません: {cfg.get('token_file') or DEFAULT_GMAIL_TOKEN}"
-        )
-        return stats
-
-    try:
-        token_data = json.loads(token_path.read_text(encoding="utf-8"))
-    except Exception:
-        token_data = {}
-    scopes = resolve_read_scopes_for_token(token_data)
-    try:
-        service, email_addr = build_service_for_token(
-            token_path,
-            scopes=scopes,
-            open_browser=False,
-        )
-    except Exception as e:
-        stats.messages.append(f"Gmail認証失敗 ({token_path.name}): {e}")
-        return stats
-
-    stats.account = email_addr
-    if expected and email_addr.lower() != expected.lower():
-        stats.messages.append(
-            f"警告: 期待アカウント {expected} ≠ 実際 {email_addr}"
-        )
-
-    res = (
-        service.users()
-        .messages()
-        .list(userId="me", q=query, maxResults=max_messages)
-        .execute()
-    )
-    items = res.get("messages") or []
-    if not items:
-        stats.messages.append(
-            f"該当メールなし（{email_addr} / 直近{day_window}日）"
-        )
-
-    for item in items:
-        mid = item.get("id")
-        if not mid:
+    emails: list[str] = []
+    for account in mail_accounts(cfg):
+        connected = connect_account(account, stats)
+        if connected is None:
             continue
-        if mid in state.get("messages", {}) and not dry_run:
-            stats.skipped += 1
-            continue
-        stats.scanned += 1
-        msg = service.users().messages().get(userId="me", id=mid, format="full").execute()
-        payload = msg.get("payload") or {}
-        headers = payload.get("headers") or []
-        subject = subject_from_headers(headers)
-        date_prefix = message_date_jst(headers)
-        parts = collect_attachment_parts(payload)
-        saved_names: list[str] = []
-        for part in parts:
-            name = save_attachment_to_inbox(
+        service, email_addr = connected
+        emails.append(email_addr)
+        try:
+            fetch_from_account(
                 service,
-                mid,
-                part,
-                inbox,
-                subject=subject,
-                date_prefix=date_prefix,
+                email_addr,
+                query=query,
+                inbox=inbox,
+                state=state,
+                state_path=sp,
+                stats=stats,
                 dry_run=dry_run,
+                max_messages=max_messages,
             )
-            if name:
-                saved_names.append(name)
-                stats.saved += 1
-                stats.files.append(name)
+        except Exception as e:  # 片方の受信箱の失敗でもう片方を止めない
+            stats.messages.append(f"Gmail取得失敗 ({email_addr}): {e}")
 
-        if saved_names:
-            stats.messages.append(
-                f"保存: {email_addr} / {subject[:40]} → {', '.join(saved_names)}"
-            )
-            if not dry_run:
-                state.setdefault("messages", {})[mid] = {
-                    "files": saved_names,
-                    "subject": subject,
-                    "account": email_addr,
-                    "ts": datetime.now().isoformat(timespec="seconds"),
-                }
-                save_state(sp, state)
-        elif mid not in state.get("messages", {}):
-            stats.skipped += 1
-
+    stats.account = " / ".join(emails)
     return stats
 
 

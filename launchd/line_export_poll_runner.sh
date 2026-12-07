@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Jarvis: LINE 公式エクスポート定常取込（15分ポーリング）
-#   EmailMe → Gmail(matsuno.estate) → inbox → 5.やり取り.md
+#   EmailMe → Gmail(estate と admin) → inbox → 5.やり取り.md
 #   = line_export_gmail_to_inbox.py → line_export_inbox_to_yoritoori.py
 # 失敗しても止めない（soft-fail）。次回ポーリングで回収する。
 # Mac版LINEは起動しない（CHRLINEと競合。jarvis-line-desktop-conflict.mdc）。

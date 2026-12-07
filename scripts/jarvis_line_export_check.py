@@ -360,7 +360,7 @@ def render_block(result: dict) -> str:
     if not prompts:
         lines.append("- 現時点、強い促し対象はありません（経過日数・プレースホルダーを確認済み）")
         lines.append(
-            "- 手順: LINE → トーク履歴を送信 → EmailMe（matsuno.estate@gmail.com）または inbox に .txt 保存"
+            "- 手順: LINE → トーク履歴を送信 → EmailMe（estate か admin の受信箱）または inbox に .txt 保存"
         )
         return "\n".join(lines)
 
@@ -381,7 +381,7 @@ def render_block(result: dict) -> str:
 
     lines.extend(
         [
-            "- 手順: LINE アプリ → 設定 → トーク → **トーク履歴を送信** → EmailMe または Mac で inbox へ",
+            "- 手順: LINE アプリ → 設定 → トーク → **トーク履歴を送信** → EmailMe（estate か admin の受信箱）または Mac で inbox へ",
             "  - inbox: `000_共通/LINE公式エクスポート/inbox/`",
             "- 反映後「保存した」と一声ください → パートナー確認で取込します",
             "---",
