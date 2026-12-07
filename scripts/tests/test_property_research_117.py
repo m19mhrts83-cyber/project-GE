@@ -340,6 +340,107 @@ class FakeSb:
     def table(self, name):
         return _Query(self, name)
 
+    # 共通の表の追加だけの関数（第2段の二重書き）。claim_take の同日1件ルールだけ真似る
+    rpc_fail = False
+    rpc_calls = []
+    claims = []
+
+    def rpc(self, name, params):
+        db = self
+
+        class _R:
+            def execute(_s):
+                db.rpc_calls.append((name, params))
+                if db.rpc_fail:
+                    raise RuntimeError("関数を呼べない（テスト）")
+                if name == "claim_take":
+                    if any(c["date"] == params["p_claim_date"] and c["status"] == "held" for c in db.claims):
+                        return _Resp([{"ok": False, "kind": "held"}])
+                    db.claims.append({"id": len(db.claims) + 1, "date": params["p_claim_date"], "status": "held",
+                                      "holder": params["p_agent"], "run_id": params["p_run_id"]})
+                    return _Resp([{"ok": True, "claim_id": len(db.claims)}])
+                if name == "claim_release":
+                    for c in db.claims:
+                        if c["status"] == "held" and c["holder"] == params["p_agent"] and c["run_id"] == params["p_run_id"]:
+                            c["status"] = "released"
+                            return _Resp([{"ok": True, "released": 1}])
+                    return _Resp([{"ok": False, "kind": "not_holder"}])
+                return _Resp([{"ok": True, "inserted": True, "id": 1}])
+        return _R()
+
+
+class DualWrite(Base):
+    """第2段: 今の台帳に加えて、共通の表（claim_take／claim_release／run_insert）へも書く。"""
+
+    def setUp(self):
+        super().setUp()
+        self.sb = FakeSb()
+        self.sb.rpc_fail, self.sb.rpc_calls, self.sb.claims = False, [], []
+        p = patch.object(m, "sb_connect", lambda: self.sb)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def log(self):
+        f = self.dir / "s" / "new_tables.log.jsonl"
+        return [json.loads(x) for x in f.read_text().splitlines()] if f.is_file() else []
+
+    def one_target(self):
+        self.candidates([{"listing_url": "https://example.com/l/0", "title": "架空0", "area": "架空市"}])
+        code, out, rid = self.prepare("orca", "--mode", "apply")
+        self.assertEqual(code, 0, out)
+        return rid
+
+    def test_apply_takes_claim_before_research_releases_and_inserts_run(self):
+        rid = self.one_target()
+        self.assertEqual([c[0] for c in self.sb.rpc_calls], ["claim_take"])  # 調べる前に取る
+        self.assertEqual(self.sb.rpc_calls[0][1]["p_run_id"], rid)
+        code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)),
+                                 "--mode", "apply")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([c[0] for c in self.sb.rpc_calls], ["claim_take", "claim_release", "run_insert"])
+        ins = self.sb.rpc_calls[2][1]
+        self.assertEqual((ins["p_run_id"], ins["p_agent"], ins["p_claim_id"], ins["p_result"]), (rid, "orca", 1, "success"))
+        self.assertNotIn("架空", json.dumps(ins, ensure_ascii=False))  # 物件名・URL は送らない
+        self.assertNotIn("example.com", json.dumps(ins, ensure_ascii=False))
+        # 今の台帳への書込みは変わらない
+        (led,) = self.sb.tables["property_research_117_runs"]
+        self.assertEqual((led["run_id"], led["result"]), (rid, "success"))
+        self.assertEqual(self.sb.claims[0]["status"], "released")
+
+    def test_trial_and_dry_run_do_not_touch_new_tables(self):
+        self.candidates([{"listing_url": "https://example.com/l/0", "title": "架空0", "area": "架空市"}])
+        code, out, rid = self.prepare("orca")  # 既定は trial
+        self.assertEqual(code, 0, out)
+        self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)), "--mode", "dry-run")
+        self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)))
+        self.assertEqual(self.sb.rpc_calls, [])
+
+    def test_new_table_failure_does_not_stop_main_work_and_is_logged(self):
+        self.sb.rpc_fail = True
+        rid = self.one_target()
+        code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)),
+                                 "--mode", "apply")
+        self.assertEqual(code, 0, out)
+        run = m.load_run(rid)
+        self.assertEqual(run["final_status"], "正常")
+        self.assertTrue(run["ledger"]["written"])  # 今の台帳は書けている
+        self.assertEqual(len(self.sb.tables["property_research_117_runs"]), 1)
+        self.assertEqual(len(self.sb.tables["kurashift_re_deals"]), 1)
+        ops = [(x["op"], x["ok"]) for x in self.log()]
+        self.assertIn(("claim_take", False), ops)
+        self.assertIn(("run_insert", False), ops)
+        self.assertNotIn("example.com", json.dumps(self.log(), ensure_ascii=False))
+
+    def test_refused_claim_is_logged_but_main_work_continues(self):
+        self.sb.claims.append({"id": 9, "date": "2026-12-06", "status": "held", "holder": "hawk", "run_id": "x"})
+        rid = self.one_target()
+        code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)),
+                                 "--mode", "apply")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([c[0] for c in self.sb.rpc_calls], ["claim_take", "run_insert"])  # 取れていないので返却しない
+        self.assertIsNone(self.sb.rpc_calls[1][1]["p_claim_id"])
+        self.assertIn(("claim_take", False), [(x["op"], x["ok"]) for x in self.log()])
+
 
 class WriteModes(Base):
     def setUp(self):

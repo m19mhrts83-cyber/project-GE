@@ -34,3 +34,10 @@
 1. 松野さんが決める1点: 共通担当台帳の置き場（U3）。KURASHIFT への取込方法（U8）は 2026-12-06 決定・実装済み（本番の migration 適用と初回 apply は 2026-12-06 に済み）
 2. ホーク・番頭の成果を日次ログへ入れる方法（U17）。曜日は確定（2026-12-06 松野さん: ホーク=月金・番頭=水・117=火木土日）。S1 の定時から水曜を外す直しは本番に入る時に大佐からホークへ
 3. 了承後: 本番の deals 取込（読み返し）→ 114 への引渡し → Slack 投稿 → 定時
+
+## 2026-12-07 共通の表 第2段（二重書き）
+
+- `jarvis_property_research_117.py` が、`--mode apply` の回だけ共通の表（`property_research_claims`／`property_research_runs`）にも書く: 担当権を取った直後に `claim_take`、返却で `claim_release`、台帳書込みで `run_insert`。
+- 判断（誰が担当か）は今のローカル台帳のまま。今の台帳 `property_research_117_runs` への書込みも変えない。
+- 新しい表への書込みが失敗・拒否されても本処理は止めず、`~/.jarvis_state/117/new_tables.log.jsonl` に種類だけ残す（物件名・URL・鍵は書かない）。
+- 試運転（trial）・dry-run は新しい表に触らない。テスト: `scripts/tests/test_property_research_117.py` の `DualWrite`。
