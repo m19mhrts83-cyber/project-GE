@@ -202,7 +202,9 @@
             "axis": "focus",
             "gap": "ホームに帯が11本並び、Superhuman・freeeの「やること中心」と比べて大事な件が埋もれる",
             "next": "ホームを「いまやること」と判断待ちの2帯に絞り、残りは折りたたみか各ページへ",
-            "status": "doing"
+            "status": "done",
+            "done_on": "2026-12-07",
+            "pr": "https://github.com/m19mhrts83-cyber/project-GE/pull/920"
           },
           {
             "axis": "clarity",
