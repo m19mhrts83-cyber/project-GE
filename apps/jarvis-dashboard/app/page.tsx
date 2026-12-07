@@ -140,7 +140,7 @@ export default async function HomePage() {
           <h1>おかえりなさい、松野さん</h1>
         </div>
         <p className="sub">
-          いまやること → 下のカードは「並べ替え」で好きな順に。号室表は{" "}
+          いまやること・判断待ち → 残りは「その他」を開いて。号室表は{" "}
           <a href="/properties">所有物件</a>。⌘K で移動。
         </p>
       </div>
@@ -168,6 +168,7 @@ export default async function HomePage() {
         sections={sections}
         initialOrder={saved}
         defaultOrder={HOME_DEFAULT_ORDER}
+        primaryIds={["today_queue", "loopware"]}
       />
 
       <Suspense fallback={null}>
