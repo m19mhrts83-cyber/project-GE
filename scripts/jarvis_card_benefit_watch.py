@@ -20,6 +20,9 @@
 終了コード（--refresh 系）: 0=成功／部分成功／取得待ち、2=いずれかの取得元が失敗（state は保存済み）、
 3=state が読めない・別の取込が実行中（何も書かない）、4=保存の読み戻しを確認できない。
 
+集計期間はカードの period が既定で、段（tiers）に period があればその段はそちらで数える
+（Bonvoy: 無料宿泊は 3/1 起点、プラチナエリートは暦年）。
+
 確定値（メール由来）と概算（Zaim 由来）は区別して持つ。Zaim は取込日ベースで、
 アメックスの画面の数字とずれる。基準日と「概算」を必ず付ける。
 """
@@ -63,6 +66,7 @@ VERDICT_FAR = "届かない見込み"
 VERDICT_DONE = "達成"
 VERDICT_MISSED = "未達（期間終了）"
 VERDICT_NODATA = "データなし"
+VERDICT_SHORT = "データ不足"  # 集計期間の頭が取込データに無い（過少になるので数字を出さない）
 
 # 取得元ごとの取得品質（TASK 4.5）。成功だけが月印・寄せ先推奨の材料になる
 SRC_OK = "success"            # 成功（基準日が鮮度の基準内）
@@ -154,6 +158,15 @@ def period_for(card_cfg: dict[str, Any], today: date) -> tuple[date, date]:
     start = date(y, m, dd)
     end = date(y + 1, m, dd) - timedelta(days=1)
     return start, end
+
+
+def tier_period(card_cfg: dict[str, Any], tier: dict[str, Any], today: date) -> tuple[date, date]:
+    """段の集計期間。段に period が無ければカードの期間。"""
+    return period_for(tier if tier.get("period") else card_cfg, today)
+
+
+def period_key(period: tuple[date, date]) -> str:
+    return f"{period[0].isoformat()}_{period[1].isoformat()}"
 
 
 # ---------------------------------------------------------------- 実額の取り込み
@@ -296,9 +309,24 @@ def aggregate_zaim(
     excl = [str(k) for k in (card_cfg.get("zaim_exclude_keywords") or [])]
     if not needle:
         return None
+    fee_tax = card_cfg.get("zaim_fee_tax") or {}
+    fee_kw = str(fee_tax.get("fee_keyword") or "")
+    tax_shop = str(fee_tax.get("tax_shop") or "")
+    # 年会費の行がある (日付, カード)。同じ組の消費税の行は年会費の税なので数えない
+    fee_days = {
+        (str(r.get("date") or ""), str(r.get("pay") or ""))
+        for r in rows.values()
+        if isinstance(r, dict) and fee_kw and fee_kw in f"{r.get('shop') or ''}{r.get('item') or ''}"
+    }
     total, n, last = 0, 0, ""
     for r in rows.values():
         if not isinstance(r, dict) or needle not in str(r.get("pay") or "").upper():
+            continue
+        if (
+            tax_shop
+            and str(r.get("shop") or "").strip() == tax_shop
+            and (str(r.get("date") or ""), str(r.get("pay") or "")) in fee_days
+        ):
             continue
         ds = str(r.get("date") or "")
         try:
@@ -404,6 +432,47 @@ def zaim_csv_range_end(index: dict[str, Any], today: date) -> date | None:
     return min(min(cands), today) if cands else None
 
 
+def _data_from(index: dict[str, Any]) -> date | None:
+    """取込データ（全口座の行）のいちばん古い日付。Zaim の CSV は暦年ごとの書き出し。"""
+    rows = index.get("rows") if isinstance(index.get("rows"), dict) else {}
+    dates = [d for r in rows.values() if isinstance(r, dict) and (d := _iso_date(r.get("date")))]
+    return min(dates) if dates else None
+
+
+def _aggregate_period(
+    index: dict[str, Any], card_cfg: dict[str, Any], period: tuple[date, date], csv_p: str,
+    data_from: date | None,
+) -> dict[str, Any]:
+    """1つの集計期間の概算（支出行＋対象の振替）。該当行が無ければ 0 件として返す。"""
+    pay = aggregate_zaim(index, card_cfg, period)
+    out: dict[str, Any] = {
+        "period_start": period[0].isoformat(),
+        "period_end": period[1].isoformat(),
+        "usage_yen": pay["usage_yen"] if pay else 0,
+        "rows": pay["rows"] if pay else 0,
+        "last_use_date": pay["as_of"] if pay else None,
+        # 期間が始まった年より後の年のデータしか無い＝前年分が欠けていて過少になる
+        "covered": data_from is None or data_from.year <= period[0].year,
+    }
+    if not card_cfg.get("zaim_transfer_to_include"):
+        return out
+    tr: dict[str, Any] = {"rows": 0, "other_rows": 0, "checked": False}
+    if csv_p:
+        try:
+            tr = aggregate_zaim_transfers(Path(csv_p).expanduser(), card_cfg, period)
+        except (OSError, csv.Error):
+            pass
+    if tr["rows"]:
+        out["usage_yen"] += tr["usage_yen"]
+        out["rows"] += tr["rows"]
+        out["last_use_date"] = max(out["last_use_date"] or "", tr["as_of"])
+        out["transfer_rows"] = tr["rows"]
+    # 読めなかった時に黙って過少のままにしない（短報・画面で警告する）
+    out["other_transfer_rows"] = tr.get("other_rows", 0)
+    out["transfers_checked"] = bool(tr.get("checked"))
+    return out
+
+
 def refresh_bonvoy_checked(
     state: dict[str, Any], cfg: dict[str, Any], today: date
 ) -> dict[str, Any]:
@@ -425,27 +494,21 @@ def refresh_bonvoy_checked(
     if not isinstance(index, dict):
         return _src_record(SRC_FAILED, as_of=prev, error_code="zaim_index_unreadable",
                            note="Zaim 取込 index の形式が想定外")
-    period = period_for(card_cfg, today)
-    agg = aggregate_zaim(index, card_cfg, period)
+    card_period = period_for(card_cfg, today)
+    periods = {period_key(card_period): card_period}
+    for t in card_cfg.get("tiers") or []:
+        tp = tier_period(card_cfg, t, today)
+        periods[period_key(tp)] = tp
     csv_p = str(index.get("csv") or "")
-    if card_cfg.get("zaim_transfer_to_include") and not csv_p and agg is not None:
-        agg["transfers_checked"] = False
-    if csv_p and card_cfg.get("zaim_transfer_to_include"):
-        try:
-            tr = aggregate_zaim_transfers(Path(csv_p).expanduser(), card_cfg, period)
-        except (OSError, csv.Error):
-            tr = {"rows": 0, "other_rows": 0, "checked": False}
-        if tr["rows"]:
-            if agg is None:
-                agg = {"usage_yen": 0, "rows": 0, "as_of": "", "index_updated_at": index.get("updated_at")}
-            agg["usage_yen"] += tr["usage_yen"]
-            agg["rows"] += tr["rows"]
-            agg["as_of"] = max(agg["as_of"], tr["as_of"])
-            agg["transfer_rows"] = tr["rows"]
-        if agg is not None:
-            # 読めなかった時に黙って過少のままにしない（短報・画面で警告する）
-            agg["other_transfer_rows"] = tr.get("other_rows", 0)
-            agg["transfers_checked"] = bool(tr.get("checked"))
+    data_from = _data_from(index)
+    entries = {k: _aggregate_period(index, card_cfg, p, csv_p, data_from) for k, p in periods.items()}
+    agg: dict[str, Any] | None = None
+    if any(e["rows"] for e in entries.values()):
+        # 上位の欄はカードの既定の期間。段ごとの期間は periods に持つ
+        agg = dict(entries[period_key(card_period)])
+        agg["periods"] = entries
+        agg["index_updated_at"] = index.get("updated_at")
+        agg["as_of"] = max(e["last_use_date"] or "" for e in entries.values())
     if agg is None:
         return _src_record(SRC_UNCONFIRMED, as_of=prev, error_code="zaim_no_rows",
                            note="期間内の該当行なし（Zaim の取込を確認）")
@@ -472,6 +535,10 @@ def refresh_bonvoy_checked(
     age = _age_days(agg["as_of"], today)
     if transfers_unchecked:
         return _src_record(SRC_PARTIAL, as_of=agg["as_of"], error_code="zaim_transfers_unchecked", note=memo)
+    short = [e for e in agg["periods"].values() if not e["covered"]]
+    if short:
+        return _src_record(SRC_PARTIAL, as_of=agg["as_of"], error_code="zaim_period_not_covered",
+                           note=memo + f"・{short[0]['period_start']}始まりの期間は前年分が取込データに無い")
     if age is not None and age > stale_days:
         return _src_record(SRC_PARTIAL, as_of=agg["as_of"], error_code="zaim_stale",
                            note=memo + f"・CSV の取込範囲が{age}日前まで（基準{stale_days}日）")
@@ -538,6 +605,7 @@ def _latest_usage(card_cfg: dict[str, Any], state: dict[str, Any]) -> dict[str, 
             "other_transfer_rows": int(z.get("other_transfer_rows") or 0),
             "transfers_checked": bool(z.get("transfers_checked")),
             "last_use_date": z.get("last_use_date"),
+            "periods": z.get("periods") if isinstance(z.get("periods"), dict) else None,
         }
     return None
 
@@ -593,19 +661,44 @@ def _apply_reliability(out: dict[str, Any], card_id: str, state: dict[str, Any])
         )
     elif out.get("usage_kind") == "estimate" and out.get("usage_transfers_expected") and not out.get("usage_transfers_checked"):
         reason = f"{short}の振替が未加算"
+    elif lacking := [t for t in out.get("tiers") or [] if t.get("period_gap")]:
+        reason = f"{short}の{lacking[0].get('label')}は{lacking[0]['period_gap']}"
     elif status == SRC_PARTIAL:
         reason = f"{short}は一部しか取れていない"
     out["reliable"] = reason is None
     out["unreliable_reason"] = reason
 
 
+def _months_left(days_left: int) -> float:
+    return round(days_left / DAYS_PER_MONTH, 1)
+
+
+def _tier_usage(
+    usage: dict[str, Any], card_period: tuple[date, date], period: tuple[date, date]
+) -> tuple[dict[str, Any] | None, str | None]:
+    """その段の期間の利用額。(利用額, None) か (None, 出せない理由)。"""
+    periods = usage.get("periods")
+    if periods is None:
+        # 期間ごとの集計が無い state（Olive・以前の取込）はカードの期間の値だけ使える
+        if period == card_period:
+            return usage, None
+        return None, "この期間の再集計待ち"
+    entry = periods.get(period_key(period))
+    if not isinstance(entry, dict):
+        return None, "この期間の再集計待ち"
+    if not entry.get("covered", True):
+        return None, "前年分が未取込"
+    return entry, None
+
+
 def compute_card(
     card_id: str, cfg: dict[str, Any], state: dict[str, Any], today: date
 ) -> dict[str, Any]:
     c = cfg["cards"][card_id]
-    start, end = period_for(c, today)
+    card_period = start, end = period_for(c, today)
     days_left = max((end - today).days, 0)
-    months_left = round(days_left / DAYS_PER_MONTH, 1)
+    tier_cfgs = c.get("tiers") or []
+    tier_periods = [tier_period(c, t, today) for t in tier_cfgs]
     out: dict[str, Any] = {
         "id": card_id,
         "name": c.get("name"),
@@ -613,7 +706,9 @@ def compute_card(
         "period_start": start.isoformat(),
         "period_end": end.isoformat(),
         "days_left": days_left,
-        "months_left": months_left,
+        "months_left": _months_left(days_left),
+        # 段ごとに期間が違うカードは、画面・短報が段ごとに期間と利用額を出す
+        "tiers_own_period": any(t.get("period") for t in tier_cfgs),
         "counts_note": c.get("counts_note"),
         "grant_note": c.get("grant_note"),
         "usage_yen": None,
@@ -624,23 +719,33 @@ def compute_card(
         "pace_per_month_yen": None,
         "tiers": [],
     }
+    rows = []
+    for t, (p_start, p_end) in zip(tier_cfgs, tier_periods):
+        left = max((p_end - today).days, 0)
+        rows.append(_tier_base(t) | {
+            "period_start": p_start.isoformat(),
+            "period_end": p_end.isoformat(),
+            "days_left": left,
+            "months_left": _months_left(left),
+        })
     usage = _latest_usage(c, state)
     if usage is None:
         out["note"] = "実額がまだ state にありません（--fetch-olive / --refresh-bonvoy）"
-        for t in c.get("tiers") or []:
-            out["tiers"].append(_tier_base(t) | {"verdict": VERDICT_NODATA})
+        out["tiers"] = [row | {"verdict": VERDICT_NODATA} for row in rows]
         _apply_reliability(out, card_id, state)
         return out
     as_of = _d(usage["as_of"])
-    elapsed_months = max((as_of - start).days / DAYS_PER_MONTH, 1.0)
-    pace = usage["usage_yen"] / elapsed_months
+
+    def pace_of(yen: int, since: date) -> float:
+        return yen / max((as_of - since).days / DAYS_PER_MONTH, 1.0)
+
     out.update(
         usage_yen=usage["usage_yen"],
         usage_as_of=usage["as_of"],
         usage_kind=usage["kind"],
         usage_source=usage["source_label"],
         usage_stale_days=(today - as_of).days,
-        pace_per_month_yen=int(pace),
+        pace_per_month_yen=int(pace_of(usage["usage_yen"], start)),
     )
     if usage["kind"] == "estimate":
         out["usage_caveat"] = str(cfg.get("zaim_note") or "概算")
@@ -652,20 +757,33 @@ def compute_card(
         out["usage_stale"] = (today - as_of).days > int(cfg.get("zaim_stale_days", 10))
     else:
         out["usage_stale"] = (today - as_of).days > int(c.get("stale_days", 45))
-    for t in c.get("tiers") or []:
-        thr = int(t["threshold_yen"])
-        remaining = max(thr - usage["usage_yen"], 0)
-        row = _tier_base(t)
+    for row, period in zip(rows, tier_periods):
+        got, why = _tier_usage(usage, card_period, period)
+        if got is None:
+            row.update(
+                usage_yen=None, achieved_pct=None, remaining_yen=None, need_per_month_yen=None,
+                period_gap=why, verdict=VERDICT_SHORT,
+            )
+            out["tiers"].append(row)
+            continue
+        used = int(got["usage_yen"])
+        thr = row["threshold_yen"]
+        remaining = max(thr - used, 0)
+        pace = pace_of(used, period[0])
         row.update(
-            achieved_pct=round(usage["usage_yen"] * 100 / thr, 1) if thr else None,
+            usage_yen=used,
+            pace_per_month_yen=int(pace),
+            transfer_rows=int(got.get("transfer_rows") or 0),
+            other_transfer_rows=int(got.get("other_transfer_rows") or 0),
+            achieved_pct=round(used * 100 / thr, 1) if thr else None,
             remaining_yen=remaining,
         )
         if remaining == 0:
             row.update(need_per_month_yen=0, verdict=VERDICT_DONE)
-        elif days_left == 0:
+        elif row["days_left"] == 0:
             row.update(need_per_month_yen=None, verdict=VERDICT_MISSED)
         else:
-            need_pm = remaining / max(days_left / DAYS_PER_MONTH, 1.0)
+            need_pm = remaining / max(row["days_left"] / DAYS_PER_MONTH, 1.0)
             row.update(
                 need_per_month_yen=int(math.ceil(need_pm)),
                 verdict=_verdict(need_pm, pace, cfg.get("pace") or {}),
@@ -690,7 +808,7 @@ def _tier_base(t: dict[str, Any]) -> dict[str, Any]:
 
 def _first_open_tier(card: dict[str, Any]) -> dict[str, Any] | None:
     for t in card.get("tiers") or []:
-        if t.get("verdict") not in (VERDICT_DONE, VERDICT_NODATA, VERDICT_MISSED):
+        if t.get("verdict") not in (VERDICT_DONE, VERDICT_NODATA, VERDICT_MISSED, VERDICT_SHORT):
             return t
     return None
 
@@ -698,8 +816,8 @@ def _first_open_tier(card: dict[str, Any]) -> dict[str, Any] | None:
 def recommend(cards: list[dict[str, Any]]) -> dict[str, Any]:
     """今月どちらを使うか（判断材料）。決めるのは松野さん。
 
-    各カードの「次に狙う未達の線」のうち、届く＞厳しいを候補にし、
-    必要月額が小さい（＝いちばん手が届く）方を挙げる。どちらも届かない見込みなら
+    各カードの未達の線（段ごとの集計期間で判定）のうち、届く＞厳しいを候補にし、
+    必要月額が小さい（＝いちばん手が届く）ものを挙げる。どちらも届かない見込みなら
     寄せ先は満足度で決める材料として、そう書く。
 
     信頼できる両カードの情報（取得成功・鮮度内）が揃わない時は、カード間の推奨を保留する（工程25・F9）。
@@ -718,8 +836,10 @@ def recommend(cards: list[dict[str, Any]]) -> dict[str, Any]:
     rank = {VERDICT_REACH: 0, VERDICT_TIGHT: 1}
     cands: list[tuple[int, int, dict[str, Any], dict[str, Any]]] = []
     for c in cards:
-        t = _first_open_tier(c)
-        if t and t.get("verdict") in rank:
+        # 段ごとに期間が違うと「下の段が先」とは限らないので、全部の段を見る
+        for t in c.get("tiers") or []:
+            if t.get("verdict") not in rank:
+                continue
             cands.append((rank[t["verdict"]], int(t.get("need_per_month_yen") or 0), c, t))
     if not cands:
         return {
@@ -728,12 +848,13 @@ def recommend(cards: list[dict[str, Any]]) -> dict[str, Any]:
         }
     cands.sort(key=lambda x: (x[0], x[1]))
     _, _, c, t = cands[0]
+    until = f"・{_md_label(t.get('period_end'))}まで" if c.get("tiers_own_period") else ""
     return {
         "card": c["id"],
         "short": c["short"],
         "tier": t["label"],
         "verdict": t["verdict"],
-        "line": f"{c['short']}（{t['label']}を狙えるペース：{t['verdict']}）",
+        "line": f"{c['short']}（{t['label']}を狙えるペース：{t['verdict']}{until}）",
     }
 
 
@@ -852,6 +973,12 @@ def render_text(result: dict[str, Any], *, mask: bool = False) -> str:
         kind = "確定値" if c["usage_kind"] == "confirmed" else "概算"
         lines.append(f"  利用額 {fmt_yen(c['usage_yen'], mask)}（{kind}・{c['usage_as_of']}時点・{c['usage_source']}）")
         for t in c["tiers"]:
+            if c.get("tiers_own_period"):
+                lines.append(
+                    f"  ・{t['label']}の期間 {t['period_start']}〜{t['period_end']}（残り{t['days_left']}日）"
+                    f" 利用額 {fmt_yen(t.get('usage_yen'), mask)}"
+                    + (f"（{t['period_gap']}）" if t.get("period_gap") else "")
+                )
             lines.append(
                 f"  - {t['label']} {t['threshold_yen'] // 10000}万円［{t['threshold_status_label']}］"
                 f" 達成{t.get('achieved_pct')}% あと{fmt_yen(t.get('remaining_yen'), mask)}"
@@ -861,29 +988,54 @@ def render_text(result: dict[str, Any], *, mask: bool = False) -> str:
     return "\n".join(lines)
 
 
+def _slack_period_tier(c: dict[str, Any], t: dict[str, Any], tag: str, mask: bool) -> list[str]:
+    """段ごとに期間があるカードの1項目（2行）。"""
+    until = _md_label(t.get("period_end"))
+    verdict = t.get("verdict")
+    if verdict == VERDICT_SHORT:
+        return [f"{c['short']}: {t['label']} 集計できず", f"   {until}まで・{t.get('period_gap')}"]
+    head = f"{c['short']}: {t['label']} {t['achieved_pct']:.0f}%（{tag}）"
+    if verdict == VERDICT_DONE:
+        return [head, f"   {until}までの条件に到達"]
+    if verdict == VERDICT_MISSED:
+        return [head, f"   {until}で期間終了→未達"]
+    return [
+        head,
+        f"   {until}まで あと{fmt_man(t['remaining_yen'], mask)}・"
+        f"月{fmt_man(t['need_per_month_yen'], mask)}必要→{verdict}",
+    ]
+
+
 def build_slack_text(result: dict[str, Any], *, header: str, dash_url: str, mask: bool = False) -> str:
     """iPhone 前提: 番号＋短い役割語、1項目2行以内、末尾に『今月はこちら』1行。"""
     lines = [header]
-    for i, c in enumerate(result["cards"], 1):
+    no = 0
+
+    def item(first: str, second: str) -> None:
+        nonlocal no
+        no += 1
+        lines.append(f"{no}. {first}")
+        lines.append(second)
+
+    for c in result["cards"]:
         t = _first_open_tier(c)
         if c.get("usage_yen") is None:
-            lines.append(f"{i}. {c['short']}: 実額まだ未取得")
-            lines.append("   Gmail／Zaim の取込待ち")
+            item(f"{c['short']}: 実額まだ未取得", "   Gmail／Zaim の取込待ち")
             continue
         kind = "確定" if c["usage_kind"] == "confirmed" else "概算"
         md = c["usage_as_of"][5:].replace("-", "/").lstrip("0")
+        if c.get("tiers_own_period"):
+            for tier in c["tiers"]:
+                item(*_slack_period_tier(c, tier, f"{kind}・{md}時点", mask))
+            continue
         if t is None:
             top = c["tiers"][-1] if c["tiers"] else {}
-            lines.append(f"{i}. {c['short']}: 条件に届いた（{kind}・{md}時点）")
-            lines.append(f"   {top.get('label', '')}まで達成")
+            item(f"{c['short']}: 条件に届いた（{kind}・{md}時点）", f"   {top.get('label', '')}まで達成")
             continue
-        lines.append(
-            f"{i}. {c['short']}: {t['label']} {t['achieved_pct']:.0f}%"
-            f"（{kind}・{md}時点）"
-        )
-        lines.append(
+        item(
+            f"{c['short']}: {t['label']} {t['achieved_pct']:.0f}%（{kind}・{md}時点）",
             f"   あと{fmt_man(t['remaining_yen'], mask)}・月{fmt_man(t['need_per_month_yen'], mask)}"
-            f"必要→{t['verdict']}"
+            f"必要→{t['verdict']}",
         )
     # 概算に足した振替の件数（実額は書かない）。振替を読めていない時は黙って過少にせず警告する
     for c in result["cards"]:
@@ -891,6 +1043,10 @@ def build_slack_text(result: dict[str, Any], *, header: str, dash_url: str, mask
             continue
         if not c.get("usage_transfers_checked"):
             lines.append(f"・{c['short']}の振替は未加算（要再取込）")
+        elif c.get("tiers_own_period"):
+            # 件数は期間ごとに違うので画面で見る
+            if any(t.get("transfer_rows") for t in c["tiers"]):
+                lines.append(f"・{c['short']}は振替を含む概算")
         elif c.get("usage_transfer_rows"):
             lines.append(f"・{c['short']}は振替{c['usage_transfer_rows']}件を含む概算")
     # CSV の基準日と Bonvoy 行の最終利用日が違う時は、補足として最終利用日を出す（実額は書かない）
@@ -920,7 +1076,7 @@ def build_slack_text(result: dict[str, Any], *, header: str, dash_url: str, mask
         }
     )
     if weak:
-        lines.append(f"{len(result['cards']) + 1}. 条件の金額: " + " / ".join(weak))
+        lines.append(f"{no + 1}. 条件の金額: " + " / ".join(weak))
         lines.append("   公式で確認できるまで目安扱い")
     # 取込に失敗・取得待ち・未確認の取得元は、前回値があっても最新として扱っていないことを明示（実額は書かない）
     for c in result["cards"]:

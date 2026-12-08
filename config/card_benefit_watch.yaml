@@ -51,6 +51,7 @@ cards:
   bonvoy:
     name: "Marriott Bonvoy アメックス・プレミアム"
     short: "Bonvoy"
+    # カードの既定の期間。段（tiers）に period があればその段だけそちらを使う
     period:
       type: annual_from              # 毎年 month/day 起点の1年（松野さん確認）
       month: 3
@@ -59,6 +60,11 @@ cards:
     usage_basis: estimate
     zaim_pay_contains: "MARRIOTT BONVOY"
     zaim_exclude_keywords: ["年会費"]
+    # 年会費の消費税は別の行で入る。年会費の行と同じ日・同じカードで、お店がこの名前の行だけ除く
+    # （ほかの店の外税などは除かない）
+    zaim_fee_tax:
+      fee_keyword: "年会費"
+      tax_shop: "消費税"
     # Amazon 購入は Zaim で「振替」（入金先=Amazon）として入る。支出行のインデックスには無いので CSV から足す
     zaim_transfer_to_include: ["Amazon.co.jp"]
     counts_note: "家族カード分は基本カードに合算"
@@ -72,6 +78,11 @@ cards:
         source_note: "公式ページの検索要約ベース（要確認）"
       - id: platinum
         label: "プラチナエリート"
+        # 集計は暦年（1/1〜12/31）。根拠: AMEX からの 2026-12-02 の案内メール
+        period:
+          type: annual_from
+          month: 1
+          day: 1
         threshold_yen: 5000000
         reward: "プラチナエリート"
         threshold_status: needs_check
