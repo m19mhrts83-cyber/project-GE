@@ -90,7 +90,7 @@ export PATH="$HOME/.local/bin:$HOME/.genspark-tool-cli/bin:$PATH"
 | S1 | 未処理の録音を拾う（書き込み中＝更新5分以内は飛ばす） | `run` | プログラム | Speakly `meeting-recordings/*.opus`＋`*.transcript.jsonl`（読むだけ）→ `state.json`（録音ID・大きさ・更新時刻） | 処理済みで変化なしは飛ばす |
 | S2 | 時刻を合わせる（書き起こしが音声より長い録音だけ） | `run` → 手元 mlx-whisper | プログラム（手元 ASR） | → `work/<録音ID>.asr.json` | 合わせられない時は `needs_align`（md を出さない・次回やり直し） |
 | S3 | 区間ごとに声紋 → 群に分ける（2〜4群） | `run`（SpeechBrain ECAPA） | プログラム | → `cache/<録音ID>.npz` | 1本の失敗は `failed` で記録し、ほかは続ける |
-| S4 | 名簿と照合（群：0.6以上＝名前／0.5〜0.6＝聞く／未満＝知らない声。区間：群の差0.1未満などは「迷い」） | `run` | プログラム | `voiceprints/roster.json`＋1人1ファイル | 名簿が壊れていたら止める（空として扱わない） |
+| S4 | 名簿と照合（群：0.6以上＝名前／0.5〜0.6＝聞く／未満＝知らない声。区間：群の差0.1未満などは「迷い」。名前の付いた群の中でも、区間が別の登録者に0.1以上近ければその人、差0.1未満なら迷い＝1つの群に2人が混ざる講座の録音への対処） | `run` | プログラム | `voiceprints/roster.json`＋1人1ファイル | 名簿が壊れていたら止める（空として扱わない） |
 | S5 | 名前入り書き起こし md を出す | `run` | プログラム | → 出力先（既定 `~/.jarvis_state/speaker_id/out/`。`--out-dir`／`SPEAKER_ID_OUT_DIR`／`config.json` の `out_dir` で差し替え。最終の置き場は4者協議中） | 保存の成功と、使う側の画面への反映確認は別 |
 | S6 | 知らない声の聞く事項をまとめる（録音の前後15分の予定名から名前の候補） | `run` → `orca calendar list`（既定＋`config.json` の追加アカウント） | プログラム＋外部サービス（読むだけ） | → `pending_questions.json` | カレンダーが読めない時は `calendar.status=error` を残す（予定なし扱いにしない） |
 | S7 | 松野さんが答える | 人（聞き方のボタン化は 001 大佐が受け持つ） | 人 | `pending_questions.json` の `options` | 「わからない」は `--skip`（今回だけ・声紋は足さない） |

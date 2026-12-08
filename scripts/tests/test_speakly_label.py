@@ -123,6 +123,14 @@ class LabelTest(TmpState):
         lab = sl.label_segments(segs, [0, 1, 0], self.C, g, self.roster)
         self.assertEqual([x["unsure"] for x in lab], [False, False, True])  # 2群の間は迷い
 
+    def test_mixed_named_group_uses_closer_registered_person(self):
+        roster = [("登録者", unit(0)), ("登録者2", unit(3))]
+        g = sl.decide_groups(self.C, [600.0, 500.0], [50, 40], roster)
+        near_other = sl.normalize([0.6, 0, 0, 0.8, 0, 0, 0, 0])  # 群0の中だが登録者2に近い
+        close_call = sl.normalize([0.7, 0, 0, 0.72, 0, 0, 0, 0])  # 差が小さい
+        lab = sl.label_segments([unit(0), near_other, close_call], [0, 0, 0], self.C, g, roster)
+        self.assertEqual([(x["label"], x["unsure"]) for x in lab], [("登録者", False), ("登録者2", False), ("登録者", True)])
+
     def test_questions_md_and_merge(self):
         g = sl.decide_groups(self.C, [600.0, 500.0], [50, 40], self.roster)
         rows = [{"text": "こんにちは本日はよろしくお願いします", "time": 1000}, {"text": "はい", "time": 3000},

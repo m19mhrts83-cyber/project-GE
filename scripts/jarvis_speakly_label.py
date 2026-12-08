@@ -262,10 +262,20 @@ def label_segments(seg_vecs, seg_groups: list[int], centroids, groups: list[dict
         s = sorted((dot(v, c) for c in centroids), reverse=True)
         gap = s[0] - (s[1] if len(s) > 1 else -1.0)
         g = groups[gj]
+        label = g["label"]
         unsure = gap < margin
         if g["state"] == "named":
-            unsure = unsure or dot(v, pv[g["label"]]) < seg_thr
-        out.append({"group": gj, "label": g["label"], "unsure": bool(unsure), "gap": round(gap, 3)})
+            own = dot(v, pv[label])
+            unsure = unsure or own < seg_thr
+            # 1つの群に登録済みの2人が混ざることがある（講座の録音で実際にあった）。
+            # 区間の声が群の名前より別の登録者に 0.1 以上近ければその人に、差が 0.1 未満なら迷いにする
+            other = max(((dot(v, pv[n]), n) for n in pv if n != label), default=None)
+            if other and other[0] > own:
+                if other[0] - own >= margin and other[0] >= seg_thr:
+                    label, unsure = other[1], False
+                else:
+                    unsure = True
+        out.append({"group": gj, "label": label, "unsure": bool(unsure), "gap": round(gap, 3)})
     return out
 
 
