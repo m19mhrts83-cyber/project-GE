@@ -9,6 +9,10 @@
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_deal_dedupe_merge.py
   ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_deal_dedupe_merge.py --apply
+
+既定では「敗者側に問合せ中（進行中）の行がある組」を丸ごと除外する（2026-11-25 の一括まとめと同じ線）。
+問合せ中の行を archived にすると、返信待ち・Grok 待ちの追跡が画面から消えるため。
+旧挙動（巻き込んでまとめる）は --include-inflight-losers を明示した時だけ。
 """
 from __future__ import annotations
 
@@ -179,6 +183,31 @@ def inquiry_progress_rank(deal: dict[str, Any]) -> int:
     }.get(str(raw), 0)
 
 
+# 問合せが進んでいる（＝ archived にすると追跡が切れる）とみなす inquiry_status。
+# apps/trade-desk/lib/reDealFingerprintGuard.ts の FINGERPRINT_BLOCK_INQUIRY_STATUSES に
+# S1 の第一問合せ待ち（awaiting_first_inquiry）を足したもの。
+INFLIGHT_INQUIRY_STATUSES = frozenset(
+    {
+        "sent",
+        "sending",
+        "awaiting_reply",
+        "has_reply",
+        "grok_pending",
+        "awaiting_grok",
+        "awaiting_first_inquiry",
+    }
+)
+
+
+def inquiry_status_of(deal: dict[str, Any]) -> str:
+    sj = sj_of(deal)
+    return str(deal.get("inquiry_status") or sj.get("inquiry_status") or "none")
+
+
+def is_inflight(deal: dict[str, Any]) -> bool:
+    return inquiry_status_of(deal) in INFLIGHT_INQUIRY_STATUSES
+
+
 def score_of(deal: dict[str, Any]) -> float:
     try:
         s = deal.get("match_score")
@@ -276,8 +305,16 @@ def fetch_all_deals(sb: Any) -> list[dict[str, Any]]:
     return out
 
 
-def plan_merges(deals: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """fingerprint → {winner, losers, fingerprint}（losers が1件以上のもののみ）"""
+def plan_merges(
+    deals: list[dict[str, Any]],
+    include_inflight_losers: bool = False,
+    skipped: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """fingerprint → {winner, losers, fingerprint}（losers が1件以上のもののみ）
+
+    include_inflight_losers=False（既定）のとき、敗者に問合せ中の行がある組は
+    計画に入れず skipped（渡されていれば）に積む。
+    """
     groups: dict[str, list[dict[str, Any]]] = {}
     for d in deals:
         if str(d.get("status") or "") == "archived":
@@ -299,6 +336,21 @@ def plan_merges(deals: list[dict[str, Any]]) -> list[dict[str, Any]]:
         ranked = sorted(members, key=deal_keep_score, reverse=True)
         winner = ranked[0]
         losers = ranked[1:]
+        inflight_losers = [L for L in losers if is_inflight(L)]
+        if inflight_losers and not include_inflight_losers:
+            if skipped is not None:
+                skipped.append(
+                    {
+                        "fingerprint": fp,
+                        "winner": winner,
+                        "losers": losers,
+                        "inflight_loser_ids": [str(L["id"]) for L in inflight_losers],
+                        "inflight_statuses": sorted(
+                            {inquiry_status_of(L) for L in inflight_losers}
+                        ),
+                    }
+                )
+            continue
         plans.append(
             {
                 "fingerprint": fp,
@@ -350,11 +402,18 @@ def apply_plan(sb: Any, plan: dict[str, Any], dry_run: bool) -> dict[str, Any]:
 
 
 def backfill_singletons(
-    sb: Any, deals: list[dict[str, Any]], plans: list[dict[str, Any]], dry_run: bool
+    sb: Any,
+    deals: list[dict[str, Any]],
+    plans: list[dict[str, Any]],
+    dry_run: bool,
+    skipped: list[dict[str, Any]] | None = None,
 ) -> int:
-    """マージ対象外でも fingerprint 列が空なら埋める。"""
+    """マージ対象外でも fingerprint 列が空なら埋める。
+
+    問合せ中で除外した組（skipped）の行には触らない（updated_at を動かさない）。
+    """
     planned_ids = set()
-    for p in plans:
+    for p in [*plans, *(skipped or [])]:
         planned_ids.add(str(p["winner"]["id"]))
         for L in p["losers"]:
             planned_ids.add(str(L["id"]))
@@ -396,13 +455,23 @@ def main() -> int:
         action="store_true",
         help="単独案件への fingerprint 埋めをスキップ",
     )
+    ap.add_argument(
+        "--include-inflight-losers",
+        action="store_true",
+        help="敗者側が問合せ中（awaiting_reply 等）の組もまとめる（旧挙動・既定は除外）",
+    )
     ap.add_argument("--json", action="store_true", help="機械可読出力")
     args = ap.parse_args()
     dry_run = not args.apply
 
     sb = sb_client()
     deals = fetch_all_deals(sb)
-    plans = plan_merges(deals)
+    skipped: list[dict[str, Any]] = []
+    plans = plan_merges(
+        deals,
+        include_inflight_losers=args.include_inflight_losers,
+        skipped=skipped,
+    )
 
     applied: list[dict[str, Any]] = []
     for p in plans:
@@ -410,7 +479,9 @@ def main() -> int:
 
     singleton_n = 0
     if not args.no_backfill_singletons:
-        singleton_n = backfill_singletons(sb, deals, plans, dry_run=dry_run)
+        singleton_n = backfill_singletons(
+            sb, deals, plans, dry_run=dry_run, skipped=skipped
+        )
 
     summary = {
         "dry_run": dry_run,
@@ -418,6 +489,19 @@ def main() -> int:
         "duplicate_groups": len(plans),
         "losers_to_archive": sum(len(p["losers"]) for p in plans),
         "singleton_fingerprint_backfill": singleton_n,
+        "include_inflight_losers": bool(args.include_inflight_losers),
+        "skipped_inflight_groups": len(skipped),
+        "skipped_inflight_losers": sum(len(x["inflight_loser_ids"]) for x in skipped),
+        "skipped": [
+            {
+                "fingerprint": x["fingerprint"][:120],
+                "winner_id": str(x["winner"]["id"]),
+                "loser_count": len(x["losers"]),
+                "inflight_loser_ids": x["inflight_loser_ids"],
+                "inflight_statuses": x["inflight_statuses"],
+            }
+            for x in skipped[:30]
+        ],
         "groups": [
             {
                 "fingerprint": a["fingerprint"][:120],
@@ -438,6 +522,16 @@ def main() -> int:
         print(f"- duplicate_groups: {summary['duplicate_groups']}")
         print(f"- losers_to_archive: {summary['losers_to_archive']}")
         print(f"- singleton_fingerprint_backfill: {summary['singleton_fingerprint_backfill']}")
+        print(
+            f"- skipped_inflight_groups: {summary['skipped_inflight_groups']}"
+            f"（敗者に問合せ中 {summary['skipped_inflight_losers']} 件・"
+            f"{'巻き込む指定あり' if args.include_inflight_losers else '既定で除外'}）"
+        )
+        for x in summary["skipped"][:15]:
+            print(
+                f"  ⏸ {x['fingerprint'][:60]}… winner={x['winner_id'][:8]} "
+                f"losers={x['loser_count']} inflight={','.join(x['inflight_statuses'])}"
+            )
         for g in summary["groups"][:15]:
             print(
                 f"  · {g['fingerprint'][:60]}… winner={g['winner_id'][:8]} "
