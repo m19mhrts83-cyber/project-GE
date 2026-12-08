@@ -18,6 +18,7 @@ import HomeUiuxScoreBand from "@/components/home/HomeUiuxScoreBand";
 import HomeMaturityBand from "@/components/home/HomeMaturityBand";
 import HomeActivityBand from "@/components/home/HomeActivityBand";
 import HomeRecordHealthBand from "@/components/home/HomeRecordHealthBand";
+import HomeVoiceCorrectionsBand from "@/components/home/HomeVoiceCorrectionsBand";
 import HomeSections, { type HomeSection } from "@/components/home/HomeSections";
 import {
   HOME_DEFAULT_ORDER,
@@ -59,6 +60,15 @@ export default async function HomePage() {
       node: (
         <Suspense fallback={null}>
           <HomeRecordHealthBand />
+        </Suspense>
+      ),
+    },
+    {
+      id: "voice_corrections",
+      label: "音声の読み替え",
+      node: (
+        <Suspense fallback={null}>
+          <HomeVoiceCorrectionsBand />
         </Suspense>
       ),
     },

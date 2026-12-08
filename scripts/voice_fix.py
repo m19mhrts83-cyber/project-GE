@@ -44,8 +44,12 @@ MARK_OPEN, MARK_CLOSE = "〔→", "?〕"
 # ---------------------------------------------------------------- 当てる（ネットワーク不要・テスト対象）
 
 
-def apply_text(text: str, rows: Iterable[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
+def apply_text(text: str, rows: Iterable[dict[str, Any]], *, mark_proposed: bool = True) -> tuple[str, list[dict[str, Any]]]:
     """confirmed は置き換え、proposed は直後に〔→候補?〕を付けるだけ。rejected は無視。
+
+    mark_proposed=False は proposed に印も付けない（数えるだけ。人に見せる清書用）。
+    real_word=true（Zapier・Dify のような実在の語。2026-12-08 松野さん決定）は confirmed でも置き換えず、
+    mark_proposed に関係なく必ず印だけ付ける。
 
     長い誤記から先に1回だけ走査するので、置き換えた結果をもう一度置き換えることはない。
     戻り値: (新しい本文, 当たった行ごとの {id, wrong_text, correct_text, status, count})
@@ -71,23 +75,59 @@ def apply_text(text: str, rows: Iterable[dict[str, Any]]) -> tuple[str, list[dic
     if not by_wrong:
         return text, []
     pattern = re.compile("|".join(re.escape(w) for w in sorted(by_wrong, key=len, reverse=True)))
+    protected = _protected_spans(text)
     counts: dict[str, int] = {}
+    skipped: dict[str, int] = {}
 
     def repl(m: re.Match[str]) -> str:
         w = m.group(0)
         r = by_wrong[w]
+        if _should_skip(text, m.start(), m.end(), r, protected):
+            skipped[w] = skipped.get(w, 0) + 1
+            return w
         counts[w] = counts.get(w, 0) + 1
-        if r.get("status") == "confirmed":
+        if r.get("status") == "confirmed" and not r.get("real_word"):
             return r["correct_text"]
+        if not mark_proposed and not r.get("real_word"):
+            return w
         return f"{w}{MARK_OPEN}{'／'.join(proposals.get(w) or [r['correct_text']])}{MARK_CLOSE}"
 
     out = pattern.sub(repl, text)
     hits = [
         {"id": by_wrong[w].get("id"), "wrong_text": w, "correct_text": by_wrong[w]["correct_text"],
-         "status": by_wrong[w]["status"], "count": n}
-        for w, n in counts.items()
+         "status": by_wrong[w]["status"], "count": counts.get(w, 0), "skipped": skipped.get(w, 0),
+         "replaced": by_wrong[w]["status"] == "confirmed" and not by_wrong[w].get("real_word")}
+        for w in sorted(set(counts) | set(skipped))
     ]
     return out, hits
+
+
+_PROTECT = re.compile(r"https?://[^\s)>\]」]+|`[^`\n]+`")
+_WORD = re.compile(r"[A-Za-z0-9_]")
+
+
+def _protected_spans(text: str) -> list[tuple[int, int]]:
+    """URL と `コード` の中は当てない（パスやコマンドを壊さない）。"""
+    return [(m.start(), m.end()) for m in _PROTECT.finditer(text)]
+
+
+def _should_skip(text: str, start: int, end: int, row: dict[str, Any], protected: list[tuple[int, int]]) -> bool:
+    """語全体一致（word_only）・前後の語（skip_if_near）・URL/コードの中で外す。status は見ない・変えない。"""
+    if any(a <= start and end <= b for a, b in protected):
+        return True
+    if row.get("word_only"):
+        w = text[start:end]
+        if _WORD.match(w[:1]) and start > 0 and _WORD.match(text[start - 1]):
+            return True
+        if _WORD.match(w[-1:]) and end < len(text) and _WORD.match(text[end]):
+            return True
+    near = [str(x).lower() for x in (row.get("skip_if_near") or []) if str(x).strip()]
+    if near:
+        n = int(row.get("near_chars") or 20)
+        around = (text[max(0, start - n):start] + "\n" + text[end:end + n]).lower()
+        if any(x in around for x in near):
+            return True
+    return False
 
 
 def lookup_rows(word: str, rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -180,6 +220,32 @@ def patch_row(rid: int, fields: dict[str, Any]) -> dict[str, Any] | None:
     return (res or [None])[0]
 
 
+def fix_text(text: str, *, count: bool = True, mark_proposed: bool = True) -> tuple[str, list[dict[str, Any]], str | None]:
+    """ほかの道具（714 議事録など）から呼ぶ入口。辞書を読んで当てる。
+
+    戻り値: (直した本文, 当たり, 読めなかった理由)。読めない時は本文をそのまま返し、理由を返す
+    （「辞書なし」と扱わず、呼び手が「辞書未適用」と記録する）。原文は呼び手が残す。
+    """
+    try:
+        rows = fetch_rows("all")
+    except (RuntimeError, OSError) as e:
+        return text, [], str(e)[:200]
+    out, hits = apply_text(text, rows, mark_proposed=mark_proposed)
+    if count and hits:
+        add_hits(hits, rows)
+    return out, hits, None
+
+
+def add_hits(hits: list[dict[str, Any]], rows: list[dict[str, Any]]) -> None:
+    current = {r.get("id"): r for r in rows}
+    for h in hits:
+        if h.get("count") and h.get("id") in current:
+            try:
+                patch_row(h["id"], {"hits": int(current[h["id"]].get("hits") or 0) + h["count"]})
+            except RuntimeError:
+                pass  # 数え損ねても本文の直しは止めない
+
+
 # ---------------------------------------------------------------- CLI
 
 
@@ -235,12 +301,10 @@ def main(argv: list[str] | None = None) -> int:
                 dst.write_text(text, encoding="utf-8")
                 print(f"書いた: {dst}")
             for h in hits:
-                print(f"  {'置換' if h['status'] == 'confirmed' else '印'} {h['wrong_text']} → {h['correct_text']} ×{h['count']}", file=sys.stderr)
+                print(f"  {'置換' if h['replaced'] else '印'} {h['wrong_text']} → {h['correct_text']} ×{h['count']}"
+                      + (f"（文脈で外した ×{h['skipped']}）" if h.get("skipped") else ""), file=sys.stderr)
             if not args.no_count:
-                current = {r["id"]: r for r in fetch_rows("all")}
-                for h in hits:
-                    if h.get("id") in current:
-                        patch_row(h["id"], {"hits": int(current[h["id"]].get("hits") or 0) + h["count"]})
+                add_hits(hits, fetch_rows("all"))
         elif args.cmd == "add":
             row = normalize_row({"wrong_text": args.wrong, "correct_text": args.correct, "kind": args.kind,
                                  "status": args.status, "source": args.source, "note": args.note,

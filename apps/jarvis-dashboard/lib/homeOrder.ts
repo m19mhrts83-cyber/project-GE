@@ -6,6 +6,7 @@ export const HOME_ORDER_COOKIE = "jarvis_home_order";
 export const HOME_DEFAULT_ORDER = [
   "today_queue",
   "record_health",
+  "voice_corrections",
   "uiux",
   "maturity",
   "activity",
