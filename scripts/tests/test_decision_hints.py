@@ -88,6 +88,20 @@ class HintTest(unittest.TestCase):
         self.assertTrue(hints["comment"].startswith("前回の判断: 12/2"))
         self.assertIn("理由（本人）:『朝に見るから』", hints["comment"])
 
+    def test_options_capped_at_four(self):
+        units = h.find_similar(self.rows(), "締切の線を何日前からにするか", [], now=NOW)
+        hints = h.build_hints(units, options=["7日前から", "5日前から", "3日前から", "1日前から", "当日"])
+        self.assertEqual(len(hints["ordered_options"]), 4)
+        self.assertEqual(hints["ordered_options"][0], "3日前から")
+        self.assertEqual(hints["recommended_label"], "3日前から")
+        self.assertTrue(set(hints["dropped_options"]) <= {"5日前から", "7日前から"})
+
+    def test_suggest_without_options(self):
+        units = h.find_similar(self.rows(), "締切の線を何日前からにするか", [], now=NOW)
+        hints = h.build_hints(units)
+        self.assertEqual(hints["ordered_options"], ["3日前から", "前日だけでいい"])
+        self.assertLessEqual(len(hints["ordered_options"]), 4)
+
     def test_no_reason_invented(self):
         units = h.find_similar(self.rows()[:2], "締切の線を何日前からにするか", [], now=NOW)
         self.assertNotIn("理由", h.build_hints(units)["comment"])

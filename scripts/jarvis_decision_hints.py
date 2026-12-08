@@ -14,6 +14,8 @@
      - 本人がボタン外の文で答えた → 次回の選択肢に足す候補
      - 出したのに選ばれなかった選択肢 → 外すか後ろへ
      - --comment に「前回の判断」1行（理由は本人が述べた時だけ。AI で補作しない）
+     - 選択肢は多くても4つ（iPhone で1画面）。おすすめは1つ、ほかは自由記述で受ける。
+       --options が無ければ、過去に選ばれた答え（多い順）とボタン外の答えから最大4つを出す
   3. 読めなかった時は status=read_error（0件＝no_match と区別する）。基準なしとして扱わない。
 
 終了コード: 0 = 読めた（0件を含む）・2 = 判断ログを読めなかった。
@@ -330,12 +332,14 @@ def comment_line(u: Unit) -> str:
 
 
 STRONG_SCORE = 0.55
+MAX_OPTIONS = 4  # 選択肢は2〜3個が基本、多くても4個（2026-12-08 松野さん）
 
 
 def build_hints(units: list[Unit], *, options: list[str] | None = None,
                 strong_score: float = STRONG_SCORE) -> dict[str, Any]:
     out: dict[str, Any] = {"standing": None, "recommended": None, "add_options": [],
-                           "demote_options": [], "ordered_options": None, "comment": None, "advice": []}
+                           "demote_options": [], "ordered_options": None, "dropped_options": [],
+                           "recommended_label": None, "comment": None, "advice": []}
     if not units:
         return out
     # 「聞かずに進める」「おすすめ」「外す」は、同じ種類と言えるほど重なる物だけで決める
@@ -380,13 +384,30 @@ def build_hints(units: list[Unit], *, options: list[str] | None = None,
     if demote:
         out["advice"].append("出したが選ばれなかった → 外すか後ろへ: " + " / ".join(f"「{x}」" for x in demote[:5]))
 
+    rec = (out["recommended"] or {}).get("label")
     if options:
-        rec = (out["recommended"] or {}).get("label")
         first = [o for o in options if rec and norm_label(o) == rec]
         last = [o for o in options if norm_label(o) in demote and o not in first]
         mid = [o for o in options if o not in first and o not in last]
         extra = [x for x in free[:2] if x not in {norm_label(o) for o in options}]
-        out["ordered_options"] = first + mid + extra + last
+        # 多くても4つ（iPhone で1画面）。あふれたら選ばれなかった物から落とす。残りは自由記述で受ける
+        out["ordered_options"] = (first + mid + extra + last)[:MAX_OPTIONS]
+        out["dropped_options"] = (first + mid + extra + last)[MAX_OPTIONS:]
+    else:
+        # 聞く選択肢をまだ決めていない時：過去に選ばれた答え（多い順・新しい順）＋ボタン外の答えから最大4つ
+        seen: list[str] = []
+        for lab, _ in picks.most_common():
+            if lab not in seen:
+                seen.append(lab)
+        for x in free:
+            if x not in seen:
+                seen.append(x)
+        if rec and rec in seen:
+            seen.remove(rec)
+            seen.insert(0, rec)
+        out["ordered_options"] = seen[:MAX_OPTIONS] or None
+    if out["ordered_options"]:
+        out["recommended_label"] = rec or out["ordered_options"][0]
 
     out["comment"] = comment_line(strong[0] if strong else units[0])
     return out
@@ -444,7 +465,11 @@ def render_text(units: list[Unit], hints: dict[str, Any], n_rows: int) -> str:
     lines = [comment_line(u) for u in units[:3]]
     lines += [f"案: {a}" for a in hints.get("advice") or []]
     if hints.get("ordered_options"):
-        lines.append("選択肢の並べ方: " + " / ".join(hints["ordered_options"]))
+        rec = hints.get("recommended_label")
+        opts = [f"{o}（おすすめ）" if norm_label(o) == rec else o for o in hints["ordered_options"]]
+        lines.append(f"選択肢（最大{MAX_OPTIONS}・おすすめは1つ・ほかは自由記述で受ける）: " + " / ".join(opts))
+        if hints.get("dropped_options"):
+            lines.append("4つを超えたので外す: " + " / ".join(hints["dropped_options"]))
     if hints.get("comment"):
         lines.append(f"--comment に添える1行: {hints['comment']}")
     return "\n".join(lines)
