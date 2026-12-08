@@ -23,6 +23,8 @@ export type KpiCard = {
   state: KpiState;
   /** 前週比（前月比）の文字。比べられなければ null */
   delta: string | null;
+  /** 前週比の見出し（月で比べる物は「前月比」） */
+  deltaLabel?: string;
   /** 小さな推移（古い→新しい）。null は欠け */
   spark: (number | null)[];
   sparkLabel?: string;
@@ -75,8 +77,8 @@ export function lastWeeks(nowMs: number, n: number): string[] {
 export function deltaText(cur: number | null | undefined, prev: number | null | undefined, unit = "", digits = 0): string | null {
   if (cur == null || prev == null || !Number.isFinite(cur) || !Number.isFinite(prev)) return null;
   const d = cur - prev;
-  const f = Math.abs(d).toFixed(digits);
-  if (Number(f) === 0) return `±0${unit}`;
+  const f = Math.abs(d).toLocaleString("ja-JP", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  if (Number(Math.abs(d).toFixed(digits)) === 0) return `±0${unit}`;
   return `${d > 0 ? "+" : "−"}${f}${unit}`;
 }
 

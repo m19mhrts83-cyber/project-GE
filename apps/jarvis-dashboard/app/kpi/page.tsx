@@ -103,7 +103,7 @@ function Card({ c }: { c: KpiCard & { graduatedOn?: string } }) {
           </dd>
         </div>
         <div>
-          <dt>前週比</dt>
+          <dt>{c.deltaLabel || "前週比"}</dt>
           <dd>{c.delta ?? "—"}</dd>
         </div>
         <div>
@@ -405,7 +405,8 @@ export default async function KpiPage() {
       detail: last ? `目標の ${Math.round((100 * last.sum) / CF_TARGET_YEN)}%。法人＋個人の手残り${last.complete ? "" : "（片方だけ）"}` : undefined,
       target: `月 ${yen(CF_TARGET_YEN)}`,
       state: !last ? "unconnected" : last.sum >= CF_TARGET_YEN ? "ok" : "behind",
-      delta: last && prev ? `前月比 ${deltaText(last.sum, prev.sum, "円")}` : null,
+      delta: last && prev ? deltaText(last.sum, prev.sum, "円") : null,
+      deltaLabel: "前月比",
       spark: mon.map((x) => x.sum),
       sparkLabel: "月 CF（6か月）",
       freshness: fin?.value ? `財務の写し ${String(fin.value).slice(0, 16)}` : "写しの時刻なし",
