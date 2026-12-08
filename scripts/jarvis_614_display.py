@@ -44,6 +44,12 @@ def card_benefit_view(cb: Any) -> dict[str, Any] | None:
         if isinstance(c, dict):
             cards[str(c.get("id"))] = {
                 k: c.get(k) for k in ("usage_yen", "usage_as_of", "usage_kind", "source_status", "reliable")
+            } | {
+                # 段ごとの期間と利用額も画面に出るので照合する
+                "tiers": [
+                    [t.get("id"), t.get("period_end"), t.get("usage_yen")]
+                    for t in c.get("tiers") or [] if isinstance(t, dict)
+                ]
             }
     rec = cb.get("recommendation") if isinstance(cb.get("recommendation"), dict) else {}
     return {"cards": cards, "recommendation": rec.get("line"), "withheld": bool(rec.get("withheld"))}

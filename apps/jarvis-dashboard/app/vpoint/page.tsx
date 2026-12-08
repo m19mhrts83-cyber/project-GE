@@ -101,6 +101,15 @@ type BenefitTier = {
   remaining_yen?: number | null;
   need_per_month_yen?: number | null;
   verdict?: string;
+  period_start?: string;
+  period_end?: string;
+  days_left?: number;
+  months_left?: number;
+  usage_yen?: number | null;
+  pace_per_month_yen?: number | null;
+  transfer_rows?: number | null;
+  other_transfer_rows?: number | null;
+  period_gap?: string | null;
 };
 
 type BenefitCard = {
@@ -111,6 +120,7 @@ type BenefitCard = {
   period_end?: string;
   days_left?: number;
   months_left?: number;
+  tiers_own_period?: boolean | null;
   usage_yen?: number | null;
   usage_as_of?: string | null;
   usage_kind?: string | null;
@@ -175,6 +185,7 @@ function fmtYen(n: number | null | undefined) {
 function verdictMark(v: string | undefined) {
   if (v === "届く" || v === "達成") return "○";
   if (v === "厳しい") return "△";
+  if (v === "データ不足" || v === "データなし") return "—";
   return "×";
 }
 
@@ -454,10 +465,16 @@ export default async function VpointPage() {
                   <strong>{c.name}</strong>
                 </header>
                 <p className="meta">
-                  期間 {c.period_start}〜{c.period_end} · 残り{c.days_left}日（約{c.months_left}か月）
+                  {c.tiers_own_period
+                    ? "集計期間は特典の線ごとに違います（下の表）"
+                    : `期間 ${c.period_start}〜${c.period_end} · 残り${c.days_left}日（約${c.months_left}か月）`}
                 </p>
                 {c.usage_yen == null ? (
                   <p className="empty">{c.note || "実額がまだありません"}</p>
+                ) : c.tiers_own_period ? (
+                  <p className="sum">
+                    {c.usage_kind === "confirmed" ? "確定値" : "概算"} · {c.usage_as_of} 時点
+                  </p>
                 ) : (
                   <p className="sum">
                     利用額 <strong>{fmtYen(c.usage_yen)}</strong>（
@@ -474,7 +491,9 @@ export default async function VpointPage() {
                 {c.usage_kind === "estimate" && c.usage_transfers_expected ? (
                   <p className="meta">
                     {c.usage_transfers_checked
-                      ? `概算（振替含む）: Amazon 向けの振替 ${c.usage_transfer_rows ?? 0} 件を加算 · 未算入の振替 ${c.usage_other_transfer_rows ?? 0} 件`
+                      ? c.tiers_own_period
+                        ? "概算（振替含む）: Amazon 向けの振替を加算。件数は下の表"
+                        : `概算（振替含む）: Amazon 向けの振替 ${c.usage_transfer_rows ?? 0} 件を加算 · 未算入の振替 ${c.usage_other_transfer_rows ?? 0} 件`
                       : "振替行は未加算（Zaim CSV を読めていません）"}
                   </p>
                 ) : null}
@@ -484,6 +503,7 @@ export default async function VpointPage() {
                       <thead>
                         <tr>
                           <th>特典の線</th>
+                          {c.tiers_own_period ? <th>集計期間・利用額</th> : null}
                           <th>条件の金額</th>
                           <th>達成率</th>
                           <th>あと</th>
@@ -499,6 +519,32 @@ export default async function VpointPage() {
                               <br />
                               <span className="meta">{t.reward}</span>
                             </td>
+                            {c.tiers_own_period ? (
+                              <td>
+                                <strong>{fmtYen(t.usage_yen)}</strong>
+                                <br />
+                                <span className="meta">
+                                  {t.period_start}〜{t.period_end}
+                                  <br />
+                                  残り{t.days_left}日（約{t.months_left}か月）
+                                  {t.usage_yen != null ? (
+                                    <>
+                                      <br />
+                                      月ペース {fmtYen(t.pace_per_month_yen)}
+                                      {c.usage_transfers_checked
+                                        ? ` · 振替 ${t.transfer_rows ?? 0} 件（未算入 ${t.other_transfer_rows ?? 0} 件）`
+                                        : ""}
+                                    </>
+                                  ) : null}
+                                  {t.period_gap ? (
+                                    <>
+                                      <br />
+                                      {t.period_gap}
+                                    </>
+                                  ) : null}
+                                </span>
+                              </td>
+                            ) : null}
                             <td>
                               {fmtYen(t.threshold_yen)}
                               <br />
@@ -527,7 +573,7 @@ export default async function VpointPage() {
               （判断材料。決めるのはご本人）
             </p>
             <p className="meta">
-              月ペースは期間開始からの平均。まとまった支払いがあると実態より高く出ます。{cb.scope_note}
+              月ペースは各集計期間の開始からの平均。まとまった支払いがあると実態より高く出ます。{cb.scope_note}
             </p>
 
             <h3 className="vpoint-subh">Olive の特典履歴</h3>
