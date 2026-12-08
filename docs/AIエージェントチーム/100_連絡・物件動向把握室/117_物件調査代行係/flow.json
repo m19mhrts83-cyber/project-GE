@@ -227,8 +227,8 @@
       "source_kind": "tool",
       "executor": "プログラム（AIによる探索が要る時は工程05で行う）",
       "trigger": "確保済み担当（工程03）",
-      "input": "新着掲載情報、未調査リスト、人の持込み",
-      "process": "【設計v3（2026-12-06 チャッピー×松野さん）】掲載サイト＋掲載ID、物件識別情報で重複を確かめて当日の対象を選ぶ。117の初期上限は1日5件。0件は正常終了。既存の問合せ代行依頼の滞留分は対象外（別タスク）。新着情報の取得方法は未確認。\n■保存先（設計上）: 当日の対象リスト",
+      "input": "KURASHIFT kurashift_re_deals のメール取込の新着（直近14日・候補／内見・紹介フォーム由来を含む）、人の持込み（非公開の候補ファイル）",
+      "process": "【設計v3（2026-12-06 チャッピー×松野さん）】掲載サイト＋掲載ID、物件識別情報で重複を確かめて当日の対象を選ぶ。117の初期上限は1日5件。0件は正常終了。既存の問合せ代行依頼の滞留分は対象外（別タスク）。【2026-12-08 松野さん決定】dry-run／apply の回は KURASHIFT deals から未調査の新着を拾う（調べた印・ホークの同じ指紋・ループウェア依頼・共通の表の回・問合せ済み・一次ふるいに落ちると分かる物を除き、地域・公開URL・match_score・新しさの順）。読めない日は失敗（未調査なしにしない）。試運転は手入れの候補だけ。\n■保存先（設計上）: 当日の対象リスト",
       "output": "当日の調査対象リスト",
       "screen": "なし（設計上の画面反映先は未定）",
       "report": "#report の日次集約",
@@ -236,10 +236,10 @@
       "partial": "取得できた範囲で選定した",
       "failure": "対象情報を取得できない",
       "decision": "分岐: 対象あり → 工程05／0件・取得失敗 → 日次報告（工程09）。戻り: 未取得分は次回確認",
-      "implementation": "一部（試運転・2026-12-06。書き込みは非公開の試運転用ファイル ~/.jarvis_state/117/ だけ。本番DB・Slack・定時は未接続）",
+      "implementation": "一部（2026-12-08: dry-run／apply は KURASHIFT deals から候補を自動作成・読むだけ。試運転は手入れの候補ファイルだけ）",
       "confirmed": "設計v3で決定・試運転1回（図の本人確認は後追い）",
-      "run_state": "試運転1回（2026-12-06 run_id 117-20261206-124540-orca-59bb・手動）",
-      "evidence": "scripts/jarvis_property_research_117.py（prepare）。非公開の候補ファイル（~/.jarvis_state/117/input/candidates.json）から、114 と同じ指紋（property_fingerprint → 掲載URL → 名前|価格|所在）で重複を除き、上限（1日5件・試運転2件）まで選ぶ。問合せ代行の滞留分は除外。0件は正常0件。根拠: scripts/tests/test_property_research_117.py ／ 試運転 117-20261206-124540-orca-59bb。設計の出どころ: 設計v3（2026-12-06 チャッピー×松野さん）",
+      "run_state": "2026-12-08 手元の prepare --mode dry-run 1回（本番を読むだけ・非公開の別フォルダ）。定時（Orca 自動化）の apply 化は大佐が手順を直す",
+      "evidence": "scripts/jarvis_property_research_117.py（prepare・build_candidates_from_deals）。week_plan.yaml の candidate_source（直近14日・info/viewing・mail_admin/mail_estate・紹介フォーム由来も含む）で deals を読み、調べた印（summary_json の grok／research_source／research_117、調査欄 grok/web、ホークの同じ指紋、ループウェア依頼、property_research_runs.deals_ref）と問合せ済み・ふるい落ちを除き、上限（dry-run／apply は1日5件・試運転2件）まで選ぶ。人の持込みが先。読めない日は失敗。0件は正常0件。根拠: scripts/tests/test_property_research_117.py（AutoCandidates）／ 手元の prepare --mode dry-run（2026-12-08・本番を読むだけ・候補105件→5件）。設計: 候補自動作成_設計案_20261208.md",
       "plain_title": "調べる物件を選ぶ（重複を除く）",
       "artifacts": [
         {
@@ -819,7 +819,7 @@
     },
     {
       "id": "U5",
-      "item": "新着物件の取得方法（117 の範囲に新着を自動で取る仕組みは見つからない。試運転は非公開の候補ファイルに手で入れた）",
+      "item": "新着物件の取得方法（117 の範囲に新着を自動で取る仕組みは見つからない。試運転は非公開の候補ファイルに手で入れた）（2026-12-08 解消の見込み: dry-run／apply は KURASHIFT deals のメール取込の新着から候補を自動作成。定時が apply になれば手入れ不要）",
       "related": "n05"
     },
     {
@@ -874,7 +874,7 @@
     },
     {
       "id": "U16",
-      "item": "定時の時刻・曜日（以前の案は S1 稼働日の月水金 11:30。v3 の毎日の起動時刻は未決）",
+      "item": "定時の時刻・曜日（以前の案は S1 稼働日の月水金 11:30。v3 の毎日の起動時刻は未決）（2026-12-06 松野さん了承で Orca 自動化「火木土日 8:00」が登録済み。2026-12-08 松野さん決定で apply・1日5件にする）",
       "related": "n01"
     },
     {
@@ -939,6 +939,14 @@
       "source_url": "",
       "decided_by": "松野さん（12/6）",
       "why": "調べ結果をダッシュボードで見られるようにし、KURASHIFT への取込を 114 と同じ経路にそろえるため"
+    },
+    {
+      "date": "2026-12-08",
+      "change": "n05 に候補の自動作成（KURASHIFT deals の未調査の新着・紹介フォーム由来も含む・読めない日は失敗）。上限は試運転2件／dry-run・apply 1日5件に分けた。0件の日も apply なら台帳に残る",
+      "by": "Miss Lemon（Claude Code・大佐の工兵）",
+      "source_url": "",
+      "decided_by": "松野さん（12/8: 定時は apply・1日5件・紹介フォーム由来も含める）",
+      "why": "手で候補を入れなくても定時が未調査の物件を拾えるようにするため"
     }
   ]
 }

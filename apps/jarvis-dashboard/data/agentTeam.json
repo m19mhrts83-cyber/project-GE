@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-08T08:03:11+09:00",
+  "updated": "2026-12-08T12:02:36+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -1741,9 +1741,9 @@
             "detail": "`scripts/jarvis_property_research_117.py`（既定 `--mode trial` は `~/.jarvis_state/117/` だけ。`--mode apply` は 114 と同じ Supabase 接続で KURASHIFT deals に upsert・台帳 `property_research_117_runs` に1行。本番初回は 2026-12-06 に手動で実施済み。定時は松野さんの確認後）"
           },
           {
-            "name": "launchd／定時",
-            "level": "×（今回は作らない）",
-            "detail": ""
+            "name": "定時",
+            "level": "○",
+            "detail": "Orca 自動化（火木土日 8:00）。launchd は使わない"
           },
           {
             "name": "ログインが要るブラウザ操作",
@@ -1775,9 +1775,9 @@
           },
           {
             "id": "schedule",
-            "on": false,
-            "detail": "毎日の定時（時刻は未決。以前の案は S1 稼働日の月水金 11:30）。週次振返りは別の定時（未決）",
-            "raw": "時間: 毎日の定時（時刻は未決。以前の案は S1 稼働日の月水金 11:30）。週次振返りは別の定時（未決）"
+            "on": true,
+            "detail": "火木土日 8:00（Orca 自動化）。週次振返りは別の定時（未決）",
+            "raw": "時間: 火木土日 8:00（Orca 自動化）。週次振返りは別の定時（未決）"
           },
           {
             "id": "event",
@@ -1793,9 +1793,10 @@
           }
         ],
         "trigger_kinds_on": [
-          "human"
+          "human",
+          "schedule"
         ],
-        "trigger_kinds_label": "人依頼",
+        "trigger_kinds_label": "人依頼 · 時間",
         "triggers_filled": true,
         "when": "毎日の定時（時刻未決・未実装）／ホークの止まり予告／手動／週次振返り（非同期・未実装）",
         "registry_trigger": "時間＋イベント＋人",

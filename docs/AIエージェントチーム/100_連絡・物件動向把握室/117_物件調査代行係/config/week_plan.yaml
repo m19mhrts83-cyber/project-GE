@@ -16,7 +16,17 @@ weekday_owner:          # 0=月 … 6=日（松野さん確定 2026-12-06: ホ�
   6: orca
 proxy: orca             # 当日の担当が動けない時の代理は 117（Orca）だけ（番頭の予備はやめた・2026-12-06）
 daily_limit: 5          # V3-3
-trial_limit: 2          # 試運転の上限（大佐 2026-12-06: 最大2件）
+trial_limit: 2          # 試運転（--mode trial）の上限（大佐 2026-12-06: 最大2件）。dry-run／apply は daily_limit
+# 候補の自動作成（松野さん決定 2026-12-08: 定時は apply・1日5件・紹介フォーム由来も含める。設計案 候補自動作成_設計案_20261208.md）
+#   dry-run／apply の時だけ KURASHIFT deals を読む（trial は手入れの input/candidates.json だけ）。読めない日は失敗（「未調査なし」にしない）
+#   止める時は enabled: false（手入れの候補だけに戻る）
+candidate_source:
+  enabled: true
+  max_age_days: 14              # first_seen_at がこれより古い物件は候補にしない
+  statuses: [info, viewing]     # KURASHIFT の状態（候補・内見）
+  sources: [mail_admin, mail_estate]
+  include_intro_form: true      # 神大家の紹介フォーム由来も候補に（公開情報だけで調べる・紹介文は使わない）
+  exclude_researched_days: 30   # 共通の表 property_research_runs の deals_ref をこの日数ぶん見て除く
 retry:
   reselect_max: 2       # 工程03→02 の再選定（代理は 117 の1者なので実際は1回）
   research_back_max: 1  # 工程06→05 の差戻し（不備の物件だけ）
