@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { cookies } from "next/headers";
 import Shell from "@/components/Shell";
 import { BandSkeleton, TodayQueueSkeleton } from "@/components/Skeletons";
-import HomeTodayQueue from "@/components/home/HomeTodayQueue";
+import HomeFocus from "@/components/home/HomeFocus";
 import HomeSyncBar from "@/components/home/HomeSyncBar";
 import HomePinBanner from "@/components/home/HomePinBanner";
 import HomeMqMonthClosePin from "@/components/home/HomeMqMonthClosePin";
@@ -13,7 +13,6 @@ import HomeOtherBand from "@/components/home/HomeOtherBand";
 import HomeOpenchatBand from "@/components/home/HomeOpenchatBand";
 import HomeMetaDetails from "@/components/home/HomeMetaDetails";
 import HomeKurashiftLink from "@/components/home/HomeKurashiftLink";
-import HomeLoopwareBand from "@/components/home/HomeLoopwareBand";
 import HomeUiuxScoreBand from "@/components/home/HomeUiuxScoreBand";
 import HomeMaturityBand from "@/components/home/HomeMaturityBand";
 import HomeActivityBand from "@/components/home/HomeActivityBand";
@@ -43,17 +42,8 @@ function todayLabel(): string {
 export default async function HomePage() {
   const saved = parseHomeOrder((await cookies()).get(HOME_ORDER_COOKIE)?.value);
 
-  /** 並べ替えできるカード（上の「いまやること」帯と最下部の詳細は固定） */
+  /** 「その他」の中の並べ替えできるカード（上の2帯と最下部の詳細は固定） */
   const sections: HomeSection[] = [
-    {
-      id: "today_queue",
-      label: "今日のキュー",
-      node: (
-        <Suspense fallback={<TodayQueueSkeleton />}>
-          <HomeTodayQueue />
-        </Suspense>
-      ),
-    },
     {
       id: "record_health",
       label: "記録の健康",
@@ -88,15 +78,6 @@ export default async function HomePage() {
       node: (
         <Suspense fallback={null}>
           <HomeActivityBand />
-        </Suspense>
-      ),
-    },
-    {
-      id: "loopware",
-      label: "ループウェア（判断待ち）",
-      node: (
-        <Suspense fallback={null}>
-          <HomeLoopwareBand />
         </Suspense>
       ),
     },
@@ -160,10 +141,14 @@ export default async function HomePage() {
           <h1>おかえりなさい、松野さん</h1>
         </div>
         <p className="sub">
-          いまやること・判断待ち → 残りは「その他」を開いて。号室表は{" "}
+          判断待ち・今やること → 残りは「その他」を開いて。号室表は{" "}
           <a href="/properties">所有物件</a>。⌘K で移動。
         </p>
       </div>
+
+      <Suspense fallback={<TodayQueueSkeleton />}>
+        <HomeFocus />
+      </Suspense>
 
       <Suspense fallback={null}>
         <HomePinBanner />
@@ -188,7 +173,6 @@ export default async function HomePage() {
         sections={sections}
         initialOrder={saved}
         defaultOrder={HOME_DEFAULT_ORDER}
-        primaryIds={["today_queue", "loopware"]}
       />
 
       <Suspense fallback={null}>

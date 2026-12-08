@@ -4,6 +4,8 @@ import { useCallback, useRef, useState, type ReactNode } from "react";
 import { HOME_ORDER_COOKIE, normalizeHomeOrder } from "@/lib/homeOrder";
 
 /**
+ * ホームの上の2帯以外を「その他」1つの折りたたみにまとめ、その中を並び替える。
+ *
  * ホームのカードの並び替え。「並べ替え」を押すとカードが見出しだけの一覧になり、
  * つまみをドラッグ（スマホは長押し不要でそのまま指で）または ↑↓ で動かす。
  * 並びはこの端末の cookie に保存し、次からはサーバー側でその順に描く（ちらつかない）。
@@ -26,19 +28,14 @@ export default function HomeSections({
   sections,
   initialOrder,
   defaultOrder,
-  primaryIds = [],
   restLabel = "その他",
 }: {
   sections: HomeSection[];
   initialOrder: string[];
   defaultOrder: string[];
-  /** 上に固定して出す帯（並べ替えの対象外）。残りは「その他」の折りたたみへ */
-  primaryIds?: string[];
   restLabel?: string;
 }) {
-  const primary = sections.filter((s) => primaryIds.includes(s.id));
-  const rest = sections.filter((s) => !primaryIds.includes(s.id));
-  const ids = rest.map((s) => s.id);
+  const ids = sections.map((s) => s.id);
   const [order, setOrder] = useState<string[]>(() => normalizeHomeOrder(initialOrder, ids));
   const [editing, setEditing] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -126,14 +123,9 @@ export default function HomeSections({
 
   return (
     <div className={`home-sections${editing ? " is-editing" : ""}`}>
-      {primary.map((s) => (
-        <div key={s.id} className="home-section" data-section={s.id}>
-          {s.node}
-        </div>
-      ))}
       <details className="home-rest">
         <summary>
-          {restLabel}（{rest.length}）
+          {restLabel}（{sections.length}）
         </summary>
       <div className="home-sections-bar">
         {editing ? (

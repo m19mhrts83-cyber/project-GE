@@ -6069,7 +6069,68 @@ tr.at-map-ai-only .at-map-missing {
   }
 }
 
-/* ホーム: 「いまやること」「判断待ち」以外は「その他」1つの折りたたみ（初期は閉じる） */
+/* ホーム最上段の2帯: 判断待ち（帯ごと押せる）と、今やること（1件ずつ大きく） */
+.home-judge {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+}
+.home-judge:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.home-judge-num {
+  font-size: 2.4rem;
+  font-weight: 800;
+  line-height: 1;
+  min-width: 2ch;
+  text-align: center;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.home-judge-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.home-judge-main strong { font-size: 1.1rem; }
+.home-judge-sub { font-size: 0.82rem; color: var(--muted); }
+.home-now { margin: 0; }
+.home-now.is-urgent { border-color: var(--med); border-width: 2px; }
+.home-now-count { font-size: 1.15rem; color: var(--ink); }
+.home-now-error { margin: 0 0 8px; font-size: 0.85rem; color: var(--high); }
+.home-now-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+/* 色はタグだけに付ける（既存の level-* の枠と背景は打ち消す） */
+.home-now-meta .home-now-tag { border: 0; background: none; }
+.home-now-title { margin: 8px 0 4px; font-size: 1.35rem; line-height: 1.35; overflow-wrap: anywhere; }
+.home-now-detail { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.home-now-reason {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--med) 8%, transparent);
+  font-size: 0.88rem;
+}
+.home-now-actions { display: flex; gap: 10px; }
+.home-now-actions .btn {
+  flex: 1;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.home-now-next { margin: 10px 0 0; font-size: 0.84rem; color: var(--muted); }
+.home-now-all > summary {
+  cursor: pointer;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+/* ホーム: 上の2帯以外は「その他」1つの折りたたみ（初期は閉じる） */
 .home-rest { margin-top: 8px; }
 .home-rest > summary {
   cursor: pointer;
