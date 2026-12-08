@@ -22,9 +22,9 @@ ID: **117**。物件調査を毎日続けるための **調査・代行・担当
 
 ## 2. 動き出す合図
 
-定時・イベントは**未登録**（了承待ち）。手で起動する試運転だけある。
+定時は Orca の自動化「117 物件調査代行（火木土日 8:00）」（2026-12-06 松野さん了承）。2026-12-08 松野さん決定で本番書き込み（apply）・1日5件。自動化の手順は大佐が直す（`prepare … --mode apply`）。
 
-- [ ] 時間: 毎日の定時（時刻は未決。以前の案は S1 稼働日の月水金 11:30）。週次振返りは別の定時（未決）
+- [x] 時間: 火木土日 8:00（Orca 自動化）。週次振返りは別の定時（未決）
 - [ ] 何かが届いたら: ホークの止まり予告
 - [x] 人が頼む: 大佐・松野さん（試運転: `prepare` → 工程05を手で → `finish`）
 
@@ -34,7 +34,7 @@ ID: **117**。物件調査を毎日続けるための **調査・代行・担当
 |---|---|---|
 | チャット・検索 | ○（予定） | 公開情報を読むだけ |
 | CLI | ○（試運転） | `scripts/jarvis_property_research_117.py`（既定 `--mode trial` は `~/.jarvis_state/117/` だけ。`--mode apply` は 114 と同じ Supabase 接続で KURASHIFT deals に upsert・台帳 `property_research_117_runs` に1行。本番初回は 2026-12-06 に手動で実施済み。定時は松野さんの確認後） |
-| launchd／定時 | ×（今回は作らない） | |
+| 定時 | ○ | Orca 自動化（火木土日 8:00）。launchd は使わない |
 | ログインが要るブラウザ操作 | × | |
 | 送信 | × | |
 
@@ -60,8 +60,11 @@ ID: **117**。物件調査を毎日続けるための **調査・代行・担当
 
 ```bash
 cd ~/git-repos
-# 工程00〜04: 起動 → 担当表 → 稼働確認（ai-usage）→ 担当確保（台帳）→ 対象選定（非公開の候補ファイル）
-python3 scripts/jarvis_property_research_117.py prepare --as orca --trigger manual
+# 工程00〜04: 起動 → 担当表 → 稼働確認（ai-usage）→ 担当確保（台帳）→ 対象選定
+#   dry-run／apply: KURASHIFT deals の未調査の新着から候補を自動で作る（＋手入れの候補）。上限は1日5件（daily_limit）
+#   trial（既定）: 手入れの候補ファイルだけ・上限2件（trial_limit）
+python3 scripts/jarvis_property_research_117.py prepare --as orca --trigger schedule --mode apply   # 定時
+python3 scripts/jarvis_property_research_117.py prepare --as orca --trigger manual --mode dry-run  # 手元の確認（deals を読むだけ）
 # 工程05: 依頼ファイル（~/.jarvis_state/117/research/<run_id>.request.json）に沿って公開情報だけを調べ、結果 JSON を書く
 #   分からない項目は「不明」＋理由。値には根拠と公開URL。source は orca
 # 工程06〜12: 点検 → 取込（試運転ファイル）→ 114 の振分を手元で確認 → 日次報告（保存だけ）→ 担当権返却 → 終了
@@ -71,6 +74,9 @@ python3 scripts/jarvis_property_research_117.py status
 ```
 
 - 置き場（非公開・`~/.jarvis_state/117/`）: `input/candidates.json`（候補）・`research/`（依頼と結果）・`runs/`（回の記録）・`ledger.json`（担当台帳）・`kurashift_deals_trial.jsonl`（取込の代わり）・`reports/`（日次報告の文面）・`daily_log.jsonl`（件数と成否だけ）・`weekly/`
+- 候補の自動作成（2026-12-08 松野さん決定・[`候補自動作成_設計案_20261208.md`](./候補自動作成_設計案_20261208.md)）: `config/week_plan.yaml` の `candidate_source`。直近14日・状態が候補／内見・メール取込（admin／estate）・紹介フォーム由来も含む。調べた印（`summary_json` の grok／research_source／research_117、調査欄 grok/web、ホークの同じ指紋、ループウェア依頼、共通の表 `property_research_runs.deals_ref` の直近30日）・問合せ済み・一次ふるい（114 の `inquiry_sieve`）に落ちると分かる物を除き、地域・公開URL・match_score・新しさの順。候補は既存の行（`deal_id`）なので結果は同じ行へ追記。**読めない日は失敗**（正常0件にしない）。止める時は `candidate_source.enabled: false`
+- 紹介フォーム由来（`origin=intro_form`）: 紹介文・会員情報は候補に持たせず（題名・所在・価格だけ）、検索語や外部への依頼にも使わない。公開の掲載が見つからなければ「不明」
+- 0件・担当外・失敗の日も、apply の回なら台帳 `property_research_117_runs` と共通の表に1行残る
 - 担当の決め方: 基本の担当が「止まっている」と判定できた時だけ 117 が代理。分からない時は奪わない。117 自身が動けない日は代行しない（本番なら `#ai-hub` に1行）
 - 点検（工程06）は AI を呼ばない。品質係の記録は `scripts/lib/quality_gate.py`（outlet `property_research_check`・観察だけ）
 - 書き込みの段（2026-12-06 松野さん決定: 台帳は Supabase・KURASHIFT へは 114 と同じ経路で直接）:
@@ -84,6 +90,7 @@ python3 scripts/jarvis_property_research_117.py status
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-08 | 実装（松野さん決定: 定時は apply・1日5件・紹介フォーム由来も含める）: 候補の自動作成、上限を試運転2件／dry-run・apply 5件に分けた、読めない日は失敗、共通の表に deals_ref。手元は prepare --mode dry-run まで（本番を読むだけ・候補105件→5件） |
 | 2026-12-08 | 設計案だけ: 調べる候補を KURASHIFT deals の未調査の新着から自動で作る案と、他の社員の変更一覧（[`候補自動作成_設計案_20261208.md`](./候補自動作成_設計案_20261208.md)）。コード・定時は未変更 |
 | 2026-12-05 | フォルダ作成・初回フロー（11工程・案）・FlowForge 初期登録（松野さん指示） |
 | 2026-12-05 | FlowForge の11工程の説明欄に5項目（実行者・入力・保存先・成功失敗条件・報告先）を追記（案・可視化だけ） |

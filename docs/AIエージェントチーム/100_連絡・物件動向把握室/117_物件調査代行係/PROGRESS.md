@@ -41,3 +41,11 @@
 - 判断（誰が担当か）は今のローカル台帳のまま。今の台帳 `property_research_117_runs` への書込みも変えない。
 - 新しい表への書込みが失敗・拒否されても本処理は止めず、`~/.jarvis_state/117/new_tables.log.jsonl` に種類だけ残す（物件名・URL・鍵は書かない）。
 - 試運転（trial）・dry-run は新しい表に触らない。テスト: `scripts/tests/test_property_research_117.py` の `DualWrite`。
+
+## 2026-12-08 候補の自動作成（松野さん決定: 定時は apply・1日5件・紹介フォーム由来も含める）
+
+- 工程04: dry-run／apply の回は KURASHIFT deals の未調査の新着から候補を作る（`build_candidates_from_deals`・`week_plan.yaml` の `candidate_source`）。試運転は手入れの候補だけ。読めない日は「失敗（対象を取得できない）」で台帳に残る。
+- 上限: trial は `trial_limit`（2件）、dry-run／apply は `daily_limit`（5件）。
+- 取込: 候補の `deal_id` で照合し、同じ行に追記（新しい行は作らない）。共通の表の回に `deals_ref`（行 ID だけ）。
+- 手元の確認（2026-12-08 11:57・本番を読むだけ・非公開の別フォルダで担当台帳と seen.json は本番分を使わない）: deals 175件 → ふるい落ち70 → 候補105（紹介フォーム由来41）→ 上限で5件。本番の deals へは書いていない。
+- 残り: Orca 自動化の手順を `--mode apply` に（大佐）。初回の定時のあと、114 の走査が追記した行を拾ったかを確かめる。

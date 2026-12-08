@@ -270,6 +270,14 @@ class _Resp:
         self.data = data
 
 
+def _match(got, want):
+    if isinstance(want, tuple) and want[0] == "in":
+        return str(got) in want[1]
+    if isinstance(want, tuple) and want[0] == "gte":
+        return got is not None and str(got) >= want[1]
+    return str(got) == str(want)
+
+
 class _Query:
     def __init__(self, db, table):
         self.db, self.table, self.filters, self.op, self.arg, self.kw = db, table, [], "select", None, {}
@@ -281,6 +289,14 @@ class _Query:
 
     def eq(self, k, v):
         self.filters.append((k, v))
+        return self
+
+    def in_(self, k, vs):
+        self.filters.append((k, ("in", [str(v) for v in vs])))
+        return self
+
+    def gte(self, k, v):
+        self.filters.append((k, ("gte", str(v))))
         return self
 
     def order(self, *_a, **_k):
@@ -312,7 +328,7 @@ class _Query:
             raise RuntimeError("書けない（テスト）")
         rows = db.tables.setdefault(self.table, [])
         if self.op == "select":
-            hit = [r for r in rows if all(str(r.get(k)) == str(v) for k, v in self.filters)]
+            hit = [r for r in rows if all(_match(r.get(k), v) for k, v in self.filters)]
             if self.rng:
                 hit = hit[self.rng[0]:self.rng[1] + 1]
             return _Resp([dict(r) for r in hit])
@@ -630,3 +646,151 @@ class WriteModes(Base):
         self.assertIn("取込 2", text)
         run = {"mode": "trial", "stages": {}, "counts": {}, "targets": [], "claim": {}}
         self.assertIn("試運転", m.report_text(run, "正常0件"))
+
+
+def _deal(i, **kw):
+    """架空の deal。first_seen_at は SUNDAY（2026-12-06 10:00 JST）から days 日前。"""
+    from datetime import datetime, timedelta, timezone
+    days = kw.pop("days", 1)
+    at = (datetime.fromisoformat(SUNDAY) - timedelta(days=days)).astimezone(timezone.utc).isoformat()
+    row = {"id": f"d{i}", "title": f"架空物件{i}", "status": "viewing", "source": "mail_admin", "area": "愛知県架空市",
+           "structure": "", "price_man": 300, "yield_pct": None, "match_score": 5, "first_seen_at": at,
+           "inquiry_status": "none", "property_fingerprint": f"fp{i}", "summary_json": {"snippet": "架空の抜粋"}}
+    row.update(kw)
+    return row
+
+
+class AutoCandidates(Base):
+    """候補の自動作成（2026-12-08 松野さん決定: apply・1日5件・紹介フォーム由来も含める）。"""
+
+    SECRET = "紹介文ひみつ会員メモ"
+
+    def setUp(self):
+        super().setUp()
+        self.sb = FakeSb()
+        self.sb.rpc_fail, self.sb.rpc_calls, self.sb.claims = False, [], []
+        p = patch.object(m, "sb_connect", lambda: self.sb)
+        p.start()
+        self.addCleanup(p.stop)
+        deals = [
+            _deal(1, match_score=20),                                         # 良い（点数高）
+            _deal(2, match_score=9, summary_json={"snippet": "掲載 https://example.com/p/2 です"}),  # URL あり
+            _deal(3, area=None, match_score=30),                              # 所在不明（除かない）
+            _deal(4, match_score=1),
+            _deal(5, match_score=2, days=13),
+            _deal(6, match_score=3, title="【神大家】物件紹介", area=None,
+                  summary_json={"kamiooya_intro": True, "snippet": self.SECRET + " https://forms.gle/x"}),
+            _deal(7, match_score=0),                                          # 6件目以降は上限で外れる
+            # 除く物
+            _deal(10, summary_json={"grok": {"x": 1}}),                       # ホーク調査済み
+            _deal(11, summary_json={"research_source": "orca"}),              # 117 調査済み
+            _deal(12, days=20),                                               # 古い
+            _deal(13, status="passed"),                                       # 見送り
+            _deal(14, source="mail_grok", property_fingerprint="fp14"),
+            _deal(15, property_fingerprint="twin"),                           # ホークの同じ指紋あり
+            _deal(16),                                                        # 調査欄（grok）あり
+            _deal(17),                                                        # ループウェア依頼あり
+            _deal(18),                                                        # 共通の表の回で調べた
+            _deal(19, inquiry_status="awaiting_reply"),                       # 問合せ済み
+            _deal(20, area="東京都架空区"),                                   # ふるい: 地域外
+            _deal(21, title="架空 再建築不可"),                               # ふるい: 語
+            _deal(22, yield_pct=5.0),                                         # ふるい: 利回り
+        ]
+        self.sb.tables["kurashift_re_deals"] = deals + [
+            {"id": "g1", "source": "mail_grok", "status": "archived", "property_fingerprint": "twin",
+             "first_seen_at": "2026-01-01T00:00:00+00:00"}]
+        self.sb.tables["kurashift_re_deal_field_values"] = [{"deal_id": "d16", "source_type": "grok"}]
+        self.sb.tables["loopware_deal_requests"] = [{"deal_id": "d17", "kind": "deep_research"}]
+        self.sb.tables["property_research_runs"] = [{"run_date": "2026-12-01", "deals_ref": ["d18"]}]
+
+    def deal_writes(self):
+        return [c for c in self.sb.calls if c[0] == "kurashift_re_deals" and c[1] != "select"]
+
+    def test_dry_run_picks_unresearched_in_order_up_to_daily_limit(self):
+        code, out, rid = self.prepare("orca", "--mode", "dry-run")
+        self.assertEqual(code, 0, out)
+        run = m.load_run(rid)
+        got = [t["deal_id"] for t in run["targets"]]
+        self.assertEqual(len(got), 5)  # dry-run／apply は daily_limit（試運転の2件ではない）
+        self.assertEqual(got[:2], ["d2", "d1"])  # 地域が合う＋公開URL あり → 地域が合う・点数順
+        self.assertEqual(set(got), {"d1", "d2", "d4", "d5", "d7"})  # 所在不明・紹介フォームは地域加点なし
+        self.assertNotIn("d3", got[:2])
+        n05 = run["stages"]["n05"]
+        self.assertEqual(n05["from_deals"]["found"], 7)
+        self.assertEqual(n05["from_deals"]["skipped"]["researched"], 6)  # 10,11,15,16,17,18（14 は元から対象外）
+        self.assertEqual(n05["from_deals"]["skipped"]["sieve"], 3)
+        self.assertEqual(n05["from_deals"]["skipped"]["inquired"], 1)
+        self.assertEqual(self.deal_writes(), [])  # deals へは書かない
+        self.assertFalse((self.dir / "s" / "seen.json").exists())
+
+    def test_intro_form_is_included_without_its_text(self):
+        # 上限を広げて紹介フォーム由来が入ることを確かめる
+        p = self.dir / "plan.yaml"
+        txt = m.WEEK_PLAN.read_text(encoding="utf-8").replace("daily_limit: 5", "daily_limit: 9")
+        p.write_text(txt, encoding="utf-8")
+        code, out, rid2 = self.prepare("orca", "--mode", "dry-run", "--plan", str(p))
+        self.assertEqual(code, 0, out)
+        intro = [t for t in m.load_run(rid2)["targets"] if t.get("origin") == "intro_form"]
+        self.assertEqual(len(intro), 1)
+        self.assertIsNone(intro[0]["listing_url"])  # 紹介メールの URL（フォーム等）は持たせない
+        blob = "".join(f.read_text(encoding="utf-8") for f in (self.dir / "s").rglob("*.json")) + out
+        self.assertNotIn(self.SECRET, blob)
+        self.assertNotIn("forms.gle", blob)
+        req = json.loads(next((self.dir / "s" / "research").glob(f"{rid2}.request.json")).read_text())
+        self.assertTrue(any("intro_form" in r for r in req["rules"]))
+
+    def test_intro_form_can_be_turned_off(self):
+        p = self.dir / "plan.yaml"
+        txt = m.WEEK_PLAN.read_text(encoding="utf-8").replace("daily_limit: 5", "daily_limit: 9") \
+            .replace("include_intro_form: true", "include_intro_form: false")
+        p.write_text(txt, encoding="utf-8")
+        code, out, rid = self.prepare("orca", "--mode", "dry-run", "--plan", str(p))
+        run = m.load_run(rid)
+        self.assertFalse([t for t in run["targets"] if t.get("origin") == "intro_form"])
+        self.assertEqual(run["stages"]["n05"]["from_deals"]["skipped"]["intro_off"], 1)
+
+    def test_trial_never_reads_deals(self):
+        code, out, _ = self.prepare("orca")  # 既定 trial・候補ファイルなし
+        self.assertEqual(code, 1)
+        self.assertEqual([c for c in self.sb.calls if c[0] == "kurashift_re_deals"], [])
+
+    def test_unreadable_source_is_failure_and_ledger_says_failed(self):
+        with patch.object(m, "fetch_candidate_deals", side_effect=RuntimeError("読めない")):
+            code, out, _ = self.prepare("orca", "--mode", "apply")
+        self.assertEqual(code, 1)
+        self.assertIn("対象を取得できない", out)
+        (led,) = self.sb.tables["property_research_117_runs"]
+        self.assertEqual((led["result"], led["final_status"]), ("failed", "失敗（対象を取得できない）"))
+        self.assertNotEqual(led["final_status"], "正常0件")
+        self.assertIn("読めない", led["reason"])
+
+    def test_zero_candidates_day_is_kept_in_ledger_on_apply(self):
+        self.sb.tables["kurashift_re_deals"] = [_deal(1, summary_json={"grok": {"x": 1}})]
+        code, out, _ = self.prepare("orca", "--mode", "apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("正常0件", out)
+        (led,) = self.sb.tables["property_research_117_runs"]
+        self.assertEqual((led["result"], led["final_status"], led["targets"]), ("success", "正常0件", 0))
+        self.assertIn("run_insert", [c[0] for c in self.sb.rpc_calls])
+
+    def test_apply_adds_to_the_same_row_and_records_deals_ref(self):
+        self.sb.tables["kurashift_re_deals"] = [_deal(1, match_score=20)]
+        code, out, rid = self.prepare("orca", "--mode", "apply")
+        self.assertEqual(code, 0, out)
+        code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)),
+                                 "--mode", "dry-run")
+        self.assertIn('"op": "update"', out)
+        code, out = self.run_cli("finish", "--run-id", rid, "--research", self.research(rid, self.keys(rid)),
+                                 "--mode", "apply")
+        self.assertEqual(code, 0, out)
+        rows = self.sb.tables["kurashift_re_deals"]
+        self.assertEqual(len(rows), 1)  # 新しい行は増えない
+        self.assertEqual(rows[0]["summary_json"]["research_source"], "orca")
+        self.assertEqual(rows[0]["summary_json"]["research_117"]["run_id"], rid)
+        self.assertEqual(rows[0]["title"], "架空物件1")  # 題名・状態は変えない
+        ins = [p for n, p in self.sb.rpc_calls if n == "run_insert"][0]
+        self.assertEqual(ins["p_deals_ref"], ["d1"])
+        # 次の回では調べた印で除かれる
+        os.environ["JARVIS_117_NOW"] = "2026-12-06T12:00:00+09:00"
+        code, out, _ = self.prepare("orca", "--mode", "apply")
+        self.assertIn("正常0件", out)

@@ -17,6 +17,11 @@
     kurashift_re_deals に upsert（同じ物件の指紋 property_fingerprint があれば update、無ければ insert）し、
     117 台帳に回ごとに1行書く（run_id で upsert）。定時・本番の初回は大佐が松野さんの確認後に行う。
 
+候補の自動作成（2026-12-08 松野さん決定: 定時は apply・1日5件・紹介フォーム由来も含める）:
+  dry-run／apply の回は工程04 で KURASHIFT deals の未調査の新着から候補を作る（読むだけ・AI なし。
+  week_plan.yaml の candidate_source）。読めない日は失敗。trial は手入れの候補ファイルだけ（上限 trial_limit）。
+  定時: prepare --as orca --trigger schedule --mode apply
+
   # 工程00〜04: 起動 → 担当表 → 稼働確認 → 担当確保 → 対象選定。調査の依頼ファイルを書いて止まる
   python scripts/jarvis_property_research_117.py prepare --as orca --trigger manual
   # 工程05 は手で（依頼ファイルに沿って公開情報だけを調べ、結果 JSON を書く）
@@ -362,24 +367,214 @@ def fingerprint(item: dict[str, Any]) -> str:
         return str(item.get("property_fingerprint") or item.get("listing_url") or "")
 
 
+# ---- 候補の自動作成（2026-12-08 松野さん決定: KURASHIFT deals の未調査の新着から・紹介フォーム由来も含める）
+# 読むだけ・AI は呼ばない。候補は既存の物件の行（deal_id つき）なので、調べた結果は同じ行へ追記になる。
+# 紹介フォーム由来は紹介文・会員情報を候補に持たせない（題名・所在・価格・公開URLだけ）。
+
+SIEVE_CONFIG = REPO / "config" / "kurashift_re_inquiry_auto.yaml"
+CANDIDATE_DEFAULTS: dict[str, Any] = {
+    "enabled": False, "max_age_days": 14, "statuses": ["info", "viewing"],
+    "sources": ["mail_admin", "mail_estate"], "include_intro_form": False, "exclude_researched_days": 30,
+}
+RESEARCHED_KEYS = ("grok", "grok_result", "research_source", "research_117", "duplicate_of")
+URL_SKIP_HOSTS = ("w3.org", "schemas.microsoft.com", "forms.gle", "docs.google.com", "google.com", "gstatic.com")
+DEAL_COLUMNS = "id,title,status,source,area,structure,price_man,yield_pct,match_score,summary_json," \
+               "first_seen_at,inquiry_status,property_fingerprint"
+_CHUNK = 100
+
+
+class CandidateReadError(RuntimeError):
+    """候補の元を読めない。「未調査なし」とは扱わず工程04 を失敗にする（作業フロー規則6）。"""
+
+
+def candidate_config(plan: dict[str, Any]) -> dict[str, Any]:
+    return {**CANDIDATE_DEFAULTS, **(plan.get("candidate_source") or {})}
+
+
+def load_sieve() -> dict[str, Any]:
+    """114 と同じふるい線（読めなければ空＝ふるいで落とさない。分からない物は除かない）。"""
+    try:
+        import yaml
+
+        return (yaml.safe_load(SIEVE_CONFIG.read_text(encoding="utf-8")) or {}).get("inquiry_sieve") or {}
+    except Exception:
+        return {}
+
+
+def public_listing_url(text: str) -> str:
+    import re
+
+    for u in re.findall(r"https?://[^\s\"'<>）)」]+", text or ""):
+        host = u.split("/")[2].lower() if len(u.split("/")) > 2 else ""
+        if host and not any(host == h or host.endswith("." + h) for h in URL_SKIP_HOSTS):
+            return u.rstrip(".,、。")
+    return ""
+
+
+def _sj(d: dict[str, Any]) -> dict[str, Any]:
+    return d.get("summary_json") if isinstance(d.get("summary_json"), dict) else {}
+
+
+def is_researched(d: dict[str, Any]) -> bool:
+    sj = _sj(d)
+    return any(sj.get(k) for k in RESEARCHED_KEYS) or sj.get("source") == "orca"
+
+
+def sieve_out(d: dict[str, Any], sieve: dict[str, Any]) -> str:
+    """一次ふるいに落ちると分かっている時だけ理由を返す（分からない物は ""＝除かない）。"""
+    if not sieve:
+        return ""
+    area = str(d.get("area") or "")
+    text = f"{d.get('title') or ''} {d.get('structure') or ''}"
+    places = list(sieve.get("prefectures") or []) + list(sieve.get("area_aliases") or [])
+    if area and places and not any(p in area for p in places):
+        return "area"
+    ng = list(sieve.get("urbanization_control_keywords") or []) + list(sieve.get("no_rebuild_keywords") or [])
+    if any(k and k in text for k in ng):
+        return "keyword"
+    y, mn = _num(d.get("yield_pct")), _num(sieve.get("min_surface_yield_pct"))
+    if y is not None and mn is not None and y < mn:
+        return "yield"
+    price, cap = _num(d.get("price_man")), _num(sieve.get("detached_max_price_man"))
+    if "戸建" in text and price is not None and cap is not None and price > cap:
+        return "price"
+    return ""
+
+
+def candidate_score(d: dict[str, Any], sieve: dict[str, Any], url: str) -> tuple:
+    area = str(d.get("area") or "")
+    places = list(sieve.get("prefectures") or []) + list(sieve.get("area_aliases") or [])
+    pts = (2 if area and any(p in area for p in places) else 0) + (1 if url else 0)
+    return (pts, _num(d.get("match_score")) or 0.0, str(d.get("first_seen_at") or ""))
+
+
+def _chunks(xs: list[Any]) -> Iterator[list[Any]]:
+    for i in range(0, len(xs), _CHUNK):
+        yield xs[i:i + _CHUNK]
+
+
+def fetch_candidate_deals(sb: Any, cfg: dict[str, Any], today: datetime) -> list[dict[str, Any]]:
+    since = (today - timedelta(days=int(cfg["max_age_days"]))).astimezone(timezone.utc).isoformat()
+    rows: list[dict[str, Any]] = []
+    start = 0
+    while True:
+        res = (sb.table(DEALS_TABLE).select(DEAL_COLUMNS).in_("status", list(cfg["statuses"]))
+               .in_("source", list(cfg["sources"])).gte("first_seen_at", since)
+               .order("first_seen_at", desc=True).range(start, start + 499).execute())
+        page = res.data or []
+        rows += page
+        if len(page) < 500:
+            return rows
+        start += 500
+
+
+def researched_elsewhere(sb: Any, deals: list[dict[str, Any]], cfg: dict[str, Any],
+                         today: datetime) -> set[str]:
+    """別の場所に調べた印がある deal id（調査欄・ホークの同じ指紋・ループウェア依頼・共通の表の回）。"""
+    ids = [str(d["id"]) for d in deals]
+    out: set[str] = set()
+    for ch in _chunks(ids):
+        res = (sb.table("kurashift_re_deal_field_values").select("deal_id").in_("deal_id", ch)
+               .in_("source_type", ["grok", "web"]).execute())
+        out |= {str(r.get("deal_id")) for r in res.data or []}
+        res = sb.table("loopware_deal_requests").select("deal_id").in_("deal_id", ch).execute()
+        out |= {str(r.get("deal_id")) for r in res.data or []}
+    by_fp: dict[str, list[str]] = {}
+    for d in deals:
+        fp = str(d.get("property_fingerprint") or "").strip()
+        if fp:
+            by_fp.setdefault(fp, []).append(str(d["id"]))
+    # 指紋は「題名|価格|所在」の形もあり in_ の値に向かない（カンマ等）ので、ホークの行の指紋を全部読んで突き合わせる
+    start = 0
+    while by_fp:
+        res = (sb.table(DEALS_TABLE).select("id,property_fingerprint").eq("source", "mail_grok")
+               .order("id").range(start, start + 999).execute())
+        page = res.data or []
+        for r in page:
+            out |= set(by_fp.get(str(r.get("property_fingerprint") or ""), []))
+        if len(page) < 1000:
+            break
+        start += 1000
+    since = (today - timedelta(days=int(cfg["exclude_researched_days"]))).date().isoformat()
+    res = sb.table("property_research_runs").select("deals_ref").gte("run_date", since).execute()
+    for r in res.data or []:
+        out |= {str(x) for x in (r.get("deals_ref") or []) if x}
+    return out
+
+
+def build_candidates_from_deals(sb: Any, plan: dict[str, Any], seen: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """候補（並べ済み）と除いた理由の件数。読めない時は CandidateReadError。"""
+    cfg = candidate_config(plan)
+    try:
+        deals = fetch_candidate_deals(sb, cfg, now())
+        elsewhere = researched_elsewhere(sb, deals, cfg, now()) if deals else set()
+    except Exception as e:
+        raise CandidateReadError(type(e).__name__) from e
+    sieve = load_sieve()
+    skipped = {"researched": 0, "intro_off": 0, "inquired": 0, "seen": 0, "sieve": 0}
+    scored: list[tuple[tuple, dict[str, Any]]] = []
+    for d in deals:
+        sj = _sj(d)
+        intro = bool(sj.get("kamiooya_intro"))
+        if intro and not cfg.get("include_intro_form"):
+            skipped["intro_off"] += 1
+            continue
+        if is_researched(d) or str(d.get("id")) in elsewhere:
+            skipped["researched"] += 1
+            continue
+        if str(d.get("inquiry_status") or "none") not in ("", "none"):
+            skipped["inquired"] += 1
+            continue
+        fp = fingerprint(d)
+        if fp in seen:
+            skipped["seen"] += 1
+            continue
+        if sieve_out(d, sieve):
+            skipped["sieve"] += 1
+            continue
+        url = "" if intro else public_listing_url(str(sj.get("snippet") or ""))
+        item = {"kind": "deal", "origin": "intro_form" if intro else "mail", "deal_id": str(d["id"]),
+                "property_fingerprint": fp, "title": d.get("title"), "area": d.get("area"),
+                "price_man": d.get("price_man"), "listing_url": url or None}
+        scored.append((candidate_score(d, sieve, url), item))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [it for _, it in scored], skipped
+
+
 def step04_select(run: dict[str, Any], plan: dict[str, Any], limit: int | None) -> list[dict[str, Any]]:
     cap = int(plan.get("daily_limit", 5))
     if limit is not None:
         cap = min(cap, max(0, limit))
+    mode = run.get("mode") or "trial"
+    use_deals = bool(candidate_config(plan).get("enabled")) and mode in ("dry-run", "apply")
     src = state_dir() / "input" / "candidates.json"
-    if not src.is_file():  # 新着の取得方法は未確認（U5）。試運転は非公開の候補ファイルだけ
-        stage(run, "n05", "だめ", reason="候補ファイルが無い（新着の取得方法は未確認 U5）", targets=0)
+    if not src.is_file() and not use_deals:  # 試運転は非公開の候補ファイルだけ（deals は読まない）
+        stage(run, "n05", "だめ", reason="候補ファイルが無い（試運転は手入れの候補だけ）", targets=0)
         return []
-    raw = read_json(src, [])
+    raw = read_json(src, []) if src.is_file() else []
     seen = read_json(state_dir() / "seen.json", {})
+    items: list[dict[str, Any]] = [x for x in raw if isinstance(x, dict)] if isinstance(raw, list) else []
+    from_deals: dict[str, Any] = {}
+    if use_deals:
+        try:
+            got, why = build_candidates_from_deals(sb_connect(), plan, seen)
+        except (CandidateReadError, Exception, SystemExit) as e:
+            reason = str(e) if isinstance(e, CandidateReadError) else type(e).__name__
+            run["targets"] = []
+            stage(run, "n05", "だめ", reason=f"候補の元（KURASHIFT）を読めない（{reason}）", targets=0,
+                  manual=len(items))
+            return []
+        from_deals = {"found": len(got), "skipped": why,
+                      "intro_form": sum(1 for g in got if g.get("origin") == "intro_form")}
+        items += got  # 人の持込みが先、deals の候補が後（並べ済み）
     picked: list[dict[str, Any]] = []
     skipped = {"dup": 0, "backlog": 0, "over_cap": 0}
     keys: set[str] = set()
-    for item in raw if isinstance(raw, list) else []:
+    for item in items:
         if item.get("kind") == "inquiry_backlog":  # 問合せ代行依頼の滞留分は別タスク（V3-3）
             skipped["backlog"] += 1
             continue
-        fp = fingerprint(item)
+        fp = str(item.get("property_fingerprint") or "") if item.get("kind") == "deal" else fingerprint(item)
         if not fp or fp in seen or fp in keys:
             skipped["dup"] += 1
             continue
@@ -389,7 +584,7 @@ def step04_select(run: dict[str, Any], plan: dict[str, Any], limit: int | None) 
         keys.add(fp)
         picked.append({**item, "target_key": fp})
     run["targets"] = picked
-    stage(run, "n05", "うまくいった", targets=len(picked), cap=cap, skipped=skipped,
+    stage(run, "n05", "うまくいった", targets=len(picked), cap=cap, skipped=skipped, from_deals=from_deals,
           note="0件は正常終了" if not picked else "")
     return picked
 
@@ -403,10 +598,12 @@ def research_request(run: dict[str, Any]) -> dict[str, Any]:
             "分からない項目は value を「不明」にして basis に理由を書く（推測で埋めない）",
             "値を書いた項目は basis（根拠）と source_url（公開ページ）を必ず書く",
             "source は orca（117 の代行分）。調査者が替わっても消さない",
+            "origin=intro_form（神大家の紹介フォーム由来）は、紹介文・会員情報・紹介者を検索語や外部への依頼に使わない。"
+            "所在・種別・価格など物件の特徴だけで公開の掲載を探し、見つからなければ「不明」",
         ],
         "fields": list(REQUIRED_FIELDS),
         "how_to": "config/grok_property_report_format.md（S1 と同じ調べ方: 路線価・重ねるハザードマップ・耐震区分）",
-        "targets": [{"target_key": t["target_key"], **{k: t.get(k) for k in ("listing_url", "title", "area", "price_man", "kind")}}
+        "targets": [{"target_key": t["target_key"], **{k: t.get(k) for k in ("listing_url", "title", "area", "price_man", "kind", "origin", "deal_id")}}
                     for t in run.get("targets", [])],
         "answer_shape": {"run_id": run["run_id"], "researcher": "orca", "items": [{
             "target_key": "…", "source": "orca", "annual_rent_man": "数値（分かれば）",
@@ -520,6 +717,7 @@ def deal_row(target: dict[str, Any], item: dict[str, Any], run_id: str) -> dict[
         "price_man": price if price is not None else target.get("price_man"),
         "listing_url": target.get("listing_url"),
         "property_fingerprint": target["target_key"],
+        "deal_id": target.get("deal_id"),  # deals から作った候補は行 ID で照合（同じ行へ追記）
         "summary_json": {"source": "orca", "research_source": "orca", "listing_url": target.get("listing_url"),
                          "research_117": {"run_id": run_id, "fields": f, "researcher": item.get("researcher")}},
     }
@@ -633,7 +831,7 @@ def kurashift_update_patch(current: dict[str, Any], row: dict[str, Any]) -> dict
     if row.get("listing_url") and not sj.get("listing_url"):
         sj["listing_url"] = row["listing_url"]
     patch = {"summary_json": sj, "updated_at": iso()}
-    if not str(current.get("property_fingerprint") or "").strip():
+    if not str(current.get("property_fingerprint") or "").strip() and not str(row["property_fingerprint"]).startswith("id:"):
         patch["property_fingerprint"] = row["property_fingerprint"]
     return patch
 
@@ -655,9 +853,9 @@ def kurashift_upsert(sb: Any, row: dict[str, Any], index: dict[str, str] | None,
     「指紋で引いて、あれば update・無ければ insert」で重複を避ける（物件メール取込と同じ）。
     """
     fp = row["property_fingerprint"]
-    existing = (index or {}).get(fp) if index is not None else None
+    existing = row.get("deal_id") or ((index or {}).get(fp) if index is not None else None)
     if dry_run:
-        if index is None:
+        if index is None and not existing:
             op = "upsert"  # 照合していない（環境変数なし）
             payload: dict[str, Any] = kurashift_insert_payload(row, criteria_blob)
         elif existing:
@@ -670,7 +868,9 @@ def kurashift_upsert(sb: Any, row: dict[str, Any], index: dict[str, str] | None,
 
     if existing:
         cur = sb.table(DEALS_TABLE).select("id,summary_json,property_fingerprint").eq("id", existing).limit(1).execute()
-        current = (cur.data or [{}])[0]
+        if not cur.data:
+            raise LookupError("deal_not_found")  # 行が消えた時は新しく作らず失敗（次回へ持越し）
+        current = cur.data[0]
         prev = ((current.get("summary_json") or {}).get("research_117") or {})
         if prev.get("fields") == row["summary_json"]["research_117"]["fields"] \
                 and (current.get("summary_json") or {}).get("research_source") == "orca":
@@ -984,8 +1184,10 @@ def ledger_row(run: dict[str, Any]) -> dict[str, Any]:
     n08 = s.get("n08", {})
     planned = run.get("planned")
     holder = (run.get("claim") or {}).get("holder")
-    reason = s.get("n04", {}).get("reason") or s.get("n05", {}).get("reason") or s.get("n03", {}).get("note") \
-        or n08.get("reason") or s.get("n09", {}).get("reason") or ""
+    failed_reason = next((s[k].get("reason") for k in ("n03", "n04", "n05", "n08", "n09")
+                          if s.get(k, {}).get("result") == "だめ" and s[k].get("reason")), None)
+    reason = failed_reason or s.get("n04", {}).get("reason") or s.get("n05", {}).get("reason") \
+        or s.get("n03", {}).get("note") or n08.get("reason") or s.get("n09", {}).get("reason") or ""
     return {
         "run_id": run["run_id"],
         "run_date": run.get("date"),
@@ -1109,7 +1311,8 @@ def new_run_insert(run: dict[str, Any], row: dict[str, Any]) -> None:
         "p_updated": row["updated"], "p_import_failed": row["import_failed"], "p_b_lane": row["b_lane"],
         "p_final_status": row["final_status"], "p_mode": row["mode"], "p_reason": row["reason"],
         "p_source": "mac_117", "p_is_test": row["is_test"], "p_started_at": row["started_at"],
-        "p_finished_at": row["finished_at"], "p_payload": row["payload"]}
+        "p_finished_at": row["finished_at"], "p_payload": row["payload"],
+        "p_deals_ref": [str(x) for x in run.get("imported_ids", []) if x] if row["mode"] == "apply" else []}
     data = new_tables_rpc(run, "run_insert", params)
     if data is not None:
         run["new_run"] = {"ok": bool(data.get("ok")), "inserted": data.get("inserted"), "kind": data.get("kind")}
@@ -1145,7 +1348,9 @@ def cmd_prepare(a: argparse.Namespace) -> int:
             close_out(run)
             print(report_text(run, run["final_status"]))
             return 0 if run["final_status"] == "担当外" else 1
-        targets = step04_select(run, plan, a.limit if a.limit is not None else plan.get("trial_limit"))
+        # 上限: trial は試運転の上限（trial_limit）、dry-run／apply は1日の上限（daily_limit）。--limit はそれより小さくだけできる
+        default_cap = plan.get("trial_limit") if (run.get("mode") or "trial") == "trial" else plan.get("daily_limit", 5)
+        targets = step04_select(run, plan, a.limit if a.limit is not None else default_cap)
         pending = read_json(state_dir() / "pending_imports.json", [])
         if not targets and not pending:
             close_out(run)
