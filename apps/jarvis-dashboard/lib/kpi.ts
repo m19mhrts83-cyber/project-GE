@@ -1,0 +1,356 @@
+/**
+ * KPI タブ（/kpi・アイテム366）の計算。画面は読むだけで、数字は既存の置き場から取る。
+ *  - 判断の割合 … owner_decisions（松野さん／ボットを分ける）
+ *  - 社員づくりのペース … data/agentTeamChanges.json（registry の週ごとの差）
+ *  - AI 使用量 … sync_meta.ai_usage_now（/ai-usage と同じ）
+ *  - 定時実行の健全さ … metrics(agent_weekly_activity)
+ *  - 大家業 CF … metrics(cashflow)。金額はコードに書かず、ログイン後の画面だけに出す
+ *  - Zaim 連携 … sync_meta.kpi_zaim_link と metrics(kpi_zaim_link_ok_ratio)（scripts/jarvis_zaim_link_kpi.py）
+ * 取れない KPI は「未接続」、別件で協議中の物は「準備中」と出す（0 と偽らない）。
+ */
+
+export type KpiState = "behind" | "ok" | "draft" | "unconnected" | "preparing";
+
+export type KpiCard = {
+  id: string;
+  name: string;
+  /** 今の値（大きく出す） */
+  value: string;
+  /** 値の補足（1行） */
+  detail?: string;
+  /** 目標（未定なら「定義案」） */
+  target: string;
+  state: KpiState;
+  /** 前週比（前月比）の文字。比べられなければ null */
+  delta: string | null;
+  /** 小さな推移（古い→新しい）。null は欠け */
+  spark: (number | null)[];
+  sparkLabel?: string;
+  /** データの鮮度 */
+  freshness: string;
+  /** 古い・欠けがあるか */
+  stale?: boolean;
+  source: string;
+  definition: string;
+  /** 定義がまだ案（決めるのは松野さん） */
+  draft?: boolean;
+  href?: string;
+};
+
+export const STATE_ORDER: Record<KpiState, number> = { behind: 0, ok: 1, draft: 2, preparing: 3, unconnected: 4 };
+
+export const STATE_LABEL: Record<KpiState, { text: string; tone: string }> = {
+  behind: { text: "目標未達", tone: "attention" },
+  ok: { text: "達成", tone: "ok" },
+  draft: { text: "目標は未定", tone: "warn" },
+  preparing: { text: "準備中", tone: "info" },
+  unconnected: { text: "未接続", tone: "info" },
+};
+
+/** 目標に届かない物を上に。同じ状態の中は元の順 */
+export function sortCards(cards: KpiCard[]): KpiCard[] {
+  return cards
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => STATE_ORDER[a.c.state] - STATE_ORDER[b.c.state] || a.i - b.i)
+    .map((x) => x.c);
+}
+
+const DAY = 86_400_000;
+const JST_MS = 9 * 3600_000;
+
+/** JST の月曜始まりの週の頭（YYYY-MM-DD） */
+export function weekStartJst(ms: number): string {
+  const d = new Date(ms + JST_MS);
+  const dow = (d.getUTCDay() + 6) % 7; // 月=0
+  const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dow));
+  return start.toISOString().slice(0, 10);
+}
+
+/** 今週を含めて n 週の週頭（古い→新しい） */
+export function lastWeeks(nowMs: number, n: number): string[] {
+  const cur = Date.parse(`${weekStartJst(nowMs)}T00:00:00Z`);
+  return Array.from({ length: n }, (_, i) => new Date(cur - (n - 1 - i) * 7 * DAY).toISOString().slice(0, 10));
+}
+
+export function deltaText(cur: number | null | undefined, prev: number | null | undefined, unit = "", digits = 0): string | null {
+  if (cur == null || prev == null || !Number.isFinite(cur) || !Number.isFinite(prev)) return null;
+  const d = cur - prev;
+  const f = Math.abs(d).toFixed(digits);
+  if (Number(f) === 0) return `±0${unit}`;
+  return `${d > 0 ? "+" : "−"}${f}${unit}`;
+}
+
+export function ageLabel(iso: string | null | undefined, nowMs: number): { text: string; hours: number | null } {
+  if (!iso) return { text: "時刻不明", hours: null };
+  const t = Date.parse(iso.length === 10 ? `${iso}T00:00:00+09:00` : iso);
+  if (Number.isNaN(t)) return { text: "時刻不明", hours: null };
+  const h = Math.max(0, (nowMs - t) / 3600_000);
+  if (h < 2) return { text: `${Math.round(h * 60)}分前`, hours: h };
+  if (h < 48) return { text: `${Math.floor(h)}時間前`, hours: h };
+  return { text: `${Math.floor(h / 24)}日前`, hours: h };
+}
+
+/* ---------- 1. 判断の割合 ---------- */
+
+export type DecisionRow = {
+  decided_at: string;
+  source?: string | null;
+  psrc?: string | null;
+  by?: string | null;
+  sd?: string | null;
+};
+
+export type DecisionWho = "owner" | "bot" | "other";
+
+const OWNER_SOURCES = new Set(["slack", "loopware", "dashboard", "kurashift"]);
+
+/**
+ * 定義案: payload.decided_by が bot、または source_detail が script_… → ボット（事後報告）。
+ * payload.decided_by / payload.source が owner、または人が押す入口（slack/loopware/dashboard/kurashift）→ 松野さん。
+ * どちらでもない（DB トリガーや古い形）は数えない。
+ */
+export function decisionWho(r: DecisionRow): DecisionWho {
+  const by = (r.by || "").toLowerCase();
+  const ps = (r.psrc || "").toLowerCase();
+  const sd = (r.sd || "").toLowerCase();
+  if (by === "bot" || ps === "bot" || sd.startsWith("script_")) return "bot";
+  if (by === "owner" || ps === "owner" || OWNER_SOURCES.has((r.source || "").toLowerCase())) return "owner";
+  return "other";
+}
+
+export function decisionWeekly(rows: DecisionRow[], weeks: string[]) {
+  const idx = new Map(weeks.map((w, i) => [w, i]));
+  const owner = weeks.map(() => 0);
+  const bot = weeks.map(() => 0);
+  for (const r of rows) {
+    const t = Date.parse(r.decided_at);
+    if (Number.isNaN(t)) continue;
+    const i = idx.get(weekStartJst(t));
+    if (i == null) continue;
+    const who = decisionWho(r);
+    if (who === "owner") owner[i] += 1;
+    else if (who === "bot") bot[i] += 1;
+  }
+  const share = weeks.map((_, i) => (owner[i] + bot[i] ? Math.round((100 * bot[i]) / (owner[i] + bot[i])) : null));
+  return { owner, bot, share };
+}
+
+/* ---------- 3. 社員づくりのペース ---------- */
+
+export type ChangeWeek = {
+  week_start: string;
+  week_end: string;
+  counts: Record<string, number>;
+  changes: { kind: string; to?: string; from?: string; id?: string; name?: string }[];
+};
+
+/** 定義案: 運用への格上げ = 段階が「運用確認」か「運用」へ上がった物 */
+export function promotedCount(w: ChangeWeek): number {
+  return (w.changes || []).filter((c) => c.kind === "up" && (c.to === "運用確認" || c.to === "運用")).length;
+}
+
+export function paceWeekly(weeks: ChangeWeek[], n = 8) {
+  const asc = [...weeks].sort((a, b) => a.week_start.localeCompare(b.week_start)).slice(-n);
+  return asc.map((w) => ({ week: w.week_start, end: w.week_end, created: w.counts?.created ?? 0, promoted: promotedCount(w) }));
+}
+
+/* ---------- 5. 定時実行の健全さ ---------- */
+
+export type ActivityMetricRow = { recorded_at: string; entity: string; payload: Record<string, unknown> | null };
+
+/**
+ * 定義案: 予定回数（expected）がある社員だけで、
+ *  走った割合 = Σmin(実行, 予定) ÷ Σ予定、失敗 = Σfail、走らなかった = 予定>0 なのに実行0 の社員数。
+ */
+export function scheduleHealth(rows: ActivityMetricRow[]) {
+  const byDay = new Map<string, { exp: number; ran: number; fail: number; missed: number; agents: number }>();
+  for (const r of rows) {
+    const p = r.payload || {};
+    const exp = typeof p.expected === "number" ? p.expected : null;
+    if (exp == null || exp <= 0) continue;
+    const runs = typeof p.runs === "number" ? p.runs : 0;
+    const fail = typeof p.fail === "number" ? p.fail : 0;
+    const d = byDay.get(r.recorded_at) || { exp: 0, ran: 0, fail: 0, missed: 0, agents: 0 };
+    d.exp += exp;
+    d.ran += Math.min(runs, exp);
+    d.fail += fail;
+    d.agents += 1;
+    if (runs === 0) d.missed += 1;
+    byDay.set(r.recorded_at, d);
+  }
+  return [...byDay.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([day, d]) => ({ day, ...d, rate: d.exp ? Math.round((1000 * d.ran) / d.exp) / 10 : null }));
+}
+
+/* ---------- 7. 大家業 CF ---------- */
+
+export type CfRow = { recorded_at: string; entity: string; value: number };
+
+/** 法人＋個人の月 CF。今月（途中の月）は外す。古い→新しい */
+export function monthlyCf(rows: CfRow[], nowMs: number, n = 6) {
+  const curYm = new Date(nowMs + JST_MS).toISOString().slice(0, 7);
+  const m = new Map<string, { sum: number; parts: number }>();
+  for (const r of rows) {
+    const ym = String(r.recorded_at).slice(0, 7);
+    if (ym >= curYm) continue;
+    if (r.entity !== "corporate" && r.entity !== "personal") continue;
+    const v = Number(r.value);
+    if (!Number.isFinite(v)) continue;
+    const e = m.get(ym) || { sum: 0, parts: 0 };
+    e.sum += v;
+    e.parts += 1;
+    m.set(ym, e);
+  }
+  return [...m.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .slice(-n)
+    .map(([ym, e]) => ({ ym, sum: e.sum, complete: e.parts >= 2 }));
+}
+
+/* ---------- 8. Zaim 連携 ---------- */
+
+export type ZaimKpi = {
+  generated_at: string;
+  snapshot_at?: string | null;
+  bank_sync_at?: string | null;
+  kpi: {
+    ok_ratio: number | null;
+    ok: number;
+    linkable: number;
+    stopped: number;
+    max_stopped_days: number | null;
+    unlinkable: number;
+    screen_total: number;
+    off_list: number;
+    off_list_error: number;
+    off_list_manual_only: number;
+    off_list_long_dead: number;
+    off_list_alive: number;
+    not_on_screen: number;
+    owner_actions: number;
+  };
+  stopped: { label: string; kind: string; days: number | null; cause: string; fix: string; owner: boolean; owner_note?: string }[];
+  unlinkable: { label: string }[];
+  off_list: {
+    name: string;
+    group?: string | null;
+    age_days: number | null;
+    class: "error" | "manual_only" | "long_dead" | "alive";
+    cause?: string;
+    fix?: string;
+    owner?: boolean;
+    owner_note?: string;
+  }[];
+  not_on_screen: { id: string; label: string }[];
+  owner_actions: { name: string; cause: string; fix: string; note?: string; where: string }[];
+};
+
+export function parseZaimKpi(raw: unknown): ZaimKpi | null {
+  if (!raw) return null;
+  try {
+    const v = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!v || typeof v !== "object" || !v.kpi || typeof v.kpi !== "object") return null;
+    return {
+      ...v,
+      stopped: Array.isArray(v.stopped) ? v.stopped : [],
+      unlinkable: Array.isArray(v.unlinkable) ? v.unlinkable : [],
+      off_list: Array.isArray(v.off_list) ? v.off_list : [],
+      not_on_screen: Array.isArray(v.not_on_screen) ? v.not_on_screen : [],
+      owner_actions: Array.isArray(v.owner_actions) ? v.owner_actions : [],
+    } as ZaimKpi;
+  } catch {
+    return null;
+  }
+}
+
+/** 日ごとの値を、週の最後の値に寄せる（古い→新しい） */
+export function weeklyLast(points: { day: string; value: number }[], weeks: string[]): (number | null)[] {
+  const out: (number | null)[] = weeks.map(() => null);
+  const sorted = [...points].sort((a, b) => a.day.localeCompare(b.day));
+  for (const p of sorted) {
+    const i = weeks.indexOf(weekStartJst(Date.parse(`${p.day}T12:00:00+09:00`)));
+    if (i >= 0) out[i] = p.value;
+  }
+  return out;
+}
+
+/** 7日前（以前で一番近い）の値 */
+export function valueDaysAgo(points: { day: string; value: number }[], nowMs: number, days = 7): number | null {
+  const cut = new Date(nowMs + JST_MS - days * DAY).toISOString().slice(0, 10);
+  const older = points.filter((p) => p.day <= cut).sort((a, b) => b.day.localeCompare(a.day));
+  return older.length ? older[0].value : null;
+}
+
+/* ---------- 卒業（安定して回るようになった KPI） ---------- */
+
+/**
+ * 卒業した KPI の id → 卒業した日。ここに入れると上の並びから外れ、ページ下の「卒業（記録だけ）」に小さく残る。
+ * 値の記録（metrics・integrity_checks 等）は止めない。決めるのは松野さん（2026-12-08 依頼）。
+ */
+export const GRADUATED: Record<string, string> = {};
+
+export function splitGraduated(cards: KpiCard[], graduated: Record<string, string> = GRADUATED) {
+  return {
+    active: cards.filter((c) => !graduated[c.id]),
+    graduated: cards.filter((c) => graduated[c.id]).map((c) => ({ ...c, graduatedOn: graduated[c.id] })),
+  };
+}
+
+/* ---------- C. 車で話したデイリーログ ---------- */
+
+export type IntegrityRow = { check_date: string; check_name: string; status: string; created_at?: string };
+
+export type DiaryDay = { day: string; mac: "ok" | "miss" | null; drive: "ok" | "miss" | null };
+
+/**
+ * integrity_checks の diary:<日>:mac / diary:<日>:drive（scripts/jarvis_record_health_watch.py）を日ごとに。
+ * 同じ日の点検が何度もある時は一番新しい点検の結果。点検の行が無い日は null（ログ無し）。
+ */
+export function diaryDays(rows: IntegrityRow[], nowMs: number, n = 14): DiaryDay[] {
+  const latest = new Map<string, IntegrityRow>();
+  for (const r of rows) {
+    const m = /^diary:(\d{4}-\d{2}-\d{2}):(mac|drive)$/.exec(r.check_name);
+    if (!m) continue;
+    const prev = latest.get(r.check_name);
+    if (!prev || `${r.check_date}${r.created_at || ""}` > `${prev.check_date}${prev.created_at || ""}`) latest.set(r.check_name, r);
+  }
+  const today = new Date(nowMs + JST_MS).toISOString().slice(0, 10);
+  const days = Array.from({ length: n }, (_, i) =>
+    new Date(Date.parse(`${today}T00:00:00Z`) - (n - i) * DAY).toISOString().slice(0, 10),
+  );
+  const st = (k: string) => {
+    const r = latest.get(k);
+    if (!r) return null;
+    return r.status === "ok" ? "ok" : "miss";
+  };
+  return days.map((d) => ({ day: d, mac: st(`diary:${d}:mac`), drive: st(`diary:${d}:drive`) }));
+}
+
+/* ---------- D. 大きなプロジェクト ---------- */
+
+export type ProjectProgress = {
+  id: string;
+  name: string;
+  anchor_item: number;
+  anchor_found: boolean;
+  anchor_status: string | null;
+  anchor_title?: string | null;
+  remaining: number;
+  done: number;
+  done_14d: number;
+  last_moved_at: string | null;
+  item_numbers: number[];
+  open_titles?: string[];
+};
+
+/** 完了の見込み: ここ14日の済み数のペースで残りを割る。ペースが0なら見込みなし */
+export function projectEta(p: Pick<ProjectProgress, "remaining" | "done_14d" | "anchor_status">, nowMs: number): string {
+  if (p.anchor_status === "done") return "完了";
+  if (p.remaining === 0 && p.done_14d === 0) return "見込みなし（項目がまだ無い）";
+  if (p.remaining === 0) return "残り0（入口のアイテムを閉じれば完了）";
+  if (p.done_14d === 0) return "見込みなし（ここ14日で済んだ項目が無い）";
+  const days = Math.ceil((p.remaining / p.done_14d) * 14);
+  const d = new Date(nowMs + JST_MS + days * DAY);
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ごろ（ここ14日のペース）`;
+}

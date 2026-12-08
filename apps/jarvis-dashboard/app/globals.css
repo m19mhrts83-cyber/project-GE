@@ -6084,3 +6084,151 @@ tr.at-map-ai-only .at-map-missing {
   background: var(--card, transparent);
 }
 .home-rest[open] > summary { margin-bottom: 12px; }
+
+/* ---------- KPI タブ（/kpi・アイテム366） ---------- */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+  margin-bottom: 28px;
+}
+
+.kpi-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-soft);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kpi-card.state-behind {
+  border-left: 4px solid var(--high);
+}
+
+.kpi-card.state-ok {
+  border-left: 4px solid var(--accent);
+}
+
+.kpi-card.state-unconnected,
+.kpi-card.state-preparing {
+  opacity: 0.85;
+}
+
+.kpi-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.kpi-card-head h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.4;
+}
+
+.kpi-value {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.kpi-detail {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.kpi-facts {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2px;
+  margin: 0;
+  font-size: 0.84rem;
+}
+
+.kpi-facts > div {
+  display: flex;
+  gap: 8px;
+}
+
+.kpi-facts dt {
+  color: var(--muted);
+  flex: 0 0 3.2em;
+}
+
+.kpi-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.kpi-stale {
+  color: var(--med);
+}
+
+.kpi-draft {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  background: #fef3c7;
+  color: #92400e;
+  vertical-align: 1px;
+}
+
+.kpi-spark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+}
+
+.kpi-card.state-behind .kpi-spark {
+  color: var(--high);
+}
+
+.kpi-spark-empty {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.kpi-def summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.kpi-def p {
+  font-size: 0.84rem;
+  margin: 6px 0 0;
+}
+
+.kpi-list ul,
+.kpi-decide {
+  padding-left: 1.2em;
+  margin: 6px 0;
+}
+
+.kpi-list li,
+.kpi-decide li {
+  margin-bottom: 6px;
+  font-size: 0.9rem;
+}
+
+.kpi-list table {
+  display: block;
+  overflow-x: auto;
+}
+
+@media (max-width: 640px) {
+  .kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}

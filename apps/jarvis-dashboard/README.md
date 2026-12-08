@@ -204,3 +204,15 @@ Site URL = `https://jarvis-dashboard-amber.vercel.app`、Redirect に `/auth/cal
 cd ~/git-repos/apps/jarvis-dashboard
 npx vercel --prod
 ```
+
+## KPI（/kpi・2026-12-08・アイテム366）
+
+仕組みが回っているかを数字でまとめて見る入口。1 KPI＝1枚のカード（今の値・目標・前週比・小さな推移・鮮度・定義とデータ元）。目標に届かない物を上に並べ、取れない物は「未接続」、協議中の物は「準備中」と出す（0 と偽らない）。計算は `lib/kpi.ts`（テスト `tests/kpi.test.mjs`）。
+
+- 既存の置き場を読むだけ: owner_decisions・integrity_checks・metrics（agent_weekly_activity・cashflow）・sync_meta.ai_usage_now・voice_corrections・`data/agentTeamChanges.json`
+- Mac が写す物（朝の Mac 更新・毎日 12:00 の Zaim CSV 取込みの後）:
+  - `scripts/jarvis_zaim_link_kpi.py --push` → sync_meta `kpi_zaim_link`（口座ごとの詳細・ログイン後だけ）＋ metrics `kpi_zaim_link_ok_ratio`（毎日の推移・件数だけ）
+  - `scripts/jarvis_kpi_mac_push.py --push` → sync_meta `kpi_mac_sources`（LINE 本文取得率・大きなプロジェクトの進捗）＋ metrics `kpi_line_textual_rate`
+- 大きなプロジェクトは `config/kpi_projects.json` に入口のアイテム番号だけ置く。残り・済みは Orca のアイテムから数える（手で書く台帳は作らない）
+- 安定した KPI は `lib/kpi.ts` の `GRADUATED` に入れると「卒業（記録だけ）」へ移る。記録は止めない
+- 金額・口座名はコードに書かない。画面はログイン後に Supabase から読む

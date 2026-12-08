@@ -212,6 +212,8 @@ LOCAL_CSV="${LOCAL_CSV_DIR}/Zaim.${YEAR}年度.local_copy.csv"
   "$PY" "${REPO_DIR}/scripts/jarvis_zaim_watch_runner.py" --skip-finance
   # 銀行鮮度（更新ボタンは押さない）
   "$PY" "${REPO_DIR}/scripts/jarvis_zaim_bank_sync_check.py" || true
+  # KPI タブ（アイテム366）: 名簿と連携設定ページの突き合わせ・正常口座の割合を毎日写す（読むだけ）
+  "$PY" "${REPO_DIR}/scripts/jarvis_zaim_link_kpi.py" --push || true
   if [[ "$HEAVY" -eq 1 ]]; then
     "$PY" "${REPO_DIR}/scripts/jarvis_mq_monthly_refresh.py"
   else
