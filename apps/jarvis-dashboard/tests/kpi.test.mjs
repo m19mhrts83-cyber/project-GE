@@ -179,3 +179,20 @@ test('並びは 🔴→🟡→🟢→⚪、同じ印の中は元の順', () => {
   ]);
   assert.deepEqual(out.map((c) => [c.id, c.signal]), [['d', 'red'], ['c', 'yellow'], ['e', 'yellow'], ['a', 'green'], ['b', 'none']]);
 });
+
+test('仕事の流れ: 週にそろえ、無い週は null・アウト≧インで判定', async () => {
+  const { flowSeries, flowOut, flowMet, flowJudgeWeek } = await import('../lib/kpi.ts');
+  const rows = [
+    { recorded_at: '2026-11-30', payload: { in: 5, out_done: 3, out_canceled: 1, open_end: 10, partial: false, open_method: 'reconstructed' } },
+    { recorded_at: '2026-12-07', payload: { in: 2, out_done: 4, out_canceled: null, open_end: 8, partial: true, open_method: 'observed' } },
+    { recorded_at: '2026-11-23', payload: { broken: true } },
+  ];
+  const s = flowSeries(rows, ['2026-11-23', '2026-11-30', '2026-12-07']);
+  assert.equal(s[0], null);
+  assert.equal(flowOut(s[1]), 4);
+  assert.equal(flowOut(s[2]), 4);
+  assert.equal(flowMet(s[1]), false);
+  assert.equal(flowMet(s[2]), true);
+  assert.equal(flowMet(null), null);
+  assert.equal(flowJudgeWeek(s).week_start, '2026-11-30');
+});

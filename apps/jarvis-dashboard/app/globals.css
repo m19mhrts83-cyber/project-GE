@@ -6601,3 +6601,70 @@ a.kpi-owner:hover { text-decoration: underline; }
     font-size: 2.2rem;
   }
 }
+
+/* ---------- KPI 仕事の流れ（イン・アウト・残数／12/9） ---------- */
+.kpi-page {
+  --flow-in: #6d5bd0;
+  --flow-done: #0d9488;
+}
+.kpi-flow { margin: 0 0 24px; }
+.kpi-flow h2 { margin: 0 0 4px; font-size: 1.1rem; }
+.kpi-flow-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 14px;
+  margin-top: 10px;
+}
+.kpi-flow-panel {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--sig-none);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  padding: 14px 16px;
+  min-width: 0;
+}
+.kpi-flow-panel.is-ok { border-left-color: var(--sig-green); }
+.kpi-flow-panel.is-behind { border-left-color: var(--sig-yellow); }
+.kpi-flow-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.kpi-flow-head h3 { margin: 0; font-size: 1rem; }
+.kpi-flow-week { margin: 10px 0 4px; font-size: 0.82rem; color: var(--muted); }
+.kpi-flow-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.kpi-flow-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--sig-none-bg);
+  min-width: 0;
+}
+.kpi-flow-tile.is-warn { background: var(--sig-yellow-bg); }
+.kpi-flow-tile-label { font-size: 0.76rem; color: var(--muted); }
+.kpi-flow-tile-num { font-size: 1.7rem; line-height: 1.1; }
+.kpi-flow-tile .kpi-delta { font-size: 0.72rem; }
+.kpi-flow-chart { margin: 10px 0 0; }
+.kpi-flow-chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+.kpi-flow-chart figcaption { font-size: 0.76rem; color: var(--muted); }
+.kpi-flow-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.76rem; color: var(--muted); margin: 2px 0 4px; }
+.kpi-flow-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.kpi-flow-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.kpi-flow-legend .sw-in { background: var(--flow-in); }
+.kpi-flow-legend .sw-done { background: var(--flow-done); }
+.kpi-flow-legend .sw-cancel {
+  background: repeating-linear-gradient(45deg, var(--flow-done) 0 1.5px, color-mix(in srgb, var(--flow-done) 25%, #fff) 1.5px 3.5px);
+}
+.kpi-flow-in { fill: var(--flow-in); }
+.kpi-flow-done { fill: var(--flow-done); }
+.kpi-flow-hatch-bg { fill: color-mix(in srgb, var(--flow-done) 25%, #fff); }
+.kpi-flow-hatch-line { stroke: var(--flow-done); stroke-width: 2; }
+.kpi-flow-gridline { stroke: var(--line); stroke-width: 1; }
+.kpi-flow-base { stroke: var(--muted); stroke-width: 1; }
+.kpi-flow-tick { font-size: 8px; fill: var(--muted); }
+.kpi-flow-selband { fill: color-mix(in srgb, var(--accent) 8%, transparent); }
+.kpi-flow-bots { margin-top: 8px; font-size: 0.84rem; }
+.kpi-flow-bots summary { cursor: pointer; min-height: 32px; }
+.kpi-flow-bots tr.is-behind td { background: var(--sig-yellow-bg); }
+@media (max-width: 640px) {
+  .kpi-flow-grid { grid-template-columns: 1fr; }
+  .kpi-flow-tile-num { font-size: 1.4rem; }
+}
