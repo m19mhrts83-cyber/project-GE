@@ -12,6 +12,8 @@
   - miss の行には担当ボット（surface から決める。分からなければ大佐）を owner_bot に入れる
   - 翌朝また同じ項目を見て、直っていれば前の miss 行に fixed_at を入れる
   - 2日続けて miss なら status=escalated（ダッシュボードで赤）
+  - 既知の欠け（KNOWN_GAPS・本人が「直せない／直さない」と決めた物）は status=known で残す
+    （赤にしない・precheck を起こさない・担当を付けない）。一覧から外せば翌朝からまた miss になる
 
 出力と終了コード（scripts/jarvis_nightly_precheck_lib.py と同じ約束）:
   欠けあり → 一覧を出して 0（AI を起こす）／欠けなし → 何も出さず 1（黙る）／判定できない → 理由を出して 0
@@ -51,6 +53,11 @@ DIARY_OWNER = COLONEL
 VAULT = Path.home() / "Documents/500_Obsidian_r1"
 OGD_DATA_JSON = Path(".obsidian/plugins/google-drive-sync/data.json")
 INBOX_LOG_DIR = Path.home() / "Library/Logs/jarvis_obsidian_review"
+# 既知の欠け: scope（check_name の先頭）・date（対象の日）・理由・決めた日。足すだけ（消すと翌朝から miss に戻る）
+KNOWN_GAPS: list[dict[str, str]] = [
+    {"scope": "diary", "date": "2026-11-30",
+     "reason": "松野さん覚えていない・テストと推定（本文は配信後に消えて復元できない）", "decided": "2026-12-08"},
+]
 # ------------------------------------------------------------------------------
 
 
@@ -227,6 +234,14 @@ def fetch_deliveries(sb, *, delivered_since_iso: str, extra_dates: Iterable[str]
 
 # 保存と是正ループ ------------------------------------------------------------------
 
+def known_gap(name: str, gaps: Iterable[dict[str, str]] | None = None) -> dict[str, str] | None:
+    """check_name が既知の欠け（scope:date: で始まる）なら、その記録を返す。"""
+    for g in KNOWN_GAPS if gaps is None else gaps:
+        if name.startswith(f"{g['scope']}:{g['date']}:"):
+            return g
+    return None
+
+
 def open_misses(sb, before: date) -> list[dict]:
     res = (sb.table("integrity_checks").select("id,check_date,check_name,status,owner_bot")
            .in_("status", ["miss", "escalated"]).is_("fixed_at", "null")
@@ -245,15 +260,21 @@ def plan_rows(checks: list[Check], prev_open: list[dict], today: date, now_iso: 
     for c in checks:
         prior = open_by_name.get(c.name, [])
         status = c.status
+        detail, metrics = c.detail, c.metrics
+        gap = known_gap(c.name) if status == "miss" else None
+        if gap:
+            status = "known"
+            detail = f"既知の欠け（{gap['reason']}・{gap['decided']} 決定）: {detail}"
+            metrics = {**metrics, "known_gap": gap}
         if status == "miss" and any(str(r["check_date"]) == yesterday for r in prior):
             status = "escalated"
         if status == "ok":
             fixed.extend(int(r["id"]) for r in prior)
         rows.append({
             "check_date": today.isoformat(), "check_group": c.group, "check_name": c.name,
-            "status": status, "detail": c.detail[:1000], "metrics": c.metrics,
-            "owner_bot": c.owner_bot or (next((r.get("owner_bot") for r in prior if r.get("owner_bot")), None)
-                                         if status != "ok" else None),
+            "status": status, "detail": detail[:1000], "metrics": metrics,
+            "owner_bot": None if status in ("ok", "known") else (
+                c.owner_bot or next((r.get("owner_bot") for r in prior if r.get("owner_bot")), None)),
             "auto_fixed": c.auto_fixed, "updated_at": now_iso,
         })
     return rows, fixed
@@ -266,13 +287,19 @@ def save(sb, rows: list[dict], fixed_ids: list[int], now_iso: str) -> None:
         sb.table("integrity_checks").update({"fixed_at": now_iso, "updated_at": now_iso}).in_("id", fixed_ids).execute()
 
 
+BAD = ("miss", "escalated")
+
+
 def render(rows: list[dict], target: date) -> str:
-    bad = [r for r in rows if r["status"] != "ok"]
+    bad = [r for r in rows if r["status"] in BAD]
     head = f"記録の健康：欠け {len(bad)} 件（対象 {target.month}/{target.day}）"
     lines = [head]
     for r in bad:
         mark = "【2日続き】" if r["status"] == "escalated" else ""
         lines.append(f"- {mark}{r['check_name']}：{r['detail']}（担当 {r.get('owner_bot') or COLONEL}）")
+    for r in rows:
+        if r["status"] == "known":
+            lines.append(f"- 既知（赤にしない）：{r['check_name']}：{r['detail']}")
     fixed = [r for r in rows if r.get("auto_fixed")]
     for r in fixed:
         lines.append(f"- 自動で直した：{r['check_name']}：{r['detail']}")
@@ -324,7 +351,7 @@ def run(argv: list[str] | None = None, *, sb=None, sync_fn=None, now: datetime |
             print(f"記録の健康：integrity_checks に書けない（{type(exc).__name__}: {str(exc)[:160]}）")
             print(render(rows, target))
             return RUN
-    bad = [r for r in rows if r["status"] != "ok"]
+    bad = [r for r in rows if r["status"] in BAD]
     if bad or args.verbose:
         print(render(rows, target))
         if args.verbose:

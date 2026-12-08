@@ -3,7 +3,8 @@ import { statusLabel, summarizeRecordHealth, type IntegrityRow } from "@/lib/rec
 
 /**
  * 記録の健康（ホーム）。毎朝 7:10 の見張り（scripts/jarvis_record_health_watch.py）が
- * integrity_checks に残した結果を出す。2日続けて欠けた項目は赤。ここでは何も直さない。
+ * integrity_checks に残した結果を出す。2日続けて欠けた項目は赤。既知の欠け（status=known・本人が
+ * 直さないと決めた物）は灰色で別に出し、欠けの数に入れない。ここでは何も直さない。
  */
 function lvl(status: string): string {
   return status === "escalated" ? "level-attention" : status === "miss" ? "level-warn" : "level-ok";
@@ -64,6 +65,15 @@ export default async function HomeRecordHealthBand() {
       ) : (
         <p className="sub">欠けなし。</p>
       )}
+      {h.known.length ? (
+        <ul className="openchat-group-lines" style={{ color: "var(--muted)" }}>
+          {h.known.map((r) => (
+            <li key={r.check_name}>
+              {statusLabel(r.status)}：{r.check_name} — {r.detail || ""}
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
       <p className="sub" style={{ marginTop: 8 }}>
         判断ログ（前日）：{h.day.length ? h.day.map(([k, v]) => `${k} ${v}`).join("・") : "0 件"}

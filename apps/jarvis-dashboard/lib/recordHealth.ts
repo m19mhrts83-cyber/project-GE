@@ -4,7 +4,7 @@ export type IntegrityRow = {
   check_date: string;
   check_group?: string | null;
   check_name: string;
-  status: "ok" | "miss" | "escalated" | string;
+  status: "ok" | "miss" | "escalated" | "known" | string;
   detail?: string | null;
   metrics?: Record<string, unknown> | null;
   owner_bot?: string | null;
@@ -22,6 +22,8 @@ export type RecordHealth = {
   autoInserted: number | null;
   diary: { date: string; mac: string; drive: string }[];
   problems: IntegrityRow[];
+  /** 既知の欠け（本人が直さないと決めた物）。灰色で出し、欠けの数に入れない */
+  known: IntegrityRow[];
   escalated: number;
 };
 
@@ -56,7 +58,7 @@ export function summarizeRecordHealth(rows: IntegrityRow[]): RecordHealth {
     diaryMap.set(m[1], d);
   }
   const problems = latest
-    .filter((r) => r.status !== "ok")
+    .filter((r) => r.status === "miss" || r.status === "escalated")
     .sort((a, b) => (a.status === "escalated" ? 0 : 1) - (b.status === "escalated" ? 0 : 1) || a.check_name.localeCompare(b.check_name));
   return {
     checkDate,
@@ -68,10 +70,11 @@ export function summarizeRecordHealth(rows: IntegrityRow[]): RecordHealth {
     autoInserted: num(im.auto_inserted),
     diary: [...diaryMap.values()].sort((a, b) => b.date.localeCompare(a.date)),
     problems,
+    known: latest.filter((r) => r.status === "known").sort((a, b) => a.check_name.localeCompare(b.check_name)),
     escalated: problems.filter((r) => r.status === "escalated").length,
   };
 }
 
 export function statusLabel(s: string): string {
-  return s === "ok" ? "OK" : s === "escalated" ? "2日続き" : s === "miss" ? "欠け" : s;
+  return s === "ok" ? "OK" : s === "escalated" ? "2日続き" : s === "miss" ? "欠け" : s === "known" ? "既知" : s;
 }
