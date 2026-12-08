@@ -3,6 +3,7 @@ import sys
 import unittest
 import subprocess
 import tempfile
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
@@ -17,26 +18,35 @@ class UnknownTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             cfg, state = Path(d) / "config.yaml", Path(d) / "state.json"
             cfg.write_text("products: []")
-            row = dict(id="m", label="Mirror", last=None, age_h=None, stale=False, status="ok", why="内容一致", kind="mirror_content")
+            row = dict(id="m", label="Mirror", last=None, age_h=None, stale=False, status="ok", why="正本を案内", kind="guide_pointer")
             with mock.patch.object(fw, "CONFIG", cfg), mock.patch.object(fw, "STATE", state), mock.patch.object(fw, "evaluate", return_value=[row]), mock.patch.object(sys, "argv", ["watch"]), mock.patch.dict(fw.os.environ, {"JARVIS_FRESHNESS_WATCH_DISABLE": "0"}):
                 self.assertEqual(fw.main(), 0)
             saved = json.loads(state.read_text())
             self.assertEqual(saved["rows"][0]["status"], "ok")
             self.assertIsNone(saved["rows"][0]["max_age_h"])
 
-    def test_mirror_content_checks_bytes_and_missing(self):
+    def test_guide_pointer_checks_pointer_and_missing(self):
         with tempfile.TemporaryDirectory() as d:
-            source, mirror = Path(d) / "source.md", Path(d) / "mirror.md"
-            source.write_text("v2")
-            mirror.write_text("v1")
-            cfg = {"products": [{"id": "mirror", "kind": "mirror_content", "source": str(source), "mirror": str(mirror)}]}
+            source, guide = Path(d) / "source.md", Path(d) / "guide.md"
+            source.write_text("正本の本文", encoding="utf-8")
+            guide.write_text("案内だけ。場所なし", encoding="utf-8")
+            cfg = {"products": [{"id": "g", "kind": "guide_pointer", "source": str(source), "mirror": str(guide), "points_to": "repo/docs/チーム/CLAUDE.md"}]}
             def status():
                 return fw.evaluate(cfg, datetime.now(timezone.utc))[0]["status"]
             self.assertEqual(status(), "stale")
-            mirror.write_text("v2")
+            # 全文一致でなくても、正本の場所を指していれば ok（濁点が分解された表記でも同じ）
+            guide.write_text(unicodedata.normalize("NFD", "正本: `/x/repo/docs/チーム/CLAUDE.md`"), encoding="utf-8")
             self.assertEqual(status(), "ok")
-            mirror.unlink()
+            guide.unlink()
             self.assertEqual(status(), "unknown")
+
+    def test_repo_drive_entry_points_to_source(self):
+        """Drive へ写す案内の元が、設定した正本の場所を指している。"""
+        cfg = fw.yaml.safe_load(fw.CONFIG.read_text(encoding="utf-8"))
+        p = next(x for x in cfg["products"] if x["id"] == "drive_team_rules")
+        entry = fw.REPO / "docs/AIエージェントチーム/_drive/CLAUDE.md"
+        row = fw.evaluate({"products": [{**p, "mirror": str(entry)}]}, datetime.now(timezone.utc))[0]
+        self.assertEqual(row["status"], "ok")
 
     def test_timeout_does_not_stop_other_products_or_leak_exception(self):
         now = datetime.now(timezone.utc)

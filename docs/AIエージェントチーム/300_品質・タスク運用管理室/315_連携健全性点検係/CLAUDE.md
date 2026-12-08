@@ -55,6 +55,7 @@ WeStudy／GitHub Actions の失敗、LINE オープンチャット取込、**Gma
 - [x] **時間（Mac補完）: 毎週日曜 21:45 JST — launchd `--remediate-once`**
 - [x] 何かが届いたら（WeStudy 週次 GHA Fail 通知等 → 手動または次回定時）
 - [x] **時間（鮮度監視）: 毎日 08:20・18:20 — launchd `jarvis_freshness_watch.py --post`**（`config/freshness_slo.yaml` の成果物が上限より古くなった／回復したときだけ `#ops`。AI なし）
+  - Drive の `CLAUDE.md` は短い案内なので、全文一致ではなく「読めて Git 正本の場所を指しているか」を見る（2026-12-09・`drive_team_rules`）
 
 旧: launchd 日曜 09:15 は廃止（21:45 に置換）。
 
