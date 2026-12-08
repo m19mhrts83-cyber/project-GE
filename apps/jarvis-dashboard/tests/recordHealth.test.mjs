@@ -1,0 +1,34 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { summarizeRecordHealth, statusLabel } from "../lib/recordHealth.ts";
+
+const rows = [
+  { check_date: "2026-12-07", check_name: "owner_decisions:orca_chat", status: "miss", owner_bot: "大佐" },
+  { check_date: "2026-12-08", check_name: "owner_decisions:summary", status: "ok",
+    metrics: { target: "2026-12-07", day: { triage: 11, orca_item: 13 }, week: { triage: 200 }, zero: ["orca_chat"] } },
+  { check_date: "2026-12-08", check_name: "owner_decisions:orca_chat", status: "escalated", owner_bot: "大佐", detail: "0 件" },
+  { check_date: "2026-12-08", check_name: "owner_decisions:slack*", status: "miss", detail: "0 件" },
+  { check_date: "2026-12-08", check_name: "orca_item:unrecorded", status: "ok", auto_fixed: true, metrics: { unrecorded: 3, auto_inserted: 3 } },
+  { check_date: "2026-12-08", check_name: "diary:2026-12-07:mac", status: "ok" },
+  { check_date: "2026-12-08", check_name: "diary:2026-12-07:drive", status: "miss" },
+  { check_date: "2026-12-08", check_group: "usage", check_name: "usage:claude", status: "miss" },
+];
+
+test("記録の健康: 最新の朝だけで、2日続きを先頭に", () => {
+  const h = summarizeRecordHealth(rows);
+  assert.equal(h.checkDate, "2026-12-08");
+  assert.equal(h.target, "2026-12-07");
+  assert.deepEqual(h.day, [["orca_item", 13], ["triage", 11]]);
+  assert.deepEqual(h.zero, ["orca_chat"]);
+  assert.deepEqual(h.problems.map((r) => r.check_name), ["owner_decisions:orca_chat", "diary:2026-12-07:drive", "owner_decisions:slack*"]);
+  assert.equal(h.escalated, 1);
+  assert.equal(h.unrecorded, 3);
+  assert.equal(h.autoInserted, 3);
+  assert.deepEqual(h.diary, [{ date: "2026-12-07", mac: "ok", drive: "miss" }]);
+});
+
+test("記録の健康: 空なら checkDate は null。ほかの group は数えない", () => {
+  assert.equal(summarizeRecordHealth([]).checkDate, null);
+  assert.equal(summarizeRecordHealth([rows[7]]).checkDate, null);
+  assert.equal(statusLabel("escalated"), "2日続き");
+});

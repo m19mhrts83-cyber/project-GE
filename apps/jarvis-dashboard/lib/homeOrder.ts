@@ -5,6 +5,7 @@ export const HOME_ORDER_COOKIE = "jarvis_home_order";
 /** 並べ替えできるカードの初期の並び。上の「いまやること」帯と最下部の詳細は固定 */
 export const HOME_DEFAULT_ORDER = [
   "today_queue",
+  "record_health",
   "uiux",
   "maturity",
   "activity",
