@@ -1,5 +1,6 @@
 import Shell from "@/components/Shell";
 import KpiSpark from "@/components/kpi/KpiSpark";
+import FlowChart from "@/components/kpi/FlowChart";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { formatJstYmdHm } from "@/lib/formatJst";
@@ -37,6 +38,12 @@ import {
   type ZaimKpi,
   ZAIM_STATUS_LABEL,
   zaimState,
+  flowJudgeWeek,
+  flowMet,
+  flowOut,
+  flowSeries,
+  type FlowRow,
+  type FlowWeek,
 } from "@/lib/kpi";
 
 export const dynamic = "force-dynamic";
@@ -211,6 +218,148 @@ function Card({ c }: { c: KpiCard & { signal: KpiSignal; graduatedOn?: string } 
   );
 }
 
+/* ---------- 仕事の流れ（12/9 追加） ---------- */
+
+type FlowMeta = {
+  generated_at?: string;
+  orca?: { ok?: boolean; error?: string; items_seen?: number };
+  todoist?: { ok?: boolean; error?: string; tracked_from?: string };
+};
+
+type FlowView = {
+  entity: "orca" | "todoist";
+  label: string;
+  source: string;
+  definition: string;
+  series: (FlowWeek | null)[];
+  error: string | null;
+};
+
+const FLOW_SOURCES: Omit<FlowView, "series" | "error">[] = [
+  {
+    entity: "orca",
+    label: "Orca のアイテム（全ボット）",
+    source: "Orca のアイテム（orca bot list の全ボット・scripts/jarvis_kpi_work_flow.py）→ metrics kpi_flow_week（entity=orca）",
+    definition:
+      "イン＝その週に作られたアイテム、アウト＝その週に閉じたアイテム（済み＝done、取りやめ＝canceled）、残数＝週末時点で閉じていないアイテム（今週は今）。大佐・隊長・スペシャリストの全ボット分（同じアイテムは1回）。過去の週は作成日・閉じた日から逆算。送り方: Mac の scripts/jarvis_kpi_work_flow.py --push（毎日1回）。",
+  },
+  {
+    entity: "todoist",
+    label: "Todoist の残タスク",
+    source: "Todoist API（/tasks・/tasks/completed・/activities）→ metrics kpi_flow_week（entity=todoist）",
+    definition:
+      "イン＝その週に追加したタスク、アウト＝その週に完了したタスク（済み）と削除したタスク（取りやめ）、残数＝週末時点の未完了（今週は今）。繰り返しタスクの完了は残るので数えない。削除は活動ログが直近7日ほどしか読めないため、集計を始めた週から数える（それより前は「記録前」）。過去の週の残数は今の残り＋その後に済んだ物から逆算（消したタスクは入らない）、毎日の実測がある週は実測。送り方: Mac の scripts/jarvis_kpi_work_flow.py --push（毎日1回）。",
+  },
+];
+
+function FlowTile({ label, cur, prev, better, warn }: { label: string; cur: number | null; prev: number | null; better?: "up" | "down"; warn?: boolean }) {
+  const d = cur != null && prev != null ? deltaInfo({ num: cur, prev, unit: "件", better }) : null;
+  return (
+    <div className={`kpi-flow-tile${warn ? " is-warn" : ""}`}>
+      <span className="kpi-flow-tile-label">{label}</span>
+      <strong className="kpi-flow-tile-num">{cur == null ? "—" : cur}</strong>
+      <span className={`kpi-delta j${better ? d?.judge ?? "n" : "n"}`}>{d ? `前週 ${prev}（${d.text} ${d.arrow}）` : "前週の値なし"}</span>
+    </div>
+  );
+}
+
+function FlowPanel({ f, weeks9 }: { f: FlowView; weeks9: string[] }) {
+  const cur = f.series[f.series.length - 1];
+  const prev = f.series[f.series.length - 2];
+  const judge = flowJudgeWeek(f.series);
+  const met = flowMet(judge);
+  const curBehind = cur ? flowOut(cur) < cur.in : false;
+  const label = (w: string) => w.slice(5).replace("-", "/");
+  const points = weeks9.map((w, i) => {
+    const s = f.series[i];
+    return { label: label(w), in: s?.in ?? null, done: s?.out_done ?? null, canceled: s ? s.out_canceled : null, open: s?.open_end ?? null, partial: !!s?.partial };
+  });
+  const openVals = f.series.map((w) => w?.open_end ?? null);
+  const openN = openVals.filter((v) => v != null).length;
+  const bots = cur?.by_bot
+    ? Object.entries(cur.by_bot)
+        .map(([name, c]) => ({ name, c, p: prev?.by_bot?.[name] }))
+        .filter((x) => x.c.open_end || x.c.in || flowOut(x.c) || (x.p && (x.p.in || flowOut(x.p))))
+        .sort((a, b) => b.c.open_end - a.c.open_end)
+    : [];
+  return (
+    <article className={`kpi-flow-panel${met === false ? " is-behind" : met ? " is-ok" : ""}`} id={`flow-${f.entity}`}>
+      <header className="kpi-flow-head">
+        <h3>{f.label}</h3>
+        {met == null ? (
+          <span className="kpi-sig sig-none">⚪ {cur ? "判定する週がまだ無い" : "未接続"}</span>
+        ) : met ? (
+          <span className="kpi-sig sig-green">🟢 先週はアウト ≧ イン</span>
+        ) : (
+          <span className="kpi-sig sig-yellow">🟡 先週はアウト &lt; イン（残が増えた）</span>
+        )}
+      </header>
+      {!cur ? (
+        <p className="meta">{f.error ? `読めませんでした（${f.error.slice(0, 80)}）。` : "まだ集計が届いていません。"}Mac で scripts/jarvis_kpi_work_flow.py --push を実行すると出ます。</p>
+      ) : (
+        <>
+          <p className="kpi-flow-week">今週（{label(cur.week_start)}〜・途中）</p>
+          <div className="kpi-flow-tiles">
+            <FlowTile label="イン（増えた）" cur={cur.in} prev={prev?.in ?? null} />
+            <FlowTile label="アウト（閉じた）" cur={flowOut(cur)} prev={prev ? flowOut(prev) : null} better="up" warn={curBehind} />
+            <FlowTile label="残数" cur={cur.open_end} prev={prev?.open_end ?? null} better="down" />
+          </div>
+          <p className="meta">
+            アウトの内訳: 済 {cur.out_done}・取りやめ {cur.out_canceled ?? "記録前"}
+            {cur.recurring_done ? `（繰り返しの完了 ${cur.recurring_done}件は数えない）` : ""}。前週は済んだ週の値。
+          </p>
+          <FlowChart points={points} caption="週ごとのイン・アウト（最後は今週・途中）" />
+          {openN >= 2 ? (
+            <KpiSpark
+              values={openVals}
+              labels={weeks9.map((w, i) => (i === weeks9.length - 1 ? "今" : `${label(w)}の週末`))}
+              texts={openVals.map((v) => (v == null ? "—" : `${v}件`))}
+              goal={null}
+              goalText={null}
+              better="down"
+              caption="残数の推移（週末時点）"
+            />
+          ) : (
+            <p className="kpi-spark-empty">残数の推移はまだ1点だけ</p>
+          )}
+          {bots.length ? (
+            <details className="kpi-flow-bots">
+              <summary>ボット別の内訳（{bots.length}体）</summary>
+              <table className="prop-event-table">
+                <thead>
+                  <tr>
+                    <th>ボット</th>
+                    <th>今週 イン／アウト</th>
+                    <th>先週 イン／アウト</th>
+                    <th>残</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bots.map(({ name, c, p }) => (
+                    <tr key={name} className={p && flowOut(p) < p.in ? "is-behind" : undefined}>
+                      <td>{name}</td>
+                      <td>
+                        {c.in}／{flowOut(c)}
+                      </td>
+                      <td>{p ? `${p.in}／${flowOut(p)}` : "—"}</td>
+                      <td>{c.open_end}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="meta">先週アウトがインに届かなかったボットは色付き。</p>
+            </details>
+          ) : null}
+        </>
+      )}
+      <p className="meta">
+        データ元: {f.source}
+        {cur?.open_method === "reconstructed" ? "（今週の残数は逆算）" : ""}
+      </p>
+    </article>
+  );
+}
+
 const SIGNALS: KpiSignal[] = ["red", "yellow", "green", "none"];
 
 export default async function KpiPage({ searchParams }: { searchParams: Promise<{ sig?: string; zaim?: string }> }) {
@@ -223,9 +372,9 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
   const weeks = weeks9.slice(0, 8); // 済んだ8週
   const since = new Date(Date.parse(`${weeks9[0]}T00:00:00+09:00`)).toISOString();
 
-  const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice] = await Promise.all([
+  const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes] = await Promise.all([
     fetchDecisions(sb, since),
-    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at"]),
+    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow"]),
     sb
       .from("metrics")
       .select("recorded_at,value,payload")
@@ -259,6 +408,13 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       .order("created_at", { ascending: false })
       .limit(1000),
     sb.from("voice_corrections").select("id", { count: "exact", head: true }).eq("status", "proposed"),
+    sb
+      .from("metrics")
+      .select("recorded_at,entity,payload")
+      .eq("metric", "kpi_flow_week")
+      .in("entity", ["orca", "todoist"])
+      .gte("recorded_at", weeks9[0])
+      .order("recorded_at", { ascending: true }),
   ]);
   const meta = new Map((metaRes.data || []).map((m) => [m.key as string, m as { value: string; updated_at: string | null }]));
 
@@ -741,6 +897,62 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
     definition: "話者を自動で付けた区間のうち、確からしさが線より低く「迷い」とした区間の割合。",
   });
 
+  /* I. 仕事の流れ（Orca のアイテム・Todoist の残タスク／12/9 追加） */
+  const flowMeta = (() => {
+    try {
+      const v = meta.get("kpi_work_flow")?.value;
+      return v ? (JSON.parse(v) as FlowMeta) : null;
+    } catch {
+      return null;
+    }
+  })();
+  const flowRows = (flowRes.data || []) as (FlowRow & { entity: string })[];
+  const flows: FlowView[] = FLOW_SOURCES.map((f) => ({
+    ...f,
+    series: flowSeries(flowRows.filter((r) => r.entity === f.entity), weeks9),
+    error: flowRes.error ? flowRes.error.message : flowMeta?.[f.entity]?.ok === false ? flowMeta[f.entity]?.error || "読めない" : null,
+  }));
+  const flowAge = flowMeta?.generated_at ? ageLabel(flowMeta.generated_at, now) : null;
+  for (const f of flows) {
+    const cur = f.series[f.series.length - 1];
+    const prevWeek = f.series[f.series.length - 2];
+    const judge = flowJudgeWeek(f.series);
+    const met = flowMet(judge);
+    const none = !cur && !judge;
+    cards.push({
+      id: `flow_${f.entity}`,
+      name: `仕事の流れ：${f.label}`,
+      value: none ? (flowRes.error ? "読めない" : "未接続") : cur ? `残 ${cur.open_end}件` : "今週の値なし",
+      valueLabel: cur
+        ? `今週（途中） イン ${cur.in}・アウト ${flowOut(cur)}（済 ${cur.out_done}・取りやめ ${cur.out_canceled ?? "記録前"}）`
+        : undefined,
+      num: cur?.open_end ?? null,
+      prev: prevWeek?.open_end ?? null,
+      unit: "件",
+      better: "down",
+      sparkDates: weeks9.map((x, i) => (i === weeks9.length - 1 ? "今" : `${x.slice(5).replace("-", "/")}の週末`)),
+      detail: none
+        ? f.error
+          ? `${f.label}を読めませんでした（${f.error.slice(0, 80)}）`
+          : "Mac からの集計がまだ届いていません（送り方は定義の中）"
+        : judge
+          ? `判定は済んだ週（${judge.week_start.slice(5).replace("-", "/")}〜）: イン ${judge.in}・アウト ${flowOut(judge)} → ${met ? "アウト ≧ イン" : "アウト < イン（残が増えた）"}`
+          : "済んだ週の値がまだ無い",
+      issue: !none && f.error ? `最新の集計で読めなかった（${f.error.slice(0, 60)}）` : null,
+      target: "アウト ≧ イン（残数が減るか横ばい）",
+      draft: true,
+      state: none ? "unconnected" : met == null ? "draft" : met ? "ok" : "behind",
+      delta: null,
+      spark: f.series.map((w) => w?.open_end ?? null),
+      sparkLabel: "残数（週末時点・最後は今）",
+      freshness: flowMeta?.generated_at ? `集計 ${formatJstYmdHm(flowMeta.generated_at)}` : "—",
+      stale: !flowAge || (flowAge.hours ?? 99) > 36,
+      source: f.source,
+      definition: f.definition,
+      href: `/kpi#flow-${f.entity}`,
+    });
+  }
+
   /* H. UI/UX 点数（config/uiux_scorecard.json・採点が足されれば推移が伸びる） */
   {
     const g = goalAt(todayJst(new Date(now)));
@@ -838,6 +1050,17 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
         ))}
       </div>
 
+      <section className="kpi-flow" aria-labelledby="kpi-flow-h">
+        <h2 id="kpi-flow-h">仕事の流れ（イン・アウト・残数）</h2>
+        <p className="meta">
+          数の多さではなく、回っているか（閉じる数が増える数に追いついているか）を見る。目標は仮置きで「アウト ≧ イン」。判定は済んだ週で、今週は途中の値。
+        </p>
+        <div className="kpi-flow-grid">
+          {flows.map((f) => (
+            <FlowPanel key={f.entity} f={f} weeks9={weeks9} />
+          ))}
+        </div>
+      </section>
       <details className="kpi-fold" id="zaim-detail" open={zaimOpen}>
         <summary>
           <span>Zaim 連携の詳細</span>

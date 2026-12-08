@@ -503,3 +503,46 @@ export function projectEta(p: Pick<ProjectProgress, "remaining" | "done_14d" | "
   const d = new Date(nowMs + JST_MS + days * DAY);
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ごろ（ここ14日のペース）`;
 }
+
+/* ---------- 仕事の流れ（Orca のアイテム・Todoist の残タスク／12/9 追加） ---------- */
+
+export type FlowCounts = { in: number; out_done: number; out_canceled: number | null; open_end: number };
+export type FlowWeek = FlowCounts & {
+  week_start: string;
+  partial: boolean;
+  open_method: "observed" | "reconstructed" | string;
+  recurring_done?: number;
+  by_bot?: Record<string, FlowCounts>;
+};
+export type FlowRow = { recorded_at: string; payload: unknown };
+
+/** metrics kpi_flow_week の行を週頭（weeks）にそろえる。無い週は null（0 と偽らない） */
+export function flowSeries(rows: FlowRow[], weeks: string[]): (FlowWeek | null)[] {
+  const by = new Map<string, FlowWeek>();
+  for (const r of rows) {
+    const p = r.payload as Partial<FlowWeek> | null;
+    if (!p || typeof p.in !== "number" || typeof p.out_done !== "number" || typeof p.open_end !== "number") continue;
+    by.set(r.recorded_at.slice(0, 10), { ...(p as FlowWeek), week_start: r.recorded_at.slice(0, 10) });
+  }
+  return weeks.map((w) => by.get(w) ?? null);
+}
+
+/** アウト＝済み＋取りやめ（取りやめが記録前なら済みだけ） */
+export function flowOut(w: Pick<FlowCounts, "out_done" | "out_canceled">): number {
+  return w.out_done + (w.out_canceled ?? 0);
+}
+
+/** 仮置きの目標「アウト ≧ イン」。値が無ければ null */
+export function flowMet(w: FlowCounts | null | undefined): boolean | null {
+  if (!w) return null;
+  return flowOut(w) >= w.in;
+}
+
+/** 判定に使う週: 済んだ週のうち一番新しい物（今週は途中なので使わない） */
+export function flowJudgeWeek(series: (FlowWeek | null)[]): FlowWeek | null {
+  for (let i = series.length - 1; i >= 0; i--) {
+    const w = series[i];
+    if (w && !w.partial) return w;
+  }
+  return null;
+}
