@@ -1,5 +1,5 @@
 {
-  "note": "Zaim 連携 KPI で松野さんが決めた区分（アイテム366）。本物は同じ場所の zaim_link_decisions.private.json（公開リポに上げない）。キーは Zaim の連携設定ページの口座名かサービス名の一部（★と空白は無視）。unlink＝解除する／した（分母から外す）・manual＝手動で続ける（要判断から外し正常に数える）・watch＝名簿に入れる。決めた日と本人の言葉は判断ログ（owner_decisions）に残す。",
+  "note": "Zaim 連携 KPI で松野さんが決めた区分（アイテム366）。本物は同じ場所の zaim_link_decisions.private.json（公開リポに上げない）。キーは Zaim の連携設定ページの口座名かサービス名の一部（★と空白は無視）。unlink＝解除する／した（分母から外す）・manual＝手動で続ける（要判断から外し正常に数える）・watch＝名簿に入れる・hidden＝Zaim で非表示にしている（分母から外す。画面の写しから非表示を読めない間の手当て）。決めた日と本人の言葉は判断ログ（owner_decisions）に残す。",
   "decisions": {
     "架空の口座名": "unlink"
   }

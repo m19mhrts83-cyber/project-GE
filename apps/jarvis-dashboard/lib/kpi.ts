@@ -240,6 +240,7 @@ export type ZaimKpi = {
   bank_sync_at?: string | null;
   decisions_n?: number;
   decisions_error?: string | null;
+  hidden_reason?: string | null;
   kpi: {
     ok_ratio: number | null;
     ok: number;
@@ -250,6 +251,10 @@ export type ZaimKpi = {
     needs_decision?: number;
     manual_kept?: number;
     excluded?: number;
+    /** Zaim で非表示の口座（分母外。松野さん決定 2026-12-08） */
+    hidden?: number;
+    /** 非表示を写しから読めたか。unreadable の間は「非表示0件」と扱わない */
+    hidden_status?: "ok" | "unreadable";
     max_stopped_days: number | null;
     screen_total: number;
     off_list: number;

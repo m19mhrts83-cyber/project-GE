@@ -125,6 +125,27 @@ class ZaimLinkKpiTest(unittest.TestCase):
         self.assertEqual(rep["kpi"]["screen_total"], 0)
         self.assertEqual(rep["kpi"]["linkable"], 4)  # 名簿の A・B・C・H
 
+    def test_hidden_unreadable_by_default(self):
+        k = self.rep["kpi"]
+        self.assertEqual((k["hidden"], k["hidden_status"]), (0, "unreadable"))
+        self.assertIn("非表示", self.rep["hidden_reason"])
+
+    def test_hidden_flag_excludes(self):
+        snap = {**SNAP, "accounts": [dict(a) for a in SNAP["accounts"]]}
+        for a in snap["accounts"]:
+            a["hidden"] = a["account"] == "架空銀行E(廃止)"
+        rep = kpi.build(BANK, snap, CFG, NOW)
+        k = rep["kpi"]
+        self.assertEqual((k["hidden"], k["hidden_status"], k["linkable"], k["long_dead"]), (1, "ok", 8, 0))
+        self.assertIsNone(rep["hidden_reason"])
+        by = {r["name"]: r for r in rep["accounts"]}
+        self.assertEqual(by["架空銀行E(廃止)"]["excluded_why"], "非表示")
+
+    def test_hidden_decision_excludes(self):
+        rep = kpi.build(BANK, SNAP, CFG, NOW, {"架空電子マネー": "hidden"})
+        self.assertEqual(rep["kpi"]["hidden"], 1)
+        self.assertEqual(rep["kpi"]["hidden_status"], "unreadable")  # 写しから読めたわけではない
+
     def test_load_decisions(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "x.json"
