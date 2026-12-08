@@ -29,7 +29,7 @@ cards:
       type: fixed
       start: "2026-06-01"
       end: "2027-06-30"
-    usage_source: gmail_monthly      # 三井住友カードの月次メール『各種特典条件達成状況』
+    usage_source: gmail_monthly      # 三井住友カードの月次メール『継続特典条件達成状況』（以前の件名は『各種特典…』）
     usage_basis: confirmed           # メール値は確定値（売上到着ベース）
     stale_days: 45                   # 確定値の基準日がこれより古いと「古い」と短報・画面に出す
     counts_note: "デビット+クレジット合算。ポイント払い・年会費・つみたて投資・電子マネー等のチャージは対象外"
@@ -65,7 +65,7 @@ cards:
     zaim_fee_tax:
       fee_keyword: "年会費"
       tax_shop: "消費税"
-    # Amazon 購入は Zaim で「振替」（入金先=Amazon）として入る。支出行のインデックスには無いので CSV から足す
+    # 利用額は Zaim CSV の支出行（負の行も含む純額）。Amazon 購入は「振替」（入金先=Amazon）で入るので別に足す
     zaim_transfer_to_include: ["Amazon.co.jp"]
     counts_note: "家族カード分は基本カードに合算"
     grant_note: "特典の付与時期は未確認"

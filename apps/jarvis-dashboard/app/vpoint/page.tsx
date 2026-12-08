@@ -447,7 +447,7 @@ export default async function VpointPage() {
         <p className="sub" style={{ marginTop: 4 }}>
           2枚の年間特典が届くペースかを見て、今月どちらに支払いを寄せるかの判断材料にします。
           決めるのはご本人です。Olive は<strong>確定値</strong>（三井住友カードの月次メール）、
-          Bonvoy は <strong>Zaim 取込行の概算</strong>（アメックス画面の数字とずれます）。
+          Bonvoy は <strong>Zaim CSV の概算</strong>（アメックス画面の数字とずれます）。
           条件の金額は［確認済み／推定／要確認／未確認］を併記します。
         </p>
         {!cb || cbCards.length === 0 ? (

@@ -148,34 +148,35 @@ class ZaimTransferTests(unittest.TestCase):
         r = c.aggregate_zaim_transfers(Path("/nonexistent.csv"), self.CFG, (date(2026, 3, 1), date(2027, 2, 28)))
         self.assertFalse(r["checked"])
 
-    def _refresh(self, csv_path):
+    def _refresh(self, csv_path, st=None):
         import json, os, tempfile
         sd = Path(tempfile.mkdtemp())
-        idx = {"csv": str(csv_path), "updated_at": "x", "rows": {
-            "1": {"date": "2026-04-01", "amount": 500, "shop": "店", "item": "", "pay": "FOO CARD"}}}
+        idx = {"csv": str(csv_path), "updated_at": "x", "rows": {}}
         (sd / "zaim_learn_csv_index.json").write_text(json.dumps(idx), encoding="utf-8")
         old = os.environ.get("JARVIS_STATE_DIR")
         os.environ["JARVIS_STATE_DIR"] = str(sd)
         try:
             cfg = {"cards": {"bonvoy": dict(CFG["cards"]["b"], **{"zaim_transfer_to_include": ["Shop.example"]})}}
-            st = {}
-            c.refresh_bonvoy(st, cfg, date(2026, 7, 1))
-            return st["bonvoy"]["zaim"], cfg
+            st = {} if st is None else st
+            src = c.refresh_bonvoy_checked(st, cfg, date(2026, 7, 1))
+            return (st.get("bonvoy") or {}).get("zaim"), src
         finally:
             if old is None:
                 os.environ.pop("JARVIS_STATE_DIR")
             else:
                 os.environ["JARVIS_STATE_DIR"] = old
 
-    def test_refresh_records_counts_and_warns_when_csv_missing(self):
+    def test_refresh_records_counts_and_fails_when_csv_missing(self):
         z, _ = self._refresh(self._csv(
+            "2026-04-01,payment,FOO CARD,,店,,500,0\n"
             "2026-04-01,transfer,FOO CARD,Shop.example,,,0,1000\n"
             "2026-04-02,transfer,FOO CARD,Other,,,0,300\n"))
         self.assertEqual((z["usage_yen"], z["transfer_rows"], z["other_transfer_rows"]), (1500, 1, 1))
         self.assertTrue(z["transfers_checked"])
-        z2, _ = self._refresh(Path("/nonexistent.csv"))
-        self.assertEqual(z2["usage_yen"], 500)  # 過少のままだが…
-        self.assertFalse(z2["transfers_checked"])  # …警告できる状態で持つ
+        prev = {"bonvoy": {"zaim": {"usage_yen": 7, "as_of": "2026-06-01"}}}
+        z2, src = self._refresh(Path("/nonexistent.csv"), prev)
+        self.assertEqual((src["status"], src["error_code"]), (c.SRC_FAILED, "zaim_csv_unreadable"))
+        self.assertEqual(z2["usage_yen"], 7)  # 前回値は消さない
 
     def test_slack_lines_for_transfers_and_warning(self):
         cfg = dict(CFG, zaim_stale_days=10)

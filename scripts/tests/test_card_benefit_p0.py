@@ -81,9 +81,11 @@ class Base(unittest.TestCase):
         os.environ.pop("JARVIS_614_GLOBAL_STOP", None)
 
     def write_index(self, as_of="2026-11-25", pay="FOO CARD", amount=1000, updated_at="x"):
-        rows = {"k1": {"pay": pay, "date": as_of, "amount": amount, "shop": "s", "item": "i"}}
+        csv_path = self.dir / "zaim.csv"
+        csv_path.write_text(
+            f"日付,方法,支払元,お店,品目,支出\n{as_of},payment,{pay},s,i,{amount}\n", encoding="utf-8")
         (self.dir / "zaim_learn_csv_index.json").write_text(
-            json.dumps({"rows": rows, "updated_at": updated_at}))
+            json.dumps({"rows": {}, "csv": str(csv_path), "updated_at": updated_at}))
 
     def write_weekly(self, **kw):
         (self.dir / "zaim_csv_weekly.json").write_text(json.dumps(kw))
