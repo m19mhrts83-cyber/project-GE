@@ -470,7 +470,7 @@ export function diaryDays(rows: IntegrityRow[], nowMs: number, n = 14): DiaryDay
   );
   const st = (k: string) => {
     const r = latest.get(k);
-    if (!r) return null;
+    if (!r || r.status === "known") return null; // 既知の欠け（本人が直さないと決めた日）は欠けに数えない
     return r.status === "ok" ? "ok" : "miss";
   };
   return days.map((d) => ({ day: d, mac: st(`diary:${d}:mac`), drive: st(`diary:${d}:drive`) }));

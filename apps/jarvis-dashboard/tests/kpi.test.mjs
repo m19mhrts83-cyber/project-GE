@@ -113,6 +113,11 @@ test('デイリーログ: 日ごとの最新の点検、行が無い日は null'
   ]);
 });
 
+test('デイリーログ: 既知の欠け（known）は欠けに数えない', () => {
+  const d = diaryDays([{ check_date: '2026-12-08', check_name: 'diary:2026-12-05:mac', status: 'known' }], NOW, 4);
+  assert.equal(d[1].mac, null);
+});
+
 test('プロジェクトの完了見込み', () => {
   assert.match(projectEta({ remaining: 0, done_14d: 0, anchor_status: 'in_progress' }, NOW), /項目がまだ無い/);
   assert.match(projectEta({ remaining: 4, done_14d: 0, anchor_status: 'in_progress' }, NOW), /見込みなし/);

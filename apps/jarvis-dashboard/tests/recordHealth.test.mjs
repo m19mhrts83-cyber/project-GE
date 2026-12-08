@@ -32,3 +32,15 @@ test("記録の健康: 空なら checkDate は null。ほかの group は数え�
   assert.equal(summarizeRecordHealth([rows[7]]).checkDate, null);
   assert.equal(statusLabel("escalated"), "2日続き");
 });
+
+test("記録の健康: 既知の欠け（known）は欠けに数えず、灰色の別枠に", () => {
+  const h = summarizeRecordHealth([
+    { check_date: "2026-12-09", check_name: "diary:2026-11-30:mac", status: "known", detail: "既知の欠け" },
+    { check_date: "2026-12-09", check_name: "diary:2026-11-30:drive", status: "known" },
+    { check_date: "2026-12-09", check_name: "diary:2026-12-08:mac", status: "ok" },
+  ]);
+  assert.equal(h.problems.length, 0);
+  assert.equal(h.escalated, 0);
+  assert.deepEqual(h.known.map((r) => r.check_name), ["diary:2026-11-30:drive", "diary:2026-11-30:mac"]);
+  assert.equal(statusLabel("known"), "既知");
+});

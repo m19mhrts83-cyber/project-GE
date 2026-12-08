@@ -172,6 +172,31 @@ class PlanRowsTest(unittest.TestCase):
         self.assertEqual(by["diary:2026-12-05:mac"]["status"], "miss")  # 前日ではない miss は続きにしない
         self.assertEqual(by["diary:2026-12-05:mac"]["owner_bot"], "大佐")  # 担当は前の行から引き継ぐ
 
+    def test_known_gap_is_not_red(self):
+        today = date(2026, 12, 9)
+        prev = [{"id": 5, "check_date": "2026-12-08", "check_name": "diary:2026-11-30:mac", "status": "miss",
+                 "owner_bot": "大佐"}]
+        checks = [watch.Check("diary:2026-11-30:mac", "miss", detail="Mac に無い: 2026-11-30.md", owner_bot="大佐"),
+                  watch.Check("diary:2026-11-30:drive", "miss", owner_bot="大佐"),
+                  watch.Check("diary:2026-11-29:mac", "miss", owner_bot="大佐")]
+        rows, fixed = watch.plan_rows(checks, prev, today, "now")
+        by = {r["check_name"]: r for r in rows}
+        self.assertEqual(by["diary:2026-11-30:mac"]["status"], "known")  # 前日も miss でも escalated にしない
+        self.assertIsNone(by["diary:2026-11-30:mac"]["owner_bot"])
+        self.assertIn("松野さん覚えていない", by["diary:2026-11-30:mac"]["detail"])
+        self.assertEqual(by["diary:2026-11-30:mac"]["metrics"]["known_gap"]["decided"], "2026-12-08")
+        self.assertEqual(by["diary:2026-11-30:drive"]["status"], "known")
+        self.assertEqual(by["diary:2026-11-29:mac"]["status"], "miss")  # 一覧に無い日はそのまま
+        self.assertEqual(fixed, [])  # 前の行は変えない
+        text = watch.render(rows, date(2026, 12, 8))
+        self.assertIn("欠け 1 件", text)
+        self.assertIn("既知（赤にしない）", text)
+
+    def test_known_gap_match(self):
+        self.assertIsNotNone(watch.known_gap("diary:2026-11-30:drive"))
+        self.assertIsNone(watch.known_gap("diary:2026-11-3:drive"))
+        self.assertIsNone(watch.known_gap("owner_decisions:2026-11-30:x"))
+
 
 class DiaryChecksTest(unittest.TestCase):
     def test_mac_and_drive(self):
