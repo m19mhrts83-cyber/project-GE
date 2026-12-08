@@ -12,6 +12,7 @@
   - 再ログインの印があれば LINE に触らず「止まった」記録だけ残す（QR ログインはしない）
   - Mac版LINE が起動中なら何もしない
   - 直近3日に通知が出たスレッドは毎日の回が取るので除く → 今回の追記件数＝通知に出ていなかった返信
+  - 毎日の回の route 別健全性（夜の点検 N6 が鮮度を見る）は書き換えない（--no-route-health）
   - 結果は openchat-ops/thread_rotation_health.json（夜の点検 N8 が読む）。件数だけで、本文・部屋名・人名は残さない
 
   python3 scripts/jarvis_openchat_thread_rotation.py --plan            # 選ぶだけ（LINE に触らない）
@@ -415,7 +416,7 @@ def main(argv: list[str] | None = None) -> int:
             rc = run_bounded(
                 [str(poc / "run_patch.sh"), str(code_poc / "chrline_open_chat_to_md.py"),
                  "--routes-yaml", str(poc / "open_chat_routes.yaml"), "--threads-only",
-                 "--thread-mids-from", str(batch_path), "--keep-tokens-on-401",
+                 "--thread-mids-from", str(batch_path), "--keep-tokens-on-401", "--no-route-health",
                  "--max-thread-pages-per-stream", str(MAX_THREAD_PAGES), "--stats-json", str(stats_path)],
                 env=env, cwd=poc, log=log, timeout=STAGE_TIMEOUT_SEC)
         finally:

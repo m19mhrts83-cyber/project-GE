@@ -77,7 +77,7 @@
 - スレッドは30日経過でアクセス不能になるため、削除済み404は想定内。stateでdeleted化し日常取得をスキップする
 - 健全性attentionは、返信または新着スレッド通知など「スレッド活動の証拠」があるのに取得できない場合に限る。メイン投稿だけでは取りこぼし扱いにしない
 - **週1巡回（2026-12-08 松野さん決定・有効化は松野さんの確認後）**: 毎日の回（7:40/20:30）は「新着ありスレッド」通知が出たスレッドしか追い取りしない。通知に出ない古いスレッドへの返信を30日内に拾うため、`scripts/jarvis_openchat_thread_rotation.py` が登録済みスレッドを週1回（日曜13:10・launchd `com.matsunoma.jarvis.openchat-thread-rotation`）少しずつ順番に回す
-  - 道具は毎日の回と同じ `chrline_open_chat_to_md.py --threads-only --thread-mids-from`。同期位置は使い続ける（`--init`／`--reset-continuation` なし、401 でも空にしない `--keep-tokens-on-401`）。スレッドの登録追加はしない。追加の AI API は使わない
+  - 道具は毎日の回と同じ `chrline_open_chat_to_md.py --threads-only --thread-mids-from`。同期位置は使い続ける（`--init`／`--reset-continuation` なし、401 でも空にしない `--keep-tokens-on-401`）。スレッドの登録追加はしない。毎日の回の route 別健全性（N6 の鮮度）は書き換えない（`--no-route-health`）。追加の AI API は使わない
   - 毎日の回と同じロック（`openchat-ops/daily.lock`）を取り、取れなければ見送る。常時監視は同じ手順で止めて必ず戻す。再ログイン印があれば LINE に触らず `stopped: relogin_required` を残して止まる（QR ログインはしない）。Mac版LINE 起動中は見送り
   - 直近3日に通知が出たスレッドは毎日の回が取るので除く → 追記件数＝「通知に出ていなかった返信」。結果は `~/.local/share/jarvis/openchat-ops/thread_rotation_health.json`（件数だけ）と `thread_rotation_history.jsonl`、巡回の記録は `thread_rotation_state.json`
   - 1回の本数・間隔・目標日数は同スクリプト先頭の【差し替え】だけで決める。毎日の回がこの30日に取った（＝動きのあった）スレッドに、目標21日で一巡できる分だけ先に枠を取り、残りを静かなスレッドへ回す。`--plan` で一巡日数を LINE に触らず確かめられる

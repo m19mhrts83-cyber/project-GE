@@ -1503,6 +1503,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="401 のとき sync/continuation を空にして取り直さず、そのスレッドは失敗として差分同期位置を残す（週1巡回用）",
     )
     parser.add_argument(
+        "--no-route-health",
+        action="store_true",
+        help="route 別の健全性（.jarvis_state/openchat_thread_health.json）を書かない（週1巡回用。毎日の回の値と鮮度を上書きしない）",
+    )
+    parser.add_argument(
         "--stats-json",
         type=Path,
         default=None,
@@ -2179,7 +2184,7 @@ def _run_body(args: argparse.Namespace, *, client=None) -> int:
     if args.stats_json:
         _write_stats_json(args.stats_json, thread_stats, appended, per_thread, dry_run=skip_md_state)
 
-    if not skip_md_state and not args.discover_only:
+    if not skip_md_state and not args.discover_only and not args.no_route_health:
         _persist_route_thread_health(
             routes,
             dict(route_thread_stats),

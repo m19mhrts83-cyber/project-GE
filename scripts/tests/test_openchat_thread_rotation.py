@@ -156,6 +156,10 @@ class SyncToolFlagsTest(unittest.TestCase):
         self.assertIn('"--keep-tokens-on-401"', self.src)
         self.assertIn("and not args.keep_tokens_on_401", self.src)
 
+    def test_route_health_skipped_only_with_flag(self):
+        self.assertIn('"--no-route-health"', self.src)
+        self.assertIn("and not args.no_route_health:", self.src)
+
     def test_stats_json_written(self):
         self.assertIn('"--stats-json"', self.src)
         sys.path.insert(0, str(ROOT / "line_unofficial_poc"))
@@ -179,6 +183,7 @@ class SyncToolFlagsTest(unittest.TestCase):
                     '"--heal-degraded-threads"'):
             self.assertNotIn(bad, src)
         self.assertIn('"--keep-tokens-on-401"', src)
+        self.assertIn('"--no-route-health"', src)
 
 
 class MainGuardsTest(unittest.TestCase):
