@@ -287,7 +287,17 @@
    "FF4 接続の条件は FlowForge に無く空。説明文に書かれた分岐（例: OK／NG）は図に反映していない"
   ],
   "acceptance": [],
-  "review_log": [],
+  "review_log": [
+   {
+    "date": "2026-12-08",
+    "change": "Notion 作成（apply）の直前に音声入力の読み替え辞書を当てる（confirmed だけ置換・proposed は数えるだけ・prepared の原文は残す・辞書が読めない時は unavailable と記録）",
+    "decided_by": "松野さん（12/8: 辞書は Supabase の表）・大佐（12/8: 714 の取り込みで Notion/Obsidian に載せる前に apply_text を当てる）",
+    "why": "714 の取り込みで Notion/Obsidian に載せる前に apply_text を当てる（原文は残す）",
+    "by": "Miss Lemon（Claude Code・大佐の工兵）",
+    "source_url": "",
+    "pr": ""
+   }
+  ],
   "plain": {
    "one_line": "会議の録音から議事録を整え、松野さんが担当する「やる事」の候補を抜き出す係。松野さんの了承の後に Notion へ保存し、タスク登録の係へ渡す。",
    "when": [
