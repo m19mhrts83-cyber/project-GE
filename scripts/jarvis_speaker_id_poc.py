@@ -11,9 +11,11 @@ SpeechBrain ECAPA-TDNN（VoxCeleb 学習済み・公開モデル）で声の埋�
   enroll    --name <話者名> --wav a.wav [--wav b.wav ...]  … 声紋を登録（10〜30秒×数本推奨）
   identify  --wav rec.wav [--segments seg.json]           … 区間ごとに照合（区間なしは窓で切る）
   bench-librispeech --root <LibriSpeech/dev-clean-2>       … 公開音声で当たり率・迷い・速度を測る
+  speakly   --opus rec.opus [--align asr.json] --out res.json … Speakly 録音を区間で切り、群→名前の候補・迷い
+  enroll-recurring --name <話者名> --opus a.opus --others b.opus c.opus … 繰り返し出る声を登録
 
 依存（作業用 venv に入れる）: torch torchaudio speechbrain soundfile numpy scipy
-音声の読み込みは soundfile（wav/flac）。m4a/mp3 は ffmpeg 等で wav 16kHz mono にしてから渡す。
+音声の読み込みは soundfile（wav/flac/ogg opus）。m4a/mp3 は ffmpeg 等で wav 16kHz mono にしてから渡す。
 """
 
 from __future__ import annotations
@@ -307,6 +309,193 @@ def cmd_bench(a: argparse.Namespace) -> int:
     return 0
 
 
+def _norm_ja(t: str) -> str:
+    import re
+
+    return re.sub(r"[\s、。,.!?！？「」…ー・]", "", t)
+
+
+def align_offsets(rows: list[dict], asr: list[dict], win: int = 15) -> np.ndarray:
+    """書き起こしの区間ごとの時刻ずれ（秒）を、手元 ASR の結果（[{s,e,t}]）との文字 bigram 一致で推定する。
+
+    10文字以上の区間で一致の多い位置を取り、前後 win 区間の中央値で平滑化。取れない所は近くの値で埋める。
+    """
+    chars, times = [], []
+    for a in asr:
+        t = _norm_ja(a["t"])
+        for i, c in enumerate(t):
+            chars.append(c)
+            times.append(a["s"] + (a["e"] - a["s"]) * i / max(1, len(t)))
+    S = "".join(chars)
+    idx: dict[str, list[int]] = {}
+    for i in range(len(S) - 1):
+        idx.setdefault(S[i : i + 2], []).append(i)
+    raw = np.full(len(rows), np.nan)
+    for k, r in enumerate(rows):
+        t = _norm_ja(r.get("text", ""))
+        if len(t) < 10:
+            continue
+        votes: dict[int, int] = {}
+        for i in range(len(t) - 1):
+            ps = idx.get(t[i : i + 2], [])
+            if len(ps) > 200:
+                continue
+            for p in ps:
+                b = round((times[min(max(p - i, 0), len(times) - 1)] - r["time"] / 1000) / 2)
+                votes[b] = votes.get(b, 0) + 1
+        if votes:
+            b, v = max(votes.items(), key=lambda kv: kv[1])
+            if v >= 0.4 * (len(t) - 1):
+                raw[k] = b * 2
+    sm = np.array([np.nanmedian(raw[max(0, i - win) : i + win + 1]) if np.isfinite(raw[max(0, i - win) : i + win + 1]).sum() >= 3 else np.nan for i in range(len(raw))])
+    ok = np.where(np.isfinite(sm))[0]
+    if len(ok) == 0:
+        return np.zeros(len(rows))
+    return np.interp(np.arange(len(sm)), ok, sm[ok])
+
+
+# ---------- Speakly の録音（opus＋transcript.jsonl）----------
+def speakly_segments(opus: Path, transcript: Path | None, offset: float, x: np.ndarray, asr: list[dict] | None = None):
+    """transcript.jsonl の区間（time＝録音頭からの ms・終わりの時刻なし）を音声の区間にする。
+
+    終わり＝次の区間の頭／文字数×0.18秒＋1秒／15秒 のうち短い方。1秒未満と音声の外は捨てる。
+    """
+    tp = transcript or opus.with_name(opus.name[: -len(opus.suffix)] + ".transcript.jsonl")
+    rows = [json.loads(l) for l in tp.read_text(encoding="utf-8").splitlines() if l.strip()]
+    rows = sorted((r for r in rows if r.get("type", "transcript") == "transcript"), key=lambda r: r["time"])
+    audio_sec = len(x) / SR
+    offs = align_offsets(rows, asr) if asr else np.full(len(rows), offset)
+    last = rows[-1]["time"] / 1000 + offs[-1] if rows else 0.0
+    warn = None
+    if last > audio_sec + 30:
+        warn = (f"書き起こしの最後（{last:.0f}秒）が音声の長さ（{audio_sec:.0f}秒）より長い。"
+                "録音の途中が抜けている恐れ。--align（手元 ASR の結果）か --offset（負の値）で時刻を合わせる")
+    st = [r["time"] / 1000 + o for r, o in zip(rows, offs)]
+    segs = []
+    for i, r in enumerate(rows):
+        s = st[i]
+        nxt = st[i + 1] if i + 1 < len(rows) else s + 15
+        e = min(nxt, s + len(r.get("text", "")) * 0.18 + 1.0, s + 15)
+        if s < 0 or e > audio_sec or e - s < 1.0:
+            continue
+        segs.append({"id": r.get("id"), "row": i, "start": round(s, 2), "end": round(e, 2)})
+    return segs, warn
+
+
+def kmeans_cos(E: np.ndarray, w: np.ndarray, k: int, iters: int = 50):
+    """重み付きの球面 k-means。初期値は最も長い区間と、それから一番遠い区間を順に取る。"""
+    C = [E[int(np.argmax(w))]]
+    while len(C) < k:
+        C.append(E[int(np.argmin(np.max(E @ np.stack(C).T, axis=1)))])
+    C = np.stack(C)
+    for _ in range(iters):
+        lab = (E @ C.T).argmax(1)
+        C = np.stack([(E[lab == j] * w[lab == j, None]).sum(0) if (lab == j).any() else C[j] for j in range(k)])
+        C /= np.linalg.norm(C, axis=1, keepdims=True) + 1e-9
+    return (E @ C.T).argmax(1), C
+
+
+def cmd_speakly(a: argparse.Namespace) -> int:
+    t0 = time.time()
+    opus = Path(a.opus)
+    x = load_wav(opus)
+    t_load = time.time() - t0
+    asr = json.loads(Path(a.align).read_text(encoding="utf-8")) if a.align else None
+    segs, warn = speakly_segments(opus, Path(a.transcript) if a.transcript else None, a.offset, x, asr)
+    if warn:
+        print("注意:", warn, file=sys.stderr)
+    emb = Embedder()
+    t1 = time.time()
+    E = emb([x[int(s["start"] * SR) : int(s["end"] * SR)] for s in segs])
+    t_emb = time.time() - t1
+    dur = np.array([s["end"] - s["start"] for s in segs])
+    lab, C = kmeans_cos(E, dur, a.groups)
+    names, prints = load_prints()
+    # 群（話者N）ごとに名前を当てる: 群の重心と声紋の類似度
+    groups = []
+    for j in range(a.groups):
+        sims = C[j] @ prints.T if len(names) else np.zeros(0)
+        best = int(np.argmax(sims)) if len(sims) else -1
+        sc = float(sims[best]) if best >= 0 else 0.0
+        state = "named" if sc >= a.name_threshold else ("ask" if sc >= a.ask_threshold else "unknown")
+        groups.append({"group": j, "segments": int((lab == j).sum()), "sec": round(float(dur[lab == j].sum()), 1),
+                       "candidate": names[best] if best >= 0 else None, "score": round(sc, 3), "state": state})
+    # 同じ名前は1つの群にだけ付ける（2位以下の群は「それ以外」）
+    for g in groups:
+        if g["state"] != "unknown" and any(
+            h is not g and h["candidate"] == g["candidate"] and h["score"] > g["score"] and h["state"] == "named" for h in groups
+        ):
+            g["state"] = "unknown"
+    # 区間ごと: 群の名前に、区間自身の類似度が低い・2群の差が小さいものを「迷い」として足す
+    S = E @ C.T
+    srt = np.sort(S, axis=1)
+    gap = srt[:, -1] - (srt[:, -2] if a.groups > 1 else -1.0)
+    out_segs = []
+    for i, s in enumerate(segs):
+        g = groups[lab[i]]
+        unsure = bool(gap[i] < a.margin)
+        if g["state"] == "named" and len(names):
+            unsure = unsure or float(E[i] @ prints[names.index(g["candidate"])]) < a.seg_threshold
+        out_segs.append({**s, "group": int(lab[i]), "unsure": unsure, "gap": round(float(gap[i]), 3)})
+    sep = float(C[0] @ C[1]) if a.groups == 2 else None
+    out = {
+        "opus": opus.name, "warning": warn, "groups": groups, "segments": out_segs,
+        "unsure_rate": round(float(np.mean([s["unsure"] for s in out_segs])), 3) if out_segs else None,
+        "centroid_cos": round(sep, 3) if sep is not None else None,
+        "audio_sec": round(len(x) / SR, 1), "segment_sec": round(float(dur.sum()), 1),
+        "load_sec": round(t_load, 1), "embed_sec": round(t_emb, 1),
+    }
+    text = json.dumps(out, ensure_ascii=False, indent=1)
+    if a.out:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(text, encoding="utf-8")
+        Path(a.out).chmod(0o600)
+        print(json.dumps({k: v for k, v in out.items() if k != "segments"}, ensure_ascii=False))
+        print(f"書き出し: {a.out}")
+    else:
+        print(text)
+    return 0
+
+
+def cmd_enroll_recurring(a: argparse.Namespace) -> int:
+    """基準の録音を2群に分け、ほかの録音に繰り返し出てくる方の群を声紋として登録する（本人の声を正解なしで作る）。"""
+    emb = Embedder()
+
+    def embed(p: str) -> tuple[np.ndarray, np.ndarray]:
+        x = load_wav(Path(p))
+        asr = json.loads(Path(a.align).read_text(encoding="utf-8")) if a.align and p == a.opus else None
+        segs, warn = speakly_segments(Path(p), None, a.offset if p == a.opus else -1.0, x, asr)
+        if warn:
+            print(f"注意（{Path(p).name}）:", warn, file=sys.stderr)
+        E = emb([x[int(s["start"] * SR) : int(s["end"] * SR)] for s in segs])
+        return E, np.array([s["end"] - s["start"] for s in segs])
+
+    E, dur = embed(a.opus)
+    lab, C = kmeans_cos(E, dur, 2)
+    rec = np.zeros(2)
+    for p in a.others:
+        Eo, _ = embed(p)
+        rec += [(Eo @ C[j] > a.recur_threshold).mean() for j in (0, 1)]
+    j = int(np.argmax(rec))
+    rate = rec / max(1, len(a.others))
+    print(f"繰り返し出る率: 群0={rate[0]:.3f} 群1={rate[1]:.3f} → 群{j}（重心どうしの類似度 {float(C[0] @ C[1]):.3f}）")
+    if rate[j] < 2 * rate[1 - j]:
+        print("差が小さいため登録しない（別の録音を足すか、手で確かめる）", file=sys.stderr)
+        return 1
+    names, prints = load_prints()
+    v = C[j]
+    if a.name in names:
+        prints[names.index(a.name)] = v
+    else:
+        names.append(a.name)
+        prints = np.vstack([prints, v[None]]) if len(prints) else v[None]
+    STATE.mkdir(parents=True, exist_ok=True)
+    np.savez(VOICEPRINTS, names=np.array(names), prints=prints.astype("float32"))
+    VOICEPRINTS.chmod(0o600)
+    print(f"登録: {len(names)}名（{VOICEPRINTS}）")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -336,6 +525,29 @@ def main(argv: list[str] | None = None) -> int:
     pb.add_argument("--seed", type=int, default=7)
     pb.add_argument("--out", default=str(STATE / "bench" / "librispeech.json"))
     pb.set_defaults(func=cmd_bench)
+
+    ps = sub.add_parser("speakly", help="Speakly の録音（opus＋transcript.jsonl）を区間で切り、群に分けて名前の候補を当てる")
+    ps.add_argument("--opus", required=True)
+    ps.add_argument("--transcript", help="既定は同じ名前の .transcript.jsonl")
+    ps.add_argument("--offset", type=float, default=-1.0,
+                    help="書き起こしの時刻に足す秒。time は話し始めより約1秒遅い（実録音11本で -1〜-2秒）。録音が途中で抜けた時はさらに負の値")
+    ps.add_argument("--align", help='手元 ASR の結果 JSON [{"s":秒,"e":秒,"t":"文"}]。区間ごとに時刻を合わせる（--offset より優先）')
+    ps.add_argument("--groups", type=int, default=2)
+    ps.add_argument("--name-threshold", type=float, default=0.6, help="群の重心と声紋の類似度がこれ以上なら名前を付ける")
+    ps.add_argument("--ask-threshold", type=float, default=0.5, help="これ以上・名前未満なら本人に聞く")
+    ps.add_argument("--seg-threshold", type=float, default=0.35, help="名前の付いた群でも区間の類似度がこれ未満なら迷い")
+    ps.add_argument("--margin", type=float, default=0.1, help="区間の1位と2位の群の差がこれ未満なら迷い")
+    ps.add_argument("--out")
+    ps.set_defaults(func=cmd_speakly)
+
+    pr = sub.add_parser("enroll-recurring", help="基準録音の2群のうち、ほかの録音に繰り返し出る声を登録")
+    pr.add_argument("--name", required=True)
+    pr.add_argument("--opus", required=True, help="2人の会話の録音")
+    pr.add_argument("--others", nargs="+", required=True, help="同じ人が居るはずのほかの録音")
+    pr.add_argument("--offset", type=float, default=-1.0, help="基準録音の書き起こしの時刻に足す秒")
+    pr.add_argument("--align", help="基準録音の手元 ASR の結果 JSON（speakly と同じ）")
+    pr.add_argument("--recur-threshold", type=float, default=0.45)
+    pr.set_defaults(func=cmd_enroll_recurring)
 
     a = p.parse_args(argv)
     return int(a.func(a))
