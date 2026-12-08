@@ -53,7 +53,10 @@ export type KpiCard = {
   goal?: number | null;
   /** 推移の各点の見出し（spark と同じ長さ・ツールチップ用） */
   sparkDates?: string[];
-  /** 数字は目標どおりでも目標未達にした理由（印の括弧に出す。例: 失敗 2件） */
+  /**
+   * 大きな数字とは別の「あわせて見る条件」が崩れている時の中身（例: 失敗 2件）。
+   * 目標割れ／達成は大きな数字と目標だけで決め、これがある時は 🟡 注意にして数字の下に書く（物差しをそろえる・アイテム376）。
+   */
   issue?: string | null;
   /** 松野さんの判断・操作待ちがある（🔴 要判断にする） */
   needsOwner?: string | null;
@@ -189,7 +192,7 @@ export function kpiSignal(c: KpiCard): KpiSignal {
     if (streak >= 2 || (a != null && a < 50)) return "red";
     return "yellow";
   }
-  if (c.state === "ok") return streak >= 2 ? "yellow" : "green";
+  if (c.state === "ok") return streak >= 2 || c.issue ? "yellow" : "green";
   return streak >= 2 ? "yellow" : "none";
 }
 

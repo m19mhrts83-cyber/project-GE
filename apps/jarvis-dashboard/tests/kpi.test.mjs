@@ -163,6 +163,8 @@ test('印: 未接続は⚪、判断待ちは🔴、目標割れは🟡、悪化�
   assert.equal(kpiSignal({ ...base, state: 'behind', num: 30, spark: [30] }), 'red');
   assert.equal(kpiSignal({ ...base, state: 'ok', num: 85, spark: [80, 85] }), 'green');
   assert.equal(kpiSignal({ ...base, state: 'ok', num: 85, spark: [95, 90, 85] }), 'yellow');
+  // 数字は目標どおりでも、あわせて見る条件が崩れていれば 🟡（目標割れとは書かない）
+  assert.equal(kpiSignal({ ...base, state: 'ok', num: 100, goal: 100, spark: [100], issue: '0件の入口 3つ' }), 'yellow');
   assert.equal(kpiSignal({ ...base, state: 'draft', goal: null, num: 40, spark: [40] }), 'none');
   assert.equal(kpiSignal({ ...base, state: 'draft', goal: null, num: 40, spark: [60, 50, 40] }), 'yellow');
 });

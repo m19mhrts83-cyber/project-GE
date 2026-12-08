@@ -6240,9 +6240,7 @@ a.kpi-band-item:hover { box-shadow: var(--shadow-hover); }
 }
 
 .kpi-sig {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 2px;
+  display: inline-block;
   padding: 3px 10px;
   border-radius: 999px;
   font-size: 0.8rem;
@@ -6333,6 +6331,68 @@ a.kpi-band-item:hover { box-shadow: var(--shadow-hover); }
   font-size: 0.86rem;
 }
 
+.kpi-issue {
+  margin: 2px 0 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--sig-yellow-bg);
+  color: var(--sig-yellow-ink);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+a.kpi-owner { display: block; }
+a.kpi-owner:hover { text-decoration: underline; }
+
+.kpi-more {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.kpi-band-item.is-on { box-shadow: 0 0 0 2px var(--ink) inset; }
+.kpi-band-item.is-off { opacity: 0.5; }
+
+.kpi-filter-note {
+  margin: -8px 0 14px;
+  font-size: 0.88rem;
+}
+
+.kpi-filter-note a,
+.kpi-decide a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.kpi-fold {
+  margin: 0 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  padding: 0 16px;
+}
+
+.kpi-fold > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-height: 52px;
+  padding: 14px 0;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 1.02rem;
+}
+
+.kpi-fold[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.kpi-fold[open] { padding-bottom: 12px; }
+
 .kpi-gap,
 .kpi-owner {
   margin: 2px 0 0;
@@ -6395,43 +6455,98 @@ a.kpi-band-item:hover { box-shadow: var(--shadow-hover); }
 }
 
 .kpi-spark {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
+}
+
+.kpi-spark-read {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 0.84rem;
+  min-height: 1.5em;
+}
+
+.kpi-spark-read-date { color: var(--muted); }
+.kpi-spark-read strong { font-size: 0.95rem; }
+
+.kpi-spark-read-tag {
+  font-size: 0.72rem;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--sig-none-bg);
+  color: var(--sig-none-ink);
+}
+
+.kpi-spark-legend {
+  margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.kpi-spark-legend-goal {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kpi-spark-legend-goal i {
+  display: inline-block;
+  width: 16px;
+  border-top: 2px dashed var(--spark-goal);
 }
 
 .kpi-spark svg {
   display: block;
   width: 100%;
-  max-width: 320px;
   height: auto;
   overflow: visible;
+  touch-action: pan-y;
 }
 
 .kpi-spark-line {
   fill: none;
   stroke: var(--spark-line);
-  stroke-width: 2;
+  stroke-width: 2.5;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
-.kpi-spark-last { fill: var(--ink); stroke: var(--card); stroke-width: 2; }
+.kpi-spark-dot { fill: var(--spark-line); }
+.kpi-spark-sel { fill: none; stroke: var(--ink); stroke-width: 2; }
+.kpi-spark-last { fill: var(--ink); stroke: var(--card); stroke-width: 2.5; }
 .kpi-card.sig-red .kpi-spark-last { fill: var(--sig-red); }
 .kpi-card.sig-yellow .kpi-spark-last { fill: var(--sig-yellow); }
 .kpi-card.sig-green .kpi-spark-last { fill: var(--sig-green); }
 
+.kpi-spark-last-label {
+  fill: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: var(--card);
+  stroke-width: 3px;
+}
+
 .kpi-spark-goal {
   stroke: var(--spark-goal);
-  stroke-width: 1;
-  stroke-dasharray: 3 3;
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
 }
 
 .kpi-spark-goal-label {
   fill: var(--spark-goal);
-  font-size: 9px;
+  font-size: 10px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--card);
+  stroke-width: 3px;
 }
 
-.kpi-spark-hit { fill: transparent; }
-.kpi-spark-hit:hover { fill: #1c191714; }
+.kpi-spark-hit { fill: transparent; cursor: pointer; }
 
 .kpi-spark figcaption {
   font-size: 0.76rem;

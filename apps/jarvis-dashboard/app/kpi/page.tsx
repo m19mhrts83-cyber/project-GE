@@ -1,4 +1,5 @@
 import Shell from "@/components/Shell";
+import KpiSpark from "@/components/kpi/KpiSpark";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { formatJstYmdHm } from "@/lib/formatJst";
@@ -71,54 +72,40 @@ function fmtNum(n: number, unit = "", digits = 0) {
   return `${n.toLocaleString("ja-JP", { minimumFractionDigits: digits, maximumFractionDigits: digits })}${unit}`;
 }
 
-/** 小さな折れ線。目標線（点線）・最新の点・各点のツールチップ。1点以下は線を描かない */
+/** 推移。2点以上はグラフ（KpiSpark）、1点以下は線を描かない */
 function Spark({ c }: { c: KpiCard }) {
   const values = c.spark;
   const nums = values.filter((v): v is number => v != null && Number.isFinite(v));
   if (nums.length < 2)
     return <p className="kpi-spark-empty">{nums.length ? "推移はまだ1回分（次の記録から線になります）" : "推移の記録はまだありません"}</p>;
-  const W = 260;
-  const H = 52;
-  const PAD = 6;
+  const digits = c.unit === "%" ? 1 : c.digits ?? 0;
   const goal = c.goal != null && Number.isFinite(c.goal) ? c.goal : null;
-  const scale = goal != null ? [...nums, goal] : nums;
-  let min = Math.min(...scale);
-  let max = Math.max(...scale);
-  if (max === min) {
-    max += 1;
-    min -= 1;
-  }
-  const step = values.length > 1 ? (W - PAD * 2) / (values.length - 1) : 0;
-  const y = (v: number) => H - PAD - ((v - min) / (max - min)) * (H - PAD * 2);
-  const pts: { x: number; y: number; v: number; i: number }[] = [];
-  values.forEach((v, i) => {
-    if (v == null || !Number.isFinite(v)) return;
-    pts.push({ x: PAD + i * step, y: y(v), v, i });
-  });
-  const last = pts[pts.length - 1];
-  const fmt = (v: number) => fmtNum(v, c.unit, c.unit === "%" ? 1 : c.digits ?? 0);
   return (
-    <figure className="kpi-spark">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${c.sparkLabel || "推移"}: ${nums.map(fmt).join("→")}`}>
-        {goal != null ? (
-          <>
-            <line className="kpi-spark-goal" x1={PAD} x2={W - PAD} y1={y(goal)} y2={y(goal)} />
-            <text className="kpi-spark-goal-label" x={W - PAD} y={y(goal) - 3} textAnchor="end">
-              目標
-            </text>
-          </>
-        ) : null}
-        <polyline className="kpi-spark-line" points={pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")} />
-        <circle className="kpi-spark-last" cx={last.x} cy={last.y} r="4" />
-        {pts.map((p) => (
-          <circle key={p.i} className="kpi-spark-hit" cx={p.x} cy={p.y} r="9">
-            <title>{`${c.sparkDates?.[p.i] ? `${c.sparkDates[p.i]}: ` : ""}${fmt(p.v)}`}</title>
-          </circle>
-        ))}
-      </svg>
-      {c.sparkLabel ? <figcaption>{c.sparkLabel}</figcaption> : null}
-    </figure>
+    <KpiSpark
+      values={values}
+      labels={values.map((_, i) => c.sparkDates?.[i] || "")}
+      texts={values.map((v) => (v == null || !Number.isFinite(v) ? "—" : fmtNum(v, c.unit, digits)))}
+      goal={goal}
+      goalText={goal != null ? fmtNum(goal, c.unit) : null}
+      better={c.better}
+      caption={c.sparkLabel}
+    />
   );
+}
+
+/** 判断ログの入口の内部名を、画面で読む名前に */
+const ENTRY_LABEL: Record<string, string> = {
+  orca_chat: "Orca チャット",
+  orca_item: "Orca アイテム",
+  commute_voice: "車の音声",
+  slack: "Slack",
+  loopware: "ループウェア",
+  dashboard: "ダッシュボード",
+  kurashift: "KURASHIFT",
+};
+function entryLabel(raw: string) {
+  const k = raw.replace(/\*$/, "");
+  return ENTRY_LABEL[k] || "その他の入口";
 }
 
 function signalReason(c: KpiCard, sig: KpiSignal): string | null {
@@ -128,8 +115,8 @@ function signalReason(c: KpiCard, sig: KpiSignal): string | null {
   const parts: string[] = [];
   if (c.state === "behind") {
     const a = achievement(c.num, c.goal, c.better);
-    parts.push(c.issue || (a != null && a < 50 ? "目標の半分未満" : "目標割れ"));
-  }
+    parts.push(a != null && a < 50 ? "目標の半分未満" : "目標割れ");
+  } else if (c.issue) parts.push("数字は達成・ほかの条件が未達");
   if (streak >= 2) parts.push(`${streak}回続けて悪化`);
   return parts.join("・") || null;
 }
@@ -184,7 +171,16 @@ function Card({ c }: { c: KpiCard & { signal: KpiSignal; graduatedOn?: string } 
       ) : gap ? (
         <p className="kpi-gap">{gap}</p>
       ) : null}
-      {c.needsOwner ? <p className="kpi-owner">{c.needsOwner}</p> : null}
+      {c.issue ? <p className="kpi-issue">⚠ あわせて見る条件: {c.issue}</p> : null}
+      {c.needsOwner ? (
+        c.href ? (
+          <a className="kpi-owner" href={c.href}>
+            {c.needsOwner} →
+          </a>
+        ) : (
+          <p className="kpi-owner">{c.needsOwner}</p>
+        )
+      ) : null}
       {c.state === "unconnected" || c.state === "preparing" ? null : <Spark c={c} />}
       {c.detail && !longDetail ? <p className="kpi-detail">{c.detail}</p> : null}
       <dl className="kpi-facts">
@@ -205,17 +201,22 @@ function Card({ c }: { c: KpiCard & { signal: KpiSignal; graduatedOn?: string } 
         {longDetail ? <p>{c.detail}</p> : null}
         <p>{c.definition}</p>
         <p className="meta">データ元: {c.source}</p>
-        {c.href ? (
-          <p className="meta">
-            <a href={c.href}>詳しい画面へ</a>
-          </p>
-        ) : null}
       </details>
+      {c.href ? (
+        <a className="kpi-more" href={c.href}>
+          詳しい画面へ →
+        </a>
+      ) : null}
     </article>
   );
 }
 
-export default async function KpiPage() {
+const SIGNALS: KpiSignal[] = ["red", "yellow", "green", "none"];
+
+export default async function KpiPage({ searchParams }: { searchParams: Promise<{ sig?: string; zaim?: string }> }) {
+  const sp = await searchParams;
+  const filter = SIGNALS.includes(sp.sig as KpiSignal) ? (sp.sig as KpiSignal) : null;
+  const zaimOpen = sp.zaim === "open";
   const sb: Sb = createServiceClient() || (await createClient());
   const now = Date.now();
   const weeks9 = lastWeeks(now, 9); // 最後は今週（途中）
@@ -323,12 +324,12 @@ export default async function KpiPage() {
       sparkDates: daysAsc.map((r) => r.check_date.slice(5).replace("-", "/")),
       detail: cur
         ? `${cur.check_date} の点検: 答え ${cur.metrics?.answers ?? "—"}件・未記録 ${cur.metrics?.unrecorded ?? "—"}件。` +
-          (zero.length ? ` 判断ログが0件の入口: ${zero.map((z) => z.check_name.replace("owner_decisions:", "")).join("・")}` : "")
+          (zero.length ? ` 判断ログが0件の入口: ${zero.map((z) => entryLabel(z.check_name.replace("owner_decisions:", ""))).join("・")}` : "")
         : "アイテムの答えの点検結果がまだありません",
       target: "取りこぼし 0（記録率 100%）。Slack・Orca チャットの分とボット別は未接続",
       draft: true,
-      state: v == null ? "unconnected" : v >= 100 && zero.length === 0 ? "ok" : "behind",
-      issue: v != null && v >= 100 && zero.length ? `判断ログ0件の入口 ${zero.length}つ` : null,
+      state: v == null ? "unconnected" : v >= 100 ? "ok" : "behind",
+      issue: v != null && zero.length ? `判断ログが0件の入口が ${zero.length}つ（取りこぼしの疑い）` : null,
       delta: deltaText(v, rate(prev), "pt", 1),
       spark: daysAsc.map((r) => rate(r)),
       sparkLabel: "アイテムの答えの記録率（日ごと）",
@@ -336,7 +337,8 @@ export default async function KpiPage() {
       stale: !cur || Date.parse(`${cur.check_date}T00:00:00+09:00`) < now - 2 * DAY,
       source: "Supabase integrity_checks（scripts/jarvis_record_health_watch.py・毎朝）",
       definition:
-        "Orca アイテムでの松野さんの答えのうち、判断ログ（owner_decisions）に残った割合。Slack・Orca チャットでの判断は分母（下した判断の数）がまだ数えられず未接続。入口ごとに判断ログが0件の日は「取りこぼしの疑い」として横に出す。全ボット・スペシャリスト別は、答えの記録にボット名を足してから。安定したら卒業の印（lib/kpi.ts の GRADUATED）で外し、記録は続ける。",
+        `入口の内部名: ${zero.map((z) => z.check_name.replace("owner_decisions:", "")).join("・") || "—"}（integrity_checks の owner_decisions:〈入口〉）。` +
+        "Orca アイテムでの松野さんの答えのうち、判断ログ（owner_decisions）に残った割合。目標割れ／達成はこの記録率だけで決め、入口ごとの0件は「あわせて見る条件」として 🟡 注意にする。Slack・Orca チャットでの判断は分母（下した判断の数）がまだ数えられず未接続。入口ごとに判断ログが0件の日は「取りこぼしの疑い」として横に出す。全ボット・スペシャリスト別は、答えの記録にボット名を足してから。安定したら卒業の印（lib/kpi.ts の GRADUATED）で外し、記録は続ける。",
       href: "/agent-team",
     });
   }
@@ -364,7 +366,7 @@ export default async function KpiPage() {
     const pw = paceWeekly((changesData as { weeks: ChangeWeek[] }).weeks, 8);
     const last = pw[pw.length - 1];
     const prev = pw[pw.length - 2];
-    const ok = last && last.created >= 1 && last.promoted >= 1;
+    const sum = last ? last.created + last.promoted : null;
     cards.push({
       id: "agent_pace",
       name: "社員づくりのペース",
@@ -377,7 +379,8 @@ export default async function KpiPage() {
       goal: 2,
       sparkDates: pw.map((x) => `${x.week.slice(5).replace("-", "/")}〜`),
       target: "週に新規1体・運用格上げ1件",
-      state: !last ? "unconnected" : ok ? "ok" : "behind",
+      state: sum == null ? "unconnected" : sum >= 2 ? "ok" : "behind",
+      issue: last && sum != null && sum >= 2 && (last.created < 1 || last.promoted < 1) ? `${last.created < 1 ? "新規" : "運用格上げ"}が 0件（目標は両方 1件以上）` : null,
       delta: last && prev ? `新規 ${deltaText(last.created, prev.created) ?? "—"}・格上げ ${deltaText(last.promoted, prev.promoted) ?? "—"}` : null,
       detail: last && prev ? `前週比の内訳: 新規 ${deltaText(last.created, prev.created) ?? "—"}・格上げ ${deltaText(last.promoted, prev.promoted) ?? "—"}` : undefined,
       spark: pw.map((w) => w.created + w.promoted),
@@ -424,7 +427,7 @@ export default async function KpiPage() {
         better: "down",
         goal: 0,
         detail: `今の使用率: ${mains.map((r) => `${r.agent_label} ${Math.round(r.used_percent as number)}%${r.stale ? "（古い）" : ""}`).join("・")}`,
-        target: "取得失敗・古い値 0。使用率とペースは /ai-usage の判断どおり",
+        target: "取得失敗・古い値 0。使用率とペースは AI 使用量の画面の判断どおり",
         state: failed + stale === 0 ? "ok" : "behind",
         delta: null,
         // 読めない枠の数は今の値しか残らない。別の物差し（使用率）の線は混ぜない
@@ -448,7 +451,7 @@ export default async function KpiPage() {
       id: "schedule_health",
       name: "定時実行の健全さ",
       value: last ? `${last.rate ?? "—"}%` : "未接続",
-      valueLabel: last ? `予定どおり走った割合（失敗 ${last.fail}・走らず ${last.missed}体）` : undefined,
+      valueLabel: last ? "予定どおり走った割合" : undefined,
       num: last?.rate ?? null,
       prev: prev?.rate ?? null,
       unit: "%",
@@ -459,8 +462,8 @@ export default async function KpiPage() {
       detail: last ? `予定がある社員 ${last.agents}体・予定 ${last.exp}回のうち ${last.ran}回（${last.day} までの1週）` : undefined,
       target: "走った割合 95%以上・失敗 0・走らなかった社員 0",
       draft: true,
-      state: !last ? "unconnected" : ok ? "ok" : "behind",
-      issue: last && last.rate != null && last.rate >= 95 && !ok ? `失敗 ${last.fail}・走らず ${last.missed}体` : null,
+      state: !last || last.rate == null ? "unconnected" : last.rate >= 95 ? "ok" : "behind",
+      issue: last && !ok && (last.fail || last.missed) ? `失敗 ${last.fail}回・走らなかった社員 ${last.missed}体（目標は 0）` : null,
       delta: last && prev ? deltaText(last.rate, prev.rate, "pt", 1) : null,
       spark: h.map((x) => x.rate),
       sparkLabel: "走った割合（週）",
@@ -500,7 +503,7 @@ export default async function KpiPage() {
       id: "daily_log",
       name: "車で話したデイリーログ",
       value: have.length ? `${have.length - miss.length}/${have.length}日` : "未接続",
-      valueLabel: have.length ? `Mac と iPhone の両方に残った日（Mac ${macOk}日・iPhone ${driveOk}日）` : undefined,
+      valueLabel: have.length ? `直近14日でログがあった日のうち、Mac と iPhone の両方に残った日（Mac ${macOk}日・iPhone ${driveOk}日）` : undefined,
       num: have.length ? Math.round((100 * (have.length - miss.length)) / have.length) : null,
       unit: "%",
       better: "up",
@@ -546,7 +549,7 @@ export default async function KpiPage() {
       deltaLabel: "前月比",
       spark: mon.map((x) => x.sum),
       sparkLabel: "月 CF（6か月）",
-      freshness: fin?.value ? `財務の写し ${String(fin.value).slice(0, 16)}` : "写しの時刻なし",
+      freshness: fin?.value ? `財務の写し ${formatJstYmdHm(String(fin.value))}` : "写しの時刻なし",
       source: "metrics cashflow（Zaim CSV から法人・個人別。/metrics と同じ）",
       definition: "法人と個人の手残り（cashflow）の合計。今月は途中なので外し、済んだ月の最新で見る。",
       href: "/metrics",
@@ -577,7 +580,7 @@ export default async function KpiPage() {
       goal: 100,
       sparkDates: weeks9.map((x) => `${x.slice(5).replace("-", "/")}の週`),
       needsOwner: k && ((k.needs_decision ?? 0) > 0 || (k.owner_actions ?? 0) > 0)
-        ? `松野さんの判断・操作待ち: 要判断 ${k.needs_decision ?? 0}件・操作 ${k.owner_actions ?? 0}件（下の「Zaim 連携の詳細」）`
+        ? `松野さんの判断・操作待ち: 要判断 ${k.needs_decision ?? 0}件・操作 ${k.owner_actions ?? 0}件・口座ごとの直し方を開く`
         : null,
       detail: k
         ? `正常 ${k.ok}・止まり ${k.stopped}・手動のみ ${k.manual_only ?? "—"}・長期停止 ${k.long_dead ?? "—"}・要判断 ${k.needs_decision ?? "—"}` +
@@ -586,7 +589,7 @@ export default async function KpiPage() {
           (k.hidden_status !== "ok" ? "・非表示は読めない（分母に入ったまま）" : "") +
           (top.length ? `。止まりの長い順: ${top.map((t) => `${t.name}（${t.days != null ? Math.round(t.days) : "—"}日）`).join("・")}` : "") +
           (zaim?.decisions_error ? `。決めた区分を読めませんでした（${zaim.decisions_error}）` : "")
-        : "Mac の scripts/jarvis_zaim_link_kpi.py --push がまだ写していません",
+        : "Mac からの写しがまだ届いていません（送り方は定義の中）",
       target: "全口座 100% 正常・止まり 0・要判断 0",
       state: zaimState(k),
       delta: k?.ok_ratio != null ? deltaText(k.ok_ratio, valueDaysAgo(pts, now, 7), "pt", 1) : null,
@@ -596,8 +599,8 @@ export default async function KpiPage() {
       stale: !zaim || (ageLabel(zaim.generated_at, now).hours ?? 99) > 36,
       source: "sync_meta.kpi_zaim_link と metrics kpi_zaim_link_ok_ratio（scripts/jarvis_zaim_link_kpi.py・毎日 12:00 の CSV 取込みの後）",
       definition:
-        "分母＝Zaim の連携設定ページの全口座（＋名簿にあるが画面で個別に見えない口座）−既知の連携不可−Zaim で非表示の口座−松野さんが「解除」と決めた口座。正常＝更新が閾値内の口座と「手動で続ける」と決めた口座。手動のみ・長期停止は松野さんが決めるまで分母に入れたまま「要判断」。名簿（監視の対象）に無い口座は自動で「名簿外」と数える。決めた区分は Mac の非公開ファイル .jarvis_state/zaim_link_decisions.private.json。",
-      href: "#zaim-detail",
+        "分母＝Zaim の連携設定ページの全口座（＋名簿にあるが画面で個別に見えない口座）−既知の連携不可−Zaim で非表示の口座−松野さんが「解除」と決めた口座。正常＝更新が閾値内の口座と「手動で続ける」と決めた口座。手動のみ・長期停止は松野さんが決めるまで分母に入れたまま「要判断」。名簿（監視の対象）に無い口座は自動で「名簿外」と数える。決めた区分は Mac の非公開ファイル .jarvis_state/zaim_link_decisions.private.json。送り方: Mac の scripts/jarvis_zaim_link_kpi.py --push。",
+      href: "/kpi?zaim=open#zaim-detail",
     });
   }
 
@@ -629,7 +632,7 @@ export default async function KpiPage() {
       id: "project_progress",
       name: "大きなプロジェクトの進捗",
       value: "未接続",
-      detail: mac?.projects_error ? `Orca のアイテムを読めませんでした（${mac.projects_error.slice(0, 60)}）` : "Mac の scripts/jarvis_kpi_mac_push.py --push がまだ写していません",
+      detail: mac?.projects_error ? `Orca のアイテムを読めませんでした（${mac.projects_error.slice(0, 60)}）` : "Mac からの写しがまだ届いていません（送り方は定義の中）",
       target: "完了の見込みが出ていて、遅れていない",
       draft: true,
       state: "unconnected",
@@ -637,7 +640,7 @@ export default async function KpiPage() {
       spark: [],
       freshness: mac ? `写し ${formatJstYmdHm(mac.generated_at)}` : "—",
       source: "Orca のアイテム（config/kpi_projects.json の入口）",
-      definition: "入口のアイテムと、その番号・名前に触れているアイテムを数える。",
+      definition: "入口のアイテムと、その番号・名前に触れているアイテムを数える。送り方: Mac の scripts/jarvis_kpi_mac_push.py --push。",
     });
   }
   for (const p of projects) {
@@ -684,7 +687,7 @@ export default async function KpiPage() {
       sparkDates: weeks9.map((x) => `${x.slice(5).replace("-", "/")}の週`),
       detail:
         rate == null
-          ? String(line?.error || "Mac の scripts/jarvis_kpi_mac_push.py --push がまだ写していません")
+          ? line?.error ? "LINE の点検結果を読めませんでした（中身は定義の中）" : "Mac からの写しがまだ届いていません（送り方は定義の中）"
           : `見た ${line?.decode_seen ?? "—"}件のうち本文が取れた ${line?.decode_textual ?? "—"}件`,
       target: "上げる（数の目標は未定）",
       draft: true,
@@ -694,7 +697,7 @@ export default async function KpiPage() {
       sparkLabel: "本文取得率（週の最後の値）",
       freshness: line?.generated_at ? `点検 ${String(line.generated_at).slice(0, 16).replace("T", " ")}` : "—",
       source: "CHRLINE 点検（line_unofficial_poc/.line_auth/.chrline_line_health_last.json の textual_rate_pct）",
-      definition: "CHRLINE で解読を試みたメッセージのうち、本文（文字）が取れた割合。",
+      definition: `CHRLINE で解読を試みたメッセージのうち、本文（文字）が取れた割合。送り方: Mac の scripts/jarvis_kpi_mac_push.py --push。${line?.error ? ` 読めなかった理由: ${String(line.error).slice(0, 120)}` : ""}`,
     });
   }
 
@@ -710,7 +713,7 @@ export default async function KpiPage() {
       unit: "件",
       better: "down",
       goal: 0,
-      detail: n == null ? `voice_corrections を読めませんでした（確認待ちが無いとは限りません）` : "ホームの確認カードで そう／違う／あとで を押すと減る",
+      detail: n == null ? "読み替え辞書を読めませんでした（確認待ちが無いとは限りません）" : "ホームの確認カードで そう／違う／あとで を押すと減る",
       target: "0件（溜めない）",
       draft: true,
       state: n == null ? "unconnected" : n === 0 ? "ok" : "behind",
@@ -785,7 +788,7 @@ export default async function KpiPage() {
   const shown = sortBySignal(active);
   const counts: Record<KpiSignal, number> = { red: 0, yellow: 0, green: 0, none: 0 };
   for (const c of shown) counts[c.signal] += 1;
-  const firstOf = (sig: KpiSignal) => shown.find((c) => c.signal === sig)?.id;
+  const visible = filter ? shown.filter((c) => c.signal === filter) : shown;
   const drafts = active.filter((c) => c.draft || c.state === "unconnected" || c.state === "preparing");
 
   return (
@@ -794,10 +797,11 @@ export default async function KpiPage() {
       <h1>KPI</h1>
       <p className="sub">
         仕組みが回っているかを数字で見る入口。🔴→🟡→🟢 の順。括弧は前回比で、緑＝良くなった・赤＝悪くなった。取れない数字は 0 と出さず「未接続」。
+        下の件数を押すと、その印のカードだけに絞れます。
       </p>
-      <nav className="kpi-band" aria-label="KPI の状態のまとめ">
-        {(["red", "yellow", "green", "none"] as KpiSignal[]).map((sig) => {
-          const id = firstOf(sig);
+      <nav className="kpi-band" aria-label="印で絞り込む">
+        {SIGNALS.map((sig) => {
+          const on = filter === sig;
           const inner = (
             <>
               <span className="kpi-band-mark">{SIGNAL_LABEL[sig].mark}</span>
@@ -805,8 +809,14 @@ export default async function KpiPage() {
               <strong>{counts[sig]}</strong>
             </>
           );
-          return id ? (
-            <a key={sig} className={`kpi-band-item sig-${sig}`} href={`#kpi-${id}`}>
+          return counts[sig] ? (
+            <a
+              key={sig}
+              className={`kpi-band-item sig-${sig}${on ? " is-on" : ""}${filter && !on ? " is-off" : ""}`}
+              href={on ? "/kpi" : `/kpi?sig=${sig}`}
+              aria-current={on ? "true" : undefined}
+              title={on ? "もう一度押すと全部に戻る" : `${SIGNAL_LABEL[sig].text}だけを見る`}
+            >
               {inner}
             </a>
           ) : (
@@ -816,14 +826,25 @@ export default async function KpiPage() {
           );
         })}
       </nav>
+      {filter ? (
+        <p className="kpi-filter-note">
+          {SIGNAL_LABEL[filter].mark} {SIGNAL_LABEL[filter].text}の {visible.length}件だけを表示中。<a href="/kpi">全部を見る（{shown.length}件）</a>
+        </p>
+      ) : null}
 
       <div className="kpi-grid">
-        {shown.map((c) => (
+        {visible.map((c) => (
           <Card key={c.id} c={c} />
         ))}
       </div>
 
-      <h2 id="zaim-detail">Zaim 連携の詳細</h2>
+      <details className="kpi-fold" id="zaim-detail" open={zaimOpen}>
+        <summary>
+          <span>Zaim 連携の詳細</span>
+          <span className="meta">
+            {zaim ? `操作・判断が要る物 ${zaim.owner_actions.length}件・全口座 ${zaim.accounts.length}件` : "値なし"}
+          </span>
+        </summary>
       {!zaim ? (
         <p className="meta">まだ値がありません。Mac で scripts/jarvis_zaim_link_kpi.py --push を実行すると出ます。</p>
       ) : (
@@ -890,16 +911,22 @@ export default async function KpiPage() {
           </section>
         </>
       )}
+      </details>
 
-      <h2>決めてほしいこと（定義案・未接続）</h2>
-      <p className="meta">目標や定義はまだ案です。決めるのは松野さん。決まったら目標と線をこの画面に入れます。</p>
-      <ul className="kpi-decide">
-        {drafts.map((c) => (
-          <li key={c.id}>
-            <a href={`#kpi-${c.id}`}>{c.name}</a>：{STATE_LABEL[c.state].text}。目標「{c.target}」
-          </li>
-        ))}
-      </ul>
+      <details className="kpi-fold">
+        <summary>
+          <span>決めてほしいこと（定義案・未接続）</span>
+          <span className="meta">{drafts.length}件</span>
+        </summary>
+        <p className="meta">目標や定義はまだ案です。決めるのは松野さん。決まったら目標と線をこの画面に入れます。</p>
+        <ul className="kpi-decide">
+          {drafts.map((c) => (
+            <li key={c.id}>
+              <a href={`/kpi#kpi-${c.id}`}>{c.name}</a>：{STATE_LABEL[c.state].text}。目標「{c.target}」
+            </li>
+          ))}
+        </ul>
+      </details>
 
       {graduated.length ? (
         <>
