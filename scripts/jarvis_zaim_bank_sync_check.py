@@ -430,7 +430,7 @@ def attach_off_list(result: dict[str, Any], cfg: dict[str, Any]) -> dict[str, An
     try:
         import jarvis_zaim_link_kpi as link_kpi
 
-        snap = zonline.load_snapshot()
+        snap = zonline.ensure_visibility(zonline.load_snapshot())
         if not (snap.get("accounts") or []):
             return result
         decisions, derr = link_kpi.load_decisions()

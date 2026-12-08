@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -63,6 +64,26 @@ class VisibilityTest(unittest.TestCase):
         self.assertEqual(check["hidden_accounts"], 1)
         self.assertEqual([r["hidden"] for r in rows], [False, True, False, False, False])
         self.assertEqual([r["hidden_partial"] for r in rows], [False, False, True, False, False])
+
+
+class EnsureVisibilityTest(unittest.TestCase):
+    def test_fills_from_saved_page(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "accounts_latest.html"
+            p.write_text(HTML, encoding="utf-8")
+            snap = {"status": "ok", "accounts": [acc("架空銀行E", "架空銀行E(廃止)"), acc("架空銀行A", "★架空銀行A 本店")]}
+            out = zo.ensure_visibility(snap, p)
+            self.assertEqual(out["hidden_check"]["status"], "ok")
+            self.assertEqual(out["hidden_check"]["source"], "saved_accounts_page")
+            self.assertEqual([a["hidden"] for a in out["accounts"]], [True, False])
+
+    def test_keeps_existing_check_and_missing_file(self):
+        snap = {"status": "ok", "accounts": [acc("x", "x")], "hidden_check": {"status": "ok"}}
+        self.assertIs(zo.ensure_visibility(snap, Path("/nonexistent")), snap)
+        snap2 = {"status": "ok", "accounts": [acc("x", "x")]}
+        out = zo.ensure_visibility(snap2, Path("/nonexistent/a.html"))
+        self.assertNotIn("hidden_check", out)
+        self.assertNotIn("hidden", out["accounts"][0])
 
 
 if __name__ == "__main__":
