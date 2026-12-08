@@ -11,10 +11,13 @@
   - .jarvis_state/zaim_online_accounts.json … 連携設定ページのスナップショット（週2回）
   - config/zaim_bank_sync_watch.yaml ＋ 非公開の online_match … 名簿と画面の口座の結び付け
 
-KPI:
-  正常口座の割合 = 名簿の正常 ÷ 名簿の連携すべき口座（既知の連携不可は分母から外す）
-  止まり件数・止まってからの日数（名簿の分）
-  名簿の外にある口座（画面にあるが監視していない）を、止まり・手動のみ・長期停止・動いている に分ける。
+KPI（2026-12-08 改め。松野さんの感覚「止まっている物がある」に合わせ、画面の全口座で見る）:
+  分母 = 連携設定ページの全口座（＋名簿にあるが画面で個別に見えない口座）
+         − 既知の連携不可 − 松野さんが「解除」と決めた口座
+  正常 = 動いている口座 ＋ 松野さんが「手動で続ける」と決めた口座
+  止まり・止まってからの日数、手動のみ・長期停止は松野さんが決めるまで分母に入れたまま「要判断」
+  名簿（config/zaim_bank_sync_watch.yaml）に無い口座は自動で「名簿外」と数える
+  松野さんの決めた区分は .jarvis_state/zaim_link_decisions.private.json（見本は同じ場所の *.example.json）
 
 写す先:
   - sync_meta `kpi_zaim_link` … 口座ごとの詳細（ログイン後の画面だけで見る）
@@ -142,7 +145,6 @@ def watch_needles(acc: dict[str, Any]) -> list[str]:
     n = acc.get("online_match") or acc.get("match") or []
     return [n] if isinstance(n, str) else [x for x in n if x]
 
-
 def covered_by(row: dict[str, Any], watch: list[dict[str, Any]]) -> str | None:
     """名簿のどの口座がこの画面の口座を覆っているか（id）。無ければ None。"""
     for acc in watch:
@@ -151,136 +153,196 @@ def covered_by(row: dict[str, Any], watch: list[dict[str, Any]]) -> str | None:
     return None
 
 
-def build(bank: dict[str, Any], snap: dict[str, Any], cfg: dict[str, Any], now: datetime) -> dict[str, Any]:
-    stale = list(bank.get("stale") or [])
-    missing = list(bank.get("missing") or [])
-    ok = list(bank.get("ok") or [])
-    unlinkable = list(bank.get("unlinkable") or [])
-    linkable = len(ok) + len(stale) + len(missing)
+# ---------- 松野さんの決めた区分（非公開） ----------
+# {"decisions": {"画面上の口座名の一部": "unlink" | "manual" | "watch"}}
+#   unlink … Zaim から解除する／した → 分母から外す
+#   manual … 手動で続ける → 要判断から外し、正常に数える
+#   watch  … 名簿に入れる（監視を続ける）→ 状態は画面どおり。名簿外の印だけ消す
+DECISIONS_PATH = STATE_DIR / "zaim_link_decisions.private.json"
+DECISION_KINDS = ("unlink", "manual", "watch")
 
-    def stopped_row(r: dict[str, Any], kind: str) -> dict[str, Any]:
-        age = r.get("zaim_update_age_days")
-        if age is None:
-            age = r.get("lag_days")
-        fake = {"notice": r.get("zaim_notice"), "group": r.get("zaim_group")}
-        cause = cause_of(fake, age) if kind == "stale" else "不明"
-        if kind == "missing":
-            fix = "CSV にも Zaim 画面にも見当たらない。名簿の名前（match）が変わったか、連携が外れている"
-        else:
-            fix = CAUSES[cause]["fix"]
-        return {
-            "id": r.get("id"),
-            "label": r.get("label"),
-            "kind": kind,
-            "days": age,
-            "cause": cause,
-            "fix": fix,
-            "owner": bool(CAUSES[cause]["owner"]) if kind == "stale" else True,
-            "owner_note": CAUSES[cause]["owner_note"] if kind == "stale" else "名簿を直すか再連携するかは松野さんの判断",
-            "zaim_notice": r.get("zaim_notice"),
-        }
 
-    stopped = [stopped_row(r, "stale") for r in stale] + [stopped_row(r, "missing") for r in missing]
+def load_decisions(path: Path = DECISIONS_PATH) -> tuple[dict[str, str], str | None]:
+    """読めない時は ({}, 理由)。理由があれば画面に「決めた区分を読めなかった」と出す（基準なしと扱わない）。"""
+    if not path.is_file():
+        return {}, None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8")).get("decisions") or {}
+        return {str(k): str(v) for k, v in dict(raw).items() if str(v) in DECISION_KINDS and str(k).strip()}, None
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        return {}, f"{path.name} を読めない: {type(e).__name__}"
 
-    # 名簿と画面の突き合わせ
+
+def decision_for(row: dict[str, Any], decisions: dict[str, str]) -> str | None:
+    for key, kind in decisions.items():
+        if zonline.match_online_account([key], [row]) is not None:
+            return kind
+    return None
+
+
+def stale_days_of(row: dict[str, Any], cfg: dict[str, Any]) -> int:
+    base = int(cfg.get("default_stale_days") or 12)
+    return max(base, 35) if row.get("periodic_only") or row.get("group") == "30日以上" else base
+
+
+def classify_screen(row: dict[str, Any], age: float | None, cfg: dict[str, Any]) -> str:
+    """名簿外の画面の口座の状態: ok / stopped / manual_only / long_dead。"""
+    if age is not None and age >= LONG_DEAD_DAYS:
+        return "long_dead"
+    if zonline.has_zaim_error(row) and not row.get("auto_unsupported"):
+        return "stopped"
+    if row.get("auto_unsupported"):
+        return "manual_only"
+    if age is None or age >= stale_days_of(row, cfg):
+        return "stopped"
+    return "ok"
+
+
+STATUS_LABEL = {
+    "ok": "正常",
+    "manual_kept": "手動で続ける",
+    "stopped": "止まり",
+    "manual_only": "手動のみ（要判断）",
+    "long_dead": "長期停止（要判断）",
+    "excluded": "分母外",
+}
+_RANK = {"stopped": 0, "long_dead": 1, "manual_only": 2, "ok": 3, "manual_kept": 3, "excluded": 9}
+
+
+def build(bank: dict[str, Any], snap: dict[str, Any], cfg: dict[str, Any], now: datetime,
+          decisions: dict[str, str] | None = None, decisions_error: str | None = None) -> dict[str, Any]:
+    """分母＝画面の全口座（＋名簿にあるが画面で個別に見えない口座）−既知の連携不可−松野さんが解除と決めた口座。"""
+    decisions = decisions or {}
+    status_of: dict[str, dict[str, Any]] = {}
+    for key, st in (("ok", "ok"), ("stale", "stopped"), ("missing", "stopped")):
+        for r in bank.get(key) or []:
+            status_of[str(r.get("id") or "")] = {**r, "_status": st}
+    all_cfg = list(cfg.get("accounts") or [])
+    unlinkable_ids = {str(a.get("id") or "") for a in all_cfg if a.get("unlinkable")}
+    watch = [a for a in all_cfg if not a.get("unlinkable")]
+    unlink_watch = [a for a in all_cfg if a.get("unlinkable")]
+
     snap_accounts = list(snap.get("accounts") or [])
-    fetched = parse_iso(snap.get("fetched_at"))
-    watch = [a for a in (cfg.get("accounts") or []) if not a.get("unlinkable")]
-    covered_ids: set[str] = set()
-    off_list: list[dict[str, Any]] = []
-    for row in snap_accounts:
-        updated = parse_iso(row.get("last_updated"))
-        base = fetched or now
-        age = round((base - updated).total_seconds() / 86400, 1) if updated else None
-        cid = covered_by(row, watch)
-        if cid:
-            covered_ids.add(cid)
-            continue
-        err = zonline.has_zaim_error(row)
-        cause = cause_of(row, age)
-        if age is not None and age >= LONG_DEAD_DAYS:
-            klass = "long_dead"
-        elif err:
-            klass = "error"
-        elif row.get("auto_unsupported"):
-            klass = "manual_only"
+    fetched = parse_iso(snap.get("fetched_at")) or now
+    rows: list[dict[str, Any]] = []
+    matched_ids: set[str] = set()
+
+    for srow in snap_accounts:
+        updated = parse_iso(srow.get("last_updated"))
+        age = round((fetched - updated).total_seconds() / 86400, 1) if updated else None
+        wid = covered_by(srow, watch)
+        uid = None if wid else covered_by(srow, unlink_watch)
+        decision = decision_for(srow, decisions)
+        item: dict[str, Any] = {"name": online_name(srow), "group": srow.get("group"), "last_updated": srow.get("last_updated"),
+                                "age_days": age, "notice": srow.get("notice"), "on_list": bool(wid), "decision": decision}
+        if uid or decision == "unlink":
+            item["status"] = "excluded"
+            item["excluded_why"] = "既知の連携不可" if uid else "解除と決めた"
+        elif wid:
+            matched_ids.add(wid)
+            b = status_of.get(wid) or {}
+            item["status"] = b.get("_status") or classify_screen(srow, age, cfg)
+            if item["status"] == "stopped" and b.get("zaim_update_age_days") is not None:
+                item["age_days"] = b.get("zaim_update_age_days")
         else:
-            klass = "alive"
-        item = {
-            "name": online_name(row),
-            "group": row.get("group"),
-            "last_updated": row.get("last_updated"),
-            "age_days": age,
-            "class": klass,
-            "notice": row.get("notice"),
-        }
-        if klass == "long_dead":
-            cause = "長期停止"  # 何年も前の注意文より「解除するか残すか」が先
-        if klass != "alive":
+            item["status"] = classify_screen(srow, age, cfg)
+            if decision == "manual" and item["status"] in ("manual_only", "long_dead"):
+                item["status"] = "manual_kept"
+            if decision == "watch":
+                item["on_list"] = True
+        if item["status"] in ("stopped", "manual_only", "long_dead"):
+            cause = "長期停止" if item["status"] == "long_dead" else cause_of(srow, age)
             item.update({"cause": cause, "fix": CAUSES[cause]["fix"], "owner": bool(CAUSES[cause]["owner"]),
                          "owner_note": CAUSES[cause]["owner_note"]})
-        off_list.append(item)
-    order = {"error": 0, "manual_only": 1, "alive": 2, "long_dead": 3}
-    off_list.sort(key=lambda x: (order.get(x["class"], 9), -(x["age_days"] or 0)))
-    not_on_screen = [
-        {"id": a.get("id"), "label": a.get("label")}
-        for a in watch
-        if str(a.get("id") or "") not in covered_ids
-    ] if snap_accounts else []
+        rows.append(item)
 
-    counts = {k: sum(1 for x in off_list if x["class"] == k) for k in order}
-    ratio = round(100.0 * len(ok) / linkable, 1) if linkable else None
-    max_days = max((s["days"] for s in stopped if isinstance(s.get("days"), (int, float))), default=None)
+    # 名簿にあるが画面で個別に見えない口座（束ね表示の中など）も分母に入れる
+    for acc in watch:
+        aid = str(acc.get("id") or "")
+        if aid in matched_ids or aid in unlinkable_ids:
+            continue
+        b = status_of.get(aid)
+        if not b:
+            continue
+        st = b["_status"]
+        days = b.get("zaim_update_age_days") if b.get("zaim_update_age_days") is not None else b.get("lag_days")
+        item = {"name": str(acc.get("label") or aid), "group": None, "last_updated": None, "age_days": days,
+                "notice": b.get("zaim_notice"), "on_list": True, "decision": None, "status": st,
+                "not_on_screen": True}
+        if st == "stopped":
+            cause = cause_of({"notice": b.get("zaim_notice"), "group": b.get("zaim_group")}, days)
+            item.update({"cause": cause, "fix": CAUSES[cause]["fix"], "owner": bool(CAUSES[cause]["owner"]),
+                         "owner_note": CAUSES[cause]["owner_note"]})
+        rows.append(item)
+
+    rows.sort(key=lambda x: (_RANK.get(x["status"], 9), -(x.get("age_days") or 0)))
+    c = {k: sum(1 for r in rows if r["status"] == k) for k in STATUS_LABEL}
+    denom = len(rows) - c["excluded"]
+    healthy = c["ok"] + c["manual_kept"]
+    stopped = [r for r in rows if r["status"] == "stopped"]
+    max_days = max((r["age_days"] for r in stopped if isinstance(r.get("age_days"), (int, float))), default=None)
+    off_list = [r for r in rows if not r["on_list"] and r["status"] != "excluded"]
     owner_actions = [
-        {"name": s["label"], "cause": s["cause"], "fix": s["fix"], "note": s["owner_note"], "where": "名簿"}
-        for s in stopped if s["owner"]
-    ] + [
-        {"name": x["name"], "cause": x["cause"], "fix": x["fix"], "note": x["owner_note"], "where": "名簿外"}
-        for x in off_list if x["class"] in ("error", "manual_only", "long_dead") and x.get("owner")
+        {"name": r["name"], "cause": r["cause"], "fix": r["fix"], "note": r.get("owner_note") or "",
+         "where": "名簿" if r["on_list"] else "名簿外"}
+        for r in rows if r.get("owner") and r["status"] in ("stopped", "manual_only", "long_dead")
     ]
     return {
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "bank_sync_at": bank.get("updated_at"),
         "snapshot_at": snap.get("fetched_at"),
         "snapshot_status": snap.get("status") or ("ok" if snap_accounts else "none"),
-        "online_check": (bank.get("online_check") or {}).get("status"),
+        "decisions_n": len(decisions),
+        "decisions_error": decisions_error,
         "kpi": {
-            "ok_ratio": ratio,
-            "ok": len(ok),
-            "linkable": linkable,
-            "stopped": len(stopped),
+            "ok_ratio": round(100.0 * healthy / denom, 1) if denom else None,
+            "ok": healthy,
+            "linkable": denom,
+            "stopped": c["stopped"],
+            "manual_only": c["manual_only"],
+            "long_dead": c["long_dead"],
+            "needs_decision": c["manual_only"] + c["long_dead"],
+            "manual_kept": c["manual_kept"],
+            "excluded": c["excluded"],
             "max_stopped_days": max_days,
-            "unlinkable": len(unlinkable),
-            "watch_total": linkable + len(unlinkable),
             "screen_total": len(snap_accounts),
+            "watch_total": len(watch),
             "off_list": len(off_list),
-            "off_list_error": counts["error"],
-            "off_list_manual_only": counts["manual_only"],
-            "off_list_long_dead": counts["long_dead"],
-            "off_list_alive": counts["alive"],
-            "not_on_screen": len(not_on_screen),
+            "off_list_stopped": sum(1 for r in off_list if r["status"] == "stopped"),
             "owner_actions": len(owner_actions),
+            # 名簿の口座だけで見た従来の割合（参考）
+            "watch_ok": sum(1 for r in rows if r["on_list"] and r["status"] == "ok"),
+            "watch_linkable": sum(1 for r in rows if r["on_list"] and r["status"] != "excluded"),
         },
-        "stopped": stopped,
-        "unlinkable": [{"label": u.get("label") or u.get("note")} for u in unlinkable],
-        "off_list": off_list,
-        "not_on_screen": not_on_screen,
+        "top_stopped": [{"name": r["name"], "days": r.get("age_days"), "cause": r.get("cause"), "on_list": r["on_list"]}
+                        for r in stopped[:5]],
+        "accounts": rows,
         "owner_actions": owner_actions,
-        "causes": {k: {"fix": v["fix"], "owner": v["owner"]} for k, v in CAUSES.items()},
+        "unlinkable": [{"label": u.get("label") or u.get("note")} for u in bank.get("unlinkable") or []],
+        "status_label": STATUS_LABEL,
     }
+
+
+def off_list_summary(rep: dict[str, Any]) -> dict[str, int]:
+    """jarvis_zaim_bank_sync_check が判定に添える「名簿外」の件数（口座名は入れない）。"""
+    k = rep["kpi"]
+    return {"off_list": k["off_list"], "off_list_stopped": k["off_list_stopped"],
+            "needs_decision": k["needs_decision"], "screen_total": k["screen_total"]}
+
+
+METRIC_KEYS = ("ok", "linkable", "stopped", "manual_only", "long_dead", "needs_decision", "manual_kept",
+               "excluded", "max_stopped_days", "off_list", "off_list_stopped", "owner_actions")
 
 
 def metric_row(rep: dict[str, Any]) -> dict[str, Any] | None:
     k = rep["kpi"]
     if k.get("ok_ratio") is None:
         return None
-    day = rep["generated_at"][:10]
-    # payload は件数だけ（口座名は sync_meta 側にだけ置く）
-    payload = {key: k[key] for key in ("ok", "linkable", "stopped", "max_stopped_days", "unlinkable",
-                                       "off_list", "off_list_error", "owner_actions")}
+    payload: dict[str, Any] = {key: k[key] for key in METRIC_KEYS}  # 件数だけ（口座名は sync_meta 側にだけ置く）
     payload["observed_at"] = rep["generated_at"]
+    payload["basis"] = "screen_all_v2"
     return {"metric": METRIC, "entity": "zaim", "value": float(k["ok_ratio"]), "unit": "pct",
-            "recorded_at": day, "payload": payload}
+            "recorded_at": rep["generated_at"][:10], "payload": payload}
 
 
 def push(rep: dict[str, Any]) -> bool:
@@ -317,15 +379,14 @@ def load_inputs() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
 
 def render(rep: dict[str, Any]) -> str:
     k = rep["kpi"]
-    lines = [
+    return "\n".join([
         f"Zaim 連携 KPI（{rep['generated_at']}）",
-        f"- 正常 {k['ok']}/{k['linkable']}（{k['ok_ratio']}%）・止まり {k['stopped']}・既知の連携不可 {k['unlinkable']}",
-        f"- 画面の口座 {k['screen_total']}・名簿外 {k['off_list']}"
-        f"（止まり {k['off_list_error']}・手動のみ {k['off_list_manual_only']}・長期停止 {k['off_list_long_dead']}"
-        f"・動いている {k['off_list_alive']}）・名簿にあるが画面に無い {k['not_on_screen']}",
-        f"- 松野さんの操作が要る物 {k['owner_actions']}件",
-    ]
-    return "\n".join(lines)
+        f"- 正常 {k['ok']}/{k['linkable']}（{k['ok_ratio']}%）・止まり {k['stopped']}・手動のみ {k['manual_only']}"
+        f"・長期停止 {k['long_dead']}（要判断 {k['needs_decision']}）・分母外 {k['excluded']}",
+        f"- 画面の口座 {k['screen_total']}・名簿外 {k['off_list']}（止まり {k['off_list_stopped']}）",
+        f"- 松野さんの操作が要る物 {k['owner_actions']}件"
+        + (f"・決めた区分を読めない: {rep['decisions_error']}" if rep.get("decisions_error") else ""),
+    ])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -337,7 +398,8 @@ def main(argv: list[str] | None = None) -> int:
     if not bank:
         print("# zaim_bank_sync.json が無い。先に jarvis_zaim_bank_sync_check.py を実行", file=sys.stderr)
         return 1
-    rep = build(bank, snap, cfg, datetime.now(JST))
+    decisions, derr = load_decisions()
+    rep = build(bank, snap, cfg, datetime.now(JST), decisions, derr)
     print(json.dumps(rep, ensure_ascii=False, indent=1) if args.json else render(rep))
     if args.push:
         ok = push(rep)

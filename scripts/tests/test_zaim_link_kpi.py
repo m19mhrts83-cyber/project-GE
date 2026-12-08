@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Zaim 連携 KPI（アイテム366）: 名簿と連携設定ページの突き合わせ。架空の値だけ。ネットワーク不要。"""
+"""Zaim 連携 KPI（アイテム366）: 画面の全口座を分母にした数え方。架空の値だけ。ネットワーク不要。"""
 from __future__ import annotations
 
+import json
 import sys
+import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -15,12 +17,14 @@ import jarvis_zaim_link_kpi as kpi  # noqa: E402
 NOW = datetime(2026, 12, 8, 12, 0, 0, tzinfo=kpi.JST)
 
 CFG = {
+    "default_stale_days": 12,
     "accounts": [
         {"id": "a", "label": "架空銀行A", "match": "★架空銀行A"},
         {"id": "b", "label": "架空カードB", "match": "CARD B", "online_match": ["架空カードB"]},
         {"id": "c", "label": "架空銀行C", "match": "★架空銀行C"},
-        {"id": "x", "label": "連携しない口座", "match": "X", "unlinkable": True},
-    ]
+        {"id": "h", "label": "架空銀行H（束の中）", "match": "★架空銀行H"},
+        {"id": "x", "label": "連携しない口座", "match": "架空連携不可", "unlinkable": True},
+    ],
 }
 
 
@@ -37,79 +41,100 @@ SNAP = {
     "accounts": [
         acc("架空銀行A", "★架空銀行A 本店"),
         acc("架空カードB", "架空カードB ほか2件"),
+        acc("架空銀行C", "★架空銀行C 支店", "2026-11-18T09:00:00+0900", group="更新再開の操作待ち",
+            notice="ログインの有効期限が切れました。"),
         acc("架空ポイントP", "", "2026-11-26T10:00:00+0900", group="更新再開の操作待ち", link_broken=True,
             notice="ログイン情報に誤りがありました。連携設定からログイン情報を修正してください。"),
-        acc("架空銀行D", "架空銀行D 普通", "2026-09-01T10:00:00+0900", group="更新再開の操作待ち",
-            notice="ログインの有効期限が切れました。連携設定よりログイン情報の修正をお願いします。"),
         acc("架空電子マネー", "架空電子マネー", "2026-09-01T10:00:00+0900", group="自分で更新", auto_unsupported=True),
         acc("架空銀行E", "架空銀行E(廃止)", "2020-01-01T10:00:00+0900", group="更新再開の操作待ち"),
         acc("架空証券", "", "2026-12-07T10:00:00+0900"),
+        acc("架空連携不可", "架空連携不可 口座", "2026-01-01T10:00:00+0900"),
+        acc("架空古い財布", "架空古い財布", "2026-11-01T10:00:00+0900"),
     ],
 }
 
 BANK = {
     "updated_at": "2026-12-08T12:00:00+0900",
-    "ok": [{"id": "a", "label": "架空銀行A"}, {"id": "b", "label": "架空カードB"}],
+    "ok": [{"id": "a", "label": "架空銀行A"}, {"id": "b", "label": "架空カードB"},
+           {"id": "h", "label": "架空銀行H（束の中）", "zaim_update_age_days": 1.0}],
     "stale": [{"id": "c", "label": "架空銀行C", "zaim_update_age_days": 20.0, "zaim_group": "更新再開の操作待ち",
                "zaim_notice": "ログインの有効期限が切れました。"}],
     "missing": [],
     "unlinkable": [{"id": "x", "label": "連携しない口座"}],
-    "online_check": {"status": "ok"},
 }
 
 
 class ZaimLinkKpiTest(unittest.TestCase):
     def setUp(self):
         self.rep = kpi.build(BANK, SNAP, CFG, NOW)
+        self.by = {r["name"]: r for r in self.rep["accounts"]}
 
-    def test_ratio_excludes_unlinkable(self):
+    def test_denominator_is_whole_screen(self):
         k = self.rep["kpi"]
-        self.assertEqual((k["ok"], k["linkable"], k["unlinkable"]), (2, 3, 1))
-        self.assertAlmostEqual(k["ok_ratio"], 66.7)
-        self.assertEqual(k["stopped"], 1)
-        self.assertEqual(k["max_stopped_days"], 20.0)
+        # 画面9＋束の中1 − 既知の連携不可1 = 9
+        self.assertEqual(k["linkable"], 9)
+        self.assertEqual(k["excluded"], 1)
+        # 正常: A・B・H・証券
+        self.assertEqual(k["ok"], 4)
+        self.assertAlmostEqual(k["ok_ratio"], 44.4)
+        # 止まり: C（名簿）・P（名簿外・エラー）・古い財布（名簿外・37日更新なし）
+        self.assertEqual(k["stopped"], 3)
+        self.assertEqual((k["manual_only"], k["long_dead"], k["needs_decision"]), (1, 1, 2))
+        self.assertEqual(k["off_list"], 5)
+        self.assertEqual(k["off_list_stopped"], 2)
 
-    def test_stopped_cause_and_fix(self):
-        s = self.rep["stopped"][0]
-        self.assertEqual(s["cause"], "再認証")
-        self.assertFalse(s["owner"])
+    def test_watch_status_comes_from_bank_sync(self):
+        c = self.by["★架空銀行C 支店"]
+        self.assertEqual((c["status"], c["on_list"], c["age_days"], c["cause"]), ("stopped", True, 20.0, "再認証"))
+        self.assertTrue(self.by["架空銀行H（束の中）"]["not_on_screen"])
 
-    def test_off_list_classes(self):
-        by = {x["name"]: x for x in self.rep["off_list"]}
-        self.assertNotIn("★架空銀行A 本店", by)  # 名簿が覆っている
-        self.assertEqual(by["架空ポイントP"]["class"], "error")
-        self.assertEqual(by["架空ポイントP"]["cause"], "パスワード変更")
-        self.assertTrue(by["架空ポイントP"]["owner"])
-        self.assertEqual(by["架空銀行D 普通"]["cause"], "再認証")
-        self.assertEqual(by["架空電子マネー"]["class"], "manual_only")
-        self.assertEqual(by["架空銀行E(廃止)"]["class"], "long_dead")
-        self.assertEqual(by["架空銀行E(廃止)"]["cause"], "長期停止")
-        self.assertEqual(by["架空証券"]["class"], "alive")
-        self.assertNotIn("cause", by["架空証券"])
-        # 止まり → 手動のみ → 動いている → 長期停止 の順
-        self.assertEqual(self.rep["off_list"][0]["class"], "error")
-        self.assertEqual(self.rep["off_list"][-1]["class"], "long_dead")
+    def test_top_stopped_longest_first(self):
+        days = [x["days"] for x in self.rep["top_stopped"]]
+        self.assertEqual(days, sorted(days, reverse=True))
+        self.assertEqual(self.rep["top_stopped"][0]["name"], "架空古い財布")
 
-    def test_watch_not_on_screen(self):
-        self.assertEqual([x["id"] for x in self.rep["not_on_screen"]], ["c"])
+    def test_decisions(self):
+        rep = kpi.build(BANK, SNAP, CFG, NOW, {"架空銀行E": "unlink", "架空電子マネー": "manual", "架空証券": "watch"})
+        k = rep["kpi"]
+        by = {r["name"]: r for r in rep["accounts"]}
+        self.assertEqual(by["架空銀行E(廃止)"]["status"], "excluded")
+        self.assertEqual(by["架空電子マネー"]["status"], "manual_kept")
+        self.assertTrue(by["架空証券"]["on_list"])
+        self.assertEqual((k["linkable"], k["ok"], k["needs_decision"], k["excluded"]), (8, 5, 0, 2))
 
-    def test_owner_actions_only_needing_owner(self):
+    def test_owner_actions(self):
         names = {x["name"] for x in self.rep["owner_actions"]}
         self.assertIn("架空ポイントP", names)
         self.assertIn("架空電子マネー", names)
-        self.assertNotIn("架空銀行D 普通", names)  # 再認証はボットで試せる
+        self.assertIn("架空銀行E(廃止)", names)
+        self.assertNotIn("★架空銀行C 支店", names)  # 再認証はボットで試せる
 
     def test_metric_row_has_counts_only(self):
         row = kpi.metric_row(self.rep)
         self.assertEqual(row["metric"], "kpi_zaim_link_ok_ratio")
         self.assertEqual(row["recorded_at"], "2026-12-08")
-        self.assertNotIn("架空", str(row["payload"]))
+        self.assertNotIn("架空", json.dumps(row, ensure_ascii=False))
 
-    def test_no_snapshot(self):
+    def test_off_list_summary_has_no_names(self):
+        s = kpi.off_list_summary(self.rep)
+        self.assertEqual(s["off_list"], 5)
+        self.assertNotIn("架空", json.dumps(s, ensure_ascii=False))
+
+    def test_no_snapshot_falls_back_to_watch(self):
         rep = kpi.build(BANK, {}, CFG, NOW)
         self.assertEqual(rep["kpi"]["screen_total"], 0)
-        self.assertEqual(rep["off_list"], [])
-        self.assertEqual(rep["not_on_screen"], [])
+        self.assertEqual(rep["kpi"]["linkable"], 4)  # 名簿の A・B・C・H
+
+    def test_load_decisions(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "x.json"
+            self.assertEqual(kpi.load_decisions(p), ({}, None))
+            p.write_text('{"decisions": {"架空": "unlink", "変": "bad"}}', encoding="utf-8")
+            self.assertEqual(kpi.load_decisions(p), ({"架空": "unlink"}, None))
+            p.write_text("{", encoding="utf-8")
+            got, err = kpi.load_decisions(p)
+            self.assertEqual(got, {})
+            self.assertIn("読めない", err)
 
 
 if __name__ == "__main__":
