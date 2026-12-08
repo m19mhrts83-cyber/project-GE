@@ -74,7 +74,10 @@ export default function KpiSpark({
         viewBox={`0 0 ${W} ${H}`}
         role="img"
         aria-label={`${caption || "推移"}: ${pts.map((p) => `${labels[p.i] || ""} ${texts[p.i]}`).join("、")}`}
-        onPointerLeave={() => setSel(lastIdx)}
+        // タッチは指を離すと pointerleave が来るので、マウスの時だけ最新へ戻す（タップした点の値を残す）
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") setSel(lastIdx);
+        }}
       >
         {goal != null ? (
           <>
@@ -98,7 +101,9 @@ export default function KpiSpark({
             y={0}
             width={Math.max(step, 20)}
             height={H}
-            onPointerEnter={() => setSel(p.i)}
+            onPointerEnter={(e) => {
+              if (e.pointerType === "mouse") setSel(p.i);
+            }}
             onClick={() => setSel(p.i)}
           />
         ))}
