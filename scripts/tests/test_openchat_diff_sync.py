@@ -55,6 +55,20 @@ class DiffSyncTests(unittest.TestCase):
         self.assertEqual(len(upsert), 0)
         self.assertEqual(unchanged, 1)
 
+    def test_same_instant_different_offset_is_unchanged(self):
+        # DB（timestamptz）は UTC で返る。md 由来の +09:00 と同じ瞬間なら変更なし（2026-12-08 の毎回1300件超の書き直し）
+        existing = {"oc_1": _row(id="oc_1", posted_at="2026-10-01T03:00:00+00:00", ingest_status="ready")}
+        parsed = [_row(id="oc_1", posted_at="2026-10-01T12:00:00+09:00")]
+        upsert, _, unchanged = partition_diff_rows(parsed, existing)
+        self.assertEqual(upsert, [])
+        self.assertEqual(unchanged, 1)
+
+    def test_different_instant_is_changed(self):
+        existing = {"oc_1": _row(id="oc_1", posted_at="2026-10-01T12:00:00+00:00")}
+        parsed = [_row(id="oc_1", posted_at="2026-10-01T12:00:00+09:00")]
+        upsert, _, _ = partition_diff_rows(parsed, existing)
+        self.assertEqual(len(upsert), 1)
+
     def test_content_change(self):
         existing = {"oc_1": _row(id="oc_1", content="旧本文")}
         parsed = [_row(id="oc_1", content="新本文")]

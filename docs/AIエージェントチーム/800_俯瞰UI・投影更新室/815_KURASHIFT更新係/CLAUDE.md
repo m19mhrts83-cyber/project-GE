@@ -73,6 +73,9 @@
 ### LINEオプチャの正本と監視
 
 - 正本MDはOneDrive `P815_神大家オプチャ/*/5.やり取り.md`。ここからSupabase `line_openchat_logs`へ差分取込する
+- **AI ナビまでの経路（2026-12-08 確認）**: md →（毎日の回 `jarvis_kurashift_openchat_sync.py --apply`、新規・変更だけ staging）→ kamiooya-qa（東京・接続先は `scripts/kamiooya_target.py`）`line_openchat_logs` →（`jarvis_openchat_publish.py --apply`）ready / excluded →（GHA `westudy-raimo-weekly.yml` の `embed_to_supabase.py`、毎日 8:00 JST 目安・ready だけ）embedding。AI ナビ（Edge Function `semantic-search`）はキーワード検索・一覧・スレッド表示が `ingest_status='ready'`、意味検索（`match_openchat_semantic`）が ready かつ embedding ありを読む。添付は `source_system='line_openchat_attachment'` で md には無い
+- **突き合わせ（2026-12-08）**: 毎日の回の publish の後に `scripts/jarvis_openchat_reconcile.py --write-health` が md の全 id → DB → 公開状態 → 埋め込みを読むだけで突き合わせ、件数だけを `~/.local/share/jarvis/openchat-ops/openchat_reconcile_health.json` に残す。同じ id になる重複ブロックは抜けと分けて数える。夜の点検 N9 が「DB に無い」「staging のまま」「公開後48時間埋め込みなし」「36時間未実行」で赤。閾値は同スクリプトの【差し替え】
+- 取込の照合は投稿時刻を「同じ瞬間か」で比べる（DB は UTC で返るため、2026-12-08 まで直近14日の約1,300行を毎回「変更あり」で staging に戻して書き直していた）
 - Google Drive `【with Grok bot】` は任意の二次出力。日次本線からは外し、必要時だけ `--export-grok` で明示実行する
 - スレッドは30日経過でアクセス不能になるため、削除済み404は想定内。stateでdeleted化し日常取得をスキップする
 - 健全性attentionは、返信または新着スレッド通知など「スレッド活動の証拠」があるのに取得できない場合に限る。メイン投稿だけでは取りこぼし扱いにしない
@@ -111,3 +114,4 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-10-30 | 30日失効404を想定内化。Grok二次出力を日次本線から分離し、スレッド活動証拠ベースの監視へ修正 |
 | 2026-11-10 | 使い勝手への声（app_feedback）を拾って直す手順を追加。お金の判断ログ（判断メモ・答え合わせ）導入 |
 | 2026-12-08 | LINEオプチャの登録済みスレッドの週1巡回（通知に出ない返信の取りこぼし対策）を追加。有効化は松野さんの確認後。夜の点検に N8 |
+| 2026-12-08 | オプチャの md → DB → 公開 → 埋め込みの突き合わせを毎日の回の後に追加（読むだけ・件数だけ）。夜の点検に N9。取込の時刻比較の誤り（毎回約1,300行の書き直し）を修正 |
