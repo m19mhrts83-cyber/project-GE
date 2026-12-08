@@ -25,6 +25,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 import jarvis_meeting_todo as mt
+import voice_fix
 
 REPO = Path(__file__).resolve().parents[1]
 PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
@@ -387,6 +388,36 @@ def cmd_recover(args: argparse.Namespace) -> int:
     return 0
 
 
+def _voice_fix(body: str, title: str, *, count: bool, enabled: bool) -> tuple[str, str, dict[str, Any]]:
+    """confirmed だけ置き換え、proposed は印を付けずに数える（Notion に〔→?〕を出さない）。
+
+    辞書が読めない時は本文をそのまま使い、status=unavailable と理由を残す（「辞書なし」と扱わない）。
+    """
+    if not enabled:
+        return body, title, {"status": "off"}
+    new_body, hits, err = voice_fix.fix_text(body, count=count, mark_proposed=False)
+    if err:
+        return body, title, {"status": "unavailable", "error": err}
+    new_title, title_hits, _ = voice_fix.fix_text(title, count=False, mark_proposed=False)
+    # fix_text は辞書を2回読むが、件数が少ないので許容（題名は数えない）
+    rows = hits + [h for h in title_hits if h["status"] == "confirmed" and h["count"]]
+    return new_body, new_title, {
+        "status": "applied",
+        "replaced": [f"{h['wrong_text']}→{h['correct_text']}×{h['count']}" for h in rows if h["status"] == "confirmed" and h["count"]],
+        "proposed_seen": [f"{h['wrong_text']}→{h['correct_text']}?×{h['count']}" for h in hits if h["status"] == "proposed" and h["count"]],
+        "skipped_by_context": [f"{h['wrong_text']}×{h['skipped']}" for h in hits if h.get("skipped")],
+    }
+
+
+def _voice_fix_line(v: dict[str, Any]) -> str:
+    if v.get("status") != "applied":
+        return f"{v.get('status')}" + (f"（{v.get('error')}）" if v.get("error") else "")
+    parts = [f"置換 {len(v['replaced'])}", f"確かめ待ち {len(v['proposed_seen'])}"]
+    if v["skipped_by_context"]:
+        parts.append(f"文脈で外した {len(v['skipped_by_context'])}")
+    return "・".join(parts)
+
+
 def cmd_apply(args: argparse.Namespace) -> int:
     state = _load_state()
     if _disabled(state):
@@ -424,11 +455,14 @@ def cmd_apply(args: argparse.Namespace) -> int:
             print(f"skip already saved: {mid}")
             continue
         artifact = mt.prepared(mt.load_json(_prepared_path(mid)),mid)
-        body = artifact["body"]
         day = (p.get("created") or _now_iso())[:10]
-        title = f"[SB] {day} {p['title']}"[:200]
+        # 音声入力の読み替え辞書を、Notion/Obsidian に載せる直前に当てる（原文の prepared は書き換えない）
+        body, title, vfix = _voice_fix(artifact["body"], f"[SB] {day} {p['title']}", count=not args.dry_run,
+                                      enabled=not getattr(args, "no_voice_fix", False))
+        title = title[:200]
         if args.dry_run:
             print(f"DRY-RUN would create: {title}")
+            print(f"   voice_fix: {_voice_fix_line(vfix)}")
             continue
         if mid in attempts:
             raise RuntimeError("prior Notion attempt unresolved; reconcile page_id before retry (no automatic re-create)")
@@ -448,6 +482,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
             "title": title,
             "at": _now_iso(),
             "prepared": True,
+            "voice_fix": vfix,
         }
         state["saved"] = saved
         attempts[mid] = {"status":"saved","page_id":page.get("id")}
@@ -455,7 +490,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
         mt.enqueue(artifact,saved[mid])
         idx = _append_obsidian_index(f"{title} — {url} (id={mid})")
         created.append({"title": title, "url": url, "index": str(idx) if idx else ""})
-        print(f"✅ Notion: {title}\n   {url}")
+        print(f"✅ Notion: {title}\n   {url}\n   voice_fix: {_voice_fix_line(vfix)}")
         # Dispatch is now mandatory after a saved prepared meeting. A failure leaves the outbox.
         try:
             mt.dispatch(limit=3)
@@ -508,6 +543,7 @@ def _main() -> int:
     ap_apply = sub.add_parser("apply", help="了承後に Notion 作成")
     ap_apply.add_argument("--select", required=True, help="番号 or all")
     ap_apply.add_argument("--dry-run", action="store_true")
+    ap_apply.add_argument("--no-voice-fix", action="store_true", help="音声入力の読み替え辞書を当てない")
     ap_apply.add_argument(
         "--with-todoist",
         action="store_true",
