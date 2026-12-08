@@ -93,3 +93,4 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-10-30 | Slackの物件判断からTodoist判断チケットが抜ける穴を確認。`slack-fb-daily` が当日 `#consult` の要ボス／Jarvis依頼を重複確認し、判断用Todoistへ落とす取りこぼし保険を追加 |
 | 2026-12-05 | 送信経路を 114→511 の1本に（Tier3 定時の直接送信を廃止・114 振分へ）。上限は 511 側で集計。source=orca は必ず B。全停止 `inquiry_send_stop` 追加 |
 | 2026-12-05 | 送信経路を 114→511 の1本に（#835）。ふるい線と2週間の試し（自動分 日3・週10・trial_id）を追加 |
+| 2026-12-08 | 夜の点検に追加（松野さん決定）: Orca「111 夜のまとめ」21:10 の precheck が 114 も見る（`scripts/jarvis_night_precheck_114_116.py`）。異常＝今日の 11:15 ログが無い／0バイト／`KURASHIFT_RESULT` が ok でない・無い／Traceback／最後の「次善策」まで出ていない、launchd の last exit code≠0、GHA `kurashift-re-daily-inquiry` の今日の失敗・直近30時間に成功0回（schedule は1日4回の予定だが遅延・欠落が多いので回数は数えない）。正常の晩は AI を起こさない |
