@@ -5,6 +5,7 @@ import MaturityCountUp from "@/components/agent-team/MaturityCountUp";
 import {
   REGIONS,
   REGION_LABEL,
+  averageHistory,
   goalAt,
   history,
   improvementStatus,
@@ -46,6 +47,7 @@ export default function HomeUiuxScoreBand() {
   const reviewDue = today >= goal.review_on;
   const target: Region = goal.target_region;
   const ref: Region = REGIONS.find((r) => r !== target) ?? "world";
+  const avg = averageHistory(target, evals).slice(-7);
   const axisLabel = Object.fromEntries(scorecard.axes.map((a) => [a.key, a.label]));
 
   return (
@@ -115,6 +117,14 @@ export default function HomeUiuxScoreBand() {
         {REGION_LABEL[target]}の点数　<i className="k-ref" />
         {REGION_LABEL[ref]}（参考）　<i className="k-goal" />
         目標 {goal[target]}点
+      </p>
+      <p className="ux-trend">
+        <b>3アプリ平均の推移</b>
+        {avg.map((p) => (
+          <span key={p.date}>
+            {p.date.slice(5).replace("-", "/")} <b>{p.score}</b>
+          </span>
+        ))}
       </p>
 
       {scorecard.apps.map((app) => {
@@ -199,7 +209,7 @@ export default function HomeUiuxScoreBand() {
           ))}
         </dl>
         <p className="meta uiux-rule">
-          各項目は比較相手と同じ水準を10点として採点し、合計を100点に換算。80点（各項目で比較相手の8割）を一流水準とします。採点は3か月ごと（または依頼時）に追加し、過去の点数とゴールは書き換えません。
+          各項目は比較相手と同じ水準を10点として採点し、合計を100点に換算。80点（各項目で比較相手の8割）を一流水準とします。直した日は触った軸を採点し直して日付つきで追加し（日曜は3アプリ全体）、過去の点数とゴールは書き換えません。
         </p>
       </details>
     </article>

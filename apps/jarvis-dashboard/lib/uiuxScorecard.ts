@@ -59,6 +59,16 @@ export function history(appKey: string, region: Region, evals: Evaluation[] = so
   return out;
 }
 
+/** 日付ごとの全アプリ平均（古い順・小数1桁） */
+export function averageHistory(region: Region, evals: Evaluation[] = sortedEvaluations(), apps: AppDef[] = scorecard.apps): { date: string; score: number }[] {
+  const out: { date: string; score: number }[] = [];
+  for (const e of evals) {
+    const totals = apps.map((a) => total(e.scores[a.key]?.[region])).filter((v): v is number => v != null);
+    if (totals.length) out.push({ date: e.date, score: Math.round((totals.reduce((s, v) => s + v, 0) / totals.length) * 10) / 10 });
+  }
+  return out;
+}
+
 export function improvementStatus(m: Improvement): ImprovementStatus {
   return m.status === "doing" || m.status === "done" ? m.status : "todo";
 }
