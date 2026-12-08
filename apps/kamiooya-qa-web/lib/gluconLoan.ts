@@ -161,7 +161,7 @@ export function buildGluconLoanPrompt(month: string, videos: GluconVideo[], sect
     '2. 字幕では金額・金利・期間を省略していることが多い。同じ金融機関・同じ地域や物件の話の投稿が (B) にあれば、その投稿の数字で埋める。合う投稿が無い値は「記載なし」と書く。推測で数字を作らない。',
     '3. 列は次の8つで、この順のMarkdownの表1つだけを出力する。表の前後に文章・見出し・注意書きを書かない（見出しと注意書きは画面側で付ける）。',
     `   | ${GLUCON_LOAN_COLUMNS.join(' | ')} |`,
-    '4. 区分: 公庫・オリックス・静銀・auじぶん・AG・L&F・セゾン など短い呼び名。金融機関: 正式名＋分かれば支店名（例: 日本政策金融公庫 渋谷支店）。融資額は「9,880万円」のように万円で。金利は「2.7%」。融資期間は「35年」。',
+    '4. 区分: 公庫・オリックス・静銀・auじぶん・AG・L&F・セゾン など短い呼び名。金融機関: 正式名＋分かれば支店名（例: 日本政策金融公庫 渋谷支店）。融資額は「9,880万円」のように万円で、実際の融資・事例・最低借入の金額だけを書く。承認枠・上限・年収倍率は融資額に入れず補足に書く。金利は「2.7%」。融資期間は「35年」。',
     '5. 融資分類: 物件本体／リフォーム／運転資金／共同担保／諸費用 など。補足: 都道府県・市区までの地域、物件の種類（新築木造9戸 など）、融資比率、審査やヒアリングで分かったことを1〜2文で。',
     `6. グルコン動画の時刻: その話が始まる [字幕 ...] の時刻をそのまま書く（例 4:58:29）。${multi ? '動画が2本あるので「2本目 1:12:11」のように何本目かを付ける。' : ''}`,
     '7. 会員の名前・会員番号・物件名・番地は表に書かない（地域は市区町村まで）。',
@@ -177,15 +177,20 @@ export function buildGluconLoanPrompt(month: string, videos: GluconVideo[], sect
 }
 
 /** 回答の全文: 見出し＋注意書き（固定）＋AIの表＋作り方の一言。 */
-export function gluconLoanAnswer(month: string, table: string, videos: GluconVideo[], period: string, postCount: number): string {
+export function gluconLoanAnswer(month: string, table: string, videos: GluconVideo[], period: string, postCount: number, truncated = false): string {
   const body = stripMemberNames(String(table || '').trim().replace(/^```(?:markdown)?\s*|\s*```$/g, ''));
+  // 途中で切れた時は、書きかけの最後の行を落とす
+  const rows = body.split('\n');
+  if (truncated && rows.length && !rows[rows.length - 1].trim().endsWith('|')) rows.pop();
+  const shown = rows.join('\n');
   const link = videos.find((v) => v.lessonUrl);
   return [
     `## ${month} グルコン融資情報一覧`,
     '',
     ...GLUCON_LOAN_NOTICE.map((n) => `> ${n}`),
     '',
-    body,
+    shown,
+    ...(truncated ? ['', '※ 表が長く、途中で切れました。時期や金融機関を絞って聞き直してください。'] : []),
     '',
     `※ グルコン動画の字幕（時刻は動画全体の時刻）と、フォーラム「最新融資情報1」の投稿${postCount ? `（${period}・${postCount}件）` : ''}をもとにAIが整理しました。字幕・投稿に無い値は「記載なし」です。${link ? `\n動画: [${month}のグルコン](${link.lessonUrl})` : ''}`,
   ].join('\n');

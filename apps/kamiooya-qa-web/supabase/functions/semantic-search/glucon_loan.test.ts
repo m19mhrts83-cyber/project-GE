@@ -70,11 +70,11 @@ Deno.test('a glucon loan question with the switch builds the table from the loan
  const keys=['GEMINI_API_KEY','SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','QA_OPS_SERVER_SECRET','SEMANTIC_SEARCH_DISABLED'];
  const saved=keys.map(k=>Deno.env.get(k)),originalFetch=globalThis.fetch;
  ['fixture-provider','https://fixture.supabase.co','fixture-service','fixture-ops-secret-0123456789abcdef','0'].forEach((v,i)=>Deno.env.set(keys[i],v));
- const prompts:string[]=[],events:any[]=[];let commentQuery:URLSearchParams|null=null;
+ const prompts:string[]=[],configs:any[]=[],events:any[]=[];let commentQuery:URLSearchParams|null=null;
  globalThis.fetch=async(input,init)=>{
   const url=new URL(input instanceof Request?input.url:String(input));
   const body=typeof (init as any)?.body==='string'?JSON.parse((init as any).body):{};
-  if(url.pathname.endsWith(':generateContent')){prompts.push(body.contents[0].parts[0].text);return Response.json({candidates:[{content:{parts:[{text:'| 区分 | 金融機関 | 融資額 | 金利 | 融資期間 | 融資分類 | 補足 | グルコン動画の時刻 |\n|---|---|---|---|---|---|---|---|\n| オリックス | オリックス銀行 東京支店 | 9,880万円 | 2.7% | 35年 | 物件本体 | 9876田中さん 兵庫県兵庫区の新築木造9戸 | 4:58:29 |'}]}}],usageMetadata:{promptTokenCount:30000,candidatesTokenCount:2000}});}
+  if(url.pathname.endsWith(':generateContent')){prompts.push(body.contents[0].parts[0].text);configs.push(body.generationConfig);return Response.json({candidates:[{content:{parts:[{text:'| 区分 | 金融機関 | 融資額 | 金利 | 融資期間 | 融資分類 | 補足 | グルコン動画の時刻 |\n|---|---|---|---|---|---|---|---|\n| オリックス | オリックス銀行 東京支店 | 9,880万円 | 2.7% | 35年 | 物件本体 | 9876田中さん 兵庫県兵庫区の新築木造9戸 | 4:58:29 |'}]}}],usageMetadata:{promptTokenCount:30000,candidatesTokenCount:2000}});}
   if(url.pathname.endsWith('/knowledge_sources')){assert.equal(url.searchParams.get('meta_json->>course'),'eq.神大家4.グルコン');return Response.json(sources);}
   if(url.pathname.endsWith('/knowledge_chunks')){
    assert.equal(url.searchParams.get('source_id'),'eq.381');
@@ -91,7 +91,7 @@ Deno.test('a glucon loan question with the switch builds the table from the loan
  try{
   const r=await handleSemanticSearch(new Request('https://fixture.supabase.co/functions/v1/semantic-search',{method:'POST',headers:{'x-qa-ops-secret':'fixture-ops-secret-0123456789abcdef'},body:JSON.stringify({query:'2026年11月のグルコンの融資情報を一覧にして',glucon_loan_table:true})}));
   assert.equal(r.status,200);const out=await r.json();
-  assert.equal(prompts.length,1);
+  assert.equal(prompts.length,1);assert.deepEqual(configs[0].thinkingConfig,{thinkingLevel:'low'});assert.equal(configs[0].maxOutputTokens,32768);
   assert.ok(prompts[0].includes('[字幕 4:58:29] 融資情報の方をピックアップ。公庫渋谷支店。'));
   assert.ok(!prompts[0].includes('冒頭の挨拶'));
   assert.ok(prompts[0].includes('[投稿1] 日付=2026-11-07'));assert.ok(!prompts[0].includes('削除済み'));
@@ -106,4 +106,12 @@ Deno.test('a glucon loan question with the switch builds the table from the loan
  }finally{
   globalThis.fetch=originalFetch;keys.forEach((k,i)=>saved[i]===undefined?Deno.env.delete(k):Deno.env.set(k,saved[i]!));
  }
+});
+
+Deno.test('a table cut off at the output limit drops the half row and says so',()=>{
+ const t='| 区分 | 金融機関 |\n|---|---|\n| 公庫 | 日本政策金融公庫 |\n| セゾン | 出光クレジット | 5,';
+ const a=gluconLoanAnswer('2026年11月',t,[],'2026-10-26〜2026-11-28',3,true);
+ assert.ok(a.includes('| 公庫 | 日本政策金融公庫 |')&&!a.includes('出光'));
+ assert.ok(a.includes('途中で切れました'));
+ assert.ok(!gluconLoanAnswer('2026年11月',t,[],'p',3,false).includes('途中で切れました'));
 });

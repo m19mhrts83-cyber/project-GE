@@ -1079,31 +1079,38 @@ async function answerGluconLoan(
     if ((page.data || []).length < 500) break;
   }
   const chosen = pickLoanPosts(posts, bankNames(chunks.map((c) => c.content).join("\n")));
-  const table = await generateText(buildGluconLoanPrompt(month, picked.videos, sections, chosen, period), usage, signal, 16384);
-  const answer = gluconLoanAnswer(month, table, picked.videos, period, chosen.length);
+  const generated = await generateText(buildGluconLoanPrompt(month, picked.videos, sections, chosen, period), usage, signal, 32768);
+  const answer = gluconLoanAnswer(month, generated.text, picked.videos, period, chosen.length, generated.truncated);
   return { answer, chunks, posts: chosen,
     usedSources: JSON.stringify({ comment_ids: chosen.map((p) => p.comment_id), chunk_keys: chunks.map((c) => c.chunk_key), openchat_ids: [] }),
     sources: picked.videos.map((v) => { const row = (src.data || []).find((r: Record<string, unknown>) => Number(r.id) === v.id) as Record<string, unknown>;
       return { id: v.id, source_key: asString(row?.source_key), title: asString(row?.title), video_url: asString(row?.video_url) || null,
         origin_path: asString(row?.origin_path) || null, content_channel: asString(row?.content_channel) || null }; }),
     meta: { status: "ok", month: date.slice(0, 7), source_ids: picked.videos.map((v) => v.id), section_chunks: chunks.length,
-      section_start_sec: chunks[0].start_sec, posts_in_period: posts.length, posts_used: chosen.length } };
+      section_start_sec: chunks[0].start_sec, posts_in_period: posts.length, posts_used: chosen.length, truncated: generated.truncated } };
 }
 
-/** 表など決まった形の出力用。今の回答モデルで1回だけ呼ぶ。 */
-async function generateText(prompt: string, usage: GeminiUsage, signal: AbortSignal | undefined, maxOutputTokens: number): Promise<string> {
+/** 表など決まった形の出力用。今の回答モデルで1回だけ呼ぶ。
+ * 12/9 本番確認: 考える分（約1.6万トークン）が出力の上限を使い切り、表が途中で切れた。
+ * 考える量を少なくし（thinkingLevel=low）、上限を広げる。設定が通らないモデルなら設定なしで1回だけ呼び直す。
+ * それでも上限で止まったら、途中で切れたことを返す（truncated）。 */
+export async function generateText(prompt: string, usage: GeminiUsage, signal: AbortSignal | undefined, maxOutputTokens: number): Promise<{ text: string; truncated: boolean }> {
   const apiKey = (Deno.env.get("GEMINI_API_KEY") || "").trim();
   if (!apiKey) throw new Error("Missing env: GEMINI_API_KEY");
-  const response = await fetch(`${GEMINI_GENERATE_URL}?key=${encodeURIComponent(apiKey)}`, {
+  const call = (thinking: boolean) => fetch(`${GEMINI_GENERATE_URL}?key=${encodeURIComponent(apiKey)}`, {
     method: "POST", signal, headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0.1, maxOutputTokens } }),
+    body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.1, maxOutputTokens, ...(thinking ? { thinkingConfig: { thinkingLevel: "low" } } : {}) } }),
   });
+  let response = await call(true);
+  if (response.status === 400) { await response.text().catch(() => ""); response = await call(false); }
   if (!response.ok) { await response.text().catch(() => ""); throw new Error(`gemini_generation_http_${response.status}`); }
   const payload = await response.json();
   addUsageMetadata(usage, payload?.usageMetadata);
-  const text = asString(payload?.candidates?.[0]?.content?.parts?.[0]?.text).trim();
+  const candidate = payload?.candidates?.[0];
+  const text = asString(candidate?.content?.parts?.map((p: { text?: unknown }) => asString(p?.text)).join("")).trim();
   if (!text) throw new Error("Gemini generate response is empty");
-  return text;
+  return { text, truncated: asString(candidate?.finishReason) === "MAX_TOKENS" };
 }
 
 export async function handleSemanticSearch(req: Request): Promise<Response> {
