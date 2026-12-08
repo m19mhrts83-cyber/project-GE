@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   sortCards, weekStartJst, lastWeeks, deltaText, decisionWho, decisionWeekly, promotedCount, paceWeekly,
   scheduleHealth, monthlyCf, parseZaimKpi, zaimState, weeklyLast, valueDaysAgo, splitGraduated, diaryDays, projectEta,
+  judgeChange, worseningStreak, achievement, deltaInfo, kpiSignal, sortBySignal,
 } from '../lib/kpi.ts';
 
 const NOW = Date.parse('2026-12-08T12:00:00+09:00'); // 火曜
@@ -117,4 +118,62 @@ test('プロジェクトの完了見込み', () => {
   assert.match(projectEta({ remaining: 4, done_14d: 0, anchor_status: 'in_progress' }, NOW), /見込みなし/);
   assert.equal(projectEta({ remaining: 2, done_14d: 2, anchor_status: 'in_progress' }, NOW), '12/22 ごろ（ここ14日のペース）');
   assert.equal(projectEta({ remaining: 2, done_14d: 2, anchor_status: 'done' }, NOW), '完了');
+});
+
+/* ---- アイテム376: 一目で分かる表示 ---- */
+
+test('良し悪しの向き: 減るのが良い物は減ると良くなった', () => {
+  assert.equal(judgeChange(5, 3, 'up'), 1);
+  assert.equal(judgeChange(5, 3, 'down'), -1);
+  assert.equal(judgeChange(3, 3, 'down'), 0);
+  assert.equal(judgeChange(3, null, 'up'), null);
+  assert.equal(judgeChange(3, 2, undefined), null);
+});
+
+test('悪化の連続は直近から数え、欠けは飛ばす', () => {
+  assert.equal(worseningStreak([90, 80, null, 70], 'up'), 2);
+  assert.equal(worseningStreak([60, 80, 70], 'up'), 1);
+  assert.equal(worseningStreak([3, 2, 1], 'down'), 0);
+  assert.equal(worseningStreak([58], 'up'), 0);
+});
+
+test('達成度: 増える物は今÷目標、減る物は目標÷今、目標0の減る物は割合にしない', () => {
+  assert.equal(achievement(58, 80, 'up'), 73);
+  assert.equal(achievement(120, 100, 'up'), 120);
+  assert.equal(achievement(4, 2, 'down'), 50);
+  assert.equal(achievement(3, 0, 'down'), null);
+  assert.equal(achievement(0, 0, 'down'), 100);
+  assert.equal(achievement(null, 80, 'up'), null);
+});
+
+test('前回比: % は pt、向きの矢印と良し悪し', () => {
+  assert.deepEqual(deltaInfo({ num: 61, prev: 58, unit: '%', better: 'up' }), { text: '+3pt', arrow: '↑', judge: 1 });
+  assert.deepEqual(deltaInfo({ num: 2, prev: 5, unit: '件', better: 'down' }), { text: '−3件', arrow: '↓', judge: 1 });
+  assert.deepEqual(deltaInfo({ num: 5, prev: 5, unit: '点', better: 'up' }), { text: '±0点', arrow: '→', judge: 0 });
+  assert.equal(deltaInfo({ num: 5, prev: null, unit: '点' }), null);
+});
+
+test('印: 未接続は⚪、判断待ちは🔴、目標割れは🟡、悪化続きの目標割れは🔴、達成は🟢', () => {
+  const base = { ...card('x', 'ok'), better: 'up', goal: 80 };
+  assert.equal(kpiSignal({ ...base, state: 'unconnected' }), 'none');
+  assert.equal(kpiSignal({ ...base, state: 'preparing' }), 'none');
+  assert.equal(kpiSignal({ ...base, state: 'behind', num: 58, spark: [58], needsOwner: '要判断 1件' }), 'red');
+  assert.equal(kpiSignal({ ...base, state: 'behind', num: 58, spark: [58] }), 'yellow');
+  assert.equal(kpiSignal({ ...base, state: 'behind', num: 50, spark: [70, 60, 50] }), 'red');
+  assert.equal(kpiSignal({ ...base, state: 'behind', num: 30, spark: [30] }), 'red');
+  assert.equal(kpiSignal({ ...base, state: 'ok', num: 85, spark: [80, 85] }), 'green');
+  assert.equal(kpiSignal({ ...base, state: 'ok', num: 85, spark: [95, 90, 85] }), 'yellow');
+  assert.equal(kpiSignal({ ...base, state: 'draft', goal: null, num: 40, spark: [40] }), 'none');
+  assert.equal(kpiSignal({ ...base, state: 'draft', goal: null, num: 40, spark: [60, 50, 40] }), 'yellow');
+});
+
+test('並びは 🔴→🟡→🟢→⚪、同じ印の中は元の順', () => {
+  const out = sortBySignal([
+    card('a', 'ok'),
+    card('b', 'unconnected'),
+    { ...card('c', 'behind'), num: 70, goal: 80, better: 'up' },
+    { ...card('d', 'behind'), num: 10, goal: 80, better: 'up' },
+    { ...card('e', 'behind'), num: 75, goal: 80, better: 'up' },
+  ]);
+  assert.deepEqual(out.map((c) => [c.id, c.signal]), [['d', 'red'], ['c', 'yellow'], ['e', 'yellow'], ['a', 'green'], ['b', 'none']]);
 });
