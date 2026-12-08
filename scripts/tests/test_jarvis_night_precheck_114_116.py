@@ -281,6 +281,15 @@ class OpenchatTests(unittest.TestCase):
         self.assertTrue(oc.check_n6(None, NOW)[0])
 
 
+class GhBudgetTests(unittest.TestCase):
+    def test_budget_used_up_returns_none_without_calling(self):
+        gh = m.Gh(budget_sec=0)
+        with mock.patch.object(m.subprocess, "run") as sp:
+            self.assertIsNone(gh.runs("x.yml"))
+            self.assertIsNone(gh.jobs({"databaseId": 1}))
+            sp.assert_not_called()
+
+
 class IntegrationTests(unittest.TestCase):
     def test_extra_results_wake_ai(self):
         ok = [([], [])] * 5

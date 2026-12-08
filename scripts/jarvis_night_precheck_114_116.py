@@ -32,6 +32,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -57,6 +58,7 @@ NOON_WEEKDAYS = (0, 1, 2, 3, 4)  # 月〜金（cron と Mac 定刻キックが�
 TRIAGE_WORKFLOW = "jarvis-dashboard-gmail-triage.yml"
 DAYTIME_WINDOW = (9, 18)  # 111 日中便を数える時間帯 [開始, 終了) 時
 GH_LIMIT = 60
+GH_BUDGET_SEC = 55  # gh 呼び出し全体の持ち時間（Orca の precheck は 90 秒で切れる）。超えたら読めない＝異常
 # ==== 差し替えここまで ====
 
 BAD_CONCLUSIONS = ("failure", "cancelled", "timed_out", "startup_failure")
@@ -278,19 +280,28 @@ def _dated_files(directory: Path, prefix: str, now: datetime) -> list[tuple[str,
 class Gh:
     """gh の読み取りだけ（run list / run view --json jobs）。結果は1回の点検の中でだけ覚える。"""
 
-    def __init__(self, repo: str = GH_REPO):
+    def __init__(self, repo: str = GH_REPO, budget_sec: float = GH_BUDGET_SEC):
         self.repo = repo
+        self._deadline = time.monotonic() + budget_sec
         self._runs: dict[str, list[dict] | None] = {}
         self._jobs: dict[int, dict[str, str] | None] = {}
 
+    def _timeout(self) -> float | None:
+        """残りの持ち時間（1回最大25秒）。使い切っていたら None（呼ばずに読めない扱い）。"""
+        left = self._deadline - time.monotonic()
+        return min(25.0, left) if left > 1 else None
+
     def runs(self, workflow: str) -> list[dict] | None:
         if workflow not in self._runs:
+            to = self._timeout()
+            if to is None:
+                return None
             try:
                 r = subprocess.run(
                     ["gh", "run", "list", "-R", self.repo, "--workflow", workflow,
                      "--limit", str(GH_LIMIT),
                      "--json", "databaseId,event,status,conclusion,createdAt"],
-                    capture_output=True, text=True, timeout=25,
+                    capture_output=True, text=True, timeout=to,
                 )
                 self._runs[workflow] = json.loads(r.stdout) if r.returncode == 0 else None
             except Exception:
@@ -302,10 +313,13 @@ class Gh:
         if rid is None:
             return None
         if rid not in self._jobs:
+            to = self._timeout()
+            if to is None:
+                return None
             try:
                 r = subprocess.run(
                     ["gh", "run", "view", str(rid), "-R", self.repo, "--json", "jobs"],
-                    capture_output=True, text=True, timeout=25,
+                    capture_output=True, text=True, timeout=to,
                 )
                 if r.returncode != 0:
                     self._jobs[rid] = None
