@@ -48,3 +48,15 @@ test('terminal failures clear the pending request and do not automatically regen
  await assert.rejects(app.runAnswerJob('mine','question','normal',new AbortController().signal),/制限時間/);
  assert.equal(posts,1);assert.equal(app.state.pendingAnswerRequest,null);
 });
+// 2026-12-09 グルコン融資情報一覧: 回答の表を消さずに出し、横スクロールの枠に入れる。
+test('answer tables survive sanitizing and get a horizontal scroll wrapper',()=>{
+ let allowed=[];
+ const app=vm.runInNewContext(readFileSync(new URL('../../../215_kamiooya/C1_cursor/1c_神・大家さん倶楽部_AI推進/神・大家さん倶楽部情報Q&Aチャットボット/app.js',import.meta.url),'utf8')+'\nApp;',{
+  document:{addEventListener(){},getElementById:()=>null},window:{setTimeout,clearTimeout},console,URL,fetch,Intl,Date,crypto,AbortSignal,AbortController,
+  marked:{parse:()=>'<table><thead><tr><th>区分</th></tr></thead><tbody><tr><td>公庫</td></tr></tbody></table>'},
+  DOMPurify:{sanitize:(html,opts)=>{allowed=opts.ALLOWED_TAGS;return html;}},
+ });
+ const html=app.formatAssistantHtml('| 区分 |\n|---|\n| 公庫 |');
+ for(const tag of ['table','thead','tbody','tr','th','td'])assert.ok(allowed.includes(tag),tag);
+ assert.ok(html.startsWith('<div class="md-table-wrap"><table>')&&html.endsWith('</table></div>'));
+});

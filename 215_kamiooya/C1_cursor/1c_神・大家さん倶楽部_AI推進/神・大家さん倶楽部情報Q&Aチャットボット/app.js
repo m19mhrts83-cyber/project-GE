@@ -3080,13 +3080,15 @@ const App = {
     const raw = String(text || '');
     if (typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined') {
       const html = marked.parse(raw, { breaks: true, gfm: true });
+      // 表（グルコン融資情報一覧など、2026-12-09）も通す。横に長い表はスマホで横スクロールの枠に入れる。
       return DOMPurify.sanitize(html, {
         ADD_ATTR: ['target', 'rel'],
         ALLOWED_TAGS: [
           'p', 'br', 'strong', 'em', 'ul', 'ol', 'li',
-          'h1', 'h2', 'h3', 'h4', 'a', 'code', 'pre', 'blockquote'
+          'h1', 'h2', 'h3', 'h4', 'a', 'code', 'pre', 'blockquote',
+          'table', 'thead', 'tbody', 'tr', 'th', 'td'
         ]
-      });
+      }).replace(/<table>/g, '<div class="md-table-wrap"><table>').replace(/<\/table>/g, '</table></div>');
     }
     const escaped = App.escapeHtml(raw).replace(/\n/g, '<br>');
     return escaped.replace(

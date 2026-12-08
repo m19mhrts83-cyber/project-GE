@@ -125,6 +125,21 @@ test('named lesson flag is server-owned and preview answers bypass the shared an
  }
 });
 
+// スイッチ glucon_loan_table（2026-12-09）: グルコンの融資情報を表で答える。見える人だけ。表の答えは共有の使い回しに入れない。
+test('glucon_loan_table: only the switch owner asks for the loan table, and those answers skip the shared cache',async()=>{
+ for(const allowed of [true,false]){
+  const cache=[],f=fixture({cache,flags:[
+   {feature:'cost_saving',stage:'all'},
+   {feature:'glucon_loan_table',stage:'owner',owner_ids:[allowed?'owner@example.test':'else@example.test']}
+  ]}),token=await login(f);
+  await f.request('/chat-sessions/mine/answer-jobs',{...input('semantic'),glucon_loan_table:true},token);
+  await Promise.all(f.tasks);
+  assert.equal(f.semanticInputs[0].glucon_loan_table,allowed?true:undefined);
+  if(allowed)assert.deepEqual(cache,[]);
+  else assert.ok(cache.length>0);
+ }
+});
+
 test('lesson selection requires the server rollout and carries the numeric source id',async()=>{
  for(const allowed of [true,false]){
   const f=fixture({flags:[{feature:'lesson_choices',stage:'owner',owner_ids:allowed?['one']:[]} ]});

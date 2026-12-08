@@ -150,6 +150,35 @@ body {
   margin: 0.25rem 0;
 }
 
+/* 回答の中の表（グルコン融資情報一覧など、2026-12-09）。スマホでは枠の中だけ横にスクロールする。 */
+.chat-assistant .md-body .md-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 0.5rem 0;
+  max-width: 100%;
+}
+.chat-assistant .md-body table {
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  min-width: 720px;
+}
+.chat-assistant .md-body th,
+.chat-assistant .md-body td {
+  border: 1px solid #e2e8f0;
+  padding: 0.35rem 0.5rem;
+  vertical-align: top;
+  text-align: left;
+}
+.chat-assistant .md-body th {
+  background: #1e3a8a;
+  color: #ffffff;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.chat-assistant .md-body tbody tr:nth-child(even) td {
+  background: #eff6ff;
+}
+
 .chat-assistant .md-body a {
   color: #2563eb;
   text-decoration: underline;
