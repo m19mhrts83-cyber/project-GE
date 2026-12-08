@@ -6,6 +6,9 @@ Zaim 連携設定ページで、指定口座の「連携データを更新」を
   /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_bank_sync_manual.py --from-stale
   /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_bank_sync_manual.py --from-stale --try-otp
   /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_bank_sync_manual.py --names '★MUFG(アパート経営)'
+  /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_bank_sync_manual.py --manual-only --headless
+  （--manual-only は『自動取得非対応』の口座をまとめて更新する。--list を足すと対象を出すだけで押さない。
+    画像認証が出るモバイルSuicaと、追加の入力を求めている口座は押さずに人へ回す。値は入力しない）
 
 要: 先に zaim_budget_apply.py --login（セッション切れ時）。
 YAML の automation: off / cooldown は --from-stale 時に尊重。
@@ -47,7 +50,14 @@ PLAYWRIGHT_LOCK = LOG_DIR / "zaim_playwright.lock"
 sys.path.insert(0, str(ZAIM_DIR))
 sys.path.insert(0, str(REPO / "scripts"))
 import zaim_budget_apply as zaim  # noqa: E402
-from jarvis_zaim_online_accounts import is_automation_off  # noqa: E402
+from jarvis_zaim_online_accounts import (  # noqa: E402
+    build_snapshot,
+    is_automation_off,
+    manual_update_result,
+    parse_online_accounts_html,
+    save_snapshot,
+    select_manual_only,
+)
 import jarvis_captcha as captcha_mod  # noqa: E402
 import jarvis_login_otp as login_otp  # noqa: E402
 import jarvis_relogin_audit as audit  # noqa: E402
@@ -278,7 +288,8 @@ def update_one(
     clicked = None
     # この時刻より後に届いたコードだけを使う（押す前の古いコードを拾わない）
     clicked_at = time.time()
-    for label in ("連携データを更新", "データを更新する", "データを更新"):
+    # 口座のメニューの項目だけを押す。「データを更新する」は画面上部の全口座ボタンなので押さない
+    for label in ("連携データを更新",):
         cand = page.get_by_text(label, exact=False)
         for i in range(cand.count()):
             el = cand.nth(i)
@@ -327,6 +338,120 @@ def update_one(
     return {"name": name, "ok": bool(clicked), "clicked": clicked}
 
 
+def open_online(page) -> None:
+    page.goto(ONLINE, wait_until="networkidle", timeout=90000)
+    page.wait_for_timeout(2000)
+    dismiss(page)
+
+
+def press_update(page, row: dict[str, Any]) -> bool:
+    """口座 1 行の「連携データを更新」を押す。行やメニューが 1 つに決まらなければ押さない。"""
+    if row.get("account"):
+        el = page.locator('[class*="accountName"]', has_text=row["account"])
+    else:
+        el = page.locator(
+            '[class*="websiteName"]',
+            has_text=re.compile(rf"^\s*{re.escape(row['website'])}\s*$"),
+        )
+    if el.count() != 1:
+        return False
+    el.scroll_into_view_if_needed()
+    pulldown = el.locator('xpath=following::a[contains(@class,"PulldownMenu")][1]')
+    if pulldown.count() == 0:
+        return False
+    pulldown.click()
+    page.wait_for_timeout(600)
+    item = page.get_by_text("連携データを更新", exact=True).locator("visible=true")
+    if item.count() != 1:
+        return False
+    item.click()
+    page.wait_for_timeout(5000)
+    return True
+
+
+def run_manual_only(*, headless: bool, lock_wait: int, wait_sec: int, list_only: bool) -> int:
+    """『自動取得非対応』の口座をまとめて更新し、最終更新が進んだかを画面で確かめる。"""
+    if not zaim.STORAGE_STATE.is_file():
+        print(f"先に login: {zaim.STORAGE_STATE}", file=sys.stderr)
+        return 1
+    if not acquire_playwright_lock(wait_sec=lock_wait):
+        print(json.dumps({"ok": False, "reason": "playwright_lock_busy"}, ensure_ascii=False))
+        return 4
+
+    def key(a: dict[str, Any]) -> tuple[str, str]:
+        return (a.get("website") or "", a.get("account") or "")
+
+    def label(a: dict[str, Any]) -> str:
+        return a.get("account") or a.get("website") or ""
+
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=headless)
+            ctx = browser.new_context(storage_state=str(zaim.STORAGE_STATE))
+            page = ctx.new_page()
+            open_online(page)
+            if zaim.is_login_page(page) or "kufu.jp/signin" in page.url:
+                print("セッション切れ。zaim_budget_apply.py --login を先に。", file=sys.stderr)
+                browser.close()
+                return 2
+            accounts = parse_online_accounts_html(page.content())
+            if not accounts:
+                browser.close()
+                print(json.dumps({"ok": False, "reason": "parse_empty"}, ensure_ascii=False))
+                return 1
+            press, held = select_manual_only(accounts)
+            results = [
+                {"name": label(a), "result": "needs_human", "reason": a["reason"]} for a in held
+            ]
+            if list_only:
+                browser.close()
+                targets = [label(a) for a in press]
+                print(json.dumps({"press": targets, "held": results}, ensure_ascii=False, indent=2))
+                return 0
+            # 画面の最終更新は秒まで。同じ書式の文字列で比べる
+            started = now_iso()
+            waiting: dict[tuple[str, str], dict[str, Any]] = {}
+            for a in press:
+                if press_update(page, a):
+                    waiting[key(a)] = a
+                else:
+                    results.append({"name": label(a), "result": "needs_human", "reason": "no_menu"})
+                open_online(page)
+            deadline = time.time() + max(0, wait_sec)
+            while True:
+                accounts = parse_online_accounts_html(page.content())
+                now_rows = {key(a): a for a in accounts}
+                states = {
+                    k: manual_update_result(now_rows.get(k), started_at=started) for k in waiting
+                }
+                if "pending" not in states.values() or time.time() >= deadline:
+                    break
+                page.wait_for_timeout(30_000)
+                open_online(page)
+            for k, a in waiting.items():
+                row = now_rows.get(k) or {}
+                results.append(
+                    {
+                        "name": label(a),
+                        "result": states[k],
+                        "last_updated": row.get("last_updated"),
+                        "notice": row.get("notice"),
+                    }
+                )
+            if accounts:
+                save_snapshot(build_snapshot(accounts))
+            zaim.save_storage_state(ctx)
+            browser.close()
+    finally:
+        release_playwright_lock()
+
+    failed = [r for r in results if r["result"] == "pending" or r.get("reason") == "no_menu"]
+    print(json.dumps({"ok": not failed, "results": results}, ensure_ascii=False, indent=2))
+    if failed:
+        return 1
+    return 3 if any(r["result"] == "needs_human" for r in results) else 0
+
+
 def record_attempts(results: list[dict]) -> None:
     auto = load_json(AUTO_STATE)
     attempts = dict(auto.get("attempts") or {})
@@ -353,6 +478,13 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="口座名（部分一致）。省略時は DEFAULT_NAMES（--from-stale 時は stale のみ）",
     )
+    ap.add_argument(
+        "--manual-only",
+        action="store_true",
+        help="『自動取得非対応』の口座をまとめて更新（画像認証・追加入力は人へ）",
+    )
+    ap.add_argument("--list", action="store_true", help="--manual-only の対象を出すだけ（押さない）")
+    ap.add_argument("--wait-sec", type=int, default=300, help="--manual-only の反映確認を待つ秒")
     ap.add_argument(
         "--from-stale",
         action="store_true",
@@ -389,6 +521,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--headless", action="store_true")
     args = ap.parse_args(argv)
     headed = not args.headless
+    if args.manual_only:
+        return run_manual_only(
+            headless=args.headless,
+            lock_wait=args.lock_wait,
+            wait_sec=args.wait_sec,
+            list_only=args.list,
+        )
     cfg = load_cfg()
 
     if args.from_stale:

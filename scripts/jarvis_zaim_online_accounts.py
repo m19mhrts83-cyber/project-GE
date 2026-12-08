@@ -286,6 +286,47 @@ def is_reauth_notice(notice: str | None) -> bool:
     return bool(notice) and any(w in str(notice) for w in REAUTH_WORDS)
 
 
+# ---- 手動更新だけの口座（自動取得非対応）------------------------------------------
+
+# 更新のたびに画像認証が出るサービス。人が解く前提なので自動では押さない
+MANUAL_CAPTCHA_SITES = ("モバイルSuica",)
+
+
+def select_manual_only(
+    accounts: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """『自動取得非対応』の口座を (更新を押す, 人へ回す) に分ける。
+
+    画像認証が出るサービスと、画面に注意文が出ている口座（追加の入力・ログインし直し待ち）は押さない。
+    """
+    press: list[dict[str, Any]] = []
+    held: list[dict[str, Any]] = []
+    for a in accounts:
+        if not a.get("auto_unsupported"):
+            continue
+        if any(w in (a.get("website") or "") for w in MANUAL_CAPTCHA_SITES):
+            held.append({**a, "reason": "captcha_service"})
+        elif a.get("notice"):
+            held.append({**a, "reason": "notice"})
+        else:
+            press.append(a)
+    return press, held
+
+
+def manual_update_result(row: dict[str, Any] | None, *, started_at: str) -> str:
+    """更新を押した後の画面の行 → updated / needs_human / pending。
+
+    最終更新が押した時刻以降になった時だけ updated（押せたことを成功にしない）。
+    """
+    if not row:
+        return "pending"
+    if str(row.get("last_updated") or "") >= started_at:
+        return "updated"
+    if row.get("notice"):
+        return "needs_human"
+    return "pending"
+
+
 # ---- 保存・読み込み ----------------------------------------------------------------
 
 
