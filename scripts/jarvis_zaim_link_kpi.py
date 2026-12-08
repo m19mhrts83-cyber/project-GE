@@ -158,8 +158,14 @@ def covered_by(row: dict[str, Any], watch: list[dict[str, Any]]) -> str | None:
 #   unlink … Zaim から解除する／した → 分母から外す
 #   manual … 手動で続ける → 要判断から外し、正常に数える
 #   watch  … 名簿に入れる（監視を続ける）→ 状態は画面どおり。名簿外の印だけ消す
+#   hidden … Zaim で非表示にしている（画面の写しから読めない間の手当て）→ 分母から外す
 DECISIONS_PATH = STATE_DIR / "zaim_link_decisions.private.json"
-DECISION_KINDS = ("unlink", "manual", "watch")
+DECISION_KINDS = ("unlink", "manual", "watch", "hidden")
+
+# 松野さん決定（2026-12-08）: Zaim で「非表示」にしている口座は KPI の分母から外し、件数だけ別に出す。
+# 連携設定ページ（online_accounts）には非表示の印が無い（埋め込みの OnlineAccounts にも無い）ので、
+# 写しの行に hidden が入っていない間は「非表示は読めない」と出す（非表示0件とは扱わない）。
+HIDDEN_UNREADABLE_REASON = "連携設定ページの写しに非表示の印が無い（口座設定ページを読む必要がある）"
 
 
 def load_decisions(path: Path = DECISIONS_PATH) -> tuple[dict[str, str], str | None]:
@@ -235,7 +241,11 @@ def build(bank: dict[str, Any], snap: dict[str, Any], cfg: dict[str, Any], now: 
         decision = decision_for(srow, decisions)
         item: dict[str, Any] = {"name": online_name(srow), "group": srow.get("group"), "last_updated": srow.get("last_updated"),
                                 "age_days": age, "notice": srow.get("notice"), "on_list": bool(wid), "decision": decision}
-        if uid or decision == "unlink":
+        if srow.get("hidden") is True or decision == "hidden":
+            item["status"] = "excluded"
+            item["excluded_why"] = "非表示"
+            item["hidden"] = True
+        elif uid or decision == "unlink":
             item["status"] = "excluded"
             item["excluded_why"] = "既知の連携不可" if uid else "解除と決めた"
         elif wid:
@@ -276,6 +286,8 @@ def build(bank: dict[str, Any], snap: dict[str, Any], cfg: dict[str, Any], now: 
         rows.append(item)
 
     rows.sort(key=lambda x: (_RANK.get(x["status"], 9), -(x.get("age_days") or 0)))
+    hidden_n = sum(1 for r in rows if r.get("hidden"))
+    hidden_readable = any("hidden" in a for a in snap_accounts)
     c = {k: sum(1 for r in rows if r["status"] == k) for k in STATUS_LABEL}
     denom = len(rows) - c["excluded"]
     healthy = c["ok"] + c["manual_kept"]
@@ -294,6 +306,7 @@ def build(bank: dict[str, Any], snap: dict[str, Any], cfg: dict[str, Any], now: 
         "snapshot_status": snap.get("status") or ("ok" if snap_accounts else "none"),
         "decisions_n": len(decisions),
         "decisions_error": decisions_error,
+        "hidden_reason": None if hidden_readable else HIDDEN_UNREADABLE_REASON,
         "kpi": {
             "ok_ratio": round(100.0 * healthy / denom, 1) if denom else None,
             "ok": healthy,
@@ -304,6 +317,8 @@ def build(bank: dict[str, Any], snap: dict[str, Any], cfg: dict[str, Any], now: 
             "needs_decision": c["manual_only"] + c["long_dead"],
             "manual_kept": c["manual_kept"],
             "excluded": c["excluded"],
+            "hidden": hidden_n,
+            "hidden_status": "ok" if hidden_readable else "unreadable",
             "max_stopped_days": max_days,
             "screen_total": len(snap_accounts),
             "watch_total": len(watch),
@@ -331,7 +346,7 @@ def off_list_summary(rep: dict[str, Any]) -> dict[str, int]:
 
 
 METRIC_KEYS = ("ok", "linkable", "stopped", "manual_only", "long_dead", "needs_decision", "manual_kept",
-               "excluded", "max_stopped_days", "off_list", "off_list_stopped", "owner_actions")
+               "excluded", "hidden", "hidden_status", "max_stopped_days", "off_list", "off_list_stopped", "owner_actions")
 
 
 def metric_row(rep: dict[str, Any]) -> dict[str, Any] | None:
@@ -382,7 +397,9 @@ def render(rep: dict[str, Any]) -> str:
     return "\n".join([
         f"Zaim 連携 KPI（{rep['generated_at']}）",
         f"- 正常 {k['ok']}/{k['linkable']}（{k['ok_ratio']}%）・止まり {k['stopped']}・手動のみ {k['manual_only']}"
-        f"・長期停止 {k['long_dead']}（要判断 {k['needs_decision']}）・分母外 {k['excluded']}",
+        f"・長期停止 {k['long_dead']}（要判断 {k['needs_decision']}）・分母外 {k['excluded']}"
+        + (f"（うち非表示 {k['hidden']}）" if k["hidden_status"] == "ok" or k["hidden"] else "")
+        + ("・非表示は読めない" if k["hidden_status"] != "ok" else ""),
         f"- 画面の口座 {k['screen_total']}・名簿外 {k['off_list']}（止まり {k['off_list_stopped']}）",
         f"- 松野さんの操作が要る物 {k['owner_actions']}件"
         + (f"・決めた区分を読めない: {rep['decisions_error']}" if rep.get("decisions_error") else ""),

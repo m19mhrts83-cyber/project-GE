@@ -436,6 +436,8 @@ export default async function KpiPage() {
       detail: k
         ? `正常 ${k.ok}・止まり ${k.stopped}・手動のみ ${k.manual_only ?? "—"}・長期停止 ${k.long_dead ?? "—"}・要判断 ${k.needs_decision ?? "—"}` +
           (k.excluded ? `・分母外 ${k.excluded}` : "") +
+          (k.hidden_status === "ok" || k.hidden ? `・除外（非表示）${k.hidden ?? 0}` : "") +
+          (k.hidden_status !== "ok" ? "・非表示は読めない（分母に入ったまま）" : "") +
           (top.length ? `。止まりの長い順: ${top.map((t) => `${t.name}（${t.days != null ? Math.round(t.days) : "—"}日）`).join("・")}` : "") +
           (zaim?.decisions_error ? `。決めた区分を読めませんでした（${zaim.decisions_error}）` : "")
         : "Mac の scripts/jarvis_zaim_link_kpi.py --push がまだ写していません",
@@ -448,7 +450,7 @@ export default async function KpiPage() {
       stale: !zaim || (ageLabel(zaim.generated_at, now).hours ?? 99) > 36,
       source: "sync_meta.kpi_zaim_link と metrics kpi_zaim_link_ok_ratio（scripts/jarvis_zaim_link_kpi.py・毎日 12:00 の CSV 取込みの後）",
       definition:
-        "分母＝Zaim の連携設定ページの全口座（＋名簿にあるが画面で個別に見えない口座）−既知の連携不可−松野さんが「解除」と決めた口座。正常＝更新が閾値内の口座と「手動で続ける」と決めた口座。手動のみ・長期停止は松野さんが決めるまで分母に入れたまま「要判断」。名簿（監視の対象）に無い口座は自動で「名簿外」と数える。決めた区分は Mac の非公開ファイル .jarvis_state/zaim_link_decisions.private.json。",
+        "分母＝Zaim の連携設定ページの全口座（＋名簿にあるが画面で個別に見えない口座）−既知の連携不可−Zaim で非表示の口座−松野さんが「解除」と決めた口座。正常＝更新が閾値内の口座と「手動で続ける」と決めた口座。手動のみ・長期停止は松野さんが決めるまで分母に入れたまま「要判断」。名簿（監視の対象）に無い口座は自動で「名簿外」と数える。決めた区分は Mac の非公開ファイル .jarvis_state/zaim_link_decisions.private.json。",
       href: "#zaim-detail",
     });
   }
@@ -616,6 +618,12 @@ export default async function KpiPage() {
             判定 {formatJstYmdHm(zaim.generated_at)}・連携設定ページの写し {zaim.snapshot_at ? formatJstYmdHm(zaim.snapshot_at) : "なし"}（週2回）・
             決めた区分 {zaim.decisions_n ?? 0}件。再連携はここからは行いません。
           </p>
+          {zaim.kpi.hidden_status !== "ok" ? (
+            <p className="empty metrics-callout">
+              Zaim で非表示にしている口座を、いまは読めていません（{zaim.hidden_reason || "画面の写しに非表示の印が無い"}）。
+              非表示の口座も分母に入ったままです。読めるようになるまでは、Mac の .jarvis_state/zaim_link_decisions.private.json に「hidden」と書けば外れます。
+            </p>
+          ) : null}
           <section className="card kpi-list">
             <p className="billing-summary-kicker">松野さんの操作・判断が要る物（{zaim.owner_actions.length}件）</p>
             {zaim.owner_actions.length === 0 ? (
@@ -661,7 +669,7 @@ export default async function KpiPage() {
               </tbody>
             </table>
             <p className="meta">
-              既知の連携不可 {zaim.unlinkable.length}件は分母から外しています。名簿外の口座を名簿に入れる・手動で続ける・解除するは松野さんが決め、
+              既知の連携不可 {zaim.unlinkable.length}件と、Zaim で非表示の口座（{zaim.kpi.hidden_status === "ok" ? `${zaim.kpi.hidden ?? 0}件` : "読めない"}）は分母から外します。名簿外の口座を名簿に入れる・手動で続ける・解除するは松野さんが決め、
               Mac の .jarvis_state/zaim_link_decisions.private.json に置きます。
             </p>
           </section>
