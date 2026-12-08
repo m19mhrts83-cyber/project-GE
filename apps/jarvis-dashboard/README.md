@@ -213,7 +213,7 @@ npx vercel --prod
 - Mac が写す物（朝の Mac 更新・毎日 12:00 の Zaim CSV 取込みの後）:
   - `scripts/jarvis_zaim_link_kpi.py --push` → sync_meta `kpi_zaim_link`（口座ごとの詳細・ログイン後だけ）＋ metrics `kpi_zaim_link_ok_ratio`（毎日の推移・件数だけ）
   - `scripts/jarvis_kpi_mac_push.py --push` → sync_meta `kpi_mac_sources`（LINE 本文取得率・大きなプロジェクトの進捗）＋ metrics `kpi_line_textual_rate`
-- Zaim 連携の分母（2026-12-08 改め）: 連携設定ページの全口座 − 既知の連携不可 − Zaim で非表示の口座（写しから読めない間は「読めない」と出し、非公開ファイルの hidden で外せる） − 松野さんが「解除」と決めた口座。手動のみ・長期停止は決めるまで分母に入れたまま「要判断」。名簿に無い口座は自動で「名簿外」（`jarvis_zaim_bank_sync_check.py` の要約にも件数だけ添える。再接続の自動処理は名簿の口座だけのまま）。決めた区分は Mac の `.jarvis_state/zaim_link_decisions.private.json`（見本 `*.example.json`）
+- Zaim 連携の分母（2026-12-08 改め）: 連携設定ページの全口座 − 既知の連携不可 − Zaim で非表示の口座（`jarvis_zaim_online_accounts.py` が口座設定ページ /accounts の「非表示の口座」を読む。読めない時は「読めない」と出し、予備として非公開ファイルの hidden で外せる） − 松野さんが「解除」と決めた口座。手動のみ・長期停止は決めるまで分母に入れたまま「要判断」。名簿に無い口座は自動で「名簿外」（`jarvis_zaim_bank_sync_check.py` の要約にも件数だけ添える。再接続の自動処理は名簿の口座だけのまま）。決めた区分は Mac の `.jarvis_state/zaim_link_decisions.private.json`（見本 `*.example.json`）
 - 大きなプロジェクトは `config/kpi_projects.json` に入口のアイテム番号だけ置く。残り・済みは Orca のアイテムから数える（手で書く台帳は作らない）
 - 安定した KPI は `lib/kpi.ts` の `GRADUATED` に入れると「卒業（記録だけ）」へ移る。記録は止めない
 - 金額・口座名はコードに書かない。画面はログイン後に Supabase から読む

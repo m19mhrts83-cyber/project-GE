@@ -661,6 +661,7 @@ export default async function KpiPage() {
                       {ZAIM_STATUS_LABEL[x.status] || x.status}
                       {x.cause ? `（${x.cause}）` : ""}
                       {x.excluded_why ? `（${x.excluded_why}）` : ""}
+                      {x.hidden_partial ? "（先頭の口座は非表示・まとまりの他は表示中のため分母に残す）" : ""}
                     </td>
                     <td>{x.age_days != null ? `${Math.round(x.age_days)}日前` : "—"}</td>
                     <td className="meta">{x.fix || "—"}</td>
