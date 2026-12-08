@@ -28,6 +28,8 @@ import {
   type KpiCard,
   type ProjectProgress,
   type ZaimKpi,
+  ZAIM_STATUS_LABEL,
+  zaimState,
 } from "@/lib/kpi";
 
 export const dynamic = "force-dynamic";
@@ -138,7 +140,7 @@ export default async function KpiPage() {
     sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at"]),
     sb
       .from("metrics")
-      .select("recorded_at,value")
+      .select("recorded_at,value,payload")
       .eq("metric", "kpi_zaim_link_ok_ratio")
       .eq("entity", "zaim")
       .gte("recorded_at", weeks9[0])
@@ -416,24 +418,29 @@ export default async function KpiPage() {
     });
   }
 
-  /* 8. Zaim 連携 */
+  /* 8. Zaim 連携（分母＝画面の全口座） */
   let zaim: ZaimKpi | null = null;
   {
     const m = meta.get("kpi_zaim_link");
     zaim = parseZaimKpi(m?.value);
-    const pts = ((zaimHist.data || []) as { recorded_at: string; value: number }[]).map((r) => ({ day: r.recorded_at, value: Number(r.value) }));
+    const pts = ((zaimHist.data || []) as { recorded_at: string; value: number; payload?: { basis?: string } | null }[])
+      // 2026-12-08 に分母を名簿14口座→画面の全口座へ改めた。古い数え方の値は推移に混ぜない
+      .filter((r) => r.payload?.basis === "screen_all_v2")
+      .map((r) => ({ day: r.recorded_at, value: Number(r.value) }));
     const k = zaim?.kpi;
-    const ok = k && k.ok_ratio === 100 && k.stopped === 0;
+    const top = (zaim?.top_stopped || []).slice(0, 3);
     cards.push({
       id: "zaim_link",
       name: "Zaim 連携：正常な口座の割合",
-      value: k?.ok_ratio != null ? `${k.ok_ratio}%（${k.ok}/${k.linkable}）・止まり ${k.stopped}件` : "未接続",
+      value: k?.ok_ratio != null ? `${k.ok_ratio}%（${k.ok}/${k.linkable}）` : "未接続",
       detail: k
-        ? `名簿外の口座 ${k.off_list}（うち止まり ${k.off_list_error}・手動のみ ${k.off_list_manual_only}・長期停止 ${k.off_list_long_dead}）。松野さんの操作が要る物 ${k.owner_actions}件` +
-          (k.max_stopped_days != null ? `。最長の止まり ${k.max_stopped_days}日` : "")
+        ? `正常 ${k.ok}・止まり ${k.stopped}・手動のみ ${k.manual_only ?? "—"}・長期停止 ${k.long_dead ?? "—"}・要判断 ${k.needs_decision ?? "—"}` +
+          (k.excluded ? `・分母外 ${k.excluded}` : "") +
+          (top.length ? `。止まりの長い順: ${top.map((t) => `${t.name}（${t.days != null ? Math.round(t.days) : "—"}日）`).join("・")}` : "") +
+          (zaim?.decisions_error ? `。決めた区分を読めませんでした（${zaim.decisions_error}）` : "")
         : "Mac の scripts/jarvis_zaim_link_kpi.py --push がまだ写していません",
-      target: "名簿の口座 100% 正常・止まり 0",
-      state: !k ? "unconnected" : ok ? "ok" : "behind",
+      target: "全口座 100% 正常・止まり 0・要判断 0",
+      state: zaimState(k),
       delta: k?.ok_ratio != null ? deltaText(k.ok_ratio, valueDaysAgo(pts, now, 7), "pt", 1) : null,
       spark: weeklyLast(pts, weeks9),
       sparkLabel: "正常の割合（週の最後の値）",
@@ -441,7 +448,7 @@ export default async function KpiPage() {
       stale: !zaim || (ageLabel(zaim.generated_at, now).hours ?? 99) > 36,
       source: "sync_meta.kpi_zaim_link と metrics kpi_zaim_link_ok_ratio（scripts/jarvis_zaim_link_kpi.py・毎日 12:00 の CSV 取込みの後）",
       definition:
-        "正常＝監視の名簿（config/zaim_bank_sync_watch.yaml）の口座のうち、CSV の最終日か Zaim の最終更新が閾値内の物。分母は名簿から既知の連携不可を外した数。名簿外＝Zaim の連携設定ページにあるが名簿に無い口座（入れるか外すかは松野さん）。",
+        "分母＝Zaim の連携設定ページの全口座（＋名簿にあるが画面で個別に見えない口座）−既知の連携不可−松野さんが「解除」と決めた口座。正常＝更新が閾値内の口座と「手動で続ける」と決めた口座。手動のみ・長期停止は松野さんが決めるまで分母に入れたまま「要判断」。名簿（監視の対象）に無い口座は自動で「名簿外」と数える。決めた区分は Mac の非公開ファイル .jarvis_state/zaim_link_decisions.private.json。",
       href: "#zaim-detail",
     });
   }
@@ -606,25 +613,11 @@ export default async function KpiPage() {
       ) : (
         <>
           <p className="meta">
-            判定 {formatJstYmdHm(zaim.generated_at)}・連携設定ページの写し {zaim.snapshot_at ? formatJstYmdHm(zaim.snapshot_at) : "なし"}（週2回）。再連携はここからは行いません。
+            判定 {formatJstYmdHm(zaim.generated_at)}・連携設定ページの写し {zaim.snapshot_at ? formatJstYmdHm(zaim.snapshot_at) : "なし"}（週2回）・
+            決めた区分 {zaim.decisions_n ?? 0}件。再連携はここからは行いません。
           </p>
           <section className="card kpi-list">
-            <p className="billing-summary-kicker">名簿の口座で止まっている物（{zaim.stopped.length}件）</p>
-            {zaim.stopped.length === 0 ? (
-              <p className="meta">ありません。既知の連携不可 {zaim.unlinkable.length}件は分母から外しています。</p>
-            ) : (
-              <ul>
-                {zaim.stopped.map((s) => (
-                  <li key={s.label}>
-                    <strong>{s.label}</strong>（{s.days ?? "—"}日・{s.cause}）— {s.fix}
-                    {s.owner ? <span className="kpi-draft">松野さんの操作</span> : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-          <section className="card kpi-list">
-            <p className="billing-summary-kicker">松野さんの操作が要る物（{zaim.owner_actions.length}件）</p>
+            <p className="billing-summary-kicker">松野さんの操作・判断が要る物（{zaim.owner_actions.length}件）</p>
             {zaim.owner_actions.length === 0 ? (
               <p className="meta">ありません。</p>
             ) : (
@@ -639,7 +632,7 @@ export default async function KpiPage() {
             )}
           </section>
           <section className="card kpi-list">
-            <p className="billing-summary-kicker">名簿の外にある口座（{zaim.off_list.length}件）— 名簿に入れるか、Zaim から外すか</p>
+            <p className="billing-summary-kicker">全口座（{zaim.accounts.length}件・止まりの長い順）</p>
             <table className="prop-event-table">
               <thead>
                 <tr>
@@ -650,12 +643,16 @@ export default async function KpiPage() {
                 </tr>
               </thead>
               <tbody>
-                {zaim.off_list.map((x) => (
+                {zaim.accounts.map((x) => (
                   <tr key={x.name}>
-                    <td>{x.name}</td>
                     <td>
-                      {{ error: "止まり", manual_only: "手動のみ", long_dead: "長期停止", alive: "動いている" }[x.class]}
+                      {x.name}
+                      {x.on_list ? "" : <span className="kpi-draft">名簿外</span>}
+                    </td>
+                    <td>
+                      {ZAIM_STATUS_LABEL[x.status] || x.status}
                       {x.cause ? `（${x.cause}）` : ""}
+                      {x.excluded_why ? `（${x.excluded_why}）` : ""}
                     </td>
                     <td>{x.age_days != null ? `${Math.round(x.age_days)}日前` : "—"}</td>
                     <td className="meta">{x.fix || "—"}</td>
@@ -663,12 +660,10 @@ export default async function KpiPage() {
                 ))}
               </tbody>
             </table>
-            {zaim.not_on_screen.length ? (
-              <p className="meta">
-                名簿にあるが画面で個別に見つからない口座: {zaim.not_on_screen.map((x) => x.label).join("・")}
-                （画面の「ほか N 件」の束の中にある可能性。CSV の最終日で判定しています）
-              </p>
-            ) : null}
+            <p className="meta">
+              既知の連携不可 {zaim.unlinkable.length}件は分母から外しています。名簿外の口座を名簿に入れる・手動で続ける・解除するは松野さんが決め、
+              Mac の .jarvis_state/zaim_link_decisions.private.json に置きます。
+            </p>
           </section>
         </>
       )}

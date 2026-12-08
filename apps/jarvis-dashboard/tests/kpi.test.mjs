@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   sortCards, weekStartJst, lastWeeks, deltaText, decisionWho, decisionWeekly, promotedCount, paceWeekly,
-  scheduleHealth, monthlyCf, parseZaimKpi, weeklyLast, valueDaysAgo, splitGraduated, diaryDays, projectEta,
+  scheduleHealth, monthlyCf, parseZaimKpi, zaimState, weeklyLast, valueDaysAgo, splitGraduated, diaryDays, projectEta,
 } from '../lib/kpi.ts';
 
 const NOW = Date.parse('2026-12-08T12:00:00+09:00'); // 火曜
@@ -80,7 +80,12 @@ test('Zaim KPI の読み取りと推移', () => {
   assert.equal(parseZaimKpi('xx'), null);
   assert.equal(parseZaimKpi('{}'), null);
   const z = parseZaimKpi(JSON.stringify({ generated_at: 'x', kpi: { ok_ratio: 100 } }));
-  assert.deepEqual(z.off_list, []);
+  assert.deepEqual(z.accounts, []);
+  assert.deepEqual(z.top_stopped, []);
+  assert.equal(zaimState(null), 'unconnected');
+  assert.equal(zaimState({ ok_ratio: 100, stopped: 0, needs_decision: 0 }), 'ok');
+  assert.equal(zaimState({ ok_ratio: 100, stopped: 0, needs_decision: 2 }), 'behind');
+  assert.equal(zaimState({ ok_ratio: 62.5, stopped: 6, needs_decision: 9 }), 'behind');
   const pts = [{ day: '2026-11-25', value: 90 }, { day: '2026-12-01', value: 95 }, { day: '2026-12-02', value: 100 }, { day: '2026-12-08', value: 100 }];
   assert.deepEqual(weeklyLast(pts, ['2026-11-23', '2026-11-30', '2026-12-07']), [90, 100, 100]);
   assert.equal(valueDaysAgo(pts, NOW, 7), 95);

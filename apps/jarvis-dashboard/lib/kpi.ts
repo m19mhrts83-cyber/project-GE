@@ -212,40 +212,63 @@ export function monthlyCf(rows: CfRow[], nowMs: number, n = 6) {
 
 /* ---------- 8. Zaim 連携 ---------- */
 
+export type ZaimStatus = "ok" | "manual_kept" | "stopped" | "manual_only" | "long_dead" | "excluded";
+
+export type ZaimAccount = {
+  name: string;
+  status: ZaimStatus;
+  on_list: boolean;
+  age_days: number | null;
+  group?: string | null;
+  decision?: string | null;
+  excluded_why?: string;
+  not_on_screen?: boolean;
+  cause?: string;
+  fix?: string;
+  owner?: boolean;
+  owner_note?: string;
+};
+
+/**
+ * scripts/jarvis_zaim_link_kpi.py が写す形（2026-12-08 改め: 分母＝画面の全口座）。
+ * 分母 = 画面の全口座（＋名簿にあるが画面で個別に見えない口座）− 既知の連携不可 − 松野さんが解除と決めた口座。
+ * 手動のみ・長期停止は松野さんが決めるまで分母に入れたまま「要判断」。
+ */
 export type ZaimKpi = {
   generated_at: string;
   snapshot_at?: string | null;
   bank_sync_at?: string | null;
+  decisions_n?: number;
+  decisions_error?: string | null;
   kpi: {
     ok_ratio: number | null;
     ok: number;
     linkable: number;
     stopped: number;
+    manual_only?: number;
+    long_dead?: number;
+    needs_decision?: number;
+    manual_kept?: number;
+    excluded?: number;
     max_stopped_days: number | null;
-    unlinkable: number;
     screen_total: number;
     off_list: number;
-    off_list_error: number;
-    off_list_manual_only: number;
-    off_list_long_dead: number;
-    off_list_alive: number;
-    not_on_screen: number;
+    off_list_stopped?: number;
     owner_actions: number;
   };
-  stopped: { label: string; kind: string; days: number | null; cause: string; fix: string; owner: boolean; owner_note?: string }[];
+  top_stopped: { name: string; days: number | null; cause?: string; on_list: boolean }[];
+  accounts: ZaimAccount[];
   unlinkable: { label: string }[];
-  off_list: {
-    name: string;
-    group?: string | null;
-    age_days: number | null;
-    class: "error" | "manual_only" | "long_dead" | "alive";
-    cause?: string;
-    fix?: string;
-    owner?: boolean;
-    owner_note?: string;
-  }[];
-  not_on_screen: { id: string; label: string }[];
   owner_actions: { name: string; cause: string; fix: string; note?: string; where: string }[];
+};
+
+export const ZAIM_STATUS_LABEL: Record<ZaimStatus, string> = {
+  ok: "正常",
+  manual_kept: "手動で続ける",
+  stopped: "止まり",
+  manual_only: "手動のみ（要判断）",
+  long_dead: "長期停止（要判断）",
+  excluded: "分母外",
 };
 
 export function parseZaimKpi(raw: unknown): ZaimKpi | null {
@@ -255,15 +278,20 @@ export function parseZaimKpi(raw: unknown): ZaimKpi | null {
     if (!v || typeof v !== "object" || !v.kpi || typeof v.kpi !== "object") return null;
     return {
       ...v,
-      stopped: Array.isArray(v.stopped) ? v.stopped : [],
+      top_stopped: Array.isArray(v.top_stopped) ? v.top_stopped : [],
+      accounts: Array.isArray(v.accounts) ? v.accounts : [],
       unlinkable: Array.isArray(v.unlinkable) ? v.unlinkable : [],
-      off_list: Array.isArray(v.off_list) ? v.off_list : [],
-      not_on_screen: Array.isArray(v.not_on_screen) ? v.not_on_screen : [],
       owner_actions: Array.isArray(v.owner_actions) ? v.owner_actions : [],
     } as ZaimKpi;
   } catch {
     return null;
   }
+}
+
+/** Zaim カードの状態: 全口座 100% 正常・止まり0・要判断0 で達成 */
+export function zaimState(k: ZaimKpi["kpi"] | null | undefined): "ok" | "behind" | "unconnected" {
+  if (!k || k.ok_ratio == null) return "unconnected";
+  return k.ok_ratio >= 100 && k.stopped === 0 && !(k.needs_decision ?? 0) ? "ok" : "behind";
 }
 
 /** 日ごとの値を、週の最後の値に寄せる（古い→新しい） */
