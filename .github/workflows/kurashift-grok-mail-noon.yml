@@ -26,6 +26,7 @@ jobs:
     uses: ./.github/workflows/_kick-guard.yml
     permissions:
       actions: read
+      contents: read
 
   grok-mail-noon:
     needs: guard

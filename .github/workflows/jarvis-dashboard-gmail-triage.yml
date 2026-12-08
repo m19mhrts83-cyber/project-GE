@@ -51,7 +51,8 @@ on:
 concurrency:
   # 日中便が遅れて走った 05:00 本便を取り消さないよう、本便と日中便で別の列にする
   group: jarvis-dashboard-gmail-triage-${{ (github.event.schedule == '0 0-12/2 * * *' || github.event.inputs.daytime == 'true') && 'day' || 'main' }}
-  cancel-in-progress: true
+  # 本便の列は取り消さず待たせる（定刻キックの回を遅延 schedule が途中で止めないように。待った後 guard が skip）
+  cancel-in-progress: ${{ github.event.schedule == '0 0-12/2 * * *' || github.event.inputs.daytime == 'true' }}
 
 jobs:
   # 05:00 本便だけ Mac 定刻キック（jarvis_gha_precise_kick.py）との二重実行を防ぐ。
@@ -61,6 +62,7 @@ jobs:
     uses: ./.github/workflows/_kick-guard.yml
     permissions:
       actions: read
+      contents: read
 
   triage:
     needs: guard

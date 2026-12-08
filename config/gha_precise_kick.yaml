@@ -5,6 +5,8 @@
 #
 # main_marker_step（任意）: 指定すると「実行済み」を本便だけで数える。日中便で skipped になる本便専用ステップ名を書く
 # time: JST "HH:MM" / weekdays: 1=月 … 7=日（省略で毎日）/ grace_min: これを過ぎたら今日は諦めて schedule に任せる
+# time は workflow の schedule cron（UTC）と同じ時刻にする（test_gha_kick_slot が突き合わせる）
+# 「実行済み」は time 以降に作られた実行だけで数える（前日枠の遅延便は数えない・scripts/gha_kick_slot.py）
 repo: m19mhrts83-cyber/project-GE
 jobs:
   - workflow: jarvis-dashboard-gmail-triage.yml
@@ -21,3 +23,7 @@ jobs:
     time: "16:05"
     weekdays: [1, 2, 3, 4, 5]
 grace_min: 90
+# 差し替え: guard（.github/workflows/_kick-guard.yml）とキック共通の設定
+guard:
+  cron_lookback_days: 8  # schedule の cron が直前に発火した時刻（枠）を探す日数
+  list_limit: 30  # 枠以降の実行を読む件数（gh run list -L）
