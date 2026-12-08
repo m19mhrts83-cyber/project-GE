@@ -584,6 +584,16 @@ def heal_handoff_status(sb: Any, deal: dict[str, Any]) -> dict[str, Any] | None:
     return deal
 
 
+def owner_requeue_of(deal: dict[str, Any]) -> dict[str, Any] | None:
+    """summary_json.owner_requeue（true または {active, reason, at, by}）。無効・未設定は None。"""
+    v = sj_of(deal).get("owner_requeue")
+    if v is True:
+        return {"active": True}
+    if isinstance(v, dict) and v.get("active", True) is not False:
+        return dict(v)
+    return None
+
+
 def classify_lane(deal: dict[str, Any]) -> dict[str, Any]:
     """A / B / C 振分。Web 再調査しない。"""
     from jarvis_kurashift_re_inquiry_rules import evaluate_inquiry_candidate
@@ -630,6 +640,24 @@ def classify_lane(deal: dict[str, Any]) -> dict[str, Any]:
             "three_points": three,
             "eval": ev,
             "orca": True,
+        }
+
+    # 本人が「B で聞き直す」と決めた行（summary_json.owner_requeue）は、ふるい・聞く価値にかかわらず B。
+    # 自動送信にはしない（Bカードの yes 待ち）。2026-12-09 松野さん決定（アイテム373）。
+    rq = owner_requeue_of(deal)
+    if rq:
+        return {
+            "lane": "B",
+            "reason": f"本人が聞き直しを指定（{rq.get('reason') or '理由なし'}）",
+            "reason_code": "owner_requeue",
+            "listen": listen,
+            "inquiry_action": action,
+            "inquiry_status": inq,
+            "has_to": has_to,
+            "tier3": bool(ev.get("tier3")),
+            "three_points": three,
+            "eval": ev,
+            "owner_requeue": rq,
         }
 
     # C: 保留・見送り・investigate_only
