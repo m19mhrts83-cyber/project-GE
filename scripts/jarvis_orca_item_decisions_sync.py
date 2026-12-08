@@ -5,6 +5,8 @@
 拾うもの: アイテムの活動のうち actor.kind == "owner" の commented
   - ボタン回答（data.answers あり）… ai_proposal = 答えた問い（ボットの comment 本文）
   - 自由記述（data.plain）          … ai_proposal は空（直前の問いを勝手に当てない）
+  - 「その他」に文で答えたもの（ラベルに無い答え）も自由記述。自由記述は本文をそのまま final_text と note に残し、
+    payload.kind=free_text（ボタンは kind=button・note は空）
   - 見送り（data.skipped）          … action = skip
 1行 = surface=orca_item・source=owner・target_type=item・target_id=<番号>・final_text=答え。
 二重防止: idem_key = orca_item:<番号>:<コメント時刻ms>（既にある行は足さない・既存行は変えない）。
@@ -75,6 +77,44 @@ def list_item_numbers(run: Runner, since_ms: int) -> dict[int, dict]:
     return items
 
 
+def _option_labels(asked: dict | None) -> set[str]:
+    data = (asked or {}).get("data") or {}
+    labels: set[str] = set()
+    ask = data.get("ask") or {}
+    for q in ask.get("questions") or []:
+        for o in q.get("options") or []:
+            if isinstance(o, dict) and o.get("label"):
+                labels.add(str(o["label"]).strip())
+    for d in data.get("decisions") or []:  # 古い形（decisions[].replies[].label）
+        for o in (d or {}).get("replies") or []:
+            if isinstance(o, dict) and o.get("label"):
+                labels.add(str(o["label"]).strip())
+    return labels
+
+
+def is_free_text(data: dict, asked: dict | None) -> bool:
+    """ボタン（選択肢のラベル）でなく、松野さんが文で書いた答えなら True。
+
+    ボタンの答えは「ラベル」か、複数問なら「問い → ラベル」の行の並びで届く。
+    1行でもラベルに無い答えがあれば自由記述（「その他」）とみなす。問いが読めず判定できない時も自由記述。
+    """
+    if data.get("plain") or not data.get("answers"):
+        return True
+    if data.get("skipped"):
+        return False
+    labels = _option_labels(asked)
+    if not labels:
+        return True
+    lines = [ln.strip() for ln in str(data.get("text") or "").splitlines() if ln.strip()]
+    if not lines:
+        return False
+    for ln in lines:
+        ans = ln.rsplit("→", 1)[-1].strip() if "→" in ln else ln
+        if ans not in labels:
+            return True
+    return False
+
+
 def owner_answer_rows(item: dict, events: list[dict], since_ms: int) -> list[dict[str, Any]]:
     """1アイテムの活動から、松野さんの答えを owner_decisions の行にする。"""
     by_id = {e.get("id"): e for e in events}
@@ -99,10 +139,11 @@ def owner_answer_rows(item: dict, events: list[dict], since_ms: int) -> list[dic
             action = "answer"
         else:
             action = "comment"
+        free = is_free_text(data, asked)
         payload: dict[str, Any] = {
             "item_number": number,
             "event_id": e.get("id"),
-            "kind": "button" if data.get("answers") and not data.get("plain") else "free_text",
+            "kind": "free_text" if free else "button",
             "item_status": item.get("status"),
         }
         if data.get("answers"):
@@ -119,7 +160,9 @@ def owner_answer_rows(item: dict, events: list[dict], since_ms: int) -> list[dic
             surface=SURFACE, action=action, source="owner",
             target_type="item", target_id=str(number), employee=bot,
             subject=item.get("title"), ai_proposal=question, final_text=text,
-            note=None,  # 理由は補作しない
+            # 自由記述（「その他」・ボタン以外の文）は理由や次回からの基準が入りやすいので、本文をそのまま note にも残す。
+            # ボタンの答えは理由を持たないので空（補作しない）
+            note=text if free else None,
             payload=payload, idem_key=f"{SURFACE}:{number}:{at}",
             decided_at=datetime.fromtimestamp(at / 1000, JST).isoformat(),
         ))

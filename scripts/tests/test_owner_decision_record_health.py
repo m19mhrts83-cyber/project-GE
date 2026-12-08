@@ -87,7 +87,8 @@ def ev(i, kind, actor, data, at):
 class OrcaItemRowsTest(unittest.TestCase):
     item = {"number": 347, "title": "古いスレッドの取りこぼし", "status": "waiting", "owner": {"name": "100連絡・物件動向_こんぶ隊長"}}
     events = [
-        ev("e1", "commented", "bot", {"text": "週1で見に行きますか？", "ask": {}}, 1796690649652),
+        ev("e1", "commented", "bot", {"text": "週1で見に行きますか？", "ask": {"questions": [
+            {"prompt": "週1で見に行きますか？", "options": [{"label": "足す"}, {"label": "足さない"}]}]}}, 1796690649652),
         ev("e2", "commented", "owner", {"text": "足す", "answers": "e1", "requestId": "r"}, 1796692304303),
         ev("e3", "status", "owner", {"from": "needs_you", "to": "in_progress"}, 1796692304303),
         ev("e4", "commented", "owner", {"text": "差分だけでよい？", "plain": True}, 1796698179723),
