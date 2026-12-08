@@ -280,6 +280,390 @@
           }
         ]
       }
+    },
+    {
+      "date": "2026-12-09",
+      "method": "実画面（本番・ログイン済みの内蔵ブラウザ）PC 1440／スマホ 390・各アプリ6ページ。見るだけで押す操作はしていない（操作後の知らせは画面とコードで確認）。速さは各1回の初回描画の実測",
+      "by": "Claude",
+      "scores": {
+        "dashboard": {
+          "world": {
+            "clarity": 5,
+            "speed": 6,
+            "efficiency": 6,
+            "visual": 5,
+            "feedback": 5,
+            "mobile": 6,
+            "focus": 6,
+            "readability": 5
+          },
+          "japan": {
+            "clarity": 6,
+            "speed": 7,
+            "efficiency": 7,
+            "visual": 6,
+            "feedback": 6,
+            "mobile": 7,
+            "focus": 7,
+            "readability": 6
+          }
+        },
+        "kurashift": {
+          "world": {
+            "clarity": 4,
+            "speed": 3,
+            "efficiency": 3,
+            "visual": 5,
+            "feedback": 4,
+            "mobile": 4,
+            "focus": 4,
+            "readability": 5
+          },
+          "japan": {
+            "clarity": 5,
+            "speed": 4,
+            "efficiency": 4,
+            "visual": 6,
+            "feedback": 5,
+            "mobile": 5,
+            "focus": 5,
+            "readability": 6
+          }
+        },
+        "loopware": {
+          "world": {
+            "clarity": 7,
+            "speed": 8,
+            "efficiency": 7,
+            "visual": 7,
+            "feedback": 6,
+            "mobile": 7,
+            "focus": 8,
+            "readability": 6
+          },
+          "japan": {
+            "clarity": 8,
+            "speed": 9,
+            "efficiency": 8,
+            "visual": 8,
+            "feedback": 7,
+            "mobile": 8,
+            "focus": 9,
+            "readability": 7
+          }
+        }
+      },
+      "improvements": {
+        "dashboard": [
+          {
+            "axis": "focus",
+            "gap": "ホームに帯が11本並び、Superhuman・freeeの「やること中心」と比べて大事な件が埋もれる",
+            "next": "ホームを「いまやること」と判断待ちの2帯に絞り、残りは折りたたみか各ページへ",
+            "status": "done",
+            "done_on": "2026-12-07",
+            "pr": "https://github.com/m19mhrts83-cyber/project-GE/pull/920"
+          },
+          {
+            "axis": "clarity",
+            "gap": "左ナビの項目が35個。Linearは数項目＋⌘K",
+            "next": "ナビは毎日使う5〜7個だけにし、残りは⌘Kパレットから呼ぶ"
+          },
+          {
+            "axis": "visual",
+            "gap": "画面内の直書きスタイルが約470か所、文字サイズが28種類で型が揃っていない",
+            "next": "文字サイズを5段（小・本文・中見出し・見出し・数値）に決め、カードとボタンを共通部品に寄せる"
+          },
+          {
+            "axis": "mobile",
+            "gap": "スマホ用の調整が一部の画面だけ",
+            "next": "ホームとパートナーの2画面をスマホ幅で見直し、押す場所を48px以上に",
+            "status": "done",
+            "done_on": "2026-12-07",
+            "pr": "https://github.com/m19mhrts83-cyber/project-GE/pull/917"
+          },
+          {
+            "axis": "feedback",
+            "gap": "完了ボタンの後に「元に戻す」が無い操作がある",
+            "next": "既読・完了・見送りに共通の「元に戻す」トーストを付ける"
+          },
+          {
+            "axis": "readability",
+            "gap": "メールの振り返りは文字の約3分の2が13px未満",
+            "next": "本文と表の文字を13px以上に上げ、補足は折りたたむ"
+          },
+          {
+            "axis": "mobile",
+            "gap": "KPIと社員一覧がスマホで縦17〜24画面あり、目的の場所まで長く送る",
+            "next": "上に要約と見出しへの飛び先を置き、残りは折りたたむ"
+          }
+        ],
+        "kurashift": [
+          {
+            "axis": "focus",
+            "gap": "トップ画面が1ファイル約1,100行で情報が密。freeeのホームは「やること」と残高だけ",
+            "next": "トップを「今月の要対応」と「資産の現在地」の2つに絞り、詳細は各ページへ"
+          },
+          {
+            "axis": "visual",
+            "gap": "直書きスタイルが約1,280か所で、画面ごとに見た目がばらつく",
+            "next": "表・カード・数値表示の共通部品を作り、よく使う画面から置き換える"
+          },
+          {
+            "axis": "speed",
+            "gap": "読み込み中の骨組み表示（loading）が1画面も無い",
+            "next": "重い画面（ライフプラン・MQ・家計BS）に骨組み表示を足す"
+          },
+          {
+            "axis": "efficiency",
+            "gap": "ショートカットや一括操作がほぼ無い",
+            "next": "ダッシュボードと同じ⌘Kパレットを入れる"
+          },
+          {
+            "axis": "feedback",
+            "gap": "保存や取込の完了・失敗の知らせが少ない",
+            "next": "保存・取込の結果を共通のトーストで出す"
+          },
+          {
+            "axis": "speed",
+            "gap": "ホーム・物件一覧・MQの初回描画が4〜8秒（物件一覧が最長）",
+            "next": "先に骨組みを出し、物件一覧は最初の数十件だけ読み込む"
+          },
+          {
+            "axis": "feedback",
+            "gap": "失敗したジョブの理由が生のファイルパスや終了コードのまま出る",
+            "next": "「何が失敗し、次に何を押すか」を短い日本語にし、詳細は開いて見る"
+          },
+          {
+            "axis": "mobile",
+            "gap": "スマホは上の帯が画面の2割を占め、丸い「声を残す」ボタンが本文に重なり、物件一覧は縦約40画面",
+            "next": "帯を1段に縮め、ボタンの逃げ余白を取り、一覧は絞り込み後の件数だけ見せる"
+          },
+          {
+            "axis": "clarity",
+            "gap": "各ページの冒頭に長い説明文と記号つきの用語が並び、操作が下に押し出される",
+            "next": "説明は「記号・用語の意味」に寄せ、冒頭は1行と主な操作だけにする"
+          }
+        ],
+        "loopware": [
+          {
+            "axis": "visual",
+            "gap": "文字サイズが34種類。Things 3は4〜5段",
+            "next": "文字サイズを5段に揃え、判断ボタンの色の意味を全画面で統一",
+            "status": "done",
+            "done_on": "2026-12-05",
+            "pr": "https://github.com/m19mhrts83-cyber/project-GE/pull/826"
+          },
+          {
+            "axis": "speed",
+            "gap": "読み込み中の骨組み表示が無く、次の1件が出るまで間がある",
+            "next": "次の数件を先に読み込み、判断した瞬間に次を出す（楽観的更新）",
+            "status": "done",
+            "done_on": "2026-12-05",
+            "pr": "https://github.com/m19mhrts83-cyber/project-GE/pull/828"
+          },
+          {
+            "axis": "efficiency",
+            "gap": "Enter/Escはあるが、Superhumanのように全判断をキー1つでは押せない",
+            "next": "採る・見送る・迷うに1/2/3キーを割り当て、画面に小さく表示",
+            "status": "done",
+            "done_on": "2026-12-05",
+            "pr": "https://github.com/m19mhrts83-cyber/project-GE/pull/828"
+          },
+          {
+            "axis": "clarity",
+            "gap": "デスク・残り・ルール・週次などの行き来が初見では分かりにくい",
+            "next": "上部に3〜4個のタブを固定し、今どこにいるかを明示",
+            "status": "done",
+            "done_on": "2026-12-05",
+            "pr": "https://github.com/m19mhrts83-cyber/project-GE/pull/826"
+          },
+          {
+            "axis": "mobile",
+            "gap": "まとめて判断の下の固定帯が、カードの完了・残すボタンに重なる",
+            "next": "固定帯の高さぶんの余白を取り、未選択の間は帯を小さくする"
+          },
+          {
+            "axis": "readability",
+            "gap": "暗い背景の灰色の小さい文字（根拠・補足）が読みにくい",
+            "next": "補足文字の色を一段明るくし、13px未満をなくす"
+          },
+          {
+            "axis": "clarity",
+            "gap": "スマホではデスクの下の札が右で切れ、先があるか分かりにくい",
+            "next": "札を1画面に収めるか、続きがある印を付ける"
+          }
+        ]
+      },
+      "rescored": [
+        {
+          "app": "dashboard",
+          "axis": "clarity",
+          "world": 5,
+          "japan": 6,
+          "note": "ホームは「判断待ち」「今やること」で迷わないが、左ナビは今も20項目超"
+        },
+        {
+          "app": "dashboard",
+          "axis": "speed",
+          "world": 6,
+          "japan": 7,
+          "note": "6ページの初回描画はおおむね0.4〜1.0秒（ホーム初回だけ約3秒）。Linearの即時反映には届かない"
+        },
+        {
+          "app": "dashboard",
+          "axis": "efficiency",
+          "world": 6,
+          "japan": 7,
+          "note": "⌘K・処理キューのキー操作・ホームの一押しがある。メール系は判断デスクへの移動が1段入る"
+        },
+        {
+          "app": "dashboard",
+          "axis": "visual",
+          "world": 5,
+          "japan": 6,
+          "note": "左ナビとカードの型は揃うが、文字サイズがホームで31種類・社員一覧で33種類"
+        },
+        {
+          "app": "dashboard",
+          "axis": "feedback",
+          "world": 5,
+          "japan": 6,
+          "note": "更新時刻や残り件数は見える。完了後の「元に戻す」は押していないので画面とコードでの確認まで"
+        },
+        {
+          "app": "dashboard",
+          "axis": "mobile",
+          "world": 6,
+          "japan": 7,
+          "note": "横はみ出し無し・ホームとパートナーの押す所はほぼ40px以上。KPIと社員一覧は縦17〜24画面と長い"
+        },
+        {
+          "app": "dashboard",
+          "axis": "focus",
+          "world": 6,
+          "japan": 7,
+          "note": "ホームは2帯と「その他」折りたたみになった。下に財務や月次の知らせカードがまだ続く"
+        },
+        {
+          "app": "dashboard",
+          "axis": "readability",
+          "world": 5,
+          "japan": 6,
+          "note": "見出しと本文は大きいが、メールの振り返りは文字の約3分の2が13px未満"
+        },
+        {
+          "app": "kurashift",
+          "axis": "clarity",
+          "world": 4,
+          "japan": 5,
+          "note": "左ナビは3群で分かるが、不動産はレーンの札が約10個並び、各ページ冒頭の説明が長い"
+        },
+        {
+          "app": "kurashift",
+          "axis": "speed",
+          "world": 3,
+          "japan": 4,
+          "note": "初回描画が長い画面で4〜8秒（ホーム・物件一覧・MQ）。読み込み中の骨組みが無い"
+        },
+        {
+          "app": "kurashift",
+          "axis": "efficiency",
+          "world": 3,
+          "japan": 4,
+          "note": "⌘Kや一括の近道が無く、条件の札を何度も押して絞る"
+        },
+        {
+          "app": "kurashift",
+          "axis": "visual",
+          "world": 5,
+          "japan": 6,
+          "note": "色・カード・左ナビは画面間で揃っている。コード読みの前回より実画面の統一感は良い"
+        },
+        {
+          "app": "kurashift",
+          "axis": "feedback",
+          "world": 4,
+          "japan": 5,
+          "note": "ホームに失敗と鮮度が出る。ただし失敗の理由が生のファイルパスや終了コードのまま"
+        },
+        {
+          "app": "kurashift",
+          "axis": "mobile",
+          "world": 4,
+          "japan": 5,
+          "note": "横はみ出し無し。ただし上の帯が大きく、小さい押し所が多く、物件一覧は縦約40画面"
+        },
+        {
+          "app": "kurashift",
+          "axis": "focus",
+          "world": 4,
+          "japan": 5,
+          "note": "ホーム最上部に「いまやること」がある。その下は説明と数字が11画面続く"
+        },
+        {
+          "app": "kurashift",
+          "axis": "readability",
+          "world": 5,
+          "japan": 6,
+          "note": "カードの見出しと数値は大きい。物件一覧は文字の約3割が13px未満で長文が多い"
+        },
+        {
+          "app": "loopware",
+          "axis": "clarity",
+          "world": 7,
+          "japan": 8,
+          "note": "上の4タブと下の札で現在地が分かる。スマホは札の右端が切れる"
+        },
+        {
+          "app": "loopware",
+          "axis": "speed",
+          "world": 8,
+          "japan": 9,
+          "note": "6ページの初回描画は0.2〜0.3秒（デスク初回だけ約1.2秒）。骨組み表示と先読みが入った"
+        },
+        {
+          "app": "loopware",
+          "axis": "efficiency",
+          "world": 7,
+          "japan": 8,
+          "note": "判断に1〜4・0のキーと左右スワイプ、まとめて判断がある。⌘Kは無い"
+        },
+        {
+          "app": "loopware",
+          "axis": "visual",
+          "world": 7,
+          "japan": 8,
+          "note": "文字サイズは1画面3〜6種類、判断ボタンの色も揃う。PC幅は中央の細い列だけ"
+        },
+        {
+          "app": "loopware",
+          "axis": "feedback",
+          "world": 6,
+          "japan": 7,
+          "note": "件数・進み具合・確定済みの帯が出る。「元に戻す」は押していないのでコードでの確認まで"
+        },
+        {
+          "app": "loopware",
+          "axis": "mobile",
+          "world": 7,
+          "japan": 8,
+          "note": "デスクは親指の届く下に判断ボタンを固定。まとめて判断では下の固定帯がボタンに重なる"
+        },
+        {
+          "app": "loopware",
+          "axis": "focus",
+          "world": 8,
+          "japan": 9,
+          "note": "1件ずつ出る作りで雑音が少ない。まとめて判断は絞り込みの札が多い"
+        },
+        {
+          "app": "loopware",
+          "axis": "readability",
+          "world": 6,
+          "japan": 7,
+          "note": "本文は大きいが、暗い背景の灰色の小さい文字が読みにくい"
+        }
+      ]
     }
   ]
 }
