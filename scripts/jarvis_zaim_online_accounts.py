@@ -224,6 +224,31 @@ def apply_visibility(accounts: list[dict[str, Any]], vis: dict[str, Any] | None)
     return {"status": "ok", "hidden_accounts": n_hidden, "hidden_names": len(hidden), "visible_names": len(shown)}
 
 
+ACCOUNTS_HTML_NAME = "accounts_latest.html"
+
+
+def ensure_visibility(snap: dict[str, Any], html_path: Path | None = None) -> dict[str, Any]:
+    """写しに非表示の印が無い時（--from-html で書き直された等）、最後に保存した口座設定ページで補う。
+
+    非表示の設定はめったに変わらないので、口座設定ページの取得時刻（ファイルの更新時刻）を添えて使う。
+    ファイルも読めなければ、そのまま返す（KPI は「非表示は読めない」と出す）。"""
+    if not snap or (snap.get("hidden_check") or {}).get("status") == "ok":
+        return snap
+    accounts = snap.get("accounts") or []
+    path = html_path or (HTML_DIR / ACCOUNTS_HTML_NAME)
+    if not accounts or not path.is_file():
+        return snap
+    try:
+        vis = parse_accounts_visibility(path.read_text(encoding="utf-8"))
+    except OSError:
+        return snap
+    check = apply_visibility(accounts, vis)
+    if check.get("status") == "ok":
+        at = datetime.fromtimestamp(path.stat().st_mtime, JST).strftime("%Y-%m-%dT%H:%M:%S%z")
+        snap["hidden_check"] = {**check, "fetched_at": at, "source": "saved_accounts_page"}
+    return snap
+
+
 def _norm_name(s: str) -> str:
     """★・空白（全角含む）を除く。CSV 側の口座名と Zaim 画面の口座名の表記ゆれを吸収する。"""
     return re.sub(r"[★☆\s]+", "", s or "")
@@ -474,6 +499,8 @@ def cmd_from_html(args: argparse.Namespace) -> int:
     if args.accounts_html:
         vis = parse_accounts_visibility(Path(args.accounts_html).read_text(encoding="utf-8"))
         snap["hidden_check"] = {**apply_visibility(accounts, vis), "fetched_at": now_iso()}
+    else:  # 指定が無ければ、最後に保存した口座設定ページで非表示を補う（非表示の印を落とさない）
+        snap = ensure_visibility(snap)
     if args.write:
         save_snapshot(snap)
     print(
@@ -492,7 +519,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--lock-wait", type=int, default=0, help="Playwright 共有ロック待ち秒")
     ap.add_argument("--from-html", default="", help="保存済み HTML を読む（画面を開かない）")
     ap.add_argument("--write", action="store_true", help="--from-html の結果を state に書く")
-    ap.add_argument("--accounts-html", default="", help="--from-html と一緒に、保存済みの口座設定ページ HTML も読む")
+    ap.add_argument("--accounts-html", default="",
+                    help="--from-html と一緒に読む口座設定ページ HTML（省略時は最後に保存した accounts_latest.html）")
     ap.add_argument("--status", action="store_true", help="保存済みの要約だけ表示（口座名は出さない）")
     args = ap.parse_args(argv)
 

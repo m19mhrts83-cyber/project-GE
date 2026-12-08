@@ -393,7 +393,7 @@ def load_inputs() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
 
     cfg = bsc.load_cfg()
     bank = json.loads(BANK_SYNC_PATH.read_text(encoding="utf-8")) if BANK_SYNC_PATH.is_file() else {}
-    snap = zonline.load_snapshot()
+    snap = zonline.ensure_visibility(zonline.load_snapshot())
     return bank, snap, cfg
 
 
