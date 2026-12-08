@@ -16,6 +16,10 @@
      赤: 2回続く／黄: 1回
   N6（代替）画面へ送る元の openchat_thread_health.json の updated_at
      赤: 36時間以上前／黄: 14時間以上前。画面（Jarvis Supabase sync_meta）そのものは読まない
+  N8 週1巡回（scripts/jarvis_openchat_thread_rotation.py・2026-12-08 追加）の thread_rotation_health.json
+     赤: 前回が失敗・再ログインで停止・監視復帰失敗／前回の成功から NIGHT_RED_DAYS 日以上
+     黄: 記録が無い（有効化前なら正常）・見送り・前回の成功から NIGHT_YELLOW_DAYS 日以上・一巡が30日以上
+     参考: 通知に出ていなかった返信を拾った件数。閾値は巡回スクリプトの【差し替え】を読む（1か所）
   N3（DB 件数 ÷ md 件数）は省く: kamiooya-qa の DB を読むには秘密鍵の読込とネットワークが要り、
      precheck の中で安全に読めないため（朝の 4:10 点検・日中の手作業で見る）。
 """
@@ -25,6 +29,8 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import jarvis_openchat_thread_rotation as rotation
 
 JST = timezone(timedelta(hours=9))
 
@@ -180,6 +186,45 @@ def check_n6(health_json: dict | None, now: datetime) -> Result:
     return [], []
 
 
+def check_n8(health: dict | None, now: datetime, live: bool) -> Result:
+    """週1巡回。件数だけ出す（部屋名・スレッド名は出さない）。"""
+    if not live:
+        return [], ["オプチャN8: 週1巡回は最新の1回だけなので過去日は見ない"]
+    if health is None:
+        return [], ["オプチャN8 黄: 週1巡回の記録が無い（有効化前なら正常）"]
+    ab: list[str] = []
+    info: list[str] = []
+    state = str(health.get("state") or "")
+    reason = str(health.get("reason") or "")
+    if state in ("failed", "stopped"):
+        ab.append(f"オプチャN8: 週1巡回の前回が{'再ログイン待ちで停止' if state == 'stopped' else '失敗'}（{reason}）")
+    elif state in ("skipped", "blocked"):
+        info.append(f"オプチャN8 黄: 週1巡回の前回は見送り（{reason}）")
+    if health.get("requires_attention"):
+        ab.append("オプチャN8: 週1巡回のあと常時監視が戻っていない")
+    last = None
+    try:
+        last = datetime.fromisoformat(str(health.get("last_success_at"))).astimezone(JST)
+    except Exception:
+        pass
+    if last is None:
+        info.append("オプチャN8 黄: 週1巡回はまだ一度も成功していない")
+    else:
+        days = (now - last).total_seconds() / 86400
+        if days >= rotation.NIGHT_RED_DAYS:
+            ab.append(f"オプチャN8: 週1巡回が{int(days)}日成功していない")
+        elif days >= rotation.NIGHT_YELLOW_DAYS:
+            info.append(f"オプチャN8 黄: 週1巡回の前回成功から{int(days)}日")
+    cycle = health.get("cycle_days")
+    if "cycle_days" in health and (not isinstance(cycle, (int, float)) or cycle >= rotation.RETENTION_DAYS):
+        info.append(f"オプチャN8 黄: 週1巡回の一巡が{cycle}日（{rotation.RETENTION_DAYS}日以上・優先スレッドは"
+                        f"{health.get('cycle_days_active')}日）")
+    if state == "done":
+        info.append(f"オプチャN8: 週1巡回で通知に出ていなかった返信{int(health.get('appended') or 0)}件"
+                    f"（{int(health.get('threads_with_new') or 0)}本・回した{int(health.get('ok') or 0)}本）")
+    return ab, info
+
+
 # ---- 読み取り（副作用なし） ----
 
 
@@ -236,4 +281,5 @@ def collect(now: datetime, live: bool = True) -> list[Result]:
         check_n4(existing, health, live),
         check_n5(launchd_text, live),
         n6,
+        check_n8(_json(rotation.ROTATION_HEALTH) if rotation.ROTATION_HEALTH.exists() else None, now, live),
     ]
