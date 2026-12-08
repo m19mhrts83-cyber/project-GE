@@ -96,6 +96,10 @@ fi
   # staging → ready / excluded（ノイズのみ除外・検索公開）
   "$PY" "${REPO_DIR}/scripts/jarvis_openchat_publish.py" --apply || true
 
+  # md（正の控え）→ DB → 公開状態 → 埋め込み の突き合わせ（読むだけ）。常時監視を止めている間に
+  # 走らせ、取込の時と同じ md で比べる。件数だけ状態ファイルへ（夜の点検 N9 が読む）
+  "$PY" "${REPO_DIR}/scripts/jarvis_openchat_reconcile.py" --write-health || true
+
   # ダッシュボード /openchat（digest + thread health）
   "$PY" "${REPO_DIR}/scripts/jarvis_openchat_digest.py" --push || true
   "$PY" "${REPO_DIR}/scripts/jarvis_openchat_thread_health.py" --push || true

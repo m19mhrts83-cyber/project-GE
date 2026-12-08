@@ -28,7 +28,7 @@ import os
 import re
 import sys
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -332,8 +332,32 @@ def _norm_val(v: Any) -> Any:
     return v
 
 
+def _norm_ts(v: Any) -> Any:
+    """時刻は「同じ瞬間か」で比べる。
+
+    md 由来は ``…+09:00``、DB（timestamptz）は ``…+00:00`` で返るため、文字列のままだと
+    同じ時刻でも毎回「変更あり」になり、直近14日の全行を staging に戻していた（2026-12-08 確認）。
+    """
+    v = _norm_val(v)
+    if not isinstance(v, str):
+        return v
+    try:
+        dt = datetime.fromisoformat(v.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return v
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone(timedelta(hours=9)))  # 見出し時刻は JST 前提
+    return dt.astimezone(timezone.utc)
+
+
+TIMESTAMP_FIELDS = frozenset({"posted_at"})
+
+
 def row_fingerprint(row: dict[str, Any]) -> tuple[Any, ...]:
-    return tuple(_norm_val(row.get(k)) for k in COMPARE_FIELDS)
+    return tuple(
+        _norm_ts(row.get(k)) if k in TIMESTAMP_FIELDS else _norm_val(row.get(k))
+        for k in COMPARE_FIELDS
+    )
 
 
 def partition_diff_rows(
@@ -633,6 +657,41 @@ def export_for_grok(entries: list[dict[str, Any]], output_path: Path) -> None:
     print(f"   primary={len(primary)} secondary={len(secondary)}")
 
 
+ROUTES_YAML = REPO / "line_unofficial_poc" / "open_chat_routes.yaml"
+
+
+def load_routes(routes_yaml: Path = ROUTES_YAML) -> list[dict[str, Any]]:
+    return yaml.safe_load(routes_yaml.read_text(encoding="utf-8")).get("routes", []) or []
+
+
+def parse_routes(
+    routes: list[dict[str, Any]], *, limit: int = 0, verbose: bool = False
+) -> tuple[list[dict[str, Any]], int]:
+    """全ルートの md を読む。Returns (entries, md が無いルート数)。
+
+    取込（main）と突き合わせ（jarvis_openchat_reconcile.py）で同じ読み方・同じ id にする。
+    """
+    all_entries: list[dict[str, Any]] = []
+    missing = 0
+    for r in routes:
+        rid = r.get("id") or ""
+        title = str(r.get("org_label") or r.get("title_substring") or rid)
+        out_md = Path(r.get("output_md") or "")
+        if not out_md.exists():
+            missing += 1
+            if verbose:
+                print(f"  · MISS {title}: {out_md}")
+            continue
+        entries = parse_messages_from_md(out_md, rid, title)
+        if limit and limit > 0:
+            entries.sort(key=lambda x: str(x.get("post_date") or ""), reverse=True)
+            entries = entries[:limit]
+        all_entries.extend(entries)
+        if verbose:
+            print(f"  · {title}: {len(entries)} 件")
+    return all_entries, missing
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="LINE OpenChat → kamiooya-qa (一本化) & Grok")
     parser.add_argument("--route", help="特定 route_id / title_substring")
@@ -668,33 +727,20 @@ def main() -> int:
     args = parser.parse_args()
     do_apply = bool(args.apply or args.also_qa)
 
-    routes_yaml = REPO / "line_unofficial_poc" / "open_chat_routes.yaml"
+    routes_yaml = ROUTES_YAML
     if not routes_yaml.exists():
         print(f"Error: {routes_yaml} not found")
         return 1
 
-    routes = yaml.safe_load(routes_yaml.read_text(encoding="utf-8")).get("routes", [])
+    routes = load_routes(routes_yaml)
     if args.route:
         routes = [
             r for r in routes
             if r.get("id") == args.route or args.route in str(r.get("title_substring") or "")
         ]
 
-    all_entries: list[dict[str, Any]] = []
     print(f"🔍 対象ルート数: {len(routes)} 件")
-    for r in routes:
-        rid = r.get("id") or ""
-        title = str(r.get("org_label") or r.get("title_substring") or rid)
-        out_md = Path(r.get("output_md") or "")
-        if not out_md.exists():
-            print(f"  · MISS {title}: {out_md}")
-            continue
-        entries = parse_messages_from_md(out_md, rid, title)
-        if args.limit and args.limit > 0:
-            entries.sort(key=lambda x: str(x.get("post_date") or ""), reverse=True)
-            entries = entries[: args.limit]
-        all_entries.extend(entries)
-        print(f"  · {title}: {len(entries)} 件")
+    all_entries, _missing = parse_routes(routes, limit=args.limit, verbose=True)
 
     repair_n = sum(1 for e in all_entries if e.get("is_repair_related"))
     print(f"📊 合計: {len(all_entries)} 件 (修繕関連: {repair_n})")

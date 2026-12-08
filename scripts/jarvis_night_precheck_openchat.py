@@ -20,8 +20,13 @@
      赤: 前回が失敗・再ログインで停止・監視復帰失敗／前回の成功から NIGHT_RED_DAYS 日以上
      黄: 記録が無い（有効化前なら正常）・見送り・前回の成功から NIGHT_YELLOW_DAYS 日以上・一巡が30日以上
      参考: 通知に出ていなかった返信を拾った件数。閾値は巡回スクリプトの【差し替え】を読む（1か所）
-  N3（DB 件数 ÷ md 件数）は省く: kamiooya-qa の DB を読むには秘密鍵の読込とネットワークが要り、
-     precheck の中で安全に読めないため（朝の 4:10 点検・日中の手作業で見る）。
+  N9 md と DB と公開状態の突き合わせ（scripts/jarvis_openchat_reconcile.py・2026-12-08 追加）
+     毎日の回の後に突き合わせが残す openchat_reconcile_health.json を読む（DB はここでは読まない）
+     赤: 記録が無い・読めなかった（failed）・最終実行から NIGHT_RED_HOURS 時間以上
+         md にあって DB に無い id／staging のまま／公開後 EMBED_GRACE_HOURS を過ぎても埋め込みが無い／md が無い部屋
+     黄: 最終実行から NIGHT_YELLOW_HOURS 時間以上。閾値は突き合わせスクリプトの【差し替え】を読む（1か所）
+  N3（DB 件数 ÷ md 件数）は N9 に置き換えた: precheck の中では秘密鍵の読込とネットワークを使わず、
+     毎日の回（DB を読める環境）で突き合わせた件数だけを読む。
 """
 from __future__ import annotations
 
@@ -30,6 +35,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import jarvis_openchat_reconcile as reconcile
 import jarvis_openchat_thread_rotation as rotation
 
 JST = timezone(timedelta(hours=9))
@@ -225,6 +231,55 @@ def check_n8(health: dict | None, now: datetime, live: bool) -> Result:
     return ab, info
 
 
+def check_n9(health: dict | None, now: datetime, live: bool) -> Result:
+    """md → DB → 公開 → 埋め込み の突き合わせ。件数だけ出す（部屋名・id は出さない）。"""
+    if not live:
+        return [], ["オプチャN9: 突き合わせは最新の1回だけなので過去日は見ない"]
+    if health is None:
+        return ["オプチャN9: md と DB の突き合わせの記録が無い（毎日の回の後に未実行）"], []
+    at = None
+    try:
+        at = datetime.fromisoformat(str(health.get("at"))).astimezone(JST)
+    except Exception:
+        pass
+    if at is None:
+        return ["オプチャN9: 突き合わせの時刻を読めない"], []
+    ab: list[str] = []
+    info: list[str] = []
+    hours = (now - at).total_seconds() / 3600
+    if hours >= reconcile.NIGHT_RED_HOURS:
+        ab.append(f"オプチャN9: md と DB の突き合わせが{int(hours)}時間実行されていない")
+    elif hours >= reconcile.NIGHT_YELLOW_HOURS:
+        info.append(f"オプチャN9 黄: 突き合わせの前回が{int(hours)}時間前")
+    if health.get("state") == "failed":
+        ab.append(f"オプチャN9: 突き合わせで DB か md を読めなかった（{health.get('reason') or '理由不明'}）")
+        return ab, info
+    c = health.get("counts")
+    if not isinstance(c, dict):
+        ab.append("オプチャN9: 突き合わせの件数を読めない")
+        return ab, info
+
+    def n(key: str) -> int:
+        try:
+            return int(c.get(key) or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    if n("md_routes_missing") > 0:
+        ab.append(f"オプチャN9: md が無い部屋{n('md_routes_missing')}件")
+    if n("missing_in_db") >= reconcile.MISSING_RED_MIN:
+        ab.append(f"オプチャN9: md にあって DB に無い書き込み{n('missing_in_db')}件（取込の抜け）")
+    if n("staging_all") >= reconcile.STAGING_RED_MIN:
+        ab.append(f"オプチャN9: 公開されず staging のまま{n('staging_all')}件（AI ナビから見えない）")
+    if n("ready_no_embedding_stale") >= reconcile.EMBED_STALE_RED_MIN:
+        ab.append(f"オプチャN9: 公開後{reconcile.EMBED_GRACE_HOURS}時間を過ぎても埋め込みが無い"
+                  f"{n('ready_no_embedding_stale')}件（意味検索に出ない）")
+    info.append(reconcile.summary_line({k: n(k) for k in (
+        "md_ids", "md_dup_blocks", "missing_in_db", "md_ready", "md_excluded", "staging_all",
+        "searchable_semantic", "ready_no_embedding", "ready_no_embedding_stale")}))
+    return ab, info
+
+
 # ---- 読み取り（副作用なし） ----
 
 
@@ -282,4 +337,5 @@ def collect(now: datetime, live: bool = True) -> list[Result]:
         check_n5(launchd_text, live),
         n6,
         check_n8(_json(rotation.ROTATION_HEALTH) if rotation.ROTATION_HEALTH.exists() else None, now, live),
+        check_n9(_json(reconcile.RECONCILE_HEALTH), now, live),
     ]
