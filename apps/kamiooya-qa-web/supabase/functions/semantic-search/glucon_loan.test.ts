@@ -115,3 +115,9 @@ Deno.test('a table cut off at the output limit drops the half row and says so',(
  assert.ok(a.includes('途中で切れました'));
  assert.ok(!gluconLoanAnswer('2026年11月',t,[],'p',3,false).includes('途中で切れました'));
 });
+
+Deno.test('names with 氏・様 are removed too, a bank name joined to a name is not a shield',()=>{
+ const out=stripMemberNames('| 公庫 | 日本政策金融公庫 | 山本氏の事例。公庫山田様の紹介。静銀さん経由 |');
+ assert.ok(!out.includes('山本')&&!out.includes('山田'));
+ assert.ok(out.includes('静銀さん'));
+});
