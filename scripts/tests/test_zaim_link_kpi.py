@@ -128,7 +128,23 @@ class ZaimLinkKpiTest(unittest.TestCase):
     def test_hidden_unreadable_by_default(self):
         k = self.rep["kpi"]
         self.assertEqual((k["hidden"], k["hidden_status"]), (0, "unreadable"))
-        self.assertIn("非表示", self.rep["hidden_reason"])
+        self.assertTrue(self.rep["hidden_reason"])
+
+    def test_hidden_check_reason_and_partial(self):
+        snap = {**SNAP, "accounts": [dict(a) for a in SNAP["accounts"]],
+                "hidden_check": {"status": "unreadable", "reason": "架空の理由"}}
+        rep = kpi.build(BANK, snap, CFG, NOW)
+        self.assertEqual((rep["kpi"]["hidden_status"], rep["hidden_reason"]), ("unreadable", "架空の理由"))
+        snap["hidden_check"] = {"status": "ok"}
+        for a in snap["accounts"]:
+            a["hidden"] = False
+            a["hidden_partial"] = a["account"] == "架空カードB ほか2件"
+        rep = kpi.build(BANK, snap, CFG, NOW)
+        by = {r["name"]: r for r in rep["accounts"]}
+        self.assertEqual(rep["kpi"]["hidden_status"], "ok")
+        self.assertEqual(rep["kpi"]["hidden"], 0)
+        self.assertTrue(by["架空カードB ほか2件"]["hidden_partial"])
+        self.assertNotEqual(by["架空カードB ほか2件"]["status"], "excluded")
 
     def test_hidden_flag_excludes(self):
         snap = {**SNAP, "accounts": [dict(a) for a in SNAP["accounts"]]}

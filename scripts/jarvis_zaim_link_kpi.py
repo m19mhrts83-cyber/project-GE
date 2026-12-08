@@ -163,9 +163,10 @@ DECISIONS_PATH = STATE_DIR / "zaim_link_decisions.private.json"
 DECISION_KINDS = ("unlink", "manual", "watch", "hidden")
 
 # 松野さん決定（2026-12-08）: Zaim で「非表示」にしている口座は KPI の分母から外し、件数だけ別に出す。
-# 連携設定ページ（online_accounts）には非表示の印が無い（埋め込みの OnlineAccounts にも無い）ので、
-# 写しの行に hidden が入っていない間は「非表示は読めない」と出す（非表示0件とは扱わない）。
-HIDDEN_UNREADABLE_REASON = "連携設定ページの写しに非表示の印が無い（口座設定ページを読む必要がある）"
+# 非表示は jarvis_zaim_online_accounts.py が口座設定ページ（/accounts）から読み、写しの行に hidden を付ける
+# （snap["hidden_check"].status == "ok"）。読めなかった時は「非表示は読めない」と出す（非表示0件とは扱わない）。
+# その間の予備は、非公開の区分ファイルに hidden と書くこと。
+HIDDEN_UNREADABLE_REASON = "口座設定ページの写しがまだ無い（次の連携設定ページの取得で読む）"
 
 
 def load_decisions(path: Path = DECISIONS_PATH) -> tuple[dict[str, str], str | None]:
@@ -241,6 +242,8 @@ def build(bank: dict[str, Any], snap: dict[str, Any], cfg: dict[str, Any], now: 
         decision = decision_for(srow, decisions)
         item: dict[str, Any] = {"name": online_name(srow), "group": srow.get("group"), "last_updated": srow.get("last_updated"),
                                 "age_days": age, "notice": srow.get("notice"), "on_list": bool(wid), "decision": decision}
+        if srow.get("hidden_partial"):
+            item["hidden_partial"] = True  # 先頭の口座は非表示だが、まとまりの他は表示中かもしれない → 分母に残す
         if srow.get("hidden") is True or decision == "hidden":
             item["status"] = "excluded"
             item["excluded_why"] = "非表示"
@@ -287,7 +290,9 @@ def build(bank: dict[str, Any], snap: dict[str, Any], cfg: dict[str, Any], now: 
 
     rows.sort(key=lambda x: (_RANK.get(x["status"], 9), -(x.get("age_days") or 0)))
     hidden_n = sum(1 for r in rows if r.get("hidden"))
-    hidden_readable = any("hidden" in a for a in snap_accounts)
+    hcheck = snap.get("hidden_check") or {}
+    hidden_readable = hcheck.get("status") == "ok" or (not hcheck and any("hidden" in a for a in snap_accounts))
+    hidden_reason = None if hidden_readable else (hcheck.get("reason") or HIDDEN_UNREADABLE_REASON)
     c = {k: sum(1 for r in rows if r["status"] == k) for k in STATUS_LABEL}
     denom = len(rows) - c["excluded"]
     healthy = c["ok"] + c["manual_kept"]
@@ -306,7 +311,7 @@ def build(bank: dict[str, Any], snap: dict[str, Any], cfg: dict[str, Any], now: 
         "snapshot_status": snap.get("status") or ("ok" if snap_accounts else "none"),
         "decisions_n": len(decisions),
         "decisions_error": decisions_error,
-        "hidden_reason": None if hidden_readable else HIDDEN_UNREADABLE_REASON,
+        "hidden_reason": hidden_reason,
         "kpi": {
             "ok_ratio": round(100.0 * healthy / denom, 1) if denom else None,
             "ok": healthy,

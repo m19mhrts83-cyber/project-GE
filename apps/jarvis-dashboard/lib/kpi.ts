@@ -223,6 +223,8 @@ export type ZaimAccount = {
   decision?: string | null;
   excluded_why?: string;
   not_on_screen?: boolean;
+  /** 「ほか N 件」の連携で、先頭の口座だけ Zaim で非表示（他は表示中かもしれないので分母に残す） */
+  hidden_partial?: boolean;
   cause?: string;
   fix?: string;
   owner?: boolean;
