@@ -20,6 +20,7 @@ import json
 import os
 import subprocess
 import sys
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -128,15 +129,17 @@ def evaluate(cfg: dict[str, Any], now: datetime, getter=last_time) -> list[dict[
                 status, why = "unknown", f"接続記録の読取不能: {type(exc).__name__}"
             rows.append({**p, "last": t.isoformat() if t else None, "age_h": age_h, "stale": status != "ok", "status": status, "why": why})
             continue
-        if p.get("kind") == "mirror_content":
-            def resolve(name):
+        if p.get("kind") == "guide_pointer":
+            def read(name):
                 path = Path(str(p[name])).expanduser()
-                return path if path.is_absolute() else REPO / path
+                path = path if path.is_absolute() else REPO / path
+                return unicodedata.normalize("NFC", path.read_text(encoding="utf-8"))
             try:
-                source, mirror = resolve("source"), resolve("mirror")
-                same = source.read_bytes() == mirror.read_bytes()
-                status, why = ("ok", "内容一致") if same else ("stale", "正本と写しの内容が不一致")
-            except OSError as exc:
+                read("source")  # 指し先の正本そのものが読めること
+                guide = read("mirror")
+                pointer = unicodedata.normalize("NFC", str(p["points_to"]))
+                status, why = ("ok", "正本を案内") if pointer in guide else ("stale", "案内が正本の場所を指していない")
+            except (OSError, UnicodeError, KeyError) as exc:
                 status, why = "unknown", f"読取不能: {type(exc).__name__}"
             rows.append({**p, "last": None, "age_h": None, "stale": status != "ok", "status": status, "why": why})
             continue
@@ -171,7 +174,7 @@ def build_message(newly: list[dict], recovered: list[dict]) -> str:
     for r in newly:
         if r.get("status") == "unknown":
             lines.append(f"🟡 {r['label']}: 未確認（{_age(r)}）")
-        elif r.get("kind") == "mirror_content":
+        elif r.get("kind") == "guide_pointer":
             lines.append(f"🔴 {r['label']}: {r['why']}")
         else:
             lines.append(f"🔴 {r['label']}: 最終成功 {_age(r)}（上限 {r['max_age_h']}h）")
@@ -203,7 +206,7 @@ def main() -> int:
 
     for r in rows:
         mark = r["status"].upper()
-        limit = f"上限{r['max_age_h']}h" if "max_age_h" in r else "内容比較"
+        limit = f"上限{r['max_age_h']}h" if "max_age_h" in r else "案内確認"
         print(f"{mark:5} {r['id']:22} {_age(r):>10}  {limit}")
     if args.dry_run:
         if newly or recovered:
