@@ -1498,6 +1498,16 @@ def main() -> int:
             )
             results["steps"]["zaim_bank_sync_check"] = rc_b
             print(f"# zaim_bank_sync_check: rc={rc_b}", flush=True)
+            kpi_py = REPO / "scripts" / "jarvis_zaim_link_kpi.py"
+            if kpi_py.is_file():
+                rc_k = subprocess.call([exe, str(kpi_py), "--push"], cwd=str(REPO), timeout=120)
+                results["steps"]["zaim_link_kpi"] = rc_k
+            # KPI タブ: LINE 本文取得率・大きなプロジェクトの進捗（Orca アイテム）を写す（読むだけ）
+            mac_kpi_py = REPO / "scripts" / "jarvis_kpi_mac_push.py"
+            if mac_kpi_py.is_file():
+                rc_m = subprocess.call([exe, str(mac_kpi_py), "--push"], cwd=str(REPO), timeout=180,
+                                       stdout=subprocess.DEVNULL)
+                results["steps"]["kpi_mac_push"] = rc_m
     except Exception as e:
         print(f"# zaim morning extras failed: {e}", file=sys.stderr)
         results["steps"]["zaim_refresh_queue"] = -1

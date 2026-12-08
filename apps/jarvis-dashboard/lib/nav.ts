@@ -35,6 +35,8 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       // 処理は判断デスク（loopware /desk）へ。処理キュー／パートナー／その他メールは
       // 2026-11-17 松野さん決定でメニューから外した（URL と /mail の下のリンクからは開ける）
+      // 2026-12-08: 仕組みが回っているかを数字でまとめて見る入口（アイテム366）
+      { href: "/kpi", label: "KPI", icon: "chart" },
       { href: "/mail", label: "メールの振り返り", icon: "mail" },
       // 2026-11-20: 台帳（comm_items）から相手ごとの直近やり取り。返信は判断デスクで
       { href: "/partners", label: "パートナーのやり取り", icon: "partner" },
