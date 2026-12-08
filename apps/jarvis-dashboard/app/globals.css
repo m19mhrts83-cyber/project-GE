@@ -5529,6 +5529,8 @@ tr.at-map-ai-only .at-map-missing {
 .ux-legend .k-fill { width: 18px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #5eead4, #0f766e); }
 .ux-legend .k-ref { width: 9px; height: 9px; border-radius: 50%; border: 2px solid #6366f1; background: #fff; }
 .ux-legend .k-goal { width: 0; height: 12px; border-left: 2px dashed #f59e0b; }
+.ux-trend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 10px; font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ux-trend > b, .ux-trend span b { color: var(--ink); }
 .ux-detail { margin-top: 8px; border-top: 1px solid var(--line); }
 .ux-detail > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; padding: 10px 4px; font-weight: 700; font-size: .88rem; }
 .ux-detail > summary::-webkit-details-marker { display: none; }
