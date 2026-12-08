@@ -37,6 +37,26 @@ export type KpiCard = {
   /** 定義がまだ案（決めるのは松野さん） */
   draft?: boolean;
   href?: string;
+  /* ---- 一目で分かる表示用（アイテム376）。無ければ文字だけのカードとして出す ---- */
+  /** 大きな数字の下の小さな見出し（何の数字か） */
+  valueLabel?: string;
+  /** 計算用の今の値（前回比・達成度・悪化の連続） */
+  num?: number | null;
+  /** 1つ前の値（前週・前月・前回） */
+  prev?: number | null;
+  /** 単位（%・点・件・円 など）。% は差を pt で出す */
+  unit?: string;
+  digits?: number;
+  /** 良し悪しの向き。up＝増えるのが良い、down＝減るのが良い */
+  better?: "up" | "down";
+  /** 数の目標（無ければ目標未定） */
+  goal?: number | null;
+  /** 推移の各点の見出し（spark と同じ長さ・ツールチップ用） */
+  sparkDates?: string[];
+  /** 数字は目標どおりでも目標未達にした理由（印の括弧に出す。例: 失敗 2件） */
+  issue?: string | null;
+  /** 松野さんの判断・操作待ちがある（🔴 要判断にする） */
+  needsOwner?: string | null;
 };
 
 export const STATE_ORDER: Record<KpiState, number> = { behind: 0, ok: 1, draft: 2, preparing: 3, unconnected: 4 };
@@ -90,6 +110,95 @@ export function ageLabel(iso: string | null | undefined, nowMs: number): { text:
   if (h < 2) return { text: `${Math.round(h * 60)}分前`, hours: h };
   if (h < 48) return { text: `${Math.floor(h)}時間前`, hours: h };
   return { text: `${Math.floor(h / 24)}日前`, hours: h };
+}
+
+/* ---------- 一目で分かる表示（アイテム376） ---------- */
+
+/** 番頭さんの週次報告と同じ印。⚪ は未接続・準備中・目標未定（0 と偽らない） */
+export type KpiSignal = "red" | "yellow" | "green" | "none";
+
+export const SIGNAL_LABEL: Record<KpiSignal, { mark: string; text: string }> = {
+  red: { mark: "🔴", text: "要判断" },
+  yellow: { mark: "🟡", text: "注意" },
+  green: { mark: "🟢", text: "順調" },
+  none: { mark: "⚪", text: "未接続・未定" },
+};
+
+export const SIGNAL_ORDER: Record<KpiSignal, number> = { red: 0, yellow: 1, green: 2, none: 3 };
+
+/** 値が良くなった(1)・悪くなった(-1)・同じ(0)。向きが無ければ null */
+export function judgeChange(cur: number | null | undefined, prev: number | null | undefined, better?: "up" | "down"): -1 | 0 | 1 | null {
+  if (!better || cur == null || prev == null || !Number.isFinite(cur) || !Number.isFinite(prev)) return null;
+  if (cur === prev) return 0;
+  return (cur > prev) === (better === "up") ? 1 : -1;
+}
+
+/** 直近から数えて、悪化が何回続いているか（欠けは飛ばす） */
+export function worseningStreak(series: (number | null)[], better?: "up" | "down"): number {
+  if (!better) return 0;
+  const v = series.filter((x): x is number => x != null && Number.isFinite(x));
+  let n = 0;
+  for (let i = v.length - 1; i > 0; i--) {
+    if (judgeChange(v[i], v[i - 1], better) === -1) n += 1;
+    else break;
+  }
+  return n;
+}
+
+/**
+ * 達成度（%）。増えるのが良い物＝今÷目標、減るのが良い物＝目標÷今。
+ * 目標 0 で減るのが良い物は割合にできないので null（「あと N」で出す）。
+ */
+export function achievement(num: number | null | undefined, goal: number | null | undefined, better?: "up" | "down"): number | null {
+  if (num == null || goal == null || !Number.isFinite(num) || !Number.isFinite(goal)) return null;
+  if (better === "down") {
+    if (goal === 0) return num === 0 ? 100 : null;
+    return num <= 0 ? 100 : Math.round((100 * goal) / num);
+  }
+  if (goal === 0) return null;
+  return Math.round((100 * num) / goal);
+}
+
+/** 前回比の文字・向き・良し悪し。% は pt で出す */
+export function deltaInfo(c: Pick<KpiCard, "num" | "prev" | "unit" | "digits" | "better">) {
+  const unit = c.unit === "%" ? "pt" : c.unit || "";
+  const text = deltaText(c.num, c.prev, unit, c.digits ?? 0);
+  if (text == null) return null;
+  const d = (c.num as number) - (c.prev as number);
+  const flat = text.startsWith("±");
+  return {
+    text,
+    arrow: flat ? "→" : d > 0 ? "↑" : "↓",
+    judge: flat ? 0 : judgeChange(c.num, c.prev, c.better),
+  };
+}
+
+/**
+ * カードの印。
+ *  ⚪ 未接続・準備中、または数の目標が無く悪化も続いていない
+ *  🔴 松野さんの判断・操作待ちがある／目標割れで2回続けて悪化／達成度 50% 未満
+ *  🟡 目標割れ、または2回続けて悪化
+ *  🟢 目標どおりで悪化も続いていない
+ */
+export function kpiSignal(c: KpiCard): KpiSignal {
+  if (c.state === "unconnected" || c.state === "preparing") return "none";
+  if (c.needsOwner) return "red";
+  const streak = worseningStreak(c.spark, c.better);
+  if (c.state === "behind") {
+    const a = achievement(c.num, c.goal, c.better);
+    if (streak >= 2 || (a != null && a < 50)) return "red";
+    return "yellow";
+  }
+  if (c.state === "ok") return streak >= 2 ? "yellow" : "green";
+  return streak >= 2 ? "yellow" : "none";
+}
+
+/** 🔴→🟡→🟢→⚪ の順。同じ印の中は元の順 */
+export function sortBySignal<T extends KpiCard>(cards: T[]): (T & { signal: KpiSignal })[] {
+  return cards
+    .map((c, i) => ({ c: { ...c, signal: kpiSignal(c) }, i }))
+    .sort((a, b) => SIGNAL_ORDER[a.c.signal] - SIGNAL_ORDER[b.c.signal] || a.i - b.i)
+    .map((x) => x.c);
 }
 
 /* ---------- 1. 判断の割合 ---------- */
