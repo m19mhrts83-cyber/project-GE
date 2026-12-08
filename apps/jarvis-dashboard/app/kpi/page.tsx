@@ -252,13 +252,20 @@ const FLOW_SOURCES: Omit<FlowView, "series" | "error">[] = [
   },
 ];
 
-function FlowTile({ label, cur, prev, better, warn }: { label: string; cur: number | null; prev: number | null; better?: "up" | "down"; warn?: boolean }) {
+/**
+ * 今週の大きい数字。イン・アウトは今週が途中なので、前週（7日分）との差は色を付けずに出す。
+ * 残数は「今」と「前週末」で比べられるので、良し悪しの色を付ける。
+ */
+function FlowTile({ label, cur, prev, better, warn, partialSum }: { label: string; cur: number | null; prev: number | null; better?: "up" | "down"; warn?: boolean; partialSum?: boolean }) {
   const d = cur != null && prev != null ? deltaInfo({ num: cur, prev, unit: "件", better }) : null;
+  const judge = partialSum || !better ? "n" : d?.judge ?? "n";
   return (
     <div className={`kpi-flow-tile${warn ? " is-warn" : ""}`}>
       <span className="kpi-flow-tile-label">{label}</span>
       <strong className="kpi-flow-tile-num">{cur == null ? "—" : cur}</strong>
-      <span className={`kpi-delta j${better ? d?.judge ?? "n" : "n"}`}>{d ? `前週 ${prev}（${d.text} ${d.arrow}）` : "前週の値なし"}</span>
+      <span className={`kpi-delta j${judge}`}>
+        {d ? `${partialSum ? "前週（7日分）" : "前週末"} ${prev}（${d.text} ${d.arrow}）` : "前週の値なし"}
+      </span>
     </div>
   );
 }
@@ -300,13 +307,13 @@ function FlowPanel({ f, weeks9 }: { f: FlowView; weeks9: string[] }) {
         <>
           <p className="kpi-flow-week">今週（{label(cur.week_start)}〜・途中）</p>
           <div className="kpi-flow-tiles">
-            <FlowTile label="イン（増えた）" cur={cur.in} prev={prev?.in ?? null} />
-            <FlowTile label="アウト（閉じた）" cur={flowOut(cur)} prev={prev ? flowOut(prev) : null} better="up" warn={curBehind} />
+            <FlowTile label="イン（増えた）" cur={cur.in} prev={prev?.in ?? null} partialSum={cur.partial} />
+            <FlowTile label="アウト（閉じた）" cur={flowOut(cur)} prev={prev ? flowOut(prev) : null} better="up" warn={curBehind} partialSum={cur.partial} />
             <FlowTile label="残数" cur={cur.open_end} prev={prev?.open_end ?? null} better="down" />
           </div>
           <p className="meta">
             アウトの内訳: 済 {cur.out_done}・取りやめ {cur.out_canceled ?? "記録前"}
-            {cur.recurring_done ? `（繰り返しの完了 ${cur.recurring_done}件は数えない）` : ""}。前週は済んだ週の値。
+            {cur.recurring_done ? `（繰り返しの完了 ${cur.recurring_done}件は数えない）` : ""}。イン・アウトの前週は7日分なので色は付けない（今週は途中）。黄色はアウトがインに届いていない印。
           </p>
           <FlowChart points={points} caption="週ごとのイン・アウト（最後は今週・途中）" />
           {openN >= 2 ? (

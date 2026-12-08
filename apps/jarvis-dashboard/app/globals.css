@@ -6611,10 +6611,12 @@ a.kpi-owner:hover { text-decoration: underline; }
 .kpi-flow h2 { margin: 0 0 4px; font-size: 1.1rem; }
 .kpi-flow-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
   gap: 14px;
   margin-top: 10px;
 }
+.kpi-flow-panel .kpi-flow-chart,
+.kpi-flow-panel .kpi-spark { max-width: 560px; }
 .kpi-flow-panel {
   border: 1px solid var(--line);
   border-left: 4px solid var(--sig-none);
