@@ -1,4 +1,5 @@
 """614 年間特典: 段ごとの集計期間と年会費の消費税の除外（架空の値だけ）。"""
+import csv
 import json
 import os
 import sys
@@ -31,10 +32,25 @@ def row(day, amount, shop="店", pay="FOO CARD"):
     return {"date": day, "amount": amount, "shop": shop, "item": "", "pay": pay}
 
 
+HEAD = ["日付", "方法", "支払元", "お店", "品目", "支出", "集計の設定"]
+
+
+def write_csv(d, rows):
+    p = d / "zaim.csv"
+    with p.open("w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(HEAD)
+        for r in rows:
+            w.writerow([r["date"], r.get("method", "payment"), r["pay"], r["shop"], r["item"],
+                        r["amount"], r.get("flag", "常に集計に含める")])
+    return p
+
+
 def refresh(rows, today=TODAY, state=None, cfg=CFG):
     d = Path(tempfile.mkdtemp())
+    # index の行は使わない（CSV の場所と更新日だけ）
     (d / "zaim_learn_csv_index.json").write_text(json.dumps(
-        {"updated_at": today.isoformat(), "rows": {str(i): r for i, r in enumerate(rows)}}), encoding="utf-8")
+        {"updated_at": today.isoformat(), "csv": str(write_csv(d, rows)), "rows": {}}), encoding="utf-8")
     state = {} if state is None else state
     with mock.patch.dict(os.environ, {"JARVIS_STATE_DIR": str(d)}):
         src = c.refresh_bonvoy_checked(state, cfg, today)
@@ -128,6 +144,87 @@ class TierPeriodTests(unittest.TestCase):
         self.assertTrue(lines[2].startswith("   2/28まで あと"))
         self.assertEqual(lines[3], "2. B: 上級会員 70%（概算・10/01時点）")
         self.assertTrue(lines[4].startswith("   12/31まで あと"))
+
+
+class CsvNetTests(unittest.TestCase):
+    def usage(self, rows):
+        state, _ = refresh(rows)
+        return state["bonvoy"]["zaim"]["usage_yen"]
+
+    def test_negative_rows_are_netted(self):
+        self.assertEqual(self.usage([row("2026-04-10", 1_000), row("2026-04-10", -300, shop="店")]), 700)
+
+    def test_identical_lines_are_not_merged(self):
+        self.assertEqual(self.usage([row("2026-04-10", 200), row("2026-04-10", 200),
+                                     row("2026-04-10", -50), row("2026-04-10", -50)]), 300)
+
+    def test_rows_excluded_from_zaim_totals_still_count_as_card_usage(self):
+        self.assertEqual(self.usage([row("2026-04-10", 800) | {"flag": "集計に含めない"}]), 800)
+
+    def test_non_payment_rows_are_not_added(self):
+        self.assertEqual(self.usage([row("2026-04-10", 100),
+                                     row("2026-04-11", 9_000) | {"method": "balance"},
+                                     row("2026-04-12", 9_000) | {"method": "income"}]), 100)
+
+    def test_unexpected_columns_fail_instead_of_zero(self):
+        d = Path(tempfile.mkdtemp())
+        (d / "bad.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+        (d / "zaim_learn_csv_index.json").write_text(
+            json.dumps({"csv": str(d / "bad.csv"), "rows": {}}), encoding="utf-8")
+        with mock.patch.dict(os.environ, {"JARVIS_STATE_DIR": str(d)}):
+            src = c.refresh_bonvoy_checked({}, CFG, TODAY)
+        self.assertEqual((src["status"], src["error_code"]), (c.SRC_FAILED, "zaim_csv_unreadable"))
+
+
+NEW_MAIL = (
+    "本メールでは、2026年11月15日現在のご利用状況と継続特典の達成状況をご案内します。\n"
+    " 123,456円（税込）\n現時点では、進呈予定ポイントはございません\n"
+    "集計期間：2026年6月1日～2027年6月30日\n"
+)
+OLD_MAIL = NEW_MAIL.replace("集計期間：", "集計期間：2026年6月1日～2026年9月30日\n集計期間：")
+OLIVE_CFG = {"pace": {}, "cards": {"olive": {
+    "name": "カードO", "short": "O", "usage_source": "gmail_monthly", "stale_days": 45,
+    "period": {"type": "fixed", "start": "2026-06-01", "end": "2027-06-30"},
+    "tiers": [{"id": "t", "label": "目標", "threshold_yen": 1_000_000, "reward": "r",
+               "threshold_status": "estimated"}]}}}
+
+
+class OliveMailTests(unittest.TestCase):
+    TODAY = date(2026, 12, 1)
+
+    def fetch(self, body, state):
+        queries = []
+
+        def orca(args, timeout=60):
+            if args[0] == "search":
+                queries.append(args[1])
+                return {"ok": True, "result": {"threads": [{"ref": "r0"}]}}
+            return {"ok": True, "result": {"messages": [{"body": body}]}}
+
+        with mock.patch.object(c, "_orca_json", orca):
+            return c.fetch_olive_checked(state, cfg=OLIVE_CFG, today=self.TODAY), queries[0]
+
+    def test_searches_both_subjects_and_reads_new_mail(self):
+        state = {}
+        r, q = self.fetch(NEW_MAIL, state)
+        self.assertIn("subject:継続特典条件達成状況 OR subject:各種特典条件達成状況", q)
+        self.assertEqual((r["status"], r["added"]), (c.SRC_OK, 1))
+        snap = state["olive"]["snapshots"][0]
+        self.assertEqual(
+            (snap["as_of"], snap["usage_yen"], snap["period_start"], snap["period_end"]),
+            ("2026-11-15", 123_456, "2026-06-01", "2027-06-30"))
+        self.assertTrue(c.compute_card("olive", OLIVE_CFG, state, self.TODAY)["reliable"])
+
+    def test_old_mail_with_two_periods_takes_the_continuous_one(self):
+        self.assertEqual(c.parse_olive_period(OLD_MAIL), ("2026-06-01", "2027-06-30"))
+        self.assertIsNone(c.parse_olive_period("期間の記載なし"))
+
+    def test_other_period_is_not_used_for_recommendation(self):
+        state = {}
+        self.fetch(NEW_MAIL.replace("2027年6月30日", "2027年3月31日"), state)
+        card = c.compute_card("olive", OLIVE_CFG, state, self.TODAY)
+        self.assertFalse(card["reliable"])
+        self.assertIn("集計期間が設定と違う", card["unreliable_reason"])
 
 
 class FeeTaxTests(unittest.TestCase):

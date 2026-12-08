@@ -10,9 +10,9 @@
 
   # 画面・Slack 用の計算結果を表示（ネットワークなし。state だけで再計算）
   python scripts/jarvis_card_benefit_watch.py --show [--mask]
-  # Olive: Gmail 月次メール『各種特典条件達成状況』（三井住友カード）を orca gmail で読んで確定値を state へ
+  # Olive: Gmail 月次メール『継続特典／各種特典条件達成状況』（三井住友カード）を orca gmail で読んで確定値を state へ
   python scripts/jarvis_card_benefit_watch.py --fetch-olive
-  # Bonvoy: Zaim 取込行（.jarvis_state/zaim_learn_csv_index.json）から概算を集計して state へ
+  # Bonvoy: Zaim CSV（パスは .jarvis_state/zaim_learn_csv_index.json の csv）から概算を集計して state へ
   python scripts/jarvis_card_benefit_watch.py --refresh-bonvoy
   # 両方
   python scripts/jarvis_card_benefit_watch.py --refresh
@@ -173,6 +173,13 @@ def period_key(period: tuple[date, date]) -> str:
 
 _RE_ASOF = re.compile(r"(\d{4})年(\d{1,2})月(\d{1,2})日現在")
 _RE_YEN = re.compile(r"([\d,]+)円（税込）")
+_RE_PERIOD = re.compile(
+    r"集計期間[：:]\s*(\d{4})年(\d{1,2})月(\d{1,2})日\s*[～〜~]\s*(\d{4})年(\d{1,2})月(\d{1,2})日"
+)
+# 件名は 2026-11 の分から『継続特典…』に変わった。過去分の『各種特典…』も読む
+OLIVE_MAIL_QUERY = (
+    "(subject:継続特典条件達成状況 OR subject:各種特典条件達成状況) subject:Olive from:vpass.ne.jp"
+)
 
 
 def parse_olive_mail(body: str) -> tuple[str, int] | None:
@@ -183,6 +190,18 @@ def parse_olive_mail(body: str) -> tuple[str, int] | None:
         return None
     as_of = date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
     return as_of, int(y.group(1).replace(",", ""))
+
+
+def parse_olive_period(body: str) -> tuple[str, str] | None:
+    """本文の『集計期間：』を (開始日, 終了日) で。複数ある時は終わりがいちばん先のもの（継続特典）。"""
+    periods = []
+    for g in _RE_PERIOD.findall(body or ""):
+        n = [int(x) for x in g]
+        try:
+            periods.append((date(*n[:3]).isoformat(), date(*n[3:]).isoformat()))
+        except ValueError:
+            continue
+    return max(periods, key=lambda p: p[1]) if periods else None
 
 
 def _orca_json(args: list[str], timeout: int = 60) -> dict[str, Any] | None:
@@ -230,7 +249,7 @@ def fetch_olive_checked(
     stale_days = int(((cfg.get("cards") or {}).get("olive") or {}).get("stale_days", 45))
     acct = (os.environ.get("CARD_BENEFIT_GMAIL_ACCOUNT") or "").strip()
     extra = ["--account", acct] if acct else []
-    q = f"subject:各種特典条件達成状況 subject:Olive from:vpass.ne.jp newer_than:{newer_than_days}d"
+    q = f"{OLIVE_MAIL_QUERY} newer_than:{newer_than_days}d"
     res = _orca_json(["search", q, "--limit", "20", *extra])
     snaps = (state.get("olive") or {}).get("snapshots") or []
     latest = max((s.get("as_of") for s in snaps if isinstance(s, dict) and s.get("as_of")), default=None)
@@ -255,12 +274,14 @@ def fetch_olive_checked(
             continue
         msgs = ((rd or {}).get("result") or {}).get("messages") or []
         for msg in msgs:
-            parsed = parse_olive_mail(msg.get("body") or "")
+            body = msg.get("body") or ""
+            parsed = parse_olive_mail(body)
             if not parsed or parsed[0] in have:
                 continue
-            snaps.append(
-                {"as_of": parsed[0], "usage_yen": parsed[1], "source": "gmail", "ref": ref}
-            )
+            snap = {"as_of": parsed[0], "usage_yen": parsed[1], "source": "gmail", "ref": ref}
+            if period := parse_olive_period(body):
+                snap["period_start"], snap["period_end"] = period
+            snaps.append(snap)
             have.add(parsed[0])
             added += 1
     snaps.sort(key=lambda s: s.get("as_of") or "")
@@ -300,11 +321,49 @@ def fetch_olive(state: dict[str, Any], *, newer_than_days: int = 200) -> tuple[i
     return int(r.get("added") or 0), str(r.get("note") or "")
 
 
+def _zaim_date(v: Any) -> str:
+    return str(v or "")[:10].replace("/", "-")
+
+
+def read_zaim_csv(csv_path: Path) -> list[dict[str, str]]:
+    """Zaim CSV の全行。想定の列が無ければ csv.Error（0 件として扱わない）。"""
+    with csv_path.open(encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        if not {"日付", "方法", "支払元", "支出"} <= set(reader.fieldnames or []):
+            raise csv.Error("Zaim CSV の列が想定と違う")
+        return list(reader)
+
+
+def zaim_payments(csv_rows: list[dict[str, str]]) -> dict[str, Any]:
+    """CSV の支出行を1行ずつ集計用の形に（まとめない・捨てない）。
+
+    値引き・返金の負の行も入れて純額にする。『集計に含めない』の行も実際のカード請求なので入れる
+    （スマートレシートとの二重を避けるためにカード側が除外されている）。"""
+    rows: dict[str, dict[str, Any]] = {}
+    for i, r in enumerate(csv_rows):
+        if (r.get("方法") or "") != "payment":
+            continue
+        try:
+            amount = int(round(float(r.get("支出") or 0)))
+        except ValueError:
+            continue
+        if amount == 0:
+            continue
+        rows[str(i)] = {
+            "date": _zaim_date(r.get("日付")),
+            "amount": amount,
+            "shop": (r.get("お店") or "").strip(),
+            "item": (r.get("品目") or "").strip(),
+            "pay": (r.get("支払元") or "").strip(),
+        }
+    return {"rows": rows}
+
+
 def aggregate_zaim(
-    index: dict[str, Any], card_cfg: dict[str, Any], period: tuple[date, date]
+    payments: dict[str, Any], card_cfg: dict[str, Any], period: tuple[date, date]
 ) -> dict[str, Any] | None:
-    """Zaim 取込行から期間内の概算利用額。該当行なしなら None。"""
-    rows = index.get("rows") if isinstance(index.get("rows"), dict) else {}
+    """支出行（zaim_payments の形）から期間内の概算利用額。該当行なしなら None。"""
+    rows = payments.get("rows") if isinstance(payments.get("rows"), dict) else {}
     needle = str(card_cfg.get("zaim_pay_contains") or "").upper()
     excl = [str(k) for k in (card_cfg.get("zaim_exclude_keywords") or [])]
     if not needle:
@@ -343,12 +402,7 @@ def aggregate_zaim(
         last = max(last, ds)
     if n == 0:
         return None
-    return {
-        "usage_yen": total,
-        "rows": n,
-        "as_of": last,
-        "index_updated_at": index.get("updated_at"),
-    }
+    return {"usage_yen": total, "rows": n, "as_of": last}
 
 
 def aggregate_zaim_transfers(
@@ -356,7 +410,6 @@ def aggregate_zaim_transfers(
 ) -> dict[str, Any]:
     """Zaim CSV の transfer 行のうち、支払元がカード・入金先が設定キーワードのもの（例: Amazon 購入）。
 
-    インデックス（zaim_learn 用）は payment 行だけなので、CSV を直接読む。
     カード引落（銀行→カード）と balance 行は支払元/方法が違うので入らない。"""
     needle = str(card_cfg.get("zaim_pay_contains") or "").upper()
     kws = [str(k) for k in (card_cfg.get("zaim_transfer_to_include") or []) if str(k)]
@@ -432,19 +485,18 @@ def zaim_csv_range_end(index: dict[str, Any], today: date) -> date | None:
     return min(min(cands), today) if cands else None
 
 
-def _data_from(index: dict[str, Any]) -> date | None:
-    """取込データ（全口座の行）のいちばん古い日付。Zaim の CSV は暦年ごとの書き出し。"""
-    rows = index.get("rows") if isinstance(index.get("rows"), dict) else {}
-    dates = [d for r in rows.values() if isinstance(r, dict) and (d := _iso_date(r.get("date")))]
+def _data_from(csv_rows: list[dict[str, str]]) -> date | None:
+    """CSV（全口座の行）のいちばん古い日付。Zaim の CSV は暦年ごとの書き出し。"""
+    dates = [d for r in csv_rows if (d := _iso_date(_zaim_date(r.get("日付"))))]
     return min(dates) if dates else None
 
 
 def _aggregate_period(
-    index: dict[str, Any], card_cfg: dict[str, Any], period: tuple[date, date], csv_p: str,
+    payments: dict[str, Any], card_cfg: dict[str, Any], period: tuple[date, date], csv_path: Path,
     data_from: date | None,
 ) -> dict[str, Any]:
     """1つの集計期間の概算（支出行＋対象の振替）。該当行が無ければ 0 件として返す。"""
-    pay = aggregate_zaim(index, card_cfg, period)
+    pay = aggregate_zaim(payments, card_cfg, period)
     out: dict[str, Any] = {
         "period_start": period[0].isoformat(),
         "period_end": period[1].isoformat(),
@@ -457,11 +509,10 @@ def _aggregate_period(
     if not card_cfg.get("zaim_transfer_to_include"):
         return out
     tr: dict[str, Any] = {"rows": 0, "other_rows": 0, "checked": False}
-    if csv_p:
-        try:
-            tr = aggregate_zaim_transfers(Path(csv_p).expanduser(), card_cfg, period)
-        except (OSError, csv.Error):
-            pass
+    try:
+        tr = aggregate_zaim_transfers(csv_path, card_cfg, period)
+    except (OSError, csv.Error):
+        pass
     if tr["rows"]:
         out["usage_yen"] += tr["usage_yen"]
         out["rows"] += tr["rows"]
@@ -476,7 +527,9 @@ def _aggregate_period(
 def refresh_bonvoy_checked(
     state: dict[str, Any], cfg: dict[str, Any], today: date
 ) -> dict[str, Any]:
-    """Zaim 取込行から Bonvoy の概算を集計して state へ入れ、取得品質（5状態）を返す。
+    """Zaim CSV から Bonvoy の概算を集計して state へ入れ、取得品質（5状態）を返す。
+
+    index は CSV の場所と更新日を知るためだけに使う（index の行は負の行が無く、同じ内容の行がまとまる）。
 
     失敗時は既存の bonvoy.zaim（前回値）を消さないが、status=failed として推奨・月印の材料にしない。"""
     card_cfg = cfg["cards"]["bonvoy"]
@@ -500,8 +553,18 @@ def refresh_bonvoy_checked(
         tp = tier_period(card_cfg, t, today)
         periods[period_key(tp)] = tp
     csv_p = str(index.get("csv") or "")
-    data_from = _data_from(index)
-    entries = {k: _aggregate_period(index, card_cfg, p, csv_p, data_from) for k, p in periods.items()}
+    if not csv_p:
+        return _src_record(SRC_FAILED, as_of=prev, error_code="zaim_csv_missing",
+                           note="Zaim 取込 index に CSV の場所が無い")
+    csv_path = Path(csv_p).expanduser()
+    try:
+        csv_rows = read_zaim_csv(csv_path)
+    except (OSError, csv.Error, UnicodeError):
+        return _src_record(SRC_FAILED, as_of=prev, error_code="zaim_csv_unreadable",
+                           note="Zaim CSV を読めない（場所・同期・列を確認）")
+    payments = zaim_payments(csv_rows)
+    data_from = _data_from(csv_rows)
+    entries = {k: _aggregate_period(payments, card_cfg, p, csv_path, data_from) for k, p in periods.items()}
     agg: dict[str, Any] | None = None
     if any(e["rows"] for e in entries.values()):
         # 上位の欄はカードの既定の期間。段ごとの期間は periods に持つ
@@ -590,6 +653,7 @@ def _latest_usage(card_cfg: dict[str, Any], state: dict[str, Any]) -> dict[str, 
         return {
             "usage_yen": int(s["usage_yen"]),
             "as_of": s["as_of"],
+            "mail_period": (s.get("period_start"), s.get("period_end")) if s.get("period_end") else None,
             "kind": "confirmed",
             "source_label": "三井住友カードの月次メール（確定値）",
         }
@@ -600,7 +664,7 @@ def _latest_usage(card_cfg: dict[str, Any], state: dict[str, Any]) -> dict[str, 
             "usage_yen": int(z["usage_yen"]),
             "as_of": z["as_of"],
             "kind": "estimate",
-            "source_label": "Zaim 取込行の概算（振替含む）" if tr else "Zaim 取込行の概算",
+            "source_label": "Zaim CSV の概算（振替含む）" if tr else "Zaim CSV の概算",
             "transfer_rows": tr,
             "other_transfer_rows": int(z.get("other_transfer_rows") or 0),
             "transfers_checked": bool(z.get("transfers_checked")),
@@ -653,6 +717,8 @@ def _apply_reliability(out: dict[str, Any], card_id: str, state: dict[str, Any])
         reason = f"{short}は取込を確認できていない"
     elif status == SRC_WAITING:
         reason = f"{short}は新しいデータ待ち"
+    elif out.get("usage_period_mismatch"):
+        reason = f"{short}のメールの集計期間が設定と違う"
     elif out.get("usage_stale"):
         reason = (
             f"{short}の確定値が古い（{_md_label(out.get('usage_as_of'))}現在）"
@@ -757,6 +823,8 @@ def compute_card(
         out["usage_stale"] = (today - as_of).days > int(cfg.get("zaim_stale_days", 10))
     else:
         out["usage_stale"] = (today - as_of).days > int(c.get("stale_days", 45))
+        mail_period = usage.get("mail_period")
+        out["usage_period_mismatch"] = bool(mail_period) and mail_period != (start.isoformat(), end.isoformat())
     for row, period in zip(rows, tier_periods):
         got, why = _tier_usage(usage, card_period, period)
         if got is None:
