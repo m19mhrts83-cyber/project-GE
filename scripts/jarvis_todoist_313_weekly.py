@@ -511,7 +511,9 @@ def queue_318_ids(sb, now: datetime, stale_days: int) -> set[str]:
     at = _dt(doc.get("generated_at"))
     if not doc.get("published") or not at or now - at > timedelta(days=stale_days):
         return set()
-    return {str(c.get("id")) for c in (doc.get("cards") or []) if isinstance(c, dict) and c.get("id")}
+    # watch_ids … 318 が DM で聞いている・保留にした件（/313/bulk には出ていないが 318 の待ち）
+    return ({str(c.get("id")) for c in (doc.get("cards") or []) if isinstance(c, dict) and c.get("id")}
+            | {str(x) for x in (doc.get("watch_ids") or []) if x})
 
 
 def publish_queue(sb, doc: dict[str, Any]) -> None:

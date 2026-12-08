@@ -384,7 +384,7 @@ class SafetyTest(Base):
         r = FakeReader([task("a"), task("b", content="🤖 x")])
         run = self.run_once(r)
         self.assertEqual(run["writes"], {"todoist": 0, "slack": 0, "supabase": 0})
-        self.assertTrue(all(p == "/user" or p.startswith(("/tasks", "/comments")) for p in r.paths))
+        self.assertTrue(all(p == "/user" or p.startswith(("/tasks", "/comments", "/projects")) for p in r.paths))  # /projects は DM の「関係」用
         self.assertFalse(hasattr(tr.TodoistReader, "post"))
 
     def test_log_has_required_fields_and_no_titles(self):

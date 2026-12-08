@@ -268,6 +268,9 @@ def apply_one(row: dict[str, Any], *, dry: bool) -> str:
                 "content": f"【313】タスク完了したよ（週の整理・本人が「{word}」を選択）\nサマリ: /313/bulk で選んだ結果を反映",
             })
             c.todoist(f"tasks/{tid}/close", method="POST")
+        elif origin == "318_watch" and action in ("close", "drop"):
+            # 318 の番号選択 DM（Apple Watch）: 済み・やめるとも完了にする（削除しない）。答えのコメントは 318 が書く
+            c.todoist(f"tasks/{tid}/close", method="POST")
         elif origin == "close_leak" and action == "close":
             # 313 閉じ漏れ（外で済んだ検知）: 本人が「済み」を選んだ件だけ、根拠を添えて完了にする
             ev = (row.get("payload") or {}).get("evidence") or []
@@ -327,7 +330,7 @@ def reflect(*, dry: bool, now: datetime) -> int:
         key = "failed" if res.startswith("failed") else ("superseded" if res == "superseded" else ("gone" if res == "gone" else "ok"))
         n[key] += 1
         if key == "ok" and not dry:
-            is313 = str((r.get("payload") or {}).get("origin") or "") == "313"
+            is313 = str((r.get("payload") or {}).get("origin") or "") in ("313", "318_watch")  # やめる＝完了扱い
             by_action["stop" if (is313 and r["action"] == "drop") else r["action"]] += 1
         if dry or res.startswith("failed"):
             continue  # 失敗は次回また試す

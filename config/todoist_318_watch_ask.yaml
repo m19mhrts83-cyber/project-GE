@@ -1,0 +1,41 @@
+# 318 Todoist消化係 — 答え待ちを1日3件ずつ番号選択 DM で聞く（scripts/jarvis_todoist_318_watch_ask.py）
+# 2026-12-09 依頼（アイテム380）。形は大佐の watch-ask（~/.orca/bots/001/skills/watch-ask/SKILL.md）に合わせる。
+#
+# 【差し替え】の印の行が、家ごと・人ごとに変える所（パッケージ化する時はここだけ直す）。
+# ほかの行は決まり（変えたら 318 の CLAUDE.md 改善ログに1行）。読めない・形が違う時は DM を出さない（ほかの処理は続ける）。
+
+version: 1
+
+# DM を出すか。false で聞くのも返事の取り込みも止まる（読み戻しの直しは止まらない）
+enabled: true  # 【差し替え】
+
+# DM の宛先（Slack のユーザー ID）。松野さん
+dm_user: U0C7X79N4P7  # 【差し替え】
+
+# 送る Slack アプリのトークンを入れた環境変数の名前（値はここに書かない）。
+# 返事を読むので im:history（と DM を開く im:write）が要る。無い時は送らない（読めない問いを増やさない）
+token_env: SLACK_BOT_TOKEN  # 【差し替え】
+
+# 1日に聞く件数
+per_day: 3  # 【差し替え】
+
+# 何日答えが無ければ「保留」にして聞き直さない
+hold_after_days: 7  # 【差し替え】
+
+# 1行目に出すアイテム番号（Orca のアイテム。返事がどの件か分かるように）
+item_no: 380  # 【差し替え】
+
+# 係の名前（1行目）
+agent_label: 318 Todoist消化係  # 【差し替え】
+
+# 選択肢（num＝番号 → 意味。YAML では no が「いいえ」になるので num）。action は owner_decisions（surface=todoist_313）に残す値
+#   close … 済み。GHA の cleanup reflect が Todoist を完了にする（削除しない）
+#   defer … 残す。14日は聞かない（/313/bulk の「残す」と同じ）
+#   drop  … やめる。完了扱い（削除しない・313 の週の整理と同じ）
+options:
+  - {num: 1, label: 済み/閉じる, action: close}
+  - {num: 2, label: 残す, action: defer}
+  - {num: 3, label: やめる, action: drop}
+
+# 済みの照合（313 週の整理の A と同じ基準 config/todoist_313_weekly.yaml）を DM の前に何件まで当てるか
+precheck_max: 10
