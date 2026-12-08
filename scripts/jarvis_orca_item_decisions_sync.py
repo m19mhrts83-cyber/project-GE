@@ -15,6 +15,7 @@
   python3 scripts/jarvis_orca_item_decisions_sync.py                    # dry-run（既定）
   python3 scripts/jarvis_orca_item_decisions_sync.py --apply            # 書く（30分おきの launchd）
   python3 scripts/jarvis_orca_item_decisions_sync.py --since 2026-11-26 --apply   # 埋め戻し
+  python3 scripts/jarvis_orca_item_decisions_sync.py --mark-free-text [--apply]   # 自由記述の既存行の kind を free_text に（元は kind_v1）
 状態: ~/.local/share/jarvis/orca-item-decisions/state.json（最後に見た時刻だけ。秘密は置かない）
 """
 from __future__ import annotations
@@ -228,13 +229,66 @@ def sync(*, since: str | None, apply: bool, run: Runner = orca_json, verbose: bo
     return res
 
 
+def plan_free_text_marks(computed: list[dict[str, Any]], existing: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """既存 orca_item 行のうち、いま見分けると自由記述なのに kind が free_text でない物を直す案。
+    #931 の埋め戻しは kind を「answers 付き＝button」で付けたため、「その他」の文の答えが button になっている。
+    kind を free_text にし、元の値は payload.kind_v1 に残す（2026-12-08 大佐の判断・案A）。
+    ほかの列（note など）と payload のほかのキーは変えない。"""
+    free_keys = {r["payload"]["idem_key"] for r in computed if r["payload"].get("kind") == "free_text"}
+    out = []
+    for row in existing:
+        pl = row.get("payload") or {}
+        if pl.get("kind") == "free_text" or pl.get("idem_key") not in free_keys:
+            continue
+        new = {**pl, "kind": "free_text"}
+        if pl.get("kind") and "kind_v1" not in pl:
+            new["kind_v1"] = pl["kind"]
+        out.append({"id": row["id"], "payload": new})
+    return out
+
+
+def mark_free_text(*, apply: bool, run: Runner = orca_json) -> dict[str, Any]:
+    sb = supabase_client()
+    if sb is None:
+        raise RuntimeError("supabase env missing")
+    computed, n_items = collect(run, since_ms_for(BACKFILL_FROM, {}))
+    existing: list[dict[str, Any]] = []
+    start = 0
+    while True:
+        part = (sb.table("owner_decisions").select("id,payload").eq("surface", SURFACE)
+                .order("id").range(start, start + 999).execute().data or [])
+        existing.extend(part)
+        if len(part) < 1000:
+            break
+        start += 1000
+    no_kind = [r for r in existing if (r.get("payload") or {}).get("kind") != "free_text"]
+    marks = plan_free_text_marks(computed, existing)
+    if apply:
+        for m in marks:
+            sb.table("owner_decisions").update({"payload": m["payload"]}).eq("id", m["id"]).execute()
+    return {"items_scanned": n_items, "rows": len(existing), "no_kind": len(no_kind),
+            "free_text": len(marks), "updated": len(marks) if apply else 0}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--since", default=None, help="YYYY-MM-DD 以降を見る（埋め戻し用。無ければ前回の続き）")
     ap.add_argument("--apply", action="store_true", help="owner_decisions に書く（無ければ dry-run）")
     ap.add_argument("--show", type=int, default=10, help="dry-run で表示する新規行の数")
+    ap.add_argument("--mark-free-text", action="store_true",
+                    help="既存行のうち自由記述なのに kind が free_text でない物を直す（元の値は kind_v1・ほかの列は変えない）")
     args = ap.parse_args(argv)
     _load_env_file()
+    if args.mark_free_text:
+        try:
+            res = mark_free_text(apply=args.apply)
+        except Exception as exc:  # noqa: BLE001
+            print(f"free_text の印付け失敗: {exc}", file=sys.stderr)
+            return 1
+        mode = "apply" if args.apply else "dry-run"
+        print(f"[{mode}] orca_item {res['rows']} 行・kind が free_text でない {res['no_kind']}・うち自由記述（直す） {res['free_text']}"
+              f"・書いた {res['updated']}（アイテム {res['items_scanned']} 件を見た）")
+        return 0
     try:
         res = sync(since=args.since, apply=args.apply, verbose=not args.apply)
     except Exception as exc:  # noqa: BLE001

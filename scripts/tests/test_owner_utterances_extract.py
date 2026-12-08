@@ -45,6 +45,24 @@ class FreeTextTest(unittest.TestCase):
         self.assertEqual(rows[1]["note"], "今回は直さず、次回から自動で直して")
         self.assertEqual(rows[1]["final_text"], rows[1]["note"])
 
+    def test_plan_free_text_marks(self):
+        computed = [{"payload": {"idem_key": "orca_item:9:3", "kind": "free_text"}},
+                    {"payload": {"idem_key": "orca_item:9:2", "kind": "button"}},
+                    {"payload": {"idem_key": "orca_item:9:4", "kind": "free_text"}},
+                    {"payload": {"idem_key": "orca_item:9:5", "kind": "free_text"}}]
+        existing = [
+            {"id": 1, "payload": {"idem_key": "orca_item:9:3", "v": 1, "event_id": "e3", "kind": "button"}},
+            {"id": 2, "payload": {"idem_key": "orca_item:9:2", "v": 1, "kind": "button"}},
+            {"id": 3, "payload": {"idem_key": "orca_item:9:4", "kind": "free_text"}},
+            {"id": 4, "payload": {"idem_key": "orca_item:9:5"}},
+        ]
+        marks = sync.plan_free_text_marks(computed, existing)
+        self.assertEqual(marks, [
+            {"id": 1, "payload": {"idem_key": "orca_item:9:3", "v": 1, "event_id": "e3",
+                                  "kind": "free_text", "kind_v1": "button"}},
+            {"id": 4, "payload": {"idem_key": "orca_item:9:5", "kind": "free_text"}},
+        ])
+
 
 class SplitOrcaMessageTest(unittest.TestCase):
     def test_typed_after_context(self):
