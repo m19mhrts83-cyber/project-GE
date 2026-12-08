@@ -1337,6 +1337,37 @@ def _append_markdown(path: Path, heading: str, body: str) -> None:
     path.write_text(insert_block_after_timeline_header(content, block), encoding="utf-8")
 
 
+def _write_stats_json(
+    path: Path,
+    stats: "ThreadSyncStats",
+    appended: int,
+    per_thread: dict[str, dict[str, Any]],
+    *,
+    dry_run: bool,
+) -> None:
+    """週1巡回が読む結果。ID と件数だけ（本文・部屋名・人名は書かない）。"""
+    payload = {
+        "at": datetime.now(timezone.utc).isoformat(),
+        "dry_run": bool(dry_run),
+        "appended_total": int(appended),
+        "thread": {
+            "total": stats.total,
+            "ok": stats.ok,
+            "skipped": stats.skipped,
+            "closed": stats.closed,
+            "degraded": stats.degraded,
+            "deleted": stats.deleted,
+            "appended": stats.appended,
+        },
+        "per_thread": per_thread,
+    }
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="LINE オープンチャット差分を Markdown に追記")
     parser.add_argument("--routes-yaml", type=Path, default=None, help="ルート YAML（未指定時は環境変数 LINE_OPEN_CHAT_ROUTES_YAML または ./open_chat_routes.yaml）")
@@ -1465,6 +1496,22 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--register-active-threads",
         action="store_true",
         help="--thread-mids-from の未登録スレッドを open_chat_routes.yaml に追記して今回の対象に含める（参加済みなら取得できる。未参加は --join-threads* が別途必要）",
+    )
+    parser.add_argument(
+        "--keep-tokens-on-401",
+        action="store_true",
+        help="401 のとき sync/continuation を空にして取り直さず、そのスレッドは失敗として差分同期位置を残す（週1巡回用）",
+    )
+    parser.add_argument(
+        "--no-route-health",
+        action="store_true",
+        help="route 別の健全性（.jarvis_state/openchat_thread_health.json）を書かない（週1巡回用。毎日の回の値と鮮度を上書きしない）",
+    )
+    parser.add_argument(
+        "--stats-json",
+        type=Path,
+        default=None,
+        help="スレッドごとの結果（ok/error/skipped・追記件数）を JSON に書く（非公開の状態フォルダ用。本文・名前は書かない）",
     )
     return parser
 
@@ -1744,6 +1791,7 @@ def _run_body(args: argparse.Namespace, *, client=None) -> int:
     route_thread_stats: dict[str, ThreadSyncStats] = defaultdict(ThreadSyncStats)
     route_main_appended: dict[str, int] = defaultdict(int)
     session_thread_titles: dict[str, str] = {}
+    per_thread: dict[str, dict[str, Any]] = {}
     for st in all_streams:
         sdata = streams_state.get(st.stream_key, {})
         rid = st.route.rid
@@ -1756,6 +1804,7 @@ def _run_body(args: argparse.Namespace, *, client=None) -> int:
                 if _is_thread_closed(sdata):
                     thread_stats.skipped += 1
                     route_thread_stats[rid].skipped += 1
+                    per_thread[st.stream_key] = {"result": "skipped", "appended": 0}
                     if args.verbose:
                         health = _stream_health(sdata)
                         print(
@@ -1768,6 +1817,7 @@ def _run_body(args: argparse.Namespace, *, client=None) -> int:
                     if skip_reason:
                         thread_stats.skipped += 1
                         route_thread_stats[rid].skipped += 1
+                        per_thread[st.stream_key] = {"result": "skipped", "appended": 0}
                         if args.verbose:
                             print(f"# stream skip ({skip_reason}): {st.stream_key}", file=sys.stderr)
                         continue
@@ -1799,6 +1849,7 @@ def _run_body(args: argparse.Namespace, *, client=None) -> int:
                         }
                         thread_stats.deleted += 1
                         route_thread_stats[rid].deleted += 1
+                    per_thread[st.stream_key] = {"result": "skipped", "appended": 0}
                     if args.verbose:
                         print(f"# stream skip (deleted via join): {st.stream_key}", file=sys.stderr)
                     continue
@@ -1870,7 +1921,11 @@ def _run_body(args: argparse.Namespace, *, client=None) -> int:
                         )
                         res = None
                         break
-                    if not retried_after_401 and _is_fetch_permission_error(e):
+                    if (
+                        not retried_after_401
+                        and not args.keep_tokens_on_401
+                        and _is_fetch_permission_error(e)
+                    ):
                         print(
                             f"# stream 401 → sync/continuation リセットして再試行: {st.stream_key}",
                             file=sys.stderr,
@@ -1887,6 +1942,8 @@ def _run_body(args: argparse.Namespace, *, client=None) -> int:
                     break
             if res is None:
                 stream_had_error = True
+                if st.thread_mid:
+                    per_thread[st.stream_key] = {"result": "error", "appended": appended - stream_appended_start}
                 if not skip_md_state and st.thread_mid:
                     if join_failed and _is_fetch_permission_error(last_exc or Exception()):
                         h = _health_on_closed(sdata, last_exc or RuntimeError("fetch denied"), reason="join_denied")
@@ -2010,6 +2067,7 @@ def _run_body(args: argparse.Namespace, *, client=None) -> int:
                 entry["health"] = _health_on_success(sdata)
                 thread_stats.ok += 1
                 thread_stats.appended += delta
+                per_thread[st.stream_key] = {"result": "ok", "appended": delta}
                 route_thread_stats[rid].ok += 1
                 route_thread_stats[rid].appended += delta
             else:
@@ -2123,7 +2181,10 @@ def _run_body(args: argparse.Namespace, *, client=None) -> int:
             file=sys.stderr,
         )
 
-    if not skip_md_state and not args.discover_only:
+    if args.stats_json:
+        _write_stats_json(args.stats_json, thread_stats, appended, per_thread, dry_run=skip_md_state)
+
+    if not skip_md_state and not args.discover_only and not args.no_route_health:
         _persist_route_thread_health(
             routes,
             dict(route_thread_stats),
