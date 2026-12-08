@@ -160,7 +160,7 @@ class ImportTest(AutoBase):
         self.assertEqual(len(td.posts), 1)
         self.assertTrue(td.posts[0][1].startswith("【318】やり切った"))
         self.assertIn("Todoist は閉じていない", td.posts[0][1])
-        self.assertTrue(all(p.startswith(("/user", "/tasks", "/comments")) for p in td.paths))  # 読むだけ＋コメント
+        self.assertTrue(all(p.startswith(("/user", "/tasks", "/comments", "/projects")) for p in td.paths))  # 読むだけ＋コメント
 
     def test_shadow_ng_keeps_done_and_retry_does_not_complete_twice(self):
         td = FakeTodoist([task("a", content=AI_TASK, description="成果物必須")])
