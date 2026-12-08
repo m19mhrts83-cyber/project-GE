@@ -390,6 +390,7 @@ def cmd_recover(args: argparse.Namespace) -> int:
 
 def _voice_fix(body: str, title: str, *, count: bool, enabled: bool) -> tuple[str, str, dict[str, Any]]:
     """confirmed だけ置き換え、proposed は印を付けずに数える（Notion に〔→?〕を出さない）。
+    実在の語（real_word）は confirmed でも置き換えず〔→?〕の印だけ（2026-12-08 松野さん決定）。
 
     辞書が読めない時は本文をそのまま使い、status=unavailable と理由を残す（「辞書なし」と扱わない）。
     """
@@ -400,11 +401,11 @@ def _voice_fix(body: str, title: str, *, count: bool, enabled: bool) -> tuple[st
         return body, title, {"status": "unavailable", "error": err}
     new_title, title_hits, _ = voice_fix.fix_text(title, count=False, mark_proposed=False)
     # fix_text は辞書を2回読むが、件数が少ないので許容（題名は数えない）
-    rows = hits + [h for h in title_hits if h["status"] == "confirmed" and h["count"]]
+    rows = hits + [h for h in title_hits if h["replaced"] and h["count"]]
     return new_body, new_title, {
         "status": "applied",
-        "replaced": [f"{h['wrong_text']}→{h['correct_text']}×{h['count']}" for h in rows if h["status"] == "confirmed" and h["count"]],
-        "proposed_seen": [f"{h['wrong_text']}→{h['correct_text']}?×{h['count']}" for h in hits if h["status"] == "proposed" and h["count"]],
+        "replaced": [f"{h['wrong_text']}→{h['correct_text']}×{h['count']}" for h in rows if h["replaced"] and h["count"]],
+        "proposed_seen": [f"{h['wrong_text']}→{h['correct_text']}?×{h['count']}" for h in hits if not h["replaced"] and h["count"]],
         "skipped_by_context": [f"{h['wrong_text']}×{h['skipped']}" for h in hits if h.get("skipped")],
     }
 

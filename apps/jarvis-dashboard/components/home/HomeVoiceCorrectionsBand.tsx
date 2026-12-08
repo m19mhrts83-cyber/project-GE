@@ -13,7 +13,7 @@ export default async function HomeVoiceCorrectionsBand() {
   if (!sb) return null;
   const { data, error, count } = await sb
     .from("voice_corrections")
-    .select("id,wrong_text,correct_text,kind,source,first_seen,hits,status,note", { count: "exact" })
+    .select("id,wrong_text,correct_text,kind,source,first_seen,hits,status,note,real_word", { count: "exact" })
     .eq("status", "proposed")
     .limit(200);
   if (error) {
@@ -46,6 +46,7 @@ export default async function HomeVoiceCorrectionsBand() {
                 {" "}
                 {KIND_LABEL[r.kind] || r.kind}・{sourceLabel(r.source)}
                 {r.hits ? `・当たり ${r.hits}` : ""}
+                {r.real_word ? "・実在の語（そうでも印だけ）" : ""}
                 {r.note ? `・${r.note}` : ""}
               </span>
             </span>

@@ -48,6 +48,8 @@ def apply_text(text: str, rows: Iterable[dict[str, Any]], *, mark_proposed: bool
     """confirmed は置き換え、proposed は直後に〔→候補?〕を付けるだけ。rejected は無視。
 
     mark_proposed=False は proposed に印も付けない（数えるだけ。人に見せる清書用）。
+    real_word=true（Zapier・Dify のような実在の語。2026-12-08 松野さん決定）は confirmed でも置き換えず、
+    mark_proposed に関係なく必ず印だけ付ける。
 
     長い誤記から先に1回だけ走査するので、置き換えた結果をもう一度置き換えることはない。
     戻り値: (新しい本文, 当たった行ごとの {id, wrong_text, correct_text, status, count})
@@ -84,16 +86,17 @@ def apply_text(text: str, rows: Iterable[dict[str, Any]], *, mark_proposed: bool
             skipped[w] = skipped.get(w, 0) + 1
             return w
         counts[w] = counts.get(w, 0) + 1
-        if r.get("status") == "confirmed":
+        if r.get("status") == "confirmed" and not r.get("real_word"):
             return r["correct_text"]
-        if not mark_proposed:
+        if not mark_proposed and not r.get("real_word"):
             return w
         return f"{w}{MARK_OPEN}{'／'.join(proposals.get(w) or [r['correct_text']])}{MARK_CLOSE}"
 
     out = pattern.sub(repl, text)
     hits = [
         {"id": by_wrong[w].get("id"), "wrong_text": w, "correct_text": by_wrong[w]["correct_text"],
-         "status": by_wrong[w]["status"], "count": counts.get(w, 0), "skipped": skipped.get(w, 0)}
+         "status": by_wrong[w]["status"], "count": counts.get(w, 0), "skipped": skipped.get(w, 0),
+         "replaced": by_wrong[w]["status"] == "confirmed" and not by_wrong[w].get("real_word")}
         for w in sorted(set(counts) | set(skipped))
     ]
     return out, hits
@@ -298,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
                 dst.write_text(text, encoding="utf-8")
                 print(f"書いた: {dst}")
             for h in hits:
-                print(f"  {'置換' if h['status'] == 'confirmed' else '印'} {h['wrong_text']} → {h['correct_text']} ×{h['count']}"
+                print(f"  {'置換' if h['replaced'] else '印'} {h['wrong_text']} → {h['correct_text']} ×{h['count']}"
                       + (f"（文脈で外した ×{h['skipped']}）" if h.get("skipped") else ""), file=sys.stderr)
             if not args.no_count:
                 add_hits(hits, fetch_rows("all"))

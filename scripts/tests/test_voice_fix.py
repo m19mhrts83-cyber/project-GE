@@ -127,5 +127,19 @@ class CurateHookTest(unittest.TestCase):
         self.assertEqual((body, v["status"]), ("AB", "unavailable"))
 
 
+class RealWordTest(unittest.TestCase):
+    ROWS = [{"id": 20, "wrong_text": "Zapier", "correct_text": "GitHub", "status": "confirmed", "real_word": True, "word_only": True},
+            {"id": 21, "wrong_text": "AB", "correct_text": "XY", "status": "confirmed"}]
+
+    def test_real_word_confirmed_only_marked(self):
+        out, hits = vf.apply_text("Zapier と AB", self.ROWS)
+        self.assertEqual(out, "Zapier〔→GitHub?〕 と XY")
+        self.assertEqual({h["wrong_text"]: h["replaced"] for h in hits}, {"Zapier": False, "AB": True})
+
+    def test_real_word_marked_even_for_publishing(self):
+        out, _ = vf.apply_text("Zapier と AB", self.ROWS, mark_proposed=False)
+        self.assertEqual(out, "Zapier〔→GitHub?〕 と XY")
+
+
 if __name__ == "__main__":
     unittest.main()

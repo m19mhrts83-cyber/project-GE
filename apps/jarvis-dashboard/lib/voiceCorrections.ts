@@ -29,6 +29,8 @@ export type VoiceCorrectionRow = {
   hits?: number | null;
   status: string;
   note?: string | null;
+  /** 実在の語（Zapier など）。confirmed でも置き換えず印だけ */
+  real_word?: boolean | null;
 };
 
 export function isVoiceVerdict(v: unknown): v is VoiceVerdict {
