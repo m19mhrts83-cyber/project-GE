@@ -211,5 +211,72 @@ class AnswerFlowTest(TmpState):
         self.assertEqual(len(C), 2)
 
 
+class PrecheckTest(TmpState):
+    """定時の前さばき: 未処理なし→1、新しい聞く事項が増えた時だけ 0。出力は件数だけ。"""
+
+    def setUp(self):
+        super().setUp()
+        self.src = Path(self.td.name) / "rec"
+        self.src.mkdir()
+        for n in ("r1", "r2"):
+            (self.src / f"{n}.opus").write_bytes(b"x")
+            (self.src / f"{n}.transcript.jsonl").write_text("{}", encoding="utf-8")
+            old = sl.time.time() - 3600
+            for f in self.src.glob(f"{n}.*"):
+                os.utime(f, (old, old))
+        self.a = SimpleNamespace(src=str(self.src), out_dir=None, offset=-1.0, asr_python="")
+
+    def write_state(self, recs):
+        self.st.mkdir(parents=True, exist_ok=True)
+        (self.st / "state.json").write_text(json.dumps({"recordings": recs}), encoding="utf-8")
+
+    def done(self, n, status="done"):
+        o, t = self.src / f"{n}.opus", self.src / f"{n}.transcript.jsonl"
+        return {"sig": sl.sig(o, t), "status": status}
+
+    def precheck(self, fake_run=None):
+        import contextlib
+        import io
+
+        buf = io.StringIO()
+        with patch.object(sl, "cmd_run", fake_run or (lambda a: self.fail("run を呼ばない"))), contextlib.redirect_stdout(buf):
+            rc = sl.cmd_precheck(self.a)
+        return rc, buf.getvalue()
+
+    def test_nothing_new_returns_1_without_run(self):
+        self.write_state({"r1": self.done("r1"), "r2": self.done("r2", "needs_align")})
+        rc, out = self.precheck()
+        self.assertEqual(rc, 1)
+        self.assertIn("未処理 0", out)
+
+    def test_new_question_returns_0_and_prints_counts_only(self):
+        self.write_state({"r1": self.done("r1")})
+
+        def fake_run(a):
+            print("名前入りの行（出してはいけない）")
+            sl.merge_questions(self.st, "r2", [{"qid": "r2:g1", "status": "open", "recording_id": "r2"}])
+            return 0
+
+        rc, out = self.precheck(fake_run)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("名前入り", out)
+        self.assertIn("聞く事項 新規 1", out)
+
+    def test_run_without_new_question_returns_1(self):
+        self.write_state({"r1": self.done("r1"), "r2": {"sig": "old", "status": "done"}})
+        rc, out = self.precheck(lambda a: 0)
+        self.assertEqual(rc, 1)
+        self.assertIn("未処理 1", out)
+
+    def test_writing_is_not_todo(self):
+        self.write_state({"r1": self.done("r1")})
+        now = sl.time.time()
+        for f in self.src.glob("r2.*"):
+            os.utime(f, (now, now))
+        rc, out = self.precheck()
+        self.assertEqual(rc, 1)
+        self.assertIn("書き込み中 1", out)
+
+
 if __name__ == "__main__":
     unittest.main()

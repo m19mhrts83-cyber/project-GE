@@ -81,11 +81,12 @@ export PATH="$HOME/.local/bin:$HOME/.genspark-tool-cli/bin:$PATH"
 
 ## 話者の名前付け（Speakly 録音・アイテム364・2026-12-08〜 手動で1回通した段階）
 
-道具: `scripts/jarvis_speakly_label.py`（venv `/tmp/spkid_venv.nmh0`・手元 CPU・外部 AI/API へ音声も文字も送らない）。
-置き場はすべて `~/.jarvis_state/speaker_id/`（0700。公開リポには置かない）。定時実行はまだ無い（置くのは 001 シャア大佐）。
+道具: `scripts/jarvis_speakly_label.py`（venv `~/.venvs/speaker_id`。今の python に依存が無ければ自動でその venv で起動し直す・手元 CPU・外部 AI/API へ音声も文字も送らない）。
+置き場はすべて `~/.jarvis_state/speaker_id/`（0700。公開リポには置かない）。定時実行はまだ無い（置くのは 001 シャア大佐）。定時の前さばきは `~/.local/bin/speakly-label-precheck`（下の S0）。
 
 | # | 内容 | 実行者 | 種類 | 入力 → 保存先 | 成功／部分成功／失敗 |
 |---|---|---|---|---|---|
+| S0 | 定時の前さばき：未処理の録音があれば S1〜S6 を回し、未回答の聞く事項が新しく増えた時だけ終了コード 0（増えない 1・失敗 2）。出力は件数だけ。AI は呼ばない | `speakly-label-precheck` → `precheck` | プログラム | 詳細は `logs/precheck.log` | 0 の時だけ S7（聞く）へ進む |
 | S1 | 未処理の録音を拾う（書き込み中＝更新5分以内は飛ばす） | `run` | プログラム | Speakly `meeting-recordings/*.opus`＋`*.transcript.jsonl`（読むだけ）→ `state.json`（録音ID・大きさ・更新時刻） | 処理済みで変化なしは飛ばす |
 | S2 | 時刻を合わせる（書き起こしが音声より長い録音だけ） | `run` → 手元 mlx-whisper | プログラム（手元 ASR） | → `work/<録音ID>.asr.json` | 合わせられない時は `needs_align`（md を出さない・次回やり直し） |
 | S3 | 区間ごとに声紋 → 群に分ける（2〜4群） | `run`（SpeechBrain ECAPA） | プログラム | → `cache/<録音ID>.npz` | 1本の失敗は `failed` で記録し、ほかは続ける |
@@ -99,7 +100,8 @@ export PATH="$HOME/.local/bin:$HOME/.genspark-tool-cli/bin:$PATH"
 戻り: S8 → S4（その録音と、聞く事項が残る録音だけ）。無条件の繰り返し・自動の名前付けの追加はしない。
 
 ```bash
-P=/tmp/spkid_venv.nmh0/bin/python
+P=~/.venvs/speaker_id/bin/python
+speakly-label-precheck; echo $?                       # 定時用（件数だけ）
 $P scripts/jarvis_speakly_label.py run                 # 未処理だけ
 $P scripts/jarvis_speakly_label.py pending             # 聞く事項
 $P scripts/jarvis_speakly_label.py answer <qid> --name <名前>   # または --skip

@@ -12,14 +12,19 @@
   roster                                  … 名簿を表示
   forget   <名前>                          … その人の声紋を名簿から消す
   import-legacy                           … PoC の voiceprints.npz を名簿へ移す（初回だけ）
+  precheck                                … 定時用。未処理があれば run し、未回答の聞く事項が新しく増えた時だけ 0（他は 1）。件数だけ出す
 
 出力先: --out-dir ＞ 環境変数 SPEAKER_ID_OUT_DIR ＞ config.json の out_dir ＞ ~/.jarvis_state/speaker_id/out/
-依存（声紋を作る時だけ）: numpy soundfile torch speechbrain（venv /tmp/spkid_venv.nmh0）。名簿・md・質問の処理は標準ライブラリだけ。
+依存（声紋を作る時だけ）: numpy soundfile torch speechbrain（venv ~/.venvs/speaker_id。環境変数 SPEAKER_ID_VENV で差し替え。
+今の python に無ければ、その venv の python で自動で起動し直す）。名簿・md・質問の処理は標準ライブラリだけ。
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import importlib.util
+import io
 import datetime as dt
 import hashlib
 import json
@@ -484,6 +489,51 @@ def sig(*ps: Path) -> str:
     return ";".join(f"{p.stat().st_size}:{int(p.stat().st_mtime)}" for p in ps)
 
 
+def needs_work(rec_id: str, opus: Path, tr: Path, state: dict, force: bool = False) -> str:
+    """todo（処理する）／skip（処理済みで変化なし）／writing（書き込み中）。"""
+    prev = state["recordings"].get(rec_id)
+    # done と needs_align（時刻合わせが出来ない）は、ファイルが変わるまでやり直さない。failed は毎回やり直す
+    if not force and prev and prev.get("sig") == sig(opus, tr) and prev.get("status") in ("done", "needs_align"):
+        return "skip"
+    if time.time() - max(opus.stat().st_mtime, tr.stat().st_mtime) < SETTLE_SEC:
+        return "writing"
+    return "todo"
+
+
+def open_qids(st: Path) -> set[str]:
+    d = read_json(st / "pending_questions.json", {"questions": []})
+    return {q["qid"] for q in d["questions"] if q["status"] == "open"}
+
+
+def cmd_precheck(a) -> int:
+    """定時の前さばき。人名・発言は出さず件数だけ。AI は呼ばない。0＝聞く事項が増えた／1＝増えない／2＝失敗。"""
+    try:
+        return _precheck(a)
+    except Exception as ex:  # noqa: BLE001 — 失敗を「増えない（1）」と取り違えないよう 2 にする
+        print(f"precheck 失敗: {type(ex).__name__}", file=sys.stderr)
+        return 2
+
+
+def _precheck(a) -> int:
+    st = state_dir()
+    state = read_json(st / "state.json", {"recordings": {}})
+    kinds = [needs_work(r, o, t, state) for r, o, t in recordings(Path(a.src) if a.src else speakly_dir())]
+    todo, writing = kinds.count("todo"), kinds.count("writing")
+    if not todo:
+        print(f"未処理 0・書き込み中 {writing}・未回答 {len(open_qids(st))}")
+        return 1
+    before = open_qids(st)
+    ra = argparse.Namespace(src=a.src, out_dir=a.out_dir, only=None, force=False, offset=a.offset, asr_python=a.asr_python)
+    with contextlib.redirect_stdout(io.StringIO()):  # run の出力には群の名前が入るので出さない
+        rc = cmd_run(ra)
+    state = read_json(st / "state.json", {"recordings": {}})
+    after = open_qids(st)
+    new = after - before
+    failed = sum(1 for v in state["recordings"].values() if v.get("status") == "failed")
+    print(f"未処理 {todo}・書き込み中 {writing}・失敗 {failed}・聞く事項 新規 {len(new)}・未回答 {len(after)}・run 終了コード {rc}")
+    return 0 if new else 1
+
+
 def cmd_run(a) -> int:
     st = private_mkdir(state_dir())
     sp = st / "state.json"
@@ -494,10 +544,10 @@ def cmd_run(a) -> int:
     summary = []
     for rec_id, opus, tr in recs:
         s = sig(opus, tr)
-        prev = state["recordings"].get(rec_id)
-        if not a.force and prev and prev.get("sig") == s and prev.get("status") == "done":
+        kind = needs_work(rec_id, opus, tr, state, a.force)
+        if kind == "skip":
             continue
-        if time.time() - max(opus.stat().st_mtime, tr.stat().st_mtime) < SETTLE_SEC:
+        if kind == "writing":
             summary.append({"recording_id": rec_id, "status": "skip_writing"})
             continue
         t0 = time.time()
@@ -601,6 +651,28 @@ def cmd_import_legacy(a) -> int:
     return 0
 
 
+HEAVY_CMDS = {"run", "answer", "import-legacy", "precheck"}
+
+
+def venv_python() -> Path:
+    return Path(os.environ.get("SPEAKER_ID_VENV") or Path.home() / ".venvs" / "speaker_id") / "bin" / "python"
+
+
+def deps_ok() -> bool:
+    return all(importlib.util.find_spec(m) for m in ("numpy", "soundfile", "torch", "speechbrain"))
+
+
+def reexec_in_venv(args: list[str]) -> None:
+    """声紋の依存が今の python に無ければ、専用 venv の python で起動し直す（無ければそのまま進み、import で止まる）。"""
+    if deps_ok():
+        return
+    vp = venv_python()
+    if vp.exists() and os.environ.get("SPEAKER_ID_REEXEC") != "1":
+        os.environ["SPEAKER_ID_REEXEC"] = "1"  # 二重起動の輪を防ぐ
+        os.execv(str(vp), [str(vp), str(Path(__file__).resolve()), *args])
+    print(f"声紋の依存が無い。venv を作る: {vp.parent.parent}（作り方は 714 の flow.md「話者の名前付け」）", file=sys.stderr)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--src", help="Speakly の meeting-recordings（既定は Speakly の場所）")
@@ -609,10 +681,13 @@ def main(argv=None) -> int:
     pr = sub.add_parser("run")
     pr.add_argument("--only", nargs="+", help="録音ID（.opus の名前）")
     pr.add_argument("--force", action="store_true", help="処理済みもやり直す")
-    pr.add_argument("--offset", type=float, default=-1.0, help="書き起こしの時刻に足す秒（time は話し始めより約1秒遅い）")
-    pr.add_argument("--asr-python", default=str(Path.home() / "selenium_env/venv/bin/python"),
-                    help="時刻合わせに使う mlx-whisper 入りの python（録音の頭が抜けた時だけ）")
     pr.set_defaults(func=cmd_run)
+    pc = sub.add_parser("precheck", help="定時用: 未処理があれば run。未回答の聞く事項が新しく増えた時だけ終了コード 0")
+    pc.set_defaults(func=cmd_precheck)
+    for x in (pr, pc):
+        x.add_argument("--offset", type=float, default=-1.0, help="書き起こしの時刻に足す秒（time は話し始めより約1秒遅い）")
+        x.add_argument("--asr-python", default=str(Path.home() / "selenium_env/venv/bin/python"),
+                       help="時刻合わせに使う mlx-whisper 入りの python（録音の頭が抜けた時だけ）")
     pa = sub.add_parser("answer")
     pa.add_argument("qid")
     g = pa.add_mutually_exclusive_group(required=True)
@@ -628,6 +703,8 @@ def main(argv=None) -> int:
     pf.set_defaults(func=cmd_forget)
     sub.add_parser("import-legacy").set_defaults(func=cmd_import_legacy)
     a = ap.parse_args(argv)
+    if a.cmd in HEAVY_CMDS:
+        reexec_in_venv(sys.argv[1:] if argv is None else list(argv))
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     return int(a.func(a))
 
