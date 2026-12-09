@@ -4,7 +4,7 @@ import {RESTRICTED_OPENCHATS,filterOpenchatRows,hiddenOpenchats,isRestrictedOpen
 import type {FeatureFlag} from '../../../lib/featureFlags.ts';
 import {resolveNamedLesson,lessonExcerpts} from '../../../lib/namedLesson.ts';
 import {sameServerSecret,serverAuthorized} from '../../../lib/serverAuth.ts';
-import {LOAN_INFO_EXCLUDED_ANSWER,LOAN_INFO_PROMPT_RULE,applyLoanInfoMarker,isExcludedForumCategory,isLoanInfoRequest} from '../../../lib/loanForum.ts';
+import {LOAN_INFO_EXCLUDED_ANSWER,LOAN_INFO_MARKER,LOAN_INFO_PROMPT_RULE,applyLoanInfoMarker,isExcludedForumCategory,isLoanCaseRequest,isLoanInfoRequest,withLoanCaseFooter} from '../../../lib/loanForum.ts';
 import {GLUCON_COURSE,bankNames,buildGluconLoanPrompt,gluconLoanAnswer,gluconLoanRequest,gluconVideos,loanSection,monthLabel,periodLabel,pickGluconMonth,pickLoanPosts,postPeriod,type LoanPost,type TranscriptChunk} from '../../../lib/gluconLoan.ts';
 // Supabase Edge Function: semantic search + answer summary.
 // Auth: サーバー側の鍵だけ（X-Gateway-Proof / X-Qa-Ops-Secret。lib/serverAuth.ts）。Deploy with --no-verify-jwt.
@@ -1356,7 +1356,9 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
 
     // 融資情報1・2を外す・決まった答えは、raimo-auth が loan_policy を付けた人（運営・松野さん、lib/loanForum.ts）だけ。
     const loanPolicy = body?.loan_policy === true;
-    // 融資情報を探す質問には、決まった文面だけを返す（12/9 第5回運営協議。AIは呼ばない）。講座動画の中の融資の話は対象外。
+    // "最新の融資情報そのもの"を求める質問には、決まった文面だけを返す（12/9 第5回運営協議。AIは呼ばない）。講座動画の中の融資の話は対象外。
+    // 融資の事例・体験を聞く質問は通常どおり答え、末尾に1行を添える（12/10 松野さん決定「中」）。
+    const loanCase = loanPolicy && !skipAnswer && isLoanCaseRequest(query);
     if (loanPolicy && !skipAnswer && isLoanInfoRequest(query)) {
       const empty = '{"comment_ids":[],"chunk_keys":[],"openchat_ids":[]}';
       await logSearchEvent(sb, {...baseEvent, comment_hit_count: 0, chunk_hit_count: 0, answer_comment_count: 0, answer_chunk_count: 0,
@@ -1606,11 +1608,14 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
       finderOn
     );
     const retrievalMs=Math.round(performance.now()-retrievalStarted);
-    const answerBody = skipAnswer ? "" : await summarizeAnswer(query, answerContext, geminiUsage, req.signal, liteAnswer, history, plan ? plan.searchQuery : "", loanPolicy);
+    const answerBody = skipAnswer ? "" : await summarizeAnswer(query, answerContext, geminiUsage, req.signal, liteAnswer, history, plan ? plan.searchQuery : "", loanPolicy && !loanCase);
 
-    const marked = loanPolicy ? applyLoanInfoMarker(answerBody) : { answer: answerBody, excluded: false };
+    // 事例・体験の質問は印の規則をプロンプトに入れない（決まった答えにしない）。万一印が出ても文面から消す。
+    const marked = loanPolicy && !loanCase ? applyLoanInfoMarker(answerBody)
+      : { answer: loanCase ? answerBody.split(LOAN_INFO_MARKER).join("").trim() : answerBody, excluded: false };
+    const shownBody = loanCase ? withLoanCaseFooter(marked.answer) : marked.answer;
     const answer = marked.excluded ? marked.answer
-      : answerBody ? videoFinderHeader(finder.matches, finderKeywords || [], finder.talk) + answerBody : answerBody;
+      : shownBody ? videoFinderHeader(finder.matches, finderKeywords || [], finder.talk) + shownBody : shownBody;
     const referenceLabels=labelAnswerSources(commentsForAnswer,chunksForAnswer,openchatsForAnswer);
     const knownLabels=new Set([...Object.values(referenceLabels.comments),...Object.values(referenceLabels.chunks),...Object.values(referenceLabels.openchats)]);
     const mentioned=mentionedSourceLabels(answer,knownLabels);
@@ -1650,7 +1655,7 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
       used_sources: usedSources,
       result_status: "ok",
       ...usageColumns(geminiUsage),
-      meta:{...(marked.excluded?{loan_info_excluded:'model'}:{}),...(plan?{rewritten_query:plan.searchQuery}:{}),...(finderKeywords?{video_finder:{keywords:finderKeywords,matched:finder.matches.slice(0,VIDEO_FINDER_LIST_LIMIT).map((m)=>m.id),...(talkShown.length?{talk:talkShown.map((m)=>m.id)}:{})}}:{}),embedding_cache_hit:cached.cacheHit,embedding_ms:embeddingMs,embedding_provider_calls:embeddingProviderCalls,retrieval_ms:retrievalMs},
+      meta:{...(marked.excluded?{loan_info_excluded:'model'}:{}),...(loanCase?{loan_case_footer:true}:{}),...(plan?{rewritten_query:plan.searchQuery}:{}),...(finderKeywords?{video_finder:{keywords:finderKeywords,matched:finder.matches.slice(0,VIDEO_FINDER_LIST_LIMIT).map((m)=>m.id),...(talkShown.length?{talk:talkShown.map((m)=>m.id)}:{})}}:{}),embedding_cache_hit:cached.cacheHit,embedding_ms:embeddingMs,embedding_provider_calls:embeddingProviderCalls,retrieval_ms:retrievalMs},
     });
 
     return json({

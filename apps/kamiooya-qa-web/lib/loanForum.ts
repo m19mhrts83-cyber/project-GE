@@ -1,6 +1,6 @@
 // コミュニティの「融資情報1」「融資情報2（不動産会社提携ローン）」を AIナビの検索対象から外す（2026-12-09 第5回運営協議・松野さん決定）。
 // DB の行は消さない。読む側（検索タブの一覧・Q&A の根拠集め）で除く。資金調達ほか他のトピック・講座動画の字幕は今までどおり。
-// 融資情報を探す質問には、下の決まった文面だけを返す（言い換えない）。講座動画の中の融資の話は今までどおり字幕から答える。
+// "最新の融資情報そのもの"を求める質問には、下の決まった文面だけを返す（言い換えない）。融資の事例・体験を聞く質問は通常どおり答え、末尾に1行を添える（12/10 松野さん決定「中」）。講座動画の中の融資の話は今までどおり字幕から答える。
 
 // ---- 誰に効かせるか（12/9 松野さん「まだ全体適用は待って。目黒さんたちへ適用に」） ----
 // 'admins' = 管理者の役割（admin・master_admin）を持つ人＝運営スタッフと松野さん。役割はサーバーが会員情報から決める（画面の申告は使わない）。
@@ -40,26 +40,58 @@ export const LOAN_INFO_EXCLUDED_ANSWER = [
 export const LOAN_INFO_MARKER = '[[LOAN_INFO_EXCLUDED]]';
 
 export const LOAN_INFO_PROMPT_RULE =
-  `11. 質問が、コミュニティに会員が投稿した最新の融資情報（どの銀行・金融機関がいくら・何%・何年で融資したか、今どこが貸してくれるか、金利が低い銀行はどこか など）を探すものなら、ほかの文章を書かず ${LOAN_INFO_MARKER} とだけ出力する。講座動画（セミナー）の中で融資について話している内容を聞かれた時や、融資の一般的な考え方・審査の準備などを聞かれた時は、この印を出さずに通常どおり答える。`;
+  `11. 質問が、コミュニティに会員が投稿した"最新の融資情報そのもの"（今どの銀行・金融機関が貸してくれるか、最新の融資条件・金利、金利が低い銀行はどこか、最新の融資情報の一覧 など）を求めるものなら、ほかの文章を書かず ${LOAN_INFO_MARKER} とだけ出力する。融資を受けた事例・体験（成果報告など）を聞かれた時、講座動画（セミナー）の中で融資について話している内容を聞かれた時、融資の一般的な考え方・審査の準備などを聞かれた時は、この印を出さずに通常どおり答える。`;
+
+// ---- 融資の事例・体験を聞く質問（12/10 松野さん決定「中（今村さん案）」） ----
+// 決まった答えにせず、成果報告など通常の検索から答え、答えの末尾にこの1行を添える。文言の差し替えはこの定数だけ変える。
+export const LOAN_CASE_FOOTER = '最新の融資情報はコミュニティで直接ご確認ください';
 
 // 講座動画・グルコンの中の話を聞いている時は、決まった文面を出さない（字幕から答える）。
 const VIDEO_CONTEXT = /講座|動画|字幕|グルコン|セミナー|レッスン|授業|ウェビナー|話して|話され|解説|説明して|言って|言われ/;
 const LOAN_WORD = /融資|ローン|借入|借り入れ|金利/;
 const LENDER = /銀行|地銀|金融機関|信金|信用金庫|信組|信用組合|公庫|ノンバンク|どこ|どの/;
 const RECENT = /最近|最新|直近|今月|先月|今週|先週|今年|いま|今の|現在|足元/;
+// 「受けたい」「借りたい」「例えば」は事例を聞いていないので外す
+const CASE = /事例|実例|実績|体験|経験|例(?!えば)|ケース|成果報告|(受け|受けられ|借り|借りられ|引け)た(?!い)|引いた/;
+const TERMS = /融資条件|貸出条件|条件|金利|利率|融資期間|融資額|融資姿勢|スタンス/;
 const FIND = /教えて|知りたい|ある|あります|どこ|どの|一覧|まとめ|探して|出て|出た|通った|下り|降り|引け|貸して|貸す|低い|安い|良い|いい|おすすめ|ランキング/;
 
-/** 融資情報（会員の融資事例・最新の金融機関の動き）を探す質問か。講座動画の中の融資の話を聞く質問は false。 */
+const normalizeQuery = (query: unknown) => String(query ?? '').normalize('NFKC').replace(/\s+/g, '');
+
+/** "最新の融資情報そのもの"を求める質問か（決まった答えにする）。
+ *  例: 「最近の融資情報で金利が低い銀行は？」「最新の融資情報を一覧化して」「○○銀行の最新の融資条件・金利は？」
+ *  事例・体験を求める質問（「○○銀行の融資事例を調べて」「○○銀行で融資を受けた事例」）は、「最新・最近」が付かない限り false（12/10）。
+ *  講座動画の中の融資の話を聞く質問は false。 */
 export function isLoanInfoRequest(query: unknown): boolean {
-  const q = String(query ?? '').normalize('NFKC').replace(/\s+/g, '');
+  const q = normalizeQuery(query);
   if (!q || VIDEO_CONTEXT.test(q)) return false;
-  if (/融資情報|融資事例|融資実績|融資の事例|融資の実績|融資の情報|融資状況|融資の状況|融資動向|融資の動向/.test(q)) return true;
-  if (!LOAN_WORD.test(q)) return false;
+  const recent = RECENT.test(q);
+  // 事例・体験を聞く質問は、最新・最近を求めていなければ通常の検索で答える
+  if (CASE.test(q) && !recent) return false;
+  if (/融資情報|融資の情報|融資状況|融資の状況|融資動向|融資の動向/.test(q)) return true;
+  if (/融資事例|融資実績|融資の事例|融資の実績/.test(q) && recent) return true;
+  if (!LOAN_WORD.test(q) && !/融資条件|貸出条件/.test(q)) return false;
   // 例: 「最近の融資情報で金利が低い銀行は？」「今どこの銀行が融資してくれる？」「金利が低い金融機関は？」
   if (/(金利|利率)が?(の)?(低|安|良)/.test(q) && LENDER.test(q)) return true;
   if (/(どこ|どの)(の)?(銀行|金融機関|信金|信用金庫|信組)/.test(q) && /融資|貸|ローン|借/.test(q)) return true;
-  if (RECENT.test(q) && LENDER.test(q) && FIND.test(q)) return true;
+  // 例: 「○○銀行の最新の融資条件・金利は？」
+  if (recent && LENDER.test(q) && TERMS.test(q)) return true;
+  if (recent && LENDER.test(q) && FIND.test(q)) return true;
   return false;
+}
+
+/** 融資の事例・体験を聞く質問か（通常どおり答え、末尾に LOAN_CASE_FOOTER を添える）。最新の融資情報を求める質問は false。 */
+export function isLoanCaseRequest(query: unknown): boolean {
+  const q = normalizeQuery(query);
+  if (!q || VIDEO_CONTEXT.test(q) || isLoanInfoRequest(q)) return false;
+  return /融資|ローン|借入|借り入れ/.test(q) && CASE.test(q);
+}
+
+/** 事例・体験の答えの末尾に1行を添える（すでにあれば足さない）。 */
+export function withLoanCaseFooter(answer: string): string {
+  const body = String(answer || '').trimEnd();
+  if (!body || body.includes(LOAN_CASE_FOOTER)) return body;
+  return `${body}\n\n${LOAN_CASE_FOOTER}`;
 }
 
 /** 回答AIが印を出したら（または印を含んだら）、決まった文面に差し替える。 */
