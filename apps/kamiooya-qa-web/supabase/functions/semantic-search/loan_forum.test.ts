@@ -1,7 +1,7 @@
 // 12/9 第5回運営協議: コミュニティの「融資情報1・2」を検索・回答の根拠から外す。融資情報を探す質問には決まった文面だけを返す。
 import assert from 'node:assert/strict';
 import {handleSemanticSearch,buildAnswerPrompt} from './handler.ts';
-import {isExcludedForumCategory,isLoanInfoRequest,applyLoanInfoMarker,LOAN_INFO_EXCLUDED_ANSWER,LOAN_INFO_LEAK_NOTICE,LOAN_INFO_MARKER,withoutExcludedForum} from '../../../lib/loanForum.ts';
+import {isExcludedForumCategory,isLoanInfoRequest,isLoanCaseRequest,withLoanCaseFooter,LOAN_CASE_FOOTER,applyLoanInfoMarker,LOAN_INFO_EXCLUDED_ANSWER,LOAN_INFO_LEAK_NOTICE,LOAN_INFO_MARKER,withoutExcludedForum} from '../../../lib/loanForum.ts';
 
 const EXPECTED = 'コミュニティの「融資情報」は、神大家さん倶楽部の会員の皆さまだけで共有している大切な情報のため、AIナビの検索対象から外しています。最新の融資情報は、会員サイトのコミュニティで直接ご確認ください。\n'
   + '会の情報を会の外へ持ち出すことは禁止しています。持ち出された場合は、法的な対応も検討いたします。\n'
@@ -21,6 +21,22 @@ Deno.test('only 融資情報1 and 融資情報2 are excluded; 資金調達 and o
 Deno.test('loan info searches are recognised; questions about loans in lesson videos are not',()=>{
  for(const q of ['最近の融資情報で金利が低い銀行は？','融資情報を教えて','今どこの銀行が融資してくれる？','金利が低い金融機関はどこ？','最新の融資事例を一覧にして','最近、地銀で融資が通った例はある？'])assert.ok(isLoanInfoRequest(q),q);
  for(const q of ['講座動画で融資について話している所は？','融資の審査について解説している動画を探して','2026年11月のグルコンの融資情報を一覧にして','公庫の融資を受けるための準備は？','火災保険の見直し方','金利上昇のリスクへの備え方'])assert.ok(!isLoanInfoRequest(q),q);
+});
+
+// 12/10 松野さん決定「中（今村さん案）」: 決まった答えは"最新の融資情報そのもの"だけ。事例・体験は通常の検索で答え、末尾に1行。
+Deno.test('only requests for the latest loan info get the fixed answer; case/experience questions are answered normally',()=>{
+ const latest=['最近の融資情報で金利が低い銀行は？','最新の融資情報を一覧化して','滋賀銀行の最新の融資条件・金利は？','今どこの銀行が融資してくれる？','融資を受けたいのですが、どこの銀行がいい？','最新の融資事例を一覧にして'];
+ for(const q of latest){assert.ok(isLoanInfoRequest(q),q);assert.ok(!isLoanCaseRequest(q),q);}
+ const cases=['築10年前後の木造アパートへの滋賀銀行の融資事例を調べて','滋賀銀行で融資を受けた事例','地銀から融資を借りられた体験談はある？','信金の融資実績を教えて','公庫で融資を受けた人の成果報告'];
+ for(const q of cases){assert.ok(!isLoanInfoRequest(q),q);assert.ok(isLoanCaseRequest(q),q);}
+ for(const q of ['火災保険の見直し方','講座動画で融資を受けた事例を話している所は？','公庫の融資を受けるための準備は？'])assert.ok(!isLoanCaseRequest(q),q);
+});
+
+Deno.test('the case footer is one line from one constant and is not doubled',()=>{
+ assert.equal(LOAN_CASE_FOOTER,'最新の融資情報はコミュニティで直接ご確認ください');
+ assert.equal(withLoanCaseFooter('回答'),'回答\n\n'+LOAN_CASE_FOOTER);
+ assert.equal(withLoanCaseFooter(withLoanCaseFooter('回答')),'回答\n\n'+LOAN_CASE_FOOTER);
+ assert.equal(withLoanCaseFooter(''),'');
 });
 
 Deno.test('a marker from the model is replaced by the fixed answer',()=>{
@@ -119,5 +135,43 @@ Deno.test('members without loan_policy keep the previous behaviour',async()=>{
   assert.ok(prompts[0].includes('LOAN-ONE-本文'));assert.ok(!prompts[0].includes(LOAN_INFO_MARKER));
   assert.equal(matchCount,100);assert.equal(categoryReads,0);
   assert.deepEqual(out.relatedComments.map((c:any)=>c.comment_id),['loan1']);
+ }finally{restore();}
+});
+
+const caseFixture=(prompts:string[],events:any[],modelText:string)=>withFixture((url,body)=>{
+ if(url.pathname.endsWith(':embedContent'))return Response.json({embedding:{values:Array.from({length:768},(_,i)=>(i+1)/1000)}});
+ if(url.pathname.endsWith(':generateContent')){prompts.push(body.contents[0].parts[0].text);return Response.json({candidates:[{content:{parts:[{text:modelText}]}}],usageMetadata:{promptTokenCount:1,candidatesTokenCount:1}});}
+ if(url.pathname.endsWith('/match_comments_semantic'))return Response.json([
+  {comment_id:'loan1',posted_at:'2026-11-01',author_name:'x',content:'LOAN-ONE-本文',similarity:0.95},
+  {comment_id:'report',posted_at:'2026-11-01',author_name:'x',content:'REPORT-本文',similarity:0.9}]);
+ if(url.pathname.endsWith('/comments'))return Response.json([{comment_id:'loan1',forum_category:'融資情報1'},{comment_id:'report',forum_category:'成果報告'}]);
+ if(url.pathname.endsWith('/match_chunks_semantic')||url.pathname.endsWith('/match_openchat_semantic')||url.pathname.endsWith('/search_openchat_keyword'))return Response.json([]);
+ if(url.pathname.endsWith('/knowledge_sources'))return Response.json([]);
+ if(url.pathname.endsWith('/app_qa_search_events')){events.push(body);return Response.json([],{status:201});}
+ if(url.pathname.endsWith('/qa_feature_flags'))return Response.json([]);
+ throw new Error('unexpected '+url.pathname);
+});
+
+Deno.test('a loan case question (12/9 example) is answered from normal sources with the one-line footer',async()=>{
+ const prompts:string[]=[],events:any[]=[];
+ const restore=caseFixture(prompts,events,'事例の回答（コミュニティ1） '+LOAN_INFO_MARKER);
+ try{
+  const out=await (await call({query:'築10年前後の木造アパートへの滋賀銀行の融資事例を調べて',comment_limit:100,loan_policy:true})).json();
+  assert.equal(prompts.length,1);assert.ok(!prompts[0].includes(LOAN_INFO_MARKER)); // 印の規則を入れない
+  assert.ok(prompts[0].includes('REPORT-本文'));assert.ok(!prompts[0].includes('LOAN-ONE')); // 融資情報1・2は外したまま
+  assert.notEqual(out.answer,EXPECTED);assert.ok(!out.answer.includes(LOAN_INFO_MARKER));
+  assert.ok(out.answer.startsWith('事例の回答'));assert.ok(out.answer.endsWith('\n\n'+LOAN_CASE_FOOTER));
+  assert.deepEqual(out.relatedComments.map((c:any)=>c.comment_id),['report']);
+  assert.equal(events.at(-1).meta.loan_case_footer,true);
+ }finally{restore();}
+});
+
+Deno.test('members without loan_policy get no footer on a loan case question',async()=>{
+ const prompts:string[]=[],events:any[]=[];
+ const restore=caseFixture(prompts,events,'事例の回答（コミュニティ1）');
+ try{
+  const out=await (await call({query:'築10年前後の木造アパートへの滋賀銀行の融資事例を調べて',comment_limit:100})).json();
+  assert.equal(out.answer,'事例の回答（コミュニティ1）');assert.ok(prompts[0].includes('LOAN-ONE-本文'));
+  assert.equal(events.at(-1).meta.loan_case_footer,undefined);
  }finally{restore();}
 });
