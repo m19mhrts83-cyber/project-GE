@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""318 答え待ちDMの送り役（ラス隊長の Orca 定時から呼ぶ）— 318 が作った問いを、ボット自身の Slack アプリで送る.
+
+`orca slack post` はボットのチャット・automation の回からしか打てない（launchd からは送れない）ので2段にする:
+  1. 毎朝 10:30 の 318（launchd・AI なし）が問いのカードを .jarvis_state/todoist_318/watch_outbox.json に置く
+  2. ラス隊長の Orca 定時がこのスクリプトを呼ぶ:
+       check   … まだ送っていない問いがあれば exit 0（回を起こす）、無ければ exit 1（AI を使わずに飛ばす）
+       send    … 1件ずつ `orca slack post user:<松野さん> --card-file …` で送り、watch_sent.json に印を付ける
+       answer  … Watch で番号を声で返した時（DM の返事で起こされた時）: ボタンと同じ表 watch_ask_picks に入れる
+  翌朝の 318 が watch_sent.json（送った印）と watch_ask_picks（答え）を読み、owner_decisions → GHA reflect へ。
+
+  例（ラス隊長・10:40〜12:50 の10分おき）:
+    orca automations create --bot "300品質・タスク_ラス隊長" --name "318 答え待ちDMの送信" \
+      --trigger "*/10 10-12 * * *" --runs-in new \
+      --precheck "python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py check" \
+      --prompt "python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py send を実行し、結果の1行だけ報告する"
+
+置き場（git 管理外）: .jarvis_state/todoist_318/watch_outbox.json（318 が書く）・watch_sent.json（ここが書く）
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import jarvis_todoist_318_watch_ask as wa  # noqa: E402
+
+JST = timezone(timedelta(hours=9))
+DEFAULT_STATE = HERE.parent / ".jarvis_state"
+
+
+def _now() -> datetime:
+    return datetime.now(JST)
+
+
+def _load(state_dir: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    root = state_dir / "todoist_318"
+    outbox = wa.read_json(root / wa.OUTBOX_NAME, {"items": []})
+    sent = wa.read_json(root / wa.SENT_NAME, {})
+    return outbox, sent
+
+
+def unsent(outbox: dict[str, Any], sent: dict[str, Any], now: datetime, within_hours: int) -> list[dict[str, Any]]:
+    out = []
+    for it in outbox.get("items") or []:
+        aid = str(it.get("ask_id") or "")
+        if not aid or aid in sent:
+            continue
+        try:
+            at = datetime.fromisoformat(str(it.get("created_at")))
+        except ValueError:
+            continue
+        if now - at < timedelta(hours=within_hours):  # 古い物は 318 が次の朝に戻して選び直す
+            out.append(it)
+    return out
+
+
+def orca_post(to: str, card: dict[str, Any]) -> tuple[int, str]:
+    with tempfile.NamedTemporaryFile("w", suffix=".json", prefix="slack-card-", delete=False, encoding="utf-8") as f:
+        json.dump(card, f, ensure_ascii=False)
+        path = f.name
+    try:
+        r = subprocess.run(["orca", "slack", "post", to, "--card-file", path], capture_output=True, text=True, timeout=60)
+    finally:
+        os.unlink(path)
+    if r.returncode != 0:
+        return r.returncode, (r.stderr or "").strip()[:200]
+    lines = (r.stdout or "").strip().splitlines()
+    return 0, (lines[-1] if lines else "")[:200]  # orca が出す投稿の ref
+
+
+def cmd_send(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int, str]] = orca_post,
+             now: datetime | None = None, dry: bool = False) -> int:
+    now = now or _now()
+    cfg = wa.load_config()
+    outbox, sent = _load(state_dir)
+    todo = unsent(outbox, sent, now, cfg["send_within_hours"])
+    if not todo:
+        print("送る問いはありません")
+        return 0
+    n = 0
+    for it in todo:
+        if dry:
+            print(f"下見: {it['label']} {it['card']['title']}")
+            continue
+        rc, ref = post(str(it.get("to") or f"user:{cfg['dm_user']}"), it["card"])
+        if rc != 0:
+            print(f"送れませんでした（{it['label']}・{ref}）。残りも止めます（次の回にまた送る）", file=sys.stderr)
+            break
+        sent[str(it["ask_id"])] = {"sent_at": now.isoformat(timespec="seconds"), "ref": ref, "task_label": it["label"]}
+        wa_write(state_dir, sent)  # 1通ごとに印（途中で止まっても二重に送らない）
+        n += 1
+    print(f"318 答え待ちDM 送った {n}／{len(todo)}件")
+    return 0 if n == len(todo) or dry else 1
+
+
+def wa_write(state_dir: Path, sent: dict[str, Any]) -> None:
+    path = state_dir / "todoist_318" / wa.SENT_NAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    # 30日より古い印は消す（ask_id は二度使わない）
+    cut = (_now() - timedelta(days=30)).isoformat()
+    keep = {k: v for k, v in sent.items() if str((v or {}).get("sent_at") or "") >= cut}
+    tmp.write_text(json.dumps(keep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def insert_pick(row: dict[str, Any], env: dict[str, str] | None = None, opener: Any = None) -> str:
+    """watch_ask_picks に1行（主キー ask_id。もうあれば最初の答えのまま）。"""
+    import urllib.error  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+
+    import watch_ask_lib as lib  # noqa: PLC0415
+
+    p = lib.Picks(env, opener)
+    try:
+        p._req("POST", "", row)  # noqa: SLF001
+    except urllib.error.HTTPError as e:
+        if e.code == 409:
+            return "already"
+        raise
+    return "ok"
+
+
+def cmd_answer(ask_id: str, choice: int, *, insert: Callable[[dict[str, Any]], str] = insert_pick) -> int:
+    cfg = wa.load_config()
+    o = wa.option_of(cfg, choice)
+    if o is None:
+        print(f"選択肢は 1〜{len(cfg['options'])}", file=sys.stderr)
+        return 2
+    if not wa.ASK_ID_RE.match(ask_id):
+        print("問いID の形が違う（wa-＋16桁）", file=sys.stderr)
+        return 2
+    res = insert({"ask_id": ask_id, "bot": cfg["bot_code"], "item": str(cfg["item_no"]), "choice": choice,
+                  "choice_label": o["label"], "picked_at": _now().isoformat(timespec="seconds")})
+    print(f"受けました：{o['no']} {o['label']}" if res == "ok" else "もう答えを受けています（最初の答えのまま）")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--state-dir", default=str(DEFAULT_STATE))
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("check")
+    s = sub.add_parser("send")
+    s.add_argument("--dry-run", action="store_true")
+    a = sub.add_parser("answer")
+    a.add_argument("--ask-id", required=True)
+    a.add_argument("--choice", type=int, required=True)
+    args = ap.parse_args(argv)
+    state_dir = Path(args.state_dir).expanduser()
+    if args.cmd == "check":
+        try:
+            cfg = wa.load_config()
+            outbox, sent = _load(state_dir)
+        except Exception as e:  # noqa: BLE001
+            print(f"読めない（{type(e).__name__}）", file=sys.stderr)
+            return 2
+        n = len(unsent(outbox, sent, _now(), cfg["send_within_hours"])) if cfg["enabled"] else 0
+        print(f"送る問い {n} 件")
+        return 0 if n else 1
+    if args.cmd == "send":
+        return cmd_send(state_dir, dry=args.dry_run)
+    import watch_ask_lib as lib  # noqa: PLC0415
+
+    lib.load_private_env()
+    return cmd_answer(args.ask_id, args.choice)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

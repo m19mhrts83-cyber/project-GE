@@ -37,7 +37,7 @@ REPO = Path(__file__).resolve().parents[1]
 CONFIG_PATH = REPO / "config" / "todoist_318_watch_ask.yaml"
 STATE_NAME = "watch_ask.json"  # .jarvis_state/todoist_318/ の下（DM の場所と処理済みの返事。題は書かない）
 LABELS = "ABCDEFGH"
-ACTIVE_STATES = ("asked", "hold")  # この状態の件は /313/bulk・翌日の DM に出さない
+ACTIVE_STATES = ("queued", "asked", "hold")  # queued＝作ってボットの送信待ち  # この状態の件は /313/bulk・翌日の DM に出さない
 NEED_SCOPES = {"chat:write", "im:history"}
 ANSWER_SURFACE = "todoist_313"
 ORIGIN = "318_watch"
@@ -78,6 +78,10 @@ def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
             "agent_label": str(d.get("agent_label") or "318 Todoist消化係"),
             "options": opts,
             "precheck_max": int(d.get("precheck_max", 10)),
+            "transport": str(d.get("transport") or "orca_bot"),
+            "bot_code": str(d.get("bot_code") or "318"),
+            "sender_bot": str(d.get("sender_bot") or ""),
+            "send_within_hours": int(d.get("send_within_hours", 20)),
         }
     except (TypeError, ValueError, KeyError) as e:
         raise ConfigError(f"値の形が想定外（{e}）") from e
@@ -87,6 +91,10 @@ def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
         raise ConfigError(f"per_day は 1〜{len(LABELS)}・hold_after_days は1以上")
     if not 2 <= len(opts) <= 4 or {o["action"] for o in opts} - {"close", "defer", "drop"}:
         raise ConfigError("options は2〜4個・action は close／defer／drop")
+    if cfg["transport"] not in ("orca_bot", "slack_api"):
+        raise ConfigError("transport は orca_bot か slack_api")
+    if not re.fullmatch(r"[0-9A-Za-z_-]{1,20}", cfg["bot_code"]):
+        raise ConfigError("bot_code は英数字・-・_ の20字まで")
     if sorted(o["no"] for o in opts) != list(range(1, len(opts) + 1)):
         raise ConfigError("options の num は 1 から順に")
     return cfg
@@ -350,6 +358,9 @@ class Deps:
     close_done: Callable[[str, str], None] | None = None  # (task_id, comment) → 313 の A と同じく閉じる
     projects: dict[str, str] = field(default_factory=dict)
     w313_cfg: dict[str, Any] | None = None
+    picks: Any = None  # watch_ask_lib.Picks 互換（pending(bot)／mark_delivered(ask_id, note, at)）・orca_bot の時
+    sign: Callable[..., str] | None = None  # watch_ask_lib.button_url 互換（鍵が無ければ空文字）
+    new_ask_id: Callable[[], str] | None = None  # テストで差し替え
 
 
 def load_state(path: Path) -> dict[str, Any]:
@@ -406,6 +417,8 @@ def _apply_answer(
             res["writes_todoist"] += 1
         except Exception as e:  # noqa: BLE001
             res["errors"].append({"where": "watch_comment", "task_id": tid, "error": type(e).__name__})
+    if deps.dm is None or not q.get("ts"):
+        return  # ボタン（orca_bot）の答えは押した画面が「受けました」を出す
     try:
         deps.dm.post(f"受けました：{choice}" + ("（Todoist に残しました。動かすのはラス隊長が読んでから）" if o is None else "で進めます"),
                      channel=q.get("channel") or "", thread_ts=str(q.get("ts") or ""))
@@ -500,10 +513,11 @@ def precheck_done(deps: Deps, t: dict) -> dict[str, Any] | None:
     return done if done and done.get("level") == "strong" else None
 
 
-def select_and_send(
+def choose(
     cfg: dict[str, Any], deps: Deps, hist_tasks: dict[str, Any], active_by_id: dict[str, dict], asked_313: set[str],
-    now: datetime, run_id: str, res: dict[str, Any], *, live: bool, state: dict[str, Any],
-) -> None:
+    now: datetime, res: dict[str, Any], *, live: bool,
+) -> list[str]:
+    """待ちの古い順に per_day 件。live なら先に済みの照合（313 の A）に当て、当たった物は閉じて聞かない。"""
     cands = pick_candidates(hist_tasks, active_by_id, asked_313)
     res["waiting"] = len(cands)
     checked = 0
@@ -533,6 +547,15 @@ def select_and_send(
                 continue
         chosen.append(tid)
     res["precheck_checked"] = checked
+    return chosen
+
+
+def select_and_send(
+    cfg: dict[str, Any], deps: Deps, hist_tasks: dict[str, Any], active_by_id: dict[str, dict], asked_313: set[str],
+    now: datetime, run_id: str, res: dict[str, Any], *, live: bool, state: dict[str, Any],
+) -> None:
+    """slack_api の道: このプロセスが chat.postMessage で直接送る。"""
+    chosen = choose(cfg, deps, hist_tasks, active_by_id, asked_313, now, res, live=live)
     for i, tid in enumerate(chosen):
         label = LABELS[i]
         t, row = active_by_id[tid], hist_tasks[tid]
@@ -553,14 +576,14 @@ def select_and_send(
 
 
 def empty_result(mode: str) -> dict[str, Any]:
-    return {"mode": mode, "sweep": {"gone": 0, "answered": 0}, "answered": 0, "by_action": {}, "free": 0, "ambiguous": 0,
+    return {"mode": mode, "unsent_dropped": 0, "sweep": {"gone": 0, "answered": 0}, "answered": 0, "by_action": {}, "free": 0, "ambiguous": 0,
             "held": 0, "closed": [], "sent": 0, "drafts": [], "waiting": 0, "precheck_checked": 0, "errors": [],
             "writes_slack": 0, "writes_todoist": 0, "writes_supabase": 0, "why_off": ""}
 
 
 def counts_summary(hist_tasks: dict[str, Any]) -> dict[str, int]:
     st = [((r.get("watch_ask") or {}).get("state")) for r in hist_tasks.values()]
-    return {"open": st.count("asked"), "hold_total": st.count("hold")}
+    return {"open": st.count("asked") + st.count("queued"), "hold_total": st.count("hold")}
 
 
 def report_line(res: dict[str, Any]) -> str:
@@ -570,6 +593,8 @@ def report_line(res: dict[str, Any]) -> str:
     head = "DM" if res["mode"] == "live" else "DM（出す予定・送っていない）"
     line = (f"{head} 聞いた{res['sent'] if res['mode'] == 'live' else len(res['drafts'])}／答え取込{res['answered']}"
             f"／返事待ち{s.get('open', 0)}／保留{s.get('hold_total', 0)}（今回{res['held']}）／先に閉じた{len(res['closed'])}")
+    if res.get("unsent_dropped"):
+        line += f"／送られず戻した{res['unsent_dropped']}"
     if res.get("free") or res.get("ambiguous"):
         line += f"／自由回答{res['free']}・あいまい{res['ambiguous']}"
     sw = res.get("sweep") or {}
@@ -578,3 +603,137 @@ def report_line(res: dict[str, Any]) -> str:
     if res.get("why_off"):
         line += f"\nDM 止め: {res['why_off']}"
     return line
+
+
+# ---------------------------------------------------------------------------
+# orca_bot: 送るのはボット（ラス隊長）自身の Slack アプリ（orca slack post）。答えはボタン → watch_ask_picks
+#   318 の定時（launchd・AI なし）は問いのカードを作って watch_outbox.json に置くだけ。
+#   ラス隊長の Orca 定時（jarvis_todoist_318_watch_send.py check／send）が送り、watch_sent.json に印を付ける。
+#   翌朝の 318 が watch_sent.json と watch_ask_picks を読み、答えを owner_decisions → reflect へ。
+#   Watch で番号を声で返した時は、起こされたラス隊長が `watch_send.py answer` で同じ表に入れる（道は1本）。
+# ---------------------------------------------------------------------------
+
+OUTBOX_NAME = "watch_outbox.json"
+ASK_ID_RE = re.compile(r"^wa-[0-9a-f]{16}$")
+SENT_NAME = "watch_sent.json"
+
+
+def build_card(cfg: dict[str, Any], label: str, ask_id: str, t: dict, row: dict[str, Any], ctx: str, today: date,
+               sign: Callable[..., str]) -> dict[str, Any]:
+    """watch_ask_post.py と同じ形のカード。通知に出る題と本文は Watch 向けに短く（約80字）、詳しくは薄字の欄へ。"""
+    since = _dt(pending_since(row))
+    days = (today - since.date()).days if since else 0
+    item = str(cfg["item_no"])
+    links = []
+    for o in cfg["options"]:
+        url = sign(ask_id, cfg["bot_code"], item, o["no"], o["label"])
+        if not url:
+            raise RuntimeError("ボタンの署名の鍵が無い（WATCH_ASK_ACTION_TOKEN か PROPERTY_GATE_ACTION_TOKEN）")
+        links.append({"label": f"{o['no']} {o['label']}"[:75], "url": url})
+    memo = first_memo(str(t.get("description") or ""))
+    detail = [f"関係: {ctx}｜待ち{days}日", f"聞く理由: {reason_text(str(row.get('last_reason') or ''))}"]
+    if memo:
+        detail.append(f"メモ: {redact(memo, 40)}")
+    detail += [f"→ 番号か言葉で返信（音声でOK）。iPhone はボタンでも。{cfg['hold_after_days']}日答えが無ければ保留",
+               f"問いID {ask_id}"]
+    return {
+        "title": f"【{cfg['agent_label']}：{label}・アイテム{item}】{redact(t.get('content') or '', 20)}",
+        "subtitle": "\n".join(f"{o['no']} {o['label']}" for o in cfg["options"]),
+        "blocks": [{"type": "links", "links": links}, {"type": "text", "text": "\n".join(detail), "muted": True}],
+    }
+
+
+def read_json(path: Path, default: Any) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return default
+
+
+def reconcile_sent(cfg: dict[str, Any], hist_tasks: dict[str, Any], sent: dict[str, Any], now: datetime,
+                   res: dict[str, Any]) -> None:
+    """作った問い（queued）に送った印があれば asked、期限内に送られなかった物は外して次の回にまた選ぶ。"""
+    for row in hist_tasks.values():
+        q = row.get("watch_ask") or {}
+        if q.get("state") != "queued":
+            continue
+        mark = sent.get(str(q.get("ask_id"))) if isinstance(sent, dict) else None
+        if isinstance(mark, dict) and mark.get("sent_at"):
+            q.update(state="asked", asked_at=str(mark["sent_at"]), ref=str(mark.get("ref") or ""))
+            continue
+        at = _dt(q.get("created_at"))
+        if not at or now - at >= timedelta(hours=cfg["send_within_hours"]):
+            row.pop("watch_ask", None)
+            res["unsent_dropped"] += 1
+
+
+def ingest_picks(cfg: dict[str, Any], deps: Deps, hist_tasks: dict[str, Any], now: datetime, run_id: str,
+                 res: dict[str, Any]) -> bool:
+    """watch_ask_picks（bot=bot_code）の未届けを取り込む。読めなければ False（保留にしない）。"""
+    try:
+        rows = deps.picks.pending(cfg["bot_code"])
+    except Exception as e:  # noqa: BLE001
+        res["errors"].append({"where": "watch_picks", "error": f"答えの表が読めない（{type(e).__name__}）。保留にしない"})
+        return False
+    by_ask = {str((r.get("watch_ask") or {}).get("ask_id")): tid for tid, r in hist_tasks.items()
+              if (r.get("watch_ask") or {}).get("ask_id")}
+    for p in rows:
+        aid = str(p.get("ask_id") or "")
+        tid = by_ask.get(aid, "")
+        q = (hist_tasks.get(tid) or {}).get("watch_ask") or {}
+        note = ""
+        if not tid:
+            note = "318: 問いが見つからない"
+        elif q.get("state") not in ("queued", "asked", "hold"):
+            note = "318: もう答えを受けている"
+        else:
+            o = option_of(cfg, int(p.get("choice") or 0))
+            if o is None:
+                note = "318: 選択肢の番号が合わない"
+            else:
+                try:
+                    _apply_answer(cfg, deps, tid, hist_tasks[tid], o, {"ts": aid, "text": str(o["no"])}, now, run_id, res)
+                    note = f"318: {o['action']}"
+                except Exception as e:  # noqa: BLE001
+                    res["errors"].append({"where": "watch_apply", "task_id": tid,
+                                          "error": f"答えを残せない（{type(e).__name__}）。次回また取り込む"})
+                    continue
+        try:
+            deps.picks.mark_delivered(aid, note, now.isoformat(timespec="seconds"))
+        except Exception as e:  # noqa: BLE001
+            res["errors"].append({"where": "watch_picks_mark", "error": type(e).__name__})
+    return True
+
+
+def queue_cards(
+    cfg: dict[str, Any], deps: Deps, hist_tasks: dict[str, Any], active_by_id: dict[str, dict], chosen: list[str],
+    now: datetime, run_id: str, res: dict[str, Any], *, live: bool, new_ask_id: Callable[[], str],
+) -> list[dict[str, Any]]:
+    """選んだ件のカードを作る。live なら履歴を queued にして、送る箱（outbox）の中身を返す。"""
+    out = []
+    for i, tid in enumerate(chosen):
+        label = LABELS[i]
+        t, row = active_by_id[tid], hist_tasks[tid]
+        aid = new_ask_id()
+        sign = deps.sign if live and deps.sign else (lambda *a: "https://example.invalid/下見")  # 下見は署名しない
+        card = build_card(cfg, label, aid, t, row, context_line(t, deps.projects, active_by_id), now.date(), sign)
+        res["drafts"].append({"task_id": tid, "label": label, "text": card_text(card)})
+        if not live:
+            continue
+        row["watch_ask"] = {"state": "queued", "label": label, "ask_id": aid, "created_at": now.isoformat(timespec="seconds"),
+                            "run_id": run_id}
+        out.append({"ask_id": aid, "task_id": tid, "label": label, "to": f"user:{cfg['dm_user']}", "card": card,
+                    "created_at": now.isoformat(timespec="seconds"), "run_id": run_id})
+        res["sent"] += 1  # orca_bot では「送る箱に入れた」数
+    return out
+
+
+def card_text(card: dict[str, Any]) -> str:
+    """下書き用（署名は伏せる）。"""
+    lines = [card["title"], card["subtitle"]]
+    for b in card.get("blocks") or []:
+        if b.get("type") == "text":
+            lines.append(b["text"])
+        elif b.get("type") == "links":
+            lines.append("［ボタン］" + "・".join(x["label"] for x in b["links"]))
+    return "\n".join(lines)

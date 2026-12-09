@@ -9,10 +9,26 @@ version: 1
 # DM を出すか。false で聞くのも返事の取り込みも止まる（読み戻しの直しは止まらない）
 enabled: true  # 【差し替え】
 
+# 送り方（2026-12-09 大佐の見立てで乗せ替え）
+#   orca_bot  … 送るのはボット自身の Slack アプリ（orca slack post）。318 の定時は問いを watch_outbox.json に置くだけで、
+#               sender_bot の Orca 定時（scripts/jarvis_todoist_318_watch_send.py）が送る。答えはボタン → 表 watch_ask_picks。
+#               im:write／im:history は要らない（既定・推奨）
+#   slack_api … このプロセスが token_env のトークンで直接送り、DM の返事を読む（im:history が要る。無ければ送らない）
+transport: orca_bot  # 【差し替え】
+
+# 送る Orca ボット（orca_bot の時。この名前で定時を作る）
+sender_bot: 300品質・タスク_ラス隊長  # 【差し替え】
+
+# 答えの表 watch_ask_picks の bot 欄（ボタンの答えの届け先。ボットの「判断ボタンの受け取り」と混ざらない値にする）
+bot_code: "318"  # 【差し替え】
+
+# 作った問いを何時間以内に送れなければ戻して次の朝に選び直すか（orca_bot の時）
+send_within_hours: 20
+
 # DM の宛先（Slack のユーザー ID）。松野さん
 dm_user: U0C7X79N4P7  # 【差し替え】
 
-# 送る Slack アプリのトークンを入れた環境変数の名前（値はここに書かない）。
+# slack_api の時だけ: 送る Slack アプリのトークンを入れた環境変数の名前（値はここに書かない）。
 # 返事を読むので im:history（と DM を開く im:write）が要る。無い時は送らない（読めない問いを増やさない）
 token_env: SLACK_BOT_TOKEN  # 【差し替え】
 

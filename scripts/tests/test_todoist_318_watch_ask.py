@@ -22,6 +22,7 @@ import jarvis_todoist_cleanup_bulk as cb  # noqa: E402
 from test_todoist_318_triage import CRITERIA, NOW, TODAY, FakeReader, FakeSb, task  # noqa: E402
 
 CFG = wa.load_config()
+CFG_RAW = (REPO / "config" / "todoist_318_watch_ask.yaml").read_text(encoding="utf-8")
 ASK = "どうするか決める"  # ② になる題（phase2 のテストと同じ）
 USER = CFG["dm_user"]
 
@@ -175,6 +176,9 @@ class FlowBase(unittest.TestCase):
         self.deps = wa.Deps(dm=self.dm, sb=self.sb, comment=lambda tid, c: self.comments.append((tid, c)),
                             projects={"p1": "家族"})
         self.posts: list[tuple[str, str]] = []
+        # この組のテストは slack_api の道（直接送って DM の返事を読む）。orca_bot の道は OrcaBotTest
+        self.cfg_path = self.state / "watch_slack_api.yaml"
+        self.cfg_path.write_text(CFG_RAW.replace("transport: orca_bot", "transport: slack_api"), encoding="utf-8")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -186,6 +190,7 @@ class FlowBase(unittest.TestCase):
         kw.setdefault("send_slack", True)
         kw.setdefault("publish", True)
         kw.setdefault("watch_ask_send", True)
+        kw.setdefault("watch_cfg_path", self.cfg_path)
         opts = tr.RunOptions(dry_run=dry, **kw)
         return tr.execute(self.paths, CRITERIA, self.env, lambda _t: FakeReader(tasks), opts, now_fn=lambda: now)
 
@@ -313,8 +318,7 @@ class FlowTest(FlowBase):
     def test_disabled_config(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "c.yaml"
-            raw = (REPO / "config" / "todoist_318_watch_ask.yaml").read_text(encoding="utf-8")
-            p.write_text(raw.replace("enabled: true", "enabled: false"), encoding="utf-8")
+            p.write_text(CFG_RAW.replace("enabled: true", "enabled: false"), encoding="utf-8")
             run = self.run_once(self.tasks(2), watch_cfg_path=p)
         self.assertEqual(self.dm.posts, [])
         self.assertEqual(run["watch_ask"]["mode"], "off")
@@ -346,6 +350,159 @@ class FlowTest(FlowBase):
         run = self.run_once(ts, now=NOW + timedelta(days=1), send_slack=False, publish=False)
         self.assertEqual(run["counts"]["sweep_answered"], 1)
         self.assertEqual(self.hist()["t0"]["queue_state"], "answered")
+
+
+class FakePicks:
+    def __init__(self):
+        self.rows: list[dict] = []
+        self.marked: dict[str, str] = {}
+        self.fail = False
+
+    def pending(self, bot):
+        if self.fail:
+            raise OSError("down")
+        return [r for r in self.rows if r["bot"] == bot and r["ask_id"] not in self.marked]
+
+    def mark_delivered(self, ask_id, note, at):
+        self.marked[ask_id] = note
+        return True
+
+
+class OrcaBotTest(FlowBase):
+    """orca_bot の道: 318 は送る箱を作るだけ → 送り役（watch_send）がボットの Slack アプリで送る → 答えはボタンの表。"""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg_path = REPO / "config" / "todoist_318_watch_ask.yaml"  # 既定＝orca_bot
+        self.picks = FakePicks()
+        self.n = 0
+
+        def new_id():
+            self.n += 1
+            return f"wa-{self.n:016x}"
+
+        self.deps.dm = None
+        self.deps.picks = self.picks
+        self.deps.sign = lambda aid, bot, item, c, label: f"https://dash.example/api/g/wa/{aid}?b={bot}&i={item}&c={c}&s=x"
+        self.deps.new_ask_id = new_id
+        self.sent_posts: list[tuple[str, dict]] = []
+
+    def tasks(self, n=4):
+        return [task(f"t{i}", content=f"{ASK}{i}", project_id="p1", days_over=10 - i) for i in range(n)]
+
+    def outbox(self):
+        return json.loads((self.paths.root / wa.OUTBOX_NAME).read_text(encoding="utf-8"))
+
+    def send(self, now=NOW, ok=True):
+        import jarvis_todoist_318_watch_send as ws
+
+        def post(to, card):
+            self.sent_posts.append((to, card))
+            return (0, f"slack:T:D:{len(self.sent_posts)}") if ok else (1, "refused")
+
+        return ws.cmd_send(self.state, post=post, now=now)
+
+    def test_outbox_then_bot_sends_then_button_answer(self):
+        import jarvis_todoist_318_watch_send as ws
+
+        ts = self.tasks()
+        run = self.run_once(ts)
+        self.assertEqual(run["result"], "success", run["errors"])
+        self.assertEqual(self.dm.posts, [])  # 318 のプロセスは Slack に送らない
+        items = self.outbox()["items"]
+        self.assertEqual(len(items), 3)
+        self.assertEqual(self.outbox()["sender_bot"], "300品質・タスク_ラス隊長")
+        card = items[0]["card"]
+        self.assertTrue(card["title"].startswith("【318 Todoist消化係：A・アイテム380】"))
+        self.assertEqual(card["subtitle"], "1 済み/閉じる\n2 残す\n3 やめる")
+        self.assertEqual([x["label"] for x in card["blocks"][0]["links"]], ["1 済み/閉じる", "2 残す", "3 やめる"])
+        self.assertIn("b=318", card["blocks"][0]["links"][0]["url"])
+        self.assertIn("問いID wa-", card["blocks"][1]["text"])
+        self.assertLessEqual(len(card["title"]) + len(card["subtitle"]), 60)  # Watch の通知に収まる
+        self.assertEqual(items[0]["to"], f"user:{USER}")
+        self.assertEqual(len(self.queue()["cards"]), 1)  # 作った問いは /313/bulk に重ねない
+        self.assertEqual(len(self.queue()["watch_ids"]), 3)
+        # check → send（ラス隊長の定時）
+        self.assertEqual(len(ws.unsent(self.outbox(), {}, NOW, 20)), 3)
+        self.assertEqual(self.send(NOW + timedelta(minutes=10)), 0)
+        self.assertEqual(len(self.sent_posts), 3)
+        self.assertEqual(self.send(NOW + timedelta(minutes=20)), 0)  # 二重に送らない
+        self.assertEqual(len(self.sent_posts), 3)
+        # 本人がボタン（または answer）で答える
+        a, b = items[0], items[1]
+        self.picks.rows = [
+            {"ask_id": a["ask_id"], "bot": "318", "item": "380", "choice": 1, "choice_label": "済み/閉じる"},
+            {"ask_id": b["ask_id"], "bot": "318", "item": "380", "choice": 2, "choice_label": "残す"},
+            {"ask_id": "wa-ffffffffffffffff", "bot": "318", "item": "380", "choice": 1, "choice_label": "x"},
+            {"ask_id": "wa-eeeeeeeeeeeeeeee", "bot": "001", "item": "1", "choice": 1, "choice_label": "x"},
+        ]
+        run = self.run_once(ts, now=NOW + timedelta(days=1))
+        self.assertEqual(run["counts"]["watch_answered"], 2, run["errors"])
+        rows = {r["target_id"]: r for r in self.sb.inserted}
+        self.assertEqual(rows[a["task_id"]]["action"], "close")
+        self.assertTrue(rows[a["task_id"]]["payload"]["bulk"])
+        self.assertEqual(rows[a["task_id"]]["payload"]["origin"], "318_watch")
+        self.assertEqual(rows[b["task_id"]]["action"], "defer")
+        self.assertEqual(set(self.picks.marked), {a["ask_id"], b["ask_id"], "wa-ffffffffffffffff"})  # 他のボットの分は触らない
+        self.assertEqual(self.picks.marked["wa-ffffffffffffffff"], "318: 問いが見つからない")
+        h = self.hist()
+        self.assertEqual(h[items[2]["task_id"]]["watch_ask"]["state"], "asked")  # 送った印 → asked
+        self.assertEqual(len(self.comments), 2)
+        # 翌日の問いは残り1件だけ
+        self.assertEqual(len(self.outbox()["items"]), 1)
+
+    def test_unsent_is_returned_and_repicked_next_day(self):
+        ts = self.tasks(1)
+        self.run_once(ts)
+        self.assertEqual(self.hist()["t0"]["watch_ask"]["state"], "queued")
+        run = self.run_once(ts, now=NOW + timedelta(days=1))  # ラス隊長が送らなかった
+        self.assertEqual(run["watch_ask"]["unsent_dropped"], 1)
+        self.assertEqual(len(self.outbox()["items"]), 1)  # 選び直して作り直す
+        self.assertNotEqual(self.outbox()["items"][0]["ask_id"], "wa-0000000000000001")
+
+    def test_seven_days_without_pick_is_held(self):
+        ts = self.tasks(1)
+        self.run_once(ts)
+        self.send(NOW + timedelta(minutes=10))
+        self.run_once(ts, now=NOW + timedelta(days=1))
+        run = self.run_once(ts, now=NOW + timedelta(days=8))
+        self.assertEqual(run["counts"]["watch_held"], 1)
+        self.assertEqual(self.outbox()["items"], [])
+        self.assertEqual(self.queue()["watch_ids"], ["t0"])
+
+    def test_picks_unreadable_does_not_hold(self):
+        ts = self.tasks(1)
+        self.run_once(ts)
+        self.send(NOW + timedelta(minutes=10))
+        self.picks.fail = True
+        run = self.run_once(ts, now=NOW + timedelta(days=8))
+        self.assertEqual(run["counts"]["watch_held"], 0)
+        self.assertEqual(run["result"], "partial")
+
+    def test_no_sign_key_or_picks_means_preview(self):
+        self.deps.sign = lambda *a: ""
+        run = self.run_once(self.tasks(2))
+        self.assertEqual(run["watch_ask"]["mode"], "preview")
+        self.assertIn("署名の鍵", run["watch_ask"]["why_off"])
+        self.assertFalse((self.paths.root / wa.OUTBOX_NAME).exists())
+        self.assertEqual(run["result"], "success")
+
+    def test_send_failure_stops_and_retries(self):
+        self.run_once(self.tasks(2))
+        self.assertEqual(self.send(NOW + timedelta(minutes=10), ok=False), 1)
+        self.assertEqual(len(self.sent_posts), 1)
+        self.assertEqual(self.send(NOW + timedelta(minutes=20)), 0)
+        self.assertEqual(len(self.sent_posts), 3)
+
+    def test_answer_cli_inserts_pick(self):
+        import jarvis_todoist_318_watch_send as ws
+
+        got = []
+        self.assertEqual(ws.cmd_answer("wa-0123456789abcdef", 3, insert=lambda r: got.append(r) or "ok"), 0)
+        self.assertEqual(got[0]["bot"], "318")
+        self.assertEqual(got[0]["choice_label"], "やめる")
+        self.assertEqual(ws.cmd_answer("bad", 1, insert=lambda r: "ok"), 2)
+        self.assertEqual(ws.cmd_answer("wa-0123456789abcdef", 9, insert=lambda r: "ok"), 2)
 
 
 class Peers313Test(unittest.TestCase):
