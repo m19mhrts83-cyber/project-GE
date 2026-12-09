@@ -2,7 +2,7 @@ import {createAnswerJobs,createRestAnswerStore,compactAnswerResult} from './qaAn
 import {featureAllowed} from './featureFlags.ts';
 import {matchPending,memberNoAlreadyApproved} from './rosterMatch.ts';
 import {answerTier,cacheable,queryKey,fresh} from './answerCost.ts';
-import {isExcludedForumCategory,withoutExcludedForum} from './loanForum.ts';
+import {LOAN_POLICY_STAGE,isExcludedForumCategory,loanPolicyFor,withoutExcludedForum} from './loanForum.ts';
 import {answerHash,cleanMeta,RAIMO_ANSWER_MODEL,type AnswerMeta} from './answerMeta.ts';
 // Runtime-neutral production adapters. Secrets are injected only by the Edge entrypoint.
 import type { GatewayDependencies } from './raimoAuthGateway.ts';
@@ -130,13 +130,14 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       if(method==='POST'&&path==='/comments-page'){
         const after=Number(input.after_id??0);
         if(!Number.isSafeInteger(after)||after<0)throw new UpstreamError('invalid_request',400);
-        // 融資情報1・2は一覧（検索タブ）に出さない（lib/loanForum.ts、12/9）。Raimo 側でも除くが、除かれていない版でも出さない。
+        // 融資情報1・2は一覧（検索タブ）に出さない（lib/loanForum.ts、12/9）。運営・松野さんだけ（gateway が役割で loan_policy を付ける）。
         // 画面は「500件未満なら最後」と読むので、除いた分は次のページで埋めて 500 件ずつ返す。
+        const exclude=input.loan_policy===true;
         const kept:any[]=[];let cursor=after;
         for(let round=0;round<20&&kept.length<500;round++){
           const result=await backend('POST','/internal/read/comments-page',{after_id:cursor});
           if(!Array.isArray(result.comments)||result.comments.length>500)throw new Error('invalid_comment_page');
-          for(const row of result.comments){if(kept.length>=500)break;cursor=Number(row.id);if(!isExcludedForumCategory(row.forum_category))kept.push(row);}
+          for(const row of result.comments){if(kept.length>=500)break;cursor=Number(row.id);if(!exclude||!isExcludedForumCategory(row.forum_category))kept.push(row);}
           if(result.comments.length<500||!Number.isSafeInteger(cursor))break;
         }
         const keys=['id','source_type','comment_id','posted_at','author_name','content','parent_comment_id','created_at','updated_at','source_system','source_kind','forum_category','topic_title','course_tab','section_name','lesson_title','lesson_url','content_hash'];
@@ -158,8 +159,9 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
         }
       }
       if(method==='GET'&&path==='/comments'){
-        const r=await backend(method,path,input);
-        return Array.isArray(r?.comments)?{...r,comments:withoutExcludedForum(r.comments)}:r;
+        const {loan_policy:loanPolicy,...rest}=input;
+        const r=await backend(method,path,rest);
+        return loanPolicy===true&&Array.isArray(r?.comments)?{...r,comments:withoutExcludedForum(r.comments)}:r;
       }
       return backend(method,path,input);
     },
@@ -189,13 +191,14 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       return {events,chunks,sources,jobs};
     },
     referenceMetadata:async()=>rest('rpc/qa_reference_metadata',{method:'POST',body:'{}'}),
-    commentsByIds:async(ids:string[])=>{
+    commentsByIds:async(ids:string[],loanPolicy=false)=>{
       const keys='id,source_type,comment_id,posted_at,author_name,content,parent_comment_id,created_at,updated_at,source_system,source_kind,forum_category,topic_title,course_tab,section_name,lesson_title,lesson_url,content_hash';
       const list=ids.map(x=>'"'+x+'"').join(',');
       const rows=await rest('comments?select='+keys+'&comment_id=in.('+encodeURIComponent(list)+')&limit=20');
       // 運営用の行は出さない（一覧 /comments-page と同じ条件）
-      // 融資情報1・2も出さない（lib/loanForum.ts、12/9）
-      return withoutExcludedForum(Array.isArray(rows)?rows:[]).filter((r:any)=>!String(r.comment_id||'').startsWith('admin_')&&!['__admin_meta__','__master_xfer__'].includes(String(r.source_type||'')));
+      // 運営・松野さんには融資情報1・2も出さない（lib/loanForum.ts、12/9）
+      const found=Array.isArray(rows)?rows:[];
+      return (loanPolicy?withoutExcludedForum(found):found).filter((r:any)=>!String(r.comment_id||'').startsWith('admin_')&&!['__admin_meta__','__master_xfer__'].includes(String(r.source_type||'')));
     },
     featureFlags:async()=>rest('qa_feature_flags?select=feature,stage,owner_ids,reviewer_ids&limit=100'),
     roster:{
@@ -308,16 +311,18 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       await backend('POST','/chat-sessions/'+job.chat_id+'/messages-append',{role:'user',content:job.query},signal);
       // (1) 使用量の削減。スイッチ cost_saving が見える人の質問だけ。読めなければ今までどおり。
       let saving=false,withContext=false,videoFinder=false,namedLesson=false,lessonChoices=false,gluconLoan=false;
+      // 本人（役割）は1回だけ引く。スイッチと融資情報の扱い（loan_policy）で共用する。
+      let me:{id:string;email:string;role:string}|null|undefined;
+      const whoAmI=async()=>{if(me===undefined){const u=await deps.member(job.user_id);me=u?{id:u.id,email:u.email,role:u.role}:null;}return me;};
       try{
         const flags=await deps.featureFlags!();const list=Array.isArray(flags)?flags:[];
         // オフ・全員公開のときは本人を引き直さない（会員情報の読み出しを増やさない）
-        let me:{id:string;email:string;role:string}|null|undefined;
         const allowed=async(name:string)=>{
           const flag=list.find((f:any)=>f.feature===name);
           if(!flag||!['owner','reviewers','admins','all'].includes(flag.stage))return false;
           if(flag.stage==='all')return true;
-          if(me===undefined){const u=await deps.member(job.user_id);me=u?{id:u.id,email:u.email,role:u.role}:null;}
-          return !!me&&featureAllowed(flag,me);
+          const who=await whoAmI();
+          return !!who&&featureAllowed(flag,who);
         };
         saving=await allowed('cost_saving');
         // 同じチャットの直前のやり取りを踏まえて探す・答える（スイッチ chat_context、2026-11-11）。
@@ -330,6 +335,9 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
         gluconLoan=await allowed('glucon_loan_table');
       }catch{saving=false;withContext=false;videoFinder=false;namedLesson=false;lessonChoices=false;gluconLoan=false;}
       if(lessonSourceId!==undefined&&!lessonChoices)throw new Error('lesson selection unavailable');
+      // 融資情報1・2を外す・決まった答え（lib/loanForum.ts、12/9）。運営・松野さん（管理者の役割）だけ。役割が読めなければ今までどおり。
+      let loanPolicy=LOAN_POLICY_STAGE==='all';
+      if(!loanPolicy){try{loanPolicy=loanPolicyFor((await whoAmI())?.role);}catch{loanPolicy=false;}}
       let history:{question:string;answer:string}[]=[];
       if(withContext){
         try{
@@ -340,7 +348,8 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       }
       const deep=job.mode==='deep';
       // 前のやり取りを踏まえた答えは、同じ文面の質問でも中身が変わるので使い回さない・保存しない。
-      const reuse=saving&&!deep&&!history.length&&!namedLesson&&!lessonChoices&&!gluconLoan;
+      // 融資情報を外した答えは、会員全員の使い回しと混ぜない（全員に広げた後は混ぜてよい）。
+      const reuse=saving&&!deep&&!history.length&&!namedLesson&&!lessonChoices&&!gluconLoan&&(!loanPolicy||LOAN_POLICY_STAGE==='all');
       const key=reuse?await queryKey(job.query):'';
       if(reuse){
         try{
@@ -355,7 +364,7 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
         }catch{/* 使い回しが読めなくても答えは作る */}
       }
       const tier=saving&&!deep?answerTier(job.query):'standard';
-      const response=await jobsRuntime.semantic(new Request(semanticUrl,{method:'POST',headers:{'Content-Type':'application/json','X-Gateway-Proof':c.gatewaySecret},body:JSON.stringify({query:job.query,session_id:job.chat_id,user_id:job.user_id,comment_limit:100,chunk_limit:50,openchat_limit:20,match_threshold:0.22,...(tier==='lite'?{answer_tier:'lite'}:{}),...(history.length?{history}:{}),...(withContext?{clarify:true}:{}),...(videoFinder?{video_finder:true}:{}),...(namedLesson?{named_lesson_summary:true}:{}),...(lessonChoices?{lesson_choices:true,lesson_source_id:lessonSourceId}:{}),...(gluconLoan?{glucon_loan_table:true}:{})}),signal}));
+      const response=await jobsRuntime.semantic(new Request(semanticUrl,{method:'POST',headers:{'Content-Type':'application/json','X-Gateway-Proof':c.gatewaySecret},body:JSON.stringify({query:job.query,session_id:job.chat_id,user_id:job.user_id,comment_limit:100,chunk_limit:50,openchat_limit:20,match_threshold:0.22,...(tier==='lite'?{answer_tier:'lite'}:{}),...(history.length?{history}:{}),...(withContext?{clarify:true}:{}),...(videoFinder?{video_finder:true}:{}),...(namedLesson?{named_lesson_summary:true}:{}),...(lessonChoices?{lesson_choices:true,lesson_source_id:lessonSourceId}:{}),...(gluconLoan?{glucon_loan_table:true}:{}),...(loanPolicy?{loan_policy:true}:{})}),signal}));
       const result=await response.json();
       if(!response.ok){if(signal.aborted)throw signal.reason;throw new UpstreamError(result?.code==='semantic_disabled'?'semantic_disabled':'operation_failed',503);}
       const answer=String(result.answer||'').trim();if(!answer)throw new Error('empty_answer');

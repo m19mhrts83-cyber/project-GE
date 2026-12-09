@@ -1,5 +1,5 @@
 // ログイン後の画面の左上「神大家AIナビ」の横（スマホは見出しの下の1行）に出す注意書き（2026-12-09 第5回運営協議・案A）。
-// 運営がトーンを選んで差し替える可能性がある。文言の差し替えはこの定数だけ変える（index.html の data-member-notice の2か所に入る）。
+// 今は運営・松野さんだけに出す（/features の loan_policy、lib/loanForum.ts の LOAN_POLICY_STAGE）。運営がトーンを選んで差し替える可能性がある。文言の差し替えはこの定数だけ変える（index.html の data-member-notice の2か所に入る）。
 const MEMBER_NOTICE_TEXT = '神大家会員限定・外への持ち出し禁止';
 
 const App = {
@@ -276,6 +276,8 @@ const App = {
     if (document.documentElement) document.documentElement.classList.toggle('theme-a', on);
     // スマホ縦の表示（メニュー縦並び・オプチャのカード表示）。スイッチ mobile_layout の人だけ（2026-11-18）
     if (document.documentElement) document.documentElement.classList.toggle('ff-mobile-layout', App.featureOn('mobile_layout'));
+    // 注意書き（MEMBER_NOTICE_TEXT）は運営・松野さんだけ（サーバーが役割で loan_policy を返す、12/9）
+    if (document.documentElement) document.documentElement.classList.toggle('ff-loan-policy', App.featureOn('loan_policy'));
     // アプリ名「神大家AIナビ」（2026-11-11 目黒さん「一旦これで」）。配色と同じスイッチの人だけ。
     document.title = on ? '神大家AIナビ' : '神・大家さん倶楽部Q&Aチャットボット';
     App.applyAppIcon(on);

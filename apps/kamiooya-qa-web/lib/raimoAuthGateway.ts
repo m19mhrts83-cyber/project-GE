@@ -1,5 +1,6 @@
 import type {AnswerActor} from './qaAnswerJobs.ts';
 import {featuresFor, requireFeature, type FeatureFlag} from './featureFlags.ts';
+import {loanPolicyFor} from './loanForum.ts';
 import {parseFeedback, feedbackRow} from './answerFeedback.ts';
 import {feedbackMetaColumns, type AnswerMeta} from './answerMeta.ts';
 import {publicChangeLog} from './changeLog.ts';
@@ -24,7 +25,7 @@ export type GatewayDependencies = {
   referenceEvents?(userId:string,chatId:string):Promise<unknown>;
   referenceMetadata?(): Promise<unknown>;
   // 根拠の「本文を見る」用: コメントを comment_id で数件だけ取る（全件26,000件を読まずに済むように。2026-11-19）
-  commentsByIds?(ids: string[]): Promise<unknown[]>;
+  commentsByIds?(ids: string[], loanPolicy?: boolean): Promise<unknown[]>;
   // オプチャ一覧・検索（AI を使わない）。本人は gateway が確かめた user_id で渡す。
   openchatSearch?(userId: string, input: Record<string, unknown>): Promise<unknown>;
   // 分析・字幕取込・検索記録の窓口を、会員に配らない証明で呼ぶ（行き先は adapter が決め打ち）。
@@ -162,7 +163,10 @@ export function createRaimoAuthGateway(d: GatewayDependencies) {
       if(path==='/features' && req.method==='GET'){
         let flags:FeatureFlag[]=[];
         try{flags=d.featureFlags?await d.featureFlags():[];}catch{flags=[];}
-        return json(featuresFor(Array.isArray(flags)?flags:[],{id:user.id,email:user.email,role:user.role}));
+        const out=featuresFor(Array.isArray(flags)?flags:[],{id:user.id,email:user.email,role:user.role});
+        // 融資情報1・2を外す・注意書き（lib/loanForum.ts の LOAN_POLICY_STAGE）。DB のスイッチ表ではなく役割で決める（12/9）。
+        if(loanPolicyFor(user.role))out.features.loan_policy={members:true};
+        return json(out);
       }
       // 改善履歴。スイッチ change_log が見える人だけ（11/11）。
       if(path==='/change-log' && req.method==='GET'){
@@ -299,7 +303,7 @@ export function createRaimoAuthGateway(d: GatewayDependencies) {
       if(path==='/comments-by-id' && req.method==='POST' && d.commentsByIds){
         const ids=Array.isArray(input.ids)?input.ids.map((x:unknown)=>String(x??'').trim()):[];
         if(!ids.length||ids.length>20||ids.some((x:string)=>!/^[A-Za-z0-9_.:-]{1,100}$/.test(x)))return json({error:'invalid_request'},400);
-        return json({comments:await d.commentsByIds([...new Set(ids)] as string[])});
+        return json({comments:await d.commentsByIds([...new Set(ids)] as string[],loanPolicyFor(user.role))});
       }
       // 意味検索の鍵は画面に渡さない（/semantic-search-config は廃止）。オプチャ一覧は gateway が本人を付けて中継する。
       if(path==='/openchat-search' && req.method==='POST' && d.openchatSearch){
@@ -354,6 +358,9 @@ export function createRaimoAuthGateway(d: GatewayDependencies) {
       if(path.startsWith('/admin/'))forwarded.actor_email = user.email;
       if(path==='/admin/master-transfer/start')forwarded.from_email=user.email;
       if (path === '/chat-sessions') forwarded.user_id = user.id;
+      // 検索タブの一覧から融資情報1・2を外すか（運営・松野さんだけ。12/9）。画面からの申告は上書きする。
+      delete forwarded.loan_policy;
+      if (path === '/comments-page' || path === '/comments') forwarded.loan_policy = loanPolicyFor(user.role);
       const result = await d.forward(req.method, path, forwarded);
       return json(req.method === 'GET' && ['/admin/users','/admin/users/pending'].includes(path) ? safeUsers(result) : stripPrivate(result));
     } catch (err) {

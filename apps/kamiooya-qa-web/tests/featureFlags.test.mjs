@@ -44,10 +44,12 @@ test('/features はログインした本人で判定し、読めなければ全�
     forward: async () => { throw new Error('should not forward'); }, attachmentSession: async () => ({}),
     featureFlags: async () => { if (broken) throw new Error('db down'); return [flag('owner')]; } });
   const get = async t => (await handler(new Request('https://g.example/features', { method: 'GET', headers: { Origin: origin, Authorization: 'Bearer ' + t } }))).json();
-  assert.deepEqual(await get('a'.repeat(64)), { features: { answer_feedback: { members: false } }, preview: true });
-  assert.deepEqual(await get('b'.repeat(64)), { features: {}, preview: false });
+  // loan_policy（融資情報1・2を外す・注意書き、12/9）は DB のスイッチ表でなく管理者の役割で付く（運営・松野さん）
+  assert.deepEqual(await get('a'.repeat(64)), { features: { answer_feedback: { members: false }, loan_policy: { members: true } }, preview: true });
+  assert.deepEqual(await get('b'.repeat(64)), { features: { loan_policy: { members: true } }, preview: false });
   broken = true;
-  assert.deepEqual(await get('a'.repeat(64)), { features: {}, preview: false });
+  // スイッチ表が読めなくても、役割で決まる loan_policy だけは残る（DB に依らない）
+  assert.deepEqual(await get('a'.repeat(64)), { features: { loan_policy: { members: true } }, preview: false });
   const anon = await handler(new Request('https://g.example/features', { method: 'GET', headers: { Origin: origin } }));
   assert.equal(anon.status, 401);
 });

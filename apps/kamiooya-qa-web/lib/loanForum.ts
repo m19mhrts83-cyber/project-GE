@@ -2,6 +2,16 @@
 // DB の行は消さない。読む側（検索タブの一覧・Q&A の根拠集め）で除く。資金調達ほか他のトピック・講座動画の字幕は今までどおり。
 // 融資情報を探す質問には、下の決まった文面だけを返す（言い換えない）。講座動画の中の融資の話は今までどおり字幕から答える。
 
+// ---- 誰に効かせるか（12/9 松野さん「まだ全体適用は待って。目黒さんたちへ適用に」） ----
+// 'admins' = 管理者の役割（admin・master_admin）を持つ人＝運営スタッフと松野さん。役割はサーバーが会員情報から決める（画面の申告は使わない）。
+// 会員全員に広げる時は、この1行を 'all' にする（semantic-search・raimo-auth の再 deploy と Raimo 画面の公開で反映）。
+export const LOAN_POLICY_STAGE: 'admins' | 'all' = 'admins';
+const LOAN_POLICY_ROLES = ['admin', 'master_admin'];
+/** この人に「融資情報1・2を外す・決まった答え・注意書き」を効かせるか。役割が分からなければ効かせない（今までどおり）。 */
+export function loanPolicyFor(role: unknown, stage: 'admins' | 'all' = LOAN_POLICY_STAGE): boolean {
+  return stage === 'all' || LOAN_POLICY_ROLES.includes(String(role ?? ''));
+}
+
 /** 外すトピック（comments.forum_category の値の先頭）。表記ゆれ（全角かっこ等）に備えて先頭一致で見る。 */
 export const EXCLUDED_FORUM_CATEGORY_PREFIXES: ReadonlyArray<string> = ['融資情報1', '融資情報2'];
 

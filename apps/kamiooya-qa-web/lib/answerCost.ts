@@ -23,8 +23,9 @@ export function cacheable(answer: string): boolean {
 }
 
 // v2（12/9）: 融資情報1・2を根拠から外した。その前に作った同じ日の使い回しを読まないよう、鍵を変えた。
+// v3（12/9）: 外すのを運営・松野さんだけに戻した。v2 の間（会員にも外していた）に作った使い回しを読まない。
 export async function queryKey(q: string): Promise<string> {
-  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('qa-cache-v2\u0000' + normalizeQuery(q))));
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('qa-cache-v3\u0000' + normalizeQuery(q))));
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
