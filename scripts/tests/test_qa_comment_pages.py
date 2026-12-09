@@ -22,21 +22,23 @@ def test_release_definition_always_has_comment_pages():
     assert eps.count('POST /internal/read/comments-page') == 1
 
 
-def test_release_definition_excludes_loan_forum_topics():
-    # 12/9 第5回運営協議: 融資情報1・2は検索タブの一覧・Raimo 側のAI回答の検索に出さない
+def test_release_definition_loan_forum_sql_follows_switch():
+    # 12/9: 今は運営・松野さんだけ（raimo-auth で除く）。Raimo の SQL は APPLY_LOAN_FORUM_SQL=True（全員）の時だけ入る
     import sys, yaml
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from jarvis_kamiooya_release_definition import release_definition, LOAN_FORUM_SQL
+    import jarvis_kamiooya_release_definition as rd
     root = Path(__file__).resolve().parents[2]
     src = yaml.safe_load(next(root.glob('215_kamiooya/C1_cursor/*/*/WeStudy_API_secret_admin_upgrade.yaml')).read_text())
-    api = release_definition(src)['api']
     names = ('internalReadCommentsPage', 'listComments', 'gatewayRead_listComments', 'sendMessage', 'sendMessageFast')
-    for route in api:
-        if route['name'] not in names:
-            continue
-        sqls = [s['tableFetchMany']['whereRaw']['sql'] for s in route['steps'] if s.get('tableFetchMany', {}).get('table') == 'comments']
-        assert sqls, route['name']
-        for sql in sqls:
-            assert sql.count(LOAN_FORUM_SQL) == 1, (route['name'], sql)
-    assert "'融資情報1%'" in LOAN_FORUM_SQL and "'融資情報2%'" in LOAN_FORUM_SQL
+    def sqls(api):
+        return [s['tableFetchMany']['whereRaw']['sql'] for r in api if r['name'] in names for s in r['steps'] if s.get('tableFetchMany', {}).get('table') == 'comments']
+    assert rd.APPLY_LOAN_FORUM_SQL is False
+    off = sqls(rd.release_definition(yaml.safe_load(yaml.safe_dump(src)))['api'])
+    assert off and all(rd.LOAN_FORUM_SQL not in s for s in off)
+    rd.APPLY_LOAN_FORUM_SQL = True
+    try:
+        on = sqls(rd.release_definition(yaml.safe_load(yaml.safe_dump(src)))['api'])
+    finally:
+        rd.APPLY_LOAN_FORUM_SQL = False
+    assert on and all(s.count(rd.LOAN_FORUM_SQL) == 1 for s in on)

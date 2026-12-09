@@ -26,7 +26,8 @@ Deno.test('loan info searches are recognised; questions about loans in lesson vi
 Deno.test('a marker from the model is replaced by the fixed answer',()=>{
  assert.deepEqual(applyLoanInfoMarker(LOAN_INFO_MARKER),{answer:EXPECTED,excluded:true});
  assert.deepEqual(applyLoanInfoMarker('ふつうの回答'),{answer:'ふつうの回答',excluded:false});
- assert.ok(buildAnswerPrompt('q','ctx').includes(LOAN_INFO_MARKER));
+ assert.ok(buildAnswerPrompt('q','ctx','' as any,'',true).includes(LOAN_INFO_MARKER));
+ assert.ok(!buildAnswerPrompt('q','ctx').includes(LOAN_INFO_MARKER)); // 会員（loan_policy なし）は今までどおり
 });
 
 function withFixture(handler:(url:URL,body:any)=>Response|Promise<Response>){
@@ -50,7 +51,7 @@ Deno.test('a loan info question gets the fixed answer without AI or retrieval',a
   throw new Error('unexpected '+url.pathname);
  });
  try{
-  const r=await call({query:'最近の融資情報で金利が低い銀行は？'});assert.equal(r.status,200);const out=await r.json();
+  const r=await call({query:'最近の融資情報で金利が低い銀行は？',loan_policy:true});assert.equal(r.status,200);const out=await r.json();
   assert.equal(out.answer,EXPECTED);assert.deepEqual(out.relatedComments,[]);assert.deepEqual(out.relatedChunks,[]);
   assert.equal(events[0].meta.loan_info_excluded,'rule');
  }finally{restore();}
@@ -73,7 +74,7 @@ Deno.test('semantic hits from 融資情報1・2 never reach the prompt or the re
   throw new Error('unexpected '+url.pathname);
  });
  try{
-  const r=await call({query:'補助金の使い方',comment_limit:100});assert.equal(r.status,200);const out=await r.json();
+  const r=await call({query:'補助金の使い方',comment_limit:100,loan_policy:true});assert.equal(r.status,200);const out=await r.json();
   assert.equal(matchCount,200);
   assert.ok(prompts[0].includes('FUNDING-本文'));assert.ok(!prompts[0].includes('LOAN-ONE')&&!prompts[0].includes('LOAN-TWO'));
   assert.deepEqual(out.relatedComments.map((c:any)=>c.comment_id),['fund']);
@@ -93,7 +94,30 @@ Deno.test('when the model marks a loan info search, the fixed answer replaces it
   throw new Error('unexpected '+url.pathname);
  });
  try{
-  const out=await (await call({query:'ローンの話を聞きたい'})).json();
+  const out=await (await call({query:'ローンの話を聞きたい',loan_policy:true})).json();
   assert.equal(out.answer,EXPECTED);assert.deepEqual(out.relatedComments,[]);assert.deepEqual(JSON.parse(out.usedSources).comment_ids,[]);
+ }finally{restore();}
+});
+
+// 12/9 松野さん「まだ全体適用は待って」: loan_policy の無い会員は PR #980 前と同じ（外さない・決まった答えにしない・印も見ない）
+Deno.test('members without loan_policy keep the previous behaviour',async()=>{
+ const prompts:string[]=[];let matchCount=0,categoryReads=0;
+ const restore=withFixture((url,body)=>{
+  if(url.pathname.endsWith(':embedContent'))return Response.json({embedding:{values:Array.from({length:768},(_,i)=>(i+1)/1000)}});
+  if(url.pathname.endsWith(':generateContent')){prompts.push(body.contents[0].parts[0].text);return Response.json({candidates:[{content:{parts:[{text:'ふつうの回答（コミュニティ1） '+LOAN_INFO_MARKER}]}}],usageMetadata:{promptTokenCount:1,candidatesTokenCount:1}});}
+  if(url.pathname.endsWith('/match_comments_semantic')){matchCount=body.match_count;return Response.json([{comment_id:'loan1',posted_at:'2026-11-01',author_name:'x',content:'LOAN-ONE-本文',similarity:0.95}]);}
+  if(url.pathname.endsWith('/comments')){categoryReads++;return Response.json([{comment_id:'loan1',forum_category:'融資情報1'}]);}
+  if(url.pathname.endsWith('/match_chunks_semantic')||url.pathname.endsWith('/match_openchat_semantic')||url.pathname.endsWith('/search_openchat_keyword'))return Response.json([]);
+  if(url.pathname.endsWith('/knowledge_sources'))return Response.json([]);
+  if(url.pathname.endsWith('/app_qa_search_events'))return Response.json([],{status:201});
+  if(url.pathname.endsWith('/qa_feature_flags'))return Response.json([]);
+  throw new Error('unexpected '+url.pathname);
+ });
+ try{
+  const out=await (await call({query:'最近の融資情報で金利が低い銀行は？',comment_limit:100})).json();
+  assert.notEqual(out.answer,EXPECTED);assert.equal(prompts.length,1);
+  assert.ok(prompts[0].includes('LOAN-ONE-本文'));assert.ok(!prompts[0].includes(LOAN_INFO_MARKER));
+  assert.equal(matchCount,100);assert.equal(categoryReads,0);
+  assert.deepEqual(out.relatedComments.map((c:any)=>c.comment_id),['loan1']);
  }finally{restore();}
 });

@@ -51,12 +51,18 @@
 
 ## 融資情報1・2を検索対象から外す（2026-12-09 第5回運営協議）
 
+**今は運営・松野さんだけ（12/9 松野さん「まだ全体適用は待って」）。** 対象は管理者の役割（admin・master_admin）を持つ人で、役割はサーバーが会員情報から決める（DB のスイッチ表は使わない）。会員は PR #980 前と同じ。
+
+- 全員に広げる時: `lib/loanForum.ts` の `LOAN_POLICY_STAGE` を `'all'` にする（1行）。あわせて `scripts/jarvis_kamiooya_release_definition.py` の `APPLY_LOAN_FORUM_SQL` を `True` にすると Raimo の AI 回答（fast 等）の検索からも除く。反映は `semantic-search,raimo-auth` の deploy と `publish_raimo_1346.py`。
+- 判定の道: raimo-auth が `/features` に `loan_policy` を足す（画面の注意書き）・検索タブの一覧と `/comments-by-id` で除く・意味検索に `loan_policy:true` を付ける。運営・松野さんの答えは会員の共通回答キャッシュに入れない。
+- 今の限界: Raimo の AI 回答（fast 等）は Raimo 側の SQL なので、運営・松野さんにも融資情報が残る（全員に広げる時に `APPLY_LOAN_FORUM_SQL` で除く）。
+
 コミュニティの「融資情報1」「融資情報2（不動産会社提携ローン）」は、AIナビの検索タブにもQ&Aの根拠にも出さない。DBの行は消さず、読む側で除く。資金調達ほか他のトピック・講座動画の字幕は今までどおり。
 
 - 正本: `lib/loanForum.ts`（分類の先頭一致・決まった文面・判定）。
-- 検索タブの一覧: Raimo 側の SQL（`scripts/jarvis_kamiooya_release_definition.py` の `LOAN_FORUM_SQL`。`/comments-page`・`GET /comments`・Raimo の AI 回答の検索）と、`raimo-auth` の adapter（除いた分は次のページで埋めて500件ずつ返す。`/comments-by-id` も除く）の両方で除く。
+- 検索タブの一覧: `raimo-auth` の adapter で除く（除いた分は次のページで埋めて500件ずつ返す。`/comments-by-id` も除く）。Raimo 側の SQL（`LOAN_FORUM_SQL`）は全員に広げる時だけ。
 - Q&A: `semantic-search` が意味検索で拾った投稿の分類を引き、融資情報1・2を除く（引けない時は投稿を使わない）。グルコン融資一覧（`glucon_loan_table`）もフォーラムの投稿は使わず字幕だけで作る。
 - 融資情報を探す質問: 決まった文面だけを返す（AIを呼ばない）。判定に漏れた質問は回答AIが印 `[[LOAN_INFO_EXCLUDED]]` を出し、サーバーが同じ文面に差し替える。講座動画の中の融資の話は対象外（字幕から答える）。
 - 文面の差し替え: 答えの2段落目は `LOAN_INFO_LEAK_NOTICE`、画面の札の文言は `app.js` の `MEMBER_NOTICE_TEXT`。それぞれそこだけ変える。
-- 共通回答キャッシュの鍵を `qa-cache-v2` に変えた（その日の古い使い回しを読まない）。
+- 共通回答キャッシュの鍵を `qa-cache-v3` に変えた（会員にも外していた間の使い回しを読まない）。
 - 本番反映: Edge Function `semantic-search,raimo-auth` と、Raimo の画面・API（`publish_raimo_1346.py`）の両方。

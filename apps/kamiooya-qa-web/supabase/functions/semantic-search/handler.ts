@@ -62,6 +62,8 @@ type SemanticSearchRequest = {
   named_lesson_summary?: boolean;
   /** スイッチ glucon_loan_table が見える人の質問だけ raimo-auth が付ける（2026-12-09） */
   glucon_loan_table?: boolean;
+  /** 融資情報1・2を外す・決まった答え（raimo-auth が運営・松野さんだけに付ける。lib/loanForum.ts、12/9） */
+  loan_policy?: boolean;
   lesson_choices?: boolean;
   lesson_source_id?: number;
   /** 一覧でスレッドごとに読む: chat_title（完全一致）＋この番号のスレッドの書き込みを古い順に返す */
@@ -767,7 +769,7 @@ function buildAnswerContext(
   return parts.join("\n\n");
 }
 
-export function buildAnswerPrompt(query: string, answerContext: string, history: ChatTurn[] = [], rewritten = ""): string {
+export function buildAnswerPrompt(query: string, answerContext: string, history: ChatTurn[] = [], rewritten = "", loanPolicy = false): string {
   const followUp = history.length ? [
     "",
     "【このチャットのこれまでのやり取り（古い順）】",
@@ -793,7 +795,7 @@ export function buildAnswerPrompt(query: string, answerContext: string, history:
     "9. 根拠の番号は参考情報の[コミュニティN]、[セミナーN]、[LINEオプチャN]をそのまま使い、番号を振り直さない。「LINEオプチャ1、LINEオプチャ4」のように接頭辞を省略しない。動画を使った文は（セミナーN：動画タイトル 分:秒頃）の形で示す。",
     "10. 【LINE添付・内容未解析】はファイル名と投稿文だけの情報です。ファイル内部を読んだと扱わず、内容や数値を推測しないこと。関連資料として紹介する場合も元の[LINEオプチャN]を示すこと。",
     "8. セミナー動画の本文は自動文字起こしのため誤変換や句読点の欠落がある（例: 神王さんクラブ→神・大家さん倶楽部）。文脈から明らかな語は正しい表記に直して要約し、聞き取れない数値や固有名詞は断定しない。",
-    LOAN_INFO_PROMPT_RULE,
+    ...(loanPolicy ? [LOAN_INFO_PROMPT_RULE] : []),
     "",
     ...followUp,
     "",
@@ -836,7 +838,8 @@ async function summarizeAnswer(
   signal?: AbortSignal,
   lite = false,
   history: ChatTurn[] = [],
-  rewritten = ""
+  rewritten = "",
+  loanPolicy = false
 ): Promise<string> {
   const trimmed = answerContext.trim();
   if (!trimmed) return REFUSAL;
@@ -849,7 +852,7 @@ async function summarizeAnswer(
     signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: buildAnswerPrompt(query, trimmed, history, rewritten) }] }],
+      contents: [{ role: "user", parts: [{ text: buildAnswerPrompt(query, trimmed, history, rewritten, loanPolicy) }] }],
       generationConfig: {
         temperature: 0.2,
         maxOutputTokens: 8192,
@@ -1351,8 +1354,10 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
       }
     }
 
+    // 融資情報1・2を外す・決まった答えは、raimo-auth が loan_policy を付けた人（運営・松野さん、lib/loanForum.ts）だけ。
+    const loanPolicy = body?.loan_policy === true;
     // 融資情報を探す質問には、決まった文面だけを返す（12/9 第5回運営協議。AIは呼ばない）。講座動画の中の融資の話は対象外。
-    if (!skipAnswer && isLoanInfoRequest(query)) {
+    if (loanPolicy && !skipAnswer && isLoanInfoRequest(query)) {
       const empty = '{"comment_ids":[],"chunk_keys":[],"openchat_ids":[]}';
       await logSearchEvent(sb, {...baseEvent, comment_hit_count: 0, chunk_hit_count: 0, answer_comment_count: 0, answer_chunk_count: 0,
         used_sources: empty, result_status: 'ok', ...usageColumns(geminiUsage), meta: {loan_info_excluded: 'rule'}});
@@ -1521,13 +1526,15 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
     const [commentsRpc, chunkData, openchatRowsRaw] = await Promise.all([
       sb.rpc("match_comments_semantic", {
         // 融資情報1・2を後で除くので、その分を見込んで多めに取る（除いた後に commentLimit 件まで）
-        query_embedding: embedding, match_threshold: matchThreshold, match_count: Math.min(MAX_COMMENT_LIMIT * 2, commentLimit * 2),
+        query_embedding: embedding, match_threshold: matchThreshold, match_count: loanPolicy ? Math.min(MAX_COMMENT_LIMIT * 2, commentLimit * 2) : commentLimit,
       }),
       chunkPipeline,
       fetchOpenchatHits(sb, keywordResult, embedding, matchThreshold, openchatLimit),
     ]);
     if(commentsRpc.error)throw new Error(`match_comments_semantic failed: ${commentsRpc.error.message}`);
-    const commentHits = await withoutLoanForumHits(sb, (commentsRpc.data || []) as Array<Record<string, unknown>>, commentLimit);
+    const commentHits = loanPolicy
+      ? await withoutLoanForumHits(sb, (commentsRpc.data || []) as Array<Record<string, unknown>>, commentLimit)
+      : (commentsRpc.data || []) as Array<Record<string, unknown>>;
     const openchatVisible = filterOpenchatRows(openchatRowsRaw, await hiddenP);
     const openchatRows = body?.with_threads === true ? await attachThreadNumbers(sb, openchatVisible) : openchatVisible;
     const commentRows: CommentRow[] = commentHits.map((row: Record<string, unknown>) => ({
@@ -1599,9 +1606,9 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
       finderOn
     );
     const retrievalMs=Math.round(performance.now()-retrievalStarted);
-    const answerBody = skipAnswer ? "" : await summarizeAnswer(query, answerContext, geminiUsage, req.signal, liteAnswer, history, plan ? plan.searchQuery : "");
+    const answerBody = skipAnswer ? "" : await summarizeAnswer(query, answerContext, geminiUsage, req.signal, liteAnswer, history, plan ? plan.searchQuery : "", loanPolicy);
 
-    const marked = applyLoanInfoMarker(answerBody);
+    const marked = loanPolicy ? applyLoanInfoMarker(answerBody) : { answer: answerBody, excluded: false };
     const answer = marked.excluded ? marked.answer
       : answerBody ? videoFinderHeader(finder.matches, finderKeywords || [], finder.talk) + answerBody : answerBody;
     const referenceLabels=labelAnswerSources(commentsForAnswer,chunksForAnswer,openchatsForAnswer);
