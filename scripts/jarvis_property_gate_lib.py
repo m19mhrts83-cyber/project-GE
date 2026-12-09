@@ -177,6 +177,10 @@ def action_url(deal_id: str, action: str) -> str:
 
 DEFAULT_CONSULT_CHANNEL_ID = "C0C7R0UF3MM"
 
+# 判断カードには Yes/No の署名つきリンクが入る。Slack のリンク展開（Slackbot-LinkExpanding）に
+# 開かせないよう、Bot・Webhook とも展開を止める（アイテム391。確定はリンク先の POST だけ）。
+NO_UNFURL: dict[str, bool] = {"unfurl_links": False, "unfurl_media": False}
+
 GATE_ACTION_IDS = {
     "yes": "property_gate_yes",
     "no": "property_gate_no",
@@ -420,6 +424,7 @@ def _post_slack_bot(
     body: dict[str, Any] = {
         "channel": channel,
         "text": text or "物件進行ゲート",
+        **NO_UNFURL,
     }
     if blocks:
         body["blocks"] = blocks
@@ -482,6 +487,7 @@ def _post_slack_webhook(
             "text": text,
             "blocks": blocks,
             "username": username or "114 物件一次判定",
+            **NO_UNFURL,
         }
         cap = captain.post_as_captain(url, payload, agent)
         if cap.sent:
@@ -506,7 +512,7 @@ def _post_slack_webhook(
     script = REPO / "scripts" / "jarvis_slack_webhook_post.py"
     if not script.is_file():
         return {"ok": False, "error": "webhook_post missing"}
-    cmd = [py(), str(script), "--channel", channel, "--agent", agent, "--text", text]
+    cmd = [py(), str(script), "--channel", channel, "--agent", agent, "--text", text, "--no-unfurl"]
     if username:
         cmd += ["--username", username]
     r = subprocess.run(

@@ -292,6 +292,11 @@ def main() -> int:
         help="運用系の立ち上げ・変更日。そこから7日を過ぎた 🟢 は投稿しない（便りがないのが良い便り）",
     )
     ap.add_argument(
+        "--no-unfurl",
+        action="store_true",
+        help="リンク展開を止める（unfurl_links / unfurl_media を false）。承認リンク入りの投稿で使う（アイテム391）",
+    )
+    ap.add_argument(
         "--allow-duplicate",
         action="store_true",
         help="同一本文でも直近投稿を無視して再投稿する（既定は TTL 内スキップ）",
@@ -343,7 +348,8 @@ def main() -> int:
             )
             return 0
 
-    cap = captain.post_as_captain(url, {"text": text}, who)
+    no_unfurl = {"unfurl_links": False, "unfurl_media": False} if args.no_unfurl else {}
+    cap = captain.post_as_captain(url, {"text": text, **no_unfurl}, who)
     if cap.sent:
         remember_post(dedupe_key, ttl=ttl)
         fb = " fallback→#report" if fallback else ""
@@ -358,7 +364,7 @@ def main() -> int:
     if cap.reason not in ("disabled", "no_bot_token", "unknown_destination", f"missing_scope:{captain.SCOPE}"):
         print(f"# captain post → Webhook へ戻す: {cap.reason}", file=sys.stderr)
 
-    payload = {"text": text, "username": args.username}
+    payload = {"text": text, "username": args.username, **no_unfurl}
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url,
