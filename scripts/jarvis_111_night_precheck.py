@@ -15,6 +15,12 @@ Slack 投稿・DB 書込はしない。標準出力は件数と種類のみ（�
   3. Mac版LINE が起動中
   4. GHA(triage / day-report): 今日 failure/cancelled、triage の朝の本便が無い、gh 失敗
   5. 116朝: mail_action_slack が exit!=0（ログ無し・今日の記録なしは「確認不可」で判定に含めない）
+  6. 追加（2026-12-08・松野さん決定）: 114 物件一次判定・116 メール要対応・111 日中便
+     → scripts/jarvis_night_precheck_114_116.py（判定の中身と「正常」の定義はそちら）
+  7. 追加（2026-12-08）: LINE オープンチャット取込の抜け（30日で取り直せなくなる）
+     → scripts/jarvis_night_precheck_openchat.py
+
+--at 2026-12-07T21:10 で過去の時刻として試し判定できる（Mac版LINE・launchd など今の値しか取れない所は見ない）。
 """
 from __future__ import annotations
 
@@ -26,7 +32,16 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    # 読み込みに失敗しても Python の exit 1（＝正常扱い）で落ちないよう、ここで受けて collect で例外にする
+    import jarvis_night_precheck_114_116 as extra  # noqa: E402
+    import jarvis_night_precheck_openchat as openchat  # noqa: E402
+except Exception:  # pragma: no cover
+    extra = openchat = None  # type: ignore[assignment]
+
 JST = timezone(timedelta(hours=9))
+# 【差し替え】環境ごとの値（111 分）。114・116・日中便の値は jarvis_night_precheck_114_116.py の差し替え欄
 HOME = Path.home()
 POLL_DIR = HOME / "Library" / "Logs" / "jarvis_line_export"
 NIGHT_DIR = HOME / "Library" / "Logs" / "jarvis_partner_111_night"
@@ -152,27 +167,38 @@ def _read(p: Path) -> str:
     return p.read_text(encoding="utf-8", errors="replace")
 
 
-def collect(now: datetime) -> list[Result]:
+def _before(name: str, prefix: str, now: datetime) -> bool:
+    """prefix_YYYYMMDD_HHMMSS のファイル名が now 以前か（--at の試し判定用）。読めない名前は含める。"""
+    m = re.match(rf"{prefix}_(\d{{8}})_(\d{{6}})", name)
+    if not m:
+        return True
+    return datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S").replace(tzinfo=JST) <= now
+
+
+def collect(now: datetime, live: bool = True) -> list[Result]:
+    if extra is None or openchat is None:
+        raise RuntimeError("114・116・オプチャの点検を読み込めない")
     today = now.strftime("%Y%m%d")
-    poll = [(p.name, _read(p)) for p in sorted(POLL_DIR.glob(f"poll_{today}_*"))]
+    poll = [(p.name, _read(p)) for p in sorted(POLL_DIR.glob(f"poll_{today}_*"))
+            if _before(p.name, "poll", now)]
     night = []
     for p in sorted(NIGHT_DIR.glob(f"night_{today}_*.log")):
+        if not _before(p.name, "night", now):
+            continue
         try:
             night.append((p.name, _read(p)))
         except Exception:
             night.append((p.name, ""))
-    ps = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True, timeout=10).stdout
+    ps = ""
+    if live:  # 過去日の試し判定では今のプロセスを見ない
+        ps = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True, timeout=10).stdout
+    gh = extra.Gh(GH_REPO)
     runs: dict[str, list[dict] | None] = {}
     for wf in WORKFLOWS:
-        try:
-            r = subprocess.run(
-                ["gh", "run", "list", "-R", GH_REPO, "--workflow", wf, "--limit", "30",
-                 "--json", "event,conclusion,createdAt"],
-                capture_output=True, text=True, timeout=25,
-            )
-            runs[wf] = json.loads(r.stdout) if r.returncode == 0 else None
-        except Exception:
-            runs[wf] = None
+        lst = gh.runs(wf)
+        if lst is not None:
+            lst = [r for r in lst if _created_before(r, now)]
+        runs[wf] = lst
     try:
         text = _read(MORNING_LOG)
         mdate = datetime.fromtimestamp(MORNING_LOG.stat().st_mtime, JST).strftime("%Y%m%d")
@@ -184,16 +210,31 @@ def collect(now: datetime) -> list[Result]:
         check_line_running(ps),
         check_gha(runs, today),
         check_morning(text, mdate, today),
+        *extra.collect(now, gh=gh, live=live),
+        *openchat.collect(now, live=live),
     ]
+
+
+def _created_before(run: dict, now: datetime) -> bool:
+    """作成時刻が now 以前の実行だけ残す（--at 用）。時刻が読めないものは残して check_gha に判定させる。"""
+    try:
+        return datetime.fromisoformat(run["createdAt"].replace("Z", "+00:00")) <= now
+    except Exception:
+        return True
 
 
 def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="111 夜のまとめ 事前チェック（exit 0=AI起動 / 1=スキップ）")
     ap.add_argument("--dry-run", action="store_true", help="判定理由の表示のみ（終了コードは通常どおり）")
     ap.add_argument("--json", action="store_true", help="JSON で出力")
+    ap.add_argument("--at", help="試し判定の時刻 JST（例 2026-12-07T21:10）。今の値しか取れない所は見ない")
     args = ap.parse_args(argv)
     try:
-        code, reasons = decide(collect(datetime.now(JST)))
+        now, live = datetime.now(JST), True
+        if args.at:
+            now = datetime.fromisoformat(args.at).replace(tzinfo=JST)
+            live = abs((datetime.now(JST) - now).total_seconds()) < 600
+        code, reasons = decide(collect(now, live=live))
     except Exception as e:  # 安全側: AI を動かす
         code, reasons = 0, [f"例外: {type(e).__name__}（確かめられない）"]
     if args.json:

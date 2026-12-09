@@ -1,5 +1,4 @@
 import {
-  LEVEL_LABEL,
   HomeLevel,
   mailPriorityToLevel,
   watchSortKey,
@@ -13,23 +12,28 @@ import { zaimWatchVisibleOnHome } from "@/lib/zaimWatchPin";
 import { isMailActionExcluded } from "@/lib/selfEmails";
 import { createClient } from "@/lib/supabase/server";
 import { wakeDueSnoozes } from "@/app/actions/triage";
+import { deadlineLabel, todayJstYmd, urgentDeadline } from "@/lib/homeDeadline";
 import { watchHref } from "./homeHelpers";
+import type { NowItem } from "./HomeNowCard";
 
-type QueueItem = {
-  key: string;
-  href: string;
-  external?: boolean;
-  level: HomeLevel;
-  title: string;
-  detail: string;
+export type TodayQueue = {
+  /** 締切が迫ったものを先頭にした全件 */
+  items: NowItem[];
+  urgentCount: number;
+  /** 取得の上限に当たり、実際はもっとある可能性 */
+  capped: boolean;
+  failed: boolean;
 };
 
-/** ホーム最上段: 今やるべき件数の要約 */
-export default async function HomeTodayQueue() {
+/** ホームの「今やること」の中身 */
+export async function loadTodayQueue(): Promise<TodayQueue> {
   await wakeDueSnoozes();
   const supabase = await createClient();
 
-  const [{ data: watchRows }, { data: mailRows }] = await Promise.all([
+  const [
+    { data: watchRows, error: watchError },
+    { data: mailRows, error: mailError },
+  ] = await Promise.all([
     supabase.from("watch_status").select("*").eq("status", "active"),
     supabase
       .from("triage_items")
@@ -127,86 +131,46 @@ export default async function HomeTodayQueue() {
       w.id === "card_debit_watch"
   );
 
-  const items: QueueItem[] = [];
-  for (const m of partnerMails.slice(0, 4)) {
-    const level = mailPriorityToLevel(m.priority);
-    items.push({
-      key: `mail-${m.id}`,
-      href: `/mail/${encodeURIComponent(m.id)}`,
-      level,
-      title: m.partner || m.from_email || "パートナー",
-      detail: m.subject || "（件名なし）",
-    });
-  }
-  for (const w of attentionWatch.slice(0, 4)) {
+  const today = todayJstYmd();
+  const mailItems: NowItem[] = partnerMails.map((m) => ({
+    key: `mail-${m.id}`,
+    href: `/mail/${encodeURIComponent(m.id)}`,
+    level: mailPriorityToLevel(m.priority),
+    title: m.partner || m.from_email || "パートナー",
+    detail: m.subject || "（件名なし）",
+    reason: "パートナーからの未対応の連絡です",
+  }));
+  const watchItems = attentionWatch.map((w) => {
     const level = (
       ["attention", "warn", "info"].includes(w.level) ? w.level : "info"
     ) as HomeLevel;
     const { href, external } = watchHref(String(w.id));
-    items.push({
+    const deadline = urgentDeadline(w.payload, today);
+    const item: NowItem = {
       key: `watch-${w.id}`,
       href,
       external,
       level,
       title: w.title || String(w.id),
       detail: (w.summary || "").replace(/\s+/g, " ").trim().slice(0, 80),
-    });
-  }
+      reason: deadline ? deadlineLabel(deadline) : "状況ウォッチで確認が必要です",
+      urgent: Boolean(deadline),
+    };
+    return { item, daysLeft: deadline?.daysLeft };
+  });
+  const urgent = watchItems
+    .filter((w) => w.daysLeft !== undefined)
+    .sort((a, b) => a.daysLeft! - b.daysLeft!)
+    .map((w) => w.item);
 
-  const total =
-    partnerMails.length +
-    attentionWatch.length +
-    watchNeed.filter((w) => w.level === "warn").length;
-
-  return (
-    <section className="today-queue" aria-label="今日のキュー">
-      <div className="today-queue-head">
-        <h2 className="today-queue-title">今日のキュー</h2>
-        <p className="today-queue-sub">
-          {total === 0
-            ? "いま手を動かす案件はありません"
-            : `パートナー未読 ${partnerMails.length} · 要確認ウォッチ ${attentionWatch.length}`}
-        </p>
-      </div>
-      {items.length === 0 ? (
-        <p className="empty" style={{ margin: 0 }}>
-          優先キューは空です。下のバンドで全体を確認できます。
-        </p>
-      ) : (
-        <ul className="today-queue-list">
-          {items.map((it) => (
-            <li key={it.key}>
-              <a
-                href={it.href}
-                className={`today-queue-item level-${it.level}`}
-                {...(it.external
-                  ? { target: "_blank", rel: "noopener noreferrer" }
-                  : {})}
-              >
-                <span className="lvl">{LEVEL_LABEL[it.level]}</span>
-                <span className="today-queue-main">
-                  <strong>{it.title}</strong>
-                  <span className="today-queue-detail">{it.detail}</span>
-                </span>
-                <span className="mail-chevron" aria-hidden>
-                  ›
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="today-queue-links">
-        <a href="/queue" className="home-more">
-          処理キュー →
-        </a>
-        <a href="/partner" className="home-more">
-          パートナー →
-        </a>
-        <a href="/situation" className="home-more">
-          状況ウォッチ →
-        </a>
-      </div>
-    </section>
-  );
+  return {
+    items: [
+      ...urgent,
+      ...mailItems,
+      ...watchItems.filter((w) => w.daysLeft === undefined).map((w) => w.item),
+    ],
+    urgentCount: urgent.length,
+    capped: (mailRows || []).length >= 40,
+    failed: Boolean(watchError || mailError),
+  };
 }

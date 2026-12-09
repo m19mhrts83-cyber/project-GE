@@ -1,5 +1,7 @@
 # 不動産賃貸 — 業者開拓ウォッチ & 物件候補パイプライン（実務者設計）
 
+> 2026-12-09: 本文の `kurashift_{re,mgmt}_vendor_list.yaml` は廃止。台帳と設定の正本は Supabase の業者表・`kurashift_vendor_list_settings`。
+
 **更新**: 2026-08-23  
 **役割**: 品質点検済み仕様の実装正本（Phase 1）  
 **本番**: https://jarvis-trade-desk.vercel.app/realestate  

@@ -31,7 +31,8 @@ on:
 
 concurrency:
   group: jarvis-partner-day-report
-  cancel-in-progress: true
+  # 定刻キックの回が走っている間に遅延 schedule が着いても取り消さず待たせる（待った後 guard が skip する）
+  cancel-in-progress: false
 
 jobs:
   # 遅延 schedule と Mac 定刻キック（jarvis_gha_precise_kick.py）の二重実行ガード
@@ -39,6 +40,7 @@ jobs:
     uses: ./.github/workflows/_kick-guard.yml
     permissions:
       actions: read
+      contents: read
 
   day-report:
     needs: guard

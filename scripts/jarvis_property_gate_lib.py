@@ -177,6 +177,10 @@ def action_url(deal_id: str, action: str) -> str:
 
 DEFAULT_CONSULT_CHANNEL_ID = "C0C7R0UF3MM"
 
+# 判断カードには Yes/No の署名つきリンクが入る。Slack のリンク展開（Slackbot-LinkExpanding）に
+# 開かせないよう、Bot・Webhook とも展開を止める（アイテム391。確定はリンク先の POST だけ）。
+NO_UNFURL: dict[str, bool] = {"unfurl_links": False, "unfurl_media": False}
+
 GATE_ACTION_IDS = {
     "yes": "property_gate_yes",
     "no": "property_gate_no",
@@ -420,6 +424,7 @@ def _post_slack_bot(
     body: dict[str, Any] = {
         "channel": channel,
         "text": text or "物件進行ゲート",
+        **NO_UNFURL,
     }
     if blocks:
         body["blocks"] = blocks
@@ -482,6 +487,7 @@ def _post_slack_webhook(
             "text": text,
             "blocks": blocks,
             "username": username or "114 物件一次判定",
+            **NO_UNFURL,
         }
         cap = captain.post_as_captain(url, payload, agent)
         if cap.sent:
@@ -506,7 +512,7 @@ def _post_slack_webhook(
     script = REPO / "scripts" / "jarvis_slack_webhook_post.py"
     if not script.is_file():
         return {"ok": False, "error": "webhook_post missing"}
-    cmd = [py(), str(script), "--channel", channel, "--agent", agent, "--text", text]
+    cmd = [py(), str(script), "--channel", channel, "--agent", agent, "--text", text, "--no-unfurl"]
     if username:
         cmd += ["--username", username]
     r = subprocess.run(
@@ -584,6 +590,16 @@ def heal_handoff_status(sb: Any, deal: dict[str, Any]) -> dict[str, Any] | None:
     return deal
 
 
+def owner_requeue_of(deal: dict[str, Any]) -> dict[str, Any] | None:
+    """summary_json.owner_requeue（true または {active, reason, at, by}）。無効・未設定は None。"""
+    v = sj_of(deal).get("owner_requeue")
+    if v is True:
+        return {"active": True}
+    if isinstance(v, dict) and v.get("active", True) is not False:
+        return dict(v)
+    return None
+
+
 def classify_lane(deal: dict[str, Any]) -> dict[str, Any]:
     """A / B / C 振分。Web 再調査しない。"""
     from jarvis_kurashift_re_inquiry_rules import evaluate_inquiry_candidate
@@ -630,6 +646,24 @@ def classify_lane(deal: dict[str, Any]) -> dict[str, Any]:
             "three_points": three,
             "eval": ev,
             "orca": True,
+        }
+
+    # 本人が「B で聞き直す」と決めた行（summary_json.owner_requeue）は、ふるい・聞く価値にかかわらず B。
+    # 自動送信にはしない（Bカードの yes 待ち）。2026-12-09 松野さん決定（アイテム373）。
+    rq = owner_requeue_of(deal)
+    if rq:
+        return {
+            "lane": "B",
+            "reason": f"本人が聞き直しを指定（{rq.get('reason') or '理由なし'}）",
+            "reason_code": "owner_requeue",
+            "listen": listen,
+            "inquiry_action": action,
+            "inquiry_status": inq,
+            "has_to": has_to,
+            "tier3": bool(ev.get("tier3")),
+            "three_points": three,
+            "eval": ev,
+            "owner_requeue": rq,
         }
 
     # C: 保留・見送り・investigate_only

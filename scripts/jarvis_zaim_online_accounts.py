@@ -13,6 +13,9 @@ Zaim 連携設定ページ（口座一覧）から、各口座の「最終更新
 - OTP・画像認証・追加認証の画面が出たら止める（status=auth_blocked）。
 - 取った HTML は .jarvis_state/zaim_online_accounts/（非公開・gitignore 済み）にだけ置く。
 - 結果は .jarvis_state/zaim_online_accounts.json。jarvis_zaim_bank_sync_check.py が読む。
+- 口座設定ページ（/accounts）も開いて「非表示の口座」を読み、各口座の行に hidden を付ける（2026-12-08 アイテム366。
+  松野さん決定: Zaim で非表示の口座は KPI の分母から外す）。読めなければ hidden を付けず、hidden_check に理由を残す。
+  「ほか N 件」とまとまった連携は、先頭の口座が非表示でも他が表示中のことがあるので hidden にしない（hidden_partial）。
 """
 from __future__ import annotations
 
@@ -35,6 +38,7 @@ STATE_DIR = REPO / ".jarvis_state"
 SNAPSHOT_PATH = STATE_DIR / "zaim_online_accounts.json"
 HTML_DIR = STATE_DIR / "zaim_online_accounts"
 ONLINE_URL = "https://zaim.net/online_accounts"
+ACCOUNTS_URL = "https://zaim.net/accounts"
 LOG_DIR = Path.home() / "Library" / "Logs" / "jarvis_zaim"
 # CSV 週次・銀行更新と共有（同時 Playwright でセッション破壊しない）
 PLAYWRIGHT_LOCK = LOG_DIR / "zaim_playwright.lock"
@@ -165,6 +169,86 @@ def parse_online_accounts_html(html: str) -> list[dict[str, Any]]:
     return out
 
 
+# ---- 口座設定ページ（表示・非表示）---------------------------------------------------
+
+_ROW_FIRST_TD_RE = re.compile(r"<tr\b[^>]*>\s*<td\b[^>]*>(.*?)</td>", re.S)
+_TAG_RE = re.compile(r"<[^>]+>")
+_GROUPED_RE = re.compile(r"ほか\s*\d+\s*件\s*$")
+HIDDEN_SECTION_MARKER = 'id="hidden_categories"'
+
+
+def _cell_text(raw: str) -> str:
+    import html as _html
+
+    return re.sub(r"\s+", " ", _html.unescape(_TAG_RE.sub(" ", raw))).strip()
+
+
+def parse_accounts_visibility(html: str) -> dict[str, Any] | None:
+    """口座設定ページ → {"visible": [...], "hidden": [...]}。非表示の欄が見つからなければ None（読めない）。"""
+    if not html or HIDDEN_SECTION_MARKER not in html:
+        return None
+    head, tail = html.split(HIDDEN_SECTION_MARKER, 1)
+    visible = [t for t in (_cell_text(m) for m in _ROW_FIRST_TD_RE.findall(head)) if t]
+    hidden = [t for t in (_cell_text(m) for m in _ROW_FIRST_TD_RE.findall(tail)) if t]
+    if not visible and not hidden:
+        return None
+    return {"visible": visible, "hidden": hidden}
+
+
+def _name_hit(base: str, names: set[str]) -> bool:
+    """正規化した名前の一致。口座設定ページは長い名前を「...」で切るので、その時は前方一致。"""
+    if base in names:
+        return True
+    return any(n.endswith("...") and len(n) > 6 and base.startswith(n[:-3]) for n in names)
+
+
+def apply_visibility(accounts: list[dict[str, Any]], vis: dict[str, Any] | None) -> dict[str, Any]:
+    """連携の各行に hidden（True/False）を付ける。読めない時は何も付けず、理由を返す。
+
+    非表示 = 先頭の口座名（「ほか N 件」を除く。口座名が無い連携はサービス名）が非表示の欄にあり、表示中の欄に無い。
+    「ほか N 件」の連携は他の口座が表示中のことがあるので hidden=False・hidden_partial=True にとどめる。
+    """
+    if vis is None:
+        return {"status": "unreadable", "reason": "口座設定ページの非表示の欄を読めなかった"}
+    shown = {_norm_name(n) for n in vis.get("visible") or []}
+    hidden = {_norm_name(n) for n in vis.get("hidden") or []}
+    n_hidden = 0
+    for a in accounts:
+        name = str(a.get("account") or "").strip() or str(a.get("website") or "")
+        grouped = bool(_GROUPED_RE.search(name))
+        base = _norm_name(_GROUPED_RE.sub("", name))
+        hit = bool(base) and _name_hit(base, hidden) and not _name_hit(base, shown)
+        a["hidden"] = hit and not grouped
+        a["hidden_partial"] = hit and grouped
+        n_hidden += 1 if a["hidden"] else 0
+    return {"status": "ok", "hidden_accounts": n_hidden, "hidden_names": len(hidden), "visible_names": len(shown)}
+
+
+ACCOUNTS_HTML_NAME = "accounts_latest.html"
+
+
+def ensure_visibility(snap: dict[str, Any], html_path: Path | None = None) -> dict[str, Any]:
+    """写しに非表示の印が無い時（--from-html で書き直された等）、最後に保存した口座設定ページで補う。
+
+    非表示の設定はめったに変わらないので、口座設定ページの取得時刻（ファイルの更新時刻）を添えて使う。
+    ファイルも読めなければ、そのまま返す（KPI は「非表示は読めない」と出す）。"""
+    if not snap or (snap.get("hidden_check") or {}).get("status") == "ok":
+        return snap
+    accounts = snap.get("accounts") or []
+    path = html_path or (HTML_DIR / ACCOUNTS_HTML_NAME)
+    if not accounts or not path.is_file():
+        return snap
+    try:
+        vis = parse_accounts_visibility(path.read_text(encoding="utf-8"))
+    except OSError:
+        return snap
+    check = apply_visibility(accounts, vis)
+    if check.get("status") == "ok":
+        at = datetime.fromtimestamp(path.stat().st_mtime, JST).strftime("%Y-%m-%dT%H:%M:%S%z")
+        snap["hidden_check"] = {**check, "fetched_at": at, "source": "saved_accounts_page"}
+    return snap
+
+
 def _norm_name(s: str) -> str:
     """★・空白（全角含む）を除く。CSV 側の口座名と Zaim 画面の口座名の表記ゆれを吸収する。"""
     return re.sub(r"[★☆\s]+", "", s or "")
@@ -200,6 +284,47 @@ def has_zaim_error(row: dict[str, Any]) -> bool:
 
 def is_reauth_notice(notice: str | None) -> bool:
     return bool(notice) and any(w in str(notice) for w in REAUTH_WORDS)
+
+
+# ---- 手動更新だけの口座（自動取得非対応）------------------------------------------
+
+# 更新のたびに画像認証が出るサービス。人が解く前提なので自動では押さない
+MANUAL_CAPTCHA_SITES = ("モバイルSuica",)
+
+
+def select_manual_only(
+    accounts: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """『自動取得非対応』の口座を (更新を押す, 人へ回す) に分ける。
+
+    画像認証が出るサービスと、画面に注意文が出ている口座（追加の入力・ログインし直し待ち）は押さない。
+    """
+    press: list[dict[str, Any]] = []
+    held: list[dict[str, Any]] = []
+    for a in accounts:
+        if not a.get("auto_unsupported"):
+            continue
+        if any(w in (a.get("website") or "") for w in MANUAL_CAPTCHA_SITES):
+            held.append({**a, "reason": "captcha_service"})
+        elif a.get("notice"):
+            held.append({**a, "reason": "notice"})
+        else:
+            press.append(a)
+    return press, held
+
+
+def manual_update_result(row: dict[str, Any] | None, *, started_at: str) -> str:
+    """更新を押した後の画面の行 → updated / needs_human / pending。
+
+    最終更新が押した時刻以降になった時だけ updated（押せたことを成功にしない）。
+    """
+    if not row:
+        return "pending"
+    if str(row.get("last_updated") or "") >= started_at:
+        return "updated"
+    if row.get("notice"):
+        return "needs_human"
+    return "pending"
 
 
 # ---- 保存・読み込み ----------------------------------------------------------------
@@ -297,7 +422,8 @@ def describe_fetch_error(exc: BaseException) -> str:
 
 
 def fetch_html(*, headless: bool) -> tuple[str | None, dict[str, Any]]:
-    """口座一覧を開いて HTML を返す。押す操作はしない。失敗時は (None, {status, reason})。"""
+    """口座一覧を開いて HTML を返す。押す操作はしない。失敗時は (None, {status, reason})。
+    続けて口座設定ページも開き、その HTML を info["accounts_html"] に入れる（取れなければ accounts_error）。"""
     sys.path.insert(0, str(ZAIM_DIR))
     import zaim_budget_apply as zaim  # noqa: E402
     from playwright.sync_api import sync_playwright
@@ -333,7 +459,18 @@ def fetch_html(*, headless: bool) -> tuple[str | None, dict[str, Any]]:
             page.wait_for_timeout(3000)
             if zaim.is_login_page(page):
                 return None, {"status": "login_failed", "reason": "口座一覧でログイン画面に戻された"}
-            return page.content(), {"status": "ok"}
+            html = page.content()
+            info: dict[str, Any] = {"status": "ok"}
+            try:  # 非表示の口座（読むだけ。「復元」「非表示にする」は押さない）
+                page.goto(ACCOUNTS_URL, wait_until="networkidle", timeout=90_000)
+                page.wait_for_timeout(2000)
+                if zaim.is_login_page(page):
+                    info["accounts_error"] = "口座設定でログイン画面に戻された"
+                else:
+                    info["accounts_html"] = page.content()
+            except Exception as exc:
+                info["accounts_error"] = describe_fetch_error(exc)
+            return html, info
         finally:
             browser.close()
 
@@ -377,7 +514,15 @@ def cmd_fetch(args: argparse.Namespace) -> int:
     HTML_DIR.mkdir(parents=True, exist_ok=True)
     (HTML_DIR / "online_accounts_latest.html").write_text(html, encoding="utf-8")
     accounts = parse_online_accounts_html(html)
+    acc_html = info.get("accounts_html")
+    if acc_html:
+        (HTML_DIR / "accounts_latest.html").write_text(acc_html, encoding="utf-8")
+    vis = parse_accounts_visibility(acc_html) if acc_html else None
+    check = apply_visibility(accounts, vis)
+    if not acc_html:
+        check["reason"] = info.get("accounts_error") or check.get("reason")
     snap = build_snapshot(accounts)
+    snap["hidden_check"] = {**check, "fetched_at": now_iso()}
     save_snapshot(snap)
     print(
         json.dumps(
@@ -392,6 +537,11 @@ def cmd_from_html(args: argparse.Namespace) -> int:
     html = Path(args.from_html).read_text(encoding="utf-8")
     accounts = parse_online_accounts_html(html)
     snap = build_snapshot(accounts)
+    if args.accounts_html:
+        vis = parse_accounts_visibility(Path(args.accounts_html).read_text(encoding="utf-8"))
+        snap["hidden_check"] = {**apply_visibility(accounts, vis), "fetched_at": now_iso()}
+    else:  # 指定が無ければ、最後に保存した口座設定ページで非表示を補う（非表示の印を落とさない）
+        snap = ensure_visibility(snap)
     if args.write:
         save_snapshot(snap)
     print(
@@ -410,6 +560,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--lock-wait", type=int, default=0, help="Playwright 共有ロック待ち秒")
     ap.add_argument("--from-html", default="", help="保存済み HTML を読む（画面を開かない）")
     ap.add_argument("--write", action="store_true", help="--from-html の結果を state に書く")
+    ap.add_argument("--accounts-html", default="",
+                    help="--from-html と一緒に読む口座設定ページ HTML（省略時は最後に保存した accounts_latest.html）")
     ap.add_argument("--status", action="store_true", help="保存済みの要約だけ表示（口座名は出さない）")
     args = ap.parse_args(argv)
 
@@ -421,6 +573,7 @@ def main(argv: list[str] | None = None) -> int:
                     "status": snap.get("status"),
                     "fetched_at": snap.get("fetched_at"),
                     "accounts": len(snap.get("accounts") or []),
+                    "hidden_check": snap.get("hidden_check"),
                     "last_failed": snap.get("last_failed"),
                 },
                 ensure_ascii=False,

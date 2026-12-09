@@ -8,6 +8,7 @@
 #   gha        … workflow の最後の success からの経過
 #   file_mtime … glob に一致する最新ファイルの更新時刻（~ 可）
 #   json_time  … JSON の時刻フィールド（path の * は配列／dict の全要素。最大値を採用）
+#   guide_pointer … 案内ファイル mirror が読めて、本文に points_to（正本の場所）があるか。読めない=unknown／指していない=stale
 # owner: 担当社員（番号＋役割）／action: 古くなったとき最初にやること（1 行）
 products:
   # 接続記録はブラウザ／MCP／Driveを混同しない。初期は表示・記録のみで自動投稿しない。
@@ -43,12 +44,15 @@ products:
     owner: 315 連携健全性点検
     action: "MCPのauthenticatedを確認。必要時のみログインを実施"
   - id: drive_team_rules
-    label: AIチーム正本のDrive写し
-    kind: mirror_content
+    label: AIチームのDrive案内（正本の場所）
+    # Drive 側の CLAUDE.md は全文の写しではなく短い案内（元は docs/AIエージェントチーム/_drive/CLAUDE.md）
+    kind: guide_pointer
     source: docs/AIエージェントチーム/CLAUDE.md
+    # 差し替え: points_to（正本を置くリポの場所）と mirror（Drive の同期先）は相手の環境に合わせる
+    points_to: git-repos/docs/AIエージェントチーム/CLAUDE.md
     mirror: ~/Library/CloudStorage/GoogleDrive-admin@livingsupport-matsu.co.jp/マイドライブ/★AIエージェントチーム/CLAUDE.md
     owner: 315 連携健全性点検
-    action: "Git正本を確認し jarvis_agent_team_status_sync.py で同期。読取不能ならDrive同期状態を確認"
+    action: "unknown は Drive の同期状態を確認。stale は案内の元 _drive/CLAUDE.md の正本パスを確認し、直すなら git 側で直して jarvis_agent_team_status_sync.py で写す"
   - id: openchat_threads
     label: オプチャ【スレッド】取得
     kind: json_time

@@ -5,7 +5,7 @@ import {createRaimoAuthGateway} from '../lib/raimoAuthGateway.ts';
 function fixture(opts={}){
  const sessions=new Map(),jobs=new Map(),tasks=[],calls=[],semanticInputs=[];let modelResolve;
  const c={origin:'https://app.example',raimoBase:'https://app.example/miniAppApi/test',projectUrl:'https://fixture.supabase.co',serviceKey:'service-only',gatewaySecret:'g'.repeat(40),proxySecret:'p'.repeat(40)};
- const user={id:'one',email:'owner@example.test',role:'user',status:'approved',password_hash:'fixture-password'};
+ const user={id:'one',email:'owner@example.test',role:opts.role||'user',status:'approved',password_hash:'fixture-password'};
  const transport=async(url,options={})=>{
   const u=new URL(url),body=options.body?JSON.parse(options.body):{};calls.push({url,body});
   if(u.pathname.endsWith('/rpc/raimo_auth_take_limit'))return Response.json(true);
@@ -64,7 +64,8 @@ test('actual gateway and production adapters admit normal jobs before generation
 });
 test('semantic jobs run the shared handler in background and save one user/assistant pair',async()=>{
  const f=fixture(),token=await login(f);const r=await f.request('/chat-sessions/mine/answer-jobs',input('semantic'),token);const accepted=await r.json();await Promise.all(f.tasks);
- assert.equal(f.calls.filter(c=>c.url.endsWith('/internal/auth-user/user_id')).length,2); // gateway + worker each check once, without caching membership
+ // gateway + worker each check once, without caching membership. The worker also reads the role once for loan_policy (12/9: staff only), shared with the switch checks.
+ assert.equal(f.calls.filter(c=>c.url.endsWith('/internal/auth-user/user_id')).length,3);
  const done=await f.request('/chat-sessions/mine/answer-jobs/'+accepted.job_id,undefined,token,'GET');const result=(await done.json()).result;
  assert.equal(result.answer,'semantic answer');assert.equal(result.relatedChunks[0].citation_label,'セミナー1');
  const messages=f.calls.filter(c=>c.url.endsWith('/messages-append'));assert.deepEqual(messages.map(x=>x.body.role),['user','assistant']);
@@ -125,6 +126,21 @@ test('named lesson flag is server-owned and preview answers bypass the shared an
  }
 });
 
+// スイッチ glucon_loan_table（2026-12-09）: グルコンの融資情報を表で答える。見える人だけ。表の答えは共有の使い回しに入れない。
+test('glucon_loan_table: only the switch owner asks for the loan table, and those answers skip the shared cache',async()=>{
+ for(const allowed of [true,false]){
+  const cache=[],f=fixture({cache,flags:[
+   {feature:'cost_saving',stage:'all'},
+   {feature:'glucon_loan_table',stage:'owner',owner_ids:[allowed?'owner@example.test':'else@example.test']}
+  ]}),token=await login(f);
+  await f.request('/chat-sessions/mine/answer-jobs',{...input('semantic'),glucon_loan_table:true},token);
+  await Promise.all(f.tasks);
+  assert.equal(f.semanticInputs[0].glucon_loan_table,allowed?true:undefined);
+  if(allowed)assert.deepEqual(cache,[]);
+  else assert.ok(cache.length>0);
+ }
+});
+
 test('lesson selection requires the server rollout and carries the numeric source id',async()=>{
  for(const allowed of [true,false]){
   const f=fixture({flags:[{feature:'lesson_choices',stage:'owner',owner_ids:allowed?['one']:[]} ]});
@@ -135,5 +151,14 @@ test('lesson selection requires the server rollout and carries the numeric sourc
   await Promise.all(f.tasks);
   if(allowed)assert.equal(f.semanticInputs[0].lesson_source_id,123);
   else assert.equal(f.jobs.size,0);
+ }
+});
+
+// 12/9 松野さん「まだ全体適用は待って」: 融資情報1・2を外すのは管理者の役割（運営・松野さん）だけ。会員には付けない
+test('semantic jobs pass loan_policy only for staff roles',async()=>{
+ for(const [role,expected] of [['user',undefined],['admin',true],['master_admin',true]]){
+  const f=fixture({role}),token=await login(f);
+  await f.request('/chat-sessions/mine/answer-jobs',input('semantic'),token);await Promise.all(f.tasks);
+  assert.equal(f.semanticInputs[0].loan_policy,expected,role);
  }
 });

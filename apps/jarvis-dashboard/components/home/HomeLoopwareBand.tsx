@@ -3,7 +3,7 @@ import { loopwareHref } from "@/lib/loopwareLink";
 import { deskWorthy } from "@/lib/deskWorthy";
 
 /**
- * ループウェアの入口（ホーム）。判断待ちの件数と、今週の判断ログの粒だけ出す。
+ * ループウェアの入口（ホーム）。判断待ちの残り件数を大きく出し、帯ごと押すと判断デスクの一覧へ。
  * 判断そのものは loopware の判断デスクで（ここでは押さない）。
  */
 const LABEL: Record<string, string> = { take: "採った", ng: "見送った", hesitate: "迷った", none: "未判断" };
@@ -35,24 +35,34 @@ export default async function HomeLoopwareBand() {
     if (o in tally) tally[o] += 1;
   }
   const total = Object.values(tally).reduce((a, b) => a + b, 0);
+  const failed = Boolean(pend.error);
   return (
-    <article className="card" style={{ marginBottom: 16 }}>
-      <header>
-        <span className="lvl">判断</span>
-        <strong>ループウェア</strong>
-      </header>
-      <p className="sum" style={{ margin: "6px 0 12px" }}>
-        判断待ち <b>{n}</b> 件{rest ? `（ほか自動のお知らせ ${rest} 件は「その他メール」へ）` : ""} ・ 今週のログ {total} 粒
-        {total
-          ? `（${Object.entries(tally)
-              .filter(([, v]) => v)
-              .map(([k, v]) => `${LABEL[k]}${v}`)
-              .join("・")}）`
-          : ""}
-      </p>
-      <a className="btn primary" href={loopwareHref("/desk", { from: "dashboard" })} target="_blank" rel="noopener noreferrer">
-        判断デスクを開く ↗
-      </a>
-    </article>
+    <a
+      className="card home-judge"
+      href={loopwareHref("/desk", { from: "dashboard" })}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      <span className="home-judge-num">{failed ? "—" : n}</span>
+      <span className="home-judge-main">
+        <strong>判断待ち</strong>
+        <span className="home-judge-sub">
+          {failed ? "件数を読み込めませんでした" : `残り ${n} 件`}・押すと一覧 ↗
+        </span>
+        <span className="home-judge-sub">
+          今週のログ {total} 粒
+          {total
+            ? `（${Object.entries(tally)
+                .filter(([, v]) => v)
+                .map(([k, v]) => `${LABEL[k]}${v}`)
+                .join("・")}）`
+            : ""}
+          {rest ? `・自動のお知らせ ${rest} 件は「その他メール」へ` : ""}
+        </span>
+      </span>
+      <span className="mail-chevron" aria-hidden>
+        ›
+      </span>
+    </a>
   );
 }

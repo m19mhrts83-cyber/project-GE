@@ -123,7 +123,8 @@ def published_queue_ids(path: Path) -> set[str]:
         return set()
     if not d.get("published"):
         return set()
-    return {str(c.get("id")) for c in (d.get("cards") or []) if isinstance(c, dict) and c.get("id")}
+    return ({str(c.get("id")) for c in (d.get("cards") or []) if isinstance(c, dict) and c.get("id")}
+            | {str(x) for x in (d.get("watch_ids") or []) if x})
 
 
 # ---------------------------------------------------------------------------
@@ -143,13 +144,16 @@ def build_bulk_cards(
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """履歴で ② かつ回答待ち（queue_state=pending）の件を、/313/bulk の CleanupCard と同じ形にする。"""
     cards: list[dict[str, Any]] = []
-    n = {"gone": 0, "asked_313": 0}
+    n = {"gone": 0, "asked_313": 0, "watch": 0}
     for tid, row in sorted(hist_tasks.items()):
         if row.get("last_category") != "2" or row.get("queue_state") != "pending":
             continue
         t = active_by_id.get(tid)
         if not t:
             n["gone"] += 1
+            continue
+        if (row.get("watch_ask") or {}).get("state") in WATCH_ACTIVE:
+            n["watch"] += 1  # DM で聞いている・保留にした件は /313/bulk に重ねて出さない（ループに見えるため）
             continue
         if tid in asked_313:
             n["asked_313"] += 1
@@ -195,8 +199,19 @@ def build_weekly_handoff(hist_tasks: dict[str, Any], active_by_id: dict[str, dic
     return out
 
 
-def queue_doc(run_id: str, now: datetime, cards: list[dict[str, Any]], *, published: bool) -> dict[str, Any]:
-    return {"v": 1, "run_id": run_id, "generated_at": now.isoformat(timespec="seconds"), "published": published, "cards": cards}
+WATCH_ACTIVE = ("queued", "asked", "hold")  # jarvis_todoist_318_watch_ask.ACTIVE_STATES と同じ（queued＝ボットの送信待ち）
+
+
+def watch_active_ids(hist_tasks: dict[str, Any], active_by_id: dict[str, dict]) -> list[str]:
+    """DM で聞いている・保留にした件（Todoist に残っている物）。313 の週の整理が「318 の待ち」として出さないように渡す。"""
+    return sorted(tid for tid, row in hist_tasks.items()
+                  if tid in active_by_id and (row.get("watch_ask") or {}).get("state") in WATCH_ACTIVE)
+
+
+def queue_doc(run_id: str, now: datetime, cards: list[dict[str, Any]], *, published: bool,
+              watch_ids: list[str] | None = None) -> dict[str, Any]:
+    return {"v": 1, "run_id": run_id, "generated_at": now.isoformat(timespec="seconds"), "published": published, "cards": cards,
+            "watch_ids": list(watch_ids or [])}
 
 
 def handoff_doc(run_id: str, now: datetime, items: list[dict[str, Any]], *, published: bool) -> dict[str, Any]:
@@ -304,9 +319,12 @@ def stale_report_line(counts: dict[str, int]) -> str:
 def hub_report_text(run: dict[str, Any]) -> str:
     c = run["counts"]
     sig = {"success": "🟢", "partial": "🟡", "failed": "🔴", "stopped": "⏸"}.get(run["result"], "")
+    wa_res = run.get("watch_ask") or {}
+    nxt = "DMの返事待ち" if (wa_res.get("summary") or {}).get("open") else "明日10:30"
     lines = [
-        f"【報告】318 Todoist消化・{'定時' if run.get('trigger') == 'schedule' else '手動'}",
-        f"{sig} {run['result']}" + (f"（{run['stop_reason']}）" if run.get("stop_reason") else ""),
+        f"【318 Todoist消化係：{'定時' if run.get('trigger') == 'schedule' else '手動'}の消化】{sig}{run['result']}"
+        f"｜アイテム{item_no()}｜次 {nxt}",
+        *([f"（{run['stop_reason']}）"] if run.get("stop_reason") else []),
         f"確認 {c['examined']}／変化なし {c['skipped_unchanged']}／回答取込 {c.get('answered', 0)}",
         f"①{c['cat1']} ②{c['cat2']} ③{c['cat3']}／繰越 {c['carried_over']}",
         f"/313/bulk 待ち {c.get('queued', 0)}／週次へ {c.get('handoff', 0)}",
@@ -318,6 +336,20 @@ def hub_report_text(run: dict[str, Any]) -> str:
     cmt = run.get("comments") or {}
     if cmt.get("enabled"):
         lines.append(f"【318】コメント {cmt.get('posted', 0)}件／照合待ち {cmt.get('unknown', 0)}")
+    if wa_res:
+        from jarvis_todoist_318_watch_ask import report_line  # noqa: PLC0415
+
+        lines.append(report_line(wa_res))
     if run.get("errors"):
         lines.append(f"要確認 {len(run['errors'])}件")
     return "\n".join(lines)
+
+
+def item_no() -> str:
+    """報告の1行目のアイテム番号（config/todoist_318_watch_ask.yaml の item_no・差し替えの印）。読めなければ「-」。"""
+    try:
+        from jarvis_todoist_318_watch_ask import load_config  # noqa: PLC0415
+
+        return load_config()["item_no"]
+    except Exception:  # noqa: BLE001
+        return "-"

@@ -95,7 +95,7 @@
 
 画面の目安:
 - 神大家Q&A: 本番/Preview の検索・チャット（例: `/api/search` 相当のUI、トップ）
-- Jarvisダッシュ: `/` `/zaim` `/watch` など
+- Jarvisダッシュ: `/` `/zaim` `/situation` など
 - KURASHIFT: `/realestate/deals` `/notion` など
 
 ## あなたがやること

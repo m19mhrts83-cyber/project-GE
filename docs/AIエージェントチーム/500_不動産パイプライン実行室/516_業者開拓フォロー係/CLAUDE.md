@@ -37,7 +37,8 @@ Grok S系（**S2 / S4 / S9**）の **見守り係**（枯渇検知・Drive補給
 - [x] 人が頼む — 「業者開拓フォローして」→ `…stall_runner.py --apply --lane all --force-refill`（必要なら `--daily-report`）
 - [x] 時間 — **GHA 平日16:00**（`kurashift-vendor-outreach-stall.yml`・見守り／`--skip-refill`）／Mac **朝** soft-fail・**夕方** `--evening`（補給保険）
 - [x] 何かが届いたら — `jarvis_bucho_inbox_poll` 成功後フック（再生成依頼・`--next` 依頼 MD）
-- [x] 印が記録されたら — Supabase `kurashift_vendor_marks` の未反映行を Mac の 15 分ポーリング（`launchd/bucho_inbox_poll_runner.sh`）で `scripts/jarvis_kurashift_vendor_marks_apply.py --apply` が YAML＋業者表へ反映（AI なし）。書き方: [`印の記録_書き方_Supabase_20261202.md`](./印の記録_書き方_Supabase_20261202.md)
+- [x] 印が記録されたら — Supabase `kurashift_vendor_marks` の未反映行を Mac の 15 分ポーリング（`launchd/bucho_inbox_poll_runner.sh`）で `scripts/jarvis_kurashift_vendor_marks_apply.py --apply` が業者表へ反映（AI なし）。書き方: [`印の記録_書き方_Supabase_20261202.md`](./印の記録_書き方_Supabase_20261202.md)
+- [x] S9 を送る前に担当を取る（2026-12-07〜・アイテム328）— ホーク・番頭さんは `vendor_send_inventory` → `vendor_claim_take` → 送る → `vendor_mark_add`（Supabase RPC・各自の `x-claim-token`）。同じ会社の有効な担当は1つだけ、期限切れ・結果不明は在庫に戻らない（人が `vendor_claim_resolve`）。手順: [`S9_担当確保と印の追加_手順_20261207.md`](./S9_担当確保と印の追加_手順_20261207.md)
 - [x] 変化・失敗を見回ったら:
   - `needs_refill`（送信可能件数が日次枠未満）
   - `no_marks` / stale（最終 contacted から平日2日以上・本日 mark なし）
@@ -98,7 +99,7 @@ Grok S系（**S2 / S4 / S9**）の **見守り係**（枯渇検知・Drive補給
 | 週次バッチ／キュー kickoff | `【with Grok bot】/outbox_to_teams/re/`（`s2_batch` / `s4_queue` / `s9_precheck`） |
 | stall state | `.jarvis_state/vendor_outreach_stall.json`（`lanes.s2|s4|s9`） |
 | UI サマリ | `sync_meta`: `vendor_outreach_stall` / `_s4` / `_s9` |
-| 台帳の正本 | S2/S9: 段階2で Supabase `kurashift_re_vendors` · `kurashift_re_mgmt_vendors`（`JARVIS_VENDOR_LEDGER_BACKEND=supabase` の時。切替前は YAML）。S4: `kurashift_repair_vendor_list.yaml`（gitignore）。手順: [`台帳Supabase正本_段階2_切替とYAML廃止手順_20261203.md`](./台帳Supabase正本_段階2_切替とYAML廃止手順_20261203.md) |
+| 台帳の正本 | S2/S9: Supabase `kurashift_re_vendors` · `kurashift_re_mgmt_vendors`（`JARVIS_VENDOR_LEDGER_BACKEND=supabase` 必須）。S2/S9 の YAML 台帳は廃止（2026-12-09）。S4: `kurashift_repair_vendor_list.yaml`（gitignore）。手順: [`台帳Supabase正本_段階2_切替とYAML廃止手順_20261203.md`](./台帳Supabase正本_段階2_切替とYAML廃止手順_20261203.md) |
 | 定期情報（nurture） | 設計 `docs/KURASHIFT_業者開拓_定期情報確認_20261019.md` · 設定 `config/kurashift_vendor_nurture.yaml` · due `scripts/jarvis_vendor_nurture_due.py` · state `.jarvis_state/vendor_nurture_due.json` |
 
 ### 定期情報確認（nurture · Phase2）
@@ -166,6 +167,8 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-11-30 | **保留ロジック修正**。週次バッチで渡した社が同じ実行で保留になり、バッチは「送れ」・#consult は「保留」で食い違った（W49: 21社中11社）。保留判定を書き込み前に移し、最後に渡してから24時間の猶予を追加（S9 の直しは 11/28 松野さん了承）。あわせて、Gmail の包み URL を出力時に外し、接触済みと同じドメインの `discovered` 社を「重複の疑い」として外す | Claude |
 | 2026-12-02 | **台帳の Supabase 正本化・段階1**（松野さん了承 12/2）。印の記録表 `kurashift_vendor_marks`（anon は INSERT のみ・書き込みトークン必須）と反映プログラム `jarvis_kurashift_vendor_marks_apply.py` を追加。移行期間は YAML にも同じ印を当て、既存 sync で上書きされないようにする。YAML が無い所では当てずに残す。番頭さん向け手順は `印の記録_書き方_Supabase_20261202.md`。段階2（約18本の読み先切替・YAML/B64 Secret 廃止）は未着手 | Claude |
 | 2026-12-03 | **段階2**（松野さん了承）。`load_list`/`save_list` が env `JARVIS_VENDOR_LEDGER_BACKEND=supabase` で業者表を読む・差分だけ書く（約18本が一括で切替）。`--mark`/`--apply-marks` は記録表へ INSERT（source=orca、日報メールは hawk）してすぐ反映。YAML→表 sync と re/mgmt の B64 追従は止める。GHA 見守りも表から読む（リポ変数）。YAML にしかなかった列（list_no 等）と `ledger_extra`・設定表を追加。移し替え・照合 `jarvis_vendor_ledger_migrate.py`。YAML・B64 の廃止は手順書まで（削除は大佐了承後） | Claude |
+| 2026-12-07 | **S9 の会社単位の担当確保と印の追加だけの口**（アイテム328・4者協議 12/7・松野さん了承「足してよい（試験まで進める）」）。`kurashift_vendor_claims`（held か result_unknown は会社ごとに1行・期限既定3時間・期限切れは結果不明で在庫に戻さない）と RPC（在庫・担当を取る/返す・印を足す、service_role だけの片付け）。ホーク用・番頭用の鍵を別に持つ（`kurashift_private.vendor_claim_tokens`）。result_unknown は印の表へ入れず `--apply-marks` の規則は変えない。PR #909 の物件調査と同じ作り | Claude |
+| 2026-12-09 | **段階3: S2/S9 の YAML 台帳と B64 Secret を廃止**（松野さん了承 12/8）。最後の写しは非公開リポのブランチ `archive/kurashift-vendor-ledger-20261209`。GHA の env 2行を削除、env 無しの保存は止める。**廃止済み（2026-12-09）**: Mac の改名と Secret 削除は松野さんが実行し、後の確認も成功。修繕（S4）は従来どおり | Claude |
 
 ## 品質ゲート　並行判定中（記録だけ）
 

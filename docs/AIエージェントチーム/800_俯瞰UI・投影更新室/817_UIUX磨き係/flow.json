@@ -1,0 +1,558 @@
+{
+  "schema_version": 1,
+  "agent_id": "817",
+  "flow_id": "817-uiux-weekly",
+  "title": "UI/UX 磨き係：毎日1テーマで3アプリを磨くフロー（設計案）",
+  "version": "2026-12-08 毎日1テーマ版（松野さん決定：曜日でアプリ・点数の推移）",
+  "reference_date": "2026-12-08",
+  "purpose": "Jarvis ダッシュボード・KURASHIFT・ループウェアの UI/UX を毎日1テーマずつ磨く。テーマは採点表の『項目別の改善ポイント』か、まだ磨いていないページ1枚。直した軸を採点し直して点数の推移を残す。新しい台帳は作らない。",
+  "plain": {
+    "one_line": "毎日1つのテーマの画面を直して点数を付け直し、金曜に点数の推移と一緒に知らせる係。",
+    "when": [
+      "毎朝 9:00",
+      "金曜 12:00（週の報告）",
+      "松野さんの指摘が出た時"
+    ],
+    "looks_at": [
+      "UI/UX 採点表の改善ポイントと各アプリのページ",
+      "好み帳（uiux_taste.md）"
+    ],
+    "outputs": [
+      "PR と前後の画面",
+      "採点表の『済み』と日付つきの点数",
+      "金曜12:00に #report へ報告（点数の推移つき）"
+    ],
+    "owner_judges": [
+      "大きい変更の案を選ぶ",
+      "『ここ違う』『これいい』を伝える",
+      "日曜に出るルール案を採用する"
+    ]
+  },
+  "state": "draft",
+  "confirmed_by": "",
+  "confirmed_at": "",
+  "source": {
+    "kind": "design",
+    "note": "設計案（2026-12-06 大佐）の下書きを、2026-12-08 松野さん決定の毎日版に直した。図の本人確認は後追い"
+  },
+  "runtime_ai_nodes": null,
+  "legend": {
+    "actor": [
+      "人",
+      "AI",
+      "プログラム",
+      "外部サービス",
+      "未確認"
+    ],
+    "implementation": [
+      "未着手",
+      "器だけ",
+      "試運転",
+      "稼働",
+      "手動",
+      "未確認"
+    ],
+    "edge_kind": [
+      "normal",
+      "branch",
+      "retry",
+      "next_run"
+    ]
+  },
+  "lanes": [
+    {
+      "id": "main",
+      "title": "毎日1テーマの磨きサイクル（月・木 dashboard／火・金 kurashift／水・土 loopware／日 3アプリの採点し直し）"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "n01",
+      "number": 1,
+      "lane": "main",
+      "title": "毎朝9:00に隊長を起こす",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "step",
+      "executor": "Orca 定時",
+      "trigger": "毎朝 9:00",
+      "input": "なし",
+      "process": "定時で隊長（Claude）を起動する。",
+      "output": "起動記録",
+      "screen": "なし",
+      "report": "なし",
+      "success": "隊長が起動",
+      "partial": "起動はしたが今日の札が出ない",
+      "failure": "起動しない → 気づいた時に隊長が手で起こす",
+      "decision": "なし",
+      "implementation": "未確認",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "plain_title": "毎朝、隊長が起きる"
+    },
+    {
+      "id": "n02",
+      "number": 2,
+      "lane": "main",
+      "title": "今日のアプリとテーマを1つ選ぶ",
+      "actor": "AI",
+      "runtime_ai": true,
+      "source_kind": "step",
+      "executor": "隊長（Claude）＋ scripts/jarvis_uiux_week.py today",
+      "trigger": "月〜土の朝（月曜は工程11の後、火〜土は工程1の後）",
+      "input": "today が出す候補（未済の改善ポイント → まだ磨いていないページ）／好み帳 uiux_taste.md",
+      "process": "today で今日のアプリと候補を取り、好み帳を読み、1日で終わるテーマを1つ選ぶ（原則は候補の上から。大きすぎる物は小さく切る）。日曜は工程10。",
+      "output": "今日の札（Orca アイテム）",
+      "screen": "なし",
+      "report": "なし",
+      "success": "テーマを1つ選べた",
+      "partial": "大きい物を小さく切って選んだ",
+      "failure": "候補が出ない／採点表が読めない → 読み取り失敗を『基準なし』とせず止めて報告",
+      "decision": "どれを選ぶか（隊長）",
+      "implementation": "未着手",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "plain_title": "今日直す所を1つ選ぶ"
+    },
+    {
+      "id": "n03",
+      "number": 3,
+      "lane": "main",
+      "title": "大きい変更は2〜3案を Nody に出す",
+      "actor": "AI",
+      "runtime_ai": true,
+      "source_kind": "step",
+      "executor": "隊長＋ scripts/jarvis_uiux_loop.py put",
+      "trigger": "工程2の後（見た目が大きく変わる物だけ）",
+      "input": "選んだ改善ポイント",
+      "process": "2〜3案を作り Nody /uiux に出す。小さい物は出さず工程4へ。",
+      "output": "案（良い／違う／迷う）",
+      "screen": "Nody /uiux",
+      "report": "なし",
+      "success": "松野さんが案を選んだ",
+      "partial": "案に反応なし → 隊長の第一案で進め、その旨を報告に書く",
+      "failure": "出せない → 小さい版に絞って工程4へ",
+      "decision": "案の選択（松野さん）",
+      "implementation": "未着手",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "plain_title": "大きい物は案を見てもらう"
+    },
+    {
+      "id": "n04",
+      "number": 4,
+      "lane": "main",
+      "title": "工兵が直して PR、前後の画面を撮る",
+      "actor": "AI",
+      "runtime_ai": true,
+      "source_kind": "step",
+      "executor": "工兵（Sonnet。見た目の設計が重い時だけ Opus）",
+      "trigger": "選んだ日のうち",
+      "input": "選んだ改善ポイント／選ばれた案",
+      "process": "直して PR を出す。PC とスマホの直す前・直した後の画面（4枚）を撮る。",
+      "output": "PR・画面4枚",
+      "screen": "対象アプリの画面",
+      "report": "なし",
+      "success": "PR とチェックが通る",
+      "partial": "画面が一部しか撮れない",
+      "failure": "チェックが通らない・終わらない → 次の同じアプリの日に持ち越して報告に書く",
+      "decision": "なし",
+      "implementation": "未着手",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "plain_title": "直して前後の画面を撮る"
+    },
+    {
+      "id": "n05",
+      "number": 5,
+      "lane": "main",
+      "title": "隊長が点検してマージ",
+      "actor": "AI",
+      "runtime_ai": true,
+      "source_kind": "step",
+      "executor": "隊長（Claude）",
+      "trigger": "工程4の後（同じ日）",
+      "input": "PR・画面4枚",
+      "process": "チェック通過と画面を目で確かめ、62_ の線引きどおりにマージする。",
+      "output": "本番に反映",
+      "screen": "対象アプリ",
+      "report": "なし",
+      "success": "マージできた",
+      "partial": "直しを戻した",
+      "failure": "点検で不合格 → 工程4へ戻す（条件付き）",
+      "decision": "マージしてよいか（隊長・62_の線引き）",
+      "implementation": "未着手",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "plain_title": "点検して本番に出す"
+    },
+    {
+      "id": "n06",
+      "number": 6,
+      "lane": "main",
+      "title": "触った軸を採点し直し、済みと点数を残す",
+      "actor": "AI",
+      "runtime_ai": true,
+      "source_kind": "step",
+      "executor": "隊長（Claude）＋ scripts/jarvis_uiux_week.py score・mark",
+      "trigger": "工程5の後（同じ日）",
+      "input": "直した結果の画面／アプリ・項目・ページ・PR の URL",
+      "process": "直した後の画面を見て触った軸の点を付け直し、score で日付つきで追記する（ページを直した日は --page も）。改善ポイントが片付いたら mark で済みにする。採点表の変更は PR で main に入れる。",
+      "output": "採点表の更新（evaluations と済みの印）",
+      "screen": "ダッシュボード『UI/UX 現在地』の点数と平均の推移",
+      "report": "なし",
+      "success": "採点表が更新され画面にも出た",
+      "partial": "保存はできたが画面は未確認",
+      "failure": "書けない → 報告に書く",
+      "decision": "何点にするか（隊長。理由は --note に残す）",
+      "implementation": "未着手",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "plain_title": "点数を付け直して残す"
+    },
+    {
+      "id": "n07",
+      "number": 7,
+      "lane": "main",
+      "title": "金曜12:00に #report へ報告",
+      "actor": "AI",
+      "runtime_ai": true,
+      "source_kind": "step",
+      "executor": "隊長＋ Slack #report",
+      "trigger": "金 12:00",
+      "input": "今週の PR・画面・点数の推移（trend）・次の候補・参考にした事例（工程11の控え）・取り入れたニュース（工程13の控え）",
+      "process": "直した物・画面・次の候補に、trend で出した点数の推移（アプリ別と平均。週の初めからの変化）を足して報告する。参考にした事例を1〜3件、取り入れたニュースがあればそれも載せる（何を参考にしたか短く）。詳しくはスレッド。PR には自分のデータの画面を貼らない。",
+      "output": "#report の投稿",
+      "screen": "なし",
+      "report": "Slack #report",
+      "success": "投稿できた",
+      "partial": "投稿は出たが画面や事例が欠けた",
+      "failure": "投稿できない → 隊長が手元に残して翌営業日に再送",
+      "decision": "なし",
+      "implementation": "未着手",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "plain_title": "金曜に結果と点数の推移を知らせる"
+    },
+    {
+      "id": "n08",
+      "number": 8,
+      "lane": "main",
+      "title": "松野さんが見て指摘する",
+      "actor": "人",
+      "runtime_ai": false,
+      "source_kind": "step",
+      "executor": "松野さん（Slack か大佐）",
+      "trigger": "随時",
+      "input": "報告",
+      "process": "『ここ違う』『これいい』を伝える。",
+      "output": "指摘",
+      "screen": "なし",
+      "report": "なし",
+      "success": "指摘が出た",
+      "partial": "なし",
+      "failure": "指摘なし → そのまま次の月曜へ",
+      "decision": "直すかどうか（松野さん）",
+      "implementation": "未着手",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "plain_title": "見て『ここ違う』を言う"
+    },
+    {
+      "id": "n09",
+      "number": 9,
+      "lane": "main",
+      "title": "指摘を記録し、早めに直す",
+      "actor": "AI",
+      "runtime_ai": true,
+      "source_kind": "step",
+      "executor": "隊長＋ scripts/jarvis_uiux_loop.py log-fix",
+      "trigger": "随時（工程8の後）",
+      "input": "松野さんの指摘（理由は補作しない）",
+      "process": "log-fix で判断ログに記録。直しが要れば工程4へ戻る（小さい物はその日のうち。次回基準への反映はルール案を松野さんが採用してから）。",
+      "output": "判断ログ",
+      "screen": "なし",
+      "report": "なし",
+      "success": "記録できた",
+      "partial": "記録のみで直しは次の同じアプリの日",
+      "failure": "記録できない → 報告に書く",
+      "decision": "今回だけか次回基準か（松野さん・Nody で採用）",
+      "implementation": "未着手",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "plain_title": "指摘を記録して直す"
+    },
+    {
+      "id": "n10",
+      "number": 10,
+      "lane": "main",
+      "title": "日曜：3アプリを採点し直し、点数の推移を見る",
+      "actor": "AI",
+      "runtime_ai": true,
+      "source_kind": "step",
+      "executor": "隊長（Claude）＋ scripts/jarvis_uiux_week.py score・trend",
+      "trigger": "日曜の朝（工程2〜6の代わり）",
+      "input": "3アプリの画面・採点表・好み帳",
+      "process": "同じ物差しで3アプリを採点し直して score で追記し、trend で推移を確かめる。改善ポイントが減ったら入れ替える。好み帳のルール案があれば Nody /uiux に出す。結果は金曜の報告（工程7）に載せる。",
+      "output": "日付つきの点数と改善ポイント",
+      "screen": "ダッシュボード『UI/UX 現在地』",
+      "report": "なし",
+      "success": "採点表を追記できた",
+      "partial": "一部のアプリだけ採点",
+      "failure": "採点できない → 次の日曜に持ち越して報告に書く",
+      "decision": "ルール案の採用（松野さん）",
+      "implementation": "未着手",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "plain_title": "日曜に点数を付け直す"
+    },
+    {
+      "lane": "main",
+      "source_kind": "step",
+      "runtime_ai": true,
+      "screen": "なし",
+      "implementation": "未着手",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "松野さん依頼（2026-12-06・大佐経由）の追加工程。実物は未稼働",
+      "id": "n11",
+      "number": 11,
+      "title": "週の初めの調べ（月曜、テーマを選ぶ前）",
+      "actor": "AI",
+      "executor": "隊長（Claude）＋ Web 検索",
+      "trigger": "月曜の朝・工程13の後（工程2の前）",
+      "input": "①最新の UI/UX の使いやすい事例 ②AI 活用全般 ③松野さんの取り組み（大家業・AI エージェントチーム・DX 講座）に役立つ物",
+      "process": "Web 検索で短く調べる。15分・3〜5件まで。今週のテーマに効く物だけを直し方に取り入れ、使った事例（1〜3件）を控えて金曜の報告に回す。",
+      "output": "今週の参考メモ（短い）",
+      "report": "なし",
+      "success": "3〜5件を拾えた",
+      "partial": "拾えたのは1〜2件／効く物が無い → 取り入れず、その旨を控えて工程2へ",
+      "failure": "検索できない → 調べ無しで工程2へ進み、報告に書く（止めない）",
+      "decision": "何を取り入れるか（隊長）",
+      "plain_title": "月曜に事例を調べる"
+    },
+    {
+      "lane": "main",
+      "source_kind": "step",
+      "runtime_ai": true,
+      "screen": "なし",
+      "implementation": "未着手",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "松野さん依頼（2026-12-06・大佐経由）の追加工程。実物は未稼働",
+      "id": "n12",
+      "number": 12,
+      "title": "松野さんの提案を受ける",
+      "actor": "AI",
+      "executor": "隊長（Claude）。提案は松野さん → 大佐経由で届く",
+      "trigger": "随時（番頭さんの UI/UX ニュースを見た松野さんの『これ良さそう』が大佐経由で届いた時）",
+      "input": "松野さんの提案（ニュースの該当部分）",
+      "process": "届いた提案を次の朝の候補の一番上に置く。その日のアプリでなくても、小さい物は割り込ませて直す。",
+      "output": "候補の先頭の更新",
+      "report": "なし",
+      "success": "候補の一番上に置けた",
+      "partial": "置いたが大きい物ですぐ入らない → そのアプリの日に回す",
+      "failure": "内容が読み取れない → 大佐に聞き返す（推測で直さない）",
+      "decision": "小さいか大きいか（隊長）／採用の可否は松野さん",
+      "plain_title": "松野さんの『これ良さそう』を受ける"
+    },
+    {
+      "lane": "main",
+      "source_kind": "step",
+      "runtime_ai": true,
+      "screen": "なし",
+      "implementation": "未着手",
+      "confirmed": "未確認",
+      "run_state": "未検証",
+      "evidence": "松野さん依頼（2026-12-06・大佐経由）の追加工程。実物は未稼働",
+      "id": "n13",
+      "number": 13,
+      "title": "月曜の調べの最初に news チャンネル を読む",
+      "actor": "AI",
+      "executor": "隊長（Claude）＋ orca slack read（読むだけ）",
+      "trigger": "月曜・工程1の後（工程11の最初）",
+      "input": "番頭さんが news チャンネルに流す直近7日のニュース",
+      "process": "orca slack read で直近7日のニュースを直接読み、今週のテーマに効く物を拾う。松野さんが付けた :+1: は関心として次の候補に重く数える（:-1: は数えない）。ただし今は orca slack read でリアクションが見えないため、:+1: の重み付けはリアクションが読めるようになるまで保留。取り入れたニュースは控えて金曜の報告へ回す。",
+      "output": "今週の news チャンネル メモ（取り入れた物の控え）",
+      "report": "なし",
+      "success": "ニュースを読めて拾えた",
+      "partial": "ニュースが少ない／効く物が無い → 取り入れず、その旨を控えて工程11へ。リアクションは読めないので重み付けは保留",
+      "failure": "Slack が読めない → 『ニュース無し』とは扱わず、読めなかったと控えて工程11へ進み、報告に書く（止めない）",
+      "decision": "何を取り入れるか（隊長）／関心の印は松野さん（:+1:。リアクションが読めるようになってから）",
+      "plain_title": "まず news チャンネル を読む"
+    }
+  ],
+  "edges": [
+    {
+      "from": "n01",
+      "to": "n13",
+      "condition": "月曜だけ",
+      "kind": "branch",
+      "status": "未確認"
+    },
+    {
+      "from": "n01",
+      "to": "n02",
+      "condition": "火〜土",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n13",
+      "to": "n11",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n11",
+      "to": "n02",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n02",
+      "to": "n03",
+      "condition": "大きい変更の時だけ",
+      "kind": "branch",
+      "status": "未確認"
+    },
+    {
+      "from": "n02",
+      "to": "n04",
+      "condition": "小さい変更",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n03",
+      "to": "n04",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n04",
+      "to": "n05",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n05",
+      "to": "n06",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n05",
+      "to": "n04",
+      "condition": "点検で不合格の時だけ",
+      "kind": "retry",
+      "status": "未確認"
+    },
+    {
+      "from": "n06",
+      "to": "n07",
+      "condition": "金曜12:00にまとめて",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n07",
+      "to": "n08",
+      "condition": "",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n08",
+      "to": "n09",
+      "condition": "指摘が出た時",
+      "kind": "normal",
+      "status": "未確認"
+    },
+    {
+      "from": "n09",
+      "to": "n04",
+      "condition": "直しが要る時だけ",
+      "kind": "retry",
+      "status": "未確認"
+    },
+    {
+      "from": "n01",
+      "to": "n10",
+      "condition": "日曜だけ",
+      "kind": "branch",
+      "status": "未確認"
+    },
+    {
+      "from": "n10",
+      "to": "n07",
+      "condition": "",
+      "kind": "branch",
+      "status": "未確認"
+    },
+    {
+      "from": "n09",
+      "to": "n02",
+      "condition": "次の朝",
+      "kind": "next_run",
+      "status": "未確認"
+    },
+    {
+      "from": "n12",
+      "to": "n02",
+      "condition": "次の朝の候補の一番上に置く",
+      "kind": "branch",
+      "status": "未確認"
+    },
+    {
+      "from": "n12",
+      "to": "n04",
+      "condition": "小さい物だけ（その日のアプリでなくても割り込ませる）",
+      "kind": "branch",
+      "status": "未確認"
+    }
+  ],
+  "decided": [
+    {
+      "id": "D1",
+      "item": "毎日1テーマ。月・木 dashboard／火・金 kurashift／水・土 loopware／日 採点し直しと点数の推移。直した軸は採点し直して日付つきで残す。金曜12:00の #report は週1のまま点数の推移を入れる（2026-12-08 松野さん）"
+    }
+  ],
+  "unconfirmed": [
+    {
+      "id": "U1",
+      "item": "隊長の名前はポン隊長（ボット名 800俯瞰UI_ポン隊長）に決定済み（2026-12-06）"
+    },
+    {
+      "id": "U2",
+      "item": "毎日版の図（この flow.json）の松野さんの確認は後追い"
+    },
+    {
+      "id": "U3",
+      "item": "報告先 #report でよいか（松野さん確認待ち）"
+    },
+    {
+      "id": "U4",
+      "item": "定時（毎朝9:00・金12:00）は隊長が設定を変更済み（2026-12-08 の依頼による。実物の起動は未確認）。毎日版の実行は未検証"
+    },
+    {
+      "id": "U5",
+      "item": "news チャンネルは orca slack read で直近7日を直接読む。松野さんの :+1: の重み付け（:-1: は外す）は、今は orca slack read でリアクションが見えないため、読めるようになるまで保留"
+    }
+  ]
+}

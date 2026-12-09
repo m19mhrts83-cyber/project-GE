@@ -377,6 +377,47 @@ def _field_in_section(text: str, section_prefix: str, label: str) -> str:
     return _field_after_label(_section_text(text, section_prefix), label)
 
 
+LISTEN_KEYWORDS = ("見送り候補", "見送り", "保留", "聞く")
+
+
+def normalize_listen_keyword(raw: str) -> str:
+    """「聞く（📌 今日一番のおすすめ）」「保留相当（…）」などの先頭の判定語だけを返す。"""
+    v = re.sub(r"^[\s*_「『【]+", "", str(raw or ""))
+    for kw in LISTEN_KEYWORDS:
+        if v.startswith(kw):
+            return kw
+    return ""
+
+
+def _listen_from_conclusion(text: str) -> tuple[str, str]:
+    """2026-10 下旬からの Grok 書式（■結論／■総合）から聞く価値を拾う。
+
+    例:
+      ■結論
+      聞く（📌 今日一番のおすすめ）
+    または
+      ■総合
+      - 判定：保留（番地・擁壁が分かれば再判定）
+    戻り値: (判定語, 元の行)。見つからなければ ("", "")。
+    """
+    in_sec = False
+    for line in text.splitlines():
+        ls = line.strip()
+        if re.match(r"^(#{1,6}\s*|■\s*|【)", ls):
+            head = re.sub(r"^(#{1,6}\s*|■\s*|【)", "", ls)
+            in_sec = head.startswith(("結論", "総合"))
+            continue
+        if not in_sec or not ls:
+            continue
+        body = re.sub(r"^[-*・]\s*", "", ls)
+        m = re.match(r"^\**(判定|聞く価値|結論)\**\s*[:：]\s*(.+)$", body)
+        cand = m.group(2) if m else (body if body == ls else "")
+        kw = normalize_listen_keyword(cand)
+        if kw:
+            return kw, cand.strip()[:200]
+    return "", ""
+
+
 def parse_grok_report(text: str) -> dict[str, Any]:
     """Grok 調査レポート（Phase 2a+ 形式）を summary_json.grok に展開。"""
     out: dict[str, Any] = {"source_tag": "grok_bot"}
@@ -444,6 +485,12 @@ def parse_grok_report(text: str) -> dict[str, Any]:
     out["listen_value"] = _field_in_section(text, "総合", "聞く価値") or _field_after_label(
         text, "聞く価値"
     )
+    if not out["listen_value"]:
+        # 新しい書式（■結論 の1行目／- 判定：…）。判定語だけを入れ、元の行は listen_note へ
+        kw, raw_line = _listen_from_conclusion(text)
+        if kw:
+            out["listen_value"] = kw
+            out["listen_note"] = raw_line
     out["reason_line"] = _field_in_section(text, "総合", "理由1行") or _field_after_label(
         text, "理由1行"
     )

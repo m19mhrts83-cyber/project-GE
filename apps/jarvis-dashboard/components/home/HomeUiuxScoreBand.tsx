@@ -5,8 +5,10 @@ import MaturityCountUp from "@/components/agent-team/MaturityCountUp";
 import {
   REGIONS,
   REGION_LABEL,
+  averageHistory,
   goalAt,
   history,
+  improvementStatus,
   scorecard,
   sortedEvaluations,
   todayJst,
@@ -45,6 +47,7 @@ export default function HomeUiuxScoreBand() {
   const reviewDue = today >= goal.review_on;
   const target: Region = goal.target_region;
   const ref: Region = REGIONS.find((r) => r !== target) ?? "world";
+  const avg = averageHistory(target, evals).slice(-7);
   const axisLabel = Object.fromEntries(scorecard.axes.map((a) => [a.key, a.label]));
 
   return (
@@ -71,7 +74,7 @@ export default function HomeUiuxScoreBand() {
           const prev = h.length > 1 ? h[h.length - 2].score : null;
           const refNow = history(app.key, ref, evals).at(-1)?.score ?? null;
           const gap = Math.max(0, goal[target] - now);
-          const top = (latest.improvements[app.key] || [])[0];
+          const top = (latest.improvements[app.key] || []).find((m) => improvementStatus(m) !== "done");
           return (
             <section key={app.key} className="ux-app" style={{ "--d": `${i * 120}ms`, "--s": now / 100, "--r": (refNow ?? 0) / 100, "--g": goal[target] / 100 } as Vars}>
               <a className="ux-app-name" href={appHref(app.key, app.href)} target={app.key === "dashboard" ? undefined : "_blank"} rel="noopener noreferrer">
@@ -115,6 +118,14 @@ export default function HomeUiuxScoreBand() {
         {REGION_LABEL[ref]}（参考）　<i className="k-goal" />
         目標 {goal[target]}点
       </p>
+      <p className="ux-trend">
+        <b>3アプリ平均の推移</b>
+        {avg.map((p) => (
+          <span key={p.date}>
+            {p.date.slice(5).replace("-", "/")} <b>{p.score}</b>
+          </span>
+        ))}
+      </p>
 
       {scorecard.apps.map((app) => {
         const s = latest.scores[app.key];
@@ -148,8 +159,13 @@ export default function HomeUiuxScoreBand() {
             {imps.length ? (
               <ol className="ux-imps">
                 {imps.map((m, i) => (
-                  <li key={i}>
+                  <li key={i} className={improvementStatus(m) === "done" ? "ux-imp-done" : undefined}>
                     <b>{axisLabel[m.axis] || m.axis}</b>
+                    {improvementStatus(m) === "done" ? (
+                      <span className="ux-imp-badge">済み{m.done_on ? ` ${m.done_on}` : ""}</span>
+                    ) : improvementStatus(m) === "doing" ? (
+                      <span className="ux-imp-badge">対応中</span>
+                    ) : null}
                     <span className="ux-imp-next">{m.next}</span>
                     <span className="ux-imp-gap">比較相手との差：{m.gap}</span>
                   </li>
@@ -193,7 +209,7 @@ export default function HomeUiuxScoreBand() {
           ))}
         </dl>
         <p className="meta uiux-rule">
-          各項目は比較相手と同じ水準を10点として採点し、合計を100点に換算。80点（各項目で比較相手の8割）を一流水準とします。採点は3か月ごと（または依頼時）に追加し、過去の点数とゴールは書き換えません。
+          各項目は比較相手と同じ水準を10点として採点し、合計を100点に換算。80点（各項目で比較相手の8割）を一流水準とします。直した日は触った軸を採点し直して日付つきで追加し（日曜は3アプリ全体）、過去の点数とゴールは書き換えません。
         </p>
       </details>
     </article>

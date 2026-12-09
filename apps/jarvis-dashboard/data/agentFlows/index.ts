@@ -42,6 +42,7 @@ import f812 from "./812.json";
 import f814 from "./814.json";
 import f815 from "./815.json";
 import f816 from "./816.json";
+import f817 from "./817.json";
 
 export const AGENT_FLOWS: Record<string, AgentFlowPayload> = {
   "111": f111 as unknown as AgentFlowPayload,
@@ -83,6 +84,7 @@ export const AGENT_FLOWS: Record<string, AgentFlowPayload> = {
   "814": f814 as unknown as AgentFlowPayload,
   "815": f815 as unknown as AgentFlowPayload,
   "816": f816 as unknown as AgentFlowPayload,
+  "817": f817 as unknown as AgentFlowPayload,
 };
 
 export const AGENT_BUILDER = builder as unknown as AgentBuilderInfo;

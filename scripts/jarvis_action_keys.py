@@ -25,6 +25,8 @@ ACTION_KEY_ENV: dict[str, str] = {
     "t313": "TODOIST_313_ACTION_TOKEN",
     "s9": "S9_ACTION_TOKEN",
     "d113": "DEAL_ACTIVE_113_ACTION_TOKEN",
+    "relogin": "RELOGIN_ACTION_TOKEN",
+    "wa": "WATCH_ASK_ACTION_TOKEN",
 }
 LEGACY_SHARED_KEY_ENV = "PROPERTY_GATE_ACTION_TOKEN"
 DEFAULT_LINK_TTL_DAYS = 14
@@ -77,15 +79,25 @@ def link_ttl_days(env: Mapping[str, str] | None = None) -> float:
     return n if n > 0 else DEFAULT_LINK_TTL_DAYS
 
 
-def link_exp(now: float | None = None, env: Mapping[str, str] | None = None) -> int:
+def link_exp(
+    now: float | None = None, env: Mapping[str, str] | None = None, ttl_sec: float | None = None
+) -> int:
     t = time.time() if now is None else now
+    if ttl_sec is not None and ttl_sec > 0:  # 短い期限（再ログインの入力リンクなど）
+        return int(t) + round(ttl_sec)
     return int(t) + round(link_ttl_days(env) * 86400)
 
 
-def sign_link(ch: str, msg: str, now: float | None = None, env: Mapping[str, str] | None = None) -> str:
-    """URL の s= に入れる期限つきの署名 `<署名>.<期限>`。鍵が無ければ空。"""
+def sign_link(
+    ch: str,
+    msg: str,
+    now: float | None = None,
+    env: Mapping[str, str] | None = None,
+    ttl_sec: float | None = None,
+) -> str:
+    """URL の s= に入れる期限つきの署名 `<署名>.<期限>`。鍵が無ければ空。ttl_sec で期限を短くできる。"""
     key = signing_key(ch, env)
     if not key:
         return ""
-    e = link_exp(now, env)
+    e = link_exp(now, env, ttl_sec)
     return f"{hmac10(key, f'{msg}:e{e}')}.{e}"

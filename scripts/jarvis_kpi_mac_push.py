@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""KPI タブ（/kpi・アイテム366）用に、Mac にしか無い数字を Supabase へ写す（読むだけ・AI を呼ばない）。
+
+  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+  python3 scripts/jarvis_kpi_mac_push.py          # 表示だけ
+  python3 scripts/jarvis_kpi_mac_push.py --push   # sync_meta.kpi_mac_sources と metrics へ写す（朝の Mac 更新で毎日）
+
+集めるもの:
+  - LINE の本文取得率 … CHRLINE 点検の結果（line_unofficial_poc/.line_auth/.chrline_line_health_last.json の textual_rate_pct）
+  - 大きなプロジェクトの進捗 … config/kpi_projects.json の入口アイテムと、関係するアイテム（Orca の全ボットのアイテム）
+    残り・済み・最後に動いた日・ここ14日で済んだ数（完了の見込みは画面で計算）
+取れない物は error に理由を書き、値は入れない（0 と偽らない）。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+JST = timezone(timedelta(hours=9))
+REPO = Path(__file__).resolve().parents[1]
+LINE_HEALTH_PATH = REPO / "line_unofficial_poc" / ".line_auth" / ".chrline_line_health_last.json"
+PROJECTS_PATH = REPO / "config" / "kpi_projects.json"
+SYNC_KEY = "kpi_mac_sources"
+OPEN = {"needs_you", "in_progress", "waiting", "planned"}
+DONE = {"done"}
+
+
+def now_iso() -> str:
+    return datetime.now(JST).isoformat(timespec="seconds")
+
+
+def line_health(path: Path = LINE_HEALTH_PATH) -> dict[str, Any]:
+    if not path.is_file():
+        return {"error": "CHRLINE 点検の結果ファイルが無い"}
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return {"error": f"読めない: {type(e).__name__}"}
+    rate = d.get("textual_rate_pct")
+    if not isinstance(rate, (int, float)):
+        return {"error": "textual_rate_pct が無い", "generated_at": d.get("generated_at")}
+    return {
+        "textual_rate_pct": float(rate),
+        "decode_seen": d.get("decode_seen"),
+        "decode_textual": d.get("decode_textual"),
+        "generated_at": d.get("generated_at"),
+    }
+
+
+def _orca(args: list[str]) -> dict[str, Any]:
+    out = subprocess.run(["orca", *args, "--json"], capture_output=True, text=True, timeout=60)
+    d = json.loads(out.stdout or "{}")
+    if not d.get("ok"):
+        raise RuntimeError(str((d.get("error") or {}).get("message") or out.stderr)[:160])
+    return d.get("result") or {}
+
+
+def all_items(max_pages: int = 10) -> list[dict[str, Any]]:
+    """全ボットのアイテム（閉じた物も）。同じ uid は1つにまとめる。"""
+    bots = [b.get("name") for b in (_orca(["bot", "list"]).get("bots") or []) if b.get("name")]
+    seen: dict[str, dict[str, Any]] = {}
+    for name in bots:
+        cursor = None
+        for _ in range(max_pages):
+            args = ["bot", "item", "list", "--bot", name, "--everyone", "--all", "--limit", "100"]
+            if cursor:
+                args += ["--cursor", cursor]
+            r = _orca(args)
+            for it in r.get("items") or []:
+                seen[str(it.get("uid") or f"{name}:{it.get('number')}")] = it
+            cursor = r.get("nextCursor")
+            if not cursor:
+                break
+    return list(seen.values())
+
+
+def _text(it: dict[str, Any]) -> str:
+    return " ".join(str(it.get(k) or "") for k in ("title", "description", "doneMeans"))
+
+
+def _ms_iso(ms: Any) -> str | None:
+    if not isinstance(ms, (int, float)):
+        return None
+    return datetime.fromtimestamp(ms / 1000, JST).isoformat(timespec="seconds")
+
+
+def project_progress(p: dict[str, Any], items: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
+    anchor_no = p.get("anchor_item")
+    words = [w for w in (p.get("match") or []) if w]
+    anchor = next((it for it in items if it.get("number") == anchor_no), None)
+    related = [
+        it for it in items
+        if it is not anchor and it.get("status") != "canceled" and any(w in _text(it) for w in words)
+    ]
+    members = ([anchor] if anchor else []) + related
+    done = [it for it in related if it.get("status") in DONE]
+    open_ = [it for it in related if it.get("status") in OPEN]
+    cut = (now - timedelta(days=14)).timestamp() * 1000
+    done14 = [it for it in done if isinstance(it.get("closedAt"), (int, float)) and it["closedAt"] >= cut]
+    last = max((it.get("lastActivityAt") or 0 for it in members), default=0)
+    return {
+        "id": p.get("id"),
+        "name": p.get("name"),
+        "anchor_item": anchor_no,
+        "anchor_found": anchor is not None,
+        "anchor_status": anchor.get("status") if anchor else None,
+        "anchor_title": anchor.get("title") if anchor else None,
+        "remaining": len(open_),
+        "done": len(done),
+        "done_14d": len(done14),
+        "last_moved_at": _ms_iso(last) if last else None,
+        "item_numbers": sorted({it.get("number") for it in members if isinstance(it.get("number"), int)}),
+        "open_titles": [f"{it.get('number')} {str(it.get('title') or '')[:60]}" for it in open_[:10]],
+    }
+
+
+def collect(now: datetime) -> dict[str, Any]:
+    rep: dict[str, Any] = {"generated_at": now.isoformat(timespec="seconds"), "line": line_health(), "projects": []}
+    try:
+        cfg = json.loads(PROJECTS_PATH.read_text(encoding="utf-8"))
+        items = all_items()
+        rep["projects"] = [project_progress(p, items, now) for p in cfg.get("projects") or []]
+        rep["orca_items_seen"] = len(items)
+    except Exception as e:  # Orca が動いていない等
+        rep["projects_error"] = f"{type(e).__name__}: {e}"[:200]
+    return rep
+
+
+def push(rep: dict[str, Any]) -> bool:
+    url = (os.environ.get("JARVIS_SUPABASE_URL") or "").strip()
+    key = (os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+    if not url or not key:
+        print("# supabase skip: JARVIS_SUPABASE_* 未設定", file=sys.stderr)
+        return False
+    try:
+        from supabase import create_client
+
+        sb = create_client(url, key)
+        sb.table("sync_meta").upsert(
+            {"key": SYNC_KEY, "value": json.dumps(rep, ensure_ascii=False), "updated_at": rep["generated_at"]},
+            on_conflict="key",
+        ).execute()
+        line = rep.get("line") or {}
+        if isinstance(line.get("textual_rate_pct"), float):
+            sb.table("metrics").upsert(
+                {"metric": "kpi_line_textual_rate", "entity": "chrline", "value": line["textual_rate_pct"],
+                 "unit": "pct", "recorded_at": rep["generated_at"][:10],
+                 "payload": {"observed_at": line.get("generated_at"), "seen": line.get("decode_seen"),
+                             "textual": line.get("decode_textual")}},
+                on_conflict="metric,entity,recorded_at",
+            ).execute()
+        return True
+    except Exception as e:
+        print(f"# supabase skip: {type(e).__name__}: {e}"[:200], file=sys.stderr)
+        return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--push", action="store_true")
+    args = ap.parse_args(argv)
+    rep = collect(datetime.now(JST))
+    print(json.dumps(rep, ensure_ascii=False, indent=1))
+    if args.push:
+        print(f"# push: {'ok' if push(rep) else '失敗'}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

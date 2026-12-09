@@ -154,7 +154,7 @@ export default function DealsClient() {
         const acts = availableActs(c);
         const reqs = Object.values(c.requests).filter(Boolean) as RequestView[];
         return (
-          <article key={c.id} className="glass left-card" style={c.passed ? { opacity: 0.55 } : undefined}>
+          <article key={c.id} className="glass left-card" style={c.passed ? { opacity: 0.75 } : undefined}>
             <div className="desk-meta">
               <span>{c.area || "所在地 —"}</span>
               <span className="mono">{dayLabel(c.seenAt)}</span>

@@ -97,14 +97,14 @@ class ApplyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             state,p=self.setup_apply(tmp)
             with patch.object(curate,'_load_state',return_value=state),patch.object(curate,'_load_yaml',return_value={}),patch.object(curate,'_save_state'),patch.object(curate,'_prepared_path',return_value=p),patch.object(curate,'_create_notion_page',side_effect=RuntimeError('fail')),patch.object(m,'enqueue') as q:
-                with self.assertRaises(RuntimeError):curate.cmd_apply(argparse.Namespace(select='1',dry_run=False))
+                with self.assertRaises(RuntimeError):curate.cmd_apply(argparse.Namespace(select='1',dry_run=False,no_voice_fix=True))
                 q.assert_not_called()
     def test_save_durable_before_enqueue(self):
         import argparse
         with tempfile.TemporaryDirectory() as tmp:
             state,p=self.setup_apply(tmp);saved=[]
             with patch.object(curate,'_load_state',return_value=state),patch.object(curate,'_load_yaml',return_value={}),patch.object(curate,'_save_state',side_effect=lambda s:saved.append(json.loads(json.dumps(s)))),patch.object(curate,'_prepared_path',return_value=p),patch.object(curate,'_create_notion_page',return_value={'id':'p','url':'https://example.test/p'}),patch.object(m,'enqueue',side_effect=RuntimeError('offline')):
-                with self.assertRaises(RuntimeError):curate.cmd_apply(argparse.Namespace(select='1',dry_run=False))
+                with self.assertRaises(RuntimeError):curate.cmd_apply(argparse.Namespace(select='1',dry_run=False,no_voice_fix=True))
                 self.assertEqual(saved[-1]['saved']['meeting-A']['page_id'],'p')
 
 class RegressionTests(unittest.TestCase):

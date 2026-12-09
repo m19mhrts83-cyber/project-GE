@@ -13,7 +13,7 @@
  */
 import { createHmac, timingSafeEqual } from "crypto";
 
-export type ActionChannel = "gate" | "mail" | "vendor" | "t312" | "t313" | "s9" | "d113";
+export type ActionChannel = "gate" | "mail" | "vendor" | "t312" | "t313" | "s9" | "d113" | "relogin" | "wa";
 
 export const ACTION_KEY_ENV: Record<ActionChannel, string> = {
   gate: "PROPERTY_GATE_ACTION_TOKEN",
@@ -23,6 +23,8 @@ export const ACTION_KEY_ENV: Record<ActionChannel, string> = {
   t313: "TODOIST_313_ACTION_TOKEN",
   s9: "S9_ACTION_TOKEN",
   d113: "DEAL_ACTIVE_113_ACTION_TOKEN",
+  relogin: "RELOGIN_ACTION_TOKEN",
+  wa: "WATCH_ASK_ACTION_TOKEN",
 };
 
 /** 移行のあいだの予備の鍵（窓口の鍵が未設定の時だけ使う）。 */
@@ -111,7 +113,8 @@ export function linkTtlDays(env: Env = process.env): number {
 }
 
 /** 期限（unix 秒）。 */
-export function linkExp(nowMs: number = Date.now(), env: Env = process.env): number {
+export function linkExp(nowMs: number = Date.now(), env: Env = process.env, ttlSec?: number): number {
+  if (ttlSec !== undefined && ttlSec > 0) return Math.floor(nowMs / 1000) + Math.round(ttlSec);
   return Math.floor(nowMs / 1000) + Math.round(linkTtlDays(env) * 86400);
 }
 
@@ -128,8 +131,9 @@ export function signLink(
   msg: string,
   nowMs: number = Date.now(),
   env: Env = process.env,
+  ttlSec?: number,
 ): string {
-  const e = linkExp(nowMs, env);
+  const e = linkExp(nowMs, env, ttlSec);
   const s = sign(ch, withExp(msg, e), env);
   return s ? `${s}.${e}` : "";
 }

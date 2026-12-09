@@ -150,6 +150,35 @@ body {
   margin: 0.25rem 0;
 }
 
+/* 回答の中の表（グルコン融資情報一覧など、2026-12-09）。スマホでは枠の中だけ横にスクロールする。 */
+.chat-assistant .md-body .md-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 0.5rem 0;
+  max-width: 100%;
+}
+.chat-assistant .md-body table {
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  min-width: 720px;
+}
+.chat-assistant .md-body th,
+.chat-assistant .md-body td {
+  border: 1px solid #e2e8f0;
+  padding: 0.35rem 0.5rem;
+  vertical-align: top;
+  text-align: left;
+}
+.chat-assistant .md-body th {
+  background: #1e3a8a;
+  color: #ffffff;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.chat-assistant .md-body tbody tr:nth-child(even) td {
+  background: #eff6ff;
+}
+
 .chat-assistant .md-body a {
   color: #2563eb;
   text-decoration: underline;
@@ -1308,6 +1337,42 @@ html.theme-a .admin-btn-main { background: #FE910B; }
   line-height: 1.5;
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+/* 注意書き「神大家会員限定・外への持ち出し禁止」（2026-12-09 第5回運営協議・案A）。ログイン後の画面だけ（#mainView の中）。
+   広い画面: 左上「神大家AIナビ」の横に、オレンジのふち取りの札。狭い画面: 見出しのすぐ下に1行（薄いオレンジ地・濃い茶の文字・中央寄せ）。
+   文字の大きさ（標準/大/特大）を変えても崩れないよう px で固定。旧配色の人にも同じ札を出す。文言は app.js の MEMBER_NOTICE_TEXT。 */
+/* 今は運営・松野さんだけ（html.ff-loan-policy。/features の loan_policy）。 */
+html:not(.ff-loan-policy) .member-notice, .member-notice:empty { display: none !important; }
+.member-notice--inline {
+  display: none;
+  border: 1.5px solid var(--k-orange, #FE910B);
+  background: rgba(254, 145, 11, 0.18);
+  color: #fff;
+  border-radius: 999px;
+  padding: 2px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 700;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.member-notice--below {
+  display: block;
+  background: #fff3e0;
+  color: #7a4300;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 700;
+  text-align: center;
+  padding: 5px 12px;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1024px) {
+  .member-notice--inline { display: inline-block; }
+  .member-notice--below { display: none; }
+  /* 名前が長い・特大でも横にはみ出さないよう、入りきらない時は右側を次の行へ */
+  #mainView > header { flex-wrap: wrap; row-gap: 6px; }
 }
 
 /* ==== tailwindcss 3.4.17（scripts/build_tailwind_css.mjs が書き出す。手で直さない） ==== */

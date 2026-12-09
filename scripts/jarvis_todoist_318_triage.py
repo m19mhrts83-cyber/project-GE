@@ -57,6 +57,7 @@ import jarvis_todoist_318_comment as cm  # noqa: E402  （Phase 3 準備: 【318
 import jarvis_todoist_morning_slot as ms  # noqa: E402  （Phase 3 準備: 10:30 の朝枠を 313 0.5 と取り合わない）
 import jarvis_todoist_318_work as wk  # noqa: E402  （①自律実行 2-1・2-2。--execute-auto の時だけ）
 import jarvis_todoist_318_done as dn  # noqa: E402  （済み検出: 根拠つきの「済みらしい」印と大佐向けの一覧）
+import jarvis_todoist_318_watch_ask as wa  # noqa: E402  （答え待ちを1日3件ずつ番号選択 DM で聞く・読み戻しの直し）
 from jarvis_todoist_mark import AI_MARK, REQUESTED_MARK, strip_mark  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
@@ -900,6 +901,9 @@ class RunOptions:
     work_minutes: int = WORK_MAX_MINUTES  # ①の作業に新しく着手してよい時間の上限（分）
     detect_done: bool = False  # 済み検出（Gmail・Slack・GitHub の根拠探し。読むだけ）。CLI は既定オン
     done_sources: list[Any] | None = None  # 読み口（テストで差し替え。None なら既定の3つ）
+    watch_ask_send: bool = False  # 手動の回でも DM を送る（試し送り1回だけ。定時の回は --send-slack で送る）
+    watch_cfg_path: Path | None = None  # config/todoist_318_watch_ask.yaml（テストで差し替え）
+    watch_deps: Any = None  # wa.Deps（テストで差し替え。None なら本物の口）
 
 
 def new_run_id(now: datetime) -> str:
@@ -938,6 +942,8 @@ def build_report_draft(run: dict[str, Any]) -> str:
             f"【318】コメント 投稿 {cmt.get('posted', 0)}／同じ中身で省略 {cmt.get('same_as_last', 0) + cmt.get('already_there', 0)}"
             f"／照合待ち {cmt.get('unknown', 0)}／失敗 {cmt.get('failed', 0)}"
         )
+    if run.get("watch_ask"):
+        lines.append(wa.report_line(run["watch_ask"]))
     if run.get("errors"):
         lines.append(f"要確認 {len(run['errors'])}件（内部ログ参照）")
     return "\n".join(lines)
@@ -975,6 +981,12 @@ def _empty_counts() -> dict[str, int]:
         "done_checked": 0,
         "done_likely": 0,
         "done_stuck_rechecked": 0,
+        "watch_sent": 0,
+        "watch_answered": 0,
+        "watch_held": 0,
+        "watch_closed": 0,
+        "sweep_answered": 0,
+        "sweep_gone": 0,
     }
 
 
@@ -1248,6 +1260,8 @@ def execute(
             run["counts"]["large"] += int(bool(cls.get("large")))
             run["tasks"].append(entry)
             _touch_history(hist_tasks, tid, run_id, started, {"snapshot": snap, "category": cls["category"]})
+            if cls["category"] == "2" and hist_tasks[tid].get("queue_state") != "pending":
+                hist_tasks[tid]["pending_since"] = started.isoformat(timespec="seconds")  # 答え待ちの古い順（DM）に使う
             hist_tasks[tid].update(
                 queue_state="pending" if cls["category"] == "2" else None,
                 last_reason=str(cls.get("reason") or "")[:200],
@@ -1291,6 +1305,7 @@ def execute(
         if scope is not None:
             _run_work(run, paths, opts, env, reader, basis, hist_tasks, active_by_id, children, scope,
                       old_packet, new_items, started, lambda: (clock() - t0) / 60.0)
+        _run_watch_ask(run, paths, opts, env, reader, basis, hist_tasks, active_by_id, started)
         _route_and_notify(run, paths, opts, hist_tasks, active_by_id, started)
         # 【318】コメントの下書き（変化があって分類した件だけ）。書くのは内部ログを保存した後・--write-comments の時だけ
         # ① の作業を始めた件（結果待ち）は、結果を取り込んだ回にだけコメントする
@@ -1547,15 +1562,187 @@ def _post_default(channel: str, text: str) -> bool:
     return r.returncode == 0
 
 
+def _asked_by_313(paths: Paths, started: datetime) -> set[str] | None:
+    asked = ho.asked_by_313(paths.cleanup_313, started)
+    weekly = ho.asked_by_313_weekly(paths.weekly_313, started)  # 313 週の整理（金曜）が載せた件
+    return None if (asked is None or weekly is None) else (asked | weekly)
+
+
+def _watch_deps(cfg: dict[str, Any], opts: RunOptions, env: dict[str, str], reader: Reader, live: bool,
+                paths: Paths, run_id: str, now: datetime, errors: list[dict[str, Any]]) -> Any:
+    """本物の口。live でない時は Slack・書き込みの口を作らない（題を伏せた下書きのために projects だけ読む）。"""
+    deps = wa.Deps(sb=opts.sb)
+    try:
+        deps.projects = {str(p.get("id")): str(p.get("name") or "") for p in paginate(reader, "/projects")}
+    except Exception:  # noqa: BLE001
+        deps.projects = {}
+    deps.sign = lambda *a: "https://example.invalid/下見（送る時に署名）"  # 下見のカード用
+    if not live:
+        return deps
+    import jarvis_todoist_313_weekly as w313  # noqa: PLC0415
+
+    if cfg["transport"] == "slack_api":
+        deps.dm = wa.SlackDM((env.get(cfg["token_env"]) or "").strip(), cfg["dm_user"])
+    else:
+        import watch_ask_lib as wal  # noqa: PLC0415
+
+        deps.sign = lambda ask_id, bot, item, choice, label: wal.button_url(ask_id, bot, item, choice, label, env=env)
+        try:
+            deps.picks = wal.Picks(env)
+        except Exception as e:  # noqa: BLE001
+            errors.append({"where": "watch_picks", "error": f"答えの表に届かない（{e}）"})
+    tok = (env.get("TODOIST_API_TOKEN_OWNER") or "").strip()
+    deps.comment = cm.TodoistCommentWriter(tok).post_comment
+    deps.task_comments = lambda tid: paginate(reader, f"/comments?task_id={urllib.parse.quote(tid)}", limit=100)
+    gh = w313._github_token()
+    deps.resolve_links = lambda keys: w313.resolve_links(keys, gh_token=gh, fetch_task=lambda k: reader.get(f"/tasks/{urllib.parse.quote(k)}"))
+    try:
+        deps.w313_cfg = w313.load_config()
+    except Exception as e:  # noqa: BLE001
+        errors.append({"where": "watch_precheck", "error": f"313 の済みの基準が読めないので照合しない（{e}）"})
+    state_313 = paths.state_dir / "todoist_313_weekly.json"
+
+    def close_done(tid: str, comment: str) -> None:
+        # 313 週の整理の A と同じ: 根拠コメント → 完了。313 の戻せる一覧に足す（--undo で7日戻せる）
+        w313.todoist("POST", "/comments", {"task_id": tid, "content": comment})
+        w313.todoist("POST", f"/tasks/{tid}/close", {})
+        st = w313.load_state(state_313)
+        st["closed"].append({"task_id": tid, "closed_at": now.isoformat(timespec="seconds"), "run_id": run_id, "kind": "318_watch_precheck",
+                             "undo_until": (now + timedelta(days=(deps.w313_cfg or {}).get("undo_days", 7))).isoformat(timespec="seconds")})
+        w313.save_state(st, state_313)
+
+    deps.close_done = close_done
+    return deps
+
+
+def _run_watch_ask(
+    run: dict[str, Any], paths: Paths, opts: RunOptions, env: dict[str, str], reader: Reader, basis: Basis,
+    hist_tasks: dict[str, Any], active_by_id: dict[str, dict], started: datetime,
+) -> None:
+    """答え待ちの読み戻しの直し（毎回）と、1日3件の番号選択 DM（live の時だけ送る）。"""
+    res = wa.empty_result("preview")
+    res["sweep"] = wa.sweep_answers(hist_tasks, active_by_id, basis.owner_answers, started.date())
+    run["counts"]["sweep_answered"] = res["sweep"]["answered"]
+    run["counts"]["sweep_gone"] = res["sweep"]["gone"]
+    run["watch_ask"] = res
+    try:
+        cfg = wa.load_config(opts.watch_cfg_path or wa.CONFIG_PATH)
+    except wa.ConfigError as e:
+        res.update(mode="off", why_off=f"設定が読めない（{e}）")
+        run["errors"].append({"where": "watch_config", "error": res["why_off"]})
+        return
+    if not cfg["enabled"]:
+        res.update(mode="off", why_off="設定で止めている（enabled: false）")
+        return
+    live = not opts.dry_run and opts.send_slack and (opts.trigger == "schedule" or opts.watch_ask_send)
+    asked = _asked_by_313(paths, started)
+    if asked is None:
+        live = False
+        res["why_off"] = "313 の質問状況が読めないので送らない（二重質問を避ける）"
+        asked = set()
+    deps = opts.watch_deps if opts.watch_deps is not None else _watch_deps(
+        cfg, opts, env, reader, live, paths, run["run_id"], started, res["errors"])
+    if cfg["transport"] == "orca_bot":
+        _run_watch_orca_bot(run, res, cfg, deps, paths, hist_tasks, active_by_id, asked, started, live)
+        return
+    if live:
+        try:
+            missing = wa.NEED_SCOPES - deps.dm.scopes()
+        except Exception as e:  # noqa: BLE001
+            missing = {f"確かめられない（{type(e).__name__}）"}
+        if missing:
+            live = False
+            # 設定の不足（松野さんの一度の設定待ち）。毎朝 #ops を鳴らさないよう errors には入れず、#ai-hub の報告に1行出す
+            res["why_off"] = "Slack アプリの権限が足りない（" + "・".join(sorted(missing)) + "）。返事を読めないので送らない"
+    res["mode"] = "live" if live else "preview"
+    state_path = paths.root / wa.STATE_NAME
+    state = wa.load_state(state_path)
+    if live:
+        if wa.ingest(cfg, deps, hist_tasks, state, started, run["run_id"], res):
+            res["held"] = wa.hold_stale(cfg, hist_tasks, started)
+    wa.select_and_send(cfg, deps, hist_tasks, active_by_id, asked, started, run["run_id"], res, live=live, state=state)
+    res["summary"] = wa.counts_summary(hist_tasks)
+    if res["drafts"]:
+        _save_draft(paths, run["run_id"], "watch", "\n\n".join(d["text"] for d in res["drafts"]))
+    if live:
+        state["updated_at"] = started.isoformat(timespec="seconds")
+        state["processed"] = dict(list(state["processed"].items())[-500:])
+        atomic_write_json(state_path, state)
+    _watch_finish(run, res)
+
+
+def _run_watch_orca_bot(
+    run: dict[str, Any], res: dict[str, Any], cfg: dict[str, Any], deps: Any, paths: Paths, hist_tasks: dict[str, Any],
+    active_by_id: dict[str, dict], asked: set[str], started: datetime, live: bool,
+) -> None:
+    """orca_bot の道: 送るのはラス隊長の Orca 定時（watch_send.py）。ここは答えの取り込みと、送る箱を作るまで。"""
+    if live and deps.picks is None:
+        live = False
+        res["why_off"] = res.get("why_off") or "答えの表（watch_ask_picks）に届かないので新しく聞かない"
+    if live:
+        try:
+            signed = bool(deps.sign("wa-0000000000000000", cfg["bot_code"], str(cfg["item_no"]), 1, "x"))
+        except Exception:  # noqa: BLE001
+            signed = False
+        if not signed:
+            live = False
+            res["why_off"] = "ボタンの署名の鍵が無い（WATCH_ASK_ACTION_TOKEN か PROPERTY_GATE_ACTION_TOKEN）。新しく聞かない"
+    res["mode"] = "live" if live else "preview"
+    outbox_path, sent_path = paths.root / wa.OUTBOX_NAME, paths.root / wa.SENT_NAME
+    if live:
+        try:
+            sent = wa.read_json(sent_path, {})
+        except Exception as e:  # noqa: BLE001
+            sent = None
+            res["errors"].append({"where": "watch_sent", "error": f"送った印が読めない（{type(e).__name__}）"})
+        if sent is not None:
+            wa.reconcile_sent(cfg, hist_tasks, sent, started, res)
+        if wa.ingest_picks(cfg, deps, hist_tasks, started, run["run_id"], res) and sent is not None:
+            res["held"] = wa.hold_stale(cfg, hist_tasks, started)
+    chosen = wa.choose(cfg, deps, hist_tasks, active_by_id, asked, started, res, live=live)
+    try:
+        items = wa.queue_cards(cfg, deps, hist_tasks, active_by_id, chosen, started, run["run_id"], res, live=live,
+                               new_ask_id=deps.new_ask_id or opts_new_ask_id())
+    except RuntimeError as e:
+        items = []
+        res["errors"].append({"where": "watch_card", "error": str(e)})
+    if live:
+        # 送る箱は毎朝作り直す（前の回の送られなかった物は reconcile で戻した）。送るのはラス隊長の定時
+        atomic_write_json(outbox_path, {"v": 1, "run_id": run["run_id"], "generated_at": started.isoformat(timespec="seconds"),
+                                        "sender_bot": cfg["sender_bot"], "items": items})
+    res["summary"] = wa.counts_summary(hist_tasks)
+    if res["drafts"]:
+        _save_draft(paths, run["run_id"], "watch", "\n\n".join(d["text"] for d in res["drafts"]))
+    _watch_finish(run, res)
+
+
+def opts_new_ask_id() -> Callable[[], str]:
+    try:
+        import watch_ask_lib as wal  # noqa: PLC0415
+
+        return wal.new_ask_id
+    except Exception:  # noqa: BLE001
+        return lambda: "wa-" + secrets.token_hex(8)
+
+
+def _watch_finish(run: dict[str, Any], res: dict[str, Any]) -> None:
+    for k, v in (("watch_sent", res["sent"]), ("watch_answered", res["answered"]), ("watch_held", res["held"]),
+                 ("watch_closed", len(res["closed"]))):
+        run["counts"][k] = v
+    run["writes"]["slack"] += res["writes_slack"]
+    run["writes"]["todoist"] += res["writes_todoist"] + 2 * len(res["closed"])
+    run["writes"]["supabase"] += res["writes_supabase"]
+    run["errors"].extend(res["errors"])
+    res["errors"] = len(res["errors"])
+
+
 def _route_and_notify(
     run: dict[str, Any], paths: Paths, opts: RunOptions, hist_tasks: dict[str, Any],
     active_by_id: dict[str, dict], started: datetime,
 ) -> None:
     """② → /313/bulk の待ち、③ → 週次の受け渡し、通知・報告の案。外へ出すのはフラグの時だけ。"""
     live = not opts.dry_run
-    asked = ho.asked_by_313(paths.cleanup_313, started)
-    weekly = ho.asked_by_313_weekly(paths.weekly_313, started)  # 313 週の整理（金曜）が載せた件
-    asked = None if (asked is None or weekly is None) else (asked | weekly)
+    asked = _asked_by_313(paths, started)
     if asked is None:
         # 313 の質問状況が分からない時は二重質問を避けて ② を載せない
         run["errors"].append({"where": "cleanup_313", "error": "313 片付けの状態が読めないので②を /313/bulk に載せない"})
@@ -1565,6 +1752,8 @@ def _route_and_notify(
     handoff = ho.build_weekly_handoff(hist_tasks, active_by_id)
     run["counts"]["queued"] = len(cards)
     run["counts"]["asked_313"] = gone["asked_313"]
+    run["counts"]["queued_watch"] = gone.get("watch", 0)
+    watch_ids = ho.watch_active_ids(hist_tasks, active_by_id)
     run["counts"]["handoff"] = len(handoff)
     published = False
     if opts.publish and live:
@@ -1572,7 +1761,7 @@ def _route_and_notify(
             run["errors"].append({"where": "publish", "error": "Supabase の読み口が無いので載せなかった"})
         else:
             try:
-                ho.publish(opts.sb, ho.QUEUE_KEY, ho.queue_doc(run["run_id"], started, cards, published=True), started)
+                ho.publish(opts.sb, ho.QUEUE_KEY, ho.queue_doc(run["run_id"], started, cards, published=True, watch_ids=watch_ids), started)
                 ho.publish(opts.sb, ho.HANDOFF_KEY, ho.handoff_doc(run["run_id"], started, handoff, published=True), started)
                 run["writes"]["supabase"] += 2
                 published = True
@@ -1581,10 +1770,10 @@ def _route_and_notify(
     run["published"] = published
     # 手元の写し（題を含むので非公開の置き場だけ）。preview は毎回、本体は sync_meta に載せた回だけ書く
     # → 313 片付けは本体（= 画面に出ている件）だけを外す
-    atomic_write_json(paths.root / "bulk_queue.preview.json", ho.queue_doc(run["run_id"], started, cards, published=False))
+    atomic_write_json(paths.root / "bulk_queue.preview.json", ho.queue_doc(run["run_id"], started, cards, published=False, watch_ids=watch_ids))
     atomic_write_json(paths.root / "weekly_handoff.preview.json", ho.handoff_doc(run["run_id"], started, handoff, published=False))
     if published:
-        atomic_write_json(paths.bulk_queue, ho.queue_doc(run["run_id"], started, cards, published=True))
+        atomic_write_json(paths.bulk_queue, ho.queue_doc(run["run_id"], started, cards, published=True, watch_ids=watch_ids))
         atomic_write_json(paths.weekly_handoff, ho.handoff_doc(run["run_id"], started, handoff, published=True))
     # 通知の案: 新しく待ちに入った件だけ（前に知らせた件は出さない）。313 の質問中は cards に入っていない
     new_cards = [c for c in cards if not (hist_tasks.get(c["id"]) or {}).get("notified_at")]
@@ -1702,6 +1891,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         execute_auto=args.execute_auto,
         work_results=work_results,
         detect_done=not args.no_detect_done,
+        watch_ask_send=args.watch_ask_send,
     )
     run_id = new_run_id(now_jst())
     print(f"318_run_id={run_id}", flush=True)
@@ -1768,6 +1958,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--work-results", default=None, help="Claude Code が書いた作業の結果（work/results.json）。--execute-auto と一緒に")
     r.add_argument("--no-detect-done", action="store_true",
                    help="済み検出（Gmail・Slack・GitHub に終わった跡があるか探す。読むだけ）を止める。既定はオン")
+    r.add_argument("--watch-ask-send", action="store_true",
+                   help="手動の回でも答え待ちの DM を送る（--send-slack と一緒に。試し送り用・松野さん宛だけ）。定時の回は --send-slack だけで送る")
     r.add_argument("--trigger", choices=["manual", "schedule"], default="manual",
                    help="schedule は launchd の定時起動用（朝枠の担当が 318 の時だけ動く）")
     r.set_defaults(func=cmd_run)

@@ -11,6 +11,8 @@ Zaim 再接続オーケストレーション（P1/P2）。
   /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_reconnect.py --from-stale --try-otp
 
 OTP 値は標準出力に出さない。--try-otp は manual に渡し、画面へ半自動入力する。
+（2026-12-06 アイテム321 P0）--try-otp の事前確認ではコードを取らない。chat.db を開けるか等の
+事前点検だけを行い、コードは manual が「更新」を押した後にだけ取る（押す前の古いコードを拾わない）。
 画像認証は対象外。bank_sync_manual と CSV は zaim_playwright.lock を共有。
 """
 from __future__ import annotations
@@ -24,6 +26,9 @@ from typing import Any
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jarvis_relogin_gate import account_by_match, normalize_otp_channel, site_id_for  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[1]
 PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
 if not PY.is_file():
@@ -32,20 +37,6 @@ STATE = REPO / ".jarvis_state" / "zaim_bank_sync.json"
 CFG = REPO / "config" / "zaim_bank_sync_watch.yaml"
 ZAIM_DIR = REPO / "215_kamiooya" / "C1_cursor" / "finance" / "zaim_budget_sync"
 CSV_RUNNER = REPO / "launchd" / "zaim_csv_weekly_runner.sh"
-CHANNEL_ALIASES = {
-    "sms": "sms_messages",
-    "sms_messages": "sms_messages",
-    "gmail": "gmail_api",
-    "gmail_api": "gmail_api",
-    "none": "none",
-    "off": "none",
-    "": "none",
-}
-
-
-def normalize_otp_channel(raw: str | None) -> str:
-    key = str(raw or "").strip().lower()
-    return CHANNEL_ALIASES.get(key, key)
 
 
 def run(cmd: list[str], *, dry: bool) -> int:
@@ -68,8 +59,14 @@ def run_capture(cmd: list[str], *, dry: bool) -> tuple[int, str]:
     return proc.returncode, out
 
 
-def try_otp_for_stale(*, dry: bool) -> list[dict[str, Any]]:
-    """YAML otp_channel がある stale 口座だけ OTP 取得を試す（コードは出さない）。"""
+def preflight_for_stale(*, dry: bool) -> list[dict[str, Any]]:
+    """stale 口座のうち SMS/Gmail でコードを受ける口座について、事前点検だけを行う。
+
+    2026-12-06 アイテム321 P0: ここでは **コードを取りにいかない**。ログインを押す前に届くコードは
+    無関係な物で、「取れた」と誤記録しうるため。コードの取得は bank_sync_manual が
+    「更新」を押した後にだけ行う（jarvis_login_otp）。ここは chat.db を開けるか（フルディスクアクセス）
+    などの有無だけを見る。値は扱わない。
+    """
     cfg = yaml.safe_load(CFG.read_text(encoding="utf-8")) if CFG.is_file() else {}
     bank = {}
     if STATE.is_file():
@@ -79,15 +76,15 @@ def try_otp_for_stale(*, dry: bool) -> list[dict[str, Any]]:
             bank = {}
     reports: list[dict[str, Any]] = []
     sys.path.insert(0, str(REPO / "scripts"))
+    import jarvis_login_otp as login_otp
+    import jarvis_relogin_audit as audit
+
+    launchd = login_otp.launched_by_launchd()
+    run_id = audit.new_run_id("reconnect")
     for row in bank.get("stale") or []:
         match = str(row.get("match") or "")
         label = str(row.get("label") or match)
-        acc = None
-        for a in cfg.get("accounts") or []:
-            m = str(a.get("match") or "")
-            if m and (m in match or match in m):
-                acc = a
-                break
+        acc = account_by_match(cfg, match)
         if not acc:
             continue
         channel = normalize_otp_channel(acc.get("otp_channel"))
@@ -99,31 +96,19 @@ def try_otp_for_stale(*, dry: bool) -> list[dict[str, Any]]:
                 {"label": label, "otp": "unsupported_channel", "channel": channel}
             )
             continue
-        hint = str(acc.get("otp_sender_hint") or "")
         if dry:
             reports.append({"label": label, "otp": "dry_run", "channel": channel})
             continue
-        try:
-            from jarvis_transfer_otp import OtpFetchError, NeedsUserOtp, fetch_otp
-
-            fetch_otp(otp_channel=channel, sender_hint=hint, timeout_sec=45)
-            # 値は出さない（画面入力は bank_sync_manual --try-otp）
-            reports.append({"label": label, "otp": "obtained", "channel": channel})
-        except NeedsUserOtp:
-            reports.append({"label": label, "otp": "needs_user", "channel": channel})
-        except OtpFetchError as e:
-            reports.append(
-                {"label": label, "otp": "failed", "channel": channel, "reason": str(e)}
-            )
-        except Exception as e:
-            reports.append(
-                {
-                    "label": label,
-                    "otp": "error",
-                    "channel": channel,
-                    "reason": type(e).__name__,
-                }
-            )
+        ok, why = login_otp.preflight(channel)
+        audit.record(
+            "preflight", run_id=run_id, site=site_id_for(acc, match), step="N03",
+            actor="program", check="chat_db" if channel == "sms_messages" else "channel",
+            result="ok" if ok else "failed", reason="" if ok else why, launchd=launchd,
+        )
+        reports.append(
+            {"label": label, "otp": "ready" if ok else "preflight_failed",
+             "channel": channel, **({} if ok else {"reason": why})}
+        )
     return reports
 
 
@@ -139,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--try-otp",
         action="store_true",
-        help="OTP が出たら SMS/Gmail 取得→画面入力（値は出さない）。事前 probe も行う",
+        help="OTP が出たら SMS/Gmail 取得→画面入力（値は出さない）。事前点検（コードは取らない）も行う",
     )
     ap.add_argument(
         "--lock-wait",
@@ -171,8 +156,8 @@ def main(argv: list[str] | None = None) -> int:
 
     otp_reports: list[dict[str, Any]] = []
     if args.try_otp:
-        otp_reports = try_otp_for_stale(dry=args.dry_run)
-        print(json.dumps({"otp_probe": otp_reports}, ensure_ascii=False), file=sys.stderr)
+        otp_reports = preflight_for_stale(dry=args.dry_run)
+        print(json.dumps({"otp_preflight": otp_reports}, ensure_ascii=False), file=sys.stderr)
 
     manual = [
         str(PY),
@@ -244,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
                     "ok": False,
                     "reason": "otp_required",
                     "next": "OTP/画像認証。--try-otp で SMS/Gmail を試し、値は Jarvis が入力（チャット禁止）",
-                    "otp_probe": otp_reports,
+                    "otp_preflight": otp_reports,
                 },
                 ensure_ascii=False,
             )
@@ -322,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
             dry=args.dry_run,
         )
 
-    summary: dict[str, Any] = {"ok": True, "stale_before": stale_n, "otp_probe": otp_reports}
+    summary: dict[str, Any] = {"ok": True, "stale_before": stale_n, "otp_preflight": otp_reports}
     if STATE.is_file() and not args.dry_run:
         try:
             data = json.loads(STATE.read_text(encoding="utf-8"))

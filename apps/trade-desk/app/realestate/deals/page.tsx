@@ -103,16 +103,32 @@ export default async function RealEstateDealsPage({
     data: { user },
   } = await supabase.auth.getUser();
 
-  const [{ data: deals }, { data: criteria }, { data: ops }, { data: buyPlan }] =
+  const DEAL_COLUMNS =
+    "id, title, status, source, area, structure, price_man, yield_pct, match_score, updated_at, advice_json, summary_json, inquiry_status, inquiry_thread_id, inquiry_sent_at";
+  // 上位200件（match_score 順）だけだと、スコアの低い新着（[117調査]・[Grok調査] など）が一覧に出ない。
+  // 直近14日の候補（情報・内見）を別に読み、重ならない分だけ足す（2026-12-06）。
+  const recentSince = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+  const [
+    { data: topDeals },
+    { data: recentDeals },
+    { data: criteria },
+    { data: ops },
+    { data: buyPlan },
+  ] =
     await Promise.all([
       supabase
         .from("kurashift_re_deals")
-        .select(
-          "id, title, status, source, area, structure, price_man, yield_pct, match_score, updated_at, advice_json, summary_json, inquiry_status, inquiry_thread_id, inquiry_sent_at"
-        )
+        .select(DEAL_COLUMNS)
         .order("match_score", { ascending: false, nullsFirst: false })
         .order("updated_at", { ascending: false })
         .limit(200),
+      supabase
+        .from("kurashift_re_deals")
+        .select(DEAL_COLUMNS)
+        .in("status", ["info", "viewing"])
+        .gte("created_at", recentSince)
+        .order("created_at", { ascending: false })
+        .limit(100),
       supabase
         .from("kurashift_buy_plan_criteria")
         .select("kind, raw_text, sort_order, version_id")
@@ -129,6 +145,12 @@ export default async function RealEstateDealsPage({
         .eq("is_canonical", true)
         .maybeSingle(),
     ]);
+
+  const topIds = new Set((topDeals || []).map((d) => d.id));
+  const deals = [
+    ...(topDeals || []),
+    ...(recentDeals || []).filter((d) => !topIds.has(d.id)),
+  ];
 
   const watch = await readMacWatchStatus(120);
   const inquiryConfig = loadInquiryAutoConfig();

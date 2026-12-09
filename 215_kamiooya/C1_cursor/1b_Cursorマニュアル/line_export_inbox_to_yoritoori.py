@@ -257,7 +257,7 @@ def process_file(
     stats.total += 1
     content_hash = file_content_hash(path)
     prev = state.get("files", {}).get(content_hash)
-    if prev and prev.get("status") in ("imported", "repaired", "failed"):
+    if prev and prev.get("status") in ("imported", "repaired", "failed", "skipped_duplicate"):
         stats.skipped += 1
         stats.messages.append(f"スキップ（処理済み hash）: {path.name}")
         # 取込済みの再送コピーは退避して inbox を収束させる（failed は目視のため残す）
@@ -265,7 +265,7 @@ def process_file(
             not dry_run
             and not leave_in_inbox
             and not no_move
-            and prev.get("status") in ("imported", "repaired")
+            and prev.get("status") in ("imported", "repaired", "skipped_duplicate")
         ):
             proc_dir = export_root / "processed" / datetime.now().strftime("%Y-%m-%d")
             proc_dir.mkdir(parents=True, exist_ok=True)
@@ -285,6 +285,10 @@ def process_file(
         stats.skipped += 1
         stats.messages.append(f"スキップ（本文重複）: {path.name} → {route.folder}")
         if not dry_run:
+            if not no_move and not leave_in_inbox:
+                proc_dir = export_root / "processed" / datetime.now().strftime("%Y-%m-%d")
+                proc_dir.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(path), str(unique_dest(proc_dir, path.name)))
             state.setdefault("files", {})[content_hash] = {
                 "status": "skipped_duplicate",
                 "file": path.name,

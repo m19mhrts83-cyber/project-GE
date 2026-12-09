@@ -48,6 +48,7 @@ Deno.test('cached query vectors still retrieve fresh sources and generate each a
   }
   if(url.pathname.endsWith('/knowledge_sources'))return Response.json([{id:1,source_key:'s',title:'fixture video',video_url:'https://vimeo.com/123'}]);
   if(url.pathname.endsWith('/app_qa_search_events')){events.push(body);return Response.json([], {status:201});}
+  if(url.pathname.endsWith('/comments'))return Response.json([]); // 融資情報1・2の確認（12/9）。分類なし＝除かない
   throw new Error('unexpected fixture transport');
  };
  try{
@@ -88,6 +89,7 @@ Deno.test('independent retrieval starts early and video metadata does not wait f
   }
   if(url.pathname.endsWith(':generateContent')){generationCalls++;const prompt=body.contents[0].parts[0].text;for(const value of ['same comment','same video','same LINE'])assert.ok(prompt.includes(value));return Response.json({candidates:[{content:{parts:[{text:'answer (コミュニティ1、セミナー1、LINEオプチャ1)'}]}}]});}
   if(url.pathname.endsWith('/app_qa_search_events'))return Response.json([], {status:201});
+  if(url.pathname.endsWith('/comments'))return Response.json([]); // 融資情報1・2の確認（12/9）。分類なし＝除かない
   throw new Error('unexpected fixture request');
  };
  const query='parallel-fixture-'+crypto.randomUUID();

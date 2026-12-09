@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
@@ -188,6 +189,25 @@ def build_export_message_blocks(messages: list, target: ExportTarget) -> str:
     return "\n".join(parts)
 
 
+def filter_new_messages(content: str, messages: list) -> list:
+    """md にまだ無いメッセージだけを返す。
+
+    公式エクスポートは毎回トーク全履歴が入るので、追記済みの行
+    （日時・発言者・本文が同じ）は除く。同じ行が複数回ある場合は件数で合わせる。
+    """
+    from line_export_placeholder_repair import _format_message_body
+
+    existing = Counter(line.strip() for line in content.splitlines())
+    new = []
+    for msg in messages:
+        key = _format_message_body(msg).strip()
+        if "\n" not in key and existing[key] > 0:
+            existing[key] -= 1
+            continue
+        new.append(msg)
+    return new
+
+
 def append_export_to_md(
     md_path: Path,
     path: Path,
@@ -348,6 +368,22 @@ def import_line_export_file(
             md_path=md_path,
             message="同一内容を直近ですでに追記済み",
         )
+
+    if parsed_messages and not plain and not no_dedup:
+        total = len(parsed_messages)
+        parsed_messages = filter_new_messages(
+            md_path.read_text(encoding="utf-8"), parsed_messages
+        )
+        if not parsed_messages:
+            return ImportResult(
+                status="skipped_duplicate",
+                folder=target.folder,
+                md_path=md_path,
+                message=f"{total}件すべて追記済み",
+                export_messages=export_messages,
+            )
+        if len(parsed_messages) < total:
+            decision = f"追記済み {total - len(parsed_messages)}件を除いて追記"
 
     if parsed_messages and not plain and decision and "追記" in decision:
         decision = decision.replace("全文追記", f"{len(parsed_messages)}件を最新順に追記")

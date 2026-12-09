@@ -81,6 +81,7 @@
     { "time": "05:50", "block": "banto", "who": "番頭さん", "status": "run", "what": "朝の巡回。前夜からの変化を先回りで確認" },
     { "time": "06:30", "block": "grok", "bot": "weather", "status": "run", "what": "天気をSlackへ直接投稿" },
     { "time": "07:30", "block": "000", "agent": "211", "what": "返信・案内文の下書き（200室は大佐が代わりに見る）" },
+    { "time": "07:30", "block": "000", "lead": "000", "status": "run", "days": [6], "what": "大佐語録を集める（もじり・格言。AIなし・Mac）" },
     { "time": "08:00", "block": "600", "agent": "615", "days": [1, 4], "what": "円相場の動きを報告" },
     { "time": "08:30", "block": "000", "lead": "000", "status": "run", "days": [3, 6], "what": "Todoistの消化を束ねる" },
     { "time": "08:38", "block": "100", "agent": "116", "days": "weekdays", "what": "朝のメールから要対応を拾う" },

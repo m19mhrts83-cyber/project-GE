@@ -1,8 +1,13 @@
 # 定時キックとの二重実行ガード（reusable）
 #
-# GHA の schedule は混雑で 2〜6 時間遅れる（46_週次レビュー）。時刻が要るジョブは
+# GHA の schedule は混雑で遅れる（2〜6 時間、日によって 17〜23 時間）。時刻が要るジョブは
 # Mac launchd（scripts/jarvis_gha_precise_kick.py）が定刻に workflow_dispatch で起動する。
-# 遅れて来た schedule 実行は、直近 N 時間に dispatch 実行があれば skip=true を返す。
+# 遅れて来た schedule 実行は、その cron の枠（直前に発火した時刻）以降に
+#   - dispatch（failure/cancelled 以外）がある、または
+#   - 別の schedule 実行が本体まで走った
+# なら skip=true を返す。判定は scripts/gha_kick_slot.py（キック側と同じ数え方）。
+# 2026-12-08 までは「直近 8 時間に dispatch」で数えていたため、8 時間を過ぎて着いた遅延便が
+# 同じ枠をもう一度走らせていた。実行一覧を読めないときは二重を避けて skip する。
 # Mac が寝ていて定刻キックが無い日は schedule がそのまま走る（従来どおりの保険）。
 #
 # 使い方（呼び出し側）:
@@ -16,45 +21,48 @@ name: _kick-guard
 
 on:
   workflow_call:
-    inputs:
-      window_hours:
-        type: number
-        required: false
-        default: 8
     outputs:
       skip:
         value: ${{ jobs.check.outputs.skip }}
 
 permissions:
   actions: read
+  contents: read
 
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     outputs:
       skip: ${{ steps.c.outputs.skip }}
     steps:
+      - if: github.event_name == 'schedule'
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/gha_kick_slot.py
+            config/gha_precise_kick.yaml
+          sparse-checkout-cone-mode: false
       - id: c
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          WINDOW_H: ${{ inputs.window_hours }}
+          CRON: ${{ github.event.schedule }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           if [[ "$EVENT" != "schedule" ]]; then
             echo "skip=false" >>"$GITHUB_OUTPUT"; exit 0
           fi
+          python3 -c "import yaml" 2>/dev/null || python3 -m pip install --quiet --user --break-system-packages pyyaml
           wf_path="${GITHUB_WORKFLOW_REF%@*}"
           wf_file="${wf_path##*/}"
-          since="$(date -u -d "-${WINDOW_H} hours" +%Y-%m-%dT%H:%M:%SZ)"
-          n="$(gh run list -R "$GITHUB_REPOSITORY" -w "$wf_file" -e workflow_dispatch -L 20 \
-                --json createdAt,conclusion \
-                --jq "[.[] | select(.createdAt >= \"$since\") | select(.conclusion != \"failure\" and .conclusion != \"cancelled\")] | length" \
-                || echo 0)"
-          if [[ "${n:-0}" -gt 0 ]]; then
-            echo "::notice::定刻キック済み（${WINDOW_H}h 以内に dispatch ${n} 件）→ 遅延 schedule は skip"
-            echo "skip=true" >>"$GITHUB_OUTPUT"
-          else
-            echo "skip=false" >>"$GITHUB_OUTPUT"
+          out="$(python3 scripts/gha_kick_slot.py guard --repo "$GITHUB_REPOSITORY" \
+                   --workflow "$wf_file" --cron "$CRON" --run-id "$GITHUB_RUN_ID")"
+          rc=$?
+          echo "$out" | grep -v '^skip='
+          skip="$(echo "$out" | sed -n 's/^skip=//p' | tail -1)"
+          if [[ $rc -ne 0 || -z "$skip" ]]; then
+            echo "::error::guard の判定に失敗 → 二重実行を避けて skip"
+            skip=true
           fi
+          echo "skip=${skip}" >>"$GITHUB_OUTPUT"

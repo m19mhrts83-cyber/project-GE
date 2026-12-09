@@ -199,7 +199,8 @@ class NotifyTest(P2Base):
         self.assertEqual([c for c, _ in self.posts], ["consult", "hub"])
         self.assertIn("/313/bulk", self.posts[0][1])
         self.assertTrue(self.posts[0][1].startswith("【相談】318 Todoist消化"))
-        self.assertTrue(self.posts[1][1].startswith("【報告】318 Todoist消化"))
+        self.assertTrue(self.posts[1][1].startswith("【318 Todoist消化係：手動の消化】"))
+        self.assertIn("｜アイテム380｜次 ", self.posts[1][1].splitlines()[0])
         self.posts.clear()
         run = self.run_once(t, publish=True, send_slack=True)
         self.assertEqual([c for c, _ in self.posts], ["hub"])  # 同じ件をもう一度知らせない

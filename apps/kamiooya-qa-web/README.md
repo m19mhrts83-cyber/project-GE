@@ -48,3 +48,22 @@
 既存 `jarvis_westudy_whisper_fallback.py` は字幕ゼロだけを対象にするため、字幕あり動画にはそのまま使えない。
 ローカルの `EmbedResolver`・`download_audio`・`Transcriber` で別版を準備できるが、原本は残す。
 既存取込は字幕ハッシュが変わると停止する仕様なので、取り直した版の登録はバックアップ・旧チャンクの扱い・再埋め込み費用を確認した別の承認作業にする。
+
+## 融資情報1・2を検索対象から外す（2026-12-09 第5回運営協議）
+
+**今は運営・松野さんだけ（12/9 松野さん「まだ全体適用は待って」）。** 対象は管理者の役割（admin・master_admin）を持つ人で、役割はサーバーが会員情報から決める（DB のスイッチ表は使わない）。会員は PR #980 前と同じ。
+
+- 全員に広げる時: `lib/loanForum.ts` の `LOAN_POLICY_STAGE` を `'all'` にする（1行）。あわせて `scripts/jarvis_kamiooya_release_definition.py` の `APPLY_LOAN_FORUM_SQL` を `True` にすると Raimo の AI 回答（fast 等）の検索からも除く。反映は `semantic-search,raimo-auth` の deploy と `publish_raimo_1346.py`。
+- 判定の道: raimo-auth が `/features` に `loan_policy` を足す（画面の注意書き）・検索タブの一覧と `/comments-by-id` で除く・意味検索に `loan_policy:true` を付ける。運営・松野さんの答えは会員の共通回答キャッシュに入れない。
+- Raimo 側の行は融資情報の投稿の多く（12/9 時点で約3,600件）が分類なし（画面は `forum_category_lookup` で補う）。そのため検索タブの一覧は分類に加え、Supabase の `comments.forum_category` から引いた comment_id でも除く（raimo-auth、10分キャッシュ、読めなければ対象者には一覧を出さない）。`APPLY_LOAN_FORUM_SQL` の SQL は分類だけを見るので、全員に広げる時も一覧の除外は raimo-auth が担う。
+- 今の限界: Raimo の AI 回答（fast 等）は Raimo 側の SQL なので、運営・松野さんにも融資情報が残る（全員に広げる時に `APPLY_LOAN_FORUM_SQL` で除く）。
+
+コミュニティの「融資情報1」「融資情報2（不動産会社提携ローン）」は、AIナビの検索タブにもQ&Aの根拠にも出さない。DBの行は消さず、読む側で除く。資金調達ほか他のトピック・講座動画の字幕は今までどおり。
+
+- 正本: `lib/loanForum.ts`（分類の先頭一致・決まった文面・判定）。
+- 検索タブの一覧: `raimo-auth` の adapter で除く（除いた分は次のページで埋めて500件ずつ返す。`/comments-by-id` も除く）。Raimo 側の SQL（`LOAN_FORUM_SQL`）は全員に広げる時だけ。
+- Q&A: `semantic-search` が意味検索で拾った投稿の分類を引き、融資情報1・2を除く（引けない時は投稿を使わない）。グルコン融資一覧（`glucon_loan_table`）もフォーラムの投稿は使わず字幕だけで作る。
+- 融資情報を探す質問: 決まった文面だけを返す（AIを呼ばない）。判定に漏れた質問は回答AIが印 `[[LOAN_INFO_EXCLUDED]]` を出し、サーバーが同じ文面に差し替える。講座動画の中の融資の話は対象外（字幕から答える）。
+- 文面の差し替え: 答えの2段落目は `LOAN_INFO_LEAK_NOTICE`、画面の札の文言は `app.js` の `MEMBER_NOTICE_TEXT`。それぞれそこだけ変える。
+- 共通回答キャッシュの鍵を `qa-cache-v3` に変えた（会員にも外していた間の使い回しを読まない）。
+- 本番反映: Edge Function `semantic-search,raimo-auth` と、Raimo の画面・API（`publish_raimo_1346.py`）の両方。

@@ -21,8 +21,31 @@
 試運転1回目: run_id `117-20261206-124540-orca-59bb`（手動・日曜・117 の日）→ 状態「正常」。調査2・合格2・取込(試)2・B2。
 分かった事: 2件は同じ物件を別の会社が載せた掲載で、URL の指紋では除けなかった（U6）。
 
+2026-12-06（松野さん決定を受けて）: 工程07 に KURASHIFT `kurashift_re_deals` への直接書き込み（114 と同じ接続・指紋で upsert）、工程09 に Supabase の台帳 `property_research_117_runs`（回ごとに1行）と画面 `/agent-handoffs` を足した。偽の Supabase を使ったテストで insert／update／同じ結果の再実行で重複なし／接続失敗の持越しを確認。本番の migration・本番の書き込みは未実施。
+
+本番初回（2026-12-06 23:02〜23:04・手動・日曜＝117 の日）: migration `20261206_property_research_117_runs.sql` を本番 Supabase に適用（表あり・RLS 有効・anon は読めない）。run_id `117-20261206-230204-orca-e7e6`: 対象1（もう1件は同じ物件の別会社掲載とみて候補から外した・U6）→ 合格1 → dry-run で照合（新規 insert 1）→ apply で `kurashift_re_deals` に1行（[117調査]・source 列 other・summary_json の調査元 orca・状態 info）と台帳1行（成功・正常）。114 の振分は B。工程05 の土地評価は国税庁 令和8年分 評価倍率表で倍率方式（宅地1.1倍）まで確認、評価額は非公開のため土地値は不明。
+- 画面: `/agent-handoffs` の「117 物件調査の台帳」に1行出た。KURASHIFT は `?deal=<id>` で案件詳細が開く。千三つの一覧（match_score 順の上位200件）には出なかった → 直した（下）。
+- 試運転の置き場は本番と混ぜないよう `~/.jarvis_state/117_trial_20261206/` に退避（試運転の seen が本番の取込を「重複」と扱うため）。
+- 日次報告の文面が apply でも「試運転」「取込(試)」のままだった → 直した（apply は「【報告】117 物件調査代行」「取込」、dry-run は「取込(予定)」）。
+- 一覧に出ない件の直し: (a) 117 の insert に S1 の [Grok調査] 行と同じ計算（`score_text`＋`grok_match_score`・買い進め条件を読む）で match_score を付ける。部品を読めない時は列を入れない。初回の行は同じ計算で 10.5 を後から入れた。(b) KURASHIFT `/realestate/deals` は上位200件に加え、直近14日の候補（情報・内見）を最大100件読んで足す（スコアの低い新着も一覧に出る）。
+
 ## 次の一手
 
-1. 松野さんが決める2点: 共通担当台帳の置き場（U3）・KURASHIFT への取込方法（U8）
-2. ホーク・番頭の成果を日次ログへ入れる方法（U17）と、曜日の初期値と S1 の定時（月水金）のずれ
+1. 松野さんが決める1点: 共通担当台帳の置き場（U3）。KURASHIFT への取込方法（U8）は 2026-12-06 決定・実装済み（本番の migration 適用と初回 apply は 2026-12-06 に済み）
+2. ホーク・番頭の成果を日次ログへ入れる方法（U17）。曜日は確定（2026-12-06 松野さん: ホーク=月金・番頭=水・117=火木土日）。S1 の定時から水曜を外す直しは本番に入る時に大佐からホークへ
 3. 了承後: 本番の deals 取込（読み返し）→ 114 への引渡し → Slack 投稿 → 定時
+
+## 2026-12-07 共通の表 第2段（二重書き）
+
+- `jarvis_property_research_117.py` が、`--mode apply` の回だけ共通の表（`property_research_claims`／`property_research_runs`）にも書く: 担当権を取った直後に `claim_take`、返却で `claim_release`、台帳書込みで `run_insert`。
+- 判断（誰が担当か）は今のローカル台帳のまま。今の台帳 `property_research_117_runs` への書込みも変えない。
+- 新しい表への書込みが失敗・拒否されても本処理は止めず、`~/.jarvis_state/117/new_tables.log.jsonl` に種類だけ残す（物件名・URL・鍵は書かない）。
+- 試運転（trial）・dry-run は新しい表に触らない。テスト: `scripts/tests/test_property_research_117.py` の `DualWrite`。
+
+## 2026-12-08 候補の自動作成（松野さん決定: 定時は apply・1日5件・紹介フォーム由来も含める）
+
+- 工程04: dry-run／apply の回は KURASHIFT deals の未調査の新着から候補を作る（`build_candidates_from_deals`・`week_plan.yaml` の `candidate_source`）。試運転は手入れの候補だけ。読めない日は「失敗（対象を取得できない）」で台帳に残る。
+- 上限: trial は `trial_limit`（2件）、dry-run／apply は `daily_limit`（5件）。
+- 取込: 候補の `deal_id` で照合し、同じ行に追記（新しい行は作らない）。共通の表の回に `deals_ref`（行 ID だけ）。
+- 手元の確認（2026-12-08 11:57・本番を読むだけ・非公開の別フォルダで担当台帳と seen.json は本番分を使わない）: deals 175件 → ふるい落ち70 → 候補105（紹介フォーム由来41）→ 上限で5件。本番の deals へは書いていない。
+- 残り: Orca 自動化の手順を `--mode apply` に（大佐）。初回の定時のあと、114 の走査が追記した行を拾ったかを確かめる。

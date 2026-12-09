@@ -204,3 +204,23 @@ Site URL = `https://jarvis-dashboard-amber.vercel.app`、Redirect に `/auth/cal
 cd ~/git-repos/apps/jarvis-dashboard
 npx vercel --prod
 ```
+
+## 大佐語録（/taisa-goroku・2026-12-09・アイテム382）
+
+- 大佐（000）が返事に添えたもじり・格言。表は `taisa_quotes`（`supabase/migrations/20261209_taisa_quotes.sql`・service_role のみ）
+- 集める: `scripts/jarvis_taisa_goroku.py --push`（AI なし・土曜 07:30 の launchd `launchd/install_taisa_goroku_weekly_launchd.sh`）
+- 画面: 週は土〜金・新しい順・`?kind=mojiri|kakugen` で絞る・既定は直近4週（「もっと前」で8週ずつ）。部品は `lib/taisaGoroku.ts`
+
+## KPI（/kpi・2026-12-08・アイテム366）
+
+仕組みが回っているかを数字でまとめて見る入口。1 KPI＝1枚のカード（今の値・目標・前週比・小さな推移・鮮度・定義とデータ元）。目標に届かない物を上に並べ、取れない物は「未接続」、協議中の物は「準備中」と出す（0 と偽らない）。計算は `lib/kpi.ts`（テスト `tests/kpi.test.mjs`）。
+
+- 既存の置き場を読むだけ: owner_decisions・integrity_checks・metrics（agent_weekly_activity・cashflow）・sync_meta.ai_usage_now・voice_corrections・`data/agentTeamChanges.json`
+- Mac が写す物（朝の Mac 更新・毎日 12:00 の Zaim CSV 取込みの後）:
+  - `scripts/jarvis_zaim_link_kpi.py --push` → sync_meta `kpi_zaim_link`（口座ごとの詳細・ログイン後だけ）＋ metrics `kpi_zaim_link_ok_ratio`（毎日の推移・件数だけ）
+  - `scripts/jarvis_kpi_mac_push.py --push` → sync_meta `kpi_mac_sources`（LINE 本文取得率・大きなプロジェクトの進捗）＋ metrics `kpi_line_textual_rate`
+  - `scripts/jarvis_kpi_work_flow.py --push` → metrics `kpi_flow_week`（entity=orca／todoist・週頭ごとにイン・アウト（済み／取りやめ）・残数・ボット別）＋ sync_meta `kpi_work_flow`（集計時刻・読めなかった理由）。Orca の自動実行で毎日1回。Todoist の削除は活動ログが7日ほどしか読めないので、非公開の `.jarvis_state/kpi_work_flow_todoist.json`（ID と日時だけ）に貯める
+- Zaim 連携の分母（2026-12-08 改め）: 連携設定ページの全口座 − 既知の連携不可 − Zaim で非表示の口座（`jarvis_zaim_online_accounts.py` が口座設定ページ /accounts の「非表示の口座」を読む。読めない時は「読めない」と出し、予備として非公開ファイルの hidden で外せる） − 松野さんが「解除」と決めた口座。手動のみ・長期停止は決めるまで分母に入れたまま「要判断」。名簿に無い口座は自動で「名簿外」（`jarvis_zaim_bank_sync_check.py` の要約にも件数だけ添える。再接続の自動処理は名簿の口座だけのまま）。決めた区分は Mac の `.jarvis_state/zaim_link_decisions.private.json`（見本 `*.example.json`）
+- 大きなプロジェクトは `config/kpi_projects.json` に入口のアイテム番号だけ置く。残り・済みは Orca のアイテムから数える（手で書く台帳は作らない）
+- 安定した KPI は `lib/kpi.ts` の `GRADUATED` に入れると「卒業（記録だけ）」へ移る。記録は止めない
+- 金額・口座名はコードに書かない。画面はログイン後に Supabase から読む

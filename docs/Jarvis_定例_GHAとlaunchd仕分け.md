@@ -31,8 +31,16 @@ GHA の `schedule` は混雑で **2〜6 時間遅れる**（実測は [`46_週�
 | 層 | 役割 |
 |---|---|
 | Mac launchd（10 分おき）`scripts/jarvis_gha_precise_kick.py` | `config/gha_precise_kick.yaml` の定刻〜90 分の間に `gh workflow run` で 1 日 1 回起動（AI なし） |
-| workflow 側 `guard` ジョブ（`_kick-guard.yml`） | 遅れて来た `schedule` は、直近 8 時間に dispatch があれば skip |
+| workflow 側 `guard` ジョブ（`_kick-guard.yml`） | 遅れて来た `schedule` は、その cron の枠（直前に発火した時刻）以降に dispatch か、本体まで走った別の schedule があれば skip |
 | Mac が寝ていた日 | キックなし → `schedule` が従来どおり走る（保険） |
+
+**「その枠は実行済みか」の数え方（2026-12-08 の直し・`scripts/gha_kick_slot.py`）**: キック側も guard 側も「枠の時刻以降に作られた実行」だけを数える。
+
+- キック側の枠＝今日の `time`（JST）。0 時以降ではない。前日枠の遅延便（朝 1〜7 時に着く）は数えない。
+- guard 側の枠＝`github.event.schedule` の cron が直前に発火した時刻。経過時間（旧 8 時間）では数えない。
+- 判定中の schedule（本体を走らせるかまだ不明）があればキックは次の回まで待つ。実行一覧を読めないときはキックしない・guard は skip（どちらも二重を避ける側）。
+- 本便の列は `cancel-in-progress: false`（走っている定刻キックの回を遅延 schedule が途中で止めない。待った後 guard が skip）。
+- 設定は `config/gha_precise_kick.yaml`（`guard:` に読む件数など）。`time` は workflow の cron と同じ枠にする（テストが突き合わせる）。
 
 対象を足すとき: yaml に 1 行＋その workflow に `guard` ジョブと `needs: guard`／`if: needs.guard.outputs.skip != 'true'` を入れる（入れないと二重実行）。
 導入: `zsh scripts/install_gha_precise_kick_launchd.sh`／停止: `JARVIS_GHA_PRECISE_KICK_DISABLE=1`

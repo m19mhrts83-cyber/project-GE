@@ -30,8 +30,8 @@
    - 失敗見回り: `needs_refill` / stale marks / bridge NG
    - 日報メールの `--mark` 取込: `mgmt-`=管理会社台帳／`repair-`=修繕台帳／他=RE台帳。失敗行があるメールは処理済みにせず再取込（2026-11-25）
 2. **取得・確認**
-   - S2/S4/S9 各 YAML の pending/discovered と日次枠
-   - GHA は Secrets（gzip|B64）から YAML materialize。inbox 消化は Mac
+   - S2/S9 は Supabase の業者表、S4 は YAML の pending/discovered と日次枠
+   - GHA は S2/S9 を表から直接読み、S4 だけ Secret（gzip|B64）から YAML を作る。inbox 消化は Mac
 3. **まとめ**
    - **GHA**: `--skip-refill`（Drive 書かない）。sync_meta＋Slack のみ
    - **Mac**: 不足時 outbox_to_teams/re:

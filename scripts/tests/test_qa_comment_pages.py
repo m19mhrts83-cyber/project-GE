@@ -20,3 +20,25 @@ def test_release_definition_always_has_comment_pages():
     src = yaml.safe_load(next(root.glob('215_kamiooya/C1_cursor/*/*/WeStudy_API_secret_admin_upgrade.yaml')).read_text())
     eps = [r['endpoint'] for r in release_definition(src)['api']]
     assert eps.count('POST /internal/read/comments-page') == 1
+
+
+def test_release_definition_loan_forum_sql_follows_switch():
+    # 12/9: 今は運営・松野さんだけ（raimo-auth で除く）。Raimo の SQL は APPLY_LOAN_FORUM_SQL=True（全員）の時だけ入る
+    import sys, yaml
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import jarvis_kamiooya_release_definition as rd
+    root = Path(__file__).resolve().parents[2]
+    src = yaml.safe_load(next(root.glob('215_kamiooya/C1_cursor/*/*/WeStudy_API_secret_admin_upgrade.yaml')).read_text())
+    names = ('internalReadCommentsPage', 'listComments', 'gatewayRead_listComments', 'sendMessage', 'sendMessageFast')
+    def sqls(api):
+        return [s['tableFetchMany']['whereRaw']['sql'] for r in api if r['name'] in names for s in r['steps'] if s.get('tableFetchMany', {}).get('table') == 'comments']
+    assert rd.APPLY_LOAN_FORUM_SQL is False
+    off = sqls(rd.release_definition(yaml.safe_load(yaml.safe_dump(src)))['api'])
+    assert off and all(rd.LOAN_FORUM_SQL not in s for s in off)
+    rd.APPLY_LOAN_FORUM_SQL = True
+    try:
+        on = sqls(rd.release_definition(yaml.safe_load(yaml.safe_dump(src)))['api'])
+    finally:
+        rd.APPLY_LOAN_FORUM_SQL = False
+    assert on and all(s.count(rd.LOAN_FORUM_SQL) == 1 for s in on)

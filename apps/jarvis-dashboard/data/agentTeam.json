@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-06T22:16:19+09:00",
+  "updated": "2026-12-09T22:53:19+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -12,7 +12,7 @@
   },
   "counts": {
     "候補": 15,
-    "設計中": 11,
+    "設計中": 12,
     "製作中": 4,
     "運用確認": 9,
     "運用": 1,
@@ -211,16 +211,17 @@
         "813",
         "814",
         "815",
-        "816"
+        "816",
+        "817"
       ],
       "grok_bot_ids": [
         "app_dev"
       ],
       "counts": {
-        "ai": 6,
+        "ai": 7,
         "grok": 1,
         "paired": 0,
-        "ai_only": 6,
+        "ai_only": 7,
         "grok_only": 1
       }
     },
@@ -1715,7 +1716,7 @@
       "schedule": "毎日の定時（時刻未決・未実装）／ホークの止まり予告／手動／週次振返り（非同期・未実装）",
       "tool_assigned": "",
       "tool_fit": "",
-      "tool_notes": "曜日ごとの基本の担当（ホーク月木・番頭水・117火金土日）で当日の担当を1者だけ決め、動けない時だけ117が代理。公開情報で調べて deals に保存し114へ渡す（設計v3・2026-12-06）。代行分は114で必ずB。送信しない。試運転用プログラムあり（scripts/jarvis_property_research_117.py・本番未接続）",
+      "tool_notes": "曜日ごとの基本の担当（ホーク月金・番頭水・117火木土日）で当日の担当を1者だけ決め、動けない時だけ117が代理。公開情報で調べて deals に保存し114へ渡す（設計v3・2026-12-06）。代行分は114で必ずB。送信しない。試運転用プログラムあり（scripts/jarvis_property_research_117.py・本番未接続）",
       "note": "設計中（2026-12-06 設計v3・第1段の試運転1回）。flow.json が正。未確認17点あり",
       "summary": "ホークの使用量・稼働に左右されず毎日の物件調査を続ける。週の担当表で当日の担当を1者だけ決め、公開情報で調べて 114 へ渡す（設計v3・2026-12-06）",
       "flow_summary": "ホークの使用量・稼働に左右されず毎日の調査を続ける。週の担当表で当日の担当を1者だけ確保し、公開情報で調べて KURASHIFT deals に保存し、114へ渡す（117の代行分 `source=orca` は114で必ずB。松野さんのYesまで送信しない。117は送信しない）。週次振返りは日次の流れとは別に動く。",
@@ -1737,12 +1738,12 @@
           {
             "name": "CLI",
             "level": "○（試運転）",
-            "detail": "`scripts/jarvis_property_research_117.py`（書き込みは `~/.jarvis_state/117/` だけ）"
+            "detail": "`scripts/jarvis_property_research_117.py`（既定 `--mode trial` は `~/.jarvis_state/117/` だけ。`--mode apply` は 114 と同じ Supabase 接続で KURASHIFT deals に upsert・台帳 `property_research_117_runs` に1行。本番初回は 2026-12-06 に手動で実施済み。定時は松野さんの確認後）"
           },
           {
-            "name": "launchd／定時",
-            "level": "×（今回は作らない）",
-            "detail": ""
+            "name": "定時",
+            "level": "○",
+            "detail": "Orca 自動化（火木土日 8:00）。launchd は使わない"
           },
           {
             "name": "ログインが要るブラウザ操作",
@@ -1774,9 +1775,9 @@
           },
           {
             "id": "schedule",
-            "on": false,
-            "detail": "毎日の定時（時刻は未決。以前の案は S1 稼働日の月水金 11:30）。週次振返りは別の定時（未決）",
-            "raw": "時間: 毎日の定時（時刻は未決。以前の案は S1 稼働日の月水金 11:30）。週次振返りは別の定時（未決）"
+            "on": true,
+            "detail": "火木土日 8:00（Orca 自動化）。週次振返りは別の定時（未決）",
+            "raw": "時間: 火木土日 8:00（Orca 自動化）。週次振返りは別の定時（未決）"
           },
           {
             "id": "event",
@@ -1792,9 +1793,10 @@
           }
         ],
         "trigger_kinds_on": [
-          "human"
+          "human",
+          "schedule"
         ],
-        "trigger_kinds_label": "人依頼",
+        "trigger_kinds_label": "人依頼 · 時間",
         "triggers_filled": true,
         "when": "毎日の定時（時刻未決・未実装）／ホークの止まり予告／手動／週次振返り（非同期・未実装）",
         "registry_trigger": "時間＋イベント＋人",
@@ -8048,9 +8050,15 @@
             "path": "docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/docs/saved-minutes-to-todo.md",
             "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/docs/saved-minutes-to-todo.md",
             "kind": "doc"
+          },
+          {
+            "title": "話者声紋照合_PoC_20261208.md",
+            "path": "docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/docs/話者声紋照合_PoC_20261208.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/docs/話者声紋照合_PoC_20261208.md",
+            "kind": "doc"
           }
         ],
-        "procedure_count": 7,
+        "procedure_count": 8,
         "source": "claude+registry+ops_yaml"
       }
     },
@@ -9395,6 +9403,149 @@
             "title": "AGENTS.md",
             "path": "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/816_Slack俯瞰連携係/AGENTS.md",
             "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/816_Slack俯瞰連携係/AGENTS.md",
+            "kind": "doc"
+          }
+        ],
+        "procedure_count": 6,
+        "source": "claude+registry+ops_yaml"
+      }
+    },
+    {
+      "id": "817",
+      "name": "UIUX磨き係",
+      "path": "800_俯瞰UI・投影更新室/817_UIUX磨き係",
+      "department_id": "800",
+      "department_name": "俯瞰UI・投影更新室",
+      "genre_id": "apps",
+      "genre_name": "アプリ・俯瞰",
+      "status": "設計中",
+      "status_detail": "",
+      "status_icon": "🔵",
+      "report": "report",
+      "trigger": "時間（毎朝9:00起動・金12:00報告）",
+      "schedule": "毎朝9:00",
+      "tool_assigned": "claude_code",
+      "tool_fit": "B",
+      "tool_notes": "隊長ボット＋工兵。scripts/jarvis_uiux_week.py（AI不要）",
+      "note": "毎日1テーマで3アプリのUI/UXを磨く。隊長はポン隊長（ボット名 800俯瞰UI_ポン隊長）。採点表の改善ポイントと未磨きのページから選び、点数の推移を残す",
+      "summary": "未記入",
+      "flow_summary": "",
+      "builder_tag": "",
+      "mixup_kind": "",
+      "grok_counterpart": "",
+      "flowforge_id": "",
+      "flowforge_url": "",
+      "flowforge_share_url": "",
+      "flowforge_edit_url": "",
+      "permissions": {
+        "can_do": "毎日1テーマで3アプリのUI/UXを磨く。隊長はポン隊長（ボット名 800俯瞰UI_ポン隊長）。採点表の改善ポイントと未磨きのページから選び、点数の推移を残す",
+        "methods": [
+          {
+            "name": "チャット・検索",
+            "level": "○",
+            "detail": ""
+          },
+          {
+            "name": "外部連携（API/MCP）",
+            "level": "○",
+            "detail": "Slack #report、Nody /uiux（loopware）"
+          },
+          {
+            "name": "CLI",
+            "level": "○",
+            "detail": "scripts/jarvis_uiux_week.py・jarvis_uiux_loop.py、gh（PR）"
+          },
+          {
+            "name": "ブラウザ",
+            "level": "○",
+            "detail": "前後の画面の確認（PC とスマホ幅）"
+          }
+        ],
+        "methods_filled": true,
+        "env_keys": [],
+        "site_logins": [],
+        "site_logins_summary": "なし",
+        "has_site_logins": false,
+        "human_gate": "お金・外に出す・消す。",
+        "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
+        "source": "claude+permissions_yaml"
+      },
+      "ops": {
+        "trigger_kinds": [
+          {
+            "id": "human",
+            "on": false,
+            "detail": "人が頼む",
+            "raw": "人が頼む"
+          },
+          {
+            "id": "schedule",
+            "on": true,
+            "detail": "毎朝 9:00（Orca 定時）。報告は金 12:00",
+            "raw": "時間（スケジュール）: 毎朝 9:00（Orca 定時）。報告は金 12:00"
+          },
+          {
+            "id": "event",
+            "on": false,
+            "detail": "何かが届いたら",
+            "raw": "何かが届いたら:"
+          },
+          {
+            "id": "watch",
+            "on": true,
+            "detail": "松野さんの指摘（Slack／大佐）→ 小さい物はその日のうちに直す",
+            "raw": "変化・失敗を見回ったら: 松野さんの指摘（Slack／大佐）→ 小さい物はその日のうちに直す"
+          }
+        ],
+        "trigger_kinds_on": [
+          "schedule",
+          "watch"
+        ],
+        "trigger_kinds_label": "時間 · 見回り",
+        "triggers_filled": true,
+        "when": "毎朝9:00",
+        "registry_trigger": "時間（毎朝9:00起動・金12:00報告）",
+        "registry_schedule": "毎朝9:00",
+        "primary_report": "report",
+        "report_channels": [
+          "report"
+        ],
+        "reports": [],
+        "procedures": [
+          {
+            "title": "CLAUDE.md",
+            "path": "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/CLAUDE.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/CLAUDE.md",
+            "kind": "doc"
+          },
+          {
+            "title": "TASK.md",
+            "path": "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/TASK.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/TASK.md",
+            "kind": "doc"
+          },
+          {
+            "title": "flow.md",
+            "path": "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.md",
+            "kind": "doc"
+          },
+          {
+            "title": "README.md",
+            "path": "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/README.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/README.md",
+            "kind": "doc"
+          },
+          {
+            "title": "PROGRESS.md",
+            "path": "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/PROGRESS.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/PROGRESS.md",
+            "kind": "doc"
+          },
+          {
+            "title": "AGENTS.md",
+            "path": "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/AGENTS.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/AGENTS.md",
             "kind": "doc"
           }
         ],
@@ -13136,6 +13287,18 @@
         "role_split": "Slack報告整形。将来Slackアプリの窓口"
       },
       {
+        "side": "ai_only",
+        "agent_id": "817",
+        "agent_name": "UIUX磨き係",
+        "builder_tag": "",
+        "mixup_kind": "ai_only",
+        "grok_counterpart": "",
+        "grok_ids": [],
+        "grok_labels": [],
+        "grok_department": "",
+        "role_split": "毎日1テーマで3アプリのUI/UXを磨く。隊長はポン隊長（ボット名 800俯瞰UI_ポン隊長）。採点表の改善ポイントと未磨きのページから選び、点数の推移を残す"
+      },
+      {
         "side": "grok_only",
         "agent_id": "",
         "agent_name": "AI社員対応なし",
@@ -13506,9 +13669,9 @@
     ],
     "mapping_counts": {
       "paired": 18,
-      "ai_only": 30,
+      "ai_only": 31,
       "grok_only": 23,
-      "all": 71
+      "all": 72
     },
     "note": "対応表は全件。対応あり／AI社員のみ／Grokのみ（AI社員対応なし）を含む。〔Grok:◯◯〕は置き換えではなく並べて比較する相手。"
   },

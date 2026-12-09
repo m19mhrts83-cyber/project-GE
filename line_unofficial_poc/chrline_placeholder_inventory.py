@@ -59,10 +59,40 @@ def _scan_md(path: Path) -> dict:
 
 
 def _decode_stats_summary(stats_path: Path, since_days: int) -> dict:
+    """decode_stats.jsonl（毎晩1行）を直近 since_days 日で集計する。
+
+    本文取得率（textual_rate_pct）の数え方（2026-12-06 改定）:
+    - 分子は「本文が読めた発言」、分母は「本文が読めた発言 + 未復号（placeholder）」。
+      画像・スタンプ（media_or_stamp）はそもそも本文が無いので分母に入れない。
+    - 毎晩の direct backfill は同じ直近の発言を読み直すため、行を単純に足すと
+      同じ発言を何回も数える。そこで
+        * textual / media_or_stamp は dedup_skipped（書込済みの読み直し）を引く。
+          dedup_skipped は textual と media_or_stamp にしか付かない（placeholder は
+          retry キューへ行き seen_keys に入らない）ので、まず media_or_stamp から引き、
+          残りを textual から引く（どちらの読み直しか記録に無いため保守的に media 優先）。
+        * placeholder は dedup されず毎晩同じものが数え直されるので、宛先ごとの
+          直近期間の最大値を「一意の未復号の下限」として使う。
+    - 閾値（5%）の意味は「一意の発言のうち本文が読めた割合」に変わる。旧方式は
+      画像・スタンプと読み直しで分母が膨らみ、実態より低く出ていた。
+    - seen / textual / placeholder は従来どおり生の合計も残す（後方互換・調査用）。
+    """
+    empty = {
+        "seen": 0,
+        "textual": 0,
+        "placeholder": 0,
+        "media_or_stamp": 0,
+        "dedup_skipped": 0,
+        "unique_textual": 0,
+        "unique_placeholder": 0,
+        "rate_base": 0,
+        "textual_rate_pct": 0.0,
+    }
     if not stats_path.is_file():
-        return {"seen": 0, "textual": 0, "placeholder": 0, "textual_rate_pct": 0.0}
+        return dict(empty)
     cutoff = datetime.now() - timedelta(days=since_days) if since_days > 0 else None
-    seen = textual = placeholder = 0
+    seen = textual = placeholder = media = dedup = 0
+    unique_textual = 0
+    ph_max: dict[str, int] = defaultdict(int)
     with stats_path.open("r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -82,14 +112,31 @@ def _decode_stats_summary(stats_path: Path, since_days: int) -> dict:
             for b in rec.get("stats") or []:
                 if not isinstance(b, dict):
                     continue
+                b_text = int(b.get("textual", 0))
+                b_ph = int(b.get("placeholder", 0))
+                b_media = int(b.get("media_or_stamp", 0))
+                b_dedup = int(b.get("dedup_skipped", 0))
                 seen += int(b.get("seen", 0))
-                textual += int(b.get("textual", 0))
-                placeholder += int(b.get("placeholder", 0))
-    rate = (textual / seen * 100.0) if seen else 0.0
+                textual += b_text
+                placeholder += b_ph
+                media += b_media
+                dedup += b_dedup
+                text_dup = max(0, b_dedup - b_media)
+                unique_textual += max(0, b_text - text_dup)
+                key = str(b.get("target_mid") or b.get("target_label") or b.get("yoritoori_md") or "")
+                ph_max[key] = max(ph_max[key], b_ph)
+    unique_placeholder = sum(ph_max.values())
+    base = unique_textual + unique_placeholder
+    rate = (unique_textual / base * 100.0) if base else 0.0
     return {
         "seen": seen,
         "textual": textual,
         "placeholder": placeholder,
+        "media_or_stamp": media,
+        "dedup_skipped": dedup,
+        "unique_textual": unique_textual,
+        "unique_placeholder": unique_placeholder,
+        "rate_base": base,
         "textual_rate_pct": round(rate, 1),
     }
 
@@ -157,7 +204,9 @@ def _render_table(inv: dict) -> str:
             "",
             "## decode_stats",
             "",
-            f"- seen: {dq['seen']}, textual: {dq['textual']}, placeholder: {dq['placeholder']}, rate: {dq['textual_rate_pct']}%",
+            f"- seen: {dq['seen']}, textual: {dq['textual']}, placeholder: {dq['placeholder']}, "
+            f"media_or_stamp: {dq.get('media_or_stamp', 0)}, dedup_skipped: {dq.get('dedup_skipped', 0)}",
+            f"- 一意: textual {dq.get('unique_textual', 0)} / placeholder {dq.get('unique_placeholder', 0)}, rate: {dq['textual_rate_pct']}%",
             "",
             "## retry キュー",
             "",

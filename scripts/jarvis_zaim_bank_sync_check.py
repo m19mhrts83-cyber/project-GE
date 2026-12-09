@@ -424,6 +424,31 @@ def evaluate(
     }
 
 
+def attach_off_list(result: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
+    """名簿を画面の全口座に広げる（2026-12-08 アイテム366）。名簿に無い画面の口座を「名簿外」として数え、
+    要約に添える。stale には入れない（再接続・通知の自動処理は名簿の口座だけのまま）。口座名は入れない。"""
+    try:
+        import jarvis_zaim_link_kpi as link_kpi
+
+        snap = zonline.ensure_visibility(zonline.load_snapshot())
+        if not (snap.get("accounts") or []):
+            return result
+        decisions, derr = link_kpi.load_decisions()
+        rep = link_kpi.build(result, snap, cfg, datetime.now(JST), decisions, derr)
+        off = link_kpi.off_list_summary(rep)
+    except Exception as e:  # 名簿外の数え上げが壊れても本来の判定は止めない
+        result["off_list_error"] = f"{type(e).__name__}: {e}"[:160]
+        return result
+    result["off_list"] = off
+    if off["off_list"]:
+        part = f"名簿外 {off['off_list']}件（止まり {off['off_list_stopped']}・要判断 {off['needs_decision']}）"
+        result["summary"] = f"{result.get('summary')} · {part}" if result.get("summary") else part
+        result["detail"] = (str(result.get("detail") or "").rstrip() + "\n"
+                            f"■ 名簿外（Zaim の画面にあるが名簿に無い）{off['off_list']}件"
+                            f"・うち止まり {off['off_list_stopped']}件 → ダッシュボード /kpi の Zaim 連携の詳細")
+    return result
+
+
 def load_state() -> dict[str, Any]:
     if OUT_PATH.is_file():
         return json.loads(OUT_PATH.read_text(encoding="utf-8"))
@@ -503,7 +528,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     cfg = load_cfg()
-    result = evaluate(cfg, args.year)
+    result = attach_off_list(evaluate(cfg, args.year), cfg)
     save_result(result)
 
     if args.status:

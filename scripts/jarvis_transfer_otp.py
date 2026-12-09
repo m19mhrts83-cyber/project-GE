@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """送金アシスト用 OTP 取得（Gmail API / Messages SMS）。
 
+【ログインには使わない】財務連携の再ログイン（Zaim の連携更新など）のコードは
+scripts/jarvis_login_otp.py（押した後の物だけ・差出人一致必須・振込/送金の語を除外・桁数固定）で取る。
+この fetch_otp は送金アシスト（617）専用で、再ログイン側からは import しない
+（scripts/tests/test_relogin_p0.py が確認）。動きは 2026-12-06 時点で変えていない。
+
 値はログ・チャットに出さない。呼び出し元はメモリ上のみで入力し、
 監査には otp_obtained bool だけ記録すること。
 
