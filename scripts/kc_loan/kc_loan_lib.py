@@ -13,7 +13,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-RULES_VERSION = "kc-loan-rules/3"
+RULES_VERSION = "kc-loan-rules/4"
 SCHEMA_VERSION = "kc_loan_items/1"
 PRIVATE_DIR = Path(os.environ.get("KC_LOAN_PRIVATE_DIR") or Path.home() / ".local/share/kc_loan_private")
 
