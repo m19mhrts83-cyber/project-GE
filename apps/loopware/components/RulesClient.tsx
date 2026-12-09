@@ -97,7 +97,7 @@ export default function RulesClient() {
       ) : null}
 
       {(cands || []).map((c) => (
-        <article key={c.id} className="glass left-card" style={decided[c.id] ? { opacity: 0.6 } : undefined}>
+        <article key={c.id} className="glass left-card" style={decided[c.id] ? { opacity: 0.75 } : undefined}>
           <div className="ladder" aria-label={`自律度 ${LADDER[ladderStep(c)]}`}>
             {LADDER.map((l, i) => (
               <span key={l} className={i <= ladderStep(c) ? "on" : ""} title={l} />

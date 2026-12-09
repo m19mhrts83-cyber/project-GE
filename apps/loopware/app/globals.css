@@ -6,7 +6,7 @@
   --side: #0a1019;
   --line: #1f2b3b;
   --ink: #e6eef8;
-  --ink-muted: #8a9ab0;
+  --ink-muted: #a8b6c9;
   --accent: #38d1ff;
   --accent-soft: #0b2a3a;
   --focus: #ffb547;
@@ -17,7 +17,7 @@
   color-scheme: dark;
 
   /* 文字サイズは5段だけ（2026-12-05）。新しい px を足さず、ここから選ぶ */
-  --fs-xs: 11px;   /* 補足・バッジ・キー表示 */
+  --fs-xs: 13px;   /* 補足・バッジ・キー表示（これより小さくしない） */
   --fs-sm: 13px;   /* 説明文・メタ情報 */
   --fs-base: 15px; /* 本文・ボタン */
   --fs-lg: 18px;   /* 見出し・件名 */
@@ -94,6 +94,11 @@ main {
   max-width: 560px;
   margin: 0 auto;
   padding: 0 20px 340px;
+}
+
+/* small の既定（親の約0.83倍）でも 13px を下回らない */
+:where(small) {
+  font-size: max(var(--fs-xs), 0.83em);
 }
 
 .mono {
@@ -1890,7 +1895,7 @@ code {
 .d-once { --c: var(--decide-once); }
 button:is(.d-take, .d-skip, .d-hold, .d-wrong, .d-once):not(.primary):not(.on):not(:disabled) { border-color: color-mix(in srgb, var(--c) 45%, var(--line)); color: var(--c); }
 button:is(.d-take, .d-skip, .d-hold, .d-wrong, .d-once):is(.primary, .on):not(:disabled) { background: var(--c); border-color: var(--c); color: var(--on-accent); }
-kbd { font-family: var(--font-mono); font-size: var(--fs-xs); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; opacity: 0.6; }
+kbd { font-family: var(--font-mono); font-size: var(--fs-xs); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; opacity: 0.85; }
 .desk-reason { padding: 16px; display: grid; gap: 10px; position: relative; overflow: hidden; }
 .desk-reason p { margin: 0; font-weight: 600; }
 .desk-reason .tag { display: inline-flex; align-items: center; gap: 6px; }
@@ -1962,7 +1967,7 @@ kbd { font-family: var(--font-mono); font-size: var(--fs-xs); border: 1px solid 
 .dr-head { display: flex; flex-direction: column; gap: 6px; }
 .dr-versions { display: flex; flex-wrap: wrap; gap: 6px; }
 .dr-versions .pill.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
-.dr-versions .pill.off { opacity: 0.45; text-decoration: line-through; }
+.dr-versions .pill.off { opacity: 0.75; text-decoration: line-through; }
 .dr-text {
   margin-top: 8px;
   white-space: pre-wrap;
@@ -2017,7 +2022,7 @@ kbd { font-family: var(--font-mono); font-size: var(--fs-xs); border: 1px solid 
 .dr-status.queued, .dr-status.running { color: var(--accent); }
 
 /* ---- 下書きを直す: PC では本文を左、ダメ出し欄を右に固定 ---- */
-.dr-kbd { display: none; margin-left: 6px; font-size: var(--fs-xs); opacity: 0.6; }
+.dr-kbd { display: none; margin-left: 6px; font-size: var(--fs-xs); opacity: 0.85; }
 @media (min-width: 1024px) {
   main:has(.list.dr) { max-width: 1160px; }
   .list.dr { display: grid; grid-template-columns: minmax(0, 1fr) 380px; column-gap: 20px; align-items: start; }
@@ -2147,7 +2152,7 @@ main.wk-main { max-width: 600px; }
 .wk-day-top .role { font-size: var(--fs-xs); color: var(--ink-muted); }
 .wk-day-top .role.pick { color: var(--focus); font-weight: 700; }
 .wk-ev { font-size: var(--fs-xs); line-height: 1.3; padding: 2px 4px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; border: 0; width: 100%; }
-.wk-ev .t { opacity: 0.7; margin-right: 3px; font-variant-numeric: tabular-nums; }
+.wk-ev .t { opacity: 0.85; margin-right: 3px; font-variant-numeric: tabular-nums; }
 .wk-ev.pick { background: var(--focus); color: var(--on-accent); font-weight: 700; cursor: pointer; }
 .wk-ev.pick.sel { outline: 2px solid var(--accent); }
 .wk-ev.hard { background: rgba(255, 125, 110, 0.16); color: var(--alert); }
@@ -2165,10 +2170,12 @@ main.wk-main { max-width: 600px; }
 @keyframes wkPulse { 0%, 100% { box-shadow: 0 0 0 2px rgba(56, 209, 255, 0.9); } 50% { box-shadow: 0 0 0 2px rgba(56, 209, 255, 0.35); } }
 @media (max-width: 520px) {
   .wk-stats { grid-template-columns: repeat(2, 1fr); }
-  .wk-head { padding: 12px 14px; }
+  .wk-head { padding: 12px 14px; flex-wrap: wrap; }
+  .wk-dots { width: 100%; }
+  .wk-dots > .wk-dot { flex: 1; }
   .wk-progress b { font-size: var(--fs-xl); }
-  .wk-dot { min-width: 38px; padding: 4px 6px; }
-  .wk-step { font-size: var(--fs-sm); gap: 4px; }
+  .wk-dot { min-width: 38px; padding: 4px 2px; white-space: nowrap; }
+  .wk-step { font-size: var(--fs-sm); gap: 4px; padding: 0 2px; white-space: nowrap; }
   .wk-step .s { display: none; }
   .wk-day-top .role:not(.pick) { display: none; }
   .wk-day-top .role.pick { font-size: var(--fs-xs); }
@@ -2368,7 +2375,7 @@ main.wk-main { max-width: 600px; }
 .bulk-foot .bulk-submit { width: 100%; min-height: 52px; }
 
 /* 無効ボタン（最後に置いて全画面の個別指定より優先）。透明度で薄めず、地と文字を別色にして読める比率を保つ。
-   ink-muted(#8a9ab0) on surface-1(#0e1520) ≒ 6.2:1 */
+   ink-muted(#a8b6c9) on surface-1(#0e1520) ≒ 8.9:1 */
 button:disabled,
 button.primary:disabled,
 .desk-actions button:disabled,
@@ -2403,7 +2410,7 @@ button.primary:disabled,
 /* ハブ：各項目の残り対応バッジと全体の合計 */
 .hub-badge { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; display: inline-grid; place-items: center; font-size: var(--fs-sm); font-weight: 700; background: #ff6b6b; color: #fff; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .hub-badge.zero { background: transparent; border: 1px solid var(--positive); color: var(--positive); font-size: var(--fs-sm); }
-.hub-badge.wait { background: var(--surface); border: 1px solid var(--line); opacity: 0.5; }
+.hub-badge.wait { background: var(--surface); border: 1px solid var(--line); opacity: 0.75; }
 .hub-summary { padding: 14px 16px; margin: 12px 0; }
 .hub-summary-head { display: flex; align-items: baseline; gap: 8px; font-weight: 600; }
 .hub-summary-head b { font-size: var(--fs-xl); color: #ff6b6b; }

@@ -276,7 +276,7 @@ export default function UiuxClient() {
           {round.proposals.map((p) => {
             const d = decided[p.id];
             return (
-              <article key={p.id} className="glass left-card" style={d ? { opacity: 0.6 } : undefined}>
+              <article key={p.id} className="glass left-card" style={d ? { opacity: 0.75 } : undefined}>
                 <div className="tags">
                   {p.concept ? <span className="pill">{p.concept}</span> : null}
                   <span className="pill">{appLabel(p.app)}</span>

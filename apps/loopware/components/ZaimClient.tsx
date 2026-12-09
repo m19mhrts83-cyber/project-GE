@@ -68,7 +68,7 @@ export default function ZaimClient() {
         </div>
       ) : null}
       {(fixes || []).map((f) => (
-        <article key={f.id} className="glass left-card" style={done[f.id] ? { opacity: 0.6 } : undefined}>
+        <article key={f.id} className="glass left-card" style={done[f.id] ? { opacity: 0.75 } : undefined}>
           <div className="left-subject">{f.proposal || f.shop || f.id}</div>
           {done[f.id] ? (
             <p className="meta" style={{ margin: 0 }}>{done[f.id]}</p>
