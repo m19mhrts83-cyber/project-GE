@@ -93,7 +93,7 @@ function cleanListingUrl(raw: string): string {
   return s;
 }
 
-type DealRow = {
+export type DealRow = {
   id: string;
   title?: string | null;
   price_man?: number | null;
@@ -138,7 +138,11 @@ function fmtWhen(iso?: string | null): string {
 }
 
 /** 判断材料表（Slack カードと同項目）。署名つきリンクで開く。 */
-export function judgmentDetailHtml(deal: DealRow, events: DealEvent[] = []): string {
+export function judgmentDetailHtml(
+  deal: DealRow,
+  events: DealEvent[] = [],
+  opts: { tokens?: { yes: string; no: string }; pending?: GateAction } = {},
+): string {
   const sj =
     deal.summary_json && typeof deal.summary_json === "object"
       ? deal.summary_json
@@ -337,8 +341,13 @@ export function judgmentDetailHtml(deal: DealRow, events: DealEvent[] = []): str
     )
     .join("\n");
 
-  const yes = `/api/g/y/${deal.id}?s=${gateLinkToken(deal.id, "yes")}`;
-  const no = `/api/g/n/${deal.id}?s=${gateLinkToken(deal.id, "no")}`;
+  // 確定は POST だけ（GET はリンク展開・先読みでも開かれるため。アイテム391）
+  const yesTok = opts.tokens?.yes ?? gateLinkToken(deal.id, "yes");
+  const noTok = opts.tokens?.no ?? gateLinkToken(deal.id, "no");
+  const pending = opts.pending;
+  const pendingHtml = pending
+    ? `<p class="pending">まだ確定していません。下の「${pending === "yes" ? "Yes で確定" : "No で確定"}」を押すと確定します。</p>`
+    : "";
   const title = esc(String(deal.title || "物件").slice(0, 100));
 
   const eventsHtml = events.length
@@ -371,7 +380,9 @@ export function judgmentDetailHtml(deal: DealRow, events: DealEvent[] = []): str
   th{width:7.5rem;color:#64748b;font-weight:600;white-space:nowrap}
   td{word-break:break-word}
   .actions{display:flex;flex-direction:column;gap:1.1rem;margin-top:1.25rem;align-items:stretch}
-  .actions a{display:block;padding:.85rem 1.1rem;border-radius:8px;text-decoration:none;font-weight:600;font-size:.95rem;text-align:center}
+  .actions form{margin:0}
+  .actions button{display:block;width:100%;padding:.85rem 1.1rem;border:0;border-radius:8px;font-weight:600;font-size:.95rem;text-align:center;cursor:pointer;font-family:inherit}
+  .pending{margin:1rem 0 0;padding:.6rem .8rem;border-radius:8px;background:#fef3c7;color:#92400e;font-size:.85rem}
   .yes{background:#059669;color:#fff}
   .no{background:#e2e8f0;color:#334155}
   .detail{background:#fff;color:#334155;border:1px solid #cbd5e1}
@@ -408,9 +419,10 @@ export function judgmentDetailHtml(deal: DealRow, events: DealEvent[] = []): str
   </div>
 </div>
 <table><tbody>${tr}</tbody></table>
+${pendingHtml}
 <div class="actions">
-  <a class="yes" href="${yes}">問合せする（Yes）</a>
-  <a class="no" href="${no}">見送り（No）</a>
+  <form method="POST" action="/api/g/y/${esc(deal.id)}"><input type="hidden" name="s" value="${esc(yesTok)}"/><button type="submit" class="yes">Yes で確定（問合せする）</button></form>
+  <form method="POST" action="/api/g/n/${esc(deal.id)}"><input type="hidden" name="s" value="${esc(noTok)}"/><button type="submit" class="no">No で確定（見送り）</button></form>
 </div>
 <p class="note">押し間違え防止のため、ボタンは縦に間を空けています。</p>
 <h2>問合せ・判断履歴</h2>
