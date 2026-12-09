@@ -18,7 +18,7 @@ send_gate: Phase4 — Grok Bot2 / approved A'-v2 の Web フォーム送信可�
 
 - **第一候補**: 戸建（投資・賃貸運用）。ボロ戸建・空き家・要修繕 OK
 - **ボロAP**: 初回文は **1行のみ**（第二希望ブロックは入れない）
-- **リスト正本**: `config/kurashift_re_vendor_list.yaml`
+- **リスト正本**: Supabase `kurashift_re_vendors`
 - **送信者**: **松野個人**。**返信先・署名は `matsuno.estate@gmail.com`（松野エステイト）**
 - **運営問合済み**: `ops_contacted_at` は神大家運営作業の参考のみ。個人として改めて送る
 - **1日 N 件**: `daily_outreach_limit`（Phase 1=3 → 2=5 → 3=10）

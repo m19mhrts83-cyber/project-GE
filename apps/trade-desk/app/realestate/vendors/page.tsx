@@ -244,9 +244,8 @@ export default async function RealEstateVendorsPage({
       <h1>業者開拓ウォッチ</h1>
       <p className="sub">
         <strong>実行は Grok S2</strong>。516（stall runner）が見守り・キュー補給します。
-        地場リストへの Web 問合せ（「物件情報をください」）の送信状況。正本は Mac の{" "}
-        <code>kurashift_re_vendor_list.yaml</code>。Grok 本日分の{" "}
-        <code>--mark</code> 反映後に「リストを同期」してください。返信の本文・下書きは
+        地場リストへの Web 問合せ（「物件情報をください」）の送信状況。正本は Supabase の業者表で、{" "}
+        <code>--mark</code> はそのまま反映されます。返信の本文・下書きは
         Dashboard（「返信を見る」）で確認します。
       </p>
 

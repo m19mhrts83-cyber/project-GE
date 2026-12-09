@@ -1,5 +1,7 @@
 # Grok Bot — Pro Plus ペース（週次枠が週中で枯れない運用）
 
+> 2026-12-09: 本文の `kurashift_{re,mgmt}_vendor_list.yaml` は廃止。台帳と設定の正本は Supabase の業者表・`kurashift_vendor_list_settings`。
+
 **日付**: 2026-09-10  
 **前提**: Cursor **Pro Plus** のまま（Ultra へは当面上げない）。Grok Bot の週次リセットまで枠が持つペースにする。
 

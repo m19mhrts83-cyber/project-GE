@@ -4,7 +4,7 @@
  * ボタン →（action_id は /api/slack/consult-action／URL は /api/g/s9）→
  * Supabase `kurashift_jobs` に `re_mgmt_vendor_decision` を積む。
  * Mac の kurashift job worker が scripts/jarvis_s9_decision_apply.py を実行して
- * 台帳 YAML（config/kurashift_mgmt_vendor_list.yaml）へ反映する。
+ * 管理会社の業者表（Supabase kurashift_re_mgmt_vendors）へ反映する。
  */
 import { createHmac, timingSafeEqual } from "crypto";
 import { verifyKeys } from "@/lib/actionKeys";

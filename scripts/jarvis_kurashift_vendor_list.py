@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """地場不動産 — 業者開拓リストの取込・状態更新・Grok 日次探索用出力。
 
-正本: config/kurashift_re_vendor_list.yaml（.gitignore。example/template を参照）
+正本: Supabase kurashift_re_vendors（JARVIS_VENDOR_LEDGER_BACKEND=supabase）。
+YAML 台帳は廃止（2026-12-09）。列の形は example/template を参照。
 
   cd ~/git-repos
   ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_vendor_list.py --summary
@@ -170,6 +171,12 @@ def save_list(data: dict[str, Any], path: Path | None = None) -> None:
 
         save(LEDGER_KIND, data)
         return
+    if path is None and LIST_PATH == _DEFAULT_LIST_PATH and not LIST_PATH.is_file():
+        # YAML 台帳は廃止（2026-12-09）。env 無しで見本から作り直すと、表と別の台帳ができる
+        raise RuntimeError(
+            "地場業者の台帳は Supabase が正本。JARVIS_VENDOR_LEDGER_BACKEND=supabase "
+            "（.env.jarvis_private）を読み込んでから実行する"
+        )
     p = path or LIST_PATH
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(

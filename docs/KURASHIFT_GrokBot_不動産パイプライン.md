@@ -82,7 +82,7 @@ flowchart TB
 
 | 操作 | 担当 | コマンド / 正本 |
 |---|---|---|
-| リスト取込 | Jarvis | `--import-xlsx` → `kurashift_re_vendor_list.yaml` |
+| リスト取込 | Jarvis | `--import-xlsx` → Supabase `kurashift_re_vendors` |
 | **KURASHIFT 投影** | Jarvis / UI | `jarvis_kurashift_vendor_sync.py --apply` または job `re_vendor_sync` → **`/realestate/vendors`** |
 | **週次バッチ** | Jarvis → Grok | `--batch-week --grok-kickoff`（7日×Phase上限） |
 | 日次のみ | Jarvis → Grok | `--next 3`（enriched JSON） |
@@ -96,7 +96,7 @@ flowchart TB
 
 **週次運用（2026-08-23）**: `--batch-week` JSON を Grok に渡す（初回・枯渇時）→ **毎日**「本日分」（土日含む）。**土 or 日** に `[Grok部長] 週次`。キュー枯渇時は部長が Jarvis 再生成を促す。系列 skip は **同一問合せ URL** のみ。
 
-正本: `config/kurashift_re_vendor_list.yaml`（gitignore）  
+正本: Supabase `kurashift_re_vendors`（YAML 台帳は 2026-12-09 廃止）  
 CLI: `scripts/jarvis_kurashift_vendor_list.py`  
 Grok 追記形式: `config/grok_vendor_discovery_append.md`
 

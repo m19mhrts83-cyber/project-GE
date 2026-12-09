@@ -4,7 +4,7 @@
 **Bot 名（推奨・UI）**: **[S9] 管理会社開拓**  
 **社員番号**: **S9**  
 **ペース**: **週数回〜本日分に軽く**（Phase1: `--next 2 --balanced`＝北区1・緑区1）  
-**リスト正本**: `config/kurashift_mgmt_vendor_list.yaml`  
+**リスト正本**: Supabase `kurashift_re_mgmt_vendors`  
 **事前確認テンプレ**: `config/grok_mgmt_vendor_precheck_template.md`（2026-08-27 松野承認・Drive URL 必須）  
 **資料 Drive**: admin「【仲介パートナー共有】」。本文に Jarvis `--next` の `precheck.property_folder_url` / `precheck.common_folder_url` を載せる。ギガファイル便は使わない。  
 **UI**: https://jarvis-trade-desk.vercel.app/realestate/mgmt-vendors

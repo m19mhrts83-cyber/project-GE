@@ -2,6 +2,29 @@
 
 対象: S2 地場業者（re）・S9 管理会社（mgmt）。S4 修繕台帳は今回の範囲外（YAML のまま）。
 
+## 現在の状態（2026-12-09）
+
+**YAML 台帳（re / mgmt）は廃止。正本は Supabase の業者表だけ。** 松野さん了承 12/8。
+
+| 項目 | 状態 |
+|---|---|
+| 最後の写し | 済。非公開リポ `project-GE-private` のブランチ `archive/kurashift-vendor-ledger-20261209` の `archive/kurashift_vendor_ledger_20261209/`（表から書き戻し・re 514・mgmt 93・全列一致） |
+| YAML 無しの動作確認 | 済。下の「廃止の記録」 |
+| Mac の YAML 2本の改名 | 松野さん実行待ち（エージェントの権限では止まる） |
+| Secret 2本の削除 | 松野さん実行待ち（同上） |
+
+実行待ちの2つ（Mac のターミナルで）:
+
+```bash
+cd ~/git-repos
+mv -n config/kurashift_re_vendor_list.yaml config/kurashift_re_vendor_list.yaml.retired-20261209
+mv -n config/kurashift_mgmt_vendor_list.yaml config/kurashift_mgmt_vendor_list.yaml.retired-20261209
+gh secret delete KURASHIFT_RE_VENDOR_LIST_B64 -R m19mhrts83-cyber/project-GE
+gh secret delete KURASHIFT_MGMT_VENDOR_LIST_B64 -R m19mhrts83-cyber/project-GE
+```
+
+下の「何が変わるか」「切替の順番」「切替の記録」は切替時（12/3）の記録。
+
 ## 何が変わるか
 
 | 項目 | 段階1まで | 段階2（`JARVIS_VENDOR_LEDGER_BACKEND=supabase`） |
@@ -57,32 +80,23 @@
 
 ## 元に戻す（YAML 正本へ）
 
-**値を消すだけでは戻さない。** 切替後の変更は表にだけあり、YAML は切替時点で止まっている。
-そのまま env を消すと、YAML→表 sync が古い YAML で表を上書きしてしまう。順番:
+2026-12-09 の廃止で、この戻し方は通常は使わない。戻すと決めた時は、**表 → YAML の書き戻しが先**（古い写しを正本にしない）。
 
-1. 表 → YAML を書き戻す（今の YAML は `*.before-export-YYYYMMDDHHMM` に退避される。消さない）:
-   ```bash
-   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-   ~/selenium_env/venv/bin/python scripts/jarvis_vendor_ledger_migrate.py --export-yaml   # 終了コード 0 で一致
-   ```
-2. `.env.jarvis_private` の `JARVIS_VENDOR_LEDGER_BACKEND=supabase` の行を消す。GitHub リポ変数 `JARVIS_VENDOR_LEDGER_BACKEND` を消す（または空にする）。
-3. GHA 見守りは B64 Secret を読むので、YAML から Secret を作り直す（re は 64KB を超えて入らないため、Supabase からの上書き読みで補われる）。
-4. `--export-yaml` の往復（表→YAML→照合）は 2026-12-03 に作業ツリーで一致を確認済み（本番の YAML には触れていない）。
+1. `jarvis_vendor_ledger_migrate.py --export-yaml`（終了コード 0 で表と一致）。
+2. `.env.jarvis_private` の `JARVIS_VENDOR_LEDGER_BACKEND` の行と、GitHub リポ変数を消す。
+3. GHA 見守りの re/mgmt の B64 Secret と workflow の env 2行を戻す（Secret を削除した後は作り直し）。
 
-## YAML と B64 Secret をやめる手順（消すのは大佐が了承を取ってから）
+## 廃止の記録（2026-12-09・Claude）
 
-切替後 **1 週間**、#ops に台帳起因の失敗が無く、`jarvis_vendor_ledger_store.py` の件数が増え続けていること（＝表に書けている）を見てから。
-
-1. 最後の控え: `config/kurashift_{re,mgmt}_vendor_list.yaml` は非公開リポ（`private_data_sync.py`）に写っている。
-   加えて表は毎晩の予備（非公開リポの `supabase-nightly-backup.yml`・DB まるごと）に入る。
-2. Mac のファイルを退避名へ（削除ではない）: `config/kurashift_{re,mgmt}_vendor_list.yaml` → `*.retired-YYYYMMDD`。
-   `config/private_sync_paths.txt` から 2 行を外すかどうかは大佐判断（外しても非公開リポ側の履歴は残る）。
-3. GitHub Secret `KURASHIFT_RE_VENDOR_LIST_B64` / `KURASHIFT_MGMT_VENDOR_LIST_B64` を削除し、
-   `kurashift-vendor-outreach-stall.yml` の env から 2 行を外す（修繕の `KURASHIFT_REPAIR_VENDOR_LIST_B64` は残す）。
-4. コードの後片付け PR（任意）: `jarvis_kurashift_vendor_sync.py` / `jarvis_kurashift_mgmt_vendor_sync.py` の YAML 投影、
-   `jarvis_vendor_list_secret_sync.py` の re/mgmt、`jarvis_gha_vendor_outreach_stall.py` の re/mgmt 復元、
-   example YAML の案内を削る。env が無い時に YAML へ戻る分岐は、その PR で「env 無しは止める」に変える。
-5. 516 `CLAUDE.md` の「YAML 正本」表記を表へ書き換える。
+- 事前確認（大佐）: 記録表は hawk 74・orca 17、未反映 0、失敗 2（12/2 の日報本文の書き損じ ID。台帳とは無関係）。切替後の台帳の不具合の報告なし。
+- 書き戻し前の差: 12/2 で止まった YAML より表が re +4社・mgmt +5社。`--export-yaml` 後は全列一致（終了コード 0）。
+- **訂正**: 旧手順の「YAML は非公開リポ（`private_data_sync.py`）に写っている」は誤り。`config/private_sync_paths.txt` に台帳の行は無く、非公開リポの履歴にも一度も入っていなかった。今回の専用ブランチが最初の写し。
+- 写しを非公開リポの main に置かない理由: `private_data_sync.py restore` は main のファイルを Mac の同じ場所へ書き戻すため。ブランチはマージしない。
+- 表の予備は、毎晩の `supabase-nightly-backup.yml`（非公開リポ）にも入る。
+- YAML の無い作業ツリーで確認: `--summary`・`--next 3`・`--mark --dry-run`（re / mgmt）、記録表の反映 dry-run、stall runner dry-run（s2 / s9）、定期情報 dry-run がすべて表から動いた。
+- GHA 見守り dry-run（run 48192323558）: 「S2/S9 は表から直接読む（B64 不使用）」で成功。
+- 環境変数なしで台帳を保存しようとした時は、見本から YAML を作り直さずに止める（`save_list`）。
+- 残り（任意）: YAML 投影の sync 2本・secret sync・stall の YAML 復元など、切替前の分岐の削除。
 
 ## 日報メールの --mark が入らなかった件（2026-12-06）
 
