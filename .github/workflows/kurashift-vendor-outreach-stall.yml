@@ -2,7 +2,8 @@
 # 検知・sync_meta・Slack。Drive outbox 補給は Mac（skip-refill）。
 #
 # Secrets: JARVIS_SUPABASE_* / SLACK_WEBHOOK_AI_TEAM_* /
-#   KURASHIFT_*_VENDOR_LIST_B64（gzip -9 | base64。平文B64は64KB超で不可）
+#   KURASHIFT_REPAIR_VENDOR_LIST_B64（修繕 S4 のみ。gzip -9 | base64）
+# S2/S9 の台帳は Supabase の業者表（YAML と B64 は 2026-12-09 に廃止）
 # 停止: JARVIS_VENDOR_OUTREACH_STALL_GHA_DISABLE=1
 
 name: KURASHIFT Vendor Outreach Stall (516)
@@ -51,14 +52,12 @@ jobs:
         env:
           JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
           JARVIS_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.JARVIS_SUPABASE_SERVICE_ROLE_KEY }}
-          # 段階2: リポ変数を supabase にすると S2/S9 は業者表を直接読む（B64 不使用）
+          # リポ変数 supabase: S2/S9 は業者表を直接読む（必須）
           JARVIS_VENDOR_LEDGER_BACKEND: ${{ vars.JARVIS_VENDOR_LEDGER_BACKEND }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_WEBHOOK_AI_TEAM_REPORT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_REPORT }}
           SLACK_WEBHOOK_AI_TEAM_OPS: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_OPS }}
-          KURASHIFT_RE_VENDOR_LIST_B64: ${{ secrets.KURASHIFT_RE_VENDOR_LIST_B64 }}
           KURASHIFT_REPAIR_VENDOR_LIST_B64: ${{ secrets.KURASHIFT_REPAIR_VENDOR_LIST_B64 }}
-          KURASHIFT_MGMT_VENDOR_LIST_B64: ${{ secrets.KURASHIFT_MGMT_VENDOR_LIST_B64 }}
           JARVIS_VENDOR_OUTREACH_STALL_GHA_DISABLE: ${{ secrets.JARVIS_VENDOR_OUTREACH_STALL_GHA_DISABLE }}
           JARVIS_VENDOR_OUTREACH_STALL_SKIP_REFILL: "1"
         run: |

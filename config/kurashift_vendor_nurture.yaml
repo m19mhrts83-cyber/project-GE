@@ -7,6 +7,7 @@ disabled: false
 settings:
   interval_days: 60
   lane: s2
+  # このパスは「既定の地場業者台帳」の目印。実データは Supabase の業者表（ファイルは無い）
   list_yaml: config/kurashift_re_vendor_list.yaml
   daily_send_limit: 3
   include_statuses:

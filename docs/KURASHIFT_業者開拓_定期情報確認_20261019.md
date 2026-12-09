@@ -1,5 +1,7 @@
 # KURASHIFT 業者開拓 — 定期情報確認（nurture · 2026-10-19）
 
+> 2026-12-09: 本文の `kurashift_{re,mgmt}_vendor_list.yaml` は廃止。台帳と設定の正本は Supabase の業者表・`kurashift_vendor_list_settings`。
+
 初回コンタクト済みの不動産会社へ、**約2ヶ月ごと**に「物件情報はありますか？」系の確認を送る。  
 反響は **最新1件だけ** YAML／投影に残す（履歴フルは不要）。
 

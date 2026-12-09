@@ -183,6 +183,9 @@ dx_kyouyuu/03_outputs/mail_automation/テスト*.xlsx
 config/kurashift_re_vendor_list.yaml
 config/kurashift_mgmt_vendor_list.yaml
 config/kurashift_repair_vendor_list.yaml
+# 廃止した台帳の退避名（*.retired-* / *.before-export-*）
+config/kurashift_re_vendor_list.yaml.*
+config/kurashift_mgmt_vendor_list.yaml.*
 
 # ローカル専用WIP（残すが git status / コミット一覧に出さない。本線化したら除外を外す）
 scripts/jarvis_sbi_internal_xfer.py

@@ -1,5 +1,5 @@
 # 地場不動産 — 業者開拓リスト（正本スキーマ）
-# 実データ: config/kurashift_re_vendor_list.yaml（.gitignore・ローカル正本）
+# 実データ: Supabase の業者表（YAML 台帳は 2026-12-09 廃止。これは列の形の見本）
 # 取込: scripts/jarvis_kurashift_vendor_list.py --import-csv
 
 settings:

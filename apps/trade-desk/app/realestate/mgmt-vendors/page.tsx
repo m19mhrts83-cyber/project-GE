@@ -189,8 +189,8 @@ export default async function MgmtVendorsPage({
       <h1>管理会社開拓（S9）</h1>
       <p className="sub">
         <strong>実行は Grok S9</strong>。516（stall runner）が見守り・キュー補給します。
-        正本は Mac の <code>kurashift_mgmt_vendor_list.yaml</code>（Excel{" "}
-        <code>★管理会社一覧.xlsx</code> からの投影）。空室一括送信の Excel
+        正本は Supabase の業者表（元は Excel{" "}
+        <code>★管理会社一覧.xlsx</code> の取込）。空室一括送信の Excel
         は別経路のまま。
       </p>
 

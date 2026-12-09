@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """S9 管理会社開拓リスト — Excel 取込・状態・生存確認。
 
-正本 YAML: config/kurashift_mgmt_vendor_list.yaml（.gitignore）
-Excel 正本（空室一括送信）は壊さない。ここは KURASHIFT 投影用の副本。
+正本: Supabase kurashift_re_mgmt_vendors（JARVIS_VENDOR_LEDGER_BACKEND=supabase）。
+YAML 台帳は廃止（2026-12-09）。Excel 正本（空室一括送信）は壊さない。
 
   cd ~/git-repos
   ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_mgmt_vendor_list.py --summary
@@ -218,6 +218,12 @@ def save_list(data: dict[str, Any], path: Path | None = None) -> None:
 
         save(LEDGER_KIND, data)
         return
+    if path is None and LIST_PATH == _DEFAULT_LIST_PATH and not LIST_PATH.is_file():
+        # YAML 台帳は廃止（2026-12-09）。env 無しで見本から作り直すと、表と別の台帳ができる
+        raise RuntimeError(
+            "管理会社の台帳は Supabase が正本。JARVIS_VENDOR_LEDGER_BACKEND=supabase "
+            "（.env.jarvis_private）を読み込んでから実行する"
+        )
     p = path or LIST_PATH
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(
