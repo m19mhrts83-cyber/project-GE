@@ -2,6 +2,7 @@ import {createAnswerJobs,createRestAnswerStore,compactAnswerResult} from './qaAn
 import {featureAllowed} from './featureFlags.ts';
 import {matchPending,memberNoAlreadyApproved} from './rosterMatch.ts';
 import {answerTier,cacheable,queryKey,fresh} from './answerCost.ts';
+import {isExcludedForumCategory,withoutExcludedForum} from './loanForum.ts';
 import {answerHash,cleanMeta,RAIMO_ANSWER_MODEL,type AnswerMeta} from './answerMeta.ts';
 // Runtime-neutral production adapters. Secrets are injected only by the Edge entrypoint.
 import type { GatewayDependencies } from './raimoAuthGateway.ts';
@@ -129,10 +130,17 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       if(method==='POST'&&path==='/comments-page'){
         const after=Number(input.after_id??0);
         if(!Number.isSafeInteger(after)||after<0)throw new UpstreamError('invalid_request',400);
-        const result=await backend('POST','/internal/read/comments-page',{after_id:after});
-        if(!Array.isArray(result.comments)||result.comments.length>500)throw new Error('invalid_comment_page');
+        // 融資情報1・2は一覧（検索タブ）に出さない（lib/loanForum.ts、12/9）。Raimo 側でも除くが、除かれていない版でも出さない。
+        // 画面は「500件未満なら最後」と読むので、除いた分は次のページで埋めて 500 件ずつ返す。
+        const kept:any[]=[];let cursor=after;
+        for(let round=0;round<20&&kept.length<500;round++){
+          const result=await backend('POST','/internal/read/comments-page',{after_id:cursor});
+          if(!Array.isArray(result.comments)||result.comments.length>500)throw new Error('invalid_comment_page');
+          for(const row of result.comments){if(kept.length>=500)break;cursor=Number(row.id);if(!isExcludedForumCategory(row.forum_category))kept.push(row);}
+          if(result.comments.length<500||!Number.isSafeInteger(cursor))break;
+        }
         const keys=['id','source_type','comment_id','posted_at','author_name','content','parent_comment_id','created_at','updated_at','source_system','source_kind','forum_category','topic_title','course_tab','section_name','lesson_title','lesson_url','content_hash'];
-        return {comments:result.comments.map((row:any)=>Object.fromEntries(keys.filter(k=>row[k]!==undefined).map(k=>[k,row[k]])))};
+        return {comments:kept.map((row:any)=>Object.fromEntries(keys.filter(k=>row[k]!==undefined).map(k=>[k,row[k]])))};
       }
       if(['/admin/master-transfer/validate','/admin/master-transfer/accept'].includes(path)){
         const x=await backend('POST','/admin/master-transfer/validate',{token:input.token});
@@ -148,6 +156,10 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
           const r=await backend('POST','/internal/auth-comment/'+field,{[field]:value});
           if(isPrivate(r.comment))throw new UpstreamError('forbidden',403);
         }
+      }
+      if(method==='GET'&&path==='/comments'){
+        const r=await backend(method,path,input);
+        return Array.isArray(r?.comments)?{...r,comments:withoutExcludedForum(r.comments)}:r;
       }
       return backend(method,path,input);
     },
@@ -182,7 +194,8 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       const list=ids.map(x=>'"'+x+'"').join(',');
       const rows=await rest('comments?select='+keys+'&comment_id=in.('+encodeURIComponent(list)+')&limit=20');
       // 運営用の行は出さない（一覧 /comments-page と同じ条件）
-      return (Array.isArray(rows)?rows:[]).filter((r:any)=>!String(r.comment_id||'').startsWith('admin_')&&!['__admin_meta__','__master_xfer__'].includes(String(r.source_type||'')));
+      // 融資情報1・2も出さない（lib/loanForum.ts、12/9）
+      return withoutExcludedForum(Array.isArray(rows)?rows:[]).filter((r:any)=>!String(r.comment_id||'').startsWith('admin_')&&!['__admin_meta__','__master_xfer__'].includes(String(r.source_type||'')));
     },
     featureFlags:async()=>rest('qa_feature_flags?select=feature,stage,owner_ids,reviewer_ids&limit=100'),
     roster:{

@@ -20,3 +20,23 @@ def test_release_definition_always_has_comment_pages():
     src = yaml.safe_load(next(root.glob('215_kamiooya/C1_cursor/*/*/WeStudy_API_secret_admin_upgrade.yaml')).read_text())
     eps = [r['endpoint'] for r in release_definition(src)['api']]
     assert eps.count('POST /internal/read/comments-page') == 1
+
+
+def test_release_definition_excludes_loan_forum_topics():
+    # 12/9 第5回運営協議: 融資情報1・2は検索タブの一覧・Raimo 側のAI回答の検索に出さない
+    import sys, yaml
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from jarvis_kamiooya_release_definition import release_definition, LOAN_FORUM_SQL
+    root = Path(__file__).resolve().parents[2]
+    src = yaml.safe_load(next(root.glob('215_kamiooya/C1_cursor/*/*/WeStudy_API_secret_admin_upgrade.yaml')).read_text())
+    api = release_definition(src)['api']
+    names = ('internalReadCommentsPage', 'listComments', 'gatewayRead_listComments', 'sendMessage', 'sendMessageFast')
+    for route in api:
+        if route['name'] not in names:
+            continue
+        sqls = [s['tableFetchMany']['whereRaw']['sql'] for s in route['steps'] if s.get('tableFetchMany', {}).get('table') == 'comments']
+        assert sqls, route['name']
+        for sql in sqls:
+            assert sql.count(LOAN_FORUM_SQL) == 1, (route['name'], sql)
+    assert "'融資情報1%'" in LOAN_FORUM_SQL and "'融資情報2%'" in LOAN_FORUM_SQL

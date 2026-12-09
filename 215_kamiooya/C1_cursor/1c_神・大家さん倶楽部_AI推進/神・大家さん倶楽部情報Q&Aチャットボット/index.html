@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="style.css?v=20261128a" /><!-- 版を変えるたびに v を変える。古い見た目が残らないように -->
+    <link rel="stylesheet" href="style.css?v=20261209a" /><!-- 版を変えるたびに v を変える。古い見た目が残らないように -->
   <!-- (5) ロゴに合わせた配色: この端末で見えていた人は、ログイン画面から同じ色で出す（applyTheme が覚える） -->
   <!-- 2026-11-20 新しい配色は全員に公開済み（design_theme=all）。初めて開く人も新しい配色で出す。スイッチで外れた人だけ '0' を覚えて旧配色 -->
   <script>try{var dt=null;try{dt=localStorage.getItem('qa_design_theme');}catch(e){}if(dt!=='0'){document.documentElement.classList.add('theme-a');document.title='神大家AIナビ';}}catch(e){}</script>
@@ -240,6 +240,8 @@
             <i class="fa-solid fa-bars" aria-hidden="true"></i><span class="menu-toggle-label">メニュー</span>
           </button>
           <h2 class="font-bold"><button type="button" id="brandHomeBtn" class="brand-home-btn" title="最初の質問画面へ戻る" aria-label="最初の質問画面へ戻る"><span class="brand-hide"><span class="app-title-main">神・大家さん倶楽部</span><span class="app-title-sub">Q&amp;Aチャットボット</span></span><span class="brand-only-inline">神大家AIナビ</span></button></h2>
+          <!-- 注意書き（案A・12/9）。文言は app.js の MEMBER_NOTICE_TEXT。広い画面はここ、狭い画面は見出しの下の1行 -->
+          <span class="member-notice member-notice--inline" data-member-notice></span>
         </div>
         <div class="flex items-center gap-4">
           <div class="text-size-switch text-size-switch--header brand-only-flex" role="group" aria-label="文字の大きさ"><span class="text-size-label">文字</span><button type="button" data-text-size-btn="m" aria-label="文字の大きさ 標準">標準</button><button type="button" data-text-size-btn="l" aria-label="文字の大きさ 大">大</button><button type="button" data-text-size-btn="xl" aria-label="文字の大きさ 特大">特大</button></div>
@@ -248,6 +250,7 @@
         </div>
       </header>
       <div class="theme-strip shrink-0" aria-hidden="true"></div>
+      <div class="member-notice member-notice--below shrink-0" data-member-notice></div>
       <!-- 段階公開の確認バー（2026-11-10）。改善機能が見える人（松野さん・指定した確認者）にだけ出る -->
       <!-- 2026-11-19 松野さん「確認用の欄が大きい。よくある質問のように開け閉め」→ 最初はたたむ（開いた状態は端末ごとに記憶） -->
       <div id="featurePreviewBar" class="hidden shrink-0 bg-violet-50 text-sm feature-preview-bar">

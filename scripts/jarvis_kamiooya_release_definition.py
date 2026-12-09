@@ -7,6 +7,11 @@ import yaml
 from jarvis_kamiooya_guard_raimo import guard_definition
 
 
+# コミュニティの「融資情報1」「融資情報2（不動産会社提携ローン）」は検索・AIの根拠に使わない（2026-12-09 第5回運営協議）。
+# 行は消さず、読む側で除く。正本は apps/kamiooya-qa-web/lib/loanForum.ts（先頭一致）。
+LOAN_FORUM_SQL=" AND COALESCE(forum_category,'') NOT LIKE '融資情報1%' AND COALESCE(forum_category,'') NOT LIKE '融資情報2%'"
+
+
 def release_definition(source:dict)->dict:
     result=guard_definition(source)
     for route in result['api']:
@@ -19,7 +24,7 @@ def release_definition(source:dict)->dict:
                 query=step.get('tableFetchMany',{})
                 if query.get('table')=='comments':
                     raw=query.get('whereRaw',{'sql':'1=1','params':[]})
-                    raw['sql']='('+raw['sql']+") AND COALESCE(source_type,'') NOT IN ('__admin_meta__','__master_xfer__') AND comment_id NOT LIKE 'admin_%'"
+                    raw['sql']='('+raw['sql']+") AND COALESCE(source_type,'') NOT IN ('__admin_meta__','__master_xfer__') AND comment_id NOT LIKE 'admin_%'"+LOAN_FORUM_SQL
                     query['whereRaw']=raw
     reads=[]
     for route in result['api']:
@@ -31,6 +36,12 @@ def release_definition(source:dict)->dict:
     if not any(r['endpoint']=='POST /internal/read/comments-page' for r in result['api']):
         from jarvis_qa_comment_pages import add_page_route
         result=add_page_route(result)
+    # 融資情報1・2は参照データ一覧（検索タブ）にも出さない（12/9）。
+    for route in result['api']:
+        if route['endpoint']=='POST /internal/read/comments-page':
+            for step in route['steps']:
+                raw=step.get('tableFetchMany',{}).get('whereRaw')
+                if raw and LOAN_FORUM_SQL not in raw['sql']:raw['sql']+=LOAN_FORUM_SQL
     for field in ('email','user_id','reset_token'):
         key='id' if field=='user_id' else field
         result['api'].append({'name':'gatewayAuthLookup_'+field,'endpoint':'POST /internal/auth-user/'+field,

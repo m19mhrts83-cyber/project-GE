@@ -1339,6 +1339,41 @@ html.theme-a .admin-btn-main { background: #FE910B; }
   cursor: pointer;
 }
 
+/* 注意書き「神大家会員限定・外への持ち出し禁止」（2026-12-09 第5回運営協議・案A）。ログイン後の画面だけ（#mainView の中）。
+   広い画面: 左上「神大家AIナビ」の横に、オレンジのふち取りの札。狭い画面: 見出しのすぐ下に1行（薄いオレンジ地・濃い茶の文字・中央寄せ）。
+   文字の大きさ（標準/大/特大）を変えても崩れないよう px で固定。旧配色の人にも同じ札を出す。文言は app.js の MEMBER_NOTICE_TEXT。 */
+.member-notice:empty { display: none !important; }
+.member-notice--inline {
+  display: none;
+  border: 1.5px solid var(--k-orange, #FE910B);
+  background: rgba(254, 145, 11, 0.18);
+  color: #fff;
+  border-radius: 999px;
+  padding: 2px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 700;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.member-notice--below {
+  display: block;
+  background: #fff3e0;
+  color: #7a4300;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 700;
+  text-align: center;
+  padding: 5px 12px;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1024px) {
+  .member-notice--inline { display: inline-block; }
+  .member-notice--below { display: none; }
+  /* 名前が長い・特大でも横にはみ出さないよう、入りきらない時は右側を次の行へ */
+  #mainView > header { flex-wrap: wrap; row-gap: 6px; }
+}
+
 /* ==== tailwindcss 3.4.17（scripts/build_tailwind_css.mjs が書き出す。手で直さない） ==== */
 *, ::before, ::after {
   --tw-border-spacing-x: 0;

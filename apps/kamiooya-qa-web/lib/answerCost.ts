@@ -22,8 +22,9 @@ export function cacheable(answer: string): boolean {
   return a.length >= 40 && !a.includes('確証が取れない') && !a.startsWith('参考情報から読み取れる留意点');
 }
 
+// v2（12/9）: 融資情報1・2を根拠から外した。その前に作った同じ日の使い回しを読まないよう、鍵を変えた。
 export async function queryKey(q: string): Promise<string> {
-  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('qa-cache-v1\u0000' + normalizeQuery(q))));
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('qa-cache-v2\u0000' + normalizeQuery(q))));
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 

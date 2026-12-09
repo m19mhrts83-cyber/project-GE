@@ -66,7 +66,7 @@ Deno.test('posts about the banks in the talk, with numbers, are chosen first; na
  assert.ok(answer.includes('https://westudy.co.jp/lesson/lesson-20261129_groupconsulting'));
 });
 
-Deno.test('a glucon loan question with the switch builds the table from the loan part and the period posts, without embeddings',async()=>{
+Deno.test('a glucon loan question with the switch builds the table from the loan part only (no forum posts since 12/9), without embeddings',async()=>{
  const keys=['GEMINI_API_KEY','SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','QA_OPS_SERVER_SECRET','SEMANTIC_SEARCH_DISABLED'];
  const saved=keys.map(k=>Deno.env.get(k)),originalFetch=globalThis.fetch;
  ['fixture-provider','https://fixture.supabase.co','fixture-service','fixture-ops-secret-0123456789abcdef','0'].forEach((v,i)=>Deno.env.set(keys[i],v));
@@ -94,12 +94,13 @@ Deno.test('a glucon loan question with the switch builds the table from the loan
   assert.equal(prompts.length,1);assert.deepEqual(configs[0].thinkingConfig,{thinkingLevel:'low'});assert.equal(configs[0].maxOutputTokens,32768);
   assert.ok(prompts[0].includes('[字幕 4:58:29] 融資情報の方をピックアップ。公庫渋谷支店。'));
   assert.ok(!prompts[0].includes('冒頭の挨拶'));
-  assert.ok(prompts[0].includes('[投稿1] 日付=2026-11-07'));assert.ok(!prompts[0].includes('削除済み'));
-  assert.equal(commentQuery!.get('forum_category'),'eq.融資情報1');
+  // 12/9 第5回運営協議: フォーラム「融資情報1・2」は根拠に使わない。投稿は読まず、プロンプトにも出さない
+  assert.equal(commentQuery,null);assert.ok(!prompts[0].includes('[投稿'));assert.ok(!prompts[0].includes('(B)'));
+  assert.ok(!out.answer.includes('最新融資情報1'));
   assert.ok(out.answer.startsWith('## 2026年11月 グルコン融資情報一覧'));
   assert.ok(out.answer.includes('| 4:58:29 |')&&!out.answer.includes('田中')&&!out.answer.includes('9876'));
-  assert.equal(events[0].meta.glucon_loan.status,'ok');assert.equal(events[0].meta.glucon_loan.posts_used,1);
-  assert.deepEqual(JSON.parse(out.usedSources).comment_ids,['p1']);
+  assert.equal(events[0].meta.glucon_loan.status,'ok');assert.equal(events[0].meta.glucon_loan.posts_used,0);
+  assert.deepEqual(JSON.parse(out.usedSources).comment_ids,[]);
   // スイッチが無ければ表にしない（ふつうの意味検索へ進む）
   const plain=await handleSemanticSearch(new Request('https://fixture.supabase.co/functions/v1/semantic-search',{method:'POST',headers:{'x-qa-ops-secret':'fixture-ops-secret-0123456789abcdef'},body:JSON.stringify({query:'2026年11月のグルコンの融資情報を一覧にして',skip_answer:true})})).catch(e=>e);
   assert.equal(prompts.length,1);void plain;
