@@ -205,6 +205,12 @@ cd ~/git-repos/apps/jarvis-dashboard
 npx vercel --prod
 ```
 
+## 大佐語録（/taisa-goroku・2026-12-09・アイテム382）
+
+- 大佐（000）が返事に添えたもじり・格言。表は `taisa_quotes`（`supabase/migrations/20261209_taisa_quotes.sql`・service_role のみ）
+- 集める: `scripts/jarvis_taisa_goroku.py --push`（AI なし・土曜 07:30 の launchd `launchd/install_taisa_goroku_weekly_launchd.sh`）
+- 画面: 週は土〜金・新しい順・`?kind=mojiri|kakugen` で絞る・既定は直近4週（「もっと前」で8週ずつ）。部品は `lib/taisaGoroku.ts`
+
 ## KPI（/kpi・2026-12-08・アイテム366）
 
 仕組みが回っているかを数字でまとめて見る入口。1 KPI＝1枚のカード（今の値・目標・前週比・小さな推移・鮮度・定義とデータ元）。目標に届かない物を上に並べ、取れない物は「未接続」、協議中の物は「準備中」と出す（0 と偽らない）。計算は `lib/kpi.ts`（テスト `tests/kpi.test.mjs`）。
