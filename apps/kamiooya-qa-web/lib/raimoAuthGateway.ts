@@ -7,6 +7,7 @@ import {publicChangeLog} from './changeLog.ts';
 import {findTroubledChats, summarizeSignals, SIGNAL_LABELS} from './conversationSignals.ts';
 import {parseSourceClick, sourceClickRow, summarizeSourceClicks} from './sourceClicks.ts';
 import {matchPending} from './rosterMatch.ts';
+import {applicationKey,accessView,isStopped,matchApplications,monthlyStats,STOPPED_MESSAGE,type ApplicationEntry} from './applicationAccess.ts';
 import {parseThemeDecision, shapeRound, decisionRow, rebuildState, REBUILD_DAILY_LIMIT} from './rankingThemes.ts';
 import {shapeOpenchatRound} from './openchatRanking.ts';
 // Shared gateway: the production adapter supplies persistent sessions and live membership checks.
@@ -35,6 +36,11 @@ export type GatewayDependencies = {
   featureFlags?(): Promise<FeatureFlag[]>;
   // (3) 名簿のハッシュと、最後に同期した時刻・件数。
   roster?: { has(hashes:string[]): Promise<Set<string>>; meta(): Promise<{synced_at?:string;row_count?:number}> };
+  // 申込シート（案A、12/9）の照合結果。キーは lib/applicationAccess.ts の applicationKey（会員番号＋メール）。
+  application?: {
+    entries(keys: string[]): Promise<Map<string, ApplicationEntry>>;
+    stats(): Promise<{ rows: ApplicationEntry[]; meta: { synced_at?: string | null; row_count?: number | null } | null }>;
+  };
   saveFeedback?(row: Record<string, unknown>): Promise<void>;
   answerMeta?(userId: string, chatId: string, answer: string): Promise<AnswerMeta | null>;
   listChangeLog?(): Promise<unknown[]>;
@@ -100,6 +106,24 @@ function stripPrivate(value: unknown): unknown {
 }
 export function createRaimoAuthGateway(d: GatewayDependencies) {
   const now = d.now || Date.now;
+  // 申込シートで退会・未払いになり、翌月1日を過ぎた一般会員か（案A、12/9）。管理者・運営は止めない。
+  // シートに無い人（既存の利用者）は止めない。読めないときも止めない（DB の一時的な不調で全員を締め出さない）。
+  const stopped = async (u: Member): Promise<boolean> => {
+    if (!d.application || u.role !== 'user') return false;
+    try {
+      const key = await applicationKey(u.member_no, u.email);
+      return isStopped((await d.application.entries([key])).get(key), now());
+    } catch { return false; }
+  };
+  // 管理画面の一覧に「申込シート」欄を足す（シートの文言・停止の始まる日）。読めなければ欄なしで一覧は出す。
+  const withApplication = async (result: any) => {
+    if (!d.application || !Array.isArray(result?.users)) return result;
+    try {
+      const keys = await Promise.all(result.users.map((u: any) => applicationKey(u.member_no, u.email)));
+      const found = await d.application.entries([...new Set(keys)]);
+      return { ...result, users: result.users.map((u: any, i: number) => ({ ...u, application: accessView(found.get(keys[i]), now()) })) };
+    } catch { return result; }
+  };
   return async (req: Request): Promise<Response> => {
     const origin = req.headers.get('origin');
     const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Vary': 'Origin',
@@ -128,6 +152,7 @@ export function createRaimoAuthGateway(d: GatewayDependencies) {
         if (!await d.allowLogin(email)) return json({ error: 'try_later' }, 429);
         const user = await d.authenticate(email, password);
         if (!approved(user)) return json({ error: 'invalid_credentials' }, 401);
+        if (await stopped(user)) return json({ error: 'membership_stopped', errorCode: 'membership_stopped', errorMessage: STOPPED_MESSAGE }, 403);
         const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
         await d.sessions.put(token, { uid: user.id, authVersion: user.authVersion, expires: now() + 28800000 });
         return json({ user: publicUser(user), auth_token: token, expires_in: 28800 });
@@ -141,6 +166,7 @@ export function createRaimoAuthGateway(d: GatewayDependencies) {
       }
       const user = await d.member(session.uid);
       if (!approved(user) || user.id !== session.uid || user.authVersion !== session.authVersion) return json({ error: 'membership_required' }, 403);
+      if (await stopped(user)) return json({ error: 'membership_stopped', errorCode: 'membership_stopped', errorMessage: STOPPED_MESSAGE }, 403);
       const historyRefs=/^\/chat-sessions\/([a-zA-Z0-9_-]+)\/reference-events$/.exec(path);
       if(historyRefs&&req.method==='GET'&&d.referenceEvents){
         if(await d.chatOwner(historyRefs[1])!==user.id)return json({error:'forbidden'},403);
@@ -217,6 +243,22 @@ export function createRaimoAuthGateway(d: GatewayDependencies) {
         const [pending,meta]=await Promise.all([d.forward('GET','/admin/users/pending',{actor_user_id:user.id,actor_email:user.email}) as Promise<any>,roster.meta()]);
         const users=Array.isArray(pending?.users)?pending.users.map((u:any)=>({id:String(u.id),member_no:u.member_no,name:u.name})):[];
         return json({matches:await matchPending(users,h=>roster.has(h)),roster_count:meta.row_count??null,synced_at:meta.synced_at??null});
+      }
+      // 承認待ちの人を申込シートと照合（案A、12/9）。管理者だけ。シートの中身は返さない。
+      if(path==='/admin/users/pending/application-match' && req.method==='POST'){
+        if(!['admin','master_admin'].includes(user.role))return json({error:'forbidden'},403);
+        if(!d.application)return json({error:'feature_not_available'},404);
+        const app=d.application;
+        const [pending,st]=await Promise.all([d.forward('GET','/admin/users/pending',{actor_user_id:user.id,actor_email:user.email}) as Promise<any>,app.stats()]);
+        const users=Array.isArray(pending?.users)?pending.users.map((u:any)=>({id:String(u.id),member_no:u.member_no,email:u.email})):[];
+        return json({matches:await matchApplications(users,k=>app.entries(k)),row_count:st.meta?.row_count??null,synced_at:st.meta?.synced_at??null});
+      }
+      // 月初の確認: 先月の申込件数・有効件数・停止件数（案A、12/9）。管理者だけ。件数だけ返す。
+      if(path==='/admin/application-stats' && req.method==='GET'){
+        if(!['admin','master_admin'].includes(user.role))return json({error:'forbidden'},403);
+        if(!d.application)return json({error:'feature_not_available'},404);
+        const st=await d.application.stats();
+        return json(monthlyStats(st.rows,st.meta,now()));
       }
       // (4) 質問ランキング＋講座テーマ案（運営分析）。管理者で、かつスイッチ ranking_themes で見える人だけ。
       if((path==='/admin/ranking-themes/list'||path==='/admin/ranking-themes/decide'||path==='/admin/ranking-themes/rebuild') && req.method==='POST'){
@@ -362,7 +404,7 @@ export function createRaimoAuthGateway(d: GatewayDependencies) {
       delete forwarded.loan_policy;
       if (path === '/comments-page' || path === '/comments') forwarded.loan_policy = loanPolicyFor(user.role);
       const result = await d.forward(req.method, path, forwarded);
-      return json(req.method === 'GET' && ['/admin/users','/admin/users/pending'].includes(path) ? safeUsers(result) : stripPrivate(result));
+      return json(req.method === 'GET' && ['/admin/users','/admin/users/pending'].includes(path) ? await withApplication(safeUsers(result)) : stripPrivate(result));
     } catch (err) {
       const e=err as {code?:string;status?:number};
       if(e && ['feature_not_available','invalid_feedback','invalid_request','reason_required','email_taken','not_on_roster','already_registered','invalid_token','not_approved','user_not_found','forbidden','member_not_found','invalid_password','try_later','route_not_reviewed','operation_failed','invalid_answer_request','answer_request_conflict','answer_in_progress','answer_not_found','answer_unavailable'].includes(e.code||'')) return json({error:e.code,errorCode:e.code},[400,403,404,409,429,503].includes(e.status||0)?e.status:400);

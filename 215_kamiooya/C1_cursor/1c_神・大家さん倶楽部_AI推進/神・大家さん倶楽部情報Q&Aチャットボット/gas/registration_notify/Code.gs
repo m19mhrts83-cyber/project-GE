@@ -17,6 +17,7 @@
  *   { secret, email, type?, member_no?, registered_at?, note?, ... }
  *   type 省略 / "registration" … 管理者へ承認依頼（member_no 任意・あれば本文に記載）
  *   type "approval"           … 申請者（email）へ承認完了＋APP_URL
+ *   type "received"           … 申請者へ「登録を受け付けました」（2026-12-10 案A。照合できればすぐ、できなければ運営の承認後に承認メール）
  *   type "rejection"          … 申請者へ却下通知（固定文）
  *   type "password_reset"     … 申請者へ再設定URL（reset_url 必須、または APP_URL+token）
  *   type "master_transfer"    … 指名管理者へマスター移譲の承認依頼（approval_url 必須）
@@ -57,6 +58,7 @@ function doPost(e) {
     if (
       notifyType !== 'registration' &&
       notifyType !== 'approval' &&
+      notifyType !== 'received' &&
       notifyType !== 'rejection' &&
       notifyType !== 'password_reset' &&
       notifyType !== 'master_transfer'
@@ -71,6 +73,9 @@ function doPost(e) {
 
     if (notifyType === 'approval') {
       return sendApprovalToApplicant_(email, appUrl);
+    }
+    if (notifyType === 'received') {
+      return sendReceivedToApplicant_(email);
     }
     if (notifyType === 'rejection') {
       return sendRejectionToApplicant_(email);
@@ -135,6 +140,29 @@ function sendRegistrationToAdmin_(registrantEmail, adminTo, appUrl, body) {
 
   sendMail_(adminTo, subject, parts);
   return json_(200, { ok: true, type: 'registration' });
+}
+
+// 案A（2026-12-09 第5回運営協議・12/7 松野さん）: 会員から見た流れは一本。
+// 登録直後に必ずこのメール → 申込と照合できればすぐ、できなければ運営の承認後に「承認されました」メール。
+function sendReceivedToApplicant_(applicantEmail) {
+  var subject = '【神大家Q&A】登録を受け付けました';
+  var parts = [
+    {
+      lines: [
+        '神・大家さん倶楽部 AIナビへのご登録を受け付けました。'
+      ]
+    },
+    {
+      lines: [
+        '承認が済みましたら「登録が承認されました」のメールをお送りします。',
+        'そのメールが届いてから、登録したメールアドレスとパスワードでログインしてください。'
+      ]
+    },
+    { lines: ['（このメールは自動送信です）'] }
+  ];
+
+  sendMail_(applicantEmail, subject, parts);
+  return json_(200, { ok: true, type: 'received' });
 }
 
 function sendApprovalToApplicant_(applicantEmail, appUrl) {
