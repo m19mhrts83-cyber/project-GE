@@ -80,6 +80,7 @@ Phase 1 実装（読むだけ・抽出・変化なし除外・3分類・内部�
 - [x] 答えを owner_decisions と Todoist コメントに残す。close は既存の reflect（本人が選んだ物だけ・削除しない）
 - [x] 個別設定は `config/todoist_318_watch_ask.yaml` の1か所（【差し替え】の印）
 - [x] テスト `scripts/tests/test_todoist_318_watch_ask.py`
-- [ ] Slack アプリに im:history を足す（松野さん・一度だけ）。足すまで DM は送らない
+- [x] ~~Slack アプリに im:history を足す~~ → ボットの道（orca_bot）へ乗せ替えて不要（12/9・orca task_3915d6a1c9ea）
+- [ ] ラス隊長の Orca 定時「318 答え待ちDMの送信」を作る（コマンドは PROGRESS.md）
 - [ ] 本番の DM 送信はマージ後の翌朝 10:30 の定時から（権限が入っていれば）
 

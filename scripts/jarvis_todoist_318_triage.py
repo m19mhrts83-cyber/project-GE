@@ -1576,11 +1576,21 @@ def _watch_deps(cfg: dict[str, Any], opts: RunOptions, env: dict[str, str], read
         deps.projects = {str(p.get("id")): str(p.get("name") or "") for p in paginate(reader, "/projects")}
     except Exception:  # noqa: BLE001
         deps.projects = {}
+    deps.sign = lambda *a: "https://example.invalid/下見（送る時に署名）"  # 下見のカード用
     if not live:
         return deps
     import jarvis_todoist_313_weekly as w313  # noqa: PLC0415
 
-    deps.dm = wa.SlackDM((env.get(cfg["token_env"]) or "").strip(), cfg["dm_user"])
+    if cfg["transport"] == "slack_api":
+        deps.dm = wa.SlackDM((env.get(cfg["token_env"]) or "").strip(), cfg["dm_user"])
+    else:
+        import watch_ask_lib as wal  # noqa: PLC0415
+
+        deps.sign = lambda ask_id, bot, item, choice, label: wal.button_url(ask_id, bot, item, choice, label, env=env)
+        try:
+            deps.picks = wal.Picks(env)
+        except Exception as e:  # noqa: BLE001
+            errors.append({"where": "watch_picks", "error": f"答えの表に届かない（{e}）"})
     tok = (env.get("TODOIST_API_TOKEN_OWNER") or "").strip()
     deps.comment = cm.TodoistCommentWriter(tok).post_comment
     deps.task_comments = lambda tid: paginate(reader, f"/comments?task_id={urllib.parse.quote(tid)}", limit=100)
@@ -1632,6 +1642,9 @@ def _run_watch_ask(
         asked = set()
     deps = opts.watch_deps if opts.watch_deps is not None else _watch_deps(
         cfg, opts, env, reader, live, paths, run["run_id"], started, res["errors"])
+    if cfg["transport"] == "orca_bot":
+        _run_watch_orca_bot(run, res, cfg, deps, paths, hist_tasks, active_by_id, asked, started, live)
+        return
     if live:
         try:
             missing = wa.NEED_SCOPES - deps.dm.scopes()
@@ -1655,6 +1668,64 @@ def _run_watch_ask(
         state["updated_at"] = started.isoformat(timespec="seconds")
         state["processed"] = dict(list(state["processed"].items())[-500:])
         atomic_write_json(state_path, state)
+    _watch_finish(run, res)
+
+
+def _run_watch_orca_bot(
+    run: dict[str, Any], res: dict[str, Any], cfg: dict[str, Any], deps: Any, paths: Paths, hist_tasks: dict[str, Any],
+    active_by_id: dict[str, dict], asked: set[str], started: datetime, live: bool,
+) -> None:
+    """orca_bot の道: 送るのはラス隊長の Orca 定時（watch_send.py）。ここは答えの取り込みと、送る箱を作るまで。"""
+    if live and deps.picks is None:
+        live = False
+        res["why_off"] = res.get("why_off") or "答えの表（watch_ask_picks）に届かないので新しく聞かない"
+    if live:
+        try:
+            signed = bool(deps.sign("wa-0000000000000000", cfg["bot_code"], str(cfg["item_no"]), 1, "x"))
+        except Exception:  # noqa: BLE001
+            signed = False
+        if not signed:
+            live = False
+            res["why_off"] = "ボタンの署名の鍵が無い（WATCH_ASK_ACTION_TOKEN か PROPERTY_GATE_ACTION_TOKEN）。新しく聞かない"
+    res["mode"] = "live" if live else "preview"
+    outbox_path, sent_path = paths.root / wa.OUTBOX_NAME, paths.root / wa.SENT_NAME
+    if live:
+        try:
+            sent = wa.read_json(sent_path, {})
+        except Exception as e:  # noqa: BLE001
+            sent = None
+            res["errors"].append({"where": "watch_sent", "error": f"送った印が読めない（{type(e).__name__}）"})
+        if sent is not None:
+            wa.reconcile_sent(cfg, hist_tasks, sent, started, res)
+        if wa.ingest_picks(cfg, deps, hist_tasks, started, run["run_id"], res) and sent is not None:
+            res["held"] = wa.hold_stale(cfg, hist_tasks, started)
+    chosen = wa.choose(cfg, deps, hist_tasks, active_by_id, asked, started, res, live=live)
+    try:
+        items = wa.queue_cards(cfg, deps, hist_tasks, active_by_id, chosen, started, run["run_id"], res, live=live,
+                               new_ask_id=deps.new_ask_id or opts_new_ask_id())
+    except RuntimeError as e:
+        items = []
+        res["errors"].append({"where": "watch_card", "error": str(e)})
+    if live:
+        # 送る箱は毎朝作り直す（前の回の送られなかった物は reconcile で戻した）。送るのはラス隊長の定時
+        atomic_write_json(outbox_path, {"v": 1, "run_id": run["run_id"], "generated_at": started.isoformat(timespec="seconds"),
+                                        "sender_bot": cfg["sender_bot"], "items": items})
+    res["summary"] = wa.counts_summary(hist_tasks)
+    if res["drafts"]:
+        _save_draft(paths, run["run_id"], "watch", "\n\n".join(d["text"] for d in res["drafts"]))
+    _watch_finish(run, res)
+
+
+def opts_new_ask_id() -> Callable[[], str]:
+    try:
+        import watch_ask_lib as wal  # noqa: PLC0415
+
+        return wal.new_ask_id
+    except Exception:  # noqa: BLE001
+        return lambda: "wa-" + secrets.token_hex(8)
+
+
+def _watch_finish(run: dict[str, Any], res: dict[str, Any]) -> None:
     for k, v in (("watch_sent", res["sent"]), ("watch_answered", res["answered"]), ("watch_held", res["held"]),
                  ("watch_closed", len(res["closed"]))):
         run["counts"][k] = v

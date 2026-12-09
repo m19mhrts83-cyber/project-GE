@@ -199,7 +199,7 @@ def build_weekly_handoff(hist_tasks: dict[str, Any], active_by_id: dict[str, dic
     return out
 
 
-WATCH_ACTIVE = ("asked", "hold")  # jarvis_todoist_318_watch_ask.ACTIVE_STATES と同じ
+WATCH_ACTIVE = ("queued", "asked", "hold")  # jarvis_todoist_318_watch_ask.ACTIVE_STATES と同じ（queued＝ボットの送信待ち）
 
 
 def watch_active_ids(hist_tasks: dict[str, Any], active_by_id: dict[str, dict]) -> list[str]:

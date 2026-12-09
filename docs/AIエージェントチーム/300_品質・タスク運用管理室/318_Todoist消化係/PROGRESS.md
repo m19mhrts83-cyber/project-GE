@@ -2,6 +2,22 @@
 
 更新: 2026-11-23（①自律実行・既定オフ → 同日 06:00 に 4 フラグを有効化し 10:30 を 318 へ移管）
 
+## 答え待ちDMをボットの道へ乗せ替え（2026-12-09・大佐の見立て）— PR レビュー待ち
+
+- 送り方を `transport: orca_bot`（既定）に。**jarvis_ai_team の im:write／im:history は要らない**（下の「お願い」は不要になった。`slack_api` に戻した時だけ要る）
+- 道: 10:30 の 318（launchd・AI なし）が問いのカード（Watch 用の題＋番号、iPhone 用のボタン）を `.jarvis_state/todoist_318/watch_outbox.json` に置く → **ラス隊長の Orca 定時**が `scripts/jarvis_todoist_318_watch_send.py send` で `orca slack post user:<松野さん> --card-file` を打ち、`watch_sent.json` に印 → ボタンの答えは `/api/g/wa` が表 `watch_ask_picks`（bot=`318`）へ → 翌朝の 318 が読み、owner_decisions（origin `318_watch`）→ GHA reflect。届けた印も付ける
+- launchd からは `orca slack post` を打てない（ボットのチャット・automation の回だけ）ので2段にした。署名の鍵・Supabase は 318 の launchd の環境で足りる（12/9 確かめた）
+- Watch で番号を声で返した時は、DM の返事で起きたラス隊長が `watch_send.py answer --ask-id <カードの問いID> --choice N` で同じ表に入れる（道は1本）
+- 送られないまま 20 時間たった問いは、翌朝 318 が戻して選び直す。答えの表が読めない時は保留にしない
+- テスト `scripts/tests/test_todoist_318_watch_ask.py` に orca_bot の7件（全体 3074 件 OK）
+
+### 残り（ラス隊長）
+
+- [ ] Orca 定時を作る（PR マージ後・Mac main 追従後）:
+  `orca automations create --bot "300品質・タスク_ラス隊長" --name "318 答え待ちDMの送信" --trigger "*/10 10-12 * * *" --runs-in new --precheck "python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py check" --prompt "python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py send を実行し、結果の1行だけ報告する"`
+- [ ] 試し送りをするか決める（する時は松野さん宛1通だけ。`send --dry-run` で見た目を確かめてから）
+- [ ] ラス隊長の SOUL／手順に「DM の番号返事 → answer」を足す
+
 ## 答え待ちの番号選択 DM（2026-12-09・アイテム380）— 実装済み・PR レビュー待ち
 
 ### 12/9 の現状（実測・読むだけ）
@@ -30,7 +46,7 @@
 
 ### 松野さんにお願いすること（一度だけ）
 
-- [ ] Slack アプリ jarvis_ai_team に **im:history**（と im:write）の権限を足して入れ直す。今のトークンは chat:write・channels:history だけで、DM の返事を読めない。**読めない間は DM を送らない**（報告に「DM 止め: 権限が足りない」と出るだけ。#ops は鳴らさない）。足せば次の 10:30 から送り始める
+- [x] ~~Slack アプリ jarvis_ai_team に **im:history**（と im:write）の権限を足して入れ直す。~~ 12/9 ボットの道へ乗せ替えたので不要（`slack_api` に戻す時だけ）。今のトークンは chat:write・channels:history だけで、DM の返事を読めない。**読めない間は DM を送らない**（報告に「DM 止め: 権限が足りない」と出るだけ。#ops は鳴らさない）。足せば次の 10:30 から送り始める
 
 ### 実データの下見（2026-12-09 08:47・dry-run・state は scratch のコピー・送らない）
 

@@ -36,7 +36,7 @@ flowchart LR
 | node_classify タスクの3分類判定 | AI（この実行の Claude Code）＋プログラム | `classify`（ルール）→ `--ai-answers`（AI の見直し） | 実装 |
 | sub_execute／node_run_a／node_halt_check | AI（この実行の Claude Code）＋プログラム | `jarvis_todoist_318_work`: 2-2 `precheck`（始める前）→ `work/packet.json` → Claude Code が作業 → `import_results`（2-2 取り込む直前・成果物を `work/` へ） | 実装（`--execute-auto` の時だけ。範囲は調査・資料確認・文面下書き） |
 | node_znkxTG8H #consult へ通知 | 外部サービス | `handoff.consult_text`→`drafts/`。送るのは `--send-slack`＋`--publish` の時だけ | 実装（既定は案の保存） |
-| （2026-12-09 追加）答え待ちの番号選択 DM | プログラム＋外部サービス（Slack DM）＋人間 | `jarvis_todoist_318_watch_ask`: 読み戻しの直し → 返事の取り込み → 7日で保留 → 古い順に3件（DM 前に 313 の A で済みを閉じる）→ DM。答えは owner_decisions → GHA reflect | 実装（送るのは定時の `--send-slack`・Slack アプリに im:history がある時だけ） |
+| （2026-12-09 追加）答え待ちの番号選択 DM | プログラム＋外部サービス（Slack DM）＋人間 | `jarvis_todoist_318_watch_ask`: 読み戻しの直し → 返事の取り込み → 7日で保留 → 古い順に3件（DM 前に 313 の A で済みを閉じる）→ DM。答えは owner_decisions → GHA reflect | 実装（orca_bot: 318 は送る箱 `watch_outbox.json` まで → ラス隊長の Orca 定時が `jarvis_todoist_318_watch_send.py send` で送る → ボタンの答えは watch_ask_picks → 翌朝 318 が取り込み） |
 | node_human_review /313/bulk で判断 | 人間 | `sync_meta.todoist_318_bulk_queue` → `jarvis_todoist_cleanup_bulk.py` が画面へ。回答は owner_decisions → `fetch_owner_answers` で読み戻し | 実装（載せるのは `--publish` の時だけ） |
 | （③の渡し先）312 今週の9件 | プログラム | `sync_meta.todoist_318_weekly_handoff` → `jarvis_todoist_weekly_pick.py` の候補 | 実装（載せるのは `--publish` の時だけ） |
 | node_format_log 判断履歴の整形 | プログラム | 内部ログ（`runs/<run_id>.json`）＋【318】コメントの下書き `comment_draft`（`jarvis_todoist_318_comment.format_comment`） | 実装 |
