@@ -1,3 +1,7 @@
+// ログイン後の画面の左上「神大家AIナビ」の横（スマホは見出しの下の1行）に出す注意書き（2026-12-09 第5回運営協議・案A）。
+// 運営がトーンを選んで差し替える可能性がある。文言の差し替えはこの定数だけ変える（index.html の data-member-notice の2か所に入る）。
+const MEMBER_NOTICE_TEXT = '神大家会員限定・外への持ち出し禁止';
+
 const App = {
   // Offline repair candidate: stay on the existing backend until an approved cutover.
   authGatewayBase: '', // Release publisher sets the verified gateway URL.
@@ -179,6 +183,7 @@ const App = {
   },
 
   init: () => {
+    document.querySelectorAll('[data-member-notice]').forEach(el => { el.textContent = MEMBER_NOTICE_TEXT; });
     App.cacheElements();
     App.bindEvents();
     try { App.showBuildAndReach(); } catch (e) { /* 表示だけなので無視 */ }
