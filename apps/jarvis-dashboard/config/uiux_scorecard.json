@@ -339,7 +339,7 @@
             "feedback": 6,
             "mobile": 7,
             "focus": 8,
-            "readability": 6
+            "readability": 7
           },
           "japan": {
             "clarity": 8,
@@ -349,7 +349,7 @@
             "feedback": 7,
             "mobile": 8,
             "focus": 9,
-            "readability": 7
+            "readability": 8
           }
         }
       },
@@ -485,7 +485,10 @@
           {
             "axis": "readability",
             "gap": "暗い背景の灰色の小さい文字（根拠・補足）が読みにくい",
-            "next": "補足文字の色を一段明るくし、13px未満をなくす"
+            "next": "補足文字の色を一段明るくし、13px未満をなくす",
+            "status": "done",
+            "done_on": "2026-12-09",
+            "pr": "https://github.com/m19mhrts83-cyber/project-GE/pull/973"
           },
           {
             "axis": "clarity",
@@ -659,9 +662,10 @@
         {
           "app": "loopware",
           "axis": "readability",
-          "world": 6,
-          "japan": 7,
-          "note": "本文は大きいが、暗い背景の灰色の小さい文字が読みにくい"
+          "world": 7,
+          "japan": 8,
+          "note": "補足色 #8a9ab0→#a8b6c9（AA 7.97:1 以上）、13px未満を0に。赤バッジの白文字 2.78:1 は残り",
+          "pr": "https://github.com/m19mhrts83-cyber/project-GE/pull/973"
         }
       ]
     }
