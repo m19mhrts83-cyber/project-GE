@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""判断 DM のボタンで押された選択を、Orca のボットへ届ける（2026-12-09・試行）。
+
+`orca bot item comment` はボットのチャットからしか打てない（precheck やターミナルからは断られる）。
+そこで 2 段にする:
+  1. check（AI なし・ボットの定時 automation の --precheck）:
+       watch_ask_picks にこのボットの未届けがあれば exit 0（回を起こす）、無ければ exit 1（回を飛ばす）
+  2. ボットの回（チャット）で:
+       pending  未届けを 1 行ずつ JSON で出す
+       → 各行を `orca bot item comment <item> --text "…"` してから
+       done <ask_id> --note "<結果>"  届けた印（同じ行は二度届けない）
+
+  例（大佐・5分おき）:
+    orca automations create --bot 001 --name "判断ボタンの受け取り" --trigger "*/5 * * * *" \
+      --runs-in chat --precheck "python3 <repo>/scripts/watch_ask_inbox.py check --bot 001" \
+      --prompt "python3 <repo>/scripts/watch_ask_inbox.py pending --bot 001 の各行を…"
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import watch_ask_lib as lib  # noqa: E402
+
+
+def comment_text(row: dict) -> str:
+    return f"判断ボタンで受けました：{row.get('choice')} {row.get('choice_label')}（{row.get('picked_at', '')}・ask_id={row.get('ask_id')}）"
+
+
+def main(argv: list[str] | None = None, picks: lib.Picks | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("check", "pending"):
+        p = sub.add_parser(name)
+        p.add_argument("--bot", required=True)
+    d = sub.add_parser("done")
+    d.add_argument("ask_id")
+    d.add_argument("--note", default="item comment")
+    a = ap.parse_args(argv)
+
+    if picks is None:
+        lib.load_private_env()
+        try:
+            picks = lib.Picks()
+        except RuntimeError:
+            print("Supabase の設定が無い", file=sys.stderr)
+            return 2  # check でも 0 以外＝回を起こさない
+
+    try:
+        if a.cmd == "check":
+            n = len(picks.pending(a.bot))
+            print(f"未届け {n} 件")
+            return 0 if n else 1
+        if a.cmd == "pending":
+            for row in picks.pending(a.bot):
+                print(json.dumps({**row, "comment": comment_text(row)}, ensure_ascii=False))
+            return 0
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        ok = picks.mark_delivered(a.ask_id, a.note, now)
+        print("届けた印を付けた" if ok else "もう届け済みか、見つからない")
+        return 0 if ok else 1
+    except ValueError as e:
+        print(f"引数が正しくない: {e}", file=sys.stderr)
+        return 2
+    except OSError as e:  # urllib のエラー（URLError は OSError）
+        print(f"Supabase に届かない: {type(e).__name__}", file=sys.stderr)
+        return 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
