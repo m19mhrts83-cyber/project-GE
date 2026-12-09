@@ -79,7 +79,7 @@ export default function TriageMissesClient() {
         </div>
       ) : null}
       {(cards || []).map((c) => (
-        <article key={c.id} className="glass left-card" style={done[c.id] ? { opacity: 0.55 } : undefined}>
+        <article key={c.id} className="glass left-card" style={done[c.id] ? { opacity: 0.75 } : undefined}>
           <div className="desk-meta">
             <span>{c.who || c.fromEmail}</span>
             <span className="mono">{agoLabel(c.receivedAt)}</span>

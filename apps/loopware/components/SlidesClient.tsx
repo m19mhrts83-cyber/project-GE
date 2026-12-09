@@ -251,7 +251,7 @@ export default function SlidesClient() {
           {deck.proposals.map((p) => {
             const d = decided[p.id];
             return (
-              <article key={p.id} className="glass left-card" style={d ? { opacity: 0.6 } : undefined}>
+              <article key={p.id} className="glass left-card" style={d ? { opacity: 0.75 } : undefined}>
                 {p.concept ? <span className="pill" style={{ alignSelf: "flex-start" }}>{p.concept}</span> : null}
                 <div className="left-subject">{p.text}</div>
                 <p className="meta" style={{ margin: 0 }}>根拠：{p.why}</p>
