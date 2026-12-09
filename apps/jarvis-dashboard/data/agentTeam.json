@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-08T23:51:43+09:00",
+  "updated": "2026-12-09T22:53:19+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -14,8 +14,8 @@
     "候補": 15,
     "設計中": 12,
     "製作中": 4,
-    "運用確認": 10,
-    "運用": 0,
+    "運用確認": 9,
+    "運用": 1,
     "停止": 8
   },
   "genres": [
@@ -2998,16 +2998,16 @@
       "department_name": "品質・タスク運用管理室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "運用確認",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "🟡",
+      "status_icon": "🟢",
       "report": "ops",
       "trigger": "時間＋Fail",
       "schedule": "Sun 21:00 GHA / 21:45 Mac",
       "tool_assigned": "gha",
       "tool_fit": "B",
       "tool_notes": "GHA21:00検知→Mac21:45で1回トライ→結果報告。Gmail再同意は人",
-      "note": "本線=GHA日曜21:00（--cloud）。Mac補完=日曜21:45 --remediate-once（WeStudy＋オプチャ＋Gmail token）。#ops／未解決は#consult。運用確認中",
+      "note": "本線=GHA日曜21:00（--cloud）。Mac補完=日曜21:45 --remediate-once（WeStudy＋オプチャ＋Gmail token）。#ops／未解決は#consult。2026-12-06 運用へ昇格（大佐の格上げ点検2回目合格＝12/6 21:45 exit=0・#ops投稿OK、11/28",
       "summary": "WeStudy/GHA ＋（Mac）オプチャ1回トライ ＋ **Gmail token 切れ／send欠落**",
       "flow_summary": "",
       "builder_tag": "",
@@ -12820,7 +12820,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "本線=GHA日曜21:00（--cloud）。Mac補完=日曜21:45 --remediate-once（WeStudy＋オプチャ＋Gmail token）。#ops／未解決は#consult。運用確認中"
+        "role_split": "本線=GHA日曜21:00（--cloud）。Mac補完=日曜21:45 --remediate-once（WeStudy＋オプチャ＋Gmail token）。#ops／未解決は#consult。2026-12-06 運用へ昇格（大佐の格上げ点検2回目合格＝12/6 21:45 exit=0・#ops投稿OK、11/28"
       },
       {
         "side": "ai_only",
@@ -14473,7 +14473,7 @@
             {
               "id": "315",
               "name": "連携健全性点検係",
-              "status": "運用確認"
+              "status": "運用"
             },
             {
               "id": "316",
