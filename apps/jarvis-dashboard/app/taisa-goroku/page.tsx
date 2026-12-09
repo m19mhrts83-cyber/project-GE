@@ -106,17 +106,22 @@ export default async function TaisaGorokuPage({
           <h2 style={{ marginBottom: 6 }}>
             {g.label}
             <small className="sub" style={{ marginLeft: 8, fontWeight: 400 }}>
-              もじり {g.counts.mojiri}・格言 {g.counts.kakugen}
+              {kind ? `${KIND_LABEL[kind]} ${g.counts[kind]}` : `もじり ${g.counts.mojiri}・格言 ${g.counts.kakugen}`}
             </small>
           </h2>
           {g.quotes.map((q) => (
             <article key={q.id} className="card" style={{ marginBottom: 8, padding: "10px 14px" }}>
               <header style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
-                <span className="lvl">{KIND_LABEL[q.kind]}</span>
-                <span className="sub">{mdw(q.said_on)}</span>
-                {q.scene ? <span className="sub">・{q.scene}</span> : null}
+                {/* .lvl は全体で 0.72rem（11.5px）。読みやすさの線（13px 以上）に合わせてここだけ上げる */}
+                <span className="lvl" style={{ fontSize: 13 }}>
+                  {KIND_LABEL[q.kind]}
+                </span>
+                <span className="sub">
+                  {mdw(q.said_on)}
+                  {q.scene ? `・${q.scene}` : ""}
+                </span>
               </header>
-              <blockquote style={{ margin: "6px 0 4px", fontSize: 16, lineHeight: 1.7, overflowWrap: "anywhere" }}>
+              <blockquote style={{ margin: "4px 0 2px", fontSize: 16, lineHeight: 1.7, overflowWrap: "anywhere" }}>
                 「{q.body}」
               </blockquote>
               {q.source_label ? (
