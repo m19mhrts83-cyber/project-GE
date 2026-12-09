@@ -55,6 +55,7 @@
 
 - 全員に広げる時: `lib/loanForum.ts` の `LOAN_POLICY_STAGE` を `'all'` にする（1行）。あわせて `scripts/jarvis_kamiooya_release_definition.py` の `APPLY_LOAN_FORUM_SQL` を `True` にすると Raimo の AI 回答（fast 等）の検索からも除く。反映は `semantic-search,raimo-auth` の deploy と `publish_raimo_1346.py`。
 - 判定の道: raimo-auth が `/features` に `loan_policy` を足す（画面の注意書き）・検索タブの一覧と `/comments-by-id` で除く・意味検索に `loan_policy:true` を付ける。運営・松野さんの答えは会員の共通回答キャッシュに入れない。
+- Raimo 側の行は融資情報の投稿の多く（12/9 時点で約3,600件）が分類なし（画面は `forum_category_lookup` で補う）。そのため検索タブの一覧は分類に加え、Supabase の `comments.forum_category` から引いた comment_id でも除く（raimo-auth、10分キャッシュ、読めなければ対象者には一覧を出さない）。`APPLY_LOAN_FORUM_SQL` の SQL は分類だけを見るので、全員に広げる時も一覧の除外は raimo-auth が担う。
 - 今の限界: Raimo の AI 回答（fast 等）は Raimo 側の SQL なので、運営・松野さんにも融資情報が残る（全員に広げる時に `APPLY_LOAN_FORUM_SQL` で除く）。
 
 コミュニティの「融資情報1」「融資情報2（不動産会社提携ローン）」は、AIナビの検索タブにもQ&Aの根拠にも出さない。DBの行は消さず、読む側で除く。資金調達ほか他のトピック・講座動画の字幕は今までどおり。

@@ -2,7 +2,7 @@ import {createAnswerJobs,createRestAnswerStore,compactAnswerResult} from './qaAn
 import {featureAllowed} from './featureFlags.ts';
 import {matchPending,memberNoAlreadyApproved} from './rosterMatch.ts';
 import {answerTier,cacheable,queryKey,fresh} from './answerCost.ts';
-import {LOAN_POLICY_STAGE,isExcludedForumCategory,loanPolicyFor,withoutExcludedForum} from './loanForum.ts';
+import {EXCLUDED_FORUM_CATEGORY_PREFIXES,LOAN_POLICY_STAGE,isExcludedForumCategory,loanPolicyFor,withoutExcludedForum} from './loanForum.ts';
 import {answerHash,cleanMeta,RAIMO_ANSWER_MODEL,type AnswerMeta} from './answerMeta.ts';
 // Runtime-neutral production adapters. Secrets are injected only by the Edge entrypoint.
 import type { GatewayDependencies } from './raimoAuthGateway.ts';
@@ -96,6 +96,26 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
     return {user_id:uid,status:u?.status,role:u?.role,email:u?.email,session_active:sessionActive(uid,s,u)};
   };
 
+  // 融資情報1・2の投稿の comment_id（Supabase の comments.forum_category が正本）。Raimo 側の行は分類が空のことが多い
+  // （12/9 確認: 融資情報の投稿のうち約3,600件が Raimo では分類なし。画面は分類表で補って「融資情報1」と表示する）ため、分類だけでなく id でも除く。
+  // 10分だけ覚える。読めなければ例外（対象者に一覧を出さない＝安全側）。
+  let loanIdCache:{at:number;ids:Set<string>}|null=null;
+  const loanForumIds=async():Promise<Set<string>>=>{
+    if(loanIdCache&&Date.now()-loanIdCache.at<600000)return loanIdCache.ids;
+    const ids=new Set<string>();
+    const cond='or=('+EXCLUDED_FORUM_CATEGORY_PREFIXES.map(p=>'forum_category.like.'+encodeURIComponent(p+'*')).join(',')+')';
+    // サーバー側の行数上限が 1000 より小さくても取りこぼさないよう、受け取った件数ずつ進め、空になったら終わり
+    for(let offset=0,round=0;round<200;round++){
+      const rows=await rest('comments?select=comment_id&'+cond+'&order=comment_id&offset='+offset+'&limit=1000');
+      if(!Array.isArray(rows)||!rows.length)break;
+      for(const r of rows)ids.add(String(r.comment_id));
+      offset+=rows.length;
+    }
+    loanIdCache={at:Date.now(),ids};
+    return ids;
+  };
+  const isLoanRow=(row:any,ids:Set<string>)=>isExcludedForumCategory(row?.forum_category)||ids.has(String(row?.comment_id??''));
+
   const rosterHas=async(hashes:string[])=>{
     const found=new Set<string>();const list=hashes.filter(h=>/^[0-9a-f]{64}$/.test(h));
     for(let i=0;i<list.length;i+=100){const rows=await rest('qa_roster_hashes?select=hash&hash=in.('+list.slice(i,i+100).join(',')+')');for(const r of rows||[])found.add(String(r.hash));}
@@ -133,11 +153,12 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
         // 融資情報1・2は一覧（検索タブ）に出さない（lib/loanForum.ts、12/9）。運営・松野さんだけ（gateway が役割で loan_policy を付ける）。
         // 画面は「500件未満なら最後」と読むので、除いた分は次のページで埋めて 500 件ずつ返す。
         const exclude=input.loan_policy===true;
+        const loanIds=exclude?await loanForumIds():new Set<string>();
         const kept:any[]=[];let cursor=after;
         for(let round=0;round<20&&kept.length<500;round++){
           const result=await backend('POST','/internal/read/comments-page',{after_id:cursor});
           if(!Array.isArray(result.comments)||result.comments.length>500)throw new Error('invalid_comment_page');
-          for(const row of result.comments){if(kept.length>=500)break;cursor=Number(row.id);if(!exclude||!isExcludedForumCategory(row.forum_category))kept.push(row);}
+          for(const row of result.comments){if(kept.length>=500)break;cursor=Number(row.id);if(!exclude||!isLoanRow(row,loanIds))kept.push(row);}
           if(result.comments.length<500||!Number.isSafeInteger(cursor))break;
         }
         const keys=['id','source_type','comment_id','posted_at','author_name','content','parent_comment_id','created_at','updated_at','source_system','source_kind','forum_category','topic_title','course_tab','section_name','lesson_title','lesson_url','content_hash'];
@@ -161,7 +182,9 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       if(method==='GET'&&path==='/comments'){
         const {loan_policy:loanPolicy,...rest}=input;
         const r=await backend(method,path,rest);
-        return loanPolicy===true&&Array.isArray(r?.comments)?{...r,comments:withoutExcludedForum(r.comments)}:r;
+        if(loanPolicy!==true||!Array.isArray(r?.comments))return r;
+        const loanIds=await loanForumIds();
+        return {...r,comments:r.comments.filter((row:any)=>!isLoanRow(row,loanIds))};
       }
       return backend(method,path,input);
     },
