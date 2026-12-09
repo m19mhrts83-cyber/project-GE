@@ -46,6 +46,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/grok-candidates", label: "Grokの候補", icon: "users" },
       { href: "/review", label: "週次レビュー", icon: "loop" },
       { href: "/kotoba", label: "ことばの棚", icon: "book" },
+      // 2026-12-09: 大佐が返事に添えたもじり・格言を週ごとに振り返る（アイテム382）
+      { href: "/taisa-goroku", label: "大佐語録", icon: "spark" },
       { href: "/archive", label: "処理済み", icon: "archive" },
     ],
   },
