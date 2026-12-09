@@ -4,24 +4,14 @@
 
 ## 現在の状態（2026-12-09）
 
-**YAML 台帳（re / mgmt）は廃止。正本は Supabase の業者表だけ。** 松野さん了承 12/8。
+**YAML 台帳（re / mgmt）は廃止済み（2026-12-09）。正本は Supabase の業者表だけ。** 松野さん了承 12/8。
 
 | 項目 | 状態 |
 |---|---|
 | 最後の写し | 済。非公開リポ `project-GE-private` のブランチ `archive/kurashift-vendor-ledger-20261209` の `archive/kurashift_vendor_ledger_20261209/`（表から書き戻し・re 514・mgmt 93・全列一致） |
 | YAML 無しの動作確認 | 済。下の「廃止の記録」 |
-| Mac の YAML 2本の改名 | 松野さん実行待ち（エージェントの権限では止まる） |
-| Secret 2本の削除 | 松野さん実行待ち（同上） |
-
-実行待ちの2つ（Mac のターミナルで）:
-
-```bash
-cd ~/git-repos
-mv -n config/kurashift_re_vendor_list.yaml config/kurashift_re_vendor_list.yaml.retired-20261209
-mv -n config/kurashift_mgmt_vendor_list.yaml config/kurashift_mgmt_vendor_list.yaml.retired-20261209
-gh secret delete KURASHIFT_RE_VENDOR_LIST_B64 -R m19mhrts83-cyber/project-GE
-gh secret delete KURASHIFT_MGMT_VENDOR_LIST_B64 -R m19mhrts83-cyber/project-GE
-```
+| Mac の YAML 2本の改名 | 済（松野さん実行）。`config/kurashift_{re,mgmt}_vendor_list.yaml.retired-20261209` |
+| Secret 2本の削除 | 済（松野さん実行）。`KURASHIFT_RE_VENDOR_LIST_B64`・`KURASHIFT_MGMT_VENDOR_LIST_B64`。修繕の分は残す |
 
 下の「何が変わるか」「切替の順番」「切替の記録」は切替時（12/3）の記録。
 
@@ -96,6 +86,7 @@ gh secret delete KURASHIFT_MGMT_VENDOR_LIST_B64 -R m19mhrts83-cyber/project-GE
 - YAML の無い作業ツリーで確認: `--summary`・`--next 3`・`--mark --dry-run`（re / mgmt）、記録表の反映 dry-run、stall runner dry-run（s2 / s9）、定期情報 dry-run がすべて表から動いた。
 - GHA 見守り dry-run（run 48192323558）: 「S2/S9 は表から直接読む（B64 不使用）」で成功。
 - 環境変数なしで台帳を保存しようとした時は、見本から YAML を作り直さずに止める（`save_list`）。
+- 改名と削除の後の確認: Mac の本体チェックアウトで `--summary`（re 514・mgmt 93）・`--next`・記録表の反映 dry-run・stall runner dry-run が成功し、YAML は作り直されていない。GHA 見守り dry-run（run 48201010264）も表から直接読んで成功。
 - 残り（任意）: YAML 投影の sync 2本・secret sync・stall の YAML 復元など、切替前の分岐の削除。
 
 ## 日報メールの --mark が入らなかった件（2026-12-06）

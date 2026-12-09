@@ -168,7 +168,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-12-02 | **台帳の Supabase 正本化・段階1**（松野さん了承 12/2）。印の記録表 `kurashift_vendor_marks`（anon は INSERT のみ・書き込みトークン必須）と反映プログラム `jarvis_kurashift_vendor_marks_apply.py` を追加。移行期間は YAML にも同じ印を当て、既存 sync で上書きされないようにする。YAML が無い所では当てずに残す。番頭さん向け手順は `印の記録_書き方_Supabase_20261202.md`。段階2（約18本の読み先切替・YAML/B64 Secret 廃止）は未着手 | Claude |
 | 2026-12-03 | **段階2**（松野さん了承）。`load_list`/`save_list` が env `JARVIS_VENDOR_LEDGER_BACKEND=supabase` で業者表を読む・差分だけ書く（約18本が一括で切替）。`--mark`/`--apply-marks` は記録表へ INSERT（source=orca、日報メールは hawk）してすぐ反映。YAML→表 sync と re/mgmt の B64 追従は止める。GHA 見守りも表から読む（リポ変数）。YAML にしかなかった列（list_no 等）と `ledger_extra`・設定表を追加。移し替え・照合 `jarvis_vendor_ledger_migrate.py`。YAML・B64 の廃止は手順書まで（削除は大佐了承後） | Claude |
 | 2026-12-07 | **S9 の会社単位の担当確保と印の追加だけの口**（アイテム328・4者協議 12/7・松野さん了承「足してよい（試験まで進める）」）。`kurashift_vendor_claims`（held か result_unknown は会社ごとに1行・期限既定3時間・期限切れは結果不明で在庫に戻さない）と RPC（在庫・担当を取る/返す・印を足す、service_role だけの片付け）。ホーク用・番頭用の鍵を別に持つ（`kurashift_private.vendor_claim_tokens`）。result_unknown は印の表へ入れず `--apply-marks` の規則は変えない。PR #909 の物件調査と同じ作り | Claude |
-| 2026-12-09 | **段階3: S2/S9 の YAML 台帳と B64 Secret を廃止**（松野さん了承 12/8）。最後の写しは非公開リポのブランチ `archive/kurashift-vendor-ledger-20261209`。GHA の env 2行を削除、env 無しの保存は止める。Mac の改名と Secret 削除は松野さん実行待ち（手順書の「現在の状態」）。修繕（S4）は従来どおり | Claude |
+| 2026-12-09 | **段階3: S2/S9 の YAML 台帳と B64 Secret を廃止**（松野さん了承 12/8）。最後の写しは非公開リポのブランチ `archive/kurashift-vendor-ledger-20261209`。GHA の env 2行を削除、env 無しの保存は止める。**廃止済み（2026-12-09）**: Mac の改名と Secret 削除は松野さんが実行し、後の確認も成功。修繕（S4）は従来どおり | Claude |
 
 ## 品質ゲート　並行判定中（記録だけ）
 
