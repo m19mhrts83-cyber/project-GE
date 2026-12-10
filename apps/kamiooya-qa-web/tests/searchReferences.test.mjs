@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {labelAnswerSources,attachReferenceLabels,mentionedSourceLabels} from '../lib/searchReferences.ts';
 const load=()=>vm.runInNewContext(readFileSync(new URL('../../../215_kamiooya/C1_cursor/1c_神・大家さん倶楽部_AI推進/神・大家さん倶楽部情報Q&Aチャットボット/app.js',import.meta.url),'utf8')+'\nApp;',{
- document:{addEventListener(){},getElementById:()=>null},window:{setTimeout},console,URL,fetch,Intl,Date
+ document:{addEventListener(){},getElementById:()=>null},window:{setTimeout,clearTimeout},console,URL,fetch,Intl,Date,AbortController
 });
 test('published HTML does not suppress Raimo automatic app.js injection with a commented script tag',()=>{
  const html=readFileSync(new URL('../../../215_kamiooya/C1_cursor/1c_神・大家さん倶楽部_AI推進/神・大家さん倶楽部情報Q&Aチャットボット/index.html',import.meta.url),'utf8');
@@ -121,7 +121,7 @@ test('fully labelled cached reference history skips redundant server retrieval w
 
 test('category choices are available before and while the community listing loads, and partial pages are shown',async()=>{
  const app=vm.runInNewContext(readFileSync(new URL('../../../215_kamiooya/C1_cursor/1c_神・大家さん倶楽部_AI推進/神・大家さん倶楽部情報Q&Aチャットボット/app.js',import.meta.url),'utf8')+'\nApp;',{
-  document:{addEventListener(){},getElementById:()=>null,createElement:()=>({})},window:{setTimeout,FORUM_CATEGORY_LOOKUP:{'1':'DIY部','2':'月次活動報告'}},console,URL,fetch,Intl,Date
+  document:{addEventListener(){},getElementById:()=>null,createElement:()=>({})},window:{setTimeout,clearTimeout,FORUM_CATEGORY_LOOKUP:{'1':'DIY部','2':'月次活動報告'}},console,URL,fetch,Intl,Date
  });
  const options=[];const select={value:'',attrs:{},get options(){return options;},set innerHTML(v){options.length=0;options.push({value:''});},appendChild(o){options.push(o);},getAttribute(k){return this.attrs[k];},setAttribute(k,v){this.attrs[k]=v;}};
  app.elements.commentCategoryFilter=select;app.elements.commentTableBody={};
@@ -135,4 +135,21 @@ test('category choices are available before and while the community listing load
  assert.equal(seen.at(-1),500);assert.equal(app.state.commentsPartial[0].forum_category,'DIY部');
  select.value='DIY部';release();await task;
  assert.equal(app.state.commentsPartial,null);assert.equal(app.state.comments.length,501);assert.equal(select.value,'DIY部');
+});
+test('a comment page that never answers is cut off and fetched again, and a final failure says to press 再取得',async()=>{
+ const app=load();app.authGatewayBase='https://gateway.example';app.state.currentUser={id:'one'};
+ ['renderCommentCategoryFilterOptions','renderCommentTable','renderLessonCourseTabFilterOptions','renderLessonTable','renderCommentLoadProgress','syncReloadButtons','showToast'].forEach(k=>app[k]=()=>{});app.enrichCommentCategory=x=>x;
+ app.commentPageTimeoutMs=20;app.retryDelay=async()=>{};
+ let calls=0,aborted=0;app.apiClient=async(m,p,body,opts)=>{calls++;if(calls===1)return await new Promise((_,reject)=>{opts.signal.addEventListener('abort',()=>{aborted++;reject(new Error('aborted'));});});return {comments:[{id:1},{id:2}]};};
+ await app.loadComments();assert.equal(calls,2);assert.equal(aborted,1);assert.equal(app.state.comments.length,2);
+ calls=0;app.apiClient=async(m,p,body,opts)=>{calls++;return await new Promise(()=>{});};
+ app.state.referenceReady={};app.state.referenceLoads={};
+ await app.ensureReferenceData('comments');assert.equal(calls,3);assert.match(app.state.commentsLoadError,/再取得/);assert.notEqual(app.state.referenceReady.comments,true);
+});
+test('while loading, the comment table is redrawn at most every 2.5 seconds, not once per page',async()=>{
+ const app=load();app.authGatewayBase='https://gateway.example';app.state.currentUser={id:'one'};
+ ['renderCommentCategoryFilterOptions','renderCommentTable','renderLessonCourseTabFilterOptions','renderLessonTable','renderCommentLoadProgress'].forEach(k=>app[k]=()=>{});app.enrichCommentCategory=x=>x;
+ let draws=0;app.renderCommentsWhileLoading=()=>{draws++;};
+ let next=1;app.apiClient=async()=>{const n=next<5000?500:1;const rows=Array.from({length:n},(_,i)=>({id:next+i}));next+=n;return {comments:rows};};
+ await app.loadComments();assert.equal(app.state.comments.length,5001);assert.equal(draws,1);
 });
