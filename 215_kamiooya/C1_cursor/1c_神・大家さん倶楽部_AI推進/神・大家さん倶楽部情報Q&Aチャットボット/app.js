@@ -655,7 +655,8 @@ const App = {
     }
     document.getElementById('sidebarToggleBtn').addEventListener('click', App.toggleSidebarMobile);
     // 根拠の投稿だけを出している時に言葉を入れたら、全件の読み込みを始める
-    document.getElementById('commentSearchInput').addEventListener('input', function () { if (App.state.commentSingleView) { App.state.commentSingleView = ''; void App.ensureReferenceData('comments'); } App.renderCommentTable(); });
+    // 1文字ごとに2万件以上を絞り込み直さないよう、打ち終わり0.25秒後に絞り込む（12/10）
+    document.getElementById('commentSearchInput').addEventListener('input', function () { if (App.state.commentSingleView) { App.state.commentSingleView = ''; void App.ensureReferenceData('comments'); } window.clearTimeout(App.state.commentSearchTimer); App.state.commentSearchTimer = window.setTimeout(function () { App.renderCommentTable(); }, 250); });
     if (App.elements.lessonSearchInput) {
       App.elements.lessonSearchInput.addEventListener('input', App.renderLessonTable);
     }
@@ -2269,9 +2270,9 @@ const App = {
     if(ready[key])return;
     if(loads[key])return loads[key];
     const generation=App.state.attachmentGeneration;
-    if(key==='comments'){App.state.commentsLoadedCount=0;App.renderCommentLoadProgress();}
+    if(key==='comments'){App.state.commentsLoadedCount=0;App.state.commentsLoadError='';App.renderCommentLoadProgress();}
     App.syncReloadButtons(true,key);
-    const task=(key==='comments'?App.loadComments():App.loadKnowledge()).then(()=>{if(App.state.attachmentGeneration===generation)ready[key]=true;}).catch(error=>{if(App.state.attachmentGeneration===generation)App.showToast(error.message||'参照一覧の取得に失敗しました。メニューを開き直して再試行してください。','error');}).finally(()=>{delete loads[key];App.syncReloadButtons(false,key);if(key==='comments'&&App.state.attachmentGeneration===generation){if(ready[key])App.state.commentSingleView='';if(App.elements.commentTableBody)App.renderCommentTable();if(App.elements.lessonTableBody)App.renderLessonTable();}});
+    const task=(key==='comments'?App.loadComments():App.loadKnowledge()).then(()=>{if(App.state.attachmentGeneration===generation)ready[key]=true;}).catch(error=>{if(App.state.attachmentGeneration===generation&&key==='comments')App.state.commentsLoadError='読み込みが途中で止まりました。右上の「再取得」を押してください';if(App.state.attachmentGeneration===generation)App.showToast(error.message||'参照一覧の取得に失敗しました。メニューを開き直して再試行してください。','error');}).finally(()=>{delete loads[key];App.syncReloadButtons(false,key);if(key==='comments'&&App.state.attachmentGeneration===generation){if(ready[key])App.state.commentSingleView='';if(App.elements.commentTableBody)App.renderCommentTable();if(App.elements.lessonTableBody)App.renderLessonTable();}});
     loads[key]=task;return task;
   },
   // 「再取得」ボタン（コメント・講座ページ説明文・動画文字起こし）
@@ -2321,24 +2322,28 @@ const App = {
     const generation=App.state.attachmentGeneration;
     const uid=String((App.state.currentUser||{}).id||'');
     const current=()=>App.state.attachmentGeneration===generation&&String((App.state.currentUser||{}).id||'')===uid;
-    let rows=[];
+    let rows=[],lastPartialRender=0;
     App.state.commentsPartial=[];
     App.renderCommentCategoryFilterOptions();
     try{
     if(App.authGatewayBase){
       let after=0;
       for(let page=0;page<100;page++){
-        const res=await App.retryRead(()=>App.apiClient('POST','/comments-page',{after_id:after}),current);
+        // 1ページ30秒で打ち切り、retryRead が取り直す（スマホで要求が返らず「読み込み中」のまま止まった件、12/10）
+        const res=await App.retryRead(()=>App.withTimeout(signal=>App.apiClient('POST','/comments-page',{after_id:after},{signal:signal}),App.commentPageTimeoutMs),current);
         if(!current())return;
         const part=res&&res.comments;
         if(!Array.isArray(part)||part.length>500)throw new Error('コメント一覧の取得結果を確認できませんでした');
         let previous=after;
         for(const row of part){const id=Number(row.id);if(!Number.isSafeInteger(id)||id<=previous)throw new Error('コメント一覧の順序を確認できませんでした');previous=id;}
         rows.push(...part);
-        App.state.commentsPartial=App.state.commentsPartial.concat(part.map(App.enrichCommentCategory));
+        // 届いた分は足すだけ（毎ページ全件を複製しない）。途中の表は2.5秒に1回だけ描き直す（全件の絞り込み・並べ替えを
+        // 54ページ毎にするとPCが重くなるため、12/10 運営「Windows11＋Chromeで急に重くなる」）
+        for(const row of part)App.state.commentsPartial.push(App.enrichCommentCategory(row));
         App.state.commentsLoadedCount=rows.length;
         App.renderCommentLoadProgress();
-        App.renderCommentsWhileLoading();
+        const now=Date.now();
+        if(page===0||now-lastPartialRender>=2500){lastPartialRender=now;App.renderCommentsWhileLoading();}
         if(part.length<500)break;
         after=previous;
         if(page===99)throw new Error('コメント一覧の上限を超えました');
@@ -4695,6 +4700,7 @@ const App = {
         missingDateCount +
         ' 件・年も不明 ' + unknownYearCount + ' 件）' +
         (commentsLoading ? '・コメント一覧を取得中 ' + Number(App.state.commentsLoadedCount || 0).toLocaleString('ja-JP') + '件まで（件数は暫定）' : '') +
+        (!commentsLoading && App.state.commentsLoadError ? '・' + App.state.commentsLoadError : '') +
         (attachmentsOnly && App.state.attachmentLoading ? '・添付情報を確認中（件数は暫定）' :
           attachmentsOnly && App.state.attachmentStatus ? '・添付情報が未確認のため一部のみ表示。上部から再取得してください。' : '');
       if (App.state.commentSingleView && !commentsLoading && !((App.state.referenceReady || {}).comments)) {
@@ -6583,6 +6589,16 @@ const App = {
 
   retryDelay: (milliseconds) => new Promise(resolve=>window.setTimeout(resolve,milliseconds)),
 
+  commentPageTimeoutMs: 30000,
+  // 決めた時間で通信を打ち切る。打ち切りは httpStatus の無いエラーになり、retryRead が取り直す
+  withTimeout: async (operation, milliseconds) => {
+    const controller=typeof AbortController==='function'?new AbortController():null;
+    let timer=null;
+    const timeout=new Promise((_,reject)=>{timer=window.setTimeout(()=>{if(controller)controller.abort();const e=new Error('通信が'+Math.round(milliseconds/1000)+'秒以上返ってきませんでした');e.name='TimeoutError';reject(e);},milliseconds);});
+    timeout.catch(()=>{});
+    try{return await Promise.race([operation(controller?controller.signal:undefined),timeout]);}finally{try{window.clearTimeout(timer);}catch(e){/* ignore */}}
+  },
+
   renderAttachmentStatus: () => {
     const box=document.getElementById('attachmentStatus'),text=document.getElementById('attachmentStatusText'),button=document.getElementById('retryAttachmentsBtn');
     if(!box||!text||!button)return;
@@ -7694,7 +7710,9 @@ const App = {
   /* API / DB により snake_case と camelCase が混在する場合の表示・検索用 */
   commentField: (row, snakeKey) => {
     if (!row || !snakeKey) return '';
-    const camel = snakeKey.replace(/_([a-z])/g, function (_, c) {
+    // 名前の変換は1回だけ（一覧の絞り込みで1件ごとに何度も呼ぶため）
+    let camel = App.camelKeyCache[snakeKey];
+    if (camel === undefined) camel = App.camelKeyCache[snakeKey] = snakeKey.replace(/_([a-z])/g, function (_, c) {
       return c.toUpperCase();
     });
     const a = row[snakeKey];
@@ -7708,6 +7726,8 @@ const App = {
    * WeStudy 投稿者名「0089前田 行」「1345 佐伯澄人」→ 会員番号(4桁)と氏名に分離。
    * 先頭が4桁以外の数字のとき（例: 88 バンティング）は会員番号なし・全文を氏名側。
    */
+  camelKeyCache: Object.create(null),
+
   parseWeStudyAuthorName: (raw) => {
     const s = String(raw == null ? '' : raw).trim();
     if (!s) return { memberNo: '', authorName: '', raw: '' };
