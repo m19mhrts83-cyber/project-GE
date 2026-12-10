@@ -101,9 +101,9 @@ class FakePicks:
 
     def mark_delivered(self, ask_id, note, at):
         if ask_id in self.marked:
-            return False
+            return None
         self.marked.append(ask_id)
-        return True
+        return next((r for r in self.rows if r["ask_id"] == ask_id), None)
 
 
 class InboxTest(unittest.TestCase):
@@ -125,9 +125,152 @@ class InboxTest(unittest.TestCase):
         rc, out = self.run_main(["pending", "--bot", "001"], fp)
         row = json.loads(out.strip())
         self.assertIn("判断ボタンで受けました：1 押せた", row["comment"])
-        self.assertEqual(self.run_main(["done", row["ask_id"]], fp)[0], 0)
-        self.assertEqual(self.run_main(["done", row["ask_id"]], fp)[0], 1)
+        self.assertEqual(self.run_main(["done", row["ask_id"], "--no-mark"], fp)[0], 0)
+        self.assertEqual(self.run_main(["done", row["ask_id"], "--no-mark"], fp)[0], 1)
         self.assertEqual(self.run_main(["check", "--bot", "001"], fp)[0], 1)
+
+
+class FakeRun:
+    """orca slack の呼び出しを記録する（edit の文はファイルから読んで残す）。"""
+
+    def __init__(self, fail=()):
+        self.calls = []
+        self.texts = []
+        self.fail = set(fail)
+
+    def __call__(self, cmd, **kw):
+        import subprocess
+
+        verb = cmd[2]
+        self.calls.append(cmd)
+        if "--text-file" in cmd:
+            self.texts.append(Path(cmd[cmd.index("--text-file") + 1]).read_text(encoding="utf-8"))
+        out = ""
+        if verb == "post":
+            out = json.dumps({"result": {"target": {"ref": "slack:T1:D1:1765000000.000100", "label": "DM"}}})
+        return subprocess.CompletedProcess(cmd, 1 if verb in self.fail else 0, out, "denied" if verb in self.fail else "")
+
+
+class MarkTest(unittest.TestCase):
+    REF = "slack:T1:D1:1765000000.000100"
+
+    def setUp(self):
+        import tempfile
+
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d))
+        self.ledger = lib.Ledger(Path(d) / "watch_ask" / "sent.jsonl")
+        card = CardTest.card(CardTest())
+        card["title"] = "【大佐・アイテム392】進め方は？"
+        self.ledger.append(post.sent_record("wa-0123456789abcdef", "001", "大佐", "392", card, ["Aで", "Bで"], 1, self.REF))
+
+    def run_mark(self, argv, run=None, now=None):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = post.mark_main(argv, ledger=self.ledger, runner=run or FakeRun(), now=now)
+        return rc, buf.getvalue()
+
+    def test_ref_of_json_and_text(self):
+        self.assertEqual(post.ref_of(json.dumps({"result": {"target": {"ref": self.REF}}})), self.REF)
+        self.assertEqual(post.ref_of(f"Posted: {self.REF}  DM with x"), self.REF)
+        self.assertEqual(post.ref_of("Posted."), "")
+
+    def test_post_keeps_ref(self):
+        run = FakeRun()
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc, ref = post.post("user:U1", {"title": "t"}, runner=run)
+        self.assertEqual((rc, ref), (0, self.REF))
+        self.assertIn("--json", run.calls[0])
+
+    def test_marked_text(self):
+        ask = self.ledger.find("wa-0123456789abcdef")
+        t = lib.marked_text(ask, "answered", choice=2, label="Bで", via="button")
+        self.assertEqual(t, "✅ 回答済み：2 Bで（ボタン）\n【大佐・アイテム392】進め方は？\n1 Aで⭐\n2 Bで ◀")
+        w = lib.marked_text(ask, "withdrawn", reason="アイテムが閉じた")
+        self.assertTrue(w.startswith("⏹ 取り下げ：アイテムが閉じた\n"))
+        self.assertNotIn("http", t + w)  # ボタンの URL は載せない
+
+    def test_mark_answered_by_item_edits_reacts_once(self):
+        run = FakeRun()
+        rc, out = self.run_mark(["mark-answered", "--bot-id", "001", "--item", "392", "--choice", "1"], run)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(run.calls[0][2:4], ["edit", self.REF])
+        self.assertEqual(run.calls[1][2:], ["react", self.REF, ":white_check_mark:"])
+        self.assertTrue(run.texts[0].startswith("✅ 回答済み：1 Aで（返信）"))
+        self.assertEqual(self.ledger.find("wa-0123456789abcdef")["state"], "answered")
+        # 二度目は直さない（ボタンが後から来ても同じ）
+        run2 = FakeRun()
+        rc, out = self.run_mark(["mark-answered", "--ask-id", "wa-0123456789abcdef", "--choice", "2"], run2)
+        self.assertEqual(rc, 0)
+        self.assertIn("もう印あり（answered：1 Aで）", out)
+        self.assertEqual(run2.calls, [])
+
+    def test_free_text_and_bad_choice(self):
+        self.assertEqual(self.run_mark(["mark-answered", "--bot-id", "001", "--item", "392", "--choice", "3"])[0], 2)
+        run = FakeRun()
+        rc, _ = self.run_mark(["mark-answered", "--bot-id", "001", "--item", "392", "--text", "来週にして"], run)
+        self.assertEqual(rc, 0)
+        self.assertTrue(run.texts[0].startswith("✅ 回答済み：来週にして（返信）"))
+
+    def test_edit_failure_leaves_open(self):
+        rc, out = self.run_mark(["mark-answered", "--bot-id", "001", "--item", "392", "--choice", "1"], FakeRun(fail={"edit"}))
+        self.assertEqual(rc, 3)
+        self.assertIn("DM を直せなかった", out)
+        self.assertEqual(self.ledger.find("wa-0123456789abcdef")["state"], "open")
+
+    def test_react_failure_still_marked(self):
+        rc, out = self.run_mark(["mark-answered", "--bot-id", "001", "--item", "392", "--choice", "1"], FakeRun(fail={"react"}))
+        self.assertEqual(rc, 0)
+        self.assertIn("リアクションは失敗", out)
+        self.assertEqual(self.ledger.find("wa-0123456789abcdef")["state"], "answered")
+
+    def test_unknown_and_args(self):
+        self.assertEqual(self.run_mark(["mark-answered", "--bot-id", "001", "--item", "999", "--choice", "1"])[0], 1)
+        self.assertEqual(self.run_mark(["mark-answered", "--item", "392", "--choice", "1"])[0], 2)
+        self.assertEqual(self.run_mark(["withdraw", "--ask-id", "bad"])[0], 2)
+
+    def test_withdraw_and_list(self):
+        run = FakeRun()
+        rc, _ = self.run_mark(["withdraw", "--bot-id", "001", "--item", "392", "--reason", "アイテムが閉じた"], run)
+        self.assertEqual(rc, 0)
+        self.assertEqual(run.calls[1][2:], ["react", self.REF, ":black_square_for_stop:"])
+        self.assertEqual(self.run_mark(["list", "--bot-id", "001"])[1], "")
+        self.assertIn("withdrawn", self.run_mark(["list", "--bot-id", "001", "--all"])[1])
+
+    def test_expire_only_old(self):
+        import time as _t
+
+        self.assertIn("期限切れ 0 件", self.run_mark(["expire", "--bot-id", "001"], now=_t.time())[1])
+        run = FakeRun()
+        rc, out = self.run_mark(["expire", "--bot-id", "001"], run, now=_t.time() + 8 * 86400)
+        self.assertEqual(rc, 0)
+        self.assertIn("期限切れ 1 件", out)
+        self.assertTrue(run.texts[0].startswith("⏹ 取り下げ：期限切れ"))
+
+    def test_no_ref_is_reported(self):
+        self.ledger.append({**self.ledger.find("wa-0123456789abcdef"), "ask_id": "wa-1111111111111111", "item": "500", "ref": "", "event": "sent"})
+        rc, out = self.run_mark(["mark-answered", "--bot-id", "001", "--item", "500", "--choice", "1"])
+        self.assertEqual(rc, 1)
+        self.assertIn("参照が台帳に無い", out)
+
+    def test_inbox_done_marks_dm(self):
+        row = {"ask_id": "wa-0123456789abcdef", "bot": "001", "item": "392", "choice": 2, "choice_label": "Bで", "picked_at": "t"}
+        run = FakeRun()
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = inbox.main(["done", row["ask_id"]], picks=FakePicks([row]), ledger=self.ledger, runner=run)
+        self.assertEqual(rc, 0)
+        self.assertIn("DM の印: DM を直した", buf.getvalue())
+        self.assertTrue(run.texts[0].startswith("✅ 回答済み：2 Bで（ボタン）"))
+
+    def test_inbox_done_old_dm_without_ledger(self):
+        row = {"ask_id": "wa-2222222222222222", "bot": "001", "item": "1", "choice": 1, "choice_label": "x", "picked_at": "t"}
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = inbox.main(["done", row["ask_id"]], picks=FakePicks([row]), ledger=self.ledger, runner=FakeRun())
+        self.assertEqual(rc, 0)
+        self.assertIn("台帳に無い DM", buf.getvalue())
 
 
 class PicksRestTest(unittest.TestCase):
