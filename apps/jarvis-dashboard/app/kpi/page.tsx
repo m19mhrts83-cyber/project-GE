@@ -13,6 +13,9 @@ import {
   achievement,
   ageLabel,
   deltaInfo,
+  deltaLine,
+  diaryAverage,
+  diaryScore,
   sortBySignal,
   worseningStreak,
   type KpiSignal,
@@ -85,7 +88,7 @@ function Spark({ c }: { c: KpiCard }) {
   const nums = values.filter((v): v is number => v != null && Number.isFinite(v));
   if (nums.length < 2)
     return <p className="kpi-spark-empty">{nums.length ? "推移はまだ1回分（次の記録から線になります）" : "推移の記録はまだありません"}</p>;
-  const digits = c.unit === "%" ? 1 : c.digits ?? 0;
+  const digits = c.digits ?? (c.unit === "%" ? 1 : 0);
   const goal = c.goal != null && Number.isFinite(c.goal) ? c.goal : null;
   return (
     <KpiSpark
@@ -132,7 +135,7 @@ function Card({ c }: { c: KpiCard & { signal: KpiSignal; graduatedOn?: string } 
   const sig = SIGNAL_LABEL[c.signal];
   const reason = signalReason(c, c.signal);
   const noData = c.state === "unconnected" || c.state === "preparing" || c.num == null;
-  const d = noData ? null : deltaInfo(c);
+  const d = noData ? null : deltaLine(c);
   const a = noData ? null : achievement(c.num, c.goal, c.better);
   // 目標までの残り（増える物は 目標−今、減る物は 今−目標）。届いていれば null
   const rest =
@@ -155,11 +158,7 @@ function Card({ c }: { c: KpiCard & { signal: KpiSignal; graduatedOn?: string } 
       </header>
       <div className={`kpi-hero${noData ? " is-empty" : ""}`}>
         <span className="kpi-big">{c.value}</span>
-        {noData ? null : (
-          <span className={`kpi-delta j${d?.judge ?? "n"}`}>
-            （{c.deltaLabel || "前週比"}{d ? ` ${d.text} ${d.arrow}` : "：前の値なし"}）
-          </span>
-        )}
+        {d ? <span className={`kpi-delta j${d.judge ?? "n"}`}>{d.text}</span> : null}
       </div>
       {c.valueLabel ? <p className="kpi-value-label">{c.valueLabel}</p> : null}
       {a != null ? (
@@ -263,9 +262,11 @@ function FlowTile({ label, cur, prev, better, warn, partialSum }: { label: strin
     <div className={`kpi-flow-tile${warn ? " is-warn" : ""}`}>
       <span className="kpi-flow-tile-label">{label}</span>
       <strong className="kpi-flow-tile-num">{cur == null ? "—" : cur}</strong>
-      <span className={`kpi-delta j${judge}`}>
-        {d ? `${partialSum ? "前週（7日分）" : "前週末"} ${prev}（${d.text} ${d.arrow}）` : "前週の値なし"}
-      </span>
+      {d ? (
+        <span className={`kpi-delta j${judge}`}>
+          {partialSum ? "前週（7日分）" : "前週末"} {prev}（{d.text} {d.arrow}）
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -657,18 +658,18 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
   /* C. 車で話したデイリーログ */
   {
     const days = diaryDays((integ.data || []) as IntegrityRow[], now, 14);
-    const have = days.filter((d) => d.mac != null);
-    const macOk = have.filter((d) => d.mac === "ok").length;
-    const driveOk = days.filter((d) => d.drive === "ok").length;
+    const have = days.filter((d) => diaryScore(d) != null);
+    const avg = diaryAverage(days);
     const miss = days.filter((d) => d.mac === "miss" || d.drive === "miss");
-    const none = days.filter((d) => d.mac == null).length;
+    const none = days.length - have.length;
     cards.push({
       id: "daily_log",
       name: "車で話したデイリーログ",
-      value: have.length ? `${have.length - miss.length}/${have.length}日` : "未接続",
-      valueLabel: have.length ? `直近14日でログがあった日のうち、Mac と iPhone の両方に残った日（Mac ${macOk}日・iPhone ${driveOk}日）` : undefined,
-      num: have.length ? Math.round((100 * (have.length - miss.length)) / have.length) : null,
+      value: avg != null ? `${avg}%` : "未接続",
+      valueLabel: avg != null ? `直近14日の1日平均（両方に残った日 ${have.length - miss.length}/${have.length}日）` : undefined,
+      num: avg,
       unit: "%",
+      digits: 0,
       better: "up",
       goal: 100,
       sparkDates: days.map((x) => x.day.slice(5).replace("-", "/")),
@@ -679,13 +680,13 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       draft: true,
       state: !have.length ? "unconnected" : miss.length ? "behind" : "ok",
       delta: null,
-      // 大きな数字と同じ物差し（%）: 両方に残った=100・片方=50・どちらも無し=0
-      spark: days.map((d) => (d.mac == null ? null : ((d.mac === "ok" ? 1 : 0) + (d.drive === "ok" ? 1 : 0)) * 50)),
-      sparkLabel: "日ごと（100＝Mac と iPhone 両方・50＝片方）",
+      // 大きな数字はこの線の平均（同じ物差し・%）
+      spark: days.map(diaryScore),
+      sparkLabel: "日ごと（100＝Mac と iPhone 両方・50＝片方・0＝どちらも無し）",
       freshness: have.length ? `最新のログ ${have[have.length - 1].day}` : "—",
       source: "Supabase integrity_checks の diary:〈日〉:mac／:drive（scripts/jarvis_record_health_watch.py）",
       definition:
-        "Mac＝Obsidian の保管庫に日記ファイルがある（Obsidian に入った）。iPhone で見られる＝Google Drive 同期（OGD）の索引に載っている。点検の行が無い日は「ログ無し」。話したのに残らなかった日と、話していない日はまだ区別できない。",
+        "Mac＝Obsidian の保管庫に日記ファイルがある（Obsidian に入った）。iPhone で見られる＝Google Drive 同期（OGD）の索引に載っている。点検の行が無い日は「ログ無し」で平均に入れない。大きい数字は日ごとの点（両方=100%・片方=50%・どちらも無し=0%）の直近14日の平均。話したのに残らなかった日と、話していない日はまだ区別できない。",
     });
   }
 

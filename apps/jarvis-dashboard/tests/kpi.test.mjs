@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   sortCards, weekStartJst, lastWeeks, deltaText, decisionWho, decisionWeekly, promotedCount, paceWeekly,
   scheduleHealth, monthlyCf, parseZaimKpi, zaimState, weeklyLast, valueDaysAgo, splitGraduated, diaryDays, projectEta,
   judgeChange, worseningStreak, achievement, deltaInfo, kpiSignal, sortBySignal,
+  deltaLine, diaryScore, diaryAverage,
 } from '../lib/kpi.ts';
 
 const NOW = Date.parse('2026-12-08T12:00:00+09:00'); // 火曜
@@ -200,4 +202,31 @@ test('仕事の流れ: 週にそろえ、無い週は null・アウト≧イン�
   assert.equal(flowMet(s[2]), true);
   assert.equal(flowMet(null), null);
   assert.equal(flowJudgeWeek(s).week_start, '2026-11-30');
+});
+
+/* ---- 12/10 見せ方の直し ---- */
+
+test('前の値が無いカードは前週比の行を出さない。値がたまれば出る', () => {
+  assert.equal(deltaLine({ num: 4, unit: '件', better: 'down' }), null);
+  assert.equal(deltaLine({ num: 4, prev: null, unit: '件' }), null);
+  assert.deepEqual(deltaLine({ num: 4, prev: 6, unit: '件', better: 'down' }), { text: '（前週比 −2件 ↓）', judge: 1 });
+  assert.equal(deltaLine({ num: 81, prev: 69, unit: '点', better: 'up', deltaLabel: '前回比' }).text, '（前回比 +12点 ↑）');
+});
+
+test('画面に「前の値なし」の文字を置かない', () => {
+  const src = readFileSync(new URL('../app/kpi/page.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /の値なし）|前の値なし|前週の値なし/);
+});
+
+test('デイリーログ: 大きな数字は推移の線（日ごとの点）の平均', () => {
+  const days = [
+    { day: '1', mac: 'ok', drive: 'ok' },
+    { day: '2', mac: 'ok', drive: 'miss' },
+    { day: '3', mac: 'miss', drive: 'miss' },
+    { day: '4', mac: 'ok', drive: null }, // 既知の欠けは欠けに数えない
+    { day: '5', mac: null, drive: null }, // ログ無しの日は平均に入れない
+  ];
+  assert.deepEqual(days.map(diaryScore), [100, 50, 0, 100, null]);
+  assert.equal(diaryAverage(days), 63);
+  assert.equal(diaryAverage([days[4]]), null);
 });
