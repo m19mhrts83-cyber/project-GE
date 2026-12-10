@@ -814,3 +814,27 @@ class CandidatesSkipNotListing(AutoCandidates):
         run = m.load_run(rid)
         self.assertEqual(sorted(t["deal_id"] for t in run["targets"]), ["d3", "d4"])  # 紹介フォーム由来は残す
         self.assertEqual(run["stages"]["n05"]["from_deals"]["skipped"]["not_listing"], 2)
+
+
+class CandidatesSkipGrokCopy(Base):
+    """2026-12-10: 自分あての [Grok調査] の写し（調査済み）は候補にしない。取込の行は変えない。"""
+
+    def setUp(self):
+        super().setUp()
+        self.sb = FakeSb()
+        self.sb.rpc_fail, self.sb.rpc_calls, self.sb.claims = False, [], []
+        p = patch.object(m, "sb_connect", lambda: self.sb)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_grok_report_copy_is_not_a_candidate(self):
+        self.sb.tables["kurashift_re_deals"] = [
+            _deal(1, match_score=30, title="[Grok調査] 架空市 架空町 500万（土地100㎡）"),
+            _deal(2, match_score=1),
+        ]
+        code, out, rid = self.prepare("orca", "--mode", "dry-run")
+        self.assertEqual(code, 0, out)
+        run = m.load_run(rid)
+        self.assertEqual([t["deal_id"] for t in run["targets"]], ["d2"])
+        self.assertEqual(run["stages"]["n05"]["from_deals"]["skipped"]["grok_copy"], 1)
+        self.assertEqual([c for c in self.sb.calls if c[0] == "kurashift_re_deals" and c[1] != "select"], [])

@@ -376,6 +376,8 @@ CANDIDATE_DEFAULTS: dict[str, Any] = {
     "enabled": False, "max_age_days": 14, "statuses": ["info", "viewing"],
     "sources": ["mail_admin", "mail_estate"], "include_intro_form": False, "exclude_researched_days": 30,
 }
+# ホーク（S1）の調査レポートの写し（自分あてのメールが admin／estate の取込に入ったもの）。元の調査は mail_grok の行にある
+GROK_REPORT_COPY_MARK = "[Grok調査]"
 RESEARCHED_KEYS = ("grok", "grok_result", "research_source", "research_117", "duplicate_of")
 URL_SKIP_HOSTS = ("w3.org", "schemas.microsoft.com", "forms.gle", "docs.google.com", "google.com", "gstatic.com")
 DEAL_COLUMNS = "id,title,status,source,area,structure,price_man,yield_pct,match_score,summary_json," \
@@ -513,7 +515,8 @@ def build_candidates_from_deals(sb: Any, plan: dict[str, Any], seen: dict[str, A
     sieve = load_sieve()
     from jarvis_kurashift_mail_not_listing import not_listing_reason
 
-    skipped = {"researched": 0, "intro_off": 0, "not_listing": 0, "inquired": 0, "seen": 0, "sieve": 0}
+    skipped = {"researched": 0, "intro_off": 0, "not_listing": 0, "grok_copy": 0, "inquired": 0, "seen": 0,
+               "sieve": 0}
     scored: list[tuple[tuple, dict[str, Any]]] = []
     for d in deals:
         sj = _sj(d)
@@ -524,6 +527,10 @@ def build_candidates_from_deals(sb: Any, plan: dict[str, Any], seen: dict[str, A
         # 取込済みの「自分たちの問合せ依頼の控え」「紹介できる物件はない返信」は物件ではない（2026-12-10 松野さん決定）
         if not_listing_reason(str(d.get("title") or ""), str(sj.get("snippet") or ""), is_intro=intro):
             skipped["not_listing"] += 1
+            continue
+        # ホークの調査レポートの写しは調査済み（2026-12-10 松野さん決定・取込の行は変えない）
+        if GROK_REPORT_COPY_MARK in str(d.get("title") or ""):
+            skipped["grok_copy"] += 1
             continue
         if is_researched(d) or str(d.get("id")) in elsewhere:
             skipped["researched"] += 1
