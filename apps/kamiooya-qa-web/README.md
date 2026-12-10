@@ -12,6 +12,10 @@
 - `tests/` … `npm test`（または `node --experimental-strip-types --test tests/*.test.mjs`）
 - `data/knowledge.csv` … ローカルの参照データ（`scripts/jarvis_kurashift_deal_advice.py` が読む）
 
+運営と共有の Dropbox（`01_westudy/03_神大家AIナビ/01_ソースコード`）へ、このフォルダと画面の正本・本番反映スクリプトを毎週日曜 11:00 に書き出す（2026-12-11、第5回運営協議の決定）。
+仕組みは `scripts/kamiooya_navi_dropbox_backup.py`・`config/kamiooya_navi_dropbox_backup.yaml`・launchd `com.matsunoma.kamiooya-navi.dropbox-backup`。
+`.env` 類・鍵・会員データ（`data/`・`state/` など）は入れず、書き出した後に秘密・メール・電話番号の形を走査して、出たら置かずに止める。運営向けの説明は `docs/神大家AIナビ_Dropboxバックアップ_README.md`。
+
 旧 Next.js 版の画面と API（2026-11-28 まで `app/` にあった）は使っていないため消した。
 `vercel.json` は自動公開を止めたまま残す（このフォルダを Vercel が build しないように）。
 
