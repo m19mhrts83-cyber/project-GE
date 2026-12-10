@@ -4,7 +4,7 @@ import {handleSemanticSearch,buildAnswerPrompt} from './handler.ts';
 import {isExcludedForumCategory,isLoanInfoRequest,isLoanCaseRequest,withLoanCaseFooter,LOAN_CASE_FOOTER,applyLoanInfoMarker,LOAN_INFO_EXCLUDED_ANSWER,LOAN_INFO_LEAK_NOTICE,LOAN_INFO_MARKER,withoutExcludedForum} from '../../../lib/loanForum.ts';
 
 const EXPECTED = 'コミュニティの「融資情報」は、神大家さん倶楽部の会員の皆さまだけで共有している大切な情報のため、AIナビの検索対象から外しています。最新の融資情報は、会員サイトのコミュニティで直接ご確認ください。\n'
-  + '会の情報を会の外へ持ち出すことは禁止しています。持ち出された場合は、法的な対応も検討いたします。\n'
+  + '神大家の情報を神大家の外へ持ち出すことは禁止しています。持ち出された場合は、法的な対応も検討いたします。\n'
   + '講座動画の中で融資について話している箇所なら、お探しできます。';
 
 Deno.test('the fixed answer is exactly the agreed text, and its 2nd paragraph comes from one constant',()=>{

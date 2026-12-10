@@ -1,6 +1,6 @@
 // ログイン後の画面の左上「神大家AIナビ」の横（スマホは見出しの下の1行）に出す注意書き（2026-12-09 第5回運営協議・案A）。
 // 今は運営・松野さんだけに出す（/features の loan_policy、lib/loanForum.ts の LOAN_POLICY_STAGE）。運営がトーンを選んで差し替える可能性がある。文言の差し替えはこの定数だけ変える（index.html の data-member-notice の2か所に入る）。
-const MEMBER_NOTICE_TEXT = '神大家会員限定・外への持ち出し禁止';
+const MEMBER_NOTICE_TEXT = '神大家会員限定・神大家外への持ち出し禁止';
 
 const App = {
   // Offline repair candidate: stay on the existing backend until an approved cutover.
@@ -115,7 +115,7 @@ const App = {
         if (code) {
           apiErr.errorCode = code;
         }
-        // 申込シートで退会・未払いになり、翌月1日を過ぎた人（案A、12/9）。ログイン画面へ戻し、理由を出す
+        // 申込シートで退会・滞納になり、翌月1日を過ぎた人（案A、12/9）。ログイン画面へ戻し、理由を出す
         if (response.status === 403 && code === 'membership_stopped' && App.authGatewayBase && App.state.authToken) {
           App.state.authToken = ''; App.state.attachmentToken = ''; App.state.currentUser = null; App.clearSavedAuth(); App.showAuthView();
           App.showToast(msg || 'ご利用期間が終了しました', 'error');
@@ -3232,7 +3232,7 @@ const App = {
       card.innerHTML =
         '<div class="font-semibold">申込シート: ' + App.escapeHtml(head) + '</div>' +
         '<div>有効（支払い済み）' + Number(s.active || 0) + ' 件・停止中 ' + Number(s.stopped || 0) + ' 件・停止予定（今月末まで利用可）' + Number(s.stopping || 0) + ' 件' +
-        '（うち先月に退会・未払いへ変わった ' + Number(s.changed_last_month || 0) + ' 件）・シート全体 ' + Number(s.total || 0) + ' 件</div>' +
+        '（うち先月に退会・滞納へ変わった ' + Number(s.changed_last_month || 0) + ' 件）・承認前（ステータス空欄）' + Number(s.waiting || 0) + ' 件・シート全体 ' + Number(s.total || 0) + ' 件</div>' +
         '<div class="text-xs text-slate-500">シートの読み込み：' + App.escapeHtml(App.jstStamp(s.synced_at)) + '（1日1回・日付が変わった直後）</div>' +
         warn.map(function (w) { return '<div class="text-amber-800 mt-1">⚠ ' + App.escapeHtml(w) + '</div>'; }).join('');
     } catch (e) {
