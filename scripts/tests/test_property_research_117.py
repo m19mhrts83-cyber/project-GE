@@ -794,3 +794,23 @@ class AutoCandidates(Base):
         os.environ["JARVIS_117_NOW"] = "2026-12-06T12:00:00+09:00"
         code, out, _ = self.prepare("orca", "--mode", "apply")
         self.assertIn("正常0件", out)
+
+
+class CandidatesSkipNotListing(AutoCandidates):
+    """2026-12-10: 取込済みの「自分たちの問合せ依頼の控え」「紹介できる物件はない返信」を候補から外す。"""
+
+    def test_handoff_copy_and_no_listing_reply_are_not_candidates(self):
+        self.sb.tables["kurashift_re_deals"] = [
+            _deal(1, match_score=30, title="[KURASHIFT問合せ依頼] [Grok調査] 架空市 500万",
+                  summary_json={"snippet": "KURASHIFT からの物件第一問合せ依頼です。\r\ndeal_id: x"}),
+            _deal(2, match_score=30, title="RE: お問い合わせメール",
+                  summary_json={"snippet": "現時点ではご希望の条件に合う物件のご紹\r\n介が難しい状況です。"}),
+            _deal(3, match_score=1),
+            _deal(4, match_score=1, title="【神大家】物件紹介", area=None,
+                  summary_json={"kamiooya_intro": True, "snippet": "ご紹介が難しい物件ですが特別に"}),
+        ]
+        code, out, rid = self.prepare("orca", "--mode", "dry-run")
+        self.assertEqual(code, 0, out)
+        run = m.load_run(rid)
+        self.assertEqual(sorted(t["deal_id"] for t in run["targets"]), ["d3", "d4"])  # 紹介フォーム由来は残す
+        self.assertEqual(run["stages"]["n05"]["from_deals"]["skipped"]["not_listing"], 2)

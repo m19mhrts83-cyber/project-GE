@@ -17,7 +17,8 @@
 
 取込時（2026-08-27〜）: deals へ insert 成功したら **候補も auto_pass も Gmail 既読**
 （KURASHIFT 上で判断する運用。取込＝見た印）。
-明らかに対象外は status=passed。受付終了掃除: --pass-uketsuke-existing --apply
+明らかに対象外は status=passed。
+自分たちの問合せ依頼の控え・「紹介できる物件はない」返信は行を作らない（2026-12-10・jarvis_kurashift_mail_not_listing）。受付終了掃除: --pass-uketsuke-existing --apply
 既存未既読の一括: --mark-read-all-imported --apply
 """
 from __future__ import annotations
@@ -36,6 +37,9 @@ from typing import Any
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jarvis_kurashift_mail_not_listing import not_listing_reason  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
@@ -1035,6 +1039,7 @@ def fetch_account(
     keepers: list[dict[str, Any]] = []
     auto_pass: list[dict[str, Any]] = []
     partner_hits = 0
+    not_listing: dict[str, int] = {}
     for m in resp.get("messages") or []:
         full = (
             svc.users()
@@ -1049,6 +1054,15 @@ def fetch_account(
         subject = hm.get("subject") or "(無題)"
         body = decode_body(full.get("payload") or {})
         text = f"{subject}\n{body}"
+        # 自分たちの問合せ依頼の控え・「紹介できる物件はない」返信は物件の行にしない（2026-12-10 松野さん決定）。
+        # 行を作らず Gmail の既読も変えない（問合せ依頼は別の担当が読むため）。紹介フォーム由来は対象外
+        nl_reason = not_listing_reason(
+            subject, body,
+            is_intro=is_kamiooya_intro_mail(subject=subject, from_hdr=hm.get("from") or "", text=body),
+        )
+        if nl_reason:
+            not_listing[nl_reason] = not_listing.get(nl_reason, 0) + 1
+            continue
         sc, hits = score_text(text, criteria_blob)
         out, reason = clearly_out_of_scope(subject, text, sc)
         if out:
@@ -1085,6 +1099,8 @@ def fetch_account(
             f"# partner-sourced property mails included: {partner_hits} ({source})",
             file=sys.stderr,
         )
+    if not_listing:
+        print(f"# not listing (no row): {not_listing} ({source})", file=sys.stderr)
     keepers.sort(key=lambda x: (-(x["match_score"] or 0), x["title"]))
     auto_pass.sort(key=lambda x: (-(x["match_score"] or 0), x["title"]))
     return keepers, auto_pass
