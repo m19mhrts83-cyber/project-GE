@@ -1,0 +1,83 @@
+# 神大家AIナビのプログラム一式を、運営と共有の Dropbox（WeStudy と同じフォルダ）へ毎週書き出す（2026-12-11）
+# 12/9 第5回運営協議: AIナビのプログラムは WeStudy と同じ Dropbox に置く。
+# 書き出し: scripts/kamiooya_navi_dropbox_backup.py ／ 毎週: launchd/install_kamiooya_navi_dropbox_backup_launchd.sh
+
+# 書き出す元（git の参照）。作業中の手元ファイルではなく、マージ済みの main を写す
+ref: origin/main
+
+# 運営と共有のフォルダ。中の 01_ソースコード を毎回まるごと置き換える（最新1回分だけ）
+dest_root: ~/Library/CloudStorage/Dropbox/01_westudy/03_神大家AIナビ
+source_dir_name: 01_ソースコード
+# 運営向けの説明（dest_root 直下に README.md として毎回写す）
+readme: docs/神大家AIナビ_Dropboxバックアップ_README.md
+
+# 含めるパス（リポジトリと同じ相対パスで置く）
+include:
+  # アプリ本体（Supabase の DB 定義・Edge Functions・画面の部品・テスト）
+  - apps/kamiooya-qa-web
+  # ライモ版の画面・GAS・取込スクリプト・運用手順
+  - "215_kamiooya/C1_cursor/1c_神・大家さん倶楽部_AI推進/神・大家さん倶楽部情報Q&Aチャットボット"
+  # 本番反映（ライモの定義を作る・守りを入れる・反映の固定手順）
+  - scripts/jarvis_kamiooya_release_definition.py
+  - scripts/jarvis_kamiooya_guard_raimo.py
+  - scripts/kamiooya_qa_release.py
+  - scripts/kamiooya_target.py
+  - scripts/kamiooya_cutover_check.py
+  - scripts/kamiooya_navi_watch.py
+  - scripts/jarvis_raimo_register_c1_prompt.py
+  - scripts/jarvis_raimo_register_step41_prompt.py
+  - scripts/jarvis_raimo_update_c2_prompt.py
+  - scripts/jarvis_raimo_update_map_prompts.py
+  - scripts/tests/test_kamiooya_guard_raimo.py
+  - scripts/tests/test_kamiooya_navi_watch.py
+  - scripts/tests/test_kamiooya_target.py
+  # 自動実行（GitHub Actions）の定義
+  - .github/workflows/kamiooya-qa-release.yml
+  - .github/workflows/pr-kamiooya-qa.yml
+  - .github/workflows/kamiooya-qa-heartbeat.yml
+  - .github/workflows/kamiooya-navi-watch.yml
+  - .github/workflows/westudy-raimo-weekly.yml
+  # このバックアップ自体の仕組み
+  - scripts/kamiooya_navi_dropbox_backup.py
+  - config/kamiooya_navi_dropbox_backup.yaml
+  - launchd/kamiooya_navi_dropbox_backup_runner.sh
+  - launchd/install_kamiooya_navi_dropbox_backup_launchd.sh
+
+# 入れないもの（fnmatch。パスのどこかの部品、またはパス全体に当てる）
+exclude:
+  # 依存・ビルド物・ログ・作業状態
+  - node_modules
+  - dist
+  - build
+  - .next
+  - .vercel
+  - __pycache__
+  - "*.pyc"
+  - "*.log"
+  - .temp            # supabase CLI の接続先メモ
+  - state            # 取込の進み具合（WeStudy から取った ID 一覧など）
+  - exports
+  # 秘密
+  - ".env"
+  - ".env.*"
+  - "*.pem"
+  - "*.key"
+  - "*.p12"
+  - "id_rsa*"
+  - "*secret*.json"
+  # 会員・コミュニティのデータ（中身はプログラムではない）
+  - data             # apps/kamiooya-qa-web/data（知識 CSV）
+  - fixtures         # テスト用の取込サンプル
+  - "*.csv"
+  - "*.xlsx"
+  - "*.xls"
+  - "*.srt"
+  - forum_category_lookup.json   # 画面が読むのは同じ中身の .js の方
+  # 作業記録（日々の記録。プログラムの復旧には要らない）
+  - "運用記録_*"
+  - "確認記録_*"
+  - "*チャット復帰リンク*"
+
+# 走査で「出たら止める」の例外（値そのものは書かない。sha256 の先頭16桁）
+# 公開して差し支えない値（運営の公開窓口など）だけ、松野さんの了承を得て足す
+allow_sha256_16: []
