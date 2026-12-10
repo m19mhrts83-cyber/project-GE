@@ -1,0 +1,4 @@
+# jarvis-dashboard の Edge Function 設定（デプロイは apps/jarvis-dashboard から）
+# 呼び手は Supabase の鍵を持たないので JWT 検査は切り、関数の中で専用の鍵を確かめる
+[functions.property-research-gate]
+verify_jwt = false

@@ -1,5 +1,5 @@
 -- 物件調査3者（ホーク・番頭さん・117）の共通の表・第1段（2026-12-06・設計案 PR #906 の段1）
--- jarvis-dashboard PJ（kamiooya-qa-tokyo）
+-- jarvis-dashboard PJ（Jarvis 側。kamiooya-qa-tokyo ではない）
 -- 設計: docs/AIエージェントチーム/100_連絡・物件動向把握室/117_物件調査代行係/共通担当権と回の記録_設計案_20261206.md
 --
 -- property_research_claims … 今日の担当権（同じ日・同じ slot に held は1行だけ）
