@@ -9,6 +9,9 @@
        pending  未届けを 1 行ずつ JSON で出す
        → 各行を `orca bot item comment <item> --text "…"` してから
        done <ask_id> --note "<結果>"  届けた印（同じ行は二度届けない）
+         あわせて元の DM を「✅ 回答済み：<番号> <選択肢>（ボタン）」に直し ✅ を付ける（2026-12-10）。
+         orca slack edit/react はボットのチャットからしか打てないので、precheck ではなくここで付ける。
+         DM の印が付かなくても届けた印は残る（出力に「DM の印: …」と分けて書く）。--no-mark で付けない。
 
   例（大佐・5分おき）:
     orca automations create --bot 001 --name "判断ボタンの受け取り" --trigger "*/5 * * * *" \
@@ -32,7 +35,21 @@ def comment_text(row: dict) -> str:
     return f"判断ボタンで受けました：{row.get('choice')} {row.get('choice_label')}（{row.get('picked_at', '')}・ask_id={row.get('ask_id')}）"
 
 
-def main(argv: list[str] | None = None, picks: lib.Picks | None = None) -> int:
+def mark_dm(row: dict, ledger: lib.Ledger | None = None, runner=None) -> str:
+    """届けた行の元 DM に「✅ 回答済み」を付ける。結果は 1 行の説明（失敗しても例外にしない）。"""
+    ledger = ledger or lib.Ledger()
+    ask = ledger.find(str(row.get("ask_id") or ""))
+    if not ask:
+        return "台帳に無い DM（この仕組みより前に送った）ので印は付けない"
+    try:
+        choice = int(row.get("choice") or 0) or None
+    except (TypeError, ValueError):
+        choice = None
+    _, msg = lib.apply_mark(ledger, ask, "answered", choice=choice, label=str(row.get("choice_label") or ""), via="button", runner=runner)
+    return msg
+
+
+def main(argv: list[str] | None = None, picks: lib.Picks | None = None, ledger: lib.Ledger | None = None, runner=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("check", "pending"):
@@ -41,6 +58,7 @@ def main(argv: list[str] | None = None, picks: lib.Picks | None = None) -> int:
     d = sub.add_parser("done")
     d.add_argument("ask_id")
     d.add_argument("--note", default="item comment")
+    d.add_argument("--no-mark", action="store_true", help="元の DM に ✅ の印を付けない")
     a = ap.parse_args(argv)
 
     if picks is None:
@@ -61,9 +79,11 @@ def main(argv: list[str] | None = None, picks: lib.Picks | None = None) -> int:
                 print(json.dumps({**row, "comment": comment_text(row)}, ensure_ascii=False))
             return 0
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        ok = picks.mark_delivered(a.ask_id, a.note, now)
-        print("届けた印を付けた" if ok else "もう届け済みか、見つからない")
-        return 0 if ok else 1
+        row = picks.mark_delivered(a.ask_id, a.note, now)
+        print("届けた印を付けた" if row else "もう届け済みか、見つからない")
+        if row and not a.no_mark:
+            print(f"DM の印: {mark_dm(row if isinstance(row, dict) else {'ask_id': a.ask_id}, ledger, runner)}")
+        return 0 if row else 1
     except ValueError as e:
         print(f"引数が正しくない: {e}", file=sys.stderr)
         return 2

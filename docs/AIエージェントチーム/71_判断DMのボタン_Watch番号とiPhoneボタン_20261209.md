@@ -17,6 +17,26 @@
 - 届ける道を 5→6 の 2 段にした理由: `orca bot item comment` はボットのチャットからしか打てない（precheck・ターミナルからは「Only a bot writes items, from one of its own chats」で断られる・12/9 確認）。押されていない間は precheck で回を飛ばすので AI の枠を使わない。
 - 番号で返した（3a）時と、ボタン（3b）が両方来たら、先に来た方で進め、後の方は「もう答えあり」として扱う。
 
+## 答えた DM の印（2026-12-10・松野さん「答えたものは識別してほしい」）
+
+| # | 種類 | 実行者・道具 | 作業 |
+|---|---|---|---|
+| 1' | プログラム | `watch_ask_post.py`（送る時） | `orca slack post --json` が返す ref を、ask_id・題・選択肢と一緒に Mac の台帳 `~/git-repos/.jarvis_state/watch_ask/sent.jsonl` に残す（表 watch_ask_picks には Slack の ID・題を入れない約束なので手元に置く） |
+| 6' | プログラム | ボットの回 → `watch_ask_inbox.py done <ask_id>` | 届けた印のあと、元 DM を `orca slack edit` で「✅ 回答済み：<番号> <選択肢>（ボタン）」の文に直し（ボタンは載せない）、`orca slack react` で ✅。出力は「届けた印」と「DM の印」を分けて書く |
+| 3a' | AI→プログラム | ボット（番号・声の返信を受けた時） | `python3 scripts/watch_ask_post.py mark-answered --bot-id <番号> --item <N> --choice <n>`（自由回答は `--text "言葉"`）。同じ印 |
+| 7 | AI→プログラム | ボット（アイテムが閉じた・聞く必要が無くなった時） | `watch_ask_post.py withdraw --bot-id <番号> --item <N> --reason "…"` →「⏹ 取り下げ：…」と ⏹。`expire --bot-id <番号>` で 7 日（ボタンの期限）過ぎの開いた問いをまとめて取り下げ |
+
+- 直した後の文（例）:
+  ```
+  ✅ 回答済み：1 Aで（返信）
+  【大佐・アイテム392】進め方は？
+  1 Aで⭐ ◀
+  2 Bで
+  ```
+- 印は 1 つの問いに 1 回だけ（先に付いた方。ボタンが後から来ても直さない）。edit が通った時だけ台帳に印を残す（失敗は exit 3・やり直せる）。リアクションだけ失敗した時は印ありで、出力に書く。
+- `orca slack edit/react` はボットのチャットか定時の回からしか打てない（precheck・ターミナル不可）。だから done（回の中）で付ける。
+- 開いている問いは `watch_ask_post.py list --bot-id <番号>`。この仕組みより前に送った DM は台帳に無いので印は付かない（「台帳に無い」と出る）。
+
 ## 設定
 
 - 宛先: `.env.jarvis_private` の `MATSUNO_SLACK_USER_ID`（リポには書かない）。`--to` で上書きできる。
@@ -41,3 +61,4 @@ orca automations create --bot 001 --name "判断ボタンの受け取り" --trig
 - Watch の通知にカードの題と本文がどこまで出るか（カードの fallback text の作られ方は Orca 側）。
 - iPhone の Slack でボタンを押した時、アプリ内ブラウザで自動の POST が動くか（動かなければ［これで答える］を押す）。
 - ボットの別チャット（automation の回）から、そのアイテムにコメントできるか。
+- `orca slack edit` は文字だけを差し替える。カード（題・ボタン）が消えて文に置き換わるか、カードが残るか（Slack の chat.update は blocks を渡さないと残す仕様）は Orca Cloud 側次第で、最初の実地で確かめる。残る場合も ✅ のリアクションは付く。ボタンで答えた問いは再度押しても「もう受けています」。声で答えた後に残ったボタンを押すと遅れた答えとして届く（DM の印は先の答えのまま）。

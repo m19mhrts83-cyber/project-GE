@@ -13,6 +13,17 @@ Watch の通知はカードのボタンを押せないので、通知に出る�
   --dry-run: カードを作って表示するだけ（署名は伏せる）。送らない
 
 宛先: 既定は .env.jarvis_private の MATSUNO_SLACK_USER_ID（値はリポに書かない）。--to で上書き。
+
+答えた DM の印（2026-12-10・松野さん「答えたものは識別してほしい」）:
+  送ると Slack の参照（ref）を Mac の台帳 ~/git-repos/.jarvis_state/watch_ask/sent.jsonl に残す。
+  答えが来たら元の DM を「✅ 回答済み：<番号> <選択肢>」の文に直し（ボタンは載せない）、✅ を付ける。
+  ボタンの答えは watch_ask_inbox.py done が自動で付ける。番号・声の返信はボットが次を打つ:
+    python3 scripts/watch_ask_post.py mark-answered --bot-id 001 --item 392 --choice 1
+    （--ask-id wa-… でも可。自由回答は --text "言葉"）
+  取り下げ（アイテムが閉じた等）: withdraw --bot-id 001 --item 392 --reason "アイテムが閉じた"
+  期限切れ（7日・ボタンの期限と同じ）をまとめて: expire --bot-id 001
+  開いている問いを見る: list --bot-id 001
+  どれも orca slack edit/react を使うので、そのボットのチャットか定時の回から打つ。
 """
 
 from __future__ import annotations
@@ -24,6 +35,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -84,24 +96,144 @@ def masked(card: dict[str, Any]) -> str:
     return re.sub(r"([?&]s=)[0-9a-fA-F]{10}\.\d+", r"\1…", json.dumps(card, ensure_ascii=False, indent=2))
 
 
-def post(to: str, card: dict[str, Any]) -> int:
+REF_RE = re.compile(r"slack:[A-Za-z0-9:._-]+")
+
+
+def ref_of(stdout: str) -> str:
+    """orca slack post --json の出力から、送った投稿の ref（slack:T…:C…:…）を取る。"""
+    try:
+        data = json.loads(stdout)
+    except ValueError:
+        data = None
+    if isinstance(data, dict):
+        res = data.get("result") if isinstance(data.get("result"), dict) else data
+        tgt = res.get("target") if isinstance(res, dict) else None
+        if isinstance(tgt, dict) and str(tgt.get("ref", "")).startswith("slack:"):
+            return str(tgt["ref"])
+    m = REF_RE.search(stdout or "")
+    return m.group(0) if m else ""
+
+
+def post(to: str, card: dict[str, Any], runner: Any = None) -> tuple[int, str]:
+    """送って (終了コード, ref)。ref が取れない時は空文字。"""
+    runner = runner or subprocess.run
     with tempfile.NamedTemporaryFile("w", suffix=".json", prefix="slack-card-", delete=False, encoding="utf-8") as f:
         json.dump(card, f, ensure_ascii=False)
         path = f.name
     try:
-        r = subprocess.run(["orca", "slack", "post", to, "--card-file", path], capture_output=True, text=True, timeout=60)
+        r = runner(["orca", "slack", "post", to, "--card-file", path, "--json"], capture_output=True, text=True, timeout=60)
     finally:
         os.unlink(path)
     out = (r.stdout or "").strip()
     err = (r.stderr or "").strip()
-    if out:
-        print(out)
     if r.returncode != 0:
-        print(err or f"orca slack post が失敗（exit {r.returncode}）", file=sys.stderr)
-    return r.returncode
+        print(err or out or f"orca slack post が失敗（exit {r.returncode}）", file=sys.stderr)
+        return r.returncode, ""
+    ref = ref_of(out)
+    print(f"Posted: {ref}" if ref else (out or "Posted."))
+    return 0, ref
+
+
+def sent_record(ask_id: str, bot_id: str, bot_name: str, item: str, card: dict[str, Any], options: list[str], recommend: int | None, ref: str) -> dict[str, Any]:
+    return {
+        "ask_id": ask_id,
+        "event": "sent",
+        "bot": bot_id,
+        "bot_name": bot_name,
+        "item": item,
+        "title": card["title"],
+        "options": [o.strip() for o in options],
+        "recommend": recommend,
+        "ref": ref,
+        "posted_at": lib.now_iso(),
+    }
+
+
+# ---------------------------------------------------------------- 印（回答済み・取り下げ）
+
+
+def _age_days(posted_at: str, now: float) -> float:
+    try:
+        t = time.mktime(time.strptime(posted_at[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, TypeError):
+        return 0.0
+    return (now - t) / 86400
+
+
+def mark_main(argv: list[str], ledger: lib.Ledger | None = None, runner: Any = None, now: float | None = None) -> int:
+    cmd = argv[0]
+    ap = argparse.ArgumentParser(prog=f"watch_ask_post.py {cmd}")
+    ap.add_argument("--bot-id")
+    ap.add_argument("--item")
+    ap.add_argument("--ask-id")
+    if cmd == "mark-answered":
+        g = ap.add_mutually_exclusive_group(required=True)
+        g.add_argument("--choice", type=int, help="選んだ番号")
+        g.add_argument("--text", help="番号に当たらない自由回答の言葉")
+        ap.add_argument("--via", default="reply", choices=["reply", "button"])
+    if cmd == "withdraw":
+        ap.add_argument("--reason", default="", help="例 アイテムが閉じた")
+    if cmd == "expire":
+        ap.add_argument("--days", type=float, default=lib.LINK_TTL_SEC / 86400)
+    if cmd == "list":
+        ap.add_argument("--all", action="store_true", help="答え済み・取り下げも出す")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args(argv[1:])
+    ledger = ledger or lib.Ledger()
+    now = time.time() if now is None else now
+
+    if cmd in ("list", "expire"):
+        if not a.bot_id:
+            print("--bot-id が要る", file=sys.stderr)
+            return 2
+        asks = [x for x in ledger.asks().values() if x.get("bot") == a.bot_id]
+        if cmd == "list":
+            for x in sorted(asks, key=lambda x: x.get("posted_at", "")):
+                if a.all or x["state"] == "open":
+                    print(json.dumps({k: x.get(k) for k in ("ask_id", "item", "title", "options", "state", "posted_at")}, ensure_ascii=False))
+            return 0
+        old = [x for x in asks if x["state"] == "open" and _age_days(str(x.get("posted_at", "")), now) >= a.days]
+        rc = 0
+        for x in old:
+            res, msg = lib.apply_mark(ledger, x, "withdrawn", reason="期限切れ", runner=runner, dry_run=a.dry_run)
+            print(f"{x['ask_id']} アイテム{x.get('item')}: {msg}")
+            rc = max(rc, 3 if res == "edit_failed" else 0)
+        print(f"期限切れ {len(old)} 件")
+        return rc
+
+    if not a.ask_id and not (a.bot_id and a.item):
+        print("--ask-id か、--bot-id と --item の組が要る", file=sys.stderr)
+        return 2
+    if a.ask_id and not lib.ASK_ID_RE.match(a.ask_id):
+        print("ask_id の形が違う（wa-＋16桁）", file=sys.stderr)
+        return 2
+    ask = ledger.find(a.ask_id, a.bot_id, a.item)
+    if not ask:
+        print("台帳に見つからない（この仕組みより前の DM か、別の Mac で送った）", file=sys.stderr)
+        return 1
+    if cmd == "withdraw":
+        res, msg = lib.apply_mark(ledger, ask, "withdrawn", reason=a.reason.strip(), runner=runner, dry_run=a.dry_run)
+    else:
+        options = list(ask.get("options") or [])
+        if a.choice is not None:
+            if not 1 <= a.choice <= len(options):
+                print(f"--choice は 1〜{len(options)}", file=sys.stderr)
+                return 2
+            choice, label = a.choice, options[a.choice - 1]
+        else:
+            choice, label = None, a.text.strip()[:40]
+        res, msg = lib.apply_mark(ledger, ask, "answered", choice=choice, label=label, via=a.via, runner=runner, dry_run=a.dry_run)
+    print(f"{ask['ask_id']} アイテム{ask.get('item')}: {msg}")
+    return {"marked": 0, "dry_run": 0, "already": 0, "no_ref": 1, "edit_failed": 3}[res]
+
+
+MARK_CMDS = ("mark-answered", "withdraw", "expire", "list")
 
 
 def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if args and args[0] in MARK_CMDS:
+        return mark_main(args)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bot-id", required=True, help="ボット番号（例 001）。届け先の絞り込みに使う")
     ap.add_argument("--bot-name", required=True, help="題に出す名前（例 大佐）")
@@ -111,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--recommend", type=int)
     ap.add_argument("--to", help=f"宛先（user:… など）。既定は {TO_ENV} から")
     ap.add_argument("--dry-run", action="store_true")
-    a = ap.parse_args(argv)
+    a = ap.parse_args(args)
 
     lib.load_private_env()
     ask_id = lib.new_ask_id()
@@ -139,9 +271,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"宛先が無い（.env.jarvis_private に {TO_ENV} を入れるか --to）", file=sys.stderr)
             return 2
         to = f"user:{uid}"
-    rc = post(to, card)
+    rc, ref = post(to, card)
     if rc == 0:
+        lib.Ledger().append(sent_record(ask_id, a.bot_id, a.bot_name, a.item, card, a.option, a.recommend, ref))
         print(f"ask_id={ask_id}")
+        if not ref:
+            print("（Slack の参照が取れず、答えた時の印は付けられない）", file=sys.stderr)
     return rc
 
 
