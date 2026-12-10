@@ -335,6 +335,15 @@
         <main class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
           <!-- チャット画面 -->
           <section id="chatScreen" class="screen-view flex-1 min-h-0 flex flex-col overflow-hidden">
+            <!-- 改善履歴の最新1件のお知らせ（2026-12-06 決定・12/11 松野さん了承）。見る人に合う行だけ（会員には会員向け、管理者には両方の最新）。押すと改善履歴タブへ -->
+            <div id="changeLogBanner" class="change-log-banner hidden" role="status">
+              <button type="button" id="changeLogBannerOpen" class="change-log-banner-open">
+                <span class="change-log-banner-tag">お知らせ</span>
+                <span id="changeLogBannerText" class="change-log-banner-text"></span>
+                <span class="change-log-banner-more">改善履歴を見る ›</span>
+              </button>
+              <button type="button" id="changeLogBannerClose" class="change-log-banner-close" aria-label="このお知らせを閉じる">×</button>
+            </div>
             <div id="chatMessages" class="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 bg-slate-50"></div>
 
             <!-- 2026-11-19 松野さん「文章を読みたいときに入力欄が邪魔」: スマホは入力欄を1行にし、よくある質問・検索モードは「＋」の中へ。
