@@ -1,9 +1,9 @@
-// 申込シート（オレンジフォーム連携の「【神大家AIナビ】ユーザー管理表」）との照合と、退会・未払いの停止（案A、2026-12-09 第5回運営協議）。
+// 申込シート（オレンジフォーム連携の「【神大家AIナビ】ユーザー管理表」）との照合と、退会・滞納の停止（案A、2026-12-09 第5回運営協議）。
 // - 照合キーは「会員番号＋メールアドレス」（申込フォームのメール＝AIナビ新規登録のメール）。氏名・都道府県・電話は使わない。
 // - Supabase には平文を置かず、キーのハッシュと、ステータスの振り分け結果（paid/unpaid/withdrawn/unknown）だけを置く
 //   （同期は scripts/kamiooya_application_sync.py、1日1回・日付が変わった直後）。
 // - ステータス文言の振り分けは config/kamiooya_application_status.json の1か所。
-// - 退会・未払いは当月末まで使え、翌月1日から停止（暫定）。ステータスが戻れば再び使える。
+// - ステータスの文言（12/10 運営が案1で了承）: 空欄＝まだ承認しない／支払い済み＝承認／滞納・退会＝当月末まで使え、翌月1日から停止。ステータスが戻れば再び使える。
 // - シートに無い人（既存の利用者）は照合の対象外で、今までどおり使える。
 import {normalizeMemberNo} from './rosterMatch.ts';
 
@@ -17,7 +17,7 @@ export type ApplicationEntry = {
   status_label?: string | null;
   applied_on?: string | null;   // YYYY-MM-DD（JST）
   ever_paid?: boolean | null;
-  inactive_since?: string | null; // 退会・未払いに変わった日（同期した日、JST）。支払い済みに戻ると空
+  inactive_since?: string | null; // 退会・滞納に変わった日（同期した日、JST）。支払い済みに戻ると空
 };
 export type MatchState = 'paid' | 'unpaid' | 'none' | 'duplicate' | 'missing';
 
@@ -44,10 +44,10 @@ export function firstOfPrevMonth(day: string): string {
   return m === 1 ? `${y - 1}-12-01` : `${y}-${String(m - 1).padStart(2, '0')}-01`;
 }
 
-// 停止の始まる日。退会はいつでも、未払いは一度でも支払い済みだった人だけ（申込直後の未払いは承認待ちのまま＝停止の対象外）。
+// 停止の始まる日。退会・滞納（unpaid）は変わった日の翌月1日から（12/10 決定版。申込直後の「まだ払っていない」は空欄＝unknown で停止しない）。
 export function stopFrom(e: ApplicationEntry | null | undefined): string | null {
   if (!e || !e.inactive_since) return null;
-  if (e.state === 'withdrawn' || (e.state === 'unpaid' && e.ever_paid)) return firstOfNextMonth(e.inactive_since);
+  if (e.state === 'withdrawn' || e.state === 'unpaid') return firstOfNextMonth(e.inactive_since);
   return null;
 }
 export function isStopped(e: ApplicationEntry | null | undefined, nowMs: number): boolean {
@@ -86,20 +86,21 @@ export async function matchApplications(users: Pending[], lookup: (keys: string[
 
 // 月初の確認用: 先月の申込件数・今の有効件数・停止件数。ゼロや想定外に人が気づけるよう、注意も返す。
 export type MonthlyStats = {
-  month: string; applied: number; active: number; stopped: number; stopping: number; unknown: number;
+  month: string; applied: number; active: number; stopped: number; stopping: number; unknown: number; waiting: number;
   changed_last_month: number; total: number; synced_at: string | null; warnings: string[];
 };
 export function monthlyStats(rows: ApplicationEntry[], meta: { synced_at?: string | null; row_count?: number | null } | null, nowMs: number): MonthlyStats {
   const today = jstDate(nowMs);
   const from = firstOfPrevMonth(today), to = today.slice(0, 8) + '01';
-  let applied = 0, active = 0, stopped = 0, stopping = 0, unknown = 0, changed = 0;
+  let applied = 0, active = 0, stopped = 0, stopping = 0, unknown = 0, waiting = 0, changed = 0;
   for (const r of rows) {
     if (r.applied_on && r.applied_on >= from && r.applied_on < to) applied++;
     const s = stopFrom(r);
     if (s && today >= s) stopped++;
     else if (s) stopping++;
     else if (r.state === 'paid') active++;
-    if (r.state === 'unknown') unknown++;
+    // 空欄は「まだ承認しない」（通常の状態）。空欄でない想定外の文言だけ注意に出す（12/10 決定版）
+    if (r.state === 'unknown') { if (String(r.status_label ?? '').trim()) unknown++; else waiting++; }
     if (r.inactive_since && r.inactive_since >= from && r.inactive_since < to && s) changed++;
   }
   const warnings: string[] = [];
@@ -107,6 +108,6 @@ export function monthlyStats(rows: ApplicationEntry[], meta: { synced_at?: strin
   if (!synced) warnings.push('申込シートをまだ読み込んでいません');
   else if (nowMs - Date.parse(synced) > 36 * 3600 * 1000) warnings.push('申込シートの読み込みが36時間以上止まっています');
   if (synced && applied === 0) warnings.push('先月の申込が0件です');
-  if (unknown > 0) warnings.push('ステータスが空欄・想定外の行が ' + unknown + ' 件あります（自動承認も停止もしていません）');
-  return { month: from.slice(0, 7), applied, active, stopped, stopping, unknown, changed_last_month: changed, total: rows.length, synced_at: synced, warnings };
+  if (unknown > 0) warnings.push('ステータスが想定外の文言の行が ' + unknown + ' 件あります（自動承認も停止もしていません）');
+  return { month: from.slice(0, 7), applied, active, stopped, stopping, unknown, waiting, changed_last_month: changed, total: rows.length, synced_at: synced, warnings };
 }

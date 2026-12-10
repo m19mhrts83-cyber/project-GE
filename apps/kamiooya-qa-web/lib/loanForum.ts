@@ -28,7 +28,7 @@ export function withoutExcludedForum<T extends { forum_category?: unknown }>(row
 
 // ---- 融資情報を探す質問への答え ----
 // 2段落目（持ち出し禁止）は運営がトーンを選んで差し替える可能性がある。差し替えはこの定数だけ変える。
-export const LOAN_INFO_LEAK_NOTICE = '会の情報を会の外へ持ち出すことは禁止しています。持ち出された場合は、法的な対応も検討いたします。';
+export const LOAN_INFO_LEAK_NOTICE = '神大家の情報を神大家の外へ持ち出すことは禁止しています。持ち出された場合は、法的な対応も検討いたします。';
 
 export const LOAN_INFO_EXCLUDED_ANSWER = [
   'コミュニティの「融資情報」は、神大家さん倶楽部の会員の皆さまだけで共有している大切な情報のため、AIナビの検索対象から外しています。最新の融資情報は、会員サイトのコミュニティで直接ご確認ください。',

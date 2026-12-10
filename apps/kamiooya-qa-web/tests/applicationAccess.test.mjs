@@ -21,21 +21,22 @@ test('キー: 全角・先頭0・大文字・前後の空白の違いは同じ�
 test('同期スクリプト（Python）と照合（TS）のキー・振り分けが一致する', async () => {
   const py = `import importlib.util,sys,json
 spec=importlib.util.spec_from_file_location('s',${JSON.stringify(script)});m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
-conf={'paid':['支払い済み'],'unpaid':['未払い'],'withdrawn':['退会処理完了']}
+conf=m.load_status_config()
 rows=[['登録ID','姓','名','セイ','メイ','会員番号','メールアドレス','ご連絡先電話番号','登録日時','IPアドレス','ブラウザ','リファラー','ステータス','支払い開始日'],
 ['1','山','田','','','０１２３',' Taro@Example.test','','2026/11/03 10:00:00','','','','支払い済み ',''],
-['2','佐','藤','','','456','hana@example.test','','2026-12-01 09:00','','','','未払い',''],
+['2','佐','藤','','','456','hana@example.test','','2026-12-01 09:00','','','','滞納',''],
 ['3','鈴','木','','','789','ichi@example.test','','','','','','',''],
 ['4','','','','','','nobody@example.test','','','','','','支払い済み',''],
-['5','佐','藤','','','456','hana@example.test','','2026-12-05 09:00','','','','退会処理完了','']]
+['5','佐','藤','','','456','hana@example.test','','2026-12-05 09:00','','','','退会','']]
 r=m.entries_from_rows(rows,conf)
+assert [m.classify(x,conf) for x in ['支払い済み','滞納','退会','','使用中','未払い','退会処理完了']]==['paid','unpaid','withdrawn','unknown','unknown','unknown','unknown']
 print(json.dumps(sorted([[e['key_hash'],e['state'],e['status_label'],e['applied_on']] for e in r['entries']])+[r['skipped']]))`;
   let out;
   try { out = JSON.parse(execFileSync('python3', ['-I', '-c', py], { encoding: 'utf8' })); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
   const skipped = out.pop();
   const expected = [
     [await applicationKey('123', 'taro@example.test'), 'paid', '支払い済み', '2026-11-03'],
-    [await applicationKey('456', 'hana@example.test'), 'withdrawn', '退会処理完了', '2026-12-05'], // 同じキーは後の行（新しい登録日時）
+    [await applicationKey('456', 'hana@example.test'), 'withdrawn', '退会', '2026-12-05'], // 同じキーは後の行（新しい登録日時）
     [await applicationKey('789', 'ichi@example.test'), 'unknown', '', null],
   ].sort((a, b) => (a[0] < b[0] ? -1 : 1));
   assert.deepEqual(out, expected);
@@ -51,8 +52,9 @@ test('停止: 退会・（一度支払った人の）未払いは当月末まで
   assert.equal(isStopped(withdrawn, T('2026-12-31T15:00:00Z')), true);  // 1/1 0:00 JST から止まる
   const unpaid = { key_hash: 'k', state: 'unpaid', inactive_since: '2026-12-15', ever_paid: true };
   assert.equal(isStopped(unpaid, T('2027-01-02T00:00:00Z')), true);
-  // 申込直後の未払い（一度も支払っていない）は停止の対象外（承認待ちのまま）
-  assert.equal(stopFrom({ key_hash: 'k', state: 'unpaid', inactive_since: '2026-12-15', ever_paid: false }), null);
+  // 滞納は一度も支払い済みを見ていなくても翌月1日から止まる（12/10 決定版）。申込直後の「まだ払っていない」は空欄＝unknown で止めない
+  assert.equal(stopFrom({ key_hash: 'k', state: 'unpaid', inactive_since: '2026-12-15', ever_paid: false }), '2027-01-01');
+  assert.equal(stopFrom({ key_hash: 'k', state: 'unknown', status_label: '', inactive_since: '2026-12-15', ever_paid: true }), null);
   // 支払い済みに戻った（同期で inactive_since が空になる）→ 再び使える
   assert.equal(isStopped({ key_hash: 'k', state: 'paid', inactive_since: null, ever_paid: true }, T('2027-02-01T00:00:00Z')), false);
   assert.equal(isStopped(null, T('2027-02-01T00:00:00Z')), false); // シートに無い既存の利用者
@@ -68,12 +70,13 @@ test('月初の件数: 先月の申込・有効・停止、ゼロや想定外は
     { key_hash: 'b', state: 'paid', applied_on: '2026-11-30', ever_paid: true },
     { key_hash: 'c', state: 'withdrawn', applied_on: '2026-10-01', ever_paid: true, inactive_since: '2026-12-10' },
     { key_hash: 'd', state: 'unpaid', applied_on: '2026-12-28', ever_paid: false },
-    { key_hash: 'e', state: 'unknown', applied_on: '2026-12-31', ever_paid: false },
+    { key_hash: 'e', state: 'unknown', status_label: '使用中', applied_on: '2026-12-31', ever_paid: false },
+    { key_hash: 'g', state: 'unknown', status_label: '', applied_on: '2026-11-15', ever_paid: false }, // 空欄＝承認前（注意は出さない）
     { key_hash: 'f', state: 'unpaid', applied_on: '2026-09-01', ever_paid: true, inactive_since: '2027-01-01' },
   ];
   const s = monthlyStats(rows, { synced_at: '2027-01-01T15:05:00Z', row_count: 6 }, now);
-  assert.deepEqual({ month: s.month, applied: s.applied, active: s.active, stopped: s.stopped, stopping: s.stopping, unknown: s.unknown, changed: s.changed_last_month },
-    { month: '2026-12', applied: 3, active: 2, stopped: 1, stopping: 1, unknown: 1, changed: 1 });
+  assert.deepEqual({ month: s.month, applied: s.applied, active: s.active, stopped: s.stopped, stopping: s.stopping, unknown: s.unknown, waiting: s.waiting, changed: s.changed_last_month },
+    { month: '2026-12', applied: 3, active: 2, stopped: 1, stopping: 1, unknown: 1, waiting: 1, changed: 1 });
   assert.equal(s.warnings.length, 1); // 想定外のステータス
   const empty = monthlyStats([], { synced_at: '2026-12-29T15:00:00Z' }, now);
   assert.ok(empty.warnings.some(w => w.includes('0件')));

@@ -10,7 +10,7 @@
   - シートのステータスの文言（管理画面でシートと同じ言葉で出すため）、登録日（月初の件数用）
   氏名・会員番号・メール・電話の平文は Supabase にも画面にもログにも出さない。出すのは件数だけ。
 
-停止の決まり（暫定）: 退会、または一度支払い済みになった人の未払いは、変わった日（＝この同期で初めて見た日、JST）の
+停止の決まり（12/10 決定版）: 空欄＝まだ承認しない（停止もしない）。退会・滞納は、変わった日（＝この同期で初めて見た日、JST）の
 翌月1日から停止。支払い済みに戻れば停止の日を消す（再び使える）。判定は raimo-auth（lib/applicationAccess.ts）。
 
 安全:
@@ -127,12 +127,12 @@ def sync_sql(entries: list[dict]) -> str:
         f"with t(key_hash,state,status_label,applied_on) as (values {values}),"
         " src as (select * from t where key_hash is not null),"
         " up as (insert into public.qa_application_entries as e (key_hash,state,status_label,applied_on,ever_paid,inactive_since)"
-        f" select key_hash,state,status_label,applied_on,state='paid',case when state='withdrawn' then {today} end from src"
+        f" select key_hash,state,status_label,applied_on,state='paid',case when state in ('withdrawn','unpaid') then {today} end from src"
         " on conflict (key_hash) do update set state=excluded.state, status_label=excluded.status_label, applied_on=excluded.applied_on,"
         " ever_paid = e.ever_paid or excluded.state='paid',"
         " inactive_since = case"
         "  when excluded.state='paid' then null"
-        f"  when excluded.state='withdrawn' or (excluded.state='unpaid' and e.ever_paid) then coalesce(e.inactive_since,{today})"
+        f"  when excluded.state in ('withdrawn','unpaid') then coalesce(e.inactive_since,{today})"
         "  else e.inactive_since end,"
         " updated_at = case when (e.state,e.status_label) is distinct from (excluded.state,excluded.status_label) then now() else e.updated_at end"
         " returning (xmax = 0) as inserted),"
@@ -173,8 +173,8 @@ def main() -> int:
     r = entries_from_rows(read_sheet(), load_status_config())
     entries = r["entries"]
     counts = {s: sum(1 for e in entries if e["state"] == s) for s in STATES + ("unknown",)}
-    print(f"申込シート: {len(entries)} 件（支払い済み {counts['paid']}・未払い {counts['unpaid']}・退会 {counts['withdrawn']}・"
-          f"未確認 {counts['unknown']}）／番号かメールが無い行 {r['skipped']} 件")
+    print(f"申込シート: {len(entries)} 件（支払い済み {counts['paid']}・滞納 {counts['unpaid']}・退会 {counts['withdrawn']}・"
+          f"空欄・想定外 {counts['unknown']}）／番号かメールが無い行 {r['skipped']} 件")
     if a.dry_run:
         return 0
     prev = (rel.mgmt_query("select row_count from public.qa_application_meta where id=1") or [{}])

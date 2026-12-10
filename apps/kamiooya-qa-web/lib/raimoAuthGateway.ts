@@ -106,7 +106,7 @@ function stripPrivate(value: unknown): unknown {
 }
 export function createRaimoAuthGateway(d: GatewayDependencies) {
   const now = d.now || Date.now;
-  // 申込シートで退会・未払いになり、翌月1日を過ぎた一般会員か（案A、12/9）。管理者・運営は止めない。
+  // 申込シートで退会・滞納になり、翌月1日を過ぎた一般会員か（案A、12/9）。管理者・運営は止めない。
   // シートに無い人（既存の利用者）は止めない。読めないときも止めない（DB の一時的な不調で全員を締め出さない）。
   const stopped = async (u: Member): Promise<boolean> => {
     if (!d.application || u.role !== 'user') return false;

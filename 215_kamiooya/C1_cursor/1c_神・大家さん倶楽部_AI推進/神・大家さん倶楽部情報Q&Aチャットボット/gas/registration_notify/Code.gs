@@ -1,5 +1,5 @@
 /**
- * 神・大家さん倶楽部 Q&A — 登録・承認・パスワード再設定メール通知
+ * 神大家AIナビ（旧 神・大家さん倶楽部 Q&A）— 登録・承認・パスワード再設定メール通知
  *
  * 配置: Google Apps Script プロジェクトに本ファイルを貼り付け
  * プロジェクト名案: kamiooya-qa-registration-notify
@@ -108,13 +108,12 @@ function sendRegistrationToAdmin_(registrantEmail, adminTo, appUrl, body) {
   var registeredAt = String(body.registered_at || '').trim();
   var note = String(body.note || '').trim();
   var memberNo = String(body.member_no || body.memberNo || '').trim();
-  var subject = '【神大家Q&A】新規登録の承認をお願いします';
+  var subject = '【神大家AIナビ】新規登録の承認をお願いします';
 
   var parts = [];
   parts.push({
     lines: [
-      '神・大家さん倶楽部 Q&Aチャットボットに',
-      '新規登録がありました。'
+      '神大家AIナビに新規登録がありました。'
     ]
   });
   parts.push({ lines: ['登録メール: ' + registrantEmail] });
@@ -145,11 +144,11 @@ function sendRegistrationToAdmin_(registrantEmail, adminTo, appUrl, body) {
 // 案A（2026-12-09 第5回運営協議・12/7 松野さん）: 会員から見た流れは一本。
 // 登録直後に必ずこのメール → 申込と照合できればすぐ、できなければ運営の承認後に「承認されました」メール。
 function sendReceivedToApplicant_(applicantEmail) {
-  var subject = '【神大家Q&A】登録を受け付けました';
+  var subject = '【神大家AIナビ】登録を受け付けました';
   var parts = [
     {
       lines: [
-        '神・大家さん倶楽部 AIナビへのご登録を受け付けました。'
+        '神大家AIナビへのご登録を受け付けました。'
       ]
     },
     {
@@ -174,12 +173,11 @@ function sendApprovalToApplicant_(applicantEmail, appUrl) {
     });
   }
 
-  var subject = '【神大家Q&A】登録が承認されました';
+  var subject = '【神大家AIナビ】登録が承認されました';
   var parts = [
     {
       lines: [
-        '神・大家さん倶楽部 Q&Aチャットボットへの',
-        'ご登録が承認されました。'
+        '神大家AIナビへのご登録が承認されました。'
       ]
     },
     {
@@ -197,14 +195,13 @@ function sendApprovalToApplicant_(applicantEmail, appUrl) {
 }
 
 function sendRejectionToApplicant_(applicantEmail) {
-  var subject = '【神大家Q&A】登録申請が却下されました';
+  var subject = '【神大家AIナビ】登録申請が却下されました';
   // 狭い画面でも「ご登録申請は却下されました。」が途中で切れないよう、
   // こちらで自然な位置に改行を固定する。
   var parts = [
     {
       lines: [
-        '神・大家さん倶楽部 Q&Aチャットボットへの',
-        'ご登録申請は却下されました。'
+        '神大家AIナビへのご登録申請は却下されました。'
       ]
     },
     {
@@ -239,12 +236,11 @@ function sendPasswordResetToApplicant_(applicantEmail, appUrl, body) {
   }
 
   var expiresNote = String(body.expires_at || '').trim();
-  var subject = '【神大家Q&A】パスワード再設定のご案内';
+  var subject = '【神大家AIナビ】パスワード再設定のご案内';
   var parts = [
     {
       lines: [
-        '神・大家さん倶楽部 Q&Aチャットボットの',
-        'パスワード再設定リクエストを受け付けました。'
+        '神大家AIナビのパスワード再設定リクエストを受け付けました。'
       ]
     },
     {
@@ -298,12 +294,11 @@ function sendMasterTransferToNominee_(nomineeEmail, appUrl, body) {
 
   var fromEmail = String(body.from_email || '').trim();
   var expiresNote = String(body.expires_at || '').trim();
-  var subject = '【神大家Q&A】マスター管理者承認をしてください';
+  var subject = '【神大家AIナビ】マスター管理者承認をしてください';
   var parts = [
     {
       lines: [
-        '神・大家さん倶楽部 Q&Aチャットボットの',
-        'マスター管理者権限の移譲が依頼されています。'
+        '神大家AIナビのマスター管理者権限の移譲が依頼されています。'
       ]
     }
   ];
