@@ -676,7 +676,7 @@
       "scores": {
         "dashboard": {
           "world": {
-            "clarity": 7,
+            "clarity": 5,
             "speed": 6,
             "efficiency": 6,
             "visual": 5,
@@ -686,7 +686,7 @@
             "readability": 5
           },
           "japan": {
-            "clarity": 8,
+            "clarity": 6,
             "speed": 7,
             "efficiency": 7,
             "visual": 6,
