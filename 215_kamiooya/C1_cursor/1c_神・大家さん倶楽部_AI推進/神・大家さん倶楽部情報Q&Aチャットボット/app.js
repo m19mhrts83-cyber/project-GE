@@ -5047,7 +5047,8 @@ const App = {
       const rows = (r && Array.isArray(r.entries)) ? r.entries : [];
       list.innerHTML = rows.length ? rows.map(function (x) {
         return '<div class="bg-white rounded border p-4"><div class="text-xs text-slate-500">' + App.escapeHtml(String(x.released_on || '').replace(/-/g, '/')) + '</div>' +
-          '<div class="font-semibold">' + App.escapeHtml(x.title || '') + '</div>' +
+          // 12/11: 管理者向けの行（会員には返ってこない）に小さな印
+          '<div class="font-semibold">' + (x.admin_only ? '<span class="inline-block text-xs font-normal px-2 mr-1 rounded bg-amber-100 text-amber-800">管理者向け</span>' : '') + App.escapeHtml(x.title || '') + '</div>' +
           (x.body ? '<p class="text-sm text-slate-700 mt-1 whitespace-pre-line">' + App.escapeHtml(x.body) + '</p>' : '') +
           (x.trigger ? '<p class="text-xs text-slate-500 mt-2">きっかけ：' + App.escapeHtml(x.trigger) + '</p>' : '') + '</div>';
       }).join('') : '<p class="text-sm text-slate-500">まだ履歴はありません。</p>';

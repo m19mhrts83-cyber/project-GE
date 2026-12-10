@@ -88,3 +88,12 @@
 3. `raimo-auth` を deploy、Raimo の画面・API を `publish_raimo_1346.py`（受付メールの道 `/notify/registration-received` が増える）。
 4. GAS（`gas/registration_notify/Code.gs`）を貼り替えて再デプロイ（`type: received` の受付メール）。未反映の間も登録・承認は動き、受付メールだけ出ない。
 5. 新規登録をオンに戻すのは運営と決めてから。
+
+## 改善履歴の見せる相手（2026-12-11 松野さん）
+
+「会員の皆さんに見せる改善履歴と、管理者に見せる改善履歴を区分け」。`qa_change_log.audience` で行ごとに分ける。
+
+- `members` = 会員全員（既定値。12/11 より前の行はすべてこれ＝見え方は変わらない）、`admins` = 管理者（役割 admin・master_admin）だけ。管理者は両方見え、管理者向けの行には「管理者向け」の小さな印が出る。
+- 役割は raimo-auth がサーバーの会員情報から決める（`lib/changeLog.ts` の `changeLogAdminFor`。画面の申告は使わない）。会員には DB の読み出し（`audience=eq.members`）と返事（`publicChangeLog`）の両方で絞る。知らない値は管理者だけに倒す。
+- 管理者だけに出している機能の改善は `admins` で載せ、その機能が全員に出た日に `members` へ移す。
+- 本番反映: migration `20261211_qa_change_log_audience.sql` → `raimo-auth` の deploy → Raimo の画面（`app.js`）。行の中身の整理（表示から外す・相手を付ける）は別。案は OneDrive P806/6.協議・相談の記録/20261211_改善履歴の整理/。

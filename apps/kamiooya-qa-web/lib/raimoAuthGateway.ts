@@ -3,7 +3,7 @@ import {featuresFor, requireFeature, type FeatureFlag} from './featureFlags.ts';
 import {loanPolicyFor} from './loanForum.ts';
 import {parseFeedback, feedbackRow} from './answerFeedback.ts';
 import {feedbackMetaColumns, type AnswerMeta} from './answerMeta.ts';
-import {publicChangeLog} from './changeLog.ts';
+import {changeLogAdminFor,publicChangeLog} from './changeLog.ts';
 import {findTroubledChats, summarizeSignals, SIGNAL_LABELS} from './conversationSignals.ts';
 import {parseSourceClick, sourceClickRow, summarizeSourceClicks} from './sourceClicks.ts';
 import {matchPending} from './rosterMatch.ts';
@@ -43,7 +43,7 @@ export type GatewayDependencies = {
   };
   saveFeedback?(row: Record<string, unknown>): Promise<void>;
   answerMeta?(userId: string, chatId: string, answer: string): Promise<AnswerMeta | null>;
-  listChangeLog?(): Promise<unknown[]>;
+  listChangeLog?(opts?:{admin:boolean}): Promise<unknown[]>;
   listFeedback?(): Promise<unknown[]>;
   saveSourceClick?(row: Record<string, unknown>): Promise<void>;
   listSourceClicks?(): Promise<unknown[]>;
@@ -195,12 +195,14 @@ export function createRaimoAuthGateway(d: GatewayDependencies) {
         return json(out);
       }
       // 改善履歴。スイッチ change_log が見える人だけ（11/11）。
+      // 12/11: 管理者向けの行は管理者（役割はサーバーが会員情報から決める）だけ。会員には DB でも返事でも絞る。
       if(path==='/change-log' && req.method==='GET'){
         let flags:FeatureFlag[]=[];
         try{flags=d.featureFlags?await d.featureFlags():[];}catch{flags=[];}
         requireFeature(Array.isArray(flags)?flags:[],'change_log',{id:user.id,email:user.email,role:user.role});
         if(!d.listChangeLog)return json({error:'feature_not_available'},404);
-        return json({entries:publicChangeLog(await d.listChangeLog() as any[])});
+        const admin=changeLogAdminFor(user.role);
+        return json({entries:publicChangeLog(await d.listChangeLog({admin}) as any[],{admin})});
       }
       // (2) 回答の評価。スイッチで見えない人には「無い」と同じ 404。本文はサーバーが本人のチャットから引く。
       if(path==='/answer-feedback' && req.method==='POST'){

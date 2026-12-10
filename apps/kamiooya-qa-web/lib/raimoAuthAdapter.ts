@@ -258,7 +258,8 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       return error?{ok:false,error}:{ok:true};
     },
     saveThemeDecision:async row=>{await rest('qa_theme_decisions?on_conflict=round_id,theme_id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(row)});},
-    listChangeLog:async()=>rest('qa_change_log?visible=is.true&select=released_on,title,body,trigger&order=released_on.desc,id.desc&limit=200'),
+    // 12/11: 会員には会員向けの行だけを DB から読む（返事の側でも publicChangeLog が絞る）。
+    listChangeLog:async(opts)=>rest('qa_change_log?visible=is.true'+(opts?.admin?'':'&audience=eq.members')+'&select=released_on,title,body,trigger,audience&order=released_on.desc,id.desc&limit=200'),
     saveFeedback:async row=>{await rest('qa_answer_feedback?on_conflict=user_id,chat_id,message_id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(row)});},
     // オプチャ一覧・検索（AI を使わない list_openchat）。会員は gateway 経由だけ。本人は gateway が確かめた user_id。
     openchatSearch:async(userId,input)=>{
