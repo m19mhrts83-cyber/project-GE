@@ -115,6 +115,11 @@ const App = {
         if (code) {
           apiErr.errorCode = code;
         }
+        // 申込シートで退会・未払いになり、翌月1日を過ぎた人（案A、12/9）。ログイン画面へ戻し、理由を出す
+        if (response.status === 403 && code === 'membership_stopped' && App.authGatewayBase && App.state.authToken) {
+          App.state.authToken = ''; App.state.attachmentToken = ''; App.state.currentUser = null; App.clearSavedAuth(); App.showAuthView();
+          App.showToast(msg || 'ご利用期間が終了しました', 'error');
+        }
         throw apiErr;
       }
       if (response.status === 204) return null;
@@ -1401,15 +1406,6 @@ const App = {
         name: name,
         prefecture: prefecture
       };
-      const isNotOnRoster = function (err) {
-        const code = err && err.errorCode;
-        const msg = String((err && err.message) || '');
-        return (
-          code === 'not_on_roster' ||
-          msg.indexOf('名簿に一致') !== -1 ||
-          msg.indexOf('not_on_roster') !== -1
-        );
-      };
       const isReregisterCandidate = function (err) {
         const code = err && err.errorCode;
         const msg = String((err && err.message) || '');
@@ -1421,55 +1417,17 @@ const App = {
         );
       };
 
-      let autoApproved = false;
-      let registered = false;
-
+      // 案A（12/9 第5回運営協議・12/7 松野さん）: 会員から見た流れは一本。画面では書き分けない。
+      // サーバーが登録 → 受付メール → 申込シートと会員番号＋メールが合い支払い済みならその場で承認メール、
+      // 合わなければ運営の承認後に承認メール。旧「名簿一致で即承認」（register-roster）は使わない。
       try {
-        await App.apiClient('POST', '/auth/register-roster', payload);
-        autoApproved = true;
-        registered = true;
-      } catch (rosterErr) {
-        if (isNotOnRoster(rosterErr)) {
-          // (3) 名簿（目標設定・合格状況）と番号＋氏名が合えば、サーバーがその場で承認する（auto_approved）
-          try {
-            const reg = await App.apiClient('POST', '/auth/register', payload);
-            registered = true;
-            if (reg && String(reg.auto_approved) === 'true') autoApproved = true;
-          } catch (regErr) {
-            if (isReregisterCandidate(regErr)) {
-              const rereg = await App.apiClient('POST', '/auth/reregister', payload);
-              registered = true;
-              if (rereg && String(rereg.auto_approved) === 'true') autoApproved = true;
-            } else {
-              throw regErr;
-            }
-          }
-          if (registered && !autoApproved) {
-            await App.notifyRegistrationPending(email, '新規登録（アプリ）', memberNo, name, prefecture);
-          }
-        } else if (isReregisterCandidate(rosterErr)) {
-          try {
-            await App.apiClient('POST', '/auth/reregister-roster', payload);
-            autoApproved = true;
-            registered = true;
-          } catch (rrErr) {
-            if (isNotOnRoster(rrErr)) {
-              const rereg = await App.apiClient('POST', '/auth/reregister', payload);
-              registered = true;
-              if (rereg && String(rereg.auto_approved) === 'true') autoApproved = true;
-              else await App.notifyRegistrationPending(email, '再登録（アプリ）', memberNo, name, prefecture);
-            } else {
-              throw rrErr;
-            }
-          }
-        } else {
-          throw rosterErr;
-        }
+        await App.apiClient('POST', '/auth/register', payload);
+      } catch (regErr) {
+        if (!isReregisterCandidate(regErr)) throw regErr;
+        await App.apiClient('POST', '/auth/reregister', payload);
       }
 
-      const notice = autoApproved
-        ? '新規登録が完了しました。ログイン画面からメールアドレスとパスワードでログインしてください。'
-        : '管理者にメールを送信しました。管理者承認後にメールが届くので、しばらくお待ちください';
+      const notice = '登録を受け付けました。承認されると「登録が承認されました」のメールが届きます。届いてからログインしてください。';
       App.showToast(notice, 'success_long');
       App.showLoginTab();
       App.showRegisterSuccessNotice(notice);
@@ -1479,28 +1437,6 @@ const App = {
     } finally {
       App.setButtonLoading(App.elements.registerSubmitBtn, false);
       App.setLoading(false);
-    }
-  },
-
-  /** Phase 2: 承認依頼メール。失敗しても throw しない。 */
-  notifyRegistrationPending: async (email, note, memberNo, name, prefecture) => {
-    try {
-      const registeredAt =
-        new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' }) + ' JST';
-      let noteWithName = name
-        ? (note || '') + (note ? ' / ' : '') + '氏名: ' + name
-        : note || '';
-      if (prefecture) {
-        noteWithName += (noteWithName ? ' / ' : '') + '都道府県: ' + prefecture;
-      }
-      await App.apiClient('POST', '/notify/registration', {
-        email: email,
-        member_no: memberNo || '',
-        registered_at: registeredAt,
-        note: noteWithName
-      });
-    } catch (notifyErr) {
-      console.warn('registration notify failed (registration still OK):', notifyErr);
     }
   },
 
@@ -3267,10 +3203,57 @@ const App = {
 
   loadApprovedUsers: async () => {
     if (!App.isStaffAdmin()) return;
+    void App.loadApplicationStats();
     const res = await App.apiClient('GET', '/admin/users');
     App.state.approvedUsers = (res && res.users) ? res.users : [];
     App.renderApprovedUsers();
     App.renderAdmins();
+  },
+
+  // 日本時間の「2026-12-10 00:05」。空なら「未取得」
+  jstStamp: (iso) => {
+    const t = Date.parse(iso || '');
+    if (!Number.isFinite(t)) return '未取得';
+    return new Date(t + 9 * 3600000).toISOString().replace('T', ' ').slice(0, 16);
+  },
+  // 申込シートの件数（案A、12/9）。月初に先月の申込・有効・停止を見て、ゼロや想定外に気づけるようにする。件数だけ。
+  loadApplicationStats: async () => {
+    const card = document.getElementById('applicationStatsCard');
+    if (!card || !App.isStaffAdmin()) return;
+    card.classList.remove('hidden');
+    card.className = 'mb-3 rounded border p-3 text-sm bg-white';
+    card.textContent = '申込シートの件数を読み込み中…';
+    try {
+      const s = await App.apiClient('GET', '/admin/application-stats');
+      const m = String(s.month || '').split('-');
+      const head = (m.length === 2 ? Number(m[0]) + '年' + Number(m[1]) + '月' : '先月') + 'の申込 ' + s.applied + ' 件';
+      const warn = Array.isArray(s.warnings) ? s.warnings : [];
+      card.className = 'mb-3 rounded border p-3 text-sm ' + (warn.length ? 'border-amber-400 bg-amber-50' : 'bg-white');
+      card.innerHTML =
+        '<div class="font-semibold">申込シート: ' + App.escapeHtml(head) + '</div>' +
+        '<div>有効（支払い済み）' + Number(s.active || 0) + ' 件・停止中 ' + Number(s.stopped || 0) + ' 件・停止予定（今月末まで利用可）' + Number(s.stopping || 0) + ' 件' +
+        '（うち先月に退会・未払いへ変わった ' + Number(s.changed_last_month || 0) + ' 件）・シート全体 ' + Number(s.total || 0) + ' 件</div>' +
+        '<div class="text-xs text-slate-500">シートの読み込み：' + App.escapeHtml(App.jstStamp(s.synced_at)) + '（1日1回・日付が変わった直後）</div>' +
+        warn.map(function (w) { return '<div class="text-amber-800 mt-1">⚠ ' + App.escapeHtml(w) + '</div>'; }).join('');
+    } catch (e) {
+      card.className = 'mb-3 rounded border p-3 text-sm border-amber-400 bg-amber-50';
+      card.textContent = '申込シートの件数を読めませんでした: ' + ((e && e.message) || String(e));
+    }
+  },
+  // ユーザー一覧の「申込シート」欄。シートのステータスの文言をそのまま出し、停止の日を添える。
+  applicationCell: (u) => {
+    const a = u && u.application;
+    if (!a) return '';
+    if (!a.on_sheet) return '<span class="text-slate-500">' + App.escapeHtml(a.label || 'シートになし') + '</span>';
+    let html = '<span>' + App.escapeHtml(a.label || '') + '</span>';
+    if (a.stop_from) {
+      const d = String(a.stop_from).split('-');
+      const when = d.length === 3 ? Number(d[1]) + '/' + Number(d[2]) : a.stop_from;
+      html += a.stopped
+        ? ' <span class="inline-block mt-1 px-2 py-0.5 rounded text-xs bg-rose-100 text-rose-800">' + App.escapeHtml(when) + 'から停止中</span>'
+        : ' <span class="inline-block mt-1 px-2 py-0.5 rounded text-xs bg-amber-100 text-amber-800">' + App.escapeHtml(when) + 'から停止</span>';
+    }
+    return html;
   },
 
   loadRoleRequests: async () => {
@@ -3365,7 +3348,7 @@ const App = {
     const list = App.adminFilterList('users', all);
     App.adminSetCount('users', list.length, all.length, '人');
     if (!list.length) {
-      body.innerHTML = App.adminNoMatchRow(5, 'users', '一般ユーザはいません');
+      body.innerHTML = App.adminNoMatchRow(6, 'users', '一般ユーザはいません');
       return;
     }
     const isMaster = App.isMasterAdmin();
@@ -3400,6 +3383,7 @@ const App = {
         App.adminCell('メール', App.escapeHtml(u.email || ''), 'admin-cell-mail') +
         App.adminCell('会員番号', App.escapeHtml(u.member_no || '')) +
         App.adminCell('都道府県', App.escapeHtml(u.prefecture || '')) +
+        App.adminCell('申込シート', App.applicationCell(u)) +
         '<td class="p-2 admin-cell-ops"><div class="admin-ops">' +
         actions +
         '</div></td>';
@@ -3885,18 +3869,18 @@ const App = {
     void App.loadRosterMatches();
   },
 
-  // (3) 名簿（目標設定・合格状況）との照合。スイッチ auto_approval が見える管理者だけ。2026-11-10
-  // 判定はサーバー。画面は印を付けて「名簿一致の人を選ぶ」を出すだけで、承認は人が押す。
+  // 申込シート（オレンジフォーム連携）との照合（案A、12/9 第5回運営協議）。管理者だけ。
+  // 判定はサーバー（会員番号＋メール・支払い済み）。画面は印を付けて「一致・支払い済みの人を選ぶ」を出すだけで、承認は人が押す。
   rosterBadges: {
-    match: ['名簿一致', 'bg-emerald-100 text-emerald-800'],
-    number_only: ['番号だけ一致・名前を確認', 'bg-amber-100 text-amber-800'],
-    none: ['名簿になし', 'bg-slate-100 text-slate-600'],
+    paid: ['申込シート一致・支払い済み', 'bg-emerald-100 text-emerald-800'],
+    unpaid: ['申込シート一致・支払い未確認', 'bg-amber-100 text-amber-800'],
+    none: ['申込シートになし', 'bg-slate-100 text-slate-600'],
     duplicate: ['同じ番号が複数・確認', 'bg-amber-100 text-amber-800'],
-    missing: ['番号か名前が空', 'bg-slate-100 text-slate-600']
+    missing: ['番号かメールが空', 'bg-slate-100 text-slate-600']
   },
   loadRosterMatches: async () => {
     const info = document.getElementById('rosterMatchInfo'), btn = document.getElementById('selectRosterMatchedBtn');
-    const show = App.isStaffAdmin() && App.featureOn('auto_approval');
+    const show = App.isStaffAdmin();
     if (info) info.classList.toggle('hidden', !show);
     if (btn) btn.classList.toggle('hidden', !show);
     if (!show || !App.state.pendingUsers.length) { if (info) info.textContent = ''; return; }
@@ -3904,21 +3888,20 @@ const App = {
       btn.dataset.bound = '1';
       btn.addEventListener('click', function () {
         App.elements.pendingUsersTableBody.querySelectorAll('.pending-user-check').forEach(function (cb) {
-          cb.checked = (App.state.rosterMatches || {})[cb.getAttribute('data-id')] === 'match';
+          cb.checked = (App.state.rosterMatches || {})[cb.getAttribute('data-id')] === 'paid';
         });
         App.updateBulkApproveButtonState();
       });
     }
-    info.textContent = '名簿と照合中…';
+    info.textContent = '申込シートと照合中…';
     try {
-      const r = await App.apiClient('POST', '/admin/users/pending/roster-match', {});
+      const r = await App.apiClient('POST', '/admin/users/pending/application-match', {});
       App.state.rosterMatches = (r && r.matches) || {};
       App.renderPendingUsers();
-      const n = Object.values(App.state.rosterMatches).filter(function (v) { return v === 'match'; }).length;
-      const when = r && r.synced_at ? String(r.synced_at).replace('T', ' ').slice(0, 16) : '未取得';
-      info.textContent = '名簿一致 ' + n + ' 人／承認待ち ' + App.state.pendingUsers.length + ' 人（名簿の読み込み：' + when + '）';
+      const n = Object.values(App.state.rosterMatches).filter(function (v) { return v === 'paid'; }).length;
+      info.textContent = '申込シート一致・支払い済み ' + n + ' 人／承認待ち ' + App.state.pendingUsers.length + ' 人（シートの読み込み：' + App.jstStamp(r && r.synced_at) + '）';
     } catch (e) {
-      info.textContent = '名簿と照合できませんでした: ' + ((e && e.message) || String(e));
+      info.textContent = '申込シートと照合できませんでした: ' + ((e && e.message) || String(e));
     }
   },
 

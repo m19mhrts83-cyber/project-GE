@@ -1,6 +1,7 @@
 import {createAnswerJobs,createRestAnswerStore,compactAnswerResult} from './qaAnswerJobs.ts';
 import {featureAllowed} from './featureFlags.ts';
-import {matchPending,memberNoAlreadyApproved} from './rosterMatch.ts';
+import {memberNoAlreadyApproved} from './rosterMatch.ts';
+import {applicationKey,matchApplications,type ApplicationEntry} from './applicationAccess.ts';
 import {answerTier,cacheable,queryKey,fresh} from './answerCost.ts';
 import {EXCLUDED_FORUM_CATEGORY_PREFIXES,LOAN_POLICY_STAGE,isExcludedForumCategory,loanPolicyFor,withoutExcludedForum} from './loanForum.ts';
 import {answerHash,cleanMeta,RAIMO_ANSWER_MODEL,type AnswerMeta} from './answerMeta.ts';
@@ -121,18 +122,38 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
     for(let i=0;i<list.length;i+=100){const rows=await rest('qa_roster_hashes?select=hash&hash=in.('+list.slice(i,i+100).join(',')+')');for(const r of rows||[])found.add(String(r.hash));}
     return found;
   };
+  // 申込シート（案A、12/9）の照合結果を引く。ログインのたびに引くので、同じキーは5分だけ覚える。
+  const applicationCache=new Map<string,{at:number;entry:ApplicationEntry|null}>();
+  const APPLICATION_COLUMNS='key_hash,state,status_label,applied_on,ever_paid,inactive_since';
+  const applicationEntries=async(keys:string[])=>{
+    const out=new Map<string,ApplicationEntry>();const ask:string[]=[];
+    for(const k of new Set(keys.filter(h=>/^[0-9a-f]{64}$/.test(h)))){
+      const hit=applicationCache.get(k);
+      if(hit&&Date.now()-hit.at<300000){if(hit.entry)out.set(k,hit.entry);}else ask.push(k);
+    }
+    for(let i=0;i<ask.length;i+=100){
+      const part=ask.slice(i,i+100);
+      const rows=await rest('qa_application_entries?select='+APPLICATION_COLUMNS+'&key_hash=in.('+part.join(',')+')');
+      const got=new Map<string,ApplicationEntry>((Array.isArray(rows)?rows:[]).map((r:any)=>[String(r.key_hash),r as ApplicationEntry]));
+      for(const k of part){const e=got.get(k)||null;applicationCache.set(k,{at:Date.now(),entry:e});if(e)out.set(k,e);}
+    }
+    if(applicationCache.size>5000)applicationCache.clear();
+    return out;
+  };
+  // 申込シートと「会員番号＋メール」が合い、支払い済みならその場で承認（案A、12/9 第5回運営協議）。
   // スイッチ auto_approval が「全員」なら全員に、owner/reviewers なら名指しのメールの人の登録だけに効く（試験用）。
-  const autoApprove=async(email:string,memberNo:string,name:string)=>{
+  // 合わない・支払い済みでない・同じ番号の承認待ち/承認済みがいる・照合できないときは、今までどおり承認待ち（運営が手で承認）。
+  const autoApprove=async(email:string,memberNo:string)=>{
     const flags=await rest('qa_feature_flags?select=feature,stage,owner_ids,reviewer_ids&feature=eq.auto_approval&limit=1');
     if(!featureAllowed(Array.isArray(flags)?flags[0]:undefined,{id:'',email}))return false;
     const u=await lookup({email});
     if(!u||u.status!=='pending')return false;
     const pending=await backend('GET','/admin/users/pending',{});
     // 本人は今回の登録内容で照合し、ほかの承認待ちは同じ番号がいないかを見るのに使う
-    const users=(Array.isArray(pending?.users)?pending.users:[]).filter((x:any)=>String(x.id)!==String(u.id)).map((x:any)=>({id:String(x.id),member_no:x.member_no,name:x.name}));
-    users.push({id:String(u.id),member_no:memberNo,name});
-    const result=(await matchPending(users,rosterHas))[String(u.id)];
-    if(result!=='match')return false;
+    const users=(Array.isArray(pending?.users)?pending.users:[]).filter((x:any)=>String(x.id)!==String(u.id)).map((x:any)=>({id:String(x.id),member_no:x.member_no,email:x.email}));
+    users.push({id:String(u.id),member_no:memberNo,email});
+    const result=(await matchApplications(users,applicationEntries))[String(u.id)];
+    if(result!=='paid')return false;
     // 同じ会員番号の承認済みアカウントがあれば人の確認へ（一覧が読めない時は例外で止まり、承認待ちのまま）
     const approved=await backend('GET','/admin/users',{});
     if(!Array.isArray(approved?.users))return false;
@@ -224,6 +245,20 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       return (loanPolicy?withoutExcludedForum(found):found).filter((r:any)=>!String(r.comment_id||'').startsWith('admin_')&&!['__admin_meta__','__master_xfer__'].includes(String(r.source_type||'')));
     },
     featureFlags:async()=>rest('qa_feature_flags?select=feature,stage,owner_ids,reviewer_ids&limit=100'),
+    application:{
+      entries:applicationEntries,
+      stats:async()=>{
+        // 件数を数えるだけなのでハッシュは読まない。1000行ずつ、空になるまで
+        const rows:ApplicationEntry[]=[];
+        for(let offset=0,round=0;round<50;round++){
+          const page=await rest('qa_application_entries?select=state,status_label,applied_on,ever_paid,inactive_since&order=key_hash&offset='+offset+'&limit=1000');
+          if(!Array.isArray(page)||!page.length)break;
+          rows.push(...page);offset+=page.length;
+        }
+        const m=(await rest('qa_application_meta?select=row_count,synced_at&id=eq.1&limit=1'))?.[0];
+        return {rows,meta:m?{row_count:m.row_count,synced_at:m.synced_at}:null};
+      }
+    },
     roster:{
       has:rosterHas,
       meta:async()=>{const m=(await rest('qa_roster_meta?select=row_count,synced_at&id=eq.1&limit=1'))?.[0];return {row_count:m?.row_count,synced_at:m?.synced_at};}
@@ -282,12 +317,14 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       if(['/auth/register','/auth/reregister','/auth/register-roster','/auth/reregister-roster'].includes(path)){
         const password=String(input.password_hash||'');if(password.length<8||new TextEncoder().encode(password).length>72)throw new UpstreamError('invalid_password',400);
         const data={email,password_hash:await hash(password),name:String(input.name||'').slice(0,200),member_no:String(input.member_no||'').slice(0,100),prefecture:String(input.prefecture||'').slice(0,50)};
+        // 旧「名簿一致で即承認」（Raimo の members 表＝WeStudy のメール）は使わない（案A、12/9）。古い画面が呼んでも
+        // 「名簿外」と返し、画面は通常の登録へ進む＝申込シートの照合だけで承認が決まる。
+        if(path.endsWith('-roster'))throw new UpstreamError('not_on_roster',400);
         const r=await backend('POST',path,data);
-        if(path.endsWith('-roster'))return r;
-        // (3) 名簿（目標設定・合格状況）と会員番号＋氏名が合えば、その場で承認して本人に完了メール（11/10 松野さん）。
-        // 合わない・同じ番号の承認待ちがいる・照合できないときは、今までどおり承認待ち。
-        const auto=await autoApprove(email,data.member_no,data.name).catch(()=>false);
-        await backend('POST','/notify/registration',{email,member_no:data.member_no,note:auto?'アプリ登録（名簿一致で自動承認済み・対応不要）':'アプリ登録',registered_at:new Date().toISOString()});
+        // 会員から見た流れは一本（12/7 松野さん）: 受付メール → 照合できればすぐ承認メール、できなければ運営の承認後に承認メール。
+        await backend('POST','/notify/registration-received',{email}).catch(()=>{}); // 受付メールが失敗しても登録は済んでいる
+        const auto=await autoApprove(email,data.member_no).catch(()=>false);
+        await backend('POST','/notify/registration',{email,member_no:data.member_no,note:auto?'アプリ登録（申込シート一致・支払い済みで自動承認済み・対応不要）':'アプリ登録',registered_at:new Date().toISOString()});
         return auto?{...r,auto_approved:'true'}:r;
       }
       if(path==='/auth/reset-password/check')return {email}; // no unauthenticated account enumeration

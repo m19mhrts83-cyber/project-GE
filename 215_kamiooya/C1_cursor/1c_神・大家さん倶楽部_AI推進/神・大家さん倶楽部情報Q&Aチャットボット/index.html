@@ -547,8 +547,8 @@
               <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <h3 class="font-semibold">承認待ちユーザ</h3>
                 <div class="flex flex-wrap gap-2">
-                  <!-- (3) 名簿との照合（スイッチ auto_approval が見える管理者だけ） -->
-                  <button id="selectRosterMatchedBtn" type="button" class="hidden px-4 py-2 rounded border border-emerald-600 text-emerald-800 bg-white">名簿一致の人を選ぶ</button>
+                  <!-- 申込シートとの照合（案A、12/9。管理者だけ） -->
+                  <button id="selectRosterMatchedBtn" type="button" class="hidden px-4 py-2 rounded border border-emerald-600 text-emerald-800 bg-white">申込シート一致・支払い済みの人を選ぶ</button>
                   <button id="bulkApprovePendingUsersBtn" type="button" class="px-4 py-2 rounded bg-blue-600 text-white disabled:opacity-40 disabled:cursor-not-allowed" disabled>
                     選択したユーザを一括承認
                   </button>
@@ -588,6 +588,8 @@
                 </div>
                 <button id="reloadApprovedUsersBtn" type="button" class="px-4 py-2 rounded bg-blue-900 text-white">再取得</button>
               </div>
+              <!-- 申込シートの件数（案A、12/9）。月初に先月の申込・有効・停止を見て、ゼロや想定外に気づく -->
+              <div id="applicationStatsCard" class="hidden mb-3 rounded border p-3 text-sm" role="status" aria-live="polite"></div>
               <div class="admin-list-tools"><label class="admin-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" data-admin-search="users" placeholder="氏名・メール・会員番号で探す" aria-label="氏名・メール・会員番号で探す" autocomplete="off" /></label><div class="admin-view-switch" role="group" aria-label="一覧の見せ方"><button type="button" data-admin-view="card"><i class="fa-regular fa-id-card" aria-hidden="true"></i>カード</button><button type="button" data-admin-view="table"><i class="fa-solid fa-table-list" aria-hidden="true"></i>表</button></div><p class="admin-list-count" data-admin-count="users" role="status" aria-live="polite"></p></div>
               <div class="overflow-auto bg-white rounded border admin-list-wrap">
                 <table class="min-w-full text-sm admin-list-table admin-users-table">
@@ -597,6 +599,7 @@
                       <th class="p-2 text-left">メール</th>
                       <th class="p-2 text-left">会員番号</th>
                       <th class="p-2 text-left">都道府県</th>
+                      <th class="p-2 text-left">申込シート</th>
                       <th class="p-2 text-left">操作</th>
                     </tr>
                   </thead>
