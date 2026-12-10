@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""物件紹介メールの取込で「物件ではない」と言い切れるメールを見分ける（AI なし・2026-12-10 松野さん決定）。
+
+使う所:
+  - scripts/jarvis_kurashift_property_mail_match.py … 取込時に新しい物件の行にしない
+  - scripts/jarvis_property_research_117.py … 117 の候補から、取込済みのそれらを外す
+
+見分ける型は2つだけ（迷う型は外さない）:
+  1. own_handoff_copy: 自分たちが送った「問合せ依頼」メールの控え（件名に KURASHIFT の問合せ依頼の印）
+  2. no_listing_reply: 不動産会社の「紹介できる物件はない」返信。否定の言い回しがあり、
+     かつ（引用を除いた）本文に物件の要素（価格・利回り・面積・築年・間取り・所在地）が無い時だけ
+
+紹介フォーム由来（神大家の物件紹介）は呼ぶ側で先に除外しない扱いにする（is_intro=True なら必ず ""）。
+"""
+from __future__ import annotations
+
+import re
+
+# config/kurashift_re_inquiry_auto.yaml の grok_handoff.subject_prefix・jarvis_kurashift_re_inquiry_channel と同じ印
+HANDOFF_SUBJECT_MARK = "[KURASHIFT問合せ依頼]"
+HANDOFF_BODY_MARK = "KURASHIFT からの物件第一問合せ依頼です"
+
+# 「紹介できる物件がない」の言い回し（空白・改行を除いてから当てる）。
+# 「条件に合う物件がございましたら」のような仮定・依頼の形は当たらないようにしている
+_NO_LISTING_PATTERNS = (
+    r"紹介(が|は)(難し|困難)",
+    r"紹介(すること)?(が|は)?(でき|出来)(かね|ない|ません)",
+    r"紹介できる物件(は|が)(ござい|あり)ません",
+    r"紹介できる物件(は|が)(ない|無い)",
+    r"(条件|希望)に(合う|合致する|沿う|かなう)物件(は|が)(ござい|あり)ません",
+    r"(条件|希望)に(合う|合致する|沿う|かなう)物件(は|が)(見つかりません|ない状況|無い状況)",
+    r"該当(する)?物件(は|が)(ござい|あり)ません",
+)
+
+# 物件の要素（1つでもあれば物件の可能性があるので外さない）。会社の署名の住所で外れないよう、
+# 住所そのものは数えない（「所在地」の見出しは数える）
+_LISTING_HINTS = (
+    r"\d[\d,，]*\s*万\s*円",
+    r"\d[\d,，]*\s*(億|万)\s*\d*\s*円?\s*(で|の)?\s*(売|販売)",
+    r"(表面|想定)?利回り\s*[：:]?\s*\d",
+    r"\d+(\.\d+)?\s*(㎡|m2|m²|坪)",
+    r"築\s*\d+\s*年",
+    r"[1-9]\s*[SLDK]{2,4}",
+    r"所在地",
+    r"(土地|建物|延床|敷地)面積",
+)
+
+# 返信の引用部分の始まり（ここから下は相手の本文ではない）
+_QUOTE_START = re.compile(
+    r"^\s*(-{2,}.*(Original|元のメッセージ|転送).*|.*wrote:\s*$|\d{4}年\d{1,2}月\d{1,2}日.*[:：]\s*$|From:\s.*|差出人:\s.*)",
+    re.IGNORECASE,
+)
+
+
+def strip_quoted(text: str) -> str:
+    """返信の引用（> の行と、引用の見出しから下）を除く。"""
+    out: list[str] = []
+    for line in (text or "").splitlines():
+        if _QUOTE_START.match(line):
+            break
+        if line.lstrip().startswith((">", "＞")):
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", "", text or "")
+
+
+def is_own_handoff_copy(subject: str, text: str = "") -> bool:
+    return HANDOFF_SUBJECT_MARK in (subject or "") or _squash(HANDOFF_BODY_MARK) in _squash(text)
+
+
+def has_listing_hint(text: str) -> bool:
+    return any(re.search(p, text or "") for p in _LISTING_HINTS)
+
+
+def is_no_listing_reply(subject: str, text: str) -> bool:
+    own = strip_quoted(text)
+    flat = _squash(own)
+    if not any(re.search(p, flat) for p in _NO_LISTING_PATTERNS):
+        return False
+    return not has_listing_hint(f"{subject}\n{own}")
+
+
+def not_listing_reason(subject: str, text: str, *, is_intro: bool = False) -> str:
+    """物件ではないと言い切れる時だけ理由を返す。言い切れない時は ""（取り込む・候補に残す）。"""
+    if is_intro:
+        return ""
+    if is_own_handoff_copy(subject, text):
+        return "own_handoff_copy"
+    if is_no_listing_reply(subject, text):
+        return "no_listing_reply"
+    return ""

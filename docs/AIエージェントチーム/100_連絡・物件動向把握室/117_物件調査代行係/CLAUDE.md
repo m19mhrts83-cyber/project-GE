@@ -75,6 +75,7 @@ python3 scripts/jarvis_property_research_117.py status
 
 - 置き場（非公開・`~/.jarvis_state/117/`）: `input/candidates.json`（候補）・`research/`（依頼と結果）・`runs/`（回の記録）・`ledger.json`（担当台帳）・`kurashift_deals_trial.jsonl`（取込の代わり）・`reports/`（日次報告の文面）・`daily_log.jsonl`（件数と成否だけ）・`weekly/`
 - 候補の自動作成（2026-12-08 松野さん決定・[`候補自動作成_設計案_20261208.md`](./候補自動作成_設計案_20261208.md)）: `config/week_plan.yaml` の `candidate_source`。直近14日・状態が候補／内見・メール取込（admin／estate）・紹介フォーム由来も含む。調べた印（`summary_json` の grok／research_source／research_117、調査欄 grok/web、ホークの同じ指紋、ループウェア依頼、共通の表 `property_research_runs.deals_ref` の直近30日）・問合せ済み・一次ふるい（114 の `inquiry_sieve`）に落ちると分かる物を除き、地域・公開URL・match_score・新しさの順。候補は既存の行（`deal_id`）なので結果は同じ行へ追記。**読めない日は失敗**（正常0件にしない）。止める時は `candidate_source.enabled: false`
+- 物件ではないメールは候補にしない（2026-12-10 松野さん決定「取込も候補も直す」）: 自分たちの問合せ依頼の控え（件名 `[KURASHIFT問合せ依頼]`）と、不動産会社の「紹介できる物件はない」返信（否定の言い回しがあり、引用を除いた本文に価格・面積・築年・間取り・利回り・所在地が無い）。判定は `scripts/jarvis_kurashift_mail_not_listing.py`（メール取込 `jarvis_kurashift_property_mail_match.py` も同じ判定で行を作らない）。紹介フォーム由来は外さない
 - 紹介フォーム由来（`origin=intro_form`）: 紹介文・会員情報は候補に持たせず（題名・所在・価格だけ）、検索語や外部への依頼にも使わない。公開の掲載が見つからなければ「不明」
 - 0件・担当外・失敗の日も、apply の回なら台帳 `property_research_117_runs` と共通の表に1行残る
 - 担当の決め方: 基本の担当が「止まっている」と判定できた時だけ 117 が代理。分からない時は奪わない。117 自身が動けない日は代行しない（本番なら `#ai-hub` に1行）
@@ -90,6 +91,7 @@ python3 scripts/jarvis_property_research_117.py status
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-10 | 12/10 の本番初回で候補5件中4件が物件でなかった（問合せ依頼の控え3・紹介なし返信1）→ 取込と候補の両方で外す（松野さん決定）。共通の判定 `jarvis_kurashift_mail_not_listing.py` |
 | 2026-12-08 | 実装（松野さん決定: 定時は apply・1日5件・紹介フォーム由来も含める）: 候補の自動作成、上限を試運転2件／dry-run・apply 5件に分けた、読めない日は失敗、共通の表に deals_ref。手元は prepare --mode dry-run まで（本番を読むだけ・候補105件→5件） |
 | 2026-12-08 | 設計案だけ: 調べる候補を KURASHIFT deals の未調査の新着から自動で作る案と、他の社員の変更一覧（[`候補自動作成_設計案_20261208.md`](./候補自動作成_設計案_20261208.md)）。コード・定時は未変更 |
 | 2026-12-05 | フォルダ作成・初回フロー（11工程・案）・FlowForge 初期登録（松野さん指示） |

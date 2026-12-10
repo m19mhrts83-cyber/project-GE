@@ -511,13 +511,19 @@ def build_candidates_from_deals(sb: Any, plan: dict[str, Any], seen: dict[str, A
     except Exception as e:
         raise CandidateReadError(type(e).__name__) from e
     sieve = load_sieve()
-    skipped = {"researched": 0, "intro_off": 0, "inquired": 0, "seen": 0, "sieve": 0}
+    from jarvis_kurashift_mail_not_listing import not_listing_reason
+
+    skipped = {"researched": 0, "intro_off": 0, "not_listing": 0, "inquired": 0, "seen": 0, "sieve": 0}
     scored: list[tuple[tuple, dict[str, Any]]] = []
     for d in deals:
         sj = _sj(d)
         intro = bool(sj.get("kamiooya_intro"))
         if intro and not cfg.get("include_intro_form"):
             skipped["intro_off"] += 1
+            continue
+        # 取込済みの「自分たちの問合せ依頼の控え」「紹介できる物件はない返信」は物件ではない（2026-12-10 松野さん決定）
+        if not_listing_reason(str(d.get("title") or ""), str(sj.get("snippet") or ""), is_intro=intro):
+            skipped["not_listing"] += 1
             continue
         if is_researched(d) or str(d.get("id")) in elsewhere:
             skipped["researched"] += 1
