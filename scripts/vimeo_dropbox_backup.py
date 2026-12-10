@@ -7,10 +7,11 @@
                   済み記録（state.json）を毎本書くので、止まっても同じコマンドで続きから再開できる
   3. summary   … 済み／未了／失敗の本数と容量を表示する
 
-トークン（VIMEO_ACCESS_TOKEN）は環境変数か --env-file の .env から読む。値は表示もログ出力もしない。
+トークン（VIMEO_ACCESS_TOKEN）は環境変数か --env-file の .env から読み、無ければ画面に出ない入力で聞く。値は表示もログ出力もしない。
+Windows では同じ動きの scripts/vimeo_dropbox_backup.ps1（インストール不要）を使う。
 必要な範囲: public, private, video_files（書き込み系の upload/edit/delete は不要）。
 
-実アカウントでの実行は、運営と動画の所有者の了承と、トークンの受け渡し方を決めてから。
+実行するのは運営（動画の所有者からトークンを受け取った人）の PC。保存先も運営の Dropbox。開発側はトークンも動画も受け取らない。
 詳しい使い方: scripts/README_vimeo_dropbox_backup.md
 """
 
@@ -65,6 +66,10 @@ def load_token(env_file: Path | None) -> str:
     token = os.environ.get(TOKEN_ENV)
     if not token and env_file:
         token = read_env_file(env_file, TOKEN_ENV)
+    if not token and sys.stdin.isatty():
+        import getpass
+
+        token = getpass.getpass("Vimeo のアクセストークンを貼り付けて Enter（画面には出ません）: ").strip() or None
     if not token:
         raise SystemExit(f"{TOKEN_ENV} が未設定です（環境変数か --env-file の .env に入れる。値は表示しません）")
     return token
