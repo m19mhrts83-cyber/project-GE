@@ -101,3 +101,4 @@
 - 役割は raimo-auth がサーバーの会員情報から決める（`lib/changeLog.ts` の `changeLogAdminFor`。画面の申告は使わない）。会員には DB の読み出し（`audience=eq.members`）と返事（`publicChangeLog`）の両方で絞る。知らない値は管理者だけに倒す。
 - 管理者だけに出している機能の改善は `admins` で載せ、その機能が全員に出た日に `members` へ移す。
 - 本番反映: migration `20261211_qa_change_log_audience.sql` → `raimo-auth` の deploy → Raimo の画面（`app.js`）。行の中身の整理（表示から外す・相手を付ける）は別。案は OneDrive P806/6.協議・相談の記録/20261211_改善履歴の整理/。
+- トップページ（チャット画面）の上に、改善履歴の最新1件のお知らせ（12/11 松野さん了承）。`/change-log` の先頭1件＝見る人に合う行（会員には会員向けの最新、管理者には両方の最新・管理者向けは【管理者向け】）。30日より前の行・×で閉じた行（端末ごとに記憶）は出さない。押すと改善履歴タブ。画面だけの変更（`app.js`・`index.html`・`style.css`）。

@@ -1508,6 +1508,7 @@ const App = {
 
     const changeLogTab = document.getElementById('changeLogTabBtn');
     if (changeLogTab) changeLogTab.classList.toggle('hidden', !App.featureOn('change_log'));
+    void App.loadChangeLogBanner();
     const allSearchTab = document.getElementById('allSearchTabBtn');
     if (allSearchTab) allSearchTab.classList.toggle('hidden', !App.featureOn('keyword_all'));
     if (!App.featureOn('keyword_all') && App.state.currentScreen === 'allSearch') App.switchScreen('chat');
@@ -5034,6 +5035,40 @@ const App = {
     } catch (e) {
       delete seen[key];
     }
+  },
+
+  // 改善履歴の最新1件のお知らせ（12/6 決定・12/11 松野さん了承）。行はサーバーが見る人に合わせて絞って返す（会員には会員向けだけ）。
+  // 30日より前の行・×で閉じた行は出さない（閉じた記憶は端末ごと）。押すと改善履歴タブへ。
+  changeLogBannerKey: 'qa_change_log_banner_closed',
+  changeLogBannerDays: 30,
+  changeLogBannerId: (x) => String((x && x.released_on) || '') + '|' + String((x && x.title) || ''),
+  loadChangeLogBanner: async () => {
+    const box = document.getElementById('changeLogBanner');
+    if (!box) return;
+    box.classList.add('hidden');
+    if (!App.featureOn('change_log')) return;
+    let latest = null;
+    try {
+      const r = await App.apiClient('GET', '/change-log');
+      latest = (r && Array.isArray(r.entries) && r.entries[0]) || null;
+    } catch (e) { return; /* 読めなければ出さない（今の画面のまま） */ }
+    if (!latest || !latest.title || !/^\d{4}-\d{2}-\d{2}$/.test(String(latest.released_on || ''))) return;
+    const age = (Date.now() - new Date(latest.released_on + 'T00:00:00+09:00').getTime()) / 86400000;
+    if (!(age <= App.changeLogBannerDays)) return;
+    const id = App.changeLogBannerId(latest);
+    let closed = '';
+    try { closed = localStorage.getItem(App.changeLogBannerKey) || ''; } catch (e) { closed = ''; }
+    if (closed === id) return;
+    const text = document.getElementById('changeLogBannerText');
+    if (text) text.textContent = latest.released_on.slice(5).replace('-', '/') + ' ' + (latest.admin_only ? '【管理者向け】' : '') + latest.title;
+    const open = document.getElementById('changeLogBannerOpen');
+    if (open) open.onclick = function () { App.switchScreen('changeLog'); };
+    const close = document.getElementById('changeLogBannerClose');
+    if (close) close.onclick = function () {
+      try { localStorage.setItem(App.changeLogBannerKey, id); } catch (e) { /* ignore */ }
+      box.classList.add('hidden');
+    };
+    box.classList.remove('hidden');
   },
 
   // 改善履歴（11/11）。会員の声を受けて直したことを新しい順に出す。スイッチ change_log が見える人だけ。
