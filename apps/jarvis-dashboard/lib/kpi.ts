@@ -176,6 +176,12 @@ export function deltaInfo(c: Pick<KpiCard, "num" | "prev" | "unit" | "digits" | 
   };
 }
 
+/** カードの大きな数字の横の「（前週比 +2件 ↑）」。前の値が無ければ null＝行ごと出さない（アイテム: 並びを静かに） */
+export function deltaLine(c: Pick<KpiCard, "num" | "prev" | "unit" | "digits" | "better" | "deltaLabel">) {
+  const d = deltaInfo(c);
+  return d ? { text: `（${c.deltaLabel || "前週比"} ${d.text} ${d.arrow}）`, judge: d.judge } : null;
+}
+
 /**
  * カードの印。
  *  ⚪ 未接続・準備中、または数の目標が無く悪化も続いていない
@@ -474,6 +480,18 @@ export function diaryDays(rows: IntegrityRow[], nowMs: number, n = 14): DiaryDay
     return r.status === "ok" ? "ok" : "miss";
   };
   return days.map((d) => ({ day: d, mac: st(`diary:${d}:mac`), drive: st(`diary:${d}:drive`) }));
+}
+
+/** 1日の点（%）: Mac と iPhone 両方に残った=100・片方=50・どちらも欠け=0。点検が無い日は null */
+export function diaryScore(d: DiaryDay): number | null {
+  if (d.mac == null && d.drive == null) return null;
+  return (d.mac === "miss" ? 0 : 50) + (d.drive === "miss" ? 0 : 50);
+}
+
+/** 大きな数字＝推移の線と同じ物差し（1日の点の平均・%）。ログがあった日が無ければ null */
+export function diaryAverage(days: DiaryDay[]): number | null {
+  const v = days.map(diaryScore).filter((x): x is number => x != null);
+  return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
 }
 
 /* ---------- D. 大きなプロジェクト ---------- */
