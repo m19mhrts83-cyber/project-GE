@@ -4,6 +4,7 @@ import {memberNoAlreadyApproved} from './rosterMatch.ts';
 import {applicationKey,matchApplications,type ApplicationEntry} from './applicationAccess.ts';
 import {answerTier,cacheable,queryKey,fresh} from './answerCost.ts';
 import {LOAN_POLICY_STAGE,loanPolicyFor} from './loanForum.ts';
+import {mayBeNamedLessonRequest} from './namedLesson.ts';
 import {answerHash,cleanMeta,RAIMO_ANSWER_MODEL,type AnswerMeta} from './answerMeta.ts';
 // Runtime-neutral production adapters. Secrets are injected only by the Edge entrypoint.
 import type { GatewayDependencies } from './raimoAuthGateway.ts';
@@ -375,7 +376,9 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       const deep=job.mode==='deep';
       // 前のやり取りを踏まえた答えは、同じ文面の質問でも中身が変わるので使い回さない・保存しない。
       // 融資情報を外した答えは、会員全員の使い回しと混ぜない（全員に広げた後は混ぜてよい）。
-      const reuse=saving&&!deep&&!history.length&&!namedLesson&&!lessonChoices&&!gluconLoan&&(!loanPolicy||LOAN_POLICY_STAGE==='all');
+      // 講座を指定した要約（named_lesson_summary）は 12/11 に会員全員へ。スイッチが付いている人の質問を全部使い回しから外すと
+      // 費用が増えるので、要約の依頼らしい質問だけ外す（それ以外は今までどおり使い回す）。答えそのものは下で保存しない。
+      const reuse=saving&&!deep&&!history.length&&!(namedLesson&&mayBeNamedLessonRequest(job.query))&&!lessonChoices&&!gluconLoan&&(!loanPolicy||LOAN_POLICY_STAGE==='all');
       const key=reuse?await queryKey(job.query):'';
       if(reuse){
         try{
@@ -401,7 +404,8 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
       await recordMeta(job,answer,{mode:deep?'deep':'semantic',tier,model:answerModel,reused:false});
       // 聞き返し（【確認】）は質問した人だけへの返事なので使い回さない。
       // 限定オプチャ（23番など）を使った答えは見てよい人だけのものなので、使い回しに保存しない（2026-11-18）。
-      if(reuse&&cacheable(answer)&&result.clarification!==true&&result.restrictedUsed!==true){
+      // 講座を指定した要約の答え（namedLessonSummary）は、講座の追加・字幕の直しで変わるので使い回しに保存しない（12/11）。
+      if(reuse&&cacheable(answer)&&result.clarification!==true&&result.restrictedUsed!==true&&result.namedLessonSummary!==true){
         await rest('qa_answer_cache?on_conflict=query_hash',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({query_hash:key,query:job.query.slice(0,4000),result:{...compact,answerModel},tier,hits:0,created_at:new Date().toISOString(),last_hit_at:null})}).catch(()=>{});
       }
       return compact;

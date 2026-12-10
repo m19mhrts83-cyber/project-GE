@@ -44,7 +44,7 @@ function fixture(opts={}){
  };
  const adapter=createProductionAdapter(c,async(a,b)=>a===b,async()=>'',transport,{
   schedule:p=>tasks.push(p),
-  semantic:async request=>{const input=await request.json();semanticInputs.push(input);assert.equal(request.url,c.projectUrl+'/functions/v1/semantic-search');assert.equal(request.headers.get('x-semantic-shared-secret'),null);assert.equal(request.headers.get('x-gateway-proof'),c.gatewaySecret);assert.equal(input.user_id,'one');return Response.json({answer:'semantic answer',usedSources:'{"chunk_keys":["video"]}',relatedChunks:[{chunk_key:'video',start_sec:90,citation_label:'セミナー1'}]});}
+  semantic:async request=>{const input=await request.json();semanticInputs.push(input);assert.equal(request.url,c.projectUrl+'/functions/v1/semantic-search');assert.equal(request.headers.get('x-semantic-shared-secret'),null);assert.equal(request.headers.get('x-gateway-proof'),c.gatewaySecret);assert.equal(input.user_id,'one');return Response.json({answer:'semantic answer',usedSources:'{"chunk_keys":["video"]}',relatedChunks:[{chunk_key:'video',start_sec:90,citation_label:'セミナー1'}],...(opts.semanticExtra||{})});}
  });
  const gateway=createRaimoAuthGateway(adapter.deps);
  const request=(path,body,token='',method='POST')=>gateway(new Request('https://gateway.example'+path,{method,headers:{Origin:c.origin,Authorization:'Bearer '+token},...(body!==undefined?{body:JSON.stringify(body)}:{})}));
@@ -118,11 +118,30 @@ test('named lesson flag is server-owned and preview answers bypass the shared an
    {feature:'cost_saving',stage:'all'},
    {feature:'named_lesson_summary',stage:'owner',owner_ids:[allowed?'owner@example.test':'else@example.test']}
   ]}),token=await login(f);
-  await f.request('/chat-sessions/mine/answer-jobs',{...input('semantic'),named_lesson_summary:true},token);
+  await f.request('/chat-sessions/mine/answer-jobs',{...input('semantic'),query:'「家賃査定の基本講座」を要約して',named_lesson_summary:true},token);
   await Promise.all(f.tasks);
   assert.equal(f.semanticInputs[0].named_lesson_summary,allowed?true:undefined);
   if(allowed)assert.deepEqual(cache,[]);
   else assert.ok(cache.length>0);
+ }
+});
+
+// 12/11 会員全員へ。スイッチが付いていても、要約の依頼でない質問は今までどおり使い回す（費用を増やさない）。
+test('named lesson: ordinary questions still use the shared answer cache; named-lesson answers are never saved',async()=>{
+ const flags=[{feature:'cost_saving',stage:'all'},{feature:'named_lesson_summary',stage:'all'}];
+ {
+  const cache=[],f=fixture({cache,flags,semanticExtra:{answer:'外壁塗装の時期は、一般に10〜15年ごとが目安です。立地や塗料の種類によって前後するため、点検の結果を見て決めます。'}}),token=await login(f);
+  await f.request('/chat-sessions/mine/answer-jobs',input('semantic'),token);
+  await Promise.all(f.tasks);
+  assert.equal(f.semanticInputs[0].named_lesson_summary,true);
+  assert.deepEqual(cache.map(c=>c.method),['GET','POST']);
+ }
+ {
+  // 見分けを漏れた依頼でも、講座を指定した答えの印があれば保存しない
+  const cache=[],f=fixture({cache,flags,semanticExtra:{answer:'外壁塗装の時期は、一般に10〜15年ごとが目安です。立地や塗料の種類によって前後するため、点検の結果を見て決めます。',namedLessonSummary:true}}),token=await login(f);
+  await f.request('/chat-sessions/mine/answer-jobs',input('semantic'),token);
+  await Promise.all(f.tasks);
+  assert.deepEqual(cache.map(c=>c.method),['GET']);
  }
 });
 

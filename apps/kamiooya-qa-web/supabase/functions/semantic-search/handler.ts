@@ -1443,7 +1443,7 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
           relatedChunks: attachReferenceLabels(chunks.map(c => ({...c, content: buildSnippet(c.content, 240)})), 'chunk_key', referenceLabels.chunks),
           relatedSources: sources.map(({meta_json: _meta, ...s}) => s), referenceLabels,
           referenceSelection: 'provided-context', answerModel: geminiUsage.calls ? geminiUsage.model : '',
-          restrictedUsed: false, hitCount: chunks.length,
+          restrictedUsed: false, hitCount: chunks.length, namedLessonSummary: true,
           meta: {answerChunkCount: chunks.length, answerCommentCount: 0, answerOpenchatCount: 0, embeddingProviderCalls: 0}});
       }
     }
