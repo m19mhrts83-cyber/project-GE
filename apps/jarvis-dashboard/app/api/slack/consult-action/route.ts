@@ -2,10 +2,15 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { after, NextResponse, type NextRequest } from "next/server";
 import {
   applyGate,
+  fetchDealEvents,
+  fetchDealForJudgment,
+  gateLinkToken,
   htmlPage,
+  judgmentDetailHtml,
   parseAction,
   tokenOk,
 } from "@/lib/propertyGateAction";
+import { handleConsultActionGet } from "@/lib/consultActionLink";
 import {
   extractVrModalBody,
   handleVrBlockAction,
@@ -49,6 +54,8 @@ export const maxDuration = 120;
  * （block_actions / view_submission）
  *
  * GET  ?deal_id=&action=yes|no&token=PROPERTY_GATE_ACTION_TOKEN
+ *      → 確定しない（アイテム400）。判断材料と確定ボタン（POST → /api/g/y|n、署名・期限つき）だけ返す。
+ *        Slack のリンク展開・先読みで開かれても状態は変わらない。HEAD も何もしない。
  * POST Slack Interactivity（Signing Secret）または JSON {deal_id,action,token}
  *
  * 短縮 URL 本線: /api/g/y|n/{deal_id}?s=…
@@ -82,28 +89,36 @@ function verifySlackSignature(
   }
 }
 
+const GET_HEADERS = {
+  "Content-Type": "text/html; charset=utf-8",
+  "Cache-Control": "private, no-store",
+  "X-Robots-Tag": "noindex, nofollow",
+  "Referrer-Policy": "no-referrer",
+};
+
+/** GET は確定しない。確定は確認画面のボタン（POST /api/g/y|n）だけ。 */
 export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
-  const dealId = (sp.get("deal_id") || "").trim();
-  const action = parseAction(sp.get("action"));
-  const token = sp.get("token");
-
-  if (!dealId || !action) {
-    return htmlPage("エラー", "deal_id と action=yes|no が必要です", false);
+  const out = await handleConsultActionGet(
+    {
+      dealId: sp.get("deal_id"),
+      action: parseAction(sp.get("action")),
+      token: sp.get("token"),
+    },
+    {
+      tokenOk,
+      sign: (dealId, kind) => gateLinkToken(dealId, kind),
+      fetchDeal: fetchDealForJudgment,
+      fetchEvents: (dealId) => fetchDealEvents(dealId),
+    },
+  );
+  if (out.type === "error") {
+    const res = htmlPage(out.title, out.body, false);
+    return new NextResponse(res.body, { status: out.status, headers: GET_HEADERS });
   }
-  if (!tokenOk(token)) {
-    return htmlPage(
-      "認証エラー",
-      "token が無効です。PROPERTY_GATE_ACTION_TOKEN を確認してください。",
-      false,
-    );
-  }
-
-  const result = await applyGate(dealId, action, "slack_link");
-  return htmlPage(
-    result.ok ? (action === "yes" ? "Yes 受付" : "No 受付") : "失敗",
-    result.message + (result.job_id ? `\njob_id=${result.job_id}` : ""),
-    result.ok,
+  return new NextResponse(
+    judgmentDetailHtml(out.deal, out.events, { tokens: out.tokens, pending: out.pending }),
+    { status: 200, headers: GET_HEADERS },
   );
 }
 
