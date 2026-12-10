@@ -16,6 +16,13 @@ export function namedLessonRequest(query: string) {
   return { urls: [...new Set(urls)], titles,
     describe: /要約|まとめ|まとめて|内容|解説|説明|教えて/.test(query) };
 }
+/** 講座を指定した要約の依頼らしいか（答えの使い回しを読む前の軽い見分け。講座一覧は読まない）。
+ *  URL・かっこで括った題名・「要約」「まとめ」のどれかがあれば使い回しを読まない（古い答えを返さない）。
+ *  見分けを漏れた依頼でも、講座を指定した答えそのものは namedLessonSummary の印で使い回しに保存しない。 */
+export function mayBeNamedLessonRequest(query: string): boolean {
+  const r = namedLessonRequest(String(query || ''));
+  return r.urls.length > 0 || r.titles.length > 0 || /要約|まとめ/.test(String(query || ''));
+}
 export function resolveNamedLesson(query: string, rows: LessonRow[]): { requested: boolean; rows: LessonRow[] } {
   const request = namedLessonRequest(query), q = normalize(query);
   if (request.urls.length) return { requested: true, rows: rows.filter(row => {
