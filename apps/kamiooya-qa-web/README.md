@@ -49,19 +49,20 @@
 ローカルの `EmbedResolver`・`download_audio`・`Transcriber` で別版を準備できるが、原本は残す。
 既存取込は字幕ハッシュが変わると停止する仕様なので、取り直した版の登録はバックアップ・旧チャンクの扱い・再埋め込み費用を確認した別の承認作業にする。
 
-## 融資情報1・2を検索対象から外す（2026-12-09 第5回運営協議）
+## 融資情報1・2をチャットの答えから外す（2026-12-09 第5回運営協議・12/10 運営「一旦はAで」）
+
+**A（12/10 目黒さん）: チャットの答え（semantic-search の根拠集め・Raimo 側 AI 回答）からは外し、検索タブのキーワード検索一覧には出す**（WeStudy のコミュニティ検索と同じ。「検索はできる。ただし AI で要約・一覧化はできないようにしている」）。
 
 **今は運営・松野さんだけ（12/9 松野さん「まだ全体適用は待って」）。** 対象は管理者の役割（admin・master_admin）を持つ人で、役割はサーバーが会員情報から決める（DB のスイッチ表は使わない）。会員は PR #980 前と同じ。
 
-- 全員に広げる時: `lib/loanForum.ts` の `LOAN_POLICY_STAGE` を `'all'` にする（1行）。あわせて `scripts/jarvis_kamiooya_release_definition.py` の `APPLY_LOAN_FORUM_SQL` を `True` にすると Raimo の AI 回答（fast 等）の検索からも除く。反映は `semantic-search,raimo-auth` の deploy と `publish_raimo_1346.py`。
-- 判定の道: raimo-auth が `/features` に `loan_policy` を足す（画面の注意書き）・検索タブの一覧と `/comments-by-id` で除く・意味検索に `loan_policy:true` を付ける。運営・松野さんの答えは会員の共通回答キャッシュに入れない。
-- Raimo 側の行は融資情報の投稿の多く（12/9 時点で約3,600件）が分類なし（画面は `forum_category_lookup` で補う）。そのため検索タブの一覧は分類に加え、Supabase の `comments.forum_category` から引いた comment_id でも除く（raimo-auth、10分キャッシュ、読めなければ対象者には一覧を出さない）。`APPLY_LOAN_FORUM_SQL` の SQL は分類だけを見るので、全員に広げる時も一覧の除外は raimo-auth が担う。
+- 全員に広げる時: `lib/loanForum.ts` の `LOAN_POLICY_STAGE` を `'all'` にする（1行）。あわせて `scripts/jarvis_kamiooya_release_definition.py` の `APPLY_LOAN_FORUM_SQL` を `True` にすると Raimo の AI 回答（`sendMessage*` の道だけ）の検索からも除く。検索タブの一覧（`listComments`・`/comments-page`）には SQL を入れない。反映は `semantic-search,raimo-auth` の deploy と `publish_raimo_1346.py`。
+- 判定の道: raimo-auth が `/features` に `loan_policy` を足す（画面の注意書き）・意味検索に `loan_policy:true` を付ける。検索タブの一覧と `/comments-by-id` は誰にでもそのまま出す（12/10 A）。運営・松野さんの答えは会員の共通回答キャッシュに入れない。
 - 今の限界: Raimo の AI 回答（fast 等）は Raimo 側の SQL なので、運営・松野さんにも融資情報が残る（全員に広げる時に `APPLY_LOAN_FORUM_SQL` で除く）。
 
-コミュニティの「融資情報1」「融資情報2（不動産会社提携ローン）」は、AIナビの検索タブにもQ&Aの根拠にも出さない。DBの行は消さず、読む側で除く。資金調達ほか他のトピック・講座動画の字幕は今までどおり。
+コミュニティの「融資情報1」「融資情報2（不動産会社提携ローン）」は、AIナビのQ&Aの根拠に使わない。DBの行は消さず、読む側で除く。資金調達ほか他のトピック・講座動画の字幕は今までどおり。
 
 - 正本: `lib/loanForum.ts`（分類の先頭一致・決まった文面・判定）。
-- 検索タブの一覧: `raimo-auth` の adapter で除く（除いた分は次のページで埋めて500件ずつ返す。`/comments-by-id` も除く）。Raimo 側の SQL（`LOAN_FORUM_SQL`）は全員に広げる時だけ。
+- 検索タブの一覧: 外さない（12/10 A）。12/9〜12/10 の間は運営・松野さんだけ raimo-auth で外していた。
 - Q&A: `semantic-search` が意味検索で拾った投稿の分類を引き、融資情報1・2を除く（引けない時は投稿を使わない）。グルコン融資一覧（`glucon_loan_table`）もフォーラムの投稿は使わず字幕だけで作る。
 - "最新の融資情報そのもの"を求める質問（「最新の融資情報を一覧化して」「○○銀行の最新の融資条件・金利は？」「最近の融資情報で金利が低い銀行は？」）: 決まった文面だけを返す（AIを呼ばない、`isLoanInfoRequest`）。判定に漏れた質問は回答AIが印 `[[LOAN_INFO_EXCLUDED]]` を出し、サーバーが同じ文面に差し替える。講座動画の中の融資の話は対象外（字幕から答える）。
 - 融資の事例・体験を聞く質問（「○○銀行の融資事例を調べて」「○○銀行で融資を受けた事例」、`isLoanCaseRequest`）: 12/10 松野さん決定「中（今村さん案）」。決まった文面にせず成果報告など通常の検索から答え、末尾に1行 `LOAN_CASE_FOOTER`（「最新の融資情報はコミュニティで直接ご確認ください」）を添える。印の規則はプロンプトに入れない。「最新・最近」が付く事例の質問は最新の融資情報として扱う。検索の記録の meta に `loan_case_footer: true`。

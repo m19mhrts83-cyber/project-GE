@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {handleSemanticSearch,buildAnswerPrompt} from './handler.ts';
 import {isExcludedForumCategory,isLoanInfoRequest,isLoanCaseRequest,withLoanCaseFooter,LOAN_CASE_FOOTER,applyLoanInfoMarker,LOAN_INFO_EXCLUDED_ANSWER,LOAN_INFO_LEAK_NOTICE,LOAN_INFO_MARKER,withoutExcludedForum} from '../../../lib/loanForum.ts';
 
-const EXPECTED = 'コミュニティの「融資情報」は、神大家さん倶楽部の会員の皆さまだけで共有している大切な情報のため、AIナビの検索対象から外しています。最新の融資情報は、会員サイトのコミュニティで直接ご確認ください。\n'
+const EXPECTED = 'コミュニティの「融資情報」は、神大家さん倶楽部の会員の皆さまだけで共有している大切な情報のため、AIナビのチャットではお答えしていません。投稿は検索タブのキーワード検索や、会員サイトのコミュニティでご確認ください。\n'
   + '神大家の情報を神大家の外へ持ち出すことは禁止しています。持ち出された場合は、法的な対応も検討いたします。\n'
   + '講座動画の中で融資について話している箇所なら、お探しできます。';
 
