@@ -59,6 +59,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/glucon", label: "グルコン報告", icon: "file" },
       { href: "/properties", label: "所有物件", icon: "building" },
       { href: "/kodate", label: "戸建て購入", icon: "house" },
+      // 2026-12-11: 一次調査の記録を市区町村と調査月で比べる地図（アイテム365）
+      { href: "/property-map", label: "物件の地図", icon: "house" },
       { href: "/ai-raimo", label: "AI推進・Raimo", icon: "ai" },
       { href: "/kazoku", label: "家族タスク", icon: "heart" },
     ],
