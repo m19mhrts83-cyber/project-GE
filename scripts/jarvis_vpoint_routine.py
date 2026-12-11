@@ -833,7 +833,7 @@ def _main() -> int:
         report["slack"] = run_py(slack_cmd, timeout=60)
         src = report["slack"].get("returncode")
         if report["slack"].get("ok"):
-            _stage("slack", "success", f"短報（結果語={slack_outcome}）")
+            _stage("slack", "success", f"短報（結果語={slack_outcome}・投稿は失敗の時だけ）")
         elif src == 5:
             _stage("slack", "skipped", "614 全体停止中のため送らず")
         elif src == 4:

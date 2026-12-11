@@ -1,6 +1,6 @@
 name: Yen rate watch (615)
 
-# 615 円動向報告係 — USD/JPY 公開API取得・グラフ・Slack短報（売買指図なし）
+# 615 円動向報告係 — USD/JPY 公開API取得・グラフ・/yen 投影（Slack は取得失敗の時だけ・売買指図なし）
 
 on:
   schedule:
