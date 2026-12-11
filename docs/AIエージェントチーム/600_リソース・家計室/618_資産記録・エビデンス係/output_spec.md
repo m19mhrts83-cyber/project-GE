@@ -106,7 +106,7 @@
 - `scripts/jarvis_liquidity_weekly.py`: upsert_liquidity。
 - `apps/jarvis-dashboard/supabase/migrations/20260812_trade_desk.sql`: portfolio_snapshots。
 - `apps/jarvis-dashboard/supabase/migrations/20260812_kurashift_hq_liquidity.sql`: liquidity_snapshots。
-- `apps/trade-desk/app/page.tsx`、`app/portfolio/page.tsx`: DBの読込。
+- `apps/trade-desk/app/(home)/page.tsx`、`app/portfolio/page.tsx`: DBの読込。
 - `apps/jarvis-dashboard/components/home/HomeKurashiftLink.tsx`: 現在のJARVIS側の入口。
 
 ## 判断ログの記録・取得・適用（2026-11-14追加）

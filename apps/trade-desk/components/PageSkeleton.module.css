@@ -1,0 +1,56 @@
+/* 読み込み中の骨組み。色は globals.css の変数を使う */
+.bar {
+  display: block;
+  max-width: 100%;
+  border-radius: 6px;
+  background: var(--line);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar {
+    animation: none;
+  }
+}
+
+.status {
+  margin: 0 0 8px;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.table {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 2fr repeat(var(--cols), minmax(0, 1fr));
+  gap: 10px;
+}
+
+.chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.chart > * {
+  flex: 1;
+  min-width: 0;
+  border-radius: 4px 4px 0 0;
+}
