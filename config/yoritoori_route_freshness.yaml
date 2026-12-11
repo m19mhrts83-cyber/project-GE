@@ -1,0 +1,89 @@
+# やり取り4経路（Gmail・LINE・Chatwork・iMessage）の最新記録日の週1点検（AI なし）
+#
+# なぜ: 11月に Gmail の取り込みが止まったのに長く気づかなかった。ジョブの「成功」（315 鮮度監視）では
+# 中身が増えていないことは分からないので、保存先の最新の記録日そのものを見る。
+#
+# 本体: scripts/jarvis_yoritoori_route_freshness.py ／ 定時: .github/workflows/yoritoori-route-freshness-weekly.yml（月曜 09:00 JST）
+# 判定（source ごと）:
+#   ok      … 最新の記録日が max_age_days 以内
+#   stale   … max_age_days を超えて空いた
+#   empty   … 読めたが記録が0件（「読めない」とは別に扱う）
+#   unread  … 読めなかった（鍵なし・HTTP エラー・時刻の形が違う）。0件・空とは混同しない
+#
+# しきい値の根拠: 2026-08-01〜12-11 の実データで、記録のあった日どうしの間隔の最大値（普段の最長の空き）に
+# 数日の余裕を足した。週1で見るので、実際に気づくのは最長で「しきい値＋7日」。
+#
+# 差し替え: supabase.url_env / key_env（環境ごとの鍵の名前）。table・filters は jarvis-dashboard の Supabase の形
+supabase:
+  url_env: JARVIS_SUPABASE_URL # 差し替え
+  key_env: JARVIS_SUPABASE_SERVICE_ROLE_KEY # 差し替え
+
+routes:
+  - id: gmail
+    label: Gmail
+    sources:
+      - id: gmail_triage
+        label: Gmail 受信の取込（トリアージ全般）
+        table: triage_items
+        column: created_at
+        filters: { lane: eq.general }
+        # 普段の最長の空き 2日 → 4日
+        max_age_days: 4
+        action: "gh run list -w jarvis-dashboard-gmail-triage.yml → 成功でも件数0が続くなら Gmail トークン（jarvis_gmail_token_health.py）"
+      - id: gmail_partner
+        label: Gmail パートナー（5.やり取り.md 経由の台帳）
+        table: comm_items
+        column: occurred_at
+        filters: { channel: eq.gmail, category: eq.partner }
+        # 普段の最長の空き 8日 → 12日
+        max_age_days: 12
+        action: "gh run list -w jarvis-dashboard-gmail-triage.yml のログで partner gmail→md の行を見る"
+      - id: gmail_ledger_mail
+        label: Gmail 台帳メール取込（要確認・自分の送信）
+        table: comm_items
+        column: occurred_at
+        filters: { channel: eq.gmail, category: "in.(inquiry,self)" }
+        # 普段の最長の空き 2日 → 4日
+        max_age_days: 4
+        action: "launchctl list | grep comm-hub-mail（毎朝 5:45 の launchd/comm_hub_mail_runner.sh）"
+  - id: line
+    label: LINE
+    sources:
+      - id: line_oa_raw
+        label: LINE 公式Bot の受信（line_oa_events）
+        table: line_oa_events
+        column: created_at
+        filters: {}
+        # 普段の最長の空き 10日 → 14日
+        max_age_days: 14
+        action: "Vercel の /api/line/webhook のログ → LINE Developers の Webhook 設定"
+      - id: line_partner
+        label: LINE パートナー（5.やり取り.md 経由の台帳）
+        table: comm_items
+        column: occurred_at
+        filters: { channel: "in.(line,line_oa)" }
+        # 普段の最長の空き 14日 → 18日
+        max_age_days: 18
+        action: "~/Library/Logs/jarvis_line_export/poll_*.log と ~/Library/Logs/jarvis_partner_111_night/ の末尾"
+  - id: chatwork
+    label: Chatwork
+    sources:
+      - id: chatwork_partner
+        label: Chatwork（台帳）
+        table: comm_items
+        column: occurred_at
+        filters: { channel: eq.chatwork }
+        # 普段の最長の空き 10日 → 14日
+        max_age_days: 14
+        action: "gh run list -w jarvis-dashboard-gmail-triage.yml のログで partner chatwork→md の行を見る"
+  - id: imessage
+    label: iMessage
+    sources:
+      - id: imessage_partner
+        label: iMessage（台帳）
+        table: comm_items
+        column: occurred_at
+        filters: { channel: eq.imessage }
+        # 件数が少ない（8月〜で28件）。普段の最長の空き 26日 → 30日
+        max_age_days: 30
+        action: "launchctl list | grep imessage-poll → ~/Library/Logs/jarvis_imessage/ の末尾（フルディスクアクセス）"
