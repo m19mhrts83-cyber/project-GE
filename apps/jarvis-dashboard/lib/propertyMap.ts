@@ -184,3 +184,46 @@ export function shadeStep(n: number, max: number): number {
   if (n <= 0 || max <= 0) return 0;
   return Math.min(4, Math.max(1, Math.ceil((n / max) * 4)));
 }
+
+export type Box = { x: number; y: number; w: number; h: number };
+
+/** 投影後の外枠（地図を物件のある範囲に寄せる時に使う） */
+export function bboxOf(geom: Geom, proj: Projection): Box {
+  const polys = geom.type === "Polygon" ? [geom.coordinates] : geom.coordinates;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const poly of polys) for (const ring of poly) for (const [lon, lat] of ring) {
+    const [x, y] = proj.project(lon, lat);
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/**
+ * 塗った市区町村と点が入る枠に余白を足す。縦横の比は 0.75〜1.4 に収め、全体より大きくしない。
+ * 何も無ければ全体の枠（null）を返す。
+ */
+export function fitBox(boxes: Box[], full: { width: number; height: number }, pad = 0.08, minSize = 120): Box | null {
+  if (!boxes.length) return null;
+  let x0 = Math.min(...boxes.map((b) => b.x));
+  let y0 = Math.min(...boxes.map((b) => b.y));
+  let x1 = Math.max(...boxes.map((b) => b.x + b.w));
+  let y1 = Math.max(...boxes.map((b) => b.y + b.h));
+  const grow = (lo: number, hi: number, size: number) => {
+    const c = (lo + hi) / 2;
+    return [c - size / 2, c + size / 2];
+  };
+  let w = Math.max(x1 - x0, minSize) * (1 + 2 * pad);
+  let h = Math.max(y1 - y0, minSize) * (1 + 2 * pad);
+  if (h / w > 1.4) w = h / 1.4;
+  if (h / w < 0.75) h = w * 0.75;
+  w = Math.min(w, full.width);
+  h = Math.min(h, full.height);
+  [x0, x1] = grow(x0, x1, w);
+  [y0, y1] = grow(y0, y1, h);
+  // 全体の外へはみ出したら内側へ寄せる
+  const shift = (lo: number, size: number, max: number) => Math.min(Math.max(lo, 0), max - size);
+  return { x: shift(x0, w, full.width), y: shift(y0, h, full.height), w, h };
+}

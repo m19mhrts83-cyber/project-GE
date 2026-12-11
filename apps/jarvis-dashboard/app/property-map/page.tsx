@@ -9,6 +9,8 @@ import {
   TYPE_LABEL,
   VERDICT_LABEL,
   applyFilters,
+  bboxOf,
+  fitBox,
   countByMuni,
   makeProjection,
   man,
@@ -27,7 +29,12 @@ export const dynamic = "force-dynamic";
 
 const FEATURES = (muniGeo as unknown as { features: MuniFeature[] }).features;
 const PROJ = makeProjection(FEATURES, 640);
-const MUNI_PATHS = FEATURES.map((f) => ({ code: f.properties.code, name: f.properties.name, d: pathOf(f.geometry, PROJ) }));
+const MUNI_PATHS = FEATURES.map((f) => ({
+  code: f.properties.code,
+  name: f.properties.name,
+  d: pathOf(f.geometry, PROJ),
+  box: bboxOf(f.geometry, PROJ),
+}));
 const SHADE = [0, 0.18, 0.34, 0.55, 0.8];
 const VERDICT_COLOR: Record<string, string> = { ask: "var(--accent)", hold: "var(--med)", pass: "var(--muted)" };
 
@@ -41,7 +48,9 @@ export default async function PropertyMapPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const f = parseFilters(await searchParams);
+  const sp = await searchParams;
+  const f = parseFilters(sp);
+  const showAll = sp.view === "all";
   const sb = createServiceClient();
   let rows: LatestRow[] = [];
   let history: HistoryRow[] = [];
@@ -79,6 +88,20 @@ export default async function PropertyMapPage({
     }))
     .sort((a, b) => b.n - a.n || a.code.localeCompare(b.code));
   const noPoint = shown.length - points.length;
+  // 初期表示は物件（塗った市区町村と点）のある範囲に寄せる。「全体を見る」で東海3県の全体に戻す
+  const pointBoxes = points.map((r) => {
+    const [x, y] = PROJ.project(Number(r.lon), Number(r.lat));
+    return { x, y, w: 0, h: 0 };
+  });
+  const fit = fitBox([...MUNI_PATHS.filter((m) => counts.has(m.code)).map((m) => m.box), ...pointBoxes], PROJ);
+  const vb = !showAll && fit ? fit : { x: 0, y: 0, w: PROJ.width, h: PROJ.height };
+  const k = vb.w / PROJ.width; // 寄せた時も点・線の太さを画面上で同じに保つ
+  const qs = (extra: Record<string, string>) => {
+    const p = new URLSearchParams();
+    for (const [key, v] of Object.entries({ ...f, ...extra })) if (v) p.set(key, v);
+    const s = p.toString();
+    return s ? `/property-map?${s}` : "/property-map";
+  };
   const testRows = rows.filter((r) => r.is_test).length;
 
   return (
@@ -99,16 +122,26 @@ export default async function PropertyMapPage({
         <Select name="price" label="価格帯" value={f.price} options={PRICE_BANDS.map((b) => [b.key, b.label])} />
         <Select name="verdict" label="判定" value={f.verdict} options={Object.entries(VERDICT_LABEL)} />
         <Select name="type" label="種別" value={f.type} options={Object.entries(TYPE_LABEL)} />
+        {showAll ? <input type="hidden" name="view" value="all" /> : null}
         <button type="submit" className="btn">絞り込む</button>
         <a href="/property-map" className="meta">解除</a>
       </form>
 
       <section className="card">
-        <p className="meta" style={{ margin: "0 0 8px" }}>
-          {shown.length} 件（全 {rows.length} 件）・点 {points.length} 件・点にしない {noPoint} 件（番地なし・番地が一致しない）
-        </p>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "baseline", justifyContent: "space-between", margin: "0 0 8px" }}>
+          <p className="meta" style={{ margin: 0 }}>
+            {shown.length} 件（全 {rows.length} 件）・点 {points.length} 件・点にしない {noPoint} 件（番地なし・番地が一致しない）
+          </p>
+          {fit ? (
+            showAll ? (
+              <a className="btn" href={qs({})}>物件のある範囲に寄せる</a>
+            ) : (
+              <a className="btn" href={qs({ view: "all" })}>全体を見る</a>
+            )
+          ) : null}
+        </div>
         <svg
-          viewBox={`0 0 ${PROJ.width} ${PROJ.height}`}
+          viewBox={`${vb.x.toFixed(1)} ${vb.y.toFixed(1)} ${vb.w.toFixed(1)} ${vb.h.toFixed(1)}`}
           role="img"
           aria-label={`愛知・岐阜・三重の市区町村の地図。${shown.length}件`}
           style={{ width: "100%", height: "auto", maxHeight: "70vh", display: "block" }}
@@ -123,7 +156,7 @@ export default async function PropertyMapPage({
                 fill={step ? "var(--accent)" : "var(--card)"}
                 fillOpacity={step ? SHADE[step] : 1}
                 stroke="var(--line)"
-                strokeWidth={0.6}
+                strokeWidth={0.6 * k}
               >
                 <title>{`${m.name}：${n} 件`}</title>
               </path>
@@ -137,10 +170,10 @@ export default async function PropertyMapPage({
                 key={r.property_id}
                 cx={x}
                 cy={y}
-                r={4.5}
+                r={4.5 * k}
                 fill={r.scope === "reference" ? "var(--card)" : c}
                 stroke={c}
-                strokeWidth={2}
+                strokeWidth={2 * k}
               >
                 <title>{`${r.city_name ?? ""}${r.ward_name ?? ""}${r.town ?? ""}：${man(r.asking_price_jpy)}・${VERDICT_LABEL[r.verdict || ""] ?? "—"}`}</title>
               </circle>
