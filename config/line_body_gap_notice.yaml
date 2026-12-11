@@ -1,0 +1,27 @@
+# 111 パートナー連絡整理・夜：LINE 本文の欠け通知（#ops に1行）
+# 読むのは scripts/jarvis_line_body_gap_notice.py。夜枠 scripts/jarvis_partner_night_pipeline.py の LINE 取込の後に呼ばれる。
+# 相手名・本文・トーク名は通知に出さない（種類と件数だけ）。
+#
+# 【差し替え】印の所は環境（Mac・ユーザー名・置き場）ごとに変える。~ は展開される。
+
+# 【差し替え】CHRLINE の保存先（.line_auth）。LINE_UNOFFICIAL_AUTH_DIR があればそちらが優先
+line_auth_dir: ~/git-repos/line_unofficial_poc/.line_auth
+# 夜の同期が1回ごとに1行足す本文取得率の記録（line_auth_dir の中）
+decode_stats_file: .chrline_sync_decode_stats.jsonl
+# 本文が読めず再照会待ち・打ち切り（exhausted）の記録（line_auth_dir の中）
+retry_queue_file: .chrline_sync_retry_queue.json
+
+# 【差し替え】公式エクスポート取込（トーク履歴を送信）の最終取込時刻。補完済みの判定に使う
+export_reminder_file: ~/git-repos/.jarvis_state/line_export_reminder.json
+# 【差し替え】公式エクスポートの振り分け表（経路ごとにグループか1対1かを読む。同じフォルダに両方あるため）
+export_routes_file: ~/Library/CloudStorage/OneDrive-個人用/215_神・大家さん倶楽部/C2_ルーティン作業/26_パートナー社への相談/000_共通/line_export_routes.yaml
+# 【差し替え】通知の重複防止（同じ欠けを毎晩出さない）
+state_file: ~/git-repos/.jarvis_state/line_body_gap_notice.json
+
+# 今夜の同期記録として扱う古さの上限（時間）。これより古ければ「判定できない」として出さず、ログに残す
+max_stats_age_hours: 6
+# 同じ欠け（件数・打ち切りの組が同じ）が続く時、何日おきに再通知するか
+remind_after_days: 7
+
+# 補う方法（通知の「次」に入る短い言葉。iPhone 前提）
+next_action: iPhoneで該当トークの「トーク履歴を送信」→自分宛メール
