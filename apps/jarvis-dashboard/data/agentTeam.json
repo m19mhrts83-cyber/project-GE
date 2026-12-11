@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-11T20:52:58+09:00",
+  "updated": "2026-12-11T20:55:11+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -2188,7 +2188,7 @@
       "status": "運用確認",
       "status_detail": "",
       "status_icon": "🟡",
-      "report": "report",
+      "report": "consult",
       "trigger": "イベント",
       "schedule": "下書きパス受領時",
       "tool_assigned": "jarvis",
@@ -2277,18 +2277,15 @@
         "when": "下書きパス受領時",
         "registry_trigger": "イベント",
         "registry_schedule": "下書きパス受領時",
-        "primary_report": "report",
+        "primary_report": "consult",
         "report_channels": [
-          "report",
           "consult"
         ],
         "reports": [
           {
-            "kind": "通過（件数）",
-            "destination": "Slack `#report`",
-            "channels": [
-              "report"
-            ]
+            "kind": "通過（OK）",
+            "destination": "投稿しない（`output/` のログのみ）",
+            "channels": []
           },
           {
             "kind": "NG・要確認・要判断",
@@ -2299,7 +2296,7 @@
           },
           {
             "kind": "Webhook",
-            "destination": "`SLACK_WEBHOOK_AI_TEAM_REPORT`（URLは env のみ）",
+            "destination": "`SLACK_WEBHOOK_AI_TEAM_CONSULT`（URLは env のみ）",
             "channels": []
           },
           {
@@ -2705,10 +2702,8 @@
         "reports": [
           {
             "kind": "完了報告（確認のみ一括）",
-            "destination": "Slack `#report` または司令塔チャット",
-            "channels": [
-              "report"
-            ]
+            "destination": "Slack `#ai-hub` または司令塔チャット",
+            "channels": []
           },
           {
             "kind": "要判断",
@@ -2723,8 +2718,8 @@
             "channels": []
           },
           {
-            "kind": "`#report`",
-            "destination": "確認のみ完了一覧（先頭 `【報告】313 タスク処置`）",
+            "kind": "`#ai-hub`",
+            "destination": "確認のみ完了一覧（先頭 `【報告】313 タスク処置`・5行まで・2026-12-11）",
             "channels": []
           },
           {
@@ -2927,7 +2922,7 @@
         "reports": [
           {
             "kind": "機械チェック結果",
-            "destination": "Slack `#ops`／`#report`（launchd が自動）",
+            "destination": "Slack `#ops`／`#ai-hub`（launchd が自動。稼働に🔴がある週は `#report`）",
             "channels": [
               "report",
               "ops"
@@ -3392,7 +3387,7 @@
       "tool_notes": "Slack FB／Todoistコメント常駐。Mac本線＋GHA L1冗長＋Cloud L2（枠あり）。GAS不使用",
       "note": "2026-10-22 新設。設計正本 44_コメント常駐起動_317。Phase A=Ack／Phase B=許可リストAI。Builder／FlowForge／share反映済",
       "summary": "Slack FB／Todoistコメントを常駐で拾い Ack→許可リスト AI→Slack報告",
-      "flow_summary": "Slack FB／Todoistコメントを Mac が常駐で拾い Ack→許可リストだけ AI 処置→`#report`。Mac ダウン時は GHA が L1、枠ありなら Cloud が L2。対外・金は人。",
+      "flow_summary": "Slack FB／Todoistコメントを Mac が常駐で拾い Ack→許可リストだけ AI 処置→`#ai-hub`（未処理・停止は `#report`）。Mac ダウン時は GHA が L1、枠ありなら Cloud が L2。対外・金は人。",
       "builder_tag": "",
       "mixup_kind": "",
       "grok_counterpart": "",
@@ -3505,8 +3500,13 @@
         ],
         "reports": [
           {
-            "kind": "完了・Ack まとめ",
-            "destination": "Slack `#report`",
+            "kind": "完了・対応したよ（緑）",
+            "destination": "Slack `#ai-hub`",
+            "channels": []
+          },
+          {
+            "kind": "未処理・停止・人の確認が要る（黄・赤）",
+            "destination": "Slack `#report`（5行以内・2026-12-11）",
             "channels": [
               "report"
             ]

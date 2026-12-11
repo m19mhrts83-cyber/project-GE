@@ -371,27 +371,59 @@ def report_signal(
     """
     if fb_rc != 0 or wh_rc != 0:
         return "red"
-    if any(not str(r).startswith(_PHASE_B_OK_PREFIXES) for r in phase_b):
+    # main は「row_id:結果」で渡すので、行番号を外した形でも見る
+    if any(
+        not (str(r).startswith(_PHASE_B_OK_PREFIXES) or str(r).partition(":")[2].startswith(_PHASE_B_OK_PREFIXES))
+        for r in phase_b
+    ):
         return "red"
     if notes or path == "failover":
         return "yellow"
     return "green"
 
 
+def report_channel(signal: str | None) -> str:
+    """緑（正常・対応済み）は AI 間の #ai-hub。赤・黄（止まった・人の確認が要る）だけ #report。"""
+    return "hub" if signal == "green" else "report"
+
+
+def short_report(report: str) -> str:
+    """#report に残す分は4行まで（共通部品が足す「判定:」行と合わせて5行）。全文はログに残る。"""
+    lines = [ln.strip() for ln in report.splitlines() if ln.strip()]
+    items: list[str] = []
+    for i, ln in enumerate(lines):
+        m = re.match(r"\d+\. ", ln)
+        if m:
+            detail = lines[i + 1] if i + 1 < len(lines) else ""
+            items.append(_clip(f"{ln}｜{detail}", 60))
+    if not items:
+        return "\n".join(lines[:4])
+    out = [lines[0], *items[:2]]
+    next_line = next((ln for ln in lines if ln.startswith("次:")), "")
+    more = len(items) > 2 or any(ln.startswith("他") for ln in lines)
+    tail = "／".join(x for x in (next_line, "続きはTodoist" if more else "") if x)
+    if tail:
+        out.append(tail)
+    return "\n".join(out)
+
+
 def post_slack_report(text: str, *, dry_run: bool, signal: str | None = None) -> int:
+    channel = report_channel(signal)
+    if channel == "report":
+        text = short_report(text)
     post = SCRIPTS / "jarvis_slack_webhook_post.py"
     if not post.is_file():
         print(text)
         return 0
     if dry_run:
-        print("# dry-run slack report:\n", text)
+        print(f"# dry-run slack #{channel}:\n", text)
         return 0
     r = subprocess.run(
         [
             str(PY),
             str(post),
             "--channel",
-            "report",
+            channel,
             "--username",
             "317 コメント起動",
             "--agent",
@@ -427,7 +459,7 @@ def _build_phase_b_prompt(item: dict[str, Any]) -> str:
         f"title: {item.get('task_title')}\n"
         f"kind: {item.get('kind')}\n"
         f"comment: {item.get('comment')}\n"
-        "完了したら Todoist に【AIチーム】コメントと、可能なら Slack #report に"
+        "完了したら Todoist に【AIチーム】コメントと、可能なら Slack #ai-hub に"
         "『やりましたよ（317）』を残す。"
     )
 
@@ -683,7 +715,7 @@ def build_report(
     notes: list[dict[str, Any]],
     phase_b: list[str],
 ) -> str:
-    """#report 用（iPhone 向け・41_ 準拠）。rc や path は本文に出さない（ログのみ）。
+    """報告の全文（iPhone 向け・41_ 準拠。#report に出すときは short_report で縮める）。rc や path は本文に出さない（ログのみ）。
 
     先頭1行で内容が分かる → 項目ごとに2行以内＋空行 → 最後に次の一手。
     """
@@ -729,7 +761,7 @@ def slack_report_fingerprint(
     notes: list[dict[str, Any]],
     phase_b: list[str],
 ) -> str:
-    """同一バックログの #report 連投を止める鍵（rc は含めない）。"""
+    """同一バックログの連投を止める鍵（rc は含めない）。"""
     note_keys = sorted(
         f"{n.get('row_id')}:{n.get('kind')}" for n in notes if n.get("row_id") is not None
     )

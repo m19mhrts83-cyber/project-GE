@@ -70,6 +70,29 @@ class ObserveTests(unittest.TestCase):
         self.assertIn('確認処理は正常', r['slack_text'])
         self.assertIn('数値DB', r['slack_text'])
 
+    def test_alert_only_when_check_is_abnormal(self):
+        quiet = monitor.inventory(database(), {'ok': True, 'rows': []}, now=NOW)
+        self.assertIsNone(monitor.make_alert_text(quiet))  # 古い記録・未登録画像は黙る
+        broken = monitor.inventory({}, {'ok': False, 'rows': []}, now=NOW)
+        alert = monitor.make_alert_text(broken)
+        self.assertIn('読取障害', alert)
+        self.assertLessEqual(len(alert.splitlines()), 5)
+
+    def test_normal_day_never_posts_even_when_approved(self):
+        env = {'ASSET618_REPORT_APPROVED': 'true', 'ASSET618_REPORT_UNTIL': '2026-12-12',
+               'SLACK_WEBHOOK_AI_TEAM_REPORT': 'http://127.0.0.1:9/x'}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(monitor, 'db_client'), \
+             patch.object(monitor, 'read_database', return_value=database()), \
+             patch.object(monitor, 'read_images', return_value={'ok': True, 'rows': []}), \
+             patch.object(monitor, 'posting_allowed', return_value=True), \
+             patch.object(monitor, 'make_alert_text', return_value=None), \
+             patch.object(monitor.captain, 'deliver') as deliver, \
+             patch.object(monitor.urllib.request, 'urlopen') as send, \
+             patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()):
+            monitor.main(['--out', tmp, '--post'])
+            deliver.assert_not_called()
+            send.assert_not_called()
+
     def test_unknown_names_and_raw_exceptions_never_leave(self):
         d = database()
         d['portfolio']['accounts'] = [{'id': 'SECRET_ACCOUNT_NAME'}]

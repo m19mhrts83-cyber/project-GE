@@ -94,6 +94,7 @@ jobs:
             zaim-storage-state-${{ env.STATE_HASH }}-
 
       - name: Step 1 - Initial CSV Export (Fetch Latest Bank & Card Records)
+        id: export1
         run: |
           set -euo pipefail
           mkdir -p downloads
@@ -170,4 +171,23 @@ jobs:
         run: |
           python3 scripts/gha_private_artifact.py --name zaim-finance --keep-days 14 \
             downloads/ '.jarvis_state/zaim_*.json' .jarvis_state/finance_metrics.json \
+            .jarvis_state/quiet_reports.jsonl \
             215_kamiooya/C1_cursor/finance/zaim_budget_sync/screenshots/
+
+      # 成功は黙る。失敗・要再ログインの時だけ #report（2026-12-11 松野さん）。
+      # 06:00 の回は 09:30 の補欠が取り直すので出さない（補欠・手動の回の失敗だけ）。
+      - name: Alert only on failure
+        if: (failure() || cancelled()) && github.event.schedule != '0 21 * * *'
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_WEBHOOK_AI_TEAM_REPORT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_REPORT }}
+          EXPORT_OUTCOME: ${{ steps.export1.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [[ "$EXPORT_OUTCOME" == "failure" ]]; then
+            CAUSE="Zaim から取得できません（要再ログインの可能性）"
+          else
+            CAUSE="Zaim の日次取込が途中で失敗しました"
+          fi
+          python3 scripts/jarvis_slack_webhook_post.py --channel report --agent 613 --text "$(printf '%s\n' \
+            "【要手当て】613 Zaim日次取込の失敗" "判定: 🔴 失敗" "$CAUSE" "ログ: $RUN_URL")"

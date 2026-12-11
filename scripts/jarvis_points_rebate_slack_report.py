@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""614 ポイント・還元ウォッチ係 — Slack #report へ短報。
+"""614 ポイント・還元ウォッチ係 — 定例の短報。Slack は失敗（#ops）の時だけ（2026-12-11）。
 
 得る側（テイチャン／Vポイント／ETC還元）の定例結果を、ダッシュボードに加え
-Slack でも「自動で動いた」と把握できるようにする。
+正常な回は投稿せず .jarvis_state に控えを残す。
 
   python scripts/jarvis_points_rebate_slack_report.py --kind teiki --from-state --dry-run
   python scripts/jarvis_points_rebate_slack_report.py --kind etc --from-state --dry-run
   python scripts/jarvis_points_rebate_slack_report.py --kind vpoint --note '窓Cサマリ' --dry-run
   python scripts/jarvis_points_rebate_slack_report.py --kind card_benefit --dry-run   # 年間特典（Olive／Bonvoy）
 
-投稿: jarvis_slack_webhook_post.py（#report／失敗時 #ops）
+投稿: jarvis_slack_webhook_post.py（失敗時 #ops。正常は投稿しない・--force で投稿）
 無効化: JARVIS_POINTS_REBATE_SLACK_REPORT_DISABLE=1
   種別だけ切る: JARVIS_TEIKI_SLACK_REPORT_DISABLE / JARVIS_ETC_SLACK_REPORT_DISABLE /
                 JARVIS_VPOINT_SLACK_REPORT_DISABLE / JARVIS_CARD_BENEFIT_SLACK_REPORT_DISABLE
@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jarvis_614_ops as ops614  # noqa: E402
 import jarvis_614_runlog as runlog614  # noqa: E402
 import jarvis_614_slack_ledger as ledger614  # noqa: E402
+import jarvis_quiet_report as quiet_report  # noqa: E402
 
 EXIT_HELD = 3  # 控えを保存できず投稿を保留
 EXIT_SKIPPED = 5  # 614 全体停止中のため送らなかった（送っていない。『投稿済み』として数えない）
@@ -463,6 +464,27 @@ def _post(
     return int(rc) or 1
 
 
+def _deliver(channel: str, text: str, *, dry_run: bool, archive_tag: str, kind: str, force: bool) -> int:
+    """異常（失敗→#ops）だけ投稿する。#report 行きの正常な短報は控えに残して黙る（2026-12-11 松野さん）。
+
+    --force は手動でその1回を投稿したい時（従来の投稿の流れに乗せる）。"""
+    if channel != "report" or force:
+        return _post(channel, text, dry_run=dry_run, archive_tag=archive_tag, kind=kind, force=force)
+    if dry_run:
+        print("--- dry-run（正常のため本番でも投稿しない） ---")
+        print(text)
+        print("---")
+        _archive(text, archive_tag, dry_run=True)
+        return 0
+    day = datetime.now(JST).strftime("%Y-%m-%d")
+    _write_archive(
+        _archive_path(f"{archive_tag}_quiet"),
+        f"# 控え（正常のため未投稿） — {day} / {archive_tag}\n\n```\n{text}\n```\n",
+    )
+    quiet_report.record(f"614_{kind}", text)
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--kind", required=True, choices=("teiki", "etc", "vpoint", "card_benefit"))
@@ -537,7 +559,7 @@ def main() -> int:
             last_check=_md(st.get("last_check_at")),
             maintenance_note=str(st.get("maintenance_note") or ""),
         )
-        return _post(
+        return _deliver(
             channel,
             text,
             dry_run=args.dry_run,
@@ -581,7 +603,7 @@ def main() -> int:
             error=args.error,
             note=args.note or (str(last_b.get("note") or "") if args.from_state else ""),
         )
-        return _post(
+        return _deliver(
             channel,
             text,
             dry_run=args.dry_run,
@@ -592,7 +614,7 @@ def main() -> int:
 
     if args.kind == "card_benefit":
         text = build_card_benefit(outcome=args.outcome, error=args.error, note=args.note)
-        return _post(
+        return _deliver(
             channel,
             text,
             dry_run=args.dry_run,
@@ -616,7 +638,7 @@ def main() -> int:
         note=args.note,
         asks_n=asks_n,
     )
-    return _post(
+    return _deliver(
         channel,
         text,
         dry_run=args.dry_run,

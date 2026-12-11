@@ -10,7 +10,7 @@
 | 役割 | 確認のみ close／要判断はオーナー残し。**処置・完了は Todoist コメント必須** |
 | 合図 | `/todoist-batch`・Todoist掃除・完了相当・313 digest |
 | 権限の境界 | 確認のみ＝自動 close 可／方針・金・対外＝人 |
-| 報告 | Slack `#report` |
+| 報告 | Slack `#ai-hub` |
 | 相談 | Slack `#consult`（金曜「313 週の整理」1通） |
 | 指示書 | [CLAUDE.md](./CLAUDE.md) |
 | フロー | [flow.md](./flow.md)（微修正はここ） |

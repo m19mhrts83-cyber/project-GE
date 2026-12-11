@@ -41,7 +41,7 @@ ID: **311**（旧フォルダ `10_` → 3桁化）。
 - やること:
   - 渡された **下書き1件** について、初版チェック3点を実施
   - 結果は **OK／要確認／NG** と理由1行
-  - NG・要確認 → Slack `#consult`（送信を止める材料。見出しで区別）／OK → `#report` に件数のみ
+  - NG・要確認 → Slack `#consult`（送信を止める材料。見出しで区別）／OK は Slack に投稿しない（`output/` のログのみ・2026-12-11）
 - やらないこと:
   - 日次で「何が下書きに入ったか」のデルタ探索
   - 文面の書き換え・誤字校正・トーン修正（**それは Jarvis の送信プレビュー点検**＝`jarvis-outbound-confirm`。311ではない）
@@ -103,9 +103,9 @@ OK→送信／NG→送らず再確認。311自体は送信ボタンを押さな�
 
 | 種別 | 行き先 |
 |---|---|
-| 通過（件数） | Slack `#report` |
+| 通過（OK） | 投稿しない（`output/` のログのみ） |
 | NG・要確認・要判断 | Slack `#consult` |
-| Webhook | `SLACK_WEBHOOK_AI_TEAM_REPORT`（URLは env のみ） |
+| Webhook | `SLACK_WEBHOOK_AI_TEAM_CONSULT`（URLは env のみ） |
 
 ### Slack 書き出し（FRIDAY／Jarvis 共通）
 
@@ -130,7 +130,7 @@ OK→送信／NG→送らず再確認。311自体は送信ボタンを押さな�
 1. A または B で `draft_path` を受け取り、更新日時を確認（1件）
 2. 3点点検（自動・人間待ちなし）
 3. OK／要確認／NG＋理由1行を出す（書き換え・送信はしない）
-4. NG・要確認 → `#consult`／OK → `#report` 件数
+4. NG・要確認 → `#consult`／OK → 投稿なし
 5. ユーザー了承後の送信は別タスク（outbound-confirm）
 
 ## 7. 改善ログ

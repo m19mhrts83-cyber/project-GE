@@ -27,7 +27,7 @@ DX向けデモのため、**変更前フローは上書きせず残す**。本�
 | 実装 | Phase1〜3 済（CLI／poll／上流キック）。`PROGRESS.md` |
 | 点検 | 宛先一致・本人名義・運営宛禁止（3点のみ） |
 | 権限の境界 | 読む・点検＝可／送信＝人（送信直前のみ人が見る） |
-| 報告 | Slack `#report`（通過は件数） |
+| 報告 | NG・要確認は Slack `#consult`（OK は投稿しない） |
 | 相談 | Slack `#consult`（NG＋理由1行） |
 | 指示書 | [CLAUDE.md](./CLAUDE.md) |
 | フローメモ | [flow.md](./flow.md) |

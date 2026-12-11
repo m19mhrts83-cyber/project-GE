@@ -257,7 +257,7 @@ def run(args: argparse.Namespace, rec: runlog614.RunRecord) -> int:
         elif rc == 0 and slack_disabled():
             rec.stage(SYS, "slack", "skipped", "短報は停止中")
         elif rc == 0:
-            rec.stage(SYS, "slack", "success", "投稿済み（控え保存・結果追記済み）")
+            rec.stage(SYS, "slack", "success", "控え保存（正常は投稿しない）")
         elif rc == 5:
             rec.stage(SYS, "slack", "skipped", "614 全体停止中のため送らず（投稿済みとして数えない）")
         elif rc == 4:

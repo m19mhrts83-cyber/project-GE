@@ -163,3 +163,10 @@ zsh launchd/uninstall_card_benefit_monthly_launchd.sh
 | 2026-11-23 | **言葉の訂正（docs のみ）**。『チャッピー』は ChatGPT のチャットモード（松野さんがチャットで作業フローを見ながら確認する）。Codex（Orca の worker）のレビューは任意の別の目（補助）で、チャッピーとの確認の代わりではない。ボットの役目はチャットに持ち込む材料を用意し、結果を受けて直すこと。`flow.md`／`flow.json`／`flow.html` の該当語を直した。 |
 | 2026-12-08 | **Bonvoy の集計を修正**。①プラチナエリートの集計期間を暦年に（根拠: AMEX の 2026-12-02 の案内メール）。無料宿泊は 3/1 起点のまま。期間は段ごとに持てる（`tiers[].period`）。②年会費の消費税の行が利用額に入っていたので除外（`zaim_fee_tax`。年会費と同じ日・同じカードで、お店が「消費税」の行だけ）。反映は `jarvis_card_benefit_watch.py --refresh-bonvoy` で再集計してから。単体テスト `scripts/tests/test_card_benefit_periods.py` |
 | 2026-12-08 | **年間特典の取込を2件修正**。①Bonvoy は取込 index の行に負の支出行（値引き・返金）が無く過大だったので、CSV の支出行を直接読んで純額で足す（同じ内容の行もまとめない。「集計に含めない」の行は数える）。②Olive の月次メールの件名が『継続特典条件達成状況のお知らせ』に変わり新規0件だったので、新旧の件名を検索し、本文の集計期間も保存。反映は `jarvis_card_benefit_watch.py --refresh` |
+
+## Slack は異常の時だけ（2026-12-11 松野さん「報告を減らす枠組み」）
+
+下の古い「定例は #report」の記載より、この節が優先。正常・0件・前回と同じ中身は投稿しない。1投稿5行まで。
+
+- テイチャン・ETC・Vポイント・年間特典の正常な短報（確認のみ・抽選した・取得待ち・部分成功・メンテ停止・スキップ）は投稿しない。控えは `.jarvis_state/points_rebate_reports/`（年間特典は `card_benefit_reports/`）の `*_quiet.md` と `quiet_reports.jsonl`。
+- 投稿するのは失敗（`#ops`）だけ。手で1回出したい時は `jarvis_points_rebate_slack_report.py … --force`。

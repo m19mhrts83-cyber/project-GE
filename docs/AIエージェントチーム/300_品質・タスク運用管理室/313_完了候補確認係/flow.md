@@ -94,7 +94,7 @@
 
 | # | 内容 |
 |---|---|
-| 1 | **投稿先**: 要判断 L1／L2 は Slack **`#consult`**。確認のみ一括の結果は **`#report`** |
+| 1 | **投稿先**: 要判断 L1／L2 は Slack **`#consult`**。確認のみ一括の結果は **`#ai-hub`** |
 | 2 | **確認のみ**は Jarvis が close 可（オーナー確認列を一度経由＋定型コメント） |
 | 3 | **要判断**は人了承まで残す。一括 close 禁止 |
 | 4 | **コメント必須**（先頭に書き手 `【FRIDAY】`／`【Jarvis】`／`【ホーク】`＋完了定型）。チャットだけは不足 |
@@ -144,7 +144,7 @@ flowchart TD
   Rank -->|L2 番号了承| Close1["complete-task<br/>松野確認OK"]
   Close0 --> Td[(Todoist 完了)]
   Close1 --> Td
-  Close0 -->|結果| Report["#report"]
+  Close0 -->|結果| Report["#ai-hub"]
   Digest -->|閉じて N| Close1
   Close0 -->|失敗| Ops["#ops"]
   Close1 -->|失敗| Ops

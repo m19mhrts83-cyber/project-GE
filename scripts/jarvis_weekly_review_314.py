@@ -382,7 +382,7 @@ def collect_workflow_deps() -> list[str]:
 
 def slack_signal(facts: dict[str, Any]) -> str:
     """判定色は呼び出し側で明示する（共通部品の推定は失敗語頼みで、指摘があっても🟢になる）。
-    指摘（flags）が1つでもあれば red（ops 投稿）、無ければ green（report 投稿）。"""
+    指摘（flags）が1つでもあれば red（ops 投稿）、無ければ green（hub 投稿）。"""
     return "red" if facts.get("flags") else "green"
 
 
@@ -503,11 +503,26 @@ def slack_text(facts: dict[str, Any]) -> str:
     return "\n".join(body)
 
 
+def slack_channel(facts: dict[str, Any]) -> str:
+    """指摘ありは #ops。指摘なし（正常）は #ai-hub。稼働に 🔴 がある週だけ #report。"""
+    if facts.get("flags"):
+        return "ops"
+    return "report" if any("🔴" in x for x in facts.get("activity") or []) else "hub"
+
+
+def slack_text_short(facts: dict[str, Any]) -> str:
+    """指摘なしの週は5行まで（hub は判定行なし／report は判定行が1行足される）。"""
+    act = facts.get("activity") or []
+    picked = [x for x in act if "🔴" in x] or act
+    head = slack_text({**facts, "activity": []}).splitlines()
+    return "\n".join([*head[:2], *picked[:1], head[-1]])
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument("--dry-run", action="store_true", help="書き出しのみ。Slack なし")
-    ap.add_argument("--post", action="store_true", help="Slack（要確認あり #ops／なし #report）")
+    ap.add_argument("--post", action="store_true", help="Slack（要確認あり #ops／なし #ai-hub／稼働に🔴 #report）")
     args = ap.parse_args()
 
     if (os.environ.get("JARVIS_WEEKLY_REVIEW_314_DISABLE") or "").strip() in ("1", "true"):
@@ -582,12 +597,13 @@ def main() -> int:
     print(f"{LOG}: wrote {OUT_DIR}/facts_{stamp}.md flags={len(facts['flags'])}")
 
     if args.post and not args.dry_run:
-        ch = "ops" if facts["flags"] else "report"
+        ch = slack_channel(facts)
+        text = slack_text(facts) if ch == "ops" else slack_text_short(facts)
         ok = post_slack(
             [
                 sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"),
                 "--channel", ch, "--username", "314 業務品質監査", "--agent", "314",
-                "--signal", slack_signal(facts), "--text", slack_text(facts),
+                "--signal", "red" if ch == "report" else slack_signal(facts), "--text", text,
             ]
         )
         # 9:30 のレビューが「Slack に出ていない回」だと分かるように残す

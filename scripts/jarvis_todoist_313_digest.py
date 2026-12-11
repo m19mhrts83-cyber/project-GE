@@ -266,7 +266,7 @@ def _post_webhook(text: str, *, channel: str = "consult") -> int:
     env_key = (
         "SLACK_WEBHOOK_AI_TEAM_CONSULT"
         if channel == "consult"
-        else "SLACK_WEBHOOK_AI_TEAM_REPORT"
+        else "SLACK_WEBHOOK_AI_TEAM_HUB"
     )
     url = (os.environ.get(env_key) or "").strip()
     fallback = False
@@ -509,7 +509,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
         else:
             print(f"- FAIL: {r.get('error')} / {r.get('title')}", file=sys.stderr)
 
-    # 確認のみ一括のとき #report に短報
+    # 確認のみ一括のとき #ai-hub に短報（5行まで）
     if (
         not dry
         and any(x.get("ok") for x in results)
@@ -526,11 +526,11 @@ def cmd_apply(args: argparse.Namespace) -> int:
             else "了承（閉じて N）で閉じました"
         )
         report = (
-            f"【報告】{AGENT_ID} {AGENT_ROLE}｜{mode}\n\n"
-            + "\n".join(ok_lines)
-            + "\n\nコメント付きで完了。次回ダイジェストから外れます"
+            f"【報告】{AGENT_ID} {AGENT_ROLE}｜{mode} {len(ok_lines)}件\n"
+            + "\n".join(ok_lines[:3])
+            + (f"\nほか{len(ok_lines) - 3}件" if len(ok_lines) > 3 else "")
         )
-        _post_webhook(report, channel="report")
+        _post_webhook(report, channel="hub")
 
     if not dry and any(not x.get("ok") for x in results):
         ops = (os.environ.get("SLACK_WEBHOOK_AI_TEAM_OPS") or "").strip()

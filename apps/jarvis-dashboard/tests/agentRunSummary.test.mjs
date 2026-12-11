@@ -8,13 +8,8 @@ const byId = (id) => team.agents.find((a) => a.id === id);
 
 test("報告先はツールとチャンネルに分かれ、凡例・Webhook の行は出ない", () => {
   const r = reportRoutes(byId("311"));
-  assert.deepEqual(
-    r.map((x) => [x.tool, x.channel]),
-    [
-      ["Slack", "#report"],
-      ["Slack", "#consult"],
-    ]
-  );
+  // 311 は OK を投稿しない（2026-12-11）ので、出口は #consult だけ
+  assert.deepEqual(r.map((x) => [x.tool, x.channel]), [["Slack", "#consult"]]);
   assert.ok(r.every((x) => !/env|SLACK_WEBHOOK/.test(JSON.stringify(x))));
 });
 

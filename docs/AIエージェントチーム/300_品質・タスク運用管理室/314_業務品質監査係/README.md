@@ -9,7 +9,7 @@
 | 担当 | Miss Lemon（Claude Code）＋機械チェック（launchd） |
 | 合図 | 土曜 9:00 機械チェック → 9:30 レビュー |
 | 権限の境界 | 読む・直す・PR＝自動可／マージ・外に出す・消す・金＝人 |
-| 報告 | Slack `#ops`（要確認あり）／`#report`（なし）＋PR |
+| 報告 | Slack `#ops`（要確認あり）／`#ai-hub`（なし。稼働に🔴は `#report`）＋PR |
 | 指示書 | [CLAUDE.md](./CLAUDE.md) |
 | フロー | [flow.md](./flow.md) |
 | 成果物 | `output/YYYYMMDD_週次レビュー.md` |

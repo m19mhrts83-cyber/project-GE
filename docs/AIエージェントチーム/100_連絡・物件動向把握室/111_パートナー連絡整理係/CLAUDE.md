@@ -35,6 +35,7 @@
   - **ウェイクワード**: 「パートナーからのメールなどを確認して」
   - 上記は Gmail だけの確認ではなく、**Gmail／Chatwork／LINE／メッセージ（必要に応じて iMessage・MailGates・くらさぽ）を最新化して横断確認する依頼**として扱う。
 - [x] **iMessage 自動取込（launchd・2026-11-28〜）**: `com.matsunoma.jarvis.imessage-poll` が **20分おき**に `imessage_to_yoritoori.py` を実行（処理済み ROWID で二重なし）。ログ `~/Library/Logs/jarvis_imessage/`。**フルディスクアクセス要**（実行する python の実体に付与。読めない・連続2回失敗は #ops に1回だけ、復旧で1行）。
+  - **自分の送信文も残す（2026-12-11〜）**: iPhone/Mac から送った文（is_from_me）を `自分から送信（SMS/iMessage）` で記録。受信は従来どおり `相手から返信（SMS/iMessage）`。`yoritoori_send.py` 等が先に書いた送信と同じ文が前後15分にあれば書かない（二重なし）。リアクション（いいね等）は残さない。過去分は `--backfill-sent --since 2026-05-01` で補完済み（2026-12-11・76件）。それより前は未補完。
 - [ ] 何かが届いたら（将来）
 
 ## 3. 実行権限

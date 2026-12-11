@@ -47,6 +47,7 @@ EXE = str(PY) if PY.is_file() else sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(SYNC_DIR))
+import jarvis_quiet_report as quiet_report  # noqa: E402
 import jarvis_zaim_quality_check as qc  # noqa: E402
 import zaim_row_match as zmatch  # noqa: E402
 
@@ -273,10 +274,11 @@ def build_report_text(entries: list[dict[str, Any]], run_id: str) -> str | None:
 def build_ops_text(manual: list[dict[str, Any]], run_id: str) -> str | None:
     if not manual:
         return None
-    lines = [f"【要手動】613 Zaim重複除外｜{len(manual)}件が{MAX_ATTEMPTS}回失敗（実行ID {run_id}）", ""]
-    for e in manual[:8]:
+    lines = [f"【要手動】613 Zaim重複除外｜{len(manual)}件が{MAX_ATTEMPTS}回失敗（実行ID {run_id}）", "判定: 🔴 失敗"]
+    for e in manual[:2]:
         lines.append(f"・{e.get('date')} ¥{int(e.get('amount') or 0):,} 型{e.get('type')}: {str(e.get('last_message') or '')[:60]}")
-    lines += ["", "Zaim で手で『集計に含めない』にするか、ラコへ相談してください。"]
+    more = f"ほか{len(manual) - 2}件。" if len(manual) > 2 else ""
+    lines.append(f"{more}Zaim で手で『集計に含めない』にするか、ラコへ相談してください。")
     return "\n".join(lines)
 
 
@@ -585,7 +587,7 @@ def main(argv: list[str] | None = None) -> int:
             release_lock()
         ok_n = sum(1 for d in done if d["ok"])
         if ok_n and not args.no_slack:
-            post_slack("report", f"【報告】613 Zaim重複除外｜{ok_n}件を元（常に含める）に戻しました（戻し実行ID {run_id}）")
+            quiet_report.record("613_zaim_dup", f"【報告】613 Zaim重複除外｜{ok_n}件を元（常に含める）に戻しました（戻し実行ID {run_id}）")
         return 0 if ok_n == len(done) else 2
 
     # ---- 候補
@@ -653,7 +655,7 @@ def main(argv: list[str] | None = None) -> int:
                 text += f"\n（型B候補 {held_b}件は自動では外さず・確認待ち）"
             if left_over:
                 text += f"\n（上限で残り {left_over}件・次回）"
-            post_slack("report", text)
+            quiet_report.record("613_zaim_dup", text)
         ops = build_ops_text(new_manual, run_id)
         if ops:
             post_slack("ops", ops)
