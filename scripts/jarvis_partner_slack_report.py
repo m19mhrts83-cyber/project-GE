@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """パートナー連絡整理係（111）— Slack #report へ短報。
 
-通常は更新があるときだけ投稿。運用確認期間（既定〜2026-10-18）は
+2026-12-11〜（大佐の決定・松野さん了承）: #report は失敗（🔴/🟡＝要対応）がある時だけ。
+正常（🟢・件数だけ）は投稿せず、係フォルダ reports/ の控えだけ残す。
+出し分けの設定は scripts/jarvis_report_quiet_100.py（差し替え・戻しはそこ）。
+旧: 通常は更新があるときだけ投稿。運用確認期間（既定〜2026-10-18）は
 更新ゼロでも1行の生存確認を投稿する。
 失敗は人間語＋次の一手。定型の「見る／次」は繰り返さない（特記のみ）。
 投稿本体は jarvis_slack_webhook_post.py（Incoming Webhook）。
@@ -23,6 +26,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "scripts"))
+import jarvis_report_quiet_100 as quiet  # noqa: E402
 POST = REPO / "scripts" / "jarvis_slack_webhook_post.py"
 PY = sys.executable
 AGENT_ID = "111"
@@ -207,6 +212,17 @@ def _build_text(args: argparse.Namespace, total: int) -> str:
     return "\n".join(lines)
 
 
+def has_failure(args: argparse.Namespace) -> bool:
+    """失敗（要対応）があるか。"""
+    fail_raw = (args.failures or "なし").strip() or "なし"
+    return fail_raw not in ("なし", "none", "-")
+
+
+def should_post(args: argparse.Namespace) -> bool:
+    """#report に出すか（新ルール: 失敗がある時だけ。設定は jarvis_report_quiet_100）。"""
+    return quiet.should_post_111(failed=has_failure(args))
+
+
 def _post_cmd(text: str) -> list[str]:
     """POST コマンド。失敗がある晩（先頭 ⚠️）だけ黄色を明示する。"""
     cmd = [PY, str(POST), "--channel", "report", "--agent", AGENT_ID, "--text", text]
@@ -249,7 +265,12 @@ def main() -> int:
             "または JARVIS_PARTNER_111_REPORT_ZERO=1）"
         )
 
-    text = _build_text(args, total)
+    text = quiet.clip_lines(_build_text(args, total))
+    if not should_post(args):
+        print("⏭ 正常（失敗なし）のため #report に出さない（控えのみ・2026-12-11 新ルール）")
+        print(text)
+        _archive_report(args.frame, text)
+        return 0
     if args.dry_run:
         print("--- dry-run ---")
         print(text)

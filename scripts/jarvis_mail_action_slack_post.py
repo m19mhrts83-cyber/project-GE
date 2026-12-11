@@ -1488,7 +1488,15 @@ def morning_zero_line_text(stats: dict[str, Any]) -> str:
 
 
 def morning_zero_line_due(*, morning: bool, from_triage: bool, posted: int, final_rows: int) -> bool:
-    """朝の回・カード 0 件のときだけ 1 行を出す。"""
+    """朝の回・カード 0 件のときだけ 1 行を出す。
+
+    2026-12-11〜（大佐の決定・松野さん了承）: 0件は #report に出さない。
+    戻す時は scripts/jarvis_report_quiet_100.py の P116_POST_ZERO_LINE（差し替え）か env JARVIS_REPORT_QUIET_100=0。
+    """
+    import jarvis_report_quiet_100 as quiet  # noqa: PLC0415
+
+    if not quiet.should_post_116_zero():
+        return False
     return bool(morning and from_triage and posted == 0 and final_rows == 0)
 
 
