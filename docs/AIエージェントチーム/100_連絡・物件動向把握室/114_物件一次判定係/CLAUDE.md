@@ -22,7 +22,7 @@ ID: **114**。Grok S1 調査後の **進行ゲート（3レーン振分）**。
 - やること:
   - deals／`[Grok調査]` 要約からレーン **A / B / C** を振る
   - B → Slack `#consult` カード（位置づけ明記・要点箇条書き・詳細HTML表・Yes/No URL。コードブロック表は使わない）
-  - C → `#report` ダイジェスト（1日まとめて可）
+  - C → `#ai-hub` の1スレッド（その日の親1通＋返信5行まで、または固定スレッド）。`#report` には出さない（2026-12-11〜 大佐の決定・松野さん了承。設定・戻しは `scripts/jarvis_report_quiet_100.py` の「差し替え」行）
   - A → `#report` 1行。自動送信の条件がそろえば 511 の送信キューへ（GHA Tier3 定時の候補もここを通る）
   - `source=orca`（117 の代行分）は必ず B（511 の送信前で止める）
   - handoff 誤ラベルを `awaiting_first_inquiry` へ heal

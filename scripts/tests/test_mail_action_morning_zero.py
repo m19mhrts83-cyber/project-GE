@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -15,6 +16,14 @@ import jarvis_mail_action_slack_post as ma  # noqa: E402
 
 
 class MorningZeroTest(unittest.TestCase):
+    """2026-12-11〜 0件の1行は既定で出さない。ここは旧の出し方（戻した時）の確認。"""
+
+    def setUp(self):
+        os.environ["JARVIS_REPORT_QUIET_100"] = "0"
+
+    def tearDown(self):
+        os.environ.pop("JARVIS_REPORT_QUIET_100", None)
+
     def test_text(self):
         t = ma.morning_zero_line_text({"skim_skip": 12, "vendor_skip": 3})
         self.assertEqual(t, "🟢 116 要対応0件（流し読み12・業者返信3）")

@@ -65,6 +65,33 @@ def _write_log(rows: list[dict]) -> Path:
     return path
 
 
+def post_c_digest(st: dict, text: str, *, dry_run: bool) -> dict:
+    """Cレーンのサマリの出し先。新ルールでは #ai-hub の1スレッド（その日の親1通＋返信、または固定スレッド）。
+
+    設定・戻しは scripts/jarvis_report_quiet_100.py（P114_C_TO_HUB／P114_C_HUB_THREAD_TS・差し替え）。
+    #ai-hub に出せない時（Bot トークン無し等）は #report に落とさず、出さない（ログには残る）。
+    """
+    import jarvis_report_quiet_100 as quiet
+
+    if not quiet.c_digest_to_hub():
+        return post_slack("report", text, dry_run=dry_run)
+    day = now_jst_date()
+    saved = st.get("digest_c_hub") if isinstance(st.get("digest_c_hub"), dict) else {}
+    parent = quiet.P114_C_HUB_THREAD_TS or (saved.get("parent_ts") if saved.get("date") == day else "") or ""
+    pr = quiet.post_hub_thread(
+        text,
+        agent="114",
+        agent_label="114 物件一次判定 Cレーン",
+        day=day,
+        parent_ts=parent,
+        dry_run=dry_run,
+    )
+    if pr.get("parent_ts") and not dry_run and not quiet.P114_C_HUB_THREAD_TS:
+        st["digest_c_hub"] = {"date": day, "parent_ts": pr["parent_ts"]}
+    pr["via"] = "ai-hub-thread"
+    return pr
+
+
 def hand_a_to_511(
     sb, deal: dict, lane: dict, *, source: str, dry_run: bool, post_report: bool = True
 ) -> dict | None:
@@ -369,13 +396,13 @@ def main() -> int:
             f"{(r.get('title') or '')[:40]} — {r.get('reason')}{extra}"
         )
 
-    # C ダイジェスト（1日1通）
+    # C ダイジェスト（1日1通）。2026-12-11〜 #report ではなく #ai-hub のスレッドへ（連携用）
     if c_pairs and args.post:
         if st.get("digest_c_date") == now_jst_date() and not args.force:
             print("C digest: already posted today")
         else:
             text = format_c_digest(c_pairs, detail=bool(args.c_list))
-            pr = post_slack("report", text, dry_run=args.dry_run)
+            pr = post_c_digest(st, text, dry_run=args.dry_run)
             print(f"C digest: {pr}")
             if pr.get("ok") and not args.dry_run:
                 st["digest_c_date"] = now_jst_date()
