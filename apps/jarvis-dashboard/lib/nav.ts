@@ -37,6 +37,8 @@ export const NAV_GROUPS: NavGroup[] = [
       // 2026-11-17 松野さん決定でメニューから外した（URL と /mail の下のリンクからは開ける）
       // 2026-12-08: 仕組みが回っているかを数字でまとめて見る入口（アイテム366）
       { href: "/kpi", label: "KPI", icon: "chart" },
+      // 2026-12-11: 全室の定時が動いている証拠（アイテム419）。Slack の報告を減らした代わりにここで見る
+      { href: "/schedule-watch", label: "定時の見張り", icon: "clock" },
       { href: "/mail", label: "メールの振り返り", icon: "mail" },
       // 2026-11-20: 台帳（comm_items）から相手ごとの直近やり取り。返信は判断デスクで
       { href: "/partners", label: "パートナーのやり取り", icon: "partner" },

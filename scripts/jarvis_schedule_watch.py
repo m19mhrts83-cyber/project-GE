@@ -677,6 +677,13 @@ def run(cfg: dict[str, Any], *, apply: bool, now: datetime | None = None, repo: 
     meta = {"collected_at": now.isoformat(), "counts": summarize(rows), "total": len(rows),
             "errors": dict(errors),
             "unassigned": sum(1 for r in rows if not r.get("room")), "night_line": night_line(rows)}
+    # 画面用: 室の名前と、日ごとの数（KPI カードの小さな推移。35日分）
+    meta["rooms"] = cfg.get("rooms") or {}
+    daily = state.setdefault("daily", {})
+    daily[now.astimezone(JST).date().isoformat()] = meta["counts"]
+    for k in sorted(daily)[:-int(col.get("keep_days", 35))]:
+        daily.pop(k)
+    meta["daily"] = daily
     meta["oneshot_overdue"] = overdue_oneshots(_LAST["autos"], _LAST.get("ran_ids") or set(), now) if "autos" in _LAST else None
     if apply:
         state.update({"collected_at": now.isoformat(), "resumed_at": resumed.isoformat() if resumed else None, "rows": rows})

@@ -28,6 +28,13 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 - 組み立ては `lib/agentTeamSchedule.ts`、画面は `components/agent-team/TimelinePanel.tsx`。参照切れは `npm test` で落ちる
 - 公開リポなので、取引先名・物件名・金額・個人名は書かない
 
+## /schedule-watch「定時の見張り」（アイテム419）
+
+- 全室の定時（Orca・GitHub・Mac の launchd）が動いているかを、室ごとに 🟢異常なし／🟡空振りの疑い／🔴異常・失敗／⚫止まり／⚪見張りなし で出す。KPI タブの「定時実行の健全さ」カードから開く
+- 表は `schedule_heartbeats`（`supabase/migrations/20261214_schedule_heartbeats.sql`・service_role のみ）と `sync_meta.schedule_watch_meta`。書くのは Mac の `scripts/jarvis_schedule_watch.py`（30分ごと・AI なし）。画面は読むだけ
+- 集計は `lib/scheduleWatch.ts`。収集が2時間より古い時は、状態を信じず ⚫ として出す
+- 設定（判定の日数・持ち主の室）は `config/schedule_watch.yaml` の1か所。各室の書き方は `docs/AIエージェントチーム/73_定時の見張り_各室の書き方_20261211.md`
+
 ## 本番 URL
 
 https://jarvis-dashboard-amber.vercel.app/

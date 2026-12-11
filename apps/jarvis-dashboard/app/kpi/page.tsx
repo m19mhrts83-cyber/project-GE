@@ -48,6 +48,12 @@ import {
   type FlowRow,
   type FlowWeek,
 } from "@/lib/kpi";
+import {
+  dailyGreenRate,
+  isStale as swIsStale,
+  parseMeta as parseSwMeta,
+  summaryLine,
+} from "@/lib/scheduleWatch";
 
 export const dynamic = "force-dynamic";
 
@@ -382,7 +388,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
 
   const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes] = await Promise.all([
     fetchDecisions(sb, since),
-    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow"]),
+    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow", "schedule_watch_meta"]),
     sb
       .from("metrics")
       .select("recorded_at,value,payload")
@@ -605,8 +611,49 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
     }
   }
 
-  /* 5. 定時実行の健全さ */
-  {
+  /* 5. 定時実行の健全さ — 出どころは「定時の見張り」（sync_meta.schedule_watch_meta・30分ごと）。まだ記録が無い時だけ、下の週1回の数え方で出す */
+  const swMeta = parseSwMeta(meta.get("schedule_watch_meta")?.value);
+  const swDaily = dailyGreenRate(swMeta.daily);
+  if (swDaily.length) {
+    const daily = swDaily;
+    const today = daily[daily.length - 1];
+    const prevDay = daily[daily.length - 2];
+    const c = today.counts;
+    const swStale = swIsStale(swMeta.collected_at, now);
+    const bad = c.black + c.red;
+    cards.push({
+      id: "schedule_health",
+      name: "定時実行の健全さ",
+      value: swStale ? "収集が停止" : today.rate != null ? `${today.rate}%` : "—",
+      valueLabel: swStale ? undefined : "見張っている定時のうち 🟢 の割合",
+      num: swStale ? null : today.rate,
+      prev: prevDay?.rate ?? null,
+      unit: "%",
+      digits: 1,
+      better: "up",
+      goal: 95,
+      sparkDates: daily.map((x) => x.day.slice(5).replace("-", "/")),
+      detail: summaryLine(c),
+      target: "⚫止まり 0・🔴異常 0（🟢 95%以上）",
+      draft: true,
+      state: swStale ? "unconnected" : bad === 0 && (today.rate ?? 0) >= 95 ? "ok" : "behind",
+      issue: swStale
+        ? "Mac の収集が2時間以上止まっています"
+        : bad || c.yellow
+          ? `⚫止まり ${c.black}本・🔴異常 ${c.red}本・🟡空振りの疑い ${c.yellow}本`
+          : null,
+      delta: prevDay && today.rate != null && prevDay.rate != null ? deltaText(today.rate, prevDay.rate, "pt", 1) : null,
+      deltaLabel: "前日比",
+      spark: daily.map((x) => x.rate),
+      sparkLabel: "🟢 の割合（日）",
+      freshness: swMeta.collected_at ? `収集 ${formatJstYmdHm(swMeta.collected_at)}` : "—",
+      stale: swStale,
+      source: "sync_meta.schedule_watch_meta と schedule_heartbeats（Mac が30分ごとに Orca 定時・GitHub・launchd を外から集める scripts/jarvis_schedule_watch.py）",
+      definition:
+        "全室の定時を1本ずつ 🟢異常なし／🟡空振りの疑い／🔴異常・失敗／⚫止まり／⚪見張りなし に分ける。割合は ⚪ を除いた本数のうちの 🟢。押すと定時ごとの一覧。",
+      href: "/schedule-watch",
+    });
+  } else {
     const h = scheduleHealth((activity.data || []) as ActivityMetricRow[]);
     const last = h[h.length - 1];
     const prev = h[h.length - 2];
