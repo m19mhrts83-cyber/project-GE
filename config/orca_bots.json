@@ -1,5 +1,5 @@
 {
-  "exported_at": "2026-12-05T20:15:23+09:00",
+  "exported_at": "2026-12-12T07:02:46+09:00",
   "source": "orca bot list --json（scripts/jarvis_orca_bots_export.py）",
   "note": "番号・名前・持ち場・担当する室だけ。SOUL.md の本文は公開リポに載せない",
   "bots": [
@@ -82,6 +82,15 @@
       "area": "リソース・家計",
       "kind": "captain",
       "room": "600",
+      "paused": false
+    },
+    {
+      "code": "800",
+      "name": "800俯瞰UI_ポン隊長",
+      "nickname": "ポン隊長",
+      "area": "俯瞰UI",
+      "kind": "captain",
+      "room": "800",
       "paused": false
     }
   ]
