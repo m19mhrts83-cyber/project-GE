@@ -261,7 +261,6 @@ def build(sel: dict, deals: list[dict], muni: dict[tuple, str], geocode: bool) -
         "land_m2": land_m2,
         "land_m2_kind": land_kind(land) if land_m2 else None,
         "bldg_m2": bldg,
-        "scope": sel["scope"],
         "is_test": True,
         "field_sources": {k: v for k, v in p_sources.items() if v},
         "unknown_reasons": unknown,
