@@ -1,0 +1,131 @@
+# 定時の見張り（アイテム419）— 個別の設定はここ1か所。読むのは scripts/jarvis_schedule_watch.py。
+# 設計の正本: docs/AIエージェントチーム/72_定時の見張り_棚卸しと設計案_20261211.md
+# 公開リポなので、取引先名・物件名・金額・個人名は書かない（定時の名前は Orca から読む。ここには書かない）。
+# 「差し替え:」の印の所は、環境ごとに替える。
+
+# ---- 判定（2026-12-11 松野さん・大佐の決定） ----
+judge:
+  # ⚫止まり: 次の予定から「予定の間隔×この割合」を過ぎても走っていない（間隔×1.5 ＝ 0.5）
+  grace_ratio: 0.5
+  grace_min_minutes: 10
+  # 週1回などの長い間隔でも、遅れに気づくのはここまで
+  grace_max_hours: 12
+  # 🟡空振りの疑い: 見た件数0が、走った日で数えてこの日数続いた
+  zero_days: 3
+  # 🟡空振りの疑い: 事前チェックつきの定時が、この日数のあいだ1回も起きていない
+  never_woke_days: 14
+  # GitHub の定時は GitHub 側の間引きで遅れる。実績の間隔（直近の9割が収まる幅）×1.5 までは止まりにしない
+  observed_gap_kinds: [gha]
+  observed_gap_ratio: 1.5
+
+# ---- 収集 ----
+collect:
+  # 差し替え: launchd のラベルの頭（これで始まる物だけ集める）
+  launchd_prefix: "com.matsunoma."
+  # GitHub は呼びすぎない（分）。この間は前回の結果を使う
+  gha_min_interval_min: 55
+  # 定時として数える GitHub の起動の種類（PR・push での起動は定時ではない）
+  gha_events: [schedule, workflow_dispatch, workflow_run, repository_dispatch]
+  # 前回の収集からこの分数より空いたら「Mac が寝ていた」とみて、間隔で動く launchd の止まり判定を1周だけ待つ
+  resume_gap_min: 90
+  # 日ごとの控えを残す日数（Mac の状態ファイル）
+  keep_days: 35
+
+# ---- 持ち主の室 ----
+# Orca 定時はボットの名前（例「300品質・タスク_◯◯隊長」）から室を読むので、ここには書かない。
+# GitHub と launchd は、名前の型（fnmatch）で上から順に当てる。当たらなければ「持ち主未定」。
+# 差し替え: 室の番号と型
+rooms:
+  "000": 特命
+  "001": DX・AI教育
+  "002": 神大家AI推進
+  "003": 物件コンセプト
+  "004": 大家業・買い進め
+  "100": 連絡・物件動向
+  "200": 返信・案内文面
+  "300": 品質・タスク
+  "500": 不動産パイプライン
+  "600": リソース・家計
+  "700": コーチング
+  "800": 俯瞰UI
+
+owners:
+  gha:
+    - { match: "jarvis-dashboard-gmail-triage.yml", room: "100", owner: "111・116" }
+    - { match: "jarvis-partner-day-report.yml", room: "100", owner: "111" }
+    - { match: "jarvis-mail-action-*.yml", room: "100", owner: "116" }
+    - { match: "jarvis-comm-reconcile.yml", room: "100" }
+    - { match: "deal-active-113.yml", room: "100", owner: "113" }
+    - { match: "yoritoori-route-freshness-weekly.yml", room: "100" }
+    - { match: "jarvis-reply-draft-211.yml", room: "200", owner: "211" }
+    - { match: "todoist-*.yml", room: "300" }
+    - { match: "ops-health-315.yml", room: "300", owner: "315" }
+    - { match: "comment-dispatch-failover.yml", room: "300", owner: "317" }
+    - { match: "loopware-weekly-review.yml", room: "300" }
+    - { match: "agent-maturity-weekly.yml", room: "300" }
+    - { match: "morning-check-watch.yml", room: "300" }
+    - { match: "kurashift-*.yml", room: "500" }
+    - { match: "inquiry-send-failover.yml", room: "500" }
+    - { match: "zaim-finance-sync.yml", room: "600" }
+    - { match: "asset-618-observation.yml", room: "600", owner: "618" }
+    - { match: "yen-rate-watch.yml", room: "600", owner: "615" }
+    - { match: "trade-desk-weekly.yml", room: "600" }
+    - { match: "jarvis-dashboard-*.yml", room: "800" }
+    - { match: "agent-team-sync.yml", room: "800" }
+    - { match: "kamiooya-*.yml", room: "002" }
+    - { match: "westudy-*.yml", room: "002" }
+  launchd:
+    - { match: "jarvis.partner-111-night", room: "100", owner: "111" }
+    - { match: "jarvis.line-export-poll", room: "100" }
+    - { match: "jarvis.property-gate-114", room: "100", owner: "114" }
+    - { match: "line.openchat.*", room: "100" }
+    - { match: "jarvis.openchat-*", room: "100" }
+    - { match: "jarvis.comm-hub-*", room: "100" }
+    - { match: "jarvis.imessage-*", room: "100" }
+    - { match: "jarvis.night-triage", room: "100" }
+    - { match: "jarvis.triage-*", room: "100" }
+    - { match: "jarvis.cursor-revise-worker", room: "100" }
+    - { match: "jarvis.reply-draft-211", room: "200", owner: "211" }
+    - { match: "jarvis.send-gate-311-inbox-poll", room: "300", owner: "311" }
+    - { match: "jarvis.todoist-*", room: "300" }
+    - { match: "jarvis.weekly-review-314", room: "300", owner: "314" }
+    - { match: "jarvis.ops-health-315", room: "300", owner: "315" }
+    - { match: "jarvis.freshness-watch", room: "300", owner: "315" }
+    - { match: "jarvis.schedule-watch", room: "300", owner: "315" }
+    - { match: "jarvis.comment-dispatch", room: "300", owner: "317" }
+    - { match: "jarvis.orca-item-decisions-sync", room: "300" }
+    - { match: "jarvis.weekly-pick-calendar", room: "300" }
+    - { match: "jarvis.kurashift-job-worker", room: "500" }
+    - { match: "jarvis.loopware-deal-draft", room: "500" }
+    - { match: "jarvis.zaim-*", room: "600" }
+    - { match: "jarvis.vpoint-*", room: "600" }
+    - { match: "jarvis.card-benefit-monthly", room: "600" }
+    - { match: "jarvis.etc-rebate-monthly", room: "600" }
+    - { match: "jarvis.trade-desk-daily", room: "600" }
+    - { match: "jarvis.portfolio-weekly", room: "600" }
+    - { match: "jarvis.teiki-draw", room: "600" }
+    - { match: "jarvis.dashboard-push", room: "800" }
+    - { match: "jarvis.agent-team-drive-sync", room: "800" }
+    - { match: "jarvis.kamiooya-*", room: "002" }
+    - { match: "kamiooya-navi.*", room: "002" }
+    - { match: "westudy.*", room: "002" }
+    - { match: "jarvis.westudy-*", room: "002" }
+    - { match: "jarvis.glucon-journal-sync", room: "002" }
+    - { match: "jarvis.taisa-goroku-weekly", room: "000" }
+    - { match: "jarvis.main-checkout-sync", room: "000" }
+    - { match: "jarvis.gha-precise-kick", room: "000" }
+    - { match: "jarvis.claude-worktree-cleanup", room: "000" }
+
+# ---- 定時ごとの上書き（定時ID で指定） ----
+# zero_ok: true     … 0件・起きないのが普通（🟡にしない）。松野さんが「0件が普通」と決めた物だけ書く
+# watch: false      … 対象から外す（⚪見張りなし）。理由を why に書く
+# seen_regex: "…"   … Orca の事前チェックの出力から見た件数を拾う型（1つ目のグループ）。
+#                     既定は「seen=数字」だけ（ほかの数字は見た件数と決めつけない）
+# interval_min: 60  … 予定を読めない定時の間隔（分）
+overrides: {}
+
+# ---- 外のサービスで動く定時（こちらからは集められない＝⚪見張りなし。書き込み口を呼べば状態が付く） ----
+# 差し替え: 名前と室
+external:
+  - { id: "ext:hawk", label: "ホーク（Grok）の定時", room: "000", why: "外のサービスの中で動く。書き込み口の利用を相談中" }
+  - { id: "ext:banto", label: "番頭さんの巡回", room: "000", why: "外のサービスの中で動く。書き込み口の利用を相談中" }

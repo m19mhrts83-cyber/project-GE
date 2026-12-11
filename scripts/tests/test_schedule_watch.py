@@ -1,0 +1,290 @@
+# -*- coding: utf-8 -*-
+"""定時の見張り（アイテム419）— 予定の読み方・5つの状態・収集のまとめ方。外には出ない。"""
+import json
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import jarvis_heartbeat as hb  # noqa: E402
+import jarvis_schedule_watch as sw  # noqa: E402
+
+JST = sw.JST
+UTC = timezone.utc
+JUDGE = {"grace_ratio": 0.5, "grace_min_minutes": 10, "grace_max_hours": 12, "zero_days": 3, "never_woke_days": 14,
+         "observed_gap_kinds": ["gha"], "observed_gap_ratio": 1.5}
+
+
+def jst(y, mo, d, h=0, mi=0):
+    return datetime(y, mo, d, h, mi, tzinfo=JST)
+
+
+class PlanTest(unittest.TestCase):
+    def test_cron_next(self):
+        p = sw.orca_plan("35 8,18 * * *", "Asia/Tokyo")
+        self.assertEqual(p.next_after(jst(2026, 12, 11, 9, 0)), jst(2026, 12, 11, 18, 35))
+        self.assertEqual(p.next_after(jst(2026, 12, 11, 18, 35)), jst(2026, 12, 12, 8, 35))
+
+    def test_cron_step_range_and_double_space(self):
+        p = sw.orca_plan("*/30 8-21  * * *", "Asia/Tokyo")
+        self.assertEqual(p.next_after(jst(2026, 12, 11, 21, 30)), jst(2026, 12, 12, 8, 0))
+        self.assertEqual(p.interval_min(jst(2026, 12, 11, 10, 1)), 30)
+
+    def test_cron_weekday(self):
+        p = sw.orca_plan("30 17 * * 5", "Asia/Tokyo")  # 金曜
+        self.assertEqual(p.next_after(jst(2026, 12, 11, 18, 0)), jst(2026, 12, 18, 17, 30))
+
+    def test_rrule(self):
+        p = sw.orca_plan("FREQ=WEEKLY;BYDAY=TU,TH,SA,SU;BYHOUR=8;BYMINUTE=0", "Asia/Tokyo")
+        self.assertEqual(p.next_after(jst(2026, 12, 11, 9, 0)), jst(2026, 12, 12, 8, 0))  # 12/11 は金曜 → 土曜
+        self.assertFalse(sw.orca_plan("FREQ=MONTHLY;BYMONTHDAY=1", "Asia/Tokyo").known)
+
+    def test_gha_is_utc(self):
+        p = sw.gha_plan('on:\n  schedule:\n    - cron: "0 21 * * *" # 06:00 JST\n')
+        self.assertEqual(p.next_after(jst(2026, 12, 11, 7, 0)), jst(2026, 12, 12, 6, 0))
+
+    def test_launchd(self):
+        self.assertTrue(sw.launchd_plan({"KeepAlive": True}).daemon)
+        self.assertEqual(sw.launchd_plan({"StartInterval": 900}).every_min, 15)
+        p = sw.launchd_plan({"StartCalendarInterval": [{"Hour": 8, "Minute": 20}, {"Hour": 18, "Minute": 20}]})
+        self.assertEqual(p.next_after(jst(2026, 12, 11, 9, 0)), jst(2026, 12, 11, 18, 20))
+        w = sw.launchd_plan({"StartCalendarInterval": {"Weekday": 0, "Hour": 21, "Minute": 45}})  # 日曜
+        self.assertEqual(w.next_after(jst(2026, 12, 11, 9, 0)), jst(2026, 12, 13, 21, 45))
+
+
+class JudgeTest(unittest.TestCase):
+    def job(self, **kw):
+        base = {"plan": sw.orca_plan("0 9 * * *", "Asia/Tokyo"), "last_run_at": jst(2026, 12, 11, 9, 0), "last_result": "ok"}
+        return {**base, **kw}
+
+    def test_green(self):
+        self.assertEqual(sw.judge_job(self.job(), {}, jst(2026, 12, 11, 12), JUDGE)[0], "green")
+
+    def test_black_after_interval_times_1_5(self):
+        # 毎日 9:00。次の予定 12/12 9:00 ＋ 待ち（24h×0.5 = 12h）→ 21:00 を過ぎたら止まり
+        j = self.job()
+        self.assertEqual(sw.judge_job(j, {}, jst(2026, 12, 12, 20, 59), JUDGE)[0], "green")
+        self.assertEqual(sw.judge_job(j, {}, jst(2026, 12, 12, 21, 1), JUDGE)[0], "black")
+
+    def test_weekly_grace_is_capped(self):
+        j = self.job(plan=sw.orca_plan("30 17 * * 5", "Asia/Tokyo"), last_run_at=jst(2026, 12, 4, 17, 30))
+        self.assertEqual(sw.judge_job(j, {}, jst(2026, 12, 12, 5, 0), JUDGE)[0], "green")
+        self.assertEqual(sw.judge_job(j, {}, jst(2026, 12, 12, 6, 0), JUDGE)[0], "black")  # 金 17:30 ＋ 12h
+
+    def test_no_record_yet(self):
+        j = self.job(last_run_at=None, last_result=None, first_seen=jst(2026, 12, 11, 10))
+        self.assertEqual(sw.judge_job(j, {}, jst(2026, 12, 11, 12), JUDGE), ("green", "初回の予定の前"))
+        self.assertEqual(sw.judge_job(j, {}, jst(2026, 12, 13, 0), JUDGE), ("black", "走った記録がない"))
+
+    def test_red_error_and_alert(self):
+        for res in ("error", "alert"):
+            self.assertEqual(sw.judge_job(self.job(last_result=res), {}, jst(2026, 12, 11, 12), JUDGE)[0], "red")
+
+    def test_red_by_exit_code_without_time(self):
+        j = self.job(last_run_at=None, last_result=None, first_seen=jst(2026, 12, 11, 10), exit_bad=True, last_why="最後の終了コード 1")
+        self.assertEqual(sw.judge_job(j, {}, jst(2026, 12, 11, 12), JUDGE), ("red", "最後の終了コード 1"))
+
+    def test_yellow_zero_three_run_days(self):
+        days = {"2026-12-09": {"runs": 1, "seen": 0}, "2026-12-10": {"runs": 1, "seen": 0}, "2026-12-11": {"runs": 1, "seen": 0}}
+        self.assertEqual(sw.judge_job(self.job(), days, jst(2026, 12, 11, 12), JUDGE)[0], "yellow")
+        days["2026-12-10"]["seen"] = 4
+        self.assertEqual(sw.judge_job(self.job(), days, jst(2026, 12, 11, 12), JUDGE)[0], "green")
+
+    def test_unknown_seen_is_not_zero(self):
+        days = {f"2026-12-{d:02d}": {"runs": 1} for d in (9, 10, 11)}
+        self.assertEqual(sw.judge_job(self.job(), days, jst(2026, 12, 11, 12), JUDGE)[0], "green")
+
+    def test_zero_ok(self):
+        days = {f"2026-12-{d:02d}": {"runs": 1, "seen": 0} for d in (9, 10, 11)}
+        self.assertEqual(sw.judge_job(self.job(zero_ok=True), days, jst(2026, 12, 11, 12), JUDGE)[0], "green")
+
+    def test_yellow_never_woke_needs_full_span(self):
+        days = {(jst(2026, 12, 11).date() - timedelta(days=i)).isoformat(): {"runs": 5, "woke": 0} for i in range(14)}
+        j = self.job(has_precheck=True)
+        self.assertEqual(sw.judge_job(j, days, jst(2026, 12, 11, 12), JUDGE)[0], "yellow")
+        days.pop("2026-12-01")  # 記録の無い日がある間は決めつけない
+        self.assertEqual(sw.judge_job(j, days, jst(2026, 12, 11, 12), JUDGE)[0], "green")
+
+    def test_daemon_and_white(self):
+        self.assertEqual(sw.judge_job({"plan": sw.Plan(daemon=True), "daemon_running": True}, {}, jst(2026, 12, 11), JUDGE)[0], "green")
+        self.assertEqual(sw.judge_job({"plan": sw.Plan(daemon=True), "daemon_running": False}, {}, jst(2026, 12, 11), JUDGE)[0], "black")
+        self.assertEqual(sw.judge_job({"plan": sw.Plan(), "watch": False, "why": "外"}, {}, jst(2026, 12, 11), JUDGE), ("white", "外"))
+        self.assertEqual(sw.judge_job({"plan": sw.Plan()}, {}, jst(2026, 12, 11), JUDGE)[0], "white")
+
+    def test_observed_gap_keeps_throttled_gha_green(self):
+        # 15分おきの予定でも、実績が3時間おきなら 3h×1.5 までは止まりにしない
+        j = self.job(plan=sw.Plan([sw.cron_entry("*/15 * * * *", UTC)]), last_run_at=jst(2026, 12, 11, 9, 0), observed_gap_min=180)
+        self.assertEqual(sw.judge_job(j, {}, jst(2026, 12, 11, 13, 0), JUDGE)[0], "green")
+        self.assertEqual(sw.judge_job(j, {}, jst(2026, 12, 11, 13, 40), JUDGE)[0], "black")
+
+    def test_interval_job_waits_one_round_after_mac_sleep(self):
+        j = self.job(plan=sw.Plan(every_min=15), last_run_at=jst(2026, 12, 11, 1, 0), resumed_at=jst(2026, 12, 11, 7, 0))
+        self.assertEqual(sw.judge_job(j, {}, jst(2026, 12, 11, 7, 10), JUDGE)[0], "green")
+        self.assertEqual(sw.judge_job(j, {}, jst(2026, 12, 11, 7, 40), JUDGE)[0], "black")
+
+    def test_streak(self):
+        days = {"2026-12-09": {"worst": "green"}, "2026-12-10": {"worst": "green"}}
+        self.assertEqual(sw.streak(days, "2026-12-11", "green"), 3)
+        days["2026-12-10"]["worst"] = "red"
+        self.assertEqual(sw.streak(days, "2026-12-11", "green"), 1)
+        self.assertEqual(sw.streak(days, "2026-12-11", "red"), 0)
+
+
+class OrcaEventTest(unittest.TestCase):
+    RE = sw.re.compile(r"\bseen=(\d+)")
+
+    def ev(self, status, pre=None):
+        return sw.orca_event({"scheduledFor": 1796981700000, "status": status, "runNumber": 3, "precheckResult": pre}, self.RE)
+
+    def test_completed_and_quiet(self):
+        self.assertEqual(self.ev("completed")["result"], "ok")
+        e = self.ev("skipped_precheck", {"exitCode": 1, "stdout": "seen=12 new=0"})
+        self.assertEqual((e["result"], e["seen"], e["woke"]), ("ok", 12, 0))
+        self.assertEqual(self.ev("skipped_precheck", {"exitCode": 1, "stdout": "seen=0"})["result"], "zero")
+
+    def test_other_numbers_are_not_seen(self):
+        self.assertIsNone(self.ev("skipped_precheck", {"exitCode": 1, "stdout": "rc=3 未届け 0 件"})["seen"])
+
+    def test_precheck_timeout_is_error(self):
+        e = self.ev("skipped_precheck", {"exitCode": None, "timedOut": True, "error": "Precheck timed out"})
+        self.assertEqual(e["result"], "error")
+
+    def test_running_is_skipped(self):
+        self.assertIsNone(self.ev("running"))
+
+
+class FoldTest(unittest.TestCase):
+    def test_counts_once_and_keeps_late_runs(self):
+        now = jst(2026, 12, 11, 12)
+        ev = lambda h, ref: {"at": jst(2026, 12, 11, h), "result": "ok", "seen": 2, "woke": 1, "ref": ref}  # noqa: E731
+        st = {}
+        sw.fold({"events": [ev(9, "r1"), ev(11, "r3")]}, st, 35, now)
+        # r2（10時の回）は前回は動いている途中で、あとから終わった
+        sw.fold({"events": [ev(9, "r1"), ev(10, "r2"), ev(11, "r3")]}, st, 35, now)
+        d = st["days"]["2026-12-11"]
+        self.assertEqual((d["runs"], d["seen"], d["woke"]), (3, 6, 3))
+        self.assertEqual(st["last_run_at"], jst(2026, 12, 11, 11).isoformat())
+
+    def test_no_ref_uses_cursor(self):
+        st = {}
+        e = {"at": jst(2026, 12, 11, 9), "result": "ok", "seen": None, "woke": None, "ref": None}
+        sw.fold({"events": [e, dict(e)]}, st, 35, jst(2026, 12, 11, 9))
+        sw.fold({"events": [e]}, st, 35, jst(2026, 12, 11, 9, 30))
+        self.assertEqual(st["days"]["2026-12-11"]["runs"], 2)
+
+    def test_writer_overrides_seen_and_result(self):
+        st = {"last_run_at": jst(2026, 12, 11, 20, 30).isoformat(), "last_result": "ok", "days": {"2026-12-11": {"runs": 1, "fails": 0}}}
+        sw.apply_writer(st, [{"job_id": "x", "day": "2026-12-11", "runs": 1, "fails": 0, "seen": 0,
+                              "last_run_at": jst(2026, 12, 11, 20, 31).isoformat(), "last_result": "zero", "note": "今夜は試行済み"}])
+        self.assertEqual(st["days"]["2026-12-11"]["seen"], 0)
+        self.assertEqual((st["last_result"], st["last_from"]), ("zero", "writer"))
+
+
+class LaunchdTest(unittest.TestCase):
+    def test_launchctl_info(self):
+        t = "\tstate = not running\n\truns = 15\n\tlast exit code = 1\n"
+        self.assertEqual(sw.launchctl_info(t), {"runs": 15, "exit": 1, "running": False})
+        self.assertTrue(sw.launchctl_info("\tpid = 2632\n\truns = 1\n\tlast exit code = (never exited)\n")["running"])
+
+    def test_counter_delta_becomes_runs(self):
+        import plistlib
+
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "com.x.a.plist").write_bytes(plistlib.dumps({"Label": "com.x.a", "StartInterval": 900}))
+            cfg = {"collect": {"launchd_prefix": "com.x."}, "owners": {"launchd": [{"match": "a", "room": "300"}]}}
+            out = lambda *_a, **_k: "\truns = 18\n\tlast exit code = 0\n"  # noqa: E731
+            now = jst(2026, 12, 11, 12)
+            first = sw.collect_launchd(cfg, {}, now, run_cmd=out, agents_dir=d)[0]
+            self.assertEqual((first["events"], first["counter"], first["room"]), ([], 18, "300"))
+            again = sw.collect_launchd(cfg, {"launchd:a": {"counter": 15}}, now, run_cmd=out, agents_dir=d)[0]
+            self.assertEqual(len(again["events"]), 3)
+
+            def boom(*_a, **_k):
+                raise RuntimeError("not loaded")
+
+            self.assertEqual(sw.collect_launchd(cfg, {}, now, run_cmd=boom, agents_dir=d)[0]["watch"], False)
+
+
+class RunTest(unittest.TestCase):
+    CFG = {"judge": JUDGE, "collect": {}, "external": [{"id": "ext:hawk", "label": "外", "room": "000"}]}
+
+    def jobs(self, at, result="ok"):
+        return [{"job_id": "orca:aaaaaaaa", "kind": "orca", "label": "朝の定時", "room": "300", "owner": "隊長",
+                 "plan": sw.orca_plan("0 9 * * *", "Asia/Tokyo"), "has_precheck": False, "first_seen": jst(2026, 12, 1),
+                 "events": [{"at": at, "result": result, "seen": None, "woke": 1, "ref": f"orca run {at.day}", "why": None}]}]
+
+    def test_apply_writes_files_and_rows(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo, pushed = Path(td), []
+            rows, meta = sw.run(self.CFG, apply=True, now=jst(2026, 12, 11, 12), repo=repo,
+                                collectors={"orca": lambda: self.jobs(jst(2026, 12, 11, 9))},
+                                writer_rows=lambda since: [], push=lambda r, m: pushed.append((r, m)))
+            self.assertEqual(meta["counts"], {"green": 1, "yellow": 0, "red": 0, "black": 0, "white": 1})
+            self.assertEqual(len(pushed[0][0]), 2)
+            ops = json.loads((repo / ".jarvis_state" / "schedule_watch.json").read_text(encoding="utf-8"))
+            self.assertTrue(all(r["status"] == "ok" for r in ops["rows"]))
+            self.assertEqual((repo / ".jarvis_state" / "schedule_watch_night.txt").read_text(encoding="utf-8"), "")
+            # 翌日の夜、走っていない → ⚫。315 の事前チェックには stopped として出る
+            rows, meta = sw.run(self.CFG, apply=True, now=jst(2026, 12, 12, 22), repo=repo,
+                                collectors={"orca": lambda: self.jobs(jst(2026, 12, 11, 9))},
+                                writer_rows=lambda since: [], push=lambda r, m: None)
+            self.assertEqual(meta["counts"]["black"], 1)
+            ops = json.loads((repo / ".jarvis_state" / "schedule_watch.json").read_text(encoding="utf-8"))
+            self.assertEqual([r["status"] for r in ops["rows"] if r["id"] == "orca:aaaaaaaa"], ["stopped"])
+            self.assertIn("⚫1本（朝の定時）", meta["night_line"])
+
+    def test_failed_collection_keeps_previous_rows(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            kw = dict(repo=repo, writer_rows=lambda since: [], push=lambda r, m: None)
+            sw.run(self.CFG, apply=True, now=jst(2026, 12, 11, 12), collectors={"orca": lambda: self.jobs(jst(2026, 12, 11, 9))}, **kw)
+
+            def down():
+                raise RuntimeError("orca が動いていない")
+
+            rows, meta = sw.run(self.CFG, apply=True, now=jst(2026, 12, 11, 12, 30), collectors={"orca": down}, **kw)
+            kept = [r for r in rows if r["job_id"] == "orca:aaaaaaaa"]
+            self.assertEqual((kept[0]["state"], kept[0]["note"]), ("green", "収集できず（前回の値）"))
+            self.assertIn("orca", meta["errors"])
+
+    def test_spooled_beat_is_merged_and_flushed(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo, pushed = Path(td), []
+            sp = repo / ".jarvis_state" / "schedule_watch" / "heartbeat_spool.jsonl"
+            sp.parent.mkdir(parents=True)
+            beat = hb.make_beat("orca:aaaaaaaa", "zero", 0, "対象なし", jst(2026, 12, 11, 9, 1))
+            sp.write_text(json.dumps(beat, ensure_ascii=False) + "\n", encoding="utf-8")
+            rows, _ = sw.run(self.CFG, apply=True, now=jst(2026, 12, 11, 12), repo=repo,
+                             collectors={"orca": lambda: self.jobs(jst(2026, 12, 11, 9))},
+                             writer_rows=lambda since: [], push=lambda r, m: pushed.extend(r))
+            row = next(r for r in rows if r["job_id"] == "orca:aaaaaaaa")
+            self.assertEqual((row["seen"], row["last_result"]), (0, "zero"))
+            self.assertTrue(any(r["source"] == "writer" for r in pushed))
+            self.assertFalse(sp.exists())
+
+
+class HeartbeatTest(unittest.TestCase):
+    def test_merge_adds_up(self):
+        now = jst(2026, 12, 11, 20, 30)
+        a = hb.merge_beat(None, hb.make_beat("launchd:jarvis.x", "ok", 12, None, now))
+        b = hb.merge_beat(a, hb.make_beat("launchd:jarvis.x", "error", None, "途中で失敗", now))
+        self.assertEqual((b["runs"], b["fails"], b["seen"], b["last_result"]), (2, 1, 12, "error"))
+
+    def test_rejects_bad_input(self):
+        now = jst(2026, 12, 11)
+        for job, res in (("partner night", "ok"), ("launchd:x", "fine")):
+            with self.assertRaises(ValueError):
+                hb.make_beat(job, res, None, None, now)
+        self.assertEqual(len(hb.make_beat("gha:a.yml", "ok", 1, "あ" * 200, now)["note"]), 80)
+
+    def test_never_fails_the_caller(self):
+        self.assertEqual(hb.main(["--job", "bad id", "--result", "ok"]), 0)
+        self.assertEqual(hb.main([]), 0)
+        self.assertEqual(hb.main(["--job", "gha:a.yml", "--result", "ok", "--dry-run"]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
