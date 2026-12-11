@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only evidence inventory; optional, explicitly enabled temporary Slack report.
+"""Read-only evidence inventory; Slack #report only when the check itself is abnormal.
 
 No collectors, financial login, image download or AI API calls. Default: draft only.
 """
@@ -117,6 +117,29 @@ def make_text(r):
     ])
 
 
+def make_alert_text(r):
+    """異常の時だけの短い通知（5行以内）。正常なら None（2026-12-11 松野さん）。
+
+    古い記録・未取得・未登録画像は毎日同じ中身になるので異常にしない。"""
+    reasons = []
+    if r['database_read_failures'] or not r['scope_verified']:
+        reasons.append(f"数値DBの読取障害 {r['database_read_failures']}件")
+    if not r['image_read_ok']:
+        reasons.append('画像登録状況が読めない')
+    invalid = r['database_counts'].get('invalid_date', 0)
+    if invalid:
+        reasons.append(f'未来日付の記録 {invalid}件')
+    if not reasons:
+        return None
+    return '\n'.join([
+        '【要手当て】618 資産証拠・日次確認に異常',
+        f"判定: 🔴 {r['checked_at'][:10]}",
+        '／'.join(reasons),
+        '次の手: Actions のログと Supabase の接続を確認',
+        'https://jarvis-trade-desk.vercel.app/portfolio',
+    ])
+
+
 def posting_allowed(now, approved, until):
     day = valid_day(until)
     return approved == 'true' and day is not None and now.date() <= day <= END
@@ -139,6 +162,13 @@ def main(argv=None):
     (args.out / 'inventory.json').write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
     (args.out / 'slack_draft.txt').write_text(result['slack_text'] + '\n')
     if args.post:
+        alert = make_alert_text(result)
+        if alert is None:
+            # 全文は上の slack_draft.txt（非公開の保管先へ）。公開ログには件数だけ。
+            c = result['database_counts']
+            print(f"618 正常のため投稿しない: 対象{result['target_count']} "
+                  f"今週{c.get('current_week', 0)} 古い{c.get('older', 0)} 未取得{c.get('missing', 0)}")
+            return 0
         if not posting_allowed(now, os.getenv('ASSET618_REPORT_APPROVED'), os.getenv('ASSET618_REPORT_UNTIL')):
             print('Report saved; posting disabled or expired.')
             return 0 if result['scope_verified'] and not result['database_read_failures'] and result['image_read_ok'] else 2
@@ -147,8 +177,8 @@ def main(argv=None):
             print('Report saved; report webhook unavailable.')
             return 2
         try:
-            if not captain.deliver(webhook, {'text': result['slack_text']}, '618'):
-                req = urllib.request.Request(webhook, data=json.dumps({'text': result['slack_text']}).encode(),
+            if not captain.deliver(webhook, {'text': alert}, '618'):
+                req = urllib.request.Request(webhook, data=json.dumps({'text': alert}).encode(),
                                              headers={'Content-Type': 'application/json'})
                 with urllib.request.urlopen(req, timeout=30) as response:
                     if response.status != 200 or response.read().strip() != b'ok':

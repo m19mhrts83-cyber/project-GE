@@ -80,3 +80,10 @@ ID: **615**。リソース・家計室。
 - 動いているかは Slack `#report` の最新投稿か `/yen`、または `gh run list --workflow yen-rate-watch.yml` で見る。
 - GHA の定時は混雑で数時間遅れることがある（11/19 は 08:00 の枠が 12:55 JST に実行）。
 - launchd（Mac 常駐）は**入れていない**。GHA で足りるため。Mac で控えまで残したい時だけ手動で `--apply`。
+
+## Slack は異常の時だけ（2026-12-11 松野さん「報告を減らす枠組み」）
+
+下の古い「定例は #report」の記載より、この節が優先。正常・0件・前回と同じ中身は投稿しない。1投稿5行まで。
+
+- 取得できた回は投稿しない。短報は `reports/`・`/yen`・控え（`quiet_reports.jsonl`）。
+- 投稿するのは取得失敗（`#ops`）だけ。動いているかは `/yen` か `gh run list --workflow yen-rate-watch.yml` で見る。

@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
+import jarvis_quiet_report as quiet_report  # noqa: E402
 from jarvis_trade_common import fetch_yahoo_daily  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
@@ -692,7 +693,7 @@ def _slack_post(text: str, *, channel: str = "report") -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--apply", action="store_true", help="reports/state/Supabase に書き込む")
-    ap.add_argument("--push", action="store_true", help="Slack #report へ投稿")
+    ap.add_argument("--push", action="store_true", help="取得失敗なら Slack #ops へ。成功の短報は投稿せず控えに残す")
     ap.add_argument("--dry-run", action="store_true", help="取得・文章のみ（既定に近い）")
     ap.add_argument("--with-news", action="store_true", help="Tavily 短要約を付ける")
     ap.add_argument("--no-dashboard", action="store_true", help="Supabase /yen 投影をスキップ")
@@ -800,9 +801,8 @@ def main() -> int:
             except Exception as e:
                 print(f"⚠️ dashboard push failed: {e}", file=sys.stderr)
         if args.push:
-            rc = _slack_post(text, channel="report")
-            if rc != 0:
-                return rc
+            # 取得できた回は黙る（投稿は取得失敗の時だけ・2026-12-11）。短報は reports/ と控えに残す
+            quiet_report.record("615_yen_rate", text)
     return 0
 
 

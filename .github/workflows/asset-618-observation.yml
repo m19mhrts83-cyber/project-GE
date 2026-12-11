@@ -2,7 +2,7 @@ name: 618 evidence observation
 
 on:
   schedule:
-    - cron: '30 0 * * *' # 09:30 JST; normal days included, no quiet-green suppression.
+    - cron: '30 0 * * *' # 09:30 JST; 投稿は異常の日だけ（2026-12-11）。棚卸しは毎日非公開に保存。
   workflow_dispatch:
 
 permissions:
@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -q supabase
-      - name: Read evidence metadata and report if explicitly approved
+      - name: Read evidence metadata and alert only when abnormal
         env:
           JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
           JARVIS_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.JARVIS_SUPABASE_SERVICE_ROLE_KEY }}

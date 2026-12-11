@@ -30,11 +30,11 @@ WATCH_PATH = STATE / "zaim_quality_watch.json"
 CHANGELOG_PATH = STATE / "zaim_watch_changelog.json"
 REVIEW_BATCH_PATH = STATE / "zaim_review_batch.json"
 LAST_LEARN_PATH = STATE / "zaim_learn_last.json"
-SLACK_POST = REPO / "scripts" / "jarvis_slack_webhook_post.py"
 PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
 EXE = str(PY) if PY.is_file() else sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import jarvis_quiet_report as quiet_report  # noqa: E402
 import jarvis_zaim_learn as zlearn  # noqa: E402
 
 SAFE_TARGETS = {"card", "smart", "must_include", "must_exclude", "amazon_card", "amazon_site"}
@@ -491,14 +491,6 @@ def write_learn_snapshot(applied_ok_keys: set[str], batch_id: str) -> int:
     return len(snap.get("rows") or [])
 
 
-def _slack_report_disabled() -> bool:
-    return (os.environ.get("JARVIS_ZAIM_CATEGORY_SLACK_REPORT_DISABLE") or "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-    )
-
-
 def build_category_slack_report(
     *,
     learned_n: int,
@@ -540,27 +532,6 @@ def build_category_slack_report(
             pass
     lines.extend(["", "参考: /zaim"])
     return "\n".join(lines)
-
-
-def post_category_slack_report(text: str, *, dry_run: bool = False) -> int:
-    if _slack_report_disabled():
-        print("# slack category report skipped (DISABLE)", flush=True)
-        return 0
-    if dry_run:
-        print("--- slack #report dry-run ---", flush=True)
-        print(text, flush=True)
-        print("---", flush=True)
-        return 0
-    if not SLACK_POST.is_file():
-        print(f"# missing {SLACK_POST}", file=sys.stderr)
-        return 2
-    r = subprocess.run(
-        [EXE, str(SLACK_POST), "--channel", "report", "--text", text, "--username", "613 Zaim費目学習", "--agent", "613"],
-        cwd=str(REPO),
-        timeout=60,
-    )
-    print(f"# slack category report rc={r.returncode}", flush=True)
-    return int(r.returncode)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -694,14 +665,17 @@ def main(argv: list[str] | None = None) -> int:
             if stamp_changelog_batch_id(cl, bid):
                 save_changelog(cl)
 
-    # 5b) Slack #report（直し／学習があったときだけ・確認用）
+    # 5b) 直し／学習は正常な結果なので投稿せず、控えに残す（2026-12-11）
     report_text = build_category_slack_report(
         learned_n=learned_n,
         category_applied=cat_applied,
         applied_entries=cat_entries_for_report,
     )
     if report_text:
-        post_category_slack_report(report_text, dry_run=args.dry_run)
+        if args.dry_run:
+            print(report_text)
+        else:
+            quiet_report.record("613_zaim_category", report_text)
 
     # 6) push watch
     if not args.skip_push and not args.dry_run:

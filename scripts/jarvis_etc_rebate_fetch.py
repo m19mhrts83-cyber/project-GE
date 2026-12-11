@@ -476,7 +476,7 @@ def _slack_stage(res: dict[str, Any] | None) -> None:
         return
     rc = res.get("returncode")
     if res.get("ok"):
-        _stage("slack", "success", "短報を投稿済み（または重複・停止で送らず）")
+        _stage("slack", "success", "短報を処理（投稿は失敗の時だけ・正常は控え）")
     elif rc == 5:
         _stage("slack", "skipped", "614 全体停止中のため送らず")
     elif rc == 4:
