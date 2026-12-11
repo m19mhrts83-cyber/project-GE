@@ -8,7 +8,7 @@
 
   ~/selenium_env/venv/bin/python scripts/jarvis_send_gate_311.py \\
     --draft '/path/to/4.送信下書き.txt' --source manual --dry-run
-  … --post   # Slack #report(OK件数) / #consult(NG理由)
+  … --post   # Slack #consult(NG・要確認のみ。OK はログだけで投稿しない)
   … --from-inbox --post
   … --enqueue --draft PATH --source 211
 
@@ -670,7 +670,7 @@ def _ng_hint(res: GateResult) -> str:
 
 
 def _format_slack(res: GateResult) -> tuple[str, str]:
-    """Return (channel, text)."""
+    """Return (channel, text). channel が空なら投稿しない（OK＝正常はログだけ）。"""
     name = Path(res.draft_path).name
     partner = res.meta.get("partner_folder") or "—"
     partner_name = res.meta.get("partner_name") or "—"
@@ -700,7 +700,7 @@ def _format_slack(res: GateResult) -> tuple[str, str]:
             f"- 紐づけ: {partner}（{partner_name}）\n"
             f"- file: {name}"
         )
-        return "report", text
+        return "", text
     ng_lines = [f"  · [{c.code}] {c.detail}" for c in res.checks if c.status == ST_NG]
     text = (
         f"📎 311 送信前品質ゲート\n"
@@ -862,9 +862,13 @@ def _process_one(
 
     if post:
         ch, text = _format_slack(res)
-        code = _post_slack(ch, text)
-        if code != 0:
-            return code
+        if ch:
+            code = _post_slack(ch, text)
+            if code != 0:
+                return code
+        else:
+            print("OK: Slack投稿なし（ログのみ）")
+        # OK も「処理済み」にして、同じ依頼を次の poll で判定し直さない
         if info is not None:
             info["posted"] = True
     return exit_code
@@ -928,7 +932,7 @@ def main() -> int:
         help="重複排除 state（既定 .jarvis_state/send_gate_311_seen.json）",
     )
     ap.add_argument("--dry-run", action="store_true", help="Slackに投稿しない")
-    ap.add_argument("--post", action="store_true", help="Slack #report/#consult へ投稿")
+    ap.add_argument("--post", action="store_true", help="NG・要確認を Slack #consult へ投稿（OK は投稿しない）")
     ap.add_argument(
         "--config",
         type=Path,

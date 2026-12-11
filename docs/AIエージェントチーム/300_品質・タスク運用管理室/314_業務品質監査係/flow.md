@@ -12,7 +12,7 @@
 flowchart LR
   A[土曜 9:00 launchd] --> B[jarvis_weekly_review_314.py<br/>GHA失敗・時刻ずれ・繰り返しエラー・テスト・依存・AI呼出し]
   B --> C[facts_YYYYMMDD.md / latest.json]
-  B --> S[Slack #ops or #report]
+  B --> S[Slack #ops or #ai-hub]
   C --> D[土曜 9:30 Claude 定期タスク<br/>Miss Lemon＝点検者]
   G[今週の main 差分] --> D
   D --> E[修正（worktree・最大5件）]

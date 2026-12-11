@@ -211,7 +211,7 @@ agents:
     flowforge_demo_id: flow_AKQv6lgUEtudWlE5fQUhQnh2
     flowforge_demo_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_AKQv6lgUEtudWlE5fQUhQnh2
     status: 運用確認
-    report: report
+    report: consult
     note: Phase1〜3済（CLI／15分poll／上流enqueue）。運用確認中（〜10/26前後に運用へ）。デモ flow_AKQv6… 残置。旧10_
     trigger: イベント
     tool_assigned: jarvis

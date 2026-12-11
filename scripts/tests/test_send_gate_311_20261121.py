@@ -133,6 +133,11 @@ class ThreeStateTest(unittest.TestCase):
         self.assertEqual(gate.legacy_status(True, "禁止宛先なし"), "ok")
         self.assertEqual(gate.legacy_status(False, "x"), "ng")
 
+    def test_ok_is_not_posted(self) -> None:
+        r = run("To: yamada@example.net\n\n山田様\n本文", source="unknown_x")
+        r.overall = gate.OVERALL_OK
+        self.assertEqual(gate._format_slack(r)[0], "")
+
     def test_review_slack_goes_to_consult_with_label(self) -> None:
         r = run("To: yamada@example.net\n\n山田様\n本文", source="unknown_x")
         ch, text = gate._format_slack(r)
@@ -155,9 +160,9 @@ class DedupeTest(unittest.TestCase):
         self.cfg = root / "banned.yaml"
         self.cfg.write_text("email_substrings: []\n", encoding="utf-8")
 
-    def _put(self, name: str = "20261119_073300_manual_dummy.md") -> Path:
+    def _put(self, name: str = "20261119_073300_manual_dummy.md", source: str = "unknown_x") -> Path:
         p = self.inbox / name
-        p.write_text(f"---\ndraft_path: {self.draft}\nsource: manual\n---\n", encoding="utf-8")
+        p.write_text(f"---\ndraft_path: {self.draft}\nsource: {source}\n---\n", encoding="utf-8")
         return p
 
     def _run(self, *extra: str) -> tuple[int, list[str]]:
@@ -189,6 +194,12 @@ class DedupeTest(unittest.TestCase):
         self._put("20261120_000000_manual_dummy.md")
         _, posts = self._run()
         self.assertEqual(posts, [])
+
+    def test_ok_is_recorded_without_posting(self) -> None:
+        self._put(source="manual")
+        _, posts = self._run()
+        self.assertEqual(posts, [])
+        self.assertTrue(self.state.exists())  # 次の poll で判定し直さない
 
     def test_changed_draft_is_rejudged(self) -> None:
         self._put()
