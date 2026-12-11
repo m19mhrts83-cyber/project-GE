@@ -661,6 +661,12 @@ def run(cfg: dict[str, Any], *, apply: bool, now: datetime | None = None, repo: 
         st = jobs_state.setdefault(job["job_id"], {})
         st["meta"] = {k: job.get(k) for k in ("kind", "label", "room", "owner")}
         fold(job, st, keep, now)
+        if job["kind"] == "gha":
+            # GitHub を呼ばない回でも「GitHub にまだ無い」を覚えておく（呼んだ回の結果で付け外しする）
+            if gha_fetch:
+                st["absent_why"] = job.get("why") if job.get("watch") is False else None
+            elif st.get("absent_why"):
+                job = {**job, "watch": False, "why": st["absent_why"]}
         if job["job_id"] in wby:
             apply_writer(st, wby[job["job_id"]])
             if job.get("watch") is False and job["kind"] == "ext":

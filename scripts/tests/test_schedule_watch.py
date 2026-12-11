@@ -283,6 +283,22 @@ class RunTest(unittest.TestCase):
             self.assertEqual((kept[0]["state"], kept[0]["note"]), ("green", "収集できず（前回の値）"))
             self.assertIn("orca", meta["errors"])
 
+    def test_absent_workflow_stays_white_between_github_calls(self):
+        gone = {"job_id": "gha:local-only.yml", "kind": "gha", "label": "local-only.yml", "room": None, "owner": None,
+                "plan": sw.Plan([sw.cron_entry("0 21 * * *", UTC)]), "events": []}
+        with tempfile.TemporaryDirectory() as td:
+            kw = dict(repo=Path(td), writer_rows=lambda since: [], push=lambda r, m: None)
+            cfg = {**self.CFG, "external": []}
+            rows, _ = sw.run(cfg, apply=True, now=jst(2026, 12, 11, 12),
+                             collectors={"gha": lambda: [{**gone, "watch": False, "why": "GitHub にまだ無い"}]}, **kw)
+            self.assertEqual(rows[0]["state"], "white")
+            # 30分後は GitHub を呼ばない回（予定だけ読む）。⚪のまま
+            rows, _ = sw.run(cfg, apply=True, now=jst(2026, 12, 11, 12, 30), collectors={"gha": lambda: [dict(gone)]}, **kw)
+            self.assertEqual((rows[0]["state"], rows[0]["note"]), ("white", "GitHub にまだ無い"))
+            # 次に呼んだ回で見つかれば、外れる
+            rows, _ = sw.run(cfg, apply=True, now=jst(2026, 12, 11, 13, 30), collectors={"gha": lambda: [dict(gone)]}, **kw)
+            self.assertEqual(rows[0]["state"], "green")
+
     def test_spooled_beat_is_merged_and_flushed(self):
         with tempfile.TemporaryDirectory() as td:
             repo, pushed = Path(td), []
