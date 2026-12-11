@@ -1,0 +1,52 @@
+name: Yoritoori route freshness weekly
+
+# やり取り4経路（Gmail・LINE・Chatwork・iMessage）の最新記録日の週1点検（AI なし）。
+# 保存先（jarvis-dashboard の Supabase）を読み、しきい値超え・読めない経路があれば #ops に出す。
+# 全部正常でも1行「正常」を出す（黙って止まらない）。しきい値は config/yoritoori_route_freshness.yaml。
+on:
+  schedule:
+    - cron: "0 0 * * 1" # 月曜 09:00 JST
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "投稿せず判定だけ"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yoritoori-route-freshness
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: pip install -q pyyaml requests
+      - name: Check → #ops
+        env:
+          JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
+          JARVIS_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.JARVIS_SUPABASE_SERVICE_ROLE_KEY }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_WEBHOOK_AI_TEAM_OPS: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_OPS }}
+          IN_DRY: ${{ github.event.inputs.dry_run || 'false' }}
+        run: |
+          set -euo pipefail
+          if [[ "$IN_DRY" == "true" ]]; then
+            python scripts/jarvis_yoritoori_route_freshness.py --dry-run
+          else
+            if [[ -z "${SLACK_WEBHOOK_AI_TEAM_OPS:-}" ]]; then
+              echo "::error::SLACK_WEBHOOK_AI_TEAM_OPS がありません（#report に落ちないよう止める）"
+              exit 1
+            fi
+            python scripts/jarvis_yoritoori_route_freshness.py --post
+          fi
