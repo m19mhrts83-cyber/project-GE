@@ -152,6 +152,16 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 - 対象 311・312・313・314・317（312 は collect の実行だけを 80h で見る。reflect の成功は数えない＝workflow の run-name と config の `title_contains`）。停止＋空回り（311・313）→ 異常の発生・回復だけ `#ops`、結果は `.jarvis_state/stall_watch_315b.json` と `/agent-team`「週次稼働」タブ
 - 実装の正・工程の対応・最終成功の取り方: [`315-B_停止空回り監視_20261122.md`](./315-B_停止空回り監視_20261122.md)
 
+## 定時の見張り（全室・30分ごと・2026-12-11 アイテム419）
+
+- 全室の定時（Orca 定時・GitHub の schedule・Mac の launchd）を外から集め、5つの状態（🟢異常なし／🟡空振りの疑い／🔴異常・失敗／⚫止まり／⚪見張りなし）を決める。AI なし・Slack に出さない
+- 実装: `scripts/jarvis_schedule_watch.py`（収集と判定）・`scripts/jarvis_heartbeat.py`（各室の書き込み口）・設定は `config/schedule_watch.yaml` の1か所
+- 入口: launchd `com.matsunoma.jarvis.schedule-watch`（30分ごと。`scripts/install_schedule_watch_launchd.sh`。2026-12-11 松野さん了承）。315 鮮度監視から呼んでも同じ結果になる
+- 保存: Supabase `schedule_heartbeats`（1行＝定時×日）と `sync_meta.schedule_watch_meta`。Mac は `.jarvis_state/schedule_watch/state.json`
+- ⚫🔴は `.jarvis_state/schedule_watch.json` に出し、既存の「315監視の異常→ラス隊長が1手で直す」の事前チェックが読む。夜の総まとめ用の1行は `jarvis_schedule_watch.py night-line`
+- 鮮度監視（成果物が新しいか）とは役目を分ける。こちらは「実行があったか」
+- 設計と棚卸し: [`72_定時の見張り_棚卸しと設計案_20261211.md`](../../72_定時の見張り_棚卸しと設計案_20261211.md)／各室の書き方: [`73_定時の見張り_各室の書き方_20261211.md`](../../73_定時の見張り_各室の書き方_20261211.md)
+
 ## CHRLINE retry キュー exhausted の扱い（2026-11-22）
 
 - 警告は「前回から新しく増えた exhausted」で判定（baselineなしは残り件数）。固定の過去分は `line_unofficial_poc/chrline_retry_queue_archive.py` で退避（既定dry-run／`--apply`は人了承後。削除せず別ファイルへ、バックアップ付き。出力は件数のみ）。
