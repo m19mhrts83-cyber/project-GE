@@ -7,7 +7,7 @@
 | 役割 | Slack FB／Todoistコメントを常駐で拾い Ack→許可リスト AI→Slack報告 |
 | 合図 | launchd 2〜5分／GHA stale／Webhook／手動 |
 | 権限の境界 | L1 Ack＝自動可／L2＝許可リスト／外に出す・金＝人 |
-| 報告 | Slack `#report` |
+| 報告 | 緑は Slack `#ai-hub`、黄・赤は `#report`（5行以内） |
 | 相談 | Slack `#consult` |
 | 指示書 | [CLAUDE.md](./CLAUDE.md) |
 | 今回の依頼 | [TASK.md](./TASK.md) |

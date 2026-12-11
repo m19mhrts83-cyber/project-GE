@@ -31,7 +31,7 @@
 
 | 時刻（JST） | 誰 | 何 |
 |---|---|---|
-| 土曜 9:00 | launchd（Mac） | 機械チェック → `.jarvis_state/weekly_review_314/facts_YYYYMMDD.md`＋`latest.json`、Slack（要確認あり `#ops`／なし `#report`） |
+| 土曜 9:00 | launchd（Mac） | 機械チェック → `.jarvis_state/weekly_review_314/facts_YYYYMMDD.md`＋`latest.json`、Slack（要確認あり `#ops`／なし `#ai-hub`・5行まで／稼働に🔴がある週だけ `#report`） |
 | 土曜 9:00（同じ runner） | launchd（Mac） | **AI社員・Grok Bot の週次稼働**（`scripts/jarvis_agent_weekly_activity.py --push`。起動・実働・件数・失敗・Slack 報告・Grok の成果物メール）→ metrics／sync_meta `agent_weekly_activity` → ダッシュ `/agent-team#activity`。314 の Slack に「稼働: 機能した社員 n/N」と 🔴🟡 を数行足す（🟡 は週次まとめ）。数え方の正本 `config/agent_weekly_activity.yaml` |
 | 土曜 9:00（同じ runner） | launchd（Mac） | **AI社員の段階の見直し**（`scripts/jarvis_agent_stage_review.py --push`）: 週次稼働の履歴と判断ログから「設計中→運用確認」「運用確認→運用」「運用→運用確認（戻す）」の提案 → sync_meta `agent_stage_review` → `/review#stage` で松野さんが 上げる／見送る／来週また＋理由（owner_decisions surface=`agent_stage`）。物差し `config/agent_stage_review.yaml` |
 | 土曜 9:40 | Orca の定時実行（ラス隊長） | 事実ファイル＋今週の差分を読んでレビュー → 修正 PR＋`output/YYYYMMDD_週次レビュー.md`。結果はラス隊長のチャット、#ai-hub は下書きまで |
@@ -54,12 +54,12 @@ Orca が閉じている・Mac が止まっていると 9:40 の回は走らな�
 
 | 種別 | 行き先 |
 |---|---|
-| 機械チェック結果 | Slack `#ops`／`#report`（launchd が自動） |
+| 機械チェック結果 | Slack `#ops`／`#ai-hub`（launchd が自動。稼働に🔴がある週は `#report`） |
 | レビュー本体 | `output/YYYYMMDD_週次レビュー.md`＋PR 本文 |
 | 人の対応が要るもの | レビュー MD の「人の対応待ち」に1行ずつ（次週も持ち越して消えるまで載せる） |
 | `#ai-hub` 用の下書き | 定期タスクの最終メッセージに書く（投稿しない。松野が確認して `jarvis_slack_webhook_post.py --channel hub`） |
 
-- 判定色は呼び出し側で明示する: 指摘（flags）があれば `--signal red`（ops）、無ければ `--signal green`（report）。共通部品の推定は失敗語頼みで指摘ありでも🟢になるため（2026-11-24）
+- 判定色は呼び出し側で明示する: 指摘（flags）があれば `--signal red`（ops）、無ければ `--signal green`（hub。稼働に🔴がある週だけ report へ red・2026-12-11）。共通部品の推定は失敗語頼みで指摘ありでも🟢になるため（2026-11-24）
 
 ## 5. レビューの観点（毎週同じ物差し）
 

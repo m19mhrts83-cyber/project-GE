@@ -15,7 +15,7 @@
 
 ## いまの結論（文字1行）
 
-Slack FB／Todoistコメントを Mac が常駐で拾い Ack→許可リストだけ AI 処置→`#report`。Mac ダウン時は GHA が L1、枠ありなら Cloud が L2。対外・金は人。
+Slack FB／Todoistコメントを Mac が常駐で拾い Ack→許可リストだけ AI 処置→`#ai-hub`（未処理・停止は `#report`）。Mac ダウン時は GHA が L1、枠ありなら Cloud が L2。対外・金は人。
 
 ## 合流の考え方
 
@@ -35,7 +35,7 @@ flowchart TD
   L2chk -->|Mac| L2M[L2_Local_Agent]
   L2chk -->|Cloud_quota| L2C[L2_Cloud_Agent]
   L2chk -->|no| Consult["Slack #consult"]
-  L2M --> R["Slack #report done"]
+  L2M --> R["Slack #ai-hub done"]
   L2C --> R
   L1M --> R
   L1G --> R
