@@ -6,14 +6,16 @@ import { applyFilters, bboxOf, countByMuni, fitBox, jstMonth, makeProjection, ma
 const row = (id, extra = {}) => ({
   property_id: id, address_raw: 'x', pref_code: '23', pref_name: '愛知県', muni_code: '23114', city_name: '名古屋市', ward_name: '緑区',
   town: null, block: null, addr_precision: 'chome', lat: null, lon: null, property_type: 'kodate', structure: null, built_ym: null,
-  land_m2: null, bldg_m2: null, scope: 'target', is_test: true, first_observed_at: '2026-10-01T00:00:00Z', obs_count: 1,
+  land_m2: null, bldg_m2: null, scope: 'target', scope_is_draft: true, is_test: true, first_observed_at: '2026-10-01T00:00:00Z', obs_count: 1,
   observed_at: '2026-10-01T00:00:00Z', asking_price_jpy: 6_000_000, verdict: 'ask', verdict_reason: null, listing_url: null, ...extra,
 });
 const hist = (id, at) => ({ property_id: id, obs_id: 1, observed_at: at, kind: 'first', asking_price_jpy: null, price_diff_jpy: null, verdict: 'ask', prev_verdict: null, verdict_reason: null, field_sources: {} });
 
 test('絞り込みの値は決まった物だけ受ける', () => {
   assert.deepEqual(parseFilters({ pref: '13', month: '2026-1', price: 'x', verdict: 'ask', type: 'kodate' }),
-    { pref: '', month: '', price: '', verdict: 'ask', type: 'kodate' });
+    { pref: '', month: '', price: '', verdict: 'ask', type: 'kodate', scope: '' });
+  assert.equal(parseFilters({ scope: 'reference' }).scope, 'reference');
+  assert.equal(parseFilters({ scope: 'x' }).scope, '');
 });
 
 test('調査月は JST。その月に調査があった物件だけ残る', () => {
@@ -79,4 +81,12 @@ test('境界の外枠は投影の範囲に入る', () => {
   const nagoyaMidori = geo.features.find((f) => f.properties.code === '23114');
   const bx = bboxOf(nagoyaMidori.geometry, p);
   assert.ok(bx.x >= 0 && bx.y >= 0 && bx.x + bx.w <= 640 + 1e-6 && bx.y + bx.h <= p.height + 1e-6 && bx.w > 0);
+});
+
+test('対象／参考で絞る（対象エリアの表から view が出した scope）', () => {
+  const rows = [row('a'), row('b', { scope: 'reference' }), row('c', { scope: 'unknown', muni_code: null })];
+  assert.deepEqual(applyFilters(rows, [], parseFilters({ scope: 'target' })).map((r) => r.property_id), ['a']);
+  assert.deepEqual(applyFilters(rows, [], parseFilters({ scope: 'reference' })).map((r) => r.property_id), ['b']);
+  assert.deepEqual(applyFilters(rows, [], parseFilters({ scope: 'unknown' })).map((r) => r.property_id), ['c']);
+  assert.equal(applyFilters(rows, [], parseFilters({})).length, 3);
 });

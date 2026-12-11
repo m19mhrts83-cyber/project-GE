@@ -6,6 +6,7 @@ import {
   PRECISION_LABEL,
   PREF_LABEL,
   PRICE_BANDS,
+  SCOPE_LABEL,
   TYPE_LABEL,
   VERDICT_LABEL,
   applyFilters,
@@ -40,7 +41,7 @@ const VERDICT_COLOR: Record<string, string> = { ask: "var(--accent)", hold: "var
 
 const LATEST_COLS =
   "property_id,address_raw,pref_code,pref_name,muni_code,city_name,ward_name,town,block,addr_precision,lat,lon," +
-  "property_type,structure,built_ym,land_m2,bldg_m2,scope,is_test,first_observed_at,obs_count,observed_at," +
+  "property_type,structure,built_ym,land_m2,bldg_m2,scope,scope_is_draft,is_test,first_observed_at,obs_count,observed_at," +
   "asking_price_jpy,verdict,verdict_reason,listing_url";
 
 export default async function PropertyMapPage({
@@ -103,6 +104,7 @@ export default async function PropertyMapPage({
     return s ? `/property-map?${s}` : "/property-map";
   };
   const testRows = rows.filter((r) => r.is_test).length;
+  const draftScope = rows.some((r) => r.scope_is_draft);
 
   return (
     <Shell active="/property-map">
@@ -114,6 +116,9 @@ export default async function PropertyMapPage({
       {testRows ? (
         <p className="meta">いまは試しの {testRows} 件（deals から写した分・試しの印つき）だけが入っています。</p>
       ) : null}
+      {draftScope ? (
+        <p className="meta">対象／参考は買付の対象エリアの一覧（下書き・松野さんの確認待ち）から出しています。一覧の外は参考です。</p>
+      ) : null}
       {readError ? <p className="meta">台帳を読めませんでした：{readError}</p> : null}
 
       <form method="get" className="card" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "end" }}>
@@ -122,6 +127,7 @@ export default async function PropertyMapPage({
         <Select name="price" label="価格帯" value={f.price} options={PRICE_BANDS.map((b) => [b.key, b.label])} />
         <Select name="verdict" label="判定" value={f.verdict} options={Object.entries(VERDICT_LABEL)} />
         <Select name="type" label="種別" value={f.type} options={Object.entries(TYPE_LABEL)} />
+        <Select name="scope" label="対象／参考" value={f.scope} options={Object.entries(SCOPE_LABEL)} />
         {showAll ? <input type="hidden" name="view" value="all" /> : null}
         <button type="submit" className="btn">絞り込む</button>
         <a href="/property-map" className="meta">解除</a>
@@ -171,7 +177,7 @@ export default async function PropertyMapPage({
                 cx={x}
                 cy={y}
                 r={4.5 * k}
-                fill={r.scope === "reference" ? "var(--card)" : c}
+                fill={r.scope === "target" ? c : "var(--card)"}
                 stroke={c}
                 strokeWidth={2 * k}
               >
@@ -184,7 +190,7 @@ export default async function PropertyMapPage({
           色の濃さ＝件数（最大 {maxCount} 件）。点の色：
           <span style={{ color: "var(--accent)" }}>● 聞く</span>
           <span style={{ color: "var(--med)" }}>● 保留</span>
-          <span style={{ color: "var(--muted)" }}>● 見送り</span>　○＝参考（エリア外・買付候補にしない）
+          <span style={{ color: "var(--muted)" }}>● 見送り</span>　○＝参考（買付の対象エリアの一覧の外）・未判定
         </p>
         <p className="meta" style={{ margin: "4px 0 0", fontSize: 11 }}>
           出典：国土数値情報（行政区域データ・2025年）（国土交通省）を加工して作成。座標は国土地理院の住所検索で番地まで一致した物件だけ。
@@ -234,7 +240,7 @@ export default async function PropertyMapPage({
                   TYPE_LABEL[r.property_type] || r.property_type,
                   man(r.asking_price_jpy),
                   PRECISION_LABEL[r.addr_precision],
-                  r.scope === "reference" ? "参考" : null,
+                  r.scope !== "target" ? SCOPE_LABEL[r.scope] : null,
                   r.observed_at ? `最終の調査 ${formatJstYmdHm(r.observed_at)}` : null,
                   `調査 ${r.obs_count} 回`,
                 ]

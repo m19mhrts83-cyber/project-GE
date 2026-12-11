@@ -22,7 +22,9 @@ export type LatestRow = {
   built_ym: string | null;
   land_m2: number | null;
   bldg_m2: number | null;
-  scope: "target" | "reference";
+  /** 対象エリアの表（re_target_areas）から view が出す。unknown＝自治体コードが取れず決められない */
+  scope: "target" | "reference" | "unknown";
+  scope_is_draft: boolean;
   is_test: boolean;
   first_observed_at: string;
   obs_count: number;
@@ -46,7 +48,7 @@ export type HistoryRow = {
   field_sources: Record<string, { deal_id?: string; column?: string; basis?: string }>;
 };
 
-export type Filters = { pref: string; month: string; price: string; verdict: string; type: string };
+export type Filters = { pref: string; month: string; price: string; verdict: string; type: string; scope: string };
 
 export const VERDICT_LABEL: Record<string, string> = { ask: "聞く", hold: "保留", pass: "見送り" };
 export const TYPE_LABEL: Record<string, string> = {
@@ -57,6 +59,8 @@ export const TYPE_LABEL: Record<string, string> = {
   land: "土地",
   other: "未分類",
 };
+/** 対象＝買付の対象エリアの一覧の中、参考＝その外（12/11 松野さん決定）。一覧は re_target_areas */
+export const SCOPE_LABEL: Record<string, string> = { target: "対象", reference: "参考", unknown: "未判定" };
 export const PREF_LABEL: Record<string, string> = { "23": "愛知県", "21": "岐阜県", "24": "三重県" };
 export const PRECISION_LABEL: Record<string, string> = { lot: "番地まで", chome: "丁目まで", town: "町・字まで", city: "市区まで" };
 export const PRICE_BANDS: { key: string; label: string; min: number; max: number }[] = [
@@ -69,13 +73,14 @@ export const PRICE_BANDS: { key: string; label: string; min: number; max: number
 const pick = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export function parseFilters(sp: Record<string, string | string[] | undefined>): Filters {
-  const f = { pref: pick(sp.pref), month: pick(sp.month), price: pick(sp.price), verdict: pick(sp.verdict), type: pick(sp.type) };
+  const f = { pref: pick(sp.pref), month: pick(sp.month), price: pick(sp.price), verdict: pick(sp.verdict), type: pick(sp.type), scope: pick(sp.scope) };
   return {
     pref: f.pref in PREF_LABEL ? f.pref : "",
     month: /^\d{4}-\d{2}$/.test(f.month) ? f.month : "",
     price: PRICE_BANDS.some((b) => b.key === f.price) ? f.price : "",
     verdict: f.verdict in VERDICT_LABEL ? f.verdict : "",
     type: f.type in TYPE_LABEL ? f.type : "",
+    scope: f.scope in SCOPE_LABEL ? f.scope : "",
   };
 }
 
@@ -107,6 +112,7 @@ export function applyFilters(rows: LatestRow[], history: HistoryRow[], f: Filter
     }
     if (f.verdict && r.verdict !== f.verdict) return false;
     if (f.type && r.property_type !== f.type) return false;
+    if (f.scope && r.scope !== f.scope) return false;
     return true;
   });
 }
