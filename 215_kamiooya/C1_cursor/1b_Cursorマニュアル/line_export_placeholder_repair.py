@@ -224,14 +224,26 @@ def _pair_by_date(
     return pairs
 
 
+def block_is_one_on_one(block: MdBlock) -> bool:
+    """CHRLINE の 1対1 見出し（「…（LINE 1:1・CHRLINE sync）」）か。"""
+    return "1:1" in block.tag
+
+
 def repair_placeholders_in_content(
     content: str,
     messages: list[ExportMessage],
     *,
     include_media: bool = False,
+    chat_kind: str | None = None,
 ) -> tuple[str, RepairResult]:
+    """chat_kind: "1on1" なら 1対1 の欠けだけ、"group" ならグループの欠けだけを直す。
+    同じフォルダに両方があるので、グループの書き出しで 1対1 の欠けを埋めない（逆も）。None は従来どおり全部。"""
     blocks = iter_md_blocks(content)
     placeholders = [b for b in blocks if b.is_placeholder]
+    if chat_kind == "1on1":
+        placeholders = [b for b in placeholders if block_is_one_on_one(b)]
+    elif chat_kind == "group":
+        placeholders = [b for b in placeholders if not block_is_one_on_one(b)]
     if not include_media:
         placeholders = [b for b in placeholders if "[本文なし" in (b.summary + b.body)]
 

@@ -54,6 +54,7 @@ class ExportRoute:
     filename_hints: list[str]
     group: bool = False
     group_label: str = ""
+    append_since: str = ""
 
     def to_target(self) -> ExportTarget:
         return ExportTarget(
@@ -61,6 +62,7 @@ class ExportRoute:
             display_name=self.display_name,
             group=self.group,
             group_label=self.group_label,
+            append_since=self.append_since,
         )
 
 
@@ -133,6 +135,7 @@ def load_routes(path: Path) -> list[ExportRoute]:
                 filename_hints=[str(h).strip() for h in hints if str(h).strip()],
                 group=bool(item.get("group")),
                 group_label=str(item.get("group_label") or "").strip(),
+                append_since=str(item.get("append_since") or "").strip(),
             )
         )
     return routes

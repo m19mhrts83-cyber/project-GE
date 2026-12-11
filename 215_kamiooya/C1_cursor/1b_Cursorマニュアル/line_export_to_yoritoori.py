@@ -50,6 +50,8 @@ class ExportTarget:
     display_name: str
     group: bool = False
     group_label: str = ""
+    # 1対1 の補完用: この日（YYYY-MM-DD）より前の発言は追記しない（書き出しは全履歴が入るため）。空なら全部
+    append_since: str = ""
 
 
 @dataclass
@@ -189,11 +191,12 @@ def build_export_message_blocks(messages: list, target: ExportTarget) -> str:
     return "\n".join(parts)
 
 
-def filter_new_messages(content: str, messages: list) -> list:
+def filter_new_messages(content: str, messages: list, *, match_chrline_text: bool = False) -> list:
     """md にまだ無いメッセージだけを返す。
 
     公式エクスポートは毎回トーク全履歴が入るので、追記済みの行
     （日時・発言者・本文が同じ）は除く。同じ行が複数回ある場合は件数で合わせる。
+    match_chrline_text: CHRLINE が本文だけを1行で書いた分（1対1）も追記済みとみなす。
     """
     from line_export_placeholder_repair import _format_message_body
 
@@ -204,8 +207,24 @@ def filter_new_messages(content: str, messages: list) -> list:
         if "\n" not in key and existing[key] > 0:
             existing[key] -= 1
             continue
+        text = (msg.text or "").strip()
+        if match_chrline_text and text and "\n" not in text and existing[text] > 0:
+            existing[text] -= 1
+            continue
         new.append(msg)
     return new
+
+
+def filter_since(messages: list, since: str) -> list:
+    """since（YYYY-MM-DD）より前の発言を除く。空・読めない日付なら何もしない。"""
+    since = (since or "").strip()
+    if not since:
+        return messages
+    try:
+        day = datetime.strptime(since, "%Y-%m-%d").date()
+    except ValueError:
+        return messages
+    return [m for m in messages if m.when.date() >= day]
 
 
 def append_export_to_md(
@@ -262,6 +281,10 @@ def append_export_to_md(
     return heading, detail
 
 
+def _is_group_target(target: ExportTarget) -> bool:
+    return bool(target.group) or bool((target.group_label or "").strip())
+
+
 def import_line_export_file(
     path: Path,
     target: ExportTarget,
@@ -303,13 +326,24 @@ def import_line_export_file(
         if messages:
             content = md_path.read_text(encoding="utf-8")
             new_content, repair_result = repair_placeholders_in_content(
-                content, messages, include_media=False
+                content,
+                messages,
+                include_media=False,
+                chat_kind="group" if _is_group_target(target) else "1on1",
             )
             repaired_count = repair_result.replaced
             placeholders_remaining = repair_result.skipped_no_match
             placeholders_in_md = repair_result.placeholders_total
 
-            if repaired_count > 0 and not also_append:
+            if repaired_count > 0 and not also_append and target.append_since:
+                # 1対1 の補完: 欠けを直したうえで、打ち切りで MD に無い発言も追記する
+                if not dry_run:
+                    bak = md_path.with_suffix(md_path.suffix + ".bak-export-repair")
+                    if not bak.exists():
+                        bak.write_text(content, encoding="utf-8")
+                    md_path.write_text(new_content, encoding="utf-8")
+                decision = f"修復 {repaired_count} 件（対象 {placeholders_in_md} 件）→ 未収録分を追記"
+            elif repaired_count > 0 and not also_append:
                 decision = (
                     f"修復 {repaired_count} 件（対象 {placeholders_in_md} 件）"
                     f"→ 追記スキップ（重複防止・自動判定）"
@@ -334,7 +368,9 @@ def import_line_export_file(
                     decision=decision,
                 )
 
-            if placeholders_in_md == 0:
+            if decision:
+                pass
+            elif placeholders_in_md == 0:
                 decision = "修復対象プレースホルダーなし → 全文追記（自動判定）"
             elif repaired_count == 0:
                 decision = (
@@ -369,21 +405,39 @@ def import_line_export_file(
             message="同一内容を直近ですでに追記済み",
         )
 
+    if parsed_messages and not plain and target.append_since:
+        parsed_messages = filter_since(parsed_messages, target.append_since) or None
+        if not parsed_messages:
+            return ImportResult(
+                status="repaired" if repaired_count else "skipped_duplicate",
+                folder=target.folder,
+                md_path=md_path,
+                message=f"{decision or '追記なし'}（{target.append_since} 以降の発言なし）",
+                repaired_count=repaired_count,
+                export_messages=export_messages,
+                decision=decision,
+            )
+
     if parsed_messages and not plain and not no_dedup:
         total = len(parsed_messages)
         parsed_messages = filter_new_messages(
-            md_path.read_text(encoding="utf-8"), parsed_messages
+            md_path.read_text(encoding="utf-8"),
+            parsed_messages,
+            match_chrline_text=not _is_group_target(target),
         )
         if not parsed_messages:
             return ImportResult(
-                status="skipped_duplicate",
+                status="repaired" if repaired_count and target.append_since else "skipped_duplicate",
                 folder=target.folder,
                 md_path=md_path,
                 message=f"{total}件すべて追記済み",
+                repaired_count=repaired_count,
                 export_messages=export_messages,
+                decision=decision,
             )
         if len(parsed_messages) < total:
-            decision = f"追記済み {total - len(parsed_messages)}件を除いて追記"
+            skip_note = f"追記済み {total - len(parsed_messages)}件を除いて追記"
+            decision = f"{decision}・{skip_note}" if repaired_count and target.append_since else skip_note
 
     if parsed_messages and not plain and decision and "追記" in decision:
         decision = decision.replace("全文追記", f"{len(parsed_messages)}件を最新順に追記")
@@ -409,6 +463,7 @@ def import_line_export_file(
             heading=heading,
             message=detail,
             decision=decision or detail.replace("[dry-run] ", ""),
+            repaired_count=repaired_count,
             placeholders_in_md=placeholders_in_md,
             export_messages=export_messages,
         )
@@ -423,6 +478,7 @@ def import_line_export_file(
         heading=heading,
         message=f"追記しました: {md_path}（{detail}）",
         decision=decision or detail,
+        repaired_count=repaired_count,
         placeholders_in_md=placeholders_in_md,
         export_messages=export_messages,
     )

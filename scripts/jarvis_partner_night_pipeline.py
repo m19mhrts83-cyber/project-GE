@@ -229,6 +229,25 @@ def _ops_notice(
         print(f"⚠️ #ops 投稿失敗 exit={code}", file=sys.stderr)
 
 
+def _body_gap_notice(*, fails: list[str], dry: bool) -> None:
+    """LINE 本文の欠け（読めなかった・打ち切り）を #ops に1行。
+
+    LINE 取込そのものが失敗・スキップした晩は #report の ⚠️（失敗通知）に任せ、ここでは出さない。
+    """
+    line_failed = [f for f in fails if "line" in f.lower() or "LINE" in f or "run_patch" in f]
+    if line_failed:
+        print(f"📎 LINE本文の欠け通知: 出さなかった（LINE取込が失敗・スキップ → #report の⚠️に任せる: {line_failed}）")
+        return
+    try:
+        sys.path.insert(0, str(REPO / "scripts"))
+        from jarvis_line_body_gap_notice import format_log, load_config, run  # noqa: E402
+
+        result = run(load_config(), push=not dry)
+        print(format_log(result))
+    except Exception as e:  # 通知の失敗で夜枠を止めない
+        print(f"⚠️ LINE本文の欠け通知: 判定できない（{type(e).__name__}: {e}）", file=sys.stderr)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--apply", action="store_true", help="取込を実行（無いと dry）")
@@ -349,6 +368,9 @@ def main() -> int:
                 fails.append("line sync失敗（直近補完のみ）")
     elif not args.apply:
         print("# dry: LINE / 公式エクスポートは未実行（--apply で実行）")
+
+    if args.apply and not args.skip_line:
+        _body_gap_notice(fails=fails, dry=args.dry_run_slack or not args.push)
 
     total_line = line_n + export_n
     print(
