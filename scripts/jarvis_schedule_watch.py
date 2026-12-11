@@ -249,7 +249,7 @@ def judge_job(job: dict[str, Any], days: dict[str, dict[str, Any]], now: datetim
     base = last or job.get("first_seen") or now
     due, dead = deadline(plan, base, judge, job.get("observed_gap_min"))
     resumed: datetime | None = job.get("resumed_at")
-    if dead and resumed and plan.every_min is not None:
+    if dead and resumed and plan.every_min is not None and job.get("kind", "launchd") == "launchd":
         # Mac が寝ていた直後は、間隔で動く定時が1周するまで待つ
         dead = max(dead, resumed + timedelta(minutes=plan.every_min * 1.5 + 5))
     if dead and now > dead:
@@ -549,6 +549,45 @@ def build_row(job: dict[str, Any], st: dict[str, Any], now: datetime, cfg: dict[
     }
 
 
+def unverified(row: dict[str, Any], now: datetime, why: str) -> dict[str, Any]:
+    """確認先にアクセスできなかった回の行。🟢🟡だった物は「確かめられていない」＝⚪にし、連続日数も切る。
+    ⚫🔴は直ったと確かめられるまでそのまま残す。"""
+    out = {**row, "day": now.astimezone(JST).date().isoformat(), "updated_at": now.isoformat()}
+    if str(row.get("note") or "").startswith(why):
+        return out  # 続けて読めなかった回は、最初の回の書き方のまま
+    if row.get("state") in ("green", "yellow", "white"):
+        was = MARK.get(row.get("state") or "white", "")
+        out.update({"state": "white", "streak_days": 0, "note": f"{why}（確かめられていない・前回は{was}）"[:120]})
+    else:
+        out["note"] = f"{why}（前回の値）{row.get('note') or ''}"[:120]
+    return out
+
+
+def external_jobs(ext_cfg: list[dict[str, Any]], written_ids: set[str], jobs_state: dict[str, Any], fresh: set[str]) -> list[dict[str, Any]]:
+    """外のサービスで動く定時。書き込み口で書かれた事のある定時は日次として見る。書かれていない設定の行は ⚪。
+    「ext:banto-朝」のように設定の id と頭がそろった job_id は、室・持ち主を引き継ぎ、設定の行（⚪の置き場）は出さない。"""
+    def written(jid: str) -> bool:
+        return jid in fresh or (jobs_state.get(jid) or {}).get("last_from") == "writer"
+
+    ids = sorted(j for j in written_ids if j.startswith("ext:") and written(j))
+    out = []
+    for x in ext_cfg:
+        kids = [j for j in ids if j != x["id"] and j.startswith(x["id"] + "-")]
+        base = {"kind": "ext", "room": x.get("room"), "owner": x.get("owner"), "events": []}
+        for j in kids:
+            out.append({**base, "job_id": j, "label": f"{x.get('label') or x['id']}（{j[len(x['id']) + 1:]}）", "plan": Plan(every_min=1440)})
+        if x["id"] in ids:
+            out.append({**base, "job_id": x["id"], "label": x.get("label"), "plan": Plan(every_min=1440)})
+        elif not kids:
+            out.append({**base, "job_id": x["id"], "label": x.get("label"), "plan": Plan(), "watch": False,
+                        "why": x.get("why") or "外のサービスの中で動く"})
+    known = {o["job_id"] for o in out}
+    for j in ids:
+        if j not in known:  # 設定に無い外の定時（持ち主未定で出す）
+            out.append({"kind": "ext", "room": None, "owner": None, "events": [], "job_id": j, "label": j[4:], "plan": Plan(every_min=1440)})
+    return out
+
+
 def summarize(rows: list[dict[str, Any]]) -> dict[str, int]:
     out = {k: 0 for k in MARK}
     for r in rows:
@@ -615,7 +654,7 @@ def run(cfg: dict[str, Any], *, apply: bool, now: datetime | None = None, repo: 
     gha_at = _iso(state.get("gha_at"))
     # GitHub は呼びすぎない。間の回は予定だけ読み、前回までの記録で判定し直す
     gha_fetch = not (gha_at and (now - gha_at).total_seconds() / 60 < float(col.get("gha_min_interval_min", 55)))
-    collectors = collectors or {
+    collectors = collectors if collectors is not None else {
         "orca": lambda: collect_orca(cfg),
         "gha": lambda: collect_gha(cfg, repo, fetch=gha_fetch),
         "launchd": lambda: collect_launchd(cfg, jobs_state, now),
@@ -629,9 +668,7 @@ def run(cfg: dict[str, Any], *, apply: bool, now: datetime | None = None, repo: 
                 state["gha_at"] = now.isoformat()
         except Exception as e:  # 1種類の失敗で他を止めない。例外の本文は短く切る
             errors[kind] = f"{type(e).__name__}: {e}"[:120]
-    for x in cfg.get("external") or []:
-        jobs.append({"job_id": x["id"], "kind": "ext", "label": x.get("label"), "room": x.get("room"), "owner": x.get("owner"),
-                     "plan": Plan(), "events": [], "watch": False, "why": x.get("why") or "外のサービスの中で動く"})
+    ext_cfg = list(cfg.get("external") or [])
 
     # 書き込み口の行（Supabase）と Mac の控え
     since = (now.astimezone(JST).date() - timedelta(days=3)).isoformat()
@@ -654,9 +691,12 @@ def run(cfg: dict[str, Any], *, apply: bool, now: datetime | None = None, repo: 
     for w in wrows:
         wby.setdefault(w["job_id"], []).append(w)
 
+    jobs.extend(external_jobs(ext_cfg, set(wby) | set(jobs_state), jobs_state, set(wby)))
+
     keep = int(col.get("keep_days", 35))
     rows = []
     seen_ids = set()
+    unreadable = {k for k in errors if k in ("orca", "gha", "launchd")}
     for job in jobs:
         st = jobs_state.setdefault(job["job_id"], {})
         st["meta"] = {k: job.get(k) for k in ("kind", "label", "room", "owner")}
@@ -669,15 +709,15 @@ def run(cfg: dict[str, Any], *, apply: bool, now: datetime | None = None, repo: 
                 job = {**job, "watch": False, "why": st["absent_why"]}
         if job["job_id"] in wby:
             apply_writer(st, wby[job["job_id"]])
-            if job.get("watch") is False and job["kind"] == "ext":
-                job = {**job, "watch": None, "plan": Plan(every_min=1440)}  # 書き始めた外の定時は日次として見る
-        rows.append(build_row(job, st, now, cfg, resumed))
+        row = build_row(job, st, now, cfg, resumed)
+        if job.get("fetch_failed") and job.get("watch") is not False:
+            row = unverified(row, now, "今回は確認先を読めなかった")
+        rows.append(row)
         seen_ids.add(job["job_id"])
-    # 収集できなかった種類は、前回の行を「収集できず」のまま残す（正常にも0にもしない）
-    stale_kinds = {k for k, v in errors.items() if k in ("orca", "gha", "launchd")}
+    # 収集できなかった種類は、前回の行を残すが、確かめられていないので 🟢 には数えない
     for row in state.get("rows") or []:
-        if row["job_id"] not in seen_ids and row.get("kind") in stale_kinds:
-            rows.append({**row, "note": "収集できず（前回の値）"})
+        if row["job_id"] not in seen_ids and row.get("kind") in unreadable:
+            rows.append(unverified(row, now, "収集できず"))
     rows.sort(key=lambda r: (r.get("room") or "999", -RANK[r["state"]], str(r.get("label"))))
 
     meta = {"collected_at": now.isoformat(), "counts": summarize(rows), "total": len(rows),

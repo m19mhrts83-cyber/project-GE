@@ -280,8 +280,70 @@ class RunTest(unittest.TestCase):
 
             rows, meta = sw.run(self.CFG, apply=True, now=jst(2026, 12, 11, 12, 30), collectors={"orca": down}, **kw)
             kept = [r for r in rows if r["job_id"] == "orca:aaaaaaaa"]
-            self.assertEqual((kept[0]["state"], kept[0]["note"]), ("green", "収集できず（前回の値）"))
+            # 確認先にアクセスできなかった回は 🟢 に数えない（⚪・連続日数0）
+            self.assertEqual((kept[0]["state"], kept[0]["streak_days"]), ("white", 0))
+            self.assertIn("収集できず（確かめられていない・前回は🟢）", kept[0]["note"])
+            self.assertEqual(meta["counts"]["green"], 0)
             self.assertIn("orca", meta["errors"])
+            # 続けて読めなくても書き方は変わらない。読めたら 🟢 に戻る
+            rows, _ = sw.run(self.CFG, apply=True, now=jst(2026, 12, 11, 13), collectors={"orca": down}, **kw)
+            self.assertIn("前回は🟢", [r for r in rows if r["job_id"] == "orca:aaaaaaaa"][0]["note"])
+            rows, _ = sw.run(self.CFG, apply=True, now=jst(2026, 12, 11, 13, 30),
+                             collectors={"orca": lambda: self.jobs(jst(2026, 12, 11, 9))}, **kw)
+            self.assertEqual([r for r in rows if r["job_id"] == "orca:aaaaaaaa"][0]["state"], "green")
+
+    def test_red_stays_red_when_unreachable(self):
+        with tempfile.TemporaryDirectory() as td:
+            kw = dict(repo=Path(td), writer_rows=lambda since: [], push=lambda r, m: None)
+            sw.run(self.CFG, apply=True, now=jst(2026, 12, 11, 12), collectors={"orca": lambda: self.jobs(jst(2026, 12, 11, 9), "error")}, **kw)
+
+            def down():
+                raise RuntimeError("x")
+
+            rows, _ = sw.run(self.CFG, apply=True, now=jst(2026, 12, 11, 12, 30), collectors={"orca": down}, **kw)
+            self.assertEqual([r for r in rows if r["job_id"] == "orca:aaaaaaaa"][0]["state"], "red")
+
+    def test_single_unreadable_workflow_is_not_green(self):
+        job = {"job_id": "gha:a.yml", "kind": "gha", "label": "a.yml", "room": "300", "owner": None,
+               "plan": sw.Plan([sw.cron_entry("0 0 * * *", UTC)]),
+               "events": [{"at": jst(2026, 12, 11, 9), "result": "ok", "seen": None, "woke": None, "ref": "gh run 1", "why": None}]}
+        with tempfile.TemporaryDirectory() as td:
+            kw = dict(repo=Path(td), writer_rows=lambda since: [], push=lambda r, m: None)
+            cfg = {**self.CFG, "external": []}
+            rows, _ = sw.run(cfg, apply=True, now=jst(2026, 12, 11, 12), collectors={"gha": lambda: [dict(job)]}, **kw)
+            self.assertEqual(rows[0]["state"], "green")
+            rows, _ = sw.run(cfg, apply=True, now=jst(2026, 12, 11, 13, 30),
+                             collectors={"gha": lambda: [{**job, "events": [], "fetch_failed": True}]}, **kw)
+            self.assertEqual(rows[0]["state"], "white")
+            self.assertIn("今回は確認先を読めなかった", rows[0]["note"])
+
+    def test_external_job_leaves_white_once_it_writes(self):
+        cfg = {**self.CFG, "external": [{"id": "ext:hawk", "label": "ホーク", "room": "000"},
+                                        {"id": "ext:banto", "label": "番頭さんの巡回", "room": "000", "owner": "番頭さん"}]}
+        beat = {"job_id": "ext:banto", "day": "2026-12-11", "runs": 1, "fails": 0, "seen": 7,
+                "last_run_at": jst(2026, 12, 11, 5, 50).isoformat(), "last_result": "ok", "note": None}
+        with tempfile.TemporaryDirectory() as td:
+            kw = dict(repo=Path(td), collectors={}, push=lambda r, m: None)
+            st = lambda rows: {r["job_id"]: r["state"] for r in rows}  # noqa: E731
+            rows, _ = sw.run(cfg, apply=True, now=jst(2026, 12, 11, 5), writer_rows=lambda since: [], **kw)
+            self.assertEqual(st(rows), {"ext:hawk": "white", "ext:banto": "white"})
+            rows, _ = sw.run(cfg, apply=True, now=jst(2026, 12, 11, 6), writer_rows=lambda since: [beat], **kw)
+            self.assertEqual(st(rows), {"ext:hawk": "white", "ext:banto": "green"})
+            self.assertEqual([r["seen"] for r in rows if r["job_id"] == "ext:banto"], [7])
+            # 書かなくなったら ⚪ に戻さず、1日半で ⚫（書き込み口の行が3日の窓から消えた後も）
+            rows, _ = sw.run(cfg, apply=True, now=jst(2026, 12, 16, 6), writer_rows=lambda since: [], **kw)
+            self.assertEqual(st(rows), {"ext:hawk": "white", "ext:banto": "black"})
+
+    def test_external_child_id_inherits_room(self):
+        cfg = {**self.CFG, "external": [{"id": "ext:banto", "label": "番頭さんの巡回", "room": "000", "owner": "番頭さん"}]}
+        beat = {"job_id": "ext:banto-morning", "day": "2026-12-11", "runs": 1, "fails": 0, "seen": None,
+                "last_run_at": jst(2026, 12, 11, 5, 50).isoformat(), "last_result": "ok", "note": None}
+        other = {**beat, "job_id": "ext:someone"}
+        with tempfile.TemporaryDirectory() as td:
+            rows, _ = sw.run(cfg, apply=True, now=jst(2026, 12, 11, 6), repo=Path(td), collectors={},
+                             writer_rows=lambda since: [beat, other], push=lambda r, m: None)
+            got = {r["job_id"]: (r["state"], r["room"], r["owner"]) for r in rows}
+            self.assertEqual(got, {"ext:banto-morning": ("green", "000", "番頭さん"), "ext:someone": ("green", None, None)})
 
     def test_absent_workflow_stays_white_between_github_calls(self):
         gone = {"job_id": "gha:local-only.yml", "kind": "gha", "label": "local-only.yml", "room": None, "owner": None,
