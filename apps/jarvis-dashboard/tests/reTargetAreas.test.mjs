@@ -93,3 +93,22 @@ test('anon / authenticated は読めない', async () => {
                                    has_table_privilege('service_role', 'v_re_prop_latest', 'select') c`);
   assert.deepEqual(r.rows[0], { a: false, b: false, c: true });
 });
+
+test('確定（12/11 回答）: 125行とも下書きを外し、決めた日・人と回答の出典が付く。2回当てても出典は1つ', async () => {
+  const CONFIRM = readFileSync(new URL('../supabase/migrations/20261213_re_target_areas_confirm.sql', import.meta.url), 'utf8');
+  const fresh = new PGlite();
+  await fresh.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+                    grant usage on schema public to anon, authenticated, service_role;`);
+  await fresh.exec(BASE);
+  await fresh.exec(SQL);
+  await fresh.exec(CONFIRM);
+  await fresh.exec(CONFIRM);
+  const r = await fresh.query(`select count(*)::int n,
+      count(*) filter (where not is_draft and decided_on = '2026-12-11' and decided_by = '松野さん（owner）')::int ok,
+      count(*) filter (where scope = 'target')::int t,
+      max((select count(*) from jsonb_array_elements(sources) s where s->>'by' = '松野さん（owner）'))::int answers
+    from re_target_areas`);
+  assert.deepEqual(r.rows[0], { n: 125, ok: 125, t: 125, answers: 1 });
+  const sheet = await fresh.query(`select count(*)::int c from re_target_areas where in_planning_sheet`);
+  assert.equal(sheet.rows[0].c, 16);
+});
