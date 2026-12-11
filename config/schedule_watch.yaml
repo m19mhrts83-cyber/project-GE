@@ -60,6 +60,7 @@ owners:
     - { match: "jarvis-reply-draft-211.yml", room: "200", owner: "211" }
     - { match: "todoist-*.yml", room: "300" }
     - { match: "ops-health-315.yml", room: "300", owner: "315" }
+    - { match: "security-weekly.yml", room: "300", owner: "315" }
     - { match: "comment-dispatch-failover.yml", room: "300", owner: "317" }
     - { match: "loopware-weekly-review.yml", room: "300" }
     - { match: "agent-maturity-weekly.yml", room: "300" }
@@ -74,6 +75,7 @@ owners:
     - { match: "agent-team-sync.yml", room: "800" }
     - { match: "kamiooya-*.yml", room: "002" }
     - { match: "westudy-*.yml", room: "002" }
+    - { match: "supabase-nightly-backup.yml", room: "000" }
   launchd:
     - { match: "jarvis.partner-111-night", room: "100", owner: "111" }
     - { match: "jarvis.line-export-poll", room: "100" }
@@ -115,6 +117,28 @@ owners:
     - { match: "jarvis.main-checkout-sync", room: "000" }
     - { match: "jarvis.gha-precise-kick", room: "000" }
     - { match: "jarvis.claude-worktree-cleanup", room: "000" }
+    # 2026-12-12 大佐の振り分け: 室をまたぐ土台・個人向けの入口は 000（大佐）
+    - { match: "jarvis.bedtime-notice", room: "000" }
+    - { match: "jarvis.private-backup", room: "000" }
+    - { match: "jarvis.repo-mirror", room: "000" }
+    - { match: "jarvis.ms-graph-refresh-gha-sync", room: "000" }
+    - { match: "jarvis.relogin-listener", room: "000" }
+    - { match: "jarvis.open-chrome-local", room: "000" }
+    - { match: "jarvis.screen-unlock-catchup", room: "000" }
+    - { match: "jarvis.bucho-inbox-poll", room: "000" }
+    - { match: "jarvis.flat-ai-worker", room: "000" }
+    - { match: "jarvis.flowforge-edit-queue", room: "000" }
+    - { match: "jarvis.jpr-auto-transcribe", room: "000" }
+    - { match: "jarvis.news-feedback-sync", room: "000" }
+    - { match: "jarvis.notebooklm-workbench", room: "000" }
+    - { match: "jarvis.obsidian-review-inbox", room: "000" }
+    - { match: "jarvis.weather-morning-brief", room: "000" }
+    # 700室（711〜715。隊長が不在のため大佐が預かる）
+    - { match: "friday.family-meeting-weekly*", room: "700", owner: "715" }
+    - { match: "jarvis.family-journal-weekly", room: "700", owner: "711" }
+    - { match: "jarvis.quiet-edge-journal-sync", room: "700", owner: "711" }
+    - { match: "jarvis.advisor-weekly-pack", room: "700", owner: "712" }
+    - { match: "jarvis.karate-advisor-sync", room: "700", owner: "712" }
 
 # ---- 定時ごとの上書き（定時ID で指定） ----
 # zero_ok: true     … 0件・起きないのが普通（🟡にしない）。松野さんが「0件が普通」と決めた物だけ書く
@@ -124,8 +148,13 @@ owners:
 # interval_min: 60  … 予定を読めない定時の間隔（分）
 overrides: {}
 
-# ---- 外のサービスで動く定時（こちらからは集められない＝⚪見張りなし。書き込み口を呼べば状態が付く） ----
+# ---- 外のサービスで動く定時 ----
+# こちらからは集められないので、何も書かれていない間は ⚪見張りなし で画面に出す。
+# 書き込み口（scripts/jarvis_heartbeat.py）で書かれた定時は、⚪から外れて日次の定時として見る（1日半書かれなければ ⚫）。
+#   job_id は「ext:banto」そのもの、または「ext:banto-朝の巡回」のように頭をそろえた名前。頭がそろっていれば室と持ち主を引き継ぐ。
 # 差し替え: 名前と室
 external:
-  - { id: "ext:hawk", label: "ホーク（Grok）の定時", room: "000", why: "外のサービスの中で動く。書き込み口の利用を相談中" }
-  - { id: "ext:banto", label: "番頭さんの巡回", room: "000", why: "外のサービスの中で動く。書き込み口の利用を相談中" }
+  # ホークの定時は当面 ⚪ のまま画面に出す（2026-12-12 大佐）
+  - { id: "ext:hawk", label: "ホーク（Grok）の定時", room: "000", owner: "ホーク", why: "外のサービスの中で動く（当面は見張りなし）" }
+  # 番頭さんは自分で書き込み口を使って記録する（2026-12-12 大佐）。書かれた時から ⚪ を外す
+  - { id: "ext:banto", label: "番頭さんの巡回", room: "000", owner: "番頭さん", why: "外のサービスの中で動く。番頭さんが書き始めたら見張る" }
