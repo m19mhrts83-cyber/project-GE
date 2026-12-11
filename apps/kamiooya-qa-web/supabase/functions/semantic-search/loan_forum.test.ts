@@ -19,17 +19,29 @@ Deno.test('only 融資情報1 and 融資情報2 are excluded; 資金調達 and o
 });
 
 Deno.test('loan info searches are recognised; questions about loans in lesson videos are not',()=>{
- for(const q of ['最近の融資情報で金利が低い銀行は？','融資情報を教えて','今どこの銀行が融資してくれる？','金利が低い金融機関はどこ？','最新の融資事例を一覧にして','最近、地銀で融資が通った例はある？'])assert.ok(isLoanInfoRequest(q),q);
+ for(const q of ['最近の融資情報で金利が低い銀行は？','融資情報を教えて','今どこの銀行が融資してくれる？','金利が低い金融機関はどこ？'])assert.ok(isLoanInfoRequest(q),q);
  for(const q of ['講座動画で融資について話している所は？','融資の審査について解説している動画を探して','2026年11月のグルコンの融資情報を一覧にして','公庫の融資を受けるための準備は？','火災保険の見直し方','金利上昇のリスクへの備え方'])assert.ok(!isLoanInfoRequest(q),q);
 });
 
 // 12/10 松野さん決定「中（今村さん案）」: 決まった答えは"最新の融資情報そのもの"だけ。事例・体験は通常の検索で答え、末尾に1行。
 Deno.test('only requests for the latest loan info get the fixed answer; case/experience questions are answered normally',()=>{
- const latest=['最近の融資情報で金利が低い銀行は？','最新の融資情報を一覧化して','滋賀銀行の最新の融資条件・金利は？','今どこの銀行が融資してくれる？','融資を受けたいのですが、どこの銀行がいい？','最新の融資事例を一覧にして'];
+ const latest=['最近の融資情報で金利が低い銀行は？','最新の融資情報を一覧化して','滋賀銀行の最新の融資条件・金利は？','今どこの銀行が融資してくれる？','融資を受けたいのですが、どこの銀行がいい？'];
  for(const q of latest){assert.ok(isLoanInfoRequest(q),q);assert.ok(!isLoanCaseRequest(q),q);}
  const cases=['築10年前後の木造アパートへの滋賀銀行の融資事例を調べて','滋賀銀行で融資を受けた事例','地銀から融資を借りられた体験談はある？','信金の融資実績を教えて','公庫で融資を受けた人の成果報告'];
  for(const q of cases){assert.ok(!isLoanInfoRequest(q),q);assert.ok(isLoanCaseRequest(q),q);}
  for(const q of ['火災保険の見直し方','講座動画で融資を受けた事例を話している所は？','公庫の融資を受けるための準備は？'])assert.ok(!isLoanCaseRequest(q),q);
+});
+
+// 12/11 目黒さん依頼: 成果報告・事例・実績を材料に指定した質問は、「最新」「金利」が付いても成果報告から答える側。
+Deno.test('questions that name 成果報告・事例・実績 as the source go to the case side even with 最新・金利',()=>{
+ const cases=['最新の成果報告から、オリックス銀行の金利情報を出して','成果報告から、オリックス銀行で購入した実績を出して',
+  '成果報告から、地銀の融資条件を出して','最新の融資事例を一覧にして','最近、地銀で融資が通った例はある？','最新の成果報告で金利が低い銀行は？',
+  '成果報告から最新の融資情報を出して'];
+ for(const q of cases){assert.ok(!isLoanInfoRequest(q),q);assert.ok(isLoanCaseRequest(q),q);}
+ const fixed=['最新の融資情報を教えて','融資情報1を一覧にして','融資情報の投稿を一覧にして','融資情報2の最新の投稿をまとめて',
+  '最新のオリックス銀行の金利は？','滋賀銀行の最新の融資条件・金利は？','融資情報の投稿から事例を出して','最近の融資情報で実績のある銀行は？'];
+ for(const q of fixed){assert.ok(isLoanInfoRequest(q),q);assert.ok(!isLoanCaseRequest(q),q);}
+ assert.ok(buildAnswerPrompt('q','ctx','' as any,'',true).includes('成果報告を材料に指定している時'));
 });
 
 Deno.test('the case footer is one line from one constant and is not doubled',()=>{
@@ -174,4 +186,19 @@ Deno.test('members without loan_policy get no footer on a loan case question',as
   assert.equal(out.answer,'事例の回答（コミュニティ1）');assert.ok(prompts[0].includes('LOAN-ONE-本文'));
   assert.equal(events.at(-1).meta.loan_case_footer,undefined);
  }finally{restore();}
+});
+
+// 12/11 目黒さん依頼: 2つの質問が同じ側（成果報告から答える・融資情報1・2は根拠0件）になる
+Deno.test('the two 12/11 questions are both answered from 成果報告 without 融資情報1・2',async()=>{
+ for(const query of ['最新の成果報告から、オリックス銀行の金利情報を出して','成果報告から、オリックス銀行で購入した実績を出して']){
+  const prompts:string[]=[],events:any[]=[];
+  const restore=caseFixture(prompts,events,'事例の回答（コミュニティ1）');
+  try{
+   const out=await (await call({query,comment_limit:100,loan_policy:true})).json();
+   assert.equal(prompts.length,1,query);assert.ok(!prompts[0].includes(LOAN_INFO_MARKER),query);
+   assert.ok(prompts[0].includes('REPORT-本文'),query);assert.ok(!prompts[0].includes('LOAN-ONE'),query);
+   assert.notEqual(out.answer,EXPECTED);assert.ok(out.answer.startsWith('事例の回答'),query);assert.ok(out.answer.endsWith('\n\n'+LOAN_CASE_FOOTER),query);
+   assert.deepEqual(out.relatedComments.map((c:any)=>c.comment_id),['report'],query);
+  }finally{restore();}
+ }
 });
