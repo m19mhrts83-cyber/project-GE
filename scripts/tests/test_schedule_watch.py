@@ -266,6 +266,8 @@ class RunTest(unittest.TestCase):
             ops = json.loads((repo / ".jarvis_state" / "schedule_watch.json").read_text(encoding="utf-8"))
             self.assertEqual([r["status"] for r in ops["rows"] if r["id"] == "orca:aaaaaaaa"], ["stopped"])
             self.assertIn("⚫1本（朝の定時）", meta["night_line"])
+            self.assertEqual(sorted(meta["daily"]), ["2026-12-11", "2026-12-12"])
+            self.assertEqual(meta["daily"]["2026-12-11"]["green"], 1)
 
     def test_failed_collection_keeps_previous_rows(self):
         with tempfile.TemporaryDirectory() as td:
