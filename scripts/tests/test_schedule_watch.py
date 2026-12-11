@@ -208,6 +208,37 @@ class LaunchdTest(unittest.TestCase):
             self.assertEqual(sw.collect_launchd(cfg, {}, now, run_cmd=boom, agents_dir=d)[0]["watch"], False)
 
 
+class GhaTest(unittest.TestCase):
+    def repo(self, td):
+        d = Path(td) / ".github" / "workflows"
+        d.mkdir(parents=True)
+        for n in ("a.yml", "local-only.yml"):
+            (d / n).write_text('on:\n  schedule:\n    - cron: "0 21 * * *"\n', encoding="utf-8")
+        (d / "no-schedule.yml").write_text("on: push\n", encoding="utf-8")
+        return Path(td)
+
+    def test_one_missing_workflow_does_not_stop_the_rest(self):
+        def gh(cmd, **_k):
+            if "local-only.yml" in cmd:
+                raise RuntimeError("HTTP 404: workflow local-only.yml not found on the default branch")
+            return json.dumps([{"databaseId": 1, "createdAt": "2026-12-11T21:00:00Z", "conclusion": "success", "event": "schedule", "status": "completed"},
+                               {"databaseId": 2, "createdAt": "2026-12-11T22:00:00Z", "conclusion": "success", "event": "pull_request", "status": "completed"}])
+
+        with tempfile.TemporaryDirectory() as td:
+            jobs = {j["job_id"]: j for j in sw.collect_gha({}, self.repo(td), run_cmd=gh)}
+        self.assertEqual(sorted(jobs), ["gha:a.yml", "gha:local-only.yml"])
+        self.assertEqual(len(jobs["gha:a.yml"]["events"]), 1)  # PR での起動は定時に数えない
+        self.assertEqual(jobs["gha:local-only.yml"]["watch"], False)
+
+    def test_all_failing_raises(self):
+        def gh(cmd, **_k):
+            raise RuntimeError("error connecting to api.github.com")
+
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(RuntimeError):
+                sw.collect_gha({}, self.repo(td), run_cmd=gh)
+
+
 class RunTest(unittest.TestCase):
     CFG = {"judge": JUDGE, "collect": {}, "external": [{"id": "ext:hawk", "label": "外", "room": "000"}]}
 

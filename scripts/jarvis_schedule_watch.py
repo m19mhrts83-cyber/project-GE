@@ -372,13 +372,25 @@ def owner_of(kind: str, name: str, cfg: dict[str, Any]) -> tuple[str | None, str
 def collect_gha(cfg: dict[str, Any], repo: Path = REPO, run_cmd=_run, fetch: bool = True) -> list[dict[str, Any]]:
     """fetch=False は GitHub を呼ばず、予定だけ読む（前回までの記録で判定し直す）。"""
     events = set((cfg.get("collect") or {}).get("gha_events") or ["schedule", "workflow_dispatch"])
-    jobs = []
+    jobs: list[dict[str, Any]] = []
+    failed: list[str] = []
     for f in sorted((repo / ".github" / "workflows").glob("*.yml")):
         plan = gha_plan(f.read_text(encoding="utf-8"))
         if not plan.known:
             continue
-        rows = json.loads(run_cmd(["gh", "run", "list", "-w", f.name, "-L", "40", "--json",
-                                   "databaseId,createdAt,conclusion,event,status"], cwd=repo) or "[]") if fetch else []
+        room, owner = owner_of("gha", f.name, cfg)
+        job = {"job_id": f"gha:{f.name}", "kind": "gha", "label": f.name, "room": room, "owner": owner, "plan": plan, "events": []}
+        jobs.append(job)
+        try:
+            rows = json.loads(run_cmd(["gh", "run", "list", "-w", f.name, "-L", "40", "--json",
+                                       "databaseId,createdAt,conclusion,event,status"], cwd=repo) or "[]") if fetch else []
+        except Exception as e:
+            # 1本読めなくても他を止めない（例: 手元にだけあって GitHub にまだ無い workflow）
+            failed.append(f"{f.name}: {type(e).__name__}: {e}"[:100])
+            job["fetch_failed"] = True
+            if "not found on the default branch" in str(e):
+                job.update({"watch": False, "why": "GitHub にまだ無い（手元だけの workflow）"})
+            continue
         evs = []
         for r in rows:
             at, con = _iso(r.get("createdAt")), r.get("conclusion")
@@ -387,9 +399,9 @@ def collect_gha(cfg: dict[str, Any], repo: Path = REPO, run_cmd=_run, fetch: boo
             bad = con != "success"
             evs.append({"at": at, "result": "error" if bad else "ok", "seen": None, "woke": None,
                         "ref": f"gh run {r.get('databaseId')}", "why": f"GitHub の結果 {con}" if bad else None})
-        room, owner = owner_of("gha", f.name, cfg)
-        jobs.append({"job_id": f"gha:{f.name}", "kind": "gha", "label": f.name, "room": room, "owner": owner,
-                     "plan": plan, "events": evs})
+        job["events"] = evs
+    if jobs and len(failed) == len(jobs):
+        raise RuntimeError(failed[0])  # 全部読めない＝GitHub に繋がらない。前回の値を残す
     return jobs
 
 
