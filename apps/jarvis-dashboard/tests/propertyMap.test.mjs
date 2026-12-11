@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyFilters, countByMuni, jstMonth, makeProjection, mapPoints, median, parseFilters, shadeStep } from '../lib/propertyMap.ts';
+import { applyFilters, bboxOf, countByMuni, fitBox, jstMonth, makeProjection, mapPoints, median, parseFilters, shadeStep } from '../lib/propertyMap.ts';
 
 const row = (id, extra = {}) => ({
   property_id: id, address_raw: 'x', pref_code: '23', pref_name: '愛知県', muni_code: '23114', city_name: '名古屋市', ward_name: '緑区',
@@ -58,4 +58,25 @@ test('境界ファイル: 東海3県の140市区町村が全部あり、投影�
   const [, yNorth] = p.project(136.9, 36.0);
   const [, ySouth] = p.project(136.9, 34.5);
   assert.ok(yNorth < ySouth);
+});
+
+test('寄せる枠: 物件のある範囲＋余白。全体より大きくせず、はみ出さない。何も無ければ null', () => {
+  const full = { width: 640, height: 1000 };
+  assert.equal(fitBox([], full), null);
+  const b = fitBox([{ x: 300, y: 600, w: 100, h: 80 }, { x: 420, y: 700, w: 0, h: 0 }], full);
+  assert.ok(b.x <= 300 && b.y <= 600 && b.x + b.w >= 420 && b.y + b.h >= 700);
+  assert.ok(b.h / b.w <= 1.4 + 1e-9 && b.h / b.w >= 0.75 - 1e-9);
+  assert.ok(b.w < full.width && b.h < full.height);
+  const edge = fitBox([{ x: 0, y: 990, w: 10, h: 10 }], full);
+  assert.ok(edge.x >= 0 && edge.y + edge.h <= full.height + 1e-9);
+  const big = fitBox([{ x: 0, y: 0, w: 640, h: 1000 }], full);
+  assert.ok(big.w <= 640 && big.h <= 1000);
+});
+
+test('境界の外枠は投影の範囲に入る', () => {
+  const geo = JSON.parse(readFileSync(new URL('../data/tokaiMunicipalities.json', import.meta.url), 'utf8'));
+  const p = makeProjection(geo.features, 640);
+  const nagoyaMidori = geo.features.find((f) => f.properties.code === '23114');
+  const bx = bboxOf(nagoyaMidori.geometry, p);
+  assert.ok(bx.x >= 0 && bx.y >= 0 && bx.x + bx.w <= 640 + 1e-6 && bx.y + bx.h <= p.height + 1e-6 && bx.w > 0);
 });
