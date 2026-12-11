@@ -58,10 +58,13 @@ class ObserveTests(unittest.TestCase):
         self.assertIn('読取不可', r['slack_text'])
 
     def test_approval_and_finite_expiry_required(self):
-        for approved, until in [(None, None), ('false', '2026-12-12'), ('true', ''),
-                                ('true', '2026-11-13'), ('true', '2027-01-01')]:
+        for approved, until in [(None, None), ('false', '2027-01-09'), ('true', ''),
+                                ('true', '2026-11-13'), ('true', '2027-01-10')]:
             self.assertFalse(monitor.posting_allowed(NOW, approved, until))
-        self.assertTrue(monitor.posting_allowed(NOW, 'true', '2026-12-12'))
+        self.assertTrue(monitor.posting_allowed(NOW, 'true', '2027-01-09'))
+        last = datetime(2027, 1, 9, 9, 30, tzinfo=report.JST)
+        self.assertTrue(monitor.posting_allowed(last, 'true', '2027-01-09'))
+        self.assertFalse(monitor.posting_allowed(last.replace(day=10), 'true', '2027-01-09'))
 
     def test_normal_days_still_generate_message(self):
         d = database()
@@ -79,7 +82,7 @@ class ObserveTests(unittest.TestCase):
         self.assertLessEqual(len(alert.splitlines()), 5)
 
     def test_normal_day_never_posts_even_when_approved(self):
-        env = {'ASSET618_REPORT_APPROVED': 'true', 'ASSET618_REPORT_UNTIL': '2026-12-12',
+        env = {'ASSET618_REPORT_APPROVED': 'true', 'ASSET618_REPORT_UNTIL': '2027-01-09',
                'SLACK_WEBHOOK_AI_TEAM_REPORT': 'http://127.0.0.1:9/x'}
         with tempfile.TemporaryDirectory() as tmp, patch.object(monitor, 'db_client'), \
              patch.object(monitor, 'read_database', return_value=database()), \

@@ -29,7 +29,7 @@ LABELS = {
     'sbinet_alt': '住信SBI-A', 'sbinet_main': '住信SBI-B', 'shiga_kusatsu': '滋賀銀行',
     'smbc_kariya': '三井住友銀行', 'suica': 'Suica', 'tokai_roukin': '東海ろうきん', 'wallet': '現金',
 }
-END = valid_day('2026-12-12')  # Four weeks; no silent extension.
+END = valid_day('2027-01-09')  # Owner extended four weeks on 2026-12-11; no silent extension.
 # Owner decision (2026-11-29 Slack #report): small amount, not relied on -> do not track.
 OWNER_EXCLUDED = {'sony_life_sovani_kids'}
 
