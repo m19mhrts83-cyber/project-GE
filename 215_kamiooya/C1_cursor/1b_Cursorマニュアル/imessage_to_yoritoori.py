@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """
-Mac の iMessage/SMS（chat.db）から受信メッセージを取得し、
-連絡先一覧の phones と照合して該当フォルダの やり取り.md に追記する。
+Mac の iMessage/SMS（chat.db）から受信メッセージと、iPhone/Mac から自分で送った
+メッセージ（is_from_me=1）を取得し、連絡先一覧の phones と照合して
+該当フォルダの やり取り.md に追記する。
+
+見出しの区別（下流の夜の仕分け・台帳はこの語で送受信を見分ける）:
+  受信: ### 日時｜相手名｜相手から返信（SMS/iMessage）｜要約
+  送信: ### 日時｜相手名｜自分から送信（SMS/iMessage）｜要約
+送信文は、yoritoori_send.py 等が送る前に書いた「自分から送信」と同じ文が
+前後 SENT_DEDUP_MINUTES 分以内にあれば書かない（二重保存を防ぐ）。
 
 添付は message_attachment_join 経由で取得し、
 1.受信添付(Stock)/YYYY-MM-DD/ へコピー（Gmail / Chatwork と同様）。
@@ -16,6 +23,7 @@ Mac の iMessage/SMS（chat.db）から受信メッセージを取得し、
   python imessage_to_yoritoori.py
   python imessage_to_yoritoori.py --backfill-attachments
   python imessage_to_yoritoori.py --backfill-attachments --partner LEAF
+  python imessage_to_yoritoori.py --backfill-sent --since 2026-05-01 --dry-run
 """
 
 import argparse
@@ -25,7 +33,8 @@ import re
 import shutil
 import sqlite3
 import sys
-from datetime import datetime
+import unicodedata
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import yaml
@@ -49,6 +58,21 @@ PROCESSED_JSON = Path.home() / ".cursor" / "imessage_processed.json"
 
 # Apple date epoch: 2001-01-01 00:00:00 UTC
 APPLE_EPOCH = 978307200
+
+SOURCE_LABEL = "SMS/iMessage"
+RECEIVED_LABEL = f"相手から返信（{SOURCE_LABEL}）"
+SENT_LABEL = f"自分から送信（{SOURCE_LABEL}）"
+# 送信文の二重保存判定の幅（分）。送る前に書く経路と chat.db の時刻のずれを吸収する
+SENT_DEDUP_MINUTES = 15
+# 送信文の二重判定で比べる本文の先頭文字数
+SENT_DEDUP_PREFIX = 40
+
+# 既存の送信見出しの言い方（経路ごとに揺れがある）
+_SENT_LABEL_RE = re.compile(r"(自分|こちら)から(送信|返信)")
+
+_HEADING_RE = re.compile(
+    r"^### (\d{4}/\d{2}/\d{2})(?: (\d{1,2}:\d{2}))?｜[^｜\n]*｜([^｜\n]*)｜", re.M
+)
 
 
 def normalize_phone(phone):
@@ -262,40 +286,129 @@ def _attach_block(attachment_names: list[str] | None) -> str:
     return "\n**添付ファイル**: " + ", ".join(attachment_names) + "（添付フォルダに保存）\n"
 
 
+def _sent_attach_block(attachment_names: list[str] | None) -> str:
+    if not attachment_names:
+        return ""
+    return "\n**添付ファイル**: " + ", ".join(attachment_names) + "（送信分・ファイルは保存しない）\n"
+
+
+def _norm_body(text: str) -> str:
+    t = unicodedata.normalize("NFKC", text or "")
+    return re.sub(r"\s+", "", t)
+
+
+def _parse_heading_dt(date_part: str, time_part: str | None) -> datetime | None:
+    try:
+        if time_part:
+            return datetime.strptime(f"{date_part} {time_part}", "%Y/%m/%d %H:%M")
+        return datetime.strptime(date_part, "%Y/%m/%d")
+    except ValueError:
+        return None
+
+
+def iter_md_blocks(content: str):
+    """やり取り.md の見出しブロックを (日時, 種別ラベル, 本文) で返す。"""
+    matches = list(_HEADING_RE.finditer(content))
+    for i, m in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(content)
+        body = content[m.end() : end]
+        nl = body.find("\n")
+        body = body[nl + 1 :] if nl >= 0 else ""
+        cut = body.find("\n---")
+        if cut >= 0:
+            body = body[:cut]
+        yield _parse_heading_dt(m.group(1), m.group(2)), m.group(3), body
+
+
+def sent_already_recorded(content: str, date_str: str, body: str) -> bool:
+    """同じ送信文が送信見出し（自分から送信／こちらから送信 等）で近い時刻に書かれていれば True。"""
+    try:
+        when = datetime.strptime(date_str, "%Y/%m/%d %H:%M")
+    except ValueError:
+        return False
+    want = _norm_body(body)[:SENT_DEDUP_PREFIX]
+    if not want:
+        return False
+    window = timedelta(minutes=SENT_DEDUP_MINUTES)
+    for dt, label, existing in iter_md_blocks(content):
+        if not _SENT_LABEL_RE.search(label) or dt is None:
+            continue
+        # 時刻なし見出し（日付だけ）は同じ日なら近いとみなす
+        if dt.hour == 0 and dt.minute == 0 and dt.date() == when.date():
+            pass
+        elif abs(dt - when) > window:
+            continue
+        have = _norm_body(existing)
+        if want in have or (have and have[:SENT_DEDUP_PREFIX] in _norm_body(body)):
+            return True
+    return False
+
+
+def _insert_block(content: str, block: str, date_str: str, *, sorted_insert: bool) -> str:
+    """時系列見出しの直後（新しい順の先頭）へ入れる。sorted_insert なら日時の位置へ入れる。"""
+    marker = "## やり取り（時系列）"
+    head = find_timeline_heading(content)
+    if head < 0:
+        return content + block
+    if sorted_insert:
+        try:
+            when = datetime.strptime(date_str, "%Y/%m/%d %H:%M")
+        except ValueError:
+            when = None
+        if when is not None:
+            for m in _HEADING_RE.finditer(content, head):
+                dt = _parse_heading_dt(m.group(1), m.group(2))
+                if dt is not None and dt <= when:
+                    pos = m.start()
+                    return content[:pos] + block.strip() + "\n\n" + content[pos:]
+            return content.rstrip() + "\n\n" + block.strip() + "\n"
+    pos = head + len(marker)
+    return content[:pos].rstrip() + "\n\n" + block.strip() + "\n\n" + content[pos:].lstrip()
+
+
 def append_to_yoritoori(
     folder_path,
     partner_name,
     date_str,
     body,
-    source="SMS/iMessage",
+    source=SOURCE_LABEL,
     *,
     attachment_names: list[str] | None = None,
+    is_sent: bool = False,
+    sorted_insert: bool = False,
+    dry_run: bool = False,
 ):
+    """やり取り.md に1通追記。戻り値: "appended" / "duplicate" / "missing"。"""
     md_path = BASE_DIR / folder_path / YORITOORI_FILENAME
     if not md_path.exists():
         print(f"{YORITOORI_FILENAME} が見つかりません: {md_path}", file=sys.stderr)
-        return False
+        return "missing"
+
+    content = md_path.read_text(encoding="utf-8")
+    if is_sent and sent_already_recorded(content, date_str, body):
+        return "duplicate"
 
     summary = make_summary(body)
-    attach = _attach_block(attachment_names)
-    content = md_path.read_text(encoding="utf-8")
+    if is_sent:
+        label = f"自分から送信（{source}）"
+        attach = _sent_attach_block(attachment_names)
+    else:
+        label = f"相手から返信（{source}）"
+        attach = _attach_block(attachment_names)
     block = f"""
 
-### {date_str}｜{partner_name}｜相手から返信（{source}）｜{summary}
+### {date_str}｜{partner_name}｜{label}｜{summary}
 
 {body}
 {attach}
 ---
 """
-    marker = "## やり取り（時系列）"
-    if find_timeline_heading(content) >= 0:
-        pos = find_timeline_heading(content) + len(marker)
-        content = content[:pos].rstrip() + "\n\n" + block.strip() + "\n\n" + content[pos:].lstrip()
-    else:
-        content += block
+    if dry_run:
+        return "appended"
+    content = _insert_block(content, block, date_str, sorted_insert=sorted_insert)
     md_path.write_text(content, encoding="utf-8")
     mirror_yoritoori_md_to_gitrepos(md_path)
-    return True
+    return "appended"
 
 
 def _load_phone_to_partner(partner_filter: str | None = None):
@@ -410,78 +523,133 @@ def backfill_attachments(conn, phone_to_partner, *, limit: int = 500) -> int:
     return total
 
 
+# 送信分のハンドル: 1対1の送信は handle_id が入るが、0 の時はチャットの相手（1人だけ）から引く
+_HANDLE_EXPR = """
+    COALESCE(
+      h.id,
+      CASE WHEN m.is_from_me = 1 THEN (
+        SELECT MIN(h2.id) FROM chat_message_join cmj
+        JOIN chat_handle_join chj ON chj.chat_id = cmj.chat_id
+        JOIN handle h2 ON h2.ROWID = chj.handle_id
+        WHERE cmj.message_id = m.ROWID
+        GROUP BY cmj.chat_id
+        HAVING COUNT(*) = 1
+      ) END
+    )
+"""
+
+# リアクション（いいね等）は送信文として残さない
+_REACTION_FILTER = "AND (m.is_from_me = 0 OR COALESCE(m.associated_message_type, 0) = 0)"
+
+
+def _fetch_messages(conn, where: str, params: tuple, limit: int, order: str = "DESC"):
+    """(ROWID, text, date, attributedBody, handle, is_from_me) の行を返す。古いスキーマは段階的に落とす。"""
+    variants = [
+        ("m.attributedBody", _HANDLE_EXPR, _REACTION_FILTER),
+        ("m.attributedBody", "h.id", ""),
+        ("NULL", "h.id", ""),
+    ]
+    last_err = None
+    for attr, handle, extra in variants:
+        q = f"""
+        SELECT m.ROWID, m.text, m.date, {attr}, {handle} AS hid, m.is_from_me
+        FROM message m
+        LEFT JOIN handle h ON m.handle_id = h.ROWID
+        WHERE {where} {extra}
+        ORDER BY m.date {order}
+        LIMIT ?
+        """
+        try:
+            return conn.execute(q, (*params, limit)).fetchall()
+        except sqlite3.OperationalError as e:
+            last_err = e
+    raise sqlite3.OperationalError(str(last_err))
+
+
+def _record_message(conn, partner, rowid, text, date_ns, attributed_body, is_from_me,
+                    *, sorted_insert=False, dry_run=False) -> str:
+    """1通を やり取り.md へ。戻り値: appended / duplicate / missing / skip。"""
+    is_sent = bool(is_from_me)
+    body = _message_body(text, attributed_body)
+    items = fetch_attachments_for_message(conn, rowid)
+    if not body and not items:
+        return "skip"
+    if not body:
+        body = "（添付のみ）"
+    date_str = format_date_from_apple_ns(date_ns)
+    if is_sent:
+        # 送った添付は自分の手元にあるので受信添付へはコピーしない。名前だけ残す
+        attachment_names = [sanitize_filename(d) for _src, d in items]
+    elif dry_run:
+        attachment_names = [d for _src, d in items]
+    else:
+        attachment_names = save_imessage_attachments(partner["folder"], date_str, items)
+    return append_to_yoritoori(
+        partner["folder"],
+        partner["name"],
+        date_str,
+        body,
+        attachment_names=attachment_names,
+        is_sent=is_sent,
+        sorted_insert=sorted_insert,
+        dry_run=dry_run,
+    )
+
+
 def sync_new_messages(conn, phone_to_partner) -> int:
     max_rowid = load_processed()
 
-    query_with_attr = """
-    SELECT m.ROWID, m.text, m.date, m.attributedBody, h.id
-    FROM message m
-    JOIN handle h ON m.handle_id = h.ROWID
-    WHERE m.is_from_me = 0
-      AND m.ROWID > ?
-    ORDER BY m.date DESC
-    LIMIT 100
-    """
-    query_without_attr = """
-    SELECT m.ROWID, m.text, m.date, NULL, h.id
-    FROM message m
-    JOIN handle h ON m.handle_id = h.ROWID
-    WHERE m.is_from_me = 0
-      AND m.ROWID > ?
-    ORDER BY m.date DESC
-    LIMIT 100
-    """
-
-    cur = conn.cursor()
     try:
-        cur.execute(query_with_attr, (max_rowid,))
-        rows = cur.fetchall()
-    except sqlite3.OperationalError:
-        try:
-            cur.execute(query_without_attr, (max_rowid,))
-            rows = cur.fetchall()
-        except sqlite3.OperationalError as e:
-            print(f"エラー: クエリ実行失敗: {e}", file=sys.stderr)
-            sys.exit(1)
+        rows = _fetch_messages(conn, "m.ROWID > ?", (max_rowid,), 100)
+    except sqlite3.OperationalError as e:
+        print(f"エラー: クエリ実行失敗: {e}", file=sys.stderr)
+        sys.exit(1)
 
-    appended = 0
+    counts = {"received": 0, "sent": 0, "sent_dup": 0}
     new_max_rowid = max_rowid
 
-    for row in rows:
-        rowid, text, date_ns, attributed_body, handle_id = row
+    for rowid, text, date_ns, attributed_body, handle_id, is_from_me in rows:
         new_max_rowid = max(new_max_rowid, rowid)
 
         partner, norm_handle = _resolve_partner(phone_to_partner, handle_id)
         if not norm_handle or not partner:
             continue
 
-        body = _message_body(text, attributed_body)
-        items = fetch_attachments_for_message(conn, rowid)
-        if not body and not items:
-            continue
-        if not body:
-            body = "（添付のみ）"
+        result = _record_message(conn, partner, rowid, text, date_ns, attributed_body, is_from_me)
+        if result == "appended":
+            counts["sent" if is_from_me else "received"] += 1
+        elif result == "duplicate":
+            counts["sent_dup"] += 1
 
-        date_str = format_date_from_apple_ns(date_ns)
-        attachment_names = save_imessage_attachments(partner["folder"], date_str, items)
-
-        ok = append_to_yoritoori(
-            partner["folder"],
-            partner["name"],
-            date_str,
-            body,
-            attachment_names=attachment_names,
-        )
-        if ok:
-            appended += 1
-            print(f"追記: {partner['name']} ({handle_id}) - {body[:40]}...")
-
+    appended = counts["received"] + counts["sent"]
     # 件数だけ出す（相手名・本文はログに出さない運用のため、launchd ログ確認用）
-    print(f"chat.db 確認: 新着 {len(rows)} 件を走査（ROWID>{max_rowid}）、追記 {appended} 件")
-    if appended > 0:
+    print(
+        f"chat.db 確認: 新着 {len(rows)} 件を走査（ROWID>{max_rowid}）、"
+        f"追記 {appended} 件（受信 {counts['received']}・送信 {counts['sent']}）、"
+        f"送信の二重で省いた {counts['sent_dup']} 件"
+    )
+    if appended > 0 or counts["sent_dup"] > 0:
         save_processed(new_max_rowid)
 
     return appended
+
+
+def backfill_sent(conn, phone_to_partner, *, since: datetime, limit: int, dry_run: bool) -> dict:
+    """過去の送信文（is_from_me=1）を、まだ書かれていない分だけ日時の位置へ補う。受信・添付は触らない。"""
+    since_ns = int((since.timestamp() - APPLE_EPOCH) * 1_000_000_000)
+    rows = _fetch_messages(conn, "m.is_from_me = 1 AND m.date >= ?", (since_ns,), limit, order="ASC")
+    counts = {"scanned": 0, "appended": 0, "duplicate": 0, "skip": 0, "missing": 0}
+    for rowid, text, date_ns, attributed_body, handle_id, is_from_me in rows:
+        partner, norm_handle = _resolve_partner(phone_to_partner, handle_id)
+        if not norm_handle or not partner:
+            continue
+        counts["scanned"] += 1
+        result = _record_message(
+            conn, partner, rowid, text, date_ns, attributed_body, 1,
+            sorted_insert=True, dry_run=dry_run,
+        )
+        counts[result] += 1
+    return counts
 
 
 def main():
@@ -494,6 +662,13 @@ def main():
         action="store_true",
         help="過去メッセージの添付を 1.受信添付(Stock) へ補完（MD 追記なし）",
     )
+    parser.add_argument(
+        "--backfill-sent",
+        action="store_true",
+        help="過去の自分の送信文を、まだ無い分だけ やり取り.md へ補う（--since から）",
+    )
+    parser.add_argument("--since", help="--backfill-sent の開始日 YYYY-MM-DD")
+    parser.add_argument("--dry-run", action="store_true", help="--backfill-sent で書かずに件数だけ出す")
     parser.add_argument(
         "--backfill-limit",
         type=int,
@@ -523,6 +698,22 @@ def main():
                 f"\nバックフィル合計: {n} 件の添付を保存しました。"
                 if n
                 else "\n保存した添付はありませんでした。"
+            )
+            return
+
+        if args.backfill_sent:
+            if not args.since:
+                print("エラー: --backfill-sent には --since YYYY-MM-DD が要ります", file=sys.stderr)
+                sys.exit(2)
+            since = datetime.strptime(args.since, "%Y-%m-%d")
+            c = backfill_sent(
+                conn, phone_to_partner, since=since,
+                limit=max(1, args.backfill_limit), dry_run=args.dry_run,
+            )
+            mode = "（試し・書いていない）" if args.dry_run else ""
+            print(
+                f"送信文の補完{mode}: 該当 {c['scanned']} 件、追記 {c['appended']} 件、"
+                f"既にある {c['duplicate']} 件、本文なし {c['skip']} 件、md なし {c['missing']} 件"
             )
             return
 
