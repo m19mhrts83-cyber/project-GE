@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-11T20:55:11+09:00",
+  "updated": "2026-12-12T07:02:46+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -284,7 +284,7 @@
     "does": "室をまたぐ件・原因が深い件・指示の割り振り・どの室にも属さない定時の仕事。エージェントの道具の使いこなしとプログラムの組み方を深く検討する"
   },
   "orca_bots": {
-    "exported_at": "2026-12-05T20:15:23+09:00",
+    "exported_at": "2026-12-12T07:02:46+09:00",
     "source": "config/orca_bots.json（Mac で orca bot list を書き出し）",
     "bots": [
       {
@@ -376,12 +376,21 @@
         "room": "600",
         "room_name": "リソース・家計室",
         "paused": false
+      },
+      {
+        "code": "800",
+        "name": "800俯瞰UI_ポン隊長",
+        "nickname": "ポン隊長",
+        "area": "俯瞰UI",
+        "kind": "captain",
+        "room": "800",
+        "room_name": "俯瞰UI・投影更新室",
+        "paused": false
       }
     ],
     "rooms_without_lead": [
       "200",
-      "700",
-      "800"
+      "700"
     ],
     "rooms_stopped": [
       "400"
@@ -513,9 +522,11 @@
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
       "lead": {
-        "name": "隊長これから",
-        "kind": "pending",
-        "status": ""
+        "name": "ポン隊長",
+        "kind": "orca_bot",
+        "status": "",
+        "bot_name": "800俯瞰UI_ポン隊長",
+        "area": "俯瞰UI"
       }
     }
   ],
