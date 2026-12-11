@@ -24,3 +24,7 @@
 - 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
 <!-- flow-source:end -->
 
+
+## 不具合の記録
+
+- **2026-12-11 価格の先頭桁落ち**: Bカード「概要」の価格は `kurashift_re_deals.price_man` をそのまま出す。メール取込（`scripts/jarvis_kurashift_property_mail_match.py`）の旧式 `(\d{2,5})万` が「1,090万」を 90万と読み、保存値・戸建500万線（`jarvis_inquiry_sieve.py`）・117 のふるいにも効いていた。`parse_price_man` に直した（カンマ・億・全角対応、テスト `scripts/tests/test_kurashift_property_mail_price_parse_20261211.py`）。既存行の直しは `scripts/jarvis_kurashift_price_man_reparse.py`（既定 dry-run、`--apply` は本人了承後のみ）。

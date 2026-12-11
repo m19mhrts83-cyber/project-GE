@@ -422,6 +422,36 @@ def _listen_from_conclusion(text: str) -> tuple[str, str]:
     return "", ""
 
 
+# 価格（万円）。「1,090万」の先頭桁落ち（090→90万）を防ぐため、数字の途中から拾わない。
+# 2026-12-11: 旧式 (\d{2,5})\s*万 が「1,090万」を 90万、「2,500万」を 500万と読んでいた。
+_PRICE_OKU = re.compile(
+    r"(?<![\d,.])(\d+(?:\.\d+)?)\s*億\s*(?:(\d{1,3}(?:,\d{3})+|\d{1,4})\s*万)?"
+)
+_PRICE_MAN = re.compile(r"(?<![\d,.])(\d{1,3}(?:,\d{3})+|\d{2,5})\s*万")
+
+
+def parse_price_man(text: str) -> float | None:
+    """本文から最初の価格表記を万円で返す。
+
+    「1,090万」「1,090万円」「1090万」「1億」「1億2,000万」「1.2億」「１，０９０万」に対応。
+    カンマ区切りの途中（「1,090」の「090」）や小数の途中からは拾わない。
+    """
+    import unicodedata
+
+    t = unicodedata.normalize("NFKC", text or "")
+    best: tuple[int, float] | None = None
+    mo = _PRICE_OKU.search(t)
+    if mo:
+        v = float(mo.group(1)) * 10000
+        if mo.group(2):
+            v += float(mo.group(2).replace(",", ""))
+        best = (mo.start(), v)
+    mm = _PRICE_MAN.search(t)
+    if mm and (best is None or mm.start() < best[0]):
+        best = (mm.start(), float(mm.group(1).replace(",", "")))
+    return best[1] if best else None
+
+
 def parse_grok_report(text: str) -> dict[str, Any]:
     """Grok 調査レポート（Phase 2a+ 形式）を summary_json.grok に展開。"""
     out: dict[str, Any] = {"source_tag": "grok_bot"}
@@ -943,13 +973,7 @@ def _deal_row_from_message(
         (c for c in CITY_HINTS if c in text and c not in ("愛知", "岐阜県", "三重")),
         None,
     )
-    price = None
-    pm = re.search(r"(\d{2,5})\s*万", text)
-    if pm:
-        try:
-            price = float(pm.group(1))
-        except Exception:
-            pass
+    price = parse_price_man(text)
     yld = None
     ym = re.search(r"利回り\s*[：:]?\s*(\d+(?:\.\d+)?)\s*%", text)
     if ym:
