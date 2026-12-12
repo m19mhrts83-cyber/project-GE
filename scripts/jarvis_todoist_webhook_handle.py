@@ -11,6 +11,8 @@
   （jarvis_todoist_event_lifecycle.py。3回失敗で failed＋#ops 1通）
 停止: JARVIS_TODOIST_WEBHOOK_HANDLE_DISABLE=1 / 自分投稿はスキップ
   段階2だけ止める: JARVIS_TODOIST_EVENT_LIFECYCLE_DISABLE=1
+  58_ 段階4: 担当未定・要判断の人コメントだけタスクに「要ホーク」（jarvis_todoist_event_hawk.py）
+  段階4だけ止める: JARVIS_TODOIST_EVENT_HAWK_DISABLE=1
 
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   ~/selenium_env/venv/bin/python scripts/jarvis_todoist_webhook_handle.py
@@ -36,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jarvis_todoist_event_hawk import HawkRouter  # noqa: E402
 from jarvis_todoist_event_lifecycle import Lifecycle, build_ops_text  # noqa: E402
 
 JST = timezone(timedelta(hours=9))
@@ -336,6 +339,8 @@ def main() -> int:
 
     # 58_ 段階2: 境界時刻より後の行だけ status を回す（読めなければこの回は legacy だけ）
     lc = Lifecycle.load(_sb_req, init_if_missing=True, log=lambda m: print(f"{LOG}: {m}"))
+    # 58_ 段階4: 返信して処理し終えた人コメントのうち、担当未定・要判断だけタスクに「要ホーク」
+    hawk = HawkRouter(_sb_req, log=lambda m: print(f"{LOG}: {m}")) if args.reply else None
 
     # 要フォロー完了 → ホームから外す（何もしなくてよい本線）
     completed_n = _process_item_completed(limit=max(1, args.limit), lc=lc)
@@ -514,10 +519,17 @@ def main() -> int:
             _ng(row, lc, err, legacy_mark=True)
         else:
             _ok(row, lc)
+            if hawk and lc.is_tracked(row):
+                try:
+                    hawk.route(row, task_id=tid, comment=s["comment"])
+                except Exception as exc:  # noqa: BLE001  （ホークへの受け渡しで 317 を止めない）
+                    print(f"{LOG}: hawk FAIL id={rid}: {exc}", file=sys.stderr)
         tag = " +reply" if replied else (" +reply_fail" if args.reply and tid else "")
         st = row.get("status") if lc.is_tracked(row) else "processed"
         print(f"- {st} id={rid}{tag}")
 
+    if hawk and hawk.counts:
+        print(f"{LOG}: hawk {json.dumps(hawk.counts, ensure_ascii=False)}")
     return _finish_lifecycle(lc, 1 if reply_fail else 0)
 
 

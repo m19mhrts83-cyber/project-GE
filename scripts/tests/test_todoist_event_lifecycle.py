@@ -202,6 +202,8 @@ class TestWebhookHandleMain(unittest.TestCase):
                 {
                     "JARVIS_TODOIST_EVENT_LIFECYCLE_SINCE": _iso(T0),
                     "TODOIST_JARVIS_USER_IDS": "60814751",
+                    # 段階4（ホーク）は test_todoist_event_hawk.py で見る
+                    "JARVIS_TODOIST_EVENT_HAWK_DISABLE": "1",
                 },
             ),
             mock.patch.object(sys, "argv", ["x", "--reply"]),
