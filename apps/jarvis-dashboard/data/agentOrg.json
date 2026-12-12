@@ -334,7 +334,10 @@
       "id": "800",
       "name": "俯瞰UI・投影更新室",
       "has_folder": true,
-      "captain": null,
+      "captain": {
+        "code": "800",
+        "name": "ポン隊長"
+      },
       "members": [
         {
           "id": "811",
@@ -365,6 +368,11 @@
           "id": "816",
           "name": "Slack俯瞰連携係",
           "registered": true
+        },
+        {
+          "id": "817",
+          "name": "UIUX磨き係",
+          "registered": true
         }
       ]
     }
@@ -375,10 +383,30 @@
   },
   "counts": {
     "rooms": 8,
-    "members": 48,
-    "captains": 4,
+    "members": 49,
+    "captains": 5,
     "specialists": 4,
     "advisors": 3
   },
-  "changes": []
+  "changes": [
+    {
+      "date": "2026-12-12",
+      "line": "組織図の増減: 社員 +1（817 UIUX磨き係）／隊長 +1（800 ポン隊長）",
+      "added": [
+        {
+          "kind": "member",
+          "id": "817",
+          "name": "UIUX磨き係"
+        },
+        {
+          "kind": "captain",
+          "id": "800",
+          "name": "ポン隊長"
+        }
+      ],
+      "removed": [],
+      "moved": [],
+      "renamed": []
+    }
+  ]
 }
