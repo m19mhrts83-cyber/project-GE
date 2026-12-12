@@ -1,0 +1,46 @@
+# 「人に渡せる作り」の歯止め（アイテム455・AI 不使用）。PR で個人の値の直書きが増えたら警告を出す。
+# 最初は警告だけで失敗にしない（continue-on-error・終了コード0）。出すのは件数とファイル名だけ。当たった値は出さない
+# （公開リポの Actions ログは誰でも読める）。個人の値の照合パターンは Secret JARVIS_PORTABILITY_PATTERNS_JSON
+# （任意・無ければ「形」のパターン＝/Users/・メール・Slack/Supabase/Drive の ID だけで数える）。
+name: PR Portability
+
+on:
+  pull_request:
+    paths:
+      - "**.py"
+      - "**.ts"
+      - "**.tsx"
+      - "**.js"
+      - "**.mjs"
+      - "**.sh"
+      - "**.yml"
+      - "**.yaml"
+      - "**.plist"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-portability-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  count:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    env:
+      JARVIS_PORTABILITY_PATTERNS_JSON: ${{ secrets.JARVIS_PORTABILITY_PATTERNS_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Count against base
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set +x
+          git worktree add --detach ../base "$BASE" >/dev/null 2>&1
+          python3 scripts/jarvis_portability_scan.py --public-only --diff-against ../base
