@@ -5,12 +5,15 @@ import { useEffect, useMemo, useState } from "react";
 import AllClear from "./AllClear";
 import { cleanupItem, LEVEL_LABEL, type Level } from "@/lib/allCore";
 import {
-  ACTS_313,
+  ACTS_UI,
   GROUP_TITLE,
   actLabel,
-  addDaysIso,
   groupOf,
   buildCleanupDecisions,
+  dueOfWhen,
+  initialKeepAction,
+  validKeepAction,
+  type KeepAction,
   type Choice,
   type Choices,
   type CleanupCard,
@@ -18,7 +21,6 @@ import {
 } from "@/lib/cleanupBulk";
 
 type Act = Choice["act"];
-const ACTS: Act[] = ["close", "keep", "reschedule", "drop"];
 
 function todayIso(): string {
   return new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
@@ -28,7 +30,7 @@ function todayIso(): string {
  *  313 週の整理のカードは本人が選ぶもの（閉じるのは選んだ件だけ）なので初期選択にしない */
 function fromSuggest(cards: CleanupCard[]): Choices {
   const out: Choices = {};
-  for (const c of cards) if (c.origin !== "313" && (c.suggest === "close" || c.suggest === "drop")) out[c.id] = { act: c.suggest };
+  for (const c of cards) if (c.origin !== "313" && c.origin !== "recheck" && (c.suggest === "close" || c.suggest === "drop")) out[c.id] = { act: c.suggest };
   return out;
 }
 
@@ -37,7 +39,6 @@ export default function CleanupBulkClient() {
   const [err, setErr] = useState("");
   const [ch, setCh] = useState<Choices>({});
   const [picked, setPicked] = useState<Record<string, boolean>>({});
-  const [bulkDue, setBulkDue] = useState("");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
 
@@ -69,7 +70,7 @@ export default function CleanupBulkClient() {
   );
   const nPicked = useMemo(() => Object.values(picked).filter(Boolean).length, [picked]);
   const counts = useMemo(() => {
-    const n: Record<string, number> = { close: 0, drop: 0, reschedule: 0, keep: 0 };
+    const n: Record<string, number> = { close: 0, drop: 0, reschedule: 0, keep: 0, keep_to_action: 0 };
     for (const c of Object.values(ch)) n[c.act] += 1;
     return n;
   }, [ch]);
@@ -84,10 +85,10 @@ export default function CleanupBulkClient() {
     });
   }
 
-  function applyToPicked(act: Act, due?: string) {
+  function applyToPicked(act: Act) {
     setCh((p) => {
       const n = { ...p };
-      for (const [id, on] of Object.entries(picked)) if (on) n[id] = { act, due };
+      for (const [id, on] of Object.entries(picked)) if (on) n[id] = { act };
       return n;
     });
     setPicked({});
@@ -112,7 +113,7 @@ export default function CleanupBulkClient() {
       setMsg(
         nFail > 0
           ? `⚠ ${savedIds.length} 件を記録、${nFail} 件は記録できませんでした（選択は残してあります。もう一度「確定する」を押してください）`
-          : `${savedIds.length} 件を記録しました。30分以内に Todoist へ反映されます`,
+          : `${savedIds.length} 件を記録しました。30分以内に Todoist へ反映されます（やる事へ回した分は「やる事」タブにすぐ出ます）`,
       );
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e));
@@ -145,13 +146,16 @@ export default function CleanupBulkClient() {
           </div>
           <div className="wk-progress">
             <b>{decided}</b>
-            <span>件を選んだ（完了 {counts.close}／削除 {counts.drop}／日を変更 {counts.reschedule}／残す {counts.keep}）</span>
+            <span>件を選んだ（完了 {counts.close}／やめる {counts.drop}／やる事へ {counts.keep_to_action}／残す {counts.keep}）</span>
           </div>
         </div>
         <button className="primary bulk-submit" disabled={saving || !decided} onClick={submit}>
           {saving ? "保存中…" : "確定する"}
         </button>
       </div>
+      {!!snap.ai_stuck && (
+        <div className="meta" style={{ margin: "0 4px" }}>🤖 AI 側で止まっている物 {snap.ai_stuck} 件（ここには出しません）</div>
+      )}
       {msg && (
         <div
           className={`wk-banner ${/^(⚠|保存できません)/.test(msg) ? "" : "ok"}`}
@@ -165,11 +169,7 @@ export default function CleanupBulkClient() {
         <div className="meta">チェックしたものを まとめて（{nPicked} 件）</div>
         <div className="btn-row">
           <button disabled={!nPicked} onClick={() => applyToPicked("close")}>完了</button>
-          <button disabled={!nPicked} onClick={() => applyToPicked("keep")}>残す</button>
-          <button disabled={!nPicked} onClick={() => applyToPicked("drop")}>削除</button>
-          <button disabled={!nPicked} onClick={() => applyToPicked("reschedule", addDaysIso(todayIso(), 7))}>1週間後</button>
-          <input type="date" value={bulkDue} onChange={(e) => setBulkDue(e.target.value)} aria-label="日付" />
-          <button disabled={!nPicked || !bulkDue} onClick={() => applyToPicked("reschedule", bulkDue)}>この日に</button>
+          <button disabled={!nPicked} onClick={() => applyToPicked("drop")}>やめる</button>
         </div>
         <button className="wk-link" onClick={() => setPicked(Object.fromEntries(cards.map((c) => [c.id, true])))}>全部チェック</button>
         <button className="wk-link" onClick={() => setPicked({})}>チェックを外す</button>
@@ -179,7 +179,7 @@ export default function CleanupBulkClient() {
         const v = ch[c.id];
         const g = groupOf(c);
         const head = i === 0 || groupOf(cards[i - 1]) !== g;
-        const acts = c.origin === "313" ? ACTS_313 : ACTS;
+        const acts = ACTS_UI;
         return (
           <div key={c.id}>
           {head && <div className="eyebrow acc" style={{ margin: "12px 4px 4px" }}>{GROUP_TITLE[g]}</div>}
@@ -195,6 +195,7 @@ export default function CleanupBulkClient() {
                   {[
                     c.origin === "318" && "318 判断依頼",
                     c.origin === "313" && "313 週の整理",
+                    c.origin === "recheck" && "決め直し",
                     c.sender,
                     c.mail_date && `${c.mail_date}のメール`,
                     c.age_days != null && `${c.age_days}日前`,
@@ -206,14 +207,14 @@ export default function CleanupBulkClient() {
             </label>
             {c.summary && <div className="meta">{c.summary}</div>}
             <div className="meta">
-              {c.origin === "313" ? `${c.why}（おすすめ: ${actLabel(c, c.suggest)}・やめるも完了扱い）` : `おすすめ: ${actLabel(c, c.suggest)}（${c.why}）`}
+              {c.origin === "313" || c.origin === "recheck" ? `${c.why}（やめるも完了扱い・削除はしません）` : `おすすめ: ${c.suggest === "keep" ? "残す→やる事へ" : actLabel(c, c.suggest)}（${c.why}）`}
             </div>
             <div className="btn-row">
               {acts.map((a) => (
                 <button
                   key={a}
                   className={`${decideClass(a)} ${v?.act === a ? "primary" : ""}`}
-                  onClick={() => setOne(c.id, v?.act === a ? null : { act: a, due: a === "reschedule" ? addDaysIso(todayIso(), 7) : undefined })}
+                  onClick={() => setOne(c.id, v?.act === a ? null : a === "keep_to_action" ? { act: a, todo: initialKeepAction(c, todayIso()) } : { act: a })}
                 >
                   {actLabel(c, a)}
                 </button>
@@ -225,8 +226,8 @@ export default function CleanupBulkClient() {
                 <a className="wk-link" href={c.gmail_url} target="_blank" rel="noreferrer">メールを開く</a>
               )}
             </div>
-            {v?.act === "reschedule" && (
-              <input type="date" value={v.due || ""} onChange={(e) => setOne(c.id, { act: "reschedule", due: e.target.value })} aria-label="新しい日" />
+            {v?.act === "keep_to_action" && v.todo && (
+              <KeepPanel todo={v.todo} onChange={(todo) => setOne(c.id, { act: "keep_to_action", todo })} />
             )}
           </div>
           </div>
@@ -234,10 +235,42 @@ export default function CleanupBulkClient() {
       })}
 
       <div className="glass bulk-foot">
-        <div className="meta">{decided} 件を選んだ（完了 {counts.close}／削除 {counts.drop}／日を変更 {counts.reschedule}／残す {counts.keep}）</div>
+        <div className="meta">{decided} 件を選んだ（完了 {counts.close}／やめる {counts.drop}／やる事へ {counts.keep_to_action}／残す {counts.keep}）</div>
         <button className="primary bulk-submit" disabled={saving || !decided} onClick={submit}>
           {saving ? "保存中…" : `確定する（${decided} 件）`}
         </button>
+      </div>
+    </div>
+  );
+}
+
+/** 残す→やる事へ の小さな欄。AI案が入っていて、直さずに確定できる（直すとその場で反映） */
+function KeepPanel({ todo, onChange }: { todo: KeepAction; onChange: (t: KeepAction) => void }) {
+  const set = (p: Partial<KeepAction>) => {
+    const n = { ...todo, ...p };
+    if (p.when && p.when !== "date") n.due = dueOfWhen(p.when, todayIso());
+    onChange(n);
+  };
+  return (
+    <div className="keep-panel" style={{ display: "flex", flexDirection: "column", gap: 8, padding: "8px 0 0" }}>
+      <label className="meta" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        次の一手（1行・AI案を入れてあります）
+        <input type="text" value={todo.next} maxLength={120} onChange={(e) => set({ next: e.target.value })} aria-label="次の一手" />
+      </label>
+      <div className="btn-row" role="group" aria-label="誰が">
+        <button className={todo.who === "self" ? "primary" : ""} onClick={() => set({ who: "self" })}>自分</button>
+        <button className={todo.who === "ai" ? "primary" : ""} onClick={() => set({ who: "ai" })}>AI・ボット</button>
+      </div>
+      <div className="btn-row" role="group" aria-label="いつ">
+        <button className={todo.when === "today" ? "primary" : ""} onClick={() => set({ when: "today" })}>今日</button>
+        <button className={todo.when === "week" ? "primary" : ""} onClick={() => set({ when: "week" })}>今週</button>
+        <button className={todo.when === "date" ? "primary" : ""} onClick={() => set({ when: "date" })}>日付</button>
+        {todo.when === "date" && (
+          <input type="date" value={todo.due} onChange={(e) => set({ due: e.target.value })} aria-label="日付" />
+        )}
+      </div>
+      <div className="meta">
+        {validKeepAction(todo) ? `→ やる事（${todo.who === "ai" ? "AI・ボット" : "自分"}・${todo.due}まで）に移ります` : "次の一手と日付を入れてください（空のままだと記録されません）"}
       </div>
     </div>
   );

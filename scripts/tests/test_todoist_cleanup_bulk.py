@@ -46,6 +46,92 @@ class CleanupBulkTests(unittest.TestCase):
         self.assertEqual([c["id"] for c in s["cards"]], ["1"])
         self.assertEqual(s["cards"][0]["age_days"], 130)
 
+    # ---- 判断とやる事を分ける ----
+    def test_ai_side(self):
+        self.assertTrue(b.is_ai_side(task(1, "🤖 調べる")))
+        self.assertTrue(b.is_ai_side(task(2, "A", labels=["要Jarvis連携"])))
+        self.assertTrue(b.is_ai_side(task(3, "A", labels=["AIへ", "やる事"])))
+        self.assertTrue(b.is_ai_side(task(4, "A", "担当：ジャービス\n要件：x")))
+        self.assertFalse(b.is_ai_side(task(5, "A", "担当：松野\n要件：x")))
+        cards = [{"id": "1"}, {"id": "2"}, {"id": "5"}]
+        by_id = {"1": task(1, "🤖 x"), "2": task(2, "B"), "5": task(5, "C", labels=["要Jarvis連携"])}
+        kept, n = b.split_ai_side(cards, by_id)
+        self.assertEqual([c["id"] for c in kept], ["2"])
+        self.assertEqual(n, 2)
+
+    def test_next_step_text(self):
+        d = b.with_next_step("送信者：X\n要件：y", "返信する")
+        self.assertEqual(d.splitlines()[0], "次の一手: 返信する")
+        self.assertEqual(b.next_step_of(d), "返信する")
+        d2 = b.with_next_step(d, "電話する")  # 二重にしない
+        self.assertEqual(d2.splitlines()[0], "次の一手: 電話する")
+        self.assertEqual(d2.count("次の一手:"), 1)
+        self.assertEqual(b.with_next_step("", "x"), "次の一手: x")
+
+    def test_action_items_and_not_in_judgement(self):
+        tasks = [
+            task(1, "A", DESC, labels=["スター起票", "やる事"], due={"date": "2026-11-18"}),
+            task(2, "B", "次の一手: 電話\n要件：z", labels=["やる事", "AIへ"], due={"date": "2026-11-17"}),
+            task(3, "C", DESC, labels=["やる事"], checked=True),
+        ]
+        acts = b.action_items(tasks)
+        self.assertEqual([a["id"] for a in acts], ["2", "1"])
+        self.assertEqual(acts[0]["who"], "ai")
+        self.assertEqual(acts[0]["next_step"], "電話")
+        held = {str(t["id"]) for t in tasks if b.has_action_label(t)}  # snapshot() が held に足す
+        s = b.build_snapshot(tasks=tasks, held=held, today=TODAY, now=NOW)
+        self.assertEqual(s["cards"], [])
+
+    def test_recheck_only_after_two_windows(self):
+        t = task(1, "A", "次の一手: 電話", labels=["やる事"], due={"date": "2026-11-10"})
+        rec = {"1": {"payload": {"due": "2026-11-10", "window_days": 3}}}
+        # 期日 11/10 + 1回分3日 = 11/13 を過ぎたら（2回過ぎた）
+        self.assertEqual(len(b.recheck_cards([t], rec, today=date(2026, 11, 14))), 1)
+        self.assertEqual(b.recheck_cards([t], rec, today=date(2026, 11, 13)), [])  # まだ1回目の延長内
+        self.assertEqual(b.recheck_cards([t], rec, today=date(2026, 11, 10)), [])
+        # 日を変えていた（記録の期日と違う）なら手付かずではない
+        moved = task(1, "A", "", labels=["やる事"], due={"date": "2026-11-20"})
+        self.assertEqual(b.recheck_cards([moved], rec, today=date(2026, 12, 30)), [])
+        # やる事ラベルが無い・期日なしは戻さない
+        self.assertEqual(b.recheck_cards([task(2, "B", labels=["他"], due={"date": "2026-11-01"})], {}, today=TODAY), [])
+        self.assertEqual(b.recheck_cards([task(3, "C", labels=["やる事"])], {}, today=TODAY), [])
+        c = b.recheck_cards([t], rec, today=date(2026, 11, 14))[0]
+        self.assertEqual(c["origin"], "recheck")
+        self.assertEqual(c["next_step"], "電話")
+
+    def test_apply_keep_to_action_and_close_only(self):
+        calls = []
+
+        class Fake:
+            @staticmethod
+            def todoist(path, method="GET", body=None):
+                calls.append((method, path, body))
+                if method == "GET":
+                    return {"labels": ["スター起票", "AIへ"], "description": "要件：y"}
+                return {}
+
+        orig = b._io
+        b._io = lambda: Fake
+        try:
+            row = {"target_id": "9", "action": "keep_to_action", "payload": {"due": "2026-12-14", "next_step": "返信する", "who": "self"}}
+            self.assertEqual(b.apply_one(row, dry=False), "ok")
+            post = [c for c in calls if c[0] == "POST"][0]
+            self.assertEqual(post[1], "tasks/9")
+            self.assertIn("やる事", post[2]["labels"])
+            self.assertNotIn("AIへ", post[2]["labels"])  # 自分に切り替えたら外す
+            self.assertEqual(post[2]["due_date"], "2026-12-14")
+            self.assertTrue(post[2]["description"].startswith("次の一手: 返信する"))
+            calls.clear()
+            b.apply_one({**row, "payload": {**row["payload"], "who": "ai"}}, dry=False)
+            self.assertIn("AIへ", [c for c in calls if c[0] == "POST"][0][2]["labels"])
+            calls.clear()
+            # やめる（close_only）は削除せず完了
+            self.assertEqual(b.apply_one({"target_id": "9", "action": "drop", "payload": {"close_only": True}}, dry=False), "ok")
+            self.assertEqual(calls, [("POST", "tasks/9/close", None)])
+            self.assertFalse(any(c[0] == "DELETE" for c in calls))
+        finally:
+            b._io = orig
+
 
 if __name__ == "__main__":
     unittest.main()

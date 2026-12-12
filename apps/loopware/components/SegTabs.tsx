@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCounts, type Counts } from "./useCounts";
 
-export type SegTab = { href: string; label: string; key: "topics" | "misses" | "cleanup" | "closeLeak" | null; active: boolean };
+export type SegTab = { href: string; label: string; key: "topics" | "misses" | "cleanup" | "closeLeak" | "actions" | null; active: boolean };
 
 /** タブ。残り件数をバッジで出す（0件は✓、読めないときは出さない） */
 export default function SegTabs({ tabs }: { tabs: SegTab[] }) {

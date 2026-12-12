@@ -14,6 +14,13 @@
 - 「残す」は14日間は候補から外す。日を変えたものは新しい日が来るまで外れる。
 - 対象は CLEAN_LABELS のラベルが付いた未完了タスク（まずスター起票）。足すときはここに足す。
 
+判断とやる事を分ける（松野さん 2026-12-12）:
+- 「残す→やる事へ」（action=keep_to_action）… Todoist にラベル「やる事」（誰=AI・ボットなら「AIへ」も）・期日・
+  説明の先頭に「次の一手: …」を付ける。判断の列にはもう出さず、/313?tab=actions に並ぶ。
+- AI・ボット担当（🤖・要Jarvis連携・AIへ・担当がボット名）は判断の列に出さず、件数（ai_stuck）だけ見せる。
+- やる事の期日を2回過ぎて手付かずなら、判断の列に「残すを続けるか決め直す」（origin=recheck）として戻す。無条件には戻さない。
+- 削除はしない。やめる（drop・close_only）も完了にする。
+
 試す: python3 scripts/jarvis_todoist_cleanup_bulk.py --mode snapshot --dry-run
 """
 from __future__ import annotations
@@ -34,6 +41,15 @@ JST = timezone(timedelta(hours=9))
 SURFACE = "todoist_313"
 SNAPSHOT_KEY = "todoist_cleanup_snapshot"
 CLEAN_LABELS = {"スター起票"}
+ACTION_LABEL = "やる事"
+AI_LABEL = "AIへ"
+NEXT_PREFIX = "次の一手:"
+DEFAULT_WINDOW_DAYS = 7  # 期日の「1回分の長さ」が記録に無いとき
+# AI・ボットが持っている物（判断の列に出さない）
+AI_LABELS = {"要Jarvis連携", AI_LABEL}
+BOT_NAMES = ("Jarvis", "ジャービス", "Miss Lemon", "ミスレモン", "フライデー", "FRIDAY", "ホーク", "ラスカル", "ラコ", "こんぶ",
+             "ペド隊長", "シャア大佐", "チャッピー", "Codex", "アングラ", "Antigravity", "Grok", "GenCode")
+OWNER_LINE_RE = re.compile(r"^(担当|assignee|owner)\s*[:：]\s*(.+)$", re.IGNORECASE)
 HOLD_DAYS = 14
 MAX_CARDS = 120
 # 313 週の整理（scripts/jarvis_todoist_313_weekly.py）が金曜に置く B の待ち
@@ -71,6 +87,106 @@ def parse_description(desc: str) -> dict[str, str]:
         if line.startswith("https://mail.google.com/"):
             out["gmail_url"] = line.strip()
     return out
+
+
+def is_ai_side(t: dict[str, Any]) -> bool:
+    """AI・ボットが持っている物か（🤖 付き・要Jarvis連携／AIへ ラベル・説明の「担当：」がボット名）。"""
+    if "🤖" in str(t.get("content") or ""):
+        return True
+    if {str(x) for x in (t.get("labels") or [])} & AI_LABELS:
+        return True
+    for line in str(t.get("description") or "").splitlines():
+        m = OWNER_LINE_RE.match(line.strip())
+        if m and any(b.lower() in m.group(2).lower() for b in BOT_NAMES):
+            return True
+    return False
+
+
+def has_action_label(t: dict[str, Any]) -> bool:
+    return ACTION_LABEL in (t.get("labels") or [])
+
+
+def next_step_of(desc: str) -> str:
+    """説明の先頭にある「次の一手: …」を読む。"""
+    for line in (desc or "").splitlines()[:1]:
+        if line.startswith(NEXT_PREFIX):
+            return line[len(NEXT_PREFIX):].strip()
+    return ""
+
+
+def with_next_step(desc: str, step: str) -> str:
+    """説明の先頭に「次の一手: …」を置く。すでに先頭にあれば置き換える（二重にしない）。"""
+    lines = (desc or "").splitlines()
+    if lines and lines[0].startswith(NEXT_PREFIX):
+        lines = lines[1:]
+    head = f"{NEXT_PREFIX} {step.strip()}"
+    return "\n".join([head] + lines) if lines else head
+
+
+def action_item(t: dict[str, Any]) -> dict[str, Any]:
+    info = parse_description(t.get("description") or "")
+    due = _d((t.get("due") or {}).get("date"))
+    return {
+        "id": str(t["id"]),
+        "title": str(t.get("content") or ""),
+        "next_step": next_step_of(t.get("description") or ""),
+        "who": "ai" if AI_LABEL in (t.get("labels") or []) else "self",
+        "due": due.isoformat() if due else None,
+        **({"gmail_url": info["gmail_url"]} if info["gmail_url"] else {}),
+    }
+
+
+def action_items(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out = [action_item(t) for t in tasks if has_action_label(t) and not (t.get("checked") or t.get("is_deleted") or t.get("parent_id"))]
+    out.sort(key=lambda x: (x["due"] or "9999", x["title"]))
+    return out
+
+
+def needs_recheck(task_due: date | None, rec_due: Any, window: Any, today: date) -> bool:
+    """やる事の期日を2回過ぎて手付かずか。
+
+    - 手付かず = Todoist の期日が、最後に決めた期日（rec_due）のまま。日を変えていれば触ったことになる。
+    - 2回 = 期日を過ぎ、さらにもう1回分（window 日）過ぎた。1回分は 今日=1日・今週/日付=最長7日。
+    """
+    if not task_due:
+        return False
+    rd = _d(rec_due)
+    if rd is not None and rd != task_due:
+        return False
+    try:
+        w = max(1, min(int(window), 30))
+    except (TypeError, ValueError):
+        w = DEFAULT_WINDOW_DAYS
+    return today > task_due + timedelta(days=w)
+
+
+def recheck_cards(tasks: list[dict[str, Any]], last_rows: dict[str, dict[str, Any]], *, today: date) -> list[dict[str, Any]]:
+    """やる事のうち「決め直し」が要る物を、判断の列のカードにする。last_rows は タスク id → 最後の keep_to_action／reschedule の行。"""
+    out: list[dict[str, Any]] = []
+    for t in tasks:
+        if not has_action_label(t) or t.get("checked") or t.get("is_deleted") or t.get("parent_id"):
+            continue
+        due = _d((t.get("due") or {}).get("date"))
+        pay = (last_rows.get(str(t["id"])) or {}).get("payload") or {}
+        if not needs_recheck(due, pay.get("due"), pay.get("window_days"), today):
+            continue
+        info = parse_description(t.get("description") or "")
+        step = next_step_of(t.get("description") or "")
+        out.append({
+            "id": str(t["id"]), "title": str(t.get("content") or ""), "sender": info["sender"], "subject": info["subject"],
+            "mail_date": info["mail_date"], "summary": f"次の一手: {step}" if step else "", "gmail_url": info["gmail_url"],
+            "due": due.isoformat() if due else None, "added_at": str(t.get("added_at") or "")[:10], "age_days": None,
+            "suggest": "keep", "why": "やる事の期日を2回過ぎても手付かず。残すを続けるか決め直す",
+            "priority": t.get("priority"), "origin": "recheck", "prev": f"やる事の期日 {due.isoformat() if due else ''} を過ぎた",
+            "next_step": step or None,
+        })
+    return out
+
+
+def split_ai_side(cards: list[dict[str, Any]], by_id: dict[str, dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """AI・ボット担当のカードを判断の列から外し、外した件数を返す。"""
+    keep = [c for c in cards if not (str(c.get("id")) in by_id and is_ai_side(by_id[str(c["id"])]))]
+    return keep, len(cards) - len(keep)
 
 
 def suggest(title: str, info: dict[str, str]) -> tuple[str, str]:
@@ -169,6 +285,17 @@ def held_ids(now: datetime) -> set[str]:
     return {str(r["target_id"]) for r in rows}
 
 
+def last_action_rows(now: datetime) -> dict[str, dict[str, Any]]:
+    """タスクごとの、最後に決めた「やる事」の行（keep_to_action か日を変えた reschedule）。手付かず判定に使う。"""
+    c = _io()
+    since = (now - timedelta(days=60)).isoformat()
+    rows = c.sb("owner_decisions", params={
+        "select": "target_id,action,payload,decided_at", "surface": f"eq.{SURFACE}", "target_type": "eq.todoist_task",
+        "action": "in.(keep_to_action,reschedule)", "decided_at": f"gte.{since}", "order": "decided_at.asc", "limit": "1000",
+    }) or []
+    return {str(r["target_id"]): r for r in rows if (r.get("payload") or {}).get("bulk")}  # 古い順なので最後が残る
+
+
 def tasks_by_label() -> list[dict[str, Any]]:
     import urllib.parse  # noqa: PLC0415
 
@@ -204,7 +331,9 @@ def snapshot(*, dry: bool, now: datetime) -> int:
         print(f"ラベルで直接取得 {len(by_label)} 件")
         have = {str(t["id"]) for t in tasks}
         tasks = tasks + [t for t in by_label if str(t["id"]) not in have]
-    held = held_ids(now)
+    by_id = {str(t["id"]): t for t in tasks}
+    # ラベル「やる事」の物は判断の列に出さない（期日を2回過ぎて手付かずの物だけ、あとで決め直しとして戻す）
+    held = held_ids(now) | {i for i, t in by_id.items() if has_action_label(t)}
     snap = build_snapshot(tasks=tasks, held=held, today=now.date(), now=now)
     # 318 Todoist消化係の ②（松野さんの判断が要る）を混ぜる。318 が --publish で置いた時だけ載る
     import jarvis_todoist_318_handoff as ho  # noqa: PLC0415
@@ -237,6 +366,20 @@ def snapshot(*, dry: bool, now: datetime) -> int:
         snap["total"] += ntri
         snap["from_triage"] = ntri
         print(f"ふるい分けのやめる候補 {ntri} 件を足した")
+    # AI・ボット担当は松野さんの判断の列に出さず、件数だけ見せる
+    snap["cards"], n_ai = split_ai_side(snap["cards"], by_id)
+    snap["total"] -= n_ai
+    snap["ai_stuck"] = n_ai
+    if n_ai:
+        print(f"AI・ボット担当 {n_ai} 件は判断の列から外した")
+    # やる事の期日を2回過ぎて手付かずの物は「決め直し」として先頭に戻す（無条件には戻さない）
+    rechecks = recheck_cards(tasks, last_action_rows(now), today=now.date())
+    if rechecks:
+        snap["cards"] = (rechecks + snap["cards"])[:MAX_CARDS]
+        snap["total"] += len(rechecks)
+        snap["from_recheck"] = len(rechecks)
+        print(f"やる事の決め直し {len(rechecks)} 件を戻した")
+    snap["actions"] = action_items(tasks)
     by: dict[str, int] = {}
     for x in snap["cards"]:
         by[x["suggest"]] = by.get(x["suggest"], 0) + 1
@@ -260,7 +403,19 @@ def apply_one(row: dict[str, Any], *, dry: bool) -> str:
         return "dry"
     origin = str((row.get("payload") or {}).get("origin") or "")
     try:
-        if origin == "313" and action in ("close", "drop"):
+        if action == "keep_to_action":
+            pay = row.get("payload") or {}
+            t = c.todoist(f"tasks/{tid}") or {}
+            labels = [x for x in (t.get("labels") or []) if x != AI_LABEL]
+            if ACTION_LABEL not in labels:
+                labels.append(ACTION_LABEL)
+            if pay.get("who") == "ai":
+                labels.append(AI_LABEL)
+            body: dict[str, Any] = {"labels": labels, "description": with_next_step(str(t.get("description") or ""), str(pay.get("next_step") or ""))}
+            if due:
+                body["due_date"] = due
+            c.todoist(f"tasks/{tid}", method="POST", body=body)
+        elif origin == "313" and action in ("close", "drop"):
             # 313 週の整理のカード: 済み・やめるとも完了にする（削除しない）。本人が選んだことをコメントに残す
             word = "済み" if action == "close" else "やめる"
             c.todoist("comments", method="POST", body={
@@ -281,8 +436,11 @@ def apply_one(row: dict[str, Any], *, dry: bool) -> str:
             c.todoist(f"tasks/{tid}/close", method="POST")
         elif action == "close":
             c.todoist(f"tasks/{tid}/close", method="POST")
+        elif action == "drop" and (row.get("payload") or {}).get("close_only"):
+            # やめる＝完了扱い（削除しない）
+            c.todoist(f"tasks/{tid}/close", method="POST")
         elif action == "drop":
-            c.todoist(f"tasks/{tid}", method="DELETE")
+            c.todoist(f"tasks/{tid}", method="DELETE")  # 旧画面の「削除」（close_only が付く前の行）
         elif action == "reschedule":
             body = {"due_date": due} if due else {"due_string": "no date"}
             c.todoist(f"tasks/{tid}", method="POST", body=body)
@@ -303,7 +461,7 @@ def reflect(*, dry: bool, now: datetime) -> int:
     since = (now - timedelta(days=HOLD_DAYS)).isoformat()
     rows = c.sb("owner_decisions", params={
         "select": "id,action,target_id,subject,payload,decided_at", "surface": f"eq.{SURFACE}",
-        "target_type": "eq.todoist_task", "action": "in.(close,drop,reschedule)",
+        "target_type": "eq.todoist_task", "action": "in.(close,drop,reschedule,keep_to_action)",
         "decided_at": f"gte.{since}", "order": "decided_at.asc", "limit": "500",
     }) or []
     rows = [r for r in rows if (r.get("payload") or {}).get("bulk")]
@@ -320,7 +478,7 @@ def reflect(*, dry: bool, now: datetime) -> int:
     for r in todo:
         last[str(r["target_id"])] = str(r["id"])
     n = {"ok": 0, "gone": 0, "failed": 0, "superseded": 0}
-    by_action = {"close": 0, "drop": 0, "reschedule": 0, "stop": 0}
+    by_action = {"close": 0, "drop": 0, "reschedule": 0, "stop": 0, "keep_to_action": 0}
     for r in todo:
         rid = str(r["id"])
         if last[str(r["target_id"])] != rid:
@@ -330,7 +488,8 @@ def reflect(*, dry: bool, now: datetime) -> int:
         key = "failed" if res.startswith("failed") else ("superseded" if res == "superseded" else ("gone" if res == "gone" else "ok"))
         n[key] += 1
         if key == "ok" and not dry:
-            is313 = str((r.get("payload") or {}).get("origin") or "") in ("313", "318_watch")  # やめる＝完了扱い
+            pl = r.get("payload") or {}
+            is313 = str(pl.get("origin") or "") in ("313", "318_watch") or bool(pl.get("close_only"))  # やめる＝完了扱い
             by_action["stop" if (is313 and r["action"] == "drop") else r["action"]] += 1
         if dry or res.startswith("failed"):
             continue  # 失敗は次回また試す
@@ -346,6 +505,7 @@ def reflect(*, dry: bool, now: datetime) -> int:
             c.post_consult(
                 f"{'🟡' if n['failed'] else '🟢'} *Todoist の片付けを反映しました*\n"
                 f"完了 {by_action['close']}／削除 {by_action['drop']}／日を変更 {by_action['reschedule']}"
+                + (f"／やる事へ {by_action['keep_to_action']}" if by_action["keep_to_action"] else "")
                 + (f"／やめる（完了扱い） {by_action['stop']}" if by_action["stop"] else "")
                 + (f"／失敗 {n['failed']}（次回また試します）" if n["failed"] else ""),
                 dry=False,
