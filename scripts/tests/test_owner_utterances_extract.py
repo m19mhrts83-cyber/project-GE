@@ -206,5 +206,41 @@ class ExtractApplyTest(unittest.TestCase):
             self.assertIn("出どころ: L", p.read_text(encoding="utf-8"))
 
 
+
+
+# --- IMP-007: ボットがその場で書いた decide と同じ判断は書かない（2026-12-12） ---
+def _twin_cases():
+    ex = lambda emp, note, at: {"employee": emp, "note": note, "decided_at": at, "payload": {"extracted": True}}
+    bot = lambda emp, note, at, **pl: {"employee": emp, "note": note, "decided_at": at, "payload": pl}
+    dio, jo = "003物件コンセプト・デザイン_ディオ", "002神大家AI推進_ジョセフ"
+    return [
+        # #1719 = #1886（判断表ファイル由来・時刻は日付だけ＝同じ日で見る）
+        (ex(dio, "保証料や保険も書かないので", "2026-12-05T01:51:25.573+00:00"),
+         bot(dio, "保証料や保険も書かないので", "2026-12-05T03:00:00+00:00", entry="from_file")),
+        # #2068 = #1982（理由は同じ・約 10 秒差）
+        (ex(jo, "グルコンで取り上げられたものが何かというところも大事なので", "2026-12-08T22:05:10.962+00:00"),
+         bot(jo, "グルコンで取り上げられたものが何かというところも大事なので", "2026-12-08T22:05:20.723+00:00", entry="cli")),
+        # #2069 = #1983（約 7 秒差）
+        (ex(jo, "これは今後の活用、参照に備える意図です", "2026-12-08T22:06:58.925+00:00"),
+         bot(jo, "これは今後の活用、参照に備える意図です。", "2026-12-08T22:07:05.141+00:00", entry="cli")),
+    ]
+
+
+class BotTwinTest(unittest.TestCase):
+    def test_bot_twins_three_pairs_counted_as_existing(self):
+        split_bot_twins = apply_mod.split_bot_twins
+        for row, bot in _twin_cases():
+            keep, twins = split_bot_twins([row], [bot])
+            self.assertEqual((keep, twins), ([], [row]))
+
+    def test_bot_twin_not_matched_when_different(self):
+        is_bot_twin = apply_mod.is_bot_twin
+        row, bot = _twin_cases()[1]
+        self.assertFalse(is_bot_twin(row, {**bot, "employee": "別の社員"}))
+        self.assertFalse(is_bot_twin(row, {**bot, "note": "別の理由"}))
+        self.assertFalse(is_bot_twin(row, {**bot, "decided_at": "2026-12-08T23:00:00+00:00"}))
+        self.assertFalse(is_bot_twin({**row, "note": None}, {**bot, "note": None}))
+        self.assertFalse(is_bot_twin(row, {**bot, "payload": {"extracted": True}}))
+
 if __name__ == "__main__":
     unittest.main()

@@ -97,6 +97,66 @@ def build_row(it: dict, utt: dict) -> dict[str, Any]:
     )
 
 
+DUP_WINDOW = timedelta(minutes=30)
+
+
+def _norm_reason(t: str | None) -> str:
+    """理由文の比較用: 空白・句読点・記号を落とす（言葉そのものは変えない）。"""
+    return re.sub(r"[\W_]+", "", t or "")
+
+
+def _parse_dt(v: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def is_bot_twin(row: dict, existing: dict) -> bool:
+    """足そうとする行 row が、ボットがその場で書いた既存行 existing と同じ判断なら True。
+
+    条件: 同じ社員（ボット）・理由文が正規化して一致（空は一致にしない）・時刻±30分。
+    ファイルの判断表から入った行（entry=from_file）は時刻が日付だけ（正午固定）なので、同じ日（JST）で見る。
+    抽出で入った行（payload.extracted）は二重防止キーで見るので対象外。
+    """
+    ex_pl = existing.get("payload") or {}
+    if ex_pl.get("extracted"):
+        return False
+    emp = row.get("employee")
+    if not emp or emp != existing.get("employee"):
+        return False
+    r1, r2 = _norm_reason(row.get("note")), _norm_reason(existing.get("note"))
+    if not r1 or r1 != r2:
+        return False
+    t1, t2 = _parse_dt(row.get("decided_at")), _parse_dt(existing.get("decided_at"))
+    if t1 is None or t2 is None:
+        return False
+    if ex_pl.get("entry") == "from_file":
+        return t1.astimezone(JST).date() == t2.astimezone(JST).date()
+    return abs(t1 - t2) <= DUP_WINDOW
+
+
+def split_bot_twins(rows: list[dict], existing: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(足す行, 既にある（ボットが同じ判断を書いていた）行) に分ける。既存行には触らない。"""
+    keep: list[dict] = []
+    twins: list[dict] = []
+    for r in rows:
+        (twins if any(is_bot_twin(r, e) for e in existing) else keep).append(r)
+    return keep, twins
+
+
+def fetch_nearby(sb, rows: list[dict]) -> list[dict]:
+    """rows の社員・時期に近い既存行を読む（読むだけ）。読めない時は例外を上げる。"""
+    times = [t for t in (_parse_dt(r.get("decided_at")) for r in rows) if t]
+    emps = sorted({r["employee"] for r in rows if r.get("employee")})
+    if not times or not emps:
+        return []
+    lo, hi = min(times) - timedelta(days=1), max(times) + timedelta(days=1)
+    res = (sb.table("owner_decisions").select("employee,note,decided_at,payload")
+           .in_("employee", emps).gte("decided_at", lo.isoformat()).lte("decided_at", hi.isoformat()).execute())
+    return list(getattr(res, "data", None) or [])
+
+
 def plan(utter: dict, extract: dict) -> tuple[list[dict], list[dict]]:
     """(足す行, 候補一覧) を返す。"""
     by_uid = {u["uid"]: u for u in utter.get("utterances") or []}
@@ -150,6 +210,12 @@ def main(argv: list[str] | None = None) -> int:
     if sb is None and args.apply:
         print("owner_decisions: supabase env missing", file=sys.stderr)
         return 2
+    twins: list[dict] = []
+    if sb is not None and rows:
+        try:
+            rows, twins = split_bot_twins(rows, fetch_nearby(sb, rows))
+        except Exception as exc:  # noqa: BLE001 — 読めなければ二重チェックなしで続ける（足す側に倒す）
+            print(f"二重チェックを読めない（{type(exc).__name__}）。この回は二重チェックなしで進める", file=sys.stderr)
     res = insert_new_rows(sb, rows, apply=args.apply) if sb is not None else {
         "candidates": len(rows), "already": 0, "new": len(rows), "inserted": 0}
     write_candidates(base / f"{day}.candidates.md", day, cands)
@@ -159,8 +225,10 @@ def main(argv: list[str] | None = None) -> int:
     mode = "apply" if args.apply else "dry-run"
     print(f"[{mode}] {day}: 発言 {len(utter.get('utterances') or [])}・判断 {len(rows)}"
           f"（{'・'.join(f'{k} {v}' for k, v in sorted(by_surface.items())) or 'なし'}）"
-          f"・既にある {res['already']}・書いた {res['inserted']}・候補へ {len(cands)}")
+          f"・既にある {res['already']}・既にある（二重）{len(twins)}件・書いた {res['inserted']}・候補へ {len(cands)}")
     if not args.apply:
+        for r in twins:
+            print(f"  二重（ボットが記録済み）: {r['subject'][:30]} ← 「{r['final_text'][:50]}」")
         for r in rows[:30]:
             print(f"  {r['surface']} {KIND_JA.get(r['action'], r['action'])}: {r['subject'][:30]} ← 「{r['final_text'][:50]}」")
     print(f"候補一覧: {base / f'{day}.candidates.md'}")
