@@ -356,16 +356,16 @@ export default function SnoreTrendChart({
         {markers.length > 0 ? (
           <span>
             <i style={{ background: COLOR_MARKER }} />
-            治療日（縦線）
+            治療日（ピンクの縦線）
           </span>
         ) : null}
         <span>
           <i style={{ background: COLOR_DAY_SCORE }} />
-          治療当日
+          当日の点・帯
         </span>
         <span>
           <i style={{ background: COLOR_POST_SCORE }} />
-          治療直後（+1〜2日）
+          直後の点・帯（+1〜2日）
         </span>
       </div>
       <p className="meta qe-chart-note">

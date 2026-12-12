@@ -32,3 +32,17 @@ test("マーカー: 近い縦線はラベル段を交互にして重ならない
   const far = markerPositions(dates, ["2030-01-02", "2030-01-05"], xAt);
   assert.deepEqual(far.map((m) => m.row), [0, 0]);
 });
+
+import { doneTreatmentDates } from "../lib/quietEdgeContext.ts";
+
+test("治療日: done だけを JST の暦日で引く。予定・未定・日付なしは引かない", () => {
+  const r = doneTreatmentDates([
+    { scheduled_at: "2030-01-02T15:00:00+00:00", status: "done" }, // JST 1/3 0:00
+    { scheduled_at: "2030-01-02T15:00:00+00:00", status: "done" }, // 重複
+    { scheduled_at: "2030-01-10T06:00:00+00:00", status: "done" },
+    { scheduled_at: "2030-02-01T06:00:00+00:00", status: "scheduled" },
+    { scheduled_at: null, status: "planned" },
+    { scheduled_at: "2030-03-01T06:00:00+00:00", status: "cancelled" },
+  ]);
+  assert.deepEqual(r, ["2030-01-03", "2030-01-10"]);
+});

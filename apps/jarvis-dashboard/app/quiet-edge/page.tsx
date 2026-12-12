@@ -20,6 +20,7 @@ import {
   buildQuietEdgeAsks,
   addDaysYmd,
   defaultMonthlyReviewYm,
+  doneTreatmentDates,
   enrichSnoreChartEvents,
   ymdJst,
   type ContextNoteRow,
@@ -56,7 +57,6 @@ export default async function QuietEdgePage() {
     { data: noteRows },
     { data: latestIngest },
     { data: latestMonthly },
-    markerRes,
   ] = await Promise.all([
     supabase
       .from("vital_snore_daily")
@@ -97,15 +97,9 @@ export default async function QuietEdgePage() {
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    /** 治療日マーカー（日付は非公開の DB に置く。取得失敗でもグラフは従来どおり） */
-    supabase
-      .from("vital_chart_markers")
-      .select("marked_on")
-      .order("marked_on", { ascending: true }),
   ]);
-  const markerDates: string[] = (markerRes?.data || [])
-    .map((m: { marked_on: string }) => m.marked_on)
-    .filter(Boolean);
+  /** 治療日マーカー: 実施済み（done）の治療日（JST 暦日）。予定・未定は引かない */
+  const markerDates = doneTreatmentDates(treatments || []);
 
   const rows = (snoreRows || []) as SnoreRow[];
   const vitalRows = (healthRows || []) as VitalDailyRow[];
