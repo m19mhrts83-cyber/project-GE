@@ -120,3 +120,80 @@ export function limitHitsWeekly(rows: LimitHitRow[], weeks: string[]) {
 export function todayJstYmd(nowMs: number) {
   return new Date(nowMs + JST_MS).toISOString().slice(0, 10);
 }
+
+/* ---------- 月 CF への道筋（アイテム458 B） ---------- */
+
+export const CF_PATH_TARGET_YEARS = "2029〜2030年"; // 3〜4年で月50万（2026-12 松野さん）
+
+/** 済んだ月の CF の傾き（円/月・最小二乗）。3か月未満は null */
+export function cfSlope(sums: number[]): number | null {
+  const n = sums.length;
+  if (n < 3) return null;
+  const mx = (n - 1) / 2;
+  const my = sums.reduce((a, b) => a + b, 0) / n;
+  let num = 0;
+  let den = 0;
+  sums.forEach((y, x) => {
+    num += (x - mx) * (y - my);
+    den += (x - mx) ** 2;
+  });
+  return den ? num / den : null;
+}
+
+/**
+ * 今のペースで目標に届く見込み。
+ *  - 届いている: reached
+ *  - 傾きが正: 何か月後か・年月
+ *  - 傾きが0以下: flat（届かない）
+ *  - 3か月未満: unknown
+ * perDealYen（設定値）があれば「あと何件」＝足りない額÷1件あたりの目安。設定が無ければ null（出さない）。
+ */
+export function cfPath(sums: number[], lastYm: string | null, target: number, perDealYen: number | null) {
+  const last = sums.length ? sums[sums.length - 1] : null;
+  if (last == null || !lastYm) return { kind: "unknown" as const, gap: null, deals: null, eta: null, slope: null };
+  const gap = Math.max(0, target - last);
+  const deals = perDealYen && perDealYen > 0 ? Math.ceil(gap / perDealYen) : null;
+  if (gap === 0) return { kind: "reached" as const, gap, deals, eta: null, slope: null };
+  const slope = cfSlope(sums);
+  if (slope == null) return { kind: "unknown" as const, gap, deals, eta: null, slope: null };
+  if (slope <= 0) return { kind: "flat" as const, gap, deals, eta: null, slope };
+  const months = Math.ceil(gap / slope);
+  const [y, m] = lastYm.split("-").map(Number);
+  const t = y * 12 + (m - 1) + months;
+  return { kind: "eta" as const, gap, deals, slope, eta: `${Math.floor(t / 12)}年${(t % 12) + 1}月`, months };
+}
+
+/* ---------- 週1の1問（アイテム458 C） ---------- */
+
+export const CHECKIN_AREAS: { key: string; label: string }[] = [
+  { key: "space", label: "宇宙" },
+  { key: "realestate", label: "不動産" },
+  { key: "ai_team", label: "AIチーム" },
+  { key: "ai_consult", label: "AIコンサル" },
+  { key: "family_health", label: "家族・健康" },
+];
+
+export type CheckinRow = { week_start: string; alloc: Record<string, number> | null; space_step: boolean | null };
+
+/** 週ごとの領域別の割合（%）。行が無い週は null。合計が0なら null */
+export function checkinShares(rows: CheckinRow[], weeks: string[], key: string): (number | null)[] {
+  return weeks.map((w) => {
+    const r = rows.find((x) => x.week_start === w);
+    const a = r?.alloc || {};
+    const total = Object.values(a).reduce((s, v) => s + (Number(v) || 0), 0);
+    return r && total > 0 ? Math.round((1000 * (Number(a[key]) || 0)) / total) / 10 : null;
+  });
+}
+
+/** 宇宙に一歩進んだ週の連続（新しい週から。今週がまだ空なら先週から数える）。空の週・聞けなかった週で切れる */
+export function spaceStepStreak(rows: CheckinRow[], weeks: string[]): number {
+  let i = weeks.length - 1;
+  const at = (w: string) => rows.find((x) => x.week_start === w);
+  if (!at(weeks[i])) i -= 1;
+  let n = 0;
+  for (; i >= 0; i--) {
+    if (at(weeks[i])?.space_step === true) n += 1;
+    else break;
+  }
+  return n;
+}
