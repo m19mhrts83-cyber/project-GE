@@ -81,7 +81,7 @@ def fetch_pending_other(sb) -> list[dict[str, Any]]:
         sb.table("triage_items")
         .select(
             "id,lane,kind,status,partner,subject,summary,priority,from_email,"
-            "received_at,original_body"
+            "received_at,original_body,account"
         )
         .eq("status", "pending")
         .neq("lane", "partner")
@@ -152,6 +152,12 @@ def reclassify_pending_kinds(sb, *, dry_run: bool = False) -> dict[str, int]:
             it.get("original_body") or it.get("summary") or "",
             it.get("from_email") or "",
         )
+        # m19m 宛の学校・塾・家族の連絡は skim に戻さない（アイテム443）
+        if kind != "mail" and (it.get("account") or "") == "m19m":
+            from jarvis_mail_account import is_people_notice
+
+            if is_people_notice(it.get("from_email") or "", it.get("subject") or ""):
+                kind = "mail"
         counts[kind] += 1
         if dry_run:
             continue

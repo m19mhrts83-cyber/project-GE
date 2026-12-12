@@ -26,6 +26,7 @@ import {
 } from "@/lib/mailActionSkipMute";
 import { isMailActionExcluded } from "@/lib/selfEmails";
 import { createClient } from "@/lib/supabase/server";
+import { accountBadge } from "@/lib/mailbox";
 
 /** summary が原文の先頭切り出しだけなら、カード上では出さない（全文側に寄せる） */
 function isTruncatedBodyPreview(
@@ -292,6 +293,7 @@ export default async function TriageLanePage({
                 {unread.map((it) => {
                   const level = mailPriorityToLevel(it.priority);
                   const who = it.partner || it.from_email || "—";
+                  const acctBadge = accountBadge(it.account);
                   const oneLine = (it.summary || "")
                     .replace(/\s+/g, " ")
                     .trim();
@@ -305,6 +307,9 @@ export default async function TriageLanePage({
                         <span className="mail-row-main">
                           <span className="mail-row-top">
                             <strong>{who}</strong>
+                            {acctBadge ? (
+                              <span className="status-badge">{acctBadge}</span>
+                            ) : null}
                             <span className="meta">
                               {it.received_at || ""}
                             </span>
@@ -375,6 +380,9 @@ export default async function TriageLanePage({
                 <article className="card focus-card">
                   <header>
                     <strong>{focus.partner || focus.from_email || "—"}</strong>
+                    {accountBadge(focus.account) ? (
+                      <span className="status-badge">{accountBadge(focus.account)}</span>
+                    ) : null}
                     {needsReview(focus.payload) ? (
                       <span className="status-badge status-needs-review">
                         {NEEDS_REVIEW_LABEL}

@@ -10,6 +10,7 @@ import { isImessageChannel } from "@/lib/maChatDraftCopy";
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { sendGmailViaEnv } from "@/lib/gmail/sendFromEnv";
+import { mailboxAccount, threadIdForSend } from "@/lib/mailbox";
 import { downloadMaterialFiles } from "@/lib/materialFiles";
 import type { MailAttachment, MaterialSource } from "@/lib/materialFileSearch";
 import {
@@ -725,7 +726,7 @@ export async function applyMailActionSlack(
     // 116 からは作らない。確かめられない時は従来どおり作る。
     const star = await checkStarOrTodoistDone({
       messageId: row.gmail_message_id,
-      account: row.account,
+      account: mailboxAccount(row),
     });
     if (star.checked && (star.starred || star.todoistDone)) {
       const existing = await findStarTodoistTask(row.gmail_thread_id);
@@ -952,7 +953,7 @@ export async function applyMailActionSlack(
       body,
       attachments,
       // threadId は受信したメールボックスのものなので、送信元を変えたら付けない
-      threadId: account === receivedAccount ? row.gmail_thread_id || null : null,
+      threadId: threadIdForSend(row, account),
       account,
     });
     payload.sent_at = now;

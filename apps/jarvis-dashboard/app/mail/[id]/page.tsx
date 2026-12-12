@@ -13,6 +13,7 @@ import { parseVendorJudgment } from "@/lib/vendorJudgment";
 import { ensureMailJa } from "@/app/actions/triage";
 import { gmailSendConfigured } from "@/lib/gmail/sendFromEnv";
 import { fetchMailVisuals } from "@/lib/gmail/fetchMessageParts";
+import { accountBadge, mailboxAccount } from "@/lib/mailbox";
 import {
   getFolderLinksMany,
   partnerFolderKey,
@@ -66,7 +67,7 @@ export default async function MailDetailPage({
   const visuals = await fetchMailVisuals({
     triageId: it.id,
     gmailMessageId: it.gmail_message_id,
-    account: it.account,
+    account: mailboxAccount(it),
   });
 
   const level = mailPriorityToLevel(it.priority);
@@ -107,6 +108,11 @@ export default async function MailDetailPage({
       <article className={`card level-${level}`}>
         <header>
           <span className="lvl">{LEVEL_LABEL[level]}</span>
+          {accountBadge(it.account) ? (
+            <span className="status-badge" style={{ marginLeft: 4 }}>
+              {accountBadge(it.account)}
+            </span>
+          ) : null}
           <span className={`status-badge status-${st}`}>
             {STATUS_LABEL[st] || st}
           </span>

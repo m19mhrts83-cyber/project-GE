@@ -114,6 +114,9 @@ jobs:
           JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
           JARVIS_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.JARVIS_SUPABASE_SERVICE_ROLE_KEY }}
           JARVIS_TRIAGE_NO_GEMINI: "1"
+          # m19m 宛（admin へ転送で届く物）の見分け。アドレス・学校/塾ドメインはリポジトリ変数で渡す（コードに書かない）
+          JARVIS_M19M_ADDRESS: ${{ vars.JARVIS_M19M_ADDRESS || '' }}
+          JARVIS_M19M_PEOPLE_DOMAINS: ${{ vars.JARVIS_M19M_PEOPLE_DOMAINS || '' }}
           GMAIL_CREDENTIALS_PATH: ${{ github.workspace }}/.credentials/credentials.json
           GMAIL_ADMIN_TOKEN_PATH: ${{ github.workspace }}/.credentials/token_admin.json
           LIMIT: ${{ github.event.inputs.limit || '20' }}

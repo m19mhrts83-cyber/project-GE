@@ -9,6 +9,7 @@ import {
   gmailSendConfigured,
   sendGmailViaEnv,
 } from "@/lib/gmail/sendFromEnv";
+import { mailboxAccount, threadIdForSend } from "@/lib/mailbox";
 import { markGmailReadViaEnv } from "@/lib/gmail/markReadFromEnv";
 import type { CursorAskState } from "@/lib/localHandoff";
 import type { TriageStatus } from "@/lib/triageStatus";
@@ -53,7 +54,7 @@ async function tryMarkTriageGmailRead(row: {
   try {
     const r = await markGmailReadViaEnv({
       messageId: gid,
-      account: row.account,
+      account: mailboxAccount(row),
     });
     if (r.ok) {
       payload.gmail_read_at = new Date().toISOString();
@@ -106,7 +107,7 @@ export async function setTriageStatus(
   if (MARK_READ_STATUSES.includes(next)) {
     payload = await tryMarkTriageGmailRead({
       gmail_message_id: row.gmail_message_id,
-      account: row.account,
+      account: mailboxAccount(row),
       payload,
     });
   }
@@ -218,7 +219,7 @@ export async function applyVendorReplyJudgment(
       payload,
       await tryMarkTriageGmailRead({
         gmail_message_id: row.gmail_message_id,
-        account: row.account,
+        account: mailboxAccount(row),
         payload,
       }),
     );
@@ -345,7 +346,7 @@ export async function skipAllNonPartnerPending(
   for (const row of targets || []) {
     const payload = await tryMarkTriageGmailRead({
       gmail_message_id: row.gmail_message_id,
-      account: row.account,
+      account: mailboxAccount(row),
       payload: asPayload(row.payload),
     });
     const { error } = await supabase
@@ -395,7 +396,7 @@ export async function ackOtherMailDigestSkim(
     if ((row.kind || "mail") !== "skim" && deskWorthy(row)) continue;
     const payload = await tryMarkTriageGmailRead({
       gmail_message_id: row.gmail_message_id,
-      account: row.account,
+      account: mailboxAccount(row),
       payload: asPayload(row.payload),
     });
     payload.digest_acked_at = now;
@@ -774,7 +775,7 @@ export async function sendTriageAfterConfirm(
       to,
       subject,
       body,
-      threadId: it.gmail_thread_id || null,
+      threadId: threadIdForSend(it, account),
       account,
     });
     let payload = asPayload(it.payload);
@@ -793,7 +794,7 @@ export async function sendTriageAfterConfirm(
     }
     payload = await tryMarkTriageGmailRead({
       gmail_message_id: it.gmail_message_id,
-      account: it.account,
+      account: mailboxAccount(it),
       payload,
     });
 
