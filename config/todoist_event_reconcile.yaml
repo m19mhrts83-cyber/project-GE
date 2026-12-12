@@ -1,0 +1,26 @@
+# 58_ 段階3: Todoist イベントの日1回の補完照合（Webhook の取りこぼしだけ拾う）
+# 正本: docs/AIエージェントチーム/58_自律化_4合図共通仕様とTodoistイベント検知_草案_20261112.md
+# 読む: scripts/jarvis_todoist_event_reconcile.py（317 jarvis_comment_dispatch.py が Mac の回に呼ぶ）
+# 値はここ1か所で変える。【差し替え】は相手の環境で変える所。
+
+# 照合する種別（段階2で 317 が処理する種別と同じ。ほかの種別は段階3・4の判断待ち）
+event_names:
+  - note:added
+  - item:completed
+
+# 活動ログを読むトークンの環境変数名。【差し替え】Webhook を登録したアカウントのトークン
+# （Webhook と同じアカウントで読まないと、見える範囲がずれて取りこぼしを見誤る）
+token_env: TODOIST_API_TOKEN_OWNER
+
+# 前回の照合から何時間あけるか（日1回）
+min_interval_hours: 20
+# 前回の記録が無い初回に、何時間さかのぼるか
+first_lookback_hours: 26
+# 前回の終わりから何分重ねて読むか（境目の取りこぼし防止）
+overlap_minutes: 60
+# 直近何分は見ない（Webhook がまだ届いていないだけの行を取りこぼしと見誤らない）
+settle_minutes: 30
+# さかのぼる上限（何日も止まっていたときに一気に流さない）
+max_lookback_days: 7
+# 1回で足す行の上限（超えた分は次の回へ。#ops に1通）
+max_insert: 50
