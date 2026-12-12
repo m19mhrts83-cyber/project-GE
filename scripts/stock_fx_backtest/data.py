@@ -109,9 +109,12 @@ def total_return_factor(close: pd.Series, div: pd.Series) -> pd.Series:
     return step.iloc[::-1].cumprod().iloc[::-1].shift(-1).fillna(1.0)
 
 
-def fetch_symbol(symbol: str, start: str = "2004-01-01", refresh: bool = False, etf: bool = False, repair: bool = True) -> pd.DataFrame:
-    """1銘柄の日足。列: open, high, low, close（配当込み）, px_close（配当なし・分割調整済み）, dividend, volume。"""
-    path = _cache_path(symbol)
+def fetch_symbol(symbol: str, start: str = "2004-01-01", refresh: bool = False, etf: bool = False, repair: bool = True, tag: str = "") -> pd.DataFrame:
+    """1銘柄の日足。列: open, high, low, close（配当込み）, px_close（配当なし・分割調整済み）, dividend, volume。
+
+    tag: 同じ銘柄を別の開始日で持ちたい時のキャッシュの名前の後ろに付ける文字（例 "_long"）。
+    """
+    path = _cache_path(symbol + tag)
     if path.exists() and not refresh:
         return pd.read_csv(path, index_col=0, parse_dates=True)
     import yfinance as yf
@@ -140,7 +143,8 @@ def fetch_symbol(symbol: str, start: str = "2004-01-01", refresh: bool = False, 
     if etf:
         div, imputed = impute_etf_dividends(div, fixed["Close"])
     f = total_return_factor(fixed["Close"], div)
-    op = fixed["Open"].where(fixed["Open"] > 0, fixed["Close"])
+    # 始値が無い日を終値で埋めない（寄りでは知り得ない値で約定させないため。2026-12-13 Astra の指摘）
+    op = fixed["Open"].where(fixed["Open"] > 0)
     df = pd.DataFrame(
         {
             "open": op * f,
@@ -158,21 +162,65 @@ def fetch_symbol(symbol: str, start: str = "2004-01-01", refresh: bool = False, 
     return df
 
 
-def load_panel(symbols: list[str], start: str = "2004-01-01", refresh: bool = False, etfs: set[str] | None = None) -> dict:
-    """open / close / px_close / dividend / volume の横持ち（日付 × 銘柄）。取れない銘柄は飛ばして知らせる。"""
+def drop_untraded(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """出来高が 0 または欠けている行（売買が成立していない日）を落とす。株・ETF 用（指数・為替には使わない）。"""
+    ok = df["volume"].fillna(0) > 0
+    return df[ok], int((~ok).sum())
+
+
+def clean_calendar(panel: dict, min_share: float = 0.5) -> tuple[dict, list[str]]:
+    """取引所が休みの日の行を落とす。
+
+    無料データには休場日（例: 2018-01-01）の行が混じる銘柄がある。その日に上場済みの銘柄のうち
+    値が付いた銘柄が min_share 未満の日は「休場日」とみなして全部落とす。
+    """
+    close = panel["close"]
+    started = close.notna().cummax()
+    share = close.notna().sum(axis=1) / started.sum(axis=1).clip(lower=1)
+    bad = share[share < min_share].index
+    out = dict(panel)
+    for col in ("open", "close", "px_close", "dividend", "volume"):
+        out[col] = panel[col].drop(index=bad)
+    return out, [str(d.date()) for d in bad]
+
+
+def load_panel(symbols: list[str], start: str = "2004-01-01", refresh: bool = False, etfs: set[str] | None = None, clean: bool = True) -> dict:
+    """open / close / px_close / dividend / volume の横持ち（日付 × 銘柄）。取れない銘柄は飛ばして知らせる。
+
+    clean=True（既定）: 銘柄ごとに出来高 0 の日を欠けた値にし、休場日の行を落とす。
+    落とした数は out["cleaning"] に残す。
+    """
     etfs = etfs or set()
     frames: dict[str, pd.DataFrame] = {}
     missing: list[str] = []
+    untraded: dict[str, int] = {}
     for sym in symbols:
         try:
-            frames[sym] = fetch_symbol(sym, start=start, refresh=refresh, etf=sym in etfs)
+            f = fetch_symbol(sym, start=start, refresh=refresh, etf=sym in etfs)
         except Exception as e:  # noqa: BLE001
             print(f"# 取得失敗 {sym}: {e}")
             missing.append(sym)
+            continue
+        if clean:
+            div = f["dividend"]
+            f, n = drop_untraded(f)
+            if n:
+                untraded[sym] = n
+                # 落とした日に配当落ちがあれば、次に売買のあった日へ移す（配当を消さない）
+                lost = div[(div > 0) & ~div.index.isin(f.index)]
+                for d, a in lost.items():
+                    nxt = f.index[f.index > d]
+                    if len(nxt):
+                        f.loc[nxt[0], "dividend"] = f.loc[nxt[0], "dividend"] + a
+        frames[sym] = f
     out: dict = {}
     for col in ("open", "close", "px_close", "dividend", "volume"):
         out[col] = pd.DataFrame({s: f[col] for s, f in frames.items()}).sort_index()
     out["missing"] = missing
+    out["cleaning"] = {"untraded_rows_by_symbol": untraded, "holiday_rows_dropped": []}
+    if clean:
+        out, dropped = clean_calendar(out)
+        out["cleaning"] = {"untraded_rows_by_symbol": untraded, "holiday_rows_dropped": dropped}
     return out
 
 
@@ -181,10 +229,47 @@ def fetch_fred(series_id: str, refresh: bool = False) -> pd.Series:
     path = _cache_path(f"fred_{series_id}")
     if not path.exists() or refresh:
         url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
-        req = urllib.request.Request(url, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            path.write_bytes(resp.read())
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                body = resp.read()
+        except Exception:  # noqa: BLE001  urllib で読めない日がある（2026-12-13）。curl で読み直す
+            import subprocess
+
+            body = subprocess.run(["curl", "-sf", "--max-time", "30", url], capture_output=True, check=True).stdout
+        if not body.lstrip().lower().startswith(b"observation_date") and b"," not in body[:200]:
+            raise RuntimeError(f"FRED の中身が CSV でない: {series_id}")
+        path.write_bytes(body)
     df = pd.read_csv(io.StringIO(path.read_text()), index_col=0, parse_dates=True)
     s = pd.to_numeric(df.iloc[:, 0], errors="coerce").dropna()
     s.name = series_id
     return s
+
+
+SHILLER_URL = "https://raw.githubusercontent.com/datasets/s-and-p-500/main/data/data.csv"
+
+
+def fetch_shiller_dividend_yield(refresh: bool = False) -> pd.Series:
+    """S&P500 の月ごとの配当利回り（年率・小数）。Robert Shiller 氏の公開データの写し（datasets/s-and-p-500）。
+
+    直近の数か月は配当の欄が空なので、最後に分かっている値を延ばす。
+    """
+    path = _cache_path("shiller_sp500")
+    if not path.exists() or refresh:
+        import subprocess
+
+        body = subprocess.run(["curl", "-sfL", "--max-time", "30", SHILLER_URL], capture_output=True, check=True).stdout
+        if not body.startswith(b"Date,SP500,Dividend"):
+            raise RuntimeError("Shiller の表の見出しが想定と違う")
+        path.write_bytes(body)
+    df = pd.read_csv(path, index_col=0, parse_dates=True)
+    y = (df["Dividend"] / df["SP500"]).ffill()
+    y.name = "sp500_dividend_yield"
+    return y
+
+
+def add_dividend_accrual(px: pd.Series, yield_annual: pd.Series, days_per_year: int = 252) -> pd.Series:
+    """配当なしの指数に、年率の配当利回りを毎営業日に均して足し、配当込みの値を作る（近似）。"""
+    y = yield_annual.reindex(px.index.union(yield_annual.index)).ffill().reindex(px.index).fillna(0.0)
+    r = px.pct_change().fillna(0.0) + y / days_per_year
+    return px.iloc[0] * (1.0 + r).cumprod()

@@ -152,6 +152,19 @@ def donchian(df: pd.DataFrame, entry_n: int = 55, exit_n: int = 20) -> pd.Series
     return pd.Series(pos, index=px.index)
 
 
+def month_end_only(pos: pd.Series) -> pd.Series:
+    """持ち高を決めるのを月の最後の営業日だけにする（それ以外の日は前の月末の持ち高のまま）。"""
+    m = pd.Series(pos.index.year * 12 + pos.index.month, index=pos.index)
+    is_last = (m != m.shift(-1)).to_numpy()
+    out = pos.where(is_last).ffill().fillna(0.0)
+    return out
+
+
+def delay(pos: pd.Series, days: int = 1) -> pd.Series:
+    """決めた持ち高を days 営業日あとから使う（終値を見てから、その終値では約定できない前提）。"""
+    return pos.shift(days).fillna(0.0)
+
+
 def carry_only(df: pd.DataFrame, min_diff: float = 1.0) -> pd.Series:
     """金利差が min_diff % を超える間だけドルを買って持つ。"""
     return pd.Series(np.where(df["diff"] > min_diff, 1.0, 0.0), index=df.index)

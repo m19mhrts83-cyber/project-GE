@@ -77,11 +77,16 @@ def excess_stats(eq: pd.Series, bench: pd.Series, periods_per_year: int = TRADIN
 
 def cost_drag(net_eq: pd.Series, gross_eq: pd.Series) -> dict:
     """コスト負け率 = コストで消えた分 ÷ コスト前の利益。コスト前が赤字なら None。"""
+    # 期間の初めで 2 本を同じ額にそろえる（途中の期間を切り出した時、それより前のコストを持ち込まないため）
+    gross_eq = gross_eq / gross_eq.iloc[0]
+    net_eq = net_eq / net_eq.iloc[0]
     g0, g1 = gross_eq.iloc[0], gross_eq.iloc[-1]
     n1 = net_eq.iloc[-1]
     gross_profit = g1 - g0
     lost = g1 - n1
     years = (net_eq.index[-1] - net_eq.index[0]).days / 365.25
+    if g1 <= 0 or n1 <= 0:
+        return {"cost_eaten_pct_of_gross_profit": None, "cagr_gross_pct": None, "cost_drag_pct_per_year": None}
     g_cagr = (g1 / g0) ** (1 / years) - 1
     n_cagr = (n1 / net_eq.iloc[0]) ** (1 / years) - 1
     return {

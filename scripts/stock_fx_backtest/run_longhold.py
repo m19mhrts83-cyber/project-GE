@@ -189,10 +189,10 @@ def part_us(out: dict, refresh: bool) -> None:
     dd = px[mega] / high - 1
     spy = close[US_BENCH]
 
-    def events(th: float) -> pd.DataFrame:
-        """上位にいる間に、1年の高値から th 以上下げた最初の日（高値の 5% 以内に戻るまで次は数えない）。"""
-        rows_ = []
-        for s in mega:
+    def trigger_flags(th: float) -> pd.DataFrame:
+        """上位にいる間に、1年の高値から th 以上下げた最初の日だけ真（高値の 5% 以内に戻るまで次は数えない）。"""
+        out = pd.DataFrame(False, index=idx, columns=mega)
+        for c, s in enumerate(mega):
             armed = True
             d = dd[s].to_numpy()
             m = member[s].to_numpy()
@@ -200,30 +200,41 @@ def part_us(out: dict, refresh: bool) -> None:
                 if np.isnan(d[i]):
                     continue
                 if armed and m[i] and d[i] <= -th:
-                    rows_.append((s, i))
+                    out.iat[i, c] = True
                     armed = False
                 elif not armed and d[i] >= -0.05:
                     armed = True
+        return out
+
+    def events(th: float) -> pd.DataFrame:
+        """場面ごとの、その後の成績。入口は売買の試算と同じ「サインの翌営業日の始値」。"""
+        flags = trigger_flags(th)
+        spy_open = open_[US_BENCH]
         ev = []
-        for s, i in rows_:
-            if i + 1 >= len(idx):
-                continue
-            entry = close[s].iloc[i + 1] if not np.isnan(close[s].iloc[i + 1]) else close[s].iloc[i]
-            rec = {"symbol": s, "date": idx[i], "high_px": float(high[s].iloc[i])}
-            for label, h in (("1y", 252), ("3y", 756), ("5y", 1260)):
-                j = i + 1 + h
-                if j < len(idx):
-                    r = close[s].iloc[j] / entry - 1
-                    b = spy.iloc[j] / spy.iloc[i + 1] - 1
-                    rec[f"ret_{label}"] = float(r)
-                    rec[f"ex_{label}"] = float(r - b)
-            j3 = min(i + 1 + 756, len(idx) - 1)
-            path = close[s].iloc[i + 1 : j3 + 1] / entry - 1
-            rec["worst_3y"] = float(path.min()) if len(path) else np.nan
-            j5 = min(i + 1 + 1260, len(idx) - 1)
-            rec["recovered_5y"] = bool((px[s].iloc[i + 1 : j5 + 1] >= rec["high_px"]).any())
-            rec["full_5y_window"] = bool(i + 1 + 1260 < len(idx))
-            ev.append(rec)
+        for s in mega:
+            for i in np.flatnonzero(flags[s].to_numpy()):
+                if i + 1 >= len(idx):
+                    continue
+                entry = open_[s].iloc[i + 1]
+                b0 = spy_open.iloc[i + 1]
+                if np.isnan(entry) or np.isnan(b0):
+                    continue
+                rec = {"symbol": s, "date": idx[i], "high_px": float(high[s].iloc[i])}
+                for label, h in (("1y", 252), ("3y", 756), ("5y", 1260)):
+                    j = i + 1 + h
+                    if j < len(idx):
+                        r = close[s].iloc[j] / entry - 1
+                        b = spy.iloc[j] / b0 - 1
+                        rec[f"ret_{label}"] = float(r)
+                        rec[f"ex_{label}"] = float(r - b)
+                j3 = min(i + 1 + 756, len(idx) - 1)
+                path = close[s].iloc[i + 1 : j3 + 1] / entry - 1
+                rec["worst_3y"] = float(path.min()) if len(path) else np.nan
+                rec["full_3y_window"] = bool(i + 1 + 756 < len(idx))
+                j5 = min(i + 1 + 1260, len(idx) - 1)
+                rec["recovered_5y"] = bool((px[s].iloc[i + 1 : j5 + 1] >= rec["high_px"]).any())
+                rec["full_5y_window"] = bool(i + 1 + 1260 < len(idx))
+                ev.append(rec)
         return pd.DataFrame(ev)
 
     ev_out = {}
@@ -242,8 +253,11 @@ def part_us(out: dict, refresh: bool) -> None:
                 "beat_sp500_pct": round(float((x > 0).mean()) * 100, 1),
                 "lost_money_pct": round(float((r < 0).mean()) * 100, 1),
             }
-        row["fell_another_30pct_within_3y_pct"] = round(float((e["worst_3y"] <= -0.30).mean()) * 100, 1)
+        full3 = e[e["full_3y_window"]]  # 3年たっていない最近の場面は分母に入れない
+        row["fell_another_30pct_within_3y_pct"] = round(float((full3["worst_3y"] <= -0.30).mean()) * 100, 1) if len(full3) else None
+        row["n_full_3y"] = int(len(full3))
         full = e[e["full_5y_window"]]
+        row["n_full_5y"] = int(len(full))
         row["not_recovered_to_high_within_5y_pct"] = round(float((~full["recovered_5y"]).mean()) * 100, 1) if len(full) else None
         worst = e.dropna(subset=["ret_5y"]).sort_values("ret_5y").head(6)
         best = e.dropna(subset=["ret_5y"]).sort_values("ret_5y").tail(4)
@@ -265,16 +279,24 @@ def part_us(out: dict, refresh: bool) -> None:
     mem_entry = member & close[mega].notna()
     mem = simulate(open_[mega], close[mega], mem_entry, ~member, None, replace(base, n_slots=10), start)
     sims["その時点の上位10社を均等に持つ（5年ごと入れ替え）"] = summarize(mem, None, bench.equity, split="2013-01-01")
+    # 買うのは場面ごとに 1 回（下げの線を越えた最初の日のサイン → 翌営業日の始値）。
+    # 「戻ったら売る」は、サインの日に見ていた 1 年の高値（買う前の高値）を覚えておき、終値がそこへ戻ったら売る。
     for th in (0.2, 0.3):
-        entry = member & (dd <= -th)
-        for label, exit_, hold_days in (
-            ("高値近くに戻ったら売る（最長3年）", dd >= -0.02, 756),
-            ("3年持って売る", never, 756),
+        entry = trigger_flags(th)
+        for label, hold_days, target in (
+            ("買う前の高値に戻ったら売る（期限なし）", None, True),
+            ("買う前の高値に戻ったら売る（最長3年）", 756, True),
+            ("3年持って売る", 756, False),
         ):
             cfg = replace(base, max_hold_days=hold_days)
-            net = simulate(open_[mega], close[mega], entry, exit_, -dd, cfg, start)
-            gross = simulate(open_[mega], close[mega], entry, exit_, -dd, replace(cfg, commission=no_commission, slippage_bps=0.0), start)
-            sims[f"高値から-{int(th*100)}%で買う→{label}"] = summarize(net, gross, bench.equity, split="2013-01-01")
+            kw = dict(exit_target=high, ref_px=px[mega]) if target else {}
+            net = simulate(open_[mega], close[mega], entry, never, -dd, cfg, start, **kw)
+            gross = simulate(open_[mega], close[mega], entry, never, -dd, replace(cfg, commission=no_commission, slippage_bps=0.0), start, **kw)
+            row = summarize(net, gross, bench.equity, split="2013-01-01")
+            free = simulate(open_[mega], close[mega], entry, never, -dd, replace(cfg, commission=no_commission), start, **kw)
+            row["commission_zero_full_cagr_pct"] = equity_metrics(free.equity)["cagr_pct"]
+            row["still_held_at_end"] = int(len(net.trades) and 0) + int(round(float(net.invested.iloc[-1]) * base.n_slots))
+            sims[f"高値から-{int(th*100)}%で買う→{label}"] = row
     out["megacap_dip_sims"] = sims
 
 

@@ -48,7 +48,8 @@ US_STYLE = {
 # 「今の勝ち組」だけで過去を見ないために、当時の上位（その後さえなかった GE・シティ・AIG・シスコ・インテル等）を入れる。
 # 無料データに無い会社（ルーセント、AOL、ワールドコムなど消えた会社）は入れられない＝結果は実際より良く出る側に偏る。
 US_MEGACAP_BY_ERA = {
-    "2000-01-01": ["MSFT", "GE", "CSCO", "WMT", "XOM", "INTC", "IBM", "C", "NOK", "PFE"],
+    # 2000年: ノキア（フィンランドの会社）を入れていたのは定義に合わないので AIG に替えた（2026-12-13 Astra の指摘）。
+    "2000-01-01": ["MSFT", "GE", "CSCO", "WMT", "XOM", "INTC", "IBM", "C", "AIG", "PFE"],
     "2005-01-01": ["GE", "XOM", "MSFT", "C", "WMT", "PFE", "BAC", "JNJ", "AIG", "IBM"],
     "2010-01-01": ["XOM", "MSFT", "WMT", "AAPL", "JNJ", "PG", "IBM", "GOOGL", "JPM", "GE"],
     "2015-01-01": ["AAPL", "XOM", "MSFT", "BRK-B", "GOOGL", "JNJ", "WFC", "WMT", "GE", "PG"],

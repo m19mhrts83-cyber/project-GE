@@ -59,6 +59,15 @@ def main() -> int:
         "④金利差だけ|差1%超で買い*": fx.carry_only(df, 1.0),
         "⑤金利差＋流れ|差1%超かつSMA200上*": fx.carry_and_trend(df, 200, 1.0),
     }
+    # 仮の売買に出す形（月末に 1 回だけ決める）と、終値を見た翌営業日に約定する形。
+    # 2026-12-13 Astra の指摘で追加。上の 10 案とは別枠（選び直しの検証・運の目安には入れない）。
+    t252 = variants["②12か月の向き|252日 買い/なし"]
+    timing = {
+        "②12か月の向き|252日 買い/なし・毎日・当日の終値（元）": t252,
+        "②12か月の向き|252日 買い/なし・毎日・翌営業日": fx.delay(t252),
+        "②12か月の向き|252日 買い/なし・月末だけ・当日の終値": fx.month_end_only(t252),
+        "②12か月の向き|252日 買い/なし・月末だけ・翌営業日": fx.delay(fx.month_end_only(t252)),
+    }
     bench = fx.simulate_fx(df, fx.hold_long(df), cost, START)
     bench_noswap = fx.simulate_fx(df, fx.hold_long(df), replace(cost, swap_on=False), START)
     res: dict = {
@@ -84,6 +93,14 @@ def main() -> int:
         res["variants"][name] = m
         rets[name] = r["equity"].pct_change().fillna(0)
         print(f"# {name}: CAGR {m['full']['cagr_pct']}% DD {m['full']['max_dd_pct']}% Sharpe {m['full']['sharpe']} / 検証 {m['valid']['cagr_pct']}%", flush=True)
+
+    res["timing_tsmom252_long_flat"] = {}
+    for name, pos in timing.items():
+        r = fx.simulate_fx(df, pos, cost, START)
+        m = periods(r["equity"], bench["equity"])
+        m["position_changes"] = r["position_changes"]
+        res["timing_tsmom252_long_flat"][name] = m
+        print(f"# {name}: CAGR {m['full']['cagr_pct']}% / 検証 {m['valid']['cagr_pct']}% / 変更 {r['position_changes']}回", flush=True)
 
     # コストの感度（標準の SMA200 買い/売り）
     base_pos = variants["①SMA|200日 買い/売り*"]

@@ -48,7 +48,11 @@ def simulate(
     cfg: SimConfig,
     start: str,
     end: str | None = None,
+    exit_target: pd.DataFrame | None = None,
+    ref_px: pd.DataFrame | None = None,
 ) -> SimResult:
+    """exit_target / ref_px を渡すと「買いのサインが出た日の exit_target の値を覚えておき、
+    ref_px の終値がそれ以上になったら翌日売る」を足す（例: 買う前の高値に戻ったら売る）。"""
     cols = list(close.columns)
     idx = close.loc[start:end].index
     o = open_.reindex(index=idx, columns=cols).to_numpy(float)
@@ -62,6 +66,11 @@ def simulate(
         sc = score.reindex(index=idx, columns=cols).to_numpy(float)
     n_days, n_sym = c_raw.shape
     slip = cfg.slippage_bps / 10_000.0
+    use_target = exit_target is not None and ref_px is not None
+    if use_target:
+        tgt = exit_target.reindex(index=idx, columns=cols).to_numpy(float)
+        ref = ref_px.reindex(index=idx, columns=cols).to_numpy(float)
+    sig_target = np.full(n_sym, np.nan)  # 買いのサインの日に覚えた目標
 
     cash = float(cfg.capital)
     shares = np.zeros(n_sym)
@@ -163,6 +172,8 @@ def simulate(
                 hit = True
             if cfg.max_hold_days is not None and (i - entry_i[j]) >= cfg.max_hold_days:
                 hit = True
+            if use_target and not np.isnan(sig_target[j]) and not np.isnan(ref[i, j]) and ref[i, j] >= sig_target[j]:
+                hit = True
             if hit:
                 pend_sell[j] = True
         keep = int((held & ~pend_sell).sum())
@@ -177,6 +188,9 @@ def simulate(
             cand = [j for j in cand if not pend_sell[j]]
             cand.sort(key=lambda j: -(sc[i, j] if not np.isnan(sc[i, j]) else -1e18))
             pend_buy.extend(cand[:free])
+            if use_target:
+                for j in cand[:free]:
+                    sig_target[j] = tgt[i, j]
 
     eq = pd.Series(equity, index=idx, name="equity")
     tr = pd.DataFrame(trades)
