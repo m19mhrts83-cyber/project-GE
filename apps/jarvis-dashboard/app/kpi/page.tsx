@@ -848,8 +848,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
         ? `直書き ${port.A_hardcoded}件（少ないほど良い）・直書きゼロのファイル ${port.B_clean_file_pct ?? "—"}%・設定の一覧化 ${port.C_listed_pct ?? "—"}%・渡す手順 ${port.D_handover_pct ?? "—"}%` +
           (port.unmeasured.length ? `。未計測: ${port.unmeasured.join("・")}` : "")
         : "Mac からの写しがまだ届いていません（送り方は定義の中）",
-      target: `${PORTABILITY_GOAL}点（3か月後の案: 直書きゼロのファイル 85%・設定の一覧化 95%・渡す手順 60%）`,
-      draft: true,
+      target: `2027-03 までに ${PORTABILITY_GOAL}点（直書きゼロのファイル 85%・設定の一覧化 95%・渡す手順 60%・直書き 600件以下）。2026-12-12 松野さん決定`,
       state: score == null ? "unconnected" : score >= PORTABILITY_GOAL ? "ok" : "behind",
       delta: score != null ? deltaText(score, valueDaysAgo(pts, now, 7), "点", 1) : null,
       spark: weeklyLast(pts, weeks9),
@@ -858,7 +857,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       stale: !port || (ageLabel(port.generated_at, now).hours ?? 99) > 48,
       source: "sync_meta.kpi_portability と metrics kpi_portability_score（Mac の朝の更新が scripts/jarvis_portability_scan.py --push で毎日）",
       definition:
-        "個人の値（ホームの絶対パス・メール・電話・Slack/Supabase/Drive の ID・本人家族会社の名前・住所・会員番号）がコードに直書きされていないかを数える。照合する個人の値の一覧は公開リポに置かず、Mac の .env.jarvis_private と私的リポから読む。画面・ログに出すのは件数・パス・種類だけで、当たった値は出さない。A 直書き件数（行×種類）／B 直書きゼロのコードファイルの割合／C コードが読む個人の値の変数のうち見本ファイル（config/personal.example.env）に載っている割合／D 社員・スキル・アプリの資料のうち「人に渡す時に変える所」「入れる物の一覧」の節を両方持つ割合。点＝0.4×B＋0.3×C＋0.3×D。目標は案（決めるのは松野さん）。書き方の手本: docs/人に渡せる作り_書き方の手本_20261212.md。",
+        "個人の値（ホームの絶対パス・メール・電話・Slack/Supabase/Drive の ID・本人家族会社の名前・住所・会員番号）がコードに直書きされていないかを数える。照合する個人の値の一覧は公開リポに置かず、Mac の .env.jarvis_private と私的リポから読む。画面・ログに出すのは件数・パス・種類だけで、当たった値は出さない。A 直書き件数（行×種類）／B 直書きゼロのコードファイルの割合／C コードが読む個人の値の変数のうち見本ファイル（config/personal.example.env）に載っている割合／D 社員・スキル・アプリの資料のうち「人に渡す時に変える所」「入れる物の一覧」の節を両方持つ割合。点＝0.4×B＋0.3×C＋0.3×D。目標は 2026-12-12 に松野さんが決定（2027-03 までに 80点・B 85%・C 95%・D 60%・A 600件以下）。書き方の手本: docs/人に渡せる作り_書き方の手本_20261212.md。",
       href: "/kpi#portability-detail",
     });
   }
