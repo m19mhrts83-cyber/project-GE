@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
+  createReplyGmailDraft,
   fetchMailActionTriage,
   isMailActionTriageId,
   maOpSigOk,
@@ -11,6 +12,8 @@ import { createServiceClient } from "@/lib/supabase/admin";
 import { retrieveYoritooriForAsk } from "@/lib/onedrive/retrieveYoritoori";
 import { commHistoryForReply, loadChatworkRooms } from "@/lib/commHistoryServer";
 import { guessRoom, isChatworkRow } from "@/lib/chatworkSend";
+import { senderStatuses } from "@/lib/gmail/senderStatus";
+import { pickDefaultSender } from "@/lib/gmail/senderAccounts";
 
 export const runtime = "nodejs";
 // Mac の定額 AI を最大 55 秒待つ
@@ -23,12 +26,24 @@ export const maxDuration = 90;
  *   op=revise    指示どおり書き直す
  *   op=context   最近のやり取り（台帳。無ければ md 末尾）を読むだけ（AI は使わない）
  *   op=status    Mac の定額 AI の係が動いているか（最後の生存報告から何秒か）。AI は使わない
+ *   op=senders   送信元（estate/admin/m19m）ごとに送れるか・既定（基本 estate）。Gmail の getProfile だけ
+ *   op=gmail_draft 選んだ送信元の Gmail に下書きを保存するだけ（送らない）。draft=本文・to・account
  * engine=gemini は、Mac が応答しないときに松野さんが画面で1回ごとに了承したときだけ（従量課金）。
  * 作った下書きは triage_items.draft_text に保存（Slack の返信モーダルと同じ置き場所）。
  * AI は従量課金を使わず、Mac の定額 AI（lib/flatAi.ts）に頼む。
  */
 
-type Body = { s?: string; op?: string; draft?: string; instruction?: string; engine?: string };
+type Body = {
+  s?: string;
+  op?: string;
+  draft?: string;
+  instruction?: string;
+  engine?: string;
+  to?: string;
+  account?: string;
+  /** 呼び出し元（loopware の currentActor）。gmail_draft で bot を止める */
+  actor?: string;
+};
 
 /** Mac の係（scripts/jarvis_flat_ai_worker.py）は 60 秒ごとに sync_meta へ生存報告する */
 const HEARTBEAT_KEY = "flat_ai_worker_at";
@@ -90,6 +105,27 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
       ageSec = null;
     }
     return out({ ok: true, macAgeSec: ageSec, macAlive: ageSec !== null && ageSec < 180, gemini: geminiPaidConfigured() });
+  }
+
+  if (op === "senders") {
+    // メールの返信だけ。Chatwork 等は送信元を選ばない
+    const senders = await senderStatuses().catch(() => []);
+    return out({ ok: true, senders, defaultSender: pickDefaultSender(senders), mailbox: row.account || "" });
+  }
+
+  if (op === "gmail_draft") {
+    // ボットの入口からは作らせない（loopware 側の botForbidden と二重の守り。/api/g/ma と同じ考え）
+    // actor が無い呼び出しも作らない（守りを外さない）
+    const actor = String(b.actor || "");
+    if (!actor || actor === "bot") {
+      return out({ ok: false, message: "ボット用の入り口では、この操作はできません。", code: "bot_forbidden" }, 403);
+    }
+    const r = await createReplyGmailDraft(id, {
+      body: draft,
+      to: String(b.to || "").trim() || undefined,
+      account: String(b.account || "").trim() || undefined,
+    });
+    return out(r, r.ok ? 200 : 409);
   }
 
   if (op === "context") {

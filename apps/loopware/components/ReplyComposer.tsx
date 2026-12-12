@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSpeech } from "./useSpeech";
 import type { DeskCard } from "@/lib/deskCore";
+import { defaultSender, mailboxLabel, senderOptions, type SenderCheck } from "@/lib/replySender";
 
 /**
  * 判断デスクの返信欄（2026-11-17）。Jarvis の画面へ飛ばずに、ここで
@@ -10,16 +11,12 @@ import type { DeskCard } from "@/lib/deskCore";
  * まで済ませる。下書き作成・送信の中身は Jarvis 側（Slack の返信モーダルと同じ処理）。
  * AI は Mac の定額枠が既定。Mac がスリープ等で応答しないときだけ「従量課金の Gemini で作りますか？」と
  * 聞き、押されたその1回だけ Gemini を使う（自動では切り替えない）。送信は「送信する」→「この宛先で送る」の二段。
+ * 送信元（差出人）は画面で選ぶ。既定は estate（届いた受信箱が admin でも。松野さん 12/12）。
+ * Jarvis が「その名義では送れない」と返した名義は選べない。「Gmail に下書き保存」は送らずに下書きだけ作る。
  */
 
 type Past = { id: string; subject: string; at: string; to: string; body: string };
 type Log = { folder?: string; notice: string; tail: string } | null;
-
-const ACCOUNTS = [
-  { k: "estate", label: "estate（既定）" },
-  { k: "admin", label: "admin（会社）" },
-  { k: "m19m", label: "m19m（個人）" },
-] as const;
 
 function uid(): string {
   try {
@@ -33,12 +30,6 @@ function addrOf(raw: string): string {
   const m = String(raw || "").match(/<([^>]+)>/);
   const a = (m ? m[1] : raw).trim().toLowerCase();
   return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(a) ? a : "";
-}
-
-function normAccount(raw: string): string {
-  const a = String(raw || "").trim().toLowerCase();
-  if (a === "livingsupport") return "admin";
-  return ACCOUNTS.some((x) => x.k === a) ? a : "estate";
 }
 
 function ymd(iso: string): string {
@@ -58,6 +49,7 @@ type Res = {
   macAlive?: boolean;
   macAgeSec?: number | null;
   gemini?: boolean;
+  senders?: SenderCheck[];
 };
 type Op = "compose" | "proofread" | "revise";
 const OP_LABEL: Record<Op, string> = { compose: "下書き作成", proofread: "誤字脱字チェック", revise: "見直し" };
@@ -92,11 +84,16 @@ export default function ReplyComposer({
   const [viaVoice, setViaVoice] = useState(false);
   const [draft, setDraft] = useState(card.draftText);
   const [to, setTo] = useState(addrOf(card.fromEmail));
-  const [account, setAccount] = useState(normAccount(card.account));
+  /** 送信元。既定は estate（受信箱に関係なく）。Jarvis の確認で estate が使えないと分かったときだけ別の名義へ */
+  const [account, setAccount] = useState<string>("estate");
+  const [senderChecks, setSenderChecks] = useState<SenderCheck[] | null>(null);
+  const senderTouched = useRef(false);
+  /** 同じ本文・宛先・送信元で Gmail 下書きを何度も作らない（直したら、また保存できる） */
+  const [savedKey, setSavedKey] = useState("");
   /** Chatwork の返信待ち: 送れるのは名簿に登録されたルームだけ。推定が無ければ選ぶまで送れない */
   const [cwRooms, setCwRooms] = useState<{ id: string; name: string }[]>([]);
   const [room, setRoom] = useState("");
-  const [busy, setBusy] = useState<"" | "compose" | "proofread" | "revise" | "send">("");
+  const [busy, setBusy] = useState<"" | "compose" | "proofread" | "revise" | "send" | "gmail_draft">("");
   const [note, setNote] = useState("");
   const [changes, setChanges] = useState<string[]>([]);
   const [confirm, setConfirm] = useState(false);
@@ -128,6 +125,21 @@ export default function ReplyComposer({
       alive = false;
     };
   }, [card.id]);
+
+  // 送信元ごとに送れるか（AI は使わない。Gmail の名義確認だけ）。失敗しても選べるまま「未確認」と出す
+  useEffect(() => {
+    if (card.isChatwork) return;
+    let alive = true;
+    call({ itemId: card.id, op: "senders" }).then((r) => {
+      if (!alive) return;
+      const list = r.ok && Array.isArray(r.senders) ? r.senders : null;
+      setSenderChecks(list ?? []);
+      if (list && !senderTouched.current) setAccount(defaultSender(list));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [card.id, card.isChatwork]);
 
   /**
    * 下書き系。既定は Mac の定額 AI。Mac の係が止まっている（スリープ等）ときや、1分待っても返らないときは
@@ -227,9 +239,26 @@ export default function ReplyComposer({
     else setNote(`❌ ${r.message || "送れませんでした"}（本文はそのままです）`);
   }, [busy, speech, card.id, card.isChatwork, draft, to, account, room, onSent]);
 
+  /** Gmail の下書きに保存するだけ（送らない）。選んだ送信元の受信箱に入る */
+  const saveGmailDraft = useCallback(async () => {
+    if (busy) return;
+    if (speech.listening) speech.stop();
+    setBusy("gmail_draft");
+    setNote("Gmail に下書きを保存しています…");
+    const r = (await call({ itemId: card.id, op: "gmail_draft", draft, to, account })) as Res & { from?: string };
+    setBusy("");
+    if (r.ok) setSavedKey(`${account}\n${to}\n${draft}`);
+    setNote(r.ok ? `📝 ${r.message || "下書きを保存しました"}` : `❌ ${r.message || "下書きを保存できませんでした"}（本文はそのままです）`);
+  }, [busy, speech, card.id, draft, to, account]);
+  const draftSaved = savedKey === `${account}\n${to}\n${draft}`;
+
   const hasDraft = Boolean(draft.trim());
+  const senders = senderOptions(senderChecks);
+  const sender = senders.find((x) => x.k === account);
+  const senderOk = Boolean(sender?.usable);
+  const inbox = mailboxLabel(card.account);
   const roomName = cwRooms.find((r) => r.id === room)?.name || "";
-  const canSend = hasDraft && (!card.isChatwork || Boolean(roomName));
+  const canSend = hasDraft && (card.isChatwork ? Boolean(roomName) : senderOk);
 
   return (
     <section className="reply" aria-label="返信">
@@ -342,25 +371,43 @@ export default function ReplyComposer({
           {cwRooms.length === 0 ? <p className="meta">名簿にこの相手の Chatwork ルームが無いため、ここからは送れません。</p> : null}
         </div>
       ) : (
-      <details className="reply-to">
-          <summary>
-            宛先 {to || "（Jarvis が推定）"}・送信元 {account}
-          </summary>
-          <label>
-            宛先
-            <input type="email" value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder="空なら本文から推定します" />
-          </label>
-          <label>
-            送信元
-            <select value={account} onChange={(e) => setAccount(e.target.value)}>
-              {ACCOUNTS.map((a) => (
-                <option key={a.k} value={a.k}>
-                  {a.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        </details>
+        <div className="reply-to">
+          <fieldset className="reply-sender">
+            <legend className="eyebrow">送信元（差出人）</legend>
+            {senders.map((o) => (
+              <label key={o.k} className={`reply-sender-one${o.usable ? "" : " off"}`}>
+                <input
+                  type="radio"
+                  name="reply-sender"
+                  value={o.k}
+                  checked={account === o.k}
+                  disabled={!o.usable || Boolean(busy)}
+                  onChange={() => {
+                    senderTouched.current = true;
+                    setAccount(o.k);
+                  }}
+                />
+                <span>
+                  {o.label}
+                  {o.k === "estate" ? "（既定）" : ""} {o.addr ? <span className="meta">{o.addr}</span> : null}
+                  {o.note ? <span className="meta">・{o.usable ? o.note : `送れません: ${o.note}`}</span> : null}
+                </span>
+              </label>
+            ))}
+            {inbox ? <p className="meta">このメールの宛先（届いた名義）: {inbox}</p> : null}
+            {account !== "estate" && senders.find((x) => x.k === "estate")?.usable ? (
+              <p className="meta">基本は estate です。{account} から送るのは、この1通だけの選択です。</p>
+            ) : null}
+            {!senderOk ? <p className="meta" style={{ color: "var(--alert)" }}>この送信元では送れません。別の送信元を選んでください。</p> : null}
+          </fieldset>
+          <details>
+            <summary>宛先 {to || "（Jarvis が推定）"}</summary>
+            <label>
+              宛先
+              <input type="email" value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder="空なら本文から推定します" />
+            </label>
+          </details>
+        </div>
       )}
 
       {note ? <p className="meta reply-note" role="status">{note}</p> : null}
@@ -394,7 +441,7 @@ export default function ReplyComposer({
               </>
             ) : (
               <>
-                <b>{to || "（推定した宛先）"}</b> へ {account} から送ります。よろしいですか？
+                <b>{to || "（推定した宛先）"}</b> へ <b>{sender?.addr || account}</b>（{account}）から送ります。よろしいですか？
               </>
             )}
           </p>
@@ -412,6 +459,11 @@ export default function ReplyComposer({
           <button className="primary" onClick={() => setConfirm(true)} disabled={Boolean(busy) || !canSend}>
             送信する
           </button>
+          {!card.isChatwork ? (
+            <button onClick={() => void saveGmailDraft()} disabled={Boolean(busy) || !canSend || draftSaved}>
+              {busy === "gmail_draft" ? "保存中…" : draftSaved ? "Gmail に保存済み" : "Gmail に下書き保存（送らない）"}
+            </button>
+          ) : null}
           <button onClick={onBack} disabled={busy === "send"}>
             判断に戻る
           </button>

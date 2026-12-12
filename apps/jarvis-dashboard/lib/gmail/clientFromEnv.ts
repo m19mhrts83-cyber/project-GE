@@ -23,6 +23,11 @@ export function tokenEnvForAccount(account: string | null | undefined): string {
   return "GMAIL_ADMIN_TOKEN_B64";
 }
 
+/** その名義そのもののトークン env があるか（別名義での代用を数えない。送信・下書きの判定用） */
+export function hasOwnGmailToken(account: string | null | undefined): boolean {
+  return Boolean(b64ToJson(tokenEnvForAccount(account)));
+}
+
 function credAndTok(account?: string | null): {
   cred: Record<string, unknown> | null;
   tok: Record<string, unknown> | null;

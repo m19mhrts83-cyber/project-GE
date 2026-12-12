@@ -6,10 +6,35 @@
 import {
   gmailClientConfigured,
   gmailClientFromEnv,
+  hasOwnGmailToken,
   tokenEnvForAccount,
 } from "@/lib/gmail/clientFromEnv";
 import { assertSendableRecipients } from "@/lib/gmail/blockedRecipient";
 import { buildMimeMessage, type MailAttachment } from "@/lib/materialFileSearch";
+import { SENDER_KEYS, duplicateOf } from "@/lib/gmail/senderAccounts";
+
+class SenderMismatchError extends Error {}
+
+/**
+ * 送信・下書きの直前の照合: 選んだ名義のトークンが、別の名義と同じアカウントなら止める
+ * （例: m19m の env に estate のトークン）。他の名義を確かめられない時は照合できないので止めない。
+ */
+async function assertOwnAccount(account: string, from: string, verb: string): Promise<void> {
+  const others = await Promise.all(
+    SENDER_KEYS.filter((k) => k !== account && hasOwnGmailToken(k)).map(async (k) => {
+      const c = gmailClientFromEnv(k);
+      if (!c.ok) return { key: k };
+      try {
+        const p = await c.gmail.users.getProfile({ userId: "me" });
+        return { key: k, email: p.data.emailAddress || "" };
+      } catch {
+        return { key: k };
+      }
+    }),
+  );
+  const dup = duplicateOf(account, from, others);
+  if (dup) throw new SenderMismatchError(`${account} のトークンが ${dup} と同じアカウントです。${account} からは${verb}`);
+}
 
 /** いずれかの送信用トークンがあれば true（UI の送信ボタン表示用） */
 export function gmailSendConfigured(account?: string | null): boolean {
@@ -29,7 +54,8 @@ export function encodeMimeHeader(value: string): string {
   return `=?UTF-8?B?${b64}?=`;
 }
 
-function friendlySendError(err: unknown, account: string): string {
+function friendlySendError(err: unknown, account: string, kind: "send" | "draft" = "send"): string {
+  if (err instanceof SenderMismatchError) return err.message;
   const msg = err instanceof Error ? err.message : String(err);
   const lower = msg.toLowerCase();
   if (lower.includes("invalid_grant") || lower.includes("invalid_rapt")) {
@@ -40,7 +66,9 @@ function friendlySendError(err: unknown, account: string): string {
     );
   }
   if (lower.includes("insufficient") || lower.includes("insufficientpermissions")) {
-    return `Gmail 送信スコープ不足です（account=${account}）。gmail.send 付きで再同意してください。`;
+    return kind === "draft"
+      ? `Gmail の下書き作成スコープ不足です（account=${account}）。gmail.compose か gmail.modify 付きで再同意してください。`
+      : `Gmail 送信スコープ不足です（account=${account}）。gmail.send 付きで再同意してください。`;
   }
   if (lower.includes("invalid thread") || lower.includes("threadid")) {
     return (
@@ -70,6 +98,11 @@ export async function sendGmailViaEnv(opts: {
 
   let lastErr: unknown = null;
   for (const account of candidates) {
+    // 名義を指定した送信では、別名義のトークンでの代用（m19m→estate 等）を許さない
+    if (preferred && !hasOwnGmailToken(account)) {
+      lastErr = new Error(`${tokenEnvForAccount(account)} が未設定のため ${account} からは送れません（別名義では送りません）`);
+      break;
+    }
     const client = gmailClientFromEnv(account);
     if (!client.ok) {
       lastErr = new Error(client.error);
@@ -79,6 +112,8 @@ export async function sendGmailViaEnv(opts: {
     try {
       const profile = await gmail.users.getProfile({ userId: "me" });
       const from = profile.data.emailAddress || "";
+      // 名義指定の送信では、別名義と同じアカウントのトークンなら送らない（画面の確認と同じ照合をここでも）
+      if (preferred) await assertOwnAccount(account, from, "送りません");
 
       const mime = buildMimeMessage({
         to: opts.to,
@@ -116,4 +151,46 @@ export async function sendGmailViaEnv(opts: {
 
   const used = preferred || candidates[0] || "estate";
   throw new Error(friendlySendError(lastErr, used));
+}
+
+/**
+ * Gmail の下書きだけ作る（送らない）。返信欄の「Gmail に下書き保存」用（2026-12-12）。
+ * 選んだ名義の受信箱の下書きに入る。gmail.modify か gmail.compose が要る。
+ */
+export async function createGmailDraftViaEnv(opts: {
+  to: string;
+  subject: string;
+  body: string;
+  threadId?: string | null;
+  account: string;
+}): Promise<{ id: string; messageId?: string; from: string; account: string }> {
+  assertSendableRecipients(opts.to);
+  const account = (opts.account || "").trim().toLowerCase();
+  if (!hasOwnGmailToken(account)) {
+    throw new Error(`${tokenEnvForAccount(account)} が未設定のため ${account} では下書きを作れません`);
+  }
+  const client = gmailClientFromEnv(account);
+  if (!client.ok) throw new Error(client.error);
+  const gmail = client.gmail;
+  try {
+    const profile = await gmail.users.getProfile({ userId: "me" });
+    const from = profile.data.emailAddress || "";
+    await assertOwnAccount(account, from, "下書きを作りません");
+    const raw = Buffer.from(buildMimeMessage({ to: opts.to, subject: opts.subject, body: opts.body }), "utf8")
+      .toString("base64")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    const message: { raw: string; threadId?: string } = { raw };
+    if (opts.threadId) message.threadId = opts.threadId;
+    const d = await gmail.users.drafts.create({ userId: "me", requestBody: { message } });
+    return {
+      id: String(d.data.id || ""),
+      messageId: d.data.message?.id || undefined,
+      from,
+      account,
+    };
+  } catch (e) {
+    throw new Error(friendlySendError(e, account, "draft"));
+  }
 }

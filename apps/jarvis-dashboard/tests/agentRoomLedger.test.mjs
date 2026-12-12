@@ -16,9 +16,11 @@ test("室の台帳: 組織図の室が全部あり、数が行と合う", () => 
   assert.equal(ledger.counts.rows, ledger.rooms.reduce((s, r) => s + r.rows.length, 0));
 });
 
-test("室の台帳: 117 の 12/6 の設計 v3 反映が 100 室の最初の行（PR #867）", () => {
+test("室の台帳: 117 の 12/6 の設計 v3 反映が 100 室の行にある（PR #867）", () => {
+  // 週次の同期で新しい行が上に積まれるので、先頭ではなく PR #867 の行を探す（2026-12-12）
   const r100 = ledger.rooms.find((r) => r.id === "100");
-  const first = r100.rows[0];
+  const first = r100.rows.find((r) => r.pr === "867");
+  assert.ok(first, "PR #867 の行");
   assert.equal(first.member, "117");
   assert.equal(first.kind, "review");
   assert.equal(first.date, "2026-12-06");
@@ -32,7 +34,11 @@ test("室の台帳: 止めている室（400）は点検の対象外、隊長が
   assert.equal(r400.stopped, true);
   assert.equal(r400.counts.missing, 0);
   assert.match(r400.watcher, /対象外/);
-  for (const id of ["200", "700", "800"]) assert.match(ledger.rooms.find((r) => r.id === id).watcher, /大佐/);
+  // 隊長がいない室を組織図から選ぶ（800 は 12/12 にポン隊長が着任）
+  const noCaptain = ledger.rooms.filter((r) => !r.stopped && !r.watcher.startsWith("隊長"));
+  assert.ok(noCaptain.length > 0);
+  for (const r of noCaptain) assert.match(r.watcher, /大佐/);
+  assert.match(ledger.rooms.find((r) => r.id === "800").watcher, /隊長/);
 });
 
 test("室の台帳: 社員ページから室へ・数の札・週の日付", () => {

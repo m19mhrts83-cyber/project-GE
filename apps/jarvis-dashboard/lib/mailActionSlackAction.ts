@@ -9,7 +9,8 @@ import { createHash } from "crypto";
 import { isImessageChannel } from "@/lib/maChatDraftCopy";
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
-import { sendGmailViaEnv } from "@/lib/gmail/sendFromEnv";
+import { createGmailDraftViaEnv, sendGmailViaEnv } from "@/lib/gmail/sendFromEnv";
+import { DEFAULT_SENDER, normalizeSender } from "@/lib/gmail/senderAccounts";
 import { mailboxAccount, threadIdForSend } from "@/lib/mailbox";
 import { downloadMaterialFiles } from "@/lib/materialFiles";
 import type { MailAttachment, MaterialSource } from "@/lib/materialFileSearch";
@@ -589,6 +590,59 @@ export function guessMailReplyTo(row: {
     return addr;
   }
   return "";
+}
+
+/**
+ * 返信を Gmail の下書きとして保存するだけ（送らない・2026-12-12）。判断デスクの返信欄の
+ * 「Gmail に下書き保存」から。選んだ名義（既定 estate）の受信箱の下書きに入る。
+ * 状態は変えない（送信済みにしない）。作った下書き ID を payload.gmail_drafts に残す。
+ */
+export async function createReplyGmailDraft(
+  id: string,
+  opts: { body: string; to?: string; account?: string },
+): Promise<{ ok: boolean; message: string; draftId?: string; from?: string; account?: string }> {
+  const row = await fetchMailActionTriage(id);
+  if (!row) return { ok: false, message: "対象のメールが見つかりません" };
+  if (String(row.status || "") === "sent") return { ok: false, message: "すでに送信済みです" };
+  const body = String(opts.body || "").trim();
+  if (!body) return { ok: false, message: "本文が空です" };
+  const to = (opts.to || guessMailReplyTo(row)).trim();
+  if (!to) return { ok: false, message: "宛先がありません。宛先欄に入力してください" };
+  if (!EMAIL_RE.test(to)) return { ok: false, message: `宛先の形式が正しくありません: ${to}` };
+  let subject = String(row.subject || "").trim() || "（件名なし）";
+  if (!/^re:/i.test(subject)) subject = `Re: ${subject}`;
+  const account = normalizeSender(opts.account) || DEFAULT_SENDER;
+  try {
+    const d = await createGmailDraftViaEnv({
+      to,
+      subject,
+      body,
+      threadId: threadIdForSend(row, account),
+      account,
+    });
+    const sb = createServiceClient();
+    if (sb) {
+      const payload = asPayload(row.payload);
+      const list = Array.isArray(payload.gmail_drafts) ? (payload.gmail_drafts as unknown[]) : [];
+      payload.gmail_drafts = [
+        ...list.slice(-4),
+        { id: d.id, account: d.account, from: d.from, to, at: new Date().toISOString(), via: "loopware_desk" },
+      ];
+      await sb.from("triage_items").update({ payload }).eq("id", id);
+    }
+    console.log(`[lw-gmail-draft] item=${id} account=${d.account} draft=${d.id} ok`);
+    return {
+      ok: true,
+      message: `${d.from || account} の Gmail に下書きを保存しました（送信はしていません）`,
+      draftId: d.id,
+      from: d.from,
+      account: d.account,
+    };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.log(`[lw-gmail-draft] item=${id} account=${account} failed`);
+    return { ok: false, message: msg };
+  }
 }
 
 export async function applyMailActionSlack(

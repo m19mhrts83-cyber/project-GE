@@ -2275,6 +2275,11 @@ main.wk-main { max-width: 600px; }
 .reply-to summary { cursor: pointer; color: var(--ink-muted); font-size: var(--fs-sm); }
 .reply-to label { display: grid; gap: 4px; margin-top: 8px; font-size: var(--fs-sm); color: var(--ink-muted); }
 .reply-to input, .reply-to select { height: 44px; font-size: var(--fs-base); border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); padding: 0 10px; }
+.reply-sender { border: 0; margin: 0; padding: 0; display: grid; gap: 2px; }
+.reply-sender .reply-sender-one { display: flex; align-items: flex-start; gap: 10px; margin-top: 6px; min-height: 44px; color: var(--ink); font-size: var(--fs-base); }
+.reply-sender .reply-sender-one input { height: 20px; width: 20px; margin-top: 2px; padding: 0; flex: none; accent-color: var(--accent, currentColor); }
+.reply-sender .reply-sender-one.off { color: var(--ink-muted); }
+.reply-sender .reply-sender-one .meta { overflow-wrap: anywhere; }
 .reply-confirm { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent-soft); }
 .reply-confirm p { margin: 0 0 8px; }
 .reply-note { margin: 0; }
