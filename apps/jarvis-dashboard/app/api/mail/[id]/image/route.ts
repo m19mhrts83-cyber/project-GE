@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { fetchMailAttachmentBytes } from "@/lib/gmail/fetchMessageParts";
+import { mailboxAccount } from "@/lib/mailbox";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -18,7 +19,7 @@ export async function GET(
   const supabase = await createClient();
   const { data: it } = await supabase
     .from("triage_items")
-    .select("id,gmail_message_id,account")
+    .select("id,gmail_message_id,account,payload")
     .eq("id", id)
     .maybeSingle();
   if (!it?.gmail_message_id) {
@@ -28,7 +29,7 @@ export async function GET(
   const r = await fetchMailAttachmentBytes({
     gmailMessageId: String(it.gmail_message_id),
     attachmentId: aid,
-    account: it.account,
+    account: mailboxAccount(it),
   });
   if (!r.ok) {
     return NextResponse.json({ error: r.error }, { status: 404 });

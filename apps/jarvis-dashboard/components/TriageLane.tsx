@@ -15,9 +15,10 @@ import {
 } from "@/lib/laneView";
 import { resolvePartnerToEmail } from "@/lib/partnerContacts";
 import {
-  NEEDS_REVIEW_LABEL,
   STATUS_LABEL,
   needsReview,
+  needsReviewLabel,
+  reviewCaution,
   type TriageStatus,
 } from "@/lib/triageStatus";
 import {
@@ -26,6 +27,7 @@ import {
 } from "@/lib/mailActionSkipMute";
 import { isMailActionExcluded } from "@/lib/selfEmails";
 import { createClient } from "@/lib/supabase/server";
+import { accountBadge, mailboxAccount } from "@/lib/mailbox";
 
 /** summary が原文の先頭切り出しだけなら、カード上では出さない（全文側に寄せる） */
 function isTruncatedBodyPreview(
@@ -234,7 +236,7 @@ export default async function TriageLanePage({
     ? await fetchMailVisuals({
         triageId: focus.id,
         gmailMessageId: focus.gmail_message_id,
-        account: focus.account,
+        account: mailboxAccount(focus),
       })
     : { html: null, images: [], files: [], error: undefined };
   const focusTo = focus
@@ -292,6 +294,7 @@ export default async function TriageLanePage({
                 {unread.map((it) => {
                   const level = mailPriorityToLevel(it.priority);
                   const who = it.partner || it.from_email || "—";
+                  const acctBadge = accountBadge(it.account);
                   const oneLine = (it.summary || "")
                     .replace(/\s+/g, " ")
                     .trim();
@@ -305,6 +308,9 @@ export default async function TriageLanePage({
                         <span className="mail-row-main">
                           <span className="mail-row-top">
                             <strong>{who}</strong>
+                            {acctBadge ? (
+                              <span className="status-badge">{acctBadge}</span>
+                            ) : null}
                             <span className="meta">
                               {it.received_at || ""}
                             </span>
@@ -375,10 +381,18 @@ export default async function TriageLanePage({
                 <article className="card focus-card">
                   <header>
                     <strong>{focus.partner || focus.from_email || "—"}</strong>
+                    {accountBadge(focus.account) ? (
+                      <span className="status-badge">{accountBadge(focus.account)}</span>
+                    ) : null}
                     {needsReview(focus.payload) ? (
                       <span className="status-badge status-needs-review">
-                        {NEEDS_REVIEW_LABEL}
+                        {needsReviewLabel(focus.payload)}
                       </span>
+                    ) : null}
+                    {reviewCaution(focus.payload) ? (
+                      <p className="meta" style={{ flexBasis: "100%" }}>
+                        ⚠ {reviewCaution(focus.payload)}
+                      </p>
                     ) : null}
                     <span className="meta">
                       {focus.folder} · {focus.received_at}
@@ -517,7 +531,7 @@ export default async function TriageLanePage({
                       </strong>
                       {needsReview(it.payload) ? (
                       <span className="status-badge status-needs-review">
-                        {NEEDS_REVIEW_LABEL}
+                        {needsReviewLabel(it.payload)}
                       </span>
                     ) : null}
                       <span className="meta">{it.received_at}</span>

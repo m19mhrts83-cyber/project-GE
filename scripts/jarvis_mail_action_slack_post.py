@@ -39,6 +39,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from jarvis_action_keys import sign_link, signing_key  # noqa: E402
 import jarvis_slack_captain as captain  # noqa: E402
+from jarvis_mail_account import mailbox_of as _mailbox_of  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
@@ -1217,7 +1218,7 @@ def mark_gmail_read_after_slack(
         if not gid:
             skip += 1
             continue
-        account = (str(row.get("account") or "admin").strip().lower() or "admin")
+        account = _mailbox_of(row).lower()  # m19m 宛でも読む先は admin 受信箱（payload.mailbox_account）
         token_name = TOKEN_BY_ACCOUNT.get(account, "token_livingsupport.json")
         if dry_run:
             print(
@@ -1312,7 +1313,7 @@ def filter_star_or_todoist_done(
         if not gid or row.get("_reply_wait"):
             kept.append(row)
             continue
-        account = (str(row.get("account") or "admin").strip().lower() or "admin")
+        account = _mailbox_of(row).lower()  # m19m 宛でも読む先は admin 受信箱（payload.mailbox_account）
         token_name = TOKEN_BY_ACCOUNT.get(account, "token_livingsupport.json")
         if token_name in broken:
             stats["star_check_unavailable"] += 1

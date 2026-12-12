@@ -13,6 +13,7 @@ import { parseVendorJudgment } from "@/lib/vendorJudgment";
 import { ensureMailJa } from "@/app/actions/triage";
 import { gmailSendConfigured } from "@/lib/gmail/sendFromEnv";
 import { fetchMailVisuals } from "@/lib/gmail/fetchMessageParts";
+import { accountBadge, mailboxAccount } from "@/lib/mailbox";
 import {
   getFolderLinksMany,
   partnerFolderKey,
@@ -25,9 +26,10 @@ import {
   mailPriorityToLevel,
 } from "@/lib/homeLevels";
 import {
-  NEEDS_REVIEW_LABEL,
   STATUS_LABEL,
   needsReview,
+  needsReviewLabel,
+  reviewCaution,
   type TriageStatus,
 } from "@/lib/triageStatus";
 import { createClient } from "@/lib/supabase/server";
@@ -66,7 +68,7 @@ export default async function MailDetailPage({
   const visuals = await fetchMailVisuals({
     triageId: it.id,
     gmailMessageId: it.gmail_message_id,
-    account: it.account,
+    account: mailboxAccount(it),
   });
 
   const level = mailPriorityToLevel(it.priority);
@@ -107,6 +109,11 @@ export default async function MailDetailPage({
       <article className={`card level-${level}`}>
         <header>
           <span className="lvl">{LEVEL_LABEL[level]}</span>
+          {accountBadge(it.account) ? (
+            <span className="status-badge" style={{ marginLeft: 4 }}>
+              {accountBadge(it.account)}
+            </span>
+          ) : null}
           <span className={`status-badge status-${st}`}>
             {STATUS_LABEL[st] || st}
           </span>
@@ -120,8 +127,13 @@ export default async function MailDetailPage({
               className="status-badge status-needs-review"
               style={{ marginLeft: 4 }}
             >
-              {NEEDS_REVIEW_LABEL}
+              {needsReviewLabel(payload)}
             </span>
+          ) : null}
+          {reviewCaution(payload) ? (
+            <p className="meta" style={{ flexBasis: "100%", margin: "4px 0" }}>
+              ⚠ {reviewCaution(payload)}
+            </p>
           ) : null}
           <strong>{it.partner || it.from_email || "—"}</strong>
           <span className="meta">

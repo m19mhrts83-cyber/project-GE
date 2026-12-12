@@ -32,6 +32,13 @@ TOKEN_BY_ACCOUNT = {
 }
 
 
+def mailbox_of(row: dict) -> str:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from jarvis_mail_account import mailbox_of as _m
+
+    return _m(row)
+
+
 def sb_client() -> Any:
     from supabase import create_client
     import os
@@ -95,7 +102,8 @@ def _mark_rows(
         if not gid:
             skip += 1
             continue
-        account = (row.get("account") or "admin").strip().lower() or "admin"
+        # m19m 宛でもメールがあるのは admin 受信箱（payload.mailbox_account）
+        account = mailbox_of(row).lower()
         token_name = TOKEN_BY_ACCOUNT.get(account, "token_livingsupport.json")
         if dry_run:
             print(

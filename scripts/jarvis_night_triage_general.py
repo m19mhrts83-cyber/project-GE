@@ -258,6 +258,9 @@ def classify_general_kind(
     return "mail" if looks_human_mail(from_email, subject, body) else "skim"
 
 
+from jarvis_mail_account import detect_to_account  # noqa: E402  アイテム443: 宛先が m19m かの見分け
+
+
 def has_replied_to_sender(service, from_email: str) -> bool:
     """こちらから from_email 宛に送ったことがあるか。確実に取れない時は True（従来どおり上げる）。"""
     addr = (from_email or "").strip().lower()
@@ -564,7 +567,9 @@ def mark_gmail_read_for_items(
         if not gid:
             skip += 1
             continue
-        account = str(it.get("account") or "admin").strip() or "admin"
+        # m19m 宛でも読む先は admin の受信箱（payload.mailbox_account）
+        pl0 = it.get("payload") if isinstance(it.get("payload"), dict) else {}
+        account = str(pl0.get("mailbox_account") or it.get("account") or "admin").strip() or "admin"
         if account not in ("", "admin", "mail_admin"):
             skip += 1
             continue
@@ -781,6 +786,7 @@ def find_general_unreplied(
                 "gmail": True,
                 "context": ctx,
                 "account": "admin",
+                "to_account": detect_to_account(headers),
                 "gmail_thread_id": tid,
                 "gmail_message_id": last.get("id") or "",
                 "from_email": from_email,

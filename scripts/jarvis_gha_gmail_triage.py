@@ -174,6 +174,12 @@ def candidates_to_rows(
             list_unsubscribe=bool(c.get("list_unsubscribe")),
             replied_before=c.get("replied_before", True) is not False,
         )
+        # 宛先が m19m（admin へ転送で届いた物）は account=m19m。人の連絡（学校・塾・家族）は mail に上げる
+        from jarvis_mail_account import row_fields
+
+        account, kind, mailbox = row_fields(
+            str(c.get("to_account") or "admin"), kind, c.get("from_email") or "", c.get("subject") or ""
+        )
         priority = "high" if kind == "mail" else "low"
         if c.get("priority") in ("high", "med", "low"):
             # candidate 側の明示を優先（mail=high / skim=low）
@@ -196,11 +202,15 @@ def candidates_to_rows(
                 "original_body": (c.get("body") or "")[:8000] or None,
                 "priority": priority,
                 "channel": c.get("channel") or "gmail",
-                "account": "admin",
+                "account": account,
                 "gmail_thread_id": c.get("gmail_thread_id"),
                 "gmail_message_id": c.get("gmail_message_id"),
                 "from_email": c.get("from_email"),
-                "payload": _with_must_see(_mail_payload(c, body_full, kind, allow_gemini=allow_gemini), kind, c.get("subject") or ""),
+                "payload": _with_must_see(
+                    {**_mail_payload(c, body_full, kind, allow_gemini=allow_gemini), "mailbox_account": mailbox},
+                    kind,
+                    c.get("subject") or "",
+                ),
                 "updated_at": now_iso(),
             }
         )
