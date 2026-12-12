@@ -37,14 +37,17 @@ LOG = "📎 314 業務品質監査"
 DELAY_FLAG_MIN = 60
 # 同じエラー文が週に何回出たら「繰り返しエラー」とみなすか
 REPEAT_FLAG = 5
+# Traceback は大文字始まりだけ。contextlib の `self.gen.throw(typ, value, traceback)` は変数名で、
+# 数えると本当の原因の行（ConnectError など）が上位から押し出される（2026-12-12: night_triage ×216）
 ERROR_RE = re.compile(
-    r"Traceback|Error|FAIL|not_in_channel|HTTP [45]\d\d|❌|soft-fail", re.I
+    r"(?-i:Traceback)|Error|FAIL|not_in_channel|HTTP [45]\d\d|❌|soft-fail", re.I
 )
 # 「failed=0」「failed: なし」のような正常の集計行はエラーとみなさない。
 # `"errors": []` の空の一覧も正常（2026-12-05: 取込結果の行が ×231 の誤検知）
 # JSON の `"streams_failed": 0` も正常（2026-11-14: openchat_sync が毎週 ×20 前後の誤検知）
+# `fails=なし` も正常（2026-12-12: 111 夜の集計行「night_pipeline counts: … fails=なし」が ×14 の誤検知）
 ZERO_COUNT_RE = re.compile(
-    r"(?<![a-z])(fail|failed|errors?)\"?\s*[=:]?\s*(0(?!\d)|なし|\[\])", re.I
+    r"(?<![a-z])(fails?|failed|errors?)\"?\s*[=:]?\s*(0(?!\d)|なし|\[\])", re.I
 )
 # 行頭に [ok]／[update]／✅ の印がある行は「処理できた」の記録。処理した項目の名前に fail が入っていても
 # エラーではない（2026-11-21: 部長ブリッジの「· [ok] gha_workflow_fail」が ×84 の誤検知）
@@ -70,6 +73,27 @@ AI_CALL_RE = re.compile(
     # Gemini（聞くエンジン・議事録整形など）。2026-10-31 追加: 今週の追加が素通りしていた
     r"|geminiReply|gemini\.generate|jarvis_gemini_research|GEMINI_API_KEY"
 )
+# AI 呼び出しではない追加行（2026-12-12: 5 件中 4 件が誤検知）
+# - コメント行（`#` `//` `*`）: 説明文に anthropic／claude -p と書いてあるだけ
+# - 検出用の正規表現の定義（re.compile(…)／r"…" の行）: 秘密の走査や AI 検出の物差し
+# - メールのドメイン（noreply@anthropic.com など）: 許可一覧の文字列
+# - 「cursor-agent に再ログイン」のような文中の言及
+AI_NOT_CALL_RE = re.compile(
+    r"^\s*(?:#|//|/?\*)"
+    r"|re\.compile\(|^\s*r[\"']"
+    r"|[\"'@.]anthropic\.com[\"']"
+    r"|cursor-agent\s*[ぁ-んァ-ヶ一-龠]"
+)
+
+
+def is_ai_call_line(ln: str) -> bool:
+    """diff の追加行（先頭の + を外したもの）が AI 呼び出しの追加か。"""
+    if not AI_CALL_RE.search(ln):
+        return False
+    if AI_NOT_CALL_RE.search(ln) and not re.search(r"api\.anthropic\.com|claude\s+-p\s+[\"']", ln):
+        return False
+    return True
+
 
 
 def _run(cmd: list[str], *, timeout: int = 120) -> str:
@@ -183,7 +207,7 @@ def collect_commits(since: datetime) -> dict[str, Any]:
     for ln in diff.splitlines():
         if ln.startswith("COMMIT "):
             cur = ln.split()[1]
-        elif ln.startswith("+") and not ln.startswith("+++") and AI_CALL_RE.search(ln):
+        elif ln.startswith("+") and not ln.startswith("+++") and is_ai_call_line(ln[1:]):
             ai_adds.append(f"{cur}: {ln[1:].strip()[:100]}")
     return {"count": len(lines), "subjects": lines[:60], "ai_call_adds": ai_adds[:20]}
 

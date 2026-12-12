@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      # 318 の handoff（scripts/jarvis_todoist_318_handoff.py）経由で PyYAML を遅延 import する道がある（314 週次 2026-12-12）
+      - run: pip install -q pyyaml
       - name: reflect / snapshot
         env:
           JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
