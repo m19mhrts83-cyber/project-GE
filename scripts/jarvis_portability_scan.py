@@ -605,7 +605,7 @@ def weekly(rep: dict[str, Any], root: Path, post: bool) -> str:
                f"（{d_a:+}）\n増えた上位: " + "・".join(f"{p}（+{d}）" for p, _, d in worse_files[:3])
                + f"\n詳細: {path.name}（私的リポの docs/portability）") if d_score is not None and d_a is not None else ""
         if msg:
-            subprocess.call([sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"), "--channel", "ops", "--text", msg])
+            subprocess.call([sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"), "--channel", "ops", "--agent", "300", "--text", msg])
     return str(path)
 
 
