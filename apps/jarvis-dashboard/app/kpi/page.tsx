@@ -6,7 +6,18 @@ import { createClient } from "@/lib/supabase/server";
 import { formatJstYmdHm } from "@/lib/formatJst";
 import { parseAiUsage, viewRows } from "@/lib/aiUsage";
 import changesData from "@/data/agentTeamChanges.json";
-import { REGION_LABEL, goalAt, history as uiuxHistory, scorecard as uiuxScorecard, todayJst } from "@/lib/uiuxScorecard";
+import { deskWorthy } from "@/lib/deskWorthy";
+import {
+  BACKUP_TARGETS,
+  backupHealth,
+  backupWeekly,
+  buyFunnelWeekly,
+  limitHitsWeekly,
+  waitDays,
+  waitStats,
+  type HeartbeatLite,
+} from "@/lib/kpiExtra";
+import { REGION_LABEL, type Region, goalAt, history as uiuxHistory, scorecard as uiuxScorecard, todayJst } from "@/lib/uiuxScorecard";
 import {
   SIGNAL_LABEL,
   STATE_LABEL,
@@ -33,6 +44,7 @@ import {
   projectEta,
   scheduleHealth,
   splitGraduated,
+  splitLowered,
   valueDaysAgo,
   weeklyLast,
   type ActivityMetricRow,
@@ -390,7 +402,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
   const weeks = weeks9.slice(0, 8); // 済んだ8週
   const since = new Date(Date.parse(`${weeks9[0]}T00:00:00+09:00`)).toISOString();
 
-  const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes, portHist] = await Promise.all([
+  const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes, portHist, hbRes, dealRes, deskRes, extraMetRes] = await Promise.all([
     fetchDecisions(sb, since),
     sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow", "schedule_watch_meta", "kpi_portability"]),
     sb
@@ -438,6 +450,31 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       .select("recorded_at,value")
       .eq("metric", "kpi_portability_score")
       .eq("entity", "score")
+      .gte("recorded_at", weeks9[0])
+      .order("recorded_at", { ascending: true }),
+    // アイテム457: 追加の5つの元。バックアップの最終成功（定時の見張り）・買い進めの手数・デスクの確認待ち・Mac から届く値の履歴
+    sb
+      .from("schedule_heartbeats")
+      .select("job_id,day,state,last_result,last_run_at")
+      .in("job_id", BACKUP_TARGETS.map((t) => t.id))
+      .neq("source", "writer")
+      .gte("day", weeks9[0])
+      .limit(500),
+    sb
+      .from("kurashift_re_deals")
+      .select("created_at,inquiry_sent_at")
+      .or(`created_at.gte.${since},inquiry_sent_at.gte.${since}`)
+      .limit(3000),
+    sb
+      .from("triage_items")
+      .select("id,lane,kind,subject,from_email,original_body,payload,created_at")
+      .eq("status", "pending")
+      .in("lane", ["partner", "general"])
+      .limit(1000),
+    sb
+      .from("metrics")
+      .select("metric,entity,recorded_at,value")
+      .in("metric", ["kpi_wait_median_days", "kpi_todoist_overdue", "ai_usage_limit_hits"])
       .gte("recorded_at", weeks9[0])
       .order("recorded_at", { ascending: true }),
   ]);
@@ -574,6 +611,10 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
     });
   }
 
+  /* 追加の5つの共通の元（アイテム457） */
+  const extraMet = (extraMetRes.data || []) as { metric: string; entity: string; recorded_at: string; value: number }[];
+  const sparkDatesW = weeks9.map((x) => `${x.slice(5).replace("-", "/")}の週`);
+
   /* 4. AI 使用量 */
   {
     const m = meta.get("ai_usage_now");
@@ -598,6 +639,14 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       const stale = rows.filter((r) => r.used_percent != null && r.stale).length;
       const main: Record<string, string> = { claude: "weekly", codex: "weekly", cursor: "monthly" };
       const mains = rows.filter((r) => main[r.agent] === r.window && r.used_percent != null);
+      // 上限に当たった回数（Claude Code・直近7日・metrics ai_usage_limit_hits＝scripts/jarvis_ai_usage_weekly.py）。新カードにせずここへ足す
+      const hitWeeks = limitHitsWeekly(extraMet.filter((r) => r.metric === "ai_usage_limit_hits").map((r) => ({ recorded_at: r.recorded_at, value: r.value })), weeks9);
+      const hitNow = hitWeeks[hitWeeks.length - 1] ?? hitWeeks.slice(0, -1).reverse().find((v) => v != null) ?? null;
+      const hitText = extraMetRes.error
+        ? "上限に当たった回数: 取得失敗"
+        : hitNow == null
+          ? "上限に当たった回数: 記録なし"
+          : `上限に当たった回数（Claude Code・直近7日）: ${hitNow}回。週ごと: ${hitWeeks.map((v, i) => `${sparkDatesW[i].slice(0, -2)} ${v ?? "—"}`).slice(-4).join("・")}`;
       cards.push({
         id: "ai_usage",
         name: "AI 使用量",
@@ -607,7 +656,8 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
         unit: "枠",
         better: "down",
         goal: 0,
-        detail: `今の使用率: ${mains.map((r) => `${r.agent_label} ${Math.round(r.used_percent as number)}%${r.stale ? "（古い）" : ""}`).join("・")}`,
+        detail: `今の使用率: ${mains.map((r) => `${r.agent_label} ${Math.round(r.used_percent as number)}%${r.stale ? "（古い）" : ""}`).join("・")}。${hitText}`,
+        issue: typeof hitNow === "number" && hitNow > 0 ? `使用量の上限に当たった ${hitNow}回（直近7日・目標 0）` : null,
         target: "取得失敗・古い値 0。使用率とペースは AI 使用量の画面の判断どおり",
         state: failed + stale === 0 ? "ok" : "behind",
         delta: null,
@@ -616,7 +666,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
         freshness: `写し ${formatJstYmdHm(p.generated_at)}`,
         stale: ageLabel(p.generated_at, now).hours != null && (ageLabel(p.generated_at, now).hours as number) > 6,
         source: "sync_meta.ai_usage_now（scripts/jarvis_ai_usage_snapshot.py）",
-        definition: "4者の枠ごとの使用率。値が無い枠＝取得失敗、3時間より古い値＝古い。前週比は週枠の最大で /ai-usage を見る。",
+        definition: "4者の枠ごとの使用率。値が無い枠＝取得失敗、3時間より古い値＝古い。前週比は週枠の最大で /ai-usage を見る。上限に当たった回数＝Claude Code が5時間・7日の枠に当たった回数（直近7日・目標 0・当たった時は 🟡）。他の3者は回数をまだ数えていない。",
         href: "/ai-usage",
       });
     }
@@ -866,7 +916,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
   const mac = (() => {
     try {
       const v = meta.get("kpi_mac_sources")?.value;
-      return v ? (JSON.parse(v) as { generated_at: string; line?: Record<string, unknown>; projects?: ProjectProgress[]; projects_error?: string }) : null;
+      return v ? (JSON.parse(v) as { generated_at: string; line?: Record<string, unknown>; projects?: ProjectProgress[]; projects_error?: string; wait?: { orca_days?: number[]; orca_n?: number } }) : null;
     } catch {
       return null;
     }
@@ -965,6 +1015,163 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
     });
   }
 
+  /* J. バックアップの健全さ（アイテム457） */
+  {
+    const hb = (hbRes.data || []) as HeartbeatLite[];
+    const days = hb.map((r) => r.day).sort();
+    const day = days[days.length - 1];
+    const h = day ? backupHealth(hb, day, now) : null;
+    const weekly = backupWeekly(hb, weeks9, now);
+    const failed = !!hbRes.error;
+    const mark = (st: string) => (st === "ok" ? "✓" : st === "ng" ? "✗" : "記録なし");
+    cards.push({
+      id: "backup_health",
+      name: "バックアップの健全さ",
+      value: failed ? "取得失敗" : h?.rate == null ? "記録なし" : `${h.rate}%`,
+      valueLabel: failed || !h ? undefined : `守る対象のうち24時間以内に成功した割合（${h.ok}/${h.items.length}件が確認できた成功）`,
+      num: h?.rate ?? null,
+      prev: weekly.length > 1 ? weekly[weekly.length - 2] : null,
+      unit: "%",
+      digits: 1,
+      better: "up",
+      goal: 100,
+      sparkDates: sparkDatesW,
+      detail: failed
+        ? `定時の見張りを読めませんでした（${hbRes.error?.message.slice(0, 60)}）`
+        : h
+          ? `${h.items.map((i) => `${i.label} ${mark(i.status)}`).join("・")}・Time Machine 未設定`
+          : "定時の見張りにバックアップの行がまだありません",
+      issue: h && h.unknown > 0 ? `${h.unknown}件は最終成功の記録なし（確認できていない）` : null,
+      needsOwner: "Time Machine が未設定（バックアップ先を決めて設定する）",
+      target: "100%（守る対象が全部24時間以内に成功）。Time Machine は未設定のため赤",
+      state: failed ? "unconnected" : h?.rate == null ? "unconnected" : (h.rate as number) >= 100 ? "ok" : "behind",
+      delta: null,
+      spark: weekly,
+      sparkLabel: "守れた割合（週の最後の日）",
+      freshness: day ? `定時の見張り ${day}` : "—",
+      stale: !day,
+      source: "schedule_heartbeats（Mac の定時の見張り scripts/jarvis_schedule_watch.py が30分ごとに集める）",
+      definition:
+        "対象は今ある物だけ: Supabase の夜間予備（GitHub Actions）・非公開リポの30分同期・コードの OneDrive 写し。各対象の最終成功が24時間以内で、結果が失敗でも赤でもなければ成功。分母は成功か失敗と分かった対象。最終成功の記録が無い対象は 0 にせず「記録なし」と別に出す。Time Machine は未設定なので対象に入れず、🔴で未設定と出す（設定したら対象に足す）。",
+      href: "/schedule-watch",
+    });
+  }
+
+  /* K. 判断待ちの日数（アイテム457） */
+  {
+    const orcaDays = mac?.wait?.orca_days;
+    const orcaOk = Array.isArray(orcaDays);
+    const deskRows = ((deskRes.data || []) as { id?: string | null; lane?: string | null; kind?: string | null; subject?: string | null; from_email?: string | null; original_body?: string | null; payload?: Record<string, unknown> | null; created_at?: string | null }[]).filter(
+      (r) => !String(r.id || "").startsWith("re-vendor-") && !(r.payload && (r.payload as Record<string, unknown>).re_vendor_reply) && deskWorthy(r),
+    );
+    const deskOk = !deskRes.error;
+    const deskDays = deskRows.map((r) => waitDays(r.created_at, now)).filter((v): v is number => v != null);
+    const all = [...(orcaOk ? (orcaDays as number[]) : []), ...(deskOk ? deskDays : [])];
+    const st = waitStats(all);
+    const missing = [!orcaOk ? "Orca の Needs you（Mac の写しが未着）" : "", !deskOk ? "デスクの確認待ち（取得失敗）" : ""].filter(Boolean);
+    const hist = extraMet.filter((r) => r.metric === "kpi_wait_median_days").map((r) => ({ day: r.recorded_at, value: Number(r.value) }));
+    const weekly = weeklyLast(hist, weeks9);
+    const none = !orcaOk && !deskOk;
+    cards.push({
+      id: "owner_wait",
+      name: "判断待ちの日数",
+      value: none ? "取得失敗" : st.median == null ? "待ちなし" : `${st.median}日`,
+      valueLabel: none ? undefined : `松野さんの判断待ち ${st.n}件の待ち日数の中央値（3日超 ${st.over3}件）`,
+      num: none ? null : (st.median ?? 0),
+      prev: weekly.length > 1 ? weekly[weekly.length - 2] : null,
+      unit: "日",
+      digits: 1,
+      better: "down",
+      goal: 1,
+      sparkDates: sparkDatesW,
+      detail: none ? "どちらの元も読めませんでした" : `Orca の Needs you ${orcaOk ? (orcaDays as number[]).length : "記録なし"}件・デスクの確認待ち ${deskOk ? deskRows.length : "取得失敗"}件`,
+      issue: missing.length ? `${missing.join("・")}を数えられていない` : st.over3 > 0 ? `3日を超えて待っている判断が ${st.over3}件（目標 0）` : null,
+      target: "中央値 1日以内・3日超 0件",
+      state: none ? "unconnected" : (st.median ?? 0) <= 1 && st.over3 === 0 ? "ok" : "behind",
+      delta: null,
+      spark: weekly,
+      sparkLabel: "中央値（Orca の Needs you だけ・週の最後の値）",
+      freshness: mac?.generated_at ? `Orca 写し ${formatJstYmdHm(mac.generated_at)}` : "—",
+      stale: !mac?.generated_at,
+      source: "Orca のアイテム（status=needs_you・Mac の scripts/jarvis_kpi_mac_push.py）と triage_items（status=pending・人が見るべき物＝lib/deskWorthy）",
+      definition:
+        "待ち日数＝Orca は最後に動いた日から、デスクは受け取った日から今まで。取れる物から数える: Orca の Needs you とデスクの確認待ち。Todoist・ループウェアの他の確認待ちはまだ入れていない（取れたら足す）。元が読めない時は 0 にせず「数えられていない」と出す。推移は Orca の分だけ（デスクは過去の値を残していない）。",
+      href: "/mail",
+    });
+  }
+
+  /* L. 買い進めの手数（アイテム457） */
+  {
+    const f = buyFunnelWeekly((dealRes.data || []) as { created_at?: string | null; inquiry_sent_at?: string | null }[], weeks9);
+    const li = weeks9.length - 1;
+    const failed = !!dealRes.error;
+    cards.push({
+      id: "buy_funnel",
+      name: "買い進めの手数",
+      value: failed ? "取得失敗" : `問合せ ${f.inq[li]}件`,
+      valueLabel: failed ? undefined : `今週（途中） 候補 ${f.cand[li]}件 → 問合せ ${f.inq[li]}件 → 内見 記録なし → 買付 記録なし`,
+      num: failed ? null : f.inq[li],
+      prev: failed ? null : f.inq[li - 1],
+      unit: "件",
+      better: "up",
+      sparkDates: sparkDatesW,
+      detail: failed
+        ? `案件の表を読めませんでした（${dealRes.error?.message.slice(0, 60)}）`
+        : `候補（週ごと）: ${f.cand.slice(-4).join("→")}・問合せ（週ごと）: ${f.inq.slice(-4).join("→")}`,
+      target: "手数の目標は未定（前半＝候補・問合せから数える）",
+      draft: true,
+      state: failed ? "unconnected" : "draft",
+      delta: null,
+      spark: failed ? [] : f.inq,
+      sparkLabel: "問合せを送った件数（週ごと）",
+      freshness: "案件の表 kurashift_re_deals",
+      source: "kurashift_re_deals（候補＝作成日・問合せ＝inquiry_sent_at）",
+      definition:
+        "週ごとの 候補→問合せ→内見→買付。候補＝その週に案件の表へ入った件数、問合せ＝問合せを送った件数。内見・買付は記録の口が無いので「記録なし」と出し、0 とは書かない（口ができたら数える）。数の目標は未定。",
+      href: "/properties",
+    });
+  }
+
+  /* M. 期日切れと確認待ちの溜まり（アイテム457） */
+  {
+    const od = extraMet.filter((r) => r.metric === "kpi_todoist_overdue");
+    const odHist = od.map((r) => ({ day: r.recorded_at, value: Number(r.value) }));
+    const weekly = weeklyLast(odHist, weeks9);
+    const cur = odHist.length ? odHist[odHist.length - 1] : null;
+    const deskOk = !deskRes.error;
+    const deskN = deskOk
+      ? ((deskRes.data || []) as { id?: string | null; lane?: string | null; payload?: Record<string, unknown> | null }[]).filter(
+          (r) => !String(r.id || "").startsWith("re-vendor-") && !(r.payload && r.payload.re_vendor_reply) && deskWorthy(r as never),
+        ).length
+      : null;
+    cards.push({
+      id: "overdue_backlog",
+      name: "期日切れと確認待ちの溜まり",
+      value: extraMetRes.error ? "取得失敗" : cur ? `${cur.value}件` : "記録なし",
+      valueLabel: cur ? `Todoist の期日切れ（デスクの確認待ち ${deskN ?? "取得失敗"}件）` : undefined,
+      num: cur ? cur.value : null,
+      prev: weekly.length > 1 ? weekly[weekly.length - 2] : null,
+      unit: "件",
+      better: "down",
+      goal: 0,
+      sparkDates: sparkDatesW,
+      detail: cur
+        ? `デスクの確認待ち ${deskN ?? "取得失敗"}件（受け取ったまま判断していない・人が見るべき物）`
+        : `Todoist の期日切れはまだ記録がありません（Mac の scripts/jarvis_kpi_work_flow.py --push が毎日書きます）。デスクの確認待ち ${deskN ?? "取得失敗"}件`,
+      target: "期日切れ 0件・確認待ちは溜めない（数の目標は未定）",
+      state: extraMetRes.error || !cur ? "unconnected" : cur.value === 0 ? "ok" : "behind",
+      delta: null,
+      spark: weekly,
+      sparkLabel: "Todoist の期日切れ（週の最後の値）",
+      freshness: cur ? `最新 ${cur.day}` : "—",
+      stale: !cur,
+      source: "metrics kpi_todoist_overdue（Mac の scripts/jarvis_kpi_work_flow.py）と triage_items（status=pending・lib/deskWorthy）",
+      definition:
+        "期日切れ＝Todoist の残タスクのうち期日が今日より前の物（期日が無い物は数えない）。確認待ち＝デスクで松野さんの判断を待っているメール等。元が取れない時は 0 にせず「取得失敗」「記録なし」と出す。確認待ちの推移はまだ残していない。",
+      href: "/mail",
+    });
+  }
+
   /* F. 読み替え辞書の確認待ち */
   {
     const n = voice.error ? null : voice.count ?? null;
@@ -1021,43 +1228,58 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
     error: flowRes.error ? flowRes.error.message : flowMeta?.[f.entity]?.ok === false ? flowMeta[f.entity]?.error || "読めない" : null,
   }));
   const flowAge = flowMeta?.generated_at ? ageLabel(flowMeta.generated_at, now) : null;
-  for (const f of flows) {
-    const cur = f.series[f.series.length - 1];
-    const prevWeek = f.series[f.series.length - 2];
-    const judge = flowJudgeWeek(f.series);
-    const met = flowMet(judge);
-    const none = !cur && !judge;
+  {
+    // 2枚（Orca・Todoist）を1枚に（アイテム457 B）。内訳は下の流れの図に残す
+    const parts = flows.map((f) => {
+      const cur = f.series[f.series.length - 1];
+      const prevWeek = f.series[f.series.length - 2];
+      const judge = flowJudgeWeek(f.series);
+      return { f, cur, prevWeek, judge, met: flowMet(judge), none: !f.series.some(Boolean) && !judge };
+    });
+    const have = parts.filter((p) => !p.none);
+    const none = have.length === 0;
+    const sum = (pick: (p: (typeof parts)[number]) => number | null | undefined) => have.reduce((a, p) => a + (pick(p) ?? 0), 0);
+    const errs = parts.filter((p) => p.f.error).map((p) => `${p.f.label}: ${String(p.f.error).slice(0, 50)}`);
+    const judged = have.filter((p) => p.met != null);
+    const behind = judged.some((p) => p.met === false);
     cards.push({
-      id: `flow_${f.entity}`,
-      name: `仕事の流れ：${f.label}`,
-      value: none ? (flowRes.error ? "読めない" : "未接続") : cur ? `残 ${cur.open_end}件` : "今週の値なし",
-      valueLabel: cur
-        ? `今週（途中） イン ${cur.in}・アウト ${flowOut(cur)}（済 ${cur.out_done}・取りやめ ${cur.out_canceled ?? "記録前"}）`
-        : undefined,
-      num: cur?.open_end ?? null,
-      prev: prevWeek?.open_end ?? null,
+      id: "flow",
+      name: "仕事の流れ（Orca・Todoist）",
+      value: none ? (flowRes.error ? "読めない" : "未接続") : `残 ${sum((p) => p.cur?.open_end)}件`,
+      valueLabel: none
+        ? undefined
+        : parts
+            .map((p) => (p.cur ? `${p.f.label} 残 ${p.cur.open_end}（イン ${p.cur.in}・アウト ${flowOut(p.cur)}）` : `${p.f.label} 今週の値なし`))
+            .join("／"),
+      num: none ? null : sum((p) => p.cur?.open_end),
+      prev: none || !have.every((p) => p.prevWeek) ? null : sum((p) => p.prevWeek?.open_end),
       unit: "件",
       better: "down",
       sparkDates: weeks9.map((x, i) => (i === weeks9.length - 1 ? "今" : `${x.slice(5).replace("-", "/")}の週末`)),
       detail: none
-        ? f.error
-          ? `${f.label}を読めませんでした（${f.error.slice(0, 80)}）`
-          : "Mac からの集計がまだ届いていません（送り方は定義の中）"
-        : judge
-          ? `判定は済んだ週（${judge.week_start.slice(5).replace("-", "/")}〜）: イン ${judge.in}・アウト ${flowOut(judge)} → ${met ? "アウト ≧ イン" : "アウト < イン（残が増えた）"}`
-          : "済んだ週の値がまだ無い",
-      issue: !none && f.error ? `最新の集計で読めなかった（${f.error.slice(0, 60)}）` : null,
+        ? errs.length ? `読めませんでした（${errs.join("・")}）` : "Mac からの集計がまだ届いていません（送り方は定義の中）"
+        : parts
+            .map((p) =>
+              p.judge
+                ? `${p.f.label} 済んだ週: イン ${p.judge.in}・アウト ${flowOut(p.judge)} → ${p.met ? "アウト ≧ イン" : "アウト < イン（残が増えた）"}`
+                : `${p.f.label} 済んだ週の値がまだ無い`,
+            )
+            .join("／"),
+      issue: !none && errs.length ? `最新の集計で読めなかった（${errs.join("・")}）` : null,
       target: "アウト ≧ イン（残数が減るか横ばい）",
       draft: true,
-      state: none ? "unconnected" : met == null ? "draft" : met ? "ok" : "behind",
+      state: none ? "unconnected" : !judged.length ? "draft" : behind ? "behind" : "ok",
       delta: null,
-      spark: f.series.map((w) => w?.open_end ?? null),
-      sparkLabel: "残数（週末時点・最後は今）",
+      spark: weeks9.map((_, i) => {
+        const vals = parts.map((p) => p.f.series[i]?.open_end);
+        return vals.some((v) => v != null) ? vals.reduce((a: number, v) => a + (v ?? 0), 0) : null;
+      }),
+      sparkLabel: "残数の合計（週末時点・最後は今）",
       freshness: flowMeta?.generated_at ? `集計 ${formatJstYmdHm(flowMeta.generated_at)}` : "—",
       stale: !flowAge || (flowAge.hours ?? 99) > 36,
-      source: f.source,
-      definition: f.definition,
-      href: `/kpi#flow-${f.entity}`,
+      source: parts.map((p) => p.f.source).join(" ／ "),
+      definition: `Orca のアイテムと Todoist の残タスクを合わせた残数。目標＝どちらもアウト ≧ イン。内訳は下の流れの図（Orca／Todoist）。 ${parts.map((p) => p.f.definition).join(" ")}`,
+      href: "/kpi#flow-orca",
     });
   }
 
@@ -1069,42 +1291,51 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
     const goal = g ? g[region] : null;
     const regionLabel = REGION_LABEL[region];
     const methods = new Map(uiuxScorecard.evaluations.map((e) => [e.date, e.method]));
-    for (const app of uiuxScorecard.apps) {
-      const points = uiuxHistory(app.key, region);
-      const refs = new Map(uiuxHistory(app.key, other).map((x) => [x.date, x.score]));
-      const last = points[points.length - 1];
-      const prev = points[points.length - 2];
-      cards.push({
-        id: `uiux_${app.key}`,
-        name: `UI/UX 点数：${app.label}`,
-        value: last ? `${last.score}点` : "採点なし",
-        valueLabel: last ? `${regionLabel}の一流を100点とした換算（${last.date.slice(5).replace("-", "/")} 採点）` : undefined,
-        num: last?.score ?? null,
-        prev: prev?.score ?? null,
-        unit: "点",
-        better: "up",
-        goal,
-        deltaLabel: "前回比",
-        detail: last
-          ? `${REGION_LABEL[other]}基準では ${refs.get(last.date) ?? "—"}点（参考）。採点の方法: ${methods.get(last.date) || "—"}`
-          : undefined,
-        target: goal != null ? `${regionLabel}の一流水準 ${goal}点（採点表の goals）` : "未定",
-        state: !last ? "unconnected" : goal != null && last.score >= goal ? "ok" : goal != null ? "behind" : "draft",
-        delta: null,
-        spark: points.map((x) => x.score),
-        sparkDates: points.map((x) => x.date),
-        sparkLabel: `${regionLabel}基準の点数（採点ごと）`,
-        freshness: last ? `採点 ${last.date}` : "—",
-        stale: !last || Date.parse(`${last.date}T00:00:00+09:00`) < now - 45 * DAY,
-        source: "apps/jarvis-dashboard/config/uiux_scorecard.json の evaluations（採点のたびに末尾へ追加）",
-        definition:
-          "8項目（わかりやすさ・速さ・手数の少なさ・見た目・状態の伝わり方・スマホ・集中・読みやすさ）を各0〜10で採点し、平均×10 で100点換算。比較相手と同水準＝10。目標は採点表の goals（一流水準＝各項目で比較相手の8割＝80点）。",
-        href: "/",
+    // 3枚（アプリごと）を1枚に（アイテム457 B）。月1の実画面採点ごとに、アプリの平均点で推移を残す
+    const dates = [...new Set(uiuxScorecard.apps.flatMap((app) => uiuxHistory(app.key, region).map((x) => x.date)))].sort();
+    const avg = (rd: Region) =>
+      dates.map((d) => {
+        const v = uiuxScorecard.apps.map((app) => uiuxHistory(app.key, rd).find((x) => x.date === d)?.score).filter((x): x is number => x != null);
+        return v.length ? Math.round((10 * v.reduce((a, b) => a + b, 0)) / v.length) / 10 : null;
       });
-    }
+    const pts = avg(region);
+    const refs = avg(other as Region);
+    const li = pts.length - 1;
+    const last = li >= 0 ? pts[li] : null;
+    const prev = li >= 1 ? pts[li - 1] : null;
+    const lastDate = dates[li];
+    cards.push({
+      id: "uiux",
+      name: "UI/UX 点数（実画面の採点）",
+      value: last != null ? `${last}点` : "採点なし",
+      valueLabel: last != null ? `${uiuxScorecard.apps.length}アプリの平均・${regionLabel}の一流を100点とした換算（${lastDate.slice(5).replace("-", "/")} 採点）` : undefined,
+      num: last,
+      prev,
+      unit: "点",
+      digits: 1,
+      better: "up",
+      goal,
+      deltaLabel: "前回比",
+      detail: last != null
+        ? `アプリ別: ${uiuxScorecard.apps.map((app) => `${app.label} ${uiuxHistory(app.key, region).find((x) => x.date === lastDate)?.score ?? "—"}点`).join("・")}。${REGION_LABEL[other as Region]}基準では ${refs[li] ?? "—"}点（参考）。採点の方法: ${methods.get(lastDate) || "—"}`
+        : undefined,
+      target: goal != null ? `${regionLabel}の一流水準 ${goal}点（採点表の goals）。月1の実画面採点で更新` : "未定",
+      state: last == null ? "unconnected" : goal != null && last >= goal ? "ok" : goal != null ? "behind" : "draft",
+      delta: null,
+      spark: pts,
+      sparkDates: dates,
+      sparkLabel: `${regionLabel}基準の平均点（採点ごと・月1）`,
+      freshness: last != null ? `採点 ${lastDate}` : "—",
+      stale: last == null || Date.parse(`${lastDate}T00:00:00+09:00`) < now - 45 * DAY,
+      source: "apps/jarvis-dashboard/config/uiux_scorecard.json の evaluations（採点のたびに末尾へ追加）",
+      definition:
+        "アプリごとに8項目（わかりやすさ・速さ・手数の少なさ・見た目・状態の伝わり方・スマホ・集中・読みやすさ）を各0〜10で採点し、平均×10 で100点換算。この枚はアプリの平均。比較相手と同水準＝10。目標は採点表の goals（一流水準＝各項目で比較相手の8割＝80点）。アプリ別の点は補足に出す。",
+      href: "/",
+    });
   }
 
-  const { active, graduated } = splitGraduated(cards);
+  const { active: activeAll, graduated } = splitGraduated(cards);
+  const { upper: active, lowered } = splitLowered(activeAll);
   const shown = sortBySignal(active);
   const counts: Record<KpiSignal, number> = { red: 0, yellow: 0, green: 0, none: 0 };
   for (const c of shown) counts[c.signal] += 1;
@@ -1300,6 +1531,20 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
           ))}
         </ul>
       </details>
+
+      {lowered.length ? (
+        <details className="kpi-fold">
+          <summary>
+            <span>下の段（普段は見なくてよい KPI）</span>
+            <span className="meta">{lowered.length}件</span>
+          </summary>
+          <div className="kpi-grid">
+            {sortBySignal(lowered).map((c) => (
+              <Card key={c.id} c={c} />
+            ))}
+          </div>
+        </details>
+      ) : null}
 
       {graduated.length ? (
         <>
