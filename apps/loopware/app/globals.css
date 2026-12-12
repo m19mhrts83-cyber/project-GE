@@ -2479,7 +2479,7 @@ button.primary:disabled,
   .desk .desk-actions kbd { display: none; }
   .desk-act-row { display: grid; gap: 8px; }
   .desk-act-row.main { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .desk-act-row.sub { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .desk-act-row.sub { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); } /* ToDo・回答不要・回答済み */
   .desk .desk-actions .desk-act-row button { grid-column: auto; margin: 0; padding: 0 4px; display: flex; align-items: center; justify-content: center; font-family: inherit; }
   .desk .desk-actions .desk-act-row.main button { height: 56px; min-height: 56px; border-radius: 14px; border: 0; flex-direction: column; gap: 0; line-height: 1.25; font-size: var(--fs-base); font-weight: 700; color: var(--surface-0); }
   .desk .desk-actions .desk-act-row.main button.primary { background: var(--decide-reply); }
@@ -2489,7 +2489,7 @@ button.primary:disabled,
   .desk .desk-actions .desk-act-row.sub button { height: 44px; min-height: 44px; border-radius: 12px; background: transparent; flex-direction: row; gap: 0; font-size: var(--fs-sm); font-weight: 500; }
   .desk .desk-actions .desk-act-row.sub button.d-take { border: 1px solid var(--decide-take); color: var(--decide-take); }
   .desk .desk-actions .desk-act-row.sub button.ghost { border: 1px solid var(--line); color: var(--ink-muted); }
-  .desk-act-row.sub .desk-act-key { display: inline; margin-left: 12px; font-size: var(--fs-sm); }
+  .desk-act-row.sub .desk-act-key { display: inline; margin-left: 8px; font-size: var(--fs-sm); }
   .m-only { display: inline; margin-left: 0.3em; }
   /* 引いたカードが画面の外へ出ても横スクロールを作らない（iPhone で下の固定バーがずれるのを防ぐ） */
   html:has(.swipe-stage), html:has(.swipe-stage) body { overflow-x: clip; }

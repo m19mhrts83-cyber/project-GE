@@ -64,7 +64,7 @@ export type DeskCard = {
 };
 
 /** デスクのボタン。返信（reply）はデスクの返信欄で下書き→送信し、記録は送信時に Jarvis 側で残る */
-export const DESK_CHOICES = ["skip", "todo", "done", "hesitate"] as const;
+export const DESK_CHOICES = ["skip", "todo", "done", "answered", "hesitate"] as const;
 export type DeskChoice = (typeof DESK_CHOICES)[number];
 
 /** ボタン → 判断ログの action（triage トリガーの status と同じ語） */
@@ -72,6 +72,8 @@ export const CHOICE_ACTION: Record<DeskChoice, string> = {
   skip: "skipped",
   todo: "todoist",
   done: "done",
+  // 回答済み: 別の所で返事済み。回答不要（done）・見送り（skipped）とは別の値（判断済み側）
+  answered: "answered",
   hesitate: "hesitated",
 };
 
@@ -80,6 +82,8 @@ export const CHOICE_MA: Partial<Record<DeskChoice, "skip" | "todoist" | "done">>
   skip: "skip",
   todo: "todoist",
   done: "done",
+  // 回答済みは Jarvis 側では「済みにして一覧から消す」(done) と同じ動き。外へ送る動きは足さない
+  answered: "done",
 };
 
 const ID_RE = /^[a-zA-Z0-9_.:-]{6,80}$/;

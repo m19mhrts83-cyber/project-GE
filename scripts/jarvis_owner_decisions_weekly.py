@@ -56,6 +56,7 @@ ACTION_LABEL = {
     "skipped": "見送り",
     "snoozed": "後で",
     "done": "回答不要・対応済み",
+    "answered": "回答済み",
     "create": "起票",
     "dismiss": "見送り",
     "close": "完了",
@@ -77,7 +78,7 @@ NEGATIVE = {"skipped", "dismiss", "skip", "none_of_above"}
 
 # 提案に対する松野さんの判断を3つに分ける（週次比較の物差し）
 VERDICT = {
-    "create": "承認", "close": "承認", "merge": "承認", "adopt": "承認", "use": "承認", "done": "承認",
+    "create": "承認", "close": "承認", "merge": "承認", "adopt": "承認", "use": "承認", "done": "承認", "answered": "承認",
     "edit_use": "修正", "reschedule": "修正", "drop": "修正",
     "skipped": "見送り", "dismiss": "見送り", "skip": "見送り", "none_of_above": "見送り",
     "snoozed": "見送り",

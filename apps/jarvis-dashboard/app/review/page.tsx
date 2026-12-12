@@ -44,6 +44,7 @@ const ACTION_LABEL: Record<string, string> = {
   skipped: "見送り",
   snoozed: "後で",
   done: "対応済み",
+  answered: "回答済み",
   hesitated: "迷った",
   unseen: "未判断",
   wrong: "見落とし",

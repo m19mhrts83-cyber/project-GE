@@ -41,6 +41,10 @@ test('デスクに出す行・ボタンの対応', () => {
   assert.equal(d.CHOICE_ACTION.hesitate, 'hesitated');
   assert.equal(d.CHOICE_MA.hesitate, undefined);
   assert.equal(d.CHOICE_MA.todo, 'todoist');
+  // 回答済み: 記録は answered（回答不要 done・見送り skipped とは別）、Jarvis では「済み」と同じ動きで外へは何も送らない
+  assert.equal(d.CHOICE_ACTION.answered, 'answered');
+  assert.equal(d.CHOICE_MA.answered, 'done');
+  assert.ok(d.DESK_CHOICES.includes('answered'));
 });
 
 test('経過の表示', () => {

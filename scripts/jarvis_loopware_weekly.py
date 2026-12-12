@@ -36,7 +36,7 @@ MAX_CANDIDATES = 3
 SMALL_LOG = 20  # これより少ない週は「仮説」として出す
 
 NG_ACTIONS = {"skipped", "dismiss", "skip", "reject", "wrong"}
-TAKE_ACTIONS = {"sent", "replied", "todo", "todoist", "done", "adopt", "accept", "create", "close"}
+TAKE_ACTIONS = {"sent", "replied", "todo", "todoist", "done", "answered", "adopt", "accept", "create", "close"}
 HIDE_REASONS = {"no_reply", "promo", "not_important", "self_or_grok"}
 
 STAY_LABEL = {"no_time": "時間がない", "unsure": "迷った", "need_info": "情報が足りない", "waiting": "誰かの返事待ち"}

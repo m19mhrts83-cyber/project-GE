@@ -21,7 +21,7 @@ export function beadOf(r: Row): TodayBead | null {
   if (o === "ng") return "skip";
   if (o === "hesitate") return "hold";
   // outcome の無い古い行は action で
-  if (["todo", "todoist", "done", "close"].includes(r.action)) return "take";
+  if (["todo", "todoist", "done", "answered", "close"].includes(r.action)) return "take";
   if (["skip", "skipped", "dismiss"].includes(r.action)) return "skip";
   if (r.action === "hesitated") return "hold";
   return null;
