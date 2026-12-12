@@ -41,6 +41,13 @@ test('件数・直して送った・見落としを数える', () => {
   assert.equal(s.misses, 1);
 });
 
+test('回答済み（answered）は見送りに数えず、判断済み（take）側に数える', () => {
+  const m = load();
+  const a = m.stats([{ id: 90, decided_at: '2026-11-08T01:00:00Z', surface: 'triage', action: 'answered', lane: 'partner', payload: {} }]);
+  assert.equal(a.take, 1);
+  assert.equal(a.ng, 0);
+});
+
 test('社員の割り当てと社員別の表', () => {
   const m = load();
   assert.equal(m.employeeOf(rows[0]), '111');

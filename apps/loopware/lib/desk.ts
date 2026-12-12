@@ -212,7 +212,11 @@ export async function enrichTriggerRow(
     const prev = (row.payload && typeof row.payload === "object" ? row.payload : {}) as Record<string, unknown>;
     // トリガーの値（priority・summary…）を残し、契約のキーを足す
     const merged = { ...prev, ...n.row.payload };
-    await sb.from("owner_decisions").update({ payload: merged, source: n.row.source }).eq("id", row.id);
+    // 回答済み（answered）は Jarvis では「済み（done）」で閉じるため、トリガーの行は action=done。
+    // 判断ログでは回答不要（done）と分けるため、ここで answered に直す（判断ログの行だけ。triage の status は done のまま）
+    const upd: Record<string, unknown> = { payload: merged, source: n.row.source };
+    if (n.row.action === "answered") upd.action = "answered";
+    await sb.from("owner_decisions").update(upd).eq("id", row.id);
     return { id: Number(row.id), via: "trigger" };
   }
   const { data } = await sb.from("owner_decisions").insert(n.row).select("id").single();

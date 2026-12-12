@@ -10,6 +10,7 @@ const TONE: Record<string, DecideTone> = {
   take: "take",
   todo: "take",
   done: "take",
+  answered: "take",
   close: "take",
   good: "take",
   accept: "take",

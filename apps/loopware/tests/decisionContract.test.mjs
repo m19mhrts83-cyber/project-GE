@@ -91,6 +91,18 @@ test('今週の粒を数え、週は月曜0時（JST）から', () => {
   assert.equal(c.weekStartIso(new Date('2026-11-01T15:00:00Z')), '2026-11-01T15:00:00.000Z');
 });
 
+test('回答済み（answered）は判断済み＝採った側に数え、見送り・回答不要とは別の値', () => {
+  assert.equal(c.outcomeOf('answered'), 'take');
+  assert.notEqual(c.outcomeOf('answered'), c.outcomeOf('skipped'));
+  assert.ok(c.ACTIONS.includes('answered') && c.ACTIONS.includes('done') && c.ACTIONS.includes('skipped'));
+  const n = c.normalizeDecision({ ...base, surface: 'triage', action: 'answered', source: 'loopware', targetType: 'triage_item', targetId: 'item-12345' });
+  assert.equal(n.ok, true);
+  assert.equal(n.row.action, 'answered');
+  assert.equal(n.row.payload.outcome, 'take');
+  const t = c.tally([{ action: 'answered' }, { action: 'skipped' }, { action: 'done' }]);
+  assert.deepEqual({ take: t.take, ng: t.ng }, { take: 2, ng: 1 });
+});
+
 test('618の確定判断は共通契約で受け付け、独自payloadを保持する', () => {
   const n = c.normalizeDecision({ ...base, surface: 'asset_618', action: 'rule_accept',
     source: 'script', employee: '618', targetType: 'asset618_decision', targetId: 'rule-1',

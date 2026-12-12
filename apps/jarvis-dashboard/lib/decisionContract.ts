@@ -102,6 +102,7 @@ export const ACTIONS = [
   "next_wrong",
   // 既存（312/313/S9/triage トリガー）
   "done",
+  "answered", // 回答済み: 別の所で松野さんが返事済み。回答不要（done）・見送り（skipped）とは別。判断済み（take）側に数える
   "create",
   "dismiss",
   "close",
@@ -137,6 +138,7 @@ const OUTCOME_OF: Record<string, Outcome> = {
   pick: "take",
   create: "take",
   done: "take",
+  answered: "take",
   close: "take",
   keep_to_action: "take",
   owner_close: "take",

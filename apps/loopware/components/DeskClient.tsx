@@ -18,7 +18,7 @@ import { agoLabel, stateLine, type DeskCard, type DeskChoice } from "@/lib/deskC
 
 /**
  * 判断デスク（/desk?surface=triage）。メールを1件ずつ大きく出して判断する。
- * - 1 返信する＝採る（このデスクの返信欄で 声→下書き→直す→送信。2026-11-17〜）／2 見送る／3 迷う／4 ToDo／0 回答不要
+ * - 1 返信する＝採る（このデスクの返信欄で 声→下書き→直す→送信。2026-11-17〜）／2 見送る／3 迷う／4 ToDo／0 回答不要／5 回答済み
  *   （2026-12-05 松野さん: 1採る 2見送る 3迷う に全画面でそろえ、ToDo は 4 へ）
  * - 理由はすべて任意。押さなくても 5 秒で次へ
  * - 迷った・見ていないは NG に混ぜない（粒の色が違う）
@@ -45,11 +45,12 @@ const STAY_TAGS = (Object.keys(STAY_REASON_TAGS) as (keyof typeof STAY_REASON_TA
   label: STAY_REASON_TAGS[k],
 }));
 
-const CHOICE_BEAD: Record<DeskChoice, Bead> = { skip: "ng", todo: "take", done: "take", hesitate: "hesitate" };
+const CHOICE_BEAD: Record<DeskChoice, Bead> = { skip: "ng", todo: "take", done: "take", answered: "take", hesitate: "hesitate" };
 const CHOICE_LABEL: Record<DeskChoice, string> = {
   skip: "見送りました",
   todo: "ToDo に入れました",
   done: "回答不要にしました",
+  answered: "回答済みにしました",
   hesitate: "迷うにしました（NGにはしません）",
 };
 
@@ -434,6 +435,7 @@ export default function DeskClient() {
       if (e.key === "3") void decide("hesitate");
       if (e.key === "4") void decide("todo");
       if (e.key === "0") void decide("done");
+      if (e.key === "5") void decide("answered");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -633,6 +635,9 @@ export default function DeskClient() {
                   </button>
                   <button className="ghost" onClick={() => decide("done")}>
                     <kbd>0</kbd>回答不要<small className="desk-act-key">0</small>
+                  </button>
+                  <button className="ghost" onClick={() => decide("answered")} title="別の所でもう返事をした">
+                    <kbd>5</kbd>回答済み<small className="desk-act-key">5</small>
                   </button>
                 </div>
               </div>
