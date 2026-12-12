@@ -323,6 +323,25 @@ def _slack(channel: str, lines: list[str]) -> int:
     return subprocess.call(cmd, cwd=str(REPO))
 
 
+def _record_run(level: str, n: int, b_n: int, skipped: int, *, posted_to: str | None) -> None:
+    """動いている証拠（最後に動いた時刻と判定）。投稿の有無に関わらず残す。"""
+    path = REPO / ".jarvis_state" / "reply_draft_211_last_run.json"
+    row = {
+        "last_run_at": datetime.now(JST).isoformat(timespec="seconds"),
+        "verdict": level,
+        "drafted": n,
+        "estimate_b_waiting": b_n,
+        "skipped_old": skipped,
+        "posted_to": posted_to,
+        "runner": "gha" if os.environ.get("GITHUB_ACTIONS") else "mac",
+    }
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(row, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except OSError as e:
+        print(f"# last_run save fail: {type(e).__name__}", file=sys.stderr)
+
+
 def _attach_ledger_refs(items: list[dict]) -> None:
     """台帳（comm hub）から同じ相手の過去のやり取りを引き、it["ledger_refs"] に入れる。
 
@@ -456,6 +475,8 @@ def main() -> int:
         b_n = len(b_waiting)
         if n == 0 and b_n == 0:
             print("# report skip: 起案0・要確認0")
+            if not args.dry_run:
+                _record_run("green", n, b_n, len(skipped_old), posted_to=None)
             return 0
         if args.dry_run:
             print(f"# dry-run report: 起案候補{n} / 見積B待ち{b_n}")
@@ -478,7 +499,11 @@ def main() -> int:
             if it:
                 lines.append(f"・参考（台帳の過去分 / {it.get('folder')}）")
                 lines.extend(f"　- {r}" for r in it["ledger_refs"])
-        return _slack("report", lines)
+        # 正常（🟢）は #report に出さない（2026-12-11 松野さん・アイテム410）。
+        # 起案の知らせは #ai-hub へ。異常（失敗）は上の ops 通知／GHA の job_finish が担う。
+        rc = _slack("hub", lines)
+        _record_run("green", n, b_n, len(skipped_old), posted_to="hub" if rc == 0 else None)
+        return rc
 
     return 0
 
