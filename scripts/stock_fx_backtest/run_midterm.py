@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from . import fx
-from .data import add_dividend_accrual, fetch_fred, fetch_shiller_dividend_yield, fetch_symbol, load_panel
+from .data import add_dividend_accrual, drop_untraded, fetch_fred, fetch_shiller_dividend_yield, fetch_symbol, load_panel
 from .midterm import DipConfig, drawdown_from_high, episode_summary, lump_wait, simulate_basket, simulate_dip
 from .run_longhold import dividend_tables
 from .universe import BENCH_TOPIX, ETFS, LARGE_CAPS
@@ -47,8 +47,18 @@ def load_markets(refresh: bool) -> tuple[dict, dict]:
     jp = jp_cash_rate()
     us = fetch_fred("DFF")
 
-    def get(sym, start, **kw):
-        return fetch_symbol(sym, start=start, refresh=refresh, **kw)
+    untraded: dict = {}
+
+    def get(sym, start, traded: bool = True, **kw):
+        """traded=True（実際に売買される ETF）は出来高 0・欠けた行を落とす。指数（^N225 など）は出来高の欄が当てにならないので落とさない。
+
+        2026-12-13 Astra のレビュー2 の重大1: 1306 に休場日の行が 21 行残り、252・756「営業日」の数え方がずれていた。
+        """
+        f = fetch_symbol(sym, start=start, refresh=refresh, **kw)
+        if traded:
+            f, n = drop_untraded(f)
+            untraded[sym] = n
+        return f
 
     def to_jpy(s: pd.Series) -> pd.Series:
         f = usdjpy.reindex(s.index.union(usdjpy.index)).ffill().reindex(s.index)
@@ -57,8 +67,8 @@ def load_markets(refresh: bool) -> tuple[dict, dict]:
     spy = get("SPY", "1993-01-01", repair=False, tag="_long")
     ewj = get("EWJ", "1996-01-01", repair=False, tag="_long")
     acwi = get("ACWI", "2008-01-01", repair=False)
-    n225 = get("^N225", "1965-01-01", repair=False, tag="_long")
-    gspc = get("^GSPC", "1950-01-01", repair=False, tag="_long")
+    n225 = get("^N225", "1965-01-01", traded=False, repair=False, tag="_long")
+    gspc = get("^GSPC", "1950-01-01", traded=False, repair=False, tag="_long")
     topix = get(BENCH_TOPIX, "2004-01-01", etf=True)
     m = {
         "日本株 TOPIX連動ETF（1306・円）": dict(tr=topix["close"], px=topix["px_close"], cash=jp, start=None),
@@ -78,6 +88,7 @@ def load_markets(refresh: bool) -> tuple[dict, dict]:
     for name, d in m.items():
         d["tr"] = d["tr"].dropna()
         d["px"] = d["px"].dropna()
+    notes["untraded_rows_dropped"] = untraded
     return m, notes
 
 
