@@ -218,5 +218,119 @@ class ScreenTests(unittest.TestCase):
             self.assertEqual(w.judge_screen(NOW, p), [])
 
 
+class ShiftTests(unittest.TestCase):
+    """アイテム440: ホークの警告を自動の振り替えにつなぐ（同じ週・同じ段階は1回）。"""
+
+    def g(self, pct, reset_in=3 * DAY, age_h=1, now=NOW):
+        return [{"source": "Grok Bot アプリ", "used_percent": pct, "observed_ts": now - age_h * H,
+                 "resets_at_ts": NOW + reset_in}]
+
+    def step(self, shift, pct, now=NOW, reset_in=3 * DAY, age_h=1):
+        rs = self.g(pct, reset_in=reset_in, age_h=age_h, now=now)
+        return w.plan_shift(shift, w.judge_grok(rs, now), rs, now)
+
+    def rows(self, sp):
+        return [r for a in sp["actions"] for r in a["rows"]]
+
+    def test_pace_moves_s1_to_orca_once_a_week(self):
+        sp = self.step(None, 75, reset_in=int(2.8 * DAY))
+        self.assertEqual([a["stage"] for a in sp["actions"]], ["pace"])
+        r = self.rows(sp)[0]
+        self.assertEqual((r["kind"], r["task"], r["from_agent"], r["to_agent"], r["result"]),
+                         ("handoff", "S1", "ホーク", "Orca", "done"))
+        self.assertIn("ペース超過 使用75%", r["reason"])
+        self.assertIn("<@U0CMQMUALDP>", sp["line"])
+        self.assertIn("<@U0CM0MLFBGT>", sp["line"])
+        self.assertIn("Orca が引き取った", sp["line"])
+        st = sp["new_shift"]
+        self.assertTrue(st["active"])
+        # 同じ週・同じ段階はもう出さない（後の回でも）
+        again = self.step(st, 78, now=NOW + 3 * H, reset_in=int(2.8 * DAY))
+        self.assertEqual(again["actions"], [])
+        self.assertIsNone(again["line"])
+
+    def test_remain20_adds_s2_s9_to_banto(self):
+        st = self.step(None, 75, reset_in=int(2.8 * DAY))["new_shift"]
+        sp = self.step(st, 82)
+        self.assertEqual([a["stage"] for a in sp["actions"]], ["remain20"])
+        self.assertEqual(sorted((r["task"], r["to_agent"]) for r in self.rows(sp)), [("S2", "番頭"), ("S9", "番頭")])
+        self.assertIn("番頭さんが引き取った", sp["line"])
+
+    def test_jump_to_remain10_does_all_lower_steps(self):
+        sp = self.step(None, 93)
+        self.assertEqual([a["stage"] for a in sp["actions"]], ["pace", "remain20", "remain10"])
+        rows = self.rows(sp)
+        absent = [r for r in rows if r["kind"] == "presence"][0]
+        self.assertEqual((absent["from_agent"], absent["result"]), ("ホーク", "absent"))
+        self.assertTrue(absent["until_at"].endswith("+09:00"))
+        self.assertIn("返事だけ", sp["line"])
+        self.assertEqual(sp["new_shift"]["stages"], ["pace", "remain20", "remain10"])
+
+    def test_mute_before_reset_keeps_shift(self):
+        st = self.step(None, 93)["new_shift"]
+        sp = self.step(st, 99, reset_in=10 * H)  # 回復前24時間: 知らせも一手も出さないが、振り替えは保つ
+        self.assertEqual(sp["actions"], [])
+        self.assertTrue(sp["new_shift"]["active"])
+        # 黙りで警告が消えても「復旧」にしない
+        a = w.alert("policy:grok", "policy", "grok", "x", "y", stage="remain10")
+        state = w.apply_plan({}, [a], w.plan({}, [a], NOW), NOW, posted_ok=True)
+        state["grok_shift"] = sp["new_shift"]
+        self.assertEqual(w.plan(state, [], NOW + H)["recovered"], [])
+        self.assertEqual(w.apply_plan(state, [], w.plan(state, [], NOW + H), NOW + H, True)["grok_shift"],
+                         sp["new_shift"])
+
+    def test_recover_after_reset_with_new_reading(self):
+        st = self.step(None, 93, reset_in=2 * DAY)["new_shift"]
+        later = NOW + 2 * DAY + 2 * H
+        # 回復時刻の前の古い読みでは戻さない
+        rs_old = [{"source": "x", "used_percent": 93, "observed_ts": NOW + DAY, "resets_at_ts": NOW + 2 * DAY}]
+        self.assertEqual(w.plan_shift(st, [], rs_old, later)["actions"], [])
+        rs = [{"source": "x", "used_percent": 3, "observed_ts": later - H, "resets_at_ts": later + 6 * DAY}]
+        sp = w.plan_shift(st, w.judge_grok(rs, later), rs, later)
+        self.assertEqual([a["stage"] for a in sp["actions"]], ["recover"])
+        r = self.rows(sp)[0]
+        self.assertEqual((r["kind"], r["from_agent"], r["result"]), ("presence", "ホーク", "present"))
+        self.assertIn("戻した", sp["line"])
+        self.assertFalse(sp["new_shift"]["active"])
+        # 次の週はまた最初の段階から
+        nxt = w.plan_shift(sp["new_shift"], [w.alert("pace:grok:weekly", "pace", "grok", "x", "y")], rs, later)
+        self.assertEqual([a["stage"] for a in nxt["actions"]], ["pace"])
+
+    def test_failed_write_retries_next_run(self):
+        sp = self.step(None, 93)
+        calls = []
+
+        def fake_post(row):
+            calls.append(row)
+            return (row.get("task") != "S2", "x")  # S2 だけ失敗
+        import agent_handoff_log as hl
+        orig = hl.post_row
+        hl.post_row = fake_post
+        try:
+            new, done = w.run_shift(sp, dry_run=False)
+        finally:
+            hl.post_row = orig
+        self.assertEqual([a["stage"] for a in done], ["pace", "remain10"])
+        self.assertEqual(new["stages"], ["pace", "remain10"])
+        again = self.step(new, 93, now=NOW + H)
+        self.assertEqual([a["stage"] for a in again["actions"]], ["remain20"])
+
+    def test_decision_rows_are_bot_auto_and_idempotent(self):
+        sp = self.step(None, 82)
+        rows = w.shift_decision_rows(sp["actions"], sp["week"], {}, NOW)
+        self.assertEqual(len(rows), 2)
+        for r in rows:
+            self.assertEqual(r["payload"]["decided_by"], "bot")
+            self.assertEqual(r["payload"]["actor"], "大佐(自動)")
+            self.assertTrue(r["payload"]["auto"])
+            self.assertIsNone(r["note"])
+        rows2 = w.shift_decision_rows(sp["actions"], sp["week"], {}, NOW + 3 * H)
+        self.assertEqual([r["payload"]["idem_key"] for r in rows], [r["payload"]["idem_key"] for r in rows2])
+
+    def test_shift_line_is_posted_even_without_other_alerts(self):
+        text = w.render_post({"post": [], "recovered": []}, NOW, ["自動の振り替え: x\n→ y"])
+        self.assertIn("1. 自動の振り替え", text)
+
+
 if __name__ == "__main__":
     unittest.main()

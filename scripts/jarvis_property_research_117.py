@@ -82,6 +82,7 @@ LEDGER_TABLE = "property_research_117_runs"
 # 117 の代行分であることは summary_json.source / research_source=orca で持つ（114 の is_orca_source が読む）
 DEAL_SOURCE_COLUMN = "other"
 TITLE_MARK = "[117調査]"
+HAWK_SHIFT_MAX_DAYS = 7  # 振り替えの記録を見る日数（週枠1回分。回復の「在」が書かれなくても8日目には効かない）
 
 
 # ---------------------------------------------------------------- 置き場・時刻
@@ -257,7 +258,7 @@ def read_usage(usage_json: str | None, no_usage: bool) -> dict[str, Any] | None:
 
 
 def judge_health(usage: dict[str, Any] | None, plan: dict[str, Any], trigger: str,
-                 executor: str) -> dict[str, dict[str, Any]]:
+                 executor: str, hawk_shift: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     """True=動ける／False=止まっている／None=判定できない。使用量だけで正常0件・途中停止を断定しない。"""
     prov = plan.get("provisional") or {}
     h: dict[str, dict[str, Any]] = {}
@@ -269,12 +270,102 @@ def judge_health(usage: dict[str, Any] | None, plan: dict[str, Any], trigger: st
             stopped = f5 >= prov.get("claude_5h_limit_pct", 90) or wk >= prov.get("claude_week_limit_pct", 95)
             h["orca"] = {"ok": not stopped, "why": f"claude 5h {f5:.0f}%・週 {wk:.0f}%（しきい値は仮・U1）"}
     h.setdefault("orca", {"ok": None, "why": "使用量を読めない（ai-usage）"})
-    # ホーク（Grok）の使用量を読む口は今のリポに無い（ai-usage は Claude/Codex/Cursor/Antigravity だけ）→ U1
-    h["hawk"] = ({"ok": False, "why": "止まり予告で起動"} if trigger == "stop_notice"
-                 else {"ok": None, "why": "ホークの使用量・稼働を読む口が無い（U1）"})
+    # ホーク: 止まり予告か、611見張りの自動の振り替え（S1 を Orca へ／ホーク不在）の記録があれば「止まっている」。
+    # 記録を読めない時は「判定できない」のまま（読めないことを「振り替えなし」と扱わない）
+    if trigger == "stop_notice":
+        h["hawk"] = {"ok": False, "why": "止まり予告で起動"}
+    elif hawk_shift and hawk_shift.get("shifted"):
+        h["hawk"] = {"ok": False, "why": f"S1 を Orca へ振り替え中（{hawk_shift.get('why')}）。ホークの取込は待たない"}
+    elif hawk_shift and hawk_shift.get("shifted") is False:
+        h["hawk"] = {"ok": None, "why": f"振り替えの記録なし（{hawk_shift.get('why')}）。ホークの稼働は読めない（U1）"}
+    else:
+        h["hawk"] = {"ok": None, "why": "ホークの使用量・稼働を読む口が無い（U1）"}
     h["banto"] = {"ok": None, "why": "番頭の稼働を読む口が無い（U1）"}
     h["matsuno"] = {"ok": True if executor == "matsuno" else None, "why": "本人が起動した時だけ動ける扱い"}
     return h
+
+
+def hawk_shift_from_handoffs(rows: list[dict[str, Any]], now_dt: datetime) -> dict[str, Any]:
+    """agent_handoffs の行（新しい順でなくてよい）から、ホークの S1 が Orca へ振り替え中かを決める（AI なし）。
+
+    振り替え中 = ホークの「不在」（戻り見込みが未来、または見込み無しで HAWK_SHIFT_MAX_DAYS 以内）か、
+                 ホーク→Orca の S1 の交代が最後の「在」より新しく HAWK_SHIFT_MAX_DAYS 以内。試しの行は見ない。
+    """
+    def ts(r: dict[str, Any]) -> datetime | None:
+        try:
+            d = datetime.fromisoformat(str(r.get("happened_at") or "").replace("Z", "+00:00"))
+            return d if d.tzinfo else d.replace(tzinfo=JST)
+        except ValueError:
+            return None
+
+    horizon = now_dt - timedelta(days=HAWK_SHIFT_MAX_DAYS)
+    live = sorted((r for r in rows if not r.get("is_test") and ts(r) and ts(r) >= horizon), key=ts)
+    present = [r for r in live if r.get("kind") == "presence" and r.get("from_agent") == "ホーク"]
+    last = present[-1] if present else None
+    if last and last.get("result") == "absent":
+        until = None
+        if last.get("until_at"):
+            try:
+                until = datetime.fromisoformat(str(last["until_at"]).replace("Z", "+00:00"))
+            except ValueError:
+                until = None
+        if until is None or until > now_dt:
+            return {"shifted": True, "why": f"ホーク不在 {ts(last).astimezone(JST):%m/%d %H:%M}〜"
+                                            + (f"{until.astimezone(JST):%m/%d %H:%M}" if until else "")}
+    since = ts(last) if last and last.get("result") == "present" else horizon
+    s1 = [r for r in live if r.get("kind") == "handoff" and r.get("task") == "S1"
+          and r.get("from_agent") == "ホーク" and r.get("to_agent") == "Orca" and ts(r) > since]
+    if s1:
+        return {"shifted": True, "why": f"S1 ホーク→Orca {ts(s1[-1]).astimezone(JST):%m/%d %H:%M}"
+                                        f"（{s1[-1].get('reason') or '理由なし'}）"}
+    return {"shifted": False, "why": f"直近{HAWK_SHIFT_MAX_DAYS}日の交代ログ"}
+
+
+def watch_state_path() -> Path:
+    return Path(os.environ.get("JARVIS_AI_USAGE_WATCH_STATE")
+                or Path.home() / ".local" / "state" / "ai-usage" / "watch_state.json")
+
+
+def read_hawk_shift(no_usage: bool, saved: str | None = None, offline: bool = False) -> dict[str, Any] | None:
+    """ホークの振り替え中か。正は agent_handoffs。読めない時だけ同じ Mac の 611見張りの状態を見る。どちらも読めなければ None。
+
+    saved: agent_handoffs の行の保存（テスト用・JSON 配列）。offline（--usage-json で保存の形を渡した時）はネットを使わない。
+    """
+    if no_usage:
+        return None
+    def soft(path: Path) -> Any:  # 壊れた・読めない → None（「振り替えなし」にはしない）
+        try:
+            return read_json(path, None)
+        except SystemExit:
+            return None
+
+    if saved:
+        rows = soft(Path(saved))
+        return hawk_shift_from_handoffs(rows, now()) if isinstance(rows, list) else None
+    if offline:
+        return None
+    try:
+        from agent_handoff_log import load_env
+        load_env()  # 環境変数か .env.jarvis_private（値は出さない）
+    except Exception:  # noqa: BLE001
+        pass
+    if sb_env_ready():
+        try:
+            since = (now() - timedelta(days=HAWK_SHIFT_MAX_DAYS)).astimezone(timezone.utc).isoformat()
+            res = (sb_connect().table("agent_handoffs")
+                   .select("happened_at,kind,task,from_agent,to_agent,result,until_at,reason,is_test")
+                   .gte("happened_at", since).order("happened_at", desc=True).limit(500).execute())
+            out = hawk_shift_from_handoffs(res.data or [], now())
+            out["source"] = "agent_handoffs"
+            return out
+        except Exception as e:  # noqa: BLE001
+            print(f"# agent_handoffs を読めない（{type(e).__name__}）。611見張りの状態を見る", file=sys.stderr)
+    st = soft(watch_state_path())
+    if not isinstance(st, dict) or "active" not in st:
+        return None
+    sh = st.get("grok_shift") or {}
+    return {"shifted": bool(sh.get("active")), "source": "watch_state",
+            "why": f"611見張りの状態（段階 {','.join(sh.get('stages') or []) or '-'}）"}
 
 
 def step02_health(run: dict[str, Any], health: dict[str, dict[str, Any]]) -> str:
@@ -1356,7 +1447,8 @@ def cmd_prepare(a: argparse.Namespace) -> int:
         if not step01_plan(run, plan):
             close_out(run)
             return 2
-        health = judge_health(read_usage(a.usage_json, a.no_usage), plan, a.trigger, a.executor)
+        health = judge_health(read_usage(a.usage_json, a.no_usage), plan, a.trigger, a.executor,
+                              read_hawk_shift(a.no_usage, a.handoffs_json, offline=bool(a.usage_json)))
         if step02_health(run, health) != "ok" or not step03_claim(run, plan, health):
             close_out(run)
             print(report_text(run, run["final_status"]))
@@ -1493,6 +1585,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--limit", type=int, default=None, help="件数（1日の上限を超えない）")
     p.add_argument("--usage-json", default=None, help="ai-usage --json の保存（テスト用）")
     p.add_argument("--no-usage", action="store_true")
+    p.add_argument("--handoffs-json", default=None, help="agent_handoffs の行の保存（テスト用。ホークの振り替え中かを見る）")
     p.add_argument("--plan", default=None)
     p.add_argument("--mode", default="trial", choices=MODES, help="trial（既定）／dry-run／apply")
     p.add_argument("--is-test", action="store_true", help="台帳の行に試しの印（is_test）を付ける")

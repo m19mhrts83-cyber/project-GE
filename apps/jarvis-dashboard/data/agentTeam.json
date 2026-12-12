@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-12T07:02:46+09:00",
+  "updated": "2026-12-12T14:41:47+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -1794,8 +1794,8 @@
           {
             "id": "event",
             "on": false,
-            "detail": "ホークの止まり予告",
-            "raw": "何かが届いたら: ホークの止まり予告"
+            "detail": "ホークの止まり予告（または 611見張りの自動の振り替え＝agent_handoffs の S1 ホーク→Orca・ホーク不在。ホークの曜日でも代行する。2026-12-12〜）",
+            "raw": "何かが届いたら: ホークの止まり予告（または 611見張りの自動の振り替え＝agent_handoffs の S1 ホーク→Orca・ホーク不在。ホークの曜日でも代行する。2026-12-12〜）"
           },
           {
             "id": "watch",
