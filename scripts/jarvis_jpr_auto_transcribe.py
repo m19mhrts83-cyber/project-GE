@@ -72,7 +72,13 @@ def main() -> int:
         return 1
     state = load_state()
     failed = state.setdefault("failed", {})
-    todo = pending(JPR_DIR, args.min_age_min * 60, failed)
+    try:
+        todo = pending(JPR_DIR, args.min_age_min * 60, failed)
+    except InterruptedError as e:
+        # iCloud のフォルダ読み出しが割り込まれることがある（EINTR）。1 回だけ待って再試行。
+        print(f"{LOG}: 読み出しが割り込まれた。10 秒後に 1 回再試行: {e}", file=sys.stderr)
+        time.sleep(10)
+        todo = pending(JPR_DIR, args.min_age_min * 60, failed)
     print(f"{LOG}: 未文字起こし {len(todo)} 件（今回 最大 {args.limit} 件）")
     for m4a in todo[: args.limit]:
         rel = m4a.relative_to(JPR_DIR)

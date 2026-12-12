@@ -258,6 +258,10 @@ def _score(note: dict[str, Any], shaped: dict[str, Any] | None, s: dict[str, Any
     return score
 
 
+class NoMeetingRecord(Exception):
+    """その週の会議記録（Genspark の録音・議事録）がそもそも無い。失敗ではなく「記録なし」。"""
+
+
 def find_meeting(target: Date, s: dict[str, Any]) -> dict[str, Any]:
     """Search a 3-day window and pick the family-meeting candidate."""
     date_from = (target - timedelta(days=1)).isoformat()
@@ -283,7 +287,7 @@ def find_meeting(target: Date, s: dict[str, Any]) -> dict[str, Any]:
         notes = (gsk.shape_list_or_search(raw).get("notes") or [])
         same_day = [n for n in notes if _jst_date(str(n.get("created_at") or "")) == target]
     if not same_day:
-        raise SystemExit(
+        raise NoMeetingRecord(
             f"{target} の会議が見つかりません。Genspark の録音・議事録を確認するか "
             f"--meeting-id で指定してください。"
         )
@@ -830,7 +834,13 @@ def run(args: argparse.Namespace) -> int:
             "full",
         )
     else:
-        shaped = find_meeting(target, s)
+        try:
+            shaped = find_meeting(target, s)
+        except NoMeetingRecord as e:
+            # 記録が無い週は失敗に数えない（314 週次の「715 の録音なしは失敗に数えない」と同じ考え）。
+            # 一覧の取得自体が失敗した場合は NoMeetingRecord にならず、従来どおり失敗になる。
+            print(f"# 記録なし（正常終了）: {e}", file=sys.stderr)
+            return 0
 
     mid = str(shaped.get("id") or "")
     print(f"# meeting: {mid} {shaped.get('title')}", file=sys.stderr)

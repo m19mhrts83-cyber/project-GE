@@ -195,12 +195,54 @@ if [[ "$APPLY" -eq 0 ]]; then
 fi
 
 # ---- 7. 適用 --------------------------------------------------
+# OneDrive の同期中ファイルは cp が "Resource deadlock avoided" で失敗する（クラウド側だけの実体の上書きは
+# "Operation timed out"。OneDrive アプリ停止時に出る）。同じ「OneDrive 側の都合」として扱う。
+# ロックの失敗だけ飛ばして続け、最後に飛ばした数を出す（1 回だけ待って再試行）。
+# 全部飛ばした・ロック以外のエラーがあった時だけ失敗にする。
 mkdir -p "$DEST"
+typeset -i n_copied=0 n_locked=0 n_other=0
+: > "$tmp/locked.txt"
+cp_one() {  # $1=相対パス。stderr を $tmp/cp.err に残す
+  mkdir -p "${DEST}/${1:h}" 2>"$tmp/cp.err" && \
+    cp -pP "${REPO_DIR}/${1}" "${DEST}/${1}" 2>>"$tmp/cp.err"
+}
 while IFS= read -r f; do
-  mkdir -p "${DEST}/${f:h}"
-  cp -pP "${REPO_DIR}/${f}" "${DEST}/${f}"   # -P: シンボリックリンクはリンクのまま複製
-
+  if cp_one "$f"; then
+    n_copied+=1
+  elif grep -qE 'Resource deadlock avoided|Operation timed out' "$tmp/cp.err"; then
+    print -r -- "$f" >> "$tmp/locked.txt"
+  else
+    n_other+=1
+    [[ "$n_other" -le 5 ]] && print -u2 "[mirror][ERROR] cp 失敗（ロック以外）: ${f}: $(head -c 200 "$tmp/cp.err")"
+  fi
 done < <(cat "$tmp/new.txt" "$tmp/upd.txt")
+
+if [[ -s "$tmp/locked.txt" ]]; then
+  sleep 20
+  : > "$tmp/locked2.txt"
+  while IFS= read -r f; do
+    if cp_one "$f"; then
+      n_copied+=1
+    elif grep -qE 'Resource deadlock avoided|Operation timed out' "$tmp/cp.err"; then
+      print -r -- "$f" >> "$tmp/locked2.txt"
+    else
+      n_other+=1
+      [[ "$n_other" -le 5 ]] && print -u2 "[mirror][ERROR] cp 失敗（ロック以外）: ${f}: $(head -c 200 "$tmp/cp.err")"
+    fi
+  done < "$tmp/locked.txt"
+  mv "$tmp/locked2.txt" "$tmp/locked.txt"
+fi
+n_locked=$(wc -l < "$tmp/locked.txt" | tr -d ' ')
+if [[ "$n_locked" -gt 0 ]]; then
+  print -- "[mirror] ロックで飛ばした: ${n_locked} 件（OneDrive 同期中。次回に回す）"
+  sed 's/^/           ~ /' "$tmp/locked.txt" | head -5
+fi
+if [[ "$n_other" -gt 0 ]]; then
+  die "ロック以外の cp エラーが ${n_other} 件ありました"
+fi
+if [[ "$n_locked" -gt 0 && "$n_copied" -eq 0 ]]; then
+  die "転送対象 ${n_locked} 件がすべてロックで飛ばされました"
+fi
 
 while IFS= read -r rel; do
   [[ -z "$rel" ]] && continue
@@ -217,4 +259,4 @@ files  : ${n_keep}
 note   : コードの正は GitHub。秘密は age。ここは疎コピー。
 EOF
 
-print -- "[mirror] 結果      : 適用完了（新規 ${n_new} / 更新 ${n_upd} / 削除 ${n_del}）"
+print -- "[mirror] 結果      : 適用完了（新規 ${n_new} / 更新 ${n_upd} / 削除 ${n_del} / ロックで飛ばした ${n_locked}）"
