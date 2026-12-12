@@ -5,7 +5,7 @@ import {
   sortCards, weekStartJst, lastWeeks, deltaText, decisionWho, decisionWeekly, promotedCount, paceWeekly,
   scheduleHealth, monthlyCf, parseZaimKpi, zaimState, weeklyLast, valueDaysAgo, splitGraduated, diaryDays, projectEta,
   judgeChange, worseningStreak, achievement, deltaInfo, kpiSignal, sortBySignal,
-  deltaLine, diaryScore, diaryAverage, parsePortabilityKpi,
+  deltaLine, diaryScore, diaryAverage, parsePortabilityKpi, splitLowered, GRADUATED,
 } from '../lib/kpi.ts';
 
 const NOW = Date.parse('2026-12-08T12:00:00+09:00'); // 火曜
@@ -239,4 +239,11 @@ test('人に渡せる作りの写しを読む（値は無く、足りない所�
   assert.deepEqual(p.top_files, []);
   assert.deepEqual(p.unmeasured, []);
   assert.equal(p.C.used, 0);
+});
+
+test('下の段へ下げた KPI は上の並びから外れ、取りこぼし率は卒業', () => {
+  const { upper, lowered } = splitLowered([card('a', 'ok'), card('b', 'ok')], { b: '理由' });
+  assert.deepEqual(upper.map((c) => c.id), ['a']);
+  assert.equal(lowered[0].loweredWhy, '理由');
+  assert.ok(GRADUATED.decision_capture);
 });

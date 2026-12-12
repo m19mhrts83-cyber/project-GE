@@ -496,7 +496,26 @@ export function valueDaysAgo(points: { day: string; value: number }[], nowMs: nu
  * 卒業した KPI の id → 卒業した日。ここに入れると上の並びから外れ、ページ下の「卒業（記録だけ）」に小さく残る。
  * 値の記録（metrics・integrity_checks 等）は止めない。決めるのは松野さん（2026-12-08 依頼）。
  */
-export const GRADUATED: Record<string, string> = {};
+export const GRADUATED: Record<string, string> = {
+  // 取りこぼし率: 安定したので卒業。記録（integrity_checks owner_decisions:*）と入口ごとの0件の見張りは続ける（2026-12-12 大佐・アイテム457）
+  decision_capture: "2026-12-12",
+};
+
+/**
+ * 下の段へ下げた KPI の id → 理由。卒業ではない（まだ見る物）が、普段は上の並びに要らない。
+ * 画面の下に畳んで残す。消さない・記録も止めない（2026-12-12 松野さんがボタンで決定・アイテム457）。
+ */
+export const LOWERED: Record<string, string> = {
+  speaker_unsure: "声紋の迷い率は普段は見なくてよい",
+  line_text_rate: "LINE の本文取得率は普段は見なくてよい",
+};
+
+export function splitLowered<T extends { id: string }>(cards: T[], lowered: Record<string, string> = LOWERED) {
+  return {
+    upper: cards.filter((c) => !lowered[c.id]),
+    lowered: cards.filter((c) => lowered[c.id]).map((c) => ({ ...c, loweredWhy: lowered[c.id] })),
+  };
+}
 
 export function splitGraduated(cards: KpiCard[], graduated: Record<string, string> = GRADUATED) {
   return {
