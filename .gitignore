@@ -309,3 +309,6 @@ docs/AIエージェントチーム/600_リソース・家計室/618_資産記録
 
 # いけともさんの「Nano Banana 2 Image Style Showcase」の写し（130スタイルの定義・プロンプト原文・見本画像）と、そこから作った Claude 用のデザインの型（受講者向け配布物。公開側は索引のリンクだけ。2026-12-06）
 docs/いけとも_NanoBanana2_showcase/
+
+# Quiet Edge の初期データ（健康の個人情報。2026-12-12）
+apps/jarvis-dashboard/supabase/seed_quiet_edge_*.json

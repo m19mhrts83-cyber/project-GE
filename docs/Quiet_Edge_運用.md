@@ -158,11 +158,11 @@ cd ~/git-repos
 
 # 実施済み
 /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_quiet_edge_treatment.py \
-  --done 4 --at 2026-08-08T15:00 --note "第4回完遂"
+  --done 4 --at 2030-01-10T15:00 --note "第4回完遂"
 
 # 次回日程が決まったとき
 /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_quiet_edge_treatment.py \
-  --schedule 5 --at 2026-09-05T15:00 --note "診察時に予約"
+  --schedule 5 --at 2030-02-01T15:00 --note "診察時に予約"
 ```
 
 | status | 意味 |

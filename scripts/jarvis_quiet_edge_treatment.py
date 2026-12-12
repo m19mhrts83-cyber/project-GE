@@ -9,10 +9,10 @@
   python scripts/jarvis_quiet_edge_treatment.py --list
 
   # 第4回を完了にする
-  python scripts/jarvis_quiet_edge_treatment.py --done 4 --at 2026-08-08T15:00
+  python scripts/jarvis_quiet_edge_treatment.py --done 4 --at 2030-01-10T15:00
 
   # 第5回の日程を決めた（予定へ）
-  python scripts/jarvis_quiet_edge_treatment.py --schedule 5 --at 2026-09-05T15:00
+  python scripts/jarvis_quiet_edge_treatment.py --schedule 5 --at 2030-02-01T15:00
 
   # 枠だけ置く（日程未定）
   python scripts/jarvis_quiet_edge_treatment.py --plan 6 --note "経過見て判断"
