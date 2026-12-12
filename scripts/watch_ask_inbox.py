@@ -13,6 +13,13 @@
          orca slack edit/react はボットのチャットからしか打てないので、precheck ではなくここで付ける。
          DM の印が付かなくても届けた印は残る（出力に「DM の印: …」と分けて書く）。--no-mark で付けない。
 
+  deliver（2026-12-12・AI なしの受け取り）:
+       precheck に `deliver --bot <ID>` を置くと、未届けを item へコメント（必要なら In progress）→done まで
+       自分で行う。全部届けば exit 1＝AI を起こさない。届けられない物が残る時だけ exit 0（今の形に落ちる）:
+       ・orca が「ボットのチャット以外は書けない」と断る時（設定 blocked_markers）→ すぐ exit 0
+       ・それ以外の失敗が max_failures 回（既定 3）続いた時 → exit 0
+       設定は config/watch_ask_inbox.json（WATCH_ASK_INBOX_CONFIG で差し替え）。
+
   例（大佐・5分おき）:
     orca automations create --bot 001 --name "判断ボタンの受け取り" --trigger "*/5 * * * *" \
       --runs-in chat --precheck "python3 <repo>/scripts/watch_ask_inbox.py check --bot 001" \
@@ -23,12 +30,113 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import watch_ask_lib as lib  # noqa: E402
+
+
+DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "config" / "watch_ask_inbox.json"
+DEFAULTS = {
+    "comment_command": ["orca", "bot", "item", "comment", "{item}", "--text", "{text}"],
+    "status_command": ["orca", "bot", "item", "set", "{item}", "--status", "in-progress"],
+    "set_in_progress": True,
+    "max_failures": 3,
+    "command_timeout_sec": 60,
+    "blocked_markers": ["Only a bot writes items"],
+}
+
+
+def load_config(path: Path | None = None) -> dict:
+    p = path or Path(os.environ.get("WATCH_ASK_INBOX_CONFIG") or DEFAULT_CONFIG)
+    cfg = dict(DEFAULTS)
+    try:
+        cfg.update(json.loads(p.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
+    return cfg
+
+
+def fail_state_path() -> Path:
+    return lib.ledger_path().parent / "inbox_failures.json"
+
+
+def _load_fails(path: Path) -> dict:
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_fails(path: Path, d: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+
+
+def _run(cmd: list[str], runner, timeout: int) -> tuple[int, str]:
+    try:
+        r = runner(cmd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, type(e).__name__
+    return r.returncode, ((r.stderr or "") + (r.stdout or "")).strip()[:200]
+
+
+def _fmt(tpl: list[str], **kw: str) -> list[str]:
+    return [t.format(**kw) for t in tpl]
+
+
+def deliver(bot: str, picks, cfg: dict, runner=None, fails_path: Path | None = None, ledger=None, mark_runner=None) -> int:
+    """未届けを アイテムへコメント→done。0＝AI を起こす（届けられない物が残る）、1＝全部届いた／待ち（AI 不要）。
+
+    冪等: コメントが通ってから done。done に失敗した行は次の回で再度 done だけ試す（コメントは二度打たない）。
+    ボットのチャット以外では orca が書き込みを断る（blocked_markers）→ 失敗回数に数えず 0 で AI の回へ落とす。
+    """
+    runner = runner or subprocess.run
+    fails_path = fails_path or fail_state_path()
+    fails = _load_fails(fails_path)
+    timeout = int(cfg.get("command_timeout_sec") or 60)
+    max_fail = int(cfg.get("max_failures") or 3)
+    wake = False
+    for row in picks.pending(bot):
+        aid = str(row.get("ask_id"))
+        item = str(row.get("item") or "")
+        st = fails.get(aid, {})
+        if item.isdigit() and not st.get("commented"):
+            rc, out = _run(_fmt(cfg["comment_command"], item=item, text=comment_text(row)), runner, timeout)
+            if rc != 0:
+                if any(m in out for m in cfg.get("blocked_markers") or []):
+                    print(f"{aid}: ここからは書けない（ボットの回で届ける）")
+                    wake = True
+                    continue
+                n = int(st.get("n", 0)) + 1
+                fails[aid] = {**st, "n": n, "last": out[:80]}
+                print(f"{aid}: 届け失敗 {n}/{max_fail}")
+                if n >= max_fail:
+                    wake = True
+                continue
+            st = {**st, "commented": True}
+            fails[aid] = st
+            if cfg.get("set_in_progress"):
+                _run(_fmt(cfg["status_command"], item=item), runner, timeout)  # 状態は付け足し（失敗しても届けは済み）
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        try:
+            done = picks.mark_delivered(aid, f"item {item} に記録（AIなし）", now)
+        except OSError:
+            wake = wake or int(st.get("n", 0)) >= max_fail
+            continue
+        fails.pop(aid, None)
+        if done:
+            try:
+                print(f"{aid}: 届けた。DM の印: {mark_dm(done if isinstance(done, dict) else {'ask_id': aid}, ledger, mark_runner)}")
+            except OSError:
+                print(f"{aid}: 届けた（DM の印は付かず）")
+    _save_fails(fails_path, fails)
+    return 0 if wake else 1
 
 
 def comment_text(row: dict) -> str:
@@ -49,10 +157,10 @@ def mark_dm(row: dict, ledger: lib.Ledger | None = None, runner=None) -> str:
     return msg
 
 
-def main(argv: list[str] | None = None, picks: lib.Picks | None = None, ledger: lib.Ledger | None = None, runner=None) -> int:
+def main(argv: list[str] | None = None, picks: lib.Picks | None = None, ledger: lib.Ledger | None = None, runner=None, cfg: dict | None = None, fails_path: Path | None = None, cmd_runner=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("check", "pending"):
+    for name in ("check", "pending", "deliver"):
         p = sub.add_parser(name)
         p.add_argument("--bot", required=True)
     d = sub.add_parser("done")
@@ -74,6 +182,9 @@ def main(argv: list[str] | None = None, picks: lib.Picks | None = None, ledger: 
             n = len(picks.pending(a.bot))
             print(f"未届け {n} 件")
             return 0 if n else 1
+        if a.cmd == "deliver":
+            # 定時の事前チェックで使う（AI なし）。exit 0 の時だけ回（AI）が起きる
+            return deliver(a.bot, picks, cfg or load_config(), cmd_runner, fails_path, ledger, runner)
         if a.cmd == "pending":
             for row in picks.pending(a.bot):
                 print(json.dumps({**row, "comment": comment_text(row)}, ensure_ascii=False))
