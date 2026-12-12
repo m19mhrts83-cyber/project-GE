@@ -473,7 +473,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       freshness: dec.error ? "読めない" : `最新の判断 ${age.text}`,
       source: "Supabase owner_decisions（全 surface）",
       definition:
-        "ボット＝payload.decided_by が bot か source_detail が script_…。松野さん＝payload の decided_by／source が owner、または人が押す入口（slack・loopware・dashboard・kurashift）。どちらとも言えない行（DB トリガー等）は数えない。「時間のうち判断の割合」「聞くまでもない確認の割合」は時間・確認の種類の記録がまだ無く、測れない。",
+        "ボット＝payload.decided_by が bot か source_detail が script_…。松野さん＝payload の decided_by／source／source_detail が owner（Orca のアイテム・チャット・Slack での答え）、または人が押す入口（slack・loopware・dashboard・kurashift）。どちらとも言えない行（DB トリガー等）は数えない。「時間のうち判断の割合」「聞くまでもない確認の割合」は時間・確認の種類の記録がまだ無く、測れない。",
     });
   }
 
@@ -567,9 +567,9 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       spark: pw.map((w) => w.created + w.promoted),
       sparkLabel: "新規＋格上げ（週）",
       freshness: last ? `${last.end} までの週` : "—",
-      source: "data/agentTeamChanges.json（agents_registry.yaml の週ごとの差・scripts/agent_team_weekly_changes.py）",
+      source: "data/agentTeamChanges.json（agents_registry.yaml と config/orca_bots.json の週ごとの差・scripts/agent_team_weekly_changes.py）",
       definition:
-        "新規＝registry に社員が増えた数。運用格上げ＝段階が「運用確認」か「運用」へ上がった数（定義案）。週は月曜始まり（日本時間）。",
+        "新規＝registry に社員が増えた数＋Orca のボット（大佐・隊長・スペシャリスト）が増えた数（config/orca_bots.json の履歴）。運用格上げ＝段階が「運用確認」か「運用」へ上がった数（定義案）。週は月曜始まり（日本時間）。",
       href: "/agent-team",
     });
   }
@@ -930,7 +930,13 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
   /* E. LINE の本文取得率 */
   {
     const line = mac?.line || null;
-    const rate = typeof line?.textual_rate_pct === "number" ? (line.textual_rate_pct as number) : null;
+    // 率は補足（見た N件のうち M件）と同じ分母で出す。送り元が古い形でも、件数があれば件数から割る
+    const seenN = typeof line?.decode_seen === "number" ? (line.decode_seen as number) : null;
+    const textN = typeof line?.decode_textual === "number" ? (line.decode_textual as number) : null;
+    const rate =
+      seenN != null && seenN > 0 && textN != null
+        ? Math.round((1000 * textN) / seenN) / 10
+        : typeof line?.textual_rate_pct === "number" ? (line.textual_rate_pct as number) : null;
     const pts = ((lineHist.data || []) as { recorded_at: string; value: number }[]).map((r) => ({ day: r.recorded_at, value: Number(r.value) }));
     cards.push({
       id: "line_text_rate",

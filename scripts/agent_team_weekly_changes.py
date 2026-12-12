@@ -28,6 +28,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 HUB_REL = "docs/AIエージェントチーム"
 REGISTRY_REL = f"{HUB_REL}/agents_registry.yaml"
+BOTS_REL = "config/orca_bots.json"  # Orca のボット（大佐・隊長・スペシャリスト）。orca bot list の書き出し（2026-12-05〜 Git に履歴がある）
 OUT = ROOT / "apps" / "jarvis-dashboard" / "data" / "agentTeamChanges.json"
 JST = timezone(timedelta(hours=9))
 
@@ -79,6 +80,31 @@ def parse_registry(text: str) -> dict[str, dict[str, str]]:
                     "reason": status_reason(row.get("status")),
                 }
     return out
+
+
+def parse_bots(text: str) -> dict[str, dict[str, str]]:
+    """config/orca_bots.json から {"bot:番号": {name, status}}。読めない・空は空（その週は比べない）。
+    ボットは段階を持たないので status は「運用」（止めているボットは「停止」）。新設は created に数える。"""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return {}
+    out: dict[str, dict[str, str]] = {}
+    for b in (data.get("bots") if isinstance(data, dict) else None) or []:
+        if isinstance(b, dict) and b.get("code"):
+            out[f"bot:{b['code']}"] = {
+                "name": str(b.get("nickname") or b.get("name") or ""),
+                "status": "停止" if b.get("paused") else "運用",
+                "reason": "",
+            }
+    return out
+
+
+def bots_at(moment: datetime, cwd: Path = ROOT) -> dict[str, dict[str, str]]:
+    sha = _git("rev-list", "-1", f"--before={moment.isoformat()}", "HEAD", "--", BOTS_REL, cwd=cwd).strip()
+    if not sha:
+        return {}
+    return parse_bots(_git("show", f"{sha}:{BOTS_REL}", cwd=cwd))
 
 
 def classify(before: str, after: str) -> str | None:
@@ -157,6 +183,11 @@ def build(today: date, weeks: int = 12, cwd: Path = ROOT) -> dict[str, Any]:
         cur = current if k == 0 else registry_at(boundary, cwd)
         prev = registry_at(prev_boundary, cwd)
         changes = diff_week(prev, cur)
+        # Orca のボット・スペシャリストの新設も「新しく作った」に数える（前の版が無い週は比べない）
+        cur_bots = parse_bots((cwd / BOTS_REL).read_text(encoding="utf-8")) if k == 0 and (cwd / BOTS_REL).exists() else bots_at(boundary, cwd)
+        for row in diff_week(bots_at(prev_boundary, cwd), cur_bots):
+            row["group"] = "orca_bot"
+            changes.append(row)
         flow_ids = sorted(aid for aid, d in flows.items() if start.isoformat() <= d <= end.isoformat())
         counts = {key: sum(1 for c in changes if c["kind"] == key) for key in ("created", "up", "down", "stopped", "resumed", "removed")}
         out_weeks.append(
@@ -166,7 +197,7 @@ def build(today: date, weeks: int = 12, cwd: Path = ROOT) -> dict[str, Any]:
                 "counts": {**counts, "flow_added": len(flow_ids)},
                 "changes": changes,
                 "flow_added": [{"id": aid, "name": names.get(aid, "")} for aid in flow_ids],
-                "total": len(cur),
+                "total": len(cur),  # 社員の数（ボットは含めない）
             }
         )
     return {

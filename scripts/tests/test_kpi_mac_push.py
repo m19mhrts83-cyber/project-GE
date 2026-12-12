@@ -22,6 +22,16 @@ def it(no, status, title, closed=None, act=None):
             "closedAt": closed, "lastActivityAt": act or MS - 5 * DAY}
 
 
+class LineHealthTest(unittest.TestCase):
+    def test_rate_uses_same_base_as_counts(self):
+        import json, tempfile
+        d = {"textual_rate_pct": 0.0, "decode_seen": 30, "decode_textual": 8, "decode_rate_base": 3}
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "h.json"
+            f.write_text(json.dumps(d))
+            self.assertEqual(m.line_health(f)["textual_rate_pct"], 26.7)
+
+
 class ProjectProgressTest(unittest.TestCase):
     def test_counts(self):
         items = [

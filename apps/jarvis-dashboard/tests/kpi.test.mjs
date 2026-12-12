@@ -36,6 +36,7 @@ test('判断ログの松野さん／ボットの分け方', () => {
   assert.equal(decisionWho({ decided_at: '', psrc: 'owner', source: 'script' }), 'owner');
   assert.equal(decisionWho({ decided_at: '', source: 'slack' }), 'owner');
   assert.equal(decisionWho({ decided_at: '', source: 'script' }), 'other');
+  assert.equal(decisionWho({ decided_at: '', source: 'script', sd: 'owner' }), 'owner'); // Orca アイテム等での松野さんの答え
   const w = decisionWeekly(
     [
       { decided_at: '2026-12-01T10:00:00+09:00', psrc: 'owner' },
