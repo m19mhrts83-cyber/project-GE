@@ -26,9 +26,10 @@ import {
   mailPriorityToLevel,
 } from "@/lib/homeLevels";
 import {
-  NEEDS_REVIEW_LABEL,
   STATUS_LABEL,
   needsReview,
+  needsReviewLabel,
+  reviewCaution,
   type TriageStatus,
 } from "@/lib/triageStatus";
 import { createClient } from "@/lib/supabase/server";
@@ -126,8 +127,13 @@ export default async function MailDetailPage({
               className="status-badge status-needs-review"
               style={{ marginLeft: 4 }}
             >
-              {NEEDS_REVIEW_LABEL}
+              {needsReviewLabel(payload)}
             </span>
+          ) : null}
+          {reviewCaution(payload) ? (
+            <p className="meta" style={{ flexBasis: "100%", margin: "4px 0" }}>
+              ⚠ {reviewCaution(payload)}
+            </p>
           ) : null}
           <strong>{it.partner || it.from_email || "—"}</strong>
           <span className="meta">

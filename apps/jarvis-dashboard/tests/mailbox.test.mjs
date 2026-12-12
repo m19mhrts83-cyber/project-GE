@@ -21,3 +21,14 @@ test('宛先ラベルは m19m・estate だけ', () => {
   assert.equal(accountBadge('admin'), null);
   assert.equal(accountBadge(null), null);
 });
+
+import { needsReviewLabel, reviewCaution, NEEDS_REVIEW_LABEL, SPOOF_REVIEW_LABEL } from '../lib/triageStatus.ts';
+
+test('支払い・漏えいで上げた通知はなりすましの文言と注意文', () => {
+  assert.equal(needsReviewLabel({ must_see: 'payment' }), SPOOF_REVIEW_LABEL);
+  assert.equal(needsReviewLabel({ must_see: 'leak' }), SPOOF_REVIEW_LABEL);
+  assert.equal(needsReviewLabel({ must_see: 'deadline' }), NEEDS_REVIEW_LABEL);
+  assert.equal(needsReviewLabel(null), NEEDS_REVIEW_LABEL);
+  assert.equal(reviewCaution({ caution: ' 注意 ' }), '注意');
+  assert.equal(reviewCaution({}), '');
+});

@@ -112,3 +112,21 @@ class MacPushKeepsM19m(unittest.TestCase):
         row = self._push(None, {"id": "gha-2", "account": "admin", "kind": "skim", "lane": "general"})
         self.assertEqual((row["account"], row["kind"]), ("admin", "skim"))
         self.assertNotIn("mailbox_account", row["payload"])
+
+
+class MacQueueKeepsToAccount(unittest.TestCase):
+    """jarvis_night_triage.queue_item_fields が to_account を書き写す（落とすと push の m19m の枝が通らない）。"""
+
+    def test_to_account_copied_and_reaches_row(self):
+        try:
+            import jarvis_night_triage as nt
+            import jarvis_dashboard_push as dp  # noqa: F401
+        except ModuleNotFoundError:
+            self.skipTest("依存パッケージ未導入")
+        c = {"id": "x1", "lane": "general", "account": "admin", "to_account": "m19m", "subject": "件名", "from_email": "a@b.example"}
+        it = nt.queue_item_fields(c, {"status": "pending", "kind": "skim"})
+        self.assertEqual(it["to_account"], "m19m")
+        helper = MacPushKeepsM19m()
+        helper.skipTest = self.skipTest
+        row = helper._push(None, it)
+        self.assertEqual((row["account"], row["payload"]["mailbox_account"]), ("m19m", "admin"))

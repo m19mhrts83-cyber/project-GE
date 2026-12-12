@@ -1244,6 +1244,8 @@ def queue_item_fields(c: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any
         "subject": c.get("subject") or "",
         "received_at": c.get("received_at") or "",
         "account": c.get("account") or "",
+        # 宛先が m19m（admin へ転送で届いた物）かの見分け。落とすと Mac の push が admin のままにする（アイテム443）
+        "to_account": c.get("to_account") or "",
         "gmail_thread_id": c.get("gmail_thread_id") or "",
         "gmail_message_id": c.get("gmail_message_id") or "",
         "from_email": from_email,

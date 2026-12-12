@@ -15,9 +15,10 @@ import {
 } from "@/lib/laneView";
 import { resolvePartnerToEmail } from "@/lib/partnerContacts";
 import {
-  NEEDS_REVIEW_LABEL,
   STATUS_LABEL,
   needsReview,
+  needsReviewLabel,
+  reviewCaution,
   type TriageStatus,
 } from "@/lib/triageStatus";
 import {
@@ -385,8 +386,13 @@ export default async function TriageLanePage({
                     ) : null}
                     {needsReview(focus.payload) ? (
                       <span className="status-badge status-needs-review">
-                        {NEEDS_REVIEW_LABEL}
+                        {needsReviewLabel(focus.payload)}
                       </span>
+                    ) : null}
+                    {reviewCaution(focus.payload) ? (
+                      <p className="meta" style={{ flexBasis: "100%" }}>
+                        ⚠ {reviewCaution(focus.payload)}
+                      </p>
                     ) : null}
                     <span className="meta">
                       {focus.folder} · {focus.received_at}
@@ -525,7 +531,7 @@ export default async function TriageLanePage({
                       </strong>
                       {needsReview(it.payload) ? (
                       <span className="status-badge status-needs-review">
-                        {NEEDS_REVIEW_LABEL}
+                        {needsReviewLabel(it.payload)}
                       </span>
                     ) : null}
                       <span className="meta">{it.received_at}</span>
