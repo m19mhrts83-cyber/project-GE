@@ -16,9 +16,12 @@
     "pretest:re": "node scripts/gen-private-data.mjs",
     "test:re": "npx --yes tsx lib/rePropertyMaster.selftest.ts && npx --yes tsx lib/reDealsListUi.selftest.ts && npx --yes tsx lib/notionPropertyKeys.selftest.ts && npx --yes tsx lib/reDealStages.selftest.ts && npx --yes tsx lib/reViewingGate.selftest.ts && npx --yes tsx lib/reLoanConsults.selftest.ts",
     "pretest": "node scripts/gen-private-data.mjs",
-    "test": "npm run test:mq && npm run test:re && npm run test:household && npm run test:decisions && npm run test:assets",
+    "test": "npm run test:mq && npm run test:re && npm run test:household && npm run test:decisions && npm run test:assets && npm run test:paper",
     "pretest:decisions": "node scripts/gen-private-data.mjs",
     "test:decisions": "npx --yes tsx lib/kurashiftDecisionLog.selftest.ts && npx --yes tsx lib/botGuard.selftest.ts",
+    "pretest:paper": "node scripts/gen-private-data.mjs",
+    "test:paper": "npx --yes tsx lib/paperScorecard.selftest.ts",
+    "paper:scorecard": "npx --yes tsx scripts/paperScorecard.ts",
     "pretest:assets": "node scripts/gen-private-data.mjs",
     "test:assets": "node --test tests/asset618.test.mjs"
   },

@@ -1,0 +1,15 @@
+{
+  "_comment": "紙の売買の成績表の合格線（アイテム433・第0段）。松野さんが決めたらここだけ直す。trial_start=試行の開始日（これ以降の売買だけで7指標を数える。それ以前は「参考」）。green=🟢合格、yellow=🟡あと少し、それ未満は🔴。数字の単位は各キー名のとおり。",
+  "trial_start": "2026-12-12",
+  "benchmark_symbol": "1321.T",
+  "benchmark_label": "日経平均連動ETF（1321）",
+  "answer_check_days": 14,
+  "period": {
+    "min_weeks": { "green": 8, "yellow": 4 },
+    "min_decisions": { "green": 20, "yellow": 10 }
+  },
+  "max_drawdown_pct": { "green": 5, "yellow": 8 },
+  "profit_loss_ratio": { "green": 1.5, "yellow": 1.0 },
+  "answer_hit_rate_pct": { "green": 55, "yellow": 50 },
+  "review_rate_pct": { "green": 80, "yellow": 50 }
+}

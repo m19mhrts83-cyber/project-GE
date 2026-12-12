@@ -177,6 +177,22 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
 立花口座開設・API鍵（公開鍵認証）の取得手順は `docs/KURASHIFT_立花API_認証設定.md`（APIはv4r10。v4r9は2026-09-27廃止。口座開設済み・認証ID/秘密鍵は未取得）。詳細コマンドは `docs/運用コマンド一覧.md` §7.6。
 
+## 紙の売買の成績表（アイテム433・第0段）
+
+仮想の売買の結果を、松野さんが数字で「実際の売買へ進むか」を判断するための表。`/paper`（Lab）の最上部に出る。AI は呼ばない計算だけ。既存の表（`trade_daily_pnl`／`trade_positions`／`trade_signals`／`trade_prices`／`trade_reviews`）を読むだけで、表の追加・変更はない。
+
+- 7指標（期間・件数／損益（日経平均連動ETF 1321 比）／最大の下げ幅／損益比／規律／答え合わせ14日後／週の振り返り）に🟢🟡🔴⚪。⚪は未集計・未取得（不合格ではない）。
+- 合格線は `apps/trade-desk/config/paper_scorecard.json` の1か所。松野さんが決めたらここだけ直す。
+- 週の振り返りは、人の記録（`trade_reviews.user_comment` あり、または `payload.review_kind = "paper_weekly"`）だけ数える。資産の週次レビュー行（自動）は数えない。
+- 土曜の振り返り用の書き出し（読み取りだけ・資金や金額は載せない）:
+
+```bash
+cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+cd apps/trade-desk && npm run paper:scorecard   # ~/.jarvis_reports/paper_scorecard/YYYYMMDD.md と .json
+```
+
+- 自動発注の設定（`never_auto_live`・`live_api: false`）は変えない。FX の紙は未対応。
+
 ## 関連
 
 - playbook: `config/trade_theme_playbook.yaml`
