@@ -7,7 +7,7 @@
 （既読化・本文取得・画像は mailbox_account の token で行い、返信の名義だけ account の token）。
 返信の送信は松野さんのボタン・了承の後だけ（ここは見分けるだけ）。
 
-m19m のアドレスはコードに書かず、環境変数 JARVIS_M19M_ADDRESS（GHA はリポジトリ変数）で渡す。
+m19m のアドレスはコードに書かず、環境変数 JARVIS_M19M_ADDRESS（GHA はシークレット・Mac は .env.jarvis_private）で渡す。
 未設定なら見分けず全部 admin のまま（従来どおり）。
 """
 from __future__ import annotations

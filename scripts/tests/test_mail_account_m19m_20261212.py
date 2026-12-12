@@ -59,3 +59,56 @@ class Detect(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MacPushKeepsM19m(unittest.TestCase):
+    """Mac の 05:00 夜間トリアージ（account=admin 固定）が m19m 宛の行を admin に戻さない。"""
+
+    def _push(self, remote_row, local_item):
+        import json
+        import tempfile
+
+        try:
+            import jarvis_dashboard_push as dp
+        except ModuleNotFoundError:  # supabase 未導入の環境
+            self.skipTest("supabase 未導入")
+        up = []
+
+        class Q:
+            def __init__(self, t):
+                self.t = t
+
+            def select(self, *_):
+                return self
+
+            def in_(self, *_):
+                return self
+
+            def upsert(self, rows, **_):
+                if self.t == "triage_items":
+                    up.extend(rows)
+                return self
+
+            def execute(self):
+                return type("R", (), {"data": [remote_row] if remote_row else []})()
+
+        class SB:
+            def table(self, t):
+                return Q(t)
+
+        with tempfile.TemporaryDirectory() as d:
+            qp = Path(d) / "queue.json"
+            qp.write_text(json.dumps({"items": [local_item]}), encoding="utf-8")
+            with mock.patch.object(dp, "QUEUE_PATH", qp):
+                dp.push_triage(SB())
+        return up[0]
+
+    def test_remote_m19m_is_kept(self):
+        remote = {"id": "gha-1", "status": "pending", "kind": "mail", "account": "m19m", "payload": {"mailbox_account": "admin"}}
+        row = self._push(remote, {"id": "gha-1", "account": "admin", "kind": "skim", "lane": "general"})
+        self.assertEqual((row["account"], row["kind"], row["payload"]["mailbox_account"]), ("m19m", "mail", "admin"))
+
+    def test_plain_admin_unchanged(self):
+        row = self._push(None, {"id": "gha-2", "account": "admin", "kind": "skim", "lane": "general"})
+        self.assertEqual((row["account"], row["kind"]), ("admin", "skim"))
+        self.assertNotIn("mailbox_account", row["payload"])

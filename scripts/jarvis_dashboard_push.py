@@ -120,6 +120,7 @@ def push_triage(sb) -> int:
         "yoritoori_appended",
         "yoritoori_appended_at",
         "web_draft_saved_at",
+        "mailbox_account",  # m19m 宛（admin 受信箱）の読む先。Mac の admin 固定で落とさない（アイテム443）
     )
     remote_by_id: dict[str, dict[str, Any]] = {}
     ids = [str(it.get("id") or "").strip() for it in items if str(it.get("id") or "").strip()]
@@ -128,7 +129,7 @@ def push_triage(sb) -> int:
             chunk_ids = ids[i : i + 80]
             r = (
                 sb.table("triage_items")
-                .select("id,status,draft_text,payload,updated_at")
+                .select("id,status,kind,account,draft_text,payload,updated_at")
                 .in_("id", chunk_ids)
                 .execute()
             )
@@ -161,6 +162,20 @@ def push_triage(sb) -> int:
         }
         remote_payload = remote.get("payload") if isinstance(remote.get("payload"), dict) else {}
         keep_remote_payload_meta(payload, remote_payload, KEEP_PAYLOAD)
+        # 宛先が m19m（admin へ転送で届いた物）は account=m19m を保つ。Mac の account=admin 固定で上書きしない
+        account = it.get("account") or None
+        kind = it.get("kind") or "mail"
+        if (account or "admin") == "admin":
+            if remote.get("account") == "m19m":
+                account = "m19m"
+                if remote.get("kind") == "mail":
+                    kind = "mail"
+            elif it.get("to_account") == "m19m":
+                from jarvis_mail_account import row_fields
+
+                account, kind, _mb = row_fields("m19m", kind, it.get("from_email") or "", it.get("subject") or "")
+        if account == "m19m":
+            payload["mailbox_account"] = "admin"
         draft_text = it.get("draft_text") or None
         if remote_payload.get("web_draft_saved_at") and remote.get("draft_text"):
             draft_text = remote.get("draft_text")
@@ -169,7 +184,7 @@ def push_triage(sb) -> int:
                 {
                     "id": iid,
                     "lane": it.get("lane") or "partner",
-                    "kind": it.get("kind") or "mail",
+                    "kind": kind,
                     "status": st,
                     "partner": it.get("partner") or None,
                     "folder": it.get("folder") or None,
@@ -180,7 +195,7 @@ def push_triage(sb) -> int:
                     "original_body": (str(it.get("original_body") or ""))[:8000] or None,
                     "priority": it.get("priority") or None,
                     "channel": it.get("channel") or None,
-                    "account": it.get("account") or None,
+                    "account": account,
                     "gmail_thread_id": it.get("gmail_thread_id") or None,
                     "gmail_message_id": it.get("gmail_message_id") or None,
                     "from_email": it.get("from_email") or None,

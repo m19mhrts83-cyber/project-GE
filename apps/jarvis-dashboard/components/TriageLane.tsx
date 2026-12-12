@@ -26,7 +26,7 @@ import {
 } from "@/lib/mailActionSkipMute";
 import { isMailActionExcluded } from "@/lib/selfEmails";
 import { createClient } from "@/lib/supabase/server";
-import { accountBadge } from "@/lib/mailbox";
+import { accountBadge, mailboxAccount } from "@/lib/mailbox";
 
 /** summary が原文の先頭切り出しだけなら、カード上では出さない（全文側に寄せる） */
 function isTruncatedBodyPreview(
@@ -235,7 +235,7 @@ export default async function TriageLanePage({
     ? await fetchMailVisuals({
         triageId: focus.id,
         gmailMessageId: focus.gmail_message_id,
-        account: focus.account,
+        account: mailboxAccount(focus),
       })
     : { html: null, images: [], files: [], error: undefined };
   const focusTo = focus
