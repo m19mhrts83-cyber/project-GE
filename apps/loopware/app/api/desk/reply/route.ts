@@ -13,7 +13,7 @@ export const maxDuration = 90;
 /**
  * 判断デスクの返信欄（2026-11-17）。
  * GET  ?item=<id>  → この相手に過去に送った返信と、やり取り md の末尾（AI は使わない）
- * POST { itemId, op: compose|proofread|revise|send|status, draft?, instruction?, engine?, to?, account?, openedAt?, assist? }
+ * POST { itemId, op: compose|proofread|revise|send|status|senders|gmail_draft, draft?, instruction?, engine?, to?, account?, openedAt?, assist? }
  *   engine=gemini は従量課金。画面で松野さんが「Gemini で作る」を押したその1回だけ送られてくる
  */
 export async function GET(req: Request) {
@@ -79,6 +79,26 @@ export async function POST(req: Request) {
       assist: b.assist,
     });
     // 判断ログの行（action=sent）は Jarvis 側の状態変更でトリガーが残す
+    return NextResponse.json(r, { status: r.ok ? 200 : 409 });
+  }
+
+  if (op === "senders") {
+    // 送信元（estate/admin/m19m）ごとに送れるか。既定は基本 estate（松野さん 12/12）
+    const r = await draftViaDashboard(id, "senders", {});
+    return NextResponse.json(r);
+  }
+
+  if (op === "gmail_draft") {
+    // Gmail の下書きに保存するだけ（送らない）。ボットの入口からは作らせない
+    const blocked = await botForbidden(req);
+    if (blocked) return blocked;
+    const body = String(b.draft || "").trim();
+    if (!body) return NextResponse.json({ ok: false, message: "本文が空です" }, { status: 400 });
+    const r = await draftViaDashboard(id, "gmail_draft", {
+      draft: body,
+      to: String(b.to || "").trim() || undefined,
+      account: String(b.account || "").trim() || undefined,
+    });
     return NextResponse.json(r, { status: r.ok ? 200 : 409 });
   }
 

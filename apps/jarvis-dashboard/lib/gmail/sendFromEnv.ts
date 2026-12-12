@@ -6,6 +6,7 @@
 import {
   gmailClientConfigured,
   gmailClientFromEnv,
+  hasOwnGmailToken,
   tokenEnvForAccount,
 } from "@/lib/gmail/clientFromEnv";
 import { assertSendableRecipients } from "@/lib/gmail/blockedRecipient";
@@ -70,6 +71,11 @@ export async function sendGmailViaEnv(opts: {
 
   let lastErr: unknown = null;
   for (const account of candidates) {
+    // 名義を指定した送信では、別名義のトークンでの代用（m19m→estate 等）を許さない
+    if (preferred && !hasOwnGmailToken(account)) {
+      lastErr = new Error(`${tokenEnvForAccount(account)} が未設定のため ${account} からは送れません（別名義では送りません）`);
+      break;
+    }
     const client = gmailClientFromEnv(account);
     if (!client.ok) {
       lastErr = new Error(client.error);
@@ -116,4 +122,45 @@ export async function sendGmailViaEnv(opts: {
 
   const used = preferred || candidates[0] || "estate";
   throw new Error(friendlySendError(lastErr, used));
+}
+
+/**
+ * Gmail の下書きだけ作る（送らない）。返信欄の「Gmail に下書き保存」用（2026-12-12）。
+ * 選んだ名義の受信箱の下書きに入る。gmail.modify か gmail.compose が要る。
+ */
+export async function createGmailDraftViaEnv(opts: {
+  to: string;
+  subject: string;
+  body: string;
+  threadId?: string | null;
+  account: string;
+}): Promise<{ id: string; messageId?: string; from: string; account: string }> {
+  assertSendableRecipients(opts.to);
+  const account = (opts.account || "").trim().toLowerCase();
+  if (!hasOwnGmailToken(account)) {
+    throw new Error(`${tokenEnvForAccount(account)} が未設定のため ${account} では下書きを作れません`);
+  }
+  const client = gmailClientFromEnv(account);
+  if (!client.ok) throw new Error(client.error);
+  const gmail = client.gmail;
+  try {
+    const profile = await gmail.users.getProfile({ userId: "me" });
+    const from = profile.data.emailAddress || "";
+    const raw = Buffer.from(buildMimeMessage({ to: opts.to, subject: opts.subject, body: opts.body }), "utf8")
+      .toString("base64")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    const message: { raw: string; threadId?: string } = { raw };
+    if (opts.threadId) message.threadId = opts.threadId;
+    const d = await gmail.users.drafts.create({ userId: "me", requestBody: { message } });
+    return {
+      id: String(d.data.id || ""),
+      messageId: d.data.message?.id || undefined,
+      from,
+      account,
+    };
+  } catch (e) {
+    throw new Error(friendlySendError(e, account));
+  }
 }

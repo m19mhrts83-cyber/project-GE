@@ -224,6 +224,7 @@ SQL Editor または CLI で:
 
 - 環境変数 `LOOPWARE_BOT_ACCESS_KEY`（松野さんの `LOOPWARE_ACCESS_KEY` とは別の値）。`/login` にこの鍵を入れると、別の Cookie（actor=bot）をもらう。松野さんの鍵は actor=owner。
 - 判断ログ（owner_decisions）の `payload.actor` に owner／bot を残す。無い古い行は owner 扱い。
-- actor=bot で止めるもの（403 `{code:"bot_forbidden"}`）: 返信の「送る」、見送り・Todoist・回答不要（判断デスク／次の一手）、312/313 の判断、313 まとめ判断、今週の9件の確定。見る・下書き作成・迷った記録は今までどおり。
+- **返信の送信元（差出人）を選ぶ**（2026-12-12・松野さん「基本は estate」）: 返信欄に送信元（estate／admin／m19m）を常に出す。既定は estate（届いた受信箱が admin・m19m でも）。Jarvis（`/api/g/lwdraft` の op=senders）が名義ごとに Gmail の getProfile で確かめ、トークン未設定・失効・別名義のトークンで代用（m19m→estate など）の名義は選べず理由を出す。確認できない時は「未確認」で選べるまま。送信は今までどおり「送信する」→「この宛先で送る」の二段。「Gmail に下書き保存（送らない）」は選んだ名義の Gmail 下書きを作るだけ（op=gmail_draft・payload.gmail_drafts に ID を残す）。部品は `lib/replySender.ts`、Jarvis 側は `lib/gmail/senderAccounts.ts`・`senderStatus.ts`。Slack の返信モーダルの既定（受信箱の名義）は変えていない。
+- actor=bot で止めるもの（403 `{code:"bot_forbidden"}`）: 返信の「送る」と「Gmail に下書き保存」、見送り・Todoist・回答不要（判断デスク／次の一手）、312/313 の判断、313 まとめ判断、今週の9件の確定。見る・下書き作成・迷った記録は今までどおり。
 - Jarvis `/api/g/ma/*` へも `actor` を渡し、`actor=bot` なら Jarvis 側でも 403（二重の守り）。
 - 鍵の値は 1Password のエージェント保管庫と Vercel（jarvis-loopware の production/preview）。設定は再デプロイ後に効く。
