@@ -1,4 +1,5 @@
 # 58_ 段階3: Todoist イベントの日1回の補完照合（Webhook の取りこぼしだけ拾う）
+# 58_ 段階4: ホークへ回す条件（下の hawk:。読む: scripts/jarvis_todoist_event_hawk.py）
 # 正本: docs/AIエージェントチーム/58_自律化_4合図共通仕様とTodoistイベント検知_草案_20261112.md
 # 読む: scripts/jarvis_todoist_event_reconcile.py（317 jarvis_comment_dispatch.py が Mac の回に呼ぶ）
 # 値はここ1か所で変える。【差し替え】は相手の環境で変える所。
@@ -24,3 +25,15 @@ settle_minutes: 30
 max_lookback_days: 7
 # 1回で足す行の上限（超えた分は次の回へ。#ops に1通）
 max_insert: 50
+
+# 58_ 段階4: ホーク（Grok 参謀）へは担当未定・要判断だけ回す（決定3）
+hawk:
+  # 【差し替え】ホークが読む Todoist ラベル（既存の入口。ホークの朝の確認・平日ルーティンで読む）
+  label: 要ホーク
+  # 【差し替え】担当ありとみなす題名の印（社員番号【NNN】）
+  owner_title_pattern: '【\d{3}'
+  # 担当ありとみなすラベル（どれかが付いていればホークを通さない）
+  owner_labels:
+    - 要Jarvis連携
+    - 要ボス
+    - 要ホーク
