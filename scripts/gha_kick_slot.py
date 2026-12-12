@@ -225,9 +225,16 @@ def guard_settings(cfg: dict[str, Any]) -> dict[str, int]:
     return {k: int(g.get(k) or v) for k, v in DEFAULTS.items()}
 
 
-def marker_for(cfg: dict[str, Any], wf: str) -> str | None:
+def marker_for(cfg: dict[str, Any], wf: str, cron: str | None = None) -> str | None:
+    """本便専用ステップ名。cron を渡すと、その cron が本便の定刻（jobs の time）と同じ時だけ返す
+    （日中便の cron では None＝枠以降に走った実行ならどれでも実行済み）。"""
     for j in cfg.get("jobs") or []:
         if str(j.get("workflow")) == wf and j.get("main_marker_step"):
+            if cron is not None:
+                f = cron.split()
+                hh, mm = (int(x) for x in str(j["time"]).split(":"))
+                if len(f) != 5 or f[0] != str(mm) or f[1] != str((hh - 9) % 24):
+                    continue
             return str(j["main_marker_step"])
     return None
 
@@ -259,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
         print("skip=false")
         return 0
     st = check_slot(
-        a.repo, a.workflow, slot, marker_for(cfg, a.workflow), limit=gs["list_limit"],
+        a.repo, a.workflow, slot, marker_for(cfg, a.workflow, a.cron), limit=gs["list_limit"],
         exclude_id=a.run_id, count_failed_dispatch=False, pending_schedule_counts=False,
     )
     slot_s = slot.strftime("%Y-%m-%dT%H:%MZ")

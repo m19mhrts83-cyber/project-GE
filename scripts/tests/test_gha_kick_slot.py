@@ -188,7 +188,80 @@ class KickMain(unittest.TestCase):
         self.assertEqual(self._run(s.ERROR)[0], 1)
 
 
+class DayJobs(unittest.TestCase):
+    """日中便（day_jobs）: 枠ごとに 1 回・daytime=true つきで起動・本便専用ステップでは数えない。"""
+
+    CFG = {
+        "repo": "r", "grace_min": 90,
+        "jobs": [{"workflow": "t.yml", "time": "05:00", "main_marker_step": M}],
+        "day_jobs": [{"workflow": "t.yml", "times": ["09:00", "11:00"], "inputs": {"daytime": "true"}}],
+    }
+
+    def test_expand_ids(self):
+        self.assertEqual([j["id"] for j in k.expand_jobs(self.CFG)], ["t.yml", "t.yml@09:00", "t.yml@11:00"])
+
+    def test_due_only_this_slot_and_once(self):
+        now = datetime(2026, 12, 12, 11, 20, tzinfo=k.JST)
+        self.assertEqual(k.due_jobs(self.CFG, now, {}), ["t.yml@11:00"])
+        self.assertEqual(k.due_jobs(self.CFG, now, {"t.yml@11:00": "2026-12-12"}), [])
+
+    def test_slot_time(self):
+        now = datetime(2026, 12, 12, 11, 20, tzinfo=k.JST)
+        self.assertEqual(k.slot_time(self.CFG, "t.yml@11:00", now), datetime(2026, 12, 12, 11, 0, tzinfo=k.JST))
+
+    def test_kick_passes_inputs_and_no_marker(self):
+        calls = []
+        now = datetime(2026, 12, 12, 11, 5, tzinfo=k.JST)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with mock.patch.object(k.yaml, "safe_load", return_value=self.CFG), \
+                mock.patch.object(k, "CONFIG", mock.Mock(read_text=lambda **_: "")), \
+                mock.patch.object(k, "STATE", Path(tmp.name) / "state.json"), \
+                mock.patch.object(k, "datetime", mock.Mock(now=lambda tz: now)), \
+                mock.patch.object(s, "check_slot", return_value=s.NONE) as cs, \
+                mock.patch.object(s, "_gh", side_effect=lambda a: calls.append(a) or mock.Mock(returncode=0, stdout="", stderr="")), \
+                mock.patch.object(sys, "argv", ["x"]):
+            k.main()
+        self.assertIsNone(cs.call_args.args[3])
+        self.assertIn(["workflow", "run", "t.yml", "-R", "r", "--ref", "main", "-f", "daytime=true"], calls)
+
+    def test_disabled_daytime_not_kicked(self):
+        calls = []
+        now = datetime(2026, 12, 12, 11, 5, tzinfo=k.JST)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+
+        def fake(a):
+            calls.append(a)
+            return mock.Mock(returncode=0, stdout="1\n" if a[0] == "variable" else "", stderr="")
+
+        with mock.patch.object(k.yaml, "safe_load", return_value=self.CFG), \
+                mock.patch.object(k, "CONFIG", mock.Mock(read_text=lambda **_: "")), \
+                mock.patch.object(k, "STATE", Path(tmp.name) / "state.json"), \
+                mock.patch.object(k, "datetime", mock.Mock(now=lambda tz: now)), \
+                mock.patch.object(s, "check_slot", return_value=s.NONE) as cs, \
+                mock.patch.object(s, "_gh", side_effect=fake), \
+                mock.patch.object(sys, "argv", ["x"]):
+            k.main()
+        self.assertEqual([c[0] for c in calls], ["variable"])
+        cs.assert_not_called()
+
+    def test_guard_marker_only_for_main_cron(self):
+        self.assertEqual(s.marker_for(self.CFG, "t.yml", "0 20 * * *"), M)
+        self.assertIsNone(s.marker_for(self.CFG, "t.yml", "0 0-12/2 * * *"))
+
+
 class ConfigMatchesWorkflows(unittest.TestCase):
+    def test_day_jobs_match_cron(self):
+        cfg = s.load_config()
+        for j in cfg.get("day_jobs") or []:
+            text = (REPO / ".github" / "workflows" / j["workflow"]).read_text(encoding="utf-8")
+            crons = [c for c in re.findall(r'cron:\s*"([^"]+)"', text) if "-" in c.split()[1]]
+            self.assertTrue(crons, j["workflow"])
+            hours = s._field(crons[0].split()[1], 0, 23)
+            self.assertEqual(sorted((int(t.split(":")[0]) - 9) % 24 for t in j["times"]), sorted(hours))
+            self.assertEqual({t.split(":")[1] for t in j["times"]}, {crons[0].split()[0].zfill(2)})
+
     """config の time と workflow の schedule cron が同じ枠を指すこと・guard が入っていること。"""
 
     def test_time_and_cron_and_guard(self):

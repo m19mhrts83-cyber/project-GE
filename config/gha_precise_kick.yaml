@@ -22,6 +22,15 @@ jobs:
   - workflow: kurashift-stock-watch-daily.yml
     time: "16:05"
     weekdays: [1, 2, 3, 4, 5]
+# day_jobs: 時刻のリスト。1 枠ごとに「workflow@HH:MM」として今日 1 回だけ起動（inputs は workflow_dispatch の -f）。
+# 日中便（2026-12-12〜）: GHA の schedule が間引かれ 1 日 2〜3 回しか走らない日があるため。
+# 本便専用ステップでは数えず、枠以降に走った実行（dispatch／走った schedule）があれば実行済み。
+# time は schedule の cron「0 0-12/2 * * *」（UTC）の 9〜21 時 JST と同じにする（test が突き合わせる）
+day_jobs:
+  - workflow: jarvis-dashboard-gmail-triage.yml
+    times: ["09:00", "11:00", "13:00", "15:00", "17:00", "19:00", "21:00"]
+    inputs:
+      daytime: "true"
 grace_min: 90
 # 差し替え: guard（.github/workflows/_kick-guard.yml）とキック共通の設定
 guard:

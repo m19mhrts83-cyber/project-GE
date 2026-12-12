@@ -109,6 +109,46 @@ NOREPLY_PROMO_RE = re.compile(
 )
 
 
+# 2026-12-12: 件名だけで見逃すと困る通知は skim に落とさず mail に上げる（販促語があれば除く）。
+#   支払い未確認／期限つきの周知（〜までに）／情報漏えい・個人情報の流出
+MUST_SEE_SUBJECT_RE = re.compile(
+    r"(お?支払い(が|を)?(確認できません|確認できませんでした|未確認|が完了していません)|支払い未確認|"
+    r"(決済|引き落とし|お引落し?)(が)?(できません|できませんでした|失敗)|"
+    r"((\d{1,2}/\d{1,2}|\d{1,2}月\d{1,2}日)[^まで]{0,16}(\([^)]{1,3}\)|（[^）]{1,3}）)?[^まで]{0,12}までに)|"
+    r"(情報|個人情報|お客さま情報|お客様情報|顧客情報)[^。]{0,20}(漏えい|漏洩|流出)|"
+    r"(漏えい|漏洩|流出)(の)?(お知らせ|について|のおそれ|の恐れ|事案))",
+)
+MUST_SEE_PROMO_RE = re.compile(r"(キャンペーン|プレゼント|ギフト|クーポン|セール|割引|ポイント|無料|限定|特典|お得)")
+
+
+_MUST_SEE_PAYMENT_RE = re.compile(r"(支払い|決済|引き落とし|お引落)")
+_MUST_SEE_LEAK_RE = re.compile(r"(漏えい|漏洩|流出)")
+
+
+def must_see_reason(subject: str) -> str | None:
+    """見逃し防止で mail に上げる通知の種類: "payment" / "leak" / "deadline"。該当しなければ None。"""
+    subj = subject or ""
+    if MUST_SEE_PROMO_RE.search(subj) or not MUST_SEE_SUBJECT_RE.search(subj):
+        return None
+    if _MUST_SEE_PAYMENT_RE.search(subj):
+        return "payment"
+    if _MUST_SEE_LEAK_RE.search(subj):
+        return "leak"
+    return "deadline"
+
+
+def is_must_see_notice(subject: str) -> bool:
+    """支払い未確認・期限つき周知・情報漏えいの通知か（件名のみ・販促語があれば False）。"""
+    return must_see_reason(subject) is not None
+
+
+# 見逃し防止で上げた通知に付ける注意（支払い・漏えいの通知はフィッシングの典型。本物かは送信元で確かめる）
+MUST_SEE_CAUTION = {
+    "payment": "見逃し防止で要確認に上げた通知です。支払いの通知はフィッシングの可能性があります。リンクを開く前に送信元ドメインが本物のカード会社・銀行か確かめてください",
+    "leak": "見逃し防止で要確認に上げた通知です。漏えいの通知はフィッシングの可能性があります。リンクを開く前に送信元ドメインが本物か確かめてください",
+}
+
+
 def resolve_max_threads(max_threads: int | None = None) -> int:
     if max_threads is not None and int(max_threads) > 0:
         return int(max_threads)
@@ -203,6 +243,8 @@ def classify_general_kind(
     ただし no-reply の要対応通知（#723）と強い判断語（#661/#662）は先に当たるので従来どおり mail。
     replied_before の既定は True（取れない時は従来どおり上げる側）。
     """
+    if is_must_see_notice(subject):
+        return "mail"
     if NOISE_FROM_RE.search(from_email or ""):
         # no-reply 系でも件名に強い要対応語があれば残す（販促・新規登録は除く）
         return "mail" if is_noreply_urgent_notice(from_email, subject) else "skim"
