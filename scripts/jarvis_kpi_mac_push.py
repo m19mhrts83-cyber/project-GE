@@ -90,6 +90,20 @@ def _ms_iso(ms: Any) -> str | None:
     return datetime.fromtimestamp(ms / 1000, JST).isoformat(timespec="seconds")
 
 
+def owner_wait(items: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
+    """松野さんの判断待ち＝Orca アイテムの Needs you。待っている日数（最後に動いた日から）の一覧。
+    タイトル・本文は持たない（日数だけ）。デスクの確認待ちは画面側が Supabase から数える（アイテム457）。"""
+    days = []
+    for it in items:
+        if it.get("status") != "needs_you":
+            continue
+        ms = it.get("lastActivityAt") or it.get("updatedAt") or it.get("createdAt")
+        if isinstance(ms, (int, float)) and ms > 0:
+            days.append(round(max(0.0, (now.timestamp() * 1000 - ms) / 86_400_000), 1))
+    days.sort()
+    return {"orca_days": days, "orca_n": len(days)}
+
+
 def project_progress(p: dict[str, Any], items: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
     anchor_no = p.get("anchor_item")
     words = [w for w in (p.get("match") or []) if w]
@@ -127,6 +141,7 @@ def collect(now: datetime) -> dict[str, Any]:
         items = all_items()
         rep["projects"] = [project_progress(p, items, now) for p in cfg.get("projects") or []]
         rep["orca_items_seen"] = len(items)
+        rep["wait"] = owner_wait(items, now)
     except Exception as e:  # Orca が動いていない等
         rep["projects_error"] = f"{type(e).__name__}: {e}"[:200]
     return rep
@@ -153,6 +168,16 @@ def push(rep: dict[str, Any]) -> bool:
                  "unit": "pct", "recorded_at": rep["generated_at"][:10],
                  "payload": {"observed_at": line.get("generated_at"), "seen": line.get("decode_seen"),
                              "textual": line.get("decode_textual")}},
+                on_conflict="metric,entity,recorded_at",
+            ).execute()
+        wait = rep.get("wait")
+        if isinstance(wait, dict):
+            ds = wait.get("orca_days") or []
+            mid = (sorted(ds)[len(ds) // 2] if len(ds) % 2 else (sorted(ds)[len(ds) // 2 - 1] + sorted(ds)[len(ds) // 2]) / 2) if ds else 0
+            sb.table("metrics").upsert(
+                {"metric": "kpi_wait_median_days", "entity": "owner_orca", "value": round(mid, 1), "unit": "日",
+                 "recorded_at": rep["generated_at"][:10],
+                 "payload": {"n": len(ds), "over3": sum(1 for d in ds if d > 3), "observed_at": rep["generated_at"]}},
                 on_conflict="metric,entity,recorded_at",
             ).execute()
         return True

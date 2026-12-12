@@ -190,7 +190,8 @@ def todoist_fetch(token: str, weeks: list[date], now: datetime) -> dict[str, Any
                             {"object_type": "item", "event_type": ev, "limit": 100})
     return {
         "active": [{"id": str(t.get("id")), "added_at": t.get("added_at"),
-                    "recurring": bool((t.get("due") or {}).get("is_recurring"))} for t in active],
+                    "recurring": bool((t.get("due") or {}).get("is_recurring")),
+                    "due": str((t.get("due") or {}).get("date") or "")[:10]} for t in active],
         "completed": [{"id": str(t.get("id")), "added_at": t.get("added_at"), "completed_at": t.get("completed_at")}
                       for t in completed],
         "events": {ev: [{"id": str(e.get("id")), "object_id": str(e.get("object_id")), "at": e.get("event_date")}
@@ -287,7 +288,10 @@ def collect(now: datetime, sources: set[str], state_path: Path = STATE_PATH, sav
                 if save_state:
                     state_path.parent.mkdir(parents=True, exist_ok=True)
                     state_path.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+                today = now.astimezone(JST).date().isoformat()
                 rep["todoist"] = {"ok": True, "active": len(data["active"]), "tracked_from": state["tracked_from"],
+                                  # 期日切れ＝期日が今日より前の残タスク（アイテム457）。期日の無い物は数えない
+                                  "overdue": sum(1 for t in data["active"] if t.get("due") and t["due"] < today),
                                   "rows": todoist_weeks(data, state, weeks, now)}
             except Exception as e:
                 rep["todoist"] = {"ok": False, "error": f"{type(e).__name__}: {str(e)[:150]}"}
@@ -301,6 +305,10 @@ def metric_rows(rep: dict[str, Any]) -> list[dict[str, Any]]:
         for r in src.get("rows") or []:
             out.append({"metric": METRIC, "entity": entity, "value": r["open_end"], "unit": "件",
                         "recorded_at": r["week_start"], "payload": {**r, "observed_at": rep["generated_at"]}})
+    td = rep.get("todoist") or {}
+    if td.get("ok") and isinstance(td.get("overdue"), int):
+        out.append({"metric": "kpi_todoist_overdue", "entity": "todoist", "value": td["overdue"], "unit": "件",
+                    "recorded_at": rep["generated_at"][:10], "payload": {"observed_at": rep["generated_at"], "active": td.get("active")}})
     return out
 
 
