@@ -15,6 +15,8 @@ export const LIGHT_ICON: Record<Light, string> = {
 };
 
 export type Thresholds = {
+  /** 試行の開始日。これ以降の売買だけで7指標を数える（省略時は全期間） */
+  trial_start?: string | null;
   benchmark_symbol: string;
   benchmark_label: string;
   answer_check_days: number;
@@ -79,6 +81,16 @@ export type Scorecard = {
   metrics: Metric[];
   greenCount: number;
   total: number;
+  /** 試行の開始日より前の成績（参考。7指標には入れない） */
+  before?: {
+    from: string | null;
+    to: string;
+    decisions: number;
+    returnPct: number | null;
+    benchmarkPct: number | null;
+    maxDrawdownPct: number | null;
+    greenCount: number;
+  } | null;
   raw: {
     returnPct: number | null;
     benchmarkPct: number | null;
@@ -300,7 +312,8 @@ export function computeScorecard(input: ScorecardInput, th: Thresholds): Scoreca
   {
     let light: Light = "gray";
     if (returnPct != null && benchmarkPct != null) {
-      light = returnPct > benchmarkPct ? "green" : returnPct >= 0 ? "yellow" : "red";
+      light =
+        returnPct > benchmarkPct && returnPct > 0 ? "green" : returnPct >= 0 || returnPct > benchmarkPct ? "yellow" : "red";
     }
     metrics.push({
       key: "return",
@@ -311,7 +324,7 @@ export function computeScorecard(input: ScorecardInput, th: Thresholds): Scoreca
         benchmarkPct == null
           ? `${th.benchmark_label}: 未取得`
           : `${th.benchmark_label}: ${pctSigned(benchmarkPct)}（差 ${pctSigned(returnPct == null ? null : returnPct - benchmarkPct)}）`,
-      rule: "🟢 物差しを上回る（🟡 物差し以下でもプラス）",
+      rule: "🟢 物差しを上回り、かつプラス（🟡 どちらか一方だけ）",
     });
   }
 
@@ -425,6 +438,10 @@ export function computeScorecard(input: ScorecardInput, th: Thresholds): Scoreca
   };
 }
 
+export function beforeLine(b: NonNullable<Scorecard["before"]>): string {
+  return `${b.from ?? "—"}〜${b.to}・判断${b.decisions}件・損益${pctSigned(b.returnPct)}（物差し${pctSigned(b.benchmarkPct)}）・最大の下げ幅${b.maxDrawdownPct == null ? "—" : `−${(b.maxDrawdownPct * 100).toFixed(1)}%`}。試行の数には入れない`;
+}
+
 export function headline(sc: Scorecard): string {
   return `実際の売買へ進む合格線まで: ${sc.total}つ中 ${sc.greenCount}つ達成`;
 }
@@ -444,6 +461,7 @@ export function renderMarkdown(sc: Scorecard): string {
     lines.push(`| ${LIGHT_ICON[m.light]} | ${m.title} | ${m.value} | ${m.note} | ${m.rule} |`);
   }
   lines.push("");
+  if (sc.before) lines.push(`参考（試行の前）: ${beforeLine(sc.before)}`, "");
   lines.push("- 実発注なしの仮想の売買の成績。合格線は `apps/trade-desk/config/paper_scorecard.json`。⚪は未集計・未取得（不合格ではない）。");
   lines.push("- 進むかどうかを決めるのは松野さん。この表は判断の材料。");
   lines.push("");

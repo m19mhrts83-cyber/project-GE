@@ -2,6 +2,7 @@ import styles from "./PaperScorecard.module.css";
 import {
   LIGHT_ICON,
   headline,
+  beforeLine,
   type Scorecard,
 } from "@/lib/paperScorecard";
 
@@ -46,6 +47,11 @@ export default function PaperScorecard({
           </li>
         ))}
       </ul>
+      {card.before ? (
+        <p className={styles.period} style={{ marginTop: 12 }}>
+          参考（試行の前）: {beforeLine(card.before)}
+        </p>
+      ) : null}
     </section>
   );
 }

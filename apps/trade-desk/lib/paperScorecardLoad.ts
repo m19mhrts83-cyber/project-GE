@@ -89,8 +89,20 @@ export async function loadScorecard(
       )
     : [];
 
-  return computeScorecard(
-    { today, from: opts.from ?? null, capital, daily, positions, signals, prices, reviews },
-    THRESHOLDS
-  );
+  const data = { capital, daily, positions, signals, prices, reviews };
+  const trial = opts.from ?? THRESHOLDS.trial_start ?? null;
+  const card = computeScorecard({ today, from: trial, ...data }, THRESHOLDS);
+  if (trial && trial > (daily[0]?.trade_date ?? trial)) {
+    const b = computeScorecard({ today: addDays(trial, -1), ...data }, THRESHOLDS);
+    card.before = {
+      from: b.from,
+      to: b.to,
+      decisions: b.decisions,
+      returnPct: b.raw.returnPct,
+      benchmarkPct: b.raw.benchmarkPct,
+      maxDrawdownPct: b.raw.maxDrawdownPct,
+      greenCount: b.greenCount,
+    };
+  }
+  return card;
 }

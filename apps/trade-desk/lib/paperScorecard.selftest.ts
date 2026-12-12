@@ -75,6 +75,13 @@ assert(sc.weeks != null && sc.weeks >= 8, `週数 ${sc.weeks}`);
 assert(sc.raw.returnPct != null && Math.abs(sc.raw.returnPct - (equities[59]! / 100 - 1)) < 1e-9, "損益率");
 assert(sc.raw.benchmarkPct != null && Math.abs(sc.raw.benchmarkPct - (1059 / 1000 - 1)) < 1e-9, "物差しの騰落");
 assert(sc.metrics.find((m) => m.key === "return")!.light === "green", "物差しを上回る → 🟢");
+// 物差しを上回っても損益がマイナスなら🟡
+const neg = computeScorecard(
+  { ...base, daily: base.daily.map((r, i) => ({ ...r, equity: 100 - i * 0.1 })), prices: prices.map((p) => (p.symbol === "BENCH" ? { ...p, close: 3000 - 2 * Number(p.close) } : p)) },
+  th
+);
+assert(neg.raw.returnPct! < 0 && neg.raw.benchmarkPct! < neg.raw.returnPct!, "マイナスだが物差しより上");
+assert(neg.metrics.find((m) => m.key === "return")!.light === "yellow", "物差しを上回ってもマイナスは🟡");
 const fastBench = computeScorecard(
   { ...base, prices: prices.map((p) => (p.symbol === "BENCH" ? { ...p, close: Number(p.close) + (p.trade_date.slice(0, 7) === "2026-12" ? 300 : 0) } : p)) },
   th
@@ -88,6 +95,11 @@ assert(sc.metrics.find((m) => m.key === "plratio")!.light === "green", "損益�
 assert(sc.raw.noStopCount === 0, "損切りなし0");
 assert(sc.raw.answerEvaluated === 3, `答え合わせ集計件数 ${sc.raw.answerEvaluated}`);
 assert(sc.metrics.find((m) => m.key === "period")!.light === "red", "件数が足りず🔴");
+
+// --- 試行の開始日: 開始日より前の売買は数えない
+const early = computeScorecard({ ...base, from: "2026-11-20" }, th);
+assert(early.weeks! < 8 && early.decisions === 1, `開始日以降だけ ${early.decisions}`);
+assert(early.metrics.find((m) => m.key === "period")!.light === "red", "期間は開始日から数える");
 
 // --- 勝ちが無い・負けが無い
 const allLoss = computeScorecard({ ...base, positions: [base.positions[1]!] }, th);
