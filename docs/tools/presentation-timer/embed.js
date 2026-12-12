@@ -1,18 +1,21 @@
 /*
  * 発表タイマー 埋め込み部品（右上に固定表示）
- * 使い方: <script src="embed.js" data-min="5"></script>
- * 属性: data-min=分(既定5) / data-size=幅px(既定150) / data-pos="left"(既定は右上) / data-hidden="1"(最初は隠す)
+ * 使い方: <script src="embed.js" data-min="5" data-label="WORK B"></script>
+ * 属性: data-label=時計の下に出す名前 / data-sec=秒(data-minに足す) / data-min=分(既定5) / data-size=幅px(既定150) / data-pos="left"(既定は右上) / data-hidden="1"(最初は隠す)
  * 操作: 時計クリックで開始/停止、ダブルクリックでリセット、T キーで表示/非表示、Shift+R でリセット
  */
 (function () {
   "use strict";
   var me = document.currentScript;
-  var min = parseFloat(me && me.getAttribute("data-min")) || 5;
+  var min = parseFloat(me && me.getAttribute("data-min")) || (sec0 ? 0 : 5);
+  var sec0 = parseFloat(me && me.getAttribute("data-sec")) || 0;
+  var lab = (me && me.getAttribute("data-label")) || "";
   var size = parseInt(me && me.getAttribute("data-size"), 10) || 150;
   var left = !!me && me.getAttribute("data-pos") === "left";
   var NS = "http://www.w3.org/2000/svg";
   var C = 2 * Math.PI * 80;
-  var s = { total: min * 60000, rem: min * 60000, running: false, endAt: 0, done: false };
+  var tot = Math.max(1000, Math.round((min * 60 + sec0) * 1000));
+  var s = { total: tot, rem: tot, running: false, endAt: 0, done: false };
 
   var host = document.createElement("div");
   host.style.cssText = "position:fixed;top:12px;" + (left ? "left" : "right") + ":12px;z-index:2147483647;";
@@ -26,6 +29,7 @@
     '.w.warn{--ring:#f08c00}.w.warn .d{color:#f08c00}' +
     '.w.done{--ring:#e03131;animation:b .8s steps(2,jump-none) infinite}.w.done .d{color:#e03131}' +
     '@keyframes b{0%{background:#fff}100%{background:#ffd9d9}}' +
+    '.l{font-size:' + Math.max(10, Math.round(size * 0.085)) + 'px;font-weight:700;color:#6b7785;min-height:1.3em;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.d{font-variant-numeric:tabular-nums;font-size:' + Math.round(size * 0.15) + 'px;font-weight:700;line-height:1.2;color:#1f2933}' +
     'svg{display:block;width:100%;height:auto}' +
     '</style>' +
@@ -38,10 +42,11 @@
     '<line class="mh" x1="100" y1="100" x2="100" y2="52" stroke="#1f2933" stroke-width="5" stroke-linecap="round"/>' +
     '<line class="sh" x1="100" y1="112" x2="100" y2="38" stroke="#e03131" stroke-width="2.5" stroke-linecap="round"/>' +
     '<circle cx="100" cy="100" r="5.5" fill="#e03131"/></svg>' +
-    '<div class="d">00:00</div></div>';
+    '<div class="l"></div><div class="d">00:00</div></div>';
 
   var $ = function (c) { return root.querySelector(c); };
-  var w = $(".w"), arc = $(".arc"), mh = $(".mh"), sh = $(".sh"), dg = $(".d");
+  var w = $(".w"), arc = $(".arc"), mh = $(".mh"), sh = $(".sh"), dg = $(".d"), lb = $(".l");
+  lb.textContent = lab;
   for (var i = 0; i < 12; i++) {
     var l = document.createElementNS(NS, "line"), major = i % 3 === 0;
     l.setAttribute("x1", 100); l.setAttribute("x2", 100);
