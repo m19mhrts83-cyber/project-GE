@@ -287,6 +287,34 @@ def ledger_section(ledger: list[dict[str, str]], cur: list[dict[str, Any]]) -> l
     return lines
 
 
+# 116 の流し読み（kind=skim）は「要対応の提案」ではない。7日たつと自動で skipped になり
+# （jarvis_mail_ops_signal.expire_old_skim）、まとめて「見た」もある。これを見送りに数えると
+# 116 の見送り率が膨らむ（2026-12-12 確認・IMP-008 は前提違い。松野さん判断 A）ので物差しから外す。
+SKIM_EXCLUDED_EMPLOYEES = {"116"}
+
+
+def split_skim(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(物差しに入れる行, 外した流し読みの行)。kind は判断した時点の値（owner_decisions.kind）。"""
+    kept: list[dict[str, Any]] = []
+    skim: list[dict[str, Any]] = []
+    for r in rows:
+        if str(r.get("kind") or "") == "skim" and employee_of(r) in SKIM_EXCLUDED_EMPLOYEES:
+            skim.append(r)
+        else:
+            kept.append(r)
+    return kept, skim
+
+
+def skim_note(skim: list[dict[str, Any]], prev_skim: list[dict[str, Any]]) -> list[str]:
+    if not skim and not prev_skim:
+        return []
+    neg = sum(1 for r in skim if r.get("action") in NEGATIVE)
+    return [
+        f"- 116 の流し読み {len(skim)} 件（うち見送り・期限切れ {neg} 件。前週 {len(prev_skim)} 件）は"
+        "要対応の提案ではないので、見送り率・前週比・共通パターン・改善の効果から外した",
+    ]
+
+
 def summarize(
     rows: list[dict[str, Any]],
     *,
@@ -296,6 +324,8 @@ def summarize(
     ledger: list[dict[str, str]] | None = None,
     read_errors: list[str] | None = None,
 ) -> str:
+    rows, skim = split_skim(rows)
+    prev_rows, prev_skim = split_skim(prev_rows or [])
     by_emp: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
         by_emp[employee_of(r)].append(r)
@@ -306,6 +336,7 @@ def summarize(
         f"- 判断の件数: {len(rows)} 件（owner_decisions＋task_loop）",
         "- 見方: 見送りが多い社員＝提案の出しすぎ（判定・閾値）、"
         "直して送るが多い社員＝下書きのプロンプト、を直す候補",
+        *skim_note(skim, prev_skim),
         "",
         "| 社員 | 件数 | 内訳 | 見送り率 | 直して送った率 | 平均書き換え |",
         "|---|---|---|---|---|---|",
