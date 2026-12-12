@@ -16,6 +16,12 @@ import {
   waitDays,
   waitStats,
   type HeartbeatLite,
+  CF_PATH_TARGET_YEARS,
+  CHECKIN_AREAS,
+  type CheckinRow,
+  cfPath,
+  checkinShares,
+  spaceStepStreak,
 } from "@/lib/kpiExtra";
 import { REGION_LABEL, type Region, goalAt, history as uiuxHistory, scorecard as uiuxScorecard, todayJst } from "@/lib/uiuxScorecard";
 import {
@@ -402,9 +408,9 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
   const weeks = weeks9.slice(0, 8); // 済んだ8週
   const since = new Date(Date.parse(`${weeks9[0]}T00:00:00+09:00`)).toISOString();
 
-  const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes, portHist, hbRes, dealRes, deskRes, extraMetRes] = await Promise.all([
+  const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes, portHist, hbRes, dealRes, deskRes, extraMetRes, checkinRes, dueRes, repayRes] = await Promise.all([
     fetchDecisions(sb, since),
-    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow", "schedule_watch_meta", "kpi_portability"]),
+    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow", "schedule_watch_meta", "kpi_portability", "kpi_cf_path_settings"]),
     sb
       .from("metrics")
       .select("recorded_at,value,payload")
@@ -477,6 +483,14 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       .in("metric", ["kpi_wait_median_days", "kpi_todoist_overdue", "ai_usage_limit_hits"])
       .gte("recorded_at", weeks9[0])
       .order("recorded_at", { ascending: true }),
+    // アイテム458: 週1の1問・見直し待ちの判断の数・全体の返済比率（月1・最新の1件）
+    sb.from("owner_weekly_checkin").select("week_start,alloc,space_step").gte("week_start", weeks9[0]).order("week_start", { ascending: true }).limit(40),
+    sb
+      .from("owner_decisions")
+      .select("id", { count: "exact", head: true })
+      .lte("review_on", new Date(now + 9 * 3_600_000).toISOString().slice(0, 10))
+      .is("reviewed_on", null),
+    sb.from("metrics").select("recorded_at,value").eq("metric", "kpi_repayment_ratio").eq("entity", "all").order("recorded_at", { ascending: false }).limit(1),
   ]);
   const meta = new Map((metaRes.data || []).map((m) => [m.key as string, m as { value: string; updated_at: string | null }]));
 
@@ -804,6 +818,26 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
     const last = mon[mon.length - 1];
     const prev = mon[mon.length - 2];
     const fin = meta.get("finance_pushed_at");
+    // 目標への道筋（アイテム458 B）。1件あたりの CF の目安は設定値（Supabase の sync_meta）。公開リポには書かない
+    const perDeal = (() => {
+      try {
+        const v = meta.get("kpi_cf_path_settings")?.value;
+        const n = v ? Number((JSON.parse(v) as { per_deal_cf_yen?: number }).per_deal_cf_yen) : NaN;
+        return Number.isFinite(n) && n > 0 ? n : null;
+      } catch {
+        return null;
+      }
+    })();
+    const path = cfPath(mon.map((x) => x.sum), last?.ym ?? null, CF_TARGET_YEN, perDeal);
+    const etaText =
+      path.kind === "reached"
+        ? "目標に届いています"
+        : path.kind === "eta"
+          ? `今のペース（直近${mon.length}か月の傾き）だと ${path.eta}ごろ。目標は ${CF_PATH_TARGET_YEARS}（3〜4年）`
+          : path.kind === "flat"
+            ? `今のペースでは届かない（直近${mon.length}か月が横ばい〜下向き）。目標は ${CF_PATH_TARGET_YEARS}`
+            : "見込みは出せない（済んだ月が3か月に満たない）";
+    const dealsText = path.kind === "reached" ? "" : path.deals != null ? `・あと ${path.deals}件（足りない ${yen(path.gap as number)}÷1件の目安）` : "・あと何件: 1件あたりの目安が未設定";
     cards.push({
       id: "landlord_cf",
       name: "大家業：月 CF",
@@ -815,15 +849,17 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       better: "up",
       goal: CF_TARGET_YEN,
       sparkDates: mon.map((x) => x.ym),
-      target: `月 ${yen(CF_TARGET_YEN)}`,
+      detail: last ? `${etaText}${dealsText}` : undefined,
+      target: `月 ${yen(CF_TARGET_YEN)}（${CF_PATH_TARGET_YEARS}までに）`,
       state: !last ? "unconnected" : last.sum >= CF_TARGET_YEN ? "ok" : "behind",
       delta: last && prev ? deltaText(last.sum, prev.sum, "円") : null,
       deltaLabel: "前月比",
       spark: mon.map((x) => x.sum),
       sparkLabel: "月 CF（6か月）",
       freshness: fin?.value ? `財務の写し ${formatJstYmdHm(String(fin.value))}` : "写しの時刻なし",
-      source: "metrics cashflow（Zaim CSV から法人・個人別。/metrics と同じ）",
-      definition: "法人と個人の手残り（cashflow）の合計。今月は途中なので外し、済んだ月の最新で見る。",
+      source: "metrics cashflow（Zaim CSV から法人・個人別。/metrics と同じ）。1件あたりの目安は sync_meta kpi_cf_path_settings（設定値）",
+      definition:
+        "法人と個人の手残り（cashflow）の合計。今月は途中なので外し、済んだ月の最新で見る。道筋＝済んだ月（最大6か月）の傾き（最小二乗）で目標に届く月を見積もる。あと何件＝足りない額÷1件あたりの CF の目安（設定値・Mac の scripts/jarvis_owner_checkin.py cf-setting で置く。未設定なら出さない）。",
       href: "/metrics",
     });
   }
@@ -1115,9 +1151,13 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       unit: "件",
       better: "up",
       sparkDates: sparkDatesW,
-      detail: failed
-        ? `案件の表を読めませんでした（${dealRes.error?.message.slice(0, 60)}）`
-        : `候補（週ごと）: ${f.cand.slice(-4).join("→")}・問合せ（週ごと）: ${f.inq.slice(-4).join("→")}`,
+      detail:
+        (failed
+          ? `案件の表を読めませんでした（${dealRes.error?.message.slice(0, 60)}）`
+          : `候補（週ごと）: ${f.cand.slice(-4).join("→")}・問合せ（週ごと）: ${f.inq.slice(-4).join("→")}`) +
+        `。全体の返済比率（月1）: ${
+          repayRes.error ? "取得失敗" : repayRes.data?.length ? `${Number(repayRes.data[0].value)}%（${String(repayRes.data[0].recorded_at).slice(0, 7)}）` : "記録なし"
+        }`,
       target: "手数の目標は未定（前半＝候補・問合せから数える）",
       draft: true,
       state: failed ? "unconnected" : "draft",
@@ -1127,8 +1167,74 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       freshness: "案件の表 kurashift_re_deals",
       source: "kurashift_re_deals（候補＝作成日・問合せ＝inquiry_sent_at）",
       definition:
-        "週ごとの 候補→問合せ→内見→買付。候補＝その週に案件の表へ入った件数、問合せ＝問合せを送った件数。内見・買付は記録の口が無いので「記録なし」と出し、0 とは書かない（口ができたら数える）。数の目標は未定。",
+        "全体の返済比率は月1で1行（metrics kpi_repayment_ratio・Mac の scripts/jarvis_owner_checkin.py ratio で書く。取れなければ「記録なし」）。週ごとの 候補→問合せ→内見→買付。候補＝その週に案件の表へ入った件数、問合せ＝問合せを送った件数。内見・買付は記録の口が無いので「記録なし」と出し、0 とは書かない（口ができたら数える）。数の目標は未定。",
       href: "/properties",
+    });
+  }
+
+  /* N. 週1の1問（アイテム458 C） */
+  {
+    const rows = ((checkinRes.data || []) as CheckinRow[]).map((r) => ({ ...r, week_start: String(r.week_start).slice(0, 10) }));
+    const failed = !!checkinRes.error;
+    const li = weeks9.length - 1;
+    const space = checkinShares(rows, weeks9, "space");
+    const streak = spaceStepStreak(rows, weeks9);
+    const latest = [...rows].sort((a, b) => a.week_start.localeCompare(b.week_start)).pop();
+    const latestShares = latest
+      ? CHECKIN_AREAS.map((a) => `${a.label} ${checkinShares([latest], [latest.week_start], a.key)[0] ?? "—"}%`).join("・")
+      : null;
+    cards.push({
+      id: "weekly_checkin",
+      name: "週1の1問（時間配分と宇宙の一歩）",
+      value: failed ? "取得失敗" : !rows.length ? "記録なし" : `宇宙に一歩 ${streak}週連続`,
+      valueLabel: failed || !rows.length ? undefined : `最新の週: ${latest?.week_start.slice(5).replace("-", "/")}〜（配分は時間の割合）`,
+      num: failed || !rows.length ? null : streak,
+      prev: null,
+      unit: "週",
+      better: "up",
+      sparkDates: weeks9.map((x) => `${x.slice(5).replace("-", "/")}の週`),
+      detail: failed
+        ? `表を読めませんでした（${checkinRes.error?.message.slice(0, 60)}）`
+        : latestShares
+          ? `${latest?.week_start.slice(5).replace("-", "/")}〜の配分: ${latestShares}。宇宙に一歩: ${latest?.space_step == null ? "聞けず" : latest.space_step ? "進んだ" : "進まなかった"}`
+          : "大佐が土曜の見直しで書き込みます（scripts/jarvis_owner_checkin.py checkin）",
+      target: "宇宙に一歩を続ける（連続週の目標は未定）",
+      draft: true,
+      state: failed || !rows.length ? "unconnected" : "draft",
+      delta: null,
+      spark: space,
+      sparkLabel: "宇宙の時間の割合（%・週ごと。他の領域は補足）",
+      freshness: latest ? `最新 ${latest.week_start}` : "—",
+      stale: !latest || Date.parse(`${latest.week_start}T00:00:00+09:00`) < now - 10 * DAY,
+      source: "表 owner_weekly_checkin（大佐が土曜の見直しで書く）",
+      definition:
+        "週ごとの領域別の時間配分（宇宙・不動産・AIチーム・AIコンサル・家族・健康）と、宇宙に一歩進んだか。連続週＝新しい週から続けて「進んだ」の数（今週がまだ空なら先週から。進まなかった週・聞けなかった週・記録の無い週で切れる）。値が無い週は 0 にせず空欄。ひと言は画面に出さない。",
+    });
+  }
+
+  /* E. 見直し待ちの判断（アイテム458） */
+  {
+    const failed = !!dueRes.error;
+    const n = dueRes.count ?? 0;
+    cards.push({
+      id: "decision_review_due",
+      name: "見直し待ちの判断",
+      value: failed ? "取得失敗" : `${n}件`,
+      valueLabel: failed ? undefined : "見直し日を過ぎて、まだ見直していない判断",
+      num: failed ? null : n,
+      prev: null,
+      unit: "件",
+      better: "down",
+      goal: 0,
+      detail: failed ? `読めませんでした（${dueRes.error?.message.slice(0, 60)}）` : "一覧は Mac の scripts/jarvis_decisions_review_due.py list（番号・入口・日付だけ）",
+      target: "0件（見直し日が来たら見直す）",
+      state: failed ? "unconnected" : n === 0 ? "ok" : "behind",
+      delta: null,
+      spark: [],
+      freshness: "今の値",
+      source: "owner_decisions（review_on が今日以前で reviewed_on が空）",
+      definition:
+        "判断ログ（owner_decisions）の confidence（高・中・低）と review_on（見直し日）は判断に付けた時だけ入る（既存の行は空）。見直し日を過ぎて reviewed_on が空の判断の数。見直したら scripts/jarvis_decisions_review_due.py done で外す。推移はまだ残していない。",
     });
   }
 

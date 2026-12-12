@@ -44,3 +44,29 @@ test('使用量の上限: 週の最後の値、行が無い週は null', () => {
   const v = limitHitsWeekly([{ recorded_at: '2026-12-05', value: 0 }, { recorded_at: '2026-12-06', value: 1 }], ['2026-11-30', '2026-12-07']);
   assert.deepEqual(v, [1, null]);
 });
+
+import { cfSlope, cfPath, checkinShares, spaceStepStreak } from '../lib/kpiExtra.ts';
+
+test('月CFの道筋: 傾き・届く見込み・あと何件', () => {
+  assert.equal(cfSlope([1, 2]), null);
+  assert.equal(cfSlope([100, 200, 300]), 100);
+  const p = cfPath([100000, 150000, 200000], '2026-11', 500000, 50000);
+  assert.deepEqual([p.kind, p.gap, p.deals, p.eta], ['eta', 300000, 6, '2027年5月']);
+  assert.equal(cfPath([300000, 250000, 200000], '2026-11', 500000, null).kind, 'flat');
+  assert.equal(cfPath([300000, 250000, 200000], '2026-11', 500000, null).deals, null); // 設定が無ければ出さない
+  assert.equal(cfPath([100000, 200000], '2026-11', 500000, null).kind, 'unknown');
+  assert.equal(cfPath([], null, 500000, null).kind, 'unknown');
+  assert.equal(cfPath([600000, 600000, 600000], '2026-11', 500000, null).kind, 'reached');
+});
+
+test('週1の1問: 割合と宇宙の一歩の連続', () => {
+  const rows = [
+    { week_start: '2026-11-30', alloc: { space: 5, ai_team: 15 }, space_step: true },
+    { week_start: '2026-12-07', alloc: { space: 10, ai_team: 10 }, space_step: true },
+  ];
+  const w = ['2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14'];
+  assert.deepEqual(checkinShares(rows, w, 'space'), [null, 25, 50, null]);
+  assert.equal(spaceStepStreak(rows, w), 2); // 今週が空でも先週から
+  assert.equal(spaceStepStreak([{ week_start: '2026-12-07', alloc: {}, space_step: false }], w), 0);
+  assert.equal(spaceStepStreak([], w), 0);
+});
