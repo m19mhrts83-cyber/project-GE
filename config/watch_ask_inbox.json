@@ -1,0 +1,9 @@
+{
+  "_comment": "判断ボタンの受け取り（watch_ask_inbox.py deliver）の設定。ボットID・Slack ID は書かない（--bot で渡す）。",
+  "comment_command": ["orca", "bot", "item", "comment", "{item}", "--text", "{text}"],
+  "status_command": ["orca", "bot", "item", "set", "{item}", "--status", "in-progress"],
+  "set_in_progress": true,
+  "max_failures": 3,
+  "command_timeout_sec": 60,
+  "blocked_markers": ["Only a bot writes items"]
+}
