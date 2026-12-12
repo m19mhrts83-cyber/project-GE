@@ -62,3 +62,11 @@ orca automations create --bot 001 --name "判断ボタンの受け取り" --trig
 - iPhone の Slack でボタンを押した時、アプリ内ブラウザで自動の POST が動くか（動かなければ［これで答える］を押す）。
 - ボットの別チャット（automation の回）から、そのアイテムにコメントできるか。
 - `orca slack edit` は文字だけを差し替える。カード（題・ボタン）が消えて文に置き換わるか、カードが残るか（Slack の chat.update は blocks を渡さないと残す仕様）は Orca Cloud 側次第で、最初の実地で確かめる。残る場合も ✅ のリアクションは付く。ボタンで答えた問いは再度押しても「もう受けています」。声で答えた後に残ったボタンを押すと遅れた答えとして届く（DM の印は先の答えのまま）。
+
+## 判断デスクの行を自動で「回答済み」にする（2026-12-12・大佐の判断）
+
+- 紐付け: DM を送る時に `--triage-id <triage_items.id>`（繰り返し可）。台帳 `sent.jsonl` の `triage_ids` に残る。DB の列は足さない。
+- 閉じる条件: ボタン・`mark-answered`（その DM の紐付けがちょうど 1 つ）／アイテムの答え（`jarvis_orca_item_decisions_sync.py` が新しく記録した action=answer。そのアイテムに送った DM の紐付けの合わせがちょうど 1 つ）。
+- 閉じない: 紐付け無し・2 つ以上・`pending` 以外・読めない時・dry-run・見送りやただのコメント。行はそのまま残る。消去はしない。
+- 記録はデスクの「5 回答済み」と同じ: `triage_items.status=done`＋`payload.loopware_action.action=answered`、判断ログは `action=answered`（判断済み側）。外へは何も送らない（Gmail 既読・Slack・Todoist なし）。
+- 本体: `scripts/watch_ask_triage.py`、テスト: `scripts/tests/test_watch_ask_triage.py`。
