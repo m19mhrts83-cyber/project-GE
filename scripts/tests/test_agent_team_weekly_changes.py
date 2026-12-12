@@ -2,7 +2,7 @@
 import unittest
 from datetime import date
 
-from scripts.agent_team_weekly_changes import base_status, classify, diff_week, parse_registry, status_reason, week_start
+from scripts.agent_team_weekly_changes import base_status, classify, diff_week, parse_bots, parse_registry, status_reason, week_start
 
 
 class WeeklyChangesTest(unittest.TestCase):
@@ -40,6 +40,14 @@ class WeeklyChangesTest(unittest.TestCase):
         cur = parse_registry("agents:\n  '101': {name: A係, status: 候補}\n")
         self.assertEqual(diff_week({}, cur), [])  # 前の版が読めない時に「全員が新規」にしない
         self.assertEqual(parse_registry("agents: [壊れた"), {})
+
+    def test_orca_bot_new_counts_as_created(self):
+        old = parse_bots('{"bots":[{"code":"000","nickname":"大佐"}]}')
+        new = parse_bots('{"bots":[{"code":"000","nickname":"大佐"},{"code":"800","nickname":"ポン隊長"}]}')
+        rows = diff_week(old, new)
+        self.assertEqual([(r["kind"], r["id"]) for r in rows], [("created", "bot:800")])
+        self.assertEqual(diff_week({}, new), [])  # 前の版が無い週は比べない
+        self.assertEqual(parse_bots("壊れた"), {})
 
 
 if __name__ == "__main__":

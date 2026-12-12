@@ -3,16 +3,48 @@
   "week_rule": "月曜始まり・日曜終わり（日本時間）",
   "weeks": [
     {
+      "week_start": "2026-12-07",
+      "week_end": "2026-12-13",
+      "counts": {
+        "created": 1,
+        "up": 1,
+        "down": 0,
+        "stopped": 0,
+        "resumed": 0,
+        "removed": 0,
+        "flow_added": 0
+      },
+      "changes": [
+        {
+          "kind": "up",
+          "id": "315",
+          "name": "連携健全性点検係",
+          "from": "運用確認",
+          "to": "運用"
+        },
+        {
+          "kind": "created",
+          "id": "bot:800",
+          "name": "ポン隊長",
+          "from": "",
+          "to": "運用",
+          "group": "orca_bot"
+        }
+      ],
+      "flow_added": [],
+      "total": 49
+    },
+    {
       "week_start": "2026-11-30",
       "week_end": "2026-12-06",
       "counts": {
-        "created": 2,
-        "up": 0,
+        "created": 3,
+        "up": 2,
         "down": 0,
         "stopped": 1,
         "resumed": 0,
         "removed": 0,
-        "flow_added": 37
+        "flow_added": 44
       },
       "changes": [
         {
@@ -20,14 +52,14 @@
           "id": "117",
           "name": "物件調査代行係",
           "from": "",
-          "to": "設計中"
+          "to": "製作中"
         },
         {
           "kind": "created",
           "id": "118",
           "name": "号室入居台帳係",
           "from": "",
-          "to": "設計中"
+          "to": "製作中"
         },
         {
           "kind": "stopped",
@@ -36,6 +68,27 @@
           "from": "運用確認",
           "to": "停止",
           "reason": "318へ統合 2026-12-05"
+        },
+        {
+          "kind": "up",
+          "id": "613",
+          "name": "Zaim鮮度・二重取込係",
+          "from": "候補",
+          "to": "製作中"
+        },
+        {
+          "kind": "up",
+          "id": "614",
+          "name": "ポイント・還元ウォッチ係",
+          "from": "設計中",
+          "to": "製作中"
+        },
+        {
+          "kind": "created",
+          "id": "817",
+          "name": "UIUX磨き係",
+          "from": "",
+          "to": "設計中"
         }
       ],
       "flow_added": [
@@ -72,8 +125,28 @@
           "name": "号室入居台帳係"
         },
         {
+          "id": "121",
+          "name": ""
+        },
+        {
+          "id": "122",
+          "name": ""
+        },
+        {
+          "id": "123",
+          "name": ""
+        },
+        {
           "id": "211",
           "name": "返信案内下書き係"
+        },
+        {
+          "id": "221",
+          "name": ""
+        },
+        {
+          "id": "222",
+          "name": ""
         },
         {
           "id": "311",
@@ -102,6 +175,10 @@
         {
           "id": "319",
           "name": "アプリ安全点検係（仮）"
+        },
+        {
+          "id": "321",
+          "name": ""
         },
         {
           "id": "511",
@@ -186,9 +263,13 @@
         {
           "id": "816",
           "name": "Slack俯瞰連携係"
+        },
+        {
+          "id": "817",
+          "name": "UIUX磨き係"
         }
       ],
-      "total": 48
+      "total": 49
     },
     {
       "week_start": "2026-11-23",
@@ -527,22 +608,6 @@
     {
       "week_start": "2026-09-21",
       "week_end": "2026-09-27",
-      "counts": {
-        "created": 0,
-        "up": 0,
-        "down": 0,
-        "stopped": 0,
-        "resumed": 0,
-        "removed": 0,
-        "flow_added": 0
-      },
-      "changes": [],
-      "flow_added": [],
-      "total": 0
-    },
-    {
-      "week_start": "2026-09-14",
-      "week_end": "2026-09-20",
       "counts": {
         "created": 0,
         "up": 0,

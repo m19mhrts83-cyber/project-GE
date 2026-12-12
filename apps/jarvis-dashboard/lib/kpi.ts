@@ -226,7 +226,7 @@ const OWNER_SOURCES = new Set(["slack", "loopware", "dashboard", "kurashift"]);
 
 /**
  * 定義案: payload.decided_by が bot、または source_detail が script_… → ボット（事後報告）。
- * payload.decided_by / payload.source が owner、または人が押す入口（slack/loopware/dashboard/kurashift）→ 松野さん。
+ * payload.decided_by / payload.source / source_detail が owner、または人が押す入口（slack/loopware/dashboard/kurashift）→ 松野さん。
  * どちらでもない（DB トリガーや古い形）は数えない。
  */
 export function decisionWho(r: DecisionRow): DecisionWho {
@@ -234,7 +234,8 @@ export function decisionWho(r: DecisionRow): DecisionWho {
   const ps = (r.psrc || "").toLowerCase();
   const sd = (r.sd || "").toLowerCase();
   if (by === "bot" || ps === "bot" || sd.startsWith("script_")) return "bot";
-  if (by === "owner" || ps === "owner" || OWNER_SOURCES.has((r.source || "").toLowerCase())) return "owner";
+  // Orca のアイテム・チャット・Slack 等での松野さんの答えは script が代理で書き、source_detail="owner" を付ける（source は "script" のまま）
+  if (by === "owner" || ps === "owner" || sd === "owner" || OWNER_SOURCES.has((r.source || "").toLowerCase())) return "owner";
   return "other";
 }
 

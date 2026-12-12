@@ -43,12 +43,18 @@ def line_health(path: Path = LINE_HEALTH_PATH) -> dict[str, Any]:
     except (OSError, ValueError) as e:
         return {"error": f"読めない: {type(e).__name__}"}
     rate = d.get("textual_rate_pct")
+    seen, textual = d.get("decode_seen"), d.get("decode_textual")
+    # 率と補足の分母をそろえる: 補足に出す「見た N件のうち M件」から割る。
+    # 点検ファイルの textual_rate_pct は decode_rate_base（直近の少数件）で割った別の値で、補足と食い違っていた（2026-12-12）。
+    if isinstance(seen, (int, float)) and isinstance(textual, (int, float)) and seen > 0:
+        rate = round(100 * textual / seen, 1)
     if not isinstance(rate, (int, float)):
         return {"error": "textual_rate_pct が無い", "generated_at": d.get("generated_at")}
     return {
         "textual_rate_pct": float(rate),
         "decode_seen": d.get("decode_seen"),
         "decode_textual": d.get("decode_textual"),
+        "rate_base_in_file": d.get("decode_rate_base"),
         "generated_at": d.get("generated_at"),
     }
 
