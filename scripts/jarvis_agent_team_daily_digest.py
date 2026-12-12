@@ -2,7 +2,7 @@
 """AIエージェントチーム — Slack 日次集約（第1段階・通知のみ）。
 
 Todoist `agent_team` の列件数＋物件ゲート（114）の未判断Bを集計し、
-`#report` に1通投稿する。指示・承認ボタンは後段（第2/3段階）。
+`#report` には🔴/🟡の時だけ投稿（🟢は投稿せず state に記録・2026-12-12）。指示・承認ボタンは後段（第2/3段階）。
 
 レイアウト方針（2026-10-18）: iPhone 幅前提。件数を先頭1行、優先は最大5件・
 タイトルは短く省略、深いネスト・長パスは出さない。
@@ -37,6 +37,10 @@ JST = ZoneInfo("Asia/Tokyo")
 PY = sys.executable
 
 _OPEN_DECISIONS = ("yes", "no", "sent", "skipped")
+
+# 2026-12-11 松野さん（アイテム410）: #report は松野さんが読む物だけ。🟢は出さず控えに残す。
+# オーナー確認がこの件数以上たまったら🟡（積み上がり）。環境変数で調整可。
+_YELLOW_OWNER_N = int(os.environ.get("JARVIS_DIGEST_YELLOW_OWNER_N") or "10")
 
 # iPhone Slack 1行目安（全角換算）。超えたら末尾を省略
 _TITLE_MAX_CELLS = 22
@@ -318,6 +322,41 @@ def build_digest() -> tuple[str, dict]:
 
 
 
+def verdict(meta: dict) -> tuple[str, str]:
+    """(色, 理由)。🟢=正常（#report に出さない）／🟡=積み上がり／🔴=集計できない。"""
+    if meta.get("error"):
+        return "red", f"集計できません（{meta['error']}）"
+    n = int(meta.get("owner_confirm") or 0)
+    if n >= _YELLOW_OWNER_N:
+        return "yellow", f"オーナー確認が{n}件たまっています"
+    return "green", "正常"
+
+
+def alert_text(level: str, reason: str, meta: dict) -> str:
+    """🔴/🟡の時だけ #report に出す短文（5行以内）。"""
+    icon = "🔴" if level == "red" else "🟡"
+    return "\n".join(
+        [
+            f"【日次】{_today_short()} AIエージェントチーム",
+            f"判定: {icon} {reason}",
+            f"列件数: 確認{meta.get('owner_confirm', '-')}／進行{meta.get('progress', '-')}"
+            f"／未着手{meta.get('todo', '-')}／HOLD{meta.get('hold', '-')}",
+            f"物件B未決{meta.get('open_b', '-')}",
+            "見る→Todoist「AIエージェントチーム」オーナー確認列",
+        ]
+    )
+
+
+def record_run(st: dict, level: str, reason: str, meta: dict, *, posted: bool) -> None:
+    """動いている証拠（最後に動いた時刻と判定）。投稿しない日も必ず残す。"""
+    st["last_run_at"] = datetime.now(JST).isoformat()
+    st["last_verdict"] = level
+    st["last_reason"] = reason
+    st["last_posted_to_report"] = posted
+    st["last_meta"] = meta
+    _save_state(st)
+
+
 def post_slack(text: str, *, dry_run: bool) -> dict:
     if dry_run:
         return {"ok": True, "dry_run": True}
@@ -353,14 +392,33 @@ def main() -> int:
         print("⏭ state disabled")
         return 0
 
-    text, meta = build_digest()
-    print(text)
-    print("KURASHIFT_RESULT:" + json.dumps({"ok": True, **meta}, ensure_ascii=False))
+    try:
+        text, meta = build_digest()
+    except (Exception, SystemExit) as e:  # noqa: BLE001  集計失敗は🔴（黙って落とさない）
+        text, meta = "", {"date": _today(), "error": type(e).__name__}
+    level, reason = verdict(meta)
+    if level != "green":
+        text = alert_text(level, reason, meta)
+    print(text or f"判定: 🔴 {reason}")
+    print("KURASHIFT_RESULT:" + json.dumps({"ok": level != "red", "verdict": level, **meta}, ensure_ascii=False))
 
     if args.dry_run and not args.post:
         return 0
     if not args.post:
         print("（投稿するには --post。確認のみは --dry-run）", file=sys.stderr)
+        return 0
+
+    if level == "green":
+        # 正常は #report に出さない。実行の証拠だけ state と控えに残す。
+        record_run(st, level, reason, meta, posted=False)
+        try:
+            sys.path.insert(0, str(SCRIPTS))
+            import jarvis_quiet_report as quiet_report  # noqa: WPS433
+
+            quiet_report.record("agent_team_daily_digest", text)
+        except Exception as e:  # noqa: BLE001
+            print(f"# 控え保存 skip: {type(e).__name__}", file=sys.stderr)
+        print("⏭ 判定🟢のため #report には投稿しない（state に記録）")
         return 0
 
     if not args.force and st.get("last_post_date") == _today():
@@ -371,9 +429,8 @@ def main() -> int:
     print(f"slack: {pr}")
     if pr.get("ok"):
         st["last_post_date"] = _today()
-        st["last_meta"] = meta
         st["last_posted_at"] = datetime.now(JST).isoformat()
-        _save_state(st)
+    record_run(st, level, reason, meta, posted=bool(pr.get("ok")))
     return 0 if pr.get("ok") else 1
 
 

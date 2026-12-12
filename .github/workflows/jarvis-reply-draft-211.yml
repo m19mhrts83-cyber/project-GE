@@ -1,6 +1,8 @@
 # 211 返信案内下書き係 — 管理会社向け朝便（Graph）
 # 毎日 07:30 JST: materialize → night_triage(partner) → 正本 PUT → Slack
 #
+# 報告先（2026-12-12）: 正常は #report に出さない。起案の知らせは #ai-hub、失敗は #ops。
+# 動いた証拠は job_finish の heartbeat と .jarvis_state/reply_draft_211_last_run.json。
 # 送信はしない。Mac launchd は保険（GHA 緑化後に uninstall）。
 # 停止: Secrets JARVIS_REPLY_DRAFT_211_GHA_DISABLE=1 または本 schedule を外す。
 
