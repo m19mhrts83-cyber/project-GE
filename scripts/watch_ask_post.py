@@ -24,6 +24,11 @@ Watch の通知はカードのボタンを押せないので、通知に出る�
   期限切れ（7日・ボタンの期限と同じ）をまとめて: expire --bot-id 001
   開いている問いを見る: list --bot-id 001
   どれも orca slack edit/react を使うので、そのボットのチャットか定時の回から打つ。
+
+判断デスクの行との紐付け（2026-12-12）:
+  メール等の判断デスクの行（triage_items.id）についての問いは --triage-id <id> を付けて送る（繰り返し可）。
+  答えが記録されると（ボタン・mark-answered）、紐付けがちょうど 1 つに決まる時だけ、その行を「回答済み」にする。
+  付けない・2 つ以上付けた時は自動で閉じない（デスクの行はそのまま残る）。詳細は watch_ask_triage.py。
 """
 
 from __future__ import annotations
@@ -41,6 +46,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import watch_ask_lib as lib  # noqa: E402
+import watch_ask_triage as triage  # noqa: E402
 
 TO_ENV = "MATSUNO_SLACK_USER_ID"
 STAR = "⭐"
@@ -134,8 +140,8 @@ def post(to: str, card: dict[str, Any], runner: Any = None) -> tuple[int, str]:
     return 0, ref
 
 
-def sent_record(ask_id: str, bot_id: str, bot_name: str, item: str, card: dict[str, Any], options: list[str], recommend: int | None, ref: str) -> dict[str, Any]:
-    return {
+def sent_record(ask_id: str, bot_id: str, bot_name: str, item: str, card: dict[str, Any], options: list[str], recommend: int | None, ref: str, triage_ids: list[str] | None = None) -> dict[str, Any]:
+    rec = {
         "ask_id": ask_id,
         "event": "sent",
         "bot": bot_id,
@@ -147,6 +153,9 @@ def sent_record(ask_id: str, bot_id: str, bot_name: str, item: str, card: dict[s
         "ref": ref,
         "posted_at": lib.now_iso(),
     }
+    if triage_ids:
+        rec["triage_ids"] = list(triage_ids)
+    return rec
 
 
 # ---------------------------------------------------------------- 印（回答済み・取り下げ）
@@ -160,7 +169,7 @@ def _age_days(posted_at: str, now: float) -> float:
     return (now - t) / 86400
 
 
-def mark_main(argv: list[str], ledger: lib.Ledger | None = None, runner: Any = None, now: float | None = None) -> int:
+def mark_main(argv: list[str], ledger: lib.Ledger | None = None, runner: Any = None, now: float | None = None, closer: Any = None) -> int:
     cmd = argv[0]
     ap = argparse.ArgumentParser(prog=f"watch_ask_post.py {cmd}")
     ap.add_argument("--bot-id")
@@ -223,6 +232,10 @@ def mark_main(argv: list[str], ledger: lib.Ledger | None = None, runner: Any = N
         else:
             choice, label = None, a.text.strip()[:40]
         res, msg = lib.apply_mark(ledger, ask, "answered", choice=choice, label=label, via=a.via, runner=runner, dry_run=a.dry_run)
+        if res not in ("already", "dry_run"):
+            c_res, c_msg = (closer or triage.close_for_candidates)(triage.candidates_for_ask(ask), via=a.via, item=str(ask.get("item") or ""))
+            if c_res != "no_link":
+                print(f"判断デスクの行: {c_msg}")
     print(f"{ask['ask_id']} アイテム{ask.get('item')}: {msg}")
     return {"marked": 0, "dry_run": 0, "already": 0, "no_ref": 1, "edit_failed": 3}[res]
 
@@ -241,11 +254,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--question", required=True)
     ap.add_argument("--option", action="append", default=[], required=True)
     ap.add_argument("--recommend", type=int)
+    ap.add_argument("--triage-id", action="append", default=[], help="紐付ける判断デスクの行（triage_items.id）。繰り返し可。1つだけの時、答えで自動で回答済みになる")
     ap.add_argument("--to", help=f"宛先（user:… など）。既定は {TO_ENV} から")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(args)
 
     lib.load_private_env()
+    tids = triage.valid_ids(a.triage_id)
+    if len(tids) != len(a.triage_id):
+        print("--triage-id の形が違う（英数字・._:- の 6〜80 字）", file=sys.stderr)
+        return 2
+    if tids and a.item == "test":
+        print("試し（test）には --triage-id を付けられない", file=sys.stderr)
+        return 2
     ask_id = lib.new_ask_id()
     try:
         card = build_card(
@@ -273,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
         to = f"user:{uid}"
     rc, ref = post(to, card)
     if rc == 0:
-        lib.Ledger().append(sent_record(ask_id, a.bot_id, a.bot_name, a.item, card, a.option, a.recommend, ref))
+        lib.Ledger().append(sent_record(ask_id, a.bot_id, a.bot_name, a.item, card, a.option, a.recommend, ref, tids))
         print(f"ask_id={ask_id}")
         if not ref:
             print("（Slack の参照が取れず、答えた時の印は付けられない）", file=sys.stderr)

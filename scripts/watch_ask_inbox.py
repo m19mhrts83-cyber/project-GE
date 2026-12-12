@@ -38,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import watch_ask_lib as lib  # noqa: E402
+import watch_ask_triage as triage  # noqa: E402
 
 
 DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "config" / "watch_ask_inbox.json"
@@ -90,7 +91,7 @@ def _fmt(tpl: list[str], **kw: str) -> list[str]:
     return [t.format(**kw) for t in tpl]
 
 
-def deliver(bot: str, picks, cfg: dict, runner=None, fails_path: Path | None = None, ledger=None, mark_runner=None) -> int:
+def deliver(bot: str, picks, cfg: dict, runner=None, fails_path: Path | None = None, ledger=None, mark_runner=None, closer=None) -> int:
     """未届けを アイテムへコメント→done。0＝AI を起こす（届けられない物が残る）、1＝全部届いた／待ち（AI 不要）。
 
     冪等: コメントが通ってから done。done に失敗した行は次の回で再度 done だけ試す（コメントは二度打たない）。
@@ -133,6 +134,7 @@ def deliver(bot: str, picks, cfg: dict, runner=None, fails_path: Path | None = N
         if done:
             try:
                 print(f"{aid}: 届けた。DM の印: {mark_dm(done if isinstance(done, dict) else {'ask_id': aid}, ledger, mark_runner)}")
+                _print_desk(close_desk(done if isinstance(done, dict) else {"ask_id": aid}, ledger, closer))
             except OSError:
                 print(f"{aid}: 届けた（DM の印は付かず）")
     _save_fails(fails_path, fails)
@@ -141,6 +143,24 @@ def deliver(bot: str, picks, cfg: dict, runner=None, fails_path: Path | None = N
 
 def comment_text(row: dict) -> str:
     return f"判断ボタンで受けました：{row.get('choice')} {row.get('choice_label')}（{row.get('picked_at', '')}・ask_id={row.get('ask_id')}）"
+
+
+def close_desk(row: dict, ledger: lib.Ledger | None = None, closer=None) -> tuple[str, str]:
+    """答えた DM に判断デスクの行の紐付けがちょうど 1 つあれば、その行を「回答済み」にする。
+    紐付け無し・2 つ以上は何もしない（行はそのまま）。失敗しても届けは済んでいるので例外にしない。"""
+    ledger = ledger or lib.Ledger()
+    try:
+        ask = ledger.find(str(row.get("ask_id") or ""))
+        return (closer or triage.close_for_candidates)(
+            triage.candidates_for_ask(ask), via="button", item=str((ask or {}).get("item") or row.get("item") or "")
+        )
+    except Exception as e:  # noqa: BLE001
+        return "error", f"判断デスクの行は閉じず（{type(e).__name__}）"
+
+
+def _print_desk(res: tuple[str, str]) -> None:
+    if res[0] != "no_link":
+        print(f"  判断デスクの行: {res[1]}")
 
 
 def mark_dm(row: dict, ledger: lib.Ledger | None = None, runner=None) -> str:
@@ -157,7 +177,7 @@ def mark_dm(row: dict, ledger: lib.Ledger | None = None, runner=None) -> str:
     return msg
 
 
-def main(argv: list[str] | None = None, picks: lib.Picks | None = None, ledger: lib.Ledger | None = None, runner=None, cfg: dict | None = None, fails_path: Path | None = None, cmd_runner=None) -> int:
+def main(argv: list[str] | None = None, picks: lib.Picks | None = None, ledger: lib.Ledger | None = None, runner=None, cfg: dict | None = None, fails_path: Path | None = None, cmd_runner=None, closer=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("check", "pending", "deliver"):
@@ -184,7 +204,7 @@ def main(argv: list[str] | None = None, picks: lib.Picks | None = None, ledger: 
             return 0 if n else 1
         if a.cmd == "deliver":
             # 定時の事前チェックで使う（AI なし）。exit 0 の時だけ回（AI）が起きる
-            return deliver(a.bot, picks, cfg or load_config(), cmd_runner, fails_path, ledger, runner)
+            return deliver(a.bot, picks, cfg or load_config(), cmd_runner, fails_path, ledger, runner, closer)
         if a.cmd == "pending":
             for row in picks.pending(a.bot):
                 print(json.dumps({**row, "comment": comment_text(row)}, ensure_ascii=False))
@@ -194,6 +214,8 @@ def main(argv: list[str] | None = None, picks: lib.Picks | None = None, ledger: 
         print("届けた印を付けた" if row else "もう届け済みか、見つからない")
         if row and not a.no_mark:
             print(f"DM の印: {mark_dm(row if isinstance(row, dict) else {'ask_id': a.ask_id}, ledger, runner)}")
+        if row:
+            _print_desk(close_desk(row if isinstance(row, dict) else {"ask_id": a.ask_id}, ledger, closer))
         return 0 if row else 1
     except ValueError as e:
         print(f"引数が正しくない: {e}", file=sys.stderr)

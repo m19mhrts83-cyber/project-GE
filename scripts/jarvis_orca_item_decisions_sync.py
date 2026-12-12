@@ -32,8 +32,10 @@ from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from jarvis_owner_decision_log import (  # noqa: E402
-    _load_env_file, contract_row, insert_new_rows, supabase_client,
+    _load_env_file, contract_row, existing_idem_keys, insert_new_rows, supabase_client,
 )
+import watch_ask_lib  # noqa: E402
+import watch_ask_triage  # noqa: E402
 
 JST = timezone(timedelta(hours=9))
 SURFACE = "orca_item"
@@ -209,7 +211,28 @@ def since_ms_for(arg_since: str | None, state: dict) -> int:
     return int(datetime(d.year, d.month, d.day, tzinfo=JST).timestamp() * 1000)
 
 
-def sync(*, since: str | None, apply: bool, run: Runner = orca_json, verbose: bool = False) -> dict[str, Any]:
+def close_answered_desk_rows(new_rows: list[dict[str, Any]], asks: dict[str, Any], closer: Any = None) -> list[tuple[str, str, str]]:
+    """今回新しく記録した「答え」（action=answer）のアイテムに、判断デスクの行の紐付けがちょうど 1 つあれば「回答済み」にする。
+    紐付けは DM を送る時の --triage-id（台帳）。無い・2 つ以上は閉じない。見送り・ただのコメントは答えに数えない。
+    返り値は (アイテム番号, 結果, 説明) の列（紐付け無しは入れない）。"""
+    closer = closer or watch_ask_triage.close_for_candidates
+    out: list[tuple[str, str, str]] = []
+    seen: set[str] = set()
+    for r in new_rows:
+        if r.get("action") != "answer":
+            continue
+        n = str(r.get("target_id"))
+        if n in seen:
+            continue
+        seen.add(n)
+        res, msg = closer(watch_ask_triage.candidates_for_item(asks, n), via="item", item=n)
+        if res != "no_link":
+            out.append((n, res, msg))
+    return out
+
+
+def sync(*, since: str | None, apply: bool, run: Runner = orca_json, verbose: bool = False,
+         ledger: Any = None, closer: Any = None) -> dict[str, Any]:
     """見張り（jarvis_record_health_watch）からも呼ぶ本体。"""
     state = load_state()
     started = int(time.time() * 1000)
@@ -218,7 +241,15 @@ def sync(*, since: str | None, apply: bool, run: Runner = orca_json, verbose: bo
     sb = supabase_client()
     if sb is None:
         raise RuntimeError("supabase env missing")
+    have = existing_idem_keys(sb, [r["payload"]["idem_key"] for r in rows])
+    new_rows = [r for r in rows if r["payload"]["idem_key"] not in have]
     res = insert_new_rows(sb, rows, apply=apply)
+    if apply and new_rows:
+        try:
+            asks = (ledger or watch_ask_lib.Ledger()).asks()
+            res["desk_closed"] = [x for x in close_answered_desk_rows(new_rows, asks, closer)]
+        except Exception as exc:  # noqa: BLE001  判断ログの取り込みは止めない
+            res["desk_closed"] = [("-", "error", f"{type(exc).__name__}")]
     res.update({"items_scanned": n_items, "since": datetime.fromtimestamp(since_ms / 1000, JST).isoformat()})
     if verbose:
         res["rows"] = rows
@@ -297,6 +328,8 @@ def main(argv: list[str] | None = None) -> int:
     mode = "apply" if args.apply else "dry-run"
     print(f"[{mode}] {res['since'][:16]} 以降・アイテム {res['items_scanned']} 件を見た・答え {res['candidates']} 件"
           f"・既にある {res['already']}・新規 {res['new']}・書いた {res['inserted']}")
+    for n, r, msg in res.get("desk_closed") or []:
+        print(f"  アイテム{n} の答え → 判断デスクの行: {msg}")
     if not args.apply:
         for r in (res.get("rows") or [])[-args.show:]:
             print(f"  #{r['target_id']} {str(r.get('decided_at'))[:16]} {r['action']}: {(r.get('final_text') or '')[:50]!r}")
