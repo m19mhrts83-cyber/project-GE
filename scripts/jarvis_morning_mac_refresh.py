@@ -1508,6 +1508,12 @@ def main() -> int:
                 rc_m = subprocess.call([exe, str(mac_kpi_py), "--push"], cwd=str(REPO), timeout=180,
                                        stdout=subprocess.DEVNULL)
                 results["steps"]["kpi_mac_push"] = rc_m
+            # KPI タブ「人に渡せる作り」（アイテム455）: 毎日数えて写す。月曜は週の報告（悪化した時だけ Slack）
+            port_py = REPO / "scripts" / "jarvis_portability_scan.py"
+            if port_py.is_file():
+                port_cmd = [exe, str(port_py), "--push"] + (["--weekly"] if datetime.now().weekday() == 0 else [])
+                rc_p = subprocess.call(port_cmd, cwd=str(REPO), timeout=240, stdout=subprocess.DEVNULL)
+                results["steps"]["portability_kpi"] = rc_p
     except Exception as e:
         print(f"# zaim morning extras failed: {e}", file=sys.stderr)
         results["steps"]["zaim_refresh_queue"] = -1

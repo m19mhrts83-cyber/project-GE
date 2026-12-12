@@ -26,6 +26,10 @@ import {
   monthlyCf,
   paceWeekly,
   parseZaimKpi,
+  parsePortabilityKpi,
+  PORTABILITY_GOAL,
+  PORTABILITY_KIND_LABEL,
+  type PortabilityKpi,
   projectEta,
   scheduleHealth,
   splitGraduated,
@@ -386,9 +390,9 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
   const weeks = weeks9.slice(0, 8); // 済んだ8週
   const since = new Date(Date.parse(`${weeks9[0]}T00:00:00+09:00`)).toISOString();
 
-  const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes] = await Promise.all([
+  const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes, portHist] = await Promise.all([
     fetchDecisions(sb, since),
-    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow", "schedule_watch_meta"]),
+    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow", "schedule_watch_meta", "kpi_portability"]),
     sb
       .from("metrics")
       .select("recorded_at,value,payload")
@@ -427,6 +431,13 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       .select("recorded_at,entity,payload")
       .eq("metric", "kpi_flow_week")
       .in("entity", ["orca", "todoist"])
+      .gte("recorded_at", weeks9[0])
+      .order("recorded_at", { ascending: true }),
+    sb
+      .from("metrics")
+      .select("recorded_at,value")
+      .eq("metric", "kpi_portability_score")
+      .eq("entity", "score")
       .gte("recorded_at", weeks9[0])
       .order("recorded_at", { ascending: true }),
   ]);
@@ -815,6 +826,43 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
     });
   }
 
+  /* G. 人に渡せる作り（アイテム455） */
+  let port: PortabilityKpi | null = null;
+  {
+    port = parsePortabilityKpi(meta.get("kpi_portability")?.value);
+    const pts = ((portHist.data || []) as { recorded_at: string; value: number }[]).map((r) => ({ day: r.recorded_at, value: Number(r.value) }));
+    const score = port?.score ?? null;
+    cards.push({
+      id: "portability",
+      name: "人に渡せる作り（個人の値が分かれているか）",
+      value: score == null ? "未接続" : `${score}点`,
+      valueLabel: score == null ? undefined : "0〜100（0.4×直書きゼロのファイル＋0.3×設定の一覧化＋0.3×渡す手順）",
+      num: score,
+      prev: valueDaysAgo(pts, now, 7),
+      unit: "点",
+      digits: 1,
+      better: "up",
+      goal: PORTABILITY_GOAL,
+      sparkDates: weeks9.map((x) => `${x.slice(5).replace("-", "/")}の週`),
+      detail: port
+        ? `直書き ${port.A_hardcoded}件（少ないほど良い）・直書きゼロのファイル ${port.B_clean_file_pct ?? "—"}%・設定の一覧化 ${port.C_listed_pct ?? "—"}%・渡す手順 ${port.D_handover_pct ?? "—"}%` +
+          (port.unmeasured.length ? `。未計測: ${port.unmeasured.join("・")}` : "")
+        : "Mac からの写しがまだ届いていません（送り方は定義の中）",
+      target: `${PORTABILITY_GOAL}点（3か月後の案: 直書きゼロのファイル 85%・設定の一覧化 95%・渡す手順 60%）`,
+      draft: true,
+      state: score == null ? "unconnected" : score >= PORTABILITY_GOAL ? "ok" : "behind",
+      delta: score != null ? deltaText(score, valueDaysAgo(pts, now, 7), "点", 1) : null,
+      spark: weeklyLast(pts, weeks9),
+      sparkLabel: "まとめの点（週の最後の値）",
+      freshness: port ? `計測 ${formatJstYmdHm(port.generated_at)}` : "—",
+      stale: !port || (ageLabel(port.generated_at, now).hours ?? 99) > 48,
+      source: "sync_meta.kpi_portability と metrics kpi_portability_score（Mac の朝の更新が scripts/jarvis_portability_scan.py --push で毎日）",
+      definition:
+        "個人の値（ホームの絶対パス・メール・電話・Slack/Supabase/Drive の ID・本人家族会社の名前・住所・会員番号）がコードに直書きされていないかを数える。照合する個人の値の一覧は公開リポに置かず、Mac の .env.jarvis_private と私的リポから読む。画面・ログに出すのは件数・パス・種類だけで、当たった値は出さない。A 直書き件数（行×種類）／B 直書きゼロのコードファイルの割合／C コードが読む個人の値の変数のうち見本ファイル（config/personal.example.env）に載っている割合／D 社員・スキル・アプリの資料のうち「人に渡す時に変える所」「入れる物の一覧」の節を両方持つ割合。点＝0.4×B＋0.3×C＋0.3×D。目標は案（決めるのは松野さん）。書き方の手本: docs/人に渡せる作り_書き方の手本_20261212.md。",
+      href: "/kpi#portability-detail",
+    });
+  }
+
   /* D. 大きなプロジェクト */
   const mac = (() => {
     try {
@@ -1189,6 +1237,48 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
           </section>
         </>
       )}
+      </details>
+
+      <details className="kpi-fold" id="portability-detail">
+        <summary>
+          <span>人に渡せる作りの詳細</span>
+          <span className="meta">{port ? `直書き ${port.A_hardcoded}件・${port.files_total}ファイル` : "値なし"}</span>
+        </summary>
+        {!port ? (
+          <p className="meta">まだ値がありません。Mac で scripts/jarvis_portability_scan.py --push を実行すると出ます。</p>
+        ) : (
+          <>
+            <p className="meta">
+              計測 {formatJstYmdHm(port.generated_at)}。値そのものは載せません（件数・パス・種類だけ）。私的リポ・ボットの分は場所の単位までです。
+            </p>
+            <p className="billing-summary-kicker">種類別（行×種類の件数）</p>
+            <ul className="kpi-decide">
+              {Object.entries(port.by_kind).map(([k, n]) => (
+                <li key={k}>{PORTABILITY_KIND_LABEL[k] || k}：{n}件</li>
+              ))}
+            </ul>
+            <p className="billing-summary-kicker">場所（室・アプリ）別の上位</p>
+            <ul className="kpi-decide">
+              {Object.entries(port.by_area).map(([k, n]) => (
+                <li key={k}>{k}：{n}件</li>
+              ))}
+            </ul>
+            <p className="billing-summary-kicker">直書きの多い上位ファイル</p>
+            <ul className="kpi-decide">
+              {port.top_files.map((f) => (
+                <li key={f.path}>
+                  <code>{f.path}</code>：{f.count}件（{Object.entries(f.kinds).map(([k, n]) => `${PORTABILITY_KIND_LABEL[k] || k} ${n}`).join("・")}）
+                </li>
+              ))}
+            </ul>
+            <p className="billing-summary-kicker">設定の一覧化・渡す手順</p>
+            <p className="meta">
+              見本ファイルに無い個人の値の変数: {Math.max(0, port.C.used - port.C.listed)}/{port.C.used}
+              {port.C.missing.length ? `（${port.C.missing.slice(0, 8).join("・")}${port.C.missing.length > 8 ? " ほか" : ""}）` : ""}。
+              渡す手順が整った資料: {port.D.ok}/{port.D.total}（{Object.entries(port.D.by_kind).map(([k, v]) => `${k} ${v.ok}/${v.total}`).join("・")}）。
+            </p>
+          </>
+        )}
       </details>
 
       <details className="kpi-fold">

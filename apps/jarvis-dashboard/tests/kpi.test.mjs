@@ -5,7 +5,7 @@ import {
   sortCards, weekStartJst, lastWeeks, deltaText, decisionWho, decisionWeekly, promotedCount, paceWeekly,
   scheduleHealth, monthlyCf, parseZaimKpi, zaimState, weeklyLast, valueDaysAgo, splitGraduated, diaryDays, projectEta,
   judgeChange, worseningStreak, achievement, deltaInfo, kpiSignal, sortBySignal,
-  deltaLine, diaryScore, diaryAverage,
+  deltaLine, diaryScore, diaryAverage, parsePortabilityKpi,
 } from '../lib/kpi.ts';
 
 const NOW = Date.parse('2026-12-08T12:00:00+09:00'); // 火曜
@@ -229,4 +229,14 @@ test('デイリーログ: 大きな数字は推移の線（日ごとの点）の
   assert.deepEqual(days.map(diaryScore), [100, 50, 0, 100, null]);
   assert.equal(diaryAverage(days), 63);
   assert.equal(diaryAverage([days[4]]), null);
+});
+
+test('人に渡せる作りの写しを読む（値は無く、足りない所は既定値）', () => {
+  assert.equal(parsePortabilityKpi(null), null);
+  assert.equal(parsePortabilityKpi('{"x":1}'), null);
+  const p = parsePortabilityKpi(JSON.stringify({ generated_at: '2026-12-12T07:00:00+09:00', score: 54.3, A_hardcoded: 10, files_total: 3 }));
+  assert.equal(p.score, 54.3);
+  assert.deepEqual(p.top_files, []);
+  assert.deepEqual(p.unmeasured, []);
+  assert.equal(p.C.used, 0);
 });

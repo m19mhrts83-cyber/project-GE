@@ -419,6 +419,59 @@ export function zaimState(k: ZaimKpi["kpi"] | null | undefined): "ok" | "behind"
   return k.ok_ratio >= 100 && k.stopped === 0 && !(k.needs_decision ?? 0) ? "ok" : "behind";
 }
 
+/* ---------- 人に渡せる作り（アイテム455） ---------- */
+
+/** scripts/jarvis_portability_scan.py が sync_meta.kpi_portability へ写す形。値は無く、件数・パス・種類だけ */
+export type PortabilityKpi = {
+  generated_at: string;
+  score: number | null;
+  A_hardcoded: number;
+  B_clean_file_pct: number | null;
+  C_listed_pct: number | null;
+  D_handover_pct: number | null;
+  files_total: number;
+  by_kind: Record<string, number>;
+  by_area: Record<string, number>;
+  top_files: { path: string; area: string; count: number; kinds: Record<string, number> }[];
+  C: { used: number; listed: number; missing: string[] };
+  D: { total: number; ok: number; by_kind: Record<string, { total: number; ok: number }>; lacking: string[] };
+  unmeasured: string[];
+};
+
+export const PORTABILITY_GOAL = 80;
+
+export const PORTABILITY_KIND_LABEL: Record<string, string> = {
+  home_path: "ホームの絶対パス",
+  email: "メールアドレス",
+  phone: "電話番号",
+  slack_id: "Slack の ID",
+  supabase: "Supabase の ref・URL",
+  google_id: "Drive/Sheets の ID",
+  person_name: "本人・家族・会社の名前",
+  address: "住所",
+  member_no: "会員番号",
+  personal_misc: "その他の個人の値",
+};
+
+export function parsePortabilityKpi(raw: unknown): PortabilityKpi | null {
+  if (!raw) return null;
+  try {
+    const v = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!v || typeof v !== "object" || typeof v.A_hardcoded !== "number") return null;
+    return {
+      ...v,
+      by_kind: v.by_kind && typeof v.by_kind === "object" ? v.by_kind : {},
+      by_area: v.by_area && typeof v.by_area === "object" ? v.by_area : {},
+      top_files: Array.isArray(v.top_files) ? v.top_files : [],
+      C: v.C && typeof v.C === "object" ? { used: 0, listed: 0, missing: [], ...v.C } : { used: 0, listed: 0, missing: [] },
+      D: v.D && typeof v.D === "object" ? { total: 0, ok: 0, by_kind: {}, lacking: [], ...v.D } : { total: 0, ok: 0, by_kind: {}, lacking: [] },
+      unmeasured: Array.isArray(v.unmeasured) ? v.unmeasured : [],
+    } as PortabilityKpi;
+  } catch {
+    return null;
+  }
+}
+
 /** 日ごとの値を、週の最後の値に寄せる（古い→新しい） */
 export function weeklyLast(points: { day: string; value: number }[], weeks: string[]): (number | null)[] {
   const out: (number | null)[] = weeks.map(() => null);
