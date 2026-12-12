@@ -95,6 +95,22 @@ class GrokTests(unittest.TestCase):
         self.assertEqual((a20["key"], a20["stage"]), ("policy:grok", "remain20"))
         self.assertEqual((a10["key"], a10["stage"]), ("policy:grok", "remain10"))
 
+    def test_muted_before_reset(self):
+        # 12/12 松野さん: 回復まで24時間を切ったら 20%・10% もペースも出さない
+        self.assertEqual(w.judge_grok(self.g(93, reset_in=23 * H), NOW), [])
+        self.assertEqual(w.judge_grok(self.g(82, reset_in=10 * H), NOW), [])
+        self.assertEqual(w.judge_grok(self.g(99, reset_in=12 * H), NOW), [])
+        self.assertEqual(w.judge_grok(self.g(93, reset_in=25 * H), NOW)[0]["stage"], "remain10")
+
+    def test_pace_still_shown_before_mute(self):
+        # 経過60%で使用75% → 1.25倍。回復まで2.8日なのでペースは出る
+        a = w.judge_grok(self.g(75, reset_in=int(2.8 * DAY)), NOW)
+        self.assertEqual(keys(a), ["pace:grok:weekly"])
+
+    def test_stale_still_shown_before_reset(self):
+        a = w.judge_grok(self.g(50, age_h=72, reset_in=10 * H), NOW)
+        self.assertEqual(keys(a), ["stale:grok"])
+
     def test_freshest_reading_wins(self):
         rs = self.g(100, age_h=300) + self.g(30, age_h=2, reset_in=5 * DAY)
         self.assertEqual(w.judge_grok(rs, NOW), [])
@@ -177,6 +193,15 @@ class WeeklyTests(unittest.TestCase):
         self.assertIn("fetch:cursor_web", rep["repeats"])
         self.assertTrue(any("Chrome 取得" in s for s in rep["suggestions"]))
         self.assertIn("警告 2件", w.render_weekly(rep))
+
+    def test_open_long_skips_planned_cursor_out(self):
+        def r(key, since, stage=None):
+            return {"action": "alert", "target_id": key, "decided_at": w.iso(NOW - DAY),
+                    "payload": {"since": w.iso(since), "day": w.day_of(NOW - DAY), "stage": stage}}
+        rep = w.weekly_summary([r("policy:cursor", NOW - 5 * DAY, "out")], NOW)
+        self.assertFalse(any("3日以上" in s for s in rep["suggestions"]))
+        rep = w.weekly_summary([r("fetch:codex", NOW - 5 * DAY)], NOW)
+        self.assertTrue(any("3日以上" in s for s in rep["suggestions"]))
 
     def test_zero(self):
         rep = w.weekly_summary([], NOW)

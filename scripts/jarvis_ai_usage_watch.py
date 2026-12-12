@@ -65,6 +65,7 @@ PACE_OVER = 1.10                # 使用率 ÷ 経過率 がこれ以上、か�
 FIVE_HOUR_HIGH = 90.0           # 5時間枠はペースでなく、この％以上で知らせる
 CODEX_LOW_REMAIN = 10.0         # 方針: Codex 残り10%以下 → ChatGPT 枠はジュゲム専用
 GROK_REMAIN_STAGES = (10.0, 20.0)  # 方針: ホーク残り20%・10%で番頭さんへ引き継ぎ
+GROK_MUTE_BEFORE_RESET_H = 24   # 方針: 回復まで24時間を切ったらホークの残量・ペースの知らせは出さない（12/12 松野さん）
 EVENTS_KEEP = 300
 PERIOD_SEC = {"five_hour": 5 * 3600, "weekly": 7 * 86400, "monthly": 30 * 86400}
 
@@ -288,6 +289,8 @@ def judge_grok(readings: list[dict[str, Any]], now: float) -> list[dict[str, Any
     reset = g.get("resets_at_ts")
     if reset and reset <= now:
         return []  # 回復済みのはず。次の読みを待つ
+    if reset and reset - now < GROK_MUTE_BEFORE_RESET_H * 3600:
+        return []  # 回復前24時間は残量・ペースの知らせを出さない（使い切ってよい）
     remain = 100 - float(g["used_percent"])
     out: list[dict[str, Any]] = []
     for line in GROK_REMAIN_STAGES:  # 10 → 20 の順に見る（厳しい方を先に）
@@ -532,7 +535,11 @@ def weekly_summary(rows: list[dict[str, Any]], now: float) -> dict[str, Any]:
             break
     if durs and statistics.median(durs) > 24 * 60 and len(sugg) < 3:
         sugg.append(f"直るまでの中央値が{dur_text(statistics.median(durs))}。#ai-hub の一手が届いているか、手順の書き方を見直す候補")
-    open_long = [r for r in alerts if (now - (parse_ts((r.get("payload") or {}).get("since")) or now)) > 3 * 86400]
+    def planned_out(r: dict[str, Any]) -> bool:  # 方針どおりの使い切り（Cursor 月枠）は「直っていない」に数えない
+        return r.get("target_id") == "policy:cursor" and (r.get("payload") or {}).get("stage") == "out"
+
+    open_long = [r for r in alerts if not planned_out(r)
+                 and (now - (parse_ts((r.get("payload") or {}).get("since")) or now)) > 3 * 86400]
     if open_long and len(sugg) < 3:
         sugg.append("3日以上直っていない警告がある。持ち主を決めるか、閾値が厳しすぎないか見直す候補")
     if not sugg:
