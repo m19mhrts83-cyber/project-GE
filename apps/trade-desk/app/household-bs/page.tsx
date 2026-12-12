@@ -1,3 +1,4 @@
+import { withoutPaperSnapshots } from "@/lib/paperSnapshots";
 import Shell from "@/components/Shell";
 import HouseholdBsAdvicePanel from "@/components/HouseholdBsAdvicePanel";
 import HouseholdBsPanel from "@/components/HouseholdBsPanel";
@@ -121,7 +122,7 @@ async function composeLive(
   return composeHouseholdBs({
     year,
     grain: "year",
-    portfolioSnaps: portfolioSnaps ?? [],
+    portfolioSnaps: withoutPaperSnapshots(portfolioSnaps),
     securitiesSnaps: securitiesSnaps ?? [],
     liquiditySnaps: liqSnaps ?? [],
     liquidityLabels: liqLabels,

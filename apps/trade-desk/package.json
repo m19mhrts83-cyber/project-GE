@@ -20,7 +20,7 @@
     "pretest:decisions": "node scripts/gen-private-data.mjs",
     "test:decisions": "npx --yes tsx lib/kurashiftDecisionLog.selftest.ts && npx --yes tsx lib/botGuard.selftest.ts",
     "pretest:paper": "node scripts/gen-private-data.mjs",
-    "test:paper": "npx --yes tsx lib/paperScorecard.selftest.ts",
+    "test:paper": "npx --yes tsx lib/paperScorecard.selftest.ts && npx --yes tsx lib/paperSnapshots.selftest.ts",
     "paper:scorecard": "npx --yes tsx scripts/paperScorecard.ts",
     "pretest:assets": "node scripts/gen-private-data.mjs",
     "test:assets": "node --test tests/asset618.test.mjs"
