@@ -41,6 +41,8 @@ type Body = {
   engine?: string;
   to?: string;
   account?: string;
+  /** 呼び出し元（loopware の currentActor）。gmail_draft で bot を止める */
+  actor?: string;
 };
 
 /** Mac の係（scripts/jarvis_flat_ai_worker.py）は 60 秒ごとに sync_meta へ生存報告する */
@@ -112,6 +114,12 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
   }
 
   if (op === "gmail_draft") {
+    // ボットの入口からは作らせない（loopware 側の botForbidden と二重の守り。/api/g/ma と同じ考え）
+    // actor が無い呼び出しも作らない（守りを外さない）
+    const actor = String(b.actor || "");
+    if (!actor || actor === "bot") {
+      return out({ ok: false, message: "ボット用の入り口では、この操作はできません。", code: "bot_forbidden" }, 403);
+    }
     const r = await createReplyGmailDraft(id, {
       body: draft,
       to: String(b.to || "").trim() || undefined,

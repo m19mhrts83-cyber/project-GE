@@ -22,7 +22,8 @@ for (const p of GUARDED) {
 
 test('Jarvis への送信・状態変更は、ボットなら呼ばない', () => {
   const s = src('lib/desk.ts');
-  assert.equal((s.match(/actor === "bot"/g) || []).length, 2);
+  // 送信・状態変更の2つ＋Gmail 下書き保存（2026-12-12）
+  assert.equal((s.match(/actor === "bot"/g) || []).length, 3);
 });
 
 test('middleware は外から付けた actor を捨てて Cookie から付け直す', () => {

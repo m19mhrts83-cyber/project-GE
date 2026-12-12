@@ -43,3 +43,11 @@ test('受信箱の名前をそろえる', () => {
   assert.equal(r.normSender('x'), '');
   assert.equal(r.mailboxLabel('livingsupport'), 'admin（会社）');
 });
+
+test('一時エラーで確かめられない名義は選べるまま「未確認」。estate なら既定も estate のまま', () => {
+  const checks = [{ key: 'estate', ok: false, unverified: true }, { key: 'admin', ok: true }];
+  const e = r.senderOptions(checks).find((o) => o.k === 'estate');
+  assert.equal(e.usable, true);
+  assert.match(e.note, /未確認/);
+  assert.equal(r.defaultSender(checks), 'estate');
+});

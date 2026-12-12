@@ -30,7 +30,32 @@ export type SenderStatus = {
   email?: string;
   /** 送れない理由（画面に出す短い文。トークン値は含めない） */
   reason?: string;
+  /** 一時的なエラー（通信・429・5xx）で確かめられなかった。送れないとは決めない（選べるまま） */
+  unverified?: boolean;
 };
+
+/**
+ * getProfile の失敗を「送れないと確定（失効・権限なし）」と「一時的（確かめられない）」に分ける。
+ * 確定は ok:false、一時的は unverified（画面は「未確認」で選べるまま・既定も estate のまま）。
+ */
+export function classifyProfileError(err: unknown): "revoked" | "forbidden" | "transient" {
+  const e = err as { code?: unknown; status?: unknown; response?: { status?: unknown } } | null;
+  const status = Number(e?.response?.status ?? e?.status ?? e?.code) || 0;
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  if (msg.includes("invalid_grant") || msg.includes("invalid_rapt") || msg.includes("unauthorized_client")) return "revoked";
+  if (status === 401) return "revoked";
+  if (status === 403 && !/rate ?limit|quota|usagelimit/.test(msg)) return "forbidden";
+  if (msg.includes("insufficient") && msg.includes("scope")) return "forbidden";
+  return "transient";
+}
+
+/** 同じ実アドレスを持つ別の名義（あれば）。送信・下書きの直前の照合に使う */
+export function duplicateOf(account: string, email: string, others: { key: string; email?: string }[]): string | null {
+  const e = String(email || "").trim().toLowerCase();
+  if (!e) return null;
+  const hit = others.find((o) => o.key !== account && String(o.email || "").trim().toLowerCase() === e);
+  return hit ? hit.key : null;
+}
 
 /**
  * 別の名義と同じ実アドレスになっている名義を「送れない」にする（例: m19m の env に estate のトークン）。
@@ -50,7 +75,8 @@ export function markDuplicateSenders(list: SenderStatus[]): SenderStatus[] {
 
 /** 既定の送信元: estate が送れれば estate。送れなければ送れる最初の名義、何も無ければ estate のまま */
 export function pickDefaultSender(statuses: SenderStatus[]): SenderKey {
-  const ok = (k: SenderKey) => statuses.some((s) => s.key === k && s.ok);
+  // 確かめられなかった名義（一時エラー）も既定に残す（読取失敗を「送れない」にしない）
+  const ok = (k: SenderKey) => statuses.some((s) => s.key === k && (s.ok || s.unverified));
   if (ok(DEFAULT_SENDER)) return DEFAULT_SENDER;
   const first = SENDER_KEYS.find((k) => ok(k));
   return first || DEFAULT_SENDER;

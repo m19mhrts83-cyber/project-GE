@@ -357,7 +357,7 @@ export type DraftResult = {
   gemini?: boolean;
   engine?: DraftEngine;
   /** senders のとき: 送信元ごとに送れるか（トークンの値は含まない）と既定（基本 estate） */
-  senders?: { key: string; ok: boolean; email?: string; reason?: string }[];
+  senders?: { key: string; ok: boolean; email?: string; reason?: string; unverified?: boolean }[];
   defaultSender?: string;
   /** gmail_draft のとき: 作った Gmail 下書きの ID と名義 */
   draftId?: string;
@@ -395,6 +395,9 @@ export async function draftViaDashboard(
   args: { draft?: string; instruction?: string; engine?: DraftEngine; to?: string; account?: string },
 ): Promise<DraftResult> {
   const s = maSig(id, "lwdraft");
+  // Gmail の下書きはボットからは作らせない。Jarvis 側でも actor を見て止める（二重の守り）
+  const actor = op === "gmail_draft" ? await currentActor() : null;
+  if (actor === "bot") return { ok: false, message: "bot_forbidden" };
   if (!s) return { ok: false, message: "MAIL_ACTION_TOKEN が loopware に設定されていません" };
   try {
     const { json } = await postJson(
@@ -407,6 +410,7 @@ export async function draftViaDashboard(
         engine: args.engine || "flat",
         ...(args.to ? { to: args.to } : {}),
         ...(args.account ? { account: args.account } : {}),
+        ...(actor ? { actor } : {}),
       },
       op === "context" || op === "status" || op === "senders" || op === "gmail_draft" ? 20_000 : 80_000,
     );

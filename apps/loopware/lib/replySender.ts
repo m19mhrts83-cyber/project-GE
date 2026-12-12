@@ -14,7 +14,7 @@ export const REPLY_SENDERS = [
 ] as const;
 
 export type SenderKey = (typeof REPLY_SENDERS)[number]["k"];
-export type SenderCheck = { key: string; ok: boolean; email?: string; reason?: string };
+export type SenderCheck = { key: string; ok: boolean; email?: string; reason?: string; unverified?: boolean };
 
 export function normSender(raw: string | null | undefined): SenderKey | "" {
   const a = String(raw || "").trim().toLowerCase();
@@ -42,6 +42,8 @@ export function senderOptions(checks: SenderCheck[] | null): SenderOption[] {
     const c = checks?.find((x) => x.key === s.k);
     if (!c) return { ...s, addr: "", usable: true, verified: false, note: checks ? "未確認" : "確認中" };
     if (c.ok) return { ...s, addr: c.email || "", usable: true, verified: true, note: "" };
+    // 一時エラーで確かめられなかった名義は、送れないとは決めない（選べるまま・既定も動かさない）
+    if (c.unverified) return { ...s, addr: "", usable: true, verified: false, note: "未確認（一時的に確かめられず）" };
     return { ...s, addr: "", usable: false, verified: false, note: c.reason || "この名義では送れません" };
   });
 }

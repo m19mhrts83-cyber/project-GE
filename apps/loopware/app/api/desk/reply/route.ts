@@ -84,6 +84,9 @@ export async function POST(req: Request) {
 
   if (op === "senders") {
     // 送信元（estate/admin/m19m）ごとに送れるか。既定は基本 estate（松野さん 12/12）
+    // 実アドレスを返すので、送れないボットには出さない
+    const blocked = await botForbidden(req);
+    if (blocked) return blocked;
     const r = await draftViaDashboard(id, "senders", {});
     return NextResponse.json(r);
   }

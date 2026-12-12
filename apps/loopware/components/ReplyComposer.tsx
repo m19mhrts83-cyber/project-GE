@@ -88,6 +88,8 @@ export default function ReplyComposer({
   const [account, setAccount] = useState<string>("estate");
   const [senderChecks, setSenderChecks] = useState<SenderCheck[] | null>(null);
   const senderTouched = useRef(false);
+  /** 同じ本文・宛先・送信元で Gmail 下書きを何度も作らない（直したら、また保存できる） */
+  const [savedKey, setSavedKey] = useState("");
   /** Chatwork の返信待ち: 送れるのは名簿に登録されたルームだけ。推定が無ければ選ぶまで送れない */
   const [cwRooms, setCwRooms] = useState<{ id: string; name: string }[]>([]);
   const [room, setRoom] = useState("");
@@ -245,8 +247,10 @@ export default function ReplyComposer({
     setNote("Gmail に下書きを保存しています…");
     const r = (await call({ itemId: card.id, op: "gmail_draft", draft, to, account })) as Res & { from?: string };
     setBusy("");
+    if (r.ok) setSavedKey(`${account}\n${to}\n${draft}`);
     setNote(r.ok ? `📝 ${r.message || "下書きを保存しました"}` : `❌ ${r.message || "下書きを保存できませんでした"}（本文はそのままです）`);
   }, [busy, speech, card.id, draft, to, account]);
+  const draftSaved = savedKey === `${account}\n${to}\n${draft}`;
 
   const hasDraft = Boolean(draft.trim());
   const senders = senderOptions(senderChecks);
@@ -456,8 +460,8 @@ export default function ReplyComposer({
             送信する
           </button>
           {!card.isChatwork ? (
-            <button onClick={() => void saveGmailDraft()} disabled={Boolean(busy) || !canSend}>
-              {busy === "gmail_draft" ? "保存中…" : "Gmail に下書き保存（送らない）"}
+            <button onClick={() => void saveGmailDraft()} disabled={Boolean(busy) || !canSend || draftSaved}>
+              {busy === "gmail_draft" ? "保存中…" : draftSaved ? "Gmail に保存済み" : "Gmail に下書き保存（送らない）"}
             </button>
           ) : null}
           <button onClick={onBack} disabled={busy === "send"}>
