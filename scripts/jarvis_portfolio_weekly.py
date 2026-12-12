@@ -774,6 +774,15 @@ def fetch_mhi_zaim() -> dict[str, Any]:
 
 
 def fetch_tachibana(sb) -> dict[str, Any]:
+    """立花証券の実残高だけを返す。紙(trade_risk_state)では埋めない。
+
+    実残高APIの鍵が未取得の間は status=skipped（portfolio_snapshots に行を積まない）。
+    """
+    return {"status": "skipped", "reason": "立花API鍵未取得（実残高なし）"}
+
+
+def fetch_paper(sb) -> dict[str, Any]:
+    """紙の売買の評価額。資産合計・portfolio_snapshots には入れない参考値(status=reference)。"""
     row = (
         sb.table("trade_risk_state")
         .select("current_equity,tranche,kill_switch")
@@ -785,10 +794,32 @@ def fetch_tachibana(sb) -> dict[str, Any]:
     if not data:
         return {"status": "skipped", "reason": "trade_risk_state paper なし"}
     return {
-        "status": "ok",
+        "status": "reference",
         "value_jpy": float(data["current_equity"]),
         "note": f"paper tranche={data.get('tranche')} kill={data.get('kill_switch')}",
     }
+
+
+def collect_tachibana_and_paper(sb, sources: dict[str, Any]) -> None:
+    """tachibana_trade は実残高のみ upsert。paper_trade は sources に参考として残すだけ。"""
+    try:
+        rec = fetch_tachibana(sb)
+    except Exception as exc:
+        rec = {"status": "error", "reason": str(exc)[:300]}
+    sources["tachibana_trade"] = rec
+    print(f"# tachibana_trade: {rec.get('status')} {rec.get('note') or rec.get('reason') or ''}")
+    if rec.get("status") == "ok":
+        upsert_snapshot(
+            sb,
+            "tachibana_trade",
+            float(rec["value_jpy"]),
+            source="tachibana_api",
+            note=rec.get("note"),
+        )
+    try:
+        sources["paper_trade"] = fetch_paper(sb)
+    except Exception as exc:
+        sources["paper_trade"] = {"status": "error", "reason": str(exc)[:300]}
 
 
 def write_review(sb, sources: dict[str, Any]) -> None:
@@ -1326,38 +1357,8 @@ def _collect_main(args, run) -> int:
             sources["liquidity_weekly"] = {"status": "error", "reason": str(exc)[:300]}
             print(f"# liquidity_weekly: {exc}", file=sys.stderr)
 
-    if not args.cloud_only and not args.dry_run and target_allowed("tachibana_trade"):
-        try:
-            rec = fetch_tachibana(sb)
-        except Exception as exc:
-            rec = {"status": "error", "reason": str(exc)[:300]}
-        sources["tachibana_trade"] = rec
-        print(f"# tachibana_trade: {rec.get('status')} {rec.get('note') or rec.get('reason') or ''}")
-        if rec.get("status") == "ok":
-            upsert_snapshot(
-                sb,
-                "tachibana_trade",
-                float(rec["value_jpy"]),
-                source="trade_risk_state",
-                note=rec.get("note"),
-            )
-    elif args.cloud_only and not args.dry_run and target_allowed("tachibana_trade"):
-        try:
-            rec = fetch_tachibana(sb)
-            sources["tachibana_trade"] = rec
-            print(
-                f"# tachibana_trade: {rec.get('status')} {rec.get('note') or rec.get('reason') or ''}"
-            )
-            if rec.get("status") == "ok":
-                upsert_snapshot(
-                    sb,
-                    "tachibana_trade",
-                    float(rec["value_jpy"]),
-                    source="trade_risk_state",
-                    note=rec.get("note"),
-                )
-        except Exception as exc:
-            sources["tachibana_trade"] = {"status": "error", "reason": str(exc)[:300]}
+    if not args.dry_run and target_allowed("tachibana_trade"):
+        collect_tachibana_and_paper(sb, sources)
 
     if restricted() and prev.get('iso_week') == iso_week():
         for operation, origin in (('akatsuki_zaim', 'akatsuki_bond'), ('bloomo_zaim', 'bloomo')):

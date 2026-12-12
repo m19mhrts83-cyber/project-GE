@@ -2,6 +2,7 @@ import Shell from "@/components/Shell";
 import Icon from "@/components/Icon";
 import EnqueueJobButton from "@/components/EnqueueJobButton";
 import JobFailBanner from "@/components/JobFailBanner";
+import { withoutPaperSnapshots } from "@/lib/paperSnapshots";
 import { createClient } from "@/lib/supabase/server";
 import { fmtYen, fmtYenSigned } from "@/lib/format";
 import { composeLifeplanBoard } from "@/lib/lifeplanBoard";
@@ -359,7 +360,7 @@ export default async function HomePage() {
     string,
     { as_of: string; value_jpy: number; source: string | null }
   >();
-  for (const row of snaps ?? []) {
+  for (const row of withoutPaperSnapshots(snaps)) {
     if (!latestByAccount.has(row.account_id)) {
       latestByAccount.set(row.account_id, {
         as_of: row.as_of,

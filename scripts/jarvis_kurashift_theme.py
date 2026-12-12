@@ -56,6 +56,9 @@ def latest_portfolio(sb: Any) -> list[dict[str, Any]]:
     latest: dict[str, dict[str, Any]] = {}
     for s in snaps:
         aid = s["account_id"]
+        # 紙の売買(trade_risk_state)の評価額は実残高ではないので数えない
+        if aid == "tachibana_trade" and s.get("source") == "trade_risk_state":
+            continue
         if aid not in latest:
             latest[aid] = {
                 **s,
