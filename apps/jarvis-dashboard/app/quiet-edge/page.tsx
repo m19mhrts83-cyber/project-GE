@@ -20,6 +20,7 @@ import {
   buildQuietEdgeAsks,
   addDaysYmd,
   defaultMonthlyReviewYm,
+  doneTreatmentDates,
   enrichSnoreChartEvents,
   ymdJst,
   type ContextNoteRow,
@@ -97,6 +98,8 @@ export default async function QuietEdgePage() {
       .limit(1)
       .maybeSingle(),
   ]);
+  /** 治療日マーカー: 実施済み（done）の治療日（JST 暦日）。予定・未定は引かない */
+  const markerDates = doneTreatmentDates(treatments || []);
 
   const rows = (snoreRows || []) as SnoreRow[];
   const vitalRows = (healthRows || []) as VitalDailyRow[];
@@ -193,7 +196,7 @@ export default async function QuietEdgePage() {
           <span className="lvl">推移</span>
           <strong>いびき改善プロセス</strong>
         </header>
-        <SnoreTrendChart points={chartPoints} />
+        <SnoreTrendChart points={chartPoints} markerDates={markerDates} />
       </article>
 
       {/* 取込フロー（ログ表は末尾） */}

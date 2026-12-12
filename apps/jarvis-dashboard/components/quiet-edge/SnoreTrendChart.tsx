@@ -1,6 +1,7 @@
 /** Quiet Edge — いびきスコア／いびき回数の二重軸 SVG */
 
 import { SNORE_SCORE_TARGET } from "@/lib/quietEdgeContext";
+import { markerPositions } from "@/lib/quietEdgeMarkers";
 
 export type SnorePoint = {
   date: string;
@@ -15,6 +16,8 @@ const COLOR_SCORE = "#b45309";
 const COLOR_COUNT = "#4338ca";
 const COLOR_TARGET = "#0f766e";
 const COLOR_GRID = "#e7e5e4";
+/** 治療日マーカー（縦線） */
+const COLOR_MARKER = "#ec4899";
 /** 治療当日（照射日の睡眠） */
 const COLOR_DAY_SCORE = "#e11d48";
 const COLOR_DAY_COUNT = "#059669";
@@ -69,7 +72,14 @@ function ticks(min: number, max: number, targetTicks = 5): number[] {
   return [...new Set(out)].sort((a, b) => a - b);
 }
 
-export default function SnoreTrendChart({ points }: { points: SnorePoint[] }) {
+export default function SnoreTrendChart({
+  points,
+  markerDates = [],
+}: {
+  points: SnorePoint[];
+  /** 治療日マーカー（YYYY-MM-DD）。空・未指定なら描かない */
+  markerDates?: string[];
+}) {
   const data = points.filter((p) => p.date && Number.isFinite(p.score));
   if (data.length < 2) {
     return <p className="empty">グラフ用の日次が足りません</p>;
@@ -120,6 +130,11 @@ export default function SnoreTrendChart({ points }: { points: SnorePoint[] }) {
     countStarted = true;
   });
 
+  const markers = markerPositions(
+    data.map((p) => p.date),
+    markerDates,
+    xAt,
+  );
   const labelStep = Math.max(1, Math.ceil(data.length / 8));
   const targetY = yScore(SNORE_SCORE_TARGET);
 
@@ -214,6 +229,33 @@ export default function SnoreTrendChart({ points }: { points: SnorePoint[] }) {
             />
           );
         })}
+
+        {/* 治療日マーカー（ピンクの縦線＋ラベル） */}
+        {markers.map((m) => (
+          <g key={`marker-${m.date}`} data-testid="treatment-marker">
+            <line
+              x1={m.x}
+              x2={m.x}
+              y1={padT}
+              y2={padT + innerH}
+              stroke={COLOR_MARKER}
+              strokeWidth={2}
+            />
+            <text
+              x={m.x}
+              y={padT + 11 + m.row * 12}
+              textAnchor="middle"
+              fontSize={10}
+              fontWeight={700}
+              fill={COLOR_MARKER}
+              stroke="#fff"
+              strokeWidth={3}
+              paintOrder="stroke"
+            >
+              治療日
+            </text>
+          </g>
+        ))}
 
         {/* improvement target */}
         <line
@@ -311,13 +353,19 @@ export default function SnoreTrendChart({ points }: { points: SnorePoint[] }) {
           />
           改善目標（スコア≤{SNORE_SCORE_TARGET}）
         </span>
+        {markers.length > 0 ? (
+          <span>
+            <i style={{ background: COLOR_MARKER }} />
+            治療日（ピンクの縦線）
+          </span>
+        ) : null}
         <span>
           <i style={{ background: COLOR_DAY_SCORE }} />
-          治療当日
+          当日の点・帯
         </span>
         <span>
           <i style={{ background: COLOR_POST_SCORE }} />
-          治療直後（+1〜2日）
+          直後の点・帯（+1〜2日）
         </span>
       </div>
       <p className="meta qe-chart-note">

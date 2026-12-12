@@ -88,6 +88,19 @@ export function treatmentYmdJst(scheduledAt: string | null | undefined): string 
   return ymdJst(t);
 }
 
+/** 治療日マーカー用: 実施済み（done）の治療日（JST 暦日）。予定・未定は含めない */
+export function doneTreatmentDates(
+  treatments: Array<{ scheduled_at?: string | null; status?: string | null }>,
+): string[] {
+  const out = new Set<string>();
+  for (const t of treatments) {
+    if (t.status !== "done") continue;
+    const ymd = treatmentYmdJst(t.scheduled_at);
+    if (ymd) out.add(ymd);
+  }
+  return [...out].sort();
+}
+
 /** グラフ用: 完了セッションから治療当日／直後（既定+1〜+2日）を付与。
  * 取込フォームで既に「治療当日」「治療直後」ならそれを優先。
  */
