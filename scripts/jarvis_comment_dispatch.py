@@ -911,6 +911,15 @@ def main() -> int:
     wh_args = ["--reply"] if args.apply else []
     # dry-run for webhook_handle: just list via our fetch; still call without --reply
     fb_rc = run_py("jarvis_slack_report_fb_poll.py", fb_args, dry_run=args.dry_run)
+    if args.apply and path == "mac":
+        # 58_ 段階3: 日1回の補完照合（Webhook の取りこぼしを行として足す → 下の webhook_handle が処理）。
+        # 前回から20時間未満なら何もしない。失敗は照合側が #ops に1通出すので、ここでは報告に数えない
+        run_py(
+            "jarvis_todoist_event_reconcile.py",
+            ["--apply", "--if-due"],
+            dry_run=False,
+            timeout=120,
+        )
     if args.dry_run:
         wh_rc = 0
         print("# dry-run: skip webhook_handle --reply")
