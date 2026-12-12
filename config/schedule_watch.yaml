@@ -146,7 +146,10 @@ owners:
 # seen_regex: "…"   … Orca の事前チェックの出力から見た件数を拾う型（1つ目のグループ）。
 #                     既定は「seen=数字」だけ（ほかの数字は見た件数と決めつけない）
 # interval_min: 60  … 予定を読めない定時の間隔（分）
-overrides: {}
+overrides:
+  # 家族会議の週まとめ: その日の録音が無い週は「空振り」（zero）で終える。失敗でも 🟡 でもない（2026-12-12 松野さん）
+  "launchd:matsunoma.friday.family-meeting-weekly": { zero_ok: true }
+  "launchd:matsunoma.friday.family-meeting-weekly-retry": { zero_ok: true }
 
 # ---- 外のサービスで動く定時 ----
 # こちらからは集められないので、何も書かれていない間は ⚪見張りなし で画面に出す。

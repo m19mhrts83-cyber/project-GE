@@ -805,6 +805,21 @@ def report_failure(target: Date, err: str, *, retry: bool, stopped: bool = False
 # --------------------------------------------------------------------------
 # main
 # --------------------------------------------------------------------------
+def _heartbeat_skip(retry: bool) -> None:
+    """録音が無い週は失敗ではなく「空振り」。定時の見張り（schedule_heartbeats）へ zero＋理由で書く
+    （表の結果は ok/zero/alert/error だけ。zero は config/schedule_watch.yaml の zero_ok で 🟡 にもならない）。
+    書けなくても本体は止めない。"""
+    label = "matsunoma.friday.family-meeting-weekly" + ("-retry" if retry else "")
+    try:
+        subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("jarvis_heartbeat.py")), "--job", f"launchd:{label}",
+             "--result", "zero", "--seen", "0", "--note", "空振り（その日の録音なし）"],
+            timeout=60, check=False, capture_output=True,
+        )
+    except Exception as e:  # noqa: BLE001
+        print(f"# heartbeat soft-fail: {e}", file=sys.stderr)
+
+
 def run(args: argparse.Namespace) -> int:
     if (os.environ.get("FRIDAY_FAMILY_MEETING_WEEKLY_DISABLE") or "").strip() == "1":
         print("# disabled by FRIDAY_FAMILY_MEETING_WEEKLY_DISABLE=1", file=sys.stderr)
@@ -840,6 +855,8 @@ def run(args: argparse.Namespace) -> int:
             # 記録が無い週は失敗に数えない（314 週次の「715 の録音なしは失敗に数えない」と同じ考え）。
             # 一覧の取得自体が失敗した場合は NoMeetingRecord にならず、従来どおり失敗になる。
             print(f"# 記録なし（正常終了）: {e}", file=sys.stderr)
+            if not args.dry_run:
+                _heartbeat_skip(args.retry)
             return 0
 
     mid = str(shaped.get("id") or "")
