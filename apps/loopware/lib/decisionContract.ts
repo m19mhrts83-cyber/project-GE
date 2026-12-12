@@ -112,6 +112,7 @@ export const ACTIONS = [
   // 今週の9件（weekly_pick）
   "pick", // 今週やる（曜日に置いた）
   "defer", // おすすめに出たが今週は見送り（候補に残す）
+  "keep_to_action", // 313 まとめて判断: 残す→やる事へ（次の一手・誰・いつを payload に。Todoist にラベル「やる事」を付ける）
   "left", // 先週残ったものの振り返り（理由と次の手）
   "commit", // その週の割付を確定（反映の単位）
   // 物件（kurashift_deal・Nody の物件判断ボタン。アイテム307）
@@ -137,6 +138,7 @@ const OUTCOME_OF: Record<string, Outcome> = {
   create: "take",
   done: "take",
   close: "take",
+  keep_to_action: "take",
   owner_close: "take",
   drop: "take",
   merge: "take",

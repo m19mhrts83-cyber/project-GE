@@ -16,11 +16,12 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const sb = serviceClient();
   if (!sb) return NextResponse.json({ ok: false, error: "supabase_unconfigured" }, { status: 503 });
-  const out: { topics: number | null; missIds: string[] | null; cleanup: number | null; closeLeak: number | null } = {
+  const out: { topics: number | null; missIds: string[] | null; cleanup: number | null; closeLeak: number | null; actions: number | null } = {
     topics: null,
     missIds: null,
     cleanup: null,
     closeLeak: null,
+    actions: null,
   };
   await Promise.all([
     (async () => {
@@ -47,6 +48,7 @@ export async function GET() {
       try {
         const snap = data?.value ? (JSON.parse(String(data.value)) as CleanupSnapshot) : null;
         out.cleanup = snap?.cards?.length ?? 0;
+        out.actions = snap?.actions?.length ?? 0;
       } catch {
         /* null のまま */
       }

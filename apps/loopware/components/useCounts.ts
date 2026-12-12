@@ -14,11 +14,13 @@ export type Counts = {
   cleanup: number | null;
   /** 313 閉じ漏れ（Mac の検知がまだ一度も届いていない・読めない間は null） */
   closeLeak: number | null;
+  /** 313 やる事（ラベル「やる事」の未完了） */
+  actions: number | null;
 };
 
 /** タブのバッジ用。読めなかったものは null（0件とは別に扱う） */
 export function useCounts(): Counts {
-  const [c, setC] = useState<Counts>({ ready: false, topics: null, misses: null, cleanup: null, closeLeak: null });
+  const [c, setC] = useState<Counts>({ ready: false, topics: null, misses: null, cleanup: null, closeLeak: null, actions: null });
   useEffect(() => {
     fetch("/api/counts", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
@@ -27,7 +29,7 @@ export function useCounts(): Counts {
         const done = new Set(loadStore().decisions.map((d) => d.topicId));
         const day = jstDay();
         const misses = Array.isArray(j.missIds) ? j.missIds.filter((id: string) => !done.has(propTopicId(day, id))).length : null;
-        setC({ ready: true, topics: j.topics, misses, cleanup: j.cleanup, closeLeak: j.closeLeak });
+        setC({ ready: true, topics: j.topics, misses, cleanup: j.cleanup, closeLeak: j.closeLeak, actions: j.actions ?? null });
       })
       .catch(() => setC((p) => ({ ...p, ready: true })));
   }, []);
