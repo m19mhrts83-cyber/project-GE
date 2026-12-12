@@ -18,7 +18,7 @@ Slack FB スレ返信と Todoist タスクコメントを **チャット依頼�
 - 一覧・進捗: [`15_FlowForge全体系_進捗_20261010.md`](../../15_FlowForge全体系_進捗_20261010.md)
 - 設計の流れ図: [`flow.md`](./flow.md)
 - CLI: `scripts/jarvis_comment_dispatch.py`
-- 部品: `jarvis_todoist_webhook_handle.py`／`jarvis_todoist_event_lifecycle.py`（58_ 段階2の status）／`jarvis_slack_report_fb_poll.py`
+- 部品: `jarvis_todoist_webhook_handle.py`／`jarvis_todoist_event_lifecycle.py`（58_ 段階2の status）／`jarvis_todoist_event_reconcile.py`（58_ 段階3の日1回の補完照合・設定 `config/todoist_event_reconcile.yaml`）／`jarvis_todoist_event_hawk.py`（58_ 段階4 担当未定・要判断だけ「要ホーク」・設定は同じファイルの `hawk:`）／`jarvis_slack_report_fb_poll.py`
 - 枠: [`813_代行指揮枠切替係`](../../800_俯瞰UI・投影更新室/813_代行指揮枠切替係/CLAUDE.md)
 
 ## 1. 役割
@@ -125,6 +125,8 @@ Slack FB スレ返信と Todoist タスクコメントを **チャット依頼�
 | 2026-10-30 | `#consult` ルートの要ボス／Jarvis依頼がTodoistに落ちない穴を確認。`slack-fb-daily` の当日スキャンと重複確認付き判断用起票を追加 |
 | 2026-11-23 | AI 社員の記録コメントの除外: 本文が `【318】` で始まるコメントは、本人トークンで書かれて投稿者 uid では見分けられないため、受領を返さず処理済みにする（`jarvis_todoist_webhook_handle.is_agent_comment`。dispatch の報告・Phase B 起動にも数えない）。318 の Phase 3（Todoist コメント）の前提。足すときは `AGENT_COMMENT_PREFIXES` に足す |
 | 2026-11-25 | 58_ 段階2: 境界時刻（`sync_meta.todoist_event_lifecycle_since`）より後の Todoist イベントは `status` を回す（claimed→done／同じ event_id は skipped／3回失敗で failed＋`#ops` 1通）。部品 `jarvis_todoist_event_lifecycle.py`。境界より前は processed_at だけ（従来どおり）。止める: `JARVIS_TODOIST_EVENT_LIFECYCLE_DISABLE=1` |
+| 2026-12-12 | 58_ 段階3: Mac の回に日1回（前回から20時間あけ）Todoist 活動ログと照合し、Webhook に無い `note:added`・`item:completed` だけを行として足す（`delivery_id=reconcile:<活動ログID>`）。足した行は段階2の流れでそのまま処理。読取失敗は照合範囲を進めず `#ops` 1通。止める: `JARVIS_TODOIST_EVENT_RECONCILE_DISABLE=1` |
+| 2026-12-12 | 58_ 段階4: `--reply` で返信して done にした人コメントのうち、317 の分類で要判断（締めの言葉は除く）かつ担当なし（担当者・題名の【NNN】・ラベル 要Jarvis連携／要ボス／要ホーク のどれも無い）のタスクに Todoist ラベル「要ホーク」を足す（同じタスクは一度だけ・`routed_to`／`routed_at`）。止める: `JARVIS_TODOIST_EVENT_HAWK_DISABLE=1`。migration `20261212_todoist_webhook_events_routed_cols.sql` の適用までは「読めない＝回さない」で止まる |
 
 | 2026-11-25 | 報告を判断に集中できる形へ: 先頭が【300 ラス隊長 …】【3xx …】【Jarvis】など AI 署名ヘッダのコメントも `is_agent_comment` で除外（人コメントとして数えない）。報告の各件は「タイトル＋決めること1行」（見出し【…】・「判定:」を剥がし問いの文を優先）、同じ決めること＋同種別は「同じ内容の判断 N件 → 項目でまとめて」に畳む |
 

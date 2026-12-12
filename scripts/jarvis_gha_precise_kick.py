@@ -38,27 +38,51 @@ JST = ZoneInfo("Asia/Tokyo")
 LOG = "📎 GHA 定刻キック"
 
 
+def expand_jobs(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """config の jobs と day_jobs（時刻のリスト）を、1 枠 1 件の job に並べる。
+
+    id は jobs なら workflow 名のまま、day_jobs なら「workflow@HH:MM」（枠ごとに今日 1 回だけ起動するため）。
+    """
+    out: list[dict[str, Any]] = []
+    for j in cfg.get("jobs") or []:
+        out.append({**j, "id": str(j["workflow"])})
+    for j in cfg.get("day_jobs") or []:
+        for t in j.get("times") or []:
+            row = {k: v for k, v in j.items() if k != "times"}
+            out.append({**row, "id": f"{j['workflow']}@{t}", "time": str(t)})
+    return out
+
+
+def job_by_id(cfg: dict[str, Any], job_id: str) -> dict[str, Any]:
+    for j in expand_jobs(cfg):
+        if j["id"] == job_id:
+            return j
+    raise KeyError(job_id)
+
+
+def day_disabled(repo: str) -> bool:
+    """リポジトリ変数 JARVIS_GMAIL_DAYTIME_DISABLE=1（日中便を止めている）か。読めない・未設定は False。"""
+    r = slot._gh(["variable", "get", "JARVIS_GMAIL_DAYTIME_DISABLE", "-R", repo])
+    return r.returncode == 0 and str(r.stdout or "").strip() == "1"
+
+
 def marker_steps(cfg: dict[str, Any]) -> dict[str, str]:
     """ジョブごとの main_marker_step（任意）。指定したジョブだけ本便だけを「実行済み」と数える。"""
     return {str(j["workflow"]): str(j["main_marker_step"]) for j in cfg.get("jobs") or [] if j.get("main_marker_step")}
 
 
-def slot_time(cfg: dict[str, Any], wf: str, now: datetime) -> datetime:
-    """今日（JST）のその workflow の定刻。"""
-    for j in cfg.get("jobs") or []:
-        if str(j["workflow"]) == wf:
-            hh, mm = (int(x) for x in str(j["time"]).split(":"))
-            return now.replace(hour=hh, minute=mm, second=0, microsecond=0)
-    raise KeyError(wf)
+def slot_time(cfg: dict[str, Any], job_id: str, now: datetime) -> datetime:
+    """今日（JST）のその job の定刻。"""
+    hh, mm = (int(x) for x in str(job_by_id(cfg, job_id)["time"]).split(":"))
+    return now.replace(hour=hh, minute=mm, second=0, microsecond=0)
 
 
 def due_jobs(cfg: dict[str, Any], now: datetime, kicked: dict[str, str]) -> list[str]:
-    """now（JST）時点で起動すべき workflow ファイル名。"""
+    """now（JST）時点で起動すべき job id（jobs は workflow 名・day_jobs は workflow@HH:MM）。"""
     grace = timedelta(minutes=int(cfg.get("grace_min") or 90))
     today = now.strftime("%Y-%m-%d")
     out: list[str] = []
-    for j in cfg.get("jobs") or []:
-        wf = str(j["workflow"])
+    for j in expand_jobs(cfg):
         days = j.get("weekdays")
         if days and now.isoweekday() not in days:
             continue
@@ -66,9 +90,9 @@ def due_jobs(cfg: dict[str, Any], now: datetime, kicked: dict[str, str]) -> list
         target = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
         if not (target <= now <= target + grace):
             continue
-        if kicked.get(wf) == today:
+        if kicked.get(j["id"]) == today:
             continue
-        out.append(wf)
+        out.append(j["id"])
     return out
 
 
@@ -92,32 +116,43 @@ def main() -> int:
             state = {}
     kicked: dict[str, str] = {k: v for k, v in (state.get("kicked") or {}).items() if v == today}
 
-    markers = marker_steps(cfg)
     limit = slot.guard_settings(cfg)["list_limit"]
     worst = 0
-    for wf in due_jobs(cfg, now, kicked):
-        target = slot_time(cfg, wf, now)
-        st = slot.check_slot(repo, wf, target, markers.get(wf), limit=limit)
+    markers = marker_steps(cfg)
+    for jid in due_jobs(cfg, now, kicked):
+        job = job_by_id(cfg, jid)
+        wf = str(job["workflow"])
+        # 日中便（inputs つき）を止めている間は起動せず「未実行」とも数えない（止めた回を毎回起こし直さない）
+        if job.get("inputs") and day_disabled(repo):
+            print(f"{LOG}: {jid} 日中便は JARVIS_GMAIL_DAYTIME_DISABLE=1 で停止中 → 起動しない")
+            continue
+        target = slot_time(cfg, jid, now)
+        # day_jobs（日中便）は本便専用ステップで数えない: 枠以降に走った実行ならどれでも実行済み
+        marker = markers.get(wf) if jid == wf else None
+        st = slot.check_slot(repo, wf, target, marker, limit=limit)
         if st == slot.SERVED:
-            print(f"{LOG}: {wf} 今日の {target:%H:%M} 枠は実行済み → キック不要")
-            kicked[wf] = today
+            print(f"{LOG}: {jid} 今日の {target:%H:%M} 枠は実行済み → キック不要")
+            kicked[jid] = today
             continue
         if st == slot.PENDING:
-            print(f"{LOG}: {wf} {target:%H:%M} 枠の schedule が判定中 → 次の回に見直す")
+            print(f"{LOG}: {jid} {target:%H:%M} 枠の schedule が判定中 → 次の回に見直す")
             continue
         if st == slot.ERROR:
-            print(f"{LOG}: {wf} 実行一覧を読めない → 二重を避けて今回は起こさない（次の回に再試行）", file=sys.stderr)
+            print(f"{LOG}: {jid} 実行一覧を読めない → 二重を避けて今回は起こさない（次の回に再試行）", file=sys.stderr)
             worst = 1
             continue
         if args.dry_run:
-            print(f"{LOG}: dry-run {wf} を起動する予定")
+            print(f"{LOG}: dry-run {jid} を起動する予定")
             continue
-        r = slot._gh(["workflow", "run", wf, "-R", repo, "--ref", "main"])
+        cmd = ["workflow", "run", wf, "-R", repo, "--ref", "main"]
+        for k, v in (job.get("inputs") or {}).items():
+            cmd += ["-f", f"{k}={v}"]
+        r = slot._gh(cmd)
         if r.returncode == 0:
-            print(f"{LOG}: kicked {wf}")
-            kicked[wf] = today
+            print(f"{LOG}: kicked {jid}")
+            kicked[jid] = today
         else:
-            print(f"{LOG}: {wf} FAIL: {r.stderr.strip()[:300]}", file=sys.stderr)
+            print(f"{LOG}: {jid} FAIL: {r.stderr.strip()[:300]}", file=sys.stderr)
             worst = 1
 
     if not args.dry_run:

@@ -10,13 +10,16 @@ name: Jarvis Dashboard Gmail Triage
 # 末尾で Ops Fail Watch（Vercel/GHA）も朝1回だけ実行する。
 # 課金削減 2026-09: GEMINI_API_KEY は渡さない（判定・下書き・和訳オフ）。
 #
+# 日中便の定刻キック（2026-12-12）: GHA が日中便を間引くため Mac が 9〜21 時の 2 時間おきに daytime=true で起動する。
+#   config/gha_precise_kick.yaml の day_jobs。遅れて来た schedule は guard が skip。
+#
 # 日中便（317・2026-11-15）: 9〜21時 JST に2時間おき。1) の general 取込だけを
 #   「まだ入っていない新着だけ・Gmail は既読にしない・ダイジェストは作らない」で回す。
 #   昼・夜の 116 カードに当日届いたメールを載せるため。起票は 116 のボタンのまま。
 #   パートナー MD・受付・Ops 監視は 05:00 本便だけ。
 #   Chatwork → やり取り.md と、その未返信判定（→台帳・判断デスク）は日中便でも回す
 #   （2026-11-20: 返信が翌朝まで読めなかったため。Chatwork は既読位置で続きだけ取る。AI なし）。
-#   止める: リポジトリ変数 JARVIS_GMAIL_DAYTIME_DISABLE=1
+#   止める: リポジトリ変数 JARVIS_GMAIL_DAYTIME_DISABLE=1（schedule・Mac の定刻キックとも止まる。Mac は止めている間は起動も「未実行」の数えもしない）
 
 on:
   schedule:
@@ -51,14 +54,15 @@ on:
 concurrency:
   # 日中便が遅れて走った 05:00 本便を取り消さないよう、本便と日中便で別の列にする
   group: jarvis-dashboard-gmail-triage-${{ (github.event.schedule == '0 0-12/2 * * *' || github.event.inputs.daytime == 'true') && 'day' || 'main' }}
+  # 日中便も取り消さず待たせる（2026-12-12: 定刻キックの回を遅延 schedule が途中で止めないように。待った後 guard が skip。日中便は新着だけを入れる冪等な処理）
   # 本便の列は取り消さず待たせる（定刻キックの回を遅延 schedule が途中で止めないように。待った後 guard が skip）
-  cancel-in-progress: ${{ github.event.schedule == '0 0-12/2 * * *' || github.event.inputs.daytime == 'true' }}
+  cancel-in-progress: false
 
 jobs:
-  # 05:00 本便だけ Mac 定刻キック（jarvis_gha_precise_kick.py）との二重実行を防ぐ。
-  # 日中便の schedule は guard を通さない（朝のキックで日中便が skip されないように）。
+  # Mac 定刻キック（jarvis_gha_precise_kick.py）との二重実行を防ぐ。
+  # 日中便（2026-12-12〜）も定刻キックされるので guard を通す。枠は cron ごとに別々に数える
+  # （日中便の枠は本便専用ステップで数えない: scripts/gha_kick_slot.py の marker_for）。
   guard:
-    if: ${{ github.event_name != 'schedule' || github.event.schedule == '0 20 * * *' }}
     uses: ./.github/workflows/_kick-guard.yml
     permissions:
       actions: read
@@ -66,7 +70,7 @@ jobs:
 
   triage:
     needs: guard
-    if: ${{ !cancelled() && needs.guard.outputs.skip != 'true' && !((github.event.schedule == '0 0-12/2 * * *') && vars.JARVIS_GMAIL_DAYTIME_DISABLE == '1') }}
+    if: ${{ !cancelled() && needs.guard.outputs.skip != 'true' && !((github.event.schedule == '0 0-12/2 * * *' || github.event.inputs.daytime == 'true') && vars.JARVIS_GMAIL_DAYTIME_DISABLE == '1') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -133,6 +137,25 @@ jobs:
             ARGS+=(--push)
           fi
           python scripts/jarvis_gha_gmail_triage.py "${ARGS[@]}"
+
+      # 送信済みの突き合わせ（2026-12-12・アイテム372）: 返信済みなのに pending の行を sent にする。
+      # 自信が無い物は変えずログだけ。失敗しても取り込み本体は止めない。止める: リポジトリ変数 JARVIS_TRIAGE_SENT_MATCH_DISABLE=1
+      - name: Close replied triage rows (Gmail SENT match)
+        continue-on-error: true
+        env:
+          JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
+          JARVIS_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.JARVIS_SUPABASE_SERVICE_ROLE_KEY }}
+          JARVIS_TRIAGE_SENT_MATCH_DISABLE: ${{ vars.JARVIS_TRIAGE_SENT_MATCH_DISABLE || '' }}
+          GMAIL_CREDENTIALS_PATH: ${{ github.workspace }}/.credentials/credentials.json
+          GMAIL_ADMIN_TOKEN_PATH: ${{ github.workspace }}/.credentials/token_admin.json
+          DRY: ${{ github.event.inputs.dry_run || 'false' }}
+        run: |
+          set -euo pipefail
+          if [[ "$DRY" == "true" ]]; then
+            python scripts/jarvis_triage_sent_match.py --dry-run
+          else
+            python scripts/jarvis_triage_sent_match.py --push
+          fi
 
       - name: Partner Gmail → OneDrive MD (Graph)
         if: ${{ env.DAYTIME != 'true' && github.event.inputs.skip_partner != 'true' }}

@@ -85,7 +85,12 @@ BCC 控え・転送メールの見分けがしやすくなる。
 
 - [x] matsuno.estate → admin@ 転送確認リンクを承認（2026-06）
 - [x] m19m.hrts83 → admin@ 転送確認リンクを承認（2026-06）
-- [ ] 各アカウントで「受信メールのコピーを転送する」を ON
-- [ ] admin@ でテスト受信（外部から個人 Gmail 宛に送り、admin@ に届くか確認）
+- [x] 各アカウントで「受信メールのコピーを転送する」を ON（2026-12-12 確認: m19m 宛（To が m19m）のメールが admin@ の受信箱に届いている）
+- [x] admin@ でテスト受信（m19m・estate 宛とも admin@ に届くことを受信箱で確認）
 - [ ] admin@ に「送信控え（個人Gmail）」ラベル・フィルタ作成
-- [ ] 手動送信時は Bcc: admin@ を習慣化
+
+### 取り込みとの関係（2026-12-12）
+
+- 取り込み（GHA `jarvis-dashboard-gmail-triage.yml`）は **admin@ の受信箱だけ**を読む。m19m・estate 宛も転送で admin@ に届くので、ここで拾われる。
+- 現状は転送分も `account=admin` で入る（宛先が m19m かどうかの見分けは未実装。アイテム443 で別途）。
+- estate の行（`account=estate`）は業者返信の別系統（`jarvis_kurashift_vendor_reply_triage.py`）で、この転送とは別。

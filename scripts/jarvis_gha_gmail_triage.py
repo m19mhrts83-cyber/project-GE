@@ -125,6 +125,24 @@ def _mail_payload(
     return pl
 
 
+def _with_must_see(pl: dict[str, Any], kind: str, subject: str) -> dict[str, Any]:
+    """見逃し防止（支払い未確認・期限つき周知・漏えい）で mail に上がった行に印を付ける。
+
+    支払い・漏えいの通知は要注意（needs_review の印＋注意文）。送信元が本物かは人が確かめる。
+    """
+    if kind != "mail":
+        return pl
+    from jarvis_night_triage_general import MUST_SEE_CAUTION, must_see_reason
+
+    why = must_see_reason(subject)
+    if why:
+        pl["must_see"] = why
+        if why in MUST_SEE_CAUTION:
+            pl["needs_review"] = True
+            pl["caution"] = MUST_SEE_CAUTION[why]
+    return pl
+
+
 def candidates_to_rows(
     cands: list[dict[str, Any]],
     *,
@@ -188,7 +206,11 @@ def candidates_to_rows(
                 "gmail_thread_id": c.get("gmail_thread_id"),
                 "gmail_message_id": c.get("gmail_message_id"),
                 "from_email": c.get("from_email"),
-                "payload": {**_mail_payload(c, body_full, kind, allow_gemini=allow_gemini), "mailbox_account": mailbox},
+                "payload": _with_must_see(
+                    {**_mail_payload(c, body_full, kind, allow_gemini=allow_gemini), "mailbox_account": mailbox},
+                    kind,
+                    c.get("subject") or "",
+                ),
                 "updated_at": now_iso(),
             }
         )
