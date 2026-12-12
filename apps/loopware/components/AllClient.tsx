@@ -247,7 +247,7 @@ export default function AllClient() {
   const sorts: SortMode[] = ["level", "overdue", "quick"];
 
   return (
-    <div className="all-wrap">
+    <div className={`all-wrap ${nChosen ? "" : "idle"}`}>
       <div className="glass all-head">
         <div className="all-total">
           <b>{counts.total}</b>
@@ -382,7 +382,7 @@ export default function AllClient() {
         );
       })}
 
-      <div className="all-bar">
+      <div className={`all-bar ${nChosen ? "" : "idle"}`}>
         <div className="all-bar-in">
           <span>
             <b>{nChosen}</b>件を選択中
