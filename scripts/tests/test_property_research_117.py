@@ -139,6 +139,47 @@ class Branches(Base):
         self.assertIn("担当外", out)
         self.assertFalse((self.dir / "s" / "ledger.json").exists())
 
+    def handoffs(self, rows):
+        p = self.dir / "handoffs.json"
+        p.write_text(json.dumps(rows, ensure_ascii=False))
+        return str(p)
+
+    def test_hawk_day_orca_takes_over_when_s1_shifted(self):
+        # アイテム440: 611見張りが S1 をホーク→Orca へ振り替えた記録があれば、ホークの取込を待たずに代行する
+        os.environ["JARVIS_117_NOW"] = MONDAY
+        self.candidates([{"listing_url": "https://example.com/x"}])
+        h = self.handoffs([{"kind": "handoff", "task": "S1", "from_agent": "ホーク", "to_agent": "Orca",
+                            "result": "done", "reason": "ペース超過 使用70%", "happened_at": "2026-12-06T18:20:00+09:00"}])
+        code, out, rid = self.prepare("orca", "--handoffs-json", h)
+        self.assertEqual(code, 0, out)
+        run = m.load_run(rid)
+        self.assertIn("117 が代理", run["stages"]["n04"]["reason"])
+        self.assertIn("振り替え中", run["stages"]["n03"]["health"]["hawk"]["why"])
+
+    def test_hawk_shift_rules(self):
+        now = m.datetime.fromisoformat(MONDAY)
+        s1 = {"kind": "handoff", "task": "S1", "from_agent": "ホーク", "to_agent": "Orca", "result": "done",
+              "happened_at": "2026-12-06T18:20:00+09:00"}
+        back = {"kind": "presence", "from_agent": "ホーク", "result": "present", "happened_at": "2026-12-07T08:20:00+09:00"}
+        absent = {"kind": "presence", "from_agent": "ホーク", "result": "absent",
+                  "until_at": "2026-12-09T07:00:00+09:00", "happened_at": "2026-12-06T18:20:00+09:00"}
+        f = m.hawk_shift_from_handoffs
+        self.assertTrue(f([s1], now)["shifted"])
+        self.assertFalse(f([s1, back], now)["shifted"])  # 回復の「在」で振り替えは終わり
+        self.assertTrue(f([absent], now)["shifted"])
+        self.assertFalse(f([dict(absent, until_at="2026-12-07T07:00:00+09:00")], now)["shifted"])
+        self.assertFalse(f([dict(s1, is_test=True)], now)["shifted"])  # 試しの行は見ない
+        self.assertFalse(f([dict(s1, happened_at="2026-11-29T18:20:00+09:00")], now)["shifted"])  # 8日前は効かない
+        self.assertFalse(f([dict(s1, to_agent="番頭")], now)["shifted"])
+
+    def test_hawk_day_shift_unreadable_stays_unjudged(self):
+        os.environ["JARVIS_117_NOW"] = MONDAY
+        self.candidates([{"listing_url": "https://example.com/x"}])
+        bad = self.dir / "bad.json"
+        bad.write_text("{")
+        code, out, _ = self.prepare("orca", "--handoffs-json", str(bad))
+        self.assertIn("担当外", out)  # 読めない＝振り替えなし、とはせず奪わない
+
     def test_stop_notice_lets_orca_take_over(self):
         os.environ["JARVIS_117_NOW"] = MONDAY
         self.candidates([{"listing_url": "https://example.com/x"}])

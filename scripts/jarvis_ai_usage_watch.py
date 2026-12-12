@@ -8,6 +8,10 @@
   (d) 方針の線   … Codex 残り10%以下・ホーク残り20%／10%・Cursor 月枠切れ
   (e) 画面の写し … /ai-usage への写し（sync_meta ai_usage_now）が止まっている
 を判定し、見つけたら #ai-hub に1件1〜2行で「何が起きたか＋次の一手」を出す。
+ホークの警告は知らせるだけで終わらせず、段階ごとに自動で振り替える（アイテム440・12/12 松野さん）:
+  ペース超過 → S1 を Orca へ／残り20% → S2・S9 も番頭へ／残り10% → ホークを不在（返事だけ）／
+  回復（回復時刻の後の読みで残りが戻った）→ ホークを在に戻し振り替えを戻す。
+  同じ週・同じ段階は1回。交代ログ（agent_handoffs）と判断ログ（by=大佐(自動)）に残し、#ai-hub に1〜2行。
 同じ問題は1日1回まで（段階が上がった時だけ同じ日でももう1回）。直ったら「復旧」を1行。
 警告・復旧・対応は owner_decisions（surface=ai_usage_watch）に1行ずつ残す。
 
@@ -66,6 +70,8 @@ FIVE_HOUR_HIGH = 90.0           # 5時間枠はペースでなく、この％以
 CODEX_LOW_REMAIN = 10.0         # 方針: Codex 残り10%以下 → ChatGPT 枠はジュゲム専用
 GROK_REMAIN_STAGES = (10.0, 20.0)  # 方針: ホーク残り20%・10%で番頭さんへ引き継ぎ
 GROK_MUTE_BEFORE_RESET_H = 24   # 方針: 回復まで24時間を切ったらホークの残量・ペースの知らせは出さない（12/12 松野さん）
+#   ただし自動の振り替え（grok_shift）は回復まで保つ。知らせを止めても振り替えは戻さない
+GROK_RECOVER_REMAIN = 20.0      # 回復: 回復時刻より後の読みで残りがこれを超えたら振り替えを戻す
 EVENTS_KEEP = 300
 PERIOD_SEC = {"five_hour": 5 * 3600, "weekly": 7 * 86400, "monthly": 30 * 86400}
 
@@ -86,6 +92,15 @@ PACE_NEXT = {
     "grok": "ホークの S1 を番頭さんへ前倒しで引き継ぐ",
     "antigravity": "アングラに振る軽作業を Claude へ",
 }
+# ---- ホークの自動の振り替え（アイテム440）
+SHIFT_STAGES = ("pace", "remain20", "remain10")  # 軽い順。上の段階に飛んだ時は下の段階の一手もまとめて行う
+SHIFT_BY = "大佐(自動)"
+SHIFT_SOURCE = "ai_usage_watch_auto"
+MENTION = "<@U0CMQMUALDP> <@U0CM0MLFBGT>"  # ホーク・番頭さん
+SHIFT_HANDOFFS = {"pace": [("S1", "Orca")], "remain20": [("S2", "番頭"), ("S9", "番頭")], "remain10": []}
+SHIFT_ALERT_KEY = {"pace": "pace:grok:weekly", "remain20": "policy:grok", "remain10": "policy:grok",
+                   "recover": "policy:grok"}
+
 KIND_LABEL = {"fetch": "取得失敗", "stale": "値が古い", "pace": "ペース超過", "policy": "方針の線",
               "five": "5時間枠", "screen": "画面の写し"}
 
@@ -335,8 +350,10 @@ def judge_all(rows: list[dict[str, Any]], cursor_state: dict[str, Any], grok: li
 
 # ------------------------------------------------------------------ 1日1回・復旧
 def plan(state: dict[str, Any], alerts: list[dict[str, Any]], now: float) -> dict[str, Any]:
-    """state を変えずに、出すもの（新規・段階上がり・その日初回）と復旧を決める。"""
+    """state を変えずに、出すもの（新規・段階上がり・その日初回）と復旧を決める。
+    ホークを振り替え中は、ホークの警告（policy:grok・pace:grok）を「復旧」にしない（回復前24時間の黙りで消えても保つ）。"""
     active = state.get("active") or {}
+    hold = {"policy:grok", "pace:grok:weekly"} if (state.get("grok_shift") or {}).get("active") else set()
     today = day_of(now)
     post, recovered = [], []
     for a in alerts:
@@ -345,7 +362,7 @@ def plan(state: dict[str, Any], alerts: list[dict[str, Any]], now: float) -> dic
             post.append({**a, "since": (cur or {}).get("since") or iso(now), "first": cur is None})
     keys = {a["key"] for a in alerts}
     for k, cur in active.items():
-        if k not in keys:
+        if k not in keys and k not in hold:
             since = parse_ts(cur.get("since")) or now
             recovered.append({"key": k, "kind": cur.get("kind"), "agent": cur.get("agent"), "since": cur.get("since"),
                               "posted": bool(cur.get("last_posted_day")), "duration_min": round((now - since) / 60),
@@ -373,15 +390,22 @@ def apply_plan(state: dict[str, Any], alerts: list[dict[str, Any]], p: dict[str,
         cur = active.pop(r["key"], {})
         events.append({"key": r["key"], "kind": r["kind"], "agent": r["agent"], "since": r["since"],
                        "resolved_at": iso(now), "duration_min": r["duration_min"], "posts": cur.get("posts", 0)})
-    return {"active": active, "events": events[-EVENTS_KEEP:], "updated_at": iso(now)}
+    out = {"active": active, "events": events[-EVENTS_KEEP:], "updated_at": iso(now)}
+    if state.get("grok_shift"):
+        out["grok_shift"] = state["grok_shift"]
+    return out
 
 
-def render_post(p: dict[str, Any], now: float) -> str | None:
+def render_post(p: dict[str, Any], now: float, shift_lines: list[str] | None = None) -> str | None:
     rec = [r for r in p["recovered"] if r["posted"]]
-    if not p["post"] and not rec:
+    shift_lines = shift_lines or []
+    if not p["post"] and not rec and not shift_lines:
         return None
     lines = [f"611 使用量の見張り（{jst(now)}）"]
     n = 0
+    for ln in shift_lines:  # 自動の振り替え（何が起きたか→誰が何を引き取ったか）を先頭に
+        n += 1
+        lines.append(f"{n}. {ln}")
     for a in p["post"]:
         n += 1
         lines.append(f"{n}. {KIND_LABEL.get(a['kind'], a['kind'])}: {a['what']}")
@@ -409,6 +433,151 @@ def post_slack(text: str, *, signal: str, dry_run: bool) -> bool:
     if r.returncode != 0:
         print((r.stderr or "").strip()[:300], file=sys.stderr)
     return r.returncode == 0
+
+
+# ------------------------------------------------------------------ ホークの自動の振り替え（アイテム440）
+def latest_grok(readings: list[dict[str, Any]]) -> dict[str, Any] | None:
+    return max(readings, key=lambda x: x["observed_ts"]) if readings else None
+
+
+def shift_week(g: dict[str, Any] | None, now: float) -> str:
+    """週の見分け。回復時刻（JST の日付）があればそれ、無ければ ISO 週。"""
+    reset = (g or {}).get("resets_at_ts")
+    if reset:
+        return "reset-" + jst(reset, "%Y-%m-%d")
+    y, wk, _ = datetime.fromtimestamp(now, JST).isocalendar()
+    return f"iso-{y}-W{wk:02d}"
+
+
+def shift_stage(alerts: list[dict[str, Any]]) -> str | None:
+    """今回のホークの警告から段階を決める（無ければ None。回復前24時間の黙りの間も None）。"""
+    best = -1
+    for a in alerts:
+        st = None
+        if a["key"] == "pace:grok:weekly":
+            st = "pace"
+        elif a["key"] == "policy:grok" and a.get("stage") in SHIFT_STAGES:
+            st = a["stage"]
+        if st:
+            best = max(best, SHIFT_STAGES.index(st))
+    return SHIFT_STAGES[best] if best >= 0 else None
+
+
+def _handoff_row(argv: list[str], now: float) -> dict[str, Any]:
+    import agent_handoff_log as hl
+    return hl.build_row(hl.parse_args(argv + ["--source", SHIFT_SOURCE, "--note", "611見張りの自動の振り替え"]),
+                        now=datetime.fromtimestamp(now, timezone.utc))
+
+
+def _until(reset: float | None) -> str | None:
+    return datetime.fromtimestamp(reset, JST).isoformat(timespec="seconds") if reset else None
+
+
+def plan_shift(shift: dict[str, Any] | None, alerts: list[dict[str, Any]], readings: list[dict[str, Any]],
+               now: float) -> dict[str, Any]:
+    """state を変えずに、今回の自動の一手（交代ログの行・#ai-hub の行・判断ログ）と、成功した時の新しい状態を決める。"""
+    shift = dict(shift or {})
+    g = latest_grok(readings)
+    fresh = bool(g) and (now - g["observed_ts"]) / 3600 <= GROK_STALE_H
+    used = float(g["used_percent"]) if g else None
+    remain = None if used is None else 100 - used
+    acts: list[dict[str, Any]] = []
+    if shift.get("active"):
+        r = shift.get("resets_at_ts")
+        if r and now >= r and fresh and g["observed_ts"] > r and remain > GROK_RECOVER_REMAIN:
+            acts.append({"stage": "recover", "key": SHIFT_ALERT_KEY["recover"],
+                         "rows": [_handoff_row(["--present", "ホーク", "--reason",
+                                                f"週枠回復 残り{remain:g}%（振り替えを戻す）"], now)],
+                         "did": f"ホークの週枠が回復（残り{remain:g}%）。ホークを在に戻し、S1・S2・S9 をホークへ戻した"})
+            line = (f"振り替えを戻した: ホーク週枠が回復（残り{remain:g}%） {MENTION}\n"
+                    "→ ホークが S1・S2・S9 を引き取り直す。Orca の S1 代行と番頭さんの S2・S9 はここまで")
+            new = {**shift, "active": False, "recovered_at": iso(now)}
+            return {"actions": acts, "line": line, "new_shift": new, "week": shift.get("week")}
+    stage = shift_stage(alerts)
+    if not stage or not g:
+        return {"actions": [], "line": None, "new_shift": shift or None, "week": shift.get("week")}
+    week = shift_week(g, now)
+    done = set(shift.get("stages") or []) if shift.get("week") == week else set()
+    todo = [s for s in SHIFT_STAGES[:SHIFT_STAGES.index(stage) + 1] if s not in done]
+    if not todo:
+        return {"actions": [], "line": None, "new_shift": shift, "week": week}
+    reset = g.get("resets_at_ts")
+    for st in todo:
+        rows: list[dict[str, Any]] = []
+        if st == "pace":
+            why = f"ペース超過 使用{used:g}%"
+        else:
+            why = f"残り{remain:g}% 使用{used:g}%"
+        for task, to in SHIFT_HANDOFFS[st]:
+            rows.append(_handoff_row(["--task", task, "--from", "ホーク", "--to", to, "--reason", why,
+                                      "--result", "done"], now))
+        if st == "remain10":
+            argv = ["--absent", "ホーク", "--reason", f"週枠 残り{remain:g}%（返事だけ）"]
+            if reset:
+                argv += ["--until", _until(reset)]
+            rows.append(_handoff_row(argv, now))
+        did = {"pace": "S1 を Orca へ振り替えた（117 が代行）",
+               "remain20": "S2・S9 を番頭へ振り替えた",
+               "remain10": "ホークを不在（返事だけ）にした"}[st]
+        acts.append({"stage": st, "key": SHIFT_ALERT_KEY[st], "rows": rows, "did": f"{did}（{why}）"})
+    top = todo[-1]
+    back = f"回復 {jst(reset)}" if reset else "回復時刻は不明"
+    if top == "pace":
+        head = f"自動の振り替え: ホーク週枠がペース超過（使用{used:g}%・{back}）"
+    else:
+        head = f"自動の振り替え: ホーク週枠 残り{remain:g}%（{back}）"
+    taken = {"pace": "S1（物件調査）は Orca が引き取った（117 が代行。ホークの取込は待たない）",
+             "remain20": "S2・S9 は番頭さんが引き取った（S1 は Orca のまま）",
+             "remain10": "ホークは回復まで不在・返事だけ。S1 は Orca、S2・S9 は番頭さん"}[top]
+    if top == "remain20" and "pace" in todo:
+        taken = "S1 は Orca（117 が代行）、S2・S9 は番頭さんが引き取った"
+    line = f"{head} {MENTION}\n→ {taken}"
+    new = {"active": True, "week": week, "stages": [s for s in SHIFT_STAGES if s in done or s in todo],
+           "since": shift.get("since") if shift.get("week") == week and shift.get("active") else iso(now),
+           "resets_at_ts": reset, "resets_at": iso(reset), "last_used": used, "updated_at": iso(now)}
+    return {"actions": acts, "line": line, "new_shift": new, "week": week}
+
+
+def run_shift(sp: dict[str, Any], *, dry_run: bool) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """交代ログを書く。書けた段階だけ状態に進める（書けない段階は次の回にやり直す）。戻り値: (新しい状態, できた一手)。"""
+    if not sp["actions"]:
+        return sp["new_shift"], []
+    if dry_run:
+        for a in sp["actions"]:
+            for r in a["rows"]:
+                print("# 交代ログ（dry-run・書かない）: " + json.dumps(r, ensure_ascii=False))
+        return sp["new_shift"], sp["actions"]
+    import agent_handoff_log as hl
+    ok_acts = []
+    for a in sp["actions"]:
+        res = [hl.post_row(r) for r in a["rows"]]
+        for good, msg in res:
+            print(f"# 交代ログ {a['stage']}: {'記録した' if good else '記録できなかった'} {msg}"[:200],
+                  file=sys.stdout if good else sys.stderr)
+        if all(good for good, _ in res):
+            ok_acts.append(a)
+    new = dict(sp["new_shift"] or {})
+    if len(ok_acts) == len(sp["actions"]):
+        return new, ok_acts
+    if sp["actions"][0]["stage"] == "recover":
+        return {**new, "active": True, "recovered_at": None}, []  # 戻せなかった → 振り替え中のまま
+    ok = {a["stage"] for a in ok_acts}
+    prev = set(new.get("stages") or []) - {a["stage"] for a in sp["actions"]}
+    new["stages"] = [s for s in SHIFT_STAGES if s in prev or s in ok]
+    new["active"] = bool(new["stages"])
+    return new, ok_acts
+
+
+def shift_decision_rows(acts: list[dict[str, Any]], week: str | None, state: dict[str, Any],
+                        now: float) -> list[dict[str, Any]]:
+    """自動の一手を判断ログへ（--respond 相当・by=大佐(自動)）。同じ週・同じ段階は1行。"""
+    rows = []
+    for a in acts:
+        r = respond_row(a["key"], SHIFT_BY, a["did"], None, state, now)
+        r["payload"].update({"auto": True, "stage": a["stage"], "week": week,
+                             "idem_key": f"{SURFACE}:{a['key']}:auto:{a['stage']}:{week}"})
+        rows.append(r)
+    return rows
 
 
 # ------------------------------------------------------------------ 判断ログ（owner_decisions）
@@ -651,24 +820,47 @@ def main(argv: list[str] | None = None) -> int:
     load_env()
     rows = collect_live(now)
     cursor_state = load_json(args.cursor_state)
-    alerts = judge_all(rows, cursor_state, grok_readings(cursor_state), now)
+    grok = grok_readings(cursor_state)
+    alerts = judge_all(rows, cursor_state, grok, now)
+    sp = plan_shift(state.get("grok_shift"), alerts, grok, now)
+    if args.post:  # 交代ログを書けた段階だけ進める（書けなければ次の回にやり直す）
+        new_shift, done_acts = run_shift(sp, dry_run=False)
+    else:
+        new_shift, done_acts = sp["new_shift"], sp["actions"]
+    if new_shift is not None:
+        state = {**state, "grok_shift": new_shift}
     p = plan(state, alerts, now)
-    text = render_post(p, now)
+    shift_lines = [sp["line"]] if sp["line"] and len(done_acts) == len(sp["actions"]) else []
+    if sp["actions"] and len(done_acts) < len(sp["actions"]):
+        shift_lines = [f"自動の振り替え: 交代ログを書けなかった（{'・'.join(a['stage'] for a in sp['actions'])}）"
+                       f"。次の回にやり直す {MENTION}"]
+    text = render_post(p, now, shift_lines)
     if args.json:
-        print(json.dumps({"alerts": alerts, "plan": p}, ensure_ascii=False, indent=1))
+        print(json.dumps({"alerts": alerts, "plan": p, "shift": {k: v for k, v in sp.items()}},
+                         ensure_ascii=False, indent=1, default=str))
     else:
         print(f"# 判定 {len(alerts)}件（出す {len(p['post'])}・復旧 {len(p['recovered'])}）")
         for a in alerts:
             print(f"- [{a['key']}] {a['what']} → {a['next']}")
-    if text and not args.post:
-        print("\n# 投稿文（まだ出していない）\n" + text)
-        if args.dry_run:
-            post_slack(text, signal="yellow" if p["post"] else "green", dry_run=True)
+        sh = state.get("grok_shift") or {}
+        print(f"# ホークの振り替え: {'中' if sh.get('active') else 'なし'}"
+              f"（段階 {','.join(sh.get('stages') or []) or '-'}・週 {sh.get('week') or '-'}）"
+              f"／今回の一手 {len(sp['actions'])}件")
     if not args.post:
+        if args.dry_run:
+            run_shift(sp, dry_run=True)
+            for r in shift_decision_rows(sp["actions"], sp["week"], state, now):
+                print("# 判断ログ（dry-run・書かない）: " + json.dumps(r["payload"], ensure_ascii=False))
+        if text:
+            print("\n# 投稿文（まだ出していない）\n" + text)
+            if args.dry_run:
+                post_slack(text, signal="yellow" if (p["post"] or shift_lines) else "green", dry_run=True)
         return 0
     ok = True
     if text:
-        ok = post_slack(text, signal="yellow" if p["post"] else "green", dry_run=False)
+        ok = post_slack(text, signal="yellow" if (p["post"] or shift_lines) else "green", dry_run=False)
+    # 自動の一手の判断ログは、交代ログを書けたら投稿の成否にかかわらず残す（同じ週・段階は1行）
+    write_decisions(shift_decision_rows(done_acts, sp["week"], state, now))
     if ok:
         write_decisions(decision_rows(p, now))
     save_state(apply_plan(state, alerts, p, now, posted_ok=ok))
