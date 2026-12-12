@@ -127,6 +127,7 @@ Slack FB スレ返信と Todoist タスクコメントを **チャット依頼�
 | 2026-11-25 | 58_ 段階2: 境界時刻（`sync_meta.todoist_event_lifecycle_since`）より後の Todoist イベントは `status` を回す（claimed→done／同じ event_id は skipped／3回失敗で failed＋`#ops` 1通）。部品 `jarvis_todoist_event_lifecycle.py`。境界より前は processed_at だけ（従来どおり）。止める: `JARVIS_TODOIST_EVENT_LIFECYCLE_DISABLE=1` |
 | 2026-12-12 | 58_ 段階3: Mac の回に日1回（前回から20時間あけ）Todoist 活動ログと照合し、Webhook に無い `note:added`・`item:completed` だけを行として足す（`delivery_id=reconcile:<活動ログID>`）。足した行は段階2の流れでそのまま処理。読取失敗は照合範囲を進めず `#ops` 1通。止める: `JARVIS_TODOIST_EVENT_RECONCILE_DISABLE=1` |
 | 2026-12-12 | 58_ 段階4: `--reply` で返信して done にした人コメントのうち、317 の分類で要判断（締めの言葉は除く）かつ担当なし（担当者・題名の【NNN】・ラベル 要Jarvis連携／要ボス／要ホーク のどれも無い）のタスクに Todoist ラベル「要ホーク」を足す（同じタスクは一度だけ・`routed_to`／`routed_at`）。止める: `JARVIS_TODOIST_EVENT_HAWK_DISABLE=1`。migration `20261212_todoist_webhook_events_routed_cols.sql` の適用までは「読めない＝回さない」で止まる |
+| 2026-12-12 | 58_ 段階4の止まりの数え方: `jarvis_todoist_event_hawk.py stale` で「要ホーク」を付けて48時間ホークの返事が無いタスクを数える（読むだけ）。大佐の昼の定時が読む。本番 migration `20261212_…routed_cols` は同日適用、初回 0件 |
 
 | 2026-11-25 | 報告を判断に集中できる形へ: 先頭が【300 ラス隊長 …】【3xx …】【Jarvis】など AI 署名ヘッダのコメントも `is_agent_comment` で除外（人コメントとして数えない）。報告の各件は「タイトル＋決めること1行」（見出し【…】・「判定:」を剥がし問いの文を優先）、同じ決めること＋同種別は「同じ内容の判断 N件 → 項目でまとめて」に畳む |
 

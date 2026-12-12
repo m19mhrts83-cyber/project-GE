@@ -20,20 +20,32 @@
 読取に失敗した回（列がまだ無い等）は「まだ回していない」と扱わず、回さない。
 
 止める: JARVIS_TODOIST_EVENT_HAWK_DISABLE=1
+
+止まりの数え方（大佐の定時「必ず見るもの（昼）」が読む・新しい定期は足さない）:
+  「要ホーク」を付けて hawk.stale_hours（48時間）たっても、ホークのコメントが無く
+  ラベルも付いたままの開いたタスクを数える。記録（routed_to='hawk'・routed_at）と Todoist を読むだけ。
+
+  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+  python3 scripts/jarvis_todoist_event_hawk.py stale            # 1行（0件なら「0件」）
+  python3 scripts/jarvis_todoist_event_hawk.py stale --json
+  読めなかった時は exit 2（「0件」と扱わない）
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
+import sys
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from jarvis_todoist_event_lifecycle import _iso
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jarvis_todoist_event_lifecycle import _iso, parse_ts  # noqa: E402
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "todoist_event_reconcile.yaml"
 ROUTED = "hawk"
@@ -43,6 +55,8 @@ DEFAULTS: dict[str, Any] = {
     "label": "要ホーク",
     "owner_title_pattern": r"【\d{3}",
     "owner_labels": ["要Jarvis連携", "要ボス", "要ホーク"],
+    "stale_hours": 48,
+    "comment_pattern": r"ホーク|Hawk|Grok",
 }
 
 SbReq = Callable[..., Any]
@@ -225,3 +239,128 @@ class HawkRouter:
             return self._count("label_fail")
         self._log(f"hawk: 要ホーク task={task_id} id={rid}")
         return self._count("routed")
+
+
+# --- 止まりの数え方（大佐の昼の定時が読む） ------------------------------------------
+
+
+def _read_token() -> str:
+    """読むだけなので、見える範囲が広い本人トークンを先に使う。"""
+    for k in ("TODOIST_API_TOKEN_OWNER", "TODOIST_API_TOKEN"):
+        tok = (os.environ.get(k) or "").strip()
+        if tok:
+            return tok
+    raise RuntimeError("Todoist の鍵が読めない")
+
+
+def _todoist_read(path: str) -> Any:
+    req = urllib.request.Request(
+        f"{TODOIST_API}{path}",
+        headers={"Authorization": f"Bearer {_read_token()}", "Accept": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+
+
+def read_task(task_id: str) -> dict[str, Any] | None:
+    d = _todoist_read(f"/tasks/{urllib.parse.quote(task_id)}")
+    return d if isinstance(d, dict) else None
+
+
+def read_comments(task_id: str) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    cur = ""
+    for _ in range(10):
+        q = f"/comments?task_id={urllib.parse.quote(task_id)}&limit=100" + (f"&cursor={cur}" if cur else "")
+        d = _todoist_read(q) or {}
+        out += [c for c in (d.get("results") or []) if isinstance(c, dict)]
+        cur = str(d.get("next_cursor") or "")
+        if not cur:
+            break
+    return out
+
+
+def stale_routed(
+    sb: SbReq,
+    *,
+    now: datetime,
+    cfg: dict[str, Any] | None = None,
+    get_task: Callable[[str], dict[str, Any] | None] = read_task,
+    get_comments: Callable[[str], list[dict[str, Any]]] = read_comments,
+) -> list[dict[str, Any]]:
+    """要ホークを付けて stale_hours たっても、ホークのコメントが無くラベルも残る開いたタスク。
+
+    読取の失敗は例外のまま上げる（「0件」と扱わない）。
+    """
+    hc = hawk_cfg(cfg)
+    cutoff = now - timedelta(hours=float(hc["stale_hours"]))
+    rows = sb(
+        "GET",
+        "todoist_webhook_events?select=event_data->>item_id,routed_at"
+        f"&routed_to=eq.{ROUTED}"
+        f"&routed_at=lte.{urllib.parse.quote(_iso(cutoff))}"
+        "&order=routed_at.asc&limit=200",
+    )
+    first: dict[str, datetime] = {}
+    for r in rows or []:
+        tid = str(r.get("item_id") or "")
+        at = parse_ts(r.get("routed_at"))
+        if tid and at is not None and (tid not in first or at < first[tid]):
+            first[tid] = at
+    label = str(hc.get("label") or DEFAULTS["label"])
+    pat = re.compile(str(hc.get("comment_pattern") or DEFAULTS["comment_pattern"]))
+    out: list[dict[str, Any]] = []
+    for tid, at in first.items():
+        task = get_task(tid)
+        if not task or task.get("checked") or task.get("is_deleted"):
+            continue  # 完了・削除・見えない＝止まりではない
+        if label not in [str(x) for x in (task.get("labels") or [])]:
+            continue  # ラベルが外れた＝ホークか人が手を付けた
+        answered = any(
+            (parse_ts(c.get("posted_at")) or at) > at and pat.search(str(c.get("content") or ""))
+            for c in get_comments(tid)
+        )
+        if answered:
+            continue
+        hours = int((now - at).total_seconds() // 3600)
+        out.append({"task_id": tid, "title": str(task.get("content") or "")[:40], "hours": hours})
+    return out
+
+
+def stale_line(items: list[dict[str, Any]], hc: dict[str, Any] | None = None) -> str:
+    h = int((hc or hawk_cfg())["stale_hours"])
+    if not items:
+        return f"要ホーク {h}時間返事なし 0件"
+    head = "／".join(f"{i['title']}（{i['hours']}時間）" for i in items[:3])
+    more = f" ほか{len(items) - 3}件" if len(items) > 3 else ""
+    return f"要ホーク {h}時間返事なし {len(items)}件: {head}{more}"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="58_ 段階4 の補助（止まりの数え方）")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    st = sub.add_parser("stale", help="要ホークを付けて48時間ホークの返事が無いタスクを数える")
+    st.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+    if args.cmd == "stale":
+        from jarvis_todoist_webhook_handle import _sb_req  # 接続設定は 317 と同じ
+
+        try:
+            items = stale_routed(_sb_req, now=datetime.now(timezone.utc))
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            print(f"要ホークの止まり: 読めない（{type(exc).__name__}）", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps({"count": len(items), "items": items}, ensure_ascii=False))
+        else:
+            print(stale_line(items))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
