@@ -1,6 +1,9 @@
 import Shell from "@/components/Shell";
 import { createClient } from "@/lib/supabase/server";
 import { fmtPct, fmtYen } from "@/lib/format";
+import PaperScorecard from "@/components/PaperScorecard";
+import { loadScorecard, type SbLike } from "@/lib/paperScorecardLoad";
+import type { Scorecard } from "@/lib/paperScorecard";
 
 export const dynamic = "force-dynamic";
 
@@ -26,12 +29,21 @@ export default async function PaperPage() {
         .limit(20),
     ]);
 
+  let card: Scorecard | null = null;
+  let cardError: string | null = null;
+  try {
+    card = await loadScorecard(supabase as unknown as SbLike);
+  } catch (e) {
+    cardError = e instanceof Error ? e.message.slice(0, 120) : "読み取り失敗";
+  }
+
   return (
     <Shell active="/paper" email={user?.email ?? null}>
       <h1>ペーパー</h1>
       <p className="sub">
         実発注なし。平均回帰＋分割建てのリズム。ライブは承認ゲート後。
       </p>
+      <PaperScorecard card={card} error={cardError} />
       <div className="card notice" style={{ marginBottom: 16 }}>
         <header>
           <span className="lvl">Lab · ゲート</span>
