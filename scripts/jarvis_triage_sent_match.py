@@ -6,7 +6,8 @@ triage_items は pending のまま残ることがある（画面の送信ボタ�
 取り込み（jarvis_gha_gmail_triage.py）の後段で、admin の送信済みと照合して閉じる。
 
 照合の決まり（自信が無い物は変えずにログだけ）:
-  1. gmail_thread_id がある行: 同じスレッドに「受信より後」の送信済みがあれば sent（via=thread）
+  1. gmail_thread_id がある行: 同じスレッドに「受信より後」で、To/Cc に受信元（from_email）を含む送信済みがあれば sent（via=thread）
+     転送（件名 Fwd:／転送:）の送信は数えない
   2. gmail_thread_id が null の行: 件名（Re:／Fwd: を除く）が同じ、かつ宛先に受信元（from_email）を含み、
      受信より後の送信済みが「ちょうど1スレッド」のときだけ sent（via=subject_to）。
      2スレッド以上・宛先違い・受信元が空なら何もせずログ（ambiguous）
@@ -33,7 +34,13 @@ REPO = Path(__file__).resolve().parents[1]
 LOG = "# sent_match"
 _PREFIX_RE = re.compile(r"^\s*((re|fw|fwd|返信|転送)\s*[:：]\s*)+", re.I)
 _ADDR_RE = re.compile(r"[\w.+\-']+@[\w\-]+(?:\.[\w\-]+)+")
-SLACK = timedelta(minutes=1)  # 受信時刻の分未満の誤差
+SLACK = timedelta(0)  # 受信より前の自分の送信を「後」と数えない（received_at は分単位に切り捨て済み）
+_FWD_RE = re.compile(r"^\s*(fw|fwd|転送)\s*[:：]", re.I)
+
+
+def is_forward(subject: str) -> bool:
+    """転送（Fwd:／転送:）の送信。Todoist 取り込み・税理士への転送などで返信とは数えない。"""
+    return bool(_FWD_RE.match(subject or ""))
 
 
 def norm_subject(subject: str) -> str:
@@ -62,11 +69,18 @@ def match_row(row: dict[str, Any], sent: list[dict[str, Any]]) -> tuple[str, dic
     recv = parse_received(row.get("received_at"))
     if recv is None:
         return "none", None, "received_at を読めない"
-    later = [s for s in sent if s["at"] >= recv - SLACK]
+    later = [s for s in sent if s["at"] >= recv - SLACK and not is_forward(s["subject"])]
     tid = str(row.get("gmail_thread_id") or "")
     if tid:
-        hits = sorted((s for s in later if s["thread_id"] == tid), key=lambda s: s["at"])
-        return ("matched", hits[0], "thread") if hits else ("none", None, "同スレッドに送信済みなし")
+        in_thread = [s for s in later if s["thread_id"] == tid]
+        if not in_thread:
+            return "none", None, "同スレッドに送信済みなし"
+        frm_t = addrs(str(row.get("from_email") or ""))
+        # 同じスレッドでも、受信元に宛てた送信だけを返信と数える（第三者への共有・転送では閉じない）
+        hits = sorted((s for s in in_thread if s["to"] & frm_t), key=lambda s: s["at"]) if frm_t else []
+        if hits:
+            return "matched", hits[0], "thread"
+        return "ambiguous", None, "同スレッドに送信済みはあるが宛先に受信元がない（転送等の可能性）"
 
     subj = norm_subject(str(row.get("subject") or ""))
     frm = str(row.get("from_email") or "").strip().lower()

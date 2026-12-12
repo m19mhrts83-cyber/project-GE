@@ -223,7 +223,28 @@ class DayJobs(unittest.TestCase):
                 mock.patch.object(sys, "argv", ["x"]):
             k.main()
         self.assertIsNone(cs.call_args.args[3])
-        self.assertEqual(calls[0], ["workflow", "run", "t.yml", "-R", "r", "--ref", "main", "-f", "daytime=true"])
+        self.assertIn(["workflow", "run", "t.yml", "-R", "r", "--ref", "main", "-f", "daytime=true"], calls)
+
+    def test_disabled_daytime_not_kicked(self):
+        calls = []
+        now = datetime(2026, 12, 12, 11, 5, tzinfo=k.JST)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+
+        def fake(a):
+            calls.append(a)
+            return mock.Mock(returncode=0, stdout="1\n" if a[0] == "variable" else "", stderr="")
+
+        with mock.patch.object(k.yaml, "safe_load", return_value=self.CFG), \
+                mock.patch.object(k, "CONFIG", mock.Mock(read_text=lambda **_: "")), \
+                mock.patch.object(k, "STATE", Path(tmp.name) / "state.json"), \
+                mock.patch.object(k, "datetime", mock.Mock(now=lambda tz: now)), \
+                mock.patch.object(s, "check_slot", return_value=s.NONE) as cs, \
+                mock.patch.object(s, "_gh", side_effect=fake), \
+                mock.patch.object(sys, "argv", ["x"]):
+            k.main()
+        self.assertEqual([c[0] for c in calls], ["variable"])
+        cs.assert_not_called()
 
     def test_guard_marker_only_for_main_cron(self):
         self.assertEqual(s.marker_for(self.CFG, "t.yml", "0 20 * * *"), M)

@@ -19,7 +19,7 @@ name: Jarvis Dashboard Gmail Triage
 #   パートナー MD・受付・Ops 監視は 05:00 本便だけ。
 #   Chatwork → やり取り.md と、その未返信判定（→台帳・判断デスク）は日中便でも回す
 #   （2026-11-20: 返信が翌朝まで読めなかったため。Chatwork は既読位置で続きだけ取る。AI なし）。
-#   止める: リポジトリ変数 JARVIS_GMAIL_DAYTIME_DISABLE=1
+#   止める: リポジトリ変数 JARVIS_GMAIL_DAYTIME_DISABLE=1（schedule・Mac の定刻キックとも止まる。Mac は止めている間は起動も「未実行」の数えもしない）
 
 on:
   schedule:
@@ -70,7 +70,7 @@ jobs:
 
   triage:
     needs: guard
-    if: ${{ !cancelled() && needs.guard.outputs.skip != 'true' && !((github.event.schedule == '0 0-12/2 * * *') && vars.JARVIS_GMAIL_DAYTIME_DISABLE == '1') }}
+    if: ${{ !cancelled() && needs.guard.outputs.skip != 'true' && !((github.event.schedule == '0 0-12/2 * * *' || github.event.inputs.daytime == 'true') && vars.JARVIS_GMAIL_DAYTIME_DISABLE == '1') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:

@@ -35,5 +35,22 @@ class MustSee(unittest.TestCase):
             self.assertEqual(g.classify_general_kind(subj, "", FROM), "skim", subj)
 
 
+class Caution(unittest.TestCase):
+    def test_reason_and_payload_marks(self):
+        self.assertEqual(g.must_see_reason("お支払いが確認できませんでした"), "payment")
+        self.assertEqual(g.must_see_reason("個人情報の流出に関するお知らせ"), "leak")
+        self.assertEqual(g.must_see_reason("12月17日までに提出をお願いします"), "deadline")
+        self.assertIsNone(g.must_see_reason("ご利用明細のお知らせ"))
+        import jarvis_gha_gmail_triage as t
+
+        pl = t._with_must_see({}, "mail", "お支払いが確認できませんでした")
+        self.assertTrue(pl["needs_review"])
+        self.assertEqual(pl["must_see"], "payment")
+        self.assertIn("フィッシング", pl["caution"])
+        pl = t._with_must_see({}, "mail", "12月17日までに提出をお願いします")
+        self.assertEqual(pl, {"must_see": "deadline"})
+        self.assertEqual(t._with_must_see({}, "skim", "お支払いが確認できませんでした"), {})
+
+
 if __name__ == "__main__":
     unittest.main()

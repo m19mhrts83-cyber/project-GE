@@ -60,6 +60,12 @@ def job_by_id(cfg: dict[str, Any], job_id: str) -> dict[str, Any]:
     raise KeyError(job_id)
 
 
+def day_disabled(repo: str) -> bool:
+    """リポジトリ変数 JARVIS_GMAIL_DAYTIME_DISABLE=1（日中便を止めている）か。読めない・未設定は False。"""
+    r = slot._gh(["variable", "get", "JARVIS_GMAIL_DAYTIME_DISABLE", "-R", repo])
+    return r.returncode == 0 and str(r.stdout or "").strip() == "1"
+
+
 def marker_steps(cfg: dict[str, Any]) -> dict[str, str]:
     """ジョブごとの main_marker_step（任意）。指定したジョブだけ本便だけを「実行済み」と数える。"""
     return {str(j["workflow"]): str(j["main_marker_step"]) for j in cfg.get("jobs") or [] if j.get("main_marker_step")}
@@ -116,6 +122,10 @@ def main() -> int:
     for jid in due_jobs(cfg, now, kicked):
         job = job_by_id(cfg, jid)
         wf = str(job["workflow"])
+        # 日中便（inputs つき）を止めている間は起動せず「未実行」とも数えない（止めた回を毎回起こし直さない）
+        if job.get("inputs") and day_disabled(repo):
+            print(f"{LOG}: {jid} 日中便は JARVIS_GMAIL_DAYTIME_DISABLE=1 で停止中 → 起動しない")
+            continue
         target = slot_time(cfg, jid, now)
         # day_jobs（日中便）は本便専用ステップで数えない: 枠以降に走った実行ならどれでも実行済み
         marker = markers.get(wf) if jid == wf else None

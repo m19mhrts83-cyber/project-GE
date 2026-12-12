@@ -23,8 +23,20 @@ class Match(unittest.TestCase):
 
     def test_thread_match(self):
         row = {**ROW, "gmail_thread_id": "T1"}
-        r, hit, why = m.match_row(row, [sent("s1", "T1", (2026, 12, 8, 21, 38), ["z@y.example"], "x")])
+        r, hit, why = m.match_row(row, [sent("s1", "T1", (2026, 12, 8, 21, 38), ["a@x.example"], "x")])
         self.assertEqual((r, why, hit["id"]), ("matched", "thread", "s1"))
+
+    def test_thread_forward_or_third_party_not_closed(self):
+        row = {**ROW, "gmail_thread_id": "T1"}
+        # 第三者への共有・転送
+        self.assertEqual(m.match_row(row, [sent("s1", "T1", (2026, 12, 8, 21, 38), ["z@y.example"], "Re: 件名A")])[0], "ambiguous")
+        # 受信元宛でも件名が転送
+        self.assertEqual(m.match_row(row, [sent("s2", "T1", (2026, 12, 8, 21, 38), ["a@x.example"], "Fwd: 件名A")])[0], "none")
+        self.assertEqual(m.match_row(row, [sent("s3", "T1", (2026, 12, 8, 21, 38), ["a@x.example"], "転送：件名A")])[0], "none")
+
+    def test_sent_just_before_received_not_counted(self):
+        row = {**ROW, "gmail_thread_id": "T1"}
+        self.assertEqual(m.match_row(row, [sent("s1", "T1", (2026, 12, 7, 10, 4), ["a@x.example"], "x")])[0], "none")
 
     def test_thread_sent_before_received_not_counted(self):
         row = {**ROW, "gmail_thread_id": "T1"}
