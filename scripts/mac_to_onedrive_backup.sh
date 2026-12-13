@@ -1,0 +1,68 @@
+#!/bin/zsh
+# アイテム454: Mac だけにある物（GitHub・Supabase に予備が無い物）を OneDrive へ写す。AI は呼ばない。
+# 写す＝コピー（rsync -a・--delete なし）。元は動かさない・消さない。写し先から消えた物も消さない。
+# 秘密（.env・token・鍵・認証・ブラウザのログイン情報）は写さない。除外の一覧は docs/Mac_OneDrive写し_20261213.md。
+# 使い方: scripts/mac_to_onedrive_backup.sh [--dry-run]   記録: ~/Library/Logs/mac_onedrive_backup/backup.log（1行ずつ）
+set -uo pipefail
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+MAIN="$HOME/git-repos"   # Mac だけの状態（.jarvis_state 等）は main checkout にある。worktree からでもここを見る
+DRY=""; [[ "${1:-}" == "--dry-run" ]] && DRY="-n"
+DEST_ROOT="${MAC_ONEDRIVE_DEST:-$HOME/Library/CloudStorage/OneDrive-個人用/90_Macの写し}"
+LOG_DIR="$HOME/Library/Logs/mac_onedrive_backup"; LOG="$LOG_DIR/backup.log"
+mkdir -p "$LOG_DIR"
+STAMP="$(date '+%Y-%m-%d %H:%M:%S')"; T0=$SECONDS
+
+# 共通の除外: 秘密・作り直せる物・キャッシュ
+COMMON_EXCLUDES=(
+  --exclude='.env' --exclude='.env.*' --exclude='*.env'
+  --exclude='token*.json' --exclude='*token*.json' --exclude='*.pem' --exclude='*.key' --exclude='*.p12' --exclude='*.pfx'
+  --exclude='*credentials*' --exclude='*creds*' --exclude='*.bak' --exclude='*.bak.*' --exclude='*jarvis_private*' --exclude='*private*.json' --exclude='night_triage/queue.json' --exclude='*passw*' --exclude='*apikey*' --exclude='*api_key*' --exclude='*secret*' --exclude='id_rsa*' --exclude='id_ed25519*' --exclude='*.keychain*'
+  --exclude='*cookie*' --exclude='*Cookies*' --exclude='*storage_state*' --exclude='*.1pux' --exclude='*.kdbx'
+  --exclude='.credentials' --exclude='1password*' --exclude='1Password*'
+  --exclude='node_modules' --exclude='.venv' --exclude='.venv*' --exclude='venv' --exclude='__pycache__' --exclude='*.pyc'
+  --exclude='.cache' --exclude='Cache' --exclude='Caches' --exclude='.next' --exclude='.DS_Store' --exclude='*.log'
+  --exclude='.git' --exclude='*.sock' --exclude='*.lock' --exclude='*.sqlite-shm' --exclude='*.sqlite-wal'
+)
+
+# 名前|元|追加の除外（スペース区切りのパターン）。作業中のフォルダは Mac に置いたまま・コピーだけ
+SOURCES=(
+  "orca-bots|$HOME/.orca/bots/|"
+  "jarvis-local-share|$HOME/.local/share/jarvis/|"
+  "jarvis-reports|$HOME/.jarvis_reports/|"
+  "jarvis-state|$MAIN/.jarvis_state/|mf_me_browser_profile* cursor_usage_chrome cursor_usage_profile account-security 1password_migration transfer_session uiux_shots backups"
+  "agent-handoff|$MAIN/agent-handoff/|private-backups"
+)
+
+if [[ ! -d "$(dirname "$DEST_ROOT")" ]]; then
+  echo "$STAMP | FAIL | OneDrive フォルダが見つからない: $(dirname "$DEST_ROOT")" >>"$LOG"; 
+  "$REPO_DIR/scripts/mac_to_onedrive_backup_notify.sh" "OneDrive フォルダが見つからず写せなかった" 2>/dev/null || true
+  exit 1
+fi
+mkdir -p "$DEST_ROOT"
+
+TOTAL_FILES=0; TOTAL_BYTES=0; NOK=0; NPART=0; NFAIL=0; DETAIL=""
+for ent in "${SOURCES[@]}"; do
+  name="${ent%%|*}"; rest="${ent#*|}"; src="${rest%%|*}"; extra="${rest#*|}"
+  if [[ ! -d "$src" ]]; then DETAIL+=" ${name}=元なし"; NFAIL=$((NFAIL+1)); continue; fi
+  ex=(); for pat in ${=extra}; do ex+=(--exclude="$pat"); done
+  mkdir -p "$DEST_ROOT/$name"
+  out="$(rsync -a $DRY --stats --max-size=100m "${COMMON_EXCLUDES[@]}" "${ex[@]}" "$src" "$DEST_ROOT/$name/" 2>"$LOG_DIR/last_$name.err")"; rc=$?
+  nf="$(print -r -- "$out" | awk -F': ' '/^Number of (regular )?files transferred/{gsub(/[^0-9]/,"",$2);print $2;exit}')"
+  nb="$(print -r -- "$out" | awk -F': ' '/^Total transferred file size/{gsub(/[^0-9]/,"",$2);print $2;exit}')"
+  TOTAL_FILES=$((TOTAL_FILES+${nf:-0})); TOTAL_BYTES=$((TOTAL_BYTES+${nb:-0}))
+  case $rc in
+    0) NOK=$((NOK+1)); DETAIL+=" ${name}=ok(${nf:-0})";;
+    23|24) NPART=$((NPART+1)); DETAIL+=" ${name}=部分(rc${rc},${nf:-0})";;   # 24=写している間に元が消えた（一時ファイル等）
+    *) NFAIL=$((NFAIL+1)); DETAIL+=" ${name}=失敗(rc${rc})";;
+  esac
+done
+
+if (( NFAIL > 0 )); then RESULT="FAIL"; elif (( NPART > 0 )); then RESULT="PARTIAL"; else RESULT="OK"; fi
+[[ -n "$DRY" ]] && RESULT="DRY-$RESULT"
+printf '%s | %s | 新規・更新 %s件 | %s MB | %s秒 |%s\n' "$STAMP" "$RESULT" "$TOTAL_FILES" "$((TOTAL_BYTES/1048576))" "$((SECONDS-T0))" "$DETAIL" >>"$LOG"
+if [[ "$RESULT" == "FAIL" ]]; then
+  "$REPO_DIR/scripts/mac_to_onedrive_backup_notify.sh" "夜のOneDrive写しが失敗:${DETAIL}" 2>/dev/null || true
+  exit 1
+fi
+exit 0
