@@ -48,7 +48,6 @@ type Res = {
   engine?: string;
   macAlive?: boolean;
   macAgeSec?: number | null;
-  gemini?: boolean;
   senders?: SenderCheck[];
 };
 type Op = "compose" | "proofread" | "revise";
@@ -97,8 +96,8 @@ export default function ReplyComposer({
   const [note, setNote] = useState("");
   const [changes, setChanges] = useState<string[]>([]);
   const [confirm, setConfirm] = useState(false);
-  /** Mac が応答しないとき「従量課金の Gemini で作るか」を聞く */
-  const [askPaid, setAskPaid] = useState<{ op: Op; why: string } | null>(null);
+  /** Mac の定額 AI が止まっている・まだ作っているとき「もう少し待つか」を聞く（従量課金の AI には落とさない） */
+  const [askWait, setAskWait] = useState<{ op: Op; why: string } | null>(null);
   const openedAt = useRef(Date.now());
   const assist = useRef({ proofread: 0, revise: 0 });
 
@@ -142,18 +141,18 @@ export default function ReplyComposer({
   }, [card.id, card.isChatwork]);
 
   /**
-   * 下書き系。既定は Mac の定額 AI。Mac の係が止まっている（スリープ等）ときや、1分待っても返らないときは
-   * 「従量課金の Gemini で作りますか？」と聞く。Gemini は押されたその1回だけ（engine=gemini）。
+   * 下書き系。作るのは Mac の定額 AI だけ（2026-12-13 従量課金の Gemini ボタンを外した。59_ 従量課金ゼロ）。
+   * Mac の係が止まっている（スリープ等）ときや、1分待っても返らないときは「もう少し待つ」を出す。
    */
   const run = useCallback(
-    async (op: Op, engine: "flat" | "gemini" = "flat", skipCheck = false) => {
+    async (op: Op, skipCheck = false) => {
       if (busy) return;
       if (speech.listening) speech.stop();
       if (op === "revise" && !instr.trim()) {
         setNote("直し方をひとこと話すか書いてください（例: もう少し短く、日程は来週で）");
         return;
       }
-      setAskPaid(null);
+      setAskWait(null);
       setChanges([]);
       const key = `lw-reply-${op}-${uid()}`;
       const body = {
@@ -164,39 +163,35 @@ export default function ReplyComposer({
         subject: card.subject,
         input: viaVoice ? "voice" : "text",
         idemKey: key,
-        engine,
       };
       setBusy(op);
-      if (engine === "flat" && !skipCheck) {
+      if (!skipCheck) {
         // Mac の係が止まっていれば、待たずに聞く（AI は使わない確認）
         setNote("Mac の定額AIの様子を見ています…");
         const st = await call({ itemId: card.id, op: "status" });
-        if (st.ok && st.macAlive === false && st.gemini) {
+        if (st.ok && st.macAlive === false) {
           setBusy("");
           setNote("");
           const ago = typeof st.macAgeSec === "number" ? `${Math.round(st.macAgeSec / 60)}分` : "しばらく";
-          setAskPaid({ op, why: `Mac の定額AIが${ago}応答していません（スリープ中かもしれません）` });
+          setAskWait({ op, why: `Mac の定額AIが${ago}応答していません（スリープ中かもしれません）` });
           return;
         }
       }
       setNote(
-        engine === "gemini"
-          ? `従量課金の Gemini で${OP_LABEL[op]}しています…`
-          : op === "compose"
-            ? "下書きを作っています（Mac の定額AI・1分ほど）…"
-            : op === "proofread"
-              ? "誤字脱字を見ています…"
-              : "指示どおり直しています…",
+        op === "compose"
+          ? "下書きを作っています（Mac の定額AI・1分ほど）…"
+          : op === "proofread"
+            ? "誤字脱字を見ています…"
+            : "指示どおり直しています…",
       );
       const r = await call(body);
       setBusy("");
       if (r.pending) {
         setNote("");
-        setAskPaid({ op, why: "Mac の定額AIが1分たっても返してきません（混んでいるか、止まっています）" });
+        setAskWait({ op, why: "Mac の定額AIが1分たっても返してきません（混んでいるか、止まっています）" });
         return;
       }
       if (r.ok && r.text) {
-        const paid = r.engine === "gemini" ? "（Gemini・従量課金）" : "";
         setDraft(r.text);
         setChanges(r.changes || []);
         if (op !== "compose") assist.current[op] += 1;
@@ -206,12 +201,12 @@ export default function ReplyComposer({
         }
         setNote(
           op === "compose"
-            ? `✍️ ${r.message || "下書きを作りました"}${paid}。読んで直してから送信してください`
+            ? `✍️ ${r.message || "下書きを作りました"}。読んで直してから送信してください`
             : op === "proofread"
               ? r.changes?.length
-                ? `✅ 誤字脱字を直しました${paid}（下に直した所）`
-                : `✅ 誤字脱字は見つかりませんでした${paid}`
-              : `✅ 指示どおり直しました${paid}`,
+                ? "✅ 誤字脱字を直しました（下に直した所）"
+                : "✅ 誤字脱字は見つかりませんでした"
+              : "✅ 指示どおり直しました",
         );
       } else {
         setNote(`❌ ${r.message || "作れませんでした"}（本文はそのままです）`);
@@ -412,20 +407,17 @@ export default function ReplyComposer({
 
       {note ? <p className="meta reply-note" role="status">{note}</p> : null}
 
-      {askPaid ? (
-        <div className="reply-confirm" role="alertdialog" aria-label="従量課金の確認">
+      {askWait ? (
+        <div className="reply-confirm" role="alertdialog" aria-label="定額AIの待ち">
           <p>
-            {askPaid.why}。<b>従量課金の Gemini</b> で{OP_LABEL[askPaid.op]}しますか？
-            <span className="meta">（この1回だけ。1回あたり1円前後の見込み）</span>
+            {askWait.why}。{OP_LABEL[askWait.op]}は Mac の定額AIだけで作ります。
+            <span className="meta">（従量課金の AI は使いません。Mac が戻ると続きが作られます）</span>
           </p>
           <div className="btn-row">
-            <button className="primary" onClick={() => void run(askPaid.op, "gemini")} disabled={Boolean(busy)}>
-              Gemini で{OP_LABEL[askPaid.op]}（従量課金）
-            </button>
-            <button onClick={() => void run(askPaid.op, "flat", true)} disabled={Boolean(busy)}>
+            <button className="primary" onClick={() => void run(askWait.op, true)} disabled={Boolean(busy)}>
               Mac をもう少し待つ
             </button>
-            <button className="ghost" onClick={() => setAskPaid(null)}>
+            <button className="ghost" onClick={() => setAskWait(null)}>
               やめる
             </button>
           </div>

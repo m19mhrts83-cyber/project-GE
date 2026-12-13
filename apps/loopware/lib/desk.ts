@@ -337,8 +337,8 @@ export async function loadPastReplies(sb: SupabaseClient, id: string, max = 5): 
 }
 
 export type DraftOp = "compose" | "proofread" | "revise" | "context" | "status" | "senders" | "gmail_draft";
-/** flat = Mac の定額 AI（既定）／gemini = 従量課金（松野さんが画面で1回ごとに了承したときだけ） */
-export type DraftEngine = "flat" | "gemini";
+/** 作るのは Mac の定額 AI だけ（2026-12-13 従量課金の Gemini を外した） */
+export type DraftEngine = "flat";
 
 export type DraftResult = {
   ok: boolean;
@@ -354,7 +354,6 @@ export type DraftResult = {
   /** status のとき: Mac の定額 AI の係の最後の生存報告から何秒か */
   macAgeSec?: number | null;
   macAlive?: boolean;
-  gemini?: boolean;
   engine?: DraftEngine;
   /** senders のとき: 送信元ごとに送れるか（トークンの値は含まない）と既定（基本 estate） */
   senders?: { key: string; ok: boolean; email?: string; reason?: string; unverified?: boolean }[];
@@ -392,7 +391,7 @@ async function postJson(url: string, body: unknown, timeoutMs: number): Promise<
 export async function draftViaDashboard(
   id: string,
   op: DraftOp,
-  args: { draft?: string; instruction?: string; engine?: DraftEngine; to?: string; account?: string },
+  args: { draft?: string; instruction?: string; to?: string; account?: string },
 ): Promise<DraftResult> {
   const s = maSig(id, "lwdraft");
   // Gmail の下書きはボットからは作らせない。Jarvis 側でも actor を見て止める（二重の守り）
@@ -407,7 +406,7 @@ export async function draftViaDashboard(
         op,
         draft: args.draft || "",
         instruction: args.instruction || "",
-        engine: args.engine || "flat",
+        engine: "flat",
         ...(args.to ? { to: args.to } : {}),
         ...(args.account ? { account: args.account } : {}),
         ...(actor ? { actor } : {}),
