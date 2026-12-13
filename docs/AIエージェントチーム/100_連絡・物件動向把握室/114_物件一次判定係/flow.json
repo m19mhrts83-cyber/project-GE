@@ -367,6 +367,32 @@
       "run_state": "未検証",
       "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
       "plain_title": "終わる（送信はしない）"
+    },
+    {
+      "id": "n12",
+      "source_id": "114-precheck-20261213",
+      "number": 12,
+      "lane": "sub_screening",
+      "title": "Bカード前の最低限の調べ（P1〜P10）",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "tool/cli",
+      "executor": "scripts/jarvis_property_gate_precheck.py（114 の中から呼ぶ・AI なし）",
+      "trigger": "A/B/C振分で B になった物を #consult に出す直前",
+      "input": "deals の行（題名・取込済みの冒頭・掲載URL・ホーク／117 の調査）、元メールの全文（Mac の Gmail 接続）",
+      "process": "P1 物件か（自分の問合せの受付控え等は B に上げず C）→ P2 元メールから所在・価格・利回り・構造・築年・面積・賃料 → P3 掲載の公開ページ（ログインはしない）→ P4 ホーク／117 の調査を重ねる（「不明」は試した記録へ）→ P5 町名以上なら地点 → P6 洪水・土砂 → P7 路線価×面積 → P8 利回り → P9 同じ相手とのやり取り → P10 最低限が揃うか・案・紹介元へ聞く下書き（未送信）。対外送信はしない。ふるい線と振分の決まりは変えない",
+      "output": "カードに足す節（最低限の調べ／試して取れなかった物／これまでのやり取り／ふるい線で見ると／案）、聞く下書き",
+      "screen": "判断ページ（表で全部見る）に同じ行を出す（deals の summary_json.gate_precheck）",
+      "report": "Slack #consult の Bカード（材料不足の時は見出しが「材料不足：まず紹介元へ聞く案」）",
+      "success": "最低限（所在の町名・価格・種別/構造・築年・利回りか賃料）が揃い、出どころ付きでカードに載る",
+      "partial": "一部だけ取れた。取れなかった物は「何を試して取れなかったか」を載せ、聞く項目の下書きを付ける",
+      "failure": "調べそのものが落ちた時は、元の形のカードを出す（振分・投稿は止めない）。読めなかった物を「該当なし」とは書かない",
+      "decision": "物件ではない→C（設定 non_listing_to_c）。材料不足を B に上げないか（hold_when_insufficient）は未採用の案で、本人が決める",
+      "implementation": "実装済み（2026-12-13・PR）",
+      "confirmed": "未確認",
+      "run_state": "2件を手元で調べ直して確認（投稿・DB 書き込みなし）。本番の定時では未検証",
+      "evidence": "scripts/jarvis_property_gate_precheck.py・scripts/tests/test_property_gate_precheck_20261213.py・flow.md「Bカード前の最低限の調べ」",
+      "plain_title": "カードを出す前に最低限を調べる"
     }
   ],
   "edges": [
@@ -439,6 +465,20 @@
       "condition": "",
       "kind": "normal",
       "status": "未確認"
+    },
+    {
+      "from": "n05",
+      "to": "n12",
+      "condition": "B（要人判断）の時",
+      "kind": "normal",
+      "status": "実装済み"
+    },
+    {
+      "from": "n12",
+      "to": "n06",
+      "condition": "",
+      "kind": "normal",
+      "status": "実装済み"
     }
   ],
   "decided": [],

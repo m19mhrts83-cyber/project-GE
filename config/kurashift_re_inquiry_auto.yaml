@@ -150,3 +150,16 @@ production_filter:
     - "＊受付終了＊"
   exclude_e2e_markers:
     - "E2E-GROK-KURASHIFT"
+
+# ─────────────────────────────────────────────────────────────
+# 114 Bカードを出す前の「最低限の調べ」（2026-12-13 松野さん依頼）
+# コード: scripts/jarvis_property_gate_precheck.py（AI なし・有料 API なし・送信なし）
+# ふるい線（inquiry_sieve）と振分の決まりは変えない。カードに載せる材料を足すだけ。
+# ─────────────────────────────────────────────────────────────
+b_precheck:
+  enabled: true                            # false で元のカード（調べなし）に戻る
+  # 最低限の材料。1つでも無ければカードが「材料不足：まず紹介元へ聞く案」の形になる
+  required: [location_town, price, kind_or_structure, built, yield_or_rent]
+  non_listing_to_c: true                   # 物件ではないメール（自分の問合せの受付控え等）は B に上げず C（報告のみ）
+  hold_when_insufficient: false            # 【案・未採用】true で、材料不足の物は B に上げず C と聞く下書きだけにする
+  hazard_radius_m: 250                     # 所在が町名までの時、代表点の周りも見る半径（m）

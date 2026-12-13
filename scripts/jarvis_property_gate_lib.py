@@ -260,10 +260,11 @@ def b_card_blocks(
     lane: dict[str, Any],
     *,
     url_mode: bool = False,
+    pre: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """#consult Bカード用 Block Kit（Yes/No は action_id 本線）。"""
     deal_id = str(deal["id"])
-    body = format_b_card(deal, lane, include_action_links=False)
+    body = format_b_card(deal, lane, include_action_links=False, pre=pre)
     yes_u = action_url(deal_id, "yes")
     no_u = action_url(deal_id, "no")
     detail = deal_url(deal_id)
@@ -1353,14 +1354,26 @@ def format_b_card(
     lane: dict[str, Any],
     *,
     include_action_links: bool = True,
+    pre: dict[str, Any] | None = None,
 ) -> str:
     """#consult Bカード。コードブロック表は使わない（モバイル崩れ防止）。
 
     include_action_links=False のとき本文は判断材料のみ（ボタンは Block Kit）。
+    pre は「最低限の調べ」（jarvis_property_gate_precheck.run_precheck）の結果。あれば、空の欄を
+    調べで取れた値で埋めて見せ、取れなかった物・やり取り・案の節を足す（DB の行と振分は変えない）。
     """
     deal_id = str(deal["id"])
     title = str(deal.get("title") or "物件")[:80]
     title_disp = title.replace("[Grok調査]", "").strip() or title
+    pre_lines: list[str] = []
+    head = "【114・物件一次判定】Bレーン（要人判断）— 要あなたの判断"
+    if pre:
+        from jarvis_property_gate_precheck import card_sections, view_deal
+
+        deal = view_deal(deal, pre)
+        pre_lines = [*card_sections(pre), ""]
+        if not pre.get("sufficient"):
+            head = "【114・物件一次判定】Bレーン（要人判断）— 材料不足：まず紹介元へ聞く案"
     rows = judgment_rows(deal, max_cell=160)
     # 建物はカードでは短く（全文は詳細HTML）
     for i, (lab, val) in enumerate(rows):
@@ -1382,7 +1395,7 @@ def format_b_card(
             haz_status = ln.replace("• ステータス：", "").strip()
             break
     lines = [
-        "【114・物件一次判定】Bレーン（要人判断）— 要あなたの判断",
+        head,
         "調査=Grok S1 → 振分=114 → Yes後=511 ／ ※BotチャットでもCursorでもない",
         "",
         f"*{title_disp}*",
@@ -1390,6 +1403,7 @@ def format_b_card(
         f"*判断軸*　土地値率 {land_s} ／ 利回り {y_all}",
         f"*ハザード*　{haz_status}",
         "",
+        *pre_lines,
         *format_judgment_card(deal, rows),
         "",
         "*■ 判断*",
@@ -1469,6 +1483,10 @@ def _c_reason_bucket(lane: dict[str, Any]) -> str:
         return "調査のみ"
     if "判定材料不足" in reason:
         return "判定材料不足"
+    if "物件ではない" in reason:
+        return "物件ではない"
+    if "材料不足" in reason:
+        return "材料不足（聞く下書きあり）"
     return "その他"
 
 
@@ -1481,7 +1499,7 @@ def format_c_digest(
     from collections import Counter
 
     buckets = Counter(_c_reason_bucket(lane) for _, lane in items)
-    order = ("見送り", "保留", "調査のみ", "判定材料不足", "その他")
+    order = ("見送り", "保留", "調査のみ", "判定材料不足", "物件ではない", "材料不足（聞く下書きあり）", "その他")
     lines = [
         f"【114・物件一次判定】Cレーン（報告のみ・見送り等）サマリ（{now_jst_date()}・{len(items)}件）",
         "人判断不要・一覧は読まなくてよい。詳細が必要なら deals／ログへ。",
