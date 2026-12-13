@@ -25,8 +25,9 @@ ID: **114**。Grok S1 調査後の **進行ゲート（3レーン振分）**。
   - C → `#ai-hub` の1スレッド（その日の親1通＋返信5行まで、または固定スレッド）。`#report` には出さない（2026-12-11〜 大佐の決定・松野さん了承。設定・戻しは `scripts/jarvis_report_quiet_100.py` の「差し替え」行）
   - A → `#report` 1行。自動送信の条件がそろえば 511 の送信キューへ（GHA Tier3 定時の候補もここを通る）
   - `source=orca`（117 の代行分）は必ず B（511 の送信前で止める）
+  - B を出す前に **最低限の調べ**（元メール・掲載の公開ページ・既存の調査・洪水/土砂・同じ相手とのやり取り）をしてカードに載せる。取れなかった物は「何を試して取れなかったか」を書き、材料不足なら紹介元へ聞く下書き（未送信）を付ける。物件ではないメール（自分の問合せの受付控え等）は B に上げず C。表は [`flow.md`](./flow.md) の P1〜P10、コードは `scripts/jarvis_property_gate_precheck.py`（2026-12-13）
   - handoff 誤ラベルを `awaiting_first_inquiry` へ heal
-- やらないこと: Web 再調査・対外送信・了承なしの close
+- やらないこと: 対外送信・ログインが要るページの読取り・了承なしの close。物件の本調査（S1）はホーク／117 の仕事で、114 の調べはカードに最低限を載せるための公開情報の読取りだけ
 - **ふるい線（2026-12-05 松野さん決定・2週間の試し）**: 全部に合う→A（511 キュー・`#report` 1行）、1つ外れ→B（`#consult`）、2つ以上→C。1棟もの・土地値など不明・試し期間外→B。値は `config/kurashift_re_inquiry_auto.yaml` の `inquiry_sieve` 1か所、表は [`flow.md`](./flow.md)。自動分は日3・週10、印は `trial_id`。**試しは 2026-12-06〜12-19**。見直しは `--trial-regret <deal_id> --reason …` で印を付け、`--trial-summary` で数える
 - 送信経路は 114→511 の1本（2026-12-05）。1日上限は 511 側で全経路まとめて数える。全停止は `config/kurashift_re_inquiry_auto.yaml` の `inquiry_send_stop: true`（または `JARVIS_INQUIRY_SEND_STOP=1`）。経路一覧は [`flow.md`](./flow.md)
 
@@ -94,3 +95,4 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-12-05 | 送信経路を 114→511 の1本に（Tier3 定時の直接送信を廃止・114 振分へ）。上限は 511 側で集計。source=orca は必ず B。全停止 `inquiry_send_stop` 追加 |
 | 2026-12-05 | 送信経路を 114→511 の1本に（#835）。ふるい線と2週間の試し（自動分 日3・週10・trial_id）を追加 |
 | 2026-12-08 | 夜の点検に追加（松野さん決定）: Orca「111 夜のまとめ」21:10 の precheck が 114 も見る（`scripts/jarvis_night_precheck_114_116.py`）。異常＝今日の 11:15 ログが無い／0バイト／`KURASHIFT_RESULT` が ok でない・無い／Traceback／最後の「次善策」まで出ていない、launchd の last exit code≠0、GHA `kurashift-re-daily-inquiry` の今日の失敗・直近30時間に成功0回（schedule は1日4回の予定だが遅延・欠落が多いので回数は数えない）。正常の晩は AI を起こさない |
+| 2026-12-13 | Bカード前の「最低限の調べ」を追加（松野さん依頼）。原因は、カードがホークの調査欄しか読まず元メールの中身を見ていなかったこと・117 の「全部不明」の結果もそのまま B に出ていたこと・自分の問合せの受付控えが物件として流れてきたこと。設定は `b_precheck`。材料不足を B に上げない案（`hold_when_insufficient`）は未採用 |

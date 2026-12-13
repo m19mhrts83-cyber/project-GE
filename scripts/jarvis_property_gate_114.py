@@ -113,6 +113,29 @@ def hand_a_to_511(
     return r
 
 
+def _days_ago(n: int) -> str:
+    from datetime import timedelta, timezone
+
+    return (datetime.now(timezone.utc) - timedelta(days=n)).isoformat()[:10]
+
+
+def _save_precheck(sb, deal: dict, pre: dict) -> None:
+    """調べの結果を summary_json.gate_precheck に残す（判断ページ用。他のキーと列は触らない）。"""
+    import jarvis_property_gate_precheck as precheck
+
+    try:
+        cur = (
+            sb.table("kurashift_re_deals").select("summary_json").eq("id", str(deal["id"])).limit(1).execute()
+        )
+        sj = ((cur.data or [{}])[0].get("summary_json")) or {}
+        if not isinstance(sj, dict):
+            return
+        sj = {**sj, "gate_precheck": precheck.compact(pre)}
+        sb.table("kurashift_re_deals").update({"summary_json": sj}).eq("id", str(deal["id"])).execute()
+    except Exception as e:
+        print(f"⚠️ precheck の保存に失敗 {deal.get('id')}: {type(e).__name__}", file=sys.stderr)
+
+
 def process_deal(
     sb,
     deal: dict,
@@ -123,6 +146,7 @@ def process_deal(
     force: bool,
     run_a511: bool,
     post_b: bool = True,
+    precheck_preview: bool = False,
 ) -> dict:
     healed = heal_handoff_status(sb, deal)
     if healed:
@@ -130,6 +154,21 @@ def process_deal(
     lane = classify_lane(deal)
     deal_id = str(deal["id"])
     title = str(deal.get("title") or "")
+    pcfg: dict = {}
+    if lane["lane"] == "B":
+        # P1 種別（通信なし）: 物件ではないメール（自分の問合せの受付控え等）は B に上げず C（報告のみ）
+        import jarvis_property_gate_precheck as precheck
+
+        pcfg = precheck.load_config()
+        kind = precheck.mail_kind(deal) if pcfg["enabled"] else precheck.KIND_LISTING
+        if kind != precheck.KIND_LISTING and pcfg["non_listing_to_c"]:
+            lane = {
+                **lane,
+                "lane": "C",
+                "reason": f"物件ではない（{precheck.KIND_LABEL.get(kind, kind)}）",
+                "reason_code": f"not_listing_{kind}",
+                "was_b_reason": lane.get("reason"),
+            }
     out = {
         "deal_id": deal_id,
         "title": title,
@@ -144,9 +183,47 @@ def process_deal(
         return out
 
     if lane["lane"] == "B":
+        # P2〜P10 最低限の調べ（カードを出す前。失敗してもカードは出す）
+        pre = None
+        held = ((st.get("deals") or {}).get(deal_id) or {}).get("precheck_held_at") or ""
+        if held and not force and held[:10] >= _days_ago(7):
+            out["skipped"] = "precheck_held"  # 材料不足で B に上げなかった物は7日は調べ直さない
+            return out
+        # 投稿する時と1件指定の下見の時だけ調べる（一覧の下見で全件に通信しない）
+        if pcfg.get("enabled") and post_b and (post or precheck_preview):
+            try:
+                pre = precheck.run_precheck(deal, sb, cfg=pcfg)
+            except Exception as e:  # 調べが落ちても振分・投稿は止めない
+                print(f"⚠️ precheck 失敗 {deal_id}: {type(e).__name__}: {e}", file=sys.stderr)
+        if pre is not None:
+            out["precheck"] = {
+                "sufficient": bool(pre.get("sufficient")),
+                "missing": pre.get("missing") or [],
+            }
+            if not pre.get("sufficient") and pcfg.get("hold_when_insufficient"):
+                # 設定で「材料不足は B に上げない」を選んだ時だけ（既定は上げる）。下書きは残す
+                if post and not dry_run:
+                    precheck.save_ask_draft(deal_id, pre.get("ask_draft") or "")
+                    _save_precheck(sb, deal, pre)
+                    mark_deal_state(st, deal_id, deal=deal, lane="C", precheck_held_at=now_iso(),
+                                    reason="材料不足")
+                lane = {
+                    **lane,
+                    "lane": "C",
+                    "reason": "材料不足（" + "・".join(pre.get("missing") or []) + "）",
+                    "reason_code": "precheck_insufficient",
+                }
+                out["lane"], out["reason"] = "C", lane["reason"]
+                out["_c_pair"] = (deal, lane)
+                return out
         url_mode = prefer_url_buttons()
-        text = format_b_card(deal, lane, include_action_links=url_mode)
-        blocks = b_card_blocks(deal, lane, url_mode=url_mode)
+        text = format_b_card(deal, lane, include_action_links=url_mode, pre=pre)
+        blocks = b_card_blocks(deal, lane, url_mode=url_mode, pre=pre)
+        if pre is not None and post and post_b and not dry_run:
+            path = precheck.save_ask_draft(deal_id, pre.get("ask_draft") or "")
+            if path:
+                out["ask_draft"] = path
+            _save_precheck(sb, deal, pre)
         if post and post_b and url_mode and not dry_run:
             if not (os.environ.get("SLACK_BOT_TOKEN") or "").strip() or not (
                 os.environ.get("SLACK_SIGNING_SECRET") or ""
@@ -373,6 +450,7 @@ def main() -> int:
             force=args.force,
             run_a511=args.auto_a_send,
             post_b=b_posted < args.max_b,
+            precheck_preview=bool(args.deal_id),
         )
         if (r.get("slack") or {}).get("ok"):
             b_posted += 1

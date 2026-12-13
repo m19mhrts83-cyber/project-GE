@@ -11,6 +11,10 @@
      かつ（引用を除いた）本文に物件の要素（価格・利回り・面積・築年・間取り・所在地）が無い時だけ
 
 紹介フォーム由来（神大家の物件紹介）は呼ぶ側で先に除外しない扱いにする（is_intro=True なら必ず ""）。
+
+3つ目の型 own_form_receipt（自分が不動産会社の問合せフォームから送った内容の受付控え）は
+is_own_form_receipt で見分けるが、not_listing_reason には入れていない（取込と 117 の候補は今のまま）。
+使うのは 114 のBカード前の調べ（scripts/jarvis_property_gate_precheck.py）だけ（2026-12-13）。
 """
 from __future__ import annotations
 
@@ -82,6 +86,24 @@ def is_no_listing_reply(subject: str, text: str) -> bool:
     if not any(re.search(p, flat) for p in _NO_LISTING_PATTERNS):
         return False
     return not has_listing_hint(f"{subject}\n{own}")
+
+
+# 問合せフォームの自動返信（受付控え）。件名か冒頭に受付のお礼があり、本文に「送った内容の写し」の印がある
+_RECEIPT_THANKS = re.compile(
+    r"お問い?合わ?せ(頂き|いただき|を)?(誠に)?(ありがとうござい|を?受け?付け|を承り)"
+    r"|ご?送信(頂き|いただき)?(誠に)?ありがとうござい"
+)
+_RECEIPT_ECHO = re.compile(
+    r"ご?送信内容の?(確認|控え)|ご?入力内容|以下の内容で(受け?付け|送信)|受付番号|お問い?合わ?せ内容\s*[\]】:：]"
+)
+
+
+def is_own_form_receipt(subject: str, text: str = "") -> bool:
+    """自分が送った問合せフォームの受付控え（自動返信）か。物件の紹介メールではない。"""
+    head = _squash(f"{subject}\n{(text or '')[:400]}")
+    if not _RECEIPT_THANKS.search(head):
+        return False
+    return bool(_RECEIPT_ECHO.search(text or "")) or bool(_RECEIPT_ECHO.search(subject or ""))
 
 
 def not_listing_reason(subject: str, text: str, *, is_intro: bool = False) -> str:

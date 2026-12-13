@@ -364,6 +364,26 @@ export function judgmentDetailHtml(
         .join("\n")
     : `<li class="note">履歴はまだありません。</li>`;
 
+  // 114 の「最低限の調べ」（カードを出す前に Mac の 114 が残した行。無ければ出さない）
+  const pre =
+    sj.gate_precheck && typeof sj.gate_precheck === "object"
+      ? (sj.gate_precheck as Record<string, unknown>)
+      : null;
+  const preLines = Array.isArray(pre?.lines)
+    ? (pre?.lines as unknown[]).map((x) => String(x ?? "")).slice(0, 80)
+    : [];
+  const precheckHtml = preLines.length
+    ? `<div class="pre">${preLines
+        .map((ln) =>
+          ln.startsWith("■")
+            ? `<h2>${esc(ln.replace(/^■\s*/, ""))}</h2>`
+            : ln.trim()
+              ? `<p>${esc(ln.replace(/^•\s*/, "・"))}</p>`
+              : "",
+        )
+        .join("\n")}</div>`
+    : "";
+
   const landKind = isAp ? "AP（目安150%前後）" : "戸建（目安100%超）";
   const yKind = isAp ? "AP（聞くゲート≥8%）" : "戸建（聞くゲート≥10%）";
 
@@ -395,6 +415,7 @@ export function judgmentDetailHtml(
   .axis .val{font-weight:700;font-size:.95rem}
   .axis .vd{margin-top:.25rem;color:#334155}
   @media (max-width:420px){.axis{grid-template-columns:1fr}}
+  .pre p{margin:.3rem 0;font-size:.88rem;line-height:1.55;word-break:break-word}
   ul.ev{list-style:none;margin:0;padding:0;font-size:.85rem}
   ul.ev li{padding:.35rem 0;border-bottom:1px solid #f1f5f9;line-height:1.5}
   ul.ev .t{color:#64748b;font-variant-numeric:tabular-nums;margin-right:.35rem}
@@ -418,6 +439,8 @@ export function judgmentDetailHtml(
     <div class="vd">${esc(yVerdict)}</div>
   </div>
 </div>
+${precheckHtml}
+<h2>判断材料の表</h2>
 <table><tbody>${tr}</tbody></table>
 ${pendingHtml}
 <div class="actions">
