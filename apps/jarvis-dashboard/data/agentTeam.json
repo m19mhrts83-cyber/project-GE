@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-12T14:41:47+09:00",
+  "updated": "2026-12-13T09:50:19+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -5443,7 +5443,7 @@
       "tool_fit": "A",
       "tool_notes": "融資準備。要判断多",
       "note": "",
-      "summary": "S7書類・下書き検収",
+      "summary": "打診記録の見張り・本人依頼の下書き",
       "flow_summary": "",
       "builder_tag": "〔Grok:S7〕",
       "mixup_kind": "mac_twin",
@@ -5454,47 +5454,20 @@
       "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_P0B-nu1re0B-l0ngWfHNCIpv",
       "permissions": {
         "can_do": "融資打診の書類・下書き検収（送信は人）",
-        "methods": [
-          {
-            "name": "チャット・検索",
-            "level": "○",
-            "detail": ""
-          },
-          {
-            "name": "CLI",
-            "level": "○",
-            "detail": "KURASHIFT／yoritoori 系（ゲート遵守）"
-          },
-          {
-            "name": "ブラウザ",
-            "level": "△",
-            "detail": ""
-          },
-          {
-            "name": "画面操作",
-            "level": "×",
-            "detail": "送信は人"
-          }
-        ],
-        "methods_filled": true,
+        "methods": [],
+        "methods_filled": false,
         "env_keys": [
           "SLACK_WEBHOOK_OPS"
         ],
         "site_logins": [],
         "site_logins_summary": "なし",
         "has_site_logins": false,
-        "human_gate": "対外送信・金・削除。",
+        "human_gate": "お金・外に出す・消す",
         "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
         "source": "claude+permissions_yaml"
       },
       "ops": {
         "trigger_kinds": [
-          {
-            "id": "human",
-            "on": false,
-            "detail": "人が頼む",
-            "raw": "人が頼む"
-          },
           {
             "id": "human",
             "on": true,
@@ -5505,20 +5478,20 @@
           {
             "id": "schedule",
             "on": false,
-            "detail": "時間",
-            "raw": "時間"
+            "detail": "",
+            "raw": ""
           },
           {
             "id": "event",
             "on": false,
-            "detail": "何かが届いたら",
-            "raw": "何かが届いたら"
+            "detail": "",
+            "raw": ""
           },
           {
             "id": "watch",
             "on": false,
-            "detail": "変化・失敗を見回ったら",
-            "raw": "変化・失敗を見回ったら:"
+            "detail": "",
+            "raw": ""
           }
         ],
         "trigger_kinds_on": [
@@ -5533,42 +5506,7 @@
         "report_channels": [
           "consult"
         ],
-        "reports": [
-          {
-            "kind": "完了報告",
-            "destination": "Slack `#consult`",
-            "channels": [
-              "consult"
-            ]
-          },
-          {
-            "kind": "要判断",
-            "destination": "Slack `#consult`",
-            "channels": [
-              "consult"
-            ]
-          },
-          {
-            "kind": "ch",
-            "destination": "いつ",
-            "channels": []
-          },
-          {
-            "kind": "`#report`",
-            "destination": "完了・定型・生存確認",
-            "channels": []
-          },
-          {
-            "kind": "`#consult`",
-            "destination": "要判断。末尾「次の担当」3行必須",
-            "channels": []
-          },
-          {
-            "kind": "`#ops`",
-            "destination": "障害・失敗・枠切れ",
-            "channels": []
-          }
-        ],
+        "reports": [],
         "procedures": [
           {
             "title": "FlowForge（作業フロー）",

@@ -1,0 +1,11 @@
+{
+  "replace_on_install": ["env_file", "runtime_dir", "supabase_url_env", "supabase_key_env", "slack_webhook_env"],
+  "env_file": "~/git-repos/.env.jarvis_private",
+  "runtime_dir": "~/git-repos/.jarvis_state/514",
+  "supabase_url_env": "JARVIS_SUPABASE_URL",
+  "supabase_key_env": "JARVIS_SUPABASE_SERVICE_ROLE_KEY",
+  "slack_webhook_env": "SLACK_WEBHOOK_AI_TEAM_HUB",
+  "closed_statuses": ["承認", "否決", "取下げ"],
+  "timezone": "Asia/Tokyo",
+  "page_size": 500
+}
