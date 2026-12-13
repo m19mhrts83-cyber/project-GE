@@ -203,9 +203,16 @@ def get_stage(deal_id: str) -> dict[str, Any]:
 
 
 def backfill(dry_run: bool = False) -> dict[str, Any]:
-    rows = _rest("GET", "kurashift_re_deals", {
-        "select": "id,status,inquiry_status,owner_handed_on", "stage": "is.null", "limit": "5000",
-    }) or []
+    rows: list[dict[str, Any]] = []
+    page = 1000  # PostgREST の1回の上限。id 順で offset 送りし、全件を先に集めてから書く
+    while True:
+        got = _rest("GET", "kurashift_re_deals", {
+            "select": "id,status,inquiry_status,owner_handed_on", "stage": "is.null",
+            "order": "id.asc", "limit": str(page), "offset": str(len(rows)),
+        }) or []
+        rows += got
+        if len(got) < page:
+            break
     counts: dict[str, int] = {}
     skipped = 0
     plan: list[tuple[str, str]] = []
