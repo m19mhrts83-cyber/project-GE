@@ -441,7 +441,7 @@ def run_pipeline(
     facility_count: int = 15,
     job_id: str | None = None,
 ) -> dict[str, Any]:
-    gemini_key = _env("SHUHEN_GEMINI_API_KEY") or _env("GEMINI_API_KEY")  # 周辺MAP専用の従量鍵（2026-11-13 松野さん: 周辺MAPは残す）
+    gemini_key = _env("SHUHEN_GEMINI_API_KEY")  # 周辺MAP専用の従量鍵だけ（2026-11-13 松野さん: 周辺MAPは残す。共通の GEMINI_API_KEY には落ちない・2026-12-13）
     if not gemini_key:
         raise RuntimeError("SHUHEN_GEMINI_API_KEY 未設定")
 
@@ -719,7 +719,7 @@ def run_deep_research(
             "UIの「Step1.2渡す用をコピー」から進めてください。"
             "（実験再開: SHUHEN_AUTO_DEEP_API=1）"
         )
-    gemini_key = _env("SHUHEN_GEMINI_API_KEY") or _env("GEMINI_API_KEY")  # 周辺MAP専用の従量鍵（2026-11-13 松野さん: 周辺MAPは残す）
+    gemini_key = _env("SHUHEN_GEMINI_API_KEY")  # 周辺MAP専用の従量鍵だけ（2026-11-13 松野さん: 周辺MAPは残す。共通の GEMINI_API_KEY には落ちない・2026-12-13）
     if not gemini_key:
         raise RuntimeError("SHUHEN_GEMINI_API_KEY 未設定")
     job_dir = JOBS_DIR / job_id
@@ -971,7 +971,7 @@ def rebuild_from_exclusions(
 
 def run_c1(job_id: str, *, timeout_sec: int = 120) -> dict[str, Any]:
     """Optional C1: Gemini image edit on pin-less C0/clean base. Human accepts/rejects in UI."""
-    gemini_key = _env("SHUHEN_GEMINI_API_KEY") or _env("GEMINI_API_KEY")  # 周辺MAP専用の従量鍵（2026-11-13 松野さん: 周辺MAPは残す）
+    gemini_key = _env("SHUHEN_GEMINI_API_KEY")  # 周辺MAP専用の従量鍵だけ（2026-11-13 松野さん: 周辺MAPは残す。共通の GEMINI_API_KEY には落ちない・2026-12-13）
     if not gemini_key:
         raise RuntimeError("SHUHEN_GEMINI_API_KEY 未設定")
     job_dir = JOBS_DIR / job_id

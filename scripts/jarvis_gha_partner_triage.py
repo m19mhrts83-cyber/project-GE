@@ -21,7 +21,6 @@ import json
 import os
 import sys
 import tempfile
-import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -91,62 +90,13 @@ def heuristic_judge(c: dict[str, Any]) -> dict[str, Any]:
 
 
 def maybe_gemini_judge(c: dict[str, Any], *, allow_gemini: bool = False) -> dict[str, Any]:
-    """needs_reply / priority / summary / draft_text。
+    """needs_reply / priority / summary / draft_text。ルール版だけ（GHA に定額 AI は無い）。
 
-    既定はヒューリスティックのみ（課金削減 2026-09）。
-    allow_gemini=True かつ GEMINI_API_KEY があるときだけ LLM（明示オプトイン）。
+    2026-12-13: 従量課金の Gemini 判定を外した（59_ 従量課金ゼロ）。allow_gemini は互換のため受けるだけ。
+    返信案はダッシュボード・判断デスクで定額 AI（ai_jobs → Mac の係）が作る。
     """
-    if not allow_gemini:
-        return heuristic_judge(c)
-    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
-    subj = c.get("subject") or ""
-    body = (c.get("body") or "")[:2500]
-    partner = c.get("partner_name") or c.get("folder") or ""
-    if not key:
-        return heuristic_judge(c)
-    try:
-        import urllib.request
-
-        model = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
-        prompt = (
-            "あなたは秘書です。パートナーからのメール未返信候補を判定してください。\n"
-            "JSONのみ返してください:"
-            '{"needs_reply":bool,"priority":"high|medium|low","summary":"一文",'
-            '"reason":"短く","draft_text":"要返信なら短い返信下書き。不要なら空"}。\n\n'
-            f"Partner: {partner}\nSubject: {subj}\n\n{body}"
-        )
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{model}:generateContent?key={key}"
-        )
-        payload = json.dumps(
-            {"contents": [{"parts": [{"text": prompt}]}]}
-        ).encode()
-        req = urllib.request.Request(
-            url, data=payload, headers={"Content-Type": "application/json"}
-        )
-        with urllib.request.urlopen(req, timeout=60) as r:
-            data = json.load(r)
-        parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
-        text = "".join(p.get("text") or "" for p in parts).strip()
-        # fence strip
-        if "```" in text:
-            text = text.split("```")[1]
-            if text.startswith("json"):
-                text = text[4:]
-        obj = json.loads(text.strip())
-        return {
-            "needs_reply": bool(obj.get("needs_reply")),
-            "priority": obj.get("priority") or "medium",
-            "summary": (obj.get("summary") or "")[:200],
-            "reason": (obj.get("reason") or "")[:200],
-            "draft_text": (obj.get("draft_text") or "").strip(),
-        }
-    except Exception as e:
-        print(f"# gemini judge fail: {e}", file=sys.stderr)
-        out = heuristic_judge(c)
-        out["reason"] = f"gemini_fail:{type(e).__name__}"
-        return out
+    del allow_gemini
+    return heuristic_judge(c)
 
 
 def _has_gmail_route(p: dict[str, Any]) -> bool:
@@ -559,7 +509,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--allow-gemini",
         action="store_true",
-        help="明示オプトイン時のみ Gemini 判定（非推奨）",
+        help="互換のため残す（2026-12-13 から何もしない。判定はルール版だけ）",
     )
     ap.add_argument(
         "--no-comm-hub",
@@ -624,8 +574,6 @@ def main(argv: list[str] | None = None) -> int:
             continue
         rows.append(row)
         pairs.append((c, row))
-        if allow_gemini and os.environ.get("GEMINI_API_KEY"):
-            time.sleep(1.2)
     if skipped_self:
         print(f"# self-outbound skipped={skipped_self}", file=sys.stderr)
 

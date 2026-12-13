@@ -117,7 +117,7 @@ class Handler(SimpleHTTPRequestHandler):
                 200,
                 {
                     "ok": True,
-                    "gemini": bool(os.environ.get("SHUHEN_GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY")),
+                    "gemini": bool(os.environ.get("SHUHEN_GEMINI_API_KEY")),
                     # 2026-12-02: 地図は OpenStreetMap の手元データ（Google Maps キーは使わない）
                     "osm_data": osm_data_path().is_file(),
                     "token_required": bool(TOKEN),
@@ -222,7 +222,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main() -> int:
-    if not (os.environ.get("SHUHEN_GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY")):
+    if not (os.environ.get("SHUHEN_GEMINI_API_KEY")):
         print("WARN: SHUHEN_GEMINI_API_KEY 未設定", file=sys.stderr)
     if not osm_data_path().is_file():
         print(f"WARN: OSM データがありません: {osm_data_path()}（scripts/shuhen_osm_map.py の説明を参照）", file=sys.stderr)

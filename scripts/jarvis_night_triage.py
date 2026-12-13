@@ -15,7 +15,7 @@ Jarvis: 夜間メールトリアージ（パートナー + admin Gmail 全般）
   python scripts/jarvis_night_triage.py --lane general --skip-fetch --limit 5
   python scripts/jarvis_night_triage.py --apply-draft 12
   python scripts/jarvis_night_triage.py --send-gmail 12   # general のみ・承認後
-  # LLM（非推奨・課金）: --allow-llm --engine gemini
+  # LLM（定額AI・Mac）: --allow-llm --engine gemini  ※ 2026-12-13 から engine=gemini は jarvis_flat_ai（従量の Gemini は呼ばない）
 """
 from __future__ import annotations
 
@@ -774,32 +774,14 @@ def run_gmail_fetch(dry_run: bool) -> int:
 
 
 def gemini_generate(prompt: str, model: str, api_key: str) -> str:
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={api_key}"
-    )
-    payload = {
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.4, "maxOutputTokens": 2048},
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=90) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        err = e.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Gemini HTTP {e.code}: {err[:500]}") from e
-    cands = data.get("candidates") or []
-    if not cands:
-        raise RuntimeError(f"Gemini empty response: {json.dumps(data, ensure_ascii=False)[:400]}")
-    parts = (((cands[0] or {}).get("content") or {}).get("parts")) or []
-    texts = [p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")]
-    return "\n".join(texts).strip()
+    """互換の名前。2026-12-13 から従量課金の Gemini API は呼ばず、Mac の定額 AI（jarvis_flat_ai）で作る。
+
+    model・api_key は受けるだけで使わない（59_ 従量課金ゼロ）。
+    """
+    del model, api_key
+    import jarvis_flat_ai as flat  # noqa: PLC0415
+
+    return flat.generate(prompt).text
 
 
 def find_cursor_agent() -> str | None:
@@ -949,8 +931,7 @@ def extract_json_obj(text: str) -> dict[str, Any]:
 
 def generate_with_engine(engine: str, prompt: str, model: str, api_key: str) -> str:
     if engine == "gemini":
-        if not api_key:
-            raise RuntimeError("GEMINI_API_KEY が未設定です")
+        # 名前は互換のまま。中身は定額 AI（従量の鍵は読まない）
         return gemini_generate(prompt, model, api_key)
     if engine == "cursor":
         return cursor_generate(prompt)
@@ -1383,7 +1364,7 @@ def process_candidates(
     queue = load_queue()
     drafted = 0
     judged_need = 0
-    sleep_s = 4.5 if engine == "gemini" else 1.0
+    sleep_s = 1.0
 
     for c in candidates[:limit]:
         lane = c.get("lane") or "partner"
@@ -1697,7 +1678,7 @@ def main() -> int:
     if not allow_llm:
         engine = "heuristic"
     model = cfg.get("gemini_model") or DEFAULT_GEMINI_MODEL
-    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    api_key = ""  # 従量の鍵は読まない（59_）
     limit = args.limit or int(cfg.get("max_drafts_per_run") or 15)
     lookback = args.lookback_days or int(cfg.get("lookback_days") or 90)
     general_lookback = int(cfg.get("general_lookback_days") or 14)

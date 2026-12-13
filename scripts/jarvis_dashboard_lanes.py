@@ -394,7 +394,7 @@ def collect_action_summaries(
     """Gemini（失敗時はスニペット）で kind=action_summary カードを生成。"""
     reg = yaml.safe_load(YAML_PATH.read_text(encoding="utf-8")) or {}
     ctx = _lane_ctx(reg)
-    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    api_key = ""  # 従量の鍵は読まない（定額 AI＝jarvis_flat_ai で作る。59_）
     default_max = int(reg.get("default_action_summary_max", 5))
     cards: list[dict[str, Any]] = []
     meta: dict[str, Any] = {}
