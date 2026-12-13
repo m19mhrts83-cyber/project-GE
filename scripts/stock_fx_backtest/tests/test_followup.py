@@ -16,6 +16,8 @@ import pandas as pd
 from stock_fx_backtest import paper_ledger as pl
 from stock_fx_backtest import scorecard as sc
 from stock_fx_backtest.earnings_drift import era_members
+from stock_fx_backtest.fund_nav import blend, parse_nav_csv, parse_weights
+from stock_fx_backtest.run_surplus import compare_judges
 from stock_fx_backtest.surplus import Ladder, after_tax, compare_surplus, leg_ladder, leg_now, next_hit_index, track
 
 THIRD = 1.0 / 3.0
@@ -230,6 +232,34 @@ class EraTest(unittest.TestCase):
         self.assertEqual(era_members(eras, pd.Timestamp("1999-06-01")), set())
         self.assertEqual(era_members(eras, pd.Timestamp("2003-06-01")), {"A", "B"})
         self.assertEqual(era_members(eras, pd.Timestamp("2005-01-01")), {"B", "C"})  # C の 2003 年の決算は数えない
+
+
+class FundNavTest(unittest.TestCase):
+    def test_parse_nav_csv(self):
+        body = "テスト ファンド\n基準日,基準価額(円),基準価額（分配金再投資）(円),分配金（税引前）(円),純資産総額（億円）\n2020/01/06,10000,10000,,1\n2020/01/07,10100,10100,,1\n".encode("shift_jis")
+        name, df = parse_nav_csv(body)
+        self.assertEqual(name, "テスト ファンド")
+        self.assertEqual(list(df["px"]), [10000.0, 10100.0])
+        self.assertEqual(df.index[1], pd.Timestamp("2020-01-07"))
+
+    def test_weights_and_blend(self):
+        w = parse_weights("111:7,222:1,333:1")
+        self.assertAlmostEqual(sum(w.values()), 1.0)
+        self.assertAlmostEqual(w["111"], 7 / 9)
+        with self.assertRaises(ValueError):
+            parse_weights("111:0")
+        a = _series([100.0, 110.0, 110.0])
+        b = _series([100.0, 100.0, 50.0])
+        x = blend({"a": a, "b": b}, {"a": 0.5, "b": 0.5}, base=100.0)
+        self.assertAlmostEqual(x.iloc[1], 105.0)  # +10% と 0% の半分ずつ
+        self.assertAlmostEqual(x.iloc[2], 105.0 * 0.75)  # 0% と -50% の半分ずつ（毎日そろえ直す）
+
+    def test_compare_judges_counts_days_below_line(self):
+        a = _series([100.0] * 80 + [85.0] * 20)
+        b = _series([100.0] * 80 + [95.0] * 20)
+        r = compare_judges(a, b)
+        self.assertEqual((r["-10%"]["a_days"], r["-10%"]["b_days"], r["-10%"]["only_a_days"]), (20, 0, 20))
+        self.assertEqual(r["a_now_pct"], -15.0)
 
 
 if __name__ == "__main__":
