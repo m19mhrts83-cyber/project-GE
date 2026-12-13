@@ -3,6 +3,7 @@ import { checkLink, signLink, type LinkCheck } from "@/lib/actionKeys";
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { usableLandRatioText } from "@/lib/landRatio";
+import { markDealStagePassed } from "@/lib/dealStagePassed";
 
 export type GateAction = "yes" | "no";
 
@@ -555,6 +556,7 @@ export async function applyGate(
         updated_at: now,
       })
       .eq("id", dealId);
+    await markDealStagePassed(sb, dealId, `property_gate:${source}`, "gate_no");
     return { ok: true, message: `見送りにしました: ${title}` };
   }
 

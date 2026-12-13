@@ -2163,4 +2163,10 @@ def mark_skip_no(sb: Any, deal: dict[str, Any], *, source: str) -> dict[str, Any
         sb.table("kurashift_re_deals").update(
             {"summary_json": sj, "updated_at": now}
         ).eq("id", deal_id).execute()
+    try:  # 段階（依頼デッキ）。失敗しても見送りの処理を止めない
+        from jarvis_deal_stage import safe_set_stage
+
+        safe_set_stage(deal_id, "passed", actor="jarvis_property_gate_lib", note=f"gate_no:{source}")
+    except Exception as e:  # noqa: BLE001
+        print(f"# deal_stage import/書き込み失敗: {type(e).__name__}", file=sys.stderr)
     return {"ok": True, "decision": "no", "deal_id": deal_id}

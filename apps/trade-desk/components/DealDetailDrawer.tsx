@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import DealInquiryActions from "@/components/DealInquiryActions";
 import DealProgressPanel from "@/components/DealProgressPanel";
+import DealStageSelect from "@/components/DealStageSelect";
 import DealReviewActions from "@/components/DealReviewActions";
 import GrokInvestigateCopy from "@/components/GrokInvestigateCopy";
 import OpsFormDraftPanel, {
@@ -66,6 +67,7 @@ type DealRow = {
   match_score?: number | null;
   summary_json?: Record<string, unknown>;
   inquiry_status?: string | null;
+  stage?: string | null;
 };
 
 type InquiryEval = {
@@ -419,6 +421,13 @@ export default function DealDetailDrawer({
             <p className="meta" style={{ marginTop: 2 }}>
               スコア根拠: {scoreReason}
             </p>
+            <DealStageSelect
+              dealId={deal.id}
+              stage={deal.stage}
+              onChanged={() => {
+                void load({ quiet: true });
+              }}
+            />
             {showProgressPanel(deal) ? (
               <DealProgressPanel
                 deal={deal}

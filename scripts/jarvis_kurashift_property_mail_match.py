@@ -1678,6 +1678,16 @@ def _reason_allowlisted(sb: Any, reason: str) -> bool:
         return False
 
 
+def _mark_stage(deal_id: Any, to_stage: str) -> None:
+    """段階（依頼デッキ）を書く。失敗しても取込を止めない（safe_set_stage がログ1行）。"""
+    try:
+        from jarvis_deal_stage import safe_set_stage
+
+        safe_set_stage(deal_id, to_stage, actor="jarvis_kurashift_property_mail_match")
+    except Exception as e:  # noqa: BLE001
+        print(f"# deal_stage import/書き込み失敗: {type(e).__name__}", file=sys.stderr)
+
+
 def pass_deals_with_uketsuke_shuryo(
     sb: Any, *, also_pass_siblings: bool = True
 ) -> dict[str, int]:
@@ -1710,6 +1720,7 @@ def pass_deals_with_uketsuke_shuryo(
                 "updated_at": now,
             }
         ).eq("id", row["id"]).execute()
+        _mark_stage(row["id"], "passed")
         passed_direct += 1
 
     passed_siblings = 0
@@ -1745,6 +1756,7 @@ def pass_deals_with_uketsuke_shuryo(
                     "updated_at": now,
                 }
             ).eq("id", row["id"]).execute()
+            _mark_stage(row["id"], "passed")
             passed_siblings += 1
 
     return {
@@ -1941,6 +1953,7 @@ def main() -> int:
             import_read += 1
         ins = sb.table("kurashift_re_deals").insert(c).execute()
         inserted += 1
+        _mark_stage((ins.data or [{}])[0].get("id"), "candidate")
         if gid:
             seen.add(gid)
         if fp:
@@ -2007,6 +2020,7 @@ def main() -> int:
             row["property_fingerprint"] = fp
         ins_pass = sb.table("kurashift_re_deals").insert(row).execute()
         auto_inserted += 1
+        _mark_stage((ins_pass.data or [{}])[0].get("id"), "passed")
         seen.add(gid)
         if fp:
             fp_index[fp] = str((ins_pass.data or [{}])[0].get("id") or "")

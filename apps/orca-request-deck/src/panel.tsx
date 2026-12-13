@@ -63,7 +63,7 @@ export function setup(ctx: PanelContext): void {
 }
 
 function meta(k: DeckKey): string {
-  if (k.kind === 'deal') return '物件'
+  if (k.kind === 'deal') return typeof k.days_in_stage === 'number' ? `物件 · この段階で${k.days_in_stage}日` : '物件'
   return `#${k.number ?? ''}${k.bot_code ? ` · ${k.bot_code}` : ''}`
 }
 
@@ -72,8 +72,9 @@ function DeckButton({ k }: { k: DeckKey }) {
   return (
     <Box key={k.key} border={tone} background={tone} radius="md" padding="xs" gap="xs" minHeight={78}>
       <Row justify="between" gap="xs">
-        <Text size="xs" muted truncate>
+        <Text size="xs" muted={!k.stale} tone={k.stale ? 'warning' : undefined} truncate>
           {meta(k)}
+          {k.stale ? ' ⚠' : ''}
         </Text>
         <Badge tone={tone}>{k.stage}</Badge>
       </Row>
