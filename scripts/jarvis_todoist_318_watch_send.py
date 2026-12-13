@@ -7,14 +7,16 @@
   2. ラス隊長の Orca 定時がこのスクリプトを呼ぶ:
        check   … まだ送っていない問いがあれば exit 0（回を起こす）、無ければ exit 1（AI を使わずに飛ばす）
        send    … 1件ずつ `orca slack post user:<松野さん> --card-file …` で送り、watch_sent.json に印を付ける
-       answer  … Watch で番号を声で返した時（DM の返事で起こされた時）: ボタンと同じ表 watch_ask_picks に入れる
+       replies … 送った問いのスレッドを `orca slack read <ref>` で読み、番号・言葉の返事（Watch の声も）を
+                 ボタンと同じ表 watch_ask_picks に入れる（send の後に同じ回で打つ。答えの無い問いだけ・8日まで）
+       answer  … 1件を手で入れる（返事で起こされた時など）: ボタンと同じ表 watch_ask_picks に入れる
   翌朝の 318 が watch_sent.json（送った印）と watch_ask_picks（答え）を読み、owner_decisions → GHA reflect へ。
 
   例（ラス隊長・10:40〜12:50 の10分おき）:
     orca automations create --bot "300品質・タスク_ラス隊長" --name "318 答え待ちDMの送信" \
       --trigger "*/10 10-12 * * *" --runs-in new \
       --precheck "python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py check" \
-      --prompt "python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py send を実行し、結果の1行だけ報告する"
+      --prompt "python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py send と replies を順に実行し、結果の1行だけ報告する"
 
 置き場（git 管理外）: .jarvis_state/todoist_318/watch_outbox.json（318 が書く）・watch_sent.json（ここが書く）
 """
@@ -23,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -74,8 +77,19 @@ def orca_post(to: str, card: dict[str, Any]) -> tuple[int, str]:
         os.unlink(path)
     if r.returncode != 0:
         return r.returncode, (r.stderr or "").strip()[:200]
-    lines = (r.stdout or "").strip().splitlines()
-    return 0, (lines[-1] if lines else "")[:200]  # orca が出す投稿の ref
+    return 0, post_ref(r.stdout or "")
+
+
+REF_RE = re.compile(r"slack:[A-Z0-9]+:[A-Z0-9]+(?::[0-9A-Za-z._-]*)*")
+
+
+def post_ref(stdout: str) -> str:
+    """orca slack post の出力から投稿の ref（slack:T…:D…::ts）を取る。後ろの説明の文は ref ではない。無ければ空。"""
+    for line in stdout.splitlines():
+        m = REF_RE.search(line)
+        if m:
+            return m.group(0)
+    return ""
 
 
 def cmd_send(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int, str]] = orca_post,
@@ -131,6 +145,73 @@ def insert_pick(row: dict[str, Any], env: dict[str, str] | None = None, opener: 
     return "ok"
 
 
+_MSG_RE = re.compile(r"^\[Orca: (.+?) (wrote|posted), [^\]]*\]$")
+
+
+def owner_replies(read_out: str) -> list[str]:
+    """`orca slack read <ref>` の文から人の返事（ボット・アプリの投稿を除く）を古い順に。"""
+    out, who, buf, inside = [], "", [], False
+    for line in read_out.splitlines():
+        if not inside:
+            m = _MSG_RE.match(line.strip())
+            if m:
+                who = "" if (m.group(2) == "posted" or "(bot)" in m.group(1)) else m.group(1)
+            elif line.strip() == "<<<":
+                inside, buf = True, []
+            continue
+        if line.strip() == ">>>":
+            inside = False
+            if who:
+                out.append("\n".join(buf).strip())
+            who = ""
+            continue
+        buf.append(line)
+    return [t for t in out if t]
+
+
+def orca_read(ref: str) -> tuple[int, str]:
+    r = subprocess.run(["orca", "slack", "read", ref, "--limit", "20"], capture_output=True, text=True, timeout=60)
+    return r.returncode, (r.stdout if r.returncode == 0 else (r.stderr or "").strip()[:200])
+
+
+def cmd_replies(state_dir: Path, *, read: Callable[[str], tuple[int, str]] = orca_read,
+                insert: Callable[[dict[str, Any]], str] | None = None, now: datetime | None = None) -> int:
+    """送った問いのスレッドの返事を読み、番号が分かった物を watch_ask_picks へ（最初の答えだけ）。"""
+    now = now or _now()
+    cfg = wa.load_config()
+    _, sent = _load(state_dir)
+    if insert is None:
+        insert = insert_pick
+    got = free = 0
+    for aid, mark in list(sent.items()):
+        ref = str((mark or {}).get("ref") or "")
+        if not ref.startswith("slack:") or (mark or {}).get("reply"):
+            continue
+        try:
+            if now - datetime.fromisoformat(str(mark.get("sent_at"))) > timedelta(days=cfg["hold_after_days"] + 1):
+                continue
+        except ValueError:
+            continue
+        rc, text = read(ref)
+        if rc != 0:
+            print(f"読めませんでした（{mark.get('task_label')}・{text}）", file=sys.stderr)
+            continue
+        for body in owner_replies(text):
+            p = wa.parse_reply(body, cfg, [])
+            o = wa.option_of(cfg, p["no"])
+            if o is None:
+                free += 1 if p["free"] else 0
+                continue
+            res = insert({"ask_id": aid, "bot": cfg["bot_code"], "item": str(cfg["item_no"]), "choice": o["no"],
+                          "choice_label": o["label"], "picked_at": now.isoformat(timespec="seconds")})
+            mark["reply"] = {"no": o["no"], "at": now.isoformat(timespec="seconds"), "result": res}
+            wa_write(state_dir, sent)
+            got += 1
+            break
+    print(f"318 答え待ちDM 返事の取り込み {got}件" + (f"（番号の分からない返事 {free}件・ボタンか番号で）" if free else ""))
+    return 0
+
+
 def cmd_answer(ask_id: str, choice: int, *, insert: Callable[[dict[str, Any]], str] = insert_pick) -> int:
     cfg = wa.load_config()
     o = wa.option_of(cfg, choice)
@@ -153,6 +234,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("check")
     s = sub.add_parser("send")
     s.add_argument("--dry-run", action="store_true")
+    sub.add_parser("replies")
     a = sub.add_parser("answer")
     a.add_argument("--ask-id", required=True)
     a.add_argument("--choice", type=int, required=True)
@@ -173,6 +255,8 @@ def main(argv: list[str] | None = None) -> int:
     import watch_ask_lib as lib  # noqa: PLC0415
 
     lib.load_private_env()
+    if args.cmd == "replies":
+        return cmd_replies(state_dir)
     return cmd_answer(args.ask_id, args.choice)
 
 

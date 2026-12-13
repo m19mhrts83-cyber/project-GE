@@ -2,7 +2,24 @@
 
 更新: 2026-11-23（①自律実行・既定オフ → 同日 06:00 に 4 フラグを有効化し 10:30 を 318 へ移管）
 
-## 答え待ちDMをボットの道へ乗せ替え（2026-12-09・大佐の見立て）— PR レビュー待ち
+## 答え待ちDMの取り込み0件の原因と直し（2026-12-13・ラス隊長の依頼）— PR レビュー待ち
+
+- 実測（値は出さない）: 表 `watch_ask_picks` の bot=318 は 12/13 15:59 の 2 行だけ（12/13 の A・B、どちらも「2 残す」・未届け → 12/14 10:30 に取り込み）。12/10〜12/12 に送った 9 問は表に 0 行。DM（ラス隊長↔松野さん）にスレッド返事・文字の返事は 0 件。Todoist の該当タスクにも答えのコメント無し
+- 原因: 12/13 10:06〜10:10 に承認リンクの鍵の締め（窓口 `wa` の鍵 `WATCH_ASK_ACTION_TOKEN` を新しく入れ、Vercel を `ACTION_KEYS_STRICT=1`）をした。12/10〜12/12 のボタンは予備の共通鍵で署名していたので、締めた後に押すと「開けません」で記録されない（Vercel のログは1時間しか残らず、押した跡は確かめられない）。12/13 10:30 に作った 3 問は新しい鍵で署名 → 押せた
+- 別の抜け: `watch_sent.json` の ref に投稿の ref ではなく orca の説明文（The card is queued…）を入れていた（最後の行を取っていた）。スレッドの返事を読む道も無かった（カードは「番号か言葉で返信」と書いているのに、起こされた跡も `answer` も 0）
+- 直し:
+  - `config/todoist_318_watch_ask.yaml` に `links_valid_from`（鍵を替えた時刻）。それより前に送った答えの無い問いは、翌朝の 318 が外して待ちの古い順で聞き直す（新しい問いID・新しい署名・1日3件のまま）。外した印は履歴の `watch_reasked`。報告に「リンクが古く聞き直しへN」
+  - `watch_send.py` が投稿の ref（`slack:T…:D…::ts`）を取る
+  - `watch_send.py replies`（新）: 送った問いのスレッドを `orca slack read <ref>` で読み、番号・言葉の返事を同じ表へ（最初の答えだけ・8日まで・番号の分からない返事は数だけ）
+- 取り込めた件数: 0（12/10〜12 の答えはどこにも残っていない）。12/13 のボタン 2 件は 12/14 10:30 に自動で取り込み。12/10〜12 の 9 問は、この PR のマージと Mac main 追従の後の朝から 1 日 3 件ずつ聞き直す（古い順）
+- 12/10〜12/13 の `watch_sent.json` の ref は DM の投稿の ts から手で直した（git 管理外）
+
+### 残り（ラス隊長）
+
+- [ ] 定時「318 答え待ちDMの送信」の prompt を `send と replies を順に実行し、結果の1行だけ報告する` に替える（`orca automations update --id 9a8ef45a-3fdd-48dc-bb22-fb76704cb8a0 --prompt …`）
+- [ ] 窓口の鍵をまた替えた時は `links_valid_from` を替えた時刻にする（承認リンクの鍵の点検手順に1行）
+
+## 答え待ちDMをボットの道へ乗せ替え（2026-12-09・大佐の見立て）— マージ済み（#985）
 
 - 送り方を `transport: orca_bot`（既定）に。**jarvis_ai_team の im:write／im:history は要らない**（下の「お願い」は不要になった。`slack_api` に戻した時だけ要る）
 - 道: 10:30 の 318（launchd・AI なし）が問いのカード（Watch 用の題＋番号、iPhone 用のボタン）を `.jarvis_state/todoist_318/watch_outbox.json` に置く → **ラス隊長の Orca 定時**が `scripts/jarvis_todoist_318_watch_send.py send` で `orca slack post user:<松野さん> --card-file` を打ち、`watch_sent.json` に印 → ボタンの答えは `/api/g/wa` が表 `watch_ask_picks`（bot=`318`）へ → 翌朝の 318 が読み、owner_decisions（origin `318_watch`）→ GHA reflect。届けた印も付ける

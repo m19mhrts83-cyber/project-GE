@@ -1698,6 +1698,7 @@ def _run_watch_orca_bot(
         if sent is not None:
             wa.reconcile_sent(cfg, hist_tasks, sent, started, res)
         if wa.ingest_picks(cfg, deps, hist_tasks, started, run["run_id"], res) and sent is not None:
+            res["reasked"] = wa.reask_stale_links(cfg, hist_tasks, started)  # 答えを取り込んだ後（押せた分は残す）
             res["held"] = wa.hold_stale(cfg, hist_tasks, started)
     chosen = wa.choose(cfg, deps, hist_tasks, active_by_id, asked, started, res, live=live)
     try:
