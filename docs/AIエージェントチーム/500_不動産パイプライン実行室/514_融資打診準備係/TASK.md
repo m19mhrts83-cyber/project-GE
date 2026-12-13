@@ -37,3 +37,10 @@ PRリンク、印の配置理由、テスト結果、未完了を最終記録す
 
 ローカル検証: unittest 7件成功、public guard 16ファイル成功、git diff --check成功。
 ダッシュの514写しは既存agent_builder_prompt生成器で再生成し、flow.jsonと同期。
+
+## 2026-12-13 CI同期修正（task_40e83290c381）
+- run 49047584999 の失敗はagentTeam.jsonの514表示投影の再生成漏れ。
+- origin/main 9d99e6661568aad9aa50bc872176b6623d612d95 の追跡ファイルを一時領域へ展開し、CIと同じGITHUB_REPOSITORYで --check成功（agentTeam・40社員flow一致）。main既存のずれではない。
+- 指定の --dashboard-only 実行後、変更はagentTeam.jsonの514投影と更新日時だけ。--check成功。
+- agents_registry.yamlは変更なし、514 statusは候補のまま。本番適用・定期登録・送信・マージなし。
+- push後のCI結果は別途確認する。
