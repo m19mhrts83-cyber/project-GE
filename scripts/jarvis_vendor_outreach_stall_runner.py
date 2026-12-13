@@ -135,19 +135,44 @@ REFILL_BODY_RE = re.compile(
 
 REFILL_COOLDOWN_HOURS = 12
 SEND_RESUME_COOLDOWN_HOURS = 6
-# 同じ社を送信再開で N 回渡しても mark が無ければ「保留（人の判断待ち）」として外す。
+# 同じ社を送信再開で N 回渡しても mark が無ければ「保留」として外す（送り手が社ごとの理由を書く）。
 # 以前は S9 福島土地（ボス了承待ち）が 6 時間ごとに通算47回、S2 chubu-083〜085（W40 で
 # 処理済み・skip）が繰り返し再投入され、他の社に進めず止まっていた（2026-11-06）。
 OFFER_HOLD_COUNT = 2
 # 保留にするのは最後に渡してからこの時間が過ぎても mark が無いとき（受け手が送る時間を残す。
 # 2026-11-28 松野さん了承）。N 回渡した社はこの猶予中も再投入しない（渡すと時計が戻るため）
 OFFER_HOLD_GRACE_HOURS = 24
-# 保留はこの日数で自動解除して 1 回だけ再挑戦（ボスが了承済みなら Grok が送る）
+# 保留はこの日数で自動解除して 1 回だけ再挑戦（理由が書かれていなければ送り手が送る）
 OFFER_HOLD_DAYS = 14
-# S2 は週次バッチに一度載せた社を、この日数は次のバッチに入れない（Grok が skip／deferred 済み）
-S2_BATCH_EXCLUDE_DAYS = 28
-# S2: mark 停滞時は「送信再開」ではなく週途中の追加バッチを出す（Grok はバッチの箱からしか送らない）
+# 初回だけ outbox／archive から offers を復元するときに見る日数
+OFFER_SEED_DAYS = 28
+# S2: mark 停滞時は「送信再開」ではなく週途中の追加バッチを出す（送り手はバッチの箱からしか送らない）
 S2_STALE_REFILL_COOLDOWN_HOURS = 24
+
+# --- 送り手（2026-12-13 松野さん #ops・000 大佐指示）---
+# S2 のフォーム送信は番頭さん（VM）だけ。ホークは S2 を送らない（二重送信防止）。
+# S4・S9 の担当は変えない（従来どおり Grok／ホーク。S9 の曜日分担は 62_）。
+BANTO_SLACK_ID = "U0CM0MLFBGT"
+LANE_SENDER: dict[str, str] = {"s2": "番頭さん"}
+DEFAULT_SENDER = "Grok"
+
+
+def lane_sender(lane: str) -> str:
+    """そのレーンの送り手の呼び名（Slack・outbox の文面用）。"""
+    return LANE_SENDER.get(str(lane or "").lower(), DEFAULT_SENDER)
+
+
+def lane_sender_mention(lane: str) -> str:
+    """Slack で送り手に届く書き方。S2 は番頭さんをメンションする。"""
+    if str(lane or "").lower() == "s2":
+        return f"<@{BANTO_SLACK_ID}> 番頭さん"
+    return lane_sender(lane)
+
+
+S2_SENDER_NOTE = (
+    "【S2 の送り手は番頭さん（2026-12-13 松野さん決定）】"
+    "このバッチのフォーム送信は番頭さんだけが行う。ホークは送らず、そのまま番頭さんへ渡す（二重送信防止）。"
+)
 # 本線は毎日 09:00「不動産Daily · 本日分」（Hawk/部長 2026-10-20）。
 # mark が平日2日以上空いたら #ops 見守り。上書き: state / env JARVIS_VENDOR_STALE_MARK_BUSINESS_DAYS
 STALE_MARK_BUSINESS_DAYS_DEFAULT = 2
@@ -667,9 +692,10 @@ def write_s2_refill(
     dry_run: bool,
     exclude: set[str] | None = None,
     batch_id: str | None = None,
+    prefer: set[str] | None = None,
 ) -> dict[str, Any]:
     payload = build_batch_week_payload(
-        batch_days=7, exclude_ids=exclude, batch_id=batch_id
+        batch_days=7, exclude_ids=exclude, batch_id=batch_id, prefer_ids=prefer
     )
     if not payload.get("vendors"):
         return {
@@ -687,10 +713,18 @@ def write_s2_refill(
     batch_id = str(payload.get("batch_id") or "")
     if "-r" in batch_id:
         kickoff = (
-            f"【追加バッチ · {batch_id}】前のバッチは送れる先が尽きたため、"
-            "このバッチに切り替えてください（前のバッチの残り＝skip／deferred は再送不要）。"
-            "前のバッチ・送信再開で渡した社は除いてあります。\n\n" + kickoff
+            f"【追加バッチ · {batch_id}】前のバッチで送信が止まったため、"
+            "このバッチに切り替えてください。"
+            "前のバッチで渡したが送られていない社（--mark なし）はこのバッチに戻してあります。"
+            "送った社（--mark あり）と保留中の社は除いてあります。\n\n" + kickoff
         )
+    kickoff = (
+        S2_SENDER_NOTE
+        + "\n定型フォームは松野さんの了承なしで送る（2026-11-17 松野さん）。"
+        "止めるのは懸念がある時だけ（同じ社へ2回目以降・誤字脱字・窓口が違う等）。"
+        "止めた社は「社名・何が気になるか・どうすれば送れるか」を1行ずつ書く"
+        "（「安全確認を通らなかった」だけは不可）。\n\n" + kickoff
+    )
     body = kickoff + "\n\n" + json.dumps(payload, ensure_ascii=False, indent=2)
     title = f"S2週次バッチ_{batch_id}_自律refill"
     out = write_outbox_md(action="s2_batch", title=title, body=body, dry_run=dry_run)
@@ -1095,11 +1129,13 @@ def write_send_resume(
     }
     body = (
         f"【{lane.upper()} 送信再開 · 本日分】\n"
-        "発信: 516／jarvis_vendor_outreach_stall_runner（stale_marks）。\n"
+        + (S2_SENDER_NOTE + "\n" if lane == "s2" else "")
+        + "発信: 516／jarvis_vendor_outreach_stall_runner（stale_marks）。\n"
         f"{how}\n"
         "定型フォーム・定型メールは松野さんの了承なしで送る（2026-11-17 松野さん）。\n"
         "止めるのは懸念がある時だけ（同じ社へ2回目以降・誤字脱字・窓口が違う等）。\n"
-        "止めた社は「社名・何が気になるか・どうすれば送れるか」を1行ずつ部長日報に書く。\n"
+        "止めた社は「社名・何が気になるか・どうすれば送れるか」を1行ずつ部長日報に書く"
+        "（「安全確認を通らなかった」だけは不可）。\n"
         "完了後: 部長日報に --mark 行を集約。\n\n"
         + json.dumps(payload, ensure_ascii=False, indent=2)
     )
@@ -1153,7 +1189,7 @@ def record_offers(
     via: str,
     at: datetime | None = None,
 ) -> None:
-    """vendor id を「Grok に渡した」として記録（同じ日の重複は数えない）。"""
+    """vendor id を「送り手に渡した」として記録（同じ日の重複は数えない）。"""
     at = at or datetime.now(timezone.utc)
     day = at.astimezone(JST).date().isoformat()
     offers = lane_offers(lst)
@@ -1195,7 +1231,10 @@ def no_reoffer_ids(lst: dict[str, Any], *, now: datetime | None = None) -> set[s
 
 
 def held_ids(lst: dict[str, Any], *, now: datetime | None = None) -> set[str]:
-    """保留（人の判断待ち）: 再投入しない社のうち、最終から猶予時間を過ぎても mark が無い社。"""
+    """保留: 再投入しない社のうち、最終から猶予時間を過ぎても mark が無い社。
+
+    人の判断待ちではない。送り手が社ごとに止めた理由を書き、理由が無ければ再挑戦で送る。
+    """
     now = now or datetime.now(timezone.utc)
     grace = timedelta(hours=OFFER_HOLD_GRACE_HOURS)
     offers = lane_offers(lst)
@@ -1206,15 +1245,17 @@ def held_ids(lst: dict[str, Any], *, now: datetime | None = None) -> set[str]:
     }
 
 
-def s2_batched_ids(lst: dict[str, Any], *, now: datetime | None = None) -> set[str]:
-    """直近 S2_BATCH_EXCLUDE_DAYS 日のバッチ・送信再開で渡した社（次のバッチから外す）。"""
-    now = now or datetime.now(timezone.utc)
-    out: set[str] = set()
-    for vid, o in lane_offers(lst).items():
-        last = parse_iso((o or {}).get("last"))
-        if last and (now - last) < timedelta(days=S2_BATCH_EXCLUDE_DAYS):
-            out.add(vid)
-    return out
+def returning_ids(lst: dict[str, Any], *, now: datetime | None = None) -> set[str]:
+    """前に渡したが送られていない（--mark なし）ので候補に戻す社。
+
+    2026-12-13: 以前は「過去28日に渡した社」を mark の有無に関係なく次のバッチから外していた。
+    候補は台帳の pending／discovered だけなので、外れていたのは送られずに戻った社だけで、
+    追加バッチ（-r2）や翌週のバッチの候補が痩せていた。送った社（mark あり）は台帳の status が
+    変わるので候補に出ない。保留中（no_reoffer_ids）の社はここに含めない。
+    呼び出し側は pending の社だけを候補にするので、mark 済みの社がここに残っても影響しない。
+    """
+    held = no_reoffer_ids(lst, now=now)
+    return {vid for vid in lane_offers(lst) if vid not in held}
 
 
 def _offer_file_ids(path: Path) -> list[str]:
@@ -1250,7 +1291,7 @@ def seed_offers_from_outbox(state: dict[str, Any], *, dry_run: bool) -> int:
     if not dirs:
         return 0
     n = 0
-    since = (now_jst() - timedelta(days=S2_BATCH_EXCLUDE_DAYS)).date()
+    since = (now_jst() - timedelta(days=OFFER_SEED_DAYS)).date()
     for d in dirs:
         try:
             files = sorted(d.glob("*.md"))
@@ -1315,9 +1356,12 @@ def build_held_consult(lane: str, vendors: list[dict[str, Any]], lst: dict[str, 
 
     2026-11-17 松野さん: 業者開拓は定型なので了承なしで送る。止めるのは懸念がある時だけで、
     その時は具体的に聞く。「止まってます」だけでは返事ができないので、社ごとに
-    Grok が止めた理由を書いてもらう前提の文にし、ボスへの一律の了承依頼はしない。
+    送り手（S2 は番頭さん・2026-12-13〜）が止めた理由を書く前提の文にし、
+    ボスへの一律の了承依頼（「人判断のみ」「判断待ち」）はしない。
     """
     label = LANE_CFG[lane]["label"]
+    who = lane_sender(lane)
+    who_at = lane_sender_mention(lane)
     offers = lane_offers(lst)
     lines = [
         f"【consult】516 業者開拓フォロー｜{label}",
@@ -1329,13 +1373,13 @@ def build_held_consult(lane: str, vendors: list[dict[str, Any]], lst: dict[str, 
         lines.append(f"・{v.get('name') or vid}（{v.get('channel') or '—'}・渡した回数 {n}）")
     lines += [
         "定型は了承なしで送る方針です（11/17 ボス）。",
-        "Grok はこのスレに社ごとの止めた理由を1行で（2回目の送信・誤字・窓口違い等）。",
-        "理由が無ければ次の送信再開でそのまま送ります。",
-        f"{OFFER_HOLD_DAYS}日後に1回だけ自動で再依頼します。",
+        f"{who_at}はこのスレに社ごとに1行「社名・何が気になるか・どうすれば送れるか」"
+        "（2回目の送信・誤字・窓口違い等。「安全確認を通らなかった」だけは不可）。",
+        f"理由が無ければ{OFFER_HOLD_DAYS}日後の再依頼でそのまま送ります。",
         f"<{LANE_CFG[lane]['url']}|UIを開く>",
-        "次: Grok が理由を書く／無ければ送信",
-        "担当メモ: 516 は再依頼を止めた。ボスは理由が出た社だけ判断",
-        "橋渡し: 理由の行が出たらボスへ。送ったら Grok が --mark",
+        f"次: {who}が理由を書く／無ければ送信",
+        f"担当メモ: 516 は再依頼を止めた。送る・止めるは{who}が決める",
+        f"橋渡し: 方針を変える理由の行だけボスへ。送ったら{who}が --mark",
     ]
     return "\n".join(lines)
 
@@ -1379,8 +1423,8 @@ def run_lane(
     stale_reason = stale_marks_reason(q, threshold_days=thr, lane=lane)
     is_stale = bool(stale_reason)
     weekly_due = lane == "s2" and s2_weekly_rollover_due(lst.get("last_refill_at"))
-    # S2: Grok は週次バッチの箱からしか送らない（送信再開 MD は「通知のみ」扱い）。
-    # 箱が空になって mark が止まったら、送信再開ではなく渡していない社で追加バッチを出す。
+    # S2: 送り手（番頭さん・2026-12-13〜）は週次バッチの箱からしか送らない（送信再開 MD は「通知のみ」扱い）。
+    # 箱が空になって mark が止まったら、送信再開ではなく追加バッチを出す（送られずに戻った社も入れる）。
     s2_stale_refill = False
     if lane == "s2" and is_stale and not q["needs_refill"] and not force_refill:
         last_refill = parse_iso(lst.get("last_refill_at"))
@@ -1461,10 +1505,12 @@ def run_lane(
                 }
             else:
                 if lane == "s2":
+                    # 除外は保留中（2回渡して mark なし）だけ。送られずに戻った社は先頭に戻す
                     refill_result = write_s2_refill(
                         dry_run=dry,
-                        exclude=s2_batched_ids(lst) | excluded,
+                        exclude=excluded,
                         batch_id=s2_next_batch_id(lst),
+                        prefer=returning_ids(lst),
                     )
                 elif lane == "s9":
                     refill_result = write_s9_refill(dry_run=dry, exclude=excluded)
@@ -1762,15 +1808,17 @@ def build_ops_alert(r: dict[str, Any]) -> str:
         what = f"送信が止まっています（最終 {_short_date(q.get('last_contacted'))}）"
         held = r.get("held_pending") or []
         sent_kick = bool(refill.get("ok") and not refill.get("skipped"))
+        who = lane_sender_mention(str(lane))
         if refill.get("mode") == "stale_refill" and sent_kick:
-            remedy = f"追加バッチ {refill.get('batch_id')} を投入済。Grokが送信＋`--mark`"
+            remedy = f"追加バッチ {refill.get('batch_id')} を投入済。{who}が送信＋`--mark`"
         elif refill.get("mode") == "send_resume" and sent_kick:
-            remedy = "次の社で再開キック済。Grokが本日分を送信＋`--mark`"
+            remedy = f"次の社で再開キック済。{who}が本日分を送信＋`--mark`"
         elif held:
+            # 保留は人の判断待ちにしない。送り手が社ごとの理由を書き、無ければ送る（11/18）
             names = "・".join(str(v.get("name") or v.get("id")) for v in held[:3])
-            remedy = f"判断待ち（{names}）→ #consult で送る／外すを判断"
+            remedy = f"保留（{names}）→ {who}が #consult スレに社ごとの理由1行。無ければ送信"
         else:
-            remedy = "Grokが本日分を送信＋`--mark`"
+            remedy = f"{who}が本日分を送信＋`--mark`"
     elif stall == "bridge_down":
         what = "Mac／Drive につながっていません"
         remedy = "復旧後に `--apply --lane all`"

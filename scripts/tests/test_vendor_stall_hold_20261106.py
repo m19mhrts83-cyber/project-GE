@@ -69,7 +69,7 @@ class OfferHoldTests(unittest.TestCase):
         lst: dict = {"offers": {"f": {"count": 47}}}
         text = runner.build_held_consult("s9", [{"id": "f", "name": "福島土地", "channel": "email"}], lst)
         self.assertIn("福島土地", text)
-        self.assertIn("次: Grok が理由を書く", text)
+        self.assertIn("次: Grokが理由を書く", text)  # S9 の送り手は変えない（2026-12-13）
         self.assertIn("了承なしで送る", text)
         self.assertNotIn("人判断のみ", text)
         self.assertIn("担当メモ", text)
@@ -101,12 +101,16 @@ class S2BatchTests(unittest.TestCase):
         self.assertEqual(ids[0], "fresh-form")
         self.assertEqual(p["batch_id"], "2026-W45-r2")
 
-    def test_batched_ids_window(self):
+    def test_returning_ids_excludes_only_held(self):
+        """2026-12-13: 渡しただけの社は候補に戻す。外すのは保留（2回渡して mark なし）だけ。"""
         lst: dict = {}
         now = datetime(2026, 11, 6, 9, 0, tzinfo=UTC)
         runner.record_offers(lst, ["old"], via="batch", at=now - timedelta(days=40))
         runner.record_offers(lst, ["w45"], via="batch", at=now - timedelta(days=4))
-        self.assertEqual(runner.s2_batched_ids(lst, now=now), {"w45"})
+        runner.record_offers(lst, ["held"], via="batch", at=now - timedelta(days=4))
+        runner.record_offers(lst, ["held"], via="batch", at=now - timedelta(days=3))
+        self.assertEqual(runner.returning_ids(lst, now=now), {"old", "w45"})
+        self.assertEqual(runner.no_reoffer_ids(lst, now=now), {"held"})
 
     def test_next_batch_id_midweek(self):
         now = datetime(2026, 11, 6, 23, 0, tzinfo=JST)  # W45 金
@@ -157,6 +161,8 @@ class S2StaleUsesBatchTests(unittest.TestCase):
         self.assertEqual(r["refill"]["mode"], "stale_refill")
         self.assertIn("fresh-form", state["lanes"]["s2"]["offers"])
         self.assertIn("追加バッチ", runner.build_ops_alert(r))
+        self.assertIn("<@U0CM0MLFBGT> 番頭さん", runner.build_ops_alert(r))
+        self.assertNotIn("Grok", runner.build_ops_alert(r))
 
 
 class S9CandidateUpgradeTests(unittest.TestCase):

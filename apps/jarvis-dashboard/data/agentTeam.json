@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-13T09:50:19+09:00",
+  "updated": "2026-12-13T17:51:49+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -5784,7 +5784,7 @@
           {
             "name": "画面操作",
             "level": "×",
-            "detail": "送信は人／Grok"
+            "detail": "送信は人／Grok（S4・S9）／番頭さん（S2）"
           }
         ],
         "methods_filled": true,
