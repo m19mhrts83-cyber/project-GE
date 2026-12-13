@@ -12,6 +12,18 @@
       "watcher": "隊長 こんぶ隊長",
       "rows": [
         {
+          "member": "119",
+          "member_name": "お知らせ見張り係",
+          "kind": "review",
+          "date": "2026-12-13",
+          "change": "119 お知らせ見張り係の流れ図（設計中）を新規作成",
+          "decided_by": "松野さん（いけとも式5ステップ・2026-12-13）",
+          "why": "期限・支払い・漏洩の自動送信メールの見落としを防ぐため",
+          "by": "Miss Lemon（Claude Code）",
+          "pr": "",
+          "missing": []
+        },
+        {
           "member": "117",
           "member_name": "物件調査代行係",
           "kind": "review",
@@ -241,8 +253,8 @@
         }
       ],
       "counts": {
-        "rows": 18,
-        "review": 12,
+        "rows": 19,
+        "review": 13,
         "stage": 6,
         "missing": 0
       },
@@ -597,6 +609,18 @@
       "watcher": "隊長 ペド隊長",
       "rows": [
         {
+          "member": "514",
+          "member_name": "融資打診準備係",
+          "kind": "review",
+          "date": "2026-12-13",
+          "change": "メール/Notion案を打診表GETと本人依頼下書きへ変更。S7と分離",
+          "decided_by": "松野さん（今回の514初版実装依頼）",
+          "why": "514は記録の見張りと下書き、S7は提出パックの抜け確認。役割を混ぜない",
+          "by": "Codex",
+          "pr": "1065",
+          "missing": []
+        },
+        {
           "member": "516",
           "member_name": "業者開拓フォロー係",
           "kind": "stage",
@@ -612,8 +636,8 @@
         }
       ],
       "counts": {
-        "rows": 1,
-        "review": 0,
+        "rows": 2,
+        "review": 1,
         "stage": 1,
         "missing": 0
       },
@@ -891,8 +915,8 @@
     }
   ],
   "counts": {
-    "rows": 53,
-    "review": 20,
+    "rows": 55,
+    "review": 22,
     "stage": 33,
     "missing": 3,
     "hidden": 0,
