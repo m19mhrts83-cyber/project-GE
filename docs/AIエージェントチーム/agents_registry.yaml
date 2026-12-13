@@ -190,6 +190,16 @@ agents:
     tool_notes: 送金明細の部屋行で号室の入居・空室を確定（月の正）。やり取りは予兆。食い違いだけ Jarvis /properties の確認ボタン。変化時だけ #report
     schedule: '毎日12:30（Mac launchd dashboard-push 内）／紙明細の写真は届いた時に手動で読み取り'
     note: '設計中（2026-12-06）。判断事項は了承済み・図の確認は後追い。flow.json が正'
+  '119':
+    name: お知らせ見張り係
+    path: 100_連絡・物件動向把握室/119_お知らせ見張り係
+    status: 設計中
+    report: report
+    trigger: イベント（管理用 Gmail に新着）＋時間（土曜の見直し）
+    tool_assigned: orca
+    tool_notes: 自動送信メールから期限・支払い・漏洩を語でふるい、当たった物だけ AI が読む。急ぎは DM、それ以外は #report 22:00。支払い・提出は本人。116 は人が書いた要返信メール
+    schedule: '新着メールの都度（Orca 自動実行 gmail.new_email・未実装）／「まだ」の物は期日前日の朝／土曜の見直し（時刻未決）'
+    note: '設計中（2026-12-13）。判断事項は了承済み・図の確認は後追い。flow.json が正。実装なし'
   '211':
     name: 返信案内下書き係
     path: 200_返信・案内文面制作室/211_返信案内下書き係
