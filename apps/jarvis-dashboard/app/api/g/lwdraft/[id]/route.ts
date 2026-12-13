@@ -6,8 +6,7 @@ import {
   maOpSigOk,
   saveMailActionDraft,
 } from "@/lib/mailActionSlackAction";
-import { composeDraft, proofreadDraft, reviseDraft, type DraftEngine } from "@/lib/mailDraftCheck";
-import { geminiPaidConfigured } from "@/lib/geminiPaid";
+import { composeDraft, proofreadDraft, reviseDraft } from "@/lib/mailDraftCheck";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { retrieveYoritooriForAsk } from "@/lib/onedrive/retrieveYoritoori";
 import { commHistoryForReply, loadChatworkRooms } from "@/lib/commHistoryServer";
@@ -28,7 +27,7 @@ export const maxDuration = 90;
  *   op=status    Mac の定額 AI の係が動いているか（最後の生存報告から何秒か）。AI は使わない
  *   op=senders   送信元（estate/admin/m19m）ごとに送れるか・既定（基本 estate）。Gmail の getProfile だけ
  *   op=gmail_draft 選んだ送信元の Gmail に下書きを保存するだけ（送らない）。draft=本文・to・account
- * engine=gemini は、Mac が応答しないときに松野さんが画面で1回ごとに了承したときだけ（従量課金）。
+ * engine は受けても使わない（2026-12-13 従量課金の Gemini を外した。いつも Mac の定額 AI）。
  * 作った下書きは triage_items.draft_text に保存（Slack の返信モーダルと同じ置き場所）。
  * AI は従量課金を使わず、Mac の定額 AI（lib/flatAi.ts）に頼む。
  */
@@ -71,7 +70,6 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
   const op = String(b.op || "");
   const draft = String(b.draft || "").slice(0, 12000);
   const instruction = String(b.instruction || "").trim().slice(0, 2000);
-  const engine: DraftEngine = b.engine === "gemini" ? "gemini" : "flat";
 
   // 背景は台帳（comm_items：チャネル横断の直近やり取り＋自分の過去の文面）を先に使い、
   // 台帳で相手が見つからない・空のときだけ OneDrive のやり取り md 末尾に切り替える。
@@ -104,7 +102,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
     } catch {
       ageSec = null;
     }
-    return out({ ok: true, macAgeSec: ageSec, macAlive: ageSec !== null && ageSec < 180, gemini: geminiPaidConfigured() });
+    return out({ ok: true, macAgeSec: ageSec, macAlive: ageSec !== null && ageSec < 180, gemini: false });
   }
 
   if (op === "senders") {
@@ -156,23 +154,22 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
       inbound: String(row.original_body || ""),
       history: h?.ok ? h.promptBlock : "",
       instruction,
-      engine,
     });
     notice = h?.ok && h.chars ? "これまでのやり取りを踏まえた下書きです" : "届いたメールから作った下書きです（やり取り履歴なし）";
   } else if (op === "proofread") {
-    r = await proofreadDraft(draft, engine);
+    r = await proofreadDraft(draft);
   } else if (op === "revise") {
-    r = await reviseDraft(draft, instruction, engine);
+    r = await reviseDraft(draft, instruction);
   } else {
     return out({ ok: false, message: "op が不正です" }, 400);
   }
 
   if (!r.ok) {
-    const pending = engine === "flat" && PENDING_RE.test(r.error);
+    const pending = PENDING_RE.test(r.error);
     return out({ ok: false, pending, message: r.error }, pending ? 200 : 502);
   }
   await saveMailActionDraft(id, r.text, `loopware_${op}`).catch(() => undefined);
-  return out({ ok: true, text: r.text, changes: r.changes, message: notice, engine });
+  return out({ ok: true, text: r.text, changes: r.changes, message: notice, engine: "flat" });
 }
 
 export async function HEAD() {
