@@ -376,19 +376,30 @@
       "item": "流れ",
       "decision": "8工程。失敗時は DM で🔴報告し、直ったら1へ再開。8 から 2 へは語を直した時だけ戻る",
       "note": "松野さん"
+    },
+    {
+      "id": "D3",
+      "date": "2026-12-13",
+      "item": "語の一覧の置き場所（旧U1）",
+      "decision": "config/keywords.yaml（種類・除外・急ぎの決まり）。照合は NFKC＋小文字で語の一致だけ",
+      "note": "アイテム510・scripts/notice_watch_119.py"
+    },
+    {
+      "id": "D4",
+      "date": "2026-12-13",
+      "item": "既知の記録（旧U2）",
+      "decision": "Supabase ではなく状態フォルダ（既定 ~/.jarvis_state/notice_watch_119/）の notified.json（二度足さない）と hits.jsonl（土曜の数え用）。鍵は Gmail のメッセージID",
+      "note": "アイテム510"
+    },
+    {
+      "id": "D5",
+      "date": "2026-12-13",
+      "item": "Gmail 不通の検知と間引き（旧U6）",
+      "decision": "5分おきの precheck が Gmail を読めなかったら failure.json に理由を書いて AI を起こす（🔴）。同じ失敗が続く間は最初の1回と6時間に1回だけ",
+      "note": "アイテム510"
     }
   ],
   "unconfirmed": [
-    {
-      "id": "U1",
-      "item": "語の一覧の置き場所と全語（例の語だけ決定済み）",
-      "related": "n02"
-    },
-    {
-      "id": "U2",
-      "item": "既知の記録の保存先（Supabase の表名）と二度知らせない判定の鍵",
-      "related": "n04"
-    },
     {
       "id": "U3",
       "item": "急ぎ DM の宛先・ボタン反映の保存先（Slack の仕組み）",
@@ -403,11 +414,6 @@
       "id": "U5",
       "item": "念押しの1回きり自動実行の作り方と、対応されなかった物の扱い",
       "related": "n07"
-    },
-    {
-      "id": "U6",
-      "item": "Gmail 不通・合図停止の検知方法（どれだけ止まったら🔴か）",
-      "related": "n01"
     }
   ],
   "review_log": [
@@ -418,6 +424,14 @@
       "source_url": "",
       "decided_by": "松野さん（いけとも式5ステップ・2026-12-13）",
       "why": "期限・支払い・漏洩の自動送信メールの見落としを防ぐため"
+    },
+    {
+      "date": "2026-12-13",
+      "change": "U1・U2・U6 を確定に直す。1版の「ふるい」スクリプト（n01・n02・n04 の一部）を作成（未稼働・Orca への登録は大佐）",
+      "by": "Miss Lemon（Claude Code）",
+      "source_url": "",
+      "decided_by": "松野さん（作って・2026-12-13）",
+      "why": "アイテム510"
     }
   ]
 }

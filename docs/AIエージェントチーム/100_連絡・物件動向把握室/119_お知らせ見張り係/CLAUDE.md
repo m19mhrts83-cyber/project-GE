@@ -26,6 +26,16 @@
   - **116 メール要対応係との線引き**: 人が書いた要返信メールの捌きと返信の起案は 116、業者返信は 516。119 は自動送信の期限・支払い・漏洩だけ
   - 同じ件を二度知らせること（記録で照合する）
 
+## 1版の作り（2026-12-13・アイテム510・まだ Orca には未登録）
+
+- 「5分おきの見回り＋precheck でふるい、当たった時だけ AI（Sonnet）が起きる」形。Orca の自動実行の登録と Slack への送信は大佐の担当
+- ふるい本体: `scripts/notice_watch_119.py`（AI なし・admin の Gmail を **読むだけ**。送信・既読化・ラベル・削除はしない）。テスト: `scripts/tests/test_notice_watch_119.py`
+- 語の一覧と急ぎの決まり: [`config/keywords.yaml`](./config/keywords.yaml)。迷う物は「急ぎでない」＝夜の総まとめ
+- コマンド: `--precheck`（当たりが保留にあれば exit 0／無ければ 1）・`--show`・`--ack <id>...`・`--ack-failure`・`--stats [--days 7]`
+- 状態フォルダ（既定 `~/.jarvis_state/notice_watch_119/`、`NOTICE_WATCH_STATE_DIR` で変更）: `pending.json`（保留）・`notified.json`（知らせ済み・二度足さない）・`hits.jsonl`（土曜の数え用）・`failure.json`・`state.json`
+- Gmail が読めない時は `failure.json` に理由を書いて exit 0（🔴用）。同じ失敗が続く間は最初の1回と6時間に1回だけ
+- 保留（pending）は AI が `--ack` するまで残り、その間 precheck は exit 0 を返す
+
 ## 2. 動き出す合図
 
 - [ ] 人が頼む
