@@ -1,0 +1,38 @@
+{
+  "manifestVersion": 2,
+  "id": "orca-request-deck",
+  "name": "依頼デッキ",
+  "version": "0.1.0",
+  "description": "依頼の状態をひと目で見て、押せばその画面へ（~/.jarvis_state/request_deck/deck.json を読むだけ）",
+  "engines": {
+    "orca": ">=1.4.300"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "orca-request-deck",
+        "title": "依頼デッキ",
+        "icon": "layers",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "owner-turn",
+        "text": "松野さんの番 -",
+        "icon": "bell",
+        "tooltip": "依頼デッキ：松野さんの番の件数",
+        "alignment": "right"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    }
+  ]
+}
