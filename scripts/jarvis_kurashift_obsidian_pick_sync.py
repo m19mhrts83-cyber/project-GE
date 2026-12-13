@@ -515,6 +515,16 @@ def sync_obsidian_picks(apply: bool = False) -> list[dict[str, Any]]:
         if apply:
             sb.table("kurashift_re_deals").update(updates).eq("id", deal_id).execute()
             print(f"  -> Applied update to deal {deal_id}")
+            if updates.get("inquiry_status") == "has_reply":
+                try:  # 段階（依頼デッキ）。失敗しても反映を止めない
+                    from jarvis_deal_stage import safe_set_stage
+
+                    safe_set_stage(
+                        deal_id, "replied", actor="jarvis_kurashift_obsidian_pick_sync",
+                        only_if_null_or_before=True,
+                    )
+                except Exception as e:  # noqa: BLE001
+                    print(f"# deal_stage import/書き込み失敗: {type(e).__name__}")
             
             # Optionally write back deal_id to obsidian file frontmatter if missing
             if not data.get("deal_id"):

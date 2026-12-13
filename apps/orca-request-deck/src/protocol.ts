@@ -21,6 +21,10 @@ declare module 'orca' {
     bot_code?: string | null
     bot_name?: string
     snoozed?: boolean
+    /** 物件だけ: いまの段階になって何日か（stage_updated_at から）。無い物件は未設定。 */
+    days_in_stage?: number
+    /** 14日以上同じ段階（止まっている）。 */
+    stale?: boolean
   }
 
   export type DeckCategory = { id: string; label: string }

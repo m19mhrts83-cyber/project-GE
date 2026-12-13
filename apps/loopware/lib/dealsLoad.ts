@@ -106,6 +106,20 @@ export async function actOnDeal(sb: SupabaseClient, v: DealActBody, actor: Actor
       .eq("id", deal.id)
       .in("status", ["info", "viewing", "offer", "loan"]);
     if (up.error) return { ok: false, status: 500, error: up.error.message };
+    // 段階（依頼デッキ）: 見送り。失敗しても見送り自体は成功のまま（ログ1行）
+    try {
+      const st = await sb.from("kurashift_re_deals").select("stage").eq("id", deal.id).maybeSingle();
+      const fromStage = (st.data as { stage?: string | null } | null)?.stage ?? null;
+      if (!st.error && fromStage !== "passed") {
+        const ev = await sb.from("kurashift_re_deal_stage_events").insert({
+          deal_id: deal.id, from_stage: fromStage, to_stage: "passed", actor: `loopware:${actor}`, note: "button:pass",
+        });
+        if (ev.error) throw new Error(ev.error.message);
+        await sb.from("kurashift_re_deals").update({ stage: "passed", stage_updated_at: nowIso }).eq("id", deal.id);
+      }
+    } catch (e) {
+      console.warn(`deal stage soft-fail: ${e instanceof Error ? e.message : String(e)}`);
+    }
     // 依頼中のものは取り消す（表が無ければ何もしない）
     const cx = await sb
       .from("loopware_deal_requests")

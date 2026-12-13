@@ -996,6 +996,13 @@ def kurashift_upsert(sb: Any, row: dict[str, Any], index: dict[str, str] | None,
             insert_deal_event(sb, deal_id=deal_id, event_type="created", actor="jarvis",
                               summary="取込: 117 物件調査代行（source=orca）", to_status="info",
                               payload={"source": "orca", "agent": "117"})
+            try:  # 段階（依頼デッキ）: 新しい物件だけ candidate。失敗しても取込を止めない
+                from jarvis_deal_stage import safe_set_stage
+
+                safe_set_stage(deal_id, "candidate", actor="jarvis_property_research_117",
+                               run_id=(row["summary_json"].get("research_117") or {}).get("run_id"))
+            except Exception as e:  # noqa: BLE001
+                print(f"# deal_stage import/書き込み失敗: {type(e).__name__}")
     back = sb.table(DEALS_TABLE).select("*").eq("id", deal_id).limit(1).execute() if deal_id else None
     got = (back.data or [None])[0] if back is not None else None
     return {"op": op, "ok": _readback_ok(got, row), "deal_id": deal_id, "deal": got}

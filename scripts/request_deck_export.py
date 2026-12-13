@@ -94,7 +94,23 @@ ITEM_STATUS = {
 }
 OPEN_ITEM_STATUSES = tuple(ITEM_STATUS)
 
-# 物件の今の段階（第1弾は仮決め。第2弾で表に「段階」の欄を足す）
+# 物件の段階（第2弾: kurashift_re_deals.stage）→ 表示と「次の一手が誰か」。
+#   内見・買付は松野さん、融資は相手（銀行）待ち、調べ中は AI。表は scripts/jarvis_deal_stage.py の STAGES と揃える。
+DEAL_STAGE = {
+    "candidate": {"stage": "候補", "next": "ai"},
+    "inquiry": {"stage": "問い合わせ中", "next": "other"},
+    "replied": {"stage": "返事あり", "next": "owner"},
+    "researching": {"stage": "調べ中", "next": "ai"},
+    "viewing": {"stage": "内見", "next": "owner"},
+    "offer": {"stage": "買付", "next": "owner"},
+    "loan": {"stage": "融資", "next": "other"},
+    "closing": {"stage": "決済", "next": "owner"},
+}
+# この段階の物件は inquiry_status に関わらず「動いている物件」に入れる
+DEAL_ACTIVE_STAGE = ("viewing", "offer", "loan", "closing")
+STALE_DAYS = 14  # 同じ段階がこれ以上続いたら目立たせる
+
+# stage が null の行の仮決め（第1弾。inquiry_status から）
 DEAL_INQUIRY = {
     "awaiting_first_inquiry": {"stage": "候補", "next": "ai"},
     "awaiting_grok": {"stage": "調べ中", "next": "ai"},
@@ -242,8 +258,24 @@ def read_items(rules: dict[str, Any], bot_names: dict[str, str]) -> list[dict[st
 # ---------------------------------------------------------------- 3) 物件
 
 
-def deal_stage(inquiry: str | None) -> dict[str, str]:
+def deal_stage(inquiry: str | None, stage: str | None = None) -> dict[str, str]:
+    """stage（第2弾の欄）を優先。無い行は inquiry_status からの仮決め。"""
+    if stage in DEAL_STAGE:
+        return DEAL_STAGE[stage]
     return DEAL_INQUIRY.get(inquiry or "", {"stage": "候補", "next": "ai"})
+
+
+def days_in_stage(stage_updated_at: str | None, now: datetime | None = None) -> int | None:
+    """stage_updated_at から何日か。無い・読めない時は None。"""
+    if not stage_updated_at:
+        return None
+    try:
+        t = datetime.fromisoformat(str(stage_updated_at).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    return max(0, ((now or datetime.now(timezone.utc)) - t).days)
 
 
 def read_deals() -> list[dict[str, Any]]:
@@ -252,8 +284,8 @@ def read_deals() -> list[dict[str, Any]]:
     if not url or not key:
         raise RuntimeError("JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY が無い")
     params = {
-        "select": "id,title,status,inquiry_status,owner_handed_on,price_man,area,updated_at",
-        "or": "(owner_handed_on.not.is.null,inquiry_status.in.(" + ",".join(DEAL_ACTIVE_INQUIRY) + "))",
+        "select": "id,title,status,inquiry_status,owner_handed_on,price_man,area,updated_at,stage,stage_updated_at",
+        "or": "(owner_handed_on.not.is.null,inquiry_status.in.(" + ",".join(DEAL_ACTIVE_INQUIRY) + "),stage.in.(" + ",".join(DEAL_ACTIVE_STAGE) + "))",
         "status": "not.in.(" + ",".join(DEAL_CLOSED_STATUS) + ")",
         "order": "updated_at.desc",
         "limit": "200",
@@ -266,7 +298,10 @@ def read_deals() -> list[dict[str, Any]]:
         rows = json.load(res)
     keys = []
     for r in rows:
-        meta = deal_stage(r.get("inquiry_status"))
+        if r.get("stage") == "passed":  # 段階が見送りなら出さない（status が追いついていなくても）
+            continue
+        meta = deal_stage(r.get("inquiry_status"), r.get("stage"))
+        days = days_in_stage(r.get("stage_updated_at"))
         title = str(r.get("title") or "（名前なし）")
         updated = r.get("updated_at") or ""
         try:
@@ -283,6 +318,9 @@ def read_deals() -> list[dict[str, Any]]:
                 "status": r.get("status"),
                 "inquiry_status": r.get("inquiry_status"),
                 "stage": meta["stage"],
+                "stage_key": r.get("stage"),
+                "days_in_stage": days,
+                "stale": bool(days is not None and days >= STALE_DAYS),
                 "next": meta["next"],
                 "owner_handed": bool(r.get("owner_handed_on")),
                 "price_man": r.get("price_man"),
@@ -357,6 +395,17 @@ def build(no_deals: bool) -> tuple[dict[str, Any], int]:
     return deck, (2 if partial else 0)
 
 
+def deal_stage_counts(keys: list[dict[str, Any]]) -> dict[str, int]:
+    """物件の段階ごとの件数（件数だけ。stage の欄が無い行は「仮決め」）。"""
+    out: dict[str, int] = {}
+    for k in keys:
+        if k.get("kind") != "deal":
+            continue
+        name = k.get("stage_key") or "(null→仮決め)" + str(k.get("stage"))
+        out[name] = out.get(name, 0) + 1
+    return out
+
+
 def write_atomic(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".deck.", suffix=".json")
@@ -377,6 +426,7 @@ def main() -> int:
         "sources": deck["sources"],
         "owner_turn": deck["counts"]["owner_turn"],
         "by_category": deck["counts"]["by_category"],
+        "deal_stages": deal_stage_counts(deck["keys"]),
     }
     if not args.dry_run:
         try:
