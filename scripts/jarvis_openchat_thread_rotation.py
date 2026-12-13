@@ -35,7 +35,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # ==== 【差し替え】週1巡回の設定はここだけ（夜の点検もここを読む） ====
-MAX_THREADS_PER_RUN = 150  # 1回に回すスレッドの上限（LINE への読み取り量の上限）
+MAX_THREADS_PER_RUN = 300  # 1回に回すスレッドの上限（LINE への読み取り量の上限）
 INTERVAL_DAYS = 7  # launchd の間隔（週1）。一巡日数の計算に使う
 RETENTION_DAYS = 30  # LINE で取り直せる期間（松野さんの前提）
 CYCLE_TARGET_DAYS = 21  # 一巡はこれ以下を目標（30日を十分下回る）
