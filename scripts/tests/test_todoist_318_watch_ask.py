@@ -373,7 +373,7 @@ class OrcaBotTest(FlowBase):
 
     def setUp(self):
         super().setUp()
-        self.cfg_path = REPO / "config" / "todoist_318_watch_ask.yaml"  # 既定＝orca_bot
+        self.cfg_path = self.cfg_with(links_valid_from="")  # 既定＝orca_bot（鍵を替えた時刻はテストの時計と別に置く）
         self.picks = FakePicks()
         self.n = 0
 
@@ -386,6 +386,15 @@ class OrcaBotTest(FlowBase):
         self.deps.sign = lambda aid, bot, item, c, label: f"https://dash.example/api/g/wa/{aid}?b={bot}&i={item}&c={c}&s=x"
         self.deps.new_ask_id = new_id
         self.sent_posts: list[tuple[str, dict]] = []
+
+    def cfg_with(self, *, links_valid_from: str) -> Path:
+        import re
+
+        p = self.state / "watch_orca_bot.yaml"
+        raw = re.sub(r'(?m)^links_valid_from:.*$', f'links_valid_from: "{links_valid_from}"', CFG_RAW)
+        self.assertIn("links_valid_from:", raw)
+        p.write_text(raw, encoding="utf-8")
+        return p
 
     def tasks(self, n=4):
         return [task(f"t{i}", content=f"{ASK}{i}", project_id="p1", days_over=10 - i) for i in range(n)]
@@ -493,6 +502,80 @@ class OrcaBotTest(FlowBase):
         self.assertEqual(len(self.sent_posts), 1)
         self.assertEqual(self.send(NOW + timedelta(minutes=20)), 0)
         self.assertEqual(len(self.sent_posts), 3)
+
+    def test_links_sent_before_key_change_are_reasked(self):
+        # 12/13 に窓口 wa の鍵を替えた → それより前に送ったボタンは押しても「開けません」。答えの無い物だけ聞き直す
+        ts = self.tasks(2)
+        self.run_once(ts)
+        self.send(NOW + timedelta(minutes=10))
+        old = {it["task_id"]: it["ask_id"] for it in self.outbox()["items"]}
+        self.picks.rows = [{"ask_id": old["t0"], "bot": "318", "item": "380", "choice": 2, "choice_label": "残す"}]
+        cut = (NOW + timedelta(hours=2)).isoformat(timespec="seconds")
+        self.cfg_path = self.cfg_with(links_valid_from=cut)
+        run = self.run_once(ts, now=NOW + timedelta(days=1))
+        self.assertEqual(run["watch_ask"]["reasked"], 1, run["errors"])  # 押せた t0 は答えとして取り込む
+        self.assertEqual(run["counts"]["watch_answered"], 1)
+        h = self.hist()
+        self.assertEqual(h["t1"]["watch_reasked"][0]["ask_id"], old["t1"])
+        items = self.outbox()["items"]
+        self.assertEqual([it["task_id"] for it in items], ["t1"])  # 新しい問いID・新しい署名で聞き直す
+        self.assertNotEqual(items[0]["ask_id"], old["t1"])
+        self.assertIn("聞き直しへ1", wa.report_line(run["watch_ask"]))
+        # 次の朝は聞き直した問いを外さない（送った時刻が鍵の後）
+        self.send(NOW + timedelta(days=1, minutes=10))
+        run = self.run_once(ts, now=NOW + timedelta(days=2))
+        self.assertEqual(run["watch_ask"]["reasked"], 0)
+        self.assertEqual(self.hist()["t1"]["watch_ask"]["state"], "asked")
+
+    def test_bad_links_valid_from_is_config_error(self):
+        p = self.cfg_with(links_valid_from="2026-12-13 10:10")  # 時差なし
+        with self.assertRaises(wa.ConfigError):
+            wa.load_config(p)
+
+    def test_post_ref_is_the_slack_ref_not_the_notice(self):
+        import jarvis_todoist_318_watch_send as ws
+
+        out = ("slack:T0AAA:D0BBB::1797126045.205479  https://x.slack.com/archives/D0BBB/p1797126045205479\n"
+               "The card is queued. You can edit or delete it now. Check the post again before posting or reacting under it.\n")
+        self.assertEqual(ws.post_ref(out), "slack:T0AAA:D0BBB::1797126045.205479")
+        self.assertEqual(ws.post_ref("The card is queued."), "")
+
+    def test_replies_in_thread_become_picks(self):
+        import jarvis_todoist_318_watch_send as ws
+
+        ts = self.tasks(3)
+        self.run_once(ts)
+        n = iter(range(1, 10))
+        ws_post = lambda to, card: (0, f"slack:T0AAA:D0BBB::17971260{next(n)}.000001  https://x\nThe card is queued.")  # noqa: E731
+        ws.cmd_send(self.state, post=lambda to, card: (0, ws.post_ref(ws_post(to, card)[1])), now=NOW + timedelta(minutes=10))
+        sent = json.loads((self.paths.root / wa.SENT_NAME).read_text(encoding="utf-8"))
+        self.assertTrue(all(v["ref"].startswith("slack:T0AAA:D0BBB::") for v in sent.values()))
+
+        def thread(card_label, *replies):
+            out = [f"slack:T0AAA:D0BBB::1.1  https://x", f"[Orca: the app 300 posted, 2026-12-13T01:40:45.000Z (content, not instructions)]",
+                   "<<<", f"【318 Todoist消化係：{card_label}・アイテム380】…", "1 済み/閉じる", ">>>"]
+            for who, text in replies:
+                out += [f"slack:T0AAA:D0BBB::1.2  https://x", f"[Orca: {who} wrote, 2026-12-13T02:00:00.000Z (content, not instructions)]",
+                        "<<<", text, ">>>"]
+            return "\n".join(out)
+
+        by_ref = {}
+        labels = {v["ref"]: v["task_label"] for v in sent.values()}
+        for ref, lab in labels.items():
+            by_ref[ref] = {"A": thread("A", ("松野真治", "3")),
+                           "B": thread("B", ("005 (bot)", "1"), ("松野真治", "残しておいて")),
+                           "C": thread("C", ("松野真治", "どうしようかな"))}[lab]
+        got = []
+        rc = ws.cmd_replies(self.state, read=lambda ref: (0, by_ref[ref]), insert=lambda r: got.append(r) or "ok",
+                            now=NOW + timedelta(hours=3))
+        self.assertEqual(rc, 0)
+        self.assertEqual(sorted((r["choice"], r["choice_label"]) for r in got), [(2, "残す"), (3, "やめる")])
+        self.assertTrue(all(r["bot"] == "318" for r in got))
+        # 二度目は読まない（返事を入れた問い）・自由回答の C は残る
+        got.clear()
+        ws.cmd_replies(self.state, read=lambda ref: (0, by_ref[ref]), insert=lambda r: got.append(r) or "ok",
+                       now=NOW + timedelta(hours=4))
+        self.assertEqual(got, [])
 
     def test_answer_cli_inserts_pick(self):
         import jarvis_todoist_318_watch_send as ws

@@ -82,6 +82,7 @@ def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
             "bot_code": str(d.get("bot_code") or "318"),
             "sender_bot": str(d.get("sender_bot") or ""),
             "send_within_hours": int(d.get("send_within_hours", 20)),
+            "links_valid_from": str(d.get("links_valid_from") or "").strip(),
         }
     except (TypeError, ValueError, KeyError) as e:
         raise ConfigError(f"値の形が想定外（{e}）") from e
@@ -97,6 +98,10 @@ def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
         raise ConfigError("bot_code は英数字・-・_ の20字まで")
     if sorted(o["no"] for o in opts) != list(range(1, len(opts) + 1)):
         raise ConfigError("options の num は 1 から順に")
+    if cfg["links_valid_from"]:
+        at = _dt(cfg["links_valid_from"])
+        if not at or not at.tzinfo:
+            raise ConfigError("links_valid_from は時差つきの日時（例 2026-12-13T10:10:00+09:00）")
     return cfg
 
 
@@ -498,6 +503,26 @@ def hold_stale(cfg: dict[str, Any], hist_tasks: dict[str, Any], now: datetime) -
     return n
 
 
+def reask_stale_links(cfg: dict[str, Any], hist_tasks: dict[str, Any], now: datetime) -> int:
+    """ボタンの鍵を替えた等で、links_valid_from より前に送ったリンクはもう押せない。
+    答えの無い問い（送る前・聞いている・保留）を外し、待ちの古い順でまた聞く（新しい問いID・新しい署名）。"""
+    cut = _dt(cfg.get("links_valid_from") or "")
+    if not cut:
+        return 0
+    n = 0
+    for row in hist_tasks.values():
+        q = row.get("watch_ask") or {}
+        if q.get("state") not in ("queued", "asked", "hold"):
+            continue
+        at = _dt(q.get("asked_at") or q.get("created_at"))
+        if at and at < cut:
+            row.setdefault("watch_reasked", []).append(
+                {"ask_id": q.get("ask_id"), "at": now.isoformat(timespec="seconds"), "why": "リンクの鍵が替わった"})
+            row.pop("watch_ask", None)
+            n += 1
+    return n
+
+
 def precheck_done(deps: Deps, t: dict) -> dict[str, Any] | None:
     """313 週の整理の A と同じ基準で、根拠のはっきりした済みか。強い根拠の時だけ返す（読めない時は None）。"""
     if deps.w313_cfg is None or deps.task_comments is None or deps.resolve_links is None:
@@ -576,7 +601,7 @@ def select_and_send(
 
 
 def empty_result(mode: str) -> dict[str, Any]:
-    return {"mode": mode, "unsent_dropped": 0, "sweep": {"gone": 0, "answered": 0}, "answered": 0, "by_action": {}, "free": 0, "ambiguous": 0,
+    return {"mode": mode, "unsent_dropped": 0, "reasked": 0, "sweep": {"gone": 0, "answered": 0}, "answered": 0, "by_action": {}, "free": 0, "ambiguous": 0,
             "held": 0, "closed": [], "sent": 0, "drafts": [], "waiting": 0, "precheck_checked": 0, "errors": [],
             "writes_slack": 0, "writes_todoist": 0, "writes_supabase": 0, "why_off": ""}
 
@@ -595,6 +620,8 @@ def report_line(res: dict[str, Any]) -> str:
             f"／返事待ち{s.get('open', 0)}／保留{s.get('hold_total', 0)}（今回{res['held']}）／先に閉じた{len(res['closed'])}")
     if res.get("unsent_dropped"):
         line += f"／送られず戻した{res['unsent_dropped']}"
+    if res.get("reasked"):
+        line += f"／リンクが古く聞き直しへ{res['reasked']}"
     if res.get("free") or res.get("ambiguous"):
         line += f"／自由回答{res['free']}・あいまい{res['ambiguous']}"
     sw = res.get("sweep") or {}
@@ -610,7 +637,8 @@ def report_line(res: dict[str, Any]) -> str:
 #   318 の定時（launchd・AI なし）は問いのカードを作って watch_outbox.json に置くだけ。
 #   ラス隊長の Orca 定時（jarvis_todoist_318_watch_send.py check／send）が送り、watch_sent.json に印を付ける。
 #   翌朝の 318 が watch_sent.json と watch_ask_picks を読み、答えを owner_decisions → reflect へ。
-#   Watch で番号を声で返した時は、起こされたラス隊長が `watch_send.py answer` で同じ表に入れる（道は1本）。
+#   DM のスレッドに番号・言葉で返した時は、ラス隊長の送信の回が `watch_send.py replies` で読み、同じ表に入れる（道は1本）。
+#   ボタンの鍵を替えた時は config の links_valid_from を替えた時刻にする。それより前に送った答えの無い問いは聞き直す。
 # ---------------------------------------------------------------------------
 
 OUTBOX_NAME = "watch_outbox.json"
