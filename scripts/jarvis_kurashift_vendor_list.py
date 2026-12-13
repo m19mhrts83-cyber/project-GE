@@ -929,7 +929,7 @@ def iso_week_id(d: date | None = None) -> str:
 
 
 def _form_first(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Grok はフォーム送信のみ実施（メール窓口のみ・電話のみは deferred のまま残る）。
+    """送り手（S2 は番頭さん・2026-12-13〜）はフォーム送信のみ実施（メール窓口のみ・電話のみは deferred のまま残る）。
 
     フォーム URL のある行を先に、メール・電話だけの行を後ろへ（順序は保つ）。
     """
@@ -947,11 +947,14 @@ def build_batch_week_payload(
     outreach_phase: int | None = None,
     exclude_ids: set[str] | frozenset[str] | None = None,
     batch_id: str | None = None,
+    prefer_ids: set[str] | frozenset[str] | None = None,
 ) -> dict[str, Any]:
-    """exclude_ids: 過去のバッチ・送信再開で渡したのに mark が無い社（Grok が skip／保留した社）。
+    """exclude_ids: 保留中の社（2回渡して mark が無い社。stall runner の no_reoffer_ids）。
 
-    Grok は skip・deferred を --mark しないため台帳では pending のまま残り、毎週同じ社が
-    キュー先頭に戻っていた（chubu-083〜085 は W40 で処理済みなのに W45 にも再掲・2026-11-06）。
+    prefer_ids: 前に渡したが送られていない社（--mark なし）。候補に戻し、フォーム先頭の順は
+    保ったまま先頭に置く（最後に渡してから24時間で保留になるため、先に送ってもらう）。
+    2026-12-13 まで「過去28日に渡した社」を一律に外していて、送られずに戻った社まで外れ
+    追加バッチ（-r2）の候補が痩せていた。送った社は台帳の status が変わるので候補に出ない。
     """
     data = load_list()
     settings = data.get("settings") or {}
@@ -963,11 +966,16 @@ def build_batch_week_payload(
     excl = set(exclude_ids or ())
     suspects = domain_duplicate_ids(data.get("vendors") or [])
     excl |= suspects
+    pref = set(prefer_ids or ()) - excl
     rows = [
         v
-        for v in next_pending(limit=queue_size * 4 + len(excl))
+        for v in next_pending(limit=queue_size * 4 + len(excl) + len(pref))
         if str(v.get("id") or "") not in excl
     ]
+    if pref:
+        rows = [v for v in rows if str(v.get("id") or "") in pref] + [
+            v for v in rows if str(v.get("id") or "") not in pref
+        ]
     pending = [enrich_vendor(v) for v in _form_first(rows)[:queue_size]]
     contacted_vendors, routes_contacted, group_contacted = contacted_snapshot(data)
     today = date.today().isoformat()
