@@ -11,13 +11,13 @@
   - .jarvis_state/zaim_online_accounts.json … 連携設定ページのスナップショット（週2回）
   - config/zaim_bank_sync_watch.yaml ＋ 非公開の online_match … 名簿と画面の口座の結び付け
 
-KPI（2026-12-08 改め。松野さんの感覚「止まっている物がある」に合わせ、画面の全口座で見る）:
+KPI（2026-12-08 改め。オーナーの感覚「止まっている物がある」に合わせ、画面の全口座で見る）:
   分母 = 連携設定ページの全口座（＋名簿にあるが画面で個別に見えない口座）
-         − 既知の連携不可 − 松野さんが「解除」と決めた口座
-  正常 = 動いている口座 ＋ 松野さんが「手動で続ける」と決めた口座
-  止まり・止まってからの日数、手動のみ・長期停止は松野さんが決めるまで分母に入れたまま「要判断」
+         − 既知の連携不可 − オーナーが「解除」と決めた口座
+  正常 = 動いている口座 ＋ オーナーが「手動で続ける」と決めた口座
+  止まり・止まってからの日数、手動のみ・長期停止はオーナーが決めるまで分母に入れたまま「要判断」
   名簿（config/zaim_bank_sync_watch.yaml）に無い口座は自動で「名簿外」と数える
-  松野さんの決めた区分は .jarvis_state/zaim_link_decisions.private.json（見本は同じ場所の *.example.json）
+  オーナーの決めた区分は .jarvis_state/zaim_link_decisions.private.json（見本は同じ場所の *.example.json）
 
 写す先:
   - sync_meta `kpi_zaim_link` … 口座ごとの詳細（ログイン後の画面だけで見る）
@@ -39,6 +39,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jarvis_zaim_online_accounts as zonline  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
+# 画面に出す呼び名は環境変数 OWNER_NAME から（config/personal.example.env）。未設定なら「オーナー」
+_OWNER = (os.environ.get("OWNER_NAME") or "").strip()
+OWNER_LABEL = f"{_OWNER}さん" if _OWNER else "オーナー"
 REPO = Path(__file__).resolve().parents[1]
 STATE_DIR = REPO / ".jarvis_state"
 BANK_SYNC_PATH = STATE_DIR / "zaim_bank_sync.json"
@@ -47,7 +50,7 @@ METRIC = "kpi_zaim_link_ok_ratio"
 # これより長く更新が無い名簿外の口座は「長期停止（解除の候補）」に分ける
 LONG_DEAD_DAYS = 180
 
-# 原因の型 → 直し方・松野さんの操作が要るか
+# 原因の型 → 直し方・オーナーの操作が要るか
 CAUSES: dict[str, dict[str, Any]] = {
     "再認証": {
         "fix": "Zaim の連携設定でログインし直す（ログインの期限切れ）。OTP が出たら受け取って入れる",
@@ -57,7 +60,7 @@ CAUSES: dict[str, dict[str, Any]] = {
     "パスワード変更": {
         "fix": "銀行・サービス側でパスワードが変わった可能性。新しいログイン情報を Zaim の連携設定に入れ直す",
         "owner": True,
-        "owner_note": "新しいパスワードは松野さんしか分からない",
+        "owner_note": f"新しいパスワードは{OWNER_LABEL}しか分からない",
     },
     "銀行側の仕様": {
         "fix": "公式サイトにログインして、お知らせ・同意・ログインできるかを確かめてから Zaim で更新",
@@ -77,12 +80,12 @@ CAUSES: dict[str, dict[str, Any]] = {
     "自動更新非対応": {
         "fix": "Zaim が自動更新に対応していない連携。アプリで手動更新するか、要らなければ解除",
         "owner": True,
-        "owner_note": "手動更新を続けるか解除するかは松野さんの判断",
+        "owner_note": f"手動更新を続けるか解除するかは{OWNER_LABEL}の判断",
     },
     "長期停止": {
         "fix": "長く更新が無い。使っていない口座なら Zaim の連携を解除、使うなら再連携",
         "owner": True,
-        "owner_note": "解除するか残すかは松野さんの判断",
+        "owner_note": f"解除するか残すかは{OWNER_LABEL}の判断",
     },
     "不明": {
         "fix": "Zaim の連携設定画面で表示を確かめる",
@@ -153,7 +156,7 @@ def covered_by(row: dict[str, Any], watch: list[dict[str, Any]]) -> str | None:
     return None
 
 
-# ---------- 松野さんの決めた区分（非公開） ----------
+# ---------- オーナーの決めた区分（非公開） ----------
 # {"decisions": {"画面上の口座名の一部": "unlink" | "manual" | "watch"}}
 #   unlink … Zaim から解除する／した → 分母から外す
 #   manual … 手動で続ける → 要判断から外し、正常に数える
@@ -162,7 +165,7 @@ def covered_by(row: dict[str, Any], watch: list[dict[str, Any]]) -> str | None:
 DECISIONS_PATH = STATE_DIR / "zaim_link_decisions.private.json"
 DECISION_KINDS = ("unlink", "manual", "watch", "hidden")
 
-# 松野さん決定（2026-12-08）: Zaim で「非表示」にしている口座は KPI の分母から外し、件数だけ別に出す。
+# オーナー決定（2026-12-08）: Zaim で「非表示」にしている口座は KPI の分母から外し、件数だけ別に出す。
 # 非表示は jarvis_zaim_online_accounts.py が口座設定ページ（/accounts）から読み、写しの行に hidden を付ける
 # （snap["hidden_check"].status == "ok"）。読めなかった時は「非表示は読めない」と出す（非表示0件とは扱わない）。
 # その間の予備は、非公開の区分ファイルに hidden と書くこと。
@@ -218,7 +221,7 @@ _RANK = {"stopped": 0, "long_dead": 1, "manual_only": 2, "ok": 3, "manual_kept":
 
 def build(bank: dict[str, Any], snap: dict[str, Any], cfg: dict[str, Any], now: datetime,
           decisions: dict[str, str] | None = None, decisions_error: str | None = None) -> dict[str, Any]:
-    """分母＝画面の全口座（＋名簿にあるが画面で個別に見えない口座）−既知の連携不可−松野さんが解除と決めた口座。"""
+    """分母＝画面の全口座（＋名簿にあるが画面で個別に見えない口座）−既知の連携不可−オーナーが解除と決めた口座。"""
     decisions = decisions or {}
     status_of: dict[str, dict[str, Any]] = {}
     for key, st in (("ok", "ok"), ("stale", "stopped"), ("missing", "stopped")):
@@ -406,7 +409,7 @@ def render(rep: dict[str, Any]) -> str:
         + (f"（うち非表示 {k['hidden']}）" if k["hidden_status"] == "ok" or k["hidden"] else "")
         + ("・非表示は読めない" if k["hidden_status"] != "ok" else ""),
         f"- 画面の口座 {k['screen_total']}・名簿外 {k['off_list']}（止まり {k['off_list_stopped']}）",
-        f"- 松野さんの操作が要る物 {k['owner_actions']}件"
+        f"- {OWNER_LABEL}の操作が要る物 {k['owner_actions']}件"
         + (f"・決めた区分を読めない: {rep['decisions_error']}" if rep.get("decisions_error") else ""),
     ])
 
