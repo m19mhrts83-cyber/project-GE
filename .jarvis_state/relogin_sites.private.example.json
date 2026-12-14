@@ -1,0 +1,20 @@
+{
+  "_note": "見本（架空）。実値は同じ形で .jarvis_state/relogin_sites.private.json に置く（非公開・git に入れない）。サイト id で config/relogin_sites.yaml に重なる。",
+  "sites": {
+    "example_site": {
+      "login_url": "https://login.example.invalid/signin",
+      "allowed_hosts": ["login.example.invalid"],
+      "login": {"username_selector": "#user", "password_selector": "#pass", "submit_selector": "#go", "logout_selector": "#logout"},
+      "markers": {
+        "success_selector": "#home",
+        "wrong_password": ["（画面に出る文）"],
+        "locked": ["（画面に出る文）"],
+        "maintenance": ["（画面に出る文）"],
+        "change_required": ["（画面に出る文）"],
+        "otp_required": ["（画面に出る文）"]
+      },
+      "otp": {"channel": "sms_messages", "sender_hint": "（具体的な送信元名）", "digits": 6, "input_selector": "#otp", "submit_text": "認証する"},
+      "password_change": {"enabled": false, "current_selector": "#cur", "new_selector": "#new", "confirm_selector": "#cfm", "submit_selector": "#chg", "success_text": ["（画面に出る文）"]}
+    }
+  }
+}

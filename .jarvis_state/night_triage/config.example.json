@@ -1,0 +1,10 @@
+{
+  "engine": "gemini",
+  "gemini_model": "gemini-flash-lite-latest",
+  "disabled": false,
+  "max_drafts_per_run": 15,
+  "lookback_days": 90,
+  "general_lookback_days": 14,
+  "general_max_threads": 40,
+  "_comment": "engine=gemini|cursor. general_* は admin Gmail（パートナー以外）用。"
+}
