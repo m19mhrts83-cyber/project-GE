@@ -522,7 +522,7 @@ class Daily:
                 run_part(self.repo,self.day,cid,"ir",lambda c=c:self.ir(c),self.config.get("ir",{}).get(cid,{}).get("url"))
             run_part(self.repo,self.day,cid,"guidance",lambda c=c:self.guidance_summary(c))
             run_part(self.repo,self.day,cid,"score",lambda c=c:self.score(c))
-        run_part(self.repo,self.day,"__fx__","fx",self.fx)
+        run_part(self.repo,self.day,"__fx__","fx",self.fx,'https://fred.stlouisfed.org/series/DEXJPUS')
         rows=[dict(r) for r in self.repo.db.execute("SELECT * FROM daily_observations WHERE day=? ORDER BY company_id,kind",(self.day,))]
         totals={s:sum(r["status"]==s for r in rows) for s in ("succeeded","pending","failed")}
         summary=dict(day=self.day,finished_at=now(),totals=totals,observations=len(rows),ai_calls=0,
