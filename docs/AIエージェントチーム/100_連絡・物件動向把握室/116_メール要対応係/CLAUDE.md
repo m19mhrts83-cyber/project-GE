@@ -113,3 +113,31 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 - 先に `format=metadata`（差出人・件名のみ）で自分発信・パートナー・NOISE・購入語を判定し、通ったものだけ full 取得する。
 - no-reply 系でも、件名に強い要対応語（未済・エラー・期限・提出・再認証・残高不足・引落・督促・ご対応のお願い など）があれば kind=mail で残す。販促語・配信停止語・「新規登録」を含むものは従来どおり捨てる。
 - 取込の最後に1行ログ（候補・取得・上限打ち切り・NOISE除外・no-reply例外）を標準出力へ出す。件名・差出人は出さない。
+
+## 人に渡す時に変える所
+
+書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`・GHA Secret）。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env) の「100室」の段。
+
+- 変数 `JARVIS_M19M_ADDRESS`・`JARVIS_M19M_PEOPLE_DOMAINS` … 相手の自分用 Gmail のアドレスと、人として扱うドメイン（`scripts/jarvis_mail_account.py`）
+- 変数 `GMAIL_ADMIN_TOKEN_PATH` … 相手の管理者 Gmail の OAuth トークンの置き場（下の「定数」参照）
+- 変数 `YORITOORI_BASE_PATH`・`PARTNER_CONTACTS_PRIVATE_JSON` … パートナー相談フォルダと、パートナーの私的な連絡先（`scripts/jarvis_night_triage.py`）
+- 変数 `JARVIS_DASHBOARD_URL` … カードのボタンが開く相手のダッシュボード
+- 変数 `SLACK_CONSULT_CHANNEL_ID` … 相手の `#consult`（カードの本線）
+- 変数 `JARVIS_IMESSAGE_SEND_TEST_TO` … iMessage 送信係の自分宛てテストの宛先
+- Slack・Todoist の出口 … 相手のワークスペースの Bot・Webhook・Todoist（`SLACK_BOT_TOKEN`・`SLACK_SIGNING_SECRET`・`SLACK_WEBHOOK_AI_TEAM_CONSULT`／`_REPORT`・`TODOIST_API_TOKEN`）。値は Secret
+- スター起票（工程03）… Claude 予定タスク「スター付きメール→Todoist起票」は作った人のアカウントにある。相手は自分のアカウントで作り直し、Gmail ラベル `Todoist済`・Todoist ラベル `スター起票` を用意する
+- まだ変数になっていない所（渡す前に変数へ出すのが残り）:
+  - Gmail トークンの既定ファイル名（アカウント別の対応表）… `scripts/jarvis_mail_action_slack_post.py` の先頭の表・`scripts/jarvis_night_triage_general.py` の既定
+  - パートナー相談フォルダの Mac 上の既定 … `Path.home()` 以下の CloudStorage フォルダ名が固定（`scripts/jarvis_night_triage.py`・`scripts/jarvis_night_triage_general.py`）
+  - iMessage 送信アプリ … 既定 `~/Applications/JarvisiMessageSender.app`（変数 `JARVIS_IMESSAGE_SENDER_APP` で変えられる）。bundle id は `launchd/build_imessage_sender_app.sh` に固定（作った人の名前が入る）
+
+## 入れる物の一覧
+
+- Python 3.11（GHA）／Mac は `~/selenium_env/venv` の Python。足す物: `google-api-python-client`・`google-auth-httplib2`・`google-auth-oauthlib`・`supabase`・`pyyaml`・`requests`
+- Google の認可: 管理者 Gmail の OAuth（GHA は Secret `GMAIL_CREDENTIALS_B64`・`GMAIL_ADMIN_TOKEN_B64`。中身の型は書かない）
+- Supabase（Secret `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）と表: `triage_items`・`owner_decisions`・`chat_send_jobs`（`apps/jarvis-dashboard/supabase/migrations/` の該当分）
+- Slack アプリ（Bot・Signing Secret・Interactivity の受け口は Jarvis Dashboard）と Todoist の API トークン
+- GHA の定時: `.github/workflows/jarvis-mail-action-noon.yml`（平日 12:30 JST）・`jarvis-mail-action-unseen.yml`（平日 21:00 JST）・`jarvis-dashboard-gmail-triage.yml`（05:00＋日中便）
+- launchd（Mac）: 朝バンドル（`jarvis_morning_mac_refresh`）・`launchd/install_night_triage_launchd.sh`・`launchd/install_imessage_send_worker_launchd.sh`（iMessage を送る時だけ。「メッセージ」の自動操作の許可が要る）
+- Orca「111 夜のまとめ」21:10 の precheck（`scripts/jarvis_night_precheck_114_116.py`）
+- 停止スイッチ: `JARVIS_MAIL_ACTION_SLACK_DISABLE=1`・`JARVIS_IMESSAGE_SEND=0`
