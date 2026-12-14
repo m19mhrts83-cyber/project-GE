@@ -75,6 +75,7 @@ class DailyTest(unittest.TestCase):
         self.assertEqual(r['totals'],dict(succeeded=1,pending=3,failed=1))
         self.assertEqual(r['ai_calls'],0)
         self.assertEqual(r['score_pending'],1)
+        self.assertEqual(self.repo.db.execute('select count(*) from daily_observations where source_url is null or version is null or acquired_at is null').fetchone()[0],0)
     def test_native_history_never_fills(self):
         c=self.repo.universe.resolve('c2')
         t=int(datetime(2026,12,7,2,tzinfo=timezone.utc).timestamp()*1000)

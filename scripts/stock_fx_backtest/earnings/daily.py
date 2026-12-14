@@ -273,8 +273,10 @@ def run_part(repo, day, cid, kind, fn, source_url=None):
         result = fn()
     except Exception as exc:
         result = dict(status="failed", acquired_at=now(), error=str(exc) if isinstance(exc, FetchError) else type(exc).__name__)
-    result.setdefault("source_url",source_url or "local://"+kind)
-    result.setdefault("version",digest(result))
+    if not result.get('source_url'):
+        result['source_url']=source_url or 'local://'+kind
+    if not result.get('version'):
+        result['version']=digest(result)
     record(repo, day, cid, kind, result,replace_success=refresh)
 
 
