@@ -205,8 +205,9 @@ class Repository:
         with sqlite3.connect(destination / "earnings.db") as target:
             self.db.backup(target)
         (destination / "earnings.db").chmod(0o600)
-        if (self.root / "raw").exists():
-            shutil.copytree(self.root / "raw", destination / "raw")
+        for name in ("raw", "daily_raw"):
+            if (self.root / name).exists():
+                shutil.copytree(self.root / name, destination / name)
         write_private(destination / "universe.private.json", self.universe.manifest)
         return destination
 
@@ -224,8 +225,9 @@ class Repository:
                 raise ValueError("Corrupt backup")
             with sqlite3.connect(root / "earnings.db") as target:
                 source.backup(target)
-        if (backup / "raw").exists():
-            shutil.copytree(backup / "raw", root / "raw")
+        for name in ("raw", "daily_raw"):
+            if (backup / name).exists():
+                shutil.copytree(backup / name, root / name)
         repo = Repository(root, universe)
         if repo.audit_raw():
             repo.close()

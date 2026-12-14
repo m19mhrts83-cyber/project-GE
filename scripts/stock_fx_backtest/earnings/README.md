@@ -65,3 +65,55 @@ python -m unittest discover -s stock_fx_backtest/tests -t . -v
 AI窓は純粋関数 `check_ai_window` だけ。週回復まで0秒より大きく24時間未満、15分以内の情報、週/短期枠の余力、モデル利用可能、未処理ありで開く。異常時は閉じる。AI実行機能がないため呼出しは0件。共通窓の契約確定後にこの関数だけを差し替え、YouTubeの取得処理を呼ばない。窓が閉じても機械取り込みは動く。
 
 `backup --out <新規ディレクトリ>` はSQLite・原文・対象設定を複製。`restore --backup <退避先> --destination <新規ディレクトリ>` は整合性・対象設定・全原文ハッシュを確認して復元する。既存DBは上書きしない。HTTPキャッシュは再取得可能なため退避対象外。
+
+## AIを呼ばない日次断面とMacの定時実行
+
+`daily` は採点v2をローカルで実行し、AI・週枠アダプター・発注・通知を呼ばない。対象は非公開設定の `companies` と `price_companies` で指定し、既存Universeの除外と物差しの境界を使う。設定例は架空値:
+
+```json
+{"version":"fictional-v1","companies":["fictional-company-id"],"price_companies":["fictional-us-id"],"ir":{"fictional-company-id":{"url":"https://example.org/results.html","document_hosts":["example.org"]}}}
+```
+
+実行例（リポの `scripts` で、承認済みの対象設定を使う）:
+
+```sh
+python3 -m venv "$HOME/.jarvis_state/earnings_db/runtime/venv"
+"$HOME/.jarvis_state/earnings_db/runtime/venv/bin/pip" install -r stock_fx_backtest/earnings/requirements-daily.txt
+PYTHONPATH=. "$HOME/.jarvis_state/earnings_db/runtime/venv/bin/python" -m stock_fx_backtest.earnings.daily \
+  --universe "$HOME/.jarvis_state/earnings_db/universe.private.json" \
+  --config "$HOME/.jarvis_state/earnings_db/daily_sources.private.json"
+```
+
+`MASSIVE_API_KEY` だけを指定の非公開ファイルからリテラルとして読み、Authorizationヘッダーで使う。shellとして読み込まない。値をログや原文へ残さず、鍵なしは価格保留にする。Massiveは13秒以上、他の取得はホストごと1.05秒以上空ける。HTTP 429/一時障害は最大3回で打ち切り、403は迂回しない。日次と手動の履歴取得は同じローカルロックを使う。他プロセスで同じ鍵を使う場合も合計5回/分を守る。
+
+**Basicの公開待ち**: [公式の公開時刻](https://massive.com/knowledge-base/article/on-the-free-basic-plan-when-can-i-pull-the-previous-trading-days-data)は20:15 ET。07:30 JST（冬17:30 ET、夏18:30 ET）には直前の通常時間終値がまだ無料枠へ公開されない。定時は07:30のまま、最新終値は保留とし、取得可能な前の営業日の終値と実際の取得時刻を残す。翌日の実行で次の取得可能日が進む。日本と米国の祝日は別途カレンダーで検証し、404を価格ゼロや架空値で埋めない。最速の同日価格が必要なら定時変更を別途決める。
+
+[日次open-close](https://massive.com/docs/rest/stocks/aggregates/daily-ticker-summary) は分割未調整を明示し、open/closeとpreMarket/afterHours/overnightTradingを分けて保存する。[2026年12月の仕様変更](https://massive.com/blog/us-equities-move-to-23-5-trading) で日足の取引日・時刻・出来高の意味が変わるため、集計足の始値を9:30の約定値とは扱わない。通常時間の値であってもオークション約定との一致は未確認。取り込み先 `market_history` と `market_history_events` は採点・仮約定用pricesとは分け、投資評価は保留。
+
+```sh
+PYTHONPATH=. "$HOME/.jarvis_state/earnings_db/runtime/venv/bin/python" -m stock_fx_backtest.earnings.history \
+  --universe "$HOME/.jarvis_state/earnings_db/universe.private.json" \
+  --config "$HOME/.jarvis_state/earnings_db/daily_sources.private.json"
+```
+
+これは無料枠の直近約2年（境界の2日を空ける）の1回限りの履歴取得。日足・別配当・分割を保存する。比較対象同士の欠損と平日欠損を区別し、平日欠損には休場日が含まれる。ページングや権限不足を完全取得と扱わない。2006年からの履歴は含まない。
+
+SECはsubmissionsの受理時刻と10-Q/10-K/8-K Item 2.02を保存し、8-Kの同一提出配下の99番台添付も取得する。初回の直近資料はbaselineとして新発表と分ける。原文失敗を提出検知とは別に記録し、次回再試行する。日本IRは設定された公式ページと許可ホストの決算資料リンクを追う。動的リンク・抽出不能・取得拒否は未取得/失敗とする。PDF抽出は先頭30ページまで。会社予想は数値リテラルと文脈・ページ・版・出所を `extracted` で残し、複数指標や実績との混在を確定値へ変換しない。採点へ自動昇格しない。
+
+FRED DEXJPUSは公表・取得の遅れを保持した参照値。価格・提出・財務・会社予想・採点・為替の失敗を分け、他を続ける。`daily_observations` は日・対象・項目で1行、全試行は `daily_attempts` に残す。同日の成功は固定し、失敗・保留だけ再試行する。07:30前の手動取得は暫定で、07:30以後の最初の実行が確定断面へ更新し、暫定の試行履歴も保持する。報告は `~/.jarvis_reports/earnings_db/daily/YYYYMMDD.md` の1つ。部分失敗はこの報告とSQLiteに残して終了コード0、致命的設定/実行障害は1とし、非公開の `daily-fatal.json` に種類だけを記す。ログにも鍵は出さない。
+
+登録は承認後のみ（このプログラムはMacのシステム時刻がAsia/Tokyoである前提）。公開リポ/Orcaの作業場が閉じても動くよう、必要なコードだけを非公開の版別runtimeへコピーする。venvは永続パスを指定する。
+
+```sh
+PYTHONPATH=. "$HOME/.jarvis_state/earnings_db/runtime/venv/bin/python" -m stock_fx_backtest.earnings.schedule install \
+  --python "$HOME/.jarvis_state/earnings_db/runtime/venv/bin/python" \
+  --universe "$HOME/.jarvis_state/earnings_db/universe.private.json" \
+  --config "$HOME/.jarvis_state/earnings_db/daily_sources.private.json"
+launchctl print "gui/$(id -u)/com.jarvis.earnings-db-daily"
+# 手動確認。履歴取得が走っていないことを先に確認する。
+launchctl kickstart "gui/$(id -u)/com.jarvis.earnings-db-daily"
+# 解除: plistをLaunchAgentsの外へ退避し、次のログインでも起動しない。
+PYTHONPATH=. "$HOME/.jarvis_state/earnings_db/runtime/venv/bin/python" -m stock_fx_backtest.earnings.schedule remove
+```
+
+Macがログイン中に実行するLaunchAgent。スリープ/電源断中は定刻どおりには走らず、復帰後はlaunchdのカレンダー動作に従う。履歴を再現するために取得時刻を過去へ戻さない。`backup/restore` はSQLiteと通常原文に加えdaily_rawも含める。実行環境・秘密ファイルはバックアップへ混ぜない。
