@@ -31,7 +31,9 @@ import sys
 import tempfile
 import time
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import spare_window  # noqa: E402
 
 
 def now():
@@ -273,80 +275,17 @@ def captions(db, root, source, limit, interval, deadline=None):
     return counts
 
 
-def finite_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-
-
-def parse_usage(raw, reference):
-    """Prefer ai-usage --json; also accept the documented Japanese CLI form."""
-    try:
-        data = json.loads(raw)
-    except ValueError:
-        data = None
-    parsed, errors = {}, {}
-    for engine in ("claude", "codex"):
-        try:
-            if isinstance(data, dict):
-                item = data[engine]
-                if item.get("error") or item.get("limited") or item.get("live_error"):
-                    raise ValueError("usage unavailable or limited")
-                age = item.get("age_min")
-                if not finite_number(age) or not 0 <= age <= 15:
-                    raise ValueError("usage snapshot stale or age unknown")
-                week = item["weekly"]
-                used, reset_ts = week["used_percent"], week["resets_at_ts"]
-                if not finite_number(reset_ts):
-                    raise ValueError("invalid reset timestamp")
-                reset = datetime.fromtimestamp(reset_ts, timezone.utc)
-            elif data is None:
-                lines = [line for line in raw.splitlines() if re.match(r"^" + engine + r"\s", line)]
-                if len(lines) != 1:
-                    raise ValueError("usage line missing or duplicated")
-                line = lines[0]
-                if "読めない" in line or "制限中" in line or "エラー" in line:
-                    raise ValueError("usage unavailable or limited")
-                match = re.search(r"週枠\s+(\d+(?:\.\d+)?)%（(\d{2})/(\d{2}) (\d{2}):(\d{2}) 回復）", line)
-                if not match:
-                    raise ValueError("weekly usage format unrecognized")
-                age = re.search(r"※(\d+)分前", line)
-                if age and int(age[1]) > 15:
-                    raise ValueError("usage snapshot stale")
-                used = float(match[1])
-                local = reference.astimezone(ZoneInfo("Asia/Tokyo"))
-                candidates = [datetime(year, *map(int, match.groups()[1:]), tzinfo=local.tzinfo)
-                              for year in (local.year - 1, local.year, local.year + 1)]
-                reset = min(candidates, key=lambda date: abs((date - local).total_seconds()))
-            else:
-                raise ValueError("usage JSON shape unrecognized")
-            if not finite_number(used) or not 0 <= used <= 100:
-                raise ValueError("invalid usage percent")
-            parsed[engine] = {"used_percent": used, "remaining_percent": 100 - used,
-                              "reset_at": reset.isoformat()}
-        except (ValueError, KeyError, TypeError, OverflowError, OSError) as exc:
-            errors[engine] = str(exc)
-    return parsed, errors
-
-
-def usage_window(raw, reference=None, thresholds=None):
-    reference = reference or datetime.now(timezone.utc)
-    thresholds = thresholds or {"claude": 95, "codex": 90}
-    parsed, errors = parse_usage(raw, reference)
-    candidates = []
-    for engine, item in parsed.items():
-        maximum = thresholds[engine]
-        seconds = (datetime.fromisoformat(item["reset_at"]) - reference).total_seconds()
-        if not finite_number(maximum) or not 0 < maximum <= 100:
-            errors[engine] = "invalid configured threshold"
-        elif not 0 < seconds < 24 * 3600:
-            errors[engine] = "weekly recovery outside next 24 hours"
-        elif item["used_percent"] >= maximum:
-            errors[engine] = "weekly usage at or above threshold"
-        else:
-            candidates.append(dict(item, engine=engine, seconds_to_reset=seconds))
+def usage_window(raw, now=None, thresholds=None, record=True, root=None):
+    """共通の窓（spare_window）で claude・codex を見て、最も早く回復する開いた窓を返す。"""
+    thresholds = thresholds or {}
+    results = {engine: spare_window.evaluate(engine, raw, now=now, root=root, record=record,
+                                             max_used=thresholds.get(engine)) for engine in spare_window.ENGINES}
+    candidates = [r for r in results.values() if r["open"]]
+    engines = {engine: r["reason"] for engine, r in results.items() if not r["open"]}
     if not candidates:
-        return {"open": False, "reason": "no_eligible_weekly_window", "engines": errors}
-    choice = min(candidates, key=lambda item: (item["seconds_to_reset"], -item["remaining_percent"]))
-    return dict(choice, open=True, reason="eligible_weekly_window", engines=errors)
+        return {"open": False, "reason": "no_eligible_weekly_window", "engines": engines, "windows": results}
+    choice = min(candidates, key=lambda r: (r["hours_to_reset"], r["used_percent"]))
+    return dict(choice, open=True, reason="eligible_weekly_window", engines=engines, windows=results)
 
 
 def write_state(root, state):
@@ -364,11 +303,7 @@ def precheck(db, root, limit=5):
         state["captions"] = captions(db, root, None, limit, 4, deadline=started + 60)
         thresholds = {engine: float(os.environ.get("YT_KNOWLEDGE_" + engine.upper() + "_MAX_USED", default))
                       for engine, default in (("claude", "95"), ("codex", "90"))}
-        result = subprocess.run([str(Path.home() / ".local/bin/ai-usage"), "--json"],
-                                capture_output=True, text=True, timeout=10)
-        if result.returncode:
-            raise ValueError("ai-usage failed with exit " + str(result.returncode))
-        state.update(usage_window(result.stdout, thresholds=thresholds))
+        state.update(usage_window(spare_window.read_usage(), thresholds=thresholds))
         state["target_count"] = db.execute("SELECT count(*) FROM videos WHERE caption_status='available' AND summary IS NULL").fetchone()[0]
         if state["open"] and not state["target_count"]:
             state.update(open=False, reason="no_unsummarized_captions")
