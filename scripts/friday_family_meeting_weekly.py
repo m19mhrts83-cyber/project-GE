@@ -258,6 +258,19 @@ def _score(note: dict[str, Any], shaped: dict[str, Any] | None, s: dict[str, Any
     return score
 
 
+def _is_family_candidate(note: dict[str, Any], shaped: dict[str, Any] | None) -> bool:
+    title = str((shaped or note).get("title") or "")
+    summary = str((shaped or {}).get("summary") or "")
+    hay = f"{title}\n{summary}"
+    if not any(h in hay for h in FAMILY_HINTS):
+        return False
+    # 題名が業務の会（勉強会・業務自動化など）で「家族」の語が無ければ、
+    # 「勉強」「チケット」等の広い手がかりだけでは家族会議にしない
+    if any(h in title for h in BUSINESS_HINTS) and "家族" not in hay:
+        return False
+    return True
+
+
 class NoMeetingRecord(Exception):
     """その週の会議記録（Genspark の録音・議事録）がそもそも無い。失敗ではなく「記録なし」。"""
 
@@ -304,11 +317,16 @@ def find_meeting(target: Date, s: dict[str, Any]) -> dict[str, Any]:
             )
         except SystemExit:
             shaped = None
+        if not _is_family_candidate(n, shaped):
+            continue  # 題名・要約に家族会議の手がかりが無い会議は候補にしない
         sc = _score(n, shaped, s)
         if best is None or sc > best[0]:
             best = (sc, shaped or n)
     if best is None:
-        raise SystemExit("会議 ID を特定できませんでした")
+        raise NoMeetingRecord(
+            f"{target} の会議は {len(same_day)} 件ありましたが、家族会議と言える物がありません"
+            "（題名・要約に家族会議の手がかり無し）。家族会議だった場合は --meeting-id で指定してください。"
+        )
     shaped = best[1]
     shaped.setdefault("candidate_count", len(same_day))
     shaped.setdefault("score", best[0])
