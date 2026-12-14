@@ -9,7 +9,8 @@
 // 'admins' = 管理者の役割（admin・master_admin）を持つ人＝運営スタッフと松野さん。役割はサーバーが会員情報から決める（画面の申告は使わない）。
 // 会員全員に広げる時は、この1行を 'all' にする（semantic-search・raimo-auth の再 deploy と Raimo 画面の公開で反映）。
 // 12/10 A への直しも、まずこの 'admins'（運営・松野さん）で本番に出し、松野さんの確認の後に 'all' にする。
-export const LOAN_POLICY_STAGE: 'admins' | 'all' = 'admins';
+// 12/15 全員へ（12/14 23:05 目黒さん「全体にリリースお願いします」、12/15 松野さん了承）。
+export const LOAN_POLICY_STAGE: 'admins' | 'all' = 'all';
 const LOAN_POLICY_ROLES = ['admin', 'master_admin'];
 /** この人に「チャットの根拠から融資情報1・2を外す・融資の質問に補足・注意書き」を効かせるか（検索タブの一覧は誰でも出す、12/10 A）。役割が分からなければ効かせない（今までどおり）。 */
 export function loanPolicyFor(role: unknown, stage: 'admins' | 'all' = LOAN_POLICY_STAGE): boolean {

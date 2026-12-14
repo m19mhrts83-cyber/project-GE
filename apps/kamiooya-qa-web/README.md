@@ -58,11 +58,11 @@
 
 **A（12/10 目黒さん）: チャットの答え（semantic-search の根拠集め・Raimo 側 AI 回答）からは外し、検索タブのキーワード検索一覧には出す**（WeStudy のコミュニティ検索と同じ。「検索はできる。ただし AI で要約・一覧化はできないようにしている」）。
 
-**今は運営・松野さんだけ（12/9 松野さん「まだ全体適用は待って」）。** 対象は管理者の役割（admin・master_admin）を持つ人で、役割はサーバーが会員情報から決める（DB のスイッチ表は使わない）。会員は PR #980 前と同じ。
+**12/15 から会員全員（12/14 23:05 目黒さん「全体にリリースお願いします」、12/15 松野さん了承）。** `LOAN_POLICY_STAGE='all'`・`APPLY_LOAN_FORUM_SQL=True`。12/9〜12/14 は管理者の役割（admin・master_admin）を持つ人＝運営・松野さんだけだった。共通回答キャッシュの鍵は `qa-cache-v4` に変え、それまでの会員向けの使い回し（融資情報1・2を含み補足なし）を読まない。
 
-- 全員に広げる時: `lib/loanForum.ts` の `LOAN_POLICY_STAGE` を `'all'` にする（1行）。あわせて `scripts/jarvis_kamiooya_release_definition.py` の `APPLY_LOAN_FORUM_SQL` を `True` にすると Raimo の AI 回答（`sendMessage*` の道だけ）の検索からも除く。検索タブの一覧（`listComments`・`/comments-page`）には SQL を入れない。反映は `semantic-search,raimo-auth` の deploy と `publish_raimo_1346.py`。
+- 全員に広げた手順（12/15 実施）: `lib/loanForum.ts` の `LOAN_POLICY_STAGE` を `'all'` にする（1行）。あわせて `scripts/jarvis_kamiooya_release_definition.py` の `APPLY_LOAN_FORUM_SQL` を `True` にすると Raimo の AI 回答（`sendMessage*` の道だけ）の検索からも除く。検索タブの一覧（`listComments`・`/comments-page`）には SQL を入れない。反映は `semantic-search,raimo-auth` の deploy と `publish_raimo_1346.py`。
 - 判定の道: raimo-auth が `/features` に `loan_policy` を足す（画面の注意書き）・意味検索に `loan_policy:true` を付ける。検索タブの一覧と `/comments-by-id` は誰にでもそのまま出す（12/10 A）。運営・松野さんの答えは会員の共通回答キャッシュに入れない。
-- 今の限界: Raimo の AI 回答（fast 等）は Raimo 側の SQL なので、運営・松野さんにも融資情報が残る（全員に広げる時に `APPLY_LOAN_FORUM_SQL` で除く）。
+- Raimo の AI 回答（fast 等、`sendMessage*`）は Raimo 側の SQL で除く（12/15 から `APPLY_LOAN_FORUM_SQL=True`）。
 
 コミュニティの「融資情報1」「融資情報2（不動産会社提携ローン）」は、AIナビのQ&Aの根拠に使わない。DBの行は消さず、読む側で除く。資金調達ほか他のトピック・講座動画の字幕は今までどおり。
 
