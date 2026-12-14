@@ -2,7 +2,7 @@
 // 12/13 目黒さん依頼: 融資の質問はすべて成果報告など会員の事例から答え、末尾に補足を1行（決まった文面はやめた）。
 import assert from 'node:assert/strict';
 import {handleSemanticSearch,buildAnswerPrompt} from './handler.ts';
-import {isExcludedForumCategory,isLoanInfoRequest,isLoanCaseRequest,isLoanQuestion,withLoanCaseFooter,LOAN_CASE_FOOTER,LOAN_CASE_NOT_FOUND,LOAN_INFO_PROMPT_RULE,withoutExcludedForum} from '../../../lib/loanForum.ts';
+import {LOAN_POLICY_STAGE,isExcludedForumCategory,isLoanInfoRequest,isLoanCaseRequest,isLoanQuestion,withLoanCaseFooter,LOAN_CASE_FOOTER,LOAN_CASE_NOT_FOUND,LOAN_INFO_PROMPT_RULE,withoutExcludedForum} from '../../../lib/loanForum.ts';
 
 // 12/9〜12/11 の決まった文面だけにあった行（新しい補足にも「お答えしていません」は含まれるので、旧文面にしか無い行で見る。12/14）
 const OLD_FIXED_LINES = ['検索タブのキーワード検索','持ち出すことは禁止','法的な対応','お探しできます','扱わない取り決め'];
@@ -128,8 +128,8 @@ Deno.test('when the model finds no matching 成果報告, the answer is the not-
  }finally{restore();}
 });
 
-// 12/9 松野さん「まだ全体適用は待って」: loan_policy の無い会員は PR #980 前と同じ（外さない・決まった答えにしない・印も見ない）
-Deno.test('members without loan_policy keep the previous behaviour',async()=>{
+// 12/15 から全員（LOAN_POLICY_STAGE='all'）: loan_policy を付けない呼び出しでも融資情報1・2を外し、補足を付ける
+Deno.test('calls without loan_policy still follow the all-members policy',async()=>{
  const prompts:string[]=[];let matchCount=0,categoryReads=0;
  const restore=withFixture((url,body)=>{
   if(url.pathname.endsWith(':embedContent'))return Response.json({embedding:{values:Array.from({length:768},(_,i)=>(i+1)/1000)}});
@@ -144,10 +144,10 @@ Deno.test('members without loan_policy keep the previous behaviour',async()=>{
  });
  try{
   const out=await (await call({query:'最近の融資情報で金利が低い銀行は？',comment_limit:100})).json();
-  assert.equal(out.answer,'ふつうの回答（コミュニティ1）');assert.equal(prompts.length,1);
-  assert.ok(prompts[0].includes('LOAN-ONE-本文'));assert.ok(!prompts[0].includes(LOAN_INFO_PROMPT_RULE));
-  assert.equal(matchCount,100);assert.equal(categoryReads,0);
-  assert.deepEqual(out.relatedComments.map((c:any)=>c.comment_id),['loan1']);
+  assert.equal(LOAN_POLICY_STAGE,'all');
+  assert.ok(!out.answer.startsWith('ふつうの回答'));assert.ok(out.answer.endsWith('\n\n'+LOAN_CASE_FOOTER));
+  assert.ok(prompts.every(p=>!p.includes('LOAN-ONE-本文')));assert.ok(categoryReads>0);
+  assert.deepEqual(out.relatedComments.map((c:any)=>c.comment_id),[]);
  }finally{restore();}
 });
 
@@ -179,13 +179,14 @@ Deno.test('a loan case question (12/9 example) is answered from normal sources w
  }finally{restore();}
 });
 
-Deno.test('members without loan_policy get no footer on a loan case question',async()=>{
+Deno.test('a loan case question without loan_policy gets the footer too (12/15 all members)',async()=>{
  const prompts:string[]=[],events:any[]=[];
  const restore=caseFixture(prompts,events,'事例の回答（コミュニティ1）');
  try{
   const out=await (await call({query:'築10年前後の木造アパートへの滋賀銀行の融資事例を調べて',comment_limit:100})).json();
-  assert.equal(out.answer,'事例の回答（コミュニティ1）');assert.ok(prompts[0].includes('LOAN-ONE-本文'));
-  assert.equal(events.at(-1).meta.loan_case_footer,undefined);
+  assert.ok(out.answer.startsWith('事例の回答'));assert.ok(out.answer.endsWith('\n\n'+LOAN_CASE_FOOTER));assert.ok(!prompts[0].includes('LOAN-ONE-本文'));
+  assert.deepEqual(out.relatedComments.map((c:any)=>c.comment_id),['report']);
+  assert.equal(events.at(-1).meta.loan_case_footer,true);
  }finally{restore();}
 });
 

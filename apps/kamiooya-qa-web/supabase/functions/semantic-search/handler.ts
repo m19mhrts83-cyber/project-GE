@@ -4,7 +4,7 @@ import {RESTRICTED_OPENCHATS,filterOpenchatRows,hiddenOpenchats,isRestrictedOpen
 import type {FeatureFlag} from '../../../lib/featureFlags.ts';
 import {resolveNamedLesson,lessonExcerpts} from '../../../lib/namedLesson.ts';
 import {sameServerSecret,serverAuthorized} from '../../../lib/serverAuth.ts';
-import {LOAN_INFO_PROMPT_RULE,isExcludedForumCategory,isLoanQuestion,withLoanCaseFooter} from '../../../lib/loanForum.ts';
+import {LOAN_INFO_PROMPT_RULE,LOAN_POLICY_STAGE,isExcludedForumCategory,isLoanQuestion,withLoanCaseFooter} from '../../../lib/loanForum.ts';
 import {GLUCON_COURSE,bankNames,buildGluconLoanPrompt,gluconLoanAnswer,gluconLoanRequest,gluconVideos,loanSection,monthLabel,periodLabel,pickGluconMonth,pickLoanPosts,postPeriod,type LoanPost,type TranscriptChunk} from '../../../lib/gluconLoan.ts';
 // Supabase Edge Function: semantic search + answer summary.
 // Auth: サーバー側の鍵だけ（X-Gateway-Proof / X-Qa-Ops-Secret。lib/serverAuth.ts）。Deploy with --no-verify-jwt.
@@ -1355,7 +1355,8 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
     }
 
     // 融資情報1・2を外す・融資の質問に補足を付けるのは、raimo-auth が loan_policy を付けた人（運営・松野さん、lib/loanForum.ts）だけ。
-    const loanPolicy = body?.loan_policy === true;
+    // 12/15 から会員全員（LOAN_POLICY_STAGE='all'）。呼び出し側が loan_policy を付け忘れても効かせる。
+    const loanPolicy = body?.loan_policy === true || LOAN_POLICY_STAGE === 'all';
     // 融資の質問は、成果報告を指定していなくても成果報告など会員の事例（融資情報1・2は除く）から答え、末尾に補足を1行添える
     // （12/13 目黒さん依頼。決まった文面はやめた）。講座動画の中の融資の話は対象外（今までどおり字幕から答える）。
     const loanCase = loanPolicy && !skipAnswer && isLoanQuestion(query);
