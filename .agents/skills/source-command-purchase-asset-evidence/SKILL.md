@@ -43,3 +43,11 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 ## 第2ターン — 了承後のみ送信
 
 了承後: 311ゲート → `yoritoori_send.py`（`--via` は推測しない）。
+
+## 人に渡す時に変える所
+
+なし（個人の値を持たない）。変える所は正本スキル `purchase-asset-evidence` の同名の節に書く。
+
+## 入れる物の一覧
+
+正本スキル `purchase-asset-evidence` の「入れる物の一覧」と同じ。このコマンドは呼び出し名だけを持つ。

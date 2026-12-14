@@ -120,6 +120,23 @@ OUT='…/3.送信添付/YYYY-MM-DD_金融資産スクショ'
 チャットに To／件名／本文要点／添付一覧／下書きパス → 文面点検 → **「これで送ってOK？」**  
 了承後のみ 311ゲート → `yoritoori_send.py`（`--via` は推測しない）。
 
+## 人に渡す時に変える所
+
+- 宛先パートナー・保存先フォルダ … 相手の取引先フォルダ（`3.送信添付/` の親）
+- 借入残債トラッカーのURL・`loans.json` の置き場 … 相手の環境のものに差し替え
+- 口座・保険・証券の対象一覧 … `reference.md` の表を相手の取引先・契約に書き換える
+- 本人の呼び名・連絡先 … 変数 `OWNER_NAME`・`OWNER_EMAIL`（`config/personal.example.env`）
+- 各社マイページのログイン情報 … 各自の `.env.jarvis_private`（リポには置かない）
+- 提出先の必要書類・金額基準（例: 金融資産の下限）… 案件ごとに先方の指定へ
+
+## 入れる物の一覧
+
+- Python（`~/selenium_env/venv`）と Selenium・Chrome
+- `scripts/jarvis_purchase_asset_evidence.py` と各社の残高スクリプト（`jarvis_axa_balance.py` など）
+- `.env.jarvis_private`（取り方だけ。値は書かない）と借入残債の `loans.json`
+- パートナーフォルダ（`3.送信添付/`・`4.送信下書き.txt`・`5.やり取り.md`）
+- OTP を受ける端末（Terminal.app とスマホ）
+
 ## やらないこと
 
 - 了承前の対外送信

@@ -150,6 +150,23 @@ UI: https://jarvis-trade-desk.vercel.app/money-ops
 
 口座 ID・レール対応・よくある失敗は [reference.md](reference.md)。
 
+## 人に渡す時に変える所
+
+- 口座の一覧・キープ額・定期引落 … `config/known_recurring_debits.yaml`（相手の口座・金額に差し替え）
+- 送金レール・寄せ先の既定口座 … `config/kurashift_transfer_rails.yaml`
+- 口座 ID・呼び名・必須キープ … `reference.md` の表（相手の口座に書き換える。本物の残債額は書かない）
+- 本人の呼び名・連絡先 … 変数 `OWNER_NAME`・`OWNER_EMAIL`（`config/personal.example.env`）
+- 銀行・カードのログイン情報 … 各自の `.env.jarvis_private`（リポには置かない）
+- money-ops の画面URL … 相手の環境のURLに差し替える
+
+## 入れる物の一覧
+
+- Python（`~/selenium_env/venv`）と Selenium・Chrome
+- `scripts/jarvis_card_debit_watch.py`・`scripts/jarvis_salary_pay_calendar.py`・送金アシストの各ランチャ
+- `.env.jarvis_private`（銀行・カードのログインは取り方だけ。値は書かない）
+- money-ops（Supabase＋Vercel の画面）と Zaim の年度CSV
+- OTP を受ける端末（Terminal.app とスマホのアプリ承認）
+
 ## やらないこと
 
 - 了承前の本番送金
