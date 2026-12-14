@@ -12,7 +12,8 @@ from jarvis_kamiooya_guard_raimo import guard_definition
 # 行は消さず、読む側で除く。正本は apps/kamiooya-qa-web/lib/loanForum.ts（先頭一致）。
 # 12/9 松野さん「まだ全体適用は待って」: Raimo 側の SQL は会員全員に効くので、今は入れない（運営・松野さんへは raimo-auth が役割で除く）。
 # 会員全員に広げる時は lib/loanForum.ts の LOAN_POLICY_STAGE='all' と一緒に、ここを True にする（Raimo の AI 回答 fast 等の検索からも除く）。
-APPLY_LOAN_FORUM_SQL=False
+# 12/15 全員へ（目黒さん 12/14 23:05・松野さん 12/15 了承）。lib/loanForum.ts の LOAN_POLICY_STAGE='all' と一緒。
+APPLY_LOAN_FORUM_SQL=True
 AI_ROUTES=('sendMessage','sendMessageFast','sendMessageSemantic','sendMessageSemanticFast')
 LOAN_FORUM_SQL=" AND COALESCE(forum_category,'') NOT LIKE '融資情報1%' AND COALESCE(forum_category,'') NOT LIKE '融資情報2%'"
 
