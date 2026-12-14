@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>補足まとめ｜DX互助会 第10回</title>
+  <link rel="icon" type="image/png" href="/project-GE/docs/assets/dx-study/icon_dx.png">
+  <link rel="apple-touch-icon" href="/project-GE/docs/assets/dx-study/icon_dx.png">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif; background: #1a1a2e; color: #eee; min-height: 100vh; padding: 2rem 3rem; line-height: 1.75; }
+    main { max-width: 960px; margin: 0 auto; }
+    h1 { font-size: 1.6rem; margin: 0 0 1rem; border-bottom: 2px solid #4a9; padding-bottom: 0.5rem; line-height: 1.4; }
+    h2 { font-size: 1.3rem; margin: 2.2rem 0 0.8rem; padding-left: 0.6rem; border-left: 4px solid #4a9; }
+    h3 { font-size: 1.1rem; margin: 1.6rem 0 0.6rem; color: #8cf; }
+    p, li { font-size: 0.98rem; }
+    ul, ol { padding-left: 1.5rem; margin: 0.5rem 0 1rem; }
+    li { margin: 0.25rem 0; }
+    hr { border: none; border-top: 1px solid #2d3a5a; margin: 2rem 0; }
+    blockquote { background: #0f3460; margin: 1rem 0; padding: 0.75rem 1rem; border-radius: 8px; color: #c9d1d9; font-size: 0.92rem; }
+    strong { color: #fff; }
+    code { background: #16213e; padding: 0.1rem 0.3rem; border-radius: 4px; }
+    .tw { overflow-x: auto; margin: 0.75rem 0 1.25rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.92rem; background: #16213e; }
+    th, td { border: 1px solid #2d4a6a; padding: 0.5rem 0.7rem; text-align: left; vertical-align: top; }
+    th { background: #0f3460; color: #8cf; white-space: nowrap; }
+    .back { margin-bottom: 1.5rem; font-size: 0.95rem; }
+    .back a { display: inline-block; color: #8cf; border: 1px solid #6a9; padding: 0.4rem 0.8rem; border-radius: 8px; text-decoration: none; }
+    .back a:hover { background: #0f3460; color: #fff; }
+    @media (max-width: 640px) { body { padding: 1.25rem 1rem; } h1 { font-size: 1.35rem; } }
+  </style>
+</head>
+<body>
+<main>
+  <p class="back"><a href="../../10kai.html">← 第10回の資料一覧へ</a></p>
+<h1>補足まとめ</h1>
+<ul><li>会: 神大家 東海DX互助会 第10回（2026-11-15）</li><li>対象: はじめての方。用語は一言で説明します</li></ul>
+<blockquote>料金・正式名は変わることがあるので、公式ページで確かめてください。</blockquote>
+<hr>
+<h2>1. Cursorのおすすめ拡張機能（プラグイン）</h2>
+<p>左の「拡張機能」から名前で探して入れる。</p>
+<div class="tw"><table><thead><tr><th>拡張機能</th><th>できること</th></tr></thead><tbody><tr><td>日本語化（Japanese Language Pack）</td><td>メニューが日本語になる</td></tr><tr><td>PDFを見る拡張（vscode-pdf など）</td><td>PDFをCursorの中で開ける</td></tr><tr><td>Excelを見る拡張（Excel Viewer など）</td><td>Excelを表のまま見られる</td></tr><tr><td>CSVを見やすくする拡張（Rainbow CSV など）</td><td>列ごとに色分けされる</td></tr><tr><td>Markdownのプレビュー</td><td>最初から使える</td></tr></tbody></table></div>
+<h2>2. AIの動き：AIの消費が多い順（いけともさんの紹介）</h2>
+<p>AIに作業を頼むとき、やり方によってAIが使う量（時間・料金・トークン）が違う。多い順に並べる。</p>
+<ol><li>コンピュータユース：AIが画面を見て、マウスとキーボードで操作する。人と同じやり方なので何でもできるが、一番重い</li><li>ブラウザ操作：AIがブラウザを開いて、ページを読んだりクリックしたりする</li><li>つなぐ（MCP・API）：サービスと直接データをやり取りする。画面を見ないので軽い</li><li>ファイルとコマンド：フォルダの中のファイルを読み書きし、決まった手順を実行する。一番軽い</li></ol>
+<ul><li>コツ：つなげるものはつなぐ。画面操作は最後の手段にする。</li><li>出典：いけともさん（池田朋弘さん）の講座。（並び順は講座資料と照らす前のもの・未確認）</li></ul>
+<h2>3. バイブコーディング用語（一言説明）</h2>
+<h3>AIへの指示の置き場</h3>
+<div class="tw"><table><thead><tr><th>用語</th><th>一言で</th></tr></thead><tbody><tr><td>mdファイル（Markdown）</td><td>見出しや箇条書きを記号で書く、ただの文章ファイル。AIへの指示書もこれで書く</td></tr><tr><td>プロンプト</td><td>AIへの頼みごとの文章</td></tr><tr><td>ルール</td><td>AIにいつも守ってほしい決まり。毎回読みこまれる（例：「個人情報は書かない」）</td></tr><tr><td>スキル</td><td>よくやる作業の手順書。必要なときだけAIが読んで使う</td></tr><tr><td>プログラム</td><td>コンピュータへの命令を書いたもの。今はAIが書いてくれる</td></tr></tbody></table></div>
+<h3>作ったものを保存して、公開するまで</h3>
+<div class="tw"><table><thead><tr><th>用語</th><th>一言で</th></tr></thead><tbody><tr><td>コミット</td><td>変更を「ここまで」と記録する。ゲームのセーブ</td></tr><tr><td>プッシュ</td><td>手元の記録をネット上（GitHub）に送る</td></tr><tr><td>プル</td><td>ネット上の最新を手元に持ってくる</td></tr><tr><td>デプロイ</td><td>作ったものを公開して、使える状態にする</td></tr></tbody></table></div>
+<h3>よく出てくるサービス</h3>
+<div class="tw"><table><thead><tr><th>サービス</th><th>一言で</th></tr></thead><tbody><tr><td>GitHub</td><td>プログラムの保管庫。変更の履歴が全部残る</td></tr><tr><td>Vercel</td><td>作ったWebアプリを公開する場所。GitHubにプッシュすると自動で公開できる</td></tr><tr><td>Supabase</td><td>データをためておく場所（データベース）。ログイン機能もある</td></tr></tbody></table></div>
+<ul><li>流れのたとえ：Cursorで作る → コミット（セーブ） → プッシュ（GitHubへ） → Vercelでデプロイ（公開） → データはSupabaseに保存</li></ul>
+<h3>もう少しよく使う言葉（2026-11-14 追加）</h3>
+<div class="tw"><table><thead><tr><th>用語</th><th>一言で</th></tr></thead><tbody><tr><td>リポジトリ（レポジトリ）</td><td>1つのプロジェクトのフォルダ一式と、その変更の記録。GitHubに置くとチームで共有できる</td></tr><tr><td>ブランチ</td><td>本番に影響しないように作る「作業用の枝」。試して良ければ本番に合流させる</td></tr><tr><td>プルリクエスト（PR）</td><td>「この変更を本番に入れてよいか見てください」という確認のお願い</td></tr><tr><td>マージ</td><td>ブランチの変更を本番に合流させること</td></tr><tr><td>クローン</td><td>GitHubのリポジトリを、自分のパソコンに丸ごと写すこと</td></tr><tr><td>ターミナル</td><td>文字でパソコンに命令する黒い画面。Cursorの下の方にもある</td></tr><tr><td>ローカル／本番</td><td>ローカル＝自分のパソコンの中で試す場所。本番＝みんなが実際に使う場所</td></tr></tbody></table></div>
+<h3>リポジトリの中でよく見るファイル</h3>
+<div class="tw"><table><thead><tr><th>ファイル</th><th>一言で</th></tr></thead><tbody><tr><td>README.md</td><td>そのプロジェクトの説明書。最初に読むファイル</td></tr><tr><td>.env</td><td>パスワードやAPIキーなど「秘密の設定」を書くファイル。GitHubには絶対に上げない</td></tr><tr><td>.env.example</td><td>.env の見本。中身は空にして、どんな設定が要るかだけを書く。こちらは共有してよい</td></tr><tr><td>.gitignore</td><td>GitHubに上げないファイルの一覧。.env や大きなファイルをここに書く</td></tr><tr><td>package.json</td><td>そのアプリが使う部品（ライブラリ）と、起動などのコマンドの一覧</td></tr><tr><td>AGENTS.md／CLAUDE.md</td><td>AIへの指示書。このリポジトリで守るルールや作業手順を書く</td></tr><tr><td>.cursor/rules</td><td>Cursorに毎回守ってほしいルールを置く場所</td></tr></tbody></table></div>
+<h3>運用でよく出てくる言葉</h3>
+<div class="tw"><table><thead><tr><th>用語</th><th>一言で</th></tr></thead><tbody><tr><td>APIキー</td><td>サービスを使うための鍵。人に見せない。.env に書く</td></tr><tr><td>環境変数</td><td>.env やVercelの設定画面に入れる「秘密の設定」の正式な呼び方</td></tr><tr><td>ログ</td><td>アプリが動いた記録。エラーが出たらまずここを見る</td></tr><tr><td>エラー</td><td>うまく動かなかったときのメッセージ。そのままAIに貼って「直して」と頼めばよい</td></tr></tbody></table></div>
+<ul><li>注意：.env の中身（APIキーやパスワード）は、チャットやスライド、LINEに貼らない。漏れたら、そのサービスで鍵を作り直す</li></ul>
+<h3>データの書き方（2026-11-14 追加）</h3>
+<div class="tw"><table><thead><tr><th>用語</th><th>一言で</th></tr></thead><tbody><tr><td>JSON（.json）</td><td>データを「名前：値」の組で書くファイル。設定ファイルやアプリ同士のデータのやり取りでよく見る（package.json もJSON）</td></tr><tr><td>CSV（.csv）</td><td>表をカンマ区切りの文字で書いたファイル。Excelで開ける</td></tr></tbody></table></div>
+<h3>おさらい：第1回（2026-01-31）で出てきた言葉</h3>
+<p>第1回「Cursor × Markdown活用入門」の資料から。重複してよいので、もう一度。</p>
+<div class="tw"><table><thead><tr><th>用語</th><th>一言で</th></tr></thead><tbody><tr><td>Markdown（マークダウン）</td><td>文書に「ここは見出し」「ここは箇条書き」と印をつける書き方。#で見出し、-で箇条書き。AIが読みやすい</td></tr><tr><td>マークアップ言語とプログラミング言語</td><td>Markdownは「読み書きするもの」（実行されない）。Pythonなどのプログラムは「実行するもの」</td></tr><tr><td>Python（パイソン）</td><td>AIがよく書くプログラミング言語。メール送信やExcel処理の自動化に使った</td></tr><tr><td>スクリプト</td><td>決まった作業を自動でやる、小さなプログラム</td></tr><tr><td>HTML</td><td>Webページの書き方。チラシや資料もHTMLで作ってPDFにできる</td></tr><tr><td>Gmail API</td><td>プログラムからGmailを送るための窓口。第1回のメール一括送信で使った</td></tr><tr><td>プランモード／エージェントモード</td><td>プラン＝まず作り方を相談して方針を決める。エージェント＝AIが実際に作業する</td></tr><tr><td>@参照（@ファイル・@Web）</td><td>チャットで @ を打って、見てほしいファイルやWeb検索を指定する</td></tr><tr><td>Ctrl+K／Ctrl+L（Macは Cmd）</td><td>K＝選んだ部分をその場でAIに書き換えさせる。L＝チャットを開く</td></tr><tr><td>Accept／Reject</td><td>AIが直した所を、受け入れる（Accept）か、やめる（Reject）か選ぶボタン</td></tr><tr><td>.cursor/rules（.mdc）</td><td>Cursorに毎回守らせるルールを書く場所</td></tr><tr><td>MCP</td><td>AIが外のサービス（Googleドライブや検索など）を使えるようにする共通のつなぎ方</td></tr><tr><td>プライバシーモード</td><td>自分のデータをAIの学習に使わせない設定。業務で使うならオンにする</td></tr><tr><td>標準フォルダ構成</td><td>00_inbox（仮置き）／01_prompts（指示のひな形）／02_inputs（材料）／03_outputs（AIが作ったもの）／04_logs（記録）など。番号で並べるので迷わない</td></tr></tbody></table></div>
+  <p class="back" style="margin-top:2.5rem"><a href="../../10kai.html">← 第10回の資料一覧へ</a></p>
+</main>
+</body>
+</html>
