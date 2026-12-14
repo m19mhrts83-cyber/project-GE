@@ -21,7 +21,7 @@ judge:
 # ---- 収集 ----
 collect:
   # 差し替え: launchd のラベルの頭（これで始まる物だけ集める）
-  launchd_prefix: "com.matsunoma."
+  launchd_prefix: "${SCHEDULE_WATCH_LAUNCHD_PREFIX}"
   # GitHub は呼びすぎない（分）。この間は前回の結果を使う
   gha_min_interval_min: 55
   # 定時として数える GitHub の起動の種類（PR・push での起動は定時ではない）
@@ -148,8 +148,8 @@ owners:
 # interval_min: 60  … 予定を読めない定時の間隔（分）
 overrides:
   # 家族会議の週まとめ: その日の録音が無い週は「空振り」（zero）で終える。失敗でも 🟡 でもない（2026-12-12 松野さん）
-  "launchd:matsunoma.friday.family-meeting-weekly": { zero_ok: true }
-  "launchd:matsunoma.friday.family-meeting-weekly-retry": { zero_ok: true }
+  "launchd:${SCHEDULE_WATCH_FAMILY_JOB_PREFIX}friday.family-meeting-weekly": { zero_ok: true }
+  "launchd:${SCHEDULE_WATCH_FAMILY_JOB_PREFIX}friday.family-meeting-weekly-retry": { zero_ok: true }
 
 # ---- 外のサービスで動く定時 ----
 # こちらからは集められないので、何も書かれていない間は ⚪見張りなし で画面に出す。

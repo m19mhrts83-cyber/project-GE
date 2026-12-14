@@ -14,9 +14,21 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 import jarvis_todoist_312_collect as c  # noqa: E402
 
+def setUpModule():
+    global account_patch
+    account_patch = mock.patch.dict(c.ACCOUNT_EMAIL, {
+        "admin": "admin@example.invalid", "estate": "estate@example.invalid",
+    })
+    account_patch.start()
+
+
+def tearDownModule():
+    account_patch.stop()
+
+
 JST = timezone(timedelta(hours=9))
 NOW = datetime(2026, 11, 9, 20, 30, tzinfo=JST)
-OWNER = "U0C7X79N4P7"
+OWNER = "U_TEST_OWNER"
 
 # 11/2 #consult の実発言（取りこぼしの例）
 REAL_315 = "todoistへ追加して。315健全化依頼します。11/1にcodexで確認したらLineオプチャ取得成功報告を受けているから話が整合していない懸念がある"
@@ -207,7 +219,7 @@ class CommPick(unittest.TestCase):
         self.assertIn("お送りします", c.comm_text(yes))
 
     def test_origin_links_back(self):
-        self.assertEqual(c.comm_origin(_item(7)), "https://mail.google.com/mail/u/matsuno.estate@gmail.com/#all/th1")
+        self.assertEqual(c.comm_origin(_item(7)), "https://mail.google.com/mail/u/estate@example.invalid/#all/th1")
         md = _item(8, source_ref={"path": "215/P102/5.やり取り.md", "heading": "### 2026/11/08｜ミニテック"})
         self.assertTrue(c.comm_origin(md).startswith("215/P102/5.やり取り.md"))
 
@@ -281,7 +293,7 @@ class SlackUnchanged(unittest.TestCase):
         calls, todo = self._reflect(
             {"id": "t1", "source_kind": "comm", "source_ref": "comm_items:c1", "comm_item_id": "c1", "todoist_task_ids": [], "topic_text": "x"}
         )
-        self.assertIn("出典: https://mail.google.com/mail/u/matsuno.estate@gmail.com/#all/th1", todo[0][1]["description"])
+        self.assertIn("出典: https://mail.google.com/mail/u/estate@example.invalid/#all/th1", todo[0][1]["description"])
         links = [b for p, m, _, b in calls if p == "comm_links" and m == "POST"]
         self.assertEqual(links[0]["target_type"], "todoist_task")
         self.assertEqual(links[0]["target_id"], "T9")
