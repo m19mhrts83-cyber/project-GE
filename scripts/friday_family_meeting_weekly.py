@@ -347,8 +347,31 @@ def build_minutes_md(
         dest = Path("/tmp") / f"{stamp}_家族会議_Genspark議事録.md"
     else:
         dest = fmw.resolve_drive_minutes_dir() / f"{stamp}_家族会議_Genspark議事録.md"
+    dest = _safe_minutes_dest(dest, str(shaped.get("id") or ""))
     dest.write_text(md, encoding="utf-8")
     return dest, md, used
+
+
+_MEETING_ID_RE = re.compile(r"^- Meeting ID:\s*(\S+)", re.MULTILINE)
+
+
+def _safe_minutes_dest(dest: Path, mid: str) -> Path:
+    """既存の議事録が別の会議IDから作られていたら上書きせず、別名の保存先を返す。"""
+    if not dest.is_file() or not mid:
+        return dest
+    try:
+        existing = _MEETING_ID_RE.search(dest.read_text(encoding="utf-8"))
+    except OSError:
+        return dest
+    old = existing.group(1) if existing else ""
+    if old == mid:
+        return dest
+    alt = dest.with_name(f"{dest.stem}_会議{mid[:8]}{dest.suffix}")
+    print(
+        f"# 既存の議事録は別の会議ID({old or '不明'})のため上書きしません → {alt.name}",
+        file=sys.stderr,
+    )
+    return alt
 
 
 MINUTES_GUIDE = REPO / "docs" / "AIエージェントチーム" / "52_議事録のまとめ方_20261029.md"
@@ -569,7 +592,9 @@ def insert_into_notion(
     if not page:
         raise RuntimeError(
             f"Notion に ({target.year:04d}/{target.month:02d}/{target.day:02d}) のページがありません。"
-            " 先に前週ページを複製して日付を変えてください。"
+            " 対処: Notion で前週ページを複製して日付を変え、"
+            "`friday_family_meeting_weekly.py --retry` を実行"
+            "（月曜07:00の自動再試行でも通ります。会議は本番の回の選択を引き継ぎます）。"
         )
     iso = target.isoformat()
     removed = cleanup_old_weekly_sections(page["id"], iso, dry_run=dry_run)
@@ -843,9 +868,14 @@ def run(args: argparse.Namespace) -> int:
         return 0
 
     shaped: dict[str, Any]
-    if args.meeting_id:
+    pinned_id = args.meeting_id
+    if not pinned_id and args.retry and ent.get("meeting_id"):
+        # 再試行は本番の回が選んだ会議だけを使う（別の会を拾い直さない）
+        pinned_id = str(ent["meeting_id"])
+        print(f"# retry: 本番の回が選んだ会議ID {pinned_id} を使用", file=sys.stderr)
+    if pinned_id:
         shaped = gsk.shape_get(
-            gsk.run_gsk(["get", "--task_id", args.meeting_id, "--detail_level", "full"]),
+            gsk.run_gsk(["get", "--task_id", pinned_id, "--detail_level", "full"]),
             "full",
         )
     else:
@@ -881,6 +911,8 @@ def run(args: argparse.Namespace) -> int:
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
     )
+    if not args.dry_run:
+        save_state(state)  # 会議IDを先に残す（再試行がこれを読む）
 
     if args.dry_run:
         page = nops.find_dated_child(s["hub_page_id"], target.year, target.month, target.day)
