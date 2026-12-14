@@ -7,7 +7,7 @@ import {isExcludedForumCategory,isLoanInfoRequest,isLoanCaseRequest,isLoanQuesti
 const OLD_FIXED = 'AIナビのチャットではお答えしていません';
 
 Deno.test('the footer and the not-found line are single constants with the agreed wording',()=>{
- assert.equal(LOAN_CASE_FOOTER,'最新の融資情報（金利・融資条件など）は、コミュニティの融資情報の投稿を直接ご確認ください。');
+ assert.equal(LOAN_CASE_FOOTER,'融資情報は会員の皆さまの大切な情報のため、AIナビでは扱わない取り決めです。最新の金利・融資条件は、コミュニティの融資情報の投稿を直接ご確認ください。');
  assert.equal(LOAN_CASE_NOT_FOUND,'該当する成果報告は見つかりませんでした。');
 });
 
