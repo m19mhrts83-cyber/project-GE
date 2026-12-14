@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>用語まとめ（たとえつき）と、MCPとAPIの違い｜DX互助会 第10回</title>
+  <link rel="icon" type="image/png" href="/project-GE/docs/assets/dx-study/icon_dx.png">
+  <link rel="apple-touch-icon" href="/project-GE/docs/assets/dx-study/icon_dx.png">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif; background: #1a1a2e; color: #eee; min-height: 100vh; padding: 2rem 3rem; line-height: 1.75; }
+    main { max-width: 960px; margin: 0 auto; }
+    h1 { font-size: 1.6rem; margin: 0 0 1rem; border-bottom: 2px solid #4a9; padding-bottom: 0.5rem; line-height: 1.4; }
+    h2 { font-size: 1.3rem; margin: 2.2rem 0 0.8rem; padding-left: 0.6rem; border-left: 4px solid #4a9; }
+    h3 { font-size: 1.1rem; margin: 1.6rem 0 0.6rem; color: #8cf; }
+    p, li { font-size: 0.98rem; }
+    ul, ol { padding-left: 1.5rem; margin: 0.5rem 0 1rem; }
+    li { margin: 0.25rem 0; }
+    hr { border: none; border-top: 1px solid #2d3a5a; margin: 2rem 0; }
+    blockquote { background: #0f3460; margin: 1rem 0; padding: 0.75rem 1rem; border-radius: 8px; color: #c9d1d9; font-size: 0.92rem; }
+    strong { color: #fff; }
+    code { background: #16213e; padding: 0.1rem 0.3rem; border-radius: 4px; }
+    .tw { overflow-x: auto; margin: 0.75rem 0 1.25rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.92rem; background: #16213e; }
+    th, td { border: 1px solid #2d4a6a; padding: 0.5rem 0.7rem; text-align: left; vertical-align: top; }
+    th { background: #0f3460; color: #8cf; white-space: nowrap; }
+    .back { margin-bottom: 1.5rem; font-size: 0.95rem; }
+    .back a { display: inline-block; color: #8cf; border: 1px solid #6a9; padding: 0.4rem 0.8rem; border-radius: 8px; text-decoration: none; }
+    .back a:hover { background: #0f3460; color: #fff; }
+    @media (max-width: 640px) { body { padding: 1.25rem 1rem; } h1 { font-size: 1.35rem; } }
+  </style>
+</head>
+<body>
+<main>
+  <p class="back"><a href="../../10kai.html">← 第10回の資料一覧へ</a></p>
+<h1>用語まとめ（たとえつき）と、MCPとAPIの違い</h1>
+<ul><li>会: 神大家 東海DX互助会 第10回（2026-11-15）</li><li>たとえは、全体を「AI社員が働く会社」に見立てています</li></ul>
+<hr>
+<h2>1枚目：MCPとAPIの違い</h2>
+<div class="tw"><table><thead><tr><th></th><th>API</th><th>MCP</th></tr></thead><tbody><tr><td>たとえ</td><td>お店ごとの「受付窓口」。店ごとに注文票の書き方が違う</td><td>どの店にも同じ形で注文できる「共通の注文アプリ」（AI用の共通コンセント）</td></tr><tr><td>何をするもの</td><td>サービス（Gmail、Googleドライブ、Slackなど）が外からの頼みを受け付ける入口</td><td>AIがいろいろなサービスを同じつなぎ方で使えるようにする決まり</td></tr><tr><td>使う人</td><td>主にプログラム（人が書いたコード）</td><td>主にAI（Claude、Cursor、Codexなど）</td></tr><tr><td>つなぐ手間</td><td>サービスごとに頼み方を覚えて、プログラムを書く</td><td>一度用意すれば、どのAIからも同じように使える</td></tr></tbody></table></div>
+<ul><li>関係：MCPの中では、たいていAPIを呼んでいる。MCPは「AIとAPIの間に立つ通訳」</li><li>第1回の例：Gmail APIでメールを一括送信（プログラムが窓口に直接頼んだ）。いまは Gmail のMCPをつなげば、AIに「このメールを送って」と頼める</li><li>締め：「APIは窓口、MCPはAI用の共通コンセント」</li></ul>
+<h2>2枚目：たとえで見る用語まとめ（道具と場所）</h2>
+<div class="tw"><table><thead><tr><th>用語</th><th>たとえ</th><th>一言で</th></tr></thead><tbody><tr><td>AIエージェント</td><td>AI社員</td><td>指示書を読んで、自分で作業してくれるAI</td></tr><tr><td>Cursor</td><td>作業部屋（資料の棚と作業机つき）</td><td>自分のパソコンのフォルダで、AIと一緒に作業するアプリ</td></tr><tr><td>Codex</td><td>職人</td><td>頼んだ作業を黙々と仕上げる</td></tr><tr><td>Claude Code</td><td>現場監督</td><td>段取りを組んで、手を動かす</td></tr><tr><td>Claude（Artifacts）</td><td>資料づくりの相棒</td><td>資料や画面をその場で作って見せる</td></tr><tr><td>Replit</td><td>ネットの貸し工房</td><td>ブラウザだけで試作して見せる。業務データは入れない</td></tr><tr><td>フォルダ</td><td>資料の棚／AI社員の席</td><td>1業務1フォルダ。ここに手順・権限・報告先を書く</td></tr><tr><td>指示書（mdファイル）</td><td>業務マニュアル</td><td>AGENTS.md や CLAUDE.md。1行直すとAI社員の動きが変わる</td></tr><tr><td>ルール</td><td>社内規則</td><td>毎回守ってほしい決まり</td></tr><tr><td>スキル</td><td>手順カード</td><td>よくやる作業の手順。必要なときだけ読む</td></tr><tr><td>プロンプト</td><td>頼みごとのメモ</td><td>3R（誰として・何を・何を見て）で書く</td></tr><tr><td>ターミナル</td><td>指令室</td><td>文字でパソコンに命令する画面</td></tr></tbody></table></div>
+<h2>3枚目：たとえで見る用語まとめ（保存と公開・秘密）</h2>
+<div class="tw"><table><thead><tr><th>用語</th><th>たとえ</th><th>一言で</th></tr></thead><tbody><tr><td>リポジトリ</td><td>案件ファイル一式（履歴つき）</td><td>プロジェクトのフォルダと変更の記録</td></tr><tr><td>コミット</td><td>ゲームのセーブ</td><td>「ここまで」と記録する</td></tr><tr><td>ブランチ</td><td>下書き用のコピー</td><td>本番に影響しない作業用の枝</td></tr><tr><td>プルリクエスト</td><td>上司への確認依頼</td><td>「この変更を入れてよいか見てください」</td></tr><tr><td>マージ</td><td>本番の書類に反映</td><td>ブランチの変更を合流させる</td></tr><tr><td>プッシュ／プル</td><td>本社の保管庫に預ける／最新版を取り寄せる</td><td>GitHubへ送る／GitHubから持ってくる</td></tr><tr><td>GitHub</td><td>本社の保管庫</td><td>変更の履歴が全部残る</td></tr><tr><td>デプロイ</td><td>開店</td><td>作ったものを公開する</td></tr><tr><td>Vercel</td><td>お店の場所</td><td>Webアプリを公開する場所</td></tr><tr><td>Supabase</td><td>倉庫と台帳</td><td>データをためておく場所</td></tr><tr><td>.env</td><td>金庫の鍵</td><td>APIキーやパスワード。人に見せない、GitHubに上げない</td></tr><tr><td>.gitignore</td><td>持ち出し禁止リスト</td><td>GitHubに上げないファイルの一覧</td></tr><tr><td>ログ</td><td>業務日報</td><td>動いた記録。エラーのときはまずここ</td></tr></tbody></table></div>
+<ul><li>締め：「AI社員が働く会社だと思えば、言葉の役割が見えてくる」</li></ul>
+  <p class="back" style="margin-top:2.5rem"><a href="../../10kai.html">← 第10回の資料一覧へ</a></p>
+</main>
+</body>
+</html>
