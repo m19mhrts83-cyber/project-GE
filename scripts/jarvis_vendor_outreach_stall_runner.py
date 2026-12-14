@@ -136,11 +136,11 @@ REFILL_BODY_RE = re.compile(
 REFILL_COOLDOWN_HOURS = 12
 SEND_RESUME_COOLDOWN_HOURS = 6
 # 同じ社を送信再開で N 回渡しても mark が無ければ「保留」として外す（送り手が社ごとの理由を書く）。
-# 以前は S9 福島土地（ボス了承待ち）が 6 時間ごとに通算47回、S2 chubu-083〜085（W40 で
+# 以前は S9 の保留先（ボス了承待ち）が 6 時間ごとに通算47回、S2 chubu-083〜085（W40 で
 # 処理済み・skip）が繰り返し再投入され、他の社に進めず止まっていた（2026-11-06）。
 OFFER_HOLD_COUNT = 2
 # 保留にするのは最後に渡してからこの時間が過ぎても mark が無いとき（受け手が送る時間を残す。
-# 2026-11-28 松野さん了承）。N 回渡した社はこの猶予中も再投入しない（渡すと時計が戻るため）
+# 2026-11-28 オーナー了承）。N 回渡した社はこの猶予中も再投入しない（渡すと時計が戻るため）
 OFFER_HOLD_GRACE_HOURS = 24
 # 保留はこの日数で自動解除して 1 回だけ再挑戦（理由が書かれていなければ送り手が送る）
 OFFER_HOLD_DAYS = 14
@@ -149,10 +149,9 @@ OFFER_SEED_DAYS = 28
 # S2: mark 停滞時は「送信再開」ではなく週途中の追加バッチを出す（送り手はバッチの箱からしか送らない）
 S2_STALE_REFILL_COOLDOWN_HOURS = 24
 
-# --- 送り手（2026-12-13 松野さん #ops・000 大佐指示）---
+# --- 送り手（2026-12-13 オーナー #ops・000 大佐指示）---
 # S2 のフォーム送信は番頭さん（VM）だけ。ホークは S2 を送らない（二重送信防止）。
 # S4・S9 の担当は変えない（従来どおり Grok／ホーク。S9 の曜日分担は 62_）。
-BANTO_SLACK_ID = "U0CM0MLFBGT"
 LANE_SENDER: dict[str, str] = {"s2": "番頭さん"}
 DEFAULT_SENDER = "Grok"
 
@@ -164,23 +163,25 @@ def lane_sender(lane: str) -> str:
 
 def lane_sender_mention(lane: str) -> str:
     """Slack で送り手に届く書き方。S2 は番頭さんをメンションする。"""
-    if str(lane or "").lower() == "s2":
-        return f"<@{BANTO_SLACK_ID}> 番頭さん"
+    # 差し替え: config/personal.example.env（実値は .env.jarvis_private を source）。
+    banto_slack_id = os.environ.get("SLACK_BANTO_USER_ID", "").strip()
+    if str(lane or "").lower() == "s2" and banto_slack_id:
+        return f"<@{banto_slack_id}> 番頭さん"
     return lane_sender(lane)
 
 
 S2_SENDER_NOTE = (
-    "【S2 の送り手は番頭さん（2026-12-13 松野さん決定）】"
+    "【S2 の送り手は番頭さん（2026-12-13 オーナー決定）】"
     "このバッチのフォーム送信は番頭さんだけが行う。ホークは送らず、そのまま番頭さんへ渡す（二重送信防止）。"
 )
 # 本線は毎日 09:00「不動産Daily · 本日分」（Hawk/部長 2026-10-20）。
 # mark が平日2日以上空いたら #ops 見守り。上書き: state / env JARVIS_VENDOR_STALE_MARK_BUSINESS_DAYS
 STALE_MARK_BUSINESS_DAYS_DEFAULT = 2
 
-# --- 緑・黄・赤の基準（2026-11-09 松野さん「516が止まっていると毎回来る」見直し）---
+# --- 緑・黄・赤の基準（2026-11-09 オーナー「516が止まっていると毎回来る」見直し）---
 # 実績: S2 は週1〜2回のまとめ送信（直近5週で週9件ほど）、S9 は約2週に1回、S4 は送信なしの探索中心。
 # 毎日送る前提の「平日2日で停滞」は実態に合わず誤通知になっていたため、レーンごとに置き直した。
-#   green  = 回っている / yellow = 遅れ気味（週次まとめに出す。通知はしない）/ red = 松野さんの判断が要る
+#   green  = 回っている / yellow = 遅れ気味（週次まとめに出す。通知はしない）/ red = オーナーの判断が要る
 HEALTH_RULES: dict[str, dict[str, Any]] = {
     # gap = 最後の contacted からの平日数
     "s2": {"min_7d": 5, "yellow_gap": 5, "red_gap": 8},
@@ -265,7 +266,7 @@ def health_rating(
 
 
 # 立ち上げ・変更直後の「見守り期間」: この間だけ毎日、緑でも状態を #report に出す。
-# 期間が過ぎたら自動で止める（オペレーション系は「便りがないのが良い便り」。松野さん 2026-11-09）。
+# 期間が過ぎたら自動で止める（オペレーション系は「便りがないのが良い便り」。オーナー 2026-11-09）。
 GREEN_SIGNAL_DAYS = 7
 
 
@@ -704,11 +705,12 @@ def write_s2_refill(
             "reason": "s2_batch: 渡していない送信候補0件（探索・台帳追加が必要）",
         }
     kickoff = grok_weekly_kickoff(payload)
-    kickoff = kickoff.replace(
-        "キュー残り0または不足: 松野へ Jarvis で --batch-week --grok-kickoff 再生成を依頼（Instructions §週次バッチ）",
+    kickoff = re.sub(
+        r"キュー残り0または不足: [^\n]*?へ Jarvis で --batch-week --grok-kickoff 再生成を依頼（Instructions §週次バッチ）",
         "キュー残り0または不足: 部長ボックスへの再依頼は不要。"
         "516／Jarvis の自律 refill（stall runner）を待つ。"
         "2営業日空いたら Slack #ops を確認",
+        kickoff,
     )
     batch_id = str(payload.get("batch_id") or "")
     if "-r" in batch_id:
@@ -720,7 +722,7 @@ def write_s2_refill(
         )
     kickoff = (
         S2_SENDER_NOTE
-        + "\n定型フォームは松野さんの了承なしで送る（2026-11-17 松野さん）。"
+        + "\n定型フォームはオーナーの了承なしで送る（2026-11-17 オーナー）。"
         "止めるのは懸念がある時だけ（同じ社へ2回目以降・誤字脱字・窓口が違う等）。"
         "止めた社は「社名・何が気になるか・どうすれば送れるか」を1行ずつ書く"
         "（「安全確認を通らなかった」だけは不可）。\n\n" + kickoff
@@ -1017,7 +1019,7 @@ def should_ops_alert(
     threshold_days: int | None = None,
     lane: str = "s2",
 ) -> tuple[bool, str]:
-    """#ops に出すのは 🔴（松野さんの判断・対応が要るとき）だけ。🟡 は週次まとめに出す。"""
+    """#ops に出すのは 🔴（オーナーの判断・対応が要るとき）だけ。🟡 は週次まとめに出す。"""
     health, reason = health_rating(lane, q, bridge_ok=bridge_ok or skip_refill)
     if threshold_days is not None:
         # 上書き指定（運用で閾値を締めたいとき）は従来どおり停滞も通知対象にする
@@ -1132,7 +1134,7 @@ def write_send_resume(
         + (S2_SENDER_NOTE + "\n" if lane == "s2" else "")
         + "発信: 516／jarvis_vendor_outreach_stall_runner（stale_marks）。\n"
         f"{how}\n"
-        "定型フォーム・定型メールは松野さんの了承なしで送る（2026-11-17 松野さん）。\n"
+        "定型フォーム・定型メールはオーナーの了承なしで送る（2026-11-17 オーナー）。\n"
         "止めるのは懸念がある時だけ（同じ社へ2回目以降・誤字脱字・窓口が違う等）。\n"
         "止めた社は「社名・何が気になるか・どうすれば送れるか」を1行ずつ部長日報に書く"
         "（「安全確認を通らなかった」だけは不可）。\n"
@@ -1354,7 +1356,7 @@ def lane_duplicate_suspects(lane: str) -> list[str]:
 def build_held_consult(lane: str, vendors: list[dict[str, Any]], lst: dict[str, Any]) -> str:
     """保留になった社を #consult に 1 回だけ出す（末尾「次の担当」3行）。
 
-    2026-11-17 松野さん: 業者開拓は定型なので了承なしで送る。止めるのは懸念がある時だけで、
+    2026-11-17 オーナー: 業者開拓は定型なので了承なしで送る。止めるのは懸念がある時だけで、
     その時は具体的に聞く。「止まってます」だけでは返事ができないので、社ごとに
     送り手（S2 は番頭さん・2026-12-13〜）が止めた理由を書く前提の文にし、
     ボスへの一律の了承依頼（「人判断のみ」「判断待ち」）はしない。
