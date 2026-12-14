@@ -12,6 +12,14 @@ npm run dev   # http://localhost:3001
 
 ログイン: `.env.jarvis_private` の `PERSONAL_EMAIL` / `JARVIS_DASHBOARD_PASSWORD`
 
+## 左ナビの見出し開閉（C案）
+
+- ホームは先頭固定。残りは「毎日・暮らし／大家業／AIチーム／お金／資料・設定」の5見出しで開閉する。初回は閉じた状態。
+- 閉じても、よく使う1〜2個と現在ページ（子ページを含む）の入口は表示する。全入口のリンク先・バッジ・外部リンクの開き方は維持する。
+- 分類とよく使う入口は `lib/sidebarNav.ts` の `SIDEBAR_GROUPS` に集約。現時点では手動選定で、利用回数の計測は行わない。検索パレットの分類は既存の `lib/nav.ts` のまま。
+- 開閉は `localStorage` の `jarvis.sidebar.groups.v1` に保存。読み書き失敗・壊れた値でもナビ操作は継続できる。
+- 見出しは `button`（`aria-expanded`・`aria-controls`）で、Tab／Enter／Space で操作できる。ナビにラベルと現在ページの `aria-current` を付ける。
+
 ## Mac → Supabase push
 
 ```bash
