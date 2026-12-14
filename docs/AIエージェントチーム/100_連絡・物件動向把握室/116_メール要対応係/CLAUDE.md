@@ -123,13 +123,19 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 - 変数 `YORITOORI_BASE_PATH`・`PARTNER_CONTACTS_PRIVATE_JSON` … パートナー相談フォルダと、パートナーの私的な連絡先（`scripts/jarvis_night_triage.py`）
 - 変数 `JARVIS_DASHBOARD_URL` … カードのボタンが開く相手のダッシュボード
 - 変数 `SLACK_CONSULT_CHANNEL_ID` … 相手の `#consult`（カードの本線）
+- ボタンの署名鍵 `MAIL_ACTION_TOKEN`（または `PROPERTY_GATE_ACTION_TOKEN`）… GHA とダッシュボード（Vercel）で同じ値にする。値は Secret
+- Gmail の受信箱 … 受信箱ごとの OAuth トークンで読む。相手の箱の数と名前に合わせる（箱の対応は `scripts/jarvis_mail_account.py`）
+- 時刻 … 昼 12:30 平日（`jarvis-mail-action-noon.yml` の cron）、取込 05:00（`install_night_triage_launchd.sh`）、朝は Mac を開いた時（`install_triage_morning_open_launchd.sh`）
+- 調整のつまみ（任意）… `JARVIS_MAIL_ACTION_LIMIT`・`JARVIS_MAIL_ACTION_MUTE_THRESHOLD`・`GENERAL_MAX_THREADS`・`GENERAL_UNREAD_ONLY`・`JARVIS_MAIL_ACTION_STAR_CHECK` ほか `JARVIS_MAIL_ACTION_*`
 - 変数 `JARVIS_IMESSAGE_SEND_TEST_TO` … iMessage 送信係の自分宛てテストの宛先
 - Slack・Todoist の出口 … 相手のワークスペースの Bot・Webhook・Todoist（`SLACK_BOT_TOKEN`・`SLACK_SIGNING_SECRET`・`SLACK_WEBHOOK_AI_TEAM_CONSULT`／`_REPORT`・`TODOIST_API_TOKEN`）。値は Secret
 - スター起票（工程03）… Claude 予定タスク「スター付きメール→Todoist起票」は作った人のアカウントにある。相手は自分のアカウントで作り直し、Gmail ラベル `Todoist済`・Todoist ラベル `スター起票` を用意する
 - まだ変数になっていない所（渡す前に変数へ出すのが残り）:
   - Gmail トークンの既定ファイル名（アカウント別の対応表）… `scripts/jarvis_mail_action_slack_post.py` の先頭の表・`scripts/jarvis_night_triage_general.py` の既定
   - パートナー相談フォルダの Mac 上の既定 … `Path.home()` 以下の CloudStorage フォルダ名が固定（`scripts/jarvis_night_triage.py`・`scripts/jarvis_night_triage_general.py`）
+  - Python の場所・launchd のラベル名 … 111 と同じ（`~/selenium_env/venv/bin/python` 既定・各 install スクリプトの `LABEL`）
   - iMessage 送信アプリ … 既定 `~/Applications/JarvisiMessageSender.app`（変数 `JARVIS_IMESSAGE_SENDER_APP` で変えられる）。bundle id は `launchd/build_imessage_sender_app.sh` に固定（作った人の名前が入る）
+- 未確認: ダッシュボード（Vercel）側に要る環境変数の全部（`MAIL_ACTION_TOKEN` は `apps/jarvis-dashboard/lib/mailActionSlackAction.ts` で確認済み。Slack・Todoist・Supabase の変数名は未確認）／スター起票の予定タスクがどの Gmail 箱を見ているか
 
 ## 入れる物の一覧
 
@@ -139,5 +145,11 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 - Slack アプリ（Bot・Signing Secret・Interactivity の受け口は Jarvis Dashboard）と Todoist の API トークン
 - GHA の定時: `.github/workflows/jarvis-mail-action-noon.yml`（平日 12:30 JST）・`jarvis-mail-action-unseen.yml`（平日 21:00 JST）・`jarvis-dashboard-gmail-triage.yml`（05:00＋日中便）
 - launchd（Mac）: 朝バンドル（`jarvis_morning_mac_refresh`）・`launchd/install_night_triage_launchd.sh`・`launchd/install_imessage_send_worker_launchd.sh`（iMessage を送る時だけ。「メッセージ」の自動操作の許可が要る）
-- Orca「111 夜のまとめ」21:10 の precheck（`scripts/jarvis_night_precheck_114_116.py`）
+- GHA は二重実行の見張り `_kick-guard.yml` も使う
+- Mac の Python 環境: Gmail は `215_kamiooya/C1_cursor/1b_Cursorマニュアル/requirements_gmail.txt`。他は未確認（`--dry-run` で不足を見る）
+- 朝バンドルの launchd: `launchd/install_triage_morning_open_launchd.sh`（ログイン時＋120秒おき。T1・T5）
+- iMessage 送信アプリ: `launchd/build_imessage_sender_app.sh` で `~/Applications/JarvisiMessageSender.app` を作り、「オートメーション › メッセージ」の許可を付ける（作り直すと付け直し）
+- ダッシュボード: `apps/jarvis-dashboard` を Vercel に置き、Slack アプリの Interactivity の Request URL を相手の URL に向ける
+- Claude 予定タスク「スター付きメール→Todoist起票」（平日 8:38）を相手の Claude アカウントで作る
+- Orca「111 夜のまとめ」21:10 の precheck（`scripts/jarvis_night_precheck_114_116.py`）。Orca が無い環境での代わりは未確認
 - 停止スイッチ: `JARVIS_MAIL_ACTION_SLACK_DISABLE=1`・`JARVIS_IMESSAGE_SEND=0`
