@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import {handleSemanticSearch,buildAnswerPrompt} from './handler.ts';
 import {isExcludedForumCategory,isLoanInfoRequest,isLoanCaseRequest,isLoanQuestion,withLoanCaseFooter,LOAN_CASE_FOOTER,LOAN_CASE_NOT_FOUND,LOAN_INFO_PROMPT_RULE,withoutExcludedForum} from '../../../lib/loanForum.ts';
 
-const OLD_FIXED = 'AIナビのチャットではお答えしていません';
+// 12/9〜12/11 の決まった文面だけにあった行（新しい補足にも「お答えしていません」は含まれるので、旧文面にしか無い行で見る。12/14）
+const OLD_FIXED_LINES = ['検索タブのキーワード検索','持ち出すことは禁止','法的な対応','お探しできます','扱わない取り決め'];
+const hasOldFixed = (answer: string) => OLD_FIXED_LINES.some((line) => answer.includes(line));
 
 Deno.test('the footer and the not-found line are single constants with the agreed wording',()=>{
- assert.equal(LOAN_CASE_FOOTER,'融資情報は会員の皆さまの大切な情報のため、AIナビでは扱わない取り決めです。最新の金利・融資条件は、コミュニティの融資情報の投稿を直接ご確認ください。');
+ assert.equal(LOAN_CASE_FOOTER,'コミュニティの「融資情報」は、神大家さん倶楽部の会員の皆さまだけで共有している大切な情報のため、AIナビのチャットではお答えしていません。会員サイトのコミュニティでご確認ください。');
  assert.equal(LOAN_CASE_NOT_FOUND,'該当する成果報告は見つかりませんでした。');
 });
 
@@ -170,7 +172,7 @@ Deno.test('a loan case question (12/9 example) is answered from normal sources w
   const out=await (await call({query:'築10年前後の木造アパートへの滋賀銀行の融資事例を調べて',comment_limit:100,loan_policy:true})).json();
   assert.equal(prompts.length,1);assert.ok(prompts[0].includes(LOAN_INFO_PROMPT_RULE)); // 事例から答える規則
   assert.ok(prompts[0].includes('REPORT-本文'));assert.ok(!prompts[0].includes('LOAN-ONE')); // 融資情報1・2は外したまま
-  assert.ok(!out.answer.includes(OLD_FIXED));
+  assert.ok(!hasOldFixed(out.answer));
   assert.ok(out.answer.startsWith('事例の回答'));assert.ok(out.answer.endsWith('\n\n'+LOAN_CASE_FOOTER));
   assert.deepEqual(out.relatedComments.map((c:any)=>c.comment_id),['report']);
   assert.equal(events.at(-1).meta.loan_case_footer,true);
@@ -196,7 +198,7 @@ Deno.test('the five 12/13 questions are all answered from 成果報告 with the 
    const out=await (await call({query,comment_limit:100,loan_policy:true})).json();
    assert.equal(prompts.length,1,query);assert.ok(prompts[0].includes(LOAN_INFO_PROMPT_RULE),query);
    assert.ok(prompts[0].includes('REPORT-本文'),query);assert.ok(!prompts[0].includes('LOAN-ONE'),query);
-   assert.ok(!out.answer.includes(OLD_FIXED),query);assert.ok(out.answer.startsWith('事例の回答'),query);
+   assert.ok(!hasOldFixed(out.answer),query);assert.ok(out.answer.startsWith('事例の回答'),query);
    assert.equal(out.answer.split(LOAN_CASE_FOOTER).length,2,query);assert.ok(out.answer.endsWith('\n\n'+LOAN_CASE_FOOTER),query);
    assert.deepEqual(out.relatedComments.map((c:any)=>c.comment_id),['report'],query);
    assert.deepEqual(JSON.parse(out.usedSources).comment_ids.filter((id:string)=>id==='loan1'),[],query);
