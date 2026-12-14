@@ -24,7 +24,7 @@
   python3 scripts/jarvis_todoist_312_collect.py --mode reflect --dry-run
 
 環境変数: SLACK_BOT_TOKEN / TODOIST_API_TOKEN / JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY
-任意: SLACK_OWNER_USER_ID（既定 U0C7X79N4P7）/ LOOPWARE_ACCESS_KEY（Slack リンクの署名）/
+任意: SLACK_OWNER_USER_ID（非公開 env からも読む）/ LOOPWARE_ACCESS_KEY（Slack リンクの署名）/
       JARVIS_LOOPWARE_URL / JARVIS_TODOIST_312_COLLECT_DISABLE=1（collect の投稿だけ止める）
 """
 from __future__ import annotations
@@ -46,6 +46,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from jarvis_personal_config import personal_value
 from jarvis_nody_link import link_token, nody_link  # noqa: E402,F401
 from jarvis_todoist_mark import mark_title, strip_mark  # noqa: E402
 
@@ -53,13 +54,13 @@ HERE = Path(__file__).resolve().parent
 JST = timezone(timedelta(hours=9))
 AGENT = "312"
 PROMPT_VERSION = "rule-v1"  # 型で作った3案。AI に替えたら版を上げる
-OWNER_DEFAULT = "U0C7X79N4P7"
+OWNER_DEFAULT = personal_value("SLACK_OWNER_USER_ID")
 CHANNELS = {
-    "consult": "C0C7R0UF3MM",
-    "ai-hub": "C0CA3M5SNNS",
-    "report": "C0C866FNU3C",
+    "consult": personal_value("SLACK_CHANNEL_CONSULT"),
+    "ai-hub": personal_value("SLACK_CHANNEL_AI_HUB"),
+    "report": personal_value("SLACK_CHANNEL_REPORT"),
 }
-WORKSPACE = "aiwsnetwork"
+WORKSPACE = personal_value("SLACK_WORKSPACE_DOMAIN")
 
 LOOPWARE_DEFAULT = "https://jarvis-loopware.vercel.app"
 DONE_REACTIONS = {"white_check_mark", "heavy_check_mark", "ballot_box_with_check", "ok", "+1"}
@@ -378,7 +379,7 @@ OWN_FIRST_RE = re.compile(r"^\s*\d{4}/\d{1,2}/\d{1,2}\s+\d{1,2}:\d{2}\s+松野")
 THANKS_RE = re.compile(r"^(いつも)?(ありがとう|お疲れ|おつかれ|了解|承知|よろしくお願い)\S{0,20}$")
 AUTO_REPLY_RE = re.compile(r"(自動返信|自動送信|auto-?reply|out of office|不在通知|受付完了のお知らせ)", re.I)
 _QUOTE_CUT_RE = re.compile(r"^(>|.*(wrote:|のメッセージ:|からのメッセージ|-----Original Message-----|─{6,}))")
-ACCOUNT_EMAIL = {"admin": "admin@livingsupport-matsu.co.jp", "estate": "matsuno.estate@gmail.com"}
+ACCOUNT_EMAIL = {"admin": personal_value("GMAIL_ADMIN_EMAIL"), "estate": personal_value("GMAIL_ESTATE_EMAIL")}
 CAT_JA = {"partner": "パートナー", "inquiry": "メール", "property": "物件", "self": "自分の送信", "agent": "共有"}
 CH_JA = {"gmail": "メール", "chatwork": "Chatwork", "line": "LINE", "line_oa": "公式LINE", "imessage": "iMessage", "slack": "Slack", "other": "その他"}
 
@@ -446,6 +447,8 @@ def comm_origin(it: dict[str, Any]) -> str:
     th = ref.get("gmail_thread_id")
     if th:
         email = ACCOUNT_EMAIL.get(str(ref.get("account") or it.get("account") or "admin"), ACCOUNT_EMAIL["admin"])
+        if not email:
+            raise ValueError("未設定: GMAIL_ADMIN_EMAIL / GMAIL_ESTATE_EMAIL")
         return f"https://mail.google.com/mail/u/{email}/#all/{th}"
     if ref.get("path"):
         return f"{ref['path']}（{str(ref.get('heading') or '')[:80]}）"
@@ -873,6 +876,18 @@ def main(argv: list[str] | None = None) -> int:
     if miss:
         print("未設定: " + ", ".join(miss), file=sys.stderr)
         return 2
+    if a.mode == "collect":
+        personal = {
+            "SLACK_OWNER_USER_ID": os.environ.get("SLACK_OWNER_USER_ID") or OWNER_DEFAULT,
+            "SLACK_WORKSPACE_DOMAIN": WORKSPACE,
+            "SLACK_CHANNEL_CONSULT": CHANNELS["consult"],
+            "SLACK_CHANNEL_AI_HUB": CHANNELS["ai-hub"],
+            "SLACK_CHANNEL_REPORT": CHANNELS["report"],
+        }
+        missing_personal = [key for key, value in personal.items() if not value]
+        if missing_personal:
+            print("未設定: " + ", ".join(missing_personal), file=sys.stderr)
+            return 2
     now = datetime.now(JST)
     try:
         if a.mode == "reflect":

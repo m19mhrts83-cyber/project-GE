@@ -40,6 +40,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jarvis_heartbeat as hb  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 CONFIG = REPO / "config" / "schedule_watch.yaml"
@@ -780,7 +781,22 @@ def render(rows: list[dict[str, Any]], meta: dict[str, Any]) -> str:
 def load_config(path: Path = CONFIG) -> dict[str, Any]:
     import yaml
 
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    def expand(value: Any) -> Any:
+        if isinstance(value, str):
+            def replace(match: re.Match[str]) -> str:
+                key = match.group(1)
+                configured = personal_value(key)
+                if not configured:
+                    raise ValueError(f"未設定: {key}（config/personal.example.env 参照）")
+                return configured
+            return re.sub(r"\$\{([A-Z][A-Z0-9_]*)\}", replace, value)
+        if isinstance(value, dict):
+            return {expand(k): expand(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [expand(v) for v in value]
+        return value
+
+    return expand(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
 
 
 def main(argv: list[str] | None = None) -> int:
