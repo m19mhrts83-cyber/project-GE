@@ -6,7 +6,15 @@ import Icon from "@/components/Icon";
 import { GlobalUndoKey, ToastProvider } from "@/components/Toast";
 import type { NavCounts } from "@/lib/navBadges";
 import { badgeForHref } from "@/lib/navBadges";
-import { HOME_NAV, NAV_GROUPS } from "@/lib/nav";
+import { HOME_NAV } from "@/lib/nav";
+import {
+  SIDEBAR_GROUPS,
+  SIDEBAR_STORAGE_KEY,
+  parseSidebarExpanded,
+  sidebarItems,
+  isNavActive as isActive,
+  type SidebarExpanded,
+} from "@/lib/sidebarNav";
 
 type Props = {
   active: string;
@@ -15,12 +23,6 @@ type Props = {
   children: React.ReactNode;
 };
 
-function isActive(active: string, href: string): boolean {
-  if (href === "/") return active === "/";
-  if (active === href) return true;
-  return active.startsWith(href.endsWith("/") ? href : `${href}/`);
-}
-
 export default function ShellFrame({
   active,
   email,
@@ -28,6 +30,23 @@ export default function ShellFrame({
   children,
 }: Props) {
   const [navOpen, setNavOpen] = useState(false);
+  const [expanded, setExpanded] = useState<SidebarExpanded>({});
+  useEffect(() => {
+    try {
+      setExpanded(parseSidebarExpanded(window.localStorage.getItem(SIDEBAR_STORAGE_KEY)));
+    } catch {
+      // ストレージを使えないブラウザでも開閉できる。
+    }
+  }, []);
+  const toggleGroup = (id: string) => {
+    const next = { ...expanded, [id]: !expanded[id] };
+    setExpanded(next);
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // 保存できない時も、この画面の操作は続ける。
+    }
+  };
   // スマホ: 下へ読み進める間はメニューボタンを隠し、本文の字に重ねない。上へ戻すと出る（2026-12-06）
   const [toggleHidden, setToggleHidden] = useState(false);
   useEffect(() => {
@@ -148,43 +167,58 @@ export default function ShellFrame({
             <span>移動・検索</span>
             <kbd>⌘K</kbd>
           </button>
-          <a
-            href={HOME_NAV.href}
-            className={`side-link side-link-home${
-              isActive(active, HOME_NAV.href) ? " active" : ""
-            }`}
-            onClick={closeNav}
-          >
-            <span className="side-link-label">
-              <Icon name={HOME_NAV.icon ?? "home"} />
-              {HOME_NAV.label}
-            </span>
-          </a>
-          {NAV_GROUPS.map((g) => (
-            <div key={g.title} className="side-group">
-              <div className="side-group-title">{g.title}</div>
-              {g.items.map((n) => (
-                <a
-                  key={n.href}
-                  href={n.href}
-                  className={`side-link${
-                    !n.external && isActive(active, n.href) ? " active" : ""
-                  }`}
-                  onClick={closeNav}
-                  {...(n.external
-                    ? { target: "_blank", rel: "noopener noreferrer" }
-                    : {})}
+          <nav aria-label="メインナビゲーション">
+            <a
+              href={HOME_NAV.href}
+              aria-current={isActive(active, HOME_NAV.href) ? "page" : undefined}
+              className={`side-link side-link-home${
+                isActive(active, HOME_NAV.href) ? " active" : ""
+              }`}
+              onClick={closeNav}
+            >
+              <span className="side-link-label">
+                <Icon name={HOME_NAV.icon ?? "home"} />
+                {HOME_NAV.label}
+              </span>
+            </a>
+            {SIDEBAR_GROUPS.map((g) => (
+              <div key={g.id} className="side-group">
+                <button
+                  type="button"
+                  className="side-group-title side-group-toggle"
+                  aria-expanded={!!expanded[g.id]}
+                  aria-controls={`side-group-${g.id}`}
+                  onClick={() => toggleGroup(g.id)}
                 >
-                  <span className="side-link-label">
-                    <Icon name={n.icon ?? "folder"} />
-                    {n.label}
-                    {n.external ? " ↗" : ""}
-                  </span>
-                  {renderBadge(n.href)}
-                </a>
-              ))}
-            </div>
-          ))}
+                  <span>{g.title}</span>
+                  <span aria-hidden="true">{expanded[g.id] ? "⌃" : "⌄"}</span>
+                </button>
+                <div id={`side-group-${g.id}`}>
+                  {sidebarItems(g, !!expanded[g.id], active).map((n) => (
+                    <a
+                      key={n.href}
+                      href={n.href}
+                      aria-current={!n.external && isActive(active, n.href) ? "page" : undefined}
+                      className={`side-link${
+                        !n.external && isActive(active, n.href) ? " active" : ""
+                      }`}
+                      onClick={closeNav}
+                      {...(n.external
+                        ? { target: "_blank", rel: "noopener noreferrer" }
+                        : {})}
+                    >
+                      <span className="side-link-label">
+                        <Icon name={n.icon ?? "folder"} />
+                        {n.label}
+                        {n.external ? " ↗" : ""}
+                      </span>
+                      {renderBadge(n.href)}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </nav>
           <div className="side-note">
             {email ?? "—"}
             <br />
