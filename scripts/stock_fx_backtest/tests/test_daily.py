@@ -105,8 +105,10 @@ class DailyTest(unittest.TestCase):
         c=dict(self.repo.universe.resolve('c2'),cik='123')
         recent=dict(accessionNumber=['0000000123-26-000001','0000000123-26-000002','0000000123-26-000003'],
                     form=['8-K','8-K','10-Q'],items=['2.02','5.02',''],
-                    acceptanceDateTime=['2026-12-14T23:00:00Z','2026-12-14T23:00:00Z','2026-12-20T23:00:00Z'],
+                    acceptanceDateTime=['2026-12-13T23:00:00Z','2026-12-14T23:00:00Z','2026-12-20T23:00:00Z'],
                     primaryDocument=['earnings.htm','other.htm','future.htm'],reportDate=['2026-09-30']*3)
+        older=dict(accessionNumber='0000000123-26-000000',form='8-K',items='2.02',acceptanceDateTime='2026-12-01T23:00:00Z',primaryDocument='older.htm',reportDate='2026-06-30')
+        for key,value in older.items(): recent[key].append(value)
         sub=dict(cik=123,tickers=['SYNTH'],filings=dict(recent=recent))
         http=Mock(key=None)
         def get(url):

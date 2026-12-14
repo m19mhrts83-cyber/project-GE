@@ -129,7 +129,9 @@ class HTTP:
                     raise FetchError("HTTP_" + str(exc.code)) from None
                 time.sleep(min(30, 2 ** (attempt + 1)))
             except (urllib.error.URLError, TimeoutError, OSError):
-                raise FetchError("network_unavailable") from None
+                if attempt == 2:
+                    raise FetchError("network_unavailable") from None
+                time.sleep(2 ** (attempt+1))
 
 
 def envelope(response):
@@ -375,6 +377,8 @@ class Daily:
                 baseline.append(item)
         # Only bootstrap older material once per company; subsequent runs use last
         # successful scan, including submissions missed during downtime.
+        if self.repo.db.execute('SELECT 1 FROM daily_announcements WHERE company_id=? LIMIT 1',(c['company_id'],)).fetchone():
+            baseline=[]
         prior = self.repo.db.execute("SELECT payload FROM daily_observations WHERE company_id=? AND kind='submissions' AND status='succeeded' ORDER BY day DESC LIMIT 1", (c["company_id"],)).fetchone()
         if prior:
             since = json.loads(prior[0])["acquired_at"]
