@@ -69,7 +69,9 @@
 - 正本: `lib/loanForum.ts`（分類の先頭一致・融資の質問の判定・末尾の1行の文言）。
 - 検索タブの一覧: 外さない（12/10 A）。12/9〜12/10 の間は運営・松野さんだけ raimo-auth で外していた。
 - Q&A: `semantic-search` が意味検索で拾った投稿の分類を引き、融資情報1・2を除く（引けない時は投稿を使わない）。グルコン融資一覧（`glucon_loan_table`）もフォーラムの投稿は使わず字幕だけで作る。
-- 融資の質問（`isLoanQuestion`＝最新の融資情報を求める `isLoanInfoRequest`＋事例・体験の `isLoanCaseRequest`）: 12/13 目黒さん依頼で、成果報告を指定していない質問（「最新の融資情報を教えて」「最新の○○銀行の金利は？」「融資情報1を一覧にして」）も含め、すべて成果報告など通常の検索（融資情報1・2は除く）から答え、末尾に1行 `LOAN_CASE_FOOTER`（「融資情報は会員の皆さまの大切な情報のため、AIナビでは扱わない取り決めです。最新の金利・融資条件は、コミュニティの融資情報の投稿を直接ご確認ください。」）を添える。該当する事例が無い時は `LOAN_CASE_NOT_FOUND`（「該当する成果報告は見つかりませんでした。」）＋同じ1行。12/9〜12/11 の決まった文面（「AIナビのチャットではお答えしていません…」＋持ち出し禁止の文）と回答AIの印 `[[LOAN_INFO_EXCLUDED]]` はやめた。講座動画の中の融資の話は対象外（字幕から答える、補足なし）。検索の記録の meta に `loan_case_footer: true`。
+- 融資の質問（`isLoanQuestion`＝最新の融資情報を求める `isLoanInfoRequest`＋事例・体験の `isLoanCaseRequest`）: 12/13 目黒さん依頼で、成果報告を指定していない質問（「最新の融資情報を教えて」「最新の○○銀行の金利は？」「融資情報1を一覧にして」）も含め、すべて成果報告など通常の検索（融資情報1・2は除く）から答え、末尾に1行 `LOAN_CASE_FOOTER`（「コミュニティの「融資情報」は、神大家さん倶楽部の会員の皆さまだけで共有している大切な情報のため、AIナビのチャットではお答えしていません。会員サイトのコミュニティでご確認ください。」）を添える。該当する事例が無い時は `LOAN_CASE_NOT_FOUND`（「該当する成果報告は見つかりませんでした。」）＋同じ1行。12/9〜12/11 の決まった文面（「AIナビのチャットではお答えしていません…」＋持ち出し禁止の文）と回答AIの印 `[[LOAN_INFO_EXCLUDED]]` はやめた。講座動画の中の融資の話は対象外（字幕から答える、補足なし）。検索の記録の meta に `loan_case_footer: true`。
+- 12/14 16:04 目黒さん指定で `LOAN_CASE_FOOTER` を「コミュニティの「融資情報」は、神大家さん倶楽部の会員の皆さまだけで共有している大切な情報のため、AIナビのチャットではお答えしていません。会員サイトのコミュニティでご確認ください。」に統一。
+- **反映の注意（12/14 の取りこぼし）**: チャットの答えは `raimo-auth` が `semantic-search/handler.ts` を取り込んで同じ関数の中で作る（`raimo-auth/index.ts` の `semantic:handleSemanticSearch`）。`handler.ts`・`lib/loanForum.ts` など semantic-search 側を直した時は、`semantic-search` だけでなく **`raimo-auth` も必ず deploy** する。#1098/#1099 は semantic-search だけ deploy したため、チャットは 12/11 版の決まった文面のままだった。
 - 文面の差し替え: 末尾の1行は `LOAN_CASE_FOOTER`、事例なしの文は `LOAN_CASE_NOT_FOUND`（`lib/loanForum.ts`）、画面の札の文言は `app.js` の `MEMBER_NOTICE_TEXT`。それぞれそこだけ変える。
 - 共通回答キャッシュの鍵を `qa-cache-v3` に変えた（会員にも外していた間の使い回しを読まない）。
 - 本番反映: Edge Function `semantic-search,raimo-auth` と、Raimo の画面・API（`publish_raimo_1346.py`）の両方。
