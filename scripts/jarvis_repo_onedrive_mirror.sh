@@ -32,7 +32,10 @@ REPO_DIR="${HOME}/git-repos"
 ONEDRIVE_ROOT="${HOME}/Library/CloudStorage/OneDrive-個人用"
 DEST="${ONEDRIVE_ROOT}/999_ドキュメント/git-repos_code_mirror"
 MARKER=".jarvis_repo_mirror"
-SENTINEL="${ONEDRIVE_ROOT}/.849C9593-D756-4E56-8D6E-42412F2A707B"
+# OneDrive 自身の隠し印（.849C...）は消えることがあるため頼らない。
+# 自前の印を 999_ドキュメント 内に置き、実在と CloudStorage 配下かで未マウントを判定する。
+CLOUD_BASE="${HOME}/Library/CloudStorage"
+SENTINEL="${ONEDRIVE_ROOT}/999_ドキュメント/.jarvis_mount_sentinel"
 
 APPLY=0
 INIT=0
@@ -62,8 +65,21 @@ die() { print -u2 "[mirror][ERROR] $*"; exit 1 }
 # ---- 前提チェック（未マウント時に転送・削除しない）------------
 [[ -d "${REPO_DIR}/.git" ]] || die "リポジトリが見つかりません: ${REPO_DIR}"
 [[ -d "${ONEDRIVE_ROOT}" ]] || die "OneDrive が未マウントです: ${ONEDRIVE_ROOT}"
-[[ -e "${SENTINEL}" ]]      || die "OneDrive のマウント検証に失敗（sentinel 無し）: ${ONEDRIVE_ROOT}"
-[[ -d "${ONEDRIVE_ROOT}/999_ドキュメント" ]] || die "退避先の親がありません: 999_ドキュメント"
+[[ -d "${ONEDRIVE_ROOT}/999_ドキュメント" ]] || die "退避先の親がありません（未マウントの疑い）: 999_ドキュメント"
+# 実体がクラウドストレージ配下か（ローカルの空フォルダ・別ボリュームへの誤書き込み防止）
+_real_root="${ONEDRIVE_ROOT:A}"
+_real_base="${CLOUD_BASE:A}"
+[[ "${_real_root}" == "${_real_base}"/* ]] || die "写し先が CloudStorage 配下ではありません: ${_real_root}"
+# 自前の印: 無ければ初回に1回だけ作る（親が実在・クラウド配下と確認済みの時のみ）
+if [[ ! -e "${SENTINEL}" ]]; then
+  if [[ "$APPLY" -eq 1 ]]; then
+    print -r -- "jarvis repo mirror mount sentinel (do not delete)" > "${SENTINEL}" \
+      || die "自前の印を作れません: ${SENTINEL}"
+    print -- "[mirror] 自前の印を作成: ${SENTINEL}"
+  else
+    print -- "[mirror] 自前の印が未作成（--apply の初回に作成）: ${SENTINEL}"
+  fi
+fi
 
 cd "$REPO_DIR"
 
