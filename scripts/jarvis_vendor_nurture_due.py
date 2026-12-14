@@ -89,6 +89,11 @@ def _area_line(template: dict[str, Any], list_region: str) -> str:
     return str(lines.get(region) or lines.get("default") or "愛知・岐阜・三重")
 
 
+def from_email(template: dict[str, Any]) -> str:
+    """送り元メール。変数 VENDOR_OUTREACH_FROM_EMAIL があればそれ、無ければ設定の from_email。"""
+    return (os.environ.get("VENDOR_OUTREACH_FROM_EMAIL") or "").strip() or str(template.get("from_email") or "")
+
+
 def render_template(
     template: dict[str, Any],
     *,
@@ -103,6 +108,7 @@ def render_template(
     body = raw.format(
         vendor_name=vendor_name or "ご担当者",
         area_line=_area_line(template, list_region),
+        from_email=from_email(template),
     )
     return subject, body
 
@@ -316,7 +322,7 @@ def main() -> int:
             short=args.short,
         )
         print(f"📎 nurture 定型 preview · id={template.get('id')} · approved={template.get('approved')}")
-        print(f"From: {template.get('from_name')} <{template.get('from_email')}>")
+        print(f"From: {template.get('from_name')} <{from_email(template)}>")
         print(f"件名: {subj}")
         print("---")
         print(body.rstrip())

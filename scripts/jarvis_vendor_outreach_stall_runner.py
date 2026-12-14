@@ -152,7 +152,8 @@ S2_STALE_REFILL_COOLDOWN_HOURS = 24
 # --- 送り手（2026-12-13 松野さん #ops・000 大佐指示）---
 # S2 のフォーム送信は番頭さん（VM）だけ。ホークは S2 を送らない（二重送信防止）。
 # S4・S9 の担当は変えない（従来どおり Grok／ホーク。S9 の曜日分担は 62_）。
-BANTO_SLACK_ID = "U0CM0MLFBGT"
+# 番頭さんの Slack ID は変数 SLACK_BANTO_USER_ID（config/personal.example.env）。無い時は従来の値。
+BANTO_SLACK_ID = (os.environ.get("SLACK_BANTO_USER_ID") or "").strip() or "U0CM0MLFBGT"
 LANE_SENDER: dict[str, str] = {"s2": "番頭さん"}
 DEFAULT_SENDER = "Grok"
 
