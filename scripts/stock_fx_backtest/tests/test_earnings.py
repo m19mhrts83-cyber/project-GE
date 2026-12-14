@@ -326,6 +326,10 @@ class ResearchTest(unittest.TestCase):
         self.assertEqual(a["cases"], b["cases"])
         self.assertEqual(self.repo.db.execute("SELECT COUNT(*) FROM backtest_runs").fetchone()[0], 1)
         self.assertTrue(all(x["median_pct"] is None for x in a["distribution"]))
+        self.assertEqual(len(a["config"]["code_version"]), 64)
+        self.repo.policy("fixture", dict(enabled=True, reviewed_at="2020-07-01"))
+        revised_policy = run_review(self.repo, [self.case], self.cost)
+        self.assertNotEqual(a["run_id"], revised_policy["run_id"])
 
     def test_small_capital_fee_model_changes_result_and_lot(self):
         self.setup_market()
@@ -402,5 +406,6 @@ class WindowTest(unittest.TestCase):
         for s in [*closed, {}, {"checked_at": "unknown"}]:
             self.assertFalse(check_ai_window(n, s, 1)["open"])
         self.assertFalse(check_ai_window(n, snap, 0)["open"])
+        self.assertFalse(check_ai_window(n.replace(tzinfo=None), snap, 1)["open"])
         # Gate is pure; no executable/subprocess/client is accepted or called.
         self.assertNotIn("subprocess", check_ai_window.__globals__)

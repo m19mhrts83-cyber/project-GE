@@ -11,6 +11,7 @@ import json
 import math
 import statistics
 from datetime import date, datetime
+from pathlib import Path
 
 from ..costs import eshiten_kobetsu
 from ..paper_ledger import MARKETS, first_fill_session
@@ -279,10 +280,16 @@ def distribution(cases):
 
 
 def run_review(repo, cases, cost_model):
+    package = Path(__file__).resolve().parent
+    code_hash = digest([(p.name, digest(p.read_bytes())) for p in sorted(package.glob("*.py"))] +
+                       [(name, digest((package.parent / name).read_bytes())) for name in ("scorecard.py", "paper_ledger.py", "costs.py")])
     config = {"rules": RULES, "rule_version": RULE_VERSION, "cost_model": cost_model,
               "cases": cases, "universe_hash": repo.universe.hash,
-              "data_hash": digest([tuple(r) for table in ("filings", "prices", "corporate_actions", "valuations") for r in repo.db.execute("SELECT * FROM " + table + " ORDER BY id")]),
-              "strategy_id": "earnings-v1", "tried_exit_rules": 2, "seed": 0, "trial_start": None}
+              "data_hash": digest([tuple(r) for table in ("filings", "financials", "prices", "corporate_actions", "valuations") for r in repo.db.execute("SELECT * FROM " + table + " ORDER BY id")]),
+              "code_version": code_hash,
+              "source_policies": {r[0]: json.loads(r[1]) for r in repo.db.execute("SELECT * FROM source_policies ORDER BY source")},
+              "strategy_id": "earnings-v1", "tried_exit_rules": 2, "seed": 0,
+              "trial_start": min((stamp(c["entry_known_at"]) for c in cases), default=None)}
     run_id = digest(config)
     results = [compare_case(repo, c, cost_model) for c in cases]
     report = {"run_id": run_id, "config": config, "cases": results, "distribution": distribution(results),

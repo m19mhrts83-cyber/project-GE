@@ -203,11 +203,14 @@ def coverage(repo):
                     "period_max": max((r["period_end"] for r in rows), default=None),
                     "periods": len(set((r["period_start"], r["period_end"]) for r in rows)),
                     "facts": len(rows), "verified_facts": sum(r["status"] == "verified" for r in rows),
+                    "retrieved_at_max": repo.db.execute("SELECT MAX(retrieved_at) FROM filings WHERE company_id=?", (c["company_id"],)).fetchone()[0],
+                    "metric_presence_pct": round(100 * sum(any(r["metric"] == m for r in rows) for m in TAGS) / len(TAGS), 2),
+                    "metric_presence_note": "any-period presence among canonical metrics; not full-period completeness or review accuracy",
                     "acceptance_time_facts": sum(bool(r["announced_at"]) for r in rows),
                     "metrics": {m: {"count": sum(r["metric"] == m for r in rows),
                                      "periods": len(set((r["period_start"], r["period_end"]) for r in rows if r["metric"] == m))} for m in TAGS},
                     "missing_metrics": [m for m in TAGS if not any(r["metric"] == m for r in rows)],
-                    "year_metric_coverage": {y: sorted(ms) for y, ms in sorted(by_year.items())},
+                    "year_metric_coverage": {y: {"metrics": sorted(ms), "canonical_presence_pct": round(100 * len(set(TAGS) & ms) / len(TAGS), 2)} for y, ms in sorted(by_year.items())},
                     "blockers": (["EDINET/J-Quants registration required; no connection attempted"] if c["market"] == "JP" else [])
                                 + ["official long/latest price, dividend, split, FX series absent", "guidance/one-offs need source review"]})
     return {"universe_version": repo.universe.version, "universe_hash": repo.universe.hash,

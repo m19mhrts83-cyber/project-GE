@@ -10,9 +10,10 @@ from .model import finite, stamp
 
 
 def check_ai_window(now, usage_snapshot, pending_count):
-    result = dict(open=False, engine=None, checked_at=stamp(now.isoformat()), reset_at=None,
+    result = dict(open=False, engine=None, checked_at=None, reset_at=None,
                   remaining_percent=None, reason="invalid_or_closed", policy_version="earnings-gate-v1")
     try:
+        result["checked_at"] = stamp(now.isoformat())
         checked = datetime.fromisoformat(stamp(usage_snapshot["checked_at"]))
         age = (now - checked).total_seconds()
         if not 0 <= age <= 900 or not isinstance(pending_count, int) or pending_count <= 0:
