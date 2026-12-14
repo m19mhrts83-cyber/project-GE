@@ -37,8 +37,9 @@ def ingest_bars(repo,c,response):
                     raise FetchError("invalid_history_bar")
             payload=dict(original=item,raw_path=raw_path,adjusted=False,currency="USD",
                          provider_bar_timestamp=dt.isoformat(),session_date=session,
-                         open_definition="provider aggregate window, not confirmed regular-session opening auction",
-                         fill_eligible=False,research_eligible=False,needs_regular_session_verification=True)
+                         open_definition="provider regular-session eligible OHLC, 09:30-16:00 ET; exact opening auction unverified",
+                         definition_source="https://massive.com/blog/us-equities-move-to-23-5-trading",
+                         fill_eligible=False,research_eligible=False,needs_opening_auction_verification=True)
             key=digest([c["company_id"],session,response["sha256"]])
             repo.db.execute("INSERT OR IGNORE INTO market_history VALUES (?,?,?,?,?,?,?)",
                 (key,c["company_id"],session,response["retrieved_at"],response["url"],response["sha256"],json.dumps(payload)))
