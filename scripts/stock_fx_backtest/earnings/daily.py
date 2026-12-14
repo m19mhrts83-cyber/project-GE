@@ -510,6 +510,8 @@ class Daily:
             run_part(self.repo,self.day,c["company_id"],"price",lambda c=c:self.price(c),"https://api.massive.com/v1/open-close/"+c["symbol"])
         for c in self.companies:
             cid=c["company_id"]
+            if c['market']=='JP':
+                run_part(self.repo,self.day,cid,'price',lambda:dict(status='pending',reason='japanese_daily_price_source_not_connected; no registration attempted',acquired_at=now()))
             if c.get("cik"):
                 run_part(self.repo,self.day,cid,"submissions",lambda c=c:self.submissions(c),f"https://data.sec.gov/submissions/CIK{int(c['cik']):010d}.json")
                 def facts(c=c):

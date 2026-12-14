@@ -72,7 +72,7 @@ class DailyTest(unittest.TestCase):
         http.get.side_effect=FetchError('HTTP_403')
         d=Daily(self.repo,dict(companies=['c0'],price_companies=['c2']),http,'2026-12-15')
         r=d.run(Path(self.tmp.name)/'reports')
-        self.assertEqual(r['totals'],dict(succeeded=1,pending=3,failed=1))
+        self.assertEqual(r['totals'],dict(succeeded=1,pending=4,failed=1))
         self.assertEqual(r['ai_calls'],0)
         self.assertEqual(r['score_pending'],1)
         self.assertEqual(self.repo.db.execute('select count(*) from daily_observations where source_url is null or version is null or acquired_at is null').fetchone()[0],0)
