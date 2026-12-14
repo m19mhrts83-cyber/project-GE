@@ -91,6 +91,21 @@ description: >-
 - CLI: `scripts/jarvis_todoist_313_digest.py`（L1→#consult→了承後close）
 - 社員 312（起票）: `docs/AIエージェントチーム/300_品質・タスク運用管理室/312_Todoist起票整理係/CLAUDE.md`
 
+## 人に渡す時に変える所
+
+- `config/personal.example.env` を見て、本人の `SLACK_OWNER_USER_ID`、3つの `SLACK_CHANNEL_*`、`SLACK_WORKSPACE_DOMAIN`、`GMAIL_ADMIN_EMAIL`・`GMAIL_ESTATE_EMAIL` を相手の値にする。本物は非公開 `.env.jarvis_private` に置く。
+- 312 collect は環境変数を優先し、空・未設定なら作業リポまたはホーム配下 `git-repos` の非公開 env を読む。別の場所は `JARVIS_ENV_FILE` で指定する。GHA は同名のリポジトリ Secrets に登録する。
+- `config/todoist_projects.yaml` のレーン・プロジェクト、対象ラベル、コメントの名乗りと完了承認者を相手の運用に合わせる。313 の「確認のみ」の範囲と了承の境界を先に確認する。
+- 定時の見張りを使う場合は `SCHEDULE_WATCH_LAUNCHD_PREFIX` と `SCHEDULE_WATCH_FAMILY_JOB_PREFIX` を相手の launchd ラベルに合わせる。末尾の区切りも含める。
+- 文面・判定に残る本人の名前は引き渡し前に確認する（今週の変更では名前の直書きは対象外）。
+
+## 入れる物の一覧
+
+- Python 3.11 以上と、このリポの `scripts/`・`config/`。定時の見張りには PyYAML が必要。
+- Todoist の接続（`TODOIST_API_TOKEN`）、Slack Bot と投稿先 Webhook、Supabase の `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`。秘密は非公開 env または GHA Secrets に置く。
+- 312 の起票候補と313 の完了候補を扱う Nody（`apps/loopware`）と、既存のテーブル・判断ログ。リンク署名には `LOOPWARE_ACCESS_KEY` を設定する。
+- 定時を使う場合は `.github/workflows/todoist-312-collect.yml` と既存313の定時を確認する。Mac の定時監視は `launchd/schedule_watch_runner.sh` を使う。スキルを渡すだけでは定時を有効にしない。
+
 ## やらないこと
 
 - 要判断を黙って close

@@ -157,6 +157,14 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
 ## 8. 改善ログ
 
+### 個人設定の受け渡し（2026-12-14）
+
+- `jarvis_todoist_312_collect.py` の Slack 本人・チャンネル・ワークスペースと Gmail アカウントは `config/personal.example.env` の変数で設定する。実値は非公開 env に置く。名前を使う既存の判定・文面は今回の対象外。
+- 環境変数が空・未設定なら `scripts/jarvis_personal_config.py` が `JARVIS_ENV_FILE` → 作業リポの `.env.jarvis_private` → ホーム配下 `git-repos/.env.jarvis_private` の順に読む。値の実行・出力はしない。設定が無い collect は API 取得前に変数名だけを示して停止する。
+- GHA `todoist-312-collect.yml` は同名のリポジトリ Secrets を渡す。Mac の既存値も非公開 env に退避し、公開コードに実値の既定値を残さない。
+- 定時監視の `config/schedule_watch.yaml` は `SCHEDULE_WATCH_LAUNCHD_PREFIX` と `SCHEDULE_WATCH_FAMILY_JOB_PREFIX` を読む。空なら同じ非公開 env に戻り、どこにも無ければ設定不足として止める（全定時を誤収集しない）。
+- 掃除スキルの引き渡し前提・必要な物は `.agents/skills/todoist-batch-sweep/SKILL.md` の2節を参照。
+
 | 日付 | 変更 |
 |---|---|
 | 2026-10-09 | ビルダー構成に合わせ候補フォルダ作成（ID 312） |
