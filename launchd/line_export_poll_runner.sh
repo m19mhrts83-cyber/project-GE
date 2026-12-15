@@ -13,6 +13,8 @@ mkdir -p "$LOG_DIR"
 STAMP="$(date +%Y%m%d_%H%M%S)"
 LOG="${LOG_DIR}/poll_${STAMP}.log"
 LOCK_DIR="${LOG_DIR}/poll.lock"
+# 定時の見張り（419）: この runner から来た回だけ本体が見た件数を書く（docs/AIエージェントチーム/73_）
+export JARVIS_HEARTBEAT_JOB="launchd:jarvis.line-export-poll"
 
 # 多重起動防止。stale lock（15分超）は回収する。
 acquired=0
