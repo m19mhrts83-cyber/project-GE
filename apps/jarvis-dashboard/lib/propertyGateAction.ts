@@ -69,6 +69,15 @@ export function parseAction(raw: string | null | undefined): GateAction | null {
   return null;
 }
 
+/** 値に残った HTML のタグ（<br> など）を落とす。 */
+function stripTags(s: string): string {
+  return s
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&lt;\/?[a-z][^&]*?&gt;/gi, " ")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+}
+
 function esc(s: string): string {
   return s
     .replace(/&/g, "&amp;")
@@ -152,15 +161,25 @@ export function judgmentDetailHtml(
     sj.grok && typeof sj.grok === "object"
       ? (sj.grok as Record<string, unknown>)
       : {};
+  // 114 の「最低限の調べ」（カードを出す前に Mac の 114 が残した行と値。無ければ使わない）
+  const pre =
+    sj.gate_precheck && typeof sj.gate_precheck === "object"
+      ? (sj.gate_precheck as Record<string, unknown>)
+      : null;
+  // 調べ欄と同じ値（view）。ホークの調査がある欄はそちらを優先し、空の欄だけ埋める
+  const pv =
+    pre?.view && typeof pre.view === "object"
+      ? (pre.view as Record<string, unknown>)
+      : {};
   const pick = (...keys: string[]) => {
     for (const k of keys) {
-      const v = g[k] ?? sj[k];
-      if (v !== undefined && v !== null && String(v).trim()) return String(v).trim();
+      const v = g[k] ?? sj[k] ?? pv[k];
+      if (v !== undefined && v !== null && String(v).trim()) return stripTags(String(v));
     }
     return "—";
   };
   let price = "—";
-  const pm = deal.price_man ?? g.price_man;
+  const pm = pv.price_man ?? deal.price_man ?? g.price_man;
   if (pm !== undefined && pm !== null && pm !== "") {
     const n = Number(pm);
     price = Number.isFinite(n) ? `${Math.round(n)}万` : `${pm}万`;
@@ -220,7 +239,7 @@ export function judgmentDetailHtml(
         })();
 
   const isAp = /AP|アパート|一棟|マンション|収益/i.test(
-    `${deal.structure || ""} ${deal.title || ""}`,
+    `${deal.structure || pv.structure || ""} ${deal.title || ""}`,
   );
   const landThreshold = isAp ? 150 : 100;
   const landPrimary = num(landRatioText);
@@ -242,7 +261,7 @@ export function judgmentDetailHtml(
     }
   }
 
-  const yRaw = deal.yield_pct;
+  const yRaw = pv.yield_pct ?? deal.yield_pct;
   let yPct: number | null = null;
   if (yRaw != null && Number.isFinite(Number(yRaw))) {
     const n = Number(yRaw);
@@ -365,14 +384,14 @@ export function judgmentDetailHtml(
         .join("\n")
     : `<li class="note">履歴はまだありません。</li>`;
 
-  // 114 の「最低限の調べ」（カードを出す前に Mac の 114 が残した行。無ければ出さない）
-  const pre =
-    sj.gate_precheck && typeof sj.gate_precheck === "object"
-      ? (sj.gate_precheck as Record<string, unknown>)
-      : null;
+  // 元メールの HTML の改行（<br> など）が残っていても、文字として出さない
   const preLines = Array.isArray(pre?.lines)
-    ? (pre?.lines as unknown[]).map((x) => String(x ?? "")).slice(0, 80)
+    ? (pre?.lines as unknown[]).map((x) => stripTags(String(x ?? ""))).slice(0, 80)
     : [];
+  const priorFlag = pre?.prior_flag ? stripTags(String(pre.prior_flag)) : "";
+  const priorHtml = priorFlag
+    ? `<p class="pending">⚠️ ${esc(priorFlag)}（今の振分は変えていません）</p>`
+    : "";
   const precheckHtml = preLines.length
     ? `<div class="pre">${preLines
         .map((ln) =>
@@ -440,6 +459,7 @@ export function judgmentDetailHtml(
     <div class="vd">${esc(yVerdict)}</div>
   </div>
 </div>
+${priorHtml}
 ${precheckHtml}
 <h2>判断材料の表</h2>
 <table><tbody>${tr}</tbody></table>

@@ -47,7 +47,22 @@ KIND_LABEL = {
     "own_form_receipt": "自分が送った問合せフォームの受付控え",
     "own_handoff_copy": "自分たちが送った問合せ依頼メールの控え",
     "no_listing_reply": "「紹介できる物件はない」という返信",
+    "multi_listing_digest": "複数の物件をまとめたお知らせメール",
 }
+# C の理由に出す言い方（物件そのものが無い型は「物件ではない」、まとめメールは別の内訳）
+KIND_C_REASON = {"multi_listing_digest": "まとめメール（複数の物件）は1物件として出さない"}
+_DIGEST_TITLE = re.compile(r"[(（]\s*(\d+)\s*件\s*[)）]")
+
+
+def is_multi_listing_digest(title: str) -> bool:
+    """件名に「（5件）」のような件数がある、新着・値下げ物件のまとめメールか（2件以上）。"""
+    t = nfkc(title)
+    m = _DIGEST_TITLE.search(t)
+    return bool(m and int(m.group(1)) >= 2 and re.search(r"物件|新着|値下げ", t))
+
+
+def c_reason(kind: str) -> str:
+    return KIND_C_REASON.get(kind) or f"物件ではない（{KIND_LABEL.get(kind, kind)}）"
 
 # 最低限の材料（どれかが無ければ「材料不足」）。config の b_precheck.required で変えられる
 DEFAULT_REQUIRED = ("location_town", "price", "kind_or_structure", "built", "yield_or_rent")
@@ -128,6 +143,8 @@ def mail_kind(deal: dict[str, Any], text: str | None = None) -> str:
         return r
     if not intro and is_own_form_receipt(title, body):
         return "own_form_receipt"
+    if not intro and is_multi_listing_digest(title):
+        return "multi_listing_digest"
     return KIND_LISTING
 
 
@@ -151,18 +168,75 @@ _LABELS: dict[str, str] = {
 }
 _KIND_WORDS = (
     ("戸建", r"戸建|一戸建|一軒家"),
-    ("一棟アパート", r"一棟アパート|1棟アパート|アパート"),
-    ("一棟マンション", r"一棟マンション|1棟マンション|一棟ビル|ビル"),
+    ("一棟アパート", r"一棟アパート|1棟アパート|アパート|(?<![A-Za-z])AP(?![A-Za-z])"),
+    ("一棟マンション", r"一棟(?:売り)?マンション|1棟(?:売り)?マンション|一棟ビル|ビル"),
     ("区分", r"区分マンション|区分"),
     ("土地", r"売土地|売地"),
 )
 _STRUCT_WORDS = r"(木造|軽量鉄骨造?|重量鉄骨造?|鉄骨鉄筋コンクリート造?|鉄筋コンクリート造?|鉄骨造|SRC造?|RC造?|S造)"
 
 
+_PRICE_YIELD = re.compile(
+    r"価格\s*/\s*利回り\s*[:：]?\s*((?:\d+(?:\.\d+)?億)?[\d,]*(?:\.\d+)?万?円)(?:\s*/\s*(\d+(?:\.\d+)?)\s*%)?"
+)
+_AREA_STATION = re.compile(
+    r"^[ \t]*(\S{2,4}?[都道府県]\S{1,12}?[市区町村]\S{0,8}?)[ \t]*/[ \t]*(\S[^\n/]{1,30}?駅[^\n/]{0,14}?)[ \t]*$", re.MULTILINE
+)
+_ALL_LABELS: re.Pattern[str] | None = None
+
+
+def _join_label_lines(t: str) -> str:
+    """見出しだけの行（次の行が値）を「見出し：値」の1行にする。HTML の表から起こした文字向け。"""
+    global _ALL_LABELS
+    if _ALL_LABELS is None:
+        _ALL_LABELS = re.compile(
+            r"^\s*(?:" + "|".join(_LABELS.values()) + r"|建物|価格\s*/\s*利回り|価格\s*/|利回り)\s*$"
+        )
+    lines = t.split("\n")
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        ln = lines[i]
+        if _ALL_LABELS.match(ln):
+            j = i + 1
+            while j < len(lines) and not lines[j].strip():
+                j += 1
+            if j < len(lines):
+                nxt = lines[j].strip()
+                if _ALL_LABELS.match(nxt):  # 「価格/」「利回り」と見出しが2行に割れている
+                    lines[j] = ln.strip() + nxt
+                    i = j
+                    continue
+                out.append(f"{ln.strip()}：{nxt}")
+                i = j + 1
+                continue
+        out.append(ln)
+        i += 1
+    return "\n".join(out)
+
+
+def parse_subject_facts(title: str) -> dict[str, str]:
+    """件名「新着物件：○県○市／○線○駅／2,500万円 14.2％」の型から 所在・駅・価格・利回り を読む。"""
+    t = nfkc(title)
+    m = re.search(
+        r"物件\s*[:：]\s*([^/]{2,20}?[市区町村郡][^/]{0,10}?)\s*/\s*([^/]{1,30}?)\s*/\s*"
+        r"((?:\d+(?:\.\d+)?億)?[\d,]*(?:\.\d+)?万円)(?:\s*(\d+(?:\.\d+)?)\s*%)?",
+        t,
+    )
+    if not m:
+        return {}
+    out = {"location": m.group(1).strip(), "station": m.group(2).strip(), "price": m.group(3)}
+    if m.group(4):
+        out["yield"] = m.group(4) + "%"
+    if price_to_man(out["price"]) is None:
+        out.pop("price")
+    return out
+
+
 def _label_value(text: str, pattern: str) -> str:
     rx = re.compile(_LABEL_HEAD + r"(?:" + pattern + r")" + _LABEL_TAIL, re.MULTILINE)
     for m in rx.finditer(text):
-        v = m.group(1).strip(" 　:：")
+        v = re.sub(r"<[^>]*>", " ", m.group(1)).strip(" 　:：")
         if v and v not in UNKNOWN_WORDS:
             return v[:120]
     return ""
@@ -181,6 +255,19 @@ def price_to_man(raw: str) -> float | None:
     if m:
         return float(m.group(1).replace(",", "")) / 10000.0
     return None
+
+
+def yield_number(raw: Any) -> float | None:
+    """利回りを % の数で返す。「17.28%」「17.28」「0.1728」のどれでも同じ値になる。"""
+    t = nfkc(raw).strip()
+    n = pct_of(t)
+    if n is not None:
+        return n
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)", t)
+    if not m:
+        return None
+    v = float(m.group(1))
+    return v * 100 if v < 1.5 else v
 
 
 def pct_of(raw: str) -> float | None:
@@ -214,9 +301,20 @@ def area_m2(raw: str) -> float | None:
 
 def parse_listing_facts(text: str) -> dict[str, str]:
     """「●所在地：…」のような見出し付きの行から材料を読む（見出しが無い物は読まない）。"""
-    t = nfkc(text).replace("\r", "")
+    t = nfkc(clean_text(text)).replace("\r", "")
+    t = _join_label_lines(t)
     out: dict[str, str] = {}
+    m = _PRICE_YIELD.search(t)  # 「価格/利回り 2,500万円 / 14.2%」の型（健美家など）
+    if m:
+        out["price"] = m.group(1)
+        if m.group(2):
+            out["yield"] = m.group(2) + "%"
+    m = _AREA_STATION.search(t)  # 「○県○市 / ○線 ○駅 徒歩○分」の型
+    if m:
+        out["station"] = re.sub(r"\s+", " ", m.group(2)).strip()
     for key, pat in _LABELS.items():
+        if key in out:
+            continue
         v = _label_value(t, pat)
         if v:
             out[key] = v
@@ -233,6 +331,10 @@ def parse_listing_facts(text: str) -> dict[str, str]:
         else:
             if re.search(r"レントロール|満室|稼働|総戸数|全\d+戸|一棟|1棟", head):
                 out["kind"] = "一棟もの（推定：満室・稼働・レントロールの記載から）"
+    if "built" not in out:  # 「築11年の木造」のような書き方
+        m = re.search(r"築\s*(\d{1,3})\s*年", t[:1500])
+        if m:
+            out["built"] = f"築{m.group(1)}年（{datetime.now(JST).year - int(m.group(1))}年ごろ）"
     # 値の形が合わない物は捨てる（見出しだけ当たって別の文を拾うのを防ぐ）
     if "price" in out and price_to_man(out["price"]) is None:
         out.pop("price")
@@ -247,6 +349,33 @@ def parse_listing_facts(text: str) -> dict[str, str]:
         if k in out and price_to_man(out[k]) is None:
             out.pop(k)
     return out
+
+
+def decode_mail_body(payload: dict[str, Any]) -> str:
+    """Gmail の本文を文字にする。文字の版があればそれ、HTML だけなら HTML を文字に起こす（途中で切らない）。"""
+    import base64
+
+    plain: list[str] = []
+    html: list[str] = []
+    stack = [payload]
+    while stack:
+        p = stack.pop()
+        data = (p.get("body") or {}).get("data")
+        mime = str(p.get("mimeType") or "").lower()
+        if data and not p.get("parts"):
+            try:
+                txt = base64.urlsafe_b64decode(data).decode("utf-8", "replace")
+            except Exception:
+                txt = ""
+            if "text/plain" in mime:
+                plain.append(txt)
+            elif "text/html" in mime or not mime:
+                html.append(txt)
+        stack.extend(p.get("parts") or [])
+    text = "\n".join(x for x in plain if x.strip())
+    if len(clean_text(text).strip()) < 40:
+        text = "\n".join(_html_to_text(x) for x in html)
+    return clean_text(text)[:60000]
 
 
 def fetch_mail_text(deal: dict[str, Any]) -> tuple[str, str]:
@@ -264,8 +393,8 @@ def fetch_mail_text(deal: dict[str, Any]) -> tuple[str, str]:
             return "", f"この取込元（{source}）の Gmail 接続が無い"
         svc = mm.gmail_service(token)
         msg = svc.users().messages().get(userId="me", id=gid, format="full").execute()
-        body = mm.decode_body(msg.get("payload") or {})
-        return (body, "") if body.strip() else ("", "Gmail の本文が空（HTML だけのメール）")
+        body = decode_mail_body(msg.get("payload") or {})
+        return (body, "") if body.strip() else ("", "Gmail の本文が空")
     except Exception as e:  # Gmail に届かない環境（GHA 等）でも止めない
         return "", f"Gmail の全文を読めなかった（{type(e).__name__}）"
 
@@ -284,11 +413,25 @@ def listing_url_of(deal: dict[str, Any]) -> str:
 
 
 def _html_to_text(html: str) -> str:
-    t = re.sub(r"(?is)<(script|style|noscript)[^>]*>.*?</\1>", " ", html)
+    import html as _html
+
+    t = re.sub(r"(?is)<!--.*?-->", " ", html)
+    t = re.sub(r"(?is)<(script|style|noscript|head|title)[^>]*>.*?</\1>", " ", t)
     t = re.sub(r"(?i)<br\s*/?>|</(p|div|tr|li|dd|dt|th|td|h[1-6])>", "\n", t)
-    t = re.sub(r"<[^>]+>", " ", t)
-    t = re.sub(r"&nbsp;|&#160;", " ", t)
-    return re.sub(r"[ \t　]+", " ", t)
+    t = re.sub(r"<[^>]*>", " ", t)
+    t = re.sub(r"<[^>\n]*$", " ", t)  # 途中で切れたタグの残り
+    t = _html.unescape(t).replace("\xa0", " ")
+    t = re.sub(r"[ \t　]+", " ", t)
+    return re.sub(r"\n\s*\n+", "\n", t)
+
+
+def looks_html(text: str) -> bool:
+    return bool(re.search(r"(?i)<(html|body|br|div|p|td|table|span|!doctype)\b[^>]*>", text or ""))
+
+
+def clean_text(text: str) -> str:
+    """HTML のメール（改行が <br> の物・Word の HTML など）を文字だけにする。文字のメールはそのまま。"""
+    return _html_to_text(text) if looks_html(text) else str(text or "")
 
 
 def fetch_listing_page(url: str, *, getter: Callable[..., Any] | None = None) -> tuple[str, str]:
@@ -643,6 +786,117 @@ def history_lines(deal: dict[str, Any], sb: Any = None, *, gmail: bool = True) -
     return lines[:3], tried
 
 
+# --- P9b 同じ物件の前の判断 ------------------------------------------------
+
+def town_key(location: str) -> tuple[str, str, str]:
+    """(探す時の言葉, 町名の全体〔字・空白なし〕, 番地の先頭の数字)。町名が無ければ ("", "", "")。"""
+    t = nfkc(location).replace(" ", "")
+    t = re.sub(r"[（(].*$", "", t)
+    if not town_level(t):
+        return "", "", ""
+    t = re.sub(r"^.{2,3}?[都道府県]", "", t, count=1)
+    t = re.sub(r"^.+?郡.+?[町村]", "", t, count=1)
+    t = re.sub(r"^.+?市", "", t, count=1)
+    t = re.sub(r"^[^\d]{1,5}区", "", t, count=1)
+    m = re.match(r"[^\d]+", t)
+    if not m:
+        return "", "", ""
+    raw = re.sub(r"^(大字|字)", "", m.group(0))
+    num = (re.search(r"\d+", t[m.end():]) or re.search(r"$", "")).group(0)
+    head = re.split(r"大字|字", raw)[0]
+    full = re.sub(r"大字|字", "", raw)
+    key = (head if len(head) >= 3 else full)[:6]
+    return (key, full, num) if len(key) >= 2 else ("", "", "")
+
+
+def _norm_place(text: Any) -> str:
+    return re.sub(r"大字|字|\s", "", nfkc(text))
+
+
+def _prior_verdict(r: dict[str, Any]) -> tuple[str, str, str]:
+    """(判断, 理由, 日付)。判断が読めなければ ("", "", "")。"""
+    sj = sj_of(r)
+    g = grok_of(r)
+    gate = sj.get("property_gate") if isinstance(sj.get("property_gate"), dict) else {}
+    dec = str(gate.get("decision") or "")
+    inq = str(r.get("inquiry_status") or "none")
+    listen = str(g.get("listen_value") or sj.get("listen_value") or "")
+    reason = str(g.get("reason_line") or sj.get("reason_line") or "").strip()
+    if dec == "no":
+        return "見送り（本人の No）", "", _day(gate.get("decided_at") or gate.get("at") or r.get("updated_at"))
+    if dec in ("yes", "sent") or inq in ("awaiting_reply", "has_reply", "sending") or sj.get("inquiry_sent_at"):
+        return "問合せ済み", "", _day(sj.get("inquiry_sent_at") or r.get("inquiry_sent_at") or r.get("updated_at"))
+    if str(r.get("status") or "") in ("pass", "passed", "skip"):
+        return "見送り", reason, _day(r.get("updated_at"))
+    if listen in ("見送り", "見送り候補", "保留"):
+        return f"{listen}（ホークの調査）", reason, _day(r.get("first_seen_at"))
+    if listen == "聞く":
+        return "聞く価値あり（ホークの調査・未送信）", reason, _day(r.get("first_seen_at"))
+    return "", "", ""
+
+
+def same_property_history(
+    deal: dict[str, Any], sb: Any, *, location: str, price_man: float | None
+) -> tuple[list[str], str, list[str]]:
+    """(やり取りの行, カードの頭に出す注意, 試した記録)。同じ物件の別の行（ホークの調査・前の判定）を探す。"""
+    key, full, num = town_key(location)
+    if not key:
+        return [], "", []
+    if sb is None:
+        return [], "", ["同じ物件の前の判断：DB に届かず未確認"]
+    try:
+        res = (
+            sb.table("kurashift_re_deals")
+            .select("id,title,status,price_man,inquiry_status,inquiry_sent_at,first_seen_at,updated_at,summary_json")
+            .or_(f"title.ilike.%{key}%,summary_json->grok->>location.ilike.%{key}%,summary_json->>location.ilike.%{key}%")
+            .order("first_seen_at", desc=True)
+            .limit(40)
+            .execute()
+        )
+    except Exception as e:
+        return [], "", [f"同じ物件の前の判断：読めなかった（{type(e).__name__}）"]
+    lines: list[str] = []
+    flag = ""
+    for r in res.data or []:
+        if str(r.get("id")) == str(deal.get("id")):
+            continue
+        place = _norm_place(
+            f"{grok_of(r).get('location') or ''} {sj_of(r).get('location') or ''} {r.get('title') or ''}"
+        )
+        if key not in place:
+            continue
+        rp = r.get("price_man")
+        same_price = (
+            price_man is not None and rp not in (None, "") and abs(float(rp) - price_man) <= max(1.0, price_man * 0.01)
+        )
+        same_addr = bool(full and full in place and (not num or re.search(rf"{re.escape(full)}{num}(?!\d)", place)))
+        if not (same_price or (same_addr and (price_man is None or rp in (None, "")))):
+            continue
+        verdict, reason, day = _prior_verdict(r)
+        if not verdict:
+            continue
+        why = f"：{reason[:70]}" if reason else ""
+        lines.append(f"• ⚠️ 同じ物件の前の判断：{day} {verdict}{why}〔{str(r.get('title') or '')[:30]}〕")
+        if not flag and ("見送り" in verdict or "問合せ済み" in verdict):
+            flag = f"同じ物件は {day} に{verdict.split('（')[0]}済み" if "見送り" in verdict else f"同じ物件は {day} に問合せ済み"
+        if len(lines) >= 2:
+            break
+    tried: list[str] = []
+    try:  # 物件の町名でやり取り台帳も引く（相手の名前では出ない、こちらから送った分など）
+        rows = (sb.rpc("comm_search", {"p_query": key, "p_limit": 5}).execute()).data or []
+        if rows:
+            r0 = rows[0]
+            lines.append(
+                f"• やり取り台帳：物件の町名「{key}」で{len(rows)}件（直近 {_day(r0.get('occurred_at'))} "
+                f"{'自分から' if r0.get('direction') == 'outbound' else '相手から'}「{str(r0.get('subject') or '')[:28]}」）"
+            )
+    except Exception as e:
+        tried.append(f"やり取り台帳（町名）：読めなかった（{type(e).__name__}）")
+    if not lines:
+        tried.append(f"同じ物件の前の判断：町名「{key}」で探したが、判断の付いた行は見つからず")
+    return lines, flag, tried
+
+
 # --- P7 / P8 / P10 まとめ --------------------------------------------------
 
 def _fmt_man(v: float) -> str:
@@ -708,6 +962,11 @@ def run_precheck(
             f"物件の紹介ではありません（{label}）。問合せ送信の判断は不要です。"
             "相手からの物件の紹介が届いたら、その時にあらためて判定します。"
         )
+        if out["kind"] == "multi_listing_digest":
+            out["proposal"] = (
+                "複数の物件をまとめたお知らせメールです。1物件としては判定しません"
+                "（中の物件は、1件ずつ届く新着メールの方で判定します）。"
+            )
         out["missing"] = ["物件そのもの"]
         return out
 
@@ -717,9 +976,13 @@ def run_precheck(
         body, why = fetch_mail_text(deal)
         if why:
             tried.append(f"元メールの全文：{why}。取込済みの冒頭500字だけで読んだ")
-    mail_facts = parse_listing_facts(f"{deal.get('title') or ''}\n{body or snippet}")
+    title = str(deal.get("title") or "")
+    snip_body = snippet[len(title):] if snippet.startswith(title) else snippet  # 冒頭は題名の写し
+    mail_facts = parse_listing_facts(f"{title}\n{body or clean_text(snip_body)}")
     for k, v in mail_facts.items():
         put(k, v, "元メールの本文")
+    for k, v in parse_subject_facts(title).items():
+        put(k, v, "メールの件名")
 
     # P3 掲載URL（公開ページ）
     url = listing_url_of(deal)
@@ -740,7 +1003,11 @@ def run_precheck(
     # P4 既存の調査（ホーク・117）
     prior, prior_tried = prior_research(deal)
     for k, f in prior.items():
-        put(k, f["value"], f["source"])
+        v = f["value"]
+        if k == "yield" and pct_of(v) is None and re.fullmatch(r"\d+(?:\.\d+)?", nfkc(v).strip()):
+            n = float(nfkc(v))
+            v = f"{n * 100 if n < 1.5 else n:g}%"  # 数字だけの利回りは % を付けて、他の欄と同じ形にする
+        put(k, v, f["source"])
     tried += prior_tried
 
     # 取込時の列（メール本文から取込が拾った値）
@@ -760,6 +1027,13 @@ def run_precheck(
     year = built_year(facts["built"]["value"]) if "built" in facts else None
     land = area_m2(facts["land_area"]["value"]) if "land_area" in facts else None
     precise = bool(loc) and town_level(loc)
+
+    # P9b 同じ物件の前の判断（別の行になっているホークの調査・見送り・問合せ済みを探す）
+    sp_lines, sp_flag, sp_tried = same_property_history(deal, sb, location=loc, price_man=price)
+    if sp_lines:
+        out["history"] = (sp_lines + out["history"])[:4]
+    out["prior_flag"] = sp_flag
+    tried += sp_tried
 
     # P5 地点 / P6 ハザード
     if facts.get("hazard_eval") or facts.get("hazard_flood"):
@@ -874,16 +1148,18 @@ def view_deal(deal: dict[str, Any], pre: dict[str, Any]) -> dict[str, Any]:
     def val(k: str) -> str:
         return str((facts.get(k) or {}).get("value") or "")
 
-    if d.get("price_man") in (None, "") and pre.get("price_man") is not None:
+    # 調べ欄と同じ値を、概要・ふるい線の目安・表でも使う（表示用の写しだけ。DB の列は変えない）
+    if pre.get("price_man") is not None:
         d["price_man"] = pre["price_man"]
-    if d.get("yield_pct") in (None, ""):
-        y = pct_of(val("yield")) if val("yield") else (pre.get("yield_calc") or {}).get("pct")
-        if y is not None:
-            d["yield_pct"] = y
+    y = yield_number(val("yield")) if val("yield") else (pre.get("yield_calc") or {}).get("pct")
+    if y is not None:
+        d["yield_pct"] = y
     g = sj.get("grok") if isinstance(sj.get("grok"), dict) else {}
     for key, fk in (("location", "location"), ("land_area", "land_area")):
         if not (g.get(key) or sj.get(key)) and val(fk):
             sj[key] = val(fk)
+    if not g.get("location") and val("location") and val("station"):
+        sj["location"] = f"{val('location')}（{val('station')}）"
     if not (g.get("building") or sj.get("building")):
         parts = [val("kind"), val("structure"), val("built"), val("building_area"), val("layout")]
         b = " · ".join(p for p in parts if p)
@@ -997,6 +1273,8 @@ def card_sections(pre: dict[str, Any]) -> list[str]:
         lines += ["", "*■ 試して取れなかった物*"] + [f"• {t}" for t in pre["tried"][:8]]
     lines += ["", "*■ これまでのやり取り*"]
     lines += pre.get("history") or ["• 見つかった記録はありません"]
+    if pre.get("prior_flag"):
+        lines.append(f"• 今の振分は変えていません。{pre['prior_flag']}の物です（出し直すかは未決）")
     sv = pre.get("sieve_view") or []
     if sv:
         lines += ["", "*■ ふるい線で見ると（目安・振分は変えていません）*", f"• {sv[0]}"]
@@ -1016,8 +1294,28 @@ def compact(pre: dict[str, Any]) -> dict[str, Any]:
         "missing": pre.get("missing") or [],
         "ask_items": pre.get("ask_items") or [],
         "proposal": pre.get("proposal") or "",
-        "lines": [ln.replace("*", "") for ln in card_sections(pre)],
+        "prior_flag": pre.get("prior_flag") or "",
+        "view": table_view(pre),
+        "lines": [re.sub(r"<[^>]*>", " ", ln.replace("*", "")).strip() if ln.strip() else "" for ln in card_sections(pre)],
     }
+
+
+def table_view(pre: dict[str, Any]) -> dict[str, Any]:
+    """判断ページの表が、調べ欄と同じ値を出すための写し（空の欄を埋めるのに使う）。"""
+    v = view_deal({"summary_json": {}}, pre)
+    sj = v.get("summary_json") or {}
+    out = {
+        "price_man": v.get("price_man"),
+        "yield_pct": v.get("yield_pct"),
+        "structure": v.get("structure"),
+        "location": sj.get("location"),
+        "land_area": sj.get("land_area"),
+        "building": sj.get("building"),
+        "land_appraisal_man": sj.get("land_appraisal_man"),
+        "hazard_flood": sj.get("hazard_flood"),
+        "hazard_landslide": sj.get("hazard_landslide"),
+    }
+    return {k: x for k, x in out.items() if x not in (None, "")}
 
 
 def main() -> int:
@@ -1041,7 +1339,8 @@ def main() -> int:
         lane = classify_lane(deal)
         if pre["kind"] != KIND_LISTING:
             text = "\n".join(
-                ["（Bカードは出さない：物件ではない）", f"題名：{deal.get('title')}", ""] + card_sections(pre)
+                [f"（Bカードは出さない → C：{c_reason(pre['kind'])}）", f"題名：{deal.get('title')}", ""]
+                + card_sections(pre)
             )
         else:
             text = format_b_card(deal, lane, include_action_links=False, pre=pre)

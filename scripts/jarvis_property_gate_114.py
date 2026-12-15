@@ -165,7 +165,7 @@ def process_deal(
             lane = {
                 **lane,
                 "lane": "C",
-                "reason": f"物件ではない（{precheck.KIND_LABEL.get(kind, kind)}）",
+                "reason": precheck.c_reason(kind),
                 "reason_code": f"not_listing_{kind}",
                 "was_b_reason": lane.get("reason"),
             }
