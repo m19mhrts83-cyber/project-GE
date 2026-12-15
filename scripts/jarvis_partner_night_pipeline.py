@@ -248,6 +248,28 @@ def _body_gap_notice(*, fails: list[str], dry: bool) -> None:
         print(f"⚠️ LINE本文の欠け通知: 判定できない（{type(e).__name__}: {e}）", file=sys.stderr)
 
 
+HEARTBEAT_JOB = "launchd:jarvis.partner-111-night"
+
+
+def _heartbeat(result: str, seen: int | None, note: str | None = None) -> None:
+    """定時の見張り（419）へ見た件数を1行。launchd の runner から来た回だけ書く。失敗しても夜枠は変えない。"""
+    try:
+        sys.path.insert(0, str(REPO / "scripts"))
+        from jarvis_heartbeat import beat_if_scheduled  # noqa: E402
+
+        beat_if_scheduled(HEARTBEAT_JOB, result, seen, note)
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️ heartbeat: 書けなかった（{type(e).__name__}）", file=sys.stderr)
+
+
+def night_beat(*, line_n: int, export_n: int, fails: list[str]) -> tuple[str, int]:
+    """夜枠1回分の (result, seen)。seen はやり取り追記の件数（LINE＋公式エクスポート）。"""
+    seen = line_n + export_n
+    if fails:
+        return "error", seen
+    return ("ok" if seen > 0 else "zero"), seen
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--apply", action="store_true", help="取込を実行（無いと dry）")
@@ -293,6 +315,7 @@ def main() -> int:
         # 自動は1晩1回まで（失敗時に取りこぼし回収が2分おきに QR・ダッシュボードを出し続けないように）
         if state.get("last_attempt_date") == today:
             print(f"⏭ 今夜は試行済み（{today}・失敗）。再実行は --force")
+            _heartbeat("zero", 0, "今夜は試行済み")
             return 0
 
     lock = _acquire_lock()
@@ -378,6 +401,8 @@ def main() -> int:
         f"fails={fails or 'なし'}"
     )
     if args.apply:
+        _hb_result, _hb_seen = night_beat(line_n=line_n, export_n=export_n, fails=fails)
+        _heartbeat(_hb_result, _hb_seen, f"失敗{len(fails)}件" if fails else None)
         _ops_notice(
             line_n=line_n,
             export_n=export_n,
