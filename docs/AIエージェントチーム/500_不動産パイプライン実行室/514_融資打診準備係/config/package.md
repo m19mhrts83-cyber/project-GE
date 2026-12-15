@@ -27,8 +27,29 @@
 内部通知を行う場合だけ `--notify`、本人依頼の下書きを保存する場合だけ `--draft-deal-id "$DEAL_ID" --write-draft`。
 `--dry-run` は他オプションより優先し、本文はstdoutにも出さない。DBは全操作GETのみ。
 
-定期案はGHA毎日07:00 JST。stateの永続保存先・並列制御・cache消失時の扱いを決めてから登録する。
-launchd案ならMacの既定runtime_dirを使える。今回は両方とも未登録。
+## 定時実行（2026-12-15 本人了承・運用開始）
+
+Mac launchdで毎日07:00 JST。MacのタイムゾーンはAsia/Tokyoを前提とする。
+ログイン中のLaunchAgentなので、ログアウト中・電源断では実行しない。スリープ中の予定は復帰時に実行される。
+GHAはstate永続化が未設計のため登録しない。
+
+控え: `launchd/com.matsunoma.jarvis.loan-consult-watch-514.plist`。
+既存venv `~/selenium_env/venv/bin/python` から正本 `~/git-repos/scripts/jarvis_loan_consult_watch_514.py --notify` を実行。
+RunAtLoadはfalse、stateは既存の非公開runtime_dirを継続使用する。
+導入・再登録（既存登録がある場合は先に停止、再登録だけでは即時実行しない）:
+
+```sh
+mkdir -p ~/Library/Logs/jarvis_514
+cp launchd/com.matsunoma.jarvis.loan-consult-watch-514.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.matsunoma.jarvis.loan-consult-watch-514.plist
+launchctl print gui/$(id -u)/com.matsunoma.jarvis.loan-consult-watch-514
+# 停止（plistとstateは残す）
+launchctl bootout gui/$(id -u)/com.matsunoma.jarvis.loan-consult-watch-514
+```
+
+ログ: `~/Library/Logs/jarvis_514/launchd.out.log` / `launchd.err.log`。
+12/15の登録後、`launchctl kickstart gui/$(id -u)/com.matsunoma.jarvis.loan-consult-watch-514` を1回実行し、runs=1・last exit code=0、両ログ0行を確認。
+正常・変化なしの無出力は成功。日次の実行確認はlaunchctlのruns・last exit codeと非公開stateのchecked_atで行う。
 
 状態破損・日付不正・接続失敗・ロック競合は非0終了し、成功として記録しない。
 Slack投稿前にstate.jsonのpendingを保存する。失敗・結果不明は自動再送せず、人がSlack履歴を確認する。

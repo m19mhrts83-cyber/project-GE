@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-13T22:35:45+09:00",
+  "updated": "2026-12-15T12:11:22+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -11,11 +11,11 @@
     "share_id": "uksxiDIzE1AEckKH"
   },
   "counts": {
-    "候補": 15,
+    "候補": 14,
     "設計中": 13,
     "製作中": 4,
     "運用確認": 9,
-    "運用": 1,
+    "運用": 2,
     "停止": 8
   },
   "genres": [
@@ -5591,12 +5591,12 @@
       "department_name": "不動産パイプライン実行室",
       "genre_id": "property",
       "genre_name": "物件",
-      "status": "候補",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "⚪",
-      "report": "consult",
-      "trigger": "人依頼",
-      "schedule": "依頼時",
+      "status_icon": "🟢",
+      "report": "ai-hub",
+      "trigger": "毎日07:00 JST（Mac launchd）・人依頼",
+      "schedule": "毎日07:00 JST（launchd）",
       "tool_assigned": "jarvis",
       "tool_fit": "A",
       "tool_notes": "融資準備。要判断多",
@@ -5629,15 +5629,16 @@
           {
             "id": "human",
             "on": true,
-            "detail": "依頼時",
+            "detail": "毎日07:00 JST（launchd）",
             "raw": "",
             "from_registry": true
           },
           {
             "id": "schedule",
-            "on": false,
-            "detail": "",
-            "raw": ""
+            "on": true,
+            "detail": "毎日07:00 JST（launchd）",
+            "raw": "",
+            "from_registry": true
           },
           {
             "id": "event",
@@ -5653,17 +5654,16 @@
           }
         ],
         "trigger_kinds_on": [
-          "human"
+          "human",
+          "schedule"
         ],
-        "trigger_kinds_label": "人依頼",
+        "trigger_kinds_label": "人依頼 · 時間",
         "triggers_filled": true,
-        "when": "依頼時",
-        "registry_trigger": "人依頼",
-        "registry_schedule": "依頼時",
-        "primary_report": "consult",
-        "report_channels": [
-          "consult"
-        ],
+        "when": "毎日07:00 JST（launchd）",
+        "registry_trigger": "毎日07:00 JST（Mac launchd）・人依頼",
+        "registry_schedule": "毎日07:00 JST（launchd）",
+        "primary_report": "ai-hub",
+        "report_channels": [],
         "reports": [],
         "procedures": [
           {
@@ -13973,7 +13973,7 @@
             {
               "id": "514",
               "name": "融資打診準備係",
-              "status": "候補"
+              "status": "運用"
             }
           ],
           "leads": [
