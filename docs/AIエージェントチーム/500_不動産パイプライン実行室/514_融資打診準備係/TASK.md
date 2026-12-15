@@ -44,3 +44,12 @@ PRリンク、印の配置理由、テスト結果、未完了を最終記録す
 - 指定の --dashboard-only 実行後、変更はagentTeam.jsonの514投影と更新日時だけ。--check成功。
 - agents_registry.yamlは変更なし、514 statusは候補のまま。本番適用・定期登録・送信・マージなし。
 - push後のCI結果は別途確認する。
+
+## 2026-12-15 定時有効化（アイテム520）
+- task_id: task_a0c4f37ddd86 / executor: codex / status: done（登録・実行確認済み、PRチェックは別途確認）
+- 了承: 松野さん 12/15「上げる（定時を有効にする）」。毎日07:00 JSTをMac launchdで有効化する。
+- 受入条件: 登録、kickstart 1回のexit 0・ログ確認、状態と運用手順更新、PRのチェック確認。
+- DBはGETのみ。対外送信・本番DB書込・migration適用・マージは対象外。
+- 登録結果: 2026-12-15 12:10 JST、bootstrap成功。kickstartを1回だけ実行し、runs=1・last exit code=0、stdout 0行／stderr 0行。Mac timezone=Asia/Tokyo。
+- 次回定時07:00の実発火は未確認。migration・印の実データ・下書きの本人確認は今回も対象外。
+- ローカル検証: plist構文OK、既存unittest 7件成功、dashboard/flow同期チェック成功、git diff --check成功。状態マーカーと部門ボードは規約どおり週次自動同期に任せる。

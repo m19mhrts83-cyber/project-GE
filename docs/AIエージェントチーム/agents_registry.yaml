@@ -453,16 +453,16 @@ agents:
     path: 500_不動産パイプライン実行室/514_融資打診準備係
     flowforge_id: flow_P0B-nu1re0B-l0ngWfHNCIpv
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_P0B-nu1re0B-l0ngWfHNCIpv
-    status: 候補
-    report: consult
+    status: 運用
+    report: ai-hub
     mixup_kind: mac_twin
     grok_counterpart: s7
     builder_tag: 〔Grok:S7〕
-    trigger: 人依頼
+    trigger: 毎日07:00 JST（Mac launchd）・人依頼
     tool_assigned: jarvis
     tool_fit: A
     tool_notes: 融資準備。要判断多
-    schedule: 依頼時
+    schedule: 毎日07:00 JST（launchd）
   '515':
     name: 購入後クリエイティブ係
     path: 500_不動産パイプライン実行室/515_購入後クリエイティブ係

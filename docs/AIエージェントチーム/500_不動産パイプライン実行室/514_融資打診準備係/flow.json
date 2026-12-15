@@ -10,7 +10,7 @@
     "one_line": "見直し日を見張り、本人が渡した案件だけ下書きを準備する",
     "when": [
       "本人の依頼",
-      "日次案（未登録）"
+      "毎日07:00（日本時間）"
     ],
     "looks_at": [
       "融資打診記録",
@@ -23,11 +23,11 @@
     "owner_judges": [
       "受け渡しの事実",
       "下書き内容",
-      "終了扱いと定期登録"
+      "終了扱いと定期の変更"
     ]
   },
   "state": "draft",
-  "confirmed_by": "今回の実装依頼（定期登録と本番適用は未承認）",
+  "confirmed_by": "今回の実装依頼、2026-12-15 本人了承（定時有効化のみ。migration適用は対象外）",
   "confirmed_at": "",
   "source": {
     "kind": "local-task",
@@ -76,9 +76,9 @@
       "lane": "main",
       "title": "日次実行を開始",
       "plain_title": "日次実行を開始",
-      "actor": "人",
-      "executor": "本人（将来GHA）",
-      "trigger": "本人の依頼・日次案",
+      "actor": "プログラム",
+      "executor": "Mac launchd / 514スクリプト",
+      "trigger": "毎日07:00 JST・本人の依頼",
       "input": "設定ファイル",
       "process": "個別設定の読取",
       "output": "非公開runtime_dir（dry-runは保存なし）",
@@ -87,12 +87,12 @@
       "success": "設定正常",
       "partial": "監視・下書き・投稿の成否は別記録",
       "failure": "設定不正で停止",
-      "decision": "定期登録は別途本人判断",
-      "implementation": "手動",
+      "decision": "12/15 本人了承で定時有効化。定期の変更は本人判断",
+      "implementation": "稼働",
       "confirmed": "今回の実装依頼",
-      "run_state": "定期未登録",
+      "run_state": "launchd毎日07:00 JST（下書きは本人依頼時のみ）",
       "runtime_ai": false,
-      "evidence": "2026-12-13 初版実装"
+      "evidence": "2026-12-15 launchd kickstart 1回・exit 0（正常無投稿）"
     },
     {
       "id": "n02",
@@ -113,11 +113,11 @@
       "partial": "監視・下書き・投稿の成否は別記録",
       "failure": "取得失敗は非0終了、成功記録なし",
       "decision": "列不在を0件扱いしない",
-      "implementation": "試運転",
+      "implementation": "稼働",
       "confirmed": "今回の実装依頼",
-      "run_state": "定期未登録",
+      "run_state": "launchd毎日07:00 JST（下書きは本人依頼時のみ）",
       "runtime_ai": false,
-      "evidence": "2026-12-13 初版実装"
+      "evidence": "2026-12-15 launchd kickstart 1回・exit 0（正常無投稿）"
     },
     {
       "id": "n03",
@@ -138,11 +138,11 @@
       "partial": "監視・下書き・投稿の成否は別記録",
       "failure": "不正日付で停止",
       "decision": "終了は承認・否決・取下げの初版案。保留・条件提示は未終了",
-      "implementation": "試運転",
+      "implementation": "稼働",
       "confirmed": "今回の実装依頼",
-      "run_state": "定期未登録",
+      "run_state": "launchd毎日07:00 JST（下書きは本人依頼時のみ）",
       "runtime_ai": false,
-      "evidence": "2026-12-13 初版実装"
+      "evidence": "2026-12-15 launchd kickstart 1回・exit 0（正常無投稿）"
     },
     {
       "id": "n04",
@@ -163,11 +163,11 @@
       "partial": "監視・下書き・投稿の成否は別記録",
       "failure": "状態破損で停止",
       "decision": "初回は例外のみ投稿候補",
-      "implementation": "試運転",
+      "implementation": "稼働",
       "confirmed": "今回の実装依頼",
-      "run_state": "定期未登録",
+      "run_state": "launchd毎日07:00 JST（下書きは本人依頼時のみ）",
       "runtime_ai": false,
-      "evidence": "2026-12-13 初版実装"
+      "evidence": "2026-12-15 launchd kickstart 1回・exit 0（正常無投稿）"
     },
     {
       "id": "n05",
@@ -190,7 +190,7 @@
       "decision": "本人が渡した案件だけ。理由をAIが補作しない",
       "implementation": "手動",
       "confirmed": "今回の実装依頼",
-      "run_state": "定期未登録",
+      "run_state": "launchd毎日07:00 JST（下書きは本人依頼時のみ）",
       "runtime_ai": false,
       "evidence": "2026-12-13 初版実装"
     },
@@ -215,7 +215,7 @@
       "decision": "監視成功と下書き保留を分離",
       "implementation": "試運転",
       "confirmed": "今回の実装依頼",
-      "run_state": "定期未登録",
+      "run_state": "launchd毎日07:00 JST（下書きは本人依頼時のみ）",
       "runtime_ai": false,
       "evidence": "2026-12-13 初版実装"
     },
@@ -240,7 +240,7 @@
       "decision": "本人/担当AIは既存ログで有効かつ本人採用済み基準を取得、decision_idを案件メモへ",
       "implementation": "試運転",
       "confirmed": "今回の実装依頼",
-      "run_state": "定期未登録",
+      "run_state": "launchd毎日07:00 JST（下書きは本人依頼時のみ）",
       "runtime_ai": false,
       "evidence": "2026-12-13 初版実装"
     },
@@ -263,11 +263,11 @@
       "partial": "監視・下書き・投稿の成否は別記録",
       "failure": "pendingを残し自動再送停止",
       "decision": "送信結果不明は人が履歴を確認、画面反映とは分離",
-      "implementation": "試運転",
+      "implementation": "稼働",
       "confirmed": "今回の実装依頼",
-      "run_state": "定期未登録",
+      "run_state": "launchd毎日07:00 JST（下書きは本人依頼時のみ）",
       "runtime_ai": false,
-      "evidence": "2026-12-13 初版実装"
+      "evidence": "2026-12-15 launchd kickstart 1回・exit 0（正常無投稿）"
     }
   ],
   "edges": [
@@ -365,6 +365,13 @@
       "reason": "今回の確定範囲に合わせる",
       "decided_by": "松野さん（今回の514初版実装依頼）",
       "why": "514は記録の見張りと下書き、S7は提出パックの抜け確認。役割を混ぜない"
+    },
+    {
+      "date": "2026-12-15",
+      "by": "Codex",
+      "change": "本人了承でMac launchd毎日07:00 JSTを登録し運用へ。kickstart 1回exit 0・両ログ0行。DB読取のみ、migration未適用",
+      "decided_by": "松野さん（12/15「上げる（定時を有効にする）」）",
+      "source": "アイテム520・12/15試運転3回正常"
     }
   ]
 }

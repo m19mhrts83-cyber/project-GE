@@ -1,6 +1,6 @@
 # 514 融資打診準備係
 
-2026-12-13 初版。実装済み・定期未登録・migration未適用。registryの状態は人が決める。
+2026-12-15 運用開始（本人了承）。Mac launchdで毎日07:00 JST。migration未適用。
 
 <!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
 - **フローの正**: [Jarvis ダッシュボード /agent-team/514](https://jarvis-dashboard-amber.vercel.app/agent-team/514)と、このフォルダの [`flow.json`](./flow.json)（図は [`flow.md`](./flow.md)）
@@ -16,7 +16,10 @@ S7へのhandoff --mode loanを打診済みや本人の受け渡し印の根拠�
 
 ## 2. 開始トリガー・入力
 
-本人の依頼。毎日07:00 JSTのGHA又はlaunchdは案だけ、登録しない。
+本人の依頼と、Mac launchdの毎日07:00 JST（12/15 本人了承で登録済み）。
+ラベル `com.matsunoma.jarvis.loan-consult-watch-514`。既存venvで `--notify` を実行。
+ログは `~/Library/Logs/jarvis_514/`。導入・停止・再登録は config/package.md。
+GHAはstate永続化が未設計のため使わない。
 入力はjarvis-dashboard DBの public.kurashift_re_loan_consults と、下書き依頼時だけ kurashift_re_deals の印。
 手順はflow.md / flow.jsonのn01〜n08。起動・回答は本人の音声/チャット、Slackは出口のみ。
 
@@ -48,10 +51,12 @@ DB取得、保存、本人確認、Slack投稿、画面反映の成否を別扱�
 
 ## 5. 境界と検証
 
-対外送信・本番DB書込・migration適用・定期登録・マージは行わない。
+対外送信・本番DB書込・migration適用・マージは行わない。定期の変更は本人了承後。
 物件名・相手先・実額・融資条件を公開物やSlackへ出さない。
 テストと実表dry-runの結果はTASK.md。工程と戻り条件の正本はflow.json。
 
 ## 6. 改善ログ
 
 - 2026-12-13: 今回の依頼・12/10協議に沿い、旧メール/Notion案を打診表の読取監視に置換。S7と分離。
+
+- 2026-12-15: 本人の「上げる（定時を有効にする）」に従い、launchd毎日07:00 JSTを登録。kickstart 1回・exit 0、stdout/stderrとも0行。
