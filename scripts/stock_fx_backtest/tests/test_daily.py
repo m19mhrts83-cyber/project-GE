@@ -5,11 +5,12 @@ import unittest
 import urllib.request
 from datetime import datetime,timezone
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
 from stock_fx_backtest.tests.test_earnings import universe
 from stock_fx_backtest.earnings.model import digest
 from stock_fx_backtest.earnings.store import Repository
-from stock_fx_backtest.earnings.daily import Daily,FetchError,SafeRedirect,extract_guidance,init_daily,latest_trade_date,latest_available_date,read_massive_key,record,run_part,save_response
+from stock_fx_backtest.earnings.daily import HTTP,Daily,FetchError,SafeRedirect,extract_guidance,init_daily,latest_trade_date,latest_available_date,read_massive_key,record,run_part,save_response
+from stock_fx_backtest.earnings.credentials import read_sec_contact,SECRedirect
 from stock_fx_backtest.earnings.history import ingest_bars,ingest_events
 from stock_fx_backtest.earnings.schedule import make_plist
 
@@ -37,6 +38,9 @@ class DailyTest(unittest.TestCase):
             self.assertEqual(str(latest_trade_date(datetime.fromisoformat(at))),expected)
         self.assertEqual(str(latest_available_date(datetime.fromisoformat('2026-12-14T22:30:00+00:00'))),'2026-12-11')
         self.assertEqual(str(latest_available_date(datetime.fromisoformat('2026-12-15T01:16:00+00:00'))),'2026-12-14')
+        for at in ('2026-12-15T01:30:00+00:00','2026-07-14T01:30:00+00:00'):
+            clock=datetime.fromisoformat(at)
+            self.assertEqual(latest_available_date(clock),latest_trade_date(clock))
     def test_failure_retry_success_frozen(self):
         def fail(): raise FetchError('HTTP_403')
         run_part(self.repo,'2026-12-15','c2','price',fail)
@@ -98,7 +102,7 @@ class DailyTest(unittest.TestCase):
     def test_launchd_schedule(self):
         p=Path('/fictional/private')
         v=make_plist(p/'venv/bin/python',p/'runtime',p,p/'u',p/'c',p/'reports',p/'secret')
-        self.assertEqual(v['StartCalendarInterval'],dict(Hour=7,Minute=30))
+        self.assertEqual(v['StartCalendarInterval'],dict(Hour=10,Minute=30))
         self.assertEqual(v['EnvironmentVariables']['TZ'],'Asia/Tokyo')
         self.assertFalse(v['RunAtLoad'])
         self.assertEqual(v['Umask'],0o077)
@@ -130,3 +134,59 @@ class DailyTest(unittest.TestCase):
         self.assertEqual(len(r['documents']),2)
         self.assertEqual(self.repo.db.execute('select count(*) from daily_guidance').fetchone()[0],1)
         self.assertEqual(d.submissions(c)['documents'],[])
+        http.sec_contact=None
+        pending=d.submissions(c)
+        self.assertEqual(pending['status'],'pending')
+        self.assertEqual(pending['reason'],'sec_contact_unset')
+
+    def test_contact_read_without_evaluation_and_environment_precedence(self):
+        contact='fiction'+'@'+'example.invalid'
+        p=Path(self.tmp.name)/'contact'
+        p.write_text('SEC_CONTACT_EMAIL="'+contact+'"\n')
+        with patch.dict('os.environ',{},clear=True):
+            self.assertEqual(read_sec_contact(p),contact)
+            p.write_text('SEC_CONTACT_EMAIL=$(fiction)\n')
+            self.assertIsNone(read_sec_contact(p))
+        with patch.dict('os.environ',{'SEC_CONTACT_EMAIL':contact},clear=True):
+            self.assertEqual(read_sec_contact(p),contact)
+        with patch.dict('os.environ',{'SEC_CONTACT_EMAIL':contact+'\nInjected: yes'},clear=True):
+            self.assertIsNone(read_sec_contact(p))
+
+    def test_contact_headers_only_to_sec_and_never_in_response_storage(self):
+        contact='fiction'+'@'+'example.invalid'
+        requests=[]
+        def opened(req,timeout):
+            requests.append(req)
+            r=Mock()
+            r.geturl.return_value=req.full_url
+            r.read.return_value=b'{}'
+            r.headers={'Content-Type':'application/json'}
+            r.__enter__=Mock(return_value=r)
+            r.__exit__=Mock(return_value=False)
+            return r
+        h=HTTP('fiction-key',contact)
+        with patch('urllib.request.OpenerDirector.open',side_effect=opened),patch('time.sleep'):
+            for url in ('https://data.sec.gov/x','https://www.sec.gov/Archives/x','https://api.massive.com/x','https://example.org/x'):
+                r=h.get(url)
+                self.assertNotIn(contact,json.dumps({k:v for k,v in r.items() if k!='body'}))
+        self.assertTrue(all(contact in r.headers['User-agent'] for r in requests[:2]))
+        self.assertTrue(all(contact not in r.headers['User-agent'] for r in requests[2:]))
+        self.assertIn('sec',h.last)
+        with patch('urllib.request.OpenerDirector.open') as opened:
+            with self.assertRaisesRegex(FetchError,'sec_contact_unset'):
+                HTTP().get('https://www.sec.gov/Archives/x')
+            opened.assert_not_called()
+        req=requests[0]
+        with self.assertRaises(FetchError):
+            SafeRedirect().redirect_request(req,None,302,'',{},'https://example.org/x')
+        with self.assertRaises(ValueError):
+            SECRedirect().redirect_request(req,None,302,'',{},'https://example.org/x')
+        leaked=Mock()
+        leaked.__enter__=Mock(return_value=leaked)
+        leaked.__exit__=Mock(return_value=False)
+        leaked.geturl.return_value='https://data.sec.gov/x'
+        leaked.read.return_value=contact.encode()
+        leaked.headers={}
+        with patch('urllib.request.OpenerDirector.open',return_value=leaked),patch('time.sleep'):
+            with self.assertRaisesRegex(FetchError,'contact_in_response_rejected'):
+                h.get('https://data.sec.gov/x')

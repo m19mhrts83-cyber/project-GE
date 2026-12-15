@@ -1,4 +1,4 @@
-"""Install/remove the approved local 07:30 job with a versioned code-only runtime."""
+"""Install/remove the approved local 10:30 job with a versioned code-only runtime."""
 import argparse
 import json
 import os
@@ -16,7 +16,7 @@ def make_plist(python,runtime,root,universe,config,reports,secrets_file):
     return dict(Label=LABEL,ProgramArguments=[str(python),"-m","stock_fx_backtest.earnings.daily",
                 "--root",str(root),"--universe",str(universe),"--config",str(config),
                 "--reports",str(reports),"--secrets-file",str(secrets_file)],
-                WorkingDirectory=str(runtime),StartCalendarInterval=dict(Hour=7,Minute=30),RunAtLoad=False,
+                WorkingDirectory=str(runtime),StartCalendarInterval=dict(Hour=10,Minute=30),RunAtLoad=False,
                 ProcessType="Background",EnvironmentVariables=dict(PYTHONUNBUFFERED="1",TZ="Asia/Tokyo"),
                 StandardOutPath=str(root/"daily-launchd.log"),StandardErrorPath=str(root/"daily-launchd-error.log"),
                 Umask=0o077)
@@ -48,7 +48,7 @@ def install(python,root,universe,config,reports,secrets_file):
     result=subprocess.run(["launchctl","bootstrap",f"gui/{os.getuid()}",str(agent)],capture_output=True,text=True)
     if result.returncode:
         raise RuntimeError("launchctl bootstrap failed")
-    return dict(label=LABEL,plist=str(agent),runtime=str(runtime),schedule="07:30 system local time (Mac timezone must be Asia/Tokyo)")
+    return dict(label=LABEL,plist=str(agent),runtime=str(runtime),schedule="10:30 system local time (Mac timezone must be Asia/Tokyo)")
 
 
 def main():

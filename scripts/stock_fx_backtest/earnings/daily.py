@@ -19,6 +19,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .bridge import save_score
+from .credentials import SEC_HOSTS,read_sec_contact,sec_user_agent
 from .model import Universe, decimal, digest, now, private_path, stamp, write_private
 from .sec import import_company
 from .store import Repository
@@ -87,14 +88,15 @@ class FetchError(Exception):
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
-        if new.scheme != 'https' or (req.has_header('Authorization') and new.hostname != old.hostname):
+        if new.scheme != 'https' or (req.has_header('Authorization') and new.hostname != old.hostname) or (old.hostname in SEC_HOSTS and new.hostname not in SEC_HOSTS):
             raise FetchError('unexpected_redirect')
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 class HTTP:
-    def __init__(self, key=None):
+    def __init__(self, key=None, sec_contact=None):
         self.key = key
+        self.sec_contact=sec_contact
         self.last = {}
 
     def get(self, url):
@@ -102,15 +104,22 @@ class HTTP:
         if parsed.scheme != "https" or parsed.username or parsed.password:
             raise FetchError("invalid_https_url")
         host = parsed.hostname
+        if self.sec_contact and self.sec_contact in url:
+            raise FetchError('contact_in_url_rejected')
+        if host in SEC_HOSTS and parsed.path.startswith('/Archives/') and not self.sec_contact:
+            raise FetchError('sec_contact_unset')
         interval = 13 if host == "api.massive.com" else 1.05
         headers = {"User-Agent": "EarningsResearch/0.2 LocalPersonalResearch"}
+        if host in SEC_HOSTS:
+            headers['User-Agent']=sec_user_agent(self.sec_contact)
+        rate_key='sec' if host in SEC_HOSTS else host
         if host == "api.massive.com":
             if not self.key:
                 raise FetchError("missing_massive_key")
             headers["Authorization"] = "Bearer " + self.key
         for attempt in range(3):
-            time.sleep(max(0, interval - (time.monotonic() - self.last.get(host, 0))))
-            self.last[host] = time.monotonic()
+            time.sleep(max(0, interval - (time.monotonic() - self.last.get(rate_key, 0))))
+            self.last[rate_key] = time.monotonic()
             try:
                 request = urllib.request.Request(url, headers=headers)
                 with urllib.request.build_opener(SafeRedirect()).open(request, timeout=35) as response:
@@ -122,6 +131,8 @@ class HTTP:
                     raise FetchError("response_too_large")
                 if self.key and self.key.encode() in raw:
                     raise FetchError("secret_in_response_rejected")
+                if self.sec_contact and self.sec_contact.encode() in raw:
+                    raise FetchError('contact_in_response_rejected')
                 return dict(url=url, retrieved_at=now(), content_type=content_type,
                             sha256=digest(raw), body=raw)
             except urllib.error.HTTPError as exc:
@@ -387,6 +398,7 @@ class Daily:
             new = [r for r in eligible if since < stamp(r["acceptanceDateTime"]) <= self.cutoff and not self.repo.db.execute("SELECT 1 FROM daily_announcements WHERE company_id=? AND document_id=?", (c["company_id"],r["accessionNumber"])).fetchone()]
             baseline = []
         documents, failures = [], []
+        contact_missing=not getattr(self.http,'sec_contact',None)
         for item in (retries + new + baseline)[:5]:
             accn = item["accessionNumber"]
             prefix = f"https://www.sec.gov/Archives/edgar/data/{int(c['cik'])}/{accn.replace('-', '')}/"
@@ -401,6 +413,8 @@ class Daily:
             with self.repo.db:
                 self.repo.db.execute("INSERT OR IGNORE INTO daily_announcements VALUES (?,?,?,?,?,?,?,?)",
                     (digest([c["company_id"],accn]),c["company_id"],accn,accepted,retrieved,url,digest(item),json.dumps(meta)))
+            if contact_missing:
+                continue
             try:
                 document_start=len(documents)
                 result, links = self.save_document(c,accn,accepted,url,item.get("reportDate") or None,meta)
@@ -419,7 +433,8 @@ class Daily:
                     self.repo.db.execute("UPDATE daily_announcements SET payload=? WHERE company_id=? AND document_id=?", (json.dumps(meta),c["company_id"],accn))
             except Exception as exc:
                 failures.append(dict(document_id=accn,error=str(exc) if isinstance(exc,FetchError) else type(exc).__name__))
-        return dict(status="failed" if failures else "pending" if len(retries+new+baseline)>5 else "succeeded",acquired_at=retrieved,
+        return dict(status="pending" if contact_missing else "failed" if failures else "pending" if len(retries+new+baseline)>5 else "succeeded",acquired_at=retrieved,
+                    reason='sec_contact_unset' if contact_missing else None,contact_configured=not contact_missing,
                     source_url="https://data.sec.gov/"+route,version=digest(sub),new_announcements=len(new),
                     baseline_announcements=len(baseline),documents=documents,failures=failures,
                     observed_documents=len(new+baseline),retry_documents=len(retries),limit_per_run=5)
@@ -498,11 +513,11 @@ class Daily:
 
     def run(self, report_root):
         init_daily(self.repo)
-        phase='final' if self.clock.astimezone(JST).time()>=day_time(7,30) else 'provisional'
+        phase='final' if self.clock.astimezone(JST).time()>=day_time(10,30) else 'provisional'
         prior=self.repo.db.execute('SELECT metadata FROM daily_runs WHERE day=?',(self.day,)).fetchone()
         previous=json.loads(prior[0]) if prior else {}
         # A manual run before the scheduled capture must not freeze yesterday's
-        # close or hide filings arriving before 07:30. Attempts remain immutable.
+        # close or hide filings arriving before 10:30. Attempts remain immutable.
         self.repo.daily_refresh=bool(prior and previous.get('snapshot_phase','provisional')=='provisional' and phase=='final')
         with self.repo.db:
             self.repo.db.execute("INSERT OR IGNORE INTO daily_runs VALUES (?,?,NULL,?)",(self.day,self.cutoff,json.dumps(dict(universe_hash=self.repo.universe.hash,config_hash=digest(self.config),ai_calls=0))))
@@ -566,7 +581,7 @@ def main():
             repo=Repository(root,Universe.load(args.universe))
             config=json.loads(Path(args.config).expanduser().read_text())
             current=datetime.now(timezone.utc)
-            daily=Daily(repo,config,HTTP(read_massive_key(args.secrets_file)),current.astimezone(JST).date().isoformat(),clock=current)
+            daily=Daily(repo,config,HTTP(read_massive_key(args.secrets_file),read_sec_contact(args.secrets_file)),current.astimezone(JST).date().isoformat(),clock=current)
             result=daily.run(args.reports)
             print(json.dumps(result,ensure_ascii=False))
             return 0  # partial failures are durable and summarized; other sources continue

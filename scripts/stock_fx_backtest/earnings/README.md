@@ -1,6 +1,6 @@
 # 手元の決算データベース（第1段）
 
-SQLite、SECの少量取得、時点別の採点入力、台帳プレビュー、2つの出口の機械検証。既存の採点v2・台帳・費用表を利用する。既存の合格線と短期試行は変更しない。画面・口座・注文・契約・定時登録・本番DB接続は含まない。
+SQLite、SECの少量取得、時点別の採点入力、台帳プレビュー、2つの出口の機械検証。既存の採点v2・台帳・費用表を利用する。既存の合格線と短期試行は変更しない。画面・口座・注文・契約・本番DB接続は含まない。承認済みのローカル定時登録は下記手順で行う。
 
 コードと架空の試験資料だけを公開する。対象設定・本人確認・原文・SQLite・報告はチェックアウト外の手元に保存し、ファイルは所有者だけが読み書きできる権限にする。鍵や`.env`を読む処理はない。
 
@@ -16,7 +16,7 @@ python -m stock_fx_backtest.earnings --universe ~/.jarvis_state/earnings_db/univ
 python -m unittest discover -s stock_fx_backtest/tests -t . -v
 ```
 
-取得はSECだけで鍵不要。`sec-import --company <ID>` で限定する。通常は保存済みHTTPレスポンスを再利用し、再取得は明示的な `--refresh`。直列1秒1件、タイムアウト40秒、429/一時的なサーバエラーは最大3試行。403は回避しない。一般的なUser-Agentを使い、個人名・連絡先は送らない。[SEC API仕様](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)と[取得ルール](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)（確認2026-12-14）。EDINET/J-Quantsは接続未実装。必要なら登録の了承を別途得る。
+取得はSECだけで鍵不要。`sec-import --company <ID>` で限定する。通常は保存済みHTTPレスポンスを再利用し、再取得は明示的な `--refresh`。直列1秒1件、タイムアウト40秒、429/一時的なサーバエラーは最大3試行。403は回避しない。User-AgentはEarningsResearch/0.3とSEC_CONTACT_EMAIL（設定時）の組で、連絡先値はSEC宛てだけに送る。[SEC API仕様](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)と[取得ルール](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)（確認2026-12-14）。EDINET/J-Quantsは接続未実装。必要なら登録の了承を別途得る。
 
 ## 非公開の対象設定
 
@@ -86,7 +86,7 @@ PYTHONPATH=. "$HOME/.jarvis_state/earnings_db/runtime/venv/bin/python" -m stock_
 
 `MASSIVE_API_KEY` だけを指定の非公開ファイルからリテラルとして読み、Authorizationヘッダーで使う。shellとして読み込まない。値をログや原文へ残さず、鍵なしは価格保留にする。Massiveは13秒以上、他の取得はホストごと1.05秒以上空ける。HTTP 429/一時障害は最大3回で打ち切り、403は迂回しない。日次と手動の履歴取得は同じローカルロックを使う。他プロセスで同じ鍵を使う場合も合計5回/分を守る。
 
-**Basicの公開待ち**: [公式の公開時刻](https://massive.com/knowledge-base/article/on-the-free-basic-plan-when-can-i-pull-the-previous-trading-days-data)は20:15 ET。07:30 JST（冬17:30 ET、夏18:30 ET）には直前の通常時間終値がまだ無料枠へ公開されない。定時は07:30のまま、最新終値は保留とし、取得可能な前の営業日の終値と実際の取得時刻を残す。翌日の実行で次の取得可能日が進む。日本と米国の祝日は別途カレンダーで検証し、404を価格ゼロや架空値で埋めない。最速の同日価格が必要なら定時変更を別途決める。
+**Basicの公開待ち**: [公式の公開時刻](https://massive.com/knowledge-base/article/on-the-free-basic-plan-when-can-i-pull-the-previous-trading-days-data)は20:15 ET。承認済みの10:30 JSTは冬20:30 ET、夏21:30 ETで、前の米国営業日の終値公開後になる。休場日は無理に前日価格を作らず保留とし、実際の取引日・取得時刻を保持する。
 
 [日次open-close](https://massive.com/docs/rest/stocks/aggregates/daily-ticker-summary) は分割未調整を明示し、open/closeとpreMarket/afterHours/overnightTradingを分けて保存する。[2026年12月の仕様変更](https://massive.com/blog/us-equities-move-to-23-5-trading) で日足の取引日・時刻・出来高の意味が変わるため、集計足の始値を9:30の約定値とは扱わない。通常時間の値であってもオークション約定との一致は未確認。取り込み先 `market_history` と `market_history_events` は採点・仮約定用pricesとは分け、投資評価は保留。
 
@@ -100,7 +100,7 @@ PYTHONPATH=. "$HOME/.jarvis_state/earnings_db/runtime/venv/bin/python" -m stock_
 
 SECはsubmissionsの受理時刻と10-Q/10-K/8-K Item 2.02を保存し、8-Kの同一提出配下の99番台添付も取得する。初回の直近資料はbaselineとして新発表と分ける。原文失敗を提出検知とは別に記録し、次回再試行する。日本IRは設定された公式ページと許可ホストの決算資料リンクを追う。動的リンク・抽出不能・取得拒否は未取得/失敗とする。PDF抽出は先頭30ページまで。会社予想は数値リテラルと文脈・ページ・版・出所を `extracted` で残し、複数指標や実績との混在を確定値へ変換しない。採点へ自動昇格しない。
 
-FRED DEXJPUSは公表・取得の遅れを保持した参照値。価格・提出・財務・会社予想・採点・為替の失敗を分け、他を続ける。`daily_observations` は日・対象・項目で1行、全試行は `daily_attempts` に残す。同日の成功は固定し、失敗・保留だけ再試行する。07:30前の手動取得は暫定で、07:30以後の最初の実行が確定断面へ更新し、暫定の試行履歴も保持する。報告は `~/.jarvis_reports/earnings_db/daily/YYYYMMDD.md` の1つ。部分失敗はこの報告とSQLiteに残して終了コード0、致命的設定/実行障害は1とし、非公開の `daily-fatal.json` に種類だけを記す。ログにも鍵は出さない。
+FRED DEXJPUSは公表・取得の遅れを保持した参照値。価格・提出・財務・会社予想・採点・為替の失敗を分け、他を続ける。`daily_observations` は日・対象・項目で1行、全試行は `daily_attempts` に残す。同日の成功は固定し、失敗・保留だけ再試行する。10:30前の手動取得は暫定で、10:30以後の最初の実行が確定断面へ更新し、暫定の試行履歴も保持する。報告は `~/.jarvis_reports/earnings_db/daily/YYYYMMDD.md` の1つ。部分失敗はこの報告とSQLiteに残して終了コード0、致命的設定/実行障害は1とし、非公開の `daily-fatal.json` に種類だけを記す。ログにも鍵は出さない。
 
 登録は承認後のみ（このプログラムはMacのシステム時刻がAsia/Tokyoである前提）。公開リポ/Orcaの作業場が閉じても動くよう、必要なコードだけを非公開の版別runtimeへコピーする。venvは永続パスを指定する。
 
@@ -117,3 +117,5 @@ PYTHONPATH=. "$HOME/.jarvis_state/earnings_db/runtime/venv/bin/python" -m stock_
 ```
 
 Macがログイン中に実行するLaunchAgent。スリープ/電源断中は定刻どおりには走らず、復帰後はlaunchdのカレンダー動作に従う。履歴を再現するために取得時刻を過去へ戻さない。`backup/restore` はSQLiteと通常原文に加えdaily_rawも含める。実行環境・秘密ファイルはバックアップへ混ぜない。
+
+SEC連絡先は環境変数 `SEC_CONTACT_EMAIL` を優先し、未設定なら指定の非公開secrets-fileの同名項目だけを読む。本人が値を設定し、プログラムは作成しない。User-Agentの連絡先はSECホスト（sec.gov / www.sec.gov / data.sec.gov）のみに送る。外部ホストへのリダイレクトを遮断し、応答に値が含まれた場合は保存を拒否する。ログ・DB・原文・報告・PRへ値やヘッダーを書かず、状態は連絡先あり/なしのみ。未設定時も提出JSON・他サイト・採点は継続し、Archives原文は `pending / sec_contact_unset`（保留・連絡先未設定）にする。SECホストをまたいでも同一クライアント内で1.05秒に1要求以下。

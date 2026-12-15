@@ -245,27 +245,27 @@ class StoreTest(unittest.TestCase):
     def test_sec_transport_cache_and_bounded_retry(self):
         from unittest.mock import patch
         import urllib.error
-        client = SECClient(self.repo.root)
+        client = SECClient(self.repo.root, sec_contact="")
         response = Mock()
         response.read.return_value = b'{"cik":9999999999}'
         response.__enter__ = Mock(return_value=response)
         response.__exit__ = Mock(return_value=False)
         route = "api/xbrl/companyfacts/CIK9999999999.json"
-        with patch("urllib.request.urlopen", return_value=response) as get, patch("time.sleep"):
+        with patch("urllib.request.OpenerDirector.open", return_value=response) as get, patch("time.sleep"):
             first = client.get(route)
             self.assertEqual(client.get(route), first)
             self.assertEqual(get.call_count, 1)
             req = get.call_args.args[0]
-            self.assertIn("LocalPersonalResearch", req.headers["User-agent"])
+            self.assertEqual("EarningsResearch/0.3", req.headers["User-agent"])
             self.assertNotIn("@", req.headers["User-agent"])
         error = urllib.error.HTTPError("https://data.sec.gov", 429, "rate", {"Retry-After": "1"}, None)
-        with patch("urllib.request.urlopen", side_effect=error) as get, patch("time.sleep") as wait:
+        with patch("urllib.request.OpenerDirector.open", side_effect=error) as get, patch("time.sleep") as wait:
             with self.assertRaises(urllib.error.HTTPError):
                 client.get(route, refresh=True)
             self.assertEqual(get.call_count, 3)
             self.assertTrue(all(0 <= c.args[0] <= 30 for c in wait.call_args_list))
         error = urllib.error.HTTPError("https://data.sec.gov", 403, "denied", {}, None)
-        with patch("urllib.request.urlopen", side_effect=error) as get, patch("time.sleep"):
+        with patch("urllib.request.OpenerDirector.open", side_effect=error) as get, patch("time.sleep"):
             with self.assertRaises(urllib.error.HTTPError):
                 client.get(route, refresh=True)
             self.assertEqual(get.call_count, 1)

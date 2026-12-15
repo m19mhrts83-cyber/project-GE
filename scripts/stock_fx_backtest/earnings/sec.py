@@ -12,6 +12,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 from .model import digest, now, stamp, write_private
+from .credentials import read_sec_contact,sec_user_agent,SECRedirect
 
 POLICY = {
     "enabled": True, "checked_at": "2026-12-14", "key_required": False,
@@ -43,8 +44,9 @@ TAGS = {
 
 
 class SECClient:
-    def __init__(self, root):
+    def __init__(self, root, sec_contact=None):
         self.root = root
+        self.sec_contact=sec_contact if sec_contact is not None else read_sec_contact()
         self.last_request = 0.0
 
     def get(self, route, *, refresh=False):
@@ -58,12 +60,14 @@ class SECClient:
         for attempt in range(3):
             time.sleep(max(0, 1 - (time.monotonic() - self.last_request)))
             self.last_request = time.monotonic()
-            request = urllib.request.Request(url, headers={"User-Agent": "EarningsResearch/0.1 LocalPersonalResearch", "Accept": "application/json"})
+            request = urllib.request.Request(url, headers={"User-Agent": sec_user_agent(self.sec_contact), "Accept": "application/json"})
             try:
-                with urllib.request.urlopen(request, timeout=40) as response:
+                with urllib.request.build_opener(SECRedirect()).open(request, timeout=40) as response:
                     body = response.read(40_000_001)
                 if len(body) > 40_000_000:
                     raise ValueError("SEC response too large")
+                if self.sec_contact and self.sec_contact.encode() in body:
+                    raise ValueError('SEC contact in response rejected')
                 data = json.loads(body)
                 retrieved = now()
                 write_private(cache, {"data": data, "retrieved_at": retrieved, "url": url})
