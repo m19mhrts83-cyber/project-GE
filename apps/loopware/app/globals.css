@@ -728,6 +728,16 @@ textarea::placeholder {
 
 .topnav-pages::-webkit-scrollbar { display: none; }
 
+/* 右に続きがある印（フェード＋›）。続きがあるときだけ .more が付く */
+.topnav-pages-wrap { position: relative; }
+.topnav-pages-wrap.more::after {
+  content: "›";
+  position: absolute; right: 0; top: 6px; bottom: 8px; width: 32px;
+  display: flex; align-items: center; justify-content: flex-end; padding-right: 6px;
+  color: var(--ink); font-size: var(--fs-lg, 18px); font-weight: 700; pointer-events: none;
+  background: linear-gradient(to right, rgba(10, 16, 25, 0), rgba(10, 16, 25, 0.95) 70%);
+}
+
 .topnav-pages a {
   flex: none;
   display: inline-flex;
@@ -2345,7 +2355,7 @@ main.all-main { padding-bottom: 0; }
 .all-row.picked { outline: 2px solid var(--accent); }
 .all-main-btn { display: flex; gap: 10px; align-items: flex-start; text-align: left; background: none; border: 0; padding: 0; color: inherit; min-height: 44px; width: 100%; }
 .all-lv { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-size: var(--fs-sm); font-weight: 700; background: var(--surface-2); }
-.all-lv.lv3 { background: #ff6b6b; color: #fff; }
+.all-lv.lv3 { background: var(--badge-red); color: #fff; }
 .all-lv.lv2 { background: #f0b84a; color: #1a1a1a; }
 .all-tt { display: grid; gap: 2px; min-width: 0; }
 .all-tt b { font-size: var(--fs-base); line-height: 1.4; overflow-wrap: anywhere; }
@@ -2411,15 +2421,17 @@ button.primary:disabled,
 .vexpand { flex: none; min-height: 44px; padding: 0 10px; display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-muted); }
 .vexpand.close { align-self: flex-end; min-height: 36px; }
 
+/* 赤バッジ用の濃い赤（白文字 4.5:1 以上。#d93636 = 4.63:1）。文字色・縁の赤 #ff6b6b は別用途のまま */
+:root { --badge-red: #d93636; }
 /* タブの残り件数バッジ（2026-11-25） */
 .segn a { gap: 6px; font-size: var(--fs-sm); padding: 0 4px; text-align: center; }
-.seg-badge { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; display: inline-grid; place-items: center; font-size: var(--fs-sm); font-weight: 700; background: #ff6b6b; color: #fff; }
+.seg-badge { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; display: inline-grid; place-items: center; font-size: var(--fs-sm); font-weight: 700; background: var(--badge-red); color: #fff; }
 .seg-badge.zero { background: var(--positive); color: var(--on-accent); }
 
 .wk-section > .wk-head { position: sticky; top: var(--nav-h); z-index: 6; }
 
 /* ハブ：各項目の残り対応バッジと全体の合計 */
-.hub-badge { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; display: inline-grid; place-items: center; font-size: var(--fs-sm); font-weight: 700; background: #ff6b6b; color: #fff; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.hub-badge { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; display: inline-grid; place-items: center; font-size: var(--fs-sm); font-weight: 700; background: var(--badge-red); color: #fff; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .hub-badge.zero { background: transparent; border: 1px solid var(--positive); color: var(--positive); font-size: var(--fs-sm); }
 .hub-badge.wait { background: var(--surface); border: 1px solid var(--line); opacity: 0.75; }
 .hub-summary { padding: 14px 16px; margin: 12px 0; }
