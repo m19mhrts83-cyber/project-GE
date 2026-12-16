@@ -28,6 +28,7 @@
 
 - [x] 時間: 毎日 12:30（Mac launchd `com.matsunoma.jarvis.dashboard-push` → `scripts/jarvis_dashboard_push.py` の中で、メール予兆 → 118 の順に実行）
 - [x] 何かが届いたら: 新しい明細 PDF は 111 の取込で Stock に入り、次の 12:30 で読まれる
+- [x] 家賃入金照合（隣の仕事）: 毎月3日・15日 10:20（Mac launchd `com.matsunoma.jarvis.rent-deposit-check` → `launchd/rent_deposit_check_runner.sh`。取り込み→月次チェック→フォロー下書き。送信なし・下書きまで。Slack は下書きが出た時と失敗時だけ。2026-12-16）
 - [x] 人が頼む: `python scripts/jarvis_property_occupancy_monthly.py --push`（下記）
 - [ ] 紙明細の写真: 届いたら Miss Lemon が読み取り `.jarvis_state/hp_remittance_<棟>_<年月>.json` に置く（工程3・手動）
 

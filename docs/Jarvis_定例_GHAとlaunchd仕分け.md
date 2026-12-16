@@ -75,6 +75,7 @@ GHA の `schedule` は混雑で **2〜6 時間遅れる**（実測は [`46_週�
 | 定例 | launchd / 経路 | 理由 |
 |---|---|---|
 | **ETC 還元取得** | `etc-rebate-monthly` | smile-etc ブラウザ |
+| **家賃入金照合** | `rent-deposit-check`（毎月3日・15日 10:20） | 取り込み→月次チェック→フォロー下書きを順に実行。ローカル state＋OneDrive 明細。送信なし・下書きまで。Slack は下書きが出た時・失敗時だけ。2026-12-16 |
 | **Vポイント定例**（付与サマリ＋促し） | `vpoint-routine` | ローカル state＋任意でテイチャン相乗り。TサイトOTPは人手 |
 | **テイチャン抽選** | `teiki-draw` | Vpass＋Chrome CDP。headless/GHA はログイン失敗（実測） |
 | Zaim CSV／銀行同期 | `zaim-csv-weekly` / `zaim-bank-sync-friday` | Playwright＋OneDrive |
