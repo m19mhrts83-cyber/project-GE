@@ -180,3 +180,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 送信操作付きカードで元草案が空白ならNG。件数は非空の草案数。 既存の処理はそのまま続く。
 実行日ごとの記録は `~/.jarvis_state/quality_gate/516/YYYY-MM-DD.jsonl`。1行＝判定1回、再試行も1回として数える。各行に規則ID・状態・件数を記録する。dry-runは対象外。
 `config/quality_gate.yaml` の対象出口の mode は `observe`。記録を休止する場合は `"off"` を指定する。
+
+## 日報（アイテム524・2026-12-16）
+
+毎朝の日報（S2/S9 の送った先・未送信の理由・持ち越し）は `scripts/jarvis_vendor_outreach_daily_report.py`（読むだけ）。詳細・電話記録の第2段案は `日報_業者開拓_第1段と電話記録の案_20261216.md`。出力は社名入りなので `~/.jarvis_reports/vendor_outreach_daily/`（リポに入れない）。
