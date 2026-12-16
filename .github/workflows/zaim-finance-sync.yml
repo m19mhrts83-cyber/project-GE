@@ -177,7 +177,8 @@ jobs:
       # 成功は黙る。失敗・要再ログインの時だけ #report（2026-12-11 松野さん）。
       # 06:00 の回は 09:30 の補欠が取り直すので出さない（補欠・手動の回の失敗だけ）。
       - name: Alert only on failure
-        if: (failure() || cancelled()) && github.event.schedule != '0 21 * * *'
+        # 🔴見張り（gh:zaim-finance-sync.yml）が拾うので既定で止める（2026-12-16）。戻す＝repo variable JARVIS_600_LEGACY_FAIL_ALERT を 1 に
+        if: (failure() || cancelled()) && github.event.schedule != '0 21 * * *' && vars.JARVIS_600_LEGACY_FAIL_ALERT == '1'
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_WEBHOOK_AI_TEAM_REPORT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_REPORT }}

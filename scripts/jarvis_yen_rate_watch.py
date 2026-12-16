@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
+import jarvis_600_legacy_alert as legacy_alert  # noqa: E402
 import jarvis_quiet_report as quiet_report  # noqa: E402
 from jarvis_trade_common import fetch_yahoo_daily  # noqa: E402
 
@@ -710,7 +711,9 @@ def main() -> int:
     except Exception as e:
         msg = f"【{AGENT_ID} {AGENT_NAME}｜失敗】\n・{e}"
         print(msg, file=sys.stderr)
-        if args.push and not args.dry_run:
+        # 取得失敗は終了コード1で workflow が失敗する＝見張り（gh:yen-rate-watch.yml）が🔴で拾う。
+        # 既定は #ops へ出さない。JARVIS_600_LEGACY_FAIL_ALERT=1 で従来どおり出す
+        if args.push and not args.dry_run and legacy_alert.legacy_enabled():
             _slack_post(msg, channel="ops")
         return 1
 

@@ -101,10 +101,16 @@ _STAGE_LABEL = {"criteria": "n24 有効基準の取得", "fetch": "n13/n14 取�
                 "display": "n18 画面反映の確認", "slack": "n19 Slack 短報"}
 
 
+_WATCH_COVERED_STAGES = ("criteria", "fetch", "save", "stamp", "push")  # 見張りの RELEVANT_STAGES と同じ
+
+
 def _notify(rec: runlog614.RunRecord, stage: str, cause: str, next_action: str, dry: bool) -> None:
     ops614.notify_ops(
         system=SYS, stage=_STAGE_LABEL.get(stage, stage), cause=cause, next_action=next_action,
         run_id=rec.run_id, dry_run=dry,
+        # 取得・保存・基準・月印・push の失敗は見張り（log:jarvis_card_benefit／614 runs）が🔴で拾う。
+        # 画面反映の確認(display)・Slack 短報(slack)の失敗は🟡で見張りが拾わないので、従来どおり出す
+        watch_covered=stage in _WATCH_COVERED_STAGES,
     )
 
 
