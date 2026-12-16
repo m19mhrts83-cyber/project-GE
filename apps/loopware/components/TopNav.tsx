@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { NAV_TABS, navHidden, navState } from "@/lib/nav";
@@ -31,6 +31,17 @@ export default function TopNav() {
 
   // 画面の行が横にはみ出す幅でも、今いる画面が見えるところまで送る
   const pagesRef = useRef<HTMLDivElement>(null);
+  // 右にまだ札が続くときだけ「›」とフェードを出す
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = pagesRef.current;
+    if (!el) { setMore(false); return; }
+    const check = () => setMore(el.scrollWidth - el.scrollLeft - el.clientWidth > 4);
+    check();
+    el.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check);
+    return () => { el.removeEventListener("scroll", check); window.removeEventListener("resize", check); };
+  }, [pages.length, hidden, page?.key]);
   useEffect(() => {
     const el = pagesRef.current?.querySelector<HTMLElement>("a.on");
     el?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -62,6 +73,7 @@ export default function TopNav() {
           ))}
         </div>
         {pages.length > 1 ? (
+          <div className={`topnav-pages-wrap${more ? " more" : ""}`}>
           <div className="topnav-pages" aria-label="この中の画面" ref={pagesRef}>
             {pages.map((p) => (
               <Link
@@ -74,6 +86,7 @@ export default function TopNav() {
                 {p.label}
               </Link>
             ))}
+          </div>
           </div>
         ) : null}
       </div>
