@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""周辺MAP 単独Web — Gemini連鎖 + OpenStreetMap（位置・徒歩・地図） + C0（＋任意C1）.
+"""周辺MAP 単独Web — Claude(claude -p)連鎖 + OpenStreetMap（位置・徒歩・地図） + C0（＋任意C1）.
 
 2026-12-02: Google マップ（Geocoding / Places / Static Maps）をやめ、OpenStreetMap に置き換えた。
 地図の土台・施設の位置・徒歩分数は scripts/shuhen_osm_map.py（手元の Geofabrik 抽出データ）で作る。
 Google のジオコード・Places の結果は Google の地図以外に載せられないため、位置もすべて OSM 側で求める。
 秘密は環境変数のみ。キーを print しない。
 
-  set -a && source .env.jarvis_private && set +a
+2026-12-16: Gemini API（従量の鍵 SHUHEN_GEMINI_API_KEY）をやめた。
+文章は定額枠の `claude -p`、画像（C1）は定額枠の `codex exec`。従量の鍵への逃げ道は作らない。
+枠切れ・未導入のときは黙って別の道へ落ちず、そのまま止めて理由を返す。
+
   python scripts/shuhen_auto_pipeline.py --property Grandole志賀本通 \\
     --address '愛知県名古屋市北区杉栄町' --out /tmp/shuhen_job
 """
@@ -18,6 +21,8 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import uuid
 import urllib.error
 import urllib.parse
@@ -31,8 +36,9 @@ import shuhen_osm_map as osm
 
 ROOT = Path(__file__).resolve().parents[1]
 JOBS_DIR = ROOT / ".jarvis_state" / "shuhen_auto_jobs"
-DEFAULT_MODEL = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
-IMAGE_MODEL = os.environ.get("GEMINI_IMAGE_MODEL") or "gemini-2.5-flash-image"
+CLAUDE_MODEL = os.environ.get("SHUHEN_CLAUDE_MODEL") or "sonnet"
+# 従量課金の鍵を CLI に拾わせない（定額ログイン以外では動かさない）
+_METERED_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY")
 
 # A4横（297×210mm）・300dpi 相当（OSM 版は最初からこの大きさで描く）。
 A4_LANDSCAPE_PX = (osm.PAGE_W * osm.PNG_SCALE, osm.PAGE_H * osm.PNG_SCALE)
@@ -59,75 +65,61 @@ def _env(name: str) -> str:
     return (os.environ.get(name) or "").strip()
 
 
-def gemini_text(
+def _subscription_env() -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k not in _METERED_ENV}
+    return env
+
+
+def llm_text(
     prompt: str,
     *,
-    api_key: str,
-    model: str = DEFAULT_MODEL,
     timeout_sec: int = 180,
-    use_google_search: bool = False,
+    use_web_search: bool = False,
 ) -> str:
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={api_key}"
-    )
-    body: dict[str, Any] = {
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.3},
-    }
-    if use_google_search:
-        # Gemini API の Google 検索グラウンディング（Deep Research UI の近似）
-        body["tools"] = [{"google_search": {}}]
-
-    def _post(payload: dict[str, Any]) -> dict[str, Any]:
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode(),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=timeout_sec) as r:
-            return json.load(r)
-
+    """定額枠の `claude -p` で文章を作る。失敗は握りつぶさず RuntimeError で止める."""
+    exe = shutil.which("claude")
+    if not exe:
+        raise RuntimeError("claude CLI が見つかりません（定額枠の claude -p を使います。従量の鍵には落ちません）")
+    cmd = [exe, "-p", "--model", CLAUDE_MODEL, "--output-format", "text"]
+    cmd += ["--tools", "WebSearch"] if use_web_search else ["--tools", ""]
     try:
-        data = _post(body)
-    except urllib.error.HTTPError as e:
-        # 検索ツール非対応モデル等 → ツールなしで再試行
-        if use_google_search:
-            body.pop("tools", None)
-            data = _post(body)
-        else:
-            err = e.read()[:400].decode("utf-8", errors="replace")
-            raise RuntimeError(f"Gemini HTTP {e.code}: {err}") from e
-
-    parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
-    texts = [p.get("text") or "" for p in parts if isinstance(p, dict)]
-    out = "\n".join(t for t in texts if t).strip()
-    if not out:
-        raise RuntimeError("empty Gemini text response")
+        r = subprocess.run(
+            cmd,
+            input=prompt,
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+            env=_subscription_env(),
+            cwd=str(JOBS_DIR.parent if JOBS_DIR.parent.exists() else ROOT),
+        )
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError(f"claude -p が {timeout_sec} 秒で終わりませんでした") from e
+    out = (r.stdout or "").strip()
+    if r.returncode != 0 or not out:
+        err = ((r.stderr or "") + out)[:300]
+        raise RuntimeError(f"claude -p 失敗（枠切れ・未ログインの可能性）: {err}")
     return out
 
 
-def gemini_json(
+def llm_json(
     prompt: str,
     *,
-    api_key: str,
-    model: str = DEFAULT_MODEL,
     timeout_sec: int = 180,
-    use_google_search: bool = False,
+    use_web_search: bool = False,
 ) -> dict[str, Any]:
-    raw = gemini_text(
+    raw = llm_text(
         prompt
         + "\n\n重要: 返答は JSON オブジェクトのみ。前後に説明文や ``` を付けない。",
-        api_key=api_key,
-        model=model,
         timeout_sec=timeout_sec,
-        use_google_search=use_google_search,
-    )
-    raw = raw.strip()
+        use_web_search=use_web_search,
+    ).strip()
     if raw.startswith("```"):
         raw = re.sub(r"^```(?:json)?\s*", "", raw)
         raw = re.sub(r"\s*```$", "", raw)
+    if not raw.startswith("{"):
+        m = re.search(r"\{.*\}", raw, re.S)
+        if m:
+            raw = m.group(0)
     return json.loads(raw)
 
 
@@ -441,9 +433,6 @@ def run_pipeline(
     facility_count: int = 15,
     job_id: str | None = None,
 ) -> dict[str, Any]:
-    gemini_key = _env("SHUHEN_GEMINI_API_KEY")  # 周辺MAP専用の従量鍵だけ（2026-11-13 松野さん: 周辺MAPは残す。共通の GEMINI_API_KEY には落ちない・2026-12-13）
-    if not gemini_key:
-        raise RuntimeError("SHUHEN_GEMINI_API_KEY 未設定")
 
     target = target.strip() or "単身〜カップル想定の一般向け"
     facility_count = max(8, min(int(facility_count or 15), 20))
@@ -453,9 +442,8 @@ def run_pipeline(
 
     # 1) wash
     try:
-        wash = gemini_json(
+        wash = llm_json(
             build_wash_prompt(property_name, address, target, facility_count),
-            api_key=gemini_key,
         )
         steps.append({"id": "wash", "ok": True, "detail": f"candidates={len(wash.get('candidates') or [])}"})
     except Exception as e:
@@ -464,9 +452,8 @@ def run_pipeline(
 
     # 2) verify
     try:
-        verified = gemini_json(
+        verified = llm_json(
             build_verify_prompt(property_name, address, target, wash),
-            api_key=gemini_key,
         )
         facilities = verified.get("facilities") or []
         if not facilities:
@@ -719,20 +706,16 @@ def run_deep_research(
             "UIの「Step1.2渡す用をコピー」から進めてください。"
             "（実験再開: SHUHEN_AUTO_DEEP_API=1）"
         )
-    gemini_key = _env("SHUHEN_GEMINI_API_KEY")  # 周辺MAP専用の従量鍵だけ（2026-11-13 松野さん: 周辺MAPは残す。共通の GEMINI_API_KEY には落ちない・2026-12-13）
-    if not gemini_key:
-        raise RuntimeError("SHUHEN_GEMINI_API_KEY 未設定")
     job_dir = JOBS_DIR / job_id
     result_path = job_dir / "result.json"
     if not result_path.exists():
         raise RuntimeError("job が見つかりません。先に周辺MAPを作成してください")
     prev = json.loads(result_path.read_text(encoding="utf-8"))
 
-    deep_raw = gemini_json(
+    deep_raw = llm_json(
         build_deep_research_prompt(prev),
-        api_key=gemini_key,
         timeout_sec=timeout_sec,
-        use_google_search=True,
+        use_web_search=True,
     )
     deep = {
         "status": "ready",
@@ -884,7 +867,7 @@ def run_deep_research(
 def rebuild_from_exclusions(
     job_id: str, *, exclude_ids: list[str] | None = None
 ) -> dict[str, Any]:
-    """ユーザー除外を反映して地図・C0を再生成（Geminiは再実行しない）."""
+    """ユーザー除外を反映して地図・C0を再生成（文章生成は再実行しない）."""
     job_dir = JOBS_DIR / job_id
     result_path = job_dir / "result.json"
     if not result_path.exists():
@@ -970,10 +953,7 @@ def rebuild_from_exclusions(
 
 
 def run_c1(job_id: str, *, timeout_sec: int = 120) -> dict[str, Any]:
-    """Optional C1: Gemini image edit on pin-less C0/clean base. Human accepts/rejects in UI."""
-    gemini_key = _env("SHUHEN_GEMINI_API_KEY")  # 周辺MAP専用の従量鍵だけ（2026-11-13 松野さん: 周辺MAPは残す。共通の GEMINI_API_KEY には落ちない・2026-12-13）
-    if not gemini_key:
-        raise RuntimeError("SHUHEN_GEMINI_API_KEY 未設定")
+    """Optional C1: Codex image edit on pin-less C0/clean base. Human accepts/rejects in UI."""
     job_dir = JOBS_DIR / job_id
     meta_path = job_dir / "meta.json"
     if not meta_path.exists():
@@ -983,68 +963,37 @@ def run_c1(job_id: str, *, timeout_sec: int = 120) -> dict[str, Any]:
     if not src.exists():
         raise RuntimeError("下地画像がありません")
 
-    img_bytes = src.read_bytes()
-    b64 = base64.b64encode(img_bytes).decode("ascii")
     prompt = C1_PROMPT.format(property_name=meta.get("property_name") or "")
-
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{IMAGE_MODEL}:generateContent?key={gemini_key}"
-    )
-    body = {
-        "contents": [
-            {
-                "role": "user",
-                "parts": [
-                    {"text": prompt},
-                    {"inline_data": {"mime_type": "image/png", "data": b64}},
-                ],
-            }
-        ],
-        "generationConfig": {
-            "temperature": 0.4,
-            "responseModalities": ["TEXT", "IMAGE"],
-        },
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json"},
-        method="POST",
+    codex = shutil.which("codex")
+    if not codex:
+        return {"status": "failed", "png_b64": None, "message": "codex CLI が見つかりません（定額枠の codex exec を使います。従量の鍵には落ちません）"}
+    out_path = job_dir / "c1_base.png"
+    if out_path.exists():
+        out_path.unlink()
+    shutil.copyfile(src, job_dir / "c1_input.png")
+    task = (
+        prompt
+        + "\n入力画像は ./c1_input.png。これを編集した結果を ./c1_base.png に保存する"
+        "（入力画像と同じ縦横比・同じ大きさ）。Reply with only the saved file path."
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout_sec) as r:
-            data = json.load(r)
-    except urllib.error.HTTPError as e:
-        err = e.read()[:400].decode("utf-8", errors="replace")
-        return {
-            "status": "failed",
-            "png_b64": None,
-            "message": f"C1 APIエラー HTTP {e.code}: {err[:200]}",
-        }
+        r = subprocess.run(
+            [codex, "exec", "--skip-git-repo-check", "-s", "workspace-write",
+             "-C", str(job_dir), "-i", str(job_dir / "c1_input.png"), "-"],
+            input=task, capture_output=True, text=True, timeout=max(timeout_sec, 300),
+            env=_subscription_env(),
+        )
     except Exception as e:
-        return {"status": "failed", "png_b64": None, "message": f"C1失敗: {e}"}
-
-    parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
-    out_b64 = None
-    text_msg = ""
-    for p in parts:
-        if not isinstance(p, dict):
-            continue
-        if p.get("text"):
-            text_msg = (text_msg + " " + p["text"]).strip()
-        inline = p.get("inline_data") or p.get("inlineData")
-        if inline and inline.get("data"):
-            out_b64 = inline["data"]
-    if not out_b64:
+        return {"status": "failed", "png_b64": None, "message": f"C1失敗（codex exec）: {e}"}
+    if not out_path.exists():
+        tail = ((r.stderr or "") + (r.stdout or ""))[-200:]
         return {
             "status": "failed",
             "png_b64": None,
-            "message": text_msg or "画像が返りませんでした（モデル未対応の可能性）",
+            "message": f"画像が作られませんでした（Codex の枠切れの可能性・従量には落ちません）: {tail}",
         }
-
-    out_path = job_dir / "c1_base.png"
-    out_path.write_bytes(base64.b64decode(out_b64))
+    text_msg = ""
+    out_b64 = base64.b64encode(out_path.read_bytes()).decode("ascii")
 
     # recompose pins onto C1 if coords available
     result_path = job_dir / "result.json"
