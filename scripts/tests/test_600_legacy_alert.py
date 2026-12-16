@@ -16,7 +16,7 @@ class LegacyAlertTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.env = mock.patch.dict(os.environ, {"JARVIS_614_EMERGENCY_DIR": self.tmp.name}, clear=False)
         self.env.start()
-        os.environ.pop("JARVIS_600_LEGACY_FAIL_ALERT", None)
+        os.environ.pop("JARVIS_600_LEGACY_FAIL_ALERT_STOP", None)
         os.environ.pop("JARVIS_614_OPS_ACTIVE", None)
         os.environ.pop("JARVIS_614_GLOBAL_STOP", None)
         self.calls = []
@@ -33,24 +33,25 @@ class LegacyAlertTest(unittest.TestCase):
         return ops.notify_ops(system="t", stage="n13", cause="架空の原因", next_action="確認",
                               run_id="r1", poster=self._poster, **kw)
 
-    def test_default_stops_covered(self):
-        self.assertFalse(la.legacy_enabled())
-        r = self._notify(watch_covered=True)
-        self.assertEqual(r["status"], "watch_covered")
-        self.assertEqual(self.calls, [])
-
-    def test_restore_sends_covered(self):
-        with mock.patch.dict(os.environ, {"JARVIS_600_LEGACY_FAIL_ALERT": "1"}):
-            self.assertTrue(la.legacy_enabled())
-            with mock.patch.object(ops, "global_stop", return_value=False), \
-                    mock.patch.object(ops, "_pending_state", return_value={}), \
-                    mock.patch.object(ops, "_append_jsonl", return_value=True):
-                r = self._notify(watch_covered=True)
+    def test_default_still_sends_covered(self):
+        self.assertTrue(la.legacy_enabled())
+        with mock.patch.object(ops, "global_stop", return_value=False), \
+                mock.patch.object(ops, "_pending_state", return_value={}), \
+                mock.patch.object(ops, "_append_jsonl", return_value=True):
+            r = self._notify(watch_covered=True)
         self.assertEqual(r["status"], "sent")
         self.assertEqual(len(self.calls), 1)
 
+    def test_stop_switch_stops_covered(self):
+        with mock.patch.dict(os.environ, {"JARVIS_600_LEGACY_FAIL_ALERT_STOP": "1"}):
+            self.assertFalse(la.legacy_enabled())
+            r = self._notify(watch_covered=True)
+        self.assertEqual(r["status"], "watch_covered")
+        self.assertEqual(self.calls, [])
+
     def test_uncovered_is_never_stopped(self):
-        with mock.patch.object(ops, "global_stop", return_value=False), \
+        with mock.patch.dict(os.environ, {"JARVIS_600_LEGACY_FAIL_ALERT_STOP": "1"}), \
+                mock.patch.object(ops, "global_stop", return_value=False), \
                 mock.patch.object(ops, "_pending_state", return_value={}), \
                 mock.patch.object(ops, "_append_jsonl", return_value=True):
             r = self._notify()

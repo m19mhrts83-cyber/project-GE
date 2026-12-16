@@ -712,7 +712,7 @@ def main() -> int:
         msg = f"【{AGENT_ID} {AGENT_NAME}｜失敗】\n・{e}"
         print(msg, file=sys.stderr)
         # 取得失敗は終了コード1で workflow が失敗する＝見張り（gh:yen-rate-watch.yml）が🔴で拾う。
-        # 既定は #ops へ出さない。JARVIS_600_LEGACY_FAIL_ALERT=1 で従来どおり出す
+        # 既定は従来どおり #ops へ出す。JARVIS_600_LEGACY_FAIL_ALERT_STOP=1 で止める
         if args.push and not args.dry_run and legacy_alert.legacy_enabled():
             _slack_post(msg, channel="ops")
         return 1

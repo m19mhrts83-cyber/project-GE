@@ -35,8 +35,8 @@ jobs:
           JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
           JARVIS_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.JARVIS_SUPABASE_SERVICE_ROLE_KEY }}
           JARVIS_YEN_RATE_WATCH_DISABLE: ${{ vars.JARVIS_YEN_RATE_WATCH_DISABLE }}
-          # 取得失敗の #ops 通知は 🔴見張り（gh:yen-rate-watch.yml）が拾うので既定で止める。戻す＝repo variable を 1 に
-          JARVIS_600_LEGACY_FAIL_ALERT: ${{ vars.JARVIS_600_LEGACY_FAIL_ALERT }}
+          # 取得失敗の #ops 通知は 🔴見張り（gh:yen-rate-watch.yml）が拾える。止める＝repo variable を 1 に（既定は止めない）
+          JARVIS_600_LEGACY_FAIL_ALERT_STOP: ${{ vars.JARVIS_600_LEGACY_FAIL_ALERT_STOP }}
         run: |
           set -euo pipefail
           # --apply で reports + /yen 投影（Secret 無ければ soft-skip）

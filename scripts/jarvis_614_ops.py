@@ -162,7 +162,7 @@ def notify_ops(
     """障害を #ops へ。返り値: {"status": sent|queued|duplicate|stopped|guard|dry_run|watch_covered|lost}。
 
     watch_covered=True は、🔴見張り（jarvis_600_red_alert_precheck）が同じ失敗を拾える通知（呼び出し側が確認済み）。
-    既定では送らない（緊急ログに1行だけ残す）。JARVIS_600_LEGACY_FAIL_ALERT=1 で従来どおり送る。"""
+    止める切り替えが入っている時は送らない（緊急ログに1行だけ残す）。JARVIS_600_LEGACY_FAIL_ALERT_STOP=1 を入れた時だけ送らない（既定は従来どおり送る）。"""
     text = compose(system=system, stage=stage, cause=cause, next_action=next_action, run_id=run_id)
     if dry_run:
         print("--- ops (dry-run・未配信) ---\n" + text + "\n---")
