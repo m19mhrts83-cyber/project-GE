@@ -389,8 +389,13 @@ export function judgmentDetailHtml(
     ? (pre?.lines as unknown[]).map((x) => stripTags(String(x ?? ""))).slice(0, 80)
     : [];
   const priorFlag = pre?.prior_flag ? stripTags(String(pre.prior_flag)) : "";
+  // 見送り済み（問合せ済み）の同じ物件がまた来た時の印。Bカードと同じく見出しのすぐ下に、理由があれば1行添える
+  const priorWho = pre?.prior_who ? stripTags(String(pre.prior_who)) : "";
+  const priorReason = pre?.prior_reason ? stripTags(String(pre.prior_reason)) : "";
   const priorHtml = priorFlag
-    ? `<p class="pending">⚠️ ${esc(priorFlag)}（今の振分は変えていません）</p>`
+    ? `<p class="pending">⚠️ <strong>${esc(priorFlag)}</strong>${priorWho ? `（${esc(priorWho)}）` : ""}${
+        priorReason ? `<br/>前の理由：${esc(priorReason.slice(0, 80))}` : ""
+      }</p>`
     : "";
   const precheckHtml = preLines.length
     ? `<div class="pre">${preLines
@@ -447,6 +452,7 @@ export function judgmentDetailHtml(
   Grok Bot のチャットでも、Cursor 本人でもありません。
 </div>
 <h1>${title}</h1>
+${priorHtml}
 <div class="axis">
   <div class="card">
     <div class="lab">土地値の評価（${esc(landKind)}）</div>
@@ -459,7 +465,6 @@ export function judgmentDetailHtml(
     <div class="vd">${esc(yVerdict)}</div>
   </div>
 </div>
-${priorHtml}
 ${precheckHtml}
 <h2>判断材料の表</h2>
 <table><tbody>${tr}</tbody></table>

@@ -1349,6 +1349,20 @@ def hazard_eval_lines(
     return lines
 
 
+def prior_flag_lines(pre: dict[str, Any]) -> list[str]:
+    """Bカードの題名のすぐ下に出す「⚠️ 同じ物件は ○/○ に見送り済み」と、記録にある理由の1行。"""
+    flag = str(pre.get("prior_flag") or "").strip()
+    if not flag:
+        return []
+    prior = pre.get("prior") or {}
+    who = str(prior.get("who") or pre.get("prior_who") or "").strip()
+    reason = re.sub(r"\s+", " ", str(prior.get("reason") or pre.get("prior_reason") or "")).strip()
+    out = [f"⚠️ *{flag}*" + (f"（{who}）" if who else "") + "　くわしくは下の「これまでのやり取り」"]
+    if reason:
+        out.append(f"　前の理由：{reason[:80]}")
+    return out
+
+
 def format_b_card(
     deal: dict[str, Any],
     lane: dict[str, Any],
@@ -1374,7 +1388,7 @@ def format_b_card(
         deal = view_deal(deal, pre)
         pre_lines = [*card_sections(pre), ""]
         if pre.get("prior_flag"):  # 同じ物件の前の判断（見送り・問合せ済み）は題名のすぐ下で目立たせる
-            flag_lines = [f"⚠️ *{pre['prior_flag']}*（くわしくは下の「これまでのやり取り」）"]
+            flag_lines = prior_flag_lines(pre)
         if not pre.get("sufficient"):
             head = "【114・物件一次判定】Bレーン（要人判断）— 材料不足：まず紹介元へ聞く案"
     rows = judgment_rows(deal, max_cell=160)

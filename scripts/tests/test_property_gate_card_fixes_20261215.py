@@ -192,7 +192,7 @@ class SamePropertyTest(unittest.TestCase):
         self.assertEqual(pc.town_key("見本県見本市"), ("", "", ""))
 
     def test_prior_pass_is_found_and_flagged(self) -> None:
-        lines, flag, tried = pc.same_property_history(
+        lines, flag, tried, _ = pc.same_property_history(
             {"id": "x"}, FakeSb([PRIOR]), location="見本県見本市見本町苅安字薬師10", price_man=480.0
         )
         self.assertEqual(flag, "同じ物件は 11/30 に見送り済み")
@@ -201,7 +201,7 @@ class SamePropertyTest(unittest.TestCase):
 
     def test_other_property_in_same_town_is_not_matched(self) -> None:
         other = {**PRIOR, "price_man": 980.0, "summary_json": {"grok": {**PRIOR["summary_json"]["grok"], "location": "見本県見本市見本町苅安字別所3"}}}
-        lines, flag, tried = pc.same_property_history(
+        lines, flag, tried, _ = pc.same_property_history(
             {"id": "x"}, FakeSb([other]), location="見本県見本市見本町苅安字薬師10", price_man=480.0
         )
         self.assertEqual((lines, flag), ([], ""))
@@ -209,10 +209,10 @@ class SamePropertyTest(unittest.TestCase):
 
     def test_inquired_and_owner_no(self) -> None:
         sent = {**PRIOR, "inquiry_status": "awaiting_reply", "summary_json": {"location": "見本県見本市見本町苅安薬師10", "inquiry_sent_at": "2026-12-04T01:00:00+00:00"}}
-        _, flag, _ = pc.same_property_history({"id": "x"}, FakeSb([sent]), location="見本県見本市見本町苅安字薬師10", price_man=480.0)
+        _, flag, _, _ = pc.same_property_history({"id": "x"}, FakeSb([sent]), location="見本県見本市見本町苅安字薬師10", price_man=480.0)
         self.assertEqual(flag, "同じ物件は 12/04 に問合せ済み")
         no = {**PRIOR, "summary_json": {"location": "見本県見本市見本町苅安薬師10", "property_gate": {"decision": "no", "decided_at": "2026-12-14T03:00:00+00:00"}}}
-        _, flag, _ = pc.same_property_history({"id": "x"}, FakeSb([no]), location="見本県見本市見本町苅安字薬師10", price_man=480.0)
+        _, flag, _, _ = pc.same_property_history({"id": "x"}, FakeSb([no]), location="見本県見本市見本町苅安字薬師10", price_man=480.0)
         self.assertEqual(flag, "同じ物件は 12/14 に見送り済み")
 
     def test_read_failure_is_not_reported_as_none(self) -> None:
@@ -220,7 +220,7 @@ class SamePropertyTest(unittest.TestCase):
             def table(self, name):
                 raise RuntimeError("x")
 
-        lines, flag, tried = pc.same_property_history({"id": "x"}, Boom([]), location="見本県見本市見本町苅安字薬師10", price_man=480.0)
+        lines, flag, tried, _ = pc.same_property_history({"id": "x"}, Boom([]), location="見本県見本市見本町苅安字薬師10", price_man=480.0)
         self.assertEqual(lines, [])
         self.assertTrue(any("読めなかった" in t for t in tried))
 

@@ -835,15 +835,34 @@ def _prior_verdict(r: dict[str, Any]) -> tuple[str, str, str]:
     return "", "", ""
 
 
+# 印（⚠️ ○/○ に見送り済み）に使う判断の強さ。保留・見送り候補は印にしない（やり取りの行には出す）
+_PRIOR_RANK = {"見送り（本人の No）": 4, "問合せ済み": 3, "見送り": 2, "見送り（ホークの調査）": 1}
+
+
+def _prior_flag_text(verdict: str, day: str) -> str:
+    return f"同じ物件は {day} に問合せ済み" if verdict == "問合せ済み" else f"同じ物件は {day} に見送り済み"
+
+
+def _prior_who(verdict: str) -> str:
+    m = re.search(r"（(.+)）", verdict)
+    return m.group(1) if m else ""
+
+
 def same_property_history(
     deal: dict[str, Any], sb: Any, *, location: str, price_man: float | None
-) -> tuple[list[str], str, list[str]]:
-    """(やり取りの行, カードの頭に出す注意, 試した記録)。同じ物件の別の行（ホークの調査・前の判定）を探す。"""
+) -> tuple[list[str], str, list[str], dict[str, str]]:
+    """(やり取りの行, カードの頭に出す注意, 試した記録, 印の元〔判断・日付・誰・理由〕)。
+
+    同じ物件の別の行（ホークの調査・前の判定）を探す。印（注意）は「同じ物件」と言い切れる行だけ：
+    町名の全体＋番地が一致、または町名の全体が一致して価格も同じ（番地が食い違わない）。
+    町名の頭や価格だけで当たった行は「似た物件（同じか確かめられず）」として行に出し、印は付けない。
+    見送り済みでも振分は変えない（B のまま出す。2026-12-16 松野さんの決定）。
+    """
     key, full, num = town_key(location)
     if not key:
-        return [], "", []
+        return [], "", [], {}
     if sb is None:
-        return [], "", ["同じ物件の前の判断：DB に届かず未確認"]
+        return [], "", ["同じ物件の前の判断：DB に届かず未確認"], {}
     try:
         res = (
             sb.table("kurashift_re_deals")
@@ -854,9 +873,10 @@ def same_property_history(
             .execute()
         )
     except Exception as e:
-        return [], "", [f"同じ物件の前の判断：読めなかった（{type(e).__name__}）"]
+        return [], "", [f"同じ物件の前の判断：読めなかった（{type(e).__name__}）"], {}
     lines: list[str] = []
-    flag = ""
+    best: dict[str, str] = {}
+    best_rank = 0
     for r in res.data or []:
         if str(r.get("id")) == str(deal.get("id")):
             continue
@@ -869,18 +889,28 @@ def same_property_history(
         same_price = (
             price_man is not None and rp not in (None, "") and abs(float(rp) - price_man) <= max(1.0, price_man * 0.01)
         )
-        same_addr = bool(full and full in place and (not num or re.search(rf"{re.escape(full)}{num}(?!\d)", place)))
+        nums = re.findall(rf"{re.escape(full)}(\d+)", place) if full else []
+        same_addr = bool(full and full in place and (not num or num in nums))
         if not (same_price or (same_addr and (price_man is None or rp in (None, "")))):
             continue
         verdict, reason, day = _prior_verdict(r)
         if not verdict:
             continue
+        addr_conflict = bool(num and nums and num not in nums)
+        sure = (same_addr and bool(num)) or (same_price and bool(full) and full in place and not addr_conflict)
         why = f"：{reason[:70]}" if reason else ""
-        lines.append(f"• ⚠️ 同じ物件の前の判断：{day} {verdict}{why}〔{str(r.get('title') or '')[:30]}〕")
-        if not flag and ("見送り" in verdict or "問合せ済み" in verdict):
-            flag = f"同じ物件は {day} に{verdict.split('（')[0]}済み" if "見送り" in verdict else f"同じ物件は {day} に問合せ済み"
-        if len(lines) >= 2:
-            break
+        ttl = str(r.get("title") or "")[:30]
+        if not sure:
+            if len(lines) < 2:
+                lines.append(f"• 似た物件（同じ物件か確かめられず）の前の判断：{day} {verdict}{why}〔{ttl}〕")
+            continue
+        if len(lines) < 2:
+            lines.append(f"• ⚠️ 同じ物件の前の判断：{day} {verdict}{why}〔{ttl}〕")
+        rank = _PRIOR_RANK.get(verdict, 0)
+        if rank > best_rank:
+            best_rank = rank
+            best = {"verdict": verdict, "day": day, "who": _prior_who(verdict), "reason": reason[:80]}
+    flag = _prior_flag_text(best["verdict"], best["day"]) if best else ""
     tried: list[str] = []
     try:  # 物件の町名でやり取り台帳も引く（相手の名前では出ない、こちらから送った分など）
         rows = (sb.rpc("comm_search", {"p_query": key, "p_limit": 5}).execute()).data or []
@@ -894,7 +924,7 @@ def same_property_history(
         tried.append(f"やり取り台帳（町名）：読めなかった（{type(e).__name__}）")
     if not lines:
         tried.append(f"同じ物件の前の判断：町名「{key}」で探したが、判断の付いた行は見つからず")
-    return lines, flag, tried
+    return lines, flag, tried, best
 
 
 # --- P7 / P8 / P10 まとめ --------------------------------------------------
@@ -1029,10 +1059,11 @@ def run_precheck(
     precise = bool(loc) and town_level(loc)
 
     # P9b 同じ物件の前の判断（別の行になっているホークの調査・見送り・問合せ済みを探す）
-    sp_lines, sp_flag, sp_tried = same_property_history(deal, sb, location=loc, price_man=price)
+    sp_lines, sp_flag, sp_tried, sp_prior = same_property_history(deal, sb, location=loc, price_man=price)
     if sp_lines:
         out["history"] = (sp_lines + out["history"])[:4]
     out["prior_flag"] = sp_flag
+    out["prior"] = sp_prior
     tried += sp_tried
 
     # P5 地点 / P6 ハザード
@@ -1274,7 +1305,7 @@ def card_sections(pre: dict[str, Any]) -> list[str]:
     lines += ["", "*■ これまでのやり取り*"]
     lines += pre.get("history") or ["• 見つかった記録はありません"]
     if pre.get("prior_flag"):
-        lines.append(f"• 今の振分は変えていません。{pre['prior_flag']}の物です（出し直すかは未決）")
+        lines.append(f"• {pre['prior_flag']}の物ですが、Bカードのまま出しています（C には回していません）")
     sv = pre.get("sieve_view") or []
     if sv:
         lines += ["", "*■ ふるい線で見ると（目安・振分は変えていません）*", f"• {sv[0]}"]
@@ -1295,6 +1326,8 @@ def compact(pre: dict[str, Any]) -> dict[str, Any]:
         "ask_items": pre.get("ask_items") or [],
         "proposal": pre.get("proposal") or "",
         "prior_flag": pre.get("prior_flag") or "",
+        "prior_who": (pre.get("prior") or {}).get("who") or "",
+        "prior_reason": (pre.get("prior") or {}).get("reason") or "",
         "view": table_view(pre),
         "lines": [re.sub(r"<[^>]*>", " ", ln.replace("*", "")).strip() if ln.strip() else "" for ln in card_sections(pre)],
     }
