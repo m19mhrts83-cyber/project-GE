@@ -200,7 +200,8 @@ def process_deal(
                 "sufficient": bool(pre.get("sufficient")),
                 "missing": pre.get("missing") or [],
             }
-            if not pre.get("sufficient") and pcfg.get("hold_when_insufficient"):
+            # 前に見送り済み（問合せ済み）の同じ物件がまた来た時は C に回さず B のまま出す（12/16 の決定）
+            if not pre.get("sufficient") and pcfg.get("hold_when_insufficient") and not pre.get("prior_flag"):
                 # 設定で「材料不足は B に上げない」を選んだ時だけ（既定は上げる）。下書きは残す
                 if post and not dry_run:
                     precheck.save_ask_draft(deal_id, pre.get("ask_draft") or "")
