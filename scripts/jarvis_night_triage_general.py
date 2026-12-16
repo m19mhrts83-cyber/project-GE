@@ -85,7 +85,7 @@ SKIM_HINT_RE = re.compile(
 )
 
 
-# --- 取込の上限・クエリ（2026-11-28 松野さん決定: 重要な自動通知が40件上限と no-reply 除外で落ちていた） ---
+# --- 取込の上限・クエリ（2026-11-28 オーナー決定: 重要な自動通知が40件上限と no-reply 除外で落ちていた） ---
 # 取得上限（threads.list の打ち切り）。環境変数 GENERAL_MAX_THREADS または引数で上書き可。
 DEFAULT_MAX_THREADS = 200
 # True: 母数を未読に絞る（既読は対応済みとみなす）。False か環境変数 GENERAL_UNREAD_ONLY=0 で従来クエリへ戻せる。
@@ -545,7 +545,9 @@ def build_admin_gmail_service():
     )
     if not service:
         raise RuntimeError("failed to build Gmail service for admin")
-    return service, (email or "admin@livingsupport-matsu.co.jp").lower()
+    from jarvis_personal_config import personal_value  # noqa: E402
+
+    return service, (email or personal_value("GMAIL_ADMIN_EMAIL")).lower()
 
 
 def mark_gmail_read_for_items(

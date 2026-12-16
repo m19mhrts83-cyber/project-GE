@@ -29,6 +29,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from jarvis_cloud_file import read_text_cloud  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 AGENT_DIR = (
@@ -40,10 +41,16 @@ AGENT_DIR = (
 )
 DEFAULT_INBOX = AGENT_DIR / "input"
 DEFAULT_CONFIG = AGENT_DIR / "config" / "banned_patterns.yaml"
+# パートナー連絡先一覧。SEND_GATE_CONTACT_LIST_PATH（任意・config/personal.example.env）が無ければ、
+# 家の標準の置き場（ホームの OneDrive 配下）を見る
 CONTACT_YAML = Path(
-    "/Users/matsunomasaharu2/Library/CloudStorage/OneDrive-個人用"
-    "/215_神・大家さん倶楽部/C2_ルーティン作業/26_パートナー社への相談"
-    "/000_共通/連絡先一覧.yaml"
+    personal_value("SEND_GATE_CONTACT_LIST_PATH")
+    or str(
+        Path.home()
+        / "Library/CloudStorage/OneDrive-個人用"
+        / "215_神・大家さん倶楽部/C2_ルーティン作業/26_パートナー社への相談"
+        / "000_共通/連絡先一覧.yaml"
+    )
 )
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 HEADER_TO = re.compile(
@@ -85,7 +92,7 @@ UNVERIFIED_MARKERS = ("照合スキップ", "照合はスキップ", "紐づけ�
 # トークンで送る。いずれも本人のアカウントからしか送れないので、From 行が無くても名義は確か。
 # 下書き（4.送信下書き.txt）を yoritoori で送る source: manual／211／s9／hawk／s2。
 # 物件問合せ（kurashift_inquiry）の宛先は物件情報から機械で決まり、物件進行ゲートで本人が Yes を
-# 押してから送る（2026-11-21 松野さん判断）。パートナー照合なしでも宛先は ok にする。
+# 押してから送る（2026-11-21 オーナー判断）。パートナー照合なしでも宛先は ok にする。
 # 禁止宛先（noreply・運営宛）・From 本人外は従来どおり ng。
 APPROVED_DEST_SOURCES = frozenset({"kurashift_inquiry"})
 DEST_APPROVED_NOTE = "物件ゲートで本人承認済み（物件情報から決まった宛先のため照合なし）"
@@ -182,6 +189,27 @@ def _load_yaml(path: Path) -> dict[str, Any]:
         return {}
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     return data if isinstance(data, dict) else {}
+
+
+def apply_personal_overlay(cfg: dict[str, Any]) -> dict[str, Any]:
+    """個人の値（本人名義のアドレス・宛名↔アドレスの対応）は設定ファイルに書かず、.env.jarvis_private から足す。
+
+    SEND_GATE_ALLOWED_FROM_EMAILS: 許容する From のアドレス（カンマ区切り）
+    SEND_GATE_GREET_EMAIL_HINTS_JSON: {"宛名の呼び": "メール"} の JSON
+    """
+    cfg = dict(cfg)
+    extra = [x.strip() for x in personal_value("SEND_GATE_ALLOWED_FROM_EMAILS").split(",") if x.strip()]
+    if extra:
+        cfg["allowed_from_emails"] = list(cfg.get("allowed_from_emails") or []) + extra
+    raw = personal_value("SEND_GATE_GREET_EMAIL_HINTS_JSON")
+    if raw:
+        try:
+            hints = json.loads(raw)
+        except ValueError:
+            hints = {}
+        if isinstance(hints, dict):
+            cfg["greet_email_hints"] = {**(cfg.get("greet_email_hints") or {}), **hints}
+    return cfg
 
 
 def _partner_from_path(draft: Path) -> dict[str, Any] | None:
@@ -961,7 +989,7 @@ def main() -> int:
         help="--yoritoori-partner 時の --via（既定 gmail）",
     )
     args = ap.parse_args()
-    cfg = _load_yaml(args.config)
+    cfg = apply_personal_overlay(_load_yaml(args.config))
 
     resolved_to = _parse_email_list(args.resolved_to)
     resolved_cc = _parse_email_list(args.resolved_cc)

@@ -76,3 +76,20 @@
 | 日付 | 変更 |
 |---|---|
 | 2026-12-13 | ひな形を作成（agent_scaffold.py） |
+
+## 人に渡す時に変える所
+
+書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env)）。
+
+- 変数 `GMAIL_ADMIN_TOKEN_PATH` … 見張る Gmail の OAuth トークンの置き場
+- 変数 `NOTICE_WATCH_KEYWORDS` … 見張る語の一覧（YAML）の置き場。無ければ `config/keywords.yaml`。語は相手の取引先・物件に合わせて足し引きする
+- 変数 `NOTICE_WATCH_STATE_DIR` … 既読の控えの置き場
+- 知らせの出口 … 相手の Slack DM（Orca 定時の宛先を相手に）
+- 未確認: Gmail 読みが依存する `gmail_to_yoritoori`（`215_kamiooya` 内）を相手用に分ける方法
+
+## 入れる物の一覧
+
+- Python 3.11 と Gmail の読み取り用ライブラリ（`google-api-python-client`・`google-auth-oauthlib`・`pyyaml`）
+- Gmail の OAuth（読み取り）。取り方は 111 の同じ節
+- 定時: Orca の定時（「お知らせ見張り係」）。Orca が無い環境の代わりは未確認
+- 動作確認: `python3 scripts/notice_watch_119.py --help`

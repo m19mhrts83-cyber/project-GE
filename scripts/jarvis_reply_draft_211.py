@@ -171,6 +171,13 @@ def _has_estimate_b_file(folder: str) -> bool | None:
         return None
 
 
+def _sign_name() -> str:
+    """下書き末尾の署名の名前。個人の値なので OWNER_NAME（.env.jarvis_private）から読む。"""
+    from jarvis_personal_config import personal_value
+
+    return personal_value("OWNER_NAME")
+
+
 def _template_draft(it: dict) -> str:
     """heuristic キューは draft_text 空のため、管理会社向けの控えめテンプレを埋める。"""
     channel = (it.get("channel") or "Gmail").strip() or "Gmail"
@@ -186,14 +193,14 @@ def _template_draft(it: dict) -> str:
             f"「{hint}」確認しました。\n"
             "内容を拝見し、必要なら追ってご連絡します。\n\n"
             "（211自動下書き・送信前に人手で調整してください）\n\n"
-            "松野\n"
+            f"{_sign_name()}\n"
         )
     return (
         "お世話になっております。\n\n"
         f"「{hint}」につきまして、ご連絡ありがとうございます。\n"
         "内容を確認のうえ、改めてご連絡いたします。\n\n"
         "（211自動下書き・送信前に人手で調整してください）\n\n"
-        "松野\n"
+        f"{_sign_name()}\n"
     )
 
 
@@ -499,7 +506,7 @@ def main() -> int:
             if it:
                 lines.append(f"・参考（台帳の過去分 / {it.get('folder')}）")
                 lines.extend(f"　- {r}" for r in it["ledger_refs"])
-        # 正常（🟢）は #report に出さない（2026-12-11 松野さん・アイテム410）。
+        # 正常（🟢）は #report に出さない（2026-12-11 オーナー・アイテム410）。
         # 起案の知らせは #ai-hub へ。異常（失敗）は上の ops 通知／GHA の job_finish が担う。
         rc = _slack("hub", lines)
         _record_run("green", n, b_n, len(skipped_old), posted_to="hub" if rc == 0 else None)
