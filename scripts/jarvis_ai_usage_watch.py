@@ -8,7 +8,7 @@
   (d) 方針の線   … Codex 残り10%以下・ホーク残り20%／10%・Cursor 月枠切れ
   (e) 画面の写し … /ai-usage への写し（sync_meta ai_usage_now）が止まっている
 を判定し、見つけたら #ai-hub に1件1〜2行で「何が起きたか＋次の一手」を出す。
-ホークの警告は知らせるだけで終わらせず、段階ごとに自動で振り替える（アイテム440・12/12 松野さん）:
+ホークの警告は知らせるだけで終わらせず、段階ごとに自動で振り替える（アイテム440・12/12 オーナー）:
   ペース超過 → S1 を Orca へ／残り20% → S2・S9 も番頭へ／残り10% → ホークを不在（返事だけ）／
   回復（回復時刻の後の読みで残りが戻った）→ ホークを在に戻し振り替えを戻す。
   同じ週・同じ段階は1回。交代ログ（agent_handoffs）と判断ログ（by=大佐(自動)）に残し、#ai-hub に1〜2行。
@@ -69,7 +69,7 @@ PACE_OVER = 1.10                # 使用率 ÷ 経過率 がこれ以上、か�
 FIVE_HOUR_HIGH = 90.0           # 5時間枠はペースでなく、この％以上で知らせる
 CODEX_LOW_REMAIN = 10.0         # 方針: Codex 残り10%以下 → ChatGPT 枠はジュゲム専用
 GROK_REMAIN_STAGES = (10.0, 20.0)  # 方針: ホーク残り20%・10%で番頭さんへ引き継ぎ
-GROK_MUTE_BEFORE_RESET_H = 24   # 方針: 回復まで24時間を切ったらホークの残量・ペースの知らせは出さない（12/12 松野さん）
+GROK_MUTE_BEFORE_RESET_H = 24   # 方針: 回復まで24時間を切ったらホークの残量・ペースの知らせは出さない（12/12 オーナー）
 #   ただし自動の振り替え（grok_shift）は回復まで保つ。知らせを止めても振り替えは戻さない
 GROK_RECOVER_REMAIN = 20.0      # 回復: 回復時刻より後の読みで残りがこれを超えたら振り替えを戻す
 EVENTS_KEEP = 300
@@ -96,7 +96,13 @@ PACE_NEXT = {
 SHIFT_STAGES = ("pace", "remain20", "remain10")  # 軽い順。上の段階に飛んだ時は下の段階の一手もまとめて行う
 SHIFT_BY = "大佐(自動)"
 SHIFT_SOURCE = "ai_usage_watch_auto"
-MENTION = "<@U0CMQMUALDP> <@U0CM0MLFBGT>"  # ホーク・番頭さん
+from jarvis_personal_config import personal_value  # noqa: E402
+
+# 呼び名・Slack の ID は個人の値。SLACK_AI_USAGE_MENTION_USER_IDS（ホーク・番頭さん分の <@U…> を空白区切り）は
+# .env.jarvis_private から読む（config/personal.example.env に名前だけ載せている）
+MENTION = personal_value("SLACK_AI_USAGE_MENTION_USER_IDS")
+_OWNER = personal_value("OWNER_NAME") or "オーナー"
+OWNER_SAN = f"{_OWNER}さん"
 SHIFT_HANDOFFS = {"pace": [("S1", "Orca")], "remain20": [("S2", "番頭"), ("S9", "番頭")], "remain10": []}
 SHIFT_ALERT_KEY = {"pace": "pace:grok:weekly", "remain20": "policy:grok", "remain10": "policy:grok",
                    "recover": "policy:grok"}
@@ -608,16 +614,16 @@ def decision_rows(p: dict[str, Any], now: float) -> list[dict[str, Any]]:
 
 
 def respond_row(key: str, by: str, did: str, reason: str | None, state: dict[str, Any], now: float) -> dict[str, Any]:
-    """警告を受けて誰が何をしたか。松野さん（owner）とボットを payload.decided_by で分ける。理由は本人の言葉だけ。"""
+    """警告を受けて誰が何をしたか。オーナー（owner）とボットを payload.decided_by で分ける。理由は本人の言葉だけ。"""
     from jarvis_owner_decision_log import contract_row
-    owner = by.strip().lower() in ("owner", "松野", "松野さん", "matsuno")
+    owner = by.strip().lower() in {"owner", _OWNER.lower(), OWNER_SAN.lower()}
     cur = (state.get("active") or {}).get(key) or next(
         (e for e in reversed(state.get("events") or []) if e.get("key") == key), {})
     return contract_row(
         surface=SURFACE, action="done", source="script", employee=EMPLOYEE,
         target_type="ai_usage_alert", target_id=key, subject=f"対応: {did}"[:500],
         note=reason or None,
-        payload={"decided_by": "owner" if owner else "bot", "actor": "松野さん" if owner else by.strip(),
+        payload={"decided_by": "owner" if owner else "bot", "actor": OWNER_SAN if owner else by.strip(),
                  "did": did, "kind": cur.get("kind"), "agent": cur.get("agent"), "since": cur.get("since"),
                  "reason_is_owner_words": bool(reason) and owner},
         idem_key=f"{SURFACE}:{key}:respond:{by}:{int(now // 60)}", now=now)
@@ -723,7 +729,7 @@ def weekly_summary(rows: list[dict[str, Any]], now: float) -> dict[str, Any]:
         "repeats": repeats,
         "responses": {"count": len(responses), "by": dict(resp_by)},
         "suggestions": sugg[:3],
-        "note": "ルールだけで集計（AI なし）。直しの候補は案で、決めるのは松野さん。",
+        "note": f"ルールだけで集計（AI なし）。直しの候補は案で、決めるのは{OWNER_SAN}。",
     }
 
 
@@ -793,7 +799,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--cursor-state", type=Path, default=Path(os.environ.get("JARVIS_CURSOR_USAGE_STATE", CURSOR_STATE)))
     ap.add_argument("--respond", metavar="KEY", help="警告のキー（fetch:cursor_web など）への対応を残す")
-    ap.add_argument("--by", help="owner（松野さん）か、ボットの名前（大佐・番頭・ホーク…）")
+    ap.add_argument("--by", help="owner（オーナー本人）か、ボットの名前（大佐・番頭・ホーク…）")
     ap.add_argument("--did", help="何をしたか（再ログインした など）")
     ap.add_argument("--reason", help="本人が述べた理由（補作しない。無ければ空）")
     ap.add_argument("--weekly", action="store_true", help="週の振り返り")

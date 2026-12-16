@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """物件問合せの「ふるい線」（114 物件一次判定係 → 511 送信キュー）。
 
-2026-12-05 松野さん決定（大佐経由）。値は config/kurashift_re_inquiry_auto.yaml の
+2026-12-05 オーナー決定（大佐経由）。値は config/kurashift_re_inquiry_auto.yaml の
 `inquiry_sieve` 1か所にまとめる（コードに基準値を書かない）。
 
 - 全部に合う → A（511 の送信キューへ。#report に1行）

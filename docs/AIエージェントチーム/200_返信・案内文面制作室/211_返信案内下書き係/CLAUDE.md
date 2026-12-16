@@ -137,3 +137,21 @@ Phase1 人向け: `docs/phase1-pilot.md`
 | 2026-10-11 | Phase1送信クローズ。Phase2（複数社・見積B・lookback21）＋launchd雛形 |
 | 2026-10-11 | Phase3: Graph PUT＋GHA `jarvis-reply-draft-211`。Mac launchd は保険 |
 | 2026-10-18 | Slack書き出し＝番号＋短い役割語（`【報告】211 返信案内下書き`。「係」不要） |
+
+## 人に渡す時に変える所
+
+書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env)）。
+
+- 変数 `OWNER_NAME` … 下書きの末尾の署名に入る名前
+- 変数 `GMAIL_ADMIN_EMAIL` … 夜の取込で使う管理者 Gmail のアドレス（トークンから分からない時の代わり）
+- 本文のひな形 … `scripts/jarvis_reply_draft_211.py` の `_template_draft`（管理会社向けの控えめな定型）を相手の言い回しに
+- GHA … Graph（OneDrive）・Gmail・Slack の Secret を相手の物に（`.github/workflows/jarvis-reply-draft-211.yml`）
+- 変数 `JARVIS_REPLY_DRAFT_211_GHA_DISABLE` … `1` で GHA 側を止める
+- 未確認: 分類に使う KURASHIFT の区分を相手が使わない場合の振り分け
+
+## 入れる物の一覧
+
+- Python 3.11 と `pyyaml`・`google-api-python-client`・`msal`・`requests`
+- GitHub Actions（`jarvis-reply-draft-211.yml`）と、その Secret（Graph・Gmail・Slack）
+- 送信前の品質チェック 311（下書きを渡す先。同じ「入れる物の一覧」を参照）
+- 動作確認: `python3 scripts/jarvis_reply_draft_211.py --help`

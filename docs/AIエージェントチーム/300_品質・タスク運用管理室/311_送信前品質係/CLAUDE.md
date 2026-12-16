@@ -147,3 +147,21 @@ OK→送信／NG→送らず再確認。311自体は送信ボタンを押さな�
 | 2026-10-18 | Phase3 上流キック（enqueue・211配線・ホーク action） |
 | 2026-10-18 | 本文宛名↔実To（yoritoori dry-run）。Jarvis「了承後→311→送信」ルール接続 |
 | 2026-11-21 | P0: 3状態判定（OK／要確認／NG）・依頼の重複排除（state＋`--force-recheck`）・非公開 restore が処理済み依頼を input/ へ戻さない（同名が processed/ にあれば戻さない）。11/19 の1依頼が30分ごとに82回再判定された事故の再発防止 |
+
+## 人に渡す時に変える所
+
+書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env)）。
+
+- 変数 `SEND_GATE_ALLOWED_FROM_EMAILS` … 差出人として許す自分のアドレス（カンマ区切り）。`config/banned_patterns.yaml` の `allowed_from_emails` に足される
+- 変数 `SEND_GATE_GREET_EMAIL_HINTS_JSON` … 本文の「〇〇様」とメールの対応（`{"呼び": "メール"}` の JSON）。`greet_email_hints` に足される
+- 変数 `SEND_GATE_CONTACT_LIST_PATH` … パートナー連絡先一覧（YAML）の置き場（任意。無ければホームの OneDrive 配下の標準の置き場）
+- 変数 `PERSONAL_EMAIL`・`COMPANY_EMAIL` … 本人名義として許す From（`allowed_from_env_keys` が名前を指す）
+- `config/banned_patterns.yaml` の禁止語・宛先の型 … 相手の取引先に合わせて足し引き（個人の値は書かず、上の変数へ）
+- 未確認: 相手の連絡先一覧の列の形
+
+## 入れる物の一覧
+
+- Python 3.11 と `pyyaml`
+- パートナー連絡先一覧（YAML）と、やり取りのフォルダ（OneDrive 同期）
+- 下書きの置き場 `input/`（このフォルダ。無ければ作る）
+- 動作確認: `python3 scripts/jarvis_send_gate_311.py --help`

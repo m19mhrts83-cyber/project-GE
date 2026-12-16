@@ -107,3 +107,23 @@ ID: **611**。〔Grok:Resource〕ミックス。報告先: Slack `#ops`（判断
 | 2026-12-06 | ホーク（Grok Bot）の残量を metrics へ（4者の交代ログの依頼・#ai-hub 12/6）。`jarvis_ai_usage_snapshot.py --push` が Grok Bot アプリの保存（`~/Library/Application Support/Grok Bot/sand-client-persistence` の weekly-usage キャッシュの percentUsed・nextResetMs・readAtMs）を読み、metrics `ai_usage_now_pct`／entity `grok_bot` に1日1行（最新で上書き）を写す。アカウント名は写さない。アプリを48時間開いていない値は写さない。画面は `/agent-handoffs`（交代の今と履歴）。起動は既存の snapshot の相乗り（新しい launchd なし） |
 | 2026-12-06 | 使用量の見張りと是正（松野さん「使用量の把握は最重要」）。背景（事実）: `jarvis_cursor_usage_fetch.py` が 11/21 からログイン切れで毎週失敗（state に `last_fetch_error` は残っていた）のに、314 の土曜 runner が出力を `>/dev/null` に捨てていて誰も気付かず、11/21 の Grok 100% が2週間画面に出ていた（12/6 松野さんが再ログインして復旧）。対応: `scripts/jarvis_ai_usage_watch.py`（AI なし）を 08:20・18:20 の鮮度監視 runner に相乗り。(a) 値の古さ (b) 取得の失敗 (c) ペース超過 (d) 方針の線（Codex 残り10%以下・ホーク20%／10%・Cursor 月枠切れ）(e) `/ai-usage` の写しの停止を判定し、#ai-hub に1件1〜2行＋コマンド（1日1回・段階が上がれば再掲・復旧1行）。警告・復旧・対応は owner_decisions（surface=`ai_usage_watch`、decided_by=bot/owner）。土曜は `--weekly --push --post` で件数・原因の多い順・直るまでの時間・繰り返し・直し候補1〜3行（sync_meta `ai_usage_watch_weekly`）。Chrome 取得の出力は `~/Library/Logs/jarvis_ai_usage/cursor_fetch.log` に残す。週次表の Grok は取得が8日より古いと「古い（日付 取得）」と出す。閾値は Miss Lemon の案（本人の確定基準ではない）。テスト `scripts/tests/test_ai_usage_watch.py` |
 | 2026-12-06 | ホークの残量の食い違いを直す（12/5 に 611 週次が 100%、アプリは 0%）。原因: Cursor の自動取得が 11/21 から毎週失敗し（runner で黙る）、cursor_usage_watch.json の古い Grok 値が毎週写され日付だけ新しくなっていた。取り先を `scripts/grok_usage.py` にまとめ、アプリのキャッシュを主・Cursor 側は測った時刻が新しい時だけ。611 の表と metrics の payload に測った時刻（observed_at）・期限・古い値の理由を載せ、7日より前・アプリの期限切れ・週のリセット後は「古い値」（判定 stale）。Cursor 取得の失敗は 611 の表の下と 314 週次の要確認に1行。fetch は Grok の値を取れた時に `grok_bot_fetched_at` を書く。再ログイン（`--login`）は松野さんの手作業 |
+
+## 人に渡す時に変える所
+
+書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env)）。
+
+- 変数 `OWNER_NAME` … 画面・記録に出す呼び名（「さん」は自動で付く。未設定なら「オーナー」）
+- 変数 `SLACK_AI_USAGE_MENTION_USER_IDS` … 警告で呼ぶ人の Slack メンション（`<@U…>` を空白区切り。未設定ならメンションなし）
+- 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY` … 記録先（相手の Supabase）。値は Secret
+- 変数 `JARVIS_CURSOR_USAGE_STATE` … Cursor の使用量の控えの置き場（任意）
+- 見る相手 … Claude・Codex・Cursor・Antigravity のうち相手が契約している物だけ。契約が違えば `scripts/jarvis_ai_usage_watch.py` の対象一覧と目安を相手に合わせる
+- Slack の出口 … 相手のワークスペースの Webhook（値は Secret）
+- 未確認: 相手が契約するエージェントが違う場合の目安の決め方
+
+## 入れる物の一覧
+
+- Python 3.11 と `supabase`（`pip install supabase`）
+- 読む先: 各エージェントの手元の状態（Claude・Codex・Cursor・Antigravity の使用量が出る画面・ファイル）。入れ方は各アプリ側
+- `~/.local/bin/ai-usage`（`scripts/ai_usage_cli.py` へのリンク。枠を一覧で見る）
+- Slack の Webhook（報告先）
+- 任意: Orca（振り分け側）・Grok Bot アプリ（ホークの残量の知らせ）
