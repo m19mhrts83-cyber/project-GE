@@ -39,7 +39,7 @@ export function DailyChart({ days }: { days: DayBar[] }) {
   const ticks = [];
   for (let v = 0; v <= max; v += step) ticks.push(v);
   return (
-    <svg viewBox={`0 0 ${L + W + 6} ${T + H + 22}`} width="100%" role="img" aria-label="日別の判断の内訳">
+    <svg viewBox={`0 0 ${L + W + 6} ${T + H + 22}`} width="100%" style={{ minWidth: L + W + 6 }} role="img" aria-label="日別の判断の内訳">
       {ticks.map((v) => {
         const y = T + H - (v / max) * H;
         return (
@@ -99,7 +99,7 @@ export function HourChart({ hours, peaks }: { hours: number[]; peaks: number[] }
   const W = 348;
   const bw = W / 24;
   return (
-    <svg viewBox={`0 0 ${L + W + 6} ${T + H + 22}`} width="100%" role="img" aria-label="時間帯別の判断件数">
+    <svg viewBox={`0 0 ${L + W + 6} ${T + H + 22}`} width="100%" style={{ minWidth: L + W + 6 }} role="img" aria-label="時間帯別の判断件数">
       {hours.map((v, i) => {
         const h = Math.max(1.5, (v / max) * H);
         const peak = peaks.includes(i);
@@ -147,7 +147,7 @@ export function WeeklyChart({ weeks }: { weeks: WeekVol[] }) {
   for (let v = 0; v <= max; v += step) ticks.push(v);
   const every = weeks.length > 12 ? 2 : 1;
   return (
-    <svg viewBox={`0 0 ${L + W + 24} ${T + H + 22}`} width="100%" role="img" aria-label="週ごとに届いたメールの件数">
+    <svg viewBox={`0 0 ${L + W + 24} ${T + H + 22}`} width="100%" style={{ minWidth: L + W + 24 }} role="img" aria-label="週ごとに届いたメールの件数">
       {ticks.map((v) => {
         const y = T + H - (v / max) * H;
         return (
