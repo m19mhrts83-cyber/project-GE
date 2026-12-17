@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""判断 DM を「Watch 用の番号の文」＋「iPhone 用のボタン」の 1 通で送る（2026-12-09・試行）。
+"""判断 DM を「番号の文」で送る。既定はボタン無し（2026-12-17 松野さん：ボタンは画面が切り替わってやりづらい）。
 
-Watch の通知はカードのボタンを押せないので、通知に出る先頭（カードの題と本文）に
-【ボット・アイテムN】問い と「1 …」「2 …」を出す。iPhone ではボタンを押せば
+通知に出る先頭（カードの題と本文）に【ボット・アイテムN】問い と「1 …」「2 …」を出し、
+「→ 番号か言葉で返信（音声でOK）」だけを添える。番号で返信した時は、DM の返事でボットが起きる（watch-ask の「受ける」）。
+--buttons を付けた時だけ、iPhone 用の URL ボタンも付ける（署名の鍵が要る）。押せば
 /api/g/wa/… が記録し、ボットの定時（scripts/watch_ask_inbox.py）がアイテムへ届ける。
-番号で返信した時は、今までどおり DM の返事でボットが起きる（watch-ask の「受ける」）。
 
 使い方（ボットのチャットから。orca slack post はそのボットの Slack アプリで送る）:
   python3 scripts/watch_ask_post.py --bot-id 001 --bot-name 大佐 --item 392 \
       --question "問い" --option "選択A" --option "選択B" --recommend 1
   試し: --item test（題は【大佐・試し】）
+  --buttons: iPhone 用のボタンも付ける（既定は付けない）
   --dry-run: カードを作って表示するだけ（署名は伏せる）。送らない
 
 宛先: 既定は .env.jarvis_private の MATSUNO_SLACK_USER_ID（値はリポに書かない）。--to で上書き。
@@ -67,6 +68,7 @@ def build_card(
     recommend: int | None,
     now: float | None = None,
     env: dict[str, str] | None = None,
+    buttons: bool = False,
 ) -> dict[str, Any]:
     if not lib.CODE_RE.match(bot_id) or not lib.CODE_RE.match(item):
         raise ValueError("bot-id と item は英数字・-・_ の 20 字まで（試しは test）")
@@ -79,21 +81,20 @@ def build_card(
         raise ValueError("選択肢は 1〜40 字")
     lines = [f"{i} {o}{STAR + 'おすすめ' if recommend == i else ''}" for i, o in enumerate(labels, 1)]
     links = []
-    for i, o in enumerate(labels, 1):
-        url = lib.button_url(ask_id, bot_id, item, i, o, now=now, env=env)
-        if not url:
-            raise RuntimeError("署名の鍵が無い（WATCH_ASK_ACTION_TOKEN か PROPERTY_GATE_ACTION_TOKEN）")
-        links.append({"label": f"{i} {o}{STAR if recommend == i else ''}"[:75], "url": url})
+    if buttons:
+        for i, o in enumerate(labels, 1):
+            url = lib.button_url(ask_id, bot_id, item, i, o, now=now, env=env)
+            if not url:
+                raise RuntimeError("署名の鍵が無い（WATCH_ASK_ACTION_TOKEN か PROPERTY_GATE_ACTION_TOKEN）")
+            links.append({"label": f"{i} {o}{STAR if recommend == i else ''}"[:75], "url": url})
     title = f"【{bot_name}・{item_tag(item)}】{question.strip()}"
     if len(title) > 150:
         raise ValueError("題（【ボット・番号】＋問い）が 150 字を超える")
     return {
         "title": title,
         "subtitle": "\n".join(lines),
-        "blocks": [
-            {"type": "links", "links": links},
-            {"type": "text", "text": "→ 番号か言葉で返信（音声でOK）。iPhone はボタンでも", "muted": True},
-        ],
+        "blocks": ([{"type": "links", "links": links}] if buttons else [])
+        + [{"type": "text", "text": "→ 番号か言葉で返信（音声でOK）。iPhone はボタンでも" if buttons else "→ 番号か言葉で返信（音声でOK）", "muted": True}],
     }
 
 
@@ -256,6 +257,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--recommend", type=int)
     ap.add_argument("--triage-id", action="append", default=[], help="紐付ける判断デスクの行（triage_items.id）。繰り返し可。1つだけの時、答えで自動で回答済みになる")
     ap.add_argument("--to", help=f"宛先（user:… など）。既定は {TO_ENV} から")
+    ap.add_argument("--buttons", action="store_true", help="iPhone 用の URL ボタンも付ける（既定は付けない。署名の鍵が要る）")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(args)
 
@@ -277,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
             question=a.question,
             options=a.option,
             recommend=a.recommend,
+            buttons=a.buttons,
         )
     except (ValueError, RuntimeError) as e:
         print(f"作れません: {e}", file=sys.stderr)
