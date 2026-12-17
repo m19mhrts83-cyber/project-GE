@@ -282,11 +282,21 @@ export function judgmentDetailHtml(
   }
   const estRent = yi.monthly_rent_range ? String(yi.monthly_rent_range) : "";
   const estSrc = yi.source ? String(yi.source) : "";
-  const estDisplay = estText
-    ? estText +
-      (estRent ? `（想定家賃 ${estRent}）` : "") +
-      (estSrc ? `／${estSrc}` : "")
-    : "—";
+  // 114 の調べで計算し直した想定（戸数×家賃・レントロールの合計）か、出さない理由（戸数不明など）を優先
+  const pvEstRange = pv.yield_est_range ? stripTags(String(pv.yield_est_range)) : "";
+  const pvEstBasis = pv.yield_est_basis ? stripTags(String(pv.yield_est_basis)) : "";
+  const pvEstNote = pv.yield_est_note ? stripTags(String(pv.yield_est_note)) : "";
+  if (pvEstRange) estText = pvEstRange;
+  else if (pvEstNote) estText = "";
+  const estDisplay = pvEstRange
+    ? `${pvEstRange}${pvEstBasis ? `（${pvEstBasis}）` : ""}`
+    : pvEstNote
+      ? `出さない（${pvEstNote}）`
+      : estText
+        ? estText +
+          (estRent ? `（想定家賃 ${estRent}）` : "") +
+          (estSrc ? `／${estSrc}` : "")
+        : "—";
   const estMatch = estText.match(/\d+(?:\.\d+)?/);
   const estPct = estMatch ? Number(estMatch[0]) : null;
 
