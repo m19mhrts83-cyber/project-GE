@@ -195,6 +195,7 @@ export default function MailInsightsView({
           メールから見える私のスタイル <span className="mi-tag">送った{style.n}通から</span>
         </h2>
         {style.n ? (
+          <>
           <div className="mi-style">
             <div className="mi-st">
               <span className="mi-k">文の長さ</span>
@@ -238,6 +239,7 @@ export default function MailInsightsView({
             <summary>ていねいさ・直しで多い指摘（未計測）</summary>
             <p className="mi-cap">週1回 Mac の定額枠で言葉にする予定です（追加のAI料金なし）。</p>
           </details>
+          </>
         ) : (
           <p className="empty">直近{rangeDays}日に送った返信の本文がまだありません。</p>
         )}
