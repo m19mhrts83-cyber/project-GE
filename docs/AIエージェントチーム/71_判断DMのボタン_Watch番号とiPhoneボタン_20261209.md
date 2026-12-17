@@ -2,6 +2,8 @@
 
 2026-12-09 松野さん了承・試行中。watch-ask（番号で返す DM）に、iPhone で押せる URL ボタンを足した形。
 
+**2026-12-17 松野さん：標準は番号の返信（「3」と返すだけ）。** ボタンは画面が切り替わってやりづらいため、`watch_ask_post.py` は既定でボタンを付けない（カードは番号の文＋「→ 番号か言葉で返信（音声でOK）」だけ・署名の鍵も要らない）。ボタンが要る時だけ `--buttons` を付ける。以下の流れのうち、ボタン（3b・6'）は `--buttons` を付けた時の話。受け取り側（`watch_ask_inbox.py`・表 `watch_ask_picks`）はそのまま残す。
+
 ## 流れ（番号は会話・報告と合わせる）
 
 | # | 種類 | 実行者・道具 | 作業 |
@@ -48,7 +50,7 @@
 ```sh
 # 試し（送る前に --dry-run で形を見る）
 python3 scripts/watch_ask_post.py --bot-id 001 --bot-name 大佐 --item test \
-  --question "ボタンの試し" --option "押せた" --option "押せない" --recommend 1
+  --question "ボタンの試し" --option "押せた" --option "押せない" --recommend 1   # 既定はボタン無し。ボタンも付けるなら末尾に --buttons
 
 # 受け取りの定時（大佐・5分おき・押された時だけ回が起きる）
 orca automations create --bot 001 --name "判断ボタンの受け取り" --trigger "*/5 * * * *" --runs-in chat \
