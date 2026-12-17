@@ -1679,14 +1679,6 @@ def _run_watch_orca_bot(
     if live and deps.picks is None:
         live = False
         res["why_off"] = res.get("why_off") or "答えの表（watch_ask_picks）に届かないので新しく聞かない"
-    if live:
-        try:
-            signed = bool(deps.sign("wa-0000000000000000", cfg["bot_code"], str(cfg["item_no"]), 1, "x"))
-        except Exception:  # noqa: BLE001
-            signed = False
-        if not signed:
-            live = False
-            res["why_off"] = "ボタンの署名の鍵が無い（WATCH_ASK_ACTION_TOKEN か PROPERTY_GATE_ACTION_TOKEN）。新しく聞かない"
     res["mode"] = "live" if live else "preview"
     outbox_path, sent_path = paths.root / wa.OUTBOX_NAME, paths.root / wa.SENT_NAME
     if live:

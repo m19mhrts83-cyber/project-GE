@@ -652,22 +652,17 @@ def build_card(cfg: dict[str, Any], label: str, ask_id: str, t: dict, row: dict[
     since = _dt(pending_since(row))
     days = (today - since.date()).days if since else 0
     item = str(cfg["item_no"])
-    links = []
-    for o in cfg["options"]:
-        url = sign(ask_id, cfg["bot_code"], item, o["no"], o["label"])
-        if not url:
-            raise RuntimeError("ボタンの署名の鍵が無い（WATCH_ASK_ACTION_TOKEN か PROPERTY_GATE_ACTION_TOKEN）")
-        links.append({"label": f"{o['no']} {o['label']}"[:75], "url": url})
     memo = first_memo(str(t.get("description") or ""))
     detail = [f"関係: {ctx}｜待ち{days}日", f"聞く理由: {reason_text(str(row.get('last_reason') or ''))}"]
     if memo:
         detail.append(f"メモ: {redact(memo, 40)}")
-    detail += [f"→ 番号か言葉で返信（音声でOK）。iPhone はボタンでも。{cfg['hold_after_days']}日答えが無ければ保留",
+    detail += ["→ 番号か言葉で返信（音声でOK）",
+               f"{cfg['hold_after_days']}日答えが無ければ保留",
                f"問いID {ask_id}"]
     return {
         "title": f"【{cfg['agent_label']}：{label}・アイテム{item}】{redact(t.get('content') or '', 20)}",
         "subtitle": "\n".join(f"{o['no']} {o['label']}" for o in cfg["options"]),
-        "blocks": [{"type": "links", "links": links}, {"type": "text", "text": "\n".join(detail), "muted": True}],
+        "blocks": [{"type": "text", "text": "\n".join(detail), "muted": True}],
     }
 
 

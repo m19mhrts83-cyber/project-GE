@@ -92,6 +92,22 @@ def post_ref(stdout: str) -> str:
     return ""
 
 
+def reply_card(card: dict[str, Any]) -> dict[str, Any]:
+    """作成済みの未送信カードも番号返信にそろえる（問いIDは保つ）。"""
+    blocks = []
+    for block in card.get("blocks") or []:
+        if block.get("type") == "links":
+            continue
+        block = dict(block)
+        if block.get("type") == "text":
+            block["text"] = str(block.get("text") or "").replace(
+                "→ 番号か言葉で返信（音声でOK）。iPhone はボタンでも。",
+                "→ 番号か言葉で返信（音声でOK）\n",
+            )
+        blocks.append(block)
+    return {**card, "blocks": blocks}
+
+
 def cmd_send(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int, str]] = orca_post,
              now: datetime | None = None, dry: bool = False) -> int:
     now = now or _now()
@@ -106,7 +122,8 @@ def cmd_send(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int
         if dry:
             print(f"下見: {it['label']} {it['card']['title']}")
             continue
-        rc, ref = post(str(it.get("to") or f"user:{cfg['dm_user']}"), it["card"])
+        card = reply_card(it["card"])
+        rc, ref = post(str(it.get("to") or f"user:{cfg['dm_user']}"), card)
         if rc != 0:
             print(f"送れませんでした（{it['label']}・{ref}）。残りも止めます（次の回にまた送る）", file=sys.stderr)
             break
@@ -208,7 +225,7 @@ def cmd_replies(state_dir: Path, *, read: Callable[[str], tuple[int, str]] = orc
             wa_write(state_dir, sent)
             got += 1
             break
-    print(f"318 答え待ちDM 返事の取り込み {got}件" + (f"（番号の分からない返事 {free}件・ボタンか番号で）" if free else ""))
+    print(f"318 答え待ちDM 返事の取り込み {got}件" + (f"（番号の分からない返事 {free}件・番号か言葉で）" if free else ""))
     return 0
 
 
