@@ -1,5 +1,12 @@
 # TASK — 318 Todoist消化係
 
+## 2026-12-17 DM を番号返信へ
+
+- task_id: task_952a7710bb5e / executor: codex / status: done（実装・ローカル検証完了、PR チェック待ち）
+- 目的: 318 自前のリンク生成と案内を外し、問いID・replies・answer を維持する。共通部品・他ボットは変更しない。
+- 完了条件: URL なしのカード、番号返信取り込み、scripts/tests・318 tests・public guard 成功。PR はマージしない。
+- 検証: scripts/tests 3587 件（7 skip）、318 フォルダ 9 件、最新の対象テスト 33 件、public guard 成功。番号・言葉の replies、answer、未送信の旧カードも確認。
+
 > 2026-12-05 313 を統合: 毎朝10:30 の runner が 313 閉じ漏れ検知（毎朝）と 313 週の整理（金曜）も回す。テスト `tests/test_stale_ops.py` の Runner313Test。
 
 規格: [`30_共通Agentフォルダ規格_BCP`](../../30_共通Agentフォルダ規格_BCP_20261017.md)

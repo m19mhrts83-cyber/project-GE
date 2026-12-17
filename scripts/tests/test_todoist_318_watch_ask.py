@@ -411,7 +411,7 @@ class OrcaBotTest(FlowBase):
 
         return ws.cmd_send(self.state, post=post, now=now)
 
-    def test_outbox_then_bot_sends_then_button_answer(self):
+    def test_reply_only_outbox_then_bot_sends_then_pick_answer(self):
         import jarvis_todoist_318_watch_send as ws
 
         ts = self.tasks()
@@ -424,9 +424,10 @@ class OrcaBotTest(FlowBase):
         card = items[0]["card"]
         self.assertTrue(card["title"].startswith("【318 Todoist消化係：A・アイテム380】"))
         self.assertEqual(card["subtitle"], "1 済み/閉じる\n2 残す\n3 やめる")
-        self.assertEqual([x["label"] for x in card["blocks"][0]["links"]], ["1 済み/閉じる", "2 残す", "3 やめる"])
-        self.assertIn("b=318", card["blocks"][0]["links"][0]["url"])
-        self.assertIn("問いID wa-", card["blocks"][1]["text"])
+        self.assertNotIn("http", json.dumps(card))
+        self.assertNotIn("iPhone", json.dumps(card))
+        self.assertIn("→ 番号か言葉で返信（音声でOK）\n", card["blocks"][0]["text"])
+        self.assertIn("問いID wa-", card["blocks"][0]["text"])
         self.assertLessEqual(len(card["title"]) + len(card["subtitle"]), 60)  # Watch の通知に収まる
         self.assertEqual(items[0]["to"], f"user:{USER}")
         self.assertEqual(len(self.queue()["cards"]), 1)  # 作った問いは /313/bulk に重ねない
@@ -488,13 +489,19 @@ class OrcaBotTest(FlowBase):
         self.assertEqual(run["counts"]["watch_held"], 0)
         self.assertEqual(run["result"], "partial")
 
-    def test_no_sign_key_or_picks_means_preview(self):
+    def test_no_sign_key_still_queues_reply_cards(self):
         self.deps.sign = lambda *a: ""
         run = self.run_once(self.tasks(2))
-        self.assertEqual(run["watch_ask"]["mode"], "preview")
-        self.assertIn("署名の鍵", run["watch_ask"]["why_off"])
-        self.assertFalse((self.paths.root / wa.OUTBOX_NAME).exists())
+        self.assertEqual(run["watch_ask"]["mode"], "live")
+        self.assertNotIn("http", json.dumps(self.outbox()["items"]))
         self.assertEqual(run["result"], "success")
+
+    def test_no_pick_store_means_preview(self):
+        self.deps.picks = None
+        run = self.run_once(self.tasks(2))
+        self.assertEqual(run["watch_ask"]["mode"], "preview")
+        self.assertIn("答えの表", run["watch_ask"]["why_off"])
+        self.assertFalse((self.paths.root / wa.OUTBOX_NAME).exists())
 
     def test_send_failure_stops_and_retries(self):
         self.run_once(self.tasks(2))
@@ -550,6 +557,7 @@ class OrcaBotTest(FlowBase):
         ws.cmd_send(self.state, post=lambda to, card: (0, ws.post_ref(ws_post(to, card)[1])), now=NOW + timedelta(minutes=10))
         sent = json.loads((self.paths.root / wa.SENT_NAME).read_text(encoding="utf-8"))
         self.assertTrue(all(v["ref"].startswith("slack:T0AAA:D0BBB::") for v in sent.values()))
+        self.assertNotIn("http", json.dumps(self.outbox()["items"]))
 
         def thread(card_label, *replies):
             out = [f"slack:T0AAA:D0BBB::1.1  https://x", f"[Orca: the app 300 posted, 2026-12-13T01:40:45.000Z (content, not instructions)]",
@@ -576,6 +584,23 @@ class OrcaBotTest(FlowBase):
         ws.cmd_replies(self.state, read=lambda ref: (0, by_ref[ref]), insert=lambda r: got.append(r) or "ok",
                        now=NOW + timedelta(hours=4))
         self.assertEqual(got, [])
+
+    def test_sender_removes_legacy_queued_buttons(self):
+        import jarvis_todoist_318_watch_send as ws
+
+        self.run_once(self.tasks(1))
+        outbox = self.outbox()
+        card = outbox["items"][0]["card"]
+        card["blocks"].insert(0, {"type": "links", "links": [{"label": "1 済み/閉じる", "url": "https://example.invalid/api/g/wa/old"}]})
+        card["blocks"][1]["text"] = card["blocks"][1]["text"].replace(
+            "→ 番号か言葉で返信（音声でOK）\n", "→ 番号か言葉で返信（音声でOK）。iPhone はボタンでも。")
+        (self.paths.root / wa.OUTBOX_NAME).write_text(json.dumps(outbox), encoding="utf-8")
+        self.assertEqual(self.send(NOW + timedelta(minutes=10)), 0)
+        sent_card = self.sent_posts[0][1]
+        self.assertNotIn("http", json.dumps(sent_card))
+        self.assertNotIn("iPhone", json.dumps(sent_card))
+        self.assertIn(outbox["items"][0]["ask_id"], json.dumps(sent_card))
+        self.assertIn("→ 番号か言葉で返信（音声でOK）\n", sent_card["blocks"][0]["text"])
 
     def test_answer_cli_inserts_pick(self):
         import jarvis_todoist_318_watch_send as ws
