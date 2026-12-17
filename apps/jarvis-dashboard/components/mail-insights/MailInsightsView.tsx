@@ -182,9 +182,12 @@ export default function MailInsightsView({
         ) : (
           <p className="empty">まだ学びの記録がありません。</p>
         )}
-        <p className="mi-cap">
-          ルールの採否と取り消しは <a href="/review">週次レビュー</a> で。
-        </p>
+        <details className="mi-more">
+          <summary>補足</summary>
+          <p className="mi-cap">
+            ルールの採否と取り消しは <a href="/review">週次レビュー</a> で。
+          </p>
+        </details>
       </section>
 
       <section className="mi-sec">
@@ -230,11 +233,11 @@ export default function MailInsightsView({
                 <span className="mi-q mi-mute">まだ型が見えません</span>
               )}
             </div>
-            <div className="mi-st mi-st-off">
-              <span className="mi-k">ていねいさ・直しで多い指摘</span>
-              <span className="mi-q mi-mute">未計測。週1回 Mac の定額枠で言葉にする予定です（追加のAI料金なし）。</span>
-            </div>
           </div>
+          <details className="mi-more">
+            <summary>ていねいさ・直しで多い指摘（未計測）</summary>
+            <p className="mi-cap">週1回 Mac の定額枠で言葉にする予定です（追加のAI料金なし）。</p>
+          </details>
         ) : (
           <p className="empty">直近{rangeDays}日に送った返信の本文がまだありません。</p>
         )}
@@ -255,13 +258,19 @@ export default function MailInsightsView({
         ) : (
           <p className="empty">まだ気づきを出せるほど記録がありません。</p>
         )}
-        <p className="mi-cap">気づきの文は決まった型（集計＋定型文）で作っています。AIは使っていません。</p>
+        <details className="mi-more">
+          <summary>補足</summary>
+          <p className="mi-cap">気づきの文は決まった型（集計＋定型文）で作っています。AIは使っていません。</p>
+        </details>
       </section>
 
-      <p className="mi-cap">
-        前のメール一覧（<a href="/queue">処理キュー</a>・<a href="/partner">パートナー</a>・<a href="/general">その他メール</a>
-        ）はメニューから外しましたが、ここから開けます。
-      </p>
+      <details className="mi-more">
+        <summary>前のメール一覧を開く</summary>
+        <p className="mi-cap">
+          <a href="/queue">処理キュー</a>・<a href="/partner">パートナー</a>・<a href="/general">その他メール</a>
+          はメニューから外しましたが、ここから開けます。
+        </p>
+      </details>
     </div>
   );
 }
