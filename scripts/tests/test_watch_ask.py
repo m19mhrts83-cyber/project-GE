@@ -67,10 +67,16 @@ class CardTest(unittest.TestCase):
         base.update(kw)
         return post.build_card(**base)
 
-    def test_watch_text_first(self):
-        c = self.card()
+    def test_default_has_no_buttons(self):
+        c = self.card(env={})  # 鍵が無くても作れる
         self.assertEqual(c["title"], "【大佐・試し】ボタンの試し")
         self.assertEqual(c["subtitle"], "1 押せた⭐おすすめ\n2 押せない")
+        self.assertEqual([b["type"] for b in c["blocks"]], ["text"])
+        self.assertEqual(c["blocks"][0]["text"], "→ 番号か言葉で返信（音声でOK）")
+        self.assertNotIn("links", json.dumps(c))
+
+    def test_buttons_flag_adds_links(self):
+        c = self.card(buttons=True)
         links = c["blocks"][0]["links"]
         self.assertEqual([x["label"] for x in links], ["1 押せた⭐", "2 押せない"])
         self.assertEqual(links[0]["url"], VECTOR_URL)
@@ -84,10 +90,10 @@ class CardTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.card(**kw)
         with self.assertRaises(RuntimeError):
-            self.card(env={})
+            self.card(env={}, buttons=True)
 
     def test_masked_hides_signature(self):
-        s = post.masked(self.card())
+        s = post.masked(self.card(buttons=True))
         self.assertNotIn("612d1f90ec", s)
 
 
