@@ -221,6 +221,10 @@ def _webhook_for(channel: str) -> tuple[str, str, bool]:
     url = (os.environ.get(env_map[ch]) or "").strip()
     if url:
         return url, ch, False
+    # hub（#ai-hub）は #report に落とさない（2026-12-18 松野さん・アイテム410:
+    # 「【#ai-hub】」付きで #report に届いていた）。宛先が無ければ main が投稿せず控えだけ残す。
+    if ch == "hub":
+        return "", ch, False
     # fallback: REPORT（専用 Webhook が無いとき）
     report = (os.environ.get("SLACK_WEBHOOK_AI_TEAM_REPORT") or "").strip()
     if report and ch != "report":
@@ -306,6 +310,15 @@ def main() -> int:
     requested = _normalize_channel(args.channel)
     display = _display_name(requested)
     url, resolved, fallback = _webhook_for(args.channel)
+    if not url and requested == "hub":
+        try:
+            import jarvis_quiet_report as quiet_report  # noqa: WPS433
+
+            quiet_report.record("slack_hub_no_webhook", args.text)
+        except Exception as e:  # noqa: BLE001
+            print(f"# 控え保存 skip: {type(e).__name__}", file=sys.stderr)
+        print("⏭ #ai-hub の Webhook 未設定のため投稿しない（#report には落とさない）")
+        return 0
     if not url:
         print(
             "❌ Webhook URL がありません。"
