@@ -235,7 +235,8 @@ class LastSenderTests(LaneHarness):
     def test_unknown_falls_back_to_lane_default(self):
         vendors = [{"id": "a", "contacted_at": "2026-12-16", "notes": "メール 2026-12-16"}]
         self.assertIsNone(runner.ledger_last_sender(vendors))
-        self.assertEqual(runner.held_reason_writer("s9", vendors), "ホーク")
+        self.assertEqual(runner.held_reason_writer("s4", vendors), "ホーク")
+        self.assertEqual(runner.held_reason_writer("s9", vendors), "番頭さん")
         self.assertEqual(runner.held_reason_writer("s2", vendors), "番頭さん")
 
     def test_s9_consult_goes_to_banto_when_banto_sent_last(self):
@@ -613,6 +614,84 @@ class SameDayReleaseThenRefillTests(LaneHarness):
         body = (REPO / "config/grok_vendor_outreach_bot_grok_paste.md").read_text(encoding="utf-8")
         self.assertFalse("Phase 2（5社/日）" in body)
         self.assertTrue("Phase 2（**6社/日**" in body)
+
+
+class S9SenderBantoTests(LaneHarness):
+    """2026-12-18 松野さん決定: 管理会社（S9）の送信も番頭さんに固定。ホークは S9 を送らない。S4 は変えない。"""
+
+    def test_lane_sender(self):
+        self.assertEqual(runner.lane_sender("s9"), "番頭さん")
+        self.assertEqual(runner.lane_sender("s2"), "番頭さん")
+        self.assertEqual(runner.lane_sender("s4"), "ホーク")
+        self.assertEqual(runner.lane_sender_mention("s9"), f"{BANTO} 番頭さん")
+        self.assertEqual(runner.lane_sender_mention("s4"), "ホーク")
+
+    def test_held_writer_is_banto_even_if_hawk_sent_last(self):
+        vendors = [{"id": "mgmt-a", "contacted_at": "2026-12-16", "notes": "precheck 2026-12-16 hawk"}]
+        self.assertEqual(runner.held_reason_writer("s9", vendors), "番頭さん")
+        self.assertEqual(runner.held_reason_writer("s4", vendors), "ホーク")
+
+    def test_s9_send_resume_tells_hawk_not_to_send(self):
+        rows = [vendor(f"mgmt-{i}", channel="email") for i in range(3)]
+        out: dict = {}
+
+        def outbox(*, action, title, body, dry_run, priority="high"):
+            out["b"] = body
+            return {"ok": True}
+
+        with mock.patch.object(runner, "load_s9", return_value={"settings": {"daily_outreach_limit": 1}, "vendors": rows}), \
+             mock.patch.object(runner, "s9_next_pending", return_value=rows), \
+             mock.patch.object(runner, "write_outbox_md", side_effect=outbox):
+            runner.write_send_resume("s9", dry_run=False)
+        self.assertIn("S9 の送り手は番頭さん", out["b"])
+        self.assertIn("ホークは送らず", out["b"])
+
+    def test_s9_refill_tells_hawk_not_to_send(self):
+        rows = [vendor("mgmt-a", channel="email")]
+        out: dict = {}
+
+        def outbox(*, action, title, body, dry_run, priority="high"):
+            out["b"] = body
+            return {"ok": True}
+
+        with mock.patch.object(runner, "load_s9", return_value={"vendors": rows}), \
+             mock.patch.object(runner, "s9_next_pending", return_value=rows), \
+             mock.patch.object(runner, "write_outbox_md", side_effect=outbox):
+            runner.write_s9_refill(dry_run=False)
+        self.assertIn("S9 の送り手は番頭さん", out["b"])
+
+    def test_s9_held_consult_in_run_lane_goes_to_banto(self):
+        ledger = [vendor("mgmt-held", channel="email"), vendor("mgmt-b", channel="email")]
+        state: dict = {"lanes": {"s9": {}}}
+        offered(state["lanes"]["s9"], "mgmt-held", 24 * 3, 24 * 2)
+        r, ev = self.run_lane("s9", ledger, state, stale=False)
+        consult = texts(ev, "consult")
+        self.assertIn(f"{BANTO} 番頭さん", consult)
+        self.assertNotIn("ホーク", consult)
+        self.assertEqual(r["held_writer"], "番頭さん")
+
+    def test_grok_paste_has_no_s9_send_instruction(self):
+        mgmt = (REPO / "config/grok_mgmt_vendor_bot_grok_paste.md").read_text(encoding="utf-8")
+        self.assertTrue("S9 の送信は番頭さん" in mgmt)
+        self.assertTrue("あなた（Grok）は送らない" in mgmt)
+        bucho = (REPO / "config/grok_realestate_bucho_grok_paste.md").read_text(encoding="utf-8")
+        self.assertFalse("S2+S4(+任意S9)" in bucho)
+        self.assertFalse("明示日のみ最大1社" in bucho)
+        outreach = (REPO / "config/grok_vendor_outreach_bot_grok_paste.md").read_text(encoding="utf-8")
+        self.assertFalse("S4/S9 も同型" in outreach)
+
+    def test_routine_relations_and_dept_say_grok_sends_s4_only(self):
+        """アイテム544: Grok は S4 だけ送る。S2・S9 は番頭さん。"""
+        routine = (REPO / "config/grok_bucho_routine_本日分.md").read_text(encoding="utf-8")
+        for old in ("S2送信 最大3社", "S9は既定スキップ", "S2 送信最大3社", "明示日のみ・最大1社", "1日最大3社。完了ごとに --mark"):
+            self.assertFalse(old in routine, old)
+        self.assertTrue("S2（売買の業者）・S9（管理会社）の送信はしない" in routine)
+        rel = (REPO / "config/grok_orca_relations.yaml").read_text(encoding="utf-8")
+        self.assertFalse("実行=Grok（検索・定型送信・mark）" in rel)
+        self.assertTrue("定型送信・mark=番頭さん" in rel)
+        dept = (REPO / "docs/AIエージェントチーム/500_不動産パイプライン実行室/01_部門.md").read_text(encoding="utf-8")
+        self.assertFalse("516〔Grok:S2+S4+S9〕" in dept)
+        self.assertTrue("516〔Grok:S4・番頭さん:S2+S9〕" in dept)
 
 
 if __name__ == "__main__":

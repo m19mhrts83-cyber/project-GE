@@ -113,12 +113,14 @@ class S2SenderTextTests(LaneHarness):
         self.assertNotIn("人判断のみ", consult)
         self.assertNotIn("判断待ち", consult)
 
-    def test_s9_consult_sender_unchanged(self):
+    def test_s9_consult_goes_to_banto(self):
+        """2026-12-18 松野さん決定: S9 も番頭さんが送る。"""
         text = runner.build_held_consult(
             "s9", [{"id": "mgmt-a", "name": "架空管理", "channel": "email"}], {}
         )
-        self.assertIn("次: ホークが理由を書く", text)
-        self.assertNotIn(BANTO, text)
+        self.assertIn("次: 番頭さんが理由を書く", text)
+        self.assertIn(f"{BANTO} 番頭さん", text)
+        self.assertNotIn("ホーク", text)
 
 
 class OpsAlertTests(unittest.TestCase):
@@ -151,8 +153,14 @@ class OpsAlertTests(unittest.TestCase):
         self.assertIn(f"{BANTO} 番頭さんが本日分を送信", text)
         self.assertNotIn("Grok", text)
 
-    def test_s9_remedy_unchanged(self):
+    def test_s9_remedy_goes_to_banto(self):
+        """2026-12-18 松野さん決定: S9 も番頭さんが送る。"""
         text = runner.build_ops_alert(self._r("s9"))
+        self.assertIn(f"{BANTO} 番頭さんが本日分を送信", text)
+        self.assertNotIn("ホーク", text)
+
+    def test_s4_remedy_unchanged(self):
+        text = runner.build_ops_alert(self._r("s4"))
         self.assertIn("ホークが本日分を送信", text)
         self.assertNotIn(BANTO, text)
 

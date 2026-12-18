@@ -122,7 +122,7 @@ domains:
     orca:
       ids: ["516"]
     measures: ["output", "rework", "stall"]
-    note: 実行=Grok（検索・定型送信・mark）／見守り=516。定型は都度許可不要・非定型は松野確認。二重実行しない
+    note: 定型送信・mark=番頭さん（S2 2026-12-13〜・S9 2026-12-18〜）／Grok=S4 の開拓と S2・S9 の候補探し（送信しない）／見守り=516。定型は都度許可不要・非定型は松野確認。二重実行しない
   - id: re_daily
     group: 不動産
     name: 部長Daily と買進め確認

@@ -153,12 +153,12 @@ OFFER_SEED_DAYS = 28
 # S2: mark 停滞時は「送信再開」ではなく週途中の追加バッチを出す（送り手はバッチの箱からしか送らない）
 S2_STALE_REFILL_COOLDOWN_HOURS = 24
 
-# --- 送り手（2026-12-13 松野さん #ops・000 大佐指示）---
-# S2 のフォーム送信は番頭さん（VM）だけ。ホークは S2 を送らない（二重送信防止）。
-# S4・S9 の担当は変えない（従来どおり Grok／ホーク。S9 の曜日分担は 62_）。
+# --- 送り手（2026-12-13 松野さん #ops・000 大佐指示／2026-12-18 松野さん決定で S9 も）---
+# S2（売買の業者）・S9（管理会社）の送信は番頭さん（VM）だけ。ホークは S2・S9 を送らない（二重送信防止）。
+# S4（修繕）の担当は変えない（従来どおりホーク）。
 BANTO_SLACK_ID = "U0CM0MLFBGT"
 HAWK_SLACK_ID = "U0CMQMUALDP"
-LANE_SENDER: dict[str, str] = {"s2": "番頭さん"}
+LANE_SENDER: dict[str, str] = {"s2": "番頭さん", "s9": "番頭さん"}
 DEFAULT_SENDER = "ホーク"
 SENDER_SLACK_ID: dict[str, str] = {"番頭さん": BANTO_SLACK_ID, "ホーク": HAWK_SLACK_ID}
 # 台帳の印の note から送り手を読む（例: 「… Banto代行」「番頭・完了画面」）。先に当たった方
@@ -215,7 +215,14 @@ def ledger_last_sender(vendors: list[Any]) -> str | None:
 
 
 def held_reason_writer(lane: str, vendors: list[Any] | None = None) -> str:
-    """保留の理由を書く人（台帳の最後の送り手・分からなければレーンの既定）。"""
+    """保留の理由を書く人。
+
+    送り手が決まっているレーン（S2・S9＝番頭さん）はその人。ほかは台帳の最後の送り手、
+    分からなければレーンの既定（2026-12-18 決まり3 → 同日 S9 も番頭さんに固定）。
+    """
+    key = str(lane or "").lower()
+    if key in LANE_SENDER:
+        return LANE_SENDER[key]
     if vendors is None:
         loader = {"s2": load_s2, "s4": load_s4, "s9": load_s9}.get(str(lane or "").lower())
         try:
@@ -227,10 +234,11 @@ def held_reason_writer(lane: str, vendors: list[Any] | None = None) -> str:
 
 
 def lane_sender_mention(lane: str) -> str:
-    """Slack で送り手に届く書き方。S2 は番頭さんをメンションする。"""
-    if str(lane or "").lower() == "s2":
-        return sender_mention("番頭さん")
-    return lane_sender(lane)
+    """Slack で送り手に届く書き方。番頭さんが送るレーン（S2・S9）はメンションする。"""
+    who = lane_sender(lane)
+    if who == "番頭さん":
+        return sender_mention(who)
+    return who
 
 
 # 上限は束ごとでなく日ごと（2026-12-18 PR #1129 点検）
@@ -246,6 +254,11 @@ S2_SENDER_NOTE = (
     "【S2 の送り手は番頭さん（2026-12-13 松野さん決定）】"
     "このバッチのフォーム送信は番頭さんだけが行う。ホークは送らず、そのまま番頭さんへ渡す（二重送信防止）。"
 )
+S9_SENDER_NOTE = (
+    "【S9 の送り手は番頭さん（2026-12-18 松野さん決定）】"
+    "管理会社への事前確認の送信は番頭さんだけが行う。ホークは送らず、そのまま番頭さんへ渡す（二重送信防止）。"
+)
+LANE_SENDER_NOTE: dict[str, str] = {"s2": S2_SENDER_NOTE, "s9": S9_SENDER_NOTE}
 # 本線は毎日 09:00「不動産Daily · 本日分」（Hawk/部長 2026-10-20）。
 # mark が平日2日以上空いたら #ops 見守り。上書き: state / env JARVIS_VENDOR_STALE_MARK_BUSINESS_DAYS
 STALE_MARK_BUSINESS_DAYS_DEFAULT = 2
@@ -841,6 +854,8 @@ def write_s9_refill(
     }
     body = (
         "【S9 事前確認キュー · 自律 refill】\n"
+        + S9_SENDER_NOTE
+        + "\n"
         "優先レーン（既定: 緑区）のメール／フォーム候補のみ。キュー不足時の再依頼 MD は不要"
         "（516／stall runner が補給）。2営業日空いたら Slack #ops。\n\n"
         + json.dumps(payload, ensure_ascii=False, indent=2)
@@ -1355,7 +1370,7 @@ def write_send_resume(
     }
     body = (
         f"【{lane.upper()} 送信再開 · 本日分】\n"
-        + (S2_SENDER_NOTE + "\n" if lane == "s2" else "")
+        + (LANE_SENDER_NOTE[lane] + "\n" if lane in LANE_SENDER_NOTE else "")
         + "発信: 516／jarvis_vendor_outreach_stall_runner（stale_marks）。\n"
         f"{how}\n"
         f"{DAILY_TOTAL_RULE}\n"
