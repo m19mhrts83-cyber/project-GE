@@ -557,5 +557,63 @@ class MinorFixTests(unittest.TestCase):
             self.assertTrue("日ごとに全部の束を合わせて数える" in body, rel)
 
 
+class SameDayReleaseThenRefillTests(LaneHarness):
+    """PR #1129 再点検 (1)(2): 朝に保留の出口・追加分を出した日に、-r 束で朝の社を戻さない・上限を満額で付けない。"""
+
+    def _state(self) -> dict:
+        old = (runner.datetime.now(runner.timezone.utc) - runner.timedelta(hours=30)).isoformat()
+        state: dict = {"lanes": {"s2": {"last_batch_id": "2026-W51", "last_refill_at": old}}}
+        lst = state["lanes"]["s2"]
+        offered(lst, "chubu-held", 24 * 3, 24 * 2)
+        runner.release_holds(lst, ["chubu-held"], by="番頭さん")
+        return state
+
+    LEDGER = [vendor("chubu-a"), vendor("chubu-b"), vendor("chubu-held")]
+
+    def test_second_run_same_day_defers_r_batch(self):
+        state = self._state()
+        lst = state["lanes"]["s2"]
+        with mock.patch.object(runner, "s2_weekly_rollover_due", return_value=False):
+            _, ev1 = self.run_lane("s2", self.LEDGER, state, stale=False)
+            self.assertEqual(batch_ids(texts(ev1, "outbox")), ["chubu-held"], "朝: 追加分")
+            self.assertEqual(runner.today_release_ids(lst), {"chubu-held"})
+            # 同じ日の2回目: 停滞（前の束から24時間超）でも -r は翌日へ
+            r2, ev2 = self.run_lane("s2", self.LEDGER, state, stale=True)
+        self.assertEqual(texts(ev2, "outbox"), "", "同じ日に -r 束を出さない")
+        self.assertEqual(lst["last_batch_id"], "2026-W51")
+
+    def test_weekly_batch_same_day_excludes_morning_vendor_and_says_daily_total(self):
+        state = self._state()
+        lst = state["lanes"]["s2"]
+        with mock.patch.object(runner, "s2_weekly_rollover_due", return_value=False):
+            self.run_lane("s2", self.LEDGER, state, stale=False)
+        with mock.patch.object(runner, "s2_weekly_rollover_due", return_value=True):
+            _, ev = self.run_lane("s2", self.LEDGER, state, stale=True)
+        body = texts(ev, "outbox")
+        ids = batch_ids(body)
+        self.assertTrue(ids, "週替わりのバッチは出す")
+        self.assertNotIn("chubu-held", ids, "朝に追加分で渡した社は印の前でも入れない")
+        self.assertIn("日ごとに全部の束を合わせて数える", body)
+        self.assertEqual(lst["offers"]["chubu-held"]["count"], 1)
+
+    def test_next_day_record_is_ignored(self):
+        lst = {"release_given": {"day": "2000-01-01", "ids": ["chubu-x"]}}
+        self.assertEqual(runner.today_release_ids(lst), set())
+
+    def test_release_addon_subtracts_sent_today(self):
+        data = {"settings": {"daily_outreach_limit": 1}, "vendors": [vendor("chubu-held")]}
+        with mock.patch.object(runner, "load_s2", return_value=data), \
+             mock.patch.object(runner, "write_outbox_md") as w:
+            r = runner.write_s2_release_addon(dry_run=False, first=["chubu-held"], sent_today=1)
+        w.assert_not_called()
+        self.assertTrue(r["skipped"])
+        self.assertIn("上限まで送信済み", r["reason"])
+
+    def test_paste_phase2_is_6_per_day_total(self):
+        body = (REPO / "config/grok_vendor_outreach_bot_grok_paste.md").read_text(encoding="utf-8")
+        self.assertFalse("Phase 2（5社/日）" in body)
+        self.assertTrue("Phase 2（**6社/日**" in body)
+
+
 if __name__ == "__main__":
     unittest.main()

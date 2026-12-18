@@ -804,7 +804,10 @@ def write_s2_refill(
         + "\n定型フォームは松野さんの了承なしで送る（2026-11-17 松野さん）。"
         "止めるのは懸念がある時だけ（同じ社へ2回目以降・誤字脱字・窓口が違う等）。"
         "止めた社は「社名・何が気になるか・どうすれば送れるか」を1行ずつ書く"
-        "（「安全確認を通らなかった」だけは不可）。\n\n" + kickoff
+        "（「安全確認を通らなかった」だけは不可）。\n"
+        + DAILY_TOTAL_RULE
+        + "\n\n"
+        + kickoff
     )
     body = kickoff + "\n\n" + json.dumps(payload, ensure_ascii=False, indent=2)
     title = f"S2週次バッチ_{batch_id}_自律refill"
@@ -926,14 +929,22 @@ def write_s2_release_addon(
     first: list[str],
     exclude: set[str] | None = None,
     lst: dict[str, Any] | None = None,
+    sent_today: int = 0,
 ) -> dict[str, Any]:
-    """S2 の保留の出口だけの追加分（今のバッチは置き換えない）。
+    """S2 の保留の出口だけの追加分（今のバッチは置き換えない）。台帳で今日送った数は上限から引く。
 
     追加バッチ（-r2）にすると「渡したが印がまだ無い社」も先頭に戻り、今日送った社への二重送信の道になる
     （PR #1129 点検）。ここでは「送って」と答えた社だけを渡す。
     """
     data = load_s2()
     _, daily = outreach_phase_settings(data.get("settings") or {})
+    daily = max(daily - int(sent_today or 0), 0)
+    if not daily:
+        return {
+            "ok": False,
+            "skipped": True,
+            "reason": f"保留の出口: 今日は上限まで送信済み（{int(sent_today or 0)}社）",
+        }
     items = _with_first("s2", [], first, daily, exclude=set(exclude or ()))
     if not items:
         return {"ok": False, "skipped": True, "reason": "保留の出口: 束に入れられる社が無い"}
@@ -1624,6 +1635,17 @@ def released_pending_ids(
     return out
 
 
+def today_release_ids(lst: dict[str, Any], *, now: datetime | None = None) -> set[str]:
+    """今日（JST）保留の出口・追加分で渡した社。別の日の記録なら空。"""
+    g = lst.get("release_given")
+    if not isinstance(g, dict):
+        return set()
+    today = (now or now_jst()).astimezone(JST).date().isoformat()
+    if str(g.get("day") or "") != today:
+        return set()
+    return {str(i) for i in (g.get("ids") or []) if i}
+
+
 def release_force_allowed(lst: dict[str, Any], *, now: datetime | None = None) -> bool:
     """戻す印だけを理由に束を出してよいか。1日1回まで、今日まだ束を渡していない日だけ。
 
@@ -1844,6 +1866,21 @@ def run_lane(
     refill_result: dict[str, Any] | None = None
     archived: list[str] = []
 
+    # 保留の出口・追加分（S2）を今日渡した日は、追加バッチ（-r）を翌日に回す（PR #1129 再点検）。
+    # -r は「渡したが印がまだ無い社」を先頭に戻すので、朝の社が --mark 前のまま戻り、上限も満額で付く。
+    # 週替わりのバッチ・強制は出すが、今日の追加分の社は外す（下の s2_today_release）
+    s2_today_release = today_release_ids(lst) if lane == "s2" else set()
+    if (
+        lane == "s2"
+        and needs_refill
+        and s2_today_release
+        and not force_refill
+        and not weekly_due
+    ):
+        print(f"# s2 追加バッチは翌日へ: 今日は保留の出口・追加分を渡し済み（{len(s2_today_release)}社）")
+        needs_refill = False
+        s2_stale_refill = False
+
     # 保留の出口（2026-12-18 決まり2）: 「送って」と答えた社は 14 日を待たず、次の束の先頭へ。
     # ほかの理由で束を出す時はその先頭に乗せる。印だけで束を出すのは1日1回・今日まだ束を渡していない日だけ
     # （PR #1129 点検: 当日2本目の束で上限超え・二重送信になる）
@@ -1920,12 +1957,13 @@ def run_lane(
             else:
                 if lane == "s2":
                     # 除外は保留中（2回渡して mark なし）だけ。送られずに戻った社は先頭に戻す
+                    # 今日の保留の出口・追加分で渡した社は、印の前でも束に入れない（二重送信防止）
                     refill_result = write_s2_refill(
                         dry_run=dry,
-                        exclude=excluded,
+                        exclude=excluded | s2_today_release,
                         batch_id=s2_next_batch_id(lst),
-                        prefer=returning_ids(lst),
-                        first=released,
+                        prefer=returning_ids(lst) - s2_today_release,
+                        first=[i for i in released if i not in s2_today_release],
                     )
                 elif lane == "s9":
                     refill_result = write_s9_refill(
@@ -1957,9 +1995,19 @@ def run_lane(
         if not bridge_ok:
             refill_result = {"ok": False, "skipped": True, "reason": "Mac未接続・保留の出口を出せない"}
         else:
-            refill_result = write_s2_release_addon(dry_run=dry, first=released, exclude=excluded, lst=lst)
+            refill_result = write_s2_release_addon(
+                dry_run=dry,
+                first=released,
+                exclude=excluded,
+                lst=lst,
+                sent_today=int(q.get("contacted_today") or 0),
+            )
             if refill_result.get("ok") and not dry:
                 lst["last_release_at"] = now_iso()
+                lst["release_given"] = {
+                    "day": now_jst().date().isoformat(),
+                    "ids": list(refill_result.get("vendor_ids") or []),
+                }
                 lst["release_forced_day"] = now_jst().date().isoformat()
                 record_offers(lst, list(refill_result.get("vendor_ids") or []), via="release")
                 clear_released(lst, refill_result.get("vendor_ids") or [])
