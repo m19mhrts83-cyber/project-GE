@@ -243,6 +243,8 @@ def nta_area(location: str, cfg: dict[str, Any], fx: Fetcher) -> dict[str, Any]:
     r_href, r_name, r_rest = match_city(rest, ratio_cities)
     if r_href:
         out["ratio_url"] = f"{root}/ratios/{r_href}"
+        out["ratio_pdf"] = f"{root}/ratios/" + re.sub(r"html/(\w+)rf\.htm$", r"pdf/\1rt.pdf", r_href)
+    out["rest"] = town_part((match_city(rest, price_cities + ratio_cities))[2])  # 市区町村より後ろ（地番つき）
     p_href, p_name, p_rest = match_city(rest, price_cities)
     if not p_href:
         if r_href:
@@ -262,6 +264,8 @@ def nta_area(location: str, cfg: dict[str, Any], fx: Fetcher) -> dict[str, Any]:
     name, pages = match_town(town, index)
     if name:
         out.update(area="rosenka", town=name, sheets=len(pages))
+        out["sheet_pdfs"] = [[pg, f"{root}/prices/pdf/{pg}.pdf"] for pg in pages]
+        out["town_names"] = sorted(index)
     else:
         short = re.sub(r"[\d\-－‐番地号の]+.*$", "", town)[:12]
         if r_href:
@@ -414,6 +418,89 @@ def estimate_lines(lp: dict[str, Any], land_m2: float | None, price_man: float |
             f"〔{NTA_CREDIT}。索引と所在の書き方が違うだけの時は路線価地域のことがある〕"
         )
     return lines, est
+
+
+def image_details(
+    lp: dict[str, Any],
+    land_m2: float | None,
+    price_man: float | None,
+    *,
+    cfg: dict[str, Any] | None = None,
+    getter: Callable[..., Any] | None = None,
+    use_cache: bool = True,
+    ocr: Any = None,
+) -> dict[str, Any]:
+    """路線価図・倍率表（画像の PDF）を文字読み取りで読む。Mac 以外・読めない時は理由だけ返す。値を作らない。"""
+    import jarvis_property_gate_land_price_image as img
+
+    c = merged_config(cfg)
+    icfg = img.merged_config(c.get("image") if isinstance(c.get("image"), dict) else None)
+    out: dict[str, Any] = {"lines": [], "tried": [], "est": {}, "ratio": None, "route": None}
+    nta = lp.get("nta") or {}
+    if not icfg.get("enabled", True) or nta.get("area") not in ("rosenka", "bairitsu"):
+        return out
+    def reader() -> Any:  # PDF が取れてから用意する（取れない時に道具を組み立てない）
+        if ocr is not None:
+            return ocr
+        made, why = img.make_ocr(c["cache_dir"])
+        if made is None:
+            out["tried"].append(f"画像の読み取り：{why}")
+        return made
+
+    fx = Fetcher(getter, c["cache_dir"] if use_cache else None, int(c.get("cache_days") or 30))
+    year = nta.get("year") or ""
+    if nta["area"] == "bairitsu":
+        pdf = fx.get(nta["ratio_pdf"]) if nta.get("ratio_pdf") else None
+        if not pdf:
+            out["tried"].append("倍率の読み取り：倍率表の PDF を取れなかった")
+            return out
+        rd = reader()
+        if rd is None:
+            return out
+        rr = img.read_ratio(pdf, nta.get("rest") or nta.get("town") or "", ocr=rd, cfg=icfg)
+        out["ratio"] = {k: rr.get(k) for k in ("ok", "town", "rows", "page", "why")}
+        out["ratio"]["values"] = img.ratio_values(rr)
+        line = img.ratio_line(rr, year, nta.get("ratio_pdf") or "")
+        if line:
+            out["lines"].append(line)
+        else:
+            out["tried"].append(f"倍率の読み取り：{rr.get('why') or '宅地の倍率が数字ではなかった'}")
+        return out
+    if "（丁目不明）" in str(nta.get("town")):
+        out["tried"].append("路線価図の読み取り：丁目が分からず、どの図を読むか決められない")
+        return out
+    pdfs: list[tuple[str, bytes]] = []
+    for sheet, url in nta.get("sheet_pdfs") or []:
+        if len(pdfs) >= int(icfg["max_sheets"]):
+            break
+        body = fx.get(url)
+        if body:
+            pdfs.append((sheet, body))
+    if not pdfs:
+        out["tried"].append("路線価図の読み取り：図の PDF を取れなかった")
+        return out
+    rd = reader()
+    if rd is None:
+        return out
+    names = {img._town_key(n) for n in nta.get("town_names") or []}
+    rt = img.read_route_from_pdfs(pdfs, nta["town"], img.lot_of(_after_town(nta.get("rest") or "", nta["town"])), names, ocr=rd, cfg=icfg)
+    if len(nta.get("sheet_pdfs") or []) > len(pdfs):
+        rt["why"].append(f"図 {len(nta['sheet_pdfs'])}枚のうち {len(pdfs)}枚だけ読んだ")
+    out["route"] = rt
+    lines, est = img.route_lines(rt, nta["town"], year, nta.get("index_url") or "", land_m2, price_man)
+    out["lines"] += lines
+    out["est"] = est
+    if not lines:
+        out["tried"].append("路線価図の読み取り：" + "／".join(rt.get("why") or ["数字を出せなかった"]))
+    return out
+
+
+def _after_town(rest: str, town: str) -> str:
+    """「直江町296-1」から町名を外して地番の部分だけにする（町名の中の数字を地番と読まないため）。"""
+    for cand in (town, re.sub(r"町$", "", town)):
+        if cand and rest.startswith(cand):
+            return rest[len(cand):]
+    return rest
 
 
 def method_text(lp: dict[str, Any]) -> str:
