@@ -12,6 +12,7 @@ Bカードが「未記載・未調査・材料不足」ばかりで判断でき�
   P5  地点        所在が町名以上の時だけ、国土地理院の住所検索で座標にする
   P6  ハザード    重ねるハザードマップと同じ元データ（洪水の浸水深・土砂の警戒区域）を地点と周辺で読む
   P7  土地値      路線価（既存の調査にある時）× 土地面積。無ければ何が足りないかを残す
+  P7b 路線価の調べ  路線価地域／倍率地域（国税庁の索引）と、最寄りの地価公示×0.8 の目安（jarvis_property_gate_land_price.py）
   P8  利回り      メール・掲載の表面利回り。賃料があれば 賃料×12÷価格。無ければ残す
   P9  やり取り    同じ相手の過去の物件メール（deals）・やり取り台帳（comm hub）・Gmail を探して1〜3行
   P10 まとめ      最低限（所在・価格・種別/構造・築年・利回りか賃料）が揃うか → 案（判断へ／紹介元へ聞く下書き）
@@ -113,6 +114,7 @@ def load_config() -> dict[str, Any]:
         "hold_when_insufficient": bool(cfg.get("hold_when_insufficient", False)),
         "non_listing_to_c": bool(cfg.get("non_listing_to_c", True)),
         "hazard_radius_m": int(cfg.get("hazard_radius_m", 250)),
+        "land_price": cfg.get("land_price") if isinstance(cfg.get("land_price"), dict) else {},
     }
 
 
@@ -1185,6 +1187,7 @@ def run_precheck(
     tried += sp_tried
 
     # P5 地点 / P6 ハザード
+    pt: tuple[float, float] | None = None
     if facts.get("hazard_eval") or facts.get("hazard_flood"):
         pass  # 先の調査にハザードがある（カードの元の節に出る）
     elif not loc:
@@ -1226,13 +1229,39 @@ def run_precheck(
     else:
         land_txt = f"土地面積 {land:g}㎡〔{facts['land_area']['source']}〕は取れた。" if land else ""
         need = [n for n, ok in (("土地面積", land), ("路線価", rp_tsubo), ("価格", price)) if not ok]
-        rp_try = (
-            "路線価は 元メール・掲載ページ・ホーク／117 の調査のどれにも書かれていなかった。"
-            "国税庁の路線価図と全国地価マップは地図の画像で、数字を自動で読む口が 114 にはまだ無い"
-            + (f"（全国地価マップで「{loc}」を引けば出る）" if precise else "（番地までの所在も無い）")
-            if not rp_tsubo
-            else ""
-        )
+        # P7b 路線価地域か倍率地域か（国税庁の索引）と、最寄りの地価公示からの目安（本物の路線価としては扱わない）
+        lp_cfg = cfg.get("land_price") or {}
+        lp: dict[str, Any] | None = None
+        if not rp_tsubo and online and precise and lp_cfg.get("enabled", True):
+            try:
+                import jarvis_property_gate_land_price as land_price
+
+                if pt is None:
+                    pt, _ = geocode(loc, getter=getter)
+                lp = land_price.lookup(loc, pt, cfg=lp_cfg, getter=getter, use_cache=getter is None)
+                lp_lines, lp_est = land_price.estimate_lines(lp, land, price)
+                out["land_price"] = lp
+                out["land_price_lines"] = lp_lines
+                out["land_method"] = land_price.method_text(lp)
+                if lp_est:
+                    out["land_estimate"] = lp_est
+            except Exception as e:  # 調べの失敗でカードを止めない
+                lp = None
+                tried.append(f"路線価の目安：調べの途中で止まった（{type(e).__name__}）")
+        if lp is not None:
+            rp_try = (
+                "路線価の数字は 元メール・掲載ページ・ホーク／117 の調査のどれにも無い。"
+                "国税庁の路線価図は画像で、数字を自動で読めない（前面道路の数字は路線価図か全国地価マップで人が確認）"
+                + ("（" + "／".join(lp["tried"]) + "）" if lp["tried"] else "")
+            )
+        elif not rp_tsubo:
+            rp_try = (
+                "路線価は 元メール・掲載ページ・ホーク／117 の調査のどれにも書かれていなかった。"
+                "国税庁の路線価図と全国地価マップは地図の画像で、数字を自動で読む口が 114 にはまだ無い"
+                + (f"（全国地価マップで「{loc}」を引けば出る）" if precise else "（番地までの所在も無い）")
+            )
+        else:
+            rp_try = ""
         tried.append("土地値（路線価×土地面積）：" + land_txt + "・".join(need) + "が無く計算できない。" + rp_try)
         if land and price and not rp_tsubo:
             is_bldg = bool(re.search(r"アパート|AP|マンション|一棟|1棟|ビル", f"{facts.get('kind', {}).get('value', '')} {title}"))
@@ -1597,6 +1626,7 @@ def card_sections(pre: dict[str, Any]) -> list[str]:
             + (f"、目安の{be['target_pct']}%には 約{be['target_m2_man']:g}万円/㎡" if be["target_pct"] != 100 else "")
             + "〔価格 ÷ 土地面積。路線価は未取得〕"
         )
+    lines += pre.get("land_price_lines") or []
     hz = pre.get("hazard")
     if hz:
         slide = hz.get("slide_here") or []
@@ -1658,6 +1688,7 @@ def table_view(pre: dict[str, Any]) -> dict[str, Any]:
         "hazard_flood": sj.get("hazard_flood"),
         "hazard_landslide": sj.get("hazard_landslide"),
         "url": sj.get("listing_url"),
+        "land_method": pre.get("land_method"),
     }
     ye = pre.get("yield_est") or {}
     if ye.get("range"):
