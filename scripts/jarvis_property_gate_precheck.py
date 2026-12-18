@@ -13,6 +13,7 @@ Bカードが「未記載・未調査・材料不足」ばかりで判断でき�
   P6  ハザード    重ねるハザードマップと同じ元データ（洪水の浸水深・土砂の警戒区域）を地点と周辺で読む
   P7  土地値      路線価（既存の調査にある時）× 土地面積。無ければ何が足りないかを残す
   P7b 路線価の調べ  路線価地域／倍率地域（国税庁の索引）と、最寄りの地価公示×0.8 の目安（jarvis_property_gate_land_price.py）
+  P7c 画像の読み取り  路線価図の道路の数字・倍率表の宅地の倍率を Mac の文字読み取りで読む（jarvis_property_gate_land_price_image.py）
   P8  利回り      メール・掲載の表面利回り。賃料があれば 賃料×12÷価格。無ければ残す
   P9  やり取り    同じ相手の過去の物件メール（deals）・やり取り台帳（comm hub）・Gmail を探して1〜3行
   P10 まとめ      最低限（所在・価格・種別/構造・築年・利回りか賃料）が揃うか → 案（判断へ／紹介元へ聞く下書き）
@@ -85,6 +86,8 @@ ASK_ITEMS = {
     "building_area": "建物面積（延床）",
     "land_area": "土地面積（公簿）と接道",
     "route_price": "固定資産税評価額または路線価の分かる資料",
+    # 倍率地域（路線価が無い地域）の時は、上の項目のかわりにこれを聞く（土地値＝固定資産税評価額×倍率）
+    "fixed_asset": "土地の固定資産税評価額（固定資産評価証明書か、納税通知書の課税明細の写し）",
     "layout": "間取り・現況（入居中／空室）",
 }
 
@@ -1240,18 +1243,41 @@ def run_precheck(
                     pt, _ = geocode(loc, getter=getter)
                 lp = land_price.lookup(loc, pt, cfg=lp_cfg, getter=getter, use_cache=getter is None)
                 lp_lines, lp_est = land_price.estimate_lines(lp, land, price)
+                # P7c 路線価図・倍率表（画像の PDF）を Mac の文字読み取りで読む。読めた値は「画像から読み取り・要確認」
+                im = land_price.image_details(lp, land, price, cfg=lp_cfg, getter=getter, use_cache=getter is None)
+                lp["nta"].pop("town_names", None)  # 索引の町名の一覧は残さない（大きい）
+                lp["tried"] += im["tried"]
                 out["land_price"] = lp
-                out["land_price_lines"] = lp_lines
+                if im["route"] and im["lines"]:  # 図を読めた時は「図は自動で読めない」の行を重ねない
+                    lp_lines = [x for x in lp_lines if not x.startswith("• 路線価図：")]
+                out["land_price_lines"] = im["lines"] + lp_lines
+                out["land_image_read"] = bool(im["lines"])
                 out["land_method"] = land_price.method_text(lp)
                 if lp_est:
                     out["land_estimate"] = lp_est
+                if im["est"]:
+                    out["land_image_estimate"] = im["est"]
+                if im["route"]:
+                    out["land_route_read"] = im["route"]
+                if lp["nta"].get("area") == "bairitsu":
+                    vals = (im["ratio"] or {}).get("values") or []
+                    out["land_bairitsu"] = {"ratio": vals, "read": im["ratio"]}
+                    if len(vals) == 1:
+                        out["land_method"] = out["land_method"].replace(
+                            "固定資産税評価額×倍率", f"固定資産税評価額×{vals[0]}倍・画像から読み取り"
+                        )
             except Exception as e:  # 調べの失敗でカードを止めない
                 lp = None
                 tried.append(f"路線価の目安：調べの途中で止まった（{type(e).__name__}）")
         if lp is not None:
             rp_try = (
                 "路線価の数字は 元メール・掲載ページ・ホーク／117 の調査のどれにも無い。"
-                "国税庁の路線価図は画像で、数字を自動で読めない（前面道路の数字は路線価図か全国地価マップで人が確認）"
+                + (
+                    "国税庁の路線価図・倍率表は画像のため、機械で読んだ値を「画像から読み取り・要確認」として出した"
+                    "（前面道路の数字は路線価図か全国地価マップで人が確認）"
+                    if out.get("land_image_read")
+                    else "国税庁の路線価図は画像で、数字を自動で読めない（前面道路の数字は路線価図か全国地価マップで人が確認）"
+                )
                 + ("（" + "／".join(lp["tried"]) + "）" if lp["tried"] else "")
             )
         elif not rp_tsubo:
@@ -1322,7 +1348,7 @@ def run_precheck(
     if not (facts.get("building_area") or facts.get("building")):
         ask.append("building_area")
     if not (rp_raw or facts.get("land_appraisal_man") or facts.get("land_ratio")):
-        ask.append("route_price")
+        ask.append("fixed_asset" if out.get("land_bairitsu") else "route_price")
     if not facts.get("layout") and not facts.get("building"):
         ask.append("layout")
     seen: set[str] = set()
@@ -1345,6 +1371,10 @@ def run_precheck(
             )
         )
         out["ask_draft"] = ask_draft_text(deal, out)
+    if out.get("land_bairitsu") and ASK_ITEMS["fixed_asset"] in out["ask_items"]:
+        # 倍率地域は、材料が揃っていても評価額を聞く下書きを付ける（未送信。送るのは人が決めてから・1通ごと）
+        out["ask_draft"] = out["ask_draft"] or ask_draft_text(deal, out)
+        out["proposal"] += " 倍率地域のため、土地値は固定資産税評価額×倍率です。評価額を紹介元へ聞く下書きを付けています（未送信）。"
     return out
 
 
