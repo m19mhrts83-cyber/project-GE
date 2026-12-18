@@ -3,8 +3,9 @@
 - **AIオートメーション（FlowForge）**: [業者開拓 見守り（516／GHA16:00）](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_dCheumorewDolXnfpksSuWKu)（設計図・実行エンジンではない）
 - **本線**: `scripts/jarvis_vendor_outreach_stall_runner.py --lane all`
 - **UI**: vendors · repair-vendors · mgmt-vendors
-- **Grok 関係**: 〔Grok:S2+S4+S9〕— **実行は Grok（S4・S9）／番頭さん（S2）／見守り・補給は 516**（開拓の二重実行はしない）
+- **Grok 関係**: 〔Grok:S2+S4+S9〕— **実行はホーク（S4）／番頭さん（S2・S9）／見守り・補給は 516**（開拓の二重実行はしない）
 - **S2 の送り手は番頭さん（VM）だけ**（2026-12-13 松野さん決定）。ホークは S2 を送らず番頭さんへ渡す
+- **S9（管理会社）の送り手も番頭さんだけ**（2026-12-18 松野さん決定）。ホークは S9 を送らず番頭さんへ渡す
 
 | 項目 | 内容 |
 |---|---|

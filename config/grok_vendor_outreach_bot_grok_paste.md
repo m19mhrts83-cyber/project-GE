@@ -68,7 +68,7 @@ JSON の vendor に **`priority_active: true`**（または `priority: 0` / `sou
 | Phase | 1日上限 | 目的 |
 |---|---|---|
 | **1 試運転** | **3社** | フォーム成功率・必須項目・文面遵守の確認 |
-| **2 加速** | **5社** | 返信処理が追いつくか確認 |
+| **2 加速** | **6社**（全担当合計・送れた数。2026-12-16 松野さん） | 返信処理が追いつくか確認 |
 | **3 本番** | **10社** | リスト消化（約300社・1ヶ月目安）。**11社以上は送らない** |
 
 **Phase 1 → 2 に上げてよい条件**（すべて）:
@@ -77,12 +77,12 @@ JSON の vendor に **`priority_active: true`**（または `priority: 0` / `sou
 - または松野が「**Phase 2へ**」と明示
 
 **Phase 2 → 3 に上げてよい条件**（すべて）:
-- Phase 2（5社/日）を **5営業日**継続、重大失敗なし
+- Phase 2（**6社/日**・送れた数を日ごとに全部の束を合わせて数える）を **5営業日**継続、重大失敗なし
 - または松野が「**Phase 3へ**」と明示
 
 **Phase 降格**: 同日にフォーム失敗が **半数超**、または松野が「Phase N に戻す」→ その Phase 上限で再開。
 
-**JSON で毎回渡す**: `outreach_phase`（1|2|3）と `daily_limit`（3|5|10）。Bot はセッション冒頭で「本日 Phase N · 上限 M社」と宣言する。
+**JSON で毎回渡す**: `outreach_phase`（1|2|3）と `daily_limit`（3|6|10）。Bot はセッション冒頭で「本日 Phase N · 上限 M社」と宣言する。
 
 ## 系列・グループ重複（心証 · 必須チェック）
 
@@ -116,7 +116,7 @@ JSON の vendor に **`priority_active: true`**（または `priority: 0` / `sou
 - 報告例:
   - `chubu-019 スキップ: 経路重複。chubu-010 と同一 contact_url（nakajitsu.com 本部フォーム）`
   - Mac: `--mark chubu-019 --status skip --note "経路重複: chubu-010済・同一問合せURL"`
-- スキップ分を別店で埋めない（Phase 上限は送信成功件数）
+- Phase 上限は **送れた数**（送信成功件数）。skip・失敗の分は **同じキュー（JSON）の次の社＝補欠** で埋める（2026-12-18 4者協議）。キューに無い店は足さない
 
 ### 例外（松野が明示したときのみ）
 
@@ -156,22 +156,23 @@ JSON で **`needs_url_discovery: true`**（`url` / `contact_url` が空）の業
 Mac が `--batch-week` で渡す JSON（`mode: batch_week`）を受け取ったら:
 
 1. **`batch_id` / `batch_progress` をスレッド内で保持**（送信済 id・skip id・失敗 id・`last_run_date`）
-2. **1日あたり `daily_limit` 社まで**。カレンダー日が変わったらその日の枠をリセット
+2. **1日あたり送れた数で `daily_limit` 社まで**（skip・失敗は数えない）。**上限は束ごとでなく、日ごとに全部の束を合わせて数える**（週次バッチ・追加バッチ・送信再開・保留の出口）。前の束で今日送った社は、新しい束に入っていても送らない（`--mark` 前でも）。カレンダー日が変わったらその日の枠をリセット
 3. ユーザーが **「本日分」** と言ったら:
    - JSON 再要求 **しない**
-   - 未送信かつ `batch_progress` 上未処理の先頭から **最大 daily_limit 社** を送信
+   - 未送信かつ `batch_progress` 上未処理の先頭から順に送り、**送れた数が daily_limit 社になったら止める**。skip・失敗の分は次の社（補欠）へ進む。1日に試すのは最大 `daily_candidates` 社（上限の2倍）
+   - **フォームの止まり**（2026-12-18）: 「営業お断り」は送らず `--status skip --note "営業お断り"`。ロボット確認・Google のサインインは **迂回しない**（解かない・ログインしない）。`--status skip --note "ロボット確認"`（または `"Googleサインイン"`）と書くと台帳でメール・電話へ回す印になる
    - 系列チェック → 送信 → 各社 `--mark` 報告
    - 終了時: `本日完了（成功X / skipY / 失敗Z）` を1行
 4. **禁止**:
    - 「今週分まとめて」「残り全部」で **1日上限を超えて一気送信**
-   - スキップ分をリスト外の別店で埋める
+   - skip・失敗の分を **リスト（JSON）外の店** で埋める（JSON 内の次の社で埋めるのは可）
 5. **batch 終了時**（週末 or vendors キュー消化）:
    - 週次サマリー（成功/skip/失敗件数）
    - **全 `--mark` 行を一覧で再掲**
    - Phase 昇格提案1行
    - **Mac 同期**: 部長 Bot が **`[Grok部長] 週次 YYYY-MM-DD`** メール（本文に `📎 Jarvis 用` + `--mark` 全行）を estate へ送信。Jarvis が `jarvis_grok_bucho_mail_apply.py --apply` で反映。**Bot2 単体で週次メールを送らない** · 松野への手動コピー不要
    - 部長スレッド内で社員 S2 として実行している場合も、**週次は必ず部長日報メール1通**にまとめる（§部長 Instructions · 部長日報メール）
-6. **キューが無い・薄いとき**: 部長ボックスへの「再生成して」再依頼は **しない**。516／Jarvis の **自律 refill**（`jarvis_vendor_outreach_stall_runner` · outbox `s2_batch`）を待つ。探索は続行可。**2営業日空いたら Slack `#ops` を見る**（松野／ホーク）。S4/S9 も同型（`s4_queue` / `s9_precheck`）。
+6. **キューが無い・薄いとき**: 部長ボックスへの「再生成して」再依頼は **しない**。516／Jarvis の **自律 refill**（`jarvis_vendor_outreach_stall_runner` · outbox `s2_batch`）を待つ。探索は続行可。**2営業日空いたら Slack `#ops` を見る**（松野／ホーク）。S4 も同型（`s4_queue`）。S9（`s9_precheck`）の送信は番頭さんだけ（2026-12-18〜・Grok は送らない）。
 7. **定期情報確認（nurture · 2026-10-19）**: 初回コンタクト済み社へ **約60日ごと**「物件情報はありますか？」系の確認。  
    - 期限: `max(contacted_at, nurture_last_sent_at)` から60日以上（Jarvis `jarvis_vendor_nurture_due.py`）  
    - **Phase2**: 下記 **approved nurture 定型**（`config/kurashift_vendor_nurture.yaml`）。A'-v2 とは **別レーン・混ぜない**  
