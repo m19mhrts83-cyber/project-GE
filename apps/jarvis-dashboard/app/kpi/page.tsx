@@ -71,6 +71,15 @@ import {
   type FlowWeek,
 } from "@/lib/kpi";
 import {
+  cardNumbers as redCardNumbers,
+  jstToday,
+  parseLineDays as parseRedLineDays,
+  viewSignal as viewRedSignal,
+  type MetricRow as RedMetricRow,
+  type RedSignalRow,
+  type StageRow as RedStageRow,
+} from "@/lib/redStreaks";
+import {
   dailyGreenRate,
   isStale as swIsStale,
   parseMeta as parseSwMeta,
@@ -1300,6 +1309,63 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       source: "Supabase voice_corrections（status=proposed）",
       definition: "音声入力の読み替え辞書で、会話から推定しただけ（proposed）の組の数。",
       href: "/",
+    });
+  }
+
+  /* R. 続いている赤（2026-12-18 松野さん決定。一覧 /kpi/red・詳細 /kpi/red/<ID>） */
+  {
+    const [rs, rst, rm, rmeta] = await Promise.all([
+      sb.from("red_signals").select("*").limit(500),
+      sb.from("red_signal_stage").select("signal_id,stage,next_look_on,updated_by,note,updated_at").limit(500),
+      sb
+        .from("metrics")
+        .select("recorded_at,value,payload")
+        .eq("metric", "red_streak_open")
+        .eq("entity", "all")
+        .gte("recorded_at", new Date(now - 30 * DAY).toISOString().slice(0, 10))
+        .order("recorded_at", { ascending: true }),
+      sb.from("sync_meta").select("key,value,updated_at").in("key", ["red_streak_settings", "red_streak_meta"]),
+    ]);
+    const rmetaMap = new Map((rmeta.data || []).map((m) => [m.key as string, m as { value: string | null; updated_at: string | null }]));
+    const lineDays = parseRedLineDays(rmetaMap.get("red_streak_settings")?.value);
+    const today = jstToday(now);
+    const stages = new Map(((rst.data || []) as RedStageRow[]).map((x) => [x.signal_id, x]));
+    const views = ((rs.data || []) as RedSignalRow[]).map((r) => viewRedSignal(r, stages.get(r.id), today, lineDays));
+    const n = redCardNumbers(views, (rm.data || []) as RedMetricRow[], today);
+    const ownerWait = views.filter((v) => v.is_open && v.stage === "owner").length;
+    const collectedAt = rmetaMap.get("red_streak_meta")?.updated_at || null;
+    const age = ageLabel(collectedAt, now);
+    const err = rs.error?.message || null;
+    const unconnected = !!err || (!views.length && !collectedAt);
+    cards.push({
+      id: "red_streaks",
+      name: "続いている赤（Slack の 🔴）",
+      value: unconnected ? "未接続" : `${n.open}件`,
+      valueLabel: unconnected ? undefined : `今赤の信号（うち ${lineDays}日の線を越えた ${n.over}件）`,
+      num: unconnected ? null : n.over,
+      prev: n.prevOver,
+      unit: "件",
+      better: "down",
+      goal: 0,
+      sparkDates: n.sparkDates,
+      detail: unconnected
+        ? err
+          ? `red_signals を読めませんでした（${err.slice(0, 60)}）`
+          : "収集（GitHub Actions red-streaks.yml）がまだ動いていません"
+        : `先週の今赤 ${n.prevOpen ?? "—"}件・線越え ${n.prevOver ?? "—"}件`,
+      needsOwner: ownerWait ? `松野さんの判断待ち ${ownerWait}件` : null,
+      target: `${lineDays}日を越えて続く赤を0件に（まずラス隊長が一次対応し、続く物だけ松野さんが判断）`,
+      draft: true,
+      state: unconnected ? "unconnected" : n.over > 0 ? "behind" : "ok",
+      delta: deltaText(n.over, n.prevOver, "件"),
+      spark: n.spark,
+      sparkLabel: `${lineDays}日の線を越えた赤の数（日ごと）`,
+      freshness: collectedAt ? `最後に集めた ${age.text}` : "—",
+      stale: age.hours != null && age.hours > 13,
+      source: "Slack #ops・#consult・#report・#ai-hub の 🔴 → Supabase red_signals（scripts/jarvis_red_streaks.py・GHA 1日3回）",
+      definition:
+        "同じ見出し・社員番号の 🔴 を1つの信号にまとめ、初めて赤の日から何日続いたかを数える。🟢が来たら終わり（🟡では終わらない）、8日赤が来なければ解消。線の日数は4者協議で決まるまで既定3日（sync_meta.red_streak_settings）。",
+      href: "/kpi/red",
     });
   }
 
