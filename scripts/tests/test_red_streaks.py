@@ -1,0 +1,103 @@
+# -*- coding: utf-8 -*-
+"""続いている赤（KPI /kpi/red）— 投稿の読み方・同じ信号のまとめ方・続き方。外には出ない。
+取引先名・物件名は入れない（公開リポ）。"""
+import sys
+import unittest
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import jarvis_red_streaks as R  # noqa: E402
+
+
+def ev(key, d, color, ts=None):
+    return R.Event(key, ts or f"{d.toordinal()}.{color}", d, color)
+
+
+class ParseTest(unittest.TestCase):
+    def test_form_a_same_key_across_channels(self):
+        ops = "【ops】516 業者開拓フォロー｜S2地場紹介\n判定: :red_circle: 要対応\n送信が止まっています（最終 12/1）"
+        con = "【consult】516 業者開拓フォロー｜S2地場紹介\n判定: :red_circle: 要対応\n2回以上渡して1日たっても送った記録が無い社があります。"
+        a, b = R.parse_message(ops), R.parse_message(con)
+        self.assertEqual(a[0].key, b[0].key)
+        self.assertEqual(a[0].key, "516 業者開拓フォロー｜S2地場紹介")
+        self.assertEqual(a[0].color, "red")
+        self.assertEqual(a[0].line, "送信が止まっています（最終 12/1）")
+
+    def test_form_a_dash_detail_and_alias(self):
+        o = R.parse_message("【ops】メール要対応（パートナー・人のメール）\n判定: :red_circle: 要対応 — 2件が平日3日以上止まっています\n・A社｜件名")[0]
+        self.assertEqual(o.key, "116 メール要対応")
+        self.assertEqual(o.line, "2件が平日3日以上止まっています")
+
+    def test_form_a_dates_and_words_removed(self):
+        k1 = R.parse_message("【ops】715 家族会議週次 2026-12-06 停止\n判定: :red_circle: 要対応\nx")[0].key
+        k2 = R.parse_message("【ops】715 家族会議週次 2026-12-13 失敗\n判定: :red_circle: 要対応\nx")[0].key
+        self.assertEqual(k1, k2)
+        self.assertEqual(R.norm_head("【相談】312 Todoist起票整理｜起票候補 2件"), "312 Todoist起票整理")
+        self.assertEqual(R.norm_head(":large_yellow_circle: *今週の9件を選ぶ準備ができました*（12/7(月) からの週・土曜の午前中に）"), "313 今週のタスクを選ぶ")
+
+    def test_form_a_red_line_preferred_over_green(self):
+        o = R.parse_message("【ops】315 連携健全性・点検（Mac）\n判定: :red_circle:未解決\n\n:large_green_circle: 週次: OK\n:red_circle: トークン: 切れ")[0]
+        self.assertEqual(o.key, "315 連携健全性・点検")
+        self.assertEqual(o.line, ":red_circle: トークン: 切れ")
+
+    def test_form_b_and_c(self):
+        text = ("【600 リソース・家計：お金と使用量の見張りをまとめる隊長】:pray:頼む｜—｜再ログイン\n"
+                "・:red_circle:618 資産記録: 一部未取得（継続5日目）\n"
+                "【613 財務：お金の明細を整える係】:red_circle:止まった｜—｜再ログイン")
+        got = {o.key: o for o in R.parse_message(text)}
+        self.assertEqual(got["600 リソース・家計"].color, "yellow")
+        self.assertEqual(got["618 資産記録"].color, "red")
+        self.assertEqual(got["613 財務"].color, "red")
+        self.assertEqual(got["613 財務"].line, "止まった｜—｜再ログイン")
+
+    def test_form_b_suffix_kakari_merges(self):
+        a = R.parse_message("・:red_circle: 715 家族会議週次係: 失敗 2/2 回")[0].key
+        self.assertEqual(a, "715 家族会議週次")
+
+    def test_zero_is_green(self):
+        o = R.parse_message("【111 パートナー連絡整理：やり取りを集める】:white_circle:0件・異常なし｜件:—")[0]
+        self.assertEqual(o.color, "white")
+        o2 = R.parse_message("【111 パートナー連絡整理：やり取りを集める】0件｜件:—")[0]
+        self.assertEqual(o2.color, "green")
+
+    def test_skip_summaries(self):
+        self.assertEqual(R.parse_message("【大佐｜夜の総まとめ】12/17（木）\n・:red_circle:618 資産記録: x"), [])
+
+
+class RunTest(unittest.TestCase):
+    K = "516 業者開拓フォロー｜S2地場紹介"
+
+    def test_run_continues_through_yellow_and_closes_on_green(self):
+        evs = [ev(self.K, date(2026, 12, 4), "red"), ev(self.K, date(2026, 12, 5), "yellow"),
+               ev(self.K, date(2026, 12, 6), "red"), ev(self.K, date(2026, 12, 7), "green")]
+        rs = R.runs_of(evs, date(2026, 12, 18))
+        self.assertEqual(len(rs), 1)
+        self.assertEqual(R.span_days(rs[0]), 3)
+        self.assertEqual(rs[0].closed_why, "green")
+        open_rs = R.runs_of(evs, date(2026, 12, 6))
+        self.assertIsNone(open_rs[-1].closed_on)
+
+    def test_same_day_recovery_closes(self):
+        d = date(2026, 12, 5)
+        evs = [R.Event(self.K, "1.0", d, "red"), R.Event(self.K, "2.0", d, "green")]
+        self.assertEqual(R.runs_of(evs, d)[-1].closed_why, "green")
+
+    def test_quiet_closes_after_gap(self):
+        evs = [ev(self.K, date(2026, 12, 4), "red")]
+        self.assertIsNone(R.runs_of(evs, date(2026, 12, 12))[-1].closed_on)
+        self.assertEqual(R.runs_of(evs, date(2026, 12, 13))[-1].closed_why, "quiet")
+
+    def test_weekly_red_keeps_run(self):
+        evs = [ev(self.K, date(2026, 12, 6), "red"), ev(self.K, date(2026, 12, 13), "red")]
+        rs = R.runs_of(evs, date(2026, 12, 14))
+        self.assertEqual(len(rs), 1)
+        self.assertEqual(rs[0].red_posts, 2)
+
+    def test_snapshot(self):
+        by = {"a": [ev("a", date(2026, 12, 4), "red")], "b": [ev("b", date(2026, 12, 10), "red")]}
+        self.assertEqual(R.snapshot(by, date(2026, 12, 10), 3), (2, 1))
+
+
+if __name__ == "__main__":
+    unittest.main()
