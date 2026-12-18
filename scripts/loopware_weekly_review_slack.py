@@ -451,7 +451,8 @@ def main() -> int:
             return 0
         s = collect(monday)
         if s["n"] == 0 and s["days"] == 0:
-            post("report", f"【報告】Nody 週1レビュー {span(monday)}\n\n判断ログの更新なし（確認は不要）", a.dry_run)
+            # 🟢（更新なし）は #report に出さない（2026-12-18 松野さん・アイテム410）。state の記録が証拠。
+            print(f"# 更新なし（🟢）のため #report に投稿しない: {span(monday)}")
             if not a.dry_run:
                 record(wk, "report_sent", "no_data")
             return 0
@@ -472,17 +473,8 @@ def main() -> int:
         acked = any(r["action"] == "done_ack" for r in rows)
         if done and not acked:
             s = collect(m)
-            post(
-                "report",
-                "\n\n".join(
-                    [
-                        f"【報告】Nody 週1レビュー 確認済み {span(m)}",
-                        f"・判断{s['n']}件を確認、基準は承認済み{s['criteria']}件",
-                        "次: 来週月曜に次の報告",
-                    ]
-                ),
-                a.dry_run,
-            )
+            # 確認済みの返信（🟢）は #report に出さない。done_ack の記録が証拠。
+            print(f"# 確認済み（🟢）のため #report に投稿しない: 判断{s['n']}件・基準{s['criteria']}件")
             if not a.dry_run:
                 record(w, "done_ack")
             return 0
