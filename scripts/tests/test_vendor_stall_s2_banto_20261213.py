@@ -117,7 +117,7 @@ class S2SenderTextTests(LaneHarness):
         text = runner.build_held_consult(
             "s9", [{"id": "mgmt-a", "name": "架空管理", "channel": "email"}], {}
         )
-        self.assertIn("次: Grokが理由を書く", text)
+        self.assertIn("次: ホークが理由を書く", text)
         self.assertNotIn(BANTO, text)
 
 
@@ -153,7 +153,7 @@ class OpsAlertTests(unittest.TestCase):
 
     def test_s9_remedy_unchanged(self):
         text = runner.build_ops_alert(self._r("s9"))
-        self.assertIn("Grokが本日分を送信", text)
+        self.assertIn("ホークが本日分を送信", text)
         self.assertNotIn(BANTO, text)
 
 
