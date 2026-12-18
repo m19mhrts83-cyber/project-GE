@@ -162,9 +162,15 @@ _LABELS: dict[str, str] = {
     "land_area": r"土地面積|敷地面積|地積",
     "building_area": r"建物面積|延床面積|延べ床面積|専有面積",
     "layout": r"間取り?",
+    "units": r"総戸数|総室数|戸数|総区画数",
+    "occupancy": r"現況|入居状況|入居率|稼働率|稼働状況|空室状況",
     "station": r"交通|最寄り?駅|沿線(?:・駅)?|アクセス",
-    "rent_annual": r"(?:満室時?|想定|現況)?(?:年間)?(?:賃料|収入|家賃)(?:収入)?(?:\(年\)|（年）)?|満室時?年収|想定年収|現況年収|年収",
+    # 満室（想定）の年間賃料＝レントロールの合計。現況（入居分だけ）とは分ける
+    "rent_annual": r"満室(?:時|想定)?(?:年間)?(?:賃料|収入|家賃|年収)(?:収入)?(?:/月収)?|想定(?:年間)?(?:賃料|収入|家賃)|想定年収"
+    r"|年間(?:賃料|家賃)(?:収入)?|(?:賃料|家賃)収入|(?:賃料|家賃)(?:\(年\)|（年）)|年間収入|年収",
+    "rent_current": r"現況(?:年間)?(?:賃料|収入|家賃|年収)(?:収入)?|現況年収",
     "rent_monthly": r"月額賃料|月額家賃|賃料\(月\)|家賃\(月\)|月収",
+    "route_price": r"(?:相続税)?路線価",
 }
 _KIND_WORDS = (
     ("戸建", r"戸建|一戸建|一軒家"),
@@ -190,7 +196,7 @@ def _join_label_lines(t: str) -> str:
     global _ALL_LABELS
     if _ALL_LABELS is None:
         _ALL_LABELS = re.compile(
-            r"^\s*(?:" + "|".join(_LABELS.values()) + r"|建物|価格\s*/\s*利回り|価格\s*/|利回り)\s*$"
+            r"^\s*(?:" + "|".join(_LABELS.values()) + r"|建物|価格\s*/\s*利回り|価格\s*/|利回り)\s*[:：]?\s*$"
         )
     lines = t.split("\n")
     out: list[str] = []
@@ -345,10 +351,55 @@ def parse_listing_facts(text: str) -> dict[str, str]:
     for k in ("land_area", "building_area"):
         if k in out and area_m2(out[k]) is None:
             out.pop(k)
-    for k in ("rent_annual", "rent_monthly"):
+    for k in ("rent_annual", "rent_monthly", "rent_current"):
         if k in out and price_to_man(out[k]) is None:
             out.pop(k)
+    if "route_price" in out and route_price_tsubo(out["route_price"]) is None:
+        out.pop("route_price")
+    n = units_of(t)
+    if n:
+        out["units"] = f"{n}戸"
+    elif "units" in out:
+        out.pop("units")
+    if "layout" in out and not re.search(r"\d\s*(?:S?L?D?K|R)\b|\d(?:LDK|DK|K|R)|ワンルーム", out["layout"]):
+        out.pop("layout")  # 「住戸の専有面積：…」のような別の欄・説明文を拾った
+    occ = out.get("occupancy", "")
+    if occ and not re.search(r"賃貸中|入居|空室|空き|満室|稼働|%|％|自己使用|空家|空き家|居住中|更地|オーナーチェンジ", occ):
+        out.pop("occupancy")
     return out
+
+
+def units_of(text: str) -> int | None:
+    """戸数（室数）。「総戸数 4戸」「全6室」「1LDK×4戸・2DK×2戸」「4戸中3戸入居」の型だけ読む。"""
+    t = nfkc(text)
+    for rx in (
+        r"総(?:戸|室|区画)数\s*[:：=]?\s*(\d{1,3})\s*(?:戸|室|区画)?",
+        r"(?<![\d.])全\s*(\d{1,3})\s*(?:戸|室|部屋|世帯)",
+        r"(?<![\d.])(\d{1,3})\s*(?:戸|室)\s*(?:中|のうち)",
+        r"(?<![\d.])(\d{1,3})\s*(?:戸|室|世帯)\s*(?:の)?(?:一棟|1棟|アパート|マンション)",
+    ):
+        m = re.search(rx, t)
+        if m and 0 < int(m.group(1)) < 500:
+            return int(m.group(1))
+    # 間取りの「1LDK×4戸・2DK×2戸」は足す（同じ行の中だけ）
+    for ln in t.split("\n"):
+        parts = re.findall(r"\d?[SLDKR]{1,4}\s*[×x✕]\s*(\d{1,3})\s*(?:戸|室|部屋)", ln)
+        if parts:
+            return sum(int(x) for x in parts)
+    return None
+
+
+def route_price_tsubo(raw: str) -> float | None:
+    """路線価を 万円/坪 にする。「8.5万円/㎡」「85,000円/㎡」「28万円/坪」「85千円」（千円/㎡＝路線価図の書き方）。"""
+    t = nfkc(raw).replace(" ", "").replace(",", "")
+    m = re.search(r"(\d+(?:\.\d+)?)(万|千)?円?/(㎡|m2|m²|平米|坪)", t)
+    if m:
+        v = float(m.group(1)) * (1.0 if m.group(2) == "万" else 0.1 if m.group(2) == "千" else 0.0001)
+        return v if m.group(3) == "坪" else v * 3.30578
+    m = re.search(r"(\d+(?:\.\d+)?)千円", t)  # 路線価図の数字は 千円/㎡
+    if m:
+        return float(m.group(1)) * 0.1 * 3.30578
+    return None
 
 
 def decode_mail_body(payload: dict[str, Any]) -> str:
@@ -375,7 +426,13 @@ def decode_mail_body(payload: dict[str, Any]) -> str:
     text = "\n".join(x for x in plain if x.strip())
     if len(clean_text(text).strip()) < 40:
         text = "\n".join(_html_to_text(x) for x in html)
-    return clean_text(text)[:60000]
+    text = clean_text(text)[:60000]
+    # HTML のメールはリンク先（href）が文字に残らないので、末尾にまとめて残す（掲載ページを探すため）
+    hrefs = [u for x in html for u in re.findall(r"(?i)href\s*=\s*[\"']?(https?://[^\"'\s>]+)", x)]
+    hrefs = [u for u in dict.fromkeys(hrefs) if u not in text][:40]
+    if hrefs:
+        text += "\n" + "\n".join(f"[リンク] {u}" for u in hrefs)
+    return text
 
 
 def fetch_mail_text(deal: dict[str, Any]) -> tuple[str, str]:
@@ -401,15 +458,68 @@ def fetch_mail_text(deal: dict[str, Any]) -> tuple[str, str]:
 
 # --- P3 掲載URL ------------------------------------------------------------
 
-def listing_url_of(deal: dict[str, Any]) -> str:
+# 物件ページではないリンク（HTML の宣言・画像・配信停止・会員・問合せ窓口・トップなど）
+_URL_JUNK_HOST = re.compile(
+    r"(?:^|\.)(?:w3\.org|schemas\.\w+|googleapis\.com|gstatic\.com|google\.com|facebook\.com|twitter\.com|x\.com"
+    r"|instagram\.com|line\.me|youtube\.com|apple\.com|microsoft\.com)$",
+    re.I,
+)
+_URL_JUNK_PATH = re.compile(
+    r"\.(?:png|jpe?g|gif|svg|css|js|ico|woff2?)(?:$|\?)|/(?:user|users|mypage|member|login|signin|contact|inquiry_form"
+    r"|unsubscribe|optout|mailmag|condlist|app/exe|sl|privacy|policy|terms|help|faq)(?:/|$|\?)|/pp0/",
+    re.I,
+)
+# 掲載ページらしい形（ポータルの物件の番号・詳細の型）
+_URL_LISTING = re.compile(
+    r"/re_\w+|/show\.html|/syuuekibukken/|/bukken|/property|/detail|/estate/|/kodate/|/mansion/|/chuko|/b-\d"
+    r"|/nc_\d|/\d{6,}|[?&](?:id|bukken|bk|no)=\w",
+    re.I,
+)
+
+
+def _clean_url(u: str) -> str:
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+    u = u.split("（")[0].split(" ")[0].rstrip(".,、。)）」>")
+    try:
+        sp = urlsplit(u)
+        q = [(k, v) for k, v in parse_qsl(sp.query, keep_blank_values=True) if not k.lower().startswith("utm_")]
+        return urlunsplit((sp.scheme, sp.netloc, sp.path, urlencode(q), ""))
+    except Exception:
+        return u
+
+
+def pick_listing_url(text: str) -> str:
+    """文の中のリンクから、物件の掲載ページらしい物を1つ選ぶ。無ければ空。"""
+    from urllib.parse import urlsplit
+
+    best, best_score = "", 0
+    for i, raw in enumerate(re.findall(r"https?://[^\s\"'<>）)」]+", nfkc(text or ""))):
+        u = _clean_url(raw)
+        try:
+            sp = urlsplit(u)
+        except Exception:
+            continue
+        host = (sp.hostname or "").lower()
+        if not host or _URL_JUNK_HOST.search(host) or _URL_JUNK_PATH.search(sp.path + ("?" + sp.query if sp.query else "")):
+            continue
+        if sp.path in ("", "/"):
+            continue
+        score = 3 if _URL_LISTING.search(sp.path + "?" + sp.query) else 1
+        if score > best_score:
+            best, best_score = u, score
+    return best if best_score >= 2 else ""
+
+
+def listing_url_of(deal: dict[str, Any], body: str = "") -> str:
+    """掲載ページの URL。先の調査の欄 → 元メールの本文 → 取込済みの冒頭 の順に探す。"""
     sj, g = sj_of(deal), grok_of(deal)
     for src in (g, sj):
         for k in ("url", "listing_url", "inquiry_url"):
             v = str(src.get(k) or "").strip()
             if v.startswith("http"):
-                return v.split("（")[0].split(" ")[0]
-    m = re.search(r"https?://[^\s\"'<>）)」]+", str(sj.get("snippet") or ""))
-    return m.group(0).rstrip(".,、。") if m else ""
+                return _clean_url(v)
+    return pick_listing_url(body) or pick_listing_url(str(sj.get("snippet") or ""))
 
 
 def _html_to_text(html: str) -> str:
@@ -454,6 +564,10 @@ def fetch_listing_page(url: str, *, getter: Callable[..., Any] | None = None) ->
     if status >= 400 or not html:
         return "", f"掲載ページを読めなかった（HTTP {status}）"
     text = _html_to_text(html)
+    # ポータルの「物件情報の見方」（項目の説明）より後ろは読まない（空の欄に説明文を拾わないため）
+    cut = re.search(r"物件情報の見方について|情報の見方について解説", text)
+    if cut:
+        text = text[: cut.start()]
     looks_login = bool(re.search(r"login|signin|sign_in|auth", final, re.I)) or (
         'type="password"' in html.lower() and not parse_listing_facts(text).get("price")
     )
@@ -1015,8 +1129,12 @@ def run_precheck(
         put(k, v, "メールの件名")
 
     # P3 掲載URL（公開ページ）
-    url = listing_url_of(deal)
+    url = listing_url_of(deal, body or "")
     out["listing_url"] = url
+    if url:
+        from_prior = any(str(src.get(k) or "").startswith("http") for src in (grok_of(deal), sj)
+                         for k in ("url", "listing_url", "inquiry_url"))
+        out["listing_url_source"] = "先の調査" if from_prior else "元メールの本文"
     if url and online:
         page, why = fetch_listing_page(url, getter=getter)
         if why:
@@ -1087,23 +1205,44 @@ def run_precheck(
 
     # P7 土地値（路線価×面積）
     rp_raw = facts.get("route_price_tsubo", {}).get("value") or ""
+    rp_tsubo: float | None = None
+    rp_src = ""
+    if rp_raw:
+        m = re.search(r"\d[\d,]*(?:\.\d+)?", nfkc(rp_raw))
+        rp_tsubo = float(m.group(0).replace(",", "")) if m else None
+        rp_src = facts["route_price_tsubo"]["source"]
+    elif facts.get("route_price"):
+        rp_tsubo = route_price_tsubo(facts["route_price"]["value"])
+        rp_src = facts["route_price"]["source"]
     if facts.get("land_appraisal_man") or facts.get("land_ratio"):
         pass
-    elif rp_raw and land:
-        m = re.search(r"\d[\d,]*(?:\.\d+)?", nfkc(rp_raw))
-        if m and price:
-            val = float(m.group(0).replace(",", "")) * land / 3.30578
-            out["land_value"] = {
-                "value_man": round(val),
-                "ratio_pct": round(val / price * 100),
-                "basis": f"路線価 {rp_raw}万円/坪 × 土地 {land:g}㎡",
-            }
+    elif rp_tsubo and land and price:
+        val = rp_tsubo * land / 3.30578
+        out["land_value"] = {
+            "value_man": round(val),
+            "ratio_pct": round(val / price * 100),
+            "basis": f"路線価 {rp_tsubo:.1f}万円/坪〔{rp_src}〕 × 土地 {land:g}㎡〔{facts['land_area']['source']}〕",
+        }
     else:
-        need = [n for n, ok in (("土地面積", land), ("路線価", rp_raw), ("番地までの所在", precise)) if not ok]
-        tried.append(
-            "土地値（路線価×面積）：" + "・".join(need) + "が無く計算できない"
-            "（路線価は全国地価マップの画面で引く物で、114 が自動で引ける道具はまだ無い）"
+        land_txt = f"土地面積 {land:g}㎡〔{facts['land_area']['source']}〕は取れた。" if land else ""
+        need = [n for n, ok in (("土地面積", land), ("路線価", rp_tsubo), ("価格", price)) if not ok]
+        rp_try = (
+            "路線価は 元メール・掲載ページ・ホーク／117 の調査のどれにも書かれていなかった。"
+            "国税庁の路線価図と全国地価マップは地図の画像で、数字を自動で読む口が 114 にはまだ無い"
+            + (f"（全国地価マップで「{loc}」を引けば出る）" if precise else "（番地までの所在も無い）")
+            if not rp_tsubo
+            else ""
         )
+        tried.append("土地値（路線価×土地面積）：" + land_txt + "・".join(need) + "が無く計算できない。" + rp_try)
+        if land and price and not rp_tsubo:
+            is_bldg = bool(re.search(r"アパート|AP|マンション|一棟|1棟|ビル", f"{facts.get('kind', {}).get('value', '')} {title}"))
+            need_m2 = price / land  # 土地値＝価格になる路線価（万円/㎡）
+            out["land_breakeven"] = {
+                "m2_man": round(need_m2, 2),
+                "tsubo_man": round(need_m2 * 3.30578, 1),
+                "target_pct": 150 if is_bldg else 100,
+                "target_m2_man": round(need_m2 * (1.5 if is_bldg else 1.0), 2),
+            }
 
     # P8 利回り
     if "yield" not in facts:
@@ -1120,6 +1259,17 @@ def run_precheck(
             tried.append(
                 "利回り：メール・掲載に利回りも賃料も無い。近隣の賃料相場を自動で引ける道具はまだ無く、想定利回りは出していない"
             )
+
+    # P8b 戸数・入居・想定利回り（1室分の家賃ではなく、戸数×賃料かレントロールの合計で出す）
+    units = units_count(facts)
+    out["units"] = units
+    occ = occupancy_note(facts, price)
+    if occ:
+        out["occupancy_note"] = occ
+    est, est_tried = estimate_yield(deal, facts, price=price, units=units, location=loc)
+    if est:
+        out["yield_est"] = est
+    tried += est_tried
 
     # P9 やり取り（上で取得済み）
     tried += h_tried
@@ -1169,6 +1319,125 @@ def run_precheck(
     return out
 
 
+def units_count(facts: dict[str, dict[str, str]]) -> int | None:
+    """戸数。読めた「○戸」、無ければ戸建なら1。分からなければ None。"""
+    m = re.search(r"\d+", (facts.get("units") or {}).get("value") or "")
+    if m:
+        return int(m.group(0))
+    kind = f"{(facts.get('kind') or {}).get('value', '')} {(facts.get('structure') or {}).get('value', '')}"
+    if re.search(r"戸建|一戸建|一軒家", kind) and not re.search(r"一棟|1棟|アパート|マンション|戸建賃貸.*棟", kind):
+        return 1
+    return None
+
+
+def occupancy_note(facts: dict[str, dict[str, str]], price: float | None) -> str:
+    """入居の目安の1行。現況の賃料÷満室想定の賃料（掲載の「現況：賃貸中」等は入居状況の行に出す）。"""
+    parts: list[str] = []
+    cur = price_to_man(facts["rent_current"]["value"]) if facts.get("rent_current") else None
+    full = price_to_man(facts["rent_annual"]["value"]) if facts.get("rent_annual") else None
+    if cur:
+        s = f"現況の賃料 年{cur:,.1f}万円"
+        if price:
+            s += f"（現況利回り {cur / price * 100:.2f}%）"
+        if full and full > 0:
+            s += f"・満室想定の{cur / full * 100:.0f}%（空室ありの目安）" if cur < full * 0.98 else "・満室想定とほぼ同じ（満室の目安）"
+        parts.append(s + f"〔{facts['rent_current']['source']}〕")
+    return "／".join(parts)
+
+
+def _rent_range_man(yi: dict[str, Any]) -> tuple[float, float] | None:
+    """yield_info の想定家賃（月・万円）。「5.0〜6.0万円/月」か monthly_rent_yen。"""
+    m = re.search(r"(\d+(?:\.\d+)?)\s*[〜~～\-–]\s*(\d+(?:\.\d+)?)", nfkc(yi.get("monthly_rent_range") or ""))
+    if m:
+        return float(m.group(1)), float(m.group(2))
+    if yi.get("monthly_rent_yen") not in (None, ""):
+        try:
+            v = float(yi["monthly_rent_yen"]) / 10000.0
+            return v, v
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def s3_match(deal: dict[str, Any], location: str) -> tuple[str, str]:
+    """(ok / mismatch / unverified, S3 の住所)。S3 の調べ（想定家賃の元）が同じ物件の物か、町名で確かめる。"""
+    s3 = sj_of(deal).get("s3_investigation")
+    if not isinstance(s3, dict):
+        return "unverified", ""
+    addr = str(s3.get("address") or "")
+    _, mine, my_num = town_key(location or "")
+    _, theirs, their_num = town_key(addr)
+    if not (mine and theirs):
+        return "unverified", addr
+    if mine in theirs or theirs in mine:
+        if my_num and their_num and my_num != their_num:
+            return "mismatch", addr
+        return "ok", addr
+    return "mismatch", addr
+
+
+def estimate_yield(
+    deal: dict[str, Any],
+    facts: dict[str, dict[str, str]],
+    *,
+    price: float | None,
+    units: int | None,
+    location: str,
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """想定利回り（年間賃料÷価格）。年間賃料は 想定家賃（1室）×戸数×12 か、レントロールの合計（満室想定の年収）。
+
+    戸数が分からず合計も無い時は出さない（1室分の家賃で計算すると一棟ものが 2% のように見えるため）。
+    """
+    tried: list[str] = []
+    if not price:
+        return None, tried
+    yi = sj_of(deal).get("yield_info") if isinstance(sj_of(deal).get("yield_info"), dict) else {}
+    is_est = str(yi.get("type") or "") == "estimated" or bool(yi.get("yield_range"))
+    rng = _rent_range_man(yi) if is_est else None
+    src = str(yi.get("source") or "")
+    is_total = bool(re.search(r"合計|棟計|全戸|総額", src + str(yi.get("monthly_rent_range") or "")))
+    full = price_to_man(facts["rent_annual"]["value"]) if facts.get("rent_annual") else None
+    full_src = facts.get("rent_annual", {}).get("source", "")
+    other_property = False
+    if rng and not is_total:
+        state, addr = s3_match(deal, location)
+        if state == "mismatch":
+            town = town_key(addr)[1] or addr[:20]
+            tried.append(
+                f"想定利回り（S3 の想定家賃）：S3 の調べは別の物件（{town}）の物で、この物件の家賃に使えないため使わなかった"
+            )
+            rng = None
+            other_property = True
+    if rng and is_total:
+        return None, tried  # 合計の家賃で出ている（元のまま）
+    if rng and units:
+        lo, hi = rng[0] * units * 12, rng[1] * units * 12
+        y_lo, y_hi = lo / price * 100, hi / price * 100
+        rent = f"{rng[0]:g}万円/月" if rng[0] == rng[1] else f"{rng[0]:g}〜{rng[1]:g}万円/月"
+        return {
+            "range": f"{y_lo:.1f}%" if rng[0] == rng[1] else f"{y_lo:.1f}%〜{y_hi:.1f}%",
+            "pct": round(y_lo, 2),
+            "basis": f"想定家賃 {rent} × {units}戸 × 12か月 ＝ 年{lo:,.0f}" + ("" if lo == hi else f"〜{hi:,.0f}")
+            + f"万円 ÷ 価格 {price:,.0f}万円",
+            "source": "S3 の想定家賃（1室）× 戸数",
+        }, tried
+    if full:
+        return {
+            "range": f"{full / price * 100:.2f}%",
+            "pct": round(full / price * 100, 2),
+            "basis": f"満室想定の年間賃料 {full:,.1f}万円〔{full_src}・レントロールの合計〕 ÷ 価格 {price:,.0f}万円",
+            "source": "レントロールの合計（満室想定）",
+        }, tried
+    if rng and not units:
+        return {
+            "withheld": "戸数不明のため出さない",
+            "basis": f"S3 の想定家賃は1室 {rng[0]:g}〜{rng[1]:g}万円/月。戸数が分からず年間賃料を出せない",
+        }, tried
+    if other_property:  # S3 が別の物件だった（元の想定は出さない）
+        return {"withheld": "この物件の想定家賃が無いため出さない", "basis": ""}, tried
+    return None, tried
+
+
 def view_deal(deal: dict[str, Any], pre: dict[str, Any]) -> dict[str, Any]:
     """カード表示用の写し。空の欄だけ、調べで取れた値で埋める（DB の行・ふるいの判定は変えない）。"""
     d = copy.deepcopy(deal)
@@ -1192,10 +1461,31 @@ def view_deal(deal: dict[str, Any], pre: dict[str, Any]) -> dict[str, Any]:
     if not g.get("location") and val("location") and val("station"):
         sj["location"] = f"{val('location')}（{val('station')}）"
     if not (g.get("building") or sj.get("building")):
-        parts = [val("kind"), val("structure"), val("built"), val("building_area"), val("layout")]
+        units = pre.get("units")
+        parts = [
+            val("kind"), val("structure"), val("built"),
+            f"総戸数 {units}戸" if units and val("units") else "",
+            f"延床 {val('building_area')}" if val("building_area") else "",
+            f"間取り {val('layout')}" if val("layout") else "",
+            f"入居 {val('occupancy')}" if val("occupancy") else "",
+        ]
         b = " · ".join(p for p in parts if p)
         if b:
             sj["building"] = b
+    url = pre.get("listing_url") or ""
+    if url and not any(str(src.get(k) or "").startswith("http") for src in (g, sj) for k in ("url", "listing_url")):
+        sj["listing_url"] = url
+    ye = pre.get("yield_est") or {}
+    if ye.get("range"):
+        sj["yield_info"] = {
+            "type": "estimated",
+            "yield_range": ye["range"],
+            "label": f"想定 {ye['range']}",
+            "monthly_rent_range": ye.get("basis", ""),
+            "source": ye.get("source", ""),
+        }
+    elif ye.get("withheld"):
+        sj["yield_info"] = {"type": "withheld", "note": ye["withheld"], "basis": ye.get("basis", "")}
     if not d.get("structure") and (val("kind") or val("structure")):
         d["structure"] = val("kind") or val("structure")
     lv = pre.get("land_value") or {}
@@ -1265,9 +1555,10 @@ def card_sections(pre: dict[str, Any]) -> list[str]:
     lines: list[str] = ["*■ 最低限の調べ（出どころ付き）*"]
     order = (
         ("location", "所在"), ("station", "交通"), ("kind", "種別"), ("structure", "構造"),
-        ("built", "築年"), ("land_area", "土地面積"), ("building_area", "建物面積"), ("layout", "間取り"),
-        ("building", "建物"), ("price", "価格"), ("yield", "表面利回り"),
-        ("rent_annual", "年間賃料"), ("rent_monthly", "月額賃料"),
+        ("built", "築年"), ("units", "戸数"), ("layout", "間取り"), ("land_area", "土地面積"),
+        ("building_area", "建物面積（延床）"), ("occupancy", "入居状況"),
+        ("building", "建物"), ("price", "価格"), ("yield", "表面利回り"), ("route_price", "路線価"),
+        ("rent_annual", "年間賃料（満室想定）"), ("rent_current", "年間賃料（現況）"), ("rent_monthly", "月額賃料"),
     )
     for key, label in order:
         f = facts.get(key)
@@ -1280,13 +1571,32 @@ def card_sections(pre: dict[str, Any]) -> list[str]:
         if key == "built":
             note = seismic_note(built_year(v))
             v = f"{v}（{note}）" if note else v
+        if key in ("rent_annual", "rent_current"):
+            pm = price_to_man(v)
+            v = f"年{pm:,.1f}万円" if pm is not None else v
         lines.append(f"• {label}：{v}〔{f['source']}〕")
+    if pre.get("listing_url"):
+        lines.append(f"• 掲載ページ：{pre['listing_url']}〔{pre.get('listing_url_source') or '元メールの本文'}〕")
+    if pre.get("occupancy_note"):
+        lines.append(f"• 入居の目安：{pre['occupancy_note']}")
     yc = pre.get("yield_calc")
     if yc:
         lines.append(f"• 利回り（計算）：{yc['pct']:g}%〔{yc['basis']}〕")
+    ye = pre.get("yield_est") or {}
+    if ye.get("range"):
+        lines.append(f"• 想定利回り：{ye['range']}〔{ye['basis']}〕")
+    elif ye.get("withheld"):
+        lines.append(f"• 想定利回り：{ye['withheld']}" + (f"〔{ye['basis']}〕" if ye.get("basis") else ""))
     lv = pre.get("land_value")
     if lv:
         lines.append(f"• 土地値（概算）：約{lv['value_man']:,}万円・土地値率 {lv['ratio_pct']}%〔{lv['basis']}〕")
+    be = pre.get("land_breakeven")
+    if be:
+        lines.append(
+            f"• 土地値の目安：路線価が 約{be['m2_man']:g}万円/㎡（約{be['tsubo_man']:g}万円/坪）以上なら土地値≥価格"
+            + (f"、目安の{be['target_pct']}%には 約{be['target_m2_man']:g}万円/㎡" if be["target_pct"] != 100 else "")
+            + "〔価格 ÷ 土地面積。路線価は未取得〕"
+        )
     hz = pre.get("hazard")
     if hz:
         slide = hz.get("slide_here") or []
@@ -1347,7 +1657,14 @@ def table_view(pre: dict[str, Any]) -> dict[str, Any]:
         "land_appraisal_man": sj.get("land_appraisal_man"),
         "hazard_flood": sj.get("hazard_flood"),
         "hazard_landslide": sj.get("hazard_landslide"),
+        "url": sj.get("listing_url"),
     }
+    ye = pre.get("yield_est") or {}
+    if ye.get("range"):
+        out["yield_est_range"] = ye["range"]
+        out["yield_est_basis"] = ye.get("basis")
+    elif ye.get("withheld"):
+        out["yield_est_note"] = ye["withheld"]
     return {k: x for k, x in out.items() if x not in (None, "")}
 
 

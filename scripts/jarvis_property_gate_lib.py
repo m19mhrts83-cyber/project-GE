@@ -1119,11 +1119,18 @@ def _yield_estimate(deal: dict[str, Any]) -> tuple[str, str, str]:
     return rng, rent, src
 
 
+def _yield_withheld(deal: dict[str, Any]) -> str:
+    """想定利回りを出さない理由（114 の調べで「戸数不明のため出さない」等にした時）。"""
+    yi = _yield_info_dict(deal)
+    return str(yi.get("note") or "") if str(yi.get("type") or "") == "withheld" else ""
+
+
 def _yield_summary_line(deal: dict[str, Any]) -> str:
     surf = _yield_pct_number(deal)
     est, _, _ = _yield_estimate(deal)
     left = f"表面 {_fmt_pct(surf)}" if surf is not None else "表面 —"
-    right = f"想定 {est}" if est else "想定 —"
+    held = _yield_withheld(deal)
+    right = f"想定 {est}" if est else (f"想定 —（{held}）" if held else "想定 —")
     return f"• 利回り：{left} ／ {right}"
 
 
@@ -1173,10 +1180,15 @@ def yield_eval_lines(deal: dict[str, Any]) -> list[str]:
         if surf is not None
         else "• 表面（マイソク賃料）：未記載"
     )
+    held = _yield_withheld(deal)
     if est_rng:
         extra = f"｜想定家賃 {est_rent}" if est_rent else ""
+        if est_rent and re.search(r"÷|×", est_rent):  # 114 が戸数×家賃・レントロールで計算し直した時は式をそのまま
+            extra = f"｜{est_rent}"
         src = f"｜{est_src}" if est_src else ""
         lines.append(f"• 想定（独自調査）：{est_rng}{extra}{src}")
+    elif held:
+        lines.append(f"• 想定（独自調査）：出さない（{held}）")
     else:
         lines.append("• 想定（独自調査）：未取得（S3需給／ペルソナ待ち）")
     lines.append(f"• 聞くゲート：{kind}")
@@ -1402,7 +1414,8 @@ def format_b_card(
     y = _yield_pct_number(deal)
     y_s = _fmt_pct(y) if y is not None else "未記載"
     est_rng, _, _ = _yield_estimate(deal)
-    y_all = f"表面 {y_s}" + (f" ／ 想定 {est_rng}" if est_rng else "")
+    held = _yield_withheld(deal)
+    y_all = f"表面 {y_s}" + (f" ／ 想定 {est_rng}" if est_rng else (f" ／ 想定 —（{held}）" if held else ""))
     land_s = rb or "未記載"
     # ハザード一行サマリ
     haz_lines = hazard_eval_lines(deal)
