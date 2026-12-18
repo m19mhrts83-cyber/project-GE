@@ -2283,3 +2283,150 @@ code {
     margin-top: 2px;
   }
 }
+
+/* ---------- ホーム（C案: 締切 → 今月の要対応 → 資産の現在地 → その他。Jarvis ダッシュボードのホームに揃える） ---------- */
+.hq-band,
+.hq-urgent {
+  margin: 12px 0;
+}
+
+.hq-urgent {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: linear-gradient(135deg, var(--accent-soft), var(--card));
+}
+
+.hq-band-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-bottom: 10px;
+}
+
+.hq-band-title {
+  margin: 0;
+  font-size: 1.1rem;
+  letter-spacing: 0.02em;
+}
+
+.hq-band-sub {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.hq-urgent-title {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.hq-urgent-detail {
+  margin: 0 0 12px;
+  line-height: 1.55;
+}
+
+.hq-urgent-next {
+  margin: 10px 0 0;
+}
+
+.hq-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.hq-tap {
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hq-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hq-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.hq-item:hover {
+  border-color: var(--accent);
+}
+
+.hq-item.is-warn {
+  border-color: color-mix(in srgb, var(--high) 45%, var(--line));
+  background: color-mix(in srgb, var(--high) 5%, var(--card));
+}
+
+.hq-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hq-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0 4px;
+}
+
+.hq-links a {
+  min-width: 48px;
+}
+
+.hq-all {
+  margin-top: 8px;
+}
+
+.hq-all > summary,
+.hq-rest > summary {
+  cursor: pointer;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--card-soft);
+}
+
+.hq-all[open] > summary,
+.hq-rest[open] > summary {
+  margin-bottom: 10px;
+}
+
+.hq-rest {
+  margin-top: 16px;
+}
+
+.hq-band .job-fail {
+  margin: 0 0 10px;
+}
+
+@media (max-width: 720px) {
+  .hq-actions .btn {
+    flex: 1 1 140px;
+  }
+}
