@@ -21,7 +21,7 @@ send_gate: Phase4 — Grok Bot2 / approved A'-v2 の Web フォーム送信可�
 - **リスト正本**: Supabase `kurashift_re_vendors`
 - **送信者**: **松野個人**。**返信先・署名は `matsuno.estate@gmail.com`（松野エステイト）**
 - **運営問合済み**: `ops_contacted_at` は神大家運営作業の参考のみ。個人として改めて送る
-- **1日 N 件**: `daily_outreach_limit`（Phase 1=3 → 2=5 → 3=10）
+- **1日 N 件**: `daily_outreach_limit`（Phase 1=3 → 2=6 → 3=10・2026-12-16 全担当合計6）。**送れた数**で数え、**束ごとでなく日ごとに全部の束を合わせて**数える
 - **系列重複**: 同一グループ・同一問合せ経路への二重送信禁止（Bot2 必須チェック）
 - **地場向け**: **利回り%・土地値%は書かない**（安さ・即検討・3棟所有で信頼を取る）
 

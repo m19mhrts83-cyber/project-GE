@@ -189,9 +189,16 @@ class ReleaseCliTests(unittest.TestCase):
     def test_requires_by(self):
         self.assertEqual(runner.run_release(args=self._args(release_hold="chubu-a")), 2)
 
+    @staticmethod
+    def _held_state() -> dict:
+        state: dict = {"lanes": {"s2": {}, "s9": {}}}
+        offered(state["lanes"]["s2"], "chubu-a", 24 * 3, 24 * 2)
+        offered(state["lanes"]["s9"], "mgmt-b", 24 * 3, 24 * 2)
+        return state
+
     def test_apply_saves_state_by_lane(self):
         saved: dict = {}
-        with mock.patch.object(runner, "load_state", return_value={"lanes": {}}), \
+        with mock.patch.object(runner, "load_state", return_value=self._held_state()), \
              mock.patch.object(runner, "save_state", side_effect=lambda s: saved.update(s)):
             rc = runner.run_release(
                 args=self._args(release_hold="chubu-a,mgmt-b", release_by="番頭さん", apply=True)
@@ -201,7 +208,7 @@ class ReleaseCliTests(unittest.TestCase):
         self.assertIn("mgmt-b", saved["lanes"]["s9"]["released"])
 
     def test_dry_run_does_not_save(self):
-        with mock.patch.object(runner, "load_state", return_value={"lanes": {}}), \
+        with mock.patch.object(runner, "load_state", return_value=self._held_state()), \
              mock.patch.object(runner, "save_state") as sv:
             runner.run_release(args=self._args(release_hold="chubu-a", release_by="松野さん"))
         sv.assert_not_called()
@@ -317,6 +324,237 @@ class FormBlockTests(unittest.TestCase):
         v = self._apply(vendor("chubu-a"), "skip", "ロボット確認")
         rows = [v, vendor("chubu-b")]
         self.assertEqual([r["id"] for r in s2list._form_first(rows)], ["chubu-b", "chubu-a"])
+
+
+# ---------------------------------------------------------------------------
+# PR #1129 点検の直し（[1]〜[6]）
+# ---------------------------------------------------------------------------
+
+
+class ReleaseForceGateTests(LaneHarness):
+    """[1] 戻す印だけで束を出すのは1日1回・今日まだ束を渡していない日だけ。上限は今日の送信を引く。"""
+
+    def _s9_state(self, **lane_kw) -> dict:
+        state: dict = {"lanes": {"s9": dict(lane_kw)}}
+        lst = state["lanes"]["s9"]
+        offered(lst, "mgmt-held", 24 * 3, 24 * 2)
+        runner.release_holds(lst, ["mgmt-held"], by="番頭さん")
+        return state
+
+    LEDGER = [vendor("mgmt-a", channel="email"), vendor("mgmt-held", channel="email")]
+
+    def test_s9_no_second_bundle_on_a_day_a_bundle_was_given(self):
+        state = self._s9_state(last_send_resume_at=runner.now_iso())
+        r, ev = self.run_lane("s9", self.LEDGER, state, stale=False)
+        self.assertEqual(texts(ev, "outbox"), "", "今日すでに束を渡した日は出さない")
+        self.assertIn("mgmt-held", state["lanes"]["s9"]["released"], "印は翌日に持ち越す")
+
+    def test_force_only_once_a_day(self):
+        today = runner.now_jst().date().isoformat()
+        state = self._s9_state(release_forced_day=today)
+        _, ev = self.run_lane("s9", self.LEDGER, state, stale=False)
+        self.assertEqual(texts(ev, "outbox"), "")
+
+    def test_forced_kick_records_the_day(self):
+        state = self._s9_state()
+        _, ev = self.run_lane("s9", self.LEDGER, state, stale=False)
+        self.assertEqual(batch_ids(texts(ev, "outbox"))[0], "mgmt-held")
+        lst = state["lanes"]["s9"]
+        self.assertEqual(lst["release_forced_day"], runner.now_jst().date().isoformat())
+        self.assertFalse(runner.release_force_allowed(lst))
+
+    def test_send_resume_subtracts_sent_today(self):
+        rows = [vendor(f"mgmt-{i}", channel="email") for i in range(3)]
+        with mock.patch.object(runner, "load_s9", return_value={"settings": {"daily_outreach_limit": 1}, "vendors": rows}), \
+             mock.patch.object(runner, "s9_next_pending", return_value=rows), \
+             mock.patch.object(runner, "write_outbox_md") as w:
+            r = runner.write_send_resume("s9", dry_run=False, sent_today=1)
+        w.assert_not_called()
+        self.assertTrue(r["skipped"])
+        self.assertIn("上限まで送信済み", r["reason"])
+
+    def test_s2_release_only_is_addon_without_unsent_returning(self):
+        ledger = [vendor("chubu-a"), vendor("chubu-unsent"), vendor("chubu-held")]
+        state: dict = {"lanes": {"s2": {"last_batch_id": "2026-W51"}}}
+        lst = state["lanes"]["s2"]
+        offered(lst, "chubu-unsent", 30)  # 前の束で渡し、印はまだ無い（今日送ったかもしれない）
+        offered(lst, "chubu-held", 24 * 3, 24 * 2)
+        runner.release_holds(lst, ["chubu-held"], by="番頭さん")
+        with mock.patch.object(runner, "s2_weekly_rollover_due", return_value=False):
+            r, ev = self.run_lane("s2", ledger, state, stale=False)
+        body = texts(ev, "outbox")
+        self.assertEqual(batch_ids(body), ["chubu-held"], "答えた社だけ。印の無い社を先頭に戻さない")
+        self.assertIn("保留の出口 · 追加分", body)
+        self.assertIn("日ごとに全部の束を合わせて数える", body)
+        self.assertNotIn("【追加バッチ", body)
+        self.assertEqual(lst["last_batch_id"], "2026-W51", "今のバッチは置き換えない")
+        self.assertNotIn("chubu-held", lst["released"])
+
+    def test_s2_release_waits_when_batch_given_today(self):
+        ledger = [vendor("chubu-a"), vendor("chubu-held")]
+        state: dict = {"lanes": {"s2": {"last_batch_id": "2026-W51", "last_refill_at": runner.now_iso()}}}
+        lst = state["lanes"]["s2"]
+        offered(lst, "chubu-held", 24 * 3, 24 * 2)
+        runner.release_holds(lst, ["chubu-held"], by="番頭さん")
+        with mock.patch.object(runner, "s2_weekly_rollover_due", return_value=False):
+            _, ev = self.run_lane("s2", ledger, state, stale=False)
+        self.assertEqual(texts(ev, "outbox"), "")
+        self.assertIn("chubu-held", lst["released"])
+
+
+class ReleaseDropTests(LaneHarness):
+    """[2] 束に入れられない社の印は消して理由を残す（束が出続けない）。"""
+
+    def test_s9_phone_only_is_dropped_and_no_bundle(self):
+        ledger = [vendor("mgmt-a", channel="email"), vendor("mgmt-tel", channel="phone", contact_url="")]
+        state: dict = {"lanes": {"s9": {}}}
+        lst = state["lanes"]["s9"]
+        offered(lst, "mgmt-tel", 24 * 3, 24 * 2)
+        runner.release_holds(lst, ["mgmt-tel"], by="松野さん")
+        _, ev = self.run_lane("s9", ledger, state, stale=False)
+        self.assertEqual(texts(ev, "outbox"), "")
+        self.assertEqual(lst["released"], {})
+        self.assertIn("メール／フォームだけ", lst["release_dropped"]["mgmt-tel"]["reason"])
+
+    def test_s2_duplicate_domain_is_dropped(self):
+        ledger = [
+            vendor("chubu-sent", "contacted", contact_url="https://same.example.com/a"),
+            vendor("chubu-dup", "discovered", contact_url="https://same.example.com/b"),
+        ]
+        state: dict = {"lanes": {"s2": {}}}
+        lst = state["lanes"]["s2"]
+        runner.release_holds(lst, ["chubu-dup"], by="番頭さん")
+        with mock.patch.object(runner, "load_s2", return_value={"vendors": ledger}):
+            self.assertEqual(runner.released_pending_ids("s2", lst), [])
+        self.assertIn("重複の疑い", lst["release_dropped"]["chubu-dup"]["reason"])
+
+    def test_old_release_expires(self):
+        ledger = [vendor("chubu-old")]
+        lst: dict = {}
+        old = runner.datetime.now(runner.timezone.utc) - runner.timedelta(days=runner.RELEASE_MAX_DAYS + 1)
+        runner.release_holds(lst, ["chubu-old"], by="番頭さん", at=old)
+        with mock.patch.object(runner, "load_s2", return_value={"vendors": ledger}):
+            self.assertEqual(runner.released_pending_ids("s2", lst), [])
+        self.assertIn("chubu-old", lst["release_dropped"])
+
+    def test_ledger_read_failure_keeps_marks(self):
+        lst: dict = {}
+        runner.release_holds(lst, ["chubu-a"], by="番頭さん")
+        with mock.patch.object(runner, "load_s2", side_effect=RuntimeError("x")):
+            self.assertEqual(runner.released_pending_ids("s2", lst), [])
+        self.assertIn("chubu-a", lst["released"], "読めない時は消さない")
+
+
+class WithFirstTests(unittest.TestCase):
+    """[3] S4/S9 の先頭にも同じ除外を通す。[6] 先頭が上限を超えない。"""
+
+    def _run(self, ledger, first, limit, **kw):
+        data = {"vendors": ledger}
+        with mock.patch.object(runner, "load_s4", return_value=data):
+            return [v["id"] for v in runner._with_first("s4", [], first, limit, **kw)]
+
+    def test_duplicate_suspect_not_put_first(self):
+        ledger = [
+            vendor("repair-sent", "contacted", contact_url="https://same.example.com/a"),
+            vendor("repair-dup", "discovered", contact_url="https://same.example.com/b"),
+            vendor("repair-ok"),
+        ]
+        self.assertEqual(self._run(ledger, ["repair-dup", "repair-ok"], 4), ["repair-ok"])
+
+    def test_excluded_not_put_first(self):
+        ledger = [vendor("repair-a"), vendor("repair-b")]
+        self.assertEqual(self._run(ledger, ["repair-a", "repair-b"], 4, exclude={"repair-a"}), ["repair-b"])
+
+    def test_head_capped_at_limit(self):
+        ledger = [vendor(f"repair-{i}") for i in range(5)]
+        self.assertEqual(len(self._run(ledger, [f"repair-{i}" for i in range(5)], 2)), 2)
+
+
+class RerouteSavedTests(unittest.TestCase):
+    """[4] メール・電話へ回す印（channel）が本番の DB 経路で保存され、送り手に渡る。"""
+
+    def test_mark_columns_include_channel(self):
+        import jarvis_kurashift_vendor_marks_apply as ma
+
+        self.assertIn("channel", ma.MARK_COLUMNS["re"])
+        self.assertIn("channel", ma.MARK_COLUMNS["mgmt"])
+
+    def test_db_fields_carry_rerouted_channel(self):
+        import jarvis_kurashift_vendor_marks_apply as ma
+
+        v = vendor("chubu-a", contact_email="info@a.example.com")
+        s2list._apply_one_mark(v, status="skip", note="ロボット確認", send_date="2026-12-18", kind="re")
+        fields = ma.db_fields_from_vendor("re", v)
+        self.assertEqual(fields["channel"], "email")
+        self.assertEqual(fields["status"], "pending")
+
+    def test_route_note_reaches_sender(self):
+        v = vendor("chubu-a")
+        s2list._apply_one_mark(v, status="skip", note="Googleサインイン", send_date="2026-12-18", kind="re")
+        slim = runner._slim_vendor_for_kick(v)
+        self.assertIn(s2list.FORM_REROUTE_TAG, slim["route_note"])
+        self.assertEqual(slim["channel"], "phone")
+
+
+class ReleaseValidationTests(unittest.TestCase):
+    """[5] 保留中の社だけ受け付ける。レーン違いはエラーで、何も戻さない。"""
+
+    def _args(self, **kw):
+        base = dict(release_hold="", release_by="番頭さん", lane="all", apply=True)
+        base.update(kw)
+        return argparse.Namespace(**base)
+
+    def test_grace_vendor_rejected(self):
+        state: dict = {"lanes": {"s2": {}}}
+        offered(state["lanes"]["s2"], "chubu-grace", 26, 1)  # 2回渡したが猶予中（保留ではない）
+        with mock.patch.object(runner, "load_state", return_value=state), \
+             mock.patch.object(runner, "save_state") as sv:
+            rc = runner.run_release(args=self._args(release_hold="chubu-grace"))
+        self.assertEqual(rc, 2)
+        sv.assert_not_called()
+        self.assertEqual(state["lanes"]["s2"]["offers"]["chubu-grace"]["count"], 2, "回数は消さない")
+
+    def test_lane_mismatch_rejected(self):
+        state: dict = {"lanes": {"s2": {}, "s9": {}}}
+        offered(state["lanes"]["s2"], "chubu-a", 24 * 3, 24 * 2)
+        offered(state["lanes"]["s9"], "mgmt-b", 24 * 3, 24 * 2)
+        with mock.patch.object(runner, "load_state", return_value=state), \
+             mock.patch.object(runner, "save_state") as sv:
+            rc = runner.run_release(args=self._args(release_hold="chubu-a,mgmt-b", lane="s2"))
+        self.assertEqual(rc, 2)
+        sv.assert_not_called()
+        self.assertNotIn("released", state["lanes"]["s2"])
+
+    def test_consulted_vendor_accepted(self):
+        state: dict = {"lanes": {"s2": {"held_consulted": {"chubu-c": "2026-12-15T00:00:00+00:00"}}}}
+        with mock.patch.object(runner, "load_state", return_value=state), \
+             mock.patch.object(runner, "save_state"):
+            rc = runner.run_release(args=self._args(release_hold="chubu-c"))
+        self.assertEqual(rc, 0)
+        self.assertIn("chubu-c", state["lanes"]["s2"]["released"])
+
+
+class MinorFixTests(unittest.TestCase):
+    """[6] 軽いもの。"""
+
+    def test_negated_sales_refusal_is_not_skip(self):
+        c = s2list.classify_form_block
+        self.assertEqual(c("ロボット確認あり・営業お断りの記載なし"), "robot")
+        self.assertEqual(c("営業お断りの記載なし"), "")
+        self.assertEqual(c("営業お断り・ロボット確認あり"), "sales_refusal")
+
+    def test_format_doc_phase2_is_6(self):
+        body = (REPO / "config/grok_vendor_outreach_format.md").read_text(encoding="utf-8")
+        self.assertFalse("2=5" in body)
+        self.assertTrue("2=6" in body)
+
+    def test_paste_says_limit_is_per_day_across_bundles(self):
+        for rel in (
+            "config/grok_vendor_outreach_bot_grok_paste.md",
+            "config/grok_realestate_bucho_grok_paste.md",
+        ):
+            body = (REPO / rel).read_text(encoding="utf-8")
+            self.assertTrue("日ごとに全部の束を合わせて数える" in body, rel)
 
 
 if __name__ == "__main__":

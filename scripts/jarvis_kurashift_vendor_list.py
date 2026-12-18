@@ -1250,6 +1250,12 @@ FORM_BLOCK_LABEL = {
     "robot": "ロボット確認",
     "google_signin": "Googleサインイン",
 }
+# 「営業お断りの記載なし」のような打ち消しは営業お断りに数えない
+FORM_BLOCK_SALES_NEG_RE = re.compile(
+    r"(?:営業(?:目的|活動|メール|電話)?(?:の|による)?(?:お?問い?合わせ|ご?連絡|ご?案内|ご?提案)?(?:は|に関しては)?"
+    r"(?:お断り|ご遠慮|禁止|不可)|セールス(?:は)?お断り)"
+    r"(?:の)?(?:記載|表記|文言|表示)?(?:は|が)?(?:なし|無し|ない|無い|見当たらない|見当たらず)"
+)
 FORM_REROUTE_TAG = "経路:メール・電話へ"
 FORM_BLOCK_RULES = (
     "- フォームの止まり: 「営業お断り」は送らず `--status skip --note \"営業お断り\"`。"
@@ -1264,7 +1270,7 @@ def classify_form_block(note: str) -> str:
     t = str(note or "")
     if not t:
         return ""
-    if FORM_BLOCK_SALES_RE.search(t):
+    if FORM_BLOCK_SALES_RE.search(FORM_BLOCK_SALES_NEG_RE.sub("", t)):
         return "sales_refusal"
     if FORM_BLOCK_ROBOT_RE.search(t):
         return "robot"

@@ -156,7 +156,7 @@ JSON で **`needs_url_discovery: true`**（`url` / `contact_url` が空）の業
 Mac が `--batch-week` で渡す JSON（`mode: batch_week`）を受け取ったら:
 
 1. **`batch_id` / `batch_progress` をスレッド内で保持**（送信済 id・skip id・失敗 id・`last_run_date`）
-2. **1日あたり送れた数で `daily_limit` 社まで**（skip・失敗は数えない）。カレンダー日が変わったらその日の枠をリセット
+2. **1日あたり送れた数で `daily_limit` 社まで**（skip・失敗は数えない）。**上限は束ごとでなく、日ごとに全部の束を合わせて数える**（週次バッチ・追加バッチ・送信再開・保留の出口）。前の束で今日送った社は、新しい束に入っていても送らない（`--mark` 前でも）。カレンダー日が変わったらその日の枠をリセット
 3. ユーザーが **「本日分」** と言ったら:
    - JSON 再要求 **しない**
    - 未送信かつ `batch_progress` 上未処理の先頭から順に送り、**送れた数が daily_limit 社になったら止める**。skip・失敗の分は次の社（補欠）へ進む。1日に試すのは最大 `daily_candidates` 社（上限の2倍）

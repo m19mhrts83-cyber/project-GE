@@ -35,6 +35,7 @@ from jarvis_bucho_bridge_lib import (  # noqa: E402
 )
 from jarvis_kurashift_vendor_list import (  # noqa: E402
     FORM_BLOCK_RULES,
+    FORM_REROUTE_TAG,
     LIST_PATH as S2_LIST,
     build_batch_week_payload,
     daily_candidate_limit,
@@ -230,6 +231,15 @@ def lane_sender_mention(lane: str) -> str:
     if str(lane or "").lower() == "s2":
         return sender_mention("番頭さん")
     return lane_sender(lane)
+
+
+# 上限は束ごとでなく日ごと（2026-12-18 PR #1129 点検）
+DAILY_TOTAL_RULE = (
+    "上限は束ごとでなく、日ごとに全部の束を合わせて数える（週次バッチ・追加バッチ・送信再開・保留の出口）。"
+    "今日すでに送った社があれば、その数を引く。前の束で今日送った社は送らない（--mark 前でも）。"
+)
+# 戻す印は、この日数たっても束に入らなければ消す（理由を残す）
+RELEASE_MAX_DAYS = 14
 
 
 S2_SENDER_NOTE = (
@@ -808,7 +818,7 @@ def write_s2_refill(
 def write_s9_refill(
     *, dry_run: bool, exclude: set[str] | None = None, first: list[str] | None = None
 ) -> dict[str, Any]:
-    items = _with_first("s9", s9_sendable_focus(2, exclude=exclude), first, 2)
+    items = _with_first("s9", s9_sendable_focus(2, exclude=exclude), first, 2, exclude=exclude)
     if not items:
         return {
             "ok": False,
@@ -857,7 +867,7 @@ def s4_sendable(limit: int, *, exclude: set[str] | None = None) -> list[dict[str
 def write_s4_refill(
     *, dry_run: bool, exclude: set[str] | None = None, first: list[str] | None = None
 ) -> dict[str, Any]:
-    items = _with_first("s4", s4_sendable(4, exclude=exclude), first, 4)
+    items = _with_first("s4", s4_sendable(4, exclude=exclude), first, 4, exclude=exclude)
     payload = {
         "ok": True,
         "mode": "s4_alive_queue",
@@ -888,18 +898,80 @@ def write_s4_refill(
 
 
 def _with_first(
-    lane: str, items: list[dict[str, Any]], first: list[str] | None, limit: int
+    lane: str,
+    items: list[dict[str, Any]],
+    first: list[str] | None,
+    limit: int,
+    *,
+    exclude: set[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """「送って」と答えた社（保留の出口）を先頭に足す。台帳でまだ送っていない社だけ。"""
+    """「送って」と答えた社（保留の出口）を先頭に足す。合計は limit 社まで。
+
+    入れるのは released_insertable を通った社だけ（台帳で未送信・重複の疑いでない・S9 はメール／フォーム）。
+    exclude（保留中の社）も通す。
+    """
     if not first:
-        return items
-    rows = {str(v.get("id") or ""): v for v in pending_vendors(lane, set(first))}
-    if lane == "s9":
-        rows = {k: v for k, v in rows.items() if str(v.get("channel") or "") in S9_SENDABLE_CHANNELS}
-    head = [normalize_vendor_urls(rows[i]) for i in first if i in rows]
+        return items[:limit]
+    ok = set(released_insertable(lane, list(first), extra_exclude=exclude))
+    rows = {str(v.get("id") or ""): v for v in pending_vendors(lane, ok)}
+    head = [normalize_vendor_urls(rows[i]) for i in first if i in rows][:limit]
     ids = {str(v.get("id") or "") for v in head}
     rest = [v for v in items if str(v.get("id") or "") not in ids]
-    return head + rest[: max(limit - len(head), 0)] if len(head) < limit else head
+    return (head + rest)[:limit]
+
+
+def write_s2_release_addon(
+    *,
+    dry_run: bool,
+    first: list[str],
+    exclude: set[str] | None = None,
+    lst: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """S2 の保留の出口だけの追加分（今のバッチは置き換えない）。
+
+    追加バッチ（-r2）にすると「渡したが印がまだ無い社」も先頭に戻り、今日送った社への二重送信の道になる
+    （PR #1129 点検）。ここでは「送って」と答えた社だけを渡す。
+    """
+    data = load_s2()
+    _, daily = outreach_phase_settings(data.get("settings") or {})
+    items = _with_first("s2", [], first, daily, exclude=set(exclude or ()))
+    if not items:
+        return {"ok": False, "skipped": True, "reason": "保留の出口: 束に入れられる社が無い"}
+    vendors = [_slim_vendor_for_kick(v) for v in items]
+    cur = str((lst or {}).get("last_batch_id") or "今のバッチ")
+    payload = {
+        "ok": True,
+        "mode": "s2_release",
+        "lane": "s2",
+        "day": date.today().isoformat(),
+        "daily_limit": daily,
+        "daily_limit_counts": "sent",
+        "count": len(vendors),
+        "vendors": vendors,
+    }
+    body = (
+        "【S2 保留の出口 · 追加分】\n"
+        + S2_SENDER_NOTE
+        + "\n"
+        f"「送って」と答えた {len(vendors)} 社です。{cur} はそのまま使い、この社を先頭で送ってください。\n"
+        + DAILY_TOTAL_RULE
+        + "\n"
+        + FORM_BLOCK_RULES.lstrip("- ")
+        + "\n完了後: 部長日報に --mark 行を集約。\n\n"
+        + json.dumps(payload, ensure_ascii=False, indent=2)
+    )
+    out = write_outbox_md(
+        action="s2_release",
+        title="S2送信再開_保留の出口",
+        body=body,
+        dry_run=dry_run,
+        priority="high",
+    )
+    out["vendors"] = len(vendors)
+    out["vendor_ids"] = [str(v.get("id") or "") for v in vendors]
+    out["batch_id"] = f"s2-release-{date.today().isoformat()}"
+    out["mode"] = "release"
+    return out
 
 
 REFILLERS: dict[str, Callable[..., dict[str, Any]]] = {
@@ -1143,7 +1215,16 @@ def _slim_vendor_for_kick(v: dict[str, Any]) -> dict[str, Any]:
         "list_region",
         "alive_status",
     )
-    return {k: v.get(k) for k in keys if v.get(k) not in (None, "")}
+    out = {k: v.get(k) for k in keys if v.get(k) not in (None, "")}
+    # フォームの止まりでメール・電話へ回した社は、その印を送り手に渡す（フォームを開き直さない）
+    route = [
+        seg.strip()
+        for seg in str(v.get("notes") or "").split(" | ")
+        if FORM_REROUTE_TAG in seg
+    ]
+    if route:
+        out["route_note"] = route[-1]
+    return out
 
 
 def write_send_resume(
@@ -1152,10 +1233,12 @@ def write_send_resume(
     dry_run: bool,
     exclude: set[str] | None = None,
     first: list[str] | None = None,
+    sent_today: int = 0,
 ) -> dict[str, Any]:
     """キュー充足なのに mark 停滞 → 本日分だけ送る kickoff（週次バッチの再投下ではない）。
 
     2026-12-18 決まり1: 上限は「送れた数」。候補は上限の2倍（補欠つき）渡し、送れた数が上限に届いたら止める。
+    上限は束ごとでなく日ごと（全部の束の合計）。sent_today（台帳で今日送った数）は上限から引く。
     """
     daily = 3
     vendors: list[dict[str, Any]] = []
@@ -1164,7 +1247,8 @@ def write_send_resume(
         data = load_s2()
         settings = data.get("settings") or {}
         _, daily = outreach_phase_settings(settings)
-        cand = daily_candidate_limit(daily)
+        daily = max(daily - int(sent_today or 0), 0)
+        cand = daily_candidate_limit(daily) if daily else 0
         excl = set(exclude or ()) | domain_duplicate_ids(data.get("vendors") or [])
         vendors = [
             _slim_vendor_for_kick(v)
@@ -1177,6 +1261,7 @@ def write_send_resume(
                 ],
                 first,
                 cand,
+                exclude=excl,
             )
         ][:cand]
         how = (
@@ -1191,11 +1276,14 @@ def write_send_resume(
         daily = int(settings.get("daily_outreach_limit") or 2)
         if daily < 1:
             daily = 1
-        cand = daily_candidate_limit(daily)
+        daily = max(daily - int(sent_today or 0), 0)
+        cand = daily_candidate_limit(daily) if daily else 0
         vendors = [
             _slim_vendor_for_kick(v)
-            for v in _with_first("s9", s9_sendable_focus(cand, exclude=exclude), first, cand)
-        ]
+            for v in _with_first(
+                "s9", s9_sendable_focus(cand, exclude=exclude), first, cand, exclude=exclude
+            )
+        ] if cand else []
         how = (
             f"本日分は送れた数で **{daily}社** まで。候補 {len(vendors)} 社を上から順に事前確認メール（定型）で送り、"
             f"送れた数が {daily} 社になったら止める（残りは補欠）。"
@@ -1208,11 +1296,14 @@ def write_send_resume(
         daily = int(settings.get("daily_outreach_limit") or data.get("daily_limit") or 2)
         if daily < 1:
             daily = 2
-        cand = daily_candidate_limit(daily)
+        daily = max(daily - int(sent_today or 0), 0)
+        cand = daily_candidate_limit(daily) if daily else 0
         vendors = [
             _slim_vendor_for_kick(v)
-            for v in _with_first("s4", s4_sendable(cand, exclude=exclude), first, cand)
-        ]
+            for v in _with_first(
+                "s4", s4_sendable(cand, exclude=exclude), first, cand, exclude=exclude
+            )
+        ] if cand else []
         how = (
             f"本日分は送れた数で **{daily}社** まで（生存OK優先）。候補 {len(vendors)} 社を上から順に定型連絡し、"
             f"送れた数が {daily} 社になったら止める（残りは補欠）。"
@@ -1221,6 +1312,13 @@ def write_send_resume(
     else:
         return {"ok": False, "error": f"unknown lane {lane}"}
 
+    if not daily:
+        return {
+            "ok": False,
+            "skipped": True,
+            "reason": f"send_resume: 今日は上限まで送信済み（{int(sent_today or 0)}社）",
+            "mode": "send_resume",
+        }
     if not vendors:
         return {
             "ok": False,
@@ -1249,6 +1347,7 @@ def write_send_resume(
         + (S2_SENDER_NOTE + "\n" if lane == "s2" else "")
         + "発信: 516／jarvis_vendor_outreach_stall_runner（stale_marks）。\n"
         f"{how}\n"
+        f"{DAILY_TOTAL_RULE}\n"
         "定型フォーム・定型メールは松野さんの了承なしで送る（2026-11-17 松野さん）。\n"
         "止めるのは懸念がある時だけ（同じ社へ2回目以降・誤字脱字・窓口が違う等）。\n"
         "止めた社は「社名・何が気になるか・どうすれば送れるか」を1行ずつ部長日報に書く"
@@ -1398,6 +1497,7 @@ def release_holds(
 
     offers（渡した回数）と #consult 済みの記録を消すので、14 日待ちの対象から外れる。
     実際に束へ入ったら clear_released で印を消す。戻した id を返す。
+    受け付けてよいか（保留中か）は呼び出し側（run_release）が release_rejections で確かめる。
     """
     at = at or datetime.now(timezone.utc)
     rel = lst.get("released")
@@ -1418,6 +1518,21 @@ def release_holds(
     return out
 
 
+def release_rejections(
+    lane: str, lst: dict[str, Any], ids: list[str], *, now: datetime | None = None
+) -> dict[str, str]:
+    """--release-hold で受け付けない id と理由。保留中（held_ids）か #consult に出した社だけ受け付ける。"""
+    held = held_ids(lst, now=now)
+    consulted = lst.get("held_consulted") if isinstance(lst.get("held_consulted"), dict) else {}
+    bad: dict[str, str] = {}
+    for vid in ids:
+        if lane_for_vendor_id(vid) != lane:
+            bad[vid] = f"レーン違い（この id は {lane_for_vendor_id(vid)}）"
+        elif vid not in held and vid not in consulted:
+            bad[vid] = "保留中ではない（猶予中・未保留の社は戻さない）"
+    return bad
+
+
 def released_ids(lst: dict[str, Any]) -> list[str]:
     """戻す印の付いた社（答えた順）。"""
     rel = lst.get("released")
@@ -1431,17 +1546,98 @@ def released_ids(lst: dict[str, Any]) -> list[str]:
     ]
 
 
-def released_pending_ids(lane: str, lst: dict[str, Any]) -> list[str]:
-    """戻す印の付いた社のうち、台帳でまだ送っていない社。送った・外した社の印はここで消す。"""
+def drop_released(lst: dict[str, Any], vid: str, reason: str) -> None:
+    """戻す印を消し、消した理由を残す（束が出続けないように）。"""
+    rel = lst.get("released")
+    if isinstance(rel, dict):
+        rel.pop(vid, None)
+    dropped = lst.get("release_dropped")
+    if not isinstance(dropped, dict):
+        dropped = {}
+        lst["release_dropped"] = dropped
+    dropped[vid] = {"at": now_iso(), "reason": reason}
+    print(f"# 保留の出口: {vid} の戻す印を消した（{reason}）")
+
+
+def released_insertable(
+    lane: str, ids: list[str], *, extra_exclude: set[str] | None = None
+) -> list[str]:
+    """戻す印の社のうち、束に入れられる社（台帳で未送信・重複の疑いでない・S9 はメール／フォーム）。"""
+    if not ids:
+        return []
+    loader = {"s2": load_s2, "s4": load_s4, "s9": load_s9}[lane]
+    try:
+        vendors = loader().get("vendors") or []
+    except Exception:
+        return []
+    suspects = domain_duplicate_ids(vendors) | set(extra_exclude or ())
+    rows = {str(v.get("id") or ""): v for v in pending_vendors(lane, set(ids))}
+    out: list[str] = []
+    for vid in ids:
+        v = rows.get(vid)
+        if not v or vid in suspects:
+            continue
+        if lane == "s9" and str(v.get("channel") or "") not in S9_SENDABLE_CHANNELS:
+            continue
+        out.append(vid)
+    return out
+
+
+def released_pending_ids(
+    lane: str, lst: dict[str, Any], *, now: datetime | None = None
+) -> list[str]:
+    """戻す印の付いた社のうち、束に入れられる社。入れられない社の印はここで消して理由を残す。
+
+    消す理由: 台帳で送った・外した／接触済みと同じドメイン（重複の疑い）／S9 で電話だけ／
+    RELEASE_MAX_DAYS たっても束に入らない。
+    """
     ids = released_ids(lst)
     if not ids:
         return []
-    still = {str(v.get("id") or "") for v in pending_vendors(lane, set(ids))}
+    now = now or datetime.now(timezone.utc)
     rel = lst.get("released") or {}
+    loader = {"s2": load_s2, "s4": load_s4, "s9": load_s9}[lane]
+    try:
+        vendors = loader().get("vendors") or []
+    except Exception as e:
+        # 読めない時は印を消さない（読取失敗を「送った」と扱わない）。今回は戻さない
+        print(f"# {lane} 保留の出口: 台帳を読めず今回は戻さない: {e}", file=sys.stderr)
+        return []
+    by_id = {str(v.get("id") or ""): v for v in vendors if isinstance(v, dict)}
+    suspects = domain_duplicate_ids(vendors)
+    out: list[str] = []
     for vid in ids:
-        if vid not in still:
-            rel.pop(vid, None)
-    return [vid for vid in ids if vid in still]
+        v = by_id.get(vid)
+        at = parse_iso(str((rel.get(vid) or {}).get("at") or ""))
+        if v is None:
+            drop_released(lst, vid, "台帳に無い")
+        elif str(v.get("status") or "pending") not in ("pending", "discovered"):
+            drop_released(lst, vid, f"台帳で {v.get('status')}（送った・外した）")
+        elif vid in suspects:
+            drop_released(lst, vid, "接触済みと同じドメイン（重複の疑い）")
+        elif lane == "s9" and str(v.get("channel") or "") not in S9_SENDABLE_CHANNELS:
+            drop_released(lst, vid, f"S9 はメール／フォームだけ（channel={v.get('channel') or '—'}）")
+        elif at and (now - at) > timedelta(days=RELEASE_MAX_DAYS):
+            drop_released(lst, vid, f"{RELEASE_MAX_DAYS}日たっても束に入らない")
+        else:
+            out.append(vid)
+    return out
+
+
+def release_force_allowed(lst: dict[str, Any], *, now: datetime | None = None) -> bool:
+    """戻す印だけを理由に束を出してよいか。1日1回まで、今日まだ束を渡していない日だけ。
+
+    2026-12-18 点検: 印の取り込みは翌朝なので、今日の送信は台帳にまだ出ない。今日すでに束を渡した
+    （週次バッチ・追加バッチ・送信再開）日は出さず、翌日に回す（上限超え・二重送信を防ぐ）。
+    """
+    today = (now or now_jst()).astimezone(JST).date().isoformat()
+    if str(lst.get("release_forced_day") or "") == today:
+        return False
+    for k in ("last_refill_at", "last_send_resume_at", "last_release_at"):
+        t = parse_iso(lst.get(k))
+        if t and t.astimezone(JST).date().isoformat() == today:
+            return False
+    return True
 
 
 def clear_released(lst: dict[str, Any], given_ids: list[str]) -> None:
@@ -1648,13 +1844,19 @@ def run_lane(
     refill_result: dict[str, Any] | None = None
     archived: list[str] = []
 
-    # 保留の出口（2026-12-18 決まり2）: 「送って」と答えた社は 14 日を待たず、次の束の先頭へ
-    released = released_pending_ids(lane, lst)
-    if released and not skip_refill and not force_refill:
-        if lane == "s2":
-            needs_refill = True
-        elif not needs_refill:
-            needs_send_resume = True
+    # 保留の出口（2026-12-18 決まり2）: 「送って」と答えた社は 14 日を待たず、次の束の先頭へ。
+    # ほかの理由で束を出す時はその先頭に乗せる。印だけで束を出すのは1日1回・今日まだ束を渡していない日だけ
+    # （PR #1129 点検: 当日2本目の束で上限超え・二重送信になる）
+    released = released_pending_ids(lane, lst) if not skip_refill else []
+    release_only = False
+    if released and not force_refill:
+        rides_along = needs_refill or (lane != "s2" and needs_send_resume)
+        if not rides_along and release_force_allowed(lst):
+            release_only = True
+            if lane != "s2":
+                needs_send_resume = True
+        elif not rides_along:
+            print(f"# {lane} 保留の出口: 今日は束を渡し済み・出し済みのため翌日に回す（{len(released)}社）")
 
     # 保留の判定はバッチ・送信再開を書く前にする（同じ実行で「送れ」と「保留」を出さない）。
     # 新しく保留になった社は #consult に 1 回だけ出す
@@ -1751,6 +1953,16 @@ def run_lane(
                     )
                 if archive_inbox and inbox_hits:
                     archived = archive_inbox_files(inbox_hits, dry_run=dry)
+    elif release_only and lane == "s2":
+        if not bridge_ok:
+            refill_result = {"ok": False, "skipped": True, "reason": "Mac未接続・保留の出口を出せない"}
+        else:
+            refill_result = write_s2_release_addon(dry_run=dry, first=released, exclude=excluded, lst=lst)
+            if refill_result.get("ok") and not dry:
+                lst["last_release_at"] = now_iso()
+                lst["release_forced_day"] = now_jst().date().isoformat()
+                record_offers(lst, list(refill_result.get("vendor_ids") or []), via="release")
+                clear_released(lst, refill_result.get("vendor_ids") or [])
     elif needs_send_resume:
         last_resume = parse_iso(lst.get("last_send_resume_at"))
         cooldown_ok = True
@@ -1777,10 +1989,16 @@ def run_lane(
         else:
             print(f"# {lane} send_resume: {stale_reason or 'released'}")
             refill_result = write_send_resume(
-                lane, dry_run=dry, exclude=excluded, first=released
+                lane,
+                dry_run=dry,
+                exclude=excluded,
+                first=released,
+                sent_today=int(q.get("contacted_today") or 0),
             )
             if refill_result.get("ok") and not dry:
                 lst["last_send_resume_at"] = now_iso()
+                if release_only:
+                    lst["release_forced_day"] = now_jst().date().isoformat()
                 record_offers(
                     lst, list(refill_result.get("vendor_ids") or []), via="send_resume"
                 )
@@ -2226,10 +2444,20 @@ def run_release(*, args: argparse.Namespace) -> int:
     lane_arg = str(args.lane or "all").strip().lower()
     dry = not args.apply
     state = load_state()
-    done: dict[str, list[str]] = {}
+    by_lane: dict[str, list[str]] = {}
     for vid in ids:
-        lane = lane_arg if lane_arg in LANE_CFG else lane_for_vendor_id(vid)
-        done.setdefault(lane, []).extend(release_holds(lane_state(state, lane), [vid], by=by))
+        by_lane.setdefault(lane_arg if lane_arg in LANE_CFG else lane_for_vendor_id(vid), []).append(vid)
+    bad: dict[str, str] = {}
+    for lane, got in by_lane.items():
+        bad.update(release_rejections(lane, lane_state(state, lane), got))
+    if bad:
+        for vid, why in bad.items():
+            print(f"❌ {vid}: {why}", file=sys.stderr)
+        print("❌ 受け付けない id があるので、何も戻していません（直して入れ直してください）", file=sys.stderr)
+        return 2
+    done: dict[str, list[str]] = {}
+    for lane, got in by_lane.items():
+        done[lane] = release_holds(lane_state(state, lane), got, by=by)
     for lane, got in done.items():
         print(f"📎 {lane} 保留の出口: {len(got)}社を次の束の先頭へ（答えた人: {by}）: {', '.join(got)}")
     if dry:
