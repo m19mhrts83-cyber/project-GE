@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18T18:18:04+09:00",
+  "updated": "2026-12-19T08:31:36+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -285,7 +285,7 @@
     "does": "室をまたぐ件・原因が深い件・指示の割り振り・どの室にも属さない定時の仕事。エージェントの道具の使いこなしとプログラムの組み方を深く検討する"
   },
   "orca_bots": {
-    "exported_at": "2026-12-12T07:02:46+09:00",
+    "exported_at": "2026-12-19T08:31:36+09:00",
     "source": "config/orca_bots.json（Mac で orca bot list を書き出し）",
     "bots": [
       {
@@ -333,6 +333,26 @@
         "name": "004大家業・買い進め_ワムウ",
         "nickname": "ワムウ",
         "area": "大家業・買い進め",
+        "kind": "specialist",
+        "room": "",
+        "room_name": "",
+        "paused": false
+      },
+      {
+        "code": "005",
+        "name": "005経営・税務・法務_ブチャラティ",
+        "nickname": "ブチャラティ",
+        "area": "経営・税務・法務",
+        "kind": "specialist",
+        "room": "",
+        "room_name": "",
+        "paused": false
+      },
+      {
+        "code": "006",
+        "name": "006投資・資産運用_スピードワゴン",
+        "nickname": "スピードワゴン",
+        "area": "投資・資産運用",
         "kind": "specialist",
         "room": "",
         "room_name": "",
