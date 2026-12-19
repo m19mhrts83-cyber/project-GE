@@ -2,6 +2,9 @@
 Supabase には触れない（_rest を差し替える）。"""
 from __future__ import annotations
 
+import io
+import json
+import os
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -128,6 +131,128 @@ class SafeSetStage(unittest.TestCase):
         with mock.patch.object(ds, "_rest", db):
             r = ds.safe_set_stage("d1", "passed", actor="bot", only_if_null_or_before=True)
         self.assertTrue(r["changed"])
+
+
+class FakeRes:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read(self):
+        return b""
+
+
+class Webhook(unittest.TestCase):
+    """DEAL_STAGE_WEBHOOK_URL への通知（アイテム501）。ネットには出ない（urlopen を差し替え）。"""
+
+    URL = "https://example.invalid/hook"
+
+    def setUp(self):
+        self.sent: list = []
+
+        def urlopen(req, timeout=None):
+            self.sent.append((json.loads(req.data), timeout))
+            return FakeRes()
+
+        self.urlopen = urlopen
+
+    def run_set(self, from_stage, to, *, url=URL, urlopen=None, safe=False, **kw):
+        db = FakeDb(from_stage)
+        env = {"DEAL_STAGE_WEBHOOK_URL": url} if url else {}
+        with mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch.object(ds, "_rest", db), \
+                mock.patch.object(ds.urllib.request, "urlopen", urlopen or self.urlopen):
+            if not url:
+                os.environ.pop("DEAL_STAGE_WEBHOOK_URL", None)
+            if safe:
+                return ds.safe_set_stage("d1", to, actor="t", **kw), db
+            return ds.set_stage("d1", to, actor="t", **kw), db
+
+    def test_notifies_on_late_stages(self):
+        for frm, to in [("replied", "viewing"), ("viewing", "offer"), ("offer", "loan"), ("loan", "closing"),
+                        ("closing", "offer")]:
+            self.sent.clear()
+            with self.subTest(frm=frm, to=to):
+                self.run_set(frm, to, run_id="R1", decision_id="D1", note="n")
+                self.assertEqual(len(self.sent), 1)
+                body, timeout = self.sent[0]
+                self.assertEqual(body, {"deal_id": "d1", "from": frm, "to": to, "actor": "t", "note": "n",
+                                        "run_id": "R1", "decision_id": "D1"})
+                self.assertEqual(timeout, 5)
+
+    def test_passed_only_from_late_stages(self):
+        for frm in ("viewing", "offer", "loan", "closing"):
+            self.sent.clear()
+            self.run_set(frm, "passed")
+            self.assertEqual(len(self.sent), 1, frm)
+        for frm in (None, "candidate", "inquiry", "replied", "researching"):
+            self.sent.clear()
+            self.run_set(frm, "passed")
+            self.assertEqual(self.sent, [], frm)
+
+    def test_early_stages_not_notified(self):
+        for frm, to in [(None, "candidate"), ("candidate", "inquiry"), ("inquiry", "replied"),
+                        ("replied", "researching"), ("viewing", "researching"), ("passed", "candidate")]:
+            self.sent.clear()
+            self.run_set(frm, to)
+            self.assertEqual(self.sent, [], (frm, to))
+
+    def test_idempotent_not_notified(self):
+        r, _ = self.run_set("offer", "offer")
+        self.assertFalse(r["changed"])
+        self.assertEqual(self.sent, [])
+
+    def test_no_url_does_nothing(self):
+        called = []
+        r, db = self.run_set("viewing", "offer", url=None, urlopen=lambda *a, **k: called.append(1))
+        self.assertTrue(r["changed"])
+        self.assertEqual(called, [])
+        self.assertEqual(db.deal["stage"], "offer")
+
+    def test_failure_keeps_set_success_and_hides_url(self):
+        def boom(req, timeout=None):
+            raise ds.urllib.error.URLError("down")
+
+        err = io.StringIO()
+        with mock.patch.object(sys, "stderr", err):
+            r, db = self.run_set("viewing", "offer", urlopen=boom)
+        self.assertTrue(r["changed"])
+        self.assertEqual(db.deal["stage"], "offer")
+        self.assertEqual(len(db.events), 1)
+        lines = err.getvalue().strip().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertNotIn("example.invalid", err.getvalue())
+
+    def test_via_safe_set_stage(self):
+        r, _ = self.run_set("viewing", "offer", safe=True)
+        self.assertTrue(r["changed"])
+        self.assertEqual(len(self.sent), 1)
+
+    def test_safe_set_stage_failure_still_succeeds(self):
+        def boom(req, timeout=None):
+            raise TimeoutError()
+
+        with mock.patch.object(sys, "stderr", io.StringIO()):
+            r, _ = self.run_set("offer", "loan", safe=True, urlopen=boom)
+        self.assertTrue(r["changed"])
+
+    def test_backfill_never_notifies(self):
+        # 今の表では backfill は通知対象の段階を出さないが、出しても呼ばないことを見る
+        rows = [{"id": "d1", "status": "info", "inquiry_status": None}]
+
+        def rest(method, path, params=None, body=None, prefer=None):
+            return rows if method == "GET" else None
+
+        called = []
+        with mock.patch.dict(os.environ, {"DEAL_STAGE_WEBHOOK_URL": self.URL}), \
+                mock.patch.object(ds, "_rest", rest), \
+                mock.patch.object(ds, "backfill_stage", lambda r: "viewing"), \
+                mock.patch.object(ds.urllib.request, "urlopen", lambda *a, **k: called.append(1)):
+            out = ds.backfill(dry_run=False)
+        self.assertEqual(out["filled"], {"viewing": 1})
+        self.assertEqual(called, [])
 
 
 class Backfill(unittest.TestCase):
