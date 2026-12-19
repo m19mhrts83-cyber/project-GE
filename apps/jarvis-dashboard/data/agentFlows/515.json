@@ -387,6 +387,15 @@
     "by": "Claude Code（Miss Lemon）",
     "source_url": "",
     "pr": ""
+   },
+   {
+    "date": "2026-12-19",
+    "change": "PR #1146 をマージし、launchd com.matsunoma.jarvis.vacancy-notice-515（毎日 8:10・18:10）を登録。試しの1回は当たりなし・投稿なし・exit 0",
+    "decided_by": "松野さん（12/19 マージして登録してよい）",
+    "why": "空室の第一報（解約通知メール）を定時で拾うため",
+    "by": "Claude Code（Miss Lemon）",
+    "source_url": "",
+    "pr": ""
    }
   ],
   "plain": {

@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-19T20:04:14+09:00",
+  "updated": "2026-12-19T22:49:09+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -5800,8 +5800,8 @@
           {
             "id": "schedule",
             "on": true,
-            "detail": "毎日 8:10・18:10 に解約通知メールの見張り（launchd `com.matsunoma.jarvis.vacancy-notice-515`。plist と登録スクリプトは用意済み・登録は松野さんの了承後）",
-            "raw": "時間: 毎日 8:10・18:10 に解約通知メールの見張り（launchd `com.matsunoma.jarvis.vacancy-notice-515`。plist と登録スクリプトは用意済み・登録は松野さんの了承後）"
+            "detail": "毎日 8:10・18:10 に解約通知メールの見張り（launchd `com.matsunoma.jarvis.vacancy-notice-515`。2026-12-19 22:48 登録済み・松野さん了承）",
+            "raw": "時間: 毎日 8:10・18:10 に解約通知メールの見張り（launchd `com.matsunoma.jarvis.vacancy-notice-515`。2026-12-19 22:48 登録済み・松野さん了承）"
           },
           {
             "id": "event",
