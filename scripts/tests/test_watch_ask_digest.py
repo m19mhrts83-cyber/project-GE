@@ -159,6 +159,15 @@ class SendTest(Base):
         self.send(runner=r)
         self.assertTrue(r.texts[0].startswith("【判断まとめ 1件・試し】\nA 大佐試し ボタンの試し"))
 
+    def test_test_items_are_not_deduped(self):
+        self.add("test", "試し1")
+        self.add("test", "試し2")
+        r = Runner()
+        self.send(runner=r)
+        self.assertIn("2件・試し", r.texts[0].replace("【判断まとめ 2件・試し】", "2件・試し"))
+        self.assertIn("A 大佐試し 試し1", r.texts[0])
+        self.assertIn("B 大佐試し 試し2", r.texts[0])
+
     def test_precheck(self):
         out = []
         self.assertEqual(dg.precheck(self.ledger, self.queue, DAY, out.append), 1)

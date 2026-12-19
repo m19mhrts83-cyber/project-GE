@@ -127,7 +127,7 @@ def collect(ledger: lib.Ledger, queue: lib.Queue, limit: int = lib.DIGEST_MAX) -
         newest[(a.get("bot"), a.get("item"))] = a["ask_id"]
     keep = []
     for a in live:
-        if newest[(a.get("bot"), a.get("item"))] == a["ask_id"]:
+        if a.get("item") == "test" or newest[(a.get("bot"), a.get("item"))] == a["ask_id"]:
             keep.append(a)
         else:
             ledger.append({"ask_id": a["ask_id"], "event": "withdrawn", "at": lib.now_iso(), "via": "digest", "reason": "同じアイテムの新しい問いに置き換え"})

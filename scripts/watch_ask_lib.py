@@ -288,6 +288,8 @@ def supersede(ledger: Ledger, queue: Queue, bot: str, item: str, keep: str | Non
     """同じボット・アイテムの、まだ送っていない古い問いを外す（新しい方だけ残す）。外した ask_id を返す。"""
     asks = ledger.asks()
     out = []
+    if item == "test":  # 試し（--item test）は別々の問いなので置き換えない
+        return out
     for q in queue.pending():
         aid = q["ask_id"]
         if aid == keep or q.get("bot") != bot or q.get("item") != item:
