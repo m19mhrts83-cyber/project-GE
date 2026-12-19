@@ -30,7 +30,7 @@ from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from jarvis_action_keys import sign_link, signing_key  # noqa: E402
-from lib.quality_gate import observe
+from lib.quality_gate import blocks_action, evaluate, observe
 import jarvis_slack_captain as captain  # noqa: E402
 from jarvis_vendor_mail_text import (  # noqa: E402
     clean_mail_body,
@@ -153,13 +153,25 @@ def build_payload(row: dict[str, Any], *, url_mode: bool, record_gate: bool = Fa
     edit_u = vr_url(tid, "edit")
     skip_u = vr_url(tid, "skip")
     mode_note = "アプリ内ボタン（Interactivity）" if not url_mode else "URLボタン（ブラウザ）"
+    elements = _button_elements(tid, url_mode=url_mode)
+    send_action = any(
+        button.get("action_id") == VR_ACTION_IDS["send"] or button.get("url", "").partition("?")[0] == send_u.partition("?")[0]
+        for button in elements
+    )
+    gate_facts = {"send_action": send_action, "has_draft": bool(str(row.get("draft_text") or "").strip())}
+    gate_result = observe("516", "vendor_reply_send_card", tid, gate_facts) if record_gate \
+        else evaluate("516", "vendor_reply_send_card", tid, gate_facts)
+    send_blocked = blocks_action(gate_result)
+    if send_blocked:
+        # 空の草案は送れない。カードと編集・返信なしは残し、NG を1行で示す。
+        elements = elements[1:]  # 先頭が送信ボタン
     text = (
         f"【業者返信】{partner}\n件名: {subject}\n{prop_s}"
         + (f" · {vid}" if vid else "")
         + f"\n[{mode_note}]"
     )
     if url_mode:
-        text += f"\n送信確認: {send_u}\n編集: {edit_u}\n返信なし確認: {skip_u}"
+        text += ("" if send_blocked else f"\n送信確認: {send_u}") + f"\n編集: {edit_u}\n返信なし確認: {skip_u}"
     head_meta = f"*件名*\n{slack_escape(subject)}\n*{prop_s}*" + (f" · `{vid}`" if vid else "")
     if received:
         head_meta += f"\n受信 {received}"
@@ -173,20 +185,15 @@ def build_payload(row: dict[str, Any], *, url_mode: bool, record_gate: bool = Fa
         *inbound_blocks(str(row.get("original_body") or ""), tid=tid),
         {"type": "divider"},
         {"type": "section", "text": {"type": "mrkdwn", "text": f"*返信草案*\n```{draft or '(草案なし)'}```"}},
-        {"type": "actions", "block_id": f"vr_actions_{tid[:24]}", "elements": _button_elements(tid, url_mode=url_mode)},
+        {"type": "actions", "block_id": f"vr_actions_{tid[:24]}", "elements": elements},
         {"type": "context", "elements": [{"type": "mrkdwn", "text": (
             f"id=`{tid}` · {mode_note} · Dashboard `/mail/{tid}`"
-            + (f"\n確認URL: <{send_u}|送信確認> · <{edit_u}|編集> · <{skip_u}|返信なし確認>" if url_mode else "")
+            + (("\n確認URL: " + ("" if send_blocked else f"<{send_u}|送信確認> · ") + f"<{edit_u}|編集> · <{skip_u}|返信なし確認>") if url_mode else "")
         )}]},
     ]
-    if record_gate:
-        send_action = any(
-            button.get("action_id") == VR_ACTION_IDS["send"] or button.get("url", "").partition("?")[0] == send_u.partition("?")[0]
-            for block in blocks if block["type"] == "actions" for button in block["elements"]
-        )
-        observe("516", "vendor_reply_send_card", tid, {
-            "send_action": send_action, "has_draft": bool(str(row.get("draft_text") or "").strip()),
-        })
+    if send_blocked:
+        notice = {"type": "section", "text": {"type": "mrkdwn", "text": "*品質ゲート NG*: 返信草案が空のため送信ボタンを外しました（編集して送信・返信なしは使えます）"}}
+        blocks.insert(blocks.index(next(b for b in blocks if b["type"] == "actions")), notice)
     return {"text": text, "blocks": blocks, "username": "Jarvis 業者返信"}
 
 

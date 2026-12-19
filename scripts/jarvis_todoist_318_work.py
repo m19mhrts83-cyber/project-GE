@@ -114,6 +114,14 @@ def new_work_id(now: datetime) -> str:
     return f"w318-{now.strftime('%Y%m%dT%H%M%S')}-{secrets.token_hex(3)}"
 
 
+def deliverable_mark(t: dict) -> str | None:
+    """依頼の印（ラベルか説明の独立1行）。「必須」「不要」のどちらか1つだけの時に返す。無い・両方は None。"""
+    markers = {str(x).strip() for x in (t.get("labels") or [])}
+    markers.update(line.strip() for line in str(t.get("description") or "").splitlines())
+    required, optional = "成果物必須" in markers, "成果物不要" in markers
+    return "必須" if required and not optional else "不要" if optional and not required else None
+
+
 def packet_item(t: dict, comments: list[dict], snap_id: str, plan: dict[str, Any], scope: dict[str, Any],
                 *, work_id: str, run_id: str, now: datetime) -> dict[str, Any]:
     return {
@@ -132,6 +140,9 @@ def packet_item(t: dict, comments: list[dict], snap_id: str, plan: dict[str, Any
         "allowed_actions": scope["allowed_actions"],
         "forbidden": sorted(scope["approval_operations"]) + sorted(scope["owner_operations"]),
         "limits": plan.get("limits"),
+        "deliverable_mark": deliverable_mark(t),
+        # 印が無い依頼は、着手時に「成果物必須／成果物不要」のどちらかを付けるか聞く（印なしを必須とはみなさない）
+        "mark_hint": None if deliverable_mark(t) else "成果物の印（成果物必須／成果物不要）が無い。ラベルか説明1行で付けるよう松野さんに聞く",
     }
 
 
