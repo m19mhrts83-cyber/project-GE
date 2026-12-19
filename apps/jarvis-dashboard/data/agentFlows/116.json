@@ -850,6 +850,15 @@
     "by": "Miss Lemon（Claude Code・工兵）",
     "source_url": "",
     "pr": ""
+   },
+   {
+    "date": "2026-12-20",
+    "change": "estate／m19m 宛のメールへの返信下書きを jarvis_cloud_gmail_send.py で作れるようにした（--account・--reply-to-message／--reply-search・--draft、了承後の --send-draft --i-confirm-send）。CLAUDE.md に手順",
+    "decided_by": "こんぶ隊長の作業依頼（2026-12-20）",
+    "why": "Orca の Gmail コネクタは admin の箱しか見られず、estate・m19m 宛のメールに元スレッドへの返信下書きを作れなかった",
+    "by": "Miss Lemon（Claude Code・工兵）",
+    "source_url": "",
+    "pr": ""
    }
   ],
   "plain": {
