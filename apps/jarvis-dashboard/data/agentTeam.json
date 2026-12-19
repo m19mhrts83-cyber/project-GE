@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-19T19:00:02+09:00",
+  "updated": "2026-12-19T19:03:10+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -11,12 +11,12 @@
     "share_id": "uksxiDIzE1AEckKH"
   },
   "counts": {
-    "候補": 14,
+    "候補": 13,
     "設計中": 13,
     "製作中": 4,
     "運用確認": 8,
     "運用": 3,
-    "停止": 8
+    "停止": 9
   },
   "genres": [
     {
@@ -569,7 +569,7 @@
       "tool_assigned": "gha",
       "tool_fit": "A+B",
       "tool_notes": "昼GHA/夜launchd。要約提案は手順化済",
-      "note": "定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。2026-12-19 運用へ（松野さん了承・300室が点検：12/5〜12/18 昼GHA14回・夜14晩とも成功、夜は0件も1行報告）。LLM不使用。",
+      "note": "定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。2026-12-19 運用へ（松野さん了承・300室が点検：12/5〜12/18 昼GHA14回・夜14晩とも成功、夜は0件も1行報告）。LLM不使用。112 の LINE 同期の見張りを含む（2026-12-19 に112を111へまとめた）。",
       "summary": "パートナー連絡の取込・差分レポート（送信はしない）",
       "flow_summary": "開始（昼／夜／副合図）→ **枠ごとに取込**（昼=Gmail+CW／夜=Dashboard+LINE）→ **同じ**「更新時のみ Slack `#report`」に**合流** → 人は MD／Gmail で対処。Notionログは使わない。815はダッシュボード別枠。",
       "builder_tag": "",
@@ -778,16 +778,16 @@
       "department_name": "連絡・物件動向把握室",
       "genre_id": "property",
       "genre_name": "物件",
-      "status": "候補",
-      "status_detail": "",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（111へ統合 2026-12-19）",
+      "status_icon": "⛔",
       "report": "ops",
       "trigger": "時間＋異常",
-      "schedule": "パートナー確認ついで",
+      "schedule": "なし（111 のパートナー確認に統合）",
       "tool_assigned": "gencode",
       "tool_fit": "B",
       "tool_notes": "LINE健全性。Mac必須→当面GenCode/Jarvis CLI",
-      "note": "",
+      "note": "【111へ統合】2026-12-19 松野さん決定で LINE 同期の見張りをパートナー連絡整理係（111）にまとめた。正は111。112 は独自の定時・スクリプトを持っていなかった（候補のまま）。フォルダは残す。",
       "summary": "（ビルダー叩き台・候補。詳細は CLAUDE.md）",
       "flow_summary": "",
       "builder_tag": "",
@@ -852,7 +852,7 @@
           {
             "id": "schedule",
             "on": true,
-            "detail": "パートナー確認ついで",
+            "detail": "なし（111 のパートナー確認に統合）",
             "raw": "",
             "from_registry": true
           },
@@ -871,7 +871,7 @@
           {
             "id": "watch",
             "on": true,
-            "detail": "パートナー確認ついで",
+            "detail": "なし（111 のパートナー確認に統合）",
             "raw": "",
             "from_registry": true
           }
@@ -882,9 +882,9 @@
         ],
         "trigger_kinds_label": "時間 · 見回り",
         "triggers_filled": true,
-        "when": "パートナー確認ついで",
+        "when": "なし（111 のパートナー確認に統合）",
         "registry_trigger": "時間＋異常",
-        "registry_schedule": "パートナー確認ついで",
+        "registry_schedule": "なし（111 のパートナー確認に統合）",
         "primary_report": "ops",
         "report_channels": [
           "ops",
@@ -12784,7 +12784,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。2026-12-19 運用へ（松野さん了承・300室が点検：12/5〜12/18 昼GHA14回・夜14晩とも成功、夜は0件も1行報告）。LLM不使用。"
+        "role_split": "定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。2026-12-19 運用へ（松野さん了承・300室が点検：12/5〜12/18 昼GHA14回・夜14晩とも成功、夜は0件も1行報告）。LLM不使用。112 の LINE 同期の見張りを含む（2026-12-19 に112を111へまとめた）。"
       },
       {
         "side": "ai_only",
@@ -12796,7 +12796,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "Grok同型なし（Jarvis／Slack／Mac本線）"
+        "role_split": "【111へ統合】2026-12-19 松野さん決定で LINE 同期の見張りをパートナー連絡整理係（111）にまとめた。正は111。112 は独自の定時・スクリプトを持っていなかった（候補のまま）。フォルダは残す。"
       },
       {
         "side": "paired",
@@ -14144,7 +14144,7 @@
             {
               "id": "112",
               "name": "LINE同期監視係",
-              "status": "候補"
+              "status": "停止"
             },
             {
               "id": "115",
