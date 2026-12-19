@@ -2,13 +2,13 @@
 
 2026-12-19本人決定：返事待ち7日で1物件1回。催促後さらに7日返事なしなら見送り候補の報告だけ。
 同日追加決定：催促の下書きは1日5件まで。超えた分は返事待ちになった日が新しい順に5件、残りは翌日以降。
-この変更はPRで止める。定時登録・本番データ更新・本番メール送信は実施しない。
+同日「登録する」（アイテム505）：毎朝 08:10 JST に GHA `inquiry-reminder-daily.yml` で `--apply`（下書き・予約・#report の了承ボタンまで。送信はしない）。
 
 ## パッケージ化の3点
 
 1. **差し替え・個別設定**：`apps/jarvis-dashboard/data/inquiryReminderPolicy.json`。待ち日数、催促後の日数、上限1回、1日の下書き上限（`dailyDraftLimit`、既定5）、除外状態、本文をPython/TypeScriptで共有。
 2. **差し替え・環境アダプタ**：`scripts/jarvis_kurashift_re_inquiry.py` のDB/Gmail接続・アカウント判定と、既存メール窓口の署名・Gmail送信・Slack投稿を再利用。秘密や宛先を新たにコードへ埋め込まない。
-3. **差し替え・操作説明**：この文書。`scripts/jarvis_inquiry_reminder.py` を将来の朝の起動元から呼ぶ。launchd/GHAへの登録は別途了承後。
+3. **差し替え・操作説明**：この文書。`scripts/jarvis_inquiry_reminder.py` を朝の定時（下の「定時」）から呼ぶ。
 
 ## 操作
 
@@ -19,7 +19,17 @@
 python scripts/jarvis_inquiry_reminder.py --dry-run
 ```
 
-`--apply` は将来の運用用。下書き・予約・報告を作るが送信しない。今回本番では実行しない。
+`--apply` は下書き・予約・報告を作るが送信しない。本番では下の定時だけが実行する（手で `--apply` しない）。
+
+## 定時（2026-12-19 登録）
+
+- 場所：GitHub Actions `.github/workflows/inquiry-reminder-daily.yml`。511 の返信取込（`kurashift-re-daily-inquiry.yml` 07:30）と同じ Gmail・Supabase の Secrets を使う。
+- 時刻：毎朝 08:10 JST（cron `10 23 * * *`）。GHA の遅れは Mac の定刻キック（`config/gha_precise_kick.yaml`）が 08:10 に起こし、遅れて来た schedule は `_kick-guard.yml` が skip する。
+- 実行：`--apply`。上限は設定ファイルの `dailyDraftLimit` のまま（日本時間の同じ日に二度走っても枠は増えない）。
+- 止める：repo 変数 `JARVIS_INQUIRY_REMINDER_DISABLE=1`。試しに数えるだけなら Actions の手動実行で `dry_run` に印。
+- 見張り：失敗は `jarvis_ops_fail_watch.py`、30時間走らなければ `config/freshness_slo.yaml`（`gha_inquiry_reminder`）。
+- DB：状態・時刻の列（`inquiry_status / inquiry_sent_at / inquiry_thread_id`）と triage の列は本番に適用済み（12/19 読取で確認）。催促の記録は `summary_json` に入るので migration は不要。
+- 登録前の本番 dry-run（12/19）：候補57件→本日5件・翌日以降52件、日時不明2件は対象外、見送り候補0件。
 7日は送信時刻から168時間。状態と時刻は列を優先し、列未適用環境はsummary_jsonを読む。
 日時不明・タイムゾーンなしは対象外として件数表示。全件を固定順でページングする。
 `awaiting_reply` と `overdue_7_days` は見送り・購入済みと113対象を除いた対象集合の件数。

@@ -52,6 +52,7 @@ VERCEL_CONTEXTS = (
 WATCH_WORKFLOWS = (
     "zaim-finance-sync.yml",
     "kurashift-re-daily-inquiry.yml",
+    "inquiry-reminder-daily.yml",
     "jarvis-dashboard-gmail-triage.yml",
     "jarvis-dashboard-situation-watch.yml",
     "jarvis-dashboard-lanes.yml",
