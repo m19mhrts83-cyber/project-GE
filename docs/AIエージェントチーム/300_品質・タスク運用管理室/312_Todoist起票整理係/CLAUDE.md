@@ -187,3 +187,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-11-23 | 今週の9件に**判断の重さ**（すぐ決まる／じっくり／未判別）を足す（松野さん依頼）。基準は `config/todoist_weekly_weight.yaml`（AI は呼ばない・手がかりは proposed、週1レビューで足し引き）。おすすめは「じっくりは週1件・**火・金のじっくり枠**に同じ件の1回目・2回目」「すぐ決まるは月→水→金に前倒し」。9件の上限は枠の2回を含めて数える（月水金は7件まで）。2件目以降のじっくりは翌週以降の候補へ（理由を表示・締切がこの週の件は例外で月水金へ）。枠には社員1名のフロー磨き込みも入れられる（社員は本人が決める＝`deep_frame.staff_by_week` か /week。Todoist には起票しない）。11/23 の週は 317 コメント拾い。基準が読めない時は全件 未判別・バランスなし（基準なしとは扱わない）。判断ログに `payload.weight`／`weights`、枠は target_type=`weekly_deep_frame` |
 | 2026-11-23 | 今週の9件の候補に 318 Todoist消化係の ③（本人の操作が要る）を足す入口: `sync_meta.todoist_318_weekly_handoff`（318 が `--publish` した時だけ・8日より古いものは使わない）。🤖 の件でも候補に入り、理由「318: 本人の操作が要る」＋点数 +20。キーが無ければ従来どおり（`jarvis_todoist_weekly_pick.build_snapshot(handoff=…)`） |
 | 2026-11-22 | `todoist_312_digest.json` の最終まとめ時刻が 10/21 で止まって見えた件: 旧 digest の状態ファイルで本線は GHA。ローカル週次（`weekly_pick`）の成功時に `last_run_at`／`last_digest_at` を書くようにした。生存の判断は GHA 実行履歴（315-B） |
+
+### 正常な候補相談の色（2026-12-19）
+
+- collect が候補を正常に保存して Nody の判断を待つ相談は、明示的に黄（判断待ち）を付ける。相談があるだけで稼働不良の赤にしない。停止判定は315-Bが collect の成功履歴と更新周期（最大80時間）で行う。

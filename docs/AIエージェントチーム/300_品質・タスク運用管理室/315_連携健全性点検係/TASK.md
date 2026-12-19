@@ -77,3 +77,9 @@
 - 完了条件: 安定・異常のdry-run（実投稿・復旧なし）、PRチェック緑とレビュー確認、mainとMac本体への反映、日曜21:45のlaunchd確認。
 - 検証: `python3 -m unittest scripts.tests.test_ops_health_315 -v` 21件成功。正常・異常・確認不能のfixtureでmainのdry-runを通し、投稿・復旧・markなし、異常本文の完全一致を確認。quiet-green-afterは既存11/22修正で除去済み。
 - 実行経路: GHA日曜21:00はmainをcheckout。Mac日曜21:45は `~/git-repos/launchd/ops_health_315_runner.sh` から本体Pythonを毎回起動。マージ後、本体をmainでpullすれば適用（plist変更・再読込不要）。
+
+## 2026-12-19 判定ずれの照合
+
+- task: task_50839ed5195c / executor: codex / status: checks_pending
+- 依頼: 312の候補相談と315点検・鮮度監視の赤を元投稿と実行履歴で照合し、判定ずれを見張り側で修正する。
+- 完了条件: 候補相談を黄、週次点検の更新周期内を正常とする回帰テスト、公開情報だけのPR、チェックとレビューの確認。
