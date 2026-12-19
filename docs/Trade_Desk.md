@@ -175,6 +175,8 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_job_worker.py --dry-run
 ```
 
+売買ルールの机上検証（株5ルール・USD/JPY・長く持つ道・メガ企業の押し目。e支店の手数料込み・先読みを避ける決まりつき）は `scripts/stock_fx_backtest/README.md`（2026-12-13・アイテム470。読むだけで、お金も DB も定時の設定も動かさない）。
+
 立花口座開設・API鍵（公開鍵認証）の取得手順は `docs/KURASHIFT_立花API_認証設定.md`（APIはv4r10。v4r9は2026-09-27廃止。口座開設済み・認証ID/秘密鍵は未取得）。詳細コマンドは `docs/運用コマンド一覧.md` §7.6。
 
 ## 紙の売買の成績表（アイテム433・第0段）

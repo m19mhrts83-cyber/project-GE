@@ -1,0 +1,13 @@
+{
+ "symbol": "0000.T（見本）",
+ "period": "2026年度3Q（単四半期）",
+ "company_type": "一般",
+ "roe": {"value": 11.5, "basis": "通期", "kind": "実績", "page": "決算短信 1頁"},
+ "fcf": {"value": 120, "net_income": 100, "basis": "累計", "kind": "実績", "page": "決算短信 CF計算書", "one_off": ""},
+ "dividend": {"change": "増配", "payout_pct": 35.0, "kind": "会社予想", "page": "決算短信 1頁（年間配当の予想÷会社予想の1株利益）"},
+ "sales_yoy_pct": {"value": 8.2, "basis": "単四半期", "kind": "実績", "page": "説明資料 3頁"},
+ "margin_change_pt": {"value": 0.3, "basis": "単四半期", "kind": "実績", "page": "説明資料 3頁"},
+ "guidance": {"value": "据え置き", "page": "決算短信 1頁"},
+ "valuation": {"per": 14.0, "market_per": 15.5, "pbr": 1.2, "dividend_yield": null, "market_yield": null},
+ "peers": {"margin": 12.0, "margin_peer_median": 10.0, "roe": 11.5, "roe_peer_median": 9.0, "n": 5}
+}
