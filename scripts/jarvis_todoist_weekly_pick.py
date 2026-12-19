@@ -687,6 +687,7 @@ def snapshot(*, dry: bool, now: datetime, notify: bool) -> int:
         url = c.nody_url("/week", now)
         text = (
             f"🟡 *今週の9件を選ぶ準備ができました*（{_md(snap['week'])}(月) からの週・土曜の午前中に）\n"
+            f"判定: 🟡 判断待ち（候補収集は正常）\n"
             f"{_md(last['week'])}〜の週: 完了 {last['done']} 件／残り {last['left']} 件／追加 {last['added']} 件。松野さん対応の残り {last['owner_open']} 件\n"
             f"おすすめの内訳: すぐ決まる {wr['quick']}／じっくり {wr['deep']}／未判別 {wr['unknown']}\n"
             + (f"{frame_text}\n" if frame_text else "") +

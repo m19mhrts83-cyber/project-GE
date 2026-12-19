@@ -706,7 +706,7 @@ def _format_slack(res: GateResult) -> tuple[str, str]:
         lines = [f"  · [{c.code}] {c.detail}" for c in res.checks if c.status == ST_UNVERIFIED]
         text = (
             f"📎 311 送信前品質ゲート\n"
-            f"- 判定: 要確認（NGではないが確認できていない件。送信許可ではない）\n"
+            f"判定: 🟡 要確認（NGではないが確認できていない件。送信許可ではない）\n"
             f"- 要約: {res.reason}\n"
             f"- 内訳:\n"
             + "\n".join(lines)
@@ -722,7 +722,7 @@ def _format_slack(res: GateResult) -> tuple[str, str]:
     if res.overall == OVERALL_OK:
         text = (
             f"📎 311 送信前品質ゲート\n"
-            f"- 判定: OK（この下書きはゲート通過。送信は別途・人が了承）\n"
+            f"判定: 🟢 OK（この下書きはゲート通過。送信は別途・人が了承）\n"
             f"- 件数: 1\n"
             f"- source: {res.source}\n"
             f"- 紐づけ: {partner}（{partner_name}）\n"
@@ -732,7 +732,7 @@ def _format_slack(res: GateResult) -> tuple[str, str]:
     ng_lines = [f"  · [{c.code}] {c.detail}" for c in res.checks if c.status == ST_NG]
     text = (
         f"📎 311 送信前品質ゲート\n"
-        f"- 判定: NG（送らないで確認してほしい件）\n"
+        f"判定: 🔴 NG（送らないで確認してほしい件）\n"
         f"- 要約: {res.reason}\n"
         f"- 内訳:\n"
         + "\n".join(ng_lines)
