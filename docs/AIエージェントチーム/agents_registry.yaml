@@ -94,9 +94,9 @@ agents:
     path: 100_連絡・物件動向把握室/111_パートナー連絡整理係
     flowforge_id: flow_AZNxdNkT5-DNZyL5pK4AMrbj
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_AZNxdNkT5-DNZyL5pK4AMrbj
-    status: 運用確認
+    status: 運用
     report: report
-    note: 定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。運用確認中。LLM不使用。112 の LINE 同期の見張りを含む（2026-12-19 に112を111へまとめた）。
+    note: 定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。2026-12-19 運用へ（松野さん了承・300室が点検：12/5〜12/18 昼GHA14回・夜14晩とも成功、夜は0件も1行報告）。LLM不使用。112 の LINE 同期の見張りを含む（2026-12-19 に112を111へまとめた）。
     trigger: 時間＋変化
     tool_assigned: gha
     tool_fit: A+B

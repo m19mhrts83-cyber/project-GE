@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-19T19:00:44+09:00",
+  "updated": "2026-12-19T19:03:10+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -14,8 +14,8 @@
     "候補": 13,
     "設計中": 13,
     "製作中": 4,
-    "運用確認": 9,
-    "運用": 2,
+    "運用確認": 8,
+    "運用": 3,
     "停止": 9
   },
   "genres": [
@@ -560,16 +560,16 @@
       "department_name": "連絡・物件動向把握室",
       "genre_id": "property",
       "genre_name": "物件",
-      "status": "運用確認",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "🟡",
+      "status_icon": "🟢",
       "report": "report",
       "trigger": "時間＋変化",
       "schedule": "11:50GHA / 20:30launchd",
       "tool_assigned": "gha",
       "tool_fit": "A+B",
       "tool_notes": "昼GHA/夜launchd。要約提案は手順化済",
-      "note": "定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。運用確認中。LLM不使用。112 の LINE 同期の見張りを含む（2026-12-19 に112を111へまとめた）。",
+      "note": "定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。2026-12-19 運用へ（松野さん了承・300室が点検：12/5〜12/18 昼GHA14回・夜14晩とも成功、夜は0件も1行報告）。LLM不使用。112 の LINE 同期の見張りを含む（2026-12-19 に112を111へまとめた）。",
       "summary": "パートナー連絡の取込・差分レポート（送信はしない）",
       "flow_summary": "開始（昼／夜／副合図）→ **枠ごとに取込**（昼=Gmail+CW／夜=Dashboard+LINE）→ **同じ**「更新時のみ Slack `#report`」に**合流** → 人は MD／Gmail で対処。Notionログは使わない。815はダッシュボード別枠。",
       "builder_tag": "",
@@ -672,7 +672,7 @@
         "reports": [
           {
             "kind": "完了報告",
-            "destination": "Slack `#report` は**失敗（🔴/🟡＝要対応）がある時だけ**。正常（🟢・件数だけ）は出さず `reports/` の控えのみ（2026-12-11〜 大佐の決定・松野さん了承。設定・戻しは `scripts/jarvis_report_quiet_100.py` の「差し替え」行）。旧: 更新時のみ・運用確認〜10/18はゼロ日も1行",
+            "destination": "Slack `#report` は**失敗（🔴/🟡＝要対応）がある時だけ**。正常（🟢・件数だけ）は出さず控えのみ（控えは GHA の実行履歴と heartbeat。`reports/` は 12/4 以降書かない）（2026-12-11〜 大佐の決定・松野さん了承。設定・戻しは `scripts/jarvis_report_quiet_100.py` の「差し替え」行）。旧: 更新時のみ・運用確認〜10/18はゼロ日も1行",
             "channels": [
               "report"
             ]
@@ -12784,7 +12784,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。運用確認中。LLM不使用。112 の LINE 同期の見張りを含む（2026-12-19 に112を111へまとめた）。"
+        "role_split": "定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。2026-12-19 運用へ（松野さん了承・300室が点検：12/5〜12/18 昼GHA14回・夜14晩とも成功、夜は0件も1行報告）。LLM不使用。112 の LINE 同期の見張りを含む（2026-12-19 に112を111へまとめた）。"
       },
       {
         "side": "ai_only",
@@ -14139,7 +14139,7 @@
             {
               "id": "111",
               "name": "パートナー連絡整理係",
-              "status": "運用確認"
+              "status": "運用"
             },
             {
               "id": "112",
