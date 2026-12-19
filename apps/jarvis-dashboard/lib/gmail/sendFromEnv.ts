@@ -3,6 +3,7 @@
  * triage_items.account（admin / estate / m19m）に合わせてトークンを選ぶ。
  * anon / publishable キーでは送らない。
  */
+import { createHash } from "crypto";
 import {
   gmailClientConfigured,
   gmailClientFromEnv,
@@ -84,6 +85,8 @@ export async function sendGmailViaEnv(opts: {
   subject: string;
   body: string;
   threadId?: string | null;
+  /** 511: 了承した保存済み下書き。内容変更・スレッド変化で送信を止める。 */
+  reminderDraft?: { id: string; sha256: string; messageIds: string[] };
   /** 添付ファイル（資料依頼への返信など） */
   attachments?: MailAttachment[];
   /** triage_items.account。未指定時は estate → m19m → admin の順 */
@@ -114,6 +117,21 @@ export async function sendGmailViaEnv(opts: {
       const from = profile.data.emailAddress || "";
       // 名義指定の送信では、別名義と同じアカウントのトークンなら送らない（画面の確認と同じ照合をここでも）
       if (preferred) await assertOwnAccount(account, from, "送りません");
+
+      if (opts.reminderDraft) {
+        if (!preferred || !opts.threadId) throw new Error("reminder_identity_missing");
+        const expected = opts.reminderDraft;
+        const thread = await gmail.users.threads.get({ userId: "me", id: opts.threadId, format: "minimal" });
+        const ids = (thread.data.messages || []).filter((m) => !m.labelIds?.includes("DRAFT")).map((m) => m.id || "").sort();
+        if (JSON.stringify(ids) !== JSON.stringify([...expected.messageIds].sort())) throw new Error("reminder_thread_changed");
+        const draft = await gmail.users.drafts.get({ userId: "me", id: expected.id, format: "raw" });
+        const bytes = Buffer.from(draft.data.message?.raw || "", "base64url");
+        if (draft.data.message?.threadId !== opts.threadId
+          || createHash("sha256").update(bytes).digest("hex") !== expected.sha256) throw new Error("reminder_draft_changed");
+        const sent = await gmail.users.drafts.send({ userId: "me", requestBody: { id: expected.id } });
+        if (!sent.data.id) throw new Error("reminder_send_unconfirmed");
+        return { id: sent.data.id, threadId: sent.data.threadId || undefined, from, account };
+      }
 
       const mime = buildMimeMessage({
         to: opts.to,
