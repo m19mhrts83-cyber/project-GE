@@ -181,11 +181,11 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-12-18 | **S9（管理会社）の送り手も番頭さんに固定**（松野さん 12/18 決定・大佐経由・次回基準）。ホークは S9 を送らない。対応: ①runner の S9 の既定の送り手を番頭さん ②保留の理由を書く人も番頭さん ③`#ops`・`#consult`・`s9_precheck`・S9 送信再開の文面を番頭さん宛て（メンション）・「ホークは送らず番頭さんへ」 ④このフォルダの CLAUDE／flow／README ⑤Grok 向け貼り付け文（`config/grok_mgmt_vendor_bot_grok_paste.md`・部長・S2）から S9 の送信指示を外した。62_ の当番表は大佐が別 PR。S4 は変えない | Claude |
 | 2026-12-09 | **段階3: S2/S9 の YAML 台帳と B64 Secret を廃止**（松野さん了承 12/8）。最後の写しは非公開リポのブランチ `archive/kurashift-vendor-ledger-20261209`。GHA の env 2行を削除、env 無しの保存は止める。**廃止済み（2026-12-09）**: Mac の改名と Secret 削除は松野さんが実行し、後の確認も成功。修繕（S4）は従来どおり | Claude |
 
-## 品質ゲート　並行判定中（記録だけ）
+## 品質ゲート　空の草案だけ送信ボタンを外す（2026-12-19 アイテム252・松野さん決定）
 
-送信操作付きカードで元草案が空白ならNG。件数は非空の草案数。 既存の処理はそのまま続く。
+送信操作付きカードで元草案が空白ならNG。件数は非空の草案数。**NG の時だけ、カードから「この草案で送信」を外し、NG を1行で示す**（カード自体・編集して送信・返信なし・他の行は出す）。OK・要確認は従来どおり。
 実行日ごとの記録は `~/.jarvis_state/quality_gate/516/YYYY-MM-DD.jsonl`。1行＝判定1回、再試行も1回として数える。各行に規則ID・状態・件数を記録する。dry-runは対象外。
-`config/quality_gate.yaml` の対象出口の mode は `observe`。記録を休止する場合は `"off"` を指定する。
+`config/quality_gate.yaml` の `vendor_reply_send_card` の mode は `enforce`（止める形）。記録だけに戻す時は `observe`、休止は `"off"`。
 
 ## 日報（アイテム524・2026-12-16）
 

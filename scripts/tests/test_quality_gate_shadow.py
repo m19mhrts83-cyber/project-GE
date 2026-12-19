@@ -39,6 +39,26 @@ class ShadowTests(unittest.TestCase):
             for _ in range(2) for status, count in (("OK", 1), ("NG", 0)) for _ in range(2)
         ])
 
+    @patch.object(cards, "vr_sig", return_value="fixture")
+    def test_empty_draft_removes_send_button_only(self, _signature):
+        def labels(payload):
+            return [b["text"]["text"] for blk in payload["blocks"] if blk["type"] == "actions" for b in blk["elements"]]
+
+        for mode in (False, True):
+            empty = cards.build_payload({"id": "private-id", "draft_text": "　 "}, url_mode=mode, record_gate=True)
+            self.assertEqual(labels(empty), ["編集して送信", "返信なし"])
+            self.assertIn("品質ゲート NG", json.dumps(empty["blocks"], ensure_ascii=False))
+            self.assertNotIn("送信確認", empty["text"])
+            full = cards.build_payload({"id": "private-id", "draft_text": "example draft"}, url_mode=mode, record_gate=True)
+            self.assertEqual(labels(full), ["この草案で送信", "編集して送信", "返信なし"])
+            self.assertNotIn("品質ゲート NG", json.dumps(full["blocks"], ensure_ascii=False))
+
+    def test_unavailable_gate_does_not_block(self):
+        with patch.object(gate, "_config", side_effect=RuntimeError):
+            result = gate.evaluate("516", "vendor_reply_send_card", "test", {"send_action": True, "has_draft": False})
+        self.assertEqual(result.status, "要確認")
+        self.assertFalse(gate.blocks_action(result))
+
     def test_artifacts_read_back_at_comment_time(self):
         folder = self.root / "saved"
         folder.mkdir()
