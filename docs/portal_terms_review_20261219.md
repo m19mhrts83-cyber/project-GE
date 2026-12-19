@@ -90,3 +90,13 @@ robots.txt は対象ホスト・User-Agent・具体的URLごとのクロール�
 - 失敗の知らせ（Slack #ops など）は付けるかどうかを決めてから足す。今は付けていない。
 
 GHA 案は、出力を非公開リポへ置く・Secret に設定を入れる、が要る。今回の用途では手間が増えるだけなので次点。
+
+### 見直しの目安の知らせ（2026-12-19 松野さん「空室45日で、業者からの反響が0件なら知らせる」）
+
+- `scripts/vacancy_rent_alert.py`（`vacancy_rent_watch.py --notify` から呼ぶ）。目安の数字は OneDrive の config.json の `alert`（`vacancy_days`・`max_inquiries`）だけに置く。
+- 反響の数え方: config の `inquiry_gmail.query`（estate 宛て・物件の呼び名）で admin の Gmail を読むだけ（515 の空室検知と同じ token・gmail.readonly）。送り主が `exclude_from`（ウチコミ！のマッチング通知など）、件名が `exclude_subject`（自動返信・こちらからの相談への返事）に当たるものは数えない。件名か引用より前の本文に、物件の呼び名と `keywords`（内見・申込・問い合わせがあり 等）の両方があるものを1件と数える。
+- 読めない時・検索が上限で切れた時は「不明」。0件として扱わず、知らせない。電話・LINE などの反響は config の部屋ごとの `inquiry.manual_count` に手で足す。
+- 当たり（空室日数が目安以上かつ反響が目安以下）の時だけ #ai-hub に1行: 物件名・号室・空室日数・反響件数・近所の中央値との差（家賃＋共益費）。入居者情報・メールの件名や本文は入れない。同じ空室（部屋名＋退去日）で1回だけ。状態は `~/.jarvis_state/vacancy_rent_watch/alerts.json`。
+- 週報の下書きの先頭「0. 見直しの目安の判定」に、当たり・外れ・不明と理由を書く。
+- 試し: `--today` で日付をずらし、`--fake-inquiries 0|2|unknown --notify --dry-run` で当たり・外れ・不明を確かめられる（週報・状態を書かず、#ai-hub は `--dry-run`）。
+- launchd の Python は Gmail と Playwright の両方がある `~/selenium_env/venv` に変更。
