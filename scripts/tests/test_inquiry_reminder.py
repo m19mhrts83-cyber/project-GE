@@ -129,6 +129,65 @@ class ReminderTest(unittest.TestCase):
             self.assertEqual(r.report(MagicMock(), [], self.cfg), 0)
         post.assert_not_called()
 
+class DailyLimitTest(unittest.TestCase):
+    def setUp(self):
+        self.cfg = r.policy()
+        self.deals = [deal(8 + i, id=f"d{i}") for i in range(7)]  # d0 が最も新しい返事待ち
+
+    def test_policy_default_is_five_and_rejects_bad_limit(self):
+        self.assertEqual(self.cfg["dailyDraftLimit"], 5)
+        for bad in [0, -1, "5", True]:
+            with patch.object(r.Path, "read_text", return_value=r.json.dumps({**self.cfg, "dailyDraftLimit": bad})):
+                with self.assertRaises(ValueError):
+                    r.policy()
+
+    def test_dry_run_counts_limit_and_deferred(self):
+        sb = MagicMock()
+        with patch.object(r, "fetch_deals", return_value=self.deals + [deal(inquiry_sent_at="oops", id="x")]), \
+             patch.object(r, "create_draft") as draft:
+            out = r.run(sb)
+        self.assertEqual((out["draft_candidates"], out["daily_limit"], out["today_planned"], out["deferred"]), (7, 5, 5, 2))
+        self.assertEqual(out["invalid_dates"], 1)
+        draft.assert_not_called()
+        sb.table.assert_not_called()
+
+    def test_apply_picks_newest_five(self):
+        created = []
+        with patch.object(r, "fetch_deals", return_value=list(reversed(self.deals))), \
+             patch.object(r, "create_draft", side_effect=lambda sb, d, cfg: created.append(d["id"]) or True), \
+             patch.object(r, "report", return_value=0):
+            out = r.run(MagicMock(), apply=True)
+        self.assertEqual(created, ["d0", "d1", "d2", "d3", "d4"])
+        self.assertEqual((out["created"], out["deferred"]), (5, 2))
+
+    def test_reservations_today_use_the_limit(self):
+        today = deal(summary_json={r.KEY: {"state": "ready", "reserved_at": NOW.isoformat()}}, id="t")
+        old = deal(summary_json={r.KEY: {"state": "ready", "reserved_at": (NOW - timedelta(days=2)).isoformat()}}, id="o")
+        created = []
+        with patch.object(r, "fetch_deals", return_value=self.deals + [today] * 3 + [old]), \
+             patch.object(r, "create_draft", side_effect=lambda sb, d, cfg: created.append(d["id"]) or True), \
+             patch.object(r, "report", return_value=0):
+            out = r.run(MagicMock(), apply=True)
+        self.assertEqual(created, ["d0", "d1"])
+        self.assertEqual((out["daily_used"], out["deferred"]), (3, 5))
+
+    def test_skip_before_reservation_refills_but_failure_after_reservation_counts(self):
+        reserved = {"summary_json": {r.KEY: {"reserved_at": NOW.isoformat()}}}
+        def attempt(sb, d, cfg):
+            if d["id"] == "d0":
+                return False  # 予約前に除外（他レコードが同じ物件を予約済み等）
+            if d["id"] == "d1":
+                raise RuntimeError("draft_failed")  # 予約後の失敗
+            return True
+        with patch.object(r, "fetch_deals", return_value=self.deals), \
+             patch.object(r, "create_draft", side_effect=attempt) as draft, \
+             patch.object(r.inquiry, "get_deal", side_effect=lambda sb, i: {**deal(id=i), **(reserved if i == "d1" else {})}), \
+             patch.object(r, "report", return_value=0):
+            out = r.run(MagicMock(), apply=True)
+        self.assertEqual([c.args[1]["id"] for c in draft.call_args_list], ["d0", "d1", "d2", "d3", "d4", "d5"])
+        self.assertEqual((out["created"], out["errors"], out["deferred"]), (4, 1, 1))
+
+
 class ReportTest(unittest.TestCase):
     def setUp(self):
         self.cfg = r.policy()

@@ -82,4 +82,5 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
 7日返事待ちを1物件1回だけ催促下書きにし、既存メール窓口の個別了承で送る。
 催促後7日も返事なしなら見送り候補を報告するだけ。113の内見催促は別対象。
+下書きは1日5件まで（設定 `dailyDraftLimit`）。返事待ちになった日が新しい順、残りは翌日以降。
 設定・実行・結果不明時の照合は [inquiry_reminder.md](./inquiry_reminder.md)。定時登録・本番適用は未実施。

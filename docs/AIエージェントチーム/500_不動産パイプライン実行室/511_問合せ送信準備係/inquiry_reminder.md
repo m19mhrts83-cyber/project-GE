@@ -1,11 +1,12 @@
 # 511 問合せ催促の下書き・個別了承
 
 2026-12-19本人決定：返事待ち7日で1物件1回。催促後さらに7日返事なしなら見送り候補の報告だけ。
+同日追加決定：催促の下書きは1日5件まで。超えた分は返事待ちになった日が新しい順に5件、残りは翌日以降。
 この変更はPRで止める。定時登録・本番データ更新・本番メール送信は実施しない。
 
 ## パッケージ化の3点
 
-1. **差し替え・個別設定**：`apps/jarvis-dashboard/data/inquiryReminderPolicy.json`。待ち日数、催促後の日数、上限1回、除外状態、本文をPython/TypeScriptで共有。
+1. **差し替え・個別設定**：`apps/jarvis-dashboard/data/inquiryReminderPolicy.json`。待ち日数、催促後の日数、上限1回、1日の下書き上限（`dailyDraftLimit`、既定5）、除外状態、本文をPython/TypeScriptで共有。
 2. **差し替え・環境アダプタ**：`scripts/jarvis_kurashift_re_inquiry.py` のDB/Gmail接続・アカウント判定と、既存メール窓口の署名・Gmail送信・Slack投稿を再利用。秘密や宛先を新たにコードへ埋め込まない。
 3. **差し替え・操作説明**：この文書。`scripts/jarvis_inquiry_reminder.py` を将来の朝の起動元から呼ぶ。launchd/GHAへの登録は別途了承後。
 
@@ -23,6 +24,8 @@ python scripts/jarvis_inquiry_reminder.py --dry-run
 日時不明・タイムゾーンなしは対象外として件数表示。全件を固定順でページングする。
 `awaiting_reply` と `overdue_7_days` は見送り・購入済みと113対象を除いた対象集合の件数。
 
+- 1日の下書き上限：日本時間の同じ日に `reserved_at` が付いた予約（下書き途中・失敗も含む）を数え、残り枠だけ作る。対象が上限を超える日は `inquiry_sent_at` が新しい順（同時刻はID順）に選び、残りは翌日以降の実行で同じ順に回す。予約前に止まった候補（返信あり・同一物件の予約済み等）は枠を使わず次の候補で埋める。日時不明・タイムゾーンなしは従来どおり対象外。
+- dry-runは `daily_limit / daily_used / today_planned / deferred`（上限・本日使用済み・本日作る予定・翌日以降へ回す件数）も出す。
 - 113こんぶの内見 `requested / scheduled / done` はこの催促から除外。dry-runに除外数を出す。内見日時の催促は113のまま。
 - 同一物件の既存fingerprint（なければ既存重複判定関数）から一意のtriage IDを作る。予約記録や同じtriageがあれば追加下書きを作らない。
 - Gmailスレッドに既に相手のメールがあれば下書きを作らない。元の送信先・件名・Message-IDを使い、`threadId / In-Reply-To / References` を保つ。複数宛先・解決できないヘッダは作らない。

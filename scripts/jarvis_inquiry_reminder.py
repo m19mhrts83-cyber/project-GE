@@ -25,11 +25,15 @@ import jarvis_kurashift_re_inquiry as inquiry
 
 POLICY_PATH = Path(__file__).resolve().parents[1] / "apps/jarvis-dashboard/data/inquiryReminderPolicy.json"
 KEY = "inquiry_reminder"
+JST = timezone(timedelta(hours=9))
 
 
 def policy() -> dict:
     cfg = json.loads(POLICY_PATH.read_text())
-    if cfg["maxReminders"] != 1 or min(cfg["waitDays"], cfg["afterReminderDays"]) <= 0:
+    cfg.setdefault("dailyDraftLimit", 5)
+    limit = cfg["dailyDraftLimit"]
+    if (cfg["maxReminders"] != 1 or min(cfg["waitDays"], cfg["afterReminderDays"]) <= 0
+            or not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0):
         raise ValueError("invalid_reminder_policy")
     return cfg
 
@@ -65,6 +69,23 @@ def classify(deal: dict, now: datetime, cfg: dict) -> str:
             return "pass_candidate"
         return "reserved"
     return "candidate" if now - sent >= timedelta(days=cfg["waitDays"]) else "waiting"
+
+
+def reserved_on(deal: dict, day: Any) -> bool:
+    """日本時間でこの日に予約した催促（下書き途中・失敗を含む）か。"""
+    at = timestamp((inquiry.sj_of(deal).get(KEY) or {}).get("reserved_at"))
+    return at is not None and at.astimezone(JST).date() == day
+
+
+def daily_plan(deals: list[dict], kinds: list[str], now: datetime, cfg: dict) -> tuple[list[dict], int]:
+    """1日の上限内の空き枠と、返事待ちになった日が新しい順の候補。"""
+    day = now.astimezone(JST).date()
+    used = sum(reserved_on(d, day) for d in deals)
+    queue = [d for d, k in zip(deals, kinds) if k == "candidate"]
+    # 同時刻は id で固定順。日時不明は classify で対象外済み。
+    queue.sort(key=lambda d: str(d.get("id") or ""))
+    queue.sort(key=lambda d: timestamp(inquiry.inquiry_fields(d)["inquiry_sent_at"]), reverse=True)
+    return queue, max(0, cfg["dailyDraftLimit"] - used)
 
 
 def fetch_deals(sb: Any) -> list[dict]:
@@ -242,15 +263,32 @@ def run(sb: Any, *, apply: bool = False) -> dict:
            "excluded_113": sum(inquiry.inquiry_fields(d)["inquiry_status"] == "awaiting_reply" and (inquiry.sj_of(d).get("viewing") or {}).get("step") in cfg["excludedViewingSteps"] for d in deals),
            "draft_candidates": kinds.count("candidate"), "pass_candidates": kinds.count("pass_candidate"),
            "invalid_dates": kinds.count("invalid_date"), "created": 0, "errors": 0}
+    queue, slots = daily_plan(deals, kinds, now, cfg)
+    out.update({"daily_limit": cfg["dailyDraftLimit"], "daily_used": cfg["dailyDraftLimit"] - slots,
+                "today_planned": min(slots, len(queue)), "deferred": max(0, len(queue) - slots)})
     if apply:
         # property単位の予約IDが重複レコード経由の2通目も防ぐ。
-        for deal, kind in zip(deals, kinds):
-            if kind == "candidate":
+        # 予約まで進んだもの（失敗含む）だけ枠を使う。予約前に止まった物件は次の候補で埋める。
+        day, used, attempted = now.astimezone(JST).date(), 0, 0
+        for deal in queue:
+            if used >= slots:
+                break
+            attempted += 1
+            try:
+                done = create_draft(sb, deal, cfg)
+                out["created"] += int(done)
+            except Exception as exc:
+                done = False
+                out["errors"] += 1
+                print(f"reminder_error:{type(exc).__name__}", file=sys.stderr)
+            if done:
+                used += 1
+            else:
                 try:
-                    out["created"] += int(create_draft(sb, deal, cfg))
-                except Exception as exc:
-                    out["errors"] += 1
-                    print(f"reminder_error:{type(exc).__name__}", file=sys.stderr)
+                    used += int(reserved_on(inquiry.get_deal(sb, deal["id"]), day))
+                except Exception:
+                    used += 1  # 予約の有無が読めない時は枠を使ったとみなす（超過より安全側）
+        out["deferred"] = len(queue) - attempted  # 翌日以降に回す件数
         out["reported"] = report(sb, fetch_deals(sb), cfg)
     return out
 
