@@ -9,7 +9,7 @@
   ~/selenium_env/venv/bin/python scripts/jarvis_vendor_outreach_daily_report.py              # PDF まで
   ~/selenium_env/venv/bin/python scripts/jarvis_vendor_outreach_daily_report.py --post       # #report へ（本文5行＋PDF）
 
-出力: ~/.jarvis_reports/vendor_outreach_daily/YYYY-MM-DD.{html,pdf}（社名入り。リポには入れない）
+出力: ~/.jarvis_reports/vendor_outreach_daily/YYYY-MM-DD.{html,pdf,txt}（社名入り。リポには入れない）
 """
 from __future__ import annotations
 
@@ -415,6 +415,9 @@ def main() -> int:
             print(f"📄 {pdf_path}")
         else:
             print("# PDF 化に失敗（Chrome）", file=sys.stderr)
+    txt_path = OUT_DIR / f"{today.isoformat()}.txt"
+    txt_path.write_text(slack_text(rep), encoding="utf-8")
+    print(f"📄 {txt_path}")
     print(slack_text(rep))
     if args.json:
         print(json.dumps(rep, ensure_ascii=False, indent=2))
