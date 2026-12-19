@@ -401,6 +401,13 @@
       "change": "空室の第一報を「メール検知（毎日 8:10・18:10、当たりだけ #ai-hub に1行＋下書き）」と「松野さんの一言（vacancy_flyer.py start）」の両方に。launchd の plist・runner・登録スクリプトを用意（未登録）。飾りの絵を facts.flyer.decor で選ぶ（書かなければ外す）。この flow.json の既存ノードは変えていない",
       "decided_by": "松野さん（12/19 第一報は両方・8:10／18:10・#ai-hub に1行）",
       "why": "第一報がメールで来ない部屋があったため一言でも始められるように。1K の一人暮らしに家族の絵が残らないように"
+    },
+    {
+      "date": "2026-12-19",
+      "by": "Claude Code（Miss Lemon）",
+      "change": "PR #1146 をマージし、launchd com.matsunoma.jarvis.vacancy-notice-515（毎日 8:10・18:10）を登録。試しの1回は当たりなし・投稿なし・exit 0",
+      "decided_by": "松野さん（12/19 マージして登録してよい）",
+      "why": "空室の第一報（解約通知メール）を定時で拾うため"
     }
   ]
 }
