@@ -6,6 +6,8 @@ from __future__ import annotations
 import importlib.util
 import sys
 import unittest
+import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
@@ -25,9 +27,21 @@ cd = _load("jarvis_comment_dispatch")
 
 
 class Test314(unittest.TestCase):
-    def test_flags_red_none_green(self):
-        self.assertEqual(wr.slack_signal({"flags": ["依存不足: x"]}), "red")
+    def test_regular_findings_yellow_none_green(self):
+        self.assertEqual(wr.slack_signal({"flags": ["GHA 失敗: sample ×1"]}), "yellow")
         self.assertEqual(wr.slack_signal({"flags": []}), "green")
+
+    def test_audit_failure_and_heavy_findings_stay_red(self):
+        for flag in ("収集失敗: gha", "テスト失敗: test_sample.py", "依存不足: sample.yml"):
+            self.assertEqual(wr.slack_signal({"flags": [flag]}), "red", flag)
+        for facts in ({"fetch_error": "offline"}, {"tests": {"error": "offline"}},
+                      {"collection_errors": ["launchd"]}):
+            self.assertEqual(wr.slack_signal({"flags": [], **facts}), "red")
+
+    def test_other_agents_red_does_not_mark_audit_failed(self):
+        facts = {"flags": ["繰り返しエラー: sample"], "activity": ["・🔴 715: 失敗 2/2 回"]}
+        self.assertEqual(wr.slack_signal(facts), "yellow")
+        self.assertEqual(wr.slack_signal({**facts, "flags": []}), "green")
 
     def test_channel_and_short_text(self):
         base = {"flags": [], "commits": {"count": 3}, "activity": ["稼働: 5/5", "・x", "・y"]}
@@ -35,6 +49,36 @@ class Test314(unittest.TestCase):
         self.assertEqual(wr.slack_channel({**base, "flags": ["x"]}), "ops")
         self.assertEqual(wr.slack_channel({**base, "activity": ["🔴 314"]}), "report")
         self.assertLessEqual(len(wr.slack_text_short(base).splitlines()), 4)
+
+    def test_post_uses_audit_signal_even_with_other_agent_red(self):
+        from jarvis_slack_webhook_post import ensure_signal, existing_signal
+        for flags, launch_error, expected in (([], False, "green"),
+                                              (["GHA 失敗: sample ×1"], False, "yellow"),
+                                              (["テスト失敗: sample"], False, "red"),
+                                              ([], True, "red")):
+            with self.subTest(expected=expected, launch_error=launch_error), ExitStack() as stack:
+                out = stack.enter_context(tempfile.TemporaryDirectory())
+                stack.enter_context(mock.patch.object(wr, "OUT_DIR", Path(out)))
+                stack.enter_context(mock.patch.object(wr.sys, "argv", ["weekly", "--post"]))
+                stack.enter_context(mock.patch.dict(wr.os.environ, {"JARVIS_WEEKLY_REVIEW_314_DISABLE": "0"}))
+                for name, result in {
+                    "_run": "", "collect_commits": {"count": 1}, "collect_gha": {},
+                    "collect_tests": {}, "collect_workflow_deps": [], "collect_launchd_logs": [],
+                    "build_flags": flags.copy(), "activity_lines": ["・🔴 715: 失敗 2/2 回"],
+                    "cursor_fetch_flag": None, "render_md": "facts",
+                }.items():
+                    fn = stack.enter_context(mock.patch.object(wr, name, return_value=result))
+                    if name == "collect_launchd_logs" and launch_error:
+                        fn.side_effect = RuntimeError("offline")
+                post = stack.enter_context(mock.patch.object(wr, "post_slack", return_value=True))
+                stack.enter_context(mock.patch("builtins.print"))
+                self.assertEqual(wr.main(), 0)
+                cmd = post.call_args.args[0]
+                level = cmd[cmd.index("--signal") + 1]
+                self.assertEqual(level, expected)
+                text = cmd[cmd.index("--text") + 1]
+                channel = cmd[cmd.index("--channel") + 1]
+                self.assertEqual(existing_signal(ensure_signal(text, channel, level)), expected)
 
 
 class Test317(unittest.TestCase):

@@ -45,6 +45,23 @@ def run(body: str, partner=PARTNER, source="manual", **kw):
 
 
 class ThreeStateTest(unittest.TestCase):
+    def test_slack_signal_matches_gate_and_does_not_allow_review_send(self):
+        from jarvis_slack_webhook_post import ensure_signal, existing_signal
+        cases = [
+            ("From: me@example.com\nTo: yamada@example.net\n本文", "green", 0, ""),
+            ("From: me@example.com\nTo:\n本文", "yellow", 11, "consult"),
+            ("From: someone@example.org\nTo: yamada@example.net\n本文", "red", 10, "consult"),
+            ("From: someone@example.org\nTo:\n本文", "red", 10, "consult"),
+        ]
+        for body, color, code, channel in cases:
+            result = run(body)
+            ch, text = gate._format_slack(result)
+            self.assertEqual(ch, channel)
+            posted = ensure_signal(text, ch or "consult")
+            self.assertEqual(existing_signal(posted), color)
+            self.assertEqual(posted.count("判定:"), 1)
+            self.assertEqual(gate.exit_code_of(result.overall), code)
+
     def test_all_verified_is_ok(self) -> None:
         r = run("From: me@example.com\nTo: yamada@example.net\n\n山田様\n本文")
         self.assertEqual(r.overall, "OK")
