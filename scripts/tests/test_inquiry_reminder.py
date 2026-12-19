@@ -188,6 +188,19 @@ class DailyLimitTest(unittest.TestCase):
         self.assertEqual((out["created"], out["errors"], out["deferred"]), (4, 1, 1))
 
 
+    def test_ineligible_value_error_is_skip_not_error(self):
+        def attempt(sb, d, cfg):
+            if d["id"] == "d0":
+                raise ValueError("thread_has_reply")
+            return True
+        with patch.object(r, "fetch_deals", return_value=self.deals), \
+             patch.object(r, "create_draft", side_effect=attempt), \
+             patch.object(r.inquiry, "get_deal", side_effect=lambda sb, i: deal(id=i)), \
+             patch.object(r, "report", return_value=0):
+            out = r.run(MagicMock(), apply=True)
+        self.assertEqual((out["errors"], out["skipped"], out["created"]), (0, 1, 5))
+
+
 class ReportTest(unittest.TestCase):
     def setUp(self):
         self.cfg = r.policy()

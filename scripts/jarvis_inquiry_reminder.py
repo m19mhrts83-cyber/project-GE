@@ -277,10 +277,15 @@ def run(sb: Any, *, apply: bool = False) -> dict:
             try:
                 done = create_draft(sb, deal, cfg)
                 out["created"] += int(done)
+            except ValueError as exc:
+                # 返信あり・スレッド不明など「今は催促できない物件」。失敗ではなく除外（理由コードだけ記録）。
+                done = False
+                out["skipped"] = out.get("skipped", 0) + 1
+                print(f"reminder_skip:{exc}", file=sys.stderr)
             except Exception as exc:
                 done = False
                 out["errors"] += 1
-                print(f"reminder_error:{type(exc).__name__}", file=sys.stderr)
+                print(f"reminder_error:{type(exc).__name__}:{str(exc)[:80]}", file=sys.stderr)
             if done:
                 used += 1
             else:
