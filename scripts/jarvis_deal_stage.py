@@ -15,6 +15,13 @@
   python3 scripts/jarvis_deal_stage.py backfill [--dry-run]
 
 鍵は JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY（値は出さない）。物件名・金額はログに出さない。
+
+段階の通知（アイテム501・004ワムウを起こす）: 環境変数 DEAL_STAGE_WEBHOOK_URL があれば、set が実際に
+段階を変えた時だけ（冪等の何もしない set・backfill では呼ばない）その URL へ JSON を POST する:
+{"deal_id","from","to","actor","note","run_id","decision_id"}（物件名・金額は入れない）。呼ぶのは to が
+viewing/offer/loan/closing の時と、それらの段階から passed へ移った時だけ。タイムアウト5秒、失敗しても
+set は成功のまま stderr に1行（URL は出さない）。safe_set_stage 経由でも同じ。値は .env.jarvis_private に
+置き（JARVIS_SUPABASE_URL と同じく source して読む）、Orca の自動化カードの Copy URL を松野さんが入れる。
 """
 from __future__ import annotations
 
@@ -66,6 +73,11 @@ ACTIVE_INQUIRY = ("awaiting_reply", "has_reply", "awaiting_grok", "awaiting_firs
 INACTIVE_STATUS = ("archived",)
 
 
+# 004ワムウを起こす段階（アイテム501）。passed はこれらの段階から移った時だけ
+WEBHOOK_STAGES = ("viewing", "offer", "loan", "closing")
+WEBHOOK_TIMEOUT = 5
+
+
 class StageError(Exception):
     pass
 
@@ -101,6 +113,30 @@ def backfill_stage(row: dict[str, Any]) -> str | None:
         return "candidate"
     # 動いていない物件（問い合わせ前で引き渡しも無い。viewing 等の status だけの行も含む）は埋めない
     return None
+
+
+def should_notify(from_stage: str | None, to_stage: str) -> bool:
+    """段階の通知を送るか（変化があった前提で呼ぶ）。"""
+    if to_stage in WEBHOOK_STAGES:
+        return True
+    return to_stage == "passed" and from_stage in WEBHOOK_STAGES
+
+
+def _notify(payload: dict[str, Any]) -> bool:
+    """DEAL_STAGE_WEBHOOK_URL へ POST。URL 無しは何もしない。失敗は呑んで stderr に1行（URL は出さない）。"""
+    url = (os.environ.get("DEAL_STAGE_WEBHOOK_URL") or "").strip()
+    if not url:
+        return False
+    try:
+        req = urllib.request.Request(url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=WEBHOOK_TIMEOUT) as res:  # noqa: S310 (本人設定の URL)
+            res.read()
+        return True
+    except Exception as e:  # noqa: BLE001 通知の失敗で set を失敗にしない
+        detail = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
+        print(f"# deal_stage 通知できず（{payload.get('from')}→{payload.get('to')}）: {detail}", file=sys.stderr)
+        return False
 
 
 # ---------------------------------------------------------------- Supabase（REST・依存なし）
@@ -142,8 +178,10 @@ def _get_deal(deal_id: str) -> dict[str, Any] | None:
 
 def set_stage(deal_id: str, to_stage: str, *, actor: str, run_id: str | None = None,
               decision_id: str | None = None, note: str | None = None,
-              current: dict[str, Any] | None = None) -> dict[str, Any]:
-    """段階を変える。戻り値は {"changed": bool, "from": ..., "to": ...}。規則違反は StageError。"""
+              current: dict[str, Any] | None = None, notify: bool = True) -> dict[str, Any]:
+    """段階を変える。戻り値は {"changed": bool, "from": ..., "to": ...}。規則違反は StageError。
+
+    notify=False で段階の通知（DEAL_STAGE_WEBHOOK_URL）を送らない（backfill 用）。"""
     if to_stage not in STAGES:
         raise StageError(f"不明な段階: {to_stage}")
     if not actor:
@@ -164,6 +202,9 @@ def set_stage(deal_id: str, to_stage: str, *, actor: str, run_id: str | None = N
     }, prefer="return=minimal")
     _rest("PATCH", "kurashift_re_deals", {"id": f"eq.{deal_id}"},
           {"stage": to_stage, "stage_updated_at": ts}, prefer="return=minimal")
+    if notify and should_notify(from_stage, to_stage):
+        _notify({"deal_id": deal_id, "from": from_stage, "to": to_stage, "actor": actor, "note": note,
+                 "run_id": run_id, "decision_id": decision_id})
     return {"changed": True, "from": from_stage, "to": to_stage}
 
 
@@ -226,7 +267,7 @@ def backfill(dry_run: bool = False) -> dict[str, Any]:
     if not dry_run:
         for deal_id, st in plan:
             set_stage(deal_id, st, actor="backfill", note="backfill: 第1弾の仮決めの表から",
-                      current={"stage": None})
+                      current={"stage": None}, notify=False)
     return {"dry_run": dry_run, "null_rows": len(rows), "filled": counts, "left_null": skipped}
 
 
