@@ -25,7 +25,7 @@ Grok S系の **Mac側検収・適用・停滞見回り**（調査本文の再発
 
 - [ ] 人が頼む
 - [ ] 時間
-- [ ] 何かが届いたら（案: 管理会社の解約通知メール＝`vacancy_notice_detect.py --precheck`。launchd は未登録・了承待ち）
+- [ ] 何かが届いたら: 管理会社の解約通知メール（案。`vacancy_notice_detect.py --precheck`、launchd は未登録・了承待ち）
 - [ ] 変化・失敗を見回ったら:
 
 ## 3. 実行権限
