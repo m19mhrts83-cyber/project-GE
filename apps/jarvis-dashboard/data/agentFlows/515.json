@@ -369,7 +369,26 @@
    "FF4 接続の条件は FlowForge に無く空。説明文に書かれた分岐（例: OK／NG）は図に反映していない"
   ],
   "acceptance": [],
-  "review_log": [],
+  "review_log": [
+   {
+    "date": "2026-12-19",
+    "change": "空室→募集図面・周辺MAP の道具とフローを追加（vacancy_flyer.py・vacancy_notice_detect.py、空室募集図面_フロー_20261219.md）。この flow.json の既存ノードは変えていない。自動実行は未登録",
+    "decided_by": "松野さん（12/19 きっかけ＝管理会社の解約通知メール）",
+    "why": "1物件専用だった募集図面の作りを、空室が出た物件ならどれでも使えるようにするため",
+    "by": "Claude Code（Miss Lemon）",
+    "source_url": "",
+    "pr": ""
+   },
+   {
+    "date": "2026-12-19",
+    "change": "空室の第一報を「メール検知（毎日 8:10・18:10、当たりだけ #ai-hub に1行＋下書き）」と「松野さんの一言（vacancy_flyer.py start）」の両方に。launchd の plist・runner・登録スクリプトを用意（未登録）。飾りの絵を facts.flyer.decor で選ぶ（書かなければ外す）。この flow.json の既存ノードは変えていない",
+    "decided_by": "松野さん（12/19 第一報は両方・8:10／18:10・#ai-hub に1行）",
+    "why": "第一報がメールで来ない部屋があったため一言でも始められるように。1K の一人暮らしに家族の絵が残らないように",
+    "by": "Claude Code（Miss Lemon）",
+    "source_url": "",
+    "pr": ""
+   }
+  ],
   "plain": {
    "one_line": "買った物件の募集に向けて、写真と紹介文の足りない所を点検し、紹介文の直し案と撮影の指示を作る係。",
    "when": [
