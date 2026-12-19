@@ -1,11 +1,12 @@
 #!/bin/zsh
 # アイテム500 空室日数と近所の募集家賃の見張り（毎週金曜 09:30。週1フォローの案づくり 10:00 の前）
 # 本体: scripts/vacancy_rent_watch.py。設定・一覧・週報の下書きは OneDrive 215/C2_ルーティン作業/27_空室と相場の見張り/
-# Slack へ結果は投稿しない。動かなかった時（終了コード≠0 か、条件に合う部屋が0件）だけ #ops に1行。
+# 結果は Slack に出さない。見直しの目安（config の alert）に当たった時だけ #ai-hub に1行（同じ空室で1回）。動かなかった時（終了コード≠0 か、条件に合う部屋が0件）だけ #ops に1行。
 # ロボット確認・HTTP 4xx が出たサイトは本体が飛ばして記録する（回避しない）。それだけでは失敗にしない。
 set -uo pipefail
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PY="${VACANCY_WATCH_PYTHON:-${HOME}/git-repos/.venv/bin/python}"
+# Gmail（反響の数え方）と Playwright の両方が入っている selenium_env を使う（515 と同じ）
+PY="${VACANCY_WATCH_PYTHON:-${JARVIS_PYTHON:-${HOME}/selenium_env/venv/bin/python}}"
 LOG_DIR="${HOME}/Library/Logs/vacancy_rent_watch"
 mkdir -p "$LOG_DIR"
 LOG="${LOG_DIR}/run_$(date +%Y%m%d_%H%M%S).log"
@@ -13,7 +14,9 @@ cd "$REPO_DIR"
 export PYTHONUNBUFFERED=1
 
 echo "# start $(date '+%Y-%m-%d %H:%M:%S %z') main=$(git rev-parse --short HEAD 2>/dev/null)" >>"$LOG"
-"$PY" -u scripts/vacancy_rent_watch.py "$@" >>"$LOG" 2>&1
+# #ai-hub の Webhook（目安に当たった時だけ使う）。値は出さない
+if [[ -f "$REPO_DIR/.env.jarvis_private" ]]; then set -a; source "$REPO_DIR/.env.jarvis_private" >/dev/null 2>&1; set +a; fi
+"$PY" -u scripts/vacancy_rent_watch.py --notify "$@" >>"$LOG" 2>&1
 rc=$?
 echo "# end exit=${rc} $(date '+%Y-%m-%d %H:%M:%S %z')" >>"$LOG"
 

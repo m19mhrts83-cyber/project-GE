@@ -332,11 +332,13 @@ def signed(n: int) -> str:
 
 
 def build_report(cfg: dict, results: list[SiteResult], listings: list[Listing], today: date,
-                 run_id: str, own_found: list[Listing] | None = None) -> str:
+                 run_id: str, own_found: list[Listing] | None = None,
+                 alert_lines: list[str] | None = None) -> str:
     flt = cfg["filter"]
     lines = [f"# 空室と近所の募集家賃 週報（下書き） {today.isoformat()}", "",
              f"run_id: {run_id}／この下書きはファイルに書いただけ。送信・投稿はしていない。",
-             "下げ時などの目安の数字は未設定。比べた事実だけを並べる。", ""]
+             "目安の判定は 0 の表だけ。ほかは比べた事実だけを並べる。", ""]
+    lines += alert_lines or []
 
     lines += ["## 1. 空室の日数", "", "| 部屋 | 退去日 | 今日までの空室日数 | 退去日の出どころ |", "|---|---|---|---|"]
     for u in cfg.get("units", []):
@@ -493,6 +495,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sites", default="", help="カンマ区切り（既定は設定の全サイト）")
     ap.add_argument("--report-only", type=Path, help="保存済みの一覧 CSV から週報だけ作り直す")
     ap.add_argument("--today", help="日数計算の基準日（YYYY-MM-DD）")
+    ap.add_argument("--notify", action="store_true", help="目安に当たり未通知なら #ai-hub に1行（同じ空室で1回）")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="試し: 週報・状態を書かず、#ai-hub は jarvis_slack_webhook_post.py --dry-run で本文だけ表示")
+    ap.add_argument("--fake-inquiries", help="試し用: 反響件数を Gmail を読まずに与える（数字 か unknown）")
     a = ap.parse_args(argv)
 
     cfg = json.loads(a.config.read_text(encoding="utf-8"))
@@ -526,7 +532,30 @@ def main(argv: list[str] | None = None) -> int:
         (out_dir / "data" / f"{today.isoformat()}_run.json").write_text(
             json.dumps(run, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    report = build_report(cfg, results, listings, today, run_id, own_found)
+    import vacancy_rent_alert as va  # 同じ scripts/ にある
+
+    fetch = None
+    if a.fake_inquiries is not None:
+        def fetch(_q: str, _v: str = a.fake_inquiries) -> list[dict]:
+            if _v == "unknown":
+                raise RuntimeError("試し: 読めない")
+            return [{"from": "test@example.invalid", "subject": "内見", "body": ""} for _ in range(int(_v))]
+        for u in cfg.get("units") or []:  # 試しの件数がそのまま数えられるように
+            u.setdefault("inquiry", {})["match_terms"] = []
+        cfg.setdefault("inquiry_gmail", {}).update({"query": cfg.get("inquiry_gmail", {}).get("query") or "test",
+                                                     "keywords": ["内見"], "exclude_from": []})
+    uniq = dedup(listings)
+    near = [l for l in uniq if l.near] or uniq
+    recs = va.evaluate(cfg, today, [l.total for l in near if l.total], notify=a.notify,
+                       dry_run=a.dry_run, fetch=fetch)
+    report = build_report(cfg, results, listings, today, run_id, own_found, va.report_lines(cfg, recs))
+    for r in recs:
+        print(f"  alert {r['unit']}: {r['result']} {r['why']} notified={r['notified'] or '-'}")
+        if r.get("line"):
+            print(f"  line: {r['line']}")
+    if a.dry_run:
+        print(f"run_id={run_id} matched={len(listings)} report=(dry-run・書いていない)")
+        return 0
     rp = out_dir / "週報" / f"{today.isoformat()}_週報_下書き.md"
     rp.parent.mkdir(parents=True, exist_ok=True)
     rp.write_text(report, encoding="utf-8")
