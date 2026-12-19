@@ -1,0 +1,93 @@
+name: Inquiry Reminder Daily (511)
+
+# 511 問合せ催促の下書き（毎朝 08:10 JST・2026-12-19 松野さん了承／アイテム505）
+# - 返事待ち7日の物件へ、同じスレッドに催促の Gmail 下書きを作り、#report に1通ずつ了承ボタンを出す
+# - 送信はしない（送るのはボタン→確認画面→「この内容で送信」の1通だけ）
+# - 1日の下書き上限は apps/jarvis-dashboard/data/inquiryReminderPolicy.json の dailyDraftLimit（既定5）
+# - 07:30 の kurashift-re-daily-inquiry（返信取込）の後。返信の有無は下書き直前に Gmail でも見直す
+# - 時刻は Mac launchd の定刻キック（config/gha_precise_kick.yaml）で合わせ、遅れて来た schedule は guard が skip
+# - 止める: repo 変数 JARVIS_INQUIRY_REMINDER_DISABLE=1
+# 手順・復旧: docs/AIエージェントチーム/500_不動産パイプライン実行室/511_問合せ送信準備係/inquiry_reminder.md
+
+on:
+  schedule:
+    - cron: "10 23 * * *" # 08:10 JST
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "件数を数えるだけ（下書き・Slack・DB 更新なし）"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: inquiry-reminder-daily
+  cancel-in-progress: false
+
+jobs:
+  # 遅延 schedule と Mac 定刻キック（jarvis_gha_precise_kick.py）の二重実行ガード
+  guard:
+    uses: ./.github/workflows/_kick-guard.yml
+    permissions:
+      actions: read
+      contents: read
+
+  remind:
+    needs: guard
+    if: needs.guard.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      # kurashift-re-daily-inquiry と同じ非公開データ（業者一覧など）を重ねる
+      - uses: ./.github/actions/private-data
+        with:
+          ssh-key: ${{ secrets.PRIVATE_DATA_DEPLOY_KEY }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install deps
+        run: |
+          pip install -q google-api-python-client google-auth-httplib2 google-auth-oauthlib supabase pyyaml requests
+
+      - name: Materialize Gmail credentials
+        env:
+          GMAIL_CREDENTIALS_B64: ${{ secrets.GMAIL_CREDENTIALS_B64 }}
+          GMAIL_ADMIN_TOKEN_B64: ${{ secrets.GMAIL_ADMIN_TOKEN_B64 }}
+          GMAIL_ESTATE_TOKEN_B64: ${{ secrets.GMAIL_ESTATE_TOKEN_B64 }}
+        run: |
+          set -euo pipefail
+          MANUAL="${{ github.workspace }}/215_kamiooya/C1_cursor/1b_Cursorマニュアル"
+          mkdir -p "$MANUAL"
+          if [[ -z "${GMAIL_CREDENTIALS_B64:-}" || -z "${GMAIL_ADMIN_TOKEN_B64:-}" || -z "${GMAIL_ESTATE_TOKEN_B64:-}" ]]; then
+            echo "::error::Need GMAIL_CREDENTIALS_B64, GMAIL_ADMIN_TOKEN_B64, and GMAIL_ESTATE_TOKEN_B64"
+            exit 1
+          fi
+          echo "$GMAIL_CREDENTIALS_B64" | base64 -d > "$MANUAL/credentials.json"
+          echo "$GMAIL_ADMIN_TOKEN_B64" | base64 -d > "$MANUAL/token_livingsupport.json"
+          echo "$GMAIL_ESTATE_TOKEN_B64" | base64 -d > "$MANUAL/token_estate.json"
+          test -s "$MANUAL/credentials.json"
+          test -s "$MANUAL/token_livingsupport.json"
+          test -s "$MANUAL/token_estate.json"
+
+      - name: Draft reminders and post approval buttons (no send)
+        env:
+          JARVIS_INQUIRY_REMINDER_DISABLE: ${{ vars.JARVIS_INQUIRY_REMINDER_DISABLE }}
+          JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
+          JARVIS_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.JARVIS_SUPABASE_SERVICE_ROLE_KEY }}
+          # #report の了承ボタン（署名リンク）。鍵が無いとスクリプトが mail_action_key_missing で止まる
+          MAIL_ACTION_TOKEN: ${{ secrets.MAIL_ACTION_TOKEN }}
+          PROPERTY_GATE_ACTION_TOKEN: ${{ secrets.PROPERTY_GATE_ACTION_TOKEN }}
+          SLACK_WEBHOOK_AI_TEAM_REPORT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_REPORT }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+        run: |
+          set -euo pipefail
+          case "${JARVIS_INQUIRY_REMINDER_DISABLE:-}" in 1|true|yes|on) echo "disabled (JARVIS_INQUIRY_REMINDER_DISABLE)"; exit 0;; esac
+          MODE=--apply
+          if [[ "$DRY_RUN" == "true" ]]; then MODE=--dry-run; fi
+          python scripts/jarvis_inquiry_reminder.py "$MODE"

@@ -146,6 +146,13 @@ products:
     max_age_h: 30
     owner: 500 不動産パイプライン
     action: "gh run list -w kurashift-re-daily-inquiry.yml"
+  - id: gha_inquiry_reminder
+    label: 511 問合せ催促の下書き（毎朝 08:10）
+    kind: gha
+    workflow: inquiry-reminder-daily.yml
+    max_age_h: 30
+    owner: 500 不動産パイプライン
+    action: "gh run list -w inquiry-reminder-daily.yml"
   - id: gha_westudy
     label: WeStudy 取込（毎朝コメント＋日曜全部取り直し）
     kind: gha
