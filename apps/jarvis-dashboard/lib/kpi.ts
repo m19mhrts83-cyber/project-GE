@@ -25,6 +25,8 @@ export type KpiCard = {
   delta: string | null;
   /** 前週比の見出し（月で比べる物は「前月比」） */
   deltaLabel?: string;
+  /** 前週比を出せない時の一言（例: 集計の元を増やしたため）。prev が無い時だけ出す */
+  deltaNote?: string | null;
   /** 小さな推移（古い→新しい）。null は欠け */
   spark: (number | null)[];
   sparkLabel?: string;

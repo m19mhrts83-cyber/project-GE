@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -27,6 +28,8 @@ REPO = Path(__file__).resolve().parents[1]
 LINE_HEALTH_PATH = REPO / "line_unofficial_poc" / ".line_auth" / ".chrline_line_health_last.json"
 PROJECTS_PATH = REPO / "config" / "kpi_projects.json"
 SYNC_KEY = "kpi_mac_sources"
+# 判断待ちの合算（Orca の Needs you＋デスクの確認待ち）の中央値。Orca だけの kpi_wait_median_days とは物差しが違うので別名で残す
+WAIT_ALL_METRIC = "kpi_wait_median_all_days"
 OPEN = {"needs_you", "in_progress", "waiting", "planned"}
 DONE = {"done"}
 
@@ -110,6 +113,84 @@ def owner_wait(items: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
     return {"orca_days": days, "orca_n": len(days)}
 
 
+# apps/jarvis-dashboard/lib/deskWorthy.ts の deskWorthy と同じ判定（直すときは両方直す）
+PAY_FAIL_RE = re.compile(
+    r"(未済|ご利用いただけませんでした|決済(が)?(失敗|エラー|できませんでした)|お支払い(のご確認|エラー|が確認できません)|"
+    r"引き?落とし(が)?(でき|され)ませんでした|振替不能|残高不足)"
+)
+FWD_SUBJECT_RE = re.compile(r"^\s*(fwd?|転送)\s*[:：]", re.I)
+
+
+def desk_worthy(r: dict[str, Any]) -> bool:
+    """人が判断するカードにするか（画面の判断待ちの日数・デスクの確認待ちと同じ数え方）。"""
+    from jarvis_mail_human import FREE_MAIL_RE, _addr, looks_human_mail
+
+    pl = r.get("payload") if isinstance(r.get("payload"), dict) else {}
+    if str(r.get("lane") or "") == "partner":
+        return True
+    if pl.get("slack_ma_posted_at") or pl.get("loopware_hesitated_at") or pl.get("loopware_miss"):
+        return True
+    subject = str(r.get("subject") or "")
+    if PAY_FAIL_RE.search(subject):
+        return True
+    if str(r.get("kind") or "mail") == "skim":
+        return False
+    if FWD_SUBJECT_RE.search(subject) and FREE_MAIL_RE.search(_addr(str(r.get("from_email") or ""))):
+        return True
+    return looks_human_mail(str(r.get("from_email") or ""), subject, str(r.get("original_body") or ""))
+
+
+def desk_wait_days(rows: list[dict[str, Any]], now: datetime) -> list[float]:
+    """デスクの確認待ち（triage_items status=pending・lane partner/general）の待ち日数。業者返信の行は除く（画面と同じ）。"""
+    days = []
+    for r in rows:
+        pl = r.get("payload") if isinstance(r.get("payload"), dict) else {}
+        if str(r.get("id") or "").startswith("re-vendor-") or pl.get("re_vendor_reply") or not desk_worthy(r):
+            continue
+        try:
+            t = datetime.fromisoformat(str(r.get("created_at")).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        days.append(round(max(0.0, (now - t).total_seconds() / 86_400), 1))
+    return sorted(days)
+
+
+def median(xs: list[float]) -> float | None:
+    """画面（lib/kpiExtra.ts median）と同じ。偶数個は真ん中2つの平均を小数1桁に丸める。"""
+    if not xs:
+        return None
+    s = sorted(xs)
+    m = len(s) // 2
+    return s[m] if len(s) % 2 else round((s[m - 1] + s[m]) / 2, 1)
+
+
+def combined_wait(orca_days: list[float], desk_days: list[float]) -> dict[str, Any]:
+    all_ = list(orca_days) + list(desk_days)
+    mid = median(all_)
+    return {"value": round(mid, 1) if mid is not None else 0, "n": len(all_), "over3": sum(1 for d in all_ if d > 3),
+            "orca_n": len(orca_days), "desk_n": len(desk_days)}
+
+
+def read_desk_pending(sb: Any) -> list[dict[str, Any]]:
+    """1回の上限（1000行）で切れないようページ送りで全部読む。"""
+    rows: list[dict[str, Any]] = []
+    for page in range(20):
+        res = (
+            sb.table("triage_items")
+            .select("id,lane,kind,subject,from_email,original_body,payload,created_at")
+            .eq("status", "pending")
+            .in_("lane", ["partner", "general"])
+            .order("id")
+            .range(page * 1000, page * 1000 + 999)
+            .execute()
+        )
+        data = res.data or []
+        rows.extend(data)
+        if len(data) < 1000:
+            break
+    return rows
+
+
 def project_progress(p: dict[str, Any], items: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
     anchor_no = p.get("anchor_item")
     words = [w for w in (p.get("match") or []) if w]
@@ -186,6 +267,19 @@ def push(rep: dict[str, Any]) -> bool:
                  "payload": {"n": len(ds), "over3": sum(1 for d in ds if d > 3), "observed_at": rep["generated_at"]}},
                 on_conflict="metric,entity,recorded_at",
             ).execute()
+            # 合算（Orca＋デスク）の中央値。デスクが読めない日は書かない（物差しが違う値を残さない）
+            try:
+                desk = desk_wait_days(read_desk_pending(sb), datetime.fromisoformat(rep["generated_at"]))
+            except Exception as e:
+                print(f"# 合算の判断待ち skip: {type(e).__name__}: {e}"[:200], file=sys.stderr)
+            else:
+                cw = combined_wait(ds, desk)
+                sb.table("metrics").upsert(
+                    {"metric": WAIT_ALL_METRIC, "entity": "owner_all", "value": cw["value"], "unit": "日",
+                     "recorded_at": rep["generated_at"][:10],
+                     "payload": {**{k: v for k, v in cw.items() if k != "value"}, "observed_at": rep["generated_at"]}},
+                    on_conflict="metric,entity,recorded_at",
+                ).execute()
         return True
     except Exception as e:
         print(f"# supabase skip: {type(e).__name__}: {e}"[:200], file=sys.stderr)
