@@ -20,6 +20,7 @@
   python scripts/vacancy_flyer.py preview --pptx 出力.pptx --layout 型.json --out 確認用.png
   python scripts/vacancy_flyer.py map     --facts facts.json --out 出力フォルダ
   python scripts/vacancy_flyer.py all     --facts facts.json --out 出力フォルダ   # build+preview+map
+  python scripts/vacancy_flyer.py start   --property 物件名 --room 号室          # 一言の入口（facts 下書き→図面・MAP 下書き）
 
 守ること
 - 既存ファイルは上書きしない（出力先が既にあれば止まる。--force でも型・facts は書き換えない）
@@ -70,11 +71,17 @@ FACTS_TEMPLATE: Dict[str, Any] = {
         "campaign": None, "discount": None, "bubble": None,
         "exterior": None, "floorplan": None, "keep_arrows": False,
         "photos": {}, "cards": [],
+        "decor": [],
     },
     "map": {"title_sub": "周辺MAP", "area_copy": None, "assets_dir": None, "font": "Zen Maru Gothic",
             "places": [], "decor": []},
     "sources": {},
 }
+
+# 飾りの絵（型の家族のイラストなど）。facts.flyer.decor に名前を書いた物だけ残す。書かなければ外す
+# （1K の一人暮らしの部屋に家族の絵が残らないように）。間取りがこれらで始まる部屋に「家族」の飾りがあれば check が知らせる
+SINGLE_LAYOUTS = ("1R", "1K", "1DK", "ワンルーム")
+FAMILY_WORDS = ("family", "家族", "ファミリー", "kids", "子ども", "子供")
 
 
 # ---------------------------------------------------------------- facts
@@ -505,6 +512,9 @@ def build_flyer(facts_path: Path, out: Path, *, type_pptx: Optional[Path] = None
         if lab is not None:
             set_lines(lab, [cd.get("label") or UNKNOWN])
 
+    # 3.5) 飾りの絵（型の設定 decor の名前 → 図形番号）。facts で選んだ物だけ残す・差し替える
+    apply_decor(slide, lay, fl, base, act)
+
     # 4) 左欄: 型の左欄の文字を外し、facts から2列の文字枠で描き直す
     left = lay.get("left") or {}
     if left:
@@ -524,8 +534,81 @@ def build_flyer(facts_path: Path, out: Path, *, type_pptx: Optional[Path] = None
 
     prs.save(str(out))
     log["unknown"] = unknown_fields(facts)
+    log["decor_warnings"] = decor_warnings(facts)
     log["out"] = str(out)
     return log
+
+
+def decor_choice(fl: Dict[str, Any]) -> Optional[Dict[str, Optional[str]]]:
+    """facts.flyer.decor → {名前: 差し替え画像 or None}。"@keep" は None（型のまま全部残す）。
+    書いていない・null・[] は {}（全部外す）。要素は "family" か {"slot": "family", "image": "絵.png"}。"""
+    v = fl.get("decor")
+    if v == KEEP:
+        return None
+    out: Dict[str, Optional[str]] = {}
+    for d in v or []:
+        if isinstance(d, str):
+            out[d] = None
+        elif isinstance(d, dict) and d.get("slot"):
+            out[str(d["slot"])] = d.get("image")
+    return out
+
+
+def apply_decor(slide: Any, lay: Dict[str, Any], fl: Dict[str, Any], base: Path, act: Any) -> None:
+    slots = lay.get("decor") or {}
+    if not slots:
+        return
+    choice = decor_choice(fl)
+    if choice is None:
+        act("decor", "型のまま（@keep）")
+        return
+    for name, spec in slots.items():
+        spec = spec if isinstance(spec, dict) else {"pic": spec}
+        ids = [spec.get("pic")] + list(spec.get("with") or [])
+        if name not in choice:
+            n = 0
+            for sid in ids:
+                s = find_shape(slide, sid) if sid is not None else None
+                if s is not None:
+                    remove_shape(s)
+                    n += 1
+            act(f"decor {name}", f"facts で選んでいないので外した（{n} 図形）")
+            continue
+        img = resolve_path(base, choice[name])
+        pic = find_shape(slide, spec["pic"]) if spec.get("pic") is not None else None
+        if img and pic is not None:
+            if not img.exists():
+                act(f"decor {name}", f"絵が無いので型のまま（{img.name}）")
+            else:
+                act(f"decor {name}", replace_picture(slide, pic, img, fit="contain", name=f"飾り_{name}"))
+        else:
+            act(f"decor {name}", "型のまま（facts で選んだ）")
+    for name in choice:
+        if name not in slots:
+            act(f"decor {name}", "型の設定に無い名前（型の設定 json の decor に足す）")
+
+
+def decor_names(facts: Dict[str, Any]) -> Dict[str, List[str]]:
+    """図面と MAP に出る飾りの名前（確認用）。"""
+    ch = decor_choice(facts.get("flyer") or {})
+    flyer = ["（型のまま）"] if ch is None else list(ch)
+    mp = []
+    for d in (facts.get("map") or {}).get("decor") or []:
+        mp.append(" ".join(str(x) for x in (d.get("slot"), d.get("category"), Path(str(d.get("image") or "")).stem) if x))
+    return {"flyer": flyer, "map": mp}
+
+
+def decor_warnings(facts: Dict[str, Any]) -> List[str]:
+    """一人暮らし向けの間取りに家族の飾りが選ばれていたら知らせる（外すかどうかは人が決める）。"""
+    lay = unicodedata.normalize("NFKC", str((facts.get("building") or {}).get("layout") or "")).upper()
+    if not lay.startswith(tuple(unicodedata.normalize("NFKC", x).upper() for x in SINGLE_LAYOUTS)):
+        return []
+    out = []
+    for where, names in decor_names(facts).items():
+        for n in names:
+            if any(w.lower() in n.lower() for w in FAMILY_WORDS):
+                out.append(f"{where}: 間取り {lay} に家族の飾り「{n}」（一人暮らし向けなら facts から外す）")
+    return out
 
 
 # ---------------------------------------------------------------- 点検（工程5）
@@ -768,6 +851,150 @@ def extract_left(pptx: Path, layout: Dict[str, Any]) -> Dict[str, Any]:
     return f
 
 
+def run_all(facts_path: Path, out: Path, *, type_pptx: Optional[Path] = None, type_layout: Optional[Path] = None,
+            force: bool = False, allow: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    """工程4・5: 図面 pptx＋確認用 PNG＋周辺MAP＋report.json を新しい出力フォルダに作る。"""
+    facts_path = Path(facts_path).resolve()
+    out = Path(out)
+    if out.exists() and any(out.iterdir()) and not force:
+        raise SystemExit(f"出力フォルダが空でない（上書きしない）: {out}")
+    out.mkdir(parents=True, exist_ok=True)
+    facts = load_json(facts_path)
+    log = build_flyer(facts_path, out / "flyer.pptx", type_pptx=type_pptx, type_layout=type_layout, force=force)
+    fl = facts.get("flyer") or {}
+    tl = type_layout or resolve_path(facts_path.parent, fl.get("type_layout"))
+    tp = type_pptx or resolve_path(facts_path.parent, fl.get("type_pptx"))
+    lay = load_json(tl) if tl else {}
+    allow = allow if allow is not None else lay.get("allow_texts", [])
+    log["residue"] = residue(out / "flyer.pptx", tp, allow, facts)
+    try:
+        render_preview(out / "flyer.pptx", out / "flyer_preview.png", lay, force=force)
+    except Exception as ex:  # 確認用の絵だけ失敗しても図面は残す
+        log["preview"] = {"error": f"{type(ex).__name__}: {ex}"}
+    try:
+        rec = build_map(facts_path, out / "map", force=force)
+        log["map"] = {"out": str(out / "map"), "skipped": rec.get("skipped"), "font_note": rec.get("font_note")}
+    except SystemExit:
+        raise
+    except Exception as ex:  # 地図だけ失敗しても図面は残す（部分成功）
+        log["map"] = {"error": f"{type(ex).__name__}: {ex}"}
+    (out / "report.json").write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+    return log
+
+
+# ---------------------------------------------------------------- 一言の入口（「◯◯の△号室が空く」）
+
+# 部屋ごとに違う所。前の部屋の facts から下書きを作る時は「要確認」に戻す（前の部屋の値を残さない）
+ROOM_RESET_NOTE = ("building.status・conditions の値・flyer の campaign／discount・写真の枠（photos・cards の写真）"
+                   "は前の部屋の物なので外した。間取り・面積・間取り図は同じ型の部屋なら同じ（違えば直す）")
+
+
+CARRIED_TEXTS = ("catch", "headline", "subcatch", "bubble")
+
+
+def find_property(cfg: Dict[str, Any], text: str) -> Dict[str, Any]:
+    """設定（notice_config.json）の properties から、名前か別名で1件に決める。"""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import vacancy_notice_detect as vn  # noqa: E402
+
+    names = vn.match_property(text, cfg)
+    if len(names) != 1:
+        raise SystemExit(f"物件を1件に決められない（当たり {len(names)} 件）。設定の properties の名前か別名で指定する")
+    return next(p for p in cfg["properties"] if p["name"] == names[0])
+
+
+def latest_facts(facts_dir: Path) -> Optional[Path]:
+    """facts_<号室>_<YYYYMMDD>.json のうち日付が一番新しい物。"""
+    cands = []
+    for f in facts_dir.glob("facts_*_*.json"):
+        m = re.match(r"facts_.+_(\d{8})$", f.stem)
+        if m:
+            cands.append((m.group(1), f.name, f))
+    return max(cands)[2] if cands else None
+
+
+def draft_for_room(base: Optional[Dict[str, Any]], name: str, room: str, today: str) -> Dict[str, Any]:
+    """前の部屋の facts（無ければ雛形）から、この部屋の facts の下書きを作る。AI は使わない。"""
+    if base is None:
+        f = copy.deepcopy(FACTS_TEMPLATE)
+        f["_note"] = f"{today} start で雛形から作った下書き。前の facts が無いので全部「要確認」"
+    else:
+        f = copy.deepcopy(base)
+        fl = f.setdefault("flyer", {})
+        f.setdefault("building", {})["status"] = UNKNOWN
+        for c in f.get("conditions") or []:
+            c["value"] = UNKNOWN
+        fl["campaign"], fl["discount"] = None, None
+        for ph in (fl.get("photos") or {}).values():
+            if isinstance(ph, dict):
+                ph["path"] = None
+        for cd in fl.get("cards") or []:
+            if isinstance(cd, dict):
+                cd["path"] = None
+        f["_note"] = f"{today} start で前の部屋の facts から作った下書き。{ROOM_RESET_NOTE}"
+        src = f.setdefault("sources", {})
+        src["start_base"] = f"前の部屋の facts（{(base.get('property') or {}).get('room')}号室）"
+    f.setdefault("property", {})
+    f["property"]["name"] = f["property"].get("name") or name
+    f["property"]["room"] = str(room)
+    return f
+
+
+def start(cfg: Dict[str, Any], cfg_path: Path, prop_text: str, room: str, *, today: Optional[str] = None,
+          out: Optional[Path] = None, build: bool = True) -> Dict[str, Any]:
+    """「◯◯の△号室が空く」→ 工程2（facts 下書き）→ 工程4・5（図面・MAP 下書き）。
+    物件の募集チラシのフォルダは設定の properties[].flyer_dir（設定ファイルからの相対でよい）。
+    facts が既にあればそれを使う（上書きしない）。出力フォルダは毎回新しく作る。"""
+    from datetime import date
+
+    today = today or date.today().strftime("%Y%m%d")
+    room = re.sub(r"\s*号室$", "", unicodedata.normalize("NFKC", str(room)).strip())
+    if not re.fullmatch(r"[0-9A-Za-z-]{1,6}", room):
+        raise SystemExit(f"号室の書き方が分からない: {room}")
+    prop = find_property(cfg, prop_text)
+    if not prop.get("flyer_dir"):
+        raise SystemExit(f"設定の properties に flyer_dir（募集チラシのフォルダ）が無い: {prop['name']}")
+    fdir = resolve_path(Path(cfg_path).parent, prop["flyer_dir"])
+    facts_dir = fdir / "facts"
+    facts_path = facts_dir / f"facts_{room}_{today}.json"
+    res: Dict[str, Any] = {"property": prop["name"], "room": room, "facts": str(facts_path)}
+    if facts_path.exists():
+        res["facts_from"] = "既存（上書きしない）"
+    else:
+        base_path = latest_facts(facts_dir) if facts_dir.is_dir() else None
+        base = load_json(base_path) if base_path else None
+        facts = draft_for_room(base, prop["name"], room, today)
+        facts_dir.mkdir(parents=True, exist_ok=True)
+        facts_path.write_text(json.dumps(facts, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        res["facts_from"] = base_path.name if base_path else "雛形"
+    facts = load_json(facts_path)
+    res["unknown"] = unknown_fields(facts)
+    res["decor"] = decor_names(facts)
+    res["decor_warnings"] = decor_warnings(facts)
+    fl = facts.get("flyer") or {}
+    if res["facts_from"] not in ("雛形", "既存（上書きしない）"):
+        # 前の部屋の文のまま。条件・金額・誰向け（家族など）が入っていれば工程3で直す
+        res["carried_over"] = [f"flyer.{k}" for k in CARRIED_TEXTS if fl.get(k)] + (
+            ["flyer.decor"] if fl.get("decor") else []) + (["map.decor"] if (facts.get("map") or {}).get("decor") else [])
+    tp, tl = resolve_path(facts_path.parent, fl.get("type_pptx")), resolve_path(facts_path.parent, fl.get("type_layout"))
+    if not build:
+        res["status"] = "facts だけ（--no-build）"
+        return res
+    if not (tp and tp.exists() and tl and tl.exists()):
+        res["status"] = "部分成功: facts だけ（型の pptx か型の設定が無い。facts.flyer.type_pptx／type_layout を埋める）"
+        return res
+    if out is None:
+        out = fdir / "下書き" / f"{room}_{today}"
+        k = 2
+        while out.exists() and any(out.iterdir()):
+            out = fdir / "下書き" / f"{room}_{today}_{k}"
+            k += 1
+    log = run_all(facts_path, out)
+    res.update({"out": str(out), "residue": log.get("residue"), "map": log.get("map")})
+    res["status"] = "部分成功: 地図が失敗" if "error" in (log.get("map") or {}) else "下書きできた"
+    return res
+
+
 # ---------------------------------------------------------------- CLI
 
 def _print(obj: Any) -> None:
@@ -796,6 +1023,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     pv.add_argument("--layout", type=Path)
     pv.add_argument("--out", type=Path, required=True)
     pv.add_argument("--force", action="store_true")
+    st = sub.add_parser("start", help="一言の入口: 「◯◯の△号室が空く」→ facts 下書き→図面・MAP 下書き")
+    st.add_argument("--property", required=True, help="物件名か別名（設定の properties）")
+    st.add_argument("--room", required=True, help="号室（例 102）")
+    st.add_argument("--config", help="設定 json（既定は環境変数 VACANCY_NOTICE_CONFIG）")
+    st.add_argument("--out", type=Path, help="出力フォルダ（既定は募集チラシ/下書き/<号室>_<日付>）")
+    st.add_argument("--no-build", action="store_true", help="facts の下書きだけ作る")
     mp = sub.add_parser("map")
     mp.add_argument("--facts", type=Path, required=True)
     mp.add_argument("--out", type=Path, required=True)
@@ -809,8 +1042,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         _print(extract_left(a.pptx, load_json(a.layout)))
         return 0
     if a.cmd == "check":
-        u = unknown_fields(load_json(a.facts))
-        _print({"unknown": u, "count": len(u)})
+        f = load_json(a.facts)
+        u = unknown_fields(f)
+        _print({"unknown": u, "count": len(u), "decor": decor_names(f), "decor_warnings": decor_warnings(f)})
+        return 0
+    if a.cmd == "start":
+        cp = a.config or os.environ.get("VACANCY_NOTICE_CONFIG")
+        if not cp:
+            raise SystemExit("設定が無い（--config か VACANCY_NOTICE_CONFIG）")
+        cp = Path(os.path.expanduser(cp))
+        _print(start(load_json(cp), cp, a.property, a.room, out=a.out, build=not a.no_build))
         return 0
     if a.cmd == "preview":
         render_preview(a.pptx, a.out, load_json(a.layout) if a.layout else None, force=a.force)
@@ -827,31 +1068,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         _print(log)
         return 0
     # all: 出力フォルダに flyer.pptx・flyer_preview.png・map/・report.json
-    out = Path(a.out)
-    if out.exists() and any(out.iterdir()) and not a.force:
-        raise SystemExit(f"出力フォルダが空でない（上書きしない）: {out}")
-    out.mkdir(parents=True, exist_ok=True)
-    facts = load_json(facts_path)
-    log = build_flyer(facts_path, out / "flyer.pptx", type_pptx=a.type_pptx, type_layout=a.type_layout,
-                      force=a.force)
-    fl = facts.get("flyer") or {}
-    tl = a.type_layout or resolve_path(facts_path.parent, fl.get("type_layout"))
-    tp = a.type_pptx or resolve_path(facts_path.parent, fl.get("type_pptx"))
-    lay = load_json(tl) if tl else {}
-    allow = a.allow if a.allow is not None else lay.get("allow_texts", [])
-    log["residue"] = residue(out / "flyer.pptx", tp, allow, facts)
-    render_preview(out / "flyer.pptx", out / "flyer_preview.png", lay, force=a.force)
-    try:
-        rec = build_map(facts_path, out / "map", force=a.force)
-        log["map"] = {"out": str(out / "map"), "skipped": rec.get("skipped"), "font_note": rec.get("font_note")}
-    except SystemExit:
-        raise
-    except Exception as ex:  # 地図だけ失敗しても図面は残す（部分成功）
-        log["map"] = {"error": f"{type(ex).__name__}: {ex}"}
-    (out / "report.json").write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
-    _print({k: log[k] for k in ("out", "unknown", "residue", "map") if k in log})
+    log = run_all(facts_path, Path(a.out), type_pptx=a.type_pptx, type_layout=a.type_layout,
+                  force=a.force, allow=a.allow)
+    _print({k: log[k] for k in ("out", "unknown", "decor_warnings", "residue", "map") if k in log})
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

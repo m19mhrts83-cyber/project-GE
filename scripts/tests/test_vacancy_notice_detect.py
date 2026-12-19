@@ -66,5 +66,61 @@ class RunTests(unittest.TestCase):
             vn.load_config("")
 
 
+class NotifyTests(unittest.TestCase):
+    def _cfg(self):
+        return dict(CFG, properties=[dict(p, short="山") if p["name"] == "ハイツ山" else p for p in CFG["properties"]])
+
+    def test_slack_line_is_one_line_without_subject(self):
+        items = [{"property": ["ハイツ山"], "room": ["203"], "best_score": 3, "first_at": "2026-06-01T10:00+09:00",
+                  "first_subject": "【ハイツ山】203号室 解約届 家賃52,000円 山田様", "draft": {"status": "下書きできた"}},
+                 {"property": ["コーポ川II"], "room": [], "best_score": 2, "first_at": "2026-06-03T09:00+09:00"}]
+        line = vn.slack_line(items, self._cfg())
+        self.assertEqual(line, "【515 空室検知】山 203号室・解約通知（6/1）・下書きあり／コーポ川II 号室不明・退去後の精算（6/3）")
+        self.assertNotIn("\n", line)
+        self.assertNotIn("山田", line)
+        self.assertNotIn("円", line)
+        many = [dict(items[1], room=[str(100 + i)]) for i in range(5)]
+        self.assertTrue(vn.slack_line(many, CFG).endswith("／ほか2件"))
+
+    def _precheck(self, td, msgs, posts, ok=True, extra=()):
+        def fake_post(ch, text):
+            posts.append((ch, text))
+            return ok
+        cfgp = Path(td) / "cfg.json"
+        cfgp.write_text(__import__("json").dumps(CFG, ensure_ascii=False), encoding="utf-8")
+        with mock.patch.dict(os.environ, {"VACANCY_NOTICE_STATE_DIR": td}), \
+                mock.patch.object(vn, "gmail_search", side_effect=lambda q: msgs), \
+                mock.patch.object(vn, "post_slack", side_effect=fake_post), \
+                mock.patch("sys.stdout", new=__import__("io").StringIO()):
+            return vn.main(["--precheck", "--notify", "--config", str(cfgp), "--since", "2026-05-01", *extra])
+
+    def test_precheck_notify_only_on_hits_and_retries(self):
+        import tempfile
+
+        hit = [mail("【ハイツ山】203号室 解約通知", id="a")]
+        with tempfile.TemporaryDirectory() as td:
+            posts = []
+            self.assertEqual(self._precheck(td, [], posts), 1)
+            self.assertEqual(posts, [])  # 外れは何も出さない
+            self.assertEqual(self._precheck(td, hit, posts, ok=False), 0)
+            self.assertEqual(len(posts), 1)  # 出せなかった
+            self.assertEqual(self._precheck(td, hit, posts), 1)  # 同じ部屋は新しくないが、出し直す
+            self.assertEqual([c for c, _ in posts], ["hub", "hub"])
+            self.assertTrue(posts[-1][1].startswith("【515 空室検知】ハイツ山 203号室・解約通知"))
+            self.assertEqual(self._precheck(td, hit, posts), 1)
+            self.assertEqual(len(posts), 2)  # 出せた後は出さない
+
+    def test_failure_goes_to_ops_once(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            posts = []
+            with mock.patch.object(vn, "run", side_effect=RuntimeError("admin token が無い")):
+                self.assertEqual(self._precheck(td, [], posts), 2)
+                self.assertEqual(self._precheck(td, [], posts), 2)
+            self.assertEqual([c for c, _ in posts], ["ops"])
+            self.assertNotIn("token", posts[0][1])
+
+
 if __name__ == "__main__":
     unittest.main()

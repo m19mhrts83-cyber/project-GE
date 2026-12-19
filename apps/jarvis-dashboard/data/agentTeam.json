@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-19T15:24:48+09:00",
+  "updated": "2026-12-19T19:58:06+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -5793,28 +5793,21 @@
         "trigger_kinds": [
           {
             "id": "human",
-            "on": false,
-            "detail": "人が頼む",
-            "raw": "人が頼む"
-          },
-          {
-            "id": "schedule",
-            "on": false,
-            "detail": "時間",
-            "raw": "時間"
+            "on": true,
+            "detail": "空室の一言「◯◯の△号室が空く」→ `vacancy_flyer.py start --property … --room …`（README）",
+            "raw": "人が頼む: 空室の一言「◯◯の△号室が空く」→ `vacancy_flyer.py start --property … --room …`（README）"
           },
           {
             "id": "schedule",
             "on": true,
-            "detail": "点検ずらす",
-            "raw": "",
-            "from_registry": true
+            "detail": "毎日 8:10・18:10 に解約通知メールの見張り（launchd `com.matsunoma.jarvis.vacancy-notice-515`。plist と登録スクリプトは用意済み・登録は松野さんの了承後）",
+            "raw": "時間: 毎日 8:10・18:10 に解約通知メールの見張り（launchd `com.matsunoma.jarvis.vacancy-notice-515`。plist と登録スクリプトは用意済み・登録は松野さんの了承後）"
           },
           {
             "id": "event",
-            "on": false,
-            "detail": "管理会社の解約通知メール（案。`vacancy_notice_detect.py --precheck`、launchd は未登録・了承待ち）",
-            "raw": "何かが届いたら: 管理会社の解約通知メール（案。`vacancy_notice_detect.py --precheck`、launchd は未登録・了承待ち）"
+            "on": true,
+            "detail": "管理会社の解約通知メール（上の定時で見る。当たりだけ `#ai-hub` に1行＋下書き）",
+            "raw": "何かが届いたら: 管理会社の解約通知メール（上の定時で見る。当たりだけ `#ai-hub` に1行＋下書き）"
           },
           {
             "id": "watch",
@@ -5824,9 +5817,11 @@
           }
         ],
         "trigger_kinds_on": [
-          "schedule"
+          "human",
+          "schedule",
+          "event"
         ],
-        "trigger_kinds_label": "時間",
+        "trigger_kinds_label": "人依頼 · 時間 · イベント",
         "triggers_filled": true,
         "when": "点検ずらす",
         "registry_trigger": "時間",
@@ -5843,6 +5838,11 @@
             "channels": [
               "ops"
             ]
+          },
+          {
+            "kind": "空室検知の当たり",
+            "destination": "Slack `#ai-hub` に1行（物件・号室・種類・受信日だけ。外れは出さない）",
+            "channels": []
           },
           {
             "kind": "要判断",

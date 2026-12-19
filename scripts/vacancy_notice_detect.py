@@ -6,6 +6,7 @@ admin の Gmail を読む（送信・既読化・ラベル・削除はしない�
 
   python3 scripts/vacancy_notice_detect.py --dry-run --since 2026-01-01   # 過去メールで試す（状態を書かない）
   python3 scripts/vacancy_notice_detect.py --precheck                      # 定時用: 新しい当たりあり exit 0／無し exit 1
+  python3 scripts/vacancy_notice_detect.py --precheck --notify --draft     # launchd（8:10・18:10）: 当たりだけ #ai-hub に1行・下書き
   python3 scripts/vacancy_notice_detect.py --show                          # 未処理の当たり（pending）を出す
   python3 scripts/vacancy_notice_detect.py --ack ID...                     # 工程2へ渡し終えた物を外す
 
@@ -16,6 +17,13 @@ Gmail の読み方は 119（notice_watch_119.py）と同じ: admin の token と
 
 出力には本文を載せない（契約者名などが入るため）。件名・送り主のドメイン・当たった語・物件・号室だけ。
 設定が読めない・Gmail が読めない時は「当たりなし」にせず、失敗として exit 2。
+
+--notify（2026-12-19 松野さん了承）: 新しい当たりがあった時だけ Slack #ai-hub に1行
+（物件・号室・種類・受信日だけ。件名・本文・金額・入居者の名前は出さない）。外れの時は何も出さない。
+投稿に失敗した当たりは pending に notified=false で残り、次の回に出し直す。
+読めない時（exit 2）は、続けて失敗している間の最初の1回だけ #ops に1行。
+試し実行は VACANCY_NOTICE_SLACK_DRYRUN=1（投稿しない）、止めるのは VACANCY_NOTICE_SLACK_DISABLE=1。
+--draft: 物件と号室が1つに決まる当たりは、一言の入口と同じ `vacancy_flyer.py start` で facts と図面・MAP の下書きを作る。
 """
 from __future__ import annotations
 
@@ -44,6 +52,7 @@ NOT_START = ["入居申込", "入居決定", "募集", "申込のご報告", "�
 QUOTE_MARKERS = ["-----original message-----", "----- original message -----", "-----original", "差出人:", "送信元:",
                  "from:", "wrote:", "のメッセージ:"]
 REPEAT_DAYS = 60  # 同じ物件・号室は 60 日の間は1件にまとめる
+SLACK_MAX_ITEMS = 3  # 1行に並べる部屋の数（超えた分は「ほか N件」）
 
 
 def strip_quote(body: str) -> str:
@@ -225,9 +234,9 @@ def _write(p: Path, data: Any) -> None:
 
 
 def run(cfg: Dict[str, Any], since: date, until: Optional[date], min_score: int,
-        fetch=gmail_search) -> Dict[str, Any]:
+        fetch=None) -> Dict[str, Any]:
     q = build_query(cfg, since, until)
-    msgs = fetch(q)
+    msgs = (fetch or gmail_search)(q)  # 呼ぶ時に引く（試験で差し替えられるように）
     hits = [h for h in (classify(m, cfg) for m in msgs) if h]
     good = [h for h in hits if h["score"] >= min_score]
     return {"query": q, "scanned": len(msgs), "hits": good, "below": [h for h in hits if h["score"] < min_score],
@@ -261,6 +270,80 @@ def group_hits(hits: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
+# ---------------------------------------------------------------- 知らせる（#ai-hub に1行）
+
+def short_kind(score: int) -> str:
+    return "解約通知" if score >= 3 else "退去後の精算" if score >= 2 else "要確認"
+
+
+def slack_line(items: List[Dict[str, Any]], cfg: Dict[str, Any]) -> str:
+    """当たりを1行に。物件は設定の short（無ければ name）。件名・本文は入れない（金額・名前が入りうる）。"""
+    short = {p["name"]: p.get("short") or p["name"] for p in cfg.get("properties") or []}
+    parts = []
+    for it in items[:SLACK_MAX_ITEMS]:
+        prop = "・".join(short.get(n, n) for n in it.get("property") or []) or "物件不明"
+        room = "・".join(it.get("room") or []) or "号室不明"
+        room = room if room == "号室不明" else f"{room}号室"
+        at = datetime.fromisoformat(it["first_at"])
+        d = (it.get("draft") or {}).get("status") or ""
+        tail = "・下書きあり" if d.startswith("下書きできた") else ""
+        parts.append(f"{prop} {room}・{short_kind(int(it.get('best_score') or 0))}（{at.month}/{at.day}）{tail}")
+    more = len(items) - SLACK_MAX_ITEMS
+    return "【515 空室検知】" + "／".join(parts) + (f"／ほか{more}件" if more > 0 else "")
+
+
+def post_slack(channel: str, text: str) -> bool:
+    """~/git-repos の jarvis_slack_webhook_post.py で出す（Webhook の値はここで読まない・出さない）。"""
+    import subprocess
+
+    if os.environ.get("VACANCY_NOTICE_SLACK_DISABLE") == "1":
+        print(f"# slack disabled: #{channel} {text}", file=sys.stderr)
+        return False
+    cmd = [sys.executable, str(Path(__file__).resolve().parent / "jarvis_slack_webhook_post.py"),
+           "--channel", channel, "--agent", "515", "--signal", "off", "--no-fb-footer", "--text", text]
+    if os.environ.get("VACANCY_NOTICE_SLACK_DRYRUN") == "1":  # 試し実行: 出し方と本文だけ表示
+        cmd.append("--dry-run")
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+    if os.environ.get("VACANCY_NOTICE_SLACK_DRYRUN") == "1":
+        print(r.stdout, file=sys.stderr)
+    ok = r.returncode == 0 and "⏭ #ai-hub の Webhook 未設定" not in (r.stdout or "")
+    print(f"# slack #{channel} rc={r.returncode} {'ok' if ok else 'ng'}", file=sys.stderr)
+    return ok
+
+
+def make_drafts(items: List[Dict[str, Any]], cfg: Dict[str, Any], cfg_path: Optional[str]) -> None:
+    """物件と号室が1つに決まる当たりだけ、一言の入口と同じ start で下書き（失敗しても見張りは止めない）。"""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import vacancy_flyer as vf  # noqa: E402
+
+    cp = Path(os.path.expanduser(cfg_path or os.environ.get("VACANCY_NOTICE_CONFIG") or ""))
+    for it in items:
+        if len(it.get("property") or []) != 1 or len(it.get("room") or []) != 1:
+            it["draft"] = {"status": "しない（物件か号室が1つに決まらない）"}
+            continue
+        try:
+            r = vf.start(cfg, cp, it["property"][0], it["room"][0])
+            it["draft"] = {k: r.get(k) for k in ("status", "facts", "out")}
+        except SystemExit as e:
+            it["draft"] = {"status": f"失敗: {e}"}
+        except Exception as e:  # noqa: BLE001
+            it["draft"] = {"status": f"失敗: {type(e).__name__}: {e}"}
+
+
+def notify_pending(sdir: Path, cfg: Dict[str, Any]) -> int:
+    """pending のうち notified=false を1行で出す。出せたら notified=true。出した件数を返す。"""
+    pend = _read(sdir / "pending.json", {"items": []})
+    todo = [i for i in pend["items"] if i.get("notified") is False]
+    if not todo:
+        return 0
+    if not post_slack("hub", slack_line(todo, cfg)):
+        return 0
+    for i in todo:
+        i["notified"] = True
+    _write(sdir / "pending.json", pend)
+    return len(todo)
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="解約通知メールの見張り（読むだけ・AI なし）")
     g = ap.add_mutually_exclusive_group(required=True)
@@ -272,6 +355,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--until", help="YYYY-MM-DD")
     ap.add_argument("--min-score", type=int, default=2, help="当たりにする点（3=解約通知 2=精算 1=話題）")
     ap.add_argument("--config")
+    ap.add_argument("--notify", action="store_true", help="precheck: 新しい当たりだけ #ai-hub に1行（読めない時は #ops に1回）")
+    ap.add_argument("--draft", action="store_true", help="precheck: 当たりの部屋の facts・図面・MAP の下書きを作る")
     a = ap.parse_args(argv)
     sdir = state_dir()
     now = datetime.now(JST)
@@ -302,8 +387,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if a.dry_run:
             print(json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False))
             return 2
+        first = not (sdir / "failure.json").exists()
         _write(sdir / "failure.json", {"at": now.isoformat(timespec="seconds"), "reason": f"{type(e).__name__}: {e}"})
         print(json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False))
+        if a.notify and first:  # 理由（パスなど）は Slack に出さない。中身は failure.json
+            post_slack("ops", "【ops】515 空室検知・メールが読めない（設定か Gmail）。~/.jarvis_state/vacancy_notice/failure.json")
         return 2
     seen = _read(sdir / "seen_keys.json", {})  # 物件|号室 → 最後に見た日時
     pend = _read(sdir / "pending.json", {"items": []})
@@ -314,15 +402,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             seen[g["key"]] = max(last, g["last_at"])
             continue
         g["id"] = g["first_id"]
+        if a.notify:
+            g["notified"] = False
         new.append(g)
         seen[g["key"]] = g["last_at"]
+    if a.draft and new:
+        make_drafts(new, cfg, a.config)
     pend["items"].extend(new)
     _write(sdir / "pending.json", pend)
     _write(sdir / "seen_keys.json", seen)
     _write(sdir / "state.json", {"last_day": now.date().isoformat(), "last_run": now.isoformat(timespec="seconds"),
                                  "scanned": res["scanned"]})
     (sdir / "failure.json").unlink(missing_ok=True)
-    print(json.dumps({"new": new, "scanned": res["scanned"]}, ensure_ascii=False, indent=1))
+    notified = notify_pending(sdir, cfg) if a.notify else 0
+    print(json.dumps({"new": new, "scanned": res["scanned"], "notified": notified}, ensure_ascii=False, indent=1))
     return 0 if new else 1
 
 
