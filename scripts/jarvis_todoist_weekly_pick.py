@@ -71,6 +71,7 @@ PICK_TEXT = {
     "planned": "前の週の見通しでこの週に置いていた",
     "handoff_318": "318: 本人の操作が要る",
     "handoff_318_large": "318: 大規模（週次で進め方を決める）",
+    "handoff_318_watch": "318: DM未回答（週次で判断）",
 }
 
 
@@ -490,7 +491,8 @@ def build_snapshot(
     for c in cands:
         if c["id"] in handoff:
             c["score"] += 20
-            tag = "handoff_318_large" if (handoff.get(c["id"]) or {}).get("kind") == "large" else "handoff_318"
+            kind = (handoff.get(c["id"]) or {}).get("kind")
+            tag = {"large": "handoff_318_large", "watch_weekly": "handoff_318_watch"}.get(kind, "handoff_318")
             c["reasons"] = ([{"tag": tag, "text": PICK_TEXT[tag]}] + c["reasons"])[:3]
             c["from_318"] = True
     cands.sort(key=lambda c: (-c["score"], c["title"]))

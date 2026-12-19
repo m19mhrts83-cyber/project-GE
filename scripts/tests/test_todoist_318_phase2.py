@@ -266,6 +266,17 @@ class BulkMergeTest(unittest.TestCase):
 
 
 class WeeklyHandoffTest(unittest.TestCase):
+    def test_unanswered_dm_has_weekly_judgment_reason(self):
+        now = datetime(2026, 12, 19, 9, 0, tzinfo=timezone(timedelta(hours=9)))
+        tasks = [{"id": "1", "content": "🤖 判断待ち", "labels": [], "priority": 1, "added_at": "2026-12-01T00:00:00Z"}]
+        hist = {"1": {"last_category": "2", "queue_state": "pending", "watch_ask": {"state": "weekly"}}}
+        doc = ho.handoff_doc("test", now, ho.build_weekly_handoff(hist, {"1": tasks[0]}), published=True)
+        snap = wp.build_snapshot(tasks=tasks, completed_last_week=[], pick_history={}, inlet_topics=[], today=now.date(), now=now,
+                                 handoff=ho.handoff_map(doc, now))
+        reason = snap["candidates"][0]["reasons"][0]
+        self.assertEqual(reason["tag"], "handoff_318_watch")
+        self.assertIn("週次で判断", reason["text"])
+
     def test_handoff_adds_candidate_and_reason(self):
         JST = timezone(timedelta(hours=9))
         sun = date(2026, 11, 15)

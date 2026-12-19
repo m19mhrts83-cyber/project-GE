@@ -5,10 +5,10 @@
 `orca slack post` はボットのチャット・automation の回からしか打てない（launchd からは送れない）ので2段にする:
   1. 毎朝 10:30 の 318（launchd・AI なし）が問いのカードを .jarvis_state/todoist_318/watch_outbox.json に置く
   2. ラス隊長の Orca 定時がこのスクリプトを呼ぶ:
-       check   … まだ送っていない問いがあれば exit 0（回を起こす）、無ければ exit 1（AI を使わずに飛ばす）
+       check   … 未送信の問いか、返信を確認する投稿があれば exit 0。両方無ければ exit 1
        send    … 1件ずつ `orca slack post user:<松野さん> --card-file …` で送り、watch_sent.json に印を付ける
        replies … 送った問いのスレッドを `orca slack read <ref>` で読み、番号・言葉の返事（Watch の声も）を
-                 ボタンと同じ表 watch_ask_picks に入れる（send の後に同じ回で打つ。答えの無い問いだけ・8日まで）
+                 ボタンと同じ表 watch_ask_picks に入れる（送信見送り中・週次移行後も、未回答の問いを読む）
        answer  … 1件を手で入れる（返事で起こされた時など）: ボタンと同じ表 watch_ask_picks に入れる
   翌朝の 318 が watch_sent.json（送った印）と watch_ask_picks（答え）を読み、owner_decisions → GHA reflect へ。
 
@@ -16,7 +16,7 @@
     orca automations create --bot "300品質・タスク_ラス隊長" --name "318 答え待ちDMの送信" \
       --trigger "*/10 10-12 * * *" --runs-in new \
       --precheck "python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py check" \
-      --prompt "python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py send と replies を順に実行し、結果の1行だけ報告する"
+      --prompt "python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py replies と send を順に実行する。見送り・対象なしはログのみ（Slack報告不要）"
 
 置き場（git 管理外）: .jarvis_state/todoist_318/watch_outbox.json（318 が書く）・watch_sent.json（ここが書く）
 """
@@ -113,6 +113,20 @@ def cmd_send(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int
     now = now or _now()
     cfg = wa.load_config()
     outbox, sent = _load(state_dir)
+    if not cfg["enabled"]:
+        print("318 DMは停止中")
+        return 0
+    pending = pending_count(state_dir, sent, now, cfg)
+    if pending > cfg["max_pending"] or outbox.get("paused_on") == now.date().isoformat():
+        if not dry and outbox.get("paused_on") != now.date().isoformat():
+            outbox["paused_on"] = now.date().isoformat()
+            path = state_dir / "todoist_318" / wa.OUTBOX_NAME
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(outbox, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(tmp, path)
+        print(f"318 DM見送り: 返事待ち{pending}件（上限{cfg['max_pending']}件）")
+        return 0
     todo = unsent(outbox, sent, now, cfg["send_within_hours"])
     if not todo:
         print("送る問いはありません")
@@ -138,11 +152,36 @@ def wa_write(state_dir: Path, sent: dict[str, Any]) -> None:
     path = state_dir / "todoist_318" / wa.SENT_NAME
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    # 30日より古い印は消す（ask_id は二度使わない）
-    cut = (_now() - timedelta(days=30)).isoformat()
-    keep = {k: v for k, v in sent.items() if str((v or {}).get("sent_at") or "") >= cut}
-    tmp.write_text(json.dumps(keep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    # 週次へ回した後の番号返信にも使うため、問いIDと投稿参照は保持する。
+    tmp.write_text(json.dumps(sent, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     os.replace(tmp, path)
+
+
+def unanswered(state_dir: Path, sent: dict[str, Any]) -> dict[str, Any]:
+    """送った印と翌朝の取込履歴を突き合わせる（queued は送信済みの印がある分だけ）。"""
+    hist = wa.read_json(state_dir / "todoist_318" / "history.json", {"tasks": {}})
+    by_ask = {str((r.get("watch_ask") or {}).get("ask_id")): r for r in hist.get("tasks", {}).values()
+              if (r.get("watch_ask") or {}).get("ask_id")}
+    superseded = {str(q.get("ask_id")) for r in hist.get("tasks", {}).values() for q in r.get("watch_reasked", [])}
+    out = {}
+    for aid, mark in sent.items():
+        if aid in superseded:
+            continue
+        row = by_ask.get(aid) or {}
+        q = row.get("watch_ask") or {}
+        if mark.get("reply") or q.get("state") in ("answered", "free"):
+            continue
+        if row.get("queue_state") and row["queue_state"] != "pending":
+            continue
+        out[aid] = mark
+    return out
+
+
+def pending_count(state_dir: Path, sent: dict[str, Any], now: datetime, cfg: dict[str, Any]) -> int:
+    hist = wa.read_json(state_dir / "todoist_318" / "history.json", {"tasks": {}})
+    weekly = {str((r.get("watch_ask") or {}).get("ask_id")) for r in hist.get("tasks", {}).values()
+              if (r.get("watch_ask") or {}).get("state") == "weekly"}
+    return len(set(unanswered(state_dir, sent)) - weekly)
 
 
 def insert_pick(row: dict[str, Any], env: dict[str, str] | None = None, opener: Any = None) -> str:
@@ -200,14 +239,9 @@ def cmd_replies(state_dir: Path, *, read: Callable[[str], tuple[int, str]] = orc
     if insert is None:
         insert = insert_pick
     got = free = 0
-    for aid, mark in list(sent.items()):
+    for aid, mark in unanswered(state_dir, sent).items():
         ref = str((mark or {}).get("ref") or "")
         if not ref.startswith("slack:") or (mark or {}).get("reply"):
-            continue
-        try:
-            if now - datetime.fromisoformat(str(mark.get("sent_at"))) > timedelta(days=cfg["hold_after_days"] + 1):
-                continue
-        except ValueError:
             continue
         rc, text = read(ref)
         if rc != 0:
@@ -264,9 +298,17 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as e:  # noqa: BLE001
             print(f"読めない（{type(e).__name__}）", file=sys.stderr)
             return 2
-        n = len(unsent(outbox, sent, _now(), cfg["send_within_hours"])) if cfg["enabled"] else 0
-        print(f"送る問い {n} 件")
-        return 0 if n else 1
+        now = _now()
+        pending = pending_count(state_dir, sent, now, cfg)
+        n = len(unsent(outbox, sent, now, cfg["send_within_hours"])) if cfg["enabled"] else 0
+        if pending > cfg["max_pending"] or outbox.get("paused_on") == now.date().isoformat():
+            n = 0
+        replies = sum(str(m.get("ref") or "").startswith("slack:") for m in unanswered(state_dir, sent).values())
+        if pending > cfg["max_pending"] or outbox.get("paused_on") == now.date().isoformat():
+            print(f"318 DM見送り: 返事待ち{pending}件（上限{cfg['max_pending']}件）／返事確認 {replies}件")
+        else:
+            print(f"送る問い {n} 件／返事確認 {replies}件")
+        return 0 if cfg["enabled"] and (n or replies) else 1
     if args.cmd == "send":
         return cmd_send(state_dir, dry=args.dry_run)
     import watch_ask_lib as lib  # noqa: PLC0415

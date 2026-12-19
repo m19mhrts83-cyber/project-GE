@@ -80,9 +80,33 @@ class SbW(FakeSb):
 
 
 class PureTest(unittest.TestCase):
+    def test_72_hour_boundary_and_legacy_hold_go_to_weekly(self):
+        hist = {"a": {"watch_ask": {"state": "asked", "asked_at": NOW.isoformat()}},
+                "b": {"watch_ask": {"state": "hold", "asked_at": NOW.isoformat()}}}
+        self.assertEqual(wa.hold_stale(CFG, hist, NOW + timedelta(hours=72, microseconds=-1)), 0)
+        self.assertEqual(wa.hold_stale(CFG, hist, NOW + timedelta(hours=72)), 2)
+        self.assertEqual(wa.hold_stale(CFG, hist, NOW + timedelta(hours=73)), 0)
+        self.assertEqual({r["watch_ask"]["state"] for r in hist.values()}, {"weekly"})
+
+    def test_gate_ten_allows_eleven_pauses_for_the_day(self):
+        active = {str(i): task(str(i)) for i in range(12)}
+        hist = {str(i): {"queue_state": "pending", "watch_ask": {"state": "asked"}} for i in range(10)}
+        hist["11"] = {"last_category": "2", "queue_state": "pending"}
+        res = wa.empty_result("live")
+        self.assertEqual(wa.pause_new_dm(CFG, hist, active, NOW, res), "")
+        self.assertEqual(wa.choose(CFG, wa.Deps(), hist, active, set(), NOW, res, live=False), ["11"])
+        hist["10"] = {"queue_state": "pending", "watch_ask": {"state": "asked"}}
+        paused = wa.pause_new_dm(CFG, hist, active, NOW, res)
+        self.assertEqual(wa.choose(CFG, wa.Deps(), hist, active, set(), NOW, res, live=False), [])
+        hist["10"]["watch_ask"]["state"] = "weekly"
+        wa.pause_new_dm(CFG, hist, active, NOW, res, paused)
+        self.assertEqual(wa.choose(CFG, wa.Deps(), hist, active, set(), NOW, res, live=False), [])
+        wa.pause_new_dm(CFG, hist, active, NOW + timedelta(days=1), res, paused)
+        self.assertEqual(wa.choose(CFG, wa.Deps(), hist, active, set(), NOW + timedelta(days=1), res, live=False), ["11"])
+
     def test_config_has_marks_and_shape(self):
         raw = (REPO / "config" / "todoist_318_watch_ask.yaml").read_text(encoding="utf-8")
-        for key in ("dm_user:", "per_day:", "token_env:", "hold_after_days:", "item_no:"):
+        for key in ("dm_user:", "per_day:", "token_env:", "hold_after_days:", "max_pending:", "item_no:"):
             line = next(ln for ln in raw.splitlines() if ln.startswith(key))
             self.assertIn("【差し替え】", line)
         self.assertEqual(CFG["per_day"], 3)
@@ -256,17 +280,27 @@ class FlowTest(FlowBase):
         self.assertEqual(run["counts"]["watch_answered"], 0)
         self.assertEqual(len(self.sb.inserted), 2)
 
-    def test_no_answer_for_seven_days_is_held_and_never_reasked(self):
+    def test_no_answer_is_weekly_and_never_reasked(self):
         ts = self.tasks(1)
         self.run_once(ts)
         run = self.run_once(ts, now=NOW + timedelta(days=7))
         self.assertEqual(run["counts"]["watch_held"], 1)
-        self.assertEqual(self.hist()["t0"]["watch_ask"]["state"], "hold")
+        self.assertEqual(self.hist()["t0"]["watch_ask"]["state"], "weekly")
         self.assertEqual(self.queue()["cards"], [])
         self.assertEqual(self.queue()["watch_ids"], ["t0"])
         run = self.run_once(ts, now=NOW + timedelta(days=8))
         self.assertEqual(run["counts"]["watch_sent"], 0)
         self.assertEqual(len(self.asks()), 1)
+
+    def test_slack_api_late_thread_reply_after_weekly(self):
+        ts = self.tasks(1)
+        self.run_once(ts)
+        self.run_once(ts, now=NOW + timedelta(hours=72))
+        q = self.hist()["t0"]["watch_ask"]
+        self.dm.reply(q["ts"], "2", "1896000001.000001")
+        run = self.run_once(ts, now=NOW + timedelta(days=10))
+        self.assertEqual(run["counts"]["watch_answered"], 1)
+        self.assertEqual(self.sb.inserted[0]["action"], "defer")
 
     def test_unreadable_replies_do_not_hold(self):
         ts = self.tasks(1)
@@ -479,6 +513,97 @@ class OrcaBotTest(FlowBase):
         self.assertEqual(run["counts"]["watch_held"], 1)
         self.assertEqual(self.outbox()["items"], [])
         self.assertEqual(self.queue()["watch_ids"], ["t0"])
+
+    def test_weekly_handoff_and_reply_after_thirty_days(self):
+        import jarvis_todoist_318_watch_send as ws
+
+        ts = self.tasks(1)
+        self.run_once(ts)
+        self.send(NOW)
+        aid = self.outbox()["items"][0]["ask_id"]
+        self.run_once(ts, now=NOW + timedelta(hours=72))
+        self.assertEqual(self.hist()["t0"]["watch_ask"]["state"], "weekly")
+        weekly = json.loads(self.paths.weekly_handoff.read_text())["items"]
+        self.assertEqual([(x["id"], x["kind"]) for x in weekly], [("t0", "watch_weekly")])
+        self.assertEqual(self.queue()["cards"], [])
+        self.assertEqual(self.outbox()["items"], [])
+
+        body = "[Orca: owner wrote, today]\n<<<\n2\n>>>"
+        self.assertEqual(ws.cmd_replies(self.state, read=lambda ref: (0, body),
+                                       insert=lambda row: self.picks.rows.append(row) or "ok",
+                                       now=NOW + timedelta(days=40)), 0)
+        # 保存で古い送信参照が落ちない。週次移行後も同じ問いIDに答えが付く。
+        self.assertIn(aid, json.loads((self.paths.root / wa.SENT_NAME).read_text()))
+        run = self.run_once(ts, now=NOW + timedelta(days=40))
+        self.assertEqual(run["counts"]["watch_answered"], 1)
+        self.assertEqual(self.sb.inserted[0]["action"], "defer")
+        self.assertEqual(json.loads(self.paths.weekly_handoff.read_text())["items"], [])
+        self.assertEqual(self.outbox()["items"], [])
+
+    def test_backlog_over_limit_stays_paused_after_weekly_rollover(self):
+        import jarvis_todoist_318_watch_send as ws
+
+        ts = self.tasks(12)
+        self.run_once(ts)
+        hist = self.hist()
+        marks = {}
+        for i in range(11):
+            aid = f"wa-{i + 100:016x}"
+            hist[f"t{i}"]["watch_ask"] = {"state": "asked", "ask_id": aid, "asked_at": NOW.isoformat()}
+            marks[aid] = {"sent_at": NOW.isoformat(), "ref": f"slack:T:D::{i}"}
+        self.paths.history.write_text(json.dumps({"tasks": hist}))
+        ws.wa_write(self.state, marks)
+        at = NOW + timedelta(hours=72)
+        run = self.run_once(ts, now=at)
+        self.assertEqual(run["counts"]["watch_held"], 11)
+        self.assertEqual(self.outbox()["paused_on"], at.date().isoformat())
+        self.assertEqual(self.outbox()["items"], [])
+        self.assertEqual(len(json.loads(self.paths.weekly_handoff.read_text())["items"]), 11)
+        run = self.run_once(ts, now=at + timedelta(hours=1))
+        self.assertEqual(self.outbox()["items"], [])
+        self.run_once(ts, now=at + timedelta(days=1))
+        self.assertEqual([it["task_id"] for it in self.outbox()["items"]], ["t11"])
+
+    def test_sender_gate_and_check_keep_replies_when_no_unsent(self):
+        import jarvis_todoist_318_watch_send as ws
+
+        self.run_once(self.tasks(1))
+        marks = {f"wa-{i:016x}": {"sent_at": NOW.isoformat(), "ref": f"slack:T:D::{i}"} for i in range(100, 111)}
+        ws.wa_write(self.state, marks)
+        self.assertEqual(self.send(), 0)
+        self.assertEqual(self.sent_posts, [])
+        self.assertEqual(self.outbox()["paused_on"], NOW.date().isoformat())
+        # 件数が減っても、その日の見送りは続く。翌日は10件なら送る。
+        marks.pop(next(iter(marks)))
+        ws.wa_write(self.state, marks)
+        self.send()
+        self.assertEqual(self.sent_posts, [])
+        with mock.patch.object(ws, "_now", return_value=NOW):
+            self.assertEqual(ws.main(["--state-dir", str(self.state), "check"]), 0)
+        outbox = self.outbox()
+        outbox["paused_on"] = ""
+        (self.paths.root / wa.OUTBOX_NAME).write_text(json.dumps(outbox))
+        self.send()
+        self.assertEqual(len(self.sent_posts), 1)
+
+    def test_sender_count_uses_replies_history_and_superseded_ids(self):
+        import jarvis_todoist_318_watch_send as ws
+
+        self.run_once(self.tasks(1))
+        self.send()
+        sent = json.loads((self.paths.root / wa.SENT_NAME).read_text())
+        aid = next(iter(sent))
+        self.assertEqual(ws.pending_count(self.state, sent, NOW, CFG), 1)
+        h = self.hist()
+        h["t0"]["watch_ask"]["state"] = "weekly"
+        self.paths.history.write_text(json.dumps({"tasks": h}))
+        self.assertEqual(ws.pending_count(self.state, sent, NOW, CFG), 0)
+        self.assertIn(aid, ws.unanswered(self.state, sent))
+        h["t0"]["watch_ask"]["state"] = "answered"
+        h["t0"]["watch_reasked"] = [{"ask_id": "old"}]
+        self.paths.history.write_text(json.dumps({"tasks": h}))
+        sent["old"] = {"sent_at": NOW.isoformat(), "ref": "slack:T:D::old"}
+        self.assertEqual(ws.unanswered(self.state, sent), {})
 
     def test_picks_unreadable_does_not_hold(self):
         ts = self.tasks(1)
