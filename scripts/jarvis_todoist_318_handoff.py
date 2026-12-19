@@ -191,15 +191,17 @@ def build_weekly_handoff(hist_tasks: dict[str, Any], active_by_id: dict[str, dic
             continue
         # ① の大規模（--execute-auto の実行前確認で「週次へ」にした件）も、既存タスクのまま週次計画へ
         large1 = row.get("last_category") == "1" and row.get("last_large") and (row.get("work_318") or {}).get("state") == "weekly"
-        if row.get("last_category") != "3" and not large1:
+        watch_weekly = ((row.get("watch_ask") or {}).get("state") == "weekly"
+                        and row.get("queue_state") == "pending")
+        if row.get("last_category") != "3" and not large1 and not watch_weekly:
             continue
-        out.append({"id": tid, "reason": HANDOFF_LARGE_TEXT if large1 else HANDOFF_REASON_TEXT,
-                    "detail": str(row.get("last_reason") or "")[:120], "kind": "large" if large1 else "owner",
+        out.append({"id": tid, "reason": "318: DM未回答（週次で判断）" if watch_weekly else HANDOFF_LARGE_TEXT if large1 else HANDOFF_REASON_TEXT,
+                    "detail": str(row.get("last_reason") or "")[:120], "kind": "watch_weekly" if watch_weekly else "large" if large1 else "owner",
                     "large": bool(row.get("last_large")), "since": str(row.get("last_evaluated") or "")[:10]})
     return out
 
 
-WATCH_ACTIVE = ("queued", "asked", "hold")  # jarvis_todoist_318_watch_ask.ACTIVE_STATES と同じ（queued＝ボットの送信待ち）
+WATCH_ACTIVE = ("queued", "asked", "hold", "weekly")  # jarvis_todoist_318_watch_ask.ACTIVE_STATES と同じ
 
 
 def watch_active_ids(hist_tasks: dict[str, Any], active_by_id: dict[str, dict]) -> list[str]:
