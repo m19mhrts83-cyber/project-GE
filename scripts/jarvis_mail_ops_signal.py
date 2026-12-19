@@ -182,9 +182,20 @@ def looks_auto_reply(it: dict[str, Any]) -> bool:
     return bool(_AUTO_REPLY_SUBJECT.search(str(it.get("subject") or "")))
 
 
+def is_vendor_reply(it: dict[str, Any]) -> bool:
+    """業者返信（516 の持ち物）。116 のカード・判断デスク・KPI と同じ見分け方（id か payload）。"""
+    if str(it.get("id") or "").startswith("re-vendor-"):
+        return True
+    payload = it.get("payload") if isinstance(it.get("payload"), dict) else {}
+    return bool(payload.get("re_vendor_reply"))
+
+
 def is_human_item(it: dict[str, Any]) -> bool:
     """要対応として数えるもの: パートナー、または人が書いた一般メール。"""
     if it.get("kind") == "activity":
+        return False
+    # 業者返信は 116 の赤に入れない（続く赤の決まり②・2026-12-19）。数は vendor_stale で別に出す
+    if is_vendor_reply(it):
         return False
     lane = it.get("lane") or "partner"
     if lane == "openchat":
@@ -210,7 +221,13 @@ def classify(items: Iterable[dict[str, Any]], today: date | None = None) -> dict
     today = today or datetime.now(JST).date()
     items = [i for i in items if i.get("status", "pending") == "pending" and i.get("kind") != "activity"]
     human: list[dict[str, Any]] = []
+    vendor_stale = 0
     for it in items:
+        if is_vendor_reply(it):
+            rd = received_date(it)
+            if rd and weekdays_between(rd, today) >= STALE_WEEKDAYS:
+                vendor_stale += 1
+            continue
         if not is_human_item(it):
             continue
         rd = received_date(it)
@@ -218,8 +235,9 @@ def classify(items: Iterable[dict[str, Any]], today: date | None = None) -> dict
         human.append({**it, "_age": age, "_date": rd.isoformat() if rd else ""})
     human.sort(key=lambda x: (x["_date"] or "9999", x.get("id") or ""))
     stale = [h for h in human if h["_age"] >= STALE_WEEKDAYS]
-    skim = sum(1 for i in items if i.get("kind") == "skim")
-    other = len(items) - len(human) - skim
+    skim = sum(1 for i in items if i.get("kind") == "skim" and not is_vendor_reply(i))
+    vendor = sum(1 for i in items if is_vendor_reply(i))
+    other = len(items) - len(human) - skim - vendor
     if stale:
         level = "red"
     elif human or len(items) >= BACKLOG_YELLOW:
@@ -233,6 +251,8 @@ def classify(items: Iterable[dict[str, Any]], today: date | None = None) -> dict
         "stale": stale,
         "skim": skim,
         "other": other,
+        "vendor": vendor,
+        "vendor_stale": vendor_stale,
         "partner": sum(1 for h in human if (h.get("lane") or "partner") == "partner"),
     }
 
@@ -257,6 +277,12 @@ def daily_text(s: dict[str, Any], *, desk_url: str) -> str:
     lines += [
         "",
         f"参考: 未処理 全{s['total']}件のうち 流し読み{s['skim']}・通知{s['other']}は色に入れていません（週次で片付け）",
+    ]
+    if s.get("vendor"):
+        lines.append(
+            f"参考: 業者返信 {s['vendor']}件（うち平日{STALE_WEEKDAYS}日以上 {s.get('vendor_stale', 0)}件）は 516 の持ち物なので色に入れていません"
+        )
+    lines += [
         f"次: 判断デスクで 返信／返信不要／Todoistへ を決める <{desk_url}|判断デスクを開く>",
     ]
     return "\n".join(lines)
@@ -302,6 +328,10 @@ def weekly_text(s: dict[str, Any], picks: list[dict[str, Any]], *, desk_url: str
         f"未処理 {s['total']}件: パートナー・人のメール {len(s['human'])}"
         f"（うち止まり {len(s['stale'])}）／通知 {s['other']}／流し読み {s['skim']}",
     ]
+    if s.get("vendor"):
+        lines.append(
+            f"業者返信 {s['vendor']}件（うち平日{STALE_WEEKDAYS}日以上 {s.get('vendor_stale', 0)}件）は 516 の持ち物なので色に入れていません"
+        )
     if expired:
         lines.append(f"流し読み {expired}件は{SKIM_EXPIRE_DAYS}日たったので自動で「見た」にしました")
     if picks:
