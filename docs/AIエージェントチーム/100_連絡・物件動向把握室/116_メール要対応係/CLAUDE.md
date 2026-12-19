@@ -85,9 +85,35 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
 停止: `JARVIS_MAIL_ACTION_SLACK_DISABLE=1`
 
+## 返信の下書き（estate／m19m・2026-12-20）
+
+Orca の Gmail コネクタは admin の箱しか見ないので、estate・m19m 宛のメールへの返信は下のコマンドで作る。
+
+- 返信の下書きはこのコマンドで作る。差出人は **元メールの宛先のアカウント**（`--account estate|m19m`）。違う箱だと元メールが見つからないか、宛先が合わない注意が出る
+- 件名は `Re:` を自動で付け、元メールのスレッドに入れる（threadId・In-Reply-To・References）
+- **送るのは松野さんの1通ごとの了承後**。了承の無い `--i-confirm-send` はしない。了承は1通ごと（まとめての了承で何通も送らない）
+- noreply・自動通知の宛先には下書きも作らない。admin の token では下書きも送信もしない（止まる）
+- 動作確認は `--dry-run` か、自分宛ての下書きを作って消すところまで
+
+```bash
+cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+PY=~/selenium_env/venv/bin/python
+# 1) 下書きを作る（送らない）。差出人＝元メールの宛先のアカウント（estate か m19m）
+$PY scripts/jarvis_cloud_gmail_send.py --account estate \
+  --reply-to-message <Gmail message id か Message-ID> --body-file 本文.txt --draft
+#    元メールを検索で指す時（1件に絞れないと止まる）
+$PY scripts/jarvis_cloud_gmail_send.py --account m19m \
+  --reply-search 'from:<相手> subject:<件名> newer_than:7d' --body-file 本文.txt --draft
+#    → draft_id と Gmail で開くリンクが出る。先に --dry-run で中身だけ見てもよい
+# 2) 松野さんがその1通を了承した後だけ、下書きをそのまま送る
+$PY scripts/jarvis_cloud_gmail_send.py --account estate --send-draft <draft_id>                    # 中身を出すだけ
+$PY scripts/jarvis_cloud_gmail_send.py --account estate --send-draft <draft_id> --i-confirm-send   # 送る
+```
+
 ## 7. 改善ログ
 
 | 日付 | 変更 |
+| 2026-12-20 | estate／m19m 宛のメールへの返信下書き: `jarvis_cloud_gmail_send.py` に `--account`・`--reply-to-message`／`--reply-search`・`--draft`・`--send-draft` を足した（こんぶ隊長の作業依頼）。送信は松野さんの1通ごとの了承後に `--send-draft <id> --i-confirm-send`。手順は上の「返信の下書き」 |
 | 2026-12-08 | 夜の点検に追加（松野さん決定）: Orca「111 夜のまとめ」21:10 の precheck が 116 も見る（`scripts/jarvis_night_precheck_114_116.py`）。異常＝朝バンドルの今日の区切りに `step:mail_action_slack`／`mail_action_health` の exit=0 が無い、05:00 night_triage（lane=all）の今日の要約が無い、平日なのに GHA `jarvis-mail-action-noon` が今日11時以降に post success で1回も動いていない（朝に走る前日分の遅延便は数えない）・今日の失敗。正常の晩は AI を起こさない |
 |---|---|
 | 2026-12-02 | iMessage 送信係の「Messages の操作許可が付けられない」対策。原因の見当: 係の Python（uv の python3.11）は識別子のない linker の ad-hoc 署名（`Identifier=-`）で、launchd から osascript を呼ぶと TCC が名前付きの項目を作れず、オートメーションの一覧に出ない・ダイアログも出ないまま60秒待ちになっていた。送信部分を bundle id 付きアプレット `~/Applications/JarvisiMessageSender.app`（`com.matsunoma.jarvis.imessage-sender`・Dock に出ない）に包み、係は `open -g -a` で依頼dir（`~/Library/Application Support/jarvis-imessage-sender/requests/`・700／600・番号と本文はコマンド行に出さない）を渡して結果ファイルを待つ。アプリは deadline（係の待ち時間−5秒）を過ぎた・依頼dirが消えた時は送らない（許可ダイアログを後から押しても遅れて送らない）。作る: `launchd/build_imessage_sender_app.sh`（ソースが同じなら作り直さない。作り直すと ad-hoc 署名が変わり許可は付け直し）。許可確認（送らない）: `scripts/jarvis_imessage_send_worker.py --ping` → 12/2 Orca から `ok accounts=6`（ダイアログなしで通った）。自分宛てテストの宛先 `JARVIS_IMESSAGE_SEND_TEST_TO` は電話番号のほか iMessage のメールアドレスも可（松野さんの iMessage はメールのアカウントだけ。chat.db の自分発信 `message.account` の `E:` から取り `.env.jarvis_private` に追加）。12/2 23:25 `--selftest` ok・chat.db で自分発信と受信の両方を確認 |
