@@ -16,10 +16,36 @@
           "member_name": "お知らせ見張り係",
           "kind": "review",
           "date": "2026-12-13",
+          "change": "U1・U2・U6 を確定に直す。1版の「ふるい」スクリプト（n01・n02・n04 の一部）を作成（未稼働・Orca への登録は大佐）",
+          "decided_by": "松野さん（作って・2026-12-13）",
+          "why": "アイテム510",
+          "by": "Miss Lemon（Claude Code）",
+          "pr": "1083",
+          "missing": []
+        },
+        {
+          "member": "119",
+          "member_name": "お知らせ見張り係",
+          "kind": "review",
+          "date": "2026-12-13",
           "change": "119 お知らせ見張り係の流れ図（設計中）を新規作成",
           "decided_by": "松野さん（いけとも式5ステップ・2026-12-13）",
           "why": "期限・支払い・漏洩の自動送信メールの見落としを防ぐため",
           "by": "Miss Lemon（Claude Code）",
+          "pr": "1082",
+          "missing": []
+        },
+        {
+          "member": "119",
+          "member_name": "お知らせ見張り係",
+          "kind": "stage",
+          "stage": "created",
+          "date": "2026-12-13",
+          "week_start": "2026-12-07",
+          "change": "段階: 新しく作った（設計中）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
           "pr": "",
           "missing": []
         },
@@ -253,9 +279,9 @@
         }
       ],
       "counts": {
-        "rows": 19,
-        "review": 13,
-        "stage": 6,
+        "rows": 21,
+        "review": 14,
+        "stage": 7,
         "missing": 0
       },
       "missing": [],
@@ -611,6 +637,34 @@
         {
           "member": "514",
           "member_name": "融資打診準備係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2026-12-20",
+          "week_start": "2026-12-14",
+          "change": "段階: 格上げ（候補→運用）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "514",
+          "member_name": "融資打診準備係",
+          "kind": "review",
+          "date": "2026-12-15",
+          "change": "本人了承でMac launchd毎日07:00 JSTを登録し運用へ。kickstart 1回exit 0・両ログ0行。DB読取のみ、migration未適用",
+          "decided_by": "松野さん（12/15「上げる（定時を有効にする）」）",
+          "why": "",
+          "by": "Codex",
+          "pr": "1108",
+          "missing": [
+            "なぜ"
+          ]
+        },
+        {
+          "member": "514",
+          "member_name": "融資打診準備係",
           "kind": "review",
           "date": "2026-12-13",
           "change": "メール/Notion案を打診表GETと本人依頼下書きへ変更。S7と分離",
@@ -636,12 +690,22 @@
         }
       ],
       "counts": {
-        "rows": 2,
-        "review": 1,
-        "stage": 1,
-        "missing": 0
+        "rows": 4,
+        "review": 2,
+        "stage": 2,
+        "missing": 1
       },
-      "missing": [],
+      "missing": [
+        {
+          "member": "514",
+          "member_name": "融資打診準備係",
+          "date": "2026-12-15",
+          "change": "本人了承でMac launchd毎日07:00 JSTを登録し運用へ。kicks",
+          "lack": [
+            "なぜ"
+          ]
+        }
+      ],
       "hidden": [],
       "unreadable": []
     },
@@ -915,10 +979,10 @@
     }
   ],
   "counts": {
-    "rows": 55,
-    "review": 22,
-    "stage": 33,
-    "missing": 3,
+    "rows": 59,
+    "review": 24,
+    "stage": 35,
+    "missing": 4,
     "hidden": 0,
     "unreadable": 0
   }
