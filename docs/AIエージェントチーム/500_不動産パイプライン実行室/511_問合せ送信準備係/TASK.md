@@ -1,30 +1,16 @@
-# TASK — 511 問合せ送信準備係
+# TASK — 511 問合せ催促の下書きと個別了承
 
-規格: [`30_共通Agentフォルダ規格_BCP`](../../30_共通Agentフォルダ規格_BCP_20261017.md)
+- task_id: inquiry-reminder-draft-approval
+- executor: codex
+- status: running
+- started_at: 2026-12-19
 
-| 項目 | 値 |
-|---|---|
-| task_id | （Todoist id または run_id） |
-| agent_id | 511 |
-| executor | cursor / claude_code / gencode / launchd / gha / … |
-| status | queued |
-| started_at | |
-| finished_at | |
+## 依頼・完了条件
 
-## 依頼
-
-（何をするか。入力は `input/` または外部パス）
-
-## 完了条件
-
-- [ ] 期待する成果物が `output/`（または記した外部パス）にある
-- [ ] `tests/` のチェックを通す
-- [ ] 必要なとき Slack `#report`／`#consult`／`#ops` に報告
+返事待ち7日で同一スレッドに催促下書き。1物件1回、既存メール了承経路のみで送信。
+催促後さらに7日なら見送り候補の報告だけ。113の内見催促は対象外。
+モック検証・本番読取だけのdry-run・PRチェック確認まで。マージ・本番更新・定時登録なし。
 
 ## 成果物
 
-- 
-
-## メモ・障害
-
-- 
+手順・設定・復旧の説明は [inquiry_reminder.md](./inquiry_reminder.md)。
