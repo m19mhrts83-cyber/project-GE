@@ -243,11 +243,11 @@ class SlackUnchanged(unittest.TestCase):
         p2 = c.build_proposals(text=REAL_315, kind="request", permalink="https://x/p1", when="11/2 9:00", match=m, now=NOW)[1]["body"]
         self.assertIn("追記文：11/2 9:00 の Slack で松野さんから依頼あり。", p2)
 
-    def test_consult_lines_without_comm_unchanged(self):
+    def test_consult_lines_without_comm_is_yellow(self):
         made = [{"kind": "request", "title": "315 健全化", "link": "https://x/p1"}]
         self.assertEqual(
             c.consult_lines(made, []),
-            ["【相談】312 Todoist起票整理｜起票候補 1件", "", "1. [依頼] 315 健全化  <https://x/p1|元の発言>"],
+            ["【相談】312 Todoist起票整理｜起票候補 1件", "判定: 🟡 判断待ち（候補収集は正常）", "", "1. [依頼] 315 健全化  <https://x/p1|元の発言>"],
         )
 
     def test_consult_lines_with_comm(self):
@@ -255,7 +255,16 @@ class SlackUnchanged(unittest.TestCase):
         comm = [{"label": "メール", "title": "空室のご相談", "link": "https://mail.google.com/x"}]
         lines = c.consult_lines(made, comm)
         self.assertEqual(lines[0], "【相談】312 Todoist起票整理｜起票候補 2件（Slack 1件・メール等 1件）")
-        self.assertEqual(lines[3], "2. [メール] 空室のご相談  <https://mail.google.com/x|元のメール>")
+        self.assertEqual(lines[4], "2. [メール] 空室のご相談  <https://mail.google.com/x|元のメール>")
+
+    def test_candidate_waiting_does_not_become_red(self):
+        import jarvis_slack_webhook_post as webhook
+        import jarvis_red_streaks as streaks
+        made = [{"kind": "request", "title": "動作確認", "link": "https://example.invalid/p1"}]
+        text = "\n".join(c.consult_lines(made, []))
+        posted = webhook.ensure_signal(text, "consult")
+        self.assertEqual(posted, text)
+        self.assertEqual(streaks.parse_message(posted)[0].color, "yellow")
 
     def _reflect(self, topic):
         calls = []
