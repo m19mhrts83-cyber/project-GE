@@ -2,7 +2,7 @@
 
 - task_id: inquiry-reminder-draft-approval
 - executor: codex
-- status: running
+- status: done（実装・ローカル検証。未マージPRのCI・指摘は最終報告で確認）
 - started_at: 2026-12-19
 
 ## 依頼・完了条件
@@ -14,3 +14,10 @@
 ## 成果物
 
 手順・設定・復旧の説明は [inquiry_reminder.md](./inquiry_reminder.md)。
+
+## 完了記録
+
+- PR: https://github.com/m19mhrts83-cyber/project-GE/pull/1139
+- Python対象15テスト、ダッシュボード対象7テスト、ダッシュ全470テスト、通常ビルド通過。
+- Python全体3,744テスト（7 skip）通過後、報告抑制の対象テストを追加検証。
+- 本番は件数読取のみ。送信・下書き作成・DB更新・定時登録・マージなし。

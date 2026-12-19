@@ -92,6 +92,8 @@ def cas_follow(sb: Any, deal: dict, follow: dict) -> dict:
     patch = {"summary_json": {**sj, KEY: follow}, "updated_at": inquiry.now_iso()}
     q = sb.table("kurashift_re_deals").update(patch).eq("id", deal["id"])
     q = q.eq("status", deal["status"]) if deal.get("status") is not None else q.is_("status", "null")
+    if "inquiry_status" in deal:
+        q = q.eq("inquiry_status", deal["inquiry_status"]) if deal["inquiry_status"] is not None else q.is_("inquiry_status", "null")
     if deal.get("summary_json") is None:
         q = q.is_("summary_json", "null")
     else:

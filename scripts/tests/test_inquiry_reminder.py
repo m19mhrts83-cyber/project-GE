@@ -71,7 +71,7 @@ class ReminderTest(unittest.TestCase):
 
     def test_cas_conflict_stops(self):
         sb = MagicMock()
-        sb.table.return_value.update.return_value.eq.return_value.eq.return_value.filter.return_value.execute.return_value.data = []
+        sb.table.return_value.update.return_value.eq.return_value.eq.return_value.eq.return_value.filter.return_value.execute.return_value.data = []
         with self.assertRaisesRegex(RuntimeError, "state_changed"):
             r.cas_follow(sb, deal(), {"state": "creating"})
 

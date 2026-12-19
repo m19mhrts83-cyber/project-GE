@@ -51,8 +51,11 @@ export async function applyInquiryReminder(
     .eq("id", row.id).eq("status", "pending").filter("payload", "eq", JSON.stringify(row.payload)).select("id");
   if (claim.error || claim.data?.length !== 1) return { ok: false, message: "別の処理が進行中です。再送しません" };
   const claimedSummary = { ...sj, [KEY]: { ...follow, state: "sending", send_started_at: now } };
-  const dealClaim = await sb.from("kurashift_re_deals").update({ summary_json: claimedSummary, updated_at: now })
-    .eq("id", deal.id).eq("status", deal.status).filter("summary_json", "eq", JSON.stringify(deal.summary_json)).select("id");
+  let dealClaimQuery = sb.from("kurashift_re_deals").update({ summary_json: claimedSummary, updated_at: now })
+    .eq("id", deal.id).eq("status", deal.status).filter("summary_json", "eq", JSON.stringify(deal.summary_json));
+  if ("inquiry_status" in deal) dealClaimQuery = deal.inquiry_status == null
+    ? dealClaimQuery.is("inquiry_status", null) : dealClaimQuery.eq("inquiry_status", deal.inquiry_status);
+  const dealClaim = await dealClaimQuery.select("id");
   if (dealClaim.error || dealClaim.data?.length !== 1) return { ok: false, message: "物件の状態が変わりました。送信せず確認待ちにしました" };
   try {
     // メール窓口と同じアカウント照合・宛先ガードを通し、保存済みのGmail下書き1通を送る。
