@@ -73,7 +73,14 @@ robots.txt は対象ホスト・User-Agent・具体的URLごとのクロール�
 
 条件に合う部屋は延べ236件、重複をまとめて175件。金額・建物名は OneDrive の週報だけに書いた。
 
-### 週1で動かす方式の案（未設定・松野さんの判断待ち）
+### 週1の定時実行（2026-12-19 松野さん了承「回してよい（launchd）」）
+
+- `launchd/install_vacancy_rent_watch_launchd.sh` で `com.matsunoma.jarvis.vacancy-rent-watch` を登録。毎週金曜 09:30（週1フォローの案づくり 10:00 の前）。RunAtLoad なし。
+- 実行は `launchd/vacancy_rent_watch_runner.sh`。結果と週報の下書きは OneDrive `27_空室と相場の見張り/`。ログは `~/Library/Logs/vacancy_rent_watch/`。
+- Slack へ結果は投稿しない。動かなかった時（終了コード≠0 か条件に合う部屋が0件）だけ #ops に1行。ロボット確認・HTTP 4xx のサイトは飛ばして記録し、それだけでは失敗にしない。
+- 止める: `launchd/uninstall_vacancy_rent_watch_launchd.sh`
+
+### 週1で動かす方式の案（当時の検討）
 
 推奨は **Mac の launchd**（週1回・土曜朝など）。
 
