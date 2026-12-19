@@ -253,6 +253,7 @@ class Occurrence:
                 cause=f"同じ障害が連続{self.count}回（{self.key.split('|')[-1]}）。自動対策『{remedy_id}』を停止",
                 next_action=f"原因・対策・検証結果を記録し、本人の明示承認で再開。過去の関連事例 {past} 件（{self.incident_id}）",
                 run_id=self.run_id,
+                watch_covered=True,  # 連続3回＝見張りの 614 incidents（BASE_STREAK=3）が🔴で拾う
             )
         except Exception as e:  # noqa: BLE001 — 通知の失敗で本線を落とさない
             _emergency(f"incidents suspended 通知失敗 {type(e).__name__}")

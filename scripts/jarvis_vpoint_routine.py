@@ -431,6 +431,7 @@ def main() -> int:
             system=SYS, stage="Vポイント定例", run_id=REC.run_id,
             cause=f"想定外のエラーで止まった（{type(e).__name__}）",
             next_action="ログ（~/Library/Logs/jarvis_vpoint_routine/）を確認", dry_run=dry,
+            watch_covered=True,  # 定例の失敗＝見張りの log:jarvis_vpoint_routine／614 runs が🔴で拾う
         )
         REC.finish()
         raise
