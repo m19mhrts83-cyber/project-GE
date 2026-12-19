@@ -13,8 +13,19 @@ PY="${JARVIS_PYTHON:-/Users/matsunomasaharu2/selenium_env/venv/bin/python}"
 LOG_DIR="$HOME/Library/Logs/jarvis_vendor_outreach_daily"
 mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/run_$(date +%Y%m%d).log"
+# Mac が寝ていた朝は、起きた直後（ネット未接続）に取り逃しの回が走り DNS で落ちる（2026-12-19 08:27・314 週次）。
+# 名前が引けるまで最大 3 分待ってから始める。待っても繋がらなければそのまま走らせ、失敗はログに残す。
+wait_network() {
+  local url="${JARVIS_SUPABASE_URL:-https://slack.com}" i
+  for i in {1..18}; do
+    /usr/bin/curl -s -o /dev/null --max-time 5 "$url" && return 0
+    sleep "${JARVIS_NET_WAIT_STEP_SEC:-10}"
+  done
+  return 1
+}
 {
   echo "======== $(date '+%Y-%m-%d %H:%M:%S') ========"
+  wait_network || echo "# network not ready after wait（そのまま実行）"
   JARVIS_VENDOR_LEDGER_BACKEND="${JARVIS_VENDOR_LEDGER_BACKEND:-supabase}" \
     "$PY" "$REPO_DIR/scripts/jarvis_vendor_outreach_daily_report.py" --post
 } >>"$LOG" 2>&1

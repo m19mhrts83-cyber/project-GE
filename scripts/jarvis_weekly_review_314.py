@@ -359,6 +359,24 @@ def collect_tests() -> dict[str, Any]:
     return {"total": len(results), "failed": [x for x in results if not x["ok"]]}
 
 
+def _hard_import(text: str, mod: str) -> bool:
+    """mod を必ず要る形で import しているか。
+
+    `try:` の直後の行の import（無ければ空で続ける任意の読み込み）は数えない
+    （2026-12-19: pr-portability の `try: import yaml … except: return []` を依存不足と誤検知）。
+    """
+    lines = text.splitlines()
+    pat = re.compile(rf"^\s*(import|from)\s+{re.escape(mod)}\b")
+    for i, ln in enumerate(lines):
+        if not pat.match(ln):
+            continue
+        prev = next((p.strip() for p in reversed(lines[:i]) if p.strip()), "")
+        if prev == "try:":
+            continue
+        return True
+    return False
+
+
 def collect_workflow_deps() -> list[str]:
     """workflow が呼ぶ scripts の import に対して pip 導入が足りないもの。"""
 
@@ -387,9 +405,9 @@ def collect_workflow_deps() -> list[str]:
         need = set()
         for f in seen:
             t = f.read_text(errors="ignore")
-            if re.search(r"^\s*(import|from) yaml", t, re.M):
+            if _hard_import(t, "yaml"):
                 need.add("pyyaml")
-            if re.search(r"^\s*(import|from) requests", t, re.M):
+            if _hard_import(t, "requests"):
                 need.add("requests")
         have = set()
         if re.search(r"pyyaml|PyYAML|requirements", s):
