@@ -90,7 +90,8 @@ def test_simple_yaml_matches_real_ledger():
     ids = {s["id"]: s for s in d["sites"]}
     assert set(ids) == {"techpro", "rita", "chunichi_home"}
     assert ids["techpro"]["status"] == "active" and ids["rita"]["status"] == "active"
-    assert ids["chunichi_home"]["status"] == "candidate"
+    assert ids["chunichi_home"]["status"] == "trial"
+    assert ids["chunichi_home"]["trial_until"] == "2027-01-02"
     assert ids["techpro"]["prefectures"] == ["愛知県", "岐阜県", "三重県"]
     assert ids["rita"]["access"] == ["public_html", "members_only"]
     try:

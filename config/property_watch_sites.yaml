@@ -1,12 +1,12 @@
 # 業者サイトの見回り（004 ワムウ）— 何を見るかの台帳（正本）。
 # 何を見てどう判定したかの正は KURASHIFT（ここには書かない）。
-# 読む台本: scripts/precheck_property_watch.py（status: active のサイトだけ見る）。
+# 読む台本: scripts/precheck_property_watch.py（status: active と試行中の trial のサイトを見る）。
 # 物件名・金額・業者の連絡先はここに書かない。
 # 形は単純な YAML に限る（PyYAML が無い Mac の python3 でも台本の簡易読み取りで読めるように）:
 #   上の段は「キー: 値」、sites は「- キー: 値」の並び、リストは [a, b] の1行で書く。
 #
 # access: public_json（公開JSON）/ public_html（公開HTML一覧）/ members_only（会員限定あり）
-# status: active（毎回見る）/ trial（試し・trial_until まで）/ candidate（足すか判断待ち・見ない）/ removed（外した）
+# status: active（毎回見る）/ trial（試し・trial_until まで見る。初回の物件は基準として新着に数えない）/ candidate（足すか判断待ち・見ない）/ removed（外した）
 version: 1
 updated: 2026-12-19
 sites:
@@ -36,7 +36,9 @@ sites:
     prefectures: []
     key_prefix: chh
     access: [public_html]
-    status: candidate
-    added_on: null
-    trial_until: null
-    notes: 足すかは松野さんの判断待ち。読み取りは未実装。物件IDの形は 230355-15。対象県は未確認。
+    status: trial
+    added_on: 2026-12-19
+    trial_until: 2027-01-02
+    trial_yield_min: 13
+    trial_min_reads: 10
+    notes: 2週間の試行（12/19 松野さん）。収益系だけ数え、戸建・土地は一覧の件数だけ。詳細は新着か値段が変わった物だけ読む。キーは chh:<物件ID>（例 230355-15）。対象県は未確認。
