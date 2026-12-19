@@ -14,7 +14,8 @@ export const STAGE_LABEL: Record<Stage, string> = {
 
 export const STAGE_MARK: Record<Stage, string> = { rasu: "🔴", owner: "🙏", yellow: "🟡", resolved: "✅" };
 
-export const DEFAULT_LINE_DAYS = 3;
+/** 2026-12-19 4者協議: ラス隊長が手を打ってから3日＝赤が出てから6日目で松野さんへ上げる */
+export const DEFAULT_LINE_DAYS = 6;
 
 export type RedSignalRow = {
   id: string;
@@ -76,7 +77,7 @@ export function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY);
 }
 
-/** 線の日数（sync_meta.red_streak_settings）。読めない・変な値は既定 3日 */
+/** 線の日数（sync_meta.red_streak_settings）。読めない・変な値は既定 6日 */
 export function parseLineDays(raw: string | null | undefined): number {
   try {
     const n = Number((JSON.parse(raw || "{}") as { line_days?: unknown }).line_days);

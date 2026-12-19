@@ -1364,7 +1364,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       stale: age.hours != null && age.hours > 13,
       source: "Slack #ops・#consult・#report・#ai-hub の 🔴 → Supabase red_signals（scripts/jarvis_red_streaks.py・GHA 1日3回）",
       definition:
-        "同じ見出し・社員番号の 🔴 を1つの信号にまとめ、初めて赤の日から何日続いたかを数える。🟢が来たら終わり（🟡では終わらない）、8日赤が来なければ解消。線の日数は4者協議で決まるまで既定3日（sync_meta.red_streak_settings）。",
+        "同じ見出し・社員番号の 🔴 を1つの信号にまとめ、初めて赤の日から何日続いたかを数える。🟢が来たら終わり（🟡では終わらない）、8日赤が来なければ解消。線は赤が出てから6日目（12/19 の4者協議: ラス隊長が手を打ってから3日。sync_meta.red_streak_settings）。",
       href: "/kpi/red",
     });
   }
