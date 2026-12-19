@@ -25,10 +25,10 @@ const base = {
   updated_at: null,
 };
 
-test("parseLineDays: 既定は3日・変な値も3日", () => {
-  assert.equal(parseLineDays(null), 3);
-  assert.equal(parseLineDays("{"), 3);
-  assert.equal(parseLineDays('{"line_days":0}'), 3);
+test("parseLineDays: 既定は6日・変な値も6日", () => {
+  assert.equal(parseLineDays(null), 6);
+  assert.equal(parseLineDays("{"), 6);
+  assert.equal(parseLineDays('{"line_days":0}'), 6);
   assert.equal(parseLineDays('{"line_days":5}'), 5);
 });
 
@@ -81,4 +81,12 @@ test("cardNumbers: 7日前と比べる", () => {
   assert.equal(c.prevOver, 4);
   assert.equal(c.prevOpen, 6);
   assert.deepEqual(c.spark, [2, 4, 1]);
+});
+
+test("viewSignal: 線6日（12/19 4者協議）では6日目から線越え", () => {
+  const five = viewSignal({ ...base, first_red_on: "2026-12-14" }, undefined, "2026-12-18", 6);
+  assert.equal(five.days, 5);
+  assert.equal(five.overLine, false);
+  assert.equal(five.nextLook, "2026-12-19");
+  assert.equal(viewSignal({ ...base, first_red_on: "2026-12-13" }, undefined, "2026-12-18", 6).overLine, true);
 });

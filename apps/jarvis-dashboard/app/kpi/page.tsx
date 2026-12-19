@@ -11,8 +11,12 @@ import {
   BACKUP_TARGETS,
   backupHealth,
   backupWeekly,
-  buyFunnelWeekly,
+  buyFunnelFromCounts,
+  DEAL_KEPT_FILTER,
   limitHitsWeekly,
+  WAIT_ALL_METRIC,
+  waitPrev,
+  weekRangesJst,
   waitDays,
   waitStats,
   type HeartbeatLite,
@@ -102,12 +106,36 @@ async function fetchDecisions(sb: Sb, sinceIso: string): Promise<{ rows: Decisio
       .select("decided_at,source,psrc:payload->>source,by:payload->>decided_by,sd:payload->>source_detail")
       .gte("decided_at", sinceIso)
       .order("decided_at", { ascending: true })
+      .order("id", { ascending: true }) // 同じ時刻の行がページの境目で重複・欠けしないように
       .range(page * 1000, page * 1000 + 999);
     if (error) return { rows, error: error.message };
     rows.push(...((data || []) as DecisionRow[]));
     if (!data || data.length < 1000) break;
   }
   return { rows };
+}
+
+/**
+ * 買い進めの手数: 週ごとの件数だけを数える（count=exact・head）。
+ * 行を読むと Supabase の1回の上限（1000行）で途中までしか読めず、週ごとの数が壊れていた（アイテム457 の土曜の見直し）。
+ */
+async function fetchDealWeekly(sb: Sb, weeks: string[]) {
+  const errors: string[] = [];
+  const cnt = async (col: "created_at" | "inquiry_sent_at", from: string, to: string | null, kept = false) => {
+    let q = sb.from("kurashift_re_deals").select("id", { count: "exact", head: true }).gte(col, from);
+    if (to) q = q.lt(col, to);
+    if (kept) q = q.or(DEAL_KEPT_FILTER);
+    const { count, error } = await q;
+    if (error) errors.push(error.message);
+    return error ? null : (count ?? 0);
+  };
+  const counts = await Promise.all(
+    weekRangesJst(weeks).map(async (r) => {
+      const [all, kept, inq] = await Promise.all([cnt("created_at", r.from, r.to), cnt("created_at", r.from, r.to, true), cnt("inquiry_sent_at", r.from, r.to)]);
+      return { all, kept, inq };
+    }),
+  );
+  return { ...buyFunnelFromCounts(counts), error: errors[0] ?? null };
 }
 
 function yen(n: number) {
@@ -195,7 +223,7 @@ function Card({ c }: { c: KpiCard & { signal: KpiSignal; graduatedOn?: string } 
       </header>
       <div className={`kpi-hero${noData ? " is-empty" : ""}`}>
         <span className="kpi-big">{c.value}</span>
-        {d ? <span className={`kpi-delta j${d.judge ?? "n"}`}>{d.text}</span> : null}
+        {d ? <span className={`kpi-delta j${d.judge ?? "n"}`}>{d.text}</span> : !noData && c.deltaNote ? <span className="kpi-delta jn">（{c.deltaNote}）</span> : null}
       </div>
       {c.valueLabel ? <p className="kpi-value-label">{c.valueLabel}</p> : null}
       {a != null ? (
@@ -475,11 +503,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       .neq("source", "writer")
       .gte("day", weeks9[0])
       .limit(500),
-    sb
-      .from("kurashift_re_deals")
-      .select("created_at,inquiry_sent_at")
-      .or(`created_at.gte.${since},inquiry_sent_at.gte.${since}`)
-      .limit(3000),
+    fetchDealWeekly(sb, weeks9),
     sb
       .from("triage_items")
       .select("id,lane,kind,subject,from_email,original_body,payload,created_at")
@@ -489,7 +513,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
     sb
       .from("metrics")
       .select("metric,entity,recorded_at,value")
-      .in("metric", ["kpi_wait_median_days", "kpi_todoist_overdue", "ai_usage_limit_hits"])
+      .in("metric", ["kpi_wait_median_days", WAIT_ALL_METRIC, "kpi_todoist_overdue", "ai_usage_limit_hits"])
       .gte("recorded_at", weeks9[0])
       .order("recorded_at", { ascending: true }),
     // アイテム458: 週1の1問・見直し待ちの判断の数・全体の返済比率（月1・最新の1件）
@@ -1114,8 +1138,13 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
     const all = [...(orcaOk ? (orcaDays as number[]) : []), ...(deskOk ? deskDays : [])];
     const st = waitStats(all);
     const missing = [!orcaOk ? "Orca の Needs you（Mac の写しが未着）" : "", !deskOk ? "デスクの確認待ち（取得失敗）" : ""].filter(Boolean);
-    const hist = extraMet.filter((r) => r.metric === "kpi_wait_median_days").map((r) => ({ day: r.recorded_at, value: Number(r.value) }));
-    const weekly = weeklyLast(hist, weeks9);
+    // 推移・前週比は合算（Orca＋デスク）の記録だけで出す。Orca だけの kpi_wait_median_days とは物差しが違うので混ぜない
+    const histAll = extraMet.filter((r) => r.metric === WAIT_ALL_METRIC).map((r) => ({ day: r.recorded_at, value: Number(r.value) }));
+    const weekly = weeklyLast(histAll, weeks9);
+    const histOrca = extraMet.filter((r) => r.metric === "kpi_wait_median_days").map((r) => ({ day: r.recorded_at, value: Number(r.value) }));
+    const orcaWeekly = weeklyLast(histOrca, weeks9);
+    const orcaPrev = orcaWeekly.length > 1 ? orcaWeekly[orcaWeekly.length - 2] : null;
+    const wp = waitPrev(weekly, orcaOk && deskOk);
     const none = !orcaOk && !deskOk;
     cards.push({
       id: "owner_wait",
@@ -1123,38 +1152,45 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       value: none ? "取得失敗" : st.median == null ? "待ちなし" : `${st.median}日`,
       valueLabel: none ? undefined : `松野さんの判断待ち ${st.n}件の待ち日数の中央値（3日超 ${st.over3}件）`,
       num: none ? null : (st.median ?? 0),
-      prev: weekly.length > 1 ? weekly[weekly.length - 2] : null,
+      prev: wp.prev,
+      deltaNote: wp.note,
       unit: "日",
       digits: 1,
       better: "down",
       goal: 1,
       sparkDates: sparkDatesW,
-      detail: none ? "どちらの元も読めませんでした" : `Orca の Needs you ${orcaOk ? (orcaDays as number[]).length : "記録なし"}件・デスクの確認待ち ${deskOk ? deskRows.length : "取得失敗"}件`,
+      detail: none
+        ? "どちらの元も読めませんでした"
+        : `Orca の Needs you ${orcaOk ? (orcaDays as number[]).length : "記録なし"}件・デスクの確認待ち ${deskOk ? deskRows.length : "取得失敗"}件` +
+          (wp.note && orcaPrev != null ? `。参考: 先週の Orca だけの中央値 ${orcaPrev}日（物差しが違うので比べない）` : ""),
       issue: missing.length ? `${missing.join("・")}を数えられていない` : st.over3 > 0 ? `3日を超えて待っている判断が ${st.over3}件（目標 0）` : null,
       target: "中央値 1日以内・3日超 0件",
       state: none ? "unconnected" : (st.median ?? 0) <= 1 && st.over3 === 0 ? "ok" : "behind",
       delta: null,
       spark: weekly,
-      sparkLabel: "中央値（Orca の Needs you だけ・週の最後の値）",
+      sparkLabel: "中央値（Orca＋デスクの合算・週の最後の値）",
       freshness: mac?.generated_at ? `Orca 写し ${formatJstYmdHm(mac.generated_at)}` : "—",
       stale: !mac?.generated_at,
       source: "Orca のアイテム（status=needs_you・Mac の scripts/jarvis_kpi_mac_push.py）と triage_items（status=pending・人が見るべき物＝lib/deskWorthy）",
       definition:
-        "待ち日数＝Orca は最後に動いた日から、デスクは受け取った日から今まで。取れる物から数える: Orca の Needs you とデスクの確認待ち。Todoist・ループウェアの他の確認待ちはまだ入れていない（取れたら足す）。元が読めない時は 0 にせず「数えられていない」と出す。推移は Orca の分だけ（デスクは過去の値を残していない）。",
+        `待ち日数＝Orca は最後に動いた日から、デスクは受け取った日から今まで。取れる物から数える: Orca の Needs you とデスクの確認待ち。Todoist・ループウェアの他の確認待ちはまだ入れていない（取れたら足す）。元が読めない時は 0 にせず「数えられていない」と出す。推移と前週比は合算の中央値（metrics ${WAIT_ALL_METRIC}・Mac の scripts/jarvis_kpi_mac_push.py --push が毎日残す）だけで出す。2026-12-19 までの推移は Orca の分だけ（kpi_wait_median_days）で物差しが違うため、合算の記録が前週分そろうまでは前週比を出さない。`,
       href: "/mail",
     });
   }
 
   /* L. 買い進めの手数（アイテム457） */
   {
-    const f = buyFunnelWeekly((dealRes.data || []) as { created_at?: string | null; inquiry_sent_at?: string | null }[], weeks9);
+    const f = dealRes;
     const li = weeks9.length - 1;
-    const failed = !!dealRes.error;
+    const failed = f.failed;
+    const wk = (arr: number[]) => arr.slice(-4).join("→");
     cards.push({
       id: "buy_funnel",
       name: "買い進めの手数",
       value: failed ? "取得失敗" : `問合せ ${f.inq[li]}件`,
-      valueLabel: failed ? undefined : `今週（途中） 候補 ${f.cand[li]}件 → 問合せ ${f.inq[li]}件 → 内見 記録なし → 買付 記録なし`,
+      valueLabel: failed
+        ? undefined
+        : `今週（途中） 取り込み ${f.all[li]}件（見送らず残った ${f.kept[li]}件） → 問合せ ${f.inq[li]}件 → 内見 記録なし → 買付 記録なし`,
       num: failed ? null : f.inq[li],
       prev: failed ? null : f.inq[li - 1],
       unit: "件",
@@ -1162,21 +1198,21 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       sparkDates: sparkDatesW,
       detail:
         (failed
-          ? `案件の表を読めませんでした（${dealRes.error?.message.slice(0, 60)}）`
-          : `候補（週ごと）: ${f.cand.slice(-4).join("→")}・問合せ（週ごと）: ${f.inq.slice(-4).join("→")}`) +
+          ? `案件の表を読めませんでした（${(f.error || "件数の一部が取れない").slice(0, 60)}）`
+          : `取り込み全件（週ごと）: ${wk(f.all)}・見送らず残った（週ごと）: ${wk(f.kept)}・問合せ（週ごと）: ${wk(f.inq)}`) +
         `。全体の返済比率（月1）: ${
           repayRes.error ? "取得失敗" : repayRes.data?.length ? `${Number(repayRes.data[0].value)}%（${String(repayRes.data[0].recorded_at).slice(0, 7)}）` : "記録なし"
         }`,
-      target: "手数の目標は未定（前半＝候補・問合せから数える）",
+      target: "手数の目標は未定（前半＝取り込み・見送らず残った・問合せから数える）",
       draft: true,
       state: failed ? "unconnected" : "draft",
       delta: null,
       spark: failed ? [] : f.inq,
       sparkLabel: "問合せを送った件数（週ごと）",
       freshness: "案件の表 kurashift_re_deals",
-      source: "kurashift_re_deals（候補＝作成日・問合せ＝inquiry_sent_at）",
+      source: "kurashift_re_deals（取り込み＝作成日・見送らず残った＝status が passed 以外・問合せ＝inquiry_sent_at。週ごとに件数だけ数える）",
       definition:
-        "全体の返済比率は月1で1行（metrics kpi_repayment_ratio・Mac の scripts/jarvis_owner_checkin.py ratio で書く。取れなければ「記録なし」）。週ごとの 候補→問合せ→内見→買付。候補＝その週に案件の表へ入った件数、問合せ＝問合せを送った件数。内見・買付は記録の口が無いので「記録なし」と出し、0 とは書かない（口ができたら数える）。数の目標は未定。",
+        "全体の返済比率は月1で1行（metrics kpi_repayment_ratio・Mac の scripts/jarvis_owner_checkin.py ratio で書く。取れなければ「記録なし」）。週ごとの 取り込み→問合せ→内見→買付。取り込み全件＝その週に案件の表へ入った全行（見送り済みも含む）。見送らず残った＝そのうち今の状態が見送り（status=passed）でない件数（状態は今の値で数える）。問合せ＝その週に問合せを送った件数。件数は週ごとに数だけ数える（行を読むと1回の上限 1000行で切れるため）。内見・買付は記録の口が無いので「記録なし」と出し、0 とは書かない（口ができたら数える）。数の目標は未定。",
       href: "/properties",
     });
   }
@@ -1364,7 +1400,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       stale: age.hours != null && age.hours > 13,
       source: "Slack #ops・#consult・#report・#ai-hub の 🔴 → Supabase red_signals（scripts/jarvis_red_streaks.py・GHA 1日3回）",
       definition:
-        "同じ見出し・社員番号の 🔴 を1つの信号にまとめ、初めて赤の日から何日続いたかを数える。🟢が来たら終わり（🟡では終わらない）、8日赤が来なければ解消。線の日数は4者協議で決まるまで既定3日（sync_meta.red_streak_settings）。",
+        "同じ見出し・社員番号の 🔴 を1つの信号にまとめ、初めて赤の日から何日続いたかを数える。🟢が来たら終わり（🟡では終わらない）、8日赤が来なければ解消。線は赤が出てから6日目（12/19 の4者協議: ラス隊長が手を打ってから3日。sync_meta.red_streak_settings）。",
       href: "/kpi/red",
     });
   }

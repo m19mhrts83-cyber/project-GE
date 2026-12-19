@@ -723,7 +723,7 @@ def consult_lines(made: list[dict[str, Any]], comm_made: list[dict[str, Any]]) -
     head = f"【相談】312 Todoist起票整理｜起票候補 {total}件"
     if comm_made:
         head += f"（Slack {len(made)}件・メール等 {len(comm_made)}件）"
-    lines = [head, ""]
+    lines = [head, "判定: 🟡 判断待ち（候補収集は正常）", ""]
     i = 0
     for f in made:
         i += 1

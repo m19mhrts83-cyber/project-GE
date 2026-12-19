@@ -94,9 +94,9 @@ agents:
     path: 100_連絡・物件動向把握室/111_パートナー連絡整理係
     flowforge_id: flow_AZNxdNkT5-DNZyL5pK4AMrbj
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_AZNxdNkT5-DNZyL5pK4AMrbj
-    status: 運用確認
+    status: 運用
     report: report
-    note: 定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。運用確認中。LLM不使用。
+    note: 定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。2026-12-19 運用へ（松野さん了承・300室が点検：12/5〜12/18 昼GHA14回・夜14晩とも成功、夜は0件も1行報告）。LLM不使用。112 の LINE 同期の見張りを含む（2026-12-19 に112を111へまとめた）。
     trigger: 時間＋変化
     tool_assigned: gha
     tool_fit: A+B
@@ -107,13 +107,14 @@ agents:
     path: 100_連絡・物件動向把握室/112_LINE同期監視係
     flowforge_id: flow_OOxjAupKzLROOX30fZVV6Mzo
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_OOxjAupKzLROOX30fZVV6Mzo
-    status: 候補
+    status: 停止（111へ統合 2026-12-19）
     report: ops
     trigger: 時間＋異常
     tool_assigned: gencode
     tool_fit: B
     tool_notes: LINE健全性。Mac必須→当面GenCode/Jarvis CLI
-    schedule: パートナー確認ついで
+    schedule: なし（111 のパートナー確認に統合）
+    note: 【111へ統合】2026-12-19 松野さん決定で LINE 同期の見張りをパートナー連絡整理係（111）にまとめた。正は111。112 は独自の定時・スクリプトを持っていなかった（候補のまま）。フォルダは残す。
   '113':
     name: 物件買進め確認係
     path: 100_連絡・物件動向把握室/113_物件買進め確認係

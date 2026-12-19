@@ -1,5 +1,13 @@
 #!/usr/bin/env python3
-"""判断 DM を「番号の文」で送る。既定はボタン無し（2026-12-17 松野さん：ボタンは画面が切り替わってやりづらい）。
+"""判断 DM を「番号の文」で送る。既定は 30 分ごとの「まとめ通知」に積む（2026-12-19・アイテム554）。
+
+  松野さん 12/19「通知がいっぱい来て反応するのが嫌になる。集約して、1個1個判断できる形で、30分に1回くらいに」
+  → 呼び出し方（引数）は今のまま。既定は即送信をやめ、待ち行列（.jarvis_state/watch_ask/queue.jsonl）に積む。
+    30分ごとに scripts/watch_ask_digest.py send が 1 通（5問まで）にまとめて送る。返事は「A1 B2」。
+  → `--now` を付けた時だけ、今すぐ 1 通で送る（締切が今日の物・お知らせ見張り係の急ぎ用）。--buttons も今すぐ 1 通。
+  以下は 1 通で送る時（--now）のカードの説明。
+
+判断 DM を「番号の文」で送る。既定はボタン無し（2026-12-17 松野さん：ボタンは画面が切り替わってやりづらい）。
 
 通知に出る先頭（カードの題と本文）に【ボット・アイテムN】問い と「1 …」「2 …」を出し、
 「→ 番号か言葉で返信（音声でOK）」だけを添える。番号で返信した時は、DM の返事でボットが起きる（watch-ask の「受ける」）。
@@ -11,7 +19,8 @@
       --question "問い" --option "選択A" --option "選択B" --recommend 1
   試し: --item test（題は【大佐・試し】）
   --buttons: iPhone 用のボタンも付ける（既定は付けない）
-  --dry-run: カードを作って表示するだけ（署名は伏せる）。送らない
+  --now: まとめを待たず、今すぐ 1 通で送る（急ぎだけ）。付けなければ待ち行列に積む
+  --dry-run: カードを作って表示するだけ（署名は伏せる）。送らない・積まない
 
 宛先: 既定は .env.jarvis_private の MATSUNO_SLACK_USER_ID（値はリポに書かない）。--to で上書き。
 
@@ -141,7 +150,7 @@ def post(to: str, card: dict[str, Any], runner: Any = None) -> tuple[int, str]:
     return 0, ref
 
 
-def sent_record(ask_id: str, bot_id: str, bot_name: str, item: str, card: dict[str, Any], options: list[str], recommend: int | None, ref: str, triage_ids: list[str] | None = None) -> dict[str, Any]:
+def sent_record(ask_id: str, bot_id: str, bot_name: str, item: str, card: dict[str, Any], options: list[str], recommend: int | None, ref: str, triage_ids: list[str] | None = None, question: str = "", queued: bool = False) -> dict[str, Any]:
     rec = {
         "ask_id": ask_id,
         "event": "sent",
@@ -154,6 +163,10 @@ def sent_record(ask_id: str, bot_id: str, bot_name: str, item: str, card: dict[s
         "ref": ref,
         "posted_at": lib.now_iso(),
     }
+    if question:
+        rec["question"] = question.strip()
+    if queued:
+        rec["queued"] = True
     if triage_ids:
         rec["triage_ids"] = list(triage_ids)
     return rec
@@ -257,6 +270,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--recommend", type=int)
     ap.add_argument("--triage-id", action="append", default=[], help="紐付ける判断デスクの行（triage_items.id）。繰り返し可。1つだけの時、答えで自動で回答済みになる")
     ap.add_argument("--to", help=f"宛先（user:… など）。既定は {TO_ENV} から")
+    ap.add_argument("--now", action="store_true", help="まとめを待たず今すぐ 1 通で送る（急ぎだけ）")
     ap.add_argument("--buttons", action="store_true", help="iPhone 用の URL ボタンも付ける（既定は付けない。署名の鍵が要る）")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(args)
@@ -288,6 +302,15 @@ def main(argv: list[str] | None = None) -> int:
         print(masked(card))
         print(f"ask_id={ask_id}（送っていない）")
         return 0
+    if not (a.now or a.buttons or a.to):
+        # 既定：まとめ通知の待ち行列に積む（送るのは watch_ask_digest.py）
+        ledger, queue = lib.Ledger(), lib.Queue()
+        ledger.append(sent_record(ask_id, a.bot_id, a.bot_name, a.item, card, a.option, a.recommend, "", tids, a.question, queued=True))
+        queue.enqueue(ask_id, a.bot_id, a.item)
+        old = lib.supersede(ledger, queue, a.bot_id, a.item, keep=ask_id)
+        print(f"Queued: 次のまとめ（30分ごと・夜は7時）で送る。急ぎは --now{f'（同じアイテムの古い問い {len(old)} 件は外した）' if old else ''}")
+        print(f"ask_id={ask_id}")
+        return 0
     to = (a.to or "").strip()
     if not to:
         uid = (os.environ.get(TO_ENV) or "").strip()
@@ -297,7 +320,9 @@ def main(argv: list[str] | None = None) -> int:
         to = f"user:{uid}"
     rc, ref = post(to, card)
     if rc == 0:
-        lib.Ledger().append(sent_record(ask_id, a.bot_id, a.bot_name, a.item, card, a.option, a.recommend, ref, tids))
+        ledger = lib.Ledger()
+        ledger.append(sent_record(ask_id, a.bot_id, a.bot_name, a.item, card, a.option, a.recommend, ref, tids, a.question))
+        lib.supersede(ledger, lib.Queue(), a.bot_id, a.item, keep=ask_id)  # 同じアイテムの古い積みは外す
         print(f"ask_id={ask_id}")
         if not ref:
             print("（Slack の参照が取れず、答えた時の印は付けられない）", file=sys.stderr)

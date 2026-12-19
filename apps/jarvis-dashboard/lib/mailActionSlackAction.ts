@@ -2,6 +2,7 @@
  * メール要対応 — Slack から返信／見送り／Todoist 追加
  * 署名はメール窓口の鍵（MAIL_ACTION_TOKEN。lib/actionKeys.ts）
  */
+import { applyInquiryReminder } from "@/lib/inquiryReminder";
 import { checkLink, signLink, type LinkCheck } from "@/lib/actionKeys";
 import { isChatworkRow, postChatworkMessage, roomLabel } from "@/lib/chatworkSend";
 import { loadChatworkRooms, loadPartyPhones } from "@/lib/commHistoryServer";
@@ -705,6 +706,13 @@ export async function applyMailActionSlack(
   const payload = asPayload(row.payload);
   const source = opts?.source || "slack_ma";
   const now = new Date().toISOString();
+
+  if (payload.inquiry_reminder) {
+    if (action !== "reply") return { ok: false, message: "催促は内容確認後の個別了承だけで送信できます" };
+    const result = await applyInquiryReminder(sb, row, opts || {});
+    if (result.ok) revalidateMailActionPaths();
+    return result;
+  }
 
   if (action === "skip") {
     const learn = await recordMailSkipLearn(

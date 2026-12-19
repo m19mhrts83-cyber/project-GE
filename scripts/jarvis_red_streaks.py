@@ -10,7 +10,7 @@
   python3 scripts/jarvis_red_streaks.py collect --push             # Supabase へ保存（GHA が1日3回）
   python3 scripts/jarvis_red_streaks.py list                       # 今赤の信号を表示（ID・日数・段階）
   python3 scripts/jarvis_red_streaks.py set --id <ID> --stage owner --next 2026-12-22 --by ラス隊長 --note "..."
-  python3 scripts/jarvis_red_streaks.py line --days 4 --by 大佐   # 上げる線の日数を変える（既定 3日）
+  python3 scripts/jarvis_red_streaks.py line --days 6 --by 大佐   # 上げる線の日数を変える（既定 6日・12/19 4者協議）
 
 データの元（2026-12-18 に調べた結果）:
   赤の判定は各スクリプトの中で決まり、履歴として残るのは Slack の投稿だけ
@@ -64,7 +64,7 @@ CHANNELS = {"ops": "C0C88A6CWQH", "consult": "C0C7R0UF3MM", "report": "C0C866FNU
 START = date(2026, 12, 4)  # 松野さんが「12/4 以降」と決めた起点
 FETCH_DAYS = 35  # 毎回 Slack を読み直す日数（それより古い分は表にある）
 GAP_DAYS = 8
-DEFAULT_LINE_DAYS = 3
+DEFAULT_LINE_DAYS = 6  # 2026-12-19 4者協議: ラス隊長が手を打ってから3日＝赤が出てから6日目
 STAGES = {
     "rasu": "ラス隊長が対応中",
     "owner": "松野さんの判断待ち",
