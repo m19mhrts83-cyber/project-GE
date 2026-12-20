@@ -94,6 +94,19 @@ class CommandTests(unittest.TestCase):
         c = L.launch_cmd("claude_code", Path("/tmp/w"), "x")
         self.assertEqual(c[:2], ["claude", "-p"])
         self.assertNotIn("--dangerously-skip-permissions", c)
+        # 許可の一覧は1つの値（空白入りの規則が割れない）
+        i = c.index("--allowedTools")
+        self.assertIn("Bash(gh pr create:*)", c[i + 1])
+        self.assertIn("Bash(mv:*)", c[i + 1])
+        self.assertEqual(len(c), i + 2)
+
+    def test_claude_args_env_keeps_quoted_list(self):
+        os.environ["JARVIS_DISPATCH_CLAUDE_ARGS"] = "--allowedTools 'Read,Bash(gh pr view:*)'"
+        try:
+            c = L.launch_cmd("claude_code", Path("/tmp/w"), "x")
+        finally:
+            os.environ.pop("JARVIS_DISPATCH_CLAUDE_ARGS", None)
+        self.assertEqual(c[3:], ["--allowedTools", "Read,Bash(gh pr view:*)"])
 
     def test_real_launch_needs_enable_flag(self):
         os.environ.pop("JARVIS_DISPATCH_LAUNCH_ENABLE", None)
