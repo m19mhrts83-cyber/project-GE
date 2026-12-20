@@ -27,6 +27,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import urllib.parse
@@ -193,11 +194,17 @@ def agent_prompt(it: dict[str, Any], branch: str) -> str:
     )
 
 
+DEFAULT_CLAUDE_ARGS = ("--permission-mode acceptEdits "
+                       "--allowedTools 'Bash(git:*),Bash(gh pr create:*),Bash(python3:*),Bash(mv:*)'")
+
+
 def launch_cmd(agent: str, workdir: Path, prompt: str) -> list[str]:
     if agent == "codex":
         return ["codex", "exec", "--cd", str(workdir), "--full-auto", prompt]
-    extra = (os.environ.get("JARVIS_DISPATCH_CLAUDE_ARGS")
-             or "--permission-mode acceptEdits --allowedTools Bash(git:*),Bash(gh pr create:*),Bash(python3:*)").split()
+    # 許可の一覧は1つの値で渡す（空白で割ると「Bash(gh pr create:*)」が3つに割れて効かない。
+    # 2.1.333 以降の claude は複数の値に割れた一覧で起動を止めることがある）。
+    # 2.1.340 から acceptEdits でも mv は確認待ち＝-p では拒否になるので、以前どおり Bash(mv:*) を足す。
+    extra = shlex.split(os.environ.get("JARVIS_DISPATCH_CLAUDE_ARGS") or DEFAULT_CLAUDE_ARGS)
     return ["claude", "-p", prompt, *extra]
 
 
