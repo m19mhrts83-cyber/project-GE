@@ -140,7 +140,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--from", dest="from_agent", help="本来の担当（ホーク・ジュゲム・大佐・番頭）")
     ap.add_argument("--to", dest="to_agent", help="代わった者（Orca・番頭・大佐・ホーク）")
     ap.add_argument("--model", help="代わりに使ったモデル")
-    ap.add_argument("--reason", help="なぜ（残量18% など）")
+    ap.add_argument("--reason", help="なぜ（残量18%% など）")
     ap.add_argument("--result", help="done / partial / failed / skipped（既定 done）")
     ap.add_argument("--absent", metavar="名前", help="この者が今いない")
     ap.add_argument("--present", metavar="名前", help="この者が戻った")

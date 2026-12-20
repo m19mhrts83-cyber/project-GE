@@ -591,8 +591,8 @@ def parse_schedule_time(schedule_str):
     
     # "MM/DD HH:MM" 形式
     try:
-        parsed = datetime.strptime(schedule_str, "%m/%d %H:%M")
-        scheduled = parsed.replace(year=now.year)
+        # 年を付けてから読む（3.15 から年の無い %d は ValueError。2/29 も読める）
+        scheduled = datetime.strptime(f"{now.year}/{schedule_str}", "%Y/%m/%d %H:%M")
         
         # 過去の日付の場合は翌年にする
         if scheduled < now:
