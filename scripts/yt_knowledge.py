@@ -284,8 +284,9 @@ def usage_window(raw, now=None, thresholds=None, record=True, root=None):
     engines = {engine: r["reason"] for engine, r in results.items() if not r["open"]}
     if not candidates:
         return {"open": False, "reason": "no_eligible_weekly_window", "engines": engines, "windows": results}
-    choice = min(candidates, key=lambda r: (r["hours_to_reset"], r["used_percent"]))
-    return dict(choice, open=True, reason="eligible_weekly_window", engines=engines, windows=results)
+    choice = min(candidates, key=lambda r: (r["active_hours_to_reset"], r["used_percent"]))
+    reason = "eligible_weekly_window" if choice["weekly_open"] else "eligible_five_hour_window"
+    return dict(choice, open=True, reason=reason, engines=engines, windows=results)
 
 
 def write_state(root, state):
