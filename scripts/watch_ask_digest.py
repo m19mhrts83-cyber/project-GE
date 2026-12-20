@@ -39,6 +39,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import watch_ask_lib as lib  # noqa: E402
 import watch_ask_post as post  # noqa: E402
+import watch_ask_sync as sync  # noqa: E402
 
 TO_ENV = "MATSUNO_SLACK_USER_ID"
 
@@ -159,13 +160,18 @@ def post_text(to: str, text: str, runner: Any = None) -> tuple[int, str, str]:
     return 0, post.ref_of(out), out
 
 
-def send(ledger: lib.Ledger | None = None, queue: lib.Queue | None = None, runner: Any = None, now: float | None = None, to: str | None = None, dry_run: bool = False, ignore_night: bool = False, out=print) -> int:
+def send(ledger: lib.Ledger | None = None, queue: lib.Queue | None = None, runner: Any = None, now: float | None = None, to: str | None = None, dry_run: bool = False, ignore_night: bool = False, out=print, reader: Any = None, logger: Any = None) -> int:
     ledger = ledger or lib.Ledger()
     queue = queue or lib.Queue(ledger.path.parent / "queue.jsonl")
     if lib.in_quiet_hours(now) and not ignore_night:
         n = len(queue.pending())
         out(f"夜（{lib.DIGEST_QUIET_FROM}:00〜{lib.DIGEST_QUIET_UNTIL}:00）なので送らない（待ち {n} 件は 7:00 の回にまとめる）")
         return 0
+    if reader is not None and not dry_run:
+        # 送る直前の点検（アイテム567）: アイテムで答え済み・閉じた問いは送らない（待ち行列から外す）
+        gone = sync.settle_queued(ledger, reader, logger=logger, out=out)
+        if gone:
+            out(f"アイテムで済んだ {gone} 件は送らない")
     batch, carry = collect(ledger, queue)
     if not batch:
         out("待ち 0 件。送らない")
@@ -216,26 +222,73 @@ def precheck(ledger: lib.Ledger | None = None, queue: lib.Queue | None = None, n
 # ---------------------------------------------------------------- 返事を受ける
 
 
-def reply(text: str, ledger: lib.Ledger | None = None, picks: Any = None, runner: Any = None, out=print) -> int:
+def _note_double(ledger: lib.Ledger, ask: dict[str, Any], kind: str, n: int, runner: Any) -> None:
+    """両方で答えが来た記録。違う時だけ、まとめの該当行に ⚠ を 1 行足す（編集）。"""
+    if kind == "conflict":
+        lib.annotate(ledger, ask, f"⚠ Slack の「{n}」は後から。先のアイテムの答えを正", kind, runner=runner)
+    else:
+        ledger.append({"ask_id": ask["ask_id"], "event": "noted", "kind": kind, "note": "", "at": lib.now_iso()})
+
+
+def closed_by_item(ledger: lib.Ledger, open_letters: set[str]) -> dict[str, dict[str, Any]]:
+    """直近のまとめに載っていて、アイテムで先に答え済みになった問い（文字→問い）。開いている文字と重なる物は除く。"""
+    out: dict[str, dict[str, Any]] = {}
+    for a in sorted(ledger.asks().values(), key=lambda a: str(a.get("digest_id") or "")):
+        if a.get("digest_id") and a.get("letter") and a.get("state") == "answered" and (a.get("last") or {}).get("via") == "item":
+            out[str(a["letter"])] = a
+        elif a.get("digest_id") and a.get("letter") in out:
+            out.pop(str(a["letter"]), None)  # 新しいまとめで同じ文字が別の問いに使われた
+    return {k: v for k, v in out.items() if k not in open_letters}
+
+
+def reply(text: str, ledger: lib.Ledger | None = None, picks: Any = None, runner: Any = None, out=print, reader: Any = None, logger: Any = None) -> int:
     """0＝全部読めた、4＝読めない所がある（聞き返しの文を出す）、2＝使えない、3＝Supabase に届かない。"""
     ledger = ledger or lib.Ledger()
     opened = open_digested(ledger)
-    if not opened:
+    by_item = closed_by_item(ledger, set(opened))
+    if not opened and not by_item:
         out("開いているまとめ DM が無い（答え済みか、まとめを送っていない）")
         return 1
-    found, problems = parse_reply(text, opened)
+    found, problems = parse_reply(text, {**by_item, **opened})
     if not found and not problems:
         problems = ["読み取れません"]
-    if found and picks is None:
+    if any(f[0] in opened for f in found) and picks is None:
         lib.load_private_env()
         try:
             picks = lib.Picks()
         except RuntimeError:
             out("Supabase の設定が無い")
             return 2
+    notes = []
     for letter, n, _ in found:
+        if letter in by_item:
+            # アイテムで先に答え済み（アイテム567）。Slack の答えは使わない。違う時だけ 1 行で知らせる
+            ask = by_item[letter]
+            last = ask.get("last") or {}
+            kind = sync.compare(n, {"choice": ask.get("item_choice") or last.get("item_choice")})
+            line = sync.second_answer_line(letter, kind, {"text": last.get("label") or ""}, str(ask["options"][n - 1]))
+            out(line)
+            if kind == "conflict":
+                notes.append(line)
+            if not ask.get("noted"):
+                _note_double(ledger, ask, kind, n, runner)
+                (logger or sync.no_log)(f"double_{kind}", ask, note=f"アイテム先「{last.get('label')}」／Slack 後「{n}」", first="item")
+            continue
         ask = opened[letter]
         label = str(ask["options"][n - 1])
+        if reader is not None:
+            first = sync.item_first(ask, n, reader)
+            if first:
+                kind, v = first
+                lib.apply_mark(ledger, ledger.asks()[ask["ask_id"]], "answered", choice=None, label=sync.short(v.get("text") or ""), via="item", runner=runner)
+                (logger or sync.no_log)("item_to_slack", ask, note=f"アイテムで回答: {sync.short(v.get('text') or '')}")
+                line = sync.second_answer_line(letter, kind, v, label)
+                out(line)
+                if kind == "conflict":
+                    notes.append(line)
+                _note_double(ledger, ledger.asks()[ask["ask_id"]], kind, n, runner)
+                (logger or sync.no_log)(f"double_{kind}", ask, note=f"アイテム先「{sync.short(v.get('text') or '')}」／Slack 後「{n}{label}」", first="item")
+                continue
         try:
             picks.insert(ask["ask_id"], str(ask["bot"]), str(ask["item"]), n, label)
         except OSError as e:
@@ -243,6 +296,8 @@ def reply(text: str, ledger: lib.Ledger | None = None, picks: Any = None, runner
             return 3
         res, msg = lib.apply_mark(ledger, ledger.asks()[ask["ask_id"]], "answered", choice=n, label=label, via="reply", runner=runner)
         out(f"{letter} {lib.ask_tag(ask)} → {n} {label}（{msg}）")
+    if notes:
+        out(f"知らせ: {notes[0]}" + (f"（ほか {len(notes) - 1} 件）" if len(notes) > 1 else ""))
     if problems:
         left = " / ".join(f"{k} {lib.ask_tag(a)}" for k, a in sorted(opened.items()) if k not in {f[0] for f in found})
         out(f"聞き返し: 「{text.strip()[:30]}」は読み切れませんでした（{'・'.join(problems)}）。例「{next(iter(sorted(opened)))}1」。残り：{left or 'なし'}")
@@ -276,12 +331,12 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--text", required=True, help="松野さんの返事そのまま")
     a = ap.parse_args(argv)
     if a.cmd == "send":
-        return send(dry_run=a.dry_run, ignore_night=a.ignore_night, to=a.to)
+        return send(dry_run=a.dry_run, ignore_night=a.ignore_night, to=a.to, reader=sync.ItemReader(), logger=sync.log_decision)
     if a.cmd == "precheck":
         return precheck()
     if a.cmd == "status":
         return status()
-    return reply(a.text)
+    return reply(a.text, reader=sync.ItemReader(), logger=sync.log_decision)
 
 
 if __name__ == "__main__":
