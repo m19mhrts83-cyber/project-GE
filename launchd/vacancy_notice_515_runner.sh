@@ -5,6 +5,17 @@
 # 設定（物件名・送り主）は OneDrive。公開リポに置かない。Webhook は .env.jarvis_private（値はログに出さない）。
 set -uo pipefail
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+
+# launchd 配下では、オンライン専用（未ダウンロード）の OneDrive ファイルを開くと
+# 「Resource deadlock avoided」になる。実体化を有効にしてから自分を起動し直す（westudy_html_backup_runner.sh と同じ方式）
+MATERIALIZE="${REPO_DIR}/scripts/macos_materialize_dataless.py"
+if [[ -n "${VACANCY_NOTICE_MATERIALIZE_REEXEC:-}" ]]; then
+  unset VACANCY_NOTICE_MATERIALIZE_REEXEC
+elif [[ "$OSTYPE" == darwin* && -f "$MATERIALIZE" ]]; then
+  export VACANCY_NOTICE_MATERIALIZE_REEXEC=1
+  exec /usr/bin/python3 "$MATERIALIZE" /bin/zsh "${0:A}" "$@"
+fi
+
 cd "$REPO_DIR"
 export PATH="$HOME/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 [ -f "${REPO_DIR}/.env.jarvis_private" ] && { emulate -R sh -c "set -a; . '${REPO_DIR}/.env.jarvis_private'; set +a" 2>/dev/null || true; }
