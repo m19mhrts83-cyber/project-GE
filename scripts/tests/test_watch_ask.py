@@ -130,7 +130,7 @@ class InboxTest(unittest.TestCase):
         fp = FakePicks([self.ROW])
         rc, out = self.run_main(["pending", "--bot", "001"], fp)
         row = json.loads(out.strip())
-        self.assertIn("判断ボタンで受けました：1 押せた", row["comment"])
+        self.assertIn("Slack で答え: 1 押せた", row["comment"])
         self.assertEqual(self.run_main(["done", row["ask_id"], "--no-mark"], fp)[0], 0)
         self.assertEqual(self.run_main(["done", row["ask_id"], "--no-mark"], fp)[0], 1)
         self.assertEqual(self.run_main(["check", "--bot", "001"], fp)[0], 1)
