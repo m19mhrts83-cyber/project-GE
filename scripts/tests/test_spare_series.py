@@ -117,6 +117,13 @@ class SeriesTest(unittest.TestCase):
                 with ss.locked(self.root):
                     self.fail("second selector acquired lock")
 
+    def test_corrupt_state_never_forgets_completed_work(self):
+        path = self.root / "handover.json"
+        for text in ("{broken", "[]", '{"completed":[]}'):
+            path.write_text(text)
+            with self.assertRaises(ValueError):
+                ss.inspect("handover", self.repo, self.root)
+
 
 if __name__ == "__main__":
     unittest.main()

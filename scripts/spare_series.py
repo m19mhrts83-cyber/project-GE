@@ -69,7 +69,7 @@ def handover_items(repo, files, personal_literals=()):
             add(6, "画面・ロック解除への依存")
         if "selenium" in text.lower() and not re.search(r"--headless|headless\s*=\s*True", text):
             add(4, "Seleniumの画面不要動作が不明")
-        if re.search(r"\.env|os\.environ|os\.getenv|load_dotenv", text) and not re.search(r"jarvis_env|jarvis_config|env_loader", text):
+        if re.search(r"\.env|os\.environ|os\.getenv|load_dotenv|(?:TOKEN|PASSWORD|API_KEY)\s*=\s*[\"']", text) and not re.search(r"jarvis_env|jarvis_config|env_loader", text):
             add(2, "設定・秘密の読込方法を確認")
         stem = path.stem
         has_test = bool(basenames.intersection(("test_" + stem + ".py", stem + ".test.ts", stem + ".test.js")))
@@ -143,6 +143,7 @@ def tool_specs(repo, files):
 
 def inspect_tool(spec):
     name = spec["name"]
+    installed = None
     try:
         if spec["kind"] == "pypi":
             installed = importlib.metadata.version(spec["package"])
@@ -188,7 +189,7 @@ def inspect_tool(spec):
         return {"name": name, "status": "not_installed"}
     except Exception as exc:
         # HTTP本文やコマンドstderrは秘密を含み得るため表示しない。
-        return {"name": name, "status": "unavailable", "error_type": type(exc).__name__}
+        return {"name": name, "installed": installed, "status": "unavailable", "error_type": type(exc).__name__}
 
 
 def tools_items(repo, files):
@@ -206,6 +207,19 @@ def select(items, state):
     return next((item for item in items if item["id"] not in done), None)
 
 
+def read_state(path):
+    """完了履歴が壊れた場合に空の履歴へ戻して再選択しない。"""
+    if not path.exists():
+        return {"completed": {}}
+    state = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(state, dict) or not isinstance(state.get("completed"), dict):
+        raise ValueError("invalid_state")
+    active = state.get("active")
+    if active is not None and (not isinstance(active, dict) or not isinstance(active.get("id"), str)):
+        raise ValueError("invalid_active")
+    return state
+
+
 @contextmanager
 def locked(root):
     root.mkdir(parents=True, exist_ok=True)
@@ -219,7 +233,7 @@ def locked(root):
 
 def inspect(series, repo, root, claim=False, window=None):
     state_path = root / (series + ".json")
-    state = spare_window.read_json(state_path, {"completed": {}})
+    state = read_state(state_path)
     observations = None
     if state.get("active"):
         items = []
@@ -227,7 +241,14 @@ def inspect(series, repo, root, claim=False, window=None):
         files = tracked(repo)
         if series == "handover":
             config = spare_window.read_json(root / "config.json", {})
-            literals = [Path.home().name, getpass.getuser()] + config.get("personal_literals", [])
+            extra = config.get("personal_literals", []) if isinstance(config, dict) else None
+            if not isinstance(extra, list) or any(not isinstance(value, str) for value in extra):
+                raise ValueError("invalid_personal_literals")
+            literals = [Path.home().name, getpass.getuser()] + extra
+            try:
+                literals.append(run(["git", "-C", str(repo), "config", "--get", "user.name"]))
+            except (ValueError, OSError, subprocess.TimeoutExpired):
+                pass
             items = handover_items(repo, files, literals)
         else:
             items, observations = tools_items(repo, files)
@@ -249,7 +270,7 @@ def inspect(series, repo, root, claim=False, window=None):
 
 def mark(series, root, item_id, evidence):
     path = root / (series + ".json")
-    state = spare_window.read_json(path, {})
+    state = read_state(path)
     active = state.get("active")
     if not active or active["id"] != item_id or not evidence.strip():
         raise ValueError("activeのIDと完了根拠が必要です")
