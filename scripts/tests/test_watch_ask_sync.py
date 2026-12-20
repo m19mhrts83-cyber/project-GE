@@ -24,7 +24,7 @@ import watch_ask_sync as sync  # noqa: E402
 
 DAY = time.mktime((2026, 12, 19, 12, 0, 0, 0, 0, -1))
 POSTED_MS = int(time.time() * 1000) - 60_000  # 台帳の posted_at（今）より前に問いを出した
-LATER = int(time.time() * 1000) + 60_000  # 台帳の posted_at より後
+LATER = int(time.time() * 1000) + 3_600_000  # 台帳の posted_at より後（全体テストは import から1分超えて走るので余裕を1時間）
 
 
 def item_data(status="needs_you", answer=None, answer_at=LATER, asked_at=POSTED_MS, options=("見つかった", "まだ"), moved_at=None):
