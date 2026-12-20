@@ -163,6 +163,32 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_agent_team_statu
 
 詳細: ハブ [`CLAUDE.md`](../../CLAUDE.md) / [`22_運用状態の識別`](../../22_運用状態の識別_20261011.md)
 
+## 6b. 試運転版（2026-12-21・余り枠シリーズ③・dry-run のみ）
+
+流れ図 n01〜n31 の番号・順序は変えず、読むだけで動く所から試運転にした。**本番の定時・Zaim・Supabase・Slack には何も足していない**（定時の登録・有効化は松野さんの了承後）。
+
+```bash
+cd ~/git-repos
+python3 scripts/jarvis_zaim_freshness_613.py trial            # 手元の書き出し・キャッシュを読む
+python3 scripts/jarvis_zaim_freshness_613.py trial --sample   # 架空の見本で動かす（~/.jarvis_state/613/sample_input）
+python3 scripts/jarvis_zaim_freshness_613.py status           # 直近の要約
+python3 -m unittest scripts/tests/test_zaim_freshness_613.py  # テスト（架空データ・一時フォルダのみ）
+```
+
+| 工程 | 試運転でやること | まだやらない |
+|---|---|---|
+| n01・n02 | 手動起動・停止スイッチ（`JARVIS_ZAIM_*_DISABLE`・`JARVIS_ZAIM_FRESHNESS_613_DISABLE`）を読む | 定時の登録 |
+| n03 | `zaim_csv_weekly.json` の直近の取込結果を読む（取り込まない） | CSV の取込・Zaim ログイン |
+| n04 | CSV の列・行数・最終取引日・前回試運転との行数差を判定（ok／stale／ng） | 本番 runner への組み込み |
+| 鮮度 | `zaim_bank_sync.json`（30時間超で古い）・`zaim_online_accounts.json`（96時間超で古い）・連携切れを判定。読めなければ fresh にせず unverified | stale 更新（OTP 再接続）・押す操作 |
+| n06・n07 | 重複の候補を**数えるだけ**（型B・同日同額。交通は対象外）。採用済み基準（n05）が未実装なので全件「迷い」 | 型A の再現・除外・まとめ・集計から除く操作（一切しない） |
+| n26・n27 | run ごとに取込・CSV検証・鮮度・候補・失敗を別々に記録／候補0は成功に数えない | Supabase の run 一覧 |
+| 上記以外 | `not_run` として理由つきで記録 | n05・n08〜n25（一部）・n28〜n31 |
+
+- 記録: `~/.jarvis_state/613/`（`runs/<run_id>.json`・`daily_log.jsonl`・`latest.json`）。口座名・店名・金額は書かない（件数・状態・日付・伏せた印だけ）。見本は `latest.json` を上書きしない。
+- 報告の型（共通）: 1行目 `【613 Zaim鮮度・二重取込係：…】状態｜件｜次`。試運転の間は Slack に投稿しない。
+- 本番へ上げる前に要る物: ①流れ図 U1〜U3 の確認（Zaim 画面・型A/B の PR・Loopware /zaim の本番）②n05 の採用済み基準（Loopware）③CSV 取込の失敗（`session_expired`）が出た時の #ops 通知の確認（U10）④定時にするなら launchd/GHA の登録（松野さんの了承後）⑤昇格は `employee_buildout.py mark --id 613 --stage operational`（本人了承後）。
+
 ## 7. 改善ログ
 
 | 日付 | 変更 |
@@ -176,6 +202,7 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_agent_team_statu
 | 2026-11-30 | 集計設定の自動直しで、保存直後の画面の再読み込みと確認の開き直しが重なると例外で全体が落ち、**保存できていても失敗扱い・残りの件も未実行**になっていた。中断だけ開き直す（最大3回）・想定外の失敗は1件ごとに記録して続行。読み方の注意: Mac の品質ウォッチは毎日昼の CSV を見るので、直した後も次の CSV まで同じ指摘が残る（今の状態はクラウド同期の最新 CSV か Zaim で確かめる）。銀行連携の「未検出」は CSV の支払元／入金先だけで見るため、取引行が出ない残高だけの口座は Zaim の更新日時一覧にあっても未検出になる（未修正） |
 | 2026-11-30 | 銀行連携ウォッチの直し: CSV に取引行が無い口座（残高だけの口座など）も、Zaim の更新日時一覧にあればその日時で判定する（一覧に無い・取れないときは従来どおり「未検出」。上の行の未修正はこれで解消）。一覧が代表口座名＋ほかN件の表示で名前が合わない口座は、非公開の `.jarvis_state/zaim_bank_sync_watch.private.json` の `online_match` で接続に結ぶ（見本 `*.private.example.json`）。クラウド（GHA）は一覧も非公開ファイルも持たないので従来判定のまま |
 | 2026-12-06 | CSV 取込みを毎日12:00に（火・金→毎日。前年 metrics・MQ月次 refresh・エアウォレット確認は金曜のみ。外部負荷を増やさない）。重複外しも取込みごとの毎日自動に（型Aのみ・1回5件まで。型Bは候補数を出すだけ。松野さん決定） |
+| 2026-12-21 | 試運転版（dry-run）を追加（§6b）。`scripts/jarvis_zaim_freshness_613.py`・テスト。読むだけ・送信なし・削除なし・本番の表なし。二重取込は候補を数えるだけ。定時は未登録 |
 
 ## Slack は異常の時だけ（2026-12-11 松野さん「報告を減らす枠組み」）
 
