@@ -39,7 +39,8 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from jarvis_kurashift_mail_not_listing import not_listing_reason  # noqa: E402
+from jarvis_kurashift_mail_not_listing import HANDOFF_SUBJECT_MARK, not_listing_reason  # noqa: E402
+from jarvis_kurashift_re_inquiry_channel import is_self_email  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
@@ -1146,6 +1147,7 @@ def fetch_grok_mails(
         .execute()
     )
     keepers: list[dict[str, Any]] = []
+    own_handoff_skipped = 0
     for m in resp.get("messages") or []:
         full = (
             svc.users()
@@ -1156,6 +1158,11 @@ def fetch_grok_mails(
         hm = header_map(full.get("payload", {}).get("headers") or [])
         subject = hm.get("subject") or "(無題)"
         if GROK_SUBJECT_PREFIX not in subject:
+            continue
+        # 自分（estate 等）が送った [KURASHIFT問合せ依頼] の控えは行にしない（重複行の原因・2026-12-13）。
+        # 差出人が自分でなければ（相手の返信 Re: 等）今までどおり取り込む。自アドレスは is_self_email の設定に従う
+        if HANDOFF_SUBJECT_MARK in subject and is_self_email(hm.get("from") or ""):
+            own_handoff_skipped += 1
             continue
         body = decode_body(full.get("payload") or {})
         text = f"{subject}\n{body}"
@@ -1219,6 +1226,7 @@ def fetch_grok_mails(
         if re.search(r"戸建|戸建て", text):
             row["structure"] = "戸建"
         keepers.append(row)
+    print(f"# mail_grok: 自送信の問合せ依頼を除外={own_handoff_skipped}件", file=sys.stderr)
     keepers.sort(key=lambda x: (-(x["match_score"] or 0), x["title"]))
     return keepers
 
