@@ -3,11 +3,39 @@
 
 読み替え: ユーザーの「.json（ドットナンバー）」→「.numbers（ドットナンバーズ）」
 
+使い方
+------
+前提:
+  - Mac（--lifeplan --extract は Numbers.app を AppleScript で開くため macOS 必須）
+  - Python に pyyaml / supabase。--finance と --dry-run は Numbers 不要
+  - 書き込み先 Supabase の URL・キーは環境変数（値はリポに置かない）
+
+設定（環境変数。未設定なら右の既定値＝従来どおり）:
+  JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY  必須（--dry-run の --finance/--lifeplan では不要）
+  KURASHIFT_LIFEPLAN_DIR  .numbers 置き場
+                          既定 ~/Library/Mobile Documents/com~apple~Numbers/Documents/Life Plan
+  ZAIM_CSV_BASE_DIR       年度フォルダ（NNNN年度/Zaim.NNNN年度.csv）の親。
+                          jarvis_finance_metrics.py と同じ変数・同じ既定値
+  KURASHIFT_PYTHON        metrics push で子プロセスに使う Python
+                          既定 ~/selenium_env/venv/bin/python（無ければ今の Python）
+                          ※ 名前は venv の名前だけで、このスクリプトはブラウザ操作をしない
+  KURASHIFT_HISTORY_STATE_DIR  実行結果 JSON の置き場（既定 <repo>/.jarvis_state/kurashift_history）
+  個人のパス・ファイル名などは ~/git-repos/.env.jarvis_private 側に置く（リポに書かない）。
+
+実行例:
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_history_ingest.py --finance
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_history_ingest.py --lifeplan --extract
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_history_ingest.py --all --extract
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_history_ingest.py --finance --dry-run
+  PY=${KURASHIFT_PYTHON:-python3}
+  $PY scripts/jarvis_kurashift_history_ingest.py --finance --dry-run   # 件数を数えるだけ
+  $PY scripts/jarvis_kurashift_history_ingest.py --finance
+  $PY scripts/jarvis_kurashift_history_ingest.py --lifeplan --extract
+  $PY scripts/jarvis_kurashift_history_ingest.py --all --extract
+
+画面なし（headless）について（2026-12-21 試行）:
+  --extract は Numbers.app を開く（ログイン中の GUI セッションが要る）。
+  numbers-parser（純 Python）なら画面なしで読めるが、旧形式（Pre-BNC）の
+  古い版は読めず、値の一致も未検証のため本番の読み方は変えていない。
+
+テスト: python -m unittest discover -s scripts/tests -p 'test_jarvis_kurashift_history_ingest.py'
 """
 from __future__ import annotations
 
@@ -26,19 +54,33 @@ from typing import Any
 import yaml
 
 REPO = Path(__file__).resolve().parents[1]
-LIFEPLAN_DIR = Path(
-    "/Users/matsunomasaharu2/Library/Mobile Documents/"
-    "com~apple~Numbers/Documents/Life Plan"
+DEFAULT_LIFEPLAN_DIR = "~/Library/Mobile Documents/com~apple~Numbers/Documents/Life Plan"
+# jarvis_finance_metrics.DEFAULT_CSV と同じ値（ZAIM_CSV_BASE_DIR で上書き）
+DEFAULT_TAX_DIR = (
+    "~/Library/CloudStorage/OneDrive-個人用/215_神・大家さん倶楽部/50_税金,確定申告"
 )
-TAX_DIR = Path(
-    "/Users/matsunomasaharu2/Library/CloudStorage/OneDrive-個人用/"
-    "215_神・大家さん倶楽部/50_税金,確定申告"
-)
+DEFAULT_PY = "~/selenium_env/venv/bin/python"
+
+
+def env_path(name: str, default: str | Path, env: dict[str, str] | None = None) -> Path:
+    """環境変数（空は未設定扱い）→ 既定値。~ を展開する。"""
+    env = os.environ if env is None else env
+    raw = (env.get(name) or "").strip()
+    return Path(raw or str(default)).expanduser()
+
+
+def resolve_python(env: dict[str, str] | None = None) -> Path:
+    py = env_path("KURASHIFT_PYTHON", DEFAULT_PY, env)
+    return py if py.exists() else Path(sys.executable)
+
+
+LIFEPLAN_DIR = env_path("KURASHIFT_LIFEPLAN_DIR", DEFAULT_LIFEPLAN_DIR)
+TAX_DIR = env_path("ZAIM_CSV_BASE_DIR", DEFAULT_TAX_DIR)
 PLAYBOOK = REPO / "config" / "trade_theme_playbook.yaml"
 ZAIM_SYNC = REPO / "215_kamiooya" / "C1_cursor" / "finance" / "zaim_budget_sync"
 MAP_PATH = REPO / "config" / "finance_entity_map.yaml"
-STATE = REPO / ".jarvis_state" / "kurashift_history"
-PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
+STATE = env_path("KURASHIFT_HISTORY_STATE_DIR", REPO / ".jarvis_state" / "kurashift_history")
+PY = resolve_python()
 
 BUDGET_SHEET = "シングルインカム年収手取"
 BUDGET_TABLE = "表1.月別予算設定"
@@ -491,7 +533,8 @@ def run_finance(*, dry_run: bool, push_metrics: bool) -> dict:
         raw = TAX_DIR / f"{year}年度" / f"Zaim.{year}年度.csv"
         if raw.is_file():
             if dry_run:
-                results.append({"year": year, "raw_rows": sum(1 for _ in raw.open(encoding="utf-8-sig")) - 1})
+                with raw.open(encoding="utf-8-sig") as f:
+                    results.append({"year": year, "raw_rows": sum(1 for _ in f) - 1})
             else:
                 results.append(ingest_zaim_raw(sb, year, raw, dry_run=False, push_metrics=push_metrics))
                 print(f"# finance raw {year}: {results[-1].get('inserted', results[-1].get('rows'))} rows", flush=True)
@@ -719,7 +762,8 @@ def dump_legacy_sheets(sb: Any, version: dict, *, per_sheet: int = 3) -> int:
     return dumped
 
 def register_versions(sb: Any, files: list[Path], *, dry_run: bool) -> list[dict]:
-    canonical = Path((playbook().get("numbers") or {}).get("canonical_path") or "")
+    canonical_raw = str((playbook().get("numbers") or {}).get("canonical_path") or "").strip()
+    canonical = Path(canonical_raw).expanduser() if canonical_raw else None
     out = []
     for path in files:
         as_of = parse_as_of_from_name(path.name) or date.fromtimestamp(path.stat().st_mtime)
@@ -734,7 +778,11 @@ def register_versions(sb: Any, files: list[Path], *, dry_run: bool) -> list[dict
             "source_path": str(path),
             "source_filename": path.name,
             "label": path.stem,
-            "is_canonical": path.resolve() == canonical.resolve() if canonical.exists() else key == CANONICAL_KEY,
+            "is_canonical": (
+                path.resolve() == canonical.resolve()
+                if canonical is not None and canonical.exists()
+                else key == CANONICAL_KEY
+            ),
             "file_mtime": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(),
             "file_size_bytes": st.st_size,
             "extract_status": "pending",
