@@ -26,6 +26,8 @@ Mac の iMessage/SMS（chat.db）から受信メッセージと、iPhone/Mac か
   python imessage_to_yoritoori.py --backfill-sent --since 2026-05-01 --dry-run
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os

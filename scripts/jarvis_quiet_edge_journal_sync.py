@@ -11,7 +11,7 @@ import argparse
 import os
 import re
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
@@ -199,7 +199,7 @@ def main() -> int:
                 "sleep_tags": tags,
                 "source": "obsidian_star_journal",
                 "payload": {"filename": f.name, "tags": tags},
-                "updated_at": datetime.utcnow().isoformat() + "Z",
+                "updated_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z",
             }
         )
 

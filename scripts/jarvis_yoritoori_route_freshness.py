@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import yaml
@@ -35,7 +35,7 @@ JST = ZoneInfo("Asia/Tokyo")
 TITLE = "【100 4経路点検：やり取りの最新日を週1で見る】"
 WEEKDAY = "月火水木金土日"
 
-Fetcher = Callable[[dict[str, Any]], tuple[datetime | None, str]]
+Fetcher = Callable[[dict[str, Any]], Tuple[Optional[datetime], str]]  # 3.9 でも読める書き方（実行時に評価される）
 
 
 class Unreadable(Exception):
