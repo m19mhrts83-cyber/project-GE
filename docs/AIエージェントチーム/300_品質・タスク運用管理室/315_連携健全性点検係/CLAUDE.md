@@ -56,6 +56,7 @@ WeStudy／GitHub Actions の失敗、LINE オープンチャット取込、**Gma
 - [x] 何かが届いたら（WeStudy 週次 GHA Fail 通知等 → 手動または次回定時）
 - [x] **時間（鮮度監視）: 毎日 08:20・18:20 — launchd `jarvis_freshness_watch.py --post`**（`config/freshness_slo.yaml` の成果物が上限より古くなった／回復したときだけ `#ops`。AI なし）
   - Drive の `CLAUDE.md` は短い案内なので、全文一致ではなく「読めて Git 正本の場所を指しているか」を見る（2026-12-09・`drive_team_rules`）
+  - 新着なしの猶予は `config/freshness_slo.yaml` の任意設定 `quiet_grace` に集約。同じJSONの生存時刻が指定時間内なら成果物の上限を延長し、生存時刻が欠落・不正・未来・古い場合は元の上限を維持する。採用した上限は表示・通知・保存の `effective_max_age_h` で確認する（2026-12-21）。
 
 旧: launchd 日曜 09:15 は廃止（21:45 に置換）。
 

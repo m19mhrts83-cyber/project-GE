@@ -8,6 +8,7 @@
 #   gha        … workflow の最後の success からの経過
 #   file_mtime … glob に一致する最新ファイルの更新時刻（~ 可）
 #   json_time  … JSON の時刻フィールド（path の * は配列／dict の全要素。最大値を採用）
+#     quiet_grace（任意）… 同じJSONの生存時刻 path が max_age_h 以内なら、成果物の上限を content_max_age_h まで延長。生存時刻が欠落・不正・未来・古い場合は元の上限を維持
 #   guide_pointer … 案内ファイル mirror が読めて、本文に points_to（正本の場所）があるか。読めない=unknown／指していない=stale
 # owner: 担当社員（番号＋役割）／action: 古くなったとき最初にやること（1 行）
 products:
@@ -77,6 +78,11 @@ products:
     file: line_unofficial_poc/.line_auth/.chrline_open_chat_watch_status.json
     path: last_append_at
     max_age_h: 24
+    # 新着が無いだけの休日を停止扱いにしない。生存確認できない場合は従来の24hで検知。
+    quiet_grace:
+      path: heartbeat_at
+      max_age_h: 24
+      content_max_age_h: 48
     owner: 815 KURASHIFT更新
     action: "launchctl kickstart -k gui/$(id -u)/com.matsunoma.line.openchat.watch／QR 要なら Mac で再ログイン"
   - id: openchat_batch

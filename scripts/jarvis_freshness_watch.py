@@ -149,9 +149,22 @@ def evaluate(cfg: dict[str, Any], now: datetime, getter=last_time) -> list[dict[
             # 一つの取得失敗で他の監視を止めない。例外本文には秘密が混ざりうる。
             t, why = None, f"確認不能: {type(exc).__name__}"
         age_h = (now - t).total_seconds() / 3600 if t else None
-        stale = age_h is None or age_h > float(p["max_age_h"])
+        limit_h = float(p["max_age_h"])
+        grace = p.get("quiet_grace")
+        if p.get("kind") == "json_time" and grace and age_h is not None:
+            try:
+                heartbeat, _ = getter({**p, "path": grace["path"]})
+                heartbeat_age_h = (now - heartbeat).total_seconds() / 3600 if heartbeat else None
+                if heartbeat_age_h is not None and 0 <= heartbeat_age_h <= float(grace["max_age_h"]):
+                    limit_h = max(limit_h, float(grace["content_max_age_h"]))
+                    if age_h > float(p["max_age_h"]) and age_h <= limit_h:
+                        why = "生存時刻が新しいため新着なしの猶予内"
+            except (OSError, subprocess.SubprocessError, ValueError):
+                # 生存を確認できなければ、元の鮮度上限を維持する。
+                pass
+        stale = age_h is None or age_h > limit_h
         status = "unknown" if age_h is None else ("stale" if stale else "ok")
-        rows.append({**p, "last": t.isoformat() if t else None, "age_h": age_h, "stale": stale, "status": status, "why": why})
+        rows.append({**p, "last": t.isoformat() if t else None, "age_h": age_h, "stale": stale, "status": status, "why": why, "effective_max_age_h": limit_h})
     return rows
 
 
@@ -177,7 +190,7 @@ def build_message(newly: list[dict], recovered: list[dict]) -> str:
         elif r.get("kind") == "guide_pointer":
             lines.append(f"🔴 {r['label']}: {r['why']}")
         else:
-            lines.append(f"🔴 {r['label']}: 最終成功 {_age(r)}（上限 {r['max_age_h']}h）")
+            lines.append(f"🔴 {r['label']}: 最終成功 {_age(r)}（上限 {r.get('effective_max_age_h', r['max_age_h']):g}h）")
         lines.append(f"　担当 {r['owner']}／まず: {r['action']}")
     for r in recovered:
         lines.append(f"🟢 回復 {r['label']}: 最終成功 {_age(r)}")
@@ -206,7 +219,7 @@ def main() -> int:
 
     for r in rows:
         mark = r["status"].upper()
-        limit = f"上限{r['max_age_h']}h" if "max_age_h" in r else "案内確認"
+        limit = f"上限{r.get('effective_max_age_h', r['max_age_h']):g}h" if "max_age_h" in r else "案内確認"
         print(f"{mark:5} {r['id']:22} {_age(r):>10}  {limit}")
     if args.dry_run:
         if newly or recovered:
@@ -231,7 +244,7 @@ def main() -> int:
                     "checked_at": datetime.now(JST).isoformat(timespec="seconds"),
                     "stale": sorted(r["id"] for r in rows if r["stale"]),
                     "rows": [
-                        {k: r.get(k) for k in ("id", "label", "last", "age_h", "stale", "max_age_h", "status", "why", "kind")}
+                        {k: r.get(k) for k in ("id", "label", "last", "age_h", "stale", "max_age_h", "effective_max_age_h", "status", "why", "kind")}
                         for r in rows
                     ],
                 },
