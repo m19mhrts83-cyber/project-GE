@@ -59,6 +59,8 @@ def parse_usage(raw, reference):
         try:
             if isinstance(data, dict):
                 item = data[engine]
+                if not isinstance(item, dict):
+                    raise ValueError("usage JSON item unrecognized")
                 if item.get("error") or item.get("limited") or item.get("live_error"):
                     raise ValueError("usage unavailable or limited")
                 age = item.get("age_min")
@@ -246,6 +248,40 @@ def evaluate(engine, raw, now=None, root=None, record=True, max_used=None):
         result["reason"] = "usage_at_or_above_cap"
     else:
         result.update(open=True, reason="window_open")
+    # 週の判定・改善ループは従来どおり。短期枠は新鮮な JSON の値だけを使う。
+    weekly_open = result["open"]
+    short = {"open": False, "reason": "five_hour_unavailable"}
+    try:
+        snapshot = json.loads(raw)[engine]
+        five = snapshot["five_hour"]
+        used, reset_ts = five["used_percent"], five["resets_at_ts"]
+        if not finite_number(used) or not 0 <= used <= 100 or not finite_number(reset_ts):
+            raise ValueError("invalid five-hour usage")
+        short_reset = datetime.fromtimestamp(reset_ts, timezone.utc)
+        minutes = (short_reset - now).total_seconds() / 60
+        short.update(used_percent=used, reset_at=short_reset.astimezone(JST).isoformat(),
+                     minutes_to_reset=round(minutes, 2))
+        if seconds <= 0:
+            short["reason"] = "weekly_reset_passed"
+        elif item["used_percent"] >= min(maximum, DEFAULT_MAX_USED[engine]):
+            short["reason"] = "weekly_usage_at_or_above_cap"
+        elif not 0 < minutes <= 60:
+            short["reason"] = "outside_five_hour_window"
+        elif used >= 50:
+            short["reason"] = "five_hour_usage_at_or_above_cap"
+        else:
+            short.update(open=True, reason="five_hour_window_open")
+    except (ValueError, KeyError, TypeError, OverflowError, OSError):
+        pass
+    sources = (["weekly"] if weekly_open else []) + (["five_hour"] if short["open"] else [])
+    result.update(weekly_open=weekly_open, five_hour=short, open_windows=sources,
+                  weekly_reason=result["reason"])
+    if short["open"]:
+        result.update(open=True, reason="window_open" if weekly_open else "five_hour_window_open")
+    # 利用側が回復の近い順に選べるよう、週枠のフィールドは残し別名で出す。
+    use_short = short["open"] and (not weekly_open or short_reset < reset)
+    result["active_reset_at"] = short["reset_at"] if use_short else result["reset_at"]
+    result["active_hours_to_reset"] = short["minutes_to_reset"] / 60 if use_short else result["hours_to_reset"]
     return result
 
 
@@ -272,7 +308,7 @@ def main(argv=None):
         head = "開" if result["open"] else "閉"
         if "hours_to_reset" in result:
             print("{} 窓{}（{}）回復まで{}時間・使用{:g}%／上限{:g}%・幅{:g}時間（開始{}）".format(
-                args.engine, head, result["reason"], result["hours_to_reset"], result["used_percent"],
+                args.engine, head, result["reason"] + ":" + "+".join(result.get("open_windows", [])), result["hours_to_reset"], result["used_percent"],
                 result["max_used_percent"], result["effective_width_hours"], result["opens_at"][5:16].replace("T", " ")))
         else:
             print("{} 窓{}（{}）".format(args.engine, head, result["reason"]))

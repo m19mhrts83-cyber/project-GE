@@ -103,6 +103,55 @@ class WindowTest(unittest.TestCase):
         self.ev(1, self.reset + timedelta(hours=1), engine="claude", reset=self.reset + timedelta(days=7))
         self.assertFalse((self.root / "history.jsonl").exists())
 
+    def test_five_hour_boundaries_and_weekly_cap(self):
+        now = self.reset - timedelta(days=3)
+        for engine in sw.ENGINES:
+            for minutes, used, weekly, expected in (
+                    (60, 49.9, 40, True), (60.01, 10, 40, False),
+                    (1, 50, 40, False), (0, 10, 40, False), (-1, 10, 40, False),
+                    (1, 10, sw.DEFAULT_MAX_USED[engine], False)):
+                with self.subTest(engine=engine, minutes=minutes, used=used, weekly=weekly):
+                    data = json.loads(usage(engine, weekly, self.reset))
+                    data[engine]["five_hour"] = {"used_percent": used,
+                                                  "resets_at_ts": (now + timedelta(minutes=minutes)).timestamp()}
+                    result = sw.evaluate(engine, json.dumps(data), now=now, root=self.root, record=False)
+                    self.assertEqual(result["open"], expected)
+                    if expected:
+                        self.assertEqual(result["open_windows"], ["five_hour"])
+                        self.assertEqual(result["reason"], "five_hour_window_open")
+                        self.assertFalse(result["weekly_open"])
+
+    def test_five_hour_invalid_stale_missing_and_both_windows(self):
+        now = self.reset - timedelta(hours=2)
+        data = json.loads(usage("claude", 40, self.reset))
+        data["claude"]["five_hour"] = {"used_percent": 10, "resets_at_ts": (now + timedelta(minutes=30)).timestamp()}
+        result = sw.evaluate("claude", json.dumps(data), now=now, root=self.root, record=False)
+        self.assertEqual(result["open_windows"], ["weekly", "five_hour"])
+        data["claude"]["five_hour"]["used_percent"] = float("nan")
+        result = sw.evaluate("claude", json.dumps(data), now=now, root=self.root, record=False)
+        self.assertEqual(result["open_windows"], ["weekly"])
+        data["claude"]["age_min"] = 16
+        self.assertFalse(sw.evaluate("claude", json.dumps(data), now=now, root=self.root, record=False)["open"])
+
+    def test_existing_prechecks_accept_only_five_hour_window(self):
+        import yt_knowledge as yt
+        now = self.reset - timedelta(days=3)
+        data = json.loads(usage("claude", 40, self.reset))
+        data["claude"]["five_hour"] = {"used_percent": 10, "resets_at_ts": (now + timedelta(minutes=30)).timestamp()}
+        raw = json.dumps(data)
+        window = sw.evaluate("claude", raw, now=now, root=self.root, record=False)
+        qpath = self.root / "queue.json"
+        sw.write_json(qpath, {"items": [{"id": "synthetic", "stage": "pending"}]})
+        self.assertTrue(eb.precheck(window=window, path=qpath)["open"])
+        result = yt.usage_window(raw, now=now, root=self.root, record=False)
+        self.assertTrue(result["open"])
+        self.assertEqual(result["reason"], "eligible_five_hour_window")
+        self.assertEqual(result["open_windows"], ["five_hour"])
+        # 短期枠だけは読めても、週枠が読めない場合は進めない。
+        del data["claude"]["weekly"]
+        data["claude"]["age_min"] = 1
+        self.assertFalse(sw.evaluate("claude", json.dumps(data), now=now, root=self.root, record=False)["open"])
+
 
 def agent(i, name, status, dept="100", **kw):
     base = {"id": i, "name": name, "status": status, "department_id": dept, "department_name": "室" + dept,
