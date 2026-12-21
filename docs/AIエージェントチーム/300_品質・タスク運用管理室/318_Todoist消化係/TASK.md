@@ -1,5 +1,12 @@
 # TASK — 318 Todoist消化係
 
+## 2026-12-21 松野さんの答えの反映（アイテム520）
+
+- task_id: task_456785ff2e54 / executor: claude_code（Orca worker） / status: done（PR のチェック待ち）
+- 答え: U2・U3・U6・U7 すべて A（#ai-hub「8番〜11番はAでいいです。」）。owner_decisions 2936〜2939（surface=slack・理由は空欄）。
+- 反映: 段階を運用確認へ／#consult を件数1行に／n13〜n15 確定・30日動きなし一覧の読み方／① の材料の入口 `jarvis_todoist_318_work.py check` と定時の prompt 案（CLAUDE.md §6c）。
+- 残り: ラス隊長の Orca 定時の登録（大佐・flow.json U8）。
+
 ## 2026-12-21 社員の具体化（アイテム520）
 
 - task_id: task_f2a24d60a4e2 / executor: claude_code（Orca worker） / status: done（PR のチェック待ち）

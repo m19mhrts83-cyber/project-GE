@@ -56,12 +56,14 @@ class Flow318Test(unittest.TestCase):
                 self.assertTrue((REPO / path).exists(), (n["id"], path))
 
     def test_provisional_and_open_items_stay_visible(self):
+        # 2026-12-21 松野さんの答え（U2・U3・U6・U7 すべて A）で n13〜n15 は確定
         for i in ("n13", "n14", "n15"):
-            self.assertIn("仮置き", self.nodes[i]["confirmed"])
+            self.assertIn("確定", self.nodes[i]["confirmed"])
         self.assertEqual(self.flow["state"], "draft")
         ids = {u["id"] for u in self.flow["unconfirmed"]}
-        self.assertTrue({"U2", "U3", "U6", "U7"} <= ids)
-        self.assertTrue({"D1", "D2", "D3"} <= {d["id"] for d in self.flow["decided"]})
+        self.assertFalse({"U2", "U3", "U6", "U7"} & ids)
+        self.assertIn("U8", ids)  # ラス隊長の Orca 定時の登録（大佐）
+        self.assertTrue({"D1", "D2", "D3", "D5", "D6", "D7", "D8"} <= {d["id"] for d in self.flow["decided"]})
         self.assertEqual(self.flow["runtime_ai_nodes"], sum(1 for n in self.flow["nodes"] if n.get("runtime_ai")))
 
     def test_no_task_titles_or_secrets(self):

@@ -198,7 +198,7 @@ class NotifyTest(P2Base):
         self.run_once(t, publish=True, send_slack=True)
         self.assertEqual([c for c, _ in self.posts], ["consult", "hub"])
         self.assertIn("/313/bulk", self.posts[0][1])
-        self.assertTrue(self.posts[0][1].startswith("【相談】318 Todoist消化"))
+        self.assertTrue(self.posts[0][1].startswith("【318 Todoist消化係：判断待ち】"))
         self.assertTrue(self.posts[1][1].startswith("【318 Todoist消化係：手動の消化】"))
         self.assertIn("｜アイテム380｜次 ", self.posts[1][1].splitlines()[0])
         self.posts.clear()
@@ -342,3 +342,18 @@ class PostDefaultUsernameTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConsultOneLineTest(unittest.TestCase):
+    """2026-12-21 松野さん U3=A: #consult は件数1行だけ（題を並べない・答えは DM が主）。"""
+
+    def test_one_line_counts_only(self):
+        import jarvis_todoist_318_handoff as h
+        cards = [{"title": "架空のタスク題" + str(i), "why": "理由", "due": "2026-12-31"} for i in range(7)]
+        text = h.consult_text(cards, 12, "https://example.invalid/313/bulk")
+        self.assertEqual(len(text.splitlines()), 1)
+        self.assertIn("新しく7件", text)
+        self.assertIn("合計12件", text)
+        self.assertIn("DM", text)
+        self.assertIn("/313/bulk", text)
+        self.assertNotIn("架空のタスク題", text)
