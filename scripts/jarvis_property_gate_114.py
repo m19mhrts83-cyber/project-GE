@@ -355,8 +355,17 @@ def main() -> int:
     )
     ap.add_argument(
         "--trial-summary",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="TRIAL_ID",
+        help="ふるい試しの見直し材料（自動送信の件数・返事・送らなければよかった）を数える（読むだけ）。"
+        "印を付けると前の試しも引ける（例: --trial-summary sieve-trial-1）。省くと設定の今の印",
+    )
+    ap.add_argument(
+        "--sieve-stats",
         action="store_true",
-        help="ふるい試しの見直し材料（自動送信の件数・返事・送らなければよかった）を数える（読むだけ）",
+        help="候補をふるい線に当て、振分と条件ごとの 合う・外れ・不明 の件数だけ出す（読むだけ。書き込み・投稿なし）",
     )
     ap.add_argument(
         "--trial-regret",
@@ -407,13 +416,22 @@ def main() -> int:
         print("KURASHIFT_RESULT:" + json.dumps(r, ensure_ascii=False))
         return 0 if r.get("ok") else 1
 
-    if args.trial_summary:
+    if args.trial_summary is not None:
         from jarvis_inquiry_sieve import trial_status
         from jarvis_property_gate_lib import trial_summary
 
         tr = trial_status()
+        tid = str(args.trial_summary).strip() or tr.get("trial_id") or ""
         print("KURASHIFT_RESULT:" + json.dumps(
-            {"trial": tr, **trial_summary(sb, tr.get("trial_id") or "")}, ensure_ascii=False
+            {"trial": tr, **trial_summary(sb, tid)}, ensure_ascii=False
+        ))
+        return 0
+
+    if args.sieve_stats:
+        from jarvis_property_gate_lib import sieve_stats
+
+        print("KURASHIFT_RESULT:" + json.dumps(
+            sieve_stats(fetch_gate_candidates(sb, limit=args.limit)), ensure_ascii=False
         ))
         return 0
 

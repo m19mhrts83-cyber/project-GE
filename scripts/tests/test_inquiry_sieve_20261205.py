@@ -219,18 +219,27 @@ class TrialWindowTest(unittest.TestCase):
     def test_missing_section_is_inactive(self):
         self.assertFalse(sieve.trial_status({}, today=date(2026, 12, 10))["active"])
 
-    def test_repo_config_trial_is_12_06_to_12_19(self):
-        """12/5 松野さん決定: 2026-12-06 開始・終了日は空（14日間で 12/19 まで）。"""
+    def test_repo_config_trial_2(self):
+        """12/21 松野さん決定: 2週間延長。印は sieve-trial-2、開始日はマージ時に入れる（空の間は無効）。"""
         cfg = rules.load_config()
         t = cfg["inquiry_sieve"]["trial"]
-        self.assertEqual(str(t["start"]), "2026-12-06")
+        self.assertEqual(t["id"], "sieve-trial-2")
+        self.assertEqual((int(t["days"]), int(t["auto_daily_cap"]), int(t["auto_weekly_cap"])), (14, 3, 10))
         self.assertEqual(str(t.get("end") or ""), "")
+        start = str(t.get("start") or "")
+        if not start:
+            r = sieve.trial_status(cfg, today=date(2026, 12, 25))
+            self.assertEqual((r["active"], r["reason"]), (False, "trial_not_started"))
+            return
+        from datetime import timedelta
+
+        d0 = date.fromisoformat(start)
+        self.assertGreaterEqual(d0, date(2026, 12, 22))
         f = lambda d: sieve.trial_status(cfg, today=d)  # noqa: E731
-        self.assertFalse(f(date(2026, 12, 5))["active"])
-        self.assertTrue(f(date(2026, 12, 6))["active"])
-        self.assertTrue(f(date(2026, 12, 19))["active"])
-        r = f(date(2026, 12, 20))
-        self.assertEqual((r["active"], r["end"]), (False, "2026-12-19"))
+        self.assertFalse(f(d0 - timedelta(days=1))["active"])
+        self.assertTrue(f(d0)["active"])
+        self.assertTrue(f(d0 + timedelta(days=13))["active"])
+        self.assertEqual(f(d0 + timedelta(days=14))["reason"], "trial_ended")
 
 
 # --- 511 キュー（上限・期間・全停止） ----------------------------------------
