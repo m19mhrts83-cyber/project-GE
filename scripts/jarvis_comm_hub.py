@@ -344,6 +344,16 @@ def client():
     return create_client(url, key)
 
 
+def _return_minimal() -> Any:
+    """書込の戻りを受け取らない指定（Prefer: return=minimal）。supabase 2.31〜2.34 で同じ書き方が効く。"""
+    try:
+        from postgrest.types import ReturnMethod
+
+        return ReturnMethod.minimal
+    except ImportError:  # 試験の偽物クライアントだけで動かす時
+        return "minimal"
+
+
 def _chunks(rows: list[dict[str, Any]], n: int = CHUNK) -> Iterable[list[dict[str, Any]]]:
     for i in range(0, len(rows), n):
         yield rows[i : i + n]
@@ -394,6 +404,8 @@ def insert_items(sb, rows: list[dict[str, Any]]) -> dict[str, str]:
             chunk,
             on_conflict="channel,account,external_id",
             ignore_duplicates=True,
+            # 戻りの行（本文込み）は使わず直後に lookup_ids で引き直すので受け取らない（転送量を減らす。アイテム570）
+            returning=_return_minimal(),
         ).execute()
     return lookup_ids(sb, [r["external_id"] for r in rows])
 
