@@ -81,7 +81,7 @@ OK→送信／NG→送らず再確認。311自体は送信ボタンを押さな�
 
 | 経路 | 誰向け | やり方 |
 |---|---|---|
-| **A. inbox MD** | S9／ホーク | `input/`（または Drive 相当）に短い依頼 MD（`draft_path` / `source`）。Jarvis／poll が拾う |
+| **A. inbox MD** | S9／ホーク | `input/`（または Drive 相当）に短い依頼 MD（`draft_path` / `source`）。Jarvis／poll が拾う（311 の取込口＝仕組みとして維持。日常の依頼キューではない。依頼は #ai-hub の案件スレッド・78_） |
 | **B. CLI** | 211 GHA・Jarvis | `jarvis_send_gate_311.py --draft … --source …`（実装時） |
 
 ペイロード最小: `draft_path`＋`source`（s9|211|hawk|s2|manual）。本文は渡さない。  
@@ -117,6 +117,8 @@ OK→送信／NG→送らず再確認。311自体は送信ボタンを押さな�
 
 `#consult` 末尾: `次: Grokで続行 | Jarvisに依頼 | 人判断のみ` ＋ `担当メモ` ＋ `橋渡し`  
 正本: [`38_Slack書き出し_FRIDAY_Jarvis_20261018.md`](../../38_Slack書き出し_FRIDAY_Jarvis_20261018.md) · [`36_`](../../36_Slack_consult手渡し_次の担当_20261018.md)
+
+受け渡しの正本は [`78_受け渡し体制`](../../78_受け渡し体制_20261222.md)（2026-12-22）。窓口は大佐（不在時は番頭さん）。依頼・進捗は #ai-hub の同じ案件スレッドで案件ID・担当・次の手をそろえる。状態は既存Supabase表、添付・長文はDrive。上の「Jarvisに依頼」は「大佐（不在時は番頭さん）へ」と読む（形式自体は変えない）。
 
 ## 5. 成果物の置き場
 
