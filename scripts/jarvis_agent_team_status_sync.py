@@ -19,7 +19,6 @@ import subprocess
 import sys
 import json
 import re
-import shutil
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -62,6 +61,8 @@ DRIVE_HUB = agent_profile.expand_path(
     os.environ.get("AGENT_HUB_DRIVE") or agent_profile.get(_PROFILE_LOCAL, "paths.agent_hub_drive")
 )
 JST = ZoneInfo("Asia/Tokyo")
+# Drive へ写す時の書き方は jarvis_cloud_file 側（同じなら書かない・その場で書く・書き手は1つ。アイテム571）
+from jarvis_cloud_file import CloudWriterLock, is_linked_worktree, sync_file_cloud, write_text_cloud  # noqa: E402
 
 # 段階の印・色記号・README の接頭辞は正の表（apps/jarvis-dashboard/config/agent_stages.json）から。
 # 6段階: 候補・設計中・製作中・運用確認・運用・停止（製作中は 2026-12-06 新設）。全社員にそろえる（止めた／廃止した社員も ⛔停止）
@@ -261,9 +262,9 @@ def sync_drive(rel: Path, dry: bool, *, dst_rel: Path | None = None) -> None:
     if not src.exists():
         return
     dst = DRIVE_HUB / (dst_rel if dst_rel is not None else rel)
-    dst.parent.mkdir(parents=True, exist_ok=True)
     if src.is_file():
-        shutil.copy2(src, dst)
+        # 同じ中身なら書かない・その場で書く・日時を古く戻さない（copy2 は「名前 2.md」の元だった）
+        sync_file_cloud(src, dst)
     # for markers we copy file-by-file from callers
 
 
@@ -1853,6 +1854,15 @@ def main() -> int:
     if not args.no_drive and (DRIVE_HUB is None or not DRIVE_HUB.is_dir()):
         print("  drive: 写し先が未設定か見つからないので写しません（config/profile.yaml の paths.agent_hub_drive）")
         args.no_drive = True
+    drive_lock = CloudWriterLock("agent_hub_drive")
+    if not args.dry_run and not args.no_drive:
+        if is_linked_worktree(REPO) and os.environ.get("AGENT_HUB_DRIVE_ALLOW_WORKTREE") != "1":
+            # 子ワークツリーは main より古いことがあり、Drive の写しを古い版で上書きする（アイテム571）
+            print("  drive: 子ワークツリーからは写しません（写しは ~/git-repos の main から）")
+            args.no_drive = True
+        elif not drive_lock.acquire():
+            print(f"  drive: ほかの写し処理が動いているので今回は写しません（{drive_lock.path}）")
+            args.no_drive = True
     agents = data.get("agents") or {}
     depts = data.get("departments") or {}
 
@@ -1864,9 +1874,10 @@ def main() -> int:
         if not args.dry_run:
             ensure_readme_prefix(HUB / a["path"] / "README.md", st, False)
             if not args.no_drive:
-                # Drive 側もマーカーを一旦消してから正を写す（旧印の二重残し防止）
+                # Drive 側の旧印を消してから正を写す（旧印の二重残し防止）。今の印は消さずに残し、
+                # 中身が同じなら書かない（毎回消して作り直すと Drive が同名衝突で「名前 2.md」を作る）
                 drive_folder = DRIVE_HUB / a["path"]
-                wipe_markers(drive_folder)
+                wipe_markers(drive_folder, keep=fname)
                 if fname:
                     sync_drive(Path(a["path"]) / fname, False)
                 sync_drive(Path(a["path"]) / "README.md", False)
@@ -1912,16 +1923,16 @@ def main() -> int:
             if (HUB / rel).exists():
                 sync_drive(Path(rel), False)
         guide = DRIVE_HUB / docs_subdir / "00_このフォルダ.md"
-        guide.parent.mkdir(parents=True, exist_ok=True)
-        guide.write_text(
+        write_text_cloud(
+            guide,
             "# 90_ハブ文書（Drive）\n\n"
             "番号付き設計・進捗 MD の置き場（2026-10-17）。"
             "Git 正本は `docs/AIエージェントチーム/` 直下（相対リンク維持）。"
             "写しは `jarvis_agent_team_status_sync.py`。\n",
-            encoding="utf-8",
         )
         print(f"  drive: {DRIVE_HUB}（ハブMD→90_ハブ文書／入口は直下）")
-        # 社員フォルダの文書・成果物と 91_ルール も続けて写す
+        # 社員フォルダの文書・成果物と 91_ルール も続けて写す（子も同じロックを取るので先に放す）
+        drive_lock.release()
         subprocess.run(
             [sys.executable, str(REPO / "scripts" / "jarvis_agent_team_drive_sync.py")],
             check=False,

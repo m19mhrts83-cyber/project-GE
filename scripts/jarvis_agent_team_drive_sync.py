@@ -12,7 +12,11 @@
 - ルール: Drive 直下 91_ルール/（家ルール例・Cursor ルール・チーム設定・運用コマンド一覧）
 - 内容が同じファイルは書かない。Drive にしか無いファイル（outbox/ など）は消さない
 - 秘密っぽい名前（env／secret／token／credential）・非公開リポ側の *.private.*・大きいファイル（20MB 超）は写さない
-- 同期衝突の「名前 2.md」等を見つけたら #ops に知らせる（消さない）
+- 同期衝突の「名前 2.md」等を見つけたら #ops に知らせる（消さない）。`_競合退避/` に移した物は数えない
+- 衝突を作らない書き方（2026-12-21、アイテム571）: 同じ中身なら書かない・Drive 側が読めなければ
+  上書きしない・その場で書く（消して作り直さない）・日時を古く戻さない・書き手は同時に1つ
+  （status_sync と共通のロック）・子ワークツリーからは書かない（古い版で上書きしないため。
+  どうしても写す時は AGENT_HUB_DRIVE_ALLOW_WORKTREE=1）
 
 repo は書き換えないので launchd の日次実行に使える（install_agent_team_drive_sync_launchd.sh）。
 状態マーカー・ボードは jarvis_agent_team_status_sync.py 側が写す。
@@ -29,7 +33,12 @@ from pathlib import Path
 
 import yaml
 
-from jarvis_cloud_file import copy_cloud  # noqa: E402 — import 時に Drive 読み込みを有効化
+from jarvis_cloud_file import (  # noqa: E402 — import 時に Drive 読み込みを有効化
+    CloudWriterLock,
+    is_linked_worktree,
+    sync_file_cloud,
+    write_text_cloud,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 HUB = REPO / "docs" / "AIエージェントチーム"
@@ -79,21 +88,21 @@ def wanted(path: Path) -> bool:
 
 
 def copy_if_changed(src: Path, dst: Path, *, dry: bool, stats: dict[str, int]) -> None:
-    try:
-        if dst.is_file() and filecmp.cmp(src, dst, shallow=False):
-            stats["same"] += 1
-            return
-    except OSError as exc:
-        # Drive 側が読めない（EDEADLK 等）なら比較をあきらめて上書きを試す。1件で全体を落とさない
-        print(f"# compare skip: {dst.name}: {exc}", file=sys.stderr)
-    stats["copied"] += 1
     if dry:
-        print(f"# dry-run copy {src.relative_to(REPO)} → {dst.relative_to(DRIVE_HUB)}")
+        try:
+            same = dst.is_file() and filecmp.cmp(src, dst, shallow=False)
+        except OSError:
+            same = False
+        if same:
+            stats["same"] += 1
+        else:
+            stats["copied"] += 1
+            print(f"# dry-run copy {src.relative_to(REPO)} → {dst.relative_to(DRIVE_HUB)}")
         return
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    if not copy_cloud(src, dst):
-        stats["copied"] -= 1
-        stats["failed"] = stats.get("failed", 0) + 1
+    # Drive 側が読めない時は上書きしない（以前は比べずに上書きし、同名衝突「名前 2.md」の元になった）
+    r = sync_file_cloud(src, dst)
+    key = {"same": "same", "written": "copied"}.get(r, "failed")
+    stats[key] = stats.get(key, 0) + 1
 
 
 def agent_files(folder: Path) -> list[Path]:
@@ -108,10 +117,16 @@ def agent_files(folder: Path) -> list[Path]:
 
 # Drive の同期衝突で生まれる「名前 2.md」「名前 7.yaml」など（2026-10-24 に 38 件たまっていた）
 CONFLICT_RE = re.compile(r" \d+\.(md|mdc|yaml|yml|json|txt)$")
+# 片付けで写しを移す先（各フォルダ直下。消さずに残す）。ここにある物は数えない（2026-12-21）
+CONFLICT_PARK = "_競合退避"
 
 
 def find_conflicts(root: Path) -> list[Path]:
-    return sorted(p for p in root.rglob("*") if p.is_file() and CONFLICT_RE.search(p.name))
+    return sorted(
+        p
+        for p in root.rglob("*")
+        if p.is_file() and CONFLICT_RE.search(p.name) and CONFLICT_PARK not in p.relative_to(root).parts
+    )
 
 
 def report_conflicts(conflicts: list[Path], *, dry: bool) -> None:
@@ -151,6 +166,20 @@ def main() -> int:
         print(f"{LOG}: Drive が見つからない（Google Drive 未起動？）: {DRIVE_HUB}", file=sys.stderr)
         return 1
 
+    if not args.dry_run and is_linked_worktree(REPO) and os.environ.get("AGENT_HUB_DRIVE_ALLOW_WORKTREE") != "1":
+        print(f"{LOG}: 子ワークツリー（{REPO}）からは Drive に写しません（古い版で上書きしないため。写しは ~/git-repos の main から）", file=sys.stderr)
+        return 0
+    lock = CloudWriterLock("agent_hub_drive")
+    if not args.dry_run and not lock.acquire():
+        print(f"{LOG}: ほかの写し処理が動いているので今回は写しません（{lock.path}）", file=sys.stderr)
+        return 0
+    try:
+        return _sync(args)
+    finally:
+        lock.release()
+
+
+def _sync(args: argparse.Namespace) -> int:
     stats = {"copied": 0, "same": 0}
     agents = (yaml.safe_load(REG.read_text(encoding="utf-8")) or {}).get("agents") or {}
     for aid, a in sorted(agents.items(), key=lambda x: str(x[0])):
@@ -194,9 +223,8 @@ def main() -> int:
         "- `config/` … 権限・合図・Slack ハブ設定\n"
         "- `運用コマンド一覧.md` … 各仕組みの起動・停止コマンド\n"
     )
-    if not args.dry_run and (not guide.is_file() or guide.read_text(encoding="utf-8") != text):
-        guide.parent.mkdir(parents=True, exist_ok=True)
-        guide.write_text(text, encoding="utf-8")
+    if not args.dry_run:
+        write_text_cloud(guide, text)
 
     print(f"{LOG}: copied={stats['copied']} unchanged={stats['same']} failed={stats.get('failed', 0)} → {DRIVE_HUB}")
     report_conflicts(find_conflicts(DRIVE_HUB), dry=args.dry_run)
