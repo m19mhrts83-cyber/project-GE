@@ -3,6 +3,11 @@
 # 写す＝コピー（rsync -a・--delete なし）。元は動かさない・消さない。写し先から消えた物も消さない。
 # 秘密（.env・token・鍵・認証・ブラウザのログイン情報）は写さない。除外の一覧は docs/Mac_OneDrive写し_20261213.md。
 # 使い方: scripts/mac_to_onedrive_backup.sh [--dry-run]   記録: ~/Library/Logs/mac_onedrive_backup/backup.log（1行ずつ）
+# -W（丸ごと写し）: 写し先が OneDrive の「オンラインのみ」(dataless) だと、差分を作るために写し先を読む所で
+#   macOS 標準の rsync(openrsync) が「mmap: Resource deadlock avoided」で止まり、その元全体が rc1 になる（アイテム585・12/21〜）。
+#   丸ごと写しなら写し先の中身を読まない。変わっていない物は大きさ・時刻で飛ばすので、読みもダウンロードもしない。
+# 失敗した元は、エラーのファイル名を1つだけ記録の行に出す（例: orca-bots=失敗(rc1:001/MEMORY.md mmap)）。
+# 試験用の上書き: MAC_ONEDRIVE_RSYNC（rsync の場所）・MAC_ONEDRIVE_NOTIFY（失敗の知らせ）
 set -uo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,6 +16,8 @@ DRY=""; [[ "${1:-}" == "--dry-run" ]] && DRY="-n"
 DEST_ROOT="${MAC_ONEDRIVE_DEST:-$HOME/Library/CloudStorage/OneDrive-個人用/90_Macの写し}"
 LOG_DIR="$HOME/Library/Logs/mac_onedrive_backup"; LOG="$LOG_DIR/backup.log"
 mkdir -p "$LOG_DIR"
+RSYNC="${MAC_ONEDRIVE_RSYNC:-rsync}"
+NOTIFY="${MAC_ONEDRIVE_NOTIFY:-$REPO_DIR/scripts/mac_to_onedrive_backup_notify.sh}"
 STAMP="$(date '+%Y-%m-%d %H:%M:%S')"; T0=$SECONDS
 
 # 共通の除外: 秘密・作り直せる物・キャッシュ
@@ -36,7 +43,7 @@ SOURCES=(
 
 if [[ ! -d "$(dirname "$DEST_ROOT")" ]]; then
   echo "$STAMP | FAIL | OneDrive フォルダが見つからない: $(dirname "$DEST_ROOT")" >>"$LOG"; 
-  "$REPO_DIR/scripts/mac_to_onedrive_backup_notify.sh" "OneDrive フォルダが見つからず写せなかった" 2>/dev/null || true
+  "$NOTIFY" "OneDrive フォルダが見つからず写せなかった" 2>/dev/null || true
   exit 1
 fi
 mkdir -p "$DEST_ROOT"
@@ -47,14 +54,17 @@ for ent in "${SOURCES[@]}"; do
   if [[ ! -d "$src" ]]; then DETAIL+=" ${name}=元なし"; NFAIL=$((NFAIL+1)); continue; fi
   ex=(); for pat in ${=extra}; do ex+=(--exclude="$pat"); done
   mkdir -p "$DEST_ROOT/$name"
-  out="$(rsync -a $DRY --stats --max-size=100m "${COMMON_EXCLUDES[@]}" "${ex[@]}" "$src" "$DEST_ROOT/$name/" 2>"$LOG_DIR/last_$name.err")"; rc=$?
+  out="$("$RSYNC" -a -W $DRY --stats --max-size=100m "${COMMON_EXCLUDES[@]}" "${ex[@]}" "$src" "$DEST_ROOT/$name/" 2>"$LOG_DIR/last_$name.err")"; rc=$?
   nf="$(print -r -- "$out" | awk -F': ' '/^Number of (regular )?files transferred/{gsub(/[^0-9]/,"",$2);print $2;exit}')"
   nb="$(print -r -- "$out" | awk -F': ' '/^Total transferred file size/{gsub(/[^0-9]/,"",$2);print $2;exit}')"
   TOTAL_FILES=$((TOTAL_FILES+${nf:-0})); TOTAL_BYTES=$((TOTAL_BYTES+${nb:-0}))
   case $rc in
     0) NOK=$((NOK+1)); DETAIL+=" ${name}=ok(${nf:-0})";;
     23|24) NPART=$((NPART+1)); DETAIL+=" ${name}=部分(rc${rc},${nf:-0})";;   # 24=写している間に元が消えた（一時ファイル等）
-    *) NFAIL=$((NFAIL+1)); DETAIL+=" ${name}=失敗(rc${rc})";;
+    *) NFAIL=$((NFAIL+1))
+       # 最初の「error: <ファイル>: <理由>」から、ファイル名と理由の先頭語だけを取る（例: 001/MEMORY.md mmap）
+       why="$(awk -F': ' '$2=="error" && NF>=4{r=$4; sub(/ .*/,"",r); print $3" "r; exit}' "$LOG_DIR/last_$name.err" 2>/dev/null)"
+       DETAIL+=" ${name}=失敗(rc${rc}${why:+:$why})";;
   esac
 done
 
@@ -62,7 +72,7 @@ if (( NFAIL > 0 )); then RESULT="FAIL"; elif (( NPART > 0 )); then RESULT="PARTI
 [[ -n "$DRY" ]] && RESULT="DRY-$RESULT"
 printf '%s | %s | 新規・更新 %s件 | %s MB | %s秒 |%s\n' "$STAMP" "$RESULT" "$TOTAL_FILES" "$((TOTAL_BYTES/1048576))" "$((SECONDS-T0))" "$DETAIL" >>"$LOG"
 if [[ "$RESULT" == "FAIL" ]]; then
-  "$REPO_DIR/scripts/mac_to_onedrive_backup_notify.sh" "夜のOneDrive写しが失敗:${DETAIL}" 2>/dev/null || true
+  "$NOTIFY" "夜のOneDrive写しが失敗:${DETAIL}" 2>/dev/null || true
   exit 1
 fi
 exit 0
