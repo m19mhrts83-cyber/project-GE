@@ -33,14 +33,18 @@ Mac launchdで毎日07:00 JST。MacのタイムゾーンはAsia/Tokyoを前提�
 ログイン中のLaunchAgentなので、ログアウト中・電源断では実行しない。スリープ中の予定は復帰時に実行される。
 GHAはstate永続化が未設計のため登録しない。
 
-控え: `launchd/com.matsunoma.jarvis.loan-consult-watch-514.plist`。
+控え: `launchd/com.matsunoma.jarvis.loan-consult-watch-514.plist`（雛形。`__JARVIS_PYTHON_MAC__`・`__JARVIS_REPO_DIR__`・`__HOME__` を登録時に置き換える。変数は `config/personal.example.env`）。
 既存venv `~/selenium_env/venv/bin/python` から正本 `~/git-repos/scripts/jarvis_loan_consult_watch_514.py --notify` を実行。
 RunAtLoadはfalse、stateは既存の非公開runtime_dirを継続使用する。
 導入・再登録（既存登録がある場合は先に停止、再登録だけでは即時実行しない）:
 
 ```sh
 mkdir -p ~/Library/Logs/jarvis_514
-cp launchd/com.matsunoma.jarvis.loan-consult-watch-514.plist ~/Library/LaunchAgents/
+# 未設定ならこれまでと同じ場所（既存venv・~/git-repos）
+: "${JARVIS_PYTHON_MAC:=$HOME/selenium_env/venv/bin/python}" "${JARVIS_REPO_DIR:=$HOME/git-repos}"
+sed -e "s#__JARVIS_PYTHON_MAC__#${JARVIS_PYTHON_MAC}#g" -e "s#__JARVIS_REPO_DIR__#${JARVIS_REPO_DIR}#g" -e "s#__HOME__#${HOME}#g" \
+  launchd/com.matsunoma.jarvis.loan-consult-watch-514.plist > ~/Library/LaunchAgents/com.matsunoma.jarvis.loan-consult-watch-514.plist
+plutil -lint ~/Library/LaunchAgents/com.matsunoma.jarvis.loan-consult-watch-514.plist
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.matsunoma.jarvis.loan-consult-watch-514.plist
 launchctl print gui/$(id -u)/com.matsunoma.jarvis.loan-consult-watch-514
 # 停止（plistとstateは残す）

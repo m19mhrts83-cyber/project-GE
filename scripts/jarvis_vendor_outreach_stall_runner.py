@@ -27,6 +27,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
 import jarvis_slack_signal as sig  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
 from jarvis_bucho_bridge_lib import (  # noqa: E402
     folder,
     list_queue_files,
@@ -139,28 +140,27 @@ REFILL_BODY_RE = re.compile(
 REFILL_COOLDOWN_HOURS = 12
 SEND_RESUME_COOLDOWN_HOURS = 6
 # 同じ社を送信再開で N 回渡しても mark が無ければ「保留」として外す（送り手が社ごとの理由を書く）。
-# 以前は S9 福島土地（ボス了承待ち）が 6 時間ごとに通算47回、S2 chubu-083〜085（W40 で
+# 以前は S9 の保留先（ボス了承待ち）が 6 時間ごとに通算47回、S2 chubu-083〜085（W40 で
 # 処理済み・skip）が繰り返し再投入され、他の社に進めず止まっていた（2026-11-06）。
 OFFER_HOLD_COUNT = 2
 # 保留にするのは最後に渡してからこの時間が過ぎても mark が無いとき（受け手が送る時間を残す。
-# 2026-11-28 松野さん了承）。N 回渡した社はこの猶予中も再投入しない（渡すと時計が戻るため）
+# 2026-11-28 オーナー了承）。N 回渡した社はこの猶予中も再投入しない（渡すと時計が戻るため）
 OFFER_HOLD_GRACE_HOURS = 24
 # 保留はこの日数で自動解除して 1 回だけ再挑戦（理由が書かれていなければ送り手が送る）。
-# 送り手か松野さんが「送って」と答えた社は 14 日を待たず、--release-hold で翌日の束の先頭へ戻す（2026-12-18）
+# 送り手かオーナーが「送って」と答えた社は 14 日を待たず、--release-hold で翌日の束の先頭へ戻す（2026-12-18）
 OFFER_HOLD_DAYS = 14
 # 初回だけ outbox／archive から offers を復元するときに見る日数
 OFFER_SEED_DAYS = 28
 # S2: mark 停滞時は「送信再開」ではなく週途中の追加バッチを出す（送り手はバッチの箱からしか送らない）
 S2_STALE_REFILL_COOLDOWN_HOURS = 24
 
-# --- 送り手（2026-12-13 松野さん #ops・000 大佐指示／2026-12-18 松野さん決定で S9 も）---
+# --- 送り手（2026-12-13 オーナー #ops・000 大佐指示／2026-12-18 オーナー決定で S9 も）---
 # S2（売買の業者）・S9（管理会社）の送信は番頭さん（VM）だけ。ホークは S2・S9 を送らない（二重送信防止）。
 # S4（修繕）の担当は変えない（従来どおりホーク）。
-BANTO_SLACK_ID = "U0CM0MLFBGT"
-HAWK_SLACK_ID = "U0CMQMUALDP"
+# Slack のユーザー ID は差し替え: config/personal.example.env（実値は .env.jarvis_private を source）。
+SENDER_SLACK_ID_ENV: dict[str, str] = {"番頭さん": "SLACK_BANTO_USER_ID", "ホーク": "SLACK_HAWK_USER_ID"}
 LANE_SENDER: dict[str, str] = {"s2": "番頭さん", "s9": "番頭さん"}
 DEFAULT_SENDER = "ホーク"
-SENDER_SLACK_ID: dict[str, str] = {"番頭さん": BANTO_SLACK_ID, "ホーク": HAWK_SLACK_ID}
 # 台帳の印の note から送り手を読む（例: 「… Banto代行」「番頭・完了画面」）。先に当たった方
 SENDER_NOTE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("番頭さん", re.compile(r"banto|番頭", re.I)),
@@ -175,7 +175,8 @@ def lane_sender(lane: str) -> str:
 
 def sender_mention(name: str) -> str:
     """Slack で送り手に届く書き方（番頭さん・ホークはメンション）。"""
-    sid = SENDER_SLACK_ID.get(name)
+    env_key = SENDER_SLACK_ID_ENV.get(name)
+    sid = personal_value(env_key).strip() if env_key else ""
     return f"<@{sid}> {name}" if sid else name
 
 
@@ -251,11 +252,11 @@ RELEASE_MAX_DAYS = 14
 
 
 S2_SENDER_NOTE = (
-    "【S2 の送り手は番頭さん（2026-12-13 松野さん決定）】"
+    "【S2 の送り手は番頭さん（2026-12-13 オーナー決定）】"
     "このバッチのフォーム送信は番頭さんだけが行う。ホークは送らず、そのまま番頭さんへ渡す（二重送信防止）。"
 )
 S9_SENDER_NOTE = (
-    "【S9 の送り手は番頭さん（2026-12-18 松野さん決定）】"
+    "【S9 の送り手は番頭さん（2026-12-18 オーナー決定）】"
     "管理会社への事前確認の送信は番頭さんだけが行う。ホークは送らず、そのまま番頭さんへ渡す（二重送信防止）。"
 )
 LANE_SENDER_NOTE: dict[str, str] = {"s2": S2_SENDER_NOTE, "s9": S9_SENDER_NOTE}
@@ -263,10 +264,10 @@ LANE_SENDER_NOTE: dict[str, str] = {"s2": S2_SENDER_NOTE, "s9": S9_SENDER_NOTE}
 # mark が平日2日以上空いたら #ops 見守り。上書き: state / env JARVIS_VENDOR_STALE_MARK_BUSINESS_DAYS
 STALE_MARK_BUSINESS_DAYS_DEFAULT = 2
 
-# --- 緑・黄・赤の基準（2026-11-09 松野さん「516が止まっていると毎回来る」見直し）---
+# --- 緑・黄・赤の基準（2026-11-09 オーナー「516が止まっていると毎回来る」見直し）---
 # 実績: S2 は週1〜2回のまとめ送信（直近5週で週9件ほど）、S9 は約2週に1回、S4 は送信なしの探索中心。
 # 毎日送る前提の「平日2日で停滞」は実態に合わず誤通知になっていたため、レーンごとに置き直した。
-#   green  = 回っている / yellow = 遅れ気味（週次まとめに出す。通知はしない）/ red = 松野さんの判断が要る
+#   green  = 回っている / yellow = 遅れ気味（週次まとめに出す。通知はしない）/ red = オーナーの判断が要る
 HEALTH_RULES: dict[str, dict[str, Any]] = {
     # gap = 最後の contacted からの平日数
     "s2": {"min_7d": 5, "yellow_gap": 5, "red_gap": 8},
@@ -351,7 +352,7 @@ def health_rating(
 
 
 # 立ち上げ・変更直後の「見守り期間」: この間だけ毎日、緑でも状態を #report に出す。
-# 期間が過ぎたら自動で止める（オペレーション系は「便りがないのが良い便り」。松野さん 2026-11-09）。
+# 期間が過ぎたら自動で止める（オペレーション系は「便りがないのが良い便り」。オーナー 2026-11-09）。
 GREEN_SIGNAL_DAYS = 7
 
 
@@ -792,11 +793,12 @@ def write_s2_refill(
             "reason": "s2_batch: 渡していない送信候補0件（探索・台帳追加が必要）",
         }
     kickoff = grok_weekly_kickoff(payload)
-    kickoff = kickoff.replace(
-        "キュー残り0または不足: 松野へ Jarvis で --batch-week --grok-kickoff 再生成を依頼（Instructions §週次バッチ）",
+    kickoff = re.sub(
+        r"キュー残り0または不足: [^\n]*?へ Jarvis で --batch-week --grok-kickoff 再生成を依頼（Instructions §週次バッチ）",
         "キュー残り0または不足: 部長ボックスへの再依頼は不要。"
         "516／Jarvis の自律 refill（stall runner）を待つ。"
         "2営業日空いたら Slack #ops を確認",
+        kickoff,
     )
     batch_id = str(payload.get("batch_id") or "")
     if "-r" in batch_id:
@@ -814,7 +816,7 @@ def write_s2_refill(
         )
     kickoff = (
         S2_SENDER_NOTE
-        + "\n定型フォームは松野さんの了承なしで送る（2026-11-17 松野さん）。"
+        + "\n定型フォームはオーナーの了承なしで送る（2026-11-17 オーナー）。"
         "止めるのは懸念がある時だけ（同じ社へ2回目以降・誤字脱字・窓口が違う等）。"
         "止めた社は「社名・何が気になるか・どうすれば送れるか」を1行ずつ書く"
         "（「安全確認を通らなかった」だけは不可）。\n"
@@ -1207,7 +1209,7 @@ def should_ops_alert(
     threshold_days: int | None = None,
     lane: str = "s2",
 ) -> tuple[bool, str]:
-    """#ops に出すのは 🔴（松野さんの判断・対応が要るとき）だけ。🟡 は週次まとめに出す。"""
+    """#ops に出すのは 🔴（オーナーの判断・対応が要るとき）だけ。🟡 は週次まとめに出す。"""
     health, reason = health_rating(lane, q, bridge_ok=bridge_ok or skip_refill)
     if threshold_days is not None:
         # 上書き指定（運用で閾値を締めたいとき）は従来どおり停滞も通知対象にする
@@ -1374,7 +1376,7 @@ def write_send_resume(
         + "発信: 516／jarvis_vendor_outreach_stall_runner（stale_marks）。\n"
         f"{how}\n"
         f"{DAILY_TOTAL_RULE}\n"
-        "定型フォーム・定型メールは松野さんの了承なしで送る（2026-11-17 松野さん）。\n"
+        "定型フォーム・定型メールはオーナーの了承なしで送る（2026-11-17 オーナー）。\n"
         "止めるのは懸念がある時だけ（同じ社へ2回目以降・誤字脱字・窓口が違う等）。\n"
         "止めた社は「社名・何が気になるか・どうすれば送れるか」を1行ずつ部長日報に書く"
         "（「安全確認を通らなかった」だけは不可）。\n"
@@ -1788,7 +1790,7 @@ def build_held_consult(
 ) -> str:
     """保留になった社を #consult に 1 回だけ出す（末尾「次の担当」3行）。
 
-    2026-11-17 松野さん: 業者開拓は定型なので了承なしで送る。止めるのは懸念がある時だけで、
+    2026-11-17 オーナー: 業者開拓は定型なので了承なしで送る。止めるのは懸念がある時だけで、
     その時は具体的に聞く。「止まってます」だけでは返事ができないので、社ごとに
     送り手（S2 は番頭さん・2026-12-13〜）が止めた理由を書く前提の文にし、
     ボスへの一律の了承依頼（「人判断のみ」「判断待ち」）はしない。
@@ -2571,7 +2573,7 @@ def main() -> int:
     ap.add_argument(
         "--release-by",
         default="",
-        help="--release-hold で「送って」と答えた人（番頭さん／松野さん 等・必須）",
+        help="--release-hold で「送って」と答えた人（番頭さん／オーナー 等・必須）",
     )
     args = ap.parse_args()
     if args.release_hold:

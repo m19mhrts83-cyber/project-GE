@@ -3,7 +3,7 @@
 
 ネットワーク・Mac・Slack・Supabase 不要。社名と URL は架空。
 
-- S2 のバッチ・#ops・#consult の文面は番頭さん宛て（Slack <@U0CM0MLFBGT>）。S4・S9 は変えない
+- S2 のバッチ・#ops・#consult の文面は番頭さん宛て（Slack <@U000EXAMPLE>）。S4・S9 は変えない
 - 出し直し（追加バッチ -r2・翌週バッチ）で、渡したが送られなかった社（mark なし）は候補に戻す。
   外すのは送った社（台帳の status が変わる）と保留中の社だけ
 - 保留は「判断待ち」「人判断のみ」にしない。送り手が社ごとの理由を書き、無ければ送る
@@ -28,7 +28,7 @@ from test_vendor_stall_hold_grace_20261130 import (  # noqa: E402
     vendor,
 )
 
-BANTO = "<@U0CM0MLFBGT>"
+BANTO = "<@U000EXAMPLE>"
 
 
 def batch_ids(body: str) -> list[str]:
@@ -77,6 +77,7 @@ class S2ReofferTests(LaneHarness):
         self.assertTrue(r["refill"]["ok"])
 
 
+@mock.patch.dict("os.environ", {"SLACK_BANTO_USER_ID": "U000EXAMPLE"})
 class S2SenderTextTests(LaneHarness):
     """A・B: S2 の文面は番頭さん宛て。ホークは送らない。"""
 
@@ -123,6 +124,7 @@ class S2SenderTextTests(LaneHarness):
         self.assertNotIn("ホーク", text)
 
 
+@mock.patch.dict("os.environ", {"SLACK_BANTO_USER_ID": "U000EXAMPLE"})
 class OpsAlertTests(unittest.TestCase):
     """B・D: #ops の文面。"""
 

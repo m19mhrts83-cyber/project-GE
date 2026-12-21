@@ -130,6 +130,7 @@ FROZEN_NOW = datetime(2026, 11, 6, 23, 0, tzinfo=JST)
 class S2StaleUsesBatchTests(unittest.TestCase):
     """S2 停滞時は send_resume ではなく追加バッチを書く。"""
 
+    @mock.patch.dict("os.environ", {"SLACK_BANTO_USER_ID": "U000EXAMPLE"})
     def test_run_lane_s2_stale_writes_batch(self):
         q = {
             "lane": "s2", "phase": 2, "daily_limit": 3, "queue_ready": 21,
@@ -161,7 +162,7 @@ class S2StaleUsesBatchTests(unittest.TestCase):
         self.assertEqual(r["refill"]["mode"], "stale_refill")
         self.assertIn("fresh-form", state["lanes"]["s2"]["offers"])
         self.assertIn("追加バッチ", runner.build_ops_alert(r))
-        self.assertIn("<@U0CM0MLFBGT> 番頭さん", runner.build_ops_alert(r))
+        self.assertIn("<@U000EXAMPLE> 番頭さん", runner.build_ops_alert(r))
         self.assertNotIn("Grok", runner.build_ops_alert(r))
 
 

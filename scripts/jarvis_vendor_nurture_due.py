@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -89,6 +90,26 @@ def _area_line(template: dict[str, Any], list_region: str) -> str:
     return str(lines.get(region) or lines.get("default") or "愛知・岐阜・三重")
 
 
+def resolve_template_env(template: dict[str, Any]) -> dict[str, Any]:
+    """差し替え: ${NAME} を source 済みの個人 env から読む。実値の既定は置かない。"""
+    def resolve(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: resolve(item) for key, item in value.items()}
+        if not isinstance(value, str):
+            return value
+
+        def replace(match: re.Match[str]) -> str:
+            name = match.group(1)
+            result = os.environ.get(name, "").strip()
+            if not result:
+                raise ValueError(f"個人設定 {name} が未設定です（.env.jarvis_private を source）")
+            return result
+
+        return re.sub(r"\$\{([A-Z][A-Z0-9_]*)\}", replace, value)
+
+    return resolve(template)
+
+
 def render_template(
     template: dict[str, Any],
     *,
@@ -97,12 +118,12 @@ def render_template(
     short: bool = False,
 ) -> tuple[str, str]:
     """Return (subject, body)."""
+    template = resolve_template_env(template)
     subject = str(template.get("subject") or "最近の物件情報について")
     key = "body_short" if short else "body"
     raw = str(template.get(key) or template.get("body") or "").rstrip() + "\n"
-    body = raw.format(
-        vendor_name=vendor_name or "ご担当者",
-        area_line=_area_line(template, list_region),
+    body = raw.replace("{vendor_name}", vendor_name or "ご担当者").replace(
+        "{area_line}", _area_line(template, list_region)
     )
     return subject, body
 
@@ -298,6 +319,12 @@ def main() -> int:
     template = cfg.get("template") or {}
     if not isinstance(template, dict):
         template = {}
+    if args.preview or args.queue_outbox:
+        try:
+            template = resolve_template_env(template)
+        except ValueError as exc:
+            print(f"# nurture 中止: {exc}", file=sys.stderr)
+            return 3
     interval = int(settings.get("interval_days") or 60)
     rel = str(settings.get("list_yaml") or "config/kurashift_re_vendor_list.yaml")
     list_path = (REPO / rel).resolve() if not Path(rel).is_absolute() else Path(rel)

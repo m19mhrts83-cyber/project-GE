@@ -1,17 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 514 融資打診準備係 毎日 07:00 の控え（雛形）。__…__ は登録時に置き換える（このまま load しない）。
+     __JARVIS_PYTHON_MAC__ / __JARVIS_REPO_DIR__ は config/personal.example.env の同名の変数、__HOME__ はホーム。
+     手順: docs/AIエージェントチーム/500_不動産パイプライン実行室/514_融資打診準備係/config/package.md -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>
 	<string>com.matsunoma.jarvis.loan-consult-watch-514</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Users/matsunomasaharu2/selenium_env/venv/bin/python</string>
-		<string>/Users/matsunomasaharu2/git-repos/scripts/jarvis_loan_consult_watch_514.py</string>
+		<string>__JARVIS_PYTHON_MAC__</string>
+		<string>__JARVIS_REPO_DIR__/scripts/jarvis_loan_consult_watch_514.py</string>
 		<string>--notify</string>
 	</array>
 	<key>WorkingDirectory</key>
-	<string>/Users/matsunomasaharu2/git-repos</string>
+	<string>__JARVIS_REPO_DIR__</string>
 	<key>RunAtLoad</key>
 	<false/>
 	<key>StartCalendarInterval</key>
@@ -22,8 +25,8 @@
 		<integer>0</integer>
 	</dict>
 	<key>StandardOutPath</key>
-	<string>/Users/matsunomasaharu2/Library/Logs/jarvis_514/launchd.out.log</string>
+	<string>__HOME__/Library/Logs/jarvis_514/launchd.out.log</string>
 	<key>StandardErrorPath</key>
-	<string>/Users/matsunomasaharu2/Library/Logs/jarvis_514/launchd.err.log</string>
+	<string>__HOME__/Library/Logs/jarvis_514/launchd.err.log</string>
 </dict>
 </plist>

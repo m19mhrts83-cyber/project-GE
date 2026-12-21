@@ -32,8 +32,18 @@ from test_vendor_stall_hold_grace_20261130 import (  # noqa: E402
     vendor,
 )
 
-BANTO = "<@U0CM0MLFBGT>"
-HAWK = "<@U0CMQMUALDP>"
+# Slack ID は config/personal.example.env の変数から読む（実値は書かない。ダミーで試す）
+_ENV = mock.patch.dict("os.environ", {"SLACK_BANTO_USER_ID": "U000BANTO", "SLACK_HAWK_USER_ID": "U000HAWK"})
+BANTO = "<@U000BANTO>"
+HAWK = "<@U000HAWK>"
+
+
+def setUpModule() -> None:
+    _ENV.start()
+
+
+def tearDownModule() -> None:
+    _ENV.stop()
 
 
 def batch_ids(body: str) -> list[str]:
