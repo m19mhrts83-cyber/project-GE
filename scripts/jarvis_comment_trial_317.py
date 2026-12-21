@@ -11,7 +11,6 @@ import argparse
 from collections import Counter
 from datetime import datetime, timezone
 import json
-import os
 from pathlib import Path
 import sys
 from uuid import uuid4
