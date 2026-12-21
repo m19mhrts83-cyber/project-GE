@@ -172,11 +172,26 @@ def owner_answer_rows(item: dict, events: list[dict], since_ms: int) -> list[dic
     return rows
 
 
+def show_all(run: Runner, number: int, max_pages: int = 40) -> dict[str, Any]:
+    """アイテム1つの活動を全部読む。show は1回に50件までで、続きは nextCursor を --after に渡す。
+    最初の50件だけだと、活動の多いアイテムの後半の答えを取りこぼしていた（12/21 アイテム580 の棚卸しで約6%）。"""
+    res = run(["bot", "item", "show", str(number)])
+    events = list(res.get("events") or [])
+    cur = res.get("nextCursor")
+    for _ in range(max_pages):
+        if not cur:
+            break
+        more = run(["bot", "item", "show", str(number), "--after", str(cur)])
+        events.extend(more.get("events") or [])
+        cur = more.get("nextCursor")
+    return {**res, "events": events, "nextCursor": None}
+
+
 def collect(run: Runner, since_ms: int, workers: int = 6) -> tuple[list[dict[str, Any]], int]:
     items = list_item_numbers(run, since_ms)
 
     def show(n: int):
-        return n, run(["bot", "item", "show", str(n)])
+        return n, show_all(run, n)
 
     rows: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max(1, workers)) as ex:

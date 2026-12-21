@@ -27,6 +27,27 @@ import {
   checkinShares,
   spaceStepStreak,
 } from "@/lib/kpiExtra";
+import {
+  ENTRY_LABEL as OWNER_ENTRY_LABEL,
+  ENTRY_ORDER,
+  DELEGATE_MIN_N,
+  DELEGATE_MIN_RATE,
+  WAIT_LIMIT_DAYS,
+  askSeries,
+  dailyDecisions,
+  delegationCandidates,
+  lastDays,
+  parseVolumeMeta,
+  recRate,
+  sumAsks,
+  sumDecisions,
+  weekBuckets,
+  type AskDay,
+  type AskSum,
+  type DayDecisions,
+  type DecisionSum,
+  type VolumeMeta,
+} from "@/lib/kpiDecisionVolume";
 import { REGION_LABEL, type Region, goalAt, history as uiuxHistory, scorecard as uiuxScorecard, todayJst } from "@/lib/uiuxScorecard";
 import {
   SIGNAL_LABEL,
@@ -100,19 +121,20 @@ type Sb = NonNullable<ReturnType<typeof createServiceClient>> | Awaited<ReturnTy
 
 async function fetchDecisions(sb: Sb, sinceIso: string): Promise<{ rows: DecisionRow[]; error?: string }> {
   const rows: DecisionRow[] = [];
-  for (let page = 0; page < 8; page++) {
+  for (let page = 0; page < 15; page++) {
     const { data, error } = await sb
       .from("owner_decisions")
-      .select("decided_at,source,psrc:payload->>source,by:payload->>decided_by,sd:payload->>source_detail")
+      .select("decided_at,source,surface,employee,psrc:payload->>source,by:payload->>decided_by,sd:payload->>source_detail,pkind:payload->>kind,origin:payload->>origin")
       .gte("decided_at", sinceIso)
       .order("decided_at", { ascending: true })
       .order("id", { ascending: true }) // 同じ時刻の行がページの境目で重複・欠けしないように
       .range(page * 1000, page * 1000 + 999);
     if (error) return { rows, error: error.message };
     rows.push(...((data || []) as DecisionRow[]));
-    if (!data || data.length < 1000) break;
+    if (!data || data.length < 1000) return { rows };
   }
-  return { rows };
+  // 15ページ（1.5万行）で読み切れなかった: 数が欠けるので黙って出さない
+  return { rows, error: "行が多すぎて途中までしか読めません（15,000行）" };
 }
 
 /**
@@ -433,6 +455,248 @@ function FlowPanel({ f, weeks9 }: { f: FlowView; weeks9: string[] }) {
   );
 }
 
+/* ---------- 判断の量（アイテム580） ---------- */
+
+const VOL_DAYS = 30;
+
+type VolView = {
+  days: string[];
+  daily: DayDecisions[];
+  asks: (AskDay | null)[];
+  meta: VolumeMeta | null;
+  cur: DecisionSum;
+  prev: DecisionSum;
+  all: DecisionSum;
+  askCur: AskSum | null;
+  askPrev: AskSum | null;
+  weeks: { week: string; idx: number[] }[];
+  askError: string | null;
+};
+
+function VolTile({ label, cur, prev, unit = "件", warn }: { label: string; cur: number | null | undefined; prev?: number | null; unit?: string; warn?: boolean }) {
+  return (
+    <div className={`kpi-flow-tile${warn ? " is-warn" : ""}`}>
+      <span className="kpi-flow-tile-label">{label}</span>
+      <strong className="kpi-flow-tile-num">{cur == null ? "—" : `${cur}${unit === "件" ? "" : unit}`}</strong>
+      {prev !== undefined ? <span className="kpi-delta jn">前の7日 {prev == null ? "—" : `${prev}${unit === "件" ? "件" : unit}`}</span> : null}
+    </div>
+  );
+}
+
+function DecisionVolumeSection({ v, decError }: { v: VolView; decError?: string }) {
+  const o = v.meta?.orca;
+  const pend = o?.pending;
+  const orcaErr = o && o.ok === false ? o.error || "読めない" : v.meta?.last_error?.error || v.askError;
+  const label = (d: string) => d.slice(5).replace("-", "/");
+  const cands = delegationCandidates(o?.rec30?.kind);
+  const botCands = delegationCandidates(o?.rec30?.bot);
+  const aiTop = Object.entries(v.all.byAi).sort((a, b) => b[1] - a[1]);
+  const ownerDaily = v.daily.map((d) => d.owner);
+  const askDaily = v.asks.map((a) => (a ? a.asked : null));
+  return (
+    <section className="kpi-flow" id="decision-volume" aria-labelledby="kpi-vol-h">
+      <h2 id="kpi-vol-h">判断の量（松野さん／AI・日ごと）</h2>
+      <p className="meta">
+        多いほど良い数ではない。①松野さんの判断が要る所で答えられているか（答えた数・待ちの数と日数）②どれくらい対応しているか を見て、AI に任せる範囲を決める材料にする。目標・色の線は<strong>仮</strong>（土曜の KPI 見直しで決める）。
+      </p>
+      {decError ? <p className="meta">判断ログを読めませんでした（{decError.slice(0, 80)}）。</p> : null}
+      <div className="kpi-flow-grid">
+        <article className="kpi-flow-panel">
+          <header className="kpi-flow-head">
+            <h3>直近7日</h3>
+            <span className="meta">{label(v.days[v.days.length - 7])}〜{label(v.days[v.days.length - 1])}（今日は途中）</span>
+          </header>
+          <p className="kpi-flow-week">判断（判断ログ owner_decisions）</p>
+          <div className="kpi-flow-tiles">
+            <VolTile label="① 松野さんの判断" cur={v.cur.owner} prev={v.prev.owner} />
+            <VolTile label="② AI が決めて事後報告" cur={v.cur.ai} prev={v.prev.ai} />
+            <VolTile label="④ 松野さんの割合" cur={v.cur.share} prev={v.prev.share} unit="%" />
+          </div>
+          <p className="kpi-flow-week">聞いた・答えた（Orca アイテムのボタン付きの問い）</p>
+          {v.askCur ? (
+            <div className="kpi-flow-tiles">
+              <VolTile label="③ 聞いた" cur={v.askCur.asked} prev={v.askPrev?.asked ?? null} />
+              <VolTile label="③ 答えた" cur={v.askCur.answered} prev={v.askPrev?.answered ?? null} />
+              <VolTile label="答えるまで（中央値）" cur={v.askCur.latencyMedianH} prev={v.askPrev?.latencyMedianH ?? null} unit="時間" />
+              <VolTile label="今の待ち（Needs you）" cur={pend?.n ?? null} />
+              <VolTile label={`一番古い待ち（仮の線 ${WAIT_LIMIT_DAYS}日）`} cur={pend?.oldest_days ?? null} unit="日" warn={(pend?.oldest_days ?? 0) > WAIT_LIMIT_DAYS} />
+              <VolTile label="答える前に次の問い" cur={v.askCur.superseded} prev={v.askPrev?.superseded ?? null} />
+            </div>
+          ) : (
+            <p className="meta">
+              {orcaErr ? `Orca の集計を読めませんでした（${String(orcaErr).slice(0, 80)}）。` : "Orca の集計がまだ届いていません。"}Mac で scripts/jarvis_kpi_decision_volume.py --push を実行すると出ます（朝の Mac 更新で毎日）。
+            </p>
+          )}
+          {v.askCur ? (
+            <p className="meta">
+              答えた内訳: ボタン {v.askCur.button}・文 {v.askCur.text}・見送り {v.askCur.skipped}。おすすめ通り {v.askCur.recHit}/{v.askCur.recN}（ボタンで答えた問いのうち、おすすめがある物）。
+            </p>
+          ) : null}
+          <KpiSpark
+            values={ownerDaily}
+            labels={v.days.map(label)}
+            texts={ownerDaily.map((x) => `${x}件`)}
+            goal={null}
+            goalText={null}
+            caption="① 松野さんの判断（日ごと・30日）"
+          />
+          {askDaily.filter((x) => x != null).length >= 2 ? (
+            <KpiSpark
+              values={askDaily}
+              labels={v.days.map(label)}
+              texts={askDaily.map((x) => (x == null ? "記録なし" : `${x}件`))}
+              goal={null}
+              goalText={null}
+              caption="③ 聞いた数（日ごと・30日）"
+            />
+          ) : null}
+        </article>
+
+        <article className="kpi-flow-panel">
+          <header className="kpi-flow-head">
+            <h3>入口別・週の合計</h3>
+          </header>
+          <table className="prop-event-table">
+            <thead>
+              <tr>
+                <th>① 松野さんの入口</th>
+                <th>7日</th>
+                <th>前の7日</th>
+                <th>30日</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ENTRY_ORDER.filter((k) => k !== "other" || v.all.byEntry.other > 0).map((k) => (
+                <tr key={k}>
+                  <td>{OWNER_ENTRY_LABEL[k]}</td>
+                  <td>{v.cur.byEntry[k]}</td>
+                  <td>{v.prev.byEntry[k]}</td>
+                  <td>{v.all.byEntry[k]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="meta">
+            未接続: Slack・チャットで<strong>聞いた</strong>数（答えは数えているが、問いの記録が無い）／ボットが自分で決めた事後報告は 611（AI 使用率の見張り）と Todoist 片付け等のスクリプトだけが書いていて、ほかのボットは未接続。
+          </p>
+          <table className="prop-event-table">
+            <thead>
+              <tr>
+                <th>週（月曜〜）</th>
+                <th>松野さん</th>
+                <th>AI</th>
+                <th>割合</th>
+                <th>聞いた／答えた</th>
+                <th>答えるまで</th>
+              </tr>
+            </thead>
+            <tbody>
+              {v.weeks.map((w) => {
+                const d = sumDecisions(w.idx.map((i) => v.daily[i]));
+                const a = sumAsks(w.idx.map((i) => v.asks[i]));
+                const part = w.idx.length < 7;
+                return (
+                  <tr key={w.week}>
+                    <td>
+                      {label(w.week)}
+                      {part ? `（${w.idx.length}日分）` : ""}
+                    </td>
+                    <td>{d.owner}</td>
+                    <td>{d.ai}</td>
+                    <td>{d.share == null ? "—" : `${d.share}%`}</td>
+                    <td>{a ? `${a.asked}／${a.answered}${a.days < w.idx.length ? `（${a.days}日分）` : ""}` : "記録なし"}</td>
+                    <td>{a?.latencyMedianH == null ? "—" : `${a.latencyMedianH}時間`}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {aiTop.length ? (
+            <details className="kpi-flow-bots">
+              <summary>② AI の事後報告の主（30日・{aiTop.length}）</summary>
+              <table className="prop-event-table">
+                <tbody>
+                  {aiTop.map(([k, n]) => (
+                    <tr key={k}>
+                      <td>{k}</td>
+                      <td>{n}件</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          ) : null}
+        </article>
+
+        <article className="kpi-flow-panel">
+          <header className="kpi-flow-head">
+            <h3>⑤ 任せる候補（仮）</h3>
+          </header>
+          <p className="meta">
+            30日のうち、問いの種類ごとに「おすすめの通りに選ばれた率」。件数 {DELEGATE_MIN_N}件以上・率 {DELEGATE_MIN_RATE}%以上（仮の線）を候補にする。候補を出すだけで、任せるかは松野さんが決める（お金・送信・削除など必ず松野さんが決める物は残す）。
+          </p>
+          {!o?.rec30 ? (
+            <p className="meta">Orca の集計がまだ届いていません（未接続）。</p>
+          ) : cands.length ? (
+            <ol>
+              {cands.map((c) => (
+                <li key={c.key}>
+                  <strong>{c.key}</strong> {c.rate}%（{c.hit}/{c.n}）
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="meta">線を超える種類はまだありません。</p>
+          )}
+          {o?.rec30 ? (
+            <details className="kpi-flow-bots">
+              <summary>種類別・ボット別の全部</summary>
+              <table className="prop-event-table">
+                <thead>
+                  <tr>
+                    <th>種類</th>
+                    <th>おすすめ通り</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(o.rec30.kind || []).map((g) => (
+                    <tr key={g.key}>
+                      <td>{g.key}</td>
+                      <td>
+                        {recRate(g) ?? "—"}%（{g.hit}/{g.n}）
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <table className="prop-event-table">
+                <thead>
+                  <tr>
+                    <th>ボット</th>
+                    <th>おすすめ通り</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(o.rec30.bot || []).map((g) => (
+                    <tr key={g.key} className={botCands.some((c) => c.key === g.key) ? "is-ok" : undefined}>
+                      <td>{g.key}</td>
+                      <td>
+                        {recRate(g) ?? "—"}%（{g.hit}/{g.n}）
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="meta">種類は問いの文言の型で分ける（scripts/jarvis_kpi_decision_volume.py の KIND_RULES）。「その他」は型が決まらないので候補にしない。</p>
+            </details>
+          ) : null}
+          <p className="meta">データ元: Orca アイテムの問い（recommended）と松野さんの答え。{v.meta?.generated_at ? `集計 ${formatJstYmdHm(v.meta.generated_at)}` : ""}</p>
+        </article>
+      </div>
+    </section>
+  );
+}
+
 const SIGNALS: KpiSignal[] = ["red", "yellow", "green", "none"];
 
 export default async function KpiPage({ searchParams }: { searchParams: Promise<{ sig?: string; zaim?: string }> }) {
@@ -445,9 +709,9 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
   const weeks = weeks9.slice(0, 8); // 済んだ8週
   const since = new Date(Date.parse(`${weeks9[0]}T00:00:00+09:00`)).toISOString();
 
-  const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes, portHist, hbRes, dealRes, deskRes, extraMetRes, checkinRes, dueRes, repayRes] = await Promise.all([
+  const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes, portHist, hbRes, dealRes, deskRes, extraMetRes, checkinRes, dueRes, repayRes, askRes] = await Promise.all([
     fetchDecisions(sb, since),
-    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow", "schedule_watch_meta", "kpi_portability", "kpi_cf_path_settings"]),
+    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow", "schedule_watch_meta", "kpi_portability", "kpi_cf_path_settings", "kpi_decision_volume"]),
     sb
       .from("metrics")
       .select("recorded_at,value,payload")
@@ -524,6 +788,15 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       .lte("review_on", new Date(now + 9 * 3_600_000).toISOString().slice(0, 10))
       .is("reviewed_on", null),
     sb.from("metrics").select("recorded_at,value").eq("metric", "kpi_repayment_ratio").eq("entity", "all").order("recorded_at", { ascending: false }).limit(1),
+    // アイテム580 判断の量: Orca の問い・答え（日ごと・Mac の scripts/jarvis_kpi_decision_volume.py）
+    sb
+      .from("metrics")
+      .select("recorded_at,payload")
+      .eq("metric", "kpi_decision_ask_day")
+      .eq("entity", "orca")
+      .gte("recorded_at", lastDays(now, VOL_DAYS)[0])
+      .order("recorded_at", { ascending: true })
+      .limit(100),
   ]);
   const meta = new Map((metaRes.data || []).map((m) => [m.key as string, m as { value: string; updated_at: string | null }]));
 
@@ -605,6 +878,61 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
         `入口の内部名: ${zero.map((z) => z.check_name.replace("owner_decisions:", "")).join("・") || "—"}（integrity_checks の owner_decisions:〈入口〉）。` +
         "Orca アイテムでの松野さんの答えのうち、判断ログ（owner_decisions）に残った割合。目標割れ／達成はこの記録率だけで決め、入口ごとの0件は「あわせて見る条件」として 🟡 注意にする。Slack・Orca チャットでの判断は分母（下した判断の数）がまだ数えられず未接続。入口ごとに判断ログが0件の日は「取りこぼしの疑い」として横に出す。全ボット・スペシャリスト別は、答えの記録にボット名を足してから。安定したら卒業の印（lib/kpi.ts の GRADUATED）で外し、記録は続ける。",
       href: "/agent-team",
+    });
+  }
+
+  /* C. 判断の量（アイテム580） */
+  const vol = (() => {
+    const days = lastDays(now, VOL_DAYS);
+    const daily = dailyDecisions(dec.rows, days);
+    const asks = askSeries((askRes.data || []) as { recorded_at: string; payload: AskDay | null }[], days);
+    return {
+      days,
+      daily,
+      asks,
+      meta: parseVolumeMeta(meta.get("kpi_decision_volume")?.value),
+      cur: sumDecisions(daily.slice(-7)),
+      prev: sumDecisions(daily.slice(-14, -7)),
+      all: sumDecisions(daily),
+      askCur: sumAsks(asks.slice(-7)),
+      askPrev: sumAsks(asks.slice(-14, -7)),
+      weeks: weekBuckets(days),
+      askError: askRes.error?.message ?? null,
+    };
+  })();
+  {
+    const pend = vol.meta?.orca?.pending;
+    const orcaOk = vol.meta?.orca?.ok !== false && !!vol.meta?.orca;
+    const age = ageLabel(vol.meta?.generated_at ?? null, now);
+    const a = vol.askCur;
+    cards.push({
+      id: "decision_volume",
+      name: "判断の量（松野さん／AI・直近7日）",
+      value: dec.error ? "読めない" : `${vol.cur.owner}件`,
+      valueLabel: dec.error ? undefined : "松野さんの判断（直近7日・全入口）",
+      num: dec.error ? null : vol.cur.owner,
+      prev: dec.error ? null : vol.prev.owner,
+      unit: "件",
+      sparkDates: vol.days.map((d) => d.slice(5).replace("-", "/")),
+      spark: dec.error ? [] : vol.daily.map((d) => d.owner),
+      sparkLabel: "松野さんの判断（日ごと・30日）",
+      detail: dec.error
+        ? `owner_decisions を読めませんでした（${dec.error.slice(0, 60)}）`
+        : `AI の事後報告 ${vol.cur.ai}件・松野さんの割合 ${vol.cur.share ?? "—"}%。` +
+          (a ? `聞いた ${a.asked}・答えた ${a.answered}・答えるまで中央値 ${a.latencyMedianH ?? "—"}時間。` : "聞いた数は未接続。") +
+          (pend ? `今の待ち ${pend.n}件（一番古い ${pend.oldest_days ?? "—"}日）` : ""),
+      target: `仮: 待ち ${WAIT_LIMIT_DAYS}日超 0件・答えるまで中央値 24時間以内。数の多さは良し悪しにしない（土曜の KPI 見直しで決める）`,
+      draft: true,
+      state: dec.error ? "unconnected" : "draft",
+      issue: pend && pend.over3 > 0 ? `${WAIT_LIMIT_DAYS}日を超えた待ち ${pend.over3}件（一番古い ${pend.oldest_days}日）` : null,
+      delta: dec.error ? null : deltaText(vol.cur.owner, vol.prev.owner, "件"),
+      deltaLabel: "前の7日比",
+      freshness: orcaOk ? `Orca の集計 ${age.text}` : "Orca の集計なし",
+      stale: !orcaOk || (age.hours ?? 99) > 36,
+      source: "Supabase owner_decisions（全入口）＋ metrics kpi_decision_ask_day／sync_meta kpi_decision_volume（Mac の scripts/jarvis_kpi_decision_volume.py・朝の Mac 更新）",
+      definition:
+        "多いほど良い数ではない。松野さんの判断＝判断ログで松野さんの答えと分かる行（入口: アイテムのボタン・アイテムの文・Slack／Watch DM・チャット・画面のボタン）。AI の事後報告＝decided_by が bot か source_detail が script_… の行（主は社員番号・出どころ）。どちらとも言えない行は数えない。聞いた＝Orca アイテムでボットが出したボタン付きの問い（Slack・チャットで聞いた分は未接続）。待ち＝今 Needs you のアイテム。内訳と任せる候補は下の「判断の量」。",
+      href: "/kpi#decision-volume",
     });
   }
 
@@ -1608,6 +1936,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
           ))}
         </div>
       </section>
+      <DecisionVolumeSection v={vol} decError={dec.error} />
       <details className="kpi-fold" id="zaim-detail" open={zaimOpen}>
         <summary>
           <span>Zaim 連携の詳細</span>

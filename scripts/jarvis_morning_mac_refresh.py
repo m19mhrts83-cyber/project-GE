@@ -1508,6 +1508,12 @@ def main() -> int:
                 rc_m = subprocess.call([exe, str(mac_kpi_py), "--push"], cwd=str(REPO), timeout=180,
                                        stdout=subprocess.DEVNULL)
                 results["steps"]["kpi_mac_push"] = rc_m
+            # KPI タブ「判断の量」（アイテム580）: Orca の問い・答え・待ち・おすすめ通りの率を日ごとに写す（読むだけ）
+            dv_py = REPO / "scripts" / "jarvis_kpi_decision_volume.py"
+            if dv_py.is_file():
+                rc_dv = subprocess.call([exe, str(dv_py), "--push"], cwd=str(REPO), timeout=300,
+                                        stdout=subprocess.DEVNULL)
+                results["steps"]["kpi_decision_volume"] = rc_dv
             # KPI タブ「人に渡せる作り」（アイテム455）: 毎日数えて写す。月曜は週の報告（悪化した時だけ Slack）
             port_py = REPO / "scripts" / "jarvis_portability_scan.py"
             if port_py.is_file():
