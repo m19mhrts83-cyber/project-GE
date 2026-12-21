@@ -3,20 +3,22 @@
   "agent_id": "113",
   "flow_id": "113-from-flowforge",
   "title": "KURASHIFT進捗見回り・停滞案件抽出ワークフロー（FlowForge から移した下書き）",
-  "version": "2026-12-21 試運転版（dry-run）。番号・順序・接続は下書きのまま",
+  "version": "2026-12-21 本番の形を確定（Q1=B・Q2=Supabase＋ダッシュボード・Q3=A）。番号・順序・接続は変えていない",
   "reference_date": "2026-12-06",
   "purpose": "KURASHIFTの物件進捗を定期的に見回り、更新停滞や確認が必要な案件を自動判定して要約レポートを作成・報告します。",
   "plain": {
     "one_line": "買い進め中の物件の進み具合を見回り、更新が止まっている案件と確かめたい点をまとめて知らせる係。",
     "when": [
-      "手で頼まれた時（試運転）",
-      "決まった時刻の見回り（時刻は設計中・定時は未登録）"
+      "月曜朝 07:30 の「どうしますか？」カードの回（既存の GHA deal-active-113。新しい定時は作らない）",
+      "手で頼まれた時（run）"
     ],
     "looks_at": [
       "物件の進み具合の一覧（最後に更新した日・担当）"
     ],
     "outputs": [
-      "停滞している案件の件数・優先度・段階の要約（試運転は画面とログだけ。Slack には出さない）"
+      "月曜カードの頭に1行の要約（停滞の件数・優先度）",
+      "見回り1回ごとの記録（Supabase・Jarvis ダッシュボード /deal-stall-113）",
+      "失敗した時は #ops"
     ],
     "owner_judges": [
       "外す案件・追加で確かめる事・先に連絡する相手"
@@ -82,26 +84,26 @@
       "source_id": "113-FF-start",
       "number": 1,
       "lane": "main",
-      "title": "毎日10:00に定期実行で起動",
+      "title": "月曜カードの回に起動（既存の毎朝07:30の定時に相乗り）",
       "actor": "プログラム",
       "runtime_ai": false,
       "source_kind": "start",
-      "executor": "scripts/jarvis_deal_stall_113.py trial（手動。定時は未登録）",
-      "trigger": "手動起動（本番の定時は松野さんの了承後）",
+      "executor": "GHA deal-active-113.yml（毎朝 07:30 JST・月曜だけ見回り）→ kurashift_deal_active_113.py が jarvis_deal_stall_113.monday_head を呼ぶ。手動は scripts/jarvis_deal_stall_113.py run",
+      "trigger": "月曜 07:30 JST（既存の定時。見回り用の新しい定時は作らない）／手動の run",
       "input": "停止スイッチ JARVIS_DEAL_STALL_113_DISABLE・基準日",
-      "process": "停止スイッチを読み、無ければ見回りを始める。毎日10:00の定時は登録しない（試運転）",
+      "process": "停止スイッチを読み、無ければ見回りを始める。毎日10:00の下書きは採らない（2026-12-21 Q3=A）",
       "output": "run_id",
       "screen": "なし",
       "report": "なし",
       "success": "run_id が付いて n02 へ進む",
       "partial": "なし",
       "failure": "停止スイッチあり→何もしない（成功に数えない）",
-      "decision": "定時にするかは本人（了承後に launchd／GHA）",
-      "implementation": "試運転",
-      "confirmed": "一部確認",
+      "decision": "決定済み: 月曜カードに寄せ、新しい定時は作らない（2026-12-21 松野さん Q3=A）",
+      "implementation": "稼働",
+      "confirmed": "確定",
       "run_state": "一部",
-      "evidence": "2026-12-21 試運転: 手動で1回走った。停止スイッチはテストで確認。定時は未登録",
-      "plain_title": "決まった時刻に見回りを始める"
+      "evidence": "2026-12-21 松野さん #ai-hub Q3=A。テスト（MondayHeadTest）で月曜カードの回に1行と記録が出ることを確認。本番の初回は表を作った後の月曜",
+      "plain_title": "月曜カードの回に見回りを始める"
     },
     {
       "id": "n02",
@@ -118,7 +120,7 @@
       "process": "対象の案件を読む。FlowForge の下書きは画面のスクレイピング（Playwright）だったが、既存の113が使う Supabase の読み取りへ置き換えた（ログイン不要）",
       "output": "案件の一覧（試運転は件数だけ記録）",
       "screen": "なし",
-      "report": "読めなければ n08 の要約に失敗として出す",
+      "report": "読めなければ failed（#ops）。停滞0件とは扱わない",
       "success": "案件を読めた",
       "partial": "動いた日の元の一部が読めない→その分は更新日で判断",
       "failure": "接続情報なし・読み取り失敗→failed。停滞0件とは扱わない",
@@ -167,18 +169,18 @@
       "executor": "scripts/jarvis_deal_stall_113.py analyze（ルール）",
       "trigger": "n03 の後",
       "input": "n03 の案件ごとの日数・次回確認日・内見日",
-      "process": "14日以上動きなし、次回確認日の超過、内見日が過ぎたのに内見済へ進んでいない、のどれかを停滞に。優先度は 30日以上=高・21日以上か内見日超過=中・それ以外=低（ルール）",
+      "process": "14日以上動きなし、次回確認日の超過、内見日が過ぎたのに内見済へ進んでいない、のどれかを停滞に。優先度は 21日以上=高・14日以上か内見日超過=中・次回確認日の超過だけ=低（ルール）",
       "output": "停滞の一覧（件数・優先度・段階）",
       "screen": "なし",
       "report": "n08",
       "success": "停滞が0件でも判定できた（0件は正常）",
       "partial": "日付なしがあれば partial",
       "failure": "n02 が失敗なら判定しない（skipped）",
-      "decision": "優先度の日数の線（21・30）は本人と決める（仮置き）",
-      "implementation": "試運転",
-      "confirmed": "提案",
+      "decision": "決定済み: 14日=中・21日=高、内見日を過ぎた物は中（2026-12-21 松野さん Q1=B）",
+      "implementation": "稼働",
+      "confirmed": "確定",
       "run_state": "一部",
-      "evidence": "14日の基準は既存113（CHECK_INTERVAL_DAYS）と同じ。21・30日と内見日超過は今回の仮置き（未確認）。実 dry-run では停滞0件",
+      "evidence": "2026-12-21 松野さん #ai-hub Q1=B。scripts/jarvis_deal_stall_113.py の MID_DAYS=14・HIGH_DAYS=21。テスト test_priority_bands で確認",
       "plain_title": "止まっている案件を選ぶ"
     },
     {
@@ -196,7 +198,7 @@
       "process": "件数・優先度の内訳・次回確認日超過・内見日超過を定型の1行目＋数行にまとめる。停滞の理由の推測と次の一手は段階ごとの定型文（既存の NEXT_STEP）。AI は使わない",
       "output": "要約の文字（案件の名前・金額は出さない）",
       "screen": "なし",
-      "report": "n08",
+      "report": "n08（月曜カードの頭の1行）",
       "success": "要約が作れた",
       "partial": "なし",
       "failure": "作れない→n08 に失敗として載せる",
@@ -217,7 +219,7 @@
       "runtime_ai": null,
       "source_kind": "human/human",
       "executor": "松野さん（#deal-active の月曜「どうしますか？」カードと同じ判断）",
-      "trigger": "n05 の後",
+      "trigger": "n08 の月曜カード（判断は既存の「どうしますか？」ボタン）",
       "input": "停滞の一覧と要約",
       "process": "一覧と要約を見て、外す案件・追加で確かめる事・先に連絡する相手を決める",
       "output": "判断（続ける／保留／見送り／完了）",
@@ -238,25 +240,25 @@
       "source_id": "113-FF-node_save01",
       "number": 7,
       "lane": "sub_record",
-      "title": "見回り履歴の保存",
+      "title": "見回り履歴の保存（Supabase）",
       "actor": "プログラム",
       "runtime_ai": false,
       "source_kind": "tool/mcp",
-      "executor": "試運転: ~/git-repos/.jarvis_state/113/（ローカルログ）。本番: Notion／管理 DB は未確認",
-      "trigger": "n06 の後（試運転は n05 の後に記録だけ）",
+      "executor": "scripts/jarvis_deal_stall_113.py write_record → Supabase public.deal_stall_113_runs（jarvis-dashboard PJ・マイグレーション apps/jarvis-dashboard/supabase/migrations/20261221_deal_stall_113_runs.sql）",
+      "trigger": "n05 の後（見回り1回ごと。月曜カードの回と手動の run。dry-run と見本は書かない）",
       "input": "n04・n05 の結果",
-      "process": "試運転はローカルの runs/・daily_log.jsonl・latest.json に件数・段階・日数・伏せた印だけを残す。Notion／管理 DB への追記は本番の表への書き込みなので行わない",
-      "output": "ログ（件数・印だけ）",
-      "screen": "なし",
+      "process": "見回り1回ごとに1行（run_id で重複しない）。件数・優先度・段階・日数・案件 id だけ。物件名・取引先・金額は入れない（画面で kurashift_re_deals から名前を引く）",
+      "output": "deal_stall_113_runs の1行",
+      "screen": "Jarvis ダッシュボード /deal-stall-113（最新の停滞一覧と、これまでの見回り）",
       "report": "なし",
-      "success": "run の記録が残った",
+      "success": "1行書けた",
       "partial": "なし",
-      "failure": "ログが書けない→失敗として扱う",
-      "decision": "本番の保存先（Notion か既存の台帳か）は本人と決める",
+      "failure": "書けない→ failed（終了コード 1 → GHA の失敗の段が #ops）。読めなかった回も failed の行を残す",
+      "decision": "決定済み: Supabase の表で管理し、Jarvis ダッシュボードで見る（2026-12-21 松野さん Q2）",
       "implementation": "器だけ",
-      "confirmed": "提案",
-      "run_state": "一部",
-      "evidence": "ローカルログだけ試運転。Notion への保存先は FlowForge の下書きにあるが、実在・権限は未確認",
+      "confirmed": "確定",
+      "run_state": "未実行",
+      "evidence": "2026-12-21 松野さん #ai-hub Q2。テスト（RecordTest）で1行・名前と金額なし・失敗の扱いを確認。本番の表はマイグレーション未適用（大佐の点検の後に当てる）",
       "plain_title": "見回りの記録を残す"
     },
     {
@@ -264,26 +266,26 @@
       "source_id": "113-FF-end",
       "number": 8,
       "lane": "main",
-      "title": "見回り結果・停滞案件一覧を報告",
+      "title": "見回り結果を月曜カードの頭に1行・失敗は #ops",
       "actor": "プログラム",
       "runtime_ai": false,
       "source_kind": "end",
-      "executor": "scripts/jarvis_deal_stall_113.py（表示だけ。Slack には送らない）。本番は Slack #report／#ops",
-      "trigger": "n07 の後",
+      "executor": "kurashift_deal_active_113.py build_ask_card（頭に jarvis_deal_stall_113.head_line）。失敗は GHA deal-active-113.yml の失敗の段 → jarvis_slack_webhook_post.py --channel ops",
+      "trigger": "n07 の後（月曜カードの回）",
       "input": "n05 の要約・n02 の失敗",
-      "process": "報告の型（1行目 `【113 …】状態｜件｜次`）で文字を作って画面に出す。Slack には投稿しない。本番では変化ゼロなら送らない・失敗は #ops",
-      "output": "画面の要約",
-      "screen": "なし",
-      "report": "試運転は画面だけ。本番は #report（変化があるとき）・#ops（失敗）",
-      "success": "要約が出た",
-      "partial": "一部失敗つきで出た",
-      "failure": "読めなかった時は「停滞0件ではない」と明記",
-      "decision": "投稿先・頻度は本人の了承後",
-      "implementation": "試運転",
-      "confirmed": "一部確認",
-      "run_state": "一部",
-      "evidence": "2026-12-21 実 dry-run の要約を画面に出した。送信・投稿は0",
-      "plain_title": "結果を Slack で知らせる"
+      "process": "「どうしますか？」カードの頭に `見回り: 停滞 N件（高／中／低）・内見日超過・動いた日なし｜一覧` を1行。別の報告（#report）は出さない。カードが無い週（聞く案件0件）は出さない",
+      "output": "月曜カードの頭の1行",
+      "screen": "Slack #deal-active の月曜カード・Jarvis ダッシュボード /deal-stall-113",
+      "report": "#deal-active（月曜カードの頭）・失敗は #ops",
+      "success": "カードの頭に1行が付いた",
+      "partial": "見回りが失敗→1行なしでカードは出し、#ops に知らせる",
+      "failure": "読めなかった時は「停滞0件ではない」。#ops へ",
+      "decision": "決定済み: 月曜カードに寄せる・失敗は #ops（2026-12-21 松野さん Q3=A）",
+      "implementation": "稼働",
+      "confirmed": "確定",
+      "run_state": "未実行",
+      "evidence": "2026-12-21 松野さん #ai-hub Q3=A。テスト test_card_carries_head_line。本番の初回は表を作った後の月曜",
+      "plain_title": "結果を月曜カードの頭で知らせる"
     }
   ],
   "edges": [
@@ -337,7 +339,29 @@
       "status": "未確認"
     }
   ],
-  "decided": [],
+  "decided": [
+    {
+      "id": "D1",
+      "date": "2026-12-21",
+      "item": "優先度の線（n04）",
+      "decision": "14日動きなし=中・21日以上=高。内見日を過ぎた物は中のまま（Q1=B）",
+      "note": "松野さん #ai-hub。理由は述べていない"
+    },
+    {
+      "id": "D2",
+      "date": "2026-12-21",
+      "item": "見回りの記録の置き場（n07）",
+      "decision": "Supabase のデータベースで管理し、その状況を Jarvis ダッシュボードで見られるようにする（Q2・松野さんの案）",
+      "note": "松野さん #ai-hub。表 deal_stall_113_runs・画面 /deal-stall-113。理由は述べていない"
+    },
+    {
+      "id": "D3",
+      "date": "2026-12-21",
+      "item": "知らせ方と定時（n01・n08）",
+      "decision": "月曜カードに寄せる。見回りは月曜カードの頭の1行要約だけにし、新しい定時は作らない。失敗した時は #ops（Q3=A）",
+      "note": "松野さん #ai-hub。理由は述べていない"
+    }
+  ],
   "unconfirmed": [
     {
       "id": "U1",
@@ -345,29 +369,14 @@
       "note": "本人の確認は後追い。直しが出たら同じ番号で直す"
     },
     {
-      "id": "U2",
-      "item": "優先度の線（21日＝中・30日＝高）と内見日超過の扱い",
-      "note": "今回の仮置き。14日は既存113と同じ"
-    },
-    {
-      "id": "U3",
-      "item": "n07 の本番の保存先（Notion／管理 DB）",
-      "note": "下書きにあるが実在・権限は未確認。試運転はローカルログだけ"
-    },
-    {
-      "id": "U4",
-      "item": "n08 の本番の報告（#report の頻度）と、既存 113 の月曜カード・毎朝の同期との重なり",
-      "note": "停滞の基準は同じなので、本番では月曜カードに寄せるか別報告にするかを決める"
-    },
-    {
-      "id": "U5",
-      "item": "定時の登録（毎日10:00の下書き）",
-      "note": "登録していない。本人の了承後に launchd／GHA"
-    },
-    {
       "id": "U6",
       "item": "対象外が多い（1774件）のは自動昇格の内見候補を写さない既存の線引きのため",
       "note": "線引き自体は変えていない"
+    },
+    {
+      "id": "U7",
+      "item": "本番の表 deal_stall_113_runs のマイグレーション適用",
+      "note": "大佐の点検の後に当てる。当てるまで月曜の回は記録が書けず #ops に失敗が出るので、PR のマージは表を作った後"
     }
   ],
   "review_log": [
@@ -376,6 +385,13 @@
       "change": "試運転版（dry-run）を追加。工程 n01〜n08 の欄を実物（scripts/jarvis_deal_stall_113.py・既存 kurashift_deal_active_113.py）に合わせて埋めた（番号・順序・接続は変えていない）。n02 は画面スクレイピングから Supabase の読み取りへ置き換え",
       "decided_by": "松野さん（余り枠シリーズ③・アイテム520の依頼 2026-12-21）",
       "why": "まだ動いていない社員の具体化を試運転から始める決まり（75_）。送信・削除・お金・本番の表への書き込みなし",
+      "by": "Miss Lemon（Claude Code）"
+    },
+    {
+      "date": "2026-12-21",
+      "change": "3問の答えを反映: n04 の線を 14日=中・21日=高、n07 を Supabase deal_stall_113_runs＋ダッシュボード /deal-stall-113、n01・n08 を月曜カードの回に相乗り（新しい定時なし）・失敗は #ops。n01・n04・n07・n08 を確定に。番号・順序・接続は変えていない",
+      "decided_by": "松野さん（#ai-hub 2026-12-21・Q1=B／Q2=松野さんの案／Q3=A）",
+      "why": "本人の理由の記載なし（補作しない）",
       "by": "Miss Lemon（Claude Code）"
     }
   ]

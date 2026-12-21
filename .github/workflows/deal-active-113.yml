@@ -5,6 +5,8 @@ name: 113 deal-active sync (KURASHIFT -> Slack)
 # flow: docs/AIエージェントチーム/100_連絡・物件動向把握室/113_物件買進め確認係/flow.md
 #
 # 毎朝 07:30 JST（22:30 UTC 前日）に本番実行（月曜は「どうしますか？」カードも出る）。
+# 月曜はカードの頭に停滞の見回りの1行（jarvis_deal_stall_113.py）を付け、記録を Supabase deal_stall_113_runs に1行書く。
+# 見回りの定時は別に作らない（2026-12-21 松野さん Q3=A）。失敗したら #ops に知らせる（下の段）。
 # 2026-11-09 初回本投稿のあと定時化。手動起動は既定ドライラン。
 # ボタンは jarvis-dashboard /api/slack/consult-action が受ける（署名秘密は Vercel 側と同じ値）。
 
@@ -84,3 +86,17 @@ jobs:
           if [[ -n "$DEAL_ID" ]]; then ARGS+=(--deal-id "$DEAL_ID"); fi
           if [[ "$LINK_MANUAL" == "true" ]]; then ARGS+=(--link-manual); fi
           python scripts/kurashift_deal_active_113.py "${ARGS[@]}"
+
+      # 失敗（同期・カード・見回り）の時だけ #ops（2026-12-21 松野さん Q3=A）。手動のドライランの失敗も知らせる。
+      - name: Alert #ops on failure
+        if: failure() || cancelled()
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_WEBHOOK_AI_TEAM_OPS: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_OPS }}
+          SLACK_WEBHOOK_AI_TEAM_REPORT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_REPORT }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 scripts/jarvis_slack_webhook_post.py --channel ops --agent 113 --text "$(printf '%s\n' \
+            "【ops】113 物件買進め確認係の失敗" "判定: 🔴 失敗" \
+            "#deal-active の同期・月曜カード・停滞の見回りのどれかが失敗しました（読めなかった時は停滞0件ではありません）" \
+            "ログ: $RUN_URL")"
