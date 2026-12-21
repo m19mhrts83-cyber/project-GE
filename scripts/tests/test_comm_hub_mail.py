@@ -140,8 +140,14 @@ class IdempotentSoftFailTest(unittest.TestCase):
 
     def test_runner_soft_fails_each_step(self):
         runner = (REPO / "launchd" / "comm_hub_mail_runner.sh").read_text(encoding="utf-8")
-        self.assertIn('ingest-mail-triage --days 14 --apply || echo "# comm hub soft-fail', runner)
-        self.assertIn('ingest-mail-sent --account admin --account estate --days 3 --apply || echo "# comm hub soft-fail', runner)
+        # 既定値と soft-fail の形（実際に動かす確かめは test_comm_hub_mail_runner.py）
+        self.assertIn('"${TRIAGE_CMD[@]}" || echo "# comm hub soft-fail: ingest-triage"', runner)
+        self.assertIn('"${SENT_CMD[@]}" || echo "# comm hub soft-fail: ingest-sent"', runner)
+        self.assertIn('ingest-mail-triage --days "$TRIAGE_DAYS" --apply', runner)
+        self.assertIn('ingest-mail-sent "${ACCOUNT_ARGS[@]}" --days "$SENT_DAYS" --apply', runner)
+        self.assertIn('COMM_HUB_MAIL_TRIAGE_DAYS:-14', runner)
+        self.assertIn('COMM_HUB_MAIL_SENT_DAYS:-3', runner)
+        self.assertIn('COMM_HUB_MAIL_SENT_ACCOUNTS:-admin estate', runner)
 
 
 if __name__ == "__main__":
