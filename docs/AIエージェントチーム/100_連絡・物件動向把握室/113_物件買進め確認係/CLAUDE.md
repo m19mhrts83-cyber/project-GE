@@ -86,7 +86,7 @@ Slack `#deal-active` を KURASHIFT の写しとして棚卸しする係（2026-1
 - 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY` … 相手の KURASHIFT（`kurashift_re_deals` ほか）が入った Supabase。値は Secret
 - 変数 `SLACK_BOT_TOKEN` … 相手のワークスペースの Bot（投稿・書き換え・削除・スレッド読み）。値は Secret
 - ボタンの署名鍵 `DEAL_ACTIVE_113_ACTION_TOKEN`（無ければ `PROPERTY_GATE_ACTION_TOKEN`）… GHA とダッシュボード（Vercel の `/api/slack/consult-action`）で同じ値にする。値は Secret
-- 手で立てたスレッドの紐付け `config/deal_active_113_manual.yaml` … 作った人の `#deal-active` の投稿の ts と案件の手掛かりが入っている。相手には空（`threads: []`）で渡し、相手のスレッドで書き直す
+- 手で立てたスレッドの紐付け … 実値（`#deal-active` の投稿の ts と案件の手掛かり）は公開リポに置かず、非公開リポ project-GE-private の `config/deal_active_113_manual.yaml` が正本（2026-12-21・アイテム578）。公開側は見本 `config/deal_active_113_manual.example.yaml`（`threads: []`）だけ。置き場は変数 `DEAL_ACTIVE_MANUAL_PATH`（無ければ checkout → 非公開リポの同じ相対パス、どちらも無ければ空で続ける）。GHA は非公開リポを読めないので、`link_manual` で使うときだけ Secret `DEAL_ACTIVE_113_MANUAL_YAML` に中身を入れる（未登録なら空で何もしない。毎朝の定時は `--link-manual` を使わないので影響なし）。相手には見本で渡し、相手のスレッドで書く
 - 時刻 … 毎朝 07:30 JST（`deal-active-113.yml` の cron）。月曜だけ「どうしますか？」カード
 - まだ変数になっていない所（渡す前に変数へ出すのが残り）:
   - `#deal-active` の既定のチャンネル ID … 定数 `DEAL_ACTIVE_CHANNEL`（GHA の env に `DEAL_ACTIVE_CHANNEL` が無いので、今は既定が効く。相手の GHA には変数を足す）

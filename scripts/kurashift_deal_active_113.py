@@ -770,9 +770,34 @@ def run_closed(sb: Any, slack: "Slack", *, today: dt.date, apply: bool) -> dict[
 
 # ------------------------------------------------------------------ 手で立てたスレッドの紐付け
 
-MANUAL_LINKS = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "deal_active_113_manual.yaml"
-)
+# 実値（物件の手掛かり・ts）は公開リポに置かない。非公開リポ project-GE-private の同じ相対パスが正本（2026-12-21）。
+# 探す順: DEAL_ACTIVE_MANUAL_PATH → この checkout の同じ相対パス（Mac では private_data_sync.py が戻した ignore 済み）
+# → 非公開リポの clone（PRIVATE_DATA_REPO_DIR または既定の場所）。どれも無ければ空（threads: []）で続ける。
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MANUAL_LINKS_REL = os.path.join("config", "deal_active_113_manual.yaml")
+MANUAL_LINKS_EXAMPLE = os.path.join(REPO_ROOT, "config", "deal_active_113_manual.example.yaml")
+
+
+def manual_links_path() -> str | None:
+    """手作業スレッドの設定の場所。変数で指したのに無いときは止める（読めないのを「空」と扱わない）。"""
+    env = (os.environ.get("DEAL_ACTIVE_MANUAL_PATH") or "").strip()
+    if env:
+        path = os.path.expanduser(env)
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"DEAL_ACTIVE_MANUAL_PATH のファイルがありません: {path}")
+        return path
+    bases = [REPO_ROOT]
+    try:
+        from private_data_sync import private_dir  # noqa: PLC0415
+
+        bases.append(str(private_dir()))
+    except Exception:  # noqa: BLE001 — 非公開リポの場所が分からなくても空で続ける
+        pass
+    for base in bases:
+        path = os.path.join(base, MANUAL_LINKS_REL)
+        if os.path.isfile(path):
+            return path
+    return None
 
 
 def match_manual(entry: dict[str, Any], deals: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -795,14 +820,21 @@ def match_manual(entry: dict[str, Any], deals: list[dict[str, Any]]) -> list[dic
     return out
 
 
-def run_link_manual(sb: Any, *, today: dt.date, apply: bool, path: str = MANUAL_LINKS) -> dict[str, int]:
+def run_link_manual(sb: Any, *, today: dt.date, apply: bool, path: str | None = None) -> dict[str, int]:
     """config の手作業スレッドを KURASHIFT の案件に結びつける。1件に決まったものだけ。"""
     import yaml  # noqa: PLC0415
 
+    counts = {"linked": 0, "already": 0, "unmatched": 0, "ambiguous": 0}
+    if path is None:
+        path = manual_links_path()
+    if path is None:
+        print("113 link-manual: 手作業スレッドの設定がありません（DEAL_ACTIVE_MANUAL_PATH 未設定・非公開リポも無し）。空で続けます")
+        return counts
     with open(path, encoding="utf-8") as f:
         entries = (yaml.safe_load(f) or {}).get("threads") or []
+    if not entries:
+        return counts
     deals = fetch_candidates(sb)
-    counts = {"linked": 0, "already": 0, "unmatched": 0, "ambiguous": 0}
     for e in entries:
         if e.get("skip"):
             continue
@@ -853,7 +885,7 @@ def main(argv: list[str] | None = None) -> int:
         default="auto",
         help="「どうしますか？」カード: auto=月曜のみ / always / never",
     )
-    ap.add_argument("--link-manual", action="store_true", help="config の手作業スレッドを案件に結びつけてから同期する")
+    ap.add_argument("--link-manual", action="store_true", help="手作業スレッドの設定（DEAL_ACTIVE_MANUAL_PATH・非公開リポ）を案件に結びつけてから同期する")
     ap.add_argument("--today", help="基準日 YYYY-MM-DD（試し用）")
     args = ap.parse_args(argv)
 

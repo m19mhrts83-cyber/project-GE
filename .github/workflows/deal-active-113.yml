@@ -27,7 +27,7 @@ on:
         required: false
         default: "10"
       link_manual:
-        description: "手で立てたスレッドを案件に結びつける（config/deal_active_113_manual.yaml）"
+        description: "手で立てたスレッドを案件に結びつける（実値は非公開リポ。Secret DEAL_ACTIVE_113_MANUAL_YAML が無ければ空で何もしない）"
         required: false
         type: boolean
         default: false
@@ -70,8 +70,15 @@ jobs:
           APPLY: ${{ github.event_name == 'schedule' && 'true' || github.event.inputs.apply || 'false' }}
           DEAL_ID: ${{ github.event.inputs.deal_id || '' }}
           MAX_POSTS: ${{ github.event.inputs.max_posts || '10' }}
+          # 手作業スレッドの紐付けの実値は公開リポに無い（非公開リポ project-GE-private が正本。GHA からは読めない）。
+          # 使うときだけ Secret に YAML の中身を入れる。未登録なら --link-manual は空（threads: []）で何もしない。
+          MANUAL_YAML: ${{ secrets.DEAL_ACTIVE_113_MANUAL_YAML }}
         run: |
           set -euo pipefail
+          if [[ "$LINK_MANUAL" == "true" && -n "$MANUAL_YAML" ]]; then
+            printf '%s\n' "$MANUAL_YAML" > "$RUNNER_TEMP/deal_active_113_manual.yaml"
+            export DEAL_ACTIVE_MANUAL_PATH="$RUNNER_TEMP/deal_active_113_manual.yaml"
+          fi
           ARGS=(--max-posts "$MAX_POSTS" --ask "$ASK")
           if [[ "$APPLY" == "true" ]]; then ARGS+=(--apply); fi
           if [[ -n "$DEAL_ID" ]]; then ARGS+=(--deal-id "$DEAL_ID"); fi
