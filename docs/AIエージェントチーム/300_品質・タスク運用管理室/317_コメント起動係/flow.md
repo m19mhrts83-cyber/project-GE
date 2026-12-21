@@ -1,81 +1,43 @@
-# フロー — コメント起動係（317）素案
+# 317 コメント起動係 — 既存機構の照合と読取試運転
 
-<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
-- **フローの正**: [Jarvis ダッシュボード /agent-team/317](https://jarvis-dashboard-amber.vercel.app/agent-team/317)と、このフォルダの [`flow.json`](./flow.json)
-- FlowForge は移行期間の参考・読むだけ: [flow_xSUdJZJb541Dn4FPzRlJ_m22](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_xSUdJZJb541Dn4FPzRlJ_m22)
-- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
-<!-- flow-source:end -->
+正本は `flow.json`。2026-12-21、本人の全体確認は後追い（draft）。
 
-- FlowForge（閲覧／編集）: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_xSUdJZJb541Dn4FPzRlJ_m22
-- FlowForge（閲覧専用 share）: https://flowforge-259747770348.asia-northeast1.run.app/share/qbbUffZBcoAq1lKG
-- Flowforge 入口: https://flowforge-259747770348.asia-northeast1.run.app/
-- ビルダー共有: https://agent-team-builder-teal.vercel.app/s/uksxiDIzE1AEckKH（317 反映済）
-- ダッシュ: https://jarvis-dashboard-amber.vercel.app/agent-team
-- 更新: 2026-10-22（FlowForge 作成・share 発行）
+## いまの結論
 
-## いまの結論（文字1行）
+既存317のコメント取得・分類を再利用する読取試運転。受領・AI処置・投稿・本番状態更新なし。本人未決の実行範囲・保存先・接続はU1〜U4として保留する。
 
-Slack FB／Todoistコメントを Mac が常駐で拾い Ack→許可リストだけ AI 処置→`#ai-hub`（未処理・停止は `#report`）。Mac ダウン時は GHA が L1、枠ありなら Cloud が L2。対外・金は人。
+既存の launchd・GHA・Webhook・Slack FB巡回・slack-fb-daily・611起動は再作成しない。今回のCLIは読むだけで、これらの本番処理を起動しない。
 
-## 合流の考え方
+1. 停止確認と手動起動
+2. 読取専用の入口
+3. Todoist最大100件GETとSlack受領済みキャッシュ読取
+4. 既存の分類・AI署名除外・許可リスト候補集計
+5. 本人判断（今回は未実行）
+6. 既存AI処置（今回は未実行）
+7. 試運転のローカル記録（本番状態更新なし）
+8. 既存相談（今回は未実行）
+9. 画面表示（既存本番送信は未実行）
 
-Webhook（L0）・FB スレ・launchd／GHA はすべて `jarvis_comment_dispatch.py` に合流。claim／processed で二重処置を防ぐ。
+元の線は ①→②→③→④→⑤→⑥→⑦→⑧→⑨（全て未確認）。④から⑤を通らず⑥へ進める条件、失敗時に今回③へ戻す線、⑨から次回①へ戻す線、本人採用済み基準の読戻しは未決。今回の試運転だけは④の集計後に⑦の別記録と⑨の表示を行い、⑤⑥⑧と本番の⑦⑨を not_run にする。
 
-```mermaid
-flowchart TD
-  T1[Todoist_Webhook_L0] --> Q[Supabase_queue]
-  T2[Slack_FB_reply] --> D[comment_dispatch]
-  Q --> D
-  HB{Mac_heartbeat_fresh}
-  D --> HB
-  HB -->|yes| L1M[L1_Mac_ack_classify]
-  HB -->|stale| L1G[L1_GHA_failover]
-  L1M --> L2chk{allowlist_and_PhaseB}
-  L1G --> L2chk
-  L2chk -->|Mac| L2M[L2_Local_Agent]
-  L2chk -->|Cloud_quota| L2C[L2_Cloud_Agent]
-  L2chk -->|no| Consult["Slack #consult"]
-  L2M --> R["Slack #ai-hub done"]
-  L2C --> R
-  L1M --> R
-  L1G --> R
-  D -->|disable| Stop[stop]
-```
+## U1 ④→⑤→⑥の線と、自動処置の範囲はどうしますか？
 
-## ステップ一覧
+当面は分類・受領まで（おすすめ）／既存許可リスト内だけ実行を継続／全件で本人確認を必須にする。
+線は現状の機械変換のまま未確認。危険操作を除く汎用ゲートは未検証。試運転は全件実行しない。
 
-| # | 内容 | 方法 | 人/AI | ツール例 |
-|---|---|---|---|---|
-| 1 | 起動（launchd／GHA stale／手動） | 時間・イベント | AI | launchd／GHA |
-| 2 | 未処理取得 | API | AI | webhook_handle／FB poll |
-| 3 | L1 Ack・分類 | ルール | AI | `jarvis_comment_dispatch.py` |
-| 4 | L2 許可リスト処置 | Agent | AI | Local／Cloud |
-| 5 | 報告 | Webhook | AI | `jarvis_slack_webhook_post.py` |
-| 6 | 人が確かめる | Web | **人** | 対外・金・方針 |
+## U2 試運転のSlack入力はどこまで見ますか？
 
-**人が確かめる印**: ステップ 6（および許可リスト外）  
-**やらない**: 対外送信／秘密再掲／GAS／無確認課金
+既存受領済みキャッシュだけ（おすすめ）／既存pollの読取APIを流用して新着も取得。
+新規巡回を作らず既存slack-fb-dailyと重複させない。今回の鮮度は未検証。
 
-## FB対応PRの引き継ぎ
+## U3 ⑦の本番記録はどこへ寄せますか？
 
-317の定時FB対応 → 出力を伏せてステージ済み差分と本文を検査 → マージ区分付きPR → 300ラス隊長が既存の21:10「本日のまとめ」で確認 → 条件をすべて満たせばマージ、その他は松野さん判断。317はマージしない。[判定の詳細](./CLAUDE.md#fb対応pr)
+既存stateを正として試運転記録だけ別置き（おすすめ）／既存stateと317配下の共通履歴を統合。
+今回はローカル試運転JSONだけ。既存本番stateやDBを変更しない。
 
-## FlowForge 作り込みメモ（別チャットへ渡す用）
+## U4 ⑤の本人判断を次回へ使う場合、保存・読戻しはどうしますか？
 
-- [x] トリガー → L0/L1/L2 → Slack 合流（AI初版 `flow_xSUdJZJb541Dn4FPzRlJ_m22`）
-- [x] 共有URL: `share/qbbUffZBcoAq1lKG`
-- [x] registry／本ファイル先頭リンク更新 → status sync
-- [ ] ノード磨き（kintone混入があれば差し替え・停止ガード明示）
+既存判断ログを調べて接続（おすすめ）／当面は毎回本人判断し次回へ自動適用しない。
+保存先・採用済み基準の取得は未接続。本人の理由を推測せず、取得できない時は保留。
 
-## 手順メモ（実装本線）
-
-```bash
-cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-~/selenium_env/venv/bin/python scripts/jarvis_comment_dispatch.py --dry-run
-~/selenium_env/venv/bin/python scripts/jarvis_comment_dispatch.py --apply
-# Phase B（許可リスト AI）
-~/selenium_env/venv/bin/python scripts/jarvis_comment_dispatch.py --apply --phase-b
-# 冗長のみ（GHA 想定）
-~/selenium_env/venv/bin/python scripts/jarvis_comment_dispatch.py --apply --failover-only
-~/git-repos/launchd/install_comment_dispatch_launchd.sh
-```
+試運転: `python3 scripts/jarvis_comment_trial_317.py trial`（接続情報は既存env）。見本: `trial --sample`。記録: `~/git-repos/.jarvis_state/317/`。図は同配下 `review/flow-317.png`（公開リポ外）。

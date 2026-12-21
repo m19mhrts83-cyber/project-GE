@@ -142,3 +142,19 @@ Slack FB スレ返信と Todoist タスクコメントを **チャット依頼�
 - 締めのコメント（了承・クローズ・完了）は種別「メモ」（分類器は「？」で要判断に寄るため報告側で補正）
 - 対応したよ（Local／Cloud）も同じ形の短報
 - 正本の表示ルール: `41_Slackスマホレイアウト_草案_20261022.md`
+
+
+## 8. アイテム520：読むだけの試運転（2026-12-21）
+
+既に本番用のdispatch・launchd 300秒・GHA stale冗長・Webhook lifecycle/reconcile/hawk・Slack FB巡回とslack-fb-daily・611の起動部品がある。**今回それらを再作成・起動・定時変更しない**。実装が存在することと、本番稼働・成功を確認したことは区別する。
+
+`python3 scripts/jarvis_comment_trial_317.py trial`。既存envが必要。見本は `trial --sample`、直近は `status`。`--apply` はない。試運転は既存dispatchのmainを呼ばず、GET接続・分類・署名除外・Slack未対応判定だけ再利用する。実行時AIなし。
+
+- n01〜n04を読取・分類だけ実行。停止スイッチ `JARVIS_COMMENT_DISPATCH_DISABLE=1` は読取・保存前に止まる。手動試運転は夜間でも読む（既存定時の夜間除外は変更しない）。
+- Todoist未処理コメント最大100件。上限到達はpartial（全件取得とは言わない）。Slackは既存の受領済みローカルキャッシュだけで、新着・鮮度は未検証。
+- n05本人判断・n06 AI処置・n08相談・n07本番状態更新・n09投稿は未実行。Ack・ラベル・処理済・heartbeat・本番state・Slack・Todoistへの書込は0。611も呼ばない。
+- 件数・分類名・成否だけを `~/git-repos/.jarvis_state/317/runs/` と `latest.json` に保存。見本はlatestを上書きしない。取得失敗を0件扱いせずfailed、一部読取不可・上限到達はpartial。CLIはいずれも非0。本文・名前・ID・金額・例外文は保存しない。
+- 許可リスト候補数は既存の部分一致判定の観測であり、安全性や実行許可の判定ではない。AI署名も既存 `is_agent_comment` の範囲だけを除外する。
+- 未決点U1〜U4（線と実行対象・Slack入力・本番記録・判断の保存と次回取得）はflow.jsonに選択肢つき。未接続の判断基準は自動採用しない。工程番号・元の接続は維持し、registryと本番を昇格させない。
+
+検証: `~/selenium_env/venv/bin/python -m unittest scripts/tests/test_comment_trial_317.py scripts/tests/test_comment_dispatch_slack_dedupe.py scripts/tests/test_comment_dispatch_runner.py`。試運転証拠とPRはTASK.md。
