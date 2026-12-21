@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backupStatus, backupHealth, backupWeekly, median, waitStats, waitDays, buyFunnelWeekly, limitHitsWeekly } from '../lib/kpiExtra.ts';
+import { backupStatus, backupHealth, backupWeekly, median, waitStats, waitDays, buyFunnelFromCounts, weekRangesJst, waitPrev, WAIT_NO_PREV_NOTE, limitHitsWeekly } from '../lib/kpiExtra.ts';
 
 const NOW = Date.parse('2026-12-12T12:00:00+09:00');
 const row = (job_id, o = {}) => ({ job_id, day: '2026-12-12', state: 'green', last_result: 'ok', last_run_at: '2026-12-12T03:00:00+09:00', ...o });
@@ -31,13 +31,24 @@ test('判断待ち: 中央値と3日超', () => {
   assert.equal(waitDays('壊れた', NOW), null);
 });
 
-test('買い進め: 候補と問合せの週ごと', () => {
-  const f = buyFunnelWeekly(
-    [{ created_at: '2026-12-08T10:00:00+09:00', inquiry_sent_at: '2026-12-09T10:00:00+09:00' }, { created_at: '2026-12-01T10:00:00+09:00' }],
-    ['2026-11-30', '2026-12-07'],
-  );
-  assert.deepEqual(f.cand, [1, 1]);
-  assert.deepEqual(f.inq, [0, 1]);
+test('買い進め: 週の範囲は月曜0時（日本時間）から次の月曜まで、最後の週は今まで', () => {
+  const r = weekRangesJst(['2026-12-07', '2026-12-14']);
+  assert.deepEqual(r[0], { week: '2026-12-07', from: '2026-12-06T15:00:00.000Z', to: '2026-12-13T15:00:00.000Z' });
+  assert.deepEqual(r[1], { week: '2026-12-14', from: '2026-12-13T15:00:00.000Z', to: null });
+});
+
+test('買い進め: 週ごとの件数。1つでも読めなければ failed（0 と偽らない）', () => {
+  const ok = buyFunnelFromCounts([{ all: 1200, kept: 700, inq: 3 }, { all: 300, kept: 90, inq: 0 }]);
+  assert.equal(ok.failed, false);
+  assert.deepEqual([ok.all, ok.kept, ok.inq], [[1200, 300], [700, 90], [3, 0]]);
+  assert.equal(buyFunnelFromCounts([{ all: 1, kept: null, inq: 0 }]).failed, true);
+});
+
+test('判断待ち: 基準が違う間は前週比を出さない', () => {
+  assert.deepEqual(waitPrev([null, 2.5, 3], true), { prev: 2.5, note: null });
+  assert.deepEqual(waitPrev([null, null, 3], true), { prev: null, note: WAIT_NO_PREV_NOTE });
+  assert.deepEqual(waitPrev([null, 2.5, 3], false), { prev: null, note: WAIT_NO_PREV_NOTE });
+  assert.equal(WAIT_NO_PREV_NOTE, '前週比なし（集計の元を増やしたため）');
 });
 
 test('使用量の上限: 週の最後の値、行が無い週は null', () => {

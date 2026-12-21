@@ -203,9 +203,17 @@ def _clamp(x: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, x))
 
 
+EARLY_STAMP_MIN = 5  # 予定のこの分数以内に付いた記録は、その予定の回とみなす
+
+
 def deadline(plan: Plan, last: datetime, judge: dict[str, Any], observed_gap_min: float | None = None) -> tuple[datetime | None, datetime | None]:
     """(次に動くはずの時刻, これを過ぎたら止まり)。"""
     due = plan.next_after(last)
+    # 収集の時刻が予定の直前に付く（例: 10:14:29 で記録された 10:15 の回）。
+    # 時刻指定の予定で、直後の予定が数分以内なら、その回は走った回として次へ送る。
+    if due and plan.every_min is None and (due - last) <= timedelta(minutes=EARLY_STAMP_MIN):
+        last = due
+        due = plan.next_after(last)
     if not due:
         return None, None
     iv = plan.interval_min(last) or 0

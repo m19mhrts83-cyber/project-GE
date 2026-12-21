@@ -8,6 +8,8 @@ LOG_DIR="${HOME}/Library/Logs/jarvis_partner_111_night"
 mkdir -p "$LOG_DIR"
 STAMP="$(date +%Y%m%d_%H%M%S)"
 LOG="${LOG_DIR}/night_${STAMP}.log"
+# 定時の見張り（419）: この runner から来た回だけ本体が見た件数を書く（docs/AIエージェントチーム/73_）
+export JARVIS_HEARTBEAT_JOB="launchd:jarvis.partner-111-night"
 
 {
   echo "=== partner_111_night ${STAMP} ==="

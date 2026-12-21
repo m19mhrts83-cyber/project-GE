@@ -61,6 +61,7 @@ GHA の `schedule` は混雑で **2〜6 時間遅れる**（実測は [`46_週�
 | Trade Desk 週次（クラウド分） | `trade-desk-weekly.yml` | Mac 資産週次と役割分担。末尾で株式ウォッチ提案 |
 | KURASHIFT 株式ウォッチ日次 | `kurashift-stock-watch-daily.yml` | Yahoo＋閾値→Todoist Theme株式。自動発注なし |
 | KURASHIFT 問合せ（Tier3） | `kurashift-re-daily-inquiry.yml` | 明示 enabled 時 |
+| **511 問合せ催促の下書き** | `inquiry-reminder-daily.yml` | 毎朝 08:10 JST（Mac 定刻キック）。返事待ち7日→同じスレッドに下書き＋#report 了承ボタン。送信しない・1日5件 |
 | Zaim 財務日次（API 系） | `zaim-finance-sync.yml` | Playwright CSV とは別 |
 | Ops Fail Watch | `jarvis-ops-fail-watch.yml` | 失敗監視 |
 | **211 管理会社朝便** | `jarvis-reply-draft-211.yml` | 07:30 JST。Graph materialize→正本 PUT→Slack。Mac launchd は保険 |
@@ -75,6 +76,7 @@ GHA の `schedule` は混雑で **2〜6 時間遅れる**（実測は [`46_週�
 | 定例 | launchd / 経路 | 理由 |
 |---|---|---|
 | **ETC 還元取得** | `etc-rebate-monthly` | smile-etc ブラウザ |
+| **家賃入金照合** | `rent-deposit-check`（毎月3日・15日 10:20） | 取り込み→月次チェック→フォロー下書きを順に実行。ローカル state＋OneDrive 明細。送信なし・下書きまで。Slack は下書きが出た時・失敗時だけ。2026-12-16 |
 | **Vポイント定例**（付与サマリ＋促し） | `vpoint-routine` | ローカル state＋任意でテイチャン相乗り。TサイトOTPは人手 |
 | **テイチャン抽選** | `teiki-draw` | Vpass＋Chrome CDP。headless/GHA はログイン失敗（実測） |
 | Zaim CSV／銀行同期 | `zaim-csv-weekly` / `zaim-bank-sync-friday` | Playwright＋OneDrive |

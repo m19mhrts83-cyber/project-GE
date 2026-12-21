@@ -1,6 +1,6 @@
 """従量課金の AI API を呼ぶ所を戻さない（59_ 従量課金ゼロ・2026-12-13）。
 
-神大家AIナビ（course_theme・埋め込み）と周辺MAP（SHUHEN_GEMINI_API_KEY）は対象外。
+神大家AIナビ（course_theme・埋め込み）は対象外。周辺MAPも 2026-12-16 から定額枠の CLI（claude -p / codex exec）のみ。
 """
 import re
 import unittest
@@ -24,10 +24,11 @@ class NoMeteredAiTest(unittest.TestCase):
             self.assertIsNone(METERED.search(src), f"{f} calls a metered AI API")
             self.assertNotIn('environ.get("GEMINI_API_KEY")', src, f"{f} reads GEMINI_API_KEY")
 
-    def test_shuhen_uses_only_its_own_key(self):
+    def test_shuhen_has_no_metered_key(self):
         for f in ("scripts/shuhen_auto_pipeline.py", "scripts/shuhen_auto_server.py"):
             src = (REPO / f).read_text(encoding="utf-8")
-            self.assertNotIn('"GEMINI_API_KEY")', src, f"{f} falls back to the shared GEMINI_API_KEY")
+            self.assertIsNone(METERED.search(src), f"{f} calls a metered AI API")
+            self.assertNotIn("GEMINI_API_KEY", src.replace("SHUHEN_GEMINI_API_KEY（従量の鍵）をやめた", "").replace("Gemini API（従量の鍵 SHUHEN_GEMINI_API_KEY）をやめた", ""), f"{f} reads a Gemini key")
 
     def test_partner_judge_is_rule_only(self):
         import sys

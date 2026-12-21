@@ -1,6 +1,7 @@
 """Offline tests; all video and channel metadata below is synthetic."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -17,6 +18,10 @@ class KnowledgeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
+        # 窓の履歴・幅の調整が本物の ~/.jarvis_state に書かれないよう、一時フォルダへ向ける
+        patcher = patch.dict(os.environ, {"SPARE_WINDOW_DIR": str(self.root / "spare_window")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.db = yt.connect(self.root)
 
     def tearDown(self):

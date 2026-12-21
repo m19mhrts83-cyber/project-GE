@@ -44,7 +44,7 @@ tier3_auto_send:
 daily_send_cap: 5
 
 # ─────────────────────────────────────────────────────────────
-# 物件問合せの「ふるい線」（2026-12-05 松野さん決定・大佐経由）
+# 物件問合せの「ふるい線」（2026-12-05 オーナー決定・大佐経由）
 #   全部に合う → A（511 の送信キューへ・#report に1行）
 #   1つだけ外れる → B（#consult に Yes/No）／2つ以上外れる → C（報告のみ）
 #   1棟もの・材料不足（土地値などが出せない）・To 未解決・試し期間外 → B
@@ -64,7 +64,7 @@ inquiry_sieve:
   building_always_b: true                  # 1棟もの（アパート・マンション等）は自動にせず毎回 B
   trial:
     id: "sieve-trial-1"                    # 自動送信分に付ける試しの印（payload.trial_id）
-    start: "2026-12-06"                    # 【差し替え】開始日 YYYY-MM-DD。空＝試しは無効（自動送信しない）。12/5 松野さん決定
+    start: "2026-12-06"                    # 【差し替え】開始日 YYYY-MM-DD。空＝試しは無効（自動送信しない）。12/5 オーナー決定
     end: ""                                # 【差し替え】終了日。空なら start から days 日間
     days: 14
     auto_daily_cap: 3                      # 試しの自動分（payload.auto）だけ数えて1日3通まで
@@ -152,7 +152,7 @@ production_filter:
     - "E2E-GROK-KURASHIFT"
 
 # ─────────────────────────────────────────────────────────────
-# 114 Bカードを出す前の「最低限の調べ」（2026-12-13 松野さん依頼）
+# 114 Bカードを出す前の「最低限の調べ」（2026-12-13 オーナー依頼）
 # コード: scripts/jarvis_property_gate_precheck.py（AI なし・有料 API なし・送信なし）
 # ふるい線（inquiry_sieve）と振分の決まりは変えない。カードに載せる材料を足すだけ。
 # ─────────────────────────────────────────────────────────────
@@ -163,3 +163,43 @@ b_precheck:
   non_listing_to_c: true                   # 物件ではないメール（自分の問合せの受付控え等）は B に上げず C（報告のみ）
   hold_when_insufficient: false            # 【案・未採用】true で、材料不足の物は B に上げず C と聞く下書きだけにする
   hazard_radius_m: 250                     # 所在が町名までの時、代表点の周りも見る半径（m）
+  # 路線価地域か倍率地域か（国税庁の町名の索引）と、最寄りの地価公示からの「路線価の目安」（2026-12-18・アイテム481）
+  # コード: scripts/jarvis_property_gate_land_price.py。無料・鍵なし・出典を書けば使える公開データだけ。
+  # 目安は本物の路線価ではない（カードにもそう書く）。土地値の判定・ふるい線には使わない。
+  land_price:
+    enabled: true                          # false で元の「土地値＝価格になる路線価」の行だけに戻る
+    nta_base: "https://www.rosenka.nta.go.jp"
+    nta_year_dir: ""                       # 空＝国税庁のトップから最新の年分を選ぶ。固定する時は main_r08 の形
+    prefectures:                           # 【差し替え】見る県。nta＝国税庁のフォルダ（国税局/県）、code＝県コード
+      岐阜県: {nta: nagoya/gifu, code: "21"}
+      愛知県: {nta: nagoya/aichi, code: "23"}
+      三重県: {nta: nagoya/mie, code: "24"}
+    public_price:
+      enabled: true
+      year: ""                             # 空＝今年の版、無ければ前年の版。固定する時は西暦（2026）
+      max_distance_m: 1000                 # これより遠い地点しか無い時は目安を出さない
+      rosenka_factor: 0.8                  # 路線価は地価公示のおよそ8割が目途
+      sources:                             # 国土数値情報（国土交通省）。項目名は年で変わることがある
+        - name: 地価公示
+          url: "https://nlftp.mlit.go.jp/ksj/gml/data/L01/L01-{yy}/L01-{yy}_{code}_GML.zip"
+          price: L01_008
+          year: L01_007
+          address: L01_025
+          use: L01_028
+        - name: 都道府県地価調査
+          url: "https://nlftp.mlit.go.jp/ksj/gml/data/L02/L02-{yy}/L02-{yy}_{code}_GML.zip"
+          price: L02_006
+          year: L02_005
+          address: L02_022
+          use: L02_025
+    cache_dir: "~/.jarvis_state/114/land_price_cache"   # 【差し替え】取ったデータの控えを置く所
+    cache_days: 30                         # 控えを使う日数（路線価は年1回 7月、地価公示は3月、地価調査は9月に変わる）
+    # 路線価図・評価倍率表（画像だけの PDF）を Mac の文字読み取りで読む（2026-12-18・アイテム481）
+    # コード: scripts/jarvis_property_gate_land_price_image.py と scripts/jarvis_pdf_ocr.swift（AI・有料 API なし。Mac だけで動く）
+    # 読んだ値は「画像から読み取り・要確認」と書き、土地値の判定・ふるい線には使わない。
+    image:
+      enabled: true                        # false で画像の読み取りをしない（索引の判定と地価公示の目安だけに戻る）
+      max_sheets: 6                        # 1物件で読む路線価図の枚数の上限（初回は1枚 15〜20秒。2回目からは控え）
+      lot_radius_pt: 60                    # 地番の文字からこの距離までの道路の数字を候補にする（図の pt）
+      min_town_prices: 3                   # 町の近くの道路の数字がこの本数より少なければ幅を出さない
+      ratio_takuchi_col: [0.596, 0.644]    # 倍率表の「宅地」の欄の左右（ページ幅に対する割合。様式が変わったら直す）

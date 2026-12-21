@@ -233,14 +233,20 @@ class ShiftTests(unittest.TestCase):
         return [r for a in sp["actions"] for r in a["rows"]]
 
     def test_pace_moves_s1_to_orca_once_a_week(self):
+        from unittest import mock
+        fake = "<@UAAAAAAAA1> <@UAAAAAAAA2>"  # 架空の ID（本物は SLACK_AI_USAGE_MENTION_USER_IDS）
+        with mock.patch.object(w, "MENTION", fake):
+            self._pace_moves_s1_to_orca_once_a_week()
+
+    def _pace_moves_s1_to_orca_once_a_week(self):
         sp = self.step(None, 75, reset_in=int(2.8 * DAY))
         self.assertEqual([a["stage"] for a in sp["actions"]], ["pace"])
         r = self.rows(sp)[0]
         self.assertEqual((r["kind"], r["task"], r["from_agent"], r["to_agent"], r["result"]),
                          ("handoff", "S1", "ホーク", "Orca", "done"))
         self.assertIn("ペース超過 使用75%", r["reason"])
-        self.assertIn("<@U0CMQMUALDP>", sp["line"])
-        self.assertIn("<@U0CM0MLFBGT>", sp["line"])
+        self.assertIn("<@UAAAAAAAA1>", sp["line"])
+        self.assertIn("<@UAAAAAAAA2>", sp["line"])
         self.assertIn("Orca が引き取った", sp["line"])
         st = sp["new_shift"]
         self.assertTrue(st["active"])

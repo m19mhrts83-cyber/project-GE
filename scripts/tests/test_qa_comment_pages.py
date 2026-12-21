@@ -34,22 +34,19 @@ def test_release_definition_loan_forum_sql_follows_switch():
     names = ('internalReadCommentsPage', 'listComments', 'gatewayRead_listComments', 'sendMessage', 'sendMessageFast')
     def sqls(api):
         return [s['tableFetchMany']['whereRaw']['sql'] for r in api if r['name'] in names for s in r['steps'] if s.get('tableFetchMany', {}).get('table') == 'comments']
-    assert rd.APPLY_LOAN_FORUM_SQL is False
-    off = sqls(rd.release_definition(yaml.safe_load(yaml.safe_dump(src)))['api'])
-    assert off and all(rd.LOAN_FORUM_SQL not in s for s in off)
-    rd.APPLY_LOAN_FORUM_SQL = True
+    # 12/15 から全員（True）
+    assert rd.APPLY_LOAN_FORUM_SQL is True
+    rd.APPLY_LOAN_FORUM_SQL = False
     try:
-        on = sqls(rd.release_definition(yaml.safe_load(yaml.safe_dump(src)))['api'])
+        off = sqls(rd.release_definition(yaml.safe_load(yaml.safe_dump(src)))['api'])
     finally:
-        rd.APPLY_LOAN_FORUM_SQL = False
+        rd.APPLY_LOAN_FORUM_SQL = True
+    assert off and all(rd.LOAN_FORUM_SQL not in s for s in off)
+    on = sqls(rd.release_definition(yaml.safe_load(yaml.safe_dump(src)))['api'])
     ai = ('sendMessage', 'sendMessageFast')
     def by_name(api):
         return {r['name']: [s['tableFetchMany']['whereRaw']['sql'] for s in r['steps'] if s.get('tableFetchMany', {}).get('table') == 'comments'] for r in api if r['name'] in names}
-    rd.APPLY_LOAN_FORUM_SQL = True
-    try:
-        named = by_name(rd.release_definition(yaml.safe_load(yaml.safe_dump(src)))['api'])
-    finally:
-        rd.APPLY_LOAN_FORUM_SQL = False
+    named = by_name(rd.release_definition(yaml.safe_load(yaml.safe_dump(src)))['api'])
     assert on and any(rd.LOAN_FORUM_SQL in s for s in on)
     for name, ss in named.items():
         if name in ai:

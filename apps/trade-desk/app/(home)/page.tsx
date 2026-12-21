@@ -1,5 +1,6 @@
 import Shell from "@/components/Shell";
 import Icon from "@/components/Icon";
+import HomeUrgentCard, { type UrgentItem } from "@/components/HomeUrgentCard";
 import EnqueueJobButton from "@/components/EnqueueJobButton";
 import JobFailBanner from "@/components/JobFailBanner";
 import { withoutPaperSnapshots } from "@/lib/paperSnapshots";
@@ -471,138 +472,237 @@ export default async function HomePage() {
     completeMonthsElapsed()
   );
 
+
+  // ---- 画面の並べ替え用（取得処理は変えない）----
+  const urgentItems: UrgentItem[] = [];
+  if (personal.window && !personalCsvReady) {
+    urgentItems.push({
+      key: "tax-personal",
+      title: `個人の確定申告（${personal.label}）`,
+      detail: personal.windowLabel,
+      href: "/tax",
+    });
+  }
+  if (corporate.window && !corporateIngested) {
+    urgentItems.push({
+      key: "tax-corporate",
+      title: `法人の確定申告（${corporate.label}）`,
+      detail: corporate.windowLabel,
+      href: "/tax",
+    });
+  }
+  if (showAnnualNotice) {
+    urgentItems.push({
+      key: "annual",
+      title: notice.title,
+      detail: notice.body,
+      href: "/lifeplan?mode=annual",
+    });
+  }
+  if (mqNotice.show) {
+    urgentItems.push({
+      key: "mq-close",
+      title: mqNotice.title,
+      detail: mqNotice.body,
+      href: mqNotice.href,
+    });
+  }
+
+  type ActionItem = {
+    key: string;
+    tag: string;
+    title: string;
+    detail?: string;
+    href: string;
+    warn?: boolean;
+  };
+  const actionItems: ActionItem[] = [];
+  if (next.href !== "/") {
+    actionItems.push({
+      key: "next",
+      tag: next.level === "warn" ? "要確認" : "いまやること",
+      title: next.label,
+      href: next.href,
+      warn: next.level === "warn",
+    });
+  }
+  if (fails.length > 0) {
+    actionItems.push({
+      key: "weekly-fail",
+      tag: "要確認",
+      title: `週次の取得に失敗 ${fails.length}件`,
+      detail: fails.map((f) => f.label).slice(0, 3).join("・"),
+      href: "/jobs",
+      warn: true,
+    });
+  }
+  if (stalled > 0) {
+    actionItems.push({
+      key: "stalled",
+      tag: "要確認",
+      title: `キュー滞留 ${stalled}件（30分超）`,
+      href: "/jobs",
+      warn: true,
+    });
+  }
+  for (const t of actionable) {
+    actionItems.push({
+      key: `theme-${t.id}`,
+      tag: "テーマ",
+      title: t.title,
+      detail:
+        t.status === "consulting"
+          ? "相談の内容確認 → 承認"
+          : t.status === "draft"
+            ? "相談中へ進める"
+            : "完走アシスト",
+      href: `/themes/${t.id}`,
+    });
+  }
+  for (const o of moneyOps ?? []) {
+    actionItems.push({
+      key: `op-${o.id}`,
+      tag: "資金移動",
+      title: o.title,
+      detail: o.amount_jpy != null ? fmtYen(Number(o.amount_jpy)) : undefined,
+      href: "/money-ops",
+    });
+  }
+  if ((consults?.length ?? 0) > 0) {
+    actionItems.push({
+      key: "consults",
+      tag: "相談",
+      title: `開いている相談 ${consults!.length}件`,
+      href: "/consultations",
+    });
+  }
+  const ACTION_SHOWN = 3;
+  const actionHead = actionItems.slice(0, ACTION_SHOWN);
+  const actionRest = actionItems.slice(ACTION_SHOWN);
+  const renderAction = (it: ActionItem) => (
+    <li key={it.key}>
+      <a
+        href={it.href}
+        className={`hq-item hq-tap${it.warn ? " is-warn" : ""}`}
+      >
+        <span className="lvl">{it.tag}</span>
+        <span className="hq-item-main">
+          <strong>{it.title}</strong>
+          {it.detail ? <span className="meta">{it.detail}</span> : null}
+        </span>
+        <span aria-hidden>›</span>
+      </a>
+    </li>
+  );
+  const paceLabel =
+    lifeplanBoard.gapYtd == null
+      ? null
+      : lifeplanBoard.gapYtd > 0
+        ? `ペース悪い ${fmtYenSigned(lifeplanBoard.gapYtd)}`
+        : lifeplanBoard.gapYtd < 0
+          ? `ペース良い ${fmtYenSigned(lifeplanBoard.gapYtd)}`
+          : "計画どおり";
+
   return (
     <Shell active="/" email={user?.email ?? null}>
       <p className="page-kicker">HOME · HQ</p>
       <h1 className="hq-title">今週の暮らしと資産</h1>
       <p className="sub">
-        いまやること → ①資産・②ライフプラン／税・③事業のサマリー → その週の収支・銀行残高。詳細は各レーンへ。
+        締切 → 今月の要対応 → 資産の現在地。残りは「その他」を開いて。
       </p>
 
-      <div className={`card hq-focus${next.level === "warn" ? " is-warn" : ""}`}>
-        <span className="pb-ficon" aria-hidden>
-          <Icon name={next.level === "warn" ? "alert" : "decide"} size={22} />
-        </span>
-        <div className="hq-focus-body">
-          <div className="pb-eyebrow">いまやること</div>
-          <strong className="hq-focus-title">{next.label}</strong>
+      <HomeUrgentCard items={urgentItems} />
+
+      <section className="hq-band card" aria-label="今月の要対応">
+        <div className="hq-band-head">
+          <h2 className="hq-band-title">今月の要対応</h2>
+          <p className="hq-band-sub">
+            {actionItems.length > 0 ? `残り ${actionItems.length}件` : "なし"}
+          </p>
         </div>
-        {next.href !== "/" ? (
-          <a className="btn primary hq-focus-btn" href={next.href}>
-            開く <Icon name="arrow" size={16} />
-          </a>
-        ) : null}
-      </div>
-
-      <JobFailBanner failed={failBannerItems} sendingStuck={sendingStuckItems} />
-
-      <details className="card hq-fresh">
-        <summary>
-          <span className="lvl">データの鮮度</span>
-          <strong>
-            {weeklyAt
-              ? `最終週次メタ ${weeklyAt}`
-              : "週次メタ未取得（Mac 週次後に表示）"}
-          </strong>
-          <span className={`hq-fresh-state${fails.length > 0 ? " is-bad" : ""}`}>
-            {fails.length > 0 ? `⚠ 失敗 ${fails.length}` : "✓ エラーなし"}
-          </span>
-        </summary>
-        <p className="meta" style={{ marginTop: 6 }}>
-          week={weeklySummary?.iso_week ?? "—"} · ok=
-          {weeklySummary?.ok ?? "—"} · error={weeklySummary?.error ?? "—"} ·
-          last_full_ok=
-          {weeklySummary?.last_full_ok == null
-            ? "—"
-            : weeklySummary.last_full_ok
-              ? "true"
-              : "false"}
-        </p>
-        {fails.length > 0 ? (
-          <ul className="meta" style={{ marginTop: 8, paddingLeft: 18 }}>
-            {fails.map((f) => (
-              <li key={f.id}>
-                ⚠️ {f.label}
-                {f.reason ? ` — ${f.reason}` : ""}
-                {f.id === "bloomo_zaim" ? (
-                  <>
-                    {" "}
-                    · 評価取得とは別工程（財務の差分登録）。手動ケア不要・週次が口座名を自動再試行します
-                  </>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+        <JobFailBanner failed={failBannerItems} sendingStuck={sendingStuckItems} />
+        {actionItems.length === 0 ? (
+          <p className="meta" style={{ margin: 0 }}>
+            いま手を動かす案件はありません。
+          </p>
         ) : (
-          <p className="meta" style={{ marginTop: 8 }}>
-            ✅ ソース別エラーなし（または未報告）
-          </p>
+          <ul className="hq-list">{actionHead.map(renderAction)}</ul>
         )}
-        {stalled > 0 ? (
-          <p className="meta" style={{ marginTop: 6 }}>
-            ⚠️ キュー滞留 {stalled} 件（30分超）→ <a href="/jobs">ジョブ</a>
-          </p>
+        {actionRest.length > 0 ? (
+          <details className="hq-all">
+            <summary>すべて見る（{actionItems.length}件）</summary>
+            <ul className="hq-list">{actionRest.map(renderAction)}</ul>
+          </details>
         ) : null}
-      </details>
+        {mqNotice.show ? (
+          <details className="hq-all">
+            <summary>月次まとめの確認（確認済みにする）</summary>
+            <MqMonthCloseNoticeCard
+              title={mqNotice.title}
+              body={mqNotice.body}
+              href={mqNotice.href}
+              cashflowHref={mqNotice.cashflowHref}
+              targetMonth={mqNotice.targetMonth}
+              statusLabel={mqNotice.statusLabel}
+            />
+          </details>
+        ) : null}
+      </section>
 
-      <div
-        className="card"
-        style={{
-          marginTop: 12,
-          background: "var(--card-soft)",
-          borderStyle: "dashed",
-        }}
-      >
-        <header>
-          <span className="lvl">①-C</span>
-          <strong>日常の短い回し方</strong>
-        </header>
-        <p className="meta" style={{ marginTop: 6 }}>
-          ①資産運用の中身は{" "}
-          <strong>A 把握</strong>／<strong>B 提案・相談・実行</strong>／
-          <strong>C 日常回し</strong>。いまのホームは C を前面にしています。
-          {" · "}
-          <a href="/guide">構成ガイド（運用メニュー・記号の説明）→</a>
-        </p>
-        <ol className="meta" style={{ margin: "8px 0 0", paddingLeft: 20 }}>
-          <li>
-            <strong>週次は自動</strong>
-            …日曜 09:10＋Mac起動時／朝オープン。上の「データの鮮度」で失敗を確認（①-A）
-          </li>
-          <li>
-            <strong>いまやること</strong>
-            …上の1行だけ押す（テーマ承認・失敗復旧など）
-          </li>
-          <li>
-            <strong>大きな判断だけ承認</strong>
-            …相談→内容確認→承認（①-B）。ライフプランは年数回でよい
-          </li>
-        </ol>
-      </div>
-
-      {mqNotice.show ? (
-        <MqMonthCloseNoticeCard
-          title={mqNotice.title}
-          body={mqNotice.body}
-          href={mqNotice.href}
-          cashflowHref={mqNotice.cashflowHref}
-          targetMonth={mqNotice.targetMonth}
-          statusLabel={mqNotice.statusLabel}
-        />
-      ) : null}
-
-      {showAnnualNotice ? (
-        <div className="notice">
-          <strong>{notice.title}</strong>
-          <p style={{ margin: "6px 0 10px" }}>{notice.body}</p>
-          <a className="btn primary" href="/lifeplan?mode=annual">
-            ライフプラン更新へ
+      <section className="hq-band card" aria-label="資産の現在地">
+        <div className="hq-band-head">
+          <h2 className="hq-band-title">資産の現在地</h2>
+          <a className="home-more hq-tap" href="/portfolio">
+            資産の詳細 →
           </a>
         </div>
-      ) : null}
-
-      <h2 style={{ marginTop: 8, fontSize: "1.05rem" }}>3本の柱</h2>
-      <div className="grid">
+        <dl className="hq-board" style={{ marginTop: 0 }}>
+          <div className="hq-board-row actual">
+            <dt>
+              資産合計（{assetKnownCount}/{assetRows.length}口座）
+              {partialWarn ? " ⚠️一部未取得の可能性" : ""}
+            </dt>
+            <dd>{fmtYen(total)}</dd>
+          </div>
+          <div className="hq-board-row">
+            <dt>銀行・現金</dt>
+            <dd>{fmtYen(bankTotal)}</dd>
+          </div>
+          <div className="hq-board-row">
+            <dt>保険借入（負債・合計外）</dt>
+            <dd>{fmtYen(loanTotal)}</dd>
+          </div>
+          {paceLabel ? (
+            <div
+              className={
+                "hq-board-row" +
+                (lifeplanBoard.gapYtd! > 0
+                  ? " gap over"
+                  : lifeplanBoard.gapYtd! < 0
+                    ? " gap under"
+                    : "")
+              }
+            >
+              <dt>今年の家計（{lifeplanBoard.throughLabel}）</dt>
+              <dd>{paceLabel}</dd>
+            </div>
+          ) : null}
+          {reBoard.steadyCfMonth != null ? (
+            <div className="hq-board-row">
+              <dt>事業 定常CF</dt>
+              <dd>{fmtYen(Math.round(reBoard.steadyCfMonth))}/月</dd>
+            </div>
+          ) : null}
+        </dl>
+        <p className="hq-links">
+          <a className="hq-tap" href="/household-bs">家計B/S</a>
+          <a className="hq-tap" href="/lifeplan">ライフプラン</a>
+          <a className="hq-tap" href="/realestate">不動産賃貸</a>
+          <a className="hq-tap" href="/tax">確定申告</a>
+        </p>
+        <details className="hq-all">
+          <summary>3本の柱を開く（①資産 ②計画・実績 ③事業）</summary>
+          <div className="grid" style={{ marginTop: 10 }}>
         <article className="card hq-pillar">
           <header>
             <span className="lvl">① 資産運用</span>
@@ -818,7 +918,106 @@ export default async function HomePage() {
           {" · "}
           <a href="/money-ops">資金移動 →</a>
         </article>
+          </div>
+        </details>
+      </section>
+
+      <details className="hq-rest">
+        <summary>その他（データの鮮度・週次・テーマ表・口座一覧）</summary>
+
+      <details className="card hq-fresh">
+        <summary>
+          <span className="lvl">データの鮮度</span>
+          <strong>
+            {weeklyAt
+              ? `最終週次メタ ${weeklyAt}`
+              : "週次メタ未取得（Mac 週次後に表示）"}
+          </strong>
+          <span className={`hq-fresh-state${fails.length > 0 ? " is-bad" : ""}`}>
+            {fails.length > 0 ? `⚠ 失敗 ${fails.length}` : "✓ エラーなし"}
+          </span>
+        </summary>
+        <p className="meta" style={{ marginTop: 6 }}>
+          week={weeklySummary?.iso_week ?? "—"} · ok=
+          {weeklySummary?.ok ?? "—"} · error={weeklySummary?.error ?? "—"} ·
+          last_full_ok=
+          {weeklySummary?.last_full_ok == null
+            ? "—"
+            : weeklySummary.last_full_ok
+              ? "true"
+              : "false"}
+        </p>
+        {fails.length > 0 ? (
+          <ul className="meta" style={{ marginTop: 8, paddingLeft: 18 }}>
+            {fails.map((f) => (
+              <li key={f.id}>
+                ⚠️ {f.label}
+                {f.reason ? ` — ${f.reason}` : ""}
+                {f.id === "bloomo_zaim" ? (
+                  <>
+                    {" "}
+                    · 評価取得とは別工程（財務の差分登録）。手動ケア不要・週次が口座名を自動再試行します
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="meta" style={{ marginTop: 8 }}>
+            ✅ ソース別エラーなし（または未報告）
+          </p>
+        )}
+        {stalled > 0 ? (
+          <p className="meta" style={{ marginTop: 6 }}>
+            ⚠️ キュー滞留 {stalled} 件（30分超）→ <a href="/jobs">ジョブ</a>
+          </p>
+        ) : null}
+      </details>
+
+      <div
+        className="card"
+        style={{
+          marginTop: 12,
+          background: "var(--card-soft)",
+          borderStyle: "dashed",
+        }}
+      >
+        <header>
+          <span className="lvl">①-C</span>
+          <strong>日常の短い回し方</strong>
+        </header>
+        <p className="meta" style={{ marginTop: 6 }}>
+          ①資産運用の中身は{" "}
+          <strong>A 把握</strong>／<strong>B 提案・相談・実行</strong>／
+          <strong>C 日常回し</strong>。いまのホームは C を前面にしています。
+          {" · "}
+          <a href="/guide">構成ガイド（運用メニュー・記号の説明）→</a>
+        </p>
+        <ol className="meta" style={{ margin: "8px 0 0", paddingLeft: 20 }}>
+          <li>
+            <strong>週次は自動</strong>
+            …日曜 09:10＋Mac起動時／朝オープン。上の「データの鮮度」で失敗を確認（①-A）
+          </li>
+          <li>
+            <strong>いまやること</strong>
+            …上の1行だけ押す（テーマ承認・失敗復旧など）
+          </li>
+          <li>
+            <strong>大きな判断だけ承認</strong>
+            …相談→内容確認→承認（①-B）。ライフプランは年数回でよい
+          </li>
+        </ol>
       </div>
+
+      {showAnnualNotice ? (
+        <div className="notice">
+          <strong>{notice.title}</strong>
+          <p style={{ margin: "6px 0 10px" }}>{notice.body}</p>
+          <a className="btn primary" href="/lifeplan?mode=annual">
+            ライフプラン更新へ
+          </a>
+        </div>
+      ) : null}
 
       <h2 style={{ marginTop: 28, fontSize: "1.05rem" }}>
         その週の家計・銀行
@@ -1090,6 +1289,7 @@ export default async function HomePage() {
           <a href="/portfolio">資産</a>。
         </p>
       </div>
+      </details>
     </Shell>
   );
 }

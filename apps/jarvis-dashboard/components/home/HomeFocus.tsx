@@ -1,10 +1,11 @@
 import { Suspense } from "react";
 import HomeLoopwareBand from "./HomeLoopwareBand";
+import HomePinBanner from "./HomePinBanner";
 import HomeNowCard from "./HomeNowCard";
 import { loadTodayQueue } from "./HomeTodayQueue";
 
 /**
- * ホーム最上段の2帯。普段は「判断待ち」→「今やること」。
+ * ホーム最上段の2帯。普段は「判断待ち」→「今やること」（運用のお知らせは今やることのカードの中）。
  * 締切が迫った本人の作業がある時だけ「今やること」を上にする。
  */
 export default async function HomeFocus() {
@@ -18,6 +19,11 @@ export default async function HomeFocus() {
         items={items}
         capped={capped}
         failed={failed}
+        notices={
+          <Suspense fallback={null}>
+            <HomePinBanner />
+          </Suspense>
+        }
       />
     </div>
   );

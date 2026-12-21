@@ -12,6 +12,8 @@
   B 直書きゼロのコードファイルの割合
   C 設定の一覧化率: コードが読む「個人の値の変数」のうち、見本ファイル（config/personal.example.env か
     .env.jarvis_private.example）に名前が載っている割合
+  E 渡せる項目の数（アイテム523。点には混ぜない）: config/portability_items.yaml の「一式」ごとに A 判定
+    （直書き0・読む変数が一覧に載る・渡す2節あり・ファイルが全部在る）を出し、「渡せる件数／全項目」を週ごとに追う
   D 渡す手順の整い率: 社員（CLAUDE.md）・スキル（SKILL.md）・アプリ（README.md）のうち、
     「人に渡す時に変える所」と「入れる物の一覧」の節を両方持つ割合
 
@@ -45,6 +47,7 @@ PRIVATE_PATTERNS = PRIVATE_REPO / "config" / "portability_patterns.private.json"
 BOTS_DIR = HOME / ".orca" / "bots"
 STATE_DIR = HOME / ".jarvis_portability"  # 履歴・週の報告の置き場（リポの外）
 SYNC_KEY = "kpi_portability"
+ITEMS_CONFIG = REPO / "config" / "portability_items.yaml"
 METRIC = "kpi_portability_score"
 
 CODE_EXT = {".py", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".sh", ".bash", ".zsh", ".yml", ".yaml", ".plist"}
@@ -87,7 +90,7 @@ PERSONAL_ENV_NAME = re.compile(
 )
 NOT_PERSONAL_ENV = re.compile(r"(PASSWORD|TOKEN|SECRET|KEY|WEBHOOK|COOKIE|PIN$)")
 ENV_READ_RE = re.compile(
-    r"""(?:os\.environ\.get|os\.getenv|os\.environ\[|environ\.get)\(?\s*["']([A-Z][A-Z0-9_]{2,})["']"""
+    r"""(?:os\.environ\.get|os\.getenv|os\.environ\[|environ\.get|personal_value)\(?\s*["']([A-Z][A-Z0-9_]{2,})["']"""
     r"""|process\.env\.([A-Z][A-Z0-9_]{2,})|process\.env\[\s*["']([A-Z][A-Z0-9_]{2,})["']"""
 )
 
@@ -362,6 +365,60 @@ def handover_units(root: Path, rels: list[str]) -> list[dict[str, Any]]:
     return units
 
 
+# ---------------------------------------------------------------- E: 項目ごとの A 判定（アイテム523）
+def load_items(root: Path) -> list[dict[str, Any]]:
+    p = root / "config" / "portability_items.yaml"
+    if not p.is_file():
+        return []
+    try:
+        import yaml  # type: ignore
+
+        d = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return []
+    return [i for i in (d.get("items") or []) if isinstance(i, dict) and i.get("id")]
+
+
+def judge_items(root: Path, lit_re: dict[str, re.Pattern[str]], allow: set[str], listed: set[str]) -> list[dict[str, Any]]:
+    """項目ごとに A（渡せる）か B（少し直せば）か。出すのは件数と理由の種類だけ（値・行は出さない）。"""
+    out: list[dict[str, Any]] = []
+    for it in load_items(root):
+        files = [str(x) for x in it.get("files") or []]
+        docs = [str(x) for x in it.get("docs") or []]
+        absent = [f for f in files + docs if not (root / f).is_file()]
+        hard = sum(sum(c.values()) for c in scan_files(root, [f for f in files if (root / f).is_file()], lit_re, allow).values())
+        used = env_reads(root, [f for f in files if (root / f).is_file()])
+        env_missing = sorted(used - listed)
+        d_ok = any(
+            (u := handover_unit(root / d, "項目", d))["change"] and u["install"] for d in docs if (root / d).is_file()
+        )
+        reasons = []
+        if absent:
+            reasons.append(f"ファイルが無い {len(absent)}")
+        if hard:
+            reasons.append(f"直書き {hard}件")
+        if env_missing:
+            reasons.append(f"一覧に無い変数 {len(env_missing)}")
+        if not d_ok:
+            reasons.append("渡す2節なし")
+        # リポの外（ボットの SKILL.md）。ある所だけ見る。A 判定には入れない
+        ext_names = [str(x) for x in it.get("external_docs") or []]
+        ext_pending = 0
+        ext_measured = False
+        for n in ext_names:
+            for sk in sorted(BOTS_DIR.glob(f"*/skills/{n}/SKILL.md")) if BOTS_DIR.is_dir() else []:
+                ext_measured = True
+                u = handover_unit(sk, "スキル(ボット)", n)
+                if not (u["change"] and u["install"]):
+                    ext_pending += 1
+        out.append({
+            "id": it["id"], "name": it.get("name", it["id"]), "grade": "A" if not reasons else "B",
+            "hardcoded": hard, "env_missing": env_missing, "handover_ok": d_ok, "reasons": reasons,
+            "external_pending": ext_pending if ext_measured else None,
+        })
+    return out
+
+
 # ---------------------------------------------------------------- 全体
 def collect(root: Path, public_only: bool = False) -> dict[str, Any]:
     now = datetime.now(JST)
@@ -455,6 +512,7 @@ def collect(root: Path, public_only: bool = False) -> dict[str, Any]:
         e["total"] += 1
         e["ok"] += 1 if (u["change"] and u["install"]) else 0
 
+    items = judge_items(root, lit_re, allow, listed)
     parts = [(0.4, b_pct), (0.3, c_pct), (0.3, d_pct)]
     have = [(w, v) for w, v in parts if v is not None]
     score = round(sum(w * v for w, v in have) / sum(w for w, _ in have), 1) if have else None
@@ -475,6 +533,9 @@ def collect(root: Path, public_only: bool = False) -> dict[str, Any]:
         "C": {"used": len(used), "listed": len(c_listed), "missing": c_missing[:40]},
         "D": {"total": len(units), "ok": len(d_ok), "by_kind": d_by_kind,
               "lacking": [f"{u['kind']}:{u['name']}" for u in units if not (u["change"] and u["install"]) and not u["kind"].endswith("(ボット)")][:60]},
+        "E_items_ready": sum(1 for i in items if i["grade"] == "A"),
+        "E_items_total": len(items),
+        "items": items,
         "scopes": scopes,
         "unmeasured": unmeasured,
         "pattern_sources": {k: v for k, v in srcinfo.items() if k != "literal_count"} | {"literals_loaded": srcinfo["literal_count"] > 0},
@@ -489,7 +550,7 @@ def public_view(rep: dict[str, Any]) -> dict[str, Any]:
 
 def brief(rep: dict[str, Any]) -> str:
     return (f"portability: score={rep['score']} A={rep['A_hardcoded']} B={rep['B_clean_file_pct']}% "
-            f"C={rep['C_listed_pct']}% D={rep['D_handover_pct']}% files={rep['files_total']}"
+            f"C={rep['C_listed_pct']}% D={rep['D_handover_pct']}% E={rep['E_items_ready']}/{rep['E_items_total']} files={rep['files_total']}"
             f" literals_loaded={rep['pattern_sources']['literals_loaded']}")
 
 
@@ -513,10 +574,14 @@ def push(rep: dict[str, Any]) -> bool:
             ("score", rep["score"], "pt"), ("hardcoded", rep["A_hardcoded"], "count"),
             ("clean_files", rep["B_clean_file_pct"], "pct"), ("listed", rep["C_listed_pct"], "pct"),
             ("handover", rep["D_handover_pct"], "pct"),
+            ("items_ready", rep["E_items_ready"], "count"), ("items_total", rep["E_items_total"], "count"),
         ):
             if val is not None:
                 rows.append({"metric": METRIC, "entity": ent, "value": val, "unit": unit, "recorded_at": rep["date"],
                              "payload": {"unmeasured": rep["unmeasured"], "scopes": rep["scopes"], "basis": "v1"}})
+        for i in rep["items"]:  # 項目ごと（1=渡せる・0=まだ）。理由の種類だけ payload へ
+            rows.append({"metric": METRIC, "entity": f"item:{i['id']}", "value": 1 if i["grade"] == "A" else 0, "unit": "bool",
+                         "recorded_at": rep["date"], "payload": {"name": i["name"], "reasons": i["reasons"], "basis": "v1"}})
         sb.table("metrics").upsert(rows, on_conflict="metric,entity,recorded_at").execute()
         return True
     except Exception as e:
@@ -575,6 +640,7 @@ def weekly(rep: dict[str, Any], root: Path, post: bool) -> str:
         "",
         f"- まとめの点: {rep['score']}（前週 {prev.get('score', '—')}・差 {d_score if d_score is not None else '—'}）",
         f"- A 直書き {rep['A_hardcoded']}件（前週差 {d_a if d_a is not None else '—'}）／B {rep['B_clean_file_pct']}%／C {rep['C_listed_pct']}%／D {rep['D_handover_pct']}%",
+        f"- 渡せる項目（E）: {rep['E_items_ready']}／{rep['E_items_total']}（前週 {prev.get('E', '—')}）",
         f"- 未計測: {', '.join(rep['unmeasured']) or 'なし'}",
         f"- 悪化: {'あり' if worsened else 'なし'}",
         "",
@@ -589,6 +655,13 @@ def weekly(rep: dict[str, Any], root: Path, post: bool) -> str:
     if worse_files:
         lines += ["", "## 前週より増えたファイル（上位）", ""]
         lines += [f"- `{p}`（{room_owner(p, root)}）: {n}件（+{d}）" for p, n, d in worse_files[:10]]
+    lines += ["", "## 項目ごとの判定（A=渡せる／B=少し直せば。理由は種類と件数だけ）", "", "| 項目 | 判定 | 前週 | 残り |", "|---|---|---|---|"]
+    prev_items: dict[str, str] = prev.get("items") or {}
+    for i in rep["items"]:
+        rest = "・".join(i["reasons"]) or "—"
+        if i.get("external_pending"):
+            rest += "（外の SKILL.md の直し待ち）" if rest == "—" else "・外の SKILL.md の直し待ち"
+        lines.append(f"| {i['name']} | {i['grade']} | {prev_items.get(i['id'], '—')} | {rest} |")
     lines += ["", "## 種類別", ""] + [f"- {KIND_LABEL.get(k, k)}: {v}件" for k, v in rep["by_kind"].items()]
     lines += ["", "## 渡す手順が足りない所（社員・スキル・アプリ、先頭30）", ""] + [f"- {x}" for x in rep["D"]["lacking"][:30]]
     lines += ["", "週の直しを誰に振るかは大佐が決める。", ""]
@@ -597,7 +670,8 @@ def weekly(rep: dict[str, Any], root: Path, post: bool) -> str:
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"weekly_{rep['date']}.md"
     path.write_text(body, encoding="utf-8")
-    hist["weekly"] = {"date": rep["date"], "score": rep["score"], "A": rep["A_hardcoded"], "per_file": rep["_per_file"]}
+    hist["weekly"] = {"date": rep["date"], "score": rep["score"], "A": rep["A_hardcoded"], "per_file": rep["_per_file"],
+                      "E": rep["E_items_ready"], "items": {i["id"]: i["grade"] for i in rep["items"]}}
     save_history(hist)
     print(f"# 週の報告: {path}", file=sys.stderr)
     if worsened and post:

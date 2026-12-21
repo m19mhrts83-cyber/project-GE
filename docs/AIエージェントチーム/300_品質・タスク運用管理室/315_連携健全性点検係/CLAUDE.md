@@ -56,6 +56,7 @@ WeStudy／GitHub Actions の失敗、LINE オープンチャット取込、**Gma
 - [x] 何かが届いたら（WeStudy 週次 GHA Fail 通知等 → 手動または次回定時）
 - [x] **時間（鮮度監視）: 毎日 08:20・18:20 — launchd `jarvis_freshness_watch.py --post`**（`config/freshness_slo.yaml` の成果物が上限より古くなった／回復したときだけ `#ops`。AI なし）
   - Drive の `CLAUDE.md` は短い案内なので、全文一致ではなく「読めて Git 正本の場所を指しているか」を見る（2026-12-09・`drive_team_rules`）
+  - 新着なしの猶予は `config/freshness_slo.yaml` の任意設定 `quiet_grace` に集約。同じJSONの生存時刻が指定時間内なら成果物の上限を延長し、生存時刻が欠落・不正・未来・古い場合は元の上限を維持する。採用した上限は表示・通知・保存の `effective_max_age_h` で確認する（2026-12-21）。
 
 旧: launchd 日曜 09:15 は廃止（21:45 に置換）。
 
@@ -166,3 +167,27 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
 - 警告は「前回から新しく増えた exhausted」で判定（baselineなしは残り件数）。固定の過去分は `line_unofficial_poc/chrline_retry_queue_archive.py` で退避（既定dry-run／`--apply`は人了承後。削除せず別ファイルへ、バックアップ付き。出力は件数のみ）。
 - 点検の「直近decode標本なし」は新着が無い週にも起きる。decode_stats は seen>0 の実行だけ追記する仕様→ 実装済み: 標本0でも sync 最終成功（キュー/health更新時刻）が48時間以内なら「新着なし＝OK」（理由を説明に表示）。syncも古い/不明なら従来どおり確認不能。
+
+## 人に渡す時に変える所
+
+書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env)）。
+
+- 点検する対象の一覧 … `scripts/jarvis_ops_health_315_sources.py`（Gmail トークン・WeStudy・LINE オープンチャットなど）。相手が使う連携だけに差し替える
+- 変数 `JARVIS_PYTHON_MAC` … 点検で使う Python（任意。無ければホーム直下 `selenium_env/venv/bin/python`、それも無ければ今の Python）
+- 変数 `JARVIS_GMAIL_TOKEN_HEALTH_DISABLE` … `1` で Gmail トークンの点検を止める
+- 報告先 … 相手の Slack `#ops` の Webhook（値は Secret）
+- GHA … `.github/workflows/ops-health-315.yml` の Secret を相手の物に
+- 未確認: LINE・WeStudy を使わない相手の既定の一覧
+
+## 入れる物の一覧
+
+- Python 3.11（GHA）／Mac は上の Python
+- GitHub Actions（`ops-health-315.yml`）と launchd（Mac）
+- Gmail の OAuth トークン（Mac 側の置き場は 111 の同じ節）
+- Slack の Webhook（`#ops`）
+- 動作確認: `python3 scripts/jarvis_ops_health_315.py --help`
+
+### 続く赤の判定ずれ（2026-12-19）
+
+- 週次GHA点検の前回完了は8日（192時間）以内を正常とする。点検自身の実行中は前回完了を見るため、週次間隔に1日の遅延余裕を持つ。失敗・取消の結果は期間内でも異常、未来・日時不明・期限超過は確認不能のまま。
+- 鮮度監視と週次点検は別の信号として確認する。正常な312起票候補の判断待ちは黄。過去のSlack投稿・KPI履歴を今回の修正で書き換えない。

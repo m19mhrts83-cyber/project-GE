@@ -1119,11 +1119,18 @@ def _yield_estimate(deal: dict[str, Any]) -> tuple[str, str, str]:
     return rng, rent, src
 
 
+def _yield_withheld(deal: dict[str, Any]) -> str:
+    """想定利回りを出さない理由（114 の調べで「戸数不明のため出さない」等にした時）。"""
+    yi = _yield_info_dict(deal)
+    return str(yi.get("note") or "") if str(yi.get("type") or "") == "withheld" else ""
+
+
 def _yield_summary_line(deal: dict[str, Any]) -> str:
     surf = _yield_pct_number(deal)
     est, _, _ = _yield_estimate(deal)
     left = f"表面 {_fmt_pct(surf)}" if surf is not None else "表面 —"
-    right = f"想定 {est}" if est else "想定 —"
+    held = _yield_withheld(deal)
+    right = f"想定 {est}" if est else (f"想定 —（{held}）" if held else "想定 —")
     return f"• 利回り：{left} ／ {right}"
 
 
@@ -1173,10 +1180,15 @@ def yield_eval_lines(deal: dict[str, Any]) -> list[str]:
         if surf is not None
         else "• 表面（マイソク賃料）：未記載"
     )
+    held = _yield_withheld(deal)
     if est_rng:
         extra = f"｜想定家賃 {est_rent}" if est_rent else ""
+        if est_rent and re.search(r"÷|×", est_rent):  # 114 が戸数×家賃・レントロールで計算し直した時は式をそのまま
+            extra = f"｜{est_rent}"
         src = f"｜{est_src}" if est_src else ""
         lines.append(f"• 想定（独自調査）：{est_rng}{extra}{src}")
+    elif held:
+        lines.append(f"• 想定（独自調査）：出さない（{held}）")
     else:
         lines.append("• 想定（独自調査）：未取得（S3需給／ペルソナ待ち）")
     lines.append(f"• 聞くゲート：{kind}")
@@ -1349,6 +1361,20 @@ def hazard_eval_lines(
     return lines
 
 
+def prior_flag_lines(pre: dict[str, Any]) -> list[str]:
+    """Bカードの題名のすぐ下に出す「⚠️ 同じ物件は ○/○ に見送り済み」と、記録にある理由の1行。"""
+    flag = str(pre.get("prior_flag") or "").strip()
+    if not flag:
+        return []
+    prior = pre.get("prior") or {}
+    who = str(prior.get("who") or pre.get("prior_who") or "").strip()
+    reason = re.sub(r"\s+", " ", str(prior.get("reason") or pre.get("prior_reason") or "")).strip()
+    out = [f"⚠️ *{flag}*" + (f"（{who}）" if who else "") + "　くわしくは下の「これまでのやり取り」"]
+    if reason:
+        out.append(f"　前の理由：{reason[:80]}")
+    return out
+
+
 def format_b_card(
     deal: dict[str, Any],
     lane: dict[str, Any],
@@ -1366,12 +1392,15 @@ def format_b_card(
     title = str(deal.get("title") or "物件")[:80]
     title_disp = title.replace("[Grok調査]", "").strip() or title
     pre_lines: list[str] = []
+    flag_lines: list[str] = []
     head = "【114・物件一次判定】Bレーン（要人判断）— 要あなたの判断"
     if pre:
         from jarvis_property_gate_precheck import card_sections, view_deal
 
         deal = view_deal(deal, pre)
         pre_lines = [*card_sections(pre), ""]
+        if pre.get("prior_flag"):  # 同じ物件の前の判断（見送り・問合せ済み）は題名のすぐ下で目立たせる
+            flag_lines = prior_flag_lines(pre)
         if not pre.get("sufficient"):
             head = "【114・物件一次判定】Bレーン（要人判断）— 材料不足：まず紹介元へ聞く案"
     rows = judgment_rows(deal, max_cell=160)
@@ -1385,7 +1414,8 @@ def format_b_card(
     y = _yield_pct_number(deal)
     y_s = _fmt_pct(y) if y is not None else "未記載"
     est_rng, _, _ = _yield_estimate(deal)
-    y_all = f"表面 {y_s}" + (f" ／ 想定 {est_rng}" if est_rng else "")
+    held = _yield_withheld(deal)
+    y_all = f"表面 {y_s}" + (f" ／ 想定 {est_rng}" if est_rng else (f" ／ 想定 —（{held}）" if held else ""))
     land_s = rb or "未記載"
     # ハザード一行サマリ
     haz_lines = hazard_eval_lines(deal)
@@ -1399,6 +1429,7 @@ def format_b_card(
         "調査=Grok S1 → 振分=114 → Yes後=511 ／ ※BotチャットでもCursorでもない",
         "",
         f"*{title_disp}*",
+        *flag_lines,
         f"理由：{lane.get('reason')} ・ listen={lane.get('listen') or '—'}",
         f"*判断軸*　土地値率 {land_s} ／ 利回り {y_all}",
         f"*ハザード*　{haz_status}",
@@ -1485,6 +1516,8 @@ def _c_reason_bucket(lane: dict[str, Any]) -> str:
         return "判定材料不足"
     if "物件ではない" in reason:
         return "物件ではない"
+    if "まとめメール" in reason:
+        return "まとめメール"
     if "材料不足" in reason:
         return "材料不足（聞く下書きあり）"
     return "その他"
@@ -1499,7 +1532,7 @@ def format_c_digest(
     from collections import Counter
 
     buckets = Counter(_c_reason_bucket(lane) for _, lane in items)
-    order = ("見送り", "保留", "調査のみ", "判定材料不足", "物件ではない", "材料不足（聞く下書きあり）", "その他")
+    order = ("見送り", "保留", "調査のみ", "判定材料不足", "物件ではない", "まとめメール", "材料不足（聞く下書きあり）", "その他")
     lines = [
         f"【114・物件一次判定】Cレーン（報告のみ・見送り等）サマリ（{now_jst_date()}・{len(items)}件）",
         "人判断不要・一覧は読まなくてよい。詳細が必要なら deals／ログへ。",

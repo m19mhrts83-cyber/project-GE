@@ -4,7 +4,7 @@ import {RESTRICTED_OPENCHATS,filterOpenchatRows,hiddenOpenchats,isRestrictedOpen
 import type {FeatureFlag} from '../../../lib/featureFlags.ts';
 import {resolveNamedLesson,lessonExcerpts} from '../../../lib/namedLesson.ts';
 import {sameServerSecret,serverAuthorized} from '../../../lib/serverAuth.ts';
-import {LOAN_INFO_EXCLUDED_ANSWER,LOAN_INFO_MARKER,LOAN_INFO_PROMPT_RULE,applyLoanInfoMarker,isExcludedForumCategory,isLoanCaseRequest,isLoanInfoRequest,withLoanCaseFooter} from '../../../lib/loanForum.ts';
+import {LOAN_INFO_PROMPT_RULE,LOAN_POLICY_STAGE,isExcludedForumCategory,isLoanQuestion,withLoanCaseFooter} from '../../../lib/loanForum.ts';
 import {GLUCON_COURSE,bankNames,buildGluconLoanPrompt,gluconLoanAnswer,gluconLoanRequest,gluconVideos,loanSection,monthLabel,periodLabel,pickGluconMonth,pickLoanPosts,postPeriod,type LoanPost,type TranscriptChunk} from '../../../lib/gluconLoan.ts';
 // Supabase Edge Function: semantic search + answer summary.
 // Auth: サーバー側の鍵だけ（X-Gateway-Proof / X-Qa-Ops-Secret。lib/serverAuth.ts）。Deploy with --no-verify-jwt.
@@ -62,7 +62,7 @@ type SemanticSearchRequest = {
   named_lesson_summary?: boolean;
   /** スイッチ glucon_loan_table が見える人の質問だけ raimo-auth が付ける（2026-12-09） */
   glucon_loan_table?: boolean;
-  /** 融資情報1・2を外す・決まった答え（raimo-auth が運営・松野さんだけに付ける。lib/loanForum.ts、12/9） */
+  /** 融資情報1・2を外す・融資の質問に補足を付ける（raimo-auth が運営・松野さんだけに付ける。lib/loanForum.ts、12/9・12/13） */
   loan_policy?: boolean;
   lesson_choices?: boolean;
   lesson_source_id?: number;
@@ -769,7 +769,7 @@ function buildAnswerContext(
   return parts.join("\n\n");
 }
 
-export function buildAnswerPrompt(query: string, answerContext: string, history: ChatTurn[] = [], rewritten = "", loanPolicy = false): string {
+export function buildAnswerPrompt(query: string, answerContext: string, history: ChatTurn[] = [], rewritten = "", loanQuestion = false): string {
   const followUp = history.length ? [
     "",
     "【このチャットのこれまでのやり取り（古い順）】",
@@ -795,7 +795,7 @@ export function buildAnswerPrompt(query: string, answerContext: string, history:
     "9. 根拠の番号は参考情報の[コミュニティN]、[セミナーN]、[LINEオプチャN]をそのまま使い、番号を振り直さない。「LINEオプチャ1、LINEオプチャ4」のように接頭辞を省略しない。動画を使った文は（セミナーN：動画タイトル 分:秒頃）の形で示す。",
     "10. 【LINE添付・内容未解析】はファイル名と投稿文だけの情報です。ファイル内部を読んだと扱わず、内容や数値を推測しないこと。関連資料として紹介する場合も元の[LINEオプチャN]を示すこと。",
     "8. セミナー動画の本文は自動文字起こしのため誤変換や句読点の欠落がある（例: 神王さんクラブ→神・大家さん倶楽部）。文脈から明らかな語は正しい表記に直して要約し、聞き取れない数値や固有名詞は断定しない。",
-    ...(loanPolicy ? [LOAN_INFO_PROMPT_RULE] : []),
+    ...(loanQuestion ? [LOAN_INFO_PROMPT_RULE] : []),
     "",
     ...followUp,
     "",
@@ -839,7 +839,7 @@ async function summarizeAnswer(
   lite = false,
   history: ChatTurn[] = [],
   rewritten = "",
-  loanPolicy = false
+  loanQuestion = false
 ): Promise<string> {
   const trimmed = answerContext.trim();
   if (!trimmed) return REFUSAL;
@@ -852,7 +852,7 @@ async function summarizeAnswer(
     signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: buildAnswerPrompt(query, trimmed, history, rewritten, loanPolicy) }] }],
+      contents: [{ role: "user", parts: [{ text: buildAnswerPrompt(query, trimmed, history, rewritten, loanQuestion) }] }],
       generationConfig: {
         temperature: 0.2,
         maxOutputTokens: 8192,
@@ -1354,19 +1354,12 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
       }
     }
 
-    // 融資情報1・2を外す・決まった答えは、raimo-auth が loan_policy を付けた人（運営・松野さん、lib/loanForum.ts）だけ。
-    const loanPolicy = body?.loan_policy === true;
-    // "最新の融資情報そのもの"を求める質問には、決まった文面だけを返す（12/9 第5回運営協議。AIは呼ばない）。講座動画の中の融資の話は対象外。
-    // 融資の事例・体験を聞く質問は通常どおり答え、末尾に1行を添える（12/10 松野さん決定「中」）。
-    const loanCase = loanPolicy && !skipAnswer && isLoanCaseRequest(query);
-    if (loanPolicy && !skipAnswer && isLoanInfoRequest(query)) {
-      const empty = '{"comment_ids":[],"chunk_keys":[],"openchat_ids":[]}';
-      await logSearchEvent(sb, {...baseEvent, comment_hit_count: 0, chunk_hit_count: 0, answer_comment_count: 0, answer_chunk_count: 0,
-        used_sources: empty, result_status: 'ok', ...usageColumns(geminiUsage), meta: {loan_info_excluded: 'rule'}});
-      return json({answer: LOAN_INFO_EXCLUDED_ANSWER, usedSources: empty, relatedComments: [], relatedOpenchat: [], relatedChunks: [],
-        relatedSources: [], referenceLabels: {}, referenceSelection: 'provided-context', answerModel: '', restrictedUsed: false, hitCount: 0,
-        meta: {answerChunkCount: 0, answerCommentCount: 0, answerOpenchatCount: 0, embeddingProviderCalls: 0, loanInfoExcluded: true}});
-    }
+    // 融資情報1・2を外す・融資の質問に補足を付けるのは、raimo-auth が loan_policy を付けた人（運営・松野さん、lib/loanForum.ts）だけ。
+    // 12/15 から会員全員（LOAN_POLICY_STAGE='all'）。呼び出し側が loan_policy を付け忘れても効かせる。
+    const loanPolicy = body?.loan_policy === true || LOAN_POLICY_STAGE === 'all';
+    // 融資の質問は、成果報告を指定していなくても成果報告など会員の事例（融資情報1・2は除く）から答え、末尾に補足を1行添える
+    // （12/13 目黒さん依頼。決まった文面はやめた）。講座動画の中の融資の話は対象外（今までどおり字幕から答える）。
+    const loanCase = loanPolicy && !skipAnswer && isLoanQuestion(query);
 
     // A named lesson is an identity constraint, not a similarity hint. Resolve it
     // before query rewriting so that the title/URL cannot be lost in a plan.
@@ -1608,14 +1601,11 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
       finderOn
     );
     const retrievalMs=Math.round(performance.now()-retrievalStarted);
-    const answerBody = skipAnswer ? "" : await summarizeAnswer(query, answerContext, geminiUsage, req.signal, liteAnswer, history, plan ? plan.searchQuery : "", loanPolicy && !loanCase);
+    const answerBody = skipAnswer ? "" : await summarizeAnswer(query, answerContext, geminiUsage, req.signal, liteAnswer, history, plan ? plan.searchQuery : "", loanCase);
 
-    // 事例・体験の質問は印の規則をプロンプトに入れない（決まった答えにしない）。万一印が出ても文面から消す。
-    const marked = loanPolicy && !loanCase ? applyLoanInfoMarker(answerBody)
-      : { answer: loanCase ? answerBody.split(LOAN_INFO_MARKER).join("").trim() : answerBody, excluded: false };
-    const shownBody = loanCase ? withLoanCaseFooter(marked.answer) : marked.answer;
-    const answer = marked.excluded ? marked.answer
-      : shownBody ? videoFinderHeader(finder.matches, finderKeywords || [], finder.talk) + shownBody : shownBody;
+    // 融資の質問: 根拠が無い（確証なしの一文）時は「該当する成果報告は見つかりませんでした」。どちらも末尾に補足を1行。
+    const shownBody = loanCase ? withLoanCaseFooter(answerBody, answerBody.trim() === REFUSAL.trim()) : answerBody;
+    const answer = shownBody ? videoFinderHeader(finder.matches, finderKeywords || [], finder.talk) + shownBody : shownBody;
     const referenceLabels=labelAnswerSources(commentsForAnswer,chunksForAnswer,openchatsForAnswer);
     const knownLabels=new Set([...Object.values(referenceLabels.comments),...Object.values(referenceLabels.chunks),...Object.values(referenceLabels.openchats)]);
     const mentioned=mentionedSourceLabels(answer,knownLabels);
@@ -1624,8 +1614,7 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
       if(title && answer.includes(title) && answer.includes(formatMmSs(row.start_sec)))mentioned.add(referenceLabels.chunks[row.chunk_key]);
     });
     const hasMentioned=mentioned.size>0;
-    // 決まった文面に差し替えた時は、根拠を出さない（回答の下の参考情報も空にする）
-    const usedSources = marked.excluded ? '{"comment_ids":[],"chunk_keys":[],"openchat_ids":[]}' : JSON.stringify({
+    const usedSources = JSON.stringify({
       comment_ids: commentsForAnswer.filter(row=>!hasMentioned||mentioned.has(referenceLabels.comments[asString(row.comment_id)])).map((row) => asString(row.comment_id)).filter(Boolean),
       chunk_keys: chunksForAnswer.filter(row=>!hasMentioned||mentioned.has(referenceLabels.chunks[asString(row.chunk_key)])).map((row) => asString(row.chunk_key)).filter(Boolean),
       openchat_ids: openchatsForAnswer.filter(row=>!hasMentioned||mentioned.has(referenceLabels.openchats[asString(row.id)])).map((row) => asString(row.id)).filter(Boolean),
@@ -1655,17 +1644,17 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
       used_sources: usedSources,
       result_status: "ok",
       ...usageColumns(geminiUsage),
-      meta:{...(marked.excluded?{loan_info_excluded:'model'}:{}),...(loanCase?{loan_case_footer:true}:{}),...(plan?{rewritten_query:plan.searchQuery}:{}),...(finderKeywords?{video_finder:{keywords:finderKeywords,matched:finder.matches.slice(0,VIDEO_FINDER_LIST_LIMIT).map((m)=>m.id),...(talkShown.length?{talk:talkShown.map((m)=>m.id)}:{})}}:{}),embedding_cache_hit:cached.cacheHit,embedding_ms:embeddingMs,embedding_provider_calls:embeddingProviderCalls,retrieval_ms:retrievalMs},
+      meta:{...(loanCase?{loan_case_footer:true}:{}),...(plan?{rewritten_query:plan.searchQuery}:{}),...(finderKeywords?{video_finder:{keywords:finderKeywords,matched:finder.matches.slice(0,VIDEO_FINDER_LIST_LIMIT).map((m)=>m.id),...(talkShown.length?{talk:talkShown.map((m)=>m.id)}:{})}}:{}),embedding_cache_hit:cached.cacheHit,embedding_ms:embeddingMs,embedding_provider_calls:embeddingProviderCalls,retrieval_ms:retrievalMs},
     });
 
     return json({
       answer,
       usedSources,
-      relatedComments: marked.excluded ? [] : attachReferenceLabels(relatedCommentsForClient,"comment_id",referenceLabels.comments),
-      relatedChunks: marked.excluded ? [] : attachReferenceLabels(relatedChunksForClient,"chunk_key",referenceLabels.chunks),
-      relatedSources: marked.excluded ? [] : relatedSources,
-      relatedOpenchat: marked.excluded ? [] : attachReferenceLabels(relatedOpenchatForClient,"id",referenceLabels.openchats),
-      referenceLabels: marked.excluded ? {} : referenceLabels,
+      relatedComments: attachReferenceLabels(relatedCommentsForClient,"comment_id",referenceLabels.comments),
+      relatedChunks: attachReferenceLabels(relatedChunksForClient,"chunk_key",referenceLabels.chunks),
+      relatedSources: relatedSources,
+      relatedOpenchat: attachReferenceLabels(relatedOpenchatForClient,"id",referenceLabels.openchats),
+      referenceLabels,
       referenceSelection:hasMentioned?"mentioned":"provided-context",
       // (2) 評価と結び付けるため、実際に答えたモデルを返す（要約を呼ばなかったときは空）。11/11
       answerModel: geminiUsage.calls>0?geminiUsage.model:"",

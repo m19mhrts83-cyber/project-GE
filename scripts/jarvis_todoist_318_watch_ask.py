@@ -12,7 +12,7 @@
   1. 返事の取り込み（ingest）: 前に出した DM のスレッド返信・直下の返信を読み、番号・言葉を選択肢に当てる。
      owner_decisions（surface=todoist_313）に残す → 済み・やめるは既存の GHA cleanup reflect が完了にする（削除しない）。
      Todoist に【318】コメントで答えを残し、DM に「受けました」を1行返す
-  2. 7日答えが無い物は「保留」。聞き直さない（DM にも /313/bulk にも出さない）
+  2. 72時間答えが無い物は週次へ回す。聞き直さず、遅れた返信は取り込む
   3. 選ぶ: 待ちの古い順。前に DM で出した物・313 が聞いている物・繰り返しタスクは出さない
   4. DM の前に済みの照合: 313 週の整理の A（貼られた PR・Issue がすべて済み等・config/todoist_313_weekly.yaml）に当たる物は
      313 の決まりどおり先に閉じて（7日戻せる）、報告で知らせる側へ回す。「済んだか照らし合わせて」とは聞かない
@@ -37,7 +37,7 @@ REPO = Path(__file__).resolve().parents[1]
 CONFIG_PATH = REPO / "config" / "todoist_318_watch_ask.yaml"
 STATE_NAME = "watch_ask.json"  # .jarvis_state/todoist_318/ の下（DM の場所と処理済みの返事。題は書かない）
 LABELS = "ABCDEFGH"
-ACTIVE_STATES = ("queued", "asked", "hold")  # queued＝作ってボットの送信待ち  # この状態の件は /313/bulk・翌日の DM に出さない
+ACTIVE_STATES = ("queued", "asked", "hold", "weekly")  # weekly は週次へ渡す。再DM・通常bulkには出さない
 NEED_SCOPES = {"chat:write", "im:history"}
 ANSWER_SURFACE = "todoist_313"
 ORIGIN = "318_watch"
@@ -73,7 +73,8 @@ def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
             "dm_user": str(d.get("dm_user") or "").strip(),
             "token_env": str(d.get("token_env") or "SLACK_BOT_TOKEN"),
             "per_day": int(d.get("per_day", 3)),
-            "hold_after_days": int(d.get("hold_after_days", 7)),
+            "hold_after_days": int(d["hold_after_days"]),
+            "max_pending": int(d["max_pending"]),
             "item_no": str(d.get("item_no") or "-"),
             "agent_label": str(d.get("agent_label") or "318 Todoist消化係"),
             "options": opts,
@@ -90,6 +91,8 @@ def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
         raise ConfigError("dm_user は Slack のユーザー ID（U…）")
     if not 1 <= cfg["per_day"] <= len(LABELS) or cfg["hold_after_days"] < 1:
         raise ConfigError(f"per_day は 1〜{len(LABELS)}・hold_after_days は1以上")
+    if cfg["max_pending"] < 0:
+        raise ConfigError("max_pending は0以上")
     if not 2 <= len(opts) <= 4 or {o["action"] for o in opts} - {"close", "defer", "drop"}:
         raise ConfigError("options は2〜4個・action は close／defer／drop")
     if cfg["transport"] not in ("orca_bot", "slack_api"):
@@ -280,7 +283,7 @@ def build_text(cfg: dict[str, Any], label: str, t: dict, row: dict[str, Any], ct
     if desc:
         lines.append(f"メモ: {redact(desc, 40)}")
     lines += [f"{o['no']} {o['label']}" for o in cfg["options"]]
-    lines.append(f"→ このスレッドに番号か言葉で（音声OK）。{cfg['hold_after_days']}日答えが無ければ保留（{label}/{n_total}）")
+    lines.append(f"→ このスレッドに番号か言葉で（音声OK）。{cfg['hold_after_days']}日答えが無ければ週次へ（{label}/{n_total}）")
     return "\n".join(lines)
 
 
@@ -436,7 +439,7 @@ def ingest(cfg: dict[str, Any], deps: Deps, hist_tasks: dict[str, Any], state: d
            run_id: str, res: dict[str, Any]) -> bool:
     """前に出した DM の返事を取り込む。読めたら True（読めない時は保留にしない）。"""
     open_q = {tid: row["watch_ask"] for tid, row in hist_tasks.items()
-              if (row.get("watch_ask") or {}).get("state") == "asked" and row["watch_ask"].get("ts")}
+              if (row.get("watch_ask") or {}).get("state") in ("asked", "hold", "weekly") and row["watch_ask"].get("ts")}
     if not open_q:
         return True
     by_ts = {str(q["ts"]): tid for tid, q in open_q.items()}
@@ -471,7 +474,7 @@ def ingest(cfg: dict[str, Any], deps: Deps, hist_tasks: dict[str, Any], state: d
             still = [t for t, q in open_q.items() if q.get("state") == "asked" and str(q["ts"]) < ts]
             if len(still) == 1:
                 tid = still[0]
-        if not tid or open_q[tid].get("state") != "asked":
+        if not tid or open_q[tid].get("state") not in ("asked", "hold", "weekly"):
             processed[ts] = "ambiguous"
             res["ambiguous"] += 1
             try:
@@ -497,10 +500,20 @@ def hold_stale(cfg: dict[str, Any], hist_tasks: dict[str, Any], now: datetime) -
     for row in hist_tasks.values():
         q = row.get("watch_ask") or {}
         at = _dt(q.get("asked_at"))
-        if q.get("state") == "asked" and at and now - at >= timedelta(days=cfg["hold_after_days"]):
-            q.update(state="hold", held_at=now.isoformat(timespec="seconds"))
+        if q.get("state") in ("asked", "hold") and at and now - at >= timedelta(days=cfg["hold_after_days"]):
+            q.update(state="weekly", weekly_at=now.isoformat(timespec="seconds"))
             n += 1
     return n
+
+
+def pause_new_dm(cfg: dict[str, Any], hist_tasks: dict[str, Any], active_by_id: dict[str, dict],
+                 now: datetime, res: dict[str, Any], previous: str = "") -> str:
+    """週次へ移す前に判定。その日に超過を確認したら、その日は新規DMを止める。"""
+    pending = sum((r.get("watch_ask") or {}).get("state") == "asked"
+                  for tid, r in hist_tasks.items() if tid in active_by_id and r.get("queue_state") == "pending")
+    paused = now.date().isoformat() if pending > cfg["max_pending"] else previous
+    res["paused_on"] = paused
+    return paused
 
 
 def reask_stale_links(cfg: dict[str, Any], hist_tasks: dict[str, Any], now: datetime) -> int:
@@ -545,6 +558,11 @@ def choose(
     """待ちの古い順に per_day 件。live なら先に済みの照合（313 の A）に当て、当たった物は閉じて聞かない。"""
     cands = pick_candidates(hist_tasks, active_by_id, asked_313)
     res["waiting"] = len(cands)
+    pending = sum((row.get("watch_ask") or {}).get("state") == "asked"
+                  for tid, row in hist_tasks.items() if tid in active_by_id and row.get("queue_state") == "pending")
+    if pending > cfg["max_pending"] or res.get("paused_on") == now.date().isoformat():
+        print(f"318 DM見送り: 返事待ち{pending}件（上限{cfg['max_pending']}件）")
+        return []
     checked = 0
     chosen: list[str] = []
     for tid in cands:
@@ -608,7 +626,7 @@ def empty_result(mode: str) -> dict[str, Any]:
 
 def counts_summary(hist_tasks: dict[str, Any]) -> dict[str, int]:
     st = [((r.get("watch_ask") or {}).get("state")) for r in hist_tasks.values()]
-    return {"open": st.count("asked") + st.count("queued"), "hold_total": st.count("hold")}
+    return {"open": st.count("asked"), "hold_total": st.count("hold") + st.count("weekly")}
 
 
 def report_line(res: dict[str, Any]) -> str:
@@ -617,7 +635,7 @@ def report_line(res: dict[str, Any]) -> str:
     s = res.get("summary") or {}
     head = "DM" if res["mode"] == "live" else "DM（出す予定・送っていない）"
     line = (f"{head} 聞いた{res['sent'] if res['mode'] == 'live' else len(res['drafts'])}／答え取込{res['answered']}"
-            f"／返事待ち{s.get('open', 0)}／保留{s.get('hold_total', 0)}（今回{res['held']}）／先に閉じた{len(res['closed'])}")
+            f"／返事待ち{s.get('open', 0)}／週次へ{s.get('hold_total', 0)}（今回{res['held']}）／先に閉じた{len(res['closed'])}")
     if res.get("unsent_dropped"):
         line += f"／送られず戻した{res['unsent_dropped']}"
     if res.get("reasked"):
@@ -652,22 +670,17 @@ def build_card(cfg: dict[str, Any], label: str, ask_id: str, t: dict, row: dict[
     since = _dt(pending_since(row))
     days = (today - since.date()).days if since else 0
     item = str(cfg["item_no"])
-    links = []
-    for o in cfg["options"]:
-        url = sign(ask_id, cfg["bot_code"], item, o["no"], o["label"])
-        if not url:
-            raise RuntimeError("ボタンの署名の鍵が無い（WATCH_ASK_ACTION_TOKEN か PROPERTY_GATE_ACTION_TOKEN）")
-        links.append({"label": f"{o['no']} {o['label']}"[:75], "url": url})
     memo = first_memo(str(t.get("description") or ""))
     detail = [f"関係: {ctx}｜待ち{days}日", f"聞く理由: {reason_text(str(row.get('last_reason') or ''))}"]
     if memo:
         detail.append(f"メモ: {redact(memo, 40)}")
-    detail += [f"→ 番号か言葉で返信（音声でOK）。iPhone はボタンでも。{cfg['hold_after_days']}日答えが無ければ保留",
+    detail += ["→ 番号か言葉で返信（音声でOK）",
+               f"{cfg['hold_after_days']}日答えが無ければ週次へ",
                f"問いID {ask_id}"]
     return {
         "title": f"【{cfg['agent_label']}：{label}・アイテム{item}】{redact(t.get('content') or '', 20)}",
         "subtitle": "\n".join(f"{o['no']} {o['label']}" for o in cfg["options"]),
-        "blocks": [{"type": "links", "links": links}, {"type": "text", "text": "\n".join(detail), "muted": True}],
+        "blocks": [{"type": "text", "text": "\n".join(detail), "muted": True}],
     }
 
 
@@ -712,7 +725,7 @@ def ingest_picks(cfg: dict[str, Any], deps: Deps, hist_tasks: dict[str, Any], no
         note = ""
         if not tid:
             note = "318: 問いが見つからない"
-        elif q.get("state") not in ("queued", "asked", "hold"):
+        elif q.get("state") not in ACTIVE_STATES:
             note = "318: もう答えを受けている"
         else:
             o = option_of(cfg, int(p.get("choice") or 0))

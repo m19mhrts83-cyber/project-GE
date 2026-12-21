@@ -62,7 +62,16 @@ STATUSES = frozenset(
 
 REGION_ORDER = {"chubu": 0, "shiga": 1, "list": 9, "peer": 0}
 
-PHASE_DAILY_LIMIT = {1: 3, 2: 5, 3: 10}
+# 1日の上限は「送れた数」（skip・失敗は数えない）。Phase 2 は 12/16 松野さん決定「全担当合計6」に合わせて 6
+PHASE_DAILY_LIMIT = {1: 3, 2: 6, 3: 10}
+# 補欠（2026-12-18 4者協議の決まり1）: 1日に渡す候補は上限の2倍（上限6なら12社）。
+# 送れた数が上限に届いたら止める。skip・失敗の分はキューの次の社（補欠）で埋める
+DAILY_CANDIDATE_FACTOR = 2
+
+
+def daily_candidate_limit(daily: int) -> int:
+    """1日に試してよい候補の数（上限＋補欠）。"""
+    return max(int(daily or 1), 1) * DAILY_CANDIDATE_FACTOR
 
 # 仲間紹介など明示優先。未設定・期限切れは DEFAULT。
 DEFAULT_PRIORITY = 100
@@ -948,6 +957,7 @@ def build_batch_week_payload(
     exclude_ids: set[str] | frozenset[str] | None = None,
     batch_id: str | None = None,
     prefer_ids: set[str] | frozenset[str] | None = None,
+    first_ids: list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     """exclude_ids: 保留中の社（2回渡して mark が無い社。stall runner の no_reoffer_ids）。
 
@@ -955,6 +965,7 @@ def build_batch_week_payload(
     保ったまま先頭に置く（最後に渡してから24時間で保留になるため、先に送ってもらう）。
     2026-12-13 まで「過去28日に渡した社」を一律に外していて、送られずに戻った社まで外れ
     追加バッチ（-r2）の候補が痩せていた。送った社は台帳の status が変わるので候補に出ない。
+    first_ids: 送り手か松野さんが「送って」と答えた保留の社（2026-12-18 決まり2）。順番どおり先頭に置く。
     """
     data = load_list()
     settings = data.get("settings") or {}
@@ -962,21 +973,30 @@ def build_batch_week_payload(
     if outreach_phase is not None:
         phase = outreach_phase
         daily_limit = PHASE_DAILY_LIMIT.get(phase, 3)
-    queue_size = batch_days * daily_limit
+    # 補欠つき: 送れた数が daily_limit に届くまで次の社へ進めるよう、1日分の候補を上限の2倍で積む
+    daily_candidates = daily_candidate_limit(daily_limit)
+    queue_size = batch_days * daily_candidates
     excl = set(exclude_ids or ())
     suspects = domain_duplicate_ids(data.get("vendors") or [])
     excl |= suspects
-    pref = set(prefer_ids or ()) - excl
+    first = [i for i in (first_ids or ()) if i and i not in excl]
+    pref = set(prefer_ids or ()) - excl - set(first)
     rows = [
         v
-        for v in next_pending(limit=queue_size * 4 + len(excl) + len(pref))
+        for v in next_pending(limit=queue_size * 4 + len(excl) + len(pref) + len(first))
         if str(v.get("id") or "") not in excl
     ]
+    head: list[dict[str, Any]] = []
+    if first:
+        # 「送って」と答えた社（保留の出口）はフォームかどうかに関係なく先頭に置く
+        by_id = {str(v.get("id") or ""): v for v in rows}
+        head = [by_id[i] for i in first if i in by_id]
+        rows = [v for v in rows if str(v.get("id") or "") not in set(first)]
     if pref:
         rows = [v for v in rows if str(v.get("id") or "") in pref] + [
             v for v in rows if str(v.get("id") or "") not in pref
         ]
-    pending = [enrich_vendor(v) for v in _form_first(rows)[:queue_size]]
+    pending = [enrich_vendor(v) for v in (head + _form_first(rows))[:queue_size]]
     contacted_vendors, routes_contacted, group_contacted = contacted_snapshot(data)
     today = date.today().isoformat()
     batch_id = batch_id or iso_week_id()
@@ -989,6 +1009,8 @@ def build_batch_week_payload(
         "batch_start": today,
         "outreach_phase": phase,
         "daily_limit": daily_limit,
+        "daily_limit_counts": "sent",
+        "daily_candidates": daily_candidates,
         "weekly_quota": batch_days * daily_limit,
         "outreach_from": settings.get("outreach_from", "matsuno.estate@gmail.com"),
         "outreach_note": settings.get(
@@ -1025,14 +1047,17 @@ def grok_weekly_kickoff(payload: dict[str, Any]) -> str:
     n = len(payload.get("vendors") or [])
     contacted_n = len(payload.get("contacted_vendors") or [])
     first_id = (payload.get("vendors") or [{}])[0].get("id", "—")
+    cand = payload.get("daily_candidates") or daily_candidate_limit(int(daily or 1))
     return f"""【週次バッチ開始 · Phase {phase} · {batch_id}】
 
-添付 JSON が今週の作業キュー（最大 {n} 社 · 1日 {daily} 社上限 · {payload.get('batch_days')} 日分）。
-同じスレッド内で batch_progress を保持し、毎日「本日分」と言ったらその日の {daily} 社だけ送信してください（土日も同じ）。
+添付 JSON が今週の作業キュー（最大 {n} 社 · 1日 {daily} 社上限は「送れた数」 · {payload.get('batch_days')} 日分）。
+同じスレッド内で batch_progress を保持し、毎日「本日分」と言ったら、キューの続きから順に送り、送れた数が {daily} 社になったら止めてください（土日も同じ）。
 
 ルール:
-- 1日 {daily} 社まで（Phase {phase}）。超えない
-- 系列重複は skip（Instructions どおり）。スキップ分を別店で埋めない
+- 送れた数で1日 {daily} 社まで（Phase {phase}）。超えない。skip・失敗は送れた数に数えない
+- skip・失敗の分は、同じキューの次の社（補欠）で埋める。1日に試すのは最大 {cand} 社。キューに無い店は足さない
+- 系列重複は skip（Instructions どおり）
+{FORM_BLOCK_RULES}
 - 送信ごとに --mark 行を報告
 - その日終了時: 「本日完了（成功X / skipY / 失敗Z）」+ 日次 [Grok部長] 日報メール
 - 土曜 or 日曜: 週次 [Grok部長] 週次 メール + 全 --mark 行一覧再掲
@@ -1205,14 +1230,86 @@ def _route_mark_id(vid: str) -> str:
     return "re"
 
 
+# --- フォームの止まり（2026-12-18 4者協議の決まり5）---
+# 営業お断り → skip（外す）。ロボット確認・Google のサインイン → 迂回せず、メール・電話へ回す印。
+FORM_BLOCK_SALES_RE = re.compile(
+    r"営業(?:目的|活動|メール|電話)?(?:の|による)?(?:お?問い?合わせ|ご?連絡|ご?案内|ご?提案)?(?:は|に関しては)?"
+    r"(?:お断り|ご遠慮|禁止|不可|受け付けて(?:い|お)りません)|セールス(?:は)?お断り"
+)
+FORM_BLOCK_ROBOT_RE = re.compile(
+    r"re-?captcha|h-?captcha|captcha|turnstile|ロボット(?:確認|認証|チェック|ではありません|では)|画像認証",
+    re.I,
+)
+FORM_BLOCK_SIGNIN_RE = re.compile(
+    r"accounts\.google\.com|google\s*(?:アカウント|フォーム)?\s*(?:の|へ|に)?\s*(?:サインイン|ログイン)"
+    r"|sign[\s-]?in\s+(?:to|with)\s+google|サインイン(?:が)?(?:必要|必須)",
+    re.I,
+)
+FORM_BLOCK_LABEL = {
+    "sales_refusal": "営業お断り",
+    "robot": "ロボット確認",
+    "google_signin": "Googleサインイン",
+}
+# 「営業お断りの記載なし」のような打ち消しは営業お断りに数えない
+FORM_BLOCK_SALES_NEG_RE = re.compile(
+    r"(?:営業(?:目的|活動|メール|電話)?(?:の|による)?(?:お?問い?合わせ|ご?連絡|ご?案内|ご?提案)?(?:は|に関しては)?"
+    r"(?:お断り|ご遠慮|禁止|不可)|セールス(?:は)?お断り)"
+    r"(?:の)?(?:記載|表記|文言|表示)?(?:は|が)?(?:なし|無し|ない|無い|見当たらない|見当たらず)"
+)
+FORM_REROUTE_TAG = "経路:メール・電話へ"
+FORM_BLOCK_RULES = (
+    "- フォームの止まり: 「営業お断り」は送らず `--status skip --note \"営業お断り\"`。"
+    "ロボット確認・Googleのサインインは迂回しない（解かない・ログインしない）。"
+    "`--status skip --note \"ロボット確認\"`（または \"Googleサインイン\"）と書けば、"
+    "台帳でメール・電話へ回す印になる（その社は送れた数に数えず、次の社へ）"
+)
+
+
+def classify_form_block(note: str) -> str:
+    """mark の note からフォームの止まりを分類。sales_refusal | robot | google_signin | ""。"""
+    t = str(note or "")
+    if not t:
+        return ""
+    if FORM_BLOCK_SALES_RE.search(FORM_BLOCK_SALES_NEG_RE.sub("", t)):
+        return "sales_refusal"
+    if FORM_BLOCK_ROBOT_RE.search(t):
+        return "robot"
+    if FORM_BLOCK_SIGNIN_RE.search(t):
+        return "google_signin"
+    return ""
+
+
+def _reroute_from_form(v: dict[str, Any], block: str) -> bool:
+    """ロボット確認・Googleサインインで止まった社を、フォームからメール・電話へ回す印を付ける。"""
+    changed = False
+    email = str(v.get("contact_email") or v.get("email") or "").strip()
+    to = "email" if email else "phone"
+    if str(v.get("channel") or "") != to:
+        v["channel"] = to
+        changed = True
+    if _append_note_once(v, f"{FORM_REROUTE_TAG}（フォーム止まり: {FORM_BLOCK_LABEL[block]}）"):
+        changed = True
+    return changed
+
+
 def _apply_one_mark(
     v: dict[str, Any], *, status: str, note: str, send_date: str, kind: str
 ) -> bool:
     """1 社へ mark を冪等に反映。変更があれば True。
 
     すでに contacted/replied の社へ contacted を再掲しても status・日付は触らない。
+    フォームの止まり（note で判定・contacted/replied 以外）: 営業お断りは skip、
+    ロボット確認・Googleサインインは skip にせず候補に残し、経路をメール・電話へ回す。
     """
     changed = False
+    block = classify_form_block(note) if status not in ("contacted", "replied") else ""
+    if block == "sales_refusal":
+        status = "skip"
+    elif block in ("robot", "google_signin"):
+        cur = str(v.get("status") or "pending")
+        status = cur if cur in ("pending", "discovered") else "pending"
+        if _reroute_from_form(v, block):
+            changed = True
     already_contacted = str(v.get("status") or "") in ("contacted", "replied") or bool(
         str(v.get("contacted_at") or "").strip()
     )

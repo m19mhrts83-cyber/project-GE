@@ -255,7 +255,7 @@ def main():
     parser.add_argument("--plan", type=str, choices=["築古戸建て", "築古アパート", "新築アパート"], default="築古戸建て", help="買い進めプラン区分 (deals: 築古戸建て/築古アパート/新築アパート)")
     parser.add_argument("--address", type=str, help="所在地 (deals)")
     parser.add_argument("--price", type=float, help="価格(万円) (deals)")
-    parser.add_argument("--yield-rate", type=float, help="想定利回り(%) (deals)")
+    parser.add_argument("--yield-rate", type=float, help="想定利回り(%%) (deals)")
     parser.add_argument("--structure", type=str, help="構造 (deals)")
     parser.add_argument("--built-year", type=str, help="築年 (deals)")
     parser.add_argument("--company", type=str, help="会社名 (vendors)")

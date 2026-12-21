@@ -11,7 +11,7 @@ enabled: true  # 【差し替え】
 
 # 送り方（2026-12-09 大佐の見立てで乗せ替え）
 #   orca_bot  … 送るのはボット自身の Slack アプリ（orca slack post）。318 の定時は問いを watch_outbox.json に置くだけで、
-#               sender_bot の Orca 定時（scripts/jarvis_todoist_318_watch_send.py）が送る。答えはボタン → 表 watch_ask_picks。
+#               sender_bot の Orca 定時（scripts/jarvis_todoist_318_watch_send.py）が送る。答えは番号・言葉の返信 → watch_send.py replies → 表 watch_ask_picks。
 #               im:write／im:history は要らない（既定・推奨）
 #   slack_api … このプロセスが token_env のトークンで直接送り、DM の返事を読む（im:history が要る。無ければ送らない）
 transport: orca_bot  # 【差し替え】
@@ -19,7 +19,7 @@ transport: orca_bot  # 【差し替え】
 # 送る Orca ボット（orca_bot の時。この名前で定時を作る）
 sender_bot: 300品質・タスク_ラス隊長  # 【差し替え】
 
-# 答えの表 watch_ask_picks の bot 欄（ボタンの答えの届け先。ボットの「判断ボタンの受け取り」と混ざらない値にする）
+# 答えの表 watch_ask_picks の bot 欄（返信の答えの届け先。ボットの「判断ボタンの受け取り」と混ざらない値にする）
 bot_code: "318"  # 【差し替え】
 
 # 作った問いを何時間以内に送れなければ戻して次の朝に選び直すか（orca_bot の時）
@@ -40,8 +40,11 @@ token_env: SLACK_BOT_TOKEN  # 【差し替え】
 # 1日に聞く件数
 per_day: 3  # 【差し替え】
 
-# 何日答えが無ければ「保留」にして聞き直さない
-hold_after_days: 7  # 【差し替え】
+# 送信済み・未回答のDMがこの件数を超える日は新しく送らない
+max_pending: 10  # 【差し替え】
+
+# 送信から何日（24時間単位）で週次の判断リストへ回すか。問いは残し、再DMしない
+hold_after_days: 3  # 【差し替え】
 
 # 1行目に出すアイテム番号（Orca のアイテム。返事がどの件か分かるように）
 item_no: 380  # 【差し替え】

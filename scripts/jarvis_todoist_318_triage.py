@@ -1659,6 +1659,7 @@ def _run_watch_ask(
     state = wa.load_state(state_path)
     if live:
         if wa.ingest(cfg, deps, hist_tasks, state, started, run["run_id"], res):
+            state["paused_on"] = wa.pause_new_dm(cfg, hist_tasks, active_by_id, started, res, state.get("paused_on", ""))
             res["held"] = wa.hold_stale(cfg, hist_tasks, started)
     wa.select_and_send(cfg, deps, hist_tasks, active_by_id, asked, started, run["run_id"], res, live=live, state=state)
     res["summary"] = wa.counts_summary(hist_tasks)
@@ -1679,14 +1680,6 @@ def _run_watch_orca_bot(
     if live and deps.picks is None:
         live = False
         res["why_off"] = res.get("why_off") or "答えの表（watch_ask_picks）に届かないので新しく聞かない"
-    if live:
-        try:
-            signed = bool(deps.sign("wa-0000000000000000", cfg["bot_code"], str(cfg["item_no"]), 1, "x"))
-        except Exception:  # noqa: BLE001
-            signed = False
-        if not signed:
-            live = False
-            res["why_off"] = "ボタンの署名の鍵が無い（WATCH_ASK_ACTION_TOKEN か PROPERTY_GATE_ACTION_TOKEN）。新しく聞かない"
     res["mode"] = "live" if live else "preview"
     outbox_path, sent_path = paths.root / wa.OUTBOX_NAME, paths.root / wa.SENT_NAME
     if live:
@@ -1698,8 +1691,10 @@ def _run_watch_orca_bot(
         if sent is not None:
             wa.reconcile_sent(cfg, hist_tasks, sent, started, res)
         if wa.ingest_picks(cfg, deps, hist_tasks, started, run["run_id"], res) and sent is not None:
-            res["reasked"] = wa.reask_stale_links(cfg, hist_tasks, started)  # 答えを取り込んだ後（押せた分は残す）
+            previous = wa.read_json(outbox_path, {}).get("paused_on", "")
+            wa.pause_new_dm(cfg, hist_tasks, active_by_id, started, res, previous)
             res["held"] = wa.hold_stale(cfg, hist_tasks, started)
+            res["reasked"] = wa.reask_stale_links(cfg, hist_tasks, started)  # 週次へ回した問いは再DMしない
     chosen = wa.choose(cfg, deps, hist_tasks, active_by_id, asked, started, res, live=live)
     try:
         items = wa.queue_cards(cfg, deps, hist_tasks, active_by_id, chosen, started, run["run_id"], res, live=live,
@@ -1710,7 +1705,7 @@ def _run_watch_orca_bot(
     if live:
         # 送る箱は毎朝作り直す（前の回の送られなかった物は reconcile で戻した）。送るのはラス隊長の定時
         atomic_write_json(outbox_path, {"v": 1, "run_id": run["run_id"], "generated_at": started.isoformat(timespec="seconds"),
-                                        "sender_bot": cfg["sender_bot"], "items": items})
+                                        "sender_bot": cfg["sender_bot"], "items": items, "paused_on": res.get("paused_on", "")})
     res["summary"] = wa.counts_summary(hist_tasks)
     if res["drafts"]:
         _save_draft(paths, run["run_id"], "watch", "\n\n".join(d["text"] for d in res["drafts"]))

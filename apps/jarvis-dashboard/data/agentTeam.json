@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-13T22:35:45+09:00",
+  "updated": "2026-12-19T22:49:09+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -11,12 +11,12 @@
     "share_id": "uksxiDIzE1AEckKH"
   },
   "counts": {
-    "候補": 15,
+    "候補": 13,
     "設計中": 13,
     "製作中": 4,
-    "運用確認": 9,
-    "運用": 1,
-    "停止": 8
+    "運用確認": 8,
+    "運用": 3,
+    "停止": 9
   },
   "genres": [
     {
@@ -285,7 +285,7 @@
     "does": "室をまたぐ件・原因が深い件・指示の割り振り・どの室にも属さない定時の仕事。エージェントの道具の使いこなしとプログラムの組み方を深く検討する"
   },
   "orca_bots": {
-    "exported_at": "2026-12-12T07:02:46+09:00",
+    "exported_at": "2026-12-19T08:31:36+09:00",
     "source": "config/orca_bots.json（Mac で orca bot list を書き出し）",
     "bots": [
       {
@@ -333,6 +333,26 @@
         "name": "004大家業・買い進め_ワムウ",
         "nickname": "ワムウ",
         "area": "大家業・買い進め",
+        "kind": "specialist",
+        "room": "",
+        "room_name": "",
+        "paused": false
+      },
+      {
+        "code": "005",
+        "name": "005経営・税務・法務_ブチャラティ",
+        "nickname": "ブチャラティ",
+        "area": "経営・税務・法務",
+        "kind": "specialist",
+        "room": "",
+        "room_name": "",
+        "paused": false
+      },
+      {
+        "code": "006",
+        "name": "006投資・資産運用_スピードワゴン",
+        "nickname": "スピードワゴン",
+        "area": "投資・資産運用",
         "kind": "specialist",
         "room": "",
         "room_name": "",
@@ -540,16 +560,16 @@
       "department_name": "連絡・物件動向把握室",
       "genre_id": "property",
       "genre_name": "物件",
-      "status": "運用確認",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "🟡",
+      "status_icon": "🟢",
       "report": "report",
       "trigger": "時間＋変化",
       "schedule": "11:50GHA / 20:30launchd",
       "tool_assigned": "gha",
       "tool_fit": "A+B",
       "tool_notes": "昼GHA/夜launchd。要約提案は手順化済",
-      "note": "定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。運用確認中。LLM不使用。",
+      "note": "定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。2026-12-19 運用へ（松野さん了承・300室が点検：12/5〜12/18 昼GHA14回・夜14晩とも成功、夜は0件も1行報告）。LLM不使用。112 の LINE 同期の見張りを含む（2026-12-19 に112を111へまとめた）。",
       "summary": "パートナー連絡の取込・差分レポート（送信はしない）",
       "flow_summary": "開始（昼／夜／副合図）→ **枠ごとに取込**（昼=Gmail+CW／夜=Dashboard+LINE）→ **同じ**「更新時のみ Slack `#report`」に**合流** → 人は MD／Gmail で対処。Notionログは使わない。815はダッシュボード別枠。",
       "builder_tag": "",
@@ -652,7 +672,7 @@
         "reports": [
           {
             "kind": "完了報告",
-            "destination": "Slack `#report` は**失敗（🔴/🟡＝要対応）がある時だけ**。正常（🟢・件数だけ）は出さず `reports/` の控えのみ（2026-12-11〜 大佐の決定・松野さん了承。設定・戻しは `scripts/jarvis_report_quiet_100.py` の「差し替え」行）。旧: 更新時のみ・運用確認〜10/18はゼロ日も1行",
+            "destination": "Slack `#report` は**失敗（🔴/🟡＝要対応）がある時だけ**。正常（🟢・件数だけ）は出さず控えのみ（控えは GHA の実行履歴と heartbeat。`reports/` は 12/4 以降書かない）（2026-12-11〜 大佐の決定・松野さん了承。設定・戻しは `scripts/jarvis_report_quiet_100.py` の「差し替え」行）。旧: 更新時のみ・運用確認〜10/18はゼロ日も1行",
             "channels": [
               "report"
             ]
@@ -758,16 +778,16 @@
       "department_name": "連絡・物件動向把握室",
       "genre_id": "property",
       "genre_name": "物件",
-      "status": "候補",
-      "status_detail": "",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（111へ統合 2026-12-19）",
+      "status_icon": "⛔",
       "report": "ops",
       "trigger": "時間＋異常",
-      "schedule": "パートナー確認ついで",
+      "schedule": "なし（111 のパートナー確認に統合）",
       "tool_assigned": "gencode",
       "tool_fit": "B",
       "tool_notes": "LINE健全性。Mac必須→当面GenCode/Jarvis CLI",
-      "note": "",
+      "note": "【111へ統合】2026-12-19 松野さん決定で LINE 同期の見張りをパートナー連絡整理係（111）にまとめた。正は111。112 は独自の定時・スクリプトを持っていなかった（候補のまま）。フォルダは残す。",
       "summary": "（ビルダー叩き台・候補。詳細は CLAUDE.md）",
       "flow_summary": "",
       "builder_tag": "",
@@ -832,7 +852,7 @@
           {
             "id": "schedule",
             "on": true,
-            "detail": "パートナー確認ついで",
+            "detail": "なし（111 のパートナー確認に統合）",
             "raw": "",
             "from_registry": true
           },
@@ -851,7 +871,7 @@
           {
             "id": "watch",
             "on": true,
-            "detail": "パートナー確認ついで",
+            "detail": "なし（111 のパートナー確認に統合）",
             "raw": "",
             "from_registry": true
           }
@@ -862,9 +882,9 @@
         ],
         "trigger_kinds_label": "時間 · 見回り",
         "triggers_filled": true,
-        "when": "パートナー確認ついで",
+        "when": "なし（111 のパートナー確認に統合）",
         "registry_trigger": "時間＋異常",
-        "registry_schedule": "パートナー確認ついで",
+        "registry_schedule": "なし（111 のパートナー確認に統合）",
         "primary_report": "ops",
         "report_channels": [
           "ops",
@@ -5591,12 +5611,12 @@
       "department_name": "不動産パイプライン実行室",
       "genre_id": "property",
       "genre_name": "物件",
-      "status": "候補",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "⚪",
-      "report": "consult",
-      "trigger": "人依頼",
-      "schedule": "依頼時",
+      "status_icon": "🟢",
+      "report": "ai-hub",
+      "trigger": "毎日07:00 JST（Mac launchd）・人依頼",
+      "schedule": "毎日07:00 JST（launchd）",
       "tool_assigned": "jarvis",
       "tool_fit": "A",
       "tool_notes": "融資準備。要判断多",
@@ -5629,15 +5649,16 @@
           {
             "id": "human",
             "on": true,
-            "detail": "依頼時",
+            "detail": "毎日07:00 JST（launchd）",
             "raw": "",
             "from_registry": true
           },
           {
             "id": "schedule",
-            "on": false,
-            "detail": "",
-            "raw": ""
+            "on": true,
+            "detail": "毎日07:00 JST（launchd）",
+            "raw": "",
+            "from_registry": true
           },
           {
             "id": "event",
@@ -5653,17 +5674,16 @@
           }
         ],
         "trigger_kinds_on": [
-          "human"
+          "human",
+          "schedule"
         ],
-        "trigger_kinds_label": "人依頼",
+        "trigger_kinds_label": "人依頼 · 時間",
         "triggers_filled": true,
-        "when": "依頼時",
-        "registry_trigger": "人依頼",
-        "registry_schedule": "依頼時",
-        "primary_report": "consult",
-        "report_channels": [
-          "consult"
-        ],
+        "when": "毎日07:00 JST（launchd）",
+        "registry_trigger": "毎日07:00 JST（Mac launchd）・人依頼",
+        "registry_schedule": "毎日07:00 JST（launchd）",
+        "primary_report": "ai-hub",
+        "report_channels": [],
         "reports": [],
         "procedures": [
           {
@@ -5773,28 +5793,21 @@
         "trigger_kinds": [
           {
             "id": "human",
-            "on": false,
-            "detail": "人が頼む",
-            "raw": "人が頼む"
-          },
-          {
-            "id": "schedule",
-            "on": false,
-            "detail": "時間",
-            "raw": "時間"
+            "on": true,
+            "detail": "空室の一言「◯◯の△号室が空く」→ `vacancy_flyer.py start --property … --room …`（README）",
+            "raw": "人が頼む: 空室の一言「◯◯の△号室が空く」→ `vacancy_flyer.py start --property … --room …`（README）"
           },
           {
             "id": "schedule",
             "on": true,
-            "detail": "点検ずらす",
-            "raw": "",
-            "from_registry": true
+            "detail": "毎日 8:10・18:10 に解約通知メールの見張り（launchd `com.matsunoma.jarvis.vacancy-notice-515`。2026-12-19 22:48 登録済み・松野さん了承）",
+            "raw": "時間: 毎日 8:10・18:10 に解約通知メールの見張り（launchd `com.matsunoma.jarvis.vacancy-notice-515`。2026-12-19 22:48 登録済み・松野さん了承）"
           },
           {
             "id": "event",
-            "on": false,
-            "detail": "何かが届いたら",
-            "raw": "何かが届いたら"
+            "on": true,
+            "detail": "管理会社の解約通知メール（上の定時で見る。当たりだけ `#ai-hub` に1行＋下書き）",
+            "raw": "何かが届いたら: 管理会社の解約通知メール（上の定時で見る。当たりだけ `#ai-hub` に1行＋下書き）"
           },
           {
             "id": "watch",
@@ -5804,9 +5817,11 @@
           }
         ],
         "trigger_kinds_on": [
-          "schedule"
+          "human",
+          "schedule",
+          "event"
         ],
-        "trigger_kinds_label": "時間",
+        "trigger_kinds_label": "人依頼 · 時間 · イベント",
         "triggers_filled": true,
         "when": "点検ずらす",
         "registry_trigger": "時間",
@@ -5823,6 +5838,11 @@
             "channels": [
               "ops"
             ]
+          },
+          {
+            "kind": "空室検知の当たり",
+            "destination": "Slack `#ai-hub` に1行（物件・号室・種類・受信日だけ。外れは出さない）",
+            "channels": []
           },
           {
             "kind": "要判断",
@@ -5942,7 +5962,7 @@
           {
             "name": "画面操作",
             "level": "×",
-            "detail": "送信は人／Grok（S4・S9）／番頭さん（S2）"
+            "detail": "送信は人／ホーク（S4）／番頭さん（S2・S9）"
           }
         ],
         "methods_filled": true,
@@ -12764,7 +12784,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。運用確認中。LLM不使用。"
+        "role_split": "定時実装済（昼GHA11:50／夜launchd20:30＋ダッシュボード／links・reports／更新時のみ#report）。2026-12-19 運用へ（松野さん了承・300室が点検：12/5〜12/18 昼GHA14回・夜14晩とも成功、夜は0件も1行報告）。LLM不使用。112 の LINE 同期の見張りを含む（2026-12-19 に112を111へまとめた）。"
       },
       {
         "side": "ai_only",
@@ -12776,7 +12796,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "Grok同型なし（Jarvis／Slack／Mac本線）"
+        "role_split": "【111へ統合】2026-12-19 松野さん決定で LINE 同期の見張りをパートナー連絡整理係（111）にまとめた。正は111。112 は独自の定時・スクリプトを持っていなかった（候補のまま）。フォルダは残す。"
       },
       {
         "side": "paired",
@@ -13973,7 +13993,7 @@
             {
               "id": "514",
               "name": "融資打診準備係",
-              "status": "候補"
+              "status": "運用"
             }
           ],
           "leads": [
@@ -14052,7 +14072,7 @@
           "直し回数",
           "止まった回数"
         ],
-        "note": "実行=Grok（検索・定型送信・mark）／見守り=516。定型は都度許可不要・非定型は松野確認。二重実行しない"
+        "note": "定型送信・mark=番頭さん（S2 2026-12-13〜・S9 2026-12-18〜）／Grok=S4 の開拓と S2・S9 の候補探し（送信しない）／見守り=516。定型は都度許可不要・非定型は松野確認。二重実行しない"
       },
       {
         "id": "re_daily",
@@ -14119,12 +14139,12 @@
             {
               "id": "111",
               "name": "パートナー連絡整理係",
-              "status": "運用確認"
+              "status": "運用"
             },
             {
               "id": "112",
               "name": "LINE同期監視係",
-              "status": "候補"
+              "status": "停止"
             },
             {
               "id": "115",

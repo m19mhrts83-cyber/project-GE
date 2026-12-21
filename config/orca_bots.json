@@ -1,5 +1,5 @@
 {
-  "exported_at": "2026-12-12T07:02:46+09:00",
+  "exported_at": "2026-12-19T08:31:36+09:00",
   "source": "orca bot list --json（scripts/jarvis_orca_bots_export.py）",
   "note": "番号・名前・持ち場・担当する室だけ。SOUL.md の本文は公開リポに載せない",
   "bots": [
@@ -44,6 +44,24 @@
       "name": "004大家業・買い進め_ワムウ",
       "nickname": "ワムウ",
       "area": "大家業・買い進め",
+      "kind": "specialist",
+      "room": "",
+      "paused": false
+    },
+    {
+      "code": "005",
+      "name": "005経営・税務・法務_ブチャラティ",
+      "nickname": "ブチャラティ",
+      "area": "経営・税務・法務",
+      "kind": "specialist",
+      "room": "",
+      "paused": false
+    },
+    {
+      "code": "006",
+      "name": "006投資・資産運用_スピードワゴン",
+      "nickname": "スピードワゴン",
+      "area": "投資・資産運用",
       "kind": "specialist",
       "room": "",
       "paused": false

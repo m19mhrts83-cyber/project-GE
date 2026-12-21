@@ -231,7 +231,17 @@
    "FF5 FlowForge で矢印がつながっていない工程: 工程 1「Slack Yes/No（consult-action）イベントで開始」・工程 2「冪等チェック（CLI gate_511）」・工程 3「Yes：re_deal_inquiry_send ジョブ積上げ」"
   ],
   "acceptance": [],
-  "review_log": [],
+  "review_log": [
+   {
+    "date": "2026-12-19",
+    "change": "問合せ催促の下書き（jarvis_inquiry_reminder.py --apply）を GHA inquiry-reminder-daily.yml で毎朝 08:10 JST に定時実行（Mac 定刻キック対象・送信はしない・1日5件）。この flow.json の既存ノードは変えていない",
+    "decided_by": "松野さん（12/19「登録する」・アイテム505）",
+    "why": "（本人の述べた理由なし）",
+    "by": "Claude Code（Miss Lemon）",
+    "source_url": "",
+    "pr": ""
+   }
+  ],
   "plain": {
    "one_line": "松野さんが Yes と答えた物件だけ、問合せを送る順番に入れて送り、結果を知らせる係。No は見送りとして記録する。",
    "when": [

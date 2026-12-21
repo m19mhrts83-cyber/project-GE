@@ -38,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import watch_ask_lib as lib  # noqa: E402
+import watch_ask_sync as sync  # noqa: E402
 import watch_ask_triage as triage  # noqa: E402
 
 
@@ -91,7 +92,7 @@ def _fmt(tpl: list[str], **kw: str) -> list[str]:
     return [t.format(**kw) for t in tpl]
 
 
-def deliver(bot: str, picks, cfg: dict, runner=None, fails_path: Path | None = None, ledger=None, mark_runner=None, closer=None) -> int:
+def deliver(bot: str, picks, cfg: dict, runner=None, fails_path: Path | None = None, ledger=None, mark_runner=None, closer=None, reader=None, logger=None) -> int:
     """未届けを アイテムへコメント→done。0＝AI を起こす（届けられない物が残る）、1＝全部届いた／待ち（AI 不要）。
 
     冪等: コメントが通ってから done。done に失敗した行は次の回で再度 done だけ試す（コメントは二度打たない）。
@@ -107,6 +108,10 @@ def deliver(bot: str, picks, cfg: dict, runner=None, fails_path: Path | None = N
         aid = str(row.get("ask_id"))
         item = str(row.get("item") or "")
         st = fails.get(aid, {})
+        first = None if st.get("commented") else item_answered_first(row, ledger, reader)
+        if first and settle_second(row, first[0], first[1], picks, ledger, runner, cfg, logger):
+            print(f"{aid}: アイテムの答えが先（{first[0]}）。Slack の答えは使わない")
+            continue
         if item.isdigit() and not st.get("commented"):
             rc, out = _run(_fmt(cfg["comment_command"], item=item, text=comment_text(row)), runner, timeout)
             if rc != 0:
@@ -124,6 +129,10 @@ def deliver(bot: str, picks, cfg: dict, runner=None, fails_path: Path | None = N
             fails[aid] = st
             if cfg.get("set_in_progress"):
                 _run(_fmt(cfg["status_command"], item=item), runner, timeout)  # 状態は付け足し（失敗しても届けは済み）
+            a_ = (ledger or lib.Ledger()).find(aid)
+            if a_:
+                (ledger or lib.Ledger()).append({"ask_id": aid, "event": "synced_to_item", "item": item, "at": lib.now_iso()})
+                (logger or sync.no_log)("slack_to_item", a_, note=f"Slack で答え: {row.get('choice')} {row.get('choice_label')}")
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         try:
             done = picks.mark_delivered(aid, f"item {item} に記録（AIなし）", now)
@@ -142,7 +151,65 @@ def deliver(bot: str, picks, cfg: dict, runner=None, fails_path: Path | None = N
 
 
 def comment_text(row: dict) -> str:
-    return f"判断ボタンで受けました：{row.get('choice')} {row.get('choice_label')}（{row.get('picked_at', '')}・ask_id={row.get('ask_id')}）"
+    # 2026-12-20（アイテム567）: 返信・ボタンのどちらも Slack からの答え
+    return f"Slack で答え: {row.get('choice')} {row.get('choice_label')}（{row.get('picked_at', '')}・ask_id={row.get('ask_id')}）"
+
+
+def item_answered_first(row: dict, ledger: lib.Ledger | None, reader) -> tuple[str, dict] | None:
+    """Slack の答えより先に、アイテムで松野さんが答えていたか（アイテム567）。読めない時は None（今までどおり届ける）。"""
+    if reader is None:
+        return None
+    try:
+        ask = (ledger or lib.Ledger()).find(str(row.get("ask_id") or ""))
+        if not ask:
+            return None
+        choice = int(row.get("choice") or 0) or None
+        return sync.item_first(ask, choice or 0, reader, sync.to_ms(str(row.get("picked_at") or "")))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def second_text(row: dict, kind: str, v: dict) -> str:
+    """アイテムが先・Slack が後の時にアイテムへ残す 1 行。違う時だけ知らせの形。"""
+    first = sync.short(v.get("text") or "")
+    if kind == "conflict":
+        return f"⚠ Slack でも「{row.get('choice')} {row.get('choice_label')}」と答えが来ました。先のアイテムの答え「{first}」を正とし、Slack の答えは使いません（変えるならここで一言）"
+    return f"Slack でも答えが来ました（{row.get('choice')} {row.get('choice_label')}）。先のアイテムの答え「{first}」で進めます"
+
+
+def settle_second(row: dict, kind: str, v: dict, picks, ledger: lib.Ledger | None, cmd_runner, cfg: dict, logger=None) -> bool:
+    """アイテムが先の答えを処理する（ボットのチャットから）。コメント→届けた印→記録。コメントできなければ False。"""
+    item = str(row.get("item") or "")
+    if kind != "same":  # 同じ答えならコメントしない（記録だけ）
+        rc, _ = _run(_fmt(cfg["comment_command"], item=item, text=second_text(row, kind, v)), cmd_runner or subprocess.run, int(cfg.get("command_timeout_sec") or 60))
+        if rc != 0:
+            return False
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    picks.mark_delivered(str(row.get("ask_id")), f"item {item} はアイテムの答えが先（{kind}）", now)
+    ledger = ledger or lib.Ledger()
+    ask = ledger.find(str(row.get("ask_id") or ""))
+    if ask:
+        ledger.append({"ask_id": ask["ask_id"], "event": "noted", "kind": kind, "note": "", "at": lib.now_iso()})
+        (logger or sync.no_log)(f"double_{kind}", ask, note=f"アイテム先「{sync.short(v.get('text') or '')}」／Slack 後「{row.get('choice')} {row.get('choice_label')}」", first="item")
+    return True
+
+
+def to_in_progress(row: dict, ledger: lib.Ledger | None, reader, cmd_runner, cfg: dict, logger=None) -> str:
+    """届けたアイテムがまだ Needs you なら In progress に移す（ボットのチャットから）。台帳・判断ログに残す。"""
+    item = str(row.get("item") or "")
+    if not item.isdigit():
+        return ""
+    moved = ""
+    data = reader(item) if reader else None
+    if data and (data.get("item") or {}).get("status") == "needs_you":
+        rc, out = _run(_fmt(cfg["status_command"], item=item), cmd_runner or subprocess.run, int(cfg.get("command_timeout_sec") or 60))
+        moved = "Needs you から In progress へ" if rc == 0 else f"状態は変えられず（{out[:60]}）"
+    ledger = ledger or lib.Ledger()
+    ask = ledger.find(str(row.get("ask_id") or ""))
+    if ask:
+        ledger.append({"ask_id": ask["ask_id"], "event": "synced_to_item", "item": item, "at": lib.now_iso()})
+        (logger or sync.no_log)("slack_to_item", ask, note=f"Slack で答え: {row.get('choice')} {row.get('choice_label')}")
+    return moved
 
 
 def close_desk(row: dict, ledger: lib.Ledger | None = None, closer=None) -> tuple[str, str]:
@@ -177,7 +244,7 @@ def mark_dm(row: dict, ledger: lib.Ledger | None = None, runner=None) -> str:
     return msg
 
 
-def main(argv: list[str] | None = None, picks: lib.Picks | None = None, ledger: lib.Ledger | None = None, runner=None, cfg: dict | None = None, fails_path: Path | None = None, cmd_runner=None, closer=None) -> int:
+def main(argv: list[str] | None = None, picks: lib.Picks | None = None, ledger: lib.Ledger | None = None, runner=None, cfg: dict | None = None, fails_path: Path | None = None, cmd_runner=None, closer=None, reader=None, logger=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("check", "pending", "deliver"):
@@ -190,6 +257,9 @@ def main(argv: list[str] | None = None, picks: lib.Picks | None = None, ledger: 
     a = ap.parse_args(argv)
 
     if picks is None:
+        # 本番の時だけアイテムを読む（テストは reader を渡す）
+        reader = reader or sync.ItemReader()
+        logger = logger or sync.log_decision
         lib.load_private_env()
         try:
             picks = lib.Picks()
@@ -204,14 +274,21 @@ def main(argv: list[str] | None = None, picks: lib.Picks | None = None, ledger: 
             return 0 if n else 1
         if a.cmd == "deliver":
             # 定時の事前チェックで使う（AI なし）。exit 0 の時だけ回（AI）が起きる
-            return deliver(a.bot, picks, cfg or load_config(), cmd_runner, fails_path, ledger, runner, closer)
+            return deliver(a.bot, picks, cfg or load_config(), cmd_runner, fails_path, ledger, runner, closer, reader, logger)
         if a.cmd == "pending":
             for row in picks.pending(a.bot):
+                first = item_answered_first(row, ledger, reader)
+                if first and settle_second(row, first[0], first[1], picks, ledger, cmd_runner, cfg or load_config(), logger):
+                    continue  # アイテムの答えが先。コメントと届けた印は済ませた（ボットは何もしない）
                 print(json.dumps({**row, "comment": comment_text(row)}, ensure_ascii=False))
             return 0
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         row = picks.mark_delivered(a.ask_id, a.note, now)
         print("届けた印を付けた" if row else "もう届け済みか、見つからない")
+        if row:
+            moved = to_in_progress(row if isinstance(row, dict) else {"ask_id": a.ask_id}, ledger, reader, cmd_runner, cfg or load_config(), logger)
+            if moved:
+                print(f"アイテム: {moved}")
         if row and not a.no_mark:
             print(f"DM の印: {mark_dm(row if isinstance(row, dict) else {'ask_id': a.ask_id}, ledger, runner)}")
         if row:

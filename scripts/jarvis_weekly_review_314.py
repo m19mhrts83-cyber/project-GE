@@ -359,6 +359,24 @@ def collect_tests() -> dict[str, Any]:
     return {"total": len(results), "failed": [x for x in results if not x["ok"]]}
 
 
+def _hard_import(text: str, mod: str) -> bool:
+    """mod を必ず要る形で import しているか。
+
+    `try:` の直後の行の import（無ければ空で続ける任意の読み込み）は数えない
+    （2026-12-19: pr-portability の `try: import yaml … except: return []` を依存不足と誤検知）。
+    """
+    lines = text.splitlines()
+    pat = re.compile(rf"^\s*(import|from)\s+{re.escape(mod)}\b")
+    for i, ln in enumerate(lines):
+        if not pat.match(ln):
+            continue
+        prev = next((p.strip() for p in reversed(lines[:i]) if p.strip()), "")
+        if prev == "try:":
+            continue
+        return True
+    return False
+
+
 def collect_workflow_deps() -> list[str]:
     """workflow が呼ぶ scripts の import に対して pip 導入が足りないもの。"""
 
@@ -387,9 +405,9 @@ def collect_workflow_deps() -> list[str]:
         need = set()
         for f in seen:
             t = f.read_text(errors="ignore")
-            if re.search(r"^\s*(import|from) yaml", t, re.M):
+            if _hard_import(t, "yaml"):
                 need.add("pyyaml")
-            if re.search(r"^\s*(import|from) requests", t, re.M):
+            if _hard_import(t, "requests"):
                 need.add("requests")
         have = set()
         if re.search(r"pyyaml|PyYAML|requirements", s):
@@ -404,10 +422,21 @@ def collect_workflow_deps() -> list[str]:
 # ---- 出力 --------------------------------------------------------------------
 
 
+# 人に渡す時に変える所: 即時対応が必要な指摘の種類はここだけで管理する。
+# 過去週の GHA・ログの失敗回数は通常の点検材料。監査の収集失敗と、
+# 現在再現したテスト失敗・必須依存不足は赤を維持する。
+RED_FLAG_PREFIXES = ("収集失敗:", "テスト失敗:", "依存不足:")
+
+
 def slack_signal(facts: dict[str, Any]) -> str:
-    """判定色は呼び出し側で明示する（共通部品の推定は失敗語頼みで、指摘があっても🟢になる）。
-    指摘（flags）が1つでもあれば red（ops 投稿）、無ければ green（hub 投稿）。"""
-    return "red" if facts.get("flags") else "green"
+    """314 自体の失敗・重い指摘は赤、通常の指摘の引き渡しは黄、指摘なしは緑。"""
+    flags = facts.get("flags") or []
+    if (facts.get("fetch_error") or facts.get("collection_errors")
+            or any(isinstance(facts.get(k), dict) and facts[k].get("error")
+                   for k in ("commits", "gha", "launchd", "tests", "deps_missing"))
+            or any(flag.startswith(RED_FLAG_PREFIXES) for flag in flags)):
+        return "red"
+    return "yellow" if flags else "green"
 
 
 def build_flags(facts: dict[str, Any]) -> list[str]:
@@ -577,6 +606,7 @@ def main() -> int:
         except Exception as exc:
             print(f"{LOG}: {key} FAIL: {exc}", file=sys.stderr)
             facts[key] = {"error": str(exc)}
+            facts.setdefault("collection_errors", []).append(key)
     # 収集失敗も要確認に載せる
     for key in ("commits", "gha", "tests"):
         if isinstance(facts[key], dict) and "error" in facts[key]:
@@ -590,17 +620,24 @@ def main() -> int:
     if isinstance(facts["deps_missing"], dict):
         facts["deps_missing"] = []
     facts["flags"] = build_flags(facts)
+    for key in facts.get("collection_errors", []):
+        if key in ("launchd", "deps_missing"):
+            facts["flags"].append(f"収集失敗: {key}")
     try:
         facts["activity"] = activity_lines(facts["date"])
     except Exception as exc:  # 稼働の集計が読めなくても 314 は止めない
         print(f"{LOG}: activity FAIL: {exc}", file=sys.stderr)
         facts["activity"] = []
+        facts.setdefault("collection_errors", []).append("activity")
+        facts["flags"].append("収集失敗: activity")
     try:
         cf = cursor_fetch_flag(facts["date"])
         if cf:
             facts["flags"].append(cf)
     except Exception as exc:  # 読めなくても 314 は止めない
         print(f"{LOG}: cursor_fetch_flag FAIL: {exc}", file=sys.stderr)
+        facts.setdefault("collection_errors", []).append("cursor_fetch_flag")
+        facts["flags"].append("収集失敗: cursor_fetch_flag")
     for key in ("commits", "gha", "tests"):
         if facts[key].get("error"):
             facts["flags"].append(f"収集失敗: {key} — {facts[key]['error'][:80]}")
@@ -627,7 +664,7 @@ def main() -> int:
             [
                 sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"),
                 "--channel", ch, "--username", "314 業務品質監査", "--agent", "314",
-                "--signal", "red" if ch == "report" else slack_signal(facts), "--text", text,
+                "--signal", slack_signal(facts), "--text", text,
             ]
         )
         # 9:30 のレビューが「Slack に出ていない回」だと分かるように残す

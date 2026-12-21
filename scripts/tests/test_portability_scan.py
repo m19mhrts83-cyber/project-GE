@@ -130,5 +130,54 @@ class EndToEndTest(unittest.TestCase):
             self.assertEqual(rep["top_files"][0]["path"], "scripts/a.py")
 
 
+class ItemJudgeTest(unittest.TestCase):
+    """アイテム523: 項目ごとの A 判定（架空の値だけ）。"""
+
+    def _repo(self, d, code, doc):
+        r = Path(d)
+        (r / "scripts").mkdir()
+        (r / "config").mkdir()
+        (r / "docs").mkdir()
+        (r / "scripts" / "x.py").write_text(code)
+        (r / "docs" / "x.md").write_text(doc)
+        (r / "config" / "personal.example.env").write_text("OWNER_NAME=\n")
+        (r / "config" / "portability_items.yaml").write_text(
+            "items:\n  - id: x\n    name: 例\n    files: [scripts/x.py]\n    docs: [docs/x.md]\n"
+        )
+        return r
+
+    def _judge(self, r):
+        return m.judge_items(r, {}, set(), m.listed_env_names(r))[0]
+
+    def test_ready_when_clean_listed_and_sections(self):
+        doc = "## 人に渡す時に変える所\n- a\n## 入れる物の一覧\n- b\n"
+        with tempfile.TemporaryDirectory() as d:
+            r = self._repo(d, "from jarvis_personal_config import personal_value\nn = personal_value('OWNER_NAME')\n", doc)
+            j = self._judge(r)
+            self.assertEqual(j["grade"], "A", j)
+
+    def test_not_ready_reasons(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = self._repo(d, "x = '/Users/tanaka/a'\nimport os\ny = os.environ.get('OWNER_EMAIL')\n", "# 見出しだけ\n")
+            j = self._judge(r)
+            self.assertEqual(j["grade"], "B")
+            self.assertEqual(j["hardcoded"], 1)
+            self.assertEqual(j["env_missing"], ["OWNER_EMAIL"])
+            self.assertFalse(j["handover_ok"])
+            self.assertNotIn("tanaka", json.dumps(j, ensure_ascii=False))
+
+    def test_missing_file_is_not_ready(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = self._repo(d, "print(1)\n", "## 人に渡す時に変える所\n## 入れる物の一覧\n")
+            (r / "scripts" / "x.py").unlink()
+            self.assertEqual(self._judge(r)["grade"], "B")
+
+    def test_repo_items_config_loads(self):
+        items = m.load_items(REPO)
+        self.assertGreaterEqual(len(items), 8)
+        for it in items:
+            self.assertTrue(it["files"] and it["docs"])
+
+
 if __name__ == "__main__":
     unittest.main()

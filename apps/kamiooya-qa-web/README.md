@@ -58,20 +58,21 @@
 
 **A（12/10 目黒さん）: チャットの答え（semantic-search の根拠集め・Raimo 側 AI 回答）からは外し、検索タブのキーワード検索一覧には出す**（WeStudy のコミュニティ検索と同じ。「検索はできる。ただし AI で要約・一覧化はできないようにしている」）。
 
-**今は運営・松野さんだけ（12/9 松野さん「まだ全体適用は待って」）。** 対象は管理者の役割（admin・master_admin）を持つ人で、役割はサーバーが会員情報から決める（DB のスイッチ表は使わない）。会員は PR #980 前と同じ。
+**12/15 から会員全員（12/14 23:05 目黒さん「全体にリリースお願いします」、12/15 松野さん了承）。** `LOAN_POLICY_STAGE='all'`・`APPLY_LOAN_FORUM_SQL=True`。12/9〜12/14 は管理者の役割（admin・master_admin）を持つ人＝運営・松野さんだけだった。共通回答キャッシュの鍵は `qa-cache-v4` に変え、それまでの会員向けの使い回し（融資情報1・2を含み補足なし）を読まない。
 
-- 全員に広げる時: `lib/loanForum.ts` の `LOAN_POLICY_STAGE` を `'all'` にする（1行）。あわせて `scripts/jarvis_kamiooya_release_definition.py` の `APPLY_LOAN_FORUM_SQL` を `True` にすると Raimo の AI 回答（`sendMessage*` の道だけ）の検索からも除く。検索タブの一覧（`listComments`・`/comments-page`）には SQL を入れない。反映は `semantic-search,raimo-auth` の deploy と `publish_raimo_1346.py`。
+- 全員に広げた手順（12/15 実施）: `lib/loanForum.ts` の `LOAN_POLICY_STAGE` を `'all'` にする（1行）。あわせて `scripts/jarvis_kamiooya_release_definition.py` の `APPLY_LOAN_FORUM_SQL` を `True` にすると Raimo の AI 回答（`sendMessage*` の道だけ）の検索からも除く。検索タブの一覧（`listComments`・`/comments-page`）には SQL を入れない。反映は `semantic-search,raimo-auth` の deploy と `publish_raimo_1346.py`。
 - 判定の道: raimo-auth が `/features` に `loan_policy` を足す（画面の注意書き）・意味検索に `loan_policy:true` を付ける。検索タブの一覧と `/comments-by-id` は誰にでもそのまま出す（12/10 A）。運営・松野さんの答えは会員の共通回答キャッシュに入れない。
-- 今の限界: Raimo の AI 回答（fast 等）は Raimo 側の SQL なので、運営・松野さんにも融資情報が残る（全員に広げる時に `APPLY_LOAN_FORUM_SQL` で除く）。
+- Raimo の AI 回答（fast 等、`sendMessage*`）は Raimo 側の SQL で除く（12/15 から `APPLY_LOAN_FORUM_SQL=True`）。
 
 コミュニティの「融資情報1」「融資情報2（不動産会社提携ローン）」は、AIナビのQ&Aの根拠に使わない。DBの行は消さず、読む側で除く。資金調達ほか他のトピック・講座動画の字幕は今までどおり。
 
-- 正本: `lib/loanForum.ts`（分類の先頭一致・決まった文面・判定）。
+- 正本: `lib/loanForum.ts`（分類の先頭一致・融資の質問の判定・末尾の1行の文言）。
 - 検索タブの一覧: 外さない（12/10 A）。12/9〜12/10 の間は運営・松野さんだけ raimo-auth で外していた。
 - Q&A: `semantic-search` が意味検索で拾った投稿の分類を引き、融資情報1・2を除く（引けない時は投稿を使わない）。グルコン融資一覧（`glucon_loan_table`）もフォーラムの投稿は使わず字幕だけで作る。
-- "最新の融資情報そのもの"を求める質問（「最新の融資情報を一覧化して」「○○銀行の最新の融資条件・金利は？」「最近の融資情報で金利が低い銀行は？」）: 決まった文面だけを返す（AIを呼ばない、`isLoanInfoRequest`）。判定に漏れた質問は回答AIが印 `[[LOAN_INFO_EXCLUDED]]` を出し、サーバーが同じ文面に差し替える。講座動画の中の融資の話は対象外（字幕から答える）。
-- 融資の事例・体験を聞く質問（「○○銀行の融資事例を調べて」「○○銀行で融資を受けた事例」、`isLoanCaseRequest`）: 12/10 松野さん決定「中（今村さん案）」。決まった文面にせず成果報告など通常の検索から答え、末尾に1行 `LOAN_CASE_FOOTER`（「最新の融資情報はコミュニティで直接ご確認ください」）を添える。印の規則はプロンプトに入れない。12/11 目黒さん依頼で、「成果報告から」「事例」「実績」など成果報告を材料に指定した質問は「最新」「金利」「融資条件」が付いても事例の側（例:「最新の成果報告から、○○銀行の金利情報を出して」）。事例・実績の語があっても、成果報告を名指しせず「融資情報」そのもの（融資情報1・2の投稿）を求める時だけ決まった文面。検索の記録の meta に `loan_case_footer: true`。
-- 文面の差し替え: 答えの2段落目は `LOAN_INFO_LEAK_NOTICE`、画面の札の文言は `app.js` の `MEMBER_NOTICE_TEXT`。それぞれそこだけ変える。
+- 融資の質問（`isLoanQuestion`＝最新の融資情報を求める `isLoanInfoRequest`＋事例・体験の `isLoanCaseRequest`）: 12/13 目黒さん依頼で、成果報告を指定していない質問（「最新の融資情報を教えて」「最新の○○銀行の金利は？」「融資情報1を一覧にして」）も含め、すべて成果報告など通常の検索（融資情報1・2は除く）から答え、末尾に1行 `LOAN_CASE_FOOTER`（「コミュニティの「融資情報」は、神大家さん倶楽部の会員の皆さまだけで共有している大切な情報のため、AIナビのチャットではお答えしていません。会員サイトのコミュニティでご確認ください。」）を添える。該当する事例が無い時は `LOAN_CASE_NOT_FOUND`（「該当する成果報告は見つかりませんでした。」）＋同じ1行。12/9〜12/11 の決まった文面（「AIナビのチャットではお答えしていません…」＋持ち出し禁止の文）と回答AIの印 `[[LOAN_INFO_EXCLUDED]]` はやめた。講座動画の中の融資の話は対象外（字幕から答える、補足なし）。検索の記録の meta に `loan_case_footer: true`。
+- 12/14 16:04 目黒さん指定で `LOAN_CASE_FOOTER` を「コミュニティの「融資情報」は、神大家さん倶楽部の会員の皆さまだけで共有している大切な情報のため、AIナビのチャットではお答えしていません。会員サイトのコミュニティでご確認ください。」に統一。
+- **反映の注意（12/14 の取りこぼし）**: チャットの答えは `raimo-auth` が `semantic-search/handler.ts` を取り込んで同じ関数の中で作る（`raimo-auth/index.ts` の `semantic:handleSemanticSearch`）。`handler.ts`・`lib/loanForum.ts` など semantic-search 側を直した時は、`semantic-search` だけでなく **`raimo-auth` も必ず deploy** する。#1098/#1099 は semantic-search だけ deploy したため、チャットは 12/11 版の決まった文面のままだった。
+- 文面の差し替え: 末尾の1行は `LOAN_CASE_FOOTER`、事例なしの文は `LOAN_CASE_NOT_FOUND`（`lib/loanForum.ts`）、画面の札の文言は `app.js` の `MEMBER_NOTICE_TEXT`。それぞれそこだけ変える。
 - 共通回答キャッシュの鍵を `qa-cache-v3` に変えた（会員にも外していた間の使い回しを読まない）。
 - 本番反映: Edge Function `semantic-search,raimo-auth` と、Raimo の画面・API（`publish_raimo_1346.py`）の両方。
 

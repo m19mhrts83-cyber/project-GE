@@ -87,7 +87,7 @@ def split_lender(raw: str) -> tuple[str, str | None, str | None]:
         guarantor = g.group(1)
         s = (s[: g.start()] + s[g.end():]).strip()
     if "経由:" in s or "経由：" in s:
-        s = re.split(r"経由[:：]", s, 1)[1]
+        s = re.split(r"経由[:：]", s, maxsplit=1)[1]
     first = re.split(r"[/／・、]", s)[0].strip() if not re.match(r"^[^/／]+支店", s) else s
     branch = None
     b = BRANCH.search(first)

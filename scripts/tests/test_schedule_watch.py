@@ -54,6 +54,23 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(w.next_after(jst(2026, 12, 11, 9, 0)), jst(2026, 12, 13, 21, 45))
 
 
+class EarlyStampTest(unittest.TestCase):
+    def test_last_just_before_schedule_counts_as_that_run(self):
+        # 月・木 10:15 JST。last=木 10:14:29 JST（=01:14:29Z）は、その回が走った印
+        p = sw.launchd_plan({"StartCalendarInterval": [
+            {"Weekday": 1, "Hour": 10, "Minute": 15}, {"Weekday": 4, "Hour": 10, "Minute": 15}]})
+        last = datetime(2026, 12, 17, 1, 14, 29, tzinfo=timezone.utc)
+        due, dead = sw.deadline(p, last, {})
+        self.assertEqual(due, datetime(2026, 12, 21, 1, 15, tzinfo=timezone.utc))  # 次の月曜 10:15 JST
+        self.assertGreater(dead, datetime(2026, 12, 18, 0, 0, tzinfo=timezone.utc))
+
+    def test_other_schedules_unchanged(self):
+        p = sw.launchd_plan({"StartCalendarInterval": {"Hour": 8, "Minute": 20}})
+        last = datetime(2026, 12, 17, 0, 0, tzinfo=timezone.utc)  # 09:00 JST
+        due, _ = sw.deadline(p, last, {})
+        self.assertEqual(due, datetime(2026, 12, 17, 23, 20, tzinfo=timezone.utc))
+
+
 class JudgeTest(unittest.TestCase):
     def job(self, **kw):
         base = {"plan": sw.orca_plan("0 9 * * *", "Asia/Tokyo"), "last_run_at": jst(2026, 12, 11, 9, 0), "last_result": "ok"}

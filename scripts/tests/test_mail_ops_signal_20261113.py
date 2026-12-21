@@ -32,6 +32,35 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(s["skim"], 200)
         self.assertEqual(s["other"], 50)
 
+    def test_vendor_reply_not_red_but_counted(self):
+        # 業者返信（516 の持ち物）は 116 の赤に入れず、数だけ別に出す（2026-12-19 続く赤の決まり②）
+        items = [
+            item("re-vendor-aaa", kind="mail", days_ago=10, from_email="sales@vendor.example",
+                 subject="Re: お問い合わせ", original_body="ご連絡ありがとうございます。担当の者です。"),
+            item("x1", kind="mail", days_ago=10, from_email="sales@vendor2.example",
+                 subject="Re: ご相談", original_body="ご連絡ありがとうございます。",
+                 payload={"re_vendor_reply": True}),
+            item("x2", kind="mail", days_ago=0, payload={"re_vendor_reply": True}),
+        ]
+        s = ms.classify(items, TODAY)
+        self.assertEqual(s["stale"], [])
+        self.assertEqual(s["human"], [])
+        self.assertEqual(s["vendor"], 3)
+        self.assertEqual(s["vendor_stale"], 2)
+        self.assertEqual(s["other"], 0)
+        self.assertNotEqual(s["level"], "red")
+
+    def test_vendor_line_in_daily_text(self):
+        items = [
+            item(1, lane="partner", kind="mail", days_ago=4, partner="P", subject="件"),
+            item("re-vendor-b", kind="mail", days_ago=10),
+        ]
+        s = ms.classify(items, TODAY)
+        self.assertEqual(s["level"], "red")
+        text = ms.daily_text(s, desk_url="https://example.invalid/desk")
+        self.assertIn("業者返信 1件", text)
+        self.assertIn("516", text)
+
     def test_old_partner_is_red(self):
         s = ms.classify([item(1, lane="partner", kind="mail", days_ago=4, partner="日本総険",
                               subject="12/24満期 火災保険")], TODAY)

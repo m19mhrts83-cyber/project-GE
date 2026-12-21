@@ -66,6 +66,8 @@ jobs:
           SLACK_WEBHOOK_AI_TEAM_REPORT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_REPORT }}
           SLACK_WEBHOOK_AI_TEAM_CONSULT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_CONSULT }}
           SLACK_WEBHOOK_AI_TEAM_OPS: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_OPS }}
+          # 起案の知らせは #ai-hub。ここが無いと #report に落ちていた（2026-12-18 直し。宛先が無ければ投稿しない）
+          SLACK_WEBHOOK_AI_TEAM_HUB: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_HUB }}
           JARVIS_REPLY_DRAFT_211_GHA_DISABLE: ${{ secrets.JARVIS_REPLY_DRAFT_211_GHA_DISABLE }}
           JARVIS_TRIAGE_NO_GEMINI: "1"
           LIMIT: ${{ github.event.inputs.limit || '30' }}

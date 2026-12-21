@@ -821,5 +821,23 @@
       "id": "FF3",
       "item": "点線の接続は条件の言葉で retry／next_run／branch に機械で分けた。人と確かめる"
     }
+  ],
+  "review_log": [
+    {
+      "date": "2026-12-19",
+      "change": "CLAUDE.md に「続く赤の決まり」6項目と、12/26 までの続く赤0の持ち分（返信済みで記録上明らかな物だけ自動で閉じる・要判断は1日5件のカード・送信は1通ずつ了承）を足した",
+      "by": "Miss Lemon（Claude Code・工兵）",
+      "source_url": "",
+      "decided_by": "こんぶ隊長の作業依頼（2026-12-19）",
+      "why": "12/18 朝の判定で人・パートナー宛のメール38件が平日3日以上止まっていた。仕組みの誤りではなく、判断デスクで返信／不要／Todoist が誰にも決められていない"
+    },
+    {
+      "date": "2026-12-20",
+      "change": "estate／m19m 宛のメールへの返信下書きを jarvis_cloud_gmail_send.py で作れるようにした（--account・--reply-to-message／--reply-search・--draft、了承後の --send-draft --i-confirm-send）。CLAUDE.md に手順",
+      "by": "Miss Lemon（Claude Code・工兵）",
+      "source_url": "",
+      "decided_by": "こんぶ隊長の作業依頼（2026-12-20）",
+      "why": "Orca の Gmail コネクタは admin の箱しか見られず、estate・m19m 宛のメールに元スレッドへの返信下書きを作れなかった"
+    }
   ]
 }

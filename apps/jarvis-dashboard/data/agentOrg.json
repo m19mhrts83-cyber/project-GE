@@ -49,6 +49,16 @@
       "code": "004",
       "name": "ワムウ",
       "area": "大家業・買い進め"
+    },
+    {
+      "code": "005",
+      "name": "ブチャラティ",
+      "area": "経営・税務・法務"
+    },
+    {
+      "code": "006",
+      "name": "スピードワゴン",
+      "area": "投資・資産運用"
     }
   ],
   "rooms": [
@@ -99,6 +109,11 @@
         {
           "id": "118",
           "name": "号室入居台帳係",
+          "registered": true
+        },
+        {
+          "id": "119",
+          "name": "お知らせ見張り係",
           "registered": true
         }
       ]
@@ -383,12 +398,36 @@
   },
   "counts": {
     "rooms": 8,
-    "members": 49,
+    "members": 50,
     "captains": 5,
-    "specialists": 4,
+    "specialists": 6,
     "advisors": 3
   },
   "changes": [
+    {
+      "date": "2026-12-19",
+      "line": "組織図の増減: 社員 +1（119 お知らせ見張り係）／スペシャリスト +2（005 ブチャラティ・006 スピードワゴン）",
+      "added": [
+        {
+          "kind": "member",
+          "id": "119",
+          "name": "お知らせ見張り係"
+        },
+        {
+          "kind": "specialist",
+          "id": "005",
+          "name": "ブチャラティ"
+        },
+        {
+          "kind": "specialist",
+          "id": "006",
+          "name": "スピードワゴン"
+        }
+      ],
+      "removed": [],
+      "moved": [],
+      "renamed": []
+    },
     {
       "date": "2026-12-12",
       "line": "組織図の増減: 社員 +1（817 UIUX磨き係）／隊長 +1（800 ポン隊長）",

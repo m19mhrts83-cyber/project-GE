@@ -8,6 +8,7 @@ import {
   buildWatchAckFingerprint,
   isWatchAckActive,
 } from "@/lib/watchUserAck";
+import { humanizeWatchSummary } from "@/lib/homeText";
 import { zaimWatchVisibleOnHome } from "@/lib/zaimWatchPin";
 import { createClient } from "@/lib/supabase/server";
 import { watchHref } from "./homeHelpers";
@@ -190,7 +191,7 @@ export default async function HomeWatchBand() {
                         <span className="lvl">{LEVEL_LABEL[level]}</span>
                         <strong title={it.title}>{it.title}</strong>
                       </header>
-                      <p className="sum">{it.summary}</p>
+                      <p className="sum">{humanizeWatchSummary(it.summary)}</p>
                       {it.source ? <p className="meta">{it.source}</p> : null}
                     </a>
                     {todoistUrl ? (

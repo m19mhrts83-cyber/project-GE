@@ -57,5 +57,35 @@ class ProjectProgressTest(unittest.TestCase):
         self.assertIn("error", m.line_health(Path("/nonexistent/x.json")))
 
 
+
+class OwnerWaitAllTest(unittest.TestCase):
+    """判断待ちの合算（Orca＋デスク）。架空の行だけ。"""
+
+    def desk(self, **o):
+        r = {"id": "t1", "lane": "general", "kind": "mail", "subject": "Re: 架空の件", "from_email": "x@example.com",
+             "original_body": "", "payload": {}, "created_at": "2026-12-06T12:00:00+09:00"}
+        r.update(o)
+        return r
+
+    def test_desk_worthy_same_as_screen(self):
+        self.assertTrue(m.desk_worthy(self.desk(lane="partner", subject="お知らせ")))
+        self.assertTrue(m.desk_worthy(self.desk()))  # Re: で始まる
+        self.assertFalse(m.desk_worthy(self.desk(subject="【架空】お知らせ", from_email="info@example.com")))
+        self.assertFalse(m.desk_worthy(self.desk(kind="skim", subject="お知らせ")))
+        self.assertTrue(m.desk_worthy(self.desk(kind="skim", subject="お支払いエラーのお知らせ")))
+
+    def test_desk_days_skip_vendor_and_bulk(self):
+        rows = [self.desk(), self.desk(id="re-vendor-1"), self.desk(payload={"re_vendor_reply": True}),
+                self.desk(subject="【架空】お知らせ", from_email="info@example.com"), self.desk(created_at="壊れた")]
+        self.assertEqual(m.desk_wait_days(rows, NOW), [2.0])
+
+    def test_combined_median(self):
+        cw = m.combined_wait([0.5, 4.0], [2.0, 9.0])
+        self.assertEqual((cw["value"], cw["n"], cw["over3"], cw["orca_n"], cw["desk_n"]), (3.0, 4, 2, 2, 2))
+        self.assertEqual(m.combined_wait([], [])["value"], 0)
+        self.assertEqual(m.median([1.0, 2.0]), 1.5)
+        self.assertEqual(m.WAIT_ALL_METRIC, "kpi_wait_median_all_days")
+
+
 if __name__ == "__main__":
     unittest.main()
