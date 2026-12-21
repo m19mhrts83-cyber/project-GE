@@ -428,8 +428,12 @@ def idle_days(deal: dict[str, Any], today: dt.date) -> int | None:
         return None
 
 
-def build_ask_card(deals: list[dict[str, Any]], today: dt.date, secret: str) -> dict[str, Any]:
+def build_ask_card(
+    deals: list[dict[str, Any]], today: dt.date, secret: str, stall_line: str | None = None
+) -> dict[str, Any]:
     head = f"*どうしますか？*　{today.month}/{today.day}（{len(deals)}件）\n14日以上動きのない案件です。1件ずつ選んでください。"
+    if stall_line:  # 見回りの1行要約（jarvis_deal_stall_113.monday_head・2026-12-21 Q3=A）
+        head = f"{stall_line}\n{head}"
     blocks: list[dict[str, Any]] = [{"type": "section", "text": {"type": "mrkdwn", "text": head}}]
     for d in deals:
         did = str(d["id"])
@@ -478,7 +482,9 @@ def asked_state(st: dict[str, Any], today: dt.date, card_ts: str | None) -> dict
     return new
 
 
-def run_ask(sb: Any, slack: "Slack", *, today: dt.date, apply: bool, secret: str) -> dict[str, int]:
+def run_ask(
+    sb: Any, slack: "Slack", *, today: dt.date, apply: bool, secret: str, stall_line: str | None = None
+) -> dict[str, int]:
     due = [d for d in fetch_deals(sb) if is_due(d, today)]
     due.sort(key=lambda d: str((sj_of(d).get(SJ_KEY) or {}).get("last_moved_at") or ""))
     due = due[:ASK_LIMIT]
@@ -486,7 +492,7 @@ def run_ask(sb: Any, slack: "Slack", *, today: dt.date, apply: bool, secret: str
     if not due:
         return counts
     try:
-        ts = slack.post(build_ask_card(due, today, secret))
+        ts = slack.post(build_ask_card(due, today, secret, stall_line))
     except Exception as e:
         print(f"❌ ask card: {e}", file=sys.stderr)
         counts["error"] += 1
@@ -919,8 +925,17 @@ def main(argv: list[str] | None = None) -> int:
         if not secret:
             print("❌ カードのボタン署名に DEAL_ACTIVE_113_ACTION_TOKEN か PROPERTY_GATE_ACTION_TOKEN が必要です", file=sys.stderr)
             return 2
+        # 見回り（停滞の1行要約・記録）。失敗してもカードは出す。失敗は終了コード 1 → GHA が #ops へ
+        import jarvis_deal_stall_113 as stall  # noqa: E402 — 循環 import を避けてここで読む
+
+        sb = sb_client()
+        stall_line, stall_failed = stall.monday_head(sb, today, apply=args.apply)
+        if stall_failed:
+            print("❌ 113 見回りが失敗（読めない・記録が書けない）", file=sys.stderr)
+            err += 1
         ac = run_ask(
-            sb_client(), Slack(token, channel, dry_run=not args.apply), today=today, apply=args.apply, secret=secret
+            sb, Slack(token, channel, dry_run=not args.apply), today=today, apply=args.apply, secret=secret,
+            stall_line=stall_line,
         )
         print(f"113 ask {mode}: asked={ac['asked']} error={ac['error']}")
         err += ac["error"]

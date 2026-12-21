@@ -68,31 +68,39 @@ Slack `#deal-active` を KURASHIFT の写しとして棚卸しする係（2026-1
 2. 手順どおり処理（未定義なら止めて `#consult`）
 3. Slack に報告
 
-## 6b. 試運転版（2026-12-21・余り枠シリーズ③・dry-run のみ）
+## 6b. 停滞の見回り（2026-12-21 試運転 → 同日 本番の形を決定）
 
-流れ図 n01〜n08 の番号・順序・接続は変えず、読むだけで動く所から試運転にした。**本番の定時・Slack・Notion・Supabase への書き込みは何も足していない**（定時の登録・有効化は松野さんの了承後）。既存の `kurashift_deal_active_113.py`（毎朝の #deal-active 写し・月曜カード）には触れず、その関数（対象の判定・動いた日）をそのまま使う。
+流れ図 n01〜n08 の番号・順序・接続は変えていない。2026-12-21 松野さん（#ai-hub）の3問の答え:
+
+| 問 | 答え | 入れた所 |
+|---|---|---|
+| Q1 優先度の線（n04） | B: **14日動きなし＝中・21日以上＝高**。内見日を過ぎた物は中（21日以上なら高）。次回確認日の超過だけ＝低 | `jarvis_deal_stall_113.py` の `MID_DAYS`・`HIGH_DAYS` |
+| Q2 記録の置き場（n07） | 松野さんの案: **Supabase の表で管理し、Jarvis ダッシュボードで見る** | 表 `public.deal_stall_113_runs`（`apps/jarvis-dashboard/supabase/migrations/20261221_deal_stall_113_runs.sql`）・画面 `/deal-stall-113` |
+| Q3 知らせ方（n01・n08） | A: **月曜カードに寄せる**。見回りはカードの頭の1行だけ・新しい定時は作らない・失敗は `#ops` | `kurashift_deal_active_113.py`（月曜の回で `monday_head` を呼ぶ）・GHA `deal-active-113.yml` の失敗の段 |
+
+判断ログ: `owner_decisions`（surface=slack・employee=113・target アイテム520）。理由は本人が書いていないので空欄。
 
 ```bash
 cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-python3 scripts/jarvis_deal_stall_113.py trial            # KURASHIFT の案件を読むだけ
-python3 scripts/jarvis_deal_stall_113.py trial --sample   # 架空の見本で動かす
-python3 scripts/jarvis_deal_stall_113.py status           # 直近の要約
+python3 scripts/jarvis_deal_stall_113.py run              # 本番を1回: 読んで deal_stall_113_runs に1行（Slack なし）
+python3 scripts/jarvis_deal_stall_113.py trial            # 試運転: 読むだけ（表にも書かない）
+python3 scripts/jarvis_deal_stall_113.py trial --sample   # 架空の見本
 python3 -m unittest scripts/tests/test_deal_stall_113.py  # テスト（架空データのみ）
 ```
 
-| 工程 | 試運転でやること | まだやらない |
-|---|---|---|
-| n01 | 手動起動・停止スイッチ `JARVIS_DEAL_STALL_113_DISABLE` を読む | 毎日10:00の定時の登録 |
-| n02 | `kurashift_re_deals`（と動いた日の元）を Supabase から**読むだけ**。読めなければ failed（停滞0件と扱わない） | 画面のスクレイピング（下書きの Playwright は不採用） |
-| n03・n04 | 対象を絞り、14日動きなし・次回確認日超過・内見日超過を停滞に。優先度は日数のルール（高 30日以上／中 21日以上か内見日超過／低） | 閾値の確定（21・30 は仮置き） |
-| n05 | 定型文の要約（AI なし）。物件名・地名・金額は出さず件数・段階・伏せた印だけ | AI での整形 |
-| n07 | ローカルの記録だけ | Notion／管理 DB への追記 |
-| n08 | 報告の型の文字を画面に出す | Slack #report／#ops への投稿 |
-| n06 | （人の判断。求めない。回答の受け口は既存の月曜カード） | |
+| 工程 | 本番でやること |
+|---|---|
+| n01 | 既存の GHA `deal-active-113.yml`（毎朝 07:30）の**月曜の回**で起動。手動は `run`。停止スイッチ `JARVIS_DEAL_STALL_113_DISABLE` |
+| n02 | `kurashift_re_deals`（と動いた日の元）を**読むだけ**。読めなければ failed（停滞0件と扱わない） |
+| n03・n04 | 14日動きなし・次回確認日超過・内見日超過を停滞に。優先度は上の Q1 |
+| n05 | 定型文（AI なし） |
+| n06 | 人の判断は既存の「どうしますか？」ボタン |
+| n07 | `deal_stall_113_runs` に1回1行（件数・段階・日数・案件 id だけ。物件名・取引先・金額は入れない。名前は画面で引く）。dry-run・見本は書かない |
+| n08 | 月曜カードの頭に `見回り: 停滞 N件（高／中／低）…｜一覧` の1行。聞く案件0件の週はカードごと出ない。失敗は終了コード 1 → `#ops` |
 
-- 記録: `~/git-repos/.jarvis_state/113/`（`runs/<run_id>.json`・`daily_log.jsonl`・`latest.json`）。見本は `latest.json` を上書きしない。
-- 報告の型（共通）: 1行目 `【113 物件買進め確認係：…】状態｜件｜次`。試運転の間は Slack に投稿しない。
-- 本番へ上げる前に要る物: ①流れ図 U1〜U6 の確認（優先度の線・本番の保存先・既存の月曜カードとの重なり）②定時にするなら launchd/GHA の登録（松野さんの了承後）③昇格は `employee_buildout.py mark --id 113 --stage operational`（本人了承後）。
+- 手元の記録: `~/git-repos/.jarvis_state/113/`（`runs/`・`daily_log.jsonl`・`latest.json`）。
+- 本番の表は**マイグレーション未適用**（大佐の点検の後に当てる）。表ができる前に月曜の回が走ると記録が書けず `#ops` に失敗が出るので、PR のマージは表を作った後。
+- 昇格（製作中→運用中）は `employee_buildout.py mark --id 113 --stage operational`（表を作り、初回の月曜を確かめてから・本人了承後）。
 
 ## 7. 改善ログ
 
@@ -103,6 +111,7 @@ python3 -m unittest scripts/tests/test_deal_stall_113.py  # テスト（架空�
 | 2026-11-06 | 実装①: `scripts/kurashift_deal_active_113.py`＋GHA `deal-active-113.yml`（手動・既定ドライラン） |
 | 2026-11-07 | 実装②: 月曜の「どうしますか？」カード（続ける／保留／見送り／完了）＋ consult-action の `d113:` 受け口 |
 | 2026-11-09 | 実装③: クローズ表示→7日後削除（Bot の投稿のみ）・休眠・手作業スレッドの紐付け（`config/deal_active_113_manual.yaml`） |
+| 2026-12-21 | 3問の答え（Q1=B・Q2=Supabase＋ダッシュボード・Q3=A）を反映（§6b）。表 `deal_stall_113_runs`・画面 `/deal-stall-113`・月曜カードの頭の1行・失敗は #ops。flow.json の n01・n04・n07・n08 を確定 |
 | 2026-12-21 | 試運転版（dry-run）を追加（§6b）。`scripts/jarvis_deal_stall_113.py`・テスト。読むだけ・送信なし・削除なし・本番の表なし。flow.json の n01〜n08 を埋め、段階を 設計中 → 製作中。定時は未登録 |
 
 ## 人に渡す時に変える所
