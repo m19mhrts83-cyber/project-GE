@@ -313,11 +313,11 @@ def default_sources() -> dict[str, Path]:
 
 
 def run_trial(src: dict[str, Path], state_dir: Path, now: datetime, env: dict[str, str], *, sample: bool = False,
-              csv_override: Path | None = None) -> dict[str, Any]:
+              csv_override: Path | None = None, trigger: str = "手動（試運転・dry-run）") -> dict[str, Any]:
     run_id = "613-" + now.strftime("%Y%m%d-%H%M%S")
     steps: list[dict[str, Any]] = []
     failures: list[str] = []
-    steps.append({"step": "n01", "state": "executed", "trigger": "手動（試運転・dry-run）", "mode": "dry-run"})
+    steps.append({"step": "n01", "state": "executed", "trigger": trigger, "mode": "dry-run"})
     sw = step_stop_switches(env)
     steps.append(sw)
 
@@ -418,6 +418,7 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--state-dir", type=Path, default=Path(os.environ.get("ZAIM613_STATE_DIR", DEFAULT_STATE)))
     t.add_argument("--now", help="現在時刻を差し替える（ISO。テスト用）")
     t.add_argument("--json", action="store_true")
+    t.add_argument("--trigger", default="手動（試運転・dry-run）", help="n01 に残す起点（定時の事前チェックは「定時（事前チェック）」）")
     s = sub.add_parser("status", help="直近の試運転の要約")
     s.add_argument("--state-dir", type=Path, default=Path(os.environ.get("ZAIM613_STATE_DIR", DEFAULT_STATE)))
     a = ap.parse_args(argv)
@@ -437,7 +438,8 @@ def main(argv: list[str] | None = None) -> int:
         src = write_sample(state_dir / "sample_input", now)
     else:
         src = default_sources()
-    result = run_trial(src, state_dir, now, dict(os.environ), sample=a.sample, csv_override=a.csv)
+    result = run_trial(src, state_dir, now, dict(os.environ), sample=a.sample, csv_override=a.csv,
+                       trigger=a.trigger)
     path = save_run(result, state_dir)
     print(json.dumps(result, ensure_ascii=False, indent=2) if a.json else format_summary(result))
     print(f"記録: {path}", file=sys.stderr)

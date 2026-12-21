@@ -529,15 +529,15 @@ agents:
     path: 600_リソース・家計室/613_Zaim鮮度・二重取込係
     flowforge_id: flow_5GzzES3EaIqhlotG9IGGNXjF
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_5GzzES3EaIqhlotG9IGGNXjF
-    status: 製作中
+    status: 運用
     report: ops
     mixup_kind: none
     trigger: 時間
     tool_assigned: gencode
     tool_fit: B
     tool_notes: 鮮度＋費目学習。Mac Playwright／GHAはcheckのみ
-    schedule: 火金09鮮度／毎日12CSV
-    note: 指示書充填済（2026-10-14）。役割=連携鮮度・二重取込・費目学習。出口=/zaim。FlowForge作り込み待ち。status上げは了承後。Slack短報は次波（異常時#ops）。
+    schedule: 毎日13:00 見張り（事前チェックつき・読むだけ）／火金09鮮度／毎日12CSV
+    note: 2026-12-21 運用へ（アイテム520・松野さん選択「上げる（読むだけの見張りを定時に）」）。定時は毎日13:00（12:00の取込の後）、scripts/precheck_zaim_613.py で前回と変化があった時だけ起こし #ops へ。読むだけ（Zaim・Supabaseに書かない・消さない）。二重取込の判断・反映（n08〜n23）は未実装のまま。
   '614':
     name: ポイント・還元ウォッチ係
     path: 600_リソース・家計室/614_ポイント・還元ウォッチ係
