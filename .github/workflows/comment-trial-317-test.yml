@@ -1,0 +1,23 @@
+name: 317 comment trial tests
+on:
+  pull_request:
+    paths:
+      - scripts/jarvis_comment_trial_317.py
+      - scripts/jarvis_comment_dispatch.py
+      - scripts/jarvis_todoist_webhook_handle.py
+      - scripts/jarvis_slack_report_fb_poll.py
+      - scripts/tests/test_comment_trial_317.py
+      - .github/workflows/comment-trial-317-test.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pyyaml
+      - run: python -m unittest scripts/tests/test_comment_trial_317.py scripts/tests/test_comment_dispatch_slack_dedupe.py scripts/tests/test_comment_dispatch_runner.py
