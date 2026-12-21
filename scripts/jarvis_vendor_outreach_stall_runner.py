@@ -27,6 +27,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
 import jarvis_slack_signal as sig  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
 from jarvis_bucho_bridge_lib import (  # noqa: E402
     folder,
     list_queue_files,
@@ -175,7 +176,7 @@ def lane_sender(lane: str) -> str:
 def sender_mention(name: str) -> str:
     """Slack で送り手に届く書き方（番頭さん・ホークはメンション）。"""
     env_key = SENDER_SLACK_ID_ENV.get(name)
-    sid = os.environ.get(env_key, "").strip() if env_key else ""
+    sid = personal_value(env_key).strip() if env_key else ""
     return f"<@{sid}> {name}" if sid else name
 
 
