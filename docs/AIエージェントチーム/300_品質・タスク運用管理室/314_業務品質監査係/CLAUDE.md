@@ -5,6 +5,24 @@
 ビルダー「物件と連絡の見守り隊」由来。**今週作った仕組み・プログラムを週1回レビューし、問題を直して PR にする**。担当は **Miss Lemon（Claude Code）**。  
 初回の手動レビュー: [`46_週次レビュー_20261023.md`](../../46_週次レビュー_20261023.md)（この型を毎週回す）
 
+## 人に渡す時に変える所
+
+- 設定名の見本は [`config/personal.example.env`](../../../../config/personal.example.env)。実値・認証情報は相手の非公開 `.env.jarvis_private` に置き、公開資料へ写さない。
+- 以下の実行例は、非公開 env を先に読み込んだシェルで使う。`JARVIS_REPO_DIR` は作業リポの絶対パス、`JARVIS_PYTHON_MAC` は依存を入れた Python の絶対パス、`JARVIS_STATE_DIR` は運用リポの `.jarvis_state` の絶対パスにする。これらは資料のコマンド用で、既存 runner の読込先を変える設定ではない。
+- 自動生成の `flow-source` ブロックは現行環境への案内。配布先の案内は生成元で再生成する。手書き部分の `FLOWFORGE_314_FLOW_URL` は移行期間の参照先だけで、フロー編集や新規作成の権限を与えない。名前だけの呼び名は今回の対象外。
+
+- `JARVIS_DASHBOARD_URL`・`FLOWFORGE_314_FLOW_URL` … 相手のダッシュボードと移行期間の参考フロー。
+- `SLACK_CHANNEL_OPS` … §5 の未解決障害を読むチャンネル ID。`SLACK_CHANNEL_AI_HUB`・`SLACK_CHANNEL_REPORT` は機械チェックの報告先。既存 Webhook の宛先も合わせて確認する。
+- レビュー対象は相手のリポ。git の `origin` と `gh` の接続先、`config/agent_weekly_activity.yaml`・`config/agent_stage_review.yaml`・`config/freshness_slo.yaml` の社員・定時・成果物の対象を確認する。
+- §6.1 の `--ledger` は相手の作業 worktree にある改善台帳へ向ける。`--obsidian-dir` を使う場合の保存先も相手の非公開フォルダにする。判断ログ本体は公開しない。
+
+## 入れる物の一覧
+
+- Python 3.11 以上、リポの `scripts/`・`config/`・`scripts/tests` と本フォルダ。点検対象のテストに必要な依存を入れる（アプリを直す時は当該 README の Node・npm 環境も必要）。
+- git、GitHub CLI（`gh`）と対象リポ・Actions の読取権限、作業ブランチへの push・PR 作成権限。main への直接変更・マージ権限を前提にしない。
+- Supabase の判断ログ・稼働表を読む接続（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）、Slack の読取経路と機械チェック用 Webhook。秘密は非公開 env に置く。
+- Mac の機械チェックは `launchd/install_weekly_review_314_launchd.sh` と `launchd/weekly_review_314_runner.sh`。AI レビューは §2 の Orca 定時を相手の実行者で設定する。停止中の Claude 定時と二重に有効化せず、登録前に本人が確認する。
+
 ## AIオートメーション（作業フロー）
 
 <!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
@@ -13,7 +31,7 @@
 - 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
 <!-- flow-source:end -->
 
-- **FlowForge（移行期間の参考・読むだけ）**: [flow_33PanU2Pe9a6Wm2upTvxTQ_4](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_33PanU2Pe9a6Wm2upTvxTQ_4)
+- **FlowForge（移行期間の参考・読むだけ）**: `FLOWFORGE_314_FLOW_URL`
 - 流れ図: [`flow.md`](./flow.md)
 - 機械チェック CLI: `scripts/jarvis_weekly_review_314.py`（AI なし）
 - 週次稼働 CLI: `scripts/jarvis_agent_weekly_activity.py`（AI なし。9:30 のレビューでは 🔴🟡 の社員を先に見る）
@@ -72,7 +90,7 @@ Orca が閉じている・Mac が止まっていると 9:40 の回は走らな�
 5. **二重処理・連投**: 同じ Slack 投稿・同じ Ack・同じ AI 起動が繰り返されないか
 6. **最小権限・秘密**: 不要な鍵を渡していないか、値をログに出していないか
 7. **docs との一致**: 社員 `CLAUDE.md`／`運用コマンド一覧`／`43_`／ハブ `CLAUDE.md` と実装が食い違っていないか
-8. **#ops の開きっぱなし**: 直近7日の `#ops`（`C0C88A6CWQH`）で是正結果が書かれていない障害が無いか（Slack は読むだけ。読めない回はその旨を MD に書く）
+8. **#ops の開きっぱなし**: 直近7日の `#ops`（`SLACK_CHANNEL_OPS`）で是正結果が書かれていない障害が無いか（Slack は読むだけ。読めない回はその旨を MD に書く）
 9. **鮮度（静かな停止）**: `.jarvis_state/freshness_watch.json` の stale が続いていないか。新しい定期成果物を足した週は `config/freshness_slo.yaml` にも 1 行足したか
 
 ## 6. 作業手順（Request）
@@ -96,7 +114,7 @@ Orca が閉じている・Mac が止まっていると 9:40 の回は走らな�
 
 週次スクリプトは**両方**を読み、片方が読めなければ「⚠ 読めなかった」と出す（黙って0件にしない）。
 
-1. `~/selenium_env/venv/bin/python scripts/jarvis_owner_decisions_weekly.py --out ~/git-repos/.jarvis_state/weekly_review_314/YYYYMMDD_判断ログ.md --ledger <worktree>/docs/…/314_業務品質監査係/output/improvements.md`
+1. `"${JARVIS_PYTHON_MAC}" scripts/jarvis_owner_decisions_weekly.py --out "${JARVIS_STATE_DIR}"/weekly_review_314/YYYYMMDD_判断ログ.md --ledger <worktree>/docs/…/314_業務品質監査係/output/improvements.md`
    - **判断ログ本体はコミットしない**（メールの件名・相手の名前・返信の書き換えが入る。リポ `project-GE` は public。2026-11-14）。`.jarvis_state/` は ignore 済み。週次レビュー MD と improvements.md には**件数・率・根拠 ID だけ**書き、名前・件名・本文は書かない
    - 出るもの: 今週と前週の **承認／修正／見送り**（件数・母数・率・前週比）、**共通パターン**（同じ理由タグ・見送り理由が2件以上。根拠 ID＝判断ログ ID・Todoist ID つき）、**改善台帳の効果**（`output/improvements.md` の「実装済」「効果測定中」の行の指標を今週の値と並べる）
    - 承認＝提案どおり、修正＝直して使った・延期・やめる、見送り＝提案を採らなかった（どれも違う・後でを含む）

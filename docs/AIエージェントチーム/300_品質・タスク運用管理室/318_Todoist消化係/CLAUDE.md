@@ -15,11 +15,30 @@ Phase 3 準備として【318】コメント（`--write-comments`）と 10:30 �
 **有効にするかは松野さんが決める**（[`PROGRESS.md`](./PROGRESS.md) の先頭の表）。
 
 - 状態: **設計中**（registry の status は変えない。昇格は松野さんの了承後）
-- 設計の正本: FlowForge [flow_HMy15MUxWiSpw5QgAPYa_8e4](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HMy15MUxWiSpw5QgAPYa_8e4)（承認済み 15 ノード・11 接続）。各ノードの説明文が仕様。読み方は [`flow.md`](./flow.md)
+- 設計の正本: FlowForge `FLOWFORGE_318_FLOW_URL`（承認済み 15 ノード・11 接続）。各ノードの説明文が仕様。読み方は [`flow.md`](./flow.md)
 - 仕様を変えたい時は独断で変えない。300 ラス隊長に相談する
 - 実装: `scripts/jarvis_todoist_318_triage.py`（本体）・`scripts/jarvis_todoist_318_handoff.py`（Phase 2 の部品）・`scripts/jarvis_todoist_318_comment.py`（【318】コメント）・`scripts/jarvis_todoist_morning_slot.py`（朝枠の排他）／基準: `config/todoist_318_criteria.yaml`／テスト: `scripts/tests/test_todoist_318_triage.py`・`test_todoist_318_phase2.py`・`test_todoist_318_phase3.py`
 - 10:30 の移管: [`移管手順_10時30分.md`](./移管手順_10時30分.md)（止める順番・戻し方。launchd は 2026-11-23 登録済み）
 - 関係: 起票は [312](../312_Todoist起票整理係/CLAUDE.md)、済み・やめるの週の整理（金曜）は [313](../313_完了候補確認係/CLAUDE.md)、コメント起動は [317](../317_コメント起動係/CLAUDE.md)
+
+## 人に渡す時に変える所
+
+- 設定名の見本は [`config/personal.example.env`](../../../../config/personal.example.env)。実値・認証情報は相手の非公開 `.env.jarvis_private` に置き、公開資料へ写さない。
+- 以下の実行例は、非公開 env を先に読み込んだシェルで使う。`JARVIS_REPO_DIR` は作業リポの絶対パス、`JARVIS_PYTHON_MAC` は依存を入れた Python の絶対パス、`JARVIS_STATE_DIR` は運用リポの `.jarvis_state` の絶対パスにする。これらは資料のコマンド用で、既存 runner の読込先を変える設定ではない。
+- 自動生成の `flow-source` ブロックは現行環境への案内。配布先の案内は生成元で再生成する。手書き部分の `FLOWFORGE_318_FLOW_URL` は移行期間の参照先だけで、フロー編集や新規作成の権限を与えない。名前だけの呼び名は今回の対象外。
+
+- `JARVIS_DASHBOARD_URL`・`FLOWFORGE_318_FLOW_URL` … 相手のダッシュボードと移行期間の参考フロー。
+- `SLACK_OWNER_USER_ID` … 相手の DM 宛先。`config/todoist_318_watch_ask.yaml` の `dm_user` へ相手の値を設定する。この YAML は環境変数を自動展開しないため `${...}` をそのまま書かない（値入り設定は非公開で管理）。
+- 同 YAML の【差し替え】（送信役・経路・アイテム番号・件数・滞留上限）と `config/todoist_318_criteria.yaml` の採用済み基準を相手の運用へ合わせる。`SLACK_CHANNEL_CONSULT`・`SLACK_CHANNEL_AI_HUB`・`SLACK_CHANNEL_OPS` は見本の変数名で、既存 Webhook の宛先も別途照合する。
+- `JARVIS_STATE_DIR` は318・313で同じ運用 state を参照するようにする。朝枠の担当・ロック、履歴・「残す」の記録を保護し、相手の私的データを公開・別人へ複製しない。
+
+## 入れる物の一覧
+
+- Python 3.11 以上、PyYAML、リポの `scripts/`・`config/` と本フォルダ。①の AI 分類を使う時は定額の実行環境を用意する（追加の有料 AI API は使わない）。
+- 本人用 Todoist 接続、Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）、判断ログ・`sync_meta`・`watch_ask_picks`、Nody（`apps/loopware`）と既存の本人選択反映 workflow。秘密は非公開 env／Secrets に置く。
+- 済み検出用の Gmail 認可・Slack 読取・GitHub 読取。接続できない経路を「根拠なし」にしない。DM は送信役の Orca Bot と Slack 接続・返信取込を用意し、`slack_api` の時だけ YAML の `token_env` の認可を使う。
+- `launchd/install_jarvis_todoist_318_launchd.sh`・`launchd/jarvis_todoist_318_runner.sh` と朝枠の排他。313の旧定時は止めたまま、[移管手順](./移管手順_10時30分.md)に沿って確認する。送信役の Orca 定時は replies → send の順とし、配布だけでは登録・送信しない。
+- `--dry-run` で読取・停止・排他を確認した後、掲載・送信・コメント・①の実行フラグを相手本人が決める。318単独では Todoist を close しない。
 
 ## AIオートメーション（作業フロー）
 
@@ -92,19 +111,19 @@ Phase 3 準備として【318】コメント（`--write-comments`）と 10:30 �
 ## 5. 使い方（Mac）
 
 ```bash
-cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-PY=~/selenium_env/venv/bin/python
-$PY scripts/jarvis_todoist_318_triage.py run --dry-run      # 履歴は更新しない（内部ログは残す）
-$PY scripts/jarvis_todoist_318_triage.py run                # 履歴も更新（Todoist は読むだけ・載せない・送らない）
-$PY scripts/jarvis_todoist_318_triage.py run --publish      # ②③を /313/bulk・週次へ載せる（Supabase sync_meta に書く。松野さん了承後）
-$PY scripts/jarvis_todoist_318_triage.py run --publish --send-slack  # ＋#consult 通知・#ai-hub 報告（松野さん了承後）
-$PY scripts/jarvis_todoist_318_triage.py run --write-comments   # ＋変化のあった件に【318】コメント（松野さん了承後）
-$PY scripts/jarvis_todoist_318_triage.py run --execute-auto      # ①: 作業の材料を work/packet.json に出す（松野さん了承後）
-$PY scripts/jarvis_todoist_318_triage.py run --execute-auto --work-results .jarvis_state/todoist_318/work/results.json  # ①: Claude Code の結果を取り込む
-$PY scripts/jarvis_todoist_318_triage.py run --trigger schedule  # 定時用（朝枠の担当が 318 の時だけ動く。launchd の runner が使う）
-$PY scripts/jarvis_todoist_morning_slot.py status            # 朝枠の担当・ロック・313 の作業跡
-$PY scripts/jarvis_todoist_318_triage.py status             # ロック・停止スイッチ・直近の報告案
-$PY scripts/jarvis_todoist_318_triage.py unlock --force     # 異常終了で残ったロックを外す（実行中でないと確かめてから）
+cd "${JARVIS_REPO_DIR}" && set -a && source .env.jarvis_private && set +a
+PY="${JARVIS_PYTHON_MAC}"
+"$PY" scripts/jarvis_todoist_318_triage.py run --dry-run      # 履歴は更新しない（内部ログは残す）
+"$PY" scripts/jarvis_todoist_318_triage.py run                # 履歴も更新（Todoist は読むだけ・載せない・送らない）
+"$PY" scripts/jarvis_todoist_318_triage.py run --publish      # ②③を /313/bulk・週次へ載せる（Supabase sync_meta に書く。松野さん了承後）
+"$PY" scripts/jarvis_todoist_318_triage.py run --publish --send-slack  # ＋#consult 通知・#ai-hub 報告（松野さん了承後）
+"$PY" scripts/jarvis_todoist_318_triage.py run --write-comments   # ＋変化のあった件に【318】コメント（松野さん了承後）
+"$PY" scripts/jarvis_todoist_318_triage.py run --execute-auto      # ①: 作業の材料を work/packet.json に出す（松野さん了承後）
+"$PY" scripts/jarvis_todoist_318_triage.py run --execute-auto --work-results .jarvis_state/todoist_318/work/results.json  # ①: Claude Code の結果を取り込む
+"$PY" scripts/jarvis_todoist_318_triage.py run --trigger schedule  # 定時用（朝枠の担当が 318 の時だけ動く。launchd の runner が使う）
+"$PY" scripts/jarvis_todoist_morning_slot.py status            # 朝枠の担当・ロック・313 の作業跡
+"$PY" scripts/jarvis_todoist_318_triage.py status             # ロック・停止スイッチ・直近の報告案
+"$PY" scripts/jarvis_todoist_318_triage.py unlock --force     # 異常終了で残ったロックを外す（実行中でないと確かめてから）
 touch .jarvis_state/todoist_318/STOP                         # 停止スイッチ（消すと解除）。環境変数 TODOIST_318_STOP=1 でも可
 ```
 
@@ -112,7 +131,7 @@ touch .jarvis_state/todoist_318/STOP                         # 停止スイッ�
 - 古い物の拾い: 毎回、期限（先の日）か締切があり30日以上変化がない物 3 件と、期限なしで作成から30日以上の物 3 件を、最後に見た日が古い順に拾う（`pick_old`・上限15件には数えない・一巡する）
 - 済み検出（`scripts/jarvis_todoist_318_done.py`・既定オン・`--no-detect-done` で止める・読むだけ・追加のAI APIなし）: 今回見直した件・古い物の拾い・②で回答がなく止まっている物（7日ごと）に、Gmail（自分が送ったメール）・Slack ハブ（各ボットの報告）・GitHub（マージ済みPR）の根拠を探す。題の特徴語の半分以上（最低2つ）が完了の手がかりの近くにある時だけ「済みらしい」。待ちの一覧・318 自身の投稿は根拠にしない。根拠があれば【318】済みらしい コメント（根拠リンクつき・`--write-comments` の時だけ）と、大佐向けの一覧 `.jarvis_state/todoist_318/done_likely.md`／`.json`（題を含むので非公開）を出す。**318 は close しない**（Todoist の close は 62_ の了承事項）。閉じるのは大佐（000・水・土 8:30）で、一覧を見て明らかに終わった物だけ完了にして事後報告、迷う物は松野さん。読み口が使えなかった時は「根拠なし」にせず、報告に「読めなかった読み口」と出す
 - 10:15–11:30 は 313 0.5 の時間帯なので止まる（重ならないと確かめた時だけ `--allow-313-window`）
-- worktree から本番の state を読む時は `--state-dir ~/git-repos/.jarvis_state`
+- worktree から本番の state を読む時は `--state-dir "${JARVIS_STATE_DIR}"`
 
 ### AI 分類（この実行の Claude Code で見直す・追加の有料 API なし）
 

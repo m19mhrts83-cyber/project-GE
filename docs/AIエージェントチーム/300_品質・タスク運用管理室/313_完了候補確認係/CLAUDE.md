@@ -16,6 +16,24 @@
 - ログ: `owner_decisions`＋Todoistコメント。改善→プロンプト**と**プログラム
 - iPhone: **Chrome**
 
+## 人に渡す時に変える所
+
+- 設定名の見本は [`config/personal.example.env`](../../../../config/personal.example.env)。実値・認証情報は相手の非公開 `.env.jarvis_private` に置き、公開資料へ写さない。
+- 以下の実行例は、非公開 env を先に読み込んだシェルで使う。`JARVIS_REPO_DIR` は作業リポの絶対パス、`JARVIS_PYTHON_MAC` は依存を入れた Python の絶対パス、`JARVIS_STATE_DIR` は運用リポの `.jarvis_state` の絶対パスにする。これらは資料のコマンド用で、既存 runner の読込先を変える設定ではない。
+- 自動生成の `flow-source` ブロックは現行環境への案内。配布先の案内は生成元で再生成する。手書き部分の `FLOWFORGE_313_FLOW_URL` は移行期間の参照先だけで、フロー編集や新規作成の権限を与えない。名前だけの呼び名は今回の対象外。
+
+- `JARVIS_DASHBOARD_URL` … 相手のダッシュボードの公開先。判断画面の `apps/loopware` と認証連携も確認する。
+- `FLOWFORGE_313_FLOW_URL` … 相手が参照できる旧フローの URL。不要なら移行期間の参考案内を外す。
+- `SLACK_CHANNEL_CONSULT`・`SLACK_CHANNEL_AI_HUB`・`SLACK_CHANNEL_REPORT`・`SLACK_CHANNEL_OPS` と `SLACK_OWNER_USER_ID` … 相手の投稿先・承認者。変数を置くだけで既存の投稿設定は切り替わらないため、Webhook／Bot の設定も照合する。
+- `config/todoist_313_weekly.yaml` の保留条件・戻せる日数、`config/todoist_projects.yaml` のプロジェクト・確認列を相手の運用へ合わせる。確認のみ／本人判断／対外・金・削除の境界は受取人と確認する。
+
+## 入れる物の一覧
+
+- Python 3.11 以上、PyYAML、リポの `scripts/`・`config/` と本フォルダ。CLI の依存は使用するスクリプトに合わせて入れる。
+- Todoist 接続（`TODOIST_API_TOKEN_OWNER` または `TODOIST_API_TOKEN`）、GitHub の読取権限、Slack Bot・投稿先 Webhook、Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）。値は非公開 env／実行環境の Secrets に置く。
+- Nody（`apps/loopware`）と判断ログ・`sync_meta`、既存 `.github/workflows/todoist-cleanup-bulk.yml` の本人選択の反映経路。Slack ボタンを使う時は §4 の署名・認証設定も必要。
+- 定時は318の `launchd/jarvis_todoist_318_runner.sh` に統合済み。旧313の定時2本を重ねて登録しない。配布しただけでは定時・送信・完了を有効にせず、下見から始める。
+
 ## AIオートメーション（作業フロー）
 
 <!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
@@ -24,7 +42,7 @@
 - 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
 <!-- flow-source:end -->
 
-- **FlowForge（移行期間の参考・読むだけ）**: [flow_HyQRXkqw8SMz_Jg1ipPsQVcp](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HyQRXkqw8SMz_Jg1ipPsQVcp)
+- **FlowForge（移行期間の参考・読むだけ）**: `FLOWFORGE_313_FLOW_URL`
 - 一覧・進捗: [`15_FlowForge全体系_進捗_20261010.md`](../../15_FlowForge全体系_進捗_20261010.md)
 - 設計の流れ図: [`flow.md`](./flow.md)（微修正はここを見て人が直す）
 - Phase1: [`docs/phase1-l1-digest.md`](./docs/phase1-l1-digest.md)
@@ -203,7 +221,7 @@
 ## 6. 成果物の置き場
 
 - このフォルダ: `logs/`
-- 外部正本: Todoist（コメント＋セクション）／`~/git-repos` のルール・skill
+- 外部正本: Todoist（コメント＋セクション）／`${JARVIS_REPO_DIR}` のルール・skill
 
 ## 7. 作業手順（チェックリスト）
 
@@ -217,33 +235,33 @@
 ### CLI
 
 ```bash
-cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+cd "${JARVIS_REPO_DIR}" && set -a && source .env.jarvis_private && set +a
 # 週の整理（本線・金曜 20:00）。引数なしは下見（Todoist・Supabase・Slack に書かない）
-~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_weekly.py
-~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_weekly.py --apply        # 本番（runner が金曜に呼ぶ）
-~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_weekly.py --undo list    # 7日以内に閉じた件
-~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_weekly.py --undo 2       # #2 を戻す（1,3／task_id／all）
+"${JARVIS_PYTHON_MAC}" scripts/jarvis_todoist_313_weekly.py
+"${JARVIS_PYTHON_MAC}" scripts/jarvis_todoist_313_weekly.py --apply        # 本番（runner が金曜に呼ぶ）
+"${JARVIS_PYTHON_MAC}" scripts/jarvis_todoist_313_weekly.py --undo list    # 7日以内に閉じた件
+"${JARVIS_PYTHON_MAC}" scripts/jarvis_todoist_313_weekly.py --undo 2       # #2 を戻す（1,3／task_id／all）
 # 手動で金曜以外に回す: T313_WEEKLY_FORCE=1 launchd/jarvis_todoist_313_digest_runner.sh
 # 以下は旧運用（手動のみ）
 # L1ダイジェスト（#consult）
-~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_digest.py --dry-run
-~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_digest.py
+"${JARVIS_PYTHON_MAC}" scripts/jarvis_todoist_313_digest.py --dry-run
+"${JARVIS_PYTHON_MAC}" scripts/jarvis_todoist_313_digest.py
 # 確認のみ一括 close
-~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_digest.py --apply --auto-close-confirm
+"${JARVIS_PYTHON_MAC}" scripts/jarvis_todoist_313_digest.py --apply --auto-close-confirm
 # 要判断（了承後・✅番号）
-TODOIST_313_AUTHOR=FRIDAY ~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_digest.py --apply --select '✅1'
+TODOIST_313_AUTHOR=FRIDAY "${JARVIS_PYTHON_MAC}" scripts/jarvis_todoist_313_digest.py --apply --select '✅1'
 # 期日超過（了承後・📅番号）
-~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_overdue.py --apply --select '📅3,📅5'
+"${JARVIS_PYTHON_MAC}" scripts/jarvis_todoist_313_overdue.py --apply --select '📅3,📅5'
 # 「残す」と答えたものを記録（直近の片付け／外で済んだ候補の #N。Todoist には触らない）
-~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_cleanup.py --keep 1,3
-~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_done_elsewhere.py --keep 2
+"${JARVIS_PYTHON_MAC}" scripts/jarvis_todoist_313_cleanup.py --keep 1,3
+"${JARVIS_PYTHON_MAC}" scripts/jarvis_todoist_313_done_elsewhere.py --keep 2
 # Slack返信拾い（クラウド）
 python3 scripts/jarvis_todoist_313_slack_ingest.py --dry-run
 # FRIDAY が実行する時は TODOIST_313_AUTHOR=FRIDAY（先頭が【FRIDAY】。既定は Jarvis）
 
-~/selenium_env/venv/bin/python scripts/jarvis_todoist_api.py update-status \
+"${JARVIS_PYTHON_MAC}" scripts/jarvis_todoist_api.py update-status \
   --task-id … --lane apps --status オーナー確認
-~/selenium_env/venv/bin/python scripts/jarvis_todoist_api.py complete-task \
+"${JARVIS_PYTHON_MAC}" scripts/jarvis_todoist_api.py complete-task \
   --lane apps --task-id … \
   --comment '【Jarvis】タスク完了したよ（確認のみクローズ）
 サマリ: …
