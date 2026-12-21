@@ -104,6 +104,33 @@ class SeriesTest(unittest.TestCase):
              patch.object(ss, "fetch", return_value='{"info":{"version":"2.0.0rc1"}}'):
             self.assertEqual(ss.inspect_tool(spec)["status"], "unavailable")
 
+    def test_python_allows_requires_python(self):
+        cases = [(">=3.10", (3, 9, 6), False), (">=3.10", (3, 14, 5), True), (">=3.9", (3, 9, 6), True),
+                 (">=3.7,!=3.8.*", (3, 8, 1), False), (">=3.7,!=3.8.*", (3, 9, 0), True),
+                 ("<3.10", (3, 9, 6), True), ("<3.10", (3, 10, 0), False), ("~=3.9", (3, 12, 0), True),
+                 ("~=3.9.1", (3, 10, 0), False), ("==3.*", (3, 11, 0), True), (None, (3, 9, 6), True),
+                 ("", (3, 9, 6), True), (">=3.9; extra", (3, 9, 6), True)]
+        for spec, py, ok in cases:
+            self.assertEqual(ss.python_allows(spec, py), ok, (spec, py))
+
+    def test_pypi_latest_for_running_python(self):
+        # pip 26.1+ は Python 3.10+。3.9 では 26.0.1 までしか入らない（2026-12 の precheck 'pip:pip:21.2.4->26.3.1'）
+        raw = json.dumps({"info": {"version": "26.3.1"}, "releases": {
+            "26.0.1": [{"requires_python": ">=3.9", "yanked": False}],
+            "26.1": [{"requires_python": ">=3.10", "yanked": False}],
+            "26.3.1": [{"requires_python": ">=3.10", "yanked": False}],
+            "26.2b1": [{"requires_python": ">=3.9", "yanked": False}],
+            "26.0.2": [{"requires_python": ">=3.9", "yanked": True}]}})
+        spec = {"name": "pip:pip", "package": "pip", "kind": "pypi",
+                "source": "https://example.invalid", "release_notes": "https://example.invalid"}
+        for py, expected in [((3, 9, 6), "26.0.1"), ((3, 14, 5), None)]:
+            with patch.object(ss.importlib.metadata, "version", return_value="21.2.4"), \
+                 patch.object(ss, "fetch", return_value=raw), \
+                 patch.object(ss.sys, "version_info", py):
+                r = ss.inspect_tool(spec)
+            self.assertEqual(r["id"], "pip:pip:21.2.4->26.3.1")
+            self.assertEqual(r.get("latest_for_this_python"), expected)
+
     def test_done_tool_version_skipped_but_new_release_eligible(self):
         old = {"id": "gh:1.0.0->2.0.0"}
         new = {"id": "gh:1.0.0->2.0.1"}
