@@ -77,3 +77,28 @@ Slack `#deal-active` を KURASHIFT の写しとして棚卸しする係（2026-1
 | 2026-11-06 | 実装①: `scripts/kurashift_deal_active_113.py`＋GHA `deal-active-113.yml`（手動・既定ドライラン） |
 | 2026-11-07 | 実装②: 月曜の「どうしますか？」カード（続ける／保留／見送り／完了）＋ consult-action の `d113:` 受け口 |
 | 2026-11-09 | 実装③: クローズ表示→7日後削除（Bot の投稿のみ）・休眠・手作業スレッドの紐付け（`config/deal_active_113_manual.yaml`） |
+
+## 人に渡す時に変える所
+
+書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`・GHA Secret）。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env) の「100室」の段。本体は `scripts/kurashift_deal_active_113.py`（GHA `deal-active-113.yml`）。
+
+- 変数 `DEAL_ACTIVE_CHANNEL` … 写し先の Slack `#deal-active` のチャンネル ID（未設定だとコードの既定＝作った人のチャンネル。下の「まだ変数になっていない所」参照）
+- 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY` … 相手の KURASHIFT（`kurashift_re_deals` ほか）が入った Supabase。値は Secret
+- 変数 `SLACK_BOT_TOKEN` … 相手のワークスペースの Bot（投稿・書き換え・削除・スレッド読み）。値は Secret
+- ボタンの署名鍵 `DEAL_ACTIVE_113_ACTION_TOKEN`（無ければ `PROPERTY_GATE_ACTION_TOKEN`）… GHA とダッシュボード（Vercel の `/api/slack/consult-action`）で同じ値にする。値は Secret
+- 手で立てたスレッドの紐付け `config/deal_active_113_manual.yaml` … 作った人の `#deal-active` の投稿の ts と案件の手掛かりが入っている。相手には空（`threads: []`）で渡し、相手のスレッドで書き直す
+- 時刻 … 毎朝 07:30 JST（`deal-active-113.yml` の cron）。月曜だけ「どうしますか？」カード
+- まだ変数になっていない所（渡す前に変数へ出すのが残り）:
+  - `#deal-active` の既定のチャンネル ID … 定数 `DEAL_ACTIVE_CHANNEL`（GHA の env に `DEAL_ACTIVE_CHANNEL` が無いので、今は既定が効く。相手の GHA には変数を足す）
+  - 案件一覧の画面の URL … 定数 `DEALS_UI`（作った人の KURASHIFT 画面）
+  - 投稿の名前と顔 … `AGENT_USERNAME` と `apps/jarvis-dashboard/data/slackCaptainFaces.json`（`chat:write.customize` が無い Bot なら効かない）
+- 未確認: ダッシュボード（Vercel）側に要る変数の全部（署名鍵は `apps/jarvis-dashboard/lib/dealActive113Core.ts` の `D113_SECRET_NAMES` で確認済み）
+
+## 入れる物の一覧
+
+- Python 3.11（GHA）。足す物: `supabase`・`pyyaml`（GHA の pip 行と同じ）
+- GHA の定時: `.github/workflows/deal-active-113.yml`（毎朝 07:30 JST・手動起動は既定ドライラン）と Secret `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`・`SLACK_BOT_TOKEN`・`DEAL_ACTIVE_113_ACTION_TOKEN`（または `PROPERTY_GATE_ACTION_TOKEN`）
+- Supabase の表: KURASHIFT の `kurashift_re_deals`（`summary_json.slack_deal_active` に ts を持つ）・`deal_events`・台帳 `comm_items`／`comm_links`
+- Slack アプリ: Bot を `#deal-active` に入れる。Interactivity の Request URL を相手のダッシュボードの `/api/slack/consult-action` に向ける（ボタンの受け口）
+- ダッシュボード: `apps/jarvis-dashboard` を Vercel に置き、署名鍵を同じ値で入れる
+- Mac では使わない（launchd なし）。手元で動かす時は `.env.jarvis_private` を読み込んでから `python scripts/kurashift_deal_active_113.py`（既定ドライラン）
