@@ -223,22 +223,62 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(peers, ["152", "254"])
         self.assertTrue(1 <= len(peers) <= 2)
 
-    def test_one_at_a_time_and_marks(self):
+    def test_one_at_a_time_when_max_active_is_1(self):
         self.team([agent("161", "甲係", "設計中"), agent("162", "乙係", "設計中")])
         q = eb.refresh(repo=self.repo, path=self.qpath)
-        self.assertEqual(eb.next_item(q)["id"], "161")
-        eb.mark(q, "161", "trial", "試運転開始")
-        self.assertEqual(eb.next_item(q)["id"], "161")  # 途中の物を返す
+        self.assertEqual(eb.next_item(q, max_active=1)["id"], "161")
+        eb.mark(q, "161", "trial", "試運転開始", max_active=1)
+        self.assertEqual(eb.next_item(q, max_active=1)["id"], "161")  # 空きが無ければ途中の物を返す
         with self.assertRaises(ValueError):
-            eb.mark(q, "162", "drafted", "")           # 同時に2体は進めない
-        eb.mark(q, "161", "skipped", "見送り")
-        self.assertEqual(eb.next_item(q)["id"], "162")
-        eb.mark(q, "162", "operational", "")
-        self.assertIsNone(eb.next_item(q))
+            eb.mark(q, "162", "drafted", "", max_active=1)           # 上限1なら2体目は断る
+        eb.mark(q, "161", "skipped", "見送り", max_active=1)
+        self.assertEqual(eb.next_item(q, max_active=1)["id"], "162")
+        eb.mark(q, "162", "operational", "", max_active=1)
+        self.assertIsNone(eb.next_item(q, max_active=1))
         with self.assertRaises(ValueError):
             eb.mark(q, "999", "trial", "")
         with self.assertRaises(ValueError):
             eb.mark(q, "161", "bogus", "")
+
+    def test_default_max_active_is_3_and_next_returns_head(self):
+        self.assertEqual(eb.MAX_ACTIVE, 3)
+        self.team([agent(str(160 + n), "係" + str(n), "設計中") for n in range(1, 6)])
+        q = eb.refresh(repo=self.repo, path=self.qpath)
+        for i in ("161", "162", "163"):
+            # 空きがある間は、次に新しく始める pending の先頭1件を返す
+            self.assertEqual(eb.next_item(q)["id"], i)
+            eb.mark(q, i, "drafted", "")
+        self.assertEqual([i["id"] for i in eb.active_items(q)], ["161", "162", "163"])
+        # 空きが無ければ進行中の先頭（優先順）を返す
+        self.assertEqual(eb.next_item(q)["id"], "161")
+        with self.assertRaises(ValueError):
+            eb.mark(q, "164", "drafted", "")                         # 4体目は断る
+        eb.mark(q, "162", "bugfix", "直し中")                         # 進行中どうしの段階替えは通る
+        eb.mark(q, "162", "operational", "")
+        self.assertEqual(eb.next_item(q)["id"], "164")               # 空いたら次の pending
+        eb.mark(q, "164", "trial", "")
+        eb.mark(q, "165", "drafted", "", max_active=4)               # 上限は引数で変えられる
+        self.assertEqual(len(eb.active_items(q)), 4)
+
+    def test_cli_max_active_and_active_command(self):
+        import contextlib, io
+        self.team([agent(str(160 + n), "係" + str(n), "設計中") for n in range(1, 4)])
+        eb.refresh(repo=self.repo, path=self.qpath)
+        orig = eb.queue_path
+        eb.queue_path = lambda: self.qpath
+        self.addCleanup(setattr, eb, "queue_path", orig)
+        self.assertEqual(eb.main(["mark", "--id", "161", "--stage", "drafted"]), 0)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(eb.main(["--max-active", "1", "mark", "--id", "162", "--stage", "drafted"]), 2)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(eb.main(["active"]), 0)
+        data = json.loads(out.getvalue())
+        self.assertEqual((data["max_active"], data["slots_left"], [a["id"] for a in data["active"]]), (3, 2, ["161"]))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            eb.main(["next"])
+        self.assertEqual(json.loads(out.getvalue())["id"], "162")
 
     def test_refresh_keeps_stage_and_history(self):
         self.team([agent("171", "甲係", "設計中"), agent("172", "乙係", "設計中")])

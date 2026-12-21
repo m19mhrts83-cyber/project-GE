@@ -3,7 +3,9 @@
 
   refresh    社員登記（apps/jarvis-dashboard/data/agentTeam.json）から「まだ動いていない社員」を
              優先順に並べ、~/.jarvis_state/spare_window/employee_queue.json に書く（リポの外）。
-  next       次の1体を返す。同時に進めるのは1体だけ（途中の物があればそれを返す）。
+  next       次の1体（先頭の1件だけ）を返す。同時に進めるのは MAX_ACTIVE 体まで（既定3・--max-active で変更）。
+             空きがあれば優先順で最初の pending（新しく始める1体）、空きが無ければ進行中の先頭。
+  active     進行中（drafted|trial|bugfix）の全員と空きの数を返す。
   mark       --id 社員 --stage drafted|trial|bugfix|operational|skipped --note '...'
   precheck   余り枠の窓（claude）が開いていて、進められる物がある時だけ exit 0。
   list       待ち行列を表示。
@@ -27,6 +29,7 @@ DOCS = "docs/AIエージェントチーム"
 STAGES = ("drafted", "trial", "bugfix", "operational", "skipped")
 IN_PROGRESS = ("drafted", "trial", "bugfix")  # 着手済み・まだ終わっていない
 DONE = ("operational", "skipped")
+MAX_ACTIVE = 3  # 同時に進める上限（2026-12-21 松野さんの方針で 1→3。--max-active で変えられる）
 TODO_STATUS = ("候補", "設計中", "製作中")     # 登記簿の段階（運用・運用確認・停止は対象外）
 STATUS_RANK = {"製作中": 0, "設計中": 1, "候補": 2}
 RUNNING = {"運用": 0, "運用確認": 1}
@@ -155,35 +158,38 @@ def load_queue(path=None):
     return queue if isinstance(queue, dict) and isinstance(queue.get("items"), list) else None
 
 
-def next_item(queue):
-    """同時に進めるのは1体。途中の物があればそれ、なければ優先順で最初の pending。"""
-    items = queue["items"]
-    for item in items:
-        if item.get("stage") in IN_PROGRESS:
-            return item
-    for item in items:
-        if item.get("stage", "pending") == "pending":
-            return item
-    return None
+def active_items(queue):
+    """進行中（drafted|trial|bugfix）の全員。優先順のまま。"""
+    return [i for i in queue["items"] if i.get("stage") in IN_PROGRESS]
 
 
-def mark(queue, emp_id, stage, note, now=None):
+def next_item(queue, max_active=MAX_ACTIVE):
+    """先頭の1件だけを返す。空きがあれば優先順で最初の pending（新しく始める1体）、
+    空きが無い・pending が無ければ進行中の先頭。何も無ければ None。"""
+    active = active_items(queue)
+    if len(active) < max_active:
+        for item in queue["items"]:
+            if item.get("stage", "pending") == "pending":
+                return item
+    return active[0] if active else None
+
+
+def mark(queue, emp_id, stage, note, now=None, max_active=MAX_ACTIVE):
     if stage not in STAGES:
         raise ValueError("stage must be one of " + "|".join(STAGES))
     target = next((i for i in queue["items"] if i["id"] == emp_id), None)
     if target is None:
         raise ValueError("unknown id " + emp_id)
-    current = next_item(queue)
-    if stage in IN_PROGRESS and target.get("stage", "pending") == "pending" and current is not None \
-            and current["id"] != emp_id and current.get("stage") in IN_PROGRESS:
-        raise ValueError("既に進行中の社員がいる（同時に進めるのは1体）: " + current["id"])
+    others = [i for i in active_items(queue) if i["id"] != emp_id]
+    if stage in IN_PROGRESS and target.get("stage") not in IN_PROGRESS and len(others) >= max_active:
+        raise ValueError("進行中が上限（同時に{}体）: {}".format(max_active, ",".join(i["id"] for i in others)))
     target["stage"], target["note"] = stage, note
     target.setdefault("history", []).append({"at": now_iso(now), "stage": stage, "note": note})
     queue["updated_at"] = now_iso(now)
     return target
 
 
-def precheck(now=None, window=None, path=None):
+def precheck(now=None, window=None, path=None, max_active=MAX_ACTIVE):
     """窓（claude）が開いていて、待ち行列に進める物がある時だけ open。"""
     window = window if window is not None else spare_window.status("claude", now=now)
     result = {"open": False, "window": window}
@@ -193,7 +199,7 @@ def precheck(now=None, window=None, path=None):
     queue = load_queue(path)
     if queue is None:
         queue = refresh(now=now, path=path)
-    item = next_item(queue)
+    item = next_item(queue, max_active)
     if item is None:
         result["reason"] = "queue_empty"
         return result
@@ -203,8 +209,10 @@ def precheck(now=None, window=None, path=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--max-active", type=int, default=MAX_ACTIVE,
+                        help="同時に進める上限（既定 {}）".format(MAX_ACTIVE))
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("refresh", "next", "precheck", "list"):
+    for name in ("refresh", "next", "precheck", "list", "active"):
         sub.add_parser(name)
     p = sub.add_parser("mark")
     p.add_argument("--id", required=True)
@@ -221,14 +229,20 @@ def main(argv=None):
                                   for i in todo[:5]]}, ensure_ascii=False, indent=2))
         return 0
     if args.command == "precheck":
-        result = precheck()
+        result = precheck(max_active=args.max_active)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0 if result["open"] else 1
     queue = load_queue()
     if queue is None:
         queue = refresh()
+    if args.command == "active":
+        active = active_items(queue)
+        print(json.dumps({"max_active": args.max_active, "slots_left": max(0, args.max_active - len(active)),
+                          "active": [{k: i.get(k) for k in ("rank", "id", "name", "stage", "note")} for i in active]},
+                         ensure_ascii=False, indent=2))
+        return 0
     if args.command == "next":
-        item = next_item(queue)
+        item = next_item(queue, args.max_active)
         print(json.dumps(item, ensure_ascii=False, indent=2))
         return 0 if item else 1
     if args.command == "list":
@@ -236,7 +250,7 @@ def main(argv=None):
             print("{:>2} {} {} [{}] {}".format(i["rank"], i["id"], i["name"], i.get("stage", "pending"), i.get("reason", "")))
         return 0
     try:
-        item = mark(queue, args.id, args.stage, args.note)
+        item = mark(queue, args.id, args.stage, args.note, max_active=args.max_active)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
