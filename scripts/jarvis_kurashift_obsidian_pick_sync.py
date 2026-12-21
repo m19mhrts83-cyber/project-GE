@@ -255,7 +255,7 @@ def find_matching_deal(sb: Any, s3_data: dict[str, Any]) -> dict[str, Any] | Non
     # 22P02 で同期全体が落ちる（毎回の inbox_poll で再発）ため、住所照合へ回す。
     if deal_id and _UUID_RE.match(deal_id):
         res = sb.table("kurashift_re_deals").select("*").eq("id", deal_id).maybe_single().execute()
-        if res.data:
+        if res is not None and res.data:  # 0 件は res が None（maybe_single）
             return res.data
 
     # Match by keywords in address/filename

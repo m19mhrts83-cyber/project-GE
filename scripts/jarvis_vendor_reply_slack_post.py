@@ -306,7 +306,9 @@ def mark_posted(ids: list[str]) -> None:
             .maybe_single()
             .execute()
         )
-        pl = dict((r.data or {}).get("payload") or {})
+        if r is None or not r.data:  # 行が消えていたら印を付けない（maybe_single の 0 件は None）
+            continue
+        pl = dict(r.data.get("payload") or {})
         pl["slack_vr_posted_at"] = now
         sb.table("triage_items").update(
             {"payload": pl, "updated_at": now}
@@ -330,7 +332,7 @@ def fetch_one(tid: str) -> dict[str, Any] | None:
         .maybe_single()
         .execute()
     )
-    return r.data
+    return r.data if r is not None else None  # 0 件は None（maybe_single）
 
 
 def main() -> int:
