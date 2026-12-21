@@ -1,5 +1,7 @@
 #!/bin/zsh
 # install: 神大家AIナビ 申込シートの取り込み（毎時 :05 ＋ Mac 起動・ログイン時に1回。12/21 松野さん「負荷が大きく増えないなら毎時」）
+# 毎時に取り込むのは 2027-01-15 まで。1/16 からは runner が毎日1回（0:05 の回、眠っていれば起きた後の最初の回）だけ取り込む。
+# plist は毎時のまま入れ替え不要。期限を変えるときは runner の KAMIOOYA_APPLICATION_SYNC_HOURLY_UNTIL の既定値（YYYY-MM-DD）を直す。
 # 毎日 0:05 に戻すとき: KAMIOOYA_APPLICATION_SYNC_DAILY=1 sh launchd/install_kamiooya_application_sync_launchd.sh
 # 専用 worktree（~/.jarvis_worktrees/kamiooya-application、origin/main を追う）を作り、
 # launchd はその中の runner を動かす。~/git-repos の main（未コミットの変更あり）は使わない。

@@ -96,7 +96,7 @@
 - 対象: 毎回「承認待ちで今の状態が条件に合う人」を全部拾う（取りこぼし防止）。前回の状態との差分（今回新たに支払い済みになった行）は件数として記録する。二重承認・二重メールは、承認の直前に承認待ちを読み直すことと `qa_application_auto_approvals`（user_id が主キー）で防ぐ。承認が失敗した人は次の回にもう一度、メールだけ失敗した人には送り直さない。
 - モード: `.env.jarvis_private` の `KAMIOOYA_APPLICATION_AUTO_APPROVE`（`off` / `dry-run` / `on`）。無ければ `dry-run`＝照らして件数を出すだけ（承認もメールもしない）。
 - 記録: `sync.log` の各行の後ろに件数（承認待ち・条件に合う・人の確認へ・承認・メール失敗）。名前・メール・番号は出さない。管理画面の申込シートの件数カードに「自動承認 今月・先月・最後の回」と、人の確認へ回った人がいれば注意。自動承認だけ失敗した日は #ops に1日1回。
-- 取り込みの間隔: `launchd/install_kamiooya_application_sync_launchd.sh` の既定を毎時 :05 にした（12/21 松野さん「負荷が大きく増えないなら毎時」）。入れ替えるまでは今の plist（毎日 0:05）のまま。毎日に戻すときは `KAMIOOYA_APPLICATION_SYNC_DAILY=1` で入れ直す。
+- 取り込みの間隔: `launchd/install_kamiooya_application_sync_launchd.sh` の既定を毎時 :05 にした（12/21 松野さん「負荷が大きく増えないなら毎時」）。毎時に取り込むのは **2027-01-15 まで**で、1/16 からは runner が毎日1回（0:05 の回。眠っていれば起きた後の最初の回）だけ取り込む＝plist の入れ替えは要らない（期限は runner の `KAMIOOYA_APPLICATION_SYNC_HOURLY_UNTIL`）。入れ替えるまでは今の plist（毎日 0:05）のまま。plist ごと毎日に戻すときは `KAMIOOYA_APPLICATION_SYNC_DAILY=1` で入れ直す。
 - 有効化の手順（松野さんの一言の後）: ① migration `20261221_qa_application_auto_approve.sql` を東京に当てる ② `raimo-auth` を deploy・`publish_raimo_1346.py`（管理画面の件数）③ `sh launchd/install_kamiooya_application_sync_launchd.sh`（毎時）④ `.env.jarvis_private` に `KAMIOOYA_APPLICATION_AUTO_APPROVE=on` ⑤ `--force` で1回回して `sync.log` の件数を見る。戻すときは ④ を `dry-run` か `off` に。
 
 本番反映（松野さんの了承後）:
