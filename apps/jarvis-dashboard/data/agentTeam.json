@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-21T16:42:54+09:00",
+  "updated": "2026-12-21T17:26:19+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -12,8 +12,8 @@
   },
   "counts": {
     "候補": 13,
-    "設計中": 13,
-    "製作中": 3,
+    "設計中": 12,
+    "製作中": 4,
     "運用確認": 8,
     "運用": 4,
     "停止": 9
@@ -976,9 +976,9 @@
       "department_name": "連絡・物件動向把握室",
       "genre_id": "property",
       "genre_name": "物件",
-      "status": "設計中",
+      "status": "製作中",
       "status_detail": "",
-      "status_icon": "🔵",
+      "status_icon": "🟠",
       "report": "report",
       "trigger": "イベント＋時間",
       "schedule": "deals進捗時",
@@ -14091,7 +14091,7 @@
             {
               "id": "113",
               "name": "物件買進め確認係",
-              "status": "設計中"
+              "status": "製作中"
             }
           ],
           "leads": [

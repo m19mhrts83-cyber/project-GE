@@ -1,6 +1,6 @@
 # 物件買進め確認係
 
-Slack `#deal-active` を KURASHIFT の写しとして棚卸しする係（2026-11-05 松野さん承認、設計中）。詳細は [`flow.md`](./flow.md)。
+Slack `#deal-active` を KURASHIFT の写しとして棚卸しする係（2026-11-05 松野さん承認。2026-12-21 から試運転＝製作中）。詳細は [`flow.md`](./flow.md)。
 
 ## AIオートメーション（作業フロー）
 
@@ -68,6 +68,32 @@ Slack `#deal-active` を KURASHIFT の写しとして棚卸しする係（2026-1
 2. 手順どおり処理（未定義なら止めて `#consult`）
 3. Slack に報告
 
+## 6b. 試運転版（2026-12-21・余り枠シリーズ③・dry-run のみ）
+
+流れ図 n01〜n08 の番号・順序・接続は変えず、読むだけで動く所から試運転にした。**本番の定時・Slack・Notion・Supabase への書き込みは何も足していない**（定時の登録・有効化は松野さんの了承後）。既存の `kurashift_deal_active_113.py`（毎朝の #deal-active 写し・月曜カード）には触れず、その関数（対象の判定・動いた日）をそのまま使う。
+
+```bash
+cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+python3 scripts/jarvis_deal_stall_113.py trial            # KURASHIFT の案件を読むだけ
+python3 scripts/jarvis_deal_stall_113.py trial --sample   # 架空の見本で動かす
+python3 scripts/jarvis_deal_stall_113.py status           # 直近の要約
+python3 -m unittest scripts/tests/test_deal_stall_113.py  # テスト（架空データのみ）
+```
+
+| 工程 | 試運転でやること | まだやらない |
+|---|---|---|
+| n01 | 手動起動・停止スイッチ `JARVIS_DEAL_STALL_113_DISABLE` を読む | 毎日10:00の定時の登録 |
+| n02 | `kurashift_re_deals`（と動いた日の元）を Supabase から**読むだけ**。読めなければ failed（停滞0件と扱わない） | 画面のスクレイピング（下書きの Playwright は不採用） |
+| n03・n04 | 対象を絞り、14日動きなし・次回確認日超過・内見日超過を停滞に。優先度は日数のルール（高 30日以上／中 21日以上か内見日超過／低） | 閾値の確定（21・30 は仮置き） |
+| n05 | 定型文の要約（AI なし）。物件名・地名・金額は出さず件数・段階・伏せた印だけ | AI での整形 |
+| n07 | ローカルの記録だけ | Notion／管理 DB への追記 |
+| n08 | 報告の型の文字を画面に出す | Slack #report／#ops への投稿 |
+| n06 | （人の判断。求めない。回答の受け口は既存の月曜カード） | |
+
+- 記録: `~/git-repos/.jarvis_state/113/`（`runs/<run_id>.json`・`daily_log.jsonl`・`latest.json`）。見本は `latest.json` を上書きしない。
+- 報告の型（共通）: 1行目 `【113 物件買進め確認係：…】状態｜件｜次`。試運転の間は Slack に投稿しない。
+- 本番へ上げる前に要る物: ①流れ図 U1〜U6 の確認（優先度の線・本番の保存先・既存の月曜カードとの重なり）②定時にするなら launchd/GHA の登録（松野さんの了承後）③昇格は `employee_buildout.py mark --id 113 --stage operational`（本人了承後）。
+
 ## 7. 改善ログ
 
 | 日付 | 変更 |
@@ -77,6 +103,7 @@ Slack `#deal-active` を KURASHIFT の写しとして棚卸しする係（2026-1
 | 2026-11-06 | 実装①: `scripts/kurashift_deal_active_113.py`＋GHA `deal-active-113.yml`（手動・既定ドライラン） |
 | 2026-11-07 | 実装②: 月曜の「どうしますか？」カード（続ける／保留／見送り／完了）＋ consult-action の `d113:` 受け口 |
 | 2026-11-09 | 実装③: クローズ表示→7日後削除（Bot の投稿のみ）・休眠・手作業スレッドの紐付け（`config/deal_active_113_manual.yaml`） |
+| 2026-12-21 | 試運転版（dry-run）を追加（§6b）。`scripts/jarvis_deal_stall_113.py`・テスト。読むだけ・送信なし・削除なし・本番の表なし。flow.json の n01〜n08 を埋め、段階を 設計中 → 製作中。定時は未登録 |
 
 ## 人に渡す時に変える所
 
