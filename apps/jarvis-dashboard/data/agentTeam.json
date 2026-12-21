@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-21T18:27:18+09:00",
+  "updated": "2026-12-21T18:53:07+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -12,9 +12,9 @@
   },
   "counts": {
     "候補": 13,
-    "設計中": 12,
+    "設計中": 11,
     "製作中": 4,
-    "運用確認": 8,
+    "運用確認": 9,
     "運用": 4,
     "停止": 9
   },
@@ -3765,17 +3765,17 @@
       "department_name": "品質・タスク運用管理室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "設計中",
+      "status": "運用確認",
       "status_detail": "",
-      "status_icon": "🔵",
+      "status_icon": "🟡",
       "report": "",
       "trigger": "時間",
       "schedule": "",
       "tool_assigned": "",
       "tool_fit": "",
       "tool_notes": "",
-      "note": "2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）",
-      "summary": "2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）",
+      "note": "2026-12-21 松野さん回答（#ai-hub・4問すべておすすめ）で 設計中→運用確認。②の知らせは Watch で答えられる DM が主・#consult は件数1行。n13〜n15 を正式工程に。①の材料はラス隊長の Orca 定時で処理。2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）",
+      "summary": "2026-12-21 松野さん回答（#ai-hub・4問すべておすすめ）で 設計中→運用確認。②の知らせは Watch で答えられる DM が主・#consult は件数1行。n13〜n15 を正式工程に。①の材料はラス隊長の Orca 定時で処理。2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）",
       "flow_summary": "",
       "builder_tag": "",
       "mixup_kind": "",
@@ -3785,7 +3785,7 @@
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/DJc5DtKvcq5ZgjiV",
       "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_HMy15MUxWiSpw5QgAPYa_8e4",
       "permissions": {
-        "can_do": "2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）",
+        "can_do": "2026-12-21 松野さん回答（#ai-hub・4問すべておすすめ）で 設計中→運用確認。②の知らせは Watch で答えられる DM が主・#consult は件数1行。n13〜n15 を正式工程に。①の材料はラス隊長の Orca 定時で処理。2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todois",
         "methods": [
           {
             "name": "外部連携（API）",
@@ -12996,7 +12996,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）"
+        "role_split": "2026-12-21 松野さん回答（#ai-hub・4問すべておすすめ）で 設計中→運用確認。②の知らせは Watch で答えられる DM が主・#consult は件数1行。n13〜n15 を正式工程に。①の材料はラス隊長の Orca 定時で処理。2026-12-05 313の定時（週の整理＝金曜の朝・閉じ漏れ検知＝毎朝）を毎朝10:30の runner に統合。2026-11-22 フロー設計（FlowForge 承認済み15ノード）。2026-11-23 フォルダ作成・Phase 1（読むだけ・手動）実装 scripts/jarvis_todoist_318_triage.py。定期起動は launchd 毎朝10:30（登録済み）"
       },
       {
         "side": "ai_only",
@@ -14628,7 +14628,7 @@
             {
               "id": "318",
               "name": "Todoist消化係（仮）",
-              "status": "設計中"
+              "status": "運用確認"
             }
           ],
           "leads": [

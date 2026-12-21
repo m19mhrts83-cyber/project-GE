@@ -35,7 +35,7 @@ flowchart LR
 | node_5cc62if9 前回から変化なしの除外 | プログラム | `snapshot`／`detect_change` | 実装 |
 | node_classify タスクの3分類判定 | AI（この実行の Claude Code）＋プログラム | `classify`（ルール）→ `--ai-answers`（AI の見直し） | 実装 |
 | sub_execute／node_run_a／node_halt_check | AI（この実行の Claude Code）＋プログラム | `jarvis_todoist_318_work`: 2-2 `precheck`（始める前）→ `work/packet.json` → Claude Code が作業 → `import_results`（2-2 取り込む直前・成果物を `work/` へ） | 実装（`--execute-auto` の時だけ。範囲は調査・資料確認・文面下書き） |
-| node_znkxTG8H #consult へ通知 | 外部サービス | `handoff.consult_text`→`drafts/`。送るのは `--send-slack`＋`--publish` の時だけ | 実装（既定は案の保存） |
+| node_znkxTG8H #consult へ通知 | 外部サービス | `handoff.consult_text`→`drafts/`。**件数1行だけ**（2026-12-21 松野さん・答えは DM が主）。送るのは `--send-slack`＋`--publish` の時だけ | 実装（既定は案の保存） |
 | （2026-12-09 追加）答え待ちの番号選択 DM | プログラム＋外部サービス（Slack DM）＋人間 | `jarvis_todoist_318_watch_ask`: 読み戻しの直し → 返事の取り込み → 7日で保留 → 古い順に3件（DM 前に 313 の A で済みを閉じる）→ DM。答えは owner_decisions → GHA reflect | 実装（orca_bot: 318 は送る箱 `watch_outbox.json` まで → ラス隊長の Orca 定時が `jarvis_todoist_318_watch_send.py send` で送る → ボタンの答えと、`replies` が読んだスレッドの番号・言葉の返事は watch_ask_picks → 翌朝 318 が取り込み。鍵を替えた時刻 `links_valid_from` より前の答えの無い問いは聞き直す） |
 | node_human_review /313/bulk で判断 | 人間 | `sync_meta.todoist_318_bulk_queue` → `jarvis_todoist_cleanup_bulk.py` が画面へ。回答は owner_decisions → `fetch_owner_answers` で読み戻し | 実装（載せるのは `--publish` の時だけ） |
 | （③の渡し先）312 今週の9件 | プログラム | `sync_meta.todoist_318_weekly_handoff` → `jarvis_todoist_weekly_pick.py` の候補 | 実装（載せるのは `--publish` の時だけ） |
@@ -43,6 +43,7 @@ flowchart LR
 | node_comment Todoist コメント反映 | 外部サービス | `jarvis_todoist_318_comment.write_comments`（保存後・変化のある件だけ・重複確認・応答不明は照合待ち・317 除外の確認） | 実装（書くのは `--write-comments` の時だけ） |
 | end 日次結果判定・報告 | プログラム | success／partial／failed／stopped の判定、`#ai-hub` 報告案の保存（送るのは `--send-slack` の時だけ） | 実装 |
 
+> 2026-12-21（2）: 松野さんの答えで n13〜n15 を確定、#consult は件数1行、① の材料はラス隊長の Orca 定時（入口 `scripts/jarvis_todoist_318_work.py check`）。
 > 2026-12-21: `flow.json` を実物照合版にした（n01〜n12 を実装・実ログで埋め、図に無かった n13 答え待ちDM・n14 済み検出・n15 30日動きなし一覧を仮置き、n16 313 定時分を追加）。未決は `flow.json` の `unconfirmed`。
 
 ## やらないこと（いまの範囲）

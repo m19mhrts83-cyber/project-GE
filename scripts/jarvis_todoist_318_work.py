@@ -325,3 +325,49 @@ def format_work_comment(r: dict[str, Any], run_id: str, prefix: str, id_label: s
                  "必要な判断: 進めてよいか（承認されるまで自動で再実行しない）"]
     lines.append(f"{id_label}{run_id}")
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# 入口（2026-12-21 松野さん U7=A: ① の材料はラス隊長の Orca 定時で処理する）
+#   check   材料に、まだ結果を書いていない件がある時だけ exit 0（Orca 定時の precheck 用。AI を呼ばない）
+#   status  件数だけ表示（題は出さない）
+# ---------------------------------------------------------------------------
+
+
+def pending_items(packet: dict[str, Any], results: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """結果（results.json）にまだ無い材料。work_id で照合する。"""
+    done = {str(r.get("work_id")) for r in ((results or {}).get("results") or []) if isinstance(r, dict)}
+    return [i for i in packet.get("items") or [] if isinstance(i, dict) and str(i.get("work_id")) not in done]
+
+
+def _read_results(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    d = json.loads(path.read_text(encoding="utf-8"))
+    return d if isinstance(d, dict) else None
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse  # noqa: PLC0415
+
+    default_dir = Path(__file__).resolve().parents[1] / ".jarvis_state" / "todoist_318" / "work"
+    ap = argparse.ArgumentParser(description="318 ① の材料（work/packet.json）の確認。AI・外部は呼ばない")
+    ap.add_argument("command", choices=("check", "status"))
+    ap.add_argument("--work-dir", default=str(default_dir), help="既定 <repo>/.jarvis_state/todoist_318/work")
+    args = ap.parse_args(argv)
+    work = Path(args.work_dir).expanduser()
+    try:
+        packet = read_packet(work / "packet.json")
+        results = _read_results(work / "results.json")
+    except (OSError, ValueError) as e:
+        print(f"318 ①の材料: 読めない（{type(e).__name__}）")
+        return 2
+    pend = pending_items(packet, results)
+    print(f"318 ①の材料: 全{len(packet.get('items') or [])}件／未処理{len(pend)}件")
+    if args.command == "check":
+        return 0 if pend else 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

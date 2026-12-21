@@ -14,7 +14,7 @@ Phase 3 準備として【318】コメント（`--write-comments`）と 10:30 �
 ① の自律実行（ノード2-1・2-2）は `--execute-auto` の時だけ。範囲は調査・資料確認・文面下書きまでで、成果物は内部（`work/`）に保存する。
 **有効にするかは松野さんが決める**（[`PROGRESS.md`](./PROGRESS.md) の先頭の表）。
 
-- 状態: **設計中**（registry の status は変えない。昇格は松野さんの了承後）
+- 状態: **運用確認**（2026-12-21 松野さん了承で 設計中→運用確認・owner_decisions 2936。運用への昇格も松野さんの了承後）
 - 設計の正本: FlowForge `FLOWFORGE_318_FLOW_URL`（承認済み 15 ノード・11 接続）。各ノードの説明文が仕様。読み方は [`flow.md`](./flow.md)
 - 仕様を変えたい時は独断で変えない。300 ラス隊長に相談する
 - 実装: `scripts/jarvis_todoist_318_triage.py`（本体）・`scripts/jarvis_todoist_318_handoff.py`（Phase 2 の部品）・`scripts/jarvis_todoist_318_comment.py`（【318】コメント）・`scripts/jarvis_todoist_morning_slot.py`（朝枠の排他）／基準: `config/todoist_318_criteria.yaml`／テスト: `scripts/tests/test_todoist_318_triage.py`・`test_todoist_318_phase2.py`・`test_todoist_318_phase3.py`
@@ -88,7 +88,7 @@ Phase 3 準備として【318】コメント（`--write-comments`）と 10:30 �
   - ② → `/313/bulk`: 回答待ちの ② を CleanupCard と同じ形で `sync_meta.todoist_318_bulk_queue` に置く（`--publish` の時だけ）。既存の `jarvis_todoist_cleanup_bulk.py`（GHA 30分ごと）が画面の材料に混ぜる。選んだ結果は既存どおり owner_decisions に残り、完了・削除・日を変えるは既存の reflect が反映する
   - ③ → 312「今週の9件」: `sync_meta.todoist_318_weekly_handoff`（`--publish` の時だけ）。週次ピックが候補に入れ、理由「318: 本人の操作が要る」を付ける（🤖 の件でも入る）
     - 週次側で判断の重さを付ける（2026-11-23）: ③（本人の操作）は「すぐ決まる」の手がかり、大規模（週次へ）は「じっくり」の手がかり（`config/todoist_weekly_weight.yaml`）。じっくりは週1件・火金の枠、すぐ決まるは月→水→金に前倒し
-  - 通知・報告の案: `#consult`（新しく待ちに入った件だけ・1回だけ）と `#ai-hub`（終了報告）。`drafts/` に保存。**送るのは `--send-slack` の時だけ**。`#consult` は `--publish` で画面に載っていない時は送らない
+  - 通知・報告の案: `#consult`（新しく待ちに入った件の**件数1行だけ**・2026-12-21〜。答えは DM が主）と `#ai-hub`（終了報告）。`drafts/` に保存。**送るのは `--send-slack` の時だけ**。`#consult` は `--publish` で画面に載っていない時は送らない
   - 313 との分担（2026-11-24〜）: 318＝やり切る・判断を聞く、313＝金曜の「週の整理」（済みました・やめる提案）だけ。313 の毎晩 20:00 片付けは停止
   - 313 との二重質問の防止（同じタスクは片方だけ）: 313 の週の整理が /313/bulk に載せた件（`.jarvis_state/todoist_313_weekly.json` の `b_ids`・8日以内）と、旧 20:00 片付けが36時間以内に出した件は 318 が載せない。318 が載せた件（`bulk_queue.json` の published=true）は 313 の片付けが出さない。313 の状態が読めない時は ② を載せない（部分成功）
 - **やること（Phase 3 準備・既定はオフ）**
@@ -190,12 +190,44 @@ python3 -m unittest scripts/tests/test_todoist_318_flow.py                      
 
 - 試運転で確かめること: run の `mode=dry`・`writes` が todoist／slack／supabase とも 0・`flags` が全部 false・本番の `history.json` が変わらない。DM・#ai-hub は `drafts/` の案だけ。
 - 流れ図: n01〜n12 は FlowForge の番号のまま実物で埋めた。実装済みで図に無かった n13 答え待ちDM・n14 済み検出・n15 30日動きなし一覧は**仮置き**、n16 313 定時分は 12/5 決定済み。決まっている事は `decided`（D1〜D4）、本人に聞く事は `unconfirmed`（U1〜U3・U6・U7）。
-- 本番へ上げる前に要る物: 登記の段階を上げるか（U2）は松野さんが決める。昇格は `employee_buildout.py mark --id 318 --stage operational`（本人了承後）。
+- 2026-12-21 の松野さんの答えで U2・U3・U6・U7 は決まった（§6c）。運用への昇格は `employee_buildout.py mark --id 318 --stage operational`（本人了承後）。
+
+## 6c. 松野さんの答え（2026-12-21・#ai-hub「8番〜11番はAでいいです。」・owner_decisions 2936〜2939）
+
+| 問い | 答え | 反映 |
+|---|---|---|
+| U2 段階 | A 運用確認へ | registry・状態マーカー・状態ボード・チーム索引・ダッシュ（agentTeam.json） |
+| U3 ② の知らせ方 | A DM が主・#consult は件数1行 | `jarvis_todoist_318_handoff.consult_text` を1行に（題を並べない）。/313/bulk と 312 週次は受け口として残す。送る条件（`--publish`＋`--send-slack`・新規がある時だけ）は変えない |
+| U6 n13〜n15 | A 正式な工程に | flow.json の n13 DM・n14 済み検出・n15 30日動きなし一覧を確定 |
+| U7 ① の材料 | A ラス隊長の Orca 定時で処理 | 入口 `scripts/jarvis_todoist_318_work.py check`（下） |
+
+### 30日動きなし一覧の置き場と読み方（大佐・水・土 8:30 の点検）
+
+- 置き場: `~/git-repos/.jarvis_state/todoist_318/colonel_stale.json`（題を含むので非公開。リポに入れない）。毎朝 10:30 の 318 が作り直す。
+- 形: `run_id`・`new`（今回初めて印）・`continuing`（前回から続く）・`unknown`（読めず今回外した）・`items[]`（`task_id`・`title`・`last_activity_day`・`owner_answer`）。件数は毎朝の #ai-hub の「大佐へ回す（30日動きなし）」の1行と同じ。
+- 読み方: `new` を先に見る。`owner_answer` がある物は松野さんの答えに従う（残すなら触らない）。明らかに終わった物は済み検出の一覧 `done_likely.md` と同じ決まりで大佐が閉じて事後報告、迷う物は松野さんに聞く（318 の DM に載せるなら次の朝の答え待ちに入る）。318 自身は印付け・コメント・閉じるをしない。
+- 読み口: `python3 -c "import json;d=json.load(open('$HOME/git-repos/.jarvis_state/todoist_318/colonel_stale.json'));print(d['new'],d['continuing'],d['unknown'])"`（件数だけ。題を Slack に貼らない）。
+
+### ① の材料をラス隊長の Orca 定時で処理する（U7・登録は大佐）
+
+1. 毎朝 10:30 の 318（`--execute-auto` 付き）が、2-2 を通った ① の件を `.jarvis_state/todoist_318/work/packet.json` に出す（最大15件・3日で古くなり出し直す）。
+2. ラス隊長の Orca 定時の precheck が `python3 ~/git-repos/scripts/jarvis_todoist_318_work.py check` を打つ。未処理の材料がある時だけ exit 0（無ければ 1・読めなければ 2。AI を呼ばない・題を出さない）。
+3. 起きたラス隊長（Claude Code）は packet の `note` と各 item の `allowed_actions` の範囲（調査・資料確認・文面下書き）だけで作業し、`work/results.json` を書く。対外送信・削除・支払い・契約・マージ・デプロイ・他エージェントへの依頼・コード修正・PR は `requested_operations` に書いて `needs_decision`。
+4. 取り込み: `run --execute-auto --work-results .jarvis_state/todoist_318/work/results.json --publish --write-comments`（`--send-slack` は付けない。#ai-hub の報告は朝の回だけ）。2-2 を通った結果だけ `work/<task_id>/<run_id>/` に保存・【318】コメント。②③へ移った物は翌朝の DM／週次へ。
+
+大佐に登録してもらう定時の案（時刻は 313 の時間帯 10:15–11:30 の後）:
+
+```
+orca automations create --bot "300品質・タスク_ラス隊長" --name "318 ①の材料の処理" --trigger "0 12 * * *" --runs-in new \
+  --precheck "python3 ~/git-repos/scripts/jarvis_todoist_318_work.py check" \
+  --prompt "318 の ① の材料を処理する。~/git-repos/.jarvis_state/todoist_318/work/packet.json を読み、note と各 item の allowed_actions の範囲（調査・資料確認・文面下書き）だけで作業して work/results.json を書く。対外送信・削除・支払い・契約・マージ・デプロイ・他エージェントへの依頼・コード修正・PR はしない（要るなら requested_operations に書いて status=needs_decision）。Todoist は閉じない。書いたら cd ~/git-repos && set -a && source .env.jarvis_private && set +a && ~/selenium_env/venv/bin/python scripts/jarvis_todoist_318_triage.py run --execute-auto --work-results .jarvis_state/todoist_318/work/results.json --publish --write-comments を実行し、件数の1行だけ報告する（題は書かない）。"
+```
 
 ## 7. 改善ログ
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-21 | 松野さんの答え（U2・U3・U6・U7 すべて A・owner_decisions 2936〜2939）: 設計中→運用確認／#consult は件数1行（答えは DM が主）／n13〜n15 を正式な工程に・30日動きなし一覧は大佐の水・土の点検で使う／① の材料はラス隊長の Orca 定時で処理（入口 `jarvis_todoist_318_work.py check`・登録は大佐）（§6c） |
 | 2026-12-21 | 社員の具体化（アイテム520）: 作り直さず、試運転（dry-run・state は写し）を1回・書き込み0を確認。flow.json を実装・実ログに合わせて埋め（16工程・25接続）、仮置き n13〜n15 と未決 U2・U3・U6・U7 を残した。照合テスト `scripts/tests/test_todoist_318_flow.py`（§6b） |
 | 2026-12-19 | ラス隊長決定: 未回答DMが10件超の日は新規DMを止め、ログだけに記録。送信72時間で既存の週次リスト（318 weekly_handoff → 312 今週の9件の候補）へ「DM未回答（週次で判断）」として渡す。問いIDを残し再DMしない。送信見送り中・週次移行後も番号返信を取り込み、回答後は週次から外す。設定は watch_ask YAML の max_pending／hold_after_days（差し替え印） |
 | 2026-11-22 | FlowForge でフロー設計（たたき台→承認済み 15 ノード） |

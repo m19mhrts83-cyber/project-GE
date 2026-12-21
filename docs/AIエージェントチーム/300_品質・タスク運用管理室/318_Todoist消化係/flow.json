@@ -3,7 +3,7 @@
   "agent_id": "318",
   "flow_id": "318-from-flowforge",
   "title": "318 Todoist消化係 自動化ワークフロー（FlowForge から移した下書き）",
-  "version": "2026-12-21 実物照合版（毎朝10:30の本番と試運転 dry-run に合わせて工程を埋めた）。番号 n01〜n12 は FlowForge のまま、n13〜n16 は実装済みで図に無かった工程を仮置きで足した",
+  "version": "2026-12-21 松野さんの答え（U2・U3・U6・U7 すべて A）を反映",
   "reference_date": "2026-12-06",
   "purpose": "Todoist内の未完了タスクを優先順位順に抽出し、AIによる自律処理と人間による確認を組み合わせて計画的に消化・記録するフロー。",
   "plain": {
@@ -219,8 +219,8 @@
       "actor": "AI",
       "runtime_ai": true,
       "source_kind": "claude/think",
-      "executor": "jarvis_todoist_318_work（precheck → work/packet.json → Claude Code → import_results）。--execute-auto の時だけ",
-      "trigger": "n05 の ① で --execute-auto がある時",
+      "executor": "jarvis_todoist_318_work（材料出し: 毎朝の run --execute-auto → work/packet.json）→ ラス隊長の Orca 定時（precheck: jarvis_todoist_318_work.py check）で Claude Code が作業し results.json → run --execute-auto --work-results で取り込み",
+      "trigger": "ラス隊長の Orca 定時（未処理の材料がある時だけ。登録は大佐・U8）",
       "input": "① の件・作業範囲 D-20261123-318-work-scope",
       "process": "①分類のみ実行する。採用済み基準と作業権限を確認し、調査・資料確認・文面下書き・許可範囲のコード修正・テスト・セルフレビュー・PR作成を行う。他エージェントへの新規依頼は別途承認。60分・5件の上限を守り、完了できない作業は進捗・成果物・残作業を記録する。大規模案件は本格実装せず週次計画へ引き渡す。Todoistは閉じない。\n（FlowForge の補足: Aタスク自律実行）",
       "output": "work/ の成果物（調査・資料確認・文面下書き）・状態（やり切った／途中／②へ／③へ／週次へ）",
@@ -229,11 +229,11 @@
       "success": "① の件が done／partial で記録",
       "partial": "途中で上限 → 残作業を記録",
       "failure": "成果物の取り込み失敗 → 捨てて記録（work_discarded）",
-      "decision": "範囲は採用済みの『調査・資料確認・文面下書きまで』。FlowForge の『コード修正・テスト・PR』は入れていない（D2）",
+      "decision": "範囲は採用済みの『調査・資料確認・文面下書きまで』（D2）。処理するのはラス隊長の Orca 定時（D8）",
       "implementation": "稼働",
       "confirmed": "実物で照合（今日は ① 0件で動かず）",
       "run_state": "未実行（対象0）",
-      "evidence": "実物照合 2026-12-21: 2026-12-21 10:30 定時（live・4フラグ）・2026-12-21 18:22 試運転（dry-run・state は /tmp の写し・書き込み0） とも result=success。定時は --execute-auto 付き。今日は ① が 0 件で packet_out 0。定時の launchd では AI を呼ばない（材料を出すまで）。材料（work/packet.json）は毎朝出る。results.json の最終更新は 2026-12-20 10:34 で、誰がいつ Claude Code で処理する決まりかは文書に無い（U7）",
+      "evidence": "実物照合 2026-12-21: 2026-12-21 10:30 定時（live・4フラグ）・2026-12-21 18:22 試運転（dry-run・state は /tmp の写し・書き込み0） とも result=success。定時は --execute-auto 付き。今日は ① が 0 件で packet_out 0。定時の launchd では AI を呼ばない（材料を出すまで）。材料は毎朝出る。処理はラス隊長の Orca 定時（D8・登録待ち U8）",
       "plain_title": "AI だけで進められる物を進める"
     },
     {
@@ -267,7 +267,7 @@
       "source_id": "318-FF-node_znkxTG8H",
       "number": 8,
       "lane": "main",
-      "title": "Slack #consultへ判断依頼を通知",
+      "title": "Slack #consult へ件数1行（② の答えは DM が主）",
       "actor": "外部サービス",
       "runtime_ai": false,
       "source_kind": "tool/notify",
@@ -275,18 +275,18 @@
       "trigger": "② の新しい件がある時",
       "input": "② の件（題・推奨・理由・期限・/313/bulk へのリンク）",
       "process": "②判断対象があり、既存の送信承認ルールで許可された場合のみSlack #consultへ判断依頼を通知する。通知内容は対象件数・タスク名・推奨案・判断理由・期限・/313/bulkへの回答リンク。回答操作はSlack上で完結させず、既存の判断画面で行う。既存313の通知と重複しないようにする。送信権限・連携方法が未確認の場合は外部送信せず、通知案を内部ログに保存する。③本人作業はこの判断依頼通知の対象外。",
-      "output": "#consult に1通（新規 ② がある時）・無い時は送らない",
+      "output": "#consult に件数1行（新しく待ちに入った件・合計・/313/bulk のリンク。題は並べない）。新規0なら送らない",
       "screen": "/313/bulk（n09）",
       "report": "#consult",
       "success": "新規 ② を1通で知らせた／0件なら送らない",
       "partial": "送信失敗 → 案を drafts/ に残す",
       "failure": "なし（送信できない時は案の保存）",
-      "decision": "② の知らせ方が #consult・答え待ちDM（n13）・/313/bulk・312 週次の4つに分かれている（U3）",
+      "decision": "② の答えは Watch で答えられる DM（n13）が主。#consult は件数1行（D6）",
       "implementation": "稼働",
       "confirmed": "実物で照合（今日は新規0で送らず）",
       "run_state": "成功（送信0）",
-      "evidence": "実物照合 2026-12-21: 2026-12-21 10:30 定時（live・4フラグ）・2026-12-21 18:22 試運転（dry-run・state は /tmp の写し・書き込み0） とも result=success。定時は consult_new 0・consult_sent false。試運転は送らない",
-      "plain_title": "判断の依頼を Slack で知らせる"
+      "evidence": "実物照合 2026-12-21: 2026-12-21 10:30 定時（live・4フラグ）・2026-12-21 18:22 試運転（dry-run・state は /tmp の写し・書き込み0） とも result=success。定時は consult_new 0・consult_sent false。試運転は送らない。2026-12-21 D6 で件数1行へ変更（consult_text）。dry-run で1回確認",
+      "plain_title": "判断待ちの件数を Slack で知らせる"
     },
     {
       "id": "n09",
@@ -396,7 +396,7 @@
       "id": "n13",
       "number": 13,
       "lane": "main",
-      "title": "答え待ちの番号選択 DM（古い順3件）",
+      "title": "答え待ちの番号選択 DM（古い順3件・② の主な受け口）",
       "plain_title": "答えを待っている物を DM で聞く",
       "actor": "外部サービス",
       "runtime_ai": false,
@@ -412,7 +412,7 @@
       "failure": "答えの表が読めない時は保留にしない",
       "decision": "72時間答えが無ければ 312 週次へ（再DMしない）",
       "implementation": "稼働",
-      "confirmed": "仮置き（FlowForge の承認済み15ノードに無い・2026-12-09 追加）",
+      "confirmed": "確定（D7・2026-12-21 松野さん）",
       "run_state": "成功",
       "evidence": "実物照合 2026-12-21: 2026-12-21 10:30 定時（live・4フラグ）・2026-12-21 18:22 試運転（dry-run・state は /tmp の写し・書き込み0） とも result=success。定時は 3 件送信・待ち 18。試運転は案だけ（drafts/<run_id>_watch.txt）",
       "source_id": "318-added-n13"
@@ -437,7 +437,7 @@
       "failure": "なし",
       "decision": "閉じるかは本人（n09／n13）",
       "implementation": "稼働",
-      "confirmed": "仮置き（FlowForge に無い）",
+      "confirmed": "確定（D7・2026-12-21 松野さん）",
       "run_state": "成功",
       "evidence": "実物照合 2026-12-21: 2026-12-21 10:30 定時（live・4フラグ）・2026-12-21 18:22 試運転（dry-run・state は /tmp の写し・書き込み0） とも result=success。定時は確認 8・済みらしい 2。試運転は 0（dry では回らない）",
       "source_id": "318-added-n14"
@@ -456,13 +456,13 @@
       "input": "未完了一覧・更新日・最後のコメント日",
       "output": "大佐向け一覧（新規・継続・未確認）",
       "screen": "なし",
-      "report": "#ai-hub の1行",
+      "report": "#ai-hub の1行（件数）。一覧の中身は大佐が非公開の置き場で読む",
       "success": "一覧を更新",
       "partial": "日時不明は未確認に数える",
       "failure": "なし",
-      "decision": "一覧を受けて誰が何をするか（U6）",
+      "decision": "大佐が水・土 8:30 の点検で colonel_stale.json を読み、動かす／閉じる候補／松野さんへ聞くを分ける（D7）。318 は印付け・閉じるをしない",
       "implementation": "稼働",
-      "confirmed": "仮置き（FlowForge に無い）",
+      "confirmed": "確定（D7・2026-12-21 松野さん）",
       "run_state": "成功",
       "evidence": "実物照合 2026-12-21: 2026-12-21 10:30 定時（live・4フラグ）・2026-12-21 18:22 試運転（dry-run・state は /tmp の写し・書き込み0） とも result=success。継続 58・新規 0",
       "source_id": "318-added-n15"
@@ -698,6 +698,30 @@
       "item": "② の分類は 62_『聞く基準』（印が無い物は①）",
       "by": "2026-11-27 ラス隊長決定（D-20261127-62-ask-criteria）",
       "note": "n05"
+    },
+    {
+      "id": "D5",
+      "item": "登記の段階を 設計中 → 運用確認",
+      "by": "2026-12-21 松野さん（#ai-hub・『8番〜11番はAでいいです。』）・owner_decisions 2936",
+      "note": "U2=A"
+    },
+    {
+      "id": "D6",
+      "item": "② の知らせは Watch で答えられる DM（n13）が主。#consult（n08）は件数1行だけ。/313/bulk と 312 週次は受け口として残す",
+      "by": "2026-12-21 松野さん（#ai-hub・『8番〜11番はAでいいです。』）・owner_decisions 2937",
+      "note": "U3=A"
+    },
+    {
+      "id": "D7",
+      "item": "n13〜n15 を正式な工程にする。30日動きなし一覧（n15）は大佐が水・土の点検で使う",
+      "by": "2026-12-21 松野さん（#ai-hub・『8番〜11番はAでいいです。』）・owner_decisions 2938",
+      "note": "U6=A"
+    },
+    {
+      "id": "D8",
+      "item": "① の材料（work/packet.json）はラス隊長の Orca 定時で処理する（登録は大佐）",
+      "by": "2026-12-21 松野さん（#ai-hub・『8番〜11番はAでいいです。』）・owner_decisions 2939",
+      "note": "U7=A"
     }
   ],
   "unconfirmed": [
@@ -707,24 +731,9 @@
       "note": "本人の確認は後追い。直しが出たら同じ番号で直す"
     },
     {
-      "id": "U2",
-      "item": "登記の段階: 2026-11-23 から毎朝本番（4フラグ有効）で動いているのに『設計中』のまま",
-      "note": "運用確認へ上げるかは本人が決める"
-    },
-    {
-      "id": "U3",
-      "item": "② の知らせ方が #consult（n08）・答え待ちDM（n13）・/313/bulk（n09）・312 週次の4つに分かれている",
-      "note": "重複を減らすかは本人"
-    },
-    {
-      "id": "U6",
-      "item": "n13〜n15 は FlowForge の承認済み15ノードに無い（2026-12-09 以降に足した実装）。n15 の大佐向け一覧（継続58件）を誰がどう使うか",
-      "note": "仮置きで図に足した"
-    },
-    {
-      "id": "U7",
-      "item": "定時の回で ① の材料（work/packet.json）を誰がいつ Claude Code で処理するか、n05 の AI 見直し（packet→answers）を毎回回すか",
-      "note": "PROGRESS の持ち越し。今は材料を出すまでが定時"
+      "id": "U8",
+      "item": "n06 を処理するラス隊長の Orca 定時の登録（大佐）",
+      "note": "prompt 案は CLAUDE.md §6c。登録までは材料が溜まるだけ（3日で古くなり出し直す）"
     }
   ],
   "review_log": [
@@ -735,6 +744,15 @@
       "change": "n01〜n12 を実装・実ログと照合して埋めた。接続を分かれ道・翌朝つきで描き直し、実装済みで図に無かった n13〜n16 を仮置きで足した",
       "reason": "FlowForge からの機械変換（未記入・未確認だらけ）を実物に合わせる",
       "decided_by": "未（本人確認は後追い）",
+      "why": ""
+    },
+    {
+      "date": "2026-12-21",
+      "by": "Miss Lemon（Claude Code・Orca worker）",
+      "source": "#ai-hub 松野さんの答え（318 の問い8〜11）",
+      "change": "段階を運用確認へ。#consult を件数1行に。n13〜n15 を確定。① の材料の処理をラス隊長の Orca 定時に（入口 work.py check）",
+      "reason": "",
+      "decided_by": "松野さん（owner_decisions 2936〜2939）",
       "why": ""
     }
   ]

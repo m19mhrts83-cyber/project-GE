@@ -9,7 +9,7 @@ FlowForge flow_HMy15MUxWiSpw5QgAPYa_8e4 のノード対応:
     → fetch_owner_answers で読み戻し、318 の判断履歴へ入れて次回に再判定する。
 - ③本人作業 … build_weekly_handoff → sync_meta.todoist_318_weekly_handoff
     既存の scripts/jarvis_todoist_weekly_pick.py（土曜 07:00 の snapshot）が候補に入れ、理由「318: 本人の操作が要る」を付ける。
-- node_znkxTG8H（#consult 通知）／end（#ai-hub 報告）… consult_text／hub_report_text（案。送るのはフラグを付けた時だけ）
+- node_znkxTG8H（#consult は件数1行・2026-12-21〜。② の答えは DM が主）／end（#ai-hub 報告）… consult_text／hub_report_text（案。送るのはフラグを付けた時だけ）
 
 313 との二重質問の防止（同じタスクは片方だけ）:
 - 313 の 20:00 片付けが直近 36 時間に出した件は、318 は /313/bulk に載せない（313 の質問中）
@@ -290,27 +290,13 @@ def handoff_map(doc: Any, now: datetime) -> dict[str, dict[str, Any]]:
 
 
 def consult_text(new_cards: list[dict[str, Any]], total: int, url: str) -> str:
-    """#consult へ出す判断依頼。313 の片付けと同じ件は載っていない（重なりは除外済み）。"""
-    lines = [
-        "【相談】318 Todoist消化・判断依頼",
-        f"🟡 新しく判断が要る {len(new_cards)}件（待ち 合計 {total}件）",
-        "",
-    ]
-    for c in new_cards[:5]:
-        due = c.get("deadline") or c.get("due") or "期限なし"
-        lines.append(f"・{str(c.get('title') or '')[:40]}")
-        lines.append(f"　{str(c.get('why') or '')[:60]}｜{due}" + (f"｜{c['prev']}" if c.get("prev") else ""))
-    if len(new_cards) > 5:
-        lines.append(f"ほか {len(new_cards) - 5}件")
-    lines += [
-        "",
-        f"<{url}|まとめて判断する（/313/bulk）>",
-        "",
-        "次: 人判断のみ",
-        "担当メモ: 回答は /313/bulk で（Slack では選ばない）。翌朝 318 が読み戻して再判定",
-        "橋渡し: 送信・削除などの実行は、画面で選んだものだけ反映される",
-    ]
-    return "\n".join(lines)
+    """#consult へ出す件数1行（2026-12-21 松野さん U3=A）。
+
+    ② の答えは Watch で答えられる DM（答え待ちの番号選択・n13）が主。#consult には題を並べず、
+    新しく待ちに入った件数と合計、まとめて答える受け口（/313/bulk）だけを1行で出す。
+    """
+    return (f"【318 Todoist消化係：判断待ち】新しく{len(new_cards)}件（待ち 合計{total}件）"
+            f"｜答えは DM の番号で（Watch で可）｜まとめては <{url}|/313/bulk>")
 
 
 def stale_report_line(counts: dict[str, int]) -> str:
