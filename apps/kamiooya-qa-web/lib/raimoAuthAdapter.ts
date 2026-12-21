@@ -223,7 +223,15 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
           rows.push(...page);offset+=page.length;
         }
         const m=(await rest('qa_application_meta?select=row_count,synced_at&id=eq.1&limit=1'))?.[0];
-        return {rows,meta:m?{row_count:m.row_count,synced_at:m.synced_at}:null};
+        // 取り込みのたびの自動承認（12/21）。マイグレーション前（列・表が無い）でも件数の画面は出す
+        let auto:{summary:Record<string,unknown>|null;approved_at:string[]}|null=null;
+        try{
+          const a=(await rest('qa_application_meta?select=auto_approve&id=eq.1&limit=1'))?.[0];
+          const since=new Date(Date.now()-70*86400000).toISOString();
+          const done=await rest('qa_application_auto_approvals?select=approved_at&status=in.(approved,mail_failed)&approved_at=gte.'+encodeURIComponent(since)+'&limit=5000');
+          auto={summary:a?.auto_approve??null,approved_at:(Array.isArray(done)?done:[]).map((r:any)=>String(r.approved_at||''))};
+        }catch{auto=null;}
+        return {rows,meta:m?{row_count:m.row_count,synced_at:m.synced_at}:null,auto};
       }
     },
     roster:{
