@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { countsText, sortFindings, unconfirmedText } from "../lib/appSecurity319.ts";
+import { countsText, lightSummaryText, sortFindings, unconfirmedText } from "../lib/appSecurity319.ts";
 
 const row = (extra = {}) => ({
   run_id: "r1", ran_at: "2026-12-21T12:00:00Z", kind: "deep", target: "kurashift", status: "ok",
@@ -23,4 +23,10 @@ test("結果が無い・失敗の回は指摘0件と書かない", () => {
 test("見られなかった所", () => {
   assert.equal(unconfirmedText(row({ unconfirmed: ["Vercel の設定"] })), "未確認（入口なし）: Vercel の設定");
   assert.equal(unconfirmedText(row()), "");
+});
+
+test("最新の軽い点検の1行", () => {
+  const light = row({ kind: "light", status: "partial", weekly: { counts_app: { 要対応: 0, 注意: 2 } }, unconfirmed: ["a", "b"] });
+  assert.equal(lightSummaryText(light), "要対応 0・注意 2・未確認 2");
+  assert.match(lightSummaryText(row({ kind: "light", weekly: null })), /0件ではありません/);
 });

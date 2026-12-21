@@ -7,6 +7,7 @@ import {
   SEVERITY_MARK,
   STATUS_LABEL,
   countsText,
+  lightSummaryText,
   sortFindings,
   unconfirmedText,
   type SecurityRunRow,
@@ -37,6 +38,7 @@ export default async function AppSecurity319Page() {
     );
   }
   const latestDeep = d.rows.find((r) => r.kind === "deep");
+  const latestLight = d.rows.find((r) => r.kind === "light");
   const latest = d.rows[0];
   const items = sortFindings(latestDeep?.findings);
   return (
@@ -68,6 +70,19 @@ export default async function AppSecurity319Page() {
           ) : (
             <p className="empty">深い点検の記録はまだありません。</p>
           )}
+
+          {latestLight ? (
+            <section className="card" style={{ padding: "10px 14px", margin: "0 0 12px" }}>
+              <div style={{ fontSize: 14 }}>
+                最新の軽い点検（週次の結果）　{STATUS_LABEL[latestLight.status] || latestLight.status}　
+                {lightSummaryText(latestLight)}
+              </div>
+              <div className="sub" style={{ fontSize: 13 }}>
+                {formatJstMmDdHm(latestLight.ran_at)}
+                {unconfirmedText(latestLight) ? `・${unconfirmedText(latestLight)}` : ""}
+              </div>
+            </section>
+          ) : null}
 
           {items.length ? (
             <div style={{ overflowX: "auto", border: "1px solid var(--line)", borderRadius: 10, marginBottom: 12 }}>
