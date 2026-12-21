@@ -37,6 +37,7 @@ import yaml
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
+from jarvis_personal_config import personal_value  # noqa: E402
 from jarvis_vendor_url_lib import (  # noqa: E402
     domain_duplicate_ids,
     domain_key as _domain_key,
@@ -62,7 +63,7 @@ STATUSES = frozenset(
 
 REGION_ORDER = {"chubu": 0, "shiga": 1, "list": 9, "peer": 0}
 
-# 1日の上限は「送れた数」（skip・失敗は数えない）。Phase 2 は 12/16 松野さん決定「全担当合計6」に合わせて 6
+# 1日の上限は「送れた数」（skip・失敗は数えない）。Phase 2 は 12/16 オーナー決定「全担当合計6」に合わせて 6
 PHASE_DAILY_LIMIT = {1: 3, 2: 6, 3: 10}
 # 補欠（2026-12-18 4者協議の決まり1）: 1日に渡す候補は上限の2倍（上限6なら12社）。
 # 送れた数が上限に届いたら止める。skip・失敗の分はキューの次の社（補欠）で埋める
@@ -78,6 +79,11 @@ DEFAULT_PRIORITY = 100
 PEER_PRIORITY = 0
 
 JARVIS_PRIVATE = REPO / ".env.jarvis_private"
+
+
+def outreach_from_default() -> str:
+    """業者開拓の送信元メール（差し替え: config/personal.example.env の GMAIL_ESTATE_EMAIL）。"""
+    return personal_value("GMAIL_ESTATE_EMAIL")
 
 # id・note は引用符つきでも受ける（"…" '…' “…” ‘…’ 「…」 『…』）。外す処理は _strip_quotes。
 _QUOTED = (
@@ -353,7 +359,7 @@ def import_kamiooya_xlsx(path: Path, *, dry_run: bool, merge: bool = False) -> d
         sources.append(str(path))
     settings["source_xlsx"] = sources
     settings["imported_at"] = now_iso()[:10]
-    settings["outreach_from"] = "matsuno.estate@gmail.com"
+    settings["outreach_from"] = outreach_from_default()
     settings["outreach_identity"] = "personal"
     settings["outreach_note"] = (
         "送信は松野個人・松野エステイト（matsuno.estate）。"
@@ -399,7 +405,7 @@ def import_kamiooya_xlsx(path: Path, *, dry_run: bool, merge: bool = False) -> d
             raw_form7 = row[7] if len(row) > 7 else None
             form_has = _cell_idx(row, 16)
             if isinstance(raw_form7, datetime):
-                # 運営作業の問合日。個人（松野・estate）未送信のため status は pending のまま
+                # 運営作業の問合日。個人（オーナー・estate）未送信のため status は pending のまま
                 ops_contacted_at = raw_form7.strftime("%Y-%m-%d")
                 form_note = f"運営問合済(参考):{ops_contacted_at}"
             elif raw_form7 is not None:
@@ -651,7 +657,7 @@ def summary(data: dict[str, Any] | None = None) -> dict[str, Any]:
         "total": len(data.get("vendors") or []),
         "by_status": counts,
         "ops_contacted_reference": ops_ref,
-        "outreach_from": settings.get("outreach_from", "matsuno.estate@gmail.com"),
+        "outreach_from": settings.get("outreach_from", outreach_from_default()),
         "daily_outreach_limit": settings.get("daily_outreach_limit", 3),
         "daily_discovery_limit": settings.get("daily_discovery_limit", 5),
         "target_areas": settings.get("target_areas") or [],
@@ -869,7 +875,7 @@ def load_form_contact() -> dict[str, str] | None:
     return {
         "name": name,
         "name_kana": f"{family}{given}",
-        "email": "matsuno.estate@gmail.com",
+        "email": vals.get("GMAIL_ESTATE_EMAIL") or outreach_from_default(),
         "phone": vals.get("PERSONAL_PHONE", ""),
         "postal_code": vals.get("HOME_POSTAL_CODE", ""),
         "address": vals.get("HOME_ADDRESS", ""),
@@ -965,7 +971,7 @@ def build_batch_week_payload(
     保ったまま先頭に置く（最後に渡してから24時間で保留になるため、先に送ってもらう）。
     2026-12-13 まで「過去28日に渡した社」を一律に外していて、送られずに戻った社まで外れ
     追加バッチ（-r2）の候補が痩せていた。送った社は台帳の status が変わるので候補に出ない。
-    first_ids: 送り手か松野さんが「送って」と答えた保留の社（2026-12-18 決まり2）。順番どおり先頭に置く。
+    first_ids: 送り手かオーナーが「送って」と答えた保留の社（2026-12-18 決まり2）。順番どおり先頭に置く。
     """
     data = load_list()
     settings = data.get("settings") or {}
@@ -1012,7 +1018,7 @@ def build_batch_week_payload(
         "daily_limit_counts": "sent",
         "daily_candidates": daily_candidates,
         "weekly_quota": batch_days * daily_limit,
-        "outreach_from": settings.get("outreach_from", "matsuno.estate@gmail.com"),
+        "outreach_from": settings.get("outreach_from", outreach_from_default()),
         "outreach_note": settings.get(
             "outreach_note",
             "送信は松野個人・松野エステイト（matsuno.estate）。",
@@ -1905,7 +1911,7 @@ def main() -> int:
             "outreach_phase": phase,
             "daily_limit": daily_limit,
             "outreach_from": settings.get(
-                "outreach_from", "matsuno.estate@gmail.com"
+                "outreach_from", outreach_from_default()
             ),
             "outreach_note": settings.get("outreach_note", ""),
             "contacted_vendors": contacted_vendors,

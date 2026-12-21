@@ -7,10 +7,10 @@
 流れ（工程番号は 515 のフロー `空室募集図面_フロー_20261219.md` と同じ）
   2 facts 下書き  : `template` で空の facts を出す／`extract` で前回図面の左欄から下書きを起こす
                     （分からない所は "要確認"。AI が購入時書類から埋めるのはこのあと）
-  3 facts 確認    : 松野さん（このスクリプトは `check` で「要確認」の一覧を出すだけ）
+  3 facts 確認    : オーナー（このスクリプトは `check` で「要確認」の一覧を出すだけ）
   4 生成          : `build` 図面 pptx ／ `map` 周辺MAP（OSM の白地図・shuhen_map_v2）
   5 点検          : `preview` LibreOffice で描いて PNG。崩れたら facts か型の設定を直して 4 へ
-  6 以降          : PDF は松野さんが PowerPoint で出す。配置・送信はしない
+  6 以降          : PDF はオーナーが PowerPoint で出す。配置・送信はしない
 
 使い方
   python scripts/vacancy_flyer.py template > facts.json
@@ -106,7 +106,7 @@ def resolve_path(base: Path, p: Optional[str]) -> Optional[Path]:
 
 
 def unknown_fields(facts: Dict[str, Any]) -> List[str]:
-    """「要確認」の場所を一覧にする（松野さんの確認用。工程3）。"""
+    """「要確認」の場所を一覧にする（オーナーの確認用。工程3）。"""
     out: List[str] = []
 
     def walk(v: Any, path: str) -> None:
@@ -716,7 +716,7 @@ def bake_svg_rotation(slide: Any) -> None:
 
 def render_preview(pptx: Path, out_png: Path, layout: Optional[Dict[str, Any]] = None, width: int = 2000,
                    force: bool = False) -> Path:
-    """LibreOffice で PDF → PNG（確認用。渡す PDF は松野さんが PowerPoint で出す）。"""
+    """LibreOffice で PDF → PNG（確認用。渡す PDF はオーナーが PowerPoint で出す）。"""
     from pptx import Presentation
 
     _check_new_file(out_png, force)
