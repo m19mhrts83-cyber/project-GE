@@ -13,6 +13,7 @@ import { isMailActionExcluded } from "@/lib/selfEmails";
 import { createClient } from "@/lib/supabase/server";
 import { wakeDueSnoozes } from "@/app/actions/triage";
 import { deadlineLabel, todayJstYmd, urgentDeadline } from "@/lib/homeDeadline";
+import { humanizeWatchSummary } from "@/lib/homeText";
 import { watchHref } from "./homeHelpers";
 import type { NowItem } from "./HomeNowCard";
 
@@ -152,7 +153,7 @@ export async function loadTodayQueue(): Promise<TodayQueue> {
       external,
       level,
       title: w.title || String(w.id),
-      detail: (w.summary || "").replace(/\s+/g, " ").trim().slice(0, 80),
+      detail: humanizeWatchSummary(w.summary).replace(/\s+/g, " ").trim().slice(0, 80),
       reason: deadline ? deadlineLabel(deadline) : "状況ウォッチで確認が必要です",
       urgent: Boolean(deadline),
     };

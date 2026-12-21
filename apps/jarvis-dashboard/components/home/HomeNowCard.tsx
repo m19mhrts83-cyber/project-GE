@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { LEVEL_LABEL, type HomeLevel } from "@/lib/homeLevels";
 
 export type NowItem = {
@@ -25,10 +25,13 @@ export default function HomeNowCard({
   items,
   capped,
   failed,
+  notices,
 }: {
   items: NowItem[];
   capped: boolean;
   failed: boolean;
+  /** 同じカードの中に並べる運用のお知らせ（サーバー側で作る） */
+  notices?: ReactNode;
 }) {
   const [index, setIndex] = useState(0);
   const count = items.length;
@@ -58,7 +61,8 @@ export default function HomeNowCard({
       {!current ? (
         failed ? null : (
           <p className="empty" style={{ margin: 0 }}>
-            いま手を動かす案件はありません。
+            手を動かす案件はありません（未対応の連絡も、期限が迫る見張りもなし）。
+            新しい連絡や異常が出ると、ここに並びます。気になる時は「状況ウォッチ」へ。
           </p>
         )
       ) : (
@@ -121,6 +125,8 @@ export default function HomeNowCard({
           </details>
         </>
       )}
+
+      {notices ? <div className="home-now-notices">{notices}</div> : null}
 
       <div className="today-queue-links">
         <a href="/queue" className="home-more">
