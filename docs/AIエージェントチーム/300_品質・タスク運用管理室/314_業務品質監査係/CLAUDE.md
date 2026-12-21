@@ -16,12 +16,37 @@
 - レビュー対象は相手のリポ。git の `origin` と `gh` の接続先、`config/agent_weekly_activity.yaml`・`config/agent_stage_review.yaml`・`config/freshness_slo.yaml` の社員・定時・成果物の対象を確認する。
 - §6.1 の `--ledger` は相手の作業 worktree にある改善台帳へ向ける。`--obsidian-dir` を使う場合の保存先も相手の非公開フォルダにする。判断ログ本体は公開しない。
 
+- **差し替えが要る変数・設定（スクリプトが実際に読むもの。「差し替え」＝相手の環境で必ず変える所）**:
+  - 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`（差し替え）… 相手の判断ログ（`owner_decisions`・`task_loop_*`）と週次稼働・段階の見直しの置き先
+  - 変数 `SLACK_WEBHOOK_AI_TEAM_OPS`・`_REPORT`・`_CONSULT`（差し替え）… 機械チェックの結果の出口（#ops／#ai-hub／#report）。値は Secret
+  - 変数 `JARVIS_PYTHON`（任意）… 点検で使う Python。launchd の runner の既定は作った人のホーム直下（下の「まだ変数になっていない所」）
+  - 変数 `JARVIS_WEEKLY_REVIEW_314_DISABLE` … 1 で週次チェックを止めるスイッチ
+  - 変数 `JARVIS_AGENT_ACTIVITY_CONFIG`・`JARVIS_AGENT_ACTIVITY_LOG_ROOT`・`JARVIS_AGENT_ACTIVITY_REPO` … 週次稼働の設定・ログの置き場・対象リポ（既定は同リポ・`~/Library/Logs`）
+  - 設定 `config/agent_weekly_activity.yaml`・`config/agent_stage_review.yaml`・`config/freshness_slo.yaml` … 数える社員一覧・段階の物差し・鮮度の約束。相手の社員構成に合わせる
+  - 設定 `scripts/jarvis_weekly_review_314.py` の `RED_FLAG_PREFIXES` … 即時対応にする指摘の前置き（相手の運用に合わせる）
+  - 点検の対象 … 相手のリポの GHA 履歴（`gh run list`）・launchd のログ・`#ops` のチャンネル（本文 §5 の観点 8 に ID が書いてある。相手のチャンネルに差し替え）
+  - 定期実行 … 土曜 9:00 launchd（機械チェック）・土曜 9:40 Orca の定時実行（AI レビュー）。相手のエージェント（Claude Code／Codex）と曜日・時刻に差し替え
+  - まだ変数になっていない所（渡す前に変数へ出すのが残り）:
+  - Python の既定 … `launchd/weekly_review_314_runner.sh` の `JARVIS_PYTHON` の既定値が作った人のホームの絶対パス
+  - launchd のラベル名 … `com.matsunoma.jarvis.weekly-review-314`（`launchd/install_weekly_review_314_launchd.sh`）
+  - `#ops` のチャンネル ID … 本文 §5 の観点 8 に固定
+  - 状態の置き場 … `.jarvis_state/weekly_review_314/`・Slack 表示名 `314 業務品質監査`
+
 ## 入れる物の一覧
 
 - Python 3.11 以上、リポの `scripts/`・`config/`・`scripts/tests` と本フォルダ。点検対象のテストに必要な依存を入れる（アプリを直す時は当該 README の Node・npm 環境も必要）。
 - git、GitHub CLI（`gh`）と対象リポ・Actions の読取権限、作業ブランチへの push・PR 作成権限。main への直接変更・マージ権限を前提にしない。
 - Supabase の判断ログ・稼働表を読む接続（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）、Slack の読取経路と機械チェック用 Webhook。秘密は非公開 env に置く。
 - Mac の機械チェックは `launchd/install_weekly_review_314_launchd.sh` と `launchd/weekly_review_314_runner.sh`。AI レビューは §2 の Orca 定時を相手の実行者で設定する。停止中の Claude 定時と二重に有効化せず、登録前に本人が確認する。
+- **種類別の入れる物（pip・gh・launchd・GHA・Secret）**:
+  - Python 3.11 と `pyyaml`（各スクリプトの import が正。Mac は `~/selenium_env/venv`）。機械チェックは AI を呼ばない
+  - gh（GitHub CLI・`gh run list`／`gh workflow list`。launchd の PATH に入らないので runner が `~/bin`・`/opt/homebrew/bin` を足す）。`gh auth login` 済みの認証
+  - git（`git log origin/main`・worktree・PR 作成）
+  - launchd（Mac）: `launchd/install_weekly_review_314_launchd.sh`（土曜 9:00）
+  - Orca の定時実行（AI レビュー）と Claude Code／Codex。Claude 定期タスクは停止中（二重に回さない）
+  - Supabase（判断ログ・`sync_meta`）と Slack Webhook（上の「変える所」）
+  - 同じ runner が呼ぶ相乗りの点検: 611 AI 使用量・ループウェア週次・社員の週次稼働・段階の見直し・4者交代の振り返り（どれも AI なし）
+  - pnpm・op・GHA は 314 自身では使わない（GHA は点検の対象。該当アプリの `npm run build` はレビュー時にだけ使う）
 
 ## AIオートメーション（作業フロー）
 
