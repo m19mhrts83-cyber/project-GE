@@ -649,6 +649,30 @@ def flood_band(rgb: tuple[int, int, int]) -> tuple[str, float]:
     return best[1], best[2]
 
 
+def _tile_session() -> Any:
+    """タイル用の Session（同じ配信元への接続を使い回す）。一時的な 502/503/504・接続失敗は GET を2回まで取り直す。
+
+    1件ごとに requests.get で開くより、40枚で約3分の1の時間（2026-12-21 requests 還元の試し）。
+    """
+    import requests
+    from requests.adapters import HTTPAdapter
+    from urllib3.util.retry import Retry
+
+    s = requests.Session()
+    retry = Retry(
+        total=2,
+        connect=2,
+        read=2,
+        status=2,
+        backoff_factor=0.5,
+        status_forcelist=(502, 503, 504),
+        allowed_methods=frozenset({"GET"}),
+        raise_on_status=False,
+    )
+    s.mount("https://", HTTPAdapter(max_retries=retry))
+    return s
+
+
 class TileReader:
     """ハザードの画像タイルを点で読む（同じタイルは1回だけ取る）。404 は「色なし＝該当なし」。"""
 
@@ -665,9 +689,7 @@ class TileReader:
         img = None
         try:
             if self.getter is None:
-                import requests
-
-                self.getter = requests.get
+                self.getter = _tile_session().get
             r = self.getter(HAZARD_TILE.format(layer=layer, z=self.z, x=x, y=y), timeout=12)
             if r.status_code == 200:
                 import io

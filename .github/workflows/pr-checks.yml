@@ -51,6 +51,7 @@ jobs:
           cache-dependency-path: .github/workflows/pr-checks.yml
       # Dashboard投影・Gmail処理の純粋関数テストもモジュールをimportする。
       # pypdf は版を固定しない: 3.9 では 6.21.x、3.14 では 7.x が入り、test_pypdf_text_readers が両方の系で走る
+      # requests も版を固定しない: 3.9 では 2.32.5、3.14 では 2.34.x が入り、test_requests_compat が両方の系で走る
       - run: pip install requests pyyaml supabase google-api-python-client python-dotenv pillow pypdf
       # オプチャ常駐監視のランナー（launchd/open_chat_watch_runner.sh）は Mac の zsh 前提。テストで実際に動かすため入れる
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
