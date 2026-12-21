@@ -65,7 +65,7 @@ inquiry_sieve:
   trial:
     # 1回目 sieve-trial-1（2026-12-06〜12-19）は自動送信 0通。材料の読み方を直して2週間延長（12/21 オーナー決定）
     id: "sieve-trial-2"                    # 自動送信分に付ける試しの印（payload.trial_id）。前の試しは --trial-summary sieve-trial-1 で引ける
-    start: ""                              # 【差し替え】開始日 YYYY-MM-DD。空＝試しは無効（自動送信しない）。マージの翌日を入れる
+    start: "2026-12-22"                    # 【差し替え】開始日 YYYY-MM-DD。空＝試しは無効（自動送信しない）。12/21 決定（end 空＝14日間で 2027-01-04 まで）
     end: ""                                # 【差し替え】終了日。空なら start から days 日間
     days: 14
     auto_daily_cap: 3                      # 試しの自動分（payload.auto）だけ数えて1日3通まで
