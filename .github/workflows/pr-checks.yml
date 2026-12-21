@@ -31,11 +31,16 @@ jobs:
   python-tests:
     # 2026-12-21 アイテム570: 3.11 の1本を 3.9（Mac の /usr/bin/python3 と同じ系）と 3.14（次の移行先）の2本立てに。
     # 3.9 を外すのは Mac の /usr/bin/python3 を使う所の入れ替えが済んでから（PR #1173 の「本番の入れ替えの案」）
+    # 3.9 の配布物（actions/python-versions）は Ubuntu 22.04/24.04 向けだけで、ubuntu-latest（26.04）には無いので 3.9 は 24.04 で動かす
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.14"]
-    runs-on: ubuntu-latest
+        include:
+          - python-version: "3.9"
+            os: ubuntu-24.04
+          - python-version: "3.14"
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
