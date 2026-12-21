@@ -2,6 +2,44 @@
 """物件進行ゲート共有（114 振分 / 511 送信 / Slack Yes No）。
 
 正本: docs/AIエージェントチーム/23_物件進行ゲート_Grok調査_20261012.md
+
+何をする:
+  114 物件一次判定（scripts/jarvis_property_gate_114.py ほか）と 511 送信・Slack の Yes/No が共用する部品集。
+  単体では動かさない（import して使う。__main__ は無い）。
+  - 案件（Supabase の deals 行の dict）から振分け（A/B/C）・判断カードの文面・Slack blocks を組み立てる
+  - Yes/No・判断材料表の署名つきリンクを作る（鍵は jarvis_action_keys が読む）
+  - Slack へ投稿する（consult＋blocks は Bot、それ以外・失敗時は Webhook）
+  - 状態ファイルの読み書き（並列実行でも潰さないよう排他つき）
+  - Supabase の読み書き（案件・イベント・問い合わせジョブの積み込み）
+
+入力:
+  関数の引数（deal の dict・Supabase クライアント）と、下の環境変数・非公開設定。
+
+出力:
+  <リポ>/.jarvis_state/property_gate.json   ゲートの状態（同じ場所に .json.lock）
+  Slack 投稿（post_slack。dry_run=True なら標準出力に出すだけで送らない）
+  Supabase の更新（mark_* / enqueue_inquiry_job など、呼び出し側が呼んだ時だけ）
+
+必要な設定（値はリポに書かない。名前の見本は config/personal.example.env）:
+  JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY（秘密）  sb_client() が環境変数から読む。
+  SLACK_BOT_TOKEN / SLACK_SIGNING_SECRET（秘密・任意）  揃えば Bot とアプリ内ボタン。無ければ URL ボタン＋Webhook。
+  SLACK_WEBHOOK_AI_TEAM_REPORT / _CONSULT / _OPS / _HUB / _DEAL_ACTIVE（秘密）  Webhook 投稿先。
+  SLACK_CONSULT_CHANNEL_ID  Bot で出す #consult の ID。環境変数 → 非公開 env（.env.jarvis_private）の順。
+      無ければ Bot は使わず Webhook に回る（以前はコードに ID を直書きしていた）。
+  JARVIS_DASHBOARD_URL  署名つきリンクの土台。環境変数 → 非公開 env → 従来の既定 URL。
+  JARVIS_TRADE_DESK_URL（任意）  DEALS_UI（案件一覧画面）の土台。無ければ従来の既定 URL。
+  JARVIS_PYTHON_MAC（任意）  Webhook CLI を子プロセスで動かす Python。環境変数 → 非公開 env →
+      $HOME/selenium_env/venv/bin/python（従来どおり）→ それも無ければこの Python。
+  JARVIS_PROPERTY_GATE_URL_BUTTONS=1（任意）  ボタンを URL 形式に固定。
+  秘密は launchd/property_gate_114_runner.sh が <リポ>/.env.jarvis_private を読み込んでから渡す。値は表示しない。
+
+画面:
+  ブラウザ・Selenium・画面ロック解除は使わない（HTTP と子プロセスだけ）。ssh・launchd からも同じに動く。
+  上の Python 名が selenium_env なのは家の共通 venv の置き場というだけ。
+
+テスト:
+  python3 -m unittest discover -s scripts/tests -p 'test_property_gate_*.py'
+  （設定の解決は test_property_gate_lib_config_20261222.py。通信・Supabase・秘密なし）
 """
 from __future__ import annotations
 
@@ -19,6 +57,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from jarvis_action_keys import sign_link  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
 import jarvis_slack_captain as captain  # noqa: E402
 
 try:
@@ -29,12 +68,33 @@ except ImportError:  # pragma: no cover
 REPO = Path(__file__).resolve().parents[1]
 JST = ZoneInfo("Asia/Tokyo")
 STATE_PATH = REPO / ".jarvis_state" / "property_gate.json"
-DEALS_UI = "https://jarvis-trade-desk.vercel.app/realestate/deals"
-DASHBOARD = (
-    (os.environ.get("JARVIS_DASHBOARD_URL") or "").strip().rstrip("/")
-    or "https://jarvis-dashboard-amber.vercel.app"
-)
-PYTHON_MAC = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
+DEFAULT_TRADE_DESK_URL = "https://jarvis-trade-desk.vercel.app"
+DEFAULT_DASHBOARD_URL = "https://jarvis-dashboard-amber.vercel.app"
+# Webhook CLI 用の Python: JARVIS_PYTHON_MAC → $HOME/selenium_env/venv/bin/python → この Python
+PYTHON_ENV = "JARVIS_PYTHON_MAC"
+PYTHON_REL_DEFAULT = Path("selenium_env/venv/bin/python")
+
+
+def resolve_dashboard_url() -> str:
+    """署名つきリンクの土台。JARVIS_DASHBOARD_URL（環境変数→非公開 env）→ 従来の既定。"""
+    return (personal_value("JARVIS_DASHBOARD_URL") or "").strip().rstrip("/") or DEFAULT_DASHBOARD_URL
+
+
+def resolve_deals_ui() -> str:
+    """案件一覧画面。JARVIS_TRADE_DESK_URL（無ければ従来の既定）＋ /realestate/deals。"""
+    base = (os.environ.get("JARVIS_TRADE_DESK_URL") or "").strip().rstrip("/") or DEFAULT_TRADE_DESK_URL
+    return f"{base}/realestate/deals"
+
+
+def resolve_python(home: Path | None = None) -> str:
+    """子プロセス用の Python。指定（または従来の置き場）が在ればそれ、無ければ今の Python。"""
+    val = (personal_value(PYTHON_ENV) or "").strip()
+    cand = Path(val).expanduser() if val else (home or Path.home()) / PYTHON_REL_DEFAULT
+    return str(cand) if cand.is_file() else sys.executable
+
+
+DEALS_UI = resolve_deals_ui()
+DASHBOARD = resolve_dashboard_url()
 
 
 def now_iso() -> str:
@@ -56,9 +116,7 @@ def sb_client() -> Any:
 
 
 def py() -> str:
-    if PYTHON_MAC.is_file():
-        return str(PYTHON_MAC)
-    return sys.executable
+    return resolve_python()
 
 
 def load_state() -> dict[str, Any]:
@@ -175,7 +233,6 @@ def action_url(deal_id: str, action: str) -> str:
     return f"{DASHBOARD}/api/g/{kind}/{deal_id}?s={sig}"
 
 
-DEFAULT_CONSULT_CHANNEL_ID = "C0C7R0UF3MM"
 
 # 判断カードには Yes/No の署名つきリンクが入る。Slack のリンク展開（Slackbot-LinkExpanding）に
 # 開かせないよう、Bot・Webhook とも展開を止める（アイテム391。確定はリンク先の POST だけ）。
@@ -192,10 +249,8 @@ def _bot_token() -> str:
 
 
 def _consult_channel_id() -> str:
-    return (
-        (os.environ.get("SLACK_CONSULT_CHANNEL_ID") or "").strip()
-        or DEFAULT_CONSULT_CHANNEL_ID
-    )
+    """#consult の ID。SLACK_CONSULT_CHANNEL_ID（環境変数→非公開 env）。無ければ空（Bot は使わない）。"""
+    return (personal_value("SLACK_CONSULT_CHANNEL_ID") or "").strip()
 
 
 def gate_action_buttons(deal_id: str, *, url_mode: bool = False) -> list[dict[str, Any]]:
@@ -435,6 +490,8 @@ def _post_slack_bot(
         return {"ok": True, "dry_run": True, "via": "bot"}
     if not token:
         return {"ok": False, "error": "no_bot_token"}
+    if not channel:
+        return {"ok": False, "error": "no_consult_channel_id", "via": "bot"}
     body.update(captain.face_fields(agent, token))
     data = json.dumps(body).encode("utf-8")
     req = urllib.request.Request(
