@@ -61,10 +61,20 @@ def load_json(path: Path) -> dict[str, Any] | None:
         return None
 
 
+def _yaml_safe_loader() -> type:
+    """libyaml 入りの PyYAML なら C 版の SafeLoader（同じ結果で約10倍速い）、無ければ純 Python 版。
+
+    2026-12-21 アイテム570（PyYAML 6.0.3→6.0.5 の還元）で試しに1本だけ寄せた。
+    結果が同じことは scripts/tests/test_pyyaml_loader_compat.py で確かめる。
+    """
+    return getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def load_registry() -> dict[str, Any]:
     if not YAML_PATH.is_file():
         return {"version": 1, "popup_levels": ["attention", "warn"], "items": []}
-    return yaml.safe_load(YAML_PATH.read_text(encoding="utf-8")) or {}
+    text = YAML_PATH.read_text(encoding="utf-8")
+    return yaml.load(text, Loader=_yaml_safe_loader()) or {}
 
 
 def load_archive() -> dict[str, Any]:
