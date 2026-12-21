@@ -1,11 +1,60 @@
 #!/usr/bin/env python3
-"""KURASHIFT: enqueue / run allowed local jobs from kurashift_jobs.
+"""KURASHIFT: アプリのボタンで積まれたジョブ（kurashift_jobs）を Mac で実行する。
 
-App buttons insert status=queued rows. This worker (Mac) runs them.
+目的
+----
+アプリのボタンが kurashift_jobs に status=queued の行を入れる。この worker が
+それを取り（queued→running の CAS）、許可済みの job_type だけを決まった
+scripts/*.py の子プロセスとして実行し、結果・ログを同じ行へ書き戻す。
+許可リストは config/trade_theme_playbook.yaml の allowed_jobs。
 
-  python scripts/jarvis_kurashift_job_worker.py --dry-run
-  python scripts/jarvis_kurashift_job_worker.py
-  python scripts/jarvis_kurashift_job_worker.py --once
+前提
+----
+  - Python に pyyaml / supabase（selenium_env の venv に入っている）
+  - Supabase の URL・キーは環境変数（値はリポに置かない）。常駐時は
+    launchd/kurashift_job_worker_runner.sh が <repo>/.env.jarvis_private を読む
+  - 子スクリプトごとの前提（Gmail・ブラウザ等）はそれぞれの先頭を見る
+
+設定（環境変数。未設定・空なら右の既定値＝従来どおり。見本:
+config/kurashift_job_worker.example.env）:
+  JARVIS_SUPABASE_URL（または NEXT_PUBLIC_SUPABASE_URL）  必須
+  JARVIS_SUPABASE_SERVICE_ROLE_KEY                        必須（秘密）
+  KURASHIFT_PYTHON          子プロセスに使う Python
+                            既定 ~/selenium_env/venv/bin/python（無ければ今の Python）
+  KURASHIFT_PLAYBOOK        許可リスト YAML（既定 <repo>/config/trade_theme_playbook.yaml）
+  KURASHIFT_FORM_FILL_MODE  re_ops_form_fill のブラウザの出し方
+                            headed  （既定）画面にブラウザを出し、入力後も開いたまま残す。
+                                     本人が画面で確かめて送る運用。ログイン中の画面が要る
+                            headless 画面を出さずに入力・保存して閉じる（確認は保存結果で）
+
+起動
+----
+  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+  PY=${KURASHIFT_PYTHON:-python3}
+  $PY scripts/jarvis_kurashift_job_worker.py --dry-run   # 取らずに実行予定のコマンドだけ表示
+  $PY scripts/jarvis_kurashift_job_worker.py --once      # 1件だけ実行
+  $PY scripts/jarvis_kurashift_job_worker.py             # 最大 --limit 件
+  常駐は jarvis_kurashift_job_watch.py（launchd/install_kurashift_job_worker_launchd.sh）
+  から呼ばれる。
+
+失敗時
+------
+  - 「JARVIS_SUPABASE_URL / ... required」: .env.jarvis_private を読み込んでいない
+  - 行が failed・error_text="job_type not allowed": playbook の allowed_jobs に無い
+  - 行が failed・error_text="stale_running_reaped": running のまま
+    --reap-stale-minutes（既定30分）を超えた。子のログ（log_text）を見る
+  - 問合せ送信（re_deal_inquiry_send）は全停止中なら queued のまま残る（send_stopped）
+  - 子が失敗すると returncode と stderr を error_text に残す。秘密の書込み
+    （secrets_upsert）は payload を空にし、ログから値を伏せる
+
+画面なし（headless）について（2026-12-21 試行）:
+  worker 本体は画面を使わない。画面に頼るのは re_ops_form_fill（Playwright の
+  Chromium を --headed --leave-open で開く）だけ。KURASHIFT_FORM_FILL_MODE=headless
+  で --headed / --leave-open を付けずに起動し、通常のジョブと同じく終了を待つ。
+  既定は本人が画面で確かめる運用のため headed のまま。
+  Selenium は worker では使わない（venv の名前が selenium_env なだけ）。
+
+テスト: python -m unittest discover -s scripts/tests -p 'test_jarvis_kurashift_job_worker.py'
 """
 from __future__ import annotations
 
@@ -23,8 +72,32 @@ from typing import Any
 import yaml
 
 REPO = Path(__file__).resolve().parents[1]
-PLAYBOOK = REPO / "config" / "trade_theme_playbook.yaml"
-PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
+DEFAULT_PLAYBOOK = REPO / "config" / "trade_theme_playbook.yaml"
+DEFAULT_PY = "~/selenium_env/venv/bin/python"
+FORM_FILL_MODES = ("headed", "headless")
+
+
+def env_path(name: str, default: str | Path, env: dict[str, str] | None = None) -> Path:
+    """環境変数（空は未設定扱い）→ 既定値。~ を展開する。"""
+    env = os.environ if env is None else env
+    raw = (env.get(name) or "").strip()
+    return Path(raw or str(default)).expanduser()
+
+
+def resolve_python(env: dict[str, str] | None = None) -> str:
+    py = env_path("KURASHIFT_PYTHON", DEFAULT_PY, env)
+    return str(py if py.exists() else Path(sys.executable))
+
+
+def playbook_path(env: dict[str, str] | None = None) -> Path:
+    return env_path("KURASHIFT_PLAYBOOK", DEFAULT_PLAYBOOK, env)
+
+
+def form_fill_mode(env: dict[str, str] | None = None) -> str:
+    """re_ops_form_fill の出し方。未知の値は安全側（従来の headed）に倒す。"""
+    env = os.environ if env is None else env
+    raw = (env.get("KURASHIFT_FORM_FILL_MODE") or "").strip().lower()
+    return raw if raw in FORM_FILL_MODES else "headed"
 
 
 def now_iso() -> str:
@@ -61,7 +134,7 @@ def merge_result_preserving_ack(
 
 
 def load_allowed() -> set[str]:
-    data = yaml.safe_load(PLAYBOOK.read_text(encoding="utf-8")) or {}
+    data = yaml.safe_load(playbook_path().read_text(encoding="utf-8")) or {}
     return set(data.get("allowed_jobs") or [])
 
 
@@ -76,7 +149,7 @@ def sb_client() -> Any:
 
 
 def command_for(job_type: str, payload: dict[str, Any]) -> list[str]:
-    py = str(PY if PY.exists() else sys.executable)
+    py = resolve_python()
     year = str(payload.get("fiscal_year") or datetime.now().year)
     scope = str(payload.get("scope") or "personal")
     asset_args = []
@@ -386,8 +459,7 @@ def command_for(job_type: str, payload: dict[str, Any]) -> list[str]:
             "--deal-id",
             str(payload.get("deal_id") or ""),
             "--apply",
-            "--headed",
-            "--leave-open",
+            *(["--headed", "--leave-open"] if form_fill_mode() == "headed" else []),
         ],
     }
     cmd = mapping.get(job_type)
@@ -408,7 +480,7 @@ def run_secrets_upsert(sb: Any, row: dict[str, Any], *, dry_run: bool) -> str:
 
     # claim_job 済み想定（status=running）
 
-    py = str(PY if PY.exists() else sys.executable)
+    py = resolve_python()
     tmp = Path(tempfile.mkstemp(prefix="kurashift_secrets_", suffix=".json")[1])
     try:
         tmp.write_text(json.dumps(updates, ensure_ascii=False), encoding="utf-8")
