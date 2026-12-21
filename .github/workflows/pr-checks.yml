@@ -29,13 +29,19 @@ concurrency:
 
 jobs:
   python-tests:
+    # 2026-12-21 アイテム570: 3.11 の1本を 3.9（Mac の /usr/bin/python3 と同じ系）と 3.14（次の移行先）の2本立てに。
+    # 3.9 を外すのは Mac の /usr/bin/python3 を使う所の入れ替えが済んでから（PR #1173 の「本番の入れ替えの案」）
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.14"]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: .github/workflows/pr-checks.yml
       # Dashboard投影・Gmail処理の純粋関数テストもモジュールをimportする。
