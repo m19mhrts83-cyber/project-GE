@@ -2,6 +2,10 @@
 
 更新: 2026-12-21（試運転 dry-run を1回。未決は flow.json の U1〜U7）
 
+## 2026-12-21 6問の答え（#ai-hub）
+
+12=A（定時なし）・13=B（Supabase＋ダッシュボード）・14=B（読み取り専用の入口を用意）・15=A・16=A・17=A。反映は CLAUDE.md §8b。残りは flow.json の U7（図の本人確認）・U8（入口の鍵）・U9（表の適用）。
+
 ## 2026-12-21 試運転（アイテム520）
 
 - `scripts/jarvis_app_security_319.py run --dry-run` を1回: result=partial（置き場未決で保存を保留）・書き込み0。

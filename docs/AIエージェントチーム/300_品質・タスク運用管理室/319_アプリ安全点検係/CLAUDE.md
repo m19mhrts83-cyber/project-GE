@@ -33,7 +33,7 @@
 ## 2. 動き出す合図
 
 - [x] 人が頼む（手動・アイテムで依頼）
-- [ ] 月1／大きな変更の前／四半期（**案**・定時実行は未登録。登録するなら GHA か launchd。Claude の定期タスクに本番を固定しない）
+- [ ] 定時は作らない（2026-12-21 U1=A。軽い点検は既存の security-weekly が毎週月曜に動く）
 
 ## 3. 実行権限
 
@@ -84,25 +84,40 @@
 
 専門家による脆弱性診断の代わりにはならない。見ていない範囲は報告に書く。手元のコードが本番と同じとは限らない（照合できなければ書く）。
 
-## 8b. 試運転（2026-12-21・アイテム520 社員の具体化）
+## 8b. 動かし方（2026-12-21 松野さんの答えを反映・アイテム520）
 
-**既に動いている仕組みと重なる所は作り直さない。** 非公開リポ project-GE-private の GHA `security-weekly`（毎週月曜 6:00・AI なし・`security/weekly_check.py`）が、Dashboard・KURASHIFT・ループウェアの依存の既知の問題（OSV）・期限切れ・鍵の形・ログインなしの窓口を毎週見て #ai-hub と Todoist に出している。319 の「軽い点検（n06）」はこの結果を**読むだけ**にした。
+決まった事（#ai-hub 2026-12-21・owner_decisions surface=slack・employee=319。理由は本人の記載なし）:
+
+| 問い | 答え | 中身 |
+|---|---|---|
+| U1 定時 | A | 新しい定時は作らない。軽い点検は既存の非公開リポ GHA `security-weekly`（毎週月曜・AIなし）に任せ、319 は**頼まれた時の深い点検**だけ |
+| U2 置き場 | B | Supabase（jarvis-dashboard）の表 `app_security_319_runs`、画面は Jarvis ダッシュボード `/app-security-319`。件数・種類・場所・重さだけ |
+| U3 中も見る | B | Vercel・Supabase の中を見る**読み取り専用の入口**を用意する。無い所は「未確認」（点検0件と扱わない） |
+| U4 判断 | A | 直す／見送る／次回また は既存の owner_decisions、誤検知は非公開リポ `security/allowlist.yaml` |
+| U5 Nuclei | A | 保留 |
+| U6 報告 | A | 深い点検をした時だけ #ai-hub に1行＋アイテム |
 
 ```bash
-python3 scripts/jarvis_app_security_319.py run --dry-run               # 軽い点検の試運転（KURASHIFT）
-python3 scripts/jarvis_app_security_319.py run --dry-run --kind deep   # 深い点検の回（スキルは手で。見る所の一覧だけ）
-python3 -m unittest scripts/tests/test_app_security_319.py             # 試運転と flow.json の照合
+# 1) Claude Code がスキル webapp-security-review で深く見て、結果を件数・種類・場所・重さだけの JSON にする
+#    {"findings":[{"category":"認可","location":"apps/trade-desk/app/x/route.ts:12","severity":"high"}],"unconfirmed":["Vercel の設定"]}
+#    種類: 認可／秘密／直接アクセス／管理機能／依存／設定／その他。場所はリポ内の相対パス（:行）だけ。本文・鍵の値は書かない
+python3 scripts/jarvis_app_security_319.py run --dry-run --findings /tmp/319_findings.json   # 形の確かめ（書かない）
+python3 scripts/jarvis_app_security_319.py run --findings /tmp/319_findings.json             # Supabase に1行 → /app-security-319
+python3 scripts/jarvis_app_security_319.py run --kind light --dry-run                        # 週次の結果を読むだけ
+python3 -m unittest scripts/tests/test_app_security_319.py
 ```
 
-- 読むもの: 手元の `apps/trade-desk`（件数だけ数える。値・弱点の場所は書かない）・`gh` で非公開リポの週次の最新結果（件数だけ）・判断ログの写し `agentDecisions.json`。
-- 書くもの: `~/git-repos/.jarvis_state/319/runs/<run_id>.json` と `latest.json`（件数だけ・リポの外）。Slack・Todoist・Supabase・リポには書かない（`writes` が全部 0）。
-- 本番（`--dry-run` なし）は未決 U1〜U6 のため受け付けない（終了コード 2）。停止スイッチ `JARVIS_APP_SECURITY_319_DISABLE=1`。
-- 終了コード: success=0・partial=1・failed=2。置き場（U2）が決まるまで n10 は保留なので partial になる。
-- 流れ図の未決（U1〜U7）と決まっている事（D1〜D4）は `flow.json` の `unconfirmed`・`decided`。
+- 結果の JSON は `~/git-repos/.jarvis_state/319/` か `/tmp` に置く（公開リポに置かない）。
+- 読み取り専用の入口（n04）: env の名前 `JARVIS_319_VERCEL_RO_TOKEN`（Vercel の設定）・`JARVIS_319_SUPABASE_RO_DB_URL`（Supabase の表の権限）の有無だけ見る。無ければ「未確認」。既存の `VERCEL_TOKEN`・`SUPABASE_ACCESS_TOKEN`・service_role は書き込みもできるので**点検に使わない**。入口の鍵は未用意（flow.json U8・000 大佐）。
+- 報告: 深い点検で記録できた時だけ 1行（`report_text`）を Claude Code が #ai-hub に出し、アイテムに付ける。軽い点検の回は出さない。
+- 表 `app_security_319_runs` は service_role だけ（anon・authenticated は revoke）。マイグレーション `apps/jarvis-dashboard/supabase/migrations/20261221_app_security_319_runs.sql` は**大佐の点検の後に当てる**（U9）。当てるまで記録の回は failed になる（指摘0件とは扱わない）。
+- 終了コード: success=0・partial=1・failed=2。停止スイッチ `JARVIS_APP_SECURITY_319_DISABLE=1`。
+- 2026-12-21 の答えの記録: `run record-answers --apply`（idem_key で二重にならない。6件記録済み）。
 
 ## 9. 改善ログ
 
 | 日付 | 変更 |
 |---|---|
 | 2026-11-28 | 新設（設計中）。CLAUDE.md 下書き・流れ図。実点検なし |
+| 2026-12-21 | 6問の答えを反映（U1=A・U2=B・U3=B・U4=A・U5=A・U6=A）: 表 app_security_319_runs（未適用）と画面 /app-security-319、深い点検の結果ファイルの受け取り、読み取り専用の入口の有無で未確認を出す。答えは owner_decisions に6件 |
 | 2026-12-21 | 社員の具体化（アイテム520）: 試運転 `scripts/jarvis_app_security_319.py run --dry-run` を1回（result=partial・書き込み0）。軽い点検は既存の security-weekly を読むだけ（作り直さない）。flow.json の15工程を埋め、未決 U1〜U7・仮置きを残した。照合テスト（§8b） |
