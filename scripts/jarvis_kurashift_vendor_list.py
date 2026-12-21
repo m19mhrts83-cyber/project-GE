@@ -17,6 +17,19 @@ YAML 台帳は廃止（2026-12-09）。列の形は example/template を参照�
   ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_vendor_list.py --merge-append block.yaml
   ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_vendor_list.py --peer-add \\
     --name "株式会社…" --area "愛知県…" --reason "peer_referral:戸建良いと聞いた" --until 2026-08-31
+
+## 人に渡す時に変える所
+- 差し替え: 変数 `OWNER_EMAIL`（config/personal.example.env）… 業者へ名乗る送信元メール。
+  台帳 settings の outreach_from が空の時に使う。無ければ「OWNER_EMAIL が未設定」で止まる
+- 差し替え: 変数 `PERSONAL_NAME`（同）… 送信メモの名義とフォームの氏名
+- 差し替え: フォームの連絡先 `PERSONAL_NAME_KANA_FAMILY`・`PERSONAL_NAME_KANA_GIVEN`・
+  `PERSONAL_PHONE`・`HOME_POSTAL_CODE`・`HOME_ADDRESS`（.env.jarvis_private。無ければ form_contact_missing）
+- 台帳の置き場は Supabase（JARVIS_VENDOR_LEDGER_BACKEND）。相手の Supabase に替える
+
+## 入れる物の一覧
+- Python 3.11・PyYAML（`~/selenium_env/venv` など）
+- リポ直下の `.env.jarvis_private`（上の変数。値はチャット・PR に書かない）
+- Supabase の kurashift_re_vendors 表（列の形は config/kurashift_re_vendor_list.example.yaml）
 """
 from __future__ import annotations
 
@@ -24,6 +37,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import re
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -62,7 +76,7 @@ STATUSES = frozenset(
 
 REGION_ORDER = {"chubu": 0, "shiga": 1, "list": 9, "peer": 0}
 
-# 1日の上限は「送れた数」（skip・失敗は数えない）。Phase 2 は 12/16 松野さん決定「全担当合計6」に合わせて 6
+# 1日の上限は「送れた数」（skip・失敗は数えない）。Phase 2 は 12/16 オーナー決定「全担当合計6」に合わせて 6
 PHASE_DAILY_LIMIT = {1: 3, 2: 6, 3: 10}
 # 補欠（2026-12-18 4者協議の決まり1）: 1日に渡す候補は上限の2倍（上限6なら12社）。
 # 送れた数が上限に届いたら止める。skip・失敗の分はキューの次の社（補欠）で埋める
@@ -78,6 +92,52 @@ DEFAULT_PRIORITY = 100
 PEER_PRIORITY = 0
 
 JARVIS_PRIVATE = REPO / ".env.jarvis_private"
+
+
+# 差し替え: 業者へ名乗る送信元メール。config/personal.example.env の OWNER_EMAIL。
+# 環境変数 → .env.jarvis_private の順に読む。実値の既定はコードに置かない。
+OWNER_EMAIL_MISSING = (
+    "OWNER_EMAIL が未設定です（config/personal.example.env 参照。"
+    ".env.jarvis_private に OWNER_EMAIL= を書くか、環境変数で渡す）"
+)
+
+
+def _private_env_value(key: str) -> str:
+    value = os.environ.get(key, "").strip()
+    if value or not JARVIS_PRIVATE.is_file():
+        return value
+    for line in JARVIS_PRIVATE.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line.startswith(f"{key}="):
+            return line.partition("=")[2].strip().strip('"').strip("'")
+    return ""
+
+
+def owner_email(settings: dict[str, Any] | None = None, *, required: bool = True) -> str:
+    """送信元メール。台帳 settings の outreach_from → OWNER_EMAIL。
+
+    required=True（台帳へ書く取込）は無ければ分かる言葉で止める。
+    required=False（束・候補の出力）は空を返し、呼び側が outreach_from_missing を付ける。
+    """
+    value = str((settings or {}).get("outreach_from") or "").strip()
+    if not value:
+        value = _private_env_value("OWNER_EMAIL")
+    if not value and required:
+        raise SystemExit(f"# 業者リスト中止: {OWNER_EMAIL_MISSING}")
+    return value
+
+
+def outreach_from_fields(settings: dict[str, Any]) -> dict[str, Any]:
+    """束・候補の出力に入れる送信元。無い時は止めずに印と直し方を付ける（送り手が送る前に気づく）。"""
+    email = owner_email(settings, required=False)
+    if email:
+        return {"outreach_from": email}
+    return {"outreach_from": "", "outreach_from_missing": True, "outreach_from_note": OWNER_EMAIL_MISSING}
+
+
+def default_outreach_note(email: str) -> str:
+    name = _private_env_value("PERSONAL_NAME") or "本人"
+    return f"送信は{name}の個人名義（{email}）。"
 
 # id・note は引用符つきでも受ける（"…" '…' “…” ‘…’ 「…」 『…』）。外す処理は _strip_quotes。
 _QUOTED = (
@@ -353,11 +413,12 @@ def import_kamiooya_xlsx(path: Path, *, dry_run: bool, merge: bool = False) -> d
         sources.append(str(path))
     settings["source_xlsx"] = sources
     settings["imported_at"] = now_iso()[:10]
-    settings["outreach_from"] = "matsuno.estate@gmail.com"
+    email = owner_email(settings)
+    settings["outreach_from"] = email
     settings["outreach_identity"] = "personal"
     settings["outreach_note"] = (
-        "送信は松野個人・松野エステイト（matsuno.estate）。"
-        "滋賀リストの運営問合済みは参考のみ。個人として改めて問合せする。"
+        default_outreach_note(email)
+        + "滋賀リストの運営問合済みは参考のみ。個人として改めて問合せする。"
     )
     areas = set(settings.get("target_areas") or [])
     areas.update(["愛知県", "岐阜県", "静岡県", "三重県", "滋賀県"])
@@ -399,7 +460,7 @@ def import_kamiooya_xlsx(path: Path, *, dry_run: bool, merge: bool = False) -> d
             raw_form7 = row[7] if len(row) > 7 else None
             form_has = _cell_idx(row, 16)
             if isinstance(raw_form7, datetime):
-                # 運営作業の問合日。個人（松野・estate）未送信のため status は pending のまま
+                # 運営作業の問合日。個人（オーナー名義）未送信のため status は pending のまま
                 ops_contacted_at = raw_form7.strftime("%Y-%m-%d")
                 form_note = f"運営問合済(参考):{ops_contacted_at}"
             elif raw_form7 is not None:
@@ -651,7 +712,9 @@ def summary(data: dict[str, Any] | None = None) -> dict[str, Any]:
         "total": len(data.get("vendors") or []),
         "by_status": counts,
         "ops_contacted_reference": ops_ref,
-        "outreach_from": settings.get("outreach_from", "matsuno.estate@gmail.com"),
+        "outreach_from": settings.get("outreach_from")
+        or _private_env_value("OWNER_EMAIL")
+        or f"（未設定: {OWNER_EMAIL_MISSING}）",
         "daily_outreach_limit": settings.get("daily_outreach_limit", 3),
         "daily_discovery_limit": settings.get("daily_discovery_limit", 5),
         "target_areas": settings.get("target_areas") or [],
@@ -862,14 +925,16 @@ def load_form_contact() -> dict[str, str] | None:
         k, _, rest = line.partition("=")
         vals[k.strip()] = rest.strip().strip('"').strip("'")
     name = vals.get("PERSONAL_NAME", "")
-    if not name:
+    # 差し替え: フォームに書く連絡先メールも OWNER_EMAIL（無ければ form_contact_missing で止める）
+    email = os.environ.get("OWNER_EMAIL", "").strip() or vals.get("OWNER_EMAIL", "")
+    if not name or not email:
         return None
     family = vals.get("PERSONAL_NAME_KANA_FAMILY", "")
     given = vals.get("PERSONAL_NAME_KANA_GIVEN", "")
     return {
         "name": name,
         "name_kana": f"{family}{given}",
-        "email": "matsuno.estate@gmail.com",
+        "email": email,
         "phone": vals.get("PERSONAL_PHONE", ""),
         "postal_code": vals.get("HOME_POSTAL_CODE", ""),
         "address": vals.get("HOME_ADDRESS", ""),
@@ -965,7 +1030,7 @@ def build_batch_week_payload(
     保ったまま先頭に置く（最後に渡してから24時間で保留になるため、先に送ってもらう）。
     2026-12-13 まで「過去28日に渡した社」を一律に外していて、送られずに戻った社まで外れ
     追加バッチ（-r2）の候補が痩せていた。送った社は台帳の status が変わるので候補に出ない。
-    first_ids: 送り手か松野さんが「送って」と答えた保留の社（2026-12-18 決まり2）。順番どおり先頭に置く。
+    first_ids: 送り手かオーナーが「送って」と答えた保留の社（2026-12-18 決まり2）。順番どおり先頭に置く。
     """
     data = load_list()
     settings = data.get("settings") or {}
@@ -1012,11 +1077,9 @@ def build_batch_week_payload(
         "daily_limit_counts": "sent",
         "daily_candidates": daily_candidates,
         "weekly_quota": batch_days * daily_limit,
-        "outreach_from": settings.get("outreach_from", "matsuno.estate@gmail.com"),
-        "outreach_note": settings.get(
-            "outreach_note",
-            "送信は松野個人・松野エステイト（matsuno.estate）。",
-        ),
+        **outreach_from_fields(settings),
+        "outreach_note": settings.get("outreach_note")
+        or default_outreach_note(owner_email(settings, required=False) or "OWNER_EMAIL 未設定"),
         "batch_progress": {
             "sent_ids": [],
             "skipped_ids": [],
@@ -1034,8 +1097,9 @@ def build_batch_week_payload(
     else:
         payload["form_contact_missing"] = True
         payload["form_contact_note"] = (
-            "Mac .env.jarvis_private から form_contact を読めませんでした。"
-            "送信前に松野へ確認。"
+            "Mac .env.jarvis_private から form_contact を読めませんでした"
+            "（PERSONAL_NAME・OWNER_EMAIL など）。"
+            "送信前にオーナーへ確認。"
         )
     return payload
 
@@ -1904,9 +1968,7 @@ def main() -> int:
             "count": len(items),
             "outreach_phase": phase,
             "daily_limit": daily_limit,
-            "outreach_from": settings.get(
-                "outreach_from", "matsuno.estate@gmail.com"
-            ),
+            **outreach_from_fields(settings),
             "outreach_note": settings.get("outreach_note", ""),
             "contacted_vendors": contacted_vendors,
             "routes_contacted": routes_contacted,

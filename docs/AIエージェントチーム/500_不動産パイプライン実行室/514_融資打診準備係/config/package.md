@@ -33,14 +33,14 @@ Mac launchdで毎日07:00 JST。MacのタイムゾーンはAsia/Tokyoを前提�
 ログイン中のLaunchAgentなので、ログアウト中・電源断では実行しない。スリープ中の予定は復帰時に実行される。
 GHAはstate永続化が未設計のため登録しない。
 
-控え: `launchd/com.matsunoma.jarvis.loan-consult-watch-514.plist`。
+雛形: `launchd/loan-consult-watch-514.plist.template`（差し替え: Label の頭・Python・リポ・ホームは `launchd/render_loan_consult_watch_514_plist.sh` が環境変数から埋める。既定で作ると今の登録と同じ中身）。
 既存venv `~/selenium_env/venv/bin/python` から正本 `~/git-repos/scripts/jarvis_loan_consult_watch_514.py --notify` を実行。
 RunAtLoadはfalse、stateは既存の非公開runtime_dirを継続使用する。
 導入・再登録（既存登録がある場合は先に停止、再登録だけでは即時実行しない）:
 
 ```sh
 mkdir -p ~/Library/Logs/jarvis_514
-cp launchd/com.matsunoma.jarvis.loan-consult-watch-514.plist ~/Library/LaunchAgents/
+launchd/render_loan_consult_watch_514_plist.sh ~/Library/LaunchAgents/com.matsunoma.jarvis.loan-consult-watch-514.plist
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.matsunoma.jarvis.loan-consult-watch-514.plist
 launchctl print gui/$(id -u)/com.matsunoma.jarvis.loan-consult-watch-514
 # 停止（plistとstateは残す）
@@ -54,3 +54,17 @@ launchctl bootout gui/$(id -u)/com.matsunoma.jarvis.loan-consult-watch-514
 状態破損・日付不正・接続失敗・ロック競合は非0終了し、成功として記録しない。
 Slack投稿前にstate.jsonのpendingを保存する。失敗・結果不明は自動再送せず、人がSlack履歴を確認する。
 未達確定ならpendingのみ解除、到達済なら今回の指紋に更新してから再開する。復旧の自動削除や別チャンネルへのfallbackはない。
+
+## 人に渡す時に変える所
+
+- 差し替え: `JARVIS_LAUNCHD_LABEL_PREFIX`（config/personal.example.env）… launchd の Label の頭（既定 `com.matsunoma`）。変えたら上の `launchctl` の名前も同じ頭にする
+- 差し替え: `JARVIS_PYTHON_MAC` … 実行する Python（既定 `~/selenium_env/venv/bin/python`）
+- 差し替え: `JARVIS_REPO_DIR` … リポの置き場（既定 `~/git-repos`）
+- ホーム（ログの置き場 `~/Library/Logs/jarvis_514/`）は実行する人の `$HOME` を使う
+- Slack・Supabase の接続先と state の置き場は上の「設定」の非公開側で相手の値にする
+
+## 入れる物の一覧
+
+- 上の「入れる物」すべてと macOS（launchd）
+- `launchd/loan-consult-watch-514.plist.template` と `launchd/render_loan_consult_watch_514_plist.sh`（書き出すだけ。登録は人が上の手順で行う）
+- 非公開の設定（Supabase 読取・Slack 通知の値。値はチャット・PR に書かない）
