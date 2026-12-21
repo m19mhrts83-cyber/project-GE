@@ -84,8 +84,25 @@
 
 専門家による脆弱性診断の代わりにはならない。見ていない範囲は報告に書く。手元のコードが本番と同じとは限らない（照合できなければ書く）。
 
+## 8b. 試運転（2026-12-21・アイテム520 社員の具体化）
+
+**既に動いている仕組みと重なる所は作り直さない。** 非公開リポ project-GE-private の GHA `security-weekly`（毎週月曜 6:00・AI なし・`security/weekly_check.py`）が、Dashboard・KURASHIFT・ループウェアの依存の既知の問題（OSV）・期限切れ・鍵の形・ログインなしの窓口を毎週見て #ai-hub と Todoist に出している。319 の「軽い点検（n06）」はこの結果を**読むだけ**にした。
+
+```bash
+python3 scripts/jarvis_app_security_319.py run --dry-run               # 軽い点検の試運転（KURASHIFT）
+python3 scripts/jarvis_app_security_319.py run --dry-run --kind deep   # 深い点検の回（スキルは手で。見る所の一覧だけ）
+python3 -m unittest scripts/tests/test_app_security_319.py             # 試運転と flow.json の照合
+```
+
+- 読むもの: 手元の `apps/trade-desk`（件数だけ数える。値・弱点の場所は書かない）・`gh` で非公開リポの週次の最新結果（件数だけ）・判断ログの写し `agentDecisions.json`。
+- 書くもの: `~/git-repos/.jarvis_state/319/runs/<run_id>.json` と `latest.json`（件数だけ・リポの外）。Slack・Todoist・Supabase・リポには書かない（`writes` が全部 0）。
+- 本番（`--dry-run` なし）は未決 U1〜U6 のため受け付けない（終了コード 2）。停止スイッチ `JARVIS_APP_SECURITY_319_DISABLE=1`。
+- 終了コード: success=0・partial=1・failed=2。置き場（U2）が決まるまで n10 は保留なので partial になる。
+- 流れ図の未決（U1〜U7）と決まっている事（D1〜D4）は `flow.json` の `unconfirmed`・`decided`。
+
 ## 9. 改善ログ
 
 | 日付 | 変更 |
 |---|---|
 | 2026-11-28 | 新設（設計中）。CLAUDE.md 下書き・流れ図。実点検なし |
+| 2026-12-21 | 社員の具体化（アイテム520）: 試運転 `scripts/jarvis_app_security_319.py run --dry-run` を1回（result=partial・書き込み0）。軽い点検は既存の security-weekly を読むだけ（作り直さない）。flow.json の15工程を埋め、未決 U1〜U7・仮置きを残した。照合テスト（§8b） |
