@@ -28,6 +28,34 @@ KEY = "inquiry_reminder"
 JST = timezone(timedelta(hours=9))
 
 
+class Skip(ValueError):
+    """予約前に止める正常な見送り（返信あり・スレッドなし等）。エラーに数えない。"""
+
+
+class DraftError(RuntimeError):
+    """どの工程で止まったか（stage）と、秘密・名前を含まない理由コード（code）だけを持つ。"""
+
+    def __init__(self, stage: str, code: str, reserved: bool):
+        super().__init__(f"{stage}:{code}")
+        self.stage, self.code, self.reserved = stage, code, reserved
+
+
+def error_code(exc: BaseException) -> str:
+    """ログに出してよい理由だけ返す（例外の本文は相手のアドレス等を含みうるので出さない）。"""
+    status = getattr(getattr(exc, "resp", None), "status", None)
+    if status:
+        return f"{type(exc).__name__}:{status}"
+    msg = str(exc)
+    if msg and len(msg) <= 40 and all(c.islower() or c.isdigit() or c == "_" for c in msg):
+        return f"{type(exc).__name__}:{msg}"
+    return type(exc).__name__
+
+
+def norm_header(value: Any) -> str:
+    """Gmail から読み戻した長いヘッダは折り返され、頭に空白が付く。空白を詰めて比べる。"""
+    return " ".join(str(value or "").split())
+
+
 def policy() -> dict:
     cfg = json.loads(POLICY_PATH.read_text())
     cfg.setdefault("dailyDraftLimit", 5)
@@ -63,6 +91,9 @@ def classify(deal: dict, now: datetime, cfg: dict) -> str:
     if not sent:
         return "invalid_date"
     follow = inquiry.sj_of(deal).get(KEY) or {}
+    if not follow and not inquiry.inquiry_fields(deal)["inquiry_thread_id"]:
+        # Gmail のスレッドが無い問合せ（別経路で送った物）は同じスレッドに催促できない
+        return "no_thread"
     if follow:
         followed = timestamp(follow.get("sent_at"))
         if followed and now - followed >= timedelta(days=cfg["afterReminderDays"]):
@@ -129,70 +160,152 @@ def reply_context(svc: Any, thread_id: str, *, first_reminder: bool = False) -> 
     full = svc.users().threads().get(userId="me", id=thread_id, format="full").execute()
     messages = [m for m in full.get("messages", []) if "DRAFT" not in m.get("labelIds", [])]
     if not messages:
-        raise ValueError("empty_thread")
+        raise Skip("empty_thread")
     for m in messages:
         headers = inquiry.header_map((m.get("payload") or {}).get("headers"))
         if not inquiry.is_self_email(parseaddr(headers.get("from", ""))[1]):
-            raise ValueError("thread_has_reply")
+            raise Skip("thread_has_reply")
     if first_reminder and len(messages) != 1:
-        raise ValueError("thread_already_followed_up")
+        raise Skip("thread_already_followed_up")
     last = max(messages, key=lambda m: int(m.get("internalDate") or 0))
     h = inquiry.header_map((last.get("payload") or {}).get("headers"))
     to = parseaddr(h.get("to", ""))[1]
     if not to or inquiry.is_self_email(to) or "," in h.get("to", "") or not h.get("message-id"):
-        raise ValueError("unresolved_reply_headers")
+        raise Skip("unresolved_reply_headers")
     subject = h.get("subject") or ""
     if not subject:
-        raise ValueError("missing_subject")
+        raise Skip("missing_subject")
     return {"to": to, "subject": subject if subject.lower().startswith("re:") else "Re: " + subject,
             "in_reply_to": h["message-id"], "references": (h.get("references", "") + " " + h["message-id"]).strip(),
             "message_ids": sorted(str(m["id"]) for m in messages)}
 
 
-def create_draft(sb: Any, deal: dict, cfg: dict) -> bool:
-    # 差し替え: Gmail/DBの環境依存は既存inquiryのアダプタからだけ取得。
-    deal = inquiry.get_deal(sb, deal["id"])
-    if classify(deal, datetime.now(timezone.utc), cfg) != "candidate":
-        return False
-    tid = triage_id(deal)
-    if sb.table("triage_items").select("id").eq("id", tid).execute().data:
-        return False
-    thread_id = inquiry.inquiry_fields(deal)["inquiry_thread_id"]
-    if not thread_id:
-        raise ValueError("missing_thread")
-    account = inquiry.account_for_deal_with_sb(sb, deal)
-    svc = inquiry.gmail_for_account(account)
-    context = reply_context(svc, thread_id, first_reminder=True)
-    # 先に予約。途中失敗/結果不明は予約を残し、自動再作成しない。
-    follow = {"state": "creating", "triage_id": tid, "reserved_at": inquiry.now_iso(), "count": cfg["maxReminders"]}
-    deal = cas_follow(sb, deal, follow)
-    meta = {"deal_id": deal["id"], "state": "creating", "thread_id": thread_id, "account": account, **context}
-    row = {"id": tid, "status": "pending", "channel": "gmail", "kind": "mail", "lane": "realestate",
-           "subject": context["subject"], "from_email": context["to"], "account": account,
-           "gmail_thread_id": thread_id, "draft_text": "", "summary": "511 問合せ催促・個別了承待ち",
-           "payload": {KEY: meta}, "updated_at": inquiry.now_iso()}
-    sb.table("triage_items").insert(row).execute()
-    msg = MIMEText(cfg["body"], _charset="utf-8")
-    msg["To"], msg["Subject"] = context["to"], context["subject"]
-    msg["In-Reply-To"], msg["References"] = context["in_reply_to"], context["references"]
-    raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
-    draft = svc.users().drafts().create(userId="me", body={"message": {"threadId": thread_id, "raw": raw}}).execute()
-    if not draft.get("id"):
-        raise RuntimeError("missing_draft_id")
-    stored = svc.users().drafts().get(userId="me", id=draft["id"], format="raw").execute().get("message") or {}
+def verify_draft(svc: Any, draft_id: str, thread_id: str, context: dict, cfg: dict) -> bytes:
+    """Gmail に入った下書きが予約した宛先・件名・本文・返信先と同じか。違えば DraftError。"""
+    stored = svc.users().drafts().get(userId="me", id=draft_id, format="raw").execute().get("message") or {}
     stored_raw = stored.get("raw", "")
     stored_bytes = base64.urlsafe_b64decode(stored_raw + "=" * (-len(stored_raw) % 4))
     parsed = BytesParser(policy=email_policy).parsebytes(stored_bytes)
-    if (stored.get("threadId") != thread_id or str(parsed["Subject"]) != context["subject"]
-            or parseaddr(str(parsed["To"]))[1] != context["to"]
-            or parsed.get_content().replace("\r\n", "\n").strip() != cfg["body"].strip()
-            or str(parsed["In-Reply-To"]) != context["in_reply_to"]):
-        raise RuntimeError("stored_draft_mismatch")
+    checks = (("thread", stored.get("threadId") == thread_id),
+              ("subject", norm_header(parsed["Subject"]) == norm_header(context["subject"])),
+              ("to", parseaddr(str(parsed["To"]))[1] == context["to"]),
+              ("body", parsed.get_content().replace("\r\n", "\n").strip() == cfg["body"].strip()),
+              ("in_reply_to", norm_header(parsed["In-Reply-To"]) == norm_header(context["in_reply_to"])))
+    bad = [name for name, ok in checks if not ok]
+    if bad:
+        raise DraftError("verify", "stored_draft_mismatch_" + "_".join(bad), True)
+    return stored_bytes
+
+
+def record_ready(sb: Any, deal: dict, follow: dict, tid: str, meta: dict, draft_id: str,
+                 stored_bytes: bytes, cfg: dict) -> None:
     created = inquiry.now_iso()
-    meta.update({"state": "ready", "draft_id": draft["id"], "drafted_at": created, "body": cfg["body"], "draft_sha256": hashlib.sha256(stored_bytes).hexdigest()})
+    meta = {**meta, "state": "ready", "draft_id": draft_id, "drafted_at": created, "body": cfg["body"],
+            "draft_sha256": hashlib.sha256(stored_bytes).hexdigest()}
     sb.table("triage_items").update({"draft_text": cfg["body"], "payload": {KEY: meta}, "updated_at": created}).eq("id", tid).execute()
-    cas_follow(sb, deal, {**follow, "state": "ready", "draft_id": draft["id"], "drafted_at": created})
-    return True
+    cas_follow(sb, deal, {**follow, "state": "ready", "draft_id": draft_id, "drafted_at": created})
+
+
+def create_draft(sb: Any, deal: dict, cfg: dict) -> bool:
+    # 差し替え: Gmail/DBの環境依存は既存inquiryのアダプタからだけ取得。
+    stage, reserved = "read_deal", False
+    try:
+        deal = inquiry.get_deal(sb, deal["id"])
+        if classify(deal, datetime.now(timezone.utc), cfg) != "candidate":
+            return False
+        tid = triage_id(deal)
+        stage = "read_triage"
+        if sb.table("triage_items").select("id").eq("id", tid).execute().data:
+            return False
+        thread_id = inquiry.inquiry_fields(deal)["inquiry_thread_id"]
+        if not thread_id:
+            raise Skip("missing_thread")
+        stage = "gmail_auth"
+        account = inquiry.account_for_deal_with_sb(sb, deal)
+        svc = inquiry.gmail_for_account(account)
+        stage = "read_thread"
+        context = reply_context(svc, thread_id, first_reminder=True)
+        # 先に予約。途中失敗/結果不明は予約を残し、自動再作成しない。
+        stage = "reserve"
+        follow = {"state": "creating", "triage_id": tid, "reserved_at": inquiry.now_iso(), "count": cfg["maxReminders"]}
+        deal = cas_follow(sb, deal, follow)
+        reserved = True
+        meta = {"deal_id": deal["id"], "state": "creating", "thread_id": thread_id, "account": account, **context}
+        row = {"id": tid, "status": "pending", "channel": "gmail", "kind": "mail", "lane": "realestate",
+               "subject": context["subject"], "from_email": context["to"], "account": account,
+               "gmail_thread_id": thread_id, "draft_text": "", "summary": "511 問合せ催促・個別了承待ち",
+               "payload": {KEY: meta}, "updated_at": inquiry.now_iso()}
+        stage = "triage_insert"
+        sb.table("triage_items").insert(row).execute()
+        msg = MIMEText(cfg["body"], _charset="utf-8")
+        msg["To"], msg["Subject"] = context["to"], context["subject"]
+        msg["In-Reply-To"], msg["References"] = context["in_reply_to"], context["references"]
+        raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
+        stage = "gmail_draft_create"
+        draft = svc.users().drafts().create(userId="me", body={"message": {"threadId": thread_id, "raw": raw}}).execute()
+        if not draft.get("id"):
+            raise DraftError(stage, "missing_draft_id", True)
+        stage = "verify"
+        stored_bytes = verify_draft(svc, draft["id"], thread_id, context, cfg)
+        stage = "record_ready"
+        record_ready(sb, deal, follow, tid, meta, draft["id"], stored_bytes, cfg)
+        return True
+    except (Skip, DraftError):
+        raise
+    except Exception as exc:
+        raise DraftError(stage, error_code(exc), reserved) from exc
+
+
+def reconcile(sb: Any, *, apply: bool = False) -> dict:
+    """予約後に照合で止まった下書き（state=creating・draft_id なし）を Gmail の下書きと突き合わせる。
+
+    スレッドに下書きがちょうど1通あり、予約した宛先・件名・本文・返信先と同じで、
+    相手の新着が無い時だけ ready に記録する。送信・下書きの作り直し・Slack 投稿はしない。
+    """
+    cfg = policy()
+    out = {"dry_run": not apply, "creating": 0, "ready": 0, "recorded": 0, "skipped": {}}
+    for deal in fetch_deals(sb):
+        follow = inquiry.sj_of(deal).get(KEY) or {}
+        if follow.get("state") != "creating" or follow.get("draft_id"):
+            continue
+        out["creating"] += 1
+        try:
+            rows = sb.table("triage_items").select("*").eq("id", follow["triage_id"]).execute().data or []
+            meta = ((rows[0].get("payload") or {}).get(KEY) or {}) if rows else {}
+            if not rows or rows[0].get("status") != "pending" or meta.get("state") != "creating":
+                raise Skip("triage_not_creating")
+            thread_id = meta["thread_id"]
+            svc = inquiry.gmail_for_account(meta["account"])
+            msgs = svc.users().threads().get(userId="me", id=thread_id, format="minimal").execute().get("messages", [])
+            drafts = [m["id"] for m in msgs if "DRAFT" in m.get("labelIds", [])]
+            sent = sorted(str(m["id"]) for m in msgs if "DRAFT" not in m.get("labelIds", []))
+            if sent != sorted(meta.get("message_ids") or []):
+                raise Skip("thread_changed")
+            if len(drafts) != 1:
+                raise Skip(f"drafts_in_thread_{min(len(drafts), 2)}")
+            draft_id, page = "", None
+            while not draft_id:
+                res = svc.users().drafts().list(userId="me", pageToken=page, maxResults=500).execute()
+                draft_id = next((d["id"] for d in res.get("drafts", []) if (d.get("message") or {}).get("id") == drafts[0]), "")
+                page = res.get("nextPageToken")
+                if not page:
+                    break
+            if not draft_id:
+                raise Skip("draft_id_not_found")
+            stored_bytes = verify_draft(svc, draft_id, thread_id, meta, cfg)
+            out["ready"] += 1
+            if apply:
+                record_ready(sb, deal, follow, follow["triage_id"], meta, draft_id, stored_bytes, cfg)
+                out["recorded"] += 1
+        except (Skip, DraftError) as exc:
+            code = exc.code if isinstance(exc, DraftError) else str(exc)
+            out["skipped"][code] = out["skipped"].get(code, 0) + 1
+            print(f"reconcile_skip:{code}", file=sys.stderr)
+        except Exception as exc:
+            code = error_code(exc)
+            out["skipped"][code] = out["skipped"].get(code, 0) + 1
+            print(f"reconcile_error:{code}", file=sys.stderr)
+    return out
 
 
 def report(sb: Any, deals: list[dict], cfg: dict) -> int:
@@ -262,7 +375,8 @@ def run(sb: Any, *, apply: bool = False) -> dict:
            "overdue_7_days": sum(active(d, cfg) and (t := timestamp(inquiry.inquiry_fields(d)["inquiry_sent_at"])) is not None and now - t >= timedelta(days=cfg["waitDays"]) for d in deals),
            "excluded_113": sum(inquiry.inquiry_fields(d)["inquiry_status"] == "awaiting_reply" and (inquiry.sj_of(d).get("viewing") or {}).get("step") in cfg["excludedViewingSteps"] for d in deals),
            "draft_candidates": kinds.count("candidate"), "pass_candidates": kinds.count("pass_candidate"),
-           "invalid_dates": kinds.count("invalid_date"), "created": 0, "errors": 0}
+           "invalid_dates": kinds.count("invalid_date"), "no_thread": kinds.count("no_thread"),
+           "created": 0, "skipped": 0, "errors": 0, "skip_reasons": {}, "error_reasons": {}}
     queue, slots = daily_plan(deals, kinds, now, cfg)
     out.update({"daily_limit": cfg["dailyDraftLimit"], "daily_used": cfg["dailyDraftLimit"] - slots,
                 "today_planned": min(slots, len(queue)), "deferred": max(0, len(queue) - slots)})
@@ -277,15 +391,25 @@ def run(sb: Any, *, apply: bool = False) -> dict:
             try:
                 done = create_draft(sb, deal, cfg)
                 out["created"] += int(done)
-            except ValueError as exc:
-                # 返信あり・スレッド不明など「今は催促できない物件」。失敗ではなく除外（理由コードだけ記録）。
+            except ValueError as exc:  # Skip（予約前の見送り）。DraftError は RuntimeError 側
+                # 返信あり・ヘッダ不明など予約前の見送り。枠は使わず次の候補へ（エラーにしない）
                 done = False
-                out["skipped"] = out.get("skipped", 0) + 1
+                out["skipped"] += 1
+                out["skip_reasons"][str(exc)] = out["skip_reasons"].get(str(exc), 0) + 1
                 print(f"reminder_skip:{exc}", file=sys.stderr)
+            except DraftError as exc:
+                done = False
+                out["errors"] += 1
+                key = f"{exc.stage}:{exc.code}"
+                out["error_reasons"][key] = out["error_reasons"].get(key, 0) + 1
+                # 予約後の失敗は自動で解除・再作成しない（inquiry_reminder.md「失敗と照合」）
+                print(f"reminder_error:{key}:{'reserved' if exc.reserved else 'not_reserved'}", file=sys.stderr)
             except Exception as exc:
                 done = False
                 out["errors"] += 1
-                print(f"reminder_error:{type(exc).__name__}:{str(exc)[:80]}", file=sys.stderr)
+                key = f"unknown:{error_code(exc)}"
+                out["error_reasons"][key] = out["error_reasons"].get(key, 0) + 1
+                print(f"reminder_error:{key}", file=sys.stderr)
             if done:
                 used += 1
             else:
@@ -303,7 +427,13 @@ def main() -> int:
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--apply", action="store_true")
+    ap.add_argument("--reconcile", action="store_true",
+                    help="照合で止まった予約（creating）を Gmail の下書きと突き合わせる。--apply の時だけ記録")
     args = ap.parse_args()
+    if args.reconcile:
+        out = reconcile(inquiry.sb_client(), apply=args.apply)
+        print(json.dumps(out, ensure_ascii=False))
+        return 0
     out = run(inquiry.sb_client(), apply=args.apply)
     print(json.dumps(out, ensure_ascii=False))
     return 1 if out["errors"] else 0

@@ -75,12 +75,12 @@ class ReminderTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "state_changed"):
             r.cas_follow(sb, deal(), {"state": "creating"})
 
-    def gmail(self, inbound=False):
+    def gmail(self, inbound=False, message_id="<original@example.invalid>"):
         svc = MagicMock()
         headers = [{"name": "From", "value": "self@example.invalid"},
                    {"name": "To", "value": "recipient@example.invalid"},
                    {"name": "Subject", "value": "Sample inquiry"},
-                   {"name": "Message-ID", "value": "<original@example.invalid>"}]
+                   {"name": "Message-ID", "value": message_id}]
         msgs = [{"id": "original", "internalDate": "1", "payload": {"headers": headers}, "labelIds": ["SENT"]}]
         if inbound:
             msgs.append({"id": "new-reply", "payload": {"headers": [{"name": "From", "value": "recipient@example.invalid"}]}})
@@ -116,6 +116,58 @@ class ReminderTest(unittest.TestCase):
         self.assertEqual(cas.call_args.args[2]["state"], "ready")
         svc.users.return_value.messages.return_value.send.assert_not_called()
         drafts.send.assert_not_called()
+
+    def _create_with(self, svc):
+        drafts = svc.users.return_value.drafts.return_value
+        captured = {}
+        def create(**kwargs):
+            captured.update(kwargs["body"]["message"])
+            return SimpleNamespace(execute=lambda: {"id": "sample-draft"})
+        drafts.create.side_effect = create
+        drafts.get.return_value.execute.side_effect = lambda: {"message": {**captured}}
+        sb = MagicMock()
+        sb.table.return_value.select.return_value.eq.return_value.execute.return_value.data = []
+        d = deal()
+        with patch.object(r.inquiry, "get_deal", return_value=d), \
+             patch.object(r.inquiry, "account_for_deal_with_sb", return_value="estate"), \
+             patch.object(r.inquiry, "gmail_for_account", return_value=svc), \
+             patch.object(r.inquiry, "is_self_email", side_effect=lambda a: a == "self@example.invalid"), \
+             patch.object(r, "cas_follow", side_effect=lambda sb, d, follow: {**d, "summary_json": {r.KEY: follow}}) as cas:
+            done = r.create_draft(sb, d, self.cfg)
+        return done, cas, drafts
+
+    def test_long_message_id_folded_on_read_back_is_not_a_mismatch(self):
+        # 2026-12-20 初回: 68字の Message-ID は読み戻すと折り返され頭に空白が付き、照合で全件止まった
+        long_id = "<" + "a" * 40 + "__" + "b" * 10 + "@mail.example.invalid>"
+        done, cas, drafts = self._create_with(self.gmail(message_id=long_id))
+        self.assertTrue(done)
+        self.assertEqual(cas.call_args.args[2]["state"], "ready")
+        drafts.send.assert_not_called()
+
+    def test_real_mismatch_still_stops_with_stage_and_field(self):
+        svc = self.gmail()
+        drafts = svc.users.return_value.drafts.return_value
+        drafts.create.return_value.execute.return_value = {"id": "sample-draft"}
+        other = base64.urlsafe_b64encode(b"To: other@example.invalid\r\nSubject: Re: Sample inquiry\r\n"
+                                         b"In-Reply-To: <original@example.invalid>\r\n\r\nchanged").decode()
+        drafts.get.return_value.execute.return_value = {"message": {"threadId": "sample-thread", "raw": other}}
+        sb = MagicMock()
+        sb.table.return_value.select.return_value.eq.return_value.execute.return_value.data = []
+        with patch.object(r.inquiry, "get_deal", return_value=deal()), \
+             patch.object(r.inquiry, "account_for_deal_with_sb", return_value="estate"), \
+             patch.object(r.inquiry, "gmail_for_account", return_value=svc), \
+             patch.object(r.inquiry, "is_self_email", side_effect=lambda a: a == "self@example.invalid"), \
+             patch.object(r, "cas_follow", side_effect=lambda sb, d, follow: {**d, "summary_json": {r.KEY: follow}}):
+            with self.assertRaises(r.DraftError) as cm:
+                r.create_draft(sb, deal(), self.cfg)
+        self.assertEqual(cm.exception.stage, "verify")
+        self.assertEqual(cm.exception.code, "stored_draft_mismatch_to_body")
+        self.assertTrue(cm.exception.reserved)
+
+    def test_reply_in_thread_is_a_skip_not_an_error(self):
+        with patch.object(r.inquiry, "is_self_email", side_effect=lambda a: a == "self@example.invalid"):
+            with self.assertRaises(r.Skip):
+                r.reply_context(self.gmail(inbound=True), "sample-thread", first_reminder=True)
 
     def test_existing_property_triage_does_not_create_again(self):
         sb = MagicMock()
@@ -199,6 +251,88 @@ class DailyLimitTest(unittest.TestCase):
              patch.object(r, "report", return_value=0):
             out = r.run(MagicMock(), apply=True)
         self.assertEqual((out["errors"], out["skipped"], out["created"]), (0, 1, 5))
+
+class LoggingAndSkipTest(unittest.TestCase):
+    def setUp(self):
+        self.cfg = r.policy()
+
+    def test_no_thread_is_its_own_kind_and_not_a_candidate(self):
+        self.assertEqual(r.classify(deal(inquiry_thread_id=None), NOW, self.cfg), "no_thread")
+        with patch.object(r, "fetch_deals", return_value=[deal(inquiry_thread_id=None), deal()]):
+            out = r.run(MagicMock())
+        self.assertEqual((out["no_thread"], out["draft_candidates"], out["today_planned"]), (1, 1, 1))
+
+    def test_skips_do_not_count_as_errors_and_keep_the_limit(self):
+        deals = [deal(id=f"d{i}", days=8 + i) for i in range(12)]
+        def attempt(sb, d, cfg):
+            if int(d["id"][1:]) % 2:
+                raise r.Skip("thread_has_reply")
+            return True
+        with patch.object(r, "fetch_deals", return_value=deals), \
+             patch.object(r, "create_draft", side_effect=attempt), \
+             patch.object(r, "report", return_value=0):
+            out = r.run(MagicMock(), apply=True)
+        self.assertEqual((out["created"], out["skipped"], out["errors"]), (5, 4, 0))
+        self.assertEqual(out["skip_reasons"], {"thread_has_reply": 4})
+
+    def test_error_reason_has_stage_and_no_free_text(self):
+        def attempt(sb, d, cfg):
+            raise r.DraftError("gmail_draft_create", r.error_code(RuntimeError("to someone@example.invalid failed")), True)
+        with patch.object(r, "fetch_deals", return_value=[deal()]), \
+             patch.object(r, "create_draft", side_effect=attempt), \
+             patch.object(r.inquiry, "get_deal", return_value=deal(summary_json={r.KEY: {"reserved_at": NOW.isoformat()}})), \
+             patch.object(r, "report", return_value=0):
+            out = r.run(MagicMock(), apply=True)
+        self.assertEqual(out["error_reasons"], {"gmail_draft_create:RuntimeError": 1})
+        self.assertEqual(r.error_code(ValueError("missing_thread")), "ValueError:missing_thread")
+        self.assertEqual(r.error_code(SimpleNamespace(resp=SimpleNamespace(status=403))), "SimpleNamespace:403")
+
+
+class ReconcileTest(unittest.TestCase):
+    def _setup(self, drafts_in_thread=1, sent_ids=("original",)):
+        cfg = r.policy()
+        msg = r.MIMEText(cfg["body"], _charset="utf-8")
+        long_id = "<" + "a" * 60 + "@mail.example.invalid>"
+        msg["To"], msg["Subject"], msg["In-Reply-To"] = "recipient@example.invalid", "Re: Sample inquiry", long_id
+        raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
+        svc = MagicMock()
+        msgs = [{"id": i, "labelIds": ["SENT"]} for i in sent_ids] + [{"id": f"m{i}", "labelIds": ["DRAFT"]} for i in range(drafts_in_thread)]
+        svc.users.return_value.threads.return_value.get.return_value.execute.return_value = {"messages": msgs}
+        svc.users.return_value.drafts.return_value.list.return_value.execute.return_value = {"drafts": [{"id": "dr0", "message": {"id": "m0"}}]}
+        svc.users.return_value.drafts.return_value.get.return_value.execute.return_value = {"message": {"threadId": "sample-thread", "raw": raw}}
+        meta = {"state": "creating", "thread_id": "sample-thread", "account": "estate", "to": "recipient@example.invalid",
+                "subject": "Re: Sample inquiry", "in_reply_to": long_id, "message_ids": ["original"]}
+        sb = MagicMock()
+        sb.table.return_value.select.return_value.eq.return_value.execute.return_value.data = [{"id": "t1", "status": "pending", "payload": {r.KEY: meta}}]
+        d = deal(summary_json={r.KEY: {"state": "creating", "triage_id": "t1", "reserved_at": NOW.isoformat()}})
+        return svc, sb, d
+
+    def test_dry_run_finds_ready_without_writing(self):
+        svc, sb, d = self._setup()
+        with patch.object(r, "fetch_deals", return_value=[d]), patch.object(r.inquiry, "gmail_for_account", return_value=svc), \
+             patch.object(r, "record_ready") as rec:
+            out = r.reconcile(sb)
+        self.assertEqual((out["creating"], out["ready"], out["recorded"]), (1, 1, 0))
+        rec.assert_not_called()
+        svc.users.return_value.drafts.return_value.send.assert_not_called()
+
+    def test_apply_records_and_never_sends(self):
+        svc, sb, d = self._setup()
+        with patch.object(r, "fetch_deals", return_value=[d]), patch.object(r.inquiry, "gmail_for_account", return_value=svc), \
+             patch.object(r, "record_ready") as rec:
+            out = r.reconcile(sb, apply=True)
+        self.assertEqual(out["recorded"], 1)
+        self.assertEqual(rec.call_args.args[5], "dr0")
+        svc.users.return_value.drafts.return_value.send.assert_not_called()
+
+    def test_new_reply_or_extra_draft_is_left_for_people(self):
+        for kw, code in [({"sent_ids": ("original", "reply")}, "thread_changed"), ({"drafts_in_thread": 2}, "drafts_in_thread_2")]:
+            svc, sb, d = self._setup(**kw)
+            with patch.object(r, "fetch_deals", return_value=[d]), patch.object(r.inquiry, "gmail_for_account", return_value=svc), \
+                 patch.object(r, "record_ready") as rec:
+                out = r.reconcile(sb, apply=True)
+            self.assertEqual(out["skipped"], {code: 1})
+            rec.assert_not_called()
 
 
 class ReportTest(unittest.TestCase):

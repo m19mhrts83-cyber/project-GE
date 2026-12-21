@@ -19,6 +19,11 @@ on:
         required: false
         type: boolean
         default: false
+      reconcile:
+        description: "照合で止まった予約（creating）を Gmail の下書きと突き合わせて ready に記録（人の了承の後だけ。送信・作り直しなし）"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: inquiry-reminder-daily
@@ -85,9 +90,15 @@ jobs:
           SLACK_WEBHOOK_AI_TEAM_REPORT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_REPORT }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+          RECONCILE: ${{ github.event.inputs.reconcile || 'false' }}
         run: |
           set -euo pipefail
           case "${JARVIS_INQUIRY_REMINDER_DISABLE:-}" in 1|true|yes|on) echo "disabled (JARVIS_INQUIRY_REMINDER_DISABLE)"; exit 0;; esac
           MODE=--apply
           if [[ "$DRY_RUN" == "true" ]]; then MODE=--dry-run; fi
+          if [[ "$RECONCILE" == "true" ]]; then
+            # dry_run も付ければ数えるだけ
+            python scripts/jarvis_inquiry_reminder.py --reconcile "$MODE"
+            exit 0
+          fi
           python scripts/jarvis_inquiry_reminder.py "$MODE"

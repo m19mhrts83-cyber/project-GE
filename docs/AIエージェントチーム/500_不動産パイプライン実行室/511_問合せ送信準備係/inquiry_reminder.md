@@ -57,6 +57,29 @@ python scripts/jarvis_inquiry_reminder.py --dry-run
 Slack報告の開始印があるのに届いていないことを確認した場合だけ、該当印を解除して再報告する。
 署名リンクの期限切れも同じ手順で再報告。古いリンクが送信済みの物を再送することはない。
 
+## ログと止まり方（2026-12-20 初回失敗の後）
+
+- ログは理由コードだけ出す（宛先・件名・物件名・例外の本文は出さない）。
+  - `reminder_skip:<理由>`：予約前の見送り。エラーに数えず、枠も使わない。理由は `thread_has_reply`（相手の返信あり）・`unresolved_reply_headers`・`thread_already_followed_up` など。
+  - `reminder_error:<工程>:<型>[:<コードかHTTP状態>]:reserved|not_reserved`：工程は `read_deal / gmail_auth / read_thread / reserve / triage_insert / gmail_draft_create / verify / record_ready`。`reserved` は予約済みで人の照合が要る。
+- Gmail のスレッドが無い問合せ（別経路で送った物）は `no_thread` として最初から候補に入れない。dry-run にも件数が出る。
+- 終了コード：エラー（上の `reminder_error`）が1件でもあれば 1（見張りに出すため）。作れた下書きと報告はそのまま残る。見送りだけなら 0。
+- 1日の上限は予約の数で守る。見送りが多くても予約は上限まで。
+
+### 照合で止まった予約の戻し方（`--reconcile`）
+
+予約後に照合で止まり、`creating` のまま下書きIDが無い物を Gmail の下書きと突き合わせる。
+スレッドに下書きがちょうど1通、予約した宛先・件名・本文・返信先と同じ、相手の新着なし、の時だけ `ready` に記録する。
+送信・下書きの作り直し・Slack 投稿はしない。記録された物は次の朝の定時で #report に了承ボタンが出る。
+
+```bash
+python scripts/jarvis_inquiry_reminder.py --reconcile
+```
+
+本番の記録（`--apply`）は本番データの書き換えなので、人の了承の後に GHA の手動実行（`reconcile` に印）で行う。
+
+2026-12-20 初回：長い Message-ID が Gmail から読み戻す時に折り返され、`In-Reply-To` の比較が空白1字で外れて、作れた下書き5通が全部 `creating` で止まった。比較は空白を詰めて行うよう直した。下書き自体は正しかった（照合の dry-run で5通とも一致）。
+
 ## 検証
 
 Pythonの境界日・ページング・返信除外・dry-run無更新・下書きヘッダと、メール窓口の個別了承・二重タップ・Gmail下書き改変・新着返信・送信結果不明・台帳保存失敗をモック検証する。
