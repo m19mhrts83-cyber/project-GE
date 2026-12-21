@@ -71,6 +71,7 @@ ID: **615**。リソース・家計室。
 | 2026-10-17 | `flow.md` を614型に拡充（ステップ一覧・FF作り込みメモ）。FFノードは次波 |
 | 2026-10-17 | 短報に前日比＋約1ヶ月前＋約1年前の表形式。`reports/` は Markdown 表 |
 | 2026-10-17 | Stage C: `/yen`・Supabase日次投影・見立てコメント（売買指図なし） |
+| 2026-12-21 | 試運転版（dry-run）を追加（§6b）。`flow.json` を実物で埋め直し（n01〜n13・未決は `mark`・問い Q1〜Q8）。本線・定時は変えない |
 | 2026-11-23 | 動作点検。**止まっていなかった**（下記）。グラフの凡例を英語化（GHA に日本語フォントが無く文字化けしていたため）。launchd は導入しない（GHA が本線） |
 
 ## 8. 動いているかの見方（2026-11-23 点検）
@@ -80,6 +81,32 @@ ID: **615**。リソース・家計室。
 - 動いているかは Slack `#report` の最新投稿か `/yen`、または `gh run list --workflow yen-rate-watch.yml` で見る。
 - GHA の定時は混雑で数時間遅れることがある（11/19 は 08:00 の枠が 12:55 JST に実行）。
 - launchd（Mac 常駐）は**入れていない**。GHA で足りるため。Mac で控えまで残したい時だけ手動で `--apply`。
+
+## 6b. 試運転版（2026-12-21・余り枠シリーズ③・dry-run のみ）
+
+流れ図 n01〜n13（[`flow.json`](./flow.json)）の番号に合わせた、読むだけの試運転。**本線（GHA 月・木）は変えていない。定時は登録していない。**
+
+```bash
+cd ~/git-repos
+python3 scripts/jarvis_yen_trial_615.py trial            # 公開の相場（Yahoo→Frankfurter・無料・キー不要）を読む
+python3 scripts/jarvis_yen_trial_615.py trial --sample   # 架空の値で動かす（ネットに出ない）
+python3 scripts/jarvis_yen_trial_615.py status           # 直近の要約
+python3 -m unittest scripts/tests/test_yen_trial_615.py  # テスト（架空の系列・一時フォルダのみ）
+```
+
+| 工程 | 試運転でやること | やらない |
+|---|---|---|
+| n03 | 停止スイッチ（`JARVIS_YEN_RATE_WATCH_DISABLE`・`JARVIS_YEN_TRIAL_615_DISABLE`・state の disabled） | — |
+| n04 | 本線の `fetch_series` で系列を読む。読めなければ**失敗**（0件を成功にしない） | 保存 |
+| n05 | 0件・30件未満・最終日が古い（5日超）・値が50〜300の外・日付の乱れ・前回より件数1割超減 → failed。Frankfurter で取れた回は partial | — |
+| n06 | 本線の統計・比較・見立て関数を呼ぶ。売買を思わせる語が出たら failed | Tavily ニュース（呼ばない） |
+| n07〜n10 | `not_run`（グラフ・reports/・Slack・Supabase `/yen` には書かない／送らない） | 全部 |
+| n11 | 送らず、`would_notify_ops`（出すはずだったか）だけ記録 | Slack 送信 |
+
+- 記録: `~/.jarvis_state/615/`（`runs/<run_id>.json`・`daily_log.jsonl`・`latest.json`）。公開の相場値と件数・状態だけ。`--sample` は `latest.json` を上書きしない。
+- 終了コード: ok／partial／止め＝0、failed＝1。
+- 閾値（5日・30件・50〜300）は**仮置き**。決めるのは `flow.json` の `decisions` Q1〜Q8（未決の一覧）。
+- 本番へ上げる前に要る物: Q1（検証を本線のどこに置くか）・Q2（失敗通知）の決定 → 別 PR で本線へ検証を足す／registry の状態変更は本人了承後（`employee_buildout.py`）。
 
 ## Slack は異常の時だけ（2026-12-11 松野さん「報告を減らす枠組み」）
 
