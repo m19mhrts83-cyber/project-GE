@@ -1,14 +1,56 @@
 #!/usr/bin/env python3
 """購入時・金融資産／借入残債の提出用スクショ収集（汎用）。
 
-スキル: .cursor/skills/purchase-asset-evidence/SKILL.md
-スラッシュ: /purchase-asset-evidence
+何をする:
+  不動産購入・融資・業者提出向けに、次の画面を撮って1つのフォルダにまとめる。
+  - loan      借入残高トラッカーの書き出し JSON（loans.json）を表に描いて PNG にする（ログインなし）
+  - paypay / sbi_net             銀行の残高画面（ログイン→スクショだけ。振込・取引には進まない）
+  - axa / sony / prudential      保険の積立金・解約返戻金の画面
+  - sbi_sec / bloomo             証券の残高画面
+  - akatsuki                     外国債の残高画面
+  各取得器は既存の残高取得スクリプト（scripts/ と 215_kamiooya/C1_cursor/finance/）を呼ぶ。
+  対外送信・削除・送金はこのスクリプトの範囲外（送るのは了承後に yoritoori 側で）。
+  ログインを伴う取得器は --executor jarvis|orca の時だけ動く（それ以外は skip と記録）。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_purchase_asset_evidence.py \\
-    --out '…/3.送信添付/YYYY-MM-DD_金融資産スクショ' --only all
+入力:
+  --only          撮るステップ（カンマ区切り。all で全部）
+  --loans-json    借入残高トラッカーの書き出し JSON（省略時は下の設定順で決める）
+  --out           出力フォルダ（git 管理下は不可。省略時は下の設定順で決める）
+  --headless      ブラウザを画面なしで動かす（省略時は従来どおり画面あり）
+  --executor / --run-id / --retry-run / --dry-run  実行の記録（jarvis_asset_618_runtime）用
 
-秘密はチャットに出さない。対外送信はこのスクリプトの範囲外（了承後 yoritoori）。
+出力（--out の中）:
+  05_借入残債_*.png・10_銀行_*.png・20_保険_*.png・30/31_証券_*.png・40_外国債_*.png
+  _提出用一覧.txt（取得候補とスキップの一覧）・_capture_summary.json・_capture_receipts.json・
+  _asset618_run.json・_skip_内部用/（送付しない物の置き場）
+
+設定（値はリポに書かない。見本は config/personal.example.env、本物は <リポ>/.env.jarvis_private）:
+  LOAN_TRACKER_JSON_PATH          loans.json の置き場。無ければ JARVIS_ONEDRIVE_ROOT の
+                                  240_融資/loan_tracker_export/loans.json、それも無ければ
+                                  $HOME/Library/CloudStorage/OneDrive-個人用/ の同じ場所（従来どおり）。
+  PURCHASE_ASSET_EVIDENCE_OUT     --out の既定。無ければ $HOME/Library/Logs/jarvis_portfolio/
+                                  asset618-capture/latest（従来どおり）。
+  PURCHASE_ASSET_EVIDENCE_HEADLESS  1/true/yes で --headless と同じ。無ければ画面あり（従来どおり）。
+  各金融機関のログイン情報（PAYPAY_* / SBI_NET_* など）は各取得器が環境変数から読む。
+  このスクリプトは .env.jarvis_private を jarvis_portfolio_weekly.load_private_env で読み込むだけで、
+  値を表示・保存しない。
+
+画面（ブラウザ）:
+  loan は常に画面なし。他の取得器は既定で画面ありのブラウザを開く（従来どおり）。
+  --headless（または PURCHASE_ASSET_EVIDENCE_HEADLESS=1）で各取得器に headless を渡す。
+  金融機関によっては画面なしだとログインを拒む・追加認証になることがあり、その時は error と記録される
+  （古い画像で代用はしない）。追加認証（確認コード）を手で入れる時は画面ありで動かす。
+
+実行例:
+  cd <リポ>
+  "$JARVIS_PYTHON_MAC" scripts/jarvis_purchase_asset_evidence.py --dry-run --only loan
+  "$JARVIS_PYTHON_MAC" scripts/jarvis_purchase_asset_evidence.py \\
+    --out '<提出フォルダ>/3.送信添付/YYYY-MM-DD_金融資産スクショ' --only all --executor jarvis
+  （JARVIS_PYTHON_MAC は Playwright が入った Python。無ければ python3）
+
+スキル: .cursor/skills/purchase-asset-evidence/SKILL.md ／ スラッシュ: /purchase-asset-evidence
+テスト: python -m unittest scripts/tests/test_purchase_asset_evidence.py（ブラウザ・金融機関に触れない）
+秘密はチャットに出さない。
 """
 from __future__ import annotations
 
@@ -22,12 +64,46 @@ import sys
 import time
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Mapping, Optional
+
+LOANS_JSON_ENV = "LOAN_TRACKER_JSON_PATH"
+ONEDRIVE_ROOT_ENV = "JARVIS_ONEDRIVE_ROOT"
+OUT_ENV = "PURCHASE_ASSET_EVIDENCE_OUT"
+HEADLESS_ENV = "PURCHASE_ASSET_EVIDENCE_HEADLESS"
+ONEDRIVE_REL_DEFAULT = Path("Library/CloudStorage/OneDrive-個人用")
+LOANS_JSON_REL = Path("240_融資/loan_tracker_export/loans.json")
+OUT_REL_DEFAULT = Path("Library/Logs/jarvis_portfolio/asset618-capture/latest")
+_TRUE = ("1", "true", "yes", "on")
+
+
+def _env(env: Optional[Mapping[str, str]]) -> Mapping[str, str]:
+    return os.environ if env is None else env
+
+
+def resolve_loans_json(env: Optional[Mapping[str, str]] = None, home: Optional[Path] = None) -> Path:
+    """loans.json: LOAN_TRACKER_JSON_PATH → JARVIS_ONEDRIVE_ROOT/240_融資/… → $HOME の OneDrive（従来）。"""
+    e = _env(env)
+    val = (e.get(LOANS_JSON_ENV) or "").strip()
+    if val:
+        return Path(val).expanduser()
+    root = (e.get(ONEDRIVE_ROOT_ENV) or "").strip()
+    base = Path(root).expanduser() if root else (home or Path.home()) / ONEDRIVE_REL_DEFAULT
+    return base / LOANS_JSON_REL
+
+
+def resolve_out_default(env: Optional[Mapping[str, str]] = None, home: Optional[Path] = None) -> Path:
+    val = (_env(env).get(OUT_ENV) or "").strip()
+    return Path(val).expanduser() if val else (home or Path.home()) / OUT_REL_DEFAULT
+
+
+def resolve_headless(flag: bool = False, env: Optional[Mapping[str, str]] = None) -> bool:
+    """--headless か PURCHASE_ASSET_EVIDENCE_HEADLESS=1 で画面なし。既定は画面あり（従来どおり）。"""
+    return bool(flag) or (_env(env).get(HEADLESS_ENV) or "").strip().lower() in _TRUE
+
 
 OUT: Path = Path(".")
-LOANS_JSON = Path(
-    "/Users/matsunomasaharu2/Library/CloudStorage/OneDrive-個人用/240_融資/"
-    "loan_tracker_export/loans.json"
-)
+LOANS_JSON: Path = resolve_loans_json()
+HEADLESS: bool = False
 REPO = Path(__file__).resolve().parents[1]
 FINANCE = REPO / "215_kamiooya/C1_cursor/finance"
 sys.path.insert(0, str(FINANCE))
@@ -59,6 +135,21 @@ def shot_loan_tracker_from_json() -> None:
     from playwright.sync_api import sync_playwright
 
     data = json.loads(LOANS_JSON.read_text(encoding="utf-8"))
+    html = render_loan_html(data, LOANS_JSON.name, date.today().isoformat())
+    tmp = OUT / "_loan_tracker_view.html"
+    tmp.write_text(html, encoding="utf-8")
+    dest = OUT / "05_借入残債_残高トラッカー.png"
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": 1200, "height": 900})
+        page.goto(tmp.as_uri())
+        page.screenshot(path=str(dest), full_page=True)
+        browser.close()
+    log("reference", "loan_tracker", str(dest), "derived_export_not_institution_screen")
+
+
+def render_loan_html(data: dict, source_name: str, today: str) -> str:
+    """loans.json の中身を印刷用の表 HTML にする（ブラウザなしで試せるよう分けてある）。"""
     loans = data.get("loans") or []
     updated = data.get("updatedAt") or ""
     total = sum(int(L.get("balance") or 0) for L in loans)
@@ -89,24 +180,15 @@ th{{background:#f5f0e8;text-align:left}}
 </style></head><body>
 <span class=badge>借入残高トラッカー（イマザン）データ</span>
 <h1>きょう時点の借入残高一覧</h1>
-<div class=meta>出典: loan-tracker / imazan エクスポート（{LOANS_JSON.name}）<br>
-as-of / updatedAt: {updated}<br>出力日: {date.today().isoformat()} / 件数: {len(loans)}</div>
+<div class=meta>出典: loan-tracker / imazan エクスポート（{source_name}）<br>
+as-of / updatedAt: {updated}<br>出力日: {today} / 件数: {len(loans)}</div>
 <table>
 <thead><tr><th>名称</th><th>金融機関</th><th>名義</th><th>残高（円）</th><th>月返済</th><th>金利</th></tr></thead>
 <tbody>{''.join(rows)}</tbody>
 </table>
 <div class=total>合計残高: {total:,} 円</div>
 </body></html>"""
-    tmp = OUT / "_loan_tracker_view.html"
-    tmp.write_text(html, encoding="utf-8")
-    dest = OUT / "05_借入残債_残高トラッカー.png"
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        page = browser.new_page(viewport={"width": 1200, "height": 900})
-        page.goto(tmp.as_uri())
-        page.screenshot(path=str(dest), full_page=True)
-        browser.close()
-    log("reference", "loan_tracker", str(dest), "derived_export_not_institution_screen")
+    return html
 
 
 def capture_paypay() -> None:
@@ -118,7 +200,7 @@ def capture_paypay() -> None:
     pw = os.environ["PAYPAY_PASSWORD"]
     dest = OUT / "10_銀行_PayPay銀行_残高.png"
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False)
+        browser = p.chromium.launch(headless=HEADLESS)
         context = browser.new_context(locale="ja-JP")
         page = context.new_page()
         page = pp_mod.login_with_retry(page, store, acct, pw)
@@ -137,7 +219,7 @@ def capture_sbi_net() -> None:
     pw = os.environ["SBI_NET_LOGIN_PASSWORD"]
     dest = OUT / "10_銀行_ドコモSMTB_NEOBANK_残高.png"
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False)
+        browser = p.chromium.launch(headless=HEADLESS)
         page = browser.new_context(locale="ja-JP").new_page()
         # reuse login helpers if present
         if hasattr(sbi, "_fill_login"):
@@ -177,9 +259,15 @@ def _copy_fresh(src: Path, dest: Path, name: str) -> None:
     log('candidate', name, str(dest), 'identity_and_date_review_required', fresh_screen=True)
 
 
-def _run_collector(script: Path, extra: list[str] | None = None) -> dict:
+def collector_argv(script: Path, extra: Optional[list[str]] = None, headless: Optional[bool] = None) -> list[str]:
+    """子プロセスの取得器へ渡す引数。headless の時だけ --headless を足す（既定は従来と同じ）。"""
+    hl = HEADLESS if headless is None else headless
+    return [sys.executable, str(script), '--save-debug', '--json', *(['--headless'] if hl else []), *(extra or [])]
+
+
+def _run_collector(script: Path, extra: Optional[list[str]] = None) -> dict:
     from jarvis_asset_618_runtime import Blocked
-    result = subprocess.run([sys.executable, str(script), '--save-debug', '--json', *(extra or [])],
+    result = subprocess.run(collector_argv(script, extra),
                             cwd=str(script.parent), env=os.environ.copy(), capture_output=True, text=True, timeout=600)
     if result.returncode != 0:
         raise Blocked('collector_failed_no_old_image_fallback')
@@ -194,13 +282,13 @@ def _run_collector(script: Path, extra: list[str] | None = None) -> dict:
 
 def capture_axa() -> None:
     import jarvis_axa_balance as axa
-    axa.fetch_axa_balance(headless=False, timeout_ms=60000, save_debug=True)
+    axa.fetch_axa_balance(headless=HEADLESS, timeout_ms=60000, save_debug=True)
     _copy_fresh(axa.DEBUG_DIR / 'axa_last_page.png', OUT / '20_保険_アクサ生命_積立金.png', 'axa')
 
 
 def capture_sbi_sec() -> None:
     import jarvis_sbi_index_balance as sbi
-    sbi.fetch_sbi_balance(headless=False, timeout_ms=60000, save_debug=True)
+    sbi.fetch_sbi_balance(headless=HEADLESS, timeout_ms=60000, save_debug=True)
     _copy_fresh(sbi.DEBUG_DIR / 'sbi_last_page.png', OUT / '30_証券_SBIインデックス_残高.png', 'sbi_sec')
 
 
@@ -211,7 +299,7 @@ def capture_bloomo_mf() -> None:
 
 def capture_akatsuki() -> None:
     import akatsuki_bond_balance as ak
-    ak.fetch_bond_balance(headless=False,timeout_ms=60000,save_debug=True,
+    ak.fetch_bond_balance(headless=HEADLESS,timeout_ms=60000,save_debug=True,
                           allow_bond_nav_skip=False,env_file=FINANCE / '.env.akatsuki')
     _copy_fresh(ak.DEFAULT_DEBUG_DIR / 'akatsuki_last_page.png', OUT / '40_外国債_あかつき_残高.png', 'akatsuki')
 
@@ -271,7 +359,7 @@ def collector_allowed(key: str, executor: str) -> bool:
 
 
 def _collect_main(args, run) -> int:
-    global OUT, LOANS_JSON, CAPTURE_STARTED
+    global OUT, LOANS_JSON, CAPTURE_STARTED, HEADLESS
     RESULTS.clear()
     artifacts = []
     OUT = Path(args.out).expanduser().resolve()
@@ -279,7 +367,8 @@ def _collect_main(args, run) -> int:
         raise ValueError("capture_output_must_be_outside_git")
     OUT.mkdir(parents=True, exist_ok=True, mode=0o700)
     (OUT / "_skip_内部用").mkdir(exist_ok=True)
-    LOANS_JSON = Path(args.loans_json).expanduser()
+    LOANS_JSON = Path(args.loans_json).expanduser() if getattr(args, 'loans_json', None) else resolve_loans_json()
+    HEADLESS = resolve_headless(getattr(args, 'headless', False))
 
     steps = {
         "loan": shot_loan_tracker_from_json,
@@ -340,12 +429,13 @@ def _collect_main(args, run) -> int:
     return 1 if any(v == "error" for v in run.data["results"].values()) else 0
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="購入時・金融資産／残債エビデンス収集")
     ap.add_argument(
         "--out",
-        default=str(Path.home() / "Library/Logs/jarvis_portfolio/asset618-capture/latest"),
-        help="出力ディレクトリ（…/3.送信添付/YYYY-MM-DD_金融資産スクショ）",
+        default=None,
+        help=f"出力ディレクトリ（…/3.送信添付/YYYY-MM-DD_金融資産スクショ）。省略時は {OUT_ENV}、"
+             "無ければ $HOME/Library/Logs/jarvis_portfolio/asset618-capture/latest",
     )
     ap.add_argument(
         "--only",
@@ -354,14 +444,20 @@ def main() -> int:
     )
     ap.add_argument(
         "--loans-json",
-        default=str(LOANS_JSON),
-        help="loan-tracker エクスポート JSON",
+        default=None,
+        help=f"loan-tracker エクスポート JSON。省略時は {LOANS_JSON_ENV} → {ONEDRIVE_ROOT_ENV} → $HOME の OneDrive",
     )
+    ap.add_argument("--headless", action="store_true",
+                    help=f"ブラウザを画面なしで動かす（{HEADLESS_ENV}=1 でも同じ。既定は画面あり）")
     ap.add_argument("--executor", choices=("codex","jarvis","orca","misslemon","friday"), default="codex")
     ap.add_argument("--run-id", help="Reserved UUID for an explicit once-only decision")
     ap.add_argument("--retry-run")
     ap.add_argument("--dry-run", action="store_true")
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> int:
+    args = build_parser().parse_args()
     from jarvis_asset_618_runtime import Run, Busy, Blocked, retry_targets, current_metadata
     from jarvis_portfolio_weekly import load_private_env, sb_client
     try:
@@ -372,6 +468,11 @@ def main() -> int:
         if not targets or any(x not in STEP_KEYS for x in targets):
             raise Blocked('unknown_or_empty_target_scope')
         load_private_env()
+        # 非公開 env を読んだ後に既定を決める（env に置いた設定も効くように）
+        if args.out is None:
+            args.out = str(resolve_out_default())
+        if args.loans_json is None:
+            args.loans_json = str(resolve_loans_json())
         client = None if args.dry_run else sb_client()
         with Run('evidence', targets, client, preview=args.dry_run, retry_of=args.retry_run, run_id=args.run_id) as run:
             if args.dry_run:
