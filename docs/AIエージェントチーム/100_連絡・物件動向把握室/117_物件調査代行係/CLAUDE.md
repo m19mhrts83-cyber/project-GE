@@ -106,3 +106,29 @@ python3 scripts/jarvis_property_research_117.py status
 | 2026-12-06 | 初回で見つかった2点を直した: insert に match_score（S1 と同じ計算）・日次報告の「試運転」表記を段に合わせる。KURASHIFT の一覧に直近14日の候補を足す |
 | 2026-12-06 | 第1段: 試運転用プログラム（工程00〜04・06〜09・11・12）、05 は手動、10 は器だけ。試運転1回（2件・正常） |
 | 2026-12-06 | 設計v3（チャッピー×松野さん）を flow.json に反映。13工程のまま、主体をプログラム11・AI2、分岐・戻り・次回・非同期（週次）を付けた。flow.md も書き直し（設計だけ・実装なし） |
+
+## 人に渡す時に変える所
+
+書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`）。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env) の「100室」の段。本体は `scripts/jarvis_property_research_117.py`。
+
+- 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY` … 相手の KURASHIFT が入った Supabase（114 と同じ接続）。未設定なら `.env.jarvis_private` を読む（`scripts/agent_handoff_log.py` の `load_env`）。値は Secret
+- 変数 `JARVIS_117_STATE_DIR` … 非公開の置き場（候補・依頼と結果・回の記録・担当台帳）。未設定なら `~/.jarvis_state/117/`
+- 変数 `JARVIS_AI_USAGE_WATCH_STATE` … 611見張りの状態ファイル（ホークの振り替えを `agent_handoffs` で読めない時の予備）。未設定なら `~/.local/state/ai-usage/watch_state.json`
+- 変数 `JARVIS_QUALITY_GATE_DIR` … 品質係の記録の置き場（`scripts/lib/quality_gate.py`）。未設定なら `~/.jarvis_state/quality_gate`
+- 担当表 `config/week_plan.yaml` … 曜日ごとの基本の担当（ホーク・番頭・117）と件数の上限・候補の取り方（`candidate_source` の `sources` は作った人の Gmail 取込の名前）。相手の担当と取込に合わせて直す。その日だけの交代は `override.json`（置き場の中）
+- 調べ方・判定の基準 … `config/grok_property_report_format.md`（調査項目）・`config/kurashift_re_inquiry_auto.yaml`（114 のふるい線）・Supabase の買い基準（`kurashift_buy_plan_versions`／`_criteria`）。相手の基準に差し替える
+- 時刻 … 火木土日 8:00（Orca の自動化「117 物件調査代行」）。曜日は `week_plan.yaml` と揃える
+- まだ変数になっていない所（渡す前に変数へ出すのが残り）:
+  - `ai-usage` の場所 … PATH に無ければ `~/.local/bin/ai-usage` を既定にしている
+  - Orca の自動化の手順 … Orca 側にあり、リポには無い（相手の Orca で作り直す）
+- 未確認: 日次報告の Slack 投稿は未実装（今は置き場に保存だけ）。投稿を足したら Webhook の名前をこの節へ足す
+
+## 入れる物の一覧
+
+- Python 3（Mac）。足す物: `supabase`・`pyyaml`（dry-run／apply の時）。trial は標準ライブラリと `pyyaml` だけ
+- Supabase の表: `kurashift_re_deals`・台帳 `property_research_117_runs`（migration `apps/jarvis-dashboard/supabase/migrations/20261206_property_research_117_runs.sql`）・共通の表 `property_research_runs`・`agent_handoffs`
+- `ai-usage`（稼働確認に使う。`~/.local/bin/ai-usage` を `scripts/ai_usage_cli.py` へのリンクにする。入れ方は 611 の [`CLAUDE.md`](../../600_リソース・家計室/611_リソース制約要約係/CLAUDE.md)（ai-usage の行））
+- Orca と、その自動化「117 物件調査代行（火木土日 8:00・`prepare … --mode apply`）」。Orca が無い環境での代わりは未確認（launchd は使わない決まり）
+- 工程05（公開情報の調査）を手で行う AI（今は Orca 上の Claude）。ログインの要るサイト・送信は使わない
+- ダッシュボード: `apps/jarvis-dashboard` の `/agent-handoffs`（台帳の画面）
+- 動作確認: `python3 scripts/jarvis_property_research_117.py status`・テスト `python3 -m unittest scripts/tests/test_property_research_117.py`
