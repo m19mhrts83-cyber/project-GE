@@ -7,7 +7,7 @@ import {changeLogAdminFor,publicChangeLog} from './changeLog.ts';
 import {findTroubledChats, summarizeSignals, SIGNAL_LABELS} from './conversationSignals.ts';
 import {parseSourceClick, sourceClickRow, summarizeSourceClicks} from './sourceClicks.ts';
 import {matchPending} from './rosterMatch.ts';
-import {applicationKey,accessView,isStopped,matchApplications,monthlyStats,STOPPED_MESSAGE,type ApplicationEntry} from './applicationAccess.ts';
+import {applicationKey,accessView,isStopped,matchApplications,monthlyStats,STOPPED_MESSAGE,type ApplicationEntry,type AutoApproveInput} from './applicationAccess.ts';
 import {parseThemeDecision, shapeRound, decisionRow, rebuildState, REBUILD_DAILY_LIMIT} from './rankingThemes.ts';
 import {shapeOpenchatRound} from './openchatRanking.ts';
 // Shared gateway: the production adapter supplies persistent sessions and live membership checks.
@@ -39,7 +39,7 @@ export type GatewayDependencies = {
   // 申込シート（案A、12/9）の照合結果。キーは lib/applicationAccess.ts の applicationKey（会員番号＋メール）。
   application?: {
     entries(keys: string[]): Promise<Map<string, ApplicationEntry>>;
-    stats(): Promise<{ rows: ApplicationEntry[]; meta: { synced_at?: string | null; row_count?: number | null } | null }>;
+    stats(): Promise<{ rows: ApplicationEntry[]; meta: { synced_at?: string | null; row_count?: number | null } | null; auto?: AutoApproveInput | null }>;
   };
   saveFeedback?(row: Record<string, unknown>): Promise<void>;
   answerMeta?(userId: string, chatId: string, answer: string): Promise<AnswerMeta | null>;
@@ -260,7 +260,7 @@ export function createRaimoAuthGateway(d: GatewayDependencies) {
         if(!['admin','master_admin'].includes(user.role))return json({error:'forbidden'},403);
         if(!d.application)return json({error:'feature_not_available'},404);
         const st=await d.application.stats();
-        return json(monthlyStats(st.rows,st.meta,now()));
+        return json(monthlyStats(st.rows,st.meta,now(),st.auto));
       }
       // (4) 質問ランキング＋講座テーマ案（運営分析）。管理者で、かつスイッチ ranking_themes で見える人だけ。
       if((path==='/admin/ranking-themes/list'||path==='/admin/ranking-themes/decide'||path==='/admin/ranking-themes/rebuild') && req.method==='POST'){

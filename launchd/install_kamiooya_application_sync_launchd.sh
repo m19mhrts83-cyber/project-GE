@@ -1,5 +1,6 @@
 #!/bin/zsh
-# install: 神大家AIナビ 申込シートの毎日取り込み（毎日 0:05 JST ＋ Mac 起動・ログイン時に未実施なら1回）
+# install: 神大家AIナビ 申込シートの取り込み（毎時 :05 ＋ Mac 起動・ログイン時に1回。12/21 松野さん「負荷が大きく増えないなら毎時」）
+# 毎日 0:05 に戻すとき: KAMIOOYA_APPLICATION_SYNC_DAILY=1 sh launchd/install_kamiooya_application_sync_launchd.sh
 # 専用 worktree（~/.jarvis_worktrees/kamiooya-application、origin/main を追う）を作り、
 # launchd はその中の runner を動かす。~/git-repos の main（未コミットの変更あり）は使わない。
 set -euo pipefail
@@ -20,6 +21,14 @@ fi
 RUNNER="${WT}/launchd/kamiooya_application_sync_runner.sh"
 [[ -f "$RUNNER" ]] || { echo "runner が origin/main にありません（PR マージ後に実行してください）: $RUNNER" >&2; exit 1; }
 
+# Hour を書かなければ毎時 :05。毎日に戻すときだけ Hour=0 を入れる
+HOUR_KEY=""
+SCHEDULE="毎時 :05"
+if [[ "${KAMIOOYA_APPLICATION_SYNC_DAILY:-0}" == "1" ]]; then
+  HOUR_KEY=$'    <key>Hour</key>\n    <integer>0</integer>\n'
+  SCHEDULE="毎日 0:05 JST"
+fi
+
 cat >"$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -34,9 +43,7 @@ cat >"$PLIST" <<EOF
   </array>
   <key>StartCalendarInterval</key>
   <dict>
-    <key>Hour</key>
-    <integer>0</integer>
-    <key>Minute</key>
+${HOUR_KEY}    <key>Minute</key>
     <integer>5</integer>
   </dict>
   <key>RunAtLoad</key>
@@ -52,6 +59,6 @@ EOF
 launchctl bootout "gui/$(id -u)/${LABEL}" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/${LABEL}"
-echo "installed ${LABEL}（毎日 0:05 JST ＋ 起動時。その日成功済みならスキップ）→ ${PLIST}"
+echo "installed ${LABEL}（${SCHEDULE} ＋ 起動時。同じ時間帯に成功済みならスキップ）→ ${PLIST}"
 echo "worktree: ${WT}"
 echo "logs: ${LOG_DIR}/sync.log"

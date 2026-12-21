@@ -3239,12 +3239,20 @@ const App = {
         '<div class="font-semibold">申込シート: ' + App.escapeHtml(head) + '</div>' +
         '<div>有効（支払い済み）' + Number(s.active || 0) + ' 件・停止中 ' + Number(s.stopped || 0) + ' 件・停止予定（今月末まで利用可）' + Number(s.stopping || 0) + ' 件' +
         '（うち先月に退会・滞納へ変わった ' + Number(s.changed_last_month || 0) + ' 件）・承認前（ステータス空欄）' + Number(s.waiting || 0) + ' 件・シート全体 ' + Number(s.total || 0) + ' 件</div>' +
-        '<div class="text-xs text-slate-500">シートの読み込み：' + App.escapeHtml(App.jstStamp(s.synced_at)) + '（1日1回・日付が変わった直後）</div>' +
+        App.autoApproveLine(s.auto_approve) +
+        '<div class="text-xs text-slate-500">シートの読み込み：' + App.escapeHtml(App.jstStamp(s.synced_at)) + '（読み込みのたびに、承認待ちの人も照らして自動承認します）</div>' +
         warn.map(function (w) { return '<div class="text-amber-800 mt-1">⚠ ' + App.escapeHtml(w) + '</div>'; }).join('');
     } catch (e) {
       card.className = 'mb-3 rounded border p-3 text-sm border-amber-400 bg-amber-50';
       card.textContent = '申込シートの件数を読めませんでした: ' + ((e && e.message) || String(e));
     }
+  },
+  // 取り込みのたびの自動承認（12/21）。件数だけ。試し運転（dry-run）の間は「承認していません」と書く。
+  autoApproveLine: (a) => {
+    if (!a) return '';
+    const trial = a.mode !== 'on';
+    return '<div>自動承認' + (trial ? '（試し運転中・承認もメールもしていません）' : '') + '：今月 ' + Number(a.approved_this_month || 0) + ' 件・先月 ' + Number(a.approved_last_month || 0) + ' 件' +
+      '／最後の回（' + App.escapeHtml(App.jstStamp(a.at)) + '）承認待ち ' + Number(a.pending || 0) + ' 人のうち条件に合う ' + Number(a.matched || 0) + ' 人・人の確認へ ' + Number(a.review || 0) + ' 人</div>';
   },
   // ユーザー一覧の「申込シート」欄。シートのステータスの文言をそのまま出し、停止の日を添える。
   applicationCell: (u) => {

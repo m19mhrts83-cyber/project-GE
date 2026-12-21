@@ -88,6 +88,17 @@
 - 停止: 退会・滞納は、変わった日（同期で初めて見た日）の翌月1日 0:00 JST からログイン・利用とも止める（`membership_stopped`）。支払い済みに戻れば再開。管理者・運営と、シートに無い既存の利用者は止めない。表が読めない時も止めない。
 - 管理画面: ユーザ一覧に「申込シート」欄（シートの文言＋停止の日）、上に「先月の申込・有効・停止予定・停止中」の件数と注意（先月0件・想定外の文言・読み込みが36時間以上止まっている）。承認待ちは「申込シート一致・支払い済みの人を選ぶ」で選んで一括承認できる。AIナビ上の個別削除は作らない。
 
+### 取り込みのたびの自動承認（2026-12-21 松野さん決定）
+
+登録時点で「支払い済み」でなかった人も、後でシートが「支払い済み」になれば人が押さずに承認する。
+
+- 仕組み: `scripts/kamiooya_application_sync.py` が取り込んだ後に `scripts/kamiooya_application_auto_approve.py` を呼ぶ。Raimo の承認待ちを読み、登録時の `autoApprove` と同じ条件（会員番号＋メールが支払い済みに一致・承認待ちに同じ番号が複数いない・同じ番号の承認済みがいない・スイッチ `auto_approval`）に合う人を承認し、同じ承認メール（`/notify/approval`）を送る。条件が TS と同じことは `tests/applicationAccess.test.mjs` で Python と突き合わせる。
+- 対象: 毎回「承認待ちで今の状態が条件に合う人」を全部拾う（取りこぼし防止）。前回の状態との差分（今回新たに支払い済みになった行）は件数として記録する。二重承認・二重メールは、承認の直前に承認待ちを読み直すことと `qa_application_auto_approvals`（user_id が主キー）で防ぐ。承認が失敗した人は次の回にもう一度、メールだけ失敗した人には送り直さない。
+- モード: `.env.jarvis_private` の `KAMIOOYA_APPLICATION_AUTO_APPROVE`（`off` / `dry-run` / `on`）。無ければ `dry-run`＝照らして件数を出すだけ（承認もメールもしない）。
+- 記録: `sync.log` の各行の後ろに件数（承認待ち・条件に合う・人の確認へ・承認・メール失敗）。名前・メール・番号は出さない。管理画面の申込シートの件数カードに「自動承認 今月・先月・最後の回」と、人の確認へ回った人がいれば注意。自動承認だけ失敗した日は #ops に1日1回。
+- 取り込みの間隔: `launchd/install_kamiooya_application_sync_launchd.sh` の既定を毎時 :05 にした（12/21 松野さん「負荷が大きく増えないなら毎時」）。入れ替えるまでは今の plist（毎日 0:05）のまま。毎日に戻すときは `KAMIOOYA_APPLICATION_SYNC_DAILY=1` で入れ直す。
+- 有効化の手順（松野さんの一言の後）: ① migration `20261221_qa_application_auto_approve.sql` を東京に当てる ② `raimo-auth` を deploy・`publish_raimo_1346.py`（管理画面の件数）③ `sh launchd/install_kamiooya_application_sync_launchd.sh`（毎時）④ `.env.jarvis_private` に `KAMIOOYA_APPLICATION_AUTO_APPROVE=on` ⑤ `--force` で1回回して `sync.log` の件数を見る。戻すときは ④ を `dry-run` か `off` に。
+
 本番反映（松野さんの了承後）:
 1. マイグレーション `20261210_qa_application_entries.sql` を東京に当てる（`kamiooya-qa-release.yml` の migration）。
 2. Mac で `~/selenium_env/venv/bin/python scripts/kamiooya_application_sync.py` を1回（件数だけ出る）→ `sh launchd/install_kamiooya_application_sync_launchd.sh`。
