@@ -1,4 +1,4 @@
-# データアナリスト — 一目でわかる1枚
+# 【停止】データアナリスト — 一目でわかる1枚
 
 > **【凍結・600室へ移管】2026-11-28 松野さん決定。** 構想（Zaim財務夜間分析・FlowForge `flow_TA9fHAyKHFlfTFb8fvpDG6Nh`）は **600室（ラコ隊長）へ移管**。300室では凍結（フォルダは残す）。理由: 中身が家計・財務で600室の担当であり、613 Zaim鮮度係・618 財務DBと重なるため。再開・実装は600室側で判断する。
 
@@ -25,4 +25,3 @@
 - FlowForge は移行期間の参考・読むだけ: [flow_TA9fHAyKHFlfTFb8fvpDG6Nh](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_TA9fHAyKHFlfTFb8fvpDG6Nh)
 - 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
 <!-- flow-source:end -->
-

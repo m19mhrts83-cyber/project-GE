@@ -1,4 +1,4 @@
-# 代行指揮枠切替係 — 一目でわかる1枚
+# 【停止】代行指揮枠切替係 — 一目でわかる1枚
 
 - **AIオートメーション（FlowForge）**: [flow_whqVaN6KcGoUZnFpJKJjL7jN](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_whqVaN6KcGoUZnFpJKJjL7jN)
 
@@ -22,4 +22,3 @@
 - FlowForge は移行期間の参考・読むだけ: [flow_whqVaN6KcGoUZnFpJKJjL7jN](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_whqVaN6KcGoUZnFpJKJjL7jN)
 - 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
 <!-- flow-source:end -->
-

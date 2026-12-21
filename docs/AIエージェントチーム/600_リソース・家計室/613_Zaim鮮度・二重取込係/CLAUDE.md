@@ -52,6 +52,7 @@
 - [x] **人が頼む（副）**: 「Zaim 見て」「再接続して」「費目直して」等 → runner／reconnect
 - [x] **ダッシュキュー**: `/zaim`「今すぐ更新」→ Mac `refresh_queue` poll
 - [ ] 毎日朝オープン取りこぼし強化（合意後に本線化）
+- [x] **時間（見張り・運用 2026-12-21〜）**: 毎日 **13:00** JST（12:00 の取込の後）— Orca 定時。**事前チェックつき**（`scripts/precheck_zaim_613.py`）で、**知らせるのは変化があった時だけ**。報告先は **#ops**。手順は §6b-2
 
 ## 3. 実行権限
 
@@ -165,7 +166,7 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_agent_team_statu
 
 ## 6b. 試運転版（2026-12-21・余り枠シリーズ③・dry-run のみ）
 
-流れ図 n01〜n31 の番号・順序は変えず、読むだけで動く所から試運転にした。**本番の定時・Zaim・Supabase・Slack には何も足していない**（定時の登録・有効化は松野さんの了承後）。
+流れ図 n01〜n31 の番号・順序は変えず、読むだけで動く所から試運転にした。**本番の定時・Zaim・Supabase・Slack には何も足していない**（定時は 2026-12-21 に §6b-2 の読むだけの見張りとして運用へ）。
 
 ```bash
 cd ~/git-repos
@@ -189,6 +190,24 @@ python3 -m unittest scripts/tests/test_zaim_freshness_613.py  # テスト（架�
 - 報告の型（共通）: 1行目 `【613 Zaim鮮度・二重取込係：…】状態｜件｜次`。試運転の間は Slack に投稿しない。
 - 本番へ上げる前に要る物: ①流れ図 U1〜U3 の確認（Zaim 画面・型A/B の PR・Loopware /zaim の本番）②n05 の採用済み基準（Loopware）③CSV 取込の失敗（`session_expired`）が出た時の #ops 通知の確認（U10）④定時にするなら launchd/GHA の登録（松野さんの了承後）⑤昇格は `employee_buildout.py mark --id 613 --stage operational`（本人了承後）。
 
+### 6b-2. 運用（2026-12-21〜・読むだけの見張りを定時に）
+
+松野さんの選択「上げる（読むだけの見張りを定時に）」（アイテム520）。上げたのは**試運転の読むだけの見張り**だけ。二重取込の判断・反映（n05・n08〜n23）は未実装のまま（上の表の「まだやらない」は変わらない）。
+
+- **定時: 毎日 13:00 JST**（12:00 の CSV 取込の後）。Orca の定時（登録は大佐）
+- **事前チェック**（前例は `scripts/precheck_property_watch.py`・PR #1200。約束は [`73_定時の見張り_各室の書き方`](../../73_定時の見張り_各室の書き方_20261211.md)）:
+
+```bash
+cd ~/git-repos && python3 scripts/precheck_zaim_613.py   # 0=起こす 1=見送り。最後の行 seen=<CSVの行数> new=<理由の数> ...
+```
+
+  - 試運転（`trial`、起点は「定時（事前チェック）」）を1回流し、流す**前に**読んだ `~/.jarvis_state/613/latest.json`（前回）と比べる
+  - 起こす: `failures` が1件以上／取込の失敗（`import_failed`）／鮮度の問題が新しく出た（`fresh_new:*`）・件数が増えた（`fresh_up:*`）・遅れの口座が入れ替わった（`stale_id_new`）／型B（未判断）の候補が増えた（`dup_b_up`）／CSV 検証 ng／読めない・形が変わった（`error=prev|trial|shape|unverified:*`。初回も前回なしで1回起こす）
+  - 見送り: 前回と同じ問題だけ（再認証待ちの連携切れ・遅れが続いている、など）。同日同額の候補数の増減では起こさない（取引が増えれば自然に増える）。停止スイッチの日も見送り
+  - AI を呼ばない・外へ送らない・Zaim／Supabase／本番の表に書かない。書くのは試運転の自分の記録（`~/.jarvis_state/613/`）だけ。60秒以内（試運転は50秒で打ち切り）
+- **起きた時（AI）**: `python3 scripts/jarvis_zaim_freshness_613.py status` と `latest.json` を読み、Slack **#ops** に1通（1行目 `【613 Zaim鮮度・二重取込係：見張り】状態｜件｜次`・5行まで・件数と状態名だけ。口座名・店名・金額は書かない）。再認証が要るなら「人：Zaim で再認証」を次に書く。消す・まとめる・再接続の操作はしない
+- テスト: `python3 -m unittest scripts/tests/test_precheck_zaim_613.py`（見送り・起こす・読めない）
+
 ## 7. 改善ログ
 
 | 日付 | 変更 |
@@ -203,6 +222,7 @@ python3 -m unittest scripts/tests/test_zaim_freshness_613.py  # テスト（架�
 | 2026-11-30 | 銀行連携ウォッチの直し: CSV に取引行が無い口座（残高だけの口座など）も、Zaim の更新日時一覧にあればその日時で判定する（一覧に無い・取れないときは従来どおり「未検出」。上の行の未修正はこれで解消）。一覧が代表口座名＋ほかN件の表示で名前が合わない口座は、非公開の `.jarvis_state/zaim_bank_sync_watch.private.json` の `online_match` で接続に結ぶ（見本 `*.private.example.json`）。クラウド（GHA）は一覧も非公開ファイルも持たないので従来判定のまま |
 | 2026-12-06 | CSV 取込みを毎日12:00に（火・金→毎日。前年 metrics・MQ月次 refresh・エアウォレット確認は金曜のみ。外部負荷を増やさない）。重複外しも取込みごとの毎日自動に（型Aのみ・1回5件まで。型Bは候補数を出すだけ。松野さん決定） |
 | 2026-12-21 | 試運転版（dry-run）を追加（§6b）。`scripts/jarvis_zaim_freshness_613.py`・テスト。読むだけ・送信なし・削除なし・本番の表なし。二重取込は候補を数えるだけ。定時は未登録 |
+| 2026-12-21 | 運用へ（アイテム520・松野さん選択「上げる（読むだけの見張りを定時に）」）。毎日13:00・事前チェック `scripts/precheck_zaim_613.py`・変化があった時だけ #ops（§6b-2）。registry status=運用 |
 
 ## Slack は異常の時だけ（2026-12-11 松野さん「報告を減らす枠組み」）
 

@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-19T22:49:09+09:00",
+  "updated": "2026-12-21T16:42:54+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -13,9 +13,9 @@
   "counts": {
     "候補": 13,
     "設計中": 13,
-    "製作中": 4,
+    "製作中": 3,
     "運用確認": 8,
-    "運用": 3,
+    "運用": 4,
     "停止": 9
   },
   "genres": [
@@ -6446,16 +6446,16 @@
       "department_name": "リソース・家計室",
       "genre_id": "resource",
       "genre_name": "リソース・家計",
-      "status": "製作中",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "🟠",
+      "status_icon": "🟢",
       "report": "ops",
       "trigger": "時間",
-      "schedule": "火金09鮮度／毎日12CSV",
+      "schedule": "毎日13:00 見張り（事前チェックつき・読むだけ）／火金09鮮度／毎日12CSV",
       "tool_assigned": "gencode",
       "tool_fit": "B",
       "tool_notes": "鮮度＋費目学習。Mac Playwright／GHAはcheckのみ",
-      "note": "指示書充填済（2026-10-14）。役割=連携鮮度・二重取込・費目学習。出口=/zaim。FlowForge作り込み待ち。status上げは了承後。Slack短報は次波（異常時#ops）。",
+      "note": "2026-12-21 運用へ（アイテム520・松野さん選択「上げる（読むだけの見張りを定時に）」）。定時は毎日13:00（12:00の取込の後）、scripts/precheck_zaim_613.py で前回と変化があった時だけ起こし",
       "summary": "銀行連携の鮮度・二重取込の安全直し・費目学習。開いたとき `/zaim` が整っている状態へ",
       "flow_summary": "",
       "builder_tag": "",
@@ -6527,7 +6527,7 @@
           {
             "id": "schedule",
             "on": true,
-            "detail": "火・金 **09:00** JST — bank check ＋（設定時）stale 更新 ＋ Watch（`--skip-finance`） / 毎日 **12:00** JST（2026-12-06 松野さん決定） — CSV 取込 → learn → Watch → snapshot / GHA `zaim-finance-sync` — check と Watch（**更新ボタンは押さない**）",
+            "detail": "火・金 **09:00** JST — bank check ＋（設定時）stale 更新 ＋ Watch（`--skip-finance`） / 毎日 **12:00** JST（2026-12-06 松野さん決定） — CSV 取込 → learn → Watch → snapshot / GHA `zaim-finance-sync` — check と Watch（**更新ボタンは押さない**） / 毎日 **13:00** JST（12:00 の取込の後）— Orca 定時。**事前チェックつき**（`scripts/precheck_zaim_613.py`）で、**知らせるのは変化があった時だけ**。報告先は **#ops**。手順は §6b-2",
             "raw": "**時間（本線・朝）**: 火・金 **09:00** JST — bank check ＋（設定時）stale 更新 ＋ Watch（`--skip-finance`）"
           },
           {
@@ -6549,9 +6549,9 @@
         ],
         "trigger_kinds_label": "人依頼 · 時間",
         "triggers_filled": true,
-        "when": "火金09鮮度／毎日12CSV",
+        "when": "毎日13:00 見張り（事前チェックつき・読むだけ）／火金09鮮度／毎日12CSV",
         "registry_trigger": "時間",
-        "registry_schedule": "火金09鮮度／毎日12CSV",
+        "registry_schedule": "毎日13:00 見張り（事前チェックつき・読むだけ）／火金09鮮度／毎日12CSV",
         "primary_report": "ops",
         "report_channels": [
           "ops",
@@ -13216,7 +13216,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "指示書充填済（2026-10-14）。役割=連携鮮度・二重取込・費目学習。出口=/zaim。FlowForge作り込み待ち。status上げは了承後。Slack短報は次波（異常時#ops）。"
+        "role_split": "2026-12-21 運用へ（アイテム520・松野さん選択「上げる（読むだけの見張りを定時に）」）。定時は毎日13:00（12:00の取込の後）、scripts/precheck_zaim_613.py で前回と変化があった時だけ起こし"
       },
       {
         "side": "ai_only",
@@ -14221,7 +14221,7 @@
             {
               "id": "613",
               "name": "Zaim鮮度・二重取込係",
-              "status": "製作中"
+              "status": "運用"
             },
             {
               "id": "614",
