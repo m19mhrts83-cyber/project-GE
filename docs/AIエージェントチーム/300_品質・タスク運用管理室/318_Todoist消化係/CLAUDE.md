@@ -177,10 +177,26 @@ touch .jarvis_state/todoist_318/STOP                         # 停止スイッ�
 
 終了コード: success/stopped=0、partial=1、failed=2。
 
+## 6b. 試運転と流れ図の実物照合（2026-12-21・アイテム520 社員の具体化）
+
+318 は **2026-11-23 から毎朝 10:30 に本番で動いている**（launchd・4フラグ）。社員の具体化では作り直さず、既存の `run --dry-run` を試運転として使い、流れ図 `flow.json` を実装・実ログに合わせて埋めた（新しい実行コード・定時・送信は足していない）。
+
+```bash
+cd "${JARVIS_REPO_DIR}" && set -a && source .env.jarvis_private && set +a
+S=/tmp/318_trial_state && mkdir -p $S && cp -R .jarvis_state/todoist_318 .jarvis_state/todoist_313_*.json .jarvis_state/todoist_morning_owner.json .jarvis_state/agent_run_locks.json $S/
+"${JARVIS_PYTHON_MAC}" scripts/jarvis_todoist_318_triage.py --state-dir $S run --dry-run   # 試運転（本番の state・Todoist・Slack・Supabase に書かない）
+python3 -m unittest scripts/tests/test_todoist_318_flow.py                                 # 流れ図と実装の食い違い検査
+```
+
+- 試運転で確かめること: run の `mode=dry`・`writes` が todoist／slack／supabase とも 0・`flags` が全部 false・本番の `history.json` が変わらない。DM・#ai-hub は `drafts/` の案だけ。
+- 流れ図: n01〜n12 は FlowForge の番号のまま実物で埋めた。実装済みで図に無かった n13 答え待ちDM・n14 済み検出・n15 30日動きなし一覧は**仮置き**、n16 313 定時分は 12/5 決定済み。決まっている事は `decided`（D1〜D4）、本人に聞く事は `unconfirmed`（U1〜U3・U6・U7）。
+- 本番へ上げる前に要る物: 登記の段階を上げるか（U2）は松野さんが決める。昇格は `employee_buildout.py mark --id 318 --stage operational`（本人了承後）。
+
 ## 7. 改善ログ
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-21 | 社員の具体化（アイテム520）: 作り直さず、試運転（dry-run・state は写し）を1回・書き込み0を確認。flow.json を実装・実ログに合わせて埋め（16工程・25接続）、仮置き n13〜n15 と未決 U2・U3・U6・U7 を残した。照合テスト `scripts/tests/test_todoist_318_flow.py`（§6b） |
 | 2026-12-19 | ラス隊長決定: 未回答DMが10件超の日は新規DMを止め、ログだけに記録。送信72時間で既存の週次リスト（318 weekly_handoff → 312 今週の9件の候補）へ「DM未回答（週次で判断）」として渡す。問いIDを残し再DMしない。送信見送り中・週次移行後も番号返信を取り込み、回答後は週次から外す。設定は watch_ask YAML の max_pending／hold_after_days（差し替え印） |
 | 2026-11-22 | FlowForge でフロー設計（たたき台→承認済み 15 ノード） |
 | 2026-11-23 | Phase 1 実装（読むだけ・抽出・変化なし除外・3分類・内部ログ・手動実行）。社員フォルダ作成。313 の順位付けの部分一致・同点集中・読取の取りこぼしを直して再利用 |

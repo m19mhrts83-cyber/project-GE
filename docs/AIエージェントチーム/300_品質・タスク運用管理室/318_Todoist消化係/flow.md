@@ -43,6 +43,8 @@ flowchart LR
 | node_comment Todoist コメント反映 | 外部サービス | `jarvis_todoist_318_comment.write_comments`（保存後・変化のある件だけ・重複確認・応答不明は照合待ち・317 除外の確認） | 実装（書くのは `--write-comments` の時だけ） |
 | end 日次結果判定・報告 | プログラム | success／partial／failed／stopped の判定、`#ai-hub` 報告案の保存（送るのは `--send-slack` の時だけ） | 実装 |
 
+> 2026-12-21: `flow.json` を実物照合版にした（n01〜n12 を実装・実ログで埋め、図に無かった n13 答え待ちDM・n14 済み検出・n15 30日動きなし一覧を仮置き、n16 313 定時分を追加）。未決は `flow.json` の `unconfirmed`。
+
 ## やらないこと（いまの範囲）
 
 ① のコード修正・テスト・PR 作成（将来）・定期起動の登録・313 の 0.5 の移管・他エージェントへの依頼。① の実行は `--execute-auto` の時だけ。Todoist へのコメントは仕組みとテストまで（`--write-comments` は松野さんの了承後）。

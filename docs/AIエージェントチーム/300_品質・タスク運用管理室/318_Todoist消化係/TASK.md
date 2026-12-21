@@ -1,5 +1,13 @@
 # TASK — 318 Todoist消化係
 
+## 2026-12-21 社員の具体化（アイテム520）
+
+- task_id: task_f2a24d60a4e2 / executor: claude_code（Orca worker） / status: done（PR のチェック待ち）
+- 依頼: 型（514・613・113）に合わせて流れ図を埋め、試運転（dry-run・送信なし・削除なし・お金なし）を1回。既に動いている所は作り直さない。
+- やったこと: 毎朝10:30の本番が既にあるので実行コードは足さず、`run --dry-run`（state は /tmp の写し）を試運転にした。flow.json を実装・実ログで埋め、照合テストを追加。
+- 試運転の結果（件数だけ）: result=success・writes 0/0/0・未完了178・候補37・変化なし40・/313/bulk 待ち15・週次へ47・DM 案3件。本番の history.json は不変。
+- 完了条件: [x] flow.json の未記入なし [x] `scripts/tests/test_todoist_318_flow.py` が通る [x] 試運転の記録（/tmp・リポの外） [ ] 未決 U2・U3・U6・U7 の本人判断
+
 ## 2026-12-19 答え待ちDMの滞留制御
 
 - task_id: task_f53f281d62b9 / executor: codex / status: done（実装・ローカル検証完了、PRチェック・指摘対応は継続）
