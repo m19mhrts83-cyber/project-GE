@@ -97,7 +97,8 @@
 - モード: `.env.jarvis_private` の `KAMIOOYA_APPLICATION_AUTO_APPROVE`（`off` / `dry-run` / `on`）。無ければ `dry-run`＝照らして件数を出すだけ（承認もメールもしない）。
 - 記録: `sync.log` の各行の後ろに件数（承認待ち・条件に合う・人の確認へ・承認・メール失敗）。名前・メール・番号は出さない。管理画面の申込シートの件数カードに「自動承認 今月・先月・最後の回」と、人の確認へ回った人がいれば注意。自動承認だけ失敗した日は #ops に1日1回。
 - 取り込みの間隔: `launchd/install_kamiooya_application_sync_launchd.sh` の既定を毎時 :05 にした（12/21 松野さん「負荷が大きく増えないなら毎時」）。毎時に取り込むのは **2027-01-15 まで**で、1/16 からは runner が毎日1回（0:05 の回。眠っていれば起きた後の最初の回）だけ取り込む＝plist の入れ替えは要らない（期限は runner の `KAMIOOYA_APPLICATION_SYNC_HOURLY_UNTIL`）。入れ替えるまでは今の plist（毎日 0:05）のまま。plist ごと毎日に戻すときは `KAMIOOYA_APPLICATION_SYNC_DAILY=1` で入れ直す。
-- 有効化の手順（松野さんの一言の後）: ① migration `20261221_qa_application_auto_approve.sql` を東京に当てる ② `raimo-auth` を deploy・`publish_raimo_1346.py`（管理画面の件数）③ `sh launchd/install_kamiooya_application_sync_launchd.sh`（毎時）④ `.env.jarvis_private` に `KAMIOOYA_APPLICATION_AUTO_APPROVE=on` ⑤ `--force` で1回回して `sync.log` の件数を見る。戻すときは ④ を `dry-run` か `off` に。
+- **2026-12-21 20:32 有効化済み**（松野さん item 385「有効にしてよい」）: migration 適用・`raimo-auth` v29（main と 25 ファイル一致）・`publish_raimo_1346.py`・launchd 毎時・`KAMIOOYA_APPLICATION_AUTO_APPROVE=on`・`--force` 1回（承認待ち1人・条件に合う0人・承認0人）。GAS は新名称の件名・差出人「神・大家さん倶楽部 事務局」・`received` の道ありを実際の送信履歴と空メールの問い合わせ（送信なし）で確認。`REPLY_TO` は未確認。
+- 有効化の手順（記録）: ① migration `20261221_qa_application_auto_approve.sql` を東京に当てる ② `raimo-auth` を deploy・`publish_raimo_1346.py`（管理画面の件数）③ `sh launchd/install_kamiooya_application_sync_launchd.sh`（毎時）④ `.env.jarvis_private` に `KAMIOOYA_APPLICATION_AUTO_APPROVE=on` ⑤ `--force` で1回回して `sync.log` の件数を見る。戻すときは ④ を `dry-run` か `off` に。
 
 本番反映（松野さんの了承後）:
 1. マイグレーション `20261210_qa_application_entries.sql` を東京に当てる（`kamiooya-qa-release.yml` の migration）。
