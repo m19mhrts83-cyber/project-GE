@@ -115,3 +115,14 @@
 - 管理者だけに出している機能の改善は `admins` で載せ、その機能が全員に出た日に `members` へ移す。
 - 本番反映: migration `20261211_qa_change_log_audience.sql` → `raimo-auth` の deploy → Raimo の画面（`app.js`）。行の中身の整理（表示から外す・相手を付ける）は別。案は OneDrive P806/6.協議・相談の記録/20261211_改善履歴の整理/。
 - トップページ（チャット画面）の上に、改善履歴の最新1件のお知らせ（12/11 松野さん了承）。`/change-log` の先頭1件＝見る人に合う行（会員には会員向けの最新、管理者には両方の最新・管理者向けは【管理者向け】）。30日より前の行・×で閉じた行（端末ごとに記憶）は出さない。押すと改善履歴タブ。画面だけの変更（`app.js`・`index.html`・`style.css`）。
+
+## プロンプト集タブ（2026-12-21 松野さん「運営さんに相談する前に一度具体化して、私だけが見られるような形に」）
+
+並べた文面とコピーボタンだけのタブ。AIナビの中では AI を呼ばない（追加の費用なし。貼る先の AI は会員本人の契約・利用枠）。
+
+- 見える人: スイッチ `prompt_library`（migration `20261221_qa_feature_prompt_library.sql`、`stage='owner'`＝松野さんだけ。owner は `answer_feedback` と同じ）。サーバーは raimo-auth の `GET /prompt-library` が `requireFeature` で止め、見えない人には 404。画面は `/features` にあり、かつ管理者として表示中の時だけタブを出す（`app.js` の `promptLibraryVisible`）。確認用の帯の「会員として見る」・「今の版で見る」ではタブが消える。
+- 管理者画面での開き方: 左のメニュー「ユーザメニュー」の「改善履歴」の下にある「プロンプト集（管理者のみ）」。
+- 中身の正本: `lib/promptLibraryData.ts`（1本＝8つの欄＋見本「入れた例→出てきた例→確かめた所」）。差し替え・追加はこのファイルを直して `raimo-auth` を deploy するだけ（画面の変更は要らない）。見本・例の物件名・地名・店名・数字は伏せ字（○○・△△・▲▲）。会員の名前・物件・金額・やり取りは書かない（`tests/promptLibrary.test.mjs` がメール・電話・金額・`{変数}`・チャプロ/Raimo の URL の形を見張る）。
+- 第1弾の元: エリア調査＝Raimo Biz の Myプロンプト「(一次判断)物件購入エリアの人口動態アドバイス」（チャプロ公開版と同じ本文）。周辺MAP＝同「【周辺MAP作成_Step1.1】基本コンテンツ叩き作成」「【周辺MAP作成_Step1.2】実在検証・評判店リサーチ」。元のプロンプトは変えず、読んで写しただけ（入力欄を［　］に、例の固有名を伏せ字に、チャプロ/Raimo の開き方の案内を「プロンプト集からコピー」に）。募集の文面＝番頭さんの下書き v0.1（松野さんの実物が見つかったら差し替え）。
+- 本番反映: migration `20261221_qa_feature_prompt_library.sql` → `raimo-auth` の deploy（`kamiooya-qa-release.yml`）→ Raimo の画面（`publish_raimo_1346.py`）。
+- 広げるとき（1月の運営協議の後・別の了承）: 管理者全員は `update public.qa_feature_flags set stage='admins' where feature='prompt_library';`。会員全員は `stage='all'` にし、`app.js` の `promptLibraryVisible` から `App.isStaffAdmin()` を外し、タブの「管理者のみ」の印を消す。戻すときは `'owner'` か `'off'`。
