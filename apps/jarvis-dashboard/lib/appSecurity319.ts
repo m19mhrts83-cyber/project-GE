@@ -55,3 +55,13 @@ export function unconfirmedText(r: SecurityRunRow): string {
   const u = r.unconfirmed || [];
   return u.length ? `未確認（入口なし）: ${u.join("・")}` : "";
 }
+
+/** 最新の軽い点検（週次の結果）の1行。週次が読めなかった回は 0 件と書かない。 */
+export function lightSummaryText(r: SecurityRunRow): string {
+  const w = r.weekly?.counts_app;
+  const un = (r.unconfirmed || []).length;
+  const head = w
+    ? `要対応 ${w["要対応"] ?? 0}・注意 ${w["注意"] ?? 0}`
+    : "週次の結果が読めませんでした（0件ではありません）";
+  return `${head}・未確認 ${un}`;
+}
