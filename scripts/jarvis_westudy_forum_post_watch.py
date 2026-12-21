@@ -9,8 +9,49 @@ Dashboard「e-STUDYに投稿」で status=queued になったら、Realtime UPDA
 - sync_meta への heartbeat 書き込みは 300 秒に1回（ローカル state は毎回）
 （2026-11-07 314: 3 秒×3 リクエストを 402 中も打ち続け egress を押し上げていたため）
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+使い方
+------
+起動（本番は launchd/westudy_forum_post_runner.sh が KeepAlive で起動する。
+手で動かすと queued の下書きが実際に投稿されるので注意）:
+
+  cd <リポ> && set -a && source .env.jarvis_private && set +a
   ~/selenium_env/venv/bin/python scripts/jarvis_westudy_forum_post_watch.py
+
+入力:
+- 環境変数 JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY（秘密。runner が
+  .env.jarvis_private を source して渡す。このスクリプトは値を表示しない）。無ければ idle。
+- Supabase の glucon_report_drafts（status=queued の件数）と sync_meta の kick
+  （key=westudy_forum_post_kick）。Realtime で glucon_report_drafts の INSERT/UPDATE を購読。
+- SIGUSR1 で即ドレイン、SIGTERM / SIGINT で停止。
+
+出力:
+- queued があれば scripts/jarvis_westudy_forum_post_worker.py --i-confirm-post --limit N を
+  子プロセスで起動（投稿そのものは worker が Playwright で行う）。
+- ローカル state: <状態フォルダ>/westudy_forum_post_watch.json（heartbeat）と .pid（二重起動防止）
+- Supabase sync_meta の key=westudy_forum_post_watch に heartbeat を upsert。
+- 標準出力に「# ...」形式のログ（worker の出力末尾 30 行も転記）。
+
+設定（すべて環境変数・省略可。見本は config/jarvis_westudy_forum_post_watch.example.env）:
+- JARVIS_WESTUDY_FORUM_PYTHON  worker を動かす Python（既定: JARVIS_PYTHON →
+  $HOME/selenium_env/venv/bin/python → それも無ければ今の Python）
+- JARVIS_WESTUDY_FORUM_STATE_DIR  state と pid の置き場（既定: <リポ>/.jarvis_state）
+- JARVIS_WESTUDY_FORUM_POLL_SEC（既定 3）/ JARVIS_WESTUDY_FORUM_FALLBACK_POLL_SEC（既定 30）
+- JARVIS_WESTUDY_FORUM_MAX_BACKOFF_SEC（既定 300）  失敗時の最大間隔
+- JARVIS_WESTUDY_FORUM_HEARTBEAT_DB_SEC（既定 300）  sync_meta へ書く間隔
+- JARVIS_WESTUDY_FORUM_DRAIN_LIMIT（既定 5）  1回に worker が処理する上限
+- JARVIS_WESTUDY_FORUM_DRAIN_TIMEOUT_SEC（既定 1900）  worker の打ち切り秒
+- JARVIS_WESTUDY_FORUM_WAKE_WAIT_SEC（既定 4）  起動直後にネットワークを待つ秒
+
+画面（headless）:
+- このスクリプト自体はブラウザを使わない。worker は Playwright（Selenium ではない）で、
+  --show を渡さない限り headless。watch は --show を渡さないので画面なしで動く。
+- WeStudy へのログインは worker が WESTUDY_USER / WESTUDY_PASS（秘密の .env）で毎回行う。
+  キーチェーン・画面ロック解除・ブラウザのプロファイルには頼らない。ログイン画面が変わる・
+  追加認証が出ると worker が失敗する（watch は終了コードを heartbeat に残して動き続ける）。
+  その時は worker を --dry-run --show で手元確認する。
+
+依存: Python 3.9+、supabase（create_client / create_async_client）。worker 側に playwright。
+テスト: python -m unittest scripts/tests/test_jarvis_westudy_forum_post_watch.py（ネットに出ない）
 """
 from __future__ import annotations
 
@@ -27,15 +68,43 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
-STATE_PATH = REPO / ".jarvis_state" / "westudy_forum_post_watch.json"
-LOCK_PATH = REPO / ".jarvis_state" / "westudy_forum_post_watch.pid"
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        print(f"# {name} が数字でないので既定 {default} を使います", flush=True)
+        return default
+
+
+def _default_python() -> Path:
+    for name in ("JARVIS_WESTUDY_FORUM_PYTHON", "JARVIS_PYTHON"):
+        raw = (os.environ.get(name) or "").strip()
+        if raw:
+            return Path(raw).expanduser()
+    return Path.home() / "selenium_env" / "venv" / "bin" / "python"
+
+
+def _state_dir() -> Path:
+    raw = (os.environ.get("JARVIS_WESTUDY_FORUM_STATE_DIR") or "").strip()
+    return Path(raw).expanduser() if raw else REPO / ".jarvis_state"
+
+
+PY = _default_python()
+STATE_PATH = _state_dir() / "westudy_forum_post_watch.json"
+LOCK_PATH = _state_dir() / "westudy_forum_post_watch.pid"
 WORKER = REPO / "scripts" / "jarvis_westudy_forum_post_worker.py"
-POLL_SEC = int(os.environ.get("JARVIS_WESTUDY_FORUM_POLL_SEC") or "3")
-FALLBACK_POLL_SEC = int(os.environ.get("JARVIS_WESTUDY_FORUM_FALLBACK_POLL_SEC") or "30")
-MAX_BACKOFF_SEC = 300
-HEARTBEAT_DB_EVERY_SEC = 300
-WAKE_NETWORK_WAIT_SEC = 4
+POLL_SEC = _env_int("JARVIS_WESTUDY_FORUM_POLL_SEC", 3)
+FALLBACK_POLL_SEC = _env_int("JARVIS_WESTUDY_FORUM_FALLBACK_POLL_SEC", 30)
+MAX_BACKOFF_SEC = _env_int("JARVIS_WESTUDY_FORUM_MAX_BACKOFF_SEC", 300)
+HEARTBEAT_DB_EVERY_SEC = _env_int("JARVIS_WESTUDY_FORUM_HEARTBEAT_DB_SEC", 300)
+WAKE_NETWORK_WAIT_SEC = _env_int("JARVIS_WESTUDY_FORUM_WAKE_WAIT_SEC", 4)
+DRAIN_LIMIT = _env_int("JARVIS_WESTUDY_FORUM_DRAIN_LIMIT", 5)
+DRAIN_TIMEOUT_SEC = _env_int("JARVIS_WESTUDY_FORUM_DRAIN_TIMEOUT_SEC", 1900)
 KICK_META_KEY = "westudy_forum_post_kick"
 
 _stop = False
@@ -119,7 +188,7 @@ def write_heartbeat(**extra: object) -> None:
 
 
 def acquire_lock() -> None:
-    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
     if LOCK_PATH.is_file():
         try:
             old = int(LOCK_PATH.read_text(encoding="utf-8").strip() or "0")
@@ -213,11 +282,11 @@ def drain_once(*, reason: str = "poll") -> int:
         print(f"# drain start reason={reason} queued={n}", flush=True)
         py = str(PY if PY.exists() else sys.executable)
         proc = subprocess.run(
-            [py, str(WORKER), "--i-confirm-post", "--limit", "5"],
+            [py, str(WORKER), "--i-confirm-post", "--limit", str(DRAIN_LIMIT)],
             cwd=str(REPO),
             capture_output=True,
             text=True,
-            timeout=1900,
+            timeout=DRAIN_TIMEOUT_SEC,
             env=os.environ.copy(),
         )
         out = (proc.stdout or "") + (proc.stderr or "")
