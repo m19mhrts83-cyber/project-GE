@@ -2,18 +2,59 @@
 """
 Zaim 連携設定ページで、指定口座の「連携データを更新」を押す（Phase1.5〜P2）。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_bank_sync_manual.py --from-stale
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_bank_sync_manual.py --from-stale --try-otp
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_bank_sync_manual.py --names '★MUFG(アパート経営)'
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_bank_sync_manual.py --manual-only --headless
-  （--manual-only は『自動取得非対応』の口座をまとめて更新する。--list を足すと対象を出すだけで押さない。
+何をする
+--------
+Zaim の連携設定ページ（https://zaim.net/online_accounts）を Playwright で開き、口座ごとの
+メニューから「連携データを更新」を押す。押したあとに OTP・画像認証が出たら、許可された時だけ
+決まった手順で入力し、それ以外は人へ回す（依頼の行を作る）。結果は JSON で標準出力に出す。
+
+  cd <リポ> && set -a && source .env.jarvis_private && set +a
+  $PY scripts/jarvis_zaim_bank_sync_manual.py --from-stale
+  $PY scripts/jarvis_zaim_bank_sync_manual.py --from-stale --try-otp
+  $PY scripts/jarvis_zaim_bank_sync_manual.py --names '<口座名の一部>'
+  $PY scripts/jarvis_zaim_bank_sync_manual.py --manual-only --headless
+  （$PY は playwright を入れた Python。Mac では $HOME/selenium_env/venv/bin/python。
+    --manual-only は『自動取得非対応』の口座をまとめて更新する。--list を足すと対象を出すだけで押さない。
     画像認証が出るモバイルSuicaと、追加の入力を求めている口座は押さずに人へ回す。値は入力しない）
 
-要: 先に zaim_budget_apply.py --login（セッション切れ時）。
-YAML の automation: off / cooldown は --from-stale 時に尊重。
-OTP 値は標準出力・ログに出さない（--try-otp 時も同様）。
-画像認証は対象外。CSV export と共有ロック（zaim_playwright.lock）。
+前提
+----
+- 先に zaim_budget_apply.py --login（セッション切れ時）。ログイン状態はそのフォルダの
+  .zaim_storage_state.json（Cookie。リポに入れない）を使う。このスクリプトはパスワードを読まない。
+- YAML の automation: off / cooldown は --from-stale 時に尊重。
+- OTP 値は標準出力・ログに出さない（--try-otp 時も同様）。
+- 画像認証は対象外。CSV export と共有ロック（zaim_playwright.lock）。
+
+設定（すべて省略可。見本は config/jarvis_zaim_bank_sync_manual.example.env）
+------------------------------------------------------------------------
+- 対象口座の既定（--names も --from-stale も無い時。口座名はリポに書かない）:
+    1. 環境変数 JARVIS_ZAIM_BANK_SYNC_DEFAULT_NAMES（"|" 区切り）
+    2. 非公開ファイル .jarvis_state/zaim_bank_sync_watch.private.json の "default_names"（配列）
+       見本: .jarvis_state/zaim_bank_sync_watch.private.example.json
+    どちらも無ければ押さずに終了コード 1（--names を渡すよう案内）。
+- JARVIS_ZAIM_BANK_SYNC_CFG          口座の YAML（既定: <リポ>/config/zaim_bank_sync_watch.yaml）
+- JARVIS_ZAIM_BANK_SYNC_PRIVATE_CFG  上の非公開ファイル（既定: <リポ>/.jarvis_state/zaim_bank_sync_watch.private.json）
+- JARVIS_ZAIM_STATE_DIR              stale 一覧と試行記録の置き場（既定: <リポ>/.jarvis_state）
+- JARVIS_ZAIM_LOG_DIR                共有ロックの置き場（既定: $HOME/Library/Logs/jarvis_zaim）。
+                                     CSV 週次などと同じ場所でないとロックが効かないので、普段は変えない。
+- JARVIS_ZAIM_HEADLESS=1             --headless を付けなくても画面なしで動かす
+- JARVIS_CAPTCHA_AI=1                --try-captcha-ai を既定で有効にする
+- 秘密（OTP を読む Gmail のトークンなど）は .env.jarvis_private と jarvis_login_otp 側が持つ。
+  このスクリプトは値を受け取っても表示しない（audit.register_secret で伏せる）。
+
+画面（headless）とロック解除
+----------------------------
+- --headless（または JARVIS_ZAIM_HEADLESS=1）で画面なしで動く。launchd の金曜 runner はこれで動く。
+  既定は画面ありのまま（「手動」で人が様子を見る用途のため）。
+- 画面ロック解除・キーチェーンには頼らない。ただし次は人が要る（自動化しない）:
+  - Zaim のログイン（セッション切れ）: zaim_budget_apply.py --login を人が画面ありで行う。
+  - 画像認証・パズル型・チェック型: 人へ回す（--try-captcha-ai の時だけ文字入力型を AI が 1 回読む）。
+  - SMS の OTP: --try-otp は Messages の chat.db を読むので、実行する Python に
+    フルディスクアクセスが要る（ロック中でも読めるが、許可が無いと始めない）。
+  - 口座側の追加入力（暗証・質問）: 値は入力せず人へ回す。
+
+終了コード: 0=成功 / 1=失敗・設定不足 / 2=セッション切れ / 3=人の対応が要る口座あり / 4=ロック中
+テスト: python -m unittest scripts/tests/test_jarvis_zaim_bank_sync_manual.py（ネット・ブラウザに出ない）
 
 2026-12-06 アイテム321 P0:
   - コードは jarvis_login_otp（ログイン専用）で取る。「更新」を押した後に届いた物だけ・差出人一致必須・
@@ -41,10 +82,22 @@ from playwright.sync_api import sync_playwright
 
 REPO = Path(__file__).resolve().parents[1]
 ZAIM_DIR = REPO / "215_kamiooya" / "C1_cursor" / "finance" / "zaim_budget_sync"
-STATE_PATH = REPO / ".jarvis_state" / "zaim_bank_sync.json"
-AUTO_STATE = REPO / ".jarvis_state" / "zaim_bank_auto.json"
-CFG_PATH = REPO / "config" / "zaim_bank_sync_watch.yaml"
-LOG_DIR = Path.home() / "Library" / "Logs" / "jarvis_zaim"
+
+
+def _env_path(name: str, default: Path) -> Path:
+    raw = (os.environ.get(name) or "").strip()
+    return Path(raw).expanduser() if raw else default
+
+
+STATE_DIR = _env_path("JARVIS_ZAIM_STATE_DIR", REPO / ".jarvis_state")
+STATE_PATH = STATE_DIR / "zaim_bank_sync.json"
+AUTO_STATE = STATE_DIR / "zaim_bank_auto.json"
+CFG_PATH = _env_path("JARVIS_ZAIM_BANK_SYNC_CFG", REPO / "config" / "zaim_bank_sync_watch.yaml")
+# 公開リポに書かない口座名（既定の対象など）。jarvis_zaim_bank_sync_check と同じファイル
+PRIVATE_CFG_PATH = _env_path(
+    "JARVIS_ZAIM_BANK_SYNC_PRIVATE_CFG", REPO / ".jarvis_state" / "zaim_bank_sync_watch.private.json"
+)
+LOG_DIR = _env_path("JARVIS_ZAIM_LOG_DIR", Path.home() / "Library" / "Logs" / "jarvis_zaim")
 # CSV 週次と共有（同時 Playwright でセッション破壊しない）
 PLAYWRIGHT_LOCK = LOG_DIR / "zaim_playwright.lock"
 sys.path.insert(0, str(ZAIM_DIR))
@@ -76,11 +129,7 @@ from jarvis_relogin_gate import (  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
 ONLINE = "https://zaim.net/online_accounts"
-DEFAULT_NAMES = [
-    "★MUFG(アパート経営)",
-    "★三井住友銀行 刈谷",
-    "住信 SBI ネット銀行",
-]
+DEFAULT_NAMES_ENV = "JARVIS_ZAIM_BANK_SYNC_DEFAULT_NAMES"
 OTP_MARKERS = (
     "ワンタイム",
     "認証コード",
@@ -99,6 +148,25 @@ def now_iso() -> str:
 def dismiss(page) -> None:
     page.keyboard.press("Escape")
     page.wait_for_timeout(300)
+
+
+def default_names(
+    environ: dict[str, str] | None = None, private_path: Path | None = None
+) -> list[str]:
+    """--names も --from-stale も無い時の対象。環境変数 → 非公開ファイルの順。無ければ空。"""
+    env = os.environ if environ is None else environ
+    raw = (env.get(DEFAULT_NAMES_ENV) or "").strip()
+    if raw:
+        return [n.strip() for n in raw.split("|") if n.strip()]
+    path = PRIVATE_CFG_PATH if private_path is None else private_path
+    if not path.is_file():
+        return []
+    try:
+        names = json.loads(path.read_text(encoding="utf-8")).get("default_names") or []
+        return [str(n).strip() for n in names if str(n).strip()]
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        print(f"# {path.name} を読めないので既定の口座なし: {type(e).__name__}", file=sys.stderr)
+        return []
 
 
 def load_cfg() -> dict[str, Any]:
@@ -476,7 +544,7 @@ def main(argv: list[str] | None = None) -> int:
         "--names",
         nargs="*",
         default=None,
-        help="口座名（部分一致）。省略時は DEFAULT_NAMES（--from-stale 時は stale のみ）",
+        help=f"口座名（部分一致）。省略時は {DEFAULT_NAMES_ENV} か非公開ファイルの default_names（--from-stale 時は stale のみ）",
     )
     ap.add_argument(
         "--manual-only",
@@ -518,7 +586,12 @@ def main(argv: list[str] | None = None) -> int:
         help="再ログイン依頼の id（松野さんが［今やる］を押した依頼の中で動く時。コードは入力ページから受ける）",
     )
     ap.add_argument("--headed", action="store_true", default=True)
-    ap.add_argument("--headless", action="store_true")
+    ap.add_argument(
+        "--headless",
+        action="store_true",
+        default=os.environ.get("JARVIS_ZAIM_HEADLESS", "").strip() == "1",
+        help="画面なしで動かす（JARVIS_ZAIM_HEADLESS=1 でも同じ）",
+    )
     args = ap.parse_args(argv)
     headed = not args.headless
     if args.manual_only:
@@ -549,7 +622,14 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
     else:
-        names = list(args.names) if args.names else list(DEFAULT_NAMES)
+        names = list(args.names) if args.names else default_names()
+        if not names:
+            print(
+                f"対象の口座がありません。--names か {DEFAULT_NAMES_ENV}、"
+                f"または {PRIVATE_CFG_PATH.name} の default_names を設定してください",
+                file=sys.stderr,
+            )
+            return 1
 
     if not zaim.STORAGE_STATE.is_file():
         print(f"先に login: {zaim.STORAGE_STATE}", file=sys.stderr)
