@@ -6093,6 +6093,9 @@ tr.at-map-ai-only .at-map-missing {
 .home-judge-sub { font-size: 0.82rem; color: var(--muted); }
 .home-now { margin: 0; }
 .home-now.is-urgent { border-color: var(--med); border-width: 2px; }
+.home-now-notices { display: grid; gap: 8px; margin-top: 14px; }
+.home-now-notices:empty { display: none; }
+.home-now-notices > .card { margin: 0; }
 .home-now-count { font-size: 1.15rem; color: var(--ink); }
 .home-now-error { margin: 0 0 8px; font-size: 0.85rem; color: var(--high); }
 .home-now-meta {
