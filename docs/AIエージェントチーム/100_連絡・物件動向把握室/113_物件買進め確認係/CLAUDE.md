@@ -92,7 +92,8 @@ Slack `#deal-active` を KURASHIFT の写しとして棚卸しする係（2026-1
   - `#deal-active` の既定のチャンネル ID … 定数 `DEAL_ACTIVE_CHANNEL`（GHA の env に `DEAL_ACTIVE_CHANNEL` が無いので、今は既定が効く。相手の GHA には変数を足す）
   - 案件一覧の画面の URL … 定数 `DEALS_UI`（作った人の KURASHIFT 画面）
   - 投稿の名前と顔 … `AGENT_USERNAME` と `apps/jarvis-dashboard/data/slackCaptainFaces.json`（`chat:write.customize` が無い Bot なら効かない）
-- 未確認: ダッシュボード（Vercel）側に要る変数の全部（署名鍵は `apps/jarvis-dashboard/lib/dealActive113Core.ts` の `D113_SECRET_NAMES` で確認済み）
+- 未確認: ダッシュボード（Vercel）側に要る変数の全部（署名鍵は `apps/jarvis-dashboard/lib/dealActive113Core.ts` の `D113_SECRET_NAMES` で確認済み。ボタンの受け口は Slack の署名確認に `SLACK_SIGNING_SECRET` も要る＝`app/api/slack/consult-action/route.ts`）
+- 未確認: flow.md の「日次の要約を `#report`」「失敗を `#ops`」は `scripts/kurashift_deal_active_113.py` に見当たらない（投稿先は `#deal-active` だけ。GHA の失敗の知らせの行き先も未確認）
 
 ## 入れる物の一覧
 
@@ -100,5 +101,5 @@ Slack `#deal-active` を KURASHIFT の写しとして棚卸しする係（2026-1
 - GHA の定時: `.github/workflows/deal-active-113.yml`（毎朝 07:30 JST・手動起動は既定ドライラン）と Secret `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`・`SLACK_BOT_TOKEN`・`DEAL_ACTIVE_113_ACTION_TOKEN`（または `PROPERTY_GATE_ACTION_TOKEN`）
 - Supabase の表: KURASHIFT の `kurashift_re_deals`（`summary_json.slack_deal_active` に ts を持つ）・`deal_events`・台帳 `comm_items`／`comm_links`
 - Slack アプリ: Bot を `#deal-active` に入れる。Interactivity の Request URL を相手のダッシュボードの `/api/slack/consult-action` に向ける（ボタンの受け口）
-- ダッシュボード: `apps/jarvis-dashboard` を Vercel に置き、署名鍵を同じ値で入れる
+- ダッシュボード: `apps/jarvis-dashboard` を Vercel に置き、署名鍵を同じ値で入れる。Slack アプリの `SLACK_SIGNING_SECRET` も Vercel に入れる
 - Mac では使わない（launchd なし）。手元で動かす時は `.env.jarvis_private` を読み込んでから `python scripts/kurashift_deal_active_113.py`（既定ドライラン）

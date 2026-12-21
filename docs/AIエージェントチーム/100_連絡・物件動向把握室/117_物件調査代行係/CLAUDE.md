@@ -120,13 +120,16 @@ python3 scripts/jarvis_property_research_117.py status
 - 時刻 … 火木土日 8:00（Orca の自動化「117 物件調査代行」）。曜日は `week_plan.yaml` と揃える
 - まだ変数になっていない所（渡す前に変数へ出すのが残り）:
   - `ai-usage` の場所 … PATH に無ければ `~/.local/bin/ai-usage` を既定にしている
-  - Orca の自動化の手順 … Orca 側にあり、リポには無い（相手の Orca で作り直す）
+  - Orca の自動化の手順 … Orca 側にあり、リポには無い（相手の Orca で作り直す）。今の手順の正は Mac の Orca ボットのスキル `~/.orca/bots/001/skills/property-research-117/SKILL.md`。中で Python をホーム直下 `selenium_env/venv/bin/python` に固定している
+  - `.env.jarvis_private` の探し先 … リポ直下かホーム直下 `git-repos/` に固定（`scripts/agent_handoff_log.py` の `load_env`）
+  - ホークの振り替え判定 … `agent_handoffs` の S1 ホーク→Orca を読む前提。ホーク（Grok）が居ない相手での動きは未確認
 - 未確認: 日次報告の Slack 投稿は未実装（今は置き場に保存だけ）。投稿を足したら Webhook の名前をこの節へ足す
 
 ## 入れる物の一覧
 
 - Python 3（Mac）。足す物: `supabase`・`pyyaml`（dry-run／apply の時）。trial は標準ライブラリと `pyyaml` だけ
-- Supabase の表: `kurashift_re_deals`・台帳 `property_research_117_runs`（migration `apps/jarvis-dashboard/supabase/migrations/20261206_property_research_117_runs.sql`）・共通の表 `property_research_runs`・`agent_handoffs`
+- match_score を付けるには Google の部品も要る（`scripts/jarvis_kurashift_property_mail_match.py` が `google-auth`・`google-api-python-client` を先頭で読む）。無いと列を入れずに黙って進む（エラーにならない）
+- Supabase の表: `kurashift_re_deals`・台帳 `property_research_117_runs`（migration `apps/jarvis-dashboard/supabase/migrations/20261206_property_research_117_runs.sql`）・共通の表 `property_research_claims`／`property_research_runs`（migration `20261206_property_research_claims_runs.sql`）・`agent_handoffs`（migration `20261206_agent_handoffs.sql`）・案件の履歴 `kurashift_re_deal_events`
 - `ai-usage`（稼働確認に使う。`~/.local/bin/ai-usage` を `scripts/ai_usage_cli.py` へのリンクにする。入れ方は 611 の [`CLAUDE.md`](../../600_リソース・家計室/611_リソース制約要約係/CLAUDE.md)（ai-usage の行））
 - Orca と、その自動化「117 物件調査代行（火木土日 8:00・`prepare … --mode apply`）」。Orca が無い環境での代わりは未確認（launchd は使わない決まり）
 - 工程05（公開情報の調査）を手で行う AI（今は Orca 上の Claude）。ログインの要るサイト・送信は使わない
