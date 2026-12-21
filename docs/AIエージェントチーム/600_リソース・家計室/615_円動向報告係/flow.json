@@ -746,7 +746,9 @@
   "review_log": [
     {
       "date": "2026-12-21",
-      "note": "flow.md の機械変換を、scripts・workflow・CLAUDE.md で照合して埋め直した（アイテム520・余り枠③）"
+      "change": "flow.md の機械変換を scripts・workflow・CLAUDE.md で照合して n01〜n13 に埋め直し。未決は mark、問いは decisions Q1〜Q8（本人の決定は未）",
+      "by": "Claude（アイテム520・余り枠③）",
+      "pr": 1228
     }
   ]
 }
