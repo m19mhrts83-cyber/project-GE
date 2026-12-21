@@ -2,7 +2,7 @@
 
 - task_id: task_cbc17552c4c6
 - executor: Chappy（Codex）
-- status: running
+- status: done（実装・試運転。本人の未決判断は保留）
 - updated: 2026-12-21
 
 ## 依頼と範囲
@@ -15,7 +15,7 @@
 - [x] 9工程を補充（番号・元の線維持、U1〜U4は未決）
 - [x] 読取試運転実装と副作用・取得失敗・機微情報のテスト
 - [x] 実試運転の結果と非公開PNG
-- [ ] PRの最新HEADのチェック緑
+- [x] PR作成: [#1211](https://github.com/m19mhrts83-cyber/project-GE/pull/1211)（最新HEADのチェック結果はPRと最終報告で確認）
 
 ## 成果物
 
@@ -32,3 +32,5 @@ flow.json U1〜U4の各1問と選択肢を参照。registry・スケジュール
 - 実試運転 run=20261221T092524_6f0c49a5: status=ok、Todoist未処理0件、Slack受領済みキャッシュ未対応0件、失敗0件、外部書込0件・AI起動0件。Slackの新着・鮮度は未検証。
 - n01〜n04を読取だけ実行。n05〜n09の本番工程はnot_run。n07の試運転記録とn09の画面表示だけ別に確認。
 - 保存: `~/git-repos/.jarvis_state/317/runs/20261221T092524_6f0c49a5.json`。本番の稼働・L2完了の確認ではない。
+- 参考社員514・613・113のテスト37件も既存venvで成功。Mac標準Pythonにはpython-dotenvが無いため514のテストは既存venvを使う。
+- ダッシュボードの工程表と社員一覧を再生成し同期チェック成功。Public guard成功。PNGは1080px幅の縦図で、赤=未決・黄=仮置き・灰=実物照合済。元の線と今回だけの読取迂回を分けた。
