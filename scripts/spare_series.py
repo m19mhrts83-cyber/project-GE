@@ -96,6 +96,38 @@ def version_key(text):
     return parts + (0,) * (3 - len(parts))
 
 
+def python_allows(requires, pyver):
+    """PyPI の requires_python（例 ">=3.10" ">=3.7,!=3.8.*"）を今の Python が満たすか。読めない句は満たす扱い。"""
+    py = tuple(pyver[:3])
+    for clause in (requires or "").split(","):
+        match = re.fullmatch(r"\s*(~=|==|!=|<=|>=|<|>)\s*(\d+(?:\.\d+)*)(\.\*)?\s*", clause)
+        if not match:
+            continue
+        op, ver, star = match.groups()
+        want = tuple(int(n) for n in ver.split("."))
+        if star or op == "~=":
+            prefix = want if star else want[:-1]
+            head_ok = py[:len(prefix)] == prefix
+            if op == "==" and not head_ok or op == "!=" and head_ok:
+                return False
+            if op == "~=" and (not head_ok or py < want):
+                return False
+            continue
+        want = (want + (0, 0, 0))[:3]
+        if not {"==": py == want, "!=": py != want, "<=": py <= want, ">=": py >= want,
+                "<": py < want, ">": py > want}[op]:
+            return False
+    return True
+
+
+def latest_for_python(data, pyver):
+    """PyPI JSON の releases から、取り下げでない配布物があり今の Python で入る最新の安定版。"""
+    ok = [v for v, files in (data.get("releases") or {}).items()
+          if re.fullmatch(r"\d+\.\d+(?:\.\d+)?", v)
+          and any(not f.get("yanked") and python_allows(f.get("requires_python"), pyver) for f in files)]
+    return max(ok, key=version_key) if ok else None
+
+
 def fetch(url):
     request = Request(url, headers={"User-Agent": "spare-series-version-check", "Accept": "application/json"})
     with urlopen(request, timeout=8) as response:
@@ -182,9 +214,16 @@ def inspect_tool(spec):
             notes = next((url for key, url in links.items()
                           if re.search(r"changelog|release.?notes|changes", key, re.I)
                           and isinstance(url, str) and url.startswith("https://")), notes)
-        return {"id": name + ":" + installed + "->" + latest, "name": name, "installed": installed,
-                "latest": latest, "status": "newer_available" if newer else "current_or_ahead",
-                "release_notes": notes, "source": spec["source"]}
+        result = {"id": name + ":" + installed + "->" + latest, "name": name, "installed": installed,
+                  "latest": latest, "status": "newer_available" if newer else "current_or_ahead",
+                  "release_notes": notes, "source": spec["source"]}
+        if kind == "pypi" and newer and data.get("releases"):
+            # 最新版が今の Python を外していると、ここでは入らない（例: pip 26.1+ は 3.10+）。id は変えずに添える。
+            reachable = latest_for_python(data, sys.version_info)
+            if reachable != latest:
+                result["latest_for_this_python"] = reachable
+                result["python"] = "%d.%d.%d" % tuple(sys.version_info[:3])
+        return result
     except importlib.metadata.PackageNotFoundError:
         return {"name": name, "status": "not_installed"}
     except Exception as exc:
