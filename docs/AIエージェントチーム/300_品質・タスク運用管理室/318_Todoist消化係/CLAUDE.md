@@ -32,6 +32,22 @@ Phase 3 準備として【318】コメント（`--write-comments`）と 10:30 �
 - 同 YAML の【差し替え】（送信役・経路・アイテム番号・件数・滞留上限）と `config/todoist_318_criteria.yaml` の採用済み基準を相手の運用へ合わせる。`SLACK_CHANNEL_CONSULT`・`SLACK_CHANNEL_AI_HUB`・`SLACK_CHANNEL_OPS` は見本の変数名で、既存 Webhook の宛先も別途照合する。
 - `JARVIS_STATE_DIR` は318・313で同じ運用 state を参照するようにする。朝枠の担当・ロック、履歴・「残す」の記録を保護し、相手の私的データを公開・別人へ複製しない。
 
+- **差し替えが要る変数・設定（スクリプトが実際に読むもの。「差し替え」＝相手の環境で必ず変える所）**:
+  - 変数 `TODOIST_API_TOKEN_OWNER`（差し替え）… 相手の Todoist 本人権限トークン（分身トークンでは読まない）。値は Secret
+  - 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`（差し替え）… 相手の共有 DB（`owner_decisions`・`sync_meta` の `todoist_318_bulk_queue`・`todoist_318_weekly_handoff`・`watch_ask_picks`）
+  - 変数 `SLACK_WEBHOOK_AI_TEAM_CONSULT`・`_REPORT`・`_OPS`（差し替え）… #consult 通知・#ai-hub／#report 報告・停止通知（#ops）の出口。値は Secret
+  - 変数 `TODOIST_318_STOP`・`TODOIST_318_SKIP_313`・`TODOIST_318_RUN_FLAGS` … 停止スイッチ・313 分だけ止める・runner に渡す印（`--publish --send-slack --write-comments --execute-auto`）。相手が有効にするものを選ぶ
+  - 設定 `config/todoist_318_watch_ask.yaml` の【差し替え】行: `enabled`・`transport`・`sender_bot`（送る Orca ボット名）・`bot_code`・`dm_user`（DM の宛先 Slack ID）・`token_env`・`per_day`・`max_pending`・`hold_after_days`・`item_no`・`agent_label`
+  - 設定 `config/todoist_318_criteria.yaml` … 採用済み基準（②にする印・①の作業範囲 `work_scope`）。相手の判断で貯め直す（`decision_id` は松野さんの判断なので引き継がない）
+  - 設定 `config/todoist_313_weekly.yaml` … 313 の週の整理の基準（保留語・ボット名の正規表現）。318 の runner が呼ぶ
+  - 時刻 … 毎朝 10:30（`launchd/com.matsunoma.jarvis.todoist-318.plist.template`）。相手の生活時間で変える
+  - 送り方 … `transport: orca_bot` は相手の Orca ボットの定時が要る。無ければ `slack_api`（`im:write`・`im:history` が要る）
+  - まだ変数になっていない所（渡す前に変数へ出すのが残り）:
+  - Python の場所 … `launchd/jarvis_todoist_318_runner.sh` の `PY="${HOME}/selenium_env/venv/bin/python"`
+  - launchd のラベル名 … `com.matsunoma.jarvis.todoist-318`（`launchd/install_jarvis_todoist_318_launchd.sh`）
+  - 状態の置き場 … `.jarvis_state/todoist_318/`（`STOP`・`bulk_queue.json`・`watch_outbox.json`・`work/`）。リポ直下に固定
+  - Slack 表示名 … `300 ラス隊長`（`--username`）
+
 ## 入れる物の一覧
 
 - Python 3.11 以上、PyYAML、リポの `scripts/`・`config/` と本フォルダ。①の AI 分類を使う時は定額の実行環境を用意する（追加の有料 AI API は使わない）。
@@ -39,6 +55,15 @@ Phase 3 準備として【318】コメント（`--write-comments`）と 10:30 �
 - 済み検出用の Gmail 認可・Slack 読取・GitHub 読取。接続できない経路を「根拠なし」にしない。DM は送信役の Orca Bot と Slack 接続・返信取込を用意し、`slack_api` の時だけ YAML の `token_env` の認可を使う。
 - `launchd/install_jarvis_todoist_318_launchd.sh`・`launchd/jarvis_todoist_318_runner.sh` と朝枠の排他。313の旧定時は止めたまま、[移管手順](./移管手順_10時30分.md)に沿って確認する。送信役の Orca 定時は replies → send の順とし、配布だけでは登録・送信しない。
 - `--dry-run` で読取・停止・排他を確認した後、掲載・送信・コメント・①の実行フラグを相手本人が決める。318単独では Todoist を close しない。
+- **種類別の入れる物（pip・gh・launchd・GHA・Secret）**:
+  - Python 3.11 と `pyyaml`（Mac は `~/selenium_env/venv`）。標準ライブラリ中心。追加の有料 AI API は不要（① は実行中の Claude Code／Codex が作業する）
+  - Todoist のトークン・Supabase の鍵・Slack の Webhook（上の「変える所」）
+  - launchd（Mac）: `launchd/install_jarvis_todoist_318_launchd.sh`（毎朝 10:30。外す時は `uninstall_jarvis_todoist_318_launchd.sh`）
+  - GHA: `todoist-cleanup-bulk.yml`（/313/bulk の材料と reflect）・`todoist-weekly-pick.yml`（③ の受け口）
+  - Orca とボット（`orca slack post` で DM を送る。ラス隊長の定時が `jarvis_todoist_318_watch_send.py send`）
+  - ループウェア（`apps/loopware`・Vercel の /313/bulk）と Supabase
+  - gh（済み検出がマージ済み PR を読む）・Gmail／Slack の読み口（済み検出。読めなければ「読めなかった読み口」と出す）
+  - pnpm・op は使わない
 
 ## AIオートメーション（作業フロー）
 

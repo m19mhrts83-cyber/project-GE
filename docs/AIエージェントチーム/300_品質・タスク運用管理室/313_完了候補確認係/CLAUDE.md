@@ -27,12 +27,37 @@
 - `SLACK_CHANNEL_CONSULT`・`SLACK_CHANNEL_AI_HUB`・`SLACK_CHANNEL_REPORT`・`SLACK_CHANNEL_OPS` と `SLACK_OWNER_USER_ID` … 相手の投稿先・承認者。変数を置くだけで既存の投稿設定は切り替わらないため、Webhook／Bot の設定も照合する。
 - `config/todoist_313_weekly.yaml` の保留条件・戻せる日数、`config/todoist_projects.yaml` のプロジェクト・確認列を相手の運用へ合わせる。確認のみ／本人判断／対外・金・削除の境界は受取人と確認する。
 
+- **差し替えが要る変数・設定（スクリプトが実際に読むもの。「差し替え」＝相手の環境で必ず変える所）**:
+  - 変数 `TODOIST_API_TOKEN_OWNER`（差し替え）… 相手の Todoist 本人権限トークン。無ければ `TODOIST_API_TOKEN`（分身）。値は Secret
+  - 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`（差し替え）… 相手の共有 DB（判断ログ `owner_decisions`・週の整理の状態）
+  - 変数 `JARVIS_LOOPWARE_URL`・`JARVIS_DASHBOARD_URL`（差し替え）… 相手の /313/bulk（ループウェア）とダッシュボードの URL（Slack のリンク先）
+  - 変数 `SLACK_WEBHOOK_AI_TEAM_CONSULT`・`_REPORT`・`_OPS`（差し替え）… 相手の #consult／#report／#ops の Webhook。値は Secret
+  - 変数 `SLACK_BOT_TOKEN`・`SLACK_CONSULT_CHANNEL_ID`（差し替え）… Slack ボタン（Block Kit）の Bot と、相談チャンネルの ID
+  - 変数 `PROPERTY_GATE_ACTION_TOKEN` … ボタン・署名付き URL の署名鍵（相手用に作り直す）
+  - 変数 `GH_TOKEN`（`GITHUB_TOKEN`）… 週の整理が PR・Issue の済みを読む GitHub トークン
+  - 変数 `TODOIST_313_AUTHOR` … コメント先頭の書き手名（既定 `Jarvis`。相手のボット名に）
+  - 設定 `config/todoist_313_weekly.yaml` … `hold_words`（本人の名前入り「【松野さん】」など）・`agent_comment_re`（【Miss Lemon】等のボット名）・閾値を相手に合わせる
+  - 採用済みの指針 `learned_rules.md` … 松野さんの判断で貯めたもの。相手には引き継がず、相手の判断で貯め直す
+  - 時刻 … 金曜の週の整理・毎朝の閉じ漏れ検知は 318 の毎朝 10:30 runner に乗る（相手の生活時間で変える）
+  - 未確認: 閉じ漏れ検知（`jarvis_todoist_313_done_elsewhere.py`）が読むパートナー相談フォルダが `PARTNERS` 定数（OneDrive の個人パス）に固定。`YORITOORI_BASE_PATH` への切替が残り
+  - まだ変数になっていない所（渡す前に変数へ出すのが残り）:
+  - launchd のラベル名 … `com.matsunoma.jarvis.todoist-313-*`（作った人の名前が入る。相手の名前に差し替え）
+  - 状態ファイルの置き場 … `.jarvis_state/`（`todoist_313_weekly.json`・`todoist_313_judgments.json`）。リポ直下に固定
+
 ## 入れる物の一覧
 
 - Python 3.11 以上、PyYAML、リポの `scripts/`・`config/` と本フォルダ。CLI の依存は使用するスクリプトに合わせて入れる。
 - Todoist 接続（`TODOIST_API_TOKEN_OWNER` または `TODOIST_API_TOKEN`）、GitHub の読取権限、Slack Bot・投稿先 Webhook、Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）。値は非公開 env／実行環境の Secrets に置く。
 - Nody（`apps/loopware`）と判断ログ・`sync_meta`、既存 `.github/workflows/todoist-cleanup-bulk.yml` の本人選択の反映経路。Slack ボタンを使う時は §4 の署名・認証設定も必要。
 - 定時は318の `launchd/jarvis_todoist_318_runner.sh` に統合済み。旧313の定時2本を重ねて登録しない。配布しただけでは定時・送信・完了を有効にせず、下見から始める。
+- **種類別の入れる物（pip・gh・launchd・GHA・Secret）**:
+  - Python 3.11（GHA）／Mac は `~/selenium_env/venv` の Python。pip: `pyyaml`（設定の読み込み）。標準ライブラリ中心で追加の有料 AI API は不要
+  - Todoist のトークン・Supabase の鍵（共有 DB）・Slack の Webhook／Bot（上の「変える所」）
+  - gh（GitHub CLI・PR／Issue の状態読取。`GH_TOKEN` でも可）
+  - launchd（Mac）: 313 自身の plist は外した（2026-12-05）。318 の `launchd/install_jarvis_todoist_318_launchd.sh` が毎朝 10:30 に 313 の週の整理・閉じ漏れを回す
+  - GHA: `todoist-cleanup-bulk.yml`（/313/bulk の材料と reflect＝完了の反映。Secret は `JARVIS_SUPABASE_*`・`TODOIST_API_TOKEN_OWNER`・`SLACK_BOT_TOKEN`・`SLACK_WEBHOOK_AI_TEAM_CONSULT`・`LOOPWARE_ACCESS_KEY`）
+  - ループウェア（`apps/loopware`・Vercel）と Supabase（`owner_decisions`・`sync_meta`）
+  - pnpm・op は使わない（`.env.jarvis_private` から読む。1Password 移行は別件）
 
 ## AIオートメーション（作業フロー）
 
