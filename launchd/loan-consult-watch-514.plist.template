@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 514 融資打診の見張り 毎日 07:00（雛形）。このファイルは load しない。
+     差し替え: __LABEL_PREFIX__ / __PYTHON__ / __REPO__ / __HOME__ は
+     launchd/render_loan_consult_watch_514_plist.sh が環境変数から埋める（config/personal.example.env）。
+     手順: docs/AIエージェントチーム/500_不動産パイプライン実行室/514_融資打診準備係/config/package.md -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>__LABEL_PREFIX__.jarvis.loan-consult-watch-514</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__PYTHON__</string>
+		<string>__REPO__/scripts/jarvis_loan_consult_watch_514.py</string>
+		<string>--notify</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>__REPO__</string>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>7</integer>
+		<key>Minute</key>
+		<integer>0</integer>
+	</dict>
+	<key>StandardOutPath</key>
+	<string>__HOME__/Library/Logs/jarvis_514/launchd.out.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/Library/Logs/jarvis_514/launchd.err.log</string>
+</dict>
+</plist>
