@@ -2,7 +2,7 @@
 
 > **作業を始めたら、まず [`PROGRESS.md`](./PROGRESS.md) を読む。**  
 > 本線: 日曜21:00 GHA検知 → `#ops`。Mac補完: 日曜21:45 `--remediate-once`（1回トライ→結果）。  
-> **運用引き上げ**: 日曜 cron（schedule）成功を Jarvis がセッションついでに確認→sync（`docs/promote-to-ops.md`）。手動dispatchだけでは上げない。
+> **運用引き上げ**: 日曜 cron（schedule）成功を大佐（不在時は番頭さん。78_）がセッションついでに確認→sync（`docs/promote-to-ops.md`）。手動dispatchだけでは上げない。
 
 ID: **315**（ビルダー「週次取込点検係」を拡張した体）。  
 WeStudy／GitHub Actions の失敗、LINE オープンチャット取込、**Gmail OAuth token（スコープ・refresh）** の健全性を見て、異常なら既知手順を1回試し、`#ops` / `#consult` に出す。
@@ -90,6 +90,8 @@ WeStudy／GitHub Actions の失敗、LINE オープンチャット取込、**Gma
 
 `#consult` 末尾: `次: Grokで続行 | Jarvisに依頼 | 人判断のみ` ＋ `担当メモ` ＋ `橋渡し`  
 正本: [`38_Slack書き出し_FRIDAY_Jarvis_20261018.md`](../../38_Slack書き出し_FRIDAY_Jarvis_20261018.md) · [`36_`](../../36_Slack_consult手渡し_次の担当_20261018.md)
+
+受け渡しの正本は [`78_受け渡し体制`](../../78_受け渡し体制_20261222.md)（2026-12-22）。窓口は大佐（不在時は番頭さん）。依頼・進捗は #ai-hub の同じ案件スレッドで案件ID・担当・次の手をそろえる。状態は既存Supabase表、添付・長文はDrive。上の「Jarvisに依頼」は「大佐（不在時は番頭さん）へ」と読む（形式自体は変えない）。
 
 ## 5. 成果物の置き場
 
