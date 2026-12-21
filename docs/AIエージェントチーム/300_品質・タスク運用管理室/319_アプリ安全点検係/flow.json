@@ -3,22 +3,23 @@
   "agent_id": "319",
   "flow_id": "319-from-flowmd",
   "title": "アプリ安全点検係（仮）（flow.md の図から移した下書き）",
-  "version": "2026-12-21 試運転版（アイテム520 社員の具体化）: 番号・順序・接続は flow.md のまま。実装 scripts/jarvis_app_security_319.py で工程を埋め、未決 U1〜U6 と仮置きを残した",
+  "version": "2026-12-21 6問の答えを反映（U1=A・U2=B・U3=B・U4=A・U5=A・U6=A）。番号・順序・接続は変えていない",
   "reference_date": "2026-12-06",
-  "purpose": "自分たちのウェブアプリを読むだけで点検し、件数と置き場だけ知らせて、直すかは本人が決める。軽い点検は既存の週次点検（非公開リポ security-weekly）を使い、作り直さない。",
+  "purpose": "頼まれた時にアプリを読むだけで深く点検し、件数・種類・場所・重さだけを Supabase に残してダッシュボードで見せ、直すかは本人が決める。軽い点検は既存の週次点検（非公開リポ security-weekly）に任せる。",
   "plain": {
     "one_line": "自分のアプリに弱い所が無いかを点検し、見つけた事を記録して知らせる係。読むだけで、直しは別の作業へ渡す。",
     "when": [
-      "手で頼まれた時（確定）",
-      "定時は未決（既存の週次点検が毎週月曜に動いている）"
+      "頼まれた時（深い点検）",
+      "軽い点検は既存の週次点検（毎週月曜）がする。新しい定時は作らない"
     ],
     "looks_at": [
-      "アプリのコード・使っている部品・設定（読むだけ）",
-      "公開されている弱点の情報"
+      "アプリのコード・部品・設定（読むだけ）",
+      "Vercel・Supabase の中（読み取り専用の入口ができてから。無い所は未確認）",
+      "既存の週次点検の結果"
     ],
     "outputs": [
-      "点検の記録（置き場は未決。試運転は件数だけ非公開側の state）",
-      "報告の1行（試運転では送らない）"
+      "点検の記録（Supabase・Jarvis ダッシュボード /app-security-319）",
+      "深い点検の時だけ #ai-hub に1行＋アイテム"
     ],
     "owner_judges": [
       "見つけた事を 直す・見送る・次回また のどれにするか"
@@ -75,21 +76,21 @@
       "actor": "人",
       "runtime_ai": false,
       "source_kind": "mermaid/box",
-      "executor": "松野さんの依頼 → Claude Code が scripts/jarvis_app_security_319.py run --dry-run を実行",
-      "trigger": "手動の依頼（確定）。月1・変更前・四半期の定時は未決（U1）",
+      "executor": "松野さんの依頼（アイテム）→ Claude Code が scripts/jarvis_app_security_319.py run を実行",
+      "trigger": "頼まれた時だけ（新しい定時は作らない・U1=A）",
       "input": "依頼（種別・対象）",
-      "process": "手動で起動。定時は作らない（既存の security-weekly が毎週月曜に動いているため・U1）",
+      "process": "手動で起動。軽い点検の定時は既存の security-weekly（非公開リポ・毎週月曜）に任せる",
       "output": "run_id",
       "screen": "なし",
       "report": "なし",
       "success": "run_id が付いて n02 へ",
       "partial": "なし",
       "failure": "停止スイッチ JARVIS_APP_SECURITY_319_DISABLE=1 → 何もしない",
-      "decision": "未決 U1: 定時を作るか（既存の週次と重なる）",
-      "implementation": "試運転",
-      "confirmed": "未決（U1・手動は確定）",
+      "decision": "決定済み: 新しい定時は作らない（2026-12-21 松野さん U1=A）",
+      "implementation": "稼働",
+      "confirmed": "確定（D5）",
       "run_state": "成功",
-      "evidence": "2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）。",
+      "evidence": "2026-12-21 答えの反映後の試運転 dry-run（書き込み0）。テスト scripts/tests/test_app_security_319.py。2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）。",
       "plain_title": "定期か、頼まれて始まる"
     },
     {
@@ -104,7 +105,7 @@
       "executor": "jarvis_app_security_319.classify_request",
       "trigger": "n01 の後",
       "input": "--kind light|deep",
-      "process": "軽い／深いを決める",
+      "process": "既定は深い点検。light は週次の結果を読むだけ",
       "output": "種別",
       "screen": "なし",
       "report": "なし",
@@ -113,7 +114,7 @@
       "failure": "種別が不明 → failed",
       "decision": "なし",
       "implementation": "試運転",
-      "confirmed": "仮置き（受付の形は Claude Code が手で決めた）",
+      "confirmed": "仮置き（受付の形は Claude Code が決めた）",
       "run_state": "成功",
       "evidence": "2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）。",
       "plain_title": "依頼を受け付ける"
@@ -129,19 +130,19 @@
       "source_kind": "mermaid/box",
       "executor": "jarvis_app_security_319.check_scope",
       "trigger": "n02 の後",
-      "input": "--target（1本目は kurashift ＝ apps/trade-desk）・JARVIS_319_RESULT_DIR",
-      "process": "対象のコードがあるか、結果の置き場が決まっているかを見る",
+      "input": "--target（1本目は kurashift ＝ apps/trade-desk）",
+      "process": "対象のコードがあるかを見る。置き場は Supabase app_security_319_runs に決まった",
       "output": "対象・置き場の有無",
       "screen": "なし",
       "report": "なし",
       "success": "対象あり・置き場あり",
-      "partial": "置き場が未決 → n10 を保留にして続ける",
+      "partial": "なし",
       "failure": "対象のコードが無い → failed",
-      "decision": "未決 U2: 結果の置き場",
+      "decision": "決定済み: 置き場は Supabase（U2=B）",
       "implementation": "試運転",
-      "confirmed": "未決（U2・対象は確定）",
+      "confirmed": "確定（D6）",
       "run_state": "一部",
-      "evidence": "2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）。",
+      "evidence": "2026-12-21 答えの反映後の試運転 dry-run（書き込み0）。テスト scripts/tests/test_app_security_319.py。2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）。",
       "plain_title": "範囲と結果の置き場を確かめる"
     },
     {
@@ -155,19 +156,19 @@
       "source_kind": "mermaid/box",
       "executor": "jarvis_app_security_319.check_access",
       "trigger": "n03 の後",
-      "input": "手元のコード・JARVIS_319_READONLY_ENTRY（名前だけ）",
-      "process": "手元のコードが読めるか。Vercel・Supabase の読み取り専用の入口は 000 大佐の用意待ちで使わない",
+      "input": "手元のコード・読み取り専用の入口の env の名前（JARVIS_319_VERCEL_RO_TOKEN・JARVIS_319_SUPABASE_RO_DB_URL。値は読まない）",
+      "process": "手元のコードが読めるか。読み取り専用の入口が無い所は「未確認」として記録へ（点検0件と扱わない）。既存の VERCEL_TOKEN・SUPABASE_ACCESS_TOKEN・service_role は書き込みもできるので点検に使わない",
       "output": "読める範囲",
       "screen": "なし",
       "report": "なし",
       "success": "手元＋読み取り専用の入口を確認",
-      "partial": "手元だけ読める（入口は未確認）",
+      "partial": "入口が無い所あり → 未確認として続ける",
       "failure": "手元が読めない → 止めて 000 大佐へ（n15）",
-      "decision": "未決 U3: 入口を待つか、手元のコードだけで始めるか",
+      "decision": "決定済み: 入口を用意する（U3=B）。入口の鍵は新しく要る → 未決 U8（作らずに報告）",
       "implementation": "試運転",
-      "confirmed": "未決（U3）",
+      "confirmed": "未決（U8・方針は確定 D7）",
       "run_state": "一部",
-      "evidence": "2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）。",
+      "evidence": "2026-12-21 答えの反映後の試運転 dry-run（書き込み0）。テスト scripts/tests/test_app_security_319.py。2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）。",
       "plain_title": "読むだけの入り口を確かめる"
     },
     {
@@ -206,7 +207,7 @@
       "runtime_ai": false,
       "source_kind": "mermaid/box",
       "executor": "jarvis_app_security_319.light_check → fetch_weekly_result（gh で非公開リポの security-weekly の最新 artifact を読むだけ）",
-      "trigger": "n05 の後（軽い点検の回）",
+      "trigger": "軽い点検の回（light）・深い点検の回も件数を添える",
       "input": "非公開リポ GHA security-weekly（毎週月曜6:00・AIなし）の result.json",
       "process": "作り直さず既存の週次点検（OSV・期限・鍵の形・窓口）の結果から、全体と対象アプリ分の件数だけ取る",
       "output": "要対応・注意・未実施の件数",
@@ -215,9 +216,9 @@
       "success": "週次の最新が success・未実施0",
       "partial": "週次が読めない → 未実施（0件とは扱わない）",
       "failure": "なし（読めない時も partial）",
-      "decision": "仮置き: 軽い点検は既存の週次に任せる（U1・U6 と関係）",
+      "decision": "決定済み: 軽い点検は既存の週次に任せる（U1=A）",
       "implementation": "試運転",
-      "confirmed": "仮置き（既存の仕組みを使う案）",
+      "confirmed": "確定（D5・既存の仕組みを使う）",
       "run_state": "成功",
       "evidence": "2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）。既存 security-weekly 2026-12-21 の結果を読めた（件数だけ）",
       "plain_title": "軽い点検をする（月1）"
@@ -231,21 +232,21 @@
       "actor": "AI",
       "runtime_ai": true,
       "source_kind": "mermaid/box",
-      "executor": "Claude Code（Miss Lemon）＋スキル webapp-security-review（jarvis_app_security_319.deep_materials は見る所の一覧だけ）",
+      "executor": "Claude Code（Miss Lemon）＋スキル webapp-security-review → 結果の JSON を scripts/jarvis_app_security_319.py run --findings で渡す（jarvis_app_security_319.deep_check・validate_findings が形を確かめる）",
       "trigger": "n05 の後（深い点検の回）",
       "input": "コード・依存・設定（読むだけ）",
       "process": "他人のデータ・秘密・直接アクセス・管理機能・依存の影響を深く見る",
-      "output": "レビュー報告（非公開の置き場へ・未決）",
+      "output": "指摘（種類・場所＝リポ内の相対パス:行・重さ high/mid/low）と見られなかった所。本文・鍵の値は入れない",
       "screen": "なし",
       "report": "なし",
       "success": "範囲を全部見た",
-      "partial": "見ていない範囲あり（報告に書く）",
-      "failure": "見られない",
+      "partial": "見られなかった所あり → partial",
+      "failure": "結果のファイルが読めない・形が違う → failed。結果がまだ無い → 未実施（0件と扱わない）",
       "decision": "なし",
       "implementation": "手動",
       "confirmed": "確定（道具・アイテム150）",
       "run_state": "未検証",
-      "evidence": "2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）試運転では実行しない（手動・保留）。2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）",
+      "evidence": "2026-12-21 答えの反映後の試運転 dry-run（書き込み0）。テスト scripts/tests/test_app_security_319.py。2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）試運転では実行しない（手動・保留）。2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）",
       "plain_title": "深い点検をする"
     },
     {
@@ -267,9 +268,9 @@
       "success": "なし",
       "partial": "なし",
       "failure": "なし（保留）",
-      "decision": "未決 U5: Nuclei を使うか",
+      "decision": "決定済み: 保留（U5=A）",
       "implementation": "未着手",
-      "confirmed": "未決（U5）",
+      "confirmed": "確定（D9・保留）",
       "run_state": "未検証",
       "evidence": "2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）試運転では実行しない（手動・保留）。2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）",
       "plain_title": "外からの点検（まだ無い）"
@@ -283,9 +284,9 @@
       "actor": "プログラム",
       "runtime_ai": false,
       "source_kind": "mermaid/box",
-      "executor": "jarvis_app_security_319.urgent_candidates（候補を数えるだけ。判定は人／AI）",
+      "executor": "jarvis_app_security_319.urgent_candidates（重さ高／週次の要対応を数えるだけ。判定は人／AI）",
       "trigger": "n06／n07 の後",
-      "input": "対象アプリ分の要対応の件数",
+      "input": "深い点検の重さ高の件数（無ければ週次の要対応）",
       "process": "要対応があれば急ぎの候補として数える",
       "output": "急ぎの候補の件数",
       "screen": "なし",
@@ -309,21 +310,21 @@
       "actor": "プログラム",
       "runtime_ai": false,
       "source_kind": "mermaid/box",
-      "executor": "jarvis_app_security_319.save_result",
+      "executor": "jarvis_app_security_319.save_result → record_row（Supabase app_security_319_runs に run_id で upsert）",
       "trigger": "n09 の後（急ぎなし）",
-      "input": "n05〜n09 の結果",
-      "process": "置き場が決まっていれば保存。未決なら保存せず保留（公開側に退避しない）",
-      "output": "試運転は件数だけ ~/git-repos/.jarvis_state/319/runs/<run_id>.json（非公開側へ同期される場所）",
-      "screen": "なし",
+      "input": "n04〜n09 の結果",
+      "process": "1行に件数・種類・場所・重さ・見られなかった所・週次の件数・構成の件数を書く。試運転（--dry-run）は書かない",
+      "output": "Supabase app_security_319_runs の1行",
+      "screen": "Jarvis ダッシュボード /app-security-319（最新の深い点検の指摘一覧と、これまでの点検）",
       "report": "なし",
-      "success": "置き場へ保存",
-      "partial": "置き場未決 → 保留",
-      "failure": "保存の失敗",
-      "decision": "未決 U2: 置き場",
-      "implementation": "試運転",
-      "confirmed": "未決（U2）",
-      "run_state": "一部",
-      "evidence": "2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）。置き場未決で保留を確認",
+      "success": "1行書けた（画面に出たかは別に確かめる）",
+      "partial": "なし",
+      "failure": "表が無い（マイグレーション未適用）・接続なし → failed",
+      "decision": "決定済み: Supabase＋ダッシュボード（U2=B）",
+      "implementation": "器だけ",
+      "confirmed": "確定（D6・表は大佐の点検後に適用）",
+      "run_state": "未検証",
+      "evidence": "2026-12-21 答えの反映後の試運転 dry-run（書き込み0）。テスト scripts/tests/test_app_security_319.py。2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）。置き場未決で保留を確認",
       "plain_title": "記録を保存する"
     },
     {
@@ -335,21 +336,21 @@
       "actor": "プログラム",
       "runtime_ai": false,
       "source_kind": "mermaid/box",
-      "executor": "jarvis_app_security_319.report_line（1行を作るだけ。試運転では送らない）",
+      "executor": "jarvis_app_security_319.report_line（1行を作る）→ Claude Code が #ai-hub に1行とアイテムへ（既存の Webhook）",
       "trigger": "n10 の後／急ぎの時は n09 から",
       "input": "件数と状態",
       "process": "62_ の型で1行。件数と重さだけ、場所・中身は書かない",
       "output": "報告の1行（run 記録の report_text）",
       "screen": "なし",
-      "report": "案: #ai-hub に1行＋アイテム（未決 U6。既存の週次が毎週 #ai-hub に出している）",
+      "report": "深い点検をした時だけ #ai-hub に1行＋アイテム（U6=A）。軽い点検の回は出さない",
       "success": "1行ができる（送った成功は別に数える）",
       "partial": "なし",
       "failure": "なし",
-      "decision": "未決 U6: いつ・どこへ出すか",
+      "decision": "決定済み（U6=A）",
       "implementation": "試運転",
-      "confirmed": "未決（U6）",
+      "confirmed": "確定（D10）",
       "run_state": "一部",
-      "evidence": "2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）。",
+      "evidence": "2026-12-21 答えの反映後の試運転 dry-run（書き込み0）。テスト scripts/tests/test_app_security_319.py。2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）。",
       "plain_title": "短く知らせる"
     },
     {
@@ -366,7 +367,7 @@
       "input": "指摘一覧（件数・重さ）",
       "process": "指摘ごとに 直す／見送る／次回また を選ぶ。理由は本人の言葉",
       "output": "本人の選択と理由",
-      "screen": "アイテム",
+      "screen": "/app-security-319 の指摘の番号（F1…）を見てアイテムで選ぶ",
       "report": "なし",
       "success": "選択と理由がある",
       "partial": "一部だけ選んだ",
@@ -416,18 +417,18 @@
       "executor": "jarvis_app_security_319.load_standards（判断ログの写し agentDecisions.json を読むだけ）",
       "trigger": "n12／n13 の後・次回の開始時",
       "input": "apps/jarvis-dashboard/data/agentDecisions.json（owner_decisions の件数だけの写し）",
-      "process": "319 の採用済み基準を数える。読めない時は基準なしにしない。書き込みは未決",
+      "process": "319 の採用済み基準を数える。読めない時は基準なしにしない。判断の書き込みは owner_decisions（既存）、誤検知は非公開リポ security/allowlist.yaml",
       "output": "採用済み基準の件数・decision_id",
       "screen": "Jarvis ダッシュボード /agent-team/319",
       "report": "なし",
       "success": "写しを読めた",
       "partial": "写しが読めない／読取失敗の印 → 基準なしとは扱わない",
       "failure": "なし",
-      "decision": "未決 U4: 判断の記録先（owner_decisions か）",
+      "decision": "決定済み（U4=A）",
       "implementation": "試運転",
-      "confirmed": "未決（U4・読む側は仮置き）",
+      "confirmed": "確定（D8）",
       "run_state": "一部",
-      "evidence": "2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）。写しの読取 ok・319 の採用済み基準0件",
+      "evidence": "2026-12-21 答えの反映後の試運転 dry-run（書き込み0）。テスト scripts/tests/test_app_security_319.py。2026-12-21 試運転 dry-run 1回（run_id 20261221T190103_ce7fe309・result=partial・書き込み0）。写しの読取 ok・319 の採用済み基準0件",
       "plain_title": "決めた事と次回の基準を残す"
     },
     {
@@ -463,14 +464,14 @@
       "to": "n02",
       "condition": "",
       "kind": "normal",
-      "status": "未決"
+      "status": "仮置き"
     },
     {
       "from": "n02",
       "to": "n03",
       "condition": "",
       "kind": "normal",
-      "status": "未決"
+      "status": "仮置き"
     },
     {
       "from": "n03",
@@ -505,7 +506,7 @@
       "to": "n08",
       "condition": "外部点検が使える日が来たら",
       "kind": "branch",
-      "status": "未決"
+      "status": "確定"
     },
     {
       "from": "n06",
@@ -526,35 +527,35 @@
       "to": "n09",
       "condition": "",
       "kind": "normal",
-      "status": "未決"
+      "status": "仮置き"
     },
     {
       "from": "n09",
       "to": "n11",
       "condition": "急ぎあり",
       "kind": "normal",
-      "status": "未決"
+      "status": "仮置き"
     },
     {
       "from": "n09",
       "to": "n10",
       "condition": "急ぎなし",
       "kind": "normal",
-      "status": "未決"
+      "status": "仮置き"
     },
     {
       "from": "n10",
       "to": "n11",
       "condition": "",
       "kind": "normal",
-      "status": "未決"
+      "status": "確定"
     },
     {
       "from": "n11",
       "to": "n12",
       "condition": "",
       "kind": "normal",
-      "status": "未決"
+      "status": "確定"
     },
     {
       "from": "n12",
@@ -568,21 +569,21 @@
       "to": "n14",
       "condition": "見送る・次回また",
       "kind": "normal",
-      "status": "未決"
+      "status": "確定"
     },
     {
       "from": "n13",
       "to": "n14",
       "condition": "",
       "kind": "normal",
-      "status": "未決"
+      "status": "確定"
     },
     {
       "from": "n14",
       "to": "n15",
       "condition": "",
       "kind": "normal",
-      "status": "未決"
+      "status": "仮置き"
     },
     {
       "from": "n04",
@@ -596,21 +597,21 @@
       "to": "n15",
       "condition": "置き場が決まっていない → 保存せず保留",
       "kind": "branch",
-      "status": "未決"
+      "status": "仮置き"
     },
     {
       "from": "n14",
       "to": "n05",
       "condition": "次回の開始時に有効な基準だけ取得 （今回の取り直し） 範囲・期限内で1回だけ",
       "kind": "next_run",
-      "status": "未決"
+      "status": "仮置き"
     },
     {
       "from": "n14",
       "to": "n03",
       "condition": "次回の点検へ（次回基準の改善） 基準を取得して適用IDを追跡",
       "kind": "next_run",
-      "status": "未決"
+      "status": "確定"
     },
     {
       "from": "n12",
@@ -644,43 +645,74 @@
       "item": "読み取り専用の入口は 000 大佐が用意。319 は書き込み権限を持たない・使わない",
       "by": "アイテム150（2026-11-28）",
       "note": ""
+    },
+    {
+      "id": "D5",
+      "date": "2026-12-21",
+      "item": "新しい定時は作らない。軽い点検は既存の security-weekly に任せ、319 は頼まれた時の深い点検だけ",
+      "by": "松野さん #ai-hub（12=A・owner_decisions surface=slack・employee=319）",
+      "note": "理由は述べていない（補作しない）"
+    },
+    {
+      "id": "D6",
+      "date": "2026-12-21",
+      "item": "結果は Supabase（jarvis-dashboard）の表 app_security_319_runs、画面は /app-security-319。件数・種類・場所・重さだけ",
+      "by": "松野さん #ai-hub（13=B・owner_decisions surface=slack・employee=319）",
+      "note": "理由は述べていない（補作しない）"
+    },
+    {
+      "id": "D7",
+      "date": "2026-12-21",
+      "item": "Vercel・Supabase の中を見る読み取り専用の入口を用意する。入口が無い所は未確認（点検0件と扱わない）",
+      "by": "松野さん #ai-hub（14=B・owner_decisions surface=slack・employee=319）",
+      "note": "理由は述べていない（補作しない）"
+    },
+    {
+      "id": "D8",
+      "date": "2026-12-21",
+      "item": "判断は既存の owner_decisions、誤検知は security/allowlist.yaml",
+      "by": "松野さん #ai-hub（15=A・owner_decisions surface=slack・employee=319）",
+      "note": "理由は述べていない（補作しない）"
+    },
+    {
+      "id": "D9",
+      "date": "2026-12-21",
+      "item": "Nuclei は保留",
+      "by": "松野さん #ai-hub（16=A・owner_decisions surface=slack・employee=319）",
+      "note": "理由は述べていない（補作しない）"
+    },
+    {
+      "id": "D10",
+      "date": "2026-12-21",
+      "item": "深い点検をした時だけ #ai-hub に1行＋アイテム",
+      "by": "松野さん #ai-hub（17=A・owner_decisions surface=slack・employee=319）",
+      "note": "理由は述べていない（補作しない）"
     }
   ],
   "unconfirmed": [
     {
-      "id": "U1",
-      "item": "定時を作るか（月1・変更前・四半期）。軽い点検の中身は既存の security-weekly（毎週月曜・非公開リポ）と重なる",
-      "note": "おすすめ: 新しい定時は作らず、軽い点検は週次に任せ、319 は頼まれた時の深い点検だけ"
-    },
-    {
-      "id": "U2",
-      "item": "結果の置き場（非公開側）と見られる人",
-      "note": "おすすめ: ~/git-repos/.jarvis_state/319/（非公開リポへ同期済みの場所）"
-    },
-    {
-      "id": "U3",
-      "item": "000 大佐の読み取り専用の入口（Vercel・Supabase）を待つか",
-      "note": "おすすめ: 1本目は手元のコードだけで始め、入口は後で足す"
-    },
-    {
-      "id": "U4",
-      "item": "判断（直す／見送る／次回また）の記録先",
-      "note": "おすすめ: 既存の owner_decisions（新しい表は作らない）。誤検知は既存の security/allowlist.yaml"
-    },
-    {
-      "id": "U5",
-      "item": "外部点検 Nuclei を使うか",
-      "note": "おすすめ: 保留のまま"
-    },
-    {
-      "id": "U6",
-      "item": "報告をいつ・どこへ出すか（週次が毎週 #ai-hub に出している）",
-      "note": "おすすめ: 深い点検をした時だけ #ai-hub に1行＋アイテム"
-    },
-    {
       "id": "U7",
       "item": "流れ図全体の本人確認（state は draft のまま）",
       "note": "確認は後追い。直しが出たら同じ番号で直す"
+    },
+    {
+      "id": "U8",
+      "item": "読み取り専用の入口の鍵: Vercel は読み取りだけのトークンが無く、Supabase は読み取り専用の DB ロールが無い。既存の鍵はどれも書き込みもできる",
+      "note": "新しく作るか・誰が作るか（000 大佐）。作るまで n04 は未確認のまま"
+    },
+    {
+      "id": "U9",
+      "item": "表 app_security_319_runs のマイグレーションを本番に当てる",
+      "note": "大佐の SQL 点検の後に当てる（PR の説明に SQL と戻し方）"
+    }
+  ],
+  "review_log": [
+    {
+      "date": "2026-12-21",
+      "change": "6問の答えを反映: n01 定時なし、n03・n10 を Supabase app_security_319_runs＋ダッシュボード /app-security-319、n04 を読み取り専用の入口の有無で未確認を出す形、n07 を結果ファイルの受け取りに、n11 を深い点検の時だけ、n14 を owner_decisions と allowlist に。番号・順序・接続は変えていない",
+      "decided_by": "松野さん（#ai-hub 2026-12-21・12A 13B 14B 15A 16A 17A）",
+      "why": "本人の理由の記載なし（補作しない）",
+      "by": "Miss Lemon（Claude Code）"
     }
   ]
 }

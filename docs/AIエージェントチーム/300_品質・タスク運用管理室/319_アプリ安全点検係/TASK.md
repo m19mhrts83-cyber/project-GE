@@ -1,5 +1,14 @@
 # TASK — 319 アプリ安全点検係
 
+## 2026-12-21 6問の答えの反映（アイテム520）
+
+- task_id: task_8d97e6ff8e80 / executor: claude_code（Orca worker） / status: done（PR のチェック待ち・マイグレーションは大佐の点検待ち）
+- 依頼: U1=A・U2=B・U3=B・U4=A・U5=A・U6=A を反映。Supabase の表と Jarvis ダッシュボードの画面まで。答えを owner_decisions に残す。
+- やったこと: 表 `app_security_319_runs`（マイグレーション・未適用）、画面 `/app-security-319`、スクリプトの記録・結果ファイルの受け取り・入口の有無、テスト、flow.json、owner_decisions 6件（surface=slack・employee=319・理由は空欄）。
+- 止めている事: マイグレーションの適用（大佐の点検後・U9）、読み取り専用の入口の鍵（新しく要る・U8）。
+- 完了条件: [x] テストが通る [x] 試運転 dry-run（書き込み0） [x] 答え6件を記録 [ ] 表の適用 [ ] 入口の鍵
+
+
 ## 2026-12-21 社員の具体化（アイテム520）
 
 - task_id: task_af2de0d5c577 / executor: claude_code（Orca worker） / status: done（PR のチェック待ち）
