@@ -236,6 +236,7 @@ class Handler(BaseHTTPRequestHandler):
     def _not_found(self) -> None:
         self.send_response(404)
         self._cors()
+        self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_GET(self) -> None:  # noqa: N802
