@@ -125,6 +125,8 @@ class RepoUsageTest(unittest.TestCase):
     def test_no_removed_modules_in_python(self):
         problems = []
         for path in _git_ls("*.py"):
+            if path.resolve() == Path(__file__).resolve():
+                continue  # この試験自身は確かめのために distutils・pkg_resources を読む
             try:
                 src = path.read_text(encoding="utf-8")
             except (UnicodeDecodeError, OSError):
