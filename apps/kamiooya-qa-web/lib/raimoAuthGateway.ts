@@ -4,6 +4,8 @@ import {loanPolicyFor} from './loanForum.ts';
 import {parseFeedback, feedbackRow} from './answerFeedback.ts';
 import {feedbackMetaColumns, type AnswerMeta} from './answerMeta.ts';
 import {changeLogAdminFor,publicChangeLog} from './changeLog.ts';
+import {PROMPT_LIBRARY_FEATURE,publicPromptLibrary} from './promptLibrary.ts';
+import {PROMPT_LIBRARY_ENTRIES} from './promptLibraryData.ts';
 import {findTroubledChats, summarizeSignals, SIGNAL_LABELS} from './conversationSignals.ts';
 import {parseSourceClick, sourceClickRow, summarizeSourceClicks} from './sourceClicks.ts';
 import {matchPending} from './rosterMatch.ts';
@@ -44,6 +46,8 @@ export type GatewayDependencies = {
   saveFeedback?(row: Record<string, unknown>): Promise<void>;
   answerMeta?(userId: string, chatId: string, answer: string): Promise<AnswerMeta | null>;
   listChangeLog?(opts?:{admin:boolean}): Promise<unknown[]>;
+  // プロンプト集の中身（テストで差し替える用。無ければ lib/promptLibraryData.ts）
+  promptLibrary?(): Promise<unknown>;
   listFeedback?(): Promise<unknown[]>;
   saveSourceClick?(row: Record<string, unknown>): Promise<void>;
   listSourceClicks?(): Promise<unknown[]>;
@@ -203,6 +207,13 @@ export function createRaimoAuthGateway(d: GatewayDependencies) {
         if(!d.listChangeLog)return json({error:'feature_not_available'},404);
         const admin=changeLogAdminFor(user.role);
         return json({entries:publicChangeLog(await d.listChangeLog({admin}) as any[],{admin})});
+      }
+      // プロンプト集（12/21）。スイッチ prompt_library が見える人だけ（最初は松野さんだけ）。中身は lib/promptLibraryData.ts。AI は呼ばない。
+      if(path==='/prompt-library' && req.method==='GET'){
+        let flags:FeatureFlag[]=[];
+        try{flags=d.featureFlags?await d.featureFlags():[];}catch{flags=[];}
+        requireFeature(Array.isArray(flags)?flags:[],PROMPT_LIBRARY_FEATURE,{id:user.id,email:user.email,role:user.role});
+        return json({entries:publicPromptLibrary(d.promptLibrary?await d.promptLibrary():PROMPT_LIBRARY_ENTRIES)});
       }
       // (2) 回答の評価。スイッチで見えない人には「無い」と同じ 404。本文はサーバーが本人のチャットから引く。
       if(path==='/answer-feedback' && req.method==='POST'){

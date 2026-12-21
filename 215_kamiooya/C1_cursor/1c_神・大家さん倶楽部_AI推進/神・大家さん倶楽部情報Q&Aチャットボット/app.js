@@ -250,7 +250,7 @@ const App = {
   },
 
   // 改善機能の段階公開（2026-11-10）。判定の正本はサーバー。ここは表示の切り替えだけ。
-  featureLabels: { lesson_choices: '講座を選んで要約', cost_saving: '(1)使用量の削減', answer_feedback: '(2)回答の評価', auto_approval: '(3)自動承認', design_theme: '(5)デザイン', change_log: '改善履歴', conversation_signals: 'うまくいかなかった会話', chat_context: '前の質問の引き継ぎ', keyword_all: 'キーワード検索（全データ）', ranking_themes: '(4)質問ランキング・講座テーマ案', openchat_ranking: '(4)オープンチャットの質問ランキング', openchat_threads: 'オプチャのスレッド番号', mobile_layout: 'スマホ縦の表示', openchat_23: '23番オプチャ（成果達成者限定）' },
+  featureLabels: { lesson_choices: '講座を選んで要約', cost_saving: '(1)使用量の削減', answer_feedback: '(2)回答の評価', auto_approval: '(3)自動承認', design_theme: '(5)デザイン', change_log: '改善履歴', conversation_signals: 'うまくいかなかった会話', chat_context: '前の質問の引き継ぎ', keyword_all: 'キーワード検索（全データ）', ranking_themes: '(4)質問ランキング・講座テーマ案', openchat_ranking: '(4)オープンチャットの質問ランキング', openchat_threads: 'オプチャのスレッド番号', mobile_layout: 'スマホ縦の表示', openchat_23: '23番オプチャ（成果達成者限定）', prompt_library: 'プロンプト集' },
   // 会員全員に公開済み（members）の機能は「新しい版で見る」を外しても会員と同じく出す（2026-11-18）
   featureOn: (name) => { const f = App.state.features && App.state.features[name]; return !!(f && (f.members || App.state.featureViewNew)); },
   loadFeatures: async () => {
@@ -1509,6 +1509,9 @@ const App = {
     const changeLogTab = document.getElementById('changeLogTabBtn');
     if (changeLogTab) changeLogTab.classList.toggle('hidden', !App.featureOn('change_log'));
     void App.loadChangeLogBanner();
+    const promptLibraryTab = document.getElementById('promptLibraryTabBtn');
+    if (promptLibraryTab) promptLibraryTab.classList.toggle('hidden', !App.promptLibraryVisible());
+    if (!App.promptLibraryVisible() && App.state.currentScreen === 'promptLibrary') App.switchScreen('chat');
     const allSearchTab = document.getElementById('allSearchTabBtn');
     if (allSearchTab) allSearchTab.classList.toggle('hidden', !App.featureOn('keyword_all'));
     if (!App.featureOn('keyword_all') && App.state.currentScreen === 'allSearch') App.switchScreen('chat');
@@ -1612,6 +1615,7 @@ const App = {
       adminData: 'adminDataScreen',
       adminAnalytics: 'adminAnalyticsScreen',
       changeLog: 'changeLogScreen',
+      promptLibrary: 'promptLibraryScreen',
       allSearch: 'allSearchScreen'
     };
     const targetId = map[screenName];
@@ -1651,6 +1655,7 @@ const App = {
       });
     }
     if (screenName === 'changeLog') void App.loadChangeLog();
+    if (screenName === 'promptLibrary') void App.loadPromptLibrary();
     if (screenName === 'allSearch' && App.elements.allSearchInput) setTimeout(function () { App.elements.allSearchInput.focus(); }, 0);
     // キーワード検索（全データ）を開いたら、言葉を入れている間に一覧データを先に読み込んでおく（初回の待ち時間を減らす）
     if (screenName === 'allSearch' && App.featureOn('keyword_all')) { void App.ensureReferenceData('comments'); void App.ensureReferenceData('knowledge'); }
@@ -5097,6 +5102,76 @@ const App = {
       }).join('') : '<p class="text-sm text-slate-500">まだ履歴はありません。</p>';
     } catch (e) {
       list.innerHTML = '<p class="text-sm text-red-600">取得できませんでした: ' + App.escapeHtml((e && e.message) || String(e)) + '</p>';
+    }
+  },
+
+  // プロンプト集（2026-12-21 松野さん「運営さんに相談する前に一度具体化して、私だけが見られるような形に」）。
+  // 並べた文面とコピーボタンだけ。AI は呼ばない。見えるのは「スイッチ prompt_library が見える」かつ「管理者として表示中」の人だけ。
+  // 確認用の帯で「会員として見る」にすると出ない（会員の見え方の確認用）。会員全員へ出すときは、スイッチを all にしてこの判定から isStaffAdmin を外す。
+  promptLibraryVisible: () => App.featureOn('prompt_library') && App.isStaffAdmin(),
+  promptLibraryEntries: [],
+  promptLibraryHtml: (rows) => {
+    const esc = App.escapeHtml;
+    const items = (arr) => '<ul class="prompt-lib-ul">' + (arr || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+    const sec = (no, title, inner) => '<div class="prompt-lib-sec"><div class="prompt-lib-sec-h"><span class="prompt-lib-no">' + no + '</span>' + esc(title) + '</div>' + inner + '</div>';
+    return (rows || []).map(function (e, i) {
+      const prompts = (e.prompts || []).map(function (p, j) {
+        return '<div class="prompt-lib-body"><div class="prompt-lib-body-h"><span>' + esc(p.label || '本文') + '</span>' +
+          '<button type="button" class="prompt-lib-copy" data-prompt-copy="' + i + ':' + j + '"><i class="fa-regular fa-copy mr-1" aria-hidden="true"></i>コピー</button></div>' +
+          '<pre class="prompt-lib-pre">' + esc(p.text || '') + '</pre></div>';
+      }).join('');
+      const ex = e.example ? '<div class="prompt-lib-example"><div class="prompt-lib-example-h">見本（実例の物件名・金額は伏せ字）</div>' +
+        '<dl><dt>入れた例</dt><dd>' + esc(e.example.input) + '</dd><dt>出てきた例</dt><dd>' + esc(e.example.output) + '</dd><dt>確かめた所</dt><dd>' + esc(e.example.checked) + '</dd></dl></div>' : '';
+      return '<article class="prompt-lib-card" id="prompt-' + esc(e.id) + '">' +
+        '<h4 class="prompt-lib-title">' + esc(e.title) + '</h4>' +
+        sec(1, '版と更新日', '<p>' + esc(e.version) + '・' + esc(String(e.updated_on || '').replace(/-/g, '/')) + '</p>' + (e.version_note ? '<p class="prompt-lib-note">' + esc(e.version_note) + '</p>' : '')) +
+        sec(2, '何が楽になるか', '<p>' + esc(e.benefit) + '</p>') +
+        sec(3, '向いている AI', '<p>' + esc(e.suitable_ai) + '</p>') +
+        sec(4, '用意する物', items(e.prepare)) +
+        sec(5, '本文（［　］の所を埋める）', prompts) +
+        sec(6, '2回目以降の聞き方', items(e.follow_ups)) +
+        sec(7, '答えの確かめ方', items(e.checks)) +
+        sec(8, '使ってはいけない物（伏せ字にしても貼らない）', items(e.forbidden)) +
+        ex + '</article>';
+    }).join('');
+  },
+  copyPromptText: async (text) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; }
+    } catch (e) { /* 下の方法で試す */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return !!ok;
+    } catch (e) { return false; }
+  },
+  loadPromptLibrary: async () => {
+    const list = document.getElementById('promptLibraryList');
+    if (!list) return;
+    if (!App.promptLibraryVisible()) { list.innerHTML = ''; return; }
+    list.innerHTML = '<p class="text-sm text-slate-500">読み込み中…</p>';
+    try {
+      const r = await App.apiClient('GET', '/prompt-library');
+      App.promptLibraryEntries = (r && Array.isArray(r.entries)) ? r.entries : [];
+      list.innerHTML = App.promptLibraryEntries.length ? App.promptLibraryHtml(App.promptLibraryEntries) : '<p class="text-sm text-slate-500">まだプロンプトはありません。</p>';
+    } catch (e) {
+      list.innerHTML = '<p class="text-sm text-red-600">取得できませんでした: ' + App.escapeHtml((e && e.message) || String(e)) + '</p>';
+    }
+    if (!list.dataset.bound) {
+      list.dataset.bound = '1';
+      list.addEventListener('click', async function (ev) {
+        const btn = ev.target && ev.target.closest ? ev.target.closest('[data-prompt-copy]') : null;
+        if (!btn) return;
+        const ij = String(btn.getAttribute('data-prompt-copy') || '').split(':').map(Number);
+        const e = App.promptLibraryEntries[ij[0]];
+        const p = e && e.prompts && e.prompts[ij[1]];
+        if (!p) return;
+        const ok = await App.copyPromptText(p.text || '');
+        App.showToast(ok ? 'コピーしました。ご自身の AI に貼って、［　］の所を埋めてください。' : 'コピーできませんでした。文面を長押し（または選択）してコピーしてください。', ok ? 'success' : 'error');
+      });
     }
   },
 
