@@ -1,5 +1,6 @@
 # tax_docs_tools（pip install -r requirements.txt）
-pypdf>=4.0
+# 6.21.4 = Mac の /usr/bin/python3（3.9）で入る最新。外から落とした PDF を開くので、それまでの脆弱性の直しを下限で取り込む
+pypdf>=6.21.4
 # PayPay銀行 / MyKomon ブラウザ自動化
 playwright>=1.40.0
 python-dotenv>=1.0.0
