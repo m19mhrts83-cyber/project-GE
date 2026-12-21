@@ -49,7 +49,10 @@ def _oauth_flow_kwargs(login_hint: str | None) -> dict:
     return {"prompt": "consent"}
 
 
-def _load_credentials(*, login_hint: str | None = None, auth_console: bool = False) -> Credentials:
+def _load_credentials(
+    *, login_hint: str | None = None, auth_console: bool = False, allow_browser: bool = True
+) -> Credentials:
+    """allow_browser=False なら、トークンが使えない時にブラウザ・入力待ちへ進まず PermissionError を出す（launchd 向け）。"""
     creds = None
     if TOKEN_PATH.exists():
         data = json.loads(TOKEN_PATH.read_text(encoding="utf-8"))
@@ -78,6 +81,8 @@ def _load_credentials(*, login_hint: str | None = None, auth_console: bool = Fal
     if not creds or not creds.valid:
         if not CREDENTIALS_PATH.exists():
             raise FileNotFoundError(f"credentials.json が見つかりません: {CREDENTIALS_PATH}")
+        if not allow_browser:
+            raise PermissionError(f"{TOKEN_PATH.name} が無いか更新できない。ブラウザで認可し直しが要る")
         flow = InstalledAppFlow.from_client_secrets_file(str(CREDENTIALS_PATH), SCOPES)
         if auth_console:
             print(
