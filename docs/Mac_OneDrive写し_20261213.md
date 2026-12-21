@@ -8,7 +8,7 @@
 - 本体: `scripts/mac_to_onedrive_backup.sh`（AI は呼ばないプログラム。`--dry-run` で何を写すか確認できる）
 - 登録: `scripts/install_mac_onedrive_backup_launchd.sh` → launchd ラベル `com.matsunoma.jarvis.mac-onedrive-backup`（毎晩 3:30）
 - 写し先: `~/Library/CloudStorage/OneDrive-個人用/90_Macの写し/<名前>/`
-- 写し方: `rsync -a`（`--delete` なし＝元で消えた物を写し先から消さない）。1 ファイル 100MB 超は写さない
+- 写し方: `rsync -a -W`（-W＝丸ごと写し。写し先の中身を読まない。理由は下の「12/21〜22 の失敗」。`--delete` なし＝元で消えた物を写し先から消さない）。1 ファイル 100MB 超は写さない
 - 記録: `~/Library/Logs/mac_onedrive_backup/backup.log` に1回1行（日時・成否・新規更新の件数・MB・秒・元ごとの結果）
 - 失敗した時だけ `#ops` に1行（`scripts/mac_to_onedrive_backup_notify.sh`・既存の Webhook 投稿を使う）。部分成功（写している間に元が消えた等）は記録だけ
 - 止める: `launchctl bootout gui/$(id -u)/com.matsunoma.jarvis.mac-onedrive-backup`
@@ -42,6 +42,15 @@
 - 5,114 件・1,591MB・9 秒で成功。2 回目は差分 7 件・1MB
 - 写し先に除外パターンの物（`.env*`・`token*.json`・`*.pem`・`*credentials*`・`*.bak`・`node_modules`・`.venv*`）が無いことを確認
 - 写す対象の全ファイルを秘密らしい文字列（各種トークン・秘密鍵・Webhook URL）で走査し、見つかった 3 件は除外に足してから実行
+
+## 12/21〜22 の失敗と直し（アイテム585・2026-12-22）
+
+- 形: 12/21 03:30・08:36、12/22 03:30 の3回、agent-handoff 以外の4本が rc1。`last_*.err` はどれも「<ファイル>: mmap: Resource deadlock avoided」→「unexpected end of file」
+- 原因（事実）: 写し先 `90_Macの写し` のファイルがほぼ全部「オンラインのみ」（`ls -lO` で `dataless`）になっていた。macOS 標準の rsync（openrsync）は、変わった物の差分を作るため写し先の古い版を mmap で読む。オンラインのみの物はそこで失敗し、その元全体が止まる。止まった名前（001/MEMORY.md 等）は、どれも元で変わっていて写し先がオンラインのみの物
+- agent-handoff だけ ok だったのは、変わった物が新しいファイル（写し先に古い版が無い）だけで、読みに行かなかったため
+- 直し: `-W`（丸ごと写し）で写し先を読まないようにした。変わっていない物は大きさ・時刻で飛ばすので、オンラインのみの物をダウンロードもしない。失敗した元は、最初のエラーのファイル名を記録の行に出す（例: `orca-bots=失敗(rc1:001/MEMORY.md mmap)`）
+- 手で流した結果（12/22 08:25）: 全部 ok・239 件・90 秒。続けてもう1回: 全部 ok・4 件・0 秒
+- 未確認: いつ・何がオンラインのみにしたか（OneDrive は 12/12 から 26.213.1101 のまま、macOS は 11/26 から 27.2.1 のまま、空きは 416GB、スクリプトは 12/13 から変更なし。12/20 の fileproviderd ログには何も残っていなかった）
 
 ## 未確認
 

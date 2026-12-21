@@ -1,0 +1,100 @@
+"""mac_to_onedrive_backup.sh の単体テスト（アイテム585）。ネットにも OneDrive にも出ない。
+
+- rsync は偽物（引数を記録し、名前で失敗を真似る）。知らせも偽物（呼ばれたかだけ記録）。
+- zsh が無い環境（CI の ubuntu 等）では動かす試験は飛ばし、静的な確認だけ行う。
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts" / "mac_to_onedrive_backup.sh"
+NAMES = ["orca-bots", "jarvis-local-share", "jarvis-reports", "jarvis-state", "agent-handoff"]
+
+
+class StaticTest(unittest.TestCase):
+    def test_rsync_uses_whole_file(self):
+        body = SCRIPT.read_text(encoding="utf-8")
+        line = next(l for l in body.splitlines() if '"$RSYNC" -a' in l)
+        self.assertIn(" -W ", line)
+        self.assertNotIn("--inplace", line)
+        self.assertNotIn("--delete", line)
+        self.assertNotIn("--checksum", line)
+
+
+@unittest.skipUnless(shutil.which("zsh"), "zsh が無い")
+class RunTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.home = self.tmp / "home"
+        for rel in [".orca/bots", ".local/share/jarvis", ".jarvis_reports", "git-repos/.jarvis_state", "git-repos/agent-handoff"]:
+            (self.home / rel).mkdir(parents=True)
+        self.dest = self.tmp / "od" / "写し"
+        self.dest.parent.mkdir()
+        self.args_log = self.tmp / "rsync_args.txt"
+        self.notify_log = self.tmp / "notify.txt"
+        rsync = self.tmp / "fake_rsync"
+        rsync.write_text(textwrap.dedent(f"""\
+            #!/bin/sh
+            echo "$*" >> "{self.args_log}"
+            for a in "$@"; do last="$a"; done
+            case "$last" in
+              *orca-bots/)
+                echo "rsync(1): error: 001/MEMORY.md: mmap: Resource deadlock avoided" >&2
+                echo "rsync(0): error: unexpected end of file" >&2
+                exit 1;;
+            esac
+            echo "Number of files transferred: 2"
+            echo "Total transferred file size: 10 B"
+            exit 0
+            """))
+        rsync.chmod(0o755)
+        notify = self.tmp / "fake_notify"
+        notify.write_text(f'#!/bin/sh\necho "$*" >> "{self.notify_log}"\n')
+        notify.chmod(0o755)
+        self.env = dict(os.environ, HOME=str(self.home), MAC_ONEDRIVE_DEST=str(self.dest),
+                        MAC_ONEDRIVE_RSYNC=str(rsync), MAC_ONEDRIVE_NOTIFY=str(notify))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_script(self):
+        return subprocess.run(["zsh", str(SCRIPT)], env=self.env, capture_output=True, text=True, timeout=60)
+
+    def last_log(self):
+        log = self.home / "Library/Logs/mac_onedrive_backup/backup.log"
+        return log.read_text(encoding="utf-8").strip().splitlines()[-1]
+
+    def test_one_source_fails_others_still_copied_and_file_named(self):
+        r = self.run_script()
+        self.assertEqual(r.returncode, 1)
+        line = self.last_log()
+        self.assertIn("| FAIL |", line)
+        self.assertIn("orca-bots=失敗(rc1:001/MEMORY.md mmap)", line)
+        for n in NAMES[1:]:
+            self.assertIn(f"{n}=ok(2)", line)
+        calls = self.args_log.read_text().splitlines()
+        self.assertEqual(len(calls), 5)
+        for c in calls:
+            self.assertIn(" -W ", f" {c} ")
+        self.assertIn("orca-bots=失敗", self.notify_log.read_text())
+
+    def test_all_ok(self):
+        # orca-bots の写し先名で失敗を真似るので、偽 rsync を全部成功に差し替える
+        Path(self.env["MAC_ONEDRIVE_RSYNC"]).write_text(
+            f'#!/bin/sh\necho "$*" >> "{self.args_log}"\necho "Number of files transferred: 1"\nexit 0\n')
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        line = self.last_log()
+        self.assertIn("| OK |", line)
+        self.assertFalse(self.notify_log.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
