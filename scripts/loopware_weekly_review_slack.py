@@ -315,7 +315,7 @@ def review_rows(week: str) -> list[dict]:
         rest(
             "owner_decisions",
             {
-                "select": "surface,action,decided_at",
+                "select": "surface,action,decided_at,note",
                 "surface": "in.(loopware_review)",
                 "target_id": f"eq.{week}",
                 "order": "id.asc",
