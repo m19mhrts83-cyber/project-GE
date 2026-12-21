@@ -220,6 +220,13 @@ export type DecisionRow = {
   psrc?: string | null;
   by?: string | null;
   sd?: string | null;
+  /* 判断の量（アイテム580）で入口・主を分けるのに使う。無くても decisionWho は同じ */
+  surface?: string | null;
+  employee?: string | null;
+  /** payload.kind（Orca アイテムの答えは button／free_text） */
+  pkind?: string | null;
+  /** payload.origin（出どころ） */
+  origin?: string | null;
 };
 
 export type DecisionWho = "owner" | "bot" | "other";

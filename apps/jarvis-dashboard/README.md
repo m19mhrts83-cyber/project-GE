@@ -235,6 +235,7 @@ npx vercel --prod
   - `scripts/jarvis_zaim_link_kpi.py --push` → sync_meta `kpi_zaim_link`（口座ごとの詳細・ログイン後だけ）＋ metrics `kpi_zaim_link_ok_ratio`（毎日の推移・件数だけ）
   - `scripts/jarvis_kpi_mac_push.py --push` → sync_meta `kpi_mac_sources`（LINE 本文取得率・大きなプロジェクトの進捗）＋ metrics `kpi_line_textual_rate`
   - `scripts/jarvis_kpi_work_flow.py --push` → metrics `kpi_flow_week`（entity=orca／todoist・週頭ごとにイン・アウト（済み／取りやめ）・残数・ボット別）＋ sync_meta `kpi_work_flow`（集計時刻・読めなかった理由）。Orca の自動実行で毎日1回。Todoist の削除は活動ログが7日ほどしか読めないので、非公開の `.jarvis_state/kpi_work_flow_todoist.json`（ID と日時だけ）に貯める
+  - `scripts/jarvis_kpi_decision_volume.py --push` → metrics `kpi_decision_ask_day`（entity=orca・日ごとに Orca アイテムでボットが聞いた数・答えた数（ボタン／文／見送り）・答える前に次の問いが出た数・答えるまでの時間・おすすめ通りの数）＋ sync_meta `kpi_decision_volume`（今の待ち・一番古い待ちの日数・30日のおすすめ通りの率（種類別・ボット別））。朝の Mac 更新（`jarvis_morning_mac_refresh.py`）で毎日。KPI タブの「判断の量」（アイテム580）。問い・答えの文は持たない
 - Zaim 連携の分母（2026-12-08 改め）: 連携設定ページの全口座 − 既知の連携不可 − Zaim で非表示の口座（`jarvis_zaim_online_accounts.py` が口座設定ページ /accounts の「非表示の口座」を読む。読めない時は「読めない」と出し、予備として非公開ファイルの hidden で外せる） − 松野さんが「解除」と決めた口座。手動のみ・長期停止は決めるまで分母に入れたまま「要判断」。名簿に無い口座は自動で「名簿外」（`jarvis_zaim_bank_sync_check.py` の要約にも件数だけ添える。再接続の自動処理は名簿の口座だけのまま）。決めた区分は Mac の `.jarvis_state/zaim_link_decisions.private.json`（見本 `*.example.json`）
 - 大きなプロジェクトは `config/kpi_projects.json` に入口のアイテム番号だけ置く。残り・済みは Orca のアイテムから数える（手で書く台帳は作らない）
 - 安定した KPI は `lib/kpi.ts` の `GRADUATED` に入れると「卒業（記録だけ）」へ移る。記録は止めない
