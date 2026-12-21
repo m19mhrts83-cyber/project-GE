@@ -10,6 +10,12 @@
 - 試し期間（trial.start〜end）の外は自動送信しない（A に合っても B へ）
 
 ここは判定だけ。DB への書き込み・送信はしない。
+
+材料の読み方（2026-12-21 直し。線＝条件の値は変えない）:
+調査の結果が項目（summary_json.grok の各欄）に入っていない時は、ホークが書いた
+件名・理由1行・結論の行・本文の冒頭から同じ材料を拾う（`sieve_materials`）。
+幅で書かれた値は厳しい側（利回り・土地値は低い方、浸水深は深い方）で当てる。
+114 の調べ（gate_precheck）や地価公示からの目安は、ここでは使わない。
 """
 from __future__ import annotations
 
@@ -55,7 +61,12 @@ _BUILDING = re.compile(
 _DETACHED = re.compile(r"戸建|一戸建|中古住宅|貸家|平屋|古家|テラスハウス|連棟")
 _UNIT = re.compile(r"区分|マンション")
 _LAND = re.compile(r"売地|土地")
-_NONE_WORDS = re.compile(r"該当なし|なし|区域外|対象外|着色なし|浸水想定なし")
+_NONE_WORDS = re.compile(r"該当なし|なし|区域外|対象外|色なし|浸水想定なし")
+# 「土地160㎡」「土地値」「土地面積」は土地の話で、売り物の種別（売地）ではない
+_LAND_MEASURE = re.compile(r"土地(?:値|面積|\s*(?:約\s*)?[\d,.]+\s*(?:㎡|m2|m²|坪|平米))")
+# 建物の欄が1戸の家の書き方（構造か階数＋間取り）なら戸建とみる
+_HOUSE_BODY = re.compile(r"木造|鉄骨|RC|造|階建|平屋", re.I)
+_HOUSE_LAYOUT = re.compile(r"(?<![\d.])\d{1,2}\s*(?:S?L?D?K)(?![A-Za-z])|ワンルーム", re.I)
 
 
 def sieve_config(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -107,9 +118,8 @@ def _text_blob(deal: dict[str, Any]) -> str:
 
 def property_kind(deal: dict[str, Any]) -> str:
     """building（1棟もの）／detached（戸建）／unit（区分）／land（土地）／unknown。"""
-    blob = _norm(" ".join(str(x or "") for x in (
-        deal.get("structure"), _pick(deal, "building", "property_type"), deal.get("title"),
-    )))
+    body = _pick(deal, "building", "property_type")
+    blob = _norm(" ".join(str(x or "") for x in (deal.get("structure"), body, deal.get("title"))))
     if not blob.strip():
         return "unknown"
     if _BUILDING.search(blob) or re.search(r"マンション一棟|一棟マンション", blob):
@@ -118,9 +128,113 @@ def property_kind(deal: dict[str, Any]) -> str:
         return "detached"
     if _UNIT.search(blob):
         return "unit"
-    if _LAND.search(blob):
+    if _LAND.search(_LAND_MEASURE.sub(" ", blob)):
         return "land"
+    if _HOUSE_BODY.search(body) and _HOUSE_LAYOUT.search(body):
+        return "detached"
     return "unknown"
+
+
+# --- 材料の拾い（項目に無い時、ホークの書いた文から） ----------------------
+
+_TAG = re.compile(r"<[^>]*>")
+_RANGE = r"(?:\s*%?\s*[〜~\-－ー–—]\s*約?\s*(\d+(?:\.\d+)?))?"
+# 「表面25%」「表面約14.2%」「表面利回り 13.5〜14%」「利回り：12％」。実質・ネットは表面ではない
+_YIELD_TEXT = re.compile(
+    r"(?:表面(?:利回り?)?|(?<!実質)(?<!ネット)(?<!NET)(?<!純)利回り)\s*(?:は|[:：])?\s*約?\s*"
+    r"(\d+(?:\.\d+)?)" + _RANGE + r"\s*%",
+    re.I,
+)
+_SUBJECT_YIELD = re.compile(r"万円\s*(\d+(?:\.\d+)?)\s*%")
+# 「路線価で約1.5倍」「路線価で約1.2〜1.5倍」「路線価で土地値約131〜161%」。公示・倍率地域の書き方は拾わない
+_ROUTE_RATIO = re.compile(
+    r"路線価(?:ベース)?で(?:は)?\s*(?:土地値)?\s*約?\s*(\d+(?:\.\d+)?)" + _RANGE + r"\s*(倍|%)"
+)
+_PRICE_OKU = re.compile(r"(?<![\d,.])(\d+(?:\.\d+)?)\s*億\s*(?:(\d{1,3}(?:,\d{3})+|\d{1,4})\s*万)?")
+_PRICE_MAN = re.compile(r"(?<![\d,.])(\d{1,3}(?:,\d{3})+|\d{2,5})(?:\.\d+)?\s*万")
+_PRICE_YEN = re.compile(r"(?<![\d,.])(\d{1,3}(?:,\d{3}){2,}|\d{7,})\s*円")
+_FLOOD_TOPIC = re.compile(r"洪水|浸水|ハザード")
+_OTHER_HAZARD = re.compile(r"土砂|急傾斜|高潮|津波|内水|液状化")
+_PENDING = re.compile(r"確認待ち|未確認|未取得|未調査|未確定")
+
+
+def _grok_notes(deal: dict[str, Any]) -> list[str]:
+    """ホークが書いた文（件名・理由1行・結論の行・本文の冒頭）。項目に無い材料を拾う元。"""
+    g, sj = _grok(deal), _sj(deal)
+    raw = [deal.get("title"), g.get("reason_line"), g.get("listen_note"), sj.get("snippet")]
+    return [t for t in (_norm(_TAG.sub(" ", str(x))) for x in raw if x) if t.strip()]
+
+
+def _low(m: re.Match[str]) -> float:
+    a = float(m.group(1))
+    return min(a, float(m.group(2))) if m.group(2) else a
+
+
+def price_text_to_man(text: Any) -> float | None:
+    """「1,090万円」「1億2,000万」「1.2億」「13,000,000円」→ 万円。カンマの途中からは拾わない。"""
+    t = _norm(text)
+    best: tuple[int, float] | None = None
+    m = _PRICE_OKU.search(t)
+    if m:
+        best = (m.start(), float(m.group(1)) * 10000 + (float(m.group(2).replace(",", "")) if m.group(2) else 0.0))
+    m = _PRICE_MAN.search(t)
+    if m and (best is None or m.start() < best[0]):
+        best = (m.start(), float(m.group(1).replace(",", "")))
+    if best is None:
+        m = _PRICE_YEN.search(t)
+        if m:
+            best = (m.start(), float(m.group(1).replace(",", "")) / 10000.0)
+    return best[1] if best else None
+
+
+def surface_yield(deal: dict[str, Any]) -> tuple[float | None, str]:
+    """(表面利回り %, 出どころ)。列・調査の項目 → ホークの文 → 想定利回り（低い側）の順。"""
+    from jarvis_property_gate_lib import _yield_pct_number
+
+    y = _yield_pct_number(deal)
+    if y is not None:
+        return y, ""
+    notes = _grok_notes(deal)
+    for t in notes:
+        m = _YIELD_TEXT.search(t)
+        if m:
+            return _low(m), "調査の文から"
+    m = _SUBJECT_YIELD.search(_norm(deal.get("title")))
+    if m:
+        return float(m.group(1)), "件名から"
+    yi = _sj(deal).get("yield_info")
+    if isinstance(yi, dict) and str(yi.get("type") or "") != "withheld":
+        nums = [float(n) for n in re.findall(r"(\d+(?:\.\d+)?)\s*%", _norm(yi.get("yield_range") or ""))]
+        if nums:
+            return min(nums), "想定の低い側"
+    return None, ""
+
+
+def _flood_from_notes(deal: dict[str, Any]) -> float | None:
+    """件名などの「ハザード色なし」「洪水0.5〜1m」から浸水深。確認待ちの書き方は読まない。"""
+    depths: list[float] = []
+    for t in _grok_notes(deal):
+        for seg in re.split(r"[・。\n]", t):
+            # 「土砂は色なし」は洪水の話ではない。「色なし（急傾斜が55m先）」の補足は洪水の色なしのまま
+            topic = _FLOOD_TOPIC.search(seg) or (
+                "色なし" in seg and not _OTHER_HAZARD.search(seg.split("色なし", 1)[0])
+            )
+            if not topic or _PENDING.search(seg):
+                continue
+            d = flood_depth_floor_m(seg)
+            if d is not None:
+                depths.append(d)
+    return max(depths) if depths else None
+
+
+def _land_ratio_from_notes(deal: dict[str, Any]) -> float | None:
+    """件名などの「路線価で約1.5倍」から土地値率（%）。幅は低い側。"""
+    for t in _grok_notes(deal):
+        m = _ROUTE_RATIO.search(t)
+        if m:
+            v = _low(m)
+            return v * 100.0 if m.group(3) == "倍" else v
+    return None
 
 
 def _check_location(deal: dict[str, Any], sc: dict[str, Any]) -> tuple[str, str]:
@@ -139,22 +253,27 @@ def _check_location(deal: dict[str, Any], sc: dict[str, Any]) -> tuple[str, str]
 
 
 def _check_yield(deal: dict[str, Any], sc: dict[str, Any]) -> tuple[str, str]:
-    from jarvis_property_gate_lib import _yield_pct_number
-
-    y = _yield_pct_number(deal)
+    y, src = surface_yield(deal)
     if y is None:
         return UNKNOWN, "表面利回りなし"
     th = float(sc["min_surface_yield_pct"])
-    return (PASS if y >= th else FAIL), f"{y:.1f}%"
+    return (PASS if y >= th else FAIL), f"{y:.1f}%" + (f"（{src}）" if src else "")
 
 
 def _price_man(deal: dict[str, Any]) -> float | None:
+    """価格（万円）。列・調査の項目 → 件名の「980万」「1億2,000万」の順。"""
     from jarvis_property_gate_lib import _first_number
 
     raw = deal.get("price_man")
     if raw in (None, ""):
         raw = _pick(deal, "price_man")
-    return _first_number(raw) if raw not in (None, "") else None
+    if raw not in (None, ""):
+        if isinstance(raw, str) and re.search(r"[億万円]", _norm(raw)):
+            n = price_text_to_man(raw)
+            if n is not None:
+                return n
+        return _first_number(raw)
+    return price_text_to_man(deal.get("title"))
 
 
 def _check_detached_price(deal: dict[str, Any], sc: dict[str, Any], kind: str) -> tuple[str, str]:
@@ -210,10 +329,14 @@ def flood_depth_floor_m(text: Any) -> float | None:
 def _check_flood(deal: dict[str, Any], sc: dict[str, Any]) -> tuple[str, str]:
     raw = _pick(deal, "hazard_flood")
     depth = flood_depth_floor_m(raw)
+    src = ""
+    if depth is None:
+        depth = _flood_from_notes(deal)
+        src = "（調査の文から）"
     if depth is None:
         return UNKNOWN, "浸水深が読めない"
     th = float(sc["flood_depth_max_m"])
-    return (FAIL if depth >= th else PASS), f"{depth:g}m"
+    return (FAIL if depth >= th else PASS), f"{depth:g}m{src}"
 
 
 def _check_land(deal: dict[str, Any], sc: dict[str, Any]) -> tuple[str, str]:
@@ -223,10 +346,14 @@ def _check_land(deal: dict[str, Any], sc: dict[str, Any]) -> tuple[str, str]:
         r = _primary_land_ratio_pct(deal)
     except Exception:
         r = None
+    src = ""
+    if r is None:
+        r = _land_ratio_from_notes(deal)
+        src = "（調査の文から・路線価）"
     if r is None:
         return UNKNOWN, "土地値が出せない"
     th = float(sc["land_ratio_min_pct"])
-    return (PASS if r >= th else FAIL), f"{r:.0f}%"
+    return (PASS if r >= th else FAIL), f"{r:.0f}%{src}"
 
 
 LABELS = {
@@ -325,10 +452,8 @@ def trial_status(cfg: dict[str, Any] | None = None, *, today: date | None = None
 
 def format_report_line(deal: dict[str, Any], trial_id: str, job_id: Any) -> str:
     """#report の1行（自動で送信キューへ積んだ時）。"""
-    from jarvis_property_gate_lib import _yield_pct_number
-
     title = str(deal.get("title") or "物件").replace("[Grok調査]", "").strip()[:40]
-    y = _yield_pct_number(deal)
+    y, _ = surface_yield(deal)
     price = _price_man(deal)
     bits = []
     if y is not None:

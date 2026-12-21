@@ -2115,6 +2115,68 @@ def trial_summary(sb: Any, trial_id: str) -> dict[str, Any]:
     }
 
 
+def sieve_stats(deals: list[dict[str, Any]]) -> dict[str, Any]:
+    """候補をふるい線に当てた件数（読むだけ。物件名は出さない）。
+
+    - lanes: 振分（物件ではないメールを B→C に回した後）
+    - auto_send: A のうち自動で送信キューへ積む物（ポータル送信済みの A は入らない）
+    - sieve_evaluated: ふるい線まで届いた件数。届かない物は not_evaluated に理由別
+    - checks: 条件ごとの pass / fail / unknown
+    - unknown_count: 不明の数ごとの件数（"0" が材料の揃った物）
+    """
+    import jarvis_property_gate_precheck as precheck
+    from jarvis_inquiry_sieve import LABELS
+
+    pcfg = precheck.load_config()
+    lanes = {"A": 0, "B": 0, "C": 0}
+    checks = {k: {"pass": 0, "fail": 0, "unknown": 0} for k in LABELS}
+    unknown_count: dict[str, int] = {}
+    not_evaluated: dict[str, int] = {}
+    reason_codes: dict[str, int] = {}
+    auto = evaluated = 0
+    for deal in deals:
+        ln = classify_lane(deal)
+        lane = ln["lane"]
+        if lane == "B" and pcfg["enabled"] and pcfg["non_listing_to_c"]:
+            if precheck.mail_kind(deal) != precheck.KIND_LISTING:
+                lane = "C"
+        lanes[lane] = lanes.get(lane, 0) + 1
+        if lane == "A" and ln.get("auto_send"):
+            auto += 1
+        sv = ln.get("sieve")
+        if not sv:
+            if ln.get("orca"):
+                why = "orca"
+            elif ln.get("reason_code"):
+                why = str(ln["reason_code"])
+            elif ln.get("reason") == "portal_sent":
+                why = "portal_sent"
+            elif ln.get("listen"):
+                why = f"listen={ln['listen']}"
+            else:
+                why = "no_grok_verdict"  # 調査の判定（聞く価値）がまだ無い
+            not_evaluated[why] = not_evaluated.get(why, 0) + 1
+            continue
+        evaluated += 1
+        code = str(ln.get("reason_code") or "")
+        reason_codes[code] = reason_codes.get(code, 0) + 1
+        for c in sv["checks"]:
+            checks[c["key"]][c["result"]] += 1
+        n = str(len(sv["unknowns"]))
+        unknown_count[n] = unknown_count.get(n, 0) + 1
+    return {
+        "ok": True,
+        "count": len(deals),
+        "lanes": lanes,
+        "auto_send": auto,
+        "sieve_evaluated": evaluated,
+        "not_evaluated": not_evaluated,
+        "reason_codes": reason_codes,
+        "checks": checks,
+        "unknown_count": dict(sorted(unknown_count.items())),
+    }
+
+
 def mark_trial_regret(
     sb: Any,
     deal_id: str,
