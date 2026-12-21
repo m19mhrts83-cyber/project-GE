@@ -30,9 +30,9 @@ class HardImportTest(unittest.TestCase):
 class VendorDailyRunnerTest(unittest.TestCase):
     def test_runner_waits_for_network_before_run(self):
         p = Path(__file__).resolve().parents[2] / "launchd" / "vendor_outreach_daily_report_runner.sh"
-        s = p.read_text(encoding="utf-8")
+        s = p.read_text(encoding="utf-8").split("set -euo pipefail", 1)[1]  # 先頭コメントの使い方は除く
         self.assertIn("wait_network()", s)
-        self.assertLess(s.index("wait_network ||"), s.index("jarvis_vendor_outreach_daily_report.py"))
+        self.assertLess(s.index("wait_network ||"), s.index('"${CMD[@]}"'))
 
 
 if __name__ == "__main__":
