@@ -1,5 +1,14 @@
 # TASK — 319 アプリ安全点検係
 
+## 2026-12-21 社員の具体化（アイテム520）
+
+- task_id: task_af2de0d5c577 / executor: claude_code（Orca worker） / status: done（PR のチェック待ち）
+- 依頼: 型（514・613・113）に合わせて流れ図を埋め、試運転（dry-run・送信なし・削除なし・お金なし）で動く実装とテストを作る。既に動いている所は作り直さない。
+- やったこと: `scripts/jarvis_app_security_319.py`（dry-run だけ）とテスト `scripts/tests/test_app_security_319.py`。軽い点検は非公開リポの既存 GHA security-weekly の結果を読むだけ。flow.json の15工程を埋めた。
+- 試運転の結果（件数だけ）: run_id 20261221T190103_ce7fe309・result=partial・writes 0/0/0/0。KURASHIFT のコード302・API40・画面36。週次（12/21）全体 要対応0・注意5・未実施0／KURASHIFT 分 注意2。急ぎの候補0。置き場未決で保存は保留。採用済み基準0件。
+- 完了条件: [x] flow.json の未記入なし [x] テストが通る [x] 試運転1回（記録はリポの外） [ ] 未決 U1〜U7 の本人判断
+
+
 規格: [`30_共通Agentフォルダ規格_BCP`](../../30_共通Agentフォルダ規格_BCP_20261017.md)
 
 | 項目 | 値 |
