@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import datetime as dt
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
@@ -313,13 +315,48 @@ class LinkManualTests(unittest.TestCase):
         self.assertEqual([d["id"] for d in m.match_manual({"match": ["西吉田"]}, [a, b])], ["a", "b"])
         self.assertEqual([d["id"] for d in m.match_manual({"match": ["西吉田"], "price_man": 400}, [a, b])], ["a"])
 
-    def test_config_matches_real_file(self):
+    def test_example_is_empty(self):
         import yaml
 
-        with open(m.MANUAL_LINKS, encoding="utf-8") as f:
-            entries = yaml.safe_load(f)["threads"]
+        with open(m.MANUAL_LINKS_EXAMPLE, encoding="utf-8") as f:
+            self.assertEqual(yaml.safe_load(f), {"threads": []})
+
+    def test_real_file_ts_format_if_present(self):
+        import yaml
+
+        path = m.manual_links_path() if not os.environ.get("DEAL_ACTIVE_MANUAL_PATH") else None
+        if path is None:
+            self.skipTest("非公開の設定がこの環境に無い")
+        with open(path, encoding="utf-8") as f:
+            entries = (yaml.safe_load(f) or {}).get("threads") or []
         for e in entries:
             self.assertRegex(str(e["ts"]), r"^\d{10}\.\d{6}$")
+
+    def test_missing_config_runs_empty(self):
+        import tempfile
+
+        sb = FakeSB([deal("viewing")])
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.dict(os.environ, {"DEAL_ACTIVE_MANUAL_PATH": "", "PRIVATE_DATA_REPO_DIR": d}), \
+                mock.patch.object(m, "REPO_ROOT", d):
+            self.assertIsNone(m.manual_links_path())
+            c = m.run_link_manual(sb, today=TODAY, apply=True)
+        self.assertEqual(c, {"linked": 0, "already": 0, "unmatched": 0, "ambiguous": 0})
+        self.assertEqual(sb.updates, [])
+
+    def test_env_path_used_and_missing_env_file_stops(self):
+        import tempfile
+
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
+            f.write("threads: []\n")
+        try:
+            with mock.patch.dict(os.environ, {"DEAL_ACTIVE_MANUAL_PATH": f.name}):
+                self.assertEqual(m.manual_links_path(), f.name)
+        finally:
+            os.unlink(f.name)
+        with mock.patch.dict(os.environ, {"DEAL_ACTIVE_MANUAL_PATH": f.name}):
+            with self.assertRaises(FileNotFoundError):
+                m.manual_links_path()
 
     def test_link_only_unique_match(self):
         import tempfile, os
