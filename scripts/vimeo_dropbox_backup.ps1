@@ -40,6 +40,8 @@ $MarginBytes = [int64]5 * 1024 * 1024 * 1024
 
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
 Add-Type -AssemblyName System.Net.Http
+# 出力を別のプログラムやファイルへ渡す時だけ UTF-8 にする（画面に出す時は Windows がそのまま日本語を出す）
+try { if ([Console]::IsOutputRedirected) { [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false) } } catch { }
 
 function Write-Utf8File([string]$Path, [string]$Text) {
     $tmp = "$Path.tmp"
