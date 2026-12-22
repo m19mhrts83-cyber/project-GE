@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-21T21:04:06+09:00",
+  "updated": "2026-12-22T13:02:21+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -6895,7 +6895,12 @@
           },
           {
             "name": "入口",
-            "level": "Yahoo `USDJPY=X`（`jarvis_trade_common`）。失敗時 Frankfurter",
+            "level": "Yahoo `USDJPY=X`（`jarvis_trade_common`）。失敗時 Frankfurter（一部成功・記録のみ）",
+            "detail": ""
+          },
+          {
+            "name": "検証",
+            "level": "取得の直後に `jarvis_yen_validate_615.validate`（0件・30件未満・最終日5日超・値50〜300外・日付の乱れ・件数1割超減 → 書かずに `#ops`）",
             "detail": ""
           },
           {
@@ -6933,8 +6938,8 @@
           {
             "id": "human",
             "on": true,
-            "detail": "「円どう？／ドル円」",
-            "raw": "人が頼む: 「円どう？／ドル円」"
+            "detail": "「円どう？／ドル円」→ **チャットで答える**（`--dry-run`・送信なし。2026-12-22 Q5 A）",
+            "raw": "人が頼む: 「円どう？／ドル円」→ **チャットで答える**（`--dry-run`・送信なし。2026-12-22 Q5 A）"
           },
           {
             "id": "schedule",
@@ -6944,9 +6949,9 @@
           },
           {
             "id": "event",
-            "on": false,
-            "detail": "（将来・急変閾値で `#ops`）",
-            "raw": "イベント: （将来・急変閾値で `#ops`）"
+            "on": true,
+            "detail": "前日比 ±3% 以上の急変で `#ops`（定時の本線の中で判定。2026-12-22 Q3 C）",
+            "raw": "イベント: 前日比 ±3% 以上の急変で `#ops`（定時の本線の中で判定。2026-12-22 Q3 C）"
           },
           {
             "id": "watch",
@@ -6957,9 +6962,10 @@
         ],
         "trigger_kinds_on": [
           "human",
-          "schedule"
+          "schedule",
+          "event"
         ],
-        "trigger_kinds_label": "人依頼 · 時間",
+        "trigger_kinds_label": "人依頼 · 時間 · イベント",
         "triggers_filled": true,
         "when": "GHA月木08:00",
         "registry_trigger": "時間",
@@ -6978,8 +6984,8 @@
             ]
           },
           {
-            "kind": "失敗",
-            "destination": "Slack `#ops`",
+            "kind": "失敗・検証で止めた・急変（前日比 ±3% 以上）",
+            "destination": "Slack `#ops`（5行以内。急変は同じ取引日1回）",
             "channels": [
               "ops"
             ]
