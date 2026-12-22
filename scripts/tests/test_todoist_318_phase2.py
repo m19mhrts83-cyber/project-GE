@@ -19,6 +19,8 @@ import jarvis_todoist_318_handoff as ho  # noqa: E402
 import jarvis_todoist_318_triage as tr  # noqa: E402
 import jarvis_todoist_weekly_pick as wp  # noqa: E402
 import jarvis_todoist_webhook_handle as wh  # noqa: E402
+import jarvis_slack_webhook_post as slack  # noqa: E402
+import jarvis_red_streaks as red  # noqa: E402
 from test_todoist_318_triage import CRITERIA, NOW, TODAY, FakeReader, FakeSb, task  # noqa: E402
 
 
@@ -188,6 +190,20 @@ class RouteTest(P2Base):
 
 
 class NotifyTest(P2Base):
+    def test_real_deadline_reaches_consult_as_red(self):
+        self.run_once([task("a", content="どうするか決める", deadline={"date": TODAY.isoformat()})],
+                      publish=True, send_slack=True)
+        self.assertEqual(self.posts[0][0], "consult")
+        self.assertEqual(slack.existing_signal(self.posts[0][1]), "red")
+
+    def test_read_failure_keeps_ops_red(self):
+        run = self.run_once([task("a")], sb=FakeSb(fail=True), send_slack=True)
+        self.assertEqual(run["result"], "failed")
+        ops = [text for channel, text in self.posts if channel == "ops"]
+        self.assertEqual(len(ops), 1)
+        self.assertIn("🔴318", ops[0])
+        self.assertEqual(slack.existing_signal(slack.ensure_signal(ops[0], "ops")), "red")
+
     def test_send_needs_publish_for_consult(self):
         run = self.run_once([task("a", content="どうするか決める")], send_slack=True)
         self.assertEqual([c for c, _ in self.posts], ["hub"])
@@ -198,6 +214,7 @@ class NotifyTest(P2Base):
         self.run_once(t, publish=True, send_slack=True)
         self.assertEqual([c for c, _ in self.posts], ["consult", "hub"])
         self.assertIn("/313/bulk", self.posts[0][1])
+        self.assertEqual(slack.existing_signal(slack.ensure_signal(self.posts[0][1], "consult")), "yellow")
         self.assertTrue(self.posts[0][1].startswith("【318 Todoist消化係：判断待ち】"))
         self.assertTrue(self.posts[1][1].startswith("【318 Todoist消化係：手動の消化】"))
         self.assertIn("｜アイテム380｜次 ", self.posts[1][1].splitlines()[0])
@@ -345,15 +362,60 @@ if __name__ == "__main__":
 
 
 class ConsultOneLineTest(unittest.TestCase):
-    """2026-12-21 松野さん U3=A: #consult は件数1行だけ（題を並べない・答えは DM が主）。"""
+    """件数1行＋判定行（題を並べない・答えは DM が主）。"""
 
     def test_one_line_counts_only(self):
         import jarvis_todoist_318_handoff as h
         cards = [{"title": "架空のタスク題" + str(i), "why": "理由", "due": "2026-12-31"} for i in range(7)]
         text = h.consult_text(cards, 12, "https://example.invalid/313/bulk")
-        self.assertEqual(len(text.splitlines()), 1)
+        self.assertEqual(len(text.splitlines()), 2)
         self.assertIn("新しく7件", text)
         self.assertIn("合計12件", text)
         self.assertIn("DM", text)
         self.assertIn("/313/bulk", text)
         self.assertNotIn("架空のタスク題", text)
+
+    def test_normal_wait_survives_webhook_and_kpi_parser_as_yellow(self):
+        text = ho.consult_text([{"due": "2026-01-01", "age_days": 30}], 1,
+                               "https://example.invalid/313/bulk", today=TODAY)
+        posted = slack.ensure_signal(text, "consult")
+        self.assertEqual(posted, text)
+        self.assertEqual(slack.existing_signal(posted), "yellow")
+        observations = red.parse_message(posted)
+        self.assertEqual(len(observations), 1)
+        self.assertEqual(observations[0].color, "yellow")
+
+    def test_only_actual_deadlines_within_configured_window_are_red(self):
+        for offset, expected in ((-1, "red"), (0, "red"), (3, "red"), (4, "yellow")):
+            with self.subTest(offset=offset):
+                card = {"deadline": (TODAY + timedelta(days=offset)).isoformat()}
+                text = ho.consult_text([card], 1, "https://example.invalid", today=TODAY)
+                self.assertEqual(slack.existing_signal(slack.ensure_signal(text, "consult")), expected)
+                self.assertEqual(red.parse_message(text)[0].color, expected)
+
+    def test_existing_pending_deadline_is_included(self):
+        new = {"deadline": None}
+        pending = [new, {"deadline": TODAY.isoformat()}]
+        text = ho.consult_text([new], 2, "https://example.invalid", today=TODAY, pending_cards=pending)
+        self.assertIn("判定: 🔴 締切間近・超過 1件", text)
+        self.assertIn("新しく1件（待ち 合計2件）", text)
+
+    def test_unknown_deadline_is_not_guessed(self):
+        for deadline in (None, "", "unknown", "2026-02-30"):
+            with self.subTest(deadline=deadline):
+                text = ho.consult_text([{"deadline": deadline}], 1, "https://example.invalid", today=TODAY)
+                self.assertEqual(slack.existing_signal(text), "yellow")
+
+    def test_deadline_window_is_configurable(self):
+        with mock.patch.object(Path, "read_text", return_value="deadline_soon_days: 0\n"):
+            text = ho.consult_text([{"deadline": (TODAY + timedelta(days=1)).isoformat()}], 1,
+                                   "https://example.invalid", today=TODAY)
+        self.assertEqual(slack.existing_signal(text), "yellow")
+
+    def test_failed_processing_remains_red(self):
+        run = {"result": "failed", "stop_reason": "取得失敗", "counts": {
+            "examined": 0, "skipped_unchanged": 0, "cat1": 0, "cat2": 0, "cat3": 0, "carried_over": 0,
+        }}
+        text = ho.hub_report_text(run)
+        self.assertIn("🔴failed", text)
+        self.assertEqual(slack.guess_signal("【318 Todoist消化係：送信失敗】", "ops"), "red")

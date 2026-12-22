@@ -1364,7 +1364,7 @@ def execute(
             poster = opts.poster or _post_default
             reason = " ".join(run["stop_reason"].splitlines()) or "実行異常"
             try:
-                sent = poster("ops", f"【300 ラス隊長】🔴318 Todoist消化係 停止｜{reason}｜次回10:30に再試行")
+                sent = poster("ops", f"【300 ラス隊長】🔴318 Todoist消化係 停止｜{reason}｜次回10:30に再試行\n判定: 🔴 処理失敗")
             except Exception:
                 sent = False
             run.setdefault("notify", {})["ops_sent"] = sent
@@ -1774,7 +1774,7 @@ def _route_and_notify(
     # 通知の案: 新しく待ちに入った件だけ（前に知らせた件は出さない）。313 の質問中は cards に入っていない
     new_cards = [c for c in cards if not (hist_tasks.get(c["id"]) or {}).get("notified_at")]
     url = _bulk_url(started)
-    consult = ho.consult_text(new_cards, len(cards), url) if new_cards else ""
+    consult = ho.consult_text(new_cards, len(cards), url, pending_cards=cards, today=started.date()) if new_cards else ""
     run["notify"] = {"consult_new": len(new_cards), "consult_sent": False, "hub_sent": False}
     if consult:
         _save_draft(paths, run["run_id"], "consult", consult)

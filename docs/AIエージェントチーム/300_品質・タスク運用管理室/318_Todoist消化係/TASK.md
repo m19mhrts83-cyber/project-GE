@@ -1,5 +1,12 @@
 # TASK — 318 Todoist消化係
 
+## 2026-12-23 判断待ちの赤判定ずれ
+
+- task_id: task_a19bc5bd76a1 / executor: codex / status: done（実装・ローカル検証完了。PRチェックは担当者が緑まで確認）
+- 依頼・完了条件: 正常な判断待ちは🟡、締切間近だけ🔴。既存の障害通知を維持し、回帰テストと公開ガードを通してPRのチェック緑まで確認する。Slack送信・Todoist変更・マージはしない。
+- 反映: #consult の判定を明示し、deadline 3日以内・超過だけ赤（しきい値は `config/todoist_318_notifications.yaml`）。予定日・滞留日数は赤にしない。処理失敗の #ops も赤を明記し、共通推定で緑が付くのを防ぐ。通知の再送条件・DMの滞留制御は変更しない。
+- 検証: 318関連192件・KPI15件・Slack判定19件・318社員9件が成功（外部書込みなし）。Webhook整形→KPI読取りの黄維持、締切境界・設定差替え・障害時の赤を確認。
+
 ## 2026-12-21 松野さんの答えの反映（アイテム520）
 
 - task_id: task_456785ff2e54 / executor: claude_code（Orca worker） / status: done（PR のチェック待ち）
