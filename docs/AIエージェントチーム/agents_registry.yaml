@@ -303,14 +303,14 @@ agents:
     path: 300_品質・タスク運用管理室/317_コメント起動係
     flowforge_id: flow_xSUdJZJb541Dn4FPzRlJ_m22
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_xSUdJZJb541Dn4FPzRlJ_m22
-    status: 設計中
+    status: 運用
     report: report
     trigger: 時間＋イベント
     tool_assigned: jarvis
     tool_fit: B
     tool_notes: Slack FB／Todoistコメント常駐。Mac本線＋GHA L1冗長＋Cloud L2（枠あり）。GAS不使用
     schedule: launchd 300秒 / GHA stale 5分（JST 0–6時除外）
-    note: 2026-10-22 新設。設計正本 44_コメント常駐起動_317。Phase A=Ack／Phase B=許可リストAI。Builder／FlowForge／share反映済
+    note: 2026-12-22 運用へ（アイテム520・松野さん選択「4〜7番を全部Aで本番へ」）。4=当面は分類・受領まで（全件の自動実行はしない）／5=Slackは既存の受領済みキャッシュだけ（新規巡回なし）／6=本番の記録は既存stateが正（試運転記録は別置き）／7=本人判断の保存・読戻しは既存の判断ログを調べて接続（理由は推測せず、読めない時は保留）。定時・launchd・GHAは既存のまま変更なし。Phase A=Ack／Phase B=許可リストAI。設計正本 44_コメント常駐起動_317
   '318':
     name: Todoist消化係（仮）
     path: 300_品質・タスク運用管理室/318_Todoist消化係
@@ -322,11 +322,11 @@ agents:
   '319':
     name: アプリ安全点検係（仮）
     path: 300_品質・タスク運用管理室/319_アプリ安全点検係
-    status: 設計中
-    trigger: 時間＋手動（案・確定は松野さんが流れ図を見て）
+    status: 運用
+    trigger: 手動（頼まれた時だけ・新しい定時は作らない）
     tool_assigned: claude_code
-    tool_notes: 深い安全点検。道具は webapp-security-review。点検と提案だけ（直しは別アイテム・別PR）。1本目は KURASHIFT の内部点検。定時実行は未登録
-    note: 2026-11-28 新設（アイテム150・松野さん了承）。CLAUDE.md 下書きと流れ図まで。FlowForge 未登録・flow_confirmed_at なし（流れ図は松野さんの確認待ち）。実点検・定時実行はしていない
+    tool_notes: 深い安全点検。道具は webapp-security-review。点検と提案だけ（直しは別アイテム・別PR）。1本目は KURASHIFT の内部点検。定時実行は作らない
+    note: 2026-12-22 運用へ（アイテム520・松野さん選択「上げる」＝頼まれた時に動く係）。新しい定時は作らず、Vercel・Supabase を読むだけの入口が無い所は「未確認」と出す今の設計のまま。結果は Supabase app_security_319_runs に1行・画面は /app-security-319。2026-11-28 新設（アイテム150・松野さん了承）
   '411':
     name: Grok材料取込係
     path: 400_ミックス・取捨判断室/411_Grok材料取込係

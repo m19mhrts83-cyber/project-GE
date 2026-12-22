@@ -1,5 +1,13 @@
 # TASK — 317 コメント起動係・アイテム520
 
+## 2026-12-22 運用へ（アイテム520）
+
+- executor: claude_code（Orca worker） / status: done（PR のチェック待ち。`employee_buildout.py mark --id 317 --stage operational` は大佐がマージ後）
+- 答え: 「4〜7番を全部Aで本番へ」。D1=分類・受領まで／D2=Slackは受領済みキャッシュだけ／D3=記録は既存stateが正／D4=判断は既存の判断ログへ接続（理由は推測せず・読めない時は保留）。
+- 反映: registry status を運用へ・状態マーカー・状態ボード・索引・ダッシュボード投影・flow.json・flow.md・CLAUDE.md。
+- 要る登録: なし（既存の launchd 300秒・GHA stale・Webhook・slack-fb-daily のまま）。残り: 判断ログへの接続の実装（U5・別PR）。
+
+
 - task_id: task_cbc17552c4c6
 - executor: Chappy（Codex）
 - status: done（実装・試運転。本人の未決判断は保留）

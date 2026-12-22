@@ -1,5 +1,13 @@
 # TASK — 319 アプリ安全点検係
 
+## 2026-12-22 運用へ（アイテム520）
+
+- executor: claude_code（Orca worker） / status: done（PR のチェック待ち。`employee_buildout.py mark --id 319 --stage operational` は大佐がマージ後）
+- 答え: 「上げる」（頼まれた時に動く係。新しい定時は作らない。Vercel・Supabase を読むだけの入口が無い所は「未確認」と出す今の設計のまま）。
+- 反映: registry status を運用へ・状態マーカー `00_🟢運用.md`・状態ボード・索引・ダッシュボード投影・CLAUDE.md の状態と改善ログ・flow.json（D11・review_log）。
+- 要る登録: なし（定時・launchd・GHA は作らない）。読むだけの入口（U8）と表の適用（U9）は従来どおり大佐。
+
+
 ## 2026-12-21 6問の答えの反映（アイテム520）
 
 - task_id: task_8d97e6ff8e80 / executor: claude_code（Orca worker） / status: done（PR のチェック待ち・マイグレーションは大佐の点検待ち）
