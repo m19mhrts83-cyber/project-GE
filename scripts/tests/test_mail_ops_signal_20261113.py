@@ -165,5 +165,50 @@ class AutoReplyTests(unittest.TestCase):
         self.assertEqual(ms.classify([p], TODAY)["level"], "red")
 
 
+class RedRuleTests20261223(unittest.TestCase):
+    """116 続く赤の決まり②⑤（2026-12-23）: 511 の催促下書きと、判断待ちが長い物は赤にしない。"""
+
+    def _partner(self, i, **kw):
+        return item(i, lane="partner", kind="mail", days_ago=14, partner="架空商事", subject="ご相談", **kw)
+
+    def test_fields_include_payload(self):
+        self.assertIn("payload", ms._FIELDS.split(","))
+
+    def test_inquiry_reminder_not_red(self):
+        by_id = item("inquiry-reminder-abc", lane="realestate", kind="mail", days_ago=10,
+                     from_email="info@estate.example", subject="Re: 物件資料のご依頼",
+                     original_body="お世話になっております。先日お問い合わせした件について")
+        by_payload = dict(by_id, id="x2", payload={"inquiry_reminder": {"state": "ready"}})
+        s = ms.classify([by_id, by_payload], TODAY)
+        self.assertEqual(s["stale"], [])
+        self.assertEqual(s["reminder"], 2)
+        self.assertEqual(s["other"], 0)
+        self.assertIn("511", ms.daily_text({**s, "stale": []}, desk_url="https://x.example"))
+
+    def test_card_shown_over_3_days_is_yellow(self):
+        it = self._partner("p1", payload={"slack_ma_posted_at": "2026-11-09T05:05:05+0900"})
+        s = ms.classify([it], TODAY)  # 11/9 → 11/13 は4日
+        self.assertEqual(s["level"], "yellow")
+        self.assertEqual(s["stale"], [])
+        self.assertEqual([h["id"] for h in s["owner_wait"]], ["p1"])
+        self.assertIn("判断待ち", ms.weekly_text(s, [], desk_url="https://x.example", expired=0))
+
+    def test_card_shown_recently_still_red(self):
+        it = self._partner("p2", payload={"slack_ma_posted_at": "2026-11-11T08:00:00+0900"})
+        s = ms.classify([it], TODAY)  # 2日
+        self.assertEqual(s["level"], "red")
+        self.assertEqual(s["owner_wait"], [])
+
+    def test_owner_chose_wait_is_yellow(self):
+        it = self._partner("p3", payload={"loopware_stay_reason": "waiting",
+                                          "loopware_hesitated_at": "2026-11-05T04:19:16.594Z"})
+        self.assertEqual(ms.classify([it], TODAY)["level"], "yellow")
+
+    def test_never_shown_stays_red(self):
+        s = ms.classify([self._partner("p4", payload={})], TODAY)
+        self.assertEqual(s["level"], "red")
+        self.assertEqual(len(s["stale"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

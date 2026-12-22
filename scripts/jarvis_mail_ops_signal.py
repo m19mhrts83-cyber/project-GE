@@ -37,7 +37,10 @@ SKIM_EXPIRE_DAYS = int(os.environ.get("JARVIS_TRIAGE_SKIM_EXPIRE_DAYS") or "7")
 BACKLOG_YELLOW = 50
 WEEKLY_PICK_MIN = 3
 WEEKLY_PICK_MAX = 5
-_FIELDS = "id,lane,kind,status,partner,folder,subject,received_at,from_email,created_at,original_body"
+# payload は業者返信・511 の催促下書き・判断待ちの見分けに使う（2026-12-23 まで取っておらず、payload での見分けが効いていなかった）
+_FIELDS = "id,lane,kind,status,partner,folder,subject,received_at,from_email,created_at,original_body,payload"
+# 松野さんの判断待ちが OWNER_WAIT_DAYS 日を超えた物は赤から黄へ（共通ルール8・116 続く赤の決まり⑤）
+OWNER_WAIT_DAYS = int(os.environ.get("JARVIS_MAIL_OPS_OWNER_WAIT_DAYS") or "3")
 
 
 # ---- 取得 -------------------------------------------------------------------
@@ -190,12 +193,54 @@ def is_vendor_reply(it: dict[str, Any]) -> bool:
     return bool(payload.get("re_vendor_reply"))
 
 
+def is_inquiry_reminder(it: dict[str, Any]) -> bool:
+    """511 の問合せ催促の下書き（こちらから出す1通の了承待ち）。届いたメールではないので 116 の赤に入れない。"""
+    if str(it.get("id") or "").startswith("inquiry-reminder-"):
+        return True
+    payload = it.get("payload") if isinstance(it.get("payload"), dict) else {}
+    return bool(payload.get("inquiry_reminder"))
+
+
+def _parse_dt(raw: Any) -> datetime | None:
+    raw = str(raw or "").strip()
+    if not raw:
+        return None
+    raw = raw.replace("Z", "+00:00")
+    if re.search(r"[+-]\d{4}$", raw):  # 2026-12-19T15:27:13+0900
+        raw = raw[:-2] + ":" + raw[-2:]
+    try:
+        dt = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=JST)
+
+
+def owner_wait_since(it: dict[str, Any]) -> date | None:
+    """松野さんに出した（カード）か、松野さんが「待つ」にした日。どちらも無ければ None。"""
+    payload = it.get("payload") if isinstance(it.get("payload"), dict) else {}
+    days = []
+    for key in ("slack_ma_posted_at", "loopware_hesitated_at"):
+        dt = _parse_dt(payload.get(key))
+        if dt:
+            days.append(dt.astimezone(JST).date())
+    return min(days) if days else None
+
+
+def is_owner_waiting_long(it: dict[str, Any], today: date) -> bool:
+    """判断待ちが OWNER_WAIT_DAYS 日を超えた（カードで聞いた・「待つ」にした後に日が過ぎた）。"""
+    since = owner_wait_since(it)
+    return since is not None and (today - since).days > OWNER_WAIT_DAYS
+
+
 def is_human_item(it: dict[str, Any]) -> bool:
     """要対応として数えるもの: パートナー、または人が書いた一般メール。"""
     if it.get("kind") == "activity":
         return False
     # 業者返信は 116 の赤に入れない（続く赤の決まり②・2026-12-19）。数は vendor_stale で別に出す
     if is_vendor_reply(it):
+        return False
+    # 511 の催促下書きは 116 の赤に入れない（続く赤の決まり②・2026-12-23）
+    if is_inquiry_reminder(it):
         return False
     lane = it.get("lane") or "partner"
     if lane == "openchat":
@@ -222,7 +267,11 @@ def classify(items: Iterable[dict[str, Any]], today: date | None = None) -> dict
     items = [i for i in items if i.get("status", "pending") == "pending" and i.get("kind") != "activity"]
     human: list[dict[str, Any]] = []
     vendor_stale = 0
+    reminder = 0
     for it in items:
+        if is_inquiry_reminder(it):
+            reminder += 1
+            continue
         if is_vendor_reply(it):
             rd = received_date(it)
             if rd and weekdays_between(rd, today) >= STALE_WEEKDAYS:
@@ -234,10 +283,14 @@ def classify(items: Iterable[dict[str, Any]], today: date | None = None) -> dict
         age = weekdays_between(rd, today) if rd else 0
         human.append({**it, "_age": age, "_date": rd.isoformat() if rd else ""})
     human.sort(key=lambda x: (x["_date"] or "9999", x.get("id") or ""))
-    stale = [h for h in human if h["_age"] >= STALE_WEEKDAYS]
+    over = [h for h in human if h["_age"] >= STALE_WEEKDAYS]
+    # 判断待ちが長い物は黄（共通ルール8）。毎日の赤の再掲はせず、週次まとめに残る
+    owner_wait = [h for h in over if is_owner_waiting_long(h, today)]
+    wait_ids = {h.get("id") for h in owner_wait}
+    stale = [h for h in over if h.get("id") not in wait_ids]
     skim = sum(1 for i in items if i.get("kind") == "skim" and not is_vendor_reply(i))
     vendor = sum(1 for i in items if is_vendor_reply(i))
-    other = len(items) - len(human) - skim - vendor
+    other = len(items) - len(human) - skim - vendor - reminder
     if stale:
         level = "red"
     elif human or len(items) >= BACKLOG_YELLOW:
@@ -253,6 +306,8 @@ def classify(items: Iterable[dict[str, Any]], today: date | None = None) -> dict
         "other": other,
         "vendor": vendor,
         "vendor_stale": vendor_stale,
+        "reminder": reminder,
+        "owner_wait": owner_wait,
         "partner": sum(1 for h in human if (h.get("lane") or "partner") == "partner"),
     }
 
@@ -262,6 +317,17 @@ def _item_line(h: dict[str, Any]) -> str:
     if not subj or subj == "(件名なし)":
         subj = "チャット"
     return f"・{who(h)}｜{subj[:40]}（{h['_date'][5:].replace('-', '/') or '?'}・{h['_age']}営業日）"
+
+
+def _extra_lines(s: dict[str, Any]) -> list[str]:
+    out = []
+    if s.get("owner_wait"):
+        out.append(
+            f"参考: 松野さんの判断待ちが{OWNER_WAIT_DAYS}日を超えた {len(s['owner_wait'])}件は黄（カードで聞き済み・毎日は赤にしない）"
+        )
+    if s.get("reminder"):
+        out.append(f"参考: 511 の問合せ催促の下書き {s['reminder']}件は 511 の持ち物なので色に入れていません")
+    return out
 
 
 def daily_text(s: dict[str, Any], *, desk_url: str) -> str:
@@ -282,6 +348,7 @@ def daily_text(s: dict[str, Any], *, desk_url: str) -> str:
         lines.append(
             f"参考: 業者返信 {s['vendor']}件（うち平日{STALE_WEEKDAYS}日以上 {s.get('vendor_stale', 0)}件）は 516 の持ち物なので色に入れていません"
         )
+    lines += _extra_lines(s)
     lines += [
         f"次: 判断デスクで 返信／返信不要／Todoistへ を決める <{desk_url}|判断デスクを開く>",
     ]
@@ -332,6 +399,7 @@ def weekly_text(s: dict[str, Any], picks: list[dict[str, Any]], *, desk_url: str
         lines.append(
             f"業者返信 {s['vendor']}件（うち平日{STALE_WEEKDAYS}日以上 {s.get('vendor_stale', 0)}件）は 516 の持ち物なので色に入れていません"
         )
+    lines += _extra_lines(s)
     if expired:
         lines.append(f"流し読み {expired}件は{SKIM_EXPIRE_DAYS}日たったので自動で「見た」にしました")
     if picks:
