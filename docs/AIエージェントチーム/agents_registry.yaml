@@ -557,15 +557,15 @@ agents:
     path: 600_リソース・家計室/615_円動向報告係
     flowforge_id: ''
     flowforge_url: ''
-    status: 設計中
+    status: 運用確認
     report: report
     mixup_kind: none
     trigger: 時間
     tool_assigned: jarvis
     tool_fit: B
-    tool_notes: USD/JPY 推移グラフ＋短報。売買指図なし。正本 jarvis_yen_rate_watch.py
+    tool_notes: USD/JPY 推移グラフ＋短報。売買指図なし。正本 jarvis_yen_rate_watch.py（取得直後に jarvis_yen_validate_615 で検証）
     schedule: GHA月木08:00
-    note: 2026-10-17 新設。Yahoo USDJPY=X／Frankfurter。Stage C=/yen は後続。
+    note: 2026-10-17 新設。Yahoo USDJPY=X／Frankfurter。2026-12-22 Q1〜Q8 決定を本線へ反映（PR #1254）、反映後の GHA 手動実行で検証の段が通った（n=517・正常で投稿なし）ため Q8 の条件どおり運用確認へ。
   '616':
     name: 寄せリマインド係
     path: 600_リソース・家計室/616_寄せリマインド係

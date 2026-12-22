@@ -3,7 +3,7 @@
   "agent_id": "615",
   "flow_id": "615-yen-report",
   "title": "円動向報告係（615）作業フロー",
-  "version": "2026-12-22 第2稿（Q1〜Q8 決定を反映・試運転）",
+  "version": "2026-12-22 第3稿（Q1〜Q8 反映済み・運用確認）",
   "reference_date": "2026-12-22",
   "purpose": "開始（GHA月木08:00／人）→ Yahoo/Frankfurter で USD/JPY 取得 → 検証（failed は書かずに #ops）→ グラフ＋短報＋見立て → reports/・ダッシュ /yen（Supabase）。取れた回は Slack に出さない。#ops は取得失敗・検証失敗・急変（前日比 ±3% 以上）だけ。売買文言・発注は出さない。",
   "plain": {
@@ -231,10 +231,10 @@
       "partial": "partial（予備の取得元）",
       "failure": "failed → グラフ・控え・/yen を書かずに #ops で止める（終了コード1）",
       "decision": "Q2 A（決定 2026-12-22）: 古さの許容5日・検証の失敗は #ops",
-      "implementation": "試運転",
-      "confirmed": "一部確認",
+      "implementation": "稼働",
+      "confirmed": "確認済み",
       "run_state": "確認済",
-      "evidence": "2026-12-22 本線に組み込み（反映 PR）。テスト scripts/tests/test_yen_validate_615.py。反映後の本番の定時はまだ通っていない",
+      "evidence": "2026-12-22 本線に組み込み（PR #1254）。反映後の GHA 手動実行で検証の段が通った（n=517・ok・正常で投稿なし）https://github.com/m19mhrts83-cyber/project-GE/actions/runs/50969405645。テスト scripts/tests/test_yen_validate_615.py",
       "mark": "",
       "mark_reason": "",
       "source_id": "615-N05"
@@ -671,6 +671,13 @@
       "item": "registry の状態を『設計中』から『運用確認』に上げるか",
       "decision": "Q8 B: 1・2が決まるまで設計中 → 1・2は今回決まったので、反映 PR では『試運転』のまま、反映後の試運転が通ったら大佐が運用確認へ上げる",
       "note": "松野さん（#ai-hub スレッド・アイテム520）。理由の記載なし"
+    },
+    {
+      "id": "K12",
+      "date": "2026-12-22",
+      "item": "registry の状態",
+      "decision": "運用確認へ上げた（Q8 の条件: Q1・Q2 決定済み＋反映後の試運転が通った）",
+      "note": "大佐の指示（Q8 の松野さん回答どおり）。根拠 https://github.com/m19mhrts83-cyber/project-GE/actions/runs/50969405645"
     }
   ],
   "unconfirmed": [
@@ -696,12 +703,12 @@
     },
     {
       "id": "U5",
-      "item": "反映後の本番の定時（GHA）で検証・急変の段が通ったか。通ったら大佐が registry を運用確認へ上げる（Q8）",
+      "item": "（済 2026-12-22）反映後の GHA 手動実行で検証の段が通った（n=517・正常で投稿なし）。急変・検証失敗の #ops は本番ではまだ発生していない（テストのみ）",
       "related": "n01・n05・n11"
     },
     {
       "id": "U6",
-      "item": "急変の重複防止は GHA の cache と Mac の .jarvis_state で別々に覚える。Mac で手動 --push した回と GHA の回で同じ急変が2回出うる",
+      "item": "急変の重複防止は GHA の cache と Mac の .jarvis_state で別々に覚える。Mac で手動 --push した回と GHA の回で同じ急変が2回出うる。CLAUDE.md §9 に注意書き",
       "related": "n06・n11"
     }
   ],
@@ -869,6 +876,13 @@
       "change": "松野さんの Q1〜Q8 の答えを反映。本線の取得直後に検証（n05）を足し、検証失敗と急変 ±3% を #ops。予備取得は一部成功で記録のみ。mark を外した。状態は試運転のまま（Q8）",
       "by": "Claude（アイテム520）",
       "pr": 1254
+    },
+    {
+      "date": "2026-12-22",
+      "change": "反映後の GHA 手動実行で検証の段が通ったため、Q8 どおり状態を運用確認へ。n05 を稼働に",
+      "by": "Claude（アイテム520）",
+      "pr": 1255
     }
-  ]
+  ],
+  "employee_status": "運用確認"
 }

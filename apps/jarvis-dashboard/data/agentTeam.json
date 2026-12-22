@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22T13:02:21+09:00",
+  "updated": "2026-12-22T13:10:01+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -12,9 +12,9 @@
   },
   "counts": {
     "候補": 13,
-    "設計中": 11,
+    "設計中": 10,
     "製作中": 4,
-    "運用確認": 9,
+    "運用確認": 10,
     "運用": 4,
     "停止": 9
   },
@@ -6851,17 +6851,17 @@
       "department_name": "リソース・家計室",
       "genre_id": "resource",
       "genre_name": "リソース・家計",
-      "status": "設計中",
+      "status": "運用確認",
       "status_detail": "",
-      "status_icon": "🔵",
+      "status_icon": "🟡",
       "report": "report",
       "trigger": "時間",
       "schedule": "GHA月木08:00",
       "tool_assigned": "jarvis",
       "tool_fit": "B",
-      "tool_notes": "USD/JPY 推移グラフ＋短報。売買指図なし。正本 jarvis_yen_rate_watch.py",
-      "note": "2026-10-17 新設。Yahoo USDJPY=X／Frankfurter。Stage C=/yen は後続。",
-      "summary": "2026-10-17 新設。Yahoo USDJPY=X／Frankfurter。Stage C=/yen は後続。",
+      "tool_notes": "USD/JPY 推移グラフ＋短報。売買指図なし。正本 jarvis_yen_rate_watch.py（取得直後に jarvis_yen_validate_615 で検証）",
+      "note": "2026-10-17 新設。Yahoo USDJPY=X／Frankfurter。2026-12-22 Q1〜Q8 決定を本線へ反映（PR",
+      "summary": "2026-10-17 新設。Yahoo USDJPY=X／Frankfurter。2026-12-22 Q1〜Q8 決定を本線へ反映（PR",
       "flow_summary": "開始（GHA月木08:00／人）→ Yahoo/Frankfurter で USD/JPY 取得 → グラフ＋短報＋見立て → **Slack `#report`【615｜USDJPY】**・`reports/`・**ダッシュ `/yen`**（Supabase）。売買文言・発注は出さない。失敗は `#ops`。",
       "builder_tag": "",
       "mixup_kind": "none",
@@ -13246,7 +13246,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "2026-10-17 新設。Yahoo USDJPY=X／Frankfurter。Stage C=/yen は後続。"
+        "role_split": "2026-10-17 新設。Yahoo USDJPY=X／Frankfurter。2026-12-22 Q1〜Q8 決定を本線へ反映（PR"
       },
       {
         "side": "ai_only",
@@ -14237,7 +14237,7 @@
             {
               "id": "615",
               "name": "円動向報告係",
-              "status": "設計中"
+              "status": "運用確認"
             },
             {
               "id": "616",
