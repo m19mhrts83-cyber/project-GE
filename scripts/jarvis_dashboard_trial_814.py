@@ -82,8 +82,15 @@ def load_json(path: Path) -> tuple[Any, str | None]:
 def parse_ts(value: Any) -> datetime | None:
     if not value or not isinstance(value, str):
         return None
+    v = value.strip().replace("Z", "+00:00")
+    # Python 3.9 の fromisoformat は「小数が3桁・6桁以外」「+0900（コロン無し）」を読めない。
+    # Supabase の updated_at は末尾の 0 を落とす（例 .45606）ため、正規化してから読む。
+    m = re.match(r"^(.*?T\d{2}:\d{2}:\d{2})(?:\.(\d+))?([+-]\d{2}):?(\d{2})?$", v)
+    if m:
+        head, frac, tzh, tzm = m.groups()
+        v = head + ("." + (frac + "000000")[:6] if frac else "") + f"{tzh}:{tzm or '00'}"
     try:
-        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(v)
     except ValueError:
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=JST)

@@ -106,7 +106,8 @@ python3 -m unittest scripts/tests/test_dashboard_trial_814.py
 - 見るもの: ①push ログ（0 バイト・終了行なし・抜けた日）②画面別の鮮度（sync_meta の `*_pushed_at`）③`/agent-team` の同期の時刻。
 - 読めない所は OK にせず **unknown → partial**。古い・0 バイト・抜け日は **failed**（終了コード 1）。
 - 送らない・消さない・Supabase に書かない。`--apply` `--post` は無い。記録は `~/git-repos/.jarvis_state/814/`（trial.log・runs/・latest.json）。
-- 閾値（30h／48h／8日）は**仮置き**。決めるのは松野さん（`flow.json` の `decisions` Q1〜Q7）。決まるまで本線（runner・launchd・GHA）には載せない。
+- **既知の穴の扱い（Q8・未決）**: 12/20 の push ログ 0 バイトは直近3日の窓（12/23 まで）毎回 failed になる。毎回 failed のままか、初回検出日つきの『既知』として partial に下げるかは松野さんが決める（おすすめ B）。決まるまで今のまま（毎回 failed）。
+- 閾値（30h／48h／8日）は**仮置き**。決めるのは松野さん（`flow.json` の `decisions` Q1〜Q8）。決まるまで本線（runner・launchd・GHA）には載せない。
 
 ## 6c. 現状の整理（2026-12-22・既存／未実装／未確認）
 
@@ -128,4 +129,5 @@ python3 -m unittest scripts/tests/test_dashboard_trial_814.py
 | 2026-10-09 | スタブ作成（俯瞰UI更新担当） |
 | 2026-10-11 | Phase L: `jarvis_ui_cycle_814_815.py`＋dashboard-push 後 `#ops` |
 | 2026-10-16 | `#ops` は要フォロー時のみ（OKは投稿スキップ） |
-| 2026-12-22 | flow.json を実物で埋め直し（n01〜n13・未決 Q1〜Q7）。試運転 `jarvis_dashboard_trial_814.py`＋テスト22件。実読で 12/20 の push ログ 0 バイトを検出（既存点検は見逃し） |
+| 2026-12-22 | 試運転2回目で finance『時刻が読めない』。原因は書き手ではなく試運転の時刻パース（Python 3.9 が小数5桁の updated_at を読めない）。parse_ts を直しテスト追加。0 バイト穴の扱いは Q8 に追加 |
+| 2026-12-22 | flow.json を実物で埋め直し（n01〜n13・未決 Q1〜Q8）。試運転 `jarvis_dashboard_trial_814.py`＋テスト22件。実読で 12/20 の push ログ 0 バイトを検出（既存点検は見逃し） |

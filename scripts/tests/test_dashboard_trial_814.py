@@ -179,5 +179,32 @@ class RunTrial(Base):
             m.main(["trial", "--post"])
 
 
+
+class ParseTs(unittest.TestCase):
+    """Python 3.9 でも Supabase の updated_at（末尾 0 落ち・コロン無しオフセット）を読める。"""
+
+    def test_formats(self):
+        for v in ["2026-12-22T03:33:38.45606+00:00",  # 5桁（本件の原因）
+                  "2026-12-22T03:33:38.456+00:00", "2026-12-22T03:33:38.456060+00:00",
+                  "2026-12-22T03:33:38+00:00", "2026-12-22T12:33:38+0900",
+                  "2026-12-22T03:33:38.4Z", "2026-12-22T03:33:38.4560601+00:00"]:
+            with self.subTest(v=v):
+                self.assertIsNotNone(m.parse_ts(v))
+
+    def test_value_same_instant(self):
+        a = m.parse_ts("2026-12-22T03:33:38.45606+00:00")
+        b = m.parse_ts("2026-12-22T12:33:38.456060+09:00")
+        self.assertEqual(a, b)
+
+    def test_bad(self):
+        for v in ["", None, "abc", "2026-13-99T00:00:00+00:00"]:
+            self.assertIsNone(m.parse_ts(v))
+
+    def test_screen_five_digit_fraction_is_ok(self):
+        r = m.step_screens({"finance_pushed_at": "2026-12-22T03:33:38.45606+00:00"}, "ok", NOW,
+                           [s for s in m.SCREENS if s["id"] == "finance"])
+        self.assertEqual(r["screens"][0]["status"], m.OK)
+
+
 if __name__ == "__main__":
     unittest.main()
