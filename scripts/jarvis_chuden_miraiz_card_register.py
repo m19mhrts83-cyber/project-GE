@@ -1,11 +1,51 @@
 #!/usr/bin/env python3
 """中部電力ミライズ — クレジットカード支払 Web申込（共用部・1契約ずつ）。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_chuden_miraiz_card_register.py --contract caramel_common
-  ~/selenium_env/venv/bin/python scripts/jarvis_chuden_miraiz_card_register.py --contract caramel_common --submit --headed
+目的:
+  カテエネの「支払方法変更」フォームに、契約ごとの名義・使用場所・請求先・連絡先・カードを入れる。
+  既定は確認画面の手前で止めて画面を保存するだけ（--submit を付けた時だけ最終送信まで進む）。
 
-SMS OTP: Mac Messages DB。3DS: Gmail Vpass。
+前提:
+  - Python と Playwright（chromium）。例: ``<venv>/bin/python -m playwright install chromium``
+  - 契約の一覧は非公開の state JSON（既定: リポ直下 ``.jarvis_state/chuden_miraiz_contracts.json``・git 対象外）。
+    書式は ``.jarvis_state/chuden_miraiz_contracts.example.json``（架空の値）を見る。
+  - 個人の値・秘密は環境変数で渡す（.env 二層。カードは 1Password から op run）。値はログに出さない。
+
+設定の置き場（環境変数）:
+  申込者      PERSONAL_NAME / PERSONAL_NAME_FAMILY / PERSONAL_NAME_KANA_FAMILY / PERSONAL_NAME_KANA_GIVEN
+  電話        PERSONAL_PHONE
+  請求先      CHUDEN_MIRAIZ_BILLING_POSTAL（無ければ HOME_POSTAL_CODE）/ HOME_ADDRESS_BANTI
+  通知メール  CHUDEN_MIRAIZ_NOTIFY_EMAIL
+  使用場所番地 契約の supply_location.banti（無ければ CHUDEN_MIRAIZ_SUPPLY_BANTI）
+  カード      OLIVE_FLEXIBLE_PAY_CREDIT_NUMBER_WEB（無ければ _NUMBER）/ _EXPIRY / _CVC / _HOLDER / _LAST4
+  3DS メール  OLIVE_FLEXIBLE_PAY_CREDIT_LAST4（Vpass 本文に下4桁がある時だけ 6 桁を拾う）
+  パス        CHUDEN_MIRAIZ_STATE（state JSON）/ CHUDEN_MIRAIZ_OUT_DIR（画面と結果の保存先）
+              CHUDEN_MIRAIZ_GMAIL_TOKEN（Gmail の token。既定はリポ相対の従来の場所）
+              CHUDEN_MIRAIZ_MESSAGES_DB（SMS を読む Messages DB。既定 ~/Library/Messages/chat.db）
+              CHUDEN_MIRAIZ_FORM_URL（フォームの URL。テストで手元の HTML を指す時だけ変える）
+
+実行例（リポ直下で）:
+  # 送信なし・ブラウザなしで、読み込んだ設定を確かめる（カードは下4桁だけ出す）
+  python3 scripts/jarvis_chuden_miraiz_card_register.py --dry-run
+  # 確認画面の手前まで入れて画面を保存（headless が既定）
+  scripts/jarvis_op_money_run.sh python3 scripts/jarvis_chuden_miraiz_card_register.py --contract <契約id>
+  # 最終送信（人の了承の後だけ）。画面を見ながら
+  scripts/jarvis_op_money_run.sh python3 scripts/jarvis_chuden_miraiz_card_register.py --contract <契約id> --submit --headed
+
+引数:
+  --contract <id|all>  state JSON の契約 id（既定: 先頭の契約）。all は全部を順に
+  --dry-run            ブラウザを開かず、組み立てた入力の要約だけ出す
+  --submit             最終送信まで進む（付けなければ確認画面の手前で止める）
+  --headed             ブラウザを表示する（既定は画面なし headless）
+  --state / --out-dir  上の環境変数と同じ。引数が優先
+
+画面なしで動くか:
+  フォーム入力・画面保存は Playwright の headless で動く（手元の HTML で試すテストあり）。
+  「ロック解除」は画面のロックではなく、フォームの disabled を外す処理（unlock_form）で headless でも動く。
+  SMS の認証コードは Mac の Messages DB（フルディスクアクセスが要る）、3DS は Gmail を読むため、
+  --submit の後半は Mac でしか通らない。
+
+テスト: python3 -m unittest scripts/tests/test_jarvis_chuden_miraiz_card_register.py
 """
 from __future__ import annotations
 
@@ -20,19 +60,24 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-STATE = REPO / ".jarvis_state" / "chuden_miraiz_contracts.json"
-OUT = REPO / ".jarvis_state" / "chuden_miraiz_card"
-OUT.mkdir(parents=True, exist_ok=True)
+DEFAULT_STATE = REPO / ".jarvis_state" / "chuden_miraiz_contracts.json"
+DEFAULT_OUT = REPO / ".jarvis_state" / "chuden_miraiz_card"
+DEFAULT_GMAIL_TOKEN = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル" / "token_estate.json"
+DEFAULT_FORM_URL = "https://katene.jp/kp/shiharaihoho/shiharaihohoInput.do"
+CORP_PREFIX = "株式会社"
+CORP_PREFIX_KANA = "カブシキガイシャ"
 
-FORM_URL = "https://katene.jp/kp/shiharaihoho/shiharaihohoInput.do"
+FORM_URL = os.environ.get("CHUDEN_MIRAIZ_FORM_URL") or DEFAULT_FORM_URL
+STATE = Path(os.environ.get("CHUDEN_MIRAIZ_STATE") or DEFAULT_STATE)
+OUT = Path(os.environ.get("CHUDEN_MIRAIZ_OUT_DIR") or DEFAULT_OUT)
 
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat()
 
 
-def load_state() -> dict:
-    return json.loads(STATE.read_text(encoding="utf-8"))
+def load_state(path: Path | None = None) -> dict:
+    return json.loads((path or STATE).read_text(encoding="utf-8"))
 
 
 def contract_by_id(state: dict, cid: str) -> dict | None:
@@ -42,23 +87,100 @@ def contract_by_id(state: dict, cid: str) -> dict | None:
     return None
 
 
-def split_person_name(full: str) -> tuple[str, str]:
+def _known_prefixes(env_key: str, corp: str, env: dict | None = None) -> list[str]:
+    env = os.environ if env is None else env
+    fam = (env.get(env_key) or "").strip()
+    return [p for p in (fam, corp) if p]
+
+
+def split_person_name(full: str, env: dict | None = None) -> tuple[str, str]:
+    """姓と名に分ける。PERSONAL_NAME_FAMILY・株式会社 で始まればそこで切る。他は先頭2文字。"""
     full = (full or "").strip()
-    m = re.match(r"^(松野|株式会社)(.+)$", full)
-    if m:
-        return m.group(1), m.group(2)
+    for pre in _known_prefixes("PERSONAL_NAME_FAMILY", CORP_PREFIX, env):
+        if full.startswith(pre) and len(full) > len(pre):
+            return pre, full[len(pre) :]
     if len(full) >= 2:
         return full[:2], full[2:]
     return full, ""
 
 
-def split_kana_name(full: str) -> tuple[str, str]:
+def split_kana_name(full: str, env: dict | None = None) -> tuple[str, str]:
+    """カナの姓と名に分ける。PERSONAL_NAME_KANA_FAMILY・カブシキガイシャ で始まればそこで切る。他は先頭4文字。"""
     full = re.sub(r"\s+", "", full or "")
-    if full.startswith("マツノ"):
-        return "マツノ", full[3:]
-    if full.startswith("カブシキガイシャ"):
-        return "カブシキガイシャ", full[len("カブシキガイシャ") :]
+    for pre in _known_prefixes("PERSONAL_NAME_KANA_FAMILY", CORP_PREFIX_KANA, env):
+        if full.startswith(pre):
+            return pre, full[len(pre) :]
     return full[: min(4, len(full))], full[min(4, len(full)) :]
+
+
+def mask_tail(value: str, keep: int = 4) -> str:
+    v = str(value or "")
+    if len(v) <= keep:
+        return "*" * len(v)
+    return "*" * (len(v) - keep) + v[-keep:]
+
+
+def is_corporate(contract: dict) -> bool:
+    """法人名義か。契約に is_corporate があればそれ、無ければ名義が「株式会社」で始まるか。"""
+    if "is_corporate" in contract:
+        return bool(contract["is_corporate"])
+    return str(contract.get("contract_holder") or "").strip().startswith(CORP_PREFIX)
+
+
+def build_inputs(contract: dict, env: dict | None = None) -> dict:
+    """フォームに入れる値を組み立てる（ブラウザ・ネットワークなし）。"""
+    env = os.environ if env is None else env
+    applicant_name = env.get("PERSONAL_NAME", "")
+    applicant_kana = env.get("PERSONAL_NAME_KANA_FAMILY", "") + env.get("PERSONAL_NAME_KANA_GIVEN", "")
+    holder = contract.get("contract_holder") or applicant_name
+    holder_kana = contract.get("contract_holder_kana") or applicant_kana
+    supply = contract.get("supply_location") or {}
+    billing_postal = env.get("CHUDEN_MIRAIZ_BILLING_POSTAL") or env.get("HOME_POSTAL_CODE", "")
+    card_no = env.get("OLIVE_FLEXIBLE_PAY_CREDIT_NUMBER_WEB") or re.sub(
+        r"\D", "", env.get("OLIVE_FLEXIBLE_PAY_CREDIT_NUMBER", "")
+    )
+    supply_postal = re.sub(r"\D", "", supply.get("postal_code", ""))
+    bill_digits = re.sub(r"\D", "", billing_postal)
+    return {
+        "is_corp": is_corporate(contract),
+        "holder": holder,
+        "holder_kana": holder_kana,
+        "holder_split": split_person_name(holder, env),
+        "holder_kana_split": split_kana_name(holder_kana, env),
+        "applicant_name": applicant_name,
+        "applicant_split": split_person_name(applicant_name, env),
+        "applicant_kana_split": split_kana_name(applicant_kana, env),
+        "billing_postal": billing_postal,
+        "billing_zip": (bill_digits[:3], bill_digits[3:7]),
+        "billing_banti": env.get("HOME_ADDRESS_BANTI", ""),
+        "notify_email": env.get("CHUDEN_MIRAIZ_NOTIFY_EMAIL", ""),
+        "phone": re.sub(r"\D", "", env.get("PERSONAL_PHONE", "")),
+        "supply_postal": supply_postal,
+        "supply_zip": (supply_postal[:3], supply_postal[3:7]),
+        "supply_banti": supply.get("banti") or env.get("CHUDEN_MIRAIZ_SUPPLY_BANTI", ""),
+        "supply_build": supply.get("facility_name") or "",
+        "card_no": card_no,
+        "card_exp": env.get("OLIVE_FLEXIBLE_PAY_CREDIT_EXPIRY", ""),
+        "card_cvc": env.get("OLIVE_FLEXIBLE_PAY_CREDIT_CVC", ""),
+        "card_holder": env.get("OLIVE_FLEXIBLE_PAY_CREDIT_HOLDER", ""),
+    }
+
+
+def split_card_exp(card_exp: str) -> tuple[str, str]:
+    """MM/YY・MM/YYYY・MMYY を（月, 年下2桁）に。"""
+    if "/" in card_exp:
+        return card_exp.split("/")[0], card_exp.split("/")[1][-2:]
+    return card_exp[:2], card_exp[-2:]
+
+
+def contract_ids(state: dict, choice: str | None) -> list[str]:
+    """--contract の値から対象 id の並びを返す。未指定は先頭の契約、all は全部。"""
+    ids = [c.get("id") for c in state.get("contracts") or [] if c.get("id")]
+    if choice == "all":
+        return ids
+    if not choice:
+        return ids[:1]
+    return [choice]
 
 
 def split_customer_no(cn: str) -> list[str]:
@@ -68,8 +190,12 @@ def split_customer_no(cn: str) -> list[str]:
     return [d[0:3], d[3:7], d[7:9], d[9:11], d[11:12], d[12:13]]
 
 
+def messages_db_path() -> Path:
+    return Path(os.environ.get("CHUDEN_MIRAIZ_MESSAGES_DB") or (Path.home() / "Library/Messages/chat.db"))
+
+
 def sms_otp(max_age_sec: int = 300) -> str | None:
-    db = Path.home() / "Library/Messages/chat.db"
+    db = messages_db_path()
     if not db.is_file():
         return None
     try:
@@ -104,12 +230,11 @@ def gmail_vpass_otp() -> str | None:
         from google.oauth2.credentials import Credentials
         from googleapiclient.discovery import build
 
-        manual = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
         scopes = [
             "https://www.googleapis.com/auth/gmail.readonly",
             "https://www.googleapis.com/auth/gmail.modify",
         ]
-        path = manual / "token_estate.json"
+        path = Path(os.environ.get("CHUDEN_MIRAIZ_GMAIL_TOKEN") or DEFAULT_GMAIL_TOKEN)
         creds = Credentials.from_authorized_user_file(str(path), scopes)
         if creds.expired and creds.refresh_token:
             creds.refresh(Request())
@@ -131,8 +256,9 @@ def gmail_vpass_otp() -> str | None:
             m = re.search(r"認証コード[：:]\s*(\d{6})", body)
             if m:
                 return m.group(1)
+            last4 = os.environ.get("OLIVE_FLEXIBLE_PAY_CREDIT_LAST4", "")
             m = re.search(r"\b(\d{6})\b", body)
-            if m and "7887" in body:
+            if m and last4 and last4 in body:
                 return m.group(1)
     except Exception as e:
         print(f"Gmail OTP: {e}", file=sys.stderr)
@@ -178,8 +304,6 @@ def register_contract(
     submit: bool,
     headless: bool,
 ) -> dict:
-    from playwright.sync_api import sync_playwright
-
     result: dict = {"contract_id": contract["id"], "steps": [], "errors": [], "screenshots": []}
     cid = contract["id"]
 
@@ -188,40 +312,21 @@ def register_contract(
         result["note"] = contract.get("cancel_reason", "cancelled")
         return result
 
-    is_corp = cid == "grandole_i_common"
+    inp = build_inputs(contract)
+    is_corp = inp["is_corp"]
+    holder, holder_kana = inp["holder"], inp["holder_kana"]
+    holder_last, holder_first = inp["holder_split"]
+    holder_kana_last, holder_kana_first = inp["holder_kana_split"]
+    applicant_name = inp["applicant_name"]
+    app_last, app_first = inp["applicant_split"]
+    app_kana_last, app_kana_first = inp["applicant_kana_split"]
+    billing_postal, billing_banti = inp["billing_postal"], inp["billing_banti"]
+    notify_email, phone = inp["notify_email"], inp["phone"]
+    card_no, card_exp, card_cvc, card_holder = inp["card_no"], inp["card_exp"], inp["card_cvc"], inp["card_holder"]
+    supply_postal, supply_banti, supply_build = inp["supply_postal"], inp["supply_banti"], inp["supply_build"]
 
-    billing_postal = os.environ.get("CHUDEN_MIRAIZ_BILLING_POSTAL") or os.environ.get("HOME_POSTAL_CODE", "")
-    billing_banti = os.environ.get("HOME_ADDRESS_BANTI", "")
-    notify_email = os.environ.get("CHUDEN_MIRAIZ_NOTIFY_EMAIL", "matsuno.estate@gmail.com")
-    phone = re.sub(r"\D", "", os.environ.get("PERSONAL_PHONE", ""))
-    applicant_name = os.environ.get("PERSONAL_NAME", "松野真治")
-    applicant_kana = (
-        os.environ.get("PERSONAL_NAME_KANA_FAMILY", "マツノ")
-        + os.environ.get("PERSONAL_NAME_KANA_GIVEN", "マサハル")
-    )
-
-    holder = contract.get("contract_holder", applicant_name)
-    holder_kana = contract.get("contract_holder_kana", applicant_kana)
-    holder_last, holder_first = split_person_name(holder)
-    holder_kana_last, holder_kana_first = split_kana_name(holder_kana)
-    app_last, app_first = split_person_name(applicant_name)
-    app_kana_last, app_kana_first = split_kana_name(applicant_kana)
-
-    card_no = os.environ.get("OLIVE_FLEXIBLE_PAY_CREDIT_NUMBER_WEB") or re.sub(
-        r"\D", "", os.environ.get("OLIVE_FLEXIBLE_PAY_CREDIT_NUMBER", "")
-    )
-    card_exp = os.environ.get("OLIVE_FLEXIBLE_PAY_CREDIT_EXPIRY", "")
-    card_cvc = os.environ.get("OLIVE_FLEXIBLE_PAY_CREDIT_CVC", "")
-    card_holder = os.environ.get("OLIVE_FLEXIBLE_PAY_CREDIT_HOLDER", "")
-
-    supply = contract.get("supply_location") or {}
-    supply_postal = re.sub(r"\D", "", supply.get("postal_code", ""))
-    supply_banti = "４１８"
-    supply_build = supply.get("facility_name") or ""
-    if "418" in (supply.get("address_bill") or supply.get("address") or ""):
-        supply_banti = "４１８"
-
-    print(f"契約: {contract.get('property')} / {contract.get('customer_no')} / {'法人' if is_corp else '個人'}")
+    # 契約番号は下4桁だけ出す
+    print(f"契約: {contract.get('property')} / {mask_tail(contract.get('customer_no', ''))} / {'法人' if is_corp else '個人'}")
 
     if dry_run:
         result["dry_run"] = {
@@ -236,10 +341,17 @@ def register_contract(
     if not card_no or not card_exp or not card_cvc:
         result["errors"].append("カード env 未設定")
         return result
+    if not supply_banti:
+        result["errors"].append("使用場所の番地が未設定（契約の supply_location.banti か CHUDEN_MIRAIZ_SUPPLY_BANTI）")
+        return result
 
-    zip3_supply, zip4_supply = supply_postal[:3], supply_postal[3:7]
-    zip3_bill, zip4_bill = re.sub(r"\D", "", billing_postal)[:3], re.sub(r"\D", "", billing_postal)[3:7]
+    zip3_supply, zip4_supply = inp["supply_zip"]
+    zip3_bill, zip4_bill = inp["billing_zip"]
+    exp_month, exp_year = split_card_exp(card_exp)
 
+    from playwright.sync_api import sync_playwright
+
+    OUT.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=headless)
         page = browser.new_page(viewport={"width": 1280, "height": 2400})
@@ -251,10 +363,10 @@ def register_contract(
 
             if is_corp:
                 page.locator("#meigi1").check(force=True)
-                page.fill("#keiyakukaisyaLastName", "株式会社")
-                page.fill("#keiyakukaisyaFirstName", holder.replace("株式会社", ""))
-                page.fill("#keiyakukaisyaLastNameKana", "カブシキガイシャ")
-                page.fill("#keiyakukaisyaFirstNameKana", holder_kana.replace("カブシキガイシャ", ""))
+                page.fill("#keiyakukaisyaLastName", CORP_PREFIX)
+                page.fill("#keiyakukaisyaFirstName", holder.replace(CORP_PREFIX, ""))
+                page.fill("#keiyakukaisyaLastNameKana", CORP_PREFIX_KANA)
+                page.fill("#keiyakukaisyaFirstNameKana", holder_kana.replace(CORP_PREFIX_KANA, ""))
             else:
                 page.locator("#meigi0").check(force=True)
                 page.fill("#keiyakuLastName", holder_last)
@@ -341,8 +453,8 @@ def register_contract(
                 try:
                     mapping = [
                         ("input[name*='cardNo'], input[name*='cardno'], input[autocomplete='cc-number']", card_no),
-                        ("input[name*='month'], input[placeholder*='月'], select[name*='month']", card_exp.split("/")[0] if "/" in card_exp else card_exp[:2]),
-                        ("input[name*='year'], input[placeholder*='年'], select[name*='year']", card_exp.split("/")[1][-2:] if "/" in card_exp else card_exp[-2:]),
+                        ("input[name*='month'], input[placeholder*='月'], select[name*='month']", exp_month),
+                        ("input[name*='year'], input[placeholder*='年'], select[name*='year']", exp_year),
                         ("input[name*='security'], input[name*='cvc'], input[autocomplete='cc-csc']", card_cvc),
                         ("input[name*='holder'], input[name*='name']", card_holder),
                     ]
@@ -420,16 +532,31 @@ def register_contract(
     return result
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--contract", choices=["caramel_common", "grandole_i_common", "all"], default="caramel_common")
-    ap.add_argument("--dry-run", action="store_true")
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description="中部電力ミライズ カード支払 Web申込（既定は確認画面の手前で止める）")
+    ap.add_argument("--contract", default=None, help="state JSON の契約 id か all（既定: 先頭の契約）")
+    ap.add_argument("--dry-run", action="store_true", help="ブラウザを開かず入力の要約だけ出す")
     ap.add_argument("--submit", action="store_true", help="最終送信まで実行")
     ap.add_argument("--headed", action="store_true", help="ブラウザ表示")
-    args = ap.parse_args()
+    ap.add_argument("--state", default=None, help="契約 state JSON（既定: CHUDEN_MIRAIZ_STATE かリポの .jarvis_state）")
+    ap.add_argument("--out-dir", default=None, help="画面・結果の保存先（既定: CHUDEN_MIRAIZ_OUT_DIR かリポの .jarvis_state）")
+    return ap.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    global STATE, OUT
+    args = parse_args(argv)
+    if args.state:
+        STATE = Path(args.state)
+    if args.out_dir:
+        OUT = Path(args.out_dir)
+    OUT.mkdir(parents=True, exist_ok=True)
 
     state = load_state()
-    ids = ["caramel_common", "grandole_i_common"] if args.contract == "all" else [args.contract]
+    ids = contract_ids(state, args.contract)
+    if not ids:
+        print("state に契約がありません", file=sys.stderr)
+        return 1
     results = []
     for cid in ids:
         c = contract_by_id(state, cid)
