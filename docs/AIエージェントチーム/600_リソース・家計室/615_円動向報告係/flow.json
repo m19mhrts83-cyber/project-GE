@@ -3,21 +3,21 @@
   "agent_id": "615",
   "flow_id": "615-yen-report",
   "title": "円動向報告係（615）作業フロー",
-  "version": "2026-12-21 第1稿（試運転版・未決は mark で印）",
-  "reference_date": "2026-12-21",
-  "purpose": "開始（GHA月木08:00／人）→ Yahoo/Frankfurter で USD/JPY 取得 → グラフ＋短報＋見立て → Slack #report【615｜USDJPY】・reports/・ダッシュ /yen（Supabase）。売買文言・発注は出さない。失敗は #ops。",
+  "version": "2026-12-22 第2稿（Q1〜Q8 決定を反映・試運転）",
+  "reference_date": "2026-12-22",
+  "purpose": "開始（GHA月木08:00／人）→ Yahoo/Frankfurter で USD/JPY 取得 → 検証（failed は書かずに #ops）→ グラフ＋短報＋見立て → reports/・ダッシュ /yen（Supabase）。取れた回は Slack に出さない。#ops は取得失敗・検証失敗・急変（前日比 ±3% 以上）だけ。売買文言・発注は出さない。",
   "plain": {
     "one_line": "ドル円の動きを週2回、グラフと短い文でまとめて知らせる係。売り買いの勧めや発注はしない。",
     "when": [
       "月・木 8:00（GitHub Actions）",
-      "「円どう？」と頼まれた時"
+      "「円どう？」と頼まれた時（チャットで答える）"
     ],
     "looks_at": [
       "公開されているドル円の値"
     ],
     "outputs": [
       "画面 /yen の更新（取れた回は Slack に出さない）",
-      "失敗は Slack #ops へ"
+      "失敗・検証で止めた時・急変（前日比 ±3% 以上）は Slack #ops へ"
     ],
     "owner_judges": [
       "急変の解釈・保有資産への影響（売買は人のみ）"
@@ -115,14 +115,14 @@
       "executor": "GitHub Actions yen-rate-watch.yml（cron 日・水 23:00 UTC）",
       "trigger": "時刻（手動 workflow_dispatch も可）",
       "input": "なし（Secret は GHA に登録済み。値は出さない）",
-      "process": "ワークフローが jarvis_yen_rate_watch.py --apply --push --with-news を起動",
+      "process": "ワークフローが jarvis_yen_rate_watch.py --apply --push --with-news を起動。取得の直後に検証（n05）を通す（Q1 B・定時は増やさない）。前回の件数と知らせ済みの急変日は actions/cache で持ち越す",
       "output": "Actions のログ・Artifact yen-rate-charts",
       "screen": "なし",
       "report": "なし（結果は n09・n11）",
       "success": "起動してスクリプトが終了コード0",
       "partial": "—",
       "failure": "起動しない・混雑で数時間遅れる（11/19 は 12:55 JST に実行）",
-      "decision": "なし",
+      "decision": "Q1 B（決定 2026-12-22）: 本線の前に検証だけ足す",
       "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "確認済",
@@ -142,20 +142,20 @@
       "executor": "会話（Jarvis／Miss Lemon）",
       "trigger": "松野さんの依頼",
       "input": "依頼文",
-      "process": "本線スクリプトを --dry-run で手動実行して読み上げる想定",
+      "process": "本線スクリプトを --dry-run（送信なし）で手動実行し、チャットで答える（Q5 A）",
       "output": "チャットの返答",
       "screen": "なし",
       "report": "チャット",
       "success": "返答できた",
       "partial": "—",
       "failure": "取得失敗は失敗と伝える",
-      "decision": "どこへ返すか（Q5）",
+      "decision": "Q5 A（決定 2026-12-22）: チャットで答える",
       "implementation": "未着手",
-      "confirmed": "提案",
+      "confirmed": "一部確認",
       "run_state": "未実行",
       "evidence": "CLAUDE.md §2 に「人が頼む」の記載のみ。専用の入口は無い",
-      "mark": "仮置き",
-      "mark_reason": "返し先をチャットとして仮置き（Q5）",
+      "mark": "",
+      "mark_reason": "",
       "source_id": "615-N02"
     },
     {
@@ -203,13 +203,13 @@
       "success": "取得元と件数が分かる",
       "partial": "Yahoo が失敗し Frankfurter で取れた（高安が終値と同じになる）",
       "failure": "両方失敗＝例外。0件を成功にしない",
-      "decision": "Frankfurter だけで取れた回を成功とするか（Q4）",
+      "decision": "Q4 A（決定 2026-12-22）: 予備（Frankfurter）で取れた回は一部成功。記録のみで #ops に出さない",
       "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "jarvis_yen_rate_watch.fetch_series。今回の試運転で実際に読んだ（ログ参照）",
-      "mark": "未決",
-      "mark_reason": "予備で取れた回の扱い（Q4）",
+      "mark": "",
+      "mark_reason": "",
       "source_id": "615-N04"
     },
     {
@@ -220,23 +220,23 @@
       "plain_title": "取れた中身が使えるか確かめる",
       "actor": "プログラム",
       "runtime_ai": false,
-      "executor": "jarvis_yen_trial_615.step_validate",
+      "executor": "jarvis_yen_validate_615.validate（本線 jarvis_yen_rate_watch.main と試運転 jarvis_yen_trial_615 が共通に呼ぶ）",
       "trigger": "n04 の後",
       "input": "系列・取得元・前回の件数",
       "process": "0件／30件未満／最終日が古い／日付が昇順でない・重複／値が50〜300の外／前回より件数が1割超減、のどれかで failed。予備取得は partial",
       "output": "run 記録 ~/.jarvis_state/615/",
       "screen": "なし",
-      "report": "試運転は送らない。本番なら #ops",
+      "report": "failed は Slack #ops（Q2 A）。試運転は送らず would_notify_ops を記録",
       "success": "ok（問題なし）",
       "partial": "partial（予備の取得元）",
-      "failure": "failed → n06 以降を計算せず止める",
-      "decision": "古さの上限の日数（Q2）",
+      "failure": "failed → グラフ・控え・/yen を書かずに #ops で止める（終了コード1）",
+      "decision": "Q2 A（決定 2026-12-22）: 古さの許容5日・検証の失敗は #ops",
       "implementation": "試運転",
       "confirmed": "一部確認",
       "run_state": "確認済",
-      "evidence": "試運転で新設（本線にはこの検証が無く、0件や古い値でもグラフと短報を作ってしまう）。閾値は仮置き",
-      "mark": "仮置き",
-      "mark_reason": "最終日の許容を5日、件数下限を30、値の範囲を50〜300に仮置き（Q2）",
+      "evidence": "2026-12-22 本線に組み込み（反映 PR）。テスト scripts/tests/test_yen_validate_615.py。反映後の本番の定時はまだ通っていない",
+      "mark": "",
+      "mark_reason": "",
       "source_id": "615-N05"
     },
     {
@@ -250,20 +250,20 @@
       "executor": "jarvis_yen_rate_watch.stats／compare_windows／build_evaluation／build_short_view（AI は呼ばない）",
       "trigger": "n05 が ok／partial",
       "input": "検証済みの系列",
-      "process": "高安・終値・比較・確率表現の見立て。売買を思わせる語が出たら failed。Tavily ニュースは試運転では呼ばない",
+      "process": "高安・終値・比較・確率表現の見立て。売買を思わせる語が出たら failed。前日比 ±3% 以上は急変として #ops（同じ取引日は1回だけ）。Tavily ニュースは本線で METERED_AI_ALLOW 次第（試運転は呼ばない）",
       "output": "メモリ上の文面（試運転は記録に要約だけ）",
       "screen": "なし",
-      "report": "なし",
+      "report": "急変の時だけ Slack #ops",
       "success": "文面ができ、売買語がない",
       "partial": "1年前など比較できない期間がある",
       "failure": "計算できない・売買語が出た",
-      "decision": "急変（前日比の大きさ）で知らせるか（Q3）",
+      "decision": "Q3 C（決定 2026-12-22）: 前日比 ±3% 以上で #ops へ5行以内・同じ急変は繰り返さない／Q7 A（決定）: Tavily は許可リスト次第で続ける",
       "implementation": "試運転",
       "confirmed": "一部確認",
       "run_state": "確認済",
-      "evidence": "本線に既存。試運転では呼んで検証。見立て文の中身の妥当性は人の目で未確認",
-      "mark": "未決",
-      "mark_reason": "急変の通知基準が未決（Q3）",
+      "evidence": "本線に既存。急変判定は jarvis_yen_validate_615.detect_spike（2026-12-22 追加・テストあり）。見立て文の中身の妥当性は人の目で未確認",
+      "mark": "",
+      "mark_reason": "",
       "source_id": "615-N06"
     },
     {
@@ -311,13 +311,13 @@
       "success": "書けた",
       "partial": "—",
       "failure": "書けない",
-      "decision": "Mac 側に控えを残すか（Q6）",
+      "decision": "Q6 A（決定 2026-12-22）: 今のまま（/yen と Artifact）",
       "implementation": "稼働",
       "confirmed": "一部確認",
       "run_state": "未実行",
       "evidence": "本線で稼働。GHA の実行環境で書いたファイルはリポに残らない（CLAUDE.md §8）。試運転では書かない",
-      "mark": "未決",
-      "mark_reason": "リポに控えが残らない件の扱い（Q6）",
+      "mark": "",
+      "mark_reason": "",
       "source_id": "615-N08"
     },
     {
@@ -383,8 +383,8 @@
       "actor": "プログラム",
       "runtime_ai": null,
       "executor": "jarvis_slack_webhook_post.py（channel=ops）",
-      "trigger": "n04 が例外／n05 が failed（本番の本線は n04 の例外のみ）",
-      "input": "失敗の理由（件数・状態名。値は出さない）",
+      "trigger": "n04 が例外／n05 が failed／n06 で急変（前日比 ±3% 以上・未通知の取引日）",
+      "input": "失敗の理由（件数・状態名）／急変の前日比と前後の終値（公開の相場値）",
       "process": "1通・5行まで",
       "output": "Slack #ops",
       "screen": "なし",
@@ -392,13 +392,13 @@
       "success": "1通届いた",
       "partial": "—",
       "failure": "通知自体が失敗",
-      "decision": "本線は検証の失敗（n05）を #ops に出さない。出すか",
+      "decision": "Q2 A・Q3 C（決定 2026-12-22）。一部成功（Q4 A）は出さない",
       "implementation": "試運転",
       "confirmed": "一部確認",
       "run_state": "未実行",
-      "evidence": "本線は n04 の例外で #ops。試運転は送信せず would_notify_ops を記録する",
-      "mark": "未決",
-      "mark_reason": "検証の失敗を #ops に出すか（Q2・Q8）",
+      "evidence": "2026-12-22 本線に検証失敗と急変の #ops を追加（テストで送信を差し替えて確認）。試運転は送信せず would_notify_ops を記録",
+      "mark": "",
+      "mark_reason": "",
       "source_id": "615-N11"
     },
     {
@@ -468,7 +468,7 @@
     {
       "from": "n02",
       "to": "n03",
-      "condition": "依頼",
+      "condition": "依頼（チャットで答える・Q5 A）",
       "plain_condition": "",
       "kind": "normal",
       "status": "提案"
@@ -508,18 +508,18 @@
     {
       "from": "n05",
       "to": "n11",
-      "condition": "failed（試運転は記録、本線は未実装）",
+      "condition": "failed（書かずに #ops・Q2 A）",
       "plain_condition": "",
       "kind": "branch",
-      "status": "提案"
+      "status": "現行"
     },
     {
       "from": "n05",
       "to": "n12",
-      "condition": "partial（予備の取得元）",
+      "condition": "partial（予備の取得元・記録のみ・Q4 A）",
       "plain_condition": "",
       "kind": "branch",
-      "status": "提案"
+      "status": "現行"
     },
     {
       "from": "n06",
@@ -584,6 +584,14 @@
       "plain_condition": "次の月・木に取り直す",
       "kind": "next_run",
       "status": "提案"
+    },
+    {
+      "from": "n06",
+      "to": "n11",
+      "condition": "前日比 ±3% 以上（同じ取引日は1回・Q3 C）",
+      "plain_condition": "大きく動いた時",
+      "kind": "branch",
+      "status": "現行"
     }
   ],
   "decided": [
@@ -607,6 +615,62 @@
       "item": "定時の本線",
       "decision": "GHA（月・木 08:00）。launchd は入れない",
       "note": "CLAUDE.md §8"
+    },
+    {
+      "id": "K4",
+      "date": "2026-12-22",
+      "item": "試運転版（読むだけ・検証つき）を、本線の前に毎回走らせる見張りにするか",
+      "decision": "Q1 B: 本線の前に検証だけ足す",
+      "note": "松野さん（#ai-hub スレッド・アイテム520）。理由の記載なし"
+    },
+    {
+      "id": "K5",
+      "date": "2026-12-22",
+      "item": "古さの許容日数と、検証の失敗を #ops に出すか",
+      "decision": "Q2 A: 5日・#ops",
+      "note": "松野さん（#ai-hub スレッド・アイテム520）。理由の記載なし"
+    },
+    {
+      "id": "K6",
+      "date": "2026-12-22",
+      "item": "急変（前日比の大きさ）で #ops に知らせるか",
+      "decision": "Q3 C: 前日比 ±3% 以上で #ops（5行以内・同じ急変を毎日繰り返し出さない）",
+      "note": "松野さん（#ai-hub スレッド・アイテム520）。理由の記載なし。おすすめは A だったが C を選んだ"
+    },
+    {
+      "id": "K7",
+      "date": "2026-12-22",
+      "item": "Yahoo が失敗し Frankfurter で取れた回を『成功』とするか",
+      "decision": "Q4 A: 一部成功（記録のみ）",
+      "note": "松野さん（#ai-hub スレッド・アイテム520）。理由の記載なし"
+    },
+    {
+      "id": "K8",
+      "date": "2026-12-22",
+      "item": "「円どう？」と頼まれた時の返し先",
+      "decision": "Q5 A: チャット",
+      "note": "松野さん（#ai-hub スレッド・アイテム520）。理由の記載なし"
+    },
+    {
+      "id": "K9",
+      "date": "2026-12-22",
+      "item": "GHA の控え（reports/・state）がリポに残らない件",
+      "decision": "Q6 A: 今のまま（/yen と Artifact）",
+      "note": "松野さん（#ai-hub スレッド・アイテム520）。理由の記載なし"
+    },
+    {
+      "id": "K10",
+      "date": "2026-12-22",
+      "item": "Tavily のニュース要約（従量課金）を続けるか",
+      "decision": "Q7 A: 続ける（許可リスト次第）",
+      "note": "松野さん（#ai-hub スレッド・アイテム520）。理由の記載なし"
+    },
+    {
+      "id": "K11",
+      "date": "2026-12-22",
+      "item": "registry の状態を『設計中』から『運用確認』に上げるか",
+      "decision": "Q8 B: 1・2が決まるまで設計中 → 1・2は今回決まったので、反映 PR では『試運転』のまま、反映後の試運転が通ったら大佐が運用確認へ上げる",
+      "note": "松野さん（#ai-hub スレッド・アイテム520）。理由の記載なし"
     }
   ],
   "unconfirmed": [
@@ -629,6 +693,16 @@
       "id": "U4",
       "item": "本線 GHA の最近の実行成績は 11/23 以降を確認していない（試運転は手元実行のみ）",
       "related": "n01"
+    },
+    {
+      "id": "U5",
+      "item": "反映後の本番の定時（GHA）で検証・急変の段が通ったか。通ったら大佐が registry を運用確認へ上げる（Q8）",
+      "related": "n01・n05・n11"
+    },
+    {
+      "id": "U6",
+      "item": "急変の重複防止は GHA の cache と Mac の .jarvis_state で別々に覚える。Mac で手動 --push した回と GHA の回で同じ急変が2回出うる",
+      "related": "n06・n11"
     }
   ],
   "decisions": [
@@ -644,7 +718,12 @@
         "C: 試運転版を別の定時（Orca）にする"
       ],
       "recommend": "B（定時を増やさず、検証だけ本線に足す。実装は了承後の別 PR）",
-      "if_held": "今のまま。定時は登録しない"
+      "if_held": "",
+      "answer": "B",
+      "answer_text": "本線の前に検証だけ足す",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-22",
+      "answered_where": "Slack #ai-hub スレッド"
     },
     {
       "order": 2,
@@ -658,7 +737,12 @@
         "C: 5日・記録だけ（#ops には出さない）"
       ],
       "recommend": "A",
-      "if_held": "試運転は記録だけ。送らない"
+      "if_held": "",
+      "answer": "A",
+      "answer_text": "5日・#ops",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-22",
+      "answered_where": "Slack #ai-hub スレッド"
     },
     {
       "order": 3,
@@ -672,7 +756,12 @@
         "C: 前日比 ±3% 超で #ops"
       ],
       "recommend": "A（まず数か月の値幅を試運転の記録で見てから決める）",
-      "if_held": "通知しない"
+      "if_held": "",
+      "answer": "C",
+      "answer_text": "前日比 ±3% 以上で #ops（5行以内・同じ急変を毎日繰り返し出さない）",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-22",
+      "answered_where": "Slack #ai-hub スレッド"
     },
     {
       "order": 4,
@@ -686,7 +775,12 @@
         "C: 失敗（#ops に出す）"
       ],
       "recommend": "A（試運転は partial で記録）",
-      "if_held": "試運転は一部成功"
+      "if_held": "",
+      "answer": "A",
+      "answer_text": "一部成功（記録のみ）",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-22",
+      "answered_where": "Slack #ai-hub スレッド"
     },
     {
       "order": 5,
@@ -700,7 +794,12 @@
         "C: Slack #report にも出す"
       ],
       "recommend": "A",
-      "if_held": "チャットで答える"
+      "if_held": "",
+      "answer": "A",
+      "answer_text": "チャット",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-22",
+      "answered_where": "Slack #ai-hub スレッド"
     },
     {
       "order": 6,
@@ -714,7 +813,12 @@
         "C: GHA が控えをコミットする"
       ],
       "recommend": "A（/yen に履歴があり、公開リポに相場の控えを増やす理由が薄い）",
-      "if_held": "今のまま"
+      "if_held": "",
+      "answer": "A",
+      "answer_text": "今のまま（/yen と Artifact）",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-22",
+      "answered_where": "Slack #ai-hub スレッド"
     },
     {
       "order": 7,
@@ -727,7 +831,12 @@
         "B: やめる（円の数字だけ）"
       ],
       "recommend": "A（現状維持。追加の課金は生まない）",
-      "if_held": "試運転は呼ばない"
+      "if_held": "",
+      "answer": "A",
+      "answer_text": "続ける（許可リスト次第）",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-22",
+      "answered_where": "Slack #ai-hub スレッド"
     },
     {
       "order": 8,
@@ -740,7 +849,12 @@
         "B: 設計中のまま（Q1〜Q5 が決まってから）"
       ],
       "recommend": "B（検証の置き場 Q1・失敗通知 Q2 が決まってから上げる）",
-      "if_held": "設計中のまま"
+      "if_held": "",
+      "answer": "B",
+      "answer_text": "1・2が決まるまで設計中 → 1・2は今回決まったので、反映 PR では『試運転』のまま、反映後の試運転が通ったら大佐が運用確認へ上げる",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-22",
+      "answered_where": "Slack #ai-hub スレッド"
     }
   ],
   "review_log": [
@@ -749,6 +863,12 @@
       "change": "flow.md の機械変換を scripts・workflow・CLAUDE.md で照合して n01〜n13 に埋め直し。未決は mark、問いは decisions Q1〜Q8（本人の決定は未）",
       "by": "Claude（アイテム520・余り枠③）",
       "pr": 1228
+    },
+    {
+      "date": "2026-12-22",
+      "change": "松野さんの Q1〜Q8 の答えを反映。本線の取得直後に検証（n05）を足し、検証失敗と急変 ±3% を #ops。予備取得は一部成功で記録のみ。mark を外した。状態は試運転のまま（Q8）",
+      "by": "Claude（アイテム520）",
+      "pr": null
     }
   ]
 }

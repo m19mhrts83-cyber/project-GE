@@ -25,7 +25,7 @@ import argparse
 import json
 import os
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -35,13 +35,16 @@ sys.path.insert(0, str(REPO / "scripts"))
 JST = timezone(timedelta(hours=9))
 DEFAULT_STATE = Path.home() / ".jarvis_state" / "615"
 
-# 検証の目安（仮置き・flow.json の Q2・Q3 で人が決める）
-MAX_LAG_DAYS = 5  # 最終日と今日の差。週末＋連休を見込んだ仮置き
-MIN_ROWS = 30  # これ未満は「系列が足りない」
-PX_MIN, PX_MAX = 50.0, 300.0  # USD/JPY として明らかにおかしい範囲
+import jarvis_yen_validate_615 as yv  # noqa: E402  本線と共通の検証・急変判定（2026-12-22 決定）
+
+# 検証の目安（2026-12-22 松野さん決定。値の正本は jarvis_yen_validate_615）
+MAX_LAG_DAYS = yv.MAX_LAG_DAYS  # Q2 A: 5日
+MIN_ROWS = yv.MIN_ROWS
+PX_MIN, PX_MAX = yv.PX_MIN, yv.PX_MAX
+SPIKE_PCT = yv.SPIKE_PCT  # Q3 C: 前日比 ±3% 以上で #ops
 
 NOT_RUN = {
-    "n02": "人の依頼（会話）。試運転は手動起動のみ",
+    "n02": "人の依頼（「円どう？」はチャットで答える・Q5 A）。試運転は手動起動のみ",
     "n07": "グラフ PNG の書き出し（reports/ へ書くため行わない）",
     "n08": "reports/ への控え（書き込みなし）",
     "n09": "Slack #report には元々出さない（異常の時だけ・2026-12-11）。#ops も試運転では送信しない",
@@ -91,47 +94,8 @@ def step_stop_switch(env: dict[str, str], state_disabled: bool) -> dict[str, Any
 # ---------- n05 取得結果の検証 ----------
 def step_validate(rows: list[dict[str, Any]], source: str, now: datetime,
                   prev_rows: int | None = None) -> dict[str, Any]:
-    """0件・古い・欠損・値のおかしさを failed にする（0件を成功にしない）。"""
-    problems: list[str] = []
-    if not rows:
-        return {"step": "n05", "state": "executed", "verdict": "failed", "problems": ["系列が0件"]}
-    if len(rows) < MIN_ROWS:
-        problems.append(f"系列が短い（{len(rows)}件 < {MIN_ROWS}）")
-    dates: list[date] = []
-    bad_px = 0
-    for r in rows:
-        try:
-            dates.append(date.fromisoformat(str(r["trade_date"])))
-            px = float(r["close"])
-        except (KeyError, TypeError, ValueError):
-            bad_px += 1
-            continue
-        if not (PX_MIN <= px <= PX_MAX):
-            bad_px += 1
-    if bad_px:
-        problems.append(f"読めない・範囲外の値 {bad_px}件")
-    lag: int | None = None
-    if dates:
-        if dates != sorted(dates):
-            problems.append("日付が昇順でない")
-        if len(set(dates)) != len(dates):
-            problems.append("日付が重複している")
-        lag = (now.date() - max(dates)).days
-        if lag > MAX_LAG_DAYS:
-            problems.append(f"最終日が古い（{lag}日前 > {MAX_LAG_DAYS}日）")
-        if lag < 0:
-            problems.append("最終日が未来")
-    if prev_rows and len(rows) < prev_rows * 0.9:
-        problems.append(f"前回より件数が1割超減った（{prev_rows}→{len(rows)}）")
-    if problems:
-        verdict = "failed"
-    elif source != "yahoo" and source != "sample":
-        verdict = "partial"  # 予備（Frankfurter）で取れた。高安は終値と同じになる
-        problems.append("予備の取得元で取れた（高安は終値と同じ）")
-    else:
-        verdict = "ok"
-    return {"step": "n05", "state": "executed", "verdict": verdict, "problems": problems,
-            "rows": len(rows), "lag_days": lag}
+    """0件・古い・欠損・値のおかしさを failed にする（0件を成功にしない）。本線と同じ関数。"""
+    return {"step": "n05", "state": "executed", **yv.validate(rows, source, now, prev_rows)}
 
 
 # ---------- n06 統計・比較・見立て ----------
@@ -156,7 +120,8 @@ def step_compute(rows: list[dict[str, Any]], yen_mod: Any) -> tuple[dict[str, An
             "change_pct": st_all.get("change_pct"),
             "compares": [{"label": c["label"], "change_pct": c.get("change_pct"), "missing": c.get("missing")}
                          for c in compares],
-            "short_view": short_view, "news": "not_run(Tavily は試運転で呼ばない)"}
+            "short_view": short_view,
+            "news": "not_run(Tavily は試運転で呼ばない。本線は METERED_AI_ALLOW 次第で続ける・Q7 A)"}
     return step, st_all
 
 
@@ -202,21 +167,32 @@ def run_trial(state_dir: Path, now: datetime, env: dict[str, str], *, sample: bo
         n06, _ = step_compute(rows, yen_mod)
         if n06["verdict"] == "failed":
             failures += [f"計算:{p}" for p in n06["problems"]]
+        prev_spikes = (prev or {}).get("spike_notified") or [] if not sample else []
+        spike = yv.detect_spike(rows, prev_spikes)
+        n06["spike"] = spike  # Q3 C: ±3% 以上。同じ取引日は repeat=True で出さない
     steps.append(n06)
+    spike = n06.get("spike")
+    would_spike = bool(spike and not spike.get("repeat"))
 
     for n, why in NOT_RUN.items():
         steps.append({"step": n, "state": "not_run", "reason": why})
-    # n11: 本番なら失敗時だけ #ops。試運転は送らず「出すはずだった」と記録
-    steps.append({"step": "n11", "state": "not_run", "would_notify_ops": bool(failures),
-                  "reason": "Slack #ops は送信しない（本番では取得失敗の時だけ）"})
+    # n11: 本番は取得失敗・検証失敗（Q2 A）・急変（Q3 C）で #ops。一部成功は記録のみ（Q4 A）。
+    # 試運転は送らず「出すはずだった」と記録
+    steps.append({"step": "n11", "state": "not_run", "would_notify_ops": bool(failures) or would_spike,
+                  "would_notify_ops_reason": ("失敗" if failures else ("急変" if would_spike else "")),
+                  "reason": "Slack #ops は送信しない（試運転）"})
     steps.sort(key=lambda s: s["step"])
 
     verdicts = [n05.get("verdict"), n06.get("verdict")]
     status = "failed" if failures else ("partial" if "partial" in verdicts else "ok")
     summary = {"source": source, "rows": len(rows), "last_date": n06.get("last_date"), "last": n06.get("last"),
                "validate": n05.get("verdict"), "compute": n06.get("verdict"), "failures": failures,
-               "would_notify_ops": bool(failures)}
-    return {**base, "status": status, "summary": summary, "steps": steps}
+               "would_notify_ops": bool(failures) or would_spike,
+               "spike": spike}
+    spikes = list((prev or {}).get("spike_notified") or []) if not sample else []
+    if would_spike and spike:
+        spikes = yv.remember_spike(spikes, spike["trade_date"])
+    return {**base, "status": status, "summary": summary, "steps": steps, "spike_notified": spikes}
 
 
 def save_run(result: dict[str, Any], state_dir: Path) -> Path:
@@ -232,6 +208,12 @@ def save_run(result: dict[str, Any], state_dir: Path) -> Path:
     return p
 
 
+def _spike_line(sp: dict[str, Any] | None) -> str:
+    if not sp:
+        return f"なし（±{SPIKE_PCT:g}% 未満）"
+    return f"{sp['change_pct']:+.2f}%（{sp['trade_date']}{'・知らせ済み' if sp.get('repeat') else '・#ops 対象'}）"
+
+
 def format_summary(r: dict[str, Any]) -> str:
     s = r.get("summary") or {}
     head = f"【615 円動向報告係（試運転 dry-run）】{r['status']}｜run {r['run_id']}"
@@ -240,7 +222,7 @@ def format_summary(r: dict[str, Any]) -> str:
     lines = [head,
              f"・取得 {s.get('source')} {s.get('rows')}件｜最終日 {s.get('last_date')}｜終値 {s.get('last')}",
              f"・検証 {s.get('validate')}｜計算 {s.get('compute')}",
-             f"・失敗 {len(s.get('failures') or [])}件｜送信0・書き込み0"]
+             f"・失敗 {len(s.get('failures') or [])}件｜急変 {_spike_line(s.get('spike'))}｜送信0・書き込み0"]
     for f in s.get("failures") or []:
         lines.append(f"  - {f}")
     return "\n".join(lines)

@@ -20,8 +20,8 @@ ID: **615**。リソース・家計室。
 ## 2. 動き出す合図
 
 - [x] 時間: GHA 月・木 08:00 JST
-- [x] 人が頼む: 「円どう？／ドル円」
-- [ ] イベント: （将来・急変閾値で `#ops`）
+- [x] 人が頼む: 「円どう？／ドル円」→ **チャットで答える**（`--dry-run`・送信なし。2026-12-22 Q5 A）
+- [x] イベント: 前日比 ±3% 以上の急変で `#ops`（定時の本線の中で判定。2026-12-22 Q3 C）
 
 ## 3. 実行権限
 
@@ -37,7 +37,8 @@ ID: **615**。リソース・家計室。
 
 | 柱 | 内容 |
 |---|---|
-| 入口 | Yahoo `USDJPY=X`（`jarvis_trade_common`）。失敗時 Frankfurter |
+| 入口 | Yahoo `USDJPY=X`（`jarvis_trade_common`）。失敗時 Frankfurter（一部成功・記録のみ） |
+| 検証 | 取得の直後に `jarvis_yen_validate_615.validate`（0件・30件未満・最終日5日超・値50〜300外・日付の乱れ・件数1割超減 → 書かずに `#ops`） |
 | 確認 | 自動報告のみ。売買なし |
 | 履歴 | `reports/` ＋ `.jarvis_state/yen_rate_watch.json` |
 | 停止 | `disabled` / `JARVIS_YEN_RATE_WATCH_DISABLE=1` |
@@ -47,7 +48,7 @@ ID: **615**。リソース・家計室。
 | 種別 | 行き先 |
 |---|---|
 | 定例 | Slack `#report` |
-| 失敗 | Slack `#ops` |
+| 失敗・検証で止めた・急変（前日比 ±3% 以上） | Slack `#ops`（5行以内。急変は同じ取引日1回） |
 | 控え | `reports/YYYY-MM-DD.md`・`reports/charts/` |
 | ダッシュ | `/yen`（`yen_rate_daily`＋`watch_status.yen_rate`） |
 
@@ -72,6 +73,7 @@ ID: **615**。リソース・家計室。
 | 2026-10-17 | 短報に前日比＋約1ヶ月前＋約1年前の表形式。`reports/` は Markdown 表 |
 | 2026-10-17 | Stage C: `/yen`・Supabase日次投影・見立てコメント（売買指図なし） |
 | 2026-12-21 | 試運転版（dry-run）を追加（§6b）。`flow.json` を実物で埋め直し（n01〜n13・未決は `mark`・問い Q1〜Q8）。本線・定時は変えない |
+| 2026-12-22 | 松野さんが Q1〜Q8 に回答（#ai-hub スレッド）。本線の取得直後に検証を足し（Q1 B）、検証失敗を `#ops`（Q2 A・5日）、急変 ±3% を `#ops`（Q3 C・同じ取引日は1回）、予備取得は一部成功で記録のみ（Q4 A）。GHA は state を actions/cache で持ち越す。状態は試運転のまま（Q8） |
 | 2026-11-23 | 動作点検。**止まっていなかった**（下記）。グラフの凡例を英語化（GHA に日本語フォントが無く文字化けしていたため）。launchd は導入しない（GHA が本線） |
 
 ## 8. 動いているかの見方（2026-11-23 点検）
@@ -84,7 +86,7 @@ ID: **615**。リソース・家計室。
 
 ## 6b. 試運転版（2026-12-21・余り枠シリーズ③・dry-run のみ）
 
-流れ図 n01〜n13（[`flow.json`](./flow.json)）の番号に合わせた、読むだけの試運転。**本線（GHA 月・木）は変えていない。定時は登録していない。**
+流れ図 n01〜n13（[`flow.json`](./flow.json)）の番号に合わせた、読むだけの試運転。**2026-12-22 の反映 PR で本線（GHA 月・木）の取得直後に同じ検証を足した（§9）。定時は増やしていない。**
 
 ```bash
 cd ~/git-repos
@@ -101,16 +103,33 @@ python3 -m unittest scripts/tests/test_yen_trial_615.py  # テスト（架空の
 | n05 | 0件・30件未満・最終日が古い（5日超）・値が50〜300の外・日付の乱れ・前回より件数1割超減 → failed。Frankfurter で取れた回は partial | — |
 | n06 | 本線の統計・比較・見立て関数を呼ぶ。売買を思わせる語が出たら failed | Tavily ニュース（呼ばない） |
 | n07〜n10 | `not_run`（グラフ・reports/・Slack・Supabase `/yen` には書かない／送らない） | 全部 |
-| n11 | 送らず、`would_notify_ops`（出すはずだったか）だけ記録 | Slack 送信 |
+| n06 | 急変（前日比 ±3% 以上）を判定。前回知らせた取引日なら repeat | — |
+| n11 | 送らず、`would_notify_ops`（失敗・検証失敗・急変で出すはずだったか）だけ記録 | Slack 送信 |
 
 - 記録: `~/.jarvis_state/615/`（`runs/<run_id>.json`・`daily_log.jsonl`・`latest.json`）。公開の相場値と件数・状態だけ。`--sample` は `latest.json` を上書きしない。
 - 終了コード: ok／partial／止め＝0、failed＝1。
-- 閾値（5日・30件・50〜300）は**仮置き**。決めるのは `flow.json` の `decisions` Q1〜Q8（未決の一覧）。
-- 本番へ上げる前に要る物: Q1（検証を本線のどこに置くか）・Q2（失敗通知）の決定 → 別 PR で本線へ検証を足す／registry の状態変更は本人了承後（`employee_buildout.py`）。
+- 閾値は `scripts/jarvis_yen_validate_615.py` が正（本線と試運転で共通）。5日・#ops（Q2 A）・急変 ±3%（Q3 C）は 2026-12-22 松野さんの決定。30件・50〜300・1割減は試運転からの値。
+- 試運転も急変を判定し、出すはずだった `#ops` を `would_notify_ops` に記録する（送らない）。一部成功（予備取得）は記録のみ。
+- 状態（Q8）: 反映 PR では**試運転のまま**。反映後の本番の定時で検証・急変の段が通ったら、大佐が registry を運用確認へ上げる（`employee_buildout.py`）。
 
 ## Slack は異常の時だけ（2026-12-11 松野さん「報告を減らす枠組み」）
 
 下の古い「定例は #report」の記載より、この節が優先。正常・0件・前回と同じ中身は投稿しない。1投稿5行まで。
 
 - 取得できた回は投稿しない。短報は `reports/`・`/yen`・控え（`quiet_reports.jsonl`）。
-- 投稿するのは取得失敗（`#ops`）だけ。動いているかは `/yen` か `gh run list --workflow yen-rate-watch.yml` で見る。
+- 投稿するのは `#ops` の3つだけ: 取得失敗・検証で止めた時（2026-12-22 Q2 A）・急変 前日比 ±3% 以上（Q3 C・同じ取引日は1回）。予備取得の一部成功は出さない（Q4 A）。動いているかは `/yen` か `gh run list --workflow yen-rate-watch.yml` で見る。
+
+## 9. 決定の反映（2026-12-22・松野さん #ai-hub スレッド・アイテム520）
+
+| 問い | 答え | 反映先 |
+|---|---|---|
+| Q1 見張りの置き場 | B 本線の前に検証だけ足す | `jarvis_yen_rate_watch.py` が取得直後に `jarvis_yen_validate_615.validate`。定時は増やさない |
+| Q2 古さと失敗通知 | A 5日・`#ops` | failed はグラフ・控え・/yen を書かずに `#ops`（5行以内）・終了コード1 |
+| Q3 急変の通知 | C ±3% で `#ops` | 前日比の絶対値 3% 以上。同じ取引日は1回（state `spike_notified`。GHA は actions/cache で持ち越す） |
+| Q4 予備元で取れた回 | A 一部成功（記録のみ） | state `last_verdict: partial`・控えの先頭に注記。`#ops` に出さない |
+| Q5 「円どう？」の返し先 | A チャット | `--dry-run` で読み、チャットで答える |
+| Q6 控えの置き場 | A 今のまま | /yen と Artifact |
+| Q7 ニュース要約 | A 続ける | `METERED_AI_ALLOW` に tavily がある時だけ（試運転は呼ばない） |
+| Q8 状態 | B → 1・2 決定済み | 反映 PR では試運転のまま。反映後の試運転（本番の定時）が通ったら大佐が運用確認へ |
+
+判断ログ: Supabase `owner_decisions`（employee `615_円動向報告係`・target `アイテム520`）に8件。理由は本人の記載なし（補作していない）。
