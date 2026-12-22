@@ -11,6 +11,9 @@
 - 写し方: `rsync -a -W`（-W＝丸ごと写し。写し先の中身を読まない。理由は下の「12/21〜22 の失敗」。`--delete` なし＝元で消えた物を写し先から消さない）。1 ファイル 100MB 超は写さない
 - 記録: `~/Library/Logs/mac_onedrive_backup/backup.log` に1回1行（日時・成否・新規更新の件数・MB・秒・元ごとの結果）
 - 失敗した時だけ `#ops` に1行（`scripts/mac_to_onedrive_backup_notify.sh`・既存の Webhook 投稿を使う）。部分成功（写している間に元が消えた等）は記録だけ
+  - 知らせの設定は環境変数か `.env.jarvis_private` で変えられる（`MAC_ONEDRIVE_NOTIFY_CHANNEL`・`_TAG`・`_LOG`・`_POSTER`・`_ENV_FILE`・`JARVIS_PYTHON`）。既定は今まで通り（`#ops`・`【ops】`）。一覧はスクリプト先頭のコメント
+  - 送らずに確かめる: `scripts/mac_to_onedrive_backup_notify.sh --dry-run "試し"`（または `MAC_ONEDRIVE_NOTIFY_DRY_RUN=1`）。画面・ロック解除は要らない（Selenium も使わない。既定の python が selenium_env の venv にあるだけ）
+  - テスト: `python3 -m unittest scripts.tests.test_mac_to_onedrive_backup_notify`（アイテム570・2026-12-22）
 - 止める: `launchctl bootout gui/$(id -u)/com.matsunoma.jarvis.mac-onedrive-backup`
 - マージ後は `~/git-repos` でインストール用スクリプトをもう一度実行し、実行パスを main checkout に向ける
 
