@@ -3,8 +3,8 @@
   "agent_id": "817",
   "flow_id": "817-uiux-weekly",
   "title": "UI/UX 磨き係：毎日1テーマで3アプリを磨くフロー（設計案）",
-  "version": "2026-12-08 毎日1テーマ版（松野さん決定：曜日でアプリ・点数の推移）",
-  "reference_date": "2026-12-08",
+  "version": "2026-12-23 試運転版（毎日1テーマ版に試運転と未決の印を追加）",
+  "reference_date": "2026-12-23",
   "purpose": "Jarvis ダッシュボード・KURASHIFT・ループウェアの UI/UX を毎日1テーマずつ磨く。テーマは採点表の『項目別の改善ポイント』か、まだ磨いていないページ1枚。直した軸を採点し直して点数の推移を残す。新しい台帳は作らない。",
   "plain": {
     "one_line": "毎日1つのテーマの画面を直して点数を付け直し、金曜に点数の推移と一緒に知らせる係。",
@@ -86,9 +86,9 @@
       "failure": "起動しない → 気づいた時に隊長が手で起こす",
       "decision": "なし",
       "implementation": "未確認",
-      "confirmed": "未確認",
+      "confirmed": "未決（U4・定時の実物の起動と起動記録の置き場 U8）",
       "run_state": "未検証",
-      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "evidence": "定時は隊長が設定済みと記録（2026-12-08）。試運転は手で起動（n01 ok）",
       "plain_title": "毎朝、隊長が起きる"
     },
     {
@@ -99,7 +99,7 @@
       "actor": "AI",
       "runtime_ai": true,
       "source_kind": "step",
-      "executor": "隊長（Claude）＋ scripts/jarvis_uiux_week.py today",
+      "executor": "隊長（Claude）＋ scripts/jarvis_uiux_week.py today（試運転は scripts/jarvis_uiux_817.py）",
       "trigger": "月〜土の朝（月曜は工程11の後、火〜土は工程1の後）",
       "input": "today が出す候補（未済の改善ポイント → まだ磨いていないページ）／好み帳 uiux_taste.md",
       "process": "today で今日のアプリと候補を取り、好み帳を読み、1日で終わるテーマを1つ選ぶ（原則は候補の上から。大きすぎる物は小さく切る）。日曜は工程10。",
@@ -110,10 +110,10 @@
       "partial": "大きい物を小さく切って選んだ",
       "failure": "候補が出ない／採点表が読めない → 読み取り失敗を『基準なし』とせず止めて報告",
       "decision": "どれを選ぶか（隊長）",
-      "implementation": "未着手",
-      "confirmed": "未確認",
-      "run_state": "未検証",
-      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "implementation": "試運転",
+      "confirmed": "確定（D1・道具は既存の today）",
+      "run_state": "成功",
+      "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。jarvis_uiux_week.py today を読むだけで先頭の候補を出せた",
       "plain_title": "今日直す所を1つ選ぶ"
     },
     {
@@ -135,10 +135,10 @@
       "partial": "案に反応なし → 隊長の第一案で進め、その旨を報告に書く",
       "failure": "出せない → 小さい版に絞って工程4へ",
       "decision": "案の選択（松野さん）",
-      "implementation": "未着手",
-      "confirmed": "未確認",
-      "run_state": "未検証",
-      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "implementation": "試運転",
+      "confirmed": "未決（U6・大きい変更の線引き）",
+      "run_state": "一部",
+      "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。線引きが無いので判定せず manual",
       "plain_title": "大きい物は案を見てもらう"
     },
     {
@@ -161,9 +161,9 @@
       "failure": "チェックが通らない・終わらない → 次の同じアプリの日に持ち越して報告に書く",
       "decision": "なし",
       "implementation": "未着手",
-      "confirmed": "未確認",
+      "confirmed": "仮置き（大佐の設計案。工兵と PR は試運転で動かさない・U2）",
       "run_state": "未検証",
-      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "evidence": "試運転では skip",
       "plain_title": "直して前後の画面を撮る"
     },
     {
@@ -186,9 +186,9 @@
       "failure": "点検で不合格 → 工程4へ戻す（条件付き）",
       "decision": "マージしてよいか（隊長・62_の線引き）",
       "implementation": "未着手",
-      "confirmed": "未確認",
+      "confirmed": "仮置き（大佐の設計案。点検・マージは試運転で動かさない・U2）",
       "run_state": "未検証",
-      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "evidence": "試運転では skip",
       "plain_title": "点検して本番に出す"
     },
     {
@@ -199,7 +199,7 @@
       "actor": "AI",
       "runtime_ai": true,
       "source_kind": "step",
-      "executor": "隊長（Claude）＋ scripts/jarvis_uiux_week.py score・mark",
+      "executor": "隊長（Claude）＋ scripts/jarvis_uiux_week.py score・mark（試運転は見るだけ）",
       "trigger": "工程5の後（同じ日）",
       "input": "直した結果の画面／アプリ・項目・ページ・PR の URL",
       "process": "直した後の画面を見て触った軸の点を付け直し、score で日付つきで追記する（ページを直した日は --page も）。改善ポイントが片付いたら mark で済みにする。採点表の変更は PR で main に入れる。",
@@ -210,10 +210,10 @@
       "partial": "保存はできたが画面は未確認",
       "failure": "書けない → 報告に書く",
       "decision": "何点にするか（隊長。理由は --note に残す）",
-      "implementation": "未着手",
-      "confirmed": "未確認",
-      "run_state": "未検証",
-      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "implementation": "試運転",
+      "confirmed": "確定（D1・採点の道具は既存の score）",
+      "run_state": "成功",
+      "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。採点表のコピーで score が通るかだけ確かめ、保存しない",
       "plain_title": "点数を付け直して残す"
     },
     {
@@ -235,10 +235,10 @@
       "partial": "投稿は出たが画面や事例が欠けた",
       "failure": "投稿できない → 隊長が手元に残して翌営業日に再送",
       "decision": "なし",
-      "implementation": "未着手",
-      "confirmed": "未確認",
-      "run_state": "未検証",
-      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "implementation": "試運転",
+      "confirmed": "仮置き（金曜12:00の送り方・日曜分の出し方 U9）",
+      "run_state": "成功",
+      "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。点数の推移の下書きを状態フォルダに作った（送信0）",
       "plain_title": "金曜に結果と点数の推移を知らせる"
     },
     {
@@ -261,9 +261,9 @@
       "failure": "指摘なし → そのまま次の月曜へ",
       "decision": "直すかどうか（松野さん）",
       "implementation": "未着手",
-      "confirmed": "未確認",
+      "confirmed": "確定（人が見て指摘する）",
       "run_state": "未検証",
-      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "evidence": "人の工程。試運転では待つだけ",
       "plain_title": "見て『ここ違う』を言う"
     },
     {
@@ -286,9 +286,9 @@
       "failure": "記録できない → 報告に書く",
       "decision": "今回だけか次回基準か（松野さん・Nody で採用）",
       "implementation": "未着手",
-      "confirmed": "未確認",
+      "confirmed": "仮置き（log-fix は DB に書くので試運転で呼ばない・U2）",
       "run_state": "未検証",
-      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "evidence": "試運転では skip",
       "plain_title": "指摘を記録して直す"
     },
     {
@@ -310,10 +310,10 @@
       "partial": "一部のアプリだけ採点",
       "failure": "採点できない → 次の日曜に持ち越して報告に書く",
       "decision": "ルール案の採用（松野さん）",
-      "implementation": "未着手",
-      "confirmed": "未確認",
-      "run_state": "未検証",
-      "evidence": "大佐の設計案（2026-12-06）の工程表（2026-12-06 大佐）。実物は未稼働",
+      "implementation": "試運転",
+      "confirmed": "仮置き（日曜分の報告を金曜にまとめる U9）",
+      "run_state": "成功",
+      "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。日曜は3アプリの推移の表を出せた",
       "plain_title": "日曜に点数を付け直す"
     },
     {
@@ -322,9 +322,9 @@
       "runtime_ai": true,
       "screen": "なし",
       "implementation": "未着手",
-      "confirmed": "未確認",
+      "confirmed": "仮置き（15分・3〜5件の枠は設計案どおり）",
       "run_state": "未検証",
-      "evidence": "松野さん依頼（2026-12-06・大佐経由）の追加工程。実物は未稼働",
+      "evidence": "試運転では Web 検索しない（skip）",
       "id": "n11",
       "number": 11,
       "title": "週の初めの調べ（月曜、テーマを選ぶ前）",
@@ -347,9 +347,9 @@
       "runtime_ai": true,
       "screen": "なし",
       "implementation": "未着手",
-      "confirmed": "未確認",
+      "confirmed": "未決（U7・提案の置き場）",
       "run_state": "未検証",
-      "evidence": "松野さん依頼（2026-12-06・大佐経由）の追加工程。実物は未稼働",
+      "evidence": "試運転では skip（0件とも扱わない）",
       "id": "n12",
       "number": 12,
       "title": "松野さんの提案を受ける",
@@ -372,9 +372,9 @@
       "runtime_ai": true,
       "screen": "なし",
       "implementation": "未着手",
-      "confirmed": "未確認",
+      "confirmed": "未決（U5・:+1: が読めるまで保留）",
       "run_state": "未検証",
-      "evidence": "松野さん依頼（2026-12-06・大佐経由）の追加工程。実物は未稼働",
+      "evidence": "試運転では Slack を読まない（skip）",
       "id": "n13",
       "number": 13,
       "title": "月曜の調べの最初に news チャンネル を読む",
@@ -390,6 +390,31 @@
       "failure": "Slack が読めない → 『ニュース無し』とは扱わず、読めなかったと控えて工程11へ進み、報告に書く（止めない）",
       "decision": "何を取り入れるか（隊長）／関心の印は松野さん（:+1:。リアクションが読めるようになってから）",
       "plain_title": "まず news チャンネル を読む"
+    },
+    {
+      "id": "n14",
+      "number": 14,
+      "lane": "main",
+      "title": "採用済み基準（好み帳・判断ログ）を読む",
+      "actor": "プログラム",
+      "runtime_ai": false,
+      "source_kind": "step",
+      "executor": "scripts/jarvis_uiux_817.py load_standards（読むだけ・AI なし）",
+      "trigger": "毎朝、テーマを選ぶ前（工程1の後・月曜は工程11の後）",
+      "input": "好み帳 uiux_taste.md の確定ルール／判断ログの写し agentDecisions.json の817分",
+      "process": "確定ルールと採用済み判断の件数だけ数える。読めない時は『基準なし（0件）』にせず『読取失敗』と書く。未判断・提案・見送りは基準に入れない",
+      "output": "基準の件数と読めたかどうか（実行記録）",
+      "screen": "なし",
+      "report": "なし",
+      "success": "好み帳と判断ログの両方が読めた",
+      "partial": "どちらかが読めない → 0件とは扱わず、その旨を報告に書く",
+      "failure": "なし（読めない時も partial）",
+      "decision": "なし（確定ルールは松野さんが Nody /uiux で採用した物だけ）",
+      "implementation": "試運転",
+      "confirmed": "仮置き（作業フロー規則6の『実行前に基準を読む』のため追加。番号は末尾）",
+      "run_state": "成功",
+      "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。好み帳の確定ルール0件・判断ログ（817）0件を読めた",
+      "plain_title": "好みの決まりを先に読む"
     }
   ],
   "edges": [
@@ -398,139 +423,152 @@
       "to": "n13",
       "condition": "月曜だけ",
       "kind": "branch",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n01",
-      "to": "n02",
+      "to": "n14",
       "condition": "火〜土",
       "kind": "normal",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n13",
       "to": "n11",
       "condition": "",
       "kind": "normal",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n11",
-      "to": "n02",
+      "to": "n14",
       "condition": "",
       "kind": "normal",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n02",
       "to": "n03",
       "condition": "大きい変更の時だけ",
       "kind": "branch",
-      "status": "未確認"
+      "status": "未決"
     },
     {
       "from": "n02",
       "to": "n04",
       "condition": "小さい変更",
       "kind": "normal",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n03",
       "to": "n04",
       "condition": "",
       "kind": "normal",
-      "status": "未確認"
+      "status": "未決"
     },
     {
       "from": "n04",
       "to": "n05",
       "condition": "",
       "kind": "normal",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n05",
       "to": "n06",
       "condition": "",
       "kind": "normal",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n05",
       "to": "n04",
       "condition": "点検で不合格の時だけ",
       "kind": "retry",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n06",
       "to": "n07",
       "condition": "金曜12:00にまとめて",
       "kind": "normal",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n07",
       "to": "n08",
       "condition": "",
       "kind": "normal",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n08",
       "to": "n09",
       "condition": "指摘が出た時",
       "kind": "normal",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n09",
       "to": "n04",
       "condition": "直しが要る時だけ",
       "kind": "retry",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n01",
       "to": "n10",
       "condition": "日曜だけ",
       "kind": "branch",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n10",
       "to": "n07",
       "condition": "",
       "kind": "branch",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n09",
       "to": "n02",
       "condition": "次の朝",
       "kind": "next_run",
-      "status": "未確認"
+      "status": "仮置き"
     },
     {
       "from": "n12",
       "to": "n02",
       "condition": "次の朝の候補の一番上に置く",
       "kind": "branch",
-      "status": "未確認"
+      "status": "未決"
     },
     {
       "from": "n12",
       "to": "n04",
       "condition": "小さい物だけ（その日のアプリでなくても割り込ませる）",
       "kind": "branch",
-      "status": "未確認"
+      "status": "未決"
+    },
+    {
+      "from": "n14",
+      "to": "n02",
+      "condition": "",
+      "kind": "normal",
+      "status": "仮置き"
     }
   ],
   "decided": [
     {
       "id": "D1",
       "item": "毎日1テーマ。月・木 dashboard／火・金 kurashift／水・土 loopware／日 採点し直しと点数の推移。直した軸は採点し直して日付つきで残す。金曜12:00の #report は週1のまま点数の推移を入れる（2026-12-08 松野さん）"
+    },
+    {
+      "id": "D2",
+      "item": "817 は作り直さない。採点・今日のテーマ・推移は既存の jarvis_uiux_week.py、好み帳・log-fix は jarvis_uiux_loop.py。試運転は読むだけで、状態フォルダ ~/git-repos/.jarvis_state/817/ だけに書く",
+      "by": "アイテム520（2026-12-23）",
+      "note": ""
     }
   ],
   "unconfirmed": [
@@ -553,6 +591,35 @@
     {
       "id": "U5",
       "item": "news チャンネルは orca slack read で直近7日を直接読む。松野さんの :+1: の重み付け（:-1: は外す）は、今は orca slack read でリアクションが見えないため、読めるようになるまで保留"
+    },
+    {
+      "id": "U6",
+      "item": "n03 大きい変更と小さい変更の線引き（2〜3案を Nody に出すかの基準）",
+      "note": "未決。試運転は判定せず manual。聞き方は PROGRESS.md｜A 画面3枚以上か新しい部品を作るなら大きい／B 採点の軸が2点以上動きそうなら大きい／C 今のまま隊長がその日に決める。おすすめ A（毎回同じ線で決まる）"
+    },
+    {
+      "id": "U7",
+      "item": "n12 松野さんの提案の置き場（大佐経由で届いた提案を、隊長が朝にどこで見るか）",
+      "note": "未決。新しい台帳は作らない方針（2026-12-08）｜A Orca の札に『UIUX提案』と付け、隊長が朝に読む／B 状態フォルダの proposals.json に大佐が追記／C 今のまま大佐が口で渡す。おすすめ A（新しい台帳を作らない）"
+    },
+    {
+      "id": "U8",
+      "item": "n01 朝の定時が起きた記録をどこに残すか（今は残らない）",
+      "note": "未決。定時の登録・変更はこの PR ではしない｜A 朝の定時の起こし文に『run --dry-run の記録を状態フォルダへ』を足す（書くのは状態フォルダだけ）／B 記録は残さない／C 毎朝 #ops へ1行。おすすめ A（定時の変更は松野さんの了承後）"
+    },
+    {
+      "id": "U9",
+      "item": "n07・n10 日曜の採点し直しの結果を、いつ #report に出すか（今は金曜にまとめる仮置き）",
+      "note": "仮置き｜A 金曜12:00にまとめて出す（今の仮置き）／B 日曜に #report へ1行／C 両方。おすすめ A（#report は週1のまま）"
+    }
+  ],
+  "review_log": [
+    {
+      "date": "2026-12-23",
+      "change": "試運転 dry-run を作り、各工程に 確定／仮置き／未決 の印と実装・根拠を記入。工程14（採用済み基準を読む）を追加し、n01・n11→n02 を n14 経由にした。未決 U6〜U9 を追加。state は draft のまま",
+      "decided_by": "なし（本人の判断はまだ。確認は後追い）",
+      "why": "本人の理由の記載なし（補作しない）",
+      "by": "Miss Lemon（Claude Code）"
     }
   ]
 }
