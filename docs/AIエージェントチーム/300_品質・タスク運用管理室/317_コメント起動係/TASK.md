@@ -42,3 +42,12 @@ flow.json U1〜U4の各1問と選択肢を参照。registry・スケジュール
 - 保存: `~/git-repos/.jarvis_state/317/runs/20261221T092524_6f0c49a5.json`。本番の稼働・L2完了の確認ではない。
 - 参考社員514・613・113のテスト37件も既存venvで成功。Mac標準Pythonにはpython-dotenvが無いため514のテストは既存venvを使う。
 - ダッシュボードの工程表と社員一覧を再生成し同期チェック成功。Public guard成功。PNGは1080px幅の縦図で、赤=未決・黄=仮置き・灰=実物照合済。元の線と今回だけの読取迂回を分けた。
+
+## FB対応PRの伏せた作り直し（2026-12-22）
+
+- task_id: task_295790cc4039
+- executor: Chappy（Codex）
+- status: PR準備完了（CI確認・旧PRのクローズ待ち）
+- 最新mainから新ブランチを作り、#1230の差分を履歴を使わず当て直す。公開用の記録は固有情報を伏せ、元コメントを引用しない。
+- 完了条件: gateCardReplaceのテスト・ビルド成功、新PRのチェック緑を確認して#1230を閉じる。新PRはマージしない。
+- 検証: gateCardReplace 4件成功、npm run build成功（型チェック・静的生成を含む）。
