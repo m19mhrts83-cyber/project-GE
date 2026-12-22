@@ -1,5 +1,5 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
@@ -75,5 +75,37 @@ test('storage のダミーがあればファイルを読まずにそれを出し
   assert.deepEqual(await worker.request('deck.open', { key: 'item:101' }), { opened: false })
   assert.deepEqual(opened, [])
   main.setOpenerForTest(null)
+  await worker.deactivate()
+})
+
+test('まとめ押しは画面を順に開いて記録し、状態キーも開ける。禁じた物は断る', async () => {
+  const bad = { key: 'macro:bad', id: 'bad', label: '送信まとめ', steps: [{ open: 'https://jarvis-dashboard-amber.vercel.app/kpi' }] }
+  process.env.REQUEST_DECK_PATH = deckFile(
+    JSON.stringify({ ...sampleDeck, generated_at_ms: Date.now(), macros: [...(sampleDeck.macros ?? []), bad] })
+  )
+  const logPath = join(mkdtempSync(join(tmpdir(), 'request-deck-log-')), 'press_log.jsonl')
+  process.env.REQUEST_DECK_PRESS_LOG = logPath
+  const opened: string[] = []
+  main.setOpenerForTest(async (url) => {
+    opened.push(url)
+  })
+  main.setGapForTest(async () => {})
+  const worker = await mountWorker(main, { host: mockHost() })
+  assert.deepEqual(await worker.request('deck.macro', { id: 'morning_round' }), { opened: 2, tab: 'buy' })
+  assert.deepEqual(opened, [
+    'https://jarvis-dashboard-amber.vercel.app/kpi/red',
+    'https://jarvis-dashboard-amber.vercel.app/schedule-watch'
+  ])
+  await assert.rejects(worker.request('deck.macro', { id: 'bad' }), /送信/)
+  await assert.rejects(worker.request('deck.macro', { id: 'nope' }))
+  assert.deepEqual(await worker.request('deck.open', { key: 'status:red_streak' }), { opened: true })
+  await assert.rejects(worker.request('deck.open', { key: 'status:owner_turn' }))
+  assert.equal(opened.length, 3)
+  await new Promise((r) => setTimeout(r, 50))
+  const log = readFileSync(logPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { key: string; at: number })
+  assert.deepEqual(log.map((l) => l.key), ['macro:morning_round', 'status:red_streak'])
+  main.setOpenerForTest(null)
+  main.setGapForTest(null)
+  delete process.env.REQUEST_DECK_PRESS_LOG
   await worker.deactivate()
 })

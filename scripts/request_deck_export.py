@@ -125,6 +125,49 @@ DEAL_CLOSED_STATUS = ("archived", "passed")
 NEXT_ORDER = {"owner": 0, "ai": 1, "other": 2, "later": 3}
 SHORT_LEN = 18
 
+# ---------------------------------------------------------------- 状態キー・場面・まとめ押し（アイテム519）
+# Stream Deck の作りから3つ: ①キーが今の状態を色と数で出す ②時間帯で上に出すキーを替える ③毎日同じ順の物を1キーに。
+# 数はすでにある記録から取る（手で書く台帳は増やさない）。
+
+REPO = Path(__file__).resolve().parents[1]
+DASHBOARD = (os.environ.get("JARVIS_DASHBOARD_URL") or "https://jarvis-dashboard-amber.vercel.app").rstrip("/")
+# 定時の見張り（scripts/jarvis_schedule_watch.py が30分おきに書く。⚫止まり・🔴失敗の数）
+SCHEDULE_WATCH_JSON = Path(os.environ.get("REQUEST_DECK_SCHEDULE_WATCH") or REPO / ".jarvis_state" / "schedule_watch.json")
+SCHEDULE_WATCH_STALE_H = 3  # これより古い見張りの結果は「古い」と添える
+# キーを押した記録（プラグインの worker が書く。キーの ID と時刻だけ・題は書かない）
+PRESS_LOG = STATE_DIR / "press_log.jsonl"
+
+# 時間帯（場面）。hours は [始め, 終わり) の時（JST・Mac の時計）。終わり < 始め は日をまたぐ。
+#   tab＝下の区分タブの既定・status＝上に出す状態キーの順・macros＝上に出すまとめ押し。
+#   どの場面でも「松野さんの番」のキーを先頭に出す（画面側）。
+SCENES = [
+    {"id": "morning", "label": "朝", "hours": [5, 10], "tab": "buy",
+     "status": ["red_streak", "schedule_stopped", "owner_turn"], "macros": ["morning_round"]},
+    {"id": "desk", "label": "机", "hours": [10, 18], "tab": "buy",
+     "status": ["owner_turn", "schedule_stopped", "red_streak"], "macros": ["deal_round"]},
+    {"id": "night", "label": "夜", "hours": [18, 5], "tab": "team",
+     "status": ["owner_turn", "red_streak", "schedule_stopped"], "macros": ["night_round"]},
+]
+
+# まとめ押し: 1押しで画面を順に開く（開くだけ。読むだけの画面に限る）。
+#   決まり: 承認・送信・削除・お金に関わる物は1押しにしない。下の語が名前・手順に入る物、
+#   区分「お金」へ切り替える物は書き出さない（worker でも同じ確かめをする）。
+MACROS = [
+    {"id": "morning_round", "label": "朝の見回り", "note": "続く赤→定時の見張り→松野さんの番",
+     "steps": [{"open": DASHBOARD + "/kpi/red"}, {"open": DASHBOARD + "/schedule-watch"}, {"tab": "buy"}]},
+    {"id": "deal_round", "label": "物件の見回り", "note": "物件の一覧→物件探しのタブ",
+     "steps": [{"open": DEALS_UI}, {"tab": "buy"}]},
+    {"id": "night_round", "label": "夜の締め", "note": "KPI→AIチームのタブ",
+     "steps": [{"open": DASHBOARD + "/kpi"}, {"tab": "team"}]},
+]
+MACRO_FORBIDDEN = ("承認", "送信", "送る", "削除", "消す", "振込", "振り込", "送金", "支払", "決済", "入金", "出金", "購入", "お金")
+MACRO_FORBIDDEN_TABS = ("money",)
+MACRO_MAX_STEPS = 4
+# 押した記録からまとめ候補を出す: 10分以内に続けて押した2キーが、何日あったか
+PRESS_PAIR_WINDOW_MS = 10 * 60 * 1000
+PRESS_PAIR_MIN_DAYS = 3
+PRESS_LOOKBACK_DAYS = 28
+
 # ---------------------------------------------------------------- 共通
 
 
@@ -332,6 +375,148 @@ def read_deals() -> list[dict[str, Any]]:
     return keys
 
 
+# ---------------------------------------------------------------- 4) 状態キー（アイテム519）
+
+
+def read_schedule_watch(path: Path | None = None, now: datetime | None = None) -> dict[str, Any]:
+    """止まっている定時の数（⚫止まり＋🔴失敗）。読めない時は value=None（0 と見せない）。"""
+    p = path or SCHEDULE_WATCH_JSON
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        c = d.get("counts") or {}
+        black, red = int(c.get("black") or 0), int(c.get("red") or 0)
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        return {"value": None, "error": type(e).__name__}
+    out: dict[str, Any] = {"value": black + red, "detail": f"⚫{black} 🔴{red}"}
+    try:
+        at = datetime.fromisoformat(str(d.get("checked_at")))
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+        out["at_ms"] = int(at.timestamp() * 1000)
+        age_h = ((now or datetime.now(timezone.utc)) - at).total_seconds() / 3600
+        out["old"] = age_h > SCHEDULE_WATCH_STALE_H
+    except (TypeError, ValueError):
+        out["old"] = True
+    return out
+
+
+def read_red_streaks() -> dict[str, Any]:
+    """続く赤（KPI）の数。Supabase sync_meta.red_streak_meta（GHA red-streaks が1日3回書く）の線越えの数。"""
+    url = (os.environ.get("JARVIS_SUPABASE_URL") or "").rstrip("/")
+    key = os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or ""
+    if not url or not key:
+        return {"value": None, "error": "NoKey"}
+    req = urllib.request.Request(
+        f"{url}/rest/v1/sync_meta?key=eq.red_streak_meta&select=value,updated_at",
+        headers={"apikey": key, "Authorization": f"Bearer {key}", "Accept": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as res:  # noqa: S310 (固定の https)
+            rows = json.load(res)
+        v = rows[0]["value"]
+        v = json.loads(v) if isinstance(v, str) else v
+        out: dict[str, Any] = {"value": int(v["over_line"]), "detail": f"今赤{int(v.get('open') or 0)}"}
+        at = v.get("generated_at") or rows[0].get("updated_at")
+        if at:
+            out["at_ms"] = int(datetime.fromisoformat(str(at).replace("Z", "+00:00")).timestamp() * 1000)
+        return out
+    except Exception as e:  # noqa: BLE001 読めなくても他のキーは出す
+        return {"value": None, "error": type(e).__name__}
+
+
+def status_tone(value: int | None, old: bool = False) -> str:
+    """数が1以上なら赤（danger）、0なら緑、読めない・古い時は灰。"""
+    if value is None or old:
+        return "neutral"
+    return "danger" if value > 0 else "success"
+
+
+def build_status(keys: list[dict[str, Any]], owner_turn: int, schedule: dict[str, Any], red: dict[str, Any]) -> list[dict[str, Any]]:
+    owner_items = sum(1 for k in keys if k["next"] == "owner" and not k.get("snoozed") and k["kind"] == "item")
+    rows = [
+        {"id": "owner_turn", "label": "松野さんの番", "value": owner_turn, "unit": "件",
+         "detail": f"アイテム{owner_items}・物件{owner_turn - owner_items}", "tone": status_tone(owner_turn), "url": None},
+        {"id": "schedule_stopped", "label": "止まった定時", "unit": "本", "url": DASHBOARD + "/schedule-watch", **schedule},
+        {"id": "red_streak", "label": "続く赤", "unit": "件", "url": DASHBOARD + "/kpi/red", **red},
+    ]
+    for r in rows:
+        r.setdefault("tone", status_tone(r.get("value"), bool(r.get("old"))))
+        r["key"] = f"status:{r['id']}"
+    return rows
+
+
+# ---------------------------------------------------------------- 5) まとめ押し（アイテム519）
+
+
+def macro_refused(macro: dict[str, Any]) -> str | None:
+    """1押しにしてはいけない物なら理由。承認・送信・削除・お金の語、お金のタブ、多すぎる手順。"""
+    text = " ".join(
+        [str(macro.get("label") or ""), str(macro.get("note") or "")]
+        + [str(s.get("open") or s.get("tab") or "") for s in macro.get("steps") or []]
+    )
+    hit = next((w for w in MACRO_FORBIDDEN if w in text), None)
+    if hit:
+        return f"「{hit}」を含む"
+    steps = macro.get("steps") or []
+    if not steps or len(steps) > MACRO_MAX_STEPS:
+        return "手順の数が合わない"
+    for s in steps:
+        if set(s) - {"open", "tab"} or len(s) != 1:
+            return "開く・タブ以外の手順"
+        if s.get("tab") in MACRO_FORBIDDEN_TABS:
+            return "お金のタブ"
+    return None
+
+
+def safe_macros(macros: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    out = []
+    for m in macros if macros is not None else MACROS:
+        why = macro_refused(m)
+        if why:
+            print(f"# まとめ押し {m.get('id')} は出さない: {why}", file=sys.stderr)
+            continue
+        out.append({**m, "key": f"macro:{m['id']}"})
+    return out
+
+
+def read_press_log(path: Path | None = None, now_ms: int | None = None) -> list[dict[str, Any]]:
+    p = path or PRESS_LOG
+    since = (now_ms or int(time.time() * 1000)) - PRESS_LOOKBACK_DAYS * 86400 * 1000
+    out = []
+    try:
+        for line in p.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(line)
+                if int(r["at"]) >= since and isinstance(r.get("key"), str):
+                    out.append({"key": r["key"], "at": int(r["at"])})
+            except (ValueError, KeyError, TypeError):
+                continue
+    except OSError:
+        return []
+    return sorted(out, key=lambda r: r["at"])
+
+
+def macro_candidates(presses: list[dict[str, Any]], keys_by_id: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """押した記録から「続けて押す2キー」を数える。候補を出すだけで、まとめ押しには自動で足さない。
+    お金の区分のキー・まとめ押し自身は候補にしない。"""
+    days: dict[tuple[str, str], set[str]] = {}
+    for a, b in zip(presses, presses[1:]):
+        if a["key"] == b["key"] or b["at"] - a["at"] > PRESS_PAIR_WINDOW_MS:
+            continue
+        if any(k.startswith("macro:") for k in (a["key"], b["key"])):
+            continue
+        if any((keys_by_id.get(k) or {}).get("category") in MACRO_FORBIDDEN_TABS for k in (a["key"], b["key"])):
+            continue
+        day = datetime.fromtimestamp(a["at"] / 1000).date().isoformat()
+        days.setdefault((a["key"], b["key"]), set()).add(day)
+    out = [
+        {"keys": list(pair), "days": len(d), "labels": [(keys_by_id.get(k) or {}).get("short") or k for k in pair]}
+        for pair, d in days.items()
+        if len(d) >= PRESS_PAIR_MIN_DAYS
+    ]
+    return sorted(out, key=lambda c: -c["days"])[:3]
+
+
 # ---------------------------------------------------------------- まとめ
 
 
@@ -383,6 +568,9 @@ def build(no_deals: bool) -> tuple[dict[str, Any], int]:
             for c in CATEGORIES
         },
     }
+    status = build_status(keys, counts["owner_turn"], read_schedule_watch(), read_red_streaks())
+    keys_by_id = {k["key"]: k for k in keys}
+    presses = read_press_log()
     deck = {
         "version": 1,
         "generated_at": now_iso(),
@@ -391,6 +579,10 @@ def build(no_deals: bool) -> tuple[dict[str, Any], int]:
         "sources": sources,
         "counts": counts,
         "keys": keys,
+        "status": status,
+        "scenes": SCENES,
+        "macros": safe_macros(),
+        "usage": {"presses": len(presses), "candidates": macro_candidates(presses, keys_by_id)},
     }
     return deck, (2 if partial else 0)
 
@@ -427,6 +619,9 @@ def main() -> int:
         "owner_turn": deck["counts"]["owner_turn"],
         "by_category": deck["counts"]["by_category"],
         "deal_stages": deal_stage_counts(deck["keys"]),
+        "status": {r["id"]: r.get("value") for r in deck["status"]},
+        "presses": deck["usage"]["presses"],
+        "macro_candidates": len(deck["usage"]["candidates"]),
     }
     if not args.dry_run:
         try:

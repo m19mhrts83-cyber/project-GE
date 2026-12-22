@@ -60,3 +60,39 @@ test('物件が読めなかった時は前回の件数を添えて知らせる',
   assert.ok(view.find({ text: /物件を読めず、前回の 4 件/ }))
   await view.unmount()
 })
+
+test('場面（夜）: 状態キーを色と数で出し、松野さんの番を先頭に、まとめ押しでタブも替える', async () => {
+  const macros: string[] = []
+  const host = mockHost({
+    requests: {
+      'deck.get': () => sampleView,
+      'deck.macro': ({ id }) => {
+        macros.push(id)
+        return { opened: 1, tab: 'team' }
+      }
+    }
+  })
+  const view = await mount(panel, { host, persisted: { plugin: { scene: 'night', tab: 'buy' } } })
+  // 状態キー: 1以上は赤、0は緑
+  assert.ok(view.find({ text: '止まった定時' }))
+  assert.ok(view.find({ text: '2本' }))
+  assert.ok(view.find({ text: '0件' }))
+  assert.ok(view.find({ text: '松野さんの番 3（全区分）' }))
+  // 夜は AIチームのタブが既定
+  assert.ok(view.find({ text: '週1レビューの段取り' }) === null)
+  await view.press({ text: '夜の締め' })
+  assert.deepEqual(macros, ['night_round'])
+  assert.ok(view.find({ text: /夜の締め: 1画面を開きました/ }))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('場面を選び直すと既定のタブが替わる', async () => {
+  const host = mockHost({ requests: { 'deck.get': () => sampleView } })
+  const view = await mount(panel, { host, persisted: { plugin: { scene: 'night' } } })
+  assert.ok(view.find({ text: '依頼デッキを作る' }))
+  await view.select({ label: '場面' }, 'morning')
+  assert.ok(view.find({ text: 'サンプル物件B' }))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
