@@ -116,27 +116,27 @@
       "id": "n02",
       "number": 2,
       "lane": "start",
-      "title": "起動B（外側の番人：GHA 朝に Mac の止まりを見る）",
+      "title": "起動B（外側の番人：GHA 毎朝 07:00 JST に画面の鮮度を読む）",
       "plain_title": "Mac が止まった日に、Mac の外から気づく",
       "actor": "プログラム",
       "runtime_ai": null,
-      "executor": "GitHub Actions（案。既存 jarvis-dashboard-heartbeat 06:30 に相乗りするか新規かも未決）",
-      "trigger": "時刻（毎朝）",
+      "executor": "GitHub Actions jarvis-dashboard-outer-watch-814.yml（新規・既存 heartbeat とは別）／scripts/jarvis_dashboard_outer_watch_814.py",
+      "trigger": "時刻（毎朝 07:00 JST）",
       "input": "Supabase sync_meta の画面別 *_pushed_at（読むだけ）",
-      "process": "画面別の鮮度を読み、閾値超えなら n11 へ。Mac 側のログには依存しない",
+      "process": "sync_meta の *_pushed_at を GET で読み、画面ごとの目安（triage/watch/cards 30h・finance/subscriptions 48h＝仮置き Q2）を超えた・読めない時だけ n11 へ。正常は黙る。Mac のログには依存しない",
       "output": "判定結果（Actions ログ）",
       "screen": "なし",
       "report": "#ops（異常の時だけ・案）",
       "success": "全画面が目安内",
       "partial": "読めない画面がある（未確認として出す）",
       "failure": "Supabase を読めない（異常として出す。読取失敗を「問題なし」にしない）",
-      "decision": "Q1",
-      "implementation": "未着手",
-      "confirmed": "提案",
-      "run_state": "未実行",
-      "evidence": "flow.md §3 トリガーB の案。GHA heartbeat は Supabase 休止回避の書き込みだけで Mac の鮮度は見ていない（既存）",
-      "mark": "未決（赤）",
-      "mark_reason": "どこで・誰が止まりを見張るかは松野さんが決める（Q1）",
+      "decision": "Q2（目安）",
+      "implementation": "実装済（PR 待ち・Secret 登録は大佐）",
+      "confirmed": "本人決定（Q1=B）",
+      "run_state": "未実行（本番 Secret 登録後の初回待ち）",
+      "evidence": "Q1 の答え 2026-12-22。テスト scripts/tests/test_dashboard_outer_watch_814.py",
+      "mark": "仮置き（黄）",
+      "mark_reason": "目安の時間は Q2 が未決。仕組みは Q1=B で決定",
       "source_id": "814-N02"
     },
     {
@@ -630,11 +630,11 @@
       ],
       "recommend": "B（Mac の外から見るのでMac停止にも気づける。既存 heartbeat に相乗りでき、AI 使用量ゼロ。実装は了承後の別 PR）",
       "if_held": "今のまま（既存の稼働は変えない）",
-      "answer": "",
-      "answer_text": "",
-      "answered_by": "",
-      "answered_at": "",
-      "answered_where": ""
+      "answer": "B",
+      "answer_text": "GitHub の定時が毎朝、画面の鮮度を読む（読むだけ・Mac が止まっても気づく）",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-22",
+      "answered_where": "チャット（アイテム520）"
     },
     {
       "order": 2,
@@ -779,6 +779,11 @@
       "date": "2026-12-22",
       "change": "試運転2回目で出た finance『時刻が読めない』を調査。原因は書き手ではなく試運転の parse_ts（Python 3.9 が小数5桁を読めない）。parse_ts を直しテストを追加。push ログ0バイトの扱いを未決 Q8 として追加（本人の決定は未）",
       "by": "Claude（アイテム520・余り枠③ bugfix）"
+    },
+    {
+      "date": "2026-12-22",
+      "change": "Q1 の答え B（GHA が毎朝、画面の鮮度を読むだけ）を反映し外側の番人 workflow を追加。Q2〜Q8 は未決のまま（目安は仮置き）",
+      "by": "Claude（アイテム520）"
     }
   ],
   "employee_status": "設計中"

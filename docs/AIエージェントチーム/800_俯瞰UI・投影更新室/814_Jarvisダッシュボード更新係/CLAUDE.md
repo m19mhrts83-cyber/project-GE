@@ -116,7 +116,8 @@ python3 -m unittest scripts/tests/test_dashboard_trial_814.py
 | 既存（稼働） | launchd `dashboard-push` 12:30 → push ／ ui_cycle（最新ログの時刻 48h 超だけ見て、問題時に `#ops`）／ 停止スイッチ |
 | 既存の穴 | push が落ちると点検まで届かず無言（runner は `set -e`）／0 バイトのログでも時刻が新しければ OK／画面別は見ない／815 と点検を共有 |
 | 試運転（本 PR） | push ログの点検・画面別の鮮度・`/agent-team` の鮮度・判定 |
-| 未実装（案） | 外側の番人（GHA 朝）・週1 生存確認 → どちらも松野さんの決定待ち（Q1・Q5） |
+| 外側の番人（Q1=B・12/22決定） | GHA `jarvis-dashboard-outer-watch-814.yml` が毎朝 07:00 JST に sync_meta の画面別 `*_pushed_at` を読むだけ（`jarvis_dashboard_outer_watch_814.py`）。古い（triage/watch/cards 30h・finance/subscriptions 48h＝仮置き）・読めない時だけ `#ops`、正常は黙る。書き込み0。要る Secret: `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`・`SLACK_WEBHOOK_AI_TEAM_OPS`（登録は大佐） |
+| 未実装（案） | 週1 生存確認 → 松野さんの決定待ち（Q5） |
 | 未確認 | 12/20 の push が完走したか／画面に出たか（保存の時刻まで）／GHA から Supabase を読む鍵 |
 
 状態は registry の **設計中のまま**（Q1〜Q4 が決まってから試運転 → 運用確認へ）。
@@ -129,5 +130,6 @@ python3 -m unittest scripts/tests/test_dashboard_trial_814.py
 | 2026-10-09 | スタブ作成（俯瞰UI更新担当） |
 | 2026-10-11 | Phase L: `jarvis_ui_cycle_814_815.py`＋dashboard-push 後 `#ops` |
 | 2026-10-16 | `#ops` は要フォロー時のみ（OKは投稿スキップ） |
+| 2026-12-22 | Q1=B（松野さん）を反映。外側の番人 GHA を追加（読むだけ・古い時だけ #ops）。Q2〜Q8 は未決のまま |
 | 2026-12-22 | 試運転2回目で finance『時刻が読めない』。原因は書き手ではなく試運転の時刻パース（Python 3.9 が小数5桁の updated_at を読めない）。parse_ts を直しテスト追加。0 バイト穴の扱いは Q8 に追加 |
 | 2026-12-22 | flow.json を実物で埋め直し（n01〜n13・未決 Q1〜Q8）。試運転 `jarvis_dashboard_trial_814.py`＋テスト22件。実読で 12/20 の push ログ 0 バイトを検出（既存点検は見逃し） |
