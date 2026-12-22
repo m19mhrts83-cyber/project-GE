@@ -2,21 +2,49 @@
 # -*- coding: utf-8 -*-
 """317 コメント起動 — Slack FB＋Todoist Webhook を拾い Ack／分類／任意 L2。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_comment_dispatch.py --dry-run
-  ~/selenium_env/venv/bin/python scripts/jarvis_comment_dispatch.py --apply
-  ~/selenium_env/venv/bin/python scripts/jarvis_comment_dispatch.py --apply --phase-b
-  ~/selenium_env/venv/bin/python scripts/jarvis_comment_dispatch.py --apply --failover-only
+何をする:
+  Slack #report の FB スレと Todoist Webhook の受け箱（Supabase todoist_webhook_events）を見て、
+  L1（Ack・分類・報告）を行い、--phase-b のときは許可リストに当たるコメントだけ L2（Local／Cloud Agent）を起こす。
+  中身は Slack Webhook・Todoist・Supabase の REST と副次スクリプトの呼び出しだけ。
+  ブラウザ（Selenium など）・画面・ロック解除は使わない＝画面なしで動く
+  （既定の Python が selenium_env の venv なのは、Mac の共通 venv を使い回しているだけ）。
+
+呼び出し元（挙動は変えない）:
+  - Mac 本線: launchd/comment_dispatch_runner.sh（300秒ごと・--apply。秘密の .env はランナーが読む）
+  - 冗長: .github/workflows/comment-dispatch-failover.yml（--apply --failover-only。秘密は GHA Secret）
+
+手で動かす（秘密の .env は下の「秘密」のとおり自動で読む。source してもよい）:
+  python3 scripts/jarvis_comment_dispatch.py --dry-run          # 送信・書込なし（読むだけ）
+  python3 scripts/jarvis_comment_dispatch.py --apply
+  python3 scripts/jarvis_comment_dispatch.py --apply --phase-b
+  python3 scripts/jarvis_comment_dispatch.py --apply --failover-only
+  --dry-run: 副次スクリプトは呼ばず（611 配車だけは --dry-run を付けて呼ぶ）、heartbeat・Slack・状態ファイルは
+  書かずに表示だけ。Supabase の未処理メモと重複防止の印は読む（鍵が無ければ読まずに空で進む）。
+
+秘密（値はログに出さない）:
+  JARVIS_SUPABASE_URL（または NEXT_PUBLIC_SUPABASE_URL）／JARVIS_SUPABASE_SERVICE_ROLE_KEY（または _SECRET_KEY）。
+  Slack・Todoist の鍵は副次スクリプト側が読む。
+  環境変数に無い分だけ、秘密の .env から補う（既に入っている値は上書きしない）:
+    JARVIS_PRIVATE_ENV_FILE（指定時はそれだけ）→ <リポ>/.env.jarvis_private → ~/git-repos/.env.jarvis_private
+  補わない: JARVIS_COMMENT_DISPATCH_ENV_FILE_DISABLE=1
+
+設定（環境変数・どれも省略時は従来どおり）:
+  JARVIS_PYTHON                       副次スクリプトを呼ぶ Python
+                                      （既定 ~/selenium_env/venv/bin/python、無ければ今の Python＝GHA）
+  JARVIS_COMMENT_DISPATCH_STATE       状態ファイル（既定 <リポ>/.jarvis_state/comment_dispatch.json）
+  停止: JARVIS_COMMENT_DISPATCH_DISABLE=1
+  冗長だけ止める: JARVIS_COMMENT_DISPATCH_FAILOVER=0
+  stale 閾値分: JARVIS_COMMENT_DISPATCH_STALE_MIN（既定10）
+  夜間除外（JST）: 既定 0:00〜6:00。JARVIS_COMMENT_DISPATCH_QUIET_START/END（時 0-23）
+    除外をやめる: JARVIS_COMMENT_DISPATCH_QUIET_DISABLE=1
+  L2: JARVIS_COMMENT_DISPATCH_PHASE_B_CMD／_PHASE_B_MAX（既定3）／_CLOUD_L2=0
+  611 配車の呼び出しを止める: JARVIS_COMMENT_DISPATCH_611=0
+  同一内容でも再掲: JARVIS_COMMENT_DISPATCH_SLACK_REPOST=1
 
 入口: todoist_webhook_events／Slack FB スレ
 確認: L1 Ack 自動。L2 は許可リスト＋--phase-b。対外・金は人
 履歴: .jarvis_state/comment_dispatch.json／sync_meta heartbeat／Slack
-停止: JARVIS_COMMENT_DISPATCH_DISABLE=1
-冗長だけ止める: JARVIS_COMMENT_DISPATCH_FAILOVER=0
-stale 閾値分: JARVIS_COMMENT_DISPATCH_STALE_MIN（既定10）
-夜間除外（JST）: 既定 0:00〜6:00。JARVIS_COMMENT_DISPATCH_QUIET_START/END（時 0-23）
-  除外をやめる: JARVIS_COMMENT_DISPATCH_QUIET_DISABLE=1
-
+テスト: scripts/tests/test_comment_dispatch_config.py ほか test_comment_dispatch_*.py
 正本: docs/AIエージェントチーム/44_コメント常駐起動_317_20261022.md
 """
 from __future__ import annotations
@@ -39,14 +67,74 @@ SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 from jarvis_todoist_webhook_handle import is_agent_comment  # noqa: E402  （【318】などの AI 記録コメントの見分け）
-STATE = REPO / ".jarvis_state" / "comment_dispatch.json"
-EXAMPLE = REPO / ".jarvis_state" / "comment_dispatch.example.json"
-_MAC_PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
-# GHA 冗長では Mac の venv が無いので、いま動いている python で副次スクリプトを呼ぶ
-PY = Path(
-    os.environ.get("JARVIS_PYTHON")
-    or (str(_MAC_PY) if _MAC_PY.exists() else sys.executable)
+STATE = Path(
+    os.path.expanduser(
+        os.environ.get("JARVIS_COMMENT_DISPATCH_STATE")
+        or str(REPO / ".jarvis_state" / "comment_dispatch.json")
+    )
 )
+EXAMPLE = REPO / ".jarvis_state" / "comment_dispatch.example.json"
+# Mac の共通 venv（ホーム基準）。GHA 冗長では無いので、いま動いている python で副次スクリプトを呼ぶ
+_MAC_PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
+
+
+def resolve_python() -> Path:
+    """副次スクリプト用の Python: JARVIS_PYTHON → ~/selenium_env の venv → 今の Python。"""
+    explicit = (os.environ.get("JARVIS_PYTHON") or "").strip()
+    if explicit:
+        return Path(os.path.expanduser(explicit))
+    return _MAC_PY if _MAC_PY.exists() else Path(sys.executable)
+
+
+PY = resolve_python()
+_ENV_FILE_NAME = ".env.jarvis_private"
+
+
+def _private_env_candidates() -> list[Path]:
+    explicit = (os.environ.get("JARVIS_PRIVATE_ENV_FILE") or "").strip()
+    if explicit:
+        return [Path(os.path.expanduser(explicit))]
+    return [REPO / _ENV_FILE_NAME, Path.home() / "git-repos" / _ENV_FILE_NAME]
+
+
+def load_private_env() -> str:
+    """環境変数に無い鍵だけを秘密の .env から補う。値は出さない。返り値は読んだ所の説明（ログ用）。
+
+    launchd ランナー（読込済み）・GHA（ファイル無し）では何も変わらない。手で動かすときの source 忘れ対策。
+    """
+    if (os.environ.get("JARVIS_COMMENT_DISPATCH_ENV_FILE_DISABLE") or "").strip() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    ):
+        return "disabled"
+    for env in _private_env_candidates():
+        if not env.is_file():
+            continue
+        added = 0
+        try:
+            text = env.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return "unreadable"
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            line = line.removeprefix("export ").strip()
+            k, sep, v = line.partition("=")
+            k = k.strip()
+            if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k):
+                continue
+            if os.environ.get(k):
+                continue
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+                v = v[1:-1]
+            os.environ[k] = v
+            added += 1
+        return f"loaded({added} keys)"
+    return "none"
 JST = timezone(timedelta(hours=9))
 LOG = "📎 317 コメント起動"
 HEARTBEAT_KEY = "comment_dispatch_heartbeat_at"
@@ -860,6 +948,14 @@ def main() -> int:
     ap.add_argument("--no-slack", action="store_true")
     ap.add_argument("--force", action="store_true", help="stale 判定を無視して failover 実行")
     args = ap.parse_args()
+
+    env_state = load_private_env()
+    if env_state not in ("none", "disabled"):
+        print(f"{LOG}: private env {env_state}（値は出さない）")
+    # .env で補った JARVIS_PYTHON／L2 フックも効かせる（既に環境変数にあれば import 時と同じ値）
+    global PY, PHASE_B_HOOK
+    PY = resolve_python()
+    PHASE_B_HOOK = (os.environ.get("JARVIS_COMMENT_DISPATCH_PHASE_B_CMD") or "").strip()
 
     if _disabled():
         print(f"{LOG}: disabled")
