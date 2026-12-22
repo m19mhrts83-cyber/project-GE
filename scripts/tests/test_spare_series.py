@@ -1,5 +1,10 @@
-"""余り枠④⑤。架空の入力・通信とCLIはモック、更新・送信は行わない。"""
+"""余り枠④⑤⑥。架空の入力・通信とCLIはモック、更新・送信は行わない。"""
+import base64
+import io
 import json
+import os
+from contextlib import redirect_stdout
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sys
 import tempfile
@@ -150,6 +155,205 @@ class SeriesTest(unittest.TestCase):
             path.write_text(text)
             with self.assertRaises(ValueError):
                 ss.inspect("handover", self.repo, self.root)
+
+
+def card(cid, sig, name, label, extra="", owner="", stale=False):
+    return ('<article class="kpi-card sig-%s" id="kpi-%s"><header class="kpi-card-head">'
+            '<span class="kpi-sig sig-%s">%s<small>（理由）</small></span><h3>%s</h3></header>'
+            '<div class="kpi-hero"><span class="kpi-big">12<!-- -->件</span></div>'
+            '<p class="kpi-value-label">直近7日</p>%s%s'
+            '<dl class="kpi-facts"><div><dt>目標</dt><dd>5件以下</dd></div>'
+            '<div><dt>鮮度</dt><dd%s>2026/12/22 09:00</dd></div></dl>'
+            '<details class="kpi-def"><summary>定義とデータ元</summary><p>数え方の説明</p>'
+            '<p class="meta">データ元: 表A</p></details><a class="kpi-more" href="/x">詳しい画面へ →</a></article>'
+            ) % (sig, cid, sig, label, name, extra, owner, ' class="kpi-stale"' if stale else "")
+
+
+KPI_HTML = "".join([
+    card("a_red", "red", "赤のカード", "🔴 要判断",
+         '<div class="kpi-meter"><span class="kpi-meter-text">達成度 <strong>40%</strong><span class="meta">（目標 5件）</span></span></div>', stale=True),
+    card("b_wait", "red", "人待ちのカード", "🔴 要判断", owner='<a class="kpi-owner" href="/y">操作 1件 →</a>'),
+    card("c_yel", "yellow", "黄のカード", "🟡 注意", '<p class="kpi-issue">⚠ あわせて見る条件: 失敗 2件</p>'),
+    card("d_ok", "green", "緑のカード", "🟢 順調"),
+    card("e_none", "none", "未接続のカード", "⚪ 未接続"),
+    card("f_tbd", "none", "目標未定のカード", "⚪ 目標未定"),
+    card("red_streaks", "yellow", "続いている赤", "🟡 注意"),
+])
+
+
+def red_row(rid, title, stage, over=True):
+    return ('<tr%s><td><a href="/kpi/red/%s"><strong>%s</strong></a></td><td>隊長</td><td>12/4</td>'
+            '<td><strong>19<!-- -->日</strong>（3回） ⚠</td><td>止まっています</td><td>%s</td><td>12/26</td>'
+            '<td><a href="https://example.invalid">#ops →</a></td></tr>') % (' class="red-over"' if over else "", rid, title, stage)
+
+
+RED_HTML = ('<section>最後に集めた時刻 <!-- -->12/22 09:00</section><div><table class="prop-event-table"><thead><tr><th>信号</th></tr></thead><tbody>'
+            + red_row("r1", "信号1", "🔴 ラス隊長が対応中")
+            + red_row("r2", "信号2", "🙏 松野さんの判断待ち")
+            + red_row("r3", "信号3", "🟡 黄に下げた", over=False)
+            + '</tbody></table></div><details><table class="prop-event-table"><tbody>'
+            + red_row("r9", "解消した信号", "✅ 解消") + '</tbody></table></details>')
+
+
+class KpiSeriesTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def items(self):
+        cards = ss.parse_kpi_cards(KPI_HTML)
+        reds, collected = ss.parse_red_streaks(RED_HTML)
+        return ss.kpi_items(cards, reds, collected, "https://dash.invalid")
+
+    def test_parse_card_fields(self):
+        cards = {c["card_id"]: c for c in ss.parse_kpi_cards(KPI_HTML)}
+        a = cards["a_red"]
+        self.assertEqual(a["name"], "赤のカード")
+        self.assertEqual(a["value"], "12件")
+        self.assertEqual(a["target"], "5件以下")
+        self.assertEqual(a["updated"], "2026/12/22 09:00")
+        self.assertTrue(a["stale"])
+        self.assertEqual(a["definition"], "数え方の説明")
+        self.assertEqual(a["source"], "データ元: 表A")
+        self.assertIn("40%", a["goal"])
+        self.assertEqual(cards["b_wait"]["owner_wait"], "操作 1件 →")
+        self.assertIn("失敗 2件", cards["c_yel"]["issue"])
+
+    def test_red_streak_table_reads_open_rows_only(self):
+        reds, collected = ss.parse_red_streaks(RED_HTML)
+        self.assertEqual([r["red_id"] for r in reds], ["r1", "r2", "r3"])
+        self.assertEqual(collected, "12/22 09:00")
+        self.assertTrue(reds[1]["owner_wait"])
+        self.assertTrue(reds[2]["lowered"])
+
+    def test_order_red_streak_yellow_unconnected_and_skips_owner_wait(self):
+        items, skipped = self.items()
+        self.assertEqual([i["id"] for i in items], ["card:a_red", "red:r1", "card:c_yel", "red:r3", "card:e_none"])
+        self.assertEqual({s["id"] for s in skipped}, {"card:b_wait", "red:r2"})
+        self.assertEqual(items[0]["url"], "https://dash.invalid/kpi#kpi-a_red")
+        self.assertEqual(items[0]["detail_url"], "https://dash.invalid/x")
+        for key in ("definition", "value", "target", "updated"):
+            self.assertTrue(items[0][key], key)
+
+    def test_hold_seven_days_then_back_and_exclude(self):
+        items, _ = self.items()
+        now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+        ss.mark("kpi", self.root, "card:a_red", "Zaim の再ログインは本人", "waiting", now=now)
+        state = ss.read_state(self.root / "kpi.json")
+        eligible, held = ss.select_kpi(items, state, now=now + timedelta(days=6))
+        self.assertEqual(eligible[0]["id"], "red:r1")
+        self.assertEqual(held[0]["id"], "card:a_red")
+        eligible, _ = ss.select_kpi(items, state, now=now + timedelta(days=7, seconds=1))
+        self.assertEqual(eligible[0]["id"], "card:a_red")
+        eligible, held = ss.select_kpi(items, state, exclude={"card:a_red"}, now=now + timedelta(days=8))
+        self.assertEqual(eligible[0]["id"], "red:r1")
+        ss.mark("kpi", self.root, "red:r1", "https://github.com/o/r/pull/1", "fixed", now=now)
+        state = ss.read_state(self.root / "kpi.json")
+        self.assertEqual(ss.select_kpi(items, state, now=now + timedelta(days=2))[0][0]["id"], "card:c_yel")
+        self.assertEqual(ss.select_kpi(items, state, now=now + timedelta(days=4))[0][0]["id"], "red:r1")
+        self.assertEqual(ss.select_kpi(items, state, now=now + timedelta(days=9))[0][0]["id"], "card:a_red")
+
+    def test_mark_kpi_requires_result_and_clears_active(self):
+        for bad in [("card:a", "ok", None), ("card:a", " ", "fixed"), ("bad id", "ok", "fixed")]:
+            with self.assertRaises(ValueError):
+                ss.mark("kpi", self.root, *bad)
+        items, skipped = self.items()
+        with patch.object(ss, "read_kpi", return_value=(items, skipped, 10)):
+            r = ss.inspect("kpi", None, self.root, claim=True, window={"open": True})
+        self.assertEqual(r["next"]["id"], "card:a_red")
+        self.assertEqual(ss.read_state(self.root / "kpi.json")["active"]["id"], "card:a_red")
+        with patch.object(ss, "read_kpi", side_effect=AssertionError("active なら読み直さない")):
+            self.assertEqual(ss.inspect("kpi", None, self.root)["next"]["id"], "card:a_red")
+        ss.mark("kpi", self.root, "card:a_red", "PR https://github.com/o/r/pull/2", "fixed")
+        state = ss.read_state(self.root / "kpi.json")
+        self.assertNotIn("active", state)
+        self.assertEqual(state["completed"]["card:a_red"]["result"], "fixed")
+
+    def run_main(self, argv):
+        out = io.StringIO()
+        with patch.dict(os.environ, {"SPARE_SERIES_DIR": str(self.root)}), redirect_stdout(out):
+            code = ss.main(argv)
+        return code, out.getvalue().strip().splitlines()[-1]
+
+    def test_precheck_exit_codes_and_last_line(self):
+        items, skipped = self.items()
+        closed = {"open": False}
+        with patch.object(ss, "read_kpi", return_value=(items, skipped, 10)), \
+             patch.object(ss.spare_window, "status", return_value=closed):
+            self.assertEqual(self.run_main(["precheck", "--series", "kpi"]), (1, "seen=10 new=5"))
+            self.assertFalse((self.root / "kpi.json").exists())
+        with patch.object(ss, "read_kpi", return_value=([], skipped, 10)), \
+             patch.object(ss.spare_window, "status", return_value={"open": True}):
+            self.assertEqual(self.run_main(["precheck", "--series", "kpi"]), (1, "seen=10 new=0"))
+        with patch.object(ss, "read_kpi", side_effect=ValueError("kpi_redirected")), \
+             patch.object(ss.spare_window, "status", return_value={"open": True}):
+            self.assertEqual(self.run_main(["precheck", "--series", "kpi"]), (0, "seen=0 new=0 error=kpi_redirected"))
+        with patch.object(ss, "read_kpi", side_effect=RuntimeError("secret body")), \
+             patch.object(ss.spare_window, "status", return_value={"open": True}):
+            out = io.StringIO()
+            with patch.dict(os.environ, {"SPARE_SERIES_DIR": str(self.root)}), redirect_stdout(out):
+                self.assertEqual(ss.main(["precheck", "--series", "kpi"]), 0)
+            self.assertNotIn("secret", out.getvalue())
+            self.assertIn('"reason": "kpi_unreadable"', out.getvalue())
+        with patch.object(ss, "read_kpi", side_effect=ValueError("kpi_redirected")), \
+             patch.object(ss.spare_window, "status", return_value=closed):
+            self.assertEqual(self.run_main(["precheck", "--series", "kpi"])[0], 1)
+        with patch.object(ss, "read_kpi", return_value=(items, skipped, 10)), \
+             patch.object(ss.spare_window, "status", return_value={"open": True}):
+            self.assertEqual(self.run_main(["precheck", "--series", "kpi"]), (0, "seen=10 new=5"))
+        self.assertEqual(self.run_main(["mark", "--series", "kpi", "--id", "card:a_red",
+                                        "--evidence", "本人の操作待ち", "--result", "waiting"])[0], 0)
+
+    def test_invalid_exclude_config_is_state_error(self):
+        (self.root / "config.json").write_text('{"kpi_exclude": "card:a"}')
+        with self.assertRaises(ValueError):
+            ss.inspect("kpi", None, self.root)
+
+    def test_auth_cookie_matches_supabase_ssr(self):
+        small = ss.auth_cookie("ref", {"access_token": "a"})
+        name, value = small.split("=", 1)
+        self.assertEqual(name, "sb-ref-auth-token")
+        raw = value[len("base64-"):]
+        self.assertEqual(json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))), {"access_token": "a"})
+        big = ss.auth_cookie("ref", {"access_token": "x" * 5000})
+        parts = big.split("; ")
+        self.assertEqual([p.split("=", 1)[0] for p in parts], ["sb-ref-auth-token.0", "sb-ref-auth-token.1", "sb-ref-auth-token.2"])
+        self.assertTrue(all(len(p.split("=", 1)[1]) <= ss.COOKIE_CHUNK for p in parts))
+
+    def test_env_file_and_env_precedence(self):
+        env_file = self.root / "e.env"
+        env_file.write_text('JARVIS_DASHBOARD_URL="https://d.invalid"\nexport JARVIS_SUPABASE_URL=https://s.invalid\n'
+                            "JARVIS_DASHBOARD_LOGIN_EMAIL='bot@example.invalid'\nJARVIS_DASHBOARD_PASSWORD=file\n"
+                            "JARVIS_SUPABASE_ANON_KEY=k\nOTHER=x\n")
+        with patch.dict(os.environ, {"SPARE_KPI_ENV_FILE": str(env_file), "JARVIS_DASHBOARD_PASSWORD": "env"}, clear=True):
+            env = ss.kpi_env()
+        self.assertEqual(env["JARVIS_DASHBOARD_PASSWORD"], "env")
+        self.assertEqual(env["JARVIS_DASHBOARD_URL"], "https://d.invalid")
+        self.assertEqual(env["JARVIS_DASHBOARD_LOGIN_EMAIL"], "bot@example.invalid")
+        self.assertNotIn("OTHER", env)
+        with patch.dict(os.environ, {"SPARE_KPI_ENV_FILE": str(self.root / "none.env")}, clear=True):
+            with self.assertRaises(ValueError):
+                ss.kpi_env()
+
+    def test_login_redirect_and_empty_page_fail_closed(self):
+        env = {"JARVIS_DASHBOARD_URL": "https://d.invalid", "JARVIS_SUPABASE_URL": "https://ref.supabase.invalid",
+               "JARVIS_DASHBOARD_LOGIN_EMAIL": "b", "JARVIS_DASHBOARD_PASSWORD": "p", "JARVIS_SUPABASE_ANON_KEY": "k"}
+        calls = []
+
+        def http(url, data=None, headers=None, limit=0):
+            calls.append((url, headers))
+            if "/auth/v1/token" in url:
+                return url, '{"access_token": "t"}'
+            return "https://d.invalid/login", "<html></html>"
+        with patch.object(ss, "http", side_effect=http):
+            with self.assertRaises(ValueError):
+                ss.fetch_kpi_pages(env)
+        self.assertTrue(calls[1][1]["Cookie"].startswith("sb-ref-auth-token="))
+        with patch.object(ss, "fetch_kpi_pages", return_value=("https://d.invalid", {"/kpi": "<html></html>", "/kpi/red": ""})), \
+             patch.object(ss, "kpi_env", return_value=env):
+            with self.assertRaises(ValueError):
+                ss.read_kpi()
 
 
 if __name__ == "__main__":

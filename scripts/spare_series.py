@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""余り枠④⑤。precheck --series handover|tools で1件だけ選ぶ（AI・更新・送信なし）。
+"""余り枠④⑤⑥。precheck --series handover|tools|kpi で1件だけ選ぶ（AI・更新・送信なし）。
 
 next は窓によらず候補を見るだけ。precheck は共通の窓が開いた時だけ exit 0。
-完了後 mark --series ... --id ... --evidence ... で記録する。設定・状態はリポ外。
+完了後 mark --series ... --id ... --evidence ... で記録する（kpi は --result も）。設定・状態はリポ外。
+⑥ kpi は Jarvis ダッシュボードの /kpi と /kpi/red をボット用ログインで読み、直す KPI を1件選ぶ。
 """
 import argparse
+import base64
+import html as htmllib
+from html.parser import HTMLParser
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import fcntl
@@ -17,13 +21,13 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.request import Request, urlopen
 
 import spare_window
 
 REPO = Path(__file__).resolve().parents[1]
-SERIES = ("handover", "tools")
+SERIES = ("handover", "tools", "kpi")
 HOME_PATH = re.compile(r"/(?:Users|home)/[^/\s\"']+")
 EMAIL = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
 VERSION = re.compile(r"(?<![\d.])(\d+\.\d+(?:\.\d+)?)(?![\w.-])")
@@ -239,6 +243,248 @@ def tools_items(repo, files):
     return items, observations
 
 
+# ---------- ⑥ KPI の直し（/kpi・/kpi/red を読むだけ。値はこの端末の出力にだけ出す） ----------
+
+KPI_PAGES = ("/kpi", "/kpi/red")
+KPI_TIERS = {"red": 0, "red_streak": 1, "yellow": 2, "unconnected": 3}
+KPI_COLOR = {"red": "赤", "red_streak": "続く赤", "yellow": "黄", "unconnected": "未接続"}
+KPI_HOLD_DAYS = {"fixed": 3, "waiting": 7, "skipped": 7}  # 直した物は値が動くのを3日待つ。人待ち・見送りは7日で戻す
+KPI_RESULT_LABEL = {"fixed": "直した（PR）", "waiting": "人待ち", "skipped": "見送り"}
+KPI_ENV_KEYS = ("JARVIS_DASHBOARD_URL", "JARVIS_SUPABASE_URL", "JARVIS_DASHBOARD_LOGIN_EMAIL", "JARVIS_DASHBOARD_PASSWORD")
+COOKIE_CHUNK = 3180  # @supabase/ssr の Cookie の分割の大きさ
+
+
+class _Text(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def text_of(fragment):
+    """タグとコメントを外した文字。空白は1つにまとめる。"""
+    if fragment is None:
+        return None
+    parser = _Text()
+    parser.feed(fragment)
+    parser.close()
+    return re.sub(r"\s+", " ", "".join(parser.parts)).strip() or None
+
+
+def element(body, tag, cls):
+    """class に cls を含む最初の <tag> の中身（同じタグの入れ子を数える）。無ければ None。"""
+    start = re.search(r"<%s\b[^>]*\bclass=\"(?:[^\"]*\s)?%s(?:\s[^\"]*)?\"[^>]*>" % (tag, re.escape(cls)), body)
+    if not start:
+        return None
+    depth, pos = 1, start.end()
+    pattern = re.compile(r"<(/?)%s\b[^>]*>" % tag)
+    while depth:
+        m = pattern.search(body, pos)
+        if not m:
+            return body[start.end():]
+        depth += -1 if m[1] else 1
+        pos = m.end()
+        if not depth:
+            return body[start.end():m.start()]
+
+
+def fact(body, label):
+    """<dt>目標</dt><dd ...>…</dd> の dd の中身と class。"""
+    m = re.search(r"<dt>%s</dt>\s*<dd(?:\s+class=\"([^\"]*)\")?[^>]*>(.*?)</dd>" % re.escape(label), body, re.S)
+    return (text_of(m[2]), m[1] or "") if m else (None, "")
+
+
+def parse_kpi_cards(page):
+    """/kpi の HTML からカードを読む。印は画面と同じ（sig-red/yellow/green/none）。"""
+    cards = []
+    for m in re.finditer(r"<article class=\"kpi-card sig-(\w+)\" id=\"kpi-([^\"]+)\">(.*?)</article>", page, re.S):
+        signal, card_id, body = m[1], htmllib.unescape(m[2]), m[3]
+        target, _ = fact(body, "目標")
+        fresh, fresh_cls = fact(body, "鮮度")
+        definition = element(body, "details", "kpi-def") or ""
+        paragraphs = re.findall(r"<p(?:\s+class=\"([^\"]*)\")?>(.*?)</p>", definition, re.S)
+        href = re.search(r"<a class=\"kpi-more\" href=\"([^\"]+)\"", body)
+        cards.append({
+            "card_id": card_id,
+            "signal": signal,
+            "name": text_of((re.search(r"<h3>(.*?)</h3>", body, re.S) or [None, None])[1]),
+            "label": text_of(element(body, "span", "kpi-sig")),
+            "value": text_of(element(body, "span", "kpi-big")),
+            "value_label": text_of(element(body, "p", "kpi-value-label")),
+            "goal": text_of(element(body, "span", "kpi-meter-text") or element(body, "p", "kpi-gap")),
+            "target": target,
+            "updated": fresh,
+            "stale": "kpi-stale" in fresh_cls,
+            "issue": text_of(element(body, "p", "kpi-issue")),
+            "owner_wait": text_of(element(body, "a", "kpi-owner") or element(body, "p", "kpi-owner")),
+            "definition": " ".join(t for c, p in paragraphs if "meta" not in (c or "") for t in [text_of(p)] if t) or None,
+            "source": next((text_of(p) for c, p in paragraphs if "meta" in (c or "")), None),
+            "href": htmllib.unescape(href[1]) if href else None,
+        })
+    return cards
+
+
+def parse_red_streaks(page):
+    """/kpi/red の「今赤」の表（最初の表）。解消した赤（details の中）は読まない。"""
+    head = page.split("<details", 1)[0]
+    table = element(head, "table", "prop-event-table") or ""
+    collected = re.search(r"最後に集めた時刻\s*(?:<!-- -->)?\s*([^<・]+)", head)
+    rows = []
+    for m in re.finditer(r"<tr( class=\"red-over\")?>(.*?)</tr>", table.split("<tbody>", 1)[-1], re.S):
+        cells = re.findall(r"<td[^>]*>(.*?)</td>", m[2], re.S)
+        link = re.search(r"href=\"/kpi/red/([^\"]+)\"", m[2])
+        if len(cells) < 7 or not link:
+            continue
+        stage = text_of(cells[5]) or ""
+        rows.append({"red_id": htmllib.unescape(link[1]), "title": text_of(cells[0]), "captain": text_of(cells[1]),
+                     "first_red": text_of(cells[2]), "days": text_of(cells[3]), "latest": text_of(cells[4]),
+                     "stage": stage, "next_look": text_of(cells[6]), "over_line": bool(m[1]),
+                     "owner_wait": "判断待ち" in stage or "🙏" in stage,
+                     "lowered": "黄に下げた" in stage})
+    return rows, (collected[1].strip() if collected else None)
+
+
+def kpi_items(cards, reds, red_collected, base_url=""):
+    """赤 > 続く赤 > 黄 > 未接続 の順で直す候補。松野さんの判断待ちは飛ばす（skipped に理由）。"""
+    items, skipped = [], []
+    for c in cards:
+        if c["card_id"] == "red_streaks" and reds:
+            continue  # 中身の1件ずつを「続く赤」で出す
+        if c["signal"] in ("red", "yellow"):
+            tier = c["signal"]
+        elif c["signal"] == "none" and "未接続" in (c["label"] or ""):
+            tier = "unconnected"
+        else:
+            continue
+        item = {"id": "card:" + c["card_id"], "kind": "card", "tier": tier, "color": KPI_COLOR[tier],
+                "name": c["name"], "reason": c["label"], "value": c["value"], "value_label": c["value_label"],
+                "goal": c["goal"], "target": c["target"], "updated": c["updated"], "stale": c["stale"],
+                "issue": c["issue"], "owner_wait": c["owner_wait"], "definition": c["definition"],
+                "source": c["source"], "url": base_url + "/kpi#kpi-" + c["card_id"],
+                "detail_url": base_url + c["href"] if (c["href"] or "").startswith("/") else c["href"]}
+        (skipped if c["owner_wait"] else items).append(item)
+    for r in reds:
+        tier = "yellow" if r["lowered"] else "red_streak"
+        item = {"id": "red:" + r["red_id"], "kind": "red_streak", "tier": tier, "color": KPI_COLOR[tier],
+                "name": r["title"], "reason": "続いた日数 " + (r["days"] or "?").replace("⚠", "").strip() + ("・線越え" if r["over_line"] else ""),
+                "value": r["latest"], "target": "赤が消える（🟢 の投稿か、8日赤が来ない）", "updated": red_collected,
+                "first_red": r["first_red"], "stage": r["stage"], "captain": r["captain"], "next_look": r["next_look"],
+                "definition": "Slack の 🔴 を信号ごとにまとめ、初めて赤の日から今日までの暦日を数える（/kpi/red の数え方）",
+                "source": "Supabase red_signals・red_signal_stage（GHA red-streaks.yml・1日3回）",
+                "url": base_url + "/kpi/red/" + r["red_id"]}
+        if r["owner_wait"]:
+            item["owner_wait"] = r["stage"]
+        (skipped if r["owner_wait"] else items).append(item)
+    order = {id(i): n for n, i in enumerate(items)}
+    items.sort(key=lambda i: (KPI_TIERS[i["tier"]], order[id(i)]))
+    return items, [{"id": i["id"], "name": i["name"], "why": "判断・操作待ち: " + str(i["owner_wait"]).rstrip(" →")}
+                   for i in skipped]
+
+
+def env_files():
+    custom = os.environ.get("SPARE_KPI_ENV_FILE")
+    if custom:
+        return [Path(custom).expanduser()]
+    return [REPO / ".env.jarvis_private", Path.home() / "git-repos" / ".env.jarvis_private"]
+
+
+def kpi_env():
+    """ダッシュボードのボット用ログイン。環境変数を先に、無ければ .env.jarvis_private。値は出力しない。"""
+    keys = KPI_ENV_KEYS + ("JARVIS_SUPABASE_ANON_KEY", "JARVIS_SUPABASE_PUBLISHABLE_KEY", "JARVIS_SUPABASE_PROJECT_REF")
+    env = {k: os.environ[k] for k in keys if os.environ.get(k)}
+    for path in env_files():
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = re.match(r"\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*)$", line)
+            if m and m[1] in keys and m[1] not in env:
+                value = m[2].strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                    value = value[1:-1]
+                if value:
+                    env[m[1]] = value
+        break
+    if any(not env.get(k) for k in KPI_ENV_KEYS) or not (env.get("JARVIS_SUPABASE_ANON_KEY") or env.get("JARVIS_SUPABASE_PUBLISHABLE_KEY")):
+        raise ValueError("kpi_env_missing")
+    return env
+
+
+def auth_cookie(ref, session):
+    """@supabase/ssr と同じ形（base64- ＋ base64url の JSON。大きければ .0 .1 … に分ける）。"""
+    name = "sb-" + ref + "-auth-token"
+    value = "base64-" + base64.urlsafe_b64encode(json.dumps(session).encode()).decode().rstrip("=")
+    chunks = [value[i:i + COOKIE_CHUNK] for i in range(0, len(value), COOKIE_CHUNK)]
+    if len(chunks) == 1:
+        return name + "=" + value
+    return "; ".join("%s.%d=%s" % (name, i, chunk) for i, chunk in enumerate(chunks))
+
+
+def http(url, data=None, headers=None, limit=8_000_000):
+    request = Request(url, data=data, headers={"User-Agent": "spare-series-kpi", **(headers or {})})
+    with urlopen(request, timeout=60) as response:
+        return response.geturl(), response.read(limit).decode("utf-8", errors="replace")
+
+
+def fetch_kpi_pages(env):
+    """Supabase のパスワード認証で Cookie を作り、/kpi と /kpi/red の HTML を取る（読むだけ）。"""
+    supabase = env["JARVIS_SUPABASE_URL"].rstrip("/")
+    key = env.get("JARVIS_SUPABASE_ANON_KEY") or env["JARVIS_SUPABASE_PUBLISHABLE_KEY"]
+    body = json.dumps({"email": env["JARVIS_DASHBOARD_LOGIN_EMAIL"], "password": env["JARVIS_DASHBOARD_PASSWORD"]}).encode()
+    _, raw = http(supabase + "/auth/v1/token?grant_type=password", body,
+                  {"apikey": key, "Content-Type": "application/json"}, limit=200_000)
+    session = json.loads(raw)
+    if not session.get("access_token"):
+        raise ValueError("kpi_login_failed")
+    ref = env.get("JARVIS_SUPABASE_PROJECT_REF") or re.match(r"https://([^.]+)\.", supabase + ".")[1]
+    cookie = auth_cookie(ref, session)
+    base = env["JARVIS_DASHBOARD_URL"].rstrip("/")
+    pages = {}
+    for path in KPI_PAGES:
+        final, text = http(base + path, headers={"Cookie": cookie})
+        if final.rstrip("/") != (base + path).rstrip("/"):
+            raise ValueError("kpi_redirected")  # ログイン画面へ戻された
+        pages[path] = text
+    return base, pages
+
+
+def read_kpi():
+    """(候補, 飛ばした物, 見た数)。読めない・カードが0枚は ValueError（基準なしと扱わない）。"""
+    base, pages = fetch_kpi_pages(kpi_env())
+    cards = parse_kpi_cards(pages["/kpi"])
+    if not cards:
+        raise ValueError("kpi_cards_not_found")
+    reds, collected = parse_red_streaks(pages["/kpi/red"])
+    items, skipped = kpi_items(cards, reds, collected, base)
+    return items, skipped, len(cards) + len(reds)
+
+
+def kpi_hold(record, now):
+    """mark の記録が今も効いているか（効いている間は候補にしない）。"""
+    until = record.get("until") if isinstance(record, dict) else None
+    try:
+        return bool(until) and datetime.fromisoformat(until) > now
+    except (TypeError, ValueError):
+        return True  # 壊れた記録は、念のため飛ばしたままにする（同じカードを連打しない）
+
+
+def select_kpi(items, state, exclude=(), now=None):
+    now = now or datetime.now(timezone.utc)
+    done = state.get("completed", {})
+    held = []
+    for item in items:
+        record = done.get(item["id"])
+        if item["id"] in exclude:
+            held.append({"id": item["id"], "name": item["name"], "why": "config の kpi_exclude"})
+        elif record and kpi_hold(record, now):
+            held.append({"id": item["id"], "name": item["name"],
+                         "why": KPI_RESULT_LABEL.get(record.get("result"), "記録あり") + "（" + str(record.get("until")) + " まで）"})
+    held_ids = {h["id"] for h in held}
+    eligible = [i for i in items if i["id"] not in held_ids]
+    return eligible, held
+
+
 def select(items, state):
     if state.get("active"):
         return state["active"]
@@ -270,47 +516,100 @@ def locked(root):
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def kpi_config(root):
+    config = spare_window.read_json(root / "config.json", {})
+    exclude = config.get("kpi_exclude", []) if isinstance(config, dict) else None
+    if not isinstance(exclude, list) or any(not isinstance(value, str) for value in exclude):
+        raise ValueError("invalid_kpi_exclude")
+    return set(exclude)
+
+
+def inspect_kpi(state, root, now=None):
+    """⑥。読めない時は open 扱いの印（unreadable）を返し、呼び出し側が窓と合わせて起こす。"""
+    exclude = kpi_config(root)
+    if state.get("active"):
+        # 工兵が直し中の1件を返す（読み直さない）
+        return {"series": "kpi", "next": state["active"], "reason": "candidate", "seen": 0, "new": 1}
+    try:
+        items, owner_wait, seen = read_kpi()
+    except Exception as exc:
+        # 本文・資格情報は出さない。型だけ。
+        return {"series": "kpi", "next": None, "reason": "kpi_unreadable", "error_type": type(exc).__name__,
+                "error": str(exc) if isinstance(exc, ValueError) and str(exc).startswith("kpi_") else None,
+                "seen": 0, "new": 0, "unreadable": True}
+    eligible, held = select_kpi(items, state, exclude, now)
+    return {"series": "kpi", "next": eligible[0] if eligible else None,
+            "reason": "candidate" if eligible else "no_candidate", "seen": seen, "new": len(eligible),
+            "candidates": [{"id": i["id"], "color": i["color"], "name": i["name"], "reason": i["reason"]} for i in eligible[:10]],
+            "skipped": owner_wait + held}
+
+
 def inspect(series, repo, root, claim=False, window=None):
     state_path = root / (series + ".json")
     state = read_state(state_path)
     observations = None
-    if state.get("active"):
-        items = []
+    if series == "kpi":
+        result = inspect_kpi(state, root)
+        item = result["next"]
+        result["open"] = bool(item) or bool(result.get("unreadable"))
     else:
-        files = tracked(repo)
-        if series == "handover":
-            config = spare_window.read_json(root / "config.json", {})
-            extra = config.get("personal_literals", []) if isinstance(config, dict) else None
-            if not isinstance(extra, list) or any(not isinstance(value, str) for value in extra):
-                raise ValueError("invalid_personal_literals")
-            literals = [Path.home().name, getpass.getuser()] + extra
-            try:
-                literals.append(run(["git", "-C", str(repo), "config", "--get", "user.name"]))
-            except (ValueError, OSError, subprocess.TimeoutExpired):
-                pass
-            items = handover_items(repo, files, literals)
+        if state.get("active"):
+            items = []
         else:
-            items, observations = tools_items(repo, files)
-    item = select(items, state)
-    result = {"series": series, "open": bool(item), "next": item, "reason": "candidate" if item else "no_candidate"}
+            files = tracked(repo)
+            if series == "handover":
+                config = spare_window.read_json(root / "config.json", {})
+                extra = config.get("personal_literals", []) if isinstance(config, dict) else None
+                if not isinstance(extra, list) or any(not isinstance(value, str) for value in extra):
+                    raise ValueError("invalid_personal_literals")
+                literals = [Path.home().name, getpass.getuser()] + extra
+                try:
+                    literals.append(run(["git", "-C", str(repo), "config", "--get", "user.name"]))
+                except (ValueError, OSError, subprocess.TimeoutExpired):
+                    pass
+                items = handover_items(repo, files, literals)
+            else:
+                items, observations = tools_items(repo, files)
+        item = select(items, state)
+        result = {"series": series, "open": bool(item), "next": item, "reason": "candidate" if item else "no_candidate"}
     if observations is not None:
         result["observations"] = observations
         result["python_environment"] = str(Path(sys.executable).resolve())
     if claim:
         window = window if window is not None else spare_window.status("claude", record=False)
         result["window"] = window
-        result["open"] = bool(item) and window.get("open", False)
-        result["reason"] = "work_available" if result["open"] else "window_closed" if not window.get("open") else "no_candidate"
-        if result["open"]:
+        wants = result["open"]
+        result["open"] = wants and window.get("open", False)
+        if not window.get("open"):
+            result["reason"] = "window_closed"
+        elif result.get("unreadable"):
+            result["reason"] = "kpi_unreadable"  # 読めないのを「候補なし」にしない。起こして調べる
+        else:
+            result["reason"] = "work_available" if result["open"] else "no_candidate"
+        if result["open"] and item:
             state["active"] = item
             spare_window.write_json(state_path, state)
     return result
 
 
-def mark(series, root, item_id, evidence):
+def mark(series, root, item_id, evidence, result=None, now=None):
     path = root / (series + ".json")
     state = read_state(path)
     active = state.get("active")
+    if series == "kpi":
+        # ⑥ は着手していないカードにも「人待ち」「見送り」を残せる（大佐が見て判断した時）。
+        if result not in KPI_HOLD_DAYS or not evidence.strip() or not re.fullmatch(r"(?:card|red):[\w.-]+", item_id):
+            raise ValueError("kpi は --result fixed|waiting|skipped と card:/red: の ID と根拠が必要です")
+        now = now or datetime.now(timezone.utc)
+        item = active if active and active["id"] == item_id else {"id": item_id}
+        state.setdefault("completed", {})[item_id] = {
+            "item": item, "result": result, "evidence": evidence, "at": now.isoformat(),
+            "until": (now + timedelta(days=KPI_HOLD_DAYS[result])).isoformat()}
+        if active and active["id"] == item_id:
+            state.pop("active")
+        spare_window.write_json(path, state)
+        return {"series": series, "marked": item_id, "result": result,
+                "until": state["completed"][item_id]["until"]}
     if not active or active["id"] != item_id or not evidence.strip():
         raise ValueError("activeのIDと完了根拠が必要です")
     state.setdefault("completed", {})[item_id] = {"item": active, "evidence": evidence,
@@ -329,15 +628,23 @@ def main(argv=None):
         if command == "mark":
             p.add_argument("--id", required=True)
             p.add_argument("--evidence", required=True, help="PR URL、確認結果と横展開案の所在（秘密は書かない）")
+            p.add_argument("--result", choices=sorted(KPI_HOLD_DAYS),
+                           help="kpi だけ: fixed=直した（PR・3日後に再対象）／waiting=人待ち・skipped=見送り（理由・7日後に再対象）")
     args = parser.parse_args(argv)
     root = state_dir()
     try:
         with locked(root):
             if args.command == "mark":
-                result = mark(args.series, root, args.id, args.evidence)
+                result = mark(args.series, root, args.id, args.evidence, args.result)
             else:
                 result = inspect(args.series, REPO, root, claim=args.command == "precheck")
         print(json.dumps(result, ensure_ascii=False, indent=2))
+        if args.series == "kpi" and args.command != "mark":
+            # 定時の見張り（jarvis_schedule_watch）が拾う最後の行
+            line = "seen=%d new=%d" % (result.get("seen") or 0, result.get("new") or 0)
+            if result.get("unreadable"):
+                line += " error=" + (result.get("error") or result.get("error_type") or "unreadable")
+            print(line)
         return 0 if args.command == "mark" or result["open"] else 1
     except (OSError, ValueError) as exc:
         print(json.dumps({"open": False, "reason": "state_or_selection_unavailable", "error_type": type(exc).__name__}))
