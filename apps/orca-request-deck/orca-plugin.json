@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "orca-request-deck",
   "name": "依頼デッキ",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "依頼の状態をひと目で見て、押せばその画面へ（~/.jarvis_state/request_deck/deck.json を読むだけ）",
   "engines": {
     "orca": ">=1.4.300"
