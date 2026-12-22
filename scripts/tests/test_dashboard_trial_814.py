@@ -1,0 +1,183 @@
+"""814 Jarvisダッシュボード更新係（試運転）: 一時フォルダと架空の値だけ。Supabase・Slack・本物のログには触れない。"""
+import json
+import sys
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import jarvis_dashboard_trial_814 as m  # noqa: E402
+
+JST = timezone(timedelta(hours=9))
+NOW = datetime(2026, 12, 22, 14, 0, tzinfo=JST)
+GOOD = '{"triage": 3, "watch": 1}\n# push: ok\n# end exit=0\n'
+
+
+def day(n):
+    return (NOW - timedelta(days=n)).strftime("%Y%m%d")
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        t = TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.dir = Path(t.name)
+        self.logs = self.dir / "logs"
+        self.logs.mkdir()
+        self.state = self.dir / "state"
+        self.state.mkdir()
+
+    def write_log(self, n, text=GOOD, hhmmss="123005"):
+        (self.logs / f"push_{day(n)}_{hhmmss}.log").write_text(text, encoding="utf-8")
+
+    def meta(self, hours=3, **over):
+        iso = (NOW - timedelta(hours=hours)).isoformat()
+        d = {s["key"]: iso for s in m.SCREENS}
+        d.update(over)
+        return d
+
+
+class PushLogs(Base):
+    def test_all_days_ok(self):
+        for n in range(3):
+            self.write_log(n)
+        r = m.step_push_logs(self.logs, NOW)
+        self.assertEqual(r["verdict"], "ok")
+
+    def test_empty_log_is_flagged(self):
+        self.write_log(0)
+        self.write_log(1, text="")
+        self.write_log(2)
+        r = m.step_push_logs(self.logs, NOW)
+        self.assertEqual(r["verdict"], "stale")
+        self.assertTrue(any("empty" in p for p in r["problems"]))
+
+    def test_log_without_end_line_is_flagged(self):  # set -e で push が落ちた日
+        self.write_log(0)
+        self.write_log(1, text="# start\n# card_debit_watch exit=1 (continue)\n")
+        self.write_log(2)
+        r = m.step_push_logs(self.logs, NOW)
+        self.assertTrue(any("no_end" in p for p in r["problems"]))
+
+    def test_missing_day_is_listed(self):
+        self.write_log(0)
+        self.write_log(2)
+        r = m.step_push_logs(self.logs, NOW)
+        self.assertEqual(r["missing_days"], [day(1)])
+
+    def test_today_before_noon_is_pending_not_missing(self):
+        early = datetime(2026, 12, 22, 9, 0, tzinfo=JST)
+        self.write_log(1)
+        self.write_log(2)
+        r = m.step_push_logs(self.logs, early)
+        self.assertEqual(r["verdict"], "ok")
+        self.assertEqual(r["days"][0]["status"], "pending")
+
+    def test_rerun_after_failed_run_counts_as_done(self):
+        self.write_log(0)
+        self.write_log(1, text="# start\n", hhmmss="123005")
+        self.write_log(1, hhmmss="151344")
+        self.write_log(2)
+        self.assertEqual(m.step_push_logs(self.logs, NOW)["verdict"], "ok")
+
+    def test_unreadable_dir_is_unknown_not_ok(self):
+        r = m.step_push_logs(self.dir / "nope", NOW)
+        self.assertEqual(r["verdict"], "unknown")
+
+
+class Screens(Base):
+    def test_all_fresh(self):
+        self.assertEqual(m.step_screens(self.meta(), "ok", NOW)["verdict"], "ok")
+
+    def test_one_stale_names_the_screen(self):
+        r = m.step_screens(self.meta(**{"watch_pushed_at": (NOW - timedelta(hours=40)).isoformat()}), "ok", NOW)
+        self.assertEqual(r["verdict"], "stale")
+        self.assertTrue(any(p.startswith("watch") for p in r["problems"]))
+
+    def test_finance_uses_longer_limit(self):
+        r = m.step_screens(self.meta(**{"finance_pushed_at": (NOW - timedelta(hours=40)).isoformat()}), "ok", NOW)
+        self.assertEqual(r["verdict"], "ok")
+
+    def test_unreadable_remote_is_unknown_never_ok(self):
+        r = m.step_screens(None, "鍵なし", NOW)
+        self.assertEqual(r["verdict"], "unknown")
+        self.assertTrue(all(x["status"] == "unknown" for x in r["screens"]))
+
+    def test_missing_key_is_unknown_for_that_screen(self):
+        meta = self.meta()
+        del meta["cards_pushed_at"]
+        r = m.step_screens(meta, "ok", NOW)
+        self.assertNotEqual(r["verdict"], "ok")
+
+
+class AgentTeam(Base):
+    def test_fresh_and_old(self):
+        p = self.dir / "a.json"
+        p.write_text(json.dumps({"checked_at": (NOW - timedelta(days=2)).isoformat()}))
+        self.assertEqual(m.step_agent_team(p, NOW)["verdict"], "ok")
+        p.write_text(json.dumps({"checked_at": (NOW - timedelta(days=20)).isoformat()}))
+        self.assertEqual(m.step_agent_team(p, NOW)["verdict"], "stale")
+
+    def test_missing_is_unknown(self):
+        self.assertEqual(m.step_agent_team(self.dir / "none.json", NOW)["verdict"], "unknown")
+
+
+class RunTrial(Base):
+    def run_it(self, env=None, meta=None, reason="ok", remote=True):
+        at = self.dir / "a.json"
+        at.write_text(json.dumps({"checked_at": (NOW - timedelta(days=1)).isoformat()}))
+        return m.run_trial(self.state, NOW, env or {}, remote=remote, log_dir=self.logs, agent_team_path=at,
+                           fetch_meta=lambda env: (meta, reason))
+
+    def test_ok_run(self):
+        for n in range(3):
+            self.write_log(n)
+        r = self.run_it(meta=self.meta())
+        self.assertEqual(r["status"], "ok")
+        self.assertFalse(r["summary"]["would_notify_ops"])
+
+    def test_unreadable_remote_is_partial_not_ok(self):
+        for n in range(3):
+            self.write_log(n)
+        r = self.run_it(meta=None, reason="鍵なし")
+        self.assertEqual(r["status"], "partial")
+
+    def test_missing_day_would_notify_and_existing_check_misses_it(self):
+        self.write_log(0)
+        self.write_log(2)
+        r = self.run_it(meta=self.meta())
+        self.assertTrue(r["summary"]["would_notify_ops"])
+        self.assertTrue(r["summary"]["why_existing_check_would_miss"])
+
+    def test_stop_switch(self):
+        r = self.run_it(env={"JARVIS_UI_CYCLE_DISABLE": "1"})
+        self.assertEqual(r["status"], "skipped_disabled")
+
+    def test_never_sends_or_applies(self):
+        for n in range(3):
+            self.write_log(n)
+        r = self.run_it(meta=self.meta())
+        states = {s["step"]: s["state"] for s in r["steps"]}
+        for n in ("n02", "n04", "n05", "n11", "n13"):
+            self.assertEqual(states[n], "not_run")
+
+    def test_sample_needs_no_network(self):
+        r = m.run_trial(self.state, NOW, {}, sample=True)
+        self.assertEqual(r["status"], "ok")
+
+    def test_save_run_writes_only_state_dir(self):
+        for n in range(3):
+            self.write_log(n)
+        r = self.run_it(meta=self.meta())
+        m.save_run(r, self.state)
+        self.assertTrue((self.state / "trial.log").is_file())
+        self.assertTrue((self.state / "latest.json").is_file())
+
+    def test_no_apply_or_post_flag(self):
+        with self.assertRaises(SystemExit):
+            m.main(["trial", "--post"])
+
+
+if __name__ == "__main__":
+    unittest.main()

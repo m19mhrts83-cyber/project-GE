@@ -4,12 +4,45 @@
 
 | 項目 | 値 |
 |---|---|
-| task_id | obsidian-bidirectional-20261112 |
+| task_id | アイテム520（余り枠シリーズ③・試運転） |
 | agent_id | 814 |
-| executor | codex |
-| status | running |
-| started_at | 2026-11-12 |
+| executor | claude_code（試運転）／launchd（本線 dashboard-push 12:30・変えない） |
+| status | 試運転（設計中・未決 Q1〜Q7 は松野さんの決定待ち） |
+| started_at | 2026-12-22 |
 | finished_at | |
+
+## 依頼
+
+814 の役目（Jarvis ダッシュボードの投影を更新し、画面が古くならないよう見張る）を具体化する。既存（launchd 12:30 の push・ui_cycle）は壊さず、足りない点検（push ログの 0 バイト／終了行なし／抜けた日・画面ごとの鮮度・`/agent-team` の鮮度）を**読むだけの試運転**で確かめる。手順・範囲は [CLAUDE.md](./CLAUDE.md) §6b・§6c。
+
+試運転: `python3 scripts/jarvis_dashboard_trial_814.py trial`（`--no-remote`／`--sample` あり）
+
+## 完了条件
+
+- [x] `flow.json` を n01〜n13 で埋め、未決（赤）・仮置き（黄）と問い Q1〜Q7（おすすめつき）を並べた
+- [x] `python3 -m unittest scripts/tests/test_dashboard_trial_814.py` が通る（22件）
+- [x] 試運転を1回実行し `~/git-repos/.jarvis_state/814/trial.log` に残した
+- [ ] 未決の問い Q1〜Q7 を松野さんが決める
+- [ ] 決定を本線へ反映（外側の番人・閾値・runner の直し）— 決定後の別 PR
+- [ ] registry を設計中から次の状態へ（Q1〜Q4 決定後）
+- [ ] 必要なとき Slack `#report`／`#consult`／`#ops` に報告
+
+## 成果物
+
+- `scripts/jarvis_dashboard_trial_814.py`・`scripts/tests/test_dashboard_trial_814.py`・`.github/workflows/dashboard-trial-814-test.yml`
+- `flow.json`（n01〜n13・decisions Q1〜Q7）／`flow.md`
+- `~/git-repos/.jarvis_state/814/`（リポの外）
+
+## メモ・障害
+
+- 2026-12-22 試運転は読むだけ。送信0・削除0・本番の表への書き込み0。launchd/GHA の登録は変えていない。既存の push・ui_cycle は呼ばず・変えていない。
+- 実読の結果: 画面5件は目安内、`/agent-team` は約3日前で正常。**12/20 の push ログが 0 バイト**（その日完走したか未確認・既存の点検は OK のまま）。
+
+---
+
+# 別件の記録（814 の役目ではない・2026-12-22 に分離）
+
+以下は 814 の TASK.md に混ざっていた別の案件（Obsidian 読取 API／神大家運営の作業履歴画面／月別 Journal）。中身は消さずに退避した。移す先の社員・案件フォルダは松野さんが決める（flow.json の Q7）。
 
 ## 依頼（2026-11-12追加）
 
