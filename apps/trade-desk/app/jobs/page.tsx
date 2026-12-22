@@ -1,6 +1,8 @@
 import Shell from "@/components/Shell";
 import { createClient } from "@/lib/supabase/server";
 import { readMacWatchStatus } from "@/lib/macWatchStatus";
+import { describeJobFail } from "@/lib/jobFailMessage";
+import { FAIL_JOB_LABEL } from "@/lib/jobFailVisibility";
 
 export const dynamic = "force-dynamic";
 
@@ -11,11 +13,6 @@ const STATUS_JA: Record<string, { label: string; pill: string }> = {
   done: { label: "完了", pill: "owned" },
   failed: { label: "失敗", pill: "failed" },
 };
-
-function firstLine(text: string, max = 80): string {
-  const line = text.split("\n").find((l) => l.trim()) ?? text;
-  return line.length > max ? `${line.slice(0, max)}…` : line;
-}
 
 export default async function JobsPage() {
   const supabase = await createClient();
@@ -45,7 +42,7 @@ export default async function JobsPage() {
         {watch.label}
       </p>
 
-      <div className="card">
+      <div className="card" style={{ overflowX: "auto" }}>
         <table>
           <thead>
             <tr>
@@ -97,14 +94,32 @@ export default async function JobsPage() {
                   <td className="meta" style={{ whiteSpace: "nowrap" }}>
                     {j.created_at?.slice(0, 16).replace("T", " ")}
                   </td>
-                  <td className="meta">
+                  <td className="meta" style={{ minWidth: 200 }}>
                     {j.error_text ? (
-                      <details>
-                        <summary>{firstLine(j.error_text)}</summary>
-                        <pre style={{ whiteSpace: "pre-wrap", margin: "6px 0 0" }}>
-                          {j.error_text}
-                        </pre>
-                      </details>
+                      (() => {
+                        const m = describeJobFail(
+                          j.error_text,
+                          FAIL_JOB_LABEL[j.job_type] || "処理"
+                        );
+                        return (
+                          <>
+                            <div>{m.summary}</div>
+                            <div>次の一手: {m.next}</div>
+                            <details>
+                              <summary>詳細を開く</summary>
+                              <pre
+                                style={{
+                                  whiteSpace: "pre-wrap",
+                                  overflowWrap: "anywhere",
+                                  margin: "6px 0 0",
+                                }}
+                              >
+                                {j.error_text}
+                              </pre>
+                            </details>
+                          </>
+                        );
+                      })()
                     ) : (
                       "—"
                     )}
