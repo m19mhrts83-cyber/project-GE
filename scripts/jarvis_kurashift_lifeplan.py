@@ -1,10 +1,52 @@
 #!/usr/bin/env python3
-"""KURASHIFT lifeplan routine steps.
+"""KURASHIFT ライフプランの定型ステップ（年1〜3回）。
 
+何をする（--step で1つ選ぶ）:
+  ingest_actuals  税フォルダの Zaim 年度サマリー CSV（無ければ明細 CSV）から αβγ／δ不動産を集計する。
+                  dry-run 以外は .jarvis_state/kurashift_lifeplan/<年>_ingest_actuals.json を書き、
+                  Supabase の kurashift_plan_snapshots へ1行入れる（鍵が無ければ入れずに snapshot_saved=false）
+  revise_budget   上の集計と目標（playbook の lifeplan_routine.abg_targets、無ければ 20/60/20）の差を出す
+  update_century  Numbers 正本の場所と有無を出すだけ（更新は Numbers＋相談で手作業）
+  push_zaim       Numbers 正本 → 予算 CSV（numbers_budget_extract.py）。--confirm-apply の時だけ
+                  Zaim 予算へ本番反映（zaim_budget_apply.py --apply --yes）
+  snapshot        計画の目標と直近の集計を Supabase の kurashift_plan_snapshots へ1行入れる
+
+引数（呼び出し元 scripts/jarvis_kurashift_job_worker.py と互換）:
   --step ingest_actuals|revise_budget|update_century|push_zaim|snapshot
-  --year 2025
-  --dry-run
-  --confirm-apply   # push_zaim のみ。Zaim 本番反映（承認必須）
+  --year 2025          既定は前年
+  --dry-run            何も書かない（state・Supabase・CSV・Zaim のどれも）。結果は標準出力だけ
+  --confirm-apply      push_zaim のみ。Zaim 本番反映（承認必須）
+  --zaim-headless      push_zaim --confirm-apply の時、zaim_budget_apply.py に --headless を渡す（任意）
+
+出力:
+  標準出力に結果の JSON と、最後に1行 `KURASHIFT_RESULT:{...}`（job worker が読む）。
+
+必要な設定（環境変数。値はログに出さない。型は config/personal.example.env）:
+  JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY
+      ingest_actuals・snapshot で Supabase に書く時だけ。無ければ書かずに続ける
+  KURASHIFT_LIFEPLAN_TAX_DIR   Zaim の CSV が「<年>年度/」で並ぶ税フォルダ（任意）。無ければ
+      JARVIS_ONEDRIVE_ROOT（無ければ $HOME/Library/CloudStorage/OneDrive-個人用）/ 215_神・大家さん倶楽部/50_税金,確定申告
+  KURASHIFT_LIFEPLAN_NUMBERS   Numbers 正本（任意）。無ければ playbook の numbers.canonical_path
+  KURASHIFT_PLAYBOOK           playbook YAML（任意。無ければ config/trade_theme_playbook.yaml。job worker と共用）
+  KURASHIFT_LIFEPLAN_PYTHON    push_zaim の子スクリプトを動かす Python（任意）。無ければ KURASHIFT_PYTHON →
+      $HOME/selenium_env/venv/bin/python → このスクリプトと同じ Python
+  KURASHIFT_LIFEPLAN_ZAIM_HEADLESS=1   --zaim-headless と同じ（任意）
+
+画面:
+  ingest_actuals・revise_budget・update_century・snapshot はブラウザも画面も使わない（CSV を読むだけ）。
+  push_zaim は画面が要る:
+    - Numbers → CSV は AppleScript で Numbers アプリを動かすので、Mac にログインした画面のセッションが要る
+      （ssh だけ・画面ロック中は失敗しうる）
+    - Zaim 反映は zaim_budget_apply.py がブラウザで保存済みのログインを使って入力する。既定は従来どおり
+      画面ありで、--zaim-headless は任意。ログインが切れている時は画面ありで zaim_budget_apply.py --login
+      をやり直す必要がある（ログイン・本番反映は人の了承の上で）
+
+実行例:
+  cd <リポの根> && set -a && source .env.jarvis_private && set +a
+  python3 scripts/jarvis_kurashift_lifeplan.py --step ingest_actuals --year 2025 --dry-run
+  python3 scripts/jarvis_kurashift_lifeplan.py --step push_zaim --year 2026 --dry-run
+
+テスト: scripts/tests/test_jarvis_kurashift_lifeplan.py（一時フォルダの架空 CSV だけ・通信なし）
 """
 from __future__ import annotations
 
@@ -17,21 +59,74 @@ import subprocess
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 import yaml
 
 REPO = Path(__file__).resolve().parents[1]
-PLAYBOOK = REPO / "config" / "trade_theme_playbook.yaml"
+DEFAULT_PLAYBOOK = REPO / "config" / "trade_theme_playbook.yaml"
 STATE = REPO / ".jarvis_state" / "kurashift_lifeplan"
 ZAIM_SYNC_DIR = (
     REPO / "215_kamiooya" / "C1_cursor" / "finance" / "zaim_budget_sync"
 )
-TAX_DIR = Path(
-    "/Users/matsunomasaharu2/Library/CloudStorage/OneDrive-個人用/"
-    "215_神・大家さん倶楽部/50_税金,確定申告"
-).expanduser()
-PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
+# OneDrive の根からの税フォルダの場所（個人の値ではなく、フォルダ構成の約束）
+TAX_DIR_REL = Path("215_神・大家さん倶楽部") / "50_税金,確定申告"
+DEFAULT_ABG_TARGETS = {
+    "alpha_save_pct": 20,
+    "beta_living_pct": 60,
+    "gamma_self_pct": 20,
+}
+# 子スクリプトのログに混ざっても出さない環境変数（名前にこれを含むもの）
+_SECRET_NAME_PARTS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASS", "EMAIL")
+
+
+def _env(env: Mapping[str, str] | None) -> Mapping[str, str]:
+    return os.environ if env is None else env
+
+
+def _env_path(name: str, env: Mapping[str, str] | None = None) -> Path | None:
+    raw = (_env(env).get(name) or "").strip()
+    return Path(raw).expanduser() if raw else None
+
+
+def onedrive_root(env: Mapping[str, str] | None = None) -> Path:
+    return _env_path("JARVIS_ONEDRIVE_ROOT", env) or (
+        Path.home() / "Library" / "CloudStorage" / "OneDrive-個人用"
+    )
+
+
+def tax_dir(env: Mapping[str, str] | None = None) -> Path:
+    return _env_path("KURASHIFT_LIFEPLAN_TAX_DIR", env) or (onedrive_root(env) / TAX_DIR_REL)
+
+
+def playbook_path(env: Mapping[str, str] | None = None) -> Path:
+    return _env_path("KURASHIFT_PLAYBOOK", env) or DEFAULT_PLAYBOOK
+
+
+def resolve_python(env: Mapping[str, str] | None = None) -> str:
+    for name in ("KURASHIFT_LIFEPLAN_PYTHON", "KURASHIFT_PYTHON"):
+        p = _env_path(name, env)
+        if p and p.exists():
+            return str(p)
+    default = Path.home() / "selenium_env" / "venv" / "bin" / "python"
+    return str(default if default.exists() else Path(sys.executable))
+
+
+def zaim_headless_default(env: Mapping[str, str] | None = None) -> bool:
+    raw = (_env(env).get("KURASHIFT_LIFEPLAN_ZAIM_HEADLESS") or "").strip().lower()
+    return raw in ("1", "true", "yes", "on")
+
+
+def redact(text: str, env: Mapping[str, str] | None = None) -> str:
+    """秘密らしい環境変数の値がログに混ざっていたら伏せる。"""
+    out = text or ""
+    for name, value in _env(env).items():
+        v = (value or "").strip()
+        if len(v) < 6:
+            continue
+        if any(part in name.upper() for part in _SECRET_NAME_PARTS) and v in out:
+            out = out.replace(v, "***")
+    return out
 
 
 def now_iso() -> str:
@@ -39,12 +134,23 @@ def now_iso() -> str:
 
 
 def playbook() -> dict:
-    return yaml.safe_load(PLAYBOOK.read_text(encoding="utf-8")) or {}
+    p = playbook_path()
+    if not p.is_file():
+        return {}
+    return yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+
+
+def abg_targets() -> dict:
+    return (playbook().get("lifeplan_routine") or {}).get("abg_targets") or dict(DEFAULT_ABG_TARGETS)
 
 
 def numbers_path() -> Path:
-    p = Path((playbook().get("numbers") or {}).get("canonical_path") or "")
-    return p
+    override = _env_path("KURASHIFT_LIFEPLAN_NUMBERS")
+    if override:
+        return override
+    raw = str((playbook().get("numbers") or {}).get("canonical_path") or "").strip()
+    # 空のまま Path("") にすると「.」= 存在扱いになるので、置き場の無い名前にする
+    return Path(raw).expanduser() if raw else Path("__numbers_canonical_path_not_set__")
 
 
 def emit_result(obj: dict) -> None:
@@ -62,7 +168,7 @@ def sb_client() -> Any | None:
 
 
 def find_zaim_summary(year: int) -> Path | None:
-    year_dir = TAX_DIR / f"{year}年度"
+    year_dir = tax_dir() / f"{year}年度"
     candidates = [
         year_dir / f"Zaim_ライフプラン_サマリー_{year}年度.csv",
         year_dir / f"Zaim_ライフプラン_サマリー_{year}年度.csv",  # NFKC ゆれ
@@ -77,7 +183,7 @@ def find_zaim_summary(year: int) -> Path | None:
 
 
 def find_zaim_raw(year: int) -> Path | None:
-    p = TAX_DIR / f"{year}年度" / f"Zaim.{year}年度.csv"
+    p = tax_dir() / f"{year}年度" / f"Zaim.{year}年度.csv"
     return p if p.is_file() else None
 
 
@@ -204,11 +310,7 @@ def aggregate_abg(rows: list[dict[str, Any]]) -> dict[str, Any]:
     for k in ("alpha", "beta", "gamma"):
         pct[k] = round(100.0 * expense[k] / living_base, 1) if living_base else None
 
-    targets = (playbook().get("lifeplan_routine") or {}).get("abg_targets") or {
-        "alpha_save_pct": 20,
-        "beta_living_pct": 60,
-        "gamma_self_pct": 20,
-    }
+    targets = abg_targets()
 
     # 19不動産・教育の内訳
     re19_rows = [r for r in by_cat if r["bucket"] == "delta_re" or str(r["category"]).startswith("19")]
@@ -305,7 +407,7 @@ def step_ingest_actuals(year: int, dry_run: bool) -> dict:
     elif raw:
         totals = load_raw_zaim_abg(raw, year)
         living = sum(totals[k] for k in ("alpha", "beta", "gamma")) or 1
-        targets = (playbook().get("lifeplan_routine") or {}).get("abg_targets") or {}
+        targets = abg_targets()
         agg = {
             "income_household_jpy": None,
             "expense_alpha_jpy": totals["alpha"],
@@ -347,9 +449,9 @@ def step_ingest_actuals(year: int, dry_run: bool) -> dict:
         ),
     }
 
-    STATE.mkdir(parents=True, exist_ok=True)
     stamp = STATE / f"{year}_ingest_actuals.json"
     if not dry_run and agg:
+        STATE.mkdir(parents=True, exist_ok=True)
         payload = {**out, "categories": (agg or {}).get("categories") or []}
         stamp.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -376,7 +478,7 @@ def step_ingest_actuals(year: int, dry_run: bool) -> dict:
 
 
 def step_revise_budget(year: int, dry_run: bool) -> dict:
-    abg = (playbook().get("lifeplan_routine") or {}).get("abg_targets") or {}
+    abg = abg_targets()
     stamp = STATE / f"{year}_ingest_actuals.json"
     prev = {}
     if stamp.is_file():
@@ -430,7 +532,9 @@ def step_update_century(year: int, dry_run: bool) -> dict:
     return out
 
 
-def step_push_zaim(year: int, dry_run: bool, *, confirm_apply: bool) -> dict:
+def step_push_zaim(
+    year: int, dry_run: bool, *, confirm_apply: bool, zaim_headless: bool = False
+) -> dict:
     np = numbers_path()
     extract = ZAIM_SYNC_DIR / "numbers_budget_extract.py"
     apply = ZAIM_SYNC_DIR / "zaim_budget_apply.py"
@@ -443,6 +547,7 @@ def step_push_zaim(year: int, dry_run: bool, *, confirm_apply: bool) -> dict:
         "apply_script": str(apply),
         "csv_path": str(out_csv),
         "confirm_apply": confirm_apply,
+        "zaim_headless": zaim_headless,
         "applied": False,
         "live": False,
     }
@@ -459,7 +564,7 @@ def step_push_zaim(year: int, dry_run: bool, *, confirm_apply: bool) -> dict:
         raise SystemExit(out["error"])
 
     STATE.mkdir(parents=True, exist_ok=True)
-    py = str(PY if PY.exists() else sys.executable)
+    py = resolve_python()
     proc = subprocess.run(
         [
             py,
@@ -477,7 +582,7 @@ def step_push_zaim(year: int, dry_run: bool, *, confirm_apply: bool) -> dict:
         timeout=600,
     )
     out["extract_returncode"] = proc.returncode
-    out["extract_log"] = ((proc.stdout or "") + (proc.stderr or ""))[-4000:]
+    out["extract_log"] = redact((proc.stdout or "") + (proc.stderr or ""))[-4000:]
     if proc.returncode != 0:
         out["error"] = "numbers_budget_extract failed"
         print(json.dumps(out, ensure_ascii=False, indent=2))
@@ -507,6 +612,7 @@ def step_push_zaim(year: int, dry_run: bool, *, confirm_apply: bool) -> dict:
             str(year),
             "--apply",
             "--yes",
+            *(["--headless"] if zaim_headless else []),
         ],
         cwd=str(ZAIM_SYNC_DIR),
         capture_output=True,
@@ -514,7 +620,7 @@ def step_push_zaim(year: int, dry_run: bool, *, confirm_apply: bool) -> dict:
         timeout=3600,
     )
     out["apply_returncode"] = proc2.returncode
-    out["apply_log"] = ((proc2.stdout or "") + (proc2.stderr or ""))[-4000:]
+    out["apply_log"] = redact((proc2.stdout or "") + (proc2.stderr or ""))[-4000:]
     out["applied"] = proc2.returncode == 0
     out["live"] = True
     out["note"] = "Zaim 予算へ反映を実行した" if out["applied"] else "Zaim 反映失敗"
@@ -533,11 +639,12 @@ def step_snapshot(year: int, dry_run: bool) -> dict:
             actuals = (json.loads(stamp.read_text(encoding="utf-8")).get("metrics")) or {}
         except json.JSONDecodeError:
             actuals = {}
+    targets = abg_targets()
     metrics = {
         "kind": "plan",
-        "alpha_target_pct": 20,
-        "beta_target_pct": 60,
-        "gamma_target_pct": 20,
+        "alpha_target_pct": targets.get("alpha_save_pct"),
+        "beta_target_pct": targets.get("beta_living_pct"),
+        "gamma_target_pct": targets.get("gamma_self_pct"),
         "label": f"plan_{year}_{date.today().isoformat()}",
         "actuals_ref": actuals,
     }
@@ -559,7 +666,7 @@ def step_snapshot(year: int, dry_run: bool) -> dict:
     return out
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--step",
@@ -579,10 +686,21 @@ def main() -> int:
         action="store_true",
         help="push_zaim で Zaim 本番反映を許可（未指定なら CSV 生成まで）",
     )
-    args = ap.parse_args()
+    ap.add_argument(
+        "--zaim-headless",
+        action="store_true",
+        default=zaim_headless_default(),
+        help="push_zaim --confirm-apply の Zaim 反映を画面なしで（環境変数 KURASHIFT_LIFEPLAN_ZAIM_HEADLESS=1 でも可）",
+    )
+    args = ap.parse_args(argv)
 
     if args.step == "push_zaim":
-        step_push_zaim(args.year, args.dry_run, confirm_apply=args.confirm_apply)
+        step_push_zaim(
+            args.year,
+            args.dry_run,
+            confirm_apply=args.confirm_apply,
+            zaim_headless=args.zaim_headless,
+        )
         return 0
 
     fn = {
