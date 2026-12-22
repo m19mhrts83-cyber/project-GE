@@ -10,8 +10,8 @@
 #   そこに置いているからで、Selenium は呼ばない。PyYAML の入った python3 なら何でも動く。
 #   Mac のログイン中セッションなら画面ロック中でも動く（gh の認証はログインキーチェーンを読む）。
 # 秘密: Supabase の URL と鍵（JARVIS_SUPABASE_URL・JARVIS_SUPABASE_SERVICE_ROLE_KEY）と、
-#   config/schedule_watch.yaml が ${...} で読む個人設定（SCHEDULE_WATCH_LAUNCHD_PREFIX・
-#   SCHEDULE_WATCH_FAMILY_JOB_PREFIX。見本は config/personal.example.env）を、秘密の .env
+#   config/schedule_watch.yaml が ${...} で読む個人設定（SCHEDULE_WATCH_LAUNCHD_PREFIX。
+#   見本は config/personal.example.env）を、秘密の .env
 #   （二層の「共通」側＝リポ直下の .env.jarvis_private）から環境変数として読む。値も読込時の出力もログに出さない。
 #   .env が無くても止まらない（Python 側が Supabase に書けなければ「書けず」と残す）。
 # いつ動く: 30分ごと＋ログイン時（~/Library/LaunchAgents/com.matsunoma.jarvis.schedule-watch.plist が

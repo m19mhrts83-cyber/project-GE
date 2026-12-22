@@ -848,19 +848,33 @@ def report_failure(target: Date, err: str, *, retry: bool, stopped: bool = False
 # --------------------------------------------------------------------------
 # main
 # --------------------------------------------------------------------------
-def _heartbeat_skip(retry: bool) -> None:
-    """録音が無い週は失敗ではなく「空振り」。定時の見張り（schedule_heartbeats）へ zero＋理由で書く
-    （表の結果は ok/zero/alert/error だけ。zero は config/schedule_watch.yaml の zero_ok で 🟡 にもならない）。
-    書けなくても本体は止めない。"""
-    label = "matsunoma.friday.family-meeting-weekly" + ("-retry" if retry else "")
+# 定時の見張り（config/schedule_watch.yaml）の定時ID。launchd のラベルから launchd_prefix を外した残りと同じ
+WATCH_JOB_IDS = {False: "launchd:friday.family-meeting-weekly", True: "launchd:friday.family-meeting-weekly-retry"}
+
+
+def _heartbeat(job_id: str, result: str, note: str, seen: int | None = None) -> None:
+    """定時の見張り（schedule_heartbeats）へ1行書く。書けなくても本体は止めない。"""
+    cmd = [sys.executable, str(Path(__file__).with_name("jarvis_heartbeat.py")), "--job", job_id,
+           "--result", result, "--note", note]
+    if seen is not None:
+        cmd += ["--seen", str(seen)]
     try:
-        subprocess.run(
-            [sys.executable, str(Path(__file__).with_name("jarvis_heartbeat.py")), "--job", f"launchd:{label}",
-             "--result", "zero", "--seen", "0", "--note", "空振り（その日の録音なし）"],
-            timeout=60, check=False, capture_output=True,
-        )
+        subprocess.run(cmd, timeout=60, check=False, capture_output=True)
     except Exception as e:  # noqa: BLE001
         print(f"# heartbeat soft-fail: {e}", file=sys.stderr)
+
+
+def _heartbeat_skip(retry: bool) -> None:
+    """録音が無い週は失敗ではなく「空振り」。定時の見張りへ zero＋理由で書く
+    （表の結果は ok/zero/alert/error だけ。zero は config/schedule_watch.yaml の zero_ok で 🟡 にもならない）。"""
+    _heartbeat(WATCH_JOB_IDS[retry], "zero", "空振り（その日の録音なし）", seen=0)
+
+
+def _heartbeat_done(iso: str) -> None:
+    """その週が完了したら、本番・再試行の両方へ ok を書く。日曜の本番や月曜の再試行が失敗したあと、
+    手で走り直して済ませた週も、次の予定（1週間後）まで 🔴 のまま残らないようにする。"""
+    for job_id in WATCH_JOB_IDS.values():
+        _heartbeat(job_id, "ok", f"{iso} 週は完了（Notion 反映済み）", seen=1)
 
 
 def run(args: argparse.Namespace) -> int:
@@ -994,6 +1008,7 @@ def run(args: argparse.Namespace) -> int:
             + "- 次回: 日曜21:30 自動",
         )
         print(f"# done page={result['page_url']} blocks={result['inserted']}", file=sys.stderr)
+        _heartbeat_done(iso)
         return 0
     except Exception as e:
         save_state(state)
