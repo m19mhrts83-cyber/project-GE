@@ -21,7 +21,13 @@ jobs:
       matrix:
         shell: [powershell.exe, pwsh.exe]
     steps:
+      # リポ全体には Windows の長さ制限を超える名前があるので、使う2ファイルだけ取る
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/vimeo_dropbox_backup.ps1
+            scripts/tests/test_vimeo_dropbox_backup_ps1.py
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
