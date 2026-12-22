@@ -7,7 +7,7 @@
 | task_id | アイテム520（余り枠シリーズ③・試運転） |
 | agent_id | 814 |
 | executor | claude_code（試運転）／launchd（本線 dashboard-push 12:30・変えない） |
-| status | 試運転（設計中・未決 Q1〜Q8 は松野さんの決定待ち） |
+| status | 試運転（設計中・Q1 決定済み・未決 Q2〜Q8 は松野さんの決定待ち） |
 | started_at | 2026-12-22 |
 | finished_at | |
 
@@ -23,7 +23,8 @@
 - [x] `python3 -m unittest scripts/tests/test_dashboard_trial_814.py` が通る（22件）
 - [x] 試運転を1回実行し `~/git-repos/.jarvis_state/814/trial.log` に残した
 - [ ] 未決の問い Q1〜Q8 を松野さんが決める
-- [ ] 決定を本線へ反映（外側の番人・閾値・runner の直し）— 決定後の別 PR
+- [x] Q1=B（12/22）: 外側の番人 GHA を追加（読むだけ・古い時だけ #ops）
+- [ ] 決定を本線へ反映（閾値 Q2・runner の直し Q3）— 決定後の別 PR
 - [ ] registry を設計中から次の状態へ（Q1〜Q4 決定後）
 - [ ] 必要なとき Slack `#report`／`#consult`／`#ops` に報告
 

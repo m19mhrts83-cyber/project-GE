@@ -1,0 +1,45 @@
+name: Jarvis dashboard outer watch 814
+
+# 814 外側の番人（Q1=B・2026-12-22 松野さん）。毎朝、本番の画面の鮮度（sync_meta の *_pushed_at）を読むだけ。
+# 古い／読めない時だけ #ops。正常の日は黙る。Mac が止まっても気づく。書き込みなし。AI 不使用。
+on:
+  schedule:
+    - cron: "0 22 * * *" # 07:00 JST
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "投稿せず判定だけ"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jarvis-dashboard-outer-watch-814
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Read freshness → #ops only when stale
+        env:
+          JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
+          JARVIS_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.JARVIS_SUPABASE_SERVICE_ROLE_KEY }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_WEBHOOK_AI_TEAM_OPS: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_OPS }}
+          IN_DRY: ${{ github.event.inputs.dry_run || 'false' }}
+        run: |
+          set -euo pipefail
+          if [[ "$IN_DRY" == "true" ]]; then
+            python scripts/jarvis_dashboard_outer_watch_814.py
+          else
+            python scripts/jarvis_dashboard_outer_watch_814.py --post
+          fi
