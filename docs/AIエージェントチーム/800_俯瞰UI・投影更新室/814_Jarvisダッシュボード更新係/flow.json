@@ -754,7 +754,7 @@
       "date": "2026-12-22",
       "change": "FlowForge 機械変換の下書きと flow.md を、実物（runner・push ログ・ui_cycle・sync_meta・agentTeamSyncState）で照合して n01〜n13 に埋め直し。未決は mark、問いは decisions Q1〜Q7（本人の決定は未）。試運転 jarvis_dashboard_trial_814.py を追加",
       "by": "Claude（アイテム520・余り枠③）",
-      "pr": ""
+      "pr": 1256
     }
   ],
   "employee_status": "設計中"
