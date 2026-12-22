@@ -3,6 +3,7 @@
 
 手元に偽の Vimeo API とダウンロード先（127.0.0.1）を立て、pwsh でスクリプトを実際に動かす。
 pwsh が無い環境では飛ばす（GitHub の ubuntu ランナーには入っている。PWSH_PATH で場所を指定できる）。
+Windows の標準の PowerShell 5.1 でも、vimeo-backup-windows.yml が PWSH_PATH=powershell.exe で同じテストを回す。
 """
 
 from __future__ import annotations
@@ -125,7 +126,7 @@ class TestPowerShellBackup(unittest.TestCase):
             env["VIMEO_TEST_DISK_FREE"] = str(disk_free)
         return subprocess.run(
             [PWSH, "-NoProfile", "-NonInteractive", "-File", str(SCRIPT), *args, "-Dest", str(self.dest)],
-            capture_output=True, text=True, env=env, timeout=120,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=180,
         )
 
     def ok(self, *args: str, **kw) -> str:
