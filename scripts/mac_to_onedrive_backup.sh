@@ -8,9 +8,19 @@
 #   丸ごと写しなら写し先の中身を読まない。変わっていない物は大きさ・時刻で飛ばすので、読みもダウンロードもしない。
 # 失敗した元は、エラーのファイル名を1つだけ記録の行に出す（例: orca-bots=失敗(rc1:001/MEMORY.md mmap)）。
 # 試験用の上書き: MAC_ONEDRIVE_RSYNC（rsync の場所）・MAC_ONEDRIVE_NOTIFY（失敗の知らせ）
+# 実体化: -W にしても launchd の回だけ「mmap: Resource deadlock avoided」が残った（12/23 03:30 は2つの元が rc1。
+#   同じ日 08:25 に手で回すと全部 ok）。launchd 配下はオンラインのみのファイルの実体化が既定で無効なので、
+#   WeStudy の runner と同じく有効にしてから自分を起動し直す（子の rsync にも引き継がれる・アイテム589）。
 set -uo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+MATERIALIZE="${MAC_ONEDRIVE_MATERIALIZE:-$REPO_DIR/scripts/macos_materialize_dataless.py}"
+if [[ -n "${MAC_ONEDRIVE_MATERIALIZE_REEXEC:-}" ]]; then
+  unset MAC_ONEDRIVE_MATERIALIZE_REEXEC
+elif [[ "$OSTYPE" == darwin* && -f "$MATERIALIZE" ]]; then
+  export MAC_ONEDRIVE_MATERIALIZE_REEXEC=1
+  exec /usr/bin/python3 "$MATERIALIZE" /bin/zsh "${0:A}" "$@"
+fi
 MAIN="$HOME/git-repos"   # Mac だけの状態（.jarvis_state 等）は main checkout にある。worktree からでもここを見る
 DRY=""; [[ "${1:-}" == "--dry-run" ]] && DRY="-n"
 DEST_ROOT="${MAC_ONEDRIVE_DEST:-$HOME/Library/CloudStorage/OneDrive-個人用/90_Macの写し}"

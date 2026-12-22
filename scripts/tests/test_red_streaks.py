@@ -61,6 +61,16 @@ class ParseTest(unittest.TestCase):
         o2 = R.parse_message("【111 パートナー連絡整理：やり取りを集める】0件｜件:—")[0]
         self.assertEqual(o2.color, "green")
 
+    def test_long_head_is_cut_to_stable_key(self):
+        # 失敗の中身まで1行に入った知らせ。鍵が200字を超えると upsert 全体が落ちる（2026-12-23・アイテム589）
+        detail = "orca-bots=失敗(rc1:001/skills/x/SKILL.md mmap) " + "jarvis-state=失敗(rc1:a.json mmap) " * 6
+        a = R.parse_message(f"【ops】夜のOneDrive写しが失敗: {detail}（記録: ~/Library/Logs/x.log）\n判定: 🔴 失敗")
+        b = R.parse_message("【ops】夜のOneDrive写しが失敗: agent-handoff=失敗(rc1) " + "y" * 120 + "\n判定: 🔴 失敗")
+        self.assertEqual([o.key for o in a], ["夜のOneDrive写しが失敗"])
+        self.assertEqual([o.key for o in b], ["夜のOneDrive写しが失敗"])
+        self.assertLessEqual(len(R.cap_key("x" * 500)), R.KEY_MAX)
+        self.assertEqual(R.cap_key("000 短い見出し: 中身"), "000 短い見出し: 中身")
+
     def test_skip_summaries(self):
         self.assertEqual(R.parse_message("【大佐｜夜の総まとめ】12/17（木）\n・:red_circle:618 資産記録: x"), [])
 

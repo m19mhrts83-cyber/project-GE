@@ -124,7 +124,23 @@ def norm_head(head: str) -> str:
     h = re.sub(r"\s+", " ", h).strip(" ｜|")
     if re.match(r"^\d{3} ", h):
         h = re.sub(r"係$", "", h)  # 「715 家族会議週次係」と「715 家族会議週次」は同じ
-    return ALIASES.get(h, h)
+    h = ALIASES.get(h, h)
+    return cap_key(h)
+
+
+KEY_HEAD_MAX = 80   # これより長い見出しは、中身（「…が失敗: 〜」の後ろ）まで入った1行とみなす
+KEY_MAX = 200       # red_signal_events.signal_key の check（1〜200字）と同じ
+
+
+def cap_key(h: str) -> str:
+    """長い1行の見出しを、日ごとに変わらない鍵にする。
+    例「夜のOneDrive写しが失敗: orca-bots=失敗(rc1:…) …」→「夜のOneDrive写しが失敗」。
+    200字を超える鍵は DB の check で投稿全体の upsert を落とす（2026-12-23 red-streaks.yml が失敗・アイテム589）。"""
+    if len(h) > KEY_HEAD_MAX:
+        m = re.match(r"^(.+?)\s*[:：]\s", h + " ")
+        if m and m.group(1).strip():
+            h = m.group(1).strip()
+    return h if len(h) <= KEY_MAX else h[: KEY_MAX - 1] + "…"
 
 
 def color_of(token: str | None) -> str | None:
@@ -181,7 +197,7 @@ def parse_message(text: str) -> list[Obs]:
             cause = [x for x in ok if re.match(r"^\s*[-・]?\s*(原因|エラー)\s*[:：]", x)]
             detail = (cause or ok or [""])[0]
         hb = REPORT_HEAD.match(head)
-        key = f"{hb.group(1)} {hb.group(2).strip()}" if hb else norm_head(head)
+        key = cap_key(f"{hb.group(1)} {hb.group(2).strip()}") if hb else norm_head(head)
         if key:
             out[key] = Obs(key, color_of(m.group(1)) or "white", short(detail or rest), "A")
         break

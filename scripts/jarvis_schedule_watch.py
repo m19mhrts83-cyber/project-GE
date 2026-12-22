@@ -307,11 +307,16 @@ _LAST: dict[str, Any] = {}  # 直近の Orca の一覧（1回きりの期限切�
 BOT_RE = re.compile(r"^★?(\d{3})(.*?)_(.+)$")
 
 
+# 動いている途中の Orca の状態。ここで数えると、あとで completed になっても 🔴 が次の予定まで残る
+# （dispatching のまま拾った週1の回が1週間 🔴 だった。2026-12-23 アイテム589）
+ORCA_IN_PROGRESS = ("pending", "queued", "prechecking", "dispatching", "dispatched", "launching", "starting", "running")
+
+
 def orca_event(run: dict[str, Any], seen_re: re.Pattern[str]) -> dict[str, Any] | None:
     """Orca の1回分 → {at, result, seen, woke, ref, why}。動いている途中の回は None。"""
     at = _ms(run.get("scheduledFor")) or _ms(run.get("createdAt"))
     st = str(run.get("status") or "")
-    if not at or st in ("pending", "running", "dispatched", "queued"):
+    if not at or st in ORCA_IN_PROGRESS:
         return None
     pre = run.get("precheckResult") or {}
     seen = None
@@ -473,6 +478,16 @@ def fold(job: dict[str, Any], st: dict[str, Any], keep_days: int, now: datetime)
     evs = sorted(job.get("events") or [], key=lambda e: e["at"])
     for e in evs:
         day = e["at"].astimezone(JST).date().isoformat()
+        if e.get("ref") and e["ref"] in known and e["ref"] == st.get("last_ref") and st.get("last_from") == "collector" \
+                and e["result"] != st.get("last_result"):
+            # 最後に数えた回の結果が、あとで変わった（途中の状態で拾った回が completed になった等）。最後の結果だけ直す
+            d = days.get(day)
+            if d and st.get("last_result") in ("error", "alert") and e["result"] not in ("error", "alert"):
+                d["fails"] = max(0, int(d.get("fails") or 0) - 1)
+            elif d and e["result"] in ("error", "alert") and st.get("last_result") not in ("error", "alert"):
+                d["fails"] = int(d.get("fails") or 0) + 1
+            st.update({"last_result": e["result"], "last_why": e.get("why")})
+            continue
         if day < cut or (e.get("ref") in known if e.get("ref") else bool(cursor and e["at"] <= cursor)):
             continue
         d = days.setdefault(day, {"runs": 0, "fails": 0})

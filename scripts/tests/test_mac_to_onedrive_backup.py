@@ -27,6 +27,13 @@ class StaticTest(unittest.TestCase):
         self.assertNotIn("--delete", line)
         self.assertNotIn("--checksum", line)
 
+    def test_reexecs_with_materialize_before_rsync(self):
+        # launchd の回だけ mmap で止まる（アイテム589）。rsync より前に実体化を有効にして起動し直す
+        body = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("macos_materialize_dataless.py", body)
+        self.assertLess(body.index('exec /usr/bin/python3 "$MATERIALIZE"'), body.index('"$RSYNC" -a'))
+        self.assertIn("unset MAC_ONEDRIVE_MATERIALIZE_REEXEC", body)
+
 
 @unittest.skipUnless(shutil.which("zsh"), "zsh が無い")
 class RunTest(unittest.TestCase):
