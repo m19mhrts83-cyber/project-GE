@@ -1,4 +1,4 @@
-# 【設計中】615 円動向報告係
+# 【運用確認】615 円動向報告係
 
 USD/JPY の推移をグラフ付きで報告する係。**売買推奨・ポジション指図はしない**（報告＋見立てのみ）。
 
@@ -21,4 +21,3 @@ USD/JPY の推移をグラフ付きで報告する係。**売買推奨・ポジ�
 - **フローの正**: [Jarvis ダッシュボード /agent-team/615](https://jarvis-dashboard-amber.vercel.app/agent-team/615)と、このフォルダの [`flow.json`](./flow.json)（図は [`flow.md`](./flow.md)）
 - 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
 <!-- flow-source:end -->
-
