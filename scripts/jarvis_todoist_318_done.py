@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import urllib.parse
 import urllib.request
@@ -28,6 +29,10 @@ DONE_CHECK_DAYS = 7  # ② で回答がなく止まっている物へ済み検�
 EVIDENCE_WINDOW_DAYS = 30  # 根拠を探す期間
 MAX_EVIDENCE = 3  # 1件に付ける根拠リンクの上限
 MIN_TERMS = 2  # 合致に要る特徴語の数（題が特徴語1つだけの時は長い語1つ＋完了の手がかり）
+# 根拠の優先順（件590）。Orca のアイテムの done と GitHub PR のマージを、送信メール・Slack より先に付ける
+SOURCE_PRIORITY = ("orca", "github", "slack", "gmail")
+RELATES_MAX = 40  # 「何に関係するか」の短い文に入れる題・件名の長さ
+ORCA_RUN_CAP = 60  # Orca の run を読む上限（古い方は読まない）
 DONE_LABEL = "済みらしい"
 REPO_SLUG = "m19mhrts83-cyber/project-GE"
 SLACK_CHANNELS = ("hub", "report", "consult", "ops")  # config/slack_ai_team_hub.yaml のキー。各ボットの報告が出る所
@@ -97,19 +102,69 @@ def match_doc(title: str, doc: dict[str, Any]) -> bool:
     return False
 
 
+def _short(text: Any, n: int = RELATES_MAX) -> str:
+    one = re.sub(r"\s+", " ", URL_RE.sub(" ", str(text or ""))).strip()
+    return one if len(one) <= n else one[:n] + "…"
+
+
+def relates_of(doc: dict[str, Any]) -> str:
+    """根拠が「何に関係するか」が分かる短い文（根拠リンクの横に残す）。"""
+    src = str(doc.get("source") or "")
+    text = _short(doc.get("title") or doc.get("text"))
+    if src == "orca":
+        return f"Orca のアイテムが done: {text}"
+    if src == "github":
+        num = f"#{doc['number']} " if doc.get("number") else ""
+        return f"GitHub PR {num}がマージ済み: {text}"
+    if src == "gmail":
+        return f"送信したメール: {text}"
+    return f"Slack の報告: {text}"
+
+
+def _priority(source: str) -> int:
+    return SOURCE_PRIORITY.index(source) if source in SOURCE_PRIORITY else len(SOURCE_PRIORITY)
+
+
 def find_evidence(title: str, docs: list[dict[str, Any]], *, cap: int = MAX_EVIDENCE) -> list[dict[str, str]]:
-    out: list[dict[str, str]] = []
-    for d in docs:
-        if match_doc(title, d):
-            out.append({"source": str(d["source"]), "url": str(d["url"]), "when": str(d.get("when") or "")[:10]})
-            if len(out) >= cap:
-                break
-    return out
+    """合致した根拠を、Orca の done → GitHub のマージ → Slack → 送信メールの順に cap 件まで。"""
+    hits = [d for d in docs if match_doc(title, d)]
+    hits.sort(key=lambda d: _priority(str(d.get("source") or "")))  # 同じ種類の中は読み込み順のまま
+    return [
+        {"source": str(d["source"]), "url": str(d["url"]), "when": str(d.get("when") or "")[:10], "relates": relates_of(d)}
+        for d in hits[:cap]
+    ]
 
 
 # ---------------------------------------------------------------------------
 # 読み口（読むだけ）
 # ---------------------------------------------------------------------------
+
+
+class OrcaSource:
+    """Orca のアイテム（orchestration task）のうち done（completed）の物。読むだけ（orca CLI）。"""
+
+    name = "orca"
+
+    def __init__(self, runner: Callable[[list[str]], str] | None = None, run_cap: int = ORCA_RUN_CAP):
+        self._run = runner or self._default
+        self._cap = run_cap
+
+    @staticmethod
+    def _default(argv: list[str]) -> str:
+        exe = shutil.which("orca") or "/Applications/Orca.app/Contents/Resources/bin/orca"
+        return subprocess.run([exe, *argv], capture_output=True, text=True, timeout=60, check=True).stdout
+
+    def fetch(self, now: datetime) -> list[dict[str, Any]]:
+        runs = json.loads(self._run(["orchestration", "run-list", "--json"]) or "{}")["result"]["runs"][: self._cap]
+        docs: list[dict[str, Any]] = []
+        for r in runs:
+            rid = str(r["id"])
+            res = json.loads(self._run(["orchestration", "task-list", "--run", rid, "--status", "completed", "--json"]) or "{}")["result"]
+            for t in res.get("tasks") or []:
+                if t.get("status") == "completed" and t.get("title"):
+                    docs.append({"source": "orca", "title": str(t["title"]), "text": str(t["title"]), "when": "",
+                                 "url": f"orca://orchestration/{rid}/{t['id']}", "strong_done": True})
+        return docs
 
 
 class GitHubSource:
@@ -251,6 +306,7 @@ def default_sources(env: dict[str, str], repo: Path) -> list[DocSource]:
     except Exception:  # noqa: BLE001
         ch = {}
     return [
+        OrcaSource(),
         GitHubSource(),
         SlackSource((env.get("SLACK_BOT_TOKEN") or "").strip(), ch, ws),
         GmailSource(_gmail_tokens(env)),
@@ -291,9 +347,11 @@ def stuck_owner_ids(hist_tasks: dict[str, Any], active_ids: set[str]) -> list[st
 
 
 def format_done_comment(evidence: list[dict[str, str]], run_id: str, id_label: str, prefix: str) -> str:
-    lines = [f"{prefix}{DONE_LABEL}", "要約: Gmail・Slack・GitHub に終わった跡がある（318 は閉じない。大佐が確かめて閉じる）", "根拠:"]
+    lines = [f"{prefix}{DONE_LABEL}", "要約: Orca・GitHub・Slack・Gmail に終わった跡がある（318 は閉じない。大佐が確かめて閉じる）", "根拠:"]
     for e in evidence:
         lines.append(f"- {e['source']} {e.get('when', '')} {e['url']}".rstrip())
+        if e.get("relates"):
+            lines.append(f"  → {e['relates']}")
     lines.append(f"{id_label}{run_id}")
     return "\n".join(lines)
 
@@ -322,7 +380,7 @@ def write_list(root: Path, hist_tasks: dict[str, Any], active_by_id: dict[str, d
     os.replace(tmp, root / "done_likely.json")
     md = [f"# 済みらしい一覧（{now.date().isoformat()}・318）", "", doc["note"], ""]
     for r in rows:
-        md.append(f"- [{r['title']}]({r['url']}) — 根拠: " + " ／ ".join(f"{e['source']} {e['url']}" for e in r["evidence"]))
+        md.append(f"- [{r['title']}]({r['url']}) — 根拠: " + " ／ ".join(f"{e.get('relates') or e['source']} {e['url']}" for e in r["evidence"]))
     if not rows:
         md.append("（今は無し）")
     (root / "done_likely.md").write_text("\n".join(md) + "\n", encoding="utf-8")
