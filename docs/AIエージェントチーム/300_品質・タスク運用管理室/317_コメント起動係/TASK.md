@@ -47,7 +47,8 @@ flow.json U1〜U4の各1問と選択肢を参照。registry・スケジュール
 
 - task_id: task_295790cc4039
 - executor: Chappy（Codex）
-- status: PR準備完了（CI確認・旧PRのクローズ待ち）
+- status: done（未マージ・担当の確認待ち）
 - 最新mainから新ブランチを作り、#1230の差分を履歴を使わず当て直す。公開用の記録は固有情報を伏せ、元コメントを引用しない。
 - 完了条件: gateCardReplaceのテスト・ビルド成功、新PRのチェック緑を確認して#1230を閉じる。新PRはマージしない。
 - 検証: gateCardReplace 4件成功、npm run build成功（型チェック・静的生成を含む）。
+- 新PR: #1271。コード変更HEADのGitHubチェック5件成功、対象外2件skipを確認後、#1230を指定コメント付きでクローズ。旧ブランチは保持。最終文書更新のチェックはPRで確認する。
