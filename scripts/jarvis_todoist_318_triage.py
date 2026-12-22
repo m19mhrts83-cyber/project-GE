@@ -68,9 +68,12 @@ HOLD_AFTER_DEFER_DAYS = 14  # /313/bulk で「残す」を選んだら、この�
 MAX_TASKS = 15  # 1日に分類・着手する件数の上限（2026-11-27 件119: 5→15）
 MAX_MINUTES = 90  # 1回の実行の上限（15件に合わせて60→90）
 WORK_MAX_MINUTES = 60  # ①の作業（自律実行）に新しく着手してよい時間の上限。これを過ぎたら新しく着手しない
-OLD_PICK_STALE = 3  # 毎回、30日以上変化がない物から拾う件数
+# 古い物の拾い方の設定。正本は config/todoist_318_pick.yaml（ここは読めない時の既定値）
+OLD_PICK_STALE = 3  # 毎回、期日ありで OLD_DAYS 日以上変化がない物から拾う件数
 OLD_PICK_NODUE = 3  # 毎回、期限なしの古い物から拾う件数
 OLD_DAYS = 30
+OLD_PICK_COOLDOWN_DAYS = 30  # 一度拾った物を拾い直さない日数
+PICK_CONFIG = REPO / "config" / "todoist_318_pick.yaml"
 COMMENT_FETCH_CAP = 30  # 変化確認でコメントを読む上限（API の呼びすぎ防止。残りは繰越）
 DEADLINE_SOON_DAYS = 3
 OWN_COMMENT_PREFIX = "【318】"  # 自分のコメントは変化に数えない（Phase 3 の循環防止）
@@ -629,17 +632,40 @@ def last_change_day(t: dict, row: dict[str, Any]) -> date | None:
     return max([d for d in (_added_or_updated(t), _d(str(row.get("last_evaluated") or "")[:10])) if d], default=None)
 
 
+def load_pick_settings(path: Path | None = None) -> dict[str, int]:
+    """古い物の拾い方の設定（config/todoist_318_pick.yaml）。読めない・形が違う項目は既定値（拾いを止めない）。"""
+    out = {"old_stale_per_day": OLD_PICK_STALE, "old_days": OLD_DAYS,
+           "old_cooldown_days": OLD_PICK_COOLDOWN_DAYS, "old_nodue_per_day": OLD_PICK_NODUE}
+    try:
+        import yaml  # type: ignore  # noqa: PLC0415
+
+        data = yaml.safe_load((path or PICK_CONFIG).read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001
+        return out
+    for k in out:
+        v = data.get(k) if isinstance(data, dict) else None
+        if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+            out[k] = v
+    return out
+
+
 def pick_old(
     tasks: list[dict], user_id: str, today: date, history: dict[str, Any], exclude: set[str],
+    settings: dict[str, int] | None = None,
 ) -> list[tuple[dict, str]]:
-    """毎回拾う古い物（見る範囲を「期限今日以前」だけにしない・2026-11-27 件119）。
+    """毎回拾う古い物（見る範囲を「期限今日以前」だけにしない・2026-11-27 件119／2026-12-23 件590）。
 
-    - old_stale: 期限（今日より先）か締切があって、30日以上変化がない物 3件
-    - old_nodue: 期限なしで作成から30日以上たった物 3件
-    どちらも「最後に見た日が古い物から」順に拾うので、毎回同じ件に偏らず一巡する。
+    - old_stale: 期限か締切があって、old_days 日以上変化がない物 old_stale_per_day 件。**動きが古い順**。
+      期限が過ぎた物（毎日の候補に入っている物）も対象にする（以前は候補を除いたので、残るのは「期限が先」だけだった）。
+      一度拾った物は old_cooldown_days 日は拾い直さない（同じ候補が毎日ループして見えるのを避ける）
+    - old_nodue: 期限なしで作成から old_days 日以上たった物 old_nodue_per_day 件。最後に見た日が古い物から
+    件数・日数は config/todoist_318_pick.yaml（load_pick_settings）。
     """
+    cfg = settings or load_pick_settings()
+    n_stale, n_nodue = cfg["old_stale_per_day"], cfg["old_nodue_per_day"]
+
     def eligible(t: dict) -> bool:
-        if t.get("checked") or t.get("is_deleted") or t.get("completed_at") or str(t.get("id")) in exclude:
+        if t.get("checked") or t.get("is_deleted") or t.get("completed_at"):
             return False
         return t.get("responsible_uid") in (None, "", user_id)
 
@@ -647,14 +673,22 @@ def pick_old(
         row = history.get(str(t.get("id"))) or {}
         return (str(row.get("last_examined") or ""), str(last_change_day(t, row) or ""), str(t.get("id")))
 
-    cutoff = today - timedelta(days=OLD_DAYS)
-    stale = [t for t in tasks if eligible(t) and (due_of(t) or deadline_of(t))
+    def stale_order(t: dict) -> tuple:
+        return (str(last_change_day(t, history.get(str(t.get("id"))) or {}) or ""), str(t.get("id")))
+
+    def cooling(t: dict) -> bool:
+        last = _d(str((history.get(str(t.get("id"))) or {}).get("last_old_pick") or ""))
+        return last is not None and (today - last).days < cfg["old_cooldown_days"]
+
+    cutoff = today - timedelta(days=cfg["old_days"])
+    stale = [t for t in tasks if eligible(t) and (due_of(t) or deadline_of(t)) and not cooling(t)
              and (lc := last_change_day(t, history.get(str(t.get("id"))) or {})) is not None and lc <= cutoff]
-    picked: list[tuple[dict, str]] = [(t, "old_stale") for t in sorted(stale, key=order)[:OLD_PICK_STALE]]
+    picked: list[tuple[dict, str]] = [(t, "old_stale") for t in sorted(stale, key=stale_order)[:n_stale]]
     taken = {str(t.get("id")) for t, _ in picked}
-    nodue = [t for t in tasks if eligible(t) and str(t.get("id")) not in taken and not due_of(t) and not deadline_of(t)
+    nodue = [t for t in tasks if eligible(t) and str(t.get("id")) not in taken and str(t.get("id")) not in exclude
+             and not due_of(t) and not deadline_of(t)
              and (ad := _d(t.get("added_at"))) is not None and ad <= cutoff]
-    picked += [(t, "old_nodue") for t in sorted(nodue, key=order)[:OLD_PICK_NODUE]]
+    picked += [(t, "old_nodue") for t in sorted(nodue, key=order)[:n_nodue]]
     return picked
 
 
@@ -1115,7 +1149,8 @@ def execute(
         old_picks = pick_old(active, user_id, today, hist_tasks, {str(t.get("id")) for t in ranked})
         run["counts"]["picked_old_stale"] = sum(1 for _, k in old_picks if k == "old_stale")
         run["counts"]["picked_old_nodue"] = sum(1 for _, k in old_picks if k == "old_nodue")
-        work_list: list[tuple[dict, str]] = [(t, "") for t in ranked] + old_picks
+        picked_ids = {str(t.get("id")) for t, _ in old_picks}
+        work_list: list[tuple[dict, str]] = [(t, "") for t in ranked if str(t.get("id")) not in picked_ids] + old_picks
         checked_changed: set[str] = set()  # 今回、変化があって見直した件（済み検出の対象）
         capped = False
 
@@ -1181,6 +1216,8 @@ def execute(
             )
             snap_id = _snap_id(snap)
             status, changed = detect_change(tid, snap, basis)
+            if pick == "old_stale":
+                hist_tasks.setdefault(tid, {})["last_old_pick"] = today.isoformat()  # 読めた時だけ記録（拾い直しを避ける）
             row = hist_tasks.get(tid) or {}
             if status == "changed" and "owner_answer" in changed and basis.owner_answers.get(tid):
                 status = "answered"  # 新しい本人回答。一緒に変わった期限などは回答の反映とみなし、すぐ聞き直さない
@@ -1190,6 +1227,11 @@ def execute(
                     status = "answered"  # 初めて見る件でも、最近の本人回答の待ち期間中なら聞かない
             elif status == "unchanged" and row.get("recheck_on") and today.isoformat() >= str(row["recheck_on"]):
                 status, changed = "recheck", ["recheck_on"]
+            elif (status == "unchanged" and pick == "old_stale"
+                  and not (row.get("recheck_on") and today.isoformat() < str(row["recheck_on"]))):
+                # 件590: 30日以上動きの無い期日ありの物は「変化なし」で飛ばさず、1日 old_stale_per_day 件まで分類し直す。
+                # 拾い直しは old_cooldown_days 日あける（pick_old）。本人の「残す」回答中・待ち期間中は上の分岐で別扱い
+                status, changed = "recheck", ["old_pick"]
             entry["status"] = status
             entry["snapshot_id"] = snap_id
             if status == "answered":
