@@ -3,7 +3,7 @@
   "agent_id": "814",
   "flow_id": "814-dashboard-update",
   "title": "Jarvisダッシュボード更新係（814）作業フロー",
-  "version": "2026-12-22 第2稿（既存の稼働と穴を実物で照合・未決 Q1〜Q7・試運転）",
+  "version": "2026-12-22 第2稿（既存の稼働と穴を実物で照合・未決 Q1〜Q8・試運転）",
   "reference_date": "2026-12-22",
   "purpose": "毎日 12:30 に Mac が投影（triage・watch・cards・finance など）を更新し、既存の点検が最新ログの時刻だけ見て問題時に #ops へ知らせる（稼働中）。足りない点検（push ログの 0 バイト・終了行なし・抜けた日、画面ごとの鮮度、/agent-team の同期、Mac が止まった日に気づく外側の番人）を、読むだけの試運転で確かめる。AI は使わない（ルールだけ）。",
   "plain": {
@@ -24,7 +24,7 @@
     "owner_judges": [
       "異常の時の対応",
       "画面ごとの古さの目安",
-      "外側の番人を置くか（Q1〜Q7）"
+      "外側の番人を置くか（Q1〜Q8）"
     ]
   },
   "state": "draft",
@@ -747,6 +747,25 @@
       "answered_by": "",
       "answered_at": "",
       "answered_where": ""
+    },
+    {
+      "order": 8,
+      "id": "Q8",
+      "nodes": "n06・n09",
+      "item": "過去に見つけた push ログの穴（例: 12/20 の 0 バイト）を、試運転・判定で毎回 failed にし続けるか、『既知（初回検出日つき）』として partial に下げるか",
+      "reason": "穴は直近3日を見るため 12/23 まで消えず、直した後も毎回 failed になる。毎回 failed だと新しい異常が埋もれる一方、既知にして黙らせると見落としにもなる",
+      "options": [
+        "A: 毎回 failed（初回検出日は付けない）",
+        "B: 初回検出日つきの『既知』として partial にし、新しい穴だけ failed。既知は一覧に出し続け、直近3日の窓を外れたら自然に消える",
+        "C: 手で『対応済み』にするまで failed"
+      ],
+      "recommend": "B（既知は消さず日付つきで残すので見落としにくく、新しい異常が埋もれない）",
+      "if_held": "今のまま（A: 毎回 failed）",
+      "answer": "",
+      "answer_text": "",
+      "answered_by": "",
+      "answered_at": "",
+      "answered_where": ""
     }
   ],
   "review_log": [
@@ -755,6 +774,11 @@
       "change": "FlowForge 機械変換の下書きと flow.md を、実物（runner・push ログ・ui_cycle・sync_meta・agentTeamSyncState）で照合して n01〜n13 に埋め直し。未決は mark、問いは decisions Q1〜Q7（本人の決定は未）。試運転 jarvis_dashboard_trial_814.py を追加",
       "by": "Claude（アイテム520・余り枠③）",
       "pr": 1256
+    },
+    {
+      "date": "2026-12-22",
+      "change": "試運転2回目で出た finance『時刻が読めない』を調査。原因は書き手ではなく試運転の parse_ts（Python 3.9 が小数5桁を読めない）。parse_ts を直しテストを追加。push ログ0バイトの扱いを未決 Q8 として追加（本人の決定は未）",
+      "by": "Claude（アイテム520・余り枠③ bugfix）"
     }
   ],
   "employee_status": "設計中"

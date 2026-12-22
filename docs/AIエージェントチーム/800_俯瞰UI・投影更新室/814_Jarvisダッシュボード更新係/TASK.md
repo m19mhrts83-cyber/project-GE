@@ -7,7 +7,7 @@
 | task_id | アイテム520（余り枠シリーズ③・試運転） |
 | agent_id | 814 |
 | executor | claude_code（試運転）／launchd（本線 dashboard-push 12:30・変えない） |
-| status | 試運転（設計中・未決 Q1〜Q7 は松野さんの決定待ち） |
+| status | 試運転（設計中・未決 Q1〜Q8 は松野さんの決定待ち） |
 | started_at | 2026-12-22 |
 | finished_at | |
 
@@ -19,10 +19,10 @@
 
 ## 完了条件
 
-- [x] `flow.json` を n01〜n13 で埋め、未決（赤）・仮置き（黄）と問い Q1〜Q7（おすすめつき）を並べた
+- [x] `flow.json` を n01〜n13 で埋め、未決（赤）・仮置き（黄）と問い Q1〜Q8（おすすめつき）を並べた
 - [x] `python3 -m unittest scripts/tests/test_dashboard_trial_814.py` が通る（22件）
 - [x] 試運転を1回実行し `~/git-repos/.jarvis_state/814/trial.log` に残した
-- [ ] 未決の問い Q1〜Q7 を松野さんが決める
+- [ ] 未決の問い Q1〜Q8 を松野さんが決める
 - [ ] 決定を本線へ反映（外側の番人・閾値・runner の直し）— 決定後の別 PR
 - [ ] registry を設計中から次の状態へ（Q1〜Q4 決定後）
 - [ ] 必要なとき Slack `#report`／`#consult`／`#ops` に報告
@@ -30,7 +30,7 @@
 ## 成果物
 
 - `scripts/jarvis_dashboard_trial_814.py`・`scripts/tests/test_dashboard_trial_814.py`・`.github/workflows/dashboard-trial-814-test.yml`
-- `flow.json`（n01〜n13・decisions Q1〜Q7）／`flow.md`
+- `flow.json`（n01〜n13・decisions Q1〜Q8）／`flow.md`
 - `~/git-repos/.jarvis_state/814/`（リポの外）
 
 ## メモ・障害
