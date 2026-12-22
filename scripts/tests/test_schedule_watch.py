@@ -171,6 +171,11 @@ class OrcaEventTest(unittest.TestCase):
     def test_running_is_skipped(self):
         self.assertIsNone(self.ev("running"))
 
+    def test_dispatching_is_in_progress_not_error(self):
+        # 2026-12-19 の週1の回を dispatching の間に拾い、🔴「Orca の状態 dispatching」が1週間残った（アイテム589）
+        self.assertIsNone(self.ev("dispatching"))
+        self.assertEqual(self.ev("dispatch_failed")["result"], "error")
+
 
 class FoldTest(unittest.TestCase):
     def test_counts_once_and_keeps_late_runs(self):
@@ -183,6 +188,29 @@ class FoldTest(unittest.TestCase):
         d = st["days"]["2026-12-11"]
         self.assertEqual((d["runs"], d["seen"], d["woke"]), (3, 6, 3))
         self.assertEqual(st["last_run_at"], jst(2026, 12, 11, 11).isoformat())
+
+    def test_last_run_result_is_corrected_when_it_changes(self):
+        # 前の版で途中の状態を error と数えた回が、いまは completed。最後の結果と失敗数を直す
+        now = jst(2026, 12, 23, 5)
+        at = jst(2026, 12, 19, 9, 20)
+        st = {"last_run_at": at.isoformat(), "last_result": "error", "last_why": "Orca の状態 dispatching",
+              "last_ref": "orca run 3", "last_from": "collector", "cursor": at.isoformat(), "refs": ["orca run 3"],
+              "days": {"2026-12-19": {"runs": 1, "fails": 1, "woke": 0}}}
+        sw.fold({"events": [{"at": at, "result": "ok", "seen": None, "woke": 1, "ref": "orca run 3", "why": None}]}, st, 35, now)
+        self.assertEqual((st["last_result"], st["last_why"]), ("ok", None))
+        self.assertEqual(st["days"]["2026-12-19"]["runs"], 1)
+        self.assertEqual(st["days"]["2026-12-19"]["fails"], 0)
+        # 同じ結果のまま・前の回は触らない
+        sw.fold({"events": [{"at": at, "result": "ok", "seen": None, "woke": 1, "ref": "orca run 3", "why": None}]}, st, 35, now)
+        self.assertEqual(st["days"]["2026-12-19"]["fails"], 0)
+
+    def test_older_run_change_does_not_touch_last_result(self):
+        now = jst(2026, 12, 23, 5)
+        a, b = jst(2026, 12, 12, 9, 20), jst(2026, 12, 19, 9, 20)
+        st = {"last_run_at": b.isoformat(), "last_result": "ok", "last_ref": "orca run 3", "last_from": "collector",
+              "cursor": b.isoformat(), "refs": ["orca run 2", "orca run 3"], "days": {}}
+        sw.fold({"events": [{"at": a, "result": "error", "seen": None, "woke": 0, "ref": "orca run 2", "why": "x"}]}, st, 35, now)
+        self.assertEqual(st["last_result"], "ok")
 
     def test_no_ref_uses_cursor(self):
         st = {}
