@@ -1,6 +1,6 @@
 name: Yen rate watch (615)
 
-# 615 円動向報告係 — USD/JPY 公開API取得・グラフ・/yen 投影（Slack は取得失敗の時だけ・売買指図なし）
+# 615 円動向報告係 — USD/JPY 公開API取得・検証・グラフ・/yen 投影（Slack は取得失敗・検証失敗・急変 ±3% の時だけ #ops・売買指図なし）
 
 on:
   schedule:
@@ -26,7 +26,17 @@ jobs:
       - name: Install deps
         run: pip install -q matplotlib pyyaml
 
-      - name: Fetch chart and report
+      # 前回の件数（検証の急減チェック）と知らせ済みの急変の取引日を次回へ持ち越す（2026-12-22 Q2・Q3）。
+      # 中身は公開の相場値と件数・日付だけ（秘密なし）
+      - name: Restore 615 state
+        uses: actions/cache/restore@v4
+        with:
+          path: .jarvis_state/yen_rate_watch.json
+          key: yen-rate-state-${{ github.run_id }}
+          restore-keys: |
+            yen-rate-state-
+
+      - name: Fetch, validate, chart and report
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_WEBHOOK_AI_TEAM_REPORT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_REPORT }}
@@ -37,8 +47,17 @@ jobs:
           JARVIS_YEN_RATE_WATCH_DISABLE: ${{ vars.JARVIS_YEN_RATE_WATCH_DISABLE }}
         run: |
           set -euo pipefail
-          # --apply で reports + /yen 投影（Secret 無ければ soft-skip）
+          # 取得→検証（failed は書かずに #ops・Q1 B/Q2 A）→ --apply で reports + /yen 投影（Secret 無ければ soft-skip）
+          # 急変（前日比 ±3% 以上）は #ops に1回だけ（Q3 C）。予備取得は一部成功で記録のみ（Q4 A）
           python scripts/jarvis_yen_rate_watch.py --apply --push --with-news
+
+      - name: Save 615 state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .jarvis_state/yen_rate_watch.json
+          key: yen-rate-state-${{ github.run_id }}
+        continue-on-error: true
 
       - name: Upload chart artifact
         if: always()

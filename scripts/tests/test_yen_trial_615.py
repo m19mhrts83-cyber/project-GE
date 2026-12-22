@@ -112,5 +112,26 @@ class Trial(Base):
         self.assertEqual(before, set(m.REPO.glob("docs/**/615_円動向報告係/reports/*")))
 
 
+    def test_spike_would_notify_once(self):
+        rows = series()
+        rows[-1] = {**rows[-1], "close": 160.0, "high": 160.0, "low": 160.0}
+        r = self.run_it(lambda: (rows, "yahoo"))
+        self.assertTrue(r["summary"]["would_notify_ops"])
+        self.assertFalse(r["summary"]["spike"]["repeat"])
+        m.save_run(r, self.state)
+        r2 = self.run_it(lambda: (rows, "yahoo"))
+        self.assertTrue(r2["summary"]["spike"]["repeat"])
+        self.assertFalse(r2["summary"]["would_notify_ops"])
+
+    def test_partial_does_not_notify(self):
+        r = self.run_it(lambda: (series(), "frankfurter"))
+        self.assertFalse(r["summary"]["would_notify_ops"])
+
+    def test_validate_failed_would_notify(self):
+        r = self.run_it(lambda: (series(last_gap=10), "yahoo"))
+        self.assertEqual(r["status"], "failed")
+        self.assertTrue(r["summary"]["would_notify_ops"])
+
+
 if __name__ == "__main__":
     unittest.main()
