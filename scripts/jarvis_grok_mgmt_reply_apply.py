@@ -1,19 +1,44 @@
 #!/usr/bin/env python3
 """管理会社・事前確認への返信を estate Gmail から拾い、判定案＋返信下書きを出す。
 
+何をする:
+  estate の Gmail（API・読むだけ）で直近 N 日の受信を探し、管理会社台帳
+  （config/kurashift_mgmt_vendor_list.yaml・jarvis_kurashift_mgmt_vendor_list.py が読む）の
+  contacted/replied の相手に当たるメールについて、NG/OK らしさの判定案を出す。
+  --write-drafts で判定・返信下書きの MD を作る。メールは送らない（送信は本人承認後に別の手順）。
+  --apply かつ --dry-run なしのときだけ、NG と判定したものを台帳で skip にし、sync（--apply）を呼ぶ。
+  画面は使わない（Gmail API と YAML だけ。Selenium・ブラウザ・ロック解除は不要＝headless で動く）。
+  既定の Python が ~/selenium_env の venv なのは Mac の共通 venv を使い回しているだけ。
+
 方針（2026-08-27）:
   - 初回事前確認（定型）: 送信前確認不要（S9）
-  - 2回目以降の返信メール: 下書きを出し、松野承認後のみ送信（対外確認）
+  - 2回目以降の返信メール: 下書きを出し、本人承認後のみ送信（対外確認）
   - 空室対象にするか（vacancy_listing_ok）は人手確定 → YAML → Supabase sync
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_grok_mgmt_reply_apply.py --days 14 --dry-run
-  ~/selenium_env/venv/bin/python scripts/jarvis_grok_mgmt_reply_apply.py --days 14 --write-drafts
+呼び出し元: scripts/jarvis_morning_mac_refresh.py（--days 7 --dry-run・朝の Mac 更新）。手でも動かす:
+  python3 scripts/jarvis_grok_mgmt_reply_apply.py --days 14 --dry-run        # 判定案を表示だけ
+  python3 scripts/jarvis_grok_mgmt_reply_apply.py --days 14 --write-drafts   # 下書き MD も作る
   # 判定確定後:
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_mgmt_vendor_list.py \\
+  python3 scripts/jarvis_kurashift_mgmt_vendor_list.py \\
     --mark ID --status replied --vacancy-listing-ok true
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_mgmt_vendor_sync.py --apply
+  python3 scripts/jarvis_kurashift_mgmt_vendor_sync.py --apply
 
+読むもの:
+  - Gmail トークン: 215_kamiooya/C1_cursor/1b_Cursorマニュアル/token_estate.json
+    （JARVIS_MGMT_REPLY_TOKEN で差し替え可。期限切れなら更新して同じ所へ書き戻す）
+  - 管理会社台帳（上記 YAML）
+  - 個人の値（--write-drafts のときだけ。どれか欠けたら始める前に止める・終了コード 2）:
+      OWNER_NAME（呼び名・「〇〇です」）／PERSONAL_NAME（署名の氏名）／GMAIL_ESTATE_EMAIL（送信元・署名）
+      … 環境変数 → .env.jarvis_private（jarvis_personal_config.personal_value）。見本は config/personal.example.env
+      携帯番号 … config/owner_contact.private.json（jarvis_private_config.owner_mobile）
+書くもの:
+  - 状態: .jarvis_state/mgmt_precheck_reply.json（JARVIS_MGMT_REPLY_STATE で差し替え可。--dry-run でも提案を残す）
+  - 下書き: .jarvis_state/mgmt_reply_drafts/（JARVIS_MGMT_REPLY_DRAFT_DIR で差し替え可）
+  - --apply 時だけ: 管理会社台帳の更新と sync の呼び出し（Supabase へ反映）
+設定（環境変数・省略時は従来どおり）:
+  JARVIS_PYTHON  sync を呼ぶ Python（既定 ~/selenium_env/venv/bin/python、無ければ今の Python）
+
+テスト: scripts/tests/test_grok_mgmt_reply_apply.py（Gmail・台帳・sync は偽物）
 使用アカウント: estate / Gmail API
 """
 from __future__ import annotations
@@ -21,6 +46,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import os
 import re
 import subprocess
 import sys
@@ -29,15 +55,31 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from google.auth.transport.requests import Request
-from google.oauth2.credentials import Credentials
-from googleapiclient.discovery import build
-
 REPO = Path(__file__).resolve().parents[1]
 MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
-STATE_PATH = REPO / ".jarvis_state" / "mgmt_precheck_reply.json"
-DRAFT_DIR = REPO / ".jarvis_state" / "mgmt_reply_drafts"
-PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
+
+
+def _env_path(name: str, default: Path) -> Path:
+    raw = (os.environ.get(name) or "").strip()
+    return Path(os.path.expanduser(raw)) if raw else default
+
+
+STATE_PATH = _env_path("JARVIS_MGMT_REPLY_STATE", REPO / ".jarvis_state" / "mgmt_precheck_reply.json")
+DRAFT_DIR = _env_path("JARVIS_MGMT_REPLY_DRAFT_DIR", REPO / ".jarvis_state" / "mgmt_reply_drafts")
+TOKEN_PATH = _env_path("JARVIS_MGMT_REPLY_TOKEN", MANUAL / "token_estate.json")
+# Mac の共通 venv（ホーム基準）。無い環境ではいま動いている Python で sync を呼ぶ
+_MAC_PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
+
+
+def resolve_python() -> Path:
+    """sync 用の Python: JARVIS_PYTHON → ~/selenium_env の venv → 今の Python。"""
+    explicit = (os.environ.get("JARVIS_PYTHON") or "").strip()
+    if explicit:
+        return Path(os.path.expanduser(explicit))
+    return _MAC_PY if _MAC_PY.exists() else Path(sys.executable)
+
+
+PY = resolve_python()
 LIST_SCRIPT = REPO / "scripts" / "jarvis_kurashift_mgmt_vendor_list.py"
 SYNC_SCRIPT = REPO / "scripts" / "jarvis_kurashift_mgmt_vendor_sync.py"
 SCOPES = [
@@ -47,11 +89,28 @@ SCOPES = [
 
 sys.path.insert(0, str(REPO / "scripts"))
 import jarvis_private_config as private_config  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
 from jarvis_kurashift_mgmt_vendor_list import (  # noqa: E402
     ensure_precheck_fields,
     load_list,
     mark_vendor,
 )
+
+
+# 下書きに入れる個人の値（公開リポに書かない）。--write-drafts のときだけ必要
+SIGNATURE_KEYS = ("OWNER_NAME", "PERSONAL_NAME", "GMAIL_ESTATE_EMAIL")
+
+
+def signature_values() -> dict[str, str]:
+    """下書きの呼び名・署名・送信元。1つでも欠けたら PrivateConfigError（値は出さない）。"""
+    vals = {k: (personal_value(k) or "").strip() for k in SIGNATURE_KEYS}
+    missing = [k for k, v in vals.items() if not v]
+    if missing:
+        raise private_config.PrivateConfigError(
+            f"{'/'.join(missing)} が未設定です（環境変数か .env.jarvis_private。見本 config/personal.example.env）"
+        )
+    vals["mobile"] = private_config.owner_mobile()
+    return vals
 
 
 def now_iso() -> str:
@@ -88,7 +147,12 @@ def save_state(state: dict[str, Any]) -> None:
 
 
 def gmail_service():
-    path = MANUAL / "token_estate.json"
+    # Google のライブラリはここでだけ読む（判定・下書きのテストを入れずに走らせるため）
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+
+    path = TOKEN_PATH
     if not path.is_file():
         raise FileNotFoundError(f"token not found: {path}")
     creds = Credentials.from_authorized_user_file(str(path), SCOPES)
@@ -207,37 +271,38 @@ def match_vendors(
     return hits
 
 
-def draft_reply_body(*, vendor_name: str, intent: str, their_snippet: str) -> str:
-    """2回目以降用の返信下書き（送信は松野承認後）。"""
+def draft_reply_body(
+    *, vendor_name: str, intent: str, their_snippet: str, sig: dict[str, str] | None = None
+) -> str:
+    """2回目以降用の返信下書き（送信は本人承認後）。sig は signature_values() の値。"""
+    sig = sig or signature_values()
+    greet = f"お世話になります。{sig['OWNER_NAME']}です。\n\n"
+    footer = f"{sig['PERSONAL_NAME']}\n{sig['GMAIL_ESTATE_EMAIL']}\n{sig['mobile']}\n"
     if intent == "ng":
         return (
             f"{vendor_name} 御中\n\n"
-            "お世話になります。松野です。\n\n"
-            "ご丁寧なご返信ありがとうございます。\n"
+            + greet
+            + "ご丁寧なご返信ありがとうございます。\n"
             "ご事情承知いたしました。また機会がございましたらよろしくお願いいたします。\n\n"
-            "松野真治\n"
-            "matsuno.estate@gmail.com\n"
-            f"{private_config.owner_mobile()}\n"
+            + footer
         )
     # ok / unclear — 空室対象可否の確認を深掘りしつつ礼
     return (
         f"{vendor_name} 御中\n\n"
-        "お世話になります。松野です。\n\n"
-        "ご返信ありがとうございます。\n"
+        + greet
+        + "ご返信ありがとうございます。\n"
         "今後空室が出た際のご紹介・募集のご協力について、引き続きお願いできれば幸いです。\n"
         "戸別管理についても、差し支えなければ可否だけお知らせください。\n\n"
         "資料フォルダは初回メールの Drive リンクをご覧ください。\n"
         "追加で必要な情報があればお申し付けください。\n\n"
-        "松野真治\n"
-        "matsuno.estate@gmail.com\n"
-        f"{private_config.owner_mobile()}\n"
-        "\n"
+        + footer
+        + "\n"
         "---\n"
         f"（相手文面抜粋）{their_snippet[:200]}\n"
     )
 
 
-def write_draft(prop: dict[str, Any]) -> Path:
+def write_draft(prop: dict[str, Any], sig: dict[str, str] | None = None) -> Path:
     DRAFT_DIR.mkdir(parents=True, exist_ok=True)
     vid = str(prop.get("vendor_id") or "unknown")
     safe = re.sub(r"[^\w\-一-龥]+", "_", vid)[:80]
@@ -252,10 +317,13 @@ def write_draft(prop: dict[str, Any]) -> Path:
         f'--mark {vid} --status skip --vacancy-listing-ok false '
         f'--note "precheck_reply:ng"'
     )
+    sig = sig or signature_values()
+    owner = sig["OWNER_NAME"]
     body = draft_reply_body(
         vendor_name=str(prop.get("vendor_name") or ""),
         intent=intent,
         their_snippet=str(prop.get("snippet") or ""),
+        sig=sig,
     )
     text = (
         f"# 管理会社返信 — 判定・返信下書き\n\n"
@@ -266,19 +334,19 @@ def write_draft(prop: dict[str, Any]) -> Path:
         f"- intent_guess: **{intent}**\n"
         f"- vacancy_listing 提案: **{vac}**（review=人手確定）\n"
         f"- gmail_id: `{prop.get('message_id')}`\n\n"
-        f"## 判定（松野へ）\n\n"
+        f"## 判定（{owner}へ）\n\n"
         f"空室対策メールの対象に含めますか？\n\n"
         f"- OK なら:\n```\n{mark_ok}\n```\n"
         f"- NG なら:\n```\n{mark_ng}\n```\n"
         f"確定後: `jarvis_kurashift_mgmt_vendor_sync.py --apply`\n\n"
         f"## 返信メール下書き（2回目以降 · **承認後のみ送信**）\n\n"
-        f"From: matsuno.estate@gmail.com\n"
+        f"From: {sig['GMAIL_ESTATE_EMAIL']}\n"
         f"To: （相手 From）\n"
         f"Subject: Re: {prop.get('subject')}\n\n"
         f"```\n{body}```\n\n"
         f"## 送信ルール\n\n"
         f"- 初回事前確認（定型）: 確認不要\n"
-        f"- 本下書き（2回目以降）: **松野承認後**に Jarvis が送信\n"
+        f"- 本下書き（2回目以降）: **{owner}承認後**に Jarvis が送信\n"
     )
     path.write_text(text, encoding="utf-8")
     return path
@@ -290,6 +358,7 @@ def run(
     apply: bool,
     dry_run: bool,
     write_drafts: bool,
+    sig: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     print("使用アカウント: estate / Gmail API（管理会社・事前確認返信）")
     state = load_state()
@@ -343,7 +412,7 @@ def run(
         }
         proposals.append(prop)
         if write_drafts:
-            p = write_draft(prop)
+            p = write_draft(prop, sig)
             draft_paths.append(str(p))
             prop["draft_path"] = str(p)
 
@@ -409,9 +478,10 @@ def main() -> int:
     )
     args = ap.parse_args()
     dry = args.dry_run or not args.apply
+    sig = None
     if args.write_drafts:
         try:
-            private_config.owner_mobile()  # 途中で止まらないよう、始める前に確かめる
+            sig = signature_values()  # 途中で止まらないよう、始める前に確かめる
         except private_config.PrivateConfigError as e:
             print(f"# {e}", file=sys.stderr)
             return private_config.EXIT_CODE
@@ -420,6 +490,7 @@ def main() -> int:
         apply=bool(args.apply),
         dry_run=dry,
         write_drafts=bool(args.write_drafts),
+        sig=sig,
     )
     return 0
 
