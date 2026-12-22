@@ -1880,8 +1880,12 @@ def build_held_consult(
     who = writer or lane_sender(lane)
     who_at = sender_mention(who)
     offers = lane_offers(lst)
+    # 色は 🟡（2026-12-23・続く赤の決まり①④）: 束は次の社へ進み、答えが無くても送る前提なので
+    # 「今日だれかが手を打たないと損が出る」赤ではない。#consult の既定（🔴）に任せると
+    # 毎日の保留が /kpi/red の「516 S2」の赤を延ばし続けるので、判定行を明示する。
     lines = [
         f"【consult】516 業者開拓フォロー｜{label}",
+        sig.head_line("yellow", "保留の理由待ち（送り手）"),
         "2回以上渡して1日たっても送った記録が無い社があります。再依頼を止めて次の社に進めます。",
     ]
     for v in vendors[:5]:
