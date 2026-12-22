@@ -328,9 +328,10 @@ def parse_kpi_cards(page):
 
 def parse_red_streaks(page):
     """/kpi/red の「今赤」の表（最初の表）。解消した赤（details の中）は読まない。"""
-    head = page.split("<details", 1)[0]
+    # RSC の生データ（<script> の中の JSON）にも同じ語があるので、先に除いて日時の形だけ拾う
+    head = re.sub(r"<script\b.*?</script>", "", page.split("<details", 1)[0], flags=re.S)
     table = element(head, "table", "prop-event-table") or ""
-    collected = re.search(r"最後に集めた時刻\s*(?:<!-- -->)?\s*([^<・]+)", head)
+    collected = re.search(r"最後に集めた時刻\s*(?:<!-- -->)?\s*(\d{1,2}/\d{1,2}\s+\d{1,2}:\d{2})", head)
     rows = []
     for m in re.finditer(r"<tr( class=\"red-over\")?>(.*?)</tr>", table.split("<tbody>", 1)[-1], re.S):
         cells = re.findall(r"<td[^>]*>(.*?)</td>", m[2], re.S)

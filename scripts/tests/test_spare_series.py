@@ -227,6 +227,17 @@ class KpiSeriesTest(unittest.TestCase):
         self.assertTrue(reds[1]["owner_wait"])
         self.assertTrue(reds[2]["lowered"])
 
+
+    def test_red_collected_ignores_rsc_payload(self):
+        # /kpi/red は <head> の RSC の JSON にも「最後に集めた時刻」がある。日時だけを拾う（アイテム589）
+        rsc = ('<html><head><script>self.__next_f.push([1,"[\\"$\\",\\"span\\",null,{\\"children\\":'
+               '[\\"最後に集めた時刻 \\",\\"12/22 19:53\\",\\"\\"]}]"])</script></head><body>')
+        _, collected = ss.parse_red_streaks(rsc + RED_HTML + "</body></html>")
+        self.assertEqual(collected, "12/22 09:00")
+
+    def test_red_collected_none_when_no_time(self):
+        _, collected = ss.parse_red_streaks('<section>最後に集めた時刻 <!-- -->—</section>')
+        self.assertIsNone(collected)
     def test_order_red_streak_yellow_unconnected_and_skips_owner_wait(self):
         items, skipped = self.items()
         self.assertEqual([i["id"] for i in items], ["card:a_red", "red:r1", "card:c_yel", "red:r3", "card:e_none"])
