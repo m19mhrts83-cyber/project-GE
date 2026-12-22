@@ -20,6 +20,7 @@ Phase 3 準備として【318】コメント（`--write-comments`）と 10:30 �
 - 実装: `scripts/jarvis_todoist_318_triage.py`（本体）・`scripts/jarvis_todoist_318_handoff.py`（Phase 2 の部品）・`scripts/jarvis_todoist_318_comment.py`（【318】コメント）・`scripts/jarvis_todoist_morning_slot.py`（朝枠の排他）／基準: `config/todoist_318_criteria.yaml`／テスト: `scripts/tests/test_todoist_318_triage.py`・`test_todoist_318_phase2.py`・`test_todoist_318_phase3.py`
 - 10:30 の移管: [`移管手順_10時30分.md`](./移管手順_10時30分.md)（止める順番・戻し方。launchd は 2026-11-23 登録済み）
 - 関係: 起票は [312](../312_Todoist起票整理係/CLAUDE.md)、済み・やめるの週の整理（金曜）は [313](../313_完了候補確認係/CLAUDE.md)、コメント起動は [317](../317_コメント起動係/CLAUDE.md)
+- 判断待ちの #consult は件数1行＋判定行（2026-12-23）: 正常な答え待ちは🟡、実際の締切（deadline）が近い・超過した件だけ🔴（[77_](../../77_続いている赤_KPI_20261218.md)）。予定日（due）や滞留日数では赤にしない。締切の近さは `config/todoist_318_notifications.yaml` の `deadline_soon_days`（【差し替え】・既定3日）。取得・送信失敗などの既存の障害通知は維持。
 
 ## 人に渡す時に変える所
 

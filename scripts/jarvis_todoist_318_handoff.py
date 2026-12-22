@@ -18,7 +18,7 @@ FlowForge flow_HMy15MUxWiSpw5QgAPYa_8e4 のノード対応:
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -289,14 +289,34 @@ def handoff_map(doc: Any, now: datetime) -> dict[str, dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-def consult_text(new_cards: list[dict[str, Any]], total: int, url: str) -> str:
+def consult_text(
+    new_cards: list[dict[str, Any]], total: int, url: str, *,
+    pending_cards: list[dict[str, Any]] | None = None, today: date | None = None,
+) -> str:
     """#consult へ出す件数1行（2026-12-21 松野さん U3=A）。
 
     ② の答えは Watch で答えられる DM（答え待ちの番号選択・n13）が主。#consult には題を並べず、
-    新しく待ちに入った件数と合計、まとめて答える受け口（/313/bulk）だけを1行で出す。
+    件数と受け口の1行に判定行を添える。正常な判断待ちは黄、実際の締切が近い件だけ赤。
+    既存の待ちも含めて判定し、due（予定日）や滞留日数では赤にしない。
     """
+    import yaml  # noqa: PLC0415
+
+    config_path = Path(__file__).resolve().parents[1] / "config" / "todoist_318_notifications.yaml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    days = config["deadline_soon_days"]
+    if type(days) is not int or days < 0:
+        raise ValueError("deadline_soon_days は0以上の整数が必要")
+    today = today or datetime.now(timezone(timedelta(hours=9))).date()
+    urgent = 0
+    for card in pending_cards if pending_cards is not None else new_cards:
+        try:
+            deadline = date.fromisoformat(str(card.get("deadline") or "")[:10])
+        except ValueError:
+            continue  # 不明な締切を推測で赤にしない
+        urgent += deadline <= today + timedelta(days=days)
+    signal = f"🔴 締切間近・超過 {urgent}件" if urgent else "🟡 判断待ち（処理は正常）"
     return (f"【318 Todoist消化係：判断待ち】新しく{len(new_cards)}件（待ち 合計{total}件）"
-            f"｜答えは DM の番号で（Watch で可）｜まとめては <{url}|/313/bulk>")
+            f"｜答えは DM の番号で（Watch で可）｜まとめては <{url}|/313/bulk>\n判定: {signal}")
 
 
 def stale_report_line(counts: dict[str, int]) -> str:
