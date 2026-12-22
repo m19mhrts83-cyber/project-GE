@@ -11,6 +11,7 @@ import {
   tokenOk,
 } from "@/lib/propertyGateAction";
 import { handleConsultActionGet } from "@/lib/consultActionLink";
+import { gateReplaceBlocks } from "@/lib/gateCardReplace";
 import {
   extractVrModalBody,
   handleVrBlockAction,
@@ -536,20 +537,18 @@ export async function POST(request: NextRequest) {
         : ok
           ? "見送りにしました"
           : "見送り更新に失敗";
+    // 保留リマインド（複数件）では押した行だけ差し替え、他の件のボタンを残す
     const replaceBody = {
       replace_original: true,
       text: `${icon} ${result.message}`,
-      blocks: [
-        {
-          type: "section",
-          text: {
-            type: "mrkdwn" as const,
-            text: `${icon} *${title}*\n${result.message}${
-              result.job_id ? `\njob_id=\`${result.job_id}\`` : ""
-            }`,
-          },
-        },
-      ],
+      blocks: gateReplaceBlocks({
+        messageBlocks: messageObj.blocks,
+        blockId: String(act.block_id || ""),
+        icon,
+        title,
+        message: result.message,
+        jobId: result.job_id,
+      }),
     };
     if (responseUrl) {
       await postResponseUrl(responseUrl, replaceBody);
