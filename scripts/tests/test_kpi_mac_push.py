@@ -79,6 +79,11 @@ class OwnerWaitAllTest(unittest.TestCase):
                 self.desk(subject="【架空】お知らせ", from_email="info@example.com"), self.desk(created_at="壊れた")]
         self.assertEqual(m.desk_wait_days(rows, NOW), [2.0])
 
+    def test_desk_days_short_fraction(self):
+        # 小数秒が5桁（末尾0が省かれた）行も落とさない（Python 3.9 で手動実行した時）
+        rows = [self.desk(created_at="2026-12-06T03:00:00.68633+00:00"), self.desk(created_at="2026-12-06T03:00:00Z")]
+        self.assertEqual(m.desk_wait_days(rows, NOW), [2.0, 2.0])
+
     def test_combined_median(self):
         cw = m.combined_wait([0.5, 4.0], [2.0, 9.0])
         self.assertEqual((cw["value"], cw["n"], cw["over3"], cw["orca_n"], cw["desk_n"]), (3.0, 4, 2, 2, 2))

@@ -18,6 +18,7 @@ import {
   waitPrev,
   weekRangesJst,
   waitDays,
+  ageSnapshotDays,
   waitStats,
   type HeartbeatLite,
   CF_PATH_TARGET_YEARS,
@@ -1456,8 +1457,9 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
 
   /* K. 判断待ちの日数（アイテム457） */
   {
-    const orcaDays = mac?.wait?.orca_days;
-    const orcaOk = Array.isArray(orcaDays);
+    const orcaOk = Array.isArray(mac?.wait?.orca_days);
+    // 写しの時刻から今までを足して、デスクと同じ「今まで」の日数にそろえる（アイテム589）
+    const orcaDays = orcaOk ? ageSnapshotDays(mac!.wait!.orca_days as number[], mac?.generated_at, now) : null;
     const deskRows = ((deskRes.data || []) as { id?: string | null; lane?: string | null; kind?: string | null; subject?: string | null; from_email?: string | null; original_body?: string | null; payload?: Record<string, unknown> | null; created_at?: string | null }[]).filter(
       (r) => !String(r.id || "").startsWith("re-vendor-") && !(r.payload && (r.payload as Record<string, unknown>).re_vendor_reply) && deskWorthy(r),
     );
@@ -1465,6 +1467,8 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
     const deskDays = deskRows.map((r) => waitDays(r.created_at, now)).filter((v): v is number => v != null);
     const all = [...(orcaOk ? (orcaDays as number[]) : []), ...(deskOk ? deskDays : [])];
     const st = waitStats(all);
+    const orcaOver3 = orcaOk ? waitStats(orcaDays as number[]).over3 : 0;
+    const deskOver3 = deskOk ? waitStats(deskDays).over3 : 0;
     const missing = [!orcaOk ? "Orca の Needs you（Mac の写しが未着）" : "", !deskOk ? "デスクの確認待ち（取得失敗）" : ""].filter(Boolean);
     // 推移・前週比は合算（Orca＋デスク）の記録だけで出す。Orca だけの kpi_wait_median_days とは物差しが違うので混ぜない
     const histAll = extraMet.filter((r) => r.metric === WAIT_ALL_METRIC).map((r) => ({ day: r.recorded_at, value: Number(r.value) }));
@@ -1491,7 +1495,11 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
         ? "どちらの元も読めませんでした"
         : `Orca の Needs you ${orcaOk ? (orcaDays as number[]).length : "記録なし"}件・デスクの確認待ち ${deskOk ? deskRows.length : "取得失敗"}件` +
           (wp.note && orcaPrev != null ? `。参考: 先週の Orca だけの中央値 ${orcaPrev}日（物差しが違うので比べない）` : ""),
-      issue: missing.length ? `${missing.join("・")}を数えられていない` : st.over3 > 0 ? `3日を超えて待っている判断が ${st.over3}件（目標 0）` : null,
+      issue: missing.length
+        ? `${missing.join("・")}を数えられていない`
+        : st.over3 > 0
+          ? `3日を超えて待っている判断が ${st.over3}件（Orca ${orcaOver3}件・デスク ${deskOver3}件。目標 0）`
+          : null,
       target: "中央値 1日以内・3日超 0件",
       state: none ? "unconnected" : (st.median ?? 0) <= 1 && st.over3 === 0 ? "ok" : "behind",
       delta: null,
@@ -1501,7 +1509,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       stale: !mac?.generated_at,
       source: "Orca のアイテム（status=needs_you・Mac の scripts/jarvis_kpi_mac_push.py）と triage_items（status=pending・人が見るべき物＝lib/deskWorthy）",
       definition:
-        `待ち日数＝Orca は最後に動いた日から、デスクは受け取った日から今まで。取れる物から数える: Orca の Needs you とデスクの確認待ち。Todoist・ループウェアの他の確認待ちはまだ入れていない（取れたら足す）。元が読めない時は 0 にせず「数えられていない」と出す。推移と前週比は合算の中央値（metrics ${WAIT_ALL_METRIC}・Mac の scripts/jarvis_kpi_mac_push.py --push が毎日残す）だけで出す。2026-12-19 までの推移は Orca の分だけ（kpi_wait_median_days）で物差しが違うため、合算の記録が前週分そろうまでは前週比を出さない。`,
+        `待ち日数＝Orca は最後に動いた日から、デスクは受け取った日から今まで（Orca は朝の写しの日数に写した時刻から今までを足す）。取れる物から数える: Orca の Needs you とデスクの確認待ち。Todoist・ループウェアの他の確認待ちはまだ入れていない（取れたら足す）。元が読めない時は 0 にせず「数えられていない」と出す。推移と前週比は合算の中央値（metrics ${WAIT_ALL_METRIC}・Mac の scripts/jarvis_kpi_mac_push.py --push が毎日残す）だけで出す。2026-12-19 までの推移は Orca の分だけ（kpi_wait_median_days）で物差しが違うため、合算の記録が前週分そろうまでは前週比を出さない。`,
       href: "/mail",
     });
   }

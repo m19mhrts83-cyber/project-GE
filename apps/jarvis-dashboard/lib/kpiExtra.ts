@@ -78,6 +78,18 @@ export function waitDays(sinceIso: string | null | undefined, nowMs: number): nu
   return Number.isNaN(t) ? null : Math.max(0, Math.round(((nowMs - t) / DAY) * 10) / 10);
 }
 
+/**
+ * Mac の写し（Orca の Needs you）の待ち日数を「今まで」にそろえる。写しは朝に1回なので、
+ * そのままだとデスク（今の時点で数える）より最大1日近く短く出る。写した時刻から今までを足す。
+ * 写した時刻が読めない時はそのまま返す。
+ */
+export function ageSnapshotDays(days: number[], generatedAt: string | null | undefined, nowMs: number): number[] {
+  const t = generatedAt ? Date.parse(generatedAt) : NaN;
+  if (Number.isNaN(t) || nowMs <= t) return [...days];
+  const add = (nowMs - t) / DAY;
+  return days.map((d) => Math.round((d + add) * 10) / 10);
+}
+
 export function waitStats(days: number[]) {
   return { n: days.length, median: median(days), over3: days.filter((d) => d > 3).length };
 }

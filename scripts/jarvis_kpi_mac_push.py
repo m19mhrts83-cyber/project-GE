@@ -140,6 +140,17 @@ def desk_worthy(r: dict[str, Any]) -> bool:
     return looks_human_mail(str(r.get("from_email") or ""), subject, str(r.get("original_body") or ""))
 
 
+def parse_ts(v: Any) -> datetime | None:
+    """Supabase の日時を読む。Python 3.9 の fromisoformat は小数秒が6桁でないと失敗する
+    （例 .68633・末尾0が省かれた行）。黙って落とすと合算の件数が画面より少なくなるので6桁にそろえる。"""
+    s = str(v or "").strip().replace("Z", "+00:00")
+    s = re.sub(r"\.(\d+)", lambda g: "." + g.group(1)[:6].ljust(6, "0"), s, count=1)
+    try:
+        return datetime.fromisoformat(s)
+    except ValueError:
+        return None
+
+
 def desk_wait_days(rows: list[dict[str, Any]], now: datetime) -> list[float]:
     """デスクの確認待ち（triage_items status=pending・lane partner/general）の待ち日数。業者返信の行は除く（画面と同じ）。"""
     days = []
@@ -147,9 +158,8 @@ def desk_wait_days(rows: list[dict[str, Any]], now: datetime) -> list[float]:
         pl = r.get("payload") if isinstance(r.get("payload"), dict) else {}
         if str(r.get("id") or "").startswith("re-vendor-") or pl.get("re_vendor_reply") or not desk_worthy(r):
             continue
-        try:
-            t = datetime.fromisoformat(str(r.get("created_at")).replace("Z", "+00:00"))
-        except ValueError:
+        t = parse_ts(r.get("created_at"))
+        if t is None:
             continue
         days.append(round(max(0.0, (now - t).total_seconds() / 86_400), 1))
     return sorted(days)

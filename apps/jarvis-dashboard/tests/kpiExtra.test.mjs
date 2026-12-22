@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backupStatus, backupHealth, backupWeekly, median, waitStats, waitDays, buyFunnelFromCounts, weekRangesJst, waitPrev, WAIT_NO_PREV_NOTE, limitHitsWeekly } from '../lib/kpiExtra.ts';
+import { backupStatus, backupHealth, backupWeekly, median, waitStats, waitDays, ageSnapshotDays, buyFunnelFromCounts, weekRangesJst, waitPrev, WAIT_NO_PREV_NOTE, limitHitsWeekly } from '../lib/kpiExtra.ts';
 
 const NOW = Date.parse('2026-12-12T12:00:00+09:00');
 const row = (job_id, o = {}) => ({ job_id, day: '2026-12-12', state: 'green', last_result: 'ok', last_run_at: '2026-12-12T03:00:00+09:00', ...o });
@@ -29,6 +29,9 @@ test('判断待ち: 中央値と3日超', () => {
   assert.deepEqual(waitStats([0.5, 4, 9]), { n: 3, median: 4, over3: 2 });
   assert.equal(waitDays('2026-12-10T12:00:00+09:00', NOW), 2);
   assert.equal(waitDays('壊れた', NOW), null);
+  // 朝の写しの日数に、写した時刻から今までを足す（アイテム589）
+  assert.deepEqual(ageSnapshotDays([0.2, 3], '2026-12-12T00:00:00+09:00', NOW), [0.7, 3.5]);
+  assert.deepEqual(ageSnapshotDays([1], '壊れた', NOW), [1]);
 });
 
 test('買い進め: 週の範囲は月曜0時（日本時間）から次の月曜まで、最後の週は今まで', () => {
