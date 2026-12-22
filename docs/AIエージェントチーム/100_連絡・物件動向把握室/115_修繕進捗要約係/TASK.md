@@ -4,27 +4,49 @@
 
 | 項目 | 値 |
 |---|---|
-| task_id | （Todoist id または run_id） |
+| task_id | task_2025a28fb90b（アイテム520・余り枠③） |
 | agent_id | 115 |
-| executor | cursor / claude_code / gencode / launchd / gha / … |
-| status | queued |
-| started_at | |
+| executor | claude_code（Orca worker） |
+| status | 試運転版ができた（PR のチェック待ち。本番は未決 U1〜U7 の後） |
+| started_at | 2026-12-23 |
 | finished_at | |
 
 ## 依頼
 
-（何をするか。入力は `input/` または外部パス）
+型（114・111）に合わせて流れ図を埋め、試運転（dry-run・送信なし・削除なし・お金なし・本番の表なし）で動く実装とテストを作る。決まっていない所は勝手に決めず、flow に「未決」「仮置き」と印をつけて松野さんに聞く。
 
 ## 完了条件
 
-- [ ] 期待する成果物が `output/`（または記した外部パス）にある
-- [ ] `tests/` のチェックを通す
-- [ ] 必要なとき Slack `#report`／`#consult`／`#ops` に報告
+- [x] flow.json の各工程が埋まり、確定／仮置き／未決の印と根拠がある
+- [x] `python3 -m unittest scripts/tests/test_repair_summary_115.py` が通る
+- [x] 試運転を1回走らせた（記録は `~/.jarvis_state/115/`、下書きは `output/`）
+- [ ] 未決 U1〜U7 の本人判断（下の表）
+- [ ] PR のチェックが緑
 
 ## 成果物
 
-- 
+- `scripts/jarvis_repair_summary_115.py`（dry-run だけ）・`scripts/tests/test_repair_summary_115.py`
+- `flow.json`・`flow.md`・ダッシュボードの写し `apps/jarvis-dashboard/data/agentFlows/115.json`
+- 試運転の出力: `output/dryrun_<日付>_summary.md`・`_slack_draft.txt`（相手の名前が入るため追跡しない）
+
+## 試運転の結果（2026-12-23）
+
+- result=partial（工程7は人の確認待ちのため・工程4は物件の記録に名前が無い連絡があるため）・書き込み 0・失敗 0。
+- 27ファイルを読み、直近30日402件のうち修繕の連絡31件・相手7件・返信待ち3件。
+- おかしな所: 語の一致だけの見分けは空室対策の連絡・LINE グループの書き出しも拾う（U2）。物件の修繕ファイルは索引1行・スレッド2件で、進行中の工事台帳としては空に近い（U4）。判断ログ（115）は0件。
+
+## 松野さんに決めてほしいこと（1問ずつ。おすすめを先頭）
+
+| # | 工程 | 問い | 案 | おすすめ |
+|---|---|---|---|---|
+| U1 | 1 | 毎日10:30の定時の実行基盤 | A launchd（Mac）／B GHA（OneDrive が読めず写しが要る）／C 111 のやり取り更新の後ろに連結 | A |
+| U2 | 2 | 修繕の連絡の見分け方 | A 語の一致だけ（今）／B 物件の修繕ファイルに載った相手だけ／C A かつ B を優先し、A だけは『要確認』 | C |
+| U3 | 5 | 返信待ちの日数と見る期間 | A 3日・30日（今）／B 7日・30日／C 相手ごと | A |
+| U4 | 3・4 | 工事ごとの台帳と突き合わせ | A 台帳を作らず相手ごとの要約（今）／B 修繕の索引表を使い始め人が行を足す／C 別の台帳 | A |
+| U5 | 6・8 | 要約の反映先 | A 反映しない・Slack と output/ だけ／B 修繕の索引表に承認後1行足す／C 別の台帳 | A |
+| U6 | 9 | 報告先 | A #report、返信待ちが出た日だけ #consult／B 全部 #report／C 全部 #consult | A |
+| U7 | 7 | 人が確かめる入口 | A 音声・チャット／B Slack の返信／C 確認なし | A |
 
 ## メモ・障害
 
-- 
+- 流れ図の本人確認は後追い。直しが出たら同じ番号で flow.json・実装へ戻す。

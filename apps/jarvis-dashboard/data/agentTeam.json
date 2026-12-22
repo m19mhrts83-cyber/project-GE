@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22T23:31:44+09:00",
+  "updated": "2026-12-23T01:35:54+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -11,9 +11,9 @@
     "share_id": "uksxiDIzE1AEckKH"
   },
   "counts": {
-    "候補": 13,
+    "候補": 12,
     "設計中": 8,
-    "製作中": 4,
+    "製作中": 5,
     "運用確認": 10,
     "運用": 6,
     "停止": 9
@@ -1346,17 +1346,17 @@
       "department_name": "連絡・物件動向把握室",
       "genre_id": "property",
       "genre_name": "物件",
-      "status": "候補",
+      "status": "製作中",
       "status_detail": "",
-      "status_icon": "⚪",
+      "status_icon": "🟠",
       "report": "report",
       "trigger": "イベント",
       "schedule": "パートナー確認",
       "tool_assigned": "jarvis",
       "tool_fit": "A",
-      "tool_notes": "修繕要約。パートナー確認ついで",
+      "tool_notes": "修繕要約。試運転 jarvis_repair_summary_115.py（読むだけ）。定時・反映先は未決 U1〜U7",
       "note": "",
-      "summary": "（ビルダー叩き台・候補。詳細は CLAUDE.md）",
+      "summary": "パートナーとのやり取りから修繕の連絡を読み、相手ごとの進み具合と返信待ちを要約する（試運転版）",
       "flow_summary": "",
       "builder_tag": "",
       "mixup_kind": "",
@@ -1375,17 +1375,17 @@
           },
           {
             "name": "外部連携（API/MCP）",
-            "level": "△",
-            "detail": ""
+            "level": "×",
+            "detail": "試運転は Gmail・Slack に触らない"
           },
           {
             "name": "CLI",
-            "level": "△",
-            "detail": ""
+            "level": "○",
+            "detail": "`scripts/jarvis_repair_summary_115.py`（読むだけ・AI なし）"
           },
           {
             "name": "ブラウザ",
-            "level": "△",
+            "level": "×",
             "detail": ""
           },
           {
@@ -1407,28 +1407,21 @@
         "trigger_kinds": [
           {
             "id": "human",
-            "on": false,
-            "detail": "人が頼む",
-            "raw": "人が頼む"
+            "on": true,
+            "detail": "人が頼む（試運転は手で run --dry-run）",
+            "raw": "人が頼む（試運転は手で `run --dry-run`）"
           },
           {
             "id": "schedule",
             "on": false,
-            "detail": "時間",
-            "raw": "時間"
+            "detail": "時間（定時の実行基盤は未決 U1。登録していない）",
+            "raw": "時間（定時の実行基盤は未決 U1。登録していない）"
           },
           {
             "id": "event",
             "on": false,
             "detail": "何かが届いたら",
             "raw": "何かが届いたら"
-          },
-          {
-            "id": "event",
-            "on": true,
-            "detail": "パートナー確認",
-            "raw": "",
-            "from_registry": true
           },
           {
             "id": "watch",
@@ -1438,9 +1431,9 @@
           }
         ],
         "trigger_kinds_on": [
-          "event"
+          "human"
         ],
-        "trigger_kinds_label": "イベント",
+        "trigger_kinds_label": "人依頼",
         "triggers_filled": true,
         "when": "パートナー確認",
         "registry_trigger": "イベント",
@@ -14155,7 +14148,7 @@
             {
               "id": "115",
               "name": "修繕進捗要約係",
-              "status": "候補"
+              "status": "製作中"
             },
             {
               "id": "116",

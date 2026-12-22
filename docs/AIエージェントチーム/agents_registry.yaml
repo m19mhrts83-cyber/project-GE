@@ -152,12 +152,12 @@ agents:
     path: 100_連絡・物件動向把握室/115_修繕進捗要約係
     flowforge_id: flow_8Oz3uZqP3nmvAm9-3S4MjiaR
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_8Oz3uZqP3nmvAm9-3S4MjiaR
-    status: 候補
+    status: 製作中
     report: report
     trigger: イベント
     tool_assigned: jarvis
     tool_fit: A
-    tool_notes: 修繕要約。パートナー確認ついで
+    tool_notes: 修繕要約。試運転 jarvis_repair_summary_115.py（読むだけ）。定時・反映先は未決 U1〜U7
     schedule: パートナー確認
   '116':
     name: メール要対応係
