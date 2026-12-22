@@ -113,6 +113,7 @@ $PY scripts/jarvis_cloud_gmail_send.py --account estate --send-draft <draft_id> 
 ## 7. 改善ログ
 
 | 日付 | 変更 |
+| 2026-12-23 | 続く赤の数え方を決まり②⑤に合わせた: 511 の催促下書きを赤から外す・判断待ち3日超は黄・Supabase から payload を取る（KPI アイテム589、上の「続く赤の決まり」の追記） |
 | 2026-12-20 | estate／m19m 宛のメールへの返信下書き: `jarvis_cloud_gmail_send.py` に `--account`・`--reply-to-message`／`--reply-search`・`--draft`・`--send-draft` を足した（こんぶ隊長の作業依頼）。送信は松野さんの1通ごとの了承後に `--send-draft <id> --i-confirm-send`。手順は上の「返信の下書き」 |
 | 2026-12-08 | 夜の点検に追加（松野さん決定）: Orca「111 夜のまとめ」21:10 の precheck が 116 も見る（`scripts/jarvis_night_precheck_114_116.py`）。異常＝朝バンドルの今日の区切りに `step:mail_action_slack`／`mail_action_health` の exit=0 が無い、05:00 night_triage（lane=all）の今日の要約が無い、平日なのに GHA `jarvis-mail-action-noon` が今日11時以降に post success で1回も動いていない（朝に走る前日分の遅延便は数えない）・今日の失敗。正常の晩は AI を起こさない |
 |---|---|
@@ -142,6 +143,8 @@ $PY scripts/jarvis_cloud_gmail_send.py --account estate --send-draft <draft_id> 
 4. **同じ赤は1つに寄せる**: 同じメールの赤は、今あるアイテム1つに寄せる（新しいアイテムを増やさない）。
 5. **松野さんの判断待ちが3日を超えたら黄**: 赤から黄に下げ、アイテムで1回だけ聞く。締切が近い物だけ赤のまま。
 6. **一覧は KPI が集める**: 続く赤の一覧は KPI `/kpi/red` が自動で集める（[`77_`](../../77_続いている赤_KPI_20261218.md)）。手で書かない。上げる線は赤が出てから6日。
+
+数え方への反映（2026-12-23・`scripts/jarvis_mail_ops_signal.py`）: ② 511 の問合せ催促の下書き（`inquiry-reminder-*`・こちらから出す1通の了承待ち）は赤に入れず「参考」の行に数だけ出す。⑤ カードで松野さんに出した日（`payload.slack_ma_posted_at`）か「待つ」にした日（`payload.loopware_hesitated_at`）から3日を超えた物は黄にし、「参考」の行と週次に数を出す（日数は `JARVIS_MAIL_OPS_OWNER_WAIT_DAYS`）。締切が近い物を赤のまま残す見分けは、締切のデータが無いので未実装。あわせて Supabase から `payload` を取るようにした（それまで取っておらず、payload での業者返信・自動返信の見分けが本番で効いていなかった）。
 
 ### メール要対応の持ち分（2026-12-26 まで）
 
