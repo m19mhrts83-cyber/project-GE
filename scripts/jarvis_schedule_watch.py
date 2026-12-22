@@ -530,10 +530,17 @@ def build_row(job: dict[str, Any], st: dict[str, Any], now: datetime, cfg: dict[
     days = st.setdefault("days", {})
     obs = st.get("observed_gap_min") if job["kind"] in (judge.get("observed_gap_kinds") or []) else None
     result, why_last = st.get("last_result"), st.get("last_why")
+    exit_bad = job.get("exit_bad")
     if job["kind"] == "launchd" and st.get("last_from") != "writer":
         # launchd は「今の終了コード」で決める（直ったら次の収集で戻る）
-        result, why_last = ("error", job.get("exit_why")) if job.get("exit_bad") else ("ok" if last else None, None)
-    j = {**job, "plan": plan, "last_run_at": last, "last_result": result, "last_why": why_last,
+        result, why_last = ("error", job.get("exit_why")) if exit_bad else ("ok" if last else None, None)
+    elif job["kind"] == "launchd" and exit_bad and result in ("ok", "zero"):
+        # 失敗の回を外から見たあとで、同じ定時が手で走り直して ok/zero を書いた（週1の定時は次の予定まで
+        # 終了コードが1のまま残る）。書いた回の方が新しいときだけ、その結果を採る
+        seen_at = _iso(st.get("cursor"))
+        if last and seen_at and last > seen_at:
+            exit_bad = False
+    j = {**job, "plan": plan, "last_run_at": last, "last_result": result, "last_why": why_last, "exit_bad": exit_bad,
          "first_seen": _iso(st.get("first_seen")), "resumed_at": resumed_at, "observed_gap_min": obs,
          "zero_ok": bool(o.get("zero_ok"))}
     if o.get("watch") is False:

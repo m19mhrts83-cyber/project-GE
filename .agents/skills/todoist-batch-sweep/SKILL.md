@@ -96,7 +96,7 @@ description: >-
 - `config/personal.example.env` を見て、本人の `SLACK_OWNER_USER_ID`、3つの `SLACK_CHANNEL_*`、`SLACK_WORKSPACE_DOMAIN`、`GMAIL_ADMIN_EMAIL`・`GMAIL_ESTATE_EMAIL` を相手の値にする。本物は非公開 `.env.jarvis_private` に置く。
 - 312 collect は環境変数を優先し、空・未設定なら作業リポまたはホーム配下 `git-repos` の非公開 env を読む。別の場所は `JARVIS_ENV_FILE` で指定する。GHA は同名のリポジトリ Secrets に登録する。
 - `config/todoist_projects.yaml` のレーン・プロジェクト、対象ラベル、コメントの名乗りと完了承認者を相手の運用に合わせる。313 の「確認のみ」の範囲と了承の境界を先に確認する。
-- 定時の見張りを使う場合は `SCHEDULE_WATCH_LAUNCHD_PREFIX` と `SCHEDULE_WATCH_FAMILY_JOB_PREFIX` を相手の launchd ラベルに合わせる。末尾の区切りも含める。
+- 定時の見張りを使う場合は `SCHEDULE_WATCH_LAUNCHD_PREFIX` を相手の launchd ラベルに合わせる。末尾の区切りも含める（`SCHEDULE_WATCH_FAMILY_JOB_PREFIX` は 2026-12-22 から使わない）。
 - 文面・判定に残る本人の名前は引き渡し前に確認する（今週の変更では名前の直書きは対象外）。
 
 ## 入れる物の一覧

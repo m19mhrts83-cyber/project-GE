@@ -199,6 +199,40 @@ class FoldTest(unittest.TestCase):
         self.assertEqual((st["last_result"], st["last_from"]), ("zero", "writer"))
 
 
+class LaunchdRerunTest(unittest.TestCase):
+    """週1の launchd 定時が失敗したあと、手で走り直して ok を書いた（715 の 12/20 週）。"""
+    CFG = {"judge": JUDGE, "overrides": {}}
+
+    def job(self):
+        return {"job_id": "launchd:w", "kind": "launchd", "label": "w", "room": "700", "owner": "715",
+                "plan": sw.launchd_plan({"StartCalendarInterval": {"Weekday": 0, "Hour": 21, "Minute": 30}}),
+                "exit_bad": True, "exit_why": "最後の終了コード 1", "events": []}
+
+    def state(self):
+        fail = jst(2026, 12, 20, 21, 33)
+        return {"last_run_at": fail.isoformat(), "last_result": "error", "last_from": "collector",
+                "cursor": fail.isoformat(), "first_seen": jst(2026, 12, 11).isoformat(), "days": {}}
+
+    def test_later_writer_ok_clears_exit_code(self):
+        st = self.state()
+        sw.apply_writer(st, [{"job_id": "launchd:w", "day": "2026-12-21", "runs": 1, "fails": 0, "seen": 1,
+                              "last_run_at": jst(2026, 12, 21, 8, 2).isoformat(), "last_result": "ok", "note": "完了"}])
+        row = sw.build_row(self.job(), st, jst(2026, 12, 22, 12), self.CFG, None)
+        self.assertEqual(row["state"], "green")
+
+    def test_same_run_writer_does_not_hide_exit_code(self):
+        st = self.state()
+        # 書いた時刻が失敗の回を見た時刻より前（同じ回の途中で書いて、そのあと落ちた）
+        sw.apply_writer(st, [{"job_id": "launchd:w", "day": "2026-12-20", "runs": 1, "fails": 0, "seen": 1,
+                              "last_run_at": jst(2026, 12, 20, 21, 31).isoformat(), "last_result": "ok", "note": "途中"}])
+        row = sw.build_row(self.job(), st, jst(2026, 12, 22, 12), self.CFG, None)
+        self.assertEqual(row["state"], "red")
+
+    def test_no_writer_stays_red(self):
+        row = sw.build_row(self.job(), self.state(), jst(2026, 12, 22, 12), self.CFG, None)
+        self.assertEqual(row["state"], "red")
+
+
 class LaunchdTest(unittest.TestCase):
     def test_launchctl_info(self):
         t = "\tstate = not running\n\truns = 15\n\tlast exit code = 1\n"
