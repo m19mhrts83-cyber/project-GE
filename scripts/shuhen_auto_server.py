@@ -3,7 +3,8 @@
 
   cd ~/git-repos
   set -a && source .env.jarvis_private && set +a
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/shuhen_auto_server.py
+  "${SHUHEN_PYTHON:-$HOME/selenium_env/venv/bin/python}" scripts/shuhen_auto_server.py
+  # まとめて起動・表示するなら ./scripts/shuhen_auto_open.sh（--help 参照）
   # http://127.0.0.1:8770/shuhen-auto.html
 
 既定ポートは 8770（8765 は Jarvis triage ダッシュボードと競合）。
