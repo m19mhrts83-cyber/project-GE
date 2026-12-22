@@ -71,10 +71,27 @@
 - 事項・AI の案・本人の選択・本人の述べた理由・対象・今回だけ／次回から・期限／取消／改定・実行の番号。
 - 実行前に採用済みの基準を読む。読めなければ「読取失敗」と書き、「基準なし」と混同しない。
 
+## 8b. 試運転（2026-12-23・アイテム520 社員の具体化）
+
+**作り直さない。** 今日のテーマ・採点・点数の推移は既存の `scripts/jarvis_uiux_week.py`、好み帳と log-fix は `scripts/jarvis_uiux_loop.py` が既にある。試運転はこれらと採点表・好み帳・判断ログの写しを**読むだけ**でつなぐ。
+
+```bash
+python3 scripts/jarvis_uiux_817.py run --dry-run [--date YYYY-MM-DD]   # 1日分の流れを書かずに通す
+python3 scripts/jarvis_uiux_817.py review                              # 未決=赤・仮置き=黄の流れ図（HTML）
+python3 -m unittest scripts/tests/test_uiux_817.py                     # 試運転と flow.json の照合
+```
+
+- 書くもの: `~/git-repos/.jarvis_state/817/`（`runs/<run_id>.json`・`latest.json`・金曜の報告の下書き `report_draft.txt`・`review/flow-817.html`）だけ。採点表・Slack・Supabase・リポには書かない（`writes` が全部 0）。
+- しないもの: 送信・Slack を読む・Web 検索・PR・マージ・log-fix（DB に書く）・ログイン・お金・削除・定時の登録。`jarvis_uiux_loop.py` は呼ばない（テストで確かめる）。
+- 本番（`--dry-run` なし）は受け付けない（未決 U6〜U9）。終了コード: success=0・partial=1・failed=2（n03 は線引き未決のため常に partial）。
+- 採点表・好み帳・判断ログが読めない時は「基準なし／0件」にせず failed／partial と書く。
+- 工程14（採用済み基準を読む）を追加。流れ図の未決・仮置きは `flow.json` の各工程の `confirmed` と `unconfirmed`（U6〜U9）。聞き方（A/B/C・おすすめ）は `PROGRESS.md`。
+
 ## 7. 改善ログ
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-23 | 社員の具体化（アイテム520）: 試運転 `scripts/jarvis_uiux_817.py run --dry-run` とテスト。既存の採点 CLI は作り直さず読むだけ。flow.json に 確定／仮置き／未決 の印と工程14、未決 U6〜U9。§8b |
 | 2026-12-08 | 週替わりから毎日1テーマ版へ（曜日でアプリ・触った軸の採点し直し・点数の推移。CLI に today／score／trend。松野さん依頼） |
 | 2026-12-06 | 工程11（週の初めの調べ）・12（提案の受け口）・13（#news を読む。:+1: の重み付けは保留）を追加、金曜の報告に参考事例とニュースを追加（松野さん依頼） |
 | 2026-12-06 | ひな形を作成（agent_scaffold.py）。設計案（大佐）から役割・工程・CLI を記入。状態は設計中 |
