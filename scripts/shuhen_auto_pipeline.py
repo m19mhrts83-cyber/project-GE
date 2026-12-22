@@ -70,6 +70,22 @@ def _subscription_env() -> dict[str, str]:
     return env
 
 
+def claude_cmd(exe: str, *, use_web_search: bool = False) -> list[str]:
+    """`claude -p` の起動行。
+
+    - `--strict-mcp-config`: 本人の MCP（claude.ai のコネクタ等）を読まない。文章づくりに MCP は使わず、
+      読むと道具の説明だけで入力が約8.4万トークンに膨らむ（無しで約0.7万。2.1.353・2.1.356 で計測、2026-12-23）。
+    - Web 検索は `--tools` で出すだけでは -p で許可が出ず拒否される（2.1.353〜2.1.356 で同じ）ので、
+      `--allowedTools WebSearch` も渡す。
+    """
+    cmd = [exe, "-p", "--model", CLAUDE_MODEL, "--output-format", "text", "--strict-mcp-config"]
+    if use_web_search:
+        cmd += ["--tools", "WebSearch", "--allowedTools", "WebSearch"]
+    else:
+        cmd += ["--tools", ""]
+    return cmd
+
+
 def llm_text(
     prompt: str,
     *,
@@ -80,8 +96,7 @@ def llm_text(
     exe = shutil.which("claude")
     if not exe:
         raise RuntimeError("claude CLI が見つかりません（定額枠の claude -p を使います。従量の鍵には落ちません）")
-    cmd = [exe, "-p", "--model", CLAUDE_MODEL, "--output-format", "text"]
-    cmd += ["--tools", "WebSearch"] if use_web_search else ["--tools", ""]
+    cmd = claude_cmd(exe, use_web_search=use_web_search)
     try:
         r = subprocess.run(
             cmd,
