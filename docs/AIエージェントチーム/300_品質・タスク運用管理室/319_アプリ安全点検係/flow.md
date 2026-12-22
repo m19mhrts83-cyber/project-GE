@@ -1,4 +1,4 @@
-# 319 アプリ安全点検係 — 作業フロー（流れ図・設計中）
+# 319 アプリ安全点検係 — 作業フロー（流れ図・運用）
 
 <!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
 - **フローの正**: [Jarvis ダッシュボード /agent-team/319](https://jarvis-dashboard-amber.vercel.app/agent-team/319)と、このフォルダの [`flow.json`](./flow.json)
@@ -6,8 +6,8 @@
 <!-- flow-source:end -->
 
 型: [`workflow-review/README.md`](../../workflow-review/README.md)・[`prompt-template.md`](../../workflow-review/prompt-template.md)。
-**この図は松野さんの確認待ち。** 確認済みの印（registry の `flow_confirmed_at`）は入れていない。FlowForge には未登録（Mermaid の md が正本）。
-図の状態は設計であり、実システムでは何も動いていない（実点検・定時実行・権限の発行はまだ無い）。
+**本人の全体確認は後追い。** 確認済みの印（registry の `flow_confirmed_at`）は入れていない。FlowForge には未登録（Mermaid の md が正本）。
+2026-12-22 運用へ（頼まれた時に動く係）。定時は作らない。Vercel・Supabase を読むだけの入口が無い所は「未確認」と出す。
 
 > 2026-12-21: 試運転版の工程の中身（実行者・入力・成功／失敗・未決 U1〜U7）は `flow.json` が正。軽い点検（6）は既存の非公開リポ security-weekly を読むだけ。
 
@@ -64,7 +64,7 @@ flowchart TD
 
 | 番号 | 主体 | 実行者／道具 | 作業 | 区分 |
 |---|---|---|---|---|
-| 0 | 👤＋🤖 | 松野さんの依頼／（定時は未登録） | 開始。月1の軽い点検・大きな変更の前・四半期の深い点検・手動 | 手動＝確定／頻度＝**案** |
+| 0 | 👤＋🤖 | 松野さんの依頼／（定時は作らない） | 開始。月1の軽い点検・大きな変更の前・四半期の深い点検・手動 | 手動＝確定（2026-12-22 運用）／頻度＝**案** |
 | 1 | ⚙️ | 受付（未実装。当面は Claude Code が手で） | 種別（軽い／深い）を決め、前回の記録の有無を見る | 案 |
 | 2 | 🤖 | Claude Code | 対象（KURASHIFT 内部）と結果の置き場を確かめる。置き場が決まっていなければ 9 を保留にする | 対象＝確定／置き場＝**未確認** |
 | 3 | 🤖 | Claude Code（読み取りだけ）／入り口は 000 大佐 | Vercel・Supabase の読み取り専用の入り口が使えるか、付与されている権限を読んで確かめる。書き込みができる権限なら使わず止める | 入り口の用意＝確定／実在・範囲＝**未確認** |

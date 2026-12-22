@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22T13:10:01+09:00",
+  "updated": "2026-12-22T23:31:44+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -12,10 +12,10 @@
   },
   "counts": {
     "候補": 13,
-    "設計中": 10,
+    "設計中": 8,
     "製作中": 4,
     "運用確認": 10,
-    "運用": 4,
+    "運用": 6,
     "停止": 9
   },
   "genres": [
@@ -3565,18 +3565,18 @@
       "department_name": "品質・タスク運用管理室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "設計中",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "🔵",
+      "status_icon": "🟢",
       "report": "report",
       "trigger": "時間＋イベント",
       "schedule": "launchd 300秒 / GHA stale 5分（JST 0–6時除外）",
       "tool_assigned": "jarvis",
       "tool_fit": "B",
       "tool_notes": "Slack FB／Todoistコメント常駐。Mac本線＋GHA L1冗長＋Cloud L2（枠あり）。GAS不使用",
-      "note": "2026-10-22 新設。設計正本 44_コメント常駐起動_317。Phase A=Ack／Phase B=許可リストAI。Builder／FlowForge／share反映済",
+      "note": "2026-12-22 運用へ（アイテム520・松野さん選択「4〜7番を全部Aで本番へ」）。4=当面は分類・受領まで（全件の自動実行はしない）／5=Slackは既存の受領済みキャッシュだけ（新規巡回なし）／6=本番の記録は既存stateが正（試運転記録は別置き）／7=本人判断の保存・読戻しは既存の判断ログを調べて接続（理由は推測せず、読めない時は保留）。定時・launchd・GHAは既存のまま変更なし。Phase A=Ack／Phase B=許可リストAI。設計正本 44_コメント常駐起動_317",
       "summary": "Slack FB／Todoistコメントを常駐で拾い Ack→許可リスト AI→Slack報告",
-      "flow_summary": "既存317のコメント取得・分類を再利用する読取試運転。受領・AI処置・投稿・本番状態更新なし。本人未決の実行範囲・保存先・接続はU1〜U4として保留する。",
+      "flow_summary": "既存317のコメント取得・分類を再利用する読取試運転。受領・AI処置・投稿・本番状態更新なし。2026-12-22 松野さんが4〜7番（U1〜U4）を全部Aで確定し、運用へ上がった。判断ログへの接続だけ未実装（U5）。",
       "builder_tag": "",
       "mixup_kind": "",
       "grok_counterpart": "",
@@ -3905,17 +3905,17 @@
       "department_name": "品質・タスク運用管理室",
       "genre_id": "jarvis_cross",
       "genre_name": "Jarvis横断",
-      "status": "設計中",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "🔵",
+      "status_icon": "🟢",
       "report": "",
-      "trigger": "時間＋手動（案・確定は松野さんが流れ図を見て）",
+      "trigger": "手動（頼まれた時だけ・新しい定時は作らない）",
       "schedule": "",
       "tool_assigned": "claude_code",
       "tool_fit": "",
-      "tool_notes": "深い安全点検。道具は webapp-security-review。点検と提案だけ（直しは別アイテム・別PR）。1本目は KURASHIFT の内部点検。定時実行は未登録",
-      "note": "2026-11-28 新設（アイテム150・松野さん了承）。CLAUDE.md 下書きと流れ図まで。FlowForge 未登録・flow_confirmed_at なし（流れ図は松野さんの確認待ち）。実点検・定時実行はしていない",
-      "summary": "2026-11-28 新設（アイテム150・松野さん了承）。CLAUDE.md 下書きと流れ図まで。FlowForge 未登録・flow_confirmed_at なし（流れ図は松野さんの確認待ち）。実点検・定時実行はしていない",
+      "tool_notes": "深い安全点検。道具は webapp-security-review。点検と提案だけ（直しは別アイテム・別PR）。1本目は KURASHIFT の内部点検。定時実行は作らない",
+      "note": "2026-12-22 運用へ（アイテム520・松野さん選択「上げる」＝頼まれた時に動く係）。新しい定時は作らず、Vercel・Supabase を読むだけの入口が無い所は「未確認」と出す今の設計のまま。結果は Supabase app_security_319_runs に1行・画面は /app-security-319。2026-11-28 新設（アイテム150・松野さん了承）",
+      "summary": "2026-12-22 運用へ（アイテム520・松野さん選択「上げる」＝頼まれた時に動く係）。新しい定時は作らず、Vercel・Supabase を読むだけの入口が無い所は「未確認」と出す今の設計のまま。結果は Supabase app_security_319_runs に1行・画面は /app-security-319。2026-11-28 新設（アイテム150・松野さん了承）",
       "flow_summary": "",
       "builder_tag": "",
       "mixup_kind": "",
@@ -3925,7 +3925,7 @@
       "flowforge_share_url": "",
       "flowforge_edit_url": "",
       "permissions": {
-        "can_do": "2026-11-28 新設（アイテム150・松野さん了承）。CLAUDE.md 下書きと流れ図まで。FlowForge 未登録・flow_confirmed_at なし（流れ図は松野さんの確認待ち）。実点検・定時実行はしていない",
+        "can_do": "2026-12-22 運用へ（アイテム520・松野さん選択「上げる」＝頼まれた時に動く係）。新しい定時は作らず、Vercel・Supabase を読むだけの入口が無い所は「未確認」と出す今の設計のまま。結果は Supabase app_security_319_runs に1行・画面は /app-security-319。2026-11-28 新設（アイテム150・松野さん了承）",
         "methods": [
           {
             "name": "手元のコード・設定ファイルの読み取り",
@@ -4005,7 +4005,7 @@
         "trigger_kinds_label": "人依頼",
         "triggers_filled": true,
         "when": "人が頼む（手動・アイテムで依頼）",
-        "registry_trigger": "時間＋手動（案・確定は松野さんが流れ図を見て）",
+        "registry_trigger": "手動（頼まれた時だけ・新しい定時は作らない）",
         "registry_schedule": "",
         "primary_report": "",
         "report_channels": [],
@@ -12990,7 +12990,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "2026-10-22 新設。設計正本 44_コメント常駐起動_317。Phase A=Ack／Phase B=許可リストAI。Builder／FlowForge／share反映済"
+        "role_split": "2026-12-22 運用へ（アイテム520・松野さん選択「4〜7番を全部Aで本番へ」）。4=当面は分類・受領まで（全件の自動実行はしない）／5=Slackは既存の受領済みキャッシュだけ（新規巡回なし）／6=本番の記録は既存stateが正（試運転記録は別置き）／7=本人判断の保存・読戻しは既存の判断ログを調べて接続（理由は推測せず、読めない時は保留）。定時・launchd・GHAは既存のまま変更なし。Phase A=Ack／Phase B=許可リストAI。設計正本 44_コメント常駐起動_317"
       },
       {
         "side": "ai_only",
@@ -13014,7 +13014,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "2026-11-28 新設（アイテム150・松野さん了承）。CLAUDE.md 下書きと流れ図まで。FlowForge 未登録・flow_confirmed_at なし（流れ図は松野さんの確認待ち）。実点検・定時実行はしていない"
+        "role_split": "2026-12-22 運用へ（アイテム520・松野さん選択「上げる」＝頼まれた時に動く係）。新しい定時は作らず、Vercel・Supabase を読むだけの入口が無い所は「未確認」と出す今の設計のまま。結果は Supabase app_security_319_runs に1行・画面は /app-security-319。2026-11-28 新設（アイテム150・松野さん了承）"
       },
       {
         "side": "paired",
@@ -14629,7 +14629,7 @@
             {
               "id": "317",
               "name": "コメント起動係",
-              "status": "設計中"
+              "status": "運用"
             },
             {
               "id": "318",

@@ -155,6 +155,6 @@ Slack FB スレ返信と Todoist タスクコメントを **チャット依頼�
 - n05本人判断・n06 AI処置・n08相談・n07本番状態更新・n09投稿は未実行。Ack・ラベル・処理済・heartbeat・本番state・Slack・Todoistへの書込は0。611も呼ばない。
 - 件数・分類名・成否だけを `~/git-repos/.jarvis_state/317/runs/` と `latest.json` に保存。見本はlatestを上書きしない。取得失敗を0件扱いせずfailed、一部読取不可・上限到達はpartial。CLIはいずれも非0。本文・名前・ID・金額・例外文は保存しない。
 - 許可リスト候補数は既存の部分一致判定の観測であり、安全性や実行許可の判定ではない。AI署名も既存 `is_agent_comment` の範囲だけを除外する。
-- 未決点U1〜U4（線と実行対象・Slack入力・本番記録・判断の保存と次回取得）はflow.jsonに選択肢つき。未接続の判断基準は自動採用しない。工程番号・元の接続は維持し、registryと本番を昇格させない。
+- 2026-12-22 U1〜U4（4〜7番）は松野さんが全部Aで確定（flow.json D1〜D4）: 自動は分類・受領まで／Slackは既存の受領済みキャッシュだけ／本番の記録は既存stateが正／判断は既存の判断ログへ接続（理由は推測せず、読めない時は保留）。判断ログへの接続は未実装（U5）で、接続までは採用済み基準を自動採用しない。状態は運用。定時・launchd・GHAは既存のまま変更なし。工程番号・元の接続は維持。
 
 検証: `~/selenium_env/venv/bin/python -m unittest scripts/tests/test_comment_trial_317.py scripts/tests/test_comment_dispatch_slack_dedupe.py scripts/tests/test_comment_dispatch_runner.py`。試運転証拠とPRはTASK.md。
