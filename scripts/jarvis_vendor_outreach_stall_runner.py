@@ -66,6 +66,10 @@ from jarvis_vendor_url_lib import (  # noqa: E402
 JST = ZoneInfo("Asia/Tokyo")
 STATE_PATH = REPO / ".jarvis_state" / "vendor_outreach_stall.json"
 EXAMPLE_PATH = REPO / ".jarvis_state" / "vendor_outreach_stall.example.json"
+# 日報メールの --mark 取込（jarvis_grok_bucho_mail_apply.py、朝の mac_refresh）の状態
+MARK_IMPORT_STATE_PATH = REPO / ".jarvis_state" / "grok_bucho_mail_apply.json"
+# 取込がこれより古いと「取込が走っていない」とみなし、取込待ちで赤を止めない
+MARK_IMPORT_MAX_AGE_HOURS = 36
 PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
 SLACK_POST = REPO / "scripts" / "jarvis_slack_webhook_post.py"
 
@@ -315,8 +319,12 @@ def health_rating(
     *,
     bridge_ok: bool = True,
     today: date | None = None,
+    import_cutoff: date | None = None,
 ) -> tuple[str, str]:
-    """(green|yellow|red, 理由)。通知は red のみ、yellow は週次まとめに出す。"""
+    """(green|yellow|red, 理由)。通知は red のみ、yellow は週次まとめに出す。
+
+    import_cutoff を渡すと、赤の判定だけ「日報メール取込で反映済みの日」までで数える（取込待ちを赤にしない）。
+    """
     rule = HEALTH_RULES.get(lane) or HEALTH_RULES["s2"]
     today = today or date.today()
     if not bridge_ok:
@@ -330,10 +338,16 @@ def health_rating(
             gap = business_days_between(date.fromisoformat(str(lc)), today)
         except ValueError:
             gap = None
+    red_gap_n = gap
+    if gap is not None and import_cutoff is not None and import_cutoff < today:
+        red_gap_n = business_days_between(date.fromisoformat(str(lc)), import_cutoff)
     reasons: list[str] = []
     level = "green"
-    if rule["red_gap"] is not None and gap is not None and gap >= rule["red_gap"]:
+    if rule["red_gap"] is not None and red_gap_n is not None and red_gap_n >= rule["red_gap"]:
         return "red", f"最後の送信から平日{gap}日（{rule['red_gap']}日で要対応）"
+    if rule["red_gap"] is not None and gap is not None and gap >= rule["red_gap"]:
+        level = "yellow"
+        reasons.append(f"最後の送信から平日{gap}日（日報メール取込待ちの可能性）")
     if rule["yellow_gap"] is not None and gap is not None and gap > rule["yellow_gap"]:
         level = "yellow"
         reasons.append(f"最後の送信から平日{gap}日（目安{rule['yellow_gap']}日以内）")
@@ -1165,13 +1179,70 @@ def shared_ops_alert_recent(lane: str, shared: dict[str, str]) -> bool:
     )
 
 
+def mark_import_cutoff(
+    *, path: Path | None = None, now: datetime | None = None
+) -> date | None:
+    """日報メール取込で台帳に反映済みとみなせる最後の日（JST）。
+
+    取込は朝に走るので、取込日の当日分（朝以降の送信）はまだ入っていない＝前日までが反映済み。
+    取込の状態が読めない・取込が MARK_IMPORT_MAX_AGE_HOURS より古い（取込が止まっている）ときは None
+    （取込待ちとして赤を止めない＝従来どおりの判定）。
+    """
+    path = path or MARK_IMPORT_STATE_PATH
+    now = now or datetime.now(timezone.utc)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    last = parse_iso(data.get("last_run_at"))
+    if not last:
+        return None
+    if now - last > timedelta(hours=MARK_IMPORT_MAX_AGE_HOURS) or last > now + timedelta(minutes=5):
+        return None
+    return last.astimezone(JST).date() - timedelta(days=1)
+
+
+def stale_marks_import_pending(
+    q: dict[str, Any],
+    *,
+    threshold_days: int | None = None,
+    lane: str | None = None,
+    import_cutoff: date | None = None,
+) -> str:
+    """停滞に見えるが、日報メール取込の後に出た送信が未取込なだけかもしれないときの理由文（🟡）。"""
+    if import_cutoff is None:
+        return ""
+    if not stale_marks_reason(q, threshold_days=threshold_days, lane=lane):
+        return ""
+    if stale_marks_reason(
+        q, threshold_days=threshold_days, lane=lane, import_cutoff=import_cutoff
+    ):
+        return ""
+    after = import_cutoff + timedelta(days=1)
+    return (
+        f"最終 contacted {q.get('last_contacted') or '—'}・"
+        f"{after.month}/{after.day}以降の送信は日報メール取込待ち（次の朝の取込で確認）"
+    )
+
+
 def stale_marks_reason(
-    q: dict[str, Any], *, threshold_days: int | None = None, lane: str | None = None
+    q: dict[str, Any],
+    *,
+    threshold_days: int | None = None,
+    lane: str | None = None,
+    import_cutoff: date | None = None,
 ) -> str:
     """送信停滞の理由文（空なら停滞なし）。補給・再開キックの起点に使う（通知は health_rating の red のみ）。
 
     threshold_days 指定（env/state の上書き）があれば「その平日数以上」。
     無ければレーン別の目安（HEALTH_RULES.yellow_gap）を「超えたら」。送信しないレーン(S4)は常に空。
+
+    import_cutoff（mark_import_cutoff の結果）を渡すと、停滞の数え終わりを「取込で反映済みの日」までにする。
+    取込の後に出た送信（--mark 行は日報メールに出ているが台帳へは次の朝の取込で入る）を
+    送信なしと数えない（続く赤の決まり②: 見張りの判定ずれは赤にしない。2026-12-22）。
+    本当に送信が無く、取込も走っている場合は数え終わりまでに目安を超えるので従来どおり停滞。
     """
     rule = HEALTH_RULES.get(lane or "") if lane else None
     if threshold_days is not None:
@@ -1186,7 +1257,10 @@ def stale_marks_reason(
     if last_c:
         try:
             lc = date.fromisoformat(str(last_c))
-            gap = business_days_between(lc, date.today())
+            end = date.today()
+            if import_cutoff is not None and import_cutoff < end:
+                end = import_cutoff
+            gap = business_days_between(lc, end)
             over = gap > thr if strict else gap >= thr
             if over and int(q.get("contacted_today") or 0) == 0:
                 return (
@@ -1208,12 +1282,17 @@ def should_ops_alert(
     skip_refill: bool = False,
     threshold_days: int | None = None,
     lane: str = "s2",
+    import_cutoff: date | None = None,
 ) -> tuple[bool, str]:
     """#ops に出すのは 🔴（オーナーの判断・対応が要るとき）だけ。🟡 は週次まとめに出す。"""
-    health, reason = health_rating(lane, q, bridge_ok=bridge_ok or skip_refill)
+    health, reason = health_rating(
+        lane, q, bridge_ok=bridge_ok or skip_refill, import_cutoff=import_cutoff
+    )
     if threshold_days is not None:
         # 上書き指定（運用で閾値を締めたいとき）は従来どおり停滞も通知対象にする
-        stale = stale_marks_reason(q, threshold_days=threshold_days, lane=lane)
+        stale = stale_marks_reason(
+            q, threshold_days=threshold_days, lane=lane, import_cutoff=import_cutoff
+        )
         if stale:
             health, reason = "red", stale
     if health != "red":
@@ -1858,8 +1937,17 @@ def run_lane(
         )
 
     thr = stale_marks_threshold_days(state)
-    stale_reason = stale_marks_reason(q, threshold_days=thr, lane=lane)
+    # 日報メールの --mark 取込（朝）より後に出た送信は台帳に未反映なので、停滞に数えない（2026-12-22）
+    import_cutoff = mark_import_cutoff() if lane != "s4" else None
+    stale_reason = stale_marks_reason(
+        q, threshold_days=thr, lane=lane, import_cutoff=import_cutoff
+    )
     is_stale = bool(stale_reason)
+    import_pending = stale_marks_import_pending(
+        q, threshold_days=thr, lane=lane, import_cutoff=import_cutoff
+    )
+    if import_pending:
+        print(f"# {lane} 停滞判定を保留（🟡）: {import_pending}")
     weekly_due = lane == "s2" and s2_weekly_rollover_due(lst.get("last_refill_at"))
     # S2: 送り手（番頭さん・2026-12-13〜）は週次バッチの箱からしか送らない（送信再開 MD は「通知のみ」扱い）。
     # 箱が空になって mark が止まったら、送信再開ではなく追加バッチを出す（送られずに戻った社も入れる）。
@@ -2091,10 +2179,13 @@ def run_lane(
         skip_refill=skip_refill,
         threshold_days=thr,
         lane=lane,
+        import_cutoff=import_cutoff,
     )
     health, health_reason = health_rating(
-        lane, q, bridge_ok=bridge_ok or skip_refill
+        lane, q, bridge_ok=bridge_ok or skip_refill, import_cutoff=import_cutoff
     )
+    if import_pending and health == "green":
+        health, health_reason = "yellow", import_pending
     if refill_result and not refill_result.get("ok") and not refill_result.get("skipped"):
         # 補給の書き込み失敗は自動では直らないので 🔴（通知は下のクールダウンに従う）
         health = "red"
@@ -2131,6 +2222,8 @@ def run_lane(
         "followup": q["followup"],
         "contacted_today": q["contacted_today"],
         "last_contacted": q["last_contacted"],
+        "mark_import_pending": import_pending or None,
+        "mark_import_cutoff": import_cutoff.isoformat() if import_cutoff else None,
         "stale_marks_business_days": thr
         if thr is not None
         else (HEALTH_RULES.get(lane) or {}).get("yellow_gap"),
