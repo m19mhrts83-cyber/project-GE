@@ -20,6 +20,8 @@
     B. 報告の型 `【番号 名前：何をする人か】🔴止まった｜件｜次`（62_ の 11）。鍵は番号と名前。1投稿に何行あってもよい。
     C. 隊長の報告の中の `・🔴618 資産記録: …` の行。鍵は番号と名前。
   大佐の総まとめ（夜の総まとめ・必ず見るもの）は他の赤の写しなので拾わない。
+  A の中身の1行（カードの「値」）は、色ごとの数の集計行（🟢22 🟡3 🔴1 ⚪16）と別の番号の社員の箇条を使わない
+  （314 週次の赤が「社員1体の🔴」に見えていた・2026-12-23 アイテム589）。
 
 同じ信号の鍵: 見出しから札（【ops】【相談】など）・日付・件数・「失敗／停止」を外した物。
   例: #ops と #consult の「516 業者開拓フォロー｜S2地場紹介」は1つ。番号の無い見出しは ALIASES で番号を付ける。
@@ -143,6 +145,23 @@ def cap_key(h: str) -> str:
     return h if len(h) <= KEY_MAX else h[: KEY_MAX - 1] + "…"
 
 
+TALLY_MARK = re.compile(r"(?:🔴|🟡|🟢|⚪|:red_circle:|:large_yellow_circle:|:large_green_circle:|:white_circle:)\s*\d+")
+
+
+def is_tally(line: str) -> bool:
+    """色ごとの数を並べた集計の行（🟢22 🟡3 🔴1 ⚪16）。1つの信号の色ではない。"""
+    return len(TALLY_MARK.findall(line or "")) >= 2
+
+
+OTHER_ITEM = re.compile(r"^\s*[・•]\s*(?::[a-z0-9_+\-]+:|[🔴🟡🟢⚪✅])?\s*(\d{3})\s")
+
+
+def other_agent_item(line: str, own_no: str | None) -> bool:
+    """別の番号の社員の箇条か（週次まとめの中の各社員の行）。"""
+    m = OTHER_ITEM.match(line or "")
+    return bool(m) and m.group(1) != own_no
+
+
 def color_of(token: str | None) -> str | None:
     return EMOJI_COLOR.get(token or "")
 
@@ -181,7 +200,12 @@ def parse_message(text: str) -> list[Obs]:
             continue
         rest = m.group(2).strip()
         detail = ""
-        later = [x for x in lines[i + 1:] if x.strip() and not SIG_LINE.search(x)]
+        # 「稼働: 機能した社員 17/42（🟢22 🟡3 🔴1 ⚪16）」のような色ごとの数の行と、
+        # 別の社員の箇条（「・🔴 715 家族会議週次係: …」）は、この信号の中身にしない
+        # （314 週次の赤の理由が社員1体の🔴に見えていた・2026-12-23 アイテム589）
+        own_no = agent_no(norm_head(head))
+        later = [x for x in lines[i + 1:] if x.strip() and not SIG_LINE.search(x)
+                 and not is_tally(x) and not other_agent_item(x, own_no)]
         red_lines = [x for x in later if re.search(r"🔴|:red_circle:", x)]
         if "—" in rest:
             detail = rest.split("—", 1)[1]
@@ -195,7 +219,9 @@ def parse_message(text: str) -> list[Obs]:
                   and not re.fullmatch(r"\s*<https?://[^>]+>\s*", x)
                   and not re.match(r"^\s*\d{3}＝", x)]
             cause = [x for x in ok if re.match(r"^\s*[-・]?\s*(原因|エラー)\s*[:：]", x)]
-            detail = (cause or ok or [""])[0]
+            # 赤で🔴の行が無い時は、件数の行（「コミット108件／要確認16件」）より指摘の箇条（・…）を先に
+            bullets = [x for x in ok if re.match(r"^\s*[・•]", x)] if color_of(m.group(1)) == "red" else []
+            detail = (cause or bullets or ok or [""])[0]
         hb = REPORT_HEAD.match(head)
         key = cap_key(f"{hb.group(1)} {hb.group(2).strip()}") if hb else norm_head(head)
         if key:

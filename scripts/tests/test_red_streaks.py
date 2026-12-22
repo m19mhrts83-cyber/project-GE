@@ -41,6 +41,19 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(o.key, "315 連携健全性・点検")
         self.assertEqual(o.line, ":red_circle: トークン: 切れ")
 
+    def test_form_a_weekly_summary_tally_and_other_agents_are_not_the_reason(self):
+        # 314 週次: 赤の理由は指摘の箇条。稼働の集計（🔴1）と別社員（715）の行は理由にしない（アイテム589）
+        text = ("【ops】314 業務品質監査・週次\n判定: :red_circle: 要対応\nコミット10件／要確認2件\n"
+                "・依存不足: x.yml: requests\n・時刻ずれ: 2 本\n\n"
+                "稼働: 機能した社員 17/42（:large_green_circle:22 :large_yellow_circle:3 :red_circle:1 :white_circle:16）\n"
+                "・:red_circle: 715 家族会議週次係: 失敗 2/2 回\n判断と修正は 9:30 の Claude 点検 → PR")
+        got = {o.key: o for o in R.parse_message(text)}
+        self.assertEqual(got["314 業務品質監査・週次"].color, "red")
+        self.assertEqual(got["314 業務品質監査・週次"].line, "依存不足: x.yml: requests")
+        self.assertEqual(got["715 家族会議週次"].color, "red")  # 715 は別の信号のまま
+        self.assertTrue(R.is_tally("稼働 (🟢22 🟡3 🔴1 ⚪16)"))
+        self.assertFalse(R.is_tally(":red_circle: トークン: 切れ"))
+
     def test_form_b_and_c(self):
         text = ("【600 リソース・家計：お金と使用量の見張りをまとめる隊長】:pray:頼む｜—｜再ログイン\n"
                 "・:red_circle:618 資産記録: 一部未取得（継続5日目）\n"
