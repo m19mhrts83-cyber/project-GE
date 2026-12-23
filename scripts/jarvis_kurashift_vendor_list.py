@@ -680,6 +680,15 @@ def effective_channel(v: dict[str, Any]) -> str:
     return ch
 
 
+def _with_effective_channel(v: dict[str, Any]) -> dict[str, Any]:
+    """送り手に渡す行の channel を effective_channel にそろえる（電話＋メール宛先 → email）。"""
+    ch = effective_channel(v)
+    if ch and ch != str(v.get("channel") or ""):
+        v = dict(v)
+        v["channel"] = ch
+    return v
+
+
 def is_phone_only(v: dict[str, Any]) -> bool:
     """channel=phone でメールの宛先が無い社（電話の道をやめたので skip 扱い）。"""
     return str(v.get("channel") or "") == "phone" and not vendor_email(v)
@@ -1031,7 +1040,7 @@ def build_batch_week_payload(
         rows = [v for v in rows if str(v.get("id") or "") in pref] + [
             v for v in rows if str(v.get("id") or "") not in pref
         ]
-    pending = [enrich_vendor(v) for v in (head + _form_first(rows))[:queue_size]]
+    pending = [_with_effective_channel(enrich_vendor(v)) for v in (head + _form_first(rows))[:queue_size]]
     contacted_vendors, routes_contacted, group_contacted = contacted_snapshot(data)
     today = date.today().isoformat()
     batch_id = batch_id or iso_week_id()
@@ -1343,7 +1352,14 @@ def _apply_one_mark(
     宛先が無い社は skip（電話には回さない・2026-12-23）。
     """
     changed = False
+    already_contacted = str(v.get("status") or "") in ("contacted", "replied") or bool(
+        str(v.get("contacted_at") or "").strip()
+    )
     block = classify_form_block(note) if status not in ("contacted", "replied") else ""
+    if block and already_contacted:
+        # 送り済みの社にフォームの止まりの印が来ても、status・送った記録・経路は変えない
+        # （pending に戻すと二重送信の道になる・PR #1305 点検）
+        return False
     if block == "sales_refusal":
         status = "skip"
     elif block in ("robot", "google_signin"):
@@ -1354,9 +1370,6 @@ def _apply_one_mark(
                 changed = True
         else:
             status = "skip"
-    already_contacted = str(v.get("status") or "") in ("contacted", "replied") or bool(
-        str(v.get("contacted_at") or "").strip()
-    )
     if status == "contacted" and already_contacted:
         pass  # 再掲: status / contacted_at / precheck_sent_at は据え置き
     else:

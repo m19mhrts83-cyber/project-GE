@@ -93,6 +93,52 @@ def contact_host(v: dict[str, Any]) -> str:
     return "" if host in SHARED_CONTACT_HOSTS else host
 
 
+# 誰でも使えるメールのドメイン（同じでも同じ会社とは限らない）
+SHARED_EMAIL_HOSTS = frozenset(
+    {
+        "gmail.com",
+        "googlemail.com",
+        "yahoo.co.jp",
+        "ymail.ne.jp",
+        "icloud.com",
+        "me.com",
+        "outlook.com",
+        "outlook.jp",
+        "hotmail.com",
+        "hotmail.co.jp",
+        "live.jp",
+        "msn.com",
+        "docomo.ne.jp",
+        "ezweb.ne.jp",
+        "au.com",
+        "softbank.ne.jp",
+        "i.softbank.jp",
+        "nifty.com",
+        "biglobe.ne.jp",
+        "ocn.ne.jp",
+        "so-net.ne.jp",
+        "plala.or.jp",
+        "aol.com",
+    }
+)
+
+
+def email_host(v: dict[str, Any]) -> str:
+    """重複判定用のメール宛先のドメイン（小文字・www. なし）。フリーメール等は空。"""
+    addr = str(v.get("contact_email") or v.get("email") or "").strip().lower()
+    if "@" not in addr:
+        return ""
+    host = addr.rsplit("@", 1)[1].strip().strip(">").strip()
+    host = host[4:] if host.startswith("www.") else host
+    if not host or "." not in host or host in SHARED_EMAIL_HOSTS or host in SHARED_CONTACT_HOSTS:
+        return ""
+    return host
+
+
+def _hosts(v: dict[str, Any]) -> set[str]:
+    return {h for h in (contact_host(v), email_host(v)) if h}
+
+
 def _is_contacted(v: dict[str, Any]) -> bool:
     return str(v.get("status") or "") in ("contacted", "replied") or bool(
         str(v.get("contacted_at") or "").strip()
@@ -101,15 +147,20 @@ def _is_contacted(v: dict[str, Any]) -> bool:
 
 
 def domain_duplicate_ids(vendors: list[Any]) -> set[str]:
-    """接触済みの社と同じホストの discovered 社の id（ID 違いの重複の疑い）。"""
+    """接触済みの社と同じホストの discovered 社の id（ID 違いの重複の疑い）。
+
+    ホストは問合せ URL と、メール宛先のドメイン（フリーメール等は除く・2026-12-23）。
+    """
     rows = [v for v in vendors if isinstance(v, dict)]
-    contacted = {contact_host(v) for v in rows if _is_contacted(v)}
-    contacted.discard("")
+    contacted: set[str] = set()
+    for v in rows:
+        if _is_contacted(v):
+            contacted |= _hosts(v)
     return {
         str(v["id"])
         for v in rows
         if v.get("id")
         and str(v.get("status") or "") == "discovered"
         and not _is_contacted(v)
-        and contact_host(v) in contacted
+        and _hosts(v) & contacted
     }

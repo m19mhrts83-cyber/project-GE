@@ -803,5 +803,64 @@ class NoPhoneRouteTests(unittest.TestCase):
         self.assertNotIn("メール（無ければ電話）", doc)
 
 
+
+
+class Pr1305ReviewTests(unittest.TestCase):
+    """PR #1305 点検の直し（束 JSON の channel・S4 の保留の出口・送り済みへの止まりの印・メールのドメイン重複）。"""
+
+    def test_batch_json_gives_phone_with_email_as_email(self):
+        ledger = [
+            vendor("chubu-m", channel="phone", contact_email="x@m.example.com"),
+            vendor("chubu-f"),
+        ]
+        with mock.patch.object(s2list, "load_list", return_value={
+                "settings": {"outreach_phase": 2, "daily_outreach_limit": 6}, "vendors": ledger}), \
+             mock.patch.object(s2list, "enrich_vendor", side_effect=lambda v: dict(v)), \
+             mock.patch.object(s2list, "contacted_snapshot", return_value=([], [], [])), \
+             mock.patch.object(s2list, "load_form_contact", return_value={"name": "x"}):
+            p = s2list.build_batch_week_payload(batch_days=1)
+        by = {v["id"]: v for v in p["vendors"]}
+        self.assertEqual(by["chubu-m"]["channel"], "email")
+        self.assertEqual(by["chubu-f"]["channel"], "web_form")
+        self.assertEqual(ledger[0]["channel"], "phone", "台帳は書き換えない")
+
+    def test_s4_release_keeps_phone_vendors(self):
+        ledger = [vendor("repair-tel", channel="phone"), vendor("repair-f")]
+        lst: dict = {}
+        with mock.patch.object(runner, "load_s4", return_value={"vendors": ledger}):
+            runner.release_holds(lst, ["repair-tel", "repair-f"], by="番頭さん")
+            self.assertEqual(
+                runner.released_insertable("s4", ["repair-tel", "repair-f"]), ["repair-tel", "repair-f"]
+            )
+            self.assertEqual(runner.released_pending_ids("s4", lst), ["repair-tel", "repair-f"])
+
+    def test_contacted_vendor_unchanged_by_skip_robot(self):
+        for kw in (
+            {"status": "contacted", "contacted_at": "2026-12-20"},
+            {"status": "pending", "contacted_at": "2026-12-20"},
+            {"status": "replied", "contacted_at": "2026-12-20", "contact_email": "x@a.example.com"},
+        ):
+            v = vendor("chubu-a", **kw)
+            before = dict(v)
+            for note in ("ロボット確認", "Googleサインイン", "営業お断り"):
+                changed = s2list._apply_one_mark(v, status="skip", note=note, send_date="2026-12-23", kind="re")
+                self.assertFalse(changed, (kw, note))
+                self.assertEqual(v, before, (kw, note))
+
+    def test_email_domain_duplicate(self):
+        from jarvis_vendor_url_lib import domain_duplicate_ids
+
+        rows = [
+            vendor("chubu-sent", status="contacted", contact_email="info@same.example.com"),
+            vendor("chubu-dup", status="discovered", contact_url="", url="",
+                   contact_email="sales@same.example.com"),
+            vendor("chubu-free1", status="contacted", contact_email="a@gmail.com"),  # public-ok: フリーメール判定の架空アドレス
+            vendor("chubu-free2", status="discovered", contact_url="", url="", contact_email="b@gmail.com"),  # public-ok: フリーメール判定の架空アドレス
+            vendor("chubu-other", status="discovered", contact_url="", url="",
+                   contact_email="info@other.example.com"),
+        ]
+        self.assertEqual(domain_duplicate_ids(rows), {"chubu-dup"})
+
+
 if __name__ == "__main__":
     unittest.main()
