@@ -1,5 +1,5 @@
 /**
- * KPI ボードの枠（アイテム592）: 見出し・枚のタブ（数字＝松野さんの番の数）・結論の1行・大きな数字3つ・中身。
+ * KPI ボードの枠（アイテム592）: 見出し・枚のタブ（数字＝松野さんの番の数）・結論の1行・大きな数字3つ・中身・画面下の案内帯（今使えるキー）。
  */
 import type { ReactNode } from "react";
 import { BAN_MAX, BOARDS, type Ban, type BoardDef, type BoardId } from "@/lib/kpiBoards";
@@ -25,7 +25,6 @@ export default function BoardFrame({
 }) {
   return (
     <div className="kpi-page kb">
-      <BoardKeys boards={BOARDS.map((b) => ({ key: b.key, href: boardHref(b.id) }))} />
       <header className="kb-head">
         <h1>KPI</h1>
         <nav className="kb-tabs" aria-label="ボードを選ぶ">
@@ -55,8 +54,9 @@ export default function BoardFrame({
       </section>
       {children}
       <p className="kb-foot">
-        タブの数字＝松野さんの番の数。キー: 1〜{BOARDS.length}＝枚・J／K＝行・Enter＝開く。ボタン: 済み・あとで＝明日の朝 7:00 まで／担当に渡す＝大佐へ。大家業とお金は月1で見るので「全部の数字」にあります。
+        タブの数字＝松野さんの番の数。ボタン: 済み・あとで＝明日の朝 7:00 まで／担当に渡す＝大佐へ。大家業とお金は月1で見るので「全部の数字」にあります。
       </p>
+      <BoardKeys boards={BOARDS.map((b) => ({ key: b.key, href: boardHref(b.id) }))} index={BOARDS.findIndex((b) => b.id === board.id)} />
     </div>
   );
 }

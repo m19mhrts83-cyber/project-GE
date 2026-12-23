@@ -92,21 +92,21 @@ export function TurnRow({ item, buttons }: { item: TurnItem; buttons?: boolean }
       <span className={`kb-row-act${item.action ? "" : " is-none"}`}>{item.action ? `${item.action} →` : ""}</span>
     </>
   );
+  // 押せるのは松野さんの番の行だけ。済みにした行にはもう出さない（渡せなかった行は押し直せる）
+  const canPress = buttons && item.turn === "owner" && mark?.kind !== "done";
   const cls = `kb-row sig-${item.sig}${mark ? ` has-mark is-${mark.kind}` : ""}`;
   const row = item.href ? (
-    <a className={cls} href={item.href} data-kb-row>
+    <a className={cls} href={item.href} data-kb-row data-kb-act={item.action ?? "開く"} {...(canPress ? {} : { "data-kb-item": "" })}>
       {body}
     </a>
   ) : (
-    <div className={cls} tabIndex={0} data-kb-row>
+    <div className={cls} tabIndex={0} data-kb-row {...(canPress ? {} : { "data-kb-item": "" })}>
       {body}
     </div>
   );
-  // 押せるのは松野さんの番の行だけ。済みにした行にはもう出さない（渡せなかった行は押し直せる）
-  const canPress = buttons && item.turn === "owner" && mark?.kind !== "done";
   if (!canPress) return row;
   return (
-    <div className="kb-rowwrap">
+    <div className="kb-rowwrap" data-kb-item="">
       {row}
       <RowButtons rowId={item.id} title={item.title} value={item.value} href={item.href} />
     </div>

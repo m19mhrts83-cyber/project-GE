@@ -6910,6 +6910,20 @@ a.kb-row:hover { box-shadow: var(--shadow-hover); }
 .kb-scope-lines { display: grid; gap: 2px; line-height: 1.55; overflow-wrap: anywhere; }
 .kb-scope-time { color: var(--muted); font-size: 0.88rem; }
 .kb-scope-time a { color: var(--kb-blue); text-decoration: none; white-space: nowrap; }
+/* 直し v2 の 1段目: 選んでいる行の枠（1つだけ）と、画面下の案内帯 */
+.kb [data-kb-sel] { border-radius: 12px; outline: 4px solid var(--kb-blue); outline-offset: 2px; box-shadow: 0 0 0 8px color-mix(in srgb, var(--kb-blue) 22%, transparent), 0 6px 22px color-mix(in srgb, var(--kb-blue) 30%, transparent); }
+.kb [data-kb-sel] .kb-row:focus-visible, .kb [data-kb-sel].kb-row:focus-visible { outline: none; }
+.kb [data-kb-item] { scroll-margin: 90px 0 96px; }
+.kb-row-detail { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.kb-btn { min-height: 44px; }
+.kb-guide { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; min-height: 52px; margin: 14px -8px 0; padding: 8px 18px; border-radius: 12px 12px 0 0; background: var(--ink); color: #fff; font-size: 0.98rem; }
+.kb-guide:empty { display: none; }
+.kb-guide-item { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.kb-guide kbd { min-width: 2.2em; padding: 2px 8px; border-radius: 6px; background: #fff; color: var(--ink); font: inherit; font-weight: 800; text-align: center; white-space: nowrap; }
+@media (max-width: 700px), (hover: none) and (pointer: coarse) {
+  /* 指で使う画面ではキーの案内を出さない（選んだ行を隠さない） */
+  .kb-guide { display: none; }
+}
 .kb-foot { margin: 8px 0 0; font-size: 0.85rem; color: var(--muted); }
 /* 2列の時に横が足りない幅（1440 など）: 札を中身の幅にし、期日の無い札は出さず、題と説明に場所を回す */
 @media (max-width: 1600px) {
