@@ -445,7 +445,7 @@ def attach_off_list(result: dict[str, Any], cfg: dict[str, Any]) -> dict[str, An
         result["summary"] = f"{result.get('summary')} · {part}" if result.get("summary") else part
         result["detail"] = (str(result.get("detail") or "").rstrip() + "\n"
                             f"■ 名簿外（Zaim の画面にあるが名簿に無い）{off['off_list']}件"
-                            f"・うち止まり {off['off_list_stopped']}件 → ダッシュボード /kpi の Zaim 連携の詳細")
+                            f"・うち止まり {off['off_list_stopped']}件 → ダッシュボード /kpi/all の Zaim 連携の詳細")
     return result
 
 

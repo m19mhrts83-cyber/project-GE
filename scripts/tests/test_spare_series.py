@@ -247,6 +247,28 @@ class KpiSeriesTest(unittest.TestCase):
         for key in ("definition", "value", "target", "updated"):
             self.assertTrue(items[0][key], key)
 
+    def test_read_kpi_reads_cards_from_kpi_all_not_board(self):
+        # 12/23 PR #1315 で /kpi はボード、カードは /kpi/all へ移った。ボードを読むと0枚で止まる（アイテム589）
+        self.assertEqual(ss.KPI_PAGES, ("/kpi/all", "/kpi/red"))
+        board = '<main><section class="board">ボード</section></main>'
+        pages = {"/kpi": board, "/kpi/all": KPI_HTML, "/kpi/red": RED_HTML}
+        fetched = {p: pages[p] for p in ss.KPI_PAGES}
+        with patch.object(ss, "kpi_env", return_value={}), \
+             patch.object(ss, "fetch_kpi_pages", return_value=("https://dash.invalid", fetched)):
+            items, skipped, seen = ss.read_kpi()
+        self.assertEqual(seen, len(ss.parse_kpi_cards(KPI_HTML)) + 3)
+        self.assertEqual(items[0]["id"], "card:a_red")
+        self.assertEqual(ss.parse_kpi_cards(board), [])
+
+    def test_kpi_cards_page_is_where_dashboard_renders_cards(self):
+        # カードの印（article.kpi-card と id="kpi-…"）は KPI_CARDS_PAGE の page.tsx にある。画面の引っ越しで食い違わないように
+        app = Path(__file__).resolve().parents[2] / "apps" / "jarvis-dashboard" / "app"
+        page = (app / ss.KPI_CARDS_PAGE.strip("/") / "page.tsx").read_text(encoding="utf-8")
+        self.assertIn('<article className={`kpi-card sig-${c.signal}`} id={`kpi-${c.id}`}>', page)
+        self.assertIn('<details className="kpi-def">', page)
+        self.assertIn('<a className="kpi-more"', page)
+        self.assertNotIn("kpi-card sig-", (app / "kpi" / "page.tsx").read_text(encoding="utf-8"))
+
     def test_hold_seven_days_then_back_and_exclude(self):
         items, _ = self.items()
         now = datetime(2026, 12, 22, tzinfo=timezone.utc)
@@ -361,7 +383,8 @@ class KpiSeriesTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ss.fetch_kpi_pages(env)
         self.assertTrue(calls[1][1]["Cookie"].startswith("sb-ref-auth-token="))
-        with patch.object(ss, "fetch_kpi_pages", return_value=("https://d.invalid", {"/kpi": "<html></html>", "/kpi/red": ""})), \
+        self.assertEqual(calls[1][0], "https://d.invalid/kpi/all")  # 最初に取りに行くのはカードの画面（ボードの /kpi ではない）
+        with patch.object(ss, "fetch_kpi_pages", return_value=("https://d.invalid", {"/kpi/all": "<html></html>", "/kpi/red": ""})), \
              patch.object(ss, "kpi_env", return_value=env):
             with self.assertRaises(ValueError):
                 ss.read_kpi()

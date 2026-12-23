@@ -3,7 +3,7 @@
 
 next は窓によらず候補を見るだけ。precheck は共通の窓が開いた時だけ exit 0。
 完了後 mark --series ... --id ... --evidence ... で記録する（kpi は --result も）。設定・状態はリポ外。
-⑥ kpi は Jarvis ダッシュボードの /kpi と /kpi/red をボット用ログインで読み、直す KPI を1件選ぶ。
+⑥ kpi は Jarvis ダッシュボードの /kpi/all（カードの並ぶ画面。/kpi はボード）と /kpi/red をボット用ログインで読み、直す KPI を1件選ぶ。
 """
 import argparse
 import base64
@@ -243,9 +243,11 @@ def tools_items(repo, files):
     return items, observations
 
 
-# ---------- ⑥ KPI の直し（/kpi・/kpi/red を読むだけ。値はこの端末の出力にだけ出す） ----------
+# ---------- ⑥ KPI の直し（/kpi/all・/kpi/red を読むだけ。値はこの端末の出力にだけ出す） ----------
 
-KPI_PAGES = ("/kpi", "/kpi/red")
+KPI_CARDS_PAGE = "/kpi/all"  # 12/23 PR #1315 から /kpi はボード。カードはここ（アイテム589）
+KPI_RED_PAGE = "/kpi/red"
+KPI_PAGES = (KPI_CARDS_PAGE, KPI_RED_PAGE)
 KPI_TIERS = {"red": 0, "red_streak": 1, "yellow": 2, "unconnected": 3}
 KPI_COLOR = {"red": "赤", "red_streak": "続く赤", "yellow": "黄", "unconnected": "未接続"}
 KPI_HOLD_DAYS = {"fixed": 3, "waiting": 7, "skipped": 7}  # 直した物は値が動くのを3日待つ。人待ち・見送りは7日で戻す
@@ -297,7 +299,7 @@ def fact(body, label):
 
 
 def parse_kpi_cards(page):
-    """/kpi の HTML からカードを読む。印は画面と同じ（sig-red/yellow/green/none）。"""
+    """/kpi/all の HTML からカードを読む。印は画面と同じ（sig-red/yellow/green/none）。"""
     cards = []
     for m in re.finditer(r"<article class=\"kpi-card sig-(\w+)\" id=\"kpi-([^\"]+)\">(.*?)</article>", page, re.S):
         signal, card_id, body = m[1], htmllib.unescape(m[2]), m[3]
@@ -429,7 +431,7 @@ def http(url, data=None, headers=None, limit=8_000_000):
 
 
 def fetch_kpi_pages(env):
-    """Supabase のパスワード認証で Cookie を作り、/kpi と /kpi/red の HTML を取る（読むだけ）。"""
+    """Supabase のパスワード認証で Cookie を作り、/kpi/all と /kpi/red の HTML を取る（読むだけ）。"""
     supabase = env["JARVIS_SUPABASE_URL"].rstrip("/")
     key = env.get("JARVIS_SUPABASE_ANON_KEY") or env["JARVIS_SUPABASE_PUBLISHABLE_KEY"]
     body = json.dumps({"email": env["JARVIS_DASHBOARD_LOGIN_EMAIL"], "password": env["JARVIS_DASHBOARD_PASSWORD"]}).encode()
@@ -453,10 +455,10 @@ def fetch_kpi_pages(env):
 def read_kpi():
     """(候補, 飛ばした物, 見た数)。読めない・カードが0枚は ValueError（基準なしと扱わない）。"""
     base, pages = fetch_kpi_pages(kpi_env())
-    cards = parse_kpi_cards(pages["/kpi"])
+    cards = parse_kpi_cards(pages[KPI_CARDS_PAGE])
     if not cards:
         raise ValueError("kpi_cards_not_found")
-    reds, collected = parse_red_streaks(pages["/kpi/red"])
+    reds, collected = parse_red_streaks(pages[KPI_RED_PAGE])
     items, skipped = kpi_items(cards, reds, collected, base)
     return items, skipped, len(cards) + len(reds)
 
