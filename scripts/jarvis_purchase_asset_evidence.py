@@ -251,6 +251,23 @@ def capture_sbi_net() -> None:
     log("candidate", "sbi_net", str(dest), fresh_screen=True)
 
 
+def failure_reason(exc: BaseException) -> str:
+    """撮影失敗の安全な理由コード。例外の本文（URL・入力値を含み得る）は載せず、種類だけを残す。"""
+    from jarvis_asset_618_runtime import Blocked
+    if isinstance(exc, Blocked):
+        return f"capture_failed:{exc}"
+    if isinstance(exc, KeyError):
+        return "capture_failed:missing_env_credential"
+    text = str(exc)
+    if "メンテナンス" in text or "サービス停止" in text:
+        return "capture_failed:site_maintenance"
+    if "ログインを拒否" in text:
+        return "capture_failed:login_rejected"
+    if "OTP" in text:
+        return "capture_failed:otp_not_completed"
+    return f"capture_failed:{type(exc).__name__}"
+
+
 def _copy_fresh(src: Path, dest: Path, name: str) -> None:
     from jarvis_asset_618_runtime import timestamp, Blocked
     if not src.is_file() or src.is_symlink() or datetime.fromtimestamp(src.stat().st_mtime, timezone.utc) < timestamp(CAPTURE_STARTED):
@@ -270,6 +287,8 @@ def _run_collector(script: Path, extra: Optional[list[str]] = None) -> dict:
     result = subprocess.run(collector_argv(script, extra),
                             cwd=str(script.parent), env=os.environ.copy(), capture_output=True, text=True, timeout=600)
     if result.returncode != 0:
+        if any(h in (result.stderr or '') for h in ('サービス停止中', 'メンテナンス')):
+            raise Blocked('collector_site_maintenance_no_old_image_fallback')
         raise Blocked('collector_failed_no_old_image_fallback')
     try:
         data = json.loads(result.stdout)
@@ -395,8 +414,8 @@ def _collect_main(args, run) -> int:
             continue
         try:
             steps[key]()
-        except Exception:
-            log("error", key, "", "capture_failed")
+        except Exception as exc:
+            log("error", key, "", failure_reason(exc))
         rows = RESULTS[before:]
         from jarvis_asset_618_evidence import capture_receipt
         finished = datetime.now(timezone.utc).isoformat()

@@ -178,3 +178,24 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(self.report.build_report(self.state,now=self.now)['numeric_readback']['verified'],0)
 
 if __name__=='__main__':unittest.main()
+
+
+class ManifestTemplateTest(unittest.TestCase):
+    def test_template_is_unreviewed_and_rejected(self) -> None:
+        import json, tempfile
+        from pathlib import Path
+        import jarvis_asset_618_evidence as ev
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "_capture_receipts.json"
+            path.write_text(json.dumps({"artifacts": [
+                {"step": "bloomo", "candidate_type": "fresh_screen"},
+                {"step": "sony", "candidate_type": "fresh_screen"}]}), encoding="utf-8")
+            data = ev.manifest_template(path)
+        first, second = data["items"]
+        self.assertEqual((first["account_scope"], first["account_id"]), ("portfolio", "bloomo"))
+        self.assertEqual(second["account_id"], "")  # 契約が複数のものは人が決める
+        for item in data["items"]:
+            self.assertFalse(any(item["validation"].values()))
+            self.assertEqual(item["reviewed_by"], "")
+        with self.assertRaises(ev.Blocked):
+            ev.reviewed_artifact({"candidate_type": "fresh_screen"}, first)

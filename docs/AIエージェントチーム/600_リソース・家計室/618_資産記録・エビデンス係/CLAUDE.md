@@ -117,3 +117,16 @@ KURASHIFTは「資産」上部の「最新の資産証拠を見る」から `/po
 - 投稿するのは確認処理の異常（DB・画像登録の読取失敗、未来日付）だけ。古い記録・未取得・未登録画像は異常にしない。
 - 2026-12-11 松野さんの決定で、投稿許可を4週間延長（上限 2026-12-12 → 2027-01-09。投稿は異常の日だけのまま、期限後の自動延長なし）。
 - 投稿の承認期限は repository variable `ASSET618_REPORT_UNTIL`（上限 2027-01-09）。期限後は異常でも投稿せず、workflow の失敗だけが残る。
+
+## 画像が登録されない原因と手順（2026-12-23 アイテム598）
+
+- **原因1（主因）**: 週次の数値収集（launchd 09:10）は画像を撮らない。画像は「依頼 → 撮影 → 確認 → 登録」の別経路で、依頼が一度も無く、登録は0件・撮影フォルダも未作成だった。12/21 の partial（19件）は数値収集の内訳で、成功12・skipped7（ソニー6＋立花）。画像の失敗ではない。
+- **原因2**: 撮影の失敗が `capture_failed` としか残らず理由が分からなかった。→ `capture_failed:<理由コード>`（site_maintenance／login_rejected／missing_env_credential／otp_not_completed／例外名）で残すよう修正。
+- **原因3**: SBI証券の取得器が古いログインURL（ETGate の先頭ページにはログイン欄が無い）を使っていた。→ login.sbisec.co.jp へ。メンテナンス中は理由付きで止まる。
+- **原因4**: アクサのログイン拒否表示を OTP 失敗と取り違えて報告していた。→ 拒否表示を検知して止める（再試行しない）。
+- **未解決（外部・人の手当て）**: ソニー＝サイト側のサービス停止中。PayPay銀行・住信SBIネット銀行＝ログイン用パスワードが実行環境（.env.jarvis_private）に無い（銀行の鍵は意図して置いていない。画像を撮るか松野さんの判断）。アクサ＝12/23 のログインが拒否された（資格情報の確認が必要）。プルデンシャル＝手入力参考値のまま。
+
+登録の手順（実行者 Jarvis／Orca・`--executor orca`）:
+1. `jarvis_purchase_asset_evidence.py --only <対象> --executor orca --headless` で撮る（出力は ~/Library/Logs/jarvis_portfolio/asset618-capture/）。
+2. `jarvis_asset_618_evidence.py --template <…/_capture_receipts.json>` で review manifest のひな形を出し、画像を見て名義・契約・正常画面・元日付を確かめてから validation／source_as_of／reviewed_by を埋める（ひな形のままでは登録されない）。
+3. 同スクリプトを `--manifest … --owner-id <登録済みID>` でプレビュー → `--apply`。KURASHIFT `/portfolio/evidence`（本人ログイン）で確認。

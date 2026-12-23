@@ -151,3 +151,30 @@ class NoPersonalLiteralTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FailureReasonTest(unittest.TestCase):
+    """撮影失敗の理由が capture_failed だけにならず、安全なコードで残る（本文・秘密は載せない）。"""
+
+    def test_codes(self) -> None:
+        from jarvis_asset_618_runtime import Blocked
+        self.assertEqual(cap.failure_reason(Blocked("fresh_debug_image_missing")),
+                         "capture_failed:fresh_debug_image_missing")
+        self.assertEqual(cap.failure_reason(KeyError("PAYPAY_PASSWORD")), "capture_failed:missing_env_credential")
+        self.assertEqual(cap.failure_reason(RuntimeError("SBI証券が臨時メンテナンス中")), "capture_failed:site_maintenance")
+        self.assertEqual(cap.failure_reason(RuntimeError("MyAXA がログインを拒否しました")), "capture_failed:login_rejected")
+        self.assertEqual(cap.failure_reason(RuntimeError("MyAXA OTP 入力欄が表示されませんでした")),
+                         "capture_failed:otp_not_completed")
+        self.assertEqual(cap.failure_reason(TimeoutError("waiting for locator(secret-ish)")), "capture_failed:TimeoutError")
+
+    def test_message_text_not_leaked(self) -> None:
+        self.assertNotIn("secret", cap.failure_reason(ValueError("secret-value-123")))
+        self.assertNotIn("PAYPAY", cap.failure_reason(KeyError("PAYPAY_PASSWORD")))
+
+    def test_collector_site_stop_is_named(self) -> None:
+        from jarvis_asset_618_runtime import Blocked
+        proc = SimpleNamespace(returncode=1, stdout="", stderr="取得失敗: お客さまWEB がサービス停止中です")
+        with mock.patch.object(cap.subprocess, "run", return_value=proc):
+            with self.assertRaises(Blocked) as ctx:
+                cap._run_collector(Path("/tmp/collector.py"))
+        self.assertIn("site_maintenance", str(ctx.exception))
