@@ -6924,6 +6924,50 @@ a.kb-row:hover { box-shadow: var(--shadow-hover); }
   /* 指で使う画面ではキーの案内を出さない（選んだ行を隠さない） */
   .kb-guide { display: none; }
 }
+/* 直し v2 の 2段目: 次の一手の大きい札・古い／未取得の札・全部の数字の引き出し */
+.kb-next { margin-bottom: 16px; border: 1px solid var(--line); border-left: 10px solid var(--sig-none); border-radius: var(--radius-card); background: var(--card); box-shadow: var(--shadow-hover); }
+.kb-next.sig-red { border-left-color: var(--sig-red); }
+.kb-next.sig-yellow { border-left-color: var(--sig-yellow); }
+.kb-next.is-none { padding: 20px 24px; border-left-color: var(--sig-green); }
+.kb-next-main { display: grid; gap: 6px; padding: 18px 24px 16px; color: var(--ink); text-decoration: none; border-radius: var(--radius-card); }
+.kb-next-main:focus-visible { outline: none; }
+.kb-next-kicker { display: flex; align-items: center; gap: 12px; font-size: 0.95rem; font-weight: 700; color: var(--kb-ink2); }
+.kb-next-kicker small { font-weight: 400; color: var(--muted); }
+.kb-next-title { margin: 0; font-size: 2rem; font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
+.kb-next-detail { margin: 0; font-size: 1.1rem; line-height: 1.6; color: var(--kb-ink2); overflow-wrap: anywhere; }
+.kb-next-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+.kb-next-value { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.kb-next-act { margin-left: auto; display: inline-flex; align-items: center; min-height: 48px; padding: 8px 22px; border-radius: 10px; background: var(--kb-blue); color: #fff; font-size: 1.1rem; font-weight: 800; white-space: nowrap; }
+.kb-next > .kb-row-btns { border-radius: 0 0 var(--radius-card) 0; }
+.kb-tools { display: flex; align-items: stretch; gap: 12px; margin-bottom: 16px; }
+.kb-fresh { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin: 0; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: 0.92rem; color: var(--kb-ink2); }
+.kb-fresh.is-clear { color: var(--muted); }
+.kb-fresh-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.kb-fresh-group b { padding: 2px 10px; border-radius: 999px; background: var(--sig-none-bg); color: var(--ink); white-space: nowrap; }
+.kb-fresh-group.is-stale b { background: var(--sig-yellow-bg); color: var(--sig-yellow-ink); }
+.kb-fresh-group a { color: var(--kb-ink2); text-decoration: underline; text-underline-offset: 3px; }
+.kb-drawer-open { flex: none; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+.kb-drawer-open small { font-weight: 400; color: var(--muted); }
+.kb-drawer-open:hover { border-color: var(--kb-blue); }
+.kb-drawer-open:focus-visible { outline: 4px solid var(--kb-blue); outline-offset: 2px; }
+.kb-drawer-back { position: fixed; inset: 0; z-index: 60; background: rgba(15, 23, 42, 0.35); }
+.kb-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 61; width: min(580px, 100vw); padding: 16px 18px 28px; overflow-y: auto; background: var(--card); border-left: 1px solid var(--line); box-shadow: -12px 0 40px rgba(15, 23, 42, 0.25); }
+.kb-drawer[hidden] { display: none; }
+.kb-drawer-head { position: sticky; top: -16px; z-index: 1; display: flex; align-items: center; gap: 12px; margin: -16px -18px 10px; padding: 14px 18px 10px; background: var(--card); border-bottom: 1px solid var(--line); }
+.kb-drawer-head h2 { margin: 0; font-size: 1.2rem; }
+.kb-drawer-head h2 small { margin-left: 10px; font-size: 0.9rem; font-weight: 400; color: var(--muted); }
+.kb-drawer-close { margin-left: auto; }
+.kb-drawer a:focus-visible { outline: 3px solid var(--kb-blue); outline-offset: 1px; }
+.kb-drawer .kb-tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.kb-tile-fresh { display: block; margin-top: 2px; font-size: 0.72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-tile-fresh b { margin-right: 4px; padding: 0 6px; border-radius: 999px; background: var(--sig-none-bg); color: var(--ink); }
+.kb-tile-fresh.is-stale b { background: var(--sig-yellow); color: #fff; }
+@media (max-width: 700px) {
+  .kb-tools { flex-direction: column; }
+  .kb-next-title { font-size: 1.5rem; }
+  .kb-next-main { padding: 14px 16px 12px; }
+  .kb-next-act { margin-left: 0; width: 100%; justify-content: center; }
+}
 .kb-foot { margin: 8px 0 0; font-size: 0.85rem; color: var(--muted); }
 /* 2列の時に横が足りない幅（1440 など）: 札を中身の幅にし、期日の無い札は出さず、題と説明に場所を回す */
 @media (max-width: 1600px) {

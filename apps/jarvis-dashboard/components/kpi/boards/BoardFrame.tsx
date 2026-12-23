@@ -14,6 +14,7 @@ export default function BoardFrame({
   conclusion,
   bans,
   updated,
+  hero,
   children,
 }: {
   board: BoardDef;
@@ -21,6 +22,8 @@ export default function BoardFrame({
   conclusion: string;
   bans: Ban[];
   updated: string;
+  /** 結論の1行の代わりに頭へ置く物（1枚目の「次の一手」の大きい札） */
+  hero?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -29,7 +32,7 @@ export default function BoardFrame({
         <h1>KPI</h1>
         <nav className="kb-tabs" aria-label="ボードを選ぶ">
           {BOARDS.map((b) => (
-            <a key={b.id} className={`kb-tab${b.id === board.id ? " is-on" : ""}`} href={boardHref(b.id)} aria-current={b.id === board.id ? "page" : undefined}>
+            <a key={b.id} className={`kb-tab${b.id === board.id ? " is-on" : ""}`} href={boardHref(b.id)} aria-current={b.id === board.id ? "page" : undefined} data-kb-label={`「${b.label}」の枚を開く`}>
               <kbd>{b.key}</kbd>
               <span>{b.label}</span>
               <strong className={counts[b.id] ? "has" : ""} title="松野さんの番の数">
@@ -37,16 +40,18 @@ export default function BoardFrame({
               </strong>
             </a>
           ))}
-          <a className="kb-tab kb-tab-all" href="/kpi/all">
+          <a className="kb-tab kb-tab-all" href="/kpi/all" data-kb-label="全部の数字（長い画面）を開く">
             全部の数字
           </a>
         </nav>
         <span className="kb-updated">{updated}</span>
       </header>
-      <p className="kb-conclusion">
-        <span className="kb-ask">{board.ask}</span>
-        {conclusion}
-      </p>
+      {hero ?? (
+        <p className="kb-conclusion">
+          <span className="kb-ask">{board.ask}</span>
+          {conclusion}
+        </p>
+      )}
       <section className={`kb-bans${bans.every((b) => b.spark.filter((v) => v != null).length < 2) ? " is-flat" : ""}`} aria-label="大きな数字">
         {bans.slice(0, BAN_MAX).map((b) => (
           <BigNumber key={b.label} ban={b} />

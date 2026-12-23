@@ -4,7 +4,7 @@
  */
 import type { KpiSignal } from "@/lib/kpi";
 import RowButtons from "./RowButtons";
-import { OWNER_NAME, RED_LIST_HREF, type Ban, type Due, type ScopeCheck, type TileGroup, type TurnItem } from "@/lib/kpiBoards";
+import { FRESH_TEXT, OWNER_NAME, RED_LIST_HREF, type Ban, type Due, type FreshNote, type ScopeCheck, type TileGroup, type TurnItem } from "@/lib/kpiBoards";
 
 export const SIG_TEXT: Record<KpiSignal, string> = { red: "要対応", yellow: "注意", green: "良好", none: "未定" };
 
@@ -68,7 +68,7 @@ export function BigNumber({ ban }: { ban: Ban }) {
     </>
   );
   return ban.href ? (
-    <a className={`kb-ban sig-${ban.sig}`} href={ban.href}>
+    <a className={`kb-ban sig-${ban.sig}`} href={ban.href} data-kb-label={`「${ban.label}」を開く`}>
       {body}
     </a>
   ) : (
@@ -152,6 +152,10 @@ export function TileGroups({ groups }: { groups: TileGroup[] }) {
                   {t.value}
                   <span className="kb-sr">（{SIG_TEXT[t.sig]}）</span>
                 </span>
+                <span className={`kb-tile-fresh${t.flag ? ` is-${t.flag}` : ""}`}>
+                  {t.flag ? <b>{FRESH_TEXT[t.flag]}</b> : null}
+                  {t.fresh ?? (t.flag ? "" : "時刻なし")}
+                </span>
               </a>
             ))}
           </div>
@@ -174,6 +178,72 @@ export function ScopeNote({ check, updated }: { check: ScopeCheck; updated: stri
           どちらも同じ読み込み（{updated}）の数字。<a href={RED_LIST_HREF}>赤の数字の一覧を開く →</a>
         </span>
       </span>
+    </div>
+  );
+}
+
+/** 次の一手（1枚目の頭の大きい札）。自分の対応のうち一番急ぐ1件。無ければ「対応なし」 */
+export function NextCard({ item, left, buttons }: { item: TurnItem | null; left: number; buttons?: boolean }) {
+  if (!item)
+    return (
+      <section className="kb-next is-none" aria-label="次の一手">
+        <span className="kb-next-kicker">次の一手</span>
+        <p className="kb-next-title">対応なし</p>
+        <p className="kb-next-detail">今は{OWNER_NAME}の番はありません。</p>
+      </section>
+    );
+  const mark = item.mark;
+  const body = (
+    <>
+      <span className="kb-next-kicker">
+        次の一手
+        <StatusDot sig={item.sig} />
+        <small>{left ? `このあと ${left}件` : "これで最後"}</small>
+      </span>
+      <span className="kb-next-title">{item.title}</span>
+      <span className="kb-next-detail">{item.detail}</span>
+      <span className="kb-next-meta">
+        {item.value ? <span className="kb-next-value">{item.value}</span> : null}
+        <WhoTag who={item.who} />
+        {mark ? <span className={`kb-tag kb-mark is-${mark.kind}`}>{mark.text}</span> : <DueTag due={item.due} />}
+        {item.action ? <span className="kb-next-act">{item.action} →</span> : null}
+      </span>
+    </>
+  );
+  return (
+    <section className={`kb-next sig-${item.sig}`} aria-label="次の一手" data-kb-item="">
+      {item.href ? (
+        <a className="kb-next-main" href={item.href} data-kb-row data-kb-act={item.action ?? "開く"}>
+          {body}
+        </a>
+      ) : (
+        <div className="kb-next-main" tabIndex={0} data-kb-row>
+          {body}
+        </div>
+      )}
+      {buttons ? <RowButtons rowId={item.id} title={item.title} value={item.value} href={item.href} /> : null}
+    </section>
+  );
+}
+
+/** 古い数字・未取得の数字の札。引き出しを閉じていても、いつも見える所に出す */
+export function FreshStrip({ notes }: { notes: { stale: FreshNote[]; missing: FreshNote[] } }) {
+  const groups = (["stale", "missing"] as const).filter((k) => notes[k].length);
+  if (!groups.length) return <p className="kb-fresh is-clear">古い数字・未取得の数字はありません</p>;
+  return (
+    <div className="kb-fresh" role="note" aria-label="古い数字と未取得の数字">
+      {groups.map((k) => (
+        <span key={k} className={`kb-fresh-group is-${k}`}>
+          <b>
+            {FRESH_TEXT[k]} {notes[k].length}個
+          </b>
+          {notes[k].map((n) => (
+            <a key={n.id} href={n.href} title={n.fresh ?? FRESH_TEXT[k]}>
+              {n.name}
+            </a>
+          ))}
+        </span>
+      ))}
     </div>
   );
 }

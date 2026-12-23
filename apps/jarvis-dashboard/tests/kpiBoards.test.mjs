@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BOARDS, BAN_MAX, NO_SOURCE, boardOf, cardBoard, turnItems, tabCounts, boardItems, boardBans, banFromCard, splitValue, conclusion, tileGroups, sigCounts, waitBuckets, redRows, drillFacts, scopeCheck, rowCardId, RED_LIST_HREF } from '../lib/kpiBoards.ts';
+import { BOARDS, BAN_MAX, NO_SOURCE, boardOf, cardBoard, turnItems, tabCounts, boardItems, boardBans, banFromCard, splitValue, conclusion, tileGroups, sigCounts, waitBuckets, redRows, drillFacts, scopeCheck, rowCardId, RED_LIST_HREF, nextStep, freshNotes, freshFlag, freshText, isMine } from '../lib/kpiBoards.ts';
 
 const card = (id, o = {}) => ({ id, name: id, value: '1件', target: '', state: 'ok', delta: null, spark: [], freshness: '', source: '', definition: '', num: 1, ...o });
 const behind = (id, o = {}) => card(id, { state: 'behind', num: 5, goal: 0, better: 'down', value: '5件', ...o });
@@ -216,4 +216,39 @@ test('要対応の頭: 自分の対応と全部の数字の赤を分けて出す
   assert.equal(bans[1].href, RED_LIST_HREF);
   assert.equal(RED_LIST_HREF, '/kpi/all?sig=red');
   assert.equal(boardBans('todo', [], [])[2].note, '対応なし');
+});
+
+test('次の一手: 一番急ぐ1件を抜き、下の列に重ねて出さない・無ければ null', () => {
+  const cards = [redc('decision_review_due', { num: 2 }), card('voice_pending', { num: 3, state: 'draft' }), redc('overdue_backlog')];
+  const items = turnItems(cards);
+  const s = nextStep(items);
+  assert.equal(s.next.id, items.filter(isMine)[0].id);
+  assert.ok(!s.rest.some((i) => i.id === s.next.id));
+  assert.equal(s.rest.length + 1, items.filter((i) => i.turn === 'owner').length);
+  assert.ok(s.rest.every((i) => i.turn === 'owner')); // 担当の行は入れない
+  assert.equal(s.left, 1);
+  // 済みにした行は次の一手にしない（薄く下の列に残る）
+  const done = items.map((i) => (i.id === s.next.id ? { ...i, mark: { kind: 'done', text: 'x' } } : i));
+  const d = nextStep(done);
+  assert.notEqual(d.next.id, s.next.id);
+  assert.ok(d.rest.some((i) => i.id === s.next.id));
+  assert.equal(d.left, 0);
+  assert.deepEqual(nextStep(turnItems([redc('overdue_backlog')])), { next: null, rest: [], left: 0 });
+});
+
+test('取れた時刻・古い・未取得の札', () => {
+  assert.equal(freshFlag({ state: 'ok', stale: true }), 'stale');
+  assert.equal(freshFlag({ state: 'unconnected', stale: true }), 'missing');
+  assert.equal(freshFlag({ state: 'preparing' }), 'missing');
+  assert.equal(freshFlag({ state: 'behind' }), null);
+  assert.equal(freshText({ freshness: '集計 3時間前' }), '集計 3時間前');
+  assert.equal(freshText({ freshness: '—' }), null);
+  assert.equal(freshText({ freshness: '' }), null);
+  const cards = [card('stall', { stale: true, freshness: '集計 3日前' }), card('landlord_cf', { state: 'unconnected', num: null }), card('flow', { freshness: '集計 1時間前' })];
+  const n = freshNotes(cards);
+  assert.deepEqual(n.stale.map((x) => [x.id, x.fresh, x.href]), [['stall', '集計 3日前', '/kpi/metric/stall']]);
+  assert.deepEqual(n.missing.map((x) => x.id), ['landlord_cf']); // 月1の物も入れる
+  const tiles = tileGroups(cards).flatMap((g) => g.tiles);
+  assert.deepEqual(tiles.map((t) => [t.id, t.flag, t.fresh]).sort(), [['flow', null, '集計 1時間前'], ['landlord_cf', 'missing', null], ['stall', 'stale', '集計 3日前']]);
+  assert.deepEqual(freshNotes([card('flow')]), { stale: [], missing: [] });
 });
