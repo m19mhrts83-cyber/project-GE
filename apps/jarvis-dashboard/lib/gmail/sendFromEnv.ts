@@ -212,3 +212,21 @@ export async function createGmailDraftViaEnv(opts: {
     throw new Error(friendlySendError(e, account, "draft"));
   }
 }
+
+/**
+ * Gmail の下書きを1件消す（116「ディオに依頼」: 案を Slack から送った後、同じ文の下書きを残さないため）。
+ * 失敗しても送信の結果は変えない（呼ぶ側は握りつぶしてよい）。消すのは渡された下書き ID だけ。
+ */
+export async function deleteGmailDraftViaEnv(opts: { draftId: string; account: string }): Promise<boolean> {
+  const account = (opts.account || "").trim().toLowerCase();
+  const draftId = (opts.draftId || "").trim();
+  if (!draftId || !hasOwnGmailToken(account)) return false;
+  const client = gmailClientFromEnv(account);
+  if (!client.ok) return false;
+  try {
+    await client.gmail.users.drafts.delete({ userId: "me", id: draftId });
+    return true;
+  } catch {
+    return false;
+  }
+}

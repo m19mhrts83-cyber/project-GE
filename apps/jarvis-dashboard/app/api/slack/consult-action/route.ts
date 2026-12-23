@@ -38,6 +38,8 @@ import {
   parseMaModalMeta,
 } from "@/lib/mailActionSlackInteract";
 import { MA_FULL_CALLBACK } from "@/lib/maFullTextView";
+import { MA_DIO_REVISE_BLOCK, MA_DIO_REVISE_CALLBACK, dioReviseNoteOf, parseDioReviseMeta } from "@/lib/maDioRequest";
+import { handleMaDioReviseSubmit } from "@/lib/maDioSlack";
 import { parseT313ButtonValue } from "@/lib/todoist313SlackAction";
 import { handleT313BlockAction } from "@/lib/todoist313SlackInteract";
 import { parseT312ButtonValue } from "@/lib/todoist312SlackAction";
@@ -224,6 +226,26 @@ export async function POST(request: NextRequest) {
         }
         if (next.run) after(next.run);
         return NextResponse.json({ response_action: "update", view: next.view });
+      }
+
+      // 116「ディオに依頼」: 案の［直す］の窓 → 直しの一言を置く（送らない）
+      if (callbackId === MA_DIO_REVISE_CALLBACK) {
+        const meta = parseDioReviseMeta(String(view.private_metadata || ""));
+        const result = meta
+          ? await handleMaDioReviseSubmit({
+              triageId: meta.id,
+              channel: meta.channel,
+              messageTs: meta.message_ts,
+              note: dioReviseNoteOf(view),
+            })
+          : { ok: false, text: "対象 ID が不正です" };
+        if (!result.ok) {
+          return NextResponse.json({
+            response_action: "errors",
+            errors: { [MA_DIO_REVISE_BLOCK]: result.text.slice(0, 100) },
+          });
+        }
+        return NextResponse.json({ response_action: "clear" });
       }
 
       if (callbackId === MA_MODAL_CALLBACK) {

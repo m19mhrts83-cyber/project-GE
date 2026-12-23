@@ -53,6 +53,8 @@ import {
 import { decideSenderMute, tagSkipReason, weekDecisionCount } from "@/lib/maDecisionLog";
 import { isMuteAskPending } from "@/lib/mailActionSkipMute";
 import { bodyTextBlocks, buildFullTextView } from "@/lib/maFullTextView";
+import { isMaDioAction, type MaDioAction } from "@/lib/maDioRequest";
+import { handleMaDioAction } from "@/lib/maDioSlack";
 
 export const MA_ACTION_IDS = {
   reply: "mail_action_reply",
@@ -85,18 +87,18 @@ export function maTimingFromMeta(meta: MaModalMeta) {
 }
 
 /** カードのボタン。prep =「過去資料で回答案（後回し）」: 資料探し＋下書き＋Todoist */
-export type MaButtonAction = MailActionSlackAction | "prep" | "chatdraft" | "full" | "imsend";
+export type MaButtonAction = MailActionSlackAction | "prep" | "chatdraft" | "full" | "imsend" | MaDioAction;
 
-/** value: ma:reply|skip|todoist|done|prep:{triage_id} */
+/** value: ma:reply|skip|todoist|done|prep:{triage_id}（dio… は「ディオに依頼」。lib/maDioRequest.ts） */
 export function parseMaButtonValue(
   value: string,
 ): { action: MaButtonAction; id: string } | null {
   const m = String(value || "")
     .trim()
-    .match(/^ma:(reply|skip|todoist|done|prep|chatdraft|full|imsend):([a-zA-Z0-9_.:-]{6,80})$/i);
+    .match(/^ma:(reply|skip|todoist|done|prep|chatdraft|full|imsend|dio|diosend|diorevise|dioskip):([a-zA-Z0-9_.:-]{6,80})$/i);
   if (!m) return null;
   const extra = m[1].toLowerCase();
-  if (extra === "prep" || extra === "chatdraft" || extra === "full" || extra === "imsend") {
+  if (extra === "prep" || extra === "chatdraft" || extra === "full" || extra === "imsend" || isMaDioAction(extra)) {
     return isMailActionTriageId(m[2]) ? { action: extra, id: m[2] } : null;
   }
   const action = parseMaAction(m[1]);
@@ -959,6 +961,20 @@ export async function handleMaBlockAction(opts: {
 
   if (action === "prep") {
     return startMaterialPrep({ triageId, channelId, messageTs });
+  }
+  // ［🎨 ディオに依頼］と、ディオの案の［送る］［直す］［見送る］
+  if (isMaDioAction(action)) {
+    const r = await handleMaDioAction({
+      action,
+      triageId,
+      triggerId,
+      channelId,
+      messageTs,
+      messageThreadTs: opts.messageThreadTs,
+      messageBlocks: opts.messageBlocks,
+      userId: opts.userId,
+    });
+    return { kind: r.kind, text: r.text, blocks: r.blocks as ReturnType<typeof maDoneBlocks> | undefined };
   }
   if (action === "chatdraft") {
     return startChatDraft({
