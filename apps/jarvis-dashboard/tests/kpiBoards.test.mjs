@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BOARDS, BAN_MAX, NO_SOURCE, boardOf, cardBoard, turnItems, tabCounts, boardItems, boardBans, banFromCard, splitValue, conclusion, tileGroups, sigCounts, waitBuckets, redRows, drillFacts } from '../lib/kpiBoards.ts';
+import { BOARDS, BAN_MAX, NO_SOURCE, boardOf, cardBoard, turnItems, tabCounts, boardItems, boardBans, banFromCard, splitValue, conclusion, tileGroups, sigCounts, waitBuckets, redRows, drillFacts, scopeCheck, rowCardId, RED_LIST_HREF } from '../lib/kpiBoards.ts';
 
 const card = (id, o = {}) => ({ id, name: id, value: '1件', target: '', state: 'ok', delta: null, spark: [], freshness: '', source: '', definition: '', num: 1, ...o });
 const behind = (id, o = {}) => card(id, { state: 'behind', num: 5, goal: 0, better: 'down', value: '5件', ...o });
@@ -76,8 +76,6 @@ test('大きな数字は1枚3つまで・元が無ければ「元なし」', () 
   const un = banFromCard(card('x', { state: 'unconnected', value: '未接続', num: null, spark: [1, 2] }));
   assert.equal(un.value, NO_SOURCE);
   assert.deepEqual(un.spark, []);
-  assert.equal(boardBans('todo', [], [], {})[1].value, NO_SOURCE);
-  assert.equal(boardBans('todo', [], [], { wait: { n: 2, over3: 0, oldest: 1 } })[1].value, '0');
 });
 
 test('数字と単位を分ける', () => {
@@ -152,4 +150,70 @@ test('掘り下げ: 札は掘り下げの画面へ・決め方と元は空を出
   assert.deepEqual(f.map((x) => x.label), ['目標', '鮮度', '定義']);
   assert.match(f[0].text, /定義案/);
   assert.match(f[1].text, /古い/);
+});
+
+// 赤の数字（悪い向きが続いている）
+const redc = (id, o = {}) => behind(id, { spark: [1, 3, 5], ...o });
+
+test('集計範囲の照合: 対象が同じなら内訳が合う', () => {
+  const cards = [redc('decision_review_due', { num: 2 }), card('schedule_health')];
+  const items = turnItems(cards);
+  const c = scopeCheck(cards, items);
+  assert.equal(c.same, true);
+  assert.deepEqual([c.mine, c.allRed, c.red.mine, c.rows.red], [1, 1, 1, 1]);
+  assert.match(c.lines[0], /対象は同じ/);
+  assert.equal(c.lines.length, 1);
+  const none = scopeCheck([card('schedule_health')], turnItems([card('schedule_health')]));
+  assert.equal(none.same, true);
+  assert.match(none.lines[0], /対応なし/);
+});
+
+test('集計範囲の照合: 違う時は差の理由が読める（担当・月1・黄・数字でない物・済み・あとで）', () => {
+  const cards = [
+    redc('decision_review_due', { num: 2 }), // 赤 → 自分の対応
+    redc('overdue_backlog'), // 赤 → 担当
+    redc('landlord_cf'), // 赤 → 月1（ボードに出ない）
+    redc('stall'), // 赤 → あとでにした想定（一覧から外す）
+    card('voice_pending', { num: 3, state: 'draft' }), // 赤でない数字 → 自分の対応
+  ];
+  const all = turnItems(cards, { delegate: { kinds: ['A'] } });
+  const items = all.filter((i) => i.id !== 'stall');
+  const c = scopeCheck(cards, items);
+  assert.equal(c.same, false);
+  assert.equal(c.allRed, 4);
+  assert.deepEqual(c.red, { mine: 1, done: 0, tantou: 1, later: 1, monthly: 1 });
+  assert.equal(c.mine, 3);
+  assert.equal(c.rows.red + c.rows.yellow + c.rows.other + c.rows.notCard, c.mine);
+  assert.equal(c.rows.notCard, 1);
+  assert.equal(c.red.mine + c.red.done + c.red.tantou + c.red.later + c.red.monthly, c.allRed);
+  const text = c.lines.join(' ');
+  for (const w of ['数える物が違います', '担当が持っている 1個', '月1で見る物 1個', 'あとでにした 1個', '数字でない物（任せる候補）1件']) assert.ok(text.includes(w), w);
+  // 済みにした行は自分の対応から外れ、赤の行き先は「済みにした」
+  const done = items.map((i) => (i.id === 'decision_review_due' ? { ...i, mark: { kind: 'done', text: 'x' } } : i));
+  const d = scopeCheck(cards, done);
+  assert.deepEqual([d.mine, d.red.mine, d.red.done], [2, 0, 1]);
+});
+
+test('集計範囲の照合: 1つの数字から複数の行（続いている赤）は数字1個・行は複数', () => {
+  const cards = [redc('red_streaks', { num: 3 })];
+  const view = (id) => ({ id, title: id, is_open: true, stage: 'owner', days: 5, overLine: true, nextLook: null });
+  const items = turnItems(cards, { red: { views: [view('a'), view('b')], ownerWait: 2, lineDays: 3 } });
+  const c = scopeCheck(cards, items);
+  assert.deepEqual([c.allRed, c.red.mine, c.rows.red, c.rows.extra, c.same], [1, 1, 2, 1, false]);
+  assert.match(c.lines.join(' '), /1つの数字から2件目より後の行/);
+  assert.equal(rowCardId('red:a'), 'red_streaks');
+  assert.equal(rowCardId('stall:tantou'), 'stall');
+  assert.equal(rowCardId('delegate'), null);
+});
+
+test('要対応の頭: 自分の対応と全部の数字の赤を分けて出す・赤から一覧へ・0件は対応なし', () => {
+  const cards = [redc('overdue_backlog'), redc('landlord_cf')];
+  const bans = boardBans('todo', cards, turnItems(cards));
+  assert.deepEqual(bans.map((b) => b.value + b.unit), ['0件', '2個', '1件']);
+  assert.match(bans[0].label, /自分の対応/);
+  assert.equal(bans[0].note, '対応なし');
+  assert.equal(bans[1].label, '全部の数字の赤');
+  assert.equal(bans[1].href, RED_LIST_HREF);
+  assert.equal(RED_LIST_HREF, '/kpi/all?sig=red');
+  assert.equal(boardBans('todo', [], [])[2].note, '対応なし');
 });

@@ -2,8 +2,8 @@ import { redirect } from "next/navigation";
 import Shell from "@/components/Shell";
 import BoardFrame from "@/components/kpi/boards/BoardFrame";
 import { AiPanels, JudgePanels, StuckPanels, WorkPanels } from "@/components/kpi/boards/BoardPanels";
-import { SigBar, TileGroups, TurnRow } from "@/components/kpi/boards/BoardParts";
-import { DEFAULT_WHO, DELEGATE_TOP, boardBans, boardItems, boardOf, conclusion, isMine, sigCounts, tabCounts, tileGroups, turnItems, type BoardExtra } from "@/lib/kpiBoards";
+import { ScopeNote, SigBar, TileGroups, TurnRow } from "@/components/kpi/boards/BoardParts";
+import { DEFAULT_WHO, DELEGATE_TOP, boardBans, boardItems, boardOf, conclusion, isMine, scopeCheck, sigCounts, tabCounts, tileGroups, turnItems, type BoardExtra } from "@/lib/kpiBoards";
 import { delegationCandidates } from "@/lib/kpiDecisionVolume";
 import { applyActions, type StoredAction } from "@/lib/kpiBoardActions";
 import { loadKpi } from "@/lib/kpiLoad";
@@ -54,6 +54,8 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
     <Shell active="/kpi">
       <BoardFrame board={board} counts={tabCounts(items)} conclusion={conclusion(board.id, items, cards)} bans={boardBans(board.id, cards, items, bx)} updated={updated}>
         {board.id === "todo" ? (
+          <>
+          <ScopeNote check={scopeCheck(cards, items)} updated={updated} />
           <div className="kb-cols">
             <div>
             <section className="kb-list" aria-label="松野さんの番">
@@ -84,6 +86,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
               <TileGroups groups={tileGroups(cards)} />
             </aside>
           </div>
+          </>
         ) : (
           <>
             {board.id === "judge" ? <JudgePanels wait={extra.wait} vol={vol} /> : null}
