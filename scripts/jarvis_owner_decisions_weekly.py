@@ -429,7 +429,10 @@ def _fetch_all(sb, table: str, time_col: str, since: datetime) -> list[dict[str,
 
 
 def fetch(sb, since: datetime) -> list[dict[str, Any]]:
-    return _fetch_all(sb, "owner_decisions", "decided_at", since)
+    # 取り消された押下と、その取り消しの行は判断の件数に入れない（KPI ボード・アイテム592）
+    from jarvis_owner_decision_log import without_undone
+
+    return without_undone(_fetch_all(sb, "owner_decisions", "decided_at", since))
 
 
 def task_loop_rows(

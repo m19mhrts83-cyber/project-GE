@@ -45,6 +45,30 @@ def outcome_of(action: str) -> str:
     return _OUTCOME.get(action, "note")
 
 
+def _payload_str(row: dict, key: str):
+    pl = row.get("payload")
+    v = pl.get(key) if isinstance(pl, dict) else None
+    return v if isinstance(v, str) and v else None
+
+
+def without_undone(rows: list) -> list:
+    """判断を数える前に通す（apps/*/lib/decisionContract.ts の withoutUndone と同じ決まり・アイテム592）。
+
+    取り消しの行（action=undone・payload.undo_of＝元の操作 ID）と、取り消された押下（payload.op_id が指されている行）の
+    両方を除く。操作 ID を持たない行（ほかの画面の判断）はそのまま残す。
+    """
+    ops = {u for r in rows if r.get("action") == "undone" for u in [r.get("undo_of") or _payload_str(r, "undo_of")] if u}
+    out = []
+    for r in rows:
+        if r.get("action") == "undone":
+            continue
+        op = r.get("op") or _payload_str(r, "op_id")
+        if op and op in ops:
+            continue
+        out.append(r)
+    return out
+
+
 def coarse_source(raw: str | None) -> str:
     s = (raw or "").strip().lower()
     if s in SOURCES:

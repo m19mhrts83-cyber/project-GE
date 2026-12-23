@@ -421,7 +421,7 @@ Fetcher = Callable[[int, bool], list[dict[str, Any]]]
 
 
 def fetch_rows(days: int, all_surfaces: bool) -> list[dict[str, Any]]:
-    from jarvis_owner_decision_log import _load_env_file, supabase_client
+    from jarvis_owner_decision_log import _load_env_file, supabase_client, without_undone
     _load_env_file()
     sb = supabase_client()
     if sb is None:
@@ -437,7 +437,8 @@ def fetch_rows(days: int, all_surfaces: bool) -> list[dict[str, Any]]:
         part = q.order("id", desc=True).range(start, start + 999).execute().data or []
         rows.extend(part)
         if len(part) < 1000:
-            return rows
+            # 取り消された押下と、その取り消しの行は手がかりに使わない（KPI ボード・アイテム592）
+            return without_undone(rows)
         start += 1000
 
 
