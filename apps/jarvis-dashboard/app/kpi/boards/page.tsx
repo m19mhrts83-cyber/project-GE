@@ -1,7 +1,8 @@
 import Shell from "@/components/Shell";
 import BoardFrame from "@/components/kpi/boards/BoardFrame";
+import { JudgePanels, StuckPanels } from "@/components/kpi/boards/BoardPanels";
 import { SigBar, TileGroups, TurnRow } from "@/components/kpi/boards/BoardParts";
-import { boardBans, boardItems, boardOf, conclusion, sigCounts, tabCounts, tileGroups, turnItems, type BoardExtra } from "@/lib/kpiBoards";
+import { DELEGATE_TOP, boardBans, boardItems, boardOf, conclusion, sigCounts, tabCounts, tileGroups, turnItems, type BoardExtra } from "@/lib/kpiBoards";
 import { delegationCandidates } from "@/lib/kpiDecisionVolume";
 import { loadKpi } from "@/lib/kpiLoad";
 
@@ -19,7 +20,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
     wait: extra.wait,
     red: extra.red,
     zaim: zaim?.kpi ? { needsDecision: zaim.kpi.needs_decision ?? 0, ownerActions: zaim.kpi.owner_actions ?? 0 } : undefined,
-    delegate: { kinds: delegationCandidates(vol.meta?.orca?.rec30?.kind).map((k) => k.key) },
+    delegate: { kinds: delegationCandidates(vol.meta?.orca?.rec30?.kind, DELEGATE_TOP).map((k) => k.key) },
   };
   const items = turnItems(cards, bx);
   const here = boardItems(items, board.id);
@@ -59,6 +60,8 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
           </div>
         ) : (
           <>
+            {board.id === "judge" ? <JudgePanels wait={extra.wait} vol={vol} /> : null}
+            {board.id === "stuck" ? <StuckPanels red={extra.red} schedule={extra.schedule} backup={extra.backup} zaim={zaim} /> : null}
             <section className="kb-list" aria-label="松野さんの番">
               <h2>
                 松野さんの番<small>{mine.length}件</small>

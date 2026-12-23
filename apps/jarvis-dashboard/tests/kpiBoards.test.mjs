@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BOARDS, BAN_MAX, NO_SOURCE, boardOf, cardBoard, turnItems, tabCounts, boardItems, boardBans, banFromCard, splitValue, conclusion, tileGroups, sigCounts } from '../lib/kpiBoards.ts';
+import { BOARDS, BAN_MAX, NO_SOURCE, boardOf, cardBoard, turnItems, tabCounts, boardItems, boardBans, banFromCard, splitValue, conclusion, tileGroups, sigCounts, waitBuckets, redRows } from '../lib/kpiBoards.ts';
 
 const card = (id, o = {}) => ({ id, name: id, value: '1件', target: '', state: 'ok', delta: null, spark: [], freshness: '', source: '', definition: '', num: 1, ...o });
 const behind = (id, o = {}) => card(id, { state: 'behind', num: 5, goal: 0, better: 'down', value: '5件', ...o });
@@ -127,4 +127,21 @@ test('全部の数字の札: 枚ごと・月1は別・元なし', () => {
   assert.equal(g[2].label, '月1で見る物');
   assert.equal(tileGroups([card('project_x', { name: 'プロジェクト：引っ越し' })])[0].tiles[0].name, '引っ越し');
   assert.deepEqual(sigCounts([card('a'), behind('b'), card('c', { state: 'unconnected' })]), { red: 0, yellow: 1, green: 1, none: 1 });
+});
+
+test('待ちの古さの箱: 線（3日）の外を分ける', () => {
+  const b = waitBuckets([0.2, 1, 1.5, 3, 3.1, 7, 20.7, NaN]);
+  assert.deepEqual(b.map((x) => x.n), [2, 2, 2, 1]);
+  assert.deepEqual(b.map((x) => x.over), [false, false, true, true]);
+  assert.deepEqual(waitBuckets([]).map((x) => x.n), [0, 0, 0, 0]);
+});
+
+test('続いている赤の行: 開いている物だけ・長い順・残りの数', () => {
+  const v = (id, days, o = {}) => ({ id, title: id, days, is_open: true, overLine: days >= 6, stage: 'rasu', ...o });
+  const r = redRows([v('a', 3), v('b', 20, { stage: 'owner' }), v('c', 9, { is_open: false }), v('d', 10)], 6, { rasu: 'ラス隊長が対応中', owner: '松野さんの判断待ち' }, 2);
+  assert.deepEqual(r.rows.map((x) => [x.id, x.pct, x.over, x.mine]), [['b', 100, true, true], ['d', 50, true, false]]);
+  assert.equal(r.rows[0].linePct, 30);
+  assert.equal(r.rows[1].stage, 'ラス隊長が対応中');
+  assert.equal(r.rest, 1);
+  assert.deepEqual(redRows([], 6, {}), { rows: [], rest: 0 });
 });
