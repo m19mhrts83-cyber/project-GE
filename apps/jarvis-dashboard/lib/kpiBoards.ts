@@ -92,34 +92,57 @@ export type TurnItem = {
   who: string;
   due: Due | null;
   href: string | null;
+  /** 開く先の呼び名（「古い順に開く」など）。開く先が無ければ null */
+  action: string | null;
 };
 
 export type BoardExtra = {
   wait?: { n: number; over3: number; oldest: number | null } | undefined;
   red?: { views: RedView[]; ownerWait: number; lineDays: number } | undefined;
+  /** Zaim の松野さん待ち（要判断・操作） */
+  zaim?: { needsDecision: number; ownerActions: number } | undefined;
+  /** AI に任せてよさそうな問いの種類（おすすめ通りに選ばれた率が高い物） */
+  delegate?: { kinds: string[] } | undefined;
 };
 
 /** 待ちの線（日）。lib/kpiDecisionVolume.ts の WAIT_LIMIT_DAYS と同じ値 */
 const WAIT_LINE = 3;
 
-/** カード1枚が松野さんの番か。番なら「何をするか」を返す */
-function ownerReason(c: KpiCard, extra: BoardExtra): { detail: string; due: Due | null } | null {
+type Mine = { title?: string; detail: string; value?: string; due: Due | null; action?: string };
+
+/** カード1枚が松野さんの番か。番なら「何をするか」を返す（題は「何が起きているか」で書く） */
+function ownerReason(c: KpiCard, extra: BoardExtra): Mine | null {
   if (c.id === "owner_wait") {
     const w = extra.wait;
     if (w && w.over3 > 0)
       return {
-        detail: `${WAIT_LINE}日を超えた判断待ち ${w.over3}件に答える（今の待ち ${w.n}件）`,
+        title: `判断待ちが${WAIT_LINE}日を越えた`,
+        detail: `今の待ち ${w.n}件のうち ${w.over3}件が線（${WAIT_LINE}日）の外。古い順に答える`,
+        value: `${w.over3}件`,
         due: { text: w.oldest != null ? `一番古い ${w.oldest}日` : `${WAIT_LINE}日超`, over: true },
+        action: "古い順に開く",
       };
     return null;
   }
-  if (c.needsOwner) return { detail: c.needsOwner, due: null };
+  if (c.id === "zaim_link" && c.needsOwner) {
+    const z = extra.zaim;
+    if (z)
+      return {
+        title: "Zaim に松野さんの操作待ちがある",
+        detail: `要判断 ${z.needsDecision}件・操作 ${z.ownerActions}件（正常な口座 ${c.value}）`,
+        value: `${z.needsDecision + z.ownerActions}件`,
+        due: null,
+        action: "直し方を開く",
+      };
+  }
+  if (c.needsOwner) return { title: `${c.name}：松野さん待ち`, detail: c.needsOwner, due: null };
   if (c.id === "decision_review_due" && (c.num ?? 0) > 0)
-    return { detail: `見直し日を過ぎた判断 ${c.num}件を見直す`, due: { text: "見直し日を過ぎた", over: true } };
-  if (c.id === "voice_pending" && (c.num ?? 0) > 0) return { detail: `読み替えの確認 ${c.num}件に そう／違う を押す`, due: null };
+    return { title: "見直し日を過ぎた判断がある", detail: `${c.num}件を見直す（続ける・改める・取り消す）`, due: { text: "見直し日を過ぎた", over: true } };
+  if (c.id === "voice_pending" && (c.num ?? 0) > 0)
+    return { title: "読み替えの確認が溜まっている", detail: `${c.num}件に そう／違う／あとで を押す`, due: null, action: "ホームで答える" };
   if (c.id === "weekly_checkin") {
     const s = kpiSignal(c);
-    if (s === "red" || s === "yellow") return { detail: "週1の1問に答える", due: { text: "今週", over: false } };
+    if (s === "red" || s === "yellow") return { title: "週1の1問にまだ答えていない", detail: "時間配分と宇宙の一歩に答える", due: { text: "今週", over: false } };
   }
   return null;
 }
@@ -135,7 +158,7 @@ export function turnItems(cards: KpiCard[], extra: BoardExtra = {}): TurnItem[] 
     const board = cardBoard(c.id);
     if (board === "monthly") continue;
     const sig = kpiSignal(c);
-    const base = { board, value: sig === "none" && c.num == null ? null : c.value, href: c.href ?? null };
+    const base = { board, value: sig === "none" && c.num == null ? null : c.value, href: c.href ?? null, action: c.href ? "開く" : null };
     if (c.id === "red_streaks") {
       const mine = (extra.red?.views ?? []).filter((v) => v.is_open && v.stage === "owner");
       for (const v of mine)
@@ -150,6 +173,7 @@ export function turnItems(cards: KpiCard[], extra: BoardExtra = {}): TurnItem[] 
           who: OWNER_NAME,
           due: v.nextLook ? { text: `次に見る ${v.nextLook.slice(5).replace("-", "/")}`, over: v.overLine } : null,
           href: "/kpi/red",
+          action: "一覧を開く",
         });
       if (!mine.length && c.needsOwner)
         out.push({ ...base, id: c.id, title: c.name, detail: c.needsOwner, sig: "red", turn: "owner", who: OWNER_NAME, due: null });
@@ -168,7 +192,18 @@ export function turnItems(cards: KpiCard[], extra: BoardExtra = {}): TurnItem[] 
     }
     const mine = ownerReason(c, extra);
     if (mine) {
-      out.push({ ...base, id: c.id, title: c.name, detail: mine.detail, sig: sig === "yellow" ? "yellow" : "red", turn: "owner", who: OWNER_NAME, due: mine.due });
+      out.push({
+        ...base,
+        id: c.id,
+        title: mine.title ?? c.name,
+        detail: mine.detail,
+        value: mine.value ?? base.value,
+        sig: sig === "yellow" ? "yellow" : "red",
+        turn: "owner",
+        who: OWNER_NAME,
+        due: mine.due,
+        action: base.href ? (mine.action ?? "開く") : null,
+      });
       continue;
     }
     if (sig === "red" || sig === "yellow")
@@ -183,6 +218,22 @@ export function turnItems(cards: KpiCard[], extra: BoardExtra = {}): TurnItem[] 
         due: null,
       });
   }
+  // 任せる候補: 決めるのは松野さん（候補が出た時だけ・判断の枚）
+  const kinds = extra.delegate?.kinds ?? [];
+  if (kinds.length)
+    out.push({
+      id: "delegate",
+      board: "judge",
+      title: `任せる候補が ${kinds.length}種類できた`,
+      detail: `${kinds.join("・")}（おすすめ通りに選ばれた率が高い問い・直近30日）`,
+      value: `${kinds.length}種類`,
+      sig: "yellow",
+      turn: "owner",
+      who: OWNER_NAME,
+      due: null,
+      href: "/kpi#decision-volume",
+      action: "候補を見る",
+    });
   // 松野さんの番 → 担当。その中は 赤 → 黄、期日を過ぎた物が先
   return out
     .map((x, i) => ({ x, i }))
@@ -332,4 +383,32 @@ export function conclusion(board: BoardId, items: TurnItem[], cards: KpiCard[]):
   const own = cards.filter((c) => cardBoard(c.id) === board);
   const none = own.filter((c) => kpiSignal(c) === "none").length;
   return `赤も黄も無し。${own.length - none}件が目標どおり${none ? `・${none}件は目標が未定か元なし` : ""}。`;
+}
+
+/* ---------- 全部の数字（小さな札）: 要対応の枚の右に、枚ごとにまとめて出す ---------- */
+
+export type Tile = { id: string; name: string; value: string; sig: KpiSignal; href: string };
+export type TileGroup = { id: Exclude<BoardId, "todo"> | "monthly"; label: string; href: string; tiles: Tile[] };
+
+export const MONTHLY_LABEL = "月1で見る物";
+
+export function tileGroups(cards: KpiCard[]): TileGroup[] {
+  const groups: TileGroup[] = [
+    ...BOARDS.filter((b) => b.id !== "todo").map((b) => ({ id: b.id as TileGroup["id"], label: b.label, href: `/kpi/boards?b=${b.id}`, tiles: [] as Tile[] })),
+    { id: "monthly", label: MONTHLY_LABEL, href: "/kpi", tiles: [] },
+  ];
+  for (const c of cards) {
+    const g = groups.find((x) => x.id === cardBoard(c.id));
+    if (!g) continue;
+    const noSource = c.state === "unconnected" || c.state === "preparing";
+    g.tiles.push({ id: c.id, name: c.id.startsWith("project_") ? c.name.replace(/^プロジェクト：/, "") : c.name.split(/[（：]/)[0], value: noSource ? NO_SOURCE : c.value, sig: kpiSignal(c), href: c.href ?? g.href });
+  }
+  return groups.filter((g) => g.tiles.length);
+}
+
+/** 状態ごとの数（帯に使う）。月1の物も数える */
+export function sigCounts(cards: KpiCard[]): Record<KpiSignal, number> {
+  const n: Record<KpiSignal, number> = { red: 0, yellow: 0, green: 0, none: 0 };
+  for (const c of cards) n[kpiSignal(c)] += 1;
+  return n;
 }

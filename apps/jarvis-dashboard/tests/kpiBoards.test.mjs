@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BOARDS, BAN_MAX, NO_SOURCE, boardOf, cardBoard, turnItems, tabCounts, boardItems, boardBans, banFromCard, splitValue, conclusion } from '../lib/kpiBoards.ts';
+import { BOARDS, BAN_MAX, NO_SOURCE, boardOf, cardBoard, turnItems, tabCounts, boardItems, boardBans, banFromCard, splitValue, conclusion, tileGroups, sigCounts } from '../lib/kpiBoards.ts';
 
 const card = (id, o = {}) => ({ id, name: id, value: '1件', target: '', state: 'ok', delta: null, spark: [], freshness: '', source: '', definition: '', num: 1, ...o });
 const behind = (id, o = {}) => card(id, { state: 'behind', num: 5, goal: 0, better: 'down', value: '5件', ...o });
@@ -35,6 +35,8 @@ test('松野さんの番: 操作待ち・3日超の待ち・見直し待ち・�
   assert.deepEqual(mine.map((i) => i.id).sort(), ['decision_review_due', 'owner_wait', 'voice_pending', 'zaim_link']);
   assert.ok(mine.every((i) => i.who === '松野さん'));
   assert.match(mine.find((i) => i.id === 'owner_wait').detail, /7件/);
+  assert.equal(mine.find((i) => i.id === 'owner_wait').title, '判断待ちが3日を越えた');
+  assert.equal(mine.find((i) => i.id === 'owner_wait').value, '7件');
   assert.equal(mine.find((i) => i.id === 'owner_wait').due.over, true);
   const t = items.filter((i) => i.turn === 'tantou');
   assert.deepEqual(t.map((i) => i.id), ['overdue_backlog']);
@@ -89,8 +91,40 @@ test('数字と単位を分ける', () => {
 test('結論の1行', () => {
   assert.match(conclusion('todo', [], []), /^今は松野さんの番はありません。/);
   const items = turnItems([card('zaim_link', { name: 'Zaim', needsOwner: '操作待ち' }), behind('overdue_backlog', { name: '期日切れ' })]);
-  assert.match(conclusion('todo', items, []), /松野さんの番は 1件。一番急ぐのは「Zaim」。担当が持っている赤 0件・黄 1件。/);
-  assert.match(conclusion('stuck', items, []), /松野さんの番が 1件（「Zaim」）/);
+  assert.match(conclusion('todo', items, []), /松野さんの番は 1件。一番急ぐのは「Zaim：松野さん待ち」。担当が持っている赤 0件・黄 1件。/);
+  assert.match(conclusion('stuck', items, []), /松野さんの番が 1件（「Zaim：松野さん待ち」）/);
   assert.match(conclusion('work', items, []), /松野さんの番は無し。.*一番悪いのは「期日切れ」/);
   assert.match(conclusion('ai', items, [card('ai_usage'), card('agent_pace', { state: 'draft' })]), /赤も黄も無し。1件が目標どおり・1件は目標が未定か元なし。/);
+});
+
+test('松野さんの番の行: 題は起きている事・値は待ちの数・開く先の呼び名', () => {
+  const items = turnItems(
+    [card('zaim_link', { value: '79.4%', needsOwner: '操作待ち', href: '/kpi?zaim=open' }), card('backup_health', { name: 'バックアップの健全さ', needsOwner: 'Time Machine が未設定' }), card('voice_pending', { num: 3, state: 'draft', href: '/' })],
+    { zaim: { needsDecision: 0, ownerActions: 2 } },
+  );
+  const z = items.find((i) => i.id === 'zaim_link');
+  assert.equal(z.value, '2件');
+  assert.equal(z.action, '直し方を開く');
+  assert.match(z.detail, /要判断 0件・操作 2件（正常な口座 79.4%）/);
+  const b = items.find((i) => i.id === 'backup_health');
+  assert.equal(b.title, 'バックアップの健全さ：松野さん待ち');
+  assert.equal(b.action, null); // 開く先が無い行にボタンの字を出さない
+  assert.equal(items.find((i) => i.id === 'voice_pending').action, 'ホームで答える');
+});
+
+test('任せる候補は出た時だけ松野さんの番（判断の枚）', () => {
+  assert.equal(turnItems([], { delegate: { kinds: [] } }).length, 0);
+  const items = turnItems([], { delegate: { kinds: ['A', 'B'] } });
+  assert.deepEqual(items.map((i) => [i.id, i.board, i.turn, i.value]), [['delegate', 'judge', 'owner', '2種類']]);
+  assert.equal(tabCounts(items).judge, 1);
+});
+
+test('全部の数字の札: 枚ごと・月1は別・元なし', () => {
+  const g = tileGroups([card('owner_wait', { name: '判断待ちの日数' }), card('landlord_cf', { name: '大家業：月 CF' }), card('stall', { name: '停滞：日数', state: 'preparing', value: '準備中' })]);
+  assert.deepEqual(g.map((x) => [x.id, x.tiles.length]), [['judge', 1], ['stuck', 1], ['monthly', 1]]);
+  assert.equal(g[1].tiles[0].value, NO_SOURCE);
+  assert.equal(g[1].tiles[0].name, '停滞');
+  assert.equal(g[2].label, '月1で見る物');
+  assert.equal(tileGroups([card('project_x', { name: 'プロジェクト：引っ越し' })])[0].tiles[0].name, '引っ越し');
+  assert.deepEqual(sigCounts([card('a'), behind('b'), card('c', { state: 'unconnected' })]), { red: 0, yellow: 1, green: 1, none: 1 });
 });
