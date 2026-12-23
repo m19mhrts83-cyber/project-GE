@@ -90,3 +90,26 @@ test("viewSignal: 線6日（12/19 4者協議）では6日目から線越え", ()
   assert.equal(five.nextLook, "2026-12-19");
   assert.equal(viewSignal({ ...base, first_red_on: "2026-12-13" }, undefined, "2026-12-18", 6).overLine, true);
 });
+
+test("viewSignal: 最後の赤より後の日に隊長が「解消」と書いたら閉じる（311 送信前品質ゲート・アイテム589）", () => {
+  const row = { ...base, first_red_on: "2026-12-11", last_red_on: "2026-12-19", run_days: 9 };
+  const resolved = { signal_id: "abc", stage: "resolved", next_look_on: "2026-12-23", updated_by: "ラス隊長", note: null, updated_at: "2026-12-22T23:24:54Z" };
+  const v = viewSignal(row, resolved, "2026-12-23", 6);
+  assert.equal(v.is_open, false);
+  assert.equal(v.stage, "resolved");
+  assert.equal(v.closed_why, "hand");
+  assert.equal(v.closed_on, "2026-12-23");
+  assert.equal(v.overLine, false);
+  assert.equal(v.nextLook, null);
+  assert.equal(v.days, 9);
+  assert.equal(cardNumbers([v], [], "2026-12-23").open, 0);
+  // 最後の赤と同じ日に書いた「解消」は閉じない（その後に赤が来たかもしれない）
+  const same = viewSignal(row, { ...resolved, updated_at: "2026-12-19T09:00:00Z" }, "2026-12-23", 6);
+  assert.equal(same.is_open, true);
+  assert.equal(same.stage, "resolved");
+  // 解消の後に赤が来た（収集が last_red_on を進めた）→ 開き直す
+  const again = viewSignal({ ...row, last_red_on: "2026-12-24" }, resolved, "2026-12-24", 6);
+  assert.equal(again.is_open, true);
+  // 「解消」以外の段階は閉じない
+  assert.equal(viewSignal(row, { ...resolved, stage: "owner" }, "2026-12-23", 6).is_open, true);
+});
