@@ -260,6 +260,17 @@ def _page_looks_like_otp(page) -> bool:
     return any(h in body for h in OTP_HINTS)
 
 
+def login_rejected(page) -> bool:
+    """送信後も画面に見えているログイン失敗メッセージ（code:LG-020 等）。MFA 画面なら False。"""
+    try:
+        body = page.inner_text("body") or ""
+    except Exception:
+        return False
+    if "認証コードの送信先選択" in body or "2段階認証" in body:
+        return False
+    return "またはパスワードが正しくありません" in body
+
+
 def _complete_axa_mfa(page, timeout_ms: int) -> None:
     """送信先選択 → メール → 次へ → Gmail OTP 入力。"""
     body = ""
@@ -493,6 +504,10 @@ def fetch_axa_balance(*, headless: bool, timeout_ms: int, save_debug: bool) -> A
         submit.click()
         page.wait_for_load_state("domcontentloaded")
         page.wait_for_timeout(2500)
+
+        if login_rejected(page):
+            # ID/パスワード不一致の表示。OTP 失敗と取り違えず、再試行（ロック）もしない。
+            raise RuntimeError("MyAXA がログインを拒否しました（ID/パスワード不一致の表示）。資格情報を確認してから再実行")
 
         if _page_looks_like_otp(page):
             print("⏳ MyAXA が OTP を要求。Gmail から取得を試します…", file=sys.stderr)

@@ -18,7 +18,9 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-LOGIN_URL = "https://www.sbisec.co.jp/ETGate"
+# 2026-12 時点で ETGate の先頭ページにはログイン欄が無く、ログインは login.sbisec.co.jp に移っている。
+LOGIN_URL = "https://login.sbisec.co.jp/login/entry"
+MAINTENANCE_HINTS = ("臨時メンテナンス", "メンテナンスを実施", "システムメンテナンス")
 DEBUG_DIR = Path.home() / "Library" / "Logs" / "jarvis_portfolio" / "debug"
 OTP_HINTS = ("認証番号", "ワンタイム", "確認コード", "デバイス認証", "追加認証")
 VALUE_LABELS = ("評価額合計", "時価評価額", "評価額", "合計資産")
@@ -64,6 +66,13 @@ def fetch_sbi_balance(*, headless: bool, timeout_ms: int, save_debug: bool) -> S
         pw_sel = "input[name='user_password'], input[type='password']"
         uid = page.locator(uid_sel).first
         pw = page.locator(pw_sel).first
+        if uid.count() == 0 and not any(f.locator(uid_sel).count() for f in page.frames):
+            try:
+                body_now = page.inner_text("body")
+            except Exception:
+                body_now = ""
+            if any(h in body_now for h in MAINTENANCE_HINTS):
+                raise RuntimeError("SBI証券が臨時メンテナンス中のためログイン画面を開けません（再開後に取り直し）")
         if uid.count() == 0:
             for frame in page.frames:
                 if frame.locator(uid_sel).count() > 0:

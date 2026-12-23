@@ -89,6 +89,33 @@ def reviewed_artifact(receipt: dict, item: dict) -> tuple[bytes, dict]:
                  'verified_by': item['reviewed_by']}
 
 
+# 撮影ステップ → 登録先の座標。1口座1契約で曖昧さがないものだけ。
+# 銀行（複数口座）・ソニー・プルデンシャル（契約が複数）は人が決めるので載せない（空欄で出す）。
+STEP_COORDINATES = {
+    'bloomo': ('portfolio', 'bloomo'),
+    'akatsuki': ('portfolio', 'akatsuki_bond'),
+    'sbi_sec': ('portfolio', 'sbi_index'),
+    'axa': ('portfolio', 'axa_life'),
+}
+
+
+def manifest_template(receipts_path: Path) -> dict:
+    """撮影レシートから review manifest のひな形を作る。確認項目はすべて false・基準日は空。
+
+    ひな形は確認の代わりにならない。画像を見て名義・契約・正常画面・元日付を確かめた人（または実行者）が
+    validation を true に、source_as_of と reviewed_by を埋めてから使う（埋めないままだと登録は拒否される）。
+    """
+    artifacts = json.loads(receipts_path.read_text(encoding='utf-8'))['artifacts']
+    items = []
+    for index, art in enumerate(artifacts):
+        scope, account = STEP_COORDINATES.get(art.get('step'), ('', ''))
+        items.append({'artifact_index': index, 'step': art.get('step'), 'candidate_type': art.get('candidate_type'),
+                      'account_scope': scope, 'account_id': account, 'contract_key': 'primary', 'view_key': 'balance',
+                      'source_as_of': '', 'reviewed_by': '',
+                      'validation': {k: False for k in ('normal_page', 'account_match', 'contract_match', 'source_date_match')}})
+    return {'capture_receipts': str(receipts_path.resolve()), 'items': items}
+
+
 def coordinates(item: dict) -> dict:
     if not isinstance(item, dict) or item.get('account_scope') not in ('portfolio','liquidity'):
         raise Blocked('invalid_evidence_scope')
@@ -164,13 +191,18 @@ class EvidenceStore:
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--manifest',type=Path,required=True)
-    ap.add_argument('--owner-id',required=True)
+    ap.add_argument('--manifest',type=Path)
+    ap.add_argument('--owner-id')
+    ap.add_argument('--template',type=Path,help='撮影レシート(_capture_receipts.json)から review manifest のひな形を標準出力へ。DB・Storageには触れない')
     ap.add_argument('--apply',action='store_true')
     ap.add_argument('--recover',action='store_true')
     ap.add_argument('--owner-confirmed',action='store_true')
     args=ap.parse_args()
     try:
+        if args.template:
+            print(json.dumps(manifest_template(args.template),ensure_ascii=False,indent=2));return 0
+        if not args.manifest or not args.owner_id:
+            raise Blocked('manifest_and_owner_id_required')
         owner=uuid_text(args.owner_id)
         data=json.loads(args.manifest.read_text(encoding='utf-8'))
         if args.recover:
