@@ -185,12 +185,113 @@ def looks_auto_reply(it: dict[str, Any]) -> bool:
     return bool(_AUTO_REPLY_SUBJECT.search(str(it.get("subject") or "")))
 
 
-def is_vendor_reply(it: dict[str, Any]) -> bool:
-    """業者返信（516 の持ち物）。116 のカード・判断デスク・KPI と同じ見分け方（id か payload）。"""
+# 業者台帳の見分けで、会社のドメインとして使わないフリーメール（アドレスの一致だけで見る）
+_FREE_MAIL = frozenset({
+    "gmail.com", "googlemail.com", "yahoo.co.jp", "yahoo.ne.jp", "ymail.ne.jp", "outlook.com",
+    "outlook.jp", "hotmail.com", "hotmail.co.jp", "live.jp", "icloud.com", "me.com", "mac.com",
+    "docomo.ne.jp", "ezweb.ne.jp", "au.com", "softbank.ne.jp", "i.softbank.jp", "nifty.com",
+})
+VENDOR_LEDGER_KINDS = ("re", "mgmt")  # 516 の S2（仲介）・S9（管理会社）
+
+
+VENDOR_REPLY_WINDOW_DAYS = int(os.environ.get("JARVIS_MAIL_OPS_VENDOR_REPLY_DAYS") or "60")
+
+
+def _vendor_contacted(v: dict[str, Any]) -> date | None:
+    """台帳の「最後に声をかけた日」（contacted_at・precheck_sent_at の新しい方）。"""
+    best = None
+    for key in ("contacted_at", "precheck_sent_at"):
+        raw = str(v.get(key) or "").strip()[:10]
+        try:
+            d = date.fromisoformat(raw)
+        except ValueError:
+            continue
+        best = d if best is None or d > best else best
+    return best
+
+
+class VendorSenders:
+    """業者台帳（516）の連絡先と、最後に声をかけた日。アドレスと、フリーメールでない会社ドメインで引く。
+
+    声をかけた日から VENDOR_REPLY_WINDOW_DAYS 日の内に届いたメールだけ業者返信と見る
+    （昔声をかけた会社と、今は別の用件〔持ち物件の募集など〕でやり取りしている時は 116 に残す）。
+    """
+
+    def __init__(self, addresses: dict[str, date] | None = None, domains: dict[str, date] | None = None):
+        self.addresses = dict(addresses or {})
+        self.domains = dict(domains or {})
+
+    @classmethod
+    def from_vendors(cls, vendors: Iterable[dict[str, Any]]) -> "VendorSenders":
+        addrs: dict[str, date] = {}
+        doms: dict[str, date] = {}
+        for v in vendors:
+            when = _vendor_contacted(v)
+            if when is None:
+                continue
+            for key in ("contact_email", "email"):
+                a = str(v.get(key) or "").strip().lower()
+                if "@" not in a:
+                    continue
+                addrs[a] = max(when, addrs.get(a, when))
+                dom = a.rsplit("@", 1)[1]
+                if dom not in _FREE_MAIL:
+                    doms[dom] = max(when, doms.get(dom, when))
+        return cls(addrs, doms)
+
+    def __len__(self) -> int:
+        return len(self.addresses)
+
+    def contacted_on(self, sender: str) -> date | None:
+        m = re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", str(sender or ""))
+        if not m:
+            return None
+        addr = m.group(0).lower()
+        return self.addresses.get(addr) or self.domains.get(addr.rsplit("@", 1)[1])
+
+    def match(self, sender: str, received: date | None = None) -> bool:
+        when = self.contacted_on(sender)
+        if when is None:
+            return False
+        if received is None:
+            return True
+        return when <= received <= when + timedelta(days=VENDOR_REPLY_WINDOW_DAYS)
+
+
+def load_vendor_senders() -> VendorSenders:
+    """業者台帳（Supabase 正本）を読む。読めない時は空（従来どおり id・payload だけで見分ける）。"""
+    try:
+        from jarvis_vendor_ledger_store import db_enabled, load
+    except Exception as e:  # noqa: BLE001
+        print(f"# mail_ops_signal: 業者台帳を読めない {type(e).__name__}", file=sys.stderr)
+        return VendorSenders()
+    if not db_enabled():
+        return VendorSenders()
+    vendors: list[dict[str, Any]] = []
+    for kind in VENDOR_LEDGER_KINDS:
+        try:
+            vendors += list((load(kind) or {}).get("vendors") or [])
+        except Exception as e:  # noqa: BLE001
+            print(f"# mail_ops_signal: 業者台帳 {kind} 読み込み失敗 {type(e).__name__}", file=sys.stderr)
+    return VendorSenders.from_vendors(vendors)
+
+
+def is_vendor_reply(it: dict[str, Any], vendors: VendorSenders | None = None) -> bool:
+    """業者返信（516 の持ち物）。id か payload、または差出人が業者台帳のアドレス・会社ドメイン。
+
+    台帳での見分けは、差出人が名前でなくアドレスだけの返信（516 の取込を通らず一般メールで入った物）
+    のため（2026-12-24）。パートナー（lane=partner）と流し読みは台帳に載っていても業者返信にしない。
+    """
     if str(it.get("id") or "").startswith("re-vendor-"):
         return True
     payload = it.get("payload") if isinstance(it.get("payload"), dict) else {}
-    return bool(payload.get("re_vendor_reply"))
+    if payload.get("re_vendor_reply"):
+        return True
+    # 流し読み（一斉配信の新着物件など）は業者返信に数えない。kind=mail だけ台帳で見る
+    if vendors and it.get("kind") == "mail" and (it.get("lane") or "partner") != "partner":
+        rd = received_date(it)
+        return rd is not None and vendors.match(str(it.get("from_email") or ""), rd)
+    return False
 
 
 def is_inquiry_reminder(it: dict[str, Any]) -> bool:
@@ -232,12 +333,12 @@ def is_owner_waiting_long(it: dict[str, Any], today: date) -> bool:
     return since is not None and (today - since).days > OWNER_WAIT_DAYS
 
 
-def is_human_item(it: dict[str, Any]) -> bool:
+def is_human_item(it: dict[str, Any], vendors: VendorSenders | None = None) -> bool:
     """要対応として数えるもの: パートナー、または人が書いた一般メール。"""
     if it.get("kind") == "activity":
         return False
     # 業者返信は 116 の赤に入れない（続く赤の決まり②・2026-12-19）。数は vendor_stale で別に出す
-    if is_vendor_reply(it):
+    if is_vendor_reply(it, vendors):
         return False
     # 511 の催促下書きは 116 の赤に入れない（続く赤の決まり②・2026-12-23）
     if is_inquiry_reminder(it):
@@ -262,7 +363,11 @@ def who(it: dict[str, Any]) -> str:
     return str(it.get("partner") or it.get("folder") or it.get("from_email") or "").strip() or "不明"
 
 
-def classify(items: Iterable[dict[str, Any]], today: date | None = None) -> dict[str, Any]:
+def classify(
+    items: Iterable[dict[str, Any]],
+    today: date | None = None,
+    vendors: VendorSenders | None = None,
+) -> dict[str, Any]:
     today = today or datetime.now(JST).date()
     items = [i for i in items if i.get("status", "pending") == "pending" and i.get("kind") != "activity"]
     human: list[dict[str, Any]] = []
@@ -272,12 +377,12 @@ def classify(items: Iterable[dict[str, Any]], today: date | None = None) -> dict
         if is_inquiry_reminder(it):
             reminder += 1
             continue
-        if is_vendor_reply(it):
+        if is_vendor_reply(it, vendors):
             rd = received_date(it)
             if rd and weekdays_between(rd, today) >= STALE_WEEKDAYS:
                 vendor_stale += 1
             continue
-        if not is_human_item(it):
+        if not is_human_item(it, vendors):
             continue
         rd = received_date(it)
         age = weekdays_between(rd, today) if rd else 0
@@ -288,8 +393,8 @@ def classify(items: Iterable[dict[str, Any]], today: date | None = None) -> dict
     owner_wait = [h for h in over if is_owner_waiting_long(h, today)]
     wait_ids = {h.get("id") for h in owner_wait}
     stale = [h for h in over if h.get("id") not in wait_ids]
-    skim = sum(1 for i in items if i.get("kind") == "skim" and not is_vendor_reply(i))
-    vendor = sum(1 for i in items if is_vendor_reply(i))
+    skim = sum(1 for i in items if i.get("kind") == "skim" and not is_vendor_reply(i, vendors))
+    vendor = sum(1 for i in items if is_vendor_reply(i, vendors))
     other = len(items) - len(human) - skim - vendor - reminder
     if stale:
         level = "red"

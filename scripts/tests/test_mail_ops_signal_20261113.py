@@ -210,5 +210,64 @@ class RedRuleTests20261223(unittest.TestCase):
         self.assertEqual(len(s["stale"]), 1)
 
 
+class VendorLedgerTests20261224(unittest.TestCase):
+    """差出人がアドレスだけの業者返信も、業者台帳のアドレス・会社ドメインで 516 の持ち物にする（2026-12-24）。"""
+
+    V = ms.VendorSenders.from_vendors([
+        {"contact_email": "info@mgmt-vendor.example", "contacted_at": "2026-10-30"},   # public-ok 架空
+        {"contact_email": "someone@gmail.com", "precheck_sent_at": "2026-10-30"},       # public-ok 架空（フリーメールはアドレス一致だけ）
+        {"email": "sales@re-vendor.example", "contacted_at": "2026-10-30"},             # public-ok 架空
+        {"contact_email": "old@old-vendor.example", "contacted_at": "2025-07-27"},      # public-ok 架空（昔声をかけた）
+        {"contact_email": "nodate@nodate.example"},                                     # public-ok 架空（声をかけた日なし）
+        {"contact_email": ""},
+    ])
+
+    def _mail(self, frm, lane="general", kind="mail"):
+        return item("m-" + frm, lane=lane, kind=kind, days_ago=10, from_email=frm, partner=frm,
+                    subject="RE: ご相談の件", original_body="ご連絡ありがとうございます。担当の者です。")
+
+    def test_domain_match_is_vendor(self):
+        s = ms.classify([self._mail("tanto@mgmt-vendor.example")], TODAY, vendors=self.V)
+        self.assertEqual(s["stale"], [])
+        self.assertEqual((s["vendor"], s["vendor_stale"]), (1, 1))
+
+    def test_display_name_form(self):
+        self.assertTrue(self.V.match("担当 <SALES@re-vendor.example>"))
+
+    def test_free_mail_needs_exact_address(self):
+        self.assertTrue(self.V.match("someone@gmail.com"))  # public-ok 架空のテスト用
+        self.assertFalse(self.V.match("other@gmail.com"))  # public-ok 架空のテスト用
+
+    def test_without_ledger_still_red(self):
+        s = ms.classify([self._mail("tanto@mgmt-vendor.example")], TODAY)
+        self.assertEqual(len(s["stale"]), 1)
+
+    def test_unknown_domain_still_red(self):
+        s = ms.classify([self._mail("taro@other.example")], TODAY, vendors=self.V)
+        self.assertEqual(len(s["stale"]), 1)
+
+    def test_partner_lane_not_vendor(self):
+        s = ms.classify([self._mail("tanto@mgmt-vendor.example", lane="partner")], TODAY, vendors=self.V)
+        self.assertEqual(len(s["stale"]), 1)
+
+    def test_skim_from_vendor_stays_skim(self):
+        s = ms.classify([self._mail("news@re-vendor.example", kind="skim")], TODAY, vendors=self.V)
+        self.assertEqual((s["skim"], s["vendor"]), (1, 0))
+
+    def test_old_contact_stays_red(self):
+        # 1年以上前に声をかけた会社からの、今の別用件のメールは 116 に残す
+        s = ms.classify([self._mail("tanto@old-vendor.example")], TODAY, vendors=self.V)
+        self.assertEqual(len(s["stale"]), 1)
+
+    def test_no_contact_date_not_vendor(self):
+        self.assertFalse(self.V.match("nodate@nodate.example"))
+
+    def test_mail_before_contact_not_vendor(self):
+        self.assertFalse(self.V.match("tanto@mgmt-vendor.example", date(2026, 10, 1)))
+
+    def test_empty_ledger_is_falsy(self):
+        self.assertFalse(ms.VendorSenders())
+
+
 if __name__ == "__main__":
     unittest.main()

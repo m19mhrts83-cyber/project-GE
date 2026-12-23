@@ -143,6 +143,7 @@ $PY scripts/jarvis_mail_action_dio.py decline --triage-id <id> --reason '作れ�
 | 日付 | 変更 |
 | 2026-12-23 | 空室対策のメールに［🎨 ディオに依頼］を足した（松野さん依頼・アイテム593）。カード → `payload.dio` → Mac の係 → Orca の 003 ディオ → 同じスレッドに案と［送る／直す／見送る］。送るのは松野さんが［送る］を押した1通だけ。設定は `config/mail_action_dio.yaml`、手順は上の「ディオに依頼」 |
 | 2026-12-23 | 要対応カードの拾い漏れを直した（`scripts/jarvis_mail_action_slack_post.py`）: 新しい60件の pool だけ見ていたため、流し読みが多いと一度もカードに出していない古い要対応が pool から落ち、聞かないまま週次の赤に残っていた。未提示（`slack_ma_posted_at` 無し・「待つ」でない）の mail/chat を古い順に最大20件足す。★Journal の関心で上げた物（`intent_promoted_at`）は送信者名の販促語で落とさない。枠5件とスコア順は変えない（KPI アイテム589・週次の片付け） |
+| 2026-12-24 | 業者返信の見分けに業者台帳（アドレス・会社ドメイン、声をかけてから60日の内）を足した。差出人がアドレス表示の管理会社の返信が赤に残っていた（KPI アイテム589） |
 | 2026-12-23 | 続く赤の数え方を決まり②⑤に合わせた: 511 の催促下書きを赤から外す・判断待ち3日超は黄・Supabase から payload を取る（KPI アイテム589、上の「続く赤の決まり」の追記） |
 | 2026-12-20 | estate／m19m 宛のメールへの返信下書き: `jarvis_cloud_gmail_send.py` に `--account`・`--reply-to-message`／`--reply-search`・`--draft`・`--send-draft` を足した（こんぶ隊長の作業依頼）。送信は松野さんの1通ごとの了承後に `--send-draft <id> --i-confirm-send`。手順は上の「返信の下書き」 |
 | 2026-12-08 | 夜の点検に追加（松野さん決定）: Orca「111 夜のまとめ」21:10 の precheck が 116 も見る（`scripts/jarvis_night_precheck_114_116.py`）。異常＝朝バンドルの今日の区切りに `step:mail_action_slack`／`mail_action_health` の exit=0 が無い、05:00 night_triage（lane=all）の今日の要約が無い、平日なのに GHA `jarvis-mail-action-noon` が今日11時以降に post success で1回も動いていない（朝に走る前日分の遅延便は数えない）・今日の失敗。正常の晩は AI を起こさない |
@@ -175,6 +176,8 @@ $PY scripts/jarvis_mail_action_dio.py decline --triage-id <id> --reason '作れ�
 6. **一覧は KPI が集める**: 続く赤の一覧は KPI `/kpi/red` が自動で集める（[`77_`](../../77_続いている赤_KPI_20261218.md)）。手で書かない。上げる線は赤が出てから6日。
 
 数え方への反映（2026-12-23・`scripts/jarvis_mail_ops_signal.py`）: ② 511 の問合せ催促の下書き（`inquiry-reminder-*`・こちらから出す1通の了承待ち）は赤に入れず「参考」の行に数だけ出す。⑤ カードで松野さんに出した日（`payload.slack_ma_posted_at`）か「待つ」にした日（`payload.loopware_hesitated_at`）から3日を超えた物は黄にし、「参考」の行と週次に数を出す（日数は `JARVIS_MAIL_OPS_OWNER_WAIT_DAYS`）。締切が近い物を赤のまま残す見分けは、締切のデータが無いので未実装。あわせて Supabase から `payload` を取るようにした（それまで取っておらず、payload での業者返信・自動返信の見分けが本番で効いていなかった）。
+
+業者返信の見分けに業者台帳を足した（2026-12-24）: 差出人がアドレスだけで 516 の取込を通らず一般メールで入った返信も、業者台帳（Supabase 正本・`re`・`mgmt`）のアドレスか会社ドメイン（フリーメールはアドレスの一致だけ）に当たり、台帳の「最後に声をかけた日」（`contacted_at`・`precheck_sent_at`）から60日の内に届いた `kind=mail` なら 516 の持ち物として赤から外す（日数は `JARVIS_MAIL_OPS_VENDOR_REPLY_DAYS`）。パートナーと流し読みは外さない。台帳が読めない時は従来どおり id・payload だけで見分ける（赤を隠さない側に倒す）。
 
 ### メール要対応の持ち分（2026-12-26 まで）
 
