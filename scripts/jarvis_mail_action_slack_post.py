@@ -401,7 +401,9 @@ def _button_elements(
     materials: bool = False,
     chat_url: str = "",
     chat_label: str = "",
+    extra: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
+    # extra: 末尾に足すボタン（空室対策のメールの「ディオに依頼」。アプリ内ボタンの時だけ）
     # チャット（LINE／Chatwork 等）は Gmail で送れないので「アプリで返信 → 返信済みにする」
     # 2026-11-11: アプリ（ルーム）を開く「○○で返信」ボタンを先頭に置く（送信はアプリで本人）
     first_action, first_label = ("done", "返信済みにする") if chat else ("reply", "返信する")
@@ -480,7 +482,7 @@ def _button_elements(
         "text": {"type": "plain_text", "text": DONE_LABEL, "emoji": True},
         "action_id": MA_ACTION_IDS["done"],
         "value": f"ma:done:{tid}",
-    }])
+    }]) + list(extra or [])
 
 
 def _clean_body_lines(body: str) -> list[str]:
@@ -923,6 +925,20 @@ def build_digest_payload(ranked: list[dict[str, Any]]) -> dict[str, Any]:
     return {"text": text, "blocks": blocks, "username": "Jarvis メール要対応"}
 
 
+def dio_buttons(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """空室対策のメールに足す［🎨 ディオに依頼］（2026-12-23・アイテム593）。
+
+    見分け方と止め方は config/mail_action_dio.yaml。読めない・失敗した時は出さない（カードは今までどおり）。
+    """
+    try:
+        from jarvis_mail_action_dio import card_buttons_for
+
+        return card_buttons_for(row)
+    except Exception as e:  # noqa: BLE001 — ボタン1つのためにカードを止めない
+        print(f"# dio button soft-fail: {type(e).__name__}", file=sys.stderr)
+        return []
+
+
 def build_compact_payload(
     row: dict[str, Any],
     *,
@@ -1010,6 +1026,8 @@ def build_compact_payload(
                 materials=bool(materials),
                 chat_url=chat_url,
                 chat_label=chat_label,
+                # URL ボタンの回（Bot・署名なし）は受け口が無いので出さない
+                extra=[] if (chat or url_mode) else dio_buttons(row),
             ),
         },
         {

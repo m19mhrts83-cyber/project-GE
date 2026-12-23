@@ -1,0 +1,51 @@
+# 116 メール要対応 →「ディオに依頼」（空室対策のメールを Orca のボットへ渡し、返信案を作ってもらう）
+# 値はここ1か所で変える。【差し替え】は人に渡す時に相手の環境へ合わせる所。
+# 読む所: scripts/jarvis_mail_action_dio.py（Mac の係・案を Slack に出す）、scripts/jarvis_mail_action_slack_post.py（カードのボタン）
+# 画面側（apps/jarvis-dashboard/lib/maDioRequest.ts）はボタンの文言だけ持つ。文言を変える時は両方を揃える。
+# 取引先名・物件名はここに書かない（公開リポ）。語は一般の言葉だけ。
+
+enabled: true                      # false でボタンを出さない・係も動かない（環境変数 JARVIS_MAIL_ACTION_DIO=0 でも止まる）
+
+bot:
+  name: "003物件コンセプト・デザイン_ディオ"   # 【差し替え】渡す先の Orca ボットの名前（config/orca_bots.json の name）
+  nickname: "ディオ"                           # 【差し替え】ボタン・Slack の文に出す呼び名
+
+# ボタンを出すメールの見分け方。件名か本文にどれか1語あれば出す（迷う物は出すだけ。押すかは本人）。
+# メール（kind=mail）だけ。チャット（LINE／Chatwork）は Gmail で送れないので出さない。
+topic:
+  keywords:                        # 【差し替え】空室対策の話に出る言葉（「申込」だけのような広い語は入れない。出願・会員登録まで拾う）
+    - 空室
+    - 空き部屋
+    - 募集条件
+    - 募集賃料
+    - 賃料の見直し
+    - 家賃の見直し
+    - 賃料改定
+    - 入居促進
+    - 入居付け
+    - 客付
+    - 内見
+    - 反響
+    - 広告料
+    - フリーレント
+    - 初期費用
+    - ホームステージング
+    - モデルルーム
+    - 募集図面
+    - マイソク
+    - 入居申込
+    - 成約
+  exclude_keywords:                # これがあればボタンを出さない（一斉配信・販促）
+    - 配信停止
+    - メルマガ
+    - セミナー
+  body_chars: 2000                 # 本文は先頭からこの文字数だけ見る
+
+handoff:
+  body_chars: 6000                 # ディオへ渡す本文の上限（超えた分は切って印を付ける）
+  stale_hours: 6                   # 渡してからこの時間たっても案が無ければ、スレッドに1回だけ知らせる
+  send_timeout_sec: 60
+
+proposal:
+  slack_chars: 2600                # Slack に出す案の本文の上限（Block Kit の1ブロック 3000 字の内）
+  default_account: estate          # 【差し替え】元メールの箱から送れない時（admin など）に使う差出人のアカウント

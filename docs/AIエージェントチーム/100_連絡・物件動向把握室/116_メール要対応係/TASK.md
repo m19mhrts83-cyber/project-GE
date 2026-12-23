@@ -110,3 +110,57 @@
 - 画面: Dashboard `/mail/partners`（ログイン必須・公開しない）。送り手ごとの件数、押すと判断を新しい順に（見送り／Todoist／後で で絞り込み）。理由が無い判断は「理由なし」と出す。
 - 過去分: 埋めない。`partner_key` が無い行は partner 名で束ねる。別案（未実施）: triage_items の `from_email` を判断行に結び付けて `partner_key` を後から埋める。
 - 未検証: 本番 DB への migration 適用と、Slack ボタンの実機操作（マージ・適用後に確認）。
+
+---
+
+# TASK — 116 空室対策のメールを「ディオに依頼」（アイテム593）
+
+| 項目 | 値 |
+|---|---|
+| task_id | mail-action-116-dio-20261223 |
+| agent_id | 116（渡す先: Orca ボット 003 ディオ） |
+| executor | Claude Code（工兵・こんぶ隊長の作業依頼 2026-12-23） |
+| status | review（実装し PR。マージ・係の導入・ディオ側の手順の反映は未） |
+| フロー正本 | [flow.md](./flow.md) 工程 21〜26 |
+
+## 目的・背景
+
+松野さん（12/23）: 空室対策関係のメールのやり取りはディオに頼みたい。スレッド上に「ディオに依頼する」動線を用意し、ディオが考えた案を見て確かめて送る。
+
+## 確定・未確認
+
+- 確定: ボタンで依頼する／文面はディオが考える／松野さんが確かめた1通だけ送る（依頼の言葉）。
+- 提案（こんぶ隊長の案・松野さんの確認待ち）: 案は DM ではなく同じ Slack スレッドに出す。Gmail の下書きも作る。
+- 未確認: 本番の実送信、launchd から Orca へ渡せるか、ディオが `propose` まで進められるか。
+
+## 変更範囲
+
+- 既存: `scripts/jarvis_mail_action_slack_post.py`（カードにボタン1つ）、`apps/jarvis-dashboard/lib/mailActionSlackInteract.ts`・`app/api/slack/consult-action/route.ts`（ボタンと窓の受け口）、`lib/gmail/sendFromEnv.ts`（下書きを消す）
+- 新規: `config/mail_action_dio.yaml`、`scripts/jarvis_mail_action_dio.py`、`apps/jarvis-dashboard/lib/maDioRequest.ts`・`maDioSlack.ts`、`launchd/mail_action_dio_runner.sh`・`install_mail_action_dio_launchd.sh`
+- 変えない: 今のボタン（返信／見送り／後回し／回答不要）、送信の経路（`applyMailActionSlack`）、表（新しい表・migration なし。`payload.dio` に置く）
+
+## 工程（flow.md と同じ番号）
+
+- **21 人間**: 空室対策の言葉があるメールのカードで［🎨 ディオに依頼］を押す。
+- **22 プログラム**: ダッシュボードが `payload.dio={status: queued, channel, card_ts, thread_ts}` を置く。Mac の係が拾い、先に `handed` にしてから Orca へ渡す（失敗は元の状態へ戻す）。
+- **23 AI**: ディオが `show` で読み、案を書く。作れない時は `decline`。
+- **24 プログラム**: `propose` が Gmail の下書きを作り、同じスレッドに案を出し、`proposed` を記録。Slack に出せなければ下書きを消して止まる。
+- **25 人間**: ［送る］（確認ダイアログ）／［直す］（一言 → 22 へ）／［見送る］。
+- **26 プログラム**: いちばん新しい案のメッセージからだけ、見せた文をそのまま送る。送信後に下書きを消す。
+
+## 受入条件
+
+- 空室対策でないメール・チャット・URL ボタンの回にはボタンが出ない。設定が読めない時はボタンが出ず、カードは今までどおり出る。
+- 押しただけでは何も送られない。`propose` は松野さんが押したメールにしか出せない。スクリプトに送信の呼び出しが無い。
+- 古い案のボタン・送信済み・見送り済みでは送られない。二重に押しても二重に渡らない・送らない。
+- テスト: `python -m unittest scripts/tests/test_mail_action_dio.py`、`node --experimental-strip-types --test tests/maDioRequest.test.mjs`（架空の文だけ）。
+
+## 安全
+
+- 公開リポ: 取引先名・物件名・本文の実値をコード・テスト・PR に書かない。ログは id と状態だけ。
+- 送信は松野さんの1通ごとの了承（確認ダイアログ）の後だけ。試しは `--dry-run` まで。
+- 追加の AI API は使わない（案はディオ＝Orca の定額枠）。
+
+## 完了報告
+
+PR・試した結果・未確認・ディオに足す文面案を、こんぶ隊長へ worker_done で返す。
