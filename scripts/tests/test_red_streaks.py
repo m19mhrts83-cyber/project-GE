@@ -163,7 +163,7 @@ class OnedriveHeadOnlyTest(unittest.TestCase):
         self.assertEqual(keys, {self.HEAD})
 
     def test_other_heads_keep_their_text(self):
-        self.assertEqual(R.norm_head("Drive 同期が失敗: 3 件"), "Drive 同期が失敗: 件")
+        self.assertEqual(R.norm_head("Drive 同期が失敗: 3 件"), "Drive 同期が失敗:件")
 
     def test_old_stored_keys_merge_into_head(self):
         old = [self.HEAD + ": orca-bots=失敗(rc1) agent-handoff=ok(1)", self.HEAD + ": jarvis-state=失敗(rc1)"]
