@@ -113,6 +113,7 @@ $PY scripts/jarvis_cloud_gmail_send.py --account estate --send-draft <draft_id> 
 ## 7. 改善ログ
 
 | 日付 | 変更 |
+| 2026-12-23 | 要対応カードの拾い漏れを直した（`scripts/jarvis_mail_action_slack_post.py`）: 新しい60件の pool だけ見ていたため、流し読みが多いと一度もカードに出していない古い要対応が pool から落ち、聞かないまま週次の赤に残っていた。未提示（`slack_ma_posted_at` 無し・「待つ」でない）の mail/chat を古い順に最大20件足す。★Journal の関心で上げた物（`intent_promoted_at`）は送信者名の販促語で落とさない。枠5件とスコア順は変えない（KPI アイテム589・週次の片付け） |
 | 2026-12-23 | 続く赤の数え方を決まり②⑤に合わせた: 511 の催促下書きを赤から外す・判断待ち3日超は黄・Supabase から payload を取る（KPI アイテム589、上の「続く赤の決まり」の追記） |
 | 2026-12-20 | estate／m19m 宛のメールへの返信下書き: `jarvis_cloud_gmail_send.py` に `--account`・`--reply-to-message`／`--reply-search`・`--draft`・`--send-draft` を足した（こんぶ隊長の作業依頼）。送信は松野さんの1通ごとの了承後に `--send-draft <id> --i-confirm-send`。手順は上の「返信の下書き」 |
 | 2026-12-08 | 夜の点検に追加（松野さん決定）: Orca「111 夜のまとめ」21:10 の precheck が 116 も見る（`scripts/jarvis_night_precheck_114_116.py`）。異常＝朝バンドルの今日の区切りに `step:mail_action_slack`／`mail_action_health` の exit=0 が無い、05:00 night_triage（lane=all）の今日の要約が無い、平日なのに GHA `jarvis-mail-action-noon` が今日11時以降に post success で1回も動いていない（朝に走る前日分の遅延便は数えない）・今日の失敗。正常の晩は AI を起こさない |

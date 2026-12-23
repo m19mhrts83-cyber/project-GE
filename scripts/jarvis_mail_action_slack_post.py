@@ -1622,6 +1622,33 @@ def notify_all_excluded_ops(sb: Any | None, stats: dict[str, Any], *, dry_run: b
     return True
 
 
+# 新しい pool 件の外にある「未提示」の要対応を何件まで足すか（古い順）
+UNSHOWN_BACKLOG_LIMIT = 20
+
+
+def merge_unshown_backlog(
+    rows_all: list[dict[str, Any]], backlog: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """新しい順の pool に、まだカードに出していない古い要対応を後ろに足す（重複は足さない）。
+
+    足した物も下の仕分け（流し読み・ミュート・ルール帳・投稿済み）をそのまま通る。
+    枠（limit）とスコア順は変えないので、新しい物より優先されるのはスコアが高い時だけ。
+    """
+    seen = {str(x.get("id")) for x in rows_all}
+    extra = []
+    for x in backlog:
+        tid = str(x.get("id"))
+        pl = x.get("payload") if isinstance(x.get("payload"), dict) else {}
+        if tid in seen or pl.get("slack_ma_posted_at"):
+            continue
+        # 松野さんがループウェアで「待つ」にした物は聞き直さない（決まり⑤）
+        if pl.get("loopware_hesitated_at") or pl.get("loopware_stay_reason"):
+            continue
+        seen.add(tid)
+        extra.append(x)
+    return rows_all + extra
+
+
 def load_pending_from_supabase(
     *, limit: int, dry_run: bool = False
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -1662,6 +1689,26 @@ def load_pending_from_supabase(
         rows_all = [x for x in (miss.data or []) if str(x.get("id")) not in seen_ids] + rows_all
     except Exception as e:
         print(f"# loopware miss load soft-fail: {e}", file=sys.stderr)
+    # まだ一度もカードに出していない古い要対応（流し読みが多い日は新しい pool 件に入らず、
+    # 誰にも聞かないまま 116 の赤に残り続けていた・KPI アイテム589 2026-12-23）
+    try:
+        backlog = (
+            sb.table("triage_items")
+            .select(
+                "id,status,subject,draft_text,original_body,from_email,partner,"
+                "account,lane,kind,summary,payload,received_at,priority,"
+                "gmail_message_id"
+            )
+            .eq("status", "pending")
+            .in_("kind", ["mail", "chat"])
+            .is_("payload->>slack_ma_posted_at", "null")
+            .order("created_at", desc=False)
+            .limit(UNSHOWN_BACKLOG_LIMIT)
+            .execute()
+        )
+        rows_all = merge_unshown_backlog(rows_all, list(backlog.data or []))
+    except Exception as e:  # noqa: BLE001 — 補充の失敗で本線を止めない
+        print(f"# unshown backlog load soft-fail: {e}", file=sys.stderr)
     from jarvis_kurashift_re_inquiry_channel import is_mail_action_excluded
     from jarvis_learned_rules import apply_to_row, load_rulebook
     from jarvis_mail_human import has_strong_action_signal, looks_human_mail
@@ -1716,12 +1763,15 @@ def load_pending_from_supabase(
             fresh_excluded += _is_fresh(row)
             continue
         partner_name = str(row.get("partner") or "")
+        # ★Journal の関心で「要確認」に上げた物（intent_promoted_at）は販促の見分けで落とさない
+        # （送信者名に販促の語が入るだけで落ち、聞かないまま 116 の赤に残っていた・KPI アイテム589）
         if (
             (
                 PROMO_SUBJECT_RE.search(subj)
                 or PROMO_PARTNER_RE.search(partner_name)
             )
             and not (row.get("draft_text") or "").strip()
+            and not pl.get("intent_promoted_at")
         ):
             skipped_skim += 1
             fresh_excluded += _is_fresh(row)
