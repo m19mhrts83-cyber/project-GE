@@ -51,7 +51,7 @@ STATUSES = re_list.STATUSES
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # 業者表で印が触る列（YAML から投影し直して Supabase へ送る）
-# channel: フォームの止まり（ロボット確認・Googleサインイン）でメール・電話へ回す印（2026-12-18）
+# channel: フォームの止まり（ロボット確認・Googleサインイン）でメールへ回す印（2026-12-18・12/23 電話の道をやめた）
 MARK_COLUMNS = {
     "re": (
         "status",

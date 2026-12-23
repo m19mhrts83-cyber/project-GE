@@ -8,7 +8,8 @@
 2. 保留の出口: 「送って」と答えた社は --release-hold で翌日の束の先頭へ戻す（14日待ちに頼らない）
 3. 保留の宛先: 理由を書く人は台帳の「最後に送った人」（Grok の決め打ちをやめる）
 4. 上限: Phase 2 の上限 6（12/16 松野さん決定「全担当合計6」）が Phase の上限で削られない
-5. フォームの止まり: 営業お断り＝skip、ロボット確認・Googleサインイン＝メール・電話へ回す印
+5. フォームの止まり: 営業お断り＝skip、ロボット確認・Googleサインイン＝メールの宛先がある社はメールへ回す印、
+   無い社は skip（電話の道はやめた・2026-12-23）。channel=phone は読み側で skip 扱い
 """
 from __future__ import annotations
 
@@ -314,10 +315,21 @@ class FormBlockTests(unittest.TestCase):
         self.assertEqual(v["channel"], "email")
         self.assertIn(s2list.FORM_REROUTE_TAG, v["notes"])
 
-    def test_google_signin_without_email_goes_phone(self):
+    def test_google_signin_without_email_stays_skip(self):
         v = self._apply(vendor("chubu-a", status="discovered"), "skip", "Googleサインイン")
-        self.assertEqual(v["status"], "discovered")
-        self.assertEqual(v["channel"], "phone")
+        self.assertEqual(v["status"], "skip", "宛先が無ければ skip のまま（電話に回さない）")
+        self.assertEqual(v["channel"], "web_form")
+        self.assertNotIn(s2list.FORM_REROUTE_TAG, v.get("notes") or "")
+
+    def test_robot_without_email_pending_status_becomes_skip(self):
+        v = self._apply(vendor("chubu-a"), "pending", "ロボット確認")
+        self.assertEqual(v["status"], "skip")
+        self.assertNotEqual(v["channel"], "phone")
+
+    def test_reroute_never_sets_phone(self):
+        for kw in ({}, {"contact_email": "info@a.example.com"}, {"email": "info@a.example.com"}):
+            v = self._apply(vendor("chubu-a", **kw), "skip", "reCAPTCHA")
+            self.assertNotEqual(v["channel"], "phone", kw)
 
     def test_reroute_is_idempotent(self):
         v = self._apply(vendor("chubu-a"), "skip", "ロボット確認")
@@ -332,7 +344,7 @@ class FormBlockTests(unittest.TestCase):
         self.assertEqual(v["channel"], "web_form")
 
     def test_rerouted_vendor_moves_behind_forms(self):
-        v = self._apply(vendor("chubu-a"), "skip", "ロボット確認")
+        v = self._apply(vendor("chubu-a", contact_email="info@a.example.com"), "skip", "ロボット確認")
         rows = [v, vendor("chubu-b")]
         self.assertEqual([r["id"] for r in s2list._form_first(rows)], ["chubu-b", "chubu-a"])
 
@@ -500,11 +512,11 @@ class RerouteSavedTests(unittest.TestCase):
         self.assertEqual(fields["status"], "pending")
 
     def test_route_note_reaches_sender(self):
-        v = vendor("chubu-a")
+        v = vendor("chubu-a", contact_email="info@a.example.com")
         s2list._apply_one_mark(v, status="skip", note="Googleサインイン", send_date="2026-12-18", kind="re")
         slim = runner._slim_vendor_for_kick(v)
         self.assertIn(s2list.FORM_REROUTE_TAG, slim["route_note"])
-        self.assertEqual(slim["channel"], "phone")
+        self.assertEqual(slim["channel"], "email")
 
 
 class ReleaseValidationTests(unittest.TestCase):
@@ -702,6 +714,93 @@ class S9SenderBantoTests(LaneHarness):
         dept = (REPO / "docs/AIエージェントチーム/500_不動産パイプライン実行室/01_部門.md").read_text(encoding="utf-8")
         self.assertFalse("516〔Grok:S2+S4+S9〕" in dept)
         self.assertTrue("516〔Grok:S4・番頭さん:S2+S9〕" in dept)
+
+
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-23 電話の道をやめる（松野さん決定・000大佐経由）
+# ---------------------------------------------------------------------------
+
+
+class NoPhoneRouteTests(unittest.TestCase):
+    """channel=phone は読み側で skip 扱い。メールの宛先があれば email。台帳は書き換えない。"""
+
+    OLD_PHONE = vendor("chubu-p", channel="phone", notes="経路:メール・電話へ（フォーム止まり: ロボット確認）")
+
+    def test_effective_channel(self):
+        ec = s2list.effective_channel
+        self.assertEqual(ec(vendor("a", channel="phone")), "")
+        self.assertEqual(ec(vendor("a", channel="phone", contact_email="x@a.example.com")), "email")
+        self.assertEqual(ec(vendor("a", channel="email")), "email")
+        self.assertEqual(ec(vendor("a")), "web_form")
+        self.assertTrue(s2list.is_phone_only(vendor("a", channel="phone")))
+        self.assertFalse(s2list.is_phone_only(vendor("a", channel="phone", email="x@a.example.com")))
+
+    def test_next_pending_drops_phone_only_and_keeps_ledger(self):
+        ledger = [
+            self.OLD_PHONE,
+            vendor("chubu-m", channel="phone", contact_email="x@m.example.com"),
+            vendor("chubu-f"),
+        ]
+        before = [dict(v) for v in ledger]
+        with mock.patch.object(s2list, "load_list", return_value={"vendors": ledger}):
+            ids = [v["id"] for v in s2list.next_pending(limit=10)]
+            all_ids = [v["id"] for v in s2list.next_pending(limit=10, include_phone_only=True)]
+        self.assertNotIn("chubu-p", ids)
+        self.assertIn("chubu-m", ids)
+        self.assertIn("chubu-f", ids)
+        self.assertIn("chubu-p", all_ids)
+        self.assertEqual(ledger, before, "台帳は書き換えない")
+
+    def test_batch_fills_to_12_past_phone_only(self):
+        """電話だけの社が混じっても、次の社で埋めて1日分12社（上限6＋補欠6）に届く。"""
+        ledger = []
+        for i in range(30):
+            ledger.append(vendor(f"chubu-{i:03d}", channel="phone") if i % 2 else vendor(f"chubu-{i:03d}"))
+        with mock.patch.object(s2list, "load_list", return_value={
+                "settings": {"outreach_phase": 2, "daily_outreach_limit": 6}, "vendors": ledger}), \
+             mock.patch.object(s2list, "enrich_vendor", side_effect=lambda v: dict(v)), \
+             mock.patch.object(s2list, "contacted_snapshot", return_value=([], [], [])), \
+             mock.patch.object(s2list, "load_form_contact", return_value={"name": "x"}):
+            p = s2list.build_batch_week_payload(batch_days=1)
+        self.assertEqual(len(p["vendors"]), 12)
+        self.assertFalse(any(v.get("channel") == "phone" for v in p["vendors"]))
+
+    def test_slim_old_tag_and_phone_with_email(self):
+        v = dict(self.OLD_PHONE, contact_email="x@p.example.com")
+        slim = runner._slim_vendor_for_kick(v)
+        self.assertEqual(slim["channel"], "email")
+        self.assertIn("経路:メール・電話へ", slim["route_note"])
+
+    def test_s9_phone_with_email_is_sendable(self):
+        rows = [
+            {"id": "mgmt-p", "name": "架空管理p", "channel": "phone", "status": "pending"},
+            {"id": "mgmt-m", "name": "架空管理m", "channel": "phone", "status": "pending",
+             "contact_email": "x@m.example.com"},
+        ]
+        with mock.patch.object(runner, "load_s9", return_value={"vendors": rows}), \
+             mock.patch.object(runner, "s9_focus_lane", return_value=""), \
+             mock.patch.object(runner, "s9_next_pending", side_effect=lambda **kw: list(rows)):
+            ids = [v["id"] for v in runner.s9_sendable_focus(5)]
+        self.assertEqual(ids, ["mgmt-m"])
+
+    def test_release_drops_phone_only_s2(self):
+        ledger = [self.OLD_PHONE, vendor("chubu-f")]
+        lst: dict = {}
+        with mock.patch.object(runner, "load_s2", return_value={"vendors": ledger}):
+            runner.release_holds(lst, ["chubu-p", "chubu-f"], by="番頭さん")
+            self.assertEqual(runner.released_insertable("s2", ["chubu-p", "chubu-f"]), ["chubu-f"])
+            self.assertEqual(runner.released_pending_ids("s2", lst), ["chubu-f"])
+
+    def test_texts_have_no_phone_route(self):
+        self.assertNotIn("電話へ", s2list.FORM_BLOCK_RULES)
+        self.assertIn("電話はしない", s2list.FORM_BLOCK_RULES)
+        self.assertIn("次の社で埋める", s2list.FORM_BLOCK_RULES)
+        body = (REPO / "config/grok_vendor_outreach_bot_grok_paste.md").read_text(encoding="utf-8")
+        self.assertNotIn("メール・電話へ回す", body)
+        doc = (REPO / "docs/AIエージェントチーム/500_不動産パイプライン実行室/516_業者開拓フォロー係/CLAUDE.md").read_text(encoding="utf-8")
+        self.assertNotIn("メール（無ければ電話）", doc)
 
 
 if __name__ == "__main__":
