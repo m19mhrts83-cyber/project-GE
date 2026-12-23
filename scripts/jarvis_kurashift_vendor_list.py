@@ -664,12 +664,50 @@ def summary(data: dict[str, Any] | None = None) -> dict[str, Any]:
     }
 
 
-def next_pending(*, limit: int, statuses: tuple[str, ...] = ("pending", "discovered")) -> list[dict[str, Any]]:
+def vendor_email(v: dict[str, Any]) -> str:
+    return str(v.get("contact_email") or v.get("email") or "").strip()
+
+
+def effective_channel(v: dict[str, Any]) -> str:
+    """送り手に渡す経路（読み側の扱い・台帳は書き換えない）。
+
+    電話の道はやめた（2026-12-23 松野さん決定）。channel=phone の社は、メールの宛先があれば
+    email、無ければ ""（skip 扱い。束に入れず次の社で埋める）。
+    """
+    ch = str(v.get("channel") or "")
+    if ch == "phone":
+        return "email" if vendor_email(v) else ""
+    return ch
+
+
+def _with_effective_channel(v: dict[str, Any]) -> dict[str, Any]:
+    """送り手に渡す行の channel を effective_channel にそろえる（電話＋メール宛先 → email）。"""
+    ch = effective_channel(v)
+    if ch and ch != str(v.get("channel") or ""):
+        v = dict(v)
+        v["channel"] = ch
+    return v
+
+
+def is_phone_only(v: dict[str, Any]) -> bool:
+    """channel=phone でメールの宛先が無い社（電話の道をやめたので skip 扱い）。"""
+    return str(v.get("channel") or "") == "phone" and not vendor_email(v)
+
+
+def next_pending(
+    *,
+    limit: int,
+    statuses: tuple[str, ...] = ("pending", "discovered"),
+    include_phone_only: bool = False,
+) -> list[dict[str, Any]]:
+    """未送信の候補。電話だけの社（メールの宛先なし）は既定で除く（2026-12-23 電話の道をやめた）。"""
     data = load_list()
     out: list[dict[str, Any]] = []
     for v in data.get("vendors") or []:
         st = str(v.get("status") or "pending")
         if st in statuses and v.get("name"):
+            if not include_phone_only and is_phone_only(v):
+                continue
             out.append(v)
     today = date.today()
     out.sort(
@@ -944,9 +982,9 @@ def iso_week_id(d: date | None = None) -> str:
 
 
 def _form_first(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """送り手（S2 は番頭さん・2026-12-13〜）はフォーム送信のみ実施（メール窓口のみ・電話のみは deferred のまま残る）。
+    """フォーム URL のある行を先に、メールだけの行を後ろへ（順序は保つ）。
 
-    フォーム URL のある行を先に、メール・電話だけの行を後ろへ（順序は保つ）。
+    電話だけの社は next_pending の段階で候補から外れている（2026-12-23 電話の道をやめた）。
     """
     def is_form(v: dict[str, Any]) -> bool:
         return str(v.get("channel") or "web_form") == "web_form" and bool(
@@ -1002,7 +1040,7 @@ def build_batch_week_payload(
         rows = [v for v in rows if str(v.get("id") or "") in pref] + [
             v for v in rows if str(v.get("id") or "") not in pref
         ]
-    pending = [enrich_vendor(v) for v in (head + _form_first(rows))[:queue_size]]
+    pending = [_with_effective_channel(enrich_vendor(v)) for v in (head + _form_first(rows))[:queue_size]]
     contacted_vendors, routes_contacted, group_contacted = contacted_snapshot(data)
     today = date.today().isoformat()
     batch_id = batch_id or iso_week_id()
@@ -1236,8 +1274,9 @@ def _route_mark_id(vid: str) -> str:
     return "re"
 
 
-# --- フォームの止まり（2026-12-18 4者協議の決まり5）---
-# 営業お断り → skip（外す）。ロボット確認・Google のサインイン → 迂回せず、メール・電話へ回す印。
+# --- フォームの止まり（2026-12-18 4者協議の決まり5・2026-12-23 電話の道をやめた）---
+# 営業お断り → skip（外す）。ロボット確認・Google のサインイン → 迂回せず、メールの宛先がある社だけ
+# メールへ回す印。宛先が無い社は skip のまま（電話には回さない。次の社で埋める）。
 FORM_BLOCK_SALES_RE = re.compile(
     r"営業(?:目的|活動|メール|電話)?(?:の|による)?(?:お?問い?合わせ|ご?連絡|ご?案内|ご?提案)?(?:は|に関しては)?"
     r"(?:お断り|ご遠慮|禁止|不可|受け付けて(?:い|お)りません)|セールス(?:は)?お断り"
@@ -1262,12 +1301,15 @@ FORM_BLOCK_SALES_NEG_RE = re.compile(
     r"(?:お断り|ご遠慮|禁止|不可)|セールス(?:は)?お断り)"
     r"(?:の)?(?:記載|表記|文言|表示)?(?:は|が)?(?:なし|無し|ない|無い|見当たらない|見当たらず)"
 )
-FORM_REROUTE_TAG = "経路:メール・電話へ"
+FORM_REROUTE_TAG = "経路:メールへ"
+# 12/23 より前に付けた印（読み側で同じ扱いにする。台帳は書き換えない）
+FORM_REROUTE_TAGS = (FORM_REROUTE_TAG, "経路:メール・電話へ")
 FORM_BLOCK_RULES = (
     "- フォームの止まり: 「営業お断り」は送らず `--status skip --note \"営業お断り\"`。"
-    "ロボット確認・Googleのサインインは迂回しない（解かない・ログインしない）。"
+    "ロボット確認・Googleのサインインは迂回しない（解かない・ログインしない）。電話はしない。"
     "`--status skip --note \"ロボット確認\"`（または \"Googleサインイン\"）と書けば、"
-    "台帳でメール・電話へ回す印になる（その社は送れた数に数えず、次の社へ）"
+    "メールの宛先がある社は台帳でメールへ回す印、無い社は skip のまま"
+    "（どちらもその社は送れた数に数えず、キューの次の社で埋める）"
 )
 
 
@@ -1286,12 +1328,13 @@ def classify_form_block(note: str) -> str:
 
 
 def _reroute_from_form(v: dict[str, Any], block: str) -> bool:
-    """ロボット確認・Googleサインインで止まった社を、フォームからメール・電話へ回す印を付ける。"""
+    """ロボット確認・Googleサインインで止まった社を、フォームからメールへ回す印を付ける。
+
+    メールの宛先がある社だけ呼ぶ（無い社は skip のまま・電話には回さない）。
+    """
     changed = False
-    email = str(v.get("contact_email") or v.get("email") or "").strip()
-    to = "email" if email else "phone"
-    if str(v.get("channel") or "") != to:
-        v["channel"] = to
+    if str(v.get("channel") or "") != "email":
+        v["channel"] = "email"
         changed = True
     if _append_note_once(v, f"{FORM_REROUTE_TAG}（フォーム止まり: {FORM_BLOCK_LABEL[block]}）"):
         changed = True
@@ -1304,21 +1347,29 @@ def _apply_one_mark(
     """1 社へ mark を冪等に反映。変更があれば True。
 
     すでに contacted/replied の社へ contacted を再掲しても status・日付は触らない。
-    フォームの止まり（note で判定・contacted/replied 以外）: 営業お断りは skip、
-    ロボット確認・Googleサインインは skip にせず候補に残し、経路をメール・電話へ回す。
+    フォームの止まり（note で判定・contacted/replied 以外）: 営業お断りは skip（送り済みの社でも。送った記録は残す）、
+    ロボット確認・Googleサインインは、メールの宛先がある社だけ skip にせず候補に残して経路をメールへ回す。
+    宛先が無い社は skip（電話には回さない・2026-12-23）。
     """
     changed = False
+    already_contacted = str(v.get("status") or "") in ("contacted", "replied") or bool(
+        str(v.get("contacted_at") or "").strip() or str(v.get("precheck_sent_at") or "").strip()
+    )
     block = classify_form_block(note) if status not in ("contacted", "replied") else ""
+    if block in ("robot", "google_signin") and already_contacted:
+        # 送り済みの社にロボット確認・サインインの印が来ても、status・送った記録・経路は変えない
+        # （pending に戻すと二重送信の道になる・PR #1305 点検）。営業お断りの skip は通す
+        return False
     if block == "sales_refusal":
         status = "skip"
     elif block in ("robot", "google_signin"):
-        cur = str(v.get("status") or "pending")
-        status = cur if cur in ("pending", "discovered") else "pending"
-        if _reroute_from_form(v, block):
-            changed = True
-    already_contacted = str(v.get("status") or "") in ("contacted", "replied") or bool(
-        str(v.get("contacted_at") or "").strip()
-    )
+        if vendor_email(v):
+            cur = str(v.get("status") or "pending")
+            status = cur if cur in ("pending", "discovered") else "pending"
+            if _reroute_from_form(v, block):
+                changed = True
+        else:
+            status = "skip"
     if status == "contacted" and already_contacted:
         pass  # 再掲: status / contacted_at / precheck_sent_at は据え置き
     else:

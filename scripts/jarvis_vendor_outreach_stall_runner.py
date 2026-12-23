@@ -36,11 +36,13 @@ from jarvis_bucho_bridge_lib import (  # noqa: E402
 )
 from jarvis_kurashift_vendor_list import (  # noqa: E402
     FORM_BLOCK_RULES,
-    FORM_REROUTE_TAG,
+    FORM_REROUTE_TAGS,
     LIST_PATH as S2_LIST,
     build_batch_week_payload,
     daily_candidate_limit,
+    effective_channel,
     grok_weekly_kickoff,
+    is_phone_only,
     load_list as load_s2,
     next_pending as s2_next_pending,
     outreach_phase_settings,
@@ -594,7 +596,7 @@ def s9_sendable_focus(
     return [
         normalize_vendor_urls(v)
         for v in s9_next_pending(limit=max(limit * 10, 10) + len(excl), lane=lane)
-        if str(v.get("channel") or "") in S9_SENDABLE_CHANNELS
+        if effective_channel(v) in S9_SENDABLE_CHANNELS
         and str(v.get("id") or "") not in excl
     ][:limit]
 
@@ -610,7 +612,7 @@ def assess_s9() -> dict[str, Any]:
     items = [
         v
         for v in s9_next_pending(limit=max(daily * 10, 10), balanced=True)
-        if str(v.get("channel") or "") in S9_SENDABLE_CHANNELS
+        if effective_channel(v) in S9_SENDABLE_CHANNELS
     ][: max(daily * 3, daily)]
     # 優先レーン（緑区＝ボス方針 2026-10-20「緑区 1 社/日」）で送れる相手が 0 なら補給が要る
     focus_lane = s9_focus_lane() or "all"
@@ -979,7 +981,7 @@ def write_s2_release_addon(
     items = _with_first("s2", [], first, daily, exclude=set(exclude or ()))
     if not items:
         return {"ok": False, "skipped": True, "reason": "保留の出口: 束に入れられる社が無い"}
-    vendors = [_slim_vendor_for_kick(v) for v in items]
+    vendors = [_slim_vendor_for_kick(v, "s2") for v in items]
     cur = str((lst or {}).get("last_batch_id") or "今のバッチ")
     payload = {
         "ok": True,
@@ -1305,7 +1307,7 @@ def should_ops_alert(
     return True, reason
 
 
-def _slim_vendor_for_kick(v: dict[str, Any]) -> dict[str, Any]:
+def _slim_vendor_for_kick(v: dict[str, Any], lane: str = "") -> dict[str, Any]:
     keys = (
         "id",
         "name",
@@ -1323,11 +1325,16 @@ def _slim_vendor_for_kick(v: dict[str, Any]) -> dict[str, Any]:
         "alive_status",
     )
     out = {k: v.get(k) for k in keys if v.get(k) not in (None, "")}
-    # フォームの止まりでメール・電話へ回した社は、その印を送り手に渡す（フォームを開き直さない）
+    # 電話の道はやめた（2026-12-23・S2/S9 だけ）。channel=phone でもメールの宛先があれば email で渡す
+    if lane in ("s2", "s9"):
+        ch = effective_channel(v)
+        if ch:
+            out["channel"] = ch
+    # フォームの止まりでメールへ回した社は、その印を送り手に渡す（フォームを開き直さない）
     route = [
         seg.strip()
         for seg in str(v.get("notes") or "").split(" | ")
-        if FORM_REROUTE_TAG in seg
+        if any(t in seg for t in FORM_REROUTE_TAGS)
     ]
     if route:
         out["route_note"] = route[-1]
@@ -1358,7 +1365,7 @@ def write_send_resume(
         cand = daily_candidate_limit(daily) if daily else 0
         excl = set(exclude or ()) | domain_duplicate_ids(data.get("vendors") or [])
         vendors = [
-            _slim_vendor_for_kick(v)
+            _slim_vendor_for_kick(v, lane)
             for v in _with_first(
                 "s2",
                 [
@@ -1386,7 +1393,7 @@ def write_send_resume(
         daily = max(daily - int(sent_today or 0), 0)
         cand = daily_candidate_limit(daily) if daily else 0
         vendors = [
-            _slim_vendor_for_kick(v)
+            _slim_vendor_for_kick(v, lane)
             for v in _with_first(
                 "s9", s9_sendable_focus(cand, exclude=exclude), first, cand, exclude=exclude
             )
@@ -1406,7 +1413,7 @@ def write_send_resume(
         daily = max(daily - int(sent_today or 0), 0)
         cand = daily_candidate_limit(daily) if daily else 0
         vendors = [
-            _slim_vendor_for_kick(v)
+            _slim_vendor_for_kick(v, lane)
             for v in _with_first(
                 "s4", s4_sendable(cand, exclude=exclude), first, cand, exclude=exclude
             )
@@ -1684,7 +1691,9 @@ def released_insertable(
         v = rows.get(vid)
         if not v or vid in suspects:
             continue
-        if lane == "s9" and str(v.get("channel") or "") not in S9_SENDABLE_CHANNELS:
+        if lane == "s9" and effective_channel(v) not in S9_SENDABLE_CHANNELS:
+            continue
+        if lane in ("s2", "s9") and is_phone_only(v):  # 電話の道はやめた（2026-12-23・S4 は従来どおり）
             continue
         out.append(vid)
     return out
@@ -1695,7 +1704,7 @@ def released_pending_ids(
 ) -> list[str]:
     """戻す印の付いた社のうち、束に入れられる社。入れられない社の印はここで消して理由を残す。
 
-    消す理由: 台帳で送った・外した／接触済みと同じドメイン（重複の疑い）／S9 で電話だけ／
+    消す理由: 台帳で送った・外した／接触済みと同じドメイン（重複の疑い）／S9 で電話だけ／電話だけ（S2・S9）／
     RELEASE_MAX_DAYS たっても束に入らない。
     """
     ids = released_ids(lst)
@@ -1722,8 +1731,10 @@ def released_pending_ids(
             drop_released(lst, vid, f"台帳で {v.get('status')}（送った・外した）")
         elif vid in suspects:
             drop_released(lst, vid, "接触済みと同じドメイン（重複の疑い）")
-        elif lane == "s9" and str(v.get("channel") or "") not in S9_SENDABLE_CHANNELS:
+        elif lane == "s9" and effective_channel(v) not in S9_SENDABLE_CHANNELS:
             drop_released(lst, vid, f"S9 はメール／フォームだけ（channel={v.get('channel') or '—'}）")
+        elif lane in ("s2", "s9") and is_phone_only(v):
+            drop_released(lst, vid, "電話だけ（メールの宛先なし・電話の道はやめた）")
         elif at and (now - at) > timedelta(days=RELEASE_MAX_DAYS):
             drop_released(lst, vid, f"{RELEASE_MAX_DAYS}日たっても束に入らない")
         else:
