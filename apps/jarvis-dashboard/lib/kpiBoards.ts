@@ -95,7 +95,7 @@ export type TurnItem = {
   /** 開く先の呼び名（「古い順に開く」など）。開く先が無ければ null */
   action: string | null;
   /** 押したボタンの効き（lib/kpiBoardActions.ts の applyActions が付ける） */
-  mark?: { kind: string; text: string };
+  mark?: { kind: string; text: string; opId?: string | null };
 };
 
 /** 松野さんの番として数える行（「済み」にした行は、次の朝まで数えない） */

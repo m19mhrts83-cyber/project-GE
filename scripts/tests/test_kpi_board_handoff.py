@@ -57,7 +57,8 @@ class Handoff(unittest.TestCase):
     def test_only_handoff_rows_not_yet_sent_can_be_marked(self):
         self.assertIsNone(h.can_mark({"action": "handoff", "handoff_state": "pending"}))
         self.assertIsNone(h.can_mark({"action": "handoff", "handoff_state": "failed"}))
-        for bad in (None, {"action": "done", "handoff_state": None}, {"action": "handoff", "handoff_state": "sent"}):
+        for bad in (None, {"action": "done", "handoff_state": None}, {"action": "handoff", "handoff_state": "sent"},
+                    {"action": "handoff", "handoff_state": "cancelled"}, {"action": "undo", "handoff_state": None}):
             self.assertIsNotNone(h.can_mark(bad))
 
     def test_mark_needs_exactly_one_result_and_a_reason_for_failed(self):

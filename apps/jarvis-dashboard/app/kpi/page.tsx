@@ -35,16 +35,13 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
   };
   // 押したボタンの効き（受け皿の表）。表が読めない時はボタンを出さない（押せるように見せて記録できない、を避ける）
   const svc = createServiceClient();
-  const acts = svc
-    ? await svc
-        .from("kpi_board_actions")
-        .select("row_id,action,created_at,hide_until,handoff_state,handoff_at")
-        .gte("created_at", new Date(now - 8 * 86_400_000).toISOString())
-        .order("created_at", { ascending: true })
-        .limit(500)
-    : null;
+  const since = new Date(now - 8 * 86_400_000).toISOString();
+  const readActs = (cols: string) => svc!.from("kpi_board_actions").select(cols).gte("created_at", since).order("created_at", { ascending: true }).limit(500);
+  // 取り消しの列（op_id・undo_of）がまだ無い表でも、ボタンは出す（その間は取り消せないだけ）
+  let acts = svc ? await readActs("row_id,action,created_at,hide_until,handoff_state,handoff_at,op_id,undo_of") : null;
+  if (acts?.error && svc) acts = await readActs("row_id,action,created_at,hide_until,handoff_state,handoff_at");
   const buttonsOn = !!acts && !acts.error;
-  const applied = applyActions(turnItems(cards, bx), buttonsOn ? ((acts?.data || []) as StoredAction[]) : [], now, DEFAULT_WHO);
+  const applied = applyActions(turnItems(cards, bx), buttonsOn ? ((acts?.data || []) as unknown as StoredAction[]) : [], now, DEFAULT_WHO);
   const items = applied.items;
   const here = boardItems(items, board.id);
   const mine = here.filter((i) => i.turn === "owner");
@@ -87,7 +84,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
                   担当が持っている赤・黄<small>{others.length}件・見るだけでよい</small>
                 </h2>
                 {others.map((i) => (
-                  <TurnRow key={i.id} item={i} />
+                  <TurnRow key={i.id} item={i} buttons={buttonsOn} />
                 ))}
               </section>
             ) : null}
@@ -113,7 +110,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
                   担当が持っている赤・黄<small>{others.length}件・見るだけでよい</small>
                 </h2>
                 {others.map((i) => (
-                  <TurnRow key={i.id} item={i} />
+                  <TurnRow key={i.id} item={i} buttons={buttonsOn} />
                 ))}
               </section>
             ) : null}

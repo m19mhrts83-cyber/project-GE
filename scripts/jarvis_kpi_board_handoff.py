@@ -74,6 +74,8 @@ def can_mark(row: dict[str, Any] | None) -> str | None:
         return "「担当に渡す」の行ではありません"
     if row.get("handoff_state") == "sent":
         return "もう sent です（書き換えません）"
+    if row.get("handoff_state") == "cancelled":
+        return "松野さんが取り消した行です（書き換えません）"
     return None
 
 
@@ -177,7 +179,7 @@ def cmd_mark(a: argparse.Namespace) -> int:
         return 1
     upd = plan_mark(row, sent=a.sent, error=a.error, now=datetime.now(JST))
     try:
-        done = sb.table(TABLE).update(upd).eq("id", a.id).eq("action", "handoff").neq("handoff_state", "sent").execute()
+        done = sb.table(TABLE).update(upd).eq("id", a.id).eq("action", "handoff").in_("handoff_state", ["pending", "failed"]).execute()
     except Exception as e:  # noqa: BLE001
         print(f"{TABLE} に書けませんでした: {type(e).__name__}", file=sys.stderr)
         return 2

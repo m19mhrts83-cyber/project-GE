@@ -6916,7 +6916,7 @@ a.kb-row:hover { box-shadow: var(--shadow-hover); }
 .kb [data-kb-item] { scroll-margin: 90px 0 96px; }
 .kb-row-detail { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .kb-btn { min-height: 44px; }
-.kb-guide { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; min-height: 52px; margin: 14px -8px 0; padding: 8px 18px; border-radius: 12px 12px 0 0; background: var(--ink); color: #fff; font-size: 0.98rem; }
+.kb-guide { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; min-height: 52px; padding: 8px 18px; border-radius: 12px 12px 0 0; background: var(--ink); color: #fff; font-size: 0.98rem; }
 .kb-guide:empty { display: none; }
 .kb-guide-item { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .kb-guide kbd { min-width: 2.2em; padding: 2px 8px; border-radius: 6px; background: #fff; color: var(--ink); font: inherit; font-weight: 800; text-align: center; white-space: nowrap; }
@@ -6968,6 +6968,23 @@ a.kb-row:hover { box-shadow: var(--shadow-hover); }
   .kb-next-main { padding: 14px 16px 12px; }
   .kb-next-act { margin-left: 0; width: 100%; justify-content: center; }
 }
+/* 直し v2 の 3段目: 画面下の知らせ（保存できた・取り消す）と、行の「取り消す」 */
+.kb-dock { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 6px; margin: 14px -8px 0; pointer-events: none; }
+.kb-dock > * { pointer-events: auto; }
+.kb-toast { justify-self: center; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; max-width: 100%; padding: 10px 14px 10px 20px; border-radius: 14px; background: var(--ink); color: #fff; font-size: 1.05rem; font-weight: 700; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.35); }
+.kb-toast.is-empty { display: none; }
+.kb-toast.is-error { background: var(--sig-red); }
+.kb-toast small { font-weight: 400; opacity: 0.8; }
+.kb-toast .kb-btn { min-height: 44px; }
+.kb-toast-undo { background: #fff; border-color: #fff; color: var(--ink); font-weight: 800; }
+.kb-toast-close { background: transparent; border-color: rgba(255, 255, 255, 0.5); color: #fff; }
+.kb-toast .kb-btn:hover:not(:disabled) { border-color: #fff; color: inherit; }
+.kb-toast .kb-btn:focus-visible { outline: 4px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 8px var(--kb-blue); }
+@media (max-width: 700px) {
+  /* 指で使う幅では、知らせを画面の下に固定する（長い画面のどこにいても見える・タップで取り消せる） */
+  .kb-dock { position: static; margin: 0; }
+  .kb-toast { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 40; justify-content: space-between; font-size: 1rem; }
+}
 .kb-foot { margin: 8px 0 0; font-size: 0.85rem; color: var(--muted); }
 /* 2列の時に横が足りない幅（1440 など）: 札を中身の幅にし、期日の無い札は出さず、題と説明に場所を回す */
 @media (max-width: 1600px) {
@@ -7000,4 +7017,6 @@ a.kb-row:hover { box-shadow: var(--shadow-hover); }
   .kb-row-value { order: 1; justify-self: end; }
   .kb-row .kb-who { order: 3; }
   .kb-row .kb-due { order: 4; grid-column: 2 / -1; justify-self: start; }
+  .kb-row.has-mark { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .kb-row .kb-mark { order: 4; grid-column: 1 / -1; justify-self: start; max-width: 100%; white-space: normal; text-align: left; }
 }
