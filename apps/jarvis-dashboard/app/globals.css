@@ -5533,9 +5533,18 @@ tr.at-map-ai-only .at-map-missing {
 .ux-trend > b, .ux-trend span b { color: var(--ink); }
 .ux-pair { display: flex; gap: 14px; margin: 0; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ux-pair b { color: var(--ink); font-size: 1.05rem; }
-.ux-trend-wrap { overflow-x: auto; margin: 6px 0 10px; }
+.ux-trend-wrap {
+  overflow-x: auto; margin: 6px 0 10px;
+  /* 横に続きがある側だけ、端にぼかしを出す（スクロールすると消える） */
+  background:
+    linear-gradient(90deg, #fff 30%, rgba(255,255,255,0)) left center / 28px 100% no-repeat local,
+    linear-gradient(270deg, #fff 30%, rgba(255,255,255,0)) right center / 28px 100% no-repeat local,
+    linear-gradient(90deg, rgba(15,23,42,.16), rgba(15,23,42,0)) left center / 12px 100% no-repeat scroll,
+    linear-gradient(270deg, rgba(15,23,42,.16), rgba(15,23,42,0)) right center / 12px 100% no-repeat scroll;
+}
 .ux-trend-table { width: 100%; border-collapse: collapse; font-size: .78rem; font-variant-numeric: tabular-nums; }
 .ux-trend-table caption { text-align: left; font-weight: 700; padding: 4px 0; color: var(--ink); }
+@media (max-width: 640px) { .ux-trend-table caption::after { content: "　→ 横へ"; font-weight: 400; color: var(--muted); font-size: .72rem; } }
 .ux-trend-table th, .ux-trend-table td { padding: 3px 8px; text-align: right; border-top: 1px solid var(--line); white-space: nowrap; }
 .ux-trend-table th:first-child, .ux-trend-table .ux-lv, .ux-trend-table thead th:nth-child(2) { text-align: left; }
 .ux-trend-table tbody th { font-weight: 700; color: var(--ink); }

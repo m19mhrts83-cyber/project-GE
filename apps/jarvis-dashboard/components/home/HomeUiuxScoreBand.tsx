@@ -129,7 +129,7 @@ export default function HomeUiuxScoreBand() {
       </p>
       <div className="ux-trend-wrap">
         <table className="ux-trend-table">
-          <caption>アプリ別の推移（合計点・直近{trendDates.length}回の採点）</caption>
+          <caption>アプリ別の推移（直近{trendDates.length}回）</caption>
           <thead>
             <tr>
               <th scope="col">アプリ</th>
