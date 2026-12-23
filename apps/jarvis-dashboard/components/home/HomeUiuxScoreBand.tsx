@@ -15,6 +15,7 @@ import {
   total,
   type Region,
 } from "@/lib/uiuxScorecard";
+import { appRows, UIUX_REGION_NAME, UIUX_REGION_ORDER } from "@/lib/uiuxByApp";
 
 /**
  * ホームの「UI/UX 現在地」。3アプリを世界・日本の比較相手で採点した結果と固定ゴール、推移、改善ポイント。
@@ -48,6 +49,8 @@ export default function HomeUiuxScoreBand() {
   const target: Region = goal.target_region;
   const ref: Region = REGIONS.find((r) => r !== target) ?? "world";
   const avg = averageHistory(target, evals).slice(-7);
+  const rows = appRows(scorecard.apps, scorecard.axes, evals);
+  const trendDates = [...new Set(rows.flatMap((r) => r.regions.japan.trend.concat(r.regions.world.trend).map((p) => p.date)))].sort().slice(-7);
   const axisLabel = Object.fromEntries(scorecard.axes.map((a) => [a.key, a.label]));
 
   return (
@@ -100,7 +103,13 @@ export default function HomeUiuxScoreBand() {
                     目標まで <b>あと {gap}点</b>
                   </>
                 )}
-                {refNow != null ? <span> · {REGION_LABEL[ref]} {refNow}点</span> : null}
+              </p>
+              <p className="ux-pair" aria-label={`${app.label} 日本と世界の点数`}>
+                {UIUX_REGION_ORDER.map((g) => (
+                  <span key={g}>
+                    {UIUX_REGION_NAME[g]} <b>{rows[i].regions[g].now ?? "—"}</b>点
+                  </span>
+                ))}
               </p>
               {top ? (
                 <p className="ux-next">
@@ -118,14 +127,41 @@ export default function HomeUiuxScoreBand() {
         {REGION_LABEL[ref]}（参考）　<i className="k-goal" />
         目標 {goal[target]}点
       </p>
-      <p className="ux-trend">
-        <b>3アプリ平均の推移</b>
-        {avg.map((p) => (
-          <span key={p.date}>
-            {p.date.slice(5).replace("-", "/")} <b>{p.score}</b>
-          </span>
-        ))}
-      </p>
+      <div className="ux-trend-wrap">
+        <table className="ux-trend-table">
+          <caption>アプリ別の推移（合計点・直近{trendDates.length}回の採点）</caption>
+          <thead>
+            <tr>
+              <th scope="col">アプリ</th>
+              <th scope="col">水準</th>
+              {trendDates.map((d) => (
+                <th scope="col" key={d}>{d.slice(5).replace("-", "/")}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.flatMap((r) =>
+              UIUX_REGION_ORDER.map((g) => (
+                <tr key={`${r.key}-${g}`}>
+                  {g === "japan" ? <th scope="rowgroup" rowSpan={2}>{r.label}</th> : null}
+                  <td className="ux-lv">{UIUX_REGION_NAME[g]}</td>
+                  {trendDates.map((d) => (
+                    <td key={d}>{r.regions[g].trend.find((p) => p.date === d)?.score ?? "—"}</td>
+                  ))}
+                </tr>
+              )),
+            )}
+          </tbody>
+        </table>
+        <p className="ux-trend">
+          <b>{scorecard.apps.length}アプリ平均（{REGION_LABEL[target]}）</b>
+          {avg.map((p) => (
+            <span key={p.date}>
+              {p.date.slice(5).replace("-", "/")} <b>{p.score}</b>
+            </span>
+          ))}
+        </p>
+      </div>
 
       {scorecard.apps.map((app) => {
         const s = latest.scores[app.key];
@@ -148,7 +184,10 @@ export default function HomeUiuxScoreBand() {
                       <span className="ux-track-fill" />
                       {rv != null ? <span className="ux-track-ref" /> : null}
                     </span>
-                    <span className="ux-axis-num">{tv ?? "—"}</span>
+                    <span className="ux-axis-num">
+                      {tv ?? "—"}
+                      {rv != null ? <small className="ux-axis-ref">{REGION_LABEL[ref]} {rv}</small> : null}
+                    </span>
                   </div>
                 );
               })}
