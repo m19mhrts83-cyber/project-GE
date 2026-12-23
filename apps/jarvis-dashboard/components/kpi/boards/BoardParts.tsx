@@ -4,7 +4,7 @@
  */
 import type { KpiSignal } from "@/lib/kpi";
 import RowButtons from "./RowButtons";
-import { OWNER_NAME, type Ban, type Due, type TileGroup, type TurnItem } from "@/lib/kpiBoards";
+import { OWNER_NAME, RED_LIST_HREF, type Ban, type Due, type ScopeCheck, type TileGroup, type TurnItem } from "@/lib/kpiBoards";
 
 export const SIG_TEXT: Record<KpiSignal, string> = { red: "要対応", yellow: "注意", green: "良好", none: "未定" };
 
@@ -158,5 +158,22 @@ export function TileGroups({ groups }: { groups: TileGroup[] }) {
         </div>
       ))}
     </>
+  );
+}
+
+/** 集計範囲の照合: 「自分の対応」と「全部の数字の赤」が同じ物を数えているか。違う時は差の理由を出す（同じ読み込み・同じ時点） */
+export function ScopeNote({ check, updated }: { check: ScopeCheck; updated: string }) {
+  return (
+    <div className={`kb-scope${check.same ? " is-same" : ""}`} role="note" aria-label="集計範囲の照合">
+      <strong>{check.same ? "そろっている" : "数が違う理由"}</strong>
+      <span className="kb-scope-lines">
+        {check.lines.map((l) => (
+          <span key={l}>{l}</span>
+        ))}
+        <span className="kb-scope-time">
+          どちらも同じ読み込み（{updated}）の数字。<a href={RED_LIST_HREF}>赤の数字の一覧を開く →</a>
+        </span>
+      </span>
+    </div>
   );
 }

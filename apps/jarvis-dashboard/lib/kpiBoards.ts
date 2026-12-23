@@ -286,6 +286,8 @@ export type Ban = {
 };
 
 export const BAN_MAX = 3;
+/** 「全部の数字の赤」から1操作で行く先（長い画面を赤だけに絞った一覧） */
+export const RED_LIST_HREF = "/kpi/all?sig=red";
 export const NO_SOURCE = "元なし";
 
 /** 「94.5%」→ 94.5 と %。頭の「残 」は見出しに書くので外す。数字で始まらない物（収集が停止 など）はそのまま */
@@ -339,31 +341,29 @@ export function boardBans(board: BoardId, cards: KpiCard[], items: TurnItem[], e
     const mine = items.filter(isMine);
     const red = mine.filter((i) => i.sig === "red").length;
     const others = items.filter((i) => i.turn === "tantou").length;
-    const w = extra.wait;
+    const allRed = cards.filter((c) => kpiSignal(c) === "red").length;
     return [
       {
-        label: "松野さんの番",
+        label: `自分の対応（${OWNER_NAME}の番）`,
         value: String(mine.length),
         unit: "件",
         sig: red ? "red" : mine.length ? "yellow" : "green",
-        note: mine.length ? `赤 ${red}・黄 ${mine.length - red}` : "全部済み",
+        note: mine.length ? `赤 ${red}・黄 ${mine.length - red}` : "対応なし",
         spark: [],
         goal: 0,
         href: null,
       },
-      w
-        ? {
-            label: `${WAIT_LINE}日を超えた判断待ち`,
-            value: String(w.over3),
-            unit: "件",
-            sig: w.over3 > 0 ? "red" : "green",
-            note: `今の待ち ${w.n}件${w.oldest != null ? `・一番古い ${w.oldest}日` : ""}`,
-            spark: [],
-            goal: 0,
-            href: "/mail",
-          }
-        : missingBan(`${WAIT_LINE}日を超えた判断待ち`),
-      { label: "担当が持っている赤・黄", value: String(others), unit: "件", sig: "none", note: "松野さんは見るだけでよい", spark: [], goal: null, href: null },
+      {
+        label: "全部の数字の赤",
+        value: String(allRed),
+        unit: "個",
+        sig: allRed ? "red" : "green",
+        note: allRed ? `${cards.length}個のうち。押すと赤の一覧` : `${cards.length}個のうち赤は無し`,
+        spark: [],
+        goal: 0,
+        href: RED_LIST_HREF,
+      },
+      { label: "担当が持っている赤・黄", value: String(others), unit: "件", sig: "none", note: others ? `${OWNER_NAME}は見るだけでよい` : "対応なし", spark: [], goal: null, href: null },
     ];
   }
   const byId = new Map(cards.map((c) => [c.id, c]));
@@ -371,6 +371,95 @@ export function boardBans(board: BoardId, cards: KpiCard[], items: TurnItem[], e
     const c = byId.get(id);
     return c ? banFromCard(c, label) : missingBan(label);
   });
+}
+
+/* ---------- 集計範囲の照合（自分の対応 と 全部の数字の赤） ---------- */
+
+/** 行の id → 元のカードの id。カードから来ていない行（任せる候補）は null */
+export function rowCardId(rowId: string): string | null {
+  if (rowId === "delegate") return null;
+  if (rowId.startsWith("red:")) return "red_streaks";
+  return rowId.replace(/:tantou$/, "");
+}
+
+export type ScopeCheck = {
+  /** 自分の対応（行の数） */
+  mine: number;
+  /** 全部の数字の赤（数字の数。月1の物も数える） */
+  allRed: number;
+  /** 対象が同じ（赤の数字が全部自分の対応で、自分の対応が全部赤の数字から1行ずつ） */
+  same: boolean;
+  /** 赤の数字の行き先 */
+  red: { mine: number; done: number; tantou: number; later: number; monthly: number };
+  /** 自分の対応の出どころ（行の数） */
+  rows: { red: number; yellow: number; other: number; notCard: number; extra: number };
+  /** 画面に出す文（1行目＝そろっているか。違う時は差の理由が続く） */
+  lines: string[];
+};
+
+/**
+ * 「自分の対応」（行）と「全部の数字の赤」（数字）は数える物が違う。同じ時点の同じ読み込みから、
+ * 赤の数字がどこへ行ったか・自分の対応がどこから来たかを数え、合わない分の理由を文にする。
+ * items は押したボタンを効かせた後の一覧（applyActions の後）。
+ */
+export function scopeCheck(cards: KpiCard[], items: TurnItem[]): ScopeCheck {
+  const byCard = new Map<string, TurnItem[]>();
+  for (const it of items) {
+    const id = rowCardId(it.id);
+    if (id == null) continue;
+    byCard.set(id, [...(byCard.get(id) ?? []), it]);
+  }
+  const sigOf = new Map(cards.map((c) => [c.id, kpiSignal(c)]));
+  const red = { mine: 0, done: 0, tantou: 0, later: 0, monthly: 0 };
+  let allRed = 0;
+  for (const c of cards) {
+    if (sigOf.get(c.id) !== "red") continue;
+    allRed += 1;
+    if (cardBoard(c.id) === "monthly") red.monthly += 1;
+    else {
+      const rows = byCard.get(c.id) ?? [];
+      if (rows.some(isMine)) red.mine += 1;
+      else if (rows.some((r) => r.turn === "owner")) red.done += 1;
+      else if (rows.length) red.tantou += 1;
+      else red.later += 1;
+    }
+  }
+  const mine = items.filter(isMine);
+  const rows = { red: 0, yellow: 0, other: 0, notCard: 0, extra: 0 };
+  const seen = new Set<string>();
+  for (const it of mine) {
+    const id = rowCardId(it.id);
+    if (id == null) {
+      rows.notCard += 1;
+      continue;
+    }
+    if (seen.has(id)) rows.extra += 1;
+    seen.add(id);
+    const s = sigOf.get(id);
+    rows[s === "red" ? "red" : s === "yellow" ? "yellow" : "other"] += 1;
+  }
+  const same = allRed === mine.length && red.mine === allRed && rows.red === mine.length && rows.extra === 0;
+  const lines: string[] = [];
+  if (same) lines.push(allRed ? `対象は同じです。赤の数字 ${allRed}個が、そのまま自分の対応 ${mine.length}件です。` : "自分の対応も、赤の数字もありません（対応なし）。");
+  else {
+    lines.push("数える物が違います。自分の対応は「行」（黄や数字でない物も入る）、全部の数字の赤は「数字」（担当の物・月1の物も入る）。");
+    const r = [
+      red.mine ? `自分の対応 ${red.mine}個` : "",
+      red.tantou ? `担当が持っている ${red.tantou}個` : "",
+      red.monthly ? `${MONTHLY_LABEL} ${red.monthly}個` : "",
+      red.done ? `済みにした ${red.done}個` : "",
+      red.later ? `あとでにした ${red.later}個` : "",
+    ].filter(Boolean);
+    lines.push(allRed ? `赤の数字 ${allRed}個の行き先: ${r.join("・")}。` : "赤の数字は 0個。");
+    const m = [
+      rows.red ? `赤の数字から ${rows.red}件` : "",
+      rows.yellow ? `黄の数字から ${rows.yellow}件` : "",
+      rows.other ? `目標が未定・良好の数字から ${rows.other}件` : "",
+      rows.notCard ? `数字でない物（任せる候補）${rows.notCard}件` : "",
+    ].filter(Boolean);
+    lines.push(mine.length ? `自分の対応 ${mine.length}件の出どころ: ${m.join("・")}${rows.extra ? `（うち ${rows.extra}件は、1つの数字から2件目より後の行）` : ""}。` : "自分の対応は 0件（対応なし）。");
+  }
+  return { mine: mine.length, allRed, same, red, rows, lines };
 }
 
 /* ---------- 結論の1行（各枚の頭） ---------- */
