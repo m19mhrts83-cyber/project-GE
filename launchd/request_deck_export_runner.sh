@@ -30,6 +30,7 @@
 #
 # 引数: 渡すとそのまま Python へ渡す（launchd は引数なし＝従来どおり書き出す）。
 #   --dry-run（書かずに件数だけ）・--no-deals（物件を読まない）。
+#   --push（書き出した後、アイテムの分だけを KPI のキー盤へ写す。Supabase の sync_meta の1行を上書き）。
 #
 # 手で動かす:
 #   REQUEST_DECK_RUNNER_DRY_RUN=1 launchd/request_deck_export_runner.sh   # 設定の確かめだけ（何も呼ばない）

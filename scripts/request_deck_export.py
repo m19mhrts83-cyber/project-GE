@@ -20,6 +20,13 @@
   python3 scripts/request_deck_export.py            # 書き出す
   python3 scripts/request_deck_export.py --dry-run  # 書かずに件数だけ
   python3 scripts/request_deck_export.py --no-deals # 物件を読まない（鍵が無い時の確認）
+  python3 scripts/request_deck_export.py --push     # 書き出した後、アイテムの分だけを画面（KPI のキー盤）へ写す
+
+--push（アイテム592・KPI ボードのキー盤）: Supabase の sync_meta の1行（key=kpi_key_board）を上書きする。
+  写すのはアイテムだけ（物件は写さない）。1件につき 番号・短い題（18字）・状態・ボットの番号と ID・最後の動きの時刻・先送り中か。
+  長い題・ボットの名前・物件・金額は写さない。アイテムが読めなかった回は写さない（前の写しを空で上書きしない）。
+  写せなくても終了コードは変えない（deck.json は書けているため）。理由は標準エラーに種類だけ出す。
+  --dry-run と一緒の時は写さず、写す件数だけ出す。
 
 終了コード: 0=全部読めた 2=一部だけ（片方が読めず、前回の値も無い）1=書き出し失敗
 """
@@ -135,6 +142,7 @@ DASHBOARD = (os.environ.get("JARVIS_DASHBOARD_URL") or "https://jarvis-dashboard
 SCHEDULE_WATCH_JSON = Path(os.environ.get("REQUEST_DECK_SCHEDULE_WATCH") or REPO / ".jarvis_state" / "schedule_watch.json")
 SCHEDULE_WATCH_STALE_H = 3  # これより古い見張りの結果は「古い」と添える
 # キーを押した記録（プラグインの worker が書く。キーの ID と時刻だけ・題は書かない）
+KEY_BOARD_SYNC_KEY = "kpi_key_board"  # 画面（KPI のキー盤）が読む sync_meta の鍵
 PRESS_LOG = STATE_DIR / "press_log.jsonl"
 
 # 時間帯（場面）。hours は [始め, 終わり) の時（JST・Mac の時計）。終わり < 始め は日をまたぐ。
@@ -517,6 +525,63 @@ def macro_candidates(presses: list[dict[str, Any]], keys_by_id: dict[str, dict[s
     return sorted(out, key=lambda c: -c["days"])[:3]
 
 
+# ---------------------------------------------------------------- 5) 画面（KPI のキー盤）へ写す
+
+
+def key_board_payload(deck: dict[str, Any]) -> dict[str, Any] | None:
+    """キー盤へ写す形。アイテムだけ・短い題だけ。アイテムが読めなかった回は None（写さない）。"""
+    if not (deck.get("sources", {}).get("items") or {}).get("ok"):
+        return None
+    items = []
+    seen: set[int] = set()
+    for k in deck.get("keys", []):
+        if k.get("kind") != "item" or k.get("number") in seen:
+            continue
+        seen.add(k["number"])
+        items.append(
+            {
+                "n": k["number"],
+                "t": k.get("short") or "",
+                "s": k.get("status"),
+                "c": k.get("bot_code"),
+                "b": k.get("bot_id"),
+                "at": k.get("updated_at") or 0,
+                "z": bool(k.get("snoozed")),
+            }
+        )
+    return {"version": 1, "generated_at": deck["generated_at"], "generated_at_ms": deck["generated_at_ms"], "items": items}
+
+
+def push_key_board(payload: dict[str, Any]) -> bool:
+    """sync_meta の1行を上書きする（新しい表は作らない）。値はログに出さない。"""
+    url = (os.environ.get("JARVIS_SUPABASE_URL") or "").rstrip("/")
+    key = os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or ""
+    if not url or not key:
+        print("# push skip: JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY が無い", file=sys.stderr)
+        return False
+    body = json.dumps(
+        [{"key": KEY_BOARD_SYNC_KEY, "value": json.dumps(payload, ensure_ascii=False), "updated_at": payload["generated_at"]}],
+        ensure_ascii=False,
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        f"{url}/rest/v1/sync_meta?on_conflict=key",
+        data=body,
+        method="POST",
+        headers={
+            "apikey": key,
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "Prefer": "resolution=merge-duplicates,return=minimal",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30):  # noqa: S310 (固定の https)
+            return True
+    except Exception as e:  # noqa: BLE001 写せなくても deck.json は生かす
+        print(f"# push skip: {type(e).__name__}", file=sys.stderr)
+        return False
+
+
 # ---------------------------------------------------------------- まとめ
 
 
@@ -611,6 +676,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true", help="書かずに件数だけ出す")
     ap.add_argument("--no-deals", action="store_true", help="物件（Supabase）を読まない")
+    ap.add_argument("--push", action="store_true", help="アイテムの分だけを画面（KPI のキー盤）へ写す")
     args = ap.parse_args()
     deck, rc = build(args.no_deals)
     summary = {
@@ -630,6 +696,14 @@ def main() -> int:
             print(f"# deck.json を書けない: {type(e).__name__}", file=sys.stderr)
             return 1
         summary["wrote"] = str(DECK_PATH)
+    if args.push:
+        board = key_board_payload(deck)
+        if board is None:
+            summary["push"] = "skip（アイテムが読めていない）"
+        elif args.dry_run:
+            summary["push"] = f"dry-run（{len(board['items'])}件）"
+        else:
+            summary["push"] = f"{len(board['items'])}件" if push_key_board(board) else "失敗"
     print(json.dumps(summary, ensure_ascii=False))
     return rc
 
