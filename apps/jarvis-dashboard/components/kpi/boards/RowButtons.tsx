@@ -40,7 +40,7 @@ export default function RowButtons({ rowId, title, value, href }: { rowId: strin
         </span>
       ) : null}
       {BOARD_ACTIONS.map((a) => (
-        <button key={a} type="button" className={`kb-btn is-${a}`} disabled={pending} title={HINT[a]} onClick={() => press(a)}>
+        <button key={a} type="button" data-kb-btn="" className={`kb-btn is-${a}`} disabled={pending} title={HINT[a]} onClick={() => press(a)}>
           {ACTION_LABEL[a]}
         </button>
       ))}
