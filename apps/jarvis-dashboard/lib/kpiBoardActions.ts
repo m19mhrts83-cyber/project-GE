@@ -1,0 +1,148 @@
+/**
+ * KPI ボードのボタン「済み・あとで・担当に渡す」（アイテム592・2026-12-23 大佐了承）— 決まりをまとめた純関数。
+ * 書くのは app/actions/kpiBoard.ts、渡すのは Mac の scripts/jarvis_kpi_board_handoff.py。ここは形と効き方だけ。
+ *
+ * 効き方:
+ * - あとで: 次の日の朝 7:00（日本時間）まで一覧から隠す。
+ * - 済み: 同じ時刻まで「済みにした」と薄く出し、松野さんの番の数から外す。次の日も元の数字が赤・黄なら行は元に戻る。
+ * - 担当に渡す: 行を「担当が持っている」へ移し、札を「渡し済み」にする。7日たっても赤・黄なら松野さんの番へ戻る。
+ * どれも元の数字は変えない（隠す・移すのは画面の一覧だけ）。
+ */
+import type { TurnItem } from "./kpiBoards.ts";
+
+export type BoardAction = "done" | "later" | "handoff";
+
+export const BOARD_ACTIONS: BoardAction[] = ["done", "later", "handoff"];
+
+export const ACTION_LABEL: Record<BoardAction, string> = { done: "済み", later: "あとで", handoff: "担当に渡す" };
+
+/** 判断の記録（owner_decisions）に残す時の action。担当に渡すは判断として残さない（受け皿の行だけ） */
+export const DECISION_ACTION: Record<Exclude<BoardAction, "handoff">, "done" | "snoozed"> = { done: "done", later: "snoozed" };
+
+/** 大佐へ渡した行が、松野さんの番へ戻るまでの日数 */
+export const HANDOFF_KEEP_DAYS = 7;
+/** 隠すのをやめる時刻（日本時間の朝） */
+export const WAKE_HOUR_JST = 7;
+
+const JST_MS = 9 * 3_600_000;
+const DAY = 86_400_000;
+
+export const dayJst = (ms: number) => new Date(ms + JST_MS).toISOString().slice(0, 10);
+
+/** 次の日の朝 7:00（日本時間）。夜中 0〜7時に押しても「次の日」の朝まで */
+export function hideUntil(nowMs: number): string {
+  const nextDay = new Date(Date.parse(`${dayJst(nowMs)}T00:00:00Z`) + DAY).toISOString().slice(0, 10);
+  return new Date(Date.parse(`${nextDay}T0${WAKE_HOUR_JST}:00:00+09:00`)).toISOString();
+}
+
+/** 同じ行・同じボタン・同じ日（日本時間）は1回だけ */
+export function idemKey(rowId: string, action: BoardAction, nowMs: number): string {
+  return `kpi_board:${rowId}:${action}:${dayJst(nowMs)}`;
+}
+
+export type PressInput = { rowId: string; action: string; title?: string | null; value?: string | null; href?: string | null };
+
+export type BoardActionRow = {
+  row_id: string;
+  action: BoardAction;
+  title: string | null;
+  value: string | null;
+  href: string | null;
+  hide_until: string | null;
+  handoff_state: "pending" | "sent" | "failed" | null;
+  idem_key: string;
+};
+
+const cut = (v: unknown, n: number) => {
+  const t = String(v ?? "").trim();
+  return t ? t.slice(0, n) : null;
+};
+
+/** 画面から来た押下を、表に入れる形へ。おかしな値は弾く（開く先はアプリの中の道だけ） */
+export function pressRow(i: PressInput, nowMs: number): { ok: true; row: BoardActionRow } | { ok: false; error: string } {
+  const rowId = String(i.rowId ?? "").trim();
+  if (!/^[a-z0-9_]+(:[A-Za-z0-9_\-]+)?$/.test(rowId) || rowId.length > 200) return { ok: false, error: "行が不正です" };
+  if (!BOARD_ACTIONS.includes(i.action as BoardAction)) return { ok: false, error: "ボタンの種類が不正です" };
+  const action = i.action as BoardAction;
+  const href = cut(i.href, 300);
+  return {
+    ok: true,
+    row: {
+      row_id: rowId,
+      action,
+      title: cut(i.title, 200),
+      value: cut(i.value, 60),
+      href: href && /^\/(?!\/)/.test(href) ? href : null,
+      hide_until: action === "handoff" ? null : hideUntil(nowMs),
+      handoff_state: action === "handoff" ? "pending" : null,
+      idem_key: idemKey(rowId, action, nowMs),
+    },
+  };
+}
+
+export type StoredAction = {
+  row_id: string;
+  action: BoardAction;
+  created_at: string;
+  hide_until: string | null;
+  handoff_state: "pending" | "sent" | "failed" | null;
+  handoff_at: string | null;
+};
+
+export type MarkKind = "done" | "handoff_sent" | "handoff_pending" | "handoff_failed";
+export type RowMark = { kind: MarkKind; text: string };
+
+export type MarkedItem = TurnItem;
+
+const hm = (iso: string) =>
+  new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+
+/**
+ * 押したボタンを一覧に効かせる。行ごとに一番新しい押下だけを見る。
+ * 期限を過ぎた「済み・あとで」と、7日を過ぎた「担当に渡す」は効かせない（行は元に戻る）。
+ */
+export function applyActions(items: TurnItem[], actions: StoredAction[], nowMs: number, tantouName: string): { items: MarkedItem[]; hidden: number } {
+  const latest = new Map<string, StoredAction>();
+  for (const a of [...actions].sort((x, y) => x.created_at.localeCompare(y.created_at))) latest.set(a.row_id, a);
+  let hidden = 0;
+  const out: MarkedItem[] = [];
+  for (const it of items) {
+    const a = it.turn === "owner" ? latest.get(it.id) : undefined;
+    if (!a) {
+      out.push(it);
+      continue;
+    }
+    if (a.action === "handoff") {
+      if (nowMs - Date.parse(a.created_at) > HANDOFF_KEEP_DAYS * DAY) {
+        out.push(it);
+        continue;
+      }
+      const mark: RowMark =
+        a.handoff_state === "sent"
+          ? { kind: "handoff_sent", text: `担当に渡し済み（${hm(a.handoff_at || a.created_at)}）` }
+          : a.handoff_state === "failed"
+            ? { kind: "handoff_failed", text: "渡せていない（もう一度押す）" }
+            : { kind: "handoff_pending", text: "渡す手続き中（Mac が拾うのを待っている）" };
+      // 渡せていない行は松野さんの番のまま（黙って担当へ移さない）
+      out.push(a.handoff_state === "failed" ? { ...it, mark } : { ...it, turn: "tantou", who: tantouName, mark });
+      continue;
+    }
+    if (!a.hide_until || Date.parse(a.hide_until) <= nowMs) {
+      out.push(it);
+      continue;
+    }
+    if (a.action === "later") {
+      hidden += 1;
+      continue;
+    }
+    out.push({ ...it, mark: { kind: "done", text: "済みにした（明日の朝も赤・黄なら戻る）" } });
+  }
+  // 担当へ移した行は、担当のまとまりの中へ（松野さんの番 → 担当 の順を保つ）
+  return { items: [...out.filter((i) => i.turn === "owner"), ...out.filter((i) => i.turn !== "owner")], hidden };
+}
+
+/** 大佐へ出す1通の本文（題・値・開く先・押した時刻だけ。取引先名・金額は入れない） */
+export function handoffText(a: { title: string | null; value: string | null; href: string | null; created_at: string }, baseUrl: string): string {
+  const url = a.href ? `${baseUrl.replace(/\/$/, "")}${a.href}` : `${baseUrl.replace(/\/$/, "")}/kpi/boards`;
+  return [`【KPI ボードから担当に渡す】${a.title ?? "（題なし）"}${a.value ? `（${a.value}）` : ""}`, `押した時刻: ${hm(a.created_at)}`, "開く先:", url, "アイテムにして担当へ振ってください。"].join("\n");
+}

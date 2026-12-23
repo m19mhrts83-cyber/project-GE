@@ -3,6 +3,7 @@
  * 色だけで伝えない: 状態は必ず字（要対応・注意・良好・未定）を添える。
  */
 import type { KpiSignal } from "@/lib/kpi";
+import RowButtons from "./RowButtons";
 import { OWNER_NAME, type Ban, type Due, type TileGroup, type TurnItem } from "@/lib/kpiBoards";
 
 export const SIG_TEXT: Record<KpiSignal, string> = { red: "要対応", yellow: "注意", green: "良好", none: "未定" };
@@ -75,8 +76,9 @@ export function BigNumber({ ban }: { ban: Ban }) {
   );
 }
 
-/** 一覧の1行（状態・題・何をするか・値・担当の札・期日の札）。開くだけ（書き込みなし） */
-export function TurnRow({ item }: { item: TurnItem }) {
+/** 一覧の1行（状態・題・何をするか・値・担当の札・期日の札・開く先）。buttons が true の行は下にボタン3つ */
+export function TurnRow({ item, buttons }: { item: TurnItem; buttons?: boolean }) {
+  const mark = item.mark;
   const body = (
     <>
       <StatusDot sig={item.sig} />
@@ -86,17 +88,27 @@ export function TurnRow({ item }: { item: TurnItem }) {
       </span>
       <span className="kb-row-value">{item.value ?? ""}</span>
       <WhoTag who={item.who} />
-      <DueTag due={item.due} />
+      {mark ? <span className={`kb-tag kb-mark is-${mark.kind}`}>{mark.text}</span> : <DueTag due={item.due} />}
       <span className={`kb-row-act${item.action ? "" : " is-none"}`}>{item.action ? `${item.action} →` : ""}</span>
     </>
   );
-  return item.href ? (
-    <a className={`kb-row sig-${item.sig}`} href={item.href} data-kb-row>
+  const cls = `kb-row sig-${item.sig}${mark ? ` has-mark is-${mark.kind}` : ""}`;
+  const row = item.href ? (
+    <a className={cls} href={item.href} data-kb-row>
       {body}
     </a>
   ) : (
-    <div className={`kb-row sig-${item.sig}`} tabIndex={0} data-kb-row>
+    <div className={cls} tabIndex={0} data-kb-row>
       {body}
+    </div>
+  );
+  // 押せるのは松野さんの番の行だけ。済みにした行にはもう出さない（渡せなかった行は押し直せる）
+  const canPress = buttons && item.turn === "owner" && mark?.kind !== "done";
+  if (!canPress) return row;
+  return (
+    <div className="kb-rowwrap">
+      {row}
+      <RowButtons rowId={item.id} title={item.title} value={item.value} href={item.href} />
     </div>
   );
 }
