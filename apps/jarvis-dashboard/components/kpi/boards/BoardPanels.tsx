@@ -3,10 +3,11 @@
  * 量の棒は青。状態（線の外・止まり）だけ赤・黄・緑・灰。元が読めない時は「元なし」。
  */
 import type { ReactNode } from "react";
-import type { ZaimKpi } from "@/lib/kpi";
+import { flowOut, type KpiCard, type ZaimKpi } from "@/lib/kpi";
 import { DELEGATE_TOP, NO_SOURCE, redRows, waitBuckets } from "@/lib/kpiBoards";
 import { DELEGATE_MIN_N, DELEGATE_MIN_RATE, ENTRY_LABEL, ENTRY_ORDER, WAIT_LIMIT_DAYS, delegationCandidates, sumAsks } from "@/lib/kpiDecisionVolume";
-import type { KpiExtra, VolView } from "@/lib/kpiLoad";
+import type { FlowView, KpiExtra, TodoistView, VolView } from "@/lib/kpiLoad";
+import { sumWho } from "@/lib/kpiTodoist";
 import { STAGE_LABEL } from "@/lib/redStreaks";
 import { STATE_LABEL, type WatchState } from "@/lib/scheduleWatch";
 
@@ -270,6 +271,161 @@ export function StuckPanels({ red, schedule, backup, zaim }: { red: KpiExtra["re
           })
         ) : (
           <NoSource why="バックアップの記録を読めませんでした" />
+        )}
+      </Panel>
+    </section>
+  );
+}
+
+/* ---------- 仕事の流れの枚 ---------- */
+
+const md = (d: string) => d.slice(5).replace("-", "/");
+
+export function WorkPanels({ tdv, flows }: { tdv: TodoistView; flows: FlowView[] }) {
+  const days = tdv.days.slice(-14).map((d, i) => ({ d, x: tdv.series.slice(-14)[i] }));
+  const dayMax = Math.max(1, ...days.map((p) => (p.x ? Math.max(p.x.added, sumWho(p.x.completed) + sumWho(p.x.deleted)) : 0)));
+  const latest = [...tdv.series].reverse().find((x) => x && x.by_project && Object.keys(x.by_project).length);
+  const projects = latest?.by_project ? Object.entries(latest.by_project).sort((a, b) => b[1] - a[1]) : [];
+  const orca = flows.find((f) => f.entity === "orca");
+  const weeks = (orca?.series ?? []).filter((w): w is NonNullable<typeof w> => w != null).slice(-5);
+  const weekMax = Math.max(1, ...weeks.map((w) => Math.max(w.in, flowOut(w))));
+  const lastWeek = weeks[weeks.length - 1];
+  const bots = lastWeek?.by_bot ? Object.entries(lastWeek.by_bot).sort((a, b) => b[1].open_end - a[1].open_end) : [];
+  const botMax = Math.max(1, ...bots.map(([, c]) => c.open_end));
+  return (
+    <section className="kb-panels" aria-label="仕事の流れの中身">
+      <Panel title="Todoist：日ごとの新規と処置" sub="直近14日・上＝入った／下＝閉じた（完了＋削除）" href="/kpi#todoist-counts">
+        {days.some((p) => p.x) ? (
+          <div className="kb-updown" role="img" aria-label="日ごとの新規と処置の棒">
+            {days.map((p) => {
+              const closed = p.x ? sumWho(p.x.completed) + sumWho(p.x.deleted) : 0;
+              return (
+                <div key={p.d} className="kb-updown-col" title={p.x ? `${md(p.d)} 新規 ${p.x.added}・処置 ${closed}` : `${md(p.d)} ${NO_SOURCE}`}>
+                  <span className="kb-updown-num">{p.x ? p.x.added : ""}</span>
+                  <span className="kb-updown-up">{p.x ? <i style={{ height: `${(100 * p.x.added) / dayMax}%` }} /> : null}</span>
+                  <span className="kb-updown-day">{p.x ? md(p.d) : "—"}</span>
+                  <span className="kb-updown-down">{p.x ? <i style={{ height: `${(100 * closed) / dayMax}%` }} /> : null}</span>
+                  <span className="kb-updown-num">{p.x ? closed : ""}</span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <NoSource why={tdv.error ? "Todoist の日ごとの数を読めませんでした" : "日ごとの記録がまだありません"} />
+        )}
+      </Panel>
+      <Panel title="Orca アイテム：週ごとのインとアウト" sub="全ボット・今週は途中" href="/kpi#flow-orca">
+        {weeks.length ? (
+          <table className="kb-table">
+            <thead>
+              <tr>
+                <th>週</th>
+                <th>イン</th>
+                <th>アウト</th>
+                <th>週末の残</th>
+              </tr>
+            </thead>
+            <tbody>
+              {weeks.map((w) => (
+                <tr key={w.week_start}>
+                  <th>
+                    {md(w.week_start)}〜{w.partial ? "（途中）" : ""}
+                  </th>
+                  <td>
+                    <span className="kb-cellbar" style={{ width: `${(50 * w.in) / weekMax}%` }} />
+                    {w.in}
+                  </td>
+                  <td>
+                    <span className="kb-cellbar is-out" style={{ width: `${(50 * flowOut(w)) / weekMax}%` }} />
+                    {flowOut(w)}
+                  </td>
+                  <td>{w.open_end}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <NoSource why={orca?.error ? "Orca の集計を読めませんでした" : "週ごとの記録がまだありません"} />
+        )}
+      </Panel>
+      <Panel title="Todoist の残り：プロジェクト別" sub={latest ? `${md(latest.day)} の数` : undefined} href="/kpi#todoist-counts">
+        {projects.length ? (
+          <>
+            {projects.slice(0, 8).map(([name, n]) => (
+              <Bar key={name} label={name} n={n} max={projects[0][1]} />
+            ))}
+            {projects.length > 8 ? <p className="kb-quiet">ほか {projects.length - 8}個</p> : null}
+          </>
+        ) : (
+          <NoSource why="プロジェクト別の数の記録がありません" />
+        )}
+      </Panel>
+      <Panel title="Orca の残：ボット別" sub={lastWeek ? `${md(lastWeek.week_start)} の週` : undefined} href="/kpi#flow-orca">
+        {bots.length ? (
+          <>
+            {bots.slice(0, 8).map(([name, c]) => (
+              <Bar key={name} label={name} n={c.open_end} max={botMax} />
+            ))}
+            {bots.length > 8 ? <p className="kb-quiet">ほか {bots.length - 8}</p> : null}
+          </>
+        ) : (
+          <NoSource why="ボット別の数の記録がありません" />
+        )}
+      </Panel>
+    </section>
+  );
+}
+
+/* ---------- AI と育ちの枚 ---------- */
+
+export function AiPanels({ ai, pace }: { ai: KpiExtra["ai"]; pace: KpiCard | undefined }) {
+  const paceDates = pace?.sparkDates ?? [];
+  const pacePts = (pace?.spark ?? []).map((v, i) => ({ v, label: paceDates[i] ?? "" })).slice(-8);
+  const paceMax = Math.max(1, pace?.goal ?? 0, ...pacePts.map((p) => p.v ?? 0));
+  return (
+    <section className="kb-panels" aria-label="AI と育ちの中身">
+      <Panel title="利用枠を使った割合" sub="太い棒＝使った量。古い値・回復を過ぎた値は薄く出す" href="/ai-usage">
+        {ai ? (
+          ai.rows.map((r) => {
+            const n = r.used_percent;
+            const dim = r.stale || r.resetPassed;
+            const sig = n == null || dim ? "none" : n >= 90 ? "red" : n >= 70 ? "yellow" : "green";
+            return (
+              <div key={`${r.agent}.${r.window}`} className={`kb-usage${dim ? " is-dim" : ""}`}>
+                <span className="kb-bar-label">
+                  {r.agent_label} {r.label}
+                </span>
+                <span className="kb-bar-track">
+                  <span className="kb-bar-fill" style={{ width: `${n == null ? 0 : Math.max(0, Math.min(100, n))}%` }} />
+                </span>
+                <span className="kb-bar-num">{n == null ? NO_SOURCE : `${Math.round(n)}%`}</span>
+                <span className={`kb-status sig-${sig}`}>
+                  <span className="kb-dot" aria-hidden="true" />
+                  {r.resetPassed ? "回復済みのはず" : r.stale ? "値が古い" : sig === "red" ? "尽きそう" : sig === "yellow" ? "多め" : n == null ? "読めない" : "余裕あり"}
+                </span>
+              </div>
+            );
+          })
+        ) : (
+          <NoSource why="AI 使用量の記録を読めませんでした" />
+        )}
+      </Panel>
+      <Panel title="上限に当たった回数" sub="Claude Code・直近7日" href="/ai-usage">
+        {ai && ai.limitHits != null ? (
+          <p className="kb-onenum">
+            {ai.limitHits}
+            <small>回</small>
+          </p>
+        ) : (
+          <NoSource why="上限に当たった回数の記録がありません" />
+        )}
+        <p className="kb-quiet">目標 0回。当たった週は、軽い作業を別のエージェントへ振る合図。</p>
+      </Panel>
+      <Panel title="社員づくりのペース" sub={pace?.goal != null ? `週ごと・目標 ${pace.goal}${pace.unit ?? ""}` : "週ごと"} href={pace?.href}>
+        {pacePts.some((p) => p.v != null) ? (
+          pacePts.map((p, i) => (p.v == null ? <NoSource key={i} why={p.label} /> : <Bar key={i} label={p.label} n={p.v} max={paceMax} />))
+        ) : (
+          <NoSource why="社員づくりの記録を読めませんでした" />
         )}
       </Panel>
     </section>
