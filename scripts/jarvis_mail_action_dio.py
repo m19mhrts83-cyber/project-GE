@@ -22,11 +22,11 @@ Orca のボット（空室対策の専門）へ渡し、返信案を作っても
 
 設定: config/mail_action_dio.yaml（渡す先のボット・見分ける言葉・上限。ここ1か所）
 停止: JARVIS_MAIL_ACTION_DIO=0（または yaml の enabled: false）
-launchd: launchd/install_mail_action_dio_launchd.sh（60 秒ごとに worker --once）
+launchd: launchd/install_mail_action_dio_launchd.sh（5 分ごとに worker --once。動くのは yaml の worker.active_hours＝8〜21時だけ）
 
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   PY=~/selenium_env/venv/bin/python
-  $PY scripts/jarvis_mail_action_dio.py worker --once --dry-run          # 拾う候補と渡す文を見るだけ
+  $PY scripts/jarvis_mail_action_dio.py worker --once --dry-run --force  # 拾う候補と渡す文を見るだけ（時間外でも）
   $PY scripts/jarvis_mail_action_dio.py show --triage-id <id>            # ボットが元メールを読む
   $PY scripts/jarvis_mail_action_dio.py propose --triage-id <id> --body-file 案.txt --note '考え方を一言'
   $PY scripts/jarvis_mail_action_dio.py decline --triage-id <id> --reason '作れない理由'
@@ -42,6 +42,7 @@ import sys
 import tempfile
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from email.utils import getaddresses
 from pathlib import Path
 from typing import Any
@@ -74,7 +75,8 @@ DEFAULTS: dict[str, Any] = {
     "bot": {"name": "", "nickname": "ディオ"},
     "topic": {"keywords": [], "exclude_keywords": [], "body_chars": 2000},
     "handoff": {"body_chars": 6000, "stale_hours": 6, "send_timeout_sec": 60},
-    "proposal": {"slack_chars": 2600, "default_account": "estate"},
+    "worker": {"active_hours": [8, 21]},
+    "proposal": {"slack_chars": 2600, "default_account": "estate", "thread_channel": ""},
 }
 
 
@@ -103,6 +105,20 @@ def enabled(cfg: dict[str, Any]) -> bool:
     if (os.environ.get("JARVIS_MAIL_ACTION_DIO") or "").strip() == "0":
         return False
     return bool(cfg.get("enabled")) and bool(str((cfg.get("bot") or {}).get("name") or "").strip())
+
+
+JST = ZoneInfo("Asia/Tokyo")
+
+
+def in_active_hours(cfg: dict[str, Any], now: datetime | None = None) -> bool:
+    """係が動く時間か（JST。[8, 21] なら 8:00〜20:59）。設定が変な時は動かさない。"""
+    hours = (cfg.get("worker") or {}).get("active_hours")
+    try:
+        start, end = int(hours[0]), int(hours[1])
+    except (TypeError, ValueError, IndexError):
+        return False
+    h = (now or datetime.now(JST)).astimezone(JST).hour
+    return start <= h < end
 
 
 def nickname(cfg: dict[str, Any]) -> str:
@@ -402,6 +418,9 @@ def handoff_message(row: dict[str, Any], d: dict[str, Any], cfg: dict[str, Any])
         "   cd ~/git-repos && set -a && source .env.jarvis_private && set +a && "
         f"~/selenium_env/venv/bin/python scripts/jarvis_mail_action_dio.py propose --triage-id {tid} "
         "--body-file <本文のファイル> --note '<考え方を一言>'",
+        *((["   管理会社とのやり取りのチャンネルに、その会社・案件のスレッドがある時は --thread-ts <そのスレッドの ts> を足す"
+            "（案がそのスレッドに出る。無ければ足さない＝カードのスレッドに出る）。"])
+          if str((cfg.get("proposal") or {}).get("thread_channel") or "").strip() else []),
         "4. 送信はしない。--send-draft・--i-confirm-send は使わない。送るのは松野さんが Slack で［送る］を押した時だけ。",
         "5. 案を作れない時（材料が足りない・空室対策の話でない）:",
         f"   ~/selenium_env/venv/bin/python scripts/jarvis_mail_action_dio.py decline --triage-id {tid} --reason '<理由>'",
@@ -484,6 +503,8 @@ def run_worker(args: argparse.Namespace) -> int:
     if not enabled(cfg):
         print("# ディオに依頼: 停止中（JARVIS_MAIL_ACTION_DIO=0 か enabled: false）")
         return 0
+    if not getattr(args, "force", False) and not in_active_hours(cfg):
+        return 0  # 時間外（夜・早朝）は何もしない。押された依頼は朝の最初の回で渡る
     sb = client()
     orca = args.orca or find_orca()
     rows = fetch_by_status(sb, ["queued", "revise_queued"])
@@ -559,6 +580,17 @@ def reply_fields(gs: Any, service: Any, row: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def proposal_place(d: dict[str, Any], cfg: dict[str, Any], thread_ts: str) -> dict[str, Any]:
+    """案を出す場所。--thread-ts があり、設定に thread_channel がある時だけそのスレッド。ほかはカードのスレッド。"""
+    ts = (thread_ts or "").strip()
+    if not ts:
+        return {"channel": d.get("channel"), "thread_ts": d.get("thread_ts") or d.get("card_ts"), "external": False}
+    ch = str((cfg.get("proposal") or {}).get("thread_channel") or "").strip()
+    if not ch:
+        raise SystemExit("--thread-ts は、config/mail_action_dio.yaml の proposal.thread_channel が入っている時だけ使えます。")
+    return {"channel": ch, "thread_ts": ts, "external": True}
+
+
 def run_propose(args: argparse.Namespace) -> int:
     cfg = load_config()
     body = args.body_file.read_text(encoding="utf-8").strip()
@@ -573,7 +605,8 @@ def run_propose(args: argparse.Namespace) -> int:
         raise SystemExit("このメールは「ディオに依頼」が押されていません。案は出せません（松野さんが押した物だけ）。")
     if d.get("status") in ("sent", "dismissed") or str(row.get("status") or "") == "sent":
         raise SystemExit(f"この依頼はもう閉じています（{d.get('status')}／{row.get('status')}）。案は出しません。")
-    if not d.get("channel") or not (d.get("thread_ts") or d.get("card_ts")):
+    place = proposal_place(d, cfg, getattr(args, "thread_ts", "") or "")
+    if not place["channel"] or not place["thread_ts"]:
         raise SystemExit("Slack のスレッドの場所が記録にありません。案を出せません。")
 
     import jarvis_cloud_gmail_send as gs
@@ -614,7 +647,7 @@ def run_propose(args: argparse.Namespace) -> int:
         "at": now_iso(),
     }
     res = post_thread(
-        d,
+        place,
         f"{nickname(cfg)}の返信案（{who[:40]}）",
         proposal_blocks(tid=tid, who=who, round_no=round_no, proposal=proposal, cfg=cfg),
     )
@@ -626,6 +659,10 @@ def run_propose(args: argparse.Namespace) -> int:
             pass
         raise SystemExit(f"Slack に案を出せませんでした（{res.get('error')}）。下書きは消しました。もう一度 propose してください。")
     proposal["msg_ts"] = str(res.get("ts") or "")
+    # 案を出した場所（前の案の片付け・送った後の「送信済み」1行に使う）
+    proposal["channel"] = str(place["channel"])
+    proposal["thread_ts"] = str(place["thread_ts"])
+    proposal["external_thread"] = bool(place["external"])
     patch_dio(sb, tid, {"status": "proposed", "round": round_no, "proposal": proposal, "proposed_at": now_iso(),
                         "revise_note": "", "error": None})
     # 前の案を片付ける: 前の下書きを消し、前のメッセージからボタンを外す（古い案を送れないように）
@@ -636,7 +673,7 @@ def run_propose(args: argparse.Namespace) -> int:
             pass
     if prev.get("msg_ts") and d.get("status") == "proposed":
         slack_api("chat.update", {
-            "channel": d.get("channel"), "ts": prev["msg_ts"], "text": "新しい案に差し替えました",
+            "channel": prev.get("channel") or d.get("channel"), "ts": prev["msg_ts"], "text": "新しい案に差し替えました",
             "blocks": proposal_blocks(tid=tid, who=who, round_no=int(d.get("round") or 1), proposal=prev, cfg=cfg,
                                       done="♻️ *新しい案に差し替えました*（この版は送りません）"),
         })
@@ -673,6 +710,7 @@ def main(argv: list[str] | None = None) -> int:
     w = sub.add_parser("worker", help="依頼を拾って Orca のボットへ渡す")
     w.add_argument("--once", action="store_true", help="1回だけ見て終わる（launchd はこれ。今は常に1回）")
     w.add_argument("--dry-run", action="store_true")
+    w.add_argument("--force", action="store_true", help="動く時間（worker.active_hours）の外でも見る（手で確かめる時）")
     w.add_argument("--orca", help="orca の実行ファイル（既定: ORCA_CLI_COMMAND → PATH → 既知の場所）")
     w.set_defaults(fn=run_worker)
     s = sub.add_parser("show", help="元メールと依頼の状態を出す（ボットが読む）")
@@ -682,6 +720,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--triage-id", required=True)
     p.add_argument("--body-file", type=Path, required=True)
     p.add_argument("--note", default="", help="考え方を一言（Slack の案の下に出る）")
+    p.add_argument("--thread-ts", default="", help="案を出すスレッド（yaml の proposal.thread_channel のチャンネル内）。無ければカードのスレッド")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(fn=run_propose)
     c = sub.add_parser("decline", help="案を作れない時に、理由をスレッドに出す")

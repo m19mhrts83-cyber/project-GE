@@ -11,6 +11,7 @@ import {
   dioProposalBlocks,
   dioRequestBlocker,
   dioRequestedCardBlocks,
+  dioSentLine,
   dioReviseView,
   dioStateOf,
   type MaDioAction,
@@ -153,6 +154,15 @@ export async function handleMaDioAction(opts: {
   await patchDio(id, { status: "sent", sent_at: new Date().toISOString() });
   // 同じ文の下書きを残さない（残ると Gmail から二重に送れてしまう）。失敗しても送信の結果は変えない
   const cleaned = p.draft_id ? await deleteGmailDraftViaEnv({ draftId: p.draft_id, account: p.account }) : false;
+  // 管理会社とのやり取りのスレッドに出した案は、送った記録を1行残す（そのスレッドを見れば済んだと分かるように）
+  if (p.external_thread && p.channel && p.thread_ts) {
+    await slackApi("chat.postMessage", {
+      channel: p.channel,
+      thread_ts: p.thread_ts,
+      text: dioSentLine(jstLabel(), p.from),
+      unfurl_links: false,
+    });
+  }
   if (d!.channel && d!.card_ts && d!.card_ts !== messageTs) {
     await slackApi("chat.update", {
       channel: d!.channel,

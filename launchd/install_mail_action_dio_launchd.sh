@@ -1,5 +1,6 @@
 #!/bin/zsh
-# install: 116「ディオに依頼」の係（60 秒ごとに依頼を見て、Orca のボットへ渡す）。
+# install: 116「ディオに依頼」の係（5 分ごとに起き、8〜21時だけ依頼を見て Orca のボットへ渡す）。
+# 動く時間は config/mail_action_dio.yaml の worker.active_hours（スクリプト側で時間外は何もせず終わる）。入れた直後には走らせない。
 # 止める: launchctl bootout "gui/$(id -u)/com.matsunoma.jarvis.mail-action-dio"（または .env に JARVIS_MAIL_ACTION_DIO=0）
 # 【差し替え】LABEL は作った人の名前入り。人に渡す時は相手の名前に変える。
 set -euo pipefail
@@ -22,10 +23,8 @@ cat >"$PLIST" <<PLIST_EOF
   <array>
     <string>${RUNNER}</string>
   </array>
-  <key>RunAtLoad</key>
-  <true/>
   <key>StartInterval</key>
-  <integer>60</integer>
+  <integer>300</integer>
   <key>StandardOutPath</key>
   <string>${LOG_DIR}/worker.out.log</string>
   <key>StandardErrorPath</key>

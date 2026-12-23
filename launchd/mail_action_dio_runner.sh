@@ -1,5 +1,5 @@
 #!/bin/zsh
-# 116「ディオに依頼」の係: 60 秒ごと → jarvis_mail_action_dio.py worker --once
+# 116「ディオに依頼」の係: 5 分ごと（動くのは 8〜21時だけ・時間外はスクリプトがすぐ終わる）→ jarvis_mail_action_dio.py worker --once
 # （Slack のカードで押された依頼を Orca のボットへ渡す。送信はしない）
 set -euo pipefail
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"

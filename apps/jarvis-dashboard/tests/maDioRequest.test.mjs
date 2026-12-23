@@ -9,6 +9,7 @@ import {
   dioProposalBlocks,
   dioRequestBlocker,
   dioRequestedCardBlocks,
+  dioSentLine,
   dioReviseNoteOf,
   dioReviseView,
   dioStateOf,
@@ -122,4 +123,11 @@ test("直しの窓: メタと入力を読む", () => {
 test("アクション名の見分け", () => {
   assert.ok(isMaDioAction("dio") && isMaDioAction("diosend") && isMaDioAction("diorevise") && isMaDioAction("dioskip"));
   assert.ok(!isMaDioAction("reply") && !isMaDioAction("toString"));
+});
+
+test("案を出した場所を読む。送った後の1行は「送信済み 日時・経路」", () => {
+  assert.equal(state("proposed").proposal.external_thread, false);
+  const ext = state("proposed", { proposal: { ...proposal, channel: "C9", thread_ts: "5.5", external_thread: true } });
+  assert.deepEqual([ext.proposal.channel, ext.proposal.thread_ts, ext.proposal.external_thread], ["C9", "5.5", true]);
+  assert.match(dioSentLine("12/23 18:40", "me@example.invalid"), /^送信済み 12\/23 18:40・Gmail（me@example\.invalid）/);
 });

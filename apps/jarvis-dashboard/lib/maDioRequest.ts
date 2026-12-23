@@ -45,6 +45,10 @@ export type DioProposal = {
   draft_open: string;
   note: string;
   at: string;
+  /** 案を出した場所。external_thread=カードのスレッドではなく、管理会社とのやり取りのスレッドに出した */
+  channel: string;
+  thread_ts: string;
+  external_thread: boolean;
 };
 
 export type DioState = {
@@ -92,6 +96,9 @@ export function dioStateOf(payload: unknown): DioState | null {
           draft_open: str(p.draft_open),
           note: str(p.note),
           at: str(p.at),
+          channel: str(p.channel),
+          thread_ts: str(p.thread_ts),
+          external_thread: p.external_thread === true,
         }
       : null,
   };
@@ -284,4 +291,12 @@ export function dioReviseNoteOf(view: unknown): string {
   const values = (view as { state?: { values?: Record<string, Record<string, { value?: string }>> } } | null)?.state
     ?.values;
   return str(values?.[MA_DIO_REVISE_BLOCK]?.[MA_DIO_REVISE_INPUT]?.value).trim();
+}
+
+/**
+ * 送った後にスレッドへ残す1行（12/23 松野さん決定: 管理会社とのやり取りのスレッドには「送信済み 日時・経路」を1行）。
+ * 案をそのスレッドに出した時だけ使う。
+ */
+export function dioSentLine(whenLabel: string, from: string): string {
+  return `送信済み ${whenLabel}・Gmail（${from || "差出人不明"}）・${DIO_NICKNAME}の案を松野さんが了承`;
 }

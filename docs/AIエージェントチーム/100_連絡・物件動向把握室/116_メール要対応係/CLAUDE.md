@@ -115,9 +115,11 @@ $PY scripts/jarvis_cloud_gmail_send.py --account estate --send-draft <draft_id> 
 空室対策のやり取り（管理会社・客付け会社との相談メール）は、カードの［🎨 ディオに依頼］から 003 ディオ（Orca のボット・空室対策の専門）へ渡し、返信案を作ってもらう（松野さん 12/23 依頼・アイテム593）。
 
 - **出る所**: メール（kind=mail）で、件名か本文の先頭に空室対策の言葉がある物だけ。言葉・止め方・渡す先は `config/mail_action_dio.yaml` の1か所。迷う物にも出す（押すかは松野さん）。チャット・URL ボタンの回には出さない
-- **流れ**: 押す → ダッシュボードが `triage_items.payload.dio` を `queued` に（カードは残り、ほかのボタンもそのまま使える）→ Mac の係（launchd・60秒ごと `scripts/jarvis_mail_action_dio.py worker --once`）が `orca orchestration send --to 'bot:…' --type handoff` でディオへ → ディオが `propose` で Gmail の下書き＋**同じスレッド**に案と［送る／直す／見送る］→ 松野さんが選ぶ
+- **流れ**: 押す → ダッシュボードが `triage_items.payload.dio` を `queued` に（カードは残り、ほかのボタンもそのまま使える）→ Mac の係（launchd・5分ごと・動くのは 8〜21時だけ `scripts/jarvis_mail_action_dio.py worker --once`。12/23 松野さん決定）が `orca orchestration send --to 'bot:…' --type handoff` でディオへ → ディオが `propose` で Gmail の下書き＋**同じスレッド**に案と［送る／直す／見送る］→ 松野さんが選ぶ
 - **送るのは［送る］→ 確認ダイアログ「送信する」を押した1通だけ**。自動では送らない。送信は 116 の［返信する］と同じ経路（ダッシュボード）で、Slack に見せた文をそのまま送る。送った後、同じ文の Gmail の下書きは消す
 - **［直す］**: 一言を書く窓 → その一言を付けてディオへ戻す（`revise_queued`）。新しい案が出たら前の案のボタンは外れ、前の下書きは消える。**［見送る］**: 案を閉じるだけ（Gmail の下書きは残す・元のカードはそのまま）
+- **係の間隔**: 5分ごと・昼だけ（8:00〜20:59。yaml の `worker.active_hours`）。夜に押した依頼は翌朝8時の最初の回で渡る。押してから渡るまで最長5分。手で確かめる時は `worker --once --force`
+- **案を出す場所**: 既定はカードと同じスレッド（#consult）。管理会社とのやり取りを1つのチャンネルに集める運用（1社1案件1スレッド・12/23 松野さん決定）へ寄せる時は、yaml の `proposal.thread_channel` にそのチャンネル ID を入れる。するとディオが `propose --thread-ts <その会社・案件のスレッドの ts>` で案と［送る／直す／見送る］をそのスレッドに出せ、送った後に「送信済み 日時・経路」の1行も同じスレッドに出る（元のカードも「送信しました」に変わる）。会社 → スレッドの対応表は無いので、スレッドは担当（ディオ）が指定する。指定が無い時はカードのスレッド。そのチャンネルに Slack アプリ（Bot）が入っていることが前提（未確認）
 - 古い案のメッセージのボタンでは送れない（いちばん新しい案だけ）。松野さんが押していないメールには `propose` できない
 - Gmail で下書きを直した分は Slack の［送る］では送られない（Slack の文が了承の対象）。Gmail で直した時は Gmail から本人が送り、カードは「回答不要・回答済み」
 - 渡して6時間たっても案が無い時は、スレッドに1回だけ知らせる。ディオが作れない時は `decline` で理由がスレッドに出る
@@ -129,8 +131,8 @@ $PY scripts/jarvis_cloud_gmail_send.py --account estate --send-draft <draft_id> 
 ```bash
 cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 PY=~/selenium_env/venv/bin/python
-sh launchd/install_mail_action_dio_launchd.sh                                   # 係を入れる（初回だけ）
-$PY scripts/jarvis_mail_action_dio.py worker --once --dry-run                   # 拾う候補と渡す文を見るだけ
+sh launchd/install_mail_action_dio_launchd.sh                                   # 係を入れる（初回だけ。5分ごと・8〜21時）
+$PY scripts/jarvis_mail_action_dio.py worker --once --dry-run --force           # 拾う候補と渡す文を見るだけ（時間外でも）
 $PY scripts/jarvis_mail_action_dio.py show --triage-id <id>                     # 元メールと依頼の状態
 $PY scripts/jarvis_mail_action_dio.py propose --triage-id <id> --body-file 案.txt --note '考え方を一言' --dry-run
 $PY scripts/jarvis_mail_action_dio.py decline --triage-id <id> --reason '作れない理由'
@@ -202,7 +204,7 @@ $PY scripts/jarvis_mail_action_dio.py decline --triage-id <id> --reason '作れ�
 - 変数 `JARVIS_IMESSAGE_SEND_TEST_TO` … iMessage 送信係の自分宛てテストの宛先
 - Slack・Todoist の出口 … 相手のワークスペースの Bot・Webhook・Todoist（`SLACK_BOT_TOKEN`・`SLACK_SIGNING_SECRET`・`SLACK_WEBHOOK_AI_TEAM_CONSULT`／`_REPORT`・`TODOIST_API_TOKEN`）。値は Secret
 - スター起票（工程03）… Claude 予定タスク「スター付きメール→Todoist起票」は作った人のアカウントにある。相手は自分のアカウントで作り直し、Gmail ラベル `Todoist済`・Todoist ラベル `スター起票` を用意する
-- 設定 `config/mail_action_dio.yaml` … ［ディオに依頼］の渡す先のボット名・呼び名・見分ける言葉・既定の差出人（【差し替え】の印の所）。呼び名は `apps/jarvis-dashboard/lib/maDioRequest.ts` の `DIO_NICKNAME` も揃える。launchd のラベルは `launchd/install_mail_action_dio_launchd.sh` の `LABEL`
+- 設定 `config/mail_action_dio.yaml` … ［ディオに依頼］の渡す先のボット名・呼び名・見分ける言葉・係が動く時間・案を出すチャンネル・既定の差出人（【差し替え】の印の所）。呼び名は `apps/jarvis-dashboard/lib/maDioRequest.ts` の `DIO_NICKNAME` も揃える。launchd のラベルは `launchd/install_mail_action_dio_launchd.sh` の `LABEL`
 - まだ変数になっていない所（渡す前に変数へ出すのが残り）:
   - Gmail トークンの既定ファイル名（アカウント別の対応表）… `scripts/jarvis_mail_action_slack_post.py` の先頭の表・`scripts/jarvis_night_triage_general.py` の既定
   - パートナー相談フォルダの Mac 上の既定 … `Path.home()` 以下の CloudStorage フォルダ名が固定（`scripts/jarvis_night_triage.py`・`scripts/jarvis_night_triage_general.py`）
@@ -225,5 +227,5 @@ $PY scripts/jarvis_mail_action_dio.py decline --triage-id <id> --reason '作れ�
 - ダッシュボード: `apps/jarvis-dashboard` を Vercel に置き、Slack アプリの Interactivity の Request URL を相手の URL に向ける
 - Claude 予定タスク「スター付きメール→Todoist起票」（平日 8:38）を相手の Claude アカウントで作る
 - Orca「111 夜のまとめ」21:10 の precheck（`scripts/jarvis_night_precheck_114_116.py`）。Orca が無い環境での代わりは未確認
-- ［ディオに依頼］を使う時だけ: Orca と渡す先のボット、`launchd/install_mail_action_dio_launchd.sh`（60秒ごと）。Mac に `SLACK_BOT_TOKEN` と estate／m19m の Gmail token が要る
+- ［ディオに依頼］を使う時だけ: Orca と渡す先のボット、`launchd/install_mail_action_dio_launchd.sh`（5分ごと・8〜21時だけ）。Mac に `SLACK_BOT_TOKEN` と estate／m19m の Gmail token が要る
 - 停止スイッチ: `JARVIS_MAIL_ACTION_SLACK_DISABLE=1`・`JARVIS_IMESSAGE_SEND=0`・`JARVIS_MAIL_ACTION_DIO=0`

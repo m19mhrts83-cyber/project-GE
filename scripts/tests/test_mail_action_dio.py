@@ -22,7 +22,8 @@ CFG = {
     "bot": {"name": "999テスト_ボット", "nickname": "ディオ"},
     "topic": {"keywords": ["空室", "内見"], "exclude_keywords": ["メルマガ"], "body_chars": 50},
     "handoff": {"body_chars": 30, "stale_hours": 6, "send_timeout_sec": 5},
-    "proposal": {"slack_chars": 2600, "default_account": "estate"},
+    "worker": {"active_hours": [8, 21]},
+    "proposal": {"slack_chars": 2600, "default_account": "estate", "thread_channel": ""},
 }
 
 
@@ -218,6 +219,53 @@ class HandoffTest(unittest.TestCase):
         post.assert_called_once()
 
 
+class ActiveHoursTest(unittest.TestCase):
+    def _at(self, h, m=0):
+        return datetime(2026, 12, 23, h, m, tzinfo=d.JST)
+
+    def test_daytime_only(self):
+        self.assertFalse(d.in_active_hours(CFG, self._at(7, 59)))
+        self.assertTrue(d.in_active_hours(CFG, self._at(8, 0)))
+        self.assertTrue(d.in_active_hours(CFG, self._at(20, 59)))
+        self.assertFalse(d.in_active_hours(CFG, self._at(21, 0)))
+        self.assertFalse(d.in_active_hours(CFG, self._at(2)))
+
+    def test_utc_time_is_read_as_jst(self):
+        self.assertTrue(d.in_active_hours(CFG, datetime(2026, 12, 23, 0, 0, tzinfo=timezone.utc)))  # 9:00 JST
+        self.assertFalse(d.in_active_hours(CFG, datetime(2026, 12, 23, 13, 0, tzinfo=timezone.utc)))  # 22:00 JST
+
+    def test_bad_setting_means_not_active(self):
+        self.assertFalse(d.in_active_hours({"worker": {"active_hours": "x"}}, self._at(12)))
+        self.assertFalse(d.in_active_hours({}, self._at(12)))
+
+    def _worker(self, active, force=False):
+        row = _row(payload=_dio("queued"))
+        db = FakeDB([row])
+        args = argparse.Namespace(dry_run=False, orca="/bin/orca", force=force, once=True)
+        with mock.patch.object(d, "load_config", return_value=CFG), mock.patch.object(d, "client", return_value=db), \
+                mock.patch.object(d, "in_active_hours", return_value=active), mock.patch.object(d, "send_to_bot") as send:
+            rc = d.run_worker(args)
+        return rc, send, row
+
+    def test_worker_does_nothing_outside_hours(self):
+        rc, send, row = self._worker(False)
+        self.assertEqual(rc, 0)
+        send.assert_not_called()
+        self.assertEqual(row["payload"]["dio"]["status"], "queued")
+
+    def test_worker_runs_in_hours_or_forced(self):
+        _rc, send, row = self._worker(True)
+        send.assert_called_once()
+        self.assertEqual(row["payload"]["dio"]["status"], "handed")
+        _rc, send, _row2 = self._worker(False, force=True)
+        send.assert_called_once()
+
+    def test_launchd_is_five_minutes_without_run_at_load(self):
+        src = (Path(d.__file__).resolve().parents[1] / "launchd" / "install_mail_action_dio_launchd.sh").read_text(encoding="utf-8")
+        self.assertIn("<integer>300</integer>", src)
+        self.assertNotIn("RunAtLoad", src)
+
+
 class FakeGmail:
     def __init__(self):
         self.deleted: list[str] = []
@@ -239,9 +287,9 @@ class ProposeTest(unittest.TestCase):
         f.write(body)
         f.close()
         return argparse.Namespace(triage_id="gha-mail-test001", body_file=Path(f.name), note=kw.get("note", ""),
-                                  dry_run=kw.get("dry_run", False))
+                                  dry_run=kw.get("dry_run", False), thread_ts=kw.get("thread_ts", ""))
 
-    def _run(self, row, *, slack_ok=True, args=None):
+    def _run(self, row, *, slack_ok=True, args=None, cfg=None):
         db = FakeDB([row])
         gmail = FakeGmail()
         gs = mock.Mock()
@@ -259,7 +307,7 @@ class ProposeTest(unittest.TestCase):
             posts.append((method, body))
             return {"ok": slack_ok, "ts": "20.5", "error": None if slack_ok else "channel_not_found"}
 
-        with mock.patch.object(d, "client", return_value=db), mock.patch.object(d, "load_config", return_value=CFG), \
+        with mock.patch.object(d, "client", return_value=db), mock.patch.object(d, "load_config", return_value=cfg or CFG), \
                 mock.patch.object(d, "slack_api", side_effect=fake_slack), \
                 mock.patch.dict(sys.modules, {"jarvis_cloud_gmail_send": gs, "jarvis_slack_captain": mock.Mock(face_fields=lambda *_: {})}):
             rc = d.run_propose(args or self._args())
@@ -326,6 +374,27 @@ class ProposeTest(unittest.TestCase):
         gs.open_service.assert_called_once_with("estate")
         kw = gs.create_reply_draft.call_args.kwargs
         self.assertEqual((kw["to"], kw["thread_id"]), ("tanto@example.invalid", ""))
+
+    def test_thread_ts_needs_configured_channel(self):
+        with self.assertRaises(SystemExit):
+            self._run(_row(payload=_dio("handed")), args=self._args(thread_ts="5.5"))
+
+    def test_thread_ts_posts_to_configured_channel_thread(self):
+        cfg = {**CFG, "proposal": {**CFG["proposal"], "thread_channel": "C9"}}
+        row = _row(payload=_dio("handed"))
+        _rc, _gs, _gmail, posts = self._run(row, args=self._args(thread_ts="5.5"), cfg=cfg)
+        self.assertEqual((posts[0][1]["channel"], posts[0][1]["thread_ts"]), ("C9", "5.5"))
+        pr = row["payload"]["dio"]["proposal"]
+        self.assertEqual((pr["channel"], pr["thread_ts"], pr["external_thread"]), ("C9", "5.5", True))
+        # カードの場所は変えない（送った後に元のカードも閉じるため）
+        self.assertEqual(row["payload"]["dio"]["card_ts"], "10.1")
+
+    def test_default_place_is_card_thread_even_if_channel_configured(self):
+        cfg = {**CFG, "proposal": {**CFG["proposal"], "thread_channel": "C9"}}
+        row = _row(payload=_dio("handed"))
+        _rc, _gs, _gmail, posts = self._run(row, cfg=cfg)
+        self.assertEqual((posts[0][1]["channel"], posts[0][1]["thread_ts"]), ("C1", "9.0"))
+        self.assertFalse(row["payload"]["dio"]["proposal"]["external_thread"])
 
     def test_dry_run_writes_nothing(self):
         row = _row(payload=_dio("handed"))
