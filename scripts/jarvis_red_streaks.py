@@ -33,6 +33,7 @@
   red_signal_events  … 1投稿×1信号＝1行（色・中身の1行・元の投稿へのリンク・スレッドの返信）
   red_signals        … 信号ごとの今の続き（収集が毎回上書き）
   red_signal_stage   … 段階と次に見る日（人＝ラス隊長・大佐が set で書く。収集は触らない）
+                       画面（lib/redStreaks.ts）は、最後の赤より後の日に書いた resolved を「解消」として閉じる（2026-12-23 アイテム589）
   red_signal_stage_log … 段階の変更の履歴
   metrics            … metric=red_streak_open（日ごとの「今赤」「線越え」の数・先週比用）
   sync_meta          … red_streak_settings（線の日数）・red_streak_meta（最後の収集）

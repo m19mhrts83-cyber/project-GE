@@ -160,7 +160,7 @@ export default async function RedStreaksPage() {
       <details className="card" style={{ padding: "4px 14px" }}>
         <summary style={{ cursor: "pointer", padding: "10px 0", minHeight: 44 }}>数え方と段階の変え方</summary>
         <p>
-          続いた日数＝初めて赤の日から今日まで（暦日）。回数＝その間の赤の投稿の数。🟢の投稿が来たら続きは終わり（🟡では終わらない）、8日赤が来なければ解消。
+          続いた日数＝初めて赤の日から今日まで（暦日）。回数＝その間の赤の投稿の数。🟢の投稿が来たら続きは終わり（🟡では終わらない）、8日赤が来なければ解消。最後の赤より後の日に段階を resolved（解消）と書いた物も、その時点で解消（また赤が来れば開き直す）。
           同じ信号は見出し（札・日付・件数を外した物）と社員番号でまとめています。
         </p>
         <p>

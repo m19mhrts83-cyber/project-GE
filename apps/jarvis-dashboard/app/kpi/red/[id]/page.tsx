@@ -86,7 +86,7 @@ export default async function RedSignalDetail({ params }: { params: Promise<{ id
       <section className="card" style={{ padding: "12px 14px", margin: "12px 0" }}>
         <p style={{ fontSize: 16, margin: "0 0 6px" }}>
           {STAGE_MARK[v.stage]} <strong>{STAGE_LABEL[v.stage]}</strong>
-          {v.is_open ? `｜${v.days}日続いている（赤 ${v.red_posts ?? 0}回・${mmdd(v.first_red_on)}〜）` : `｜${mmdd(v.first_red_on)}〜${mmdd(v.last_red_on)}・${v.closed_why === "green" ? "🟢が来て解消" : "赤が来なくなって解消"}（${mmdd(v.closed_on)}）`}
+          {v.is_open ? `｜${v.days}日続いている（赤 ${v.red_posts ?? 0}回・${mmdd(v.first_red_on)}〜）` : `｜${mmdd(v.first_red_on)}〜${mmdd(v.last_red_on)}・${v.closed_why === "green" ? "🟢が来て解消" : v.closed_why === "hand" ? "隊長が解消と書いた" : "赤が来なくなって解消"}（${mmdd(v.closed_on)}）`}
         </p>
         <p className="sub" style={{ margin: 0 }}>
           担当の隊長: {v.captain || "—"}・次に見る日: {v.nextLook ? mmdd(v.nextLook) : "—"}

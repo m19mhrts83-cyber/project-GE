@@ -31,7 +31,8 @@ export type RedSignalRow = {
   red_posts: number | null;
   is_open: boolean;
   closed_on: string | null;
-  closed_why: "green" | "quiet" | null;
+  /** hand は画面だけ（隊長が最後の赤より後の日に「解消」と書いた。表の check は green・quiet のまま） */
+  closed_why: "green" | "quiet" | "hand" | null;
   over_line: boolean;
   runs_total: number | null;
   latest_line: string | null;
@@ -99,14 +100,20 @@ export function signalTitle(r: Pick<RedSignalRow, "signal_key" | "role_name" | "
  * 画面に出す段階。
  * - 続きが閉じた（🟢が来た・赤が来なくなった）→ 解消
  * - 人が書いた段階は、今の続きが始まった後に書かれた物だけ効かせる（前の続きの「解消」を新しい赤に持ち越さない）
+ * - 人が書いた「解消」が最後の赤より後の日なら、続きを閉じる（今赤・線越え・余り枠の候補から外れる）
  * - それ以外は既定の「ラス隊長が対応中」
  */
 export function viewSignal(r: RedSignalRow, st: StageRow | undefined, today: string, lineDays: number): RedView {
   const first = r.first_red_on || today;
   const startMs = Date.parse(`${first}T00:00:00+09:00`);
   const handValid = !!st && !!st.updated_at && Date.parse(st.updated_at) >= startMs;
+  // 隊長が最後の赤より後の日（JST）に「解消」と書いた物は、8日待たずに閉じる。
+  // その後に赤が来れば収集が last_red_on を進めるので、自然に開き直る（2026-12-23 アイテム589・311 送信前品質ゲート）。
+  const handDay = handValid && st?.updated_at ? jstToday(Date.parse(st.updated_at)) : null;
+  const handClosed = r.is_open && st?.stage === "resolved" && !!handDay && !!r.last_red_on && handDay > r.last_red_on;
+  if (handClosed) r = { ...r, is_open: false, closed_on: handDay, closed_why: "hand", over_line: false };
   let stage: Stage = "rasu";
-  let stageByHand = false;
+  let stageByHand = handClosed;
   if (!r.is_open) stage = "resolved";
   else if (handValid && st?.stage) {
     stage = st.stage;
