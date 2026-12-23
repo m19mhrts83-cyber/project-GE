@@ -52,6 +52,7 @@ if _1B_MANUAL.is_dir() and str(_1B_MANUAL) not in sys.path:
     sys.path.insert(0, str(_1B_MANUAL))
 from gmail_api_scopes import (
     GMAIL_SCOPES_215 as SCOPES,
+    heal_token_scopes_via_refresh,
     merge_gmail_scopes_for_persist,
     resolve_single_token_path_215,
     token_satisfies_215_scopes,
@@ -115,6 +116,13 @@ def authenticate_gmail():
                 creds_data['token_uri'] = 'https://oauth2.googleapis.com/token'
                 if 'access_token' in creds_data and 'token' not in creds_data:
                     creds_data['token'] = creds_data['access_token']
+            if not token_satisfies_215_scopes(creds_data) and heal_token_scopes_via_refresh(
+                token_path, creds_data
+            ):
+                # 記録だけ送信専用等に縮んでいた（refresh_token の許可は残っていた）。ブラウザ不要で戻した。
+                print("認証情報の記録を読み取り・変更・送信に戻しました（ブラウザ不要）。")
+                creds_data = json.loads(token_path.read_text(encoding='utf-8'))
+                existing_record = dict(creds_data)
             creds = Credentials.from_authorized_user_info(creds_data, SCOPES)
             if creds and not token_satisfies_215_scopes(creds_data):
                 creds = None

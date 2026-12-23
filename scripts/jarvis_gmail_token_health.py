@@ -27,6 +27,7 @@ sys.path.insert(0, str(MANUAL))
 from gmail_api_scopes import (  # noqa: E402
     GMAIL_SCOPES_215,
     granted_scopes_from_token_record,
+    heal_token_scopes_via_refresh,
     token_satisfies_215_scopes,
     token_satisfies_read_modify_scopes,
 )
@@ -39,6 +40,15 @@ TOKENS = (
     ("m19m_legacy", "token.json"),
     ("calendar", "token_calendar.json"),
 )
+
+# 1b 以外に置いてある Gmail token（label, 絶対パス）。
+# mail_automation/token_estate.json は estate の送信に使う別の鍵（2026-12-23 に送信専用へ縮んだ）。
+MAIL_AUTOMATION_ESTATE = REPO / "215_kamiooya/C1_cursor/mail_automation/token_estate.json"
+EXTRA_TOKENS = (("estate_mail_automation", MAIL_AUTOMATION_ESTATE),)
+
+
+def _token_entries() -> list[tuple[str, Path]]:
+    return [(label, MANUAL / name) for label, name in TOKENS] + list(EXTRA_TOKENS)
 
 REAUTH_CMD = (
     "cd ~/git-repos/215_kamiooya/C1_cursor/1b_Cursorマニュアル && "
@@ -112,24 +122,10 @@ def try_self_heal(path: Path, record: dict) -> bool:
     """
     if os.environ.get("JARVIS_GMAIL_TOKEN_SELF_HEAL", "").strip() == "0":
         return False
-    if not record.get("refresh_token"):
-        return False
-    try:
-        from google.auth.transport.requests import Request
-        from google.oauth2.credentials import Credentials
-
-        creds = Credentials.from_authorized_user_info(record, list(GMAIL_SCOPES_215))
-        creds.refresh(Request())
-        granted = set(getattr(creds, "granted_scopes", None) or [])
-        if granted and not set(GMAIL_SCOPES_215) <= granted:
-            return False
-        data = json.loads(creds.to_json())
-        data["scopes"] = list(GMAIL_SCOPES_215)
-        path.write_text(json.dumps(data), encoding="utf-8")
-        return True
-    except Exception as e:  # invalid_grant など。本当の再同意が要る
-        print(f"# self-heal 不可 {path.name}: {type(e).__name__}", file=sys.stderr)
-        return False
+    ok = heal_token_scopes_via_refresh(path, record)
+    if not ok and record.get("refresh_token"):
+        print(f"# self-heal 不可 {path.name}（本当の再同意が要る）", file=sys.stderr)
+    return ok
 
 
 def collect_health() -> tuple[list[str], list[str], bool]:
@@ -138,8 +134,8 @@ def collect_health() -> tuple[list[str], list[str], bool]:
     issues: list[str] = []
     estate_send_missing = False
 
-    for label, name in TOKENS:
-        path = MANUAL / name
+    for label, path in _token_entries():
+        name = path.name if path.parent == MANUAL else str(path.relative_to(REPO))
         if not path.is_file():
             lines.append(f"- {label} ({name}): なし")
             continue
@@ -205,6 +201,9 @@ def collect_health() -> tuple[list[str], list[str], bool]:
         for label, name in TOKENS:
             if label in issues and (MANUAL / name).is_file():
                 lines.append(REAUTH_CMD.format(token=name))
+        for label, path in EXTRA_TOKENS:
+            if label in issues and path.is_file():
+                lines.append(f"{REAUTH_ESTATE_SEND} --token {path}")
         if estate_send_missing or "estate_send" in issues:
             lines.append("")
             lines.append("⚠️ estate 送信用（readonly+modify+send を一度に付与）:")
