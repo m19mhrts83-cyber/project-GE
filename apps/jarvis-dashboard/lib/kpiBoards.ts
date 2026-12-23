@@ -105,6 +105,9 @@ export type BoardExtra = {
   delegate?: { kinds: string[] } | undefined;
 };
 
+/** 任せる候補を出す数（行と表で同じ数にそろえる） */
+export const DELEGATE_TOP = 5;
+
 /** 待ちの線（日）。lib/kpiDecisionVolume.ts の WAIT_LIMIT_DAYS と同じ値 */
 const WAIT_LINE = 3;
 
@@ -411,4 +414,44 @@ export function sigCounts(cards: KpiCard[]): Record<KpiSignal, number> {
   const n: Record<KpiSignal, number> = { red: 0, yellow: 0, green: 0, none: 0 };
   for (const c of cards) n[kpiSignal(c)] += 1;
   return n;
+}
+
+/* ---------- 判断の枚・止まっている物の枚の中身 ---------- */
+
+export type WaitBucket = { label: string; n: number; over: boolean };
+
+/** 待ちの日数を 4つの箱に分ける（線＝3日。線の外は over） */
+export function waitBuckets(days: number[]): WaitBucket[] {
+  const b: WaitBucket[] = [
+    { label: "1日まで", n: 0, over: false },
+    { label: `1〜${WAIT_LINE}日`, n: 0, over: false },
+    { label: `${WAIT_LINE}〜7日`, n: 0, over: true },
+    { label: "7日より長い", n: 0, over: true },
+  ];
+  for (const d of days) {
+    if (!Number.isFinite(d)) continue;
+    b[d <= 1 ? 0 : d <= WAIT_LINE ? 1 : d <= 7 ? 2 : 3].n += 1;
+  }
+  return b;
+}
+
+export type RedRow = { id: string; title: string; days: number; over: boolean; stage: string; mine: boolean; pct: number; linePct: number };
+
+/** 今赤の信号を、続いた日数の長い順に top 件。棒の長さは一番長い物を 100 にした割合 */
+export function redRows(views: RedView[], lineDays: number, stageLabel: Record<string, string>, top = 8): { rows: RedRow[]; rest: number } {
+  const open = views.filter((v) => v.is_open).sort((a, b) => b.days - a.days);
+  const max = Math.max(lineDays, ...open.map((v) => v.days), 1);
+  return {
+    rows: open.slice(0, top).map((v) => ({
+      id: v.id,
+      title: v.title,
+      days: v.days,
+      over: v.overLine,
+      stage: stageLabel[v.stage] ?? v.stage,
+      mine: v.stage === "owner",
+      pct: Math.round((100 * v.days) / max),
+      linePct: Math.round((100 * lineDays) / max),
+    })),
+    rest: Math.max(0, open.length - top),
+  };
 }
