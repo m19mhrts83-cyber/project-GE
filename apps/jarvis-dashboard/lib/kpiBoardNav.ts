@@ -67,6 +67,8 @@ export type GuideCtx = {
   boards: number;
   /** 引き出しなど、閉じる物が開いている */
   overlay: string | null;
+  /** 行でもそのボタンでもない、押せる物にフォーカスがある時の呼び名（「全部の数字を開く」など） */
+  other?: string | null;
 };
 
 export type GuideItem = { keys: string; label: string };
@@ -82,6 +84,12 @@ export function guideItems(c: GuideCtx): GuideItem[] {
     ];
   }
   const out: GuideItem[] = [];
+  if (c.other) {
+    // 行の外の押せる物の上では、Enter はその物に効く（行の操作は出さない）
+    out.push({ keys: "Enter", label: c.other });
+    if (c.rows > 0) out.push({ keys: "↑ ↓", label: "行へ戻る" });
+    return out;
+  }
   if (c.rows > 0) out.push({ keys: "↑ ↓", label: c.rowSelected ? "行を選ぶ" : "行を選び始める" });
   if (c.rowSelected && c.rowAction) out.push({ keys: "Enter", label: c.rowAction });
   if (c.rowSelected && c.rowButtons.length) out.push({ keys: "Tab", label: c.rowButtons.join("・") });

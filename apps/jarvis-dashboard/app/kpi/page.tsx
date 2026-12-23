@@ -2,8 +2,9 @@ import { redirect } from "next/navigation";
 import Shell from "@/components/Shell";
 import BoardFrame from "@/components/kpi/boards/BoardFrame";
 import { AiPanels, JudgePanels, StuckPanels, WorkPanels } from "@/components/kpi/boards/BoardPanels";
-import { ScopeNote, SigBar, TileGroups, TurnRow } from "@/components/kpi/boards/BoardParts";
-import { DEFAULT_WHO, DELEGATE_TOP, boardBans, boardItems, boardOf, conclusion, isMine, scopeCheck, sigCounts, tabCounts, tileGroups, turnItems, type BoardExtra } from "@/lib/kpiBoards";
+import NumbersDrawer from "@/components/kpi/boards/NumbersDrawer";
+import { FreshStrip, NextCard, ScopeNote, SigBar, TileGroups, TurnRow } from "@/components/kpi/boards/BoardParts";
+import { DEFAULT_WHO, DELEGATE_TOP, boardBans, boardItems, boardOf, conclusion, freshNotes, isMine, nextStep, scopeCheck, sigCounts, tabCounts, tileGroups, turnItems, type BoardExtra } from "@/lib/kpiBoards";
 import { delegationCandidates } from "@/lib/kpiDecisionVolume";
 import { applyActions, type StoredAction } from "@/lib/kpiBoardActions";
 import { loadKpi } from "@/lib/kpiLoad";
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * KPI の入口＝ボード（アイテム592・2026-12-23 松野さん決定）。長い画面（/kpi/all＝全部の数字）と同じ元の数字を、枚に分けて出す。
- * どの枚も「結論の1行・大きな数字3つ・赤と黄の一覧（担当と期日の札）」。要対応の枚は右に全部の数字の小さな札を並べる。開くだけで書き込みはしない。
+ * どの枚も「結論の1行・大きな数字3つ・赤と黄の一覧（担当と期日の札）」。要対応の枚は頭に「次の一手」の大きい札を置き、全部の数字は右から引き出す板に入れる（古い・未取得の札はいつも見える所に出す）。
  */
 export default async function KpiBoardsPage({ searchParams }: { searchParams: Promise<{ b?: string; sig?: string; zaim?: string }> }) {
   const sp = await searchParams;
@@ -49,24 +50,37 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
   const mine = here.filter((i) => i.turn === "owner");
   const mineN = here.filter(isMine).length;
   const others = here.filter((i) => i.turn === "tantou");
+  const sig = sigCounts(cards);
+  const step = nextStep(here);
   const updated = `${new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(now)} 時点`;
   return (
     <Shell active="/kpi">
-      <BoardFrame board={board} counts={tabCounts(items)} conclusion={conclusion(board.id, items, cards)} bans={boardBans(board.id, cards, items, bx)} updated={updated}>
+      <BoardFrame board={board} counts={tabCounts(items)} conclusion={conclusion(board.id, items, cards)} bans={boardBans(board.id, cards, items, bx)} updated={updated} hero={board.id === "todo" ? <NextCard item={step.next} left={step.left} buttons={buttonsOn} /> : undefined}>
         {board.id === "todo" ? (
           <>
-          <ScopeNote check={scopeCheck(cards, items)} updated={updated} />
-          <div className="kb-cols">
-            <div>
-            <section className="kb-list" aria-label="松野さんの番">
-              <h2>
-                松野さんの番
-                <small>
-                  {mineN}件{applied.hidden ? `・あとでにした ${applied.hidden}件は明日の朝まで隠している` : ""}
-                </small>
-              </h2>
-              {mine.length ? mine.map((i) => <TurnRow key={i.id} item={i} buttons={buttonsOn} />) : <p className="kb-empty">今は松野さんの番はありません</p>}
-            </section>
+            <ScopeNote check={scopeCheck(cards, items)} updated={updated} />
+            <div className="kb-tools">
+              <FreshStrip notes={freshNotes(cards)} />
+              <NumbersDrawer label="全部の数字" summary={`${cards.length}個・赤 ${sig.red}・黄 ${sig.yellow}`}>
+                <SigBar counts={sig} />
+                <TileGroups groups={tileGroups(cards)} />
+              </NumbersDrawer>
+            </div>
+            {step.rest.length ? (
+              <section className="kb-list" aria-label="ほかの自分の対応">
+                <h2>
+                  ほかの自分の対応
+                  <small>
+                    {step.left}件{applied.hidden ? `・あとでにした ${applied.hidden}件は明日の朝まで隠している` : ""}
+                  </small>
+                </h2>
+                {step.rest.map((i) => (
+                  <TurnRow key={i.id} item={i} buttons={buttonsOn} />
+                ))}
+              </section>
+            ) : applied.hidden ? (
+              <p className="kb-quiet">あとでにした {applied.hidden}件は明日の朝まで隠している</p>
+            ) : null}
             {others.length ? (
               <section className="kb-list is-tantou" aria-label="担当が持っている物">
                 <h2>
@@ -77,15 +91,6 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
                 ))}
               </section>
             ) : null}
-            </div>
-            <aside className="kb-side" aria-label="全部の数字">
-              <h2>
-                全部の数字<small>{cards.length}個・色の帯＝状態</small>
-              </h2>
-              <SigBar counts={sigCounts(cards)} />
-              <TileGroups groups={tileGroups(cards)} />
-            </aside>
-          </div>
           </>
         ) : (
           <>

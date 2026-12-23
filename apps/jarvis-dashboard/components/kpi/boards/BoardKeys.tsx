@@ -38,6 +38,7 @@ export default function BoardKeys({ boards, index }: { boards: { key: string; hr
       boardIndex: index,
       boards: boards.length,
       overlay: overlay?.dataset.kbOverlay || null,
+      other: act && kb.contains(act) && !act.closest(ITEM) && act.matches("a[href], button") ? act.dataset.kbLabel || "開く" : null,
     });
   }, [board, boards.length, index]);
 

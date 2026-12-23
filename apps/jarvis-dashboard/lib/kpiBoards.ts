@@ -484,7 +484,24 @@ export function conclusion(board: BoardId, items: TurnItem[], cards: KpiCard[]):
 
 /* ---------- 全部の数字（小さな札）: 要対応の枚の右に、枚ごとにまとめて出す ---------- */
 
-export type Tile = { id: string; name: string; value: string; sig: KpiSignal; href: string };
+/** 数字の確かさの札: 古い（取れた時刻が古い・欠けあり）／未取得（元が無い・準備中） */
+export type FreshFlag = "stale" | "missing" | null;
+export const FRESH_TEXT: Record<Exclude<FreshFlag, null>, string> = { stale: "古い", missing: "未取得" };
+
+export function freshFlag(c: Pick<KpiCard, "state" | "stale">): FreshFlag {
+  if (c.state === "unconnected" || c.state === "preparing") return "missing";
+  return c.stale ? "stale" : null;
+}
+
+/** 取れた時刻の字（lib/kpiLoad.ts が入れた「集計 3時間前」など）。無い物は null */
+export function freshText(c: Pick<KpiCard, "freshness">): string | null {
+  const t = (c.freshness ?? "").trim();
+  return t && t !== "—" ? t : null;
+}
+
+const tileName = (c: KpiCard) => (c.id.startsWith("project_") ? c.name.replace(/^プロジェクト：/, "") : c.name.split(/[（：]/)[0]);
+
+export type Tile = { id: string; name: string; value: string; sig: KpiSignal; href: string; fresh: string | null; flag: FreshFlag };
 export type TileGroup = { id: Exclude<BoardId, "todo"> | "monthly"; label: string; href: string; tiles: Tile[] };
 
 export const MONTHLY_LABEL = "月1で見る物";
@@ -498,9 +515,34 @@ export function tileGroups(cards: KpiCard[]): TileGroup[] {
     const g = groups.find((x) => x.id === cardBoard(c.id));
     if (!g) continue;
     const noSource = c.state === "unconnected" || c.state === "preparing";
-    g.tiles.push({ id: c.id, name: c.id.startsWith("project_") ? c.name.replace(/^プロジェクト：/, "") : c.name.split(/[（：]/)[0], value: noSource ? NO_SOURCE : c.value, sig: kpiSignal(c), href: `/kpi/metric/${encodeURIComponent(c.id)}` });
+    g.tiles.push({ id: c.id, name: tileName(c), value: noSource ? NO_SOURCE : c.value, sig: kpiSignal(c), href: `/kpi/metric/${encodeURIComponent(c.id)}`, fresh: freshText(c), flag: freshFlag(c) });
   }
   return groups.filter((g) => g.tiles.length);
+}
+
+export type FreshNote = { id: string; name: string; fresh: string | null; href: string };
+
+/** 古い数字・未取得の数字の一覧（引き出しを閉じていても、いつも見える所に出す）。月1の物も入れる */
+export function freshNotes(cards: KpiCard[]): { stale: FreshNote[]; missing: FreshNote[] } {
+  const out = { stale: [] as FreshNote[], missing: [] as FreshNote[] };
+  for (const c of cards) {
+    const f = freshFlag(c);
+    if (f) out[f].push({ id: c.id, name: tileName(c), fresh: freshText(c), href: `/kpi/metric/${encodeURIComponent(c.id)}` });
+  }
+  return out;
+}
+
+/* ---------- 次の一手（1枚目の頭の大きい札） ---------- */
+
+/**
+ * 自分の対応のうち一番急ぐ1件を「次の一手」として抜き出す。抜いた1件は下の列に重ねて出さない。
+ * 済みにした行（薄く出す行）は次の一手にしない。自分の対応が無ければ next は null（画面は「対応なし」）。
+ */
+export function nextStep(items: TurnItem[]): { next: TurnItem | null; rest: TurnItem[]; left: number } {
+  const owner = items.filter((i) => i.turn === "owner");
+  const next = owner.find(isMine) ?? null;
+  const rest = owner.filter((i) => i !== next);
+  return { next, rest, left: rest.filter(isMine).length };
 }
 
 /** 状態ごとの数（帯に使う）。月1の物も数える */
