@@ -102,6 +102,46 @@ class RunTest(unittest.TestCase):
         self.assertIn("| OK |", line)
         self.assertFalse(self.notify_log.exists())
 
+    # ---- 戻った知らせ（アイテム589）: 赤のあと初めて ok の回だけ 🟢 を1回
+    def all_ok_rsync(self):
+        Path(self.env["MAC_ONEDRIVE_RSYNC"]).write_text(
+            '#!/bin/sh\necho "Number of files transferred: 1"\nexit 0\n')
+
+    def notified(self):
+        return self.notify_log.read_text().splitlines() if self.notify_log.exists() else []
+
+    def test_green_once_after_fail(self):
+        self.run_script()  # orca-bots が失敗 → 🔴
+        self.assertEqual(len(self.notified()), 1)
+        self.all_ok_rsync()
+        self.assertEqual(self.run_script().returncode, 0)
+        got = self.notified()
+        self.assertEqual(len(got), 2)
+        self.assertTrue(got[1].startswith("--green 夜のOneDrive写しが失敗から戻った"), got[1])
+        self.run_script()  # 次の ok では出さない
+        self.assertEqual(len(self.notified()), 2)
+
+    def test_green_from_log_when_no_state(self):
+        # 状態ファイルが無い（この直しより前の失敗）: 記録に直近の FAIL があれば1回だけ 🟢
+        log_dir = self.home / "Library/Logs/mac_onedrive_backup"
+        log_dir.mkdir(parents=True)
+        today = subprocess.run(["date", "+%Y-%m-%d"], capture_output=True, text=True).stdout.strip()
+        (log_dir / "backup.log").write_text(f"{today} 03:30:05 | FAIL | 新規・更新 0件 | 0 MB | 0秒 | orca-bots=失敗(rc1)\n")
+        self.all_ok_rsync()
+        self.run_script()
+        self.run_script()
+        got = self.notified()
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0].startswith("--green "))
+
+    def test_no_green_for_old_fail_only(self):
+        log_dir = self.home / "Library/Logs/mac_onedrive_backup"
+        log_dir.mkdir(parents=True)
+        (log_dir / "backup.log").write_text("2020-01-01 03:30:05 | FAIL | 新規・更新 0件 | 0 MB | 0秒 | x=失敗(rc1)\n")
+        self.all_ok_rsync()
+        self.run_script()
+        self.assertEqual(self.notified(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

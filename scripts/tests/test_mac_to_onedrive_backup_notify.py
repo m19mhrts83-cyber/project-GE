@@ -90,6 +90,15 @@ class RunTest(unittest.TestCase):
         self.run_script("x", env=dict(self.env, MAC_ONEDRIVE_NOTIFY_DRY_RUN="1"))
         self.assertIn("--dry-run", self.called_args())
 
+    def test_green_flag_sets_signal(self):
+        # 戻った知らせ（アイテム589）: 本文に「失敗」が入っても 🟢 を明示する
+        r = self.run_script("--green", "夜のOneDrive写しが失敗から戻った: 全部 ok")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        args = self.called_args()
+        i = args.index("--signal")
+        self.assertEqual(args[i + 1], "green")
+        self.assertTrue(args[4].startswith("【ops】夜のOneDrive写しが失敗から戻った"))
+
     def test_settings_from_env_file(self):
         envf = self.tmp / "notify.env"
         envf.write_text("MAC_ONEDRIVE_NOTIFY_CHANNEL=report\nMAC_ONEDRIVE_NOTIFY_TAG='【試し】'\n")

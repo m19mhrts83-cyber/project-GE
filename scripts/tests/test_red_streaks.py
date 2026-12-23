@@ -162,6 +162,16 @@ class OnedriveHeadOnlyTest(unittest.TestCase):
         keys = {R.norm_head(f"{self.HEAD}: {d}") for d in details} | {R.norm_head(self.HEAD)}
         self.assertEqual(keys, {self.HEAD})
 
+    def test_recovery_green_closes_same_card(self):
+        # 写し側が戻った回に出す 🟢（mac_to_onedrive_backup.sh・アイテム589）が同じ鍵で赤を閉じる
+        o = R.parse_message("【ops】夜のOneDrive写しが失敗から戻った: 全部 ok（新規・更新 48件）"
+                            "（記録: ~/Library/Logs/mac_onedrive_backup/backup.log）\n判定: 🟢 回っています")
+        self.assertEqual([(x.key, x.color) for x in o], [(self.HEAD, "green")])
+        evs = [ev(self.HEAD, date(2026, 12, 21), "red"), ev(self.HEAD, date(2026, 12, 23), "red"),
+               ev(self.HEAD, date(2026, 12, 25), "green")]
+        r = R.runs_of(evs, date(2026, 12, 25))[-1]
+        self.assertEqual((r.closed_on, r.closed_why), (date(2026, 12, 25), "green"))
+
     def test_other_heads_keep_their_text(self):
         self.assertEqual(R.norm_head("Drive 同期が失敗: 3 件"), "Drive 同期が失敗:件")
 
