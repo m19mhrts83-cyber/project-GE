@@ -6692,7 +6692,10 @@ a.kpi-owner:hover { text-decoration: underline; }
   .kpi-flow-tile-num { font-size: 1.4rem; }
 }
 
-/* ---------- KPI ボード（/kpi/boards・アイテム592）----------
+.kpi-back { margin: 0 0 4px; font-size: 0.9rem; }
+.kpi-back a { color: var(--accent); text-decoration: none; }
+
+/* ---------- KPI ボード（/kpi・アイテム592）----------
    状態は 4色（赤・黄・緑・灰）。量は青だけ。緑は状態にだけ使う。字は長い画面より1段大きく。 */
 .kb {
   --kb-blue: #2563eb;

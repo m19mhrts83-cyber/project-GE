@@ -48,7 +48,7 @@ def _hm(iso: str | None) -> str:
 def safe_href(href: Any) -> str:
     """開く先はアプリの中の道だけ。それ以外はボードへ。"""
     h = str(href or "").strip()
-    return h if h.startswith("/") and not h.startswith("//") else "/kpi/boards"
+    return h if h.startswith("/") and not h.startswith("//") else "/kpi"
 
 
 def message(row: dict[str, Any], base_url: str = BASE_URL) -> tuple[str, str]:

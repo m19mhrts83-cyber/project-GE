@@ -242,7 +242,7 @@ class KpiSeriesTest(unittest.TestCase):
         items, skipped = self.items()
         self.assertEqual([i["id"] for i in items], ["card:a_red", "red:r1", "card:c_yel", "red:r3", "card:e_none"])
         self.assertEqual({s["id"] for s in skipped}, {"card:b_wait", "red:r2"})
-        self.assertEqual(items[0]["url"], "https://dash.invalid/kpi#kpi-a_red")
+        self.assertEqual(items[0]["url"], "https://dash.invalid/kpi/all#kpi-a_red")
         self.assertEqual(items[0]["detail_url"], "https://dash.invalid/x")
         for key in ("definition", "value", "target", "updated"):
             self.assertTrue(items[0][key], key)

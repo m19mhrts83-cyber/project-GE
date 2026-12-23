@@ -91,7 +91,7 @@ export function JudgePanels({ wait, vol }: { wait: KpiExtra["wait"]; vol: VolVie
           <NoSource why="待ちの数を読めませんでした" />
         )}
       </Panel>
-      <Panel title="聞いた数と答えた数" sub="週ごと・Orca アイテムのボタン付きの問い" href="/kpi#decision-volume">
+      <Panel title="聞いた数と答えた数" sub="週ごと・Orca アイテムのボタン付きの問い" href="/kpi/all#decision-volume">
         {weeks.some((w) => w.sum) ? (
           <table className="kb-table">
             <thead>
@@ -131,7 +131,7 @@ export function JudgePanels({ wait, vol }: { wait: KpiExtra["wait"]; vol: VolVie
           <NoSource why={vol.askError ? "聞いた数を読めませんでした" : "聞いた数の記録がまだありません"} />
         )}
       </Panel>
-      <Panel title="任せる候補" sub={`直近30日・${DELEGATE_MIN_N}件以上で、おすすめ通りが ${DELEGATE_MIN_RATE}% 以上`} href="/kpi#decision-volume">
+      <Panel title="任せる候補" sub={`直近30日・${DELEGATE_MIN_N}件以上で、おすすめ通りが ${DELEGATE_MIN_RATE}% 以上`} href="/kpi/all#decision-volume">
         {vol.meta?.orca?.rec30 ? (
           cands.length ? (
             <table className="kb-table">
@@ -160,7 +160,7 @@ export function JudgePanels({ wait, vol }: { wait: KpiExtra["wait"]; vol: VolVie
         )}
         <p className="kb-quiet">候補を出すだけ。任せるかどうかは松野さんが決める。</p>
       </Panel>
-      <Panel title="松野さんの判断の入口" sub={`直近7日・${vol.cur.owner}件`} href="/kpi#decision-volume">
+      <Panel title="松野さんの判断の入口" sub={`直近7日・${vol.cur.owner}件`} href="/kpi/all#decision-volume">
         {entries.length ? entries.map((k) => <Bar key={k} label={ENTRY_LABEL[k]} n={vol.cur.byEntry[k]} max={entryMax} />) : <p className="kb-quiet">直近7日の判断の記録はありません</p>}
       </Panel>
     </section>
@@ -227,7 +227,7 @@ export function StuckPanels({ red, schedule, backup, zaim }: { red: KpiExtra["re
           <NoSource why={schedule?.stale ? "見張りの収集が止まっています" : "見張りの記録を読めませんでした"} />
         )}
       </Panel>
-      <Panel title="Zaim：止まっている口座" sub={zaim?.kpi ? `正常 ${zaim.kpi.ok}・止まり ${zaim.kpi.stopped}・松野さんの操作待ち ${zaim.kpi.owner_actions ?? 0}件` : undefined} href="/kpi?zaim=open#zaim-detail">
+      <Panel title="Zaim：止まっている口座" sub={zaim?.kpi ? `正常 ${zaim.kpi.ok}・止まり ${zaim.kpi.stopped}・松野さんの操作待ち ${zaim.kpi.owner_actions ?? 0}件` : undefined} href="/kpi/all?zaim=open#zaim-detail">
         {zaim ? (
           zaim.top_stopped.length ? (
             <table className="kb-table">
@@ -294,7 +294,7 @@ export function WorkPanels({ tdv, flows }: { tdv: TodoistView; flows: FlowView[]
   const botMax = Math.max(1, ...bots.map(([, c]) => c.open_end));
   return (
     <section className="kb-panels" aria-label="仕事の流れの中身">
-      <Panel title="Todoist：日ごとの新規と処置" sub="直近14日・上＝入った／下＝閉じた（完了＋削除）" href="/kpi#todoist-counts">
+      <Panel title="Todoist：日ごとの新規と処置" sub="直近14日・上＝入った／下＝閉じた（完了＋削除）" href="/kpi/all#todoist-counts">
         {days.some((p) => p.x) ? (
           <div className="kb-updown" role="img" aria-label="日ごとの新規と処置の棒">
             {days.map((p) => {
@@ -314,7 +314,7 @@ export function WorkPanels({ tdv, flows }: { tdv: TodoistView; flows: FlowView[]
           <NoSource why={tdv.error ? "Todoist の日ごとの数を読めませんでした" : "日ごとの記録がまだありません"} />
         )}
       </Panel>
-      <Panel title="Orca アイテム：週ごとのインとアウト" sub="全ボット・今週は途中" href="/kpi#flow-orca">
+      <Panel title="Orca アイテム：週ごとのインとアウト" sub="全ボット・今週は途中" href="/kpi/all#flow-orca">
         {weeks.length ? (
           <table className="kb-table">
             <thead>
@@ -348,7 +348,7 @@ export function WorkPanels({ tdv, flows }: { tdv: TodoistView; flows: FlowView[]
           <NoSource why={orca?.error ? "Orca の集計を読めませんでした" : "週ごとの記録がまだありません"} />
         )}
       </Panel>
-      <Panel title="Todoist の残り：プロジェクト別" sub={latest ? `${md(latest.day)} の数` : undefined} href="/kpi#todoist-counts">
+      <Panel title="Todoist の残り：プロジェクト別" sub={latest ? `${md(latest.day)} の数` : undefined} href="/kpi/all#todoist-counts">
         {projects.length ? (
           <>
             {projects.slice(0, 8).map(([name, n]) => (
@@ -360,7 +360,7 @@ export function WorkPanels({ tdv, flows }: { tdv: TodoistView; flows: FlowView[]
           <NoSource why="プロジェクト別の数の記録がありません" />
         )}
       </Panel>
-      <Panel title="Orca の残：ボット別" sub={lastWeek ? `${md(lastWeek.week_start)} の週` : undefined} href="/kpi#flow-orca">
+      <Panel title="Orca の残：ボット別" sub={lastWeek ? `${md(lastWeek.week_start)} の週` : undefined} href="/kpi/all#flow-orca">
         {bots.length ? (
           <>
             {bots.slice(0, 8).map(([name, c]) => (

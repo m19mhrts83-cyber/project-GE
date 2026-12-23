@@ -123,7 +123,7 @@ export default async function RedStreaksPage() {
   return (
     <Shell active="/kpi">
       <p className="meta">
-        <a href="/kpi#kpi-red_streaks">← KPI へ戻る</a>
+        <a href="/kpi?b=stuck">← KPI（止まっている物）へ戻る</a>
       </p>
       <h1>続いている赤</h1>
       <p className="sub">
