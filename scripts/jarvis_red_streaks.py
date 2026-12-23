@@ -135,10 +135,18 @@ KEY_HEAD_MAX = 80   # これより長い見出しは、中身（「…が失敗:
 KEY_MAX = 200       # red_signal_events.signal_key の check（1〜200字）と同じ
 
 
+# 見出しの後ろに「: 失敗の詳細（rc1・件数・ok(1)…）」が付いても、鍵は見出しだけにする（長さに関係なく）。
+# 詳細が短い日（失敗が1つだけ）に別カードになっていた（2026-12-23 アイテム589・夜のOneDrive写し）
+HEAD_ONLY = ("夜のOneDrive写しが失敗",)
+
+
 def cap_key(h: str) -> str:
     """長い1行の見出しを、日ごとに変わらない鍵にする。
     例「夜のOneDrive写しが失敗: orca-bots=失敗(rc1:…) …」→「夜のOneDrive写しが失敗」。
     200字を超える鍵は DB の check で投稿全体の upsert を落とす（2026-12-23 red-streaks.yml が失敗・アイテム589）。"""
+    for hd in HEAD_ONLY:
+        if h.startswith(hd):
+            return hd
     if len(h) > KEY_HEAD_MAX:
         m = re.match(r"^(.+?)\s*[:：]\s", h + " ")
         if m and m.group(1).strip():
@@ -260,7 +268,8 @@ COUNT_IN_KEY = re.compile(r"\s*\d+\s+件")
 def rekey(key: str) -> str:
     """保存済みの古い鍵を今の鍵にそろえる。件数を空白つきで書いた見出し（「競合ファイル 113 件」）は
     件数ごとに別の信号になり、0件に戻った🟢でも閉じなかった（2026-12-23 アイテム589）。"""
-    return cap_key(COUNT_IN_KEY.sub("件", key)) if COUNT_IN_KEY.search(key) else key
+    nk = cap_key(COUNT_IN_KEY.sub("件", key)) if COUNT_IN_KEY.search(key) else key
+    return cap_key(nk) if nk.startswith(HEAD_ONLY) else nk
 
 
 def merged_rows(known: set[str], live: set[str], today: date) -> list[dict[str, Any]]:

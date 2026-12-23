@@ -148,5 +148,31 @@ class CountInKeyTest(unittest.TestCase):
         self.assertIn(R.signal_id(new), rows[0]["latest_line"])
 
 
+class OnedriveHeadOnlyTest(unittest.TestCase):
+    """夜のOneDrive写しの失敗は、詳細（rc1・件数・ok(1)）が違っても1枚（2026-12-23 アイテム589）"""
+
+    HEAD = "夜のOneDrive写しが失敗"
+
+    def test_detail_variants_share_one_key(self):
+        details = [
+            "orca-bots=失敗(rc1) jarvis-local-share=失敗(rc1) jarvis-reports=失敗(rc1) jarvis-state=失敗(rc1) agent-handoff=ok(1)（記録: ~/Library/Logs/mac_onedrive_backup/backup.log）",
+            "orca-bots=失敗(rc1) jarvis-state=失敗(rc1) agent-handoff=ok(0)",
+            "jarvis-state=失敗(rc1:agent_run_locks.json mmap)",
+        ]
+        keys = {R.norm_head(f"{self.HEAD}: {d}") for d in details} | {R.norm_head(self.HEAD)}
+        self.assertEqual(keys, {self.HEAD})
+
+    def test_other_heads_keep_their_text(self):
+        self.assertEqual(R.norm_head("Drive 同期が失敗: 3 件"), "Drive 同期が失敗: 件")
+
+    def test_old_stored_keys_merge_into_head(self):
+        old = [self.HEAD + ": orca-bots=失敗(rc1) agent-handoff=ok(1)", self.HEAD + ": jarvis-state=失敗(rc1)"]
+        self.assertTrue(all(R.rekey(k) == self.HEAD for k in old))
+        rows = R.merged_rows(set(old) | {self.HEAD}, {self.HEAD}, date(2026, 12, 24))
+        self.assertEqual({r["signal_key"] for r in rows}, set(old))
+        self.assertTrue(all(not r["is_open"] for r in rows))
+        self.assertTrue(all(R.signal_id(self.HEAD) in r["latest_line"] for r in rows))
+
+
 if __name__ == "__main__":
     unittest.main()
