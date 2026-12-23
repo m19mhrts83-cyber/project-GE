@@ -2,9 +2,11 @@ import Shell from "@/components/Shell";
 import BoardFrame from "@/components/kpi/boards/BoardFrame";
 import { AiPanels, JudgePanels, StuckPanels, WorkPanels } from "@/components/kpi/boards/BoardPanels";
 import { SigBar, TileGroups, TurnRow } from "@/components/kpi/boards/BoardParts";
-import { DELEGATE_TOP, boardBans, boardItems, boardOf, conclusion, sigCounts, tabCounts, tileGroups, turnItems, type BoardExtra } from "@/lib/kpiBoards";
+import { DEFAULT_WHO, DELEGATE_TOP, boardBans, boardItems, boardOf, conclusion, isMine, sigCounts, tabCounts, tileGroups, turnItems, type BoardExtra } from "@/lib/kpiBoards";
 import { delegationCandidates } from "@/lib/kpiDecisionVolume";
+import { applyActions, type StoredAction } from "@/lib/kpiBoardActions";
 import { loadKpi } from "@/lib/kpiLoad";
+import { createServiceClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -22,9 +24,22 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
     zaim: zaim?.kpi ? { needsDecision: zaim.kpi.needs_decision ?? 0, ownerActions: zaim.kpi.owner_actions ?? 0 } : undefined,
     delegate: { kinds: delegationCandidates(vol.meta?.orca?.rec30?.kind, DELEGATE_TOP).map((k) => k.key) },
   };
-  const items = turnItems(cards, bx);
+  // 押したボタンの効き（受け皿の表）。表が読めない時はボタンを出さない（押せるように見せて記録できない、を避ける）
+  const svc = createServiceClient();
+  const acts = svc
+    ? await svc
+        .from("kpi_board_actions")
+        .select("row_id,action,created_at,hide_until,handoff_state,handoff_at")
+        .gte("created_at", new Date(now - 8 * 86_400_000).toISOString())
+        .order("created_at", { ascending: true })
+        .limit(500)
+    : null;
+  const buttonsOn = !!acts && !acts.error;
+  const applied = applyActions(turnItems(cards, bx), buttonsOn ? ((acts?.data || []) as StoredAction[]) : [], now, DEFAULT_WHO);
+  const items = applied.items;
   const here = boardItems(items, board.id);
   const mine = here.filter((i) => i.turn === "owner");
+  const mineN = here.filter(isMine).length;
   const others = here.filter((i) => i.turn === "tantou");
   const updated = `${new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(now)} 時点`;
   return (
@@ -35,9 +50,12 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
             <div>
             <section className="kb-list" aria-label="松野さんの番">
               <h2>
-                松野さんの番<small>{mine.length}件</small>
+                松野さんの番
+                <small>
+                  {mineN}件{applied.hidden ? `・あとでにした ${applied.hidden}件は明日の朝まで隠している` : ""}
+                </small>
               </h2>
-              {mine.length ? mine.map((i) => <TurnRow key={i.id} item={i} />) : <p className="kb-empty">今は松野さんの番はありません</p>}
+              {mine.length ? mine.map((i) => <TurnRow key={i.id} item={i} buttons={buttonsOn} />) : <p className="kb-empty">今は松野さんの番はありません</p>}
             </section>
             {others.length ? (
               <section className="kb-list is-tantou" aria-label="担当が持っている物">
@@ -66,9 +84,12 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
             {board.id === "ai" ? <AiPanels ai={extra.ai} pace={cards.find((c) => c.id === "agent_pace")} /> : null}
             <section className="kb-list" aria-label="松野さんの番">
               <h2>
-                松野さんの番<small>{mine.length}件</small>
+                松野さんの番
+                <small>
+                  {mineN}件{applied.hidden ? `・あとでにした ${applied.hidden}件は明日の朝まで隠している` : ""}
+                </small>
               </h2>
-              {mine.length ? mine.map((i) => <TurnRow key={i.id} item={i} />) : <p className="kb-empty">今は松野さんの番はありません</p>}
+              {mine.length ? mine.map((i) => <TurnRow key={i.id} item={i} buttons={buttonsOn} />) : <p className="kb-empty">今は松野さんの番はありません</p>}
             </section>
             {others.length ? (
               <section className="kb-list is-tantou" aria-label="担当が持っている物">

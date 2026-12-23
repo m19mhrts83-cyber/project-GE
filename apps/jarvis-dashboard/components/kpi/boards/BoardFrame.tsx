@@ -55,7 +55,7 @@ export default function BoardFrame({
       </section>
       {children}
       <p className="kb-foot">
-        タブの数字＝松野さんの番の数。キー: 1〜{BOARDS.length}＝枚・J／K＝行・Enter＝開く。大家業とお金は月1で見るので「全部の数字」にあります。
+        タブの数字＝松野さんの番の数。キー: 1〜{BOARDS.length}＝枚・J／K＝行・Enter＝開く。ボタン: 済み・あとで＝明日の朝 7:00 まで／担当に渡す＝大佐へ。大家業とお金は月1で見るので「全部の数字」にあります。
       </p>
     </div>
   );

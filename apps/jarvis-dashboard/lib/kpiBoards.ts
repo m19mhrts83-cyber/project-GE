@@ -94,7 +94,12 @@ export type TurnItem = {
   href: string | null;
   /** 開く先の呼び名（「古い順に開く」など）。開く先が無ければ null */
   action: string | null;
+  /** 押したボタンの効き（lib/kpiBoardActions.ts の applyActions が付ける） */
+  mark?: { kind: string; text: string };
 };
+
+/** 松野さんの番として数える行（「済み」にした行は、次の朝まで数えない） */
+export const isMine = (i: TurnItem) => i.turn === "owner" && i.mark?.kind !== "done";
 
 export type BoardExtra = {
   wait?: { n: number; over3: number; oldest: number | null } | undefined;
@@ -254,7 +259,7 @@ export function turnItems(cards: KpiCard[], extra: BoardExtra = {}): TurnItem[] 
 export function tabCounts(items: TurnItem[]): Record<BoardId, number> {
   const n: Record<BoardId, number> = { todo: 0, judge: 0, stuck: 0, work: 0, ai: 0 };
   for (const it of items) {
-    if (it.turn !== "owner") continue;
+    if (!isMine(it)) continue;
     n[it.board] += 1;
     n.todo += 1;
   }
@@ -331,9 +336,9 @@ const missingBan = (label: string): Ban => ({ label, value: NO_SOURCE, unit: "",
 
 export function boardBans(board: BoardId, cards: KpiCard[], items: TurnItem[], extra: BoardExtra = {}): Ban[] {
   if (board === "todo") {
-    const mine = items.filter((i) => i.turn === "owner");
+    const mine = items.filter(isMine);
     const red = mine.filter((i) => i.sig === "red").length;
-    const others = items.length - mine.length;
+    const others = items.filter((i) => i.turn === "tantou").length;
     const w = extra.wait;
     return [
       {
@@ -373,7 +378,7 @@ export function boardBans(board: BoardId, cards: KpiCard[], items: TurnItem[], e
 /** その枚で「何が言えるか」を1行で。数えた数だけで作る（AI は呼ばない） */
 export function conclusion(board: BoardId, items: TurnItem[], cards: KpiCard[]): string {
   const here = boardItems(items, board);
-  const mine = here.filter((i) => i.turn === "owner");
+  const mine = here.filter(isMine);
   const others = here.filter((i) => i.turn === "tantou");
   const red = others.filter((i) => i.sig === "red").length;
   const tail = others.length ? `担当が持っている赤 ${red}件・黄 ${others.length - red}件。` : "";
