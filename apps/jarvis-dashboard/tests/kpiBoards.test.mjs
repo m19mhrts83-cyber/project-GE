@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BOARDS, BAN_MAX, NO_SOURCE, boardOf, cardBoard, turnItems, tabCounts, boardItems, boardBans, banFromCard, splitValue, conclusion, tileGroups, sigCounts, waitBuckets, redRows } from '../lib/kpiBoards.ts';
+import { BOARDS, BAN_MAX, NO_SOURCE, boardOf, cardBoard, turnItems, tabCounts, boardItems, boardBans, banFromCard, splitValue, conclusion, tileGroups, sigCounts, waitBuckets, redRows, drillFacts } from '../lib/kpiBoards.ts';
 
 const card = (id, o = {}) => ({ id, name: id, value: '1件', target: '', state: 'ok', delta: null, spark: [], freshness: '', source: '', definition: '', num: 1, ...o });
 const behind = (id, o = {}) => card(id, { state: 'behind', num: 5, goal: 0, better: 'down', value: '5件', ...o });
@@ -144,4 +144,12 @@ test('続いている赤の行: 開いている物だけ・長い順・残りの
   assert.equal(r.rows[1].stage, 'ラス隊長が対応中');
   assert.equal(r.rest, 1);
   assert.deepEqual(redRows([], 6, {}), { rows: [], rest: 0 });
+});
+
+test('掘り下げ: 札は掘り下げの画面へ・決め方と元は空を出さない', () => {
+  assert.equal(tileGroups([card('owner_wait', { href: '/mail' })])[0].tiles[0].href, '/kpi/metric/owner_wait');
+  const f = drillFacts({ target: '0件', draft: true, freshness: '最新 12/23', stale: true, source: '', definition: '数え方' });
+  assert.deepEqual(f.map((x) => x.label), ['目標', '鮮度', '定義']);
+  assert.match(f[0].text, /定義案/);
+  assert.match(f[1].text, /古い/);
 });
