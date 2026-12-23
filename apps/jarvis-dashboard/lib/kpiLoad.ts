@@ -1,6 +1,7 @@
 /**
  * KPI タブの読み込み（サーバー専用）。純関数は lib/kpi*.ts、ここは Supabase を読んでカードにまとめる所。
  */
+import { withoutUndone } from "./decisionContract";
 import {
   createServiceClient,
 } from "@/lib/supabase/admin";
@@ -140,14 +141,15 @@ async function fetchDecisions(sb: Sb, sinceIso: string): Promise<{ rows: Decisio
   for (let page = 0; page < 15; page++) {
     const { data, error } = await sb
       .from("owner_decisions")
-      .select("decided_at,source,surface,employee,psrc:payload->>source,by:payload->>decided_by,sd:payload->>source_detail,pkind:payload->>kind,origin:payload->>origin")
+      .select("decided_at,action,source,surface,employee,psrc:payload->>source,by:payload->>decided_by,sd:payload->>source_detail,pkind:payload->>kind,origin:payload->>origin,op:payload->>op_id,undo_of:payload->>undo_of")
       .gte("decided_at", sinceIso)
       .order("decided_at", { ascending: true })
       .order("id", { ascending: true }) // 同じ時刻の行がページの境目で重複・欠けしないように
       .range(page * 1000, page * 1000 + 999);
     if (error) return { rows, error: error.message };
     rows.push(...((data || []) as DecisionRow[]));
-    if (!data || data.length < 1000) return { rows };
+    // 取り消された押下と、その取り消しの行は判断の数に入れない
+    if (!data || data.length < 1000) return { rows: withoutUndone(rows) };
   }
   // 15ページ（1.5万行）で読み切れなかった: 数が欠けるので黙って出さない
   return { rows, error: "行が多すぎて途中までしか読めません（15,000行）" };

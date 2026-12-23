@@ -216,6 +216,10 @@ export function sortBySignal<T extends KpiCard>(cards: T[]): (T & { signal: KpiS
 
 export type DecisionRow = {
   decided_at: string;
+  /* 取り消し（アイテム592）: action=undone の行と、その undo_of が指す op の行は数えない（lib/decisionContract.ts の withoutUndone） */
+  action?: string | null;
+  op?: string | null;
+  undo_of?: string | null;
   source?: string | null;
   psrc?: string | null;
   by?: string | null;

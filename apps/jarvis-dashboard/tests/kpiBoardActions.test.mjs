@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ACTION_LABEL, BOARD_ACTIONS, DECISION_ACTION, HANDOFF_KEEP_DAYS, applyActions, handoffText, hideUntil, idemKey, pressRow, effectiveActions, sameDayPress, undoRow, isOpId, opKey, undoKey } from '../lib/kpiBoardActions.ts';
-import { SURFACES, normalizeDecision, outcomeOf } from '../lib/decisionContract.ts';
+import { ACTIONS, SURFACES, normalizeDecision, outcomeOf, tally, withoutUndone } from '../lib/decisionContract.ts';
 import { tabCounts, isMine, conclusion } from '../lib/kpiBoards.ts';
 import { ownerEntry } from '../lib/kpiDecisionVolume.ts';
 import { decisionWho } from '../lib/kpi.ts';
@@ -199,4 +199,30 @@ test('取り消しの SQL: 操作 ID・打ち消す行・cancelled を足し、�
   for (const w of ['add column if not exists op_id', 'add column if not exists undo_of', "'done', 'later', 'handoff', 'undo'", "'pending', 'sent', 'failed', 'cancelled'", "(action = 'undo') = (undo_of is not null)", 'kpi_board_actions_op_id_key', 'kpi_board_actions_undo_of_key']) assert.ok(sql.includes(w), w);
   const body = sql.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n');
   assert.doesNotMatch(body, /\b(delete|truncate|grant|drop table|drop column)\b/i);
+});
+
+test('判断の記録: 取り消しは undone で1行。取り消された押下も取り消しの行も、判断の数に入れない', () => {
+  assert.ok(ACTIONS.includes('undone'));
+  assert.equal(outcomeOf('undone'), 'note');
+  const n = normalizeDecision({ surface: 'kpi_board', action: 'undone', source: 'dashboard', targetType: 'kpi_row', targetId: 'owner_wait', idemKey: undoKey(OP), subject: 't', payload: { undo_of: OP, button: '取り消す' } });
+  assert.equal(n.ok, true);
+  assert.equal(n.row.action, 'undone');
+  assert.equal(n.row.payload.undo_of, OP);
+  // 表から読んだ形（列 op・undo_of）でも、payload の形でも同じ
+  const cols = [
+    { action: 'done', op: OP, undo_of: null },
+    { action: 'undone', op: null, undo_of: OP },
+    { action: 'snoozed', op: OP2, undo_of: null },
+    { action: 'done', op: null, undo_of: null }, // ほかの画面の判断（操作 ID なし）
+  ];
+  assert.deepEqual(withoutUndone(cols).map((r) => r.op), [OP2, null]);
+  const pay = [
+    { action: 'done', payload: { op_id: OP } },
+    { action: 'undone', payload: { undo_of: OP } },
+  ];
+  assert.equal(withoutUndone(pay).length, 0); // 取り消した後の有効な判断は 0件
+  assert.equal(tally(pay).total, 0);
+  assert.deepEqual([tally([pay[0]]).take, tally([pay[0]]).total], [1, 1]);
+  // 取り消しの行だけがあっても（元の行が窓の外でも）数えない
+  assert.equal(tally([{ action: 'undone', payload: { undo_of: OP2 } }]).total, 0);
 });

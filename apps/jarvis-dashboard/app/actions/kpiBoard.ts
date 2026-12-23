@@ -13,11 +13,12 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { normalizeDecision } from "@/lib/decisionContract";
-import { ACTION_LABEL, DECISION_ACTION, isOpId, pressRow, sameDayPress, undoRow, type BoardActionRow, type PressInput, type StoredAction } from "@/lib/kpiBoardActions";
+import { ACTION_LABEL, DECISION_ACTION, isOpId, pressRow, sameDayPress, undoKey, undoRow, type BoardActionRow, type PressInput, type StoredAction } from "@/lib/kpiBoardActions";
 
 /** opId＝取り消しに使える操作 ID（列を足す前の表では null＝取り消せない） */
 export type PressResult = { ok: true; duplicate: boolean; logged: boolean | null; opId: string | null } | { ok: false; error: string };
-export type UndoResult = { ok: true; duplicate: boolean } | { ok: false; error: string };
+/** logged＝判断の記録（action=undone）にも残せたか */
+export type UndoResult = { ok: true; duplicate: boolean; logged: boolean } | { ok: false; error: string };
 
 const TABLE = "kpi_board_actions";
 /** 列がまだ無い（SQL を当てる前）時のエラー */
@@ -126,6 +127,23 @@ export async function undoBoardButton(input: { opId: string }): Promise<UndoResu
   const ins = await sb.from(TABLE).insert(undoRow(target, randomUUID()));
   const duplicate = ins.error?.code === "23505";
   if (ins.error && !duplicate) return { ok: false, error: `取り消せていません（${short(ins.error.message)}）` };
+  // 判断の記録にも1行（取り消し）。元の操作 ID を指す。数える側は、元の押下もこの行も数えない
+  let logged = false;
+  const n = normalizeDecision({
+    surface: "kpi_board",
+    action: "undone",
+    source: "dashboard",
+    targetType: "kpi_row",
+    targetId: target.row_id,
+    idemKey: undoKey(input.opId),
+    subject: target.title,
+    // 本人の言葉＝押したボタンの名前。理由は入れない（補作しない）
+    payload: { button: "取り消す", undo_of: input.opId, undone_button: target.action, source_detail: "dashboard_kpi_board", actor: user.id },
+  });
+  if (n.ok) {
+    const dec = await sb.from("owner_decisions").insert(n.row);
+    logged = !dec.error || dec.error.code === "23505";
+  }
   revalidatePath("/kpi");
-  return { ok: true, duplicate };
+  return { ok: true, duplicate, logged };
 }

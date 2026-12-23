@@ -36,7 +36,7 @@ export async function undoPress(opId: string, rowId: string, focus: boolean, ref
     notify({ kind: "error", text: r.error });
     return false;
   }
-  notify({ kind: "undone", text: "取り消しました", rowId, focus });
+  notify({ kind: "undone", text: r.logged ? "取り消しました" : "取り消しました（判断の記録だけ失敗。行の「取り消す」は効いています）", rowId, focus });
   refresh();
   return true;
 }

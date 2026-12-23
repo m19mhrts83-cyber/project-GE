@@ -42,7 +42,7 @@ export const SURFACES = [
   "uiux_rule", // UI/UX：好みルール案の採否（採用したものだけが好み帳に入る）
   "agent_stage", // AI社員の段階（設計中→運用確認→運用）の引き上げ・戻しの採否と理由（週次レビュー /review。採用分は 314 が registry に反映）
   "voice_correction", // 音声入力の読み替え辞書（voice_corrections）の proposed を そう／違う／あとで（ダッシュボードのホーム）
-  "kpi_board", // KPI ボード（/kpi/boards）の行のボタン: 済み（done）／あとで（snoozed）。担当に渡すは判断にしない（アイテム592）
+  "kpi_board", // KPI ボード（/kpi）の行のボタン: 済み（done）／あとで（snoozed）／取り消し（undone）。担当に渡すは判断にしない（アイテム592）
 ] as const;
 export type Surface = (typeof SURFACES)[number];
 
@@ -120,6 +120,8 @@ export const ACTIONS = [
   // 物件（kurashift_deal・Nody の物件判断ボタン。アイテム307）
   "inquiry_draft", // 問い合わせメールの下書きを頼んだ（送信はしない）
   "deep_research", // 内見の判断のため詳しい調査に回した
+  // 取り消し: 直前の押下を打ち消した（payload.undo_of＝元の操作 ID。元の行は payload.op_id）。判断の数には、元の行もこの行も入れない（アイテム592）
+  "undone",
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -167,6 +169,7 @@ const OUTCOME_OF: Record<string, Outcome> = {
   commit: "note",
   inquiry_draft: "take",
   deep_research: "take",
+  undone: "note",
 };
 
 export function outcomeOf(action: string): Outcome {
@@ -552,12 +555,37 @@ export function weekStartIso(now: Date = new Date()): string {
   return new Date(startJst - 9 * 3600_000).toISOString();
 }
 
+/** 取り消しの行（action=undone）が指している操作 ID の集まり */
+function undoneOps(rows: { action?: string | null; undo_of?: string | null; payload?: Record<string, unknown> | null }[]): Set<string> {
+  const ops = new Set<string>();
+  for (const r of rows) {
+    if (r.action !== "undone") continue;
+    const of = r.undo_of ?? (r.payload && typeof r.payload.undo_of === "string" ? r.payload.undo_of : null);
+    if (of) ops.add(of);
+  }
+  return ops;
+}
+
+/**
+ * 判断を数える前に通す: 取り消された押下（op_id が取り消しに指されている行）と、取り消しの行（action=undone）の両方を除く。
+ * 操作 ID は列（op・undo_of）か payload（op_id・undo_of）のどちらで渡してもよい。
+ */
+export function withoutUndone<T extends { action?: string | null; op?: string | null; undo_of?: string | null; payload?: Record<string, unknown> | null }>(rows: T[]): T[] {
+  const ops = undoneOps(rows);
+  return rows.filter((r) => {
+    if (r.action === "undone") return false;
+    const op = r.op ?? (r.payload && typeof r.payload.op_id === "string" ? r.payload.op_id : null);
+    return !(op && ops.has(op));
+  });
+}
+
 export type WeekTally = { take: number; ng: number; hesitate: number; none: number; later: number; note: number; total: number };
 
 /** 今週のログの粒（採った／見送った／迷った／未判断…）を数える */
 export function tally(rows: { action: string; payload?: Record<string, unknown> | null }[]): WeekTally {
   const t: WeekTally = { take: 0, ng: 0, hesitate: 0, none: 0, later: 0, note: 0, total: 0 };
-  for (const r of rows) {
+  // 取り消された押下と、その取り消しの行は数えない
+  for (const r of withoutUndone(rows)) {
     // 送り手の設定で自動で閉じたもの（source_detail=auto_policy）は本人の判断ではないので、採ったに数えない
     const auto = r.payload && r.payload.source_detail === "auto_policy";
     const o = (auto ? "note" : r.payload && typeof r.payload.outcome === "string" ? r.payload.outcome : outcomeOf(r.action)) as Outcome;

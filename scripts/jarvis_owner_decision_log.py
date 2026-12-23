@@ -34,6 +34,7 @@ _OUTCOME = {
     "hesitated": "hesitate",
     "revise": "note",
     "left": "note",
+    "undone": "note",  # 取り消し（KPI ボード）。判断の数には、元の押下もこの行も入れない
     "commit": "note",
     "unseen": "none",
     **dict.fromkeys(["snoozed", "reschedule", "rule_once", "defer"], "later"),
