@@ -1,5 +1,16 @@
 # 318 PROGRESS
 
+## 答え待ちDMを1日1件に（2026-12-23・松野さん決定・アイテム380）— PR レビュー待ち
+
+- 松野さん12/23の決定「DMのまま1日1件に減らす」: `config/todoist_318_watch_ask.yaml` の `per_day` を 3 → 1（【差し替え】の行）。待ちの古い順に1件
+- 1件の日は題に記号を付けない（`【318 Todoist消化係：アイテム380】…`）。2件以上にした時だけ A・B… が付く
+- 返事待ちが `max_pending` を超える日は送らない・`hold_after_days` で週次へ、は今のまま
+- 返事読みの穴を直した: `orca slack post` がすぐ返す ref は仮（`…::post-<uuid>`）で、送った回のチャットの中でしか使えない。別の回の `watch_send.py replies` では「That ref names no post of this bot's.」で読めなかった（12/18・12/20・12/21・12/22 に計6通）
+  - `send` の直後に DM の一覧（`orca slack read slack:T…:D…`）を読み、問いIDが載った投稿の本当の ref（`…::<ts>`）に置き換えて保存する（3回まで待って読み直す。読めない時は仮のまま残し、次の `replies` が直す）
+  - `replies` も読む前に同じ置き換えをする。元の仮の ref は `ref_queued` に残す
+- 今ある仮の ref は 12/14〜12/23 の 20 通を、Slack の DM 一覧の問いIDで突き合わせて置き換えた（控え `.jarvis_state/todoist_318/watch_sent.json.bak-20261223`・残り0）
+- テスト: 1日1件（古い順・記号なし）／send 直後の置き換え／別の回の replies での置き換えの3件
+
 ## 松野さんの答えの反映（2026-12-21・アイテム520）
 
 - U2・U3・U6・U7 すべて A（owner_decisions 2936〜2939）。段階は運用確認。#consult は件数1行（答えは DM が主）。n13〜n15 確定。① の材料はラス隊長の Orca 定時で処理（CLAUDE.md §6c）。

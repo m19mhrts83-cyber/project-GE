@@ -1,4 +1,4 @@
-# 318 Todoist消化係 — 答え待ちを1日3件ずつ番号選択 DM で聞く（scripts/jarvis_todoist_318_watch_ask.py）
+# 318 Todoist消化係 — 答え待ちを1日 per_day 件ずつ（12/23〜1件）番号選択 DM で聞く（scripts/jarvis_todoist_318_watch_ask.py）
 # 2026-12-09 依頼（アイテム380）。形は大佐の watch-ask（~/.orca/bots/001/skills/watch-ask/SKILL.md）に合わせる。
 #
 # 【差し替え】の印の行が、家ごと・人ごとに変える所（パッケージ化する時はここだけ直す）。
@@ -37,8 +37,9 @@ dm_user: U0C7X79N4P7  # 【差し替え】
 # 返事を読むので im:history（と DM を開く im:write）が要る。無い時は送らない（読めない問いを増やさない）
 token_env: SLACK_BOT_TOKEN  # 【差し替え】
 
-# 1日に聞く件数
-per_day: 3  # 【差し替え】
+# 1日に聞く件数（待ちの古い順）。1 の時は題に記号（A・B…）を付けない
+#   2026-12-23 松野さん決定「DMのまま1日1件に減らす」で 3 → 1
+per_day: 1  # 【差し替え】
 
 # 送信済み・未回答のDMがこの件数を超える日は新しく送らない
 max_pending: 10  # 【差し替え】

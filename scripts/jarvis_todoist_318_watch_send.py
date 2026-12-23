@@ -29,6 +29,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -92,6 +93,55 @@ def post_ref(stdout: str) -> str:
     return ""
 
 
+QUEUED_MARK = "::post-"  # orca slack post がすぐ返す仮の ref（送った回のチャットの中でしか使えない）
+_MSG_REF_RE = re.compile(r"^(slack:[A-Z0-9]+:[A-Z0-9]+::\d+\.\d+)\s+https?://")
+
+
+def channel_messages(read_out: str) -> list[tuple[str, str]]:
+    """`orca slack read <DM>` の文から（投稿の ref, 本文）を並べる。ref は ts の形（slack:T…:D…::<ts>）だけ。"""
+    out: list[tuple[str, str]] = []
+    ref, buf, inside = "", [], False
+    for line in read_out.splitlines():
+        if inside:
+            if line.strip() == ">>>":
+                inside = False
+                if ref:
+                    out.append((ref, "\n".join(buf)))
+                ref = ""
+            else:
+                buf.append(line)
+            continue
+        m = _MSG_REF_RE.match(line.strip())
+        if m:
+            ref = m.group(1)
+        elif line.strip() == "<<<":
+            inside, buf = True, []
+    return out
+
+
+def orca_read_place(ref: str) -> tuple[int, str]:
+    r = subprocess.run(["orca", "slack", "read", ref, "--limit", "100"], capture_output=True, text=True, timeout=60)
+    return r.returncode, (r.stdout if r.returncode == 0 else (r.stderr or "").strip()[:200])
+
+
+def resolve_refs(sent: dict[str, Any], read_place: Callable[[str], tuple[int, str]] = orca_read_place) -> int:
+    """仮の ref（…::post-<uuid>）を、DM の一覧で問いID が載った投稿の本当の ref（…::<ts>）に置き換える。
+    別の回（別チャット）の replies でも読めるようにするため。置き換えた数を返す（読めない時は 0・そのまま残す）。"""
+    queued = {aid: m for aid, m in sent.items() if QUEUED_MARK in str((m or {}).get("ref") or "")}
+    n = 0
+    for place in sorted({str(m["ref"]).split("::", 1)[0] for m in queued.values()}):
+        rc, text = read_place(place)
+        if rc != 0:
+            print(f"DM の一覧が読めませんでした（{text}）", file=sys.stderr)
+            continue
+        for ref, body in channel_messages(text):
+            for aid, m in queued.items():
+                if aid in body and QUEUED_MARK in str(m.get("ref") or "") and str(m["ref"]).startswith(place + "::"):
+                    m["ref_queued"], m["ref"] = m["ref"], ref
+                    n += 1
+    return n
+
+
 def reply_card(card: dict[str, Any]) -> dict[str, Any]:
     """作成済みの未送信カードも番号返信にそろえる（問いIDは保つ）。"""
     blocks = []
@@ -109,7 +159,9 @@ def reply_card(card: dict[str, Any]) -> dict[str, Any]:
 
 
 def cmd_send(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int, str]] = orca_post,
-             now: datetime | None = None, dry: bool = False) -> int:
+             now: datetime | None = None, dry: bool = False,
+             read_place: Callable[[str], tuple[int, str]] = orca_read_place,
+             sleep: Callable[[float], None] = time.sleep) -> int:
     now = now or _now()
     cfg = wa.load_config()
     outbox, sent = _load(state_dir)
@@ -144,7 +196,15 @@ def cmd_send(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int
         sent[str(it["ask_id"])] = {"sent_at": now.isoformat(timespec="seconds"), "ref": ref, "task_label": it["label"]}
         wa_write(state_dir, sent)  # 1通ごとに印（途中で止まっても二重に送らない）
         n += 1
-    print(f"318 答え待ちDM 送った {n}／{len(todo)}件")
+    # 送った直後の ref は仮（post-…）。Slack が送り終えるのを少し待ち、DM の一覧から本当の ts の ref にして残す
+    for i in range(3):
+        if not any(QUEUED_MARK in str((m or {}).get("ref") or "") for m in sent.values()):
+            break
+        sleep(3 * (i + 1))
+        if resolve_refs(sent, read_place):
+            wa_write(state_dir, sent)
+    left = sum(QUEUED_MARK in str((m or {}).get("ref") or "") for m in sent.values())
+    print(f"318 答え待ちDM 送った {n}／{len(todo)}件" + (f"（ref が仮のまま {left}件・次の replies で直す）" if left else ""))
     return 0 if n == len(todo) or dry else 1
 
 
@@ -231,11 +291,14 @@ def orca_read(ref: str) -> tuple[int, str]:
 
 
 def cmd_replies(state_dir: Path, *, read: Callable[[str], tuple[int, str]] = orca_read,
-                insert: Callable[[dict[str, Any]], str] | None = None, now: datetime | None = None) -> int:
+                insert: Callable[[dict[str, Any]], str] | None = None, now: datetime | None = None,
+                read_place: Callable[[str], tuple[int, str]] = orca_read_place) -> int:
     """送った問いのスレッドの返事を読み、番号が分かった物を watch_ask_picks へ（最初の答えだけ）。"""
     now = now or _now()
     cfg = wa.load_config()
     _, sent = _load(state_dir)
+    if resolve_refs(sent, read_place):  # 仮の ref は別の回では読めない（That ref names no post of this bot's.）
+        wa_write(state_dir, sent)
     if insert is None:
         insert = insert_pick
     got = free = 0

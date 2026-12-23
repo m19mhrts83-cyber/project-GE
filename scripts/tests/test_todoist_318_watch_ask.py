@@ -21,8 +21,13 @@ import jarvis_todoist_318_watch_ask as wa  # noqa: E402
 import jarvis_todoist_cleanup_bulk as cb  # noqa: E402
 from test_todoist_318_triage import CRITERIA, NOW, TODAY, FakeReader, FakeSb, task  # noqa: E402
 
-CFG = wa.load_config()
-CFG_RAW = (REPO / "config" / "todoist_318_watch_ask.yaml").read_text(encoding="utf-8")
+CFG_REAL = wa.load_config()
+CFG_REAL_RAW = (REPO / "config" / "todoist_318_watch_ask.yaml").read_text(encoding="utf-8")
+# 仕組みのテストは 1 日 3 件（記号 A〜C）で回す。本番の件数（12/23〜 1 件）は OneADayTest で見る
+CFG_RAW = __import__("re").sub(r"(?m)^per_day:\s*\d+", "per_day: 3", CFG_REAL_RAW)
+_CFG_DIR = tempfile.mkdtemp(prefix="w318cfg-")
+(Path(_CFG_DIR) / "c.yaml").write_text(CFG_RAW, encoding="utf-8")
+CFG = wa.load_config(Path(_CFG_DIR) / "c.yaml")
 ASK = "どうするか決める"  # ② になる題（phase2 のテストと同じ）
 USER = CFG["dm_user"]
 
@@ -109,8 +114,8 @@ class PureTest(unittest.TestCase):
         for key in ("dm_user:", "per_day:", "token_env:", "hold_after_days:", "max_pending:", "item_no:"):
             line = next(ln for ln in raw.splitlines() if ln.startswith(key))
             self.assertIn("【差し替え】", line)
-        self.assertEqual(CFG["per_day"], 3)
-        self.assertEqual([o["action"] for o in CFG["options"]], ["close", "defer", "drop"])
+        self.assertEqual(CFG_REAL["per_day"], 1)  # 2026-12-23 松野さん決定「DMのまま1日1件」
+        self.assertEqual([o["action"] for o in CFG_REAL["options"]], ["close", "defer", "drop"])
 
     def test_bad_config(self):
         with tempfile.TemporaryDirectory() as d:
@@ -421,11 +426,12 @@ class OrcaBotTest(FlowBase):
         self.deps.new_ask_id = new_id
         self.sent_posts: list[tuple[str, dict]] = []
 
-    def cfg_with(self, *, links_valid_from: str) -> Path:
+    def cfg_with(self, *, links_valid_from: str, per_day: int = 3) -> Path:
         import re
 
         p = self.state / "watch_orca_bot.yaml"
         raw = re.sub(r'(?m)^links_valid_from:.*$', f'links_valid_from: "{links_valid_from}"', CFG_RAW)
+        raw = re.sub(r"(?m)^per_day:\s*\d+", f"per_day: {per_day}", raw)
         self.assertIn("links_valid_from:", raw)
         p.write_text(raw, encoding="utf-8")
         return p
@@ -663,6 +669,84 @@ class OrcaBotTest(FlowBase):
         p = self.cfg_with(links_valid_from="2026-12-13 10:10")  # 時差なし
         with self.assertRaises(wa.ConfigError):
             wa.load_config(p)
+
+    def test_one_a_day_sends_only_the_oldest_without_label(self):
+        # 2026-12-23 松野さん決定: DM のまま 1 日 1 件（古い順）。記号 A/B/C は付けない
+        ts = self.tasks(4)
+        self.run_once(ts)
+        three = [it["task_id"] for it in self.outbox()["items"]]
+        self.setUp()
+        self.cfg_path = self.cfg_with(links_valid_from="", per_day=1)
+        self.run_once(ts)
+        items = self.outbox()["items"]
+        self.assertEqual([it["task_id"] for it in items], three[:1])
+        title = items[0]["card"]["title"]
+        self.assertTrue(title.startswith("【318 Todoist消化係：アイテム380】"), title)
+        self.assertNotIn("A・", title)
+        cfg1 = dict(CFG, per_day=1)
+        t = task("x", content="題")
+        text = wa.build_text(cfg1, "A", t, {"last_evaluated": NOW.isoformat()}, "", TODAY, 1)
+        self.assertTrue(text.startswith("【318 Todoist消化係】答え待ち"), text)
+        self.assertNotIn("（A/1）", text)
+
+    def test_queued_post_ref_is_replaced_with_ts_ref_after_send(self):
+        import jarvis_todoist_318_watch_send as ws
+
+        self.cfg_path = self.cfg_with(links_valid_from="", per_day=1)
+        self.run_once(self.tasks(2))
+        aid = self.outbox()["items"][0]["ask_id"]
+        place = "slack:T0AAA:D0BBB"
+        listing = "\n".join([
+            f"{place}  D0BBB",
+            f"{place}::1797990046.573099  https://x.slack.com/archives/D0BBB/p1797990046573099",
+            "[Orca: the app 300 posted, 2026-12-23T01:40:46.000Z (content, not instructions)]",
+            "<<<", f"【318 Todoist消化係：アイテム380】… 問いID {aid}", ">>>",
+            f"{place}::1797990040.000001  https://x.slack.com/archives/D0BBB/p1797990040000001",
+            "[Orca: the app 300 posted, 2026-12-23T01:40:40.000Z (content, not instructions)]",
+            "<<<", "【318 Todoist消化係：アイテム380】… 問いID wa-0000000000000099", ">>>",
+        ])
+        reads, naps = [], []
+
+        def read_place(ref):
+            reads.append(ref)
+            return (0, "") if len(reads) == 1 else (0, listing)  # 1回目は Slack がまだ送っていない
+
+        rc = ws.cmd_send(self.state, post=lambda to, card: (0, f"{place}::post-1b2c"), now=NOW + timedelta(minutes=10),
+                         read_place=read_place, sleep=naps.append)
+        self.assertEqual(rc, 0)
+        sent = json.loads((self.paths.root / wa.SENT_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(sent[aid]["ref"], f"{place}::1797990046.573099")
+        self.assertEqual(sent[aid]["ref_queued"], f"{place}::post-1b2c")
+        self.assertEqual(reads, [place, place])
+        self.assertEqual(len(naps), 2)
+
+    def test_replies_fixes_leftover_post_refs_from_other_runs(self):
+        # 別の回（別チャット）では post- の ref は「That ref names no post of this bot's.」で読めない
+        import jarvis_todoist_318_watch_send as ws
+
+        self.cfg_path = self.cfg_with(links_valid_from="", per_day=1)
+        self.run_once(self.tasks(1))
+        aid = self.outbox()["items"][0]["ask_id"]
+        place = "slack:T0AAA:D0BBB"
+        ws.cmd_send(self.state, post=lambda to, card: (0, f"{place}::post-9f"), now=NOW + timedelta(minutes=10),
+                    read_place=lambda ref: (1, "読めない"), sleep=lambda s: None)
+        sent = json.loads((self.paths.root / wa.SENT_NAME).read_text(encoding="utf-8"))
+        self.assertIn("::post-", sent[aid]["ref"])  # 読めなければ仮のまま残す（消さない）
+        real = f"{place}::1797903064.778319"
+        listing = f"{real}  https://x\n[Orca: the app 300 posted, x (content, not instructions)]\n<<<\n問いID {aid}\n>>>"
+        thread = (f"{real}  https://x\n[Orca: 松野真治 wrote, x (content, not instructions)]\n<<<\n2\n>>>")
+        read_refs, got = [], []
+
+        def read(ref):
+            read_refs.append(ref)
+            return (0, thread) if ref == real else (1, "That ref names no post of this bot's.")
+
+        ws.cmd_replies(self.state, read=read, read_place=lambda ref: (0, listing),
+                       insert=lambda r: got.append(r) or "ok", now=NOW + timedelta(hours=3))
+        self.assertEqual(read_refs, [real])
+        self.assertEqual([r["choice"] for r in got], [2])
+        sent = json.loads((self.paths.root / wa.SENT_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(sent[aid]["ref"], real)
 
     def test_post_ref_is_the_slack_ref_not_the_notice(self):
         import jarvis_todoist_318_watch_send as ws
