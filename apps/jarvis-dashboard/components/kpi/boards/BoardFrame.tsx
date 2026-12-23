@@ -48,7 +48,7 @@ export default function BoardFrame({
         <span className="kb-ask">{board.ask}</span>
         {conclusion}
       </p>
-      <section className="kb-bans" aria-label="大きな数字">
+      <section className={`kb-bans${bans.every((b) => b.spark.filter((v) => v != null).length < 2) ? " is-flat" : ""}`} aria-label="大きな数字">
         {bans.slice(0, BAN_MAX).map((b) => (
           <BigNumber key={b.label} ban={b} />
         ))}

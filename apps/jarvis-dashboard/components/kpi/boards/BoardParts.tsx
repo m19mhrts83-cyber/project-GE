@@ -3,7 +3,7 @@
  * 色だけで伝えない: 状態は必ず字（要対応・注意・良好・未定）を添える。
  */
 import type { KpiSignal } from "@/lib/kpi";
-import { OWNER_NAME, type Ban, type Due, type TurnItem } from "@/lib/kpiBoards";
+import { OWNER_NAME, type Ban, type Due, type TileGroup, type TurnItem } from "@/lib/kpiBoards";
 
 export const SIG_TEXT: Record<KpiSignal, string> = { red: "要対応", yellow: "注意", green: "良好", none: "未定" };
 
@@ -87,6 +87,7 @@ export function TurnRow({ item }: { item: TurnItem }) {
       <span className="kb-row-value">{item.value ?? ""}</span>
       <WhoTag who={item.who} />
       <DueTag due={item.due} />
+      <span className={`kb-row-act${item.action ? "" : " is-none"}`}>{item.action ? `${item.action} →` : ""}</span>
     </>
   );
   return item.href ? (
@@ -97,5 +98,53 @@ export function TurnRow({ item }: { item: TurnItem }) {
     <div className={`kb-row sig-${item.sig}`} tabIndex={0} data-kb-row>
       {body}
     </div>
+  );
+}
+
+/** 状態ごとの数の帯（赤・黄・緑・灰）。数は字でも書く */
+export function SigBar({ counts }: { counts: Record<KpiSignal, number> }) {
+  const order: KpiSignal[] = ["red", "yellow", "green", "none"];
+  const total = order.reduce((a, k) => a + counts[k], 0);
+  if (!total) return null;
+  return (
+    <div className="kb-sigbar">
+      <div className="kb-sigbar-bar" aria-hidden="true">
+        {order.map((k) => (counts[k] ? <span key={k} className={`sig-${k}`} style={{ flexGrow: counts[k] }} /> : null))}
+      </div>
+      <div className="kb-sigbar-legend">
+        {order.map((k) => (
+          <span key={k} className={`kb-status sig-${k}`}>
+            <span className="kb-dot" aria-hidden="true" />
+            {SIG_TEXT[k]} {counts[k]}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** 全部の数字の小さな札（枚ごと）。色の帯＝状態。押すとその数字の詳しい所へ */
+export function TileGroups({ groups }: { groups: TileGroup[] }) {
+  return (
+    <>
+      {groups.map((g) => (
+        <div key={g.id} className="kb-tiles-group">
+          <h3>
+            <a href={g.href}>{g.label}</a>
+          </h3>
+          <div className="kb-tiles">
+            {g.tiles.map((t) => (
+              <a key={t.id} className={`kb-tile sig-${t.sig}`} href={t.href} title={`${t.name}（${SIG_TEXT[t.sig]}）`}>
+                <span className="kb-tile-name">{t.name}</span>
+                <span className="kb-tile-value">
+                  {t.value}
+                  <span className="kb-sr">（{SIG_TEXT[t.sig]}）</span>
+                </span>
+              </a>
+            ))}
+          </div>
+        </div>
+      ))}
+    </>
   );
 }
