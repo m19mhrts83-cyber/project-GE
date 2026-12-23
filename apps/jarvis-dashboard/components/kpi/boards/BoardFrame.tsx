@@ -1,0 +1,62 @@
+/**
+ * KPI ボードの枠（アイテム592）: 見出し・枚のタブ（数字＝松野さんの番の数）・結論の1行・大きな数字3つ・中身。
+ */
+import type { ReactNode } from "react";
+import { BAN_MAX, BOARDS, type Ban, type BoardDef, type BoardId } from "@/lib/kpiBoards";
+import { BigNumber } from "./BoardParts";
+import BoardKeys from "./BoardKeys";
+
+export const boardHref = (id: BoardId) => (id === "todo" ? "/kpi/boards" : `/kpi/boards?b=${id}`);
+
+export default function BoardFrame({
+  board,
+  counts,
+  conclusion,
+  bans,
+  updated,
+  children,
+}: {
+  board: BoardDef;
+  counts: Record<BoardId, number>;
+  conclusion: string;
+  bans: Ban[];
+  updated: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="kpi-page kb">
+      <BoardKeys boards={BOARDS.map((b) => ({ key: b.key, href: boardHref(b.id) }))} />
+      <header className="kb-head">
+        <h1>KPI</h1>
+        <nav className="kb-tabs" aria-label="ボードを選ぶ">
+          {BOARDS.map((b) => (
+            <a key={b.id} className={`kb-tab${b.id === board.id ? " is-on" : ""}`} href={boardHref(b.id)} aria-current={b.id === board.id ? "page" : undefined}>
+              <kbd>{b.key}</kbd>
+              <span>{b.label}</span>
+              <strong className={counts[b.id] ? "has" : ""} title="松野さんの番の数">
+                {counts[b.id]}
+              </strong>
+            </a>
+          ))}
+          <a className="kb-tab kb-tab-all" href="/kpi">
+            全部の数字
+          </a>
+        </nav>
+        <span className="kb-updated">{updated}</span>
+      </header>
+      <p className="kb-conclusion">
+        <span className="kb-ask">{board.ask}</span>
+        {conclusion}
+      </p>
+      <section className="kb-bans" aria-label="大きな数字">
+        {bans.slice(0, BAN_MAX).map((b) => (
+          <BigNumber key={b.label} ban={b} />
+        ))}
+      </section>
+      {children}
+      <p className="kb-foot">
+        タブの数字＝松野さんの番の数。キー: 1〜{BOARDS.length}＝枚・J／K＝行・Enter＝開く。大家業とお金は月1で見るので「全部の数字」にあります。
+      </p>
+    </div>
+  );
+}

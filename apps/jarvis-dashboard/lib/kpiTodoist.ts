@@ -88,3 +88,42 @@ export function parseTodoistMeta(v: string | null | undefined): TodoistMeta | nu
     return null;
   }
 }
+
+/* ---- 数字の元を1つにそろえる（アイテム592）。Todoist の残り・期日切れの正は kpi_todoist_day ---- */
+
+/** 期日切れが入っている一番新しい日（期日切れは実数を見た日にだけ入る） */
+export function latestOverdue(series: (TodoistDay | null)[]): { day: string; value: number } | null {
+  for (let i = series.length - 1; i >= 0; i--) {
+    const x = series[i];
+    if (x && typeof x.overdue === "number") return { day: x.day, value: x.overdue };
+  }
+  return null;
+}
+
+/** 残りが入っている一番新しい日 */
+export function latestRemaining(series: (TodoistDay | null)[]): { day: string; value: number } | null {
+  for (let i = series.length - 1; i >= 0; i--) {
+    const x = series[i];
+    if (x && typeof x.remaining === "number") return { day: x.day, value: x.remaining };
+  }
+  return null;
+}
+
+/** 週ごとの期日切れ（その週の中で、期日切れが入っている最後の日の値）。無い週は null */
+export function overdueWeekly(series: (TodoistDay | null)[], weeks: string[]): (number | null)[] {
+  return weeks.map((w, i) => {
+    const next = weeks[i + 1];
+    const inWeek = series.filter((x): x is TodoistDay => !!x && typeof x.overdue === "number" && x.day >= w && (!next || x.day < next));
+    return inWeek.length ? (inWeek[inWeek.length - 1].overdue as number) : null;
+  });
+}
+
+/**
+ * 仕事の流れ（週ごと）の Todoist の「今の残数」を、kpi_todoist_day の残りに合わせる。
+ * 今週（最後の週）の中に実数の日がある時だけ差し替える。過去の週は触らない。
+ */
+export function alignOpenNow<T extends { week_start: string; open_end: number }>(series: (T | null)[], latest: { day: string; value: number } | null): (T | null)[] {
+  const last = series[series.length - 1];
+  if (!last || !latest || latest.day < last.week_start) return series;
+  return [...series.slice(0, -1), { ...last, open_end: latest.value }];
+}

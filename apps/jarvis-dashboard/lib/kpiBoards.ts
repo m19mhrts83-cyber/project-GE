@@ -1,0 +1,335 @@
+/**
+ * KPI ボード（/kpi/boards・アイテム592・2026-12-23 松野さん決定）— 枚の並び・どの数字がどの枚か・
+ * 「松野さんの番」の決め方をまとめる純関数。読むだけ。値は lib/kpiLoad.ts が集めた物をそのまま使う。
+ *
+ * 決まり:
+ * - 入口は「要対応」（松野さんの番の一覧）。続けてテーマの枚 4つ。
+ * - タブの数字は全部「松野さんの番の数」。
+ * - 状態の色は 4つ（赤・黄・緑・灰）。量は青だけ。上段の大きな数字は1枚3つまで。
+ * - 元の無い数字は「元なし」と出す（0 と偽らない）。
+ */
+import { deltaLine, kpiSignal, SIGNAL_ORDER, type KpiCard, type KpiSignal } from "./kpi.ts";
+import type { RedView } from "./redStreaks.ts";
+
+export type BoardId = "todo" | "judge" | "stuck" | "work" | "ai";
+
+export type BoardDef = {
+  id: BoardId;
+  /** キー操作の数字（タブの並び順） */
+  key: string;
+  label: string;
+  /** その枚が答える問い（見出しの下の小さな字） */
+  ask: string;
+};
+
+export const BOARDS: BoardDef[] = [
+  { id: "todo", key: "1", label: "要対応", ask: "今、松野さんの番は何か" },
+  { id: "judge", key: "2", label: "判断", ask: "判断は溜まっていないか" },
+  { id: "stuck", key: "3", label: "止まっている物", ask: "止まったまま気づかれていない物は無いか" },
+  { id: "work", key: "4", label: "仕事の流れ", ask: "入る数より閉じる数が多いか" },
+  { id: "ai", key: "5", label: "AI と育ち", ask: "枠を使い切れているか・チームは育っているか" },
+];
+
+export function boardOf(id: string | null | undefined): BoardDef {
+  return BOARDS.find((b) => b.id === id) ?? BOARDS[0];
+}
+
+/** カード → 枚。ここに無いカードは月1の枚（毎日のボードには出さない） */
+const CARD_BOARD: Record<string, Exclude<BoardId, "todo">> = {
+  owner_wait: "judge",
+  decision_review_due: "judge",
+  decision_volume: "judge",
+  decision_share: "judge",
+  decision_capture: "judge",
+  voice_pending: "judge",
+  weekly_checkin: "judge",
+  red_streaks: "stuck",
+  schedule_health: "stuck",
+  zaim_link: "stuck",
+  backup_health: "stuck",
+  stall: "stuck",
+  line_text_rate: "stuck",
+  speaker_unsure: "stuck",
+  commute_brief: "stuck",
+  daily_log: "stuck",
+  todoist_counts: "work",
+  overdue_backlog: "work",
+  flow: "work",
+  project_progress: "work",
+  ai_usage: "ai",
+  agent_pace: "ai",
+};
+
+/** 月1で見る数字（大家業とお金・月1でしか動かない点数）。毎日のボードには出さず「全部の数字」で見る */
+export const MONTHLY_CARDS = ["landlord_cf", "buy_funnel", "portability", "uiux"];
+
+export function cardBoard(cardId: string): Exclude<BoardId, "todo"> | "monthly" {
+  if (cardId.startsWith("project_")) return "work";
+  return CARD_BOARD[cardId] ?? "monthly";
+}
+
+/** 担当（松野さんの番でない赤・黄を持っている相手）。決まっていない物は起点の大佐 */
+const CARD_WHO: Record<string, string> = {
+  red_streaks: "ラス隊長",
+};
+export const OWNER_NAME = "松野さん";
+export const DEFAULT_WHO = "大佐";
+
+export type Turn = "owner" | "tantou";
+
+export type Due = { text: string; over: boolean };
+
+export type TurnItem = {
+  id: string;
+  board: Exclude<BoardId, "todo">;
+  title: string;
+  /** 何をすればよいか・何が起きているか（1行） */
+  detail: string;
+  /** 右に出す今の値（無ければ出さない） */
+  value: string | null;
+  sig: KpiSignal;
+  turn: Turn;
+  who: string;
+  due: Due | null;
+  href: string | null;
+};
+
+export type BoardExtra = {
+  wait?: { n: number; over3: number; oldest: number | null } | undefined;
+  red?: { views: RedView[]; ownerWait: number; lineDays: number } | undefined;
+};
+
+/** 待ちの線（日）。lib/kpiDecisionVolume.ts の WAIT_LIMIT_DAYS と同じ値 */
+const WAIT_LINE = 3;
+
+/** カード1枚が松野さんの番か。番なら「何をするか」を返す */
+function ownerReason(c: KpiCard, extra: BoardExtra): { detail: string; due: Due | null } | null {
+  if (c.id === "owner_wait") {
+    const w = extra.wait;
+    if (w && w.over3 > 0)
+      return {
+        detail: `${WAIT_LINE}日を超えた判断待ち ${w.over3}件に答える（今の待ち ${w.n}件）`,
+        due: { text: w.oldest != null ? `一番古い ${w.oldest}日` : `${WAIT_LINE}日超`, over: true },
+      };
+    return null;
+  }
+  if (c.needsOwner) return { detail: c.needsOwner, due: null };
+  if (c.id === "decision_review_due" && (c.num ?? 0) > 0)
+    return { detail: `見直し日を過ぎた判断 ${c.num}件を見直す`, due: { text: "見直し日を過ぎた", over: true } };
+  if (c.id === "voice_pending" && (c.num ?? 0) > 0) return { detail: `読み替えの確認 ${c.num}件に そう／違う を押す`, due: null };
+  if (c.id === "weekly_checkin") {
+    const s = kpiSignal(c);
+    if (s === "red" || s === "yellow") return { detail: "週1の1問に答える", due: { text: "今週", over: false } };
+  }
+  return null;
+}
+
+/**
+ * 赤・黄の物を「松野さんの番」と「担当が持っている」に分けた一覧。
+ * 続いている赤は、松野さんの判断待ちの信号を1件ずつ出す（残りはまとめて担当の1行）。
+ * 月1の枚のカードは入れない。
+ */
+export function turnItems(cards: KpiCard[], extra: BoardExtra = {}): TurnItem[] {
+  const out: TurnItem[] = [];
+  for (const c of cards) {
+    const board = cardBoard(c.id);
+    if (board === "monthly") continue;
+    const sig = kpiSignal(c);
+    const base = { board, value: sig === "none" && c.num == null ? null : c.value, href: c.href ?? null };
+    if (c.id === "red_streaks") {
+      const mine = (extra.red?.views ?? []).filter((v) => v.is_open && v.stage === "owner");
+      for (const v of mine)
+        out.push({
+          ...base,
+          id: `red:${v.id}`,
+          title: v.title,
+          detail: `赤が ${v.days}日続いている。松野さんの判断待ち`,
+          value: `${v.days}日`,
+          sig: "red",
+          turn: "owner",
+          who: OWNER_NAME,
+          due: v.nextLook ? { text: `次に見る ${v.nextLook.slice(5).replace("-", "/")}`, over: v.overLine } : null,
+          href: "/kpi/red",
+        });
+      if (!mine.length && c.needsOwner)
+        out.push({ ...base, id: c.id, title: c.name, detail: c.needsOwner, sig: "red", turn: "owner", who: OWNER_NAME, due: null });
+      else if (sig === "red" || sig === "yellow")
+        out.push({
+          ...base,
+          id: `${c.id}:tantou`,
+          title: c.name,
+          detail: c.valueLabel ?? c.detail ?? "",
+          sig: mine.length ? "yellow" : sig,
+          turn: "tantou",
+          who: CARD_WHO[c.id] ?? DEFAULT_WHO,
+          due: null,
+        });
+      continue;
+    }
+    const mine = ownerReason(c, extra);
+    if (mine) {
+      out.push({ ...base, id: c.id, title: c.name, detail: mine.detail, sig: sig === "yellow" ? "yellow" : "red", turn: "owner", who: OWNER_NAME, due: mine.due });
+      continue;
+    }
+    if (sig === "red" || sig === "yellow")
+      out.push({
+        ...base,
+        id: c.id,
+        title: c.name,
+        detail: c.issue ?? c.valueLabel ?? c.detail ?? "",
+        sig,
+        turn: "tantou",
+        who: CARD_WHO[c.id] ?? DEFAULT_WHO,
+        due: null,
+      });
+  }
+  // 松野さんの番 → 担当。その中は 赤 → 黄、期日を過ぎた物が先
+  return out
+    .map((x, i) => ({ x, i }))
+    .sort(
+      (a, b) =>
+        (a.x.turn === "owner" ? 0 : 1) - (b.x.turn === "owner" ? 0 : 1) ||
+        SIGNAL_ORDER[a.x.sig] - SIGNAL_ORDER[b.x.sig] ||
+        (a.x.due?.over ? 0 : 1) - (b.x.due?.over ? 0 : 1) ||
+        a.i - b.i,
+    )
+    .map((p) => p.x);
+}
+
+/** タブに出す数＝その枚の「松野さんの番」の数。要対応は全部の合計 */
+export function tabCounts(items: TurnItem[]): Record<BoardId, number> {
+  const n: Record<BoardId, number> = { todo: 0, judge: 0, stuck: 0, work: 0, ai: 0 };
+  for (const it of items) {
+    if (it.turn !== "owner") continue;
+    n[it.board] += 1;
+    n.todo += 1;
+  }
+  return n;
+}
+
+export function boardItems(items: TurnItem[], board: BoardId): TurnItem[] {
+  return board === "todo" ? items : items.filter((i) => i.board === board);
+}
+
+/* ---------- 上段の大きな数字（1枚3つまで） ---------- */
+
+export type Ban = {
+  label: string;
+  /** 数字の部分（元が無ければ「元なし」） */
+  value: string;
+  unit: string;
+  sig: KpiSignal;
+  /** 前回比・目標などの1行 */
+  note: string | null;
+  spark: (number | null)[];
+  goal: number | null;
+  href: string | null;
+};
+
+export const BAN_MAX = 3;
+export const NO_SOURCE = "元なし";
+
+/** 「94.5%」→ 94.5 と %。頭の「残 」は見出しに書くので外す。数字で始まらない物（収集が停止 など）はそのまま */
+export function splitValue(text: string): { value: string; unit: string } {
+  const m = /^([+\-−]?\d[\d,.]*)(.*)$/.exec(text.trim().replace(/^残\s*/, ""));
+  return m ? { value: m[1], unit: m[2].trim() } : { value: text.trim(), unit: "" };
+}
+
+export function banFromCard(c: KpiCard, label?: string): Ban {
+  const sig = kpiSignal(c);
+  const noSource = c.state === "unconnected" || c.state === "preparing";
+  const d = noSource ? null : deltaLine(c);
+  return {
+    label: label ?? c.valueLabel ?? c.name,
+    ...(noSource ? { value: NO_SOURCE, unit: "" } : splitValue(c.value)),
+    sig,
+    note: noSource ? (c.detail ?? null) : [d?.text.replace(/^（|）$/g, ""), c.goal != null ? `目標 ${c.goal}${c.unit ?? ""}` : null].filter(Boolean).join("・") || null,
+    spark: noSource ? [] : c.spark,
+    goal: c.goal ?? null,
+    href: c.href ?? null,
+  };
+}
+
+/** 枚ごとの大きな数字に使うカード（この順・3つまで）。無いカードは飛ばさず「元なし」で出す */
+const BAN_CARDS: Record<Exclude<BoardId, "todo">, { id: string; label: string }[]> = {
+  judge: [
+    { id: "owner_wait", label: "判断待ちの日数（中央値）" },
+    { id: "decision_review_due", label: "見直し待ちの判断" },
+    { id: "decision_volume", label: "松野さんの判断（直近7日）" },
+  ],
+  stuck: [
+    { id: "red_streaks", label: "今赤の信号" },
+    { id: "schedule_health", label: "定時実行：正常の割合" },
+    { id: "backup_health", label: "バックアップ（24時間以内）" },
+  ],
+  work: [
+    { id: "todoist_counts", label: "Todoist の残り" },
+    { id: "overdue_backlog", label: "期日切れ" },
+    { id: "flow", label: "残っている仕事（Orca＋Todoist）" },
+  ],
+  ai: [
+    { id: "ai_usage", label: "AI 使用量" },
+    { id: "agent_pace", label: "社員づくり（先週）" },
+  ],
+};
+
+const missingBan = (label: string): Ban => ({ label, value: NO_SOURCE, unit: "", sig: "none", note: null, spark: [], goal: null, href: null });
+
+export function boardBans(board: BoardId, cards: KpiCard[], items: TurnItem[], extra: BoardExtra = {}): Ban[] {
+  if (board === "todo") {
+    const mine = items.filter((i) => i.turn === "owner");
+    const red = mine.filter((i) => i.sig === "red").length;
+    const others = items.length - mine.length;
+    const w = extra.wait;
+    return [
+      {
+        label: "松野さんの番",
+        value: String(mine.length),
+        unit: "件",
+        sig: red ? "red" : mine.length ? "yellow" : "green",
+        note: mine.length ? `赤 ${red}・黄 ${mine.length - red}` : "全部済み",
+        spark: [],
+        goal: 0,
+        href: null,
+      },
+      w
+        ? {
+            label: `${WAIT_LINE}日を超えた判断待ち`,
+            value: String(w.over3),
+            unit: "件",
+            sig: w.over3 > 0 ? "red" : "green",
+            note: `今の待ち ${w.n}件${w.oldest != null ? `・一番古い ${w.oldest}日` : ""}`,
+            spark: [],
+            goal: 0,
+            href: "/mail",
+          }
+        : missingBan(`${WAIT_LINE}日を超えた判断待ち`),
+      { label: "担当が持っている赤・黄", value: String(others), unit: "件", sig: "none", note: "松野さんは見るだけでよい", spark: [], goal: null, href: null },
+    ];
+  }
+  const byId = new Map(cards.map((c) => [c.id, c]));
+  return BAN_CARDS[board].slice(0, BAN_MAX).map(({ id, label }) => {
+    const c = byId.get(id);
+    return c ? banFromCard(c, label) : missingBan(label);
+  });
+}
+
+/* ---------- 結論の1行（各枚の頭） ---------- */
+
+/** その枚で「何が言えるか」を1行で。数えた数だけで作る（AI は呼ばない） */
+export function conclusion(board: BoardId, items: TurnItem[], cards: KpiCard[]): string {
+  const here = boardItems(items, board);
+  const mine = here.filter((i) => i.turn === "owner");
+  const others = here.filter((i) => i.turn === "tantou");
+  const red = others.filter((i) => i.sig === "red").length;
+  const tail = others.length ? `担当が持っている赤 ${red}件・黄 ${others.length - red}件。` : "";
+  if (board === "todo") {
+    if (!mine.length) return `今は松野さんの番はありません。${tail}`;
+    return `松野さんの番は ${mine.length}件。一番急ぐのは「${mine[0].title}」。${tail}`;
+  }
+  if (mine.length) return `松野さんの番が ${mine.length}件（「${mine[0].title}」${mine.length > 1 ? "ほか" : ""}）。${tail}`;
+  if (others.length) return `松野さんの番は無し。${tail}一番悪いのは「${others[0].title}」。`;
+  const own = cards.filter((c) => cardBoard(c.id) === board);
+  const none = own.filter((c) => kpiSignal(c) === "none").length;
+  return `赤も黄も無し。${own.length - none}件が目標どおり${none ? `・${none}件は目標が未定か元なし` : ""}。`;
+}
