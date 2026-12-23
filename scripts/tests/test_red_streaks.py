@@ -122,5 +122,31 @@ class RunTest(unittest.TestCase):
         self.assertEqual(R.snapshot(by, date(2026, 12, 10), 3), (2, 1))
 
 
+class CountInKeyTest(unittest.TestCase):
+    """件数を空白つきで書いた見出しは件数ごとに別の信号になり、0件の🟢でも閉じなかった（2026-12-23 アイテム589）"""
+
+    def test_counts_with_space_merge_and_green_closes(self):
+        r1 = R.parse_message("【ops】Drive 共有フォルダ 競合ファイル 113 件\n判定: 🔴 要対応\n・a 2.md")[0]
+        r2 = R.parse_message("【ops】Drive 共有フォルダ 競合ファイル 100 件\n判定: 🔴 要対応\n・b 2.md")[0]
+        g = R.parse_message("【ops】Drive 共有フォルダ 競合ファイル 0 件\n判定: 🟢 回っています — 残っていません")[0]
+        self.assertEqual(r1.key, r2.key)
+        self.assertEqual(r1.key, g.key)
+        self.assertEqual(g.color, "green")
+        evs = [ev(r1.key, date(2026, 12, 20), "red"), ev(r2.key, date(2026, 12, 21), "red"), ev(g.key, date(2026, 12, 24), "green")]
+        run = R.runs_of(evs, date(2026, 12, 24))[-1]
+        self.assertEqual((run.closed_on, run.closed_why), (date(2026, 12, 24), "green"))
+
+    def test_rekey_old_stored_keys_and_close_merged_rows(self):
+        old1, old2 = "Drive 共有フォルダ 競合ファイル 113 件", "Drive 共有フォルダ 競合ファイル 100 件"
+        new = R.rekey(old1)
+        self.assertEqual(new, R.rekey(old2))
+        self.assertEqual(new, R.norm_head("【ops】" + old1))
+        self.assertEqual(R.rekey("312 Todoist起票整理"), "312 Todoist起票整理")
+        rows = R.merged_rows({old1, old2, "x"}, {new, "x"}, date(2026, 12, 24))
+        self.assertEqual({r["signal_key"] for r in rows}, {old1, old2})
+        self.assertTrue(all(not r["is_open"] and r["closed_why"] == "quiet" and r["id"] == R.signal_id(r["signal_key"]) for r in rows))
+        self.assertIn(R.signal_id(new), rows[0]["latest_line"])
+
+
 if __name__ == "__main__":
     unittest.main()
