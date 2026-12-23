@@ -10,8 +10,13 @@
  *   APP_URL        … アプリURL。type=approval では必須。registration / password_reset では任意
  *   SENDER_NAME    … 差出人の表示名（任意。既定「神・大家さん倶楽部 事務局」）
  *   REPLY_TO       … 返信先アドレス（任意。事務局アドレスを入れる。未設定なら返信先は送信元のまま）
- *   ※ 送信元アドレスそのものは、このスクリプトを実行する Google アカウントになる。
- *     事務局アドレスから送るには、事務局アカウントでデプロイし直す（運用手順の運営移管チェックリスト）。
+ *   FROM_ADDRESS   … 送信元アドレス（任意。2026-12-23）。実行アカウントの Gmail に「他のアドレスから送信」で
+ *                    登録済みのアドレスだけ使える（GmailApp.getAliases() にあるか確かめる）。未設定なら従来どおり
+ *                    MailApp で、送信元は実行アカウント。設定したのに別名に無い時も送信は止めず MailApp で送る（ログに残す）。
+ *   ※ 送信元アドレスそのものは、FROM_ADDRESS を使わない限り、このスクリプトを実行する Google アカウントになる。
+ *     事務局アドレスから送るには、事務局アカウントでデプロイし直す（運用手順の運営移管チェックリスト）か、
+ *     実行アカウントの別名に事務局アドレスを登録して FROM_ADDRESS に入れる。
+ *     FROM_ADDRESS を使うと GmailApp の権限（Gmail の送信）を初回に承認し直す必要がある。
  *
  * POST JSON:
  *   { secret, email, type?, member_no?, registered_at?, note?, ... }
@@ -36,6 +41,17 @@ function doPost(e) {
     var adminTo = props.getProperty('ADMIN_TO') || '';
     var appUrl = props.getProperty('APP_URL') || '';
 
+    var raw = {};
+    if (e && e.postData && e.postData.contents) {
+      raw = JSON.parse(e.postData.contents);
+    }
+    // 初回の設定（2026-12-23）。運営がコピーしてデプロイしただけの、まだ合言葉の無いスクリプトに、
+    // こちら（松野側）から合言葉と設定を一度だけ入れる。運営は合言葉を見ない・打たない。
+    // 合言葉が入った後は何度送っても変えない（ALREADY_CLAIMED）。
+    if (String(raw.type || '') === 'claim') {
+      return claim_(props, sharedSecret, raw);
+    }
+
     if (!sharedSecret) {
       return json_(500, {
         ok: false,
@@ -44,10 +60,7 @@ function doPost(e) {
       });
     }
 
-    var body = {};
-    if (e && e.postData && e.postData.contents) {
-      body = JSON.parse(e.postData.contents);
-    }
+    var body = raw;
 
     var gotSecret = String(body.secret || '');
     if (gotSecret !== sharedSecret) {
@@ -395,7 +408,28 @@ function sendMail_(to, subject, parts) {
   var sender = senderOptions_();
   if (sender.name) mail.name = sender.name;
   if (sender.replyTo) mail.replyTo = sender.replyTo;
+  if (sender.from && fromAliasAvailable_(sender.from)) {
+    // 事務局アドレスから送る（2026-12-23）。GmailApp だけが from を指定できる（MailApp は実行アカウント固定）
+    var opts = { htmlBody: mail.htmlBody, from: sender.from };
+    if (mail.name) opts.name = mail.name;
+    if (mail.replyTo) opts.replyTo = mail.replyTo;
+    GmailApp.sendEmail(to, subject, mail.body, opts);
+    return;
+  }
   MailApp.sendEmail(mail);
+}
+
+/** FROM_ADDRESS が実行アカウントの「他のアドレスから送信」に登録済みか。無ければ従来の送信元で送る（止めない）。 */
+function fromAliasAvailable_(from) {
+  var want = String(from || '').trim().toLowerCase();
+  if (!want) return false;
+  var aliases = GmailApp.getAliases() || [];
+  for (var i = 0; i < aliases.length; i++) {
+    if (String(aliases[i]).trim().toLowerCase() === want) return true;
+  }
+  // 実行アカウント自身のアドレスなら from 指定は要らない（MailApp と同じ送信元）
+  console.warn('FROM_ADDRESS が別名に登録されていないため、実行アカウントから送ります');
+  return false;
 }
 
 /** 差出人名・返信先（2026-11-20 運営依頼: 神大家事務局から届いて見えるように） */
@@ -406,7 +440,8 @@ function senderOptions_() {
   var props = PropertiesService.getScriptProperties();
   var name = String(props.getProperty('SENDER_NAME') || DEFAULT_SENDER_NAME_).trim();
   var replyTo = String(props.getProperty('REPLY_TO') || DEFAULT_REPLY_TO_).trim();
-  return { name: name, replyTo: replyTo };
+  var from = String(props.getProperty('FROM_ADDRESS') || '').trim();
+  return { name: name, replyTo: replyTo, from: from };
 }
 
 function escapeHtml_(s) {
@@ -417,12 +452,36 @@ function escapeHtml_(s) {
     .replace(/"/g, '&quot;');
 }
 
+/** 初回の設定。合言葉が空の時だけ受け付ける。設定できる項目は決まった名前だけ。 */
+var CLAIM_SETTINGS_ = ['ADMIN_TO', 'APP_URL', 'SENDER_NAME', 'REPLY_TO', 'FROM_ADDRESS'];
+function claim_(props, sharedSecret, body) {
+  if (sharedSecret) {
+    return json_(409, { ok: false, error: 'ALREADY_CLAIMED' });
+  }
+  var secret = String(body.new_secret || '');
+  if (secret.length < 32 || secret.length > 200) {
+    return json_(400, { ok: false, error: 'INVALID_SECRET' });
+  }
+  var values = { SHARED_SECRET: secret };
+  var settings = body.settings || {};
+  for (var i = 0; i < CLAIM_SETTINGS_.length; i++) {
+    var k = CLAIM_SETTINGS_[i];
+    if (settings[k] !== undefined && settings[k] !== null) {
+      values[k] = String(settings[k]).trim().slice(0, 500);
+    }
+  }
+  props.setProperties(values);
+  return json_(200, { ok: true, type: 'claim', set: Object.keys(values).sort() });
+}
+
 /** ブラウザで開いたときの簡易ヘルスチェック */
 function doGet() {
   return json_(200, {
     ok: true,
     service: 'kamiooya-qa-registration-notify',
-    hint: 'POST JSON { secret, email, type?: registration|approval|rejection|password_reset|master_transfer }'
+    hint: 'POST JSON { secret, email, type?: registration|approval|received|rejection|password_reset|master_transfer }',
+    // 合言葉が入っているか（値は出さない）。初回の設定（claim）が済んだかを外から確かめる
+    claimed: !!PropertiesService.getScriptProperties().getProperty('SHARED_SECRET')
   });
 }
 
