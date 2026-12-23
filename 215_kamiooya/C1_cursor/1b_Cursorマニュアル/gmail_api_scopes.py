@@ -149,6 +149,52 @@ def resolve_read_scopes_for_token(d: dict) -> list[str]:
     return list(GMAIL_SCOPES_READ_MODIFY)
 
 
+def write_token_file_private(path: Path, payload: str) -> None:
+    """token を一時ファイル経由で置き換え、権限を本人だけ（0600）にする。"""
+    import os
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(payload, encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def heal_token_scopes_via_refresh(
+    path: Path,
+    record: dict,
+    required: list[str] | tuple[str, ...] = tuple(GMAIL_SCOPES_215),
+) -> bool:
+    """記録の scopes が狭くても、refresh_token の実際の許可が required を含めば記録を戻す。
+
+    2026-12-23: gmail.send だけを指定した古い送信の道具で更新され、記録と access token が
+    送信専用に縮んだ（refresh_token 自体の許可は読み取り・変更・送信のまま）。
+    refresh で required を要求し、通って実際の許可に全部あれば保存し直す（ブラウザ不要）。
+    通らない・足りない時はファイルを触らず False。
+    """
+    if not record.get("refresh_token"):
+        return False
+    try:
+        from google.auth.transport.requests import Request
+        from google.oauth2.credentials import Credentials
+
+        creds = Credentials.from_authorized_user_info(record, list(required))
+        creds.refresh(Request())
+        granted = set(getattr(creds, "granted_scopes", None) or [])
+        if granted and not set(required) <= granted:
+            return False
+        data = json.loads(creds.to_json())
+        for k in ("account",):
+            if k in record and k not in data:
+                data[k] = record[k]
+        data["scopes"] = list(required)
+        write_token_file_private(Path(path), json.dumps(data))
+        return True
+    except Exception:  # invalid_grant / invalid_scope など。本当の再同意が要る
+        return False
+
+
 def _token_file_satisfies_215(path: Path) -> bool:
     if not path.is_file():
         return False
