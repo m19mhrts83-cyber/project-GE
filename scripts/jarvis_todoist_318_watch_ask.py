@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""318 Todoist消化係 — 答え待ち（②）を1日3件ずつ、Apple Watch で答えられる番号選択 DM で聞く.
+"""318 Todoist消化係 — 答え待ち（②）を1日 per_day 件ずつ（12/23〜1件）、Apple Watch で答えられる番号選択 DM で聞く.
 
 2026-12-09 依頼（アイテム380）。形は大佐の watch-ask（~/.orca/bots/001/skills/watch-ask/SKILL.md）に合わせる。
 設定（宛先・件数など・差し替えの印つき）は config/todoist_318_watch_ask.yaml の1か所だけ。
@@ -270,12 +270,17 @@ def first_memo(desc: str) -> str:
     return ""
 
 
+def label_part(cfg: dict[str, Any], label: str, sep: str = "・") -> str:
+    """題に出す記号。1日1件の時は付けない（返事はスレッドで分かる）。"""
+    return f"{label}{sep}" if cfg["per_day"] > 1 else ""
+
+
 def build_text(cfg: dict[str, Any], label: str, t: dict, row: dict[str, Any], ctx: str, today: date, n_total: int) -> str:
     since = _dt(pending_since(row))
     days = (today - since.date()).days if since else 0
     desc = first_memo(str(t.get("description") or ""))
     lines = [
-        f"【{cfg['agent_label']}：{label}】答え待ち｜アイテム{cfg['item_no']}｜番号で返信",
+        f"【{cfg['agent_label']}：{label_part(cfg, label, '')}】答え待ち｜アイテム{cfg['item_no']}｜番号で返信".replace("：】", "】"),
         f"「{redact(t.get('content') or '', 40)}」",
         f"関係: {ctx}｜待ち{days}日",
         f"聞く理由: {reason_text(str(row.get('last_reason') or ''))}",
@@ -283,7 +288,7 @@ def build_text(cfg: dict[str, Any], label: str, t: dict, row: dict[str, Any], ct
     if desc:
         lines.append(f"メモ: {redact(desc, 40)}")
     lines += [f"{o['no']} {o['label']}" for o in cfg["options"]]
-    lines.append(f"→ このスレッドに番号か言葉で（音声OK）。{cfg['hold_after_days']}日答えが無ければ週次へ（{label}/{n_total}）")
+    lines.append(f"→ このスレッドに番号か言葉で（音声OK）。{cfg['hold_after_days']}日答えが無ければ週次へ" + (f"（{label}/{n_total}）" if n_total > 1 else ""))
     return "\n".join(lines)
 
 
@@ -678,7 +683,7 @@ def build_card(cfg: dict[str, Any], label: str, ask_id: str, t: dict, row: dict[
                f"{cfg['hold_after_days']}日答えが無ければ週次へ",
                f"問いID {ask_id}"]
     return {
-        "title": f"【{cfg['agent_label']}：{label}・アイテム{item}】{redact(t.get('content') or '', 20)}",
+        "title": f"【{cfg['agent_label']}：{label_part(cfg, label)}アイテム{item}】{redact(t.get('content') or '', 20)}",
         "subtitle": "\n".join(f"{o['no']} {o['label']}" for o in cfg["options"]),
         "blocks": [{"type": "text", "text": "\n".join(detail), "muted": True}],
     }
