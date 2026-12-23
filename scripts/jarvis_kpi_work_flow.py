@@ -17,6 +17,8 @@ Todoist: 今の残タスク（/tasks）と完了（/tasks/completed/by_completio
   毎日読んだ削除を非公開の state（.jarvis_state/kpi_work_flow_todoist.json・ID と日時だけ）に貯めて数える。
   貯め始める前の週の取りやめは「記録前」（null）。過去の週の残数は今の残り＋その後に済んだ物から逆算し、
   毎日の実測があればそちらを残す（open_method=observed）。
+  数える口座は松野さんのトークン（TODOIST_API_TOKEN_OWNER・全プロジェクト）。jarvis_kpi_todoist_daily.py と同じ元にそろえた
+  （2026-12-23・アイテム592。それまでは Jarvis 分身のトークンで共有プロジェクトだけを数えていて、残り・期日切れが食い違っていた）。
 公開リポなので、題名・タスク名は保存しない（数とボット名だけ）。取れない物は error に理由を書き、0 と偽らない。
 """
 from __future__ import annotations
@@ -207,10 +209,27 @@ def load_state(path: Path = STATE_PATH) -> dict[str, Any]:
         return {}
 
 
+def todoist_token(env: dict[str, str] | None = None) -> tuple[str, str]:
+    """数える口座をそろえる（アイテム592）。正は松野さんのトークン（全プロジェクトが見える・jarvis_kpi_todoist_daily.py と同じ）。
+    無い時だけ Jarvis 分身のトークン（共有プロジェクトだけ見える）で数える。戻り値は (トークン, どの口座か)。"""
+    e = os.environ if env is None else env
+    owner = (e.get("TODOIST_API_TOKEN_OWNER") or "").strip()
+    if owner:
+        return owner, "owner"
+    return (e.get("TODOIST_API_TOKEN") or "").strip(), "jarvis"
+
+
+def state_for_account(state: dict[str, Any], account: str) -> dict[str, Any]:
+    """貯めた物は、数えた口座が同じ時だけ使う。口座が変わったら貯め直す（別の口座の残数・追加・削除を混ぜない）。
+    口座の印が無い古い貯めは Jarvis 分身のトークンで数えた物。"""
+    return state if (state.get("account") or "jarvis") == account else {}
+
+
 def merge_state(state: dict[str, Any], events: dict[str, list[dict[str, Any]]], now: datetime) -> dict[str, Any]:
     """活動ログで読めた追加・削除を貯める（ID と日時だけ）。古い物は KEEP_DAYS で捨てる。"""
     st = {"tracked_from": state.get("tracked_from"), "added": dict(state.get("added") or {}),
-          "deleted": dict(state.get("deleted") or {}), "observed_open": dict(state.get("observed_open") or {})}
+          "deleted": dict(state.get("deleted") or {}), "observed_open": dict(state.get("observed_open") or {}),
+          "account": state.get("account")}
     if not st["tracked_from"]:
         # 活動ログは直近7日ほど読める。読めた最古の日から数え始める（無ければ今）
         olds = [_parse(e["at"]) for rows in events.values() for e in rows if _parse(e["at"])]
@@ -277,13 +296,14 @@ def collect(now: datetime, sources: set[str], state_path: Path = STATE_PATH, sav
         except Exception as e:  # Orca が動いていない等
             rep["orca"] = {"ok": False, "error": f"{type(e).__name__}: {e}"[:200]}
     if "todoist" in sources:
-        token = (os.environ.get("TODOIST_API_TOKEN") or "").strip()
+        token, account = todoist_token()
         if not token:
-            rep["todoist"] = {"ok": False, "error": "TODOIST_API_TOKEN 未設定"}
+            rep["todoist"] = {"ok": False, "error": "TODOIST_API_TOKEN_OWNER 未設定"}
         else:
             try:
                 data = todoist_fetch(token, weeks, now)
-                state = merge_state(load_state(state_path), data["events"], now)
+                state = merge_state(state_for_account(load_state(state_path), account), data["events"], now)
+                state["account"] = account
                 state["observed_open"][weeks[-1].isoformat()] = {"open": len(data["active"]), "at": rep["generated_at"]}
                 if save_state:
                     state_path.parent.mkdir(parents=True, exist_ok=True)
