@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { BAN_MAX, BOARDS, type Ban, type BoardDef, type BoardId } from "@/lib/kpiBoards";
 import { BigNumber } from "./BoardParts";
 import BoardKeys from "./BoardKeys";
+import BoardToast from "./BoardToast";
 
 export const boardHref = (id: BoardId) => (id === "todo" ? "/kpi" : `/kpi?b=${id}`);
 
@@ -59,9 +60,12 @@ export default function BoardFrame({
       </section>
       {children}
       <p className="kb-foot">
-        タブの数字＝松野さんの番の数。ボタン: 済み・あとで＝明日の朝 7:00 まで／担当に渡す＝大佐へ。大家業とお金は月1で見るので「全部の数字」にあります。
+        タブの数字＝松野さんの番の数。ボタン: 済み・あとで＝明日の朝 7:00 まで／担当に渡す＝大佐へ。押した後は「取り消す」で戻せる（担当に渡すは、大佐が拾う前だけ）。大家業とお金は月1で見るので「全部の数字」にあります。
       </p>
-      <BoardKeys boards={BOARDS.map((b) => ({ key: b.key, href: boardHref(b.id) }))} index={BOARDS.findIndex((b) => b.id === board.id)} />
+      <div className="kb-dock">
+        <BoardToast />
+        <BoardKeys boards={BOARDS.map((b) => ({ key: b.key, href: boardHref(b.id) }))} index={BOARDS.findIndex((b) => b.id === board.id)} />
+      </div>
     </div>
   );
 }

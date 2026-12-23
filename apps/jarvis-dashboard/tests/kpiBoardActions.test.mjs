@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ACTION_LABEL, BOARD_ACTIONS, DECISION_ACTION, HANDOFF_KEEP_DAYS, applyActions, handoffText, hideUntil, idemKey, pressRow } from '../lib/kpiBoardActions.ts';
-import { SURFACES, normalizeDecision, outcomeOf } from '../lib/decisionContract.ts';
+import { ACTION_LABEL, BOARD_ACTIONS, DECISION_ACTION, HANDOFF_KEEP_DAYS, applyActions, handoffText, hideUntil, idemKey, pressRow, effectiveActions, sameDayPress, undoRow, isOpId, opKey, undoKey } from '../lib/kpiBoardActions.ts';
+import { ACTIONS, SURFACES, normalizeDecision, outcomeOf, tally, withoutUndone } from '../lib/decisionContract.ts';
 import { tabCounts, isMine, conclusion } from '../lib/kpiBoards.ts';
 import { ownerEntry } from '../lib/kpiDecisionVolume.ts';
 import { decisionWho } from '../lib/kpi.ts';
@@ -111,4 +111,118 @@ test('大佐へ出す1通: 題・値・開く先・押した時刻だけ', () =>
   assert.match(t, /押した時刻: 12\/23 21:00/);
   assert.match(t, /\nhttps:\/\/example\.test\/mail\n/);
   assert.match(handoffText({ title: null, value: null, href: null, created_at: '2026-12-23T21:00:00+09:00' }, 'https://example.test'), /https:\/\/example\.test\/kpi\n/);
+});
+
+const OP = '11111111-1111-4111-8111-111111111111';
+const OP2 = '22222222-2222-4222-8222-222222222222';
+const UN = '33333333-3333-4333-8333-333333333333';
+const undo = (row_id, of, created_at) => ({ row_id, action: 'undo', created_at, hide_until: null, handoff_state: null, handoff_at: null, op_id: UN, undo_of: of });
+
+test('取り消し: 押した時は操作 ID 付き。送り直しても同じ鍵（1行）', () => {
+  const now = at('2026-12-24T10:00:00+09:00');
+  const a = pressRow({ rowId: 'owner_wait', action: 'done', title: 't', opId: OP }, now);
+  const b = pressRow({ rowId: 'owner_wait', action: 'done', title: 't', opId: OP }, now + 60_000);
+  assert.equal(a.row.op_id, OP);
+  assert.equal(a.row.idem_key, opKey(OP));
+  assert.equal(a.row.idem_key, b.row.idem_key); // 二重に送っても1行
+  assert.notEqual(a.row.idem_key, pressRow({ rowId: 'owner_wait', action: 'done', opId: OP2 }, now).row.idem_key);
+  assert.equal(pressRow({ rowId: 'owner_wait', action: 'done', opId: 'x' }, now).ok, false);
+  assert.equal(pressRow({ rowId: 'owner_wait', action: 'done' }, now).row.op_id, undefined); // 古い形も通る
+  assert.ok(isOpId(OP));
+  assert.ok(!isOpId('1111'));
+  assert.ok(!isOpId(null));
+});
+
+test('取り消し: 打ち消す行は元の操作 ID を指す。2回取り消しても同じ鍵（1行）', () => {
+  const t = { row_id: 'owner_wait', title: 't', value: '3件', href: '/mail', op_id: OP };
+  const u = undoRow(t, UN);
+  assert.deepEqual([u.action, u.undo_of, u.op_id, u.row_id, u.idem_key], ['undo', OP, UN, 'owner_wait', undoKey(OP)]);
+  assert.equal(undoRow(t, OP2).idem_key, u.idem_key);
+  assert.equal(u.hide_until, null);
+  assert.equal(u.handoff_state, null);
+});
+
+test('取り消し: 取り消した後の有効な押下は 0件。行は元に戻り、番の数も戻る', () => {
+  const now = at('2026-12-24T10:00:00+09:00');
+  const pressed = [act('a', 'done', '2026-12-24T09:00:00+09:00', { op_id: OP })];
+  assert.equal(effectiveActions(pressed).length, 1);
+  const withUndo = [...pressed, undo('a', OP, '2026-12-24T09:00:03+09:00')];
+  assert.equal(effectiveActions(withUndo).length, 0);
+  const before = applyActions([item('a')], pressed, now, '大佐');
+  assert.equal(before.items[0].mark.kind, 'done');
+  assert.equal(before.items[0].mark.opId, OP); // 済みにした行から取り消せる
+  assert.equal(tabCounts(before.items).todo, 0);
+  const after = applyActions([item('a')], withUndo, now, '大佐');
+  assert.equal(after.items[0].mark, undefined);
+  assert.equal(tabCounts(after.items).todo, 1);
+  // あとで → 取り消すと隠れない
+  const later = [act('a', 'later', '2026-12-24T09:00:00+09:00', { op_id: OP })];
+  assert.equal(applyActions([item('a')], later, now, '大佐').hidden, 1);
+  assert.equal(applyActions([item('a')], [...later, undo('a', OP, '2026-12-24T09:00:03+09:00')], now, '大佐').hidden, 0);
+  // 取り消すと、その前の有効な押下が効く（打ち消すのは指した1つだけ）
+  const two = [act('a', 'later', '2026-12-24T08:00:00+09:00', { op_id: OP2 }), ...withUndo];
+  assert.equal(applyActions([item('a')], two, now, '大佐').hidden, 1);
+  // 取り消した後に押し直した物は有効
+  const again = [...withUndo, act('a', 'done', '2026-12-24T09:30:00+09:00', { op_id: OP2 })];
+  assert.equal(effectiveActions(again).length, 1);
+  assert.equal(applyActions([item('a')], again, now, '大佐').items[0].mark.kind, 'done');
+});
+
+test('取り消し: 担当に渡すを取り消すと番に戻る（cancelled の行は効かせない）', () => {
+  const now = at('2026-12-24T10:00:00+09:00');
+  const h = act('a', 'handoff', '2026-12-24T09:00:00+09:00', { op_id: OP });
+  const moved = applyActions([item('a')], [h], now, '大佐').items[0];
+  assert.deepEqual([moved.turn, moved.mark.kind, moved.mark.opId], ['tantou', 'handoff_pending', OP]);
+  // 渡し済みの行には取り消しの ID を付けない（もう拾われている）
+  assert.equal(applyActions([item('a')], [{ ...h, handoff_state: 'sent', handoff_at: '2026-12-24T09:05:00+09:00' }], now, '大佐').items[0].mark.opId, undefined);
+  for (const acts of [[{ ...h, handoff_state: 'cancelled' }], [{ ...h, handoff_state: 'cancelled' }, undo('a', OP, '2026-12-24T09:00:05+09:00')], [h, undo('a', OP, '2026-12-24T09:00:05+09:00')]]) {
+    const back = applyActions([item('a')], acts, now, '大佐').items[0];
+    assert.deepEqual([back.turn, back.mark], ['owner', undefined]);
+  }
+});
+
+test('同じ行・同じボタン・同じ日は行を足さない。取り消した後・渡せなかった後は押し直せる', () => {
+  const now = at('2026-12-24T10:00:00+09:00');
+  const d = act('a', 'done', '2026-12-24T09:00:00+09:00', { op_id: OP });
+  assert.equal(sameDayPress([d], 'a', 'done', now).op_id, OP);
+  assert.equal(sameDayPress([d], 'a', 'later', now), null);
+  assert.equal(sameDayPress([d], 'b', 'done', now), null);
+  assert.equal(sameDayPress([d, undo('a', OP, '2026-12-24T09:00:03+09:00')], 'a', 'done', now), null);
+  assert.equal(sameDayPress([act('a', 'done', '2026-12-23T23:00:00+09:00', { op_id: OP })], 'a', 'done', now), null); // 前の日
+  const h = act('a', 'handoff', '2026-12-24T09:00:00+09:00', { op_id: OP });
+  assert.equal(sameDayPress([h], 'a', 'handoff', now).op_id, OP);
+  assert.equal(sameDayPress([{ ...h, handoff_state: 'failed' }], 'a', 'handoff', now), null);
+});
+
+test('取り消しの SQL: 操作 ID・打ち消す行・cancelled を足し、行は消さない・権限は変えない', () => {
+  const sql = readFileSync(new URL('../supabase/migrations/20261224_kpi_board_actions_undo.sql', import.meta.url), 'utf8');
+  for (const w of ['add column if not exists op_id', 'add column if not exists undo_of', "'done', 'later', 'handoff', 'undo'", "'pending', 'sent', 'failed', 'cancelled'", "(action = 'undo') = (undo_of is not null)", 'kpi_board_actions_op_id_key', 'kpi_board_actions_undo_of_key']) assert.ok(sql.includes(w), w);
+  const body = sql.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n');
+  assert.doesNotMatch(body, /\b(delete|truncate|grant|drop table|drop column)\b/i);
+});
+
+test('判断の記録: 取り消しは undone で1行。取り消された押下も取り消しの行も、判断の数に入れない', () => {
+  assert.ok(ACTIONS.includes('undone'));
+  assert.equal(outcomeOf('undone'), 'note');
+  const n = normalizeDecision({ surface: 'kpi_board', action: 'undone', source: 'dashboard', targetType: 'kpi_row', targetId: 'owner_wait', idemKey: undoKey(OP), subject: 't', payload: { undo_of: OP, button: '取り消す' } });
+  assert.equal(n.ok, true);
+  assert.equal(n.row.action, 'undone');
+  assert.equal(n.row.payload.undo_of, OP);
+  // 表から読んだ形（列 op・undo_of）でも、payload の形でも同じ
+  const cols = [
+    { action: 'done', op: OP, undo_of: null },
+    { action: 'undone', op: null, undo_of: OP },
+    { action: 'snoozed', op: OP2, undo_of: null },
+    { action: 'done', op: null, undo_of: null }, // ほかの画面の判断（操作 ID なし）
+  ];
+  assert.deepEqual(withoutUndone(cols).map((r) => r.op), [OP2, null]);
+  const pay = [
+    { action: 'done', payload: { op_id: OP } },
+    { action: 'undone', payload: { undo_of: OP } },
+  ];
+  assert.equal(withoutUndone(pay).length, 0); // 取り消した後の有効な判断は 0件
+  assert.equal(tally(pay).total, 0);
+  assert.deepEqual([tally([pay[0]]).take, tally([pay[0]]).total], [1, 1]);
+  // 取り消しの行だけがあっても（元の行が窓の外でも）数えない
+  assert.equal(tally([{ action: 'undone', payload: { undo_of: OP2 } }]).total, 0);
 });

@@ -7,6 +7,11 @@
  * - 済み: 同じ時刻まで「済みにした」と薄く出し、松野さんの番の数から外す。次の日も元の数字が赤・黄なら行は元に戻る。
  * - 担当に渡す: 行を「担当が持っている」へ移し、札を「渡し済み」にする。7日たっても赤・黄なら松野さんの番へ戻る。
  * どれも元の数字は変えない（隠す・移すのは画面の一覧だけ）。
+ *
+ * 取り消し（直し v2 の 3段目・2026-12-24 アルテイシアの点検）:
+ * - 押した時に操作 ID（op_id）付きで保存し、保存が受け付けられてから「済み」と出す。
+ * - 取り消しは、同じ操作 ID を指して打ち消す行（action=undo・undo_of=その操作 ID）を足す。元の行は消さない。
+ * - 一覧に効かせる時は、打ち消された押下を無かった物として扱う（effectiveActions）。
  */
 import type { TurnItem } from "./kpiBoards.ts";
 
@@ -40,7 +45,12 @@ export function idemKey(rowId: string, action: BoardAction, nowMs: number): stri
   return `kpi_board:${rowId}:${action}:${dayJst(nowMs)}`;
 }
 
-export type PressInput = { rowId: string; action: string; title?: string | null; value?: string | null; href?: string | null };
+/** 操作 ID（画面が1押しごとに作る UUID）。送り直しても同じ ID なので、表には1行しか入らない */
+export const isOpId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+export const opKey = (opId: string) => `kpi_board:op:${opId}`;
+export const undoKey = (opId: string) => `kpi_board:undo:${opId}`;
+
+export type PressInput = { rowId: string; action: string; title?: string | null; value?: string | null; href?: string | null; opId?: string | null };
 
 export type BoardActionRow = {
   row_id: string;
@@ -51,7 +61,28 @@ export type BoardActionRow = {
   hide_until: string | null;
   handoff_state: "pending" | "sent" | "failed" | null;
   idem_key: string;
+  /** 操作 ID。あれば鍵も操作 ID から作る（無いのは、列を足す前の古い形） */
+  op_id?: string;
 };
+
+/** 取り消しの行（打ち消す行）。元の行と同じ row_id・題を持ち、undo_of で元の操作 ID を指す */
+export type UndoRow = {
+  row_id: string;
+  action: "undo";
+  title: string | null;
+  value: string | null;
+  href: string | null;
+  hide_until: null;
+  handoff_state: null;
+  idem_key: string;
+  op_id: string;
+  undo_of: string;
+};
+
+/** 同じ操作を2回取り消しても1行（鍵は元の操作 ID から作る） */
+export function undoRow(target: { row_id: string; title: string | null; value: string | null; href: string | null; op_id: string }, undoOpId: string): UndoRow {
+  return { row_id: target.row_id, action: "undo", title: target.title, value: target.value, href: target.href, hide_until: null, handoff_state: null, idem_key: undoKey(target.op_id), op_id: undoOpId, undo_of: target.op_id };
+}
 
 const cut = (v: unknown, n: number) => {
   const t = String(v ?? "").trim();
@@ -65,6 +96,7 @@ export function pressRow(i: PressInput, nowMs: number): { ok: true; row: BoardAc
   if (!BOARD_ACTIONS.includes(i.action as BoardAction)) return { ok: false, error: "ボタンの種類が不正です" };
   const action = i.action as BoardAction;
   const href = cut(i.href, 300);
+  if (i.opId != null && !isOpId(i.opId)) return { ok: false, error: "操作 ID が不正です" };
   return {
     ok: true,
     row: {
@@ -75,22 +107,47 @@ export function pressRow(i: PressInput, nowMs: number): { ok: true; row: BoardAc
       href: href && /^\/(?!\/)/.test(href) ? href : null,
       hide_until: action === "handoff" ? null : hideUntil(nowMs),
       handoff_state: action === "handoff" ? "pending" : null,
-      idem_key: idemKey(rowId, action, nowMs),
+      idem_key: i.opId ? opKey(i.opId) : idemKey(rowId, action, nowMs),
+      ...(i.opId ? { op_id: i.opId } : {}),
     },
   };
 }
 
 export type StoredAction = {
   row_id: string;
-  action: BoardAction;
+  action: BoardAction | "undo";
   created_at: string;
   hide_until: string | null;
-  handoff_state: "pending" | "sent" | "failed" | null;
+  handoff_state: "pending" | "sent" | "failed" | "cancelled" | null;
   handoff_at: string | null;
+  op_id?: string | null;
+  undo_of?: string | null;
 };
 
+type LiveAction = StoredAction & { action: BoardAction };
+
+/** 有効な押下だけ（古い順）。打ち消す行と、打ち消された押下、取り消した「担当に渡す」は除く */
+export function effectiveActions(actions: StoredAction[]): LiveAction[] {
+  const undone = new Set(actions.filter((a) => a.action === "undo" && a.undo_of).map((a) => a.undo_of as string));
+  return actions
+    .filter((a): a is LiveAction => a.action !== "undo" && a.handoff_state !== "cancelled" && !(a.op_id && undone.has(a.op_id)))
+    .sort((x, y) => x.created_at.localeCompare(y.created_at));
+}
+
+/**
+ * 同じ行・同じボタンを同じ日（日本時間）にもう一度押した時の、前の有効な押下。あれば新しい行は足さない。
+ * 取り消した後・渡せなかった後は、押し直せる（null を返す）。
+ */
+export function sameDayPress(actions: StoredAction[], rowId: string, action: BoardAction, nowMs: number): LiveAction | null {
+  const mine = effectiveActions(actions).filter((a) => a.row_id === rowId);
+  const last = mine[mine.length - 1];
+  if (!last || last.action !== action || dayJst(Date.parse(last.created_at)) !== dayJst(nowMs)) return null;
+  if (action === "handoff" && last.handoff_state === "failed") return null;
+  return last;
+}
+
 export type MarkKind = "done" | "handoff_sent" | "handoff_pending" | "handoff_failed";
-export type RowMark = { kind: MarkKind; text: string };
+export type RowMark = { kind: MarkKind; text: string; /** 取り消せる押下の操作 ID（済み・渡す手続き中） */ opId?: string | null };
 
 export type MarkedItem = TurnItem;
 
@@ -102,8 +159,8 @@ const hm = (iso: string) =>
  * 期限を過ぎた「済み・あとで」と、7日を過ぎた「担当に渡す」は効かせない（行は元に戻る）。
  */
 export function applyActions(items: TurnItem[], actions: StoredAction[], nowMs: number, tantouName: string): { items: MarkedItem[]; hidden: number } {
-  const latest = new Map<string, StoredAction>();
-  for (const a of [...actions].sort((x, y) => x.created_at.localeCompare(y.created_at))) latest.set(a.row_id, a);
+  const latest = new Map<string, LiveAction>();
+  for (const a of effectiveActions(actions)) latest.set(a.row_id, a);
   let hidden = 0;
   const out: MarkedItem[] = [];
   for (const it of items) {
@@ -122,7 +179,7 @@ export function applyActions(items: TurnItem[], actions: StoredAction[], nowMs: 
           ? { kind: "handoff_sent", text: `担当に渡し済み（${hm(a.handoff_at || a.created_at)}）` }
           : a.handoff_state === "failed"
             ? { kind: "handoff_failed", text: "渡せていない（もう一度押す）" }
-            : { kind: "handoff_pending", text: "渡す手続き中（Mac が拾うのを待っている）" };
+            : { kind: "handoff_pending", text: "渡す手続き中（大佐が拾うのを待っている）", opId: a.op_id ?? null };
       // 渡せていない行は松野さんの番のまま（黙って担当へ移さない）
       out.push(a.handoff_state === "failed" ? { ...it, mark } : { ...it, turn: "tantou", who: tantouName, mark });
       continue;
@@ -135,7 +192,7 @@ export function applyActions(items: TurnItem[], actions: StoredAction[], nowMs: 
       hidden += 1;
       continue;
     }
-    out.push({ ...it, mark: { kind: "done", text: "済みにした（明日の朝も赤・黄なら戻る）" } });
+    out.push({ ...it, mark: { kind: "done", text: "済みにした（明日の朝も赤・黄なら戻る）", opId: a.op_id ?? null } });
   }
   // 担当へ移した行は、担当のまとまりの中へ（松野さんの番 → 担当 の順を保つ）
   return { items: [...out.filter((i) => i.turn === "owner"), ...out.filter((i) => i.turn !== "owner")], hidden };

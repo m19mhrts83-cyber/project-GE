@@ -3,7 +3,7 @@
  * 色だけで伝えない: 状態は必ず字（要対応・注意・良好・未定）を添える。
  */
 import type { KpiSignal } from "@/lib/kpi";
-import RowButtons from "./RowButtons";
+import RowButtons, { UndoButton } from "./RowButtons";
 import { FRESH_TEXT, OWNER_NAME, RED_LIST_HREF, type Ban, type Due, type FreshNote, type ScopeCheck, type TileGroup, type TurnItem } from "@/lib/kpiBoards";
 
 export const SIG_TEXT: Record<KpiSignal, string> = { red: "要対応", yellow: "注意", green: "良好", none: "未定" };
@@ -94,19 +94,29 @@ export function TurnRow({ item, buttons }: { item: TurnItem; buttons?: boolean }
   );
   // 押せるのは松野さんの番の行だけ。済みにした行にはもう出さない（渡せなかった行は押し直せる）
   const canPress = buttons && item.turn === "owner" && mark?.kind !== "done";
+  const wrapped = canPress || (buttons && !!mark?.opId);
   const cls = `kb-row sig-${item.sig}${mark ? ` has-mark is-${mark.kind}` : ""}`;
   const row = item.href ? (
-    <a className={cls} href={item.href} data-kb-row data-kb-act={item.action ?? "開く"} {...(canPress ? {} : { "data-kb-item": "" })}>
+    <a className={cls} href={item.href} data-kb-row data-kb-act={item.action ?? "開く"} {...(wrapped ? {} : { "data-kb-item": "", "data-kb-rowid": item.id })}>
       {body}
     </a>
   ) : (
-    <div className={cls} tabIndex={0} data-kb-row {...(canPress ? {} : { "data-kb-item": "" })}>
+    <div className={cls} tabIndex={0} data-kb-row {...(wrapped ? {} : { "data-kb-item": "", "data-kb-rowid": item.id })}>
       {body}
     </div>
   );
+  // 押した後の行（済みにした・渡す手続き中）は、取り消せる
+  const canUndo = buttons && !canPress && !!mark?.opId;
+  if (canUndo)
+    return (
+      <div className="kb-rowwrap" data-kb-item="" data-kb-rowid={item.id}>
+        {row}
+        <UndoButton opId={mark.opId as string} rowId={item.id} />
+      </div>
+    );
   if (!canPress) return row;
   return (
-    <div className="kb-rowwrap" data-kb-item="">
+    <div className="kb-rowwrap" data-kb-item="" data-kb-rowid={item.id}>
       {row}
       <RowButtons rowId={item.id} title={item.title} value={item.value} href={item.href} />
     </div>
@@ -211,7 +221,7 @@ export function NextCard({ item, left, buttons }: { item: TurnItem | null; left:
     </>
   );
   return (
-    <section className={`kb-next sig-${item.sig}`} aria-label="次の一手" data-kb-item="">
+    <section className={`kb-next sig-${item.sig}`} aria-label="次の一手" data-kb-item="" data-kb-rowid={item.id}>
       {item.href ? (
         <a className="kb-next-main" href={item.href} data-kb-row data-kb-act={item.action ?? "開く"}>
           {body}
