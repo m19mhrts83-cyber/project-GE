@@ -6,7 +6,7 @@ import { BAN_MAX, BOARDS, type Ban, type BoardDef, type BoardId } from "@/lib/kp
 import { BigNumber } from "./BoardParts";
 import BoardKeys from "./BoardKeys";
 
-export const boardHref = (id: BoardId) => (id === "todo" ? "/kpi/boards" : `/kpi/boards?b=${id}`);
+export const boardHref = (id: BoardId) => (id === "todo" ? "/kpi" : `/kpi?b=${id}`);
 
 export default function BoardFrame({
   board,
@@ -38,7 +38,7 @@ export default function BoardFrame({
               </strong>
             </a>
           ))}
-          <a className="kb-tab kb-tab-all" href="/kpi">
+          <a className="kb-tab kb-tab-all" href="/kpi/all">
             全部の数字
           </a>
         </nav>

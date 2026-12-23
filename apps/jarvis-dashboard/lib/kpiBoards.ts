@@ -1,5 +1,5 @@
 /**
- * KPI ボード（/kpi/boards・アイテム592・2026-12-23 松野さん決定）— 枚の並び・どの数字がどの枚か・
+ * KPI ボード（/kpi・アイテム592・2026-12-23 松野さん決定）— 枚の並び・どの数字がどの枚か・
  * 「松野さんの番」の決め方をまとめる純関数。読むだけ。値は lib/kpiLoad.ts が集めた物をそのまま使う。
  *
  * 決まり:
@@ -239,7 +239,7 @@ export function turnItems(cards: KpiCard[], extra: BoardExtra = {}): TurnItem[] 
       turn: "owner",
       who: OWNER_NAME,
       due: null,
-      href: "/kpi#decision-volume",
+      href: "/kpi/all#decision-volume",
       action: "候補を見る",
     });
   // 松野さんの番 → 担当。その中は 赤 → 黄、期日を過ぎた物が先
@@ -402,8 +402,8 @@ export const MONTHLY_LABEL = "月1で見る物";
 
 export function tileGroups(cards: KpiCard[]): TileGroup[] {
   const groups: TileGroup[] = [
-    ...BOARDS.filter((b) => b.id !== "todo").map((b) => ({ id: b.id as TileGroup["id"], label: b.label, href: `/kpi/boards?b=${b.id}`, tiles: [] as Tile[] })),
-    { id: "monthly", label: MONTHLY_LABEL, href: "/kpi", tiles: [] },
+    ...BOARDS.filter((b) => b.id !== "todo").map((b) => ({ id: b.id as TileGroup["id"], label: b.label, href: `/kpi?b=${b.id}`, tiles: [] as Tile[] })),
+    { id: "monthly", label: MONTHLY_LABEL, href: "/kpi/all", tiles: [] },
   ];
   for (const c of cards) {
     const g = groups.find((x) => x.id === cardBoard(c.id));

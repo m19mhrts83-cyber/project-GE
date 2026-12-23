@@ -215,7 +215,7 @@ test('前の値が無いカードは前週比の行を出さない。値がた�
 });
 
 test('画面に「前の値なし」の文字を置かない', () => {
-  const src = readFileSync(new URL('../app/kpi/page.tsx', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../app/kpi/all/page.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /の値なし）|前の値なし|前週の値なし/);
 });
 

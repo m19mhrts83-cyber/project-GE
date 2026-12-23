@@ -9,6 +9,10 @@ import { useRouter } from "next/navigation";
  */
 export default function BoardKeys({ boards }: { boards: { key: string; href: string }[] }) {
   const router = useRouter();
+  // 前からあるリンク（/kpi#kpi-… など）は長い画面の中の場所。ボードには # の行き先が無いので、全部の数字へ送る
+  useEffect(() => {
+    if (window.location.hash.length > 1) window.location.replace(`/kpi/all${window.location.search}${window.location.hash}`);
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;

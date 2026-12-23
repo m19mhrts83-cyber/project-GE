@@ -110,5 +110,5 @@ test('大佐へ出す1通: 題・値・開く先・押した時刻だけ', () =>
   assert.match(t, /【KPI ボードから担当に渡す】判断待ちが3日を越えた（13件）/);
   assert.match(t, /押した時刻: 12\/23 21:00/);
   assert.match(t, /\nhttps:\/\/example\.test\/mail\n/);
-  assert.match(handoffText({ title: null, value: null, href: null, created_at: '2026-12-23T21:00:00+09:00' }, 'https://example.test'), /https:\/\/example\.test\/kpi\/boards/);
+  assert.match(handoffText({ title: null, value: null, href: null, created_at: '2026-12-23T21:00:00+09:00' }, 'https://example.test'), /https:\/\/example\.test\/kpi\n/);
 });

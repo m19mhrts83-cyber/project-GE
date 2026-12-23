@@ -30,7 +30,7 @@ class Handoff(unittest.TestCase):
 
     def test_link_stays_inside_app(self):
         for bad in ("https://evil.example/x", "//evil.example", "", None, "mail"):
-            self.assertEqual(h.safe_href(bad), "/kpi/boards")
+            self.assertEqual(h.safe_href(bad), "/kpi")
         self.assertEqual(h.safe_href("/kpi/red"), "/kpi/red")
         self.assertIn("（題なし）", h.message(row(title=None, value=None))[1])
 

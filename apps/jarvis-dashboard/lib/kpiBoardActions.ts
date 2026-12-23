@@ -143,6 +143,6 @@ export function applyActions(items: TurnItem[], actions: StoredAction[], nowMs: 
 
 /** 大佐へ出す1通の本文（題・値・開く先・押した時刻だけ。取引先名・金額は入れない） */
 export function handoffText(a: { title: string | null; value: string | null; href: string | null; created_at: string }, baseUrl: string): string {
-  const url = a.href ? `${baseUrl.replace(/\/$/, "")}${a.href}` : `${baseUrl.replace(/\/$/, "")}/kpi/boards`;
+  const url = a.href ? `${baseUrl.replace(/\/$/, "")}${a.href}` : `${baseUrl.replace(/\/$/, "")}/kpi`;
   return [`【KPI ボードから担当に渡す】${a.title ?? "（題なし）"}${a.value ? `（${a.value}）` : ""}`, `押した時刻: ${hm(a.created_at)}`, "開く先:", url, "アイテムにして担当へ振ってください。"].join("\n");
 }

@@ -289,7 +289,7 @@ export type KpiExtra = {
 };
 
 /**
- * KPI の数字を全部読む（今の長い画面 app/kpi/page.tsx と、ボード app/kpi/boards が同じ元を使う）。
+ * KPI の数字を全部読む（ボード app/kpi/page.tsx と、長い画面 app/kpi/all/page.tsx が同じ元を使う）。
  * 中身は app/kpi/page.tsx にあった読み込みをそのまま移した物（アイテム592）。
  */
 export async function loadKpi() {
@@ -400,7 +400,7 @@ export async function loadKpi() {
   const meta = new Map((metaRes.data || []).map((m) => [m.key as string, m as { value: string; updated_at: string | null }]));
 
   const cards: KpiCard[] = [];
-  /** ボード（app/kpi/boards）が使う中身。カードの文字にまとめる前の数（読めなかった所は入らない） */
+  /** ボード（app/kpi/page.tsx）が使う中身。カードの文字にまとめる前の数（読めなかった所は入らない） */
   const extra: KpiExtra = {};
 
   /* 1. 判断の割合 */
@@ -533,7 +533,7 @@ export async function loadKpi() {
       source: "Supabase owner_decisions（全入口）＋ metrics kpi_decision_ask_day／sync_meta kpi_decision_volume（Mac の scripts/jarvis_kpi_decision_volume.py・朝の Mac 更新）",
       definition:
         "多いほど良い数ではない。松野さんの判断＝判断ログで松野さんの答えと分かる行（入口: アイテムのボタン・アイテムの文・Slack／Watch DM・チャット・画面のボタン）。AI の事後報告＝decided_by が bot か source_detail が script_… の行（主は社員番号・出どころ）。どちらとも言えない行は数えない。聞いた＝Orca アイテムでボットが出したボタン付きの問い（Slack・チャットで聞いた分は未接続）。待ち＝今 Needs you のアイテム。内訳と任せる候補は下の「判断の量」。",
-      href: "/kpi#decision-volume",
+      href: "/kpi/all#decision-volume",
     });
   }
 
@@ -582,7 +582,7 @@ export async function loadKpi() {
       source: "metrics kpi_todoist_day／sync_meta kpi_todoist_daily（Mac の scripts/jarvis_kpi_todoist_daily.py・朝の Mac 更新。Todoist API v1 の読み取りだけ）",
       definition:
         "残り＝開いているタスク（サブタスク含む・全プロジェクト）。今日は API の実数、過去の日は「今の実数 − その後の新規 ＋ その後の処置」でさかのぼった値（プロジェクト間の移動は反映されない近似）。新規＝その日に入った数。処置＝完了と削除を分け、誰が閉じたか（本人の画面・松野さんのトークンのスクリプト・Jarvis 分身のトークン）も分ける。期日切れ＝期日が今日より前。30日動きなし＝最後の更新が30日より前（今日の値だけ）。題名などの中身は保存しない。",
-      href: "/kpi#todoist-counts",
+      href: "/kpi/all#todoist-counts",
     });
   }
 
@@ -921,7 +921,7 @@ export async function loadKpi() {
       source: "sync_meta.kpi_zaim_link と metrics kpi_zaim_link_ok_ratio（scripts/jarvis_zaim_link_kpi.py・毎日 12:00 の CSV 取込みの後）",
       definition:
         "分母＝Zaim の連携設定ページの全口座（＋名簿にあるが画面で個別に見えない口座）−既知の連携不可−Zaim で非表示の口座−松野さんが「解除」と決めた口座。正常＝更新が閾値内の口座と「手動で続ける」と決めた口座。手動のみ・長期停止は松野さんが決めるまで分母に入れたまま「要判断」。名簿（監視の対象）に無い口座は自動で「名簿外」と数える。決めた区分は Mac の非公開ファイル .jarvis_state/zaim_link_decisions.private.json。送り方: Mac の scripts/jarvis_zaim_link_kpi.py --push。",
-      href: "/kpi?zaim=open#zaim-detail",
+      href: "/kpi/all?zaim=open#zaim-detail",
     });
   }
 
@@ -957,7 +957,7 @@ export async function loadKpi() {
       source: "sync_meta.kpi_portability と metrics kpi_portability_score（Mac の朝の更新が scripts/jarvis_portability_scan.py --push で毎日）",
       definition:
         "個人の値（ホームの絶対パス・メール・電話・Slack/Supabase/Drive の ID・本人家族会社の名前・住所・会員番号）がコードに直書きされていないかを数える。照合する個人の値の一覧は公開リポに置かず、Mac の .env.jarvis_private と私的リポから読む。画面・ログに出すのは件数・パス・種類だけで、当たった値は出さない。A 直書き件数（行×種類）／B 直書きゼロのコードファイルの割合／C コードが読む個人の値の変数のうち見本ファイル（config/personal.example.env）に載っている割合／D 社員・スキル・アプリの資料のうち「人に渡す時に変える所」「入れる物の一覧」の節を両方持つ割合。点＝0.4×B＋0.3×C＋0.3×D。目標は 2026-12-12 に松野さんが決定（2027-03 までに 80点・B 85%・C 95%・D 60%・A 600件以下）。書き方の手本: docs/人に渡せる作り_書き方の手本_20261212.md。",
-      href: "/kpi#portability-detail",
+      href: "/kpi/all#portability-detail",
     });
   }
 
@@ -1493,7 +1493,7 @@ export async function loadKpi() {
       stale: !flowAge || (flowAge.hours ?? 99) > 36,
       source: parts.map((p) => p.f.source).join(" ／ "),
       definition: `Orca のアイテムと Todoist の残タスクを合わせた残数。目標＝どちらもアウト ≧ イン。内訳は下の流れの図（Orca／Todoist）。 ${parts.map((p) => p.f.definition).join(" ")}`,
-      href: "/kpi#flow-orca",
+      href: "/kpi/all#flow-orca",
     });
   }
 

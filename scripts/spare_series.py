@@ -363,7 +363,7 @@ def kpi_items(cards, reds, red_collected, base_url=""):
                 "name": c["name"], "reason": c["label"], "value": c["value"], "value_label": c["value_label"],
                 "goal": c["goal"], "target": c["target"], "updated": c["updated"], "stale": c["stale"],
                 "issue": c["issue"], "owner_wait": c["owner_wait"], "definition": c["definition"],
-                "source": c["source"], "url": base_url + "/kpi#kpi-" + c["card_id"],
+                "source": c["source"], "url": base_url + "/kpi/all#kpi-" + c["card_id"],
                 "detail_url": base_url + c["href"] if (c["href"] or "").startswith("/") else c["href"]}
         (skipped if c["owner_wait"] else items).append(item)
     for r in reds:
