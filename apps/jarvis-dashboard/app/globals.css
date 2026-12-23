@@ -6985,6 +6985,29 @@ a.kb-row:hover { box-shadow: var(--shadow-hover); }
   .kb-dock { position: static; margin: 0; }
   .kb-toast { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 40; justify-content: space-between; font-size: 1rem; }
 }
+/* 直し v2 の 5段目: 燃料計（AI ごとの残り。5時間枠と週枠は別） */
+.kb-fuel-panel { grid-column: 1 / -1; }
+.kb-fuels { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+.kb-fuel { min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-left: 6px solid var(--sig-none); border-radius: 10px; background: #fff; }
+.kb-fuel.is-ok { border-left-color: var(--sig-green); }
+.kb-fuel.is-low { border-left-color: var(--sig-yellow); }
+.kb-fuel.is-empty { border-left-color: var(--sig-red); background: var(--sig-red-bg); }
+.kb-fuel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.kb-fuel-head strong { font-size: 1.15rem; }
+.kb-fuel-verdict { margin: 2px 0 8px; font-size: 0.98rem; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+.kb-fuel-row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) 6.2em; align-items: center; gap: 4px 10px; min-height: 30px; font-size: 0.95rem; }
+.kb-fuel-row + .kb-fuel-row { margin-top: 6px; }
+.kb-fuel-label { color: var(--kb-ink2); }
+.kb-fuel-track { height: 16px; border-radius: 5px; background: var(--sig-none-bg); overflow: hidden; }
+.kb-fuel-row.is-unknown .kb-fuel-track { background: repeating-linear-gradient(135deg, var(--sig-none-bg) 0 6px, transparent 6px 12px); border: 1px dashed var(--sig-none); }
+.kb-fuel-fill { display: block; height: 100%; border-radius: 5px; background: var(--kb-blue); }
+.kb-fuel-num { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kb-fuel-row.is-empty .kb-fuel-num { color: var(--sig-red-ink); }
+.kb-fuel-row.is-unknown .kb-fuel-num, .kb-fuel-row.is-none { color: var(--muted); }
+.kb-fuel-reset { grid-column: 2 / -1; font-size: 0.85rem; color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .kb-fuels { grid-template-columns: 1fr; }
+}
 .kb-foot { margin: 8px 0 0; font-size: 0.85rem; color: var(--muted); }
 /* 2列の時に横が足りない幅（1440 など）: 札を中身の幅にし、期日の無い札は出さず、題と説明に場所を回す */
 @media (max-width: 1600px) {
