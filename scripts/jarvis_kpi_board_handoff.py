@@ -1,41 +1,37 @@
 #!/usr/bin/env python3
-"""KPI ボードの「担当に渡す」を拾って、大佐へ1通出す（アイテム592・2026-12-23 大佐了承）。
+"""KPI ボードの「担当に渡す」を拾う役（アイテム592・2026-12-23 大佐の指示で作り直し）。
 
-流れ（docs/AIエージェントチーム/79_KPIボード_20261223.md の 6〜7）:
-  6. Supabase kpi_board_actions の action=handoff・handoff_state=pending の行を読む
-  7. 1行ごとに `orca orchestration send --to bot:★000特命_シャア大佐 --type handoff` で1通出す
-     - 送れたら handoff_state=sent・handoff_at を書く
-     - 送れなかったら handoff_tries を1つ増やす。3回続けて失敗したら handoff_state=failed（画面の札が赤になる）
+Orca の定時（5分おき）が `check` を precheck に使い、渡す行がある時だけ大佐を起こす。
+大佐は `list --json` で行を読み、アイテムにして担当へ振り、`mark` で結果を書く。
+（docs/AIエージェントチーム/79_KPIボード_20261223.md の 6〜8）
 
-本文に入れるのは 行の題・値・開く先・押した時刻だけ（取引先名・金額は入れない）。
-AI は呼ばない。外への送信・削除はしない（Orca の中の連絡だけ）。
+このプログラムは orca を呼ばない。`orca orchestration send` は Orca のターミナルの外
+（launchd・普通のシェル）からは送り手が決まらず通らないため、送る道そのものを置かない。
+AI は呼ばない。外への送信・削除はしない。書くのは mark の1行だけ。
 
 使い方:
-  python3 scripts/jarvis_kpi_board_handoff.py            # 何を出すかを見るだけ（書かない・送らない）
-  python3 scripts/jarvis_kpi_board_handoff.py --apply    # 実際に出して、行に結果を書く
-定時にするなら launchd で5分おき（登録は PR の点検の後に大佐が行う）。
+  python3 scripts/jarvis_kpi_board_handoff.py check
+      渡す行（action=handoff・handoff_state=pending）の件数だけを出す。
+      1件以上＝exit 0／0件＝exit 1／読めない＝exit 2
+  python3 scripts/jarvis_kpi_board_handoff.py list --json
+      渡す行を JSON で出す（id・row_id・title・value・href・created_at）。読めない＝exit 2
+  python3 scripts/jarvis_kpi_board_handoff.py mark --id <n> --sent
+  python3 scripts/jarvis_kpi_board_handoff.py mark --id <n> --failed --error '<短い理由>'
+      行に結果を書く（handoff_state・handoff_at・handoff_tries・handoff_error）。
+      書けた＝exit 0／その行は書けない（無い・渡す行でない・もう sent）＝exit 1／読めない・書けない＝exit 2
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
-import shutil
-import subprocess
 import sys
-import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 JST = timezone(timedelta(hours=9))
-BOT = "bot:★000特命_シャア大佐"
-BASE_URL = "https://jarvis-dashboard-amber.vercel.app"
-MAX_TRIES = 3
-SEND_TIMEOUT = 60
 TABLE = "kpi_board_actions"
-
-Sender = Callable[[str, str], None]
-
 
 def _hm(iso: str | None) -> str:
     try:
@@ -51,80 +47,44 @@ def safe_href(href: Any) -> str:
     return h if h.startswith("/") and not h.startswith("//") else "/kpi"
 
 
-def message(row: dict[str, Any], base_url: str = BASE_URL) -> tuple[str, str]:
-    """1通の題と本文（apps/jarvis-dashboard/lib/kpiBoardActions.ts の handoffText と同じ形）。"""
-    title = (str(row.get("title") or "").strip() or "（題なし）")[:200]
-    value = (str(row.get("value") or "").strip())[:60]
-    head = f"【KPI ボードから担当に渡す】{title}" + (f"（{value}）" if value else "")
-    body = "\n".join([
-        head,
-        f"押した時刻: {_hm(row.get('created_at'))}",
-        "開く先:",
-        base_url.rstrip("/") + safe_href(row.get("href")),
-        "アイテムにして担当へ振ってください。",
-    ])
-    return f"KPI ボードから: {title}"[:120], body
+LIST_FIELDS = ("id", "row_id", "title", "value", "href", "created_at")
+ERROR_MAX = 300  # 表の handoff_error の長さの上限
 
 
-def find_orca() -> str | None:
-    w = shutil.which("orca")
-    if w:
-        return w
-    for p in (Path.home() / ".local/bin/orca", Path("/usr/local/bin/orca"), Path("/opt/homebrew/bin/orca")):
-        if p.is_file() and os.access(p, os.X_OK):
-            return str(p)
+def list_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """list --json に出す形。決めた項目だけ・開く先は安全な道だけ。"""
+    out = []
+    for r in rows:
+        d = {k: r.get(k) for k in LIST_FIELDS}
+        d["href"] = safe_href(r.get("href"))
+        out.append(d)
+    return out
+
+
+def check_exit(count: int) -> int:
+    """precheck の約束: 1件以上＝0（起こす）／0件＝1（起こさない）。読めない時の 2 は呼び側が返す。"""
+    return 0 if count > 0 else 1
+
+
+def can_mark(row: dict[str, Any] | None) -> str | None:
+    """結果を書いてよい行か。だめなら理由。sent の行は書き換えない（渡し済みを失敗に戻さない）。"""
+    if not row:
+        return "その id の行はありません"
+    if row.get("action") != "handoff":
+        return "「担当に渡す」の行ではありません"
+    if row.get("handoff_state") == "sent":
+        return "もう sent です（書き換えません）"
     return None
 
 
-def orca_sender(orca: str) -> Sender:
-    def send(subject: str, body: str) -> None:
-        fd, bp = tempfile.mkstemp(prefix="kpi_board_handoff_", suffix=".txt")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(body)
-            os.chmod(bp, 0o600)
-            r = subprocess.run([orca, "orchestration", "send", "--to", BOT, "--type", "handoff",
-                                "--subject", subject, "--body-file", bp],
-                               capture_output=True, text=True, timeout=SEND_TIMEOUT)
-            if r.returncode != 0:
-                raise RuntimeError(f"send 失敗 (exit {r.returncode})")
-        finally:
-            try:
-                os.unlink(bp)
-            except OSError:
-                pass
-    return send
-
-
-def plan_update(row: dict[str, Any], error: str | None, now: datetime) -> dict[str, Any]:
-    """送った結果から、行に書く値を決める。失敗は MAX_TRIES 回目で failed。"""
-    if error is None:
-        return {"handoff_state": "sent", "handoff_at": now.astimezone(timezone.utc).isoformat(timespec="seconds"), "handoff_error": None}
-    tries = int(row.get("handoff_tries") or 0) + 1
-    return {"handoff_state": "failed" if tries >= MAX_TRIES else "pending", "handoff_tries": tries, "handoff_error": error[:300]}
-
-
-def run(rows: list[dict[str, Any]], send: Sender, write: Callable[[Any, dict[str, Any]], None], *, apply: bool,
-        now: datetime | None = None, base_url: str = BASE_URL, out: Callable[[str], None] = print) -> dict[str, int]:
-    """pending の行を1通ずつ出す。apply でなければ何も送らず・書かない。"""
-    now = now or datetime.now(JST)
-    n = {"seen": len(rows), "sent": 0, "retry": 0, "failed": 0}
-    for row in rows:
-        subject, body = message(row, base_url)
-        if not apply:
-            out(f"[見るだけ] id={row.get('id')} {subject}")
-            continue
-        err: str | None = None
-        try:
-            send(subject, body)
-        except Exception as e:  # noqa: BLE001 — 1行の失敗で残りを止めない
-            err = f"{type(e).__name__}: {e}"
-        upd = plan_update(row, err, now)
-        write(row.get("id"), upd)
-        key = "sent" if err is None else ("failed" if upd["handoff_state"] == "failed" else "retry")
-        n[key] += 1
-        out(f"id={row.get('id')} → {upd['handoff_state']}" + (f"（{upd.get('handoff_tries')}回目の失敗）" if err else ""))
-    return n
+def plan_mark(row: dict[str, Any], *, sent: bool, error: str | None, now: datetime) -> dict[str, Any]:
+    """mark で行に書く値。試した回数は1つ増やし、試した時刻を handoff_at に入れる。"""
+    return {
+        "handoff_state": "sent" if sent else "failed",
+        "handoff_at": now.astimezone(timezone.utc).isoformat(timespec="seconds"),
+        "handoff_tries": int(row.get("handoff_tries") or 0) + 1,
+        "handoff_error": None if sent else (" ".join(str(error or "").split())[:ERROR_MAX] or "理由なし"),
+    }
 
 
 def _load_env_file() -> None:
@@ -143,44 +103,112 @@ def _load_env_file() -> None:
         return
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="KPI ボードの「担当に渡す」を拾って大佐へ1通出す（AI を呼ばない）")
-    ap.add_argument("--apply", action="store_true", help="実際に出して、行に結果を書く（無ければ見るだけ）")
-    ap.add_argument("--limit", type=int, default=20)
-    ap.add_argument("--orca", default=None, help="orca の場所（無ければ探す）")
-    a = ap.parse_args(argv)
-
+def _client() -> Any | None:
     _load_env_file()
     url = (os.environ.get("JARVIS_SUPABASE_URL") or "").strip()
     key = (os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
     if not url or not key:
         print("JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY が未設定", file=sys.stderr)
-        return 2
-    from supabase import create_client
-
-    sb = create_client(url, key)
+        return None
     try:
-        res = (sb.table(TABLE).select("id,row_id,title,value,href,created_at,handoff_tries")
-               .eq("action", "handoff").eq("handoff_state", "pending").order("created_at").limit(a.limit).execute())
+        from supabase import create_client
+
+        return create_client(url, key)
     except Exception as e:  # noqa: BLE001
-        # 読めない事を「渡す物が無い」と扱わない
-        print(f"{TABLE} を読めませんでした: {type(e).__name__}", file=sys.stderr)
-        return 1
-    rows = list(res.data or [])
-    if not rows:
+        print(f"Supabase につなげませんでした: {type(e).__name__}", file=sys.stderr)
+        return None
+
+
+def _pending(sb: Any, limit: int) -> list[dict[str, Any]]:
+    res = (sb.table(TABLE).select(",".join(LIST_FIELDS))
+           .eq("action", "handoff").eq("handoff_state", "pending").order("created_at").limit(limit).execute())
+    return list(res.data or [])
+
+
+def _unreadable(e: Exception) -> int:
+    # 読めない事を「渡す物が無い」と扱わない
+    print(f"{TABLE} を読めませんでした: {type(e).__name__}", file=sys.stderr)
+    return 2
+
+
+def cmd_check(a: argparse.Namespace) -> int:
+    sb = _client()
+    if sb is None:
+        return 2
+    try:
+        res = sb.table(TABLE).select("id", count="exact").eq("action", "handoff").eq("handoff_state", "pending").limit(1).execute()
+        count = res.count if res.count is not None else len(res.data or [])
+    except Exception as e:  # noqa: BLE001
+        return _unreadable(e)
+    print(count)
+    return check_exit(count)
+
+
+def cmd_list(a: argparse.Namespace) -> int:
+    sb = _client()
+    if sb is None:
+        return 2
+    try:
+        rows = list_rows(_pending(sb, a.limit))
+    except Exception as e:  # noqa: BLE001
+        return _unreadable(e)
+    if a.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+    elif not rows:
         print("渡す行はありません")
-        return 0
-    orca = a.orca or find_orca()
-    if a.apply and not orca:
-        print("orca が見つかりません（何も書いていません）", file=sys.stderr)
+    else:
+        for r in rows:
+            print(f"id={r['id']} {_hm(r['created_at'])} {r['title'] or '（題なし）'}" + (f"（{r['value']}）" if r["value"] else "") + f" {r['href']}")
+    return 0
+
+
+def cmd_mark(a: argparse.Namespace) -> int:
+    sb = _client()
+    if sb is None:
+        return 2
+    try:
+        res = sb.table(TABLE).select("id,action,handoff_state,handoff_tries").eq("id", a.id).limit(1).execute()
+        row = (res.data or [None])[0]
+    except Exception as e:  # noqa: BLE001
+        return _unreadable(e)
+    why = can_mark(row)
+    if why:
+        print(f"id={a.id}: {why}", file=sys.stderr)
         return 1
+    upd = plan_mark(row, sent=a.sent, error=a.error, now=datetime.now(JST))
+    try:
+        done = sb.table(TABLE).update(upd).eq("id", a.id).eq("action", "handoff").neq("handoff_state", "sent").execute()
+    except Exception as e:  # noqa: BLE001
+        print(f"{TABLE} に書けませんでした: {type(e).__name__}", file=sys.stderr)
+        return 2
+    if not (done.data or []):
+        print(f"id={a.id}: 書けた行がありません", file=sys.stderr)
+        return 2
+    print(f"id={a.id} → {upd['handoff_state']}（{upd['handoff_tries']}回目）")
+    return 0
 
-    def write(row_id: Any, upd: dict[str, Any]) -> None:
-        sb.table(TABLE).update(upd).eq("id", row_id).execute()
 
-    n = run(rows, orca_sender(orca) if orca else (lambda s, b: None), write, apply=a.apply)
-    print(f"見た {n['seen']}・出した {n['sent']}・次の回 {n['retry']}・渡せていない {n['failed']}" + ("" if a.apply else "（見るだけ。--apply で出す）"))
-    return 1 if n["failed"] else 0
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="KPI ボードの「担当に渡す」を拾う役（AI も orca も呼ばない）")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("check", help="渡す行の件数だけを出す（1件以上=0・無し=1・読めない=2）").set_defaults(fn=cmd_check)
+    ls = sub.add_parser("list", help="渡す行を出す")
+    ls.add_argument("--json", action="store_true", help="JSON で出す")
+    ls.add_argument("--limit", type=int, default=20)
+    ls.set_defaults(fn=cmd_list)
+    mk = sub.add_parser("mark", help="行に結果を書く")
+    mk.add_argument("--id", type=int, required=True)
+    g = mk.add_mutually_exclusive_group(required=True)
+    g.add_argument("--sent", action="store_true", help="渡せた")
+    g.add_argument("--failed", action="store_true", help="渡せなかった（--error に短い理由）")
+    mk.add_argument("--error", default=None, help="--failed の短い理由（取引先名・金額は書かない）")
+    mk.set_defaults(fn=cmd_mark)
+    a = ap.parse_args(argv)
+    if a.cmd == "mark" and a.failed and not (a.error or "").strip():
+        ap.error("--failed には --error '<短い理由>' が要ります")
+    if a.cmd == "mark" and a.sent and a.error:
+        ap.error("--error は --failed の時だけ")
+    return a.fn(a)
 
 
 if __name__ == "__main__":

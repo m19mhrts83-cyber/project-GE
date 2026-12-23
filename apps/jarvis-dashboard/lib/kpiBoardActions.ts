@@ -1,6 +1,6 @@
 /**
  * KPI ボードのボタン「済み・あとで・担当に渡す」（アイテム592・2026-12-23 大佐了承）— 決まりをまとめた純関数。
- * 書くのは app/actions/kpiBoard.ts、渡すのは Mac の scripts/jarvis_kpi_board_handoff.py。ここは形と効き方だけ。
+ * 書くのは app/actions/kpiBoard.ts、拾うのは Orca の定時＋大佐（scripts/jarvis_kpi_board_handoff.py）。ここは形と効き方だけ。
  *
  * 効き方:
  * - あとで: 次の日の朝 7:00（日本時間）まで一覧から隠す。

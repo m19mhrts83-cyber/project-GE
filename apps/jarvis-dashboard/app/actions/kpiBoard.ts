@@ -4,7 +4,7 @@
  * KPI ボード（/kpi）の行のボタン: 済み・あとで・担当に渡す（アイテム592）。
  * 1押し＝受け皿の表 kpi_board_actions に1行。済み・あとでは owner_decisions（surface=kpi_board）にも1行残す。
  * 表への記録と判断の記録は別々に成否を返す（片方だけ成功を「全部成功」と言わない）。
- * 担当に渡すは pending で入れるだけ。大佐へ出すのは Mac の scripts/jarvis_kpi_board_handoff.py。
+ * 担当に渡すは pending で入れるだけ。拾うのは Orca の定時＋大佐（scripts/jarvis_kpi_board_handoff.py の check・list・mark）。
  * 元の数字・外への送信・削除には触らない。
  */
 import { revalidatePath } from "next/cache";

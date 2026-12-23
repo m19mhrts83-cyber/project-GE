@@ -2,7 +2,7 @@
 -- jarvis-dashboard PJ
 --
 -- 画面（Vercel の server action・ログイン済みの本人だけ）が1押し＝1行を入れる。
--- 「担当に渡す」は Mac の scripts/jarvis_kpi_board_handoff.py が pending の行を拾い、大佐へ1通出して sent にする。
+-- 「担当に渡す」は pending で入る。Orca の定時が scripts/jarvis_kpi_board_handoff.py check で大佐を起こし、大佐がアイテムにして mark で sent を書く。
 -- 入るのは行の id・題・値・開く先・ボタン・時刻だけ（取引先名・金額は入れない。月1の物は一覧に出ないので対象外）。
 -- 読み書きは service role だけ（画面の読み書きも、ログインを確かめた後に service role で行う）。
 

@@ -1,4 +1,4 @@
-"""KPI ボードの「担当に渡す」を拾う役（scripts/jarvis_kpi_board_handoff.py）。ネットワーク・orca は使わない。"""
+"""KPI ボードの「担当に渡す」を拾う役（scripts/jarvis_kpi_board_handoff.py）。ネットワークは使わない。"""
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -17,62 +17,54 @@ def row(i=1, **o):
 
 
 class Handoff(unittest.TestCase):
-    def test_message_has_only_title_value_link_time(self):
-        subject, body = h.message(row(), "https://example.test/")
-        self.assertEqual(subject, "KPI ボードから: 判断待ちが3日を越えた")
-        self.assertEqual(body.splitlines(), [
-            "【KPI ボードから担当に渡す】判断待ちが3日を越えた（13件）",
-            "押した時刻: 12/23 21:00",
-            "開く先:",
-            "https://example.test/mail",
-            "アイテムにして担当へ振ってください。",
-        ])
-
     def test_link_stays_inside_app(self):
         for bad in ("https://evil.example/x", "//evil.example", "", None, "mail"):
             self.assertEqual(h.safe_href(bad), "/kpi")
         self.assertEqual(h.safe_href("/kpi/red"), "/kpi/red")
-        self.assertIn("（題なし）", h.message(row(title=None, value=None))[1])
 
-    def test_to_is_the_coordinator_bot(self):
-        self.assertEqual(h.BOT, "bot:★000特命_シャア大佐")
+    def test_no_way_to_send_remains(self):
+        # 誤って launchd に載せても送れないよう、orca を呼ぶ道そのものを置かない
+        src = Path(h.__file__).read_text(encoding="utf-8")
+        for word in ("subprocess", "--apply", "shutil", '"send"'):
+            self.assertNotIn(word, src)
+        for name in ("orca_sender", "find_orca", "run", "BOT"):
+            self.assertFalse(hasattr(h, name), name)
+        with self.assertRaises(SystemExit):
+            h.main(["--apply"])
 
-    def test_dry_run_sends_and_writes_nothing(self):
-        sent, written, lines = [], [], []
-        n = h.run([row(1), row(2)], lambda s, b: sent.append(s), lambda i, u: written.append(i), apply=False, now=NOW, out=lines.append)
-        self.assertEqual((sent, written), ([], []))
-        self.assertEqual(n, {"seen": 2, "sent": 0, "retry": 0, "failed": 0})
-        self.assertEqual(len(lines), 2)
+    def test_check_exit_codes(self):
+        self.assertEqual([h.check_exit(n) for n in (0, 1, 5)], [1, 0, 0])
 
-    def test_sent_marks_row(self):
-        written = {}
-        n = h.run([row(7)], lambda s, b: None, lambda i, u: written.update({i: u}), apply=True, now=NOW, out=lambda s: None)
-        self.assertEqual(n["sent"], 1)
-        self.assertEqual(written[7]["handoff_state"], "sent")
-        self.assertEqual(written[7]["handoff_at"], "2026-12-23T12:10:00+00:00")
+    def test_list_rows_has_only_the_agreed_fields_and_safe_link(self):
+        out = h.list_rows([row(3, href="https://evil.example/x", handoff_tries=2, handoff_error="x", idem_key="k")])
+        self.assertEqual(list(out[0]), ["id", "row_id", "title", "value", "href", "created_at"])
+        self.assertEqual((out[0]["id"], out[0]["row_id"], out[0]["title"], out[0]["value"]), (3, "owner_wait", "判断待ちが3日を越えた", "13件"))
+        self.assertEqual(out[0]["href"], "/kpi")
+        self.assertEqual(h.list_rows([row(4)])[0]["href"], "/mail")
+        self.assertEqual(h.list_rows([]), [])
 
-    def test_failure_retries_then_fails_on_third(self):
-        def boom(s, b):
-            raise RuntimeError("send 失敗 (exit 1)")
+    def test_mark_sent(self):
+        upd = h.plan_mark({"handoff_tries": 0}, sent=True, error=None, now=NOW)
+        self.assertEqual(upd, {"handoff_state": "sent", "handoff_at": "2026-12-23T12:10:00+00:00", "handoff_tries": 1, "handoff_error": None})
 
-        written = {}
-        n = h.run([row(1, handoff_tries=0), row(2, handoff_tries=2)], boom, lambda i, u: written.update({i: u}), apply=True, now=NOW, out=lambda s: None)
-        self.assertEqual((written[1]["handoff_state"], written[1]["handoff_tries"]), ("pending", 1))
-        self.assertEqual((written[2]["handoff_state"], written[2]["handoff_tries"]), ("failed", 3))
-        self.assertIn("send 失敗", written[2]["handoff_error"])
-        self.assertEqual((n["retry"], n["failed"], n["sent"]), (1, 1, 0))
+    def test_mark_failed_keeps_a_short_one_line_reason(self):
+        upd = h.plan_mark({"handoff_tries": 2}, sent=False, error="アイテムを\n作れなかった " + "x" * 400, now=NOW)
+        self.assertEqual((upd["handoff_state"], upd["handoff_tries"], upd["handoff_at"]), ("failed", 3, "2026-12-23T12:10:00+00:00"))
+        self.assertTrue(upd["handoff_error"].startswith("アイテムを 作れなかった x"))
+        self.assertEqual(len(upd["handoff_error"]), h.ERROR_MAX)
+        self.assertEqual(h.plan_mark({}, sent=False, error="  ", now=NOW)["handoff_error"], "理由なし")
 
-    def test_one_failure_does_not_stop_the_rest(self):
-        calls = []
+    def test_only_handoff_rows_not_yet_sent_can_be_marked(self):
+        self.assertIsNone(h.can_mark({"action": "handoff", "handoff_state": "pending"}))
+        self.assertIsNone(h.can_mark({"action": "handoff", "handoff_state": "failed"}))
+        for bad in (None, {"action": "done", "handoff_state": None}, {"action": "handoff", "handoff_state": "sent"}):
+            self.assertIsNotNone(h.can_mark(bad))
 
-        def flaky(s, b):
-            calls.append(s)
-            if len(calls) == 1:
-                raise RuntimeError("x")
-
-        written = {}
-        h.run([row(1), row(2)], flaky, lambda i, u: written.update({i: u}), apply=True, now=NOW, out=lambda s: None)
-        self.assertEqual((written[1]["handoff_state"], written[2]["handoff_state"]), ("pending", "sent"))
+    def test_mark_needs_exactly_one_result_and_a_reason_for_failed(self):
+        for argv in (["mark", "--id", "1"], ["mark", "--id", "1", "--sent", "--failed"], ["mark", "--id", "1", "--failed"],
+                     ["mark", "--id", "1", "--sent", "--error", "x"], ["mark", "--sent"], []):
+            with self.assertRaises(SystemExit, msg=argv):
+                h.main(argv)
 
 
 if __name__ == "__main__":
