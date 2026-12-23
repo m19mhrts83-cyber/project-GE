@@ -409,7 +409,7 @@ export function tileGroups(cards: KpiCard[]): TileGroup[] {
     const g = groups.find((x) => x.id === cardBoard(c.id));
     if (!g) continue;
     const noSource = c.state === "unconnected" || c.state === "preparing";
-    g.tiles.push({ id: c.id, name: c.id.startsWith("project_") ? c.name.replace(/^プロジェクト：/, "") : c.name.split(/[（：]/)[0], value: noSource ? NO_SOURCE : c.value, sig: kpiSignal(c), href: c.href ?? g.href });
+    g.tiles.push({ id: c.id, name: c.id.startsWith("project_") ? c.name.replace(/^プロジェクト：/, "") : c.name.split(/[（：]/)[0], value: noSource ? NO_SOURCE : c.value, sig: kpiSignal(c), href: `/kpi/metric/${encodeURIComponent(c.id)}` });
   }
   return groups.filter((g) => g.tiles.length);
 }
@@ -459,4 +459,16 @@ export function redRows(views: RedView[], lineDays: number, stageLabel: Record<s
     })),
     rest: Math.max(0, open.length - top),
   };
+}
+
+/* ---------- 掘り下げ（1つの数字の画面）: 決め方と元 ---------- */
+
+/** 目標・鮮度・元・定義を、空の物は出さずに並べる。定義がまだ案の時は目標にそう書く */
+export function drillFacts(c: Pick<KpiCard, "target" | "draft" | "freshness" | "stale" | "source" | "definition">): { label: string; text: string }[] {
+  return [
+    { label: "目標", text: c.target ? `${c.target}${c.draft ? "（定義案。決めるのは松野さん）" : ""}` : "" },
+    { label: "鮮度", text: c.freshness ? `${c.freshness}${c.stale ? "（古い・欠けあり）" : ""}` : "" },
+    { label: "データ元", text: c.source },
+    { label: "定義", text: c.definition },
+  ].filter((f) => f.text);
 }
