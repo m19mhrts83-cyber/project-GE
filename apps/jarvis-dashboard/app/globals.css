@@ -7008,6 +7008,48 @@ a.kb-row:hover { box-shadow: var(--shadow-hover); }
 @media (max-width: 700px) {
   .kb-fuels { grid-template-columns: 1fr; }
 }
+/* 直し v2 の 4段目: キー盤（1依頼＝1キー。縁の色と文字の両方で状態を出す） */
+.kk-stale { margin-left: 8px; padding: 2px 10px; border-radius: 999px; background: var(--sig-yellow-bg); color: var(--sig-yellow-ink); font-size: 0.85rem; }
+.kk-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.kk-filter { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 16px; border: 2px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+.kk-filter strong { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.kk-filter.is-owner { border-color: var(--sig-red); }
+.kk-filter.is-stalled { border-color: var(--sig-yellow); }
+.kk-filter.is-working { border-color: var(--sig-green); }
+.kk-filter.is-on { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 700; }
+.kk-filter:focus-visible, .kk-pager .kb-btn:focus-visible { outline: 4px solid var(--kb-blue); outline-offset: 2px; }
+.kk-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; }
+.kk-cell { min-width: 0; }
+.kk-key { display: grid; grid-template-rows: auto 1fr auto; gap: 4px; height: 100%; min-height: 112px; padding: 8px 10px; border: 4px solid var(--sig-none, #a8a29e); border-radius: 12px; background: var(--card); color: var(--ink); text-decoration: none; scroll-margin: 90px 0 96px; }
+.kk-key.is-red { border-color: var(--sig-red); }
+.kk-key.is-yellow { border-color: var(--sig-yellow); }
+.kk-key.is-green { border-color: var(--sig-green); }
+.kk-key.is-gray { border-color: #a8a29e; }
+.kk-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.kk-num { font-weight: 800; font-variant-numeric: tabular-nums; }
+.kk-word { padding: 1px 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; white-space: nowrap; background: var(--sig-none-bg); color: var(--ink); }
+.kk-key.is-red .kk-word { background: var(--sig-red); color: #fff; }
+.kk-key.is-yellow .kk-word { background: var(--sig-yellow-bg); color: var(--sig-yellow-ink); }
+.kk-key.is-green .kk-word { background: var(--sig-green-bg); color: var(--sig-green); }
+.kk-title { font-size: 0.92rem; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.kk-mark { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 0.8rem; color: var(--kb-ink2); }
+.kk-mark small { color: var(--muted); font-variant-numeric: tabular-nums; }
+a.kk-key:hover { background: color-mix(in srgb, var(--kb-blue) 6%, var(--card)); }
+.kk-key:focus { outline: none; }
+.kk-key:focus-visible, .kk-key.is-sel { outline: 4px solid var(--kb-blue); outline-offset: 2px; box-shadow: 0 0 0 8px color-mix(in srgb, var(--kb-blue) 22%, transparent); }
+.kk-pager { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 14px 0 0; font-variant-numeric: tabular-nums; }
+.kk-touch-note { display: none; }
+@media (max-width: 1500px) { .kk-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .kk-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 700px), (hover: none) and (pointer: coarse) {
+  /* 指で使う画面: 番号と題と印を並べるだけ（開く先は無い） */
+  .kk-grid { grid-template-columns: 1fr; gap: 6px; }
+  .kk-key { min-height: 0; grid-template-rows: none; grid-template-columns: 4.2em minmax(0, 1fr); gap: 2px 10px; border-width: 0 0 0 6px; border-radius: 8px; padding: 8px 10px; }
+  .kk-top { flex-direction: column; align-items: flex-start; grid-row: 1 / span 2; }
+  .kk-title { -webkit-line-clamp: 3; }
+  .kk-key.is-sel { outline: none; box-shadow: none; }
+  .kk-touch-note { display: block; }
+}
 .kb-foot { margin: 8px 0 0; font-size: 0.85rem; color: var(--muted); }
 /* 2列の時に横が足りない幅（1440 など）: 札を中身の幅にし、期日の無い札は出さず、題と説明に場所を回す */
 @media (max-width: 1600px) {

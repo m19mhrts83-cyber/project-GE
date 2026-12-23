@@ -2,12 +2,11 @@
  * KPI ボードの枠（アイテム592）: 見出し・枚のタブ（数字＝松野さんの番の数）・結論の1行・大きな数字3つ・中身・画面下の案内帯（今使えるキー）。
  */
 import type { ReactNode } from "react";
-import { BAN_MAX, BOARDS, type Ban, type BoardDef, type BoardId } from "@/lib/kpiBoards";
+import { BAN_MAX, type Ban, type BoardDef, type BoardId } from "@/lib/kpiBoards";
 import { BigNumber } from "./BoardParts";
 import BoardKeys from "./BoardKeys";
+import BoardTabs, { BOARD_STOPS } from "./BoardTabs";
 import BoardToast from "./BoardToast";
-
-export const boardHref = (id: BoardId) => (id === "todo" ? "/kpi" : `/kpi?b=${id}`);
 
 export default function BoardFrame({
   board,
@@ -31,20 +30,7 @@ export default function BoardFrame({
     <div className="kpi-page kb">
       <header className="kb-head">
         <h1>KPI</h1>
-        <nav className="kb-tabs" aria-label="ボードを選ぶ">
-          {BOARDS.map((b) => (
-            <a key={b.id} className={`kb-tab${b.id === board.id ? " is-on" : ""}`} href={boardHref(b.id)} aria-current={b.id === board.id ? "page" : undefined} data-kb-label={`「${b.label}」の枚を開く`}>
-              <kbd>{b.key}</kbd>
-              <span>{b.label}</span>
-              <strong className={counts[b.id] ? "has" : ""} title="松野さんの番の数">
-                {counts[b.id]}
-              </strong>
-            </a>
-          ))}
-          <a className="kb-tab kb-tab-all" href="/kpi/all" data-kb-label="全部の数字（長い画面）を開く">
-            全部の数字
-          </a>
-        </nav>
+        <BoardTabs current={board.id} counts={counts} />
         <span className="kb-updated">{updated}</span>
       </header>
       {hero ?? (
@@ -64,7 +50,7 @@ export default function BoardFrame({
       </p>
       <div className="kb-dock">
         <BoardToast />
-        <BoardKeys boards={BOARDS.map((b) => ({ key: b.key, href: boardHref(b.id) }))} index={BOARDS.findIndex((b) => b.id === board.id)} />
+        <BoardKeys boards={BOARD_STOPS} index={BOARD_STOPS.findIndex((b) => b.key === board.key)} />
       </div>
     </div>
   );
