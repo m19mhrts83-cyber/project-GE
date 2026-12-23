@@ -10,8 +10,13 @@
  *   APP_URL        … アプリURL。type=approval では必須。registration / password_reset では任意
  *   SENDER_NAME    … 差出人の表示名（任意。既定「神・大家さん倶楽部 事務局」）
  *   REPLY_TO       … 返信先アドレス（任意。事務局アドレスを入れる。未設定なら返信先は送信元のまま）
- *   ※ 送信元アドレスそのものは、このスクリプトを実行する Google アカウントになる。
- *     事務局アドレスから送るには、事務局アカウントでデプロイし直す（運用手順の運営移管チェックリスト）。
+ *   FROM_ADDRESS   … 送信元アドレス（任意。2026-12-23）。実行アカウントの Gmail に「他のアドレスから送信」で
+ *                    登録済みのアドレスだけ使える（GmailApp.getAliases() にあるか確かめる）。未設定なら従来どおり
+ *                    MailApp で、送信元は実行アカウント。設定したのに別名に無い時も送信は止めず MailApp で送る（ログに残す）。
+ *   ※ 送信元アドレスそのものは、FROM_ADDRESS を使わない限り、このスクリプトを実行する Google アカウントになる。
+ *     事務局アドレスから送るには、事務局アカウントでデプロイし直す（運用手順の運営移管チェックリスト）か、
+ *     実行アカウントの別名に事務局アドレスを登録して FROM_ADDRESS に入れる。
+ *     FROM_ADDRESS を使うと GmailApp の権限（Gmail の送信）を初回に承認し直す必要がある。
  *
  * POST JSON:
  *   { secret, email, type?, member_no?, registered_at?, note?, ... }
@@ -395,7 +400,28 @@ function sendMail_(to, subject, parts) {
   var sender = senderOptions_();
   if (sender.name) mail.name = sender.name;
   if (sender.replyTo) mail.replyTo = sender.replyTo;
+  if (sender.from && fromAliasAvailable_(sender.from)) {
+    // 事務局アドレスから送る（2026-12-23）。GmailApp だけが from を指定できる（MailApp は実行アカウント固定）
+    var opts = { htmlBody: mail.htmlBody, from: sender.from };
+    if (mail.name) opts.name = mail.name;
+    if (mail.replyTo) opts.replyTo = mail.replyTo;
+    GmailApp.sendEmail(to, subject, mail.body, opts);
+    return;
+  }
   MailApp.sendEmail(mail);
+}
+
+/** FROM_ADDRESS が実行アカウントの「他のアドレスから送信」に登録済みか。無ければ従来の送信元で送る（止めない）。 */
+function fromAliasAvailable_(from) {
+  var want = String(from || '').trim().toLowerCase();
+  if (!want) return false;
+  var aliases = GmailApp.getAliases() || [];
+  for (var i = 0; i < aliases.length; i++) {
+    if (String(aliases[i]).trim().toLowerCase() === want) return true;
+  }
+  // 実行アカウント自身のアドレスなら from 指定は要らない（MailApp と同じ送信元）
+  console.warn('FROM_ADDRESS が別名に登録されていないため、実行アカウントから送ります');
+  return false;
 }
 
 /** 差出人名・返信先（2026-11-20 運営依頼: 神大家事務局から届いて見えるように） */
@@ -406,7 +432,8 @@ function senderOptions_() {
   var props = PropertiesService.getScriptProperties();
   var name = String(props.getProperty('SENDER_NAME') || DEFAULT_SENDER_NAME_).trim();
   var replyTo = String(props.getProperty('REPLY_TO') || DEFAULT_REPLY_TO_).trim();
-  return { name: name, replyTo: replyTo };
+  var from = String(props.getProperty('FROM_ADDRESS') || '').trim();
+  return { name: name, replyTo: replyTo, from: from };
 }
 
 function escapeHtml_(s) {
