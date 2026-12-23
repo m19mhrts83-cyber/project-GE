@@ -1,30 +1,63 @@
 #!/usr/bin/env python3
 """S9 管理会社開拓リスト — Excel 取込・状態・生存確認。
 
+目的:
+  空室対策で声をかける管理会社の台帳を、Excel の一覧から取り込み、次に連絡する先を選び、
+  連絡・生存確認の結果を印として残す。送信そのものはしない（JSON を出すだけ）。
+
 正本: Supabase kurashift_re_mgmt_vendors（JARVIS_VENDOR_LEDGER_BACKEND=supabase）。
 YAML 台帳は廃止（2026-12-09）。Excel 正本（空室一括送信）は壊さない。
 
-  cd ~/git-repos
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_mgmt_vendor_list.py --summary
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_mgmt_vendor_list.py \\
-    --import-xlsx ".../★管理会社一覧.xlsx" --merge
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_mgmt_vendor_list.py --next 2
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_mgmt_vendor_list.py \\
+入力:
+  --import-xlsx の Excel（既定の置き場は下の設定の順で決める）／--merge-append の YAML
+  台帳（Supabase。env が無い時は config/kurashift_mgmt_vendor_list.yaml か見本 YAML）
+出力:
+  標準出力に JSON（--import-xlsx は最後に MGMT_VENDOR_LIST_RESULT:{...} の1行も出す）。
+  --mark / --mark-alive / --import-xlsx / --merge-append / --backfill-lanes は台帳へ書く
+  （--dry-run なら書かない）。書いた時だけ __main__ が GHA 見守り用 Secret へ追従する
+  （jarvis_vendor_list_secret_sync。--dry-run・GHA 内・JARVIS_VENDOR_LIST_SECRET_SYNC_DISABLE=1 では何もしない）。
+終了コード: 0 成功／1 --mark・--mark-alive・--merge-append の失敗
+
+必要な設定（名前は config/personal.example.env。実値は .env.jarvis_private を source して渡す）:
+  JARVIS_VENDOR_LEDGER_BACKEND=supabase と JARVIS_SUPABASE_URL／JARVIS_SUPABASE_SERVICE_ROLE_KEY
+    … 台帳の読み書き（値は環境変数から読むだけ。表示・ログに出さない）
+  KURASHIFT_MGMT_VENDOR_XLSX … 取込む Excel（任意。無ければ JARVIS_ONEDRIVE_ROOT、
+    それも無ければ $HOME/Library/CloudStorage/OneDrive-個人用 の下の従来の場所）
+  OWNER_NAME … 件名「…所有している〇〇です」の呼び名（環境変数 → .env.jarvis_private の順。
+    無ければ「オーナー」にして stderr に1行）
+  MGMT_SHARE_URL_COMMON／MGMT_SHARE_URL_KITA／MGMT_SHARE_URL_MIDORI … 案内の共有フォルダ
+    （任意。無ければ config/kurashift_mgmt_share_folders.yaml の template_defaults）
+  KURASHIFT_MGMT_LANE_TEXT_JSON … レーンごとの地域の言い方（任意。例
+    {"kita_shiga": {"area_phrase": "〇〇市△区（□□駅周辺）", "subject_area": "〇〇市△区"}}。
+    無ければ従来の既定）
+  携帯番号は非公開設定 config/owner_contact.private.json（jarvis_private_config）から読む。
+
+画面: ブラウザは開かない（画面なし・SSH・launchd でそのまま動く。headless の切替は不要）。
+
+実行例（リポの checkout で。Python は PyYAML・supabase・openpyxl の入った物。既出の JARVIS_PYTHON_MAC）:
+  set -a; source .env.jarvis_private; set +a
+  PY="${JARVIS_PYTHON_MAC:-python3}"
+  "$PY" scripts/jarvis_kurashift_mgmt_vendor_list.py --summary
+  "$PY" scripts/jarvis_kurashift_mgmt_vendor_list.py --import-xlsx --merge --dry-run
+  "$PY" scripts/jarvis_kurashift_mgmt_vendor_list.py --import-xlsx "path/to/一覧.xlsx" --merge
+  "$PY" scripts/jarvis_kurashift_mgmt_vendor_list.py --next 2
+  "$PY" scripts/jarvis_kurashift_mgmt_vendor_list.py \\
     --mark ID --status contacted --note "Web送信"
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_mgmt_vendor_list.py \\
+  "$PY" scripts/jarvis_kurashift_mgmt_vendor_list.py \\
     --mark-alive ID --alive-status ok --alive-method phone
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_mgmt_vendor_list.py --alive-queue --limit 2
+  "$PY" scripts/jarvis_kurashift_mgmt_vendor_list.py --alive-queue --limit 2
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
@@ -33,6 +66,7 @@ import yaml
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 import jarvis_private_config as private_config  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
 
 from jarvis_vendor_url_lib import (  # noqa: E402
     normalize_vendor_urls,
@@ -51,11 +85,29 @@ LIST_PATH = REPO / "config" / "kurashift_mgmt_vendor_list.yaml"
 EXAMPLE_PATH = REPO / "config" / "kurashift_mgmt_vendor_list.example.yaml"
 SHARE_CFG_PATH = REPO / "config" / "kurashift_mgmt_share_folders.yaml"
 
-DEFAULT_XLSX = Path(
-    "/Users/matsunomasaharu2/Library/CloudStorage/OneDrive-個人用/"
+XLSX_ENV = "KURASHIFT_MGMT_VENDOR_XLSX"
+ONEDRIVE_ROOT_ENV = "JARVIS_ONEDRIVE_ROOT"
+ONEDRIVE_ROOT_DEFAULT = Path("Library/CloudStorage/OneDrive-個人用")
+XLSX_REL_DEFAULT = Path(
     "215_神・大家さん倶楽部/20_【空室対策】【修繕】【売却】/"
     "21_【空室対策】募集,ステージング,物件管理/★管理会社一覧.xlsx"
 )
+LANE_TEXT_ENV = "KURASHIFT_MGMT_LANE_TEXT_JSON"
+OWNER_NAME_FALLBACK = "オーナー"
+
+
+def default_xlsx(
+    env: Mapping[str, str] | None = None, home: Path | None = None
+) -> Path:
+    """取込む Excel: KURASHIFT_MGMT_VENDOR_XLSX → JARVIS_ONEDRIVE_ROOT/従来の相対 → $HOME の OneDrive。"""
+    env = os.environ if env is None else env
+    val = (env.get(XLSX_ENV) or "").strip()
+    if val:
+        return Path(val).expanduser()
+    root = (env.get(ONEDRIVE_ROOT_ENV) or "").strip()
+    base = Path(root).expanduser() if root else (home or Path.home()) / ONEDRIVE_ROOT_DEFAULT
+    return base / XLSX_REL_DEFAULT
+
 
 STATUSES = frozenset(
     {"pending", "contacted", "replied", "skip", "discovered", "invalid"}
@@ -66,6 +118,56 @@ AREA_PHRASE = {
     "midori_caramel": "名古屋市緑区（キャラメル）",
     "both": "名古屋市北区（志賀本通）および緑区",
 }
+# 件名「【空室対策のご相談】<subject_area>にアパートを所有している<呼び名>です」の地域
+SUBJECT_AREA = {
+    "kita_shiga": "名古屋市北区",
+    "midori_caramel": "名古屋市緑区",
+    "both": "名古屋市北区",
+}
+
+
+def lane_texts(env: Mapping[str, str] | None = None) -> dict[str, dict[str, str]]:
+    """レーンごとの area_phrase／subject_area。KURASHIFT_MGMT_LANE_TEXT_JSON で上書き（無ければ既定）。
+
+    JSON が壊れている・型が違う時は既定のまま（中身はログに出さない）。
+    """
+    env = os.environ if env is None else env
+    out = {
+        lane: {"area_phrase": AREA_PHRASE[lane], "subject_area": SUBJECT_AREA[lane]}
+        for lane in AREA_PHRASE
+    }
+    raw = (env.get(LANE_TEXT_ENV) or "").strip()
+    if not raw:
+        return out
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        print(f"# {LANE_TEXT_ENV} を JSON として読めないので既定を使う", file=sys.stderr)
+        return out
+    if not isinstance(data, dict):
+        return out
+    for lane, row in data.items():
+        if lane not in out or not isinstance(row, dict):
+            continue
+        for key in ("area_phrase", "subject_area"):
+            val = row.get(key)
+            if isinstance(val, str) and val.strip():
+                out[lane][key] = val.strip()
+    return out
+
+
+def owner_name() -> str:
+    """件名の呼び名。OWNER_NAME（環境変数 → .env.jarvis_private）。無ければ「オーナー」。"""
+    name = personal_value("OWNER_NAME").strip()
+    if not name:
+        print("# OWNER_NAME が未設定のため件名の呼び名を「オーナー」にした", file=sys.stderr)
+        return OWNER_NAME_FALLBACK
+    return name
+
+
+def precheck_subject(lane: str, owner: str, texts: dict[str, dict[str, str]]) -> str:
+    area = (texts.get(lane) or texts["kita_shiga"])["subject_area"]
+    return f"【空室対策のご相談】{area}にアパートを所有している{owner}です"
 
 
 # 同じ宛先に二重送信しないための判定（S2 の系列重複ルールを S9 にも適用）
@@ -107,8 +209,6 @@ def today_jst() -> str:
 
 def load_share_urls() -> dict[str, str]:
     """MGMT_SHARE_URL_* または kurashift_mgmt_share_folders.yaml。"""
-    import os
-
     out = {
         "common": (os.environ.get("MGMT_SHARE_URL_COMMON") or "").strip(),
         "kita_shiga": (os.environ.get("MGMT_SHARE_URL_KITA") or "").strip(),
@@ -748,6 +848,8 @@ def next_pending(
     except private_config.PrivateConfigError as e:
         print(f"# {e}", file=sys.stderr)
         owner_phone = ""
+    owner = owner_name()
+    texts = lane_texts()
 
     def enrich(v: dict[str, Any]) -> dict[str, Any]:
         pl = str(v.get("property_lane") or "kita_shiga")
@@ -758,15 +860,11 @@ def next_pending(
             **normalize_vendor_urls(v),
             "contact_route": route_key(v),
             "precheck": {
-                "area_phrase": AREA_PHRASE.get(pl, AREA_PHRASE["kita_shiga"]),
+                "area_phrase": (texts.get(pl) or texts["kita_shiga"])["area_phrase"],
                 "property_folder_url": prop_url,
                 "common_folder_url": share.get("common") or "",
                 "owner_phone": owner_phone,
-                "subject": (
-                    "【空室対策のご相談】名古屋市緑区にアパートを所有している松野です"
-                    if pl == "midori_caramel"
-                    else "【空室対策のご相談】名古屋市北区にアパートを所有している松野です"
-                ),
+                "subject": precheck_subject(pl, owner, texts),
             },
         }
 
@@ -996,7 +1094,7 @@ def backfill_lanes(*, dry_run: bool) -> dict[str, Any]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--summary", action="store_true")
-    ap.add_argument("--import-xlsx", metavar="PATH", nargs="?", const=str(DEFAULT_XLSX))
+    ap.add_argument("--import-xlsx", metavar="PATH", nargs="?", const=str(default_xlsx()))
     ap.add_argument("--merge", action="store_true", default=True)
     ap.add_argument("--no-merge", action="store_true")
     ap.add_argument("--next", type=int, default=0)
