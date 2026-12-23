@@ -12,7 +12,8 @@
 - ルール: Drive 直下 91_ルール/（家ルール例・Cursor ルール・チーム設定・運用コマンド一覧）
 - 内容が同じファイルは書かない。Drive にしか無いファイル（outbox/ など）は消さない
 - 秘密っぽい名前（env／secret／token／credential）・非公開リポ側の *.private.*・大きいファイル（20MB 超）は写さない
-- 同期衝突の「名前 2.md」等を見つけたら #ops に知らせる（消さない）。`_競合退避/` に移した物は数えない
+- 同期衝突の「名前 2.md」等を見つけたら #ops に知らせる（消さない）。`_競合退避/` に移した物は数えない。
+  0件に戻った時は一度だけ🟢を出す（KPI の赤のカードが閉じるように・2026-12-23 アイテム589）
 - 衝突を作らない書き方（2026-12-21、アイテム571）: 同じ中身なら書かない・Drive 側が読めなければ
   上書きしない・その場で書く（消して作り直さない）・日時を古く戻さない・書き手は同時に1つ
   （status_sync と共通のロック）・子ワークツリーからは書かない（古い版で上書きしないため。
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import filecmp
+import json
 import re
 import os
 import subprocess
@@ -129,30 +131,72 @@ def find_conflicts(root: Path) -> list[Path]:
     )
 
 
+# 前回の件数（0件に戻った時に一度だけ🟢を出すため。Git に入らない .jarvis_state/）
+CONFLICT_STATE = REPO / ".jarvis_state" / "agent_hub_drive_conflicts.json"
+CONFLICT_HEAD = "【ops】Drive ★AIエージェントチーム 競合ファイル"
+
+
+def _post_ops(text: str) -> bool:
+    try:
+        r = subprocess.run(
+            [sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"), "--channel", "ops", "--agent", "000", "--text", text],
+            check=False,
+            timeout=60,
+        )
+        return r.returncode == 0
+    except Exception as e:  # 通知失敗で同期自体は落とさない
+        print(f"{LOG}: #ops 通知失敗: {e}", file=sys.stderr)
+        return False
+
+
+def _last_count() -> int | None:
+    try:
+        return int(json.loads(CONFLICT_STATE.read_text(encoding="utf-8")).get("count"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def _save_count(n: int) -> None:
+    try:
+        CONFLICT_STATE.parent.mkdir(parents=True, exist_ok=True)
+        CONFLICT_STATE.write_text(json.dumps({"count": n}, ensure_ascii=False), encoding="utf-8")
+    except OSError as e:
+        print(f"{LOG}: 件数の記録に失敗: {e}", file=sys.stderr)
+
+
+def conflict_message(rels: list[str]) -> str:
+    """#ops の文面。判定の行を明示する（【ops】だけだと 0件でも🔴と推定されるため）。
+    見出しの件数は KPI /kpi/red の鍵から外れる（jarvis_red_streaks.norm_head）ので、🔴と🟢が同じ信号になる。"""
+    if not rels:
+        return f"{CONFLICT_HEAD} 0 件\n判定: 🟢 回っています — 競合の写しは残っていません（_競合退避/ は数えない）"
+    return (
+        f"{CONFLICT_HEAD} {len(rels)} 件\n判定: 🔴 要対応\n"
+        + "\n".join(f"・{r}" for r in rels[:8])
+        + ("\n…" if len(rels) > 8 else "")
+        + "\n正は git。重複側を消して統合を（Miss Lemon／Jarvis に依頼可）"
+    )
+
+
 def report_conflicts(conflicts: list[Path], *, dry: bool) -> None:
-    """競合ファイルがあれば一覧を出し、#ops へ短く知らせる（統合・削除はしない）。"""
-    if not conflicts:
-        return
+    """競合ファイルがあれば一覧を出し、#ops へ短く知らせる（統合・削除はしない）。
+    0件に戻った時は一度だけ🟢を出す（赤のカードが閉じるように・2026-12-23 アイテム589）。
+    前回の件数が分からない時（初回）も、0件なら一度だけ🟢を出す。"""
     rels = [str(p.relative_to(DRIVE_HUB)) for p in conflicts]
+    prev = _last_count()
+    if not rels:
+        if prev == 0:
+            return
+        print(f"{LOG}: Drive 競合ファイル 0 件（前回 {prev if prev is not None else '不明'}）", file=sys.stderr)
+        if not dry and _post_ops(conflict_message([])):
+            _save_count(0)
+        return
     print(f"{LOG}: ⚠️ Drive 競合ファイル {len(rels)} 件", file=sys.stderr)
     for r in rels[:20]:
         print(f"  - {r}", file=sys.stderr)
     if dry:
         return
-    text = (
-        f"【ops】Drive ★AIエージェントチーム 競合ファイル {len(rels)} 件\n"
-        + "\n".join(f"・{r}" for r in rels[:8])
-        + ("\n…" if len(rels) > 8 else "")
-        + "\n正は git。重複側を消して統合を（Miss Lemon／Jarvis に依頼可）"
-    )
-    try:
-        subprocess.run(
-            [sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"), "--channel", "ops", "--agent", "000", "--text", text],
-            check=False,
-            timeout=60,
-        )
-    except Exception as e:  # 通知失敗で同期自体は落とさない
-        print(f"{LOG}: #ops 通知失敗: {e}", file=sys.stderr)
+    _post_ops(conflict_message(rels))
+    _save_count(len(rels))
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)

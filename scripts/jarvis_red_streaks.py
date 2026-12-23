@@ -120,7 +120,7 @@ def norm_head(head: str) -> str:
     h = re.sub(r"\s*\d{4}-\d{2}-\d{2}", "", h)
     h = re.sub(r"\s*\d{1,2}/\d{1,2}(?:\s*[（(][月火水木金土日][)）])?(?:\s*\d{1,2}:\d{2})?(?:〜\d{1,2}/\d{1,2})?", "", h)
     h = re.sub(r"｜[^｜]*\d+件$", "", h)
-    h = re.sub(r"\s*\d+件", "件", h)
+    h = re.sub(r"\s*\d+\s*件", "件", h)  # 「競合ファイル 113 件」と「… 100 件」は同じ（2026-12-23 アイテム589）
     h = re.sub(r"（[^）]*(?:\d|からの週)[^）]*）$", "", h)  # 末尾の（12/7(月) からの週…）
     h = re.sub(r"\s+(失敗|停止)$", "", h)
     h = re.sub(r"（確認待ち）$", "", h) if h.startswith("Nody") else h
@@ -252,6 +252,27 @@ def parse_message(text: str) -> list[Obs]:
             if key not in out:
                 out[key] = Obs(key, "red", short(mc.group(4)), "C")
     return list(out.values())
+
+
+COUNT_IN_KEY = re.compile(r"\s*\d+\s+件")
+
+
+def rekey(key: str) -> str:
+    """保存済みの古い鍵を今の鍵にそろえる。件数を空白つきで書いた見出し（「競合ファイル 113 件」）は
+    件数ごとに別の信号になり、0件に戻った🟢でも閉じなかった（2026-12-23 アイテム589）。"""
+    return cap_key(COUNT_IN_KEY.sub("件", key)) if COUNT_IN_KEY.search(key) else key
+
+
+def merged_rows(known: set[str], live: set[str], today: date) -> list[dict[str, Any]]:
+    """鍵をそろえて別の信号にまとまった古い行を閉じる（消さない）。値の欄に、まとめた先の ID を書く。"""
+    rows = []
+    for k in sorted(known - live):
+        nk = rekey(k)
+        if nk != k and nk in live:
+            rows.append({"signal_key": k, "id": signal_id(k), "is_open": False, "over_line": False, "closed_on": today.isoformat(),
+                         "closed_why": "quiet", "latest_line": f"→ {signal_id(nk)} にまとめた（件数違いの同じ信号）",
+                         "updated_at": datetime.now(timezone.utc).isoformat()})
+    return rows
 
 
 def signal_id(key: str) -> str:
@@ -500,10 +521,17 @@ def read_events(since: date) -> list[Event]:
             "GET",
             f"red_signal_events?day=gte.{since.isoformat()}&select=signal_key,ts,day,color&order=ts.asc&offset={page * 1000}&limit=1000",
         ) or []
-        out.extend(Event(r["signal_key"], r["ts"], date.fromisoformat(r["day"]), r["color"]) for r in rows)
+        out.extend(Event(rekey(r["signal_key"]), r["ts"], date.fromisoformat(r["day"]), r["color"]) for r in rows)
         if len(rows) < 1000:
             break
-    return out
+    # 古い鍵の行と今の鍵の行が同じ投稿（ts）を2回数えないように
+    seen: set[tuple[str, str]] = set()
+    uniq = []
+    for e in out:
+        if (e.key, e.ts) not in seen:
+            seen.add((e.key, e.ts))
+            uniq.append(e)
+    return uniq
 
 
 # ---------------------------------------------------------------- collect
@@ -636,6 +664,10 @@ def cmd_collect(args: argparse.Namespace) -> int:
             upsert("red_signals", full, "signal_key")
         if part:
             upsert("red_signals", part, "signal_key")
+        merged = merged_rows(known, {r["signal_key"] for r in sig_rows}, today)
+        if merged:
+            upsert("red_signals", merged, "signal_key")
+            print(f"# まとめて閉じた古い鍵 {len(merged)}")
         upsert("metrics", metric_rows, "metric,entity,recorded_at")
         meta = {"generated_at": datetime.now(timezone.utc).isoformat(), "since": since.isoformat(), "errors": errors[:5],
                 "posts": sum(len(v) for v in msgs.values()), "signals": len(sig_rows), "open": n_open, "over_line": n_over}
