@@ -322,7 +322,7 @@ const BAN_CARDS: Record<Exclude<BoardId, "todo">, { id: string; label: string }[
     { id: "flow", label: "残っている仕事（Orca＋Todoist）" },
   ],
   ai: [
-    { id: "ai_usage", label: "AI 使用量" },
+    { id: "ai_usage", label: "使用量を読めない枠" },
     { id: "agent_pace", label: "社員づくり（先週）" },
   ],
 };

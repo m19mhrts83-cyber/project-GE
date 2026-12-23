@@ -6855,6 +6855,19 @@ a.kb-row:hover { box-shadow: var(--shadow-hover); }
 .kb-count.sig-red strong { color: var(--sig-red-ink); }
 .kb-count.sig-yellow strong { color: var(--sig-yellow-ink); }
 .kb-backup { display: flex; align-items: center; gap: 12px; min-height: 30px; font-size: 0.95rem; }
+.kb-cellbar.is-out { background: transparent; border: 2px solid var(--kb-blue); }
+.kb-updown { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+.kb-updown-col { display: grid; grid-template-rows: 1.2em 70px 1.4em 70px 1.2em; justify-items: center; font-size: 0.78rem; color: var(--kb-ink2); font-variant-numeric: tabular-nums; }
+.kb-updown-up, .kb-updown-down { display: flex; width: 70%; max-width: 26px; }
+.kb-updown-up { align-items: flex-end; }
+.kb-updown-down { align-items: flex-start; }
+.kb-updown-up i, .kb-updown-down i { display: block; width: 100%; min-height: 1px; border-radius: 3px 3px 0 0; background: var(--kb-blue); }
+.kb-updown-down i { border-radius: 0 0 3px 3px; background: transparent; border: 2px solid var(--kb-blue); border-top-width: 0; }
+.kb-updown-day { color: var(--muted); white-space: nowrap; }
+.kb-usage { display: grid; grid-template-columns: 13em minmax(0, 1fr) 3.5em 8em; align-items: center; gap: 10px; min-height: 32px; font-size: 0.95rem; }
+.kb-usage.is-dim .kb-bar-fill { opacity: 0.35; }
+.kb-onenum { margin: 0; font-size: 3rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.kb-onenum small { margin-left: 4px; font-size: 1.1rem; font-weight: 600; color: var(--kb-ink2); }
 .kb-foot { margin: 8px 0 0; font-size: 0.85rem; color: var(--muted); }
 /* 2列の時に横が足りない幅（1440 など）: 札を中身の幅にし、期日の無い札は出さず、題と説明に場所を回す */
 @media (max-width: 1600px) {
@@ -6868,6 +6881,8 @@ a.kb-row:hover { box-shadow: var(--shadow-hover); }
 }
 @media (max-width: 860px) {
   .kb-panels { grid-template-columns: 1fr; }
+  .kb-usage { grid-template-columns: minmax(0, 1fr) 3.5em 7.5em; }
+  .kb-usage .kb-bar-track { display: none; }
   .kb-red { grid-template-columns: minmax(0, 1fr) 3.2em 10.5em; }
   .kb-red-track { display: none; }
   .kb-row .kb-row-act { order: 5; grid-column: 1 / -1; justify-self: start; }

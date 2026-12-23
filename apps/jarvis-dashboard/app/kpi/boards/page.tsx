@@ -1,6 +1,6 @@
 import Shell from "@/components/Shell";
 import BoardFrame from "@/components/kpi/boards/BoardFrame";
-import { JudgePanels, StuckPanels } from "@/components/kpi/boards/BoardPanels";
+import { AiPanels, JudgePanels, StuckPanels, WorkPanels } from "@/components/kpi/boards/BoardPanels";
 import { SigBar, TileGroups, TurnRow } from "@/components/kpi/boards/BoardParts";
 import { DELEGATE_TOP, boardBans, boardItems, boardOf, conclusion, sigCounts, tabCounts, tileGroups, turnItems, type BoardExtra } from "@/lib/kpiBoards";
 import { delegationCandidates } from "@/lib/kpiDecisionVolume";
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export default async function KpiBoardsPage({ searchParams }: { searchParams: Promise<{ b?: string }> }) {
   const sp = await searchParams;
   const board = boardOf(sp.b);
-  const { now, cards, extra, zaim, vol } = await loadKpi();
+  const { now, cards, extra, zaim, vol, tdv, flows } = await loadKpi();
   const bx: BoardExtra = {
     wait: extra.wait,
     red: extra.red,
@@ -62,6 +62,8 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
           <>
             {board.id === "judge" ? <JudgePanels wait={extra.wait} vol={vol} /> : null}
             {board.id === "stuck" ? <StuckPanels red={extra.red} schedule={extra.schedule} backup={extra.backup} zaim={zaim} /> : null}
+            {board.id === "work" ? <WorkPanels tdv={tdv} flows={flows} /> : null}
+            {board.id === "ai" ? <AiPanels ai={extra.ai} pace={cards.find((c) => c.id === "agent_pace")} /> : null}
             <section className="kb-list" aria-label="松野さんの番">
               <h2>
                 松野さんの番<small>{mine.length}件</small>
