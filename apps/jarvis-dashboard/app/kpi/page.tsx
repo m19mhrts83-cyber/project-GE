@@ -61,6 +61,7 @@ import {
   type TodoistMeta,
   type Who,
 } from "@/lib/kpiTodoist";
+import { appRegionLine, appRows } from "@/lib/uiuxByApp";
 import { REGION_LABEL, type Region, goalAt, history as uiuxHistory, scorecard as uiuxScorecard, todayJst } from "@/lib/uiuxScorecard";
 import {
   SIGNAL_LABEL,
@@ -2030,7 +2031,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       goal,
       deltaLabel: "前回比",
       detail: last != null
-        ? `アプリ別: ${uiuxScorecard.apps.map((app) => `${app.label} ${uiuxHistory(app.key, region).find((x) => x.date === lastDate)?.score ?? "—"}点`).join("・")}。${REGION_LABEL[other as Region]}基準では ${refs[li] ?? "—"}点（参考）。採点の方法: ${methods.get(lastDate) || "—"}`
+        ? `アプリ別（日本・世界）: ${appRegionLine(appRows(uiuxScorecard.apps, uiuxScorecard.axes, uiuxScorecard.evaluations))}。札の点は全${uiuxScorecard.apps.length}アプリの${regionLabel}基準の平均、${REGION_LABEL[other as Region]}基準では ${refs[li] ?? "—"}点（参考）。採点の方法: ${methods.get(lastDate) || "—"}`
         : undefined,
       target: goal != null ? `${regionLabel}の一流水準 ${goal}点（採点表の goals）。月1の実画面採点で更新` : "未定",
       state: last == null ? "unconnected" : goal != null && last >= goal ? "ok" : goal != null ? "behind" : "draft",

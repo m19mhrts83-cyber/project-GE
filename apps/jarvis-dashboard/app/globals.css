@@ -5531,6 +5531,24 @@ tr.at-map-ai-only .at-map-missing {
 .ux-legend .k-goal { width: 0; height: 12px; border-left: 2px dashed #f59e0b; }
 .ux-trend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 10px; font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ux-trend > b, .ux-trend span b { color: var(--ink); }
+.ux-pair { display: flex; gap: 14px; margin: 0; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ux-pair b { color: var(--ink); font-size: 1.05rem; }
+.ux-trend-wrap {
+  overflow-x: auto; margin: 6px 0 10px;
+  /* 横に続きがある側だけ、端にぼかしを出す（スクロールすると消える） */
+  background:
+    linear-gradient(90deg, #fff 30%, rgba(255,255,255,0)) left center / 28px 100% no-repeat local,
+    linear-gradient(270deg, #fff 30%, rgba(255,255,255,0)) right center / 28px 100% no-repeat local,
+    linear-gradient(90deg, rgba(15,23,42,.16), rgba(15,23,42,0)) left center / 12px 100% no-repeat scroll,
+    linear-gradient(270deg, rgba(15,23,42,.16), rgba(15,23,42,0)) right center / 12px 100% no-repeat scroll;
+}
+.ux-trend-table { width: 100%; border-collapse: collapse; font-size: .78rem; font-variant-numeric: tabular-nums; }
+.ux-trend-table caption { text-align: left; font-weight: 700; padding: 4px 0; color: var(--ink); }
+@media (max-width: 640px) { .ux-trend-table caption::after { content: "　→ 横へ"; font-weight: 400; color: var(--muted); font-size: .72rem; } }
+.ux-trend-table th, .ux-trend-table td { padding: 3px 8px; text-align: right; border-top: 1px solid var(--line); white-space: nowrap; }
+.ux-trend-table th:first-child, .ux-trend-table .ux-lv, .ux-trend-table thead th:nth-child(2) { text-align: left; }
+.ux-trend-table tbody th { font-weight: 700; color: var(--ink); }
+.ux-axis-ref { display: block; font-size: .68rem; color: var(--muted); font-weight: 400; }
 .ux-detail { margin-top: 8px; border-top: 1px solid var(--line); }
 .ux-detail > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; padding: 10px 4px; font-weight: 700; font-size: .88rem; }
 .ux-detail > summary::-webkit-details-marker { display: none; }
@@ -5539,7 +5557,7 @@ tr.at-map-ai-only .at-map-missing {
 .ux-detail > summary > span:first-child { flex: 1; }
 .ux-detail > summary:hover { color: var(--accent); }
 .ux-axes { display: grid; gap: 6px; padding: 0 4px 6px; }
-.ux-axis { display: grid; grid-template-columns: 9em minmax(0, 1fr) 2em; gap: 10px; align-items: center; font-size: .8rem; }
+.ux-axis { display: grid; grid-template-columns: 9em minmax(0, 1fr) 6em; gap: 10px; align-items: center; font-size: .8rem; }
 .ux-axis-num { font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
 .ux-axes-total { margin: 4px 0 0; font-size: .76rem; color: var(--muted); }
 .ux-imps { margin: 6px 0 10px; padding-left: 1.4em; display: grid; gap: 8px; font-size: .82rem; }
@@ -5549,7 +5567,7 @@ tr.at-map-ai-only .at-map-missing {
 .ux-imp-badge { margin-left: .5em; font-size: .72rem; color: var(--muted); }
 @media (max-width: 640px) {
   .ux-asof { text-align: left; }
-  .ux-axis { grid-template-columns: 7.5em minmax(0, 1fr) 2em; }
+  .ux-axis { grid-template-columns: 7.5em minmax(0, 1fr) 5.5em; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ux-band *, .ux-band *::before { animation: none !important; transition: none !important; }
