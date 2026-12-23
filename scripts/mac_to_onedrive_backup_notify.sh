@@ -5,6 +5,7 @@
 # 使い方:
 #   scripts/mac_to_onedrive_backup_notify.sh "<知らせる本文>"            # 投稿する（本体が失敗時に呼ぶ）
 #   scripts/mac_to_onedrive_backup_notify.sh --dry-run "<本文>"         # 投稿せず、送り先と本文を表示
+#   scripts/mac_to_onedrive_backup_notify.sh --green "<本文>"           # 失敗から戻った時の 🟢（判定: 🟢 を明示）
 #
 # 設定（すべて省略可。既定は今までの動きと同じ）:
 #   MAC_ONEDRIVE_NOTIFY_ENV_FILE  秘密（Webhook URL）を読むファイル。既定 $HOME/git-repos/.env.jarvis_private
@@ -22,11 +23,18 @@
 set -u
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
-DRY=0
-if [[ "${1:-}" == "--dry-run" ]]; then DRY=1; shift; fi
+DRY=0; GREEN=0
+while [[ "${1:-}" == --* ]]; do
+  case "$1" in
+    --dry-run) DRY=1;;
+    --green) GREEN=1;;   # 本文に「失敗」が入っても 🔴 と推定させない（jarvis_slack_webhook_post.py の --signal green）
+    *) break;;
+  esac
+  shift
+done
 MSG="${1:-}"
 if [[ -z "$MSG" ]]; then
-  echo "使い方: $0 [--dry-run] \"<本文>\"" >&2
+  echo "使い方: $0 [--dry-run] [--green] \"<本文>\"" >&2
   exit 2
 fi
 
@@ -49,5 +57,6 @@ if [[ ! -x "$PY" ]]; then
 fi
 
 ARGS=(--channel "$CHANNEL" --text "${TAG}${MSG}（記録: ${LOG_SHOWN}）")
+(( GREEN )) && ARGS+=(--signal green)
 (( DRY )) && ARGS+=(--dry-run)
 "$PY" "$POSTER" "${ARGS[@]}"

@@ -11,6 +11,10 @@
 # 実体化: -W にしても launchd の回だけ「mmap: Resource deadlock avoided」が残った（12/23 03:30 は2つの元が rc1。
 #   同じ日 08:25 に手で回すと全部 ok）。launchd 配下はオンラインのみのファイルの実体化が既定で無効なので、
 #   WeStudy の runner と同じく有効にしてから自分を起動し直す（子の rsync にも引き継がれる・アイテム589）。
+# 戻った知らせ: 失敗（🔴）を知らせたあと、初めて全部 ok になった回だけ 🟢 を1回出す（毎晩の 🟢 は出さない）。
+#   KPI の「続いている赤」（jarvis_red_streaks.py）は 🟢 が来るか 8日赤が来ないまで閉じないので、
+#   直ったあとも赤が残っていた（12/23 夜から ok なのに 12/24 も赤・アイテム589）。
+#   状態は $LOG_DIR/notified_state（fail / ok）。無い時は記録に直近8日の FAIL があれば fail とみなす。
 set -uo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -81,8 +85,21 @@ done
 if (( NFAIL > 0 )); then RESULT="FAIL"; elif (( NPART > 0 )); then RESULT="PARTIAL"; else RESULT="OK"; fi
 [[ -n "$DRY" ]] && RESULT="DRY-$RESULT"
 printf '%s | %s | 新規・更新 %s件 | %s MB | %s秒 |%s\n' "$STAMP" "$RESULT" "$TOTAL_FILES" "$((TOTAL_BYTES/1048576))" "$((SECONDS-T0))" "$DETAIL" >>"$LOG"
+STATE="$LOG_DIR/notified_state"
 if [[ "$RESULT" == "FAIL" ]]; then
-  "$NOTIFY" "夜のOneDrive写しが失敗:${DETAIL}" 2>/dev/null || true
+  "$NOTIFY" "夜のOneDrive写しが失敗:${DETAIL}" 2>/dev/null && print -r -- fail >"$STATE"
   exit 1
+fi
+if [[ "$RESULT" == "OK" ]]; then
+  last_notified="$(cat "$STATE" 2>/dev/null)"
+  if [[ -z "$last_notified" ]]; then
+    cutoff="$(date -v-8d '+%Y-%m-%d' 2>/dev/null || date -d '8 days ago' '+%Y-%m-%d')"
+    awk -F' [|] ' -v c="$cutoff" '$2=="FAIL" && substr($1,1,10)>=c{f=1} END{exit !f}' "$LOG" && last_notified=fail
+  fi
+  if [[ "$last_notified" == "fail" ]]; then
+    # 見出しは赤と同じ「夜のOneDrive写しが失敗」で始める（KPI の同じ信号の鍵になる）
+    "$NOTIFY" --green "夜のOneDrive写しが失敗から戻った: 全部 ok（新規・更新 ${TOTAL_FILES}件）" 2>/dev/null \
+      && print -r -- ok >"$STATE"
+  fi
 fi
 exit 0
