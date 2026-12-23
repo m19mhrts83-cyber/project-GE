@@ -981,7 +981,7 @@ def write_s2_release_addon(
     items = _with_first("s2", [], first, daily, exclude=set(exclude or ()))
     if not items:
         return {"ok": False, "skipped": True, "reason": "保留の出口: 束に入れられる社が無い"}
-    vendors = [_slim_vendor_for_kick(v) for v in items]
+    vendors = [_slim_vendor_for_kick(v, "s2") for v in items]
     cur = str((lst or {}).get("last_batch_id") or "今のバッチ")
     payload = {
         "ok": True,
@@ -1307,7 +1307,7 @@ def should_ops_alert(
     return True, reason
 
 
-def _slim_vendor_for_kick(v: dict[str, Any]) -> dict[str, Any]:
+def _slim_vendor_for_kick(v: dict[str, Any], lane: str = "") -> dict[str, Any]:
     keys = (
         "id",
         "name",
@@ -1325,10 +1325,11 @@ def _slim_vendor_for_kick(v: dict[str, Any]) -> dict[str, Any]:
         "alive_status",
     )
     out = {k: v.get(k) for k in keys if v.get(k) not in (None, "")}
-    # 電話の道はやめた（2026-12-23）。channel=phone でもメールの宛先があれば email で渡す
-    ch = effective_channel(v)
-    if ch:
-        out["channel"] = ch
+    # 電話の道はやめた（2026-12-23・S2/S9 だけ）。channel=phone でもメールの宛先があれば email で渡す
+    if lane in ("s2", "s9"):
+        ch = effective_channel(v)
+        if ch:
+            out["channel"] = ch
     # フォームの止まりでメールへ回した社は、その印を送り手に渡す（フォームを開き直さない）
     route = [
         seg.strip()
@@ -1364,7 +1365,7 @@ def write_send_resume(
         cand = daily_candidate_limit(daily) if daily else 0
         excl = set(exclude or ()) | domain_duplicate_ids(data.get("vendors") or [])
         vendors = [
-            _slim_vendor_for_kick(v)
+            _slim_vendor_for_kick(v, lane)
             for v in _with_first(
                 "s2",
                 [
@@ -1392,7 +1393,7 @@ def write_send_resume(
         daily = max(daily - int(sent_today or 0), 0)
         cand = daily_candidate_limit(daily) if daily else 0
         vendors = [
-            _slim_vendor_for_kick(v)
+            _slim_vendor_for_kick(v, lane)
             for v in _with_first(
                 "s9", s9_sendable_focus(cand, exclude=exclude), first, cand, exclude=exclude
             )
@@ -1412,7 +1413,7 @@ def write_send_resume(
         daily = max(daily - int(sent_today or 0), 0)
         cand = daily_candidate_limit(daily) if daily else 0
         vendors = [
-            _slim_vendor_for_kick(v)
+            _slim_vendor_for_kick(v, lane)
             for v in _with_first(
                 "s4", s4_sendable(cand, exclude=exclude), first, cand, exclude=exclude
             )

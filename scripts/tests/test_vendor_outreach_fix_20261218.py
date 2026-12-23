@@ -769,7 +769,7 @@ class NoPhoneRouteTests(unittest.TestCase):
 
     def test_slim_old_tag_and_phone_with_email(self):
         v = dict(self.OLD_PHONE, contact_email="x@p.example.com")
-        slim = runner._slim_vendor_for_kick(v)
+        slim = runner._slim_vendor_for_kick(v, "s2")
         self.assertEqual(slim["channel"], "email")
         self.assertIn("経路:メール・電話へ", slim["route_note"])
 
@@ -842,7 +842,7 @@ class Pr1305ReviewTests(unittest.TestCase):
         ):
             v = vendor("chubu-a", **kw)
             before = dict(v)
-            for note in ("ロボット確認", "Googleサインイン", "営業お断り"):
+            for note in ("ロボット確認", "Googleサインイン"):
                 changed = s2list._apply_one_mark(v, status="skip", note=note, send_date="2026-12-23", kind="re")
                 self.assertFalse(changed, (kw, note))
                 self.assertEqual(v, before, (kw, note))
@@ -860,6 +860,46 @@ class Pr1305ReviewTests(unittest.TestCase):
                    contact_email="info@other.example.com"),
         ]
         self.assertEqual(domain_duplicate_ids(rows), {"chubu-dup"})
+
+
+
+class Pr1305Review2Tests(unittest.TestCase):
+    """PR #1305 再点検の直し。"""
+
+    def test_sales_refusal_passes_on_contacted(self):
+        v = vendor("chubu-a", status="contacted", contacted_at="2026-12-20")
+        changed = s2list._apply_one_mark(v, status="skip", note="営業お断り", send_date="2026-12-23", kind="re")
+        self.assertTrue(changed)
+        self.assertEqual(v["status"], "skip", "追いかけから外す")
+        self.assertEqual(v["contacted_at"], "2026-12-20", "送った記録は残す")
+        self.assertIn("営業お断り", v["notes"])
+
+    def test_robot_on_contacted_unchanged(self):
+        v = vendor("chubu-a", status="contacted", contacted_at="2026-12-20", contact_email="x@a.example.com")
+        before = dict(v)
+        self.assertFalse(s2list._apply_one_mark(v, status="skip", note="reCAPTCHA", send_date="2026-12-23", kind="re"))
+        self.assertEqual(v, before)
+
+    def test_precheck_sent_is_protected(self):
+        v = vendor("mgmt-a", status="pending", precheck_sent_at="2026-12-20", contact_email="x@a.example.com")
+        before = dict(v)
+        self.assertFalse(s2list._apply_one_mark(v, status="skip", note="ロボット確認", send_date="2026-12-23", kind="mgmt"))
+        self.assertEqual(v, before)
+
+    def test_free_mail_subdomain_and_chubu_isp_excluded(self):
+        from jarvis_vendor_url_lib import email_host
+
+        self.assertEqual(email_host({"contact_email": "a@abc.commufa.jp"}), "")  # public-ok: ISP判定の架空アドレス
+        self.assertEqual(email_host({"contact_email": "a@commufa.jp"}), "")  # public-ok: ISP判定の架空アドレス
+        self.assertEqual(email_host({"contact_email": "a@mb.ccnet.ne.jp"}), "")  # public-ok: ISP判定の架空アドレス
+        self.assertEqual(email_host({"contact_email": "a@ezweb.ne.jp"}), "")  # public-ok: ISP判定の架空アドレス
+        self.assertEqual(email_host({"contact_email": "a@mail.example.co.jp"}), "mail.example.co.jp")
+
+    def test_s4_slim_keeps_channel(self):
+        v = vendor("repair-a", channel="phone", contact_email="x@a.example.com")
+        self.assertEqual(runner._slim_vendor_for_kick(v, "s4")["channel"], "phone")
+        self.assertEqual(runner._slim_vendor_for_kick(v, "s9")["channel"], "email")
+        self.assertEqual(runner._slim_vendor_for_kick(vendor("repair-b", channel="phone"), "s4")["channel"], "phone")
 
 
 if __name__ == "__main__":

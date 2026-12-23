@@ -1347,18 +1347,18 @@ def _apply_one_mark(
     """1 社へ mark を冪等に反映。変更があれば True。
 
     すでに contacted/replied の社へ contacted を再掲しても status・日付は触らない。
-    フォームの止まり（note で判定・contacted/replied 以外）: 営業お断りは skip、
+    フォームの止まり（note で判定・contacted/replied 以外）: 営業お断りは skip（送り済みの社でも。送った記録は残す）、
     ロボット確認・Googleサインインは、メールの宛先がある社だけ skip にせず候補に残して経路をメールへ回す。
     宛先が無い社は skip（電話には回さない・2026-12-23）。
     """
     changed = False
     already_contacted = str(v.get("status") or "") in ("contacted", "replied") or bool(
-        str(v.get("contacted_at") or "").strip()
+        str(v.get("contacted_at") or "").strip() or str(v.get("precheck_sent_at") or "").strip()
     )
     block = classify_form_block(note) if status not in ("contacted", "replied") else ""
-    if block and already_contacted:
-        # 送り済みの社にフォームの止まりの印が来ても、status・送った記録・経路は変えない
-        # （pending に戻すと二重送信の道になる・PR #1305 点検）
+    if block in ("robot", "google_signin") and already_contacted:
+        # 送り済みの社にロボット確認・サインインの印が来ても、status・送った記録・経路は変えない
+        # （pending に戻すと二重送信の道になる・PR #1305 点検）。営業お断りの skip は通す
         return False
     if block == "sales_refusal":
         status = "skip"

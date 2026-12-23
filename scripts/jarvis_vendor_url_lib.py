@@ -119,8 +119,27 @@ SHARED_EMAIL_HOSTS = frozenset(
         "so-net.ne.jp",
         "plala.or.jp",
         "aol.com",
+        # 中部の ISP・ケーブル（2026-12-23 点検で追加）
+        "commufa.jp",
+        "ccnet.ne.jp",
+        "starcat.ne.jp",
+        "katch.ne.jp",
+        "tees.ne.jp",
+        "ctk.ne.jp",
+        "gctv.ne.jp",
+        "dreams.ne.jp",
+        "asahi-net.or.jp",
+        "dion.ne.jp",
+        "zaq.ne.jp",
+        "jcom.home.ne.jp",
+        "jcom.zaq.ne.jp",
     }
 )
+
+
+def _under(host: str, bases: frozenset[str]) -> bool:
+    """host が bases のどれかと同じか、そのサブドメインか（例: xx.commufa.jp）。"""
+    return any(host == b or host.endswith("." + b) for b in bases)
 
 
 def email_host(v: dict[str, Any]) -> str:
@@ -130,7 +149,7 @@ def email_host(v: dict[str, Any]) -> str:
         return ""
     host = addr.rsplit("@", 1)[1].strip().strip(">").strip()
     host = host[4:] if host.startswith("www.") else host
-    if not host or "." not in host or host in SHARED_EMAIL_HOSTS or host in SHARED_CONTACT_HOSTS:
+    if not host or "." not in host or _under(host, SHARED_EMAIL_HOSTS) or _under(host, SHARED_CONTACT_HOSTS):
         return ""
     return host
 
