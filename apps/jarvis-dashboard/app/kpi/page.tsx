@@ -49,6 +49,18 @@ import {
   type DecisionSum,
   type VolumeMeta,
 } from "@/lib/kpiDecisionVolume";
+import {
+  NET_LIMIT_7D,
+  WHO_LABEL,
+  netLine,
+  parseTodoistMeta,
+  sumTodoist,
+  sumWho,
+  todoistSeries,
+  type TodoistDay,
+  type TodoistMeta,
+  type Who,
+} from "@/lib/kpiTodoist";
 import { REGION_LABEL, type Region, goalAt, history as uiuxHistory, scorecard as uiuxScorecard, todayJst } from "@/lib/uiuxScorecard";
 import {
   SIGNAL_LABEL,
@@ -456,6 +468,105 @@ function FlowPanel({ f, weeks9 }: { f: FlowView; weeks9: string[] }) {
   );
 }
 
+/* ---------- Todoist の件数（アイテム591） ---------- */
+
+type TodoistView = {
+  days: string[];
+  series: (TodoistDay | null)[];
+  meta: TodoistMeta | null;
+  s7: ReturnType<typeof sumTodoist>;
+  p7: ReturnType<typeof sumTodoist>;
+  s30: ReturnType<typeof sumTodoist>;
+  error: string | null;
+};
+
+function TodoistCountsSection({ v }: { v: TodoistView }) {
+  const label = (d: string) => d.slice(5).replace("-", "/");
+  const t = v.series[v.series.length - 1];
+  const rows = v.days.map((d, i) => ({ d, x: v.series[i] })).slice(-14).reverse();
+  const byWho = (s: NonNullable<TodoistView["s30"]>) => (Object.keys(WHO_LABEL) as (keyof Who)[]).map((k) => `${WHO_LABEL[k]} ${s.byWho[k]}`).join("・");
+  const projects = t?.by_project ? Object.entries(t.by_project).sort((a, b) => b[1] - a[1]) : [];
+  return (
+    <section className="kpi-flow" id="todoist-counts" aria-labelledby="kpi-td-h">
+      <h2 id="kpi-td-h">Todoist の件数（残り・新規・処置）</h2>
+      <p className="meta">
+        タスクの進み具合を見る数。新規−処置が＋なら残りが増えている。線は<strong>仮</strong>（土曜の KPI 見直しで決める）。過去の残りは activity からのさかのぼり（近似）。
+      </p>
+      {v.error ? <p className="meta">読めませんでした（{v.error.slice(0, 80)}）。</p> : null}
+      {!v.series.some(Boolean) ? (
+        <p className="meta">まだ記録がありません。Mac で scripts/jarvis_kpi_todoist_daily.py --push を実行すると出ます（朝の Mac 更新で毎日）。{v.meta?.last_error?.error ? `直近の失敗: ${v.meta.last_error.error.slice(0, 80)}` : ""}</p>
+      ) : (
+        <div className="kpi-flow-grid">
+          <article className="kpi-flow-panel">
+            <header className="kpi-flow-head">
+              <h3>今日と推移</h3>
+              <span className="meta">{v.meta?.generated_at ? `集計 ${formatJstYmdHm(v.meta.generated_at)}` : ""}</span>
+            </header>
+            <div className="kpi-flow-tiles">
+              <VolTile label="残り" cur={t?.remaining ?? null} prev={v.series[v.series.length - 8]?.remaining ?? null} />
+              <VolTile label="今日の新規" cur={t?.added ?? null} />
+              <VolTile label="今日の完了" cur={t ? sumWho(t.completed) : null} />
+              <VolTile label="今日の削除" cur={t ? sumWho(t.deleted) : null} />
+              <VolTile label="期日切れ" cur={t?.overdue ?? null} />
+              <VolTile label="30日動きなし" cur={t?.stale30 ?? null} />
+            </div>
+            <p className="kpi-flow-week">{netLine(v.s7, "7日")}</p>
+            <p className="kpi-flow-week">{netLine(v.s30, "30日")}</p>
+            {v.s7 ? <p className="meta">7日の処置 {v.s7.closed}件（完了 {v.s7.completed}・削除 {v.s7.deleted}）の誰が: {byWho(v.s7)}</p> : null}
+            {v.s30 ? <p className="meta">30日の処置 {v.s30.closed}件（完了 {v.s30.completed}・削除 {v.s30.deleted}）の誰が: {byWho(v.s30)}</p> : null}
+          </article>
+          <article className="kpi-flow-panel">
+            <header className="kpi-flow-head">
+              <h3>日ごと（直近14日）</h3>
+            </header>
+            <table className="prop-event-table">
+              <thead>
+                <tr>
+                  <th>日</th>
+                  <th>残り</th>
+                  <th>新規</th>
+                  <th>完了</th>
+                  <th>削除</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(({ d, x }) => (
+                  <tr key={d}>
+                    <td>{label(d)}</td>
+                    <td>
+                      {x?.remaining ?? "—"}
+                      {x?.backfilled ? "＊" : ""}
+                    </td>
+                    <td>{x ? x.added : "—"}</td>
+                    <td>{x ? sumWho(x.completed) : "—"}</td>
+                    <td>{x ? sumWho(x.deleted) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="meta">＊ さかのぼりの値（その日に実数を観測していない）。</p>
+            {projects.length ? (
+              <details className="kpi-flow-bots">
+                <summary>プロジェクト別の残り（今日）</summary>
+                <table className="prop-event-table">
+                  <tbody>
+                    {projects.map(([k, n]) => (
+                      <tr key={k}>
+                        <td>{k}</td>
+                        <td>{n}件</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </details>
+            ) : null}
+          </article>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /* ---------- 判断の量（アイテム580） ---------- */
 
 const VOL_DAYS = 30;
@@ -710,9 +821,9 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
   const weeks = weeks9.slice(0, 8); // 済んだ8週
   const since = new Date(Date.parse(`${weeks9[0]}T00:00:00+09:00`)).toISOString();
 
-  const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes, portHist, hbRes, dealRes, deskRes, extraMetRes, checkinRes, dueRes, repayRes, askRes] = await Promise.all([
+  const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes, portHist, hbRes, dealRes, deskRes, extraMetRes, checkinRes, dueRes, repayRes, askRes, todoistRes] = await Promise.all([
     fetchDecisions(sb, since),
-    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow", "schedule_watch_meta", "kpi_portability", "kpi_cf_path_settings", "kpi_decision_volume"]),
+    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow", "schedule_watch_meta", "kpi_portability", "kpi_cf_path_settings", "kpi_decision_volume", "kpi_todoist_daily"]),
     sb
       .from("metrics")
       .select("recorded_at,value,payload")
@@ -795,6 +906,15 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       .select("recorded_at,payload")
       .eq("metric", "kpi_decision_ask_day")
       .eq("entity", "orca")
+      .gte("recorded_at", lastDays(now, VOL_DAYS)[0])
+      .order("recorded_at", { ascending: true })
+      .limit(100),
+    // アイテム591 Todoist の件数: 残り・新規・処置・期日切れ・30日動きなし（日ごと・Mac の scripts/jarvis_kpi_todoist_daily.py）
+    sb
+      .from("metrics")
+      .select("recorded_at,payload")
+      .eq("metric", "kpi_todoist_day")
+      .eq("entity", "todoist")
       .gte("recorded_at", lastDays(now, VOL_DAYS)[0])
       .order("recorded_at", { ascending: true })
       .limit(100),
@@ -934,6 +1054,55 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       definition:
         "多いほど良い数ではない。松野さんの判断＝判断ログで松野さんの答えと分かる行（入口: アイテムのボタン・アイテムの文・Slack／Watch DM・チャット・画面のボタン）。AI の事後報告＝decided_by が bot か source_detail が script_… の行（主は社員番号・出どころ）。どちらとも言えない行は数えない。聞いた＝Orca アイテムでボットが出したボタン付きの問い（Slack・チャットで聞いた分は未接続）。待ち＝今 Needs you のアイテム。内訳と任せる候補は下の「判断の量」。",
       href: "/kpi#decision-volume",
+    });
+  }
+
+  /* C2. Todoist の件数（アイテム591） */
+  const tdv = (() => {
+    const days = lastDays(now, VOL_DAYS);
+    const series = todoistSeries((todoistRes.data || []) as { recorded_at: string; payload: TodoistDay | null }[], days);
+    return {
+      days,
+      series,
+      meta: parseTodoistMeta(meta.get("kpi_todoist_daily")?.value),
+      s7: sumTodoist(series.slice(-7)),
+      p7: sumTodoist(series.slice(-14, -7)),
+      s30: sumTodoist(series),
+      error: todoistRes.error?.message ?? null,
+    };
+  })();
+  {
+    const t = tdv.series[tdv.series.length - 1];
+    const age = ageLabel(tdv.meta?.generated_at ?? null, now);
+    const rem = tdv.series.map((x) => (x ? x.remaining : null));
+    const cur = t?.remaining ?? tdv.meta?.today?.remaining ?? null;
+    cards.push({
+      id: "todoist_counts",
+      name: "Todoist の件数（残り・新規・処置）",
+      value: tdv.error ? "読めない" : cur == null ? "未接続" : `${cur}件`,
+      valueLabel: cur == null ? undefined : "開いているタスク（残り）",
+      num: cur,
+      prev: tdv.series.length > 7 ? (tdv.series[tdv.series.length - 8]?.remaining ?? null) : null,
+      unit: "件",
+      better: "down",
+      sparkDates: tdv.days.map((d) => d.slice(5).replace("-", "/")),
+      spark: rem,
+      sparkLabel: "残り（日ごと・30日。過去の日はさかのぼり）",
+      detail: tdv.error
+        ? `読めませんでした（${tdv.error.slice(0, 60)}）`
+        : (t ? `今日: 新規 ${t.added}・完了 ${sumWho(t.completed)}・削除 ${sumWho(t.deleted)}・期日切れ ${t.overdue ?? "—"}・30日動きなし ${t.stale30 ?? "—"}。` : "今日の記録なし。") + netLine(tdv.s7, "7日"),
+      target: `仮: 7日で 新規−処置 が ${NET_LIMIT_7D} 以下（残りを増やさない）。線は土曜の KPI 見直しで決める`,
+      draft: true,
+      state: tdv.error || cur == null ? "unconnected" : "draft",
+      issue: tdv.s7 && tdv.s7.net > NET_LIMIT_7D ? `7日で残りが ${tdv.s7.net}件 増えた` : null,
+      delta: tdv.s7 ? deltaText(tdv.s7.net, tdv.p7?.net ?? null, "件") : null,
+      deltaLabel: "新規−処置（7日・前の7日比）",
+      freshness: tdv.meta?.generated_at ? `集計 ${age.text}` : "集計なし",
+      stale: !tdv.meta?.generated_at || (age.hours ?? 99) > 36,
+      source: "metrics kpi_todoist_day／sync_meta kpi_todoist_daily（Mac の scripts/jarvis_kpi_todoist_daily.py・朝の Mac 更新。Todoist API v1 の読み取りだけ）",
+      definition:
+        "残り＝開いているタスク（サブタスク含む・全プロジェクト）。今日は API の実数、過去の日は「今の実数 − その後の新規 ＋ その後の処置」でさかのぼった値（プロジェクト間の移動は反映されない近似）。新規＝その日に入った数。処置＝完了と削除を分け、誰が閉じたか（本人の画面・松野さんのトークンのスクリプト・Jarvis 分身のトークン）も分ける。期日切れ＝期日が今日より前。30日動きなし＝最後の更新が30日より前（今日の値だけ）。題名などの中身は保存しない。",
+      href: "/kpi#todoist-counts",
     });
   }
 
@@ -1945,6 +2114,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
         </div>
       </section>
       <DecisionVolumeSection v={vol} decError={dec.error} />
+      <TodoistCountsSection v={tdv} />
       <details className="kpi-fold" id="zaim-detail" open={zaimOpen}>
         <summary>
           <span>Zaim 連携の詳細</span>

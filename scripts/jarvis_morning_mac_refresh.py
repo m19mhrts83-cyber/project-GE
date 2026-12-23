@@ -1514,6 +1514,12 @@ def main() -> int:
                 rc_dv = subprocess.call([exe, str(dv_py), "--push"], cwd=str(REPO), timeout=300,
                                         stdout=subprocess.DEVNULL)
                 results["steps"]["kpi_decision_volume"] = rc_dv
+            # KPI タブ「Todoist の件数」（アイテム591）: 残り・新規・処置・期日切れを日ごとに写す（読むだけ）
+            td_py = REPO / "scripts" / "jarvis_kpi_todoist_daily.py"
+            if td_py.is_file():
+                rc_td = subprocess.call([exe, str(td_py), "--push"], cwd=str(REPO), timeout=240,
+                                        stdout=subprocess.DEVNULL)
+                results["steps"]["kpi_todoist_daily"] = rc_td
             # KPI タブ「人に渡せる作り」（アイテム455）: 毎日数えて写す。月曜は週の報告（悪化した時だけ Slack）
             port_py = REPO / "scripts" / "jarvis_portability_scan.py"
             if port_py.is_file():
