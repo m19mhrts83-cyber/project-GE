@@ -28,6 +28,8 @@ create index if not exists kpi_board_actions_handoff_idx on public.kpi_board_act
 alter table public.kpi_board_actions enable row level security;
 revoke all on table public.kpi_board_actions from anon, authenticated;
 grant select, insert, update on table public.kpi_board_actions to service_role;
+-- 表を作った直後は、既定の権限で service_role に delete・truncate・references・trigger も付く。行は消さない決まりなので外す（2026-12-23 本番で確認・大佐）
+revoke delete, truncate, references, trigger on table public.kpi_board_actions from service_role;
 grant usage, select on sequence public.kpi_board_actions_id_seq to service_role;
 
 comment on table public.kpi_board_actions is
