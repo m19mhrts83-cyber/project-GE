@@ -2,6 +2,7 @@
  * KPI ボードの中身（アイテム592）: 判断の枚・止まっている物の枚。読むだけ。
  * 量の棒は青。状態（線の外・止まり）だけ赤・黄・緑・灰。元が読めない時は「元なし」。
  */
+import { fuelGauges, fuelResetText, type FuelState } from "@/lib/aiUsage";
 import type { ReactNode } from "react";
 import { flowOut, type KpiCard, type ZaimKpi } from "@/lib/kpi";
 import { DELEGATE_TOP, NO_SOURCE, redRows, waitBuckets } from "@/lib/kpiBoards";
@@ -378,38 +379,58 @@ export function WorkPanels({ tdv, flows }: { tdv: TodoistView; flows: FlowView[]
 
 /* ---------- AI と育ちの枚 ---------- */
 
+const FUEL_TEXT: Record<FuelState, string> = { ok: "使える", low: "残り少ない", empty: "使えない", unknown: "不明" };
+const FUEL_SIG: Record<FuelState, "green" | "yellow" | "red" | "none"> = { ok: "green", low: "yellow", empty: "red", unknown: "none" };
+
 export function AiPanels({ ai, pace }: { ai: KpiExtra["ai"]; pace: KpiCard | undefined }) {
   const paceDates = pace?.sparkDates ?? [];
   const pacePts = (pace?.spark ?? []).map((v, i) => ({ v, label: paceDates[i] ?? "" })).slice(-8);
   const paceMax = Math.max(1, pace?.goal ?? 0, ...pacePts.map((p) => p.v ?? 0));
   return (
     <section className="kb-panels" aria-label="AI と育ちの中身">
-      <Panel title="利用枠を使った割合" sub="太い棒＝使った量。古い値・回復を過ぎた値は薄く出す" href="/ai-usage">
+      <div className="kb-panel kb-fuel-panel">
+        <h2>
+          燃料計（AI ごとの残り）<small>残り＝100 − 使用率。5時間枠と週枠は別。どちらかが尽きると使えない</small>
+          <a className="kb-panel-more" href="/ai-usage">
+            詳しく →
+          </a>
+        </h2>
         {ai ? (
-          ai.rows.map((r) => {
-            const n = r.used_percent;
-            const dim = r.stale || r.resetPassed;
-            const sig = n == null || dim ? "none" : n >= 90 ? "red" : n >= 70 ? "yellow" : "green";
-            return (
-              <div key={`${r.agent}.${r.window}`} className={`kb-usage${dim ? " is-dim" : ""}`}>
-                <span className="kb-bar-label">
-                  {r.agent_label} {r.label}
-                </span>
-                <span className="kb-bar-track">
-                  <span className="kb-bar-fill" style={{ width: `${n == null ? 0 : Math.max(0, Math.min(100, n))}%` }} />
-                </span>
-                <span className="kb-bar-num">{n == null ? NO_SOURCE : `${Math.round(n)}%`}</span>
-                <span className={`kb-status sig-${sig}`}>
-                  <span className="kb-dot" aria-hidden="true" />
-                  {r.resetPassed ? "回復済みのはず" : r.stale ? "値が古い" : sig === "red" ? "尽きそう" : sig === "yellow" ? "多め" : n == null ? "読めない" : "余裕あり"}
-                </span>
+          <div className="kb-fuels">
+            {fuelGauges(ai.rows).map((g) => (
+              <div key={g.agent} className={`kb-fuel is-${g.state}`}>
+                <div className="kb-fuel-head">
+                  <strong>{g.label}</strong>
+                  <span className={`kb-status sig-${FUEL_SIG[g.state]}`}>
+                    <span className="kb-dot" aria-hidden="true" />
+                    {FUEL_TEXT[g.state]}
+                  </span>
+                </div>
+                <p className="kb-fuel-verdict">{g.verdict}</p>
+                {([g.short, g.long] as const).map((f, i) =>
+                  f ? (
+                    <div key={f.slot} className={`kb-fuel-row is-${f.state}`}>
+                      <span className="kb-fuel-label">{f.label}</span>
+                      <span className="kb-fuel-track" role="img" aria-label={f.remain == null ? `${f.label} 不明` : `${f.label} 残り ${f.remain}%`}>
+                        {f.remain == null ? null : <span className="kb-fuel-fill" style={{ width: `${f.remain}%` }} />}
+                      </span>
+                      <span className="kb-fuel-num">{f.remain == null ? "不明" : `残り ${f.remain}%`}</span>
+                      <span className="kb-fuel-reset">{f.why ?? (fuelResetText(f.resetsAt) ? `回復 ${fuelResetText(f.resetsAt)}` : "回復時刻は不明")}</span>
+                    </div>
+                  ) : (
+                    <div key={i} className="kb-fuel-row is-none">
+                      <span className="kb-fuel-label">{i === 0 ? "5時間枠" : "週枠"}</span>
+                      <span className="kb-fuel-reset">この AI には無い（記録なし）</span>
+                    </div>
+                  ),
+                )}
               </div>
-            );
-          })
+            ))}
+          </div>
         ) : (
-          <NoSource why="AI 使用量の記録を読めませんでした" />
+          <NoSource why="AI 使用量の記録を読めませんでした（残りは不明）" />
         )}
-      </Panel>
+      </div>
       <Panel title="上限に当たった回数" sub="Claude Code・直近7日" href="/ai-usage">
         {ai && ai.limitHits != null ? (
           <p className="kb-onenum">
