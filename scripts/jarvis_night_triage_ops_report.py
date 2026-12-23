@@ -93,12 +93,13 @@ def main() -> int:
 
     expired = ms.expire_old_skim(dry_run=dry)
     items, source = ms.fetch_pending()
-    s = ms.classify(items)
+    vendors = ms.load_vendor_senders()
+    s = ms.classify(items, vendors=vendors)
     stale_days = queue_stale_days()
     print(
         f"📎 mail ops signal={s['level']} source={source} total={s['total']} "
         f"human={len(s['human'])} stale={len(s['stale'])} owner_wait={len(s['owner_wait'])} "
-        f"reminder={s['reminder']} skim={s['skim']} other={s['other']} "
+        f"reminder={s['reminder']} vendor_ledger={len(vendors)} skim={s['skim']} other={s['other']} "
         f"skim_expired={expired}{'(dry)' if dry else ''} queue_stale_days={stale_days}"
     )
 
