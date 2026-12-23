@@ -41,6 +41,17 @@ function doPost(e) {
     var adminTo = props.getProperty('ADMIN_TO') || '';
     var appUrl = props.getProperty('APP_URL') || '';
 
+    var raw = {};
+    if (e && e.postData && e.postData.contents) {
+      raw = JSON.parse(e.postData.contents);
+    }
+    // 初回の設定（2026-12-23）。運営がコピーしてデプロイしただけの、まだ合言葉の無いスクリプトに、
+    // こちら（松野側）から合言葉と設定を一度だけ入れる。運営は合言葉を見ない・打たない。
+    // 合言葉が入った後は何度送っても変えない（ALREADY_CLAIMED）。
+    if (String(raw.type || '') === 'claim') {
+      return claim_(props, sharedSecret, raw);
+    }
+
     if (!sharedSecret) {
       return json_(500, {
         ok: false,
@@ -49,10 +60,7 @@ function doPost(e) {
       });
     }
 
-    var body = {};
-    if (e && e.postData && e.postData.contents) {
-      body = JSON.parse(e.postData.contents);
-    }
+    var body = raw;
 
     var gotSecret = String(body.secret || '');
     if (gotSecret !== sharedSecret) {
@@ -444,12 +452,36 @@ function escapeHtml_(s) {
     .replace(/"/g, '&quot;');
 }
 
+/** 初回の設定。合言葉が空の時だけ受け付ける。設定できる項目は決まった名前だけ。 */
+var CLAIM_SETTINGS_ = ['ADMIN_TO', 'APP_URL', 'SENDER_NAME', 'REPLY_TO', 'FROM_ADDRESS'];
+function claim_(props, sharedSecret, body) {
+  if (sharedSecret) {
+    return json_(409, { ok: false, error: 'ALREADY_CLAIMED' });
+  }
+  var secret = String(body.new_secret || '');
+  if (secret.length < 32 || secret.length > 200) {
+    return json_(400, { ok: false, error: 'INVALID_SECRET' });
+  }
+  var values = { SHARED_SECRET: secret };
+  var settings = body.settings || {};
+  for (var i = 0; i < CLAIM_SETTINGS_.length; i++) {
+    var k = CLAIM_SETTINGS_[i];
+    if (settings[k] !== undefined && settings[k] !== null) {
+      values[k] = String(settings[k]).trim().slice(0, 500);
+    }
+  }
+  props.setProperties(values);
+  return json_(200, { ok: true, type: 'claim', set: Object.keys(values).sort() });
+}
+
 /** ブラウザで開いたときの簡易ヘルスチェック */
 function doGet() {
   return json_(200, {
     ok: true,
     service: 'kamiooya-qa-registration-notify',
-    hint: 'POST JSON { secret, email, type?: registration|approval|rejection|password_reset|master_transfer }'
+    hint: 'POST JSON { secret, email, type?: registration|approval|received|rejection|password_reset|master_transfer }',
+    // 合言葉が入っているか（値は出さない）。初回の設定（claim）が済んだかを外から確かめる
+    claimed: !!PropertiesService.getScriptProperties().getProperty('SHARED_SECRET')
   });
 }
 
