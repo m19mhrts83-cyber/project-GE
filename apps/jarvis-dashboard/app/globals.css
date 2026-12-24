@@ -6999,6 +6999,28 @@ a.kb-row:hover { box-shadow: var(--shadow-hover); }
   .kb-dock { position: static; margin: 0; }
   .kb-toast { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 40; justify-content: space-between; font-size: 1rem; }
 }
+/* 締めの分 C4: iPhone 幅の2枚目からは、件数とリンクだけ（広い画面は今のまま） */
+.kb-phone { display: none; }
+@media (max-width: 700px) {
+  .kb-phone { display: grid; gap: 12px; margin-bottom: 16px; }
+  .kb-wide { display: none; }
+  /* 2枚目から: 大きな数字の推移の線は出さない（数とリンクに絞る） */
+  .kb:has(.kb-phone) .kb-ban-spark { display: none; }
+  .kb:has(.kb-phone) .kb-ban-value { font-size: 2rem; }
+  .kb-phone-counts { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .kb-phone-counts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 12px; padding: 12px 14px; border: 1px solid var(--line); border-left: 8px solid var(--sig-none); border-radius: 10px; background: var(--card); }
+  .kb-phone-counts li.sig-red { border-left-color: var(--sig-red); }
+  .kb-phone-counts li.sig-yellow { border-left-color: var(--sig-yellow); }
+  .kb-phone-counts li.sig-green { border-left-color: var(--sig-green); }
+  .kb-phone-label { font-weight: 700; overflow-wrap: anywhere; }
+  .kb-phone-counts strong { font-size: 1.8rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .kb-phone-counts strong small { margin-left: 2px; font-size: 0.9rem; font-weight: 400; color: var(--muted); }
+  .kb-phone-note { grid-column: 1 / -1; font-size: 0.9rem; color: var(--kb-ink2); }
+  .kb-phone-links { display: grid; gap: 8px; }
+  .kb-phone-links a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
+  .kb-phone-links a.is-main { background: var(--kb-blue); border-color: var(--kb-blue); color: #fff; }
+  .kb-phone-foot { margin: 0; font-size: 0.85rem; color: var(--muted); }
+}
 /* 直し v2 の 5段目: 燃料計（AI ごとの残り。5時間枠と週枠は別） */
 .kb-fuel-panel { grid-column: 1 / -1; }
 .kb-fuels { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }

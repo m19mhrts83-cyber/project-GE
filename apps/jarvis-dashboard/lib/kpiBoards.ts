@@ -477,6 +477,45 @@ export function scopeCheck(cards: KpiCard[], items: TurnItem[]): ScopeCheck {
   return { mine: mine.length, allRed, same, red, rows, lines };
 }
 
+/* ---------- iPhone 幅の2枚目から: 件数とリンクだけ（締めの分 C4） ---------- */
+
+export type PhoneCount = { id: "mine" | "tantou" | "later"; label: string; n: number; sig: KpiSignal; note: string };
+export type PhoneLink = { label: string; href: string; main: boolean };
+export type PhoneDigest = { counts: PhoneCount[]; links: PhoneLink[] };
+
+/**
+ * iPhone 幅では、2枚目から（判断・止まっている物・仕事の流れ・AI と育ち）を件数とリンクに絞る。
+ * 判断は入口の1枚目（要対応）のカードでする。この枚の松野さんの番は全部1枚目にも出ているので、見落としは増えない。
+ * - 件数: この枚の松野さんの番（赤・黄の内訳）／担当が持っている赤・黄／あとでにして隠している数（全部の枚の合計。0 の時は出さない）
+ * - リンク: 番があれば先頭に「要対応で答える」。続けて、大きな数字の元の画面（同じ先は1回だけ）と、全部の数字
+ * 1枚目（todo）には使わない（空を返す）。
+ */
+export function phoneDigest(board: BoardId, items: TurnItem[], bans: Ban[], hidden = 0): PhoneDigest {
+  if (board === "todo") return { counts: [], links: [] };
+  const here = boardItems(items, board);
+  const mine = here.filter(isMine);
+  const red = mine.filter((i) => i.sig === "red").length;
+  const others = here.filter((i) => i.turn === "tantou");
+  const oRed = others.filter((i) => i.sig === "red").length;
+  const counts: PhoneCount[] = [
+    { id: "mine", label: `${OWNER_NAME}の番`, n: mine.length, sig: red ? "red" : mine.length ? "yellow" : "green", note: mine.length ? `赤 ${red}・黄 ${mine.length - red}` : "対応なし" },
+    { id: "tantou", label: "担当が持っている赤・黄", n: others.length, sig: "none", note: others.length ? `赤 ${oRed}・黄 ${others.length - oRed}。見るだけでよい` : "対応なし" },
+  ];
+  if (hidden > 0) counts.push({ id: "later", label: "あとでにした（全部の枚）", n: hidden, sig: "none", note: "明日の朝まで隠している" });
+  const links: PhoneLink[] = [];
+  const seen = new Set<string>();
+  const add = (label: string, href: string | null, main = false) => {
+    if (!href || !/^\/(?!\/)/.test(href) || seen.has(href)) return;
+    seen.add(href);
+    links.push({ label, href, main });
+  };
+  if (mine.length) add(`要対応で答える（${mine.length}件）`, "/kpi", true);
+  for (const b of bans.slice(0, BAN_MAX)) add(b.label, b.href);
+  add("全部の数字", "/kpi/all");
+  if (!mine.length) add("要対応（1枚目）へ戻る", "/kpi");
+  return { counts, links };
+}
+
 /* ---------- 結論の1行（各枚の頭） ---------- */
 
 /** その枚で「何が言えるか」を1行で。数えた数だけで作る（AI は呼ばない） */
