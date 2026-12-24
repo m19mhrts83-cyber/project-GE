@@ -71,6 +71,7 @@ ID: **714**。コーチング支援室。
 | 2026-11-15 | 松野さん依頼で手動整理（Claude Code）。所要45分〜4時間の録音を会議候補とし、既存Notionと突合して未登録5件を52_の型で作成。置き場は内容別（互助会／DB_マサハル／子供コーチング中学校説明会）。家族会議は除外。社内業務電話（10/6）は本人了承後に電話・面談 _Inbox へ（計6件）。state `saved` に記録 |
 | 2026-12-08 | 話者の声紋照合 PoC（未組み込み）。`gsk meeting` は時刻・音声・付け替え名を返さないと確認。公開音声で ECAPA を検証（`docs/話者声紋照合_PoC_20261208.md`・`scripts/jarvis_speaker_id_poc.py`）。実録音は画面エクスポート1本待ち |
 | 2026-12-08 | apply で Notion/Obsidian に載せる直前に音声入力の読み替え辞書（`scripts/voice_fix.py`）を当てる。confirmed だけ置換、proposed は数えるだけ、prepared の原文は残す（`../../音声入力_読み替え辞書_20261208.md` §5） |
+| 2026-12-24 | 人に渡せる形に（アイテム570）。家族の呼び名・取引先・物件の名前をコードから外し `MEETING_MINUTES_FAMILY_TERMS`／`MEETING_MINUTES_PARTNER_TERMS`（.env.jarvis_private）へ。Python・Obsidian 索引・Notion YAML の場所も設定で変えられる（既定は従来どおり）。使い方は `scripts/jarvis_meeting_minutes_curate.py` 先頭 docstring、テストは `scripts/tests/test_meeting_minutes_curate.py`。画面は使わない（gsk CLI と Notion HTTP だけ） |
 
 ## 714→312（2026-11-22承認）
 
