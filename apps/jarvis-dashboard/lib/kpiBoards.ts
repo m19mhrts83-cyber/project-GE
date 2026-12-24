@@ -117,7 +117,8 @@ export const DELEGATE_TOP = 5;
 /** 待ちの線（日）。lib/kpiDecisionVolume.ts の WAIT_LIMIT_DAYS と同じ値 */
 const WAIT_LINE = 3;
 
-type Mine = { title?: string; detail: string; value?: string; due: Due | null; action?: string };
+/** sig＝行の色を決まりで固定する時だけ入れる（無ければ元の数字の色から決める） */
+type Mine = { title?: string; detail: string; value?: string; due: Due | null; action?: string; sig?: "red" | "yellow" };
 
 /** カード1枚が松野さんの番か。番なら「何をするか」を返す（題は「何が起きているか」で書く） */
 function ownerReason(c: KpiCard, extra: BoardExtra): Mine | null {
@@ -130,6 +131,8 @@ function ownerReason(c: KpiCard, extra: BoardExtra): Mine | null {
         value: `${w.over3}件`,
         due: { text: w.oldest != null ? `一番古い ${w.oldest}日` : `${WAIT_LINE}日超`, over: true },
         action: "古い順に開く",
+        // 12/19 の決定: 判断待ちは 3日を越えたら黄。赤は締切が近い物だけ。待ちには締切の元がまだ無いので、赤にしない
+        sig: "yellow",
       };
     return null;
   }
@@ -207,7 +210,7 @@ export function turnItems(cards: KpiCard[], extra: BoardExtra = {}): TurnItem[] 
         title: mine.title ?? c.name,
         detail: mine.detail,
         value: mine.value ?? base.value,
-        sig: sig === "yellow" ? "yellow" : "red",
+        sig: mine.sig ?? (sig === "yellow" ? "yellow" : "red"),
         turn: "owner",
         who: OWNER_NAME,
         due: mine.due,
@@ -542,6 +545,66 @@ export function freshNotes(cards: KpiCard[]): { stale: FreshNote[]; missing: Fre
     if (f) out[f].push({ id: c.id, name: tileName(c), fresh: freshText(c), href: `/kpi/metric/${encodeURIComponent(c.id)}` });
   }
   return out;
+}
+
+/* ---------- 線の決め方（全部の数字の引き出しに1行ずつ出す。締めの分 C3） ---------- */
+
+/** 続いている赤の一覧（赤の信号は、この画面が正） */
+export const RED_SIGNALS_HREF = "/kpi/red";
+
+export type LineDef = {
+  id: "wait" | "wait_from" | "delegate" | "red_list" | "color";
+  label: string;
+  text: string;
+  /** まだ決まっていない線（「仮」の札を付ける） */
+  draft: boolean;
+  href: string | null;
+};
+
+/**
+ * 色や候補を決めている線を、画面に1行ずつ出す。数は引数（判定に使っている定数そのもの）から作るので、判定とずれない。
+ * - 待ちの線・待ち日数の起点・赤の一覧＝決まっている物
+ * - 任せる線・数字の色の線＝仮（決めるのは松野さん）
+ * redLineDays が null の時（続いている赤の設定を読めない）は、日数を書かない。
+ */
+export function lineDefs(o: { delegateMinN: number; delegateMinRate: number; redLineDays: number | null }): LineDef[] {
+  return [
+    {
+      id: "wait",
+      label: "待ちの線",
+      text: `判断待ちは ${WAIT_LINE}日を越えたら黄。赤にするのは締切が近い物だけ（12/19 の決定）。待ちには締切の元がまだ無いので、今は赤にしていない。`,
+      draft: false,
+      href: null,
+    },
+    {
+      id: "wait_from",
+      label: "待ち日数の起点",
+      text: "Orca のアイテムは最後に動いた時刻から、デスクの確認待ちは受け取った時刻から、今まで。",
+      draft: false,
+      href: null,
+    },
+    {
+      id: "delegate",
+      label: "任せる線",
+      text: `おすすめ通りに選ばれた率が ${o.delegateMinRate}% 以上。分母＝直近30日に、Orca のアイテムでボットがおすすめを付けて聞き、ボタンで答えた問い（問いの種類ごと。「その他」の文・見送り・おすすめ無しは入れない）。対象＝${o.delegateMinN}件以上ある種類。候補を出すだけで、任せるかは${OWNER_NAME}が決める。`,
+      draft: true,
+      href: "/kpi/all#decision-volume",
+    },
+    {
+      id: "red_list",
+      label: "赤の一覧",
+      text: `続いている赤は「続いている赤」の一覧が正${o.redLineDays != null ? `（赤が出てから ${o.redLineDays}日目で${OWNER_NAME}へ上げる）` : ""}。このボードの「今赤の信号」と${OWNER_NAME}の判断待ちの行も、同じ表の段階から出している。`,
+      draft: false,
+      href: RED_SIGNALS_HREF,
+    },
+    {
+      id: "color",
+      label: "数字の色",
+      text: `目標に届かない数字は黄。達成が半分に届かないか、2回続けて悪くなったら赤。${OWNER_NAME}の操作待ちがある数字は赤。目標がまだ無い数字は灰（未定）。`,
+      draft: true,
+      href: RED_LIST_HREF,
+    },
+  ];
 }
 
 /* ---------- 次の一手（1枚目の頭の大きい札） ---------- */

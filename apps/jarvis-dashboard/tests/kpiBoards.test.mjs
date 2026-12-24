@@ -252,3 +252,62 @@ test('取れた時刻・古い・未取得の札', () => {
   assert.deepEqual(tiles.map((t) => [t.id, t.flag, t.fresh]).sort(), [['flow', null, '集計 1時間前'], ['landlord_cf', 'missing', null], ['stall', 'stale', '集計 3日前']]);
   assert.deepEqual(freshNotes([card('flow')]), { stale: [], missing: [] });
 });
+
+/* ---------- 4者協議の締めの分 C3: 線の定義を画面に出す・今の判定とそろえる ---------- */
+
+{
+  const { lineDefs, turnItems: rows, scopeCheck: scope, nextStep: step, RED_SIGNALS_HREF } = await import('../lib/kpiBoards.ts');
+  const { DELEGATE_MIN_N, DELEGATE_MIN_RATE, WAIT_LIMIT_DAYS, delegationCandidates } = await import('../lib/kpiDecisionVolume.ts');
+  const c = (id, o = {}) => ({ id, name: id, value: '1', num: 1, spark: [], state: 'ok', source: 's', definition: 'd', ...o });
+
+  test('C3 待ちの線（12/19 の決定）: 3日を越えた判断待ちの行は黄。元の数字が赤でも赤にしない', () => {
+    // 元の数字は赤（達成が半分に届かない）。行は黄
+    const wait = c('owner_wait', { state: 'behind', num: 6, goal: 1, better: 'down', href: '/mail' });
+    const items = rows([wait], { wait: { n: 9, over3: 4, oldest: 8 } });
+    assert.deepEqual(items.map((i) => [i.id, i.turn, i.sig]), [['owner_wait', 'owner', 'yellow']]);
+    // 数の照合は足して元の数になる（赤の数字 1個は自分の対応へ・行は赤の数字から 1件）
+    const sc = scope([wait], items);
+    assert.deepEqual([sc.allRed, sc.red.mine, sc.rows.red, sc.mine], [1, 1, 1, 1]);
+  });
+
+  test('C3 ほかの松野さんの番（操作待ち・続いている赤の判断待ち）は赤のまま。次の一手は赤が先', () => {
+    const items = rows(
+      [c('owner_wait', { state: 'behind', num: 6, goal: 1, better: 'down' }), c('backup_health', { needsOwner: '未設定' }), c('red_streaks', { state: 'behind', num: 2, goal: 0, better: 'down' })],
+      { wait: { n: 9, over3: 4, oldest: 8 }, red: { ownerWait: 1, lineDays: 6, views: [{ id: 'x1', title: '信号', is_open: true, stage: 'owner', days: 7, nextLook: null, overLine: true }] } },
+    );
+    const mine = items.filter((i) => i.turn === 'owner');
+    assert.deepEqual(mine.map((i) => [i.id, i.sig]), [['backup_health', 'red'], ['red:x1', 'red'], ['owner_wait', 'yellow']]);
+    assert.equal(step(items).next.id, 'backup_health');
+  });
+
+  test('C3 線の決め方を1行ずつ: 待ちの線・待ち日数の起点・任せる線・赤の一覧・数字の色', () => {
+    const defs = lineDefs({ delegateMinN: DELEGATE_MIN_N, delegateMinRate: DELEGATE_MIN_RATE, redLineDays: 6 });
+    assert.deepEqual(defs.map((d) => d.id), ['wait', 'wait_from', 'delegate', 'red_list', 'color']);
+    const by = Object.fromEntries(defs.map((d) => [d.id, d]));
+    assert.match(by.wait.text, new RegExp(`${WAIT_LIMIT_DAYS}日を越えたら黄。赤にするのは締切が近い物だけ`));
+    assert.match(by.wait_from.text, /最後に動いた時刻から.*受け取った時刻から/);
+    assert.match(by.delegate.text, /分母＝.*対象＝/);
+    assert.equal(by.red_list.href, RED_SIGNALS_HREF);
+    assert.match(by.red_list.text, /赤が出てから 6日目/);
+    // 1行は1文の説明に収める（改行なし）
+    for (const d of defs) assert.equal(/\n/.test(d.text), false);
+  });
+
+  test('C3 仮の線にだけ「仮」: 任せる線・数字の色。決まっている線（待ち・起点・赤の一覧）には付けない', () => {
+    const defs = lineDefs({ delegateMinN: 10, delegateMinRate: 90, redLineDays: 6 });
+    assert.deepEqual(defs.filter((d) => d.draft).map((d) => d.id), ['delegate', 'color']);
+  });
+
+  test('C3 画面の数は、判定に使っている数そのもの（任せる線）', () => {
+    const text = lineDefs({ delegateMinN: DELEGATE_MIN_N, delegateMinRate: DELEGATE_MIN_RATE, redLineDays: null }).find((d) => d.id === 'delegate').text;
+    assert.ok(text.includes(`${DELEGATE_MIN_RATE}% 以上`) && text.includes(`${DELEGATE_MIN_N}件以上`));
+    // 線ちょうどは候補・線の下と件数不足は候補にしない
+    const groups = [{ key: 'A', n: DELEGATE_MIN_N, hit: Math.ceil((DELEGATE_MIN_N * DELEGATE_MIN_RATE) / 100) }, { key: 'B', n: DELEGATE_MIN_N, hit: Math.ceil((DELEGATE_MIN_N * DELEGATE_MIN_RATE) / 100) - 1 }, { key: 'C', n: DELEGATE_MIN_N - 1, hit: DELEGATE_MIN_N - 1 }, { key: 'その他', n: 50, hit: 50 }];
+    assert.deepEqual(delegationCandidates(groups, 5).map((g) => g.key), ['A']);
+  });
+
+  test('C3 続いている赤の設定を読めない時は、日数を書かない（当て推量の数を出さない）', () => {
+    const t = lineDefs({ delegateMinN: 10, delegateMinRate: 90, redLineDays: null }).find((d) => d.id === 'red_list').text;
+    assert.equal(/日目/.test(t), false);
+  });
+}

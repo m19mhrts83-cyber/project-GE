@@ -4,7 +4,7 @@
  */
 import type { KpiSignal } from "@/lib/kpi";
 import RowButtons, { UndoButton } from "./RowButtons";
-import { FRESH_TEXT, OWNER_NAME, RED_LIST_HREF, type Ban, type Due, type FreshNote, type ScopeCheck, type TileGroup, type TurnItem } from "@/lib/kpiBoards";
+import { FRESH_TEXT, OWNER_NAME, RED_LIST_HREF, type Ban, type Due, type FreshNote, type LineDef, type ScopeCheck, type TileGroup, type TurnItem } from "@/lib/kpiBoards";
 
 export const SIG_TEXT: Record<KpiSignal, string> = { red: "要対応", yellow: "注意", green: "良好", none: "未定" };
 
@@ -255,5 +255,34 @@ export function FreshStrip({ notes }: { notes: { stale: FreshNote[]; missing: Fr
         </span>
       ))}
     </div>
+  );
+}
+
+/** 線の決め方（全部の数字の引き出しの頭に1行ずつ）。まだ決まっていない線には「仮」の札 */
+export function LineDefs({ defs }: { defs: LineDef[] }) {
+  if (!defs.length) return null;
+  return (
+    <section className="kb-lines" aria-label="線の決め方">
+      <h3>線の決め方</h3>
+      <dl>
+        {defs.map((d) => (
+          <div key={d.id} className={`kb-line${d.draft ? " is-draft" : ""}`}>
+            <dt>
+              {d.label}
+              {d.draft ? <b className="kb-line-draft">仮</b> : <span className="kb-sr">（決まっている）</span>}
+            </dt>
+            <dd>
+              {d.text}
+              {d.href ? (
+                <>
+                  {" "}
+                  <a href={d.href}>開く →</a>
+                </>
+              ) : null}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }

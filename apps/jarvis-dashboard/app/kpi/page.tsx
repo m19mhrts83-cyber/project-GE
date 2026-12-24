@@ -3,9 +3,9 @@ import Shell from "@/components/Shell";
 import BoardFrame from "@/components/kpi/boards/BoardFrame";
 import { AiPanels, JudgePanels, StuckPanels, WorkPanels } from "@/components/kpi/boards/BoardPanels";
 import NumbersDrawer from "@/components/kpi/boards/NumbersDrawer";
-import { FreshStrip, NextCard, ScopeNote, SigBar, TileGroups, TurnRow } from "@/components/kpi/boards/BoardParts";
-import { DEFAULT_WHO, DELEGATE_TOP, boardBans, boardItems, boardOf, conclusion, freshNotes, isMine, nextStep, scopeCheck, sigCounts, tabCounts, tileGroups, turnItems, type BoardExtra } from "@/lib/kpiBoards";
-import { delegationCandidates } from "@/lib/kpiDecisionVolume";
+import { FreshStrip, LineDefs, NextCard, ScopeNote, SigBar, TileGroups, TurnRow } from "@/components/kpi/boards/BoardParts";
+import { DEFAULT_WHO, DELEGATE_TOP, boardBans, boardItems, boardOf, conclusion, freshNotes, isMine, lineDefs, nextStep, scopeCheck, sigCounts, tabCounts, tileGroups, turnItems, type BoardExtra } from "@/lib/kpiBoards";
+import { DELEGATE_MIN_N, DELEGATE_MIN_RATE, delegationCandidates } from "@/lib/kpiDecisionVolume";
 import { applyActions, type StoredAction } from "@/lib/kpiBoardActions";
 import { loadKpi } from "@/lib/kpiLoad";
 import { createServiceClient } from "@/lib/supabase/admin";
@@ -62,6 +62,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
               <FreshStrip notes={freshNotes(cards)} />
               <NumbersDrawer label="全部の数字" summary={`${cards.length}個・赤 ${sig.red}・黄 ${sig.yellow}`}>
                 <SigBar counts={sig} />
+                <LineDefs defs={lineDefs({ delegateMinN: DELEGATE_MIN_N, delegateMinRate: DELEGATE_MIN_RATE, redLineDays: extra.red?.lineDays ?? null })} />
                 <TileGroups groups={tileGroups(cards)} />
               </NumbersDrawer>
             </div>
