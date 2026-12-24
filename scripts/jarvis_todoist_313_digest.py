@@ -2,11 +2,44 @@
 # -*- coding: utf-8 -*-
 """313 完了候補ダイジェスト → Slack #consult（見るだけ）→ 了承後 close.
 
-Phase 1: ボタンUIなし。投稿は Webhook。close は `--apply --select` /
-`--auto-close-confirm`（確認のみ）。
+何をする物か:
+  Todoist 各レーンの「オーナー確認」列を集め、完了候補（最大5件）を Slack #consult に出す
+  （Block Kit の完了ボタン。Bot が使えない時は URL ボタン＋Webhook）。
+  close するのは、本人が番号で了承した分（--apply --select）と、確認のみの分
+  （--apply --auto-close-confirm）だけ。新規起票はしない（312 の担当）。AI は呼ばない。
+  番号は **✅N**（期日超過の 📅N と区別）。返信拾い: `jarvis_todoist_313_slack_ingest.py`。
+  週の本線は jarvis_todoist_313_weekly.py。これは手動用（runner の --legacy-digest からも呼べる）。
 
-番号は **✅N**（期日超過の 📅N と区別）。返信拾い: `jarvis_todoist_313_slack_ingest.py`。
+入力:
+  引数なし（既定）              候補収集 → 状態ファイル保存 → #consult 投稿
+  --dry-run                     投稿しない（--apply と併用時は close しない）。状態ファイルは書く
+  --apply --select ✅1,✅3       了承した番号だけ close（all は不可）
+  --apply --auto-close-confirm  確認のみの候補を close
+  そのほか --lanes / --post-empty / --refresh / --skip-report / --url-buttons / --force-webhook / --blocks-preview
+  候補は子スクリプト jarvis_todoist_api.py lane の出力。close も同じスクリプトの complete-task。
 
+出力:
+  stdout にダイジェスト本文と結果。状態は .jarvis_state/todoist_313_digest.json（リポ基準）。
+  close した時は #ai-hub に短報、失敗は #ops、判断ログ（jarvis_owner_decision_log）に1行。
+  終了コード: 0=成功／1=投稿・close の失敗あり／2=Webhook 未設定。
+
+設定（秘密の値はコード・ログに出さない。雛形は config/personal.example.env）:
+  次の2つは環境変数 → .env.jarvis_private の順に読む
+    OWNER_NAME                   完了コメントの「〇〇確認OK」の呼び名（無ければ「オーナー」）
+    JARVIS_PYTHON_MAC            子スクリプトを動かす Python（無ければホーム直下 selenium_env/venv/bin/python、
+                                 それも無ければ起動した Python）
+  次は環境変数だけ（.env 二層を source するか、1Password の op run で入れて実行する）
+    TODOIST_313_AUTHOR           完了コメントの書き手（既定 Jarvis）
+    SLACK_BOT_TOKEN / SLACK_CONSULT_CHANNEL_ID  #consult へのボタン付き投稿（jarvis_todoist_313_slack_blocks.py）
+    SLACK_WEBHOOK_AI_TEAM_CONSULT  Bot が無い時の投稿先（無ければ SLACK_WEBHOOK_AI_TEAM_REPORT）
+    SLACK_WEBHOOK_AI_TEAM_HUB / SLACK_WEBHOOK_AI_TEAM_OPS  close の短報／失敗の知らせ先
+    JARVIS_TODOIST_313_DIGEST_DISABLE=1  digest／投稿を止める（apply は通す）
+  Todoist のトークンは jarvis_todoist_api.py、ボタンの署名鍵は jarvis_action_keys.py が読む。
+
+画面:
+  ブラウザ・Selenium は使わない（selenium_env は Python の置き場の名前だけ）。画面なし・ロック中でも動く。
+
+実行例:
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
   # オーナー確認列を収集＋#consult 投稿（既定）
@@ -20,6 +53,8 @@ Phase 1: ボタンUIなし。投稿は Webhook。close は `--apply --select` /
 
   # 要判断を人了承後に close（番号はダイジェストの ✅N）
   ~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_digest.py --apply --select '✅1'
+
+テスト: scripts/tests/test_jarvis_todoist_313_digest.py（子プロセス・ネットワークなし）
 """
 from __future__ import annotations
 
@@ -40,8 +75,7 @@ import jarvis_slack_captain as captain  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 STATE_PATH = REPO / ".jarvis_state" / "todoist_313_digest.json"
-_MAC_PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
-PY = _MAC_PY if _MAC_PY.is_file() else Path(sys.executable)
+DEFAULT_PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
 JST = timezone(timedelta(hours=9))
 MAX_L1 = 5
 AGENT_ID = "313"
@@ -80,6 +114,28 @@ LANE_LINE_RE = re.compile(
 )
 
 
+def _setting(key: str) -> str:
+    """環境変数 → .env.jarvis_private の順に読む（jarvis_personal_config と同じ読み方）。値は出さない。"""
+    try:
+        from jarvis_personal_config import personal_value  # noqa: PLC0415
+
+        return (personal_value(key) or "").strip()
+    except Exception:  # noqa: BLE001 — 読めない時は環境変数だけ
+        return (os.environ.get(key) or "").strip()
+
+
+def _py() -> str:
+    """子スクリプトの Python。設定 JARVIS_PYTHON_MAC → ホーム直下の既定 → 起動した Python の順。"""
+    v = _setting("JARVIS_PYTHON_MAC")
+    py = Path(v).expanduser() if v else DEFAULT_PY
+    return str(py) if py.is_file() else sys.executable
+
+
+def _owner_name() -> str:
+    """完了コメントに書く本人の呼び名。OWNER_NAME。無ければ「オーナー」。"""
+    return _setting("OWNER_NAME") or "オーナー"
+
+
 def _now_iso() -> str:
     return datetime.now(JST).isoformat(timespec="seconds")
 
@@ -115,7 +171,7 @@ def _classify(title: str) -> str:
 
 def _collect_lane(lane: str) -> list[dict[str, Any]]:
     cmd = [
-        str(PY),
+        _py(),
         str(REPO / "scripts" / "jarvis_todoist_api.py"),
         "lane",
         "--id",
@@ -301,7 +357,8 @@ def _post_webhook(text: str, *, channel: str = "consult") -> int:
         print(f"❌ Slack HTTP {e.code}: {err}", file=sys.stderr)
         return 1
     except Exception as e:
-        print(f"❌ Slack failed: {e}", file=sys.stderr)
+        # 例外文に Webhook URL（秘密）が混ざることがあるので伏せる
+        print(f"❌ Slack failed: {str(e).replace(url, '***')}", file=sys.stderr)
         return 1
 
 
@@ -319,7 +376,7 @@ def _complete_task(it: dict[str, Any], *, dry_run: bool, reason: str) -> dict[st
         head = f"【{author}】タスク完了したよ（確認のみクローズ）"
         why = "確認のみ"
     else:
-        head = f"【{author}】タスク完了したよ（松野確認OK）"
+        head = f"【{author}】タスク完了したよ（{_owner_name()}確認OK）"
         why = "了承後 close"
     comment = (
         f"{head}\n"
@@ -339,7 +396,7 @@ def _complete_task(it: dict[str, Any], *, dry_run: bool, reason: str) -> dict[st
         }
 
     cmd = [
-        str(PY),
+        _py(),
         str(REPO / "scripts" / "jarvis_todoist_api.py"),
         "complete-task",
         "--lane",
