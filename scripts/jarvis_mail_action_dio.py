@@ -73,7 +73,8 @@ TRIAGE_COLS = (
 DEFAULTS: dict[str, Any] = {
     "enabled": True,
     "bot": {"name": "", "nickname": "ディオ"},
-    "topic": {"keywords": [], "exclude_keywords": [], "body_chars": 2000},
+    "topic": {"keywords": [], "exclude_keywords": [], "exclude_subject_keywords": [], "require_sender": True,
+              "body_chars": 2000},
     "handoff": {"body_chars": 6000, "stale_hours": 6, "send_timeout_sec": 60},
     "worker": {"active_hours": [8, 21]},
     "proposal": {"slack_chars": 2600, "default_account": "estate", "thread_channel": ""},
@@ -131,7 +132,15 @@ def is_vacancy_topic(row: dict[str, Any], cfg: dict[str, Any]) -> bool:
     """空室対策の話らしいか。件名か本文の先頭に言葉が1つあれば True（迷う物は出す。押すかは本人）。"""
     if str(row.get("kind") or "").lower() != "mail":
         return False
+    # 業者返信（re-vendor-*）は 516 の持ち物。116 のボタンの受け口も受けないので出さない
+    if str(row.get("id") or "").lower().startswith("re-vendor-") or as_payload(row.get("payload")).get("re_vendor_reply"):
+        return False
     t = cfg.get("topic") or {}
+    if t.get("require_sender", True) and "@" not in str(row.get("from_email") or ""):
+        return False
+    subject = str(row.get("subject") or "")
+    if any(str(w) and str(w) in subject for w in t.get("exclude_subject_keywords") or []):
+        return False
     n = int(t.get("body_chars") or 2000)
     text = f"{row.get('subject') or ''}\n{str(row.get('original_body') or '')[:n]}"
     if any(str(w) and str(w) in text for w in t.get("exclude_keywords") or []):
@@ -504,7 +513,9 @@ def run_worker(args: argparse.Namespace) -> int:
         print("# ディオに依頼: 停止中（JARVIS_MAIL_ACTION_DIO=0 か enabled: false）")
         return 0
     if not getattr(args, "force", False) and not in_active_hours(cfg):
-        return 0  # 時間外（夜・早朝）は何もしない。押された依頼は朝の最初の回で渡る
+        # 時間外（夜・早朝）は何もしない。押された依頼は朝の最初の回で渡る。動いた印にログへ1行だけ
+        print(f"# dio worker: 時間外のため何もしない（{datetime.now(JST).strftime('%m/%d %H:%M')} JST）")
+        return 0
     sb = client()
     orca = args.orca or find_orca()
     rows = fetch_by_status(sb, ["queued", "revise_queued"])

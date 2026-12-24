@@ -20,7 +20,8 @@ import jarvis_mail_action_slack_post as m  # noqa: E402
 CFG = {
     "enabled": True,
     "bot": {"name": "999テスト_ボット", "nickname": "ディオ"},
-    "topic": {"keywords": ["空室", "内見"], "exclude_keywords": ["メルマガ"], "body_chars": 50},
+    "topic": {"keywords": ["空室", "内見"], "exclude_keywords": ["メルマガ"], "exclude_subject_keywords": ["調査", "物件情報"],
+              "require_sender": True, "body_chars": 50},
     "handoff": {"body_chars": 30, "stale_hours": 6, "send_timeout_sec": 5},
     "worker": {"active_hours": [8, 21]},
     "proposal": {"slack_chars": 2600, "default_account": "estate", "thread_channel": ""},
@@ -109,6 +110,17 @@ class TopicTest(unittest.TestCase):
 
     def test_exclude_keyword_wins(self):
         self.assertFalse(d.is_vacancy_topic(_row(subject="空室対策メルマガ"), CFG))
+
+    def test_narrowing_subject_sender_and_vendor_lane(self):
+        # 買う側の物件の話・調査の報告（件名）、差出人の無い報告、業者返信（516）には出さない
+        self.assertFalse(d.is_vacancy_topic(_row(subject="[架空調査] ある町 空室あり"), CFG))
+        self.assertFalse(d.is_vacancy_topic(_row(subject="【回答】物件情報を送ります", original_body="内見できます"), CFG))
+        self.assertFalse(d.is_vacancy_topic(_row(from_email=""), CFG))
+        self.assertFalse(d.is_vacancy_topic(_row(id="re-vendor-abc123"), CFG))
+        self.assertFalse(d.is_vacancy_topic(_row(payload={"re_vendor_reply": True}), CFG))
+        # 本文に「調査」があるだけなら出す（件名だけを見る）
+        self.assertTrue(d.is_vacancy_topic(_row(original_body="空室の件、調査しました"), CFG))
+        self.assertTrue(d.is_vacancy_topic(_row(from_email=""), {**CFG, "topic": {**CFG["topic"], "require_sender": False}}))
 
     def test_button_hidden_when_disabled_or_already_requested(self):
         self.assertEqual(len(d.card_buttons_for(_row(), cfg=CFG)), 1)
@@ -252,6 +264,16 @@ class ActiveHoursTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         send.assert_not_called()
         self.assertEqual(row["payload"]["dio"]["status"], "queued")
+
+    def test_worker_leaves_one_log_line_outside_hours(self):
+        import contextlib
+        import io
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self._worker(False)
+        self.assertEqual(len(buf.getvalue().strip().splitlines()), 1)
+        self.assertIn("時間外", buf.getvalue())
 
     def test_worker_runs_in_hours_or_forced(self):
         _rc, send, row = self._worker(True)
@@ -411,6 +433,44 @@ class NoSendTest(unittest.TestCase):
         src = Path(d.__file__).read_text(encoding="utf-8")
         for needle in ("drafts().send", "messages().send", "send_existing_draft(", "send_mail("):
             self.assertNotIn(needle, src)
+
+
+
+class RepostTest(unittest.TestCase):
+    """--id ＋ --thread-ts の出し直し: 前のカードを1行の案内に差し替える。"""
+
+    def test_retire_old_card_updates_to_pointer(self):
+        sent = {}
+
+        class _Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return b'{"ok": true}'
+
+        def fake_open(req, timeout=0):
+            sent["url"] = req.full_url
+            sent["body"] = __import__("json").loads(req.data.decode("utf-8"))
+            return _Resp()
+
+        with mock.patch.dict("os.environ", {"SLACK_BOT_TOKEN": "x-test"}), \
+                mock.patch.object(m.urllib.request, "urlopen", side_effect=fake_open):
+            self.assertTrue(m.retire_old_card("C1", "10.1", new_channel="C1", new_ts="20.5"))
+        self.assertTrue(sent["url"].endswith("chat.update"))
+        self.assertEqual((sent["body"]["channel"], sent["body"]["ts"]), ("C1", "10.1"))
+        self.assertIn("p205", sent["body"]["text"])
+        self.assertFalse([b for b in sent["body"]["blocks"] if b["type"] == "actions"])
+
+    def test_retire_skips_same_message_or_missing(self):
+        with mock.patch.dict("os.environ", {"SLACK_BOT_TOKEN": "x-test"}), \
+                mock.patch.object(m.urllib.request, "urlopen") as op:
+            self.assertFalse(m.retire_old_card("C1", "10.1", new_channel="C1", new_ts="10.1"))
+            self.assertFalse(m.retire_old_card("", "", new_channel="C1", new_ts="20.5"))
+        op.assert_not_called()
 
 
 if __name__ == "__main__":
