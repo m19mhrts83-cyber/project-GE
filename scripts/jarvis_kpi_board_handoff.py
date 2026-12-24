@@ -15,7 +15,9 @@ AI は呼ばない。外への送信・削除はしない。書くのは mark �
       1件以上＝exit 0／0件＝exit 1／読めない＝exit 2
   python3 scripts/jarvis_kpi_board_handoff.py list --json
       渡す行を JSON で出す（id・row_id・title・value・href・created_at）。読めない＝exit 2
-  python3 scripts/jarvis_kpi_board_handoff.py mark --id <n> --sent
+  python3 scripts/jarvis_kpi_board_handoff.py mark --id <n> --sent --item <アイテムの番号> --to <担当の呼び名>
+      渡せた。--item・--to を付けると、画面のその行に「渡した先: <担当>・アイテム<N>」と出る（締めの分 C1）。
+      表に結果の列（handoff_to・handoff_item）がまだ無い時は sent だけを書き、標準エラーにそう出す（exit 0）。
   python3 scripts/jarvis_kpi_board_handoff.py mark --id <n> --failed --error '<短い理由>'
       行に結果を書く（handoff_state・handoff_at・handoff_tries・handoff_error）。
       書けた＝exit 0／その行は書けない（無い・渡す行でない・もう sent）＝exit 1／読めない・書けない＝exit 2
@@ -49,6 +51,8 @@ def safe_href(href: Any) -> str:
 
 LIST_FIELDS = ("id", "row_id", "title", "value", "href", "created_at")
 ERROR_MAX = 300  # 表の handoff_error の長さの上限
+TO_MAX = 40  # 表の handoff_to の長さの上限
+RESULT_FIELDS = ("handoff_to", "handoff_item")
 
 
 def list_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -87,6 +91,23 @@ def plan_mark(row: dict[str, Any], *, sent: bool, error: str | None, now: dateti
         "handoff_tries": int(row.get("handoff_tries") or 0) + 1,
         "handoff_error": None if sent else (" ".join(str(error or "").split())[:ERROR_MAX] or "理由なし"),
     }
+
+
+def plan_result(*, item: int | None, to: str | None) -> dict[str, Any]:
+    """mark --sent に添える結果（渡した先・アイテムの番号）。無い物は書かない。"""
+    out: dict[str, Any] = {}
+    name = " ".join(str(to or "").split())[:TO_MAX]
+    if name:
+        out["handoff_to"] = name
+    if item is not None:
+        out["handoff_item"] = int(item)
+    return out
+
+
+def missing_result_column(e: Exception) -> bool:
+    """結果の列がまだ無い表（SQL を当てる前）のエラーか。"""
+    text = f"{getattr(e, 'code', '')} {getattr(e, 'message', '')} {e}"
+    return ("42703" in text or "PGRST204" in text) and any(f in text for f in RESULT_FIELDS)
 
 
 def _load_env_file() -> None:
@@ -178,15 +199,31 @@ def cmd_mark(a: argparse.Namespace) -> int:
         print(f"id={a.id}: {why}", file=sys.stderr)
         return 1
     upd = plan_mark(row, sent=a.sent, error=a.error, now=datetime.now(JST))
+    result = plan_result(item=a.item, to=a.to) if a.sent else {}
+
+    def write(values: dict[str, Any]) -> Any:
+        return sb.table(TABLE).update(values).eq("id", a.id).eq("action", "handoff").in_("handoff_state", ["pending", "failed"]).execute()
+
+    no_result = False
     try:
-        done = sb.table(TABLE).update(upd).eq("id", a.id).eq("action", "handoff").in_("handoff_state", ["pending", "failed"]).execute()
+        try:
+            done = write({**upd, **result})
+        except Exception as e:  # noqa: BLE001
+            if not (result and missing_result_column(e)):
+                raise
+            # 結果の列がまだ無い表: 渡せた事（sent）だけは必ず残す
+            no_result = True
+            done = write(upd)
     except Exception as e:  # noqa: BLE001
         print(f"{TABLE} に書けませんでした: {type(e).__name__}", file=sys.stderr)
         return 2
     if not (done.data or []):
         print(f"id={a.id}: 書けた行がありません", file=sys.stderr)
         return 2
-    print(f"id={a.id} → {upd['handoff_state']}（{upd['handoff_tries']}回目）")
+    if no_result:
+        print(f"id={a.id}: 表に結果の列（handoff_to・handoff_item）がまだ無いので、渡した先・アイテムの番号は書けていません（sent は書けた）", file=sys.stderr)
+    tail = "".join(f"・{k}={v}" for k, v in result.items()) if result and not no_result else ""
+    print(f"id={a.id} → {upd['handoff_state']}（{upd['handoff_tries']}回目）{tail}")
     return 0
 
 
@@ -204,12 +241,18 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--sent", action="store_true", help="渡せた")
     g.add_argument("--failed", action="store_true", help="渡せなかった（--error に短い理由）")
     mk.add_argument("--error", default=None, help="--failed の短い理由（取引先名・金額は書かない）")
+    mk.add_argument("--item", type=int, default=None, help="--sent の時: 作ったアイテムの番号（画面の行に出る）")
+    mk.add_argument("--to", default=None, help="--sent の時: 渡した先の呼び名（担当のボットの名前。取引先名・人の名前は書かない）")
     mk.set_defaults(fn=cmd_mark)
     a = ap.parse_args(argv)
     if a.cmd == "mark" and a.failed and not (a.error or "").strip():
         ap.error("--failed には --error '<短い理由>' が要ります")
     if a.cmd == "mark" and a.sent and a.error:
         ap.error("--error は --failed の時だけ")
+    if a.cmd == "mark" and a.failed and (a.item is not None or a.to):
+        ap.error("--item・--to は --sent の時だけ")
+    if a.cmd == "mark" and a.item is not None and a.item <= 0:
+        ap.error("--item は 1 以上の番号")
     return a.fn(a)
 
 

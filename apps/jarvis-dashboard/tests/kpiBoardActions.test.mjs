@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ACTION_LABEL, BOARD_ACTIONS, DECISION_ACTION, HANDOFF_KEEP_DAYS, applyActions, handoffText, hideUntil, idemKey, pressRow, effectiveActions, sameDayPress, undoRow, isOpId, opKey, undoKey } from '../lib/kpiBoardActions.ts';
+import { ACTION_LABEL, BOARD_ACTIONS, DECISION_ACTION, HANDOFF_KEEP_DAYS, applyActions, handoffMarkText, handoffResult, handoffText, hideUntil, idemKey, pressRow, effectiveActions, sameDayPress, undoRow, isOpId, opKey, undoKey } from '../lib/kpiBoardActions.ts';
 import { ACTIONS, SURFACES, normalizeDecision, outcomeOf, tally, withoutUndone } from '../lib/decisionContract.ts';
 import { tabCounts, isMine, conclusion } from '../lib/kpiBoards.ts';
 import { ownerEntry } from '../lib/kpiDecisionVolume.ts';
@@ -225,4 +225,54 @@ test('判断の記録: 取り消しは undone で1行。取り消された押下
   assert.deepEqual([tally([pay[0]]).take, tally([pay[0]]).total], [1, 1]);
   // 取り消しの行だけがあっても（元の行が窓の外でも）数えない
   assert.equal(tally([{ action: 'undone', payload: { undo_of: OP2 } }]).total, 0);
+});
+
+/* ---------- 4者協議の締めの分 C1: 押した後に「誰に渡ったか・反映結果」をその行に出す ---------- */
+
+test('C1 渡した先とアイテムの番号が、その行で読める（大佐がアイテムにした後）', () => {
+  const now = at('2026-12-24T12:00:00+09:00');
+  const sent = act('a', 'handoff', '2026-12-24T09:00:00+09:00', { handoff_state: 'sent', handoff_at: '2026-12-24T09:05:00+09:00', handoff_to: 'ラス隊長', handoff_item: 612 });
+  const row = applyActions([item('a'), item('b')], [sent], now, '大佐').items.find((i) => i.id === 'a');
+  assert.equal(row.mark.text, '渡した先: ラス隊長・アイテム612（12/24 09:05）');
+  assert.deepEqual([row.turn, row.who, row.mark.kind, row.mark.item, row.mark.opId], ['tantou', 'ラス隊長', 'handoff_sent', 612, undefined]);
+  // 渡した先が書かれていない時は起点（大佐）
+  assert.equal(handoffMarkText({ ...sent, handoff_to: null }, '大佐'), '渡した先: 大佐・アイテム612（12/24 09:05）');
+});
+
+test('C1 まだアイテムになっていない行は「渡し中」。取り消せる', () => {
+  const now = at('2026-12-24T12:00:00+09:00');
+  const OPX = '11111111-2222-4333-8444-555555555555';
+  const row = applyActions([item('a')], [act('a', 'handoff', '2026-12-24T09:00:00+09:00', { op_id: OPX })], now, '大佐').items[0];
+  assert.match(row.mark.text, /^渡し中（大佐がアイテムにするのを待っている）$/);
+  assert.deepEqual([row.turn, row.who, row.mark.kind, row.mark.opId, row.mark.item], ['tantou', '大佐', 'handoff_pending', OPX, undefined]);
+});
+
+test('C1 結果の列が無い表（SQL を当てる前）・番号の無い行は、前からの字のまま', () => {
+  const sent = act('a', 'handoff', '2026-12-24T09:00:00+09:00', { handoff_state: 'sent', handoff_at: '2026-12-24T09:05:00+09:00' });
+  assert.equal(handoffMarkText(sent, '大佐'), '担当に渡し済み（12/24 09:05）');
+  assert.equal(handoffMarkText({ ...sent, handoff_to: 'ラス隊長' }, '大佐'), '渡した先: ラス隊長（12/24 09:05）');
+  assert.equal(handoffMarkText({ ...sent, handoff_state: 'failed' }, '大佐'), '渡せていない（もう一度押す）');
+});
+
+test('C1 おかしな値（番号でない・0・空・長すぎる名前）は「無い」と扱う', () => {
+  for (const bad of [0, -3, 1.5, 'abc', null, undefined]) assert.equal(handoffResult({ handoff_to: null, handoff_item: bad }).item, null);
+  assert.equal(handoffResult({ handoff_to: '  ', handoff_item: 7 }).to, null);
+  assert.equal(handoffResult({ handoff_to: 'あ'.repeat(90), handoff_item: '12' }).to.length, 40);
+  assert.equal(handoffResult({ handoff_to: 'x', handoff_item: '12' }).item, 12);
+});
+
+test('C1 取り消した・渡せなかった行には、渡した先を出さない', () => {
+  const now = at('2026-12-24T12:00:00+09:00');
+  const cancelled = applyActions([item('a')], [act('a', 'handoff', '2026-12-24T09:00:00+09:00', { handoff_state: 'cancelled', handoff_to: 'ラス隊長', handoff_item: 9 })], now, '大佐').items[0];
+  assert.deepEqual([cancelled.turn, cancelled.mark], ['owner', undefined]);
+  const failed = applyActions([item('a')], [act('a', 'handoff', '2026-12-24T09:00:00+09:00', { handoff_state: 'failed', handoff_to: 'ラス隊長', handoff_item: 9 })], now, '大佐').items[0];
+  assert.deepEqual([failed.turn, failed.who, failed.mark.item], ['owner', '松野さん', undefined]);
+});
+
+test('C1 結果を書き戻す列の SQL（案）: 足すだけ・何度当てても同じ・行を消さない・権限を変えない', () => {
+  const sql = readFileSync(new URL('../supabase/migrations/20261224_kpi_board_actions_handoff_result.sql', import.meta.url), 'utf8');
+  for (const w of ['add column if not exists handoff_to text', 'add column if not exists handoff_item integer', 'drop constraint if exists kpi_board_actions_handoff_result_shape_check', 'create index if not exists'])
+    assert.ok(sql.includes(w), w);
+  const body = sql.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n');
+  for (const bad of [/\bdelete\b/i, /\btruncate\b/i, /\bgrant\b/i, /\brevoke\b/i, /drop\s+(table|column)/i]) assert.equal(bad.test(body), false, String(bad));
 });

@@ -122,6 +122,9 @@ export type StoredAction = {
   handoff_at: string | null;
   op_id?: string | null;
   undo_of?: string | null;
+  /** 渡した結果（大佐がアイテムにした後に書く）: 渡した先の呼び名と、アイテムの番号。列を足す前の表では無い */
+  handoff_to?: string | null;
+  handoff_item?: number | null;
 };
 
 type LiveAction = StoredAction & { action: BoardAction };
@@ -147,7 +150,31 @@ export function sameDayPress(actions: StoredAction[], rowId: string, action: Boa
 }
 
 export type MarkKind = "done" | "handoff_sent" | "handoff_pending" | "handoff_failed";
-export type RowMark = { kind: MarkKind; text: string; /** 取り消せる押下の操作 ID（済み・渡す手続き中） */ opId?: string | null };
+export type RowMark = { kind: MarkKind; text: string; /** 取り消せる押下の操作 ID（済み・渡す手続き中） */ opId?: string | null; /** 渡した先のアイテムの番号（大佐がアイテムにした後） */ item?: number | null };
+
+/** 渡した先の呼び名の長さの上限（表の handoff_to と同じ） */
+export const HANDOFF_TO_MAX = 40;
+
+/** 渡した結果（渡した先・アイテムの番号）。おかしな値は「無い」と扱う */
+export function handoffResult(a: Pick<StoredAction, "handoff_to" | "handoff_item">): { to: string | null; item: number | null } {
+  const to = typeof a.handoff_to === "string" ? a.handoff_to.replace(/\s+/g, " ").trim().slice(0, HANDOFF_TO_MAX) : "";
+  const n = Number(a.handoff_item);
+  return { to: to || null, item: a.handoff_item != null && Number.isInteger(n) && n > 0 ? n : null };
+}
+
+/**
+ * 「担当に渡す」を押した後の札の字。次の工程へ進んだかを、その行で読めるようにする（締めの分 C1）。
+ * - 大佐がアイテムにした（sent）: 「渡した先: <担当>・アイテム<N>」。番号がまだ書かれていない行は「担当に渡し済み」。
+ * - まだ（pending）: 「渡し中」。
+ */
+export function handoffMarkText(a: Pick<StoredAction, "handoff_state" | "handoff_at" | "created_at" | "handoff_to" | "handoff_item">, tantouName: string): string {
+  if (a.handoff_state === "failed") return "渡せていない（もう一度押す）";
+  if (a.handoff_state !== "sent") return `渡し中（${tantouName}がアイテムにするのを待っている）`;
+  const r = handoffResult(a);
+  const when = hm(a.handoff_at || a.created_at);
+  if (r.item == null) return r.to ? `渡した先: ${r.to}（${when}）` : `担当に渡し済み（${when}）`;
+  return `渡した先: ${r.to ?? tantouName}・アイテム${r.item}（${when}）`;
+}
 
 export type MarkedItem = TurnItem;
 
@@ -174,14 +201,17 @@ export function applyActions(items: TurnItem[], actions: StoredAction[], nowMs: 
         out.push(it);
         continue;
       }
+      const res = handoffResult(a);
+      const text = handoffMarkText(a, tantouName);
       const mark: RowMark =
         a.handoff_state === "sent"
-          ? { kind: "handoff_sent", text: `担当に渡し済み（${hm(a.handoff_at || a.created_at)}）` }
+          ? { kind: "handoff_sent", text, item: res.item }
           : a.handoff_state === "failed"
-            ? { kind: "handoff_failed", text: "渡せていない（もう一度押す）" }
-            : { kind: "handoff_pending", text: "渡す手続き中（大佐が拾うのを待っている）", opId: a.op_id ?? null };
+            ? { kind: "handoff_failed", text }
+            : { kind: "handoff_pending", text, opId: a.op_id ?? null };
       // 渡せていない行は松野さんの番のまま（黙って担当へ移さない）
-      out.push(a.handoff_state === "failed" ? { ...it, mark } : { ...it, turn: "tantou", who: tantouName, mark });
+      // 担当の札は、渡した先が書かれていればその名前（まだなら起点の大佐）
+      out.push(a.handoff_state === "failed" ? { ...it, mark } : { ...it, turn: "tantou", who: (a.handoff_state === "sent" && res.to) || tantouName, mark });
       continue;
     }
     if (!a.hide_until || Date.parse(a.hide_until) <= nowMs) {
