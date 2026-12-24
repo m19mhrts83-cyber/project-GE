@@ -1073,6 +1073,15 @@ html.theme-a[data-text-size="l"] body, html.theme-a[data-text-size="xl"] body { 
 .chat-empty-q:hover { background: #eff6ff; }
 .theme-a .chat-empty-q { color: #11366A; border-color: rgba(17,54,106,.2); }
 
+/* 長いチャットを軽くする（スイッチ long_chat_light、2026-12-25） */
+.chat-older { text-align: center; margin: .25rem 0 .75rem; }
+.chat-older-btn { padding: .45rem .9rem; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: .85rem; touch-action: manipulation; }
+.chat-older-btn:hover { background: #f1f5f9; }
+.chat-new-suggest { max-width: 34rem; margin: 1rem auto .5rem; padding: .75rem .9rem; border-radius: .75rem; border: 1px solid #fcd34d; background: #fffbeb; color: #78350f; font-size: .9rem; line-height: 1.5; text-align: center; }
+.chat-new-suggest-btn { margin-top: .5rem; padding: .5rem 1rem; border-radius: .6rem; border: 0; background: #1e3a8a; color: #fff; font-weight: 700; font-size: .9rem; touch-action: manipulation; }
+.chat-new-suggest-btn:hover { background: #1e40af; }
+.theme-a .chat-new-suggest-btn { background: #11366A; }
+
 /* メニューを開いた時の外側（押すと閉じる）（2026-11-19 点検） */
 .sidebar-backdrop { position: fixed; inset: 0; z-index: 39; background: rgba(15, 23, 42, .35); }
 .sidebar-backdrop.hidden { display: none; }

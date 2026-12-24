@@ -1899,6 +1899,7 @@ const App = {
     const res = await App.apiClient('GET', '/chat-sessions/' + sessionId);
     if(generation!==App.state.messageLoadGeneration||owner!==String((App.state.currentUser||{}).id||''))return;
     App.state.chatMessages = (res && res.messages) ? res.messages : [];
+    App.state.showAllChatMessages = false;
     App.restoreCitationsForSession(sessionId);
     App.renderChatMessages();
     App.state.currentSessionId = sessionId;
@@ -3030,6 +3031,31 @@ const App = {
     return y != null ? Date.UTC(y, 0, 1) : 0;
   },
 
+  // 長いチャットを軽くする（スイッチ long_chat_light、2026-12-25 目黒さんの「Chrome が固まる」への対応 A-1/A-2）。
+  // 会話全体を毎回描き直すため、長いチャットほど Markdown 変換が重い。最新20往復だけ描き、変換結果は本文ごとに覚えて使い回す。
+  chatLightTurns: 20,
+  chatSuggestNewAfter: 10,
+  chatUserTurns: (messages) => (messages || []).filter(function (m) { return m && m.role === 'user'; }).length,
+  // 描き始める位置：後ろから数えて chatLightTurns 番目の質問。それより短い時は 0（全部描く）
+  chatLightStart: (messages, turns) => {
+    const list = messages || [], limit = turns || App.chatLightTurns;
+    let seen = 0;
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i] && list[i].role === 'user' && ++seen === limit) return i;
+    }
+    return 0;
+  },
+  assistantHtmlCache: new Map(),
+  assistantHtmlCacheMax: 300,
+  formatAssistantHtmlCached: (text) => {
+    const key = String(text || ''), cache = App.assistantHtmlCache;
+    if (cache.has(key)) return cache.get(key);
+    const html = App.formatAssistantHtml(key);
+    if (cache.size >= App.assistantHtmlCacheMax) cache.delete(cache.keys().next().value);
+    cache.set(key, html);
+    return html;
+  },
+
   formatAssistantHtml: (text) => {
     const raw = String(text || '');
     if (typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined') {
@@ -3996,7 +4022,25 @@ const App = {
       return;
     }
 
-    App.state.chatMessages.forEach(function (m) {
+    const light = App.featureOn('long_chat_light');
+    const start = light && !App.state.showAllChatMessages ? App.chatLightStart(App.state.chatMessages) : 0;
+    const formatAnswer = light ? App.formatAssistantHtmlCached : App.formatAssistantHtml;
+    if (start > 0) {
+      // 枠に data-role を付けない（一番下へ合わせる処理が会話の吹き出しだけを数えるため）
+      const older = document.createElement('div');
+      older.className = 'chat-older';
+      older.innerHTML = '<button type="button" class="chat-older-btn">以前のやり取りを表示（' + App.chatUserTurns(App.state.chatMessages.slice(0, start)) + '往復）</button>';
+      older.querySelector('button').addEventListener('click', function () {
+        // 上に足した分だけずらし、今見ている吹き出しをそのまま画面に残す
+        const fromBottom = area.scrollHeight - area.scrollTop;
+        App.state.showAllChatMessages = true;
+        App.renderChatMessages();
+        area.scrollTop = Math.max(0, area.scrollHeight - fromBottom);
+      });
+      area.appendChild(older);
+    }
+
+    App.state.chatMessages.slice(start).forEach(function (m) {
       const wrap = document.createElement('div');
       const bubble = document.createElement('div');
       const role = m.role === 'user' ? 'chat-user' : 'chat-assistant';
@@ -4021,7 +4065,7 @@ const App = {
         '</div>' +
         '<div>' +
         (m.role === 'assistant'
-          ? '<div class="md-body">' + App.formatAssistantHtml(App.linkReferenceLabels(m.content || '', messageCitations, msgId)) + '</div>'
+          ? '<div class="md-body">' + formatAnswer(App.linkReferenceLabels(m.content || '', messageCitations, msgId)) + '</div>'
           : App.escapeHtml(m.content || '')) +
         '</div>' +
         (m.role === 'assistant' ? App.renderCitationsPanel(messageCitations, msgId, m.content) : '') +
@@ -4044,6 +4088,15 @@ const App = {
       wrap.setAttribute('data-role', m.role === 'user' ? 'user' : 'assistant');
       area.appendChild(wrap);
     });
+
+    if (light && App.chatUserTurns(App.state.chatMessages) > App.chatSuggestNewAfter) {
+      const tip = document.createElement('div');
+      tip.className = 'chat-new-suggest';
+      tip.innerHTML = '<p>やり取りが長くなりました。動きが重くなるのを防ぐため、新しいチャットをおすすめします。</p>' +
+        '<button type="button" class="chat-new-suggest-btn">新しいチャットを始める</button>';
+      tip.querySelector('button').addEventListener('click', function () { App.createNewChatPlaceholder(); });
+      area.appendChild(tip);
+    }
 
     area.querySelectorAll('.citation-db-link').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -4960,6 +5013,7 @@ const App = {
   createNewChatPlaceholder: () => {
     App.state.currentSessionId = null;
     App.state.chatMessages = [];
+    App.state.showAllChatMessages = false;
     App.renderChatMessages();
     App.switchScreen('chat');
     App.showToast('新しいチャットを開始できます', 'info');
