@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-23T03:15:33.480967+00:00",
+  "updated_at": "2026-12-24T03:09:01.661422+00:00",
   "lessons": {
     "lesson_desc_kamiooya-otoiawase": "ab792c4d84f5493b",
     "lesson_desc_toiawase_option": "8f7d809dde6aae1b",
@@ -285,6 +285,8 @@
     "lesson_desc_lesson-20260222_groupconsulting": "b8678ccbd5f3ab4d",
     "lesson_desc_lesson-20260125_groupconsulting": "170dd31892fe0632",
     "lesson_desc_lesson-20251228_groupconsulting": "a20387dff2338e75",
-    "lesson_desc_lesson-20251123_groupconsulting": "a698b82ad43f4379"
+    "lesson_desc_lesson-20251123_groupconsulting": "a698b82ad43f4379",
+    "lesson_desc_toyama_namerikawa": "4d2c42de3fa3839d",
+    "lesson_desc_osaka_sayama": "4d2c42de3fa3839d"
   }
 }
