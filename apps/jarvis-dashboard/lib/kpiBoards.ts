@@ -117,17 +117,6 @@ export const DELEGATE_TOP = 5;
 /** 待ちの線（日）。lib/kpiDecisionVolume.ts の WAIT_LIMIT_DAYS と同じ値 */
 const WAIT_LINE = 3;
 
-/** 行に出すアイテムの番号の数（残りは「ほか N件」） */
-export const WAIT_ITEMS_TOP = 4;
-
-/** 線を越えた待ちを、アイテムの番号で名指しする（行とアイテムを番号でつなぐ。締めの分 C2）。無ければ空 */
-export function waitItemsText(items: { n: number; days: number }[] | undefined | null): string {
-  const list = (items ?? []).filter((i) => Number.isInteger(i.n) && i.n > 0);
-  if (!list.length) return "";
-  const head = list.slice(0, WAIT_ITEMS_TOP).map((i) => `アイテム${i.n}（${i.days}日）`);
-  return `。Orca の線の外: ${head.join("・")}${list.length > WAIT_ITEMS_TOP ? `ほか ${list.length - WAIT_ITEMS_TOP}件` : ""}`;
-}
-
 type Mine = { title?: string; detail: string; value?: string; due: Due | null; action?: string };
 
 /** カード1枚が松野さんの番か。番なら「何をするか」を返す（題は「何が起きているか」で書く） */
@@ -265,6 +254,17 @@ export function turnItems(cards: KpiCard[], extra: BoardExtra = {}): TurnItem[] 
         a.i - b.i,
     )
     .map((p) => p.x);
+}
+
+/** 行に出すアイテムの番号の数（残りは「ほか N件」） */
+export const WAIT_ITEMS_TOP = 4;
+
+/** 線を越えた待ちを、アイテムの番号で名指しする（行とアイテムを番号でつなぐ。締めの分 C2）。無ければ空 */
+export function waitItemsText(items: { n: number; days: number }[] | undefined | null): string {
+  const list = (items ?? []).filter((i) => Number.isInteger(i.n) && i.n > 0);
+  if (!list.length) return "";
+  const head = list.slice(0, WAIT_ITEMS_TOP).map((i) => `アイテム${i.n}（${i.days}日）`);
+  return `。Orca の線の外: ${head.join("・")}${list.length > WAIT_ITEMS_TOP ? `ほか ${list.length - WAIT_ITEMS_TOP}件` : ""}`;
 }
 
 /** タブに出す数＝その枚の「松野さんの番」の数。要対応は全部の合計 */
