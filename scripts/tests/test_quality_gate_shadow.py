@@ -53,6 +53,21 @@ class ShadowTests(unittest.TestCase):
             self.assertEqual(labels(full), ["この草案で送信", "編集して送信", "返信なし"])
             self.assertNotIn("品質ゲート NG", json.dumps(full["blocks"], ensure_ascii=False))
 
+    @patch.object(cards, "vr_sig", return_value="fixture")
+    def test_only_send_button_removed_when_order_changes(self, _signature):
+        def labels(payload):
+            return [b["text"]["text"] for blk in payload["blocks"] if blk["type"] == "actions" for b in blk["elements"]]
+
+        original = cards._button_elements
+        for mode in (False, True):
+            for order in (lambda e: e[::-1], lambda e: [e[1], e[0], e[2]]):
+                with patch.object(cards, "_button_elements",
+                                  side_effect=lambda tid, *, url_mode, o=order: o(original(tid, url_mode=url_mode))):
+                    empty = cards.build_payload({"id": "private-id", "draft_text": ""}, url_mode=mode)
+                    full = cards.build_payload({"id": "private-id", "draft_text": "example draft"}, url_mode=mode)
+                self.assertEqual(sorted(labels(empty)), ["編集して送信", "返信なし"])
+                self.assertEqual(len(labels(full)), 3)
+
     def test_unavailable_gate_does_not_block(self):
         with patch.object(gate, "_config", side_effect=RuntimeError):
             result = gate.evaluate("516", "vendor_reply_send_card", "test", {"send_action": True, "has_draft": False})
