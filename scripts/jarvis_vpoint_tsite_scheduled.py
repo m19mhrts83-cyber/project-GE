@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -36,6 +37,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jarvis_vpass_balance_fetch as vpass614  # noqa: E402
+from car_loan.chrome_cdp import stop_cdp_chrome  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
@@ -51,6 +53,9 @@ VPASS_TIMEOUT_SEC = 240
 MAX_ATTEMPTS = 2  # 最初の1回＋再試行1回（1日あたり）
 RETRY_WAIT_SEC = 600
 FETCH_TIMEOUT_SEC = 600
+# tsite_fetch.py の PROFILE / CDP_PORT と同じ（一致はテストで確かめる）
+FETCH_PROFILE = Path.home() / ".jarvis_state" / "chrome_vpoint_tsite"
+FETCH_CDP_PORT = 9236
 
 # tsite_fetch.py が出す、認証まわりで止まった時の文言
 AUTH_WAIT_MARKERS = (
@@ -120,7 +125,7 @@ def classify_failure(returncode: int | None, output: str, timed_out: bool) -> st
 
 
 def history_readback_ok(today: str, state_dir: Path | None = None) -> bool:
-    """当日分の履歴ファイルを読み戻し、取得日が今日で、行か残高があること。"""
+    """当日分の履歴ファイルを読み戻し、取得日が今日で、履歴の行があること（残高だけは不可）。"""
     state_dir = state_dir or STATE_DIR
     path = state_dir / f"{HISTORY_PREFIX}{today.replace('-', '')}.json"
     try:
@@ -129,7 +134,7 @@ def history_readback_ok(today: str, state_dir: Path | None = None) -> bool:
         return False
     if not str(data.get("fetched_at") or "").startswith(today):
         return False
-    return bool(data.get("key_entries")) or data.get("balance_pt") is not None
+    return bool(data.get("key_entries")) or bool(data.get("history_rows"))
 
 
 def ops_text(status: str, today: str, attempts: int) -> str:
@@ -173,10 +178,23 @@ def run_fetch() -> tuple[int | None, str, bool]:
             text=True,
         )
         return r.returncode, (r.stdout or "") + (r.stderr or ""), False
-    except subprocess.TimeoutExpired:
-        return None, "", True
+    except subprocess.TimeoutExpired as exc:
+        # 時間切れは子を強制終了するので、子の「終了時に Chrome を閉じる」が働かない。
+        # 残すと再試行が同じ止まった Chrome につながるため、ここで閉じる
+        try:
+            stop_cdp_chrome(FETCH_PROFILE, FETCH_CDP_PORT, force=False, quiet=True)
+        except Exception:  # noqa: BLE001
+            pass
+        out = exc.stdout or b""
+        return None, out.decode("utf-8", "replace") if isinstance(out, bytes) else out, True
     except OSError as exc:
         return None, str(exc), False
+
+
+def last_step(output: str) -> str:
+    """最後に通った段の名前だけ（英小文字・数字・_）。画面の文言や金額はログに出さない。"""
+    steps = re.findall(r"^📎 段: ([a-z0-9_]+)\s*$", output, re.M)
+    return steps[-1] if steps else "不明"
 
 
 def vpass_disabled(env: dict[str, str]) -> bool:
@@ -245,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
             break
         status = classify_failure(rc, out, timed_out)
         # 出力には実額が混じり得る。ログには終了コードと分類だけ書く
-        log(f"NG: exit={rc} timeout={timed_out} → {status}")
+        log(f"NG: exit={rc} timeout={timed_out} 最後の段={last_step(out)} → {status}")
         if status == "auth_wait":
             break
         if attempts < MAX_ATTEMPTS:
