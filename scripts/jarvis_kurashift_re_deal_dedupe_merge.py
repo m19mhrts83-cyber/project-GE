@@ -264,7 +264,7 @@ def merge_winner_summary(
 def fetch_all_deals(sb: Any) -> list[dict[str, Any]]:
     cols = (
         "id, title, area, price_man, match_score, updated_at, status, source, "
-        "inquiry_status, summary_json, property_fingerprint"
+        "inquiry_status, summary_json, property_fingerprint, first_seen_at"
     )
     out: list[dict[str, Any]] = []
     page = 0
@@ -284,7 +284,7 @@ def fetch_all_deals(sb: Any) -> list[dict[str, Any]]:
             if "property_fingerprint" in str(e):
                 cols2 = (
                     "id, title, area, price_man, match_score, updated_at, status, source, "
-                    "inquiry_status, summary_json"
+                    "inquiry_status, summary_json, first_seen_at"
                 )
                 resp = (
                     sb.table("kurashift_re_deals")
