@@ -925,6 +925,29 @@ def build_digest_payload(ranked: list[dict[str, Any]]) -> dict[str, Any]:
     return {"text": text, "blocks": blocks, "username": "Jarvis メール要対応"}
 
 
+def retire_old_card(channel: str, ts: str, *, new_channel: str, new_ts: str) -> bool:
+    """出し直した時、前のカードを1行の案内に差し替える（同じメールの生きたカードを2枚にしない）。"""
+    if not channel or not ts or ts == new_ts or not _bot_token():
+        return False
+    link = f"https://slack.com/archives/{new_channel}/p{new_ts.replace('.', '')}" if new_channel else ""
+    text = "↪ このカードは出し直しました。新しいカードで操作してください" + (f"（<{link}|開く>）" if link else "")
+    body = {"channel": channel, "ts": ts, "text": text,
+            "blocks": [{"type": "context", "elements": [{"type": "mrkdwn", "text": text}]}]}
+    req = urllib.request.Request(
+        "https://slack.com/api/chat.update",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Authorization": f"Bearer {_bot_token()}", "Content-Type": "application/json; charset=utf-8"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            ok = bool(json.loads(resp.read().decode("utf-8", errors="replace")).get("ok"))
+    except Exception:  # noqa: BLE001 — 前のカードを直せなくても出し直しは成立
+        ok = False
+    print(f"# retire old card ts={ts} ok={ok}")
+    return ok
+
+
 def dio_buttons(row: dict[str, Any]) -> list[dict[str, Any]]:
     """空室対策のメールに足す［🎨 ディオに依頼］（2026-12-23・アイテム593）。
 
@@ -2204,6 +2227,11 @@ def main() -> int:
     )
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument(
+        "--thread-ts",
+        default="",
+        help="--id と一緒に: そのカードを #consult のこのスレッドへ出し直す（索引は出さない。前のカードは1行の案内に差し替える）",
+    )
+    ap.add_argument(
         "--morning",
         action="store_true",
         help="朝の回。カード 0 件の日だけ #report に 1 行（1日1回）",
@@ -2348,6 +2376,15 @@ def main() -> int:
 
     # Bot＋ダイジェストあり → カードはスレへ。Webhook／ダイジェスト無しは本線。
     card_thread_ts = digest_ts if (thread_ok and digest_ts) else None
+    # 出し直し（--id ＋ --thread-ts）: 指定のスレッドへ。前のカードの場所を控えておく
+    repost_thread = (args.thread_ts or "").strip() if (args.id and use_bot) else ""
+    old_cards: dict[str, tuple[str, str]] = {}
+    if repost_thread:
+        card_thread_ts = repost_thread
+        for row in rows:
+            pl0 = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+            if pl0.get("slack_ma_channel") and pl0.get("slack_ma_ts"):
+                old_cards[str(row.get("id"))] = (str(pl0["slack_ma_channel"]), str(pl0["slack_ma_ts"]))
 
     total = len(rows)
     for i, row in enumerate(rows, 1):
@@ -2381,6 +2418,8 @@ def main() -> int:
                 applied_rules=list(row.get("_applied_rules") or []) or None,
                 rules_unavailable=bool(row.get("_rules_unavailable")),
             )
+        if repost_thread and not args.dry_run and tid in old_cards and ts:
+            retire_old_card(*old_cards[tid], new_channel=ch or "", new_ts=ts)
 
     if stats.get("rules_unavailable") and posted:
         notify_rules_unavailable_ops(
