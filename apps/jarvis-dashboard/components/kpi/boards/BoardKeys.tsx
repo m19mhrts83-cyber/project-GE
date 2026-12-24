@@ -30,7 +30,7 @@ export default function BoardKeys({ boards, index }: { boards: { key: string; hr
     const row = sel?.matches(ROW) ? sel : sel?.querySelector<HTMLElement>(ROW);
     const overlay = kb.querySelector<HTMLElement>("[data-kb-overlay]");
     setCtx({
-      rows: kb.querySelectorAll(ROW).length,
+      rows: Array.from(kb.querySelectorAll<HTMLElement>(ROW)).filter((r) => r.getClientRects().length > 0).length,
       rowSelected: !!sel,
       rowAction: row?.dataset.kbAct || null,
       rowButtons: sel ? Array.from(sel.querySelectorAll<HTMLButtonElement>(`${BTN}:not(:disabled)`)).map((b) => b.textContent?.trim() || "") : [],
@@ -96,7 +96,8 @@ export default function BoardKeys({ boards, index }: { boards: { key: string; hr
       }
       const nav = navKey(e.key);
       if (!nav) return;
-      const rows = Array.from(kb.querySelectorAll<HTMLElement>(ROW));
+      // 出ていない行（iPhone 幅でたたんだ中身）は選ばない
+      const rows = Array.from(kb.querySelectorAll<HTMLElement>(ROW)).filter((r) => r.getClientRects().length > 0);
       const onBtn = t.matches(BTN) ? t : null;
       const focusRow = (r: HTMLElement | undefined) => {
         if (!r) return;

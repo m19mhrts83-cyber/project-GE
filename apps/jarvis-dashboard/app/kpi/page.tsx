@@ -9,6 +9,8 @@ import { delegationCandidates } from "@/lib/kpiDecisionVolume";
 import { applyActions, type StoredAction } from "@/lib/kpiBoardActions";
 import { loadKpi } from "@/lib/kpiLoad";
 import { createServiceClient } from "@/lib/supabase/admin";
+import PhoneDigestCard from "@/components/kpi/boards/PhoneDigestCard";
+import { phoneDigest } from "@/lib/kpiBoards";
 
 export const dynamic = "force-dynamic";
 
@@ -91,29 +93,33 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
           </>
         ) : (
           <>
-            {board.id === "judge" ? <JudgePanels wait={extra.wait} vol={vol} /> : null}
-            {board.id === "stuck" ? <StuckPanels red={extra.red} schedule={extra.schedule} backup={extra.backup} zaim={zaim} /> : null}
-            {board.id === "work" ? <WorkPanels tdv={tdv} flows={flows} /> : null}
-            {board.id === "ai" ? <AiPanels ai={extra.ai} pace={cards.find((c) => c.id === "agent_pace")} /> : null}
-            <section className="kb-list" aria-label="松野さんの番">
-              <h2>
-                松野さんの番
-                <small>
-                  {mineN}件{applied.hidden ? `・あとでにした ${applied.hidden}件は明日の朝まで隠している` : ""}
-                </small>
-              </h2>
-              {mine.length ? mine.map((i) => <TurnRow key={i.id} item={i} buttons={buttonsOn} />) : <p className="kb-empty">今は松野さんの番はありません</p>}
-            </section>
-            {others.length ? (
-              <section className="kb-list is-tantou" aria-label="担当が持っている物">
+            {/* iPhone 幅では件数とリンクだけ（締めの分 C4）。広い画面では下の中身（.kb-wide）を出す */}
+            <PhoneDigestCard digest={phoneDigest(board.id, items, boardBans(board.id, cards, items, bx), applied.hidden)} />
+            <div className="kb-wide">
+              {board.id === "judge" ? <JudgePanels wait={extra.wait} vol={vol} /> : null}
+              {board.id === "stuck" ? <StuckPanels red={extra.red} schedule={extra.schedule} backup={extra.backup} zaim={zaim} /> : null}
+              {board.id === "work" ? <WorkPanels tdv={tdv} flows={flows} /> : null}
+              {board.id === "ai" ? <AiPanels ai={extra.ai} pace={cards.find((c) => c.id === "agent_pace")} /> : null}
+              <section className="kb-list" aria-label="松野さんの番">
                 <h2>
-                  担当が持っている赤・黄<small>{others.length}件・見るだけでよい</small>
+                  松野さんの番
+                  <small>
+                    {mineN}件{applied.hidden ? `・あとでにした ${applied.hidden}件は明日の朝まで隠している` : ""}
+                  </small>
                 </h2>
-                {others.map((i) => (
-                  <TurnRow key={i.id} item={i} buttons={buttonsOn} />
-                ))}
+                {mine.length ? mine.map((i) => <TurnRow key={i.id} item={i} buttons={buttonsOn} />) : <p className="kb-empty">今は松野さんの番はありません</p>}
               </section>
-            ) : null}
+              {others.length ? (
+                <section className="kb-list is-tantou" aria-label="担当が持っている物">
+                  <h2>
+                    担当が持っている赤・黄<small>{others.length}件・見るだけでよい</small>
+                  </h2>
+                  {others.map((i) => (
+                    <TurnRow key={i.id} item={i} buttons={buttonsOn} />
+                  ))}
+                </section>
+              ) : null}
+            </div>
           </>
         )}
       </BoardFrame>
