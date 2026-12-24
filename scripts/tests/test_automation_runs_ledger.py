@@ -58,6 +58,17 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(rep["by_automation"][0]["name"], "甲")
         self.assertEqual(led.build_report(rows, "2026-11")["total"], 1)
 
+    def test_report_counts_number_gaps_as_skipped(self):
+        # Orca 1.4.322 は見送りを新しい 10 回しか残さない。番号 2〜4 は 11 月、6〜9 は 12 月の抜け
+        five = 5 * 60_000
+        rows = [led.to_row(run(f"r{n}", "A", st, DEC1_JST_MS + (n - 5) * five, n), {"A": "甲"})
+                for n, st in ((1, "completed"), (5, "skipped_precheck"), (10, "completed"))]
+        rows.append(led.to_row(run("b7", "B", "completed", DEC1_JST_MS, 7), {"B": "乙"}))  # 他の自動実行とは混ぜない
+        rep = led.build_report(rows, "2026-12")
+        self.assertEqual((rep["total"], rep["skipped_precheck"], rep["completed"], rep["inferred"]), (7, 5, 2, 4))
+        nov = led.build_report(rows, "2026-11")
+        self.assertEqual((nov["skipped_precheck"], nov["completed"], nov["inferred"]), (3, 1, 3))
+
     def test_collect_exit_code_and_summary(self):
         rows = [led.to_row(run("r1", "A", "skipped_precheck", DEC1_JST_MS), {})]
         with patch.object(led, "find_orca", return_value="orca"), \
