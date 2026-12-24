@@ -102,7 +102,8 @@ export type TurnItem = {
 export const isMine = (i: TurnItem) => i.turn === "owner" && i.mark?.kind !== "done";
 
 export type BoardExtra = {
-  wait?: { n: number; over3: number; oldest: number | null } | undefined;
+  /** orca.items＝線を越えた待ちのアイテムの番号（新しい写しから数えた時だけ入る。古い順） */
+  wait?: { n: number; over3: number; oldest: number | null; orca?: { items?: { n: number; days: number }[] } | null } | undefined;
   red?: { views: RedView[]; ownerWait: number; lineDays: number } | undefined;
   /** Zaim の松野さん待ち（要判断・操作） */
   zaim?: { needsDecision: number; ownerActions: number } | undefined;
@@ -116,6 +117,17 @@ export const DELEGATE_TOP = 5;
 /** 待ちの線（日）。lib/kpiDecisionVolume.ts の WAIT_LIMIT_DAYS と同じ値 */
 const WAIT_LINE = 3;
 
+/** 行に出すアイテムの番号の数（残りは「ほか N件」） */
+export const WAIT_ITEMS_TOP = 4;
+
+/** 線を越えた待ちを、アイテムの番号で名指しする（行とアイテムを番号でつなぐ。締めの分 C2）。無ければ空 */
+export function waitItemsText(items: { n: number; days: number }[] | undefined | null): string {
+  const list = (items ?? []).filter((i) => Number.isInteger(i.n) && i.n > 0);
+  if (!list.length) return "";
+  const head = list.slice(0, WAIT_ITEMS_TOP).map((i) => `アイテム${i.n}（${i.days}日）`);
+  return `。Orca の線の外: ${head.join("・")}${list.length > WAIT_ITEMS_TOP ? `ほか ${list.length - WAIT_ITEMS_TOP}件` : ""}`;
+}
+
 type Mine = { title?: string; detail: string; value?: string; due: Due | null; action?: string };
 
 /** カード1枚が松野さんの番か。番なら「何をするか」を返す（題は「何が起きているか」で書く） */
@@ -125,7 +137,7 @@ function ownerReason(c: KpiCard, extra: BoardExtra): Mine | null {
     if (w && w.over3 > 0)
       return {
         title: `判断待ちが${WAIT_LINE}日を越えた`,
-        detail: `今の待ち ${w.n}件のうち ${w.over3}件が線（${WAIT_LINE}日）の外。古い順に答える`,
+        detail: `今の待ち ${w.n}件のうち ${w.over3}件が線（${WAIT_LINE}日）の外。古い順に答える${waitItemsText(w.orca?.items)}`,
         value: `${w.over3}件`,
         due: { text: w.oldest != null ? `一番古い ${w.oldest}日` : `${WAIT_LINE}日超`, over: true },
         action: "古い順に開く",

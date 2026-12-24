@@ -84,3 +84,64 @@ test('週1の1問: 割合と宇宙の一歩の連続', () => {
   assert.equal(spaceStepStreak([{ week_start: '2026-12-07', alloc: {}, space_step: false }], w), 0);
   assert.equal(spaceStepStreak([], w), 0);
 });
+
+/* ---------- 4者協議の締めの分 C2: 他の入口で答えた物は一覧から外す ---------- */
+
+{
+  const { orcaWaitNow, waitStats: stats } = await import('../lib/kpiExtra.ts');
+  const { waitItemsText, turnItems, WAIT_ITEMS_TOP } = await import('../lib/kpiBoards.ts');
+  const DAYMS = 86_400_000;
+  const NOW = Date.parse('2026-12-24T12:00:00+09:00');
+  const MORNING = '2026-12-24T06:30:00+09:00';
+  const key = (n, s, daysAgo) => ({ n, s, at: NOW - daysAgo * DAYMS });
+  const keys = (min, items) => ({ generated_at_ms: NOW - min * 60_000, items });
+
+  test('C2 朝の写しより新しい写しがあれば、今 Needs you の物だけを数える（答えた物は消える）', () => {
+    // 朝は 3件が待ち（うち2件が線の外）。昼までに、アイテム・Watch DM など他の入口で 501 と 502 に答えた
+    const mac = { days: [0.5, 4, 6], generatedAt: MORNING };
+    const w = orcaWaitNow(mac, keys(3, [key(501, 'working', 0.1), key(502, 'waiting', 0.2), key(503, 'needs_you', 0.7), key(504, 'planned', 9)]), NOW);
+    assert.equal(w.from, 'keys');
+    assert.deepEqual(w.items, [{ n: 503, days: 0.7 }]);
+    assert.equal(stats(w.days).over3, 0);
+    // 写しが朝の物しか無ければ、朝の数のまま（写した時刻から今までを足す）
+    const old = orcaWaitNow(mac, null, NOW);
+    assert.equal(old.from, 'mac');
+    assert.equal(stats(old.days).over3, 2);
+    assert.deepEqual(old.items, []);
+  });
+
+  test('C2 新しい写しが朝の写しより古い時は使わない。どちらも無ければ null（0件と偽らない）', () => {
+    const mac = { days: [5], generatedAt: MORNING };
+    const stale = keys(60 * 20, [key(1, 'needs_you', 1)]);
+    assert.equal(orcaWaitNow(mac, stale, NOW).from, 'mac');
+    assert.equal(orcaWaitNow({ days: undefined, generatedAt: null }, null, NOW), null);
+    // 朝の写しが無くても、新しい写しがあれば数えられる
+    assert.equal(orcaWaitNow({ days: undefined, generatedAt: null }, stale, NOW).from, 'keys');
+    // 形の違う写し（時刻なし）は使わない
+    assert.equal(orcaWaitNow(mac, { generated_at_ms: 0, items: [] }, NOW).from, 'mac');
+  });
+
+  test('C2 数え方は朝の写しと同じ: Needs you だけ・動いた時刻の無い物は数えない・同じ番号は1回・古い順', () => {
+    const w = orcaWaitNow({ days: [], generatedAt: MORNING }, keys(1, [key(7, 'needs_you', 2), key(8, 'needs_you', 5.04), key(8, 'needs_you', 5.04), { n: 9, s: 'needs_you', at: 0 }, key(10, 'needs_you', 5.04)]), NOW);
+    assert.deepEqual(w.items, [{ n: 8, days: 5 }, { n: 10, days: 5 }, { n: 7, days: 2 }]);
+    assert.deepEqual(w.days, [2, 5, 5]);
+    assert.equal(w.at, new Date(NOW - 60_000).toISOString());
+  });
+
+  test('C2 行とアイテムを番号でつなぐ: 線の外の待ちを番号で名指しする（多い時は「ほか N件」）', () => {
+    assert.equal(waitItemsText([]), '');
+    assert.equal(waitItemsText(undefined), '');
+    assert.equal(waitItemsText([{ n: 512, days: 7.2 }, { n: 530, days: 5 }]), '。Orca の線の外: アイテム512（7.2日）・アイテム530（5日）');
+    const many = Array.from({ length: WAIT_ITEMS_TOP + 3 }, (_, i) => ({ n: 100 + i, days: 9 - i }));
+    assert.match(waitItemsText(many), /アイテム103（6日）ほか 3件$/);
+    assert.equal(waitItemsText([{ n: 0, days: 4 }, { n: 1.5, days: 4 }]), '');
+  });
+
+  test('C2 線の外の待ちが 0件になれば、判断待ちの行は自分の対応から消える', () => {
+    const card = { id: 'owner_wait', name: '判断待ちの日数', value: '0.7日', num: 0.7, goal: 1, better: 'down', state: 'ok', spark: [], source: '', definition: '', href: '/mail' };
+    const before = turnItems([card], { wait: { n: 3, over3: 2, oldest: 6, orca: { items: [{ n: 502, days: 6 }, { n: 501, days: 4 }] } } });
+    assert.equal(before.length, 1);
+    assert.match(before[0].detail, /Orca の線の外: アイテム502（6日）・アイテム501（4日）$/);
+    assert.deepEqual(turnItems([card], { wait: { n: 1, over3: 0, oldest: 0.7, orca: { items: [] } } }), []);
+  });
+}

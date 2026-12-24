@@ -90,6 +90,49 @@ export function ageSnapshotDays(days: number[], generatedAt: string | null | und
   return days.map((d) => Math.round((d + add) * 10) / 10);
 }
 
+export type OrcaWaitItem = { n: number; days: number };
+export type OrcaWait = {
+  /** 待ち日数（今まで）。Needs you の1件につき1つ */
+  days: number[];
+  /** アイテムの番号つき（新しい写しから数えた時だけ入る。古い順） */
+  items: OrcaWaitItem[];
+  /** どの写しから数えたか: keys＝キー盤の写し（5分おき）／mac＝朝の写し */
+  from: "keys" | "mac";
+  /** その写しの時刻（読めなければ null） */
+  at: string | null;
+};
+
+/**
+ * Orca の Needs you（松野さんの判断待ち）を、手元にある一番新しい写しから数える（4者協議の締めの分 C2）。
+ * 朝の写し（kpi_mac_sources）だけだと、アイテム・Watch DM・通勤ブリーフなど他の入口で答えた物が次の朝まで残る。
+ * キー盤の写し（kpi_key_board・5分おき）が朝の写しより新しければ、そちらの「今 Needs you の物」だけを数える
+ * （答えて Needs you でなくなった物は、次の読み込みで消える）。数え方は朝の写しと同じ（最後に動いた時刻から今まで）。
+ * どちらも無ければ null（0件と偽らない）。
+ */
+export function orcaWaitNow(
+  mac: { days: number[] | null | undefined; generatedAt: string | null | undefined },
+  keys: { generated_at_ms: number; items: { n: number; s: string; at: number }[] } | null | undefined,
+  nowMs: number,
+): OrcaWait | null {
+  const macOk = Array.isArray(mac.days);
+  const macAt = mac.generatedAt ? Date.parse(mac.generatedAt) : NaN;
+  const keysOk = !!keys && Number.isFinite(keys.generated_at_ms) && keys.generated_at_ms > 0;
+  if (keysOk && (!macOk || Number.isNaN(macAt) || (keys as { generated_at_ms: number }).generated_at_ms > macAt)) {
+    const k = keys as { generated_at_ms: number; items: { n: number; s: string; at: number }[] };
+    const seen = new Set<number>();
+    const items: OrcaWaitItem[] = [];
+    for (const it of k.items) {
+      if (it.s !== "needs_you" || !(it.at > 0) || seen.has(it.n)) continue;
+      seen.add(it.n);
+      items.push({ n: it.n, days: Math.max(0, Math.round(((nowMs - it.at) / DAY) * 10) / 10) });
+    }
+    items.sort((a, b) => b.days - a.days || a.n - b.n);
+    return { days: items.map((i) => i.days).sort((a, b) => a - b), items, from: "keys", at: new Date(k.generated_at_ms).toISOString() };
+  }
+  if (!macOk) return null;
+  return { days: ageSnapshotDays(mac.days as number[], mac.generatedAt, nowMs), items: [], from: "mac", at: Number.isNaN(macAt) ? null : (mac.generatedAt as string) };
+}
+
 export function waitStats(days: number[]) {
   return { n: days.length, median: median(days), over3: days.filter((d) => d > 3).length };
 }
