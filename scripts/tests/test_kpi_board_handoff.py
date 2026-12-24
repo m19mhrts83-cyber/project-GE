@@ -67,6 +67,79 @@ class Handoff(unittest.TestCase):
             with self.assertRaises(SystemExit, msg=argv):
                 h.main(argv)
 
+    # --- 締めの分 C1: 渡した先・アイテムの番号を行へ書き戻す ---
+
+    def test_result_is_written_only_when_given(self):
+        self.assertEqual(h.plan_result(item=None, to=None), {})
+        self.assertEqual(h.plan_result(item=612, to="  ラス\n隊長 "), {"handoff_to": "ラス 隊長", "handoff_item": 612})
+        self.assertEqual(h.plan_result(item=None, to="x" * 100), {"handoff_to": "x" * h.TO_MAX})
+
+    def test_result_flags_belong_to_sent_only(self):
+        for argv in (["mark", "--id", "1", "--failed", "--error", "x", "--item", "3"], ["mark", "--id", "1", "--failed", "--error", "x", "--to", "大佐"],
+                     ["mark", "--id", "1", "--sent", "--item", "0"], ["mark", "--id", "1", "--sent", "--item", "abc"]):
+            with self.assertRaises(SystemExit, msg=argv):
+                h.main(argv)
+
+    def _run_mark(self, argv, *, no_column=False):
+        writes = []
+
+        class Q:
+            def __init__(self, kind=None, values=None):
+                self.kind, self.values = kind, values
+
+            def select(self, *_a, **_k):
+                return Q("select")
+
+            def update(self, values):
+                return Q("update", values)
+
+            def eq(self, *_a):
+                return self
+
+            in_ = limit = eq
+
+            def execute(self):
+                if self.kind == "select":
+                    return type("R", (), {"data": [{"id": 1, "action": "handoff", "handoff_state": "pending", "handoff_tries": 0}]})()
+                writes.append(self.values)
+                if no_column and "handoff_item" in self.values:
+                    raise RuntimeError("{'code': 'PGRST204', 'message': \"Could not find the 'handoff_item' column\"}")
+                return type("R", (), {"data": [{"id": 1}]})()
+
+        sb = type("SB", (), {"table": lambda self, _t: Q()})()
+        old = h._client
+        h._client = lambda: sb
+        try:
+            code = h.main(argv)
+        finally:
+            h._client = old
+        return code, writes
+
+    def test_mark_sent_writes_who_and_item(self):
+        code, writes = self._run_mark(["mark", "--id", "1", "--sent", "--item", "612", "--to", "ラス隊長"])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(writes), 1)
+        self.assertEqual((writes[0]["handoff_state"], writes[0]["handoff_to"], writes[0]["handoff_item"]), ("sent", "ラス隊長", 612))
+
+    def test_mark_sent_without_result_does_not_touch_result_columns(self):
+        code, writes = self._run_mark(["mark", "--id", "1", "--sent"])
+        self.assertEqual(code, 0)
+        self.assertNotIn("handoff_item", writes[0])
+        self.assertNotIn("handoff_to", writes[0])
+
+    def test_sent_is_still_saved_when_result_columns_are_missing(self):
+        # SQL を当てる前の表: 渡せた事（sent）だけは残す。結果の列は書かない
+        code, writes = self._run_mark(["mark", "--id", "1", "--sent", "--item", "612", "--to", "ラス隊長"], no_column=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(writes), 2)
+        self.assertEqual(writes[1]["handoff_state"], "sent")
+        self.assertNotIn("handoff_item", writes[1])
+
+    def test_other_write_errors_are_not_swallowed(self):
+        self.assertFalse(h.missing_result_column(RuntimeError("connection reset")))
+        self.assertFalse(h.missing_result_column(RuntimeError("42703 column op_id does not exist")))
+        self.assertTrue(h.missing_result_column(RuntimeError("42703 column handoff_to does not exist")))
+
 
 if __name__ == "__main__":
     unittest.main()

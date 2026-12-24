@@ -37,9 +37,11 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
   const svc = createServiceClient();
   const since = new Date(now - 8 * 86_400_000).toISOString();
   const readActs = (cols: string) => svc!.from("kpi_board_actions").select(cols).gte("created_at", since).order("created_at", { ascending: true }).limit(500);
-  // 取り消しの列（op_id・undo_of）がまだ無い表でも、ボタンは出す（その間は取り消せないだけ）
-  let acts = svc ? await readActs("row_id,action,created_at,hide_until,handoff_state,handoff_at,op_id,undo_of") : null;
-  if (acts?.error && svc) acts = await readActs("row_id,action,created_at,hide_until,handoff_state,handoff_at");
+  // 取り消しの列（op_id・undo_of）・渡した結果の列（handoff_to・handoff_item）がまだ無い表でも、ボタンは出す（その間は取り消し・渡した先が出ないだけ）
+  const BASE_COLS = "row_id,action,created_at,hide_until,handoff_state,handoff_at";
+  let acts = svc ? await readActs(`${BASE_COLS},op_id,undo_of,handoff_to,handoff_item`) : null;
+  if (acts?.error && svc) acts = await readActs(`${BASE_COLS},op_id,undo_of`);
+  if (acts?.error && svc) acts = await readActs(BASE_COLS);
   const buttonsOn = !!acts && !acts.error;
   const applied = applyActions(turnItems(cards, bx), buttonsOn ? ((acts?.data || []) as unknown as StoredAction[]) : [], now, DEFAULT_WHO);
   const items = applied.items;
