@@ -30,7 +30,7 @@ import {
   waitPrev,
   weekRangesJst,
   waitDays,
-  ageSnapshotDays,
+  orcaWaitNow,
   waitStats,
   type HeartbeatLite,
   CF_PATH_TARGET_YEARS,
@@ -40,6 +40,7 @@ import {
   checkinShares,
   spaceStepStreak,
 } from "@/lib/kpiExtra";
+import { KEY_BOARD_SYNC_KEY, parseKeyBoard } from "@/lib/kpiKeyBoard";
 import {
   WAIT_LIMIT_DAYS,
   askSeries,
@@ -271,7 +272,8 @@ export type KpiExtra = {
     median: number | null;
     over3: number;
     oldest: number | null;
-    orca: { n: number; over3: number; days: number[] } | null;
+    /** items＝線（3日）を越えた待ちのアイテムの番号（新しい写しから数えた時だけ）。from＝どの写しから数えたか */
+    orca: { n: number; over3: number; days: number[]; items: { n: number; days: number }[]; from: "keys" | "mac" } | null;
     desk: { n: number; over3: number; days: number[] } | null;
     missing: string[];
     weekly: (number | null)[];
@@ -303,7 +305,7 @@ export async function loadKpi() {
 
   const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes, portHist, hbRes, dealRes, deskRes, extraMetRes, checkinRes, dueRes, repayRes, askRes, todoistRes] = await Promise.all([
     fetchDecisions(sb, since),
-    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow", "schedule_watch_meta", "kpi_portability", "kpi_cf_path_settings", "kpi_decision_volume", "kpi_todoist_daily"]),
+    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow", "schedule_watch_meta", "kpi_portability", "kpi_cf_path_settings", "kpi_decision_volume", "kpi_todoist_daily", KEY_BOARD_SYNC_KEY]),
     sb
       .from("metrics")
       .select("recorded_at,value,payload")
@@ -1111,9 +1113,12 @@ export async function loadKpi() {
 
   /* K. 判断待ちの日数（アイテム457） */
   {
-    const orcaOk = Array.isArray(mac?.wait?.orca_days);
-    // 写しの時刻から今までを足して、デスクと同じ「今まで」の日数にそろえる（アイテム589）
-    const orcaDays = orcaOk ? ageSnapshotDays(mac!.wait!.orca_days as number[], mac?.generated_at, now) : null;
+    // 一番新しい写しから数える（締めの分 C2）: キー盤の写し（5分おき）が朝の写しより新しければそちら。
+    // 他の入口で答えて Needs you でなくなった物は、次の読み込みで待ちから消える
+    const ow = orcaWaitNow({ days: mac?.wait?.orca_days, generatedAt: mac?.generated_at }, parseKeyBoard(meta.get(KEY_BOARD_SYNC_KEY)?.value), now);
+    const orcaOk = !!ow;
+    // 日数は「今まで」にそろえてある（朝の写しは、写した時刻から今までを足す。アイテム589）
+    const orcaDays = ow ? ow.days : null;
     const deskRows = ((deskRes.data || []) as { id?: string | null; lane?: string | null; kind?: string | null; subject?: string | null; from_email?: string | null; original_body?: string | null; payload?: Record<string, unknown> | null; created_at?: string | null }[]).filter(
       (r) => !String(r.id || "").startsWith("re-vendor-") && !(r.payload && (r.payload as Record<string, unknown>).re_vendor_reply) && deskWorthy(r),
     );
@@ -1138,7 +1143,7 @@ export async function loadKpi() {
         median: st.median,
         over3: st.over3,
         oldest: all.length ? Math.max(...all) : null,
-        orca: orcaOk ? { n: (orcaDays as number[]).length, over3: orcaOver3, days: orcaDays as number[] } : null,
+        orca: ow ? { n: ow.days.length, over3: orcaOver3, days: ow.days, items: ow.items.filter((i) => i.days > WAIT_LIMIT_DAYS), from: ow.from } : null,
         desk: deskOk ? { n: deskRows.length, over3: deskOver3, days: deskDays } : null,
         missing,
         weekly,
@@ -1170,11 +1175,11 @@ export async function loadKpi() {
       delta: null,
       spark: weekly,
       sparkLabel: "中央値（Orca＋デスクの合算・週の最後の値）",
-      freshness: mac?.generated_at ? `Orca 写し ${formatJstYmdHm(mac.generated_at)}` : "—",
-      stale: !mac?.generated_at,
-      source: "Orca のアイテム（status=needs_you・Mac の scripts/jarvis_kpi_mac_push.py）と triage_items（status=pending・人が見るべき物＝lib/deskWorthy）",
+      freshness: ow?.at ? `Orca 写し ${formatJstYmdHm(ow.at)}${ow.from === "keys" ? "（5分おきの写し）" : "（朝の写し）"}` : "—",
+      stale: !ow?.at,
+      source: "Orca のアイテム（status=needs_you。朝の写し＝Mac の scripts/jarvis_kpi_mac_push.py／5分おきの写し＝scripts/request_deck_export.py --push の sync_meta kpi_key_board。新しい方から数える）と triage_items（status=pending・人が見るべき物＝lib/deskWorthy）",
       definition:
-        `待ち日数＝Orca は最後に動いた日から、デスクは受け取った日から今まで（Orca は朝の写しの日数に写した時刻から今までを足す）。取れる物から数える: Orca の Needs you とデスクの確認待ち。Todoist・ループウェアの他の確認待ちはまだ入れていない（取れたら足す）。元が読めない時は 0 にせず「数えられていない」と出す。推移と前週比は合算の中央値（metrics ${WAIT_ALL_METRIC}・Mac の scripts/jarvis_kpi_mac_push.py --push が毎日残す）だけで出す。2026-12-19 までの推移は Orca の分だけ（kpi_wait_median_days）で物差しが違うため、合算の記録が前週分そろうまでは前週比を出さない。`,
+        `待ち日数＝Orca は最後に動いた日から、デスクは受け取った日から今まで（Orca は朝の写しの日数に写した時刻から今までを足す）。Orca は、5分おきの写し（キー盤と同じ物）が朝の写しより新しければそちらの「今 Needs you の物」だけを数える（アイテム・Watch DM・通勤ブリーフなど他の入口で答えた物は、次の写しの後の読み込みで待ちから消える）。取れる物から数える: Orca の Needs you とデスクの確認待ち。Todoist・ループウェアの他の確認待ちはまだ入れていない（取れたら足す）。元が読めない時は 0 にせず「数えられていない」と出す。推移と前週比は合算の中央値（metrics ${WAIT_ALL_METRIC}・Mac の scripts/jarvis_kpi_mac_push.py --push が毎日残す）だけで出す。2026-12-19 までの推移は Orca の分だけ（kpi_wait_median_days）で物差しが違うため、合算の記録が前週分そろうまでは前週比を出さない。`,
       href: "/mail",
     });
   }
