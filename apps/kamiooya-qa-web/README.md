@@ -127,3 +127,12 @@
 - 第1弾の元: エリア調査＝Raimo Biz の Myプロンプト「(一次判断)物件購入エリアの人口動態アドバイス」（チャプロ公開版と同じ本文）。周辺MAP＝同「【周辺MAP作成_Step1.1】基本コンテンツ叩き作成」「【周辺MAP作成_Step1.2】実在検証・評判店リサーチ」。元のプロンプトは変えず、読んで写しただけ（入力欄を［　］に、例の固有名を伏せ字に、チャプロ/Raimo の開き方の案内を「プロンプト集からコピー」に）。募集の文面＝番頭さんの下書き v0.1（松野さんの実物が見つかったら差し替え）。
 - 本番反映: migration `20261221_qa_feature_prompt_library.sql` → `raimo-auth` の deploy（`kamiooya-qa-release.yml`）→ Raimo の画面（`publish_raimo_1346.py`）。
 - 広げるとき（1月の運営協議の後・別の了承）: 管理者全員は `update public.qa_feature_flags set stage='admins' where feature='prompt_library';`。会員全員は `stage='all'` にし、`app.js` の `promptLibraryVisible` から `App.isStaffAdmin()` を外し、タブの「管理者のみ」の印を消す。戻すときは `'owner'` か `'off'`。
+
+### 長いチャットを軽くする（スイッチ `long_chat_light`、2026-12-25）
+
+- 目的: 長いチャットを開くと Chrome が固まる（会話全体を毎回描き直し、回答ごとに Markdown を変換するため）。
+- 中身（画面だけ・`app.js` の `renderChatMessages`）: 10往復を超えたら会話の最後に「新しいチャットをおすすめします」と「新しいチャットを始める」。描くのは最新20往復だけで、前は「以前のやり取りを表示」で出す（チャットを変えると畳み直す）。回答の変換結果は本文ごとに覚えて使い回す（`formatAssistantHtmlCached`、最大300件）。案内とボタンの枠には `data-role` を付けない。スクロール位置は全体の件数で比べる。
+- 見える人: migration `20261225_qa_feature_long_chat_light.sql`（`stage='owner'`＝松野さんだけ）。サーバーの変更はない（スイッチ一覧は `featureFlags` がまとめて返す）。
+- 本番反映: migration（`kamiooya-qa-release.yml`）→ Raimo の画面（`publish_raimo_1346.py`）。
+- 広げるとき（松野さんの画面確認の後）: `update public.qa_feature_flags set stage='all' where feature='long_chat_light';`。戻すときは `'owner'` か `'off'`。
+- 注意: 畳んだ古い回答の中への `#reference-` リンクは、「以前のやり取りを表示」を押すまで飛べない。
