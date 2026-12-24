@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import DealInquiryActions from "@/components/DealInquiryActions";
 import DealProgressPanel from "@/components/DealProgressPanel";
+import DealPipelineFieldsPanel from "@/components/DealPipelineFieldsPanel";
 import DealStageSelect from "@/components/DealStageSelect";
 import DealReviewActions from "@/components/DealReviewActions";
 import GrokInvestigateCopy from "@/components/GrokInvestigateCopy";
@@ -436,6 +437,7 @@ export default function DealDetailDrawer({
                 }}
               />
             ) : null}
+            <DealPipelineFieldsPanel dealId={deal.id} />
             {(() => {
               const yi = getYieldDisplayInfo(deal);
               const li = getLandValueDisplayInfo(deal);
