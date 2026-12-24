@@ -82,5 +82,58 @@ class FingerprintTest(unittest.TestCase):
         self.assertEqual(sb2.updates, [])
 
 
+def _row(source, *, url=None, area=None, first_seen="2026-01-10T02:05:00+00:00", title="[Grok調査] 架空市 テスト町 100万", price=100):
+    sj = {"listing_url": url} if url else {}
+    return {"id": f"{source}-1", "title": title, "price_man": price, "area": area, "source": source,
+            "status": "info", "first_seen_at": first_seen, "summary_json": sj}
+
+
+class TitlePriceFallbackTest(unittest.TestCase):
+    """mail_grok（url:）と mail_admin（tp:）で指紋が食い違う同一物件を1本にする（アイテム613）。"""
+
+    def _index(self, existing):
+        tp = {}
+        with mock.patch("jarvis_kurashift_re_deal_dedupe_merge.fetch_all_deals", return_value=[existing]):
+            fp = m.build_fingerprint_index(object(), tp)
+        return fp, tp
+
+    def test_grok_then_admin_is_one(self):
+        grok = _row("mail_grok", url="https://example.com/p/1")
+        admin = _row("mail_admin", area="架空市", first_seen="2026-01-10T03:28:00+00:00")
+        fp, tp = self._index(grok)
+        self.assertNotIn(m.row_fingerprint(admin), fp)  # 指紋では当たらない
+        self.assertEqual(m.find_title_price_match(tp, admin), "mail_grok-1")
+
+    def test_admin_then_grok_is_one(self):
+        admin = _row("mail_admin", area="架空市")
+        grok = _row("mail_grok", url="https://example.com/p/1", first_seen="2026-01-10T03:28:00+00:00")
+        fp, tp = self._index(admin)
+        self.assertNotIn(m.row_fingerprint(grok), fp)
+        self.assertEqual(m.find_title_price_match(tp, grok), "mail_admin-1")
+
+    def test_outside_seven_days_not_matched(self):
+        fp, tp = self._index(_row("mail_grok"))
+        late = _row("mail_admin", first_seen="2026-01-18T02:05:00+00:00")
+        self.assertEqual(m.find_title_price_match(tp, late), "")
+        edge = _row("mail_admin", first_seen="2026-01-17T02:05:00+00:00")
+        self.assertEqual(m.find_title_price_match(tp, edge), "mail_grok-1")
+
+    def test_different_price_or_no_price_not_matched(self):
+        fp, tp = self._index(_row("mail_grok"))
+        self.assertEqual(m.find_title_price_match(tp, _row("mail_admin", price=200)), "")
+        self.assertEqual(m.find_title_price_match(tp, _row("mail_admin", price=None)), "")
+
+    def test_archived_and_duplicate_of_are_not_targets(self):
+        for patch in ({"status": "archived"}, {"summary_json": {"duplicate_of": "x"}}):
+            fp, tp = self._index({**_row("mail_grok"), **patch})
+            self.assertEqual(m.find_title_price_match(tp, _row("mail_admin")), "")
+
+    def test_record_duplicate_gmail_adds_source(self):
+        sb = FakeSb([{"id": "1", "summary_json": {"gmail_id": "g0"}}])
+        m.record_duplicate_gmail(sb, "1", "g1", "mail_admin")
+        sj = sb.updates[0][1]["summary_json"]
+        self.assertEqual(sj["duplicate_sources"], ["mail_admin"])
+
+
 if __name__ == "__main__":
     unittest.main()
