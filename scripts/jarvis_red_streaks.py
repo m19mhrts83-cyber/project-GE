@@ -28,6 +28,7 @@
 
 続き方: 日ごとに見て、赤の日が来たら続きが始まる。🟢の投稿が来たら終わる（🟡は終わらない）。
   最後の赤から GAP_DAYS 日たっても赤が無ければ「解消（赤が来ない）」として閉じる（週1の物も続くよう 8日）。
+  投稿の読み直しで赤が1件も残らなくなった信号は、その回で閉じる（赤の日・回数は 0 に・2026-12-25 アイテム589）。
 
 保存先（jarvis-dashboard PJ・migrations/20261218_red_streaks.sql）:
   red_signal_events  … 1投稿×1信号＝1行（色・中身の1行・元の投稿へのリンク・スレッドの返信）
@@ -292,6 +293,24 @@ def merged_rows(known: set[str], live: set[str], today: date) -> list[dict[str, 
             rows.append({"signal_key": k, "id": signal_id(k), "is_open": False, "over_line": False, "closed_on": today.isoformat(),
                          "closed_why": "quiet", "latest_line": f"→ {signal_id(nk)} にまとめた（件数違いの同じ信号）",
                          "updated_at": datetime.now(timezone.utc).isoformat()})
+    return rows
+
+
+def cleared_rows(open_keys: set[str], live: set[str], events: Iterable[Event], today: date) -> list[dict[str, Any]]:
+    """読み直しで赤が1件も残らなくなった、開いたままの行を閉じる（消さない）。
+    build_signal_rows は赤のある信号の行しか作らないので、誤った赤だけで開いた行は書き直されず残っていた
+    （313 の2件・2026-12-25 アイテム589）。観測が1件も無い信号は、根拠が無いので触らない。"""
+    seen = {e.key for e in events}
+    rows = []
+    for k in sorted(open_keys):
+        nk = rekey(k)
+        if nk in live or nk not in seen:
+            continue
+        rows.append({"signal_key": k, "id": signal_id(k), "is_open": False, "over_line": False,
+                     "closed_on": today.isoformat(), "closed_why": "quiet",
+                     "first_red_on": None, "last_red_on": None, "run_days": 0, "red_days": 0, "red_posts": 0, "runs_total": 0,
+                     "latest_line": "投稿を読み直したら赤ではなかったので閉じた",
+                     "updated_at": datetime.now(timezone.utc).isoformat()})
     return rows
 
 
@@ -620,9 +639,12 @@ def cmd_collect(args: argparse.Namespace) -> int:
     pairs = events_from_slack(msgs, names)
     red_keys = {ev.key for ev, _ in pairs if ev.color == "red"}
     known: set[str] = set()
+    open_keys: set[str] = set()
     if args.push:
         try:
-            known = {r["signal_key"] for r in (rest("GET", "red_signals?select=signal_key&limit=2000") or [])}
+            stored = rest("GET", "red_signals?select=signal_key,is_open&limit=2000") or []
+            known = {r["signal_key"] for r in stored}
+            open_keys = {r["signal_key"] for r in stored if r["is_open"]}
         except RuntimeError as e:
             errors.append(str(e))
     keep = red_keys | known
@@ -684,7 +706,12 @@ def cmd_collect(args: argparse.Namespace) -> int:
             upsert("red_signals", full, "signal_key")
         if part:
             upsert("red_signals", part, "signal_key")
-        merged = merged_rows(known, {r["signal_key"] for r in sig_rows}, today)
+        live = {r["signal_key"] for r in sig_rows}
+        cleared = cleared_rows(open_keys, live, all_events, today)
+        if cleared:
+            upsert("red_signals", cleared, "signal_key")
+            print(f"# 読み直しで赤が無くなり閉じた信号 {len(cleared)}")
+        merged = merged_rows(known, live, today)
         if merged:
             upsert("red_signals", merged, "signal_key")
             print(f"# まとめて閉じた古い鍵 {len(merged)}")

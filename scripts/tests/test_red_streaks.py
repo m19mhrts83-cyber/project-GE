@@ -5,6 +5,7 @@ import sys
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import jarvis_red_streaks as R  # noqa: E402
@@ -146,6 +147,42 @@ class CountInKeyTest(unittest.TestCase):
         self.assertEqual({r["signal_key"] for r in rows}, {old1, old2})
         self.assertTrue(all(not r["is_open"] and r["closed_why"] == "quiet" and r["id"] == R.signal_id(r["signal_key"]) for r in rows))
         self.assertIn(R.signal_id(new), rows[0]["latest_line"])
+
+
+class ClearedRowsTest(unittest.TestCase):
+    """読み直しで赤が1件も残らない信号は、開いた行を閉じる（2026-12-25 アイテム589）"""
+
+    T = date(2026, 12, 25)
+
+    def test_only_misread_red_is_closed(self):
+        evs = [ev("green_now", date(2026, 12, 24), "green"), ev("yellow_now", date(2026, 12, 19), "yellow"),
+               ev("still_red", date(2026, 12, 24), "red")]
+        live = {r["signal_key"] for r in R.build_signal_rows(evs, {}, self.T, 6, {}, {})}
+        self.assertEqual(live, {"still_red"})  # 赤の無い信号の行は作られない（残っていた原因）
+        rows = R.cleared_rows({"green_now", "yellow_now", "still_red", "no_events"}, live, evs, self.T)
+        self.assertEqual([r["signal_key"] for r in rows], ["green_now", "yellow_now"])
+        for r in rows:
+            self.assertFalse(r["is_open"] or r["over_line"])
+            self.assertEqual((r["id"], r["closed_on"], r["closed_why"]), (R.signal_id(r["signal_key"]), "2026-12-25", "quiet"))
+            self.assertEqual((r["first_red_on"], r["run_days"], r["red_days"], r["red_posts"]), (None, 0, 0, 0))
+
+    def test_real_red_after_reread_opens_again(self):
+        evs = [ev("a", date(2026, 12, 24), "green"), ev("a", date(2026, 12, 26), "red")]
+        rows = R.build_signal_rows(evs, {}, date(2026, 12, 26), 6, {}, {})
+        self.assertEqual([(r["is_open"], r["first_red_on"], r["run_days"]) for r in rows], [(True, "2026-12-26", 1)])
+        self.assertEqual(R.cleared_rows({"a"}, {"a"}, evs, date(2026, 12, 26)), [])
+
+    def test_collect_push_writes_the_closed_row(self):
+        writes = []
+        evs = [ev("a", date(2026, 12, 24), "green")]
+        with mock.patch.dict(R.os.environ, {"SLACK_BOT_TOKEN": "x", "JARVIS_RED_STREAKS_DISABLE": ""}), \
+                mock.patch.object(R, "load_env"), mock.patch.object(R, "fetch_channel", return_value=[]), \
+                mock.patch.object(R, "rest", return_value=[{"signal_key": "a", "is_open": True}]), \
+                mock.patch.object(R, "read_line_days", return_value=6), mock.patch.object(R, "read_events", return_value=evs), \
+                mock.patch.object(R, "upsert", side_effect=lambda t, rows, c: writes.append((t, rows))):
+            self.assertEqual(R.main(["collect", "--push"]), 0)
+        sig = [r for t, rows in writes if t == "red_signals" for r in rows]
+        self.assertEqual([(r["signal_key"], r["is_open"]) for r in sig], [("a", False)])
 
 
 class OnedriveHeadOnlyTest(unittest.TestCase):
