@@ -233,8 +233,15 @@ def parse_message(text: str) -> list[Obs]:
             detail = (cause or bullets or ok or [""])[0]
         hb = REPORT_HEAD.match(head)
         key = cap_key(f"{hb.group(1)} {hb.group(2).strip()}") if hb else norm_head(head)
+        col = color_of(m.group(1)) or "white"
+        # 自動で入った判定（「判定: 🔴 要対応」だけ）が見出しの先頭の色と食い違う時は、見出しの色を使う。
+        # 投稿部品が #consult の既定で 🔴 を足していた（313「🟢 Todoist の片付けを反映しました」・2026-12-24 アイテム589）
+        ml = LEAD_ICON.match(head)
+        lead = color_of(ml.group(1)) if ml else None
+        if lead and lead != col and rest in AUTO_LABELS:
+            col = lead
         if key:
-            out[key] = Obs(key, color_of(m.group(1)) or "white", short(detail or rest), "A")
+            out[key] = Obs(key, col, short(detail or rest), "A")
         break
     # B・C. 報告の型（何行あってもよい）
     for ln in lines:
@@ -260,6 +267,10 @@ def parse_message(text: str) -> list[Obs]:
             if key not in out:
                 out[key] = Obs(key, "red", short(mc.group(4)), "C")
     return list(out.values())
+
+
+LEAD_ICON = re.compile(r"^\s*(🔴|🟡|🟢|:red_circle:|:large_yellow_circle:|:large_green_circle:)")
+AUTO_LABELS = ("要対応", "遅れ気味", "回っています")  # jarvis_slack_signal.LABEL_JA（自動で足した判定の文言）
 
 
 COUNT_IN_KEY = re.compile(r"\s*\d+\s+件")
