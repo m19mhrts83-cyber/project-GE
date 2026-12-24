@@ -294,6 +294,14 @@ def is_vendor_reply(it: dict[str, Any], vendors: VendorSenders | None = None) ->
     return False
 
 
+# エージェント間の受け渡し（Grok の調査報告を自分宛てに送った物など）。人の発言ではない（2026-12-25）
+_AGENT_HANDOFF_SUBJECT = re.compile(r"^\s*\[Grok調査\]")
+
+
+def is_agent_handoff(it: dict[str, Any]) -> bool:
+    return bool(_AGENT_HANDOFF_SUBJECT.match(str(it.get("subject") or "")))
+
+
 def is_inquiry_reminder(it: dict[str, Any]) -> bool:
     """511 の問合せ催促の下書き（こちらから出す1通の了承待ち）。届いたメールではないので 116 の赤に入れない。"""
     if str(it.get("id") or "").startswith("inquiry-reminder-"):
@@ -317,10 +325,14 @@ def _parse_dt(raw: Any) -> datetime | None:
 
 
 def owner_wait_since(it: dict[str, Any]) -> date | None:
-    """松野さんに出した（カード）か、松野さんが「待つ」にした日。どちらも無ければ None。"""
+    """松野さんに初めて出した（カード）か、松野さんが「待つ」にした日。どれも無ければ None。
+
+    slack_ma_posted_at はカードを出し直すたびに上書きされるので、初めて出した日
+    slack_ma_first_posted_at（2026-12-25〜 jarvis_mail_action_slack_post.py が残す）も見て古い方を使う。
+    """
     payload = it.get("payload") if isinstance(it.get("payload"), dict) else {}
     days = []
-    for key in ("slack_ma_posted_at", "loopware_hesitated_at"):
+    for key in ("slack_ma_first_posted_at", "slack_ma_posted_at", "loopware_hesitated_at"):
         dt = _parse_dt(payload.get(key))
         if dt:
             days.append(dt.astimezone(JST).date())
@@ -342,6 +354,9 @@ def is_human_item(it: dict[str, Any], vendors: VendorSenders | None = None) -> b
         return False
     # 511 の催促下書きは 116 の赤に入れない（続く赤の決まり②・2026-12-23）
     if is_inquiry_reminder(it):
+        return False
+    # [Grok調査] などエージェント間の受け渡しは、パートナーのフォルダに入っていても人のメールではない
+    if is_agent_handoff(it):
         return False
     lane = it.get("lane") or "partner"
     if lane == "openchat":
