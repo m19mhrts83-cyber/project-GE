@@ -9,6 +9,9 @@ import {
   PRE_OFFER_FIELDS,
   fieldLabel,
   isCheckPending,
+  CLOSING_COST_PARTS,
+  closingCosts,
+  loanClauseState,
   missingLoanClause,
   parseFieldPatch,
   pendingChecksByDue,
@@ -93,21 +96,69 @@ assert(
   "空白は空"
 );
 
-// --- 15%の検算（架空の数） ---
-const y = yieldAfterRepairCheck([
-  row({ field_id: "rent_basis_man", value_number: 5 }),
-  row({ field_id: "offer_plan_man", value_text: "300" }),
-  row({ field_id: "repair_cost_real_man", value_number: "100" }),
+// --- ローン特約の表示の分け方 ---
+const loan4 = [
+  row({ field_id: "loan_clause_lender", value_text: "架空銀行" }),
+  row({ field_id: "loan_clause_amount_man", value_number: 1000 }),
+  row({ field_id: "loan_approval_deadline", value_text: "2030-02-01" }),
+  row({ field_id: "loan_cancel_notice_deadline", value_text: "2030-02-05" }),
+];
+assert(loanClauseState([]).kind === "unknown", "4つとも空・融資を使うか未入力 → 未確認（🔴にしない）");
+assert(loanClauseState([row({ field_id: "loan_use", value_text: "使わない（現金）" })]).kind === "cash", "現金");
+assert(loanClauseState([row({ field_id: "loan_use", value_text: "現金" })]).kind === "cash", "現金の書き方");
+const useEmpty = loanClauseState([row({ field_id: "loan_use", value_text: "使う" })]);
+assert(useEmpty.kind === "missing" && useEmpty.missing.length === 4, "融資を使うのに4つとも空 → 🔴");
+const partial = loanClauseState(loan4.slice(0, 2));
+assert(partial.kind === "missing" && partial.missing.length === 2, "一部だけ → 🔴");
+assert(loanClauseState(loan4).kind === "complete", "4つそろう");
+
+// --- 諸費用: 内訳があれば内訳の合計、無ければ手入力、どちらも無ければ未入力 ---
+assert(CLOSING_COST_PARTS.length === 6, "内訳6つ");
+assert(closingCosts([]).source === "missing", "未入力は0にしない");
+assert(closingCosts([row({ field_id: "closing_costs_man", value_text: " " })]).source === "missing", "空白も未入力");
+const manual = closingCosts([row({ field_id: "closing_costs_man", value_number: 30 })]);
+assert(manual.source === "manual" && manual.totalMan === 30, "手入力の合計");
+const parts = closingCosts([
+  row({ field_id: "closing_costs_man", value_number: 99 }),
+  row({ field_id: "closing_cost_registration_man", value_number: 12.3 }),
+  row({ field_id: "closing_cost_brokerage_man", value_text: "10" }),
+  row({ field_id: "closing_cost_disposal_man", value_number: 0 }),
 ]);
+assert(parts.source === "parts" && parts.totalMan === 22.3 && parts.parts.length === 3, `内訳の合計: ${JSON.stringify(parts)}`);
+
+// --- 15%の検算と指値の上限（架空の数） ---
+const base = [
+  row({ field_id: "rent_basis_man", value_number: 5 }),
+  row({ field_id: "offer_plan_man", value_text: "250" }),
+  row({ field_id: "repair_cost_real_man", value_number: "100" }),
+];
+const noCost = yieldAfterRepairCheck(base);
+assert(noCost.computedPct === null && noCost.capMan === null && noCost.meets15 === null, "諸費用が空なら計算しない");
+assert(noCost.costs.source === "missing" && noCost.missing.includes("諸費用"), "諸費用は未入力と出す");
+const y = yieldAfterRepairCheck([...base, row({ field_id: "closing_costs_man", value_number: 50 })]);
 assert(y.computedPct === 15 && y.meets15 === true, `15%: ${y.computedPct}`);
-assert(y.capBeforeCostsMan === 300, `上限の目安: ${y.capBeforeCostsMan}`);
-const y2 = yieldAfterRepairCheck([row({ field_id: "rent_basis_man", value_number: 4 })]);
-assert(y2.computedPct === null && y2.meets15 === null, "欠けたら出さない");
-assert(yieldAfterRepairCheck([
+assert(y.capMan === 250, `上限: ${y.capMan}`);
+assert(y.missing.length === 0, "足りない項目なし");
+const yParts = yieldAfterRepairCheck([
+  ...base,
+  row({ field_id: "closing_costs_man", value_number: 1 }),
+  row({ field_id: "closing_cost_registration_man", value_number: 30 }),
+  row({ field_id: "closing_cost_fire_insurance_man", value_number: 20 }),
+]);
+assert(yParts.computedPct === 15 && yParts.capMan === 250, "内訳の合計を使い、手入力の合計は使わない");
+const yLow = yieldAfterRepairCheck([
   row({ field_id: "rent_basis_man", value_number: 4 }),
-  row({ field_id: "offer_plan_man", value_number: 300 }),
+  row({ field_id: "offer_plan_man", value_number: 250 }),
   row({ field_id: "repair_cost_real_man", value_number: 100 }),
-]).meets15 === false, "15%未満");
+  row({ field_id: "closing_costs_man", value_number: 50 }),
+]);
+assert(yLow.meets15 === false && yLow.computedPct === 12, "15%未満");
+const capOnly = yieldAfterRepairCheck([
+  row({ field_id: "rent_basis_man", value_number: 5 }),
+  row({ field_id: "repair_cost_real_man", value_number: 100 }),
+  row({ field_id: "closing_costs_man", value_number: 50 }),
+]);
+assert(capOnly.capMan === 250 && capOnly.computedPct === null && capOnly.missing.join() === "指値の案", "上限は指値の案なしで出る");
 
 // --- 書き込みの検め ---
 const now = new Date("2030-01-15T00:00:00Z");

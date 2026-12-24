@@ -245,6 +245,55 @@ fields:
     pre_offer: true
     note: "15%の検算"
 
+  - id: closing_costs_man
+    label: "諸費用の合計（万円）"
+    tier: manual
+    group: A
+    value_type: number
+    note: "内訳があれば内訳を足した値（formula）。無ければ手で入れた値"
+
+  - id: closing_cost_registration_man
+    label: "諸費用: 登記・司法書士（万円）"
+    tier: manual
+    group: A
+    value_type: number
+    closing_cost_part: true
+
+  - id: closing_cost_brokerage_man
+    label: "諸費用: 仲介手数料（万円）"
+    tier: manual
+    group: A
+    value_type: number
+    closing_cost_part: true
+
+  - id: closing_cost_acquisition_tax_man
+    label: "諸費用: 不動産取得税（万円）"
+    tier: manual
+    group: A
+    value_type: number
+    closing_cost_part: true
+
+  - id: closing_cost_property_tax_man
+    label: "諸費用: 固定資産税の精算（万円）"
+    tier: manual
+    group: A
+    value_type: number
+    closing_cost_part: true
+
+  - id: closing_cost_fire_insurance_man
+    label: "諸費用: 火災保険（万円）"
+    tier: manual
+    group: A
+    value_type: number
+    closing_cost_part: true
+
+  - id: closing_cost_disposal_man
+    label: "諸費用: 残置物の処分（万円）"
+    tier: manual
+    group: A
+    value_type: number
+    closing_cost_part: true
+
   - id: land_value_ratio_pct
     label: "土地値の割合（%）"
     tier: manual
@@ -298,6 +347,12 @@ fields:
     tier: manual
     group: C
     value_type: date
+
+  - id: loan_use
+    label: "融資を使うか（使う・使わない＝現金）"
+    tier: manual
+    group: C
+    note: "使う・使わない。ローン特約4つが空の時、現金か未確認かを分ける"
 
   - id: loan_clause_lender
     label: "ローン特約: 金融機関"

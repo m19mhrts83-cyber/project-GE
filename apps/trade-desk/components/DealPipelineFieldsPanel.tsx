@@ -8,7 +8,8 @@ import {
   fieldLabel,
   hasValue,
   isCheckPending,
-  missingLoanClause,
+  loanClauseState,
+  numberOf,
   pendingChecksByDue,
   yieldAfterRepairCheck,
   type FieldGroup,
@@ -242,22 +243,56 @@ export default function DealPipelineFieldsPanel({ dealId }: { dealId: string }) 
   }
 
   const yc = yieldAfterRepairCheck(rows);
-  const loanMissing = missingLoanClause(rows);
-  const anyLoan = loanMissing.length < 4;
+  const loan = loanClauseState(rows);
+  const loanNote =
+    loan.kind === "missing"
+      ? ` 🔴ローン特約に空あり（${loan.missing.map(fieldLabel).join("・")}）`
+      : loan.kind === "cash"
+        ? " 融資を使わない（現金）"
+        : loan.kind === "unknown"
+          ? " ローン特約: 融資を使うか未確認"
+          : "";
+  const manualCost = numberOf(byId.get("closing_costs_man"));
+  const costLine =
+    yc.costs.source === "missing"
+      ? "諸費用は未入力（上限と15%検算は出しません）"
+      : yc.costs.source === "parts"
+        ? `諸費用 ${yc.costs.totalMan}万円（内訳${yc.costs.parts.length}件の合計${
+            manualCost != null && manualCost !== yc.costs.totalMan ? `・手入力の合計${manualCost}万円は使っていない` : ""
+          }）`
+        : `諸費用 ${yc.costs.totalMan}万円（手入力の合計・内訳なし）`;
   const groupFields = (g: FieldGroup) => PIPELINE_FIELDS.filter((f) => f.group === g);
 
   return (
     <div style={box}>
       <strong>{FIELD_GROUP_LABEL.A}</strong>
-      {groupFields("A").map((def) => (
-        <FieldLine key={def.id} def={def} row={byId.get(def.id)} today={today} onSave={onSave} />
-      ))}
+      {groupFields("A")
+        .filter((def) => !def.closingCostPart)
+        .map((def) => (
+          <FieldLine key={def.id} def={def} row={byId.get(def.id)} today={today} onSave={onSave} />
+        ))}
+      <details style={{ marginTop: 4 }}>
+        <summary style={{ cursor: "pointer", fontSize: 13 }}>諸費用の内訳</summary>
+        {groupFields("A")
+          .filter((def) => def.closingCostPart)
+          .map((def) => (
+            <FieldLine key={def.id} def={def} row={byId.get(def.id)} today={today} onSave={onSave} />
+          ))}
+      </details>
       <div className="meta" style={{ fontSize: 12, marginTop: 4 }}>
-        15%の検算（諸費用ぬき）:{" "}
-        {yc.computedPct == null
-          ? "保守家賃・指値の案・修繕の実費がそろうと出ます"
-          : `${yc.computedPct}% ${yc.meets15 ? "✓15%以上" : "🔴15%未満"}`}
-        {yc.capBeforeCostsMan != null ? ` / 上限の目安（諸費用を引く前）${yc.capBeforeCostsMan}万円` : ""}
+        <div>{costLine}</div>
+        <div>
+          15%の検算（年家賃÷（指値の案＋修繕の実費＋諸費用））:{" "}
+          {yc.computedPct == null
+            ? `未計算（${yc.missing.join("・") || "入力"}が空）`
+            : `${yc.computedPct}% ${yc.meets15 ? "✓15%以上" : "🔴15%未満"}`}
+        </div>
+        <div>
+          指値の上限（保守家賃×12÷0.15−修繕の実費−諸費用）:{" "}
+          {yc.capMan != null
+            ? `${yc.capMan}万円`
+            : `未計算（${yc.missing.filter((x) => x !== "指値の案").join("・")}が空）`}
+        </div>
       </div>
 
       {pending.length ? (
@@ -286,7 +321,7 @@ export default function DealPipelineFieldsPanel({ dealId }: { dealId: string }) 
             <summary style={{ cursor: "pointer", fontSize: 13 }}>
               {FIELD_GROUP_LABEL[g]}（{filled}/{fs.length}
               {waiting ? `・確認待ち${waiting}` : ""}）
-              {g === "C" && anyLoan && loanMissing.length ? " 🔴ローン特約に空あり" : ""}
+              {g === "C" ? loanNote : ""}
             </summary>
             {fs.map((def) => (
               <FieldLine key={def.id} def={def} row={byId.get(def.id)} today={today} onSave={onSave} />
