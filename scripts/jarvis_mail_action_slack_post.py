@@ -2108,6 +2108,9 @@ def _stamp_posted_payload(
         out.pop("rules_unavailable", None)
     if is_loopware_miss_due(pl):
         out["slack_ma_miss_posted_at"] = now_iso()
+    # 初めてカードを出した日を残す（出し直しで slack_ma_posted_at が上書きされても判断待ちの日数を数えられる）
+    if not out.get("slack_ma_first_posted_at"):
+        out["slack_ma_first_posted_at"] = pl.get("slack_ma_posted_at") or now_iso()
     out["slack_ma_posted_at"] = now_iso()
     # 効かせたルール番号（DB トリガーが判断ログへ写す。効いたかを週次で数える）
     if applied_rules:

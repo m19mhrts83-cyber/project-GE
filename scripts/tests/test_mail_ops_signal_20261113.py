@@ -269,5 +269,53 @@ class VendorLedgerTests20261224(unittest.TestCase):
         self.assertFalse(ms.VendorSenders())
 
 
+class RedRuleTests20261225(unittest.TestCase):
+    """カードの出し直しで判断待ちの日数を戻さない・[Grok調査] は人のメールにしない（2026-12-25）。"""
+
+    def _partner(self, i, **kw):
+        kw.setdefault("subject", "ご相談")
+        return item(i, lane="partner", kind="mail", days_ago=14, partner="架空商事", **kw)
+
+    def test_first_posted_wins_over_repost(self):
+        it = self._partner("p1", payload={"slack_ma_first_posted_at": "2026-11-06T08:00:00+0900",
+                                          "slack_ma_posted_at": "2026-11-12T13:00:00+0900"})
+        s = ms.classify([it], TODAY)
+        self.assertEqual(s["stale"], [])
+        self.assertEqual(len(s["owner_wait"]), 1)
+
+    def test_repost_only_still_counts_from_latest(self):
+        it = self._partner("p2", payload={"slack_ma_posted_at": "2026-11-12T13:00:00+0900"})
+        self.assertEqual(ms.classify([it], TODAY)["level"], "red")
+
+    def test_grok_handoff_not_human(self):
+        it = self._partner("g1", subject="[Grok調査] 架空市 架空町 400万")
+        s = ms.classify([it], TODAY)
+        self.assertEqual(s["stale"], [])
+        self.assertEqual(s["other"], 1)
+
+    def test_grok_word_elsewhere_still_counts(self):
+        it = self._partner("g2", subject="Re: [Grok調査] の件で相談")
+        self.assertEqual(ms.classify([it], TODAY)["level"], "red")
+
+
+class FirstPostedKeptTests20261225(unittest.TestCase):
+    """カードを出し直しても、初めて出した日は残る。"""
+
+    def _stamp(self, pl):
+        import jarvis_mail_action_slack_post as mp
+        return mp._stamp_posted_payload(pl, score=1, summary="s", slack_channel=None, slack_ts=None,
+                                        digest_channel=None, digest_ts=None)
+
+    def test_first_post(self):
+        out = self._stamp({})
+        self.assertEqual(out["slack_ma_first_posted_at"], out["slack_ma_posted_at"])
+
+    def test_repost_keeps_old_date(self):
+        out = self._stamp({"slack_ma_posted_at": "2026-12-19T08:34:05+0900"})
+        self.assertEqual(out["slack_ma_first_posted_at"], "2026-12-19T08:34:05+0900")
+        out2 = self._stamp(out)
+        self.assertEqual(out2["slack_ma_first_posted_at"], "2026-12-19T08:34:05+0900")
+
+
 if __name__ == "__main__":
     unittest.main()
