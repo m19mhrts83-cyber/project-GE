@@ -104,6 +104,7 @@ Grok調査 → score/聞く → Tier1手動 | Tier2一括確認 | Tier3自動(OF
 | `[Grok内見判断]` handoff | ✅ paste 索引に追記 |
 | Notion `DB_物件購入検討` 投影 | ⬜ 抽出後の手動／後続 sync |
 | 戸建ての工程一覧（アイテム612・12/24）: YAML に group A〜D の field_id、表示名は `apps/trade-desk/lib/reDealFields.ts`、物件の画面 `DealPipelineFieldsPanel`（⑥前の4つ・確認待ちを check_due の近い順）、API `/api/re/deals/[id]/fields` | ✅ コード（列 check_owner・check_due のマイグレーションは別） |
+| 諸費用（アイテム614・12/24）: `closing_costs_man`＋内訳6つ（内訳があれば合計は内訳の和、無ければ手入力）。15%検算＝年家賃÷（指値の案＋修繕の実費＋諸費用）、上限＝保守家賃×12÷0.15−修繕の実費−諸費用。諸費用が空なら計算せず「未入力」。ローン特約4つが空なら `loan_use` で現金か未確認かを出す | ✅ コード |
 
 ### Phase 3（任意）⬜
 

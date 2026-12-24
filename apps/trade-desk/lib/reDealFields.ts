@@ -21,6 +21,8 @@ export type PipelineField = {
   preOffer?: boolean;
   /** 入れ方の注意（画面の小さい字） */
   hint?: string;
+  /** 諸費用の内訳（足すと closing_costs_man） */
+  closingCostPart?: boolean;
 };
 
 export const FIELD_GROUP_LABEL: Record<FieldGroup, string> = {
@@ -38,6 +40,14 @@ export const PIPELINE_FIELDS: PipelineField[] = [
   { id: "repair_quote_nego_man", label: "修繕の交渉額（万円）", group: "A", valueType: "number", preOffer: true, hint: "交渉に使う額" },
   { id: "repair_cost_real_man", label: "修繕の実費見込み（万円）", group: "A", valueType: "number", preOffer: true },
   { id: "yield_after_repair_pct", label: "修繕後利回り（%）", group: "A", valueType: "number", preOffer: true, hint: "15%の検算" },
+  // 諸費用（指値の上限と15%検算に入れる）。内訳があれば内訳の合計、無ければ合計を手で
+  { id: "closing_costs_man", label: "諸費用の合計（万円）", group: "A", valueType: "number", hint: "内訳があれば内訳を足した値を使う" },
+  { id: "closing_cost_registration_man", label: "諸費用: 登記・司法書士（万円）", group: "A", valueType: "number", closingCostPart: true },
+  { id: "closing_cost_brokerage_man", label: "諸費用: 仲介手数料（万円）", group: "A", valueType: "number", closingCostPart: true },
+  { id: "closing_cost_acquisition_tax_man", label: "諸費用: 不動産取得税（万円）", group: "A", valueType: "number", closingCostPart: true },
+  { id: "closing_cost_property_tax_man", label: "諸費用: 固定資産税の精算（万円）", group: "A", valueType: "number", closingCostPart: true },
+  { id: "closing_cost_fire_insurance_man", label: "諸費用: 火災保険（万円）", group: "A", valueType: "number", closingCostPart: true },
+  { id: "closing_cost_disposal_man", label: "諸費用: 残置物の処分（万円）", group: "A", valueType: "number", closingCostPart: true },
 
   // B. ⑥前の点検
   { id: "land_value_ratio_pct", label: "土地値の割合（%）", group: "B", valueType: "number", hint: "路線価/評価額から" },
@@ -52,6 +62,7 @@ export const PIPELINE_FIELDS: PipelineField[] = [
   // C. ⑨期限・契約
   { id: "deposit_release_terms", label: "手付解除の条文（文言そのまま）", group: "C", valueType: "text", hint: "日付に直さない" },
   { id: "deposit_release_checked_on", label: "手付解除を社内で確かめた日", group: "C", valueType: "date" },
+  { id: "loan_use", label: "融資を使うか（使う・使わない＝現金）", group: "C", valueType: "text", hint: "使う・使わない" },
   { id: "loan_clause_lender", label: "ローン特約: 金融機関", group: "C", valueType: "text" },
   { id: "loan_clause_amount_man", label: "ローン特約: 金額（万円）", group: "C", valueType: "number" },
   { id: "loan_approval_deadline", label: "ローン特約: 融資承認の期限", group: "C", valueType: "date" },
@@ -118,8 +129,10 @@ export function hasValue(r: FieldValueRow | undefined): boolean {
 export function numberOf(r: FieldValueRow | undefined): number | null {
   if (!r) return null;
   const raw = r.value_number ?? r.value_text;
-  if (raw == null || raw === "") return null;
-  const n = Number(String(raw).replace(/,/g, ""));
+  if (raw == null) return null;
+  const t = String(raw).replace(/,/g, "").trim();
+  if (t === "") return null;
+  const n = Number(t);
   return Number.isFinite(n) ? n : null;
 }
 
@@ -156,30 +169,94 @@ export function missingLoanClause(rows: FieldValueRow[]): string[] {
   return LOAN_CLAUSE_FIELDS.filter((id) => !hasValue(m.get(id)));
 }
 
+export type LoanClauseState =
+  /** 4つともそろっている */
+  | { kind: "complete" }
+  /** 融資を使わない（現金）と入っていて、4つとも空 */
+  | { kind: "cash" }
+  /** 4つとも空で、融資を使うかも未確認 */
+  | { kind: "unknown" }
+  /** 融資を使う・または1つ以上入っているのに空がある → 🔴 */
+  | { kind: "missing"; missing: string[] };
+
+function loanUseOf(r: FieldValueRow | undefined): "use" | "cash" | null {
+  const t = (r?.value_text || "").trim();
+  if (!t) return null;
+  if (/使わない|現金|なし|無し/.test(t)) return "cash";
+  if (/使う|あり|有り|利用/.test(t)) return "use";
+  return null;
+}
+
+/** ローン特約の表示の分け方。4つとも空なら🔴にせず、現金か未確認かを出す */
+export function loanClauseState(rows: FieldValueRow[]): LoanClauseState {
+  const missing = missingLoanClause(rows);
+  if (missing.length === 0) return { kind: "complete" };
+  const use = loanUseOf(rows.find((r) => r.field_id === "loan_use"));
+  if (missing.length === LOAN_CLAUSE_FIELDS.length && use !== "use") {
+    return { kind: use === "cash" ? "cash" : "unknown" };
+  }
+  return { kind: "missing", missing };
+}
+
+export const CLOSING_COST_PARTS = PIPELINE_FIELDS.filter((f) => f.closingCostPart).map((f) => f.id);
+
+export type ClosingCosts =
+  | { source: "parts"; totalMan: number; parts: string[] }
+  | { source: "manual"; totalMan: number }
+  | { source: "missing" };
+
+/** 諸費用: 内訳が1つでもあれば内訳の合計（formula）、無ければ手で入れた合計。どちらも無ければ未入力（0にしない） */
+export function closingCosts(rows: FieldValueRow[]): ClosingCosts {
+  const m = new Map(rows.map((r) => [r.field_id, r]));
+  const parts = CLOSING_COST_PARTS.filter((id) => numberOf(m.get(id)) != null);
+  if (parts.length) {
+    const sum = parts.reduce((a, id) => a + (numberOf(m.get(id)) as number), 0);
+    return { source: "parts", totalMan: Math.round(sum * 10) / 10, parts };
+  }
+  const manual = numberOf(m.get("closing_costs_man"));
+  if (manual != null) return { source: "manual", totalMan: manual };
+  return { source: "missing" };
+}
+
 export type YieldCheck = {
-  /** 年家賃 ÷（指値の案＋修繕の実費）×100。諸費用は含めない */
+  /** 年家賃 ÷（購入価格＝指値の案＋修繕の実費＋諸費用）×100 */
   computedPct: number | null;
-  /** 保守家賃×12÷0.15−修繕実費（諸費用は引いていない） */
-  capBeforeCostsMan: number | null;
+  /** 保守家賃×12÷0.15−修繕の実費−諸費用 */
+  capMan: number | null;
   meets15: boolean | null;
+  costs: ClosingCosts;
+  /** 計算に足りない項目の表示名（諸費用が空なら「諸費用」） */
+  missing: string[];
 };
 
-/** 修繕後利回りの15%検算（諸費用の欄は無いので含めない） */
+/** 修繕後利回りの15%検算と指値の上限。諸費用が空なら計算しない（0として扱わない） */
 export function yieldAfterRepairCheck(rows: FieldValueRow[]): YieldCheck {
   const m = new Map(rows.map((r) => [r.field_id, r]));
   const rent = numberOf(m.get("rent_basis_man"));
   const offer = numberOf(m.get("offer_plan_man"));
   const repair = numberOf(m.get("repair_cost_real_man"));
-  const capBeforeCostsMan =
-    rent != null && repair != null ? Math.round(((rent * 12) / 0.15 - repair) * 10) / 10 : null;
+  const costs = closingCosts(rows);
+  const cost = costs.source === "missing" ? null : costs.totalMan;
+  const missing: string[] = [];
+  if (rent == null) missing.push("保守家賃");
+  if (offer == null) missing.push("指値の案");
+  if (repair == null) missing.push("修繕の実費");
+  if (cost == null) missing.push("諸費用");
+
+  const capMan =
+    rent != null && repair != null && cost != null
+      ? Math.round(((rent * 12) / 0.15 - repair - cost) * 10) / 10
+      : null;
   let computedPct: number | null = null;
-  if (rent != null && offer != null && repair != null && offer + repair > 0) {
-    computedPct = Math.round(((rent * 12) / (offer + repair)) * 1000) / 10;
+  if (rent != null && offer != null && repair != null && cost != null && offer + repair + cost > 0) {
+    computedPct = Math.round(((rent * 12) / (offer + repair + cost)) * 1000) / 10;
   }
   return {
     computedPct,
-    capBeforeCostsMan,
+    capMan,
     meets15: computedPct == null ? null : computedPct >= 15,
+    costs,
+    missing,
   };
 }
 
