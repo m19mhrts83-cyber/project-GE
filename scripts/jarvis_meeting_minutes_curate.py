@@ -1,15 +1,57 @@
 #!/usr/bin/env python3
-"""714 議事録整理係 — Genspark/JPR から Notion Inbox 候補を提案し、了承後に作成。
+"""714 議事録整理係 — Genspark の会議メモから Notion Inbox へ残す候補を提案し、了承後に作成。
 
-無言の Notion 作成・Todoist 起票はしない。
+無言の Notion 作成・Todoist 起票はしない（scan は提案だけ。apply は本人が番号を選んだ時だけ）。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  export PATH="$HOME/.local/bin:$HOME/.genspark-tool-cli/bin:$PATH"
-  ~/selenium_env/venv/bin/python scripts/jarvis_meeting_minutes_curate.py scan
-  ~/selenium_env/venv/bin/python scripts/jarvis_meeting_minutes_curate.py scan --mark-prompted
-  ~/selenium_env/venv/bin/python scripts/jarvis_meeting_minutes_curate.py apply --select 1
+目的:
+  Genspark AI Meeting Notes の一覧と要約を読み、取引先・物件・宿題を含む会議を点数順に並べて
+  「Notion に残すか」を本人に聞く。了承された分だけ、整理済み本文（prepare で置いた物）を
+  Notion Inbox に1ページずつ作り、Obsidian の録音メモ索引に1行足し、ToDo 候補を 312 へ渡す。
 
-停止: JARVIS_MEETING_MINUTES_CURATE_DISABLE=1 または state disabled
+サブコマンドと入出力:
+  scan [--page-size N] [--mark-prompted]
+    入力: jarvis_genspark_meeting_fetch.py（gsk CLI）の list / get（要約）。
+    出力: 標準出力に候補一覧。state（.jarvis_state/meeting_minutes_curate.json）の proposals。
+    家族会議らしいもの・保存済み・短すぎるものは外す。外部への書き込みなし。
+  prepare --file <json>
+    入力: AI が整理した本文と ToDo 候補の JSON（非公開）。
+    出力: .jarvis_state/meeting_minutes_prepared/<sha256>.json。外部への書き込みなし。
+  apply --select N|all [--dry-run] [--no-voice-fix]
+    入力: state の proposals と prepare 済みの本文、config の Notion 設定。
+    出力: Notion ページ作成、Obsidian 索引の追記、312 への受け渡し、
+      docs/…/714_議事録整理係/reports/<日付>_applied.md。--dry-run は何も書かない。
+  recover
+    入力: 保存済みで prepare 済みの会議。出力: 312 へ未送分を渡し直す。
+  終了コード: 0 成功・2 引数の誤りや候補なし。apply/recover の失敗時は 315 系の通知（notify_ops）。
+
+必要な設定（名前は config/personal.example.env。実値は .env.jarvis_private。
+  環境変数 → .env.jarvis_private の順で読む。値は表示・ログに出さない）:
+  NOTION_API_TOKEN … Notion の鍵（config の token_env で別名にできる）。apply だけで使う。
+  GSK_API_KEY … Genspark の鍵。子スクリプト jarvis_genspark_meeting_fetch.py が読む。
+  MEETING_MINUTES_FAMILY_TERMS … 家族会議として外す語（家族の呼び名など。| 区切り。任意）。
+    コードには「家族会議」「family meeting」「Journal週次」だけを持つ。
+  MEETING_MINUTES_PARTNER_TERMS … 点数を足す取引先・物件の名前（| 区切り。任意）。
+    コードには「銀行」「税理士」「仲介」「融資」「修繕」「退去」「空室」「パートナー」だけを持つ。
+  MEETING_MINUTES_PYTHON … 子スクリプトを動かす Python（任意。無ければ JARVIS_PYTHON_MAC、
+    それも無ければ $HOME/selenium_env/venv/bin/python、それも無ければ今の Python）。
+  MEETING_MINUTES_OBSIDIAN_INDEX … 索引を足すフォルダ（任意。無ければ JARVIS_OBSIDIAN_VAULT の下、
+    それも無ければ $HOME/Documents/500_Obsidian_r1 の下の「03_Literature Note(まとめノート)/録音メモ」）。
+  MEETING_MINUTES_NOTION_YAML … Notion の置き場の YAML（任意。無ければ config/notion_phone_meeting.yaml）。
+  JARVIS_MEETING_MINUTES_CURATE_DISABLE=1 … 止める（state の disabled でも止まる）。
+
+画面: ブラウザは開かない（Selenium・Playwright を使わない）。Genspark は gsk CLI、Notion は HTTP。
+  画面なし・SSH・launchd でそのまま動き、headless の切替やロック解除は要らない。
+  Python は PyYAML の入った物なら何でもよい（無くても簡易読みで動く）。
+
+実行例（リポの checkout で。朝の Mac 更新 jarvis_morning_mac_refresh.py が scan と recover を呼ぶ）:
+  set -a; source .env.jarvis_private; set +a
+  PY="${JARVIS_PYTHON_MAC:-python3}"
+  "$PY" scripts/jarvis_meeting_minutes_curate.py scan
+  "$PY" scripts/jarvis_meeting_minutes_curate.py scan --mark-prompted
+  "$PY" scripts/jarvis_meeting_minutes_curate.py prepare --file .jarvis_state/approved_minutes.json
+  "$PY" scripts/jarvis_meeting_minutes_curate.py apply --select 1 --dry-run
+  "$PY" scripts/jarvis_meeting_minutes_curate.py apply --select 1
+  "$PY" scripts/jarvis_meeting_minutes_curate.py recover
 """
 from __future__ import annotations
 
@@ -23,14 +65,90 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
-import jarvis_meeting_todo as mt
-import voice_fix
+from typing import Any, Mapping
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import jarvis_meeting_todo as mt  # noqa: E402
+import voice_fix  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
-PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
+
+PYTHON_ENV = "MEETING_MINUTES_PYTHON"
+PYTHON_FALLBACK_ENV = "JARVIS_PYTHON_MAC"
+OBSIDIAN_INDEX_ENV = "MEETING_MINUTES_OBSIDIAN_INDEX"
+VAULT_ENV = "JARVIS_OBSIDIAN_VAULT"
+NOTION_YAML_ENV = "MEETING_MINUTES_NOTION_YAML"
+FAMILY_TERMS_ENV = "MEETING_MINUTES_FAMILY_TERMS"
+PARTNER_TERMS_ENV = "MEETING_MINUTES_PARTNER_TERMS"
+
+VAULT_REL_DEFAULT = Path("Documents/500_Obsidian_r1")
+INDEX_REL = Path("03_Literature Note(まとめノート)") / "録音メモ"
+SELENIUM_PY_REL = Path("selenium_env/venv/bin/python")
+
+
+def _setting(key: str, env: Mapping[str, str] | None) -> str:
+    """env を渡したらそれだけを見る（テスト用）。省くと環境変数 → .env.jarvis_private。"""
+    if env is not None:
+        return (env.get(key) or "").strip()
+    return (personal_value(key) or "").strip()
+
+
+def default_python(env: Mapping[str, str] | None = None, home: Path | None = None) -> Path:
+    """MEETING_MINUTES_PYTHON → JARVIS_PYTHON_MAC → $HOME/selenium_env/venv/bin/python → 今の Python。"""
+    for key in (PYTHON_ENV, PYTHON_FALLBACK_ENV):
+        val = _setting(key, env)
+        if val:
+            return Path(val).expanduser()
+    legacy = (home or Path.home()) / SELENIUM_PY_REL
+    if legacy.exists():
+        return legacy
+    return Path(sys.executable)
+
+
+def default_vault(env: Mapping[str, str] | None = None, home: Path | None = None) -> Path:
+    """JARVIS_OBSIDIAN_VAULT → $HOME/Documents/500_Obsidian_r1。"""
+    vault = _setting(VAULT_ENV, env)
+    if vault:
+        return Path(vault).expanduser()
+    return (home or Path.home()) / VAULT_REL_DEFAULT
+
+
+def default_obsidian_index(env: Mapping[str, str] | None = None, home: Path | None = None) -> Path:
+    """MEETING_MINUTES_OBSIDIAN_INDEX → <vault>/03_Literature Note(まとめノート)/録音メモ。"""
+    explicit = _setting(OBSIDIAN_INDEX_ENV, env)
+    if explicit:
+        return Path(explicit).expanduser()
+    return default_vault(env, home) / INDEX_REL
+
+
+def default_notion_yaml(env: Mapping[str, str] | None = None) -> Path:
+    explicit = _setting(NOTION_YAML_ENV, env)
+    return Path(explicit).expanduser() if explicit else REPO / "config" / "notion_phone_meeting.yaml"
+
+
+def _terms(raw: str) -> list[str]:
+    return [t.strip() for t in re.split(r"[|,、\n]", raw or "") if t.strip()]
+
+
+# 一般の語だけをコードに持つ。家族の呼び名・取引先・物件の名前は設定から足す（公開リポに書かない）
+FAMILY_BASE = (r"家族会議", r"family[_\s-]?meeting", r"Journal週次")
+PARTNER_BASE = (r"銀行", r"税理士", r"仲介", r"融資", r"修繕", r"退去", r"空室", r"パートナー")
+
+
+def build_pattern(base: tuple[str, ...], extra_key: str, env: Mapping[str, str] | None = None) -> re.Pattern[str]:
+    """base（正規表現）＋設定の語（文字どおり一致）を | でつなぐ。"""
+    parts = list(base) + [re.escape(t) for t in _terms(_setting(extra_key, env))]
+    return re.compile("|".join(parts), re.I)
+
+
+def has_extra_terms(key: str, env: Mapping[str, str] | None = None) -> bool:
+    return bool(_terms(_setting(key, env)))
+
+
+PY = default_python()
 STATE_PATH = REPO / ".jarvis_state" / "meeting_minutes_curate.json"
-YAML_PATH = REPO / "config" / "notion_phone_meeting.yaml"
+YAML_PATH = default_notion_yaml()
 FETCH = REPO / "scripts" / "jarvis_genspark_meeting_fetch.py"
 SB_PROPOSE = REPO / "scripts" / "jarvis_todoist_sb_propose.py"
 REPORTS_DIR = (
@@ -41,26 +159,14 @@ REPORTS_DIR = (
     / "714_議事録整理係"
     / "reports"
 )
-OBSIDIAN_INDEX = (
-    Path.home()
-    / "Documents"
-    / "500_Obsidian_r1"
-    / "03_Literature Note(まとめノート)"
-    / "録音メモ"
-)
+OBSIDIAN_VAULT = default_vault()
+OBSIDIAN_INDEX = default_obsidian_index()
 JST = timezone(timedelta(hours=9))
 NOTION_VERSION = "2022-06-28"
 API = "https://api.notion.com/v1"
 
-FAMILY_RE = re.compile(
-    r"家族会議|family[_\s-]?meeting|珠己|円香|千景|まどか|Journal週次",
-    re.I,
-)
-PARTNER_RE = re.compile(
-    r"LEAF|ミニテック|ホームプランナー|Tcell|銀行|税理士|Kneesbee|名古屋銀行|"
-    r"Grandole|キャラメル|神大家|仲介|融資|修繕|退去|空室|パートナー",
-    re.I,
-)
+FAMILY_RE = build_pattern(FAMILY_BASE, FAMILY_TERMS_ENV)
+PARTNER_RE = build_pattern(PARTNER_BASE, PARTNER_TERMS_ENV)
 ACTION_RE = re.compile(r"(?im)^##\s*Action\s*Items?\b")
 MIN_SUMMARY_CHARS = 80
 
@@ -251,6 +357,9 @@ def cmd_scan(args: argparse.Namespace) -> int:
     if _disabled(state):
         print("📎 714: disabled — skip")
         return 0
+    if not has_extra_terms(FAMILY_TERMS_ENV):
+        print(f"⚠️ 714: {FAMILY_TERMS_ENV} 未設定（家族の呼び名での除外なし。「家族会議」等の語だけで外す）",
+              file=sys.stderr)
 
     notes = _list_meetings(page_size=args.page_size)
     proposals: list[dict[str, Any]] = []
@@ -514,11 +623,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
             if c.get("index"):
                 rel = Path(c["index"])
                 try:
-                    rel_s = str(
-                        rel.relative_to(
-                            Path.home() / "Documents" / "500_Obsidian_r1"
-                        )
-                    )
+                    rel_s = str(rel.relative_to(OBSIDIAN_VAULT))
                     subprocess.run(
                         [
                             str(PY),
