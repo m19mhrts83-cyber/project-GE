@@ -4,11 +4,14 @@
 
 `orca automations runs` は自動実行ごとに直近 100 回しか残さない（5 分おきの物は約 8 時間分）。
 月末に 1 か月の実数（見送り／AI が動いた）を出すため、こまめに集めて追記だけの台帳に残す。
+Orca 1.4.322 からは、その 100 回のうち見送りは新しい 10 回しか残らない（5 分おきの物は約 50 分）。
+毎時の collect では取りこぼすので、report は runNumber の抜けを見送りとして数え足す（inferred）。
 
   collect: 全自動実行の run を読み、まだ無い run_id だけを
            ~/.jarvis_state/automation_runs/runs.jsonl に 1 行ずつ足す。
            事前チェックとして使うので、既定の終了コードは 1（AI の回を起こさない）。--exit0 で 0。
   report --month 2026-12 [--json]: 日本時間でその月の合計と自動実行ごとの内訳。
+           見送りの数は、番号の抜けから数え足した分（inferred）を含む。
 
 事前チェックに設定する 1 行（定時の設定はこのスクリプトでは作らない）:
   /usr/bin/python3 ~/git-repos/scripts/automation_runs_ledger.py collect
@@ -147,12 +150,34 @@ def month_range_ms(month: str) -> tuple[int, int]:
     return int(start.timestamp() * 1000), int(end.timestamp() * 1000)
 
 
+def inferred_skips(rows: list[dict]) -> list[dict]:
+    """runNumber の抜けを、見送りの回として補った行。
+
+    番号は自動実行ごとに 1 ずつ増える。先に消えるのは見送りだけ（見送り以外は約 90 回分残る）なので、
+    抜けは見送りとみなす。時刻は前後の回の間に等分に置く（月の境目の振り分け用）。
+    """
+    by: dict[str, dict[int, dict]] = defaultdict(dict)
+    for r in rows:
+        t = r.get("scheduledFor") or r.get("createdAt")
+        if isinstance(r.get("runNumber"), int) and isinstance(t, (int, float)):
+            by[r.get("automation_id") or ""][r["runNumber"]] = {"t": t, "name": r.get("name")}
+    out = []
+    for aid, nums in by.items():
+        order = sorted(nums)
+        for a, b in zip(order, order[1:]):
+            ta, tb = nums[a]["t"], nums[b]["t"]
+            for n in range(a + 1, b):
+                out.append({"automation_id": aid, "name": nums[a]["name"], "runNumber": n, "status": SKIPPED,
+                            "scheduledFor": ta + (tb - ta) * (n - a) / (b - a), "inferred": True})
+    return out
+
+
 def build_report(rows: list[dict], month: str) -> dict:
     lo, hi = month_range_ms(month)
     tot: Counter = Counter()
     per: dict[str, Counter] = defaultdict(Counter)
     names: dict[str, str] = {}
-    for r in rows:
+    for r in [*rows, *inferred_skips(rows)]:
         t = r.get("scheduledFor") or r.get("createdAt")
         if not isinstance(t, (int, float)) or not lo <= t < hi:
             continue
@@ -163,9 +188,11 @@ def build_report(rows: list[dict], month: str) -> dict:
         for c in (tot, per[aid]):
             c["total"] += 1
             c[kind] += 1
+            c["inferred"] += bool(r.get("inferred"))
 
     def pack(c: Counter) -> dict:
-        return {"total": c["total"], SKIPPED: c[SKIPPED], COMPLETED: c[COMPLETED], "other": c["other"]}
+        return {"total": c["total"], SKIPPED: c[SKIPPED], COMPLETED: c[COMPLETED], "other": c["other"],
+                "inferred": c["inferred"]}
 
     by = [{"automation_id": aid, "name": names.get(aid, ""), **pack(c)} for aid, c in per.items()]
     by.sort(key=lambda x: (-x["total"], x["name"]))
@@ -178,7 +205,8 @@ def cmd_report(args) -> int:
         print(json.dumps(rep, ensure_ascii=False, indent=2))
         return 0
     print(f"{rep['month']}（日本時間）: 全{rep['total']}回／見送り {rep[SKIPPED]}／完了 {rep[COMPLETED]}"
-          f"／その他 {rep['other']}")
+          f"／その他 {rep['other']}"
+          + (f"（見送りのうち {rep['inferred']} 回は番号の抜けから数えた分）" if rep["inferred"] else ""))
     for x in rep["by_automation"]:
         print(f"  {x['total']:>5}  見送り{x[SKIPPED]:>5}  完了{x[COMPLETED]:>4}  その他{x['other']:>3}  {x['name'] or x['automation_id']}")
     return 0
