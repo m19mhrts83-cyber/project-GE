@@ -154,17 +154,17 @@ def build_payload(row: dict[str, Any], *, url_mode: bool, record_gate: bool = Fa
     skip_u = vr_url(tid, "skip")
     mode_note = "アプリ内ボタン（Interactivity）" if not url_mode else "URLボタン（ブラウザ）"
     elements = _button_elements(tid, url_mode=url_mode)
-    send_action = any(
-        button.get("action_id") == VR_ACTION_IDS["send"] or button.get("url", "").partition("?")[0] == send_u.partition("?")[0]
-        for button in elements
-    )
+    def is_send(button: dict[str, Any]) -> bool:
+        return button.get("action_id") == VR_ACTION_IDS["send"] or button.get("url", "").partition("?")[0] == send_u.partition("?")[0]
+
+    send_action = any(is_send(button) for button in elements)
     gate_facts = {"send_action": send_action, "has_draft": bool(str(row.get("draft_text") or "").strip())}
     gate_result = observe("516", "vendor_reply_send_card", tid, gate_facts) if record_gate \
         else evaluate("516", "vendor_reply_send_card", tid, gate_facts)
     send_blocked = blocks_action(gate_result)
     if send_blocked:
         # 空の草案は送れない。カードと編集・返信なしは残し、NG を1行で示す。
-        elements = elements[1:]  # 先頭が送信ボタン
+        elements = [button for button in elements if not is_send(button)]
     text = (
         f"【業者返信】{partner}\n件名: {subject}\n{prop_s}"
         + (f" · {vid}" if vid else "")
