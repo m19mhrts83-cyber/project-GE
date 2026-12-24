@@ -103,6 +103,7 @@ Grok調査 → score/聞く → Tier1手動 | Tier2一括確認 | Tier3自動(OF
 | `jarvis_kurashift_re_reply_extract.py` | ✅ |
 | `[Grok内見判断]` handoff | ✅ paste 索引に追記 |
 | Notion `DB_物件購入検討` 投影 | ⬜ 抽出後の手動／後続 sync |
+| 戸建ての工程一覧（アイテム612・12/24）: YAML に group A〜D の field_id、表示名は `apps/trade-desk/lib/reDealFields.ts`、物件の画面 `DealPipelineFieldsPanel`（⑥前の4つ・確認待ちを check_due の近い順）、API `/api/re/deals/[id]/fields` | ✅ コード（列 check_owner・check_due のマイグレーションは別） |
 
 ### Phase 3（任意）⬜
 

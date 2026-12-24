@@ -1,9 +1,9 @@
 # 物件調査シート — Notion DB_物件購入検討(購入手前) + 運営フォーム 1906a1a5 対応
-# UI: apps/trade-desk/components/DealResearchSheet.tsx
+# UI: apps/trade-desk/components/DealPipelineFieldsPanel.tsx（group 付きの行。DealResearchSheet.tsx は未作成）
 # 抽出: scripts/jarvis_kurashift_re_reply_extract.py
 
 version: 1
-updated: "2026-09-14"
+updated: "2026-12-24"
 notion_database: "DB_物件購入検討(購入手前)"
 notion_database_id: "25ef6bbe-5a76-80c7-be60-dd114cb0e231"
 notion_view_id: "27cf6bbe-5a76-809d-b3b9-000c827f3785"
@@ -191,3 +191,212 @@ fields:
     label: 講師に確認したいこと
     notion: 講師に確認したいこと
     tier: manual
+
+  # ── 戸建ての工程一覧（アイテム612・2026-12-24）──
+  # group: A=⑥前に見る4つ / B=⑥前の点検 / C=⑨期限・契約 / D=採るか見送るか
+  # 未確認: value_text を空のまま check_owner（担当）と check_due（次に確かめる日）を入れる。
+  # 確かめたら status=verified・verified_at を入れ、check_owner・check_due は残す。
+  # 画面: apps/trade-desk/components/DealPipelineFieldsPanel.tsx（表示名は lib/reDealFields.ts と同じ）
+  # 抽出スクリプトは tier: manual を拾わない（人か調査ボットが入れる）。
+
+  - id: rent_basis_man
+    label: "保守家賃（月額・万円）"
+    tier: manual
+    group: A
+    value_type: number
+    pre_offer: true
+    note: "根拠（類似募集の件数・URL）は根拠の欄へ"
+
+  - id: offer_plan_man
+    label: "指値の案（万円）"
+    tier: manual
+    group: A
+    value_type: number
+    pre_offer: true
+
+  - id: offer_cap_man
+    label: "指値の上限（万円）"
+    tier: manual
+    group: A
+    value_type: number
+    pre_offer: true
+    note: "保守家賃×12÷0.15−修繕実費−諸費用"
+
+  - id: repair_quote_nego_man
+    label: "修繕の交渉額（万円）"
+    tier: manual
+    group: A
+    value_type: number
+    pre_offer: true
+    note: "交渉に使う額"
+
+  - id: repair_cost_real_man
+    label: "修繕の実費見込み（万円）"
+    tier: manual
+    group: A
+    value_type: number
+    pre_offer: true
+
+  - id: yield_after_repair_pct
+    label: "修繕後利回り（%）"
+    tier: manual
+    group: A
+    value_type: number
+    pre_offer: true
+    note: "15%の検算"
+
+  - id: land_value_ratio_pct
+    label: "土地値の割合（%）"
+    tier: manual
+    group: B
+    value_type: number
+    note: "路線価/評価額から"
+
+  - id: sewer
+    label: "下水（公共・浄化槽・汲み取り）"
+    tier: manual
+    group: B
+
+  - id: road_access
+    label: "接道"
+    tier: manual
+    group: B
+
+  - id: buyer_entity
+    label: "買う名義（個人・法人）"
+    tier: manual
+    group: B
+
+  - id: funds_purchase_ok
+    label: "購入の資金（足りるか）"
+    tier: manual
+    group: B
+
+  - id: funds_repair_ok
+    label: "修繕の資金（足りるか）"
+    tier: manual
+    group: B
+
+  - id: exit_plan
+    label: "出口の案"
+    tier: manual
+    group: B
+
+  - id: skip_reason
+    label: "見送るならその理由"
+    tier: manual
+    group: B
+
+  - id: deposit_release_terms
+    label: "手付解除の条文（文言そのまま）"
+    tier: manual
+    group: C
+    note: "日付に直さない"
+
+  - id: deposit_release_checked_on
+    label: "手付解除を社内で確かめた日"
+    tier: manual
+    group: C
+    value_type: date
+
+  - id: loan_clause_lender
+    label: "ローン特約: 金融機関"
+    tier: manual
+    group: C
+
+  - id: loan_clause_amount_man
+    label: "ローン特約: 金額（万円）"
+    tier: manual
+    group: C
+    value_type: number
+
+  - id: loan_approval_deadline
+    label: "ローン特約: 融資承認の期限"
+    tier: manual
+    group: C
+    value_type: date
+
+  - id: loan_cancel_notice_deadline
+    label: "ローン特約: 白紙解除を知らせる期限"
+    tier: manual
+    group: C
+    value_type: date
+
+  - id: extension_memo
+    label: "覚書（有無と新しい期限）"
+    tier: manual
+    group: C
+
+  - id: settlement_date
+    label: "決済日"
+    tier: manual
+    group: C
+    value_type: date
+
+  - id: deposit_man
+    label: "手付金（万円）"
+    tier: manual
+    group: C
+    value_type: number
+
+  - id: penalty_pct
+    label: "違約金（%）"
+    tier: manual
+    group: C
+    value_type: number
+
+  - id: seller_type
+    label: "売主（業者・個人）"
+    tier: manual
+    group: C
+
+  - id: nonconformity_liability
+    label: "契約不適合責任（免除・○か月）"
+    tier: manual
+    group: C
+    note: "業者売主で2年未満・免除なら要注意"
+
+  - id: scrivener
+    label: "司法書士（自分で手配か・見積）"
+    tier: manual
+    group: C
+
+  - id: acquisition_tax_notice
+    label: "不動産取得税の通知"
+    tier: manual
+    group: C
+    note: "決済の半年後ほど"
+
+  - id: property_tax_proration
+    label: "固定資産税の精算"
+    tier: manual
+    group: C
+
+  - id: fire_insurance_start
+    label: "火災保険の開始"
+    tier: manual
+    group: C
+
+  - id: acquired_on
+    label: "取得日"
+    tier: manual
+    group: C
+    value_type: date
+
+  - id: first_long_term_sale_year
+    label: "長期譲渡になる最初の年（個人）"
+    tier: manual
+    group: C
+    value_type: number
+    note: "売った年の1/1時点で5年超"
+
+  - id: go_nogo
+    label: "採るか見送るか"
+    tier: manual
+    group: D
+    note: "採る・見送る"
+
+  - id: go_nogo_reason
+    label: "採る・見送るの理由"
+    tier: manual
+    group: D
