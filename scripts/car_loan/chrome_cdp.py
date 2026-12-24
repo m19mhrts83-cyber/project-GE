@@ -201,8 +201,12 @@ def start_cdp_chrome(
     *,
     keep_alive: bool | None = None,
     auto_quit: bool | None = None,
+    headless: bool = False,
 ) -> None:
     """CDP Chrome を起動（または既存に接続）。
+
+    headless=True は同じプロファイルのまま画面なし（--headless=new）で起動する。
+    すでに動いている Chrome には効かない（先に stop_cdp_chrome で閉じる）。
 
     既定ではこの Python プロセス終了時に当該プロファイルを自動終了する。
     残したいときだけ keep_alive=True（または環境変数）。
@@ -236,6 +240,7 @@ def start_cdp_chrome(
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-session-crashed-bubble",
+        *(["--headless=new", "--window-size=1280,900"] if headless else []),
         start_url,
     ]
     print(f"📎 CDP Chrome を起動します (port {port}, profile {profile.name})")

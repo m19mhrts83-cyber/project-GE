@@ -35,10 +35,48 @@ class ScheduleGuardTest(unittest.TestCase):
             p.write_text(json.dumps({"fetched_at": "2099-01-23T08:31:00+09:00", "key_entries": [{"x": 1}]}), encoding="utf-8")
             self.assertFalse(ts.history_readback_ok("2099-01-24", Path(d)))
 
+    def test_readback_balance_only_is_not_success(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "vpoint_tsite_history_20990124.json"
+            base = {"fetched_at": "2099-01-24T08:31:00+09:00", "balance_pt": 1, "key_entries": []}
+            p.write_text(json.dumps({**base, "history_rows": 0}), encoding="utf-8")
+            self.assertFalse(ts.history_readback_ok("2099-01-24", Path(d)))
+            p.write_text(json.dumps({**base, "history_rows": 3}), encoding="utf-8")
+            self.assertTrue(ts.history_readback_ok("2099-01-24", Path(d)))
+
     def test_ops_text_has_no_secrets_and_signal(self):
         t = ts.ops_text("auth_wait", "2099-01-24", 1)
         self.assertIn("判定: 🟡", t)
         self.assertIn("判定: 🔴", ts.ops_text("failed", "2099-01-24", 2))
+
+
+class HangTest(unittest.TestCase):
+    """2026-12-24: 画面が消えた Mac で Chrome の描画が止まり、2回とも10分の時間切れ。"""
+
+    SRC = (SCRIPTS / "jarvis_vpoint_tsite_fetch.py").read_text(encoding="utf-8")
+
+    def test_timeout_closes_chrome_and_keeps_step(self):
+        exc = ts.subprocess.TimeoutExpired("x", 1, output="📎 段: mypage\n残高 999\n📎 段: history_tab\n".encode())
+        with mock.patch.object(ts.subprocess, "run", side_effect=exc), \
+                mock.patch.object(ts, "stop_cdp_chrome") as stop:
+            rc, out, timed_out = ts.run_fetch()
+        self.assertEqual((rc, timed_out), (None, True))
+        stop.assert_called_once()
+        self.assertEqual(stop.call_args.args, (ts.FETCH_PROFILE, ts.FETCH_CDP_PORT))
+        self.assertEqual(ts.last_step(out), "history_tab")
+
+    def test_last_step_never_leaks_values(self):
+        self.assertEqual(ts.last_step("📎 段: 残高 999\n"), "不明")
+        self.assertEqual(ts.last_step(""), "不明")
+
+    def test_profile_and_port_match_fetch(self):
+        self.assertIn(f"CDP_PORT = {ts.FETCH_CDP_PORT}\n", self.SRC)
+        self.assertIn(f'PROFILE = Path.home() / ".jarvis_state" / "{ts.FETCH_PROFILE.name}"', self.SRC)
+
+    def test_fetch_has_no_unbounded_wheel(self):
+        self.assertNotIn("mouse.wheel(", self.SRC)
+        self.assertNotIn('goto(url', self.SRC)  # #point-history-tab/ へ移ると行が消える
+        self.assertIn("frames_alive(page)", self.SRC)
 
 
 class ScheduleMainTest(unittest.TestCase):
