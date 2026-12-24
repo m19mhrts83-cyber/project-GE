@@ -792,6 +792,16 @@ def cmd_propose(
     dry_run: bool,
 ) -> dict[str, Any]:
     propose_cfg = cfg.get("propose") or {}
+    if not propose_cfg.get("enabled", True):
+        # 12/13 決定4: 観察リスト＋1社メモだけ。Theme 下書き・Todoist [提案] は自動で作らない。
+        print("# propose disabled (config propose.enabled=false): skip", file=sys.stderr)
+        return {
+            "created": [],
+            "disabled": True,
+            "candidates_scanned": 0,
+            "skipped_core": 0,
+            "skipped_dup": 0,
+        }
     thr = cfg.get("thresholds") or {}
     notify_cfg = cfg.get("notify") or {}
     lane = str(notify_cfg.get("todoist_lane") or "theme_stock")
