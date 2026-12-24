@@ -6833,6 +6833,8 @@ a.kb-row:hover { box-shadow: var(--shadow-hover); }
 .kb-bar-track { height: 14px; border-radius: 4px; background: var(--sig-none-bg); overflow: hidden; }
 .kb-bar-fill { display: block; height: 100%; border-radius: 4px; background: var(--kb-blue); }
 .kb-bar-fill.is-over { background: var(--sig-red); }
+/* 待ちの古さ: 線（3日）の外は黄（12/19 の決定。赤は締切が近い物だけ） */
+.kb-bargroup.is-wait .kb-bar-fill.is-over { background: var(--sig-yellow); }
 .kb-bar-num { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .kb-bar-num small { margin-left: 2px; font-weight: 400; color: var(--muted); }
 .kb-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
@@ -6967,6 +6969,18 @@ a.kb-row:hover { box-shadow: var(--shadow-hover); }
   .kb-next-title { font-size: 1.5rem; }
   .kb-next-main { padding: 14px 16px 12px; }
   .kb-next-act { margin-left: 0; width: 100%; justify-content: center; }
+}
+/* 締めの分 C3: 線の決め方（引き出しの頭に1行ずつ。仮の線には「仮」の札） */
+.kb-lines { margin: 12px 0 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--sig-none-bg); }
+.kb-lines h3 { margin: 0 0 6px; font-size: 0.95rem; }
+.kb-lines dl { display: grid; gap: 8px; margin: 0; }
+.kb-line { display: grid; grid-template-columns: 8.5em minmax(0, 1fr); gap: 2px 12px; align-items: start; font-size: 0.9rem; line-height: 1.55; }
+.kb-line dt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 700; color: var(--ink); }
+.kb-line dd { margin: 0; color: var(--kb-ink2); overflow-wrap: anywhere; }
+.kb-line dd a { white-space: nowrap; color: var(--kb-ink2); text-decoration: underline; text-underline-offset: 3px; }
+.kb-line-draft { padding: 0 8px; border-radius: 999px; background: var(--sig-yellow-bg); color: var(--sig-yellow-ink); font-size: 0.8rem; font-weight: 700; }
+@media (max-width: 700px) {
+  .kb-line { grid-template-columns: 1fr; }
 }
 /* 直し v2 の 3段目: 画面下の知らせ（保存できた・取り消す）と、行の「取り消す」 */
 .kb-dock { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 6px; margin: 14px -8px 0; pointer-events: none; }

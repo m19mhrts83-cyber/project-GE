@@ -68,14 +68,14 @@ export function JudgePanels({ wait, vol }: { wait: KpiExtra["wait"]; vol: VolVie
   const entryMax = Math.max(1, ...entries.map((k) => vol.cur.byEntry[k]));
   return (
     <section className="kb-panels" aria-label="判断の中身">
-      <Panel title="待っている判断の古さ" sub={`線＝${WAIT_LIMIT_DAYS}日。線の外が赤`} href="/mail">
+      <Panel title="待っている判断の古さ" sub={`線＝${WAIT_LIMIT_DAYS}日。線の外が黄（赤は締切が近い物だけ。締切の元はまだ無い）`} href="/mail">
         {wait ? (
           places.map((p) => {
             if (!p.d) return <NoSource key={p.name} why={`${p.name} の待ちを読めませんでした`} />;
             const b = waitBuckets(p.d.days);
             const max = Math.max(1, ...b.map((x) => x.n));
             return (
-              <div key={p.name} className="kb-bargroup">
+              <div key={p.name} className="kb-bargroup is-wait">
                 <h3>
                   {p.name}
                   <small>
