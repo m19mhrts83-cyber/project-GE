@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { usableLandRatioText } from "@/lib/landRatio";
 import { markDealStagePassed } from "@/lib/dealStagePassed";
+import { dealTypeCell } from "@/lib/propertyDealType";
 
 export type GateAction = "yes" | "no";
 
@@ -316,6 +317,9 @@ export function judgmentDetailHtml(
     }
   }
 
+  // 取引態様（元付か・アイテム481）。114 の調べに無い古い行は欄を出さない
+  const dealTypeText = dealTypeCell(pv);
+  const dealTypeRow: [string, string] | null = dealTypeText ? ["取引態様", dealTypeText] : null;
   const rows: [string, string][] = [
     ["所在", loc],
     ["価格", price],
@@ -330,6 +334,7 @@ export function judgmentDetailHtml(
     ["建物", pick("building")],
     ["聞く/保留", pick("listen_value")],
     ["問合せ経路", pick("inquiry_action")],
+    ...(dealTypeRow ? [dealTypeRow] : []),
     ["score", deal.match_score != null ? String(deal.match_score) : "—"],
   ];
   const hazEval = pick("hazard_eval");
