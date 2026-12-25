@@ -5,7 +5,8 @@
 | 項目 | 内容 |
 |---|---|
 | ID | 513 |
-| 役割 | S3/S5材料のObsidian/deals突合 |
+| 役割 | S3/S5材料のObsidian/deals突合（欠けと反映の点検） |
+| 試運転 | `scripts/jarvis_demand_persona_trial_513.py`（読むだけ） |
 | 報告 | #report |
 | 状態 | 候補（Phase C スタブ） |
 

@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-25T12:32:33+09:00",
+  "updated": "2026-12-26T00:27:26+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -5441,7 +5441,7 @@
       "tool_fit": "A+B",
       "tool_notes": "需給材料突合",
       "note": "",
-      "summary": "S3/S5材料のObsidian/deals突合",
+      "summary": "S3/S5材料のObsidian/deals突合（欠けと反映の点検）",
       "flow_summary": "",
       "builder_tag": "〔Grok:S3+S5〕",
       "mixup_kind": "mac_twin",
@@ -5489,22 +5489,15 @@
         "trigger_kinds": [
           {
             "id": "human",
-            "on": false,
-            "detail": "人が頼む",
-            "raw": "人が頼む"
-          },
-          {
-            "id": "schedule",
-            "on": false,
-            "detail": "時間",
-            "raw": "時間"
-          },
-          {
-            "id": "schedule",
             "on": true,
-            "detail": "時間ずらす",
-            "raw": "",
-            "from_registry": true
+            "detail": "人が頼む — 試運転のコマンド（§6b）",
+            "raw": "人が頼む — 試運転のコマンド（§6b）"
+          },
+          {
+            "id": "schedule",
+            "on": false,
+            "detail": "時間（定時は未登録・Q2）",
+            "raw": "時間（定時は未登録・Q2）"
           },
           {
             "id": "event",
@@ -5520,9 +5513,9 @@
           }
         ],
         "trigger_kinds_on": [
-          "schedule"
+          "human"
         ],
-        "trigger_kinds_label": "時間",
+        "trigger_kinds_label": "人依頼",
         "triggers_filled": true,
         "when": "時間ずらす",
         "registry_trigger": "時間",
