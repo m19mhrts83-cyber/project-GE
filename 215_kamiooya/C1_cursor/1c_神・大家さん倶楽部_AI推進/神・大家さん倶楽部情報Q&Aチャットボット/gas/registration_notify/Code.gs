@@ -22,6 +22,9 @@
  *   { secret, email, type?, member_no?, registered_at?, note?, ... }
  *   type 省略 / "registration" … 管理者へ承認依頼（member_no 任意・あれば本文に記載）
  *   type "approval"           … 申請者（email）へ承認完了＋APP_URL
+ *                                 subject・body_text を渡すとその文面で送る（2026-12-25。合言葉が合う時だけ）。
+ *                                 body_text の {{APP_URL}} の行にアプリURLのリンクが入る。空行で段落を分ける。
+ *                                 渡されない・形が合わない（{{APP_URL}} が無い等）時は、このファイルの既定の文面で送る。
  *   type "received"           … 申請者へ「登録を受け付けました」（2026-12-10 案A。照合できればすぐ、できなければ運営の承認後に承認メール）
  *   type "rejection"          … 申請者へ却下通知（固定文）
  *   type "password_reset"     … 申請者へ再設定URL（reset_url 必須、または APP_URL+token）
@@ -85,7 +88,7 @@ function doPost(e) {
     }
 
     if (notifyType === 'approval') {
-      return sendApprovalToApplicant_(email, appUrl);
+      return sendApprovalToApplicant_(email, appUrl, body);
     }
     if (notifyType === 'received') {
       return sendReceivedToApplicant_(email);
@@ -177,13 +180,20 @@ function sendReceivedToApplicant_(applicantEmail) {
   return json_(200, { ok: true, type: 'received' });
 }
 
-function sendApprovalToApplicant_(applicantEmail, appUrl) {
+function sendApprovalToApplicant_(applicantEmail, appUrl, body) {
   if (!appUrl) {
     return json_(500, {
       ok: false,
       error: 'SCRIPT_PROPERTIES_MISSING',
       message: 'APP_URL をスクリプトプロパティに設定してください（承認完了メールに必須）'
     });
+  }
+
+  // 文面を Raimo の API（notifyApproval）から渡せる（2026-12-25 運営の文面変更。以後はこちらの publish だけで変えられる）
+  var custom = approvalTextFromBody_(body || {}, appUrl);
+  if (custom) {
+    sendMail_(applicantEmail, custom.subject, custom.parts);
+    return json_(200, { ok: true, type: 'approval', text: 'custom' });
   }
 
   var subject = '【神大家AIナビ】登録が承認されました';
@@ -204,7 +214,42 @@ function sendApprovalToApplicant_(applicantEmail, appUrl) {
   ];
 
   sendMail_(applicantEmail, subject, parts);
-  return json_(200, { ok: true, type: 'approval' });
+  return json_(200, { ok: true, type: 'approval', text: 'default' });
+}
+
+/**
+ * 渡された承認メールの文面を、送れる形（件名と parts）にする。形が合わなければ null（既定の文面で送る）。
+ * ・件名は1行・150文字まで。本文は3000文字まで。本文には {{APP_URL}} が要る（承認メールにURLが無いと困るため）。
+ * ・本文の改行は、本物の改行でも「\n」の2文字でもよい（Raimo の YAML から渡すため）。
+ */
+var APP_URL_TOKEN_ = '{{APP_URL}}';
+function approvalTextFromBody_(body, appUrl) {
+  var subject = typeof body.subject === 'string' ? body.subject.trim() : '';
+  var text = typeof body.body_text === 'string' ? body.body_text : '';
+  if (!subject && !text) return null;
+  text = text.replace(/\\r\\n|\\n/g, '\n').replace(/\r\n?/g, '\n').trim();
+  if (!subject || subject.length > 150 || /[\r\n]/.test(subject) ||
+      !text || text.length > 3000 || text.indexOf(APP_URL_TOKEN_) < 0) {
+    console.warn('承認メールの文面が形に合わないため、既定の文面で送ります');
+    return null;
+  }
+  var parts = [];
+  var paragraphs = text.split(/\n[ \t\u3000]*\n+/);
+  for (var i = 0; i < paragraphs.length; i++) {
+    var lines = paragraphs[i].split('\n');
+    var buf = [];
+    for (var j = 0; j < lines.length; j++) {
+      var line = lines[j].replace(/\s+$/, '');
+      if (line.trim() === APP_URL_TOKEN_) {
+        parts.push({ lines: buf, linkUrl: appUrl, linkLabel: appUrl });
+        buf = [];
+      } else {
+        buf.push(line.split(APP_URL_TOKEN_).join(appUrl));
+      }
+    }
+    if (buf.length) parts.push({ lines: buf });
+  }
+  return { subject: subject, parts: parts };
 }
 
 function sendRejectionToApplicant_(applicantEmail) {
@@ -481,7 +526,9 @@ function doGet() {
     service: 'kamiooya-qa-registration-notify',
     hint: 'POST JSON { secret, email, type?: registration|approval|received|rejection|password_reset|master_transfer }',
     // 合言葉が入っているか（値は出さない）。初回の設定（claim）が済んだかを外から確かめる
-    claimed: !!PropertiesService.getScriptProperties().getProperty('SHARED_SECRET')
+    claimed: !!PropertiesService.getScriptProperties().getProperty('SHARED_SECRET'),
+    // 承認メールの文面を受け取れる版か（2026-12-25）。貼り替えが済んだかを外から確かめる
+    approval_text: 'post'
   });
 }
 
