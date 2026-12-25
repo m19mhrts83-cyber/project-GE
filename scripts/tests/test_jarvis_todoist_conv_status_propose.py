@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -84,12 +85,15 @@ class CommandTests(unittest.TestCase):
         self.state = self.tmp / "state" / "conv.json"
         self.calls: list[list[str]] = []
         self.lane_proc = _proc(out=LANE_OUT)
+        self.fail: set[tuple[str, str]] = set()  # (子コマンド, task_id) は失敗させる
         self.out, self.err = io.StringIO(), io.StringIO()
 
         def run(cmd, **_):
             self.assertEqual(cmd[:2], ["/fake/python", str(m.API)])
             self.calls.append(cmd[2:])
-            return self.lane_proc if cmd[2] == "lane" else _proc()
+            if cmd[2] == "lane":
+                return self.lane_proc
+            return _proc(int((cmd[2], cmd[cmd.index("--task-id") + 1]) in self.fail))
 
         for p in (
             mock.patch.object(m, "STATE", self.state),
@@ -142,31 +146,120 @@ class CommandTests(unittest.TestCase):
         self.assertIn("boom", self.err.getvalue())
         self.assertIn("候補なし", self.out.getvalue())
 
-    def test_apply_with_dry_run_does_not_write(self):
-        self.assertEqual(
-            self._main("--text", "対応完了です", "--lane", "apps", "--apply", "--select", "1", "--dry-run"), 0
-        )
-        self.assertEqual(self._writes(), [])
+    def _propose(self, text="対応完了です"):
+        self.assertEqual(self._main("--text", text, "--lane", "apps"), 0)
+        self.calls.clear()
+
+    def _edit_state(self, **kw):
+        self.state.write_text(json.dumps({**self._saved(), **kw}, ensure_ascii=False), encoding="utf-8")
+
+    def _assert_stopped(self, *argv, says):
+        """何も呼ばず、状態も変えずに 2 で止まる。"""
+        before = self.state.read_bytes() if self.state.exists() else None
+        self.assertEqual(self._main("--apply", *argv), 2)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.state.read_bytes() if self.state.exists() else None, before)
+        self.assertIn(says, self.err.getvalue())
+
+    def test_apply_uses_saved_task_id_without_reproposing(self):
+        self._propose()
+        # 見せた後に並びが変わっても、番号は見せた時のタスクに当たる
+        self.lane_proc = _proc(out="  [未着手] t9 新しい件\n  [未着手] t1 見積の依頼\n")
+        self.assertEqual(self._main("--apply", "--select", "1"), 0)
+        self.assertEqual([(c[0], c[2]) for c in self.calls], [("update-status", "t1"), ("comment", "t1")])
 
     def test_apply_owner_confirm_moves_and_comments_selected_only(self):
-        self.assertEqual(self._main("--text", "対応完了です", "--lane", "apps", "--apply", "--select", "2,9"), 0)
-        move, comment = self._writes()
+        self._propose()
+        self.assertEqual(self._main("--text", "対応完了です", "--lane", "apps", "--apply", "--select", "2,2"), 0)
+        move, comment = self.calls
         self.assertEqual(
             move, ["update-status", "--task-id", "t2", "--lane", "apps", "--status", "オーナー確認"]
         )
         self.assertEqual(comment[:3], ["comment", "--task-id", "t2"])
-        self.assertIn("skip invalid select=9", self.err.getvalue())
-        self.assertEqual([(a["n"], a["select"]) for a in self._saved()["applied"]], [(1, [2, 9])])
+        self.assertEqual([(a["n"], a["failed"], a["select"]) for a in self._saved()["applied"]], [(1, 0, [2])])
 
     def test_apply_bulk_close_completes(self):
-        self.assertEqual(self._main("--text", "まとめて完了して", "--lane", "apps", "--apply", "--select", "1"), 0)
-        (done,) = self._writes()
+        self._propose("まとめて完了して")
+        self.assertEqual(self._main("--apply", "--select", "1"), 0)
+        (done,) = self.calls
         self.assertEqual(done[:5], ["complete-task", "--lane", "apps", "--task-id", "t3"])
+
+    def test_apply_with_dry_run_does_not_write(self):
+        self._propose()
+        before = self.state.read_bytes()
+        self.assertEqual(self._main("--apply", "--select", "1", "--dry-run"), 0)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assertIn("対象（書き込まない）: [1] owner_confirm | apps | t1", self.out.getvalue())
+
+    def test_apply_stops_without_saved_proposals(self):
+        self._assert_stopped("--select", "1", says="保存した提案がありません")
+        self._main("--text", "明日うかがいます")
+        self._assert_stopped("--select", "1", says="保存した提案がありません")
+        self.state.write_text("{壊れた", encoding="utf-8")
+        self._assert_stopped("--select", "1", says="状態ファイルが読めない")
+
+    def test_apply_stops_when_old_or_time_unknown(self):
+        self._propose()
+        old = datetime.now(m.JST) - timedelta(hours=m.MAX_AGE_HOURS, minutes=1)
+        self._edit_state(last_at=old.isoformat(timespec="seconds"))
+        self._assert_stopped("--select", "1", says="古い")
+        for bad in ("", "2026-12-26T10:00:00"):  # 空・時差なし
+            with self.subTest(last_at=bad):
+                self._edit_state(last_at=bad)
+                self._assert_stopped("--select", "1", says="時刻が読めません")
+
+    def test_apply_within_limit_is_accepted(self):
+        self._propose()
+        at = datetime.now(m.JST) - timedelta(hours=m.MAX_AGE_HOURS - 1)
+        self._edit_state(last_at=at.isoformat(timespec="seconds"))
+        self.assertEqual(self._main("--apply", "--select", "1"), 0)
+
+    def test_apply_stops_on_mismatch(self):
+        self._propose()
+        self._assert_stopped("--select", "1", "--text", "まとめて完了して", says="文と違います")
+        self._assert_stopped("--select", "1", "--lane", "kanji", says="kanji 以外")
+
+    def test_apply_stops_on_any_bad_number(self):
+        self._propose()
+        for sel in ("1,9", "0", "1,x", ","):
+            with self.subTest(select=sel):
+                self._assert_stopped("--select", sel, says="1〜2 の番号")
+
+    def test_apply_failure_returns_1_and_continues(self):
+        self._propose()
+        self.fail = {("update-status", "t1")}
+        self.assertEqual(self._main("--apply", "--select", "1,2"), 1)
+        # 移せなかった t1 にはコメントしない。t2 は続ける
+        self.assertEqual(
+            [(c[0], c[2]) for c in self.calls],
+            [("update-status", "t1"), ("update-status", "t2"), ("comment", "t2")],
+        )
+        self.assertIn("❌ 失敗: [1]", self.out.getvalue())
+        self.assertIn("applied=1 失敗=1", self.out.getvalue())
+        self.assertEqual(self._saved()["applied"][-1]["failed"], 1)
+
+        # やり直しは失敗した分だけ
+        self.calls.clear()
+        self.fail = set()
+        self.assertEqual(self._main("--apply", "--select", "1,2"), 0)
+        self.assertEqual([(c[0], c[2]) for c in self.calls], [("update-status", "t1"), ("comment", "t1")])
+
+    def test_comment_or_complete_failure_returns_1(self):
+        self._propose()
+        self.fail = {("comment", "t1")}
+        self.assertEqual(self._main("--apply", "--select", "1"), 1)
+        self.assertIn("移動は済み", self.out.getvalue())
+        self._propose("まとめて完了して")
+        self.fail = {("complete-task", "t3")}
+        self.assertEqual(self._main("--apply", "--select", "1"), 1)
+        self.assertIn("完了にできなかった", self.out.getvalue())
+        self.assertNotIn("applied_at", self._saved()["last_proposals"][0])
 
     def test_missing_input_returns_2(self):
         self.assertEqual(self._main(), 2)
         self.assertEqual(self._main("--text", "対応完了です", "--lane", "apps", "--apply"), 2)
-        self.assertEqual(self._writes(), [])
+        self.assertEqual(self.calls, [])
 
     def test_text_from_file_and_stdin_and_json(self):
         f = self.tmp / "talk.txt"
