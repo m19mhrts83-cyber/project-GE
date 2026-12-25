@@ -66,7 +66,8 @@ class RunTest(unittest.TestCase):
         notify.write_text(f'#!/bin/sh\necho "$*" >> "{self.notify_log}"\n')
         notify.chmod(0o755)
         self.env = dict(os.environ, HOME=str(self.home), MAC_ONEDRIVE_DEST=str(self.dest),
-                        MAC_ONEDRIVE_RSYNC=str(rsync), MAC_ONEDRIVE_NOTIFY=str(notify))
+                        MAC_ONEDRIVE_RSYNC=str(rsync), MAC_ONEDRIVE_NOTIFY=str(notify),
+                        MAC_ONEDRIVE_RETRY_WAIT="0")
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -87,7 +88,8 @@ class RunTest(unittest.TestCase):
         for n in NAMES[1:]:
             self.assertIn(f"{n}=ok(2)", line)
         calls = self.args_log.read_text().splitlines()
-        self.assertEqual(len(calls), 5)
+        self.assertEqual(len(calls), 7)  # 失敗した元だけ3回、ほかは1回
+        self.assertIn("再試行2", line)
         for c in calls:
             self.assertIn(" -W ", f" {c} ")
         self.assertIn("orca-bots=失敗", self.notify_log.read_text())
@@ -101,6 +103,40 @@ class RunTest(unittest.TestCase):
         line = self.last_log()
         self.assertIn("| OK |", line)
         self.assertFalse(self.notify_log.exists())
+
+    # ---- 再試行（アイテム585）: 一時的な失敗はその晩のうちにやり直す
+    def flaky_rsync(self, rc, message):
+        """orca-bots だけ1回目に失敗し、2回目に通る偽 rsync。"""
+        flag = self.tmp / "failed_once"
+        Path(self.env["MAC_ONEDRIVE_RSYNC"]).write_text(textwrap.dedent(f"""\
+            #!/bin/sh
+            echo "$*" >> "{self.args_log}"
+            for a in "$@"; do last="$a"; done
+            echo "Number of files transferred: 2"
+            case "$last" in
+              *orca-bots/) if [ ! -e "{flag}" ]; then
+                touch "{flag}"; echo "{message}" >&2; exit {rc}
+              fi;;
+            esac
+            exit 0
+            """))
+
+    def test_transient_failure_is_retried_and_ok(self):
+        for rc, msg in [(1, "rsync(1): error: a.json: mmap: Resource deadlock avoided"),
+                        (23, "rsync(1): warning: a.json: file truncated while reading")]:
+            with self.subTest(rc=rc):
+                (self.tmp / "failed_once").unlink(missing_ok=True)
+                self.args_log.unlink(missing_ok=True)
+                self.flaky_rsync(rc, msg)
+                self.assertEqual(self.run_script().returncode, 0)
+                line = self.last_log()
+                self.assertIn("| OK |", line)
+                self.assertIn("orca-bots=ok(4)再試行1", line)
+                self.assertIn("jarvis-state=ok(2) ", line)
+                self.assertEqual(len(self.args_log.read_text().splitlines()), 6)
+                self.assertFalse(self.notify_log.exists())
+                err = self.home / "Library/Logs/mac_onedrive_backup/last_orca-bots.err"
+                self.assertIn(msg, err.read_text(encoding="utf-8"))  # 1回目の理由が残る
 
     # ---- 戻った知らせ（アイテム589）: 赤のあと初めて ok の回だけ 🟢 を1回
     def all_ok_rsync(self):

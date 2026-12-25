@@ -8,7 +8,8 @@
 - 本体: `scripts/mac_to_onedrive_backup.sh`（AI は呼ばないプログラム。`--dry-run` で何を写すか確認できる）
 - 登録: `scripts/install_mac_onedrive_backup_launchd.sh` → launchd ラベル `com.matsunoma.jarvis.mac-onedrive-backup`（毎晩 3:30）
 - 写し先: `~/Library/CloudStorage/OneDrive-個人用/90_Macの写し/<名前>/`
-- 写し方: `rsync -a -W`（-W＝丸ごと写し。写し先の中身を読まない。理由は下の「12/21〜22 の失敗」。`--delete` なし＝元で消えた物を写し先から消さない）。1 ファイル 100MB 超は写さない
+- 写し方: `rsync -a -W`（-W＝丸ごと写し。変わった物は写し先も読むので、オンラインのみの物の実体化を有効にしてから呼ぶ。理由は下の「12/21〜22 の失敗」。`--delete` なし＝元で消えた物を写し先から消さない）。1 ファイル 100MB 超は写さない
+- 再試行: 0 以外で終わった元だけ、30秒待って最大3回まで流す（`MAC_ONEDRIVE_TRIES`・`MAC_ONEDRIVE_RETRY_WAIT`）。やり直して通った元は記録に `ok(5)再試行1` と付き、各回のエラーは `last_<名前>.err` に残る
 - 記録: `~/Library/Logs/mac_onedrive_backup/backup.log` に1回1行（日時・成否・新規更新の件数・MB・秒・元ごとの結果）
 - 失敗した時だけ `#ops` に1行（`scripts/mac_to_onedrive_backup_notify.sh`・既存の Webhook 投稿を使う）。部分成功（写している間に元が消えた等）は記録だけ
   - 知らせの設定は環境変数か `.env.jarvis_private` で変えられる（`MAC_ONEDRIVE_NOTIFY_CHANNEL`・`_TAG`・`_LOG`・`_POSTER`・`_ENV_FILE`・`JARVIS_PYTHON`）。既定は今まで通り（`#ops`・`【ops】`）。一覧はスクリプト先頭のコメント
@@ -58,6 +59,10 @@
 - 直し2のあと（事実・backup.log）: 12/23 21:31（手で）全部 ok・207 件、12/24 03:30（launchd）全部 ok・48 件。launchd の回でも通ったので、直し2は効いた
 - 見かけの赤（アイテム589・12/24）: 写しは戻ったのに KPI の「続いている赤」（/kpi/red）は 12/24 も赤のまま。写し側は失敗の時だけ 🔴 を出し、戻っても何も出さないため、赤は「🟢 が来る」か「8日赤が来ない」（12/31）まで閉じない
 - 直し3: 失敗を知らせたあと、初めて全部 ok になった回だけ `#ops` に 🟢 を1回出す（見出しは「夜のOneDrive写しが失敗から戻った: …」で、赤と同じ鍵になる）。状態は `~/Library/Logs/mac_onedrive_backup/notified_state`（fail / ok）。無い時は backup.log に直近8日の FAIL があれば fail とみなす（今回の赤は、マージ後の最初の ok の回で閉じる）。毎晩の 🟢 は出さない
+- 原因の確定（事実・12/25 に実物で再現）: 写し先がオンラインのみで元が変わっていたファイル1つで比べた。実体化を切ると `-W` 付きでも「mmap: Resource deadlock avoided」rc1、有効にすると rc0 で中身も一致。上の「-W で写し先を読まない」は誤りで、効いたのは直し2
+- 12/23 03:30 の本体は `38bd916e0`（-W あり・直し2なし。直し2のマージは 05:35）
+- 「書き換え中のファイルを読んだ」説は外れ: `agent_run_locks.json` の最終更新は 12/22 23:41。書き換え中の元を手元で作って写すと「file truncated while reading/hashing」の rc23 になり、mmap の rc1 とは形が違う
+- 直し4（12/25）: 残る弱さは、1ファイルの一時的な失敗でその元全体がその晩は写らないこと。再試行を足した（書き換え中の rc23 と、オンラインのみの物の取り寄せ失敗に備える。実体化が切れたままの失敗は再試行では直らない）
 - 未確認: いつ・何がオンラインのみにしたか（OneDrive は 12/12 から 26.213.1101 のまま、macOS は 11/26 から 27.2.1 のまま、空きは 416GB、スクリプトは 12/13 から変更なし。12/20 の fileproviderd ログには何も残っていなかった）
 
 ## 未確認
