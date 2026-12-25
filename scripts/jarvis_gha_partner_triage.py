@@ -558,6 +558,8 @@ def protected_status_by_id(sb, ids: list[str], protected: set[str], chunk: int =
 def push_rows(rows: list[dict[str, Any]]) -> int:
     from supabase import create_client
 
+    from jarvis_triage_payload import keep_remote_payload
+
     url = (os.environ.get("JARVIS_SUPABASE_URL") or "").strip()
     key = (os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
     if not url or not key:
@@ -581,6 +583,8 @@ def push_rows(rows: list[dict[str, Any]]) -> int:
         to_up.append(row)
     if not to_up:
         return 0
+    # upsert は payload を丸ごと差し替えるので、116 の投稿済みの印などを引き継ぐ
+    keep_remote_payload(sb, to_up)
     # chunk
     n = 0
     for i in range(0, len(to_up), 40):
