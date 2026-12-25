@@ -196,6 +196,29 @@ class HandoffTest(unittest.TestCase):
             self.assertEqual(d.handoff_one(db, dict(row), CFG, orca="/bin/orca", dry_run=False), "send_failed")
         self.assertEqual(row["payload"]["dio"]["status"], "revise_queued")
 
+    def test_send_names_sender_and_keeps_orca_error(self):
+        calls = {}
+
+        def fake_run(cmd, **_k):
+            calls["cmd"] = cmd
+            return mock.Mock(returncode=1, stdout="", stderr="\nerror: no_active_sender_terminal: 架空の理由\n2行目\n")
+
+        cfg = {**CFG, "handoff": {**CFG["handoff"], "sender_handle": "test-sender"}}
+        with mock.patch.object(d.subprocess, "run", side_effect=fake_run):
+            with self.assertRaises(RuntimeError) as cm:
+                d.send_to_bot("/bin/orca", "件名", "本文", cfg)
+        i = calls["cmd"].index("--from")
+        self.assertEqual(calls["cmd"][i + 1], "test-sender")
+        self.assertIn("no_active_sender_terminal", str(cm.exception))
+        self.assertNotIn("2行目", str(cm.exception))
+
+    def test_failure_reason_is_recorded(self):
+        row = _row(payload=_dio("queued"))
+        db = FakeDB([row])
+        with mock.patch.object(d, "send_to_bot", side_effect=RuntimeError("orca send 失敗 (exit 1): error: x")):
+            d.handoff_one(db, dict(row), CFG, orca="/bin/orca", dry_run=False)
+        self.assertIn("error: x", row["payload"]["dio"]["error"])
+
     def test_no_orca_or_dry_run_changes_nothing(self):
         row = _row(payload=_dio("queued"))
         db = FakeDB([row])

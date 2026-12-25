@@ -75,7 +75,8 @@ DEFAULTS: dict[str, Any] = {
     "bot": {"name": "", "nickname": "ディオ"},
     "topic": {"keywords": [], "exclude_keywords": [], "exclude_subject_keywords": [], "require_sender": True,
               "body_chars": 2000},
-    "handoff": {"body_chars": 6000, "stale_hours": 6, "send_timeout_sec": 60},
+    "handoff": {"body_chars": 6000, "stale_hours": 6, "send_timeout_sec": 60,
+                "sender_handle": "jarvis-116-mail-action-dio"},
     "worker": {"active_hours": [8, 21]},
     "proposal": {"slack_chars": 2600, "default_account": "estate", "thread_channel": ""},
 }
@@ -437,6 +438,15 @@ def handoff_message(row: dict[str, Any], d: dict[str, Any], cfg: dict[str, Any])
     return subject, "\n".join(lines) + "\n"
 
 
+def orca_error_text(text: str) -> str:
+    """orca の失敗の理由（ログ用）。先頭の1行・200字まで。件名や本文は orca の error 行に入らない。"""
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if line:
+            return line[:200]
+    return "（出力なし）"
+
+
 def send_to_bot(orca: str, subject: str, body: str, cfg: dict[str, Any]) -> None:
     fd, bp = tempfile.mkstemp(prefix="ma_dio_handoff_", suffix=".txt")
     try:
@@ -446,10 +456,14 @@ def send_to_bot(orca: str, subject: str, body: str, cfg: dict[str, Any]) -> None
         bot = str((cfg.get("bot") or {}).get("name") or "")
         cmd = [orca, "orchestration", "send", "--to", f"bot:{bot}", "--chat", "new", "--type", "handoff",
                "--subject", subject, "--body-file", bp]
+        # launchd など Orca のターミナルの外では差出人を名乗らないと渡せない（no_active_sender_terminal）
+        sender = str((cfg.get("handoff") or {}).get("sender_handle") or "").strip()
+        if sender:
+            cmd += ["--from", sender]
         timeout = int((cfg.get("handoff") or {}).get("send_timeout_sec") or 60)
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         if r.returncode != 0:
-            raise RuntimeError(f"orca send 失敗 (exit {r.returncode})")
+            raise RuntimeError(f"orca send 失敗 (exit {r.returncode}): {orca_error_text(r.stderr or r.stdout)}")
     finally:
         try:
             os.unlink(bp)
@@ -479,7 +493,9 @@ def handoff_one(sb: Any, row: dict[str, Any], cfg: dict[str, Any], *, orca: str 
     try:
         send_to_bot(orca, subject, body, cfg)
     except Exception as e:  # noqa: BLE001
-        patch_dio(sb, tid, {"status": d.get("status"), "handed_at": None, "error": f"handoff: {type(e).__name__}"})
+        reason = str(e)[:300] or type(e).__name__
+        patch_dio(sb, tid, {"status": d.get("status"), "handed_at": None, "error": f"handoff: {reason}"})
+        print(f"# dio handoff id={tid} 失敗の理由: {reason}", file=sys.stderr)
         return "send_failed"
     return "handed"
 
