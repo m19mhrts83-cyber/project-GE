@@ -189,5 +189,18 @@ class ArchiveRunnerExitTest(unittest.TestCase):
         self.assertIs(state["last_ok"], True)
 
 
+class ArchiveRunnerCaffeinateTest(unittest.TestCase):
+    """-u は画面を点けて数秒で消し、その時に headless Chrome が落ちる。"""
+
+    def test_runner_does_not_wake_the_display(self) -> None:
+        lines = (REPO / "launchd/westudy_gdrive_archive_runner.sh").read_text(encoding="utf-8").splitlines()
+        calls = [ln.split() for ln in lines if "caffeinate " in ln and not ln.lstrip().startswith("#")]
+        self.assertTrue(calls)
+        for words in calls:
+            flags = words[next(i for i, w in enumerate(words) if w.endswith("caffeinate")) + 1]
+            self.assertNotIn("u", flags)
+            self.assertNotIn("d", flags)
+
+
 if __name__ == "__main__":
     unittest.main()
