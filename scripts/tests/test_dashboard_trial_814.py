@@ -111,6 +111,25 @@ class Screens(Base):
         self.assertNotEqual(r["verdict"], "ok")
 
 
+class FreshnessLimits(Base):
+    """Q2=A: 通常の画面は30h、お金系は48h で「古い」。"""
+
+    def status_of(self, screen, hours):
+        key = f"{screen}_pushed_at"
+        r = m.step_screens(self.meta(**{key: (NOW - timedelta(hours=hours)).isoformat()}), "ok", NOW)
+        return next(x["status"] for x in r["screens"] if x["id"] == screen)
+
+    def test_normal_screens_30h(self):
+        for s in ("triage", "watch", "cards"):
+            self.assertEqual(self.status_of(s, 29), m.OK, s)
+            self.assertEqual(self.status_of(s, 31), m.STALE, s)
+
+    def test_money_screens_48h(self):
+        for s in ("finance", "subscriptions"):
+            self.assertEqual(self.status_of(s, 47), m.OK, s)
+            self.assertEqual(self.status_of(s, 49), m.STALE, s)
+
+
 class AgentTeam(Base):
     def test_fresh_and_old(self):
         p = self.dir / "a.json"

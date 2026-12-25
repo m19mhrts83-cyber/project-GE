@@ -7,7 +7,7 @@
 | task_id | アイテム520（余り枠シリーズ③・試運転） |
 | agent_id | 814 |
 | executor | claude_code（試運転）／launchd（本線 dashboard-push 12:30・変えない） |
-| status | 試運転（設計中・Q1 決定済み・未決 Q2〜Q8 は松野さんの決定待ち） |
+| status | 試運転（設計中・Q1・Q2 決定済み・未決 Q3〜Q8 は松野さんの決定待ち） |
 | started_at | 2026-12-22 |
 | finished_at | |
 
