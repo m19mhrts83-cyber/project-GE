@@ -51,7 +51,7 @@ agents:
     can_do: "物件一次判定ゲート A/B/C 振分 → Slack（送信は 511）"
     site_logins: []
   "115":
-    can_do: "修繕進捗の要約（パートナー確認ついで・候補）"
+    can_do: "修繕の連絡の要約と返信待ちの報告（毎日10:30・読むだけ）"
     site_logins: []
   "116":
     can_do: "メール要対応を Slack #consult に投稿・健全性監視（送信／見送り／Todoistは人のボタン）"
