@@ -52,15 +52,15 @@ def fetch_filtered(get, query: str, max_pages: int = 20) -> list[dict]:
     raise RuntimeError(f"Todoist の一覧が {max_pages} ページを超えた")
 
 
-def past_due(tasks: list[dict], today: date) -> list[dict]:
-    """期日が today より前の物だけ（期日なし・読めない・今日以降は除く）。"""
+def due_before(tasks: list[dict], limit: date) -> list[dict]:
+    """期日が limit より前の物だけ（期日なし・読めない・limit 以降は除く）。"""
     out = []
     for t in tasks:
         try:
             d = date.fromisoformat(str((t.get("due") or {}).get("date") or "")[:10])
         except ValueError:
             continue
-        if d < today:
+        if d < limit:
             out.append(t)
     return out
 

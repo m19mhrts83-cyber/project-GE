@@ -12,7 +12,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -35,6 +35,7 @@ class Base(unittest.TestCase):
         self.root = Path(tmp.name)
         self.partners = self.root / "partners"
         self.state = self.root / "state" / "elsewhere.json"
+        self.shown = self.root / "state" / "list.json"
         self.judgments = self.root / "state" / "judgments.json"
         self.digest = self.root / "state" / "digest.json"
         self.tasks: list[dict] = []
@@ -54,6 +55,7 @@ class Base(unittest.TestCase):
             mock.patch.object(m.http313, "request", side_effect=request),
             mock.patch("urllib.request.urlopen", side_effect=AssertionError("ネットに出てはいけない")),
             mock.patch.object(m, "STATE", self.state),
+            mock.patch.object(m, "SHOWN", self.shown),
             mock.patch.object(m.jd, "JUDGMENTS_PATH", self.judgments),
             mock.patch.object(m.jd, "LEGACY_DIGEST_PATH", self.digest),
             mock.patch.object(m, "_sb", return_value=self.sb),
@@ -70,6 +72,9 @@ class Base(unittest.TestCase):
         md.write_text(body, encoding="utf-8")
         if mtime:
             os.utime(md, (mtime, mtime))
+
+    def show(self):
+        self.assertEqual(m.main([]), 0)
 
     def writes(self):
         return [c for c in self.calls if c[0] != "GET"]
@@ -132,13 +137,17 @@ class ProposeTests(Base):
         self.assertEqual(method, "GET")
         self.assertNotIn(" ", path)
 
-    def test_only_past_due_via_filter_endpoint(self):
+    def test_overdue_to_30_days_ahead(self):
         self.partner("P01_青空管理")
-        dues = {"past": PAST, "future": {"date": "2999-01-01"}, "none": None,
-                "today": {"date": datetime.now(m.JST).date().isoformat()}}
-        self.tasks = [{"id": k, "content": "青空管理へ返事", "due": v} for k, v in dues.items()]
-        self.assertEqual([r["task_id"] for r in m.propose()], ["past"])
-        self.assertEqual(self.calls[0][1], "/tasks/filter?query=overdue&limit=200")
+        today = datetime.now(m.JST).date()
+        dues = {"past": -400, "today": 0, "d29": 29, "d30": 30, "far": 90, "none": None}
+        self.tasks = [
+            {"id": k, "content": "青空管理へ返事",
+             "due": None if v is None else {"date": (today + timedelta(days=v)).isoformat()}}
+            for k, v in dues.items()
+        ]
+        self.assertEqual([r["task_id"] for r in m.propose()], ["past", "today", "d29"])
+        self.assertTrue(self.calls[0][1].startswith("/tasks/filter?query=%28overdue"))
 
     def test_two_evidences_are_medium(self):
         self.partner("P01_青空管理")
@@ -180,6 +189,7 @@ class CommandTests(Base):
 
     def test_apply_closes_only_selected_medium(self):
         self.seed()
+        self.show()
         self.assertEqual(m.main(["--apply", "--select", "1,2", "--author", "FRIDAY"]), 0)
         self.assertEqual([(c[0], c[1]) for c in self.writes()], [("POST", "/comments"), ("POST", "/tasks/t1/close")])
         self.assertTrue(self.writes()[0][2]["content"].startswith("【FRIDAY】タスク完了したよ"))
@@ -195,9 +205,45 @@ class CommandTests(Base):
 
     def test_decision_log_failure_does_not_stop(self):
         self.seed()
+        self.show()
         self.log.side_effect = RuntimeError("db down")
         self.assertEqual(m.main(["--apply", "--select", "1"]), 0)
         self.assertIn("soft-fail", self.err.getvalue())
+
+    def test_number_follows_task_id_and_publish_does_not_renumber(self):
+        self.seed()  # 1=t1（medium）2=t2
+        self.show()
+        before = self.shown.read_text(encoding="utf-8")
+        self.partner("P04_白浜設備")
+        self.partner("P05_白浜設備")
+        self.tasks.insert(0, {"id": "t0", "content": "白浜設備へ返事", "due": PAST})
+        self.out.truncate(0)
+        self.assertEqual(m.main(["--publish"]), 0)
+        self.assertNotIn("#1", self.out.getvalue())
+        self.assertEqual(m.main(["--apply", "--select", "1,9"]), 0)
+        self.assertEqual([c[1] for c in self.writes()], ["/comments", "/tasks/t1/close"])
+        self.assertIn("skip #9 保存した一覧に無い番号", self.out.getvalue())
+        self.assertEqual(self.shown.read_text(encoding="utf-8"), before)
+
+    def test_apply_skips_gone_and_changed(self):
+        self.seed()
+        self.show()
+        self.tasks[0]["description"] = "追記"
+        del self.tasks[1]
+        self.assertEqual(m.main(["--apply", "--select", "1,2"]), 0)
+        self.assertEqual(self.writes(), [])
+        self.assertIn("skip #1 一覧の後で内容が変わった", self.out.getvalue())
+        self.assertIn("skip #2 今の候補に無い", self.out.getvalue())
+
+    def test_apply_needs_todays_list(self):
+        self.seed()
+        for content in (None, "{broken", json.dumps({"at": "2020-01-01T10:00:00+09:00", "candidates": []})):
+            with self.subTest(content=content):
+                if content is not None:
+                    self.shown.parent.mkdir(parents=True, exist_ok=True)
+                    self.shown.write_text(content, encoding="utf-8")
+                self.assertEqual(m.main(["--apply", "--select", "1"]), 1)
+                self.assertEqual(self.writes(), [])
 
     def test_keep_hides_until_changed(self):
         self.seed()

@@ -57,7 +57,7 @@ def _api(method: str, path: str, body: dict | None = None) -> dict:
 
 def _fetch_overdue() -> list[dict]:
     found = http313.fetch_filtered(lambda path: _api("GET", path), "overdue")
-    return http313.past_due(found, _today())
+    return http313.due_before(found, _today())
 
 
 def _is_recurring(t: dict) -> bool:
