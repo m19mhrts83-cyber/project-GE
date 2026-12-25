@@ -84,3 +84,22 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 催促後7日も返事なしなら見送り候補を報告するだけ。113の内見催促は別対象。
 下書きは1日5件まで（設定 `dailyDraftLimit`）。返事待ちになった日が新しい順、残りは翌日以降。
 設定・実行・結果不明時の照合は [inquiry_reminder.md](./inquiry_reminder.md)。定時は GHA `inquiry-reminder-daily.yml` 毎朝 08:10 JST（`--apply`・送信しない）。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 問合せの送信元の Gmail と署名 … 相手の物にする（送信は KURASHIFT の仕事 `re_deal_inquiry_send` が行う）
+- 仲介の宛先 … 相手の案件のデータ（リポには置かない）
+- ボタンの署名鍵 `PROPERTY_GATE_ACTION_TOKEN`・`MAIL_ACTION_TOKEN` … 送る側と画面側で同じ値にする
+- 催促の日数・1日の件数 … [`inquiry_reminder.md`](./inquiry_reminder.md) の設定（既定は7日・1日5件）
+- 停止 … 変数 `JARVIS_PROPERTY_GATE_DISABLE`
+- 送ってよいかを決める人 … Yes のボタンが対外送信の了承になる。相手の決まりを先に決める
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）。足す物: `google-api-python-client`・`google-auth-httplib2`・`google-auth-oauthlib`・`supabase`・`pyyaml`・`requests`
+- Gmail の認可（GHA は Secret `GMAIL_CREDENTIALS_B64`・`GMAIL_ESTATE_TOKEN_B64`・`GMAIL_ADMIN_TOKEN_B64`。中身の型は書かない）
+- Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）と KURASHIFT の表・Mac の job worker（`scripts/jarvis_kurashift_job_worker.py`）
+- Slack アプリ（Bot とボタンの受け口）と `apps/jarvis-dashboard`
+- GHA の定時: `.github/workflows/inquiry-reminder-daily.yml`（毎朝 08:10・下書きまで）

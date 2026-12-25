@@ -61,3 +61,13 @@ Use this skill when the user asks to run the migrated source command `cute-illus
 2. **NotebookLM** でノートにソースを入れたあと、**チャットの最初**で「登録済みマスタースタイルに従うこと」「Studio で生成する**すべてのスライド画像**がこのスタイルに従うこと」と明示する（全文のコピペは上記 MD 内にも記載）。
 3. **Studio** を開き、画像モデルに **Nano Banana Pro**（利用可能なら）を選ぶ。スライドごとに §3.5 の短い「追い一文」を足してもよい。
 4. **公開 HTML** は `docs/css/slides-cute.css` を使うデッキ（例: `*_cute.html`）と見た目を揃える。全体フローは [`.cursor/commands/dx-slides-from-outline.md`](dx-slides-from-outline.md) を参照。
+
+## 人に渡す時に変える所
+
+- 個人の値は無い。色・線・頭身などの好みは、相手の見た目の決まりに合わせて本文を直す
+- NotebookLM に入れる単体ファイル `docs/N1_NotebookLM/NotebookLM_マスタースタイル_cute-illustration.md` … 本文を直したら、こちらも同じ内容にそろえる
+
+## 入れる物の一覧
+
+- 画像を作れる AI（NotebookLM の Studio など）
+- 公開 HTML にそろえる時は `docs/css/slides-cute.css`

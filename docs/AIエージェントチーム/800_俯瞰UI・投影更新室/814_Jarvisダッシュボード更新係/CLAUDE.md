@@ -135,3 +135,22 @@ python3 -m unittest scripts/tests/test_dashboard_trial_814.py
 | 2026-12-22 | 試運転2回目で finance『時刻が読めない』。原因は書き手ではなく試運転の時刻パース（Python 3.9 が小数5桁の updated_at を読めない）。parse_ts を直しテスト追加。0 バイト穴の扱いは Q8 に追加 |
 | 2026-12-22 | flow.json を実物で埋め直し（n01〜n13・未決 Q1〜Q8）。試運転 `jarvis_dashboard_trial_814.py`＋テスト22件。実読で 12/20 の push ログ 0 バイトを検出（既存点検は見逃し） |
 | 2026-12-25 | Q2=A（松野さん）を反映。画面の鮮度の目安を 30h・お金系 48h に決定し、お金系の区分をコードの1か所にまとめた |
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- ダッシュボードの URL と Supabase … 変数 `JARVIS_DASHBOARD_URL`・`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`
+- 見る画面と、古いとみなす時間 … `scripts/jarvis_dashboard_trial_814.py` の設定（`FRESH_MAX_H`・`MONEY_FRESH_MAX_H`・`MONEY_SCREEN_IDS`）
+- 神大家運営の作業履歴の段 … 作った人の仕事の記録。相手には要らないので外す
+- 止める … 変数 `JARVIS_UI_CYCLE_DISABLE`・`JARVIS_DASHBOARD_OUTER_WATCH_814_DISABLE`
+- まだ変数になっていない所 … `scripts/jarvis_ui_cycle_814_815.py` にホームの場所が1か所残る
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `supabase`・`requests`
+- `apps/jarvis-dashboard` 一式（入れ方はその `README.md` の同じ節）
+- launchd: `launchd/install_dashboard_push_launchd.sh`（毎日 12:30）
+- GHA の定時: `.github/workflows/jarvis-dashboard-outer-watch-814.yml`（毎朝 07:00・読むだけ）
+- Slack の Webhook `SLACK_WEBHOOK_AI_TEAM_OPS`

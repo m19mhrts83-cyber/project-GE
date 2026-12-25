@@ -60,3 +60,19 @@ DB取得、保存、本人確認、Slack投稿、画面反映の成否を別扱�
 - 2026-12-13: 今回の依頼・12/10協議に沿い、旧メール/Notion案を打診表の読取監視に置換。S7と分離。
 
 - 2026-12-15: 本人の「上げる（定時を有効にする）」に従い、launchd毎日07:00 JSTを登録。kickstart 1回・exit 0、stdout/stderrとも0行。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 設定は `config/loan_consult_watch_514.json` の1つ … `replace_on_install` に並ぶ5つ（env ファイルの場所・記録の置き場・Supabase の URL と鍵の変数名・Webhook の変数名）を相手の物にする
+- 終わった扱いの状態（`closed_statuses`）… 相手の基準で見直す
+- 相手の銀行・物件・金額 … データベースだけに置く（リポ・Slack には出さない）
+- launchd のラベルと plist の中の場所 … 作った人の物。相手の物に直す（手順は [`config/package.md`](./config/package.md)）
+
+## 入れる物の一覧
+
+- Python と `python-dotenv`
+- Supabase の表 `kurashift_re_loan_consults`・`kurashift_re_deals`（読むだけ）
+- launchd: 毎日 07:00（plist と導入・停止の手順は [`config/package.md`](./config/package.md)）
+- Slack の Webhook（変数名は設定ファイルの `slack_webhook_env`）

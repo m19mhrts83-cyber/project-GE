@@ -45,3 +45,20 @@ orca plugin dev load ~/git-repos/apps/orca-request-deck --approve <fingerprint>
 ```
 
 deck.json の場所を変える時は、Orca を起動する環境で `REQUEST_DECK_PATH` を渡す（既定で足りる）。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- ラベルや文面に入っている本人の呼び名（「○○さんの番」など）… 相手の呼び名に直す（`src/`・`scripts/request_deck_export.py`）
+- 開いてよい URL の先頭 … `src/worker.ts` が許す画面の URL。相手のダッシュボードと案件画面に直す
+- 画面の URL … 変数 `JARVIS_DASHBOARD_URL`・`JARVIS_TRADE_DESK_URL`（書き出し側）
+- deck.json の置き場 … 変数 `REQUEST_DECK_DIR`（書く側）・`REQUEST_DECK_PATH`（読む側）
+- アイテムの元 … 変数 `ORCA_BOT_ITEMS_DB`（相手の Orca の記録）
+
+## 入れる物の一覧
+
+- Orca（プラグインを入れられる版）
+- 書き出し: `scripts/request_deck_export.py`（Python の標準ライブラリだけ）と `launchd/install_request_deck_export_launchd.sh`（5分おき）
+- Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`。書き出し側だけが使う）
+- 入れる手順は上の「入れ方」

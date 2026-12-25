@@ -98,3 +98,20 @@ python3 -m unittest scripts/tests/test_uiux_817.py
 | 2026-12-08 | 週替わりから毎日1テーマ版へ（曜日でアプリ・触った軸の採点し直し・点数の推移。CLI に today／score／trend。松野さん依頼） |
 | 2026-12-06 | 工程11（週の初めの調べ）・12（提案の受け口）・13（#news を読む。:+1: の重み付けは保留）を追加、金曜の報告に参考事例とニュースを追加（松野さん依頼） |
 | 2026-12-06 | ひな形を作成（agent_scaffold.py）。設計案（大佐）から役割・工程・CLI を記入。状態は設計中 |
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 採点表 … `apps/jarvis-dashboard/config/uiux_scorecard.json`（相手のアプリと画面で作り直す）
+- 好みの記録 … [`uiux_taste.md`](../uiux_taste.md)（作った人の好み。相手は空から始める）
+- 画面の URL … 変数 `LOOPWARE_URL`
+- 報告の曜日と時刻（金 12:00）・大きい変更の線 … 相手の決まりで決め直す
+- まだ変数になっていない所 … `scripts/jarvis_uiux_817.py`・`scripts/jarvis_uiux_loop.py` の文面に本人の呼び名が残る
+
+## 入れる物の一覧
+
+- Python（標準ライブラリだけ）と Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）
+- 磨く対象のアプリ（`apps/jarvis-dashboard`・`apps/trade-desk`・`apps/loopware`）と、案を選ぶ画面 Nody の `/uiux`
+- PR を作る AI エージェントと、画面を撮れるブラウザ
+- 毎朝 9:00 の定時は Orca。Orca が無い環境での代わりは未確認

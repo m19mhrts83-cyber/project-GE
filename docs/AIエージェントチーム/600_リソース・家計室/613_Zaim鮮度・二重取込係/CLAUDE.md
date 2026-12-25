@@ -230,3 +230,24 @@ cd ~/git-repos && python3 scripts/precheck_zaim_613.py   # 0=起こす 1=見送�
 
 - 費目の自動直し・学習、重複除外の成功・戻し: 投稿せず `.jarvis_state/quiet_reports.jsonl` に控え。
 - 投稿するのは、重複除外の失敗（`#ops`）と、GHA 日次取込の失敗・要再ログイン（`#report`。06:00 の回は出さず、09:30 の補欠か手動の回が失敗した時）。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- Zaim のログイン … 相手の `.env.jarvis_private`（GHA は Secret `ZAIM_LOGIN_EMAIL`・`ZAIM_PASSWORD`・`ZAIM_STORAGE_STATE_B64`）
+- 口座の一覧 … `config/zaim_bank_sync_watch.yaml` と、非公開の `.jarvis_state/zaim_bank_sync_watch.private.json`
+- 費目と品質の基準 … `config/zaim_category_catalog.yaml`・`config/zaim_quality_watch.yaml`
+- 再ログインの設定 … `config/relogin_sites.yaml`（型だけ）と非公開の `.jarvis_state/relogin_sites.private.json`
+- CSV の置き場 … 変数 `ZAIM_CSV_BASE_DIR`、見張りの記録 … `ZAIM613_STATE_DIR`
+- 重複を自動で外す範囲（今は型Aだけ・1回5件まで）… 相手の了承を取り直す
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `pyyaml`・Playwright
+- Zaim の契約（オンライン口座と CSV の書き出し）
+- Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）と、結果を見る画面 `/zaim`（`apps/loopware`・`apps/jarvis-dashboard`）
+- launchd: `launchd/install_zaim_csv_weekly_launchd.sh`（毎日 12:00）・`launchd/install_zaim_bank_sync_friday_launchd.sh`
+- GHA の定時: `.github/workflows/zaim-finance-sync.yml`
+- 見張りの定時（毎日 13:00）は Orca。事前チェックは `scripts/precheck_zaim_613.py`。Orca が無い環境での代わりは未確認

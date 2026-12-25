@@ -196,3 +196,25 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 ## 日報（アイテム524・2026-12-16）
 
 毎朝の日報（S2/S9 の送った先・未送信の理由・持ち越し）は `scripts/jarvis_vendor_outreach_daily_report.py`（読むだけ）。詳細・電話記録の第2段案は `日報_業者開拓_第1段と電話記録の案_20261216.md`。出力は社名入りなので `~/.jarvis_reports/vendor_outreach_daily/`（リポに入れない）。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 業者の一覧 … 見本 `config/kurashift_re_vendor_list.example.yaml`・`config/kurashift_repair_vendor_list.example.yaml`・`config/kurashift_mgmt_vendor_list.example.yaml` から、相手の一覧を作る（実物はリポに置かない）
+- 送信元・署名の名前 … 変数 `OWNER_EMAIL`・`PERSONAL_NAME`
+- 定期の便りの文面と間隔 … `config/kurashift_vendor_nurture.yaml`（`approved: true` にするまで送らない）
+- 停滞の色の基準 … `scripts/jarvis_vendor_outreach_stall_runner.py` の `HEALTH_RULES`
+- 日報の出力先 … 変数 `JARVIS_VENDOR_DAILY_OUT`（社名が入るのでリポの外）
+- 品質の止め方 … `config/quality_gate.yaml`
+- 停止 … 変数 `JARVIS_VENDOR_OUTREACH_STALL_DISABLE`・`JARVIS_VENDOR_NURTURE_DISABLE`
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `supabase`・`pyyaml`
+- Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）の業者の台帳と印の表（`kurashift_vendor_marks`）
+- 業者を探して送る外のボット（Grok。貼り付ける指示は `config/grok_vendor_outreach_bot_grok_paste.md` など）
+- GHA の定時: `.github/workflows/kurashift-vendor-outreach-stall.yml`（平日 16:00）
+- launchd: `launchd/install_bucho_inbox_poll_launchd.sh`（15分おき）・`scripts/install_vendor_outreach_daily_report_launchd.sh`（毎朝の日報）
+- Slack の Bot と Webhook、日報の画像を作る Chrome（変数 `JARVIS_CHROME`）
