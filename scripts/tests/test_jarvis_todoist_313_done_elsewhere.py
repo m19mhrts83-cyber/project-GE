@@ -23,6 +23,7 @@ import jarvis_todoist_313_done_elsewhere as m  # noqa: E402
 
 TOKEN = "dummy-token-value"
 NOW = datetime(2026, 12, 25, 10, 30, tzinfo=m.JST)
+PAST = {"date": "2020-01-01"}
 
 
 class Base(unittest.TestCase):
@@ -121,9 +122,9 @@ class ProposeTests(Base):
     def test_candidates(self):
         self.partner("P01_青空管理")
         self.tasks = [
-            {"id": "1", "content": "青空管理へ返事", "labels": ["x"]},
-            {"id": "2", "content": "【要確認】青空管理"},
-            {"id": "3", "content": "保険の更新"},
+            {"id": "1", "content": "青空管理へ返事", "due": PAST, "labels": ["x"]},
+            {"id": "2", "content": "【要確認】青空管理", "due": PAST},
+            {"id": "3", "content": "保険の更新", "due": PAST},
         ]
         rows = m.propose()
         self.assertEqual([(r["n"], r["task_id"], r["confidence"]) for r in rows], [(1, "1", "low")])
@@ -131,15 +132,23 @@ class ProposeTests(Base):
         self.assertEqual(method, "GET")
         self.assertNotIn(" ", path)
 
+    def test_only_past_due_via_filter_endpoint(self):
+        self.partner("P01_青空管理")
+        dues = {"past": PAST, "future": {"date": "2999-01-01"}, "none": None,
+                "today": {"date": datetime.now(m.JST).date().isoformat()}}
+        self.tasks = [{"id": k, "content": "青空管理へ返事", "due": v} for k, v in dues.items()]
+        self.assertEqual([r["task_id"] for r in m.propose()], ["past"])
+        self.assertEqual(self.calls[0][1], "/tasks/filter?query=overdue&limit=200")
+
     def test_two_evidences_are_medium(self):
         self.partner("P01_青空管理")
         self.partner("P02_青空管理")
-        self.tasks = [{"id": "1", "content": "青空管理へ返事"}]
+        self.tasks = [{"id": "1", "content": "青空管理へ返事", "due": PAST}]
         self.assertEqual(m.propose()[0]["confidence"], "medium")
 
     def test_cap_15(self):
         self.partner("P01_青空管理")
-        self.tasks = [{"id": str(i), "content": "青空管理へ返事"} for i in range(20)]
+        self.tasks = [{"id": str(i), "content": "青空管理へ返事", "due": PAST} for i in range(20)]
         self.assertEqual(len(m.propose()), 15)
 
 
@@ -150,8 +159,8 @@ class CommandTests(Base):
         self.partner("P02_青空管理")
         self.partner("P03_みどり工務")
         self.tasks = [
-            {"id": "t1", "content": "青空管理へ返事"},
-            {"id": "t2", "content": "みどり工務へ返事"},
+            {"id": "t1", "content": "青空管理へ返事", "due": PAST},
+            {"id": "t2", "content": "みどり工務へ返事", "due": PAST},
         ]
 
     def test_no_token(self):

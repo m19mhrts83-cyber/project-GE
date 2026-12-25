@@ -16,7 +16,7 @@
   --json              候補を JSON で出して終わる（--apply を付けても close しない）
   --author NAME       根拠コメントの書き手（既定は TODOIST_313_AUTHOR、無ければ Jarvis）
   --dry-run           互換のためだけの引数。**--apply を止める働きはない**ので、一緒に付けない
-  読む物: Todoist の期日超過〜30日先のタスク（最大200件）、
+  読む物: Todoist の期日超過タスク（全ページ。期日が今日より前の物だけ）、
           <パートナー相談フォルダ>/*/5.やり取り.md（更新の新しい順に40件・末尾80行）。
           フォルダが無ければ候補0件として続ける。
 
@@ -83,11 +83,9 @@ def _api(method: str, path: str, body: dict | None = None) -> dict:
 
 
 def _open_tasks() -> list[dict]:
-    # 期日超過＋今後30日（フィルタは URL エンコード必須）
-    filt = urllib.parse.quote("(overdue | today | due before: +30 days)", safe="")
-    raw = _api("GET", f"/tasks?filter={filt}&limit=200")
-    items = raw.get("results", raw) if isinstance(raw, dict) else raw
-    return list(items or [])
+    """期日が今日（日本時間）より前の未完了タスク。期日なし・今日以降は見ない。"""
+    found = http313.fetch_filtered(lambda path: _api("GET", path), "overdue")
+    return http313.past_due(found, datetime.now(JST).date())
 
 
 def _yoritoori_send_hits(limit_files: int = 40) -> list[dict]:

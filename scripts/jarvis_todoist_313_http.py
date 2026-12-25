@@ -11,7 +11,9 @@ from __future__ import annotations
 import json
 import socket
 import time
+from datetime import date
 import urllib.error
+import urllib.parse
 import urllib.request
 
 BASE = "https://api.todoist.com/api/v1"
@@ -29,6 +31,38 @@ def _wait_for(exc: Exception, attempt: int) -> float:
         except ValueError:
             pass
     return wait
+
+
+def fetch_filtered(get, query: str, max_pages: int = 20) -> list[dict]:
+    """フィルタに合うタスクを全ページ取得する。get はパスを受けて GET する関数。
+
+    v1 の /tasks は filter= を無視して全件を返すので、絞り込みは /tasks/filter?query= を使う。
+    """
+    base = f"/tasks/filter?query={urllib.parse.quote(query, safe='')}&limit=200"
+    out: list[dict] = []
+    cursor = ""
+    for _ in range(max_pages):
+        d = get(base + (f"&cursor={urllib.parse.quote(cursor)}" if cursor else ""))
+        if isinstance(d, list):
+            return out + d
+        out.extend(d.get("results") or [])
+        cursor = str(d.get("next_cursor") or "")
+        if not cursor:
+            return out
+    raise RuntimeError(f"Todoist の一覧が {max_pages} ページを超えた")
+
+
+def past_due(tasks: list[dict], today: date) -> list[dict]:
+    """期日が today より前の物だけ（期日なし・読めない・今日以降は除く）。"""
+    out = []
+    for t in tasks:
+        try:
+            d = date.fromisoformat(str((t.get("due") or {}).get("date") or "")[:10])
+        except ValueError:
+            continue
+        if d < today:
+            out.append(t)
+    return out
 
 
 def request(

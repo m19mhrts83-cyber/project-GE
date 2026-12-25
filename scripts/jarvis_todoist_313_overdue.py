@@ -4,6 +4,8 @@
 - 既定: 期日超過を読み、上位N件の「新期日案」を Slack #consult へ（書き込みなし）
 - `--apply --select 📅3,📅5`: その番号だけ due_date を未来へ移動（コメント付き）
 - 自動では動かさない（人の「リスケ 📅N」が条件）
+- 繰り返しタスクは提案にも移動にも含めない（due_date の上書きで繰り返しが消えるため）
+- 移動の直前に超過を取り直し、超過に無い・期日が提案時と違う・繰り返しの物は飛ばす
 - 番号は **📅N**（完了候補の ✅N と区別・別投稿）
 """
 from __future__ import annotations
@@ -53,23 +55,13 @@ def _api(method: str, path: str, body: dict | None = None) -> dict:
     return http313.request(method, path, _token(), body)
 
 
-def _fetch_overdue(limit: int = 200) -> list[dict]:
-    d = _api("GET", f"/tasks?filter=overdue&limit={limit}")
-    items = d.get("results", d) if isinstance(d, dict) else d
-    today = _today()
-    out = []
-    for t in items or []:
-        due = (t.get("due") or {}).get("date")
-        if not due:
-            continue
-        try:
-            d0 = date.fromisoformat(due[:10])
-        except ValueError:
-            continue
-        if d0 >= today:
-            continue
-        out.append(t)
-    return out
+def _fetch_overdue() -> list[dict]:
+    found = http313.fetch_filtered(lambda path: _api("GET", path), "overdue")
+    return http313.past_due(found, _today())
+
+
+def _is_recurring(t: dict) -> bool:
+    return bool((t.get("due") or {}).get("is_recurring"))
 
 
 def _score(t: dict, today: date) -> tuple[int, int, list[str]]:
@@ -128,6 +120,8 @@ def _items(tasks: list[dict], top: int) -> list[dict]:
     today = _today()
     rows = []
     for t in tasks:
+        if _is_recurring(t):
+            continue
         score, days, why = _score(t, today)
         rows.append(
             {
@@ -238,8 +232,21 @@ def _save_state(d: dict) -> None:
 def _apply(items: list[dict], nums: set[int], dry: bool) -> list[dict]:
     author = (os.environ.get("TODOIST_313_AUTHOR") or "Jarvis").strip()
     results = []
-    for it in items:
-        if int(it["n"]) not in nums:
+    selected = [it for it in items if int(it["n"]) in nums]
+    # 保存した提案は古いことがあるので、今の超過と突き合わせる
+    current = {str(t.get("id")): t for t in _fetch_overdue()} if selected else {}
+    for it in selected:
+        now_task = current.get(str(it["task_id"]))
+        if now_task is None:
+            skip = "今の超過に無い"
+        elif _is_recurring(now_task):
+            skip = "繰り返し（Todoist で直す）"
+        elif str(now_task["due"]["date"])[:10] != it["due"]:
+            skip = "提案の後で期日が変わった"
+        else:
+            skip = ""
+        if skip:
+            results.append({"ok": True, "skip": skip, **it})
             continue
         if dry:
             results.append({"ok": True, "dry": True, **it})
@@ -317,7 +324,9 @@ def main(argv: list[str] | None = None) -> int:
         results = _apply(items, nums, args.dry_run)
         for r in results:
             mark = "[dry] " if r.get("dry") else ""
-            if r.get("ok"):
+            if r.get("skip"):
+                print(f"- skip {ITEM_MARK}{r['n']} {r['skip']}: {r['title'][:50]}")
+            elif r.get("ok"):
                 print(f"- {mark}rescheduled {r['due']} → {r['new_due']}  {r['title'][:50]}")
             else:
                 print(f"- FAIL {r.get('error')} {r['title'][:50]}", file=sys.stderr)
