@@ -10,23 +10,27 @@
 
 入力:
   --text '…' ／ --from-file パス ／ 標準入力   発言の文（どれか1つ。--from-file が --text より優先）
+                         --apply の時は無くてよい（付けると、保存した提案の文と同じかを確かめる）
   --lane ID              1レーンに絞る（省略時は DEFAULT_LANES を横断）
-  --apply --select 1,3   了承した番号だけ適用（Todoist に書き込む）
-  --dry-run              提案だけ（既定と同じ。--apply と一緒に付けても書き込まない）
-  --json                 提案を JSON でも出す
+  --apply --select 1,3   保存した提案の、了承した番号だけ適用（Todoist に書き込む）
+  --dry-run              提案だけ（既定と同じ）。--apply と一緒なら、適用する対象を出すだけで書き込まない
+  --json                 提案を JSON でも出す（提案の時だけ）
   合図の言い回しは config/todoist_extract_signals.yaml の status_signals。
   タスクは子スクリプト jarvis_todoist_api.py lane の出力（読むだけ）。
 
 出力:
   stdout に番号つきの提案と適用の結果。状態は .jarvis_state/todoist_conv_status.json（リポ基準・git 対象外）。
-  状態ファイルは --dry-run でも書く（最後の提案と、発言の文の先頭500字）。
-  終了コード: 0=終了／2=発言の文が無い・--apply に --select が無い。
+  状態ファイルは提案の時に毎回書く（--dry-run でも。最後の提案・時刻・発言の文の先頭500字）。
+  終了コード: 0=終了／1=適用に1件でも失敗あり／
+              2=書き込む前に止めた（発言の文・--select・保存した提案が無い、提案が古い、番号や文が合わない）。
 
 注意:
-  - 提案は毎回作り直す。--apply の番号は、その実行で作り直した提案の番号。直前と並びが変わりうるので、
-    適用の前に同じ --text・--lane で提案を見直す。
-  - 適用の子スクリプトが失敗しても「moved」「completed」と出て、終了コードも 0 のまま。
-    失敗の知らせは子スクリプトの stderr に出る。
+  - --apply は提案を作り直さない。直前に保存した提案の番号を、その task_id に当てる。
+    提案をやり直すと番号も変わるので、了承は最後に出した提案の番号でもらう。
+  - 提案から MAX_AGE_HOURS 時間を過ぎたら適用しない。提案からやり直す。
+  - 番号に1つでも間違いがあれば、何も書き込まずに止まる。
+  - 適用に失敗した分は「失敗」と出し、残りは続ける。成功した分は控えるので、同じ番号でやり直しても
+    二重に適用しない（失敗した分だけやり直す。コメントは重なることがある）。
   - 文の中の相手の名前では絞らない。候補が多い時は --lane で絞る。
 
 設定（秘密の値はコード・ログに出さない。雛形は config/personal.example.env）:
@@ -46,7 +50,7 @@
     --text '全部終わりでいいよ' --lane apps --dry-run
   # 了承後
   ~/selenium_env/venv/bin/python scripts/jarvis_todoist_conv_status_propose.py \\
-    --apply --select 1 --text '…'
+    --apply --select 1
 
 テスト: scripts/tests/test_jarvis_todoist_conv_status_propose.py（子プロセス・ネットワークなし）
 """
@@ -68,6 +72,8 @@ STATE = REPO / ".jarvis_state" / "todoist_conv_status.json"
 DEFAULT_PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
 API = REPO / "scripts" / "jarvis_todoist_api.py"
 JST = timezone(timedelta(hours=9))
+# 保存した提案を適用してよい時間
+MAX_AGE_HOURS = 24
 # --lane を省いた時に見るレーン（ID の定義は config/todoist_projects.yaml）
 DEFAULT_LANES = ["properties", "apps", "ai_raimo", "kamiooya", "kanji", "kodate", "kazoku"]
 
@@ -100,9 +106,17 @@ def _load_yaml() -> dict[str, Any]:
 
 
 def _load_state() -> dict[str, Any]:
+    empty: dict[str, Any] = {"last_proposals": [], "applied": []}
     if not STATE.is_file():
-        return {"last_proposals": [], "applied": []}
-    return json.loads(STATE.read_text(encoding="utf-8"))
+        return empty
+    try:
+        data = json.loads(STATE.read_text(encoding="utf-8"))
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        print("⚠ 状態ファイルが読めないため、保存なしとして扱います", file=sys.stderr)
+        return empty
+    return data
 
 
 def _save_state(data: dict[str, Any]) -> None:
@@ -202,72 +216,119 @@ def _propose(text: str, lane: str | None) -> list[dict[str, Any]]:
             f"{p['from_status']} → {p['title'][:60]}"
         )
         print(f"    理由: {p['reason']}")
-    print("了承なら `--apply --select N`（カンマ区切り可）。即 close しない（owner_confirm は二段）。")
+    print(f"了承なら `--apply --select N`（カンマ区切り可・{MAX_AGE_HOURS}時間以内）。即 close しない（owner_confirm は二段）。")
     return proposals
 
 
-def _apply(proposals: list[dict[str, Any]], select: list[int]) -> int:
-    ok = 0
+def _check_saved(st: dict[str, Any], text: str, lane: str | None) -> str:
+    """保存した提案を適用してよいか。だめなら理由を返す（よければ空文字）。"""
+    proposals = st.get("last_proposals") or []
+    if not proposals:
+        return "保存した提案がありません"
+    try:
+        age = datetime.now(JST) - datetime.fromisoformat(str(st.get("last_at") or ""))
+    except (ValueError, TypeError):
+        return "保存した提案の時刻が読めません"
+    if not timedelta(0) <= age <= timedelta(hours=MAX_AGE_HOURS):
+        return f"保存した提案が古いか、時刻が合いません（{st['last_at']}・期限{MAX_AGE_HOURS}時間）"
+    if text and text[:500] != st.get("last_text"):
+        return "発言の文が、保存した提案の文と違います"
+    if lane and any(p["lane"] != lane for p in proposals):
+        return f"保存した提案に {lane} 以外のレーンが入っています"
+    return ""
+
+
+def _parse_select(raw: str, count: int) -> list[int] | None:
+    """1,2,3 → [1, 2, 3]（重複は1つに）。数字でない・範囲外が1つでもあれば None。"""
+    parts = [x.strip() for x in raw.split(",") if x.strip()]
+    if not parts or any(not x.isdecimal() or not 1 <= int(x) <= count for x in parts):
+        return None
+    return list(dict.fromkeys(int(x) for x in parts))
+
+
+def _run_api(*args: str) -> bool:
+    """子スクリプトを動かし、成功したかを返す。失敗の中身は子の stderr に出る。"""
+    return subprocess.run([_py(), str(API), *args], cwd=str(REPO), check=False).returncode == 0
+
+
+def _apply_one(p: dict[str, Any]) -> str:
+    """1件を適用する。失敗したら理由を返す（成功は空文字）。"""
+    if p["kind"] == "owner_confirm":
+        if not _run_api(
+            "update-status", "--task-id", p["task_id"], "--lane", p["lane"], "--status", "オーナー確認"
+        ):
+            return "オーナー確認へ移せなかった"
+        if not _run_api(
+            "comment",
+            "--task-id",
+            p["task_id"],
+            "--text",
+            (
+                "サマリ: 会話駆動でオーナー確認へ（相手完了シグナル）。了承後に完了して。\n"
+                f"アウトプット:\n- 出典テキスト反映（conv_status {_now()}）"
+            ),
+        ):
+            return "移動は済み・コメントを付けられなかった"
+        return ""
+    if p["kind"] == "complete":
+        if not _run_api(
+            "complete-task",
+            "--lane",
+            p["lane"],
+            "--task-id",
+            p["task_id"],
+            "--comment",
+            (
+                "タスク完了したよ（Jarvis・一括クローズ了承）\n"
+                "サマリ: 会話駆動の一括完了。\n"
+                "アウトプット:\n- conv_status_propose"
+            ),
+        ):
+            return "完了にできなかった"
+        return ""
+    return f"知らない種類: {p['kind']}"
+
+
+def _apply_saved(raw_select: str, text: str, lane: str | None, *, dry_run: bool) -> int:
+    """保存した提案の番号を適用する。提案は作り直さない。"""
+    st = _load_state()
+    reason = _check_saved(st, text, lane)
+    if reason:
+        print(f"ERROR: {reason}。適用せずに止めました。先に提案をやり直してください", file=sys.stderr)
+        return 2
+    proposals = st["last_proposals"]
+    select = _parse_select(raw_select, len(proposals))
+    if select is None:
+        print(f"ERROR: --select は 1〜{len(proposals)} の番号で指定してください。適用せずに止めました", file=sys.stderr)
+        return 2
+
+    print(f"📎 会話駆動ステータス（適用・提案 {st['last_at']}）")
+    ok = failed = 0
     for i in select:
-        if i < 1 or i > len(proposals):
-            print(f"skip invalid select={i}", file=sys.stderr)
-            continue
         p = proposals[i - 1]
-        if p["kind"] == "owner_confirm":
-            cmd = [
-                _py(),
-                str(API),
-                "update-status",
-                "--task-id",
-                p["task_id"],
-                "--lane",
-                p["lane"],
-                "--status",
-                "オーナー確認",
-            ]
-            # comment via separate call
-            subprocess.run(cmd, cwd=str(REPO), check=False)
-            subprocess.run(
-                [
-                    _py(),
-                    str(API),
-                    "comment",
-                    "--task-id",
-                    p["task_id"],
-                    "--text",
-                    (
-                        "サマリ: 会話駆動でオーナー確認へ（相手完了シグナル）。了承後に完了して。\n"
-                        f"アウトプット:\n- 出典テキスト反映（conv_status { _now() }）"
-                    ),
-                ],
-                cwd=str(REPO),
-                check=False,
-            )
-            print(f"moved → オーナー確認: {p['task_id']}")
-            ok += 1
-        elif p["kind"] == "complete":
-            subprocess.run(
-                [
-                    _py(),
-                    str(API),
-                    "complete-task",
-                    "--lane",
-                    p["lane"],
-                    "--task-id",
-                    p["task_id"],
-                    "--comment",
-                    (
-                        "タスク完了したよ（Jarvis・一括クローズ了承）\n"
-                        "サマリ: 会話駆動の一括完了。\n"
-                        "アウトプット:\n- conv_status_propose"
-                    ),
-                ],
-                cwd=str(REPO),
-                check=False,
-            )
-            print(f"completed: {p['task_id']}")
-            ok += 1
-    return ok
+        name = f"[{i}] {p['kind']} | {p['lane']} | {p['task_id']} | {p['title'][:60]}"
+        if p.get("applied_at"):
+            print(f"- 適用済みのため飛ばす: {name}")
+            continue
+        if dry_run:
+            print(f"- 対象（書き込まない）: {name}")
+            continue
+        why = _apply_one(p)
+        if why:
+            failed += 1
+            print(f"- ❌ 失敗: {name}（{why}）")
+            continue
+        ok += 1
+        print(f"- 適用: {name}")
+        # 途中で止まっても二重に適用しないよう、1件ごとに控える
+        p["applied_at"] = _now()
+        _save_state(st)
+    if dry_run:
+        return 0
+    st.setdefault("applied", []).append({"at": _now(), "n": ok, "failed": failed, "select": select})
+    _save_state(st)
+    print(f"applied={ok} 失敗={failed}")
+    return 1 if failed else 0
 
 
 def main() -> int:
@@ -277,20 +338,26 @@ def main() -> int:
     ap.add_argument("--lane", default="", help="絞り込みレーン（省略時は主要レーン横断）")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--select", default="", help="1,2,3")
-    ap.add_argument("--dry-run", action="store_true", help="提案のみ（既定と同じ）")
+    ap.add_argument("--dry-run", action="store_true", help="書き込まない（--apply と一緒なら対象を出すだけ）")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
     text = (args.text or "").strip()
     if args.from_file:
         text = args.from_file.read_text(encoding="utf-8").strip()
+    lane = args.lane.strip() or None
+    if args.apply:
+        if not args.select.strip():
+            print("ERROR: --apply には --select が必要", file=sys.stderr)
+            return 2
+        return _apply_saved(args.select, text, lane, dry_run=args.dry_run)
+
     if not text and not sys.stdin.isatty():
         text = sys.stdin.read().strip()
     if not text:
         print("ERROR: --text / --from-file / stdin が必要", file=sys.stderr)
         return 2
 
-    lane = args.lane.strip() or None
     proposals = _propose(text, lane)
     st = _load_state()
     st["last_proposals"] = proposals
@@ -301,16 +368,6 @@ def main() -> int:
     if args.json:
         print(json.dumps({"proposals": proposals}, ensure_ascii=False))
 
-    if not args.apply or args.dry_run:
-        return 0
-    if not args.select.strip():
-        print("ERROR: --apply には --select が必要", file=sys.stderr)
-        return 2
-    sels = [int(x) for x in args.select.split(",") if x.strip().isdigit()]
-    n = _apply(proposals, sels)
-    st["applied"].append({"at": _now(), "n": n, "select": sels})
-    _save_state(st)
-    print(f"applied={n}")
     return 0
 
 
