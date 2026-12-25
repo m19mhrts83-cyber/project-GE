@@ -40,10 +40,23 @@ def load_env() -> None:
             os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
+def approval_text_from_yaml() -> dict:
+    """API の YAML の notifyApproval にある件名・本文（"'…'" の式）を取り出す。\\n は「\\n」の2文字のまま渡す。"""
+    import re
+    text = (Path(__file__).resolve().parents[1] / "WeStudy_API_secret_admin_upgrade.yaml").read_text(encoding="utf-8")
+    block = text[text.index("- name: notifyApproval"):text.index("- name: notifyRejection")]
+    pick = lambda key: re.search(key + r": \"'(.*)'\"", block).group(1).replace("\\\\n", "\\n")
+    return {"subject": pick("subject"), "body_text": pick("body_text")}
+
+
 def main() -> int:
     load_env()
     args = [a for a in sys.argv[1:] if a]
     mode = "registration"
+    # --approval-text: API の YAML（notifyApproval）の件名・本文を付けて送る（2026-12-25。Code.gs が受け取る版か確かめる）
+    with_text = "--approval-text" in args
+    if with_text:
+        args = ["--approval"] + [x for x in args if x not in ("--approval-text", "--approval", "-a")]
     if args and args[0] in ("--approval", "-a"):
         mode = "approval"
         args = args[1:]
@@ -88,6 +101,8 @@ def main() -> int:
             "type": "approval",
             "email": email,
         }
+        if with_text:
+            payload.update(approval_text_from_yaml())
         print("mode approval →", email)
     elif mode == "rejection":
         payload = {
