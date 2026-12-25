@@ -80,6 +80,7 @@ owners:
     - { match: "jarvis.partner-111-night", room: "100", owner: "111" }
     - { match: "jarvis.line-export-poll", room: "100" }
     - { match: "jarvis.property-gate-114", room: "100", owner: "114" }
+    - { match: "jarvis.repair-summary-115", room: "100", owner: "115" }
     - { match: "line.openchat.*", room: "100" }
     - { match: "jarvis.openchat-*", room: "100" }
     - { match: "jarvis.comm-hub-*", room: "100" }

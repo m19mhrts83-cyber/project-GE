@@ -2,26 +2,27 @@
  "schema_version": 1,
  "agent_id": "115",
  "flow_id": "115-from-flowforge",
- "title": "修繕確認後の要約・未確認事項抽出ワークフロー（FlowForge から移した下書き）",
- "version": "2026-12-23 試運転版（FlowForge の下書きに、各工程の印・工程10・未決 U1〜U7 を追加）",
- "reference_date": "2026-12-23",
+ "title": "修繕の連絡の要約と返信待ちの報告",
+ "version": "2026-12-25 運用版（未決 U1〜U7 を松野さんが決定。定時・Slack 報告を稼働）",
+ "reference_date": "2026-12-25",
  "purpose": "パートナーから届いた修繕確認連絡と案件進捗情報を照合し、工事ごとの進捗状況要約および未確認事項一覧を作成・共有するワークフローです。",
  "plain": {
-  "one_line": "パートナーから届いた修繕の連絡を工事ごとに照らし合わせ、進み具合の要約と、まだ確かめていない事の一覧を作る係。",
+  "one_line": "パートナーとのやり取りから修繕の連絡を拾い、返事待ちの相手を毎朝知らせる係。",
   "when": [
-   "毎日10:30（定時の実行基盤は未決・今は手で試運転）"
+   "毎日10:30（Mac の定時）"
   ],
   "looks_at": [
    "パートナーとのやり取り（5.やり取り.md）のうち修繕の連絡",
    "物件ごとの修繕の記録（5.やり取り_修繕.md）"
   ],
   "outputs": [
-   "相手ごとの要約と返信待ちの一覧（試運転は output/ に下書き。Slack には送らない）"
+   "#report に件数（毎日）",
+   "返信待ちがある日だけ #consult に相手と日数",
+   "社員フォルダの output/ に相手ごとの要約"
   ],
   "owner_judges": [
-   "要約が合っているか",
-   "どれを先に確かめるか",
-   "返信待ちの日数など未決 U1〜U7"
+   "催促するか",
+   "要約が合っているか（音声・チャットで）"
   ]
  },
  "state": "draft",
@@ -36,10 +37,7 @@
   "converter": "scripts/agent_flow_from_flowforge.py",
   "note": "FlowForge は読むだけの保管（2026-12-06 松野さん決定）。直すのはこの flow.json（会話→PR）／2026-12-23 試運転版で各工程を実物に合わせて直した（図の本人確認は後追い）"
  },
- "runtime_ai_nodes": [
-  "n04",
-  "n05"
- ],
+ "runtime_ai_nodes": [],
  "legend": {
   "actor": [
    "人",
@@ -78,7 +76,7 @@
   },
   {
    "id": "sub_update",
-   "title": "進捗台帳反映（フェーズ3）"
+   "title": "記録への反映（しない）"
   }
  ],
  "nodes": [
@@ -87,12 +85,12 @@
    "source_id": "115-FF-start",
    "number": 1,
    "lane": "main",
-   "title": "毎日10:30に起動（試運転は手で起動）",
+   "title": "毎日10:30に起動",
    "actor": "プログラム",
    "runtime_ai": false,
    "source_kind": "start",
-   "executor": "定時の実行基盤は未決（U1）。試運転は scripts/jarvis_repair_summary_115.py run --dry-run を手で",
-   "trigger": "毎日10:30（FlowForge の元の案）／試運転は手動",
+   "executor": "Mac の launchd（launchd/repair_summary_115_runner.sh）。登録は scripts/install_repair_summary_115_launchd.sh",
+   "trigger": "毎日10:30",
    "input": "なし（日付だけ。さかのぼる日数 既定30日）",
    "process": "日付と期間を決め、置き場（YORITOORI_BASE_PATH）を決める",
    "output": "実行番号（run_id）",
@@ -103,10 +101,10 @@
    "failure": "なし",
    "decision": "なし",
    "implementation": "試運転",
-   "confirmed": "未決（U1・定時の実行基盤。元の案の『Claude Code / Codex のスケジューラー』は、定時の本線は GHA か launchd の決まりと食い違う）",
+   "confirmed": "確定（D2・2026-12-25 松野さん。定時は Mac の launchd）",
    "run_state": "成功",
-   "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_repair_summary_115.py run --dry-run・外への書き込み0）。手で起動できた。定時は登録していない",
-   "plain_title": "決まった時刻に始まる（試運転は手で）"
+   "evidence": "2026-12-25 launchd に登録し、試し（送らない）で1回動かした。10:30 の本番の起動はこれから",
+   "plain_title": "毎朝10:30に始まる"
   },
   {
    "id": "n02",
@@ -120,7 +118,7 @@
    "executor": "scripts/jarvis_repair_summary_115.py read_messages（ローカルの 5.やり取り.md を読むだけ）",
    "trigger": "工程10の後",
    "input": "パートナー相談フォルダの P*/5.やり取り.md（見出し「### 日時｜相手｜向き｜要旨」）。直近30日",
-   "process": "期間内の見出しのうち、要旨か本文の先頭に修繕の語（修繕・工事・見積・補修・原状回復・雨漏り・漏水・施工・現地調査・交換・修理）がある物を修繕の連絡とする",
+   "process": "期間内の見出しのうち、要旨か本文の先頭に修繕の語がある物を候補にする（分け方は工程4）",
    "output": "修繕の連絡の一覧（相手・日付・向き・要旨）",
    "screen": "なし",
    "report": "件数だけ工程9へ",
@@ -129,9 +127,9 @@
    "failure": "置き場が読めない → 0件とせず止めて報告",
    "decision": "なし",
    "implementation": "試運転",
-   "confirmed": "仮置き（U2・元の案は Gmail の検索。正本の写しを読む形に置き換えた。語の一致は粗く、空室対策や互助会の連絡も拾う）",
+   "confirmed": "確定（D3・D4。直近30日。正本の写しを読む）",
    "run_state": "一部成功",
-   "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_repair_summary_115.py run --dry-run・外への書き込み0）。27ファイル・直近30日402件のうち修繕の連絡31件。空室対策の連絡と LINE グループも混ざった（語だけの見分けの限界）",
+   "evidence": "2026-12-23 試運転 dry-run（読むだけ・送信0）。2026-12-25 運用版のテストと試し",
    "plain_title": "修繕の連絡を取る"
   },
   {
@@ -155,88 +153,88 @@
    "failure": "置き場が読めない → 止めて報告",
    "decision": "なし",
    "implementation": "試運転",
-   "confirmed": "未決（U4・進行中の工事台帳がまだ無い。索引表は『今後』の1行だけで、工事種別・予定工期・担当の状態は読める所が無い）",
+   "confirmed": "確定（D5・台帳は作らない。今ある修繕ファイルを読むだけ）",
    "run_state": "一部成功",
-   "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_repair_summary_115.py run --dry-run・外への書き込み0）。3物件の修繕ファイル。索引の行1・スレッド2。台帳としては空に近い",
-   "plain_title": "進行中の修繕の記録を取る"
+   "evidence": "2026-12-23 試運転 dry-run（読むだけ・送信0）。2026-12-25 運用版のテストと試し",
+   "plain_title": "物件の修繕の記録を読む"
   },
   {
    "id": "n04",
    "source_id": "115-FF-node_align_data",
    "number": 4,
    "lane": "sub_ingest",
-   "title": "案件突き合わせと差分検出（試運転は名前の一致だけ）",
-   "actor": "AI",
-   "runtime_ai": true,
+   "title": "物件の修繕ファイルに載った相手かで分ける",
+   "actor": "プログラム",
+   "runtime_ai": false,
    "source_kind": "claude/think",
-   "executor": "本番は AI（工事ごとの突き合わせ）。試運転は規則だけ（相手の名前が物件の記録にあるか）",
+   "executor": "scripts/jarvis_repair_summary_115.py match（規則だけ・AI なし）",
    "trigger": "工程3の後",
    "input": "修繕の連絡の一覧・物件の記録",
-   "process": "連絡を物件の記録へ紐付ける。試運転は相手の名前が記録に載っているかだけ。予定との差の判定は試運転ではしない",
-   "output": "紐付けた物件の印／紐付け未確認の印",
+   "process": "相手の名前が物件の修繕ファイルに載っていれば優先。載っていない（語の一致だけ）相手は「要確認」に分ける",
+   "output": "相手ごとの区分（優先／要確認）",
    "screen": "なし",
-   "report": "紐付けた数と未確認の数を工程9へ",
-   "success": "全部紐付いた",
-   "partial": "紐付け未確認がある → 『未確認』のまま出す",
+   "report": "区分ごとの数を工程9へ",
+   "success": "分けられた",
+   "partial": "なし",
    "failure": "工程2・3が読めない → 紐付けない",
    "decision": "なし",
    "implementation": "試運転",
-   "confirmed": "未決（U4・工事単位で紐付ける基準が無い。AI で突き合わせるかも未決）",
+   "confirmed": "確定（D3・2026-12-25 松野さん）",
    "run_state": "一部成功",
-   "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_repair_summary_115.py run --dry-run・外への書き込み0）。31件のうち物件の記録に相手の名前がある物6件・無い物25件",
-   "plain_title": "連絡と工事を照らし合わせる"
+   "evidence": "2026-12-23 試運転 dry-run（読むだけ・送信0）。2026-12-25 運用版のテストと試し",
+   "plain_title": "記録にある相手と要確認に分ける"
   },
   {
    "id": "n05",
    "source_id": "115-FF-node_gen_summary",
    "number": 5,
    "lane": "sub_summarize",
-   "title": "進捗要約と未確認事項の整理（試運転は規則だけの仮の版）",
-   "actor": "AI",
-   "runtime_ai": true,
+   "title": "相手ごとの要約と返信待ちの整理",
+   "actor": "プログラム",
+   "runtime_ai": false,
    "source_kind": "claude/think",
-   "executor": "本番は AI（要約文）。試運転は規則だけ（相手ごとの件数・最後の日付・返信待ち）",
+   "executor": "scripts/jarvis_repair_summary_115.py summarize（規則だけ・AI なし）",
    "trigger": "工程4の後",
    "input": "紐付けた連絡",
-   "process": "相手ごとに件数・最後の日付と向きを出す。最後が『自分から送信』で3日以上返事が無い物を返信待ち（未確認）にする",
+   "process": "相手ごとに件数・最後の日付と向きを出す。最後が『自分から送信』で3日以上返事が無い物を返信待ちにする。要確認の相手は返信待ちに数えず、別の欄に出す",
    "output": "相手ごとの要約・返信待ちの一覧",
    "screen": "なし",
    "report": "工程9へ",
    "success": "要約を出せた",
    "partial": "一部が読めていない → その旨を要約に書く",
    "failure": "読めない物を0件として要約しない",
-   "decision": "返信待ちの日数（U3）",
+   "decision": "なし（日数は決定済み）",
    "implementation": "試運転",
-   "confirmed": "仮置き（U3・返信待ちの日数3日・単位は相手ごと。工事ごとの要約は U4）",
+   "confirmed": "確定（D4・返信待ち3日・直近30日）",
    "run_state": "成功",
-   "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_repair_summary_115.py run --dry-run・外への書き込み0）。相手7件・返信待ち3件",
-   "plain_title": "進み具合と未確認の事をまとめる"
+   "evidence": "2026-12-23 試運転 dry-run（読むだけ・送信0）。2026-12-25 運用版のテストと試し",
+   "plain_title": "返事待ちの相手をまとめる"
   },
   {
    "id": "n06",
    "source_id": "115-FF-node_draft_save",
    "number": 6,
    "lane": "sub_summarize",
-   "title": "進捗下書きの記録（試運転は output/ に）",
+   "title": "要約を output/ に残す",
    "actor": "プログラム",
    "runtime_ai": false,
    "source_kind": "tool/mcp",
-   "executor": "scripts/jarvis_repair_summary_115.py write_outputs",
+   "executor": "scripts/jarvis_repair_summary_115.py write_summary",
    "trigger": "工程5の後",
    "input": "要約",
-   "process": "要約と Slack の下書きをこの社員の output/ に書く（リポの追跡の外）。元の案の『案件レコードの確認メモ欄へ下書き保存・状態を要レビューに更新』は本番の記録への書き込みなので試運転ではしない",
-   "output": "output/dryrun_<日付>_summary.md・_slack_draft.txt",
+   "process": "要約と Slack の本文を社員の output/ に残す（追跡しない）。台帳・OneDrive には書かない",
+   "output": "output/<日付>_summary.md・_slack.txt",
    "screen": "なし",
    "report": "なし",
-   "success": "下書きを残せた（保存の成功＝画面や記録への反映ではない）",
+   "success": "残せた",
    "partial": "なし",
    "failure": "秘密らしい文字列を見つけた → 出さない",
    "decision": "なし",
    "implementation": "試運転",
-   "confirmed": "未決（U5・本番の下書きの置き場）",
+   "confirmed": "確定（D5・D6。反映は Slack と output/ だけ）",
    "run_state": "成功",
-   "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_repair_summary_115.py run --dry-run・外への書き込み0）。output/ に2ファイル（gitignore で追跡しない）",
-   "plain_title": "要約を下書きとして残す"
+   "evidence": "2026-12-23 試運転 dry-run（読むだけ・送信0）。2026-12-25 運用版のテストと試し",
+   "plain_title": "要約を残す"
   },
   {
    "id": "n07",
@@ -248,10 +246,10 @@
    "runtime_ai": false,
    "source_kind": "human/human",
    "executor": "松野さん",
-   "trigger": "工程6の後",
-   "input": "下書きの要約・未確認一覧",
-   "process": "要約が合っているか見る。どれを先に確かめるか決める。違う時は工程5へ戻す（今回の取り直し）。直しを次回から使うと決めた時だけ基準に採用する",
-   "output": "承認／直し／見送り（理由は本人の言葉のまま記録）",
+   "trigger": "報告（工程9）を見た時",
+   "input": "Slack の報告・output/ の要約",
+   "process": "音声かチャットで確かめる。要約が違う時は工程5へ戻して取り直す。直しを次回から使うと決めた時だけ基準に採用する。定時は待たない",
+   "output": "確認・直し（理由は本人の言葉のまま記録）",
    "screen": "なし",
    "report": "なし",
    "success": "承認された",
@@ -259,62 +257,62 @@
    "failure": "見送り・期限切れ",
    "decision": "要約の承認・先に確かめる順",
    "implementation": "手動",
-   "confirmed": "未決（U7・確認の入口が未決）",
+   "confirmed": "確定（D8・確認は音声・チャット）",
    "run_state": "未検証",
-   "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_repair_summary_115.py run --dry-run・外への書き込み0）。人の工程なので試運転は待たない（manual）",
-   "plain_title": "人が要約を確かめる"
+   "evidence": "人の工程",
+   "plain_title": "音声かチャットで確かめる"
   },
   {
    "id": "n08",
    "source_id": "115-FF-node_commit_db",
    "number": 8,
    "lane": "sub_update",
-   "title": "進捗レコードの更新（試運転ではしない）",
+   "title": "記録への反映はしない",
    "actor": "プログラム",
    "runtime_ai": false,
    "source_kind": "tool/mcp",
-   "executor": "未決（U5）",
-   "trigger": "工程7で承認された時だけ",
-   "input": "承認済みの要約・未確認一覧",
-   "process": "承認された物だけを本番の記録へ反映する。反映先は未決のため作らない",
-   "output": "なし（試運転では書かない）",
+   "executor": "なし（台帳を作らない）",
+   "trigger": "なし",
+   "input": "なし",
+   "process": "本番の記録・台帳には反映しない。反映は Slack と output/ だけ",
+   "output": "なし",
    "screen": "なし",
-   "report": "工程9へ",
-   "success": "本番の記録に入ったことを読み直して確かめた",
-   "partial": "一部だけ入った",
-   "failure": "入らなかった",
+   "report": "なし",
+   "success": "何も書かない",
+   "partial": "なし",
+   "failure": "なし",
    "decision": "なし（承認は工程7）",
-   "implementation": "未着手",
-   "confirmed": "未決（U5・反映先）",
+   "implementation": "手動",
+   "confirmed": "確定（D6・2026-12-25 松野さん）",
    "run_state": "未検証",
-   "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_repair_summary_115.py run --dry-run・外への書き込み0）。何も書かない（skip）",
-   "plain_title": "確かめた要約を記録に反映する"
+   "evidence": "コードに書き込み先が無い",
+   "plain_title": "台帳には書かない"
   },
   {
    "id": "n09",
    "source_id": "115-FF-end",
    "number": 9,
    "lane": "main",
-   "title": "修繕進捗サマリの報告（試運転は下書きだけ）",
+   "title": "#report へ報告（返信待ちの日は #consult も）",
    "actor": "プログラム",
    "runtime_ai": false,
    "source_kind": "end",
-   "executor": "scripts/jarvis_repair_summary_115.py（下書き）／本番は Slack",
-   "trigger": "工程6・8の後",
+   "executor": "scripts/jarvis_repair_summary_115.py report → scripts/jarvis_slack_webhook_post.py",
+   "trigger": "工程6の後",
    "input": "件数・返信待ち",
-   "process": "件数と返信待ちの有無だけの短い下書きを作る。送らない。読めなかった時は『0件』と書かず『読めなかった』と書く",
-   "output": "output/dryrun_<日付>_slack_draft.txt",
+   "process": "毎回 #report に件数。返信待ちがある日だけ #consult に相手と日数。読めない日は #ops に「読めなかった」。同じ日・同じチャンネルへは1回だけ",
+   "output": "Slack の投稿",
    "screen": "なし",
-   "report": "本番は Slack。#report と #consult の使い分けは U6",
-   "success": "下書きを作れた（送信 0）",
+   "report": "Slack #report／#consult／#ops",
+   "success": "投稿できた",
    "partial": "一部が読めていない旨つき",
-   "failure": "秘密らしい文字列 → 出さない",
+   "failure": "投稿できない・秘密らしい文字列 → 失敗で終わる（次の実行で出し直す）",
    "decision": "なし",
    "implementation": "試運転",
-   "confirmed": "仮置き（U6・報告先は #report、返信待ちが出た日だけ #consult の案）",
+   "confirmed": "確定（D7・2026-12-25 松野さん）",
    "run_state": "成功",
-   "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_repair_summary_115.py run --dry-run・外への書き込み0）。下書きを作った（送信0）",
-   "plain_title": "結果を知らせる（試運転は下書きだけ）"
+   "evidence": "2026-12-25 テストと試し（下書きだけ）。本番の投稿はこれから",
+   "plain_title": "返事待ちを知らせる"
   },
   {
    "id": "n10",
@@ -337,9 +335,9 @@
    "failure": "なし（読めない時も partial）",
    "decision": "なし（基準は松野さんが採用した物だけ）",
    "implementation": "試運転",
-   "confirmed": "仮置き（作業フロー規則6の『実行前に基準を読む』のため追加。番号は末尾）",
+   "confirmed": "確定（作業フロー規則6の『実行前に基準を読む』）",
    "run_state": "成功",
-   "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_repair_summary_115.py run --dry-run・外への書き込み0）。判断ログ（115）0件を読めた（採用済みの基準はまだ無い）",
+   "evidence": "2026-12-23 試運転 dry-run（読むだけ・送信0）。2026-12-25 運用版のテストと試し",
    "plain_title": "決まりごとを先に読む"
   }
  ],
@@ -349,84 +347,77 @@
    "to": "n10",
    "condition": "",
    "kind": "normal",
-   "status": "仮置き"
+   "status": "確定"
   },
   {
    "from": "n10",
    "to": "n02",
    "condition": "",
    "kind": "normal",
-   "status": "仮置き"
+   "status": "確定"
   },
   {
    "from": "n02",
    "to": "n03",
    "condition": "",
    "kind": "normal",
-   "status": "仮置き"
+   "status": "確定"
   },
   {
    "from": "n03",
    "to": "n04",
    "condition": "",
    "kind": "normal",
-   "status": "仮置き"
+   "status": "確定"
   },
   {
    "from": "n04",
    "to": "n05",
    "condition": "",
    "kind": "normal",
-   "status": "仮置き"
+   "status": "確定"
   },
   {
    "from": "n05",
    "to": "n06",
    "condition": "",
    "kind": "normal",
-   "status": "仮置き"
+   "status": "確定"
   },
   {
    "from": "n06",
-   "to": "n07",
+   "to": "n08",
    "condition": "",
    "kind": "normal",
-   "status": "仮置き"
-  },
-  {
-   "from": "n07",
-   "to": "n08",
-   "condition": "承認された物だけ",
-   "kind": "branch",
-   "status": "仮置き"
-  },
-  {
-   "from": "n07",
-   "to": "n05",
-   "condition": "要約が違うと言われた時だけ（今回の取り直し）",
-   "kind": "retry",
-   "status": "仮置き"
+   "status": "確定"
   },
   {
    "from": "n08",
    "to": "n09",
    "condition": "",
    "kind": "normal",
-   "status": "仮置き"
+   "status": "確定"
+  },
+  {
+   "from": "n09",
+   "to": "n07",
+   "condition": "報告を見た時",
+   "kind": "branch",
+   "status": "確定"
   },
   {
    "from": "n07",
-   "to": "n09",
-   "condition": "見送り・期限切れの時（反映せず報告だけ）",
-   "kind": "branch",
-   "status": "仮置き"
+   "to": "n05",
+   "condition": "要約が違うと言われた時だけ（今回の取り直し）",
+   "kind": "retry",
+   "status": "確定"
   },
   {
    "from": "n09",
    "to": "n01",
    "condition": "次の定時",
    "kind": "next_run",
-   "status": "仮置き"
+   "status": "確定"
   }
  ],
  "decided": [
@@ -435,44 +426,58 @@
    "item": "115 は作り直さない。置き場の読み取りは既存の YORITOORI_BASE_PATH、試運転は読むだけで、output/ と ~/.jarvis_state/115/ だけに書く",
    "by": "アイテム520（2026-12-23）",
    "note": ""
+  },
+  {
+   "id": "D2",
+   "date": "2026-12-25",
+   "item": "定時は Mac の launchd で毎日10:30",
+   "by": "松野さん（アイテム520・大佐のおすすめどおり全部で本番へ）",
+   "note": "理由は述べていない（補作しない）"
+  },
+  {
+   "id": "D3",
+   "date": "2026-12-25",
+   "item": "修繕の見分けは物件の修繕ファイルに載った相手を優先し、語の一致だけの物は「要確認」",
+   "by": "松野さん（アイテム520・大佐のおすすめどおり全部で本番へ）",
+   "note": "理由は述べていない（補作しない）"
+  },
+  {
+   "id": "D4",
+   "date": "2026-12-25",
+   "item": "返信待ちは3日で拾う。見る範囲は30日分",
+   "by": "松野さん（アイテム520・大佐のおすすめどおり全部で本番へ）",
+   "note": "理由は述べていない（補作しない）"
+  },
+  {
+   "id": "D5",
+   "date": "2026-12-25",
+   "item": "工事の台帳は作らない",
+   "by": "松野さん（アイテム520・大佐のおすすめどおり全部で本番へ）",
+   "note": "理由は述べていない（補作しない）"
+  },
+  {
+   "id": "D6",
+   "date": "2026-12-25",
+   "item": "反映は Slack と output/ だけ",
+   "by": "松野さん（アイテム520・大佐のおすすめどおり全部で本番へ）",
+   "note": "理由は述べていない（補作しない）"
+  },
+  {
+   "id": "D7",
+   "date": "2026-12-25",
+   "item": "出し先は #report。返信待ちがある日だけ #consult にも出す",
+   "by": "松野さん（アイテム520・大佐のおすすめどおり全部で本番へ）",
+   "note": "理由は述べていない（補作しない）"
+  },
+  {
+   "id": "D8",
+   "date": "2026-12-25",
+   "item": "確認は音声・チャット",
+   "by": "松野さん（アイテム520・大佐のおすすめどおり全部で本番へ）",
+   "note": "理由は述べていない（補作しない）"
   }
  ],
  "unconfirmed": [
-  {
-   "id": "U1",
-   "item": "n01 毎日10:30の定時の実行基盤",
-   "note": "未決｜A launchd（Mac・OneDrive が読める。おすすめ）／B GHA（OneDrive は読めないので正本の写しが要る）／C 111 のやり取り更新の後ろに連結。選ぶまで定時は登録しない"
-  },
-  {
-   "id": "U2",
-   "item": "n02 修繕の連絡の見分け方",
-   "note": "仮置きA｜A 語の一致だけ（今。空室対策や互助会も混ざる）／B 物件の修繕ファイルに載った相手だけ（取りこぼす）／C A かつ B の相手を優先、A だけの物は『要確認』（おすすめ）"
-  },
-  {
-   "id": "U3",
-   "item": "n05 返信待ちの日数と見る期間",
-   "note": "仮置きA｜A 3日・直近30日（今）／B 7日・直近30日／C 相手ごとに決める。おすすめ A（試運転の間は短めで拾い、多すぎたら B）"
-  },
-  {
-   "id": "U4",
-   "item": "n03・n04 工事ごとの台帳と突き合わせ",
-   "note": "未決｜A 台帳を作らず、相手ごとの要約のまま（今。おすすめ）／B 5.やり取り_修繕.md の索引表を使い始め、工事の行を人が足す／C 別の台帳を作る"
-  },
-  {
-   "id": "U5",
-   "item": "n06・n08 要約の反映先",
-   "note": "未決｜A 反映しない・Slack と output/ だけ（今。おすすめ。2週間見てから）／B 5.やり取り_修繕.md の索引表に人の承認後に1行足す／C 別の台帳"
-  },
-  {
-   "id": "U6",
-   "item": "n09 報告先",
-   "note": "仮置きA｜A #report に件数、返信待ちが出た日だけ #consult（おすすめ）／B 全部 #report／C 全部 #consult"
-  },
-  {
-   "id": "U7",
-   "item": "n07 人が確かめる入口",
-   "note": "未決｜A 音声・チャットで松野さんが答える（おすすめ・作業フロー規則7）／B Slack の返信／C 確認なし（下書きを読むだけ）"
-  },
   {
    "id": "FF1",
    "item": "FlowForge から機械変換した下書きの主体・入力・出力は、2026-12-23 に実物（スクリプト・実データ）で埋めた。人の確認は後追い",
@@ -491,6 +496,13 @@
    "decided_by": "なし（本人の判断はまだ。確認は後追い）",
    "why": "本人の理由の記載なし（補作しない）",
    "by": "Miss Lemon（Claude Code）"
+  },
+  {
+   "date": "2026-12-25",
+   "change": "運用版。未決 U1〜U7 を決定 D2〜D8 に置き換え、n04・n05 を規則（AI なし）に、n07→n08 の反映をやめ、n09 を Slack の投稿にした。登録簿の段階を運用へ",
+   "decided_by": "松野さん（大佐のおすすめどおり全部で本番へ）",
+   "why": "本人の理由の記載なし（補作しない）",
+   "by": "Claude Code（アイテム520）"
   }
  ]
 }

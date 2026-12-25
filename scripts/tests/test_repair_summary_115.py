@@ -16,6 +16,10 @@ sys.path.insert(0, str(REPO / "scripts"))
 import jarvis_repair_summary_115 as m  # noqa: E402
 
 TODAY = date(2026, 12, 23)
+
+
+def no_post(*_a):
+    raise AssertionError("試しでは投稿しない")
 ACTORS = {"人", "AI", "プログラム", "外部サービス"}
 FIELDS = ("executor", "trigger", "input", "process", "output", "success", "failure", "implementation", "evidence")
 
@@ -66,7 +70,9 @@ def decisions_ok(root: Path, n: int = 0) -> Path:
 class Run115Test(unittest.TestCase):
     def go(self, root, base, **kw):
         kw.setdefault("decisions", decisions_ok(root))
-        return m.run(TODAY, dry_run=True, base=base, state_dir=root / "state", out_dir=root / "out", **kw)
+        kw.setdefault("post", no_post)
+        kw.setdefault("dry_run", True)
+        return m.run(TODAY, base=base, state_dir=root / "state", out_dir=root / "out", **kw)
 
     def test_dry_run_reads_fake_tree_and_writes_only_state_and_output(self):
         with tempfile.TemporaryDirectory() as t:
@@ -83,14 +89,14 @@ class Run115Test(unittest.TestCase):
             self.assertEqual(by["n03"]["index_rows"], 1)          # 『（今後）』の行は数えない
             self.assertEqual(by["n04"]["matched"], 2)
             self.assertEqual(by["n05"]["waiting"], 1)              # 12/20 に送って3日・返事なし
-            self.assertEqual(by["n07"]["status"], "manual")
+            self.assertEqual(by["n07"]["status"], "ok")
             self.assertEqual(by["n08"]["status"], "skip")
-            self.assertEqual(rec["result"], "partial")
-            self.assertTrue((root / "state/latest.json").is_file())
+            self.assertEqual(rec["result"], "success")
+            self.assertTrue((root / "state/latest_dry.json").is_file())
             self.assertTrue((root / "out/dryrun_20261223_summary.md").is_file())
-            self.assertIn("送っていません", (root / "out/dryrun_20261223_slack_draft.txt").read_text(encoding="utf-8"))
+            self.assertIn("#consult", (root / "out/dryrun_20261223_slack.txt").read_text(encoding="utf-8"))
             # 実行記録に相手の名前は書かない
-            self.assertNotIn("架空工務店", (root / "state/latest.json").read_text(encoding="utf-8"))
+            self.assertNotIn("架空工務店", (root / "state/latest_dry.json").read_text(encoding="utf-8"))
 
     def test_waiting_only_when_last_repair_message_is_sent_and_old_enough(self):
         with tempfile.TemporaryDirectory() as t:
@@ -115,7 +121,7 @@ class Run115Test(unittest.TestCase):
             self.assertIsNone(by["n02"]["repair"])
             self.assertEqual(by["n05"]["status"], "failed")
             self.assertFalse((root / "out").exists())             # 読めない物の要約は残さない
-            self.assertIn("読めなかった", m.slack_draft(TODAY, [], [], True))
+            self.assertEqual([c for c, _, _ in m.slack_messages(TODAY, [], [], True)], ["ops"])
 
     def test_unreadable_file_is_partial_and_empty_base_is_not_zero(self):
         with tempfile.TemporaryDirectory() as t:
@@ -143,15 +149,48 @@ class Run115Test(unittest.TestCase):
             self.assertIsNone(m.load_standards(root / "d.json")["decisions"])
             self.assertEqual(m.load_standards(decisions_ok(root, 2))["decisions"], 2)
 
-    def test_real_run_is_refused(self):
-        with self.assertRaises(SystemExit):
-            m.run(TODAY, dry_run=False)
+    def test_real_run_posts_report_and_consult_once_per_day(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            base = make_tree(root)
+            sent = []
+            post = lambda ch, color, text: sent.append((ch, text)) or True
+            rec = self.go(root, base, dry_run=False, post=post)
+            self.assertEqual([c for c, _ in sent], ["report", "consult"])
+            self.assertEqual(rec["writes"]["slack"], 2)
+            self.assertIn("架空工務店", sent[1][1])
+            self.assertNotIn("屋根", sent[0][1] + sent[1][1])  # 要旨・本文は Slack に出さない
+            self.assertIn("次: 人判断のみ", sent[1][1])
+            self.go(root, base, dry_run=False, post=post)       # 同じ日は重ねない
+            self.assertEqual(len(sent), 2)
+            self.assertTrue((root / "out/20261223_summary.md").is_file())
+
+    def test_no_consult_without_waiting_and_word_only_partner_goes_to_check(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            base = make_tree(root, prop=PROPERTY_MD.replace("架空工務店", "別の相手"))
+            sent = []
+            rec = self.go(root, base, dry_run=False, post=lambda ch, color, text: sent.append((ch, text)) or True)
+            by = {s["node"]: s for s in rec["steps"]}
+            self.assertEqual((by["n05"]["waiting"], by["n05"]["to_check"], by["n05"]["check_waiting"]), (0, 1, 1))
+            self.assertEqual([c for c, _ in sent], ["report"])
+            self.assertIn("要確認", sent[0][1])
+
+    def test_failed_post_is_failed_and_retried(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            base = make_tree(root)
+            rec = self.go(root, base, dry_run=False, post=lambda *_a: False)
+            self.assertEqual(rec["result"], "failed")
+            sent = []
+            self.go(root, base, dry_run=False, post=lambda ch, *_a: sent.append(ch) or True)
+            self.assertEqual(sent, ["report", "consult"])
 
     def test_base_dir_prefers_env(self):
         self.assertEqual(m.base_dir({"YORITOORI_BASE_PATH": "/x/y"}), Path("/x/y"))
         self.assertTrue(str(m.base_dir({"JARVIS_ONEDRIVE_ROOT": "/r"})).startswith("/r/"))
 
-    def test_module_has_no_network_or_process_calls(self):
+    def test_module_has_no_network_calls(self):
         tree = ast.parse(Path(m.__file__).read_text(encoding="utf-8"))
         names = set()
         for n in ast.walk(tree):
@@ -159,11 +198,13 @@ class Run115Test(unittest.TestCase):
                 names |= {a.name.split(".")[0] for a in n.names}
             elif isinstance(n, ast.ImportFrom):
                 names.add((n.module or "").split(".")[0])
-        self.assertFalse(names & {"requests", "urllib", "subprocess", "http", "socket", "supabase", "smtplib", "googleapiclient"})
+        self.assertFalse(names & {"requests", "urllib", "http", "socket", "supabase", "smtplib", "googleapiclient"})
 
     def test_secret_like_text_is_not_written(self):
         with tempfile.TemporaryDirectory() as t:
-            n06, n09 = m.write_outputs("x sk-abcdefghijklmnop", "ok", TODAY, Path(t) / "out", True)
+            msgs = [("report", "green", "sk-abcdefghijklmnop")]
+            n06 = m.write_summary("ok", msgs, TODAY, Path(t) / "out", False)
+            n09 = m.report(msgs, TODAY, Path(t) / "state", False, no_post)
             self.assertEqual((n06["status"], n09["status"]), ("failed", "failed"))
             self.assertFalse((Path(t) / "out").exists())
 
@@ -201,7 +242,7 @@ class FlowJsonTest(unittest.TestCase):
 
     def test_every_undecided_node_names_a_question_that_exists(self):
         qs = {u["id"] for u in self.flow["unconfirmed"]}
-        self.assertTrue({f"U{i}" for i in range(1, 8)} <= qs)
+        self.assertTrue({f"D{i}" for i in range(2, 9)} <= {d["id"] for d in self.flow["decided"]})
         for n in self.flow["nodes"]:
             refs = set(re.findall(r"U\d+", n["confirmed"] + n["decision"]))
             self.assertLessEqual(refs, qs, n["id"])
@@ -211,12 +252,11 @@ class FlowJsonTest(unittest.TestCase):
             if u["id"].startswith("U"):
                 self.assertRegex(u["note"], r"A .*B .*")        # 選択肢つき
 
-    def test_state_is_draft_and_review_html_marks_colors(self):
-        self.assertEqual(self.flow["state"], "draft")
+    def test_no_undecided_left_and_review_html_renders(self):
+        self.assertFalse([n["id"] for n in self.flow["nodes"] if not n["confirmed"].startswith("確定")])
+        self.assertNotIn(("n07", "n08"), {(e["from"], e["to"]) for e in self.flow["edges"]})  # 反映はしない
         h = m.review_html(self.flow)
-        self.assertIn(m.COLORS["未決"][0], h)
-        self.assertIn(m.COLORS["仮置き"][0], h)
-        self.assertIn("U7", h)
+        self.assertIn(m.COLORS["確定"][0], h)
 
     def test_no_secret_or_private_names_in_flow(self):
         body = m.FLOW.read_text(encoding="utf-8")
