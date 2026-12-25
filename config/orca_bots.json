@@ -1,5 +1,5 @@
 {
-  "exported_at": "2026-12-19T08:31:36+09:00",
+  "exported_at": "2026-12-26T07:01:52+09:00",
   "source": "orca bot list --json（scripts/jarvis_orca_bots_export.py）",
   "note": "番号・名前・持ち場・担当する室だけ。SOUL.md の本文は公開リポに載せない",
   "bots": [
@@ -109,6 +109,15 @@
       "area": "俯瞰UI",
       "kind": "captain",
       "room": "800",
+      "paused": false
+    },
+    {
+      "code": "999",
+      "name": "☆999スーパーバイザー_アルテイシア",
+      "nickname": "アルテイシア",
+      "area": "スーパーバイザー",
+      "kind": "other",
+      "room": "",
       "paused": false
     }
   ]
