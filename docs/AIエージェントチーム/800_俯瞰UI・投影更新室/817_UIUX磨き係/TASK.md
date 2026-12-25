@@ -5,7 +5,7 @@
 | task_id | uiux-weekly-setup-20261206 |
 | agent_id | 817 |
 | executor | claude（800俯瞰UI_ポン隊長） |
-| status | queued |
+| status | done（2026-12-25 運用へ） |
 | started_at | |
 | finished_at | |
 
@@ -33,3 +33,9 @@
 - 試運転の結果: 2026-12-23（水）loopware・テーマ候補18件。result=partial（n03 の線引き未決のため）・writes 0・失敗0。記録は `~/git-repos/.jarvis_state/817/`。
 - 完了条件: [x] flow.json の未記入なし [x] テストが通る [x] 試運転1回（記録はリポの外） [ ] 未決 U6〜U9 の本人判断
 
+
+## 2026-12-25 運用へ（アイテム520）
+
+- 依頼: 松野さんの決定（大佐のおすすめどおり全部で本番へ）を反映。
+- やったこと: `morning`・`size`・`sunday-report` を追加、flow.json・文書・登録簿を運用に。隊長の手順（ホームの skills/uiux-polish）と金曜の定時の指示を直した。
+- 残り: [ ] 12/26 9:00 の実行記録を確かめる [ ] 1/1 12:00 の #report の日曜分を確かめる

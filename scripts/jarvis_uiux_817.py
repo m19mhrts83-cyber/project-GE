@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""817 UIUX磨き係 の試運転（dry-run）。AI は呼ばない。
+"""817 UIUX磨き係（運用・2026-12-25 松野さん決定）。AI は呼ばない。
 
-  python3 scripts/jarvis_uiux_817.py run --dry-run [--date YYYY-MM-DD]   # 1日分の流れを書かずに通す
-  python3 scripts/jarvis_uiux_817.py review [--out DIR]                   # 未決=赤・仮置き=黄の流れ図（HTML）
+  python3 scripts/jarvis_uiux_817.py morning                              # 朝の定時の実行記録を状態フォルダへ残す
+  python3 scripts/jarvis_uiux_817.py size --screens N [--new-part]        # 大きい変更か（大きい物は提案で止める）
+  python3 scripts/jarvis_uiux_817.py sunday-report [--date YYYY-MM-DD]    # 金曜に #report へ出す日曜分の本文（出さない）
+  python3 scripts/jarvis_uiux_817.py run --dry-run [--date YYYY-MM-DD]    # 1日分の流れを書かずに通す
+  python3 scripts/jarvis_uiux_817.py review [--out DIR]                   # 流れ図（HTML）
 
 作り直さない物（読むだけ）:
   採点表と今日のテーマ … scripts/jarvis_uiux_week.py（today・trend・score）
   好み帳 … docs/AIエージェントチーム/800_俯瞰UI・投影更新室/uiux_taste.md
   判断ログの写し … apps/jarvis-dashboard/data/agentDecisions.json
 
-試運転で「しない」こと: 送信・Slack の読み書き・Web 検索・PR・マージ・採点表への書き込み・
-Supabase（jarvis_uiux_loop.py は呼ばない）・ログイン・お金・削除・定時の登録。
+このスクリプトは送信・Slack の読み書き・Web 検索・PR・マージ・採点表への書き込み・Supabase・
+ログイン・お金・削除・定時の登録をしない。直し・PR・投稿は隊長ボット（Orca 定時）の仕事。
 書くのは状態フォルダ ~/git-repos/.jarvis_state/817/ だけ（実行記録と金曜の報告の下書き）。
 
 工程（flow.json と同じ番号）:
@@ -54,9 +57,18 @@ def step(nid: str, status: str, note: str, **data) -> dict:
 
 
 # ---------------- n01 ----------------
-def start(d: date) -> dict:
-    return step("n01", "ok", f"手で試運転（{d.isoformat()}・{week.WEEKDAYS[d.weekday()]}曜）。"
-                "朝9:00の定時は隊長が設定済みだが実物の起動は未確認（U4）", trigger="manual")
+def start(d: date, trigger: str = "manual") -> dict:
+    who = "朝9:00の定時" if trigger == "schedule" else "手で起動"
+    return step("n01", "ok", f"{who}（{d.isoformat()}・{week.WEEKDAYS[d.weekday()]}曜）", trigger=trigger)
+
+
+# ---------------- n03 の線（D3） ----------------
+BIG_SCREENS = 3
+
+
+def is_big(screens: int, new_part: bool) -> bool:
+    """画面3枚以上か新しい部品を作るなら大きい変更（提案だけで止める）。"""
+    return screens >= BIG_SCREENS or new_part
 
 
 # ---------------- n14 ----------------
@@ -82,17 +94,17 @@ def load_standards(taste: Path = TASTE, decisions: Path = DECISIONS_COPY) -> dic
 def news_step(d: date) -> dict:
     if d.weekday() != 0:
         return step("n13", "skip", "月曜だけの工程")
-    return step("n13", "skip", "試運転では Slack を読まない（ログインしない）。本番は orca slack read・:+1: の重みは保留（U5）")
+    return step("n13", "skip", "ここでは Slack を読まない。隊長が orca slack read で読む（:+1: の重みは保留 U5）")
 
 
 def research_step(d: date) -> dict:
     if d.weekday() != 0:
         return step("n11", "skip", "月曜だけの工程")
-    return step("n11", "skip", "試運転では Web 検索しない（15分・3〜5件の枠は本番の隊長が守る）")
+    return step("n11", "skip", "ここでは Web 検索しない（15分・3〜5件の枠は隊長が守る）")
 
 
 def proposals_step() -> dict:
-    return step("n12", "skip", "提案の置き場が未決（U7）。試運転では読まない・0件とも扱わない", proposals=None)
+    return step("n12", "skip", "提案は Orca の札「UIUX提案」。隊長が朝に読む（ここでは読めない・0件とも扱わない）", proposals=None)
 
 
 # ---------------- n02 ----------------
@@ -119,14 +131,14 @@ def _theme_label(theme: dict) -> str:
 
 # ---------------- n03〜n05・n08・n09（人・工兵・PR は動かさない） ----------------
 def manual_steps(n02: dict) -> list[dict]:
-    big = ("大きい変更か小さいかの線引きが未決（U6）→ 試運転は判定しない。"
-           "本番は隊長がその日に決める" if n02.get("theme") else "テーマが無いので判定しない")
+    big = (f"画面{BIG_SCREENS}枚以上か新しい部品なら大きい（提案だけで止める）。隊長がテーマを決めて size で判定"
+           if n02.get("theme") else "テーマが無いので判定しない")
     return [
-        step("n03", "manual", big),
-        step("n04", "skip", "工兵の直し・PR・前後の画面は試運転では作らない"),
-        step("n05", "skip", "点検・マージは試運転では行わない"),
+        step("n03", "ok" if n02.get("theme") else "skip", big),
+        step("n04", "skip", "工兵の直し・PR・前後の画面はこのスクリプトでは作らない（隊長の仕事）"),
+        step("n05", "skip", "点検・マージはこのスクリプトでは行わない（隊長の仕事）"),
         step("n08", "skip", "松野さんの指摘待ち（人）"),
-        step("n09", "skip", "log-fix は DB に書くので試運転では呼ばない"),
+        step("n09", "skip", "log-fix は DB に書くのでここでは呼ばない"),
     ]
 
 
@@ -187,8 +199,26 @@ def report_draft(d: date, data: dict, n02: dict, standards: dict) -> tuple[dict,
     text = "\n".join(lines)
     if SECRET_RE.search(text):
         return step("n07", "failed", "下書きに秘密らしい文字列 → 出さない"), ""
-    return step("n07", "ok", "下書きを作った（送信・投稿はしない。金曜12:00の送り方・日曜分の出し方は仮置き U9）",
+    return step("n07", "ok", "下書きを作った（送信・投稿はしない。日曜分は sunday-report で金曜12:00に #report へ）",
                 chars=len(text), sent=0), text
+
+
+# ---------------- 日曜分（D4: 金曜12:00にまとめて #report） ----------------
+def sunday_report(d: date, data: dict) -> str:
+    """d 以前の直近の日曜の採点し直しを、#report に出す本文にする。無い・古い時は「無し」と書き、0点にしない。"""
+    sunday = d - timedelta(days=(d.weekday() + 1) % 7)
+    rows = week.trend(data)
+    now = [r for r in rows if r["date"] == sunday.isoformat()]
+    head = "【817 UIUX磨き：画面の使いやすさを毎日直す】"
+    if not now:
+        return f"{head}🟡途中｜件:—｜次:日曜の採点\n\n日曜（{sunday:%m/%d}）の採点し直しの記録がありません。"
+    cur = now[-1]["average"]
+    prev = [r for r in rows if r["date"] < sunday.isoformat()]
+    lines = [f"{head}✅済｜件:—｜次:来週の日曜", "", f"日曜（{sunday:%m/%d}）の採点し直し（平均・100点換算）"]
+    for key, label in (("japan", "日本"), ("world", "世界")):
+        before = prev[-1]["average"][key] if prev else None
+        lines.append(f"・{label} " + (f"{before} → {cur[key]}" if before is not None else f"{cur[key]}"))
+    return "\n".join(lines)
 
 
 # ---------------- 終わり方・実行 ----------------
@@ -201,11 +231,12 @@ def finish(steps: list[dict]) -> str:
 
 
 def run(d: date, *, dry_run: bool, state_dir: Path = DEFAULT_STATE, scorecard: Path = week.SCORECARD,
-        repo: Path = REPO, taste: Path = TASTE, decisions: Path = DECISIONS_COPY, write: bool = True) -> dict:
+        repo: Path = REPO, taste: Path = TASTE, decisions: Path = DECISIONS_COPY, write: bool = True,
+        trigger: str = "manual") -> dict:
     if not dry_run:
-        raise SystemExit("本番の実行はまだ受け付けません（--dry-run だけ。本番の出し方は未決 U8）")
+        raise SystemExit("run は --dry-run だけ（直し・PR・投稿は隊長がする。朝の記録は morning）")
     run_id = now_jst().strftime("%Y%m%dT%H%M%S") + "_" + uuid4().hex[:8]
-    steps = [start(d)]
+    steps = [start(d, trigger)]
     standards = load_standards(taste, decisions)
     steps.append(standards)
     steps += [news_step(d), research_step(d), proposals_step()]
@@ -224,7 +255,8 @@ def run(d: date, *, dry_run: bool, state_dir: Path = DEFAULT_STATE, scorecard: P
         n07, draft = report_draft(d, data, n02, standards)
         steps.append(n07)
     steps.sort(key=lambda s: int(s["node"][1:]))
-    rec = {"run_id": run_id, "at": now_jst().isoformat(timespec="seconds"), "mode": "dry", "date": d.isoformat(),
+    rec = {"run_id": run_id, "at": now_jst().isoformat(timespec="seconds"),
+           "mode": "morning" if trigger == "schedule" else "dry", "trigger": trigger, "date": d.isoformat(),
            "steps": steps, "result": finish(steps),
            "writes": {"slack": 0, "supabase": 0, "scorecard": 0, "repo": 0, "pr": 0, "network": 0}}
     if write:
@@ -261,7 +293,7 @@ def review_html(flow: dict) -> str:
         f'<li>{num[e["from"]]} → {num[e["to"]]} {html.escape(e.get("condition", ""))}'
         f'（{html.escape(e.get("kind", ""))}）</li>' for e in flow["edges"])
     qs = "".join(f'<li><b>{html.escape(u["id"])}</b> {html.escape(u["item"])}'
-                 f'<div class="c">{html.escape(u.get("note", ""))}</div></li>' for u in flow["unconfirmed"])
+                 f'<div class="c">{html.escape(u.get("note", ""))}</div></li>' for u in flow["unconfirmed"]) or "<li>なし</li>"
     return f"""<!doctype html><meta charset="utf-8"><title>817 UIUX磨き係 流れ図（未決=赤・仮置き=黄）</title>
 <style>body{{font-family:-apple-system,sans-serif;max-width:760px;margin:16px auto;padding:0 12px}}
 .n{{border:2px solid;border-radius:8px;padding:8px 10px;margin:8px 0}}.s{{font-size:12px;color:#444}}.c{{font-size:12px;color:#222}}
@@ -287,14 +319,30 @@ def main(argv=None) -> int:
     r.add_argument("--dry-run", action="store_true")
     r.add_argument("--date", default=None, help="YYYY-MM-DD（既定は今日・JST）")
     r.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
+    mo = sub.add_parser("morning")
+    mo.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
+    z = sub.add_parser("size")
+    z.add_argument("--screens", type=int, required=True)
+    z.add_argument("--new-part", action="store_true")
+    sr = sub.add_parser("sunday-report")
+    sr.add_argument("--date", default=None)
     v = sub.add_parser("review")
     v.add_argument("--out", type=Path, default=DEFAULT_STATE / "review")
     args = ap.parse_args(argv)
     if args.cmd == "review":
         print(write_review(args.out))
         return 0
-    d = date.fromisoformat(args.date) if args.date else now_jst().date()
-    rec = run(d, dry_run=args.dry_run, state_dir=args.state_dir)
+    if args.cmd == "size":
+        print("big（提案だけで止める）" if is_big(args.screens, args.new_part) else "small（直して PR）")
+        return 0
+    d = date.fromisoformat(args.date) if getattr(args, "date", None) else now_jst().date()
+    if args.cmd == "sunday-report":
+        print(sunday_report(d, week.load(week.SCORECARD)))
+        return 0
+    if args.cmd == "morning":
+        rec = run(d, dry_run=True, state_dir=args.state_dir, trigger="schedule")
+    else:
+        rec = run(d, dry_run=args.dry_run, state_dir=args.state_dir)
     for s in rec["steps"]:
         print(f"{s['node']} [{s['status']}] {s['note']}")
     print(f"result={rec['result']} run_id={rec['run_id']} writes={rec['writes']}")

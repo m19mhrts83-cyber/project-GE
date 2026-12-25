@@ -9,8 +9,8 @@
   "flow_json_path": "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json",
   "title": "UI/UX 磨き係：毎日1テーマで3アプリを磨くフロー（設計案）",
   "purpose": "Jarvis ダッシュボード・KURASHIFT・ループウェアの UI/UX を毎日1テーマずつ磨く。テーマは採点表の『項目別の改善ポイント』か、まだ磨いていないページ1枚。直した軸を採点し直して点数の推移を残す。新しい台帳は作らない。",
-  "version": "2026-12-23 試運転版（毎日1テーマ版に試運転と未決の印を追加）",
-  "reference_date": "2026-12-23",
+  "version": "2026-12-25 運用版（未決 U6〜U9 を松野さんが決定）",
+  "reference_date": "2026-12-25",
   "state": "draft",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -35,25 +35,25 @@
     "actor": "プログラム",
     "executor": "Orca 定時",
     "runtime_ai": false,
-    "implementation": "未確認",
-    "implementation_raw": "未確認",
+    "implementation": "稼働",
+    "implementation_raw": "稼働",
     "implementation_memo": "",
-    "confirmed": "未決（U4・定時の実物の起動と起動記録の置き場 U8）",
-    "run_state": "未検証",
+    "confirmed": "確定（D5・朝の実行記録を状態フォルダへ残す）",
+    "run_state": "成功",
     "artifacts": [],
     "uses": [],
     "plain_title": "毎朝、隊長が起きる",
     "trigger": "毎朝 9:00",
     "input": "なし",
-    "process": "定時で隊長（Claude）を起動する。",
-    "output": "起動記録",
+    "process": "定時で隊長（Claude）を起動する。最初に scripts/jarvis_uiux_817.py morning で実行記録を .jarvis_state/817/ に残す。",
+    "output": "起動記録（.jarvis_state/817/latest.json）",
     "screen": "なし",
     "report": "なし",
     "success": "隊長が起動",
     "partial": "起動はしたが今日の札が出ない",
     "failure": "起動しない → 気づいた時に隊長が手で起こす",
     "decision": "なし",
-    "evidence": "定時は隊長が設定済みと記録（2026-12-08）。試運転は手で起動（n01 ok）"
+    "evidence": "隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR）。記録は jarvis_uiux_817.py morning（2026-12-25 追加・定時の起動ではこれから）"
    },
    {
     "id": "n02",
@@ -64,8 +64,8 @@
     "actor": "AI",
     "executor": "隊長（Claude）＋ scripts/jarvis_uiux_week.py today（試運転は scripts/jarvis_uiux_817.py）",
     "runtime_ai": true,
-    "implementation": "試運転",
-    "implementation_raw": "試運転",
+    "implementation": "稼働",
+    "implementation_raw": "稼働",
     "implementation_memo": "",
     "confirmed": "確定（D1・道具は既存の today）",
     "run_state": "成功",
@@ -82,36 +82,36 @@
     "partial": "大きい物を小さく切って選んだ",
     "failure": "候補が出ない／採点表が読めない → 読み取り失敗を『基準なし』とせず止めて報告",
     "decision": "どれを選ぶか（隊長）",
-    "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。jarvis_uiux_week.py today を読むだけで先頭の候補を出せた"
+    "evidence": "隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR）"
    },
    {
     "id": "n03",
     "source_id": "n03",
     "number": 3,
     "lane": "main",
-    "title": "大きい変更は2〜3案を Nody に出す",
+    "title": "大きい変更は提案だけで止める",
     "actor": "AI",
     "executor": "隊長＋ scripts/jarvis_uiux_loop.py put",
     "runtime_ai": true,
-    "implementation": "試運転",
-    "implementation_raw": "試運転",
+    "implementation": "稼働",
+    "implementation_raw": "稼働",
     "implementation_memo": "",
-    "confirmed": "未決（U6・大きい変更の線引き）",
-    "run_state": "一部",
+    "confirmed": "確定（D3・2026-12-25 松野さん）",
+    "run_state": "成功",
     "artifacts": [],
     "uses": [],
-    "plain_title": "大きい物は案を見てもらう",
-    "trigger": "工程2の後（見た目が大きく変わる物だけ）",
+    "plain_title": "大きい物は案を出して待つ",
+    "trigger": "工程2の後（画面3枚以上か新しい部品の時）",
     "input": "選んだ改善ポイント",
-    "process": "2〜3案を作り Nody /uiux に出す。小さい物は出さず工程4へ。",
+    "process": "画面3枚以上か新しい部品を作る物は大きい。2〜3案を Nody /uiux に出して止め、直しは松野さんが選んでから。小さい物は工程4へ。判定は jarvis_uiux_817.py size。",
     "output": "案（良い／違う／迷う）",
     "screen": "Nody /uiux",
     "report": "なし",
-    "success": "松野さんが案を選んだ",
-    "partial": "案に反応なし → 隊長の第一案で進め、その旨を報告に書く",
-    "failure": "出せない → 小さい版に絞って工程4へ",
+    "success": "案を出して止めた（選ばれたら工程4へ）",
+    "partial": "案に反応なし → 作らずに待つ",
+    "failure": "出せない → 次の同じアプリの日に回す",
     "decision": "案の選択（松野さん）",
-    "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。線引きが無いので判定せず manual"
+    "evidence": "線は 2026-12-25 に決定。案を Nody に出して選んでもらう流れは 12/7〜8 に実施"
    },
    {
     "id": "n04",
@@ -122,11 +122,11 @@
     "actor": "AI",
     "executor": "工兵（Sonnet。見た目の設計が重い時だけ Opus）",
     "runtime_ai": true,
-    "implementation": "未着手",
-    "implementation_raw": "未着手",
+    "implementation": "稼働",
+    "implementation_raw": "稼働",
     "implementation_memo": "",
-    "confirmed": "仮置き（大佐の設計案。工兵と PR は試運転で動かさない・U2）",
-    "run_state": "未検証",
+    "confirmed": "確定（小さい変更の直し。大きい物は D3 で提案止まり）",
+    "run_state": "成功",
     "artifacts": [],
     "uses": [],
     "plain_title": "直して前後の画面を撮る",
@@ -140,7 +140,7 @@
     "partial": "画面が一部しか撮れない",
     "failure": "チェックが通らない・終わらない → 次の同じアプリの日に持ち越して報告に書く",
     "decision": "なし",
-    "evidence": "試運転では skip"
+    "evidence": "隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR）"
    },
    {
     "id": "n05",
@@ -151,11 +151,11 @@
     "actor": "AI",
     "executor": "隊長（Claude）",
     "runtime_ai": true,
-    "implementation": "未着手",
-    "implementation_raw": "未着手",
+    "implementation": "稼働",
+    "implementation_raw": "稼働",
     "implementation_memo": "",
-    "confirmed": "仮置き（大佐の設計案。点検・マージは試運転で動かさない・U2）",
-    "run_state": "未検証",
+    "confirmed": "確定（62_ の線引き）",
+    "run_state": "成功",
     "artifacts": [],
     "uses": [],
     "plain_title": "点検して本番に出す",
@@ -169,7 +169,7 @@
     "partial": "直しを戻した",
     "failure": "点検で不合格 → 工程4へ戻す（条件付き）",
     "decision": "マージしてよいか（隊長・62_の線引き）",
-    "evidence": "試運転では skip"
+    "evidence": "隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR）"
    },
    {
     "id": "n06",
@@ -180,8 +180,8 @@
     "actor": "AI",
     "executor": "隊長（Claude）＋ scripts/jarvis_uiux_week.py score・mark（試運転は見るだけ）",
     "runtime_ai": true,
-    "implementation": "試運転",
-    "implementation_raw": "試運転",
+    "implementation": "稼働",
+    "implementation_raw": "稼働",
     "implementation_memo": "",
     "confirmed": "確定（D1・採点の道具は既存の score）",
     "run_state": "成功",
@@ -198,7 +198,7 @@
     "partial": "保存はできたが画面は未確認",
     "failure": "書けない → 報告に書く",
     "decision": "何点にするか（隊長。理由は --note に残す）",
-    "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。採点表のコピーで score が通るかだけ確かめ、保存しない"
+    "evidence": "隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR）・採点表の更新 PR"
    },
    {
     "id": "n07",
@@ -212,22 +212,22 @@
     "implementation": "試運転",
     "implementation_raw": "試運転",
     "implementation_memo": "",
-    "confirmed": "仮置き（金曜12:00の送り方・日曜分の出し方 U9）",
+    "confirmed": "確定（D4・日曜分は金曜12:00にまとめて #report）",
     "run_state": "成功",
     "artifacts": [],
     "uses": [],
     "plain_title": "金曜に結果と点数の推移を知らせる",
     "trigger": "金 12:00",
-    "input": "今週の PR・画面・点数の推移（trend）・次の候補・参考にした事例（工程11の控え）・取り入れたニュース（工程13の控え）",
-    "process": "直した物・画面・次の候補に、trend で出した点数の推移（アプリ別と平均。週の初めからの変化）を足して報告する。参考にした事例を1〜3件、取り入れたニュースがあればそれも載せる（何を参考にしたか短く）。詳しくはスレッド。PR には自分のデータの画面を貼らない。",
-    "output": "#report の投稿",
+    "input": "今週の PR・画面・点数の推移（trend）・次の候補・参考にした事例（工程11の控え）・取り入れたニュース（工程13の控え）／日曜分は jarvis_uiux_817.py sunday-report",
+    "process": "週の報告（直した物・画面・次の候補・点数の推移・事例）は #ai-hub の協議スレッドへ。日曜の採点し直しの結果は同じ 12:00 に #report へ短く出す（jarvis_uiux_817.py sunday-report の本文）。PR には自分のデータの画面を貼らない。",
+    "output": "#ai-hub の投稿・#report の日曜分",
     "screen": "なし",
-    "report": "Slack #report",
+    "report": "Slack #report（日曜分）・#ai-hub",
     "success": "投稿できた",
     "partial": "投稿は出たが画面や事例が欠けた",
     "failure": "投稿できない → 隊長が手元に残して翌営業日に再送",
     "decision": "なし",
-    "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。点数の推移の下書きを状態フォルダに作った（送信0）"
+    "evidence": "2026-12-25 定時の指示を直した。新しい形の投稿はこれから"
    },
    {
     "id": "n08",
@@ -267,8 +267,8 @@
     "actor": "AI",
     "executor": "隊長＋ scripts/jarvis_uiux_loop.py log-fix",
     "runtime_ai": true,
-    "implementation": "未着手",
-    "implementation_raw": "未着手",
+    "implementation": "未確認",
+    "implementation_raw": "未確認",
     "implementation_memo": "",
     "confirmed": "仮置き（log-fix は DB に書くので試運転で呼ばない・U2）",
     "run_state": "未検証",
@@ -296,10 +296,10 @@
     "actor": "AI",
     "executor": "隊長（Claude）＋ scripts/jarvis_uiux_week.py score・trend",
     "runtime_ai": true,
-    "implementation": "試運転",
-    "implementation_raw": "試運転",
+    "implementation": "稼働",
+    "implementation_raw": "稼働",
     "implementation_memo": "",
-    "confirmed": "仮置き（日曜分の報告を金曜にまとめる U9）",
+    "confirmed": "確定（D4・結果は金曜にまとめる）",
     "run_state": "成功",
     "artifacts": [],
     "uses": [],
@@ -314,7 +314,7 @@
     "partial": "一部のアプリだけ採点",
     "failure": "採点できない → 次の日曜に持ち越して報告に書く",
     "decision": "ルール案の採用（松野さん）",
-    "evidence": "2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。日曜は3アプリの推移の表を出せた"
+    "evidence": "2026-12-13・12-20 の日曜の採点し直し（日誌・採点表の PR）"
    },
    {
     "id": "n11",
@@ -325,8 +325,8 @@
     "actor": "AI",
     "executor": "隊長（Claude）＋ Web 検索",
     "runtime_ai": true,
-    "implementation": "未着手",
-    "implementation_raw": "未着手",
+    "implementation": "未確認",
+    "implementation_raw": "未確認",
     "implementation_memo": "",
     "confirmed": "仮置き（15分・3〜5件の枠は設計案どおり）",
     "run_state": "未検証",
@@ -352,19 +352,19 @@
     "lane": "main",
     "title": "松野さんの提案を受ける",
     "actor": "AI",
-    "executor": "隊長（Claude）。提案は松野さん → 大佐経由で届く",
+    "executor": "隊長（Claude）。提案は松野さん → 大佐が Orca の札「UIUX提案」で置く",
     "runtime_ai": true,
-    "implementation": "未着手",
-    "implementation_raw": "未着手",
+    "implementation": "未確認",
+    "implementation_raw": "未確認",
     "implementation_memo": "",
-    "confirmed": "未決（U7・提案の置き場）",
+    "confirmed": "確定（D6・提案は Orca の札「UIUX提案」）",
     "run_state": "未検証",
     "artifacts": [],
     "uses": [],
-    "plain_title": "松野さんの『これ良さそう』を受ける",
+    "plain_title": "「UIUX提案」の札を読む",
     "trigger": "随時（番頭さんの UI/UX ニュースを見た松野さんの『これ良さそう』が大佐経由で届いた時）",
-    "input": "松野さんの提案（ニュースの該当部分）",
-    "process": "届いた提案を次の朝の候補の一番上に置く。その日のアプリでなくても、小さい物は割り込ませて直す。",
+    "input": "題に「UIUX提案」の付いた Orca の札",
+    "process": "朝に「UIUX提案」の札を読み、次の候補の一番上に置く。小さい物はその日のアプリでなくても割り込ませる。大きい物は提案で止める。",
     "output": "候補の先頭の更新",
     "screen": "なし",
     "report": "なし",
@@ -383,10 +383,10 @@
     "actor": "AI",
     "executor": "隊長（Claude）＋ orca slack read（読むだけ）",
     "runtime_ai": true,
-    "implementation": "未着手",
-    "implementation_raw": "未着手",
+    "implementation": "未確認",
+    "implementation_raw": "未確認",
     "implementation_memo": "",
-    "confirmed": "未決（U5・:+1: が読めるまで保留）",
+    "confirmed": "仮置き（U5・:+1: が読めるまで重み付けは保留）",
     "run_state": "未検証",
     "artifacts": [],
     "uses": [],
@@ -465,9 +465,9 @@
    {
     "from": "n02",
     "to": "n03",
-    "condition": "大きい変更の時だけ",
+    "condition": "画面3枚以上か新しい部品の時だけ",
     "kind": "branch",
-    "status": "未決"
+    "status": "確定"
    },
    {
     "from": "n02",
@@ -479,9 +479,9 @@
    {
     "from": "n03",
     "to": "n04",
-    "condition": "",
-    "kind": "normal",
-    "status": "未決"
+    "condition": "松野さんが案を選んだ時だけ",
+    "kind": "branch",
+    "status": "確定"
    },
    {
     "from": "n04",
@@ -562,14 +562,14 @@
     "to": "n02",
     "condition": "次の朝の候補の一番上に置く",
     "kind": "branch",
-    "status": "未決"
+    "status": "確定"
    },
    {
     "from": "n12",
     "to": "n04",
     "condition": "小さい物だけ（その日のアプリでなくても割り込ませる）",
     "kind": "branch",
-    "status": "未決"
+    "status": "確定"
    },
    {
     "from": "n14",
@@ -581,18 +581,16 @@
   ],
   "decided": [
    "D1 毎日1テーマ。月・木 dashboard／火・金 kurashift／水・土 loopware／日 採点し直しと点数の推移。直した軸は採点し直して日付つきで残す。金曜12:00の #report は週1のまま点数の推移を入れる（2026-12-08 松野さん）",
-   "D2 817 は作り直さない。採点・今日のテーマ・推移は既存の jarvis_uiux_week.py、好み帳・log-fix は jarvis_uiux_loop.py。試運転は読むだけで、状態フォルダ ~/git-repos/.jarvis_state/817/ だけに書く"
+   "D2 817 は作り直さない。採点・今日のテーマ・推移は既存の jarvis_uiux_week.py、好み帳・log-fix は jarvis_uiux_loop.py。試運転は読むだけで、状態フォルダ ~/git-repos/.jarvis_state/817/ だけに書く",
+   "D3 大きい変更＝画面3枚以上か新しい部品。大きい物は提案だけで止める",
+   "D4 日曜の採点し直しの結果は金曜12:00にまとめて #report へ",
+   "D5 朝の定時の実行記録を状態フォルダ .jarvis_state/817/ へ残す",
+   "D6 提案は Orca の札に「UIUX提案」と付けて置く"
   ],
   "unconfirmed": [
    "U1 隊長の名前はポン隊長（ボット名 800俯瞰UI_ポン隊長）に決定済み（2026-12-06）",
    "U2 毎日版の図（この flow.json）の松野さんの確認は後追い",
-   "U3 報告先 #report でよいか（松野さん確認待ち）",
-   "U4 定時（毎朝9:00・金12:00）は隊長が設定を変更済み（2026-12-08 の依頼による。実物の起動は未確認）。毎日版の実行は未検証",
-   "U5 news チャンネルは orca slack read で直近7日を直接読む。松野さんの :+1: の重み付け（:-1: は外す）は、今は orca slack read でリアクションが見えないため、読めるようになるまで保留",
-   "U6 n03 大きい変更と小さい変更の線引き（2〜3案を Nody に出すかの基準）",
-   "U7 n12 松野さんの提案の置き場（大佐経由で届いた提案を、隊長が朝にどこで見るか）",
-   "U8 n01 朝の定時が起きた記録をどこに残すか（今は残らない）",
-   "U9 n07・n10 日曜の採点し直しの結果を、いつ #report に出すか（今は金曜にまとめる仮置き）"
+   "U5 news チャンネルは orca slack read で直近7日を直接読む。松野さんの :+1: の重み付け（:-1: は外す）は、今は orca slack read でリアクションが見えないため、読めるようになるまで保留"
   ],
   "acceptance": [],
   "review_log": [
@@ -602,6 +600,15 @@
     "decided_by": "なし（本人の判断はまだ。確認は後追い）",
     "why": "本人の理由の記載なし（補作しない）",
     "by": "Miss Lemon（Claude Code）",
+    "source_url": "",
+    "pr": ""
+   },
+   {
+    "date": "2026-12-25",
+    "change": "運用版。未決 U6〜U9 を決定 D3〜D6 に置き換え、動いている工程を稼働にした。登録簿の段階を運用へ",
+    "decided_by": "松野さん（大佐のおすすめどおり全部で本番へ）",
+    "why": "本人の理由の記載なし（補作しない）",
+    "by": "Claude Code（アイテム520）",
     "source_url": "",
     "pr": ""
    }
@@ -636,35 +643,36 @@
    "actor_unconfirmed": 0,
    "unfilled_nodes": 0,
    "by_impl": {
-    "未着手": 7,
+    "未着手": 1,
     "器だけ": 0,
-    "試運転": 6,
-    "稼働": 0,
+    "試運転": 2,
+    "稼働": 7,
     "手動": 0,
-    "未確認": 1
+    "未確認": 4
    },
    "by_kind": {
-    "normal": 11,
-    "branch": 6,
+    "normal": 10,
+    "branch": 7,
     "retry": 2,
     "next_run": 1
    }
   }
  },
  "mermaid": {
-  "normal": "flowchart TD\n  subgraph L0[\"毎日1テーマの磨きサイクル（月・木 dashboard／火・金 kurashi…\"]\n    n_n01[\"1 ⚙️ 毎朝9:00に隊長を起こす\"]\n    n_n02[\"2 🤖 今日のアプリとテーマを1つ選ぶ\"]\n    n_n03[\"3 🤖 大きい変更は2〜3案を Nody に出す\"]\n    n_n04[\"4 🤖 工兵が直して PR、前後の画面を撮る\"]\n    n_n05[\"5 🤖 隊長が点検してマージ\"]\n    n_n06[\"6 🤖 触った軸を採点し直し、済みと点数を残す\"]\n    n_n07[\"7 🤖 金曜12:00に ＃report へ報告\"]\n    n_n08[\"8 👤 松野さんが見て指摘する\"]\n    n_n09[\"9 🤖 指摘を記録し、早めに直す\"]\n    n_n10[\"10 🤖 日曜：3アプリを採点し直し、点数の推移を見る\"]\n    n_n11[\"11 🤖 週の初めの調べ（月曜、テーマを選ぶ前）\"]\n    n_n12[\"12 🤖 松野さんの提案を受ける\"]\n    n_n13[\"13 🤖 月曜の調べの最初に news チャンネル を読む\"]\n    n_n14[\"14 ⚙️ 採用済み基準（好み帳・判断ログ）を読む\"]\n  end\n  start_([\"▶ きっかけ: 時間（毎朝9:00起動・金12:00報告）・毎朝9:00\"])\n  start_ --> n_n01\n  start_ --> n_n12\n  n_n01 -->|\"月曜だけ\"| n_n13\n  n_n01 -->|\"火〜土\"| n_n14\n  n_n13 --> n_n11\n  n_n11 --> n_n14\n  n_n02 -->|\"大きい変更の時だけ\"| n_n03\n  n_n02 -->|\"小さい変更\"| n_n04\n  n_n03 --> n_n04\n  n_n04 --> n_n05\n  n_n05 --> n_n06\n  n_n06 -->|\"金曜12:00にまとめて\"| n_n07\n  n_n07 --> n_n08\n  n_n08 -->|\"指摘が出た時\"| n_n09\n  n_n01 -->|\"日曜だけ\"| n_n10\n  n_n10 --> n_n07\n  n_n12 -->|\"次の朝の候補の一番上に置く\"| n_n02\n  n_n12 -->|\"小さい物だけ（その日のアプリで…\"| n_n04\n  n_n14 --> n_n02\n  subgraph OUT_[\"Slack の報告先\"]\n    ch_n_report{{\"📣 Slack #35;report\"}}\n  end\n  n_n07 -->|\"報告\"| ch_n_report\n  linkStyle 0 stroke:#0f766e,stroke-width:2px\n  linkStyle 1 stroke:#0f766e,stroke-width:2px\n  linkStyle 19 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  classDef human fill:#fde7c8,stroke:#b8741a,color:#3b2405\n  classDef ai fill:#e3dcfb,stroke:#6b4fd8,color:#21124d\n  classDef prog fill:#d6ecfa,stroke:#2a7ab8,color:#0b2a40\n  classDef ext fill:#d9f2e2,stroke:#2f8f57,color:#0d3320\n  classDef unk fill:#eeeeee,stroke:#888888,color:#222222,stroke-dasharray:4 3\n  classDef start fill:#ccfbf1,stroke:#0f766e,color:#073b36,stroke-width:2px\n  classDef reportnode stroke-width:3px\n  class start_ start\n  style ch_n_report fill:#ffffff,stroke:#15803d,color:#15803d,stroke-width:2px\n  class n_n08 human\n  class n_n02,n_n03,n_n04,n_n05,n_n06,n_n07,n_n09,n_n10,n_n11,n_n12,n_n13 ai\n  class n_n01,n_n14 prog\n  class n_n07 reportnode\n",
-  "all": "flowchart TD\n  subgraph L0[\"毎日1テーマの磨きサイクル（月・木 dashboard／火・金 kurashi…\"]\n    n_n01[\"1 ⚙️ 毎朝9:00に隊長を起こす\"]\n    n_n02[\"2 🤖 今日のアプリとテーマを1つ選ぶ\"]\n    n_n03[\"3 🤖 大きい変更は2〜3案を Nody に出す\"]\n    n_n04[\"4 🤖 工兵が直して PR、前後の画面を撮る\"]\n    n_n05[\"5 🤖 隊長が点検してマージ\"]\n    n_n06[\"6 🤖 触った軸を採点し直し、済みと点数を残す\"]\n    n_n07[\"7 🤖 金曜12:00に ＃report へ報告\"]\n    n_n08[\"8 👤 松野さんが見て指摘する\"]\n    n_n09[\"9 🤖 指摘を記録し、早めに直す\"]\n    n_n10[\"10 🤖 日曜：3アプリを採点し直し、点数の推移を見る\"]\n    n_n11[\"11 🤖 週の初めの調べ（月曜、テーマを選ぶ前）\"]\n    n_n12[\"12 🤖 松野さんの提案を受ける\"]\n    n_n13[\"13 🤖 月曜の調べの最初に news チャンネル を読む\"]\n    n_n14[\"14 ⚙️ 採用済み基準（好み帳・判断ログ）を読む\"]\n  end\n  start_([\"▶ きっかけ: 時間（毎朝9:00起動・金12:00報告）・毎朝9:00\"])\n  start_ --> n_n01\n  start_ --> n_n12\n  n_n01 -->|\"月曜だけ\"| n_n13\n  n_n01 -->|\"火〜土\"| n_n14\n  n_n13 --> n_n11\n  n_n11 --> n_n14\n  n_n02 -->|\"大きい変更の時だけ\"| n_n03\n  n_n02 -->|\"小さい変更\"| n_n04\n  n_n03 --> n_n04\n  n_n04 --> n_n05\n  n_n05 --> n_n06\n  n_n05 -.->|\"点検で不合格の時だけ\"| n_n04\n  n_n06 -->|\"金曜12:00にまとめて\"| n_n07\n  n_n07 --> n_n08\n  n_n08 -->|\"指摘が出た時\"| n_n09\n  n_n09 -.->|\"直しが要る時だけ\"| n_n04\n  n_n01 -->|\"日曜だけ\"| n_n10\n  n_n10 --> n_n07\n  n_n09 ==>|\"次の朝\"| n_n02\n  n_n12 -->|\"次の朝の候補の一番上に置く\"| n_n02\n  n_n12 -->|\"小さい物だけ（その日のアプリで…\"| n_n04\n  n_n14 --> n_n02\n  subgraph OUT_[\"Slack の報告先\"]\n    ch_n_report{{\"📣 Slack #35;report\"}}\n  end\n  n_n07 -->|\"報告\"| ch_n_report\n  linkStyle 0 stroke:#0f766e,stroke-width:2px\n  linkStyle 1 stroke:#0f766e,stroke-width:2px\n  linkStyle 22 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  classDef human fill:#fde7c8,stroke:#b8741a,color:#3b2405\n  classDef ai fill:#e3dcfb,stroke:#6b4fd8,color:#21124d\n  classDef prog fill:#d6ecfa,stroke:#2a7ab8,color:#0b2a40\n  classDef ext fill:#d9f2e2,stroke:#2f8f57,color:#0d3320\n  classDef unk fill:#eeeeee,stroke:#888888,color:#222222,stroke-dasharray:4 3\n  classDef start fill:#ccfbf1,stroke:#0f766e,color:#073b36,stroke-width:2px\n  classDef reportnode stroke-width:3px\n  class start_ start\n  style ch_n_report fill:#ffffff,stroke:#15803d,color:#15803d,stroke-width:2px\n  class n_n08 human\n  class n_n02,n_n03,n_n04,n_n05,n_n06,n_n07,n_n09,n_n10,n_n11,n_n12,n_n13 ai\n  class n_n01,n_n14 prog\n  class n_n07 reportnode\n",
-  "plain": "flowchart TD\n    n_n01[\"1 ⚙️ 毎朝、隊長が起きる\"]\n    n_n02[\"2 🤖 今日直す所を1つ選ぶ\"]\n    n_n03[\"3 🤖 大きい物は案を見てもらう\"]\n    n_n04[\"4 🤖 直して前後の画面を撮る\"]\n    n_n05[\"5 🤖 点検して本番に出す\"]\n    n_n06[\"6 🤖 点数を付け直して残す\"]\n    n_n07[\"7 🤖 金曜に結果と点数の推移を知らせる\"]\n    n_n08[\"8 👤 見て『ここ違う』を言う\"]\n    n_n09[\"9 🤖 指摘を記録して直す\"]\n    n_n10[\"10 🤖 日曜に点数を付け直す\"]\n    n_n11[\"11 🤖 月曜に事例を調べる\"]\n    n_n12[\"12 🤖 松野さんの『これ良さそう』を受ける\"]\n    n_n13[\"13 🤖 まず news チャンネル を読む\"]\n    n_n14[\"14 ⚙️ 好みの決まりを先に読む\"]\n  start_([\"▶ きっかけ: 毎朝 9:00\"])\n  start_ --> n_n01\n  start_ --> n_n12\n  n_n01 -->|\"月曜だけ\"| n_n13\n  n_n01 -->|\"火〜土\"| n_n14\n  n_n13 --> n_n11\n  n_n11 --> n_n14\n  n_n02 -->|\"大きい変更の時だけ\"| n_n03\n  n_n02 -->|\"小さい変更\"| n_n04\n  n_n03 --> n_n04\n  n_n04 --> n_n05\n  n_n05 --> n_n06\n  n_n06 -->|\"金曜12:00にまとめて\"| n_n07\n  n_n07 --> n_n08\n  n_n08 -->|\"指摘が出た時\"| n_n09\n  n_n01 -->|\"日曜だけ\"| n_n10\n  n_n10 --> n_n07\n  n_n12 -->|\"次の朝の候補の一番上に置く\"| n_n02\n  n_n12 -->|\"小さい物だけ（その日のアプリで…\"| n_n04\n  n_n14 --> n_n02\n  subgraph OUT_[\"Slack の報告先\"]\n    ch_n_report{{\"📣 Slack #35;report\"}}\n  end\n  n_n07 -->|\"報告\"| ch_n_report\n  linkStyle 0 stroke:#0f766e,stroke-width:2px\n  linkStyle 1 stroke:#0f766e,stroke-width:2px\n  linkStyle 19 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  classDef human fill:#fde7c8,stroke:#b8741a,color:#3b2405\n  classDef ai fill:#e3dcfb,stroke:#6b4fd8,color:#21124d\n  classDef prog fill:#d6ecfa,stroke:#2a7ab8,color:#0b2a40\n  classDef ext fill:#d9f2e2,stroke:#2f8f57,color:#0d3320\n  classDef unk fill:#eeeeee,stroke:#888888,color:#222222,stroke-dasharray:4 3\n  classDef start fill:#ccfbf1,stroke:#0f766e,color:#073b36,stroke-width:2px\n  classDef reportnode stroke-width:3px\n  class start_ start\n  style ch_n_report fill:#ffffff,stroke:#15803d,color:#15803d,stroke-width:2px\n  class n_n08 human\n  class n_n02,n_n03,n_n04,n_n05,n_n06,n_n07,n_n09,n_n10,n_n11,n_n12,n_n13 ai\n  class n_n01,n_n14 prog\n  class n_n07 reportnode\n"
+  "normal": "flowchart TD\n  subgraph L0[\"毎日1テーマの磨きサイクル（月・木 dashboard／火・金 kurashi…\"]\n    n_n01[\"1 ⚙️ 毎朝9:00に隊長を起こす\"]\n    n_n02[\"2 🤖 今日のアプリとテーマを1つ選ぶ\"]\n    n_n03[\"3 🤖 大きい変更は提案だけで止める\"]\n    n_n04[\"4 🤖 工兵が直して PR、前後の画面を撮る\"]\n    n_n05[\"5 🤖 隊長が点検してマージ\"]\n    n_n06[\"6 🤖 触った軸を採点し直し、済みと点数を残す\"]\n    n_n07[\"7 🤖 金曜12:00に ＃report へ報告\"]\n    n_n08[\"8 👤 松野さんが見て指摘する\"]\n    n_n09[\"9 🤖 指摘を記録し、早めに直す\"]\n    n_n10[\"10 🤖 日曜：3アプリを採点し直し、点数の推移を見る\"]\n    n_n11[\"11 🤖 週の初めの調べ（月曜、テーマを選ぶ前）\"]\n    n_n12[\"12 🤖 松野さんの提案を受ける\"]\n    n_n13[\"13 🤖 月曜の調べの最初に news チャンネル を読む\"]\n    n_n14[\"14 ⚙️ 採用済み基準（好み帳・判断ログ）を読む\"]\n  end\n  start_([\"▶ きっかけ: 時間（毎朝9:00起動・金12:00報告）・毎朝9:00\"])\n  start_ --> n_n01\n  start_ --> n_n12\n  n_n01 -->|\"月曜だけ\"| n_n13\n  n_n01 -->|\"火〜土\"| n_n14\n  n_n13 --> n_n11\n  n_n11 --> n_n14\n  n_n02 -->|\"画面3枚以上か新しい部品の時だけ\"| n_n03\n  n_n02 -->|\"小さい変更\"| n_n04\n  n_n03 -->|\"松野さんが案を選んだ時だけ\"| n_n04\n  n_n04 --> n_n05\n  n_n05 --> n_n06\n  n_n06 -->|\"金曜12:00にまとめて\"| n_n07\n  n_n07 --> n_n08\n  n_n08 -->|\"指摘が出た時\"| n_n09\n  n_n01 -->|\"日曜だけ\"| n_n10\n  n_n10 --> n_n07\n  n_n12 -->|\"次の朝の候補の一番上に置く\"| n_n02\n  n_n12 -->|\"小さい物だけ（その日のアプリで…\"| n_n04\n  n_n14 --> n_n02\n  subgraph OUT_[\"Slack の報告先\"]\n    ch_n_report{{\"📣 Slack #35;report\"}}\n    ch_n_ai_hub{{\"📣 Slack #35;ai-hub\"}}\n  end\n  n_n07 -->|\"報告\"| ch_n_report\n  n_n07 -->|\"合図\"| ch_n_ai_hub\n  linkStyle 0 stroke:#0f766e,stroke-width:2px\n  linkStyle 1 stroke:#0f766e,stroke-width:2px\n  linkStyle 19 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  linkStyle 20 stroke:#7c3aed,stroke-width:2px,stroke-dasharray:6 4\n  classDef human fill:#fde7c8,stroke:#b8741a,color:#3b2405\n  classDef ai fill:#e3dcfb,stroke:#6b4fd8,color:#21124d\n  classDef prog fill:#d6ecfa,stroke:#2a7ab8,color:#0b2a40\n  classDef ext fill:#d9f2e2,stroke:#2f8f57,color:#0d3320\n  classDef unk fill:#eeeeee,stroke:#888888,color:#222222,stroke-dasharray:4 3\n  classDef start fill:#ccfbf1,stroke:#0f766e,color:#073b36,stroke-width:2px\n  classDef reportnode stroke-width:3px\n  class start_ start\n  style ch_n_report fill:#ffffff,stroke:#15803d,color:#15803d,stroke-width:2px\n  style ch_n_ai_hub fill:#ffffff,stroke:#7c3aed,color:#7c3aed,stroke-width:2px\n  class n_n08 human\n  class n_n02,n_n03,n_n04,n_n05,n_n06,n_n07,n_n09,n_n10,n_n11,n_n12,n_n13 ai\n  class n_n01,n_n14 prog\n  class n_n07 reportnode\n",
+  "all": "flowchart TD\n  subgraph L0[\"毎日1テーマの磨きサイクル（月・木 dashboard／火・金 kurashi…\"]\n    n_n01[\"1 ⚙️ 毎朝9:00に隊長を起こす\"]\n    n_n02[\"2 🤖 今日のアプリとテーマを1つ選ぶ\"]\n    n_n03[\"3 🤖 大きい変更は提案だけで止める\"]\n    n_n04[\"4 🤖 工兵が直して PR、前後の画面を撮る\"]\n    n_n05[\"5 🤖 隊長が点検してマージ\"]\n    n_n06[\"6 🤖 触った軸を採点し直し、済みと点数を残す\"]\n    n_n07[\"7 🤖 金曜12:00に ＃report へ報告\"]\n    n_n08[\"8 👤 松野さんが見て指摘する\"]\n    n_n09[\"9 🤖 指摘を記録し、早めに直す\"]\n    n_n10[\"10 🤖 日曜：3アプリを採点し直し、点数の推移を見る\"]\n    n_n11[\"11 🤖 週の初めの調べ（月曜、テーマを選ぶ前）\"]\n    n_n12[\"12 🤖 松野さんの提案を受ける\"]\n    n_n13[\"13 🤖 月曜の調べの最初に news チャンネル を読む\"]\n    n_n14[\"14 ⚙️ 採用済み基準（好み帳・判断ログ）を読む\"]\n  end\n  start_([\"▶ きっかけ: 時間（毎朝9:00起動・金12:00報告）・毎朝9:00\"])\n  start_ --> n_n01\n  start_ --> n_n12\n  n_n01 -->|\"月曜だけ\"| n_n13\n  n_n01 -->|\"火〜土\"| n_n14\n  n_n13 --> n_n11\n  n_n11 --> n_n14\n  n_n02 -->|\"画面3枚以上か新しい部品の時だけ\"| n_n03\n  n_n02 -->|\"小さい変更\"| n_n04\n  n_n03 -->|\"松野さんが案を選んだ時だけ\"| n_n04\n  n_n04 --> n_n05\n  n_n05 --> n_n06\n  n_n05 -.->|\"点検で不合格の時だけ\"| n_n04\n  n_n06 -->|\"金曜12:00にまとめて\"| n_n07\n  n_n07 --> n_n08\n  n_n08 -->|\"指摘が出た時\"| n_n09\n  n_n09 -.->|\"直しが要る時だけ\"| n_n04\n  n_n01 -->|\"日曜だけ\"| n_n10\n  n_n10 --> n_n07\n  n_n09 ==>|\"次の朝\"| n_n02\n  n_n12 -->|\"次の朝の候補の一番上に置く\"| n_n02\n  n_n12 -->|\"小さい物だけ（その日のアプリで…\"| n_n04\n  n_n14 --> n_n02\n  subgraph OUT_[\"Slack の報告先\"]\n    ch_n_report{{\"📣 Slack #35;report\"}}\n    ch_n_ai_hub{{\"📣 Slack #35;ai-hub\"}}\n  end\n  n_n07 -->|\"報告\"| ch_n_report\n  n_n07 -->|\"合図\"| ch_n_ai_hub\n  linkStyle 0 stroke:#0f766e,stroke-width:2px\n  linkStyle 1 stroke:#0f766e,stroke-width:2px\n  linkStyle 22 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  linkStyle 23 stroke:#7c3aed,stroke-width:2px,stroke-dasharray:6 4\n  classDef human fill:#fde7c8,stroke:#b8741a,color:#3b2405\n  classDef ai fill:#e3dcfb,stroke:#6b4fd8,color:#21124d\n  classDef prog fill:#d6ecfa,stroke:#2a7ab8,color:#0b2a40\n  classDef ext fill:#d9f2e2,stroke:#2f8f57,color:#0d3320\n  classDef unk fill:#eeeeee,stroke:#888888,color:#222222,stroke-dasharray:4 3\n  classDef start fill:#ccfbf1,stroke:#0f766e,color:#073b36,stroke-width:2px\n  classDef reportnode stroke-width:3px\n  class start_ start\n  style ch_n_report fill:#ffffff,stroke:#15803d,color:#15803d,stroke-width:2px\n  style ch_n_ai_hub fill:#ffffff,stroke:#7c3aed,color:#7c3aed,stroke-width:2px\n  class n_n08 human\n  class n_n02,n_n03,n_n04,n_n05,n_n06,n_n07,n_n09,n_n10,n_n11,n_n12,n_n13 ai\n  class n_n01,n_n14 prog\n  class n_n07 reportnode\n",
+  "plain": "flowchart TD\n    n_n01[\"1 ⚙️ 毎朝、隊長が起きる\"]\n    n_n02[\"2 🤖 今日直す所を1つ選ぶ\"]\n    n_n03[\"3 🤖 大きい物は案を出して待つ\"]\n    n_n04[\"4 🤖 直して前後の画面を撮る\"]\n    n_n05[\"5 🤖 点検して本番に出す\"]\n    n_n06[\"6 🤖 点数を付け直して残す\"]\n    n_n07[\"7 🤖 金曜に結果と点数の推移を知らせる\"]\n    n_n08[\"8 👤 見て『ここ違う』を言う\"]\n    n_n09[\"9 🤖 指摘を記録して直す\"]\n    n_n10[\"10 🤖 日曜に点数を付け直す\"]\n    n_n11[\"11 🤖 月曜に事例を調べる\"]\n    n_n12[\"12 🤖 「UIUX提案」の札を読む\"]\n    n_n13[\"13 🤖 まず news チャンネル を読む\"]\n    n_n14[\"14 ⚙️ 好みの決まりを先に読む\"]\n  start_([\"▶ きっかけ: 毎朝 9:00\"])\n  start_ --> n_n01\n  start_ --> n_n12\n  n_n01 -->|\"月曜だけ\"| n_n13\n  n_n01 -->|\"火〜土\"| n_n14\n  n_n13 --> n_n11\n  n_n11 --> n_n14\n  n_n02 -->|\"画面3枚以上か新しい部品の時だけ\"| n_n03\n  n_n02 -->|\"小さい変更\"| n_n04\n  n_n03 -->|\"松野さんが案を選んだ時だけ\"| n_n04\n  n_n04 --> n_n05\n  n_n05 --> n_n06\n  n_n06 -->|\"金曜12:00にまとめて\"| n_n07\n  n_n07 --> n_n08\n  n_n08 -->|\"指摘が出た時\"| n_n09\n  n_n01 -->|\"日曜だけ\"| n_n10\n  n_n10 --> n_n07\n  n_n12 -->|\"次の朝の候補の一番上に置く\"| n_n02\n  n_n12 -->|\"小さい物だけ（その日のアプリで…\"| n_n04\n  n_n14 --> n_n02\n  subgraph OUT_[\"Slack の報告先\"]\n    ch_n_report{{\"📣 Slack #35;report\"}}\n    ch_n_ai_hub{{\"📣 Slack #35;ai-hub\"}}\n  end\n  n_n07 -->|\"報告\"| ch_n_report\n  n_n07 -->|\"合図\"| ch_n_ai_hub\n  linkStyle 0 stroke:#0f766e,stroke-width:2px\n  linkStyle 1 stroke:#0f766e,stroke-width:2px\n  linkStyle 19 stroke:#15803d,stroke-width:2px,stroke-dasharray:6 4\n  linkStyle 20 stroke:#7c3aed,stroke-width:2px,stroke-dasharray:6 4\n  classDef human fill:#fde7c8,stroke:#b8741a,color:#3b2405\n  classDef ai fill:#e3dcfb,stroke:#6b4fd8,color:#21124d\n  classDef prog fill:#d6ecfa,stroke:#2a7ab8,color:#0b2a40\n  classDef ext fill:#d9f2e2,stroke:#2f8f57,color:#0d3320\n  classDef unk fill:#eeeeee,stroke:#888888,color:#222222,stroke-dasharray:4 3\n  classDef start fill:#ccfbf1,stroke:#0f766e,color:#073b36,stroke-width:2px\n  classDef reportnode stroke-width:3px\n  class start_ start\n  style ch_n_report fill:#ffffff,stroke:#15803d,color:#15803d,stroke-width:2px\n  style ch_n_ai_hub fill:#ffffff,stroke:#7c3aed,color:#7c3aed,stroke-width:2px\n  class n_n08 human\n  class n_n02,n_n03,n_n04,n_n05,n_n06,n_n07,n_n09,n_n10,n_n11,n_n12,n_n13 ai\n  class n_n01,n_n14 prog\n  class n_n07 reportnode\n"
  },
  "node_channels": {
   "n07": [
-   "report"
+   "report",
+   "ai-hub"
   ]
  },
  "prompts": {
-  "own": "# AI 社員づくりの伴走のお願い — 817 UIUX磨き係\n\n> **長いプロンプトです（約 16,000 字・14 工程）。最初は一番下の「最初に出してほしい物」（⓪〜②）だけを返してください。**工程の実装は、私が「次へ」と言ってから1レーンずつ進めます。画面の「レーンを選ぶ」で、レーンごとに分けたプロンプトも出せます。\n\n<!-- 構成（並びと進め方）は池田朋弘さん（Workstyle Evolution）のハンズオン「自分専用AIエージェントチーム構築術」の配布プロンプトの型を参考。本文は自作。 生成: scripts/agent_builder_prompt.py（AI 不使用） -->\n\n下の業務フローどおりに動くよう、**既にいるこの社員を** 整えたいです（差分モード・作り直さない）。\nいきなり全部を自動にせず、簡単な所から1ステップずつ、私と一緒に進めてください。\nこの文は、作業フォルダ（~/git-repos）を開いた状態で貼っています。\nファイルを触れない環境の場合は「設計の確認まで」と最初に言い、\n「最初に出してほしい物」の⓪だけを返してください。\n\n---\n\n## 対象の業務フロー\n\n### UI/UX 磨き係：毎日1テーマで3アプリを磨くフロー（設計案）\n\nJarvis ダッシュボード・KURASHIFT・ループウェアの UI/UX を毎日1テーマずつ磨く。テーマは採点表の『項目別の改善ポイント』か、まだ磨いていないページ1枚。直した軸を採点し直して点数の推移を残す。新しい台帳は作らない。\n\n- 工程の正本: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json（版 2026-12-23 試運転版（毎日1テーマ版に試運転と未決の印を追加）・基準日 2026-12-23・状態 下書き（本人の確認前））\n- 社員フォルダ: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係\n- 工程 14 件・接続 20 件\n- 実行時に AI を呼ぶ工程: 11 件（それ以外はプログラム・人・外部サービス）\n- 決まっている事:\n  - D1 毎日1テーマ。月・木 dashboard／火・金 kurashift／水・土 loopware／日 採点し直しと点数の推移。直した軸は採点し直して日付つきで残す。金曜12:00の #report は週1のまま点数の推移を入れる（2026-12-08 松野さん）\n  - D2 817 は作り直さない。採点・今日のテーマ・推移は既存の jarvis_uiux_week.py、好み帳・log-fix は jarvis_uiux_loop.py。試運転は読むだけで、状態フォルダ ~/git-repos/.jarvis_state/817/ だけに書く\n- まだ確かめていない事（決まった事として扱わない）:\n  - U1 隊長の名前はポン隊長（ボット名 800俯瞰UI_ポン隊長）に決定済み（2026-12-06）\n  - U2 毎日版の図（この flow.json）の松野さんの確認は後追い\n  - U3 報告先 #report でよいか（松野さん確認待ち）\n  - U4 定時（毎朝9:00・金12:00）は隊長が設定を変更済み（2026-12-08 の依頼による。実物の起動は未確認）。毎日版の実行は未検証\n  - U5 news チャンネルは orca slack read で直近7日を直接読む。松野さんの :+1: の重み付け（:-1: は外す）は、今は orca slack read でリアクションが見えないため、読めるようになるまで保留\n  - U6 n03 大きい変更と小さい変更の線引き（2〜3案を Nody に出すかの基準）\n  - U7 n12 松野さんの提案の置き場（大佐経由で届いた提案を、隊長が朝にどこで見るか）\n  - U8 n01 朝の定時が起きた記録をどこに残すか（今は残らない）\n  - U9 n07・n10 日曜の採点し直しの結果を、いつ #report に出すか（今は金曜にまとめる仮置き）\n\n---\n\n## 開始トリガー：毎朝9:00に隊長を起こす\n\n- きっかけ: 毎朝 9:00\n  （合図の種類は4つ: 人が頼む／決まった時刻／何かが届いたら／見回って変化があったら）\n- 起動する場所・道具: Orca 定時\n- 重なって起動した時・起動できなかった時の扱いを、作る前に確かめる（flow.json に無ければ聞く）。\n\n---\n\n## 1. 毎日1テーマの磨きサイクル（月・木 dashboard／火・金 kurashift／水・土 loopware／日 3アプリの採点し直し）（14 工程）\n\n### ステップ 1／詳細1-1. プログラム：毎朝9:00に隊長を起こす（工程 1・ID n01）\n\n- 実行者・道具: Orca 定時　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 毎朝 9:00\n- 入力: なし\n- やる事: 定時で隊長（Claude）を起動する。\n- 出力・保存先: 起動記録\n- 画面の反映先: なし\n- うまくいった: 隊長が起動　／　一部だけ: 起動はしたが今日の札が出ない　／　だめだった時: 起動しない → 気づいた時に隊長が手で起こす\n- 人が確かめる事: なし\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未確認（根拠: 定時は隊長が設定済みと記録（2026-12-08）。試運転は手で起動（n01 ok））\n- 今回やる事: まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 2／詳細1-2. AI：今日のアプリとテーマを1つ選ぶ（工程 2・ID n02）\n\n- 実行者・道具: 隊長（Claude）＋ scripts/jarvis_uiux_week.py today（試運転は scripts/jarvis_uiux_817.py）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 月〜土の朝（月曜は工程11の後、火〜土は工程1の後）\n- 入力: today が出す候補（未済の改善ポイント → まだ磨いていないページ）／好み帳 uiux_taste.md\n- やる事: today で今日のアプリと候補を取り、好み帳を読み、1日で終わるテーマを1つ選ぶ（原則は候補の上から。大きすぎる物は小さく切る）。日曜は工程10。\n- 出力・保存先: 今日の札（Orca アイテム）\n- 画面の反映先: なし\n- うまくいった: テーマを1つ選べた　／　一部だけ: 大きい物を小さく切って選んだ　／　だめだった時: 候補が出ない／採点表が読めない → 読み取り失敗を『基準なし』とせず止めて報告\n- 人が確かめる事: どれを選ぶか（隊長）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。jarvis_uiux_week.py today を読むだけで先頭の候補を出せた）\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 3／詳細1-3. AI：大きい変更は2〜3案を Nody に出す（工程 3・ID n03）\n\n- 実行者・道具: 隊長＋ scripts/jarvis_uiux_loop.py put　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 工程2の後（見た目が大きく変わる物だけ）\n- 入力: 選んだ改善ポイント\n- やる事: 2〜3案を作り Nody /uiux に出す。小さい物は出さず工程4へ。\n- 出力・保存先: 案（良い／違う／迷う）\n- 画面の反映先: Nody /uiux\n- うまくいった: 松野さんが案を選んだ　／　一部だけ: 案に反応なし → 隊長の第一案で進め、その旨を報告に書く　／　だめだった時: 出せない → 小さい版に絞って工程4へ\n- 人が確かめる事: 案の選択（松野さん）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。線引きが無いので判定せず manual）\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 4／詳細1-4. AI：工兵が直して PR、前後の画面を撮る（工程 4・ID n04）\n\n- 実行者・道具: 工兵（Sonnet。見た目の設計が重い時だけ Opus）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 選んだ日のうち\n- 入力: 選んだ改善ポイント／選ばれた案\n- やる事: 直して PR を出す。PC とスマホの直す前・直した後の画面（4枚）を撮る。\n- 出力・保存先: PR・画面4枚\n- 画面の反映先: 対象アプリの画面\n- うまくいった: PR とチェックが通る　／　一部だけ: 画面が一部しか撮れない　／　だめだった時: チェックが通らない・終わらない → 次の同じアプリの日に持ち越して報告に書く\n- 人が確かめる事: なし\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 試運転では skip）\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 5／詳細1-5. AI：隊長が点検してマージ（工程 5・ID n05）\n\n- 実行者・道具: 隊長（Claude）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 工程4の後（同じ日）\n- 入力: PR・画面4枚\n- やる事: チェック通過と画面を目で確かめ、62_ の線引きどおりにマージする。\n- 出力・保存先: 本番に反映\n- 画面の反映先: 対象アプリ\n- うまくいった: マージできた　／　一部だけ: 直しを戻した　／　だめだった時: 点検で不合格 → 工程4へ戻す（条件付き）\n- 人が確かめる事: マージしてよいか（隊長・62_の線引き）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 試運転では skip）\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 6／詳細1-6. AI：触った軸を採点し直し、済みと点数を残す（工程 6・ID n06）\n\n- 実行者・道具: 隊長（Claude）＋ scripts/jarvis_uiux_week.py score・mark（試運転は見るだけ）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 工程5の後（同じ日）\n- 入力: 直した結果の画面／アプリ・項目・ページ・PR の URL\n- やる事: 直した後の画面を見て触った軸の点を付け直し、score で日付つきで追記する（ページを直した日は --page も）。改善ポイントが片付いたら mark で済みにする。採点表の変更は PR で main に入れる。\n- 出力・保存先: 採点表の更新（evaluations と済みの印）\n- 画面の反映先: ダッシュボード『UI/UX 現在地』の点数と平均の推移\n- うまくいった: 採点表が更新され画面にも出た　／　一部だけ: 保存はできたが画面は未確認　／　だめだった時: 書けない → 報告に書く\n- 人が確かめる事: 何点にするか（隊長。理由は --note に残す）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。採点表のコピーで score が通るかだけ確かめ、保存しない）\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 7／詳細1-7. AI：金曜12:00に #report へ報告（工程 7・ID n07）\n\n- 実行者・道具: 隊長＋ Slack #report　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 金 12:00\n- 入力: 今週の PR・画面・点数の推移（trend）・次の候補・参考にした事例（工程11の控え）・取り入れたニュース（工程13の控え）\n- やる事: 直した物・画面・次の候補に、trend で出した点数の推移（アプリ別と平均。週の初めからの変化）を足して報告する。参考にした事例を1〜3件、取り入れたニュースがあればそれも載せる（何を参考にしたか短く）。詳しくはスレッド。PR には自分のデータの画面を貼らない。\n- 出力・保存先: #report の投稿\n- 画面の反映先: なし\n- うまくいった: 投稿できた　／　一部だけ: 投稿は出たが画面や事例が欠けた　／　だめだった時: 投稿できない → 隊長が手元に残して翌営業日に再送\n- 人が確かめる事: なし\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。点数の推移の下書きを状態フォルダに作った（送信0））\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 8／詳細1-8. 人：松野さんが見て指摘する（工程 8・ID n08）\n\n- 実行者・道具: 松野さん（Slack か大佐）　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 随時\n- 入力: 報告\n- やる事: 『ここ違う』『これいい』を伝える。\n- 出力・保存先: 指摘\n- 画面の反映先: なし\n- うまくいった: 指摘が出た　／　一部だけ: なし　／　だめだった時: 指摘なし → そのまま次の月曜へ\n- 人が確かめる事: 直すかどうか（松野さん）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 人の工程。試運転では待つだけ）\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 9／詳細1-9. AI：指摘を記録し、早めに直す（工程 9・ID n09）\n\n- 実行者・道具: 隊長＋ scripts/jarvis_uiux_loop.py log-fix　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 随時（工程8の後）\n- 入力: 松野さんの指摘（理由は補作しない）\n- やる事: log-fix で判断ログに記録。直しが要れば工程4へ戻る（小さい物はその日のうち。次回基準への反映はルール案を松野さんが採用してから）。\n- 出力・保存先: 判断ログ\n- 画面の反映先: なし\n- うまくいった: 記録できた　／　一部だけ: 記録のみで直しは次の同じアプリの日　／　だめだった時: 記録できない → 報告に書く\n- 人が確かめる事: 今回だけか次回基準か（松野さん・Nody で採用）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 試運転では skip）\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 10／詳細1-10. AI：日曜：3アプリを採点し直し、点数の推移を見る（工程 10・ID n10）\n\n- 実行者・道具: 隊長（Claude）＋ scripts/jarvis_uiux_week.py score・trend　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 日曜の朝（工程2〜6の代わり）\n- 入力: 3アプリの画面・採点表・好み帳\n- やる事: 同じ物差しで3アプリを採点し直して score で追記し、trend で推移を確かめる。改善ポイントが減ったら入れ替える。好み帳のルール案があれば Nody /uiux に出す。結果は金曜の報告（工程7）に載せる。\n- 出力・保存先: 日付つきの点数と改善ポイント\n- 画面の反映先: ダッシュボード『UI/UX 現在地』\n- うまくいった: 採点表を追記できた　／　一部だけ: 一部のアプリだけ採点　／　だめだった時: 採点できない → 次の日曜に持ち越して報告に書く\n- 人が確かめる事: ルール案の採用（松野さん）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。日曜は3アプリの推移の表を出せた）\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 11／詳細1-11. AI：週の初めの調べ（月曜、テーマを選ぶ前）（工程 11・ID n11）\n\n- 実行者・道具: 隊長（Claude）＋ Web 検索　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 月曜の朝・工程13の後（工程2の前）\n- 入力: ①最新の UI/UX の使いやすい事例 ②AI 活用全般 ③松野さんの取り組み（大家業・AI エージェントチーム・DX 講座）に役立つ物\n- やる事: Web 検索で短く調べる。15分・3〜5件まで。今週のテーマに効く物だけを直し方に取り入れ、使った事例（1〜3件）を控えて金曜の報告に回す。\n- 出力・保存先: 今週の参考メモ（短い）\n- 画面の反映先: なし\n- うまくいった: 3〜5件を拾えた　／　一部だけ: 拾えたのは1〜2件／効く物が無い → 取り入れず、その旨を控えて工程2へ　／　だめだった時: 検索できない → 調べ無しで工程2へ進み、報告に書く（止めない）\n- 人が確かめる事: 何を取り入れるか（隊長）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 試運転では Web 検索しない（skip））\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 12／詳細1-12. AI：松野さんの提案を受ける（工程 12・ID n12）\n\n- 実行者・道具: 隊長（Claude）。提案は松野さん → 大佐経由で届く　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 随時（番頭さんの UI/UX ニュースを見た松野さんの『これ良さそう』が大佐経由で届いた時）\n- 入力: 松野さんの提案（ニュースの該当部分）\n- やる事: 届いた提案を次の朝の候補の一番上に置く。その日のアプリでなくても、小さい物は割り込ませて直す。\n- 出力・保存先: 候補の先頭の更新\n- 画面の反映先: なし\n- うまくいった: 候補の一番上に置けた　／　一部だけ: 置いたが大きい物ですぐ入らない → そのアプリの日に回す　／　だめだった時: 内容が読み取れない → 大佐に聞き返す（推測で直さない）\n- 人が確かめる事: 小さいか大きいか（隊長）／採用の可否は松野さん\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 試運転では skip（0件とも扱わない））\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 13／詳細1-13. AI：月曜の調べの最初に news チャンネル を読む（工程 13・ID n13）\n\n- 実行者・道具: 隊長（Claude）＋ orca slack read（読むだけ）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 月曜・工程1の後（工程11の最初）\n- 入力: 番頭さんが news チャンネルに流す直近7日のニュース\n- やる事: orca slack read で直近7日のニュースを直接読み、今週のテーマに効く物を拾う。松野さんが付けた :+1: は関心として次の候補に重く数える（:-1: は数えない）。ただし今は orca slack read でリアクションが見えないため、:+1: の重み付けはリアクションが読めるようになるまで保留。取り入れたニュースは控えて金曜の報告へ回す。\n- 出力・保存先: 今週の news チャンネル メモ（取り入れた物の控え）\n- 画面の反映先: なし\n- うまくいった: ニュースを読めて拾えた　／　一部だけ: ニュースが少ない／効く物が無い → 取り入れず、その旨を控えて工程11へ。リアクションは読めないので重み付けは保留　／　だめだった時: Slack が読めない → 『ニュース無し』とは扱わず、読めなかったと控えて工程11へ進み、報告に書く（止めない）\n- 人が確かめる事: 何を取り入れるか（隊長）／関心の印は松野さん（:+1:。リアクションが読めるようになってから）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 試運転では Slack を読まない（skip））\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 14／詳細1-14. プログラム：採用済み基準（好み帳・判断ログ）を読む（工程 14・ID n14）\n\n- 実行者・道具: scripts/jarvis_uiux_817.py load_standards（読むだけ・AI なし）　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 毎朝、テーマを選ぶ前（工程1の後・月曜は工程11の後）\n- 入力: 好み帳 uiux_taste.md の確定ルール／判断ログの写し agentDecisions.json の817分\n- やる事: 確定ルールと採用済み判断の件数だけ数える。読めない時は『基準なし（0件）』にせず『読取失敗』と書く。未判断・提案・見送りは基準に入れない\n- 出力・保存先: 基準の件数と読めたかどうか（実行記録）\n- 画面の反映先: なし\n- うまくいった: 好み帳と判断ログの両方が読めた　／　一部だけ: どちらかが読めない → 0件とは扱わず、その旨を報告に書く　／　だめだった時: なし（読めない時も partial）\n- 人が確かめる事: なし（確定ルールは松野さんが Nody /uiux で採用した物だけ）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。好み帳の確定ルール0件・判断ログ（817）0件を読めた）\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n---\n\n## 終了報告：採用済み基準（好み帳・判断ログ）を読む\n\n- この flow.json での報告: なし\n- 報告（やった事と結果。うまくいかなかった事も）: Slack の #report\n- 相談（私が決める事。材料と選択肢つき）: #consult\n- 不具合: #ops\n- Slack が「なし」の時は ~/.jarvis_reports にファイルで置く。\n- スマホの1画面に収まる長さ。結論を先に。秘密の値と個人情報は載せない。\n- 一部だけできた時は「どこまで済み・どこが未」を分けて書く。\n\n---\n\n## このフローについて（先に読んでほしい備考）\n\n- このフローはたたき台です。作りながら気づいた事は、相談して直します。\n  直す時は同じ工程の番号と ID のまま、docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json の差分として見せてください。\n- つながり方:\n  - ふつうの流れ: 1→14（火〜土） ／ 13→11（条件未記入） ／ 11→14（条件未記入） ／ 2→4（小さい変更） ／ 3→4（条件未記入） ／ 4→5（条件未記入） ／ 5→6（条件未記入） ／ 6→7（金曜12:00にまとめて） ／ 7→8（条件未記入） ／ 8→9（指摘が出た時） ／ 14→2（条件未記入）\n  - 分かれ道: 1→13（月曜だけ） ／ 2→3（大きい変更の時だけ） ／ 1→10（日曜だけ） ／ 10→7（条件未記入） ／ 12→2（次の朝の候補の一番上に置く） ／ 12→4（小さい物だけ（その日のアプリでなくても割り込ませる））\n  - 今回のやり直し: 5→4（点検で不合格の時だけ・2回まで・止める条件 2回で止めて人へ） ／ 9→4（直しが要る時だけ・2回まで・止める条件 2回で止めて人へ）\n  - 次回からの基準へ: 9→2（次の朝）\n  - 条件の無い繰り返しや、自動の承認は足さないでください。\n- 判断の記録: 事項・AI の案・私の選択・私が述べた理由・対象・今回だけ／次回から・\n  期限／取消／改定・実行の番号。理由を AI が補って書かない。決めていない事を採用扱いにしない。\n- 今回当てはめる、採用済みの基準: **0 件**（2026-12-06T07:10 に判断ログから読んだ写し）。読めた上で、この社員に採用済みの基準は無い。\n  始める前に最新を読み直す（`python scripts/agent_decisions_sync.py`）。読めなければ「読取失敗」と書き、0 件と混同しない。\n- この図の分類名（AI・ツールなど）だけを根拠に、確かめていない接続や新しい仕組みを前提にしないでください。\n\n---\n\n## 進め方の方針（守ってほしい事）\n\n### 大原則: 返事は短く\n- チャットの返事は要点だけ。長くなる中身はファイルに書き、場所を伝える。\n- おすすめは1つに絞り、理由を1行で。\n- 私へのお願いは、私にしかできない事だけを番号付きで。\n\n### 1. 既にある物を先に使う\n- 最初に、リポ直下の AGENTS.md、docs/AIエージェントチーム/CLAUDE.md、共通ルールの入口、docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json を読む。\n- 既にあるスクリプト・つながっている連携・定額の枠を先に使う。\n  従量課金の AI API や新しい定期実行の仕組みを、断りなく必須にしない。\n- 私と決めた運用（保存先・報告先・権限・判断の流れ）を、一般的な案内より優先する。\n\n### 2. 既にいる社員を作り直さない（ガード）\n- 社員の登記簿（docs/AIエージェントチーム/agents_registry.yaml）に id「817」があるか、フォルダ docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係 があるかを確かめる。\n  - どちらも無い → 新しく作る。ひな形づくりは、まず「何ができるか」だけ見せてから実行。\n  - どちらかがある → **差分だけ**。既存のファイルは上書きしない。足りない物だけ足し、\n    中身を変える時は差分を見せてから。別の社員として作らない。\n- **この社員は既にいます（id 817・フォルダあり）。今回は差分モードです。**\n  フォルダを作り直さない・既存ファイルを上書きしない・番号を振り直さない。\n\n### 3. 段階的に\n- 見る・取り出すだけ → 小さく作る → うまくいかない場面を確かめる → 了承された範囲で本番、の順。\n  定期実行は、手で1回動かして成功してから。\n- 工程は番号順に1つずつ。「次へ進む条件」を満たしてから次へ。\n- 同じ工程のやり直しは2回まで。3回目は止めて相談する。\n\n### 4. 環境\n- 勝手に入れない・消さない。入れる必要がある時は、何を・なぜ・どこに、を先に言う。\n- config/profile.yaml を読む。無い・読めない時は止まって知らせる（値を推測しない）。\n- 秘密（パスワード・鍵）をチャット・ファイル・ログに出さない。鍵は名前だけ書く（値は .env）。\n  ログインや二段階認証の入力は、私が自分でやる。\n\n### 5. 人が確かめる3つ\n- お金が動く（支払い・購入・契約・送金・課金の変更）\n- 外に出す（送信・投稿・申し込み・公開）\n- 消すと戻せない（削除・上書き）\nこの3つは、今回はっきり了承した範囲だけ。迷ったら止まって聞く。\n社員の状態（候補→設計中→製作中→運用確認→運用）も、私の了承があるまで上げない。\n\n### 6. 動いたかの確かめ\n- 「できた」で終わらせず、受け入れ条件を1つずつ確かめる:\n  - [ ] 重ねて起動しても二重に処理しない\n  - [ ] 失敗した時に黙って止まらない（報告先に1行出る）\n  - [ ] docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json の「今の状態」が実物に合っている\n\n### 7. 進み具合と書類\n- フォルダは共通の型（AGENTS.md・CLAUDE.md・README.md・TASK.md・PROGRESS.md・flow.md・\n  flow.json・config・input・output・scripts・tests・logs・.env.example）。差分モードでは足りない物だけ。\n- CLAUDE.md に書く事: 役割・動き出す合図・実行権限・報告先・成果物の置き場・手順・直した記録。\n- 直した中身は、チャットだけで終わらせず指示書（CLAUDE.md）に書き足す（次回から効かせる）。\n- 人がやる工程には、人向けの手順書を1枚ずつ。\n- ダッシュボードの社員ページに出す人向けの言い換えを flow.json に書く: `plain`（1文・いつ動く・何を見る・\n  何を出す・本人が決める所）と各工程の `plain_title`（平易な動詞で20字まで）。ファイル名・スクリプト名・ID は入れない。\n  矢印の条件に技術の名前が入る時は、その線に `plain_condition`（平易な言葉の条件）も書く。まとまりの名前は `lanes[].plain_title`。\n  事実は CLAUDE.md・flow.json の根拠にある事だけ、分からない欄は空のまま。\n  決まり: docs/AIエージェントチーム/社員ビルダー/社員ページの見せ方の決まり.md（画面の部品は社員ごとに作らない）。\n\n---\n\n## 環境別の補足（自分に当てはまる所だけ読んでください）\n\n- **フォルダを直接触れる AI（Claude Code・Codex・Cursor など）**: 上のとおり進める。\n  作業は本体のフォルダではなく、作業用の写し（worktree）で。変更は PR にまとめる。\n- **Orca の工兵として動く時**: 着手時に作業ロックを取り、TASK.md に依頼・完了条件・実行者を書く。\n  進み具合は項目のメモへ。振り分けの決まりは共通ルールに従う。\n- **フォルダを触れない AI（チャットだけ）**: ⓪と①まで。実装は、触れる AI に引き継ぐ文を作る。\n\n---\n\n## 最初に出してほしい物\n\n### ⓪ 環境と既存の確認（5〜7行）\n- 使える道具とつながっている連携／読めた物・読めなかった物\n- ガードの結果（新しく作る／差分だけ）。この生成器の判定: 差分だけ\n- profile と採用済みの基準が読めたか\n\n### ① 段階の道筋（3〜4段。各1行）\n\n### ② 「まずはこれを進めましょう」\n- 最初に作る物1つと、その完了条件\n- 私へのお願い（あれば・番号付き）\n\n終わる時は、変えた物／確かめた結果／まだの物・確かめていない物／次の一手、を短く。\n設計しただけ・作った・本番で動いている、を混ぜて書かないでください。\n",
-  "share": "# AI 社員づくりの伴走のお願い — 817 UIUX磨き係\n\n> **長いプロンプトです（約 16,000 字・14 工程）。最初は一番下の「最初に出してほしい物」（⓪〜②）だけを返してください。**工程の実装は、私が「次へ」と言ってから1レーンずつ進めます。画面の「レーンを選ぶ」で、レーンごとに分けたプロンプトも出せます。\n\n<!-- 構成（並びと進め方）は池田朋弘さん（Workstyle Evolution）のハンズオン「自分専用AIエージェントチーム構築術」の配布プロンプトの型を参考。本文は自作。 生成: scripts/agent_builder_prompt.py（AI 不使用） -->\n\n下の業務フローどおりに動くよう、**既にいるこの社員を** 整えたいです（差分モード・作り直さない）。\nいきなり全部を自動にせず、簡単な所から1ステップずつ、私と一緒に進めてください。\nこの文は、作業フォルダ（{{paths.repo_root}}）を開いた状態で貼っています。\nファイルを触れない環境の場合は「設計の確認まで」と最初に言い、\n「最初に出してほしい物」の⓪だけを返してください。\n\n---\n\n## 対象の業務フロー\n\n### UI/UX 磨き係：毎日1テーマで3アプリを磨くフロー（設計案）\n\nJarvis ダッシュボード・KURASHIFT・ループウェアの UI/UX を毎日1テーマずつ磨く。テーマは採点表の『項目別の改善ポイント』か、まだ磨いていないページ1枚。直した軸を採点し直して点数の推移を残す。新しい台帳は作らない。\n\n- 工程の正本: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json（版 2026-12-23 試運転版（毎日1テーマ版に試運転と未決の印を追加）・基準日 2026-12-23・状態 下書き（本人の確認前））\n- 社員フォルダ: {{paths.agent_hub}}/800_俯瞰UI・投影更新室/817_UIUX磨き係\n- 工程 14 件・接続 20 件\n- 実行時に AI を呼ぶ工程: 11 件（それ以外はプログラム・人・外部サービス）\n- 決まっている事:\n  - D1 毎日1テーマ。月・木 dashboard／火・金 kurashift／水・土 loopware／日 採点し直しと点数の推移。直した軸は採点し直して日付つきで残す。金曜12:00の #report は週1のまま点数の推移を入れる（2026-12-08 松野さん）\n  - D2 817 は作り直さない。採点・今日のテーマ・推移は既存の jarvis_uiux_week.py、好み帳・log-fix は jarvis_uiux_loop.py。試運転は読むだけで、状態フォルダ ~/git-repos/.jarvis_state/817/ だけに書く\n- まだ確かめていない事（決まった事として扱わない）:\n  - U1 隊長の名前はポン隊長（ボット名 800俯瞰UI_ポン隊長）に決定済み（2026-12-06）\n  - U2 毎日版の図（この flow.json）の松野さんの確認は後追い\n  - U3 報告先 #report でよいか（松野さん確認待ち）\n  - U4 定時（毎朝9:00・金12:00）は隊長が設定を変更済み（2026-12-08 の依頼による。実物の起動は未確認）。毎日版の実行は未検証\n  - U5 news チャンネルは orca slack read で直近7日を直接読む。松野さんの :+1: の重み付け（:-1: は外す）は、今は orca slack read でリアクションが見えないため、読めるようになるまで保留\n  - U6 n03 大きい変更と小さい変更の線引き（2〜3案を Nody に出すかの基準）\n  - U7 n12 松野さんの提案の置き場（大佐経由で届いた提案を、隊長が朝にどこで見るか）\n  - U8 n01 朝の定時が起きた記録をどこに残すか（今は残らない）\n  - U9 n07・n10 日曜の採点し直しの結果を、いつ #report に出すか（今は金曜にまとめる仮置き）\n\n---\n\n## 開始トリガー：毎朝9:00に隊長を起こす\n\n- きっかけ: 毎朝 9:00\n  （合図の種類は4つ: 人が頼む／決まった時刻／何かが届いたら／見回って変化があったら）\n- 起動する場所・道具: Orca 定時\n- 重なって起動した時・起動できなかった時の扱いを、作る前に確かめる（flow.json に無ければ聞く）。\n\n---\n\n## 1. 毎日1テーマの磨きサイクル（月・木 dashboard／火・金 kurashift／水・土 loopware／日 3アプリの採点し直し）（14 工程）\n\n### ステップ 1／詳細1-1. プログラム：毎朝9:00に隊長を起こす（工程 1・ID n01）\n\n- 実行者・道具: Orca 定時　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 毎朝 9:00\n- 入力: なし\n- やる事: 定時で隊長（Claude）を起動する。\n- 出力・保存先: 起動記録\n- 画面の反映先: なし\n- うまくいった: 隊長が起動　／　一部だけ: 起動はしたが今日の札が出ない　／　だめだった時: 起動しない → 気づいた時に隊長が手で起こす\n- 人が確かめる事: なし\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未確認（根拠: 定時は隊長が設定済みと記録（2026-12-08）。試運転は手で起動（n01 ok））\n- 今回やる事: まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 2／詳細1-2. AI：今日のアプリとテーマを1つ選ぶ（工程 2・ID n02）\n\n- 実行者・道具: 隊長（Claude）＋ scripts/jarvis_uiux_week.py today（試運転は scripts/jarvis_uiux_817.py）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 月〜土の朝（月曜は工程11の後、火〜土は工程1の後）\n- 入力: today が出す候補（未済の改善ポイント → まだ磨いていないページ）／好み帳 uiux_taste.md\n- やる事: today で今日のアプリと候補を取り、好み帳を読み、1日で終わるテーマを1つ選ぶ（原則は候補の上から。大きすぎる物は小さく切る）。日曜は工程10。\n- 出力・保存先: 今日の札（Orca アイテム）\n- 画面の反映先: なし\n- うまくいった: テーマを1つ選べた　／　一部だけ: 大きい物を小さく切って選んだ　／　だめだった時: 候補が出ない／採点表が読めない → 読み取り失敗を『基準なし』とせず止めて報告\n- 人が確かめる事: どれを選ぶか（隊長）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。jarvis_uiux_week.py today を読むだけで先頭の候補を出せた）\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 3／詳細1-3. AI：大きい変更は2〜3案を Nody に出す（工程 3・ID n03）\n\n- 実行者・道具: 隊長＋ scripts/jarvis_uiux_loop.py put　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 工程2の後（見た目が大きく変わる物だけ）\n- 入力: 選んだ改善ポイント\n- やる事: 2〜3案を作り Nody /uiux に出す。小さい物は出さず工程4へ。\n- 出力・保存先: 案（良い／違う／迷う）\n- 画面の反映先: Nody /uiux\n- うまくいった: 松野さんが案を選んだ　／　一部だけ: 案に反応なし → 隊長の第一案で進め、その旨を報告に書く　／　だめだった時: 出せない → 小さい版に絞って工程4へ\n- 人が確かめる事: 案の選択（松野さん）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。線引きが無いので判定せず manual）\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 4／詳細1-4. AI：工兵が直して PR、前後の画面を撮る（工程 4・ID n04）\n\n- 実行者・道具: 工兵（Sonnet。見た目の設計が重い時だけ Opus）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 選んだ日のうち\n- 入力: 選んだ改善ポイント／選ばれた案\n- やる事: 直して PR を出す。PC とスマホの直す前・直した後の画面（4枚）を撮る。\n- 出力・保存先: PR・画面4枚\n- 画面の反映先: 対象アプリの画面\n- うまくいった: PR とチェックが通る　／　一部だけ: 画面が一部しか撮れない　／　だめだった時: チェックが通らない・終わらない → 次の同じアプリの日に持ち越して報告に書く\n- 人が確かめる事: なし\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 試運転では skip）\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 5／詳細1-5. AI：隊長が点検してマージ（工程 5・ID n05）\n\n- 実行者・道具: 隊長（Claude）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 工程4の後（同じ日）\n- 入力: PR・画面4枚\n- やる事: チェック通過と画面を目で確かめ、62_ の線引きどおりにマージする。\n- 出力・保存先: 本番に反映\n- 画面の反映先: 対象アプリ\n- うまくいった: マージできた　／　一部だけ: 直しを戻した　／　だめだった時: 点検で不合格 → 工程4へ戻す（条件付き）\n- 人が確かめる事: マージしてよいか（隊長・62_の線引き）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 試運転では skip）\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 6／詳細1-6. AI：触った軸を採点し直し、済みと点数を残す（工程 6・ID n06）\n\n- 実行者・道具: 隊長（Claude）＋ scripts/jarvis_uiux_week.py score・mark（試運転は見るだけ）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 工程5の後（同じ日）\n- 入力: 直した結果の画面／アプリ・項目・ページ・PR の URL\n- やる事: 直した後の画面を見て触った軸の点を付け直し、score で日付つきで追記する（ページを直した日は --page も）。改善ポイントが片付いたら mark で済みにする。採点表の変更は PR で main に入れる。\n- 出力・保存先: 採点表の更新（evaluations と済みの印）\n- 画面の反映先: ダッシュボード『UI/UX 現在地』の点数と平均の推移\n- うまくいった: 採点表が更新され画面にも出た　／　一部だけ: 保存はできたが画面は未確認　／　だめだった時: 書けない → 報告に書く\n- 人が確かめる事: 何点にするか（隊長。理由は --note に残す）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。採点表のコピーで score が通るかだけ確かめ、保存しない）\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 7／詳細1-7. AI：金曜12:00に #report へ報告（工程 7・ID n07）\n\n- 実行者・道具: 隊長＋ Slack #report　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 金 12:00\n- 入力: 今週の PR・画面・点数の推移（trend）・次の候補・参考にした事例（工程11の控え）・取り入れたニュース（工程13の控え）\n- やる事: 直した物・画面・次の候補に、trend で出した点数の推移（アプリ別と平均。週の初めからの変化）を足して報告する。参考にした事例を1〜3件、取り入れたニュースがあればそれも載せる（何を参考にしたか短く）。詳しくはスレッド。PR には自分のデータの画面を貼らない。\n- 出力・保存先: #report の投稿\n- 画面の反映先: なし\n- うまくいった: 投稿できた　／　一部だけ: 投稿は出たが画面や事例が欠けた　／　だめだった時: 投稿できない → 隊長が手元に残して翌営業日に再送\n- 人が確かめる事: なし\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。点数の推移の下書きを状態フォルダに作った（送信0））\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 8／詳細1-8. 人：松野さんが見て指摘する（工程 8・ID n08）\n\n- 実行者・道具: 松野さん（Slack か大佐）　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 随時\n- 入力: 報告\n- やる事: 『ここ違う』『これいい』を伝える。\n- 出力・保存先: 指摘\n- 画面の反映先: なし\n- うまくいった: 指摘が出た　／　一部だけ: なし　／　だめだった時: 指摘なし → そのまま次の月曜へ\n- 人が確かめる事: 直すかどうか（松野さん）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 人の工程。試運転では待つだけ）\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 9／詳細1-9. AI：指摘を記録し、早めに直す（工程 9・ID n09）\n\n- 実行者・道具: 隊長＋ scripts/jarvis_uiux_loop.py log-fix　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 随時（工程8の後）\n- 入力: 松野さんの指摘（理由は補作しない）\n- やる事: log-fix で判断ログに記録。直しが要れば工程4へ戻る（小さい物はその日のうち。次回基準への反映はルール案を松野さんが採用してから）。\n- 出力・保存先: 判断ログ\n- 画面の反映先: なし\n- うまくいった: 記録できた　／　一部だけ: 記録のみで直しは次の同じアプリの日　／　だめだった時: 記録できない → 報告に書く\n- 人が確かめる事: 今回だけか次回基準か（松野さん・Nody で採用）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 試運転では skip）\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 10／詳細1-10. AI：日曜：3アプリを採点し直し、点数の推移を見る（工程 10・ID n10）\n\n- 実行者・道具: 隊長（Claude）＋ scripts/jarvis_uiux_week.py score・trend　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 日曜の朝（工程2〜6の代わり）\n- 入力: 3アプリの画面・採点表・好み帳\n- やる事: 同じ物差しで3アプリを採点し直して score で追記し、trend で推移を確かめる。改善ポイントが減ったら入れ替える。好み帳のルール案があれば Nody /uiux に出す。結果は金曜の報告（工程7）に載せる。\n- 出力・保存先: 日付つきの点数と改善ポイント\n- 画面の反映先: ダッシュボード『UI/UX 現在地』\n- うまくいった: 採点表を追記できた　／　一部だけ: 一部のアプリだけ採点　／　だめだった時: 採点できない → 次の日曜に持ち越して報告に書く\n- 人が確かめる事: ルール案の採用（松野さん）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。日曜は3アプリの推移の表を出せた）\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 11／詳細1-11. AI：週の初めの調べ（月曜、テーマを選ぶ前）（工程 11・ID n11）\n\n- 実行者・道具: 隊長（Claude）＋ Web 検索　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 月曜の朝・工程13の後（工程2の前）\n- 入力: ①最新の UI/UX の使いやすい事例 ②AI 活用全般 ③松野さんの取り組み（大家業・AI エージェントチーム・DX 講座）に役立つ物\n- やる事: Web 検索で短く調べる。15分・3〜5件まで。今週のテーマに効く物だけを直し方に取り入れ、使った事例（1〜3件）を控えて金曜の報告に回す。\n- 出力・保存先: 今週の参考メモ（短い）\n- 画面の反映先: なし\n- うまくいった: 3〜5件を拾えた　／　一部だけ: 拾えたのは1〜2件／効く物が無い → 取り入れず、その旨を控えて工程2へ　／　だめだった時: 検索できない → 調べ無しで工程2へ進み、報告に書く（止めない）\n- 人が確かめる事: 何を取り入れるか（隊長）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 試運転では Web 検索しない（skip））\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 12／詳細1-12. AI：松野さんの提案を受ける（工程 12・ID n12）\n\n- 実行者・道具: 隊長（Claude）。提案は松野さん → 大佐経由で届く　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 随時（番頭さんの UI/UX ニュースを見た松野さんの『これ良さそう』が大佐経由で届いた時）\n- 入力: 松野さんの提案（ニュースの該当部分）\n- やる事: 届いた提案を次の朝の候補の一番上に置く。その日のアプリでなくても、小さい物は割り込ませて直す。\n- 出力・保存先: 候補の先頭の更新\n- 画面の反映先: なし\n- うまくいった: 候補の一番上に置けた　／　一部だけ: 置いたが大きい物ですぐ入らない → そのアプリの日に回す　／　だめだった時: 内容が読み取れない → 大佐に聞き返す（推測で直さない）\n- 人が確かめる事: 小さいか大きいか（隊長）／採用の可否は松野さん\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 試運転では skip（0件とも扱わない））\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 13／詳細1-13. AI：月曜の調べの最初に news チャンネル を読む（工程 13・ID n13）\n\n- 実行者・道具: 隊長（Claude）＋ orca slack read（読むだけ）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 月曜・工程1の後（工程11の最初）\n- 入力: 番頭さんが news チャンネルに流す直近7日のニュース\n- やる事: orca slack read で直近7日のニュースを直接読み、今週のテーマに効く物を拾う。松野さんが付けた :+1: は関心として次の候補に重く数える（:-1: は数えない）。ただし今は orca slack read でリアクションが見えないため、:+1: の重み付けはリアクションが読めるようになるまで保留。取り入れたニュースは控えて金曜の報告へ回す。\n- 出力・保存先: 今週の news チャンネル メモ（取り入れた物の控え）\n- 画面の反映先: なし\n- うまくいった: ニュースを読めて拾えた　／　一部だけ: ニュースが少ない／効く物が無い → 取り入れず、その旨を控えて工程11へ。リアクションは読めないので重み付けは保留　／　だめだった時: Slack が読めない → 『ニュース無し』とは扱わず、読めなかったと控えて工程11へ進み、報告に書く（止めない）\n- 人が確かめる事: 何を取り入れるか（隊長）／関心の印は松野さん（:+1:。リアクションが読めるようになってから）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 試運転では Slack を読まない（skip））\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 14／詳細1-14. プログラム：採用済み基準（好み帳・判断ログ）を読む（工程 14・ID n14）\n\n- 実行者・道具: scripts/jarvis_uiux_817.py load_standards（読むだけ・AI なし）　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 毎朝、テーマを選ぶ前（工程1の後・月曜は工程11の後）\n- 入力: 好み帳 uiux_taste.md の確定ルール／判断ログの写し agentDecisions.json の817分\n- やる事: 確定ルールと採用済み判断の件数だけ数える。読めない時は『基準なし（0件）』にせず『読取失敗』と書く。未判断・提案・見送りは基準に入れない\n- 出力・保存先: 基準の件数と読めたかどうか（実行記録）\n- 画面の反映先: なし\n- うまくいった: 好み帳と判断ログの両方が読めた　／　一部だけ: どちらかが読めない → 0件とは扱わず、その旨を報告に書く　／　だめだった時: なし（読めない時も partial）\n- 人が確かめる事: なし（確定ルールは松野さんが Nody /uiux で採用した物だけ）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。好み帳の確定ルール0件・判断ログ（817）0件を読めた）\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n---\n\n## 終了報告：採用済み基準（好み帳・判断ログ）を読む\n\n- この flow.json での報告: なし\n- 報告（やった事と結果。うまくいかなかった事も）: {{chat.kind}} の {{chat.channels.report}}\n- 相談（私が決める事。材料と選択肢つき）: {{chat.channels.consult}}\n- 不具合: {{chat.channels.ops}}\n- {{chat.kind}} が「なし」の時は {{paths.reports}} にファイルで置く。\n- スマホの1画面に収まる長さ。結論を先に。秘密の値と個人情報は載せない。\n- 一部だけできた時は「どこまで済み・どこが未」を分けて書く。\n\n---\n\n## このフローについて（先に読んでほしい備考）\n\n- このフローはたたき台です。作りながら気づいた事は、相談して直します。\n  直す時は同じ工程の番号と ID のまま、docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json の差分として見せてください。\n- つながり方:\n  - ふつうの流れ: 1→14（火〜土） ／ 13→11（条件未記入） ／ 11→14（条件未記入） ／ 2→4（小さい変更） ／ 3→4（条件未記入） ／ 4→5（条件未記入） ／ 5→6（条件未記入） ／ 6→7（金曜12:00にまとめて） ／ 7→8（条件未記入） ／ 8→9（指摘が出た時） ／ 14→2（条件未記入）\n  - 分かれ道: 1→13（月曜だけ） ／ 2→3（大きい変更の時だけ） ／ 1→10（日曜だけ） ／ 10→7（条件未記入） ／ 12→2（次の朝の候補の一番上に置く） ／ 12→4（小さい物だけ（その日のアプリでなくても割り込ませる））\n  - 今回のやり直し: 5→4（点検で不合格の時だけ・2回まで・止める条件 2回で止めて人へ） ／ 9→4（直しが要る時だけ・2回まで・止める条件 2回で止めて人へ）\n  - 次回からの基準へ: 9→2（次の朝）\n  - 条件の無い繰り返しや、自動の承認は足さないでください。\n- 判断の記録: 事項・AI の案・私の選択・私が述べた理由・対象・今回だけ／次回から・\n  期限／取消／改定・実行の番号。理由を AI が補って書かない。決めていない事を採用扱いにしない。\n- 今回当てはめる、採用済みの基準: **未取得**（あなたの判断ログの置き場を最初に確かめる）。\n  基準なしとは扱わず、始める前に置き場と中身を私に確かめてください。\n- この図の分類名（AI・ツールなど）だけを根拠に、確かめていない接続や新しい仕組みを前提にしないでください。\n\n---\n\n## 進め方の方針（守ってほしい事）\n\n### 大原則: 返事は短く\n- チャットの返事は要点だけ。長くなる中身はファイルに書き、場所を伝える。\n- おすすめは1つに絞り、理由を1行で。\n- 私へのお願いは、私にしかできない事だけを番号付きで。\n\n### 1. 既にある物を先に使う\n- 最初に、リポ直下の AGENTS.md、{{paths.agent_hub}}/CLAUDE.md、共通ルールの入口、docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json を読む。\n- 既にあるスクリプト・つながっている連携・定額の枠を先に使う。\n  従量課金の AI API や新しい定期実行の仕組みを、断りなく必須にしない。\n- 私と決めた運用（保存先・報告先・権限・判断の流れ）を、一般的な案内より優先する。\n\n### 2. 既にいる社員を作り直さない（ガード）\n- 社員の登記簿（docs/AIエージェントチーム/agents_registry.yaml）に id「817」があるか、フォルダ {{paths.agent_hub}}/800_俯瞰UI・投影更新室/817_UIUX磨き係 があるかを確かめる。\n  - どちらも無い → 新しく作る。ひな形づくりは、まず「何ができるか」だけ見せてから実行。\n  - どちらかがある → **差分だけ**。既存のファイルは上書きしない。足りない物だけ足し、\n    中身を変える時は差分を見せてから。別の社員として作らない。\n- **この社員は既にいます（id 817・フォルダあり）。今回は差分モードです。**\n  フォルダを作り直さない・既存ファイルを上書きしない・番号を振り直さない。\n\n### 3. 段階的に\n- 見る・取り出すだけ → 小さく作る → うまくいかない場面を確かめる → 了承された範囲で本番、の順。\n  定期実行は、手で1回動かして成功してから。\n- 工程は番号順に1つずつ。「次へ進む条件」を満たしてから次へ。\n- 同じ工程のやり直しは2回まで。3回目は止めて相談する。\n\n### 4. 環境\n- 勝手に入れない・消さない。入れる必要がある時は、何を・なぜ・どこに、を先に言う。\n- config/profile.yaml を読む。無い・読めない時は止まって知らせる（値を推測しない）。\n- 秘密（パスワード・鍵）をチャット・ファイル・ログに出さない。鍵は名前だけ書く（値は {{secrets.kind}}）。\n  ログインや二段階認証の入力は、私が自分でやる。\n\n### 5. 人が確かめる3つ\n- お金が動く（支払い・購入・契約・送金・課金の変更）\n- 外に出す（送信・投稿・申し込み・公開）\n- 消すと戻せない（削除・上書き）\nこの3つは、今回はっきり了承した範囲だけ。迷ったら止まって聞く。\n社員の状態（候補→設計中→製作中→運用確認→運用）も、私の了承があるまで上げない。\n\n### 6. 動いたかの確かめ\n- 「できた」で終わらせず、受け入れ条件を1つずつ確かめる:\n  - [ ] 重ねて起動しても二重に処理しない\n  - [ ] 失敗した時に黙って止まらない（報告先に1行出る）\n  - [ ] docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json の「今の状態」が実物に合っている\n\n### 7. 進み具合と書類\n- フォルダは共通の型（AGENTS.md・CLAUDE.md・README.md・TASK.md・PROGRESS.md・flow.md・\n  flow.json・config・input・output・scripts・tests・logs・.env.example）。差分モードでは足りない物だけ。\n- CLAUDE.md に書く事: 役割・動き出す合図・実行権限・報告先・成果物の置き場・手順・直した記録。\n- 直した中身は、チャットだけで終わらせず指示書（CLAUDE.md）に書き足す（次回から効かせる）。\n- 人がやる工程には、人向けの手順書を1枚ずつ。\n- ダッシュボードの社員ページに出す人向けの言い換えを flow.json に書く: `plain`（1文・いつ動く・何を見る・\n  何を出す・本人が決める所）と各工程の `plain_title`（平易な動詞で20字まで）。ファイル名・スクリプト名・ID は入れない。\n  矢印の条件に技術の名前が入る時は、その線に `plain_condition`（平易な言葉の条件）も書く。まとまりの名前は `lanes[].plain_title`。\n  事実は CLAUDE.md・flow.json の根拠にある事だけ、分からない欄は空のまま。\n  決まり: {{paths.agent_hub}}/社員ビルダー/社員ページの見せ方の決まり.md（画面の部品は社員ごとに作らない）。\n\n---\n\n## 環境別の補足（自分に当てはまる所だけ読んでください）\n\n- **フォルダを直接触れる AI（Claude Code・Codex・Cursor など）**: 上のとおり進める。\n  作業は本体のフォルダではなく、作業用の写し（worktree）で。変更は PR にまとめる。\n- **Orca の工兵として動く時**: 着手時に作業ロックを取り、TASK.md に依頼・完了条件・実行者を書く。\n  進み具合は項目のメモへ。振り分けの決まりは共通ルールに従う。\n- **フォルダを触れない AI（チャットだけ）**: ⓪と①まで。実装は、触れる AI に引き継ぐ文を作る。\n\n---\n\n## 最初に出してほしい物\n\n### ⓪ 環境と既存の確認（5〜7行）\n- 使える道具とつながっている連携／読めた物・読めなかった物\n- ガードの結果（新しく作る／差分だけ）。この生成器の判定: 差分だけ\n- profile と採用済みの基準が読めたか\n\n### ① 段階の道筋（3〜4段。各1行）\n\n### ② 「まずはこれを進めましょう」\n- 最初に作る物1つと、その完了条件\n- 私へのお願い（あれば・番号付き）\n\n終わる時は、変えた物／確かめた結果／まだの物・確かめていない物／次の一手、を短く。\n設計しただけ・作った・本番で動いている、を混ぜて書かないでください。\n",
-  "review": "# flow.json の点検のお願い — 817 UIUX磨き係\n\nあなたは業務フローの点検役です。下の flow.json（AI 社員の工程の正本）を読み、直した方がよい所だけを返してください。書き換えはしないでください（直すのは別の AI が会話で行います）。\n\n- 読む物: https://raw.githubusercontent.com/m19mhrts83-cyber/project-GE/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json\n  （読めない環境なら、私が中身を貼ります。読めたふりをしないでください）\n- 工程 14 件・接続 20 件・状態 draft・版 2026-12-23 試運転版（毎日1テーマ版に試運転と未決の印を追加）\n- 主体が未確認の工程 0 件・入力／出力／成功／失敗に未記入がある工程 0 件\n\n## 見てほしい所（この順で）\n1. 主体の取り違え: 実行時に AI を呼ばない工程が「AI」になっていないか（AI が書いたコードでも、動く時に AI を呼ばなければプログラム）\n2. 抜け: 開始のきっかけ・終了の報告・失敗した時の行き先が全部あるか。どこにもつながらない工程\n3. 成功／一部／失敗の定義: 確かめられる形か（観測できる物で書いてあるか）。保存できた事と画面に出た事を分けているか\n4. 戻り: 今回のやり直し（retry）に回数の上限と止める条件があるか。次回の基準（next_run）は本人が採用した物だけか\n5. 人が確かめる3つ（お金・外に出す・消す）が、人の工程を通るか。自動の承認が入っていないか\n6. 1体の大きさ: アルバイト1人分を超えていないか（分けた方がよいなら案を1つ）\n\n## 返し方（1往復で終える）\n- 指摘は最大7件。各1〜2行で「工程番号・ID／何が問題か／flow.json をどう直すか（欄名と新しい値の案）」\n- いちばん効く1件に「★」\n- 分からない所は「未確認」と書き、推測で埋めない\n- 最後に「このまま実装に進めてよいか」を はい／直してから のどちらかで1行\n\n返ってきた指摘は、私が Claude Code に貼って flow.json の差分にします（PR で反映）。\n",
+  "own": "# AI 社員づくりの伴走のお願い — 817 UIUX磨き係\n\n> **長いプロンプトです（約 16,000 字・14 工程）。最初は一番下の「最初に出してほしい物」（⓪〜②）だけを返してください。**工程の実装は、私が「次へ」と言ってから1レーンずつ進めます。画面の「レーンを選ぶ」で、レーンごとに分けたプロンプトも出せます。\n\n<!-- 構成（並びと進め方）は池田朋弘さん（Workstyle Evolution）のハンズオン「自分専用AIエージェントチーム構築術」の配布プロンプトの型を参考。本文は自作。 生成: scripts/agent_builder_prompt.py（AI 不使用） -->\n\n下の業務フローどおりに動くよう、**既にいるこの社員を** 整えたいです（差分モード・作り直さない）。\nいきなり全部を自動にせず、簡単な所から1ステップずつ、私と一緒に進めてください。\nこの文は、作業フォルダ（~/git-repos）を開いた状態で貼っています。\nファイルを触れない環境の場合は「設計の確認まで」と最初に言い、\n「最初に出してほしい物」の⓪だけを返してください。\n\n---\n\n## 対象の業務フロー\n\n### UI/UX 磨き係：毎日1テーマで3アプリを磨くフロー（設計案）\n\nJarvis ダッシュボード・KURASHIFT・ループウェアの UI/UX を毎日1テーマずつ磨く。テーマは採点表の『項目別の改善ポイント』か、まだ磨いていないページ1枚。直した軸を採点し直して点数の推移を残す。新しい台帳は作らない。\n\n- 工程の正本: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json（版 2026-12-25 運用版（未決 U6〜U9 を松野さんが決定）・基準日 2026-12-25・状態 下書き（本人の確認前））\n- 社員フォルダ: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係\n- 工程 14 件・接続 20 件\n- 実行時に AI を呼ぶ工程: 11 件（それ以外はプログラム・人・外部サービス）\n- 決まっている事:\n  - D1 毎日1テーマ。月・木 dashboard／火・金 kurashift／水・土 loopware／日 採点し直しと点数の推移。直した軸は採点し直して日付つきで残す。金曜12:00の #report は週1のまま点数の推移を入れる（2026-12-08 松野さん）\n  - D2 817 は作り直さない。採点・今日のテーマ・推移は既存の jarvis_uiux_week.py、好み帳・log-fix は jarvis_uiux_loop.py。試運転は読むだけで、状態フォルダ ~/git-repos/.jarvis_state/817/ だけに書く\n  - D3 大きい変更＝画面3枚以上か新しい部品。大きい物は提案だけで止める\n  - D4 日曜の採点し直しの結果は金曜12:00にまとめて #report へ\n  - D5 朝の定時の実行記録を状態フォルダ .jarvis_state/817/ へ残す\n  - D6 提案は Orca の札に「UIUX提案」と付けて置く\n- まだ確かめていない事（決まった事として扱わない）:\n  - U1 隊長の名前はポン隊長（ボット名 800俯瞰UI_ポン隊長）に決定済み（2026-12-06）\n  - U2 毎日版の図（この flow.json）の松野さんの確認は後追い\n  - U5 news チャンネルは orca slack read で直近7日を直接読む。松野さんの :+1: の重み付け（:-1: は外す）は、今は orca slack read でリアクションが見えないため、読めるようになるまで保留\n\n---\n\n## 開始トリガー：毎朝9:00に隊長を起こす\n\n- きっかけ: 毎朝 9:00\n  （合図の種類は4つ: 人が頼む／決まった時刻／何かが届いたら／見回って変化があったら）\n- 起動する場所・道具: Orca 定時\n- 重なって起動した時・起動できなかった時の扱いを、作る前に確かめる（flow.json に無ければ聞く）。\n\n---\n\n## 1. 毎日1テーマの磨きサイクル（月・木 dashboard／火・金 kurashift／水・土 loopware／日 3アプリの採点し直し）（14 工程）\n\n### ステップ 1／詳細1-1. プログラム：毎朝9:00に隊長を起こす（工程 1・ID n01）\n\n- 実行者・道具: Orca 定時　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 毎朝 9:00\n- 入力: なし\n- やる事: 定時で隊長（Claude）を起動する。最初に scripts/jarvis_uiux_817.py morning で実行記録を .jarvis_state/817/ に残す。\n- 出力・保存先: 起動記録（.jarvis_state/817/latest.json）\n- 画面の反映先: なし\n- うまくいった: 隊長が起動　／　一部だけ: 起動はしたが今日の札が出ない　／　だめだった時: 起動しない → 気づいた時に隊長が手で起こす\n- 人が確かめる事: なし\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 稼働（根拠: 隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR）。記録は jarvis_uiux_817.py morning（2026-12-25 追加・定時の起動ではこれから））\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 2／詳細1-2. AI：今日のアプリとテーマを1つ選ぶ（工程 2・ID n02）\n\n- 実行者・道具: 隊長（Claude）＋ scripts/jarvis_uiux_week.py today（試運転は scripts/jarvis_uiux_817.py）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 月〜土の朝（月曜は工程11の後、火〜土は工程1の後）\n- 入力: today が出す候補（未済の改善ポイント → まだ磨いていないページ）／好み帳 uiux_taste.md\n- やる事: today で今日のアプリと候補を取り、好み帳を読み、1日で終わるテーマを1つ選ぶ（原則は候補の上から。大きすぎる物は小さく切る）。日曜は工程10。\n- 出力・保存先: 今日の札（Orca アイテム）\n- 画面の反映先: なし\n- うまくいった: テーマを1つ選べた　／　一部だけ: 大きい物を小さく切って選んだ　／　だめだった時: 候補が出ない／採点表が読めない → 読み取り失敗を『基準なし』とせず止めて報告\n- 人が確かめる事: どれを選ぶか（隊長）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 稼働（根拠: 隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR））\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 3／詳細1-3. AI：大きい変更は提案だけで止める（工程 3・ID n03）\n\n- 実行者・道具: 隊長＋ scripts/jarvis_uiux_loop.py put　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 工程2の後（画面3枚以上か新しい部品の時）\n- 入力: 選んだ改善ポイント\n- やる事: 画面3枚以上か新しい部品を作る物は大きい。2〜3案を Nody /uiux に出して止め、直しは松野さんが選んでから。小さい物は工程4へ。判定は jarvis_uiux_817.py size。\n- 出力・保存先: 案（良い／違う／迷う）\n- 画面の反映先: Nody /uiux\n- うまくいった: 案を出して止めた（選ばれたら工程4へ）　／　一部だけ: 案に反応なし → 作らずに待つ　／　だめだった時: 出せない → 次の同じアプリの日に回す\n- 人が確かめる事: 案の選択（松野さん）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 稼働（根拠: 線は 2026-12-25 に決定。案を Nody に出して選んでもらう流れは 12/7〜8 に実施）\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 4／詳細1-4. AI：工兵が直して PR、前後の画面を撮る（工程 4・ID n04）\n\n- 実行者・道具: 工兵（Sonnet。見た目の設計が重い時だけ Opus）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 選んだ日のうち\n- 入力: 選んだ改善ポイント／選ばれた案\n- やる事: 直して PR を出す。PC とスマホの直す前・直した後の画面（4枚）を撮る。\n- 出力・保存先: PR・画面4枚\n- 画面の反映先: 対象アプリの画面\n- うまくいった: PR とチェックが通る　／　一部だけ: 画面が一部しか撮れない　／　だめだった時: チェックが通らない・終わらない → 次の同じアプリの日に持ち越して報告に書く\n- 人が確かめる事: なし\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 稼働（根拠: 隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR））\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 5／詳細1-5. AI：隊長が点検してマージ（工程 5・ID n05）\n\n- 実行者・道具: 隊長（Claude）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 工程4の後（同じ日）\n- 入力: PR・画面4枚\n- やる事: チェック通過と画面を目で確かめ、62_ の線引きどおりにマージする。\n- 出力・保存先: 本番に反映\n- 画面の反映先: 対象アプリ\n- うまくいった: マージできた　／　一部だけ: 直しを戻した　／　だめだった時: 点検で不合格 → 工程4へ戻す（条件付き）\n- 人が確かめる事: マージしてよいか（隊長・62_の線引き）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 稼働（根拠: 隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR））\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 6／詳細1-6. AI：触った軸を採点し直し、済みと点数を残す（工程 6・ID n06）\n\n- 実行者・道具: 隊長（Claude）＋ scripts/jarvis_uiux_week.py score・mark（試運転は見るだけ）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 工程5の後（同じ日）\n- 入力: 直した結果の画面／アプリ・項目・ページ・PR の URL\n- やる事: 直した後の画面を見て触った軸の点を付け直し、score で日付つきで追記する（ページを直した日は --page も）。改善ポイントが片付いたら mark で済みにする。採点表の変更は PR で main に入れる。\n- 出力・保存先: 採点表の更新（evaluations と済みの印）\n- 画面の反映先: ダッシュボード『UI/UX 現在地』の点数と平均の推移\n- うまくいった: 採点表が更新され画面にも出た　／　一部だけ: 保存はできたが画面は未確認　／　だめだった時: 書けない → 報告に書く\n- 人が確かめる事: 何点にするか（隊長。理由は --note に残す）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 稼働（根拠: 隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR）・採点表の更新 PR）\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 7／詳細1-7. AI：金曜12:00に #report へ報告（工程 7・ID n07）\n\n- 実行者・道具: 隊長＋ Slack #report　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 金 12:00\n- 入力: 今週の PR・画面・点数の推移（trend）・次の候補・参考にした事例（工程11の控え）・取り入れたニュース（工程13の控え）／日曜分は jarvis_uiux_817.py sunday-report\n- やる事: 週の報告（直した物・画面・次の候補・点数の推移・事例）は #ai-hub の協議スレッドへ。日曜の採点し直しの結果は同じ 12:00 に #report へ短く出す（jarvis_uiux_817.py sunday-report の本文）。PR には自分のデータの画面を貼らない。\n- 出力・保存先: #ai-hub の投稿・#report の日曜分\n- 画面の反映先: なし\n- うまくいった: 投稿できた　／　一部だけ: 投稿は出たが画面や事例が欠けた　／　だめだった時: 投稿できない → 隊長が手元に残して翌営業日に再送\n- 人が確かめる事: なし\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-25 定時の指示を直した。新しい形の投稿はこれから）\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 8／詳細1-8. 人：松野さんが見て指摘する（工程 8・ID n08）\n\n- 実行者・道具: 松野さん（Slack か大佐）　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 随時\n- 入力: 報告\n- やる事: 『ここ違う』『これいい』を伝える。\n- 出力・保存先: 指摘\n- 画面の反映先: なし\n- うまくいった: 指摘が出た　／　一部だけ: なし　／　だめだった時: 指摘なし → そのまま次の月曜へ\n- 人が確かめる事: 直すかどうか（松野さん）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 人の工程。試運転では待つだけ）\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 9／詳細1-9. AI：指摘を記録し、早めに直す（工程 9・ID n09）\n\n- 実行者・道具: 隊長＋ scripts/jarvis_uiux_loop.py log-fix　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 随時（工程8の後）\n- 入力: 松野さんの指摘（理由は補作しない）\n- やる事: log-fix で判断ログに記録。直しが要れば工程4へ戻る（小さい物はその日のうち。次回基準への反映はルール案を松野さんが採用してから）。\n- 出力・保存先: 判断ログ\n- 画面の反映先: なし\n- うまくいった: 記録できた　／　一部だけ: 記録のみで直しは次の同じアプリの日　／　だめだった時: 記録できない → 報告に書く\n- 人が確かめる事: 今回だけか次回基準か（松野さん・Nody で採用）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未確認（根拠: 試運転では skip）\n- 今回やる事: まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 10／詳細1-10. AI：日曜：3アプリを採点し直し、点数の推移を見る（工程 10・ID n10）\n\n- 実行者・道具: 隊長（Claude）＋ scripts/jarvis_uiux_week.py score・trend　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 日曜の朝（工程2〜6の代わり）\n- 入力: 3アプリの画面・採点表・好み帳\n- やる事: 同じ物差しで3アプリを採点し直して score で追記し、trend で推移を確かめる。改善ポイントが減ったら入れ替える。好み帳のルール案があれば Nody /uiux に出す。結果は金曜の報告（工程7）に載せる。\n- 出力・保存先: 日付つきの点数と改善ポイント\n- 画面の反映先: ダッシュボード『UI/UX 現在地』\n- うまくいった: 採点表を追記できた　／　一部だけ: 一部のアプリだけ採点　／　だめだった時: 採点できない → 次の日曜に持ち越して報告に書く\n- 人が確かめる事: ルール案の採用（松野さん）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 稼働（根拠: 2026-12-13・12-20 の日曜の採点し直し（日誌・採点表の PR））\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 11／詳細1-11. AI：週の初めの調べ（月曜、テーマを選ぶ前）（工程 11・ID n11）\n\n- 実行者・道具: 隊長（Claude）＋ Web 検索　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 月曜の朝・工程13の後（工程2の前）\n- 入力: ①最新の UI/UX の使いやすい事例 ②AI 活用全般 ③松野さんの取り組み（大家業・AI エージェントチーム・DX 講座）に役立つ物\n- やる事: Web 検索で短く調べる。15分・3〜5件まで。今週のテーマに効く物だけを直し方に取り入れ、使った事例（1〜3件）を控えて金曜の報告に回す。\n- 出力・保存先: 今週の参考メモ（短い）\n- 画面の反映先: なし\n- うまくいった: 3〜5件を拾えた　／　一部だけ: 拾えたのは1〜2件／効く物が無い → 取り入れず、その旨を控えて工程2へ　／　だめだった時: 検索できない → 調べ無しで工程2へ進み、報告に書く（止めない）\n- 人が確かめる事: 何を取り入れるか（隊長）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未確認（根拠: 試運転では Web 検索しない（skip））\n- 今回やる事: まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 12／詳細1-12. AI：松野さんの提案を受ける（工程 12・ID n12）\n\n- 実行者・道具: 隊長（Claude）。提案は松野さん → 大佐が Orca の札「UIUX提案」で置く　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 随時（番頭さんの UI/UX ニュースを見た松野さんの『これ良さそう』が大佐経由で届いた時）\n- 入力: 題に「UIUX提案」の付いた Orca の札\n- やる事: 朝に「UIUX提案」の札を読み、次の候補の一番上に置く。小さい物はその日のアプリでなくても割り込ませる。大きい物は提案で止める。\n- 出力・保存先: 候補の先頭の更新\n- 画面の反映先: なし\n- うまくいった: 候補の一番上に置けた　／　一部だけ: 置いたが大きい物ですぐ入らない → そのアプリの日に回す　／　だめだった時: 内容が読み取れない → 大佐に聞き返す（推測で直さない）\n- 人が確かめる事: 小さいか大きいか（隊長）／採用の可否は松野さん\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未確認（根拠: 試運転では skip（0件とも扱わない））\n- 今回やる事: まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 13／詳細1-13. AI：月曜の調べの最初に news チャンネル を読む（工程 13・ID n13）\n\n- 実行者・道具: 隊長（Claude）＋ orca slack read（読むだけ）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 月曜・工程1の後（工程11の最初）\n- 入力: 番頭さんが news チャンネルに流す直近7日のニュース\n- やる事: orca slack read で直近7日のニュースを直接読み、今週のテーマに効く物を拾う。松野さんが付けた :+1: は関心として次の候補に重く数える（:-1: は数えない）。ただし今は orca slack read でリアクションが見えないため、:+1: の重み付けはリアクションが読めるようになるまで保留。取り入れたニュースは控えて金曜の報告へ回す。\n- 出力・保存先: 今週の news チャンネル メモ（取り入れた物の控え）\n- 画面の反映先: なし\n- うまくいった: ニュースを読めて拾えた　／　一部だけ: ニュースが少ない／効く物が無い → 取り入れず、その旨を控えて工程11へ。リアクションは読めないので重み付けは保留　／　だめだった時: Slack が読めない → 『ニュース無し』とは扱わず、読めなかったと控えて工程11へ進み、報告に書く（止めない）\n- 人が確かめる事: 何を取り入れるか（隊長）／関心の印は松野さん（:+1:。リアクションが読めるようになってから）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未確認（根拠: 試運転では Slack を読まない（skip））\n- 今回やる事: まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 14／詳細1-14. プログラム：採用済み基準（好み帳・判断ログ）を読む（工程 14・ID n14）\n\n- 実行者・道具: scripts/jarvis_uiux_817.py load_standards（読むだけ・AI なし）　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 毎朝、テーマを選ぶ前（工程1の後・月曜は工程11の後）\n- 入力: 好み帳 uiux_taste.md の確定ルール／判断ログの写し agentDecisions.json の817分\n- やる事: 確定ルールと採用済み判断の件数だけ数える。読めない時は『基準なし（0件）』にせず『読取失敗』と書く。未判断・提案・見送りは基準に入れない\n- 出力・保存先: 基準の件数と読めたかどうか（実行記録）\n- 画面の反映先: なし\n- うまくいった: 好み帳と判断ログの両方が読めた　／　一部だけ: どちらかが読めない → 0件とは扱わず、その旨を報告に書く　／　だめだった時: なし（読めない時も partial）\n- 人が確かめる事: なし（確定ルールは松野さんが Nody /uiux で採用した物だけ）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。好み帳の確定ルール0件・判断ログ（817）0件を読めた）\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n---\n\n## 終了報告：採用済み基準（好み帳・判断ログ）を読む\n\n- この flow.json での報告: なし\n- 報告（やった事と結果。うまくいかなかった事も）: Slack の #report\n- 相談（私が決める事。材料と選択肢つき）: #consult\n- 不具合: #ops\n- Slack が「なし」の時は ~/.jarvis_reports にファイルで置く。\n- スマホの1画面に収まる長さ。結論を先に。秘密の値と個人情報は載せない。\n- 一部だけできた時は「どこまで済み・どこが未」を分けて書く。\n\n---\n\n## このフローについて（先に読んでほしい備考）\n\n- このフローはたたき台です。作りながら気づいた事は、相談して直します。\n  直す時は同じ工程の番号と ID のまま、docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json の差分として見せてください。\n- つながり方:\n  - ふつうの流れ: 1→14（火〜土） ／ 13→11（条件未記入） ／ 11→14（条件未記入） ／ 2→4（小さい変更） ／ 4→5（条件未記入） ／ 5→6（条件未記入） ／ 6→7（金曜12:00にまとめて） ／ 7→8（条件未記入） ／ 8→9（指摘が出た時） ／ 14→2（条件未記入）\n  - 分かれ道: 1→13（月曜だけ） ／ 2→3（画面3枚以上か新しい部品の時だけ） ／ 3→4（松野さんが案を選んだ時だけ） ／ 1→10（日曜だけ） ／ 10→7（条件未記入） ／ 12→2（次の朝の候補の一番上に置く） ／ 12→4（小さい物だけ（その日のアプリでなくても割り込ませる））\n  - 今回のやり直し: 5→4（点検で不合格の時だけ・2回まで・止める条件 2回で止めて人へ） ／ 9→4（直しが要る時だけ・2回まで・止める条件 2回で止めて人へ）\n  - 次回からの基準へ: 9→2（次の朝）\n  - 条件の無い繰り返しや、自動の承認は足さないでください。\n- 判断の記録: 事項・AI の案・私の選択・私が述べた理由・対象・今回だけ／次回から・\n  期限／取消／改定・実行の番号。理由を AI が補って書かない。決めていない事を採用扱いにしない。\n- 今回当てはめる、採用済みの基準: **0 件**（2026-12-06T07:10 に判断ログから読んだ写し）。読めた上で、この社員に採用済みの基準は無い。\n  始める前に最新を読み直す（`python scripts/agent_decisions_sync.py`）。読めなければ「読取失敗」と書き、0 件と混同しない。\n- この図の分類名（AI・ツールなど）だけを根拠に、確かめていない接続や新しい仕組みを前提にしないでください。\n\n---\n\n## 進め方の方針（守ってほしい事）\n\n### 大原則: 返事は短く\n- チャットの返事は要点だけ。長くなる中身はファイルに書き、場所を伝える。\n- おすすめは1つに絞り、理由を1行で。\n- 私へのお願いは、私にしかできない事だけを番号付きで。\n\n### 1. 既にある物を先に使う\n- 最初に、リポ直下の AGENTS.md、docs/AIエージェントチーム/CLAUDE.md、共通ルールの入口、docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json を読む。\n- 既にあるスクリプト・つながっている連携・定額の枠を先に使う。\n  従量課金の AI API や新しい定期実行の仕組みを、断りなく必須にしない。\n- 私と決めた運用（保存先・報告先・権限・判断の流れ）を、一般的な案内より優先する。\n\n### 2. 既にいる社員を作り直さない（ガード）\n- 社員の登記簿（docs/AIエージェントチーム/agents_registry.yaml）に id「817」があるか、フォルダ docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係 があるかを確かめる。\n  - どちらも無い → 新しく作る。ひな形づくりは、まず「何ができるか」だけ見せてから実行。\n  - どちらかがある → **差分だけ**。既存のファイルは上書きしない。足りない物だけ足し、\n    中身を変える時は差分を見せてから。別の社員として作らない。\n- **この社員は既にいます（id 817・フォルダあり）。今回は差分モードです。**\n  フォルダを作り直さない・既存ファイルを上書きしない・番号を振り直さない。\n\n### 3. 段階的に\n- 見る・取り出すだけ → 小さく作る → うまくいかない場面を確かめる → 了承された範囲で本番、の順。\n  定期実行は、手で1回動かして成功してから。\n- 工程は番号順に1つずつ。「次へ進む条件」を満たしてから次へ。\n- 同じ工程のやり直しは2回まで。3回目は止めて相談する。\n\n### 4. 環境\n- 勝手に入れない・消さない。入れる必要がある時は、何を・なぜ・どこに、を先に言う。\n- config/profile.yaml を読む。無い・読めない時は止まって知らせる（値を推測しない）。\n- 秘密（パスワード・鍵）をチャット・ファイル・ログに出さない。鍵は名前だけ書く（値は .env）。\n  ログインや二段階認証の入力は、私が自分でやる。\n\n### 5. 人が確かめる3つ\n- お金が動く（支払い・購入・契約・送金・課金の変更）\n- 外に出す（送信・投稿・申し込み・公開）\n- 消すと戻せない（削除・上書き）\nこの3つは、今回はっきり了承した範囲だけ。迷ったら止まって聞く。\n社員の状態（候補→設計中→製作中→運用確認→運用）も、私の了承があるまで上げない。\n\n### 6. 動いたかの確かめ\n- 「できた」で終わらせず、受け入れ条件を1つずつ確かめる:\n  - [ ] 重ねて起動しても二重に処理しない\n  - [ ] 失敗した時に黙って止まらない（報告先に1行出る）\n  - [ ] docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json の「今の状態」が実物に合っている\n\n### 7. 進み具合と書類\n- フォルダは共通の型（AGENTS.md・CLAUDE.md・README.md・TASK.md・PROGRESS.md・flow.md・\n  flow.json・config・input・output・scripts・tests・logs・.env.example）。差分モードでは足りない物だけ。\n- CLAUDE.md に書く事: 役割・動き出す合図・実行権限・報告先・成果物の置き場・手順・直した記録。\n- 直した中身は、チャットだけで終わらせず指示書（CLAUDE.md）に書き足す（次回から効かせる）。\n- 人がやる工程には、人向けの手順書を1枚ずつ。\n- ダッシュボードの社員ページに出す人向けの言い換えを flow.json に書く: `plain`（1文・いつ動く・何を見る・\n  何を出す・本人が決める所）と各工程の `plain_title`（平易な動詞で20字まで）。ファイル名・スクリプト名・ID は入れない。\n  矢印の条件に技術の名前が入る時は、その線に `plain_condition`（平易な言葉の条件）も書く。まとまりの名前は `lanes[].plain_title`。\n  事実は CLAUDE.md・flow.json の根拠にある事だけ、分からない欄は空のまま。\n  決まり: docs/AIエージェントチーム/社員ビルダー/社員ページの見せ方の決まり.md（画面の部品は社員ごとに作らない）。\n\n---\n\n## 環境別の補足（自分に当てはまる所だけ読んでください）\n\n- **フォルダを直接触れる AI（Claude Code・Codex・Cursor など）**: 上のとおり進める。\n  作業は本体のフォルダではなく、作業用の写し（worktree）で。変更は PR にまとめる。\n- **Orca の工兵として動く時**: 着手時に作業ロックを取り、TASK.md に依頼・完了条件・実行者を書く。\n  進み具合は項目のメモへ。振り分けの決まりは共通ルールに従う。\n- **フォルダを触れない AI（チャットだけ）**: ⓪と①まで。実装は、触れる AI に引き継ぐ文を作る。\n\n---\n\n## 最初に出してほしい物\n\n### ⓪ 環境と既存の確認（5〜7行）\n- 使える道具とつながっている連携／読めた物・読めなかった物\n- ガードの結果（新しく作る／差分だけ）。この生成器の判定: 差分だけ\n- profile と採用済みの基準が読めたか\n\n### ① 段階の道筋（3〜4段。各1行）\n\n### ② 「まずはこれを進めましょう」\n- 最初に作る物1つと、その完了条件\n- 私へのお願い（あれば・番号付き）\n\n終わる時は、変えた物／確かめた結果／まだの物・確かめていない物／次の一手、を短く。\n設計しただけ・作った・本番で動いている、を混ぜて書かないでください。\n",
+  "share": "# AI 社員づくりの伴走のお願い — 817 UIUX磨き係\n\n> **長いプロンプトです（約 16,000 字・14 工程）。最初は一番下の「最初に出してほしい物」（⓪〜②）だけを返してください。**工程の実装は、私が「次へ」と言ってから1レーンずつ進めます。画面の「レーンを選ぶ」で、レーンごとに分けたプロンプトも出せます。\n\n<!-- 構成（並びと進め方）は池田朋弘さん（Workstyle Evolution）のハンズオン「自分専用AIエージェントチーム構築術」の配布プロンプトの型を参考。本文は自作。 生成: scripts/agent_builder_prompt.py（AI 不使用） -->\n\n下の業務フローどおりに動くよう、**既にいるこの社員を** 整えたいです（差分モード・作り直さない）。\nいきなり全部を自動にせず、簡単な所から1ステップずつ、私と一緒に進めてください。\nこの文は、作業フォルダ（{{paths.repo_root}}）を開いた状態で貼っています。\nファイルを触れない環境の場合は「設計の確認まで」と最初に言い、\n「最初に出してほしい物」の⓪だけを返してください。\n\n---\n\n## 対象の業務フロー\n\n### UI/UX 磨き係：毎日1テーマで3アプリを磨くフロー（設計案）\n\nJarvis ダッシュボード・KURASHIFT・ループウェアの UI/UX を毎日1テーマずつ磨く。テーマは採点表の『項目別の改善ポイント』か、まだ磨いていないページ1枚。直した軸を採点し直して点数の推移を残す。新しい台帳は作らない。\n\n- 工程の正本: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json（版 2026-12-25 運用版（未決 U6〜U9 を松野さんが決定）・基準日 2026-12-25・状態 下書き（本人の確認前））\n- 社員フォルダ: {{paths.agent_hub}}/800_俯瞰UI・投影更新室/817_UIUX磨き係\n- 工程 14 件・接続 20 件\n- 実行時に AI を呼ぶ工程: 11 件（それ以外はプログラム・人・外部サービス）\n- 決まっている事:\n  - D1 毎日1テーマ。月・木 dashboard／火・金 kurashift／水・土 loopware／日 採点し直しと点数の推移。直した軸は採点し直して日付つきで残す。金曜12:00の #report は週1のまま点数の推移を入れる（2026-12-08 松野さん）\n  - D2 817 は作り直さない。採点・今日のテーマ・推移は既存の jarvis_uiux_week.py、好み帳・log-fix は jarvis_uiux_loop.py。試運転は読むだけで、状態フォルダ ~/git-repos/.jarvis_state/817/ だけに書く\n  - D3 大きい変更＝画面3枚以上か新しい部品。大きい物は提案だけで止める\n  - D4 日曜の採点し直しの結果は金曜12:00にまとめて #report へ\n  - D5 朝の定時の実行記録を状態フォルダ .jarvis_state/817/ へ残す\n  - D6 提案は Orca の札に「UIUX提案」と付けて置く\n- まだ確かめていない事（決まった事として扱わない）:\n  - U1 隊長の名前はポン隊長（ボット名 800俯瞰UI_ポン隊長）に決定済み（2026-12-06）\n  - U2 毎日版の図（この flow.json）の松野さんの確認は後追い\n  - U5 news チャンネルは orca slack read で直近7日を直接読む。松野さんの :+1: の重み付け（:-1: は外す）は、今は orca slack read でリアクションが見えないため、読めるようになるまで保留\n\n---\n\n## 開始トリガー：毎朝9:00に隊長を起こす\n\n- きっかけ: 毎朝 9:00\n  （合図の種類は4つ: 人が頼む／決まった時刻／何かが届いたら／見回って変化があったら）\n- 起動する場所・道具: Orca 定時\n- 重なって起動した時・起動できなかった時の扱いを、作る前に確かめる（flow.json に無ければ聞く）。\n\n---\n\n## 1. 毎日1テーマの磨きサイクル（月・木 dashboard／火・金 kurashift／水・土 loopware／日 3アプリの採点し直し）（14 工程）\n\n### ステップ 1／詳細1-1. プログラム：毎朝9:00に隊長を起こす（工程 1・ID n01）\n\n- 実行者・道具: Orca 定時　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 毎朝 9:00\n- 入力: なし\n- やる事: 定時で隊長（Claude）を起動する。最初に scripts/jarvis_uiux_817.py morning で実行記録を .jarvis_state/817/ に残す。\n- 出力・保存先: 起動記録（.jarvis_state/817/latest.json）\n- 画面の反映先: なし\n- うまくいった: 隊長が起動　／　一部だけ: 起動はしたが今日の札が出ない　／　だめだった時: 起動しない → 気づいた時に隊長が手で起こす\n- 人が確かめる事: なし\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 稼働（根拠: 隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR）。記録は jarvis_uiux_817.py morning（2026-12-25 追加・定時の起動ではこれから））\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 2／詳細1-2. AI：今日のアプリとテーマを1つ選ぶ（工程 2・ID n02）\n\n- 実行者・道具: 隊長（Claude）＋ scripts/jarvis_uiux_week.py today（試運転は scripts/jarvis_uiux_817.py）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 月〜土の朝（月曜は工程11の後、火〜土は工程1の後）\n- 入力: today が出す候補（未済の改善ポイント → まだ磨いていないページ）／好み帳 uiux_taste.md\n- やる事: today で今日のアプリと候補を取り、好み帳を読み、1日で終わるテーマを1つ選ぶ（原則は候補の上から。大きすぎる物は小さく切る）。日曜は工程10。\n- 出力・保存先: 今日の札（Orca アイテム）\n- 画面の反映先: なし\n- うまくいった: テーマを1つ選べた　／　一部だけ: 大きい物を小さく切って選んだ　／　だめだった時: 候補が出ない／採点表が読めない → 読み取り失敗を『基準なし』とせず止めて報告\n- 人が確かめる事: どれを選ぶか（隊長）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 稼働（根拠: 隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR））\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 3／詳細1-3. AI：大きい変更は提案だけで止める（工程 3・ID n03）\n\n- 実行者・道具: 隊長＋ scripts/jarvis_uiux_loop.py put　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 工程2の後（画面3枚以上か新しい部品の時）\n- 入力: 選んだ改善ポイント\n- やる事: 画面3枚以上か新しい部品を作る物は大きい。2〜3案を Nody /uiux に出して止め、直しは松野さんが選んでから。小さい物は工程4へ。判定は jarvis_uiux_817.py size。\n- 出力・保存先: 案（良い／違う／迷う）\n- 画面の反映先: Nody /uiux\n- うまくいった: 案を出して止めた（選ばれたら工程4へ）　／　一部だけ: 案に反応なし → 作らずに待つ　／　だめだった時: 出せない → 次の同じアプリの日に回す\n- 人が確かめる事: 案の選択（松野さん）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 稼働（根拠: 線は 2026-12-25 に決定。案を Nody に出して選んでもらう流れは 12/7〜8 に実施）\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 4／詳細1-4. AI：工兵が直して PR、前後の画面を撮る（工程 4・ID n04）\n\n- 実行者・道具: 工兵（Sonnet。見た目の設計が重い時だけ Opus）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 選んだ日のうち\n- 入力: 選んだ改善ポイント／選ばれた案\n- やる事: 直して PR を出す。PC とスマホの直す前・直した後の画面（4枚）を撮る。\n- 出力・保存先: PR・画面4枚\n- 画面の反映先: 対象アプリの画面\n- うまくいった: PR とチェックが通る　／　一部だけ: 画面が一部しか撮れない　／　だめだった時: チェックが通らない・終わらない → 次の同じアプリの日に持ち越して報告に書く\n- 人が確かめる事: なし\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 稼働（根拠: 隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR））\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 5／詳細1-5. AI：隊長が点検してマージ（工程 5・ID n05）\n\n- 実行者・道具: 隊長（Claude）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 工程4の後（同じ日）\n- 入力: PR・画面4枚\n- やる事: チェック通過と画面を目で確かめ、62_ の線引きどおりにマージする。\n- 出力・保存先: 本番に反映\n- 画面の反映先: 対象アプリ\n- うまくいった: マージできた　／　一部だけ: 直しを戻した　／　だめだった時: 点検で不合格 → 工程4へ戻す（条件付き）\n- 人が確かめる事: マージしてよいか（隊長・62_の線引き）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 稼働（根拠: 隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR））\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 6／詳細1-6. AI：触った軸を採点し直し、済みと点数を残す（工程 6・ID n06）\n\n- 実行者・道具: 隊長（Claude）＋ scripts/jarvis_uiux_week.py score・mark（試運転は見るだけ）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 工程5の後（同じ日）\n- 入力: 直した結果の画面／アプリ・項目・ページ・PR の URL\n- やる事: 直した後の画面を見て触った軸の点を付け直し、score で日付つきで追記する（ページを直した日は --page も）。改善ポイントが片付いたら mark で済みにする。採点表の変更は PR で main に入れる。\n- 出力・保存先: 採点表の更新（evaluations と済みの印）\n- 画面の反映先: ダッシュボード『UI/UX 現在地』の点数と平均の推移\n- うまくいった: 採点表が更新され画面にも出た　／　一部だけ: 保存はできたが画面は未確認　／　だめだった時: 書けない → 報告に書く\n- 人が確かめる事: 何点にするか（隊長。理由は --note に残す）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 稼働（根拠: 隊長ボットの日誌（2026-12-09〜12-25 の毎日の札と PR）・採点表の更新 PR）\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 7／詳細1-7. AI：金曜12:00に #report へ報告（工程 7・ID n07）\n\n- 実行者・道具: 隊長＋ Slack #report　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 金 12:00\n- 入力: 今週の PR・画面・点数の推移（trend）・次の候補・参考にした事例（工程11の控え）・取り入れたニュース（工程13の控え）／日曜分は jarvis_uiux_817.py sunday-report\n- やる事: 週の報告（直した物・画面・次の候補・点数の推移・事例）は #ai-hub の協議スレッドへ。日曜の採点し直しの結果は同じ 12:00 に #report へ短く出す（jarvis_uiux_817.py sunday-report の本文）。PR には自分のデータの画面を貼らない。\n- 出力・保存先: #ai-hub の投稿・#report の日曜分\n- 画面の反映先: なし\n- うまくいった: 投稿できた　／　一部だけ: 投稿は出たが画面や事例が欠けた　／　だめだった時: 投稿できない → 隊長が手元に残して翌営業日に再送\n- 人が確かめる事: なし\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-25 定時の指示を直した。新しい形の投稿はこれから）\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 8／詳細1-8. 人：松野さんが見て指摘する（工程 8・ID n08）\n\n- 実行者・道具: 松野さん（Slack か大佐）　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 随時\n- 入力: 報告\n- やる事: 『ここ違う』『これいい』を伝える。\n- 出力・保存先: 指摘\n- 画面の反映先: なし\n- うまくいった: 指摘が出た　／　一部だけ: なし　／　だめだった時: 指摘なし → そのまま次の月曜へ\n- 人が確かめる事: 直すかどうか（松野さん）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未着手（根拠: 人の工程。試運転では待つだけ）\n- 今回やる事: 作る。確かめ方も用意する\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 9／詳細1-9. AI：指摘を記録し、早めに直す（工程 9・ID n09）\n\n- 実行者・道具: 隊長＋ scripts/jarvis_uiux_loop.py log-fix　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 随時（工程8の後）\n- 入力: 松野さんの指摘（理由は補作しない）\n- やる事: log-fix で判断ログに記録。直しが要れば工程4へ戻る（小さい物はその日のうち。次回基準への反映はルール案を松野さんが採用してから）。\n- 出力・保存先: 判断ログ\n- 画面の反映先: なし\n- うまくいった: 記録できた　／　一部だけ: 記録のみで直しは次の同じアプリの日　／　だめだった時: 記録できない → 報告に書く\n- 人が確かめる事: 今回だけか次回基準か（松野さん・Nody で採用）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未確認（根拠: 試運転では skip）\n- 今回やる事: まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 10／詳細1-10. AI：日曜：3アプリを採点し直し、点数の推移を見る（工程 10・ID n10）\n\n- 実行者・道具: 隊長（Claude）＋ scripts/jarvis_uiux_week.py score・trend　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 日曜の朝（工程2〜6の代わり）\n- 入力: 3アプリの画面・採点表・好み帳\n- やる事: 同じ物差しで3アプリを採点し直して score で追記し、trend で推移を確かめる。改善ポイントが減ったら入れ替える。好み帳のルール案があれば Nody /uiux に出す。結果は金曜の報告（工程7）に載せる。\n- 出力・保存先: 日付つきの点数と改善ポイント\n- 画面の反映先: ダッシュボード『UI/UX 現在地』\n- うまくいった: 採点表を追記できた　／　一部だけ: 一部のアプリだけ採点　／　だめだった時: 採点できない → 次の日曜に持ち越して報告に書く\n- 人が確かめる事: ルール案の採用（松野さん）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 稼働（根拠: 2026-12-13・12-20 の日曜の採点し直し（日誌・採点表の PR））\n- 今回やる事: 動きを確かめるだけ。直さない\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 11／詳細1-11. AI：週の初めの調べ（月曜、テーマを選ぶ前）（工程 11・ID n11）\n\n- 実行者・道具: 隊長（Claude）＋ Web 検索　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 月曜の朝・工程13の後（工程2の前）\n- 入力: ①最新の UI/UX の使いやすい事例 ②AI 活用全般 ③松野さんの取り組み（大家業・AI エージェントチーム・DX 講座）に役立つ物\n- やる事: Web 検索で短く調べる。15分・3〜5件まで。今週のテーマに効く物だけを直し方に取り入れ、使った事例（1〜3件）を控えて金曜の報告に回す。\n- 出力・保存先: 今週の参考メモ（短い）\n- 画面の反映先: なし\n- うまくいった: 3〜5件を拾えた　／　一部だけ: 拾えたのは1〜2件／効く物が無い → 取り入れず、その旨を控えて工程2へ　／　だめだった時: 検索できない → 調べ無しで工程2へ進み、報告に書く（止めない）\n- 人が確かめる事: 何を取り入れるか（隊長）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未確認（根拠: 試運転では Web 検索しない（skip））\n- 今回やる事: まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 12／詳細1-12. AI：松野さんの提案を受ける（工程 12・ID n12）\n\n- 実行者・道具: 隊長（Claude）。提案は松野さん → 大佐が Orca の札「UIUX提案」で置く　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 随時（番頭さんの UI/UX ニュースを見た松野さんの『これ良さそう』が大佐経由で届いた時）\n- 入力: 題に「UIUX提案」の付いた Orca の札\n- やる事: 朝に「UIUX提案」の札を読み、次の候補の一番上に置く。小さい物はその日のアプリでなくても割り込ませる。大きい物は提案で止める。\n- 出力・保存先: 候補の先頭の更新\n- 画面の反映先: なし\n- うまくいった: 候補の一番上に置けた　／　一部だけ: 置いたが大きい物ですぐ入らない → そのアプリの日に回す　／　だめだった時: 内容が読み取れない → 大佐に聞き返す（推測で直さない）\n- 人が確かめる事: 小さいか大きいか（隊長）／採用の可否は松野さん\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未確認（根拠: 試運転では skip（0件とも扱わない））\n- 今回やる事: まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 13／詳細1-13. AI：月曜の調べの最初に news チャンネル を読む（工程 13・ID n13）\n\n- 実行者・道具: 隊長（Claude）＋ orca slack read（読むだけ）　／　実行時に AI を呼ぶ: 呼ぶ\n- きっかけ: 月曜・工程1の後（工程11の最初）\n- 入力: 番頭さんが news チャンネルに流す直近7日のニュース\n- やる事: orca slack read で直近7日のニュースを直接読み、今週のテーマに効く物を拾う。松野さんが付けた :+1: は関心として次の候補に重く数える（:-1: は数えない）。ただし今は orca slack read でリアクションが見えないため、:+1: の重み付けはリアクションが読めるようになるまで保留。取り入れたニュースは控えて金曜の報告へ回す。\n- 出力・保存先: 今週の news チャンネル メモ（取り入れた物の控え）\n- 画面の反映先: なし\n- うまくいった: ニュースを読めて拾えた　／　一部だけ: ニュースが少ない／効く物が無い → 取り入れず、その旨を控えて工程11へ。リアクションは読めないので重み付けは保留　／　だめだった時: Slack が読めない → 『ニュース無し』とは扱わず、読めなかったと控えて工程11へ進み、報告に書く（止めない）\n- 人が確かめる事: 何を取り入れるか（隊長）／関心の印は松野さん（:+1:。リアクションが読めるようになってから）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 未確認（根拠: 試運転では Slack を読まない（skip））\n- 今回やる事: まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n### ステップ 14／詳細1-14. プログラム：採用済み基準（好み帳・判断ログ）を読む（工程 14・ID n14）\n\n- 実行者・道具: scripts/jarvis_uiux_817.py load_standards（読むだけ・AI なし）　／　実行時に AI を呼ぶ: 呼ばない\n- きっかけ: 毎朝、テーマを選ぶ前（工程1の後・月曜は工程11の後）\n- 入力: 好み帳 uiux_taste.md の確定ルール／判断ログの写し agentDecisions.json の817分\n- やる事: 確定ルールと採用済み判断の件数だけ数える。読めない時は『基準なし（0件）』にせず『読取失敗』と書く。未判断・提案・見送りは基準に入れない\n- 出力・保存先: 基準の件数と読めたかどうか（実行記録）\n- 画面の反映先: なし\n- うまくいった: 好み帳と判断ログの両方が読めた　／　一部だけ: どちらかが読めない → 0件とは扱わず、その旨を報告に書く　／　だめだった時: なし（読めない時も partial）\n- 人が確かめる事: なし（確定ルールは松野さんが Nody /uiux で採用した物だけ）\n- この工程で作る物: （flow.json に記載なし）\n- 今の状態: 試運転（根拠: 2026-12-23 試運転 dry-run（scripts/jarvis_uiux_817.py run --dry-run・書き込み0）。好み帳の確定ルール0件・判断ログ（817）0件を読めた）\n- 今回やる事: 本番で動くか確かめる。直すのは食い違った所だけ\n- **次へ進む条件**: 上の「うまくいった」を実際に確かめ、根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行書く。確かめられない時は次へ進まず、足りない物を伝える。保存できた事と、画面に出た事は別々に確かめる。\n\n---\n\n## 終了報告：採用済み基準（好み帳・判断ログ）を読む\n\n- この flow.json での報告: なし\n- 報告（やった事と結果。うまくいかなかった事も）: {{chat.kind}} の {{chat.channels.report}}\n- 相談（私が決める事。材料と選択肢つき）: {{chat.channels.consult}}\n- 不具合: {{chat.channels.ops}}\n- {{chat.kind}} が「なし」の時は {{paths.reports}} にファイルで置く。\n- スマホの1画面に収まる長さ。結論を先に。秘密の値と個人情報は載せない。\n- 一部だけできた時は「どこまで済み・どこが未」を分けて書く。\n\n---\n\n## このフローについて（先に読んでほしい備考）\n\n- このフローはたたき台です。作りながら気づいた事は、相談して直します。\n  直す時は同じ工程の番号と ID のまま、docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json の差分として見せてください。\n- つながり方:\n  - ふつうの流れ: 1→14（火〜土） ／ 13→11（条件未記入） ／ 11→14（条件未記入） ／ 2→4（小さい変更） ／ 4→5（条件未記入） ／ 5→6（条件未記入） ／ 6→7（金曜12:00にまとめて） ／ 7→8（条件未記入） ／ 8→9（指摘が出た時） ／ 14→2（条件未記入）\n  - 分かれ道: 1→13（月曜だけ） ／ 2→3（画面3枚以上か新しい部品の時だけ） ／ 3→4（松野さんが案を選んだ時だけ） ／ 1→10（日曜だけ） ／ 10→7（条件未記入） ／ 12→2（次の朝の候補の一番上に置く） ／ 12→4（小さい物だけ（その日のアプリでなくても割り込ませる））\n  - 今回のやり直し: 5→4（点検で不合格の時だけ・2回まで・止める条件 2回で止めて人へ） ／ 9→4（直しが要る時だけ・2回まで・止める条件 2回で止めて人へ）\n  - 次回からの基準へ: 9→2（次の朝）\n  - 条件の無い繰り返しや、自動の承認は足さないでください。\n- 判断の記録: 事項・AI の案・私の選択・私が述べた理由・対象・今回だけ／次回から・\n  期限／取消／改定・実行の番号。理由を AI が補って書かない。決めていない事を採用扱いにしない。\n- 今回当てはめる、採用済みの基準: **未取得**（あなたの判断ログの置き場を最初に確かめる）。\n  基準なしとは扱わず、始める前に置き場と中身を私に確かめてください。\n- この図の分類名（AI・ツールなど）だけを根拠に、確かめていない接続や新しい仕組みを前提にしないでください。\n\n---\n\n## 進め方の方針（守ってほしい事）\n\n### 大原則: 返事は短く\n- チャットの返事は要点だけ。長くなる中身はファイルに書き、場所を伝える。\n- おすすめは1つに絞り、理由を1行で。\n- 私へのお願いは、私にしかできない事だけを番号付きで。\n\n### 1. 既にある物を先に使う\n- 最初に、リポ直下の AGENTS.md、{{paths.agent_hub}}/CLAUDE.md、共通ルールの入口、docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json を読む。\n- 既にあるスクリプト・つながっている連携・定額の枠を先に使う。\n  従量課金の AI API や新しい定期実行の仕組みを、断りなく必須にしない。\n- 私と決めた運用（保存先・報告先・権限・判断の流れ）を、一般的な案内より優先する。\n\n### 2. 既にいる社員を作り直さない（ガード）\n- 社員の登記簿（docs/AIエージェントチーム/agents_registry.yaml）に id「817」があるか、フォルダ {{paths.agent_hub}}/800_俯瞰UI・投影更新室/817_UIUX磨き係 があるかを確かめる。\n  - どちらも無い → 新しく作る。ひな形づくりは、まず「何ができるか」だけ見せてから実行。\n  - どちらかがある → **差分だけ**。既存のファイルは上書きしない。足りない物だけ足し、\n    中身を変える時は差分を見せてから。別の社員として作らない。\n- **この社員は既にいます（id 817・フォルダあり）。今回は差分モードです。**\n  フォルダを作り直さない・既存ファイルを上書きしない・番号を振り直さない。\n\n### 3. 段階的に\n- 見る・取り出すだけ → 小さく作る → うまくいかない場面を確かめる → 了承された範囲で本番、の順。\n  定期実行は、手で1回動かして成功してから。\n- 工程は番号順に1つずつ。「次へ進む条件」を満たしてから次へ。\n- 同じ工程のやり直しは2回まで。3回目は止めて相談する。\n\n### 4. 環境\n- 勝手に入れない・消さない。入れる必要がある時は、何を・なぜ・どこに、を先に言う。\n- config/profile.yaml を読む。無い・読めない時は止まって知らせる（値を推測しない）。\n- 秘密（パスワード・鍵）をチャット・ファイル・ログに出さない。鍵は名前だけ書く（値は {{secrets.kind}}）。\n  ログインや二段階認証の入力は、私が自分でやる。\n\n### 5. 人が確かめる3つ\n- お金が動く（支払い・購入・契約・送金・課金の変更）\n- 外に出す（送信・投稿・申し込み・公開）\n- 消すと戻せない（削除・上書き）\nこの3つは、今回はっきり了承した範囲だけ。迷ったら止まって聞く。\n社員の状態（候補→設計中→製作中→運用確認→運用）も、私の了承があるまで上げない。\n\n### 6. 動いたかの確かめ\n- 「できた」で終わらせず、受け入れ条件を1つずつ確かめる:\n  - [ ] 重ねて起動しても二重に処理しない\n  - [ ] 失敗した時に黙って止まらない（報告先に1行出る）\n  - [ ] docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json の「今の状態」が実物に合っている\n\n### 7. 進み具合と書類\n- フォルダは共通の型（AGENTS.md・CLAUDE.md・README.md・TASK.md・PROGRESS.md・flow.md・\n  flow.json・config・input・output・scripts・tests・logs・.env.example）。差分モードでは足りない物だけ。\n- CLAUDE.md に書く事: 役割・動き出す合図・実行権限・報告先・成果物の置き場・手順・直した記録。\n- 直した中身は、チャットだけで終わらせず指示書（CLAUDE.md）に書き足す（次回から効かせる）。\n- 人がやる工程には、人向けの手順書を1枚ずつ。\n- ダッシュボードの社員ページに出す人向けの言い換えを flow.json に書く: `plain`（1文・いつ動く・何を見る・\n  何を出す・本人が決める所）と各工程の `plain_title`（平易な動詞で20字まで）。ファイル名・スクリプト名・ID は入れない。\n  矢印の条件に技術の名前が入る時は、その線に `plain_condition`（平易な言葉の条件）も書く。まとまりの名前は `lanes[].plain_title`。\n  事実は CLAUDE.md・flow.json の根拠にある事だけ、分からない欄は空のまま。\n  決まり: {{paths.agent_hub}}/社員ビルダー/社員ページの見せ方の決まり.md（画面の部品は社員ごとに作らない）。\n\n---\n\n## 環境別の補足（自分に当てはまる所だけ読んでください）\n\n- **フォルダを直接触れる AI（Claude Code・Codex・Cursor など）**: 上のとおり進める。\n  作業は本体のフォルダではなく、作業用の写し（worktree）で。変更は PR にまとめる。\n- **Orca の工兵として動く時**: 着手時に作業ロックを取り、TASK.md に依頼・完了条件・実行者を書く。\n  進み具合は項目のメモへ。振り分けの決まりは共通ルールに従う。\n- **フォルダを触れない AI（チャットだけ）**: ⓪と①まで。実装は、触れる AI に引き継ぐ文を作る。\n\n---\n\n## 最初に出してほしい物\n\n### ⓪ 環境と既存の確認（5〜7行）\n- 使える道具とつながっている連携／読めた物・読めなかった物\n- ガードの結果（新しく作る／差分だけ）。この生成器の判定: 差分だけ\n- profile と採用済みの基準が読めたか\n\n### ① 段階の道筋（3〜4段。各1行）\n\n### ② 「まずはこれを進めましょう」\n- 最初に作る物1つと、その完了条件\n- 私へのお願い（あれば・番号付き）\n\n終わる時は、変えた物／確かめた結果／まだの物・確かめていない物／次の一手、を短く。\n設計しただけ・作った・本番で動いている、を混ぜて書かないでください。\n",
+  "review": "# flow.json の点検のお願い — 817 UIUX磨き係\n\nあなたは業務フローの点検役です。下の flow.json（AI 社員の工程の正本）を読み、直した方がよい所だけを返してください。書き換えはしないでください（直すのは別の AI が会話で行います）。\n\n- 読む物: https://raw.githubusercontent.com/m19mhrts83-cyber/project-GE/main/docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json\n  （読めない環境なら、私が中身を貼ります。読めたふりをしないでください）\n- 工程 14 件・接続 20 件・状態 draft・版 2026-12-25 運用版（未決 U6〜U9 を松野さんが決定）\n- 主体が未確認の工程 0 件・入力／出力／成功／失敗に未記入がある工程 0 件\n\n## 見てほしい所（この順で）\n1. 主体の取り違え: 実行時に AI を呼ばない工程が「AI」になっていないか（AI が書いたコードでも、動く時に AI を呼ばなければプログラム）\n2. 抜け: 開始のきっかけ・終了の報告・失敗した時の行き先が全部あるか。どこにもつながらない工程\n3. 成功／一部／失敗の定義: 確かめられる形か（観測できる物で書いてあるか）。保存できた事と画面に出た事を分けているか\n4. 戻り: 今回のやり直し（retry）に回数の上限と止める条件があるか。次回の基準（next_run）は本人が採用した物だけか\n5. 人が確かめる3つ（お金・外に出す・消す）が、人の工程を通るか。自動の承認が入っていないか\n6. 1体の大きさ: アルバイト1人分を超えていないか（分けた方がよいなら案を1つ）\n\n## 返し方（1往復で終える）\n- 指摘は最大7件。各1〜2行で「工程番号・ID／何が問題か／flow.json をどう直すか（欄名と新しい値の案）」\n- いちばん効く1件に「★」\n- 分からない所は「未確認」と書き、推測で埋めない\n- 最後に「このまま実装に進めてよいか」を はい／直してから のどちらかで1行\n\n返ってきた指摘は、私が Claude Code に貼って flow.json の差分にします（PR で反映）。\n",
   "review_owner_block": "\n## 本人の気づき（この点も点検してください）\n[[思った事をここに書く（無ければ「なし」）]]\n上の気づきが妥当か・flow.json のどこをどう直すとよいかも、指摘の中に入れてください（7件の内数）。\n",
   "fix_request": "# flow.json を直す依頼 — 817 UIUX磨き係\n\n正本: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json\n外の AI の点検の結果と、本人の思った事をもとに、flow.json を直してください。\n\n## 【点検の結果】（点検した AI と日付も書く）\n[[点検の結果をここに貼る]]\n\n## 【本人の思った事】\n[[思った事をここに書く（無ければ「なし」）]]\n\n## 直す時の決まり\n- まず指摘ごとに「直す／直さない（理由）／本人に聞く」を表で見せ、flow.json の差分の案と、おすすめを1つ出す\n- 工程の番号と ID は変えない。推測で埋めない。未確認は未確認のまま残す\n- 人が確かめる3つ（お金・外に出す・消す）は、人の工程を通す。自動の承認を足さない\n- 次回の基準（next_run）にするのは、本人が採用した物だけ。提案・見送り・未判断は基準にしない\n- review_log に1行足す: date（日付）・change（何を）・decided_by（誰の決定で）・why（なぜ。どの点検と本人の気づきから。理由を AI が補って書かない）。室の台帳は自動\n- 直した後は scripts/agent_builder_prompt.py --export で画面の写しも更新し、PR にまとめる（マージすると画面の図が変わる）\n",
   "summaries": {
@@ -821,10 +829,10 @@
      "title": "毎朝9:00に隊長を起こす",
      "lines": [
       "・実行者・道具：Orca 定時",
-      "・定時で隊長（Claude）を起動する。",
-      "・出力・保存先：起動記録",
+      "・定時で隊長（Claude）を起動する。最初に scripts/jarvis_uiux_817.py morning で実行記録を .jarvis_state/817/ に残す。",
+      "・出力・保存先：起動記録（.jarvis_state/817/latest.json）",
       "・うまくいった：隊長が起動／一部だけ：起動はしたが今日の札が出ない／だめだった時：起動しない → 気づいた時に隊長が手で起こす",
-      "・【未確認】まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後"
+      "・【稼働】動きを確かめるだけ。直さない"
      ]
     },
     {
@@ -838,22 +846,22 @@
       "・出力・保存先：今日の札（Orca アイテム）",
       "・うまくいった：テーマを1つ選べた／一部だけ：大きい物を小さく切って選んだ／だめだった時：候補が出ない／採点表が読めない → 読み取り失敗を『基準なし』とせず止めて報告",
       "・人が確かめる事：どれを選ぶか（隊長）",
-      "・【試運転】本番で動くか確かめる。直すのは食い違った所だけ"
+      "・【稼働】動きを確かめるだけ。直さない"
      ]
     },
     {
      "number": 3,
      "actor": "AI",
-     "title": "大きい変更は2〜3案を Nody に出す",
+     "title": "大きい変更は提案だけで止める",
      "lines": [
       "・実行者・道具：隊長＋ scripts/jarvis_uiux_loop.py put",
-      "・2〜3案を作り Nody /uiux に出す。小さい物は出さず工程4へ。",
+      "・画面3枚以上か新しい部品を作る物は大きい。2〜3案を Nody /uiux に出して止め、直しは松野さんが選んでから。小さい物は工程4へ。判定は jarvis_uiux_817.py size。",
       "・入力：選んだ改善ポイント",
       "・出力・保存先：案（良い／違う／迷う）",
       "・画面の反映先：Nody /uiux",
-      "・うまくいった：松野さんが案を選んだ／一部だけ：案に反応なし → 隊長の第一案で進め、その旨を報告に書く／だめだった時：出せない → 小さい版に絞って工程4へ",
+      "・うまくいった：案を出して止めた（選ばれたら工程4へ）／一部だけ：案に反応なし → 作らずに待つ／だめだった時：出せない → 次の同じアプリの日に回す",
       "・人が確かめる事：案の選択（松野さん）",
-      "・【試運転】本番で動くか確かめる。直すのは食い違った所だけ"
+      "・【稼働】動きを確かめるだけ。直さない"
      ]
     },
     {
@@ -867,7 +875,7 @@
       "・出力・保存先：PR・画面4枚",
       "・画面の反映先：対象アプリの画面",
       "・うまくいった：PR とチェックが通る／一部だけ：画面が一部しか撮れない／だめだった時：チェックが通らない・終わらない → 次の同じアプリの日に持ち越して報告に書く",
-      "・【未着手】作る。確かめ方も用意する"
+      "・【稼働】動きを確かめるだけ。直さない"
      ]
     },
     {
@@ -882,7 +890,7 @@
       "・画面の反映先：対象アプリ",
       "・うまくいった：マージできた／一部だけ：直しを戻した／だめだった時：点検で不合格 → 工程4へ戻す（条件付き）",
       "・人が確かめる事：マージしてよいか（隊長・62_の線引き）",
-      "・【未着手】作る。確かめ方も用意する"
+      "・【稼働】動きを確かめるだけ。直さない"
      ]
     },
     {
@@ -897,7 +905,7 @@
       "・画面の反映先：ダッシュボード『UI/UX 現在地』の点数と平均の推移",
       "・うまくいった：採点表が更新され画面にも出た／一部だけ：保存はできたが画面は未確認／だめだった時：書けない → 報告に書く",
       "・人が確かめる事：何点にするか（隊長。理由は --note に残す）",
-      "・【試運転】本番で動くか確かめる。直すのは食い違った所だけ"
+      "・【稼働】動きを確かめるだけ。直さない"
      ]
     },
     {
@@ -906,10 +914,10 @@
      "title": "金曜12:00に #report へ報告",
      "lines": [
       "・実行者・道具：隊長＋ Slack #report",
-      "・直した物・画面・次の候補に、trend で出した点数の推移（アプリ別と平均。週の初めからの変化）を足して報告する。参考にした事例を1〜3件、取り入れたニュースがあればそれも載せる（何を参考にしたか短く）。詳しくはスレッド。PR には自分のデータの画面を貼らない。",
-      "・入力：今週の PR・画面・点数の推移（trend）・次の候補・参考にした事例（工程11の控え）・取り入れたニュース（工程13の控え）",
-      "・出力・保存先：#report の投稿",
-      "・報告：Slack #report",
+      "・週の報告（直した物・画面・次の候補・点数の推移・事例）は #ai-hub の協議スレッドへ。日曜の採点し直しの結果は同じ 12:00 に #report へ短く出す（jarvis_uiux_817.py sunday-report の本文）。PR には自分のデータの画面を貼らない。",
+      "・入力：今週の PR・画面・点数の推移（trend）・次の候補・参考にした事例（工程11の控え）・取り入れたニュース（工程13の控え）／日曜分は jarvis_uiux_817.py sunday-report",
+      "・出力・保存先：#ai-hub の投稿・#report の日曜分",
+      "・報告：Slack #report（日曜分）・#ai-hub",
       "・うまくいった：投稿できた／一部だけ：投稿は出たが画面や事例が欠けた／だめだった時：投稿できない → 隊長が手元に残して翌営業日に再送",
       "・【試運転】本番で動くか確かめる。直すのは食い違った所だけ"
      ]
@@ -939,7 +947,7 @@
       "・出力・保存先：判断ログ",
       "・うまくいった：記録できた／一部だけ：記録のみで直しは次の同じアプリの日／だめだった時：記録できない → 報告に書く",
       "・人が確かめる事：今回だけか次回基準か（松野さん・Nody で採用）",
-      "・【未着手】作る。確かめ方も用意する"
+      "・【未確認】まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後"
      ]
     },
     {
@@ -954,7 +962,7 @@
       "・画面の反映先：ダッシュボード『UI/UX 現在地』",
       "・うまくいった：採点表を追記できた／一部だけ：一部のアプリだけ採点／だめだった時：採点できない → 次の日曜に持ち越して報告に書く",
       "・人が確かめる事：ルール案の採用（松野さん）",
-      "・【試運転】本番で動くか確かめる。直すのは食い違った所だけ"
+      "・【稼働】動きを確かめるだけ。直さない"
      ]
     },
     {
@@ -968,7 +976,7 @@
       "・出力・保存先：今週の参考メモ（短い）",
       "・うまくいった：3〜5件を拾えた／一部だけ：拾えたのは1〜2件／効く物が無い → 取り入れず、その旨を控えて工程2へ／だめだった時：検索できない → 調べ無しで工程2へ進み、報告に書く（止めない）",
       "・人が確かめる事：何を取り入れるか（隊長）",
-      "・【未着手】作る。確かめ方も用意する"
+      "・【未確認】まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後"
      ]
     },
     {
@@ -976,13 +984,13 @@
      "actor": "AI",
      "title": "松野さんの提案を受ける",
      "lines": [
-      "・実行者・道具：隊長（Claude）。提案は松野さん → 大佐経由で届く",
-      "・届いた提案を次の朝の候補の一番上に置く。その日のアプリでなくても、小さい物は割り込ませて直す。",
-      "・入力：松野さんの提案（ニュースの該当部分）",
+      "・実行者・道具：隊長（Claude）。提案は松野さん → 大佐が Orca の札「UIUX提案」で置く",
+      "・朝に「UIUX提案」の札を読み、次の候補の一番上に置く。小さい物はその日のアプリでなくても割り込ませる。大きい物は提案で止める。",
+      "・入力：題に「UIUX提案」の付いた Orca の札",
       "・出力・保存先：候補の先頭の更新",
       "・うまくいった：候補の一番上に置けた／一部だけ：置いたが大きい物ですぐ入らない → そのアプリの日に回す／だめだった時：内容が読み取れない → 大佐に聞き返す（推測で直さない）",
       "・人が確かめる事：小さいか大きいか（隊長）／採用の可否は松野さん",
-      "・【未着手】作る。確かめ方も用意する"
+      "・【未確認】まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後"
      ]
     },
     {
@@ -996,7 +1004,7 @@
       "・出力・保存先：今週の news チャンネル メモ（取り入れた物の控え）",
       "・うまくいった：ニュースを読めて拾えた／一部だけ：ニュースが少ない／効く物が無い → 取り入れず、その旨を控えて工程11へ。リアクションは読めないので重み付けは保留／だめだった時：Slack が読めない → 『ニュース無し』とは扱わず、読めなかったと控えて工程11へ進み、報告に書く（止めない）",
       "・人が確かめる事：何を取り入れるか（隊長）／関心の印は松野さん（:+1:。リアクションが読めるようになってから）",
-      "・【未着手】作る。確かめ方も用意する"
+      "・【未確認】まず実物（スクリプト・ログ）を見て今の状態を確かめ、flow.json に根拠つきで書く。作るのはその後"
      ]
     },
     {
@@ -1014,7 +1022,7 @@
      ]
     }
    ],
-   "house": "## この家の追加（いけともさんの原文には無い部分。この家の決まり）\n\n上の原文の進め方に従ったうえで、この家では次も守ってください。食い違う時はこちらを優先します。\n\n### 正本と既にある物\n- 工程の正本: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json（版 2026-12-23 試運転版（毎日1テーマ版に試運転と未決の印を追加）・基準日 2026-12-23・状態 下書き（本人の確認前））\n- 社員フォルダ: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係\n- 最初に、リポ直下の AGENTS.md、docs/AIエージェントチーム/CLAUDE.md、共通ルールの入口、docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json を読む。\n- 既にあるスクリプト・つながっている連携・定額の枠を先に使う。従量課金の AI API や新しい定期実行の仕組みを、断りなく必須にしない。\n- 決まっている事:\n  - D1 毎日1テーマ。月・木 dashboard／火・金 kurashift／水・土 loopware／日 採点し直しと点数の推移。直した軸は採点し直して日付つきで残す。金曜12:00の #report は週1のまま点数の推移を入れる（2026-12-08 松野さん）\n  - D2 817 は作り直さない。採点・今日のテーマ・推移は既存の jarvis_uiux_week.py、好み帳・log-fix は jarvis_uiux_loop.py。試運転は読むだけで、状態フォルダ ~/git-repos/.jarvis_state/817/ だけに書く\n- まだ確かめていない事（決まった事として扱わない）:\n  - U1 隊長の名前はポン隊長（ボット名 800俯瞰UI_ポン隊長）に決定済み（2026-12-06）\n  - U2 毎日版の図（この flow.json）の松野さんの確認は後追い\n  - U3 報告先 #report でよいか（松野さん確認待ち）\n  - U4 定時（毎朝9:00・金12:00）は隊長が設定を変更済み（2026-12-08 の依頼による。実物の起動は未確認）。毎日版の実行は未検証\n  - U5 news チャンネルは orca slack read で直近7日を直接読む。松野さんの :+1: の重み付け（:-1: は外す）は、今は orca slack read でリアクションが見えないため、読めるようになるまで保留\n  - U6 n03 大きい変更と小さい変更の線引き（2〜3案を Nody に出すかの基準）\n  - U7 n12 松野さんの提案の置き場（大佐経由で届いた提案を、隊長が朝にどこで見るか）\n  - U8 n01 朝の定時が起きた記録をどこに残すか（今は残らない）\n  - U9 n07・n10 日曜の採点し直しの結果を、いつ #report に出すか（今は金曜にまとめる仮置き）\n\n### 既にいる社員を作り直さない（ガード）\n- 社員の登記簿（docs/AIエージェントチーム/agents_registry.yaml）に id「817」があるか、フォルダ docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係 があるかを確かめる。\n  - どちらも無い → 新しく作る。ひな形づくりは、まず「何ができるか」だけ見せてから実行。\n  - どちらかがある → **差分だけ**。既存のファイルは上書きしない。足りない物だけ足し、\n    中身を変える時は差分を見せてから。別の社員として作らない。\n- **この社員は既にいます（id 817・フォルダあり）。今回は差分モードです。**\n  フォルダを作り直さない・既存ファイルを上書きしない・番号を振り直さない。\n\n### flow.json を直す時の決まり\n- 直す時は同じ工程の番号と ID のまま、docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json の差分として見せる。推測で埋めない。未確認は未確認のまま残す。\n- つながり方:\n  - ふつうの流れ: 1→14（火〜土） ／ 13→11（条件未記入） ／ 11→14（条件未記入） ／ 2→4（小さい変更） ／ 3→4（条件未記入） ／ 4→5（条件未記入） ／ 5→6（条件未記入） ／ 6→7（金曜12:00にまとめて） ／ 7→8（条件未記入） ／ 8→9（指摘が出た時） ／ 14→2（条件未記入）\n  - 分かれ道: 1→13（月曜だけ） ／ 2→3（大きい変更の時だけ） ／ 1→10（日曜だけ） ／ 10→7（条件未記入） ／ 12→2（次の朝の候補の一番上に置く） ／ 12→4（小さい物だけ（その日のアプリでなくても割り込ませる））\n  - 今回のやり直し: 5→4（点検で不合格の時だけ・2回まで・止める条件 2回で止めて人へ） ／ 9→4（直しが要る時だけ・2回まで・止める条件 2回で止めて人へ）\n  - 次回からの基準へ: 9→2（次の朝）\n  - 条件の無い繰り返しや、自動の承認は足さない。\n- 直したら flow.json の review_log に1行足す: date（日付）・change（何を直したか）・decided_by（誰の決定で）・why（なぜ。どの点検と本人の気づきから。理由を AI が補って書かない）。室の台帳はここから週1で自動で作る（手で書かない）。\n- 直した後は `python scripts/agent_builder_prompt.py --export` で画面の写しも更新し、PR にまとめる（マージすると社員ページの図が変わる）。\n- 社員ページの欄A（点検の結果）・欄B（本人の思った事）から作る「直す依頼文」が届いたら、指摘ごとに 直す／直さない（理由）／本人に聞く を表で見せてから直す。\n- 社員ページの人向けの言い換え（`plain`・各工程の `plain_title` など）も flow.json に書く。ファイル名・スクリプト名・ID は入れない。\n  決まり: docs/AIエージェントチーム/社員ビルダー/社員ページの見せ方の決まり.md\n\n### 判断の記録\n- 事項・AI の案・私の選択・私が述べた理由・対象・今回だけ／次回から・期限／取消／改定・実行の番号。理由を AI が補って書かない。決めていない事を採用扱いにしない。\n- 今回当てはめる、採用済みの基準: **0 件**（2026-12-06T07:10 に判断ログから読んだ写し）。読めた上で、この社員に採用済みの基準は無い。\n  始める前に最新を読み直す（`python scripts/agent_decisions_sync.py`）。読めなければ「読取失敗」と書き、0 件と混同しない。\n\n### 人が確かめる3つ\n- お金が動く・外に出す・消すと戻せない、の3つは、今回はっきり了承した範囲だけ。迷ったら止まって聞く。\n- 社員の状態（候補→設計中→製作中→運用確認→運用）も、私の了承があるまで上げない。\n- 秘密（パスワード・鍵）をチャット・ファイル・ログに出さない。鍵は名前だけ書く（値は .env）。\n\n### 動いたかの確かめ\n- [ ] 重ねて起動しても二重に処理しない\n- [ ] 失敗した時に黙って止まらない（報告先に1行出る）\n- [ ] docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json の「今の状態」が実物に合っている。根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行。保存できた事と画面に出た事は別々に確かめる\n\n### 報告先（この家）\n- 報告: Slack の #report／相談: #consult／不具合: #ops（スマホの1画面・結論を先に）\n- Orca の工兵として動く時は、作業用の写し（worktree）で進め、変更は PR にまとめる。\n- 終わる時は、変えた物／確かめた結果／まだの物・確かめていない物／次の一手、を短く。設計しただけ・作った・本番で動いている、を混ぜない。\n",
+   "house": "## この家の追加（いけともさんの原文には無い部分。この家の決まり）\n\n上の原文の進め方に従ったうえで、この家では次も守ってください。食い違う時はこちらを優先します。\n\n### 正本と既にある物\n- 工程の正本: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json（版 2026-12-25 運用版（未決 U6〜U9 を松野さんが決定）・基準日 2026-12-25・状態 下書き（本人の確認前））\n- 社員フォルダ: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係\n- 最初に、リポ直下の AGENTS.md、docs/AIエージェントチーム/CLAUDE.md、共通ルールの入口、docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json を読む。\n- 既にあるスクリプト・つながっている連携・定額の枠を先に使う。従量課金の AI API や新しい定期実行の仕組みを、断りなく必須にしない。\n- 決まっている事:\n  - D1 毎日1テーマ。月・木 dashboard／火・金 kurashift／水・土 loopware／日 採点し直しと点数の推移。直した軸は採点し直して日付つきで残す。金曜12:00の #report は週1のまま点数の推移を入れる（2026-12-08 松野さん）\n  - D2 817 は作り直さない。採点・今日のテーマ・推移は既存の jarvis_uiux_week.py、好み帳・log-fix は jarvis_uiux_loop.py。試運転は読むだけで、状態フォルダ ~/git-repos/.jarvis_state/817/ だけに書く\n  - D3 大きい変更＝画面3枚以上か新しい部品。大きい物は提案だけで止める\n  - D4 日曜の採点し直しの結果は金曜12:00にまとめて #report へ\n  - D5 朝の定時の実行記録を状態フォルダ .jarvis_state/817/ へ残す\n  - D6 提案は Orca の札に「UIUX提案」と付けて置く\n- まだ確かめていない事（決まった事として扱わない）:\n  - U1 隊長の名前はポン隊長（ボット名 800俯瞰UI_ポン隊長）に決定済み（2026-12-06）\n  - U2 毎日版の図（この flow.json）の松野さんの確認は後追い\n  - U5 news チャンネルは orca slack read で直近7日を直接読む。松野さんの :+1: の重み付け（:-1: は外す）は、今は orca slack read でリアクションが見えないため、読めるようになるまで保留\n\n### 既にいる社員を作り直さない（ガード）\n- 社員の登記簿（docs/AIエージェントチーム/agents_registry.yaml）に id「817」があるか、フォルダ docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係 があるかを確かめる。\n  - どちらも無い → 新しく作る。ひな形づくりは、まず「何ができるか」だけ見せてから実行。\n  - どちらかがある → **差分だけ**。既存のファイルは上書きしない。足りない物だけ足し、\n    中身を変える時は差分を見せてから。別の社員として作らない。\n- **この社員は既にいます（id 817・フォルダあり）。今回は差分モードです。**\n  フォルダを作り直さない・既存ファイルを上書きしない・番号を振り直さない。\n\n### flow.json を直す時の決まり\n- 直す時は同じ工程の番号と ID のまま、docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json の差分として見せる。推測で埋めない。未確認は未確認のまま残す。\n- つながり方:\n  - ふつうの流れ: 1→14（火〜土） ／ 13→11（条件未記入） ／ 11→14（条件未記入） ／ 2→4（小さい変更） ／ 4→5（条件未記入） ／ 5→6（条件未記入） ／ 6→7（金曜12:00にまとめて） ／ 7→8（条件未記入） ／ 8→9（指摘が出た時） ／ 14→2（条件未記入）\n  - 分かれ道: 1→13（月曜だけ） ／ 2→3（画面3枚以上か新しい部品の時だけ） ／ 3→4（松野さんが案を選んだ時だけ） ／ 1→10（日曜だけ） ／ 10→7（条件未記入） ／ 12→2（次の朝の候補の一番上に置く） ／ 12→4（小さい物だけ（その日のアプリでなくても割り込ませる））\n  - 今回のやり直し: 5→4（点検で不合格の時だけ・2回まで・止める条件 2回で止めて人へ） ／ 9→4（直しが要る時だけ・2回まで・止める条件 2回で止めて人へ）\n  - 次回からの基準へ: 9→2（次の朝）\n  - 条件の無い繰り返しや、自動の承認は足さない。\n- 直したら flow.json の review_log に1行足す: date（日付）・change（何を直したか）・decided_by（誰の決定で）・why（なぜ。どの点検と本人の気づきから。理由を AI が補って書かない）。室の台帳はここから週1で自動で作る（手で書かない）。\n- 直した後は `python scripts/agent_builder_prompt.py --export` で画面の写しも更新し、PR にまとめる（マージすると社員ページの図が変わる）。\n- 社員ページの欄A（点検の結果）・欄B（本人の思った事）から作る「直す依頼文」が届いたら、指摘ごとに 直す／直さない（理由）／本人に聞く を表で見せてから直す。\n- 社員ページの人向けの言い換え（`plain`・各工程の `plain_title` など）も flow.json に書く。ファイル名・スクリプト名・ID は入れない。\n  決まり: docs/AIエージェントチーム/社員ビルダー/社員ページの見せ方の決まり.md\n\n### 判断の記録\n- 事項・AI の案・私の選択・私が述べた理由・対象・今回だけ／次回から・期限／取消／改定・実行の番号。理由を AI が補って書かない。決めていない事を採用扱いにしない。\n- 今回当てはめる、採用済みの基準: **0 件**（2026-12-06T07:10 に判断ログから読んだ写し）。読めた上で、この社員に採用済みの基準は無い。\n  始める前に最新を読み直す（`python scripts/agent_decisions_sync.py`）。読めなければ「読取失敗」と書き、0 件と混同しない。\n\n### 人が確かめる3つ\n- お金が動く・外に出す・消すと戻せない、の3つは、今回はっきり了承した範囲だけ。迷ったら止まって聞く。\n- 社員の状態（候補→設計中→製作中→運用確認→運用）も、私の了承があるまで上げない。\n- 秘密（パスワード・鍵）をチャット・ファイル・ログに出さない。鍵は名前だけ書く（値は .env）。\n\n### 動いたかの確かめ\n- [ ] 重ねて起動しても二重に処理しない\n- [ ] 失敗した時に黙って止まらない（報告先に1行出る）\n- [ ] docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json の「今の状態」が実物に合っている。根拠（コマンドの結果・ログの場所・実行の番号）を PROGRESS.md に1行。保存できた事と画面に出た事は別々に確かめる\n\n### 報告先（この家）\n- 報告: Slack の #report／相談: #consult／不具合: #ops（スマホの1画面・結論を先に）\n- Orca の工兵として動く時は、作業用の写し（worktree）で進め、変更は PR にまとめる。\n- 終わる時は、変えた物／確かめた結果／まだの物・確かめていない物／次の一手、を短く。設計しただけ・作った・本番で動いている、を混ぜない。\n",
    "source_line": "いけともさんのプロンプトを元にしています（受講者向け）"
   },
   "lanes": {}
@@ -1022,7 +1030,7 @@
  "node_fix_prompts": {
   "n01": "大佐へ。817 UIUX磨き係 の工程 1「毎朝9:00に隊長を起こす」（ID n01）を直したいです。\n正本は docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json です。まず今の中身（入力・やる事・出力・うまくいった時／だめだった時・つながり）を短く見せてください。これから直したい所を話します。\nflow.json の差分の案と、前後の工程への影響を一緒に出し、おすすめを1つ示してください。\n工程の番号と ID は変えない。直した後は scripts/agent_builder_prompt.py --export でダッシュの写しも更新し、PR にまとめる。\n",
   "n02": "大佐へ。817 UIUX磨き係 の工程 2「今日のアプリとテーマを1つ選ぶ」（ID n02）を直したいです。\n正本は docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json です。まず今の中身（入力・やる事・出力・うまくいった時／だめだった時・つながり）を短く見せてください。これから直したい所を話します。\nflow.json の差分の案と、前後の工程への影響を一緒に出し、おすすめを1つ示してください。\n工程の番号と ID は変えない。直した後は scripts/agent_builder_prompt.py --export でダッシュの写しも更新し、PR にまとめる。\n",
-  "n03": "大佐へ。817 UIUX磨き係 の工程 3「大きい変更は2〜3案を Nody に出す」（ID n03）を直したいです。\n正本は docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json です。まず今の中身（入力・やる事・出力・うまくいった時／だめだった時・つながり）を短く見せてください。これから直したい所を話します。\nflow.json の差分の案と、前後の工程への影響を一緒に出し、おすすめを1つ示してください。\n工程の番号と ID は変えない。直した後は scripts/agent_builder_prompt.py --export でダッシュの写しも更新し、PR にまとめる。\n",
+  "n03": "大佐へ。817 UIUX磨き係 の工程 3「大きい変更は提案だけで止める」（ID n03）を直したいです。\n正本は docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json です。まず今の中身（入力・やる事・出力・うまくいった時／だめだった時・つながり）を短く見せてください。これから直したい所を話します。\nflow.json の差分の案と、前後の工程への影響を一緒に出し、おすすめを1つ示してください。\n工程の番号と ID は変えない。直した後は scripts/agent_builder_prompt.py --export でダッシュの写しも更新し、PR にまとめる。\n",
   "n04": "大佐へ。817 UIUX磨き係 の工程 4「工兵が直して PR、前後の画面を撮る」（ID n04）を直したいです。\n正本は docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json です。まず今の中身（入力・やる事・出力・うまくいった時／だめだった時・つながり）を短く見せてください。これから直したい所を話します。\nflow.json の差分の案と、前後の工程への影響を一緒に出し、おすすめを1つ示してください。\n工程の番号と ID は変えない。直した後は scripts/agent_builder_prompt.py --export でダッシュの写しも更新し、PR にまとめる。\n",
   "n05": "大佐へ。817 UIUX磨き係 の工程 5「隊長が点検してマージ」（ID n05）を直したいです。\n正本は docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json です。まず今の中身（入力・やる事・出力・うまくいった時／だめだった時・つながり）を短く見せてください。これから直したい所を話します。\nflow.json の差分の案と、前後の工程への影響を一緒に出し、おすすめを1つ示してください。\n工程の番号と ID は変えない。直した後は scripts/agent_builder_prompt.py --export でダッシュの写しも更新し、PR にまとめる。\n",
   "n06": "大佐へ。817 UIUX磨き係 の工程 6「触った軸を採点し直し、済みと点数を残す」（ID n06）を直したいです。\n正本は docs/AIエージェントチーム/800_俯瞰UI・投影更新室/817_UIUX磨き係/flow.json です。まず今の中身（入力・やる事・出力・うまくいった時／だめだった時・つながり）を短く見せてください。これから直したい所を話します。\nflow.json の差分の案と、前後の工程への影響を一緒に出し、おすすめを1つ示してください。\n工程の番号と ID は変えない。直した後は scripts/agent_builder_prompt.py --export でダッシュの写しも更新し、PR にまとめる。\n",

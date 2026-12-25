@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-25T12:26:44+09:00",
+  "updated": "2026-12-25T12:32:33+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -12,10 +12,10 @@
   },
   "counts": {
     "候補": 12,
-    "設計中": 8,
+    "設計中": 7,
     "製作中": 4,
     "運用確認": 10,
-    "運用": 7,
+    "運用": 8,
     "停止": 9
   },
   "genres": [
@@ -9559,9 +9559,9 @@
       "department_name": "俯瞰UI・投影更新室",
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
-      "status": "設計中",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "🔵",
+      "status_icon": "🟢",
       "report": "report",
       "trigger": "時間（毎朝9:00起動・金12:00報告）",
       "schedule": "毎朝9:00",
@@ -9569,7 +9569,7 @@
       "tool_fit": "B",
       "tool_notes": "隊長ボット＋工兵。scripts/jarvis_uiux_week.py（AI不要）",
       "note": "毎日1テーマで3アプリのUI/UXを磨く。隊長はポン隊長（ボット名 800俯瞰UI_ポン隊長）。採点表の改善ポイントと未磨きのページから選び、点数の推移を残す",
-      "summary": "未記入",
+      "summary": "3アプリの画面を毎日1テーマ直し、点数の推移を残す",
       "flow_summary": "",
       "builder_tag": "",
       "mixup_kind": "",
@@ -9589,7 +9589,7 @@
           {
             "name": "外部連携（API/MCP）",
             "level": "○",
-            "detail": "Slack #report、Nody /uiux（loopware）"
+            "detail": "Slack #report・#ai-hub、Nody /uiux（loopware）"
           },
           {
             "name": "CLI",

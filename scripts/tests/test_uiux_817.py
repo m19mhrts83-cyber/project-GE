@@ -43,12 +43,32 @@ class Run817Test(unittest.TestCase):
         with self.assertRaises(SystemExit):
             m.run(WEDNESDAY, dry_run=False)
 
+    def test_morning_record_goes_to_state_dir(self):
+        before = sha(week.SCORECARD)
+        with tempfile.TemporaryDirectory() as st:
+            self.assertEqual(m.main(["morning", "--state-dir", st]), 0)
+            rec = json.loads((Path(st) / "latest.json").read_text(encoding="utf-8"))
+            self.assertEqual((rec["mode"], rec["trigger"]), ("morning", "schedule"))
+            self.assertEqual(set(rec["writes"].values()), {0})
+            self.assertEqual(sha(week.SCORECARD), before)
+
+    def test_big_is_three_screens_or_a_new_part(self):
+        self.assertFalse(m.is_big(2, False))
+        self.assertTrue(m.is_big(3, False))
+        self.assertTrue(m.is_big(1, True))
+
+    def test_sunday_report_uses_that_sunday_and_never_shows_zero_when_missing(self):
+        data = week.load(week.SCORECARD)
+        data["evaluations"] = [dict(data["evaluations"][-1], date="2026-12-20")]
+        self.assertIn("12/20", m.sunday_report(date(2026, 12, 25), data))
+        self.assertIn("記録がありません", m.sunday_report(date(2027, 1, 1), data))
+
     def test_weekday_picks_app_and_sunday_is_rescore(self):
         with tempfile.TemporaryDirectory() as st:
             by = {s["node"]: s for s in self.run817(WEDNESDAY, st)["steps"]}
             self.assertEqual(by["n02"]["app"], "loopware")          # 水曜
             self.assertEqual(by["n10"]["status"], "skip")
-            self.assertEqual(by["n03"]["status"], "manual")         # 線引きは未決 → 判定しない
+            self.assertEqual(by["n03"]["status"], "ok")
             by = {s["node"]: s for s in self.run817(SUNDAY, st)["steps"]}
             self.assertEqual(by["n02"]["mode"], "rescore")
             self.assertEqual(by["n10"]["status"], "ok")
@@ -132,18 +152,18 @@ class FlowJsonTest(unittest.TestCase):
             if n["confirmed"].startswith("未決"):
                 refs = set(re.findall(r"U\d+", n["confirmed"]))
                 self.assertTrue(refs and refs <= qs, n["id"])
-        self.assertTrue({"U6", "U7", "U8", "U9"} <= qs)
+        self.assertTrue({"D3", "D4", "D5", "D6"} <= {d["id"] for d in self.flow["decided"]})
+        self.assertFalse({"U6", "U7", "U8", "U9"} & qs)
 
     def test_trial_nodes_match_the_script(self):
         steps = {f"n{i:02d}" for i in range(1, 15)}
         self.assertEqual({n["id"] for n in self.flow["nodes"]}, steps)
-        self.assertEqual(self.flow["state"], "draft")           # 本人が確認するまで確定にしない
+        self.assertFalse([n["id"] for n in self.flow["nodes"] if n["confirmed"].startswith("未決")])
 
     def test_review_html_marks_colors(self):
         h = m.review_html(self.flow)
-        self.assertIn(m.COLORS["未決"][0], h)
+        self.assertIn(m.COLORS["確定"][0], h)
         self.assertIn(m.COLORS["仮置き"][0], h)
-        self.assertIn("U6", h)
 
     def test_no_secret_or_private_names_in_flow(self):
         body = FLOW.read_text(encoding="utf-8")
