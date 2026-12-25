@@ -1,5 +1,5 @@
 /**
- * KPI ボードの枠（アイテム592）: 見出し・枚のタブ（数字＝松野さんの番の数）・結論の1行・大きな数字3つ・中身・画面下の案内帯（今使えるキー）。
+ * KPI ボードの枠（アイテム592）: 見出し・枚のタブ（数字＝松野さんの番の数）・結論の1行・大きな数字3つ（大家業とお金の枚は6つまで）・中身・画面下の案内帯（今使えるキー）。
  */
 import type { ReactNode } from "react";
 import { BAN_MAX, type Ban, type BoardDef, type BoardId } from "@/lib/kpiBoards";
@@ -13,6 +13,7 @@ export default function BoardFrame({
   counts,
   conclusion,
   bans,
+  banMax = BAN_MAX,
   updated,
   hero,
   children,
@@ -21,6 +22,8 @@ export default function BoardFrame({
   counts: Record<BoardId, number>;
   conclusion: string;
   bans: Ban[];
+  /** 大きな数字の数（大家業とお金の枚だけ 6。ほかは 3） */
+  banMax?: number;
   updated: string;
   /** 結論の1行の代わりに頭へ置く物（1枚目の「次の一手」の大きい札） */
   hero?: ReactNode;
@@ -40,13 +43,13 @@ export default function BoardFrame({
         </p>
       )}
       <section className={`kb-bans${bans.every((b) => b.spark.filter((v) => v != null).length < 2) ? " is-flat" : ""}`} aria-label="大きな数字">
-        {bans.slice(0, BAN_MAX).map((b) => (
+        {bans.slice(0, banMax).map((b) => (
           <BigNumber key={b.label} ban={b} />
         ))}
       </section>
       {children}
       <p className="kb-foot">
-        タブの数字＝松野さんの番の数。ボタン: 済み・あとで＝明日の朝 7:00 まで／担当に渡す＝大佐へ。押した後は「取り消す」で戻せる（担当に渡すは、大佐が拾う前だけ）。大家業とお金は月1で見るので「全部の数字」にあります。
+        タブの数字＝松野さんの番の数。ボタン: 済み・あとで＝明日の朝 7:00 まで／担当に渡す＝大佐へ。押した後は「取り消す」で戻せる（担当に渡すは、大佐が拾う前だけ）。大家業とお金の大きな数字は 7 の枚。月1の点数は「全部の数字」にあります。
       </p>
       <div className="kb-dock">
         <BoardToast />

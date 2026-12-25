@@ -11,7 +11,9 @@
 import { deltaLine, kpiSignal, SIGNAL_ORDER, type KpiCard, type KpiSignal } from "./kpi.ts";
 import type { RedView } from "./redStreaks.ts";
 
-export type BoardId = "todo" | "judge" | "stuck" | "work" | "ai";
+export type BoardId = "todo" | "judge" | "stuck" | "work" | "ai" | "estate";
+/** 赤・黄の行（松野さんの番・担当）を持つテーマの枚。要対応（全部の合計）と、大きな数字だけの枚（大家業とお金）は入らない */
+export type ThemeBoardId = Exclude<BoardId, "todo" | "estate">;
 
 export type BoardDef = {
   id: BoardId;
@@ -28,6 +30,8 @@ export const BOARDS: BoardDef[] = [
   { id: "stuck", key: "3", label: "止まっている物", ask: "止まったまま気づかれていない物は無いか" },
   { id: "work", key: "4", label: "仕事の流れ", ask: "入る数より閉じる数が多いか" },
   { id: "ai", key: "5", label: "AI と育ち", ask: "枠を使い切れているか・チームは育っているか" },
+  // 6 はキー盤（/kpi/keys）。大家業とお金は大きな数字だけの枚（2026-12-25 松野さん）。中身は lib/kpiEstate.ts
+  { id: "estate", key: "7", label: "大家業とお金", ask: "物件は進んでいるか・手残りはいくらか" },
 ];
 
 export function boardOf(id: string | null | undefined): BoardDef {
@@ -35,7 +39,7 @@ export function boardOf(id: string | null | undefined): BoardDef {
 }
 
 /** カード → 枚。ここに無いカードは月1の枚（毎日のボードには出さない） */
-const CARD_BOARD: Record<string, Exclude<BoardId, "todo">> = {
+const CARD_BOARD: Record<string, ThemeBoardId> = {
   owner_wait: "judge",
   decision_review_due: "judge",
   decision_volume: "judge",
@@ -60,10 +64,10 @@ const CARD_BOARD: Record<string, Exclude<BoardId, "todo">> = {
   agent_pace: "ai",
 };
 
-/** 月1で見る数字（大家業とお金・月1でしか動かない点数）。毎日のボードには出さず「全部の数字」で見る */
+/** 月1で見る数字（大家業とお金・月1でしか動かない点数）。赤・黄の行（松野さんの番）には入れず「全部の数字」で見る。大家業とお金の大きな数字だけは 7 の枚にも出す */
 export const MONTHLY_CARDS = ["landlord_cf", "buy_funnel", "portability", "uiux"];
 
-export function cardBoard(cardId: string): Exclude<BoardId, "todo"> | "monthly" {
+export function cardBoard(cardId: string): ThemeBoardId | "monthly" {
   if (cardId.startsWith("project_")) return "work";
   return CARD_BOARD[cardId] ?? "monthly";
 }
@@ -81,7 +85,7 @@ export type Due = { text: string; over: boolean };
 
 export type TurnItem = {
   id: string;
-  board: Exclude<BoardId, "todo">;
+  board: ThemeBoardId;
   title: string;
   /** 何をすればよいか・何が起きているか（1行） */
   detail: string;
@@ -272,7 +276,7 @@ export function waitItemsText(items: { n: number; days: number }[] | undefined |
 
 /** タブに出す数＝その枚の「松野さんの番」の数。要対応は全部の合計 */
 export function tabCounts(items: TurnItem[]): Record<BoardId, number> {
-  const n: Record<BoardId, number> = { todo: 0, judge: 0, stuck: 0, work: 0, ai: 0 };
+  const n: Record<BoardId, number> = { todo: 0, judge: 0, stuck: 0, work: 0, ai: 0, estate: 0 };
   for (const it of items) {
     if (!isMine(it)) continue;
     n[it.board] += 1;
@@ -298,6 +302,8 @@ export type Ban = {
   spark: (number | null)[];
   goal: number | null;
   href: string | null;
+  /** いつの値か（小さく出す。大家業とお金の札。無ければ出さない） */
+  asOf?: string | null;
 };
 
 export const BAN_MAX = 3;
@@ -327,7 +333,7 @@ export function banFromCard(c: KpiCard, label?: string): Ban {
 }
 
 /** 枚ごとの大きな数字に使うカード（この順・3つまで）。無いカードは飛ばさず「元なし」で出す */
-const BAN_CARDS: Record<Exclude<BoardId, "todo">, { id: string; label: string }[]> = {
+const BAN_CARDS: Record<ThemeBoardId, { id: string; label: string }[]> = {
   judge: [
     { id: "owner_wait", label: "判断待ちの日数（中央値）" },
     { id: "decision_review_due", label: "見直し待ちの判断" },
@@ -381,6 +387,8 @@ export function boardBans(board: BoardId, cards: KpiCard[], items: TurnItem[], e
       { label: "担当が持っている赤・黄", value: String(others), unit: "件", sig: "none", note: others ? `${OWNER_NAME}は見るだけでよい` : "対応なし", spark: [], goal: null, href: null },
     ];
   }
+  // 大家業とお金の札は lib/kpiEstate.ts の estateTiles が作る（数え方が違う）
+  if (board === "estate") return [];
   const byId = new Map(cards.map((c) => [c.id, c]));
   return BAN_CARDS[board].slice(0, BAN_MAX).map(({ id, label }) => {
     const c = byId.get(id);
@@ -491,7 +499,7 @@ export type PhoneDigest = { counts: PhoneCount[]; links: PhoneLink[] };
  * 1枚目（todo）には使わない（空を返す）。
  */
 export function phoneDigest(board: BoardId, items: TurnItem[], bans: Ban[], hidden = 0): PhoneDigest {
-  if (board === "todo") return { counts: [], links: [] };
+  if (board === "todo" || board === "estate") return { counts: [], links: [] };
   const here = boardItems(items, board);
   const mine = here.filter(isMine);
   const red = mine.filter((i) => i.sig === "red").length;
@@ -556,13 +564,13 @@ export function freshText(c: Pick<KpiCard, "freshness">): string | null {
 const tileName = (c: KpiCard) => (c.id.startsWith("project_") ? c.name.replace(/^プロジェクト：/, "") : c.name.split(/[（：]/)[0]);
 
 export type Tile = { id: string; name: string; value: string; sig: KpiSignal; href: string; fresh: string | null; flag: FreshFlag };
-export type TileGroup = { id: Exclude<BoardId, "todo"> | "monthly"; label: string; href: string; tiles: Tile[] };
+export type TileGroup = { id: ThemeBoardId | "monthly"; label: string; href: string; tiles: Tile[] };
 
 export const MONTHLY_LABEL = "月1で見る物";
 
 export function tileGroups(cards: KpiCard[]): TileGroup[] {
   const groups: TileGroup[] = [
-    ...BOARDS.filter((b) => b.id !== "todo").map((b) => ({ id: b.id as TileGroup["id"], label: b.label, href: `/kpi?b=${b.id}`, tiles: [] as Tile[] })),
+    ...BOARDS.filter((b) => b.id !== "todo" && b.id !== "estate").map((b) => ({ id: b.id as TileGroup["id"], label: b.label, href: `/kpi?b=${b.id}`, tiles: [] as Tile[] })),
     { id: "monthly", label: MONTHLY_LABEL, href: "/kpi/all", tiles: [] },
   ];
   for (const c of cards) {
