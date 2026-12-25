@@ -36,6 +36,7 @@
   - 変数 `PROPERTY_GATE_ACTION_TOKEN` … ボタン・署名付き URL の署名鍵（相手用に作り直す）
   - 変数 `GH_TOKEN`（`GITHUB_TOKEN`）… 週の整理が PR・Issue の済みを読む GitHub トークン
   - 変数 `TODOIST_313_AUTHOR` … コメント先頭の書き手名（既定 `Jarvis`。相手のボット名に）
+  - 変数 `OWNER_NAME`（差し替え）… 完了コメントの「〇〇確認OK」（digest）と段階0棚卸し（`jarvis_todoist_313_stage0_clear.py`）の「要確認（〇〇）」の呼び名。無ければ「オーナー」
   - 設定 `config/todoist_313_weekly.yaml` … `hold_words`（本人の名前入り「【松野さん】」など）・`agent_comment_re`（【Miss Lemon】等のボット名）・閾値を相手に合わせる
   - 採用済みの指針 `learned_rules.md` … 松野さんの判断で貯めたもの。相手には引き継がず、相手の判断で貯め直す
   - 時刻 … 金曜の週の整理・毎朝の閉じ漏れ検知は 318 の毎朝 10:30 runner に乗る（相手の生活時間で変える）
