@@ -39,7 +39,7 @@
   - 設定 `config/todoist_313_weekly.yaml` … `hold_words`（本人の名前入り「【松野さん】」など）・`agent_comment_re`（【Miss Lemon】等のボット名）・閾値を相手に合わせる
   - 採用済みの指針 `learned_rules.md` … 松野さんの判断で貯めたもの。相手には引き継がず、相手の判断で貯め直す
   - 時刻 … 金曜の週の整理・毎朝の閉じ漏れ検知は 318 の毎朝 10:30 runner に乗る（相手の生活時間で変える）
-  - 未確認: 閉じ漏れ検知（`jarvis_todoist_313_done_elsewhere.py`）が読むパートナー相談フォルダが `PARTNERS` 定数（OneDrive の個人パス）に固定。`YORITOORI_BASE_PATH` への切替が残り
+  - 変数 `YORITOORI_BASE_PATH`（差し替え）… 閉じ漏れ検知（`jarvis_todoist_313_done_elsewhere.py`）が読むパートナー相談フォルダ。無ければ `JARVIS_ONEDRIVE_ROOT` の下、それも無ければホーム直下の OneDrive の従来の場所
   - まだ変数になっていない所（渡す前に変数へ出すのが残り）:
   - launchd のラベル名 … `com.matsunoma.jarvis.todoist-313-*`（作った人の名前が入る。相手の名前に差し替え）
   - 状態ファイルの置き場 … `.jarvis_state/`（`todoist_313_weekly.json`・`todoist_313_judgments.json`）。リポ直下に固定
