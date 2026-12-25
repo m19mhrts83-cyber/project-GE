@@ -58,6 +58,8 @@ WINDOW_C_START_DAY = 25
 
 VPASS_BALANCE_PATH_NAME = "vpoint_vpass_balance.json"
 TSITE_FETCH_DAY = 24  # Tサイト定期取得の日（launchd vpoint-tsite-fetch）。同じ回で Vpass 残高も取る
+VPASS_MAX_TRIES_PER_DAY = 2  # 一時的な失敗だけ、同じ日にもう1回（朝の取りこぼし 05時台 → 09:40 の定例）
+VPASS_RETRY_GAP = timedelta(hours=1)
 VPASS_SYS = "vpass_balance"  # run 記録の系統（付与サマリの成否と混ぜない）
 
 
@@ -182,12 +184,19 @@ def run_py(args: list[str], *, timeout: int = 300) -> dict[str, Any]:
 
 
 def vpass_due(prev: Any, now: datetime, *, in_window: bool, force: bool) -> tuple[bool, str]:
-    """Vpass 残高をこの定例で取りに行くか。ログインを増やしすぎない（今日試行済み・今月成功済みは取らない）。"""
+    """Vpass 残高をこの定例で取りに行くか。ログインを増やしすぎない（今日試行済み・今月成功済みは取らない）。
+
+    例外は一時的な失敗（アクセス集中・時間切れなど）だけ。1時間以上あけて同じ日に1回だけ取り直す（2026-12-25）。
+    ログインできていない・画面の形が変わった失敗は、くり返しても直らないので翌日まで取らない。"""
     if not in_window:
         return False, "窓C外"
     prev = prev if isinstance(prev, dict) else {}
     at = parse_iso(prev.get("checked_at"))
     if at is not None and at.astimezone(JST).date() == now.date() and not force:
+        if (prev.get("status") == "failed" and prev.get("code") in vpass614.TRANSIENT_CODES
+                and int(prev.get("tries_today") or 1) < VPASS_MAX_TRIES_PER_DAY
+                and now - at >= VPASS_RETRY_GAP):
+            return True, "今日の1回目が一時的な失敗なので取り直す"
         return False, "今日は試行済み"
     if at is not None and month_key(at.astimezone(JST)) == month_key(now) and prev.get("status") == "success":
         return False, "今月は取得済み"
@@ -228,10 +237,13 @@ def fetch_vpass_balance(now: datetime) -> dict[str, Any]:
         returncode=r.get("returncode"), error=r.get("error"), rec=rec,
         not_before=now.replace(microsecond=0),
     )
+    kind = vpass614.failure_kind(r.get("stderr_tail"))
+    if a["status"] == "failed" and kind:
+        a = {**a, "reason": f"{a['reason']}・{kind}"}  # 後から原因を追えるよう例外の型名だけ残す
     return {**a, "reused_today": False, "rec": rec}
 
 
-def vpass_state_summary(res: dict[str, Any], now: datetime) -> dict[str, Any]:
+def vpass_state_summary(res: dict[str, Any], now: datetime, prev: Any = None) -> dict[str, Any]:
     """vpoint_monthly.json に残す要約。成功・部分成功だけ残高と基準日を載せ、失敗・確認不能は理由だけ
     （古い保存ファイルの残高を今の値として残さない）。"""
     out: dict[str, Any] = {
@@ -239,6 +251,10 @@ def vpass_state_summary(res: dict[str, Any], now: datetime) -> dict[str, Any]:
         "checked_at": now.isoformat(timespec="seconds"),
         "reused_today": bool(res.get("reused_today")),
     }
+    prev = prev if isinstance(prev, dict) else {}
+    prev_at = parse_iso(prev.get("checked_at"))
+    same_day = prev_at is not None and prev_at.astimezone(JST).date() == now.date()
+    out["tries_today"] = (int(prev.get("tries_today") or 1) if same_day else 0) + 1
     if res.get("adopted_from"):
         out["adopted_from"] = res["adopted_from"]  # 24日の取得を採用した時、その日付
     rec = res.get("rec") or {}
@@ -577,7 +593,7 @@ def _main() -> int:
             except Exception as e:  # noqa: BLE001 - Vpass の失敗で定例本線を止めない
                 vpass_res = {"status": "failed", "code": "unexpected_error",
                              "reason": f"想定外のエラー（{type(e).__name__}）", "rec": None}
-            vpass_summary = vpass_state_summary(vpass_res, now)
+            vpass_summary = vpass_state_summary(vpass_res, now, prev_vpass)
             report["auto"]["vpass_balance"].update({
                 "status": vpass_res["status"], "code": vpass_res["code"], "reason": vpass_res["reason"],
                 "reused_today": bool(vpass_res.get("reused_today")),
