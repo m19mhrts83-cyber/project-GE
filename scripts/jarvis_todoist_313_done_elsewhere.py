@@ -2,14 +2,49 @@
 # -*- coding: utf-8 -*-
 """313 ループB' — 外で済んだ検知 → Todoist 根拠コメント＋close 候補.
 
-材料（段階2）:
-  - 台帳 comm_items work_status=done（相手・件名近似）
-  - パートナー 5.やり取り の「自分から送信」直近
-  - （拡張）PR merge / watch 解消 / 番頭指摘
+何をする物か:
+  パートナーとのやり取り（5.やり取り.md）に「こちらから送った」記録があるのに、Todoist に残っている
+  タスクを候補として並べる。題とフォルダ名・件名の言葉を突き合わせるだけで、AI は呼ばない。
+  既定は提案のみ。close するのは --apply --select で番号を指定した分だけ。
 
-既定は提案のみ。`--apply --select N` でコメント＋close。
+入力:
+  引数なし（既定）    候補を集め、状態ファイルに保存して画面に出す（最大15件）
+  --publish           候補を Supabase の sync_meta（key=todoist_313_close_leak）にも置く（Nody の閉じ漏れタブ）。
+                      Mac 内のパスは載せない。Todoist には触らない
+  --keep 1,3          直近の候補のうち、本人が「残す」と答えた番号を記録（内容が変わるまで再提示しない）
+  --apply --select 1  その番号に根拠コメントを付けて close（confidence=low は飛ばす。番号なしは何もしない）
+  --json              候補を JSON で出して終わる（--apply を付けても close しない）
+  --author NAME       根拠コメントの書き手（既定は TODOIST_313_AUTHOR、無ければ Jarvis）
+  --dry-run           互換のためだけの引数。**--apply を止める働きはない**ので、一緒に付けない
+  読む物: Todoist の期日超過〜30日先のタスク（最大200件）、
+          <パートナー相談フォルダ>/*/5.やり取り.md（更新の新しい順に40件・末尾80行）。
+          フォルダが無ければ候補0件として続ける。
 
-  ~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_done_elsewhere.py --dry-run
+出力:
+  .jarvis_state/todoist_313_done_elsewhere.json（候補。リポ基準）と stdout。
+  同じ場所の todoist_313_judgments.json（残す・連続日数）と todoist_313_digest.json（実行時刻）も更新する。
+  close した時は判断ログ（jarvis_owner_decision_log）に1行。
+  終了コード: 0=成功／1=--publish の失敗、または --keep で記録0件／2=トークン未設定、または直近の候補が読めない。
+
+設定（秘密の値はコード・ログに出さない。雛形は config/personal.example.env）:
+  置き場は 環境変数 → .env.jarvis_private の順に読む（312 拾い漏れと同じ partners_dir）。他の環境ではここを変える
+    YORITOORI_BASE_PATH       パートナー相談フォルダそのもの
+    JARVIS_ONEDRIVE_ROOT      OneDrive の根（上が無い時。無ければホーム直下の従来の場所）
+  次は環境変数だけ（.env 二層を source してから実行する。launchd の runner は source 済み）
+    TODOIST_API_TOKEN_OWNER   Todoist の本人権限トークン（無ければ TODOIST_API_TOKEN）
+    TODOIST_313_AUTHOR        根拠コメントの書き手（任意）
+    JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY  --publish の置き先
+
+画面:
+  ブラウザ・Selenium は使わない（selenium_env は Python の置き場の名前だけ）。画面なし・ロック中でも動く。
+
+実行例:
+  cd <リポ> && set -a && source .env.jarvis_private && set +a
+  ~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_done_elsewhere.py
+  ~/selenium_env/venv/bin/python scripts/jarvis_todoist_313_done_elsewhere.py --publish
+
+テスト: scripts/tests/test_jarvis_todoist_313_done_elsewhere.py（設定・照合・各コマンド。ネットなし）
+        scripts/tests/test_todoist_313_close_leak.py（画面に出す形）
 """
 from __future__ import annotations
 
@@ -29,13 +64,10 @@ import jarvis_todoist_313_http as http313  # noqa: E402
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 import jarvis_todoist_313_judgment as jd  # noqa: E402
+from jarvis_todoist_312_miss_scan import partners_dir  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
 STATE = REPO / ".jarvis_state" / "todoist_313_done_elsewhere.json"
-PARTNERS = Path(
-    "/Users/matsunomasaharu2/Library/CloudStorage/OneDrive-個人用/"
-    "215_神・大家さん倶楽部/C2_ルーティン作業/26_パートナー社への相談"
-)
 
 
 def _token() -> str:
@@ -61,9 +93,10 @@ def _open_tasks() -> list[dict]:
 def _yoritoori_send_hits(limit_files: int = 40) -> list[dict]:
     """5.やり取り.md 末尾の自分から送信を弱い手がかりに。"""
     hits: list[dict] = []
-    if not PARTNERS.is_dir():
+    partners = partners_dir()
+    if not partners.is_dir():
         return hits
-    files = sorted(PARTNERS.glob("*/5.やり取り.md"), key=lambda p: p.stat().st_mtime, reverse=True)
+    files = sorted(partners.glob("*/5.やり取り.md"), key=lambda p: p.stat().st_mtime, reverse=True)
     for md in files[:limit_files]:
         try:
             text = md.read_text(encoding="utf-8", errors="replace")
