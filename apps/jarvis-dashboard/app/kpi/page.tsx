@@ -9,10 +9,16 @@ import { DELEGATE_MIN_N, DELEGATE_MIN_RATE, delegationCandidates } from "@/lib/k
 import { applyActions, type StoredAction } from "@/lib/kpiBoardActions";
 import { loadKpi } from "@/lib/kpiLoad";
 import { createServiceClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import PhoneDigestCard from "@/components/kpi/boards/PhoneDigestCard";
 import { phoneDigest } from "@/lib/kpiBoards";
+import { ESTATE_MAX, estateConclusion, estateTiles, type EstateInput } from "@/lib/kpiEstate";
+import { loadEstate } from "@/lib/kpiEstateLoad";
+import { KURASHIFT_URL } from "@/lib/nav";
 
 export const dynamic = "force-dynamic";
+
+const NO_SOURCE_NOTE = "「元なし」の札は、記録が無いか読めなかった数字です（0 ではありません）。";
 
 /**
  * KPI の入口＝ボード（アイテム592・2026-12-23 松野さん決定）。長い画面（/kpi/all＝全部の数字）と同じ元の数字を、枚に分けて出す。
@@ -28,7 +34,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
     redirect(`/kpi/all?${q.toString()}${sp.zaim ? "#zaim-detail" : ""}`);
   }
   const board = boardOf(sp.b);
-  const { now, cards, extra, zaim, vol, tdv, flows } = await loadKpi();
+  const { now, cards, extra, zaim, vol, tdv, flows, weeks9 } = await loadKpi();
   const bx: BoardExtra = {
     wait: extra.wait,
     red: extra.red,
@@ -53,10 +59,30 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
   const others = here.filter((i) => i.turn === "tantou");
   const sig = sigCounts(cards);
   const step = nextStep(here);
+  // 7枚目（大家業とお金）: 大きな数字の札だけ。開いた時だけ読む（他の枚の読み込みは増やさない）
+  let estate: EstateInput | null = null;
+  if (board.id === "estate") {
+    const sb = svc ?? (await createClient());
+    const d = extra.deal;
+    estate = {
+      ...(await loadEstate(sb)),
+      week: d ? { all: d.all[d.all.length - 1], kept: d.kept[d.kept.length - 1], weekStart: weeks9[weeks9.length - 1] } : null,
+      cf: cards.find((c) => c.id === "landlord_cf"),
+      now,
+      href: { pipeline: `${KURASHIFT_URL}/realestate/deals`, intake: "/properties", finance: "/metrics" },
+    };
+  }
   const updated = `${new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(now)} 時点`;
   return (
     <Shell active="/kpi">
-      <BoardFrame board={board} counts={tabCounts(items)} conclusion={conclusion(board.id, items, cards)} bans={boardBans(board.id, cards, items, bx)} updated={updated} hero={board.id === "todo" ? <NextCard item={step.next} left={step.left} buttons={buttonsOn} /> : undefined}>
+      <BoardFrame
+        board={board}
+        counts={tabCounts(items)}
+        conclusion={estate ? estateConclusion(estate) : conclusion(board.id, items, cards)}
+        bans={estate ? estateTiles(estate) : boardBans(board.id, cards, items, bx)}
+        banMax={estate ? ESTATE_MAX : undefined}
+        updated={updated}
+        hero={board.id === "todo" ? <NextCard item={step.next} left={step.left} buttons={buttonsOn} /> : undefined}>
         {board.id === "todo" ? (
           <>
             <ScopeNote check={scopeCheck(cards, items)} updated={updated} />
@@ -94,6 +120,8 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
               </section>
             ) : null}
           </>
+        ) : estate ? (
+          <p className="kb-quiet">この枚は大きな数字だけです。札を押すと元の画面が開きます。{NO_SOURCE_NOTE}</p>
         ) : (
           <>
             {/* iPhone 幅では件数とリンクだけ（締めの分 C4）。広い画面では下の中身（.kb-wide）を出す */}

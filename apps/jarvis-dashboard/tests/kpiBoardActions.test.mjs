@@ -57,7 +57,7 @@ test('済み: 次の朝まで薄く出して番の数から外す。次の日も
   const during = applyActions([item('a'), item('b')], acts, at('2026-12-23T22:00:00+09:00'), '大佐').items;
   assert.equal(during[0].mark.kind, 'done');
   assert.equal(isMine(during[0]), false);
-  assert.deepEqual(tabCounts(during), { todo: 1, judge: 1, stuck: 0, work: 0, ai: 0 });
+  assert.deepEqual(tabCounts(during), { todo: 1, judge: 1, stuck: 0, work: 0, ai: 0, estate: 0 });
   assert.match(conclusion('todo', during, []), /松野さんの番は 1件。一番急ぐのは「b」/);
   const next = applyActions([item('a'), item('b')], acts, at('2026-12-24T08:00:00+09:00'), '大佐').items;
   assert.equal(next[0].mark, undefined);

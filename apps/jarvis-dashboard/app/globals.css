@@ -6752,6 +6752,8 @@ a.kb-ban:hover { box-shadow: var(--shadow-hover); }
 .kb-spark-last { fill: var(--kb-blue); }
 .kb-spark-goal { stroke: var(--spark-goal); stroke-width: 1; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
 .kb-ban-note { font-size: 0.95rem; color: var(--kb-ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* いつの値か（大家業とお金の札）。小さく、切らずに折り返す */
+.kb-ban-asof { margin-top: 2px; padding-top: 6px; border-top: 1px dashed var(--line); font-size: 0.8rem; line-height: 1.4; color: var(--muted); }
 .kb-status { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 0.85rem; font-weight: 700; white-space: nowrap; color: var(--sig-none-ink); }
 .kb-status.sig-red { color: var(--sig-red-ink); }
 .kb-status.sig-yellow { color: var(--sig-yellow-ink); }

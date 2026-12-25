@@ -52,7 +52,8 @@ test('C4 見落としを増やさない: 2枚目からの松野さんの番は�
   const first = new Set(items.filter((i) => i.turn === 'owner').map((i) => i.id));
   assert.equal(first.size, 2);
   let total = 0;
-  for (const b of BOARDS.filter((x) => x.id !== 'todo')) {
+  // 大家業とお金（estate）は大きな数字だけの枚で、松野さんの番の行を持たない
+  for (const b of BOARDS.filter((x) => x.id !== 'todo' && x.id !== 'estate')) {
     total += phoneDigest(b.id, items, boardBans(b.id, cards, items), 0).counts[0].n;
     for (const i of items.filter((x) => x.board === b.id && x.turn === 'owner')) assert.ok(first.has(i.id));
   }

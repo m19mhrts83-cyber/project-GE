@@ -5,9 +5,9 @@ import { BOARDS, BAN_MAX, NO_SOURCE, boardOf, cardBoard, turnItems, tabCounts, b
 const card = (id, o = {}) => ({ id, name: id, value: '1件', target: '', state: 'ok', delta: null, spark: [], freshness: '', source: '', definition: '', num: 1, ...o });
 const behind = (id, o = {}) => card(id, { state: 'behind', num: 5, goal: 0, better: 'down', value: '5件', ...o });
 
-test('枚は 要対応＋4枚。キーは並び順・知らない id は要対応', () => {
-  assert.deepEqual(BOARDS.map((b) => b.id), ['todo', 'judge', 'stuck', 'work', 'ai']);
-  assert.deepEqual(BOARDS.map((b) => b.key), ['1', '2', '3', '4', '5']);
+test('枚は 要対応＋4枚＋大家業とお金（7。6 はキー盤）。知らない id は要対応', () => {
+  assert.deepEqual(BOARDS.map((b) => b.id), ['todo', 'judge', 'stuck', 'work', 'ai', 'estate']);
+  assert.deepEqual(BOARDS.map((b) => b.key), ['1', '2', '3', '4', '5', '7']);
   assert.equal(boardOf('work').label, '仕事の流れ');
   assert.equal(boardOf('nope').id, 'todo');
   assert.equal(boardOf(undefined).id, 'todo');
@@ -43,7 +43,7 @@ test('松野さんの番: 操作待ち・3日超の待ち・見直し待ち・�
   assert.equal(t[0].who, '大佐');
   // 並び: 松野さんの番が先
   assert.equal(items[items.length - 1].turn, 'tantou');
-  assert.deepEqual(tabCounts(items), { todo: 4, judge: 3, stuck: 1, work: 0, ai: 0 });
+  assert.deepEqual(tabCounts(items), { todo: 4, judge: 3, stuck: 1, work: 0, ai: 0, estate: 0 });
   assert.equal(boardItems(items, 'work').length, 1);
   assert.equal(boardItems(items, 'todo').length, 5);
 });

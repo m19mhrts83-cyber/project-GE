@@ -65,6 +65,7 @@ export function BigNumber({ ban }: { ban: Ban }) {
       </span>
       <BanSpark values={ban.spark} goal={ban.goal} />
       <span className="kb-ban-note">{ban.note ?? "\u00a0"}</span>
+      {ban.asOf ? <span className="kb-ban-asof">{ban.asOf}</span> : null}
     </>
   );
   return ban.href ? (
