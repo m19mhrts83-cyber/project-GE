@@ -76,6 +76,7 @@
 - 互換: `jarvis_todoist_313_digest.py`／`jarvis_todoist_313_overdue.py`
 - 段階0: `jarvis_todoist_313_stage0_clear.py`／外済み: `jarvis_todoist_313_done_elsewhere.py`
   - 段階0の安全の直し（2026-12-26）: 超過は `/tasks/filter?query=overdue` で取り（`/tasks?filter=` は無視され全件が返る）、期日が今日より前の物だけに絞る。`--apply --select` の番号は直前の提案で保存した一覧（当日分）の task_id で照合。繰り返しタスクは期日を動かさない。「2営業日後」は土日を飛ばす
+  - 同じ直しを overdue・done_elsewhere にも（2026-12-26）: overdue は繰り返しを対象外にし、移動の直前に超過を取り直して照合。閉じ漏れ（done_elsewhere）が見るのは期日超過〜30日先（期日なしは見ない）。`--apply --select`・`--keep` の番号は当日に引数なしで出した一覧を指し、合わない分は飛ばす（定時の `--publish` は番号を変えない）
 - Cursor skill: `todoist-batch-sweep`（`.cursor/skills/todoist-batch-sweep/`）
 - Cursor コマンド: `/todoist-batch`（掃除・並列）／入口俯瞰は `/todoist`
 - Cursor ルール: `jarvis-todoist-batch-sweep.mdc` / `jarvis-todoist-owner-confirm.mdc` / `jarvis-chat-open-complete-313.mdc`

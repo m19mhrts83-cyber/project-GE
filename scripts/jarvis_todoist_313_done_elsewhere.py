@@ -11,17 +11,22 @@
   引数なし（既定）    候補を集め、状態ファイルに保存して画面に出す（最大15件）
   --publish           候補を Supabase の sync_meta（key=todoist_313_close_leak）にも置く（Nody の閉じ漏れタブ）。
                       Mac 内のパスは載せない。Todoist には触らない
-  --keep 1,3          直近の候補のうち、本人が「残す」と答えた番号を記録（内容が変わるまで再提示しない）
-  --apply --select 1  その番号に根拠コメントを付けて close（confidence=low は飛ばす。番号なしは何もしない）
+  --keep 1,3          保存した一覧の番号のうち、本人が「残す」と答えた番号を記録（内容が変わるまで再提示しない）
+  --apply --select 1  保存した一覧の番号を task_id に直し、根拠コメントを付けて close
+                      （confidence=low は飛ばす。番号なしは何もしない）。飛ばして理由を出す:
+                      一覧に無い番号／今の候補に無い／一覧の後で内容が変わった。
+                      一覧が今日の物でない・読めない時は何も close しない
   --json              候補を JSON で出して終わる（--apply を付けても close しない）
   --author NAME       根拠コメントの書き手（既定は TODOIST_313_AUTHOR、無ければ Jarvis）
   --dry-run           互換のためだけの引数。**--apply を止める働きはない**ので、一緒に付けない
-  読む物: Todoist の期日超過〜30日先のタスク（最大200件）、
+  読む物: Todoist の期日超過〜30日先のタスク（全ページ。期日なし・30日以上先は除く）、
           <パートナー相談フォルダ>/*/5.やり取り.md（更新の新しい順に40件・末尾80行）。
           フォルダが無ければ候補0件として続ける。
 
 出力:
-  .jarvis_state/todoist_313_done_elsewhere.json（候補。リポ基準）と stdout。
+  .jarvis_state/todoist_313_done_elsewhere.json（候補。リポ基準。--apply では書き換えない）と stdout。
+  同じ場所の todoist_313_done_elsewhere_list.json（番号の一覧。--publish・--apply の無い実行だけが書く。
+  --keep と --apply の番号はこれを指す。--publish の画面表示には番号を出さない）。
   同じ場所の todoist_313_judgments.json（残す・連続日数）と todoist_313_digest.json（実行時刻）も更新する。
   close した時は判断ログ（jarvis_owner_decision_log）に1行。
   終了コード: 0=成功／1=--publish の失敗、または --keep で記録0件／2=トークン未設定、または直近の候補が読めない。
@@ -55,7 +60,7 @@ import re
 import sys
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -68,6 +73,9 @@ from jarvis_todoist_312_miss_scan import partners_dir  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
 STATE = REPO / ".jarvis_state" / "todoist_313_done_elsewhere.json"
+# 人が見た番号の一覧。定時の --publish で番号が入れ替わらないよう STATE と分ける
+SHOWN = REPO / ".jarvis_state" / "todoist_313_done_elsewhere_list.json"
+AHEAD_DAYS = 30
 
 
 def _token() -> str:
@@ -83,11 +91,11 @@ def _api(method: str, path: str, body: dict | None = None) -> dict:
 
 
 def _open_tasks() -> list[dict]:
-    # 期日超過＋今後30日（フィルタは URL エンコード必須）
-    filt = urllib.parse.quote("(overdue | today | due before: +30 days)", safe="")
-    raw = _api("GET", f"/tasks?filter={filt}&limit=200")
-    items = raw.get("results", raw) if isinstance(raw, dict) else raw
-    return list(items or [])
+    """期日超過〜30日先の未完了タスク（日本時間）。期日なし・30日以上先は見ない。"""
+    found = http313.fetch_filtered(
+        lambda path: _api("GET", path), f"(overdue | today | due before: +{AHEAD_DAYS} days)"
+    )
+    return http313.due_before(found, datetime.now(JST).date() + timedelta(days=AHEAD_DAYS))
 
 
 def _yoritoori_send_hits(limit_files: int = 40) -> list[dict]:
@@ -258,18 +266,62 @@ def publish(rows: list[dict], *, now: datetime) -> int:
     return doc["total"]
 
 
-def keep_selected(select: str) -> int:
+def load_shown() -> tuple[list[dict], str, str]:
+    """番号の一覧の行・作った時刻・番号指定に使えない理由（使えれば空文字）。"""
     try:
-        saved = json.loads(STATE.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        print("❌ 直近の候補 state が読めません", file=sys.stderr)
+        data = json.loads(SHOWN.read_text(encoding="utf-8"))
+        rows = [r for r in data["candidates"] if isinstance(r["n"], int) and r["task_id"] and r["fp"]]
+        at = str(data["at"])
+        saved_on = datetime.fromisoformat(at).astimezone(JST).date()
+    except (OSError, ValueError, KeyError, TypeError):
+        return [], "", "保存した一覧が無いか読めない"
+    if saved_on != datetime.now(JST).date():
+        return rows, at, f"保存した一覧が古い（{saved_on.isoformat()}）"
+    return rows, at, ""
+
+
+def keep_saved_numbers(rows: list[dict], saved: list[dict]) -> None:
+    """今の行に一覧の番号を付ける。一覧に無い件は後ろの番号にする。"""
+    numbers = {r["task_id"]: r["n"] for r in saved}
+    last = max(numbers.values(), default=0)
+    for r in rows:
+        if r["task_id"] in numbers:
+            r["n"] = numbers[r["task_id"]]
+        else:
+            last += 1
+            r["n"] = last
+    rows.sort(key=lambda r: r["n"])
+
+
+def resolve_numbers(nums: set[int], saved: list[dict], rows: list[dict]) -> list[dict]:
+    """一覧の番号 → task_id → 今の候補。合わない分は飛ばして理由を出す。"""
+    by_n = {r["n"]: r for r in saved}
+    current = {r["task_id"]: r for r in rows}
+    targets: list[dict] = []
+    for n in sorted(nums):
+        old = by_n.get(n)
+        if old is None:
+            print(f"  skip #{n} 保存した一覧に無い番号")
+        elif old["task_id"] not in current:
+            print(f"  skip #{n} 今の候補に無い: {str(old.get('title') or '')[:40]}")
+        elif current[old["task_id"]]["fp"] != old["fp"]:
+            print(f"  skip #{n} 一覧の後で内容が変わった: {str(old.get('title') or '')[:40]}")
+        else:
+            targets.append(current[old["task_id"]])
+    return targets
+
+
+def keep_selected(select: str) -> int:
+    saved, at, _ = load_shown()
+    if not at:
+        print("❌ 保存した一覧が読めません（引数なしで出し直す）", file=sys.stderr)
         return 2
     nums = {int(x) for x in re.findall(r"\d+", select)}
     judgments = jd.load_judgments()
     done = 0
-    for r in saved.get("candidates") or []:
-        if r.get("n") in nums and r.get("fp"):
-            jd.record_keep(judgments, str(r["task_id"]), str(r["fp"]), run=str(saved.get("at") or ""))
+    for r in saved:
+        if r["n"] in nums:
+            jd.record_keep(judgments, str(r["task_id"]), str(r["fp"]), run=at)
             done += 1
     jd.save_judgments(judgments)
     print(f"📎 313: 「残す」{done}件を記録（内容が変わるまで再提示しません）")
@@ -302,6 +354,7 @@ def main(argv: list[str] | None = None) -> int:
         print("❌ TODOIST_API_TOKEN 未設定", file=sys.stderr)
         return 2
 
+    saved, _, unusable = load_shown() if args.apply else ([], "", "")
     judgments = jd.load_judgments()
     rows = propose(judgments)
     days_by_id = jd.update_streak(judgments, [r["task_id"] for r in rows])
@@ -310,9 +363,10 @@ def main(argv: list[str] | None = None) -> int:
     line = jd.streak_line(days_by_id)
     jd.save_judgments(judgments)
     jd.stamp_run(digest_at=False)
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(
-        json.dumps(
+    if args.apply:
+        keep_saved_numbers(rows, saved)
+    else:
+        doc = json.dumps(
             {
                 "at": datetime.now(JST).isoformat(timespec="seconds"),
                 "candidates": rows,
@@ -320,10 +374,12 @@ def main(argv: list[str] | None = None) -> int:
             },
             ensure_ascii=False,
             indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+        ) + "\n"
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(doc, encoding="utf-8")
+        if not args.publish:
+            SHOWN.parent.mkdir(parents=True, exist_ok=True)
+            SHOWN.write_text(doc, encoding="utf-8")
 
     if args.publish:
         try:
@@ -341,19 +397,24 @@ def main(argv: list[str] | None = None) -> int:
         print(line)
     for r in rows:
         ev0 = (r.get("evidence") or [{}])[0]
+        number = "-" if args.publish and not args.apply else f"#{r['n']}"
         print(
-            f"  #{r['n']} [{r['confidence']}] {r['title'][:50]} "
+            f"  {number} [{r['confidence']}] {r['title'][:50]} "
             f"← {ev0.get('folder','')}"
         )
 
     if not args.apply:
+        if args.publish:
+            print("番号で選ぶ時は、引数なしで一覧を出してから")
+            return 0
         print("了承後: --apply --select 1,2（low は慎重に）")
         return 0
 
     nums = {int(x) for x in re.findall(r"\d+", args.select)}
-    for r in rows:
-        if r["n"] not in nums:
-            continue
+    if nums and unusable:
+        print(f"⚠️ {unusable}ので何も close しない。引数なしで一覧を出し直してから選ぶ")
+        return 1
+    for r in resolve_numbers(nums, saved, rows):
         if r["confidence"] == "low":
             print(f"  skip low #{r['n']}（明示が必要なら confidence 無視で再実行）")
             continue
