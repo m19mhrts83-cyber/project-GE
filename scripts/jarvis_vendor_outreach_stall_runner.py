@@ -1575,6 +1575,32 @@ def s2_weekly_rollover_due(last_refill_at: str | None, now: datetime | None = No
     return last.astimezone(JST).isocalendar()[:2] != cur
 
 
+def s2_batch_spent(
+    lst: dict[str, Any], daily_limit: int, now: datetime | None = None
+) -> str:
+    """最後に渡した S2 の束を、日ごとの候補数（上限の2倍）で使い切った日なら理由を返す。
+
+    2026-12-24: 束（W52-r2）が27社しかなく、1日12社ずつ試して3日目に「未試行0社」になったが、
+    台帳の未送信は42社あるので queue_ready は足りて見え、印の取込待ちで停滞判定も保留され、
+    週替わりまで次の束が出なかった（12/25 S2 0社・アイテム541）。
+    渡した日を1日目として ceil(束の社数 / 1日の候補数) 日たったら使い切りとみなす。
+    7日分ある束（週次の満杯）は週替わりに任せる。束の社数の記録が無い時（旧版）は判定しない。
+    """
+    size = int(lst.get("last_batch_size") or 0)
+    last = parse_iso(lst.get("last_refill_at"))
+    if size <= 0 or last is None or daily_limit <= 0:
+        return ""
+    cand = daily_candidate_limit(daily_limit)
+    if size >= 7 * cand:
+        return ""
+    days = -(-size // cand)
+    given = last.astimezone(JST).date()
+    today = (now or now_jst()).astimezone(JST).date()
+    if (today - given).days < days:
+        return ""
+    return f"束 {lst.get('last_batch_id') or '—'} {size}社を1日{cand}社で{days}日分使い切り（{given.isoformat()} に渡した）"
+
+
 # ---------------------------------------------------------------------------
 # 渡した社の記録（offers）: 同じ社の再投入ループを止める
 # ---------------------------------------------------------------------------
@@ -2049,11 +2075,17 @@ def run_lane(
         s2_stale_refill = not last_refill or (
             datetime.now(timezone.utc) - last_refill
         ) >= timedelta(hours=S2_STALE_REFILL_COOLDOWN_HOURS)
+    s2_spent = ""
+    if lane == "s2" and not weekly_due:
+        s2_spent = s2_batch_spent(lst, int(q.get("daily_limit") or 0))
+        if s2_spent:
+            print(f"# s2 束を使い切り → 追加バッチ: {s2_spent}")
     needs_refill = bool(
         force_refill
         or q["needs_refill"]
         or weekly_due
         or s2_stale_refill
+        or s2_spent
         or (archive_inbox and inbox_hits)
     )
     # キューは足りるが mark 停滞 → 本日送信再開キック（S4/S9。S2 は上の追加バッチ）
@@ -2172,6 +2204,8 @@ def run_lane(
                     )
                 if s2_stale_refill:
                     refill_result["mode"] = "stale_refill"
+                elif s2_spent:
+                    refill_result["mode"] = "spent_refill"
                 if refill_result.get("ok") and not dry:
                     lst["last_refill_at"] = now_iso()
                     record_offers(
@@ -2182,6 +2216,8 @@ def run_lane(
                     if lane == "s2":
                         state["last_refill_at"] = lst["last_refill_at"]
                         lst["last_batch_id"] = refill_result.get("batch_id")
+                        # 束を使い切った日を知るため、渡した社数を残す（s2_batch_spent）
+                        lst["last_batch_size"] = len(refill_result.get("vendor_ids") or [])
                     clear_released(
                         lst,
                         refill_result.get("vendor_ids") or refill_result.get("given_ids") or [],
