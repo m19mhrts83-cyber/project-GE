@@ -124,6 +124,7 @@ $PY scripts/jarvis_cloud_gmail_send.py --account estate --send-draft <draft_id> 
 - **案を出す場所**: 既定はカードと同じスレッド（#consult）。管理会社とのやり取りを1つのチャンネルに集める運用（1社1案件1スレッド・12/23 松野さん決定）へ寄せる時は、yaml の `proposal.thread_channel` にそのチャンネル ID を入れる。するとディオが `propose --thread-ts <その会社・案件のスレッドの ts>` で案と［送る／直す／見送る］をそのスレッドに出せ、送った後に「送信済み 日時・経路」の1行も同じスレッドに出る（元のカードも「送信しました」に変わる）。会社 → スレッドの対応表は無いので、スレッドは担当（ディオ）が指定する。指定が無い時はカードのスレッド。そのチャンネルに Slack アプリ（Bot）が入っていることが前提（未確認）
 - 古い案のメッセージのボタンでは送れない（いちばん新しい案だけ）。松野さんが押していないメールには `propose` できない
 - Gmail で下書きを直した分は Slack の［送る］では送られない（Slack の文が了承の対象）。Gmail で直した時は Gmail から本人が送り、カードは「回答不要・回答済み」
+- 係は launchd から動くので、Orca には差出人の名前を `--from` で渡す（yaml の `handoff.sender_handle`。空にすると launchd からは渡せない）。渡せなかった時の理由は `~/Library/Logs/jarvis_mail_action_dio/worker.err.log` と `payload.dio.error` に1行残る
 - 渡して6時間たっても案が無い時は、スレッドに1回だけ知らせる。ディオが作れない時は `decline` で理由がスレッドに出る
 - 状態: `queued`（押した）→ `handed`（渡した）→ `proposed`（案が出た）→ `sent`／`dismissed`／`revise_queued`（→ `handed` へ）／`failed`
 - 停止: `JARVIS_MAIL_ACTION_DIO=0`（Mac の `.env.jarvis_private` と GHA。ボタンが出ない・係も動かない）か yaml の `enabled: false`。係だけ止めるなら `launchctl bootout "gui/$(id -u)/com.matsunoma.jarvis.mail-action-dio"`
@@ -143,6 +144,7 @@ $PY scripts/jarvis_mail_action_dio.py decline --triage-id <id> --reason '作れ�
 ## 7. 改善ログ
 
 | 日付 | 変更 |
+| 2026-12-25 | ［ディオに依頼］が 12/25 朝から渡らなかった（係が毎回 send_failed・終了1）のを直した。原因: launchd から呼ぶ `orca orchestration send` は呼び出し元のターミナルが無く、差出人を決められずに断られていた（`no_active_sender_terminal`）。直し: 差出人の名前を `--from` で渡す（yaml の `handoff.sender_handle`）。渡せなかった時は orca の返した理由の1行をログと `payload.dio.error` に残す |
 | 2026-12-24 | ［ディオに依頼］の見分けを絞った（件名の「調査」「物件情報」等・差出人なし・業者返信には出さない）。ボタンの無い古いカードを同じ行のまま出し直す `--id … --thread-ts …` を足した。係は時間外の回をログに1行残す |
 | 2026-12-23 | 空室対策のメールに［🎨 ディオに依頼］を足した（松野さん依頼・アイテム593）。カード → `payload.dio` → Mac の係 → Orca の 003 ディオ → 同じスレッドに案と［送る／直す／見送る］。送るのは松野さんが［送る］を押した1通だけ。設定は `config/mail_action_dio.yaml`、手順は上の「ディオに依頼」 |
 | 2026-12-23 | 要対応カードの拾い漏れを直した（`scripts/jarvis_mail_action_slack_post.py`）: 新しい60件の pool だけ見ていたため、流し読みが多いと一度もカードに出していない古い要対応が pool から落ち、聞かないまま週次の赤に残っていた。未提示（`slack_ma_posted_at` 無し・「待つ」でない）の mail/chat を古い順に最大20件足す。★Journal の関心で上げた物（`intent_promoted_at`）は送信者名の販促語で落とさない。枠5件とスコア順は変えない（KPI アイテム589・週次の片付け） |

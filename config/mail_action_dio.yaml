@@ -51,6 +51,9 @@ handoff:
   body_chars: 6000                 # ディオへ渡す本文の上限（超えた分は切って印を付ける）
   stale_hours: 6                   # 渡してからこの時間たっても案が無ければ、スレッドに1回だけ知らせる
   send_timeout_sec: 60
+  # Orca の外（launchd）から渡す時の差出人の名札。Orca のターミナルの外では差出人を自動で決められず、
+  # 無いと no_active_sender_terminal で渡せない（12/25 の不具合）。Orca の中の誰の名札とも重ならない名前にする。
+  sender_handle: "jarvis-116-mail-action-dio"   # 【差し替え】
 
 worker:                            # Mac の係（launchd は5分ごとに起こす。動く時間はここで決める）
   active_hours: [8, 21]            # 【差し替え】動く時間（JST・8:00〜20:59）。外の時間は何もせず終わる。12/23 松野さん決定「5分ごと・昼だけ」
