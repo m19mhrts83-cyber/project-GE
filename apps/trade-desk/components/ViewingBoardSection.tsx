@@ -1,4 +1,5 @@
 import Link from "next/link";
+import MobileMoreList from "@/components/MobileMoreList";
 import {
   VIEWING_CHECKLIST,
   VIEWING_STEP_LABEL,
@@ -65,7 +66,10 @@ export default function ViewingBoardSection({ deals }: { deals: BoardDeal[] }) {
         {pace.thisMonth}/{VIEWING_PACE.perMonth}件
         {pace.monthShort > 0 ? `（あと${pace.monthShort}件、内見依頼を出す）` : ""}
       </div>
-      <div style={{ display: "grid", gap: 8 }}>
+      <MobileMoreList
+        style={{ display: "grid", gap: 8 }}
+        keep={deals.map((d) => viewingNextStep(d, today).urgent)}
+      >
         {deals.map((d) => {
           const v = getViewing(d);
           const next = viewingNextStep(d, today);
@@ -138,7 +142,7 @@ export default function ViewingBoardSection({ deals }: { deals: BoardDeal[] }) {
             </div>
           );
         })}
-      </div>
+      </MobileMoreList>
     </div>
   );
 }
