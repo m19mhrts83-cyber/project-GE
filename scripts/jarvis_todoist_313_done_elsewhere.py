@@ -13,7 +13,8 @@
                       Mac 内のパスは載せない。Todoist には触らない
   --keep 1,3          保存した一覧の番号のうち、本人が「残す」と答えた番号を記録（内容が変わるまで再提示しない）
   --apply --select 1  保存した一覧の番号を task_id に直し、根拠コメントを付けて close
-                      （confidence=low は飛ばす。番号なしは何もしない）。飛ばして理由を出す:
+                      （番号なしは何もしない）。閉じないもの（apply_close を直接呼んでも同じ）:
+                      confidence=low／期日がまだ先／未完了の子タスクがある親。飛ばして理由を出す:
                       一覧に無い番号／今の候補に無い／一覧の後で内容が変わった。
                       一覧が今日の物でない・読めない時は何も close しない
   --json              候補を JSON で出して終わる（--apply を付けても close しない）
@@ -166,6 +167,8 @@ def propose(judgments: dict | None = None) -> list[dict]:
             "task_id": str(t.get("id") or ""),
             "title": title,
             "labels": labels,
+            "due": str((t.get("due") or {}).get("date") or "")[:10],
+            "parent_id": str(t.get("parent_id") or ""),
             "evidence": matched,
             "confidence": "medium" if len(matched) >= 2 else "low",
             "fp": jd.fingerprint(t),
@@ -175,8 +178,48 @@ def propose(judgments: dict | None = None) -> list[dict]:
     return out
 
 
-def apply_close(row: dict, author: str) -> None:
+def has_open_children(tid: str) -> bool:
+    """未完了の子タスクがあるか。Todoist は親を閉じると子も閉じるので、ある親は閉じない。"""
+    cursor = ""
+    for _ in range(20):
+        q = f"/tasks?parent_id={urllib.parse.quote(tid)}&limit=200"
+        d = _api("GET", q + (f"&cursor={urllib.parse.quote(cursor)}" if cursor else ""))
+        # 絞り込みが効かず全件が返っても取り違えないよう、parent_id をここでも照合する
+        if any(str(t.get("parent_id") or "") == tid and not t.get("checked") for t in d.get("results") or []):
+            return True
+        cursor = str(d.get("next_cursor") or "")
+        if not cursor:
+            return False
+    return True  # 読み切れない時は閉じない側
+
+
+def not_yet_due(row: dict, today: date | None = None) -> bool:
+    """期日がまだ先（読めない時も先とみなす）。"""
+    try:
+        due = date.fromisoformat(str(row.get("due") or "")[:10])
+    except ValueError:
+        return True
+    return due > (today or datetime.now(JST).date())
+
+
+def close_block(row: dict) -> str:
+    """この件を閉じてはいけない理由（閉じてよければ空文字）。"""
+    if row.get("confidence") == "low":
+        return "low（根拠が弱い。番号指定では閉じない）"
+    if not_yet_due(row):
+        return "期日がまだ先（松野さんが Nody か Todoist で閉じる）"
+    if has_open_children(str(row["task_id"])):
+        return "未完了の子タスクがある（子は子ごとに根拠を確かめる）"
+    return ""
+
+
+def apply_close(row: dict, author: str) -> bool:
+    """1件を閉じる。閉じてはいけない件は何も書かず False（直接呼んでも同じ）。"""
     tid = row["task_id"]
+    why = close_block(row)
+    if why:
+        print(f"  skip #{row.get('n', '-')} {why}: {str(row.get('title') or '')[:40]}")
+        return False
     ev = row.get("evidence") or []
     lines = [
         f"【{author}】タスク完了したよ（外で済んだ・検知）",
@@ -210,6 +253,7 @@ def apply_close(row: dict, author: str) -> None:
     except Exception as e:  # noqa: BLE001
         print(f"  owner_decisions soft-fail: {e}", file=sys.stderr)
     print(f"  closed {tid} {row['title'][:40]}")
+    return True
 
 
 SNAPSHOT_KEY = "todoist_313_close_leak"
@@ -248,7 +292,8 @@ def snapshot_doc(rows: list[dict], *, now: datetime, held: set[str]) -> dict:
             "labels": r.get("labels") or [],
             "confidence": r.get("confidence") or "low",
             "streak_days": r.get("streak_days") or 1,
-            "why": "パートナーとのやり取りに、こちらから送った記録がある",
+            "why": "パートナーとのやり取りに、こちらから送った記録がある"
+            + ("（期日はまだ先）" if r.get("due") and not_yet_due(r, now.date()) else ""),
             "evidence": ev,
         })
     return {"v": 1, "generated_at": now.isoformat(timespec="seconds"), "source": "done_elsewhere", "total": len(cards), "cards": cards}
@@ -414,10 +459,10 @@ def main(argv: list[str] | None = None) -> int:
     if nums and unusable:
         print(f"⚠️ {unusable}ので何も close しない。引数なしで一覧を出し直してから選ぶ")
         return 1
-    for r in resolve_numbers(nums, saved, rows):
-        if r["confidence"] == "low":
-            print(f"  skip low #{r['n']}（明示が必要なら confidence 無視で再実行）")
-            continue
+    # 子を先に閉じる（子が全部閉じれば、同じ指定の親は閉じられる）
+    targets = resolve_numbers(nums, saved, rows)
+    parents = {r.get("parent_id") for r in targets}
+    for r in sorted(targets, key=lambda r: r["task_id"] in parents):
         apply_close(r, args.author)
     return 0
 
