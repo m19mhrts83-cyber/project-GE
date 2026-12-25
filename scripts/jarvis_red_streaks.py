@@ -29,6 +29,8 @@
 続き方: 日ごとに見て、赤の日が来たら続きが始まる。🟢の投稿が来たら終わる（🟡は終わらない）。
   最後の赤から GAP_DAYS 日たっても赤が無ければ「解消（赤が来ない）」として閉じる（週1の物も続くよう 8日）。
   投稿の読み直しで赤が1件も残らなくなった信号は、その回で閉じる（赤の日・回数は 0 に・2026-12-25 アイテム589）。
+  正常に戻っても Slack に 🟢 を出さない信号（SOURCE_META。今は 516 の S2・S9）は、元の見張りの状態（sync_meta）も見る。
+  緑・停滞なし・値が新しい・最後の赤より後の日に送信がある、が全部そろった時だけ 🟢 の観測を1件足して閉じる（2026-12-26 アイテム589）。
 
 保存先（jarvis-dashboard PJ・migrations/20261218_red_streaks.sql）:
   red_signal_events  … 1投稿×1信号＝1行（色・中身の1行・元の投稿へのリンク・スレッドの返信）
@@ -312,6 +314,59 @@ def cleared_rows(open_keys: set[str], live: set[str], events: Iterable[Event], t
                      "latest_line": "投稿を読み直したら赤ではなかったので閉じた",
                      "updated_at": datetime.now(timezone.utc).isoformat()})
     return rows
+
+
+# 正常に戻っても Slack に 🟢 を出さない信号 → 元の見張りが今の状態を書く sync_meta の鍵。
+# 516 は緑の日は何も投稿しない決まりなので、直っても最後の赤から8日カードが残っていた（2026-12-26 アイテム589）。
+SOURCE_META: dict[str, str] = {
+    "516 業者開拓フォロー｜S2地場紹介": "vendor_outreach_stall",
+    "516 業者開拓フォロー｜S9管理会社": "vendor_outreach_stall_s9",
+}
+SOURCE_MAX_AGE_HOURS = 36  # これより古い状態は「見張りが止まっている」かもしれないので、緑でも閉じない
+
+
+def recovery_event(key: str, value: Any, last_red: date, now: datetime) -> Event | None:
+    """元の見張りの状態から 🟢 の観測を作る。条件が1つでも欠けたら None（赤のまま）。"""
+    try:
+        v = json.loads(value) if isinstance(value, str) else value
+        at = datetime.fromisoformat(str(v["at"]))
+        sent = date.fromisoformat(str(v["last_contacted"])[:10])
+        if at.tzinfo is None:
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    if v.get("health") != "green" or v.get("stall_status") != "ok":
+        return None
+    if not timedelta(0) <= now - at <= timedelta(hours=SOURCE_MAX_AGE_HOURS):
+        return None
+    day = at.astimezone(JST).date()
+    if not last_red < sent <= day:  # 赤の後に実際に送れた日があること（赤と同じ日の送信では閉じない）
+        return None
+    return Event(key, f"{at.timestamp():.6f}", day, "green",
+                 f"元の見張りが正常（最終の送信 {sent.month}/{sent.day}）。Slack の投稿ではなく sync_meta から", poster="516 の見張り")
+
+
+def source_recoveries(events: list[Event], now: datetime) -> list[Event]:
+    """今赤の信号のうち、元の見張りが正常に戻っている物の 🟢 の観測。"""
+    last_red: dict[str, date] = {}
+    for key in SOURCE_META:
+        rs = runs_of([e for e in events if e.key == key], now.astimezone(JST).date())
+        if rs and rs[-1].closed_on is None:
+            last_red[key] = rs[-1].last
+    if not last_red:
+        return []
+    rows = rest("GET", f"sync_meta?key=in.({','.join(SOURCE_META[k] for k in last_red)})&select=key,value") or []
+    vals = {r["key"]: r["value"] for r in rows}
+    found = (recovery_event(k, vals.get(SOURCE_META[k]), d, now) for k, d in last_red.items())
+    return [e for e in found if e]
+
+
+def event_row(e: Event) -> dict[str, Any]:
+    return {
+        "signal_key": e.key, "signal_id": signal_id(e.key), "ts": e.ts, "day": e.day.isoformat(), "color": e.color,
+        "line": e.line[:300], "channel": e.channel, "permalink": e.permalink, "poster": e.poster[:60],
+        "replies": e.replies, "posted_at": datetime.fromtimestamp(float(e.ts), timezone.utc).isoformat(),
+    }
 
 
 def signal_id(key: str) -> str:
@@ -667,13 +722,18 @@ def cmd_collect(args: argparse.Namespace) -> int:
     if not args.push:
         all_events = new_events
     else:
-        ev_rows = [{
-            "signal_key": e.key, "signal_id": signal_id(e.key), "ts": e.ts, "day": e.day.isoformat(), "color": e.color,
-            "line": e.line[:300], "channel": e.channel, "permalink": e.permalink, "poster": e.poster[:60],
-            "replies": e.replies, "posted_at": datetime.fromtimestamp(float(e.ts), timezone.utc).isoformat(),
-        } for e in new_events]
-        upsert("red_signal_events", ev_rows, "signal_key,ts")
+        upsert("red_signal_events", [event_row(e) for e in new_events], "signal_key,ts")
         all_events = read_events(START)
+    try:
+        recovered = source_recoveries(all_events, now)
+    except RuntimeError as e:
+        recovered = []
+        errors.append(f"元の見張り: {e}")
+    if recovered:
+        if args.push:
+            upsert("red_signal_events", [event_row(e) for e in recovered], "signal_key,ts")
+        all_events = all_events + recovered
+        print(f"# 元の見張りが正常に戻っていて閉じる信号 {len(recovered)}: " + " ".join(signal_id(e.key) for e in recovered))
     latest_red: dict[str, Event] = {}
     for e in sorted(new_events, key=lambda e: e.ts):
         if e.color == "red":

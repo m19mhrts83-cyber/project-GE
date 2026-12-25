@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """続いている赤（KPI /kpi/red）— 投稿の読み方・同じ信号のまとめ方・続き方。外には出ない。
 取引先名・物件名は入れない（公開リポ）。"""
+import json
 import sys
 import unittest
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from unittest import mock
 
@@ -183,6 +184,50 @@ class ClearedRowsTest(unittest.TestCase):
             self.assertEqual(R.main(["collect", "--push"]), 0)
         sig = [r for t, rows in writes if t == "red_signals" for r in rows]
         self.assertEqual([(r["signal_key"], r["is_open"]) for r in sig], [("a", False)])
+
+
+class SourceRecoveryTest(unittest.TestCase):
+    """直っても 🟢 を投稿しない信号は、元の見張りの状態で閉じる（アイテム589）"""
+    KEY = "516 業者開拓フォロー｜S2地場紹介"
+    NOW = datetime(2026, 12, 26, 8, 0, tzinfo=R.JST)
+
+    def meta(self, **kw):
+        return json.dumps({"at": "2026-12-25T20:22:59+00:00", "health": "green", "stall_status": "ok",
+                           "last_contacted": "2026-12-24", **kw})
+
+    def test_closes_only_when_every_condition_holds(self):
+        red = date(2026, 12, 23)
+        e = R.recovery_event(self.KEY, self.meta(), red, self.NOW)
+        self.assertEqual((e.color, e.day), ("green", date(2026, 12, 26)))
+        run = R.runs_of([ev(self.KEY, red, "red", "1797951745.0"), e], date(2026, 12, 26))[-1]
+        self.assertEqual((run.closed_on, run.closed_why), (date(2026, 12, 26), "green"))
+        for bad in ({"health": "yellow"}, {"health": "red"}, {"stall_status": "stale_marks"},
+                    {"last_contacted": "2026-12-23"}, {"last_contacted": None}, {"last_contacted": "2026-12-27"},
+                    {"at": "2026-12-24T00:00:00+00:00"}, {"at": "2026-12-27T00:00:00+00:00"}, {"at": "2026-12-25T20:22:59"}):
+            self.assertIsNone(R.recovery_event(self.KEY, self.meta(**bad), red, self.NOW), bad)
+        for broken in (None, "", "x", "[]"):
+            self.assertIsNone(R.recovery_event(self.KEY, broken, red, self.NOW))
+
+    def test_new_red_after_recovery_opens_again(self):
+        e = R.recovery_event(self.KEY, self.meta(), date(2026, 12, 23), self.NOW)
+        later = ev(self.KEY, date(2026, 12, 28), "red", "1798400000.0")
+        rs = R.runs_of([ev(self.KEY, date(2026, 12, 23), "red", "1797951745.0"), e, later], date(2026, 12, 28))
+        self.assertEqual((len(rs), rs[-1].first, rs[-1].closed_on), (2, date(2026, 12, 28), None))
+
+    def test_reads_only_open_signals(self):
+        other = ev("315 連携健全性・点検", date(2026, 12, 23), "red")
+        with mock.patch.object(R, "rest") as rest:
+            self.assertEqual(R.source_recoveries([other], self.NOW), [])
+            rest.assert_not_called()
+            rest.return_value = [{"key": "vendor_outreach_stall", "value": self.meta()}]
+            got = R.source_recoveries([other, ev(self.KEY, date(2026, 12, 23), "red")], self.NOW)
+        self.assertEqual([e.key for e in got], [self.KEY])
+        self.assertNotIn("vendor_outreach_stall_s9", rest.call_args[0][1])
+
+    def test_keys_match_what_the_runner_posts(self):
+        import jarvis_vendor_outreach_stall_runner as V
+        want = {R.norm_head(f"【ops】516 業者開拓フォロー｜{V.LANE_CFG[x]['label']}"): V.LANE_CFG[x]["meta_key"] for x in ("s2", "s9")}
+        self.assertEqual(R.SOURCE_META, want)
 
 
 class OnedriveHeadOnlyTest(unittest.TestCase):

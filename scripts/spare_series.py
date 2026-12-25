@@ -372,7 +372,7 @@ def kpi_items(cards, reds, red_collected, base_url=""):
         tier = "yellow" if r["lowered"] else "red_streak"
         item = {"id": "red:" + r["red_id"], "kind": "red_streak", "tier": tier, "color": KPI_COLOR[tier],
                 "name": r["title"], "reason": "続いた日数 " + (r["days"] or "?").replace("⚠", "").strip() + ("・線越え" if r["over_line"] else ""),
-                "value": r["latest"], "target": "赤が消える（🟢 の投稿か、8日赤が来ない）", "updated": red_collected,
+                "value": r["latest"], "target": "赤が消える（🟢 の投稿か、8日赤が来ない。516 は元の見張りの回復でも可）", "updated": red_collected,
                 "first_red": r["first_red"], "stage": r["stage"], "captain": r["captain"], "next_look": r["next_look"],
                 "definition": "Slack の 🔴 を信号ごとにまとめ、初めて赤の日から今日までの暦日を数える（/kpi/red の数え方）",
                 "source": "Supabase red_signals・red_signal_stage（GHA red-streaks.yml・1日3回）",
