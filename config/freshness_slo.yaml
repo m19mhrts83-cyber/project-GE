@@ -91,7 +91,7 @@ products:
     glob: ~/Library/Logs/jarvis_openchat_sync/sync_*.log
     max_age_h: 14
     owner: 815 KURASHIFT更新
-    action: "launchctl list | grep openchat-md-db-sync で登録確認 → 最新 sync_*.log の末尾を見る"
+    action: "~/Library/Logs/jarvis_openchat_sync/launchd.out.log の末尾を見る。mac_line_running なら Mac版LINE を終了（次の回から自動で戻る）。違えば launchctl list | grep openchat-md-db-sync → 最新 sync_*.log の末尾"
   # ループウェア（判断ログ→週次分析→ルール反映）。見張りは .jarvis_state/loopware/status.json 1ファイル
   - id: loopware_weekly
     label: ループウェア 今週の学び（土曜の週次分析）
