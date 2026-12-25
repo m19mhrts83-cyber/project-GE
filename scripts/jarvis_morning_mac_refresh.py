@@ -1203,7 +1203,7 @@ def main() -> int:
         rc = run_step(
             "mail_action_slack",
             [exe, str(MAIL_ACTION_SLACK), "--from-triage", "--limit", "5", "--morning"],
-            timeout=120,
+            timeout=300,  # 子のロック待ち（120秒）＋投稿の時間
             dry_run=args.dry_run,
         )
         results["steps"]["mail_action_slack"] = rc
