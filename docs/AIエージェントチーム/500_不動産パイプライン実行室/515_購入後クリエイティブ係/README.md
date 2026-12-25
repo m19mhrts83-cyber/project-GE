@@ -7,7 +7,8 @@
 | ID | 515 |
 | 役割 | S10–S13（MAP/マイソク等）のDrive・Prompt同期点検 |
 | 報告 | #ops |
-| 状態 | 候補（Phase C スタブ） |
+| 状態 | 候補（2026-12-26 試運転版あり・定時なし） |
+| 試運転 | `python3 scripts/jarvis_post_purchase_creative_trial_515.py trial`（手順は CLAUDE.md §6b） |
 
 ## AIオートメーション（作業フロー）
 
