@@ -1309,8 +1309,26 @@ FORM_BLOCK_RULES = (
     "ロボット確認・Googleのサインインは迂回しない（解かない・ログインしない）。電話はしない。"
     "`--status skip --note \"ロボット確認\"`（または \"Googleサインイン\"）と書けば、"
     "メールの宛先がある社は台帳でメールへ回す印、無い社は skip のまま"
-    "（どちらもその社は送れた数に数えず、キューの次の社で埋める）"
+    "（どちらもその社は送れた数に数えず、キューの次の社で埋める）。"
+    "確認ダイアログが通らない・完了画面が出ない時は `--status pending --note \"未実行 YYYY-MM-DD 確認ダイアログ\"`"
+    "（日付は試した日）。2日続けて未実行の社は台帳が自動で skip（見送り）にするので、次の社で埋める"
 )
+
+# --- 未実行（2026-12-25）: 送信を試したが確認ダイアログが通らない・完了画面が出ない ---
+# 1日目は候補に残し、2日目（別の日の試み）で skip。メール・電話には回さない（送れていた時の二重連絡を避ける）。
+UNEXECUTED_RE = re.compile(
+    r"未実行(?!な[しい])"
+    r"|確認ダイアログ[^|]{0,12}?(?:通ら|通せ|進ま|進め|キャンセル|閉じ|応答な|反応し?な|反応せ)"
+    r"|完了画面[^|]{0,6}?(?:なし|無し|未表示|出な|出ず|出ませ|進ま|表示されな|表示されず|確認でき(?:な|ず))"
+)
+UNEXECUTED_TAG = "未実行日:"
+UNEXECUTED_SKIP_DAYS = 2
+UNEXECUTED_SKIP_NOTE = "見送り: 2日続けて未実行"
+
+
+def unexecuted_days(v: dict[str, Any]) -> set[str]:
+    """台帳の notes に残した未実行の日（同じ日は1回）。"""
+    return set(re.findall(re.escape(UNEXECUTED_TAG) + r"(\d{4}-\d{2}-\d{2})", str(v.get("notes") or "")))
 
 
 def classify_form_block(note: str) -> str:
@@ -1350,6 +1368,7 @@ def _apply_one_mark(
     フォームの止まり（note で判定・contacted/replied 以外）: 営業お断りは skip（送り済みの社でも。送った記録は残す）、
     ロボット確認・Googleサインインは、メールの宛先がある社だけ skip にせず候補に残して経路をメールへ回す。
     宛先が無い社は skip（電話には回さない・2026-12-23）。
+    未実行（status=pending/discovered で note が「未実行」等）: 1日目は候補のまま日付を残し、2日目で skip（2026-12-25）。
     """
     changed = False
     already_contacted = str(v.get("status") or "") in ("contacted", "replied") or bool(
@@ -1370,6 +1389,17 @@ def _apply_one_mark(
                 changed = True
         else:
             status = "skip"
+    elif status in ("pending", "discovered") and UNEXECUTED_RE.search(note or ""):
+        cur = str(v.get("status") or "pending")
+        if already_contacted or cur not in ("pending", "discovered"):
+            # 送り済み・見送り済みの社を候補に戻さない（古い印の再取込でも送信の道を増やさない）
+            return False
+        status = cur
+        if _append_note_once(v, f"{UNEXECUTED_TAG}{send_date}"):
+            changed = True
+        if len(unexecuted_days(v)) >= UNEXECUTED_SKIP_DAYS:
+            status = "skip"
+            _append_note_once(v, UNEXECUTED_SKIP_NOTE)
     if status == "contacted" and already_contacted:
         pass  # 再掲: status / contacted_at / precheck_sent_at は据え置き
     else:

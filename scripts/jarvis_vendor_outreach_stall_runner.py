@@ -742,6 +742,68 @@ def bridge_available() -> bool:
         return False
 
 
+def _md_payload(text: str) -> dict[str, Any]:
+    """MD に載せた束の JSON（読めなければ空）。"""
+    i, j = text.find("{"), text.rfind("}")
+    if i < 0 or j <= i:
+        return {}
+    try:
+        payload = json.loads(text[i : j + 1])
+    except ValueError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _bundle_key(payload: dict[str, Any]) -> tuple[Any, ...] | None:
+    """束が「同じ中身」かを比べる鍵。社の並び・各社の送り方・今日の上限・S2 は週（batch_id）。
+
+    作成日（day）や文面の差は見ない。社が同じでも経路（メールへ回した等）や残りの上限が変われば別の束。
+    S2 は送り手が batch_id の週でキューを持つので、週が替われば同じ並びでも出す。
+    """
+    vendors = [v for v in (payload.get("vendors") or []) if isinstance(v, dict) and v.get("id")]
+    if not vendors:
+        return None
+    week = re.sub(r"-r\d+$", "", str(payload.get("batch_id") or ""))
+    route_keys = ("id", "channel", "contact_url", "contact_email", "email", "route_note")
+    return (
+        week,
+        str(payload.get("daily_limit") or ""),
+        tuple(tuple(str(v.get(k) or "") for k in route_keys) for v in vendors),
+    )
+
+
+def find_unprocessed_duplicate(
+    out_dir: Path, *, action: str, body: str
+) -> tuple[Path, dict[str, Any]] | None:
+    """re/ に残る同じ action の最新の版が、これから出す束と同じ中身ならその版を返す（読むだけ）。
+
+    受け手は処理した版を 90_archive へ移す（または名前に _done・末尾に processed:）。残っていれば未処理。
+    比べるのは最新の版だけ（A→B→A と変わった時は A をもう一度出す）。読めない時は重複と見なさない。
+    """
+    key = _bundle_key(_md_payload(body))
+    if key is None:
+        return None
+    lane = action[:2].upper()
+    try:
+        files = sorted((p for p in out_dir.glob("*.md") if f"_{lane}" in p.name), reverse=True)
+    except OSError:
+        return None
+    for p in files:
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            print(f"# outbox 前の版を読めず重複の確認をしない: {p.name}: {type(e).__name__}", file=sys.stderr)
+            return None
+        head = text.split("\n---\n", 1)[0].splitlines()
+        if f"action: {action}" not in [x.strip() for x in head]:
+            continue
+        if p.stem.endswith("_done") or re.search(r"^processed:", text, re.M):
+            return None  # 最新の版は処理済み
+        old = _md_payload(text)
+        return (p, old) if _bundle_key(old) == key else None
+    return None
+
+
 def write_outbox_md(
     *,
     action: str,
@@ -757,6 +819,20 @@ def write_outbox_md(
         out_dir = outbox_dir_for_target("re")
     except Exception as e:
         return {"ok": False, "error": f"outbox unavailable: {e}"}
+    dup = find_unprocessed_duplicate(out_dir, action=action, body=body)
+    if dup:
+        # 受け手が処理しないまま同じ物が積まれるのを止める（2026-12-25）。前の版は動かさない。
+        # ok=True なので呼び出し側は従来どおり「渡した」と数え、2日で保留→次の社へ進む
+        old_path, old_payload = dup
+        print(f"📎 outbox 追加なし: 同じ中身の未処理の版あり {old_path.name}")
+        return {
+            "ok": True,
+            "skipped": True,
+            "duplicate": True,
+            "path": str(old_path),
+            "existing_batch_id": str(old_payload.get("batch_id") or ""),
+            "reason": f"同じ中身の未処理の版あり: {old_path.name}",
+        }
     path = out_dir / name
     text = (
         f"# Jarvis → Grok\n"
@@ -843,7 +919,8 @@ def write_s2_refill(
     body = kickoff + "\n\n" + json.dumps(payload, ensure_ascii=False, indent=2)
     title = f"S2週次バッチ_{batch_id}_自律refill"
     out = write_outbox_md(action="s2_batch", title=title, body=body, dry_run=dry_run)
-    out["batch_id"] = batch_id
+    # 出さなかった時は、箱に残っている版の番号のまま（-rN を進めない）
+    out["batch_id"] = out.get("existing_batch_id") or batch_id
     out["vendors"] = len(payload.get("vendors") or [])
     out["vendor_ids"] = [str(v.get("id") or "") for v in payload.get("vendors") or []]
     return out
