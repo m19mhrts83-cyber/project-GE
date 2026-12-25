@@ -16,7 +16,7 @@
 | 5 | プログラム | ボットの定時 automation の precheck → `scripts/watch_ask_inbox.py check --bot <番号>` | 未届けがある時だけ exit 0（回を起こす）。AI なし |
 | 6 | AI | ボットの回（チャット） | `watch_ask_inbox.py pending` の各行を `orca bot item comment` → `watch_ask_inbox.py done <ask_id>`。あとは watch-ask の「受ける」4〜5 と同じ |
 
-- 届ける道を 5→6 の 2 段にした理由: `orca bot item comment` はボットのチャットからしか打てない（precheck・ターミナルからは「Only a bot writes items, from one of its own chats」で断られる・12/9 確認）。押されていない間は precheck で回を飛ばすので AI の枠を使わない。
+- 届ける道を 5→6 の 2 段にした理由: `orca bot item comment` はボットのチャットからしか打てない（precheck・ターミナルからは「Only a bot writes items, from one of its own chats」で断られる・12/9 確認。Orca 1.4.323 からは precheck もその定時のボットとして動くので、入れ替え後は AI なしの `deliver` が使える見込み＝75_ の 12/26 の行）。押されていない間は precheck で回を飛ばすので AI の枠を使わない。
 - 番号で返した（3a）時と、ボタン（3b）が両方来たら、先に来た方で進め、後の方は「もう答えあり」として扱う。
 
 ## 答えた DM の印（2026-12-10・松野さん「答えたものは識別してほしい」）
@@ -36,7 +36,7 @@
   2 Bで
   ```
 - 印は 1 つの問いに 1 回だけ（先に付いた方。ボタンが後から来ても直さない）。edit が通った時だけ台帳に印を残す（失敗は exit 3・やり直せる）。リアクションだけ失敗した時は印ありで、出力に書く。
-- `orca slack edit/react` はボットのチャットか定時の回からしか打てない（precheck・ターミナル不可）。だから done（回の中）で付ける。
+- `orca slack edit/react` はボットのチャットか定時の回からしか打てない（precheck・ターミナル不可。precheck は Orca 1.4.323 から打てる見込み）。だから done（回の中）で付ける。
 - 開いている問いは `watch_ask_post.py list --bot-id <番号>`。この仕組みより前に送った DM は台帳に無いので印は付かない（「台帳に無い」と出る）。
 
 ## 設定
