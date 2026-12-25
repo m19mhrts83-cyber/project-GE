@@ -21,7 +21,9 @@
   --author NAME       根拠コメントの書き手（既定は TODOIST_313_AUTHOR、無ければ Jarvis）
   --dry-run           互換のためだけの引数。**--apply を止める働きはない**ので、一緒に付けない
   読む物: Todoist の期日超過〜30日先のタスク（全ページ。期日なし・30日以上先は除く）、
-          <パートナー相談フォルダ>/*/5.やり取り.md（更新の新しい順に40件・末尾80行）。
+          <パートナー相談フォルダ>/*/5.やり取り.md（更新の新しい順に40件）の、日付つきの送信見出し。
+          根拠にするのはタスクを作った日時（added_at）より後の送信だけ（時刻の無い記録は翌日以降）。
+          子タスクも1件ずつ別の候補にし、根拠は子ごとに要る。
           フォルダが無ければ候補0件として続ける。
 
 出力:
@@ -99,8 +101,26 @@ def _open_tasks() -> list[dict]:
     return http313.due_before(found, datetime.now(JST).date() + timedelta(days=AHEAD_DAYS))
 
 
+SENT_MARKS = ("自分から送信", "送信（Gmail）")
+_ENTRY = re.compile(r"^###\s+(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?")
+
+
+def _sent_at(heading: str) -> str:
+    """送信の見出しの日時（日本時間）。時刻が無ければ日付だけ。日付が無い・送信でなければ空。"""
+    found = _ENTRY.match(heading)
+    if not found or not any(mark in heading for mark in SENT_MARKS):
+        return ""
+    y, mo, d, hh, mm = found.groups()
+    try:
+        if hh is None:
+            return date(int(y), int(mo), int(d)).isoformat()
+        return datetime(int(y), int(mo), int(d), int(hh), int(mm), tzinfo=JST).isoformat()
+    except ValueError:
+        return ""
+
+
 def _yoritoori_send_hits(limit_files: int = 40) -> list[dict]:
-    """5.やり取り.md 末尾の自分から送信を弱い手がかりに。"""
+    """5.やり取り.md の自分から送信した記録を1件ずつ、弱い手がかりに（ファイルごとに新しい順）。"""
     hits: list[dict] = []
     partners = partners_dir()
     if not partners.is_dir():
@@ -111,23 +131,12 @@ def _yoritoori_send_hits(limit_files: int = 40) -> list[dict]:
             text = md.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        # 末尾 80 行だけ
-        tail = "\n".join(text.splitlines()[-80:])
-        if "自分から送信" not in tail and "送信（Gmail）" not in tail:
-            continue
-        folder = md.parent.name
-        # 件名っぽい行
-        subj = ""
-        for line in reversed(tail.splitlines()):
-            if line.startswith("件名:") or line.startswith("### "):
-                subj = line.strip()[:80]
-                break
-        hits.append({
-            "folder": folder,
-            "path": str(md),
-            "subject": subj,
-            "mtime": datetime.fromtimestamp(md.stat().st_mtime, JST).isoformat(),
-        })
+        found = []
+        for line in text.splitlines():
+            at = _sent_at(line)
+            if at:
+                found.append({"folder": md.parent.name, "path": str(md), "subject": line.strip()[:80], "at": at})
+        hits.extend(sorted(found, key=lambda h: h["at"], reverse=True))
     return hits
 
 
@@ -145,6 +154,35 @@ def _match(task_title: str, hit: dict) -> bool:
     return False
 
 
+def _created_at(task: dict) -> datetime | None:
+    raw = str(task.get("added_at") or task.get("created_at") or "")
+    try:
+        at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return at.astimezone(JST) if at.tzinfo else at.replace(tzinfo=JST)
+
+
+def _after(at: str, created: datetime) -> bool:
+    """送信がタスクを作った後か。日付だけの記録は、作った日より後の日だけ。"""
+    if len(at) == 10:
+        return date.fromisoformat(at) > created.date()
+    return datetime.fromisoformat(at) > created
+
+
+def _evidence(task: dict, hits: list[dict]) -> list[dict]:
+    """タスクを作った後の送信で、題が合うもの（相手ごとに新しい1件・最大2件）。作成日が読めなければ無し。"""
+    created = _created_at(task)
+    if created is None:
+        return []
+    title = str(task.get("content") or "")
+    by_path: dict[str, dict] = {}
+    for h in hits:
+        if h["path"] not in by_path and _after(h["at"], created) and _match(title, h):
+            by_path[h["path"]] = h
+    return list(by_path.values())[:2]
+
+
 def propose(judgments: dict | None = None) -> list[dict]:
     tasks = _open_tasks()
     if judgments:
@@ -158,7 +196,7 @@ def propose(judgments: dict | None = None) -> list[dict]:
         # 要判断は候補にしない
         if re.search(r"要ボス|要確認", title):
             continue
-        matched = [h for h in hits if _match(title, h)][:2]
+        matched = _evidence(t, hits)
         if not matched:
             continue
         n += 1
@@ -283,7 +321,7 @@ def snapshot_doc(rows: list[dict], *, now: datetime, held: set[str]) -> dict:
         if r["task_id"] in held:
             continue
         ev = [
-            {"folder": str(e.get("folder") or ""), "subject": str(e.get("subject") or "")[:80], "at": str(e.get("mtime") or "")}
+            {"folder": str(e.get("folder") or ""), "subject": str(e.get("subject") or "")[:80], "at": str(e.get("at") or "")}
             for e in (r.get("evidence") or [])[:3]
         ]
         cards.append({
@@ -452,7 +490,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.publish:
             print("番号で選ぶ時は、引数なしで一覧を出してから")
             return 0
-        print("了承後: --apply --select 1,2（low は慎重に）")
+        print("了承後: --apply --select 1,2（low・期日前・子が残る親は閉じない）")
         return 0
 
     nums = {int(x) for x in re.findall(r"\d+", args.select)}

@@ -24,6 +24,8 @@ import jarvis_todoist_313_done_elsewhere as m  # noqa: E402
 TOKEN = "dummy-token-value"
 NOW = datetime(2026, 12, 25, 10, 30, tzinfo=m.JST)
 PAST = {"date": "2020-01-01"}
+CREATED = "2026-10-27T01:00:00.000000Z"  # 日本時間 10/27 10:00
+SENT = "### 2026/11/01 10:00｜見積の件｜自分から送信\n"
 
 
 class Base(unittest.TestCase):
@@ -52,7 +54,7 @@ class Base(unittest.TestCase):
                 return {}
             if path.startswith("/tasks?parent_id="):
                 return {"results": self.children}
-            return {"results": self.tasks}
+            return {"results": [{"added_at": CREATED, **t} for t in self.tasks]}
 
         env = {"TODOIST_API_TOKEN_OWNER": TOKEN, "YORITOORI_BASE_PATH": str(self.partners)}
         for p in (
@@ -71,7 +73,7 @@ class Base(unittest.TestCase):
             p.__enter__()
             self.addCleanup(p.__exit__, None, None, None)
 
-    def partner(self, folder, body="### 見積の件\n自分から送信\n", mtime=None):
+    def partner(self, folder, body=SENT, mtime=None):
         md = self.partners / folder / "5.やり取り.md"
         md.parent.mkdir(parents=True)
         md.write_text(body, encoding="utf-8")
@@ -106,18 +108,56 @@ class HitTests(Base):
     def test_missing_folder_is_zero(self):
         self.assertEqual(m._yoritoori_send_hits(), [])
 
-    def test_only_sent_records_newest_first_and_limit(self):
+    def test_only_dated_sent_headings_newest_first_and_limit(self):
         self.partner("P01_青空管理", mtime=1000)
-        self.partner("P02_みどり工務", "件名: 鍵の受け渡し\n送信（Gmail）\n", mtime=2000)
-        self.partner("P03_受信だけ", "### 相手から\n受信\n", mtime=3000)
+        self.partner(
+            "P02_みどり工務",
+            "### 2026/02/10 08:51｜鍵｜送信（Gmail）\n本文\n### 2026/11/02｜鍵｜自分から送信\n",
+            mtime=2000,
+        )
+        self.partner("P03_受信だけ", "### 2026/11/03 09:00｜件｜相手から返信\n自分から送信\n### 自分から送信\n", mtime=3000)
         hits = m._yoritoori_send_hits()
-        self.assertEqual([h["folder"] for h in hits], ["P02_みどり工務", "P01_青空管理"])
-        self.assertEqual([h["subject"] for h in hits], ["件名: 鍵の受け渡し", "### 見積の件"])
-        self.assertEqual([h["folder"] for h in m._yoritoori_send_hits(2)], ["P02_みどり工務"])
+        self.assertEqual(
+            [(h["folder"], h["at"]) for h in hits],
+            [
+                ("P02_みどり工務", "2026-11-02"),
+                ("P02_みどり工務", "2026-02-10T08:51:00+09:00"),
+                ("P01_青空管理", "2026-11-01T10:00:00+09:00"),
+            ],
+        )
+        self.assertEqual({h["folder"] for h in m._yoritoori_send_hits(2)}, {"P02_みどり工務"})
 
-    def test_old_lines_are_ignored(self):
-        self.partner("P01_青空管理", "自分から送信\n" + "x\n" * 80)
-        self.assertEqual(m._yoritoori_send_hits(), [])
+
+class CreatedDateTests(Base):
+    def rows(self, heading, **task):
+        self.partner("P01_青空管理", f"### {heading}｜件｜自分から送信\n")
+        self.tasks = [{"id": "1", "content": "青空管理へ返事", "due": PAST, **task}]
+        return m.propose()
+
+    def test_only_records_after_the_task_was_made(self):
+        for heading, found in (
+            ("2026/02/10 08:51", False),
+            ("2026/10/27 09:59", False),
+            ("2026/10/27 10:01", True),
+            ("2026/10/27", False),
+            ("2026/10/28", True),
+        ):
+            with self.subTest(heading=heading):
+                for md in self.partners.glob("*/*.md"):
+                    md.unlink()
+                    md.parent.rmdir()
+                self.assertEqual(bool(self.rows(heading)), found)
+
+    def test_unknown_creation_date_is_not_a_candidate(self):
+        self.assertEqual(self.rows("2026/11/01 10:00", added_at=""), [])
+
+    def test_child_needs_its_own_evidence(self):
+        self.partner("P01_青空管理")
+        self.tasks = [
+            {"id": "p", "content": "青空管理へ返事", "due": PAST},
+            {"id": "c", "content": "青空管理の控え", "due": PAST, "parent_id": "p", "added_at": "2026-11-05T00:00:00Z"},
+        ]
+        self.assertEqual([r["task_id"] for r in m.propose()], ["p"])
 
 
 class MatchTests(unittest.TestCase):

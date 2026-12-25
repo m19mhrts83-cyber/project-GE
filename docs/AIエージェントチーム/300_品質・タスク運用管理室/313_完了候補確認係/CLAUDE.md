@@ -77,6 +77,10 @@
 - 段階0: `jarvis_todoist_313_stage0_clear.py`／外済み: `jarvis_todoist_313_done_elsewhere.py`
   - 段階0の安全の直し（2026-12-26）: 超過は `/tasks/filter?query=overdue` で取り（`/tasks?filter=` は無視され全件が返る）、期日が今日より前の物だけに絞る。`--apply --select` の番号は直前の提案で保存した一覧（当日分）の task_id で照合。繰り返しタスクは期日を動かさない。「2営業日後」は土日を飛ばす
   - 同じ直しを overdue・done_elsewhere にも（2026-12-26）: overdue は繰り返しを対象外にし、移動の直前に超過を取り直して照合。閉じ漏れ（done_elsewhere）が見るのは期日超過〜30日先（期日なしは見ない）。`--apply --select`・`--keep` の番号は当日に引数なしで出した一覧を指し、合わない分は飛ばす（定時の `--publish` は番号を変えない）
+  - 閉じ漏れの照合の直し（2026-12-26）: 11/22 に、タスクを作る前のやり取りを根拠にした完了が出た（定時ではなく、手の実行で `apply_close` を直接呼んで low の歯止めを通り抜けた。親を閉じると子も閉じる）
+    - 根拠は、タスクを作った日時（`added_at`）より後の日付つき送信見出し（`### 日付｜…｜自分から送信`）だけ。時刻の無い記録は翌日以降
+    - 子タスクは1件ずつ別の候補で、根拠も子ごと。未完了の子がある親は閉じない（Nody の「済み」を反映する reflect も同じ）
+    - 期日がまだ先の件と low は候補に出すだけ。歯止めは `apply_close` の中にあるので、直接呼んでも閉じない。**迂回して閉じない**
 - Cursor skill: `todoist-batch-sweep`（`.cursor/skills/todoist-batch-sweep/`）
 - Cursor コマンド: `/todoist-batch`（掃除・並列）／入口俯瞰は `/todoist`
 - Cursor ルール: `jarvis-todoist-batch-sweep.mdc` / `jarvis-todoist-owner-confirm.mdc` / `jarvis-chat-open-complete-313.mdc`
