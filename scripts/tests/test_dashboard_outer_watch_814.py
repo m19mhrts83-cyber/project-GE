@@ -45,6 +45,13 @@ class Evaluate(unittest.TestCase):
         old = (NOW - timedelta(hours=40)).isoformat()
         self.assertFalse(w.evaluate(meta(finance_pushed_at=old), "ok", NOW)["notify"])
 
+    def test_limits_match_decision(self):
+        for screen, hours, notify in (("triage", 29, False), ("triage", 31, True),
+                                      ("finance", 47, False), ("finance", 49, True)):
+            old = (NOW - timedelta(hours=hours)).isoformat()
+            r = w.evaluate(meta(**{f"{screen}_pushed_at": old}), "ok", NOW)
+            self.assertEqual(r["notify"], notify, f"{screen} {hours}h")
+
     def test_unreadable_is_not_ok(self):
         r = w.evaluate(None, "読めない:URLError", NOW)
         self.assertTrue(r["notify"])

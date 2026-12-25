@@ -7,7 +7,7 @@
 
 読む物: Supabase sync_meta の画面別 *_pushed_at（GET の select だけ。書かない）。
 古い線・画面の一覧は jarvis_dashboard_trial_814.SCREENS（Mac 内の試運転と同じ。triage/watch/cards 30h・
-finance/subscriptions 48h＝仮置き Q2）。Mac のログには依存しない＝Mac が止まっても気づく（Q1=B）。
+お金系の finance/subscriptions 48h＝Q2=A 決定）。Mac のログには依存しない＝Mac が止まっても気づく（Q1=B）。
 読めない（鍵なし・通信失敗・時刻なし）は「問題なし」にせず、異常として出す。
 秘密: JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY / SLACK_WEBHOOK_AI_TEAM_OPS（値は出さない）。
 停止: JARVIS_DASHBOARD_OUTER_WATCH_814_DISABLE=1

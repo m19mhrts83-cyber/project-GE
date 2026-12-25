@@ -17,7 +17,7 @@
           (3) apps/jarvis-dashboard/data/agentTeamSyncState.json（リポ内のファイル）
   読めない・見つからない時は OK 扱いにせず「未確認（unknown）」にして partial/failed に出す
   （読取失敗を「基準なし」「問題なし」と見なさない）。
-  閾値（30h・48h・7日など）は仮置き。松野さんの決定待ち（flow.json の decisions Q1〜Q6）。
+  画面の目安（30h・お金系48h）は決定済み（Q2=A）。8日など他の閾値は仮置き（flow.json の decisions）。
 記録: ~/git-repos/.jarvis_state/814/（trial.log・runs/<run_id>.json・latest.json）。画面名・時刻・件数・状態だけ。
 停止: JARVIS_UI_CYCLE_DISABLE=1（既存と共通）／JARVIS_DASHBOARD_TRIAL_814_DISABLE=1
 正本: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/814_Jarvisダッシュボード更新係/CLAUDE.md
@@ -40,14 +40,23 @@ DEFAULT_STATE = Path.home() / "git-repos" / ".jarvis_state" / "814"
 DEFAULT_PUSH_LOG_DIR = Path.home() / "Library" / "Logs" / "jarvis_dashboard"
 AGENT_TEAM_STATE = REPO / "apps" / "jarvis-dashboard" / "data" / "agentTeamSyncState.json"
 
-# 画面ごとの鮮度の目安（すべて仮置き＝黄。決定は flow.json decisions Q2）。
+# 画面ごとの鮮度の目安（Q2=A・2026-12-25 松野さん決定）。毎日 12:30 更新なので 30h で1日抜けに気づく。
+# お金系は週末の抜けを許して 48h。どの画面がお金系かはここ（MONEY_SCREEN_IDS）だけで決める。
+# Mac 内の試運転も GHA の外側の番人もこの SCREENS を使う。
+FRESH_MAX_H = 30
+MONEY_FRESH_MAX_H = 48
+MONEY_SCREEN_IDS = frozenset({"finance", "subscriptions"})
 # key は sync_meta.key。push が書く *_pushed_at を読み戻す。
 SCREENS: list[dict[str, Any]] = [
-    {"id": "triage", "label": "triage（メール振り分け）", "key": "triage_pushed_at", "max_h": 30},
-    {"id": "watch", "label": "watch（見張り）", "key": "watch_pushed_at", "max_h": 30},
-    {"id": "cards", "label": "cards（要確認カード）", "key": "cards_pushed_at", "max_h": 30},
-    {"id": "finance", "label": "finance（お金）", "key": "finance_pushed_at", "max_h": 48},
-    {"id": "subscriptions", "label": "subscriptions（定額）", "key": "subscriptions_pushed_at", "max_h": 48},
+    {"id": i, "label": label, "key": f"{i}_pushed_at",
+     "max_h": MONEY_FRESH_MAX_H if i in MONEY_SCREEN_IDS else FRESH_MAX_H}
+    for i, label in (
+        ("triage", "triage（メール振り分け）"),
+        ("watch", "watch（見張り）"),
+        ("cards", "cards（要確認カード）"),
+        ("finance", "finance（お金）"),
+        ("subscriptions", "subscriptions（定額）"),
+    )
 ]
 AGENT_TEAM_MAX_H = 24 * 8  # /agent-team は GHA 週次同期。8日まで（仮置き）
 PUSH_GAP_DAYS = 3  # 直近何日の push ログを数えるか（仮置き）
