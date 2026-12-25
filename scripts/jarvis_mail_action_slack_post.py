@@ -23,17 +23,20 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import hmac
 import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1498,7 +1501,7 @@ def run_report_text(rc: int, s: dict[str, Any]) -> str:
 
 def post_run_report(rc: int) -> None:
     s = RUN_SUMMARY
-    if not s.get("from_triage") or s.get("dry_run") or s.get("disabled") or not green_report_due():
+    if not s.get("from_triage") or s.get("dry_run") or s.get("disabled") or s.get("lock_busy") or not green_report_due():
         return
     post = REPO / "scripts" / "jarvis_slack_webhook_post.py"
     if not post.is_file():
@@ -2218,6 +2221,34 @@ def mark_posted(
         print(f"# mark posted skip {tid}: {e}", file=sys.stderr)
 
 
+# 投稿の直列化（アイテム553）。夜の night_triage と朝の Mac refresh が同時に呼んでも、
+# 「出し済みかを読む → 投稿 → 記録」が1本ずつになるようにこのスクリプト側で取る。
+# 呼ぶ側は同じファイルをロックしない（親が持つと子が取れずに待ち切れになる）。
+POST_LOCK_PATH = REPO / ".jarvis_state" / "night_triage" / "mail_action_t3.lock"
+POST_LOCK_WAIT_SEC = 120.0  # 呼ぶ側の timeout はこれより長くする
+
+
+@contextlib.contextmanager
+def post_lock() -> Iterator[bool]:
+    """取れたら True。POST_LOCK_WAIT_SEC 待っても取れなければ False。
+
+    flock なのでプロセスが落ちれば OS が外す。
+    """
+    POST_LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with open(POST_LOCK_PATH, "a+", encoding="utf-8") as fd:
+        deadline = time.monotonic() + POST_LOCK_WAIT_SEC
+        while True:
+            try:
+                fcntl.flock(fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    yield False
+                    return
+                time.sleep(0.2)
+        yield True
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="メール要対応 → Slack #consult")
     ap.add_argument("--from-triage", action="store_true")
@@ -2258,6 +2289,22 @@ def main() -> int:
         return 0
     RUN_SUMMARY.update({"from_triage": bool(args.from_triage), "dry_run": bool(args.dry_run)})
 
+    if args.dry_run:
+        return _post(ap, args)
+    # 候補と出し済みの記録はロックを取った後に読む（待つ間に別の回が出した分は載らない）
+    with post_lock() as held:
+        if not held:
+            print(
+                f"# mail_action_slack lock: 別の回が投稿中で {POST_LOCK_WAIT_SEC:.0f}秒待っても"
+                "取れないため投稿せず終了",
+                file=sys.stderr,
+            )
+            RUN_SUMMARY["lock_busy"] = True
+            return 0
+        return _post(ap, args)
+
+
+def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     url_mode = bool(args.url_buttons)
     # 業者返信と同型: Bot / Signing が無いとアプリ内ボタンは無反応になる
     # （Webhook 投稿は ts が取れず見送り削除も不可 → URL ボタンへフォールバック）

@@ -19,6 +19,7 @@
 | **並び** | 新しい順ではなく **対応優先スコア**（priority / kind / lane / 依頼シグナル / 下書き有無 / 物件定例ペナルティ / 鮮度） |
 | **Slack形（見るストレス低減）** | **本線ダイジェスト＝短索引のみ**（partner＋件名）。**案件の間は空行1つ**。**コンパクトカードはスレ**（要旨＋ボタン。下書き全文・本文全文は貼らない） |
 | **再投稿防止** | (1) バッチ内で **同一 gmail_message_id**（`id` / `gha-*` 二重）や同一 partner+件名+日付 を1件に潰す (2) 直近6時間に **同一 id セット**のダイジェストがあればスキップ（`sync_meta.mail_action_slack_digest` ＋ローカル JSON）。強制は `JARVIS_MAIL_ACTION_REPOST=1` (3) 投稿印付け時に同一 gmail_id の姉妹 pending も `slack_ma_posted_at` |
+| **同時起動** | 投稿スクリプト自身が `.jarvis_state/night_triage/mail_action_t3.lock` を flock してから候補を読む（夜・朝どちらから呼んでも1本ずつ・アイテム553）。待ちは120秒まで、取れなければ投稿せず正常終了。呼ぶ側は同じファイルをロックしない。効くのは同じ Mac の同じ checkout 内だけ（GHA の昼の回は対象外） |
 | **スレ投稿** | Bot あり＋ダイジェストあり → カードを `thread_ts` 配下へ。Webhook のみ／`JARVIS_MAIL_ACTION_THREAD_CARDS=0` → 本線に短カード |
 | **ボタン** | Bot＋Signing あり→アプリ内。**無い／Webhookのみ→署名URLボタン**（ブラウザ。見送りカード自動削除は Bot 投稿時のみ） |
 | **Dashboard詳細** | 「詳細を見る」→ `/mail/{id}`。未ログイン時は `/login?next=/mail/...` → ログイン後に同じメールへ戻る |
