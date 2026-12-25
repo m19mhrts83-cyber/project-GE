@@ -152,13 +152,13 @@ agents:
     path: 100_連絡・物件動向把握室/115_修繕進捗要約係
     flowforge_id: flow_8Oz3uZqP3nmvAm9-3S4MjiaR
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_8Oz3uZqP3nmvAm9-3S4MjiaR
-    status: 製作中
+    status: 運用
     report: report
-    trigger: イベント
+    trigger: 時間（毎日10:30）
     tool_assigned: jarvis
     tool_fit: A
-    tool_notes: 修繕要約。試運転 jarvis_repair_summary_115.py（読むだけ）。定時・反映先は未決 U1〜U7
-    schedule: パートナー確認
+    tool_notes: 修繕の返信待ち。jarvis_repair_summary_115.py（読むだけ・AI なし）＋ launchd。反映は Slack と output/ だけ
+    schedule: 毎日10:30
   '116':
     name: メール要対応係
     path: 100_連絡・物件動向把握室/116_メール要対応係

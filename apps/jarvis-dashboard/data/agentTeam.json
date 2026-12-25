@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-25T12:28:10+09:00",
+  "updated": "2026-12-25T12:32:33+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -13,9 +13,9 @@
   "counts": {
     "候補": 12,
     "設計中": 7,
-    "製作中": 5,
+    "製作中": 4,
     "運用確認": 10,
-    "運用": 7,
+    "運用": 8,
     "停止": 9
   },
   "genres": [
@@ -1346,17 +1346,17 @@
       "department_name": "連絡・物件動向把握室",
       "genre_id": "property",
       "genre_name": "物件",
-      "status": "製作中",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "🟠",
+      "status_icon": "🟢",
       "report": "report",
-      "trigger": "イベント",
-      "schedule": "パートナー確認",
+      "trigger": "時間（毎日10:30）",
+      "schedule": "毎日10:30",
       "tool_assigned": "jarvis",
       "tool_fit": "A",
-      "tool_notes": "修繕要約。試運転 jarvis_repair_summary_115.py（読むだけ）。定時・反映先は未決 U1〜U7",
+      "tool_notes": "修繕の返信待ち。jarvis_repair_summary_115.py（読むだけ・AI なし）＋ launchd。反映は Slack と output/ だけ",
       "note": "",
-      "summary": "パートナーとのやり取りから修繕の連絡を読み、相手ごとの進み具合と返信待ちを要約する（試運転版）",
+      "summary": "パートナーとのやり取りから修繕の連絡を読み、相手ごとの進み具合と返信待ちを知らせる",
       "flow_summary": "",
       "builder_tag": "",
       "mixup_kind": "",
@@ -1366,22 +1366,27 @@
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/VD6WQKft9SS4uRN6",
       "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_8Oz3uZqP3nmvAm9-3S4MjiaR",
       "permissions": {
-        "can_do": "修繕進捗の要約（パートナー確認ついで・候補）",
+        "can_do": "修繕の連絡の要約と返信待ちの報告（毎日10:30・読むだけ）",
         "methods": [
           {
             "name": "チャット・検索",
             "level": "○",
-            "detail": ""
+            "detail": "人の確認の入口（音声・チャット）"
           },
           {
             "name": "外部連携（API/MCP）",
-            "level": "×",
-            "detail": "試運転は Gmail・Slack に触らない"
+            "level": "○",
+            "detail": "Slack 投稿だけ（Webhook／Bot）。Gmail には触らない"
           },
           {
             "name": "CLI",
             "level": "○",
             "detail": "`scripts/jarvis_repair_summary_115.py`（読むだけ・AI なし）"
+          },
+          {
+            "name": "launchd",
+            "level": "○",
+            "detail": "`repair-summary-115` 10:30"
           },
           {
             "name": "ブラウザ",
@@ -1408,14 +1413,14 @@
           {
             "id": "human",
             "on": true,
-            "detail": "人が頼む（試運転は手で run --dry-run）",
-            "raw": "人が頼む（試運転は手で `run --dry-run`）"
+            "detail": "人が頼む（run --dry-run は送らない）",
+            "raw": "人が頼む（`run --dry-run` は送らない）"
           },
           {
             "id": "schedule",
-            "on": false,
-            "detail": "時間（定時の実行基盤は未決 U1。登録していない）",
-            "raw": "時間（定時の実行基盤は未決 U1。登録していない）"
+            "on": true,
+            "detail": "30・`com.matsunoma.jarvis.repair-summary-115`）",
+            "raw": "時間（毎日10:30・`com.matsunoma.jarvis.repair-summary-115`）"
           },
           {
             "id": "event",
@@ -1431,31 +1436,40 @@
           }
         ],
         "trigger_kinds_on": [
-          "human"
+          "human",
+          "schedule"
         ],
-        "trigger_kinds_label": "人依頼",
+        "trigger_kinds_label": "人依頼 · 時間",
         "triggers_filled": true,
-        "when": "パートナー確認",
-        "registry_trigger": "イベント",
-        "registry_schedule": "パートナー確認",
+        "when": "毎日10:30",
+        "registry_trigger": "時間（毎日10:30）",
+        "registry_schedule": "毎日10:30",
         "primary_report": "report",
         "report_channels": [
           "report",
-          "consult"
+          "consult",
+          "ops"
         ],
         "reports": [
           {
-            "kind": "完了報告",
+            "kind": "毎日の報告（件数）",
             "destination": "Slack `#report`",
             "channels": [
               "report"
             ]
           },
           {
-            "kind": "要判断",
+            "kind": "返信待ちがある日だけ（相手と日数）",
             "destination": "Slack `#consult`",
             "channels": [
               "consult"
+            ]
+          },
+          {
+            "kind": "置き場が読めない日",
+            "destination": "Slack `#ops`",
+            "channels": [
+              "ops"
             ]
           },
           {
@@ -14148,7 +14162,7 @@
             {
               "id": "115",
               "name": "修繕進捗要約係",
-              "status": "製作中"
+              "status": "運用"
             },
             {
               "id": "116",
