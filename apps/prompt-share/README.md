@@ -46,3 +46,18 @@ npm run dev   # http://localhost:3002
 ## DB
 
 `supabase/schema.sql` → `prompt_groups` / `prompts` / `prompt_usage_events`
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 変数 `SUPABASE_URL`・`SUPABASE_SERVICE_ROLE_KEY` … 相手の Supabase（管理者の判定に既存の `users` 表を使う。無ければ用意する）
+- 変数 `SESSION_SECRET` … 相手が新しく作る
+- 変数 `NEXT_PUBLIC_SITE_URL` … 相手の公開 URL
+- 載せるプロンプトとグループ … 作った人の会向けの物。相手の物に入れ替える
+
+## 入れる物の一覧
+
+- Node.js と `npm install`（Next.js・React・Supabase の部品は `package.json`）
+- Supabase（表は `supabase/schema.sql`）と Vercel のプロジェクト
+- 手元で動かす: `npm run dev`（3002番）

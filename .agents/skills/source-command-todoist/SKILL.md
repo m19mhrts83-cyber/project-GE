@@ -31,3 +31,11 @@ Use this skill when the user asks to run the migrated source command `todoist`.
 ## 報告
 
 最後に1ブロック。Slack は `#report`／要判断は `#consult`。
+
+## 人に渡す時に変える所
+
+なし（個人の値を持たない）。変える所は、312 の `CLAUDE.md` とスキル `todoist-batch-sweep` の同名の節に書く。コメント先頭の名乗り（`【Jarvis】` など）だけは、相手の AI の呼び名に直す。
+
+## 入れる物の一覧
+
+- スキル `todoist-batch-sweep` の「入れる物の一覧」と同じ。このコマンドは入口の振り分けだけを持つ

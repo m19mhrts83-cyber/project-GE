@@ -228,3 +228,23 @@ SQL Editor または CLI で:
 - actor=bot で止めるもの（403 `{code:"bot_forbidden"}`）: 返信の「送る」と「Gmail に下書き保存」、見送り・Todoist・回答不要（判断デスク／次の一手）、312/313 の判断、313 まとめ判断、今週の9件の確定。見る・下書き作成・迷った記録は今までどおり。
 - Jarvis `/api/g/ma/*` へも `actor` を渡し、`actor=bot` なら Jarvis 側でも 403（二重の守り）。
 - 鍵の値は 1Password のエージェント保管庫と Vercel（jarvis-loopware の production/preview）。設定は再デプロイ後に効く。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- Supabase … 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`（見本 `.env.example`）
+- 入場の鍵 … 変数 `LOOPWARE_ACCESS_KEY`・`LOOPWARE_BOT_ACCESS_KEY`（相手が新しく作る）
+- ボタンの署名鍵 … `MAIL_ACTION_TOKEN`・`PROPERTY_GATE_ACTION_TOKEN`（送る側と同じ値）
+- 画面の URL … 変数 `NEXT_PUBLIC_LOOPWARE_URL`・`JARVIS_DASHBOARD_URL`
+- 今週の仕事の重み … `config/todoist_weekly_weight.yaml`
+- 好みの記録・資料づくりの指示 … `prompts/` と `uiux_taste.md`（相手は空から始める）
+- まだ変数になっていない所 … 画面の文面に本人の呼び名などが残る
+
+## 入れる物の一覧
+
+- Node.js と `npm install`（Next.js・React・Supabase の部品は `package.json`）
+- Supabase の表（`owner_decisions`・`task_loop` など。`apps/jarvis-dashboard/supabase/migrations/` の該当分を本文の順に当てる）
+- Vercel のプロジェクト（公開は `scripts/vercel_loopware_deploy.sh`）
+- お題の元: 312 の収集（`.github/workflows/todoist-312-collect.yml`）・週の選び出し（`.github/workflows/todoist-weekly-pick.yml`）・週の見直し（`.github/workflows/loopware-weekly-review.yml`）
+- 手元で動かす: `npm run dev`（3004番）

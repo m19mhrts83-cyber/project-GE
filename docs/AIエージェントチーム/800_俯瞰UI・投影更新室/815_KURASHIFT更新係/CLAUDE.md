@@ -117,3 +117,22 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-11-10 | 使い勝手への声（app_feedback）を拾って直す手順を追加。お金の判断ログ（判断メモ・答え合わせ）導入 |
 | 2026-12-08 | LINEオプチャの登録済みスレッドの週1巡回（通知に出ない返信の取りこぼし対策）を追加。有効化は松野さんの確認後。夜の点検に N8 |
 | 2026-12-08 | オプチャの md → DB → 公開 → 埋め込みの突き合わせを毎日の回の後に追加（読むだけ・件数だけ）。夜の点検に N9。取込の時刻比較の誤り（毎回約1,300行の書き直し）を修正 |
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 見る画面 … KURASHIFT（`apps/trade-desk`）を相手の環境に置いた物
+- LINE オープンチャットの正本と経路 … 作った人が入っている会の物。相手の会に直すか、この段ごと外す（会の投稿は会の決まりを先に確かめる）
+- AI ナビの接続先 … 変数 `KAMIOOYA_PROJECT_REF`（`scripts/kamiooya_target.py`）
+- スレッド巡回の本数・間隔 … `scripts/jarvis_openchat_thread_rotation.py` の先頭の【差し替え】
+- 止める … 変数 `JARVIS_UI_CYCLE_DISABLE`
+- まだ変数になっていない所 … 同じ巡回スクリプトに本人の呼び名、`scripts/jarvis_ui_cycle_814_815.py` にホームの場所が残る
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `pyyaml`・`python-dotenv`
+- `apps/trade-desk` 一式（入れ方はその `README.md` の同じ節）
+- LINE の取込（CHRLINE。入れ方は 112 の同じ節）
+- launchd: `launchd/install_openchat_md_db_sync_launchd.sh`・`launchd/install_openchat_thread_rotation_launchd.sh`（日曜 13:10）・`launchd/install_dashboard_push_launchd.sh`

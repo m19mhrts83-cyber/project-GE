@@ -136,3 +136,23 @@
 - 本番反映: migration（`kamiooya-qa-release.yml`）→ Raimo の画面（`publish_raimo_1346.py`）。
 - 広げるとき（松野さんの画面確認の後）: `update public.qa_feature_flags set stage='all' where feature='long_chat_light';`。戻すときは `'owner'` か `'off'`。
 - 注意: 畳んだ古い回答の中への `#reference-` リンクは、「以前のやり取りを表示」を押すまで飛べない。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- このフォルダは特定の会（神・大家さん倶楽部）の AI ナビのサーバー側。講座・会員のデータは会の物なので、一緒には渡さない
+- Supabase のプロジェクト … 相手の物を作り、`scripts/kamiooya_target.py` の接続先（変数 `KAMIOOYA_PROJECT_REF`）を直す
+- 申込シート … 変数 `KAMIOOYA_APPLICATION_SHEET_ID`（見本ファイルには未掲載）と、列の決まり `config/kamiooya_application_status.json`
+- 自動承認の入り切り … 変数 `KAMIOOYA_APPLICATION_AUTO_APPROVE`（相手の会の了承を取り直す）
+- 管理者・先に試す人 … データベースの `qa_feature_flags` の持ち主
+- Dropbox の書き出し先 … `config/kamiooya_navi_dropbox_backup.yaml`
+- 回答の文面・会の名前 … `supabase/functions/` の中に残る
+
+## 入れる物の一覧
+
+- Node.js（`npm test` で部品のテスト）
+- Supabase（`supabase/migrations/` と Edge Functions。本番への反映は GHA `kamiooya-qa-release.yml`）
+- 画面を載せる場所（今は Raimo のミニアプリ。画面の正本は冒頭のフォルダ）
+- 答えを作る AI の鍵（変数名は各 Function の中。渡す時に洗い出す＝未確認）
+- launchd: `launchd/install_kamiooya_application_sync_launchd.sh`（申込シートの取込）

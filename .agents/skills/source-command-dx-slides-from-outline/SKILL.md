@@ -161,3 +161,16 @@ Use this skill when the user asks to run the migrated source command `dx-slides-
 
 - NotebookLM の **メニュー名・出力形式**はアップデートで変わる。迷ったら Google の NotebookLM ヘルプで「スライド」「Studio」「Nano Banana」を確認。
 - 既存 HTML を消さず、**別名 `_cute.html`** で併存してよい。
+
+## 人に渡す時に変える所
+
+- 公開先 … `docs/` を GitHub Pages で出す前提。相手のリポと公開 URL に差し替える
+- デッキの題名・会の名前 … 「DX互助会」は作った人の会の名前。相手の会に直す
+- 見た目 … `docs/N1_NotebookLM/NotebookLM_マスタースタイル_cute-illustration.md` を相手の好みに直す
+- NotebookLM のノート … 相手のアカウントで新しく作る
+
+## 入れる物の一覧
+
+- NotebookLM を使える Google アカウント（画像の生成と書き出しは人が画面で行う）
+- NotebookLM MCP（任意。無ければ貼り付けで進める）
+- GitHub Pages を有効にしたリポと `docs/css/slides-cute.css`・`docs/assets/`

@@ -241,3 +241,23 @@ npx vercel --prod
 - 大きなプロジェクトは `config/kpi_projects.json` に入口のアイテム番号だけ置く。残り・済みは Orca のアイテムから数える（手で書く台帳は作らない）
 - 安定した KPI は `lib/kpi.ts` の `GRADUATED` に入れると「卒業（記録だけ）」へ移る。記録は止めない
 - 金額・口座名はコードに書かない。画面はログイン後に Supabase から読む
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- Supabase … 変数 `NEXT_PUBLIC_SUPABASE_URL`・`NEXT_PUBLIC_SUPABASE_ANON_KEY`・`SUPABASE_URL`・`SUPABASE_SERVICE_ROLE_KEY`（見本 `.env.example`）
+- 画面の URL … 変数 `NEXT_PUBLIC_SITE_URL`・`NEXT_PUBLIC_KURASHIFT_URL`・`NEXT_PUBLIC_LOOPWARE_URL`
+- 本人・会社の名前 … 変数 `PERSONAL_NAME`・`REPRESENTATIVE_NAME`・`COMPANY_NAME`
+- パートナーの連絡先 … 変数 `PARTNER_CONTACTS_PRIVATE_JSON`（実物はリポに置かない）
+- OneDrive・Google Drive … `MS_GRAPH_*`・`GDRIVE_*`
+- AI チームの一覧・定時・課金の表 … `data/agentTeam.json`・`config/schedule_watch.yaml`・`config/subscriptions.yaml`（作った人の物。相手の物で作り直す）
+- まだ変数になっていない所 … `lib/kpiBoards.ts`・`lib/kpiLoad.ts`・`lib/kpi.ts` などの文面に本人の呼び名が多く残る
+
+## 入れる物の一覧
+
+- Node.js と `npm install`（Next.js・React・Supabase の部品は `package.json`）
+- Supabase のプロジェクト（表は `supabase/migrations/` を順に当てる）と Vercel のプロジェクト
+- 使う機能の分だけ: Slack アプリ（`SLACK_BOT_TOKEN`・`SLACK_SIGNING_SECRET`）・Todoist・Notion・Gemini・Cursor の鍵
+- Mac 側のデータ送り: `scripts/jarvis_dashboard_push.py` と `launchd/install_dashboard_push_launchd.sh`
+- 手元で動かす: `npm run dev`（3001番）

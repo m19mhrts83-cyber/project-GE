@@ -172,3 +172,22 @@ zsh launchd/uninstall_card_benefit_monthly_launchd.sh
 
 - テイチャン・ETC・Vポイント・年間特典の正常な短報（確認のみ・抽選した・取得待ち・部分成功・メンテ停止・スキップ）は投稿しない。控えは `.jarvis_state/points_rebate_reports/`（年間特典は `card_benefit_reports/`）の `*_quiet.md` と `quiet_reports.jsonl`。
 - 投稿するのは失敗（`#ops`）だけ。手で1回出したい時は `jarvis_points_rebate_slack_report.py … --force`。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- カード・ETC のログイン … `.env.jarvis_private` の `VPASS_ID`・`VPASS_PASSWORD` と `ETC_*`
+- 見るカードと特典の条件 … `config/card_benefit_watch.yaml`（作った人の持つカードが前提。相手のカードに直す）
+- 相手がこのカード・サービスを使っていなければ、その部分は外す
+- ブラウザの専用プロファイル … 相手の Mac で作り、初回は本人がログインする
+- 停止 … 変数 `JARVIS_614_GLOBAL_STOP`、項目ごとは `JARVIS_CARD_BENEFIT_DISABLE` など
+- まだ変数になっていない所 … `scripts/jarvis_points_rebate_slack_report.py` の文面に本人の呼び名が残る
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と Playwright・Chrome
+- launchd: `launchd/install_teiki_draw_launchd.sh`・`launchd/install_etc_rebate_monthly_launchd.sh`・`launchd/install_vpoint_routine_launchd.sh`・`launchd/install_card_benefit_monthly_launchd.sh`
+- GHA（手動の控え）: `.github/workflows/teiki-barai-draw.yml`
+- Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）と Slack の Webhook

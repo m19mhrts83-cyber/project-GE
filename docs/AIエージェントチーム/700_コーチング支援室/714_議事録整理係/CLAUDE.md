@@ -78,3 +78,22 @@ ID: **714**。コーチング支援室。
 議事録整理と本人TODO抽出を同時に行い、Notion保存成功後だけ312へ。Notion了承と起票了承は別。起票はSlackで候補ごとの了承が必要。既存の朝更新は未配送候補だけを回収。手順・入力契約・停止・復旧・検証境界は [保存済み議事録から312へ](docs/saved-minutes-to-todo.md)。過去の保存済み会議は自動配送しない。
 
 本人の呼び方と会議別話者対応はignore済み config/meeting_owner.private.json が正本。未確認の名前は本人にしない。話者番号・一人称・役職は、本文から本人と分かる根拠の引用があるときだけ owner_inference として本人候補にでき（個別了承は必須）、根拠が弱ければ保留。確認済みの他人は除外し、判断理由・設定版を候補に記録する。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 本人の呼び名と話者の対応 … 見本 `config/meeting_owner.example.json` から、非公開の `config/meeting_owner.private.json` を作る
+- 家族・取引先の見分けの語 … 変数 `MEETING_MINUTES_FAMILY_TERMS`・`MEETING_MINUTES_PARTNER_TERMS`
+- 議事録の置き場 … `config/notion_phone_meeting.yaml`（相手の Notion の場所）
+- 読み替えの辞書 … `docs/AIエージェントチーム/音声入力_読み替え辞書_20261208.md`（相手の言い方に直す）
+- 残すか・起票するかを決める人 … どちらも候補ごとの了承が前提
+- 止める … 変数 `JARVIS_MEETING_MINUTES_CURATE_DISABLE`
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `pyyaml`
+- 録音と文字起こしのサービス（Genspark。鍵 `GSK_API_KEY`）
+- Notion の連携トークン `NOTION_API_TOKEN` と、書き先のページへの招待
+- 本人のやることを渡す先（312。入れ方は 312 の同じ節）
+- 話者の照合は試作（`scripts/jarvis_speaker_id_poc.py`。`torch`・`speechbrain` などが別に要る）。無くても動く

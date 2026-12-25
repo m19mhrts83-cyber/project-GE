@@ -158,3 +158,24 @@ Slack FB スレ返信と Todoist タスクコメントを **チャット依頼�
 - 2026-12-22 U1〜U4（4〜7番）は松野さんが全部Aで確定（flow.json D1〜D4）: 自動は分類・受領まで／Slackは既存の受領済みキャッシュだけ／本番の記録は既存stateが正／判断は既存の判断ログへ接続（理由は推測せず、読めない時は保留）。判断ログへの接続は未実装（U5）で、接続までは採用済み基準を自動採用しない。状態は運用。定時・launchd・GHAは既存のまま変更なし。工程番号・元の接続は維持。
 
 検証: `~/selenium_env/venv/bin/python -m unittest scripts/tests/test_comment_trial_317.py scripts/tests/test_comment_dispatch_slack_dedupe.py scripts/tests/test_comment_dispatch_runner.py`。試運転証拠とPRはTASK.md。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY` … 相手の Supabase
+- Slack の出口 … 相手のワークスペースの Bot と Webhook（`#ai-hub`・`#report`・`#consult`・`#ops`）
+- コメントの名乗り（`【Jarvis】`）… 相手の AI の呼び名に直す
+- AI に任せてよい範囲（許可リスト）… 相手の決まりで決め直す。広げる前に試運転 `scripts/jarvis_comment_trial_317.py` で確かめる
+- 夜に動かさない時間 … 変数 `JARVIS_COMMENT_DISPATCH_QUIET_START`・`JARVIS_COMMENT_DISPATCH_QUIET_END`（既定 0〜6時）
+- Python の場所 … 変数 `COMMENT_DISPATCH_PYTHON`（無ければ `JARVIS_PYTHON`）
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `pyyaml`
+- Todoist の API トークンと、コメントの Webhook を受ける画面（`apps/jarvis-dashboard` を Vercel に置く）
+- Slack の Bot（`SLACK_BOT_TOKEN`）と Webhook・Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）
+- launchd: `launchd/install_comment_dispatch_launchd.sh`（300秒おき）
+- GHA の控え: `.github/workflows/comment-dispatch-failover.yml`（Mac が止まった時だけ）
+- AI の処置に使うエージェント（Mac の中か Cursor の `CURSOR_API_KEY`）

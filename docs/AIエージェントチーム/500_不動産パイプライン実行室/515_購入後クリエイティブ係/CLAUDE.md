@@ -72,3 +72,22 @@ Grok S系の **Mac側検収・適用・停滞見回り**（調査本文の再発
 | 2026-12-19 | 夜: PR #1146 マージ、launchd 登録（8:10・18:10）。試し1回は当たりなし・投稿なし・exit 0（松野さん了承） |
 | 2026-12-19 | 夕: 第一報は「両方」（メール検知＋一言）。`start`（一言の入口）、検知 8:10・18:10 → 当たりだけ #ai-hub に1行＋下書き（launchd は未登録）。飾りの絵を facts で選ぶ（書かなければ外す） |
 | 2026-12-19 | 空室→募集図面・周辺MAP の道具とフロー（1物件専用の作りを物件に依らない形へ）。きっかけ＝解約通知メール（松野さん決定）。自動実行は未登録 |
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 物件のデータ（`facts.json`・型の設定・見張りの設定）… 相手の物件フォルダに置く（リポには置かない）
+- 見張りの設定ファイルの場所 … 変数 `VACANCY_NOTICE_CONFIG`、記録の置き場 … `VACANCY_NOTICE_STATE_DIR`
+- 解約通知を読む Gmail … 変数 `GMAIL_ADMIN_TOKEN_PATH`
+- 図面の型（pptx）と写真 … 相手の会社の物にする
+- 確認用 PDF を作る LibreOffice の場所 … 変数 `SOFFICE`
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `python-pptx`・`Pillow`
+- LibreOffice（確認用の PDF を作る）
+- Gmail の認可（入れ方は 111・116 の同じ節）
+- launchd: `launchd/install_vacancy_notice_515_launchd.sh`（毎日 8:10・18:10）
+- 使い方の流れ: [`空室募集図面_フロー_20261219.md`](./空室募集図面_フロー_20261219.md)

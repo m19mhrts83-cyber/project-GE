@@ -86,3 +86,19 @@ Use this skill when the user asks to run the migrated source command `tokairokin
 - ログインに失敗している場合は、その旨を伝え、headless: false で画面確認するよう促す。
 - 認証情報（.env）は 215 の browser_automation にあり、リポジトリに含めずユーザー自身で設定する。
 - **振込は金銭を移動する操作のため、実行前に振込内容をユーザーに確認させる。**
+
+## 人に渡す時に変える所
+
+- ログイン情報 … 相手の `.env` に置く（リポには置かない）
+- 既定の振込先 … 変数 `TOKAIROKIN_DEFAULT_BANK_CODE`・`TOKAIROKIN_DEFAULT_BRANCH_CODE`・`TOKAIROKIN_DEFAULT_ACCOUNT` など。相手の口座を相手の `.env` に入れる
+- 画面の設定 … 見本 `215_kamiooya/C1_cursor/browser_automation/config_tokairokin.example.yaml` から作る（`post_login_dashboard_detect`・`transfer_form` は相手の画面で確かめる）
+- OTP をメールで受ける時だけ … 変数 `TOKAIROKIN_GMAIL_EXPECT_EMAIL`（受け取る Gmail）と `TOKAIROKIN_OTP_*`
+- 実行してよい人・AI … 振込は人の了承が前提。相手の決まりを先に決める
+- 銀行が違う場合は使えない（この銀行の画面専用）
+
+## 入れる物の一覧
+
+- `215_kamiooya/C1_cursor/browser_automation/` 一式と、その `requirements.txt` を入れた `.venv`
+- Chrome と、人が見ていられる画面（OTP の入力と実行確定は人がする）
+- 相手自身のインターネットバンキング契約と、OTP のスマホアプリ
+- Mac の Terminal.app（エディタ内のターミナルは Enter 待ちが効かないことがある）

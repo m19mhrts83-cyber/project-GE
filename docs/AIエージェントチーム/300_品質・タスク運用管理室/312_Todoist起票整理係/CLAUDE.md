@@ -193,3 +193,22 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 ### 正常な候補相談の色（2026-12-19）
 
 - collect が候補を正常に保存して Nody の判断を待つ相談は、明示的に黄（判断待ち）を付ける。相談があるだけで稼働不良の赤にしない。停止判定は315-Bが collect の成功履歴と更新周期（最大80時間）で行う。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- Slack の本人・チャンネル・ワークスペース … 変数 `SLACK_OWNER_USER_ID`・`SLACK_CHANNEL_CONSULT`・`SLACK_CHANNEL_AI_HUB`・`SLACK_CHANNEL_REPORT`・`SLACK_WORKSPACE_DOMAIN`
+- Gmail のリンク先 … 変数 `GMAIL_ADMIN_EMAIL`・`GMAIL_ESTATE_EMAIL`
+- 起票先のプロジェクト・拾う語 … `config/todoist_projects.yaml`・`config/todoist_extract_signals.yaml`
+- 拾い漏れを見るフォルダ … 変数 `YORITOORI_BASE_PATH`
+- コメントの名乗り … 変数 `TODOIST_312_AUTHOR`（見本ファイルには未掲載）
+- まだ変数になっていない所 … `scripts/jarvis_todoist_312_collect.py` の判定・文面に本人の呼び名が残る
+- 起票してよいかを決める人 … 候補ごとの了承が前提。相手の決まりに合わせる
+
+## 入れる物の一覧
+
+- Python 3.11 以上と `supabase`（拾い漏れの点検で使う）
+- Todoist の API トークン（`TODOIST_API_TOKEN`）・Slack の Bot（`SLACK_BOT_TOKEN`）と Webhook・Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）
+- GHA の定時: `.github/workflows/todoist-312-collect.yml`（月・水・金 20:30 に集め、日中30分ごとに反映）
+- 候補を見て決める画面 Nody（`apps/loopware`。入場の鍵 `LOOPWARE_ACCESS_KEY`）

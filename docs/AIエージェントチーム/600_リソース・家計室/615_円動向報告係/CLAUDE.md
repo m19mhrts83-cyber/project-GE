@@ -136,3 +136,21 @@ python3 -m unittest scripts/tests/test_yen_trial_615.py  # テスト（架空の
 - 注意: 急変を知らせた取引日は GHA（actions/cache）と Mac（`.jarvis_state/yen_rate_watch.json`）で別々に覚える。Mac で手動 `--push` すると GHA と同じ急変が2回 `#ops` に出うる。手動で見る時は `--dry-run` を使う。
 
 判断ログ: Supabase `owner_decisions`（employee `615_円動向報告係`・target `アイテム520`）に8件。理由は本人の記載なし（補作していない）。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY` … 相手の Supabase
+- 報告先 … `SLACK_WEBHOOK_AI_TEAM_OPS`・`SLACK_WEBHOOK_AI_TEAM_REPORT`
+- 急変とみなす幅（前日比 ±3%）と見る曜日（月・木）… 相手の基準で決め直す
+- 止める … 変数 `JARVIS_YEN_RATE_WATCH_DISABLE`
+- まだ変数になっていない所 … `scripts/jarvis_yen_rate_watch.py` の文面に本人の呼び名が残る
+
+## 入れる物の一覧
+
+- Python と `matplotlib`・`pyyaml`
+- ニュース検索の鍵 `TAVILY_API_KEY`（有料枠の扱いは相手が決める）
+- Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）と、結果を見る画面 `/yen`
+- GHA の定時: `.github/workflows/yen-rate-watch.yml`（月・木 08:00）
+- Mac の常駐は要らない

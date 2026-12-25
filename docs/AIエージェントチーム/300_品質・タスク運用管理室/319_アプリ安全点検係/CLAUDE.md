@@ -122,3 +122,21 @@ python3 -m unittest scripts/tests/test_app_security_319.py
 | 2026-12-21 | 6問の答えを反映（U1=A・U2=B・U3=B・U4=A・U5=A・U6=A）: 表 app_security_319_runs（未適用）と画面 /app-security-319、深い点検の結果ファイルの受け取り、読み取り専用の入口の有無で未確認を出す。答えは owner_decisions に6件 |
 | 2026-12-22 | 運用へ（アイテム520・松野さん「上げる」）。頼まれた時に動く係・新しい定時は作らない・読むだけの入口が無い所は「未確認」のまま（n04）。登録する定時・launchd の変更なし |
 | 2026-12-21 | 社員の具体化（アイテム520）: 試運転 `scripts/jarvis_app_security_319.py run --dry-run` を1回（result=partial・書き込み0）。軽い点検は既存の security-weekly を読むだけ（作り直さない）。flow.json の15工程を埋め、未決 U1〜U7・仮置きを残した。照合テスト（§8b） |
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 点検するアプリの一覧 … 相手のアプリに直す
+- 非公開の置き場 … 変数 `JARVIS_319_PRIVATE_REPO`。指摘の中身は公開リポに置かない
+- 記録先 … Supabase の表 `app_security_319_runs` と画面 `/app-security-319`。相手の環境に作る
+- 直すかどうかを決める人 … 指摘ごとに本人が選ぶ
+- まだ変数になっていない所 … `scripts/jarvis_app_security_319.py` の文面に本人の呼び名が残る
+
+## 入れる物の一覧
+
+- Python（標準ライブラリだけ）と Claude Code
+- スキル `webapp-security-review`（リポの外。渡す時は別に入れる）
+- Supabase と `apps/jarvis-dashboard`（結果の画面）
+- Vercel・Supabase の読み取り専用の入口（無ければ「未確認」と出る）
+- 定時は無い（頼まれた時に動く）

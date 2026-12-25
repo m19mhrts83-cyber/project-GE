@@ -130,3 +130,23 @@ KURASHIFTは「資産」上部の「最新の資産証拠を見る」から `/po
 1. `jarvis_purchase_asset_evidence.py --only <対象> --executor orca --headless` で撮る（出力は ~/Library/Logs/jarvis_portfolio/asset618-capture/）。
 2. `jarvis_asset_618_evidence.py --template <…/_capture_receipts.json>` で review manifest のひな形を出し、画像を見て名義・契約・正常画面・元日付を確かめてから validation／source_as_of／reviewed_by を埋める（ひな形のままでは登録されない）。
 3. 同スクリプトを `--manifest … --owner-id <登録済みID>` でプレビュー → `--apply`。KURASHIFT `/portfolio/evidence`（本人ログイン）で確認。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 証券・保険・銀行のログイン … 相手の `.env.jarvis_private`。使う会社の分だけ（変数名は `scripts/jarvis_portfolio_weekly.py` と `scripts/jarvis_purchase_asset_evidence.py`。`BLOOMO_LOGIN_ID` など見本ファイルに未掲載の物がある）
+- 見る会社の一覧 … 作った人の契約が前提。相手の契約に無い会社は外す
+- 画像の保存先 … 非公開のバケット。相手の環境に作る
+- 毎朝の報告の期限と了承 … 変数 `ASSET618_REPORT_UNTIL`。相手の了承を取り直す
+- 止める … 変数 `JARVIS_PORTFOLIO_WEEKLY_DISABLE`
+- まだ変数になっていない所 … `scripts/jarvis_portfolio_weekly.py`・`scripts/jarvis_asset_618_report.py` に本人・家族の呼び名が残る
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `supabase`・Playwright・Chrome
+- Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）の資産の表と非公開バケット
+- launchd: `launchd/install_portfolio_weekly_launchd.sh`（毎日 09:10）
+- OTP を受ける端末と、本人が立ち会える時間
+- 結果を見る画面（KURASHIFT＝`apps/trade-desk`）

@@ -121,3 +121,24 @@ ID: **715**。コーチング支援室（700）。2026-10-19 新設。
 | 5 | NotebookLM | **1ノート固定**。2026-09-20以降も週次ソース追加の運用 |
 
 初回ライブ解除OK（日曜21:30本線／月曜07:00 `--retry` のまま）。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- Notion の家族会議のページ・自動化の入り切り … `config/notion_family_coaching.yaml`
+- NotebookLM のノートと Drive の保存先 … 相手のアカウントで作り直す（ノートは1つに決める）
+- 会議の曜日と時刻（日曜 21:30）… 相手の家族の予定に合わせる
+- 家族の呼び名・見分けの語 … `scripts/friday_family_meeting_weekly.py` に残る（まだ変数になっていない）
+- Notion のページの複製とアジェンダ … 相手の家族が用意する
+- 止める … 変数 `FRIDAY_FAMILY_MEETING_WEEKLY_DISABLE`
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `pyyaml`・`PyMuPDF`・Playwright
+- Genspark の議事録（コマンド `gsk` のログイン・鍵 `GSK_API_KEY`・残高）
+- Notion の連携トークン `NOTION_API_TOKEN`
+- NotebookLM を使える Google アカウント（ログインは本人が専用の窓で行う）
+- launchd: `launchd/install_friday_family_meeting_weekly_launchd.sh`（日曜 21:30。月曜 07:00 にやり直し）
+- Slack の Webhook
