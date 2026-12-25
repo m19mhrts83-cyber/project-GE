@@ -91,5 +91,73 @@ class Imp005(unittest.TestCase):
         self.assertEqual(len(kept), 1)
 
 
+class RepliedPending(unittest.TestCase):
+    """先に pending で入った行を、後の返信で閉じる（アイテム589）。"""
+
+    F = "P000_架空社"
+
+    def _row(self, ch=CH_A, at="2026/11/20 10:00", subject="[Chatwork] 打ち合わせ", **pl):
+        return {"id": "gha-cw-1", "folder": self.F, "subject": subject, "received_at": at, "payload": {"channel_raw": ch, **pl}}
+
+    def _out(self, ch="自分から送信（Chatwork・テスト部屋A）", at="2026/11/21 09:00", subject="返信"):
+        return {"folder": self.F, "channel": ch, "inbound": False, "received_at": at, "subject": subject}
+
+    CH_IN = "相手から返信（Chatwork・テスト部屋A）"
+
+    def test_same_room_reply_after(self):
+        hits = m.find_replied_pending([self._row(ch=self.CH_IN)], [self._out()])
+        self.assertEqual([r["id"] for r, _ in hits], ["gha-cw-1"])
+
+    def test_reply_before_other_room_or_mail_keeps(self):
+        row = self._row(ch=self.CH_IN)
+        for o in (
+            self._out(at="2026/11/19 09:00"),
+            self._out(ch="自分から送信（Chatwork・テスト部屋B）"),
+            self._out(ch="自分から送信"),
+        ):
+            self.assertEqual(m.find_replied_pending([row], [o]), [])
+
+    def test_mail_needs_same_subject(self):
+        row = self._row(ch="相手から返信", subject="RE: 掲載の件")
+        self.assertEqual(len(m.find_replied_pending([row], [self._out(ch="自分から送信", subject="Re: 掲載の件")])), 1)
+        self.assertEqual(m.find_replied_pending([row], [self._out(ch="自分から送信", subject="Re: 別の件")]), [])
+
+    def test_bulk_mail_same_subject_is_not_reply(self):
+        row = self._row(ch="相手から返信", subject="RE: 掲載の件")
+        self.assertEqual(m.find_replied_pending([row], [self._out(ch="自分から送信", subject="掲載の件")]), [])
+
+    def test_hesitated_and_roomless_keep(self):
+        rows = [self._row(ch=self.CH_IN, loopware_hesitated_at="x"), self._row(ch="相手から返信（Chatwork）")]
+        outs = [self._out(), self._out(ch="自分から送信（Chatwork）")]
+        self.assertEqual(m.find_replied_pending(rows, outs), [])
+
+    def test_close_writes_done_only_while_pending(self):
+        calls = []
+
+        class Q:
+            data = [{"id": "gha-cw-1"}]
+
+            def update(self, v):
+                calls.append(("update", v))
+                return self
+
+            def eq(self, k, v):
+                calls.append((k, v))
+                return self
+
+            def execute(self):
+                return self
+
+        class SB:
+            def table(self, _):
+                return Q()
+
+        hits = m.find_replied_pending([self._row(ch=self.CH_IN, keep="1")], [self._out()])
+        self.assertEqual(m.close_replied_pending(SB(), hits), 1)
+        self.assertEqual(calls[0][1]["status"], "done")
+        self.assertEqual(calls[0][1]["payload"]["keep"], "1")
+        self.assertIn(("status", "pending"), calls)
+
+
 if __name__ == "__main__":
     unittest.main()
