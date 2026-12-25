@@ -19,6 +19,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 from datetime import datetime
@@ -314,6 +315,101 @@ def drop_replied_after(
     return kept, dropped
 
 
+# ---- 返信済みの pending を閉じる（2026-12-25・アイテム589）------------------------
+# drop_replied_after は「新しく出す候補」だけを絞るので、先に pending で入った行は、
+# 後から Chatwork やメールで返信してもデスクの確認待ちに残り続けていた。
+
+
+REPLY_SUBJECT_RE = re.compile(r"^\s*(re|ｒｅ|返信)\s*[:：]", re.I)
+
+
+def load_pending_partner_rows(sb: Any, *, limit: int = 500) -> list[dict[str, Any]]:
+    """この係が入れた pending の partner 行（gha-p- / gha-cw-）。"""
+    r = (
+        sb.table("triage_items")
+        .select("id,kind,channel,folder,subject,received_at,payload")
+        .eq("lane", "partner")
+        .eq("status", "pending")
+        .limit(limit)
+        .execute()
+    )
+    return [x for x in r.data or [] if str(x.get("id") or "").startswith(("gha-p-", "gha-cw-"))]
+
+
+def find_replied_pending(
+    rows: list[dict[str, Any]], md_entries: list[dict[str, Any]]
+) -> list[tuple[dict[str, Any], datetime]]:
+    """受信より後に、同じ会話へこちらから送った記録がある行と、その返信時刻。
+
+    同じ会話 = Chatwork は同じルーム、メールは同じ件名への Re:。候補の絞り込み（相手単位）より狭い。
+    閉じると画面から消えるので、別の話への送信では閉じない。ルーム名・件名が分からない行と「迷った」行も触らない。
+    """
+    from jarvis_night_triage import (
+        chat_channel_kind,
+        chat_thread_key,
+        normalize_subject,
+        parse_received_at,
+    )
+
+    def key(folder: str, channel_raw: str, subject: str) -> str | None:
+        kind = chat_channel_kind(channel_raw)
+        if kind == "Chatwork":
+            k = chat_thread_key(folder, channel_raw, kind)
+            return None if k.endswith("|") else k
+        if kind:
+            return None  # LINE・iMessage は見出しだけでは誰の発言か決められない
+        subj = normalize_subject(subject or "")
+        return f"{folder}|mail|{subj}" if subj else None
+
+    sent: dict[str, list[datetime]] = {}
+    for e in md_entries or []:
+        ch = e.get("channel") or ""
+        if e.get("inbound") or "自分から送信" not in ch:
+            continue
+        # メールは「Re:」付きの送信だけ。募集案内の一斉送信は件名が同じでも返信ではない
+        if chat_channel_kind(ch) is None and not REPLY_SUBJECT_RE.match(e.get("subject") or ""):
+            continue
+        k = key(e.get("folder") or "", ch, e.get("subject") or "")
+        dt = parse_received_at(e.get("received_at") or "")
+        if k and dt:
+            sent.setdefault(k, []).append(dt)
+
+    out: list[tuple[dict[str, Any], datetime]] = []
+    for row in rows:
+        payload = row.get("payload") or {}
+        if payload.get("loopware_hesitated_at"):
+            continue
+        ch = str(payload.get("channel_raw") or row.get("channel") or "")
+        k = key(row.get("folder") or "", ch, row.get("subject") or "")
+        later = [t for t in sent.get(k or "", []) if _later_than(t, row.get("received_at") or "")]
+        if later:
+            out.append((row, min(later)))
+    return out
+
+
+def close_replied_pending(sb: Any, hits: list[tuple[dict[str, Any], datetime]]) -> int:
+    """返信済みの行を done（対応済み）にする。
+
+    sent にしない理由: sent は「draft_text を送った」の意味で、台帳への追記と文体の学習が下書きを送信文として扱う。
+    """
+    n = 0
+    for row, at in hits:
+        payload = {
+            **(row.get("payload") or {}),
+            "replied_match_at": now_iso(),
+            "replied_match_sent_at": at.isoformat(timespec="minutes"),
+        }
+        r = (
+            sb.table("triage_items")
+            .update({"status": "done", "payload": payload, "updated_at": now_iso()})
+            .eq("id", row["id"])
+            .eq("status", "pending")  # 画面で先に閉じた行は触らない
+            .execute()
+        )
+        n += len(r.data or [])
+    return n
+
+
 def _readonly_client():
     from supabase import create_client
 
@@ -547,6 +643,17 @@ def main(argv: list[str] | None = None) -> int:
             f"# dropped: replied_after={len(replied)} already_skipped={len(reshown)}",
             file=sys.stderr,
         )
+    if sb_ro and os.environ.get("JARVIS_TRIAGE_REPLIED_CLOSE_DISABLE") != "1":
+        try:  # 閉じ残しの片付け。失敗しても取り込み本体は止めない
+            hits = find_replied_pending(load_pending_partner_rows(sb_ro), md_entries)
+            write = args.push and not args.dry_run
+            closed = close_replied_pending(sb_ro, hits) if write else 0
+            print(
+                f"# replied pending: matched={len(hits)} closed={closed} ids={[r['id'] for r, _ in hits]}",
+                file=sys.stderr,
+            )
+        except Exception as e:  # noqa: BLE001
+            print(f"# replied pending soft-fail: {type(e).__name__}", file=sys.stderr)
     n_mail = sum(1 for c in cands if (c.get("channel") or "Gmail") == "Gmail")
     n_cw = sum(1 for c in cands if (c.get("channel") or "") == "Chatwork")
     print(
