@@ -13,14 +13,17 @@
                       Mac 内のパスは載せない。Todoist には触らない
   --keep 1,3          保存した一覧の番号のうち、本人が「残す」と答えた番号を記録（内容が変わるまで再提示しない）
   --apply --select 1  保存した一覧の番号を task_id に直し、根拠コメントを付けて close
-                      （confidence=low は飛ばす。番号なしは何もしない）。飛ばして理由を出す:
+                      （番号なしは何もしない）。閉じないもの（apply_close を直接呼んでも同じ）:
+                      confidence=low／期日がまだ先／未完了の子タスクがある親。飛ばして理由を出す:
                       一覧に無い番号／今の候補に無い／一覧の後で内容が変わった。
                       一覧が今日の物でない・読めない時は何も close しない
   --json              候補を JSON で出して終わる（--apply を付けても close しない）
   --author NAME       根拠コメントの書き手（既定は TODOIST_313_AUTHOR、無ければ Jarvis）
   --dry-run           互換のためだけの引数。**--apply を止める働きはない**ので、一緒に付けない
   読む物: Todoist の期日超過〜30日先のタスク（全ページ。期日なし・30日以上先は除く）、
-          <パートナー相談フォルダ>/*/5.やり取り.md（更新の新しい順に40件・末尾80行）。
+          <パートナー相談フォルダ>/*/5.やり取り.md（更新の新しい順に40件）の、日付つきの送信見出し。
+          根拠にするのはタスクを作った日時（added_at）より後の送信だけ（時刻の無い記録は翌日以降）。
+          子タスクも1件ずつ別の候補にし、根拠は子ごとに要る。
           フォルダが無ければ候補0件として続ける。
 
 出力:
@@ -98,8 +101,26 @@ def _open_tasks() -> list[dict]:
     return http313.due_before(found, datetime.now(JST).date() + timedelta(days=AHEAD_DAYS))
 
 
+SENT_MARKS = ("自分から送信", "送信（Gmail）")
+_ENTRY = re.compile(r"^###\s+(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?")
+
+
+def _sent_at(heading: str) -> str:
+    """送信の見出しの日時（日本時間）。時刻が無ければ日付だけ。日付が無い・送信でなければ空。"""
+    found = _ENTRY.match(heading)
+    if not found or not any(mark in heading for mark in SENT_MARKS):
+        return ""
+    y, mo, d, hh, mm = found.groups()
+    try:
+        if hh is None:
+            return date(int(y), int(mo), int(d)).isoformat()
+        return datetime(int(y), int(mo), int(d), int(hh), int(mm), tzinfo=JST).isoformat()
+    except ValueError:
+        return ""
+
+
 def _yoritoori_send_hits(limit_files: int = 40) -> list[dict]:
-    """5.やり取り.md 末尾の自分から送信を弱い手がかりに。"""
+    """5.やり取り.md の自分から送信した記録を1件ずつ、弱い手がかりに（ファイルごとに新しい順）。"""
     hits: list[dict] = []
     partners = partners_dir()
     if not partners.is_dir():
@@ -110,23 +131,12 @@ def _yoritoori_send_hits(limit_files: int = 40) -> list[dict]:
             text = md.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        # 末尾 80 行だけ
-        tail = "\n".join(text.splitlines()[-80:])
-        if "自分から送信" not in tail and "送信（Gmail）" not in tail:
-            continue
-        folder = md.parent.name
-        # 件名っぽい行
-        subj = ""
-        for line in reversed(tail.splitlines()):
-            if line.startswith("件名:") or line.startswith("### "):
-                subj = line.strip()[:80]
-                break
-        hits.append({
-            "folder": folder,
-            "path": str(md),
-            "subject": subj,
-            "mtime": datetime.fromtimestamp(md.stat().st_mtime, JST).isoformat(),
-        })
+        found = []
+        for line in text.splitlines():
+            at = _sent_at(line)
+            if at:
+                found.append({"folder": md.parent.name, "path": str(md), "subject": line.strip()[:80], "at": at})
+        hits.extend(sorted(found, key=lambda h: h["at"], reverse=True))
     return hits
 
 
@@ -144,6 +154,35 @@ def _match(task_title: str, hit: dict) -> bool:
     return False
 
 
+def _created_at(task: dict) -> datetime | None:
+    raw = str(task.get("added_at") or task.get("created_at") or "")
+    try:
+        at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return at.astimezone(JST) if at.tzinfo else at.replace(tzinfo=JST)
+
+
+def _after(at: str, created: datetime) -> bool:
+    """送信がタスクを作った後か。日付だけの記録は、作った日より後の日だけ。"""
+    if len(at) == 10:
+        return date.fromisoformat(at) > created.date()
+    return datetime.fromisoformat(at) > created
+
+
+def _evidence(task: dict, hits: list[dict]) -> list[dict]:
+    """タスクを作った後の送信で、題が合うもの（相手ごとに新しい1件・最大2件）。作成日が読めなければ無し。"""
+    created = _created_at(task)
+    if created is None:
+        return []
+    title = str(task.get("content") or "")
+    by_path: dict[str, dict] = {}
+    for h in hits:
+        if h["path"] not in by_path and _after(h["at"], created) and _match(title, h):
+            by_path[h["path"]] = h
+    return list(by_path.values())[:2]
+
+
 def propose(judgments: dict | None = None) -> list[dict]:
     tasks = _open_tasks()
     if judgments:
@@ -157,7 +196,7 @@ def propose(judgments: dict | None = None) -> list[dict]:
         # 要判断は候補にしない
         if re.search(r"要ボス|要確認", title):
             continue
-        matched = [h for h in hits if _match(title, h)][:2]
+        matched = _evidence(t, hits)
         if not matched:
             continue
         n += 1
@@ -166,6 +205,8 @@ def propose(judgments: dict | None = None) -> list[dict]:
             "task_id": str(t.get("id") or ""),
             "title": title,
             "labels": labels,
+            "due": str((t.get("due") or {}).get("date") or "")[:10],
+            "parent_id": str(t.get("parent_id") or ""),
             "evidence": matched,
             "confidence": "medium" if len(matched) >= 2 else "low",
             "fp": jd.fingerprint(t),
@@ -175,8 +216,48 @@ def propose(judgments: dict | None = None) -> list[dict]:
     return out
 
 
-def apply_close(row: dict, author: str) -> None:
+def has_open_children(tid: str) -> bool:
+    """未完了の子タスクがあるか。Todoist は親を閉じると子も閉じるので、ある親は閉じない。"""
+    cursor = ""
+    for _ in range(20):
+        q = f"/tasks?parent_id={urllib.parse.quote(tid)}&limit=200"
+        d = _api("GET", q + (f"&cursor={urllib.parse.quote(cursor)}" if cursor else ""))
+        # 絞り込みが効かず全件が返っても取り違えないよう、parent_id をここでも照合する
+        if any(str(t.get("parent_id") or "") == tid and not t.get("checked") for t in d.get("results") or []):
+            return True
+        cursor = str(d.get("next_cursor") or "")
+        if not cursor:
+            return False
+    return True  # 読み切れない時は閉じない側
+
+
+def not_yet_due(row: dict, today: date | None = None) -> bool:
+    """期日がまだ先（読めない時も先とみなす）。"""
+    try:
+        due = date.fromisoformat(str(row.get("due") or "")[:10])
+    except ValueError:
+        return True
+    return due > (today or datetime.now(JST).date())
+
+
+def close_block(row: dict) -> str:
+    """この件を閉じてはいけない理由（閉じてよければ空文字）。"""
+    if row.get("confidence") == "low":
+        return "low（根拠が弱い。番号指定では閉じない）"
+    if not_yet_due(row):
+        return "期日がまだ先（松野さんが Nody か Todoist で閉じる）"
+    if has_open_children(str(row["task_id"])):
+        return "未完了の子タスクがある（子は子ごとに根拠を確かめる）"
+    return ""
+
+
+def apply_close(row: dict, author: str) -> bool:
+    """1件を閉じる。閉じてはいけない件は何も書かず False（直接呼んでも同じ）。"""
     tid = row["task_id"]
+    why = close_block(row)
+    if why:
+        print(f"  skip #{row.get('n', '-')} {why}: {str(row.get('title') or '')[:40]}")
+        return False
     ev = row.get("evidence") or []
     lines = [
         f"【{author}】タスク完了したよ（外で済んだ・検知）",
@@ -210,6 +291,7 @@ def apply_close(row: dict, author: str) -> None:
     except Exception as e:  # noqa: BLE001
         print(f"  owner_decisions soft-fail: {e}", file=sys.stderr)
     print(f"  closed {tid} {row['title'][:40]}")
+    return True
 
 
 SNAPSHOT_KEY = "todoist_313_close_leak"
@@ -239,7 +321,7 @@ def snapshot_doc(rows: list[dict], *, now: datetime, held: set[str]) -> dict:
         if r["task_id"] in held:
             continue
         ev = [
-            {"folder": str(e.get("folder") or ""), "subject": str(e.get("subject") or "")[:80], "at": str(e.get("mtime") or "")}
+            {"folder": str(e.get("folder") or ""), "subject": str(e.get("subject") or "")[:80], "at": str(e.get("at") or "")}
             for e in (r.get("evidence") or [])[:3]
         ]
         cards.append({
@@ -248,7 +330,8 @@ def snapshot_doc(rows: list[dict], *, now: datetime, held: set[str]) -> dict:
             "labels": r.get("labels") or [],
             "confidence": r.get("confidence") or "low",
             "streak_days": r.get("streak_days") or 1,
-            "why": "パートナーとのやり取りに、こちらから送った記録がある",
+            "why": "パートナーとのやり取りに、こちらから送った記録がある"
+            + ("（期日はまだ先）" if r.get("due") and not_yet_due(r, now.date()) else ""),
             "evidence": ev,
         })
     return {"v": 1, "generated_at": now.isoformat(timespec="seconds"), "source": "done_elsewhere", "total": len(cards), "cards": cards}
@@ -407,17 +490,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.publish:
             print("番号で選ぶ時は、引数なしで一覧を出してから")
             return 0
-        print("了承後: --apply --select 1,2（low は慎重に）")
+        print("了承後: --apply --select 1,2（low・期日前・子が残る親は閉じない）")
         return 0
 
     nums = {int(x) for x in re.findall(r"\d+", args.select)}
     if nums and unusable:
         print(f"⚠️ {unusable}ので何も close しない。引数なしで一覧を出し直してから選ぶ")
         return 1
-    for r in resolve_numbers(nums, saved, rows):
-        if r["confidence"] == "low":
-            print(f"  skip low #{r['n']}（明示が必要なら confidence 無視で再実行）")
-            continue
+    # 子を先に閉じる（子が全部閉じれば、同じ指定の親は閉じられる）
+    targets = resolve_numbers(nums, saved, rows)
+    parents = {r.get("parent_id") for r in targets}
+    for r in sorted(targets, key=lambda r: r["task_id"] in parents):
         apply_close(r, args.author)
     return 0
 

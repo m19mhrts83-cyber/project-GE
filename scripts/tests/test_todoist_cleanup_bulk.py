@@ -132,6 +132,28 @@ class CleanupBulkTests(unittest.TestCase):
         finally:
             b._io = orig
 
+    def test_close_leak_keeps_parent_with_open_child(self):
+        calls = []
+        kids = [{"id": "c1", "parent_id": "9"}]
+
+        class Fake:
+            @staticmethod
+            def todoist(path, method="GET", body=None):
+                calls.append((method, path))
+                return {"results": kids} if method == "GET" else {}
+
+        orig = b._io
+        b._io = lambda: Fake
+        try:
+            row = {"target_id": "9", "action": "close", "payload": {"origin": "close_leak"}}
+            self.assertEqual(b.apply_one(row, dry=False), "has_children")
+            self.assertFalse([c for c in calls if c[0] == "POST"])
+            kids.clear()
+            self.assertEqual(b.apply_one(row, dry=False), "ok")
+            self.assertIn(("POST", "tasks/9/close"), calls)
+        finally:
+            b._io = orig
+
 
 if __name__ == "__main__":
     unittest.main()
