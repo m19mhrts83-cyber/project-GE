@@ -176,6 +176,7 @@ _LABELS: dict[str, str] = {
     "rent_current": r"現況(?:年間)?(?:賃料|収入|家賃|年収)(?:収入)?|現況年収",
     "rent_monthly": r"月額賃料|月額家賃|賃料\(月\)|家賃\(月\)|月収",
     "route_price": r"(?:相続税)?路線価",
+    "deal_type": r"取引態様|取引様態|取引形態",
 }
 _KIND_WORDS = (
     ("戸建", r"戸建|一戸建|一軒家"),
@@ -361,6 +362,8 @@ def parse_listing_facts(text: str) -> dict[str, str]:
             out.pop(k)
     if "route_price" in out and route_price_tsubo(out["route_price"]) is None:
         out.pop("route_price")
+    if "deal_type" in out and not deal_type_of(out["deal_type"]):
+        out.pop("deal_type")  # 「取引形態：売買」のような、媒介の区分ではない値
     n = units_of(t)
     if n:
         out["units"] = f"{n}戸"
@@ -372,6 +375,60 @@ def parse_listing_facts(text: str) -> dict[str, str]:
     if occ and not re.search(r"賃貸中|入居|空室|空き|満室|稼働|%|％|自己使用|空家|空き家|居住中|更地|オーナーチェンジ", occ):
         out.pop("occupancy")
     return out
+
+
+# --- 取引態様（元付か）12/24 松野さん「元付との調整のほうが確度高い」--------------
+
+DEAL_TYPES = ("売主", "専任媒介", "専属専任媒介", "一般媒介", "仲介（区分不明）", "未記載")
+DEAL_TYPE_MARK = {
+    "売主": "元付（確度高）",
+    "専任媒介": "元付（確度高）",
+    "専属専任媒介": "元付（確度高）",
+    "一般媒介": "元付を探す",
+    "仲介（区分不明）": "元付を探す",
+}
+# 細かい区分から先に当てる（「専属専任」は「専任」より先、「一般」「売主」は「媒介」より先）
+_DEAL_TYPE_RX = (
+    ("専属専任媒介", r"専属専任"),
+    ("専任媒介", r"専任"),
+    ("一般媒介", r"一般(?:媒介|仲介)?"),
+    ("売主", r"売主|自社物件|当社物件|弊社物件"),
+    ("仲介（区分不明）", r"媒介|仲介|代理"),
+)
+# 見出しの無い本文で読むのは、区分がはっきり書かれた言葉だけ（「売主との直接交渉は禁止」等は拾わない）
+_DEAL_TYPE_FREE = (
+    ("専属専任媒介", r"専属専任媒介"),
+    ("専任媒介", r"(?<!専属)専任媒介"),
+    ("一般媒介", r"一般媒介"),
+    ("売主", r"(?:当社|弊社)(?:が)?売主|売主物件"),
+)
+
+
+def deal_type_of(raw: Any) -> str:
+    """取引態様の書き方を 売主／専任媒介／専属専任媒介／一般媒介／仲介（区分不明）にそろえる。当たらなければ ""。"""
+    t = nfkc(raw)
+    for name, pat in _DEAL_TYPE_RX:
+        if re.search(pat, t):
+            return name
+    return ""
+
+
+def deal_type_free(text: str) -> str:
+    """見出しが無い本文から、区分がはっきり書かれた言葉だけで読む（冒頭3000字）。"""
+    t = nfkc(clean_text(text))[:3000]
+    for name, pat in _DEAL_TYPE_FREE:
+        if re.search(pat, t):
+            return name
+    return ""
+
+
+def deal_type_line(dt: dict[str, Any], *, short: bool = False) -> str:
+    """カード・判断ページの1行（値 → 印、未記載なら何を見て取れなかったか）。short は見出しの下の1行用。"""
+    v = str(dt.get("value") or "未記載")
+    if v == "未記載":
+        return "未記載（見た所は下の調べ欄）" if short else f"未記載（{dt.get('note') or '記載が見つからない'}）"
+    mark = DEAL_TYPE_MARK.get(v, "")
+    return v + (f" → {mark}" if mark else "")
 
 
 def units_of(text: str) -> int | None:
@@ -1162,11 +1219,14 @@ def run_precheck(
         from_prior = any(str(src.get(k) or "").startswith("http") for src in (grok_of(deal), sj)
                          for k in ("url", "listing_url", "inquiry_url"))
         out["listing_url_source"] = "先の調査" if from_prior else "元メールの本文"
+    page_note = "掲載URLが無い" if not url else ("通信なしの実行で掲載ページは未読" if not online else "")
     if url and online:
         page, why = fetch_listing_page(url, getter=getter)
         if why:
             tried.append(f"掲載ページ：{why}")
+            page_note = f"掲載ページは読めなかった（{why}）"
         else:
+            page_note = "掲載ページ"
             got = parse_listing_facts(page)
             for k, v in got.items():
                 put(k, v, "掲載ページ（公開）")
@@ -1174,6 +1234,29 @@ def run_precheck(
                 tried.append("掲載ページ：開けたが、見出し付きの物件項目（価格・所在など）は読めなかった")
     elif not url:
         tried.append("掲載ページ：メールに掲載URLが無い")
+
+    # P3b 取引態様（元付か）。見出し付きの欄（メール→掲載ページ）、無ければメール本文のはっきりした言葉
+    dt_raw = facts.get("deal_type") or {}
+    dt_val = deal_type_of(dt_raw.get("value")) if dt_raw else ""
+    dt: dict[str, Any] = {"value": dt_val or "未記載"}
+    if dt_val:
+        dt["source"] = dt_raw["source"]
+        if nfkc(dt_raw["value"]).strip() != dt_val:
+            dt["raw"] = nfkc(dt_raw["value"]).strip()[:30]
+    else:
+        free = deal_type_free(body or "")
+        if free:
+            dt.update(value=free, source="元メールの本文（見出しなし・言葉から）")
+    if dt["value"] == "未記載":
+        seen_where = ["元メールの本文" if body else "元メールの冒頭500字（全文は読めず）"]
+        seen_where.append(page_note if page_note == "掲載ページ" else "")
+        looked = "・".join(x for x in seen_where if x)
+        dt["note"] = f"{looked}に「取引態様」の欄も、売主・専任・一般の記載も無い" + (
+            f"。{page_note}" if page_note and page_note != "掲載ページ" else ""
+        )
+    else:
+        dt["mark"] = DEAL_TYPE_MARK.get(dt["value"], "")
+    out["deal_type"] = dt
 
     # P4 既存の調査（ホーク・117）
     prior, prior_tried = prior_research(deal)
@@ -1656,6 +1739,11 @@ def card_sections(pre: dict[str, Any]) -> list[str]:
             pm = price_to_man(v)
             v = f"年{pm:,.1f}万円" if pm is not None else v
         lines.append(f"• {label}：{v}〔{f['source']}〕")
+    dt = pre.get("deal_type") or {}
+    if dt:
+        src = dt.get("source") or ""
+        raw = f"・表記「{dt['raw']}」" if dt.get("raw") else ""
+        lines.append(f"• 取引態様：{deal_type_line(dt)}" + (f"〔{src}{raw}〕" if src else ""))
     if pre.get("listing_url"):
         lines.append(f"• 掲載ページ：{pre['listing_url']}〔{pre.get('listing_url_source') or '元メールの本文'}〕")
     if pre.get("occupancy_note"):
@@ -1742,6 +1830,12 @@ def table_view(pre: dict[str, Any]) -> dict[str, Any]:
         "url": sj.get("listing_url"),
         "land_method": pre.get("land_method"),
     }
+    dt = pre.get("deal_type") or {}
+    if dt:
+        out["deal_type"] = dt.get("value")
+        out["deal_type_mark"] = dt.get("mark")
+        out["deal_type_note"] = dt.get("note")
+        out["deal_type_source"] = dt.get("source")
     ye = pre.get("yield_est") or {}
     if ye.get("range"):
         out["yield_est_range"] = ye["range"]

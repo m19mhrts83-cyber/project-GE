@@ -1450,9 +1450,13 @@ def format_b_card(
     title_disp = title.replace("[Grok調査]", "").strip() or title
     pre_lines: list[str] = []
     flag_lines: list[str] = []
+    dt_lines: list[str] = []
     head = "【114・物件一次判定】Bレーン（要人判断）— 要あなたの判断"
     if pre:
-        from jarvis_property_gate_precheck import card_sections, view_deal
+        from jarvis_property_gate_precheck import card_sections, deal_type_line, view_deal
+
+        if pre.get("deal_type"):  # 元付か（12/24 松野さん「元付との調整のほうが確度高い」）。判断軸のすぐ下に1行
+            dt_lines = [f"*取引態様*　{deal_type_line(pre['deal_type'], short=True)}"]
 
         deal = view_deal(deal, pre)
         pre_lines = [*card_sections(pre), ""]
@@ -1490,6 +1494,7 @@ def format_b_card(
         f"理由：{lane.get('reason')} ・ listen={lane.get('listen') or '—'}",
         f"*判断軸*　土地値率 {land_s} ／ 利回り {y_all}",
         f"*ハザード*　{haz_status}",
+        *dt_lines,
         "",
         *pre_lines,
         *format_judgment_card(deal, rows),
