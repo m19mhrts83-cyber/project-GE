@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """判断 DM のボタンで押された選択を、Orca のボットへ届ける（2026-12-09・試行）。
 
-`orca bot item comment` はボットのチャットからしか打てない（precheck やターミナルからは断られる）。
+`orca bot item comment` はボットのチャットからしか打てない（precheck やターミナルからは断られる。
+precheck は Orca 1.4.323 から、その定時のボットとして動くので打てる見込み → 下の deliver が使える）。
 そこで 2 段にする:
   1. check（AI なし・ボットの定時 automation の --precheck）:
        watch_ask_picks にこのボットの未届けがあれば exit 0（回を起こす）、無ければ exit 1（回を飛ばす）

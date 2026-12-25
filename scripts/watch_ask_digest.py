@@ -6,7 +6,8 @@ watch_ask_post.py は既定で問いを待ち行列（.jarvis_state/watch_ask/qu
 
   send       待ち行列に 1 件以上ある時だけ 1 通送る（0 件なら何もしない）。5 問まで・古い順。
              同じアイテムの問いが 2 つ以上あれば新しい方だけ。夜 23:00〜7:00 は送らず 7:00 の回にまとめる。
-             orca slack post はボットのチャット／定時の回からしか打てない（launchd・precheck からは断られる）
+             orca slack post はボットのチャット／定時の回からしか打てない（launchd・precheck からは断られる。
+             precheck は Orca 1.4.323 からボットとして動くので打てる見込み。入れ替え後に確かめるまで今の形のまま）
   precheck   定時の --precheck 用（AI なし）。送る物がある時だけ exit 0＝大佐の回を起こす。無ければ exit 1
   reply      まとめ DM への返事「A1 B2」「Aは1、Bは2」「エーいち」を読み、各問いの答えを watch_ask_picks へ入れる
              （ボタンと同じ道。各ボットの既存の受け取り定時がアイテムへコメントする）。
