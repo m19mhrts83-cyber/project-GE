@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-26T05:25:58+09:00",
+  "updated": "2026-12-26T07:01:52+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -285,7 +285,7 @@
     "does": "室をまたぐ件・原因が深い件・指示の割り振り・どの室にも属さない定時の仕事。エージェントの道具の使いこなしとプログラムの組み方を深く検討する"
   },
   "orca_bots": {
-    "exported_at": "2026-12-19T08:31:36+09:00",
+    "exported_at": "2026-12-26T07:01:52+09:00",
     "source": "config/orca_bots.json（Mac で orca bot list を書き出し）",
     "bots": [
       {
@@ -406,6 +406,16 @@
         "kind": "captain",
         "room": "800",
         "room_name": "俯瞰UI・投影更新室",
+        "paused": false
+      },
+      {
+        "code": "999",
+        "name": "☆999スーパーバイザー_アルテイシア",
+        "nickname": "アルテイシア",
+        "area": "スーパーバイザー",
+        "kind": "other",
+        "room": "",
+        "room_name": "",
         "paused": false
       }
     ],
