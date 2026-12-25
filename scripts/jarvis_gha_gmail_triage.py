@@ -218,6 +218,8 @@ def only_new_rows(rows: list[dict[str, Any]], have_ids: set[str], have_gids: set
 def push_rows(rows: list[dict[str, Any]]) -> int:
     from supabase import create_client
 
+    from jarvis_triage_payload import keep_remote_payload
+
     url = (os.environ.get("JARVIS_SUPABASE_URL") or "").strip()
     key = (os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
     if not url or not key:
@@ -235,6 +237,8 @@ def push_rows(rows: list[dict[str, Any]]) -> int:
         rid = row["id"]
         if rid in remote_map and row.get("status") == "pending":
             row["status"] = remote_map[rid]
+    # upsert は payload を丸ごと差し替えるので、116 の投稿済みの印などを引き継ぐ
+    keep_remote_payload(sb, rows)
     n = 0
     for i in range(0, len(rows), 40):
         chunk = rows[i : i + 40]
