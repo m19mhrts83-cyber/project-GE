@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-26T00:27:26+09:00",
+  "updated": "2026-12-26T05:25:58+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -5794,8 +5794,8 @@
           {
             "id": "human",
             "on": true,
-            "detail": "空室の一言「◯◯の△号室が空く」→ `vacancy_flyer.py start --property … --room …`（README）",
-            "raw": "人が頼む: 空室の一言「◯◯の△号室が空く」→ `vacancy_flyer.py start --property … --room …`（README）"
+            "detail": "素材の点検の試運転（§6b。定時は未登録・Q2） / 空室の一言「◯◯の△号室が空く」→ `vacancy_flyer.py start --property … --room …`（README）",
+            "raw": "人が頼む: 素材の点検の試運転（§6b。定時は未登録・Q2）"
           },
           {
             "id": "schedule",
