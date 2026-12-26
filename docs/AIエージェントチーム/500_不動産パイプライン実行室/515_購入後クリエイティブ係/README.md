@@ -5,10 +5,10 @@
 | 項目 | 内容 |
 |---|---|
 | ID | 515 |
-| 役割 | S10–S13（MAP/マイソク等）のDrive・Prompt同期点検 |
-| 報告 | #ops |
-| 状態 | 候補（2026-12-26 試運転版あり・定時なし） |
-| 試運転 | `python3 scripts/jarvis_post_purchase_creative_trial_515.py trial`（手順は CLAUDE.md §6b） |
+| 役割 | 空室の募集で使う写真と紹介文の足りない所を点検して、撮影の指示を作る |
+| 報告 | 直しがある時 #report、読めない・書けない時 #ops |
+| 状態 | 運用（2026-12-26〜・定時なし・手で呼ぶ） |
+| 点検 | 下の「空室の下書きの後」（手順は CLAUDE.md §6b） |
 
 ## AIオートメーション（作業フロー）
 
@@ -29,7 +29,13 @@
 cd ~/git-repos && VACANCY_NOTICE_CONFIG="$(ls ~/Library/CloudStorage/OneDrive-*/*/*/*/_道具_空室から募集図面_*/notice_config.json | tail -1)" ~/selenium_env/venv/bin/python scripts/vacancy_flyer.py start --property 物件名 --room 号室
 ```
 
-下書きの「要確認」と飾りの確認（工程3）:
+空室の下書き（`start`／rental-visuals の手順）ができた後は、続けて素材の点検を1回呼ぶ（515・定時なし。直しがあれば facts の新しい版に記録して `#report`）:
+
+```bash
+cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_post_purchase_creative_trial_515.py run --apply --post
+```
+
+下書きの「要確認」と飾りの確認（工程3。facts は一番新しい版を指定する）:
 
 ```bash
 cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/vacancy_flyer.py check --facts 募集チラシ/facts/facts_号室_日付.json

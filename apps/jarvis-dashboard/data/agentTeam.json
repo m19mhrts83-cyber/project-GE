@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-26T07:01:52+09:00",
+  "updated": "2026-12-26T17:44:35+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -11,11 +11,11 @@
     "share_id": "uksxiDIzE1AEckKH"
   },
   "counts": {
-    "候補": 12,
+    "候補": 11,
     "設計中": 7,
     "製作中": 4,
     "運用確認": 10,
-    "運用": 8,
+    "運用": 9,
     "停止": 9
   },
   "genres": [
@@ -5745,17 +5745,17 @@
       "department_name": "不動産パイプライン実行室",
       "genre_id": "property",
       "genre_name": "物件",
-      "status": "候補",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "⚪",
-      "report": "ops",
-      "trigger": "時間",
-      "schedule": "点検ずらす",
+      "status_icon": "🟢",
+      "report": "report",
+      "trigger": "人依頼",
+      "schedule": "定時なし（空室の下書きの後に手で呼ぶ）",
       "tool_assigned": "gencode",
       "tool_fit": "B",
-      "tool_notes": "購入後クリエイティブ点検",
-      "note": "",
-      "summary": "S10–S13（MAP/マイソク等）のDrive・Prompt同期点検",
+      "tool_notes": "募集素材の点検。正本 jarvis_post_purchase_creative_trial_515.py。読めない・書けない時は",
+      "note": "2026-12-26 試運転3回の後、松野さんが Q1〜Q7 おすすめ全部で本番へと決定し運用へ（運用確認14日は置いていない）",
+      "summary": "空室の募集で使う写真と紹介文の足りない所を点検して、撮影の指示を作る",
       "flow_summary": "",
       "builder_tag": "〔Grok:S10–S13〕",
       "mixup_kind": "mac_twin",
@@ -5804,8 +5804,8 @@
           {
             "id": "human",
             "on": true,
-            "detail": "素材の点検の試運転（§6b。定時は未登録・Q2） / 空室の一言「◯◯の△号室が空く」→ `vacancy_flyer.py start --property … --room …`（README）",
-            "raw": "人が頼む: 素材の点検の試運転（§6b。定時は未登録・Q2）"
+            "detail": "空室の下書きができた後に素材の点検を手で呼ぶ（§6b。定時は作らない・Q2） / 空室の一言「◯◯の△号室が空く」→ `vacancy_flyer.py start --property … --room …`（README）",
+            "raw": "人が頼む: 空室の下書きができた後に素材の点検を手で呼ぶ（§6b。定時は作らない・Q2）"
           },
           {
             "id": "schedule",
@@ -5833,18 +5833,26 @@
         ],
         "trigger_kinds_label": "人依頼 · 時間 · イベント",
         "triggers_filled": true,
-        "when": "点検ずらす",
-        "registry_trigger": "時間",
-        "registry_schedule": "点検ずらす",
-        "primary_report": "ops",
+        "when": "定時なし（空室の下書きの後に手で呼ぶ）",
+        "registry_trigger": "人依頼",
+        "registry_schedule": "定時なし（空室の下書きの後に手で呼ぶ）",
+        "primary_report": "report",
         "report_channels": [
+          "report",
           "ops",
           "consult"
         ],
         "reports": [
           {
-            "kind": "完了報告",
-            "destination": "Slack `#ops`",
+            "kind": "素材の点検で直しがある",
+            "destination": "Slack `#report`（`--post` の時だけ・件数だけ・直しが無い回は出さない）",
+            "channels": [
+              "report"
+            ]
+          },
+          {
+            "kind": "素材の点検で読めない・書けない",
+            "destination": "Slack `#ops`（`--post` の時だけ）",
             "channels": [
               "ops"
             ]
@@ -14043,7 +14051,7 @@
             {
               "id": "515",
               "name": "購入後クリエイティブ係",
-              "status": "候補"
+              "status": "運用"
             }
           ],
           "leads": [

@@ -1,7 +1,7 @@
 # 購入後クリエイティブ係
 
 ID: **515**。部門: 不動産パイプライン実行室（500）。  
-Grok S系の **Mac側検収・適用・停滞見回り**（調査本文の再発明はしない）。2026-12-26 試運転版（dry-run）あり。
+Grok S系の **Mac側検収・適用・停滞見回り**（調査本文の再発明はしない）。募集素材の点検は 2026-12-26 から運用（Q1〜Q7 確定）。
 
 ## AIオートメーション（作業フロー）
 
@@ -17,14 +17,13 @@ Grok S系の **Mac側検収・適用・停滞見回り**（調査本文の再発
 
 ## 1. 役割
 
-- やること: S10–S13（MAP/マイソク等）のDrive・Prompt同期点検（受け持ちの範囲は未決 Q1）
-- やること（2026-12-26・試運転）: 募集の facts・写真の枠・紹介文の不足を点検し、撮影の指示を作る（§6b）
+- やること（2026-12-26〜・運用）: 空室の募集の facts・写真の枠・紹介文の不足を点検し、撮影の指示を作る（§6b）。点検の正本は空室の下書きで作る facts（OneDrive）だけ（Q1）
 - やること（2026-12-19〜・試作）: 空室が出たら、物件の事実1枚（facts.json）から募集図面 pptx と周辺MAP（OSM 白地図）の下書きを作る。フローと道具は [`空室募集図面_フロー_20261219.md`](./空室募集図面_フロー_20261219.md)（`scripts/vacancy_flyer.py`・`scripts/vacancy_notice_detect.py`）
 - やらないこと: 対外送信の無断実行／Grok調査の丸写し再実装／秘密の再掲
 
 ## 2. 動き出す合図
 
-- [x] 人が頼む: 素材の点検の試運転（§6b。定時は未登録・Q2）
+- [x] 人が頼む: 空室の下書きができた後に素材の点検を手で呼ぶ（§6b。定時は作らない・Q2）
 - [x] 人が頼む: 空室の一言「◯◯の△号室が空く」→ `vacancy_flyer.py start --property … --room …`（README）
 - [x] 時間: 毎日 8:10・18:10 に解約通知メールの見張り（launchd `com.matsunoma.jarvis.vacancy-notice-515`。2026-12-19 22:48 登録済み・松野さん了承）
 - [x] 何かが届いたら: 管理会社の解約通知メール（上の定時で見る。当たりだけ `#ai-hub` に1行＋下書き）
@@ -45,7 +44,8 @@ Grok S系の **Mac側検収・適用・停滞見回り**（調査本文の再発
 
 | 種別 | 行き先 |
 |---|---|
-| 完了報告 | Slack `#ops` |
+| 素材の点検で直しがある | Slack `#report`（`--post` の時だけ・件数だけ・直しが無い回は出さない） |
+| 素材の点検で読めない・書けない | Slack `#ops`（`--post` の時だけ） |
 | 空室検知の当たり | Slack `#ai-hub` に1行（物件・号室・種類・受信日だけ。外れは出さない） |
 | 要判断 | Slack `#consult` |
 
@@ -68,25 +68,41 @@ Grok S系の **Mac側検収・適用・停滞見回り**（調査本文の再発
 
 - 空室 → 募集図面・周辺MAP: [`空室募集図面_フロー_20261219.md`](./空室募集図面_フロー_20261219.md)。物件のデータ（facts・型の設定・見張りの設定）は OneDrive の物件フォルダ／`_道具_空室から募集図面_20261219/`。リポに物件名・金額を書かない
 
-### 6b. 試運転（dry-run・読むだけ）
+### 6b. 素材の点検（運用）
+
+空室の下書き（`vacancy_flyer.py start`）ができた後に呼ぶ。
 
 ```bash
-cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_post_purchase_creative_trial_515.py trial
-~/selenium_env/venv/bin/python scripts/jarvis_post_purchase_creative_trial_515.py status
-python3 scripts/jarvis_post_purchase_creative_trial_515.py trial --sample   # 架空の値
+cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_post_purchase_creative_trial_515.py run --apply --post
 ```
 
-- 読む: `notice_config.json` の `flyer_dir/facts/`（部屋ごとに新しい物）。台帳は読まない
-- 送信・削除・facts と台帳への書き込み・ログイン・AI 呼び出しはしない
+```bash
+cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_post_purchase_creative_trial_515.py run      # 見るだけ（書かない・送らない）
+~/selenium_env/venv/bin/python scripts/jarvis_post_purchase_creative_trial_515.py status
+python3 scripts/jarvis_post_purchase_creative_trial_515.py run --sample   # 架空の値（書かない・送らない）
+```
+
+- 読む: `notice_config.json` の `flyer_dir/facts/`（部屋ごとに日付・版が一番新しい物）。台帳は読まない
+- 要る写真は7か所（居室・キッチン・浴室・トイレ・洗面・収納・玄関・Q3）。広告の表現は語の一覧だけで、最後は人が見る（Q4）
+- `--apply`: 直しがある部屋と点検結果が変わった部屋に、facts の新しい日付の版（同じ日は `-2`・`-3`）を足し、点検の記録 `_check_515` を書く。元の版は残す（Q6）。以後の手直しは一番新しい版にする
+- `--post`: 直しがある時だけ `#report`、読めない・書けない時は `#ops`（Q7）
+- 削除・台帳と図面の書き換え・ログイン・AI 呼び出しはしない
 - 記録: `~/.jarvis_state/515/`（runs・daily_log.jsonl・latest.json・outputs/<run_id>/shooting_NN.md）
-- 停止: `JARVIS_CREATIVE_515_DISABLE=1`／戻し方: 定時を登録していないので、実行しないだけ
+- 停止: `JARVIS_CREATIVE_515_DISABLE=1`／戻し方: 定時は無いので呼ばないだけ。書き足した版は元の版が残っているので、要らなければ人が外す
 - 相手の環境で変える所: 設定の場所（`VACANCY_NOTICE_CONFIG`）・記録の場所（`CREATIVE515_STATE_DIR`）。要る物: Python 3.9 以上だけ
+
+### 6c. 紹介文の直し案（松野さんが頼んだ時だけ・Q5）
+
+1. 定額枠の AI（この会話）がその部屋の一番新しい facts を読み、3案をチャットに出す。事実に無いことは足さない
+2. 松野さんが採った案だけを json にする（置き場はリポの外）: `{"room": "号室", "text": {"catch": "…"}}`。差し替えられるのは catch・headline・subcatch・bubble。同じ号室が複数ある時は `"property"` も書く
+3. `run --apply --adopt <json>` で新しい版に書く。採った文に語の一覧の語があれば要約に出るので、人が見る
 
 ## 7. 改善ログ
 
 | 日付 | 内容 |
 |---|---|
 | 2026-10-09 | Phase C スタブ作成（ID 515） |
+| 2026-12-26 | 運用へ。Q1〜Q7 確定（松野さん「おすすめ全部で本番へ」）。`--apply`・`--adopt`・`--post` を追加（既定は dry-run） |
 | 2026-12-26 | 試運転版（dry-run）と flow.json の埋め直し・未決 Q1〜Q7（アイテム520） |
 | 2026-12-19 | 夜: PR #1146 マージ、launchd 登録（8:10・18:10）。試し1回は当たりなし・投稿なし・exit 0（松野さん了承） |
 | 2026-12-19 | 夕: 第一報は「両方」（メール検知＋一言）。`start`（一言の入口）、検知 8:10・18:10 → 当たりだけ #ai-hub に1行＋下書き（launchd は未登録）。飾りの絵を facts で選ぶ（書かなければ外す） |
