@@ -2,14 +2,14 @@
   "schema_version": 1,
   "agent_id": "515",
   "flow_id": "515-from-flowforge",
-  "title": "購入後物件の募集素材および表現点検ワークフロー（FlowForge から移した下書き）",
-  "version": "2026-12-26 第2稿（試運転・未決 Q1〜Q7）",
+  "title": "購入後物件の募集素材および表現点検ワークフロー",
+  "version": "2026-12-26 第3稿（運用・Q1〜Q7 確定）",
   "reference_date": "2026-12-26",
-  "purpose": "空室の募集に使う事実（facts）・写真の枠・紹介文の足りない所を点検し、撮影の指示を作る。試運転は読むだけで AI を呼ばない。募集図面そのものを作る流れは別（空室募集図面_フロー_20261219.md）。",
+  "purpose": "空室の募集に使う事実（facts）・写真の枠・紹介文の足りない所を点検し、撮影の指示を作る。空室の下書きができた後に手で呼ぶ。スクリプトは AI を呼ばない。募集図面そのものを作る流れは別（空室募集図面_フロー_20261219.md）。",
   "plain": {
     "one_line": "空いた部屋の募集で使う写真と紹介文の足りない所を点検して、撮影の指示を作る係。",
     "when": [
-      "今は手で試すだけ（決まった時刻は未定）"
+      "空いた部屋の募集の下書きができた後に、手で呼ぶ"
     ],
     "looks_at": [
       "募集図面の元になる部屋の事実（facts）",
@@ -18,15 +18,15 @@
     ],
     "outputs": [
       "直しがある所の件数の記録と撮影の指示",
-      "決まった後は Slack へ（試運転は送らない）"
+      "指定した時だけ、部屋の事実の新しい版への書き足しと Slack の知らせ"
     ],
     "owner_judges": [
       "誰に向けて訴えるか・追加で撮影するか・どの案を採るか"
     ]
   },
-  "state": "draft",
-  "confirmed_by": "",
-  "confirmed_at": "",
+  "state": "confirmed",
+  "confirmed_by": "松野さん",
+  "confirmed_at": "2026-12-26",
   "source": {
     "kind": "flow.json",
     "note": "2026-12-06 の FlowForge 機械変換を、実物（vacancy_flyer.py・facts）と照合して埋め直した。以後はこの flow.json が正"
@@ -75,12 +75,12 @@
       "source_id": "515-FF-start",
       "number": 1,
       "lane": "main",
-      "title": "手で起動する（定時は未定）",
+      "title": "空室の下書きができた後に手で呼ぶ",
       "actor": "人",
       "runtime_ai": false,
       "source_kind": "start",
-      "executor": "人 → scripts/jarvis_post_purchase_creative_trial_515.py trial",
-      "trigger": "人が頼む",
+      "executor": "人 → scripts/jarvis_post_purchase_creative_trial_515.py run",
+      "trigger": "空室の下書きができた後に人が呼ぶ（定時は作らない）",
       "input": "停止指定 JARVIS_CREATIVE_515_DISABLE",
       "process": "run_id を付けて始める。停止指定があれば何もしない",
       "output": "run の記録",
@@ -89,14 +89,14 @@
       "success": "run が始まる",
       "partial": "—",
       "failure": "停止指定は skipped",
-      "decision": "Q2 未決: いつ起動するか（下書きは毎日15:30）",
-      "implementation": "試運転",
-      "confirmed": "提案",
+      "decision": "Q2=A: 空室の下書きの後に手で呼ぶ",
+      "implementation": "手動",
+      "confirmed": "確定（Q2=A・2026-12-26 松野さん）",
       "run_state": "確認済",
-      "evidence": "定時は登録していない（2026-12-26）",
+      "evidence": "定時は登録していない",
       "plain_title": "手で起動する",
-      "mark": "仮置き（黄）",
-      "mark_reason": "起動の時刻は未定（Q2）"
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n02",
@@ -110,21 +110,21 @@
       "executor": "scripts/jarvis_post_purchase_creative_trial_515.py（vacancy_flyer.py を再利用）",
       "trigger": "n01",
       "input": "notice_config.json の flyer_dir/facts/facts_<号室>_<日付>.json（部屋ごとに新しい物）",
-      "process": "読むだけ。台帳（/realestate/deals）は読まない",
+      "process": "読むだけ。部屋ごとに日付（同じ日は版）が一番新しい物。台帳（/realestate/deals）は読まない",
       "output": "点検する部屋の一覧",
       "screen": "なし",
       "report": "なし",
       "success": "読めた",
       "partial": "一部のフォルダ・facts が読めない",
       "failure": "設定が無い・facts が0件",
-      "decision": "Q1 未決: 点検の対象の正本は何か",
-      "implementation": "試運転",
-      "confirmed": "一部確認",
+      "decision": "Q1=A: 正本は空室の facts だけ",
+      "implementation": "稼働",
+      "confirmed": "確定（Q1=A・2026-12-26 松野さん）",
       "run_state": "確認済",
-      "evidence": "OneDrive の設定と facts を読めることを 2026-12-26 に確認",
+      "evidence": "OneDrive の実物の facts で 2026-12-26 の試運転を確認",
       "plain_title": "募集の事実と写真を読む",
-      "mark": "未決（赤）",
-      "mark_reason": "対象の正本が未決（Q1）"
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n03",
@@ -145,14 +145,14 @@
       "success": "点検できた",
       "partial": "読めた部屋だけ点検",
       "failure": "点検する部屋が無い",
-      "decision": "Q3 未決: 要る写真の場所／Q4 未決: 表現の点検の仕方",
-      "implementation": "試運転",
-      "confirmed": "提案",
+      "decision": "Q3=A: 要る写真は7か所／Q4=A: 表現は語の一覧だけで最後は人",
+      "implementation": "稼働",
+      "confirmed": "確定（Q3=A・Q4=A・2026-12-26 松野さん）",
       "run_state": "確認済",
-      "evidence": "要る場所と語の一覧は仮の値",
+      "evidence": "2026-12-26 の試運転（実物の facts）",
       "plain_title": "写真と文の過不足を点検する",
-      "mark": "未決（赤）",
-      "mark_reason": "要る写真（Q3）と表現の点検（Q4）が未決"
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n04",
@@ -166,7 +166,7 @@
       "executor": "scripts/jarvis_post_purchase_creative_trial_515.py",
       "trigger": "n03",
       "input": "点検結果",
-      "process": "~/.jarvis_state/515/runs に書く。台帳・facts へは書かない",
+      "process": "~/.jarvis_state/515/runs に書く（facts への書き足しは n08）",
       "output": "runs/<run_id>.json・daily_log.jsonl",
       "screen": "なし",
       "report": "なし",
@@ -174,20 +174,20 @@
       "partial": "—",
       "failure": "書けない（終了コードで分かる）",
       "decision": "",
-      "implementation": "試運転",
-      "confirmed": "提案",
+      "implementation": "稼働",
+      "confirmed": "確定（Q6=A・2026-12-26 松野さん）",
       "run_state": "確認済",
       "evidence": "2026-12-26 の run の記録",
       "plain_title": "点検の結果を記録する",
-      "mark": "仮置き（黄）",
-      "mark_reason": "記録先は手元だけの仮置き（Q6）"
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n05",
       "source_id": "515-FF-node_rev01",
       "number": 5,
       "lane": "main",
-      "title": "人が結果と方針を確かめる",
+      "title": "人が結果を見て決める",
       "actor": "人",
       "runtime_ai": false,
       "source_kind": "human/human",
@@ -203,40 +203,40 @@
       "failure": "未回答は保留",
       "decision": "訴える相手・追加で撮るか・どの案を採るか",
       "implementation": "手動",
-      "confirmed": "提案",
+      "confirmed": "確定（Q4=A・Q5=B・2026-12-26 松野さん）",
       "run_state": "未実行",
-      "evidence": "下書きの工程のまま。記録の型は未定",
+      "evidence": "チャットか音声で決める",
       "plain_title": "人が結果と方針を確かめる",
-      "mark": "仮置き（黄）",
-      "mark_reason": "確かめ方の型は未定"
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n06",
       "source_id": "515-FF-node_gen01",
       "number": 6,
       "lane": "sub_gen_update",
-      "title": "紹介文の直し案を作る",
+      "title": "頼まれた時だけ紹介文の直し案を作る",
       "actor": "AI",
       "runtime_ai": true,
       "source_kind": "claude/think",
-      "executor": "未定（試運転では動かさない）",
-      "trigger": "n05 で直すと決めた時",
+      "executor": "定額枠の AI（松野さんが頼んだ時のチャット。定時では呼ばない）",
+      "trigger": "n05 で松野さんが直し案を頼んだ時",
       "input": "facts の文・特徴",
       "process": "3案を作る。facts の文は上書きしない",
-      "output": "直し案",
+      "output": "直し案（チャットに出す）。採った案は json にする",
       "screen": "なし",
       "report": "なし",
       "success": "3案できた",
       "partial": "—",
       "failure": "作れない",
-      "decision": "Q5 未決: 直し案を作るか・誰が作るか",
-      "implementation": "未着手",
-      "confirmed": "提案",
+      "decision": "Q5=B: 頼んだ時だけ定額枠の AI",
+      "implementation": "手動",
+      "confirmed": "確定（Q5=B・2026-12-26 松野さん）",
       "run_state": "未実行",
-      "evidence": "AI を呼ぶ実装は無い",
+      "evidence": "手順は CLAUDE.md §6c。まだ頼まれていない",
       "plain_title": "紹介文の直し案を作る",
-      "mark": "未決（赤）",
-      "mark_reason": "作るか・誰が作るかが未決（Q5）"
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n07",
@@ -258,41 +258,41 @@
       "partial": "—",
       "failure": "書けない",
       "decision": "",
-      "implementation": "試運転",
-      "confirmed": "提案",
+      "implementation": "稼働",
+      "confirmed": "確定（Q3=A・2026-12-26 松野さん）",
       "run_state": "確認済",
       "evidence": "2026-12-26 の試運転で出力",
       "plain_title": "撮影の指示を作る",
-      "mark": "仮置き（黄）",
-      "mark_reason": "撮り方の文は仮"
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n08",
       "source_id": "515-FF-node_post01",
       "number": 8,
       "lane": "sub_gen_update",
-      "title": "採った案を記録に反映する",
+      "title": "点検結果と採った案を facts の新しい版に書く",
       "actor": "プログラム",
       "runtime_ai": false,
       "source_kind": "tool/mcp",
-      "executor": "未定（試運転では動かさない）",
-      "trigger": "n05・n06 で採った時",
-      "input": "採った案",
-      "process": "反映先へ新しい版で書く（上書きしない）",
-      "output": "反映した版",
-      "screen": "未定",
+      "executor": "scripts/jarvis_post_purchase_creative_trial_515.py run --apply（採った案は --adopt）",
+      "trigger": "--apply を付けた時（直しがある部屋・結果が変わった部屋・採った案がある部屋）",
+      "input": "点検結果・採った案の json",
+      "process": "facts の新しい日付の版を足す（同じ日は -2, -3…）。元の版は上書きしない。--apply が無ければ予定の件数だけ",
+      "output": "facts_<号室>_<日付>[-版].json の点検の記録（_check_515）と採った文",
+      "screen": "なし",
       "report": "なし",
-      "success": "反映して読み直せた",
-      "partial": "保存はできたが画面で見えるか未確認",
-      "failure": "書けない",
-      "decision": "Q6 未決: どこへ反映するか",
-      "implementation": "未着手",
-      "confirmed": "提案",
+      "success": "書いて読み直せた",
+      "partial": "一部の部屋が書けない",
+      "failure": "書けない・採った案の部屋が1つに決まらない（何も書かない）",
+      "decision": "Q6=A: facts の新しい版に書く",
+      "implementation": "試運転",
+      "confirmed": "確定（Q6=A・2026-12-26 松野さん）",
       "run_state": "未実行",
-      "evidence": "実装していない",
-      "plain_title": "採った案を記録に反映する",
-      "mark": "未決（赤）",
-      "mark_reason": "反映先が未決（Q6）"
+      "evidence": "単体テスト。実物への書き出しは未実行",
+      "plain_title": "点検結果と採った案を記録に書き足す",
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n09",
@@ -303,24 +303,24 @@
       "actor": "プログラム",
       "runtime_ai": false,
       "source_kind": "end",
-      "executor": "scripts/jarvis_post_purchase_creative_trial_515.py（文面を作るだけ）",
+      "executor": "scripts/jarvis_post_purchase_creative_trial_515.py run --post（jarvis_slack_webhook_post.py）",
       "trigger": "n07 の後／n02 の失敗",
       "input": "件数の要約（物件名・金額なし）",
-      "process": "出すはずの文面を記録する。送らない",
-      "output": "would_post の文面",
+      "process": "直しがある時は #report、読めない・書けない時は #ops。件数だけ。--post が無ければ文面を記録するだけ",
+      "output": "Slack の1投稿",
       "screen": "なし",
-      "report": "Slack（試運転は送らない）",
-      "success": "送る決まりの後は投稿できた",
+      "report": "Slack #report／#ops",
+      "success": "投稿できた（直しが無い回は出さない）",
       "partial": "—",
       "failure": "投稿できない",
-      "decision": "Q7 未決: いつ・どこへ出すか",
+      "decision": "Q7=A: 直しがある時だけ #report、読めない時は #ops",
       "implementation": "試運転",
-      "confirmed": "提案",
+      "confirmed": "確定（Q7=A・2026-12-26 松野さん）",
       "run_state": "確認済",
-      "evidence": "送信はしていない",
+      "evidence": "単体テスト。実送信は未実行",
       "plain_title": "結果を Slack で知らせる",
-      "mark": "未決（赤）",
-      "mark_reason": "報告の出し方が未決（Q7）"
+      "mark": "",
+      "mark_reason": ""
     }
   ],
   "edges": [
@@ -329,84 +329,91 @@
       "to": "n02",
       "condition": "停止指定なし",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n02",
       "to": "n03",
       "condition": "点検する部屋がある",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n03",
       "to": "n04",
       "condition": "",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n04",
       "to": "n05",
       "condition": "直しがある",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n05",
       "to": "n06",
-      "condition": "文を直すと決めた",
+      "condition": "直し案を頼んだ",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n05",
       "to": "n07",
       "condition": "写真を撮ると決めた（試運転は不足があれば下書きを作る）",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n06",
       "to": "n08",
       "condition": "案を採った",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n07",
       "to": "n09",
-      "condition": "",
+      "condition": "--post を指定",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n08",
       "to": "n09",
       "condition": "",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
+    },
+    {
+      "from": "n04",
+      "to": "n08",
+      "condition": "--apply を指定（点検結果を書く）",
+      "kind": "branch",
+      "status": "確定"
     },
     {
       "from": "n04",
       "to": "n09",
-      "condition": "直しが無い",
+      "condition": "直しが無い（知らせない）",
       "kind": "branch",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n02",
       "to": "n09",
       "condition": "読めない・0件（失敗として報告）",
       "kind": "branch",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n05",
       "to": "n03",
       "condition": "今回の取り直し: 写真や facts を足した",
       "kind": "retry",
-      "status": "提案",
+      "status": "確定",
       "max_retry": 1,
       "stop_condition": "1回直しても残る不足は保留にする"
     },
@@ -415,7 +422,7 @@
       "to": "n03",
       "condition": "次回の基準: 本人が採用した見方を点検の項目に足す",
       "kind": "next_run",
-      "status": "提案"
+      "status": "確定"
     }
   ],
   "decided": [
@@ -475,6 +482,13 @@
       "date": "2026-12-26",
       "by": "Claude（アイテム520・余り枠③）",
       "change": "FlowForge の機械変換 n01〜n09 を実物と照合して埋め直し。試運転版を追加。未決 Q1〜Q7（本人の決定は未）"
+    },
+    {
+      "date": "2026-12-26",
+      "by": "Claude Code（515 の作業者）",
+      "change": "Q1〜Q7 を確定して運用へ。--apply（facts の新しい版）・--adopt・--post を追加。既定は dry-run のまま",
+      "decided_by": "松野さん（2026-12-26 おすすめ Q1〜Q7 全部で本番へ）",
+      "why": "試運転3回がそろった（ok・失敗0・送信0・反映0）ため"
     }
   ],
   "decisions": [
@@ -491,9 +505,11 @@
       ],
       "recommend": "A（今ある材料で点検でき、二重に持たない）",
       "if_held": "A の形の試運転のまま",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answer_text": "点検の正本は空室の下書きで作る facts（OneDrive）だけ",
+      "answered_where": "大佐経由（おすすめ Q1〜Q7 全部で本番へ）"
     },
     {
       "order": 2,
@@ -508,9 +524,11 @@
       ],
       "recommend": "A（変わらない素材を毎日見ない）",
       "if_held": "手動だけ（定時は登録しない）",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answer_text": "空室の下書きができた後に手で呼ぶ（定時は作らない）",
+      "answered_where": "大佐経由（おすすめ Q1〜Q7 全部で本番へ）"
     },
     {
       "order": 3,
@@ -525,9 +543,11 @@
       ],
       "recommend": "A（水回りの撮り忘れに気づける）",
       "if_held": "仮の7か所",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answer_text": "仮の7か所を正式にする",
+      "answered_where": "大佐経由（おすすめ Q1〜Q7 全部で本番へ）"
     },
     {
       "order": 4,
@@ -542,9 +562,11 @@
       ],
       "recommend": "A（AI の枠を使わず、同じ結果になる）",
       "if_held": "語の一覧を仮で使う",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answer_text": "語の一覧（機械）だけ。最後は人が見る",
+      "answered_where": "大佐経由（おすすめ Q1〜Q7 全部で本番へ）"
     },
     {
       "order": 5,
@@ -559,9 +581,11 @@
       ],
       "recommend": "B（直したい部屋だけ作る）",
       "if_held": "作らない",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "B",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answer_text": "紹介文の直し案は松野さんが頼んだ時だけ定額枠の AI が作る（定時で AI は呼ばない）",
+      "answered_where": "大佐経由（おすすめ Q1〜Q7 全部で本番へ）"
     },
     {
       "order": 6,
@@ -576,9 +600,11 @@
       ],
       "recommend": "A（次の図面づくりがそのまま使う）",
       "if_held": "手元の記録だけ",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answer_text": "採った案と点検結果は facts の新しい日付の版に書く（元の版は残す）",
+      "answered_where": "大佐経由（おすすめ Q1〜Q7 全部で本番へ）"
     },
     {
       "order": 7,
@@ -593,13 +619,17 @@
       ],
       "recommend": "A（報告を増やさず、障害は分かる）",
       "if_held": "送らない",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answer_text": "直しがある時だけ #report、読めない時は #ops",
+      "answered_where": "大佐経由（おすすめ Q1〜Q7 全部で本番へ）"
     }
   ],
   "acceptance": [
-    "読むだけ（送信0・削除0・facts と台帳への書き込み0）",
+    "既定は読むだけ（送信0・削除0・facts と台帳への書き込み0）",
+    "書くのは --apply の時だけで、元の facts は上書きしない",
+    "送るのは --post の時だけ。直しが無い回は出さない",
     "設定が読めない・facts 0件を成功にしない",
     "画面と報告の文面に物件名・号室・金額を入れない"
   ]

@@ -74,7 +74,7 @@ class Trial(Base):
         self.assertEqual(self.run_it(config=self.tmp / "none.json")["status"], "failed")
         r = self.run_it()
         self.assertEqual(r["status"], "failed")
-        self.assertEqual(r["steps"][-1]["would_post"], "#ops")
+        self.assertEqual(r["steps"][-1]["would_post"], ["ops"])
 
     def test_no_material_vs_broken_folder(self):
         self.put(facts())
@@ -108,6 +108,86 @@ class Trial(Base):
         code = m.main(["trial", "--sample", "--state-dir", str(self.state), "--now", NOW.isoformat()])
         self.assertEqual(code, 0)
         self.assertFalse((self.state / "latest.json").exists())
+
+
+class ApplyAndPost(Base):
+    def setUp(self):
+        super().setUp()
+        self.sent = []
+
+    def poster(self, channel, text):
+        self.sent.append((channel, text))
+        return True
+
+    def versions(self):
+        return sorted(p.name for p in self.fdir.glob("facts_*.json"))
+
+    def adopt(self, **data):
+        p = self.tmp / "adopt.json"
+        p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        return p
+
+    def test_default_writes_and_sends_nothing(self):
+        self.put(facts(catch=None))
+        r = self.run_it(poster=self.poster)
+        self.assertEqual(self.versions(), ["facts_101_20261220.json"])
+        self.assertEqual((self.sent, r["summary"]["written"], r["summary"]["planned_versions"]), ([], 0, 1))
+        self.assertEqual(r["steps"][-1]["would_post"], ["report"])
+
+    def test_apply_adds_version_and_keeps_original(self):
+        p = self.put(facts(catch=None))
+        before = p.read_bytes()
+        r = self.run_it(apply=True)
+        self.assertEqual((r["status"], r["summary"]["written"]), ("ok", 1))
+        self.assertEqual(p.read_bytes(), before)
+        new = json.loads((self.fdir / "facts_101_20261226.json").read_text(encoding="utf-8"))
+        self.assertEqual(new["_check_515"]["check"]["missing_text"], ["catch"])
+        # 同じ結果なら版を増やさない
+        self.assertEqual(self.run_it(apply=True)["summary"]["written"], 0)
+
+    def test_same_day_version_is_picked_up(self):
+        p = self.put(facts(catch=None), "facts_101_20261226.json")
+        before = p.read_bytes()
+        self.run_it(apply=True, adopt=self.adopt(room="101", text={"catch": "採った文"}))
+        self.assertEqual(p.read_bytes(), before)
+        new = self.fdir / "facts_101_20261226-2.json"
+        self.assertEqual(json.loads(new.read_text(encoding="utf-8"))["flyer"]["catch"], "採った文")
+        self.assertEqual(m.latest_per_room(self.fdir), [new])
+        self.assertEqual(m.vf.latest_facts(self.fdir, "101", "20261226"), new)
+        self.assertNotIn("_check_515", m.vf.draft_for_room(json.loads(new.read_text(encoding="utf-8")),
+                                                           "見本荘", "102", "20261227"))
+
+    def test_bad_adopt_writes_nothing(self):
+        self.put(facts(catch=None))
+        for data in ({"room": "999", "text": {"catch": "文"}}, {"room": "101", "text": {"campaign": "文"}}):
+            r = self.run_it(apply=True, adopt=self.adopt(**data))
+            self.assertEqual((r["status"], r["summary"]["written"]), ("failed", 0))
+        self.assertEqual(len(self.versions()), 1)
+
+    def test_post_only_when_issues(self):
+        self.put(facts())
+        self.run_it(post=True, poster=self.poster)
+        self.assertEqual(self.sent, [])
+        self.put(facts(catch=None))
+        r = self.run_it(post=True, poster=self.poster)
+        self.assertEqual([c for c, _t in self.sent], ["report"])
+        self.assertNotIn("見本荘", self.sent[0][1])
+        self.assertEqual(r["summary"]["sent"], 1)
+
+    def test_post_unreadable_goes_to_ops(self):
+        self.put(facts())
+        (self.fdir / "facts_102_20261220.json").write_text("{", encoding="utf-8")
+        self.run_it(post=True, poster=self.poster)
+        self.assertEqual([c for c, _t in self.sent], ["ops"])
+
+    def test_send_failure_is_not_ok(self):
+        self.put(facts(catch=None))
+        r = self.run_it(post=True, poster=lambda c, t: False)
+        self.assertEqual((r["status"], r["summary"]["send_failed"]), ("partial", 1))
+
+    def test_sample_never_writes_or_sends(self):
+        r = self.run_it(sample=True, apply=True, post=True, poster=self.poster)
+        self.assertEqual((r["mode"], r["post"], self.sent, r["summary"]["written"]), ("dry-run", False, [], 0))
 
 
 if __name__ == "__main__":

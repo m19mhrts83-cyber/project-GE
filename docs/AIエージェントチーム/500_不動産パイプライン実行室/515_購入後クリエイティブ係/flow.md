@@ -1,4 +1,4 @@
-# フロー（AIオートメーション／Flowforge 写し）
+# 515 の作業フロー（募集素材の点検）
 
 <!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
 - **フローの正**: [Jarvis ダッシュボード /agent-team/515](https://jarvis-dashboard-amber.vercel.app/agent-team/515)と、このフォルダの [`flow.json`](./flow.json)
@@ -6,22 +6,14 @@
 - 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
 <!-- flow-source:end -->
 
-第2段階（動きの作り込み）の正。編成は第1段階（ビルダー）で先に固める。  
-作り方: [`06_社員の作り方_二段階_20261009.md`](../06_社員の作り方_二段階_20261009.md)
+Q1〜Q7 は確定（2026-12-26 松野さん）。空室→募集図面の流れは別の工程番号（[`空室募集図面_フロー_20261219.md`](./空室募集図面_フロー_20261219.md)）。
 
-- Flowforge 入口: https://flowforge-259747770348.asia-northeast1.run.app/
-- **動きの例**（たたき参考）: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_uGZ3apXgbHVdZJfnuqYA8_QZ
-- この体のフロー名／リンク: （作成後に記入）
-- Scribe（Day2使い方）: https://scribehow.com/o/MUSeldZITVCDSHZxIUBt2g/viewer/Day2__j1qzlxhBQEmPyfIdj9qVxw
-
-## 型（Day2サンプルと同型）
-
-1. 起動（合図）
-2. 取得・確認
-3. まとめ
-4. Slack へ報告
-
-## 手順メモ
-
-（Flowforge の各ノードでやること・使うツールを箇条書き）
-（磨き上げの相談メモ・「ここを検討」もここに残してよい）
+```
+n01 手で呼ぶ[人] → n02 facts を読む[プログラム] → n03 過不足を点検[プログラム] → n04 記録[プログラム]
+n04 ─直しがある→ n05 人が見る[人] ─文を直す→ n06 直し案[AI・頼んだ時だけ] ─採った→ n08 facts の新しい版[プログラム・--apply]
+                               └─写真を撮る→ n07 撮影の指示[プログラム]
+n04 ─ --apply → n08
+n07・n08 ─ --post → n09 Slack[プログラム]（直しあり #report／読めない・書けない #ops）
+n02 ─読めない・0件→ n09（#ops）
+戻り: n05 → n03（今回の取り直し・1回まで）／次回の基準は本人が採用した物だけ n03 へ
+```
