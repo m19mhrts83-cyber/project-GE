@@ -178,18 +178,23 @@ def load_json(path: Path) -> dict[str, Any]:
         return {}
 
 
-def grok_readings(cursor_state: dict[str, Any], base: Path = GROK_DIR) -> list[dict[str, Any]]:
-    """ホークの週枠の読み。測った時刻つき。古くても捨てない（古さを判定するため）。"""
+def grok_readings(cursor_state: dict[str, Any], base: Path = GROK_DIR,
+                  problems: list[str] | None = None) -> list[dict[str, Any]]:
+    """ホークの週枠の読み。測った時刻つき。古くても捨てない（古さを判定するため）。
+    アプリの記録が読めない時は、理由を problems に足す（黙って抜けない・2026-12-26 アイテム440）。"""
     out: list[dict[str, Any]] = []
     try:
         import grok_usage as gu
         # 年齢で切らずに読む（読みの時刻 read_at だけ使い、古さはこちらで判定する）
-        g = gu.read_app_cache(base)
+        g, why = gu.read_app_cache_status(base)
         if g:
             out.append({"source": "Grok Bot アプリ", "used_percent": g["used_percent"],
                         "observed_ts": g["read_at_ts"], "resets_at_ts": g.get("resets_at_ts")})
-    except Exception:
-        pass
+        elif why and problems is not None:
+            problems.append(why)
+    except Exception as e:  # noqa: BLE001
+        if problems is not None:
+            problems.append(f"読む途中で失敗（{type(e).__name__}）")
     pct = cursor_state.get("grok_bot_weekly_pct")
     at = parse_ts(cursor_state.get("auto_fetched_at"))
     if pct is not None and at:
@@ -296,24 +301,45 @@ def judge_cursor_web(st: dict[str, Any], now: float) -> list[dict[str, Any]]:
     return []
 
 
-def judge_grok(readings: list[dict[str, Any]], now: float) -> list[dict[str, Any]]:
+def current_week(readings: list[dict[str, Any]], now: float) -> list[dict[str, Any]]:
+    """回復時刻を過ぎた読み（＝前の週の値）を外す。回復時刻の無い読みは残す。"""
+    return [r for r in readings if not (r.get("resets_at_ts") and r["resets_at_ts"] <= now)]
+
+
+def judge_grok(readings: list[dict[str, Any]], now: float,
+               app_problem: str | None = None) -> list[dict[str, Any]]:
+    pre: list[dict[str, Any]] = []
+    if app_problem:
+        pre.append(alert("fetch:grok", "fetch", "grok",
+                         f"Grok Bot アプリの週枠が読めない（{app_problem}）",
+                         "アプリの更新で記録の形式が変わっていないか、scripts/grok_usage.py の読み方を確かめる"))
     if not readings:
-        return [alert("stale:grok", "stale", "grok", "ホークの週枠の読みが1つも無い",
-                      "Grok Bot アプリを開く（開くと週枠を読み直す）")]
-    g = max(readings, key=lambda x: x["observed_ts"])
+        return pre + [alert("stale:grok", "stale", "grok", "ホークの週枠の読みが1つも無い",
+                            "Grok Bot アプリを開く（開くと週枠を読み直す）")]
+    cur = current_week(readings, now)
+    if not cur:
+        # 前の週の値しか無い。回復直後はアプリを開くまで読みが無いのが普通なので、48時間までは黙る
+        last_reset = max(r["resets_at_ts"] for r in readings)
+        if now - last_reset > GROK_STALE_H * 3600:
+            g = max(readings, key=lambda x: x["observed_ts"])
+            return pre + [alert("stale:grok", "stale", "grok",
+                                f"ホークの今週の週枠の読みが無い（回復 {jst(last_reset)} より前の値だけ。"
+                                f"最後は{g['source']}・{jst(g['observed_ts'])}）",
+                                "Grok Bot アプリを開く（開くと週枠を読み直す）",
+                                observed_at=iso(g["observed_ts"]))]
+        return pre
+    g = max(cur, key=lambda x: x["observed_ts"])
     obs = iso(g["observed_ts"])
     age_h = (now - g["observed_ts"]) / 3600
     if age_h > GROK_STALE_H:
-        return [alert("stale:grok", "stale", "grok",
-                      f"ホークの週枠が{dur_text(age_h * 60)}前の値のまま（{g['source']}・{g['used_percent']:g}%）",
-                      "Grok Bot アプリを開く（開くと週枠を読み直す）", observed_at=obs)]
+        return pre + [alert("stale:grok", "stale", "grok",
+                            f"ホークの週枠が{dur_text(age_h * 60)}前の値のまま（{g['source']}・{g['used_percent']:g}%）",
+                            "Grok Bot アプリを開く（開くと週枠を読み直す）", observed_at=obs)]
     reset = g.get("resets_at_ts")
-    if reset and reset <= now:
-        return []  # 回復済みのはず。次の読みを待つ
     if reset and reset - now < GROK_MUTE_BEFORE_RESET_H * 3600:
-        return []  # 回復前24時間は残量・ペースの知らせを出さない（使い切ってよい）
+        return pre  # 回復前24時間は残量・ペースの知らせを出さない（使い切ってよい）
     remain = 100 - float(g["used_percent"])
-    out: list[dict[str, Any]] = []
+    out: list[dict[str, Any]] = list(pre)
     for line in GROK_REMAIN_STAGES:  # 10 → 20 の順に見る（厳しい方を先に）
         if remain <= line:
             out.append(alert("policy:grok", "policy", "grok",
@@ -324,7 +350,7 @@ def judge_grok(readings: list[dict[str, Any]], now: float) -> list[dict[str, Any
                              cmd="cd ~/git-repos && python3 scripts/agent_handoff_log.py --task S1 --from ホーク "
                                  f"--to Orca --reason '残量{remain:g}%'"))
             break
-    if not out and reset:
+    if len(out) == len(pre) and reset:
         a = pace_alert("grok", "weekly", "週枠", float(g["used_percent"]), reset, now, obs)
         if a:
             out.append(a)
@@ -345,8 +371,9 @@ def judge_screen(now: float, path: Path = LAST_PUSH_PATH) -> list[dict[str, Any]
 
 
 def judge_all(rows: list[dict[str, Any]], cursor_state: dict[str, Any], grok: list[dict[str, Any]],
-              now: float, last_push_path: Path = LAST_PUSH_PATH) -> list[dict[str, Any]]:
-    out = judge_live(rows, now) + judge_cursor_web(cursor_state, now) + judge_grok(grok, now) \
+              now: float, last_push_path: Path = LAST_PUSH_PATH,
+              grok_problem: str | None = None) -> list[dict[str, Any]]:
+    out = judge_live(rows, now) + judge_cursor_web(cursor_state, now) + judge_grok(grok, now, grok_problem) \
         + judge_screen(now, last_push_path)
     seen: dict[str, dict[str, Any]] = {}
     for a in out:
@@ -442,7 +469,10 @@ def post_slack(text: str, *, signal: str, dry_run: bool) -> bool:
 
 
 # ------------------------------------------------------------------ ホークの自動の振り替え（アイテム440）
-def latest_grok(readings: list[dict[str, Any]]) -> dict[str, Any] | None:
+def latest_grok(readings: list[dict[str, Any]], now: float | None = None) -> dict[str, Any] | None:
+    """いちばん新しい読み。now を渡すと、回復時刻を過ぎた（前の週の）読みは選ばない。"""
+    if now is not None:
+        readings = current_week(readings, now)
     return max(readings, key=lambda x: x["observed_ts"]) if readings else None
 
 
@@ -483,7 +513,7 @@ def plan_shift(shift: dict[str, Any] | None, alerts: list[dict[str, Any]], readi
                now: float) -> dict[str, Any]:
     """state を変えずに、今回の自動の一手（交代ログの行・#ai-hub の行・判断ログ）と、成功した時の新しい状態を決める。"""
     shift = dict(shift or {})
-    g = latest_grok(readings)
+    g = latest_grok(readings, now)
     fresh = bool(g) and (now - g["observed_ts"]) / 3600 <= GROK_STALE_H
     used = float(g["used_percent"]) if g else None
     remain = None if used is None else 100 - used
@@ -826,8 +856,9 @@ def main(argv: list[str] | None = None) -> int:
     load_env()
     rows = collect_live(now)
     cursor_state = load_json(args.cursor_state)
-    grok = grok_readings(cursor_state)
-    alerts = judge_all(rows, cursor_state, grok, now)
+    grok_problems: list[str] = []
+    grok = grok_readings(cursor_state, problems=grok_problems)
+    alerts = judge_all(rows, cursor_state, grok, now, grok_problem="・".join(grok_problems) or None)
     sp = plan_shift(state.get("grok_shift"), alerts, grok, now)
     if args.post:  # 交代ログを書けた段階だけ進める（書けなければ次の回にやり直す）
         new_shift, done_acts = run_shift(sp, dry_run=False)
