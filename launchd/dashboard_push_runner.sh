@@ -35,9 +35,10 @@ fi
   fi
   # アイテム649: AI のトークン消費（直近8日を日ごとに入れ直す・数とメタ情報だけ）。KPI ボード 9枚目。push の成否に関係なく動かし、失敗しても runner は止めない
   PATH="/Applications/Orca.app/Contents/Resources/bin:${PATH}" "$PY" "${REPO_DIR}/scripts/jarvis_ai_token_kpi.py" --push >/dev/null || echo "# ai_token_kpi exit=$? (continue)"
-  # Phase L: 814/815 鮮度を Slack #ops へ（失敗しても push 本体は成功扱い）
+  # Phase L: 814 と 815 の点検は別々（814 Q6=A 2026-12-26）。問題時だけ #ops（失敗しても push 本体は成功扱い）
   if [[ "${JARVIS_UI_CYCLE_DISABLE:-}" != "1" ]]; then
-    "$PY" "${REPO_DIR}/scripts/jarvis_ui_cycle_814_815.py" --agent both --post --push-rc "$push_rc" || echo "# ui_cycle_814_815 exit=$? (continue)"
+    "$PY" "${REPO_DIR}/scripts/jarvis_ui_cycle_814.py" --post --push-rc "$push_rc" || echo "# ui_cycle_814 exit=$? (continue)"
+    "$PY" "${REPO_DIR}/scripts/jarvis_ui_cycle_814_815.py" --agent 815 --post --push-rc "$push_rc" || echo "# ui_cycle_815 exit=$? (continue)"
   fi
   echo "# end exit=${push_rc}"
 } >>"$LOG" 2>&1

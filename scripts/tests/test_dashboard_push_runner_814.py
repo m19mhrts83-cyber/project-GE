@@ -6,12 +6,16 @@ push などの子と Slack 投稿は偽物なので、送信・外部の読み�
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -21,7 +25,7 @@ ZSH = shutil.which("zsh")
 FAKE_PY = """#!/bin/sh
 echo "$(basename "$1")" >> "$HOME/calls.txt"
 case "$1" in
-  *jarvis_ui_cycle_814_815.py) exec "{python}" "$@" ;;
+  *jarvis_ui_cycle_814.py|*jarvis_ui_cycle_814_815.py) exec "{python}" "$@" ;;
   *jarvis_dashboard_push.py) exit "${{FAKE_PUSH_RC:-0}}" ;;
 esac
 exit 0
@@ -33,9 +37,36 @@ with (Path(__file__).resolve().parents[1] / "posted.txt").open("a", encoding="ut
     f.write(sys.argv[sys.argv.index("--text") + 1] + "\\n")
 """
 
+CYCLES = ["jarvis_ui_cycle_814.py", "jarvis_ui_cycle_814_815.py"]
+
+
+class FakeSyncMeta(BaseHTTPRequestHandler):
+    """手元だけの偽 sync_meta。全画面が1時間前（架空の値）。"""
+
+    def do_GET(self) -> None:  # noqa: N802
+        at = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        body = json.dumps([{"key": f"{i}_pushed_at", "updated_at": at}
+                           for i in ("triage", "watch", "cards", "finance", "subscriptions")]).encode()
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args: object) -> None:
+        pass
+
 
 @unittest.skipUnless(ZSH, "zsh が無い")
 class RunnerPushFailureTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeSyncMeta)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+
     def run_runner(self, push_rc: int, **extra: str) -> dict:
         tmp = tempfile.TemporaryDirectory(prefix="814_runner_")
         self.addCleanup(tmp.cleanup)
@@ -43,51 +74,60 @@ class RunnerPushFailureTest(unittest.TestCase):
         (root / "launchd").mkdir()
         (root / "scripts").mkdir()
         shutil.copy(REPO / "launchd/dashboard_push_runner.sh", root / "launchd")
-        shutil.copy(REPO / "scripts/jarvis_ui_cycle_814_815.py", root / "scripts")
+        for name in CYCLES + ["jarvis_dashboard_trial_814.py", "jarvis_dashboard_outer_watch_814.py"]:
+            shutil.copy(REPO / "scripts" / name, root / "scripts")
         (root / "scripts/jarvis_slack_webhook_post.py").write_text(FAKE_POST, encoding="utf-8")
         py = root / "selenium_env/venv/bin/python"
         py.parent.mkdir(parents=True)
         py.write_text(FAKE_PY.format(python=sys.executable), encoding="utf-8")
         py.chmod(0o755)
         env = {"HOME": str(root), "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-               "FAKE_PUSH_RC": str(push_rc), **extra}
+               "FAKE_PUSH_RC": str(push_rc), "NO_PROXY": "127.0.0.1",
+               "JARVIS_SUPABASE_URL": f"http://127.0.0.1:{self.server.server_port}",
+               "JARVIS_SUPABASE_SERVICE_ROLE_KEY": "dummy", **extra}
         p = subprocess.run([ZSH, "-f", str(root / "launchd/dashboard_push_runner.sh")],
                            env=env, capture_output=True, text=True, timeout=120)
         logs = list((root / "Library/Logs/jarvis_dashboard").glob("push_*.log"))
         self.assertEqual(len(logs), 1)
         posted = root / "posted.txt"
-        reports = list(root.glob("docs/**/814_*/logs/*_ui_cycle.md"))
+        reports = {n: list(root.glob(f"docs/**/{n}_*/logs/*_ui_cycle.md")) for n in ("814", "815")}
         return {
             "rc": p.returncode,
             "log": logs[0].read_text(encoding="utf-8"),
             "calls": (root / "calls.txt").read_text(encoding="utf-8").split(),
             "posted": posted.read_text(encoding="utf-8") if posted.is_file() else "",
-            "report": reports[0].read_text(encoding="utf-8") if reports else "",
+            **{f"report{n}": f[0].read_text(encoding="utf-8") if f else "" for n, f in reports.items()},
         }
 
     def test_push_failure_still_checks_and_notifies(self) -> None:
         r = self.run_runner(3)
-        self.assertIn("jarvis_ui_cycle_814_815.py", r["calls"])
+        self.assertEqual([c for c in r["calls"] if c in CYCLES], CYCLES)
         self.assertNotIn("jarvis_ai_usage_snapshot.py", r["calls"])
         self.assertIn("要フォロー（push失敗）", r["posted"])
         self.assertIn("今回 push exit=3", r["posted"])
-        self.assertIn("今回 push: exit=3", r["report"])
+        self.assertIn("【ops】814 Dash更新", r["posted"])
+        self.assertIn("【ops】815 KURASHIFT更新", r["posted"])
+        self.assertIn("今回 push: exit=3", r["report814"])
+        self.assertIn("今回 push: exit=3", r["report815"])
         self.assertIn("# end exit=3", r["log"])
         self.assertEqual(r["rc"], 3)
 
     def test_success_is_unchanged(self) -> None:
         r = self.run_runner(0)
         self.assertIn("jarvis_ai_usage_snapshot.py", r["calls"])
-        self.assertEqual(r["calls"][-1], "jarvis_ui_cycle_814_815.py")
+        self.assertEqual(r["calls"][-2:], CYCLES)
         self.assertEqual(r["posted"], "")
-        self.assertIn("判定: OK", r["report"])
-        self.assertNotIn("今回 push", r["report"])
+        for key in ("report814", "report815"):
+            self.assertIn("判定: OK", r[key])
+            self.assertNotIn("今回 push", r[key])
+        self.assertIn("画面の鮮度: 5/5 件OK", r["report814"])
+        self.assertNotIn("814", r["report815"])
         self.assertIn("# end exit=0", r["log"])
         self.assertEqual(r["rc"], 0)
 
     def test_stop_switch_still_stops_check(self) -> None:
         r = self.run_runner(3, JARVIS_UI_CYCLE_DISABLE="1")
-        self.assertNotIn("jarvis_ui_cycle_814_815.py", r["calls"])
+        self.assertFalse(set(CYCLES) & set(r["calls"]))
         self.assertEqual(r["posted"], "")
         self.assertEqual(r["rc"], 3)
 

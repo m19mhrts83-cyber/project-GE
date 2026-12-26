@@ -3,14 +3,14 @@
   "agent_id": "814",
   "flow_id": "814-dashboard-update",
   "title": "Jarvisダッシュボード更新係（814）作業フロー",
-  "version": "2026-12-26（Q4=A・Q5=A を反映。/agent-team の鮮度 8日を毎朝の番人が見る。週1の生存確認は出さない）",
+  "version": "2026-12-26（Q6=A を反映。814 の点検を 815 との共有から分け、push の失敗と画面5件の鮮度だけを見る）",
   "reference_date": "2026-12-26",
   "purpose": "毎日 12:30 に Mac が投影（triage・watch・cards・finance など）を更新し、既存の点検が最新ログの時刻だけ見て問題時に #ops へ知らせる（稼働中）。足りない点検（push ログの 0 バイト・終了行なし・抜けた日、画面ごとの鮮度、/agent-team の同期、Mac が止まった日に気づく外側の番人）を、読むだけの試運転で確かめる。AI は使わない（ルールだけ）。",
   "plain": {
     "one_line": "毎日お昼に Jarvis ダッシュボードの画面データを更新し、古くなっていないかを見張る係。",
     "when": [
       "毎日 12:30（Mac。今ある定時）",
-      "（案）毎朝、Mac の外から止まりを見る（未決 Q1）"
+      "毎朝 07:00 に Mac の外から止まりを見る"
     ],
     "looks_at": [
       "更新の記録（ログ）",
@@ -19,12 +19,12 @@
     ],
     "outputs": [
       "画面の更新（既存）",
-      "異常の時だけ Slack #ops（既存は最新ログの時刻のみ）"
+      "異常の時だけ Slack #ops（push の失敗・画面が古い／読めない）"
     ],
     "owner_judges": [
       "異常の時の対応",
       "画面ごとの古さの目安",
-      "外側の番人を置くか（Q1〜Q8）"
+      "残りの問い（Q7・Q8）"
     ]
   },
   "state": "draft",
@@ -197,27 +197,27 @@
       "id": "n05",
       "number": 5,
       "lane": "check",
-      "title": "既存の点検（ログの時刻と push の終了コード）",
-      "plain_title": "push が失敗していないか、最後のログが古すぎないかを見る",
+      "title": "814 の点検（push の終了コードと画面5件の鮮度）",
+      "plain_title": "push が失敗していないか、814 の画面が古くないかを見る",
       "actor": "プログラム",
       "runtime_ai": null,
-      "executor": "scripts/jarvis_ui_cycle_814_815.py --agent both --post（runner の最後）",
+      "executor": "scripts/jarvis_ui_cycle_814.py --post --push-rc（runner の最後）",
       "trigger": "n04 の後（runner 内）",
-      "input": "~/Library/Logs/jarvis_dashboard の最新 push ログの更新時刻と、runner から渡る push の終了コード（--push-rc）",
-      "process": "push の終了コードが非0、または最新ログが 48h 超なら「要フォロー」。OK は logs/ のみ・異常だけ #ops",
-      "output": "logs/<日時>_ui_cycle.md（814・815 に同じ内容）",
+      "input": "runner から渡る push の終了コードと、sync_meta の画面別 *_pushed_at（select だけ）",
+      "process": "push の終了コードが非0、画面が目安超（triage/watch/cards 30h・finance/subscriptions 48h）、読めない、のどれかなら「要フォロー」。OK は logs/ のみ。815・KURASHIFT の点検は別（共有の jarvis_ui_cycle_814_815.py は 815 だけになった）",
+      "output": "814 の logs/<日時>_ui_cycle.md",
       "screen": "なし",
-      "report": "#ops（要フォロー時のみ）",
-      "success": "push が成功し、最新ログが 48h 以内",
+      "report": "#ops（要フォロー時のみ・814 の名前で出す）",
+      "success": "push が成功し、画面5件が目安内",
       "partial": "—",
-      "failure": "0 バイトのログでも時刻が新しければ OK／画面別は見ない／815 と共有／Mac が止まった日は動かない（外側の番人 n02 の受け持ち）",
-      "decision": "Q3=A（push が落ちても点検する・2026-12-26 決定）・Q6（815 と分けるか）",
+      "failure": "画面に出たかは見ていない（保存の時刻まで）／Mac が止まった日は動かない（外側の番人 n02 の受け持ち）",
+      "decision": "Q3=A（push が落ちても点検する）・Q6=A（815 と分ける）・Q2（目安）",
       "implementation": "稼働",
       "confirmed": "確認済み",
-      "run_state": "確認済",
-      "evidence": "12/10 は push が時間切れで落ち、終了行も点検も無かった（push_20261210 のログ）。直した後は test_dashboard_push_runner_814.py で失敗の日の知らせと成功の日の不変を確認",
-      "mark": "未決（赤）",
-      "mark_reason": "815 との分離（Q6）は松野さんが決める",
+      "run_state": "テスト・dry-run 済（定時の初回は Mac の main 追従後）",
+      "evidence": "test_dashboard_ui_cycle_814.py・test_dashboard_push_runner_814.py。12/10 は push が時間切れで落ち点検も無かった（Q3 で直した）",
+      "mark": "",
+      "mark_reason": "",
       "source_id": "814-N05"
     },
     {
@@ -363,10 +363,10 @@
       "plain_title": "問題の時だけ #ops に1〜2行で知らせる",
       "actor": "プログラム",
       "runtime_ai": null,
-      "executor": "jarvis_slack_webhook_post.py（既存の n05 が使う）。試運転は送らない",
+      "executor": "jarvis_slack_webhook_post.py（n05 が使う）。試運転は送らない",
       "trigger": "n05（既存）／将来 n02・n09",
       "input": "判定",
-      "process": "既存＝最新ログが48h超・push失敗の時だけ。拡張（画面別・抜け日・0バイト）は別 PR",
+      "process": "814 の点検は push 失敗・画面が古い／読めない時だけ。push ログの 0 バイト・抜け日の本線化は別 PR",
       "output": "Slack #ops",
       "screen": "なし",
       "report": "#ops（要フォロー時のみ。OK は投稿しない）",
@@ -505,7 +505,7 @@
     {
       "from": "n05",
       "to": "n11",
-      "condition": "48h超・push失敗",
+      "condition": "push失敗・画面が古い／読めない",
       "plain_condition": "",
       "kind": "branch",
       "status": "現行"
@@ -723,11 +723,11 @@
       ],
       "recommend": "A（今回は 814 の読み戻しを足すだけで、815 には触らない）",
       "if_held": "今のまま（既存の稼働は変えない）",
-      "answer": "",
-      "answer_text": "",
-      "answered_by": "",
-      "answered_at": "",
-      "answered_where": ""
+      "answer": "A",
+      "answer_text": "814 と 815 の点検は分ける。814 は 814 の物だけ見る。815 の中身は 815 を具体化する時に決める",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answered_where": "チャット（大佐が聞き取り）"
     },
     {
       "order": 7,
@@ -803,6 +803,11 @@
     {
       "date": "2026-12-26",
       "change": "Q5 の答え A（週1の生存確認は #report に出さない）を反映。動きは変えていない。Q6〜Q8 は未決のまま",
+      "by": "Claude（大佐の振り分け）"
+    },
+    {
+      "date": "2026-12-26",
+      "change": "Q6 の答え A（814 と 815 の点検を分ける）を反映。814 の点検を jarvis_ui_cycle_814.py に分け、共有の1本は 815 だけにした（815 の判定は同じ）。定時の登録は変えていない。Q7・Q8 は未決のまま",
       "by": "Claude（大佐の振り分け）"
     }
   ],

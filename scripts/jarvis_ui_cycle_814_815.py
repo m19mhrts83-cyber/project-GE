@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""814/815 俯瞰UI更新サイクル — 投影鮮度確認＋任意 push＋Slack #ops（問題時のみ）。
+"""815 俯瞰UI更新サイクル — 投影鮮度確認＋任意 push＋Slack #ops（問題時のみ）。
 
 使い方:
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   ~/selenium_env/venv/bin/python scripts/jarvis_ui_cycle_814_815.py
   ~/selenium_env/venv/bin/python scripts/jarvis_ui_cycle_814_815.py --push --post
-  ~/selenium_env/venv/bin/python scripts/jarvis_ui_cycle_814_815.py --agent 814 --post
   ~/selenium_env/venv/bin/python scripts/jarvis_ui_cycle_814_815.py --post --force-post  # OKでも投稿
   （runner からは --push-rc <push の終了コード>。push が落ちた日も点検して知らせる）
+
+814 は scripts/jarvis_ui_cycle_814.py に分けた（814 Q6=A・2026-12-26）。
+ファイル名は前のまま。中身は 815 を具体化する時に決める。
 
 入口: sync_meta / 既存 runner
 確認: Slack は問題時のみ自動。UI破壊的変更は人
@@ -28,20 +30,12 @@ from zoneinfo import ZoneInfo
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
 PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
-LOG814 = (
-    REPO
-    / "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/814_Jarvisダッシュボード更新係/logs"
-)
 LOG815 = (
     REPO
     / "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/815_KURASHIFT更新係/logs"
 )
 
-AGENT_LABEL = {
-    "814": "814 Dash更新",
-    "815": "815 KURASHIFT更新",
-    "both": "814/815 Dash・KURASHIFT更新",
-}
+AGENT_LABEL = {"815": "815 KURASHIFT更新"}
 
 
 def _run(cmd: list[str], *, timeout: int = 300) -> tuple[int, str]:
@@ -118,7 +112,7 @@ def build_message(agent: str, meta: dict, push_rc: int | None) -> str:
     dash = meta.get("last_dashboard_log") or {}
     mtime = dash.get("mtime") or "—"
     overall, _ = evaluate(meta, push_rc)
-    label = AGENT_LABEL.get(agent, "814/815 UI更新")
+    label = AGENT_LABEL[agent]
 
     lines = [
         f"【{label}】定周期",
@@ -139,7 +133,7 @@ def build_ops_alert(agent: str, meta: dict, push_rc: int | None) -> str | None:
     if overall == "OK":
         return None
     now = datetime.now(JST).strftime("%Y-%m-%d %H:%M")
-    label = AGENT_LABEL.get(agent, "814/815 UI更新")
+    label = AGENT_LABEL[agent]
     dash = meta.get("last_dashboard_log") or {}
     lines = [
         f"⚠️ 【ops】{label} — 要確認",
@@ -162,9 +156,9 @@ def post_ops(text: str) -> int:
             "--channel",
             "ops",
             "--username",
-            "814/815 Dash・KURASHIFT更新",
+            "815 KURASHIFT更新",
             "--agent",
-            "814",
+            "815",
             "--text",
             text,
         ],
@@ -180,7 +174,7 @@ def main() -> int:
         return 0
 
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--agent", choices=("814", "815", "both"), default="both")
+    ap.add_argument("--agent", choices=("815",), default="815")
     push_group = ap.add_mutually_exclusive_group()
     push_group.add_argument("--push", action="store_true", help="jarvis_dashboard_push.py を実行")
     push_group.add_argument(
@@ -226,11 +220,8 @@ def main() -> int:
         print("\n📎 #ops 投稿予定:\n" + (alert or msg))
 
     stamp = datetime.now(JST).strftime("%Y%m%d_%H%M%S")
-    for log_dir, who in ((LOG814, "814"), (LOG815, "815")):
-        if args.agent not in ("both", who):
-            continue
-        log_dir.mkdir(parents=True, exist_ok=True)
-        (log_dir / f"{stamp}_ui_cycle.md").write_text(msg + "\n", encoding="utf-8")
+    LOG815.mkdir(parents=True, exist_ok=True)
+    (LOG815 / f"{stamp}_ui_cycle.md").write_text(msg + "\n", encoding="utf-8")
 
     if args.dry_run or not args.post:
         if not args.post:
