@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""611 リソース制約・配車係 — 週次フローの試運転（dry-run 専用・読むだけ・AI を呼ばない）。
+
+  cd ~/git-repos
+  python3 scripts/jarvis_resource_611_trial.py trial            # 手元の使用量と社員登記を読む
+  python3 scripts/jarvis_resource_611_trial.py trial --sample   # 架空の見本データで動かす
+  python3 scripts/jarvis_resource_611_trial.py trial --reviews reviews.json   # レビュー結果を手で渡す
+  python3 scripts/jarvis_resource_611_trial.py status           # 直近の試運転の要約
+
+守ること（試運転）:
+  読むだけ。Slack に送らない・削除しない・お金に触れない・本番の表（Supabase）へ書かない・
+  社員の定時や頻度を変えない。--post も --apply も無い。
+  読む物: ai-usage --json（枠の％。モデルは呼ばない）／agentTeam.json（社員の段階と定時）／
+  各社員の flow.json（実行時に AI を呼ぶ工程があるか）／agent_weekly_activity/latest.json（起動回数）。
+  レビュー結果と採用済みの判断は読まない → 「未確認」と出す（基準なしとは扱わない）。
+記録: ~/.jarvis_state/611/（runs/<run_id>.json・<run_id>.md・daily_log.jsonl・latest.json）。
+停止: JARVIS_RESOURCE_611_DISABLE=1
+既にある実装（この試運転は呼ばない・変えない）:
+  jarvis_ai_usage_weekly.py（週次集計）／jarvis_ai_usage_watch.py（毎日の見張り）／
+  jarvis_ai_dispatch_suggest.py（配車案）
+工程番号は 611 の flow.json の n01〜n09 に合わせる。
+閾値と増減の決め方は仮置き（flow.json の decisions）。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+REPO = Path(__file__).resolve().parents[1]
+JST = timezone(timedelta(hours=9))
+HUB_REL = "docs/AIエージェントチーム"
+DEFAULT_STATE = Path.home() / ".jarvis_state" / "611"
+TEAM_JSON = REPO / "apps" / "jarvis-dashboard" / "data" / "agentTeam.json"
+AI_USAGE_BIN = Path.home() / ".local" / "bin" / "ai-usage"
+# 起動回数の写しは Mac の本体 checkout 側にある
+ACTIVITY_CANDIDATES = [
+    Path.home() / "git-repos" / ".jarvis_state" / "agent_weekly_activity" / "latest.json",
+    REPO / ".jarvis_state" / "agent_weekly_activity" / "latest.json",
+]
+
+# 仮置き（flow.json decisions Q1）。既存の週次集計と同じ値。FlowForge の下書きは 80
+WARN_PCT = 70.0
+TIGHT_PCT = 90.0
+USAGE_STALE_MIN = 180
+ACTIVITY_STALE_DAYS = 8
+
+# 枠: (ai-usage の道具, 窓)。週・月の枠だけを頻度の判断に使う
+QUOTAS = [("claude", "weekly"), ("codex", "weekly"), ("cursor", "monthly"), ("antigravity", "weekly")]
+# 社員登記の tool_assigned → 使う枠（仮置き Q2）。gha・launchd などは AI の枠を持たない
+TOOL_QUOTA = {"claude_code": "claude", "codex": "codex", "jarvis": "cursor"}
+TOOL_LABEL = {"claude": "Claude 週", "codex": "Codex 週", "cursor": "Cursor 月", "antigravity": "Gemini 週"}
+LEVEL_LABEL = {"tight": "逼迫", "warn": "注意", "ok": "余裕", "unknown": "不明"}
+REVIEW_DOWN, REVIEW_UP, REVIEW_KEEP = "動きすぎ", "足りない", "意図OK"
+ACTIVE_STATUS = ("運用", "運用確認")
+DAILY_RE = re.compile(r"毎日|毎朝|毎時|平日|分ごと|\d+秒|JST（launchd）")
+
+NOT_RUN = {
+    "n05": "松野さんの判断（#consult は送らないので、この試運転では待たない）",
+    "n08": "毎日の見張り（jarvis_ai_usage_watch.py・稼働中）はここから呼ばない",
+    "n09": "配車案（jarvis_ai_dispatch_suggest.py・手動）はここから呼ばない",
+}
+
+
+def now_jst(override: str | None = None) -> datetime:
+    if not override:
+        return datetime.now(JST)
+    t = datetime.fromisoformat(override)
+    return t if t.tzinfo else t.replace(tzinfo=JST)
+
+
+def truthy(v: str | None) -> bool:
+    return (v or "").strip().lower() in ("1", "true", "yes")
+
+
+def load_json(path: Path) -> tuple[Any, str | None]:
+    if not path.is_file():
+        return None, "missing"
+    try:
+        return json.loads(path.read_text(encoding="utf-8")), None
+    except (OSError, ValueError) as e:
+        return None, f"unreadable:{type(e).__name__}"
+
+
+# ---------- n02 読む ----------
+def read_usage() -> tuple[dict[str, Any] | None, str | None]:
+    if not AI_USAGE_BIN.exists():
+        return None, "ai-usage が無い"
+    try:
+        p = subprocess.run([str(AI_USAGE_BIN), "--json"], capture_output=True, text=True, timeout=90)
+        if p.returncode != 0:
+            return None, f"ai-usage exit={p.returncode}"
+        d = json.loads(p.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        return None, f"ai-usage を読めない:{type(e).__name__}"
+    return (d, None) if isinstance(d, dict) else (None, "ai-usage の形が違う")
+
+
+def read_employees(team_json: Path = TEAM_JSON) -> tuple[list[dict[str, Any]], str | None]:
+    d, err = load_json(team_json)
+    if d is None:
+        return [], f"agentTeam.json {err}"
+    agents = d.get("agents") or []
+    agents = list(agents.values()) if isinstance(agents, dict) else agents
+    return [a for a in agents if a.get("status") in ACTIVE_STATUS], None
+
+
+def runtime_ai_of(path: str, hub: Path) -> str:
+    """その社員の flow.json から、実行時に AI を呼ぶかを yes / no / unknown で返す。"""
+    d, _ = load_json(hub / path / "flow.json")
+    nodes = (d or {}).get("nodes") or []
+    if not nodes:
+        return "unknown"
+    if any(n.get("runtime_ai") is True or n.get("actor") == "AI" for n in nodes):
+        return "yes"
+    if any(n.get("actor", "未確認") == "未確認" for n in nodes):
+        return "unknown"
+    return "no"
+
+
+def read_activity(now: datetime, candidates: list[Path]) -> tuple[dict[str, dict[str, Any]], str | None]:
+    for p in candidates:
+        d, _ = load_json(p)
+        if not d:
+            continue
+        rows = {str(a.get("id")): a for a in d.get("agents") or []}
+        try:
+            age = now - datetime.fromisoformat(d["generated_at"])
+        except (KeyError, ValueError, TypeError):
+            return rows, "起動回数の写しの日時が読めない"
+        if age > timedelta(days=ACTIVITY_STALE_DAYS):
+            return rows, f"起動回数の写しが{age.days}日前"
+        return rows, None
+    return {}, "起動回数の写しが無い"
+
+
+def read_reviews(path: Path | None) -> tuple[dict[str, str] | None, str | None]:
+    """{"314": "動きすぎ"} の形。渡されなければ未確認（None）。"""
+    if path is None:
+        return None, "レビュー結果は読んでいない（読み先が未決）"
+    d, err = load_json(path)
+    if not isinstance(d, dict):
+        return None, f"レビュー結果が読めない:{err or '形が違う'}"
+    bad = sorted(k for k, v in d.items() if v not in (REVIEW_DOWN, REVIEW_UP, REVIEW_KEEP))
+    return {k: v for k, v in d.items() if k not in bad}, (f"知らない語の行 {len(bad)}件は無視" if bad else None)
+
+
+# ---------- n03 枠の逼迫 ----------
+def level_of(pct: float | None) -> str:
+    if pct is None:
+        return "unknown"
+    if pct >= TIGHT_PCT:
+        return "tight"
+    return "warn" if pct >= WARN_PCT else "ok"
+
+
+def quota_rows(usage: dict[str, Any], now: datetime) -> list[dict[str, Any]]:
+    rows = []
+    for tool, window in QUOTAS:
+        src = usage.get(tool) or {}
+        w = src.get(window)
+        if w is None and tool == "antigravity":
+            w = next((b for b in src.get("buckets") or [] if b.get("window") == window), None)
+        w = w or {}
+        pct = w.get("used_percent")
+        reset = w.get("resets_at_ts")
+        age = src.get("age_min")
+        stale = bool((age is not None and age > USAGE_STALE_MIN) or (reset and reset <= now.timestamp()))
+        level = "unknown" if (pct is None or stale) else level_of(float(pct))
+        rows.append({"quota": tool, "window": window, "used_percent": pct, "stale": stale, "level": level,
+                     "resets_at": datetime.fromtimestamp(reset, JST).isoformat(timespec="minutes") if reset else None})
+    return rows
+
+
+# ---------- n04 頻度の案 ----------
+def propose(emp: dict[str, Any], ai: str, levels: dict[str, str], review: str | None) -> tuple[str, str]:
+    """(減|増|据置, 理由1行)。案だけ。根拠が足りない時は据置。"""
+    quota = TOOL_QUOTA.get(emp.get("tool_assigned") or "")
+    level = levels.get(quota or "", "unknown")
+    if review == REVIEW_DOWN:
+        return "減", "レビュー: 動きすぎ"
+    if review == REVIEW_UP:
+        if ai == "yes" and level == "tight":
+            return "据置", f"レビュー: 足りない。ただし{TOOL_LABEL[quota]}が逼迫"
+        return "増", "レビュー: 足りない"
+    if review == REVIEW_KEEP:
+        return "据置", "レビュー: 意図OK"
+    if ai == "no":
+        return "据置", "実行時に AI を使わない（減らしても枠は空かない）"
+    if ai == "unknown":
+        return "据置", "AI を使うかが未確認"
+    if quota is None:
+        return "据置", "使う枠が特定できない"
+    if level == "unknown":
+        return "据置", f"{TOOL_LABEL[quota]}の値が読めない"
+    if level == "tight" and DAILY_RE.search(emp.get("schedule") or ""):
+        return "減", f"{TOOL_LABEL[quota]}が逼迫し、毎日以上の頻度"
+    return "据置", f"{TOOL_LABEL[quota]}は{LEVEL_LABEL[level]}"
+
+
+# ---------- n07 文面（送らない） ----------
+def render_ops(run_id: str, quotas: list[dict[str, Any]], gaps: list[str]) -> str:
+    lines = [f"【611 週次】AI の枠（試運転・{run_id}）"]
+    for i, q in enumerate(quotas, 1):
+        pct = "—" if q["used_percent"] is None else f"{q['used_percent']:.0f}%"
+        old = "・古い値" if q["stale"] else ""
+        lines.append(f"{i}. {TOOL_LABEL[q['quota']]}: {pct} {LEVEL_LABEL[q['level']]}{old}")
+    if gaps:
+        lines.append(f"{len(quotas) + 1}. 未確認 {len(gaps)}件（記録を参照）")
+    return "\n".join(lines)
+
+
+def render_consult(table: list[dict[str, Any]]) -> str | None:
+    """減・増の案がある時だけ文面を作る（仮置き Q5）。"""
+    changes = [r for r in table if r["proposal"] != "据置"]
+    if not changes:
+        return None
+    lines = ["【611 頻度の案】変えるのは松野さんの OK の後（試運転・未送信）"]
+    for i, r in enumerate(changes, 1):
+        lines.append(f"{i}. {r['id']} {r['name']}: {r['proposal']}")
+        lines.append(f"　{r['reason']}（今: {r['schedule'] or '定時なし'}）")
+    lines += ["次: 人判断のみ", "担当メモ: ルール判定（AI なし）", "橋渡し: OK の番号だけ返してください"]
+    return "\n".join(lines)
+
+
+def render_memo(result: dict[str, Any]) -> str:
+    """n06 週のメモ。state の下だけに置く。"""
+    lines = [f"# 611 週のメモ（試運転 {result['run_id']}）", "", result["ops_text"], "",
+             "## 頻度の表", "", "| ID | 係 | 現状 | 提案 | 理由 | 直近の起動 |", "|---|---|---|---|---|---|"]
+    for r in result["table"]:
+        runs = "—" if r["runs"] is None else str(r["runs"])
+        lines.append(f"| {r['id']} | {r['name']} | {(r['schedule'] or '—').replace('|', '／')} | {r['proposal']} "
+                     f"| {r['reason']} | {runs} |")
+    lines += ["", "## 未確認", ""] + [f"- {g}" for g in result["gaps"] or ["なし"]]
+    if result.get("consult_text"):
+        lines += ["", "## #consult に出すはずの文面（未送信）", "", result["consult_text"]]
+    return "\n".join(lines) + "\n"
+
+
+# ---------- 実行 ----------
+def sample_inputs(now: datetime) -> dict[str, Any]:
+    reset = now.timestamp() + 3 * 86400
+    usage = {
+        "claude": {"weekly": {"used_percent": 40, "resets_at_ts": reset}, "age_min": 1},
+        "codex": {"weekly": {"used_percent": 95, "resets_at_ts": reset}, "age_min": 1},
+        "cursor": {"monthly": {"used_percent": 75, "resets_at_ts": reset}, "age_min": 1},
+        "antigravity": {"buckets": [{"window": "weekly", "used_percent": 0, "resets_at_ts": reset}], "age_min": 1},
+    }
+    emps = [
+        {"id": "901", "name": "架空の毎日係", "tool_assigned": "codex", "schedule": "毎日09:00", "path": "x/901", "ai": "yes"},
+        {"id": "902", "name": "架空の週次係", "tool_assigned": "claude_code", "schedule": "土曜09:00", "path": "x/902", "ai": "yes"},
+        {"id": "903", "name": "架空の台本係", "tool_assigned": "gha", "schedule": "毎日07:00", "path": "x/903", "ai": "no"},
+    ]
+    return {"usage": usage, "employees": emps, "activity": {"901": {"runs": 7}}}
+
+
+def run_trial(now: datetime, env: dict[str, str], *, sample: bool = False, reviews_path: Path | None = None,
+              usage_path: Path | None = None, team_json: Path = TEAM_JSON, hub: Path | None = None,
+              activity_paths: list[Path] | None = None, trigger: str = "手動（試運転・dry-run）") -> dict[str, Any]:
+    run_id = "611-" + now.strftime("%Y%m%d-%H%M%S")
+    base = {"run_id": run_id, "mode": "dry-run", "sample": sample, "started_at": now.isoformat(),
+            "writes": "手元の記録だけ（Slack・Supabase・registry・定時は触らない）"}
+    if truthy(env.get("JARVIS_RESOURCE_611_DISABLE")):
+        return {**base, "status": "skipped_disabled",
+                "steps": [{"step": "n01", "state": "executed", "trigger": trigger}]}
+    hub = hub or REPO / HUB_REL
+    steps: list[dict[str, Any]] = [{"step": "n01", "state": "executed", "trigger": trigger}]
+    gaps: list[str] = []
+    failures: list[str] = []
+
+    if sample:
+        s = sample_inputs(now)
+        usage, uerr, employees, eerr, activity, aerr = s["usage"], None, s["employees"], None, s["activity"], None
+    else:
+        if usage_path:
+            usage, uerr = load_json(usage_path)
+        else:
+            usage, uerr = read_usage()
+        employees, eerr = read_employees(team_json)
+        activity, aerr = read_activity(now, ACTIVITY_CANDIDATES if activity_paths is None else activity_paths)
+    reviews, rerr = read_reviews(reviews_path)
+    if uerr or not isinstance(usage, dict):
+        failures.append(f"使用量が読めない（{uerr or '形が違う'}）")
+        usage = {}
+    if eerr:
+        failures.append(eerr)
+    gaps += [g for g in (aerr, rerr) if g]
+    gaps.append("採用済みの判断（owner_decisions）は読んでいない")
+    steps.append({"step": "n02", "state": "executed", "employees": len(employees),
+                  "usage_read": bool(usage), "reviews_read": reviews is not None})
+
+    quotas = quota_rows(usage, now)
+    levels = {q["quota"]: q["level"] for q in quotas}
+    gaps += [f"{TOOL_LABEL[q['quota']]}の値が{'古い' if q['stale'] else '無い'}" for q in quotas if q["level"] == "unknown"]
+    steps.append({"step": "n03", "state": "executed", "quotas": quotas,
+                  "thresholds": {"warn": WARN_PCT, "tight": TIGHT_PCT, "mark": "仮置き"}})
+
+    table = []
+    for emp in sorted(employees, key=lambda e: str(e.get("id"))):
+        eid = str(emp.get("id"))
+        ai = emp.get("ai") or runtime_ai_of(str(emp.get("path") or ""), hub)
+        proposal, reason = propose(emp, ai, levels, (reviews or {}).get(eid))
+        table.append({"id": eid, "name": emp.get("name"), "schedule": emp.get("schedule") or "",
+                      "tool": emp.get("tool_assigned") or "", "runtime_ai": ai, "proposal": proposal,
+                      "reason": reason, "runs": (activity.get(eid) or {}).get("runs")})
+    steps.append({"step": "n04", "state": "executed", "rows": len(table), "mark": "仮置き"})
+
+    consult = render_consult(table)
+    ops = render_ops(run_id, quotas, gaps)
+    steps.append({"step": "n06", "state": "executed", "note": "メモは state の下だけ（置き場は未決）"})
+    steps.append({"step": "n07", "state": "executed", "sent": False, "note": "文面を作っただけ"})
+    steps += [{"step": n, "state": "not_run", "reason": why} for n, why in NOT_RUN.items()]
+    steps.sort(key=lambda x: x["step"])
+
+    unread_quota = any(q["level"] == "unknown" for q in quotas)
+    status = "failed" if failures else ("partial" if (unread_quota or aerr or reviews is None or rerr) else "ok")
+    counts = {k: sum(1 for r in table if r["proposal"] == k) for k in ("減", "増", "据置")}
+    return {**base, "status": status, "failures": failures, "gaps": gaps, "steps": steps, "table": table,
+            "summary": {"employees": len(table), "proposals": counts,
+                        "tight": [q["quota"] for q in quotas if q["level"] == "tight"]},
+            "ops_text": ops, "consult_text": consult}
+
+
+def save_run(result: dict[str, Any], state_dir: Path) -> Path:
+    runs = state_dir / "runs"
+    runs.mkdir(parents=True, exist_ok=True)
+    body = json.dumps(result, ensure_ascii=False, indent=2)
+    p = runs / f"{result['run_id']}.json"
+    p.write_text(body, encoding="utf-8")
+    if "table" in result:
+        (runs / f"{result['run_id']}.md").write_text(render_memo(result), encoding="utf-8")
+    if not result.get("sample") and "table" in result:
+        (state_dir / "latest.json").write_text(body, encoding="utf-8")
+    with (state_dir / "daily_log.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"run_id": result["run_id"], "status": result["status"], "sample": result.get("sample"),
+                            "summary": result.get("summary")}, ensure_ascii=False) + "\n")
+    return p
+
+
+def format_summary(r: dict[str, Any]) -> str:
+    head = f"【611 リソース制約・配車係（試運転 dry-run）】{r['status']}｜run {r['run_id']}"
+    if r["status"] == "skipped_disabled":
+        return head + "｜停止スイッチで何もしなかった"
+    s = r["summary"]
+    c = s["proposals"]
+    return "\n".join([
+        head,
+        f"・社員 {s['employees']}件｜案 減{c['減']}・増{c['増']}・据置{c['据置']}",
+        f"・逼迫の枠: {'、'.join(TOOL_LABEL[t] for t in s['tight']) or 'なし'}",
+        f"・未確認 {len(r['gaps'])}件｜失敗 {len(r['failures'])}件｜送信0・変更0",
+    ])
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="611 週次フロー（試運転・読むだけ）")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    t = sub.add_parser("trial", help="試運転を1回（dry-run）")
+    t.add_argument("--sample", action="store_true", help="架空の見本データで動かす")
+    t.add_argument("--reviews", type=Path, help='レビュー結果の JSON {"社員ID": "動きすぎ|足りない|意図OK"}')
+    t.add_argument("--usage-json", type=Path, help="ai-usage --json の写し（テスト用）")
+    t.add_argument("--state-dir", type=Path, default=Path(os.environ.get("RESOURCE611_STATE_DIR", DEFAULT_STATE)))
+    t.add_argument("--now", help="現在時刻を差し替える（ISO。テスト用）")
+    t.add_argument("--json", action="store_true")
+    s = sub.add_parser("status", help="直近の試運転の要約")
+    s.add_argument("--state-dir", type=Path, default=Path(os.environ.get("RESOURCE611_STATE_DIR", DEFAULT_STATE)))
+    a = ap.parse_args(argv)
+
+    if a.cmd == "status":
+        d, err = load_json(a.state_dir / "latest.json")
+        if d is None:
+            print(f"試運転の記録なし（{err}）")
+            return 1
+        print(format_summary(d))
+        return 0
+
+    result = run_trial(now_jst(a.now), dict(os.environ), sample=a.sample, reviews_path=a.reviews,
+                       usage_path=a.usage_json)
+    path = save_run(result, a.state_dir)
+    print(json.dumps(result, ensure_ascii=False, indent=2) if a.json else format_summary(result))
+    print(f"記録: {path}", file=sys.stderr)
+    return 0 if result["status"] in ("ok", "partial", "skipped_disabled") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

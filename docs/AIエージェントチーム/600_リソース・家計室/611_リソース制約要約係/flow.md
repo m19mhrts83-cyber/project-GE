@@ -21,6 +21,31 @@
 | 未了 | 同じ週に2回書いても重複しないことの確認（11/14 の自動実行後）、ChatGPT・Genspark の画面確認（ログイン待ち）、FlowForge への写し |
 - 統合の経緯: [`813 flow.md`](../../800_俯瞰UI・投影更新室/813_代行指揮枠切替係/flow.md)（813 は本係に統合。旧案の現行確認とコメントは本ファイル §1・§2 に引き継いだ）
 
+## 流れ図（2026-12-26・`flow.json` の n01〜n09。赤=未決・黄=仮置き）
+
+```mermaid
+flowchart TD
+  n01["1 プログラム: 週次で始まる（314 runner）"] --> n02["2 プログラム: 使用量・定時・起動回数を読む"]
+  n02 --> n03["3 プログラム: 枠の逼迫を出す"]
+  n03 --> n04["4 プログラム: 社員ごとの減・据置・増の案"]
+  n04 --> n06["6 プログラム: 週のメモを保存"]
+  n06 --> n07["7 プログラム→Slack: #ops・#consult の文面（試運転は送らない）"]
+  n07 -->|#consult を出した時| n05["5 人: 松野さんが案を確かめる"]
+  n05 -.->|次回も基準と言った時だけ・次の週| n04
+  subgraph 毎日
+    n08["8 プログラム: 使用量の見張り → #ai-hub（稼働）"]
+  end
+  subgraph 手動
+    n09["9 プログラム: 配車案（試行中）"]
+  end
+  classDef undecided fill:#fecaca,stroke:#b91c1c,color:#000
+  classDef tentative fill:#fef08a,stroke:#a16207,color:#000
+  class n04 undecided
+  class n03,n06,n07 tentative
+```
+
+問いは `flow.json` の `decisions`（Q1〜Q6）。試運転: `python3 scripts/jarvis_resource_611_trial.py trial`（[CLAUDE.md](CLAUDE.md) §6b）。
+
 ## 0. この係が何をするか（松野さんの理解どおり）
 
 使用状況をリサーチし、**「この作業はこのエージェントで」という割り振り案を Slack に出す**。松野さんがその案を見て**エージェントに指示する**と動く。係が自動で作業を回したり、ツールを切り替えたりはしない。
