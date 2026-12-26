@@ -1,0 +1,34 @@
+{
+  "_comment": "スカイダイブ一覧（ダッシュボード /skydive・アイテム651）の手入力はこの1ファイルだけ。公開リポなので、取引先名・物件名・金額・秘密は書かない。Mac から読める物（登録の有無・ショートカット・頼んだ仕事の履歴・版）はここに書かず scripts/jarvis_skydive_snapshot.py が読む。verified_on は実際に動かして確かめた日（YYYY-MM-DD）。確かめていなければ null。",
+  "updated_on": "2026-12-26",
+  "quota": {
+    "text": "ChatGPT・Codex と共通の枠。聞き取り中も枠を使う",
+    "source": "OpenAI 公式発表（番頭さんのニュースまとめ 2026-12-20 から）",
+    "url": "https://openai.com/index/meet-skydive/"
+  },
+  "commands": [
+    {
+      "name": "スカイダイブ切り替え",
+      "expected_shortcut": null,
+      "purpose": null,
+      "verified_on": null,
+      "source": "#ai-hub 2026-12-26 番頭さん"
+    },
+    {
+      "name": "スカイダイブを呼び出す",
+      "expected_shortcut": "Control＋Space",
+      "purpose": "スカイダイブを声で呼び出す（番頭さんが登録を担当）",
+      "verified_on": null,
+      "source": "#ai-hub 2026-12-26 番頭さん"
+    }
+  ],
+  "planned_jobs": [
+    {
+      "title": "Grok Bot アプリの重複した定時を止める",
+      "prompt": null,
+      "status": "これから頼む",
+      "verified_on": null,
+      "source": "アイテム440"
+    }
+  ]
+}

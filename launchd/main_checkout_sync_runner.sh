@@ -17,6 +17,9 @@ PY="${HOME}/selenium_env/venv/bin/python"
 # 画面は 3 時間より古い値を「古い」と出すので、それより短い間隔で写す。追従が止まる日も写せるよう先に置き、失敗しても追従は続ける
 "$PY" scripts/jarvis_ai_usage_snapshot.py --push --min-interval-min 110 >/dev/null 2>>"${LOG_DIR}/sync.log" \
   || echo "# ai_usage_snapshot exit=$? (continue)" >>"${LOG_DIR}/sync.log"
+# アイテム651: スカイダイブの設定と状態を /skydive へ写す（Mac の設定は読むだけ・AI は呼ばない・失敗しても追従は続ける）
+"$PY" scripts/jarvis_skydive_snapshot.py --push >/dev/null 2>>"${LOG_DIR}/sync.log" \
+  || echo "# skydive_snapshot exit=$? (continue)" >>"${LOG_DIR}/sync.log"
 {
   echo "# $(date '+%Y-%m-%d %H:%M:%S %z')"
   # 公開リポに入れないファイル（config/private_paths.txt）は非公開リポへ写してから追従し、追従で消えた分を戻す
