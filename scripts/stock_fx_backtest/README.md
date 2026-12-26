@@ -4,6 +4,8 @@
 お金も DB も動かさない。発注・証券会社へのログイン・従量課金の API は使わない。
 既存の定時（launchd・GHA）や `never_auto_live`・`live_api: false`・kill_switch には触れない。
 
+決算資料を手元のSQLiteへ保存する第1段は [earnings/README.md](earnings/README.md)。対象設定・原文・DB・成績は非公開パスへ置き、採点・台帳の元の規則を共有する。
+
 結果の報告書は非公開の場所（`~/.jarvis_reports/stock_fx_backtest_20261213.md`）。ここには道具と決まりだけ置く。
 
 ## 動かし方

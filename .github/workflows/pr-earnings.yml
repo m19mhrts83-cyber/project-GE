@@ -1,0 +1,28 @@
+name: Earnings offline acceptance
+
+on:
+  pull_request:
+    paths:
+      - "scripts/stock_fx_backtest/**"
+      - ".github/workflows/pr-earnings.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: earnings-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r scripts/stock_fx_backtest/earnings/requirements-daily.txt
+      - run: python -m unittest discover -s stock_fx_backtest/tests -t . -v
+        working-directory: scripts
