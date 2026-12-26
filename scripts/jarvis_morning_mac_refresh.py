@@ -1530,6 +1530,12 @@ def main() -> int:
         print(f"# zaim morning extras failed: {e}", file=sys.stderr)
         results["steps"]["zaim_refresh_queue"] = -1
 
+    # 6c. KPI ボード「質問」の週の数字（アイテム650）: 済んだ週をまだ数えていない時だけ数える（読むだけ・投稿しない）
+    qk_py = REPO / "scripts" / "jarvis_kpi_question_weekly.py"
+    if qk_py.is_file():
+        results["steps"]["kpi_question_weekly"] = run_step(
+            "kpi_question_weekly", [exe, str(qk_py), "--push", "--if-due"], timeout=600, dry_run=args.dry_run)
+
     # 7. WeStudy Drive 添付の取りこぼし（日曜 08:00 失敗／Mac スリープ時）
     if westudy_gdrive_needs_catchup():
         results["steps"]["westudy_gdrive_weekly"] = spawn_westudy_gdrive_weekly(
