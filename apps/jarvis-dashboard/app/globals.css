@@ -6771,6 +6771,9 @@ a.kb-ban:hover { box-shadow: var(--shadow-hover); }
   border: 1px solid var(--line); border-left: 5px solid var(--sig-none); border-radius: var(--radius-chip);
   background: var(--card); color: var(--ink); text-decoration: none;
 }
+/* 質問の枚（8）: 開く先の列は無い。期日の札は日時まで入るので広め（アイテム642） */
+.kb-ask-row { grid-template-columns: 5em minmax(0, 1fr) auto 7em 11em; }
+.kb-ask-row .kb-row-value { font-size: 1rem; }
 .kb-row.sig-red { border-left-color: var(--sig-red); }
 .kb-row.sig-yellow { border-left-color: var(--sig-yellow); }
 a.kb-row:hover { box-shadow: var(--shadow-hover); }
