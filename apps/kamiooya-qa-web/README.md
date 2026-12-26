@@ -132,7 +132,7 @@
 
 - 目的: 長いチャットを開くと Chrome が固まる（会話全体を毎回描き直し、回答ごとに Markdown を変換するため）。
 - 中身（画面だけ・`app.js` の `renderChatMessages`）: 10往復を超えたら会話の最後に「新しいチャットをおすすめします」と「新しいチャットを始める」。描くのは最新20往復だけで、前は「以前のやり取りを表示」で出す（チャットを変えると畳み直す）。回答の変換結果は本文ごとに覚えて使い回す（`formatAssistantHtmlCached`、最大300件）。案内とボタンの枠には `data-role` を付けない。スクロール位置は全体の件数で比べる。
-- 見える人: migration `20261225_qa_feature_long_chat_light.sql`（`stage='owner'`＝松野さんだけ）。12/25 に `20261225_qa_feature_long_chat_light_reviewer.sql` で `stage='reviewers'`（松野さん＋運営の確認者1人、Raimo の会員 id で指定）。確認者には確認用の帯が出て、「今の版で見る」にすると消える。サーバーの変更はない（スイッチ一覧は `featureFlags` がまとめて返す）。
+- 見える人: migration `20261225_qa_feature_long_chat_light.sql`（`stage='owner'`＝松野さんだけ）。12/25 に `20261225_qa_feature_long_chat_light_reviewer.sql` で `stage='reviewers'`（松野さん＋運営の確認者1人、Raimo の会員 id で指定）。確認者には確認用の帯が出て、「今の版で見る」にすると消える。12/26 に `20261226_qa_feature_long_chat_light_all.sql` で `stage='all'`（会員全員。運営の確認と松野さんの了承の後）。サーバーの変更はない（スイッチ一覧は `featureFlags` がまとめて返す）。
 - 本番反映: migration（`kamiooya-qa-release.yml`）→ Raimo の画面（`publish_raimo_1346.py`）。
 - 広げるとき（松野さんの画面確認の後）: `update public.qa_feature_flags set stage='all' where feature='long_chat_light';`。戻すときは `'owner'` か `'off'`。
 - 注意: 畳んだ古い回答の中への `#reference-` リンクは、「以前のやり取りを表示」を押すまで飛べない。
