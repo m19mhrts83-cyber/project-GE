@@ -1,3 +1,5 @@
+import ValuePanel from "@/components/kpi/boards/ValuePanel";
+import { valueConclusion } from "@/lib/kpiValue";
 import { redirect } from "next/navigation";
 import Shell from "@/components/Shell";
 import BoardFrame from "@/components/kpi/boards/BoardFrame";
@@ -43,8 +45,9 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
     redirect(`/kpi/all?${q.toString()}${sp.zaim ? "#zaim-detail" : ""}`);
   }
   const board = boardOf(sp.b);
-  const { now, cards, extra, zaim, vol, tdv, flows, weeks9 } = await loadKpi();
+  const { now, cards, extra, zaim, vol, tdv, flows, weeks9, value } = await loadKpi();
   const bx: BoardExtra = {
+    value,
     wait: extra.wait,
     red: extra.red,
     zaim: zaim?.kpi ? { needsDecision: zaim.kpi.needs_decision ?? 0, ownerActions: zaim.kpi.owner_actions ?? 0, snapshotOld: zaimSnapshotOld(zaim.snapshot_at, now) } : undefined,
@@ -95,7 +98,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
       <BoardFrame
         board={board}
         counts={tabCounts(items)}
-        conclusion={estate ? estateConclusion(estate) : ask ? askConclusion(ask.input, now) : tokens ? tokensConclusion(tokens.input) : conclusion(board.id, items, cards)}
+        conclusion={board.id === "value" ? valueConclusion(value) : estate ? estateConclusion(estate) : ask ? askConclusion(ask.input, now) : tokens ? tokensConclusion(tokens.input) : conclusion(board.id, items, cards)}
         bans={estate ? estateTiles(estate) : ask ? askBans(ask.input, now) : tokens ? tokensBans(tokens.input) : boardBans(board.id, cards, items, bx)}
         banMax={estate ? ESTATE_MAX : undefined}
         updated={updated}
@@ -150,6 +153,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
             {/* iPhone 幅では件数とリンクだけ（締めの分 C4）。広い画面では下の中身（.kb-wide）を出す */}
             <PhoneDigestCard digest={phoneDigest(board.id, items, boardBans(board.id, cards, items, bx), applied.hidden)} />
             <div className="kb-wide">
+              {board.id === "value" ? <ValuePanel rows={value} /> : null}
               {board.id === "judge" ? <JudgePanels wait={extra.wait} vol={vol} /> : null}
               {board.id === "stuck" ? <StuckPanels red={extra.red} schedule={extra.schedule} backup={extra.backup} zaim={zaim} zaimOld={zaim ? zaimSnapshotOld(zaim.snapshot_at, now) : null} /> : null}
               {board.id === "work" ? <WorkPanels tdv={tdv} flows={flows} /> : null}

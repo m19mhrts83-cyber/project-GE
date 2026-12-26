@@ -7237,3 +7237,12 @@ main:has(.hs-page) { max-width: 1400px; }
   border-top: 1px solid var(--line);
 }
 .voice-review-bar .btn { min-height: 44px; flex: 1 1 auto; }
+
+/* Value pipeline: same state/owner/due vocabulary as the other boards. */
+.kb-value-stages {display:flex;flex-wrap:wrap;gap:8px;margin:16px 0;}
+.kb-value-stages span {padding:10px;border:1px solid var(--line);border-radius:8px;}
+.kb-value-stages [aria-current="step"] {font-weight:700;border-color:var(--kb-blue);}
+.kb-value-row {display:flex;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid var(--line);}
+.kb-value-row p {color:var(--muted);margin:8px 0;}
+.kb-value-row strong {margin-left:8px;}
+.kb-value-number {white-space:nowrap;color:var(--kb-blue);font-variant-numeric:tabular-nums;}

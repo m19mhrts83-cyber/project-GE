@@ -12,6 +12,8 @@
 export type KpiState = "behind" | "ok" | "draft" | "unconnected" | "preparing";
 
 export type KpiCard = {
+  /** An authoritative projection already evaluated this signal. */
+  projectionSignal?: KpiSignal;
   id: string;
   name: string;
   /** 今の値（大きく出す） */
@@ -199,6 +201,7 @@ export function deltaLine(c: Pick<KpiCard, "num" | "prev" | "unit" | "digits" | 
  *  🟢 目標どおりで悪化も続いていない
  */
 export function kpiSignal(c: KpiCard): KpiSignal {
+  if (c.projectionSignal) return c.projectionSignal;
   if (c.state === "unconnected" || c.state === "preparing") return "none";
   if (c.needsOwner) return "red";
   const streak = cardStreak(c);

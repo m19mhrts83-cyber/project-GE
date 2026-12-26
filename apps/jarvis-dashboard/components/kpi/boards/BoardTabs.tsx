@@ -8,11 +8,12 @@ import { KEY_BOARD_DIGIT, KEY_BOARD_HREF, KEY_BOARD_LABEL } from "@/lib/kpiKeyBo
 export const boardHref = (id: BoardId) => (id === "todo" ? "/kpi" : `/kpi?b=${id}`);
 
 /** 数字のキーと ←→ で動ける枚の並び（キー盤を含む） */
-export const BOARD_STOPS = [...BOARDS.map((b) => ({ key: b.key, href: boardHref(b.id) })), { key: KEY_BOARD_DIGIT, href: KEY_BOARD_HREF }].sort((a, b) => Number(a.key) - Number(b.key));
+const keyOrder = (key: string) => key === "0" ? 10 : Number(key);
+export const BOARD_STOPS = [...BOARDS.map((b) => ({ key: b.key, href: boardHref(b.id) })), { key: KEY_BOARD_DIGIT, href: KEY_BOARD_HREF }].sort((a, b) => keyOrder(a.key) - keyOrder(b.key));
 
 /** キー盤より前の枚（1〜5）と、後ろの枚（7＝大家業とお金・8＝質問）。タブはキーの数字の順に並べる */
-const BEFORE_KEYS = BOARDS.filter((b) => Number(b.key) < Number(KEY_BOARD_DIGIT));
-const AFTER_KEYS = BOARDS.filter((b) => Number(b.key) > Number(KEY_BOARD_DIGIT));
+const BEFORE_KEYS = BOARDS.filter((b) => keyOrder(b.key) < Number(KEY_BOARD_DIGIT));
+const AFTER_KEYS = BOARDS.filter((b) => keyOrder(b.key) > Number(KEY_BOARD_DIGIT));
 
 export default function BoardTabs({ current, counts }: { current: BoardId | "keys"; counts?: Record<BoardId, number> }) {
   const tab = (b: (typeof BOARDS)[number]) => (

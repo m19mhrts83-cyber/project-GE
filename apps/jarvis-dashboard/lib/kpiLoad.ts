@@ -1,3 +1,5 @@
+import { loadValue } from "./kpiValueLoad";
+import { valueCards } from "./kpiValue";
 /**
  * KPI タブの読み込み（サーバー専用）。純関数は lib/kpi*.ts、ここは Supabase を読んでカードにまとめる所。
  */
@@ -1575,7 +1577,9 @@ export async function loadKpi() {
     });
   }
 
-  return { now, weeks9, cards, flows, vol, decError: dec.error, tdv, zaim, port, extra };
+  const value = await loadValue(createServiceClient());
+  cards.push(...valueCards(value));
+  return { now, weeks9, cards, flows, vol, decError: dec.error, tdv, zaim, port, extra, value };
 }
 
 export type KpiData = Awaited<ReturnType<typeof loadKpi>>;

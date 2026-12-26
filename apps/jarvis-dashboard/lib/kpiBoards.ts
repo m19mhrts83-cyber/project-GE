@@ -9,9 +9,10 @@
  * - 元の無い数字は「元なし」と出す（0 と偽らない）。
  */
 import { deltaLine, kpiSignal, SIGNAL_ORDER, type KpiCard, type KpiSignal } from "./kpi.ts";
+import { valueBans, valueTurnItems, type ValueRow } from "./kpiValue.ts";
 import type { RedView } from "./redStreaks.ts";
 
-export type BoardId = "todo" | "judge" | "stuck" | "work" | "ai" | "estate" | "ask" | "tokens";
+export type BoardId = "todo" | "judge" | "stuck" | "work" | "ai" | "estate" | "ask" | "tokens" | "value";
 /** 赤・黄の行（松野さんの番・担当）を持つテーマの枚。要対応（全部の合計）と、番を数えない枚（大家業とお金・質問）は入らない */
 export type ThemeBoardId = Exclude<BoardId, "todo" | "estate" | "ask" | "tokens">;
 /** 松野さんの番を数えない枚（大きな数字だけの大家業とお金・台帳を見るだけの質問・数を見るだけのトークン） */
@@ -38,6 +39,8 @@ export const BOARDS: BoardDef[] = [
   { id: "ask", key: "8", label: "質問", ask: "AI は誰が何を聞いていて、次はいつか" },
   // AI のトークン消費を見るだけの枚（アイテム649・2026-12-26 松野さん了承の5者協議の案）。中身は lib/kpiTokens.ts
   { id: "tokens", key: "9", label: "トークン", ask: "同じ枠で、どの仕事にどれだけ使ったか" },
+  // 6 routes to /kpi/keys in current navigation. Keep it and use the next digit.
+  { id: "value", key: "0", label: "株・バリュー投資", ask: "記録と割安の物差しは、次の段へ進める状態か" },
 ];
 
 export function boardOf(id: string | null | undefined): BoardDef {
@@ -74,6 +77,7 @@ const CARD_BOARD: Record<string, ThemeBoardId> = {
 export const MONTHLY_CARDS = ["landlord_cf", "buy_funnel", "portability", "uiux"];
 
 export function cardBoard(cardId: string): ThemeBoardId | "monthly" {
+  if (cardId.startsWith("value_")) return "value";
   if (cardId.startsWith("project_")) return "work";
   return CARD_BOARD[cardId] ?? "monthly";
 }
@@ -112,6 +116,7 @@ export type TurnItem = {
 export const isMine = (i: TurnItem) => i.turn === "owner" && i.mark?.kind !== "done";
 
 export type BoardExtra = {
+  value?: ValueRow[] | null;
   /** orca.items＝線を越えた待ちのアイテムの番号（新しい写しから数えた時だけ入る。古い順） */
   wait?: { n: number; over3: number; oldest: number | null; orca?: { items?: { n: number; days: number }[] } | null } | undefined;
   red?: { views: RedView[]; ownerWait: number; lineDays: number } | undefined;
@@ -175,10 +180,10 @@ function ownerReason(c: KpiCard, extra: BoardExtra): Mine | null {
  * 月1の枚のカードは入れない。
  */
 export function turnItems(cards: KpiCard[], extra: BoardExtra = {}): TurnItem[] {
-  const out: TurnItem[] = [];
+  const out: TurnItem[] = valueTurnItems(extra.value ?? null);
   for (const c of cards) {
     const board = cardBoard(c.id);
-    if (board === "monthly") continue;
+    if (board === "monthly" || board === "value") continue;
     const sig = kpiSignal(c);
     const base = { board, value: sig === "none" && c.num == null ? null : c.value, href: c.href ?? null, action: c.href ? "開く" : null };
     if (c.id === "red_streaks") {
@@ -282,7 +287,7 @@ export function waitItemsText(items: { n: number; days: number }[] | undefined |
 
 /** タブに出す数＝その枚の「松野さんの番」の数。要対応は全部の合計 */
 export function tabCounts(items: TurnItem[]): Record<BoardId, number> {
-  const n: Record<BoardId, number> = { todo: 0, judge: 0, stuck: 0, work: 0, ai: 0, estate: 0, ask: 0, tokens: 0 };
+  const n: Record<BoardId, number> = { todo: 0, judge: 0, stuck: 0, work: 0, ai: 0, estate: 0, ask: 0, tokens: 0, value: 0 };
   for (const it of items) {
     if (!isMine(it)) continue;
     n[it.board] += 1;
@@ -342,6 +347,7 @@ export function banFromCard(c: KpiCard, label?: string): Ban {
 
 /** 枚ごとの大きな数字に使うカード（この順・3つまで）。無いカードは飛ばさず「元なし」で出す */
 const BAN_CARDS: Record<ThemeBoardId, { id: string; label: string }[]> = {
+  value: [],
   judge: [
     { id: "owner_wait", label: "判断待ちの日数（中央値）" },
     { id: "decision_review_due", label: "見直し待ちの判断" },
@@ -366,6 +372,7 @@ const BAN_CARDS: Record<ThemeBoardId, { id: string; label: string }[]> = {
 const missingBan = (label: string): Ban => ({ label, value: NO_SOURCE, unit: "", sig: "none", note: null, spark: [], goal: null, href: null });
 
 export function boardBans(board: BoardId, cards: KpiCard[], items: TurnItem[], extra: BoardExtra = {}): Ban[] {
+  if (board === "value") return valueBans(extra.value ?? null);
   if (board === "todo") {
     const mine = items.filter(isMine);
     const red = mine.filter((i) => i.sig === "red").length;
@@ -411,7 +418,8 @@ export function boardBans(board: BoardId, cards: KpiCard[], items: TurnItem[], e
 
 /** 行の id → 元のカードの id。カードから来ていない行（任せる候補）は null */
 export function rowCardId(rowId: string): string | null {
-  if (rowId === "delegate") return null;
+  if (rowId === "delegate" || rowId.startsWith("value:advance:")) return null;
+  if (rowId.startsWith("value:")) return rowId.replace("value:","value_");
   if (rowId.startsWith("red:")) return "red_streaks";
   return rowId.replace(/:tantou$/, "");
 }
