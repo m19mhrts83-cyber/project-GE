@@ -371,6 +371,7 @@ pm_guest_projects:
     pilot_pm: ホームプランナー
 genmail_propose:
   gmail_account: admin
+  gmail_account_note: m19m/estate 集約
   inbox_path: .jarvis_state/genmail_action_needed.md
   default_label: quick
 integrations:
