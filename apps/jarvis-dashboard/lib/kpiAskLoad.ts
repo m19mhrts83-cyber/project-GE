@@ -10,14 +10,16 @@ const COLS = "id,theme,target,qtype,status,holder,question_summary,asked_at,answ
 
 export async function loadAsk(sb: SupabaseClient | null): Promise<AskInput | null> {
   if (!sb) return null;
-  const [rows, keys, last] = await Promise.all([
+  const [rows, keys, last, sends] = await Promise.all([
     sb.from("ask_ledger").select(COLS).in("status", ASK_OPEN).order("id", { ascending: true }).limit(ROWS_MAX),
     sb.from("ask_ledger_keys").select("kind,code,label").limit(1000),
     sb.from("ask_ledger").select("updated_at").order("updated_at", { ascending: false }).limit(1),
+    sb.from("ask_ledger_sends").select("ask_id").in("status", ["sending", "unknown"]).order("id", { ascending: false }).limit(ROWS_MAX),
   ]);
-  if (rows.error || keys.error || last.error || rows.data.length >= ROWS_MAX) return null;
+  if (rows.error || keys.error || last.error || sends.error || rows.data.length >= ROWS_MAX || sends.data.length >= ROWS_MAX) return null;
+  const open = new Set(sends.data.map((s) => Number(s.ask_id)));
   return {
-    rows: rows.data as AskRow[],
+    rows: (rows.data as Omit<AskRow, "send_open">[]).map((r) => ({ ...r, send_open: open.has(Number(r.id)) })),
     labels: Object.fromEntries(keys.data.map((k) => [`${k.kind}:${k.code}`, String(k.label)])),
     lastMoved: (last.data[0]?.updated_at as string | undefined) ?? null,
   };
