@@ -262,6 +262,31 @@ def yen_or_none(raw: Any) -> Any:
     return yen_num(raw) or None
 
 
+def mark_finance_ingested(sb: Any, year: int, at: datetime) -> None:
+    """明細を取り直した時刻を sync_meta mq_monthly_refresh の finance_at に書く（画面の「◯月◯日時点」の元）。
+
+    月次更新の結果（at・ok・cycle_month）は変えない。過去の年度だけの取り直しでは動かさない。
+    読めない時は書かない（月次更新の結果を消さないため）。失敗しても取込は止めない。
+    """
+    if year < at.year:
+        return
+    try:
+        rows = sb.table("sync_meta").select("value").eq("key", "mq_monthly_refresh").execute().data or []
+        raw = rows[0].get("value") if rows else None
+        value = json.loads(raw) if isinstance(raw, str) and raw else (raw or {})
+        stamp = at.isoformat(timespec="seconds")
+        sb.table("sync_meta").upsert(
+            {
+                "key": "mq_monthly_refresh",
+                "value": json.dumps({**value, "finance_at": stamp}, ensure_ascii=False),
+                "updated_at": stamp,
+            },
+            on_conflict="key",
+        ).execute()
+    except Exception as e:
+        print(f"# sync_meta mq_monthly_refresh warn: {type(e).__name__}", flush=True)
+
+
 def ingest_zaim_raw(sb: Any, year: int, path: Path, *, dry_run: bool, push_metrics: bool) -> dict:
     cfg = load_entity_map()
     source_key = f"zaim_raw_{year}"
@@ -346,6 +371,7 @@ def ingest_zaim_raw(sb: Any, year: int, path: Path, *, dry_run: bool, push_metri
         n += len(chunk)
     out["inserted"] = n
     out["source_id"] = source_id
+    mark_finance_ingested(sb, year, jst_now())
 
     if push_metrics:
         # 既存メトリクスへ月次集計も載せる
