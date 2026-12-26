@@ -60,37 +60,73 @@ def _parse_yen_near(label: str, text: str) -> int | None:
     return None
 
 
+def _plain_account_name(name: str) -> str:
+    """先頭の印（★など）と空白を除いた口座名。完全一致の判定に使う。"""
+    return re.sub(r"^[★☆\s]+", "", name or "").strip()
+
+
 def match_balances(
     zaim_accounts: list[dict[str, Any]],
     liquidity_rows: list[dict[str, Any]],
+    unresolved: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
+    """liquidity_accounts の照合語（zaim_match）で Zaim の口座を1つに決める。
+
+    決め方（残高の大小では決めない）:
+      1. 照合語と口座名が完全一致（先頭の ★ と空白は無視）→ その口座。
+      2. 照合語を含む口座がちょうど1つ → その口座。
+      3. 照合語を含む口座が複数 → 選ばず「未確定」。unresolved に理由を積む。
+      4. すでに別の行が使った口座に当たる行 → 同じく未確定（同じ口座を二重に数えない）。
+    未確定の行は残高を書かない。照合語を一意な語に直すまで「未取得」のまま見える。
+    unresolved には口座IDと件数だけを積む（口座名は出力に残さない）。
+    """
     hits: list[dict[str, Any]] = []
-    used_zaim: set[str] = set()
+    used_zaim: dict[str, str] = {}
     for liq in liquidity_rows:
         if not liq.get("active", True):
             continue
         needle = (liq.get("zaim_match") or liq.get("name") or "").strip()
         if not needle:
             continue
-        best: dict[str, Any] | None = None
-        for za in zaim_accounts:
-            name = za["name"]
-            if name in used_zaim:
-                continue
-            if needle in name:
-                if best is None or za["value_jpy"] > best["value_jpy"]:
-                    best = za
-        if best:
-            used_zaim.add(best["name"])
-            hits.append(
-                {
-                    "account_id": liq["id"],
-                    "name": liq["name"],
-                    "zaim_name": best["name"],
-                    "balance_jpy": int(best["value_jpy"]),
-                    "kind": liq["kind"],
-                }
-            )
+        found = [za for za in zaim_accounts if needle in za["name"]]
+        exact = [za for za in found if _plain_account_name(za["name"]) == _plain_account_name(needle)]
+        if exact:
+            found = exact[:1]
+        if not found:
+            continue
+        if len(found) > 1:
+            if unresolved is not None:
+                unresolved.append(
+                    {
+                        "account_id": liq["id"],
+                        "reason": "multiple_candidates",
+                        "candidate_count": len(found),
+                    }
+                )
+            continue
+        best = found[0]
+        owner = used_zaim.get(best["name"])
+        if owner is not None:
+            if unresolved is not None:
+                unresolved.append(
+                    {
+                        "account_id": liq["id"],
+                        "reason": "already_used",
+                        "candidate_count": 1,
+                        "used_by": owner,
+                    }
+                )
+            continue
+        used_zaim[best["name"]] = liq["id"]
+        hits.append(
+            {
+                "account_id": liq["id"],
+                "name": liq["name"],
+                "zaim_name": best["name"],
+                "balance_jpy": int(best["value_jpy"]),
+                "kind": liq["kind"],
+            }
+        )
     return hits
 
 
@@ -261,7 +297,14 @@ def main() -> int:
         print(json.dumps(err, ensure_ascii=False) if args.json else f"# FAIL {err['reason']}")
         return 1
 
-    hits = match_balances(zaim_accounts, liq_rows)
+    unresolved: list[dict[str, Any]] = []
+    hits = match_balances(zaim_accounts, liq_rows, unresolved)
+    for u in unresolved:
+        print(
+            f"# WARN liquidity: 照合が曖昧で未確定 id={u['account_id']} ({u['reason']}) "
+            f"候補{u['candidate_count']}件 — liquidity_accounts.zaim_match を一意な語に直す",
+            file=sys.stderr,
+        )
     # カードは残高0でもヒットしなければスキップ（支出は cashflow 側）
     bank_hits = [h for h in hits if h["kind"] in ("bank", "cash", "emoney")]
 
@@ -270,6 +313,7 @@ def main() -> int:
         "as_of": as_of,
         "matched": len(bank_hits),
         "balances": bank_hits,
+        "unresolved": unresolved,
         "cashflow": cashflow,
         "dry_run": args.dry_run,
     }
