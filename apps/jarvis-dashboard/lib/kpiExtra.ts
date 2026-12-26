@@ -235,42 +235,13 @@ export function todayJstYmd(nowMs: number) {
 
 export const CF_PATH_TARGET_YEARS = "2029〜2030年"; // 3〜4年で月50万（2026-12 松野さん）
 
-/** 済んだ月の CF の傾き（円/月・最小二乗）。3か月未満は null */
-export function cfSlope(sums: number[]): number | null {
-  const n = sums.length;
-  if (n < 3) return null;
-  const mx = (n - 1) / 2;
-  const my = sums.reduce((a, b) => a + b, 0) / n;
-  let num = 0;
-  let den = 0;
-  sums.forEach((y, x) => {
-    num += (x - mx) * (y - my);
-    den += (x - mx) ** 2;
-  });
-  return den ? num / den : null;
-}
-
 /**
- * 今のペースで目標に届く見込み。
- *  - 届いている: reached
- *  - 傾きが正: 何か月後か・年月
- *  - 傾きが0以下: flat（届かない）
- *  - 3か月未満: unknown
+ * 目標までの残り＝目標 − 済んだ月の平均。到達の月は見積もらない（単月の一時の出費が傾きを作り、当てにならないため）。
  * perDealYen（設定値）があれば「あと何件」＝足りない額÷1件あたりの目安。設定が無ければ null（出さない）。
  */
-export function cfPath(sums: number[], lastYm: string | null, target: number, perDealYen: number | null) {
-  const last = sums.length ? sums[sums.length - 1] : null;
-  if (last == null || !lastYm) return { kind: "unknown" as const, gap: null, deals: null, eta: null, slope: null };
-  const gap = Math.max(0, target - last);
-  const deals = perDealYen && perDealYen > 0 ? Math.ceil(gap / perDealYen) : null;
-  if (gap === 0) return { kind: "reached" as const, gap, deals, eta: null, slope: null };
-  const slope = cfSlope(sums);
-  if (slope == null) return { kind: "unknown" as const, gap, deals, eta: null, slope: null };
-  if (slope <= 0) return { kind: "flat" as const, gap, deals, eta: null, slope };
-  const months = Math.ceil(gap / slope);
-  const [y, m] = lastYm.split("-").map(Number);
-  const t = y * 12 + (m - 1) + months;
-  return { kind: "eta" as const, gap, deals, slope, eta: `${Math.floor(t / 12)}年${(t % 12) + 1}月`, months };
+export function cfGap(avg: number, target: number, perDealYen: number | null) {
+  const gap = Math.max(0, target - avg);
+  return { reached: gap === 0, gap, deals: perDealYen && perDealYen > 0 ? Math.ceil(gap / perDealYen) : null };
 }
 
 /* ---------- 週1の1問（アイテム458 C） ---------- */

@@ -5,7 +5,8 @@ import EnergyCfChart, {
 } from "@/components/EnergyCfChart";
 import FolderLinks from "@/components/FolderLinks";
 import { getFolderLinks, pageFolderKey } from "@/lib/folderLinks";
-import { monthlyCf, type CfRow } from "@/lib/kpi";
+import { MQ_REFRESH_KEY } from "@/lib/businessPlLinks";
+import { monthlyCf, rentalAverages, type CfRow } from "@/lib/kpi";
 import { createClient } from "@/lib/supabase/server";
 
 function fmt(n: number | null | undefined) {
@@ -84,6 +85,7 @@ export default async function MetricsPage() {
 
   // 大家業の手残り（賃貸だけ）。KPI「大家業：月 CF」と同じ計算。途中の今月は出さない
   const rental = new Map(monthlyCf((rows || []) as CfRow[], Date.now(), 12).map((m) => [m.ym, m]));
+  const rentalAvg = rentalAverages((rows || []) as CfRow[], Date.now()).at(-1);
   const rentalNow = financeYm ? rental.get(financeYm) : undefined;
 
   const energyMonths = [
@@ -129,7 +131,7 @@ export default async function MetricsPage() {
         CSVから法人／個人別に集計。部屋単位の修繕引き当てはせず法人単位で見ます。
         「大家業の手残り」は家賃−賃貸経営の支出（返済・修繕費込み）、「全体の手残り」は給与や生活費も入った数字です。
       </p>
-      <BusinessPlLinks />
+      <BusinessPlLinks refresh={metaMap[MQ_REFRESH_KEY]} />
 
       {!hasTargetFinance ? (
         <p className="empty metrics-callout">
@@ -151,7 +153,11 @@ export default async function MetricsPage() {
           {financeYm && financeYm !== targetYm ? "（直近あり）" : ""}
         </div>
         <div className="stat">
-          大家業の手残り <strong>{fmt(rentalNow?.sum)}</strong>
+          大家業の手残り（平均） <strong>{fmt(rentalAvg?.avg)}</strong>
+          {rentalAvg ? `（${rentalAvg.from}〜${rentalAvg.ym}・${rentalAvg.months}か月）` : ""}
+        </div>
+        <div className="stat">
+          大家業の手残り（{financeYm || "—"} 単月） <strong>{fmt(rentalNow?.sum)}</strong>
           {rentalNow && !rentalNow.complete ? "（一部の記録だけ）" : ""}
         </div>
         <div className="stat">
@@ -270,6 +276,7 @@ export default async function MetricsPage() {
             <p className="sum">
               大家業 {fmt(rental.get(ym)?.sum)}（法人 {fmt(rental.get(ym)?.corporate)} ／ 個人{" "}
               {fmt(rental.get(ym)?.personal)}）
+              {rental.get(ym)?.complete === false ? "（一部の記録だけ・平均に入れない）" : ""}
             </p>
             <p className="meta">
               全体 法人 {fmt(pick("corporate", "cashflow", ym))} ／ 個人{" "}

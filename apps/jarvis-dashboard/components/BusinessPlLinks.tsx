@@ -1,7 +1,7 @@
-import { BUSINESS_PL_LINKS } from "@/lib/businessPlLinks";
+import { BUSINESS_PL_LINKS, kurashiftAsOf } from "@/lib/businessPlLinks";
 
-/** KURASHIFT の損益・貸借の画面へのリンク列 */
-export default function BusinessPlLinks() {
+/** KURASHIFT の損益・貸借の画面へのリンク列。refresh＝sync_meta mq_monthly_refresh の値 */
+export default function BusinessPlLinks({ refresh }: { refresh: string | null | undefined }) {
   return (
     <nav className="folder-links" aria-label="損益と貸借（KURASHIFT）">
       {BUSINESS_PL_LINKS.map((l) => (
@@ -9,6 +9,7 @@ export default function BusinessPlLinks() {
           {l.label}
         </a>
       ))}
+      <span className="meta">{kurashiftAsOf(refresh)}</span>
     </nav>
   );
 }

@@ -25,7 +25,7 @@ test('札は6つまで・グラフ無し・どの札にも「いつの値か」�
   const t = estateTiles(input());
   assert.equal(t.length, 6);
   assert.ok(t.length <= ESTATE_MAX);
-  assert.deepEqual(t.map((x) => x.label), ['候補の物件', '問い合わせ〜内見の物件', '買付〜決済の物件', '今週入った物件', '15%を越えた物件', '大家業の月 CF（法人＋個人）']);
+  assert.deepEqual(t.map((x) => x.label), ['候補の物件', '問い合わせ〜内見の物件', '買付〜決済の物件', '今週入った物件', '15%を越えた物件', '大家業の月 CF（法人＋個人・平均）']);
   assert.ok(t.every((x) => x.spark.length === 0), '推移の線は出さない');
   assert.ok(t.every((x) => x.asOf && x.href));
   assert.deepEqual(t.map((x) => x.value), ['12', '8', '3', '9', '1', '123,456']);
@@ -79,9 +79,9 @@ test('月 CF の札: 月と財務の写しの時刻を出す・元のカード�
   const t = cfTile(cfCard(), '/metrics');
   assert.equal(t.value, '123,456');
   assert.equal(t.unit, '円');
-  assert.equal(t.asOf, '2030-01 の月（済んだ月の最新）・財務の写し 2030-02-05 07:10');
+  assert.equal(t.asOf, '2030-01 までの済んだ月の平均・財務の写し 2030-02-05 07:10');
   assert.notEqual(t.sig, 'green');
-  assert.match(cfTile(cfCard({ valueLabel: '2030-01 の賃貸だけの手残り（法人＋個人・返済後）（一部の記録だけ）' }), '/metrics').note, /一部の記録だけ/);
+  assert.match(cfTile(cfCard({ subValue: '単月 2030-01 は 5円' }), '/metrics').note, /^単月 2030-01 は 5円・/);
   for (const c of [undefined, cfCard({ state: 'unconnected', num: null, value: '未接続' })]) {
     const m = cfTile(c, '/metrics');
     assert.equal(m.value, NO_SOURCE);

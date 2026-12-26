@@ -42,6 +42,8 @@ export type KpiCard = {
   /* ---- 一目で分かる表示用（アイテム376）。無ければ文字だけのカードとして出す ---- */
   /** 大きな数字の下の小さな見出し（何の数字か） */
   valueLabel?: string;
+  /** 主の数に添える数（例: 平均に添える単月）。1行 */
+  subValue?: string;
   /** 計算用の今の値（前回比・達成度・悪化の連続） */
   num?: number | null;
   /** 1つ前の値（前週・前月・前回） */
@@ -357,6 +359,21 @@ export function monthlyCf(rows: CfRow[], nowMs: number, n = 6): CfMonth[] {
     .sort((a, b) => a[0].localeCompare(b[0]))
     .slice(-n)
     .map(([ym, e]) => ({ ym, sum: (e.corporate ?? 0) + (e.personal ?? 0), corporate: e.corporate, personal: e.personal, complete: e.seen.size === 4 }));
+}
+
+/** 平均に使う月数の上限 */
+export const RENTAL_AVG_MONTHS = 12;
+
+/**
+ * 済んだ月の平均（最大12か月）。古い→新しい順に、その月までの平均を並べる。単月の一時の出費で大きく振れないように、主の数はこれを使う。
+ * 家賃と経費の記録が法人・個人の両方でそろった月だけを使う（経費の記録が無い月を入れると、家賃がそのまま手残りに見えるため）。
+ */
+export function rentalAverages(rows: CfRow[], nowMs: number) {
+  const mon = monthlyCf(rows, nowMs, 1000).filter((m) => m.complete);
+  return mon.map((m, i) => {
+    const used = mon.slice(Math.max(0, i + 1 - RENTAL_AVG_MONTHS), i + 1);
+    return { ym: m.ym, from: used[0].ym, months: used.length, avg: Math.round(used.reduce((a, x) => a + x.sum, 0) / used.length), single: m.sum };
+  });
 }
 
 /* ---------- 8. Zaim 連携 ---------- */

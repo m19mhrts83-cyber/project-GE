@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   sortCards, weekStartJst, lastWeeks, deltaText, decisionWho, decisionWeekly, promotedCount, paceWeekly,
-  scheduleHealth, monthlyCf, parseZaimKpi, zaimState, zaimSnapshotOld, kpiSignal as signalOf, weeklyLast, valueDaysAgo, splitGraduated, diaryDays, projectEta,
+  scheduleHealth, monthlyCf, rentalAverages, parseZaimKpi, zaimState, zaimSnapshotOld, kpiSignal as signalOf, weeklyLast, valueDaysAgo, splitGraduated, diaryDays, projectEta,
   judgeChange, worseningStreak, achievement, deltaInfo, kpiSignal, sortBySignal,
   deltaLine, diaryScore, diaryAverage, parsePortabilityKpi, splitLowered, GRADUATED,
 } from '../lib/kpi.ts';
@@ -95,6 +95,21 @@ test('月 CF: 家計込みの手残り・賃貸以外の修繕・自宅の行は
   const home = { recorded_at: '2026-11-01', entity: 'home', metric: 'rent_income', value: 1000 };
   assert.deepEqual(monthlyCf([...base, ...noise, home], NOW), monthlyCf(base, NOW));
   assert.equal(monthlyCf(noise, NOW).length, 0);
+});
+
+test('月 CF の平均: 済んだ月の最大12か月・記録がそろわない月は入れない・単月を添える', () => {
+  const month = (ym, net) => ['corporate', 'personal'].flatMap((entity) => [
+    { recorded_at: `${ym}-01`, entity, metric: 'rent_income', value: 100 + net / 2 },
+    { recorded_at: `${ym}-01`, entity, metric: 'rental_expense', value: 100 },
+  ]);
+  const yms = Array.from({ length: 13 }, (_, i) => new Date(Date.UTC(2025, 10 + i, 1)).toISOString().slice(0, 7)); // 2025-11〜2026-11
+  const rows = yms.flatMap((ym, i) => month(ym, i === 0 ? 1200 : i === 8 ? -240 : 24));
+  const a = rentalAverages([...rows, ...month('2026-12', 9999)], NOW);
+  assert.deepEqual(a.at(-1), { ym: '2026-11', from: '2025-12', months: 12, avg: 2, single: 24 });
+  assert.equal(a.at(-2).months, 12);
+  const onlyRent = { recorded_at: '2026-10-01', entity: 'personal', metric: 'rent_income', value: 900 };
+  assert.deepEqual(rentalAverages([onlyRent, ...month('2026-11', 24)], NOW).map((x) => [x.ym, x.avg, x.months]), [['2026-11', 24, 1]]);
+  assert.deepEqual(rentalAverages([], NOW), []);
 });
 
 test('Zaim KPI の読み取りと推移', () => {
