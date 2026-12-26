@@ -106,6 +106,15 @@ class HTTP:
         host = parsed.hostname
         if self.sec_contact and self.sec_contact in url:
             raise FetchError('contact_in_url_rejected')
+        if host=='fred.stlouisfed.org' and parsed.path=='/graph/fredgraph.csv':
+            from .public_csv import fetch_fred_csv
+            try:
+                result=fetch_fred_csv(url)
+            except Exception:
+                raise FetchError('public_csv_transport_unavailable') from None
+            if (self.key and self.key.encode() in result['body']) or (self.sec_contact and self.sec_contact.encode() in result['body']):
+                raise FetchError('secret_in_response_rejected')
+            return result
         if host in SEC_HOSTS and parsed.path.startswith('/Archives/') and not self.sec_contact:
             raise FetchError('sec_contact_unset')
         interval = 13 if host == "api.massive.com" else 1.05
@@ -444,7 +453,13 @@ class Daily:
         if not cfg:
             return dict(status="pending",reason="official_ir_source_not_configured",acquired_at=now())
         url=cfg["url"]
-        r=self.http.get(url)
+        try:
+            r=self.http.get(url)
+        except FetchError as exc:
+            if str(exc)=='HTTP_403':
+                return dict(status='pending',reason='official_ir_access_restricted_403; source_review_required',
+                            acquired_at=now(),source_url=url,error='HTTP_403')
+            raise
         raw_path=save_response(self.repo,r)
         pages,links=document_text(r)
         allowed_hosts=set(cfg.get("document_hosts",[])) | {urllib.parse.urlsplit(url).hostname}
@@ -480,10 +495,10 @@ class Daily:
     def fx(self):
         end=self.clock.astimezone(JST).date()
         start=end-timedelta(days=28)
-        url=f"https://fred.stlouisfed.org/graph/fredgraph.csv?id=DEXJPUS&cosd={start}&coed={end}"
+        url='https://fred.stlouisfed.org/graph/fredgraph.csv?id=DEXJPUS'
         r=self.http.get(url)
         rows=list(csv.DictReader(r["body"].decode().splitlines()))
-        valid=[x for x in rows if x.get("DEXJPUS") not in (None,"",".") and x.get("observation_date","")<=str(end)]
+        valid=[x for x in rows if x.get("DEXJPUS") not in (None,"",".") and str(start)<=x.get("observation_date","")<=str(end)]
         if not valid:
             raise FetchError("fred_no_observations")
         last=max(valid,key=lambda x:x["observation_date"])
