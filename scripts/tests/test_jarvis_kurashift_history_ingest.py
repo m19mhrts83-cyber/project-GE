@@ -156,6 +156,58 @@ class FilesTest(unittest.TestCase):
         self.assertTrue(out["dry_run"])
         self.assertNotIn("inserted", out)
 
+    def test_ingest_raw_keeps_transfer_and_adjustment(self):
+        path = self.root / "z.csv"
+        write_csv(path, ["日付", "方法", "支払元", "入金先", "収入", "支出", "振替", "残高調整"], [
+            ["2024-01-05", "transfer", "見本銀行A", "見本銀行B", "0", "0", "12,000", "0"],
+            ["2024-01-06", "balance", "-", "見本銀行B", "0", "0", "0", "-300"],
+        ])
+        calls = []
+
+        class Query:
+            data = [{"id": "s1"}]
+
+            def __getattr__(self, name):
+                def call(*args, **_kw):
+                    calls.append((name, args))
+                    return self
+                return call
+
+        class Client:
+            def table(self, _name):
+                return Query()
+
+        with patch.object(hi, "load_entity_map", return_value={}):
+            hi.ingest_zaim_raw(Client(), 2024, path, dry_run=False, push_metrics=False)
+        rows = next(a[0] for n, a in calls if n == "insert")
+        self.assertEqual([r["transfer_jpy"] for r in rows], [12000, None])
+        self.assertEqual([r["adjustment_jpy"] for r in rows], [None, -300])
+        names = [n for n, _ in calls]
+        self.assertLess(names.index("select"), names.index("delete"))
+
+    def test_ingest_raw_stops_before_delete_without_columns(self):
+        tax = self.make_tax_dir()
+        deleted = []
+
+        class Query:
+            def __getattr__(self, name):
+                def call(*_a, **_kw):
+                    if name == "delete":
+                        deleted.append(1)
+                    if name == "execute":
+                        raise RuntimeError("no column")
+                    return self
+                return call
+
+        class Client:
+            def table(self, _name):
+                return Query()
+
+        with patch.object(hi, "load_entity_map", return_value={}), self.assertRaises(SystemExit):
+            hi.ingest_zaim_raw(Client(), 2024, tax / "2024年度" / "Zaim.2024年度.csv",
+                               dry_run=False, push_metrics=False)
+        self.assertEqual(deleted, [])
+
     def test_ingest_summary_dry_run(self):
         tax = self.make_tax_dir()
         out = hi.ingest_zaim_summary(None, 2024, tax / "2024年度" / "Zaim_ライフプラン_サマリー_2024年度.csv",

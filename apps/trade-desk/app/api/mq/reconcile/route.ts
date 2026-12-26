@@ -9,6 +9,8 @@ import {
 import { fetchAllMqPeriodFacts } from "@/lib/mqFactsFetch";
 import { pickNearestBs, yearEndDate, normalizeBs, type MqBsRow } from "@/lib/mqBs";
 import { buildCashflowYearFromDb } from "@/lib/mqCashflowLoad";
+import { closingFor } from "@/lib/mqMonthlyBs";
+import { loadMonthlyBs } from "@/lib/mqMonthlyBsLoad";
 import {
   buildReconcileDiffs,
   projectCashflowToMqBs,
@@ -50,6 +52,7 @@ export async function GET(req: Request) {
       year,
       rows: built.rows,
       settings: built.settings,
+      monthly: closingFor(await loadMonthlyBs(supabase), line, entity, String(year)),
     });
 
     const facts = (await fetchAllMqPeriodFacts(supabase)) as MqFactRow[];

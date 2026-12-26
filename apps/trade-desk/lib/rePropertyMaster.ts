@@ -23,6 +23,8 @@ export type RePropertyMaster = {
   /** personal | corporate */
   entity: "personal" | "corporate";
   acquired: string;
+  /** book の建物の額が取得価額でなく、この日の簿価である時だけ入れる */
+  bookAsOf?: string;
   /** 7桁ハイフン付き（例: 462-0834） */
   postalCode: string;
   address: string;
@@ -45,6 +47,7 @@ export const RE_PROPERTY_MASTER: RePropertyMaster[] = [
     ownerEntity: "リビングサポート松",
     entity: "corporate",
     acquired: "2025-02-28",
+    bookAsOf: "2025-05-31",
     postalCode: "462-0834",
     address: "愛知県名古屋市北区長田町4丁目69番地5",
     matchNames: [

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { fmtMqMan, yenToMan } from "@/lib/mqUnits";
 import {
+  bsDiffYen,
   BS_FIELD_LABELS,
   isBsBalanced,
   isBsComplete,
@@ -153,7 +154,7 @@ export default function MqBsPanel({
           ? " · 未入力あり（捏造しません）"
           : balanced
             ? " · 貸借一致"
-            : " · 貸借不一致"}
+            : ` · 差 ${bsDiffYen(display).toLocaleString("ja-JP")}円`}
       </p>
       <p className="meta" style={{ marginTop: 4 }}>
         {MQ_POLICY.cashNote}
@@ -185,9 +186,7 @@ export default function MqBsPanel({
             ).map((k) => (
               <tr key={k}>
                 <td>
-                  {k === "cash"
-                    ? "現金・預金（家計含む・参考・万円）"
-                    : BS_FIELD_LABELS[k]}
+                  {BS_FIELD_LABELS[k]}
                   {k === "inventory" && !requireInventory ? (
                     <span className="meta">（賃貸は任意）</span>
                   ) : null}
@@ -228,7 +227,7 @@ export default function MqBsPanel({
                 <td>
                   {BS_FIELD_LABELS[k]}
                   {k === "current_profit" && profit.fromMq ? (
-                    <span className="meta">（MQのG・参考）</span>
+                    <span className="meta">（MQのG・税引き前の参考）</span>
                   ) : null}
                 </td>
                 <td className="num">
@@ -335,13 +334,11 @@ export default function MqBsPanel({
             {(Object.keys(BS_FIELD_LABELS) as (keyof MqBsFields)[]).map(
               (k) => (
                 <label key={k}>
-                  {k === "cash"
-                    ? "現金・預金（家計含む・万円）"
-                    : BS_FIELD_LABELS[k]}
+                  {BS_FIELD_LABELS[k]}
                   <input
                     name={k}
                     type="number"
-                    step="1"
+                    step="0.0001"
                     key={`${k}-${overrides[k] ?? ""}`}
                     defaultValue={fieldDefault(k, overrides, initial, base)}
                     placeholder="空=要確認"

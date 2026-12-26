@@ -8,7 +8,7 @@ import type { MqCashflowMonthRow } from "./mqCashflow";
 import { CASHFLOW_COLUMN_BRIDGE } from "./mqCashflowBridge";
 import type { CashflowColumnKey } from "./mqCashflowColumns";
 import { columnToRowField } from "./mqCashflowColumns";
-import type { MqBsFields } from "./mqBs";
+import { emptyBs, type MqBsFields } from "./mqBs";
 import type { MqCashflowSettings } from "./mqCashflowSettings";
 
 export type ProjectedFactMonth = {
@@ -44,6 +44,16 @@ export type CashflowProjectResult = {
   loanExcludedFromG: boolean;
   equationOk: boolean;
   bs: ProjectedBs;
+  /** 利息と償却を F に入れたか（月次 BS がある年だけ） */
+  nonCashIncluded: boolean;
+};
+
+/** 月次 BS（lib/mqMonthlyBs）から渡す、その年の締め */
+export type MonthlyClosing = {
+  asOf: string;
+  bs: MqBsFields;
+  interestMan: number;
+  depreciationMan: number;
 };
 
 function colMan(row: MqCashflowMonthRow, col: CashflowColumnKey): number {
@@ -91,9 +101,11 @@ export function projectCashflowToMqBs(args: {
   year: number;
   rows: MqCashflowMonthRow[];
   settings: MqCashflowSettings | null;
-  priorYearCash?: number | null;
+  /** 無い年は、期首の残高が分からないので B/S を作らない */
+  monthly?: MonthlyClosing | null;
 }): CashflowProjectResult {
-  const { year, rows, settings } = args;
+  const { year, rows } = args;
+  const monthly = args.monthly ?? null;
   const months = rows.map(projectMonth);
 
   const annual = months.reduce(
@@ -118,6 +130,9 @@ export function projectCashflowToMqBs(args: {
     }
   );
 
+  // MG の F には利息と償却が入る。月次 BS があれば、手入力の利息でなくそちらを使う
+  const manualInterest = rows.reduce((s, r) => s + (r.interestYearendMan ?? 0), 0);
+  if (monthly) annual.f += monthly.interestMan + monthly.depreciationMan - manualInterest;
   const fForMq = roundMan(annual.f + annual.f_annual);
   const computed = computeMq({
     pq: roundMan(annual.pq),
@@ -139,46 +154,11 @@ export function projectCashflowToMqBs(args: {
     loanRepaymentMan === 0 ||
     Math.abs(computed.g - withLoanInF.g) > 0.4;
 
-  const borrowLt = roundMan(
-    rows.reduce((s, r) => s + (r.borrowLtMan ?? 0), 0)
-  );
-  const borrowSt = roundMan(
-    rows.reduce(
-      (s, r) =>
-        s +
-        (r.borrowStMan ?? 0) +
-        (r.borrowOfficerMan ?? 0) +
-        (r.actionInflowMan ?? 0),
-      0
-    )
-  );
-  const acquisition = roundMan(
-    rows.reduce((s, r) => s + (r.acquisitionMan ?? 0), 0)
-  );
-  const taxPay = roundMan(
-    rows.reduce((s, r) => s + (r.taxPaymentMan ?? 0), 0)
-  );
-
-  const cash = annual.cash_end;
-  const capital = settings?.initialCashMan ?? null;
-  const current_profit = computed.g;
-  const retained_earnings = roundMan(computed.g - taxPay);
-
-  const bs: ProjectedBs = {
-    as_of: `${year}-12-31`,
-    cash,
-    receivables: null,
-    inventory: null,
-    fixed_assets: acquisition > 0 ? acquisition : null,
-    liabilities_st: borrowSt > 0 ? borrowSt : null,
-    liabilities_lt:
-      borrowLt - loanRepaymentMan !== 0
-        ? roundMan(Math.max(0, borrowLt - loanRepaymentMan))
-        : null,
-    capital,
-    retained_earnings,
-    current_profit,
-  };
+  // 期首の残高・簿価・借入は資金繰りの行からは出せない。月次 BS の締めだけを使い、無ければ空のまま。
+  // 繰越利益は前期まで、当期利益は今期だけ（G − 税）。両方に G を入れない。
+  const bs: ProjectedBs = monthly
+    ? { as_of: monthly.asOf, ...monthly.bs }
+    : { as_of: `${year}-12-31`, ...emptyBs(), cash: annual.cash_end };
 
   return {
     year,
@@ -198,6 +178,7 @@ export function projectCashflowToMqBs(args: {
     loanExcludedFromG,
     equationOk: computed.equationOk,
     bs,
+    nonCashIncluded: monthly != null,
   };
 }
 
@@ -254,10 +235,11 @@ export function buildReconcileDiffs(args: {
     },
     {
       key: "g",
-      label: "G 利益",
+      // B/S の当期利益は税引き後・期の始まりも違う（法人は6月）ので、ここでは比べない
+      label: "G 利益（税引き前）",
       cashflow: project.computed.g,
       facts: null,
-      bs: bsSnap?.current_profit ?? null,
+      bs: null,
     },
     {
       key: "cash_in",

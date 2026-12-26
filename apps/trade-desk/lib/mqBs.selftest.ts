@@ -1,4 +1,5 @@
 import {
+  bsDiffYen,
   combineBs,
   emptyBs,
   isBsBalanced,
@@ -52,6 +53,11 @@ const rental = normalizeBs({
 });
 assert(isBsComplete(rental), "rental complete without inventory");
 assert(isBsBalanced(rental), "rental balanced");
+
+// 円の端数を残し、1円の差も差として出す
+const yenBs = normalizeBs({ ...rental, cash: 100.0001 });
+assert(yenBs.cash === 100.0001, "keeps yen");
+assert(!isBsBalanced(yenBs) && bsDiffYen(yenBs) === 1, "1 yen diff is shown");
 
 // 合算: 片方 null なら捏造しない
 const a = normalizeBs({ cash: 10, receivables: 0, fixed_assets: 100, liabilities_st: 0, liabilities_lt: 50, capital: 50, retained_earnings: 5, current_profit: 5 });

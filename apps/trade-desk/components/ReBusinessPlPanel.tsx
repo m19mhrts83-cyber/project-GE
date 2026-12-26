@@ -47,7 +47,7 @@ const BS_ROWS: { key: keyof ReBsColumn; label: string; bold?: boolean }[] = [
   { key: "building", label: "建物" },
   { key: "equipment", label: "付属設備" },
   { key: "land", label: "土地" },
-  { key: "investments", label: "投資" },
+  { key: "investments", label: "投資・法人への貸し" },
   { key: "fixedAssets", label: "固定資産", bold: true },
   { key: "totalAssets", label: "資産合計", bold: true },
   { key: "stLoan", label: "1年内返済" },
@@ -55,6 +55,7 @@ const BS_ROWS: { key: keyof ReBsColumn; label: string; bold?: boolean }[] = [
   { key: "currentLiab", label: "流動負債", bold: true },
   { key: "ltLoan", label: "長期借入金" },
   { key: "deposits", label: "預敷金" },
+  { key: "officerLoan", label: "役員借入（別掲）" },
   { key: "fixedLiab", label: "固定負債", bold: true },
   { key: "totalLiab", label: "負債合計", bold: true },
   { key: "capital", label: "資本金" },
@@ -154,12 +155,6 @@ export default function ReBusinessPlPanel({
               {bsCols.map((c) => (
                 <th key={c.propertyId} style={{ textAlign: "right" }}>
                   {c.label}
-                  {!c.balanced ? (
-                    <span className="meta" title="資産と負債・純資産が不一致">
-                      {" "}
-                      ※
-                    </span>
-                  ) : null}
                 </th>
               ))}
             </tr>
@@ -186,6 +181,16 @@ export default function ReBusinessPlPanel({
                 })}
               </tr>
             ))}
+            <tr>
+              <td>差（資産 − 負債・純資産）</td>
+              {bsCols.map((c) => (
+                <td key={c.propertyId} style={{ textAlign: "right" }}>
+                  {c.diffMan == null
+                    ? "—"
+                    : `${Math.round(c.diffMan * 10_000).toLocaleString("ja-JP")}円`}
+                </td>
+              ))}
+            </tr>
           </tbody>
         </table>
       </div>
@@ -216,7 +221,7 @@ export default function ReBusinessPlPanel({
             <strong>{fmtYears(model.ratios.debtPaybackYears)}</strong>
           </div>
           <div>
-            <div className="meta">ROI（CF÷純資産）</div>
+            <div className="meta">ROI（CF÷資本金）</div>
             <strong>{fmtPct(model.ratios.roi)}</strong>
           </div>
         </div>
