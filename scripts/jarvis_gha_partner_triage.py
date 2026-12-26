@@ -15,6 +15,8 @@ triage_items.comm_item_id で台帳とつなぐ。台帳側の失敗では本線
 """
 from __future__ import annotations
 
+from jarvis_mail_full_text import body_metadata
+
 import argparse
 import hashlib
 import json
@@ -445,7 +447,7 @@ def row_from_candidate(c: dict[str, Any], judge: dict[str, Any]) -> dict[str, An
         "received_at": c.get("received_at"),
         "summary": judge.get("summary") or c.get("summary"),
         "draft_text": judge.get("draft_text") if needs else None,
-        "original_body": (c.get("body") or "")[:8000] or None,
+        "original_body": (c.get("body") or "") or None,
         "priority": "high"
         if (judge.get("priority") or "").startswith("h")
         else ("low" if (judge.get("priority") or "").startswith("l") else "med"),
@@ -454,6 +456,7 @@ def row_from_candidate(c: dict[str, Any], judge: dict[str, Any]) -> dict[str, An
         "from_email": (c.get("reply_to") or None) if kind == "mail" else None,
         "payload": {
             "source": "gha_partner_triage",
+            **body_metadata(c.get("body") or "", truncated=bool(c.get("body_truncated"))),
             "reason": judge.get("reason"),
             "channel_raw": c.get("channel_raw") or c.get("channel"),
         },

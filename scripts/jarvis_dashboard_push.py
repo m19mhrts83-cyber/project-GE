@@ -157,6 +157,10 @@ def push_triage(sb) -> int:
                 "engine",
                 "draft_rules",
                 "thread_context",
+                "original_body_version",
+                "original_body_complete",
+                "original_body_length",
+                "original_body_truncated",
             )
             if it.get(k) is not None
         }
@@ -192,7 +196,7 @@ def push_triage(sb) -> int:
                     "received_at": it.get("received_at") or None,
                     "summary": it.get("summary") or None,
                     "draft_text": draft_text,
-                    "original_body": (str(it.get("original_body") or ""))[:8000] or None,
+                    "original_body": (str(it.get("original_body") or "")) or None,
                     "priority": it.get("priority") or None,
                     "channel": it.get("channel") or None,
                     "account": account,

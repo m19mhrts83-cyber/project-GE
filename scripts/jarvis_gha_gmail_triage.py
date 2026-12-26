@@ -16,6 +16,8 @@ GHA では GMAIL_CREDENTIALS_B64 / GMAIL_ADMIN_TOKEN_B64 をファイルに展�
 """
 from __future__ import annotations
 
+from jarvis_mail_full_text import body_metadata
+
 import argparse
 import json
 import os
@@ -62,6 +64,7 @@ def _mail_payload(
 ) -> dict[str, Any]:
     pl: dict[str, Any] = {
         "source": "gha_gmail_triage",
+        **body_metadata(body_full, truncated=bool(c.get("body_truncated"))),
         "message_id_header": c.get("message_id_header"),
         "ingest_kind": kind,
         "list_unsubscribe": bool(c.get("list_unsubscribe")),
@@ -144,7 +147,7 @@ def candidates_to_rows(
                 "received_at": c.get("received_at"),
                 "summary": summary or None,
                 "draft_text": draft if kind == "mail" else None,
-                "original_body": (c.get("body") or "")[:8000] or None,
+                "original_body": (c.get("body") or "") or None,
                 "priority": priority,
                 "channel": c.get("channel") or "gmail",
                 "account": account,

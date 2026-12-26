@@ -42,6 +42,8 @@ Jarvis: 夜間メールトリアージ（パートナー + admin Gmail 全般）
 """
 from __future__ import annotations
 
+from jarvis_mail_full_text import body_metadata
+
 import argparse
 import hashlib
 import json
@@ -661,7 +663,7 @@ def parse_yoritoori_text(text: str, partner_folder: str, partner_name: str) -> l
         body = "\n".join(body_lines).strip()
         sm = SUBJECT_RE.search(body)
         subject = (sm.group(1).strip() if sm else summary) or "(件名なし)"
-        # 件名行以降の本文（引用込みだが上限で切る）
+        # 件名行以降の本文（引用込み・原文保存用は切らない）
         body_main = body
         if sm:
             body_main = body[sm.end() :].strip()
@@ -674,7 +676,7 @@ def parse_yoritoori_text(text: str, partner_folder: str, partner_name: str) -> l
                 "summary": summary[:200],
                 "subject": subject,
                 "subject_norm": normalize_subject(subject),
-                "body": body_main[:8000],
+                "body": body_main,
                 "inbound": is_inbound(channel),
                 "gmail": is_gmail_channel(channel),
             }
@@ -1329,7 +1331,8 @@ def queue_item_fields(c: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any
         "message_id_header": c.get("message_id_header") or "",
         "channel": c.get("channel") or ("Gmail" if (c.get("lane") or "partner") != "openchat" else ""),
         "channel_raw": c.get("channel_raw") or "",
-        "original_body": body[:8000],
+        "original_body": body,
+        **body_metadata(body, truncated=bool(c.get("body_truncated"))),
         # 判断デスクで「自分が送った1つ前のメール」を見せる（DB の payload.thread_context へ）
         "thread_context": compact_context(c.get("context"), body),
         "updated_at": now_iso(),
