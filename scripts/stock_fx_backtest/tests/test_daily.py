@@ -190,3 +190,38 @@ class DailyTest(unittest.TestCase):
         with patch('urllib.request.OpenerDirector.open',return_value=leaked),patch('time.sleep'):
             with self.assertRaisesRegex(FetchError,'contact_in_response_rejected'):
                 h.get('https://data.sec.gov/x')
+
+    def test_public_csv_transport_is_bounded_keyless_and_does_not_follow_redirects(self):
+        from stock_fx_backtest.earnings.public_csv import fetch_fred_csv
+        url='https://fred.stlouisfed.org/graph/fredgraph.csv?id=DEXJPUS'
+        with patch('subprocess.run',return_value=Mock(returncode=0,stdout=b'observation_date,DEXJPUS\n2026-12-18,123\n\n200')) as run:
+            result=HTTP('fiction-key','fiction'+'@'+'example.invalid').get(url)
+            self.assertEqual(result['content_type'],'text/csv')
+            args=run.call_args.args[0]
+            self.assertEqual(args[:2],['curl','--disable'])
+            self.assertNotIn('--location',args)
+            self.assertNotIn('fiction-key',' '.join(args))
+            self.assertNotIn('@',' '.join(args))
+        with self.assertRaises(ValueError): fetch_fred_csv('https://example.org/data')
+        with patch('subprocess.run',return_value=Mock(returncode=0,stdout=b'blocked\n302')):
+            with self.assertRaisesRegex(FetchError,'public_csv_transport_unavailable'):
+                HTTP().get(url)
+
+    def test_fx_preserves_actual_observation_and_retrieval_lag(self):
+        http=Mock()
+        r=response({});r['body']=b'observation_date,DEXJPUS\n2026-12-18,123.5\n2026-12-19,.\n2026-12-28,999\n'
+        http.get.return_value=r
+        d=Daily(self.repo,dict(companies=[],price_companies=[]),http,'2026-12-26',clock=datetime(2026,12,26,tzinfo=timezone.utc))
+        result=d.fx()
+        self.assertEqual(result['observation_date'],'2026-12-18')
+        self.assertEqual(result['available_at'],r['retrieved_at'])
+        self.assertEqual(result['value'],'123.5')
+
+    def test_ir_access_denial_is_explicit_pending_not_empty_success(self):
+        http=Mock();http.get.side_effect=FetchError('HTTP_403')
+        d=Daily(self.repo,dict(companies=['c0'],price_companies=[],ir={'c0':{'url':'https://example.org/ir'}}),http,'2026-12-26')
+        result=d.ir(self.repo.universe.resolve('c0'))
+        self.assertEqual(result['status'],'pending')
+        self.assertIn('access_restricted_403',result['reason'])
+        self.assertEqual(result['source_url'],'https://example.org/ir')
+        self.assertEqual(self.repo.db.execute('select count(*) from daily_guidance').fetchone()[0],0)

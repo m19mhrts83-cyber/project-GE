@@ -119,3 +119,5 @@ PYTHONPATH=. "$HOME/.jarvis_state/earnings_db/runtime/venv/bin/python" -m stock_
 Macがログイン中に実行するLaunchAgent。スリープ/電源断中は定刻どおりには走らず、復帰後はlaunchdのカレンダー動作に従う。履歴を再現するために取得時刻を過去へ戻さない。`backup/restore` はSQLiteと通常原文に加えdaily_rawも含める。実行環境・秘密ファイルはバックアップへ混ぜない。
 
 SEC連絡先は環境変数 `SEC_CONTACT_EMAIL` を優先し、未設定なら指定の非公開secrets-fileの同名項目だけを読む。本人が値を設定し、プログラムは作成しない。User-Agentの連絡先はSECホスト（sec.gov / www.sec.gov / data.sec.gov）のみに送る。外部ホストへのリダイレクトを遮断し、応答に値が含まれた場合は保存を拒否する。ログ・DB・原文・報告・PRへ値やヘッダーを書かず、状態は連絡先あり/なしのみ。未設定時も提出JSON・他サイト・採点は継続し、Archives原文は `pending / sec_contact_unset`（保留・連絡先未設定）にする。SECホストをまたいでも同一クライアント内で1.05秒に1要求以下。
+
+日次元の取得経路（2026-12-26）: FREDのキー不要CSVは、Python TLS経路で継続タイムアウトしたMacに合わせ、システムcurlで取得する。同じ公式DEXJPUS系列を使い、curl設定ファイルは読まず、認証ヘッダー・リダイレクト・無制限再試行は使わない。35秒・20MBで制限し、直近28日以内かつ未来でない観測日を検証する。curlが無い/失敗した場合も他項目は継続する。IRページのHTTP403は配信側の取得制限として `pending / official_ir_access_restricted_403` を残し、取得成功や数値0と扱わない。許可のないアクセス回避は行わない。対象の公式ページURLは非公開設定で管理する。
