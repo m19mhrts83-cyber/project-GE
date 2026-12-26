@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-26T17:44:35+09:00",
+  "updated": "2026-12-26T17:55:00+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -11,11 +11,11 @@
     "share_id": "uksxiDIzE1AEckKH"
   },
   "counts": {
-    "候補": 11,
+    "候補": 10,
     "設計中": 7,
     "製作中": 4,
     "運用確認": 10,
-    "運用": 9,
+    "運用": 10,
     "停止": 9
   },
   "genres": [
