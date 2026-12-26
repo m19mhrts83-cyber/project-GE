@@ -10,7 +10,7 @@
 定義の正本: docs/AIエージェントチーム/81_質問KPI_20261226.md
 週＝土 0:00〜金 24:00（日本時間）。土曜 11:00 の見直しが、前日までの7日を読める。
 未計測は「未計測」と書き、0 にしない。質問や連絡の文は手元で突き合わせるだけで、表・画面・ログには数だけ出す。
-Slack・メールへは何も送らない（#ai-hub は読むだけ）。
+Slack・メールへは何も送らない（公開チャンネルを読むだけ）。
 """
 from __future__ import annotations
 
@@ -37,11 +37,15 @@ import jarvis_kpi_decision_volume as dv  # noqa: E402
 import watch_ask_lib as wl  # noqa: E402
 
 JST = timezone(timedelta(hours=9))
+HUB_YAML = Path(__file__).resolve().parents[1] / "config" / "slack_ai_team_hub.yaml"
 TABLE = "kpi_weekly_counts"
 TOPIC = "question"
 LOOKBACK_DAYS = 35  # 重複を見つけるためにさかのぼる日数（外の経路）
 INBOX_LIMIT = 50_000
-HUB_CHANNEL_ENV = "SLACK_CHANNEL_AI_HUB"
+HUB = "hub"
+SIGNAL_CHANNELS = {"hub": "#ai-hub", "consult": "#consult", "report": "#report", "ops": "#ops", "deal": "#deal"}  # 🔁 を拾う所（ID は config/slack_ai_team_hub.yaml）
+BUSY = ("hub", "consult", "report")  # 毎日動く場所。0件なら読めなかったとみなす
+SIGNAL = "repeat"  # 🔁
 HUB_ROOT_DAYS = 14  # 週より前に立ったスレッドへの返信を拾うためにさかのぼる日数
 SWAP = timedelta(minutes=10)  # needs-you の札を、答えの前にこの間に差し替えた物は、届いたのは1回
 PERIODIC = (("今日", 1), ("今週", 6), ("今月", 27))  # 定例の質問: この日数が空いていれば、同じ文でも別の質問
@@ -65,14 +69,21 @@ NOTES = {
     "not_a_question_mark": "松野さん宛ての投稿が質問かどうかを見分けられない",
     "no_record": "直接の会話は記録を読む口が無い",
     "needs_person": "人が見直しで数えて入れる",
+    "signal_only": "松野さんの合図が付いた分だけ。0件でも、重複が無かったとは言えない",
+    "signal_routes_missing": "読めた経路の合図だけ。未計測の経路は入らない",
+    "signal_unreadable": "Slack のどこかのチャンネルを読めなかった",
+    "marks_unreadable": "重複の印を読めなかった",
+    "dm_not_readable": "判断DMの 🔁 を読む権限が無く、印もまだ無い",
+    "no_mark_yet": "AI が書いた印がまだ無い",
 }
-RETRY = {"ledger_unreadable", "orca_unreadable", "slack_unreadable", "watch_unreadable", "route_missing"}
+RETRY = {"signal_unreadable", "marks_unreadable", "ledger_unreadable", "orca_unreadable", "slack_unreadable", "watch_unreadable", "route_missing"}
 ROUTE_LABEL = {
     "ledger": "台帳", "watch_dm": "判断を聞くDM", "orca_item": "Orca の needs-you", "slack_mention": "Slack の松野さん宛て",
-    "direct_chat": "各AIとの直接の会話", "orca_mail": "Orca の連絡", "ai_hub": "#ai-hub", "all": "合計", "review": "土曜の見直し",
+    "direct_chat": "各AIとの直接の会話", "orca_mail": "Orca の連絡", "ai_hub": "#ai-hub", "slack_channel": "Slack の公開チャンネル", "all": "合計", "review": "土曜の見直し",
 }
 METRIC_LABEL = {
-    "dup_delivered": "① 本人に届いた重複質問", "followup_overdue": "② フォロー期限を過ぎた未回答",
+    "dup_delivered": "① 本人に届いた重複質問", "dup_signal": "合図で見つかった重複", "dup_signal_unlogged": "合図で見つかった重複のうち、台帳に記録なし（決まりの漏れ）",
+    "followup_overdue": "② フォロー期限を過ぎた未回答",
     "ai_msgs_per_question": "③ 質問1件あたりの AI 間連絡", "ai_msgs_total": "③ 参考: AI 間連絡の全体",
     "guard_missed_check": "歯止め: 聞くべきだったのに聞かなかった", "guard_expired_unasked": "歯止め: 担当を取ったまま聞かずに期限切れ",
     "guard_answer_overdue": "歯止め: 回答期限を過ぎた未回答", "guard_answer_hours": "歯止め: 答えが出るまでの時間（中央値）",
@@ -86,7 +97,8 @@ def parse_ts(v: Any) -> datetime | None:
     if not v:
         return None
     try:
-        d = datetime.fromisoformat(re.sub(r"([+-]\d\d)(\d\d)$", r"\1:\2", str(v).replace("Z", "+00:00")))
+        s = re.sub(r"([+-]\d\d)(\d\d)$", r"\1:\2", str(v).replace("Z", "+00:00"))
+        d = datetime.fromisoformat(re.sub(r"\.(\d+)", lambda m: "." + m[1][:6].ljust(6, "0"), s))  # DB の小数は桁が半端（Python 3.9 は 3・6桁だけ）
     except ValueError:
         return None
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
@@ -423,22 +435,34 @@ def slack_pages(get: Callable[[str, dict[str, Any]], dict[str, Any]], method: st
     raise RuntimeError("ページが多すぎて途中で切れた")
 
 
-def hub_threads(get: Callable[[str, dict[str, Any]], dict[str, Any]], channel: str, start: datetime, end: datetime, pause: float = 0.6) -> list[list[tuple[datetime, str]]]:
-    """#ai-hub のスレッドごとの（時刻・文）。文は質問IDを拾うためだけに手元で使う。"""
+def slack_threads(get: Callable[[str, dict[str, Any]], dict[str, Any]], channel: str, start: datetime, end: datetime, busy: bool = True, pause: float = 0.6) -> list[list[dict[str, Any]]]:
+    """1つのチャンネルのスレッドごとの投稿（そのまま）。start より後に返信のあるスレッドだけ、返信まで読む。"""
     oldest = start - timedelta(days=HUB_ROOT_DAYS)
     roots = slack_pages(get, "conversations.history", {"channel": channel, "oldest": f"{oldest.timestamp():.6f}", "latest": f"{end.timestamp():.6f}"})
-    if not roots:
+    if not roots and busy:
         # 2026-12-26 に「ok・0件」が一度返った（すぐ後は161件）。毎日動く場所なので、0件は読めなかったとみなす
-        raise RuntimeError("#ai-hub が0件（読めていない疑い）")
+        raise RuntimeError("0件（読めていない疑い）")
     out = []
     for m in roots:
         if m.get("reply_count") and float(m.get("latest_reply") or end.timestamp()) >= start.timestamp():
             time.sleep(pause)
-            posts = slack_pages(get, "conversations.replies", {"channel": channel, "ts": m["ts"]})
+            out.append(slack_pages(get, "conversations.replies", {"channel": channel, "ts": m["ts"]}))
         else:
-            posts = [m]
-        out.append([(datetime.fromtimestamp(float(p["ts"]), JST), json.dumps([p.get("text"), p.get("blocks"), p.get("attachments")], ensure_ascii=False)) for p in posts])
+            out.append([m])
     return out
+
+
+def post_at(p: dict[str, Any]) -> datetime:
+    return datetime.fromtimestamp(float(p["ts"]), JST)
+
+
+def post_text(p: dict[str, Any]) -> str:
+    return json.dumps([p.get("text"), p.get("blocks"), p.get("attachments")], ensure_ascii=False)
+
+
+def hub_threads(threads: list[list[dict[str, Any]]]) -> list[list[tuple[datetime, str]]]:
+    """スレッドごとの（時刻・文）。文は質問IDを拾うためだけに手元で使う。"""
+    return [[(post_at(p), post_text(p)) for p in th] for th in threads]
 
 
 def hub_week(threads: list[list[tuple[datetime, str]]], known: set[int], start: datetime, end: datetime) -> tuple[int, dict[int, int]]:
@@ -450,6 +474,58 @@ def hub_week(threads: list[list[tuple[datetime, str]]], known: set[int], start: 
         for i in set().union(*(ask_ids(x) for _, x in th)) & known if n else ():
             linked[i] = linked.get(i, 0) + n
     return total, linked
+
+
+# ---------------------------------------------------------------- 松野さんの合図（🔁・「重複」の一言）
+
+def signals(channel: str, threads: list[list[dict[str, Any]]], owner: str) -> list[dict[str, Any]]:
+    """松野さんが 🔁 を付けた、ボットの投稿。残すのはチャンネル・時刻・ボット名・質問ID だけ（文は残さない）。"""
+    out: dict[str, dict[str, Any]] = {}
+    for p in (p for th in threads for p in th):
+        if p.get("bot_id") and any(x.get("name") == SIGNAL and owner in (x.get("users") or []) for x in p.get("reactions") or []):
+            bot = p.get("username") or (p.get("bot_profile") or {}).get("name") or "名前なし"
+            out[p["ts"]] = {"channel": channel, "at": post_at(p), "bot": str(bot), "ids": ask_ids(post_text(p))}
+    return [out[k] for k in sorted(out)]
+
+
+def signal_rows(found: list[dict[str, Any]] | None, marks: list[dict[str, Any]] | None, live: set[int] | None,
+                start: datetime, end: datetime, old: dict[tuple, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """合図で見つかった重複と、そのうち台帳に記録の無い物。live は台帳の本番の質問ID（None＝台帳を読めない）。
+
+    読めない経路・まだ印の無い経路は 0 にせず未計測。old はもう書いてある同じ週の行（数え直しで減らさない）。
+    """
+    got: dict[str, tuple[int, int] | str] = {}
+    if found is None:
+        got["slack_channel"] = "signal_unreadable"
+    else:
+        mine = [f for f in found if start <= f["at"] < end]
+        got["slack_channel"] = (len(mine), sum(1 for f in mine if not f["ids"] & (live or set())))
+    for route, place, why in (("watch_dm", "slack_dm", "dm_not_readable"), ("direct_chat", "direct_chat", "no_mark_yet")):
+        # 印が1つも無い間は「合図が無かった」のか「AI が書いていない」のか分からない
+        at_place = [m for m in marks or [] if m["place"] == place and not m["is_test"] and (parse_ts(m["said_at"]) or end) < end]
+        mine = [m for m in at_place if parse_ts(m["said_at"]) >= start]
+        got[route] = "marks_unreadable" if marks is None else (len(mine), sum(1 for m in mine if m["ask_id"] is None)) if at_place else why
+    for route in got if old else ():
+        was = [old.get((m, route, False)) for m in ("dup_signal", "dup_signal_unlogged")]
+        if was[0] and was[0]["state"] != "unmeasured":
+            kept = (was[0]["numerator"], (was[1] or {}).get("numerator") or 0)
+            got[route] = kept if isinstance(got[route], str) or kept[0] > got[route][0] else got[route]
+    # 台帳に本番の質問がまだ無い間は、「記録なし」を決まりの漏れと数えない
+    no_ledger = "ledger_unreadable" if live is None else None if live else "ledger_not_live"
+    out = []
+    for route, v in got.items():
+        if isinstance(v, str):
+            out += [row(m, route, False, unmeasured=v) for m in ("dup_signal", "dup_signal_unlogged")]
+            continue
+        out.append(row("dup_signal", route, False, v[0], partial="signal_only"))
+        out.append(row("dup_signal_unlogged", route, False, unmeasured=no_ledger) if no_ledger else row("dup_signal_unlogged", route, False, v[1], v[0], partial="signal_only"))
+    read = [v for v in got.values() if not isinstance(v, str)]
+    if not read:
+        return out + [row(m, "all", False, unmeasured="route_missing") for m in ("dup_signal", "dup_signal_unlogged")]
+    why = "signal_only" if len(read) == len(got) else "signal_routes_missing"
+    n, un = sum(v[0] for v in read), sum(v[1] for v in read)
+    return out + [row("dup_signal", "all", False, n, partial=why),
+                  row("dup_signal_unlogged", "all", False, unmeasured=no_ledger) if no_ledger else row("dup_signal_unlogged", "all", False, un, n, partial=why)]
 
 
 def contact_rows(is_test: bool, ids: set[int], ops: dict[int, int], mail: dict[int, int] | str, hub: dict[int, int] | str) -> list[dict[str, Any]]:
@@ -484,8 +560,18 @@ def _try(name: str, errors: dict[str, str], f: Callable[[], Any]) -> Any:
         return None
 
 
+def channel_id(name: str) -> str:
+    import yaml  # selenium_env にある
+
+    return str(yaml.safe_load(HUB_YAML.read_text(encoding="utf-8"))["channels"][name]["id"])
+
+
+def live_ids(ledger: tuple[list, list] | None) -> set[int] | None:
+    return None if ledger is None else {int(a["id"]) for a in ledger[0] if not a["is_test"]}
+
+
 def build(ws: date, *, ledger: tuple[list, list] | None, shown: list | None, watch: list | None,
-          mail: list | None, hub: list | None, now_ms: int) -> list[dict[str, Any]]:
+          mail: list | None, hub: list | None, now_ms: int, found: list | None = None, marks: list | None = None) -> list[dict[str, Any]]:
     """読めた物（None＝読めなかった）から、その週の全部の行を作る。"""
     start, end = bounds(ws)
     rows: list[dict[str, Any]] = []
@@ -513,6 +599,7 @@ def build(ws: date, *, ledger: tuple[list, list] | None, shown: list | None, wat
                 rows += outside_rows(route, g[t], start, end, t)
     rows.append(row("dup_delivered", "slack_mention", False, unmeasured="not_a_question_mark"))
     rows.append(row("dup_delivered", "direct_chat", False, unmeasured="no_record"))
+    rows += signal_rows(found, marks, live_ids(ledger), start, end)
     rows.append(row("ai_msgs_total", "orca_mail", False, unmeasured="orca_unreadable" if mail is None else "history_short") if texts is None
                 else row("ai_msgs_total", "orca_mail", False, len(texts)))
     rows.append(row("ai_msgs_total", "ai_hub", False, unmeasured="slack_unreadable") if hub is None
@@ -545,6 +632,10 @@ def read_ledger(sb: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """数えるための列だけ（要旨・答え・参照は読まない）。"""
     return (read_all(sb, "ask_ledger", "id,theme,target,qtype,status,created_at,expires_at,answer_due_at,answered_at,valid_until,hold_until,cleared_by,is_test"),
             read_all(sb, "ask_ledger_sends", "id,ask_id,kind,status,started_at,finished_at"))
+
+
+def read_marks(sb: Any) -> list[dict[str, Any]]:
+    return read_all(sb, "ask_ledger_dup_marks", "id,ask_id,place,said_at,is_test")
 
 
 def saved(sb: Any, weeks: list[date]) -> list[dict[str, Any]]:
@@ -635,14 +726,21 @@ def report(ws: date, rows: list[dict[str, Any]]) -> str:
         if not part:
             continue
         out.append("■ 試しの行（本番の数に入れない）" if test else "■ 本番")
+        apart = []  # 未計測の経路は、数の列に混ぜずに後ろへ分ける（台帳・合計・歯止めは主の数なので残す）
         for m, label in METRIC_LABEL.items():
             for k, r in sorted(((k, r) for k, r in part.items() if k[0] == m), key=lambda x: list(ROUTE_LABEL).index(x[0][1])):
                 line = f"- {label}／{ROUTE_LABEL[k[1]]}: {show(r)}"
+                if r["state"] == "unmeasured" and k[1] not in ("ledger", "all", "review") and not m.startswith("guard_"):
+                    if m != "dup_signal_unlogged" or part[("dup_signal", k[1], test)]["state"] != "unmeasured":  # 経路ごと未計測なら1回だけ
+                        apart.append(f"{line}［{r['note']}］")
+                    continue
                 if not test:
                     line += f" ← 前週 {show(prev.get(k))}"
                     if m in MAIN and r["state"] != "unmeasured":
                         line += f" → {verdict(m, k[1], cur, prev)}"
                 out.append(line + (f"［{r['note']}］" if r.get("note") else ""))
+        if apart:
+            out += ["■ 未計測（経路別。0件ではない）", *apart]
     return "\n".join(out)
 
 
@@ -690,26 +788,39 @@ def main(argv: list[str] | None = None) -> int:
 
     _, end = bounds(ws)
     start = end - timedelta(days=7)
-    token, channel = os.environ.get("SLACK_BOT_TOKEN", "").strip(), os.environ.get(HUB_CHANNEL_ENV, "").strip()
+    token = os.environ.get("SLACK_BOT_TOKEN", "").strip()
+    owner = (os.environ.get("SLACK_OWNER_USER_ID") or os.environ.get("MATSUNO_SLACK_USER_ID") or "").strip()
 
-    def hub() -> list:
-        if not token or not channel:
+    def slack(name: str) -> list:
+        if not token or not owner:
             raise RuntimeError("Slack の読み取りの設定が無い")
-        return hub_threads(lambda m, p: slack_get(m, p, token), channel, start, end)
+        return slack_threads(lambda m, p: slack_get(m, p, token), channel_id(name), start, end, busy=name in BUSY)
 
-    # 時間のかかる読み取り（Orca のアイテムと #ai-hub）は並べて読む
-    reads = {"ledger": lambda: read_ledger(sb), "orca": lambda: orca_shown(end), "watch": read_watch, "mail": inbox_messages, "hub": hub}
+    # 時間のかかる読み取り（Orca のアイテムと Slack）は並べて読む
+    reads = {"ledger": lambda: read_ledger(sb), "marks": lambda: read_marks(sb), "orca": lambda: orca_shown(end), "watch": read_watch, "mail": inbox_messages,
+             **{f"slack:{c}": lambda c=c: slack(c) for c in SIGNAL_CHANNELS}}
     if sb is None:
-        reads.pop("ledger")
+        reads.pop("ledger"), reads.pop("marks")
     with ThreadPoolExecutor(len(reads)) as ex:
         got = {k: f.result() for k, f in {k: ex.submit(_try, k, errors, f) for k, f in reads.items()}.items()}
-    rows = build(ws, ledger=got.get("ledger"), shown=got["orca"], watch=got["watch"], mail=got["mail"], hub=got["hub"],
-                 now_ms=int(now.timestamp() * 1000))
+    posts = {c: got[f"slack:{c}"] for c in SIGNAL_CHANNELS}
+    found = None if None in posts.values() else [x for c, th in posts.items() for x in signals(c, th, owner)]
+    rows = build(ws, ledger=got.get("ledger"), shown=got["orca"], watch=got["watch"], mail=got["mail"], hub=None if posts[HUB] is None else hub_threads(posts[HUB]),
+                 now_ms=int(now.timestamp() * 1000), found=found, marks=got.get("marks"))
     print(report(ws, rows))
+    for x in found or []:
+        if start <= x["at"] < end:
+            print(f"# 🔁 {SIGNAL_CHANNELS[x['channel']]} {x['at']:%-m/%-d %H:%M} {x['bot']}" + ("" if x["ids"] else "・質問IDなし"))
     for k, v in errors.items():
         print(f"# 読めなかった: {k} {v}", file=sys.stderr)
     if a.push:
         w = to_write(rows, this)
+        # 数え終えた前の週にも、後から付いた合図を足す（増えた時だけ。減らさない）
+        before = {ident(r): r for r in old if str(r["week_start"]) != ws.isoformat()}
+        if before:
+            pws = ws - timedelta(days=7)
+            late = signal_rows(found, got.get("marks"), live_ids(got.get("ledger")), *bounds(pws), old=before)
+            w += [{**r, "week_start": pws.isoformat()} for r in to_write(late, list(before.values())) if show(r) != show(before.get(ident(r)))]
         upsert(sb, w, now)
         print(f"{len(w)}行を書いた")
     return 1 if errors else 0

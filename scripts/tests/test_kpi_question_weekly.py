@@ -163,8 +163,10 @@ class Contacts(unittest.TestCase):
         self.assertEqual(q.hub_week(th, {3}, START, END), (3, {3: 2}))
 
     def test_hub_empty_is_not_zero(self):
+        empty = lambda m, p: {"ok": True, "messages": []}  # noqa: E731
         with self.assertRaises(RuntimeError):
-            q.hub_threads(lambda m, p: {"ok": True, "messages": []}, "C", START, END)
+            q.slack_threads(empty, "C", START, END)
+        self.assertEqual(q.slack_threads(empty, "C", START, END, busy=False), [])
         with self.assertRaises(RuntimeError):
             q.slack_pages(lambda m, p: {"ok": True, "messages": [{}], "has_more": True}, "x", {})
 
@@ -177,14 +179,81 @@ class Contacts(unittest.TestCase):
         self.assertEqual(q.contact_rows(True, set(), {}, {}, {}) + q.ledger_rows([], [], START, END, True), [])
 
 
+def post(at, users=("U1",), name="repeat", bot=True, text="", who="番頭"):
+    return {"ts": f"{at.timestamp():.6f}", "text": text, "reactions": [{"name": name, "users": list(users), "count": len(users)}],
+            **({"bot_id": "B1", "username": who} if bot else {"user": "U9"})}
+
+
+class Signal(unittest.TestCase):
+    def rows(self, found, marks=(), live=frozenset({3}), old=None):
+        return {(r["metric"], r["route"]): r for r in q.signal_rows(found, marks if marks is None else list(marks), live, START, END, old)}
+
+    def mark(self, at, ask_id=None, place="direct_chat", test=False):
+        return {"id": 1, "ask_id": ask_id, "place": place, "said_at": iso(at), "is_test": test}
+
+    def test_only_owner_repeat_on_bot_posts_and_no_text(self):
+        th = [[post(t(1), text="質問ID=3 秘密の文"), post(t(1, 13), users=("U2",)), post(t(1, 14), name="one"), post(t(1, 15), bot=False)], [post(t(2), users=("U2", "U1"))]]
+        got = q.signals("hub", th, "U1")
+        self.assertEqual([(x["channel"], x["at"], x["bot"], x["ids"]) for x in got], [("hub", t(1), "番頭", {3}), ("hub", t(2), "番頭", set())])
+        self.assertNotIn("秘密", str(got))
+        r = self.rows(got)
+        self.assertEqual((r[("dup_signal", "all")]["numerator"], r[("dup_signal_unlogged", "all")]["numerator"]), (2, 1))
+        self.assertEqual(r[("dup_signal", "all")]["reason"], "signal_routes_missing")
+        # 台帳に無い番号・試しの番号が書いてあっても「記録あり」にしない
+        self.assertEqual(self.rows(got, live={9})[("dup_signal_unlogged", "slack_channel")]["numerator"], 2)
+
+    def test_unread_routes_are_unmeasured_not_zero(self):
+        r = self.rows([])
+        self.assertEqual(r[("dup_signal", "slack_channel")]["numerator"], 0)
+        for route, why in (("watch_dm", "dm_not_readable"), ("direct_chat", "no_mark_yet")):
+            self.assertEqual((r[("dup_signal", route)]["state"], r[("dup_signal", route)]["reason"]), ("unmeasured", why))
+        self.assertTrue(all(x["state"] == "unmeasured" for x in self.rows(None, None, None).values()))
+        # 台帳に本番の質問が無い間は「決まりの漏れ」を数えない
+        r = self.rows([{"channel": "hub", "at": t(1), "bot": "x", "ids": set()}], live=set())
+        self.assertEqual((r[("dup_signal", "all")]["numerator"], r[("dup_signal_unlogged", "all")]["reason"]), (1, "ledger_not_live"))
+
+    def test_marks(self):
+        r = self.rows([], [self.mark(t(1), 3), self.mark(t(2)), self.mark(t(1), test=True), self.mark(END)])
+        self.assertEqual((r[("dup_signal", "direct_chat")]["numerator"], r[("dup_signal_unlogged", "direct_chat")]["numerator"]), (2, 1))
+        self.assertEqual(self.rows([], [self.mark(t(1), test=True)])[("dup_signal", "direct_chat")]["state"], "unmeasured")
+        # 印を書き始めた後の週は、0件と数える
+        self.assertEqual(self.rows([], [self.mark(t(-9))])[("dup_signal", "direct_chat")]["numerator"], 0)
+
+    def test_recount_adds_late_signals_and_never_reduces(self):
+        x = lambda *a: [{"channel": "hub", "at": t(d), "bot": "x", "ids": set()} for d in a]  # noqa: E731
+        old = {q.ident(r): r for r in q.signal_rows(x(1, 2), [], {3}, START, END)}
+        self.assertEqual(self.rows(x(1), old=old)[("dup_signal", "all")]["numerator"], 2)
+        self.assertEqual(self.rows(None, old=old)[("dup_signal_unlogged", "slack_channel")]["numerator"], 2)
+        self.assertEqual(self.rows(x(1, 2, 3), old=old)[("dup_signal", "all")]["numerator"], 3)
+
+    def test_report_puts_unmeasured_routes_apart(self):
+        rows = [{**r, "week_start": WS.isoformat()} for r in q.signal_rows([], [], {3}, START, END)]
+        top, apart = q.report(WS, rows).split("■ 未計測（経路別。0件ではない）")
+        self.assertIn("合図で見つかった重複／合計: 0件", top)
+        self.assertNotIn("未計測 ←", top)
+        self.assertIn("合図で見つかった重複／各AIとの直接の会話: 未計測", apart)
+        self.assertNotIn("台帳に記録なし", apart)
+
+    def test_channels_are_configured_and_db_times_are_read(self):
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest("yaml なし")
+        self.assertTrue(all(q.channel_id(c).startswith("C") for c in q.SIGNAL_CHANNELS))
+
+    def test_db_time_with_odd_digits(self):
+        self.assertEqual(q.parse_ts("2030-01-05T03:00:00.12345+00:00").microsecond, 123450)
+        self.assertEqual(q.parse_ts("2030-01-05T03:00:00+0000"), q.parse_ts("2030-01-05T03:00:00Z"))
+
+
 class Build(unittest.TestCase):
     def rows(self, **o):
-        args = {"ledger": ([ask(1, test=True)], []), "shown": [], "watch": [], "mail": [{"created_at": iso(t(-9))}], "hub": [[(t(1), "")]], "now_ms": int(END.timestamp() * 1000), **o}
+        args = {"ledger": ([ask(1, test=True)], []), "shown": [], "watch": [], "mail": [{"created_at": iso(t(-9))}], "hub": [[(t(1), "")]], "now_ms": int(END.timestamp() * 1000), "found": [], "marks": [], **o}
         return q.build(WS, **args)
 
     def test_shape_matches_table(self):
         sql = (Path(q.__file__).parents[1] / "apps/jarvis-dashboard/supabase/migrations/20261228_kpi_weekly_counts.sql").read_text(encoding="utf-8")
-        for rows in (self.rows(), self.rows(ledger=None, shown=None, watch=None, mail=None, hub=None)):
+        for rows in (self.rows(), self.rows(ledger=None, shown=None, watch=None, mail=None, hub=None, found=None, marks=None)):
             keys = [q.ident(r) for r in rows]
             self.assertEqual(len(keys), len(set(keys)))
             for r in rows:

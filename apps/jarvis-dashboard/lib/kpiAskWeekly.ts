@@ -19,13 +19,13 @@ export type WeekRow = {
 };
 
 export type WeekLine = { id: string; title: string; value: string; sig: KpiSignal; compare: string; routes: string[] };
-export type WeekView = { span: string; lines: WeekLine[]; guards: WeekLine[]; trial: string[] };
+export type WeekView = { span: string; lines: WeekLine[]; signal: WeekLine; unread: { route: string; why: string[] }[]; guards: WeekLine[]; trial: string[] };
 
 export const UNMEASURED = "未計測";
 
 const ROUTE: Record<string, string> = {
   ledger: "台帳", watch_dm: "判断を聞くDM", orca_item: "Orca の needs-you", slack_mention: "Slack の松野さん宛て",
-  direct_chat: "各AIとの直接の会話", orca_mail: "Orca の連絡", ai_hub: "#ai-hub", all: "合計", review: "土曜の見直し",
+  direct_chat: "各AIとの直接の会話", orca_mail: "Orca の連絡", ai_hub: "#ai-hub", slack_channel: "Slack の公開チャンネル", all: "合計", review: "土曜の見直し",
 };
 /** metric・大きく出す経路・題 */
 const MAIN: [string, string, string][] = [
@@ -40,7 +40,11 @@ const GUARDS: [string, string, string][] = [
   ["guard_answer_hours", "ledger", "答えが出るまでの時間（中央値）"],
 ];
 const TOTAL = "ai_msgs_total";
-const LABEL: Record<string, string> = Object.fromEntries([...MAIN, ...GUARDS].map(([m, , t]) => [m, t]));
+const SIGNAL: [string, string, string] = ["dup_signal", "all", "松野さんの合図で見つかった重複"];
+/** 合図のうち台帳に記録の無い物＝聞く前の決まりの漏れ */
+const UNLOGGED = "dup_signal_unlogged";
+const LABEL: Record<string, string> = Object.fromEntries([...MAIN, SIGNAL, ...GUARDS].map(([m, , t]) => [m, t]));
+const SHORT: Record<string, string> = { dup_delivered: "① 重複", dup_signal: "合図", followup_overdue: "② 放置", ai_msgs_per_question: "③ 連絡", [TOTAL]: "③ 連絡の全体" };
 
 const n1 = (v: number | null) => (v == null ? "—" : String(Math.round(v * 10) / 10));
 
@@ -83,12 +87,40 @@ export function weekView(rows: WeekRow[]): WeekView | null {
     // 減っただけでは「良好」にしない（改善かどうかは歯止めと合わせて見直しで決める）。緑は 0件の時だけ
     const sig: KpiSignal = w ? "yellow" : w === false && cur?.numerator === 0 ? "green" : "none";
     const compare = `前週 ${weekValue(prev)}・基準値 ${base ? `${weekValue(base)}（${day(base.week_start, 0)} の週）` : "まだ無い"}`;
-    const same = (r: WeekRow) => cur?.state === "unmeasured" && r.state === "unmeasured" && r.note === cur.note; // 同じ理由の未計測は1回だけ出す
-    const others = now.filter((r) => !r.is_test && r.route !== route && !same(r) && (r.metric === metric || (metric === "ai_msgs_per_question" && r.metric === TOTAL)));
+    // 未計測の経路は数に混ぜず、下の「未計測」の欄にまとめる
+    const others = now.filter((r) => !r.is_test && r.route !== route && r.state !== "unmeasured" && (r.metric === metric || (metric === "ai_msgs_per_question" && r.metric === TOTAL)));
     const routes = [...(cur?.note ? [cur.note] : []), ...others.map((r) => `${ROUTE[r.route] ?? r.route}${r.metric === TOTAL ? "の全体" : ""} ${weekValue(r)}${r.note ? `（${r.note}）` : ""}`)];
     return { id: `${metric}:${route}`, title, value: weekValue(cur), sig, compare, routes };
   };
+  /** 「うち台帳に記録なし」。台帳と突き合わせられない時は 0 と書かない */
+  const withUnlogged = (w: string, route: string): string => {
+    const v = weekValue(find(w, "dup_signal", route));
+    if (v === UNMEASURED) return v;
+    const u = find(w, UNLOGGED, route);
+    return `${v}（うち台帳に記録なし ${u?.state === "unmeasured" || !u ? UNMEASURED : weekValue(u)}）`;
+  };
+  const signal = line(SIGNAL);
+  const [all, un] = [find(week, "dup_signal", "all"), find(week, UNLOGGED, "all")];
+  const more = [worse(all, find(prevWeek(week), "dup_signal", "all")), worse(un, find(prevWeek(week), UNLOGGED, "all"))].includes(true);
+  signal.value = withUnlogged(week, "all");
+  // 0件でも「重複なし」とは言えないので、緑にしない
+  signal.sig = more ? "yellow" : "none";
+  signal.compare = `前週 ${withUnlogged(prevWeek(week), "all")}`;
+  signal.routes = [
+    ...(all?.note ? [all.note] : []),
+    ...(all && all.state !== "unmeasured" && un?.state === "unmeasured" && un.note ? [`台帳に記録なし（決まりの漏れ）は${UNMEASURED}: ${un.note}`] : []),
+    ...now.filter((r) => !r.is_test && r.metric === "dup_signal" && r.route !== "all" && r.state !== "unmeasured").map((r) => `${ROUTE[r.route] ?? r.route} ${withUnlogged(week, r.route)}`),
+  ];
+  // 経路 → 理由 → どの数字か
+  const unread = new Map<string, Map<string, string[]>>();
+  for (const r of now) {
+    if (r.is_test || r.state !== "unmeasured" || !SHORT[r.metric] || r.route === "all") continue;
+    const by = unread.get(r.route) ?? unread.set(r.route, new Map()).get(r.route)!;
+    by.set(r.note ?? "理由の記録なし", [...(by.get(r.note ?? "理由の記録なし") ?? []), SHORT[r.metric]]);
+  }
   return {
+    signal,
+    unread: [...unread].map(([route, by]) => ({ route: ROUTE[route] ?? route, why: [...by].map(([note, ms]) => `${ms.join("・")}: ${note}`) })),
     span: `${day(week, 0)}〜${day(week, 6)}`,
     lines: MAIN.map(line),
     guards: GUARDS.map(line),
