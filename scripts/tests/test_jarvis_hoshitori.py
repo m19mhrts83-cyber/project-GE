@@ -55,6 +55,10 @@ class ParseTest(unittest.TestCase):
         other_mail = {**by_hand, "payload": {"gmail_id": "m0"}}
         self.assertIsNone(h.recorded_for([other_mail], receipt))
 
+    def test_db_times_with_short_fraction(self):
+        for iso in ("2026-01-02T02:05:45.57409+00:00", "2026-01-02T02:05:45.5+00:00", "2026-01-02T02:05:45Z"):
+            self.assertEqual(h.jst_minute(iso), "2026-01-02 11:05")
+
     def test_items(self):
         self.assertEqual(h.parse_items(["road=partial:種別"]), {"road": {"state": "partial", "note": "種別"}})
         with self.assertRaises(h.StageError):
