@@ -118,6 +118,34 @@ assert(b.f === 0, "loan not in f");
 assert(b.cash_out === 10000 + 80000 + 120000, "cash out");
 assert(agg.loanMixedWarn, "loan warn");
 
+// AI 事業の売上: 19.5 は AI の PQ に入り、不動産には混ざらない
+{
+  const aiSales = {
+    category: "19.5 事業収入(AIコンサル)",
+    subcategory: "-",
+    entity: "personal",
+    kind: "other_income",
+    txn_date: "2026-03-15",
+    income_jpy: 1000,
+    expense_jpy: 0,
+  };
+  const aiMap: MqAccountMapRow = {
+    business_line: "ai",
+    category_match: "19.5",
+    subcategory_match: "",
+    entity_match: "",
+    mq_element: "pq",
+    combine_treatment: "include",
+    priority: 10,
+    approved: true,
+  };
+  assert(resolveMap(maps, aiSales) === null, "19.5 is unmapped without the ai row");
+  const r = aggregateZaimToMq([aiSales], [...maps, aiMap], { year: 2026 });
+  assert(r.buckets.length === 1, "ai one bucket");
+  assert(r.buckets[0].business_line === "ai", "ai line");
+  assert(r.buckets[0].pq === 1000, "ai pq");
+}
+
 // ヒューリスティック: 口座+文言で不動産に寄せる
 const heur = resolveMapDetailed([], {
   category: "その他",

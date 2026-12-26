@@ -53,6 +53,7 @@ export default async function KpiMetricPage({ params }: { params: Promise<{ id: 
             </span>
             {c.issue ? <p className="kb-drill-issue">あわせて見る条件: {c.issue}</p> : null}
             {c.needsOwner ? <p className="kb-drill-issue is-owner">松野さんの番: {c.needsOwner}</p> : null}
+            {c.subValue ? <p className="kb-quiet">{c.subValue}</p> : null}
             {c.detail ? <p className="kb-quiet">{c.detail}</p> : null}
           </section>
           <section className="kb-panel" aria-label="推移">

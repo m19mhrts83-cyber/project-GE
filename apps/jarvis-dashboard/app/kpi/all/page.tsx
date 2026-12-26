@@ -112,6 +112,7 @@ function Card({ c }: { c: KpiCard & { signal: KpiSignal; graduatedOn?: string } 
         {d ? <span className={`kpi-delta j${d.judge ?? "n"}`}>{d.text}</span> : !noData && c.deltaNote ? <span className="kpi-delta jn">（{c.deltaNote}）</span> : null}
       </div>
       {c.valueLabel ? <p className="kpi-value-label">{c.valueLabel}</p> : null}
+      {c.subValue ? <p className="kpi-value-label">{c.subValue}</p> : null}
       {a != null ? (
         <div className="kpi-meter" role="img" aria-label={`達成度 ${a}%`}>
           <div className="kpi-meter-track">

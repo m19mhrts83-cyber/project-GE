@@ -79,18 +79,13 @@ test('使用量の上限: 週の最後の値、行が無い週は null', () => {
   assert.deepEqual(v, [1, null]);
 });
 
-import { cfSlope, cfPath, checkinShares, spaceStepStreak } from '../lib/kpiExtra.ts';
+import { cfGap, checkinShares, spaceStepStreak } from '../lib/kpiExtra.ts';
 
-test('月CFの道筋: 傾き・届く見込み・あと何件', () => {
-  assert.equal(cfSlope([1, 2]), null);
-  assert.equal(cfSlope([100, 200, 300]), 100);
-  const p = cfPath([100000, 150000, 200000], '2026-11', 500000, 50000);
-  assert.deepEqual([p.kind, p.gap, p.deals, p.eta], ['eta', 300000, 6, '2027年5月']);
-  assert.equal(cfPath([300000, 250000, 200000], '2026-11', 500000, null).kind, 'flat');
-  assert.equal(cfPath([300000, 250000, 200000], '2026-11', 500000, null).deals, null); // 設定が無ければ出さない
-  assert.equal(cfPath([100000, 200000], '2026-11', 500000, null).kind, 'unknown');
-  assert.equal(cfPath([], null, 500000, null).kind, 'unknown');
-  assert.equal(cfPath([600000, 600000, 600000], '2026-11', 500000, null).kind, 'reached');
+test('月CFの道筋: 目標と平均の差・あと何件', () => {
+  assert.deepEqual(cfGap(200000, 500000, 50000), { reached: false, gap: 300000, deals: 6 });
+  assert.equal(cfGap(-10000, 500000, null).gap, 510000);
+  assert.equal(cfGap(200000, 500000, null).deals, null); // 設定が無ければ出さない
+  assert.deepEqual(cfGap(600000, 500000, 50000), { reached: true, gap: 0, deals: 0 });
 });
 
 test('週1の1問: 割合と宇宙の一歩の連続', () => {
