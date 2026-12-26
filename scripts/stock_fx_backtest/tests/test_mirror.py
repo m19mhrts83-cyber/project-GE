@@ -11,7 +11,8 @@ from stock_fx_backtest.earnings.mirror_schema import specification,ddl
 
 def values():
     encoded=base64.urlsafe_b64encode(json.dumps(dict(role='service_role',ref='fictionalproject')).encode()).decode().rstrip('=')
-    return dict(zip(NAMES,['https://fictionalproject.supabase.co','fiction.'+encoded+'.signature','fictionalproject']))
+    header=base64.urlsafe_b64encode(json.dumps(dict(alg='HS256',typ='JWT')).encode()).decode().rstrip('=')
+    return dict(zip(NAMES,['https://fictionalproject.supabase.co',header+'.'+encoded+'.fictionalsignature','fictionalproject']))
 CONFIG=dict(enabled=True,approval_ref='fictional-review-only',expected_project_ref='fictionalproject')
 
 
@@ -98,7 +99,7 @@ class MirrorTest(unittest.TestCase):
             r=after_daily(self.repo,dict(supabase_mirror=CONFIG),'/secret',dict(day='2020-03-01'),path)
         self.assertEqual(r['status'],'failed');self.assertEqual(self.repo.db.execute('select status from daily_observations').fetchone()[0],'succeeded')
         self.assertNotIn('secret',(path/'20200301.md').read_text());self.assertEqual((path/'20200301.md').read_text().count('Supabase:'),1)
-    @unittest.skipUnless(importlib.util.find_spec('supabase'),'optional SDK validated in CI')
+    @unittest.skipUnless(importlib.util.find_spec('httpx') and importlib.util.find_spec('supabase') and importlib.util.find_spec('supabase').origin,'optional SDK validated in CI')
     def test_real_sdk_sends_rest_only_to_earnings_schema(self):
         import httpx
         requests=[];rows=[dict(company_id='fiction',metadata='{}')]
