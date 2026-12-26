@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>初学者講座 第1回「Cursorを作業台にする」＋「1社員1フォルダ」の頭出し｜DX互助会 第10回</title>
+  <link rel="icon" type="image/png" href="/project-GE/docs/assets/dx-study/icon_dx.png">
+  <link rel="apple-touch-icon" href="/project-GE/docs/assets/dx-study/icon_dx.png">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif; background: #1a1a2e; color: #eee; min-height: 100vh; padding: 2rem 3rem; line-height: 1.75; }
+    main { max-width: 960px; margin: 0 auto; }
+    h1 { font-size: 1.6rem; margin: 0 0 1rem; border-bottom: 2px solid #4a9; padding-bottom: 0.5rem; line-height: 1.4; }
+    h2 { font-size: 1.3rem; margin: 2.2rem 0 0.8rem; padding-left: 0.6rem; border-left: 4px solid #4a9; }
+    h3 { font-size: 1.1rem; margin: 1.6rem 0 0.6rem; color: #8cf; }
+    p, li { font-size: 0.98rem; }
+    ul, ol { padding-left: 1.5rem; margin: 0.5rem 0 1rem; }
+    li { margin: 0.25rem 0; }
+    hr { border: none; border-top: 1px solid #2d3a5a; margin: 2rem 0; }
+    blockquote { background: #0f3460; margin: 1rem 0; padding: 0.75rem 1rem; border-radius: 8px; color: #c9d1d9; font-size: 0.92rem; }
+    strong { color: #fff; }
+    code { background: #16213e; padding: 0.1rem 0.3rem; border-radius: 4px; }
+    .tw { overflow-x: auto; margin: 0.75rem 0 1.25rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.92rem; background: #16213e; }
+    th, td { border: 1px solid #2d4a6a; padding: 0.5rem 0.7rem; text-align: left; vertical-align: top; }
+    th { background: #0f3460; color: #8cf; white-space: nowrap; }
+    .back { margin-bottom: 1.5rem; font-size: 0.95rem; }
+    .back a { display: inline-block; color: #8cf; border: 1px solid #6a9; padding: 0.4rem 0.8rem; border-radius: 8px; text-decoration: none; }
+    .back a:hover { background: #0f3460; color: #fff; }
+    @media (max-width: 640px) { body { padding: 1.25rem 1rem; } h1 { font-size: 1.35rem; } }
+  </style>
+</head>
+<body>
+<main>
+  <p class="back"><a href="../../10kai.html">← 第10回の資料一覧へ</a></p>
+<h1>初学者講座 第1回「Cursorを作業台にする」＋「1社員1フォルダ」の頭出し</h1>
+<ul><li>会: 神大家 東海DX互助会 第10回（2026-11-15）の中の30分枠（20:35〜21:05）</li><li>対象: はじめての方（ほかのメンバーも歓迎）</li></ul>
+<blockquote>【確定】は運営で決めたこと、【提案】はまだ決まっていない案です。例に出てくる物件・部屋は架空です。料金・正式名は変わることがあるので、公式ページで確かめてください。</blockquote>
+<hr>
+<h2>1. 初学者講座シリーズの全体像【提案】</h2>
+<p>シリーズ名：「AIエージェントと一緒に、大家業を一つずつ楽にする」（月1回30分）</p>
+<p>ゴールまでの階段：</p>
+<ol><li>AIに頼んで使える</li><li>指示書（Markdown）を直して、AIの動きを変えられる（これが最初の「改修」）</li><li>既存のエージェントに小さな機能を足せる</li><li>自分の業務用エージェントを作れる</li></ol>
+<p>（※2026年11月時点の案です。12月以降の回は内容が変わっています）</p>
+<div class="tw"><table><thead><tr><th>回</th><th>テーマ</th><th>次回までの小さな成果物</th><th>階段</th></tr></thead><tbody><tr><td>第1回（11月）</td><td>Cursorを作業台にする</td><td>Cursorを入れ、自分のフォルダを作り、AIに整理案を1回頼む</td><td>1</td></tr><tr><td>第2回（12月）【確定】</td><td>AIエージェントチームの作り方（ハンズオン）</td><td>自分の業務フォルダ1つと指示書1枚。見本の指示書を1か所直して再実行</td><td>2</td></tr><tr><td>第3回（1月）</td><td>タスクと報告の置き場（Todoist・Slack）</td><td>AIに頼んだことを1つTodoistに残し、完了まで追う</td><td>2</td></tr><tr><td>第4回（2月）</td><td>外とつなぐ（Gmail・Excel・PDFなど1つ）</td><td>自分の業務で1つつなぐ</td><td>3</td></tr><tr><td>第5回（3月）</td><td>引き継げる形にする（変更の記録と元に戻す）</td><td>指示書か小さな機能を1つ直して記録する</td><td>3</td></tr><tr><td>第6回以降</td><td>定期実行と自作</td><td>自作エージェント1体</td><td>4</td></tr></tbody></table></div>
+<ul><li>便利なAIは回を立てず、毎回5分ほどの「今月の便利なAI」コーナーで扱う案。</li></ul>
+<hr>
+<h2>2. 何のためにCursorを使うか（0〜4分）</h2>
+<ul><li>方針【確定】：「ツールを覚える」から「業務を一つ減らす」へ。目的は、大家業の紙・転記・確認の手間を一つずつ減らすこと。</li><li>Cursorの強み：1つのアプリで「見る・判断する・作業する」がまとまる。<ul><li>左：フォルダ（資料の棚）</li><li>真ん中：ファイルを開いて見る（作業机）</li><li>右：AIとのチャット（隣に座るアシスタント）</li></ul></li><li>ChatGPTやGeminiのようなチャットAIは「会話の窓」。Cursorは「資料の棚と作業机がついたAI」。AIが自分でファイルを読み、作り、直す。</li></ul>
+<hr>
+<h2>3. 入れておきたい拡張機能（プラグイン）</h2>
+<ul><li>Cursorは、左の「拡張機能」から名前で探して入れると、見られるものが増える（当日、画面で入れ方を見せる）。</li><li>おすすめの候補（当日までに、Cursorで入れられるか・正式名を確認する）：<ul><li>日本語化（Japanese Language Pack）：メニューが日本語になる</li><li>PDFを見る拡張（vscode-pdf など）：PDFをCursorの中で開いて見られる</li><li>Excelを見る拡張（Excel Viewer など）：Excelを表のまま見られる</li><li>CSVを見やすくする拡張（Rainbow CSV など）：列ごとに色分けされる</li><li>Markdownのプレビューは最初から使える</li></ul></li><li>設定のコツ：手順のMarkdownをフォルダに保存し、AIに「これを見て設定して」と頼む。</li></ul>
+<hr>
+<h2>4. 頼み方：音声入力と3R</h2>
+<h3>4-1 音声入力はインプット革命</h3>
+<ul><li>DX互助会メンバーの大勢が「絶対にやった方がいい」という意見。</li><li>まずはスマホやパソコン、各アプリの音声入力（無料）で試す。精度を上げたい人は専用アプリを検討する。</li></ul>
+<div class="tw"><table><thead><tr><th>項目</th><th>Typeless</th><th>Aqua Voice</th></tr></thead><tbody><tr><td>無料プラン</td><td>あり。週ごとに語数の上限あり</td><td>あり。累計1,000語まで</td></tr><tr><td>有料プラン（個人）</td><td>Pro：月払い$30、年払いなら月$12</td><td>Pro：月払い$12、年払いなら月$10。Max：月$24（年払い月$19）</td></tr><tr><td>対応端末</td><td>Mac・Windows・Linux・iPhone・Android</td><td>Mac・Windows・iPhone・Android</td></tr><tr><td>得意なこと</td><td>話した内容を整えた文章にする。報告書など長めの文章向き</td><td>入力が速い。メールやチャットなど短文向き。料金を抑えやすい</td></tr><tr><td>日本語の精度</td><td>比較記事ではわずかに高い評価。マイクや話し方で変わる</td><td>比較記事ではTypelessよりわずかに低い評価</td></tr><tr><td>データの扱い</td><td>公式に「クラウドに保存しない」「学習に使わない」と表記（対象プランは未確認）</td><td>データを残さない設定は法人向けプランのみ</td></tr></tbody></table></div>
+<ul><li>まとめ：「まず無料で試し、自分の声と使い方に合う方を各自で選んでください」。料金は米ドル建てで変わりやすい（2026-11-10確認）。</li><li>出典：Typeless公式料金ページ、Aqua Voice公式料金ページ、MiraLabの比較記事（2026-07更新）。</li></ul>
+<h3>4-2 頼み方の型：3R</h3>
+<p>短い指示でも、次の3つを意識すると結果の質が上がる（10/18勉強会「Cursor活用」で紹介済み）。</p>
+<div class="tw"><table><thead><tr><th>R</th><th>伝えること</th><th>賃貸業務の例（修繕依頼メールの整理）</th></tr></thead><tbody><tr><td>Role（ロール）</td><td>誰として動くか</td><td>「あなたは賃貸管理の修繕受付係です」</td></tr><tr><td>Request（リクエスト）</td><td>何をしてほしいか。範囲と、やらないこと</td><td>「物件名・部屋番号・依頼内容・未確認事項を表にして。分からないことは埋めず『未確認』と書いて」</td></tr><tr><td>Reference（リファレンス）</td><td>何を見てやるか</td><td>「このフォルダの修繕ルール.mdと、受信メールを見て」（Cursorでは @ファイル で渡せる）</td></tr></tbody></table></div>
+<ul><li>AIは「超優秀な新人アシスタント。ただし指示待ち」（RAIMO講座 第1章のたとえ）。だから役割（Role）を伝えると動きが変わる。</li><li>音声入力と組み合わせると、この3つを話し言葉のまますばやく伝えられる。</li><li>このあとの「自動化したいと思ったら」の流れで、3Rで頼むところを実演する。</li></ul>
+<p><strong>この章の締め（AI社員）</strong>：3Rは、新しく入ったAI社員への頼み方。誰として（Role）、何を（Request）、何を見て（Reference）。</p>
+<hr>
+<h2>5. 「これ自動化したい」と思ったら（基本の流れ）</h2>
+<p>「開く→見る→頼む→比べる」という操作の説明ではなく、自動化したいことが出てきたときの流れとして見せる。</p>
+<ol><li>楽にしたい業務を1つ決める（例：修繕依頼のメールを一覧にしたい）</li><li>その業務のフォルダを作り、材料を入れる（受信メール、修繕ルールなど）</li><li>3Rで頼む（音声入力で話してよい）<ul><li>Role：「あなたは賃貸管理の修繕受付係です」</li><li>Request：「このメールから対応一覧を表にして。分からないことは『未確認』と書いて」</li><li>Reference：「@受信メール.md と @修繕ルール.md を見て」</li></ul></li><li>できたものを元の文と見比べて、「ここを直して」と伝える（例：「来週火曜」を勝手に日付にしていないか、分からないことを埋めていないか）</li><li>うまくいったら、やり方を指示書に残す。次からは一言で頼める。これが「AI社員」の誕生</li></ol>
+<p>架空の入力例：「青葉ハイツ203号室の台所水栓から水が漏れています。訪問は来週火曜の午後を希望します。連絡先はまだ確認できていません。」</p>
+<div class="tw"><table><thead><tr><th>物件名</th><th>部屋番号</th><th>依頼内容</th><th>希望日時（原文）</th><th>未確認事項</th></tr></thead><tbody><tr><td>青葉ハイツ</td><td>203</td><td>台所水栓の水漏れ</td><td>来週火曜の午後</td><td>連絡先</td></tr></tbody></table></div>
+<hr>
+<h2>6. フォルダは「資料の棚」：構成はAIに提案させて決める</h2>
+<ul><li>フォルダは、AIに渡す「資料の棚」。棚が整っていると、AIの答えも良くなる。</li><li>運営の例：大家業の問い合わせの種類で分けている（例：空室対策、契約確認、パートナー社への相談）。それぞれの中に、必要なフォルダを入れる。</li><li>業務の種類の中に物件を入れるか、物件の中に業務を入れるかは好みでよい。</li><li>迷ったら、AIに「この中にフォルダ構成を提案して」と聞けば提案してくれる（実演）。</li></ul>
+<hr>
+<h2>7. 頭出し：1社員1フォルダ</h2>
+<ul><li>業務ごとに1つのフォルダを作り、そこを1人の「AI社員」の席にする（いけともさんの「1フォルダに1AI社員」）。</li><li>フォルダに書いておくのは、いけともさんが示した「AI社員」の3つの要素。<ol><li>作業手順：いつ・何を・どうやるか。指示書（例：CLAUDE.md や AGENTS.md、「修繕受付係.md」）に書く</li><li>実行権限：使ってよい道具やデータ（メール、ブラウザ、Excelなど）。ただし、お金を動かす操作・外部へのデータ送信・元に戻せない削除は、人が確認する</li><li>報告先：終わったら誰に・どこに報告するか。メールやSlackなど、いつも見ているツールでよい。AI専用の報告先としては、ボタンも付けられるSlackアプリが便利</li></ol></li><li>同じフォルダを Cursor・Claude Code・Codex など、いろいろなAIが見て作業できる。どれに頼んでも同じ前提で動くので、ツールの乗り換えもしやすい。</li><li>指示書を1行直すと、AI社員の動きが変わる。これが最初の「改修」。</li><li>第2回（12月）は、このフォルダを使ってAIエージェントチームを作るハンズオン。</li><li>出典：いけともさん（池田朋弘さん）「自分専用AIエージェントチーム構築術」Day1（2026-10-03）。</li></ul>
+<p><strong>この章の締め（AI社員）</strong>：フォルダはAI社員の席。手順・権限・報告先がそろえば働ける。</p>
+<hr>
+<h2>8. 環境設定</h2>
+<ul><li>拡張機能は§3を参照。設定のコツ：手順のMarkdownをフォルダに保存し、AIに「これを見て設定して」と頼む。細かい手順は配布資料で補う。</li><li>料金：Cursorは新規だと有料プランの条件が変わっている、という情報がある（10/18時点）。当日までに公式で確認し、無料プランでどこまでできるかも伝える。</li><li>30分で全員が設定を終えられるとは約束しない。つまずいたところは、次回までに個別に一緒に進める。</li></ul>
+<hr>
+<h2>9. 今日の持ち帰りと課題</h2>
+<p>課題（次回まで）：</p>
+<ol><li>Cursorを入れて、自分用のフォルダを1つ作る</li><li>そのフォルダを開き、AIにフォルダ構成を1回提案してもらう</li><li>楽にしたい業務のフォルダを1つ作ってみる（AI社員の席。第2回で手順・権限・報告先を入れる）</li></ol>
+<p>注意：</p>
+<ul><li>個人情報の扱いには注意する。</li><li>困りごとはLINEで気軽に。</li></ul>
+  <p class="back" style="margin-top:2.5rem"><a href="../../10kai.html">← 第10回の資料一覧へ</a></p>
+</main>
+</body>
+</html>

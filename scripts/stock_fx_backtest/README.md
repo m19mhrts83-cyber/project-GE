@@ -104,8 +104,8 @@ python -m stock_fx_backtest.earnings_drift   # 決算の上振れ・下振れの
 ```bash
 python -m stock_fx_backtest.run_surplus                      # 余剰の置き方: ①その日に追加 ②段で待つ ③現金 を、積立に重ねて比べる
 python -m stock_fx_backtest.run_surplus --track 2026-12-11   # 仮の余剰をその日に置いたとして、今の位置と使った段を出す
-python -m stock_fx_backtest.run_surplus --blend-nav "252653:1,252634:1"                      # 投資信託の基準価額を割合で合成した値と、代わりの指数とで、線に触れる日がどれだけ違うかを比べる
-python -m stock_fx_backtest.run_surplus --blend-nav "252653:1,252634:1" --track 2026-12-11   # 合成した値で判定して、選んだ段（--ladder。既定は「半分すぐ」）だけを追う
+python -m stock_fx_backtest.run_surplus --blend-nav "000001:5,000002:5"                      # 投資信託の基準価額を割合で合成した値と、代わりの指数とで、線に触れる日がどれだけ違うかを比べる
+python -m stock_fx_backtest.run_surplus --blend-nav "000001:5,000002:5" --track 2026-12-11   # 合成した値で判定して、選んだ段（--ladder。既定は「半分すぐ」）だけを追う
 python -m stock_fx_backtest.scorecard 入力.json --prev 高い   # 決算の採点表 v2（1社・1期）
 python -m stock_fx_backtest.paper_ledger add ... / settle / report   # 仮の売買の台帳
 ```

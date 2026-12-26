@@ -8,6 +8,8 @@ LOG_DIR="${HOME}/Library/Logs/jarvis_property_gate"
 mkdir -p "$LOG_DIR"
 STAMP="$(date +%Y%m%d_%H%M%S)"
 LOG="${LOG_DIR}/gate114_${STAMP}.log"
+# 定時の見張り（419）: この runner から来た回だけ本体が見た件数を書く（docs/AIエージェントチーム/73_）
+export JARVIS_HEARTBEAT_JOB="launchd:jarvis.property-gate-114"
 cd "$REPO_DIR"
 if [[ -f "${REPO_DIR}/.env.jarvis_private" ]]; then
   set -a

@@ -428,8 +428,12 @@ def idle_days(deal: dict[str, Any], today: dt.date) -> int | None:
         return None
 
 
-def build_ask_card(deals: list[dict[str, Any]], today: dt.date, secret: str) -> dict[str, Any]:
+def build_ask_card(
+    deals: list[dict[str, Any]], today: dt.date, secret: str, stall_line: str | None = None
+) -> dict[str, Any]:
     head = f"*どうしますか？*　{today.month}/{today.day}（{len(deals)}件）\n14日以上動きのない案件です。1件ずつ選んでください。"
+    if stall_line:  # 見回りの1行要約（jarvis_deal_stall_113.monday_head・2026-12-21 Q3=A）
+        head = f"{stall_line}\n{head}"
     blocks: list[dict[str, Any]] = [{"type": "section", "text": {"type": "mrkdwn", "text": head}}]
     for d in deals:
         did = str(d["id"])
@@ -478,7 +482,9 @@ def asked_state(st: dict[str, Any], today: dt.date, card_ts: str | None) -> dict
     return new
 
 
-def run_ask(sb: Any, slack: "Slack", *, today: dt.date, apply: bool, secret: str) -> dict[str, int]:
+def run_ask(
+    sb: Any, slack: "Slack", *, today: dt.date, apply: bool, secret: str, stall_line: str | None = None
+) -> dict[str, int]:
     due = [d for d in fetch_deals(sb) if is_due(d, today)]
     due.sort(key=lambda d: str((sj_of(d).get(SJ_KEY) or {}).get("last_moved_at") or ""))
     due = due[:ASK_LIMIT]
@@ -486,7 +492,7 @@ def run_ask(sb: Any, slack: "Slack", *, today: dt.date, apply: bool, secret: str
     if not due:
         return counts
     try:
-        ts = slack.post(build_ask_card(due, today, secret))
+        ts = slack.post(build_ask_card(due, today, secret, stall_line))
     except Exception as e:
         print(f"❌ ask card: {e}", file=sys.stderr)
         counts["error"] += 1
@@ -770,9 +776,34 @@ def run_closed(sb: Any, slack: "Slack", *, today: dt.date, apply: bool) -> dict[
 
 # ------------------------------------------------------------------ 手で立てたスレッドの紐付け
 
-MANUAL_LINKS = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "deal_active_113_manual.yaml"
-)
+# 実値（物件の手掛かり・ts）は公開リポに置かない。非公開リポ project-GE-private の同じ相対パスが正本（2026-12-21）。
+# 探す順: DEAL_ACTIVE_MANUAL_PATH → この checkout の同じ相対パス（Mac では private_data_sync.py が戻した ignore 済み）
+# → 非公開リポの clone（PRIVATE_DATA_REPO_DIR または既定の場所）。どれも無ければ空（threads: []）で続ける。
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MANUAL_LINKS_REL = os.path.join("config", "deal_active_113_manual.yaml")
+MANUAL_LINKS_EXAMPLE = os.path.join(REPO_ROOT, "config", "deal_active_113_manual.example.yaml")
+
+
+def manual_links_path() -> str | None:
+    """手作業スレッドの設定の場所。変数で指したのに無いときは止める（読めないのを「空」と扱わない）。"""
+    env = (os.environ.get("DEAL_ACTIVE_MANUAL_PATH") or "").strip()
+    if env:
+        path = os.path.expanduser(env)
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"DEAL_ACTIVE_MANUAL_PATH のファイルがありません: {path}")
+        return path
+    bases = [REPO_ROOT]
+    try:
+        from private_data_sync import private_dir  # noqa: PLC0415
+
+        bases.append(str(private_dir()))
+    except Exception:  # noqa: BLE001 — 非公開リポの場所が分からなくても空で続ける
+        pass
+    for base in bases:
+        path = os.path.join(base, MANUAL_LINKS_REL)
+        if os.path.isfile(path):
+            return path
+    return None
 
 
 def match_manual(entry: dict[str, Any], deals: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -795,14 +826,21 @@ def match_manual(entry: dict[str, Any], deals: list[dict[str, Any]]) -> list[dic
     return out
 
 
-def run_link_manual(sb: Any, *, today: dt.date, apply: bool, path: str = MANUAL_LINKS) -> dict[str, int]:
+def run_link_manual(sb: Any, *, today: dt.date, apply: bool, path: str | None = None) -> dict[str, int]:
     """config の手作業スレッドを KURASHIFT の案件に結びつける。1件に決まったものだけ。"""
     import yaml  # noqa: PLC0415
 
+    counts = {"linked": 0, "already": 0, "unmatched": 0, "ambiguous": 0}
+    if path is None:
+        path = manual_links_path()
+    if path is None:
+        print("113 link-manual: 手作業スレッドの設定がありません（DEAL_ACTIVE_MANUAL_PATH 未設定・非公開リポも無し）。空で続けます")
+        return counts
     with open(path, encoding="utf-8") as f:
         entries = (yaml.safe_load(f) or {}).get("threads") or []
+    if not entries:
+        return counts
     deals = fetch_candidates(sb)
-    counts = {"linked": 0, "already": 0, "unmatched": 0, "ambiguous": 0}
     for e in entries:
         if e.get("skip"):
             continue
@@ -853,7 +891,7 @@ def main(argv: list[str] | None = None) -> int:
         default="auto",
         help="「どうしますか？」カード: auto=月曜のみ / always / never",
     )
-    ap.add_argument("--link-manual", action="store_true", help="config の手作業スレッドを案件に結びつけてから同期する")
+    ap.add_argument("--link-manual", action="store_true", help="手作業スレッドの設定（DEAL_ACTIVE_MANUAL_PATH・非公開リポ）を案件に結びつけてから同期する")
     ap.add_argument("--today", help="基準日 YYYY-MM-DD（試し用）")
     args = ap.parse_args(argv)
 
@@ -887,8 +925,17 @@ def main(argv: list[str] | None = None) -> int:
         if not secret:
             print("❌ カードのボタン署名に DEAL_ACTIVE_113_ACTION_TOKEN か PROPERTY_GATE_ACTION_TOKEN が必要です", file=sys.stderr)
             return 2
+        # 見回り（停滞の1行要約・記録）。失敗してもカードは出す。失敗は終了コード 1 → GHA が #ops へ
+        import jarvis_deal_stall_113 as stall  # noqa: E402 — 循環 import を避けてここで読む
+
+        sb = sb_client()
+        stall_line, stall_failed = stall.monday_head(sb, today, apply=args.apply)
+        if stall_failed:
+            print("❌ 113 見回りが失敗（読めない・記録が書けない）", file=sys.stderr)
+            err += 1
         ac = run_ask(
-            sb_client(), Slack(token, channel, dry_run=not args.apply), today=today, apply=args.apply, secret=secret
+            sb, Slack(token, channel, dry_run=not args.apply), today=today, apply=args.apply, secret=secret,
+            stall_line=stall_line,
         )
         print(f"113 ask {mode}: asked={ac['asked']} error={ac['error']}")
         err += ac["error"]

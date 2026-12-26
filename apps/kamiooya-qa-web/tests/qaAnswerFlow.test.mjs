@@ -64,8 +64,8 @@ test('actual gateway and production adapters admit normal jobs before generation
 });
 test('semantic jobs run the shared handler in background and save one user/assistant pair',async()=>{
  const f=fixture(),token=await login(f);const r=await f.request('/chat-sessions/mine/answer-jobs',input('semantic'),token);const accepted=await r.json();await Promise.all(f.tasks);
- // gateway + worker each check once, without caching membership. The worker also reads the role once for loan_policy (12/9: staff only), shared with the switch checks.
- assert.equal(f.calls.filter(c=>c.url.endsWith('/internal/auth-user/user_id')).length,3);
+ // gateway + worker each check once, without caching membership. 12/15 から loan_policy は全員なので役割は引かない（スイッチも無い時）。
+ assert.equal(f.calls.filter(c=>c.url.endsWith('/internal/auth-user/user_id')).length,2);
  const done=await f.request('/chat-sessions/mine/answer-jobs/'+accepted.job_id,undefined,token,'GET');const result=(await done.json()).result;
  assert.equal(result.answer,'semantic answer');assert.equal(result.relatedChunks[0].citation_label,'セミナー1');
  const messages=f.calls.filter(c=>c.url.endsWith('/messages-append'));assert.deepEqual(messages.map(x=>x.body.role),['user','assistant']);
@@ -173,9 +173,9 @@ test('lesson selection requires the server rollout and carries the numeric sourc
  }
 });
 
-// 12/9 松野さん「まだ全体適用は待って」: 融資情報1・2を外すのは管理者の役割（運営・松野さん）だけ。会員には付けない
-test('semantic jobs pass loan_policy only for staff roles',async()=>{
- for(const [role,expected] of [['user',undefined],['admin',true],['master_admin',true]]){
+// 12/15 全員へ（目黒さん 12/14・松野さん 12/15）: 融資情報1・2を外す・補足は会員にも付ける
+test('semantic jobs pass loan_policy for every role',async()=>{
+ for(const [role,expected] of [['user',true],['admin',true],['master_admin',true]]){
   const f=fixture({role}),token=await login(f);
   await f.request('/chat-sessions/mine/answer-jobs',input('semantic'),token);await Promise.all(f.tasks);
   assert.equal(f.semanticInputs[0].loan_policy,expected,role);

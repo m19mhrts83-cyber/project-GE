@@ -45,19 +45,18 @@ export const BS_FIELD_LABELS: Record<keyof MqBsFields, string> = {
   inventory: "棚卸資産（万円）",
   fixed_assets: "固定資産（万円）",
   liabilities_st: "短期他人資本（万円）",
-  liabilities_lt: "長期他人資本（万円）",
+  liabilities_lt: "長期他人資本（役員借入を含む・万円）",
   capital: "資本金等（万円）",
-  retained_earnings: "繰越利益（万円）",
-  current_profit: "当期利益（万円）",
+  retained_earnings: "繰越利益（前期まで・万円）",
+  current_profit: "当期利益（今期だけ・税の後・万円）",
 };
-
-import { roundManOrNull } from "./mqUnits";
 
 function nNull(v: number | string | null | undefined): number | null {
   if (v == null || v === "") return null;
   const x = Number(v);
   if (!Number.isFinite(x)) return null;
-  return roundManOrNull(x);
+  // 万円のまま円の端数（小数4桁）を残す。丸めるのは画面だけ
+  return Math.round(x * 10_000) / 10_000;
 }
 
 /** 合計用: null は 0 として足すが、complete 判定とは別 */
@@ -149,8 +148,14 @@ export function isBsBalanced(
   opts?: { requireInventory?: boolean; tolerance?: number }
 ): boolean {
   if (!isBsComplete(b, opts)) return false;
-  const tol = opts?.tolerance ?? 1;
+  // 1円未満（計算の端数）だけを一致とみなす
+  const tol = opts?.tolerance ?? 0.00005;
   return Math.abs(sumAssets(b) - sumLiabEquity(b)) <= tol;
+}
+
+/** 資産 −（負債＋資本）を円で。差額で埋めずにこれを見せる */
+export function bsDiffYen(b: MqBsFields): number {
+  return Math.round((sumAssets(b) - sumLiabEquity(b)) * 10_000);
 }
 
 /**

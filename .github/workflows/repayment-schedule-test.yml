@@ -1,0 +1,20 @@
+name: repayment schedule tests
+on:
+  pull_request:
+    paths:
+      - scripts/jarvis_repayment_schedule.py
+      - tests/test_repayment_schedule.py
+      - .github/workflows/repayment-schedule-test.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pytest==8.3.4
+      - run: python -m pytest tests/test_repayment_schedule.py -v

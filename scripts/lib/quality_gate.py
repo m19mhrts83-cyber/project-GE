@@ -1,4 +1,7 @@
-"""Observe selected output rules. The caller retains ownership of every external action."""
+"""Observe selected output rules. The caller retains ownership of every external action.
+
+mode: off = no check, observe = record only, enforce = record, and the caller may withhold
+its own action when the result is NG (the gate itself never acts)."""
 from __future__ import annotations
 
 import json
@@ -29,6 +32,7 @@ class Result:
     version: str
     target_id: str
     findings: tuple[Finding, ...]
+    mode: str = "observe"
 
     @property
     def status(self) -> str:
@@ -74,14 +78,16 @@ def _config():
 def evaluate(employee: str, outlet: str, target_id: str, facts: dict) -> Result | None:
     """Only registered Python checks may run. A disabled outlet produces no observation."""
     version = "unknown"
+    mode = "observe"
     try:
         config = _config()
         version = config["version"]
         policy = config["outlets"][outlet]
-        if policy["employee"] != employee or policy["mode"] not in ("observe", "off"):
+        if policy["employee"] != employee or policy["mode"] not in ("observe", "enforce", "off"):
             raise ValueError("invalid outlet")
         if policy["mode"] == "off":
             return None
+        mode = policy["mode"]
         findings = tuple(
             Finding(rule["id"], *CHECKS[rule["check"]](facts, **rule["args"]))
             for rule in policy["rules"]
@@ -91,7 +97,12 @@ def evaluate(employee: str, outlet: str, target_id: str, facts: dict) -> Result 
     except Exception:
         # An unavailable rule must not appear to pass, or interrupt the existing outlet.
         findings = (Finding("gate_config", "要確認", "evaluation_unavailable", 0),)
-    return Result(employee, outlet, version, target_id, findings)
+    return Result(employee, outlet, version, target_id, findings, mode)
+
+
+def blocks_action(result: Result | None) -> bool:
+    """True only for an enforce outlet whose result is NG. Unavailable rules (要確認) never block."""
+    return result is not None and result.mode == "enforce" and result.status == "NG"
 
 
 def observe(employee: str, outlet: str, target_id: str, facts: dict) -> Result | None:

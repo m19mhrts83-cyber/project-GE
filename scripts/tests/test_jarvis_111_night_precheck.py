@@ -67,6 +67,96 @@ class NightTests(unittest.TestCase):
                 self.assertTrue(m.check_night([("n_1.log", OKNIGHT + mk)])[0])
 
 
+# 二重起動の2回目（12/10 の形。日付だけ架空）
+DUP = "=== partner_111_night 20261128_203003 ===\n⏭ 今夜は試行済み（2026-11-28・失敗）。再実行は --force\nexit=0\n"
+FIRST_OK = "=== partner_111_night 20261128_203000 ===\n" + OKNIGHT
+
+
+class NightDupTests(unittest.TestCase):
+    """2026-12-15 決定: 二重起動の2回目が止まった記録だけでは起こさない。"""
+
+    def test_dup_after_ok_is_normal(self):  # 12/10 の空振りの再現
+        files = [("night_20261128_203000.log", FIRST_OK), ("night_20261128_203003.log", DUP)]
+        self.assertEqual(m.check_night(files)[0], [])
+
+    def test_other_dup_lines(self):
+        for line in ("⏭ 今夜は実施済み（2026-11-28）", "⏭ 別の夜枠が実行中のためスキップ"):
+            with self.subTest(line=line):
+                dup = f"=== partner_111_night 20261128_203003 ===\n{line}\nexit=0\n"
+                self.assertEqual(m.check_night([("a_1.log", FIRST_OK), ("a_2.log", dup)])[0], [])
+
+    def test_dup_after_failed_first_still_wakes(self):
+        first = "=== x ===\n📎 night_pipeline counts: line=3 export=0 fails=['line']\nexit=1\n"
+        ab = m.check_night([("a_1.log", first), ("a_2.log", DUP)])[0]
+        self.assertTrue(any("fails" in x for x in ab))
+
+    def test_dup_after_marker_first_still_wakes(self):
+        for mk in m.NIGHT_BAD_MARKERS:
+            with self.subTest(mk=mk):
+                ab = m.check_night([("a_1.log", FIRST_OK + mk), ("a_2.log", DUP)])[0]
+                self.assertTrue(ab)
+
+    def test_dup_after_unfinished_first_still_wakes(self):
+        first = "=== x ===\n# export: skip\n"  # fails= の行なし（途中で止まった）
+        self.assertTrue(m.check_night([("a_1.log", first), ("a_2.log", DUP)])[0])
+
+    def test_dup_after_zero_byte_first_still_wakes(self):
+        self.assertTrue(m.check_night([("a_1.log", ""), ("a_2.log", DUP)])[0])
+
+    def test_dup_only_wakes(self):
+        ab = m.check_night([("a_2.log", DUP)])[0]
+        self.assertTrue(any("本体のログなし" in x for x in ab))
+
+    def test_dup_with_extra_lines_is_not_skipped(self):
+        dup = DUP.replace("exit=0", "Traceback (most recent call last):\nexit=1")
+        self.assertTrue(m.check_night([("a_1.log", FIRST_OK), ("a_2.log", dup)])[0])
+
+    def test_dup_exit_nonzero_is_not_skipped(self):
+        dup = DUP.replace("exit=0", "exit=1")
+        self.assertTrue(m.check_night([("a_1.log", FIRST_OK), ("a_2.log", dup)])[0])
+
+    def test_dup_before_real_run_uses_real(self):
+        # 順序が逆（止まった記録の後に本体）でも本体で見る
+        self.assertEqual(m.check_night([("a_1.log", DUP), ("a_2.log", FIRST_OK)])[0], [])
+
+
+class NightReplayTests(unittest.TestCase):
+    """12/10（空振り）と 12/11・12/12（本物）の形を判定全体（decide）で再現する。架空値のみ。"""
+
+    DUP_FILES = [("night_20261128_203000.log", FIRST_OK), ("night_20261128_203003.log", DUP)]
+
+    def _decide(self, poll, night, extra=()):
+        return m.decide([
+            m.check_poll(poll, NOW),
+            m.check_night(night),
+            m.check_line_running(""),
+            m.check_gha(GOOD_GHA, TODAY),
+            m.check_morning(None, None, TODAY),  # 確認不可は起こさない
+            *extra,
+        ])
+
+    def test_1210_dup_only_skips_ai(self):
+        code, reasons = self._decide([("poll_20261128_205000.log", OKPOLL)], self.DUP_FILES)
+        self.assertEqual(code, 1, reasons)
+
+    def test_1211_day_run_stopped_wakes(self):
+        day = (["111日中便: 今日 9〜18時に取込の成功が0回"], [])
+        code, reasons = self._decide([("poll_20261128_205000.log", OKPOLL)], self.DUP_FILES, [day])
+        self.assertEqual(code, 0)
+        self.assertIn("111日中便: 今日 9〜18時に取込の成功が0回", reasons)
+
+    def test_1212_line_fail_wakes(self):
+        bad = "# line_oa_pull exit=1\n# gmail_to_inbox exit=0\n# inbox_to_yoritoori exit=1"
+        code, reasons = self._decide([("poll_20261128_205000.log", bad)], self.DUP_FILES)
+        self.assertEqual(code, 0)
+        self.assertTrue(any("exit!=0" in x for x in reasons))
+
+    def test_openchat_stop_wakes(self):
+        oc = (["オプチャ: 最後の本文取込から40時間"], [])
+        code, _ = self._decide([("poll_20261128_205000.log", OKPOLL)], self.DUP_FILES, [oc])
+        self.assertEqual(code, 0)
+
+
 class LineTests(unittest.TestCase):
     def test_running(self):
         ps = "/Applications/LINE.app/Contents/MacOS/LINE\n"

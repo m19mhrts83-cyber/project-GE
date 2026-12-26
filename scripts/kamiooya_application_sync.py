@@ -126,6 +126,8 @@ def sync_sql(entries: list[dict]) -> str:
     return (
         f"with t(key_hash,state,status_label,applied_on) as (values {values}),"
         " src as (select * from t where key_hash is not null),"
+        # 前回の状態（この文の中では書き換え前が見える）。今回新たに支払い済みになった行を数える（自動承認の差分の記録）
+        " prev as (select key_hash,state from public.qa_application_entries),"
         " up as (insert into public.qa_application_entries as e (key_hash,state,status_label,applied_on,ever_paid,inactive_since)"
         f" select key_hash,state,status_label,applied_on,state='paid',case when state in ('withdrawn','unpaid') then {today} end from src"
         " on conflict (key_hash) do update set state=excluded.state, status_label=excluded.status_label, applied_on=excluded.applied_on,"
@@ -140,7 +142,9 @@ def sync_sql(entries: list[dict]) -> str:
         f" meta as (insert into public.qa_application_meta(id,row_count,state_counts,synced_at) values (1,{len(entries)},'{json.dumps(counts)}'::jsonb,now())"
         " on conflict (id) do update set row_count=excluded.row_count, state_counts=excluded.state_counts, synced_at=excluded.synced_at returning 1)"
         " select (select count(*) from up where inserted) as added, (select count(*) from up where not inserted) as kept,"
-        " (select count(*) from del) as removed, (select count(*) from meta) as meta"
+        " (select count(*) from del) as removed, (select count(*) from meta) as meta,"
+        " (select count(*) from src where src.state='paid' and not exists"
+        "  (select 1 from prev where prev.key_hash=src.key_hash and prev.state='paid')) as newly_paid"
     )
 
 
@@ -165,6 +169,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="件数だけ表示して書かない")
     ap.add_argument("--allow-drop", action="store_true", help="前回より2割以上減っても反映する")
+    ap.add_argument("--auto-approve", choices=("off", "dry-run", "on"),
+                    help="取り込みの後の自動承認（既定は環境変数 KAMIOOYA_APPLICATION_AUTO_APPROVE、無ければ dry-run）")
     a = ap.parse_args()
     sys.path.insert(0, str(REPO / "scripts"))
     import kamiooya_qa_release as rel  # 同じ秘密情報ファイルと Management API を使う
@@ -175,7 +181,17 @@ def main() -> int:
     counts = {s: sum(1 for e in entries if e["state"] == s) for s in STATES + ("unknown",)}
     print(f"申込シート: {len(entries)} 件（支払い済み {counts['paid']}・滞納 {counts['unpaid']}・退会 {counts['withdrawn']}・"
           f"空欄・想定外 {counts['unknown']}）／番号かメールが無い行 {r['skipped']} 件")
+    import kamiooya_application_auto_approve as aa
+
+    mode = aa.resolve_mode(a.auto_approve)
+    states = {e["key_hash"]: e["state"] for e in entries}
+    helpers = {"normalize_member_no": normalize_member_no, "normalize_email": normalize_email,
+               "application_key": application_key}
     if a.dry_run:
+        # 何も書かない。自動承認も試し（承認しない・メールを送らない）で件数だけ
+        if mode != "off":
+            helpers["flag"] = aa.load_flag(rel.mgmt_query)
+            print(auto_approve_safely(aa, "dry-run", states, None, None, helpers))
         return 0
     prev = (rel.mgmt_query("select row_count from public.qa_application_meta where id=1") or [{}])
     prev_n = int((prev[0] if prev else {}).get("row_count") or 0)
@@ -183,7 +199,24 @@ def main() -> int:
         raise SystemExit(f"前回 {prev_n} 件から {len(entries)} 件に減ったため反映しません（確認後 --allow-drop）")
     out = (rel.mgmt_query(sync_sql(entries)) or [{}])[0]
     print(f"qa_application_entries を反映しました（追加 {out.get('added', '?')}・更新確認 {out.get('kept', '?')}・削除 {out.get('removed', '?')}）")
+    if mode != "off":
+        newly = out.get("newly_paid")
+        print(auto_approve_safely(aa, mode, states, int(newly) if newly is not None else None, rel.mgmt_query, helpers))
     return 0
+
+
+def auto_approve_safely(aa, mode: str, states: dict, newly_paid, q, helpers: dict) -> str:
+    """取り込みは済んでいるので、自動承認の失敗で取り込みを失敗にはしない（件数の行に「失敗」と書く。理由に個人情報は入れない）。"""
+    from datetime import datetime, timezone
+
+    helpers = {**helpers, "now_iso": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    try:
+        import kamiooya_qa_release  # noqa: F401  （load_env 済みの環境から秘密を読む）
+
+        raimo = aa.Raimo((os.environ.get("RAIMO_AUTH_GATEWAY_SECRET") or "").strip())
+        return aa.run(mode, states, newly_paid, raimo, q, helpers)
+    except (Exception, SystemExit) as e:  # noqa: BLE001
+        return f"自動承認 失敗（{mode}）: {str(e)[:120]}"
 
 
 if __name__ == "__main__":

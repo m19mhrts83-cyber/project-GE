@@ -20,20 +20,22 @@ settings:
     - discovered
 
 # 定型文面（Grok S2 / Webフォーム／メール共用）
-# approved: true（2026-10-19 松野OK）。false に戻すと --queue-outbox 停止
+# 差し替え: ${PERSONAL_NAME} / ${OWNER_EMAIL} は config/personal.example.env 参照。
+# 実値は .env.jarvis_private を source して渡す。未設定なら preview・キュー作成を停止。
+# approved: true（2026-10-19 オーナーOK）。false に戻すと --queue-outbox 停止
 template:
   id: vendor_nurture_v1
   approved: true
-  approved_note: "2026-10-19 松野OK。件名『最近の物件情報について』・伺いトーン（定期確認は使わない）"
-  from_name: 松野真治
-  from_email: matsuno.estate@gmail.com
+  approved_note: "2026-10-19 オーナーOK。件名『最近の物件情報について』・伺いトーン（定期確認は使わない）"
+  from_name: ${PERSONAL_NAME}
+  from_email: ${OWNER_EMAIL}
   subject: "最近の物件情報について"
   # 変数: {vendor_name} {area_line}
   # 対外文面に「定期確認」は使わない（伺いのニュアンス）
   body: |
     {vendor_name} 様
 
-    以前お問い合わせいたしました、松野真治です。
+    以前お問い合わせいたしました、${PERSONAL_NAME}です。
     その節はありがとうございました。
 
     その後も、{area_line}の賃貸運用向け戸建てを探しております。
@@ -42,16 +44,16 @@ template:
     予算は500万円以下を中心に、お値打ちの物件を優先したいです。
 
     概要資料（PDF等）がございましたら、
-    matsuno.estate@gmail.com 宛にご送付いただけますと幸いです。
+    ${OWNER_EMAIL} 宛にご送付いただけますと幸いです。
     また、今後未公開・特殊な物件が入りましたらご連絡いただけますと助かります。
 
     ハザードリスクが大きい物件は除外希望です。
 
     よろしくお願いいたします。
-    松野真治
-    matsuno.estate@gmail.com
+    ${PERSONAL_NAME}
+    ${OWNER_EMAIL}
   body_short: |
-    松野真治です。以前お問い合わせしました。その後も{area_line}の賃貸用戸建てを探しており、最近のご案内物件があればお伺いできれば幸いです。ボロ・空き家・要修繕可。予算500万円以下中心。資料は matsuno.estate@gmail.com まで。
+    ${PERSONAL_NAME}です。以前お問い合わせしました。その後も{area_line}の賃貸用戸建てを探しており、最近のご案内物件があればお伺いできれば幸いです。ボロ・空き家・要修繕可。予算500万円以下中心。資料は ${OWNER_EMAIL} まで。
   area_lines:
     chubu: "愛知・岐阜・三重"
     shiga: "滋賀"

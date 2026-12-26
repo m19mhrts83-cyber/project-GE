@@ -34,16 +34,20 @@ channel: consult のとき本文末尾に「次:」が無いと、橋渡し3行�
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
+from contextlib import nullcontext
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from jarvis_bucho_bridge_lib import folder, list_queue_files  # noqa: E402
+from jarvis_bucho_bridge_lib import INBOX_STATE_PATH, folder, list_queue_files  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
@@ -242,6 +246,8 @@ def ensure_consult_handoff_footer(body: str) -> str:
 def build_text(meta: dict[str, str], body: str, name: str) -> str:
     bot = meta.get("bot") or meta.get("source") or "Grok"
     title = meta.get("title") or first_heading(body) or name
+    if meta.get("supersedes"):
+        title = f"【訂正版】{title}"
     channel = normalize_channel(meta.get("channel") or "report")
     kind = meta.get("kind") or "定型報告"
     body_clean = body.strip()
@@ -345,6 +351,111 @@ def post_slack(channel: str, text: str, *, dry_run: bool) -> dict[str, Any]:
     }
 
 
+def report_version(meta: dict[str, str], name: str) -> tuple[str, str, int] | None:
+    """週・版が無い既存形式は対象外。名前の週・版は明示値が無い時だけ補完。"""
+    match = re.search(r"(?:^|_)(\d{4}-W\d{2})_rev([1-9]\d*)(?=_|\.|$)", name)
+    week = meta.get("week_id") or (match.group(1) if match else "")
+    rev = meta.get("rev") or (match.group(2) if match else "")
+    if not week and not rev:
+        return None
+    sender = meta.get("source") or meta.get("bot") or ""
+    if not week or not re.fullmatch(r"[1-9]\d*", rev) or not sender:
+        raise ValueError("versioned report requires source (or bot), week_id and positive integer rev")
+    return sender, week, int(rev)
+
+
+def load_report_state() -> dict[str, Any]:
+    # 破損時に空として続行すると旧版が再配信されるため、読み取り失敗は止める。
+    if not INBOX_STATE_PATH.exists():
+        return {}
+    state = json.loads(INBOX_STATE_PATH.read_text(encoding="utf-8"))
+    if not isinstance(state, dict) or not isinstance(state.get("slack_report_versions", {}), dict):
+        raise ValueError("invalid inbox report state")
+    for record in state.get("slack_report_versions", {}).values():
+        if not isinstance(record, dict) or type(record.get("rev")) is not int or record["rev"] < 1:
+            raise ValueError("invalid delivered report revision")
+    return state
+
+
+def save_report_version(key: str, rev: int, name: str) -> None:
+    # poll の seen / pending 等を保ち、投稿成功直後（archive より先）に記録する。
+    state = load_report_state()
+    state.setdefault("slack_report_versions", {})[key] = {
+        "rev": rev, "file": name, "posted_at": datetime.now(timezone.utc).isoformat(),
+    }
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=INBOX_STATE_PATH.parent, delete=False,
+    ) as tmp:
+        try:
+            json.dump(state, tmp, ensure_ascii=False, indent=2)
+            tmp.write("\n")
+            tmp.close()
+            Path(tmp.name).replace(INBOX_STATE_PATH)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
+def apply_reports(
+    items: list[tuple[Path, dict[str, str], str]], *, dry_run: bool, archive_done: bool,
+) -> list[dict[str, Any]]:
+    """同一スナップショットの最大 rev と配信済み最大 rev を照合する。"""
+    prepared = []
+    newest: dict[str, int] = {}
+    results: list[dict[str, Any]] = []
+    for path, meta, body in items:
+        try:
+            version = report_version(meta, path.name)
+        except ValueError as e:
+            results.append({"file": path.name, "post": {"ok": False, "error": str(e)}})
+            continue
+        key = json.dumps(version[:2], ensure_ascii=False) if version else ""
+        rev = version[2] if version else 0
+        if version:
+            newest[key] = max(newest.get(key, 0), rev)
+        prepared.append((path, meta, body, key, rev))
+
+    # 手動 apply と15分中継が重なっても、照合〜投稿〜記録を直列化する。
+    if not dry_run:
+        INBOX_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    lock = nullcontext() if dry_run else INBOX_STATE_PATH.with_suffix(".slack-report.lock").open("a+")
+    with lock as fh:
+        if fh is not None:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        state = load_report_state() if newest else {}
+        delivered = dict(state.get("slack_report_versions", {}))
+        # 新版を先に配信する。失敗した場合も同時到着の旧版へ戻さない。
+        for path, meta, body, key, rev in sorted(prepared, key=lambda it: -it[4]):
+            channel = normalize_channel(meta.get("channel") or "report")
+            prior = delivered.get(key, {}).get("rev", 0)
+            reason = ""
+            if key and rev <= prior:
+                reason = "already_delivered" if rev == prior else "older_than_delivered"
+            elif key and rev < newest[key]:
+                reason = "newer_in_inbox"
+            if reason:
+                posted = {"ok": True, "skipped": True, "reason": reason}
+            else:
+                posted = post_slack(channel, build_text(meta, body, path.name), dry_run=dry_run)
+                if posted.get("ok") and key:
+                    if not dry_run:
+                        save_report_version(key, rev, path.name)
+                    delivered[key] = {"rev": rev}
+            entry: dict[str, Any] = {
+                "file": path.name, "channel": channel,
+                "bot": meta.get("bot") or meta.get("source"),
+                "title": meta.get("title") or first_heading(body), "post": posted,
+            }
+            # 新版配信に失敗した時は旧版も inbox に残して再試行する。
+            can_archive = not reason or delivered.get(key, {}).get("rev", 0) >= rev
+            if posted.get("ok") and not dry_run and archive_done and can_archive:
+                try:
+                    entry["archived"] = str(archive_path(path))
+                except OSError as e:
+                    entry["archive_error"] = str(e)[:120]
+            results.append(entry)
+    return results
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dry-run", action="store_true")
@@ -368,26 +479,7 @@ def main() -> int:
         print(json.dumps(result, ensure_ascii=False) if args.json else f"📎 skipped: {result}")
         return 0
 
-    items = iter_targets()
-    results: list[dict[str, Any]] = []
-    for path, meta, body in items:
-        channel = normalize_channel(meta.get("channel") or "report")
-        text = build_text(meta, body, path.name)
-        posted = post_slack(channel, text, dry_run=args.dry_run)
-        entry: dict[str, Any] = {
-            "file": path.name,
-            "channel": channel,
-            "bot": meta.get("bot") or meta.get("source"),
-            "title": meta.get("title") or first_heading(body),
-            "post": posted,
-        }
-        if posted.get("ok") and args.apply and args.archive_done and not args.dry_run:
-            try:
-                dest = archive_path(path)
-                entry["archived"] = str(dest)
-            except OSError as e:
-                entry["archive_error"] = str(e)[:120]
-        results.append(entry)
+    results = apply_reports(iter_targets(), dry_run=args.dry_run, archive_done=args.archive_done)
 
     summary = {
         "ok": all((r.get("post") or {}).get("ok") for r in results) if results else True,

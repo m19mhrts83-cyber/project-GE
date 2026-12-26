@@ -1,21 +1,57 @@
 #!/usr/bin/env python3
-"""融資アプローチ先 YAML → jarvis-dashboard Supabase + 神大家Q&A／セミナーから intel 補完。
+"""融資アプローチ先 YAML → jarvis-dashboard Supabase + 神大家Q&A／セミナー／OneDrive から intel 補完。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_lenders_sync.py --dry-run
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_lenders_sync.py --apply
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_lenders_sync.py --apply --with-kamiooya
+何をする:
+  1. アプローチ先の YAML（既定 config/kurashift_lenders_approach.yaml）を読み、
+     kurashift_lenders に upsert する。
+  2. 銀行ごとに材料を集めて kurashift_lender_intel に入れ直す（自動で入れた分だけ消して入れ直す。
+     source_kind=manual の手入力は消さない）。材料は
+       - YAML の notes
+       - セミナー文字起こし（リポ内 dx_kyouyuu/05_knowledge/神大家動画/ の2本）
+       - OneDrive の融資フォルダのファイル名（中身は読まない）
+       - --with-kamiooya の時だけ神大家 Q&A の comments を検索（読むだけ）
+
+入力:
+  - YAML（--yaml で変えられる）
+  - セミナーの md（無ければ飛ばす）
+  - OneDrive の融資フォルダ（無ければ飛ばす。場所は下の設定）
+
+出力:
+  - --apply: jarvis-dashboard の Supabase に書く（upsert・自動 intel の削除と挿入）
+  - --dry-run: 何も書かず、件数と先頭数件を標準出力に出すだけ。JARVIS_SUPABASE_* が無くても動く
+    （--with-kamiooya を付けると神大家 Q&A を読みに行く。読むだけで書かない）
+
+必要な設定（環境変数。値は出さない。型は config/personal.example.env）:
+  JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY   --apply の時だけ必須
+  SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY                  --with-kamiooya の時（神大家 Q&A）。
+      無ければ KURASHIFT_LENDERS_KAMIOOYA_ENV の .env → リポ内のチャットボット scripts/.env →
+      OneDrive 側の同じ .env の順に、この2つだけ読む
+  KURASHIFT_LENDERS_FINANCE_DIR   OneDrive の融資フォルダ（任意）。無ければ
+      JARVIS_ONEDRIVE_ROOT（無ければ $HOME/Library/CloudStorage/OneDrive-個人用）/
+      YAML の source_xlsx が置かれたフォルダ
+  KURASHIFT_LENDERS_KAMIOOYA_ENV  神大家 Q&A の鍵を読む .env の場所（任意）
+
+画面: ブラウザも Selenium も使わない（HTTP で Supabase の REST を呼ぶだけ）。PyYAML が要る。
+
+実行例:
+  cd <リポの根> && set -a && source .env.jarvis_private && set +a
+  python3 scripts/jarvis_kurashift_lenders_sync.py --dry-run
+  python3 scripts/jarvis_kurashift_lenders_sync.py --apply
+  python3 scripts/jarvis_kurashift_lenders_sync.py --apply --with-kamiooya
+
+テスト: scripts/tests/test_kurashift_lenders_sync.py（通信は偽物）
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import sys
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 import urllib.error
 import urllib.request
@@ -28,23 +64,56 @@ SEMINAR_FILES = [
     REPO
     / "dx_kyouyuu/05_knowledge/神大家動画/実践動画【融資戦略編】～各地域特集～/【実践】東海地域 4県の融資情報.md",
 ]
-ONEDRIVE_FINANCE = Path(
-    "/Users/matsunomasaharu2/Library/CloudStorage/OneDrive-個人用/"
-    "215_神・大家さん倶楽部/10_【購入】物件購入,融資"
+SOURCE_XLSX_LABEL = "★金融機関一覧(アプローチ先まとめ).xlsx"
+FINANCE_DIR_ENV = "KURASHIFT_LENDERS_FINANCE_DIR"
+ONEDRIVE_ROOT_ENV = "JARVIS_ONEDRIVE_ROOT"
+KAMIOOYA_ENV_FILE_ENV = "KURASHIFT_LENDERS_KAMIOOYA_ENV"
+# リポ内・OneDrive 内で共通の、チャットボットの scripts/.env までの相対パス
+_KAMIOOYA_ENV_REL = (
+    "C1_cursor/1c_神・大家さん倶楽部_AI推進/神・大家さん倶楽部情報Q&Aチャットボット/scripts/.env"
 )
+_KAMIOOYA_KEYS = ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY")
 
 
-def _load_kamiooya_env() -> None:
-    """SUPABASE_* が無いときチャットボット scripts/.env を読む（値は出さない）."""
+def _onedrive_root(env: Mapping[str, str] | None = None) -> Path:
+    env = os.environ if env is None else env
+    raw = (env.get(ONEDRIVE_ROOT_ENV) or "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    return Path.home() / "Library" / "CloudStorage" / "OneDrive-個人用"
+
+
+def finance_dir(data: Mapping[str, Any], env: Mapping[str, str] | None = None) -> Path | None:
+    """OneDrive の融資フォルダ: KURASHIFT_LENDERS_FINANCE_DIR → OneDrive の根 / source_xlsx のフォルダ。"""
+    env = os.environ if env is None else env
+    raw = (env.get(FINANCE_DIR_ENV) or "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    src = str(data.get("source_xlsx") or "").strip()
+    if not src:
+        return None
+    parent = Path(src).parent
+    if str(parent) in ("", "."):
+        return None
+    return _onedrive_root(env) / parent
+
+
+def kamiooya_env_candidates(env: Mapping[str, str] | None = None) -> list[Path]:
+    env = os.environ if env is None else env
+    out: list[Path] = []
+    raw = (env.get(KAMIOOYA_ENV_FILE_ENV) or "").strip()
+    if raw:
+        out.append(Path(raw).expanduser())
+    out.append(REPO / "215_kamiooya" / _KAMIOOYA_ENV_REL)
+    out.append(_onedrive_root(env) / "215_神・大家さん倶楽部" / _KAMIOOYA_ENV_REL)
+    return out
+
+
+def _load_kamiooya_env(candidates: list[Path] | None = None) -> Path | None:
+    """SUPABASE_* が無いときチャットボット scripts/.env を読む（値は出さない）。読んだファイルを返す。"""
     if (os.environ.get("SUPABASE_URL") or "").strip():
-        return
-    candidates = [
-        REPO
-        / "215_kamiooya/C1_cursor/1c_神・大家さん倶楽部_AI推進/神・大家さん倶楽部情報Q&Aチャットボット/scripts/.env",
-        Path.home()
-        / "Library/CloudStorage/OneDrive-個人用/215_神・大家さん倶楽部/C1_cursor/1c_神・大家さん倶楽部_AI推進/神・大家さん倶楽部情報Q&Aチャットボット/scripts/.env",
-    ]
-    for path in candidates:
+        return None
+    for path in candidates if candidates is not None else kamiooya_env_candidates():
         if not path.is_file():
             continue
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -53,17 +122,18 @@ def _load_kamiooya_env() -> None:
                 continue
             k, v = line.split("=", 1)
             k = k.strip()
-            if k in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY") and not (
-                os.environ.get(k) or ""
-            ).strip():
+            if k.startswith("export "):
+                k = k[len("export ") :].strip()
+            if k in _KAMIOOYA_KEYS and not (os.environ.get(k) or "").strip():
                 os.environ[k] = v.strip().strip('"').strip("'")
-        break
+        return path
+    return None
 
 
-def _load_yaml() -> dict[str, Any]:
+def _load_yaml(path: Path | None = None) -> dict[str, Any]:
     import yaml  # type: ignore
 
-    return yaml.safe_load(YAML_PATH.read_text(encoding="utf-8")) or {}
+    return yaml.safe_load((path or YAML_PATH).read_text(encoding="utf-8")) or {}
 
 
 def _sb_url_key(*, jarvis: bool) -> tuple[str, str]:
@@ -119,53 +189,60 @@ def _slug(name: str, code: str | None) -> str:
         if cleaned:
             return cleaned[:48]
     # Prefer stable ascii id from hash of name (Japanese-safe for HTTP)
-    import hashlib
-
     digest = hashlib.sha1(name.encode("utf-8")).hexdigest()[:12]
     base = re.sub(r"[^a-zA-Z0-9]", "", name)[:16].lower() or "lender"
     return f"{base}_{digest}"[:48]
 
 
-def upsert_lenders(rows: list[dict[str, Any]], *, dry_run: bool) -> list[dict[str, Any]]:
-    url, key = _sb_url_key(jarvis=True)
+def _approach(L: Mapping[str, Any]) -> str:
+    approach = L.get("approach") or "yes"
+    if approach == "yes" and "後回し" in (L.get("notes") or ""):
+        approach = "deferred"
+    return approach
+
+
+def _region_tags(L: Mapping[str, Any]) -> list[str]:
+    tags = L.get("region_tags")
+    if isinstance(tags, list) and tags:
+        return list(tags)
+    name = L["name"]
+    if L.get("category") in ("shinkin", "shinkumi") or "名古屋" in name or "あいち" in name:
+        return ["tokai"]
+    return []
+
+
+def build_lender_rows(raw: list[dict[str, Any]], *, today: date | None = None) -> list[dict[str, Any]]:
+    """YAML の lenders → kurashift_lenders の行（通信なし）。"""
+    today = today or date.today()
     payload = []
-    for L in rows:
-        lid = _slug(L["name"], L.get("code"))
-        approach = L.get("approach") or "yes"
-        if approach == "yes" and "後回し" in (L.get("notes") or ""):
-            approach = "deferred"
+    for L in raw:
+        category = L.get("category") or "bank"
         payload.append(
             {
-                "id": lid,
+                "id": _slug(L["name"], L.get("code")),
                 "code": L.get("code"),
                 "name": L["name"],
-                "display_name": _display_name(L["name"], L.get("category") or "bank"),
-                "category": L.get("category") or "bank",
-                "approach": approach,
+                "display_name": _display_name(L["name"], category),
+                "category": category,
+                "approach": _approach(L),
                 "case_report": bool(L.get("case_report")),
                 "matsuno_notes": L.get("notes"),
                 "store_page_label": L.get("store_page_label"),
-                "region_tags": (
-                    list(L.get("region_tags") or [])
-                    if isinstance(L.get("region_tags"), list) and L.get("region_tags")
-                    else (
-                        ["tokai"]
-                        if (
-                            L.get("category") in ("shinkin", "shinkumi")
-                            or "名古屋" in L["name"]
-                            or "あいち" in L["name"]
-                        )
-                        else []
-                    )
-                ),
+                "region_tags": _region_tags(L),
                 "active": True,
-                "source_xlsx": "★金融機関一覧(アプローチ先まとめ).xlsx",
-                "updated_at": date.today().isoformat() + "T00:00:00+09:00",
+                "source_xlsx": SOURCE_XLSX_LABEL,
+                "updated_at": today.isoformat() + "T00:00:00+09:00",
             }
         )
+    return payload
+
+
+def upsert_lenders(rows: list[dict[str, Any]], *, dry_run: bool) -> list[dict[str, Any]]:
+    payload = build_lender_rows(rows)
     if dry_run:
         print(json.dumps({"dry_run_lenders": len(payload), "sample": payload[:3]}, ensure_ascii=False, indent=2))
         return payload
+    url, key = _sb_url_key(jarvis=True)
     _req(
         "POST",
         url,
@@ -178,10 +255,10 @@ def upsert_lenders(rows: list[dict[str, Any]], *, dry_run: bool) -> list[dict[st
     return payload
 
 
-def _seminar_snippets(name: str) -> list[dict[str, str]]:
+def _seminar_snippets(name: str, files: list[Path] | None = None) -> list[dict[str, str]]:
     out = []
     short = re.sub(r"(銀行|信用金庫|信用組合)$", "", name)
-    for path in SEMINAR_FILES:
+    for path in SEMINAR_FILES if files is None else files:
         if not path.is_file():
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
@@ -198,7 +275,7 @@ def _seminar_snippets(name: str) -> list[dict[str, str]]:
             out.append(
                 {
                     "source_kind": "seminar",
-                    "source_ref": str(path.relative_to(REPO)),
+                    "source_ref": _rel_ref(path),
                     "summary": hits[0][:500],
                     "source_excerpt": hits[0],
                 }
@@ -206,12 +283,19 @@ def _seminar_snippets(name: str) -> list[dict[str, str]]:
     return out
 
 
-def _onedrive_file_refs(name: str) -> list[dict[str, str]]:
-    if not ONEDRIVE_FINANCE.is_dir():
+def _rel_ref(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO))
+    except ValueError:
+        return path.name
+
+
+def _onedrive_file_refs(name: str, folder: Path | None) -> list[dict[str, str]]:
+    if folder is None or not folder.is_dir():
         return []
     short = re.sub(r"(銀行|信用金庫|信用組合)$", "", name)
     refs = []
-    for p in ONEDRIVE_FINANCE.rglob("*"):
+    for p in sorted(folder.rglob("*")):
         if not p.is_file():
             continue
         if short in p.name or name in p.name:
@@ -264,10 +348,11 @@ def upsert_intel(
     *,
     dry_run: bool,
     with_kamiooya: bool,
+    finance_folder: Path | None = None,
 ) -> int:
-    url, key = _sb_url_key(jarvis=True)
     # clear auto-sourced intel for re-sync (keep manual)
     if not dry_run:
+        url, key = _sb_url_key(jarvis=True)
         # delete non-manual for these lenders
         for L in lenders:
             lid = L["id"]
@@ -290,12 +375,12 @@ def upsert_intel(
                     "kind": None,
                     "summary": L["matsuno_notes"],
                     "source_kind": "xlsx",
-                    "source_ref": "★金融機関一覧(アプローチ先まとめ).xlsx",
+                    "source_ref": SOURCE_XLSX_LABEL,
                 }
             )
         for snip in _seminar_snippets(name) + _seminar_snippets(L["name"]):
             batch.append({"lender_id": lid, **snip})
-        for ref in _onedrive_file_refs(name):
+        for ref in _onedrive_file_refs(name, finance_folder):
             batch.append({"lender_id": lid, **ref})
         if with_kamiooya:
             try:
@@ -339,37 +424,45 @@ def upsert_intel(
     return count
 
 
-def main() -> int:
-    p = argparse.ArgumentParser()
-    p.add_argument("--dry-run", action="store_true")
-    p.add_argument("--apply", action="store_true")
-    p.add_argument("--with-kamiooya", action="store_true", help="神大家 comments を検索して補完")
-    args = p.parse_args()
-    if not args.dry_run and not args.apply:
-        print("ERROR: --dry-run または --apply", file=sys.stderr)
+def intel_targets(lender_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """upsert する行から intel に要る項目だけ取り出す（id は upsert と同じ）。"""
+    return [
+        {
+            "id": r["id"],
+            "name": r["name"],
+            "display_name": r["display_name"],
+            "matsuno_notes": r["matsuno_notes"],
+            "approach": r["approach"],
+        }
+        for r in lender_rows
+    ]
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description="融資アプローチ先 YAML を jarvis-dashboard に同期し、材料（intel）を補完する")
+    p.add_argument("--dry-run", action="store_true", help="書かずに件数と先頭数件を表示（JARVIS 鍵は不要）")
+    p.add_argument("--apply", action="store_true", help="Supabase に書く")
+    p.add_argument("--with-kamiooya", action="store_true", help="神大家 comments を検索して補完（読むだけ）")
+    p.add_argument("--yaml", type=Path, default=None, help=f"アプローチ先 YAML（既定 {YAML_PATH.relative_to(REPO)}）")
+    args = p.parse_args(argv)
+    if args.dry_run == args.apply:
+        print("ERROR: --dry-run か --apply のどちらか一方を付ける", file=sys.stderr)
         return 2
     if args.with_kamiooya:
         _load_kamiooya_env()
-    data = _load_yaml()
+    data = _load_yaml(args.yaml)
     raw = list(data.get("lenders") or [])
-    # build id map like upsert
-    lenders_payload = []
-    for L in raw:
-        lid = _slug(L["name"], L.get("code"))
-        approach = L.get("approach") or "yes"
-        if "後回し" in (L.get("notes") or ""):
-            approach = "deferred"
-        lenders_payload.append(
-            {
-                "id": lid,
-                "name": L["name"],
-                "display_name": _display_name(L["name"], L.get("category") or "bank"),
-                "matsuno_notes": L.get("notes"),
-                "approach": approach,
-            }
-        )
-    upsert_lenders(raw, dry_run=args.dry_run)
-    upsert_intel(lenders_payload, dry_run=args.dry_run, with_kamiooya=args.with_kamiooya)
+    folder = finance_dir(data)
+    if args.dry_run:
+        state = "あり" if folder and folder.is_dir() else "なし（飛ばす）"
+        print(f"# 融資フォルダ: {state}", file=sys.stderr)
+    rows = upsert_lenders(raw, dry_run=args.dry_run)
+    upsert_intel(
+        intel_targets(rows),
+        dry_run=args.dry_run,
+        with_kamiooya=args.with_kamiooya,
+        finance_folder=folder,
+    )
     return 0
 
 

@@ -12,6 +12,8 @@ Slack 投稿・DB 書込はしない。標準出力は件数と種類のみ（�
 判定（今日=JST。1つでも当てはまれば exit 0）:
   1. LINE取込 poll ログ: exit!=0 / 最後の実行が 90 分以上前 / 今日の実行なし
   2. 111 夜ログ: 無い・0バイト・fails が なし 以外・Mac版LINE起動中・CHRLINE sync 失敗・last_good 使用
+     二重起動の2回目（「⏭ 今夜は試行済み」等の止まった記録だけのログ）は判定から外し、
+     本体が走ったログ（最新）で見る。本体のログが1本も無い時は異常（2026-12-15 松野さん決定）
   3. Mac版LINE が起動中
   4. GHA(triage / day-report): 今日 failure/cancelled、triage の朝の本便が無い、gh 失敗
   5. 116朝: mail_action_slack が exit!=0（ログ無し・今日の記録なしは「確認不可」で判定に含めない）
@@ -56,6 +58,8 @@ NIGHT_BAD_MARKERS = {
     "CHRLINE sync 失敗": "夜ログにCHRLINE sync失敗",
     "last_good を使用": "夜ログにlast_good使用",
 }
+# 二重起動の2回目が本体に入らず止まった時の行（jarvis_partner_night_pipeline.py の ⏭ 行）
+NIGHT_DUP_SKIP_MARKERS = ("今夜は試行済み", "今夜は実施済み", "別の夜枠が実行中")
 
 # 各 check は (異常の理由リスト, 確認不可の理由リスト) を返す。
 Result = tuple[list[str], list[str]]
@@ -90,7 +94,10 @@ def check_night(files: list[tuple[str, str]]) -> Result:
     """files: [(ファイル名, 本文)] 今日の夜ログ。0バイト/読めないものは本文が空。"""
     if not files:
         return ["夜ログ: 今日のファイルなし"], []
-    text = sorted(files)[-1][1]
+    real = [f for f in sorted(files) if not _is_dup_skip(f[1])]
+    if not real:
+        return ["夜ログ: 二重起動の止まった記録だけ（本体のログなし）"], []
+    text = real[-1][1]
     if not text.strip():
         return ["夜ログ: 最新が0バイト（読めない）"], []
     ab: list[str] = []
@@ -103,6 +110,19 @@ def check_night(files: list[tuple[str, str]]) -> Result:
         if marker in text:
             ab.append(reason)
     return ab, []
+
+
+def _is_dup_skip(text: str) -> bool:
+    """二重起動の2回目が「試行済み」等で止まっただけのログか。
+
+    見出し行（=== ... ===）・⏭ 行・exit=0 以外が1行でもあれば False（本体が走った・別の異常ありとして通常判定）。
+    """
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    skips = [ln for ln in lines if ln.startswith("⏭") and any(k in ln for k in NIGHT_DUP_SKIP_MARKERS)]
+    if not skips:
+        return False
+    rest = [ln for ln in lines if ln not in skips and not re.fullmatch(r"=== .* ===", ln)]
+    return rest == ["exit=0"]
 
 
 def check_line_running(ps_output: str) -> Result:

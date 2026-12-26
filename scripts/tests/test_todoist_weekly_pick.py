@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from unittest.mock import Mock, patch
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -18,6 +19,28 @@ SUN = date(2026, 11, 15)
 def task(i, content, **kw):
     return {"id": str(i), "content": content, "labels": kw.pop("labels", []), "priority": kw.pop("priority", 1),
             "added_at": kw.pop("added_at", "2026-11-01T00:00:00Z"), **kw}
+
+
+class NotificationTests(unittest.TestCase):
+    def test_successful_snapshot_notifies_yellow_waiting(self):
+        from jarvis_slack_webhook_post import ensure_signal, existing_signal
+        io = Mock()
+        io.active_tasks.return_value = []
+        io.nody_url.return_value = "https://example.com/week"
+        with patch.object(w, "_io", return_value=io), \
+             patch.object(w, "completed_between", return_value=[]), \
+             patch.object(w, "pick_counts", return_value={}), \
+             patch.object(w, "open_inlet_topics", return_value=[]), \
+             patch.object(w, "put_snapshot") as put, \
+             patch("jarvis_todoist_318_handoff.read_meta", return_value={}), \
+             patch("jarvis_todoist_318_handoff.handoff_map", return_value={}):
+            self.assertEqual(w.snapshot(dry=False, now=datetime(2026, 12, 19, tzinfo=JST), notify=True), 0)
+        put.assert_called_once()
+        text = io.post_consult.call_args.args[0]
+        posted = ensure_signal(text, "consult")
+        self.assertEqual(existing_signal(posted), "yellow")
+        self.assertIn("判定: 🟡 判断待ち", posted)
+        self.assertEqual(posted.count("判定:"), 1)
 
 
 class DatesTests(unittest.TestCase):

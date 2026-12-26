@@ -70,7 +70,9 @@ def load_env_file(profile: dict[str, Any]) -> None:
         return
 
 
-def fetch_rows(profile: dict[str, Any], timeout: float = 20.0) -> list[dict[str, Any]]:
+def fetch_rows(profile: dict[str, Any], timeout: float = 20.0,
+               query: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """query を渡すと、絞り込みと列を差し替えて同じ読み方（ページ送り・失敗は ReadFailed）で読む。"""
     url_env = agent_profile.get(profile, "db.url_env", "SUPABASE_URL")
     key_env = agent_profile.get(profile, "db.key_env", "SUPABASE_SERVICE_ROLE_KEY")
     base = os.environ.get(url_env, "").rstrip("/")
@@ -81,8 +83,8 @@ def fetch_rows(profile: dict[str, Any], timeout: float = 20.0) -> list[dict[str,
     offset = 0
     while True:
         q = urllib.parse.urlencode({
-            "select": "id,surface,action,employee,payload,decided_at",
-            "action": f"in.({ADOPT},{REVOKE})",
+            **(query or {"select": "id,surface,action,employee,payload,decided_at",
+                         "action": f"in.({ADOPT},{REVOKE})"}),
             "order": "id.asc",
             "limit": "1000",
             "offset": str(offset),

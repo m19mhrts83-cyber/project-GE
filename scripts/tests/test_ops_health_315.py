@@ -16,6 +16,26 @@ import jarvis_ops_health_315_sources as sources
 
 
 class SourcesTest(unittest.TestCase):
+    def test_weekly_gha_delay_and_expiry(self):
+        now = datetime(2026, 12, 14, 3, 25, tzinfo=timezone.utc)
+        with patch.object(sources, 'datetime') as clock:
+            clock.now.return_value = now
+            clock.fromisoformat.side_effect = datetime.fromisoformat
+            for hours, conclusion, expected in [
+                (175.45, 'success', 'OK'),
+                (192, 'success', 'OK'),
+                (192.01, 'success', '確認不能'),
+                (-1, 'success', '確認不能'),
+                (175.45, 'failure', '異常'),
+                (175.45, 'cancelled', '異常'),
+            ]:
+                payload = json.dumps([{
+                    'updatedAt': (now - timedelta(hours=hours)).isoformat(),
+                    'conclusion': conclusion,
+                }])
+                self.assertEqual(sources.gha_snapshot(lambda *a, **kw: (0, payload))[0], expected,
+                                 (hours, conclusion))
+
     def test_square_from_watch_status(self):
         now = datetime(2026, 11, 22, 13, 0, tzinfo=timezone.utc)
         def beat(hours):

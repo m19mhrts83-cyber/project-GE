@@ -91,3 +91,15 @@ Gmail の token 期限切れや **GMAIL_TOKEN_B64** の更新を扱うとき、W
 - **自動で更新する**: いけとも用の 3 日ごと自動更新が、パートナー用の token.json も同時に更新する。
 - **手動で更新する場合**: DX互助会の `03_outputs/ai_news_save/refresh_and_prepare_token.sh` を実行すると、token の確認・更新と Base64 準備までまとめて行えます。  
   → 詳しくは `GitHub Actions用_token更新手順.md` の「効率化のヒント」を参照。
+
+---
+
+## estate の token が「送信だけ」に縮んだとき（2026-12-23）
+
+- **estate の鍵は2つある**: `1b_Cursorマニュアル/token_estate.json`（取込・返信の道具の既定）と `mail_automation/token_estate.json`（空室対策の一斉送信で `GMAIL_TOKEN_PATH` に指定している送信用）。refresh_token は別物。
+- **起きたこと**: OneDrive 側にある古い `mail_automation/send_mail.py`（5月の写し。`SCOPES` が gmail.send だけ）を `GMAIL_TOKEN_PATH=…/mail_automation/token_estate.json` で動かすと、更新のたびに記録と access token が送信専用に縮み、同じ鍵での読み取りが 403 insufficient scopes になる。refresh_token の許可そのものは読み取り・変更・送信のまま残る。
+- **戻し方（ブラウザ不要）**: `reauth_estate_gmail_send.py --token ../mail_automation/token_estate.json`。先に refresh で実際の許可を確かめ、3つ残っていれば記録を戻して終わる。残っていない時だけ同意画面が出る（松野さんの操作）。
+- **再発防止**:
+  - 送信の道具は git-repos 側の `send_mail.py` を使う（`GMAIL_SCOPES_215` で更新し、縮んだ記録は refresh で戻す）。OneDrive の写しは 12/23 に `SCOPES` を3つへ直した（バックアップ `send_mail.py.bak_20261223`）。
+  - `reauth_estate_gmail_send.py` は、同意の結果の実際の許可が3つ揃わない時に既存の token を上書きしない。
+  - `scripts/jarvis_gmail_token_health.py` が `mail_automation/token_estate.json` も点検し、縮んでいれば自動で戻す。

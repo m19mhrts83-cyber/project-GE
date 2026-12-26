@@ -149,5 +149,19 @@ class TestReportFailure(unittest.TestCase):
         self.assertEqual(self.channels(), ["ops", "ops", "hub"])
 
 
+class WatchJobIdTest(unittest.TestCase):
+    """心拍の定時ID が、定時の見張りの収集と上書き（config/schedule_watch.yaml）の ID と同じであること。"""
+
+    def test_ids_match_collector_and_overrides(self) -> None:
+        import re
+
+        text = (REPO / "config" / "schedule_watch.yaml").read_text(encoding="utf-8")
+        keys = set(re.findall(r'^\s*"(launchd:[^"]+)":', text, re.M))
+        for retry, label in ((False, "friday.family-meeting-weekly"), (True, "friday.family-meeting-weekly-retry")):
+            # 収集は「launchd:」＋ラベルから launchd_prefix を外した残り
+            self.assertEqual(f.WATCH_JOB_IDS[retry], f"launchd:{label}")
+            self.assertIn(f.WATCH_JOB_IDS[retry], keys)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

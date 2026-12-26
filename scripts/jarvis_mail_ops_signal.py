@@ -37,7 +37,10 @@ SKIM_EXPIRE_DAYS = int(os.environ.get("JARVIS_TRIAGE_SKIM_EXPIRE_DAYS") or "7")
 BACKLOG_YELLOW = 50
 WEEKLY_PICK_MIN = 3
 WEEKLY_PICK_MAX = 5
-_FIELDS = "id,lane,kind,status,partner,folder,subject,received_at,from_email,created_at,original_body"
+# payload は業者返信・511 の催促下書き・判断待ちの見分けに使う（2026-12-23 まで取っておらず、payload での見分けが効いていなかった）
+_FIELDS = "id,lane,kind,status,partner,folder,subject,received_at,from_email,created_at,original_body,payload"
+# 松野さんの判断待ちが OWNER_WAIT_DAYS 日を超えた物は赤から黄へ（共通ルール8・116 続く赤の決まり⑤）
+OWNER_WAIT_DAYS = int(os.environ.get("JARVIS_MAIL_OPS_OWNER_WAIT_DAYS") or "3")
 
 
 # ---- 取得 -------------------------------------------------------------------
@@ -182,9 +185,178 @@ def looks_auto_reply(it: dict[str, Any]) -> bool:
     return bool(_AUTO_REPLY_SUBJECT.search(str(it.get("subject") or "")))
 
 
-def is_human_item(it: dict[str, Any]) -> bool:
+# 業者台帳の見分けで、会社のドメインとして使わないフリーメール（アドレスの一致だけで見る）
+_FREE_MAIL = frozenset({
+    "gmail.com", "googlemail.com", "yahoo.co.jp", "yahoo.ne.jp", "ymail.ne.jp", "outlook.com",
+    "outlook.jp", "hotmail.com", "hotmail.co.jp", "live.jp", "icloud.com", "me.com", "mac.com",
+    "docomo.ne.jp", "ezweb.ne.jp", "au.com", "softbank.ne.jp", "i.softbank.jp", "nifty.com",
+})
+VENDOR_LEDGER_KINDS = ("re", "mgmt")  # 516 の S2（仲介）・S9（管理会社）
+
+
+VENDOR_REPLY_WINDOW_DAYS = int(os.environ.get("JARVIS_MAIL_OPS_VENDOR_REPLY_DAYS") or "60")
+
+
+def _vendor_contacted(v: dict[str, Any]) -> date | None:
+    """台帳の「最後に声をかけた日」（contacted_at・precheck_sent_at の新しい方）。"""
+    best = None
+    for key in ("contacted_at", "precheck_sent_at"):
+        raw = str(v.get(key) or "").strip()[:10]
+        try:
+            d = date.fromisoformat(raw)
+        except ValueError:
+            continue
+        best = d if best is None or d > best else best
+    return best
+
+
+class VendorSenders:
+    """業者台帳（516）の連絡先と、最後に声をかけた日。アドレスと、フリーメールでない会社ドメインで引く。
+
+    声をかけた日から VENDOR_REPLY_WINDOW_DAYS 日の内に届いたメールだけ業者返信と見る
+    （昔声をかけた会社と、今は別の用件〔持ち物件の募集など〕でやり取りしている時は 116 に残す）。
+    """
+
+    def __init__(self, addresses: dict[str, date] | None = None, domains: dict[str, date] | None = None):
+        self.addresses = dict(addresses or {})
+        self.domains = dict(domains or {})
+
+    @classmethod
+    def from_vendors(cls, vendors: Iterable[dict[str, Any]]) -> "VendorSenders":
+        addrs: dict[str, date] = {}
+        doms: dict[str, date] = {}
+        for v in vendors:
+            when = _vendor_contacted(v)
+            if when is None:
+                continue
+            for key in ("contact_email", "email"):
+                a = str(v.get(key) or "").strip().lower()
+                if "@" not in a:
+                    continue
+                addrs[a] = max(when, addrs.get(a, when))
+                dom = a.rsplit("@", 1)[1]
+                if dom not in _FREE_MAIL:
+                    doms[dom] = max(when, doms.get(dom, when))
+        return cls(addrs, doms)
+
+    def __len__(self) -> int:
+        return len(self.addresses)
+
+    def contacted_on(self, sender: str) -> date | None:
+        m = re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", str(sender or ""))
+        if not m:
+            return None
+        addr = m.group(0).lower()
+        return self.addresses.get(addr) or self.domains.get(addr.rsplit("@", 1)[1])
+
+    def match(self, sender: str, received: date | None = None) -> bool:
+        when = self.contacted_on(sender)
+        if when is None:
+            return False
+        if received is None:
+            return True
+        return when <= received <= when + timedelta(days=VENDOR_REPLY_WINDOW_DAYS)
+
+
+def load_vendor_senders() -> VendorSenders:
+    """業者台帳（Supabase 正本）を読む。読めない時は空（従来どおり id・payload だけで見分ける）。"""
+    try:
+        from jarvis_vendor_ledger_store import db_enabled, load
+    except Exception as e:  # noqa: BLE001
+        print(f"# mail_ops_signal: 業者台帳を読めない {type(e).__name__}", file=sys.stderr)
+        return VendorSenders()
+    if not db_enabled():
+        return VendorSenders()
+    vendors: list[dict[str, Any]] = []
+    for kind in VENDOR_LEDGER_KINDS:
+        try:
+            vendors += list((load(kind) or {}).get("vendors") or [])
+        except Exception as e:  # noqa: BLE001
+            print(f"# mail_ops_signal: 業者台帳 {kind} 読み込み失敗 {type(e).__name__}", file=sys.stderr)
+    return VendorSenders.from_vendors(vendors)
+
+
+def is_vendor_reply(it: dict[str, Any], vendors: VendorSenders | None = None) -> bool:
+    """業者返信（516 の持ち物）。id か payload、または差出人が業者台帳のアドレス・会社ドメイン。
+
+    台帳での見分けは、差出人が名前でなくアドレスだけの返信（516 の取込を通らず一般メールで入った物）
+    のため（2026-12-24）。パートナー（lane=partner）と流し読みは台帳に載っていても業者返信にしない。
+    """
+    if str(it.get("id") or "").startswith("re-vendor-"):
+        return True
+    payload = it.get("payload") if isinstance(it.get("payload"), dict) else {}
+    if payload.get("re_vendor_reply"):
+        return True
+    # 流し読み（一斉配信の新着物件など）は業者返信に数えない。kind=mail だけ台帳で見る
+    if vendors and it.get("kind") == "mail" and (it.get("lane") or "partner") != "partner":
+        rd = received_date(it)
+        return rd is not None and vendors.match(str(it.get("from_email") or ""), rd)
+    return False
+
+
+# エージェント間の受け渡し（Grok の調査報告を自分宛てに送った物など）。人の発言ではない（2026-12-25）
+_AGENT_HANDOFF_SUBJECT = re.compile(r"^\s*\[Grok調査\]")
+
+
+def is_agent_handoff(it: dict[str, Any]) -> bool:
+    return bool(_AGENT_HANDOFF_SUBJECT.match(str(it.get("subject") or "")))
+
+
+def is_inquiry_reminder(it: dict[str, Any]) -> bool:
+    """511 の問合せ催促の下書き（こちらから出す1通の了承待ち）。届いたメールではないので 116 の赤に入れない。"""
+    if str(it.get("id") or "").startswith("inquiry-reminder-"):
+        return True
+    payload = it.get("payload") if isinstance(it.get("payload"), dict) else {}
+    return bool(payload.get("inquiry_reminder"))
+
+
+def _parse_dt(raw: Any) -> datetime | None:
+    raw = str(raw or "").strip()
+    if not raw:
+        return None
+    raw = raw.replace("Z", "+00:00")
+    if re.search(r"[+-]\d{4}$", raw):  # 2026-12-19T15:27:13+0900
+        raw = raw[:-2] + ":" + raw[-2:]
+    try:
+        dt = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=JST)
+
+
+def owner_wait_since(it: dict[str, Any]) -> date | None:
+    """松野さんに初めて出した（カード）か、松野さんが「待つ」にした日。どれも無ければ None。
+
+    slack_ma_posted_at はカードを出し直すたびに上書きされるので、初めて出した日
+    slack_ma_first_posted_at（2026-12-25〜 jarvis_mail_action_slack_post.py が残す）も見て古い方を使う。
+    """
+    payload = it.get("payload") if isinstance(it.get("payload"), dict) else {}
+    days = []
+    for key in ("slack_ma_first_posted_at", "slack_ma_posted_at", "loopware_hesitated_at"):
+        dt = _parse_dt(payload.get(key))
+        if dt:
+            days.append(dt.astimezone(JST).date())
+    return min(days) if days else None
+
+
+def is_owner_waiting_long(it: dict[str, Any], today: date) -> bool:
+    """判断待ちが OWNER_WAIT_DAYS 日を超えた（カードで聞いた・「待つ」にした後に日が過ぎた）。"""
+    since = owner_wait_since(it)
+    return since is not None and (today - since).days > OWNER_WAIT_DAYS
+
+
+def is_human_item(it: dict[str, Any], vendors: VendorSenders | None = None) -> bool:
     """要対応として数えるもの: パートナー、または人が書いた一般メール。"""
     if it.get("kind") == "activity":
+        return False
+    # 業者返信は 116 の赤に入れない（続く赤の決まり②・2026-12-19）。数は vendor_stale で別に出す
+    if is_vendor_reply(it, vendors):
+        return False
+    # 511 の催促下書きは 116 の赤に入れない（続く赤の決まり②・2026-12-23）
+    if is_inquiry_reminder(it):
+        return False
+    # [Grok調査] などエージェント間の受け渡しは、パートナーのフォルダに入っていても人のメールではない
+    if is_agent_handoff(it):
         return False
     lane = it.get("lane") or "partner"
     if lane == "openchat":
@@ -206,20 +378,39 @@ def who(it: dict[str, Any]) -> str:
     return str(it.get("partner") or it.get("folder") or it.get("from_email") or "").strip() or "不明"
 
 
-def classify(items: Iterable[dict[str, Any]], today: date | None = None) -> dict[str, Any]:
+def classify(
+    items: Iterable[dict[str, Any]],
+    today: date | None = None,
+    vendors: VendorSenders | None = None,
+) -> dict[str, Any]:
     today = today or datetime.now(JST).date()
     items = [i for i in items if i.get("status", "pending") == "pending" and i.get("kind") != "activity"]
     human: list[dict[str, Any]] = []
+    vendor_stale = 0
+    reminder = 0
     for it in items:
-        if not is_human_item(it):
+        if is_inquiry_reminder(it):
+            reminder += 1
+            continue
+        if is_vendor_reply(it, vendors):
+            rd = received_date(it)
+            if rd and weekdays_between(rd, today) >= STALE_WEEKDAYS:
+                vendor_stale += 1
+            continue
+        if not is_human_item(it, vendors):
             continue
         rd = received_date(it)
         age = weekdays_between(rd, today) if rd else 0
         human.append({**it, "_age": age, "_date": rd.isoformat() if rd else ""})
     human.sort(key=lambda x: (x["_date"] or "9999", x.get("id") or ""))
-    stale = [h for h in human if h["_age"] >= STALE_WEEKDAYS]
-    skim = sum(1 for i in items if i.get("kind") == "skim")
-    other = len(items) - len(human) - skim
+    over = [h for h in human if h["_age"] >= STALE_WEEKDAYS]
+    # 判断待ちが長い物は黄（共通ルール8）。毎日の赤の再掲はせず、週次まとめに残る
+    owner_wait = [h for h in over if is_owner_waiting_long(h, today)]
+    wait_ids = {h.get("id") for h in owner_wait}
+    stale = [h for h in over if h.get("id") not in wait_ids]
+    skim = sum(1 for i in items if i.get("kind") == "skim" and not is_vendor_reply(i, vendors))
+    vendor = sum(1 for i in items if is_vendor_reply(i, vendors))
+    other = len(items) - len(human) - skim - vendor - reminder
     if stale:
         level = "red"
     elif human or len(items) >= BACKLOG_YELLOW:
@@ -233,6 +424,10 @@ def classify(items: Iterable[dict[str, Any]], today: date | None = None) -> dict
         "stale": stale,
         "skim": skim,
         "other": other,
+        "vendor": vendor,
+        "vendor_stale": vendor_stale,
+        "reminder": reminder,
+        "owner_wait": owner_wait,
         "partner": sum(1 for h in human if (h.get("lane") or "partner") == "partner"),
     }
 
@@ -242,6 +437,17 @@ def _item_line(h: dict[str, Any]) -> str:
     if not subj or subj == "(件名なし)":
         subj = "チャット"
     return f"・{who(h)}｜{subj[:40]}（{h['_date'][5:].replace('-', '/') or '?'}・{h['_age']}営業日）"
+
+
+def _extra_lines(s: dict[str, Any]) -> list[str]:
+    out = []
+    if s.get("owner_wait"):
+        out.append(
+            f"参考: 松野さんの判断待ちが{OWNER_WAIT_DAYS}日を超えた {len(s['owner_wait'])}件は黄（カードで聞き済み・毎日は赤にしない）"
+        )
+    if s.get("reminder"):
+        out.append(f"参考: 511 の問合せ催促の下書き {s['reminder']}件は 511 の持ち物なので色に入れていません")
+    return out
 
 
 def daily_text(s: dict[str, Any], *, desk_url: str) -> str:
@@ -257,6 +463,13 @@ def daily_text(s: dict[str, Any], *, desk_url: str) -> str:
     lines += [
         "",
         f"参考: 未処理 全{s['total']}件のうち 流し読み{s['skim']}・通知{s['other']}は色に入れていません（週次で片付け）",
+    ]
+    if s.get("vendor"):
+        lines.append(
+            f"参考: 業者返信 {s['vendor']}件（うち平日{STALE_WEEKDAYS}日以上 {s.get('vendor_stale', 0)}件）は 516 の持ち物なので色に入れていません"
+        )
+    lines += _extra_lines(s)
+    lines += [
         f"次: 判断デスクで 返信／返信不要／Todoistへ を決める <{desk_url}|判断デスクを開く>",
     ]
     return "\n".join(lines)
@@ -302,6 +515,11 @@ def weekly_text(s: dict[str, Any], picks: list[dict[str, Any]], *, desk_url: str
         f"未処理 {s['total']}件: パートナー・人のメール {len(s['human'])}"
         f"（うち止まり {len(s['stale'])}）／通知 {s['other']}／流し読み {s['skim']}",
     ]
+    if s.get("vendor"):
+        lines.append(
+            f"業者返信 {s['vendor']}件（うち平日{STALE_WEEKDAYS}日以上 {s.get('vendor_stale', 0)}件）は 516 の持ち物なので色に入れていません"
+        )
+    lines += _extra_lines(s)
     if expired:
         lines.append(f"流し読み {expired}件は{SKIM_EXPIRE_DAYS}日たったので自動で「見た」にしました")
     if picks:

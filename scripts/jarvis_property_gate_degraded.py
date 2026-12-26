@@ -1,33 +1,111 @@
 #!/usr/bin/env python3
 """物件進行ゲート — Jarvis／Cursor 上限時の次善（プログラム本線）。
 
-Cursor Agent が止まっても、Mac 上の Python だけで:
-  1. handoff 誤ラベル修復
-  2. 114 振分＋ Slack 投稿（Bカード／Cダイジェスト）
-  3. 松野向け「いまやること」を stdout に出す
+何をする物か:
+  Cursor Agent が止まっても、Mac 上の Python だけで次を順に動かす（AI は呼ばない）。
+    1. handoff 誤ラベル修復（jarvis_property_gate_114.py --heal-handoff）
+    2. 114 振分＋ Slack 投稿（Bカード／Cダイジェスト。jarvis_property_gate_114.py --scan --post）
+    3. 保留リマインド（jarvis_property_gate_remind.py）
+    4. 本人向け「いまやること」を stdout に出す
+  Yes/No は Slack リンク or CLI（511）。
 
-Yes/No は Slack リンク or CLI（511）。AI 会話は不要。
+入力:
+  引数 --dry-run（投稿・書込なしで振分だけ）／--no-post（Slack 投稿しない）／--skip-heal（1 を飛ばす）。
+  子スクリプトが読む秘密（Supabase・Slack など）は呼び出し元の環境変数をそのまま渡す。
+  この1本は秘密の値を読まず、出力にも出さない。
 
+出力:
+  子スクリプトの出力をそのまま stdout へ流す。終了コードは子が全部 0 なら 0、どれか失敗で 1。
+  launchd の runner から来た回だけ、定時の見張り（419）へ 1 行（job=launchd:jarvis.property-gate-114）。
+
+設定（どれも任意。環境変数 → .env.jarvis_private の順。雛形は config/personal.example.env）:
+  JARVIS_PROPERTY_GATE_DISABLE=1   何もせず終わる
+  JARVIS_PYTHON_MAC                 子スクリプトを動かす Python
+                                    （無ければホーム直下 selenium_env/venv/bin/python、それも無ければ起動した Python）
+  秘密は .env 二層（.env.jarvis_private）か 1Password の op run で環境変数に入れてから実行する。
+
+画面:
+  ブラウザ・Selenium は使わない（selenium_env は Python の置き場の名前だけ）。画面なしで動く。
+
+実行例:
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   ~/selenium_env/venv/bin/python scripts/jarvis_property_gate_degraded.py
   ~/selenium_env/venv/bin/python scripts/jarvis_property_gate_degraded.py --dry-run
 
+テスト: scripts/tests/test_jarvis_property_gate_degraded.py（子プロセス・ネットワークなし）
 正本: docs/AIエージェントチーム/24_Jarvis上限時_物件進行ゲート_次善策_20261012.md
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
+DEFAULT_PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
+
+
+def _setting(key: str) -> str:
+    """環境変数 → .env.jarvis_private の順に読む（jarvis_personal_config と同じ読み方）。値は出さない。"""
+    try:
+        sys.path.insert(0, str(REPO / "scripts"))
+        from jarvis_personal_config import personal_value  # noqa: PLC0415
+
+        return (personal_value(key) or "").strip()
+    except Exception:  # noqa: BLE001 — 読めない時は環境変数だけ
+        return (os.environ.get(key) or "").strip()
 
 
 def _py() -> str:
-    return str(PY) if PY.is_file() else sys.executable
+    """子スクリプトの Python。設定 JARVIS_PYTHON_MAC → ホーム直下の既定 → 起動した Python の順。"""
+    v = _setting("JARVIS_PYTHON_MAC")
+    py = Path(v).expanduser() if v else DEFAULT_PY
+    return str(py) if py.is_file() else sys.executable
+
+
+HEARTBEAT_JOB = "launchd:jarvis.property-gate-114"
+_RESULT_PREFIX = "KURASHIFT_RESULT:"
+
+
+def parse_scan_count(blob: str) -> int | None:
+    """114 --scan の最後の KURASHIFT_RESULT から、その回で判定した物件の件数を読む。無ければ None。"""
+    for line in reversed(blob.splitlines()):
+        line = line.strip()
+        if line.startswith(_RESULT_PREFIX):
+            try:
+                n = json.loads(line[len(_RESULT_PREFIX):]).get("count")
+                return int(n) if n is not None else None
+            except (ValueError, TypeError, AttributeError):
+                return None
+    return None
+
+
+def _heartbeat(result: str, seen: int | None, note: str | None = None) -> None:
+    """定時の見張り（419）へ1行。launchd の runner から来た回だけ書く。失敗してもゲートは変えない。"""
+    try:
+        sys.path.insert(0, str(REPO / "scripts"))
+        from jarvis_heartbeat import beat_if_scheduled  # noqa: E402
+
+        beat_if_scheduled(HEARTBEAT_JOB, result, seen, note)
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️ heartbeat: 書けなかった（{type(e).__name__}）", file=sys.stderr)
+
+
+def _run_tee(cmd: list[str]) -> tuple[int, str]:
+    """出力をそのまま流しつつ控える（件数を読むため）。"""
+    print("#", " ".join(cmd), flush=True)
+    proc = subprocess.Popen(cmd, cwd=str(REPO), env=os.environ.copy(), stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
+    buf: list[str] = []
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        buf.append(line)
+    return int(proc.wait()), "".join(buf)
 
 
 def _run(args: list[str], *, dry_run: bool) -> int:
@@ -73,7 +151,13 @@ def main() -> int:
         scan.append("--post")
     if args.dry_run:
         scan.append("--dry-run")
-    rc |= _run(scan, dry_run=False)
+    scan_rc, scan_out = _run_tee([_py(), *scan])
+    rc |= scan_rc
+    seen = parse_scan_count(scan_out)
+    if scan_rc != 0:
+        _heartbeat("error", seen, f"scan exit={scan_rc}")
+    else:
+        _heartbeat("ok" if seen else "zero", seen)
 
     # 保留リマインド（未判断Bを1日1回 #consult へ。問合せ済み/重複は自動で外す）
     remind = [str(REPO / "scripts" / "jarvis_property_gate_remind.py")]
@@ -84,7 +168,7 @@ def main() -> int:
     print(
         """
 ---
-📎 次善策（Jarvis 上限時）— 松野がやること
+📎 次善策（Jarvis 上限時）— 本人がやること
 1. Slack #consult の【物件進行ゲート】Bカードを見る
 2. Yes / No リンクをタップ（または CLI）:
    ~/selenium_env/venv/bin/python scripts/jarvis_property_gate_511.py --deal-id UUID --yes

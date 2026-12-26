@@ -7,6 +7,8 @@ export type MqBridgeCash = "in" | "out" | "end" | null;
 export type MqBridgeBs =
   | "cash"
   | "liabilities_lt"
+  /** 役員借入。長期の負債に別掲する */
+  | "officer_loan"
   | "liabilities_st"
   | "liabilities_lt_down"
   | "fixed_assets"
@@ -30,13 +32,14 @@ export const CASHFLOW_COLUMN_BRIDGE: Record<
     label: "個人借入",
     mq: null,
     cash: "in",
-    bs: "liabilities_st",
+    bs: "officer_loan",
   },
   repair: { label: "修繕", mq: "f", cash: "out" },
   advertising: { label: "広告", mq: "f", cash: "out" },
   expense: { label: "経費", mq: "f", cash: "out" },
   management: { label: "管理費", mq: "vq", cash: "out" },
-  acquisition: { label: "取得費用", mq: "f", cash: "out", bs: "fixed_assets" },
+  // 取得にかかった額は資産だけに載せる（F に入れると二重になる）
+  acquisition: { label: "取得費用", mq: null, cash: "out", bs: "fixed_assets" },
   tax_accountant: { label: "税理士", mq: "f", cash: "out" },
   loan_repayment: {
     label: "返済",

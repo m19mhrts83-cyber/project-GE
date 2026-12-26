@@ -296,3 +296,51 @@ test('画面: 管理画面は申込シートの照合・件数を読み、一覧
 test('画面: 停止された人はログイン画面に戻り、理由が出る', () => {
   assert.match(appJs, /response\.status === 403 && code === 'membership_stopped'/);
 });
+
+// 取り込みのたびの自動承認（12/21）。Python（scripts/kamiooya_application_auto_approve.py）が承認する人は、
+// 登録時の autoApprove（TS: matchApplications → paid かつ 同じ番号の承認済みなし かつ スイッチ）と同じでなければならない。
+test('取り込み時の自動承認（Python）と登録時の条件（TS）で、承認する人が一致する', async () => {
+  const { matchApplications } = await import('../lib/applicationAccess.ts');
+  const { memberNoAlreadyApproved } = await import('../lib/rosterMatch.ts');
+  const { featureAllowed } = await import('../lib/featureFlags.ts');
+  const aaScript = fileURLToPath(new URL('../../../scripts/kamiooya_application_auto_approve.py', import.meta.url));
+  const sheet = [['０１０１', ' A@Example.test ', 'paid'], ['102', 'b@example.test', 'unpaid'], ['103', 'c@example.test', 'paid'],
+    ['104', 'd@example.test', 'paid'], ['105', 'e@example.test', 'paid'], ['106', 'f@example.test', 'withdrawn'], ['1-07', 'g@example.test', 'paid']];
+  const pending = [
+    { id: 'u1', member_no: '101', email: 'a@example.test' }, { id: 'u2', member_no: '102', email: 'b@example.test' },
+    { id: 'u3', member_no: '103', email: 'c@example.test' }, { id: 'u3b', member_no: '１０３', email: 'x@example.test' },
+    { id: 'u4', member_no: '104', email: 'd@example.test' }, { id: 'u5', member_no: '105', email: 'E@EXAMPLE.TEST' },
+    { id: 'u6', member_no: '106', email: 'f@example.test' }, { id: 'u7', member_no: '107', email: 'g@example.test' },
+    { id: 'u8', member_no: '', email: 'h@example.test' }, { id: 'u9', member_no: '999', email: 'z@example.test' },
+  ];
+  const approved = [{ id: 'x4', member_no: '0104', email: 'other@example.test' }];
+  for (const flag of [{ stage: 'all' }, { stage: 'owner', owner_ids: ['e@example.test'] }, { stage: 'admins' }, { stage: 'off' }]) {
+    const entries = new Map();
+    for (const [no, mail, state] of sheet) entries.set(await applicationKey(no, mail), { key_hash: await applicationKey(no, mail), state });
+    const m = await matchApplications(pending, async keys => new Map(keys.filter(k => entries.has(k)).map(k => [k, entries.get(k)])));
+    const ts = pending.filter(u => m[u.id] === 'paid' && !memberNoAlreadyApproved(approved, u.member_no, u.id) && featureAllowed(flag, { id: '', email: String(u.email).trim().toLowerCase() })).map(u => u.id).sort();
+    const py = `import importlib.util,json,sys
+def load(n,p):
+  s=importlib.util.spec_from_file_location(n,p);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
+sync=load('s',${JSON.stringify(script)});aa=load('a',${JSON.stringify(aaScript)})
+states={sync.application_key(n,e):st for n,e,st in ${JSON.stringify(sheet)}}
+d=aa.plan(${JSON.stringify(pending)},${JSON.stringify(approved)},states,${JSON.stringify(flag)},sync.normalize_member_no,sync.normalize_email,sync.application_key)
+print(json.dumps(sorted(x['id'] for x in d if x['decision']=='approve')))`;
+    let out;
+    try { out = JSON.parse(execFileSync('python3', ['-I', '-c', py], { encoding: 'utf8' })); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+    assert.deepEqual(out, ts, 'stage=' + flag.stage);
+  }
+});
+
+test('管理画面: 自動承認の件数（今月・先月・最後の回）と、人の確認へ回った人の注意', async () => {
+  const { autoApproveView } = await import('../lib/applicationAccess.ts');
+  const now = T('2026-12-22T03:00:00Z');
+  assert.equal(autoApproveView(null, now), null);
+  const v = autoApproveView({ summary: { mode: 'on', at: '2026-12-21T15:05:00+00:00', pending: 5, approve: 2, review_duplicate: 1, review_approved: 1, switch_off: 0, newly_paid: 3 },
+    approved_at: ['2026-12-21T15:05:10Z', '2026-11-30T15:30:00Z', '2026-11-05T00:00:00Z', '2026-10-31T00:00:00Z', 'x'] }, now);
+  assert.deepEqual([v.mode, v.matched, v.review, v.newly_paid, v.approved_this_month, v.approved_last_month], ['on', 2, 2, 3, 2, 1]); // 11/30 15:30Z は JST 12/1
+  const s = monthlyStats([], { synced_at: '2026-12-21T15:05:00Z', row_count: 0 }, now, { summary: { mode: 'dry-run', review_duplicate: 1 }, approved_at: [] });
+  assert.equal(s.auto_approve.mode, 'dry-run');
+  assert.ok(s.warnings.some(w => w.includes('自動承認しなかった人が 1 人')));
+  assert.equal(monthlyStats([], null, now).auto_approve, null);
+});

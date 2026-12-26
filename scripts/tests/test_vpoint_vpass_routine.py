@@ -61,7 +61,7 @@ class AssessFetchTest(unittest.TestCase):
         self.assertEqual(r["status"], "unverified")
 
     def test_nonzero_exit_is_failed_with_reason(self):
-        for code in (1, 2, 3, 9):
+        for code in (1, 2, 3, 4, 5, 6, 7, 9):
             r = self.a(returncode=code)
             self.assertEqual((r["status"], r["code"]), ("failed", f"exit_{code}"))
             self.assertTrue(r["reason"])
@@ -133,6 +133,38 @@ class VpassDueTest(unittest.TestCase):
         self.assertEqual(self.due(prev), (False, "今日は試行済み"))
         self.assertTrue(self.due(prev, force=True)[0])
 
+    def test_transient_failure_is_retried_once_the_same_day(self):
+        prev = {"status": "failed", "code": "exit_1", "checked_at": "2099-01-25T05:15:00+09:00"}
+        self.assertTrue(self.due(prev)[0])  # tries_today の無い古い記録は1回とみなす
+        self.assertFalse(self.due({**prev, "tries_today": 2})[0])
+        self.assertFalse(self.due({**prev, "checked_at": "2099-01-25T09:00:00+09:00"})[0])  # 1時間あける
+
+    def test_login_failure_is_not_retried_the_same_day(self):
+        for code in ("exit_2", "exit_5", "exit_6"):
+            prev = {"status": "failed", "code": code, "checked_at": "2099-01-25T05:15:00+09:00"}
+            self.assertFalse(self.due(prev)[0], code)
+
+
+class ExitCodeTest(unittest.TestCase):
+    def test_exception_to_code(self):
+        class TimeoutError(Exception):  # playwright と同じ名前の別の型
+            pass
+        for exc, code in ((vb.NotLoggedIn("x"), 6), (vb.NoCredentials("x"), 5), (TimeoutError("x"), 7),
+                          (RuntimeError("Vpass アクセス集中（ログイン後）"), 4), (RuntimeError("CDP 9231 not ready"), 1)):
+            self.assertEqual(vb.exit_code_for(exc), code)
+
+    def test_main_reports_code_and_kind(self):
+        err = io.StringIO()
+        with mock.patch.object(vb, "scrape_mypage_text", side_effect=ValueError("x")), contextlib.redirect_stderr(err):
+            self.assertEqual(vb.main([]), 1)
+        self.assertEqual(vb.failure_kind(err.getvalue()), "ValueError")
+        self.assertIsNone(vb.failure_kind("⚠️ 何か"))
+
+    def test_only_login_reasons_look_like_login_to_the_600_watch(self):
+        import jarvis_600_red_alert_precheck as ra
+        hit = {c for c, reason in vb._EXIT_REASONS.items() if ra.LOGIN_RE.search(f"vpass_exit_{c} {reason}")}
+        self.assertEqual(hit, {vb.EXIT_NO_CREDENTIALS, vb.EXIT_NOT_LOGGED_IN})
+
 
 class RoutineVpassTest(unittest.TestCase):
     def setUp(self):
@@ -173,7 +205,7 @@ class RoutineVpassTest(unittest.TestCase):
             if self.vpass.get("write") is not None:
                 self.vfile.write_text(json.dumps(self.vpass["write"]))
             rc = self.vpass["returncode"]
-            return {"ok": rc == 0, "returncode": rc, "stdout_tail": "", "stderr_tail": ""}
+            return {"ok": rc == 0, "returncode": rc, "stdout_tail": "", "stderr_tail": self.vpass.get("stderr", "")}
         if "jarvis_vpoint_monthly_check" in joined:
             cur = json.loads(self.monthly.read_text())
             if self.grant_quality == "success":
@@ -304,9 +336,20 @@ class RoutineVpassTest(unittest.TestCase):
         self.assertEqual(self.vpass_calls(), [])
         self.assertEqual(self.state()["vpass_balance"]["balance_pt"], 1)  # 試行しない日は前回分を残す
 
-    def test_failed_today_is_not_retried_same_day(self):
+    def test_transient_failure_today_is_retried_and_counted(self):
         self.monthly.write_text(json.dumps({"disabled": False, "vpass_balance": {
-            "status": "failed", "code": "exit_1", "checked_at": "2099-01-25T08:00:00+09:00"}}))
+            "status": "failed", "code": "exit_1", "checked_at": "2099-01-25T05:15:00+09:00"}}))
+        self.vpass = {"returncode": 7, "write": None, "stderr": "⚠️ x\n📎 失敗の種類: TimeoutError\n"}
+        self.run_routine("--apply")
+        v = self.state()["vpass_balance"]
+        self.assertEqual((len(self.vpass_calls()), v["code"], v["tries_today"]), (1, "exit_7", 2))
+        self.assertIn("TimeoutError", v["reason"])
+        self.run_routine("--apply", now=datetime(2099, 1, 25, 12, 0, tzinfo=JST))
+        self.assertEqual(len(self.vpass_calls()), 1)  # 3回目は無い
+
+    def test_login_failure_today_is_not_retried_same_day(self):
+        self.monthly.write_text(json.dumps({"disabled": False, "vpass_balance": {
+            "status": "failed", "code": "exit_6", "checked_at": "2099-01-25T08:00:00+09:00"}}))
         self.run_routine("--apply")
         self.assertEqual(self.vpass_calls(), [])
         self.assertIn("今日は試行済み", self.stdout)

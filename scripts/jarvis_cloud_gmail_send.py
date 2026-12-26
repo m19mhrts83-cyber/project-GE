@@ -13,7 +13,19 @@ Jarvis: Cloud Agent / CI 向け Gmail 送信（対外送信前確認必須）
   # 確認後の送信
   python scripts/jarvis_cloud_gmail_send.py --from-triage ID --i-confirm-send
 
+返信の下書き（2026-12-20・100室こんぶ用）:
+  # 元メールのスレッドに返信の下書きを作る（送らない）。差出人は元メールの宛先のアカウント
+  python scripts/jarvis_cloud_gmail_send.py --account estate \
+      --reply-to-message <Gmail message id か Message-ID> --body-file 本文.txt --draft
+  python scripts/jarvis_cloud_gmail_send.py --account m19m \
+      --reply-search 'from:相手 subject:件名 newer_than:7d' --body-file 本文.txt --draft
+  # 松野さんの1通ごとの了承後に、その下書きをそのまま送る（--i-confirm-send 無しは中身を出すだけ）
+  python scripts/jarvis_cloud_gmail_send.py --account estate --send-draft <draft id> --i-confirm-send
+  件名は Re: を自動で付け、threadId・In-Reply-To・References を付けてスレッドに入れる。
+  --dry-run は Gmail に書かず、組み立てた中身だけ出す（元メールの読み取りはする）。
+
 認証（優先順）:
+  --account estate|m19m を付けた時はそのアカウントの token だけを使う（無ければ止まる）。
   GMAIL_CREDENTIALS_B64 + GMAIL_ESTATE_TOKEN_B64 または GMAIL_M19M_TOKEN_B64
   なければ 215 マニュアルの credentials.json + token_estate.json / token_m19m.json
 
@@ -29,12 +41,23 @@ import os
 import re
 import sys
 from email.mime.text import MIMEText
+from email.header import Header
+from email.utils import formataddr, getaddresses
 from pathlib import Path
 from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
 CRED_DIR = REPO / ".credentials"
+# Orca の作業ツリーには token が無いので、Mac の本体 checkout の置き場も見る
+MANUAL_FALLBACK = Path.home() / "git-repos" / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
+
+ACCOUNTS = {
+    "estate": ("GMAIL_ESTATE_TOKEN_B64", "token_estate.json"),
+    "m19m": ("GMAIL_M19M_TOKEN_B64", "token_m19m.json"),
+}
+# admin（会社の箱）の token では送らない・下書きも作らない
+ADMIN_DOMAIN = "@livingsupport-matsu.co.jp"
 
 
 _BLOCKED_RECIPIENT_RE = re.compile(
@@ -61,6 +84,29 @@ def _b64_write(env_name: str, dest: Path) -> bool:
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(base64.b64decode(raw))
     return True
+
+
+def _manual_dirs() -> list[Path]:
+    env = (os.environ.get("GMAIL_MANUAL_DIR") or "").strip()
+    dirs = [Path(env)] if env else []
+    dirs += [MANUAL, MANUAL_FALLBACK]
+    return dirs
+
+
+def materialize_account_creds(account: str) -> tuple[Path, Path]:
+    """--account 指定時: そのアカウントの token だけを返す（他のアカウントへは落ちない）。"""
+    env_tok, name = ACCOUNTS[account]
+    cred_ci = CRED_DIR / "credentials.json"
+    cred = cred_ci if _b64_write("GMAIL_CREDENTIALS_B64", cred_ci) else None
+    tok_ci = CRED_DIR / name
+    if cred and _b64_write(env_tok, tok_ci):
+        return cred, tok_ci
+    for d in _manual_dirs():
+        tok = d / name
+        c = cred or (d / "credentials.json")
+        if tok.is_file() and c.is_file():
+            return c, tok
+    raise SystemExit(f"{account} の Gmail token がありません（{name}）。GMAIL_MANUAL_DIR か {env_tok} を用意してください。")
 
 
 def materialize_creds() -> tuple[Path, Path]:
@@ -133,6 +179,165 @@ def load_triage(item_id: str) -> dict[str, Any]:
     return rows[0]
 
 
+def check_sender(sender: str, account: str | None) -> None:
+    """admin の token では送らない／指定アカウントと違う箱なら止める。"""
+    addr = (sender or "").strip().lower()
+    if not addr:
+        raise SystemExit("送信元アカウントのアドレスが取れません（getProfile）。止めます。")
+    if addr.endswith(ADMIN_DOMAIN):
+        raise SystemExit("admin の token では送りません（対外 From は estate/m19m）。--account を見直してください。")
+    if account == "m19m":
+        want = (os.environ.get("JARVIS_M19M_ADDRESS") or "").strip().lower()
+        if want and addr != want:
+            raise SystemExit("--account m19m なのに token が別のアカウントです。token を見直してください。")
+
+
+def _headers(msg: dict[str, Any]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for h in (msg.get("payload") or {}).get("headers") or []:
+        k = (h.get("name") or "").lower()
+        if k and k not in out:
+            out[k] = h.get("value") or ""
+    return out
+
+
+REPLY_HEADERS = ["Message-ID", "References", "In-Reply-To", "Subject", "From", "Reply-To", "To", "Cc", "Delivered-To"]
+
+
+def _looks_like_rfc822_id(ref: str) -> bool:
+    return "@" in ref or ref.startswith("<")
+
+
+def find_reply_target(service, *, message_ref: str | None = None, search: str | None = None) -> dict[str, Any]:
+    """返信先の元メール（metadata）を1件だけ返す。0件・2件以上は止める。"""
+    users = service.users()
+    if message_ref and not _looks_like_rfc822_id(message_ref):
+        mid = message_ref.strip()
+    else:
+        q = f"rfc822msgid:{message_ref.strip().strip('<>')}" if message_ref else (search or "")
+        res = users.messages().list(userId="me", q=q, maxResults=5, includeSpamTrash=False).execute()
+        ids = [m["id"] for m in res.get("messages") or []]
+        if not ids:
+            raise SystemExit("返信先のメールが見つかりません（検索 0 件）。")
+        if len(ids) > 1:
+            raise SystemExit(f"返信先が {len(ids)} 件以上あります。1 件に絞れる検索式か message id を指定してください。")
+        mid = ids[0]
+    return users.messages().get(userId="me", id=mid, format="metadata", metadataHeaders=REPLY_HEADERS).execute()
+
+
+def reply_subject(subject: str) -> str:
+    s = (subject or "").strip()
+    if re.match(r"^(re|ｒｅ)\s*[:：]", s, re.IGNORECASE):
+        return s
+    return f"Re: {s}" if s else "Re:"
+
+
+def build_reply_fields(original: dict[str, Any], *, to_override: str = "") -> dict[str, str]:
+    """元メール → 返信の to / subject / threadId / In-Reply-To / References。"""
+    h = _headers(original)
+    msg_id = (h.get("message-id") or "").strip()
+    if not msg_id:
+        raise SystemExit("元メールに Message-ID がありません。スレッドに入れられないので止めます。")
+    refs = (h.get("references") or h.get("in-reply-to") or "").split()
+    if msg_id not in refs:
+        refs.append(msg_id)
+    to = to_override or h.get("reply-to") or h.get("from") or ""
+    if not to:
+        raise SystemExit("元メールの差出人が取れません。--to で指定してください。")
+    return {
+        "to": to,
+        "subject": reply_subject(h.get("subject") or ""),
+        "thread_id": original.get("threadId") or "",
+        "in_reply_to": msg_id,
+        "references": " ".join(refs),
+        "original_recipients": ", ".join(h.get(k, "") for k in ("to", "cc", "delivered-to") if h.get(k)),
+    }
+
+
+def addressed_to(recipients: str, sender: str) -> bool:
+    addrs = {a.lower() for _, a in getaddresses([recipients or ""]) if a}
+    return (sender or "").strip().lower() in addrs
+
+
+def encode_addresses(to: str) -> str:
+    """表示名に日本語があっても Gmail が受け取れる形に（名前だけ RFC 2047）。"""
+    pairs = [(n, a) for n, a in getaddresses([to or ""]) if a]
+    return ", ".join(formataddr((n, a), charset="utf-8") for n, a in pairs) if pairs else to
+
+
+def build_raw(to: str, subject: str, body: str, *, in_reply_to: str = "", references: str = "") -> str:
+    msg = MIMEText(body, _charset="utf-8")
+    msg["to"] = encode_addresses(to)
+    msg["subject"] = Header(subject, "utf-8") if not subject.isascii() else subject
+    if in_reply_to:
+        msg["In-Reply-To"] = in_reply_to
+        msg["References"] = references or in_reply_to
+    return base64.urlsafe_b64encode(msg.as_bytes()).decode()
+
+
+def draft_link(sender: str, message_id: str) -> str:
+    return f"https://mail.google.com/mail/u/{sender}/#drafts?compose={message_id}"
+
+
+def create_reply_draft(
+    service,
+    *,
+    sender: str,
+    to: str,
+    subject: str,
+    body: str,
+    thread_id: str,
+    in_reply_to: str,
+    references: str,
+    dry_run: bool,
+) -> dict[str, Any]:
+    blocked = blocked_recipients(to)
+    if blocked:
+        raise SystemExit(f"送信禁止宛先です（noreply／自動通知）。下書きも作りません: {blocked[0]}")
+    raw = build_raw(to, subject, body, in_reply_to=in_reply_to, references=references)
+    message: dict[str, Any] = {"raw": raw}
+    if thread_id:
+        message["threadId"] = thread_id
+    if dry_run:
+        return {"dry_run": True, "to": to, "subject": subject, "threadId": thread_id, "In-Reply-To": in_reply_to}
+    d = service.users().drafts().create(userId="me", body={"message": message}).execute()
+    m = d.get("message") or {}
+    return {
+        "draft_id": d.get("id"),
+        "message_id": m.get("id"),
+        "threadId": m.get("threadId") or thread_id,
+        "to": to,
+        "subject": subject,
+        "open": draft_link(sender, m.get("id") or ""),
+    }
+
+
+def send_existing_draft(service, *, draft_id: str, sender: str, confirm: bool, dry_run: bool) -> dict[str, Any]:
+    """下書きをそのまま送る。confirm が無ければ中身を出すだけ。"""
+    d = service.users().drafts().get(userId="me", id=draft_id, format="full").execute()
+    m = d.get("message") or {}
+    h = _headers(m)
+    to = h.get("to") or ""
+    if not to:
+        raise SystemExit("下書きに宛先がありません。")
+    blocked = blocked_recipients(", ".join(x for x in (to, h.get("cc", ""), h.get("bcc", "")) if x))
+    if blocked:
+        raise SystemExit(f"送信禁止宛先です（noreply／自動通知）: {blocked[0]}")
+    info = {"draft_id": draft_id, "to": to, "subject": h.get("subject") or "", "threadId": m.get("threadId") or ""}
+    print(
+        "===== 下書きの送信プレビュー（まだ送っていません）=====\n"
+        f"From: {sender}\nTo: {to}\nSubject: {info['subject']}\nthreadId: {info['threadId'] or '（新規）'}\n"
+        f"snippet: {m.get('snippet') or ''}\n"
+        f"開く: {draft_link(sender, m.get('id') or '')}\n"
+        "===== ここまで =====\n"
+    )
+    if not confirm or dry_run:
+        print("# mode: preview（未送信）。松野さんの了承後に --i-confirm-send を付けて再実行。", file=sys.stderr)
+        return {"sent": False, **info}
+    sent = service.users().drafts().send(userId="me", body={"id": draft_id}).execute()
+    return {"sent": True, "id": sent.get("id"), **info, "threadId": sent.get("threadId") or info["threadId"]}
+
+
 def preview_block(to: str, subject: str, body: str, *, sender: str, thread: str) -> str:
     return (
         "===== 送信プレビュー（まだ送っていません）=====\n"
@@ -159,17 +364,66 @@ def send_mail(
     blocked = blocked_recipients(to)
     if blocked:
         raise SystemExit(f"送信禁止宛先です（noreply／自動通知）。needs_review として人が確認してください: {blocked[0]}")
-    msg = MIMEText(body, _charset="utf-8")
-    msg["to"] = to
-    msg["subject"] = subject
-    raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
-    payload: dict[str, Any] = {"raw": raw}
+    payload: dict[str, Any] = {"raw": build_raw(to, subject, body)}
     if thread_id:
         payload["threadId"] = thread_id
     if dry_run:
         return {"dry_run": True, "to": to, "subject": subject, "threadId": thread_id}
     sent = service.users().messages().send(userId="me", body=payload).execute()
     return {"id": sent.get("id"), "threadId": sent.get("threadId"), "to": to, "subject": subject}
+
+
+def open_service(account: str | None):
+    """(service, 送信元アドレス)。admin の token ならここで止める。"""
+    cred_path, token_path = materialize_account_creds(account) if account else materialize_creds()
+    service = build_service(cred_path, token_path)
+    sender = service.users().getProfile(userId="me").execute().get("emailAddress") or ""
+    check_sender(sender, account)
+    return service, sender
+
+
+def run_reply_draft(args) -> int:
+    body = args.body_file.read_text(encoding="utf-8")
+    if not body.strip():
+        raise SystemExit("本文が空です。")
+    service, sender = open_service(args.account)
+    original = find_reply_target(service, message_ref=args.reply_to_message, search=args.reply_search)
+    f = build_reply_fields(original, to_override=args.to)
+    if f["original_recipients"] and not addressed_to(f["original_recipients"], sender):
+        print(
+            f"# 注意: 元メールの宛先に {sender} が見当たりません。差出人は元メールの宛先のアカウントにしてください。",
+            file=sys.stderr,
+        )
+    print(preview_block(f["to"], f["subject"], body, sender=sender, thread=f["thread_id"]).replace(
+        "ユーザー承認後: 同じ引数に --i-confirm-send を付けて再実行。\n",
+        f"In-Reply-To: {f['in_reply_to']}\n下書きを作るだけ。送るのは松野さんの了承後に --send-draft <draft id> --i-confirm-send。\n",
+    ))
+    result = create_reply_draft(
+        service,
+        sender=sender,
+        to=f["to"],
+        subject=f["subject"],
+        body=body,
+        thread_id=f["thread_id"],
+        in_reply_to=f["in_reply_to"],
+        references=f["references"],
+        dry_run=bool(args.dry_run),
+    )
+    print(json.dumps({"ok": True, "account": args.account, **result}, ensure_ascii=False))
+    print("# draft only（未送信）" if not args.dry_run else "# dry-run（下書きも作っていません）", file=sys.stderr)
+    return 0
+
+
+def run_send_draft(args) -> int:
+    service, sender = open_service(args.account)
+    confirm = bool(args.i_confirm_send) and not args.preview
+    result = send_existing_draft(
+        service, draft_id=args.send_draft, sender=sender, confirm=confirm, dry_run=bool(args.dry_run)
+    )
+    print(json.dumps({"ok": True, "account": args.account, **result}, ensure_ascii=False))
+    if result.get("sent"):
+        print("# sent", file=sys.stderr)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -185,14 +439,42 @@ def main(argv: list[str] | None = None) -> int:
         help="ユーザーがチャットで承認したあとの実送信",
     )
     ap.add_argument("--dry-run", action="store_true", help="API まで行かず組み立てのみ")
+    ap.add_argument("--account", choices=sorted(ACCOUNTS), help="差出人アカウント（元メールの宛先のアカウント）")
+    ap.add_argument("--reply-to-message", metavar="ID", help="返信先: Gmail message id か rfc822 Message-ID")
+    ap.add_argument("--reply-search", metavar="Q", help="返信先: 1 件に絞れる Gmail 検索式")
+    ap.add_argument("--draft", action="store_true", help="返信の下書きだけ作る（送らない）")
+    ap.add_argument("--send-draft", metavar="DRAFT_ID", help="了承済みの下書きをそのまま送る（--i-confirm-send 必須）")
     args = ap.parse_args(argv)
+
+    if args.i_confirm_send and args.preview:
+        ap.error("--preview と --i-confirm-send は同時指定できません")
+
+    is_reply = bool(args.reply_to_message or args.reply_search)
+    if args.reply_to_message and args.reply_search:
+        ap.error("--reply-to-message と --reply-search はどちらか一つ")
+    if args.send_draft:
+        if is_reply or args.draft or args.from_triage:
+            ap.error("--send-draft は単独で使います（--account と --i-confirm-send だけ）")
+        if not args.account:
+            ap.error("--send-draft には --account が必要です")
+        return run_send_draft(args)
+    if is_reply or args.draft:
+        if not (is_reply and args.draft):
+            ap.error("返信は --draft で下書きを作り、了承後に --send-draft で送ります（--reply-* と --draft を一緒に）")
+        if args.from_triage:
+            ap.error("--from-triage と --reply-* は同時に使えません")
+        if not args.account:
+            ap.error("返信の下書きには --account estate|m19m が必要です（元メールの宛先のアカウント）")
+        if not args.body_file:
+            ap.error("返信の下書きには --body-file が必要です")
+        if args.i_confirm_send:
+            ap.error("--draft は送りません。送るのは了承後に --send-draft <id> --i-confirm-send")
+        return run_reply_draft(args)
 
     if not args.from_triage and not (args.to and args.subject and args.body_file):
         ap.error("--from-triage か (--to + --subject + --body-file) が必要です")
 
     do_send = bool(args.i_confirm_send) and not args.dry_run and not args.preview
-    if args.i_confirm_send and args.preview:
-        ap.error("--preview と --i-confirm-send は同時指定できません")
 
     to = args.to
     subject = args.subject
@@ -214,10 +496,7 @@ def main(argv: list[str] | None = None) -> int:
         body = args.body_file.read_text(encoding="utf-8")
         subject = subject or "（件名なし）"
 
-    cred_path, token_path = materialize_creds()
-    service = build_service(cred_path, token_path)
-    profile = service.users().getProfile(userId="me").execute()
-    sender = profile.get("emailAddress") or ""
+    service, sender = open_service(args.account)
 
     print(preview_block(to, subject, body, sender=sender, thread=thread_id))
     if not do_send:

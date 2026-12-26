@@ -20,7 +20,7 @@ columns:
     label: 個人借入
     mq: null
     cash: in
-    bs: liabilities_st
+    bs: officer_loan  # 役員借入。長期の負債に別掲
   repair:
     label: 修繕
     mq: f
@@ -39,7 +39,7 @@ columns:
     cash: out
   acquisition:
     label: 取得時
-    mq: f
+    mq: null          # 資産だけに載せる（F に入れない）
     cash: out
     bs: fixed_assets
   tax_accountant:
@@ -48,7 +48,7 @@ columns:
     cash: out
   loan_repayment:
     label: 返済
-    mq: null          # G/F に入れない
+    mq: null          # 元金は G/F に入れない。利息は月次BSが返済表から分けて F に入れる
     cash: out
     bs: liabilities_lt_down
   annual_tax:

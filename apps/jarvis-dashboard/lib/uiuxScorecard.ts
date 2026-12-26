@@ -20,6 +20,8 @@ export type Evaluation = {
   by?: string;
   scores: Record<string, Record<Region, Record<string, number>>>;
   improvements: Record<string, Improvement[]>;
+  /** その日に採点し直した軸。無い評価は全軸の採点 */
+  rescored?: { app: string; axis: string; world: number; japan: number; note: string; page?: string; pr?: string }[];
 };
 export type Scorecard = {
   apps: AppDef[];

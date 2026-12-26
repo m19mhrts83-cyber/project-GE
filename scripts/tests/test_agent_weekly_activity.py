@@ -75,6 +75,27 @@ class StampedFileTests(unittest.TestCase):
         self.assertEqual(r2["runs"], 0)
 
 
+    def test_recovered_only_when_last_run_has_ok_mark(self):
+        ok, ng, idle = "# done page=x\n# end exit=0", "# FAILED: x\n# end exit=1", "# retry 不要\n# end exit=0"
+
+        def signal(*bodies, expected=1):
+            paths = [Path(f"run_202611{10 + i}_070000.log") for i in range(len(bodies))]
+            texts = dict(zip(paths, bodies))
+            f = w.count_stamped_files(paths, r"run_(\d{8}_\d{6})\.log$", SINCE, NOW, None, r"# end exit=[1-9]",
+                                      read=lambda p: texts[p], ok_regex=r"^# done page=")
+            return w.judge({**w.empty_row(), **f}, expected, True)
+
+        sig, why = signal(ng, ng, ok)  # 715 の 12/20 の週
+        self.assertEqual(sig, "🟡")
+        self.assertIn("失敗 2/3 回", why)
+        self.assertEqual(signal(ng, ng)[0], "🔴")
+        self.assertEqual(signal(ok, ng)[0], "🔴")  # 直った後にまた失敗
+        self.assertEqual(signal(ng, idle)[0], "🔴")  # 何もせず終わった回は成功ではない
+        self.assertEqual(signal(ng, "# start")[0], "🔴")  # 途中で切れた回
+        self.assertEqual(signal(ng, ok, ng, ok, expected=4)[0], "🔴")  # 予定の回数に足りない
+        self.assertEqual(signal(ok)[0], "🟢")
+
+
 class GhaTests(unittest.TestCase):
     def test_counts_success_and_failure_skips_cancelled(self):
         runs = [

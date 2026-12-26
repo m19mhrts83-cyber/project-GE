@@ -2,8 +2,37 @@
 # -*- coding: utf-8 -*-
 """312 L1ダイジェスト → Slack #consult → ボタン／番号了承後 create.
 
-投稿は Block Kit（起票／見送り）。番号返信・`--apply --select` も可。
+何をする物か:
+  会議メモ（SecondBrain）と GenMail から Todoist 起票の候補を集め、L1 ダイジェストとして
+  Slack #consult に出す（Block Kit の起票／見送りボタン。失敗時はテキスト Webhook）。
+  本人が番号で了承した分だけ jarvis_todoist_api.py create-task で起票する。AI は呼ばない。
 
+入力:
+  引数なし（既定）    候補収集 → 状態ファイル保存 → #consult 投稿
+  --dry-run           投稿しない（--apply と併用時は create しない）
+  --apply --select N  了承した番号だけ起票（all は --i-confirm-all が必要）
+  --dismiss N|all     見送り（14日は再提案しない）
+  そのほか --skip-sb / --skip-genmail / --mine-only / --limit / --post-empty / --url-buttons / --force-webhook
+  候補は子スクリプト jarvis_todoist_sb_propose.py / jarvis_todoist_genmail_propose.py の --json 出力。
+
+出力:
+  stdout にダイジェスト本文と結果。状態は .jarvis_state/todoist_312_digest.json（リポ基準）。
+  終了コード: 0=成功／1=投稿・起票の失敗あり／2=Webhook 未設定。
+
+設定（どれも環境変数。秘密の値はコード・ログに出さない）:
+  SLACK_WEBHOOK_AI_TEAM_CONSULT  投稿先（無ければ SLACK_WEBHOOK_AI_TEAM_REPORT へ【#consult】付きで）
+  SLACK_WEBHOOK_AI_TEAM_OPS      起票失敗の知らせ先（任意）
+  TODOIST_312_AUTHOR             起票コメントの署名（既定 FRIDAY）
+  JARVIS_TODOIST_312_DIGEST_DISABLE=1  digest／投稿を止める（apply は通す）
+  JARVIS_PYTHON_MAC              子スクリプトを動かす Python（環境変数 → .env.jarvis_private の順。
+                                 無ければホーム直下 selenium_env/venv/bin/python、それも無ければ起動した Python）
+  Todoist・Slack Bot などの秘密は .env 二層（.env.jarvis_private）か 1Password の op run で環境変数に入れて実行する。
+  雛形は config/personal.example.env。
+
+画面:
+  ブラウザ・Selenium は使わない（selenium_env は Python の置き場の名前だけ）。画面なしで動く。
+
+実行例:
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   export PATH="$HOME/.local/bin:$HOME/.genspark-tool-cli/bin:$PATH"
 
@@ -15,6 +44,8 @@
 
   # 了承後（番号はダイジェストの #）
   ~/selenium_env/venv/bin/python scripts/jarvis_todoist_312_digest.py --apply --select 1
+
+テスト: scripts/tests/test_jarvis_todoist_312_digest.py（子プロセス・ネットワークなし）
 """
 from __future__ import annotations
 
@@ -35,9 +66,26 @@ import jarvis_slack_captain as captain  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 STATE_PATH = REPO / ".jarvis_state" / "todoist_312_digest.json"
-PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
+DEFAULT_PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
 JST = timezone(timedelta(hours=9))
 MAX_L1 = 7
+
+
+def _setting(key: str) -> str:
+    """環境変数 → .env.jarvis_private の順に読む（jarvis_personal_config と同じ読み方）。値は出さない。"""
+    try:
+        from jarvis_personal_config import personal_value  # noqa: PLC0415
+
+        return (personal_value(key) or "").strip()
+    except Exception:  # noqa: BLE001 — 読めない時は環境変数だけ
+        return (os.environ.get(key) or "").strip()
+
+
+def _py() -> str:
+    """子スクリプトの Python。設定 JARVIS_PYTHON_MAC → ホーム直下の既定 → 起動した Python の順。"""
+    v = _setting("JARVIS_PYTHON_MAC")
+    py = Path(v).expanduser() if v else DEFAULT_PY
+    return str(py) if py.is_file() else sys.executable
 
 
 def _now_iso() -> str:
@@ -91,7 +139,7 @@ def _collect_sb(*, mine_only: bool) -> list[dict[str, Any]]:
     if curate._prepared_path(mid).exists():
         return []
     cmd = [
-        str(PY),
+        _py(),
         str(REPO / "scripts" / "jarvis_todoist_sb_propose.py"),
         "--meeting-id", mid,
         "--json",
@@ -124,7 +172,7 @@ def _collect_sb(*, mine_only: bool) -> list[dict[str, Any]]:
 
 def _collect_genmail() -> list[dict[str, Any]]:
     cmd = [
-        str(PY),
+        _py(),
         str(REPO / "scripts" / "jarvis_todoist_genmail_propose.py"),
         "--json",
     ]
@@ -325,7 +373,8 @@ def _post_consult(text: str) -> int:
         print(f"❌ Slack HTTP {e.code}: {err}", file=sys.stderr)
         return 1
     except Exception as e:
-        print(f"❌ Slack failed: {e}", file=sys.stderr)
+        # 例外文に Webhook URL（秘密）が混ざることがあるので伏せる
+        print(f"❌ Slack failed: {str(e).replace(url, '***')}", file=sys.stderr)
         return 1
 
 
@@ -368,7 +417,7 @@ def _create_task(it: dict[str, Any], *, dry_run: bool) -> dict[str, Any]:
         labels = "SecondBrain,quick"
 
     cmd = [
-        str(PY),
+        _py(),
         str(REPO / "scripts" / "jarvis_todoist_api.py"),
         "create-task",
         "--lane",

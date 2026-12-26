@@ -182,13 +182,18 @@ export default function DealInquiryActions({
           ? data.inquiry_status
           : "awaiting_reply"
       );
+      const eventWarn = data.event_error
+        ? `（注意: 送信日は記録したが、判断履歴の記録に失敗: ${String(data.event_error)}）`
+        : "";
       if (opened === "chrome") {
         setMsg(
-          "定型文をコピーし、Google Chrome で掲載ページを開きました。貼って送信すれば完了です（判断履歴にも記録）"
+          "定型文をコピーし、Google Chrome で掲載ページを開きました。貼って送信すれば完了です（判断履歴にも記録）" +
+            eventWarn
         );
       } else {
         setMsg(
-          "定型文をコピーしました。掲載は中央ブラウザで開いた可能性があります。ログインが必要なら Chrome で同じURLを開くか、KURASHIFT 自体を Chrome で開いて再実行してください（Mac では open-chrome ヘルパー導入可）"
+          "定型文をコピーしました。掲載は中央ブラウザで開いた可能性があります。ログインが必要なら Chrome で同じURLを開くか、KURASHIFT 自体を Chrome で開いて再実行してください（Mac では open-chrome ヘルパー導入可）" +
+            eventWarn
         );
       }
       if (text) setBody(text);
@@ -505,7 +510,11 @@ export default function DealInquiryActions({
                   if (!res.ok) {
                     setMsg(data.error || "失敗");
                   } else {
-                    setMsg("フォーム送信済として記録（運営返信待ち）");
+                    setMsg(
+                      data.event_error
+                        ? `フォーム送信済として記録（運営返信待ち）。注意: 判断履歴の記録に失敗: ${String(data.event_error)}`
+                        : "フォーム送信済として記録（運営返信待ち）"
+                    );
                     setStatusOverride("awaiting_reply");
                     notifyChanged();
                   }

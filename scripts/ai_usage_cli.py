@@ -233,9 +233,18 @@ def _find_rl(o):
     return None
 
 
+def _iso_to_dt(s):
+    """ISO 8601 を datetime に。3.9/3.10 の fromisoformat が受けない Z・小数秒1〜5桁・7桁以上も読む。"""
+    s = s.strip().replace("Z", "+00:00")
+    m = re.match(r"^(.*T\d{2}:\d{2}:\d{2})\.(\d+)(.*)$", s)
+    if m:
+        s = f"{m.group(1)}.{(m.group(2) + '000000')[:6]}{m.group(3)}"
+    return datetime.datetime.fromisoformat(s)
+
+
 def _parse_ts(s):
     try:
-        return datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+        return _iso_to_dt(s).timestamp()
     except Exception:
         return None
 
@@ -291,7 +300,8 @@ def _codex_data(files):
     """枠・制限エラーのどちらの手がかりも無いファイルは行に展開せず飛ばす（遅くしない）。"""
     for f in files:
         try:
-            text = open(f, encoding="utf-8", errors="ignore").read()
+            with open(f, encoding="utf-8", errors="ignore") as fh:
+                text = fh.read()
             mtime = os.path.getmtime(f)
         except OSError:
             continue
@@ -467,7 +477,7 @@ def read_antigravity():
             if b.get("disabled"):
                 continue
             rf, rt = b.get("remaining_fraction"), b.get("reset_time")
-            ts = datetime.datetime.fromisoformat(rt.replace("Z", "+00:00")).timestamp() if rt else None
+            ts = _iso_to_dt(rt).timestamp() if rt else None
             groups.append({"group": g.get("name"), "window": b.get("window"),
                            "used_percent": None if rf is None else round((1 - float(rf)) * 100, 1),
                            "resets_at_ts": ts})

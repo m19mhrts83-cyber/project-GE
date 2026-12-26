@@ -3,6 +3,7 @@ import {
   adjustmentsToByMonth,
   mergeActionsIntoAdjustments,
 } from "./mqCashflowManual";
+import { bsDiffYen } from "./mqBs";
 import { projectCashflowToMqBs } from "./mqCashflowProject";
 import { buildMqCashflowMonthRows } from "./mqCashflow";
 import type { MqCashflowMonthRow } from "./mqCashflow";
@@ -83,8 +84,28 @@ const project = projectCashflowToMqBs({
 assert.equal(project.computed.equationOk, true);
 assert.equal(project.annual.cash_in, 50);
 assert.equal(project.loanExcludedFromG, true);
-assert.equal(project.bs.capital, 10);
-assert.equal(project.bs.current_profit, project.computed.g);
+// 月次 BS の締めが無い年は、資本や利益を作らない
+assert.equal(project.bs.capital, null);
+assert.equal(project.bs.retained_earnings, null);
+assert.equal(project.bs.current_profit, null);
+assert.equal(project.nonCashIncluded, false);
+
+// 締めがあれば、それをそのまま使い、F に利息と償却が入る（手入力の利息5は二重に入れない）
+const closing = {
+  asOf: "2025-12-31",
+  bs: {
+    cash: 25, receivables: 0, inventory: 0, fixed_assets: 100,
+    liabilities_st: 5, liabilities_lt: 90, capital: 10,
+    retained_earnings: 15, current_profit: 5,
+  },
+  interestMan: 6,
+  depreciationMan: 4,
+};
+const closed = projectCashflowToMqBs({ year: 2025, rows, settings: null, monthly: closing });
+assert.equal(closed.computed.f, project.computed.f - 5 + 6 + 4);
+assert.equal(closed.bs.retained_earnings, 15);
+assert.equal(closed.bs.current_profit, 5);
+assert.equal(bsDiffYen(closed.bs), 0);
 
 // ローン元本は F/G に入れない
 const withLoan: MqCashflowMonthRow[] = rows.map((r, i) =>

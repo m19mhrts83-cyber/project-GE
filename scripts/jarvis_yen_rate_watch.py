@@ -8,7 +8,10 @@
   ~/selenium_env/venv/bin/python scripts/jarvis_yen_rate_watch.py --apply --push
   ~/selenium_env/venv/bin/python scripts/jarvis_yen_rate_watch.py --apply --push --with-news
   # --apply 時: reports + Supabase yen_rate_daily / watch_status（/yen）
-  # --push: Slack #report
+  # --push: 取れた回は Slack に出さない（控えのみ）。#ops は取得失敗・検証失敗・急変（±3%）の時だけ
+
+取得の直後に検証（n05）を通す（2026-12-22 松野さん Q1 B・Q2 A）。failed なら書かずに #ops で止める。
+予備（Frankfurter）で取れた回は一部成功で記録のみ（Q4 A）。前日比 ±3% 以上は #ops（Q3 C・同じ取引日は1回）。
 
 停止: JARVIS_YEN_RATE_WATCH_DISABLE=1 または state disabled
 """
@@ -32,6 +35,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
 import jarvis_quiet_report as quiet_report  # noqa: E402
+import jarvis_yen_validate_615 as yv  # noqa: E402
 from jarvis_trade_common import fetch_yahoo_daily  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
@@ -714,6 +718,20 @@ def main() -> int:
             _slack_post(msg, channel="ops")
         return 1
 
+    # n05 検証（本線の前に検証だけ足す・Q1 B）。failed は書かずに #ops（Q2 A）
+    prev_n = (state.get("last") or {}).get("n")
+    check = yv.validate(rows, source, _now(), prev_n if isinstance(prev_n, int) else None)
+    print(f"📎 615 検証: {check['verdict']}（{check['rows']}件・最終日まで {check['lag_days']}日）")
+    if check["verdict"] == "failed":
+        msg = yv.ops_text_validate_failed(AGENT_ID, AGENT_NAME, check["problems"], source)
+        print(msg, file=sys.stderr)
+        if args.push and not args.dry_run:
+            _slack_post(msg, channel="ops")
+        return 1
+    if check["verdict"] == "partial":
+        # Q4 A: 一部成功。記録のみ（#ops には出さない）
+        print(f"⚠️ 615 一部成功: {'、'.join(check['problems'])}", file=sys.stderr)
+
     daily, monthly = split_series(rows)
     st_all = stats(rows)
     st_daily = stats(daily)
@@ -733,7 +751,14 @@ def main() -> int:
         news=news,
         evaluation=evaluation,
     )
+    if check["verdict"] == "partial":
+        text = "（一部成功: 予備の取得元。高安は終値と同じ）\n" + text
     print(text)
+    # n06 急変（Q3 C）: 前日比 ±3% 以上。同じ取引日は繰り返し出さない
+    spike = yv.detect_spike(rows, state.get("spike_notified") or [])
+    if spike:
+        print(f"📎 615 急変: {spike['change_pct']:+.2f}%（{spike['trade_date']}・"
+              f"{'知らせ済み' if spike['repeat'] else '#ops 対象'}）")
     if args.json:
         print(
             json.dumps(
@@ -779,8 +804,18 @@ def main() -> int:
                 "compares": compares,
                 "evaluation": evaluation,
                 "chart": chart_rel,
+                "last_verdict": check["verdict"],
+                "last_problems": check["problems"],
             }
         )
+        if spike and not spike["repeat"] and args.push:
+            rc = _slack_post(
+                yv.ops_text_spike(AGENT_ID, AGENT_NAME, spike, DASHBOARD_YEN_URL), channel="ops"
+            )
+            if rc == 0:
+                state["spike_notified"] = yv.remember_spike(
+                    state.get("spike_notified") or [], spike["trade_date"]
+                )
         _save_state(state)
         if args.apply and not args.no_dashboard:
             try:

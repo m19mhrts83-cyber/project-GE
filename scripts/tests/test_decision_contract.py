@@ -69,5 +69,44 @@ class ContractRowTests(unittest.TestCase):
         self.assertEqual(row["payload"]["outcome"], "hesitate")
 
 
+
+class UndoneTests(unittest.TestCase):
+    """取り消し（KPI ボード・アイテム592）: TS の withoutUndone と同じ決まり。"""
+
+    OP = "11111111-1111-4111-8111-111111111111"
+    OP2 = "22222222-2222-4222-8222-222222222222"
+
+    def test_undone_action_is_in_contract_and_python(self):
+        ts = CANON.read_text(encoding="utf-8")
+        self.assertIn('"undone",', ts)
+        self.assertIn("export function withoutUndone", ts)
+        self.assertEqual(odl.outcome_of("undone"), "note")
+
+    def test_pressed_then_undone_counts_zero(self):
+        rows = [
+            {"surface": "kpi_board", "action": "done", "payload": {"op_id": self.OP}},
+            {"surface": "kpi_board", "action": "undone", "payload": {"undo_of": self.OP}},
+        ]
+        self.assertEqual(odl.without_undone(rows), [])
+
+    def test_other_rows_stay(self):
+        rows = [
+            {"surface": "kpi_board", "action": "done", "payload": {"op_id": self.OP}},
+            {"surface": "kpi_board", "action": "undone", "payload": {"undo_of": self.OP}},
+            {"surface": "kpi_board", "action": "snoozed", "payload": {"op_id": self.OP2}},
+            {"surface": "orca_item", "action": "adopt", "payload": {}},
+            {"surface": "slack", "action": "done", "payload": None},
+            {"surface": "kpi_board", "action": "undone", "payload": {"undo_of": "x"}},  # 元の行が窓の外でも数えない
+        ]
+        self.assertEqual([r["action"] for r in odl.without_undone(rows)], ["snoozed", "adopt", "done"])
+
+    def test_columns_form(self):
+        rows = [{"action": "done", "op": self.OP}, {"action": "undone", "undo_of": self.OP}]
+        self.assertEqual(odl.without_undone(rows), [])
+
+    def test_counters_use_it(self):
+        for name in ("jarvis_loopware_status.py", "jarvis_owner_decisions_weekly.py", "jarvis_decision_hints.py"):
+            self.assertIn("without_undone(", (REPO / "scripts" / name).read_text(encoding="utf-8"), name)
+
 if __name__ == "__main__":
     unittest.main()

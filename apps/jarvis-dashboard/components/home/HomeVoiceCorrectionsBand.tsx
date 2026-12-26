@@ -1,12 +1,12 @@
 import { createServiceClient } from "@/lib/supabase/admin";
 import VoiceCorrectionActions from "@/components/home/VoiceCorrectionActions";
-import { KIND_LABEL, orderForReview, sourceLabel, type VoiceCorrectionRow } from "@/lib/voiceCorrections";
+import { KIND_LABEL, VOICE_REVIEW_HREF, orderForReview, sourceLabel, type VoiceCorrectionRow } from "@/lib/voiceCorrections";
 
 const SHOW = 5;
 
 /**
  * 音声の読み替え（ホーム）。voice_corrections の proposed を当たりの多い順に5件出し、
- * ［そう］［違う］［あとで］で確かめる（app/actions/voiceCorrections.ts）。0件の時は出さない。
+ * ［そう］［印だけ］［違う］［あとで］で確かめる（app/actions/voiceCorrections.ts）。0件の時は出さない。
  */
 export default async function HomeVoiceCorrectionsBand() {
   const sb = createServiceClient();
@@ -35,7 +35,7 @@ export default async function HomeVoiceCorrectionsBand() {
       <header>
         <span className="lvl">確かめ待ち {total}</span>
         <strong>音声の読み替え</strong>
-        <span className="meta">そう＝次から自動で置き換え・違う＝使わない</span>
+        <span className="meta">そう＝次から自動で置き換え・印だけ＝普段も使う言葉・違う＝使わない</span>
       </header>
       <ul className="openchat-group-lines">
         {rows.slice(0, SHOW).map((r) => (
@@ -54,7 +54,9 @@ export default async function HomeVoiceCorrectionsBand() {
           </li>
         ))}
       </ul>
-      {total > SHOW ? <p className="sub">残り {total - SHOW} 件は、確かめると順に出ます。</p> : null}
+      <p className="sub">
+        <a href={VOICE_REVIEW_HREF}>{total}件をまとめて答える →</a>
+      </p>
     </article>
   );
 }

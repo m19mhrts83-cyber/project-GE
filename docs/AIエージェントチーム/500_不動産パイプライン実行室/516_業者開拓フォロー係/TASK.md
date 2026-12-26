@@ -1,5 +1,25 @@
 # TASK — 516 業者開拓フォロー係
 
+## 2026-12-13 S2 の送り手を番頭さんに固定
+
+| 項目 | 値 |
+|---|---|
+| task_id | s2-sender-banto-20261213 |
+| executor | claude（Miss Lemon・Orca worker） |
+| status | PR レビュー待ち |
+| 依頼 | 松野さん 2026-12-13 #ops・000 大佐指示「S2 のフォーム送信は番頭さん（VM）だけ。ホークは S2 を送らない」 |
+
+- [x] A: 手順（CLAUDE.md・flow.md・README・AGENTS.md）の S2 の送り手を番頭さんに。S2 バッチはホークが触らず番頭さんへ
+- [x] B: `#ops`・`#consult`・バッチ／送信再開 MD の S2 文面を番頭さん `<@U0CM0MLFBGT>` 宛てに（`scripts/jarvis_vendor_outreach_stall_runner.py`）
+- [x] C: 出し直しで候補が痩せる原因＝28日一律除外。外すのは保留中だけ・戻った社は先頭（`returning_ids`・`build_batch_week_payload(prefer_ids=)`）
+- [x] D: 保留の「判断待ち」「人判断のみ」をやめ、送り手が社ごとの理由1行・無ければ送信に
+- [x] E: `scripts/tests/test_vendor_stall_s2_banto_20261213.py` と既存テストの直し
+- [ ] 未確認: S2 バッチの置き場（`【with Grok bot】/outbox_to_teams/re/`）を番頭さん（VM）が読めるか。読めない間はホークが中を見ずに番頭さんへ渡す。置き場を変えるかは大佐・松野さん
+- [ ] 食い違い: `62_` の「S2・S9 は月〜水＝ホーク、木・金＝番頭」は S2 について今回の決定と食い違う（62_ の直しは大佐経由）
+- [ ] マージ後、Mac main 追従と次の S2 補給ログで戻った社が入ることを確認
+
+---
+
 ## 2026-12-04 業者返信の全文表示・やり取りフォルダ・スレッド表示
 
 | 項目 | 値 |

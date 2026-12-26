@@ -51,3 +51,23 @@ Notion 看板（`/notion`）は `NOTION_API_TOKEN`（正本 `.env.jarvis_private
 - 画面: `/decisions`（お金の判断ログ）。件数と内訳・理由が残っている割合・答え合わせ・基準の候補、答え合わせ待ち、共通パターン（同じ理由2件以上）、日ごとの一覧（資金移動／物件で絞れる）、使い勝手への声
 - ルールにするかは本人が週1のレビューで決める。アプリ内で自動学習しない。理由が空の判断を推測で埋めない
 - テスト: `npm run test:decisions`
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- Supabase … 変数 `NEXT_PUBLIC_SUPABASE_URL`・`NEXT_PUBLIC_SUPABASE_ANON_KEY`（見本 `.env.example`）
+- 画面の URL … 変数 `NEXT_PUBLIC_SITE_URL`・`NEXT_PUBLIC_DASHBOARD_URL`・`NEXT_PUBLIC_LOOPWARE_URL`・`NEXT_PUBLIC_LOAN_TRACKER_URL`
+- 問合せの署名・連絡先 … 変数 `RE_INQUIRY_SIGNATURE_NAME`・`PERSONAL_NAME`・`PERSONAL_EMAIL`、調査を渡す先 … `INQUIRY_GROK_HANDOFF_TO`
+- Notion の看板 … `NOTION_API_TOKEN` と、相手の Notion の表
+- 物件・資金のデータ … データベースだけに置く（リポには置かない）
+- ブランド名・色 … `app/theme-kurashift.css` と Vercel のプロジェクト名
+- まだ変数になっていない所 … 画面の文面に本人の呼び名などが残る（件数は `scripts/jarvis_portability_scan.py` で分かる）
+
+## 入れる物の一覧
+
+- Node.js と `npm install`（Next.js・React・Supabase の部品は `package.json`）
+- Supabase（`apps/jarvis-dashboard` と同じプロジェクトを使う。表は `apps/jarvis-dashboard/supabase/migrations/`）
+- Vercel のプロジェクト（公開は GHA `trade-desk-deploy.yml`）
+- Mac の job worker: `scripts/jarvis_kurashift_job_worker.py`（画面のボタンの仕事を実行する）
+- 手元で動かす: `npm run dev`（3003番）

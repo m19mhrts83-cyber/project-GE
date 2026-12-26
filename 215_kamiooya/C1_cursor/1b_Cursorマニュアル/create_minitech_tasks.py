@@ -145,7 +145,7 @@ def main():
             "children": task["children"],
         }
 
-        res = requests.post(url, headers=headers, json=body)
+        res = requests.post(url, headers=headers, json=body, timeout=30)
 
         if not res.ok:
             print(f"タスク {i + 1} 登録失敗: {res.status_code} {res.text}", file=sys.stderr)

@@ -1256,20 +1256,92 @@ def existing_gmail_ids(sb: Any) -> set[str]:
     return ids
 
 
-def build_fingerprint_index(sb: Any) -> dict[str, str]:
-    """既存 deals の property_fingerprint（未設定は算出）→ deal id。重複マージ済み敗者は除く。"""
-    from jarvis_kurashift_re_deal_dedupe_merge import deal_fingerprint, fetch_all_deals
+TITLE_PRICE_WINDOW_DAYS = 7
+
+
+def _deal_time(d: dict[str, Any]) -> datetime | None:
+    """突き合わせ用の時刻（first_seen_at → created_at → updated_at の順）。"""
+    for k in ("first_seen_at", "created_at", "updated_at"):
+        v = d.get(k)
+        if not v:
+            continue
+        try:
+            t = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+            return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+        except Exception:
+            continue
+    return None
+
+
+def title_price_key(d: dict[str, Any]) -> str:
+    """題名（接頭辞を除く）＋値段。どちらかが空なら空文字（突き合わせしない）。"""
+    from jarvis_kurashift_re_deal_dedupe_merge import normalize_title, price_key
+
+    t = normalize_title(str(d.get("title") or ""))
+    p = price_key(d.get("price_man"))
+    return f"{t}|{p}" if t and p else ""
+
+
+def build_fingerprint_index(
+    sb: Any, tp_index: dict[str, list[tuple[datetime | None, str]]] | None = None
+) -> dict[str, str]:
+    """既存 deals の property_fingerprint（未設定は算出）→ deal id。重複マージ済み敗者は除く。
+
+    価格の直しの前に付いた指紋は、今の価格に読み替えて引く（current_fingerprint・アイテム613）。
+    tp_index を渡すと、題名＋値段 → [(時刻, deal id)] も同じ1回の読み出しで詰める
+    （url: と tp: で指紋が食い違う同一物件を拾う予備の突き合わせ用）。
+    """
+    from jarvis_kurashift_re_deal_dedupe_merge import current_fingerprint, fetch_all_deals
 
     index: dict[str, str] = {}
     for d in fetch_all_deals(sb):
         sj = d.get("summary_json") if isinstance(d.get("summary_json"), dict) else {}
         if sj.get("duplicate_of"):
             continue
-        fp = deal_fingerprint(d)
+        if tp_index is not None and str(d.get("status") or "") != "archived":
+            k = title_price_key(d)
+            if k:
+                tp_index.setdefault(k, []).append((_deal_time(d), str(d.get("id"))))
+        fp = current_fingerprint(d)
         if fp.startswith("id:"):
             continue
         index.setdefault(fp, str(d.get("id")))
     return index
+
+
+def _add_tp(
+    tp_index: dict[str, list[tuple[datetime | None, str]]], row: dict[str, Any], deal_id: str
+) -> None:
+    k = title_price_key(row)
+    if k and deal_id:
+        tp_index.setdefault(k, []).append((_deal_time(row), deal_id))
+
+
+def find_title_price_match(
+    tp_index: dict[str, list[tuple[datetime | None, str]]],
+    row: dict[str, Any],
+    *,
+    days: int = TITLE_PRICE_WINDOW_DAYS,
+) -> str:
+    """題名と値段が同じで、時刻の差が days 日以内の既存 deal id（無ければ空文字）。
+
+    mail_grok（url:）と mail_admin（tp:）で指紋が食い違う同一物件を1本にする（アイテム613）。
+    時刻が読めない行は突き合わせない（別物件を巻き込まない側に倒す）。
+    """
+    k = title_price_key(row)
+    if not k:
+        return ""
+    t = _deal_time(row)
+    if t is None:
+        return ""
+    best = ("", None)
+    for et, eid in tp_index.get(k, []):
+        if et is None:
+            continue
+        diff = abs((t - et).total_seconds())
+        if diff <= days * 86400 and (best[1] is None or diff < best[1]):
+            best = (eid, diff)
+    return best[0]
 
 
 def row_fingerprint(row: dict[str, Any]) -> str:
@@ -1280,8 +1352,39 @@ def row_fingerprint(row: dict[str, Any]) -> str:
     return "" if fp.startswith("id:") else fp
 
 
-def record_duplicate_gmail(sb: Any, existing_id: str, gmail_id: str) -> None:
-    """重複取込メールの gmail_id を既存 deal の summary_json.duplicate_gmail_ids へ追記（再取込防止）。"""
+def later_mail_at(prev: Any, mail_at: Any) -> str:
+    """既存の last_mail_at とメールの日時の新しいほう（UTC・秒まで。読めなければ prev のまま）。
+
+    画面が文字列のまま新しい順に並べるので、書式をそろえる。日付ヘッダが未来なら今の時刻に丸める。
+    """
+
+    def parse(v: Any) -> datetime | None:
+        try:
+            t = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+    new = parse(mail_at)
+    if new is None:
+        return str(prev or "")
+    new = min(new, datetime.now(timezone.utc))
+    old = parse(prev)
+    return max(new, old).isoformat(timespec="seconds") if old else new.isoformat(timespec="seconds")
+
+
+def record_duplicate_gmail(
+    sb: Any,
+    existing_id: str,
+    gmail_id: str,
+    source: str | None = None,
+    mail_at: Any = None,
+) -> None:
+    """重複取込メールの gmail_id を既存 deal の summary_json.duplicate_gmail_ids へ追記（再取込防止）。
+
+    mail_at を渡すと summary_json.last_mail_at（最後にメールが届いた日時）も残す。候補一覧の
+    「直近」が使う（アイテム613）。status・段階・updated_at は変えない＝見送りの行は見送りのまま。
+    """
     cur = (
         sb.table("kurashift_re_deals")
         .select("summary_json")
@@ -1296,6 +1399,14 @@ def record_duplicate_gmail(sb: Any, existing_id: str, gmail_id: str) -> None:
         return
     dups.append(gmail_id)
     sj["duplicate_gmail_ids"] = dups
+    if source:
+        srcs = [str(x) for x in (sj.get("duplicate_sources") or [])]
+        if source not in srcs:
+            srcs.append(source)
+        sj["duplicate_sources"] = srcs
+    last = later_mail_at(sj.get("last_mail_at"), mail_at) if mail_at else ""
+    if last:
+        sj["last_mail_at"] = last
     sb.table("kurashift_re_deals").update({"summary_json": sj}).eq(
         "id", existing_id
     ).execute()
@@ -1678,6 +1789,16 @@ def _reason_allowlisted(sb: Any, reason: str) -> bool:
         return False
 
 
+def _mark_stage(deal_id: Any, to_stage: str) -> None:
+    """段階（依頼デッキ）を書く。失敗しても取込を止めない（safe_set_stage がログ1行）。"""
+    try:
+        from jarvis_deal_stage import safe_set_stage
+
+        safe_set_stage(deal_id, to_stage, actor="jarvis_kurashift_property_mail_match")
+    except Exception as e:  # noqa: BLE001
+        print(f"# deal_stage import/書き込み失敗: {type(e).__name__}", file=sys.stderr)
+
+
 def pass_deals_with_uketsuke_shuryo(
     sb: Any, *, also_pass_siblings: bool = True
 ) -> dict[str, int]:
@@ -1710,6 +1831,7 @@ def pass_deals_with_uketsuke_shuryo(
                 "updated_at": now,
             }
         ).eq("id", row["id"]).execute()
+        _mark_stage(row["id"], "passed")
         passed_direct += 1
 
     passed_siblings = 0
@@ -1745,6 +1867,7 @@ def pass_deals_with_uketsuke_shuryo(
                     "updated_at": now,
                 }
             ).eq("id", row["id"]).execute()
+            _mark_stage(row["id"], "passed")
             passed_siblings += 1
 
     return {
@@ -1912,7 +2035,8 @@ def main() -> int:
         return 0
 
     seen = existing_gmail_ids(sb)
-    fp_index = build_fingerprint_index(sb)
+    tp_index: dict[str, list[tuple[datetime | None, str]]] = {}
+    fp_index = build_fingerprint_index(sb, tp_index)
     fp_skipped = 0
     inserted = 0
     import_read = 0
@@ -1921,14 +2045,20 @@ def main() -> int:
         if gid in seen:
             continue
         fp = row_fingerprint(c)
-        if fp and fp in fp_index:
-            # 同一物件（fingerprint 一致）は新規 insert しない。メールは既読にして再取込を防ぐ
+        dup_id = fp_index.get(fp, "") if fp else ""
+        if not dup_id:
+            dup_id = find_title_price_match(tp_index, c)
+        if dup_id:
+            # 同一物件（fingerprint 一致、または題名＋値段が同じで7日以内）は新規 insert しない。
+            # メールは既読にして再取込を防ぐ
             c = stamp_row_gmail_read_on_import(c)
             if (c.get("summary_json") or {}).get("gmail_read_at"):
                 import_read += 1
             if gid:
                 try:
-                    record_duplicate_gmail(sb, fp_index[fp], str(gid))
+                    record_duplicate_gmail(
+                        sb, dup_id, str(gid), c.get("source"), mail_at=c.get("first_seen_at")
+                    )
                 except Exception as e:
                     print(f"# duplicate_gmail record FAIL {type(e).__name__}: {e}")
                 seen.add(gid)
@@ -1941,10 +2071,13 @@ def main() -> int:
             import_read += 1
         ins = sb.table("kurashift_re_deals").insert(c).execute()
         inserted += 1
+        _mark_stage((ins.data or [{}])[0].get("id"), "candidate")
         if gid:
             seen.add(gid)
+        new_row_id = str((ins.data or [{}])[0].get("id") or "")
         if fp:
-            fp_index[fp] = str((ins.data or [{}])[0].get("id") or "")
+            fp_index[fp] = new_row_id
+        _add_tp(tp_index, c, new_row_id)
         try:
             from jarvis_kurashift_deal_events import insert_deal_event
 
@@ -1994,11 +2127,15 @@ def main() -> int:
                 sj2["auto_pass_allowlisted_read"] = True
                 row["summary_json"] = sj2
         fp = row_fingerprint(row)
-        if fp and fp in fp_index:
+        dup_id = fp_index.get(fp, "") if fp else ""
+        if not dup_id:
+            dup_id = find_title_price_match(tp_index, row)
+        if fp and fp in fp_index or dup_id:
             fp_skipped += 1
-            if fp_index[fp]:
+            if dup_id:
                 try:
-                    record_duplicate_gmail(sb, fp_index[fp], str(gid))
+                    # 自動で見送りになるメール（受付終了・対象外など）なので、last_mail_at は動かさない
+                    record_duplicate_gmail(sb, dup_id, str(gid), row.get("source"))
                 except Exception as e:
                     print(f"# duplicate_gmail record FAIL {type(e).__name__}: {e}")
             seen.add(gid)
@@ -2007,9 +2144,12 @@ def main() -> int:
             row["property_fingerprint"] = fp
         ins_pass = sb.table("kurashift_re_deals").insert(row).execute()
         auto_inserted += 1
+        _mark_stage((ins_pass.data or [{}])[0].get("id"), "passed")
         seen.add(gid)
+        new_pass_id = str((ins_pass.data or [{}])[0].get("id") or "")
         if fp:
-            fp_index[fp] = str((ins_pass.data or [{}])[0].get("id") or "")
+            fp_index[fp] = new_pass_id
+        _add_tp(tp_index, row, new_pass_id)
 
     uketsuke_pass = pass_deals_with_uketsuke_shuryo(sb)
 

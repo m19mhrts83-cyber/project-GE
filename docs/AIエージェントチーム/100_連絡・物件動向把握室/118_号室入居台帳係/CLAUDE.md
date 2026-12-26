@@ -28,6 +28,7 @@
 
 - [x] 時間: 毎日 12:30（Mac launchd `com.matsunoma.jarvis.dashboard-push` → `scripts/jarvis_dashboard_push.py` の中で、メール予兆 → 118 の順に実行）
 - [x] 何かが届いたら: 新しい明細 PDF は 111 の取込で Stock に入り、次の 12:30 で読まれる
+- [x] 家賃入金照合（隣の仕事）: 毎月3日・15日 10:20（Mac launchd `com.matsunoma.jarvis.rent-deposit-check` → `launchd/rent_deposit_check_runner.sh`。取り込み→月次チェック→フォロー下書き。送信なし・下書きまで。Slack は下書きが出た時と失敗時だけ。2026-12-16）
 - [x] 人が頼む: `python scripts/jarvis_property_occupancy_monthly.py --push`（下記）
 - [ ] 紙明細の写真: 届いたら Miss Lemon が読み取り `.jarvis_state/hp_remittance_<棟>_<年月>.json` に置く（工程3・手動）
 
@@ -79,3 +80,22 @@ python scripts/jarvis_property_occupancy_monthly.py --push --no-slack
 ```
 
 結果: `.jarvis_state/occupancy_monthly.json`（run_id・plan・反映確認）
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY` … 相手の Supabase
+- 棟・号室の一覧 … Supabase の `property_units`。相手の物件で作り直す
+- 送金明細の読み方 … `scripts/jarvis_property_occupancy_monthly.py` と `scripts/jarvis_rent_deposit_ingest.py`。管理会社ごとに明細の形が違うので、相手の明細で確かめる
+- 空室にする決まり（§1 の4つ）… 相手の基準で決め直す
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+- 未確認: 相手の管理会社の明細で、どこまで自動で読めるか
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `supabase`
+- Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）の表 `property_units`・`property_occupancy_events`・`sync_meta`
+- 明細の PDF を集める仕組み（111 の取込。入れ方は 111 の同じ節）
+- launchd: `launchd/install_dashboard_push_launchd.sh`（毎日 12:30 の中で動く）・`launchd/install_rent_deposit_check_launchd.sh`（毎月3日・15日）
+- Slack の `#report`（投稿の入れ物は `scripts/jarvis_slack_webhook_post.py`）

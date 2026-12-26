@@ -54,7 +54,7 @@
 
 | 種別 | 行き先 |
 |---|---|
-| 完了報告 | Slack `#report` は**失敗（🔴/🟡＝要対応）がある時だけ**。正常（🟢・件数だけ）は出さず `reports/` の控えのみ（2026-12-11〜 大佐の決定・松野さん了承。設定・戻しは `scripts/jarvis_report_quiet_100.py` の「差し替え」行）。旧: 更新時のみ・運用確認〜10/18はゼロ日も1行 |
+| 完了報告 | Slack `#report` は**失敗（🔴/🟡＝要対応）がある時だけ**。正常（🟢・件数だけ）は出さず控えのみ（控えは GHA の実行履歴と heartbeat。`reports/` は 12/4 以降書かない）（2026-12-11〜 大佐の決定・松野さん了承。設定・戻しは `scripts/jarvis_report_quiet_100.py` の「差し替え」行）。旧: 更新時のみ・運用確認〜10/18はゼロ日も1行 |
 | 要判断・相談 | Slack `#consult` |
 | Webhook（秘密） | env キー名のみ（URLは書かない）: `SLACK_WEBHOOK_REPORT` 系 |
 
@@ -124,3 +124,40 @@
 - OneDrive 書込で回転した refresh_token は、`launchd/ms_graph_refresh_gha_sync_runner.sh` が1時間ごとに `jarvis_ms_graph_sync_refresh.py --push-gha` へ流す（回転ファイルが無ければ何もしない。失敗時だけ `#ops`）。ログ: `~/Library/Logs/jarvis_ms_graph_sync/sync.log`。
   - 間隔の根拠: 回転は Mac の Graph 書込のたびに起き（`~/.jarvis_state/ms_graph_new_refresh.env` は 11/27 07:33 に未反映のまま残っていた）、Microsoft 側の refresh は使わない期間が約90日で切れる。1時間なら GHA が古い鍵を持つ時間は短く、無風時のコストはファイル有無の確認だけ。
   - 登録（マージ後に松野さん側）: `~/git-repos` を main に pull → `launchd/install_ms_graph_refresh_gha_sync_launchd.sh`。確認は `launchctl print gui/$(id -u)/com.matsunoma.jarvis.ms-graph-refresh-gha-sync`。外す時は `launchctl bootout gui/$(id -u)/com.matsunoma.jarvis.ms-graph-refresh-gha-sync`。
+
+## 人に渡す時に変える所
+
+書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`・GHA Secret）。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env) の「100室」の段。
+
+- 変数 `GMAIL_ADMIN_TOKEN_PATH` … 相手の管理者 Gmail の OAuth トークンの置き場（未設定だとコード既定のファイル名を読む。下の「定数」参照）
+- 変数 `CONTACT_LIST_PATH` … 相手のパートナー連絡先一覧（YAML。Chatwork のルーム・LINE グループ・iMessage の電話番号の振り分け元）
+- 変数 `YORITOORI_BASE_PATH` … 相手のやり取り正本（`5.やり取り.md`）が並ぶパートナー相談フォルダ
+- 変数 `MS_GRAPH_USER_UPN`・`MS_GRAPH_DRIVE_ID` … 相手の OneDrive（GHA の昼便が Graph で書く先）
+- 変数 `JARVIS_DASHBOARD_URL` … 夜枠で開く相手のダッシュボード
+- Slack の出口 … 相手のワークスペースの Webhook（`SLACK_WEBHOOK_AI_TEAM_REPORT`／`_CONSULT`／`_OPS`）。値は Secret
+- まだ変数になっていない所（渡す前に変数へ出すのが残り）:
+  - パートナー相談フォルダの相対パス … 定数 `PARTNER_BASE_REL`（`scripts/jarvis_gha_partner_gmail_yoritoori.py`・`scripts/jarvis_gha_partner_chatwork_yoritoori.py`・`scripts/jarvis_comm_hub.py`）
+  - OneDrive の Mac 上の置き場 … `Path.home()` 以下の CloudStorage フォルダ名がコードに固定（同上）
+  - 管理者 Gmail トークンの既定ファイル名 … 同上の `MANUAL` 置き場の既定名
+  - iMessage 取込の連絡先 YAML と処理済み記録の置き場 … `215_kamiooya/C1_cursor/1b_Cursorマニュアル/imessage_to_yoritoori.py` の `CONTACT_YAML`・`PROCESSED_JSON`
+  - 夜枠で取る LINE グループ … 夜のパイプラインと連絡先一覧の側で決まる（相手のグループに差し替え）
+  - Python の場所 … 夜・iMessage の runner が `~/selenium_env/venv/bin/python` を既定にしている（iMessage は変数 `JARVIS_PYTHON` で変えられる）
+  - launchd のラベル名 … 各 install スクリプトの `LABEL`（作った人の名前が入る。動くが、相手の名前に変えるならここ）
+- 時刻 … 昼 11:50（`jarvis-partner-day-report.yml` の cron）、夜 20:30（`install_partner_111_night_launchd.sh`）。相手の生活時間で変える
+- 未確認: 連絡先一覧.yaml の項目の全部（相手向けの空の見本は未作成）
+
+## 入れる物の一覧
+
+- Python 3.11（GHA）／Mac は `~/selenium_env/venv` の Python。足す物: `google-api-python-client`・`google-auth-httplib2`・`google-auth-oauthlib`・`supabase`・`pyyaml`・`requests`・`msal`（GHA の pip 行と同じ）。GHA は二重実行の見張り `_kick-guard.yml` も使う
+- Google の認可: 管理者 Gmail の OAuth（GHA は Secret `GMAIL_CREDENTIALS_B64`・`GMAIL_ADMIN_TOKEN_B64`。中身の型は書かない・取り直し・点検は `docs/運用コマンド一覧.md` の「Gmail token ヘルス」）
+- Chatwork の API トークン（Secret `CHATWORK_API_TOKEN`）
+- Microsoft Graph のアプリ登録と refresh token（Secret `MS_GRAPH_CLIENT_ID`・`MS_GRAPH_CLIENT_SECRET`・`MS_GRAPH_TENANT_ID`・`MS_GRAPH_AUTHORITY`・`MS_GRAPH_REFRESH_TOKEN`）
+- Supabase（Secret `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）と Slack（`SLACK_BOT_TOKEN`・上の Webhook 3本）
+- GHA の定時: `.github/workflows/jarvis-partner-day-report.yml`（昼 11:50 JST）・`jarvis-dashboard-gmail-triage.yml`（05:00＋日中便）
+- launchd（Mac）: `launchd/install_partner_111_night_launchd.sh`（夜 20:30 以降）・`launchd/install_imessage_poll_launchd.sh`（20分おき・フルディスクアクセス要）・`launchd/install_ms_graph_refresh_gha_sync_launchd.sh`（1時間ごと）
+- LINE（夜枠）: `line_unofficial_poc/` の CHRLINE 一式（入れ方は 112 の同じ節）
+- launchd（Mac・追加）: `launchd/install_line_export_poll_launchd.sh`（LINE 公式エクスポートの取込）
+- Mac の Python 環境: Gmail は `215_kamiooya/C1_cursor/1b_Cursorマニュアル/requirements_gmail.txt`。他に要る物は未確認（夜のパイプラインを dry-run して不足を見る）
+- `gh` CLI（ログイン済み。回転した Graph の refresh token を GHA Secret へ戻すのに使う）
+- OneDrive アプリ（Mac に同期。ローカル読みの予備）
+- Orca「111 夜のまとめ」21:10 の precheck（`scripts/jarvis_111_night_precheck.py`）。Orca が無い環境での代わりは未確認

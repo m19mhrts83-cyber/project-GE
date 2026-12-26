@@ -1,4 +1,4 @@
-# LINE同期監視係 — 一目でわかる1枚
+# 【停止】LINE同期監視係 — 一目でわかる1枚
 
 - **AIオートメーション（FlowForge）**: [flow_OOxjAupKzLROOX30fZVV6Mzo](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_OOxjAupKzLROOX30fZVV6Mzo)
 
@@ -23,4 +23,3 @@
 - FlowForge は移行期間の参考・読むだけ: [flow_OOxjAupKzLROOX30fZVV6Mzo](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_OOxjAupKzLROOX30fZVV6Mzo)
 - 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
 <!-- flow-source:end -->
-

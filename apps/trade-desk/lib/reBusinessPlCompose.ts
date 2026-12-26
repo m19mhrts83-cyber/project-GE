@@ -24,12 +24,10 @@ import {
   finalizePlColumn,
   fixedAssetsSum,
   fixedLiab,
-  netBookMan,
-  straightLineDepMan,
+  depreciationForYear,
   sumPlColumns,
   totalAssets,
   totalLiab,
-  yearsElapsed,
 } from "./reBusinessPlMath";
 import {
   DEFAULT_TAX_RATE,
@@ -40,10 +38,14 @@ import {
   type RePlColumn,
   type RePlEntity,
 } from "./reBusinessPlTypes";
+import { loanYearFigures } from "./mqLoanSchedule";
+import type { MonthlyBsColumn } from "./mqMonthlyBs";
 
 export type RePlLoanLite = {
   id: string;
   name: string | null;
+  principal_jpy?: number | string | null;
+  start_date?: string | null;
   balance_jpy?: number | string | null;
   monthly_payment_jpy?: number | string | null;
   rate_pct?: number | string | null;
@@ -117,70 +119,50 @@ type Acc = {
   taxPublic: number;
   repair: number;
   other: number;
+  /** 払った法人税等。F（経費）に入れない */
+  taxPaid: number;
 };
 
 function emptyAcc(): Acc {
-  return { rent: 0, management: 0, taxPublic: 0, repair: 0, other: 0 };
+  return { rent: 0, management: 0, taxPublic: 0, repair: 0, other: 0, taxPaid: 0 };
 }
 
-function loanInterestAndPrincipal(
-  loans: RePlLoanLite[]
-): { interestMan: number | null; principalMan: number | null; balanceMan: number | null; stMan: number | null } {
+/** 返済表から、その年の利息・元金・年末残高・翌年に返す元金 */
+function loanNumbers(loans: RePlLoanLite[], year: number) {
   if (loans.length === 0) {
-    return {
-      interestMan: null,
-      principalMan: null,
-      balanceMan: null,
-      stMan: null,
-    };
+    return { interestMan: null, principalMan: null, balanceMan: null, stMan: null };
   }
-  let interestYen = 0;
-  let principalYen = 0;
-  let balanceYen = 0;
-  let hasRate = false;
-  let hasPay = false;
-
-  for (const l of loans) {
-    const bal = Number(l.balance_jpy) || 0;
-    const pay = Number(l.monthly_payment_jpy) || 0;
-    const rate = Number(l.rate_pct);
-    balanceYen += bal;
-    if (Number.isFinite(rate) && rate > 0) {
-      hasRate = true;
-      interestYen += bal * (rate / 100);
-    }
-    if (pay > 0) {
-      hasPay = true;
-      const annualPay = pay * 12;
-      if (Number.isFinite(rate) && rate > 0) {
-        const estInterest = bal * (rate / 100);
-        principalYen += Math.max(0, annualPay - estInterest);
-      } else {
-        // 利率不明時は返済額の70%を元金概算
-        principalYen += annualPay * 0.7;
-        interestYen += annualPay * 0.3;
-      }
-    }
-  }
-
-  const stYen = hasPay
-    ? loans.reduce((s, l) => {
-        const pay = Number(l.monthly_payment_jpy) || 0;
-        const rate = Number(l.rate_pct);
-        const bal = Number(l.balance_jpy) || 0;
-        if (pay <= 0) return s;
-        if (Number.isFinite(rate) && rate > 0) {
-          return s + Math.max(0, pay * 12 - bal * (rate / 100));
-        }
-        return s + pay * 12 * 0.7;
-      }, 0)
-    : null;
-
+  const rows = loans.map((l) => loanYearFigures(l, year));
+  const sum = (k: "interest" | "principal" | "endBalance" | "dueNextYear") =>
+    yenToMan(rows.reduce((s, r) => s + r[k], 0));
   return {
-    interestMan: hasRate || hasPay ? yenToMan(interestYen) : null,
-    principalMan: hasPay ? yenToMan(principalYen) : null,
-    balanceMan: yenToMan(balanceYen),
-    stMan: stYen != null ? yenToMan(stYen) : null,
+    interestMan: sum("interest"),
+    principalMan: sum("principal"),
+    balanceMan: sum("endBalance"),
+    stMan: sum("dueNextYear"),
+  };
+}
+
+/** 建物・付属設備それぞれの、その年の償却と年末簿価 */
+function propertyBook(prop: RePropertyMaster | null, year: number, filedAnnualYen?: number | null) {
+  const b = prop?.book;
+  const none = { depMan: null, netMan: null };
+  if (!prop || !b) return { building: none, equipment: none };
+  const one = (
+    bookYen: number | null | undefined,
+    annual: number | null | undefined,
+    years: number | null | undefined
+  ) =>
+    depreciationForYear({
+      bookYen,
+      annualYen: annual ?? (bookYen != null && years ? Math.round(bookYen / years) : null),
+      base: prop.bookAsOf ?? prop.acquired,
+      bookIsNet: prop.bookAsOf != null,
+      year,
+    });
+  return {
+    building: one(b.buildingJpy, filedAnnualYen ?? b.annualDepBuildingJpy, b.buildingYears),
+    equipment: one(b.equipmentJpy, b.annualDepEquipmentJpy, b.equipmentYears),
   };
 }
 
@@ -192,27 +174,13 @@ function buildPlForProperty(
   year: number,
   acc: Acc,
   loans: RePlLoanLite[],
-  taxRate: number
+  taxRate: number,
+  filedAnnualYen?: number | null
 ): RePlColumn {
-  const loanNums = loanInterestAndPrincipal(loans);
-  let depB: number | null = null;
-  let depE: number | null = null;
-  if (prop?.book) {
-    depB =
-      prop.book.annualDepBuildingJpy != null
-        ? yenToMan(prop.book.annualDepBuildingJpy)
-        : straightLineDepMan(
-            prop.book.buildingJpy,
-            prop.book.buildingYears
-          );
-    depE =
-      prop.book.annualDepEquipmentJpy != null
-        ? yenToMan(prop.book.annualDepEquipmentJpy)
-        : straightLineDepMan(
-            prop.book.equipmentJpy,
-            prop.book.equipmentYears
-          );
-  }
+  const loanNums = loanNumbers(loans, year);
+  const book = propertyBook(prop, year, filedAnnualYen);
+  const depB = book.building.depMan;
+  const depE = book.equipment.depMan;
 
   const col = emptyPlColumn(propertyId, label, entity);
   col.rentIncome = sourced(
@@ -254,13 +222,14 @@ function buildPlForProperty(
   col.interest = sourced(
     loanNums.interestMan,
     loanNums.interestMan == null ? null : "loan_tracker",
-    "残高×金利（概算）"
+    "返済表（残高×金利÷12）"
   );
   col.principalRepay = sourced(
     loanNums.principalMan,
     loanNums.principalMan == null ? null : "loan_tracker",
-    "年返済−利息概算"
+    "返済表（返済−利息）"
   );
+  if (acc.taxPaid > 0) col.taxPaid = sourced(yenToMan(acc.taxPaid), "zaim");
   return finalizePlColumn(col, taxRate);
 }
 
@@ -272,24 +241,15 @@ function buildBsForProperty(
   year: number,
   loans: RePlLoanLite[],
   cashMan: number | null,
-  ov?: RePlEntityOverride | null
+  /** その年の税（払うまでは未払金） */
+  taxMan: number | null,
+  ov?: RePlEntityOverride | null,
+  filedAnnualYen?: number | null
 ): ReBsColumn {
-  const loanNums = loanInterestAndPrincipal(loans);
-  const elapsed = prop ? yearsElapsed(prop.acquired, year) : 0;
-  const building = prop?.book
-    ? netBookMan(
-        prop.book.buildingJpy,
-        prop.book.buildingYears,
-        elapsed
-      )
-    : null;
-  const equipment = prop?.book
-    ? netBookMan(
-        prop.book.equipmentJpy,
-        prop.book.equipmentYears,
-        elapsed
-      )
-    : null;
+  const loanNums = loanNumbers(loans, year);
+  const book = propertyBook(prop, year, filedAnnualYen);
+  const building = book.building.netMan;
+  const equipment = book.equipment.netMan;
   const land = prop?.book?.landJpy != null ? yenToMan(prop.book.landJpy) : null;
 
   const cash =
@@ -306,7 +266,7 @@ function buildBsForProperty(
     loanNums.stMan,
     loanNums.stMan == null ? null : "loan_tracker"
   );
-  const payables = sourced(ov?.payablesMan ?? 0, "override");
+  const payables = sourced((ov?.payablesMan ?? 0) + (taxMan ?? 0), "derived", "今年の税（翌年に払う）");
   const cl = currentLiab(st.man, payables.man);
   const bal = loanNums.balanceMan;
   const ltMan =
@@ -369,12 +329,14 @@ function buildBsForProperty(
     currentLiab: cl,
     ltLoan: lt,
     deposits,
+    officerLoan: sourced(null, null),
     fixedLiab: fl,
     totalLiab: tl,
     capital: eq.capital,
     retained: eq.retained,
     equity: eq.equity,
     totalLiabEquity: eq.totalLiabEquity,
+    diffMan: eq.diffMan,
     balanced: eq.balanced,
   };
 }
@@ -393,8 +355,8 @@ function sumBsColumns(cols: ReBsColumn[], label = "合計"): ReBsColumn {
   const eq = balanceEquity({
     totalAssets: ta.man,
     totalLiab: tl.man,
-    capital: pick((c) => c.capital.man).man,
-    retained: pick((c) => c.retained.man).man,
+    capital: cols.every((c) => c.capital.man != null) ? pick((c) => c.capital.man).man : null,
+    retained: cols.every((c) => c.retained.man != null) ? pick((c) => c.retained.man).man : null,
   });
   return {
     propertyId: "_total",
@@ -414,13 +376,54 @@ function sumBsColumns(cols: ReBsColumn[], label = "合計"): ReBsColumn {
     currentLiab: pick((c) => c.currentLiab.man),
     ltLoan: pick((c) => c.ltLoan.man),
     deposits: pick((c) => c.deposits.man),
+    officerLoan: pick((c) => c.officerLoan.man),
     fixedLiab: pick((c) => c.fixedLiab.man),
     totalLiab: tl,
     capital: eq.capital,
     retained: eq.retained,
     equity: eq.equity,
     totalLiabEquity: eq.totalLiabEquity,
+    diffMan: eq.diffMan,
     balanced: eq.balanced,
+  };
+}
+
+/** 合計の列は、月次 BS の締めがある年はそれを使う（資本・役員借入・差まで分かる） */
+function totalFromMonthly(m: MonthlyBsColumn): ReBsColumn {
+  const l = m.lines;
+  const est = new Set(m.estimated);
+  const one = (yenValue: number, ...keys: (typeof m.estimated)[number][]) =>
+    sourced(yenToMan(yenValue), keys.some((k) => est.has(k)) ? "estimated" : "derived");
+  const st = l.stLoan;
+  const fixedL = l.ltLoan + l.deposits + l.officerLoan;
+  const equity = m.totalEquity;
+  return {
+    propertyId: "_total",
+    label: `合計（${m.asOf}）`,
+    entity: null,
+    cash: one(l.cash, "cash"),
+    receivables: one(l.receivables, "receivables"),
+    currentAssets: one(l.cash + l.receivables),
+    building: one(l.building, "building"),
+    equipment: sourced(null, null, "建物に含む"),
+    land: one(l.land, "land"),
+    investments: one(l.lendToCorp, "lendToCorp"),
+    fixedAssets: one(l.building + l.land + l.lendToCorp),
+    totalAssets: one(m.totalAssets),
+    stLoan: one(st, "stLoan"),
+    payables: one(l.taxPayable, "taxPayable"),
+    currentLiab: one(st + l.taxPayable),
+    ltLoan: one(l.ltLoan, "ltLoan"),
+    deposits: one(l.deposits, "deposits"),
+    officerLoan: one(l.officerLoan, "officerLoan"),
+    fixedLiab: one(fixedL),
+    totalLiab: one(m.totalLiabilities),
+    capital: one(l.capital + l.ownerMoves, "capital", "ownerMoves"),
+    retained: one(l.retained + l.currentProfit, "retained", "currentProfit"),
+    equity: one(equity),
+    totalLiabEquity: one(m.totalLiabilities + equity),
+    diffMan: m.diff / 10_000,
+    balanced: m.diff === 0,
   };
 }
 
@@ -434,7 +437,7 @@ export const DEFAULT_RE_PL_OVERRIDES: RePlOverrides = {
       payablesMan: 0,
       depositsMan: 0,
       investmentsMan: 0,
-      capitalMan: 10,
+      capitalMan: null,
       retainedMan: null,
     },
     personal: {
@@ -456,6 +459,10 @@ export function composeReBusinessPl(args: {
   loans: RePlLoanLite[];
   mqBsCash?: RePlMqBsCash;
   overrides?: RePlOverrides;
+  /** 月次 BS の、その年の最後の列 */
+  monthly?: MonthlyBsColumn | null;
+  /** 元帳にある法人の償却（年・円）。台帳の耐用年数より優先 */
+  corporateAnnualDepYen?: number | null;
 }): ReBusinessPlModel {
   const {
     year,
@@ -468,10 +475,11 @@ export function composeReBusinessPl(args: {
   const taxRate = overrides.taxRate ?? DEFAULT_TAX_RATE;
   const notes: string[] = [
     "ゼミExcel準拠の事業BS・PL。MQ要素法・家計BSとは別ものさしです。",
-    "土地・建物按分と利息・元金は概算を含みます。確定申告・決算の代替ではありません。",
+    "利息・元金は返済表、償却は買った月からの月割りです。土地・建物按分は概算を含みます。確定申告・決算の代替ではありません。",
   ];
 
   const props = RE_PROPERTY_MASTER.filter((p) => {
+    if (Number(p.acquired.slice(0, 4)) > year) return false;
     if (entity === "combined") return true;
     return p.entity === entity;
   });
@@ -509,6 +517,10 @@ export function composeReBusinessPl(args: {
       }
       const h = classifyExpenseTxnHeuristic(t);
       if (h.isLoan) continue; // 元本は loan tracker
+      if (String(t.subcategory ?? "").includes("法人税")) {
+        acc.taxPaid += exp; // G の下。経費に入れない
+        continue;
+      }
       const b = expenseBucketToPl(h.bucket);
       acc[b] += exp;
     }
@@ -520,6 +532,7 @@ export function composeReBusinessPl(args: {
   for (const prop of props) {
     const acc = accByProp.get(prop.id) || emptyAcc();
     const propLoans = loansForProperty(prop.id, loans);
+    const filedDep = prop.entity === "corporate" ? args.corporateAnnualDepYen : null;
     plCols.push(
       buildPlForProperty(
         prop,
@@ -529,7 +542,8 @@ export function composeReBusinessPl(args: {
         year,
         acc,
         propLoans,
-        taxRate
+        taxRate,
+        filedDep
       )
     );
 
@@ -551,9 +565,11 @@ export function composeReBusinessPl(args: {
         year,
         propLoans,
         cashForProp,
+        plCols[plCols.length - 1]!.tax.man,
         isFirstOfEntity
           ? entOv
-          : { ...(entOv || {}), cashMan: null, capitalMan: null }
+          : { ...(entOv || {}), cashMan: null, capitalMan: null },
+        filedDep
       )
     );
   }
@@ -584,7 +600,12 @@ export function composeReBusinessPl(args: {
   }
 
   const totalPl = sumPlColumns(plCols, "合計", taxRate);
-  const totalBs = sumBsColumns(bsCols);
+  const totalBs = args.monthly ? totalFromMonthly(args.monthly) : sumBsColumns(bsCols);
+  notes.push(
+    args.monthly
+      ? "BS の合計は「月次BS」の締めです。物件ごとの列は簿価と借入だけで、資本と利益剰余金は出しません（差額で埋めない）。"
+      : "この年は期首の残高が無いので、純資産は「資産−負債」だけを出し、資本と利益剰余金は空のままです。"
+  );
   const ratios = computeRatios(totalBs, totalPl.cashFlow.man);
 
   if (props.some((p) => p.book?.allocation === "estimated")) {

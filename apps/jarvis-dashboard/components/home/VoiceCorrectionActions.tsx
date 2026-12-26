@@ -33,7 +33,7 @@ export default function VoiceCorrectionActions({ id }: { id: number }) {
 
   return (
     <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
-      {(["yes", "no", "later"] as VoiceVerdict[]).map((v) => (
+      {(["yes", "mark", "no", "later"] as VoiceVerdict[]).map((v) => (
         <button key={v} className={v === "yes" ? "btn primary" : "btn ghost"} disabled={pending} onClick={() => send(v)}>
           {VOICE_VERDICT[v].label}
         </button>

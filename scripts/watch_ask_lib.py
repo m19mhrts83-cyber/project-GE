@@ -130,6 +130,18 @@ class Picks:
         )
         return list(self._req("GET", q) or [])
 
+    def insert(self, ask_id: str, bot: str, item: str, choice: int, label: str) -> bool:
+        """答えを表へ入れる（ボタンの POST と同じ行）。もう入っている（主キー重複）時は False。"""
+        if not ASK_ID_RE.match(ask_id) or not CODE_RE.match(bot) or not CODE_RE.match(item):
+            raise ValueError("bad_ask")
+        try:
+            self._req("POST", "", {"ask_id": ask_id, "bot": bot, "item": item, "choice": choice, "choice_label": label[:80]})
+        except urllib.error.HTTPError as e:
+            if e.code == 409:
+                return False
+            raise
+        return True
+
     def mark_delivered(self, ask_id: str, note: str, at_iso: str) -> dict[str, Any] | None:
         """届けた印を付けた行（choice・choice_label 入り）。もう届け済み・無い時は None。"""
         if not ASK_ID_RE.match(ask_id):
@@ -144,7 +156,7 @@ class Picks:
 ANSWERED = "✅ 回答済み"
 WITHDRAWN = "⏹ 取り下げ"
 REACT = {"answered": ":white_check_mark:", "withdrawn": ":black_square_for_stop:"}
-VIA = {"button": "ボタン", "reply": "返信"}
+VIA = {"button": "ボタン", "reply": "返信", "item": "アイテムで回答"}
 
 
 def ledger_path(env: Mapping[str, str] | None = None) -> Path:
@@ -188,8 +200,17 @@ class Ledger:
                 continue
             if rec.get("event") == "sent":
                 out[aid] = {**rec, "state": "open"}
+            elif aid in out and rec.get("event") == "digested":
+                # まとめ DM に載せた（2026-12-19）。ref は まとめ DM のもの
+                out[aid] = {**out[aid], "queued": False, "digest_id": rec.get("digest_id"), "letter": rec.get("letter"), "ref": rec.get("ref") or ""}
             elif aid in out and rec.get("event") in ("answered", "withdrawn"):
                 out[aid] = {**out[aid], "state": rec["event"], "last": rec}
+            elif aid in out and rec.get("event") == "item_choice":
+                # アイテムでの答えが Slack の選択肢の何番に当たるか（比べるためだけ・アイテム567）
+                out[aid] = {**out[aid], "item_choice": rec.get("choice")}
+            elif aid in out and rec.get("event") == "noted":
+                # 両側の答えの突き合わせ（2026-12-20・アイテム567）。印の下に 1 行足す
+                out[aid] = {**out[aid], "last": {**(out[aid].get("last") or {}), "note": rec.get("note") or ""}, "noted": rec.get("kind") or "note"}
         return out
 
     def find(self, ask_id: str | None = None, bot: str | None = None, item: str | None = None) -> dict[str, Any] | None:
@@ -220,6 +241,138 @@ def marked_text(ask: dict[str, Any], state: str, *, choice: int | None = None, l
     if state == "withdrawn":
         lines.append("（もう答えなくて大丈夫です）")
     return "\n".join(x for x in lines if x)
+
+
+# ---------------------------------------------------------------- まとめ通知（2026-12-19・アイテム554）
+# 判断 DM は既定で待ち行列（queue.jsonl）に積み、30分ごとに scripts/watch_ask_digest.py が 1 通にまとめて送る。
+
+DIGEST_MAX = 5
+DIGEST_QUIET_FROM = 23  # 23:00〜7:00 は送らない
+DIGEST_QUIET_UNTIL = 7
+LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+class Queue:
+    """まとめ待ちの索引。1 行 1 出来事の JSONL（queue＝積む／dequeue＝外す）。問いの中身は台帳 sent.jsonl にある。"""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path or ledger_path().parent / "queue.jsonl"
+
+    def _append(self, rec: dict[str, Any]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+    def enqueue(self, ask_id: str, bot: str, item: str) -> None:
+        self._append({"event": "queue", "ask_id": ask_id, "bot": bot, "item": item, "at": now_iso()})
+
+    def dequeue(self, ask_id: str, reason: str) -> None:
+        self._append({"event": "dequeue", "ask_id": ask_id, "reason": reason, "at": now_iso()})
+
+    def pending(self) -> list[dict[str, Any]]:
+        """まだ外れていない物を、積んだ順（古い順）で。"""
+        order: dict[str, dict[str, Any]] = {}
+        if not self.path.is_file():
+            return []
+        for raw in self.path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                rec = json.loads(raw)
+            except ValueError:
+                continue
+            aid = rec.get("ask_id")
+            if not isinstance(aid, str):
+                continue
+            if rec.get("event") == "queue":
+                order.pop(aid, None)
+                order[aid] = rec
+            elif rec.get("event") == "dequeue":
+                order.pop(aid, None)
+        return list(order.values())
+
+
+def supersede(ledger: Ledger, queue: Queue, bot: str, item: str, keep: str | None = None) -> list[str]:
+    """同じボット・アイテムの、まだ送っていない古い問いを外す（新しい方だけ残す）。外した ask_id を返す。"""
+    asks = ledger.asks()
+    out = []
+    if item == "test":  # 試し（--item test）は別々の問いなので置き換えない
+        return out
+    for q in queue.pending():
+        aid = q["ask_id"]
+        if aid == keep or q.get("bot") != bot or q.get("item") != item:
+            continue
+        if asks.get(aid, {}).get("state") == "open":
+            ledger.append({"ask_id": aid, "event": "withdrawn", "at": now_iso(), "via": "digest", "reason": "同じアイテムの新しい問いに置き換え"})
+        queue.dequeue(aid, "superseded")
+        out.append(aid)
+    return out
+
+
+def ask_tag(ask: dict[str, Any]) -> str:
+    """行の頭の名前（どのボットのどのアイテムか）。例 大佐337／大佐試し。"""
+    item = str(ask.get("item") or "")
+    return f"{ask.get('bot_name') or ask.get('bot')}{'試し' if item == 'test' else item}"
+
+
+def ask_question(ask: dict[str, Any]) -> str:
+    q = ask.get("question")
+    if q:
+        return str(q)
+    return re.sub(r"^【[^】]*】", "", str(ask.get("title") or "")).strip()
+
+
+def _option_line(ask: dict[str, Any]) -> str:
+    rec = ask.get("recommend")
+    return " ".join(f"{i}{o}{'⭐' if rec == i else ''}" for i, o in enumerate(ask.get("options") or [], 1))
+
+
+def render_digest(entries: list[dict[str, Any]]) -> str:
+    """まとめ DM の文。entries は letter 付きの ask（state・last も見る）。答え済みの行は ✅、取り下げは ⏹。"""
+    entries = sorted(entries, key=lambda a: str(a.get("letter") or ""))
+    all_test = all(str(a.get("item")) == "test" for a in entries)
+    lines = [f"【判断まとめ {len(entries)}件{'・試し' if all_test else ''}】"]
+    open_letters = []
+    for a in entries:
+        head = f"{a.get('letter')} {ask_tag(a)} {ask_question(a)}"
+        st = a.get("state", "open")
+        if st == "answered":
+            last = a.get("last") or {}
+            ch = last.get("choice")
+            opts = a.get("options") or []
+            pick = f"{ch}{opts[ch - 1]}" if isinstance(ch, int) and 1 <= ch <= len(opts) else str(last.get("label") or "")
+            if last.get("via") == "item":
+                pick = f"✅アイテムで回答済み{'：' + pick if pick else ''}"
+            note = str(last.get("note") or "")
+            lines += [f"{'⚠' if note.startswith('⚠') else '✅'} {head}", f"  → {pick}"] + ([f"  {note.lstrip('⚠ ')}"] if note else [])
+        elif st == "withdrawn":
+            reason = (a.get("last") or {}).get("reason") or ""
+            lines += [f"⏹ {head}", f"  取り下げ{'：' + reason if reason else ''}"]
+        else:
+            lines += [head, f"  {_option_line(a)}"]
+            open_letters.append(str(a.get("letter")))
+    if open_letters:
+        ex = " ".join(f"{l}{i}" for i, l in enumerate(open_letters[:2], 1))
+        lines.append(f"→ 「{ex}」で返信（音声OK・一部だけでも可）")
+    return "\n".join(lines)
+
+
+def digest_entries(ledger: Ledger, digest_id: str) -> list[dict[str, Any]]:
+    return [a for a in ledger.asks().values() if a.get("digest_id") == digest_id]
+
+
+def render_digest_for(ledger: Ledger, ask: dict[str, Any], state: str, *, choice: int | None = None, label: str = "", reason: str = "", via: str = "", note: str = "") -> str:
+    """この問いを state にした後の、まとめ DM 全体の文。"""
+    entries = []
+    for a in digest_entries(ledger, str(ask.get("digest_id"))):
+        if a["ask_id"] == ask["ask_id"]:
+            last = {"choice": choice, "label": label, "via": via, "note": note} if state == "answered" else {"reason": reason}
+            a = {**a, "state": state, "last": last}
+        entries.append(a)
+    return render_digest(entries)
+
+
+def in_quiet_hours(now: float | None = None) -> bool:
+    h = time.localtime(time.time() if now is None else now).tm_hour
+    return h >= DIGEST_QUIET_FROM or h < DIGEST_QUIET_UNTIL
 
 
 Runner = Any  # subprocess.run と同じ形（テストで差し替える）
@@ -256,9 +409,21 @@ def apply_mark(
         what = f"{last.get('choice') or ''} {last.get('label') or last.get('reason') or ''}".strip()
         return "already", f"もう印あり（{ask.get('state')}{'：' + what if what else ''}）"
     ref = str(ask.get("ref") or "")
+    if ask.get("queued") and not ref:
+        # まとめ DM に載せる前（待ち行列の中）。送らずに外すだけ
+        rec_q: dict[str, Any] = {"ask_id": ask["ask_id"], "event": state, "at": now_iso(), "via": via}
+        rec_q.update({"choice": choice, "label": label} if state == "answered" else {"reason": reason})
+        if dry_run:
+            return "dry_run", "まとめにまだ載せていない問い。待ち行列から外す"
+        ledger.append(rec_q)
+        Queue(ledger.path.parent / "queue.jsonl").dequeue(ask["ask_id"], state)
+        return "marked", "まとめに載せる前だったので、待ち行列から外した"
     if not ref.startswith("slack:"):
         return "no_ref", "送った DM の参照が台帳に無い（この仕組みより前の DM か、送信が失敗した）"
-    text = marked_text(ask, state, choice=choice, label=label, via=via, reason=reason)
+    if ask.get("digest_id"):
+        text = render_digest_for(ledger, ask, state, choice=choice, label=label, reason=reason, via=via)
+    else:
+        text = marked_text(ask, state, choice=choice, label=label, via=via, reason=reason)
     if dry_run:
         return "dry_run", text
     runner = runner or subprocess.run
@@ -283,3 +448,38 @@ def apply_mark(
         rec["react_error"] = rmsg[:200]
     ledger.append(rec)
     return "marked", "DM を直した" + ("" if rok else f"（リアクションは失敗：{rmsg}）")
+
+
+def annotate(ledger: Ledger, ask: dict[str, Any], note: str, kind: str, *, runner: Runner = None, dry_run: bool = False) -> tuple[str, str]:
+    """答え済みの問いの印の下に 1 行（note）を足す（DM の編集。新しい投稿はしない）。台帳に noted を残す。
+
+    返り値 (結果, 説明)。結果は noted / already / no_ref / dry_run / edit_failed。
+    """
+    if ask.get("noted"):
+        return "already", "もう書き足し済み"
+    ref = str(ask.get("ref") or "")
+    rec = {"ask_id": ask["ask_id"], "event": "noted", "kind": kind, "note": note, "at": now_iso()}
+    if not ref.startswith("slack:"):
+        if not dry_run:
+            ledger.append(rec)
+        return "no_ref", "DM に載せていない問い（台帳にだけ残す）"
+    last = ask.get("last") or {}
+    if ask.get("digest_id"):
+        text = render_digest_for(ledger, ask, "answered", choice=last.get("choice"), label=str(last.get("label") or ""), via=str(last.get("via") or ""), note=note)
+    else:
+        text = marked_text(ask, "answered", choice=last.get("choice"), label=str(last.get("label") or ""), via=str(last.get("via") or "")) + f"\n{note}"
+    if dry_run:
+        return "dry_run", text
+    import tempfile
+
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", prefix="watch-ask-note-", delete=False, encoding="utf-8") as f:
+        f.write(text)
+        path = f.name
+    try:
+        ok, msg = _orca(["edit", ref, "--text-file", path], runner or subprocess.run)
+    finally:
+        os.unlink(path)
+    if not ok:
+        rec["edit_error"] = msg[:200]
+    ledger.append(rec)  # 失敗しても二度は試さない（台帳に残す）
+    return ("noted", "DM に 1 行足した") if ok else ("edit_failed", f"DM を直せなかった：{msg}")

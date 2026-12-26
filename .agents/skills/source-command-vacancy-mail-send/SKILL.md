@@ -85,3 +85,18 @@ cd ~/git-repos/215_kamiooya/C1_cursor/mail_automation
 - 新しいスクリプトやフォルダを勝手に増やさない。
 - Excel / MD の正本を git-repos 側だけで書き換えない（正本は OneDrive）。
 - 通信／OneDrive が不安定そうなときは `send-mail-excel-network-confirm.mdc` に従い、送る前に一文確認する。
+
+## 人に渡す時に変える所
+
+- 物件名・シート名（既定 `G2`）… 相手の物件に直す
+- 管理会社の一覧と送信文の正本 … 相手のクラウドのフォルダ。`215_kamiooya/C1_cursor/mail_automation/sync_vacancy_mail_data.sh` の写し元も直す
+- 本文にある OneDrive の絶対パスの例 … 作った人の Mac の場所。相手の場所に直す
+- 送信元の Gmail … 変数 `GMAIL_CREDENTIALS_PATH`・`GMAIL_TOKEN_PATH` で相手の認可ファイルを指す
+- 相手先の会社名・メールアドレス … 一覧の Excel だけに置く（リポには置かない）
+
+## 入れる物の一覧
+
+- Python（`~/selenium_env/venv`）と `215_kamiooya/C1_cursor/mail_automation/requirements.txt`
+- Gmail API の認可（手順は同じフォルダの `README_Gmail_API_Setup.md`。中身の型は書かない）
+- 管理会社の一覧（Excel）と送信文（Markdown）
+- 送信前に件名・件数を見て了承する人

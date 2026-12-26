@@ -46,7 +46,7 @@ def finished_time(value: Any) -> datetime | None:
     if not isinstance(value, str):
         return None
     try:
-        parsed = datetime.fromisoformat(value)
+        parsed = datetime.fromisoformat(value[:-1] + '+00:00' if value.endswith('Z') else value)
         return parsed.astimezone(JST) if parsed.tzinfo else None
     except ValueError:
         return None

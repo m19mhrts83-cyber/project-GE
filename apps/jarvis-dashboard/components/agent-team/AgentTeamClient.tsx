@@ -31,6 +31,7 @@ import AgentTeamIntro from "@/components/agent-team/builder/AgentTeamIntro";
 import OrgMotion from "@/components/agent-team/builder/OrgMotion";
 import RoomLedgerPanel from "@/components/agent-team/RoomLedgerPanel";
 import ChroniclePanel from "@/components/agent-team/ChroniclePanel";
+import PhoneFold from "@/components/agent-team/PhoneFold";
 import { ledgerCountsByRoom, type RoomLedger } from "@/lib/agentRoomLedger";
 import type { OrgSkeleton } from "@/lib/agentOrg";
 
@@ -425,6 +426,11 @@ export default function AgentTeamClient({
       }
       // 見方の名前そのまま（#perms・#ops・#map など）でも開ける。社員ページの「…で一覧」から来る
       const named = (TAB_GROUPS.flatMap((g) => g.views.map((v) => v.id)) as string[]).includes(hash.slice(1)) ? (hash.slice(1) as Tab) : undefined;
+      // ページ上部の飛び先（組織図・社員一覧・年代記）は「AIエージェント」の見方にある
+      if (["#fold-org", "#fold-ledger", "#fold-list", "#fold-chronicle"].includes(hash)) {
+        setTab("ai");
+        return;
+      }
       const target = hash.startsWith("#genre-") ? "genre" : named;
       if (!target) return;
       if (hash.startsWith("#genre-")) {
@@ -517,6 +523,32 @@ export default function AgentTeamClient({
     }
     return sortAgents(list);
   }, [agents, statusFilter, deptFilter, genreFilter, tab]);
+
+  // 一覧は部門ごとの見出し行で折りたためる。スマホ幅では最初は全部閉じる
+  const [collapsedDepts, setCollapsedDepts] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 700px)").matches) {
+      setCollapsedDepts(new Set(departments.map((d) => d.id)));
+    }
+  }, [departments]);
+  const toggleDept = (id: string) =>
+    setCollapsedDepts((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const filteredByDept = useMemo(() => {
+    const out: { dept: AgentTeamDept; rows: AgentTeamAgent[] }[] = [];
+    for (const d of departments) {
+      const rows = filtered.filter((a) => a.department_id === d.id);
+      if (rows.length) out.push({ dept: d, rows });
+    }
+    const known = new Set(departments.map((d) => d.id));
+    const rest = filtered.filter((a) => !known.has(a.department_id));
+    if (rest.length) out.push({ dept: { id: "—", name: "部門未設定" } as AgentTeamDept, rows: rest });
+    return out;
+  }, [filtered, departments]);
 
   const byDept = useMemo(() => {
     const map = new Map<string, AgentTeamAgent[]>();
@@ -917,15 +949,22 @@ export default function AgentTeamClient({
 
           <p className="at-hint">{flowforgeNote}</p>
 
-          <section className="home-section">
-            <div className="home-section-head">
-              <h2 style={{ fontSize: "1.08rem", margin: 0 }}>組織図（{departments.length}室）</h2>
-            </div>
-            <OrgMotion org={org} agents={agents} departments={departments} orcaBots={orcaBots} flowSummaries={flowSummaries} onAdvisorTab={(t) => setTab(t as Tab)} ledgerCounts={ledgerCountsByRoom(ledger)} {...ORG_LABELS} />
-          </section>
+          <PhoneFold id="fold-org" title={`組織図（${departments.length}室）`} hint="室ごとの社員の並び">
+            <section className="home-section">
+              <div className="home-section-head">
+                <h2 style={{ fontSize: "1.08rem", margin: 0 }}>組織図（{departments.length}室）</h2>
+              </div>
+              <OrgMotion org={org} agents={agents} departments={departments} orcaBots={orcaBots} flowSummaries={flowSummaries} onAdvisorTab={(t) => setTab(t as Tab)} ledgerCounts={ledgerCountsByRoom(ledger)} {...ORG_LABELS} />
+            </section>
+          </PhoneFold>
 
-          {ledger ? <RoomLedgerPanel ledger={ledger} /> : null}
+          {ledger ? (
+            <PhoneFold id="fold-ledger" title="室の台帳" hint="設計の変更の履歴">
+              <RoomLedgerPanel ledger={ledger} />
+            </PhoneFold>
+          ) : null}
 
+          <PhoneFold id="fold-list" title="社員一覧" hint="部門ごとに開いて見る">
           <section className="home-section">
             <div className="home-section-head">
               <h2 style={{ fontSize: "1.08rem", margin: 0 }}>一覧</h2>
@@ -991,8 +1030,22 @@ export default function AgentTeamClient({
                     <th>フロー</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {filtered.map((a) => (
+                {filteredByDept.map(({ dept, rows }) => {
+                  const folded = collapsedDepts.has(dept.id);
+                  return (
+                    <tbody key={dept.id}>
+                      <tr className="at-dept-row">
+                        <th colSpan={11} scope="colgroup">
+                          <button type="button" className="at-dept-btn" aria-expanded={!folded} onClick={() => toggleDept(dept.id)}>
+                            <span aria-hidden>{folded ? "▸" : "▾"}</span>
+                            {dept.id} {dept.name}
+                            <small>{rows.length}人</small>
+                          </button>
+                        </th>
+                      </tr>
+                      {folded ? null : (
+                        <>
+                  {rows.map((a) => (
                     <tr key={a.id}>
                       <td>
                         <Link href={`/agent-team/${a.id}`}>{a.id}</Link>
@@ -1050,12 +1103,21 @@ export default function AgentTeamClient({
                       </td>
                     </tr>
                   ))}
-                </tbody>
+                        </>
+                      )}
+                    </tbody>
+                  );
+                })}
               </table>
             </div>
           </section>
+          </PhoneFold>
 
-          {ledger ? <ChroniclePanel ledger={ledger} /> : null}
+          {ledger ? (
+            <PhoneFold id="fold-chronicle" title="年代記" hint="チームの歴史">
+              <ChroniclePanel ledger={ledger} />
+            </PhoneFold>
+          ) : null}
         </>
       ) : null}
 

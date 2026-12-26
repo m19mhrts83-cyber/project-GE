@@ -1203,7 +1203,7 @@ def main() -> int:
         rc = run_step(
             "mail_action_slack",
             [exe, str(MAIL_ACTION_SLACK), "--from-triage", "--limit", "5", "--morning"],
-            timeout=120,
+            timeout=300,  # 子のロック待ち（120秒）＋投稿の時間
             dry_run=args.dry_run,
         )
         results["steps"]["mail_action_slack"] = rc
@@ -1508,6 +1508,18 @@ def main() -> int:
                 rc_m = subprocess.call([exe, str(mac_kpi_py), "--push"], cwd=str(REPO), timeout=180,
                                        stdout=subprocess.DEVNULL)
                 results["steps"]["kpi_mac_push"] = rc_m
+            # KPI タブ「判断の量」（アイテム580）: Orca の問い・答え・待ち・おすすめ通りの率を日ごとに写す（読むだけ）
+            dv_py = REPO / "scripts" / "jarvis_kpi_decision_volume.py"
+            if dv_py.is_file():
+                rc_dv = subprocess.call([exe, str(dv_py), "--push"], cwd=str(REPO), timeout=300,
+                                        stdout=subprocess.DEVNULL)
+                results["steps"]["kpi_decision_volume"] = rc_dv
+            # KPI タブ「Todoist の件数」（アイテム591）: 残り・新規・処置・期日切れを日ごとに写す（読むだけ）
+            td_py = REPO / "scripts" / "jarvis_kpi_todoist_daily.py"
+            if td_py.is_file():
+                rc_td = subprocess.call([exe, str(td_py), "--push"], cwd=str(REPO), timeout=240,
+                                        stdout=subprocess.DEVNULL)
+                results["steps"]["kpi_todoist_daily"] = rc_td
             # KPI タブ「人に渡せる作り」（アイテム455）: 毎日数えて写す。月曜は週の報告（悪化した時だけ Slack）
             port_py = REPO / "scripts" / "jarvis_portability_scan.py"
             if port_py.is_file():
@@ -1517,6 +1529,12 @@ def main() -> int:
     except Exception as e:
         print(f"# zaim morning extras failed: {e}", file=sys.stderr)
         results["steps"]["zaim_refresh_queue"] = -1
+
+    # 6c. KPI ボード「質問」の週の数字（アイテム650）: 済んだ週をまだ数えていない時だけ数える（読むだけ・投稿しない）
+    qk_py = REPO / "scripts" / "jarvis_kpi_question_weekly.py"
+    if qk_py.is_file():
+        results["steps"]["kpi_question_weekly"] = run_step(
+            "kpi_question_weekly", [exe, str(qk_py), "--push", "--if-due"], timeout=600, dry_run=args.dry_run)
 
     # 7. WeStudy Drive 添付の取りこぼし（日曜 08:00 失敗／Mac スリープ時）
     if westudy_gdrive_needs_catchup():

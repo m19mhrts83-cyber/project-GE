@@ -49,7 +49,7 @@ def fetch_mufg_nav(code: str, refresh: bool = False) -> tuple[str, pd.DataFrame]
 
 
 def parse_weights(spec: str) -> dict[str, float]:
-    """'252653:2,252634:1' → 合計 1 の割合。"""
+    """'000001:5,000002:5' → 合計 1 の割合。"""
     raw: dict[str, float] = {}
     for part in spec.split(","):
         code, _, w = part.strip().partition(":")

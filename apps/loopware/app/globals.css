@@ -247,6 +247,10 @@ main {
   margin-bottom: 12px;
 }
 
+/* ホーム: 最初のカードが「今日の仕分け」の札に接しないように間を空ける */
+.hub-home > a.nav-card:first-of-type { margin-top: 12px; }
+.hub-home .nav-card > svg { flex-shrink: 0; }
+
 .nav-card .ico {
   width: 40px;
   height: 40px;
@@ -727,6 +731,16 @@ textarea::placeholder {
 }
 
 .topnav-pages::-webkit-scrollbar { display: none; }
+
+/* 右に続きがある印（フェード＋›）。続きがあるときだけ .more が付く */
+.topnav-pages-wrap { position: relative; }
+.topnav-pages-wrap.more::after {
+  content: "›";
+  position: absolute; right: 0; top: 6px; bottom: 8px; width: 32px;
+  display: flex; align-items: center; justify-content: flex-end; padding-right: 6px;
+  color: var(--ink); font-size: var(--fs-lg, 18px); font-weight: 700; pointer-events: none;
+  background: linear-gradient(to right, rgba(10, 16, 25, 0), rgba(10, 16, 25, 0.95) 70%);
+}
 
 .topnav-pages a {
   flex: none;
@@ -2331,21 +2345,38 @@ main.wk-main { max-width: 600px; }
 /* 固定帯の高さぶんだけ下を空ける（main の大きな下余白は使わない）。1件も選んでいない間は帯が小さいので余白も小さく */
 main.all-main { padding-bottom: 0; }
 .all-wrap.idle { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
-.all-head { display: grid; gap: 10px; padding: 14px; }
-.all-total { display: flex; align-items: baseline; gap: 6px; }
+/* 上の操作は低くまとめて、最初の判断カードを早く出す。重要度・重さ・並べ替えは押して開く */
+.all-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px; }
+.all-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.all-active { font-size: var(--fs-sm); font-weight: 700; color: var(--accent); }
+.all-filter { display: flex; gap: 6px; min-width: 0; }
+.all-filter > .all-chips:first-child { flex: 1; min-width: 0; }
+.all-more-toggle { flex: none; }
+.all-more { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.all-more[hidden] { display: none; }
+.all-more > .all-chips { max-width: 100%; }
+/* 狭い幅ではジャンルを見える幅に残すため、開くボタンの文字を短くする */
+@media (max-width: 520px) { .all-more-long { display: none; } }
 .all-total b { font-size: var(--fs-xl); line-height: 1; }
 .all-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
 .all-chips .chip { flex: none; min-height: 40px; padding: 0 12px; border-radius: 20px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font-size: var(--fs-sm); }
 .all-chips .chip.on { background: var(--accent-soft); border-color: var(--accent); font-weight: 700; }
-.all-quick { display: grid; gap: 8px; }
-.all-quick button { min-height: 44px; }
+.all-quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.all-quick button { min-height: 44px; padding: 0 12px; }
+.all-quick button:first-child { grid-column: 1 / -1; }
+@media (min-width: 980px) {
+  .all-head { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px; }
+  .all-quick { display: flex; }
+  .all-filter, .all-more { grid-column: 1 / -1; }
+  .all-filter .all-chips .chip { padding: 0 9px; }
+}
 .all-row { display: grid; gap: 8px; padding: 12px; border-left: 4px solid var(--line); }
 .all-row.lv3 { border-left-color: #ff6b6b; }
 .all-row.lv2 { border-left-color: #f0b84a; }
 .all-row.picked { outline: 2px solid var(--accent); }
 .all-main-btn { display: flex; gap: 10px; align-items: flex-start; text-align: left; background: none; border: 0; padding: 0; color: inherit; min-height: 44px; width: 100%; }
 .all-lv { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-size: var(--fs-sm); font-weight: 700; background: var(--surface-2); }
-.all-lv.lv3 { background: #ff6b6b; color: #fff; }
+.all-lv.lv3 { background: var(--badge-red); color: #fff; }
 .all-lv.lv2 { background: #f0b84a; color: #1a1a1a; }
 .all-tt { display: grid; gap: 2px; min-width: 0; }
 .all-tt b { font-size: var(--fs-base); line-height: 1.4; overflow-wrap: anywhere; }
@@ -2411,15 +2442,17 @@ button.primary:disabled,
 .vexpand { flex: none; min-height: 44px; padding: 0 10px; display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-muted); }
 .vexpand.close { align-self: flex-end; min-height: 36px; }
 
+/* 赤バッジ用の濃い赤（白文字 4.5:1 以上。#d93636 = 4.63:1）。文字色・縁の赤 #ff6b6b は別用途のまま */
+:root { --badge-red: #d93636; }
 /* タブの残り件数バッジ（2026-11-25） */
 .segn a { gap: 6px; font-size: var(--fs-sm); padding: 0 4px; text-align: center; }
-.seg-badge { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; display: inline-grid; place-items: center; font-size: var(--fs-sm); font-weight: 700; background: #ff6b6b; color: #fff; }
+.seg-badge { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; display: inline-grid; place-items: center; font-size: var(--fs-sm); font-weight: 700; background: var(--badge-red); color: #fff; }
 .seg-badge.zero { background: var(--positive); color: var(--on-accent); }
 
 .wk-section > .wk-head { position: sticky; top: var(--nav-h); z-index: 6; }
 
 /* ハブ：各項目の残り対応バッジと全体の合計 */
-.hub-badge { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; display: inline-grid; place-items: center; font-size: var(--fs-sm); font-weight: 700; background: #ff6b6b; color: #fff; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.hub-badge { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; display: inline-grid; place-items: center; font-size: var(--fs-sm); font-weight: 700; background: var(--badge-red); color: #fff; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .hub-badge.zero { background: transparent; border: 1px solid var(--positive); color: var(--positive); font-size: var(--fs-sm); }
 .hub-badge.wait { background: var(--surface); border: 1px solid var(--line); opacity: 0.75; }
 .hub-summary { padding: 14px 16px; margin: 12px 0; }
@@ -2461,6 +2494,30 @@ button.primary:disabled,
 @keyframes undoShrink { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
 /* デスクのスマホ用の部品（PC では出さない・行の枠は無いのと同じ） */
+/* 判断デスクの二列（PC幅 1100px〜だけ。それ以下は1列のまま・見た目は変えない） */
+.desk-main { display: contents; }
+.desk-side { display: none; }
+@media (min-width: 1100px) {
+  main:has(.desk-split) { max-width: 980px; }
+  .desk.desk-split { grid-template-columns: minmax(0, 560px) 340px; column-gap: 40px; align-items: start; justify-content: center; }
+  .desk-split .desk-main { display: grid; gap: 14px; min-width: 0; }
+  .desk-split .desk-top .jar { display: none; }
+  .desk-side { display: grid; gap: 14px; position: sticky; top: calc(var(--nav-h, 56px) + 18px); padding-top: 6px; opacity: 0.92; }
+  .side-box { display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.02); }
+  .jar.lg { flex-direction: column; align-items: stretch; gap: 10px; }
+  .jar.lg .jar-glass { width: 100%; height: 140px; gap: 4px; padding: 8px; }
+  .jar.lg .jar-glass .bead { width: 12px; height: 12px; }
+  .jar.lg .jar-legend { grid-auto-flow: column; justify-content: start; align-items: center; gap: 12px; }
+  .jar.lg .jar-legend b { font-size: var(--fs-xl); }
+  .side-recent { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .side-recent a { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border-radius: 10px; color: inherit; text-decoration: none; }
+  .side-recent a:hover { background: rgba(255, 255, 255, 0.05); }
+  .side-recent .bead { margin-top: 6px; flex: none; }
+  .side-txt { display: grid; gap: 1px; min-width: 0; }
+  .side-subj { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .side-meta { font-size: var(--fs-xs); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
 .desk-act-row { display: contents; }
 .desk-act-key, .m-only, .desk-progress, .desk-lead, .desk-chips, .desk-more-btn, .swipe-guide, .home-today { display: none; }
 .desk-more { display: contents; }
@@ -2471,6 +2528,8 @@ button.primary:disabled,
 }
 
 @media (max-width: 640px) {
+  /* ホームのカード: 説明文が枠の縁や上の札に接しないように余白を取る */
+  .hub-home .nav-card { gap: 10px; padding: 12px; }
   /* 判断デスク（2026-12-05 試作）: 下の固定バーを2段に。上段 返信する・見送る・迷う 56px／下段 ToDo・回答不要 44px */
   .desk { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
   .desk.has-card .desk-top { display: none; }

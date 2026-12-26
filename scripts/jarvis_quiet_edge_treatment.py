@@ -23,7 +23,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -130,7 +130,7 @@ def upsert(
         "label": label or label_for(session_no),
         "status": status,
         "scheduled_at": at,
-        "updated_at": datetime.utcnow().isoformat() + "Z",
+        "updated_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z",
     }
     if note is not None:
         row["note"] = note

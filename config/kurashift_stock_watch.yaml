@@ -35,6 +35,9 @@ position:
   stop_from_cost_pct: null        # null = thresholds.sell_drawdown_pct
 
 propose:
+  # 2026-12-24: false。12/13 決定4「メガ企業の押し目は観察リスト＋1社メモだけ・売買ルールは走らせない」。
+  # Theme 下書きと Todoist [提案] を自動で作らない。再開は松野さんの了承後に true。
+  enabled: false
   max_themes: 3
   min_score: 0.55
   exclude_themes:

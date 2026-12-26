@@ -14,7 +14,7 @@ NOW = datetime(2026, 11, 25, 19, 30, tzinfo=timezone(timedelta(hours=9)))
 def row(tid: str) -> dict:
     return {
         "n": 1, "task_id": tid, "title": f"タスク{tid}", "labels": ["x"], "confidence": "low", "streak_days": 2,
-        "evidence": [{"folder": "P01_相手", "path": "/Users/secret/5.やり取り.md", "subject": "件名", "mtime": "2026-11-24T10:00:00+09:00"}],
+        "evidence": [{"folder": "P01_相手", "path": "/Users/secret/5.やり取り.md", "subject": "件名", "at": "2026-11-24T10:00:00+09:00"}],
     }
 
 

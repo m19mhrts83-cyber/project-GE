@@ -1,8 +1,56 @@
 # 318 PROGRESS
 
+## 答え待ちDMを1日1件に（2026-12-23・松野さん決定・アイテム380）— PR レビュー待ち
+
+- 松野さん12/23の決定「DMのまま1日1件に減らす」: `config/todoist_318_watch_ask.yaml` の `per_day` を 3 → 1（【差し替え】の行）。待ちの古い順に1件
+- 1件の日は題に記号を付けない（`【318 Todoist消化係：アイテム380】…`）。2件以上にした時だけ A・B… が付く
+- 返事待ちが `max_pending` を超える日は送らない・`hold_after_days` で週次へ、は今のまま
+- 返事読みの穴を直した: `orca slack post` がすぐ返す ref は仮（`…::post-<uuid>`）で、送った回のチャットの中でしか使えない。別の回の `watch_send.py replies` では「That ref names no post of this bot's.」で読めなかった（12/18・12/20・12/21・12/22 に計6通）
+  - `send` の直後に DM の一覧（`orca slack read slack:T…:D…`）を読み、問いIDが載った投稿の本当の ref（`…::<ts>`）に置き換えて保存する（3回まで待って読み直す。読めない時は仮のまま残し、次の `replies` が直す）
+  - `replies` も読む前に同じ置き換えをする。元の仮の ref は `ref_queued` に残す
+- 今ある仮の ref は 12/14〜12/23 の 20 通を、Slack の DM 一覧の問いIDで突き合わせて置き換えた（控え `.jarvis_state/todoist_318/watch_sent.json.bak-20261223`・残り0）
+- テスト: 1日1件（古い順・記号なし）／send 直後の置き換え／別の回の replies での置き換えの3件
+
+## 松野さんの答えの反映（2026-12-21・アイテム520）
+
+- U2・U3・U6・U7 すべて A（owner_decisions 2936〜2939）。段階は運用確認。#consult は件数1行（答えは DM が主）。n13〜n15 確定。① の材料はラス隊長の Orca 定時で処理（CLAUDE.md §6c）。
+- 残り（大佐）: Orca 定時「318 ①の材料の処理」の登録（prompt 案は CLAUDE.md §6c）。
+
+## 社員の具体化・流れ図の実物照合（2026-12-21・アイテム520）
+
+- 作り直さない（毎朝10:30の本番が既にある）。試運転は既存の `run --dry-run` を state の写しで1回: success・書き込み0・本番の履歴は不変。
+- flow.json を16工程・25接続で埋めた（n13〜n15 は仮置き）。決まり済み D1〜D4、本人に聞く事 U1〜U3・U6・U7。照合テスト `scripts/tests/test_todoist_318_flow.py`。
+- 残り: U2（登記の段階）・U3（② の知らせ方の重なり）・U6（n13〜n15 を正式な工程にするか・大佐一覧の使い道）・U7（① の材料を誰が処理するか）の本人判断。
+
+## 答え待ちDMの滞留制御（2026-12-19）
+
+- 新規DMは送信済み未回答が `max_pending` 件を超えた日は見送り。その日の再実行でも再開しない。見送りは標準出力に1行だけ（Slackへ追加報告しない）。未送信の queued は件数に含めず、送信印と履歴を突き合わせる。
+- `hold_after_days` × 24時間で週次へ。既存の `weekly_handoff` → 312「今週の9件」の候補に「DM未回答（週次で判断）」と表示。旧 hold も移行し、問いIDは維持して再DMしない。返信取込後は週次候補から外す。
+- 定時の手順は **replies → send**（先に回答を取り込む）。`check` は未送信がなくても未回答の投稿参照があれば起動し、見送り中・週次移行後も返信を確認する。返信先の参照を日数で削除しない。
+- マージ後にラス隊長が既存の定時の prompt を次へ差し替える（このPRでは本番の定時は変更・実行しない）:
+  `python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py replies と send を順に実行する。見送り・対象なしは内部ログのみでSlack報告不要。エラーは既存の障害経路で扱う。`
+- 設定の正本は `config/todoist_318_watch_ask.yaml`（`max_pending: 10`／`hold_after_days: 3`、両方に【差し替え】）。送信・Todoist close・削除を伴う実地試験は行わない。
+
 更新: 2026-11-23（①自律実行・既定オフ → 同日 06:00 に 4 フラグを有効化し 10:30 を 318 へ移管）
 
-## 答え待ちDMをボットの道へ乗せ替え（2026-12-09・大佐の見立て）— PR レビュー待ち
+## 答え待ちDMの取り込み0件の原因と直し（2026-12-13・ラス隊長の依頼）— PR レビュー待ち
+
+- 実測（値は出さない）: 表 `watch_ask_picks` の bot=318 は 12/13 15:59 の 2 行だけ（12/13 の A・B、どちらも「2 残す」・未届け → 12/14 10:30 に取り込み）。12/10〜12/12 に送った 9 問は表に 0 行。DM（ラス隊長↔松野さん）にスレッド返事・文字の返事は 0 件。Todoist の該当タスクにも答えのコメント無し
+- 原因: 12/13 10:06〜10:10 に承認リンクの鍵の締め（窓口 `wa` の鍵 `WATCH_ASK_ACTION_TOKEN` を新しく入れ、Vercel を `ACTION_KEYS_STRICT=1`）をした。12/10〜12/12 のボタンは予備の共通鍵で署名していたので、締めた後に押すと「開けません」で記録されない（Vercel のログは1時間しか残らず、押した跡は確かめられない）。12/13 10:30 に作った 3 問は新しい鍵で署名 → 押せた
+- 別の抜け: `watch_sent.json` の ref に投稿の ref ではなく orca の説明文（The card is queued…）を入れていた（最後の行を取っていた）。スレッドの返事を読む道も無かった（カードは「番号か言葉で返信」と書いているのに、起こされた跡も `answer` も 0）
+- 直し:
+  - `config/todoist_318_watch_ask.yaml` に `links_valid_from`（鍵を替えた時刻）。それより前に送った答えの無い問いは、翌朝の 318 が外して待ちの古い順で聞き直す（新しい問いID・新しい署名・1日3件のまま）。外した印は履歴の `watch_reasked`。報告に「リンクが古く聞き直しへN」
+  - `watch_send.py` が投稿の ref（`slack:T…:D…::ts`）を取る
+  - `watch_send.py replies`（新）: 送った問いのスレッドを `orca slack read <ref>` で読み、番号・言葉の返事を同じ表へ（最初の答えだけ・8日まで・番号の分からない返事は数だけ）
+- 取り込めた件数: 0（12/10〜12 の答えはどこにも残っていない）。12/13 のボタン 2 件は 12/14 10:30 に自動で取り込み。12/10〜12 の 9 問は、この PR のマージと Mac main 追従の後の朝から 1 日 3 件ずつ聞き直す（古い順）
+- 12/10〜12/13 の `watch_sent.json` の ref は DM の投稿の ts から手で直した（git 管理外）
+
+### 残り（ラス隊長）
+
+- [ ] 定時「318 答え待ちDMの送信」の prompt を `send と replies を順に実行し、結果の1行だけ報告する` に替える（`orca automations update --id 9a8ef45a-3fdd-48dc-bb22-fb76704cb8a0 --prompt …`）
+- [ ] 窓口の鍵をまた替えた時は `links_valid_from` を替えた時刻にする（承認リンクの鍵の点検手順に1行）
+
+## 答え待ちDMをボットの道へ乗せ替え（2026-12-09・大佐の見立て）— マージ済み（#985）
 
 - 送り方を `transport: orca_bot`（既定）に。**jarvis_ai_team の im:write／im:history は要らない**（下の「お願い」は不要になった。`slack_api` に戻した時だけ要る）
 - 道: 10:30 の 318（launchd・AI なし）が問いのカード（Watch 用の題＋番号、iPhone 用のボタン）を `.jarvis_state/todoist_318/watch_outbox.json` に置く → **ラス隊長の Orca 定時**が `scripts/jarvis_todoist_318_watch_send.py send` で `orca slack post user:<松野さん> --card-file` を打ち、`watch_sent.json` に印 → ボタンの答えは `/api/g/wa` が表 `watch_ask_picks`（bot=`318`）へ → 翌朝の 318 が読み、owner_decisions（origin `318_watch`）→ GHA reflect。届けた印も付ける

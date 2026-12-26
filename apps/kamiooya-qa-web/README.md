@@ -58,20 +58,21 @@
 
 **A（12/10 目黒さん）: チャットの答え（semantic-search の根拠集め・Raimo 側 AI 回答）からは外し、検索タブのキーワード検索一覧には出す**（WeStudy のコミュニティ検索と同じ。「検索はできる。ただし AI で要約・一覧化はできないようにしている」）。
 
-**今は運営・松野さんだけ（12/9 松野さん「まだ全体適用は待って」）。** 対象は管理者の役割（admin・master_admin）を持つ人で、役割はサーバーが会員情報から決める（DB のスイッチ表は使わない）。会員は PR #980 前と同じ。
+**12/15 から会員全員（12/14 23:05 目黒さん「全体にリリースお願いします」、12/15 松野さん了承）。** `LOAN_POLICY_STAGE='all'`・`APPLY_LOAN_FORUM_SQL=True`。12/9〜12/14 は管理者の役割（admin・master_admin）を持つ人＝運営・松野さんだけだった。共通回答キャッシュの鍵は `qa-cache-v4` に変え、それまでの会員向けの使い回し（融資情報1・2を含み補足なし）を読まない。
 
-- 全員に広げる時: `lib/loanForum.ts` の `LOAN_POLICY_STAGE` を `'all'` にする（1行）。あわせて `scripts/jarvis_kamiooya_release_definition.py` の `APPLY_LOAN_FORUM_SQL` を `True` にすると Raimo の AI 回答（`sendMessage*` の道だけ）の検索からも除く。検索タブの一覧（`listComments`・`/comments-page`）には SQL を入れない。反映は `semantic-search,raimo-auth` の deploy と `publish_raimo_1346.py`。
+- 全員に広げた手順（12/15 実施）: `lib/loanForum.ts` の `LOAN_POLICY_STAGE` を `'all'` にする（1行）。あわせて `scripts/jarvis_kamiooya_release_definition.py` の `APPLY_LOAN_FORUM_SQL` を `True` にすると Raimo の AI 回答（`sendMessage*` の道だけ）の検索からも除く。検索タブの一覧（`listComments`・`/comments-page`）には SQL を入れない。反映は `semantic-search,raimo-auth` の deploy と `publish_raimo_1346.py`。
 - 判定の道: raimo-auth が `/features` に `loan_policy` を足す（画面の注意書き）・意味検索に `loan_policy:true` を付ける。検索タブの一覧と `/comments-by-id` は誰にでもそのまま出す（12/10 A）。運営・松野さんの答えは会員の共通回答キャッシュに入れない。
-- 今の限界: Raimo の AI 回答（fast 等）は Raimo 側の SQL なので、運営・松野さんにも融資情報が残る（全員に広げる時に `APPLY_LOAN_FORUM_SQL` で除く）。
+- Raimo の AI 回答（fast 等、`sendMessage*`）は Raimo 側の SQL で除く（12/15 から `APPLY_LOAN_FORUM_SQL=True`）。
 
 コミュニティの「融資情報1」「融資情報2（不動産会社提携ローン）」は、AIナビのQ&Aの根拠に使わない。DBの行は消さず、読む側で除く。資金調達ほか他のトピック・講座動画の字幕は今までどおり。
 
-- 正本: `lib/loanForum.ts`（分類の先頭一致・決まった文面・判定）。
+- 正本: `lib/loanForum.ts`（分類の先頭一致・融資の質問の判定・末尾の1行の文言）。
 - 検索タブの一覧: 外さない（12/10 A）。12/9〜12/10 の間は運営・松野さんだけ raimo-auth で外していた。
 - Q&A: `semantic-search` が意味検索で拾った投稿の分類を引き、融資情報1・2を除く（引けない時は投稿を使わない）。グルコン融資一覧（`glucon_loan_table`）もフォーラムの投稿は使わず字幕だけで作る。
-- "最新の融資情報そのもの"を求める質問（「最新の融資情報を一覧化して」「○○銀行の最新の融資条件・金利は？」「最近の融資情報で金利が低い銀行は？」）: 決まった文面だけを返す（AIを呼ばない、`isLoanInfoRequest`）。判定に漏れた質問は回答AIが印 `[[LOAN_INFO_EXCLUDED]]` を出し、サーバーが同じ文面に差し替える。講座動画の中の融資の話は対象外（字幕から答える）。
-- 融資の事例・体験を聞く質問（「○○銀行の融資事例を調べて」「○○銀行で融資を受けた事例」、`isLoanCaseRequest`）: 12/10 松野さん決定「中（今村さん案）」。決まった文面にせず成果報告など通常の検索から答え、末尾に1行 `LOAN_CASE_FOOTER`（「最新の融資情報はコミュニティで直接ご確認ください」）を添える。印の規則はプロンプトに入れない。12/11 目黒さん依頼で、「成果報告から」「事例」「実績」など成果報告を材料に指定した質問は「最新」「金利」「融資条件」が付いても事例の側（例:「最新の成果報告から、○○銀行の金利情報を出して」）。事例・実績の語があっても、成果報告を名指しせず「融資情報」そのもの（融資情報1・2の投稿）を求める時だけ決まった文面。検索の記録の meta に `loan_case_footer: true`。
-- 文面の差し替え: 答えの2段落目は `LOAN_INFO_LEAK_NOTICE`、画面の札の文言は `app.js` の `MEMBER_NOTICE_TEXT`。それぞれそこだけ変える。
+- 融資の質問（`isLoanQuestion`＝最新の融資情報を求める `isLoanInfoRequest`＋事例・体験の `isLoanCaseRequest`）: 12/13 目黒さん依頼で、成果報告を指定していない質問（「最新の融資情報を教えて」「最新の○○銀行の金利は？」「融資情報1を一覧にして」）も含め、すべて成果報告など通常の検索（融資情報1・2は除く）から答え、末尾に1行 `LOAN_CASE_FOOTER`（「コミュニティの「融資情報」は、神大家さん倶楽部の会員の皆さまだけで共有している大切な情報のため、AIナビのチャットではお答えしていません。会員サイトのコミュニティでご確認ください。」）を添える。該当する事例が無い時は `LOAN_CASE_NOT_FOUND`（「該当する成果報告は見つかりませんでした。」）＋同じ1行。12/9〜12/11 の決まった文面（「AIナビのチャットではお答えしていません…」＋持ち出し禁止の文）と回答AIの印 `[[LOAN_INFO_EXCLUDED]]` はやめた。講座動画の中の融資の話は対象外（字幕から答える、補足なし）。検索の記録の meta に `loan_case_footer: true`。
+- 12/14 16:04 目黒さん指定で `LOAN_CASE_FOOTER` を「コミュニティの「融資情報」は、神大家さん倶楽部の会員の皆さまだけで共有している大切な情報のため、AIナビのチャットではお答えしていません。会員サイトのコミュニティでご確認ください。」に統一。
+- **反映の注意（12/14 の取りこぼし）**: チャットの答えは `raimo-auth` が `semantic-search/handler.ts` を取り込んで同じ関数の中で作る（`raimo-auth/index.ts` の `semantic:handleSemanticSearch`）。`handler.ts`・`lib/loanForum.ts` など semantic-search 側を直した時は、`semantic-search` だけでなく **`raimo-auth` も必ず deploy** する。#1098/#1099 は semantic-search だけ deploy したため、チャットは 12/11 版の決まった文面のままだった。
+- 文面の差し替え: 末尾の1行は `LOAN_CASE_FOOTER`、事例なしの文は `LOAN_CASE_NOT_FOUND`（`lib/loanForum.ts`）、画面の札の文言は `app.js` の `MEMBER_NOTICE_TEXT`。それぞれそこだけ変える。
 - 共通回答キャッシュの鍵を `qa-cache-v3` に変えた（会員にも外していた間の使い回しを読まない）。
 - 本番反映: Edge Function `semantic-search,raimo-auth` と、Raimo の画面・API（`publish_raimo_1346.py`）の両方。
 
@@ -86,6 +87,18 @@
 - 自動承認: `raimo-auth` の新規登録（`/auth/register`・`/auth/reregister`）で、一致＋支払い済み かつ 同じ番号の承認待ち・承認済みがいない時だけ。スイッチ `auto_approval` が段階を決める（今は `all`）。旧「名簿一致で即承認」（Raimo の `register-roster`＝WeStudy の members 表）は gateway で止め、通常の登録に回す（11/25 決定「作り直しの中で直す」）。
 - 停止: 退会・滞納は、変わった日（同期で初めて見た日）の翌月1日 0:00 JST からログイン・利用とも止める（`membership_stopped`）。支払い済みに戻れば再開。管理者・運営と、シートに無い既存の利用者は止めない。表が読めない時も止めない。
 - 管理画面: ユーザ一覧に「申込シート」欄（シートの文言＋停止の日）、上に「先月の申込・有効・停止予定・停止中」の件数と注意（先月0件・想定外の文言・読み込みが36時間以上止まっている）。承認待ちは「申込シート一致・支払い済みの人を選ぶ」で選んで一括承認できる。AIナビ上の個別削除は作らない。
+
+### 取り込みのたびの自動承認（2026-12-21 松野さん決定）
+
+登録時点で「支払い済み」でなかった人も、後でシートが「支払い済み」になれば人が押さずに承認する。
+
+- 仕組み: `scripts/kamiooya_application_sync.py` が取り込んだ後に `scripts/kamiooya_application_auto_approve.py` を呼ぶ。Raimo の承認待ちを読み、登録時の `autoApprove` と同じ条件（会員番号＋メールが支払い済みに一致・承認待ちに同じ番号が複数いない・同じ番号の承認済みがいない・スイッチ `auto_approval`）に合う人を承認し、同じ承認メール（`/notify/approval`）を送る。条件が TS と同じことは `tests/applicationAccess.test.mjs` で Python と突き合わせる。
+- 対象: 毎回「承認待ちで今の状態が条件に合う人」を全部拾う（取りこぼし防止）。前回の状態との差分（今回新たに支払い済みになった行）は件数として記録する。二重承認・二重メールは、承認の直前に承認待ちを読み直すことと `qa_application_auto_approvals`（user_id が主キー）で防ぐ。承認が失敗した人は次の回にもう一度、メールだけ失敗した人には送り直さない。
+- モード: `.env.jarvis_private` の `KAMIOOYA_APPLICATION_AUTO_APPROVE`（`off` / `dry-run` / `on`）。無ければ `dry-run`＝照らして件数を出すだけ（承認もメールもしない）。
+- 記録: `sync.log` の各行の後ろに件数（承認待ち・条件に合う・人の確認へ・承認・メール失敗）。名前・メール・番号は出さない。管理画面の申込シートの件数カードに「自動承認 今月・先月・最後の回」と、人の確認へ回った人がいれば注意。自動承認だけ失敗した日は #ops に1日1回。
+- 取り込みの間隔: `launchd/install_kamiooya_application_sync_launchd.sh` の既定を毎時 :05 にした（12/21 松野さん「負荷が大きく増えないなら毎時」）。毎時に取り込むのは **2027-01-15 まで**で、1/16 からは runner が毎日1回（0:05 の回。眠っていれば起きた後の最初の回）だけ取り込む＝plist の入れ替えは要らない（期限は runner の `KAMIOOYA_APPLICATION_SYNC_HOURLY_UNTIL`）。入れ替えるまでは今の plist（毎日 0:05）のまま。plist ごと毎日に戻すときは `KAMIOOYA_APPLICATION_SYNC_DAILY=1` で入れ直す。
+- **2026-12-21 20:32 有効化済み**（松野さん item 385「有効にしてよい」）: migration 適用・`raimo-auth` v29（main と 25 ファイル一致）・`publish_raimo_1346.py`・launchd 毎時・`KAMIOOYA_APPLICATION_AUTO_APPROVE=on`・`--force` 1回（承認待ち1人・条件に合う0人・承認0人）。GAS は新名称の件名・差出人「神・大家さん倶楽部 事務局」・`received` の道ありを実際の送信履歴と空メールの問い合わせ（送信なし）で確認。`REPLY_TO` は未確認。
+- 有効化の手順（記録）: ① migration `20261221_qa_application_auto_approve.sql` を東京に当てる ② `raimo-auth` を deploy・`publish_raimo_1346.py`（管理画面の件数）③ `sh launchd/install_kamiooya_application_sync_launchd.sh`（毎時）④ `.env.jarvis_private` に `KAMIOOYA_APPLICATION_AUTO_APPROVE=on` ⑤ `--force` で1回回して `sync.log` の件数を見る。戻すときは ④ を `dry-run` か `off` に。
 
 本番反映（松野さんの了承後）:
 1. マイグレーション `20261210_qa_application_entries.sql` を東京に当てる（`kamiooya-qa-release.yml` の migration）。
@@ -103,3 +116,43 @@
 - 管理者だけに出している機能の改善は `admins` で載せ、その機能が全員に出た日に `members` へ移す。
 - 本番反映: migration `20261211_qa_change_log_audience.sql` → `raimo-auth` の deploy → Raimo の画面（`app.js`）。行の中身の整理（表示から外す・相手を付ける）は別。案は OneDrive P806/6.協議・相談の記録/20261211_改善履歴の整理/。
 - トップページ（チャット画面）の上に、改善履歴の最新1件のお知らせ（12/11 松野さん了承）。`/change-log` の先頭1件＝見る人に合う行（会員には会員向けの最新、管理者には両方の最新・管理者向けは【管理者向け】）。30日より前の行・×で閉じた行（端末ごとに記憶）は出さない。押すと改善履歴タブ。画面だけの変更（`app.js`・`index.html`・`style.css`）。
+
+## プロンプト集タブ（2026-12-21 松野さん「運営さんに相談する前に一度具体化して、私だけが見られるような形に」）
+
+並べた文面とコピーボタンだけのタブ。AIナビの中では AI を呼ばない（追加の費用なし。貼る先の AI は会員本人の契約・利用枠）。
+
+- 見える人: スイッチ `prompt_library`（migration `20261221_qa_feature_prompt_library.sql`、`stage='owner'`＝松野さんだけ。owner は `answer_feedback` と同じ）。サーバーは raimo-auth の `GET /prompt-library` が `requireFeature` で止め、見えない人には 404。画面は `/features` にあり、かつ管理者として表示中の時だけタブを出す（`app.js` の `promptLibraryVisible`）。確認用の帯の「会員として見る」・「今の版で見る」ではタブが消える。
+- 管理者画面での開き方: 左のメニュー「ユーザメニュー」の「改善履歴」の下にある「プロンプト集（管理者のみ）」。
+- 中身の正本: `lib/promptLibraryData.ts`（1本＝8つの欄＋見本「入れた例→出てきた例→確かめた所」）。差し替え・追加はこのファイルを直して `raimo-auth` を deploy するだけ（画面の変更は要らない）。見本・例の物件名・地名・店名・数字は伏せ字（○○・△△・▲▲）。会員の名前・物件・金額・やり取りは書かない（`tests/promptLibrary.test.mjs` がメール・電話・金額・`{変数}`・チャプロ/Raimo の URL の形を見張る）。
+- 第1弾の元: エリア調査＝Raimo Biz の Myプロンプト「(一次判断)物件購入エリアの人口動態アドバイス」（チャプロ公開版と同じ本文）。周辺MAP＝同「【周辺MAP作成_Step1.1】基本コンテンツ叩き作成」「【周辺MAP作成_Step1.2】実在検証・評判店リサーチ」。元のプロンプトは変えず、読んで写しただけ（入力欄を［　］に、例の固有名を伏せ字に、チャプロ/Raimo の開き方の案内を「プロンプト集からコピー」に）。募集の文面＝番頭さんの下書き v0.1（松野さんの実物が見つかったら差し替え）。
+- 本番反映: migration `20261221_qa_feature_prompt_library.sql` → `raimo-auth` の deploy（`kamiooya-qa-release.yml`）→ Raimo の画面（`publish_raimo_1346.py`）。
+- 広げるとき（1月の運営協議の後・別の了承）: 管理者全員は `update public.qa_feature_flags set stage='admins' where feature='prompt_library';`。会員全員は `stage='all'` にし、`app.js` の `promptLibraryVisible` から `App.isStaffAdmin()` を外し、タブの「管理者のみ」の印を消す。戻すときは `'owner'` か `'off'`。
+
+### 長いチャットを軽くする（スイッチ `long_chat_light`、2026-12-25）
+
+- 目的: 長いチャットを開くと Chrome が固まる（会話全体を毎回描き直し、回答ごとに Markdown を変換するため）。
+- 中身（画面だけ・`app.js` の `renderChatMessages`）: 10往復を超えたら会話の最後に「新しいチャットをおすすめします」と「新しいチャットを始める」。描くのは最新20往復だけで、前は「以前のやり取りを表示」で出す（チャットを変えると畳み直す）。回答の変換結果は本文ごとに覚えて使い回す（`formatAssistantHtmlCached`、最大300件）。案内とボタンの枠には `data-role` を付けない。スクロール位置は全体の件数で比べる。
+- 見える人: migration `20261225_qa_feature_long_chat_light.sql`（`stage='owner'`＝松野さんだけ）。12/25 に `20261225_qa_feature_long_chat_light_reviewer.sql` で `stage='reviewers'`（松野さん＋運営の確認者1人、Raimo の会員 id で指定）。確認者には確認用の帯が出て、「今の版で見る」にすると消える。12/26 に `20261226_qa_feature_long_chat_light_all.sql` で `stage='all'`（会員全員。運営の確認と松野さんの了承の後）。サーバーの変更はない（スイッチ一覧は `featureFlags` がまとめて返す）。
+- 本番反映: migration（`kamiooya-qa-release.yml`）→ Raimo の画面（`publish_raimo_1346.py`）。
+- 広げるとき（松野さんの画面確認の後）: `update public.qa_feature_flags set stage='all' where feature='long_chat_light';`。戻すときは `'owner'` か `'off'`。
+- 注意: 畳んだ古い回答の中への `#reference-` リンクは、「以前のやり取りを表示」を押すまで飛べない。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- このフォルダは特定の会（神・大家さん倶楽部）の AI ナビのサーバー側。講座・会員のデータは会の物なので、一緒には渡さない
+- Supabase のプロジェクト … 相手の物を作り、`scripts/kamiooya_target.py` の接続先（変数 `KAMIOOYA_PROJECT_REF`）を直す
+- 申込シート … 変数 `KAMIOOYA_APPLICATION_SHEET_ID`（見本ファイルには未掲載）と、列の決まり `config/kamiooya_application_status.json`
+- 自動承認の入り切り … 変数 `KAMIOOYA_APPLICATION_AUTO_APPROVE`（相手の会の了承を取り直す）
+- 管理者・先に試す人 … データベースの `qa_feature_flags` の持ち主
+- Dropbox の書き出し先 … `config/kamiooya_navi_dropbox_backup.yaml`
+- 回答の文面・会の名前 … `supabase/functions/` の中に残る
+
+## 入れる物の一覧
+
+- Node.js（`npm test` で部品のテスト）
+- Supabase（`supabase/migrations/` と Edge Functions。本番への反映は GHA `kamiooya-qa-release.yml`）
+- 画面を載せる場所（今は Raimo のミニアプリ。画面の正本は冒頭のフォルダ）
+- 答えを作る AI の鍵（変数名は各 Function の中。渡す時に洗い出す＝未確認）
+- launchd: `launchd/install_kamiooya_application_sync_launchd.sh`（申込シートの取込）

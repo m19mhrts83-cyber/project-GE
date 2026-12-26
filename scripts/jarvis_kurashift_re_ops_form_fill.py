@@ -366,7 +366,9 @@ def persist_result(sb: Any, deal_id: str, result: dict[str, Any]) -> None:
         .eq("id", deal_id)
         .maybe_single()
         .execute()
-    ).data
+    )
+    # maybe_single は 0 件のとき応答そのものが None（supabase 2.31〜2.34 共通）
+    deal = deal.data if deal is not None else None
     if not deal:
         raise SystemExit(f"deal not found: {deal_id}")
     sj = deal.get("summary_json") if isinstance(deal.get("summary_json"), dict) else {}

@@ -34,3 +34,14 @@ Use this skill when the user asks to run the migrated source command `reserch-co
 - ファイル名: `リサーチ_{テーマ}_{YYYYMMDD}.md`（既存比較ノートへの追記でも可）
 - 書き込み後: `jarvis_obsidian_ogd_retag.py` で OGD 反映
 - 報告末尾に保存パスを1行添える
+
+## 人に渡す時に変える所
+
+- 保存先 `~/Documents/500_Obsidian_r1/02_Clippings/B_Research/` … 相手の Obsidian の保管庫に差し替える（Obsidian を使わないなら「Obsidian 保存」の段ごと外す）
+- 調査対象の会社・人物・自社情報 … 実行のたびに入力する。このファイルには書かない
+
+## 入れる物の一覧
+
+- Web 検索ができる AI エージェント
+- Obsidian の保管庫（保存する時だけ）
+- `scripts/jarvis_obsidian_ogd_retag.py`（保存後の仕上げ。Python と `requests`）と、保存の決まり `.cursor/rules/jarvis-research-obsidian-save.mdc`

@@ -42,7 +42,7 @@ class NoUnfurlTest(unittest.TestCase):
 
     def test_bot_post_disables_unfurl(self):
         sent, fake = self._capture(b'{"ok": true, "ts": "1"}')
-        with mock.patch.dict(os.environ, {"SLACK_BOT_TOKEN": "xoxb-test"}), \
+        with mock.patch.dict(os.environ, {"SLACK_BOT_TOKEN": "xoxb-test", "SLACK_CONSULT_CHANNEL_ID": "CTEST00001"}), \
                 mock.patch.object(lib.captain, "face_fields", return_value={}), \
                 mock.patch.object(lib.urllib.request, "urlopen", side_effect=fake):
             r = lib._post_slack_bot("t", [{"type": "section"}], dry_run=False)
