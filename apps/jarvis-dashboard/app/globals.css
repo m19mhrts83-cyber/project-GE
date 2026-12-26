@@ -7169,3 +7169,25 @@ a.kk-key:hover { background: color-mix(in srgb, var(--kb-blue) 6%, var(--card));
   .kb-row.has-mark { grid-template-columns: auto minmax(0, 1fr) auto; }
   .kb-row .kb-mark { order: 4; grid-column: 1 / -1; justify-self: start; max-width: 100%; white-space: normal; text-align: left; }
 }
+
+/* 音声の読み替えをまとめて答える（/voice-corrections） */
+.voice-review-key { margin: 0 0 14px; padding-left: 1.2em; color: var(--muted); font-size: 0.9rem; }
+.voice-review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.voice-review-list .card { margin: 0; }
+.voice-review-pair { margin: 0 0 4px; overflow-wrap: anywhere; }
+.voice-review-choices { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-top: 10px; max-width: 420px; }
+.voice-review-choices .btn { min-height: 44px; }
+.voice-review-err { margin: 8px 0 0; color: #b91c1c; font-size: 0.9rem; }
+.voice-review-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+  padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+.voice-review-bar .btn { min-height: 44px; flex: 1 1 auto; }
