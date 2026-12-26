@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""513 需給・ペルソナ材料係 — 試運転（dry-run 専用・読むだけ）。
+"""513 需給・ペルソナ材料係 — 届いた材料の点検と反映の確認（読むだけ・実行時 AI なし）。
 
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  python3 scripts/jarvis_demand_persona_trial_513.py trial           # 需給ノートと案件の台帳を読んで点検
+  python3 scripts/jarvis_demand_persona_trial_513.py run             # 本番（平日の朝の launchd が呼ぶ）
+  python3 scripts/jarvis_demand_persona_trial_513.py run --dry-run   # 送らず、前回の値も書き換えない
+  python3 scripts/jarvis_demand_persona_trial_513.py trial           # 点検だけ（比べない・送らない）
   python3 scripts/jarvis_demand_persona_trial_513.py trial --no-db   # 台帳を読まない（ノートだけ）
   python3 scripts/jarvis_demand_persona_trial_513.py trial --sample  # 架空の値で動かす（ネット・実ファイルに触れない）
-  python3 scripts/jarvis_demand_persona_trial_513.py status          # 直近の試運転の要約
+  python3 scripts/jarvis_demand_persona_trial_513.py status          # 直近の要約
+（ファイル名の trial は試運転の時の名残り。呼び出し元を変えないためそのまま）
 
-守ること（試運転）:
-  読むだけ。送信しない（Slack に出さない）・削除しない・お金に触れない・Supabase へ書かない
-  （select だけ）・ノートも書き換えない・Google Drive からの取込もしない。--apply は存在しない。
-  調査はしない（需給は Grok S3、ペルソナは S5 の仕事。513 は届いた材料の欠けと反映を点検する）。
+報告（run だけ・2026-12-26 松野さん決定 Q7）: 前回の run より欠け・未反映が「増えた」時だけ #report。
+  件数の差ではなく中身で比べる（1件直って別の1件が欠けた場合も増えた）。同じ案件は新しいノートだけを見る。
+  初回は比べる相手が無いので、今の状態を覚えて送らない。読めない・0件は毎回 #ops。
+  送れなかった時は前回の値を書き換えない（次の回でもう一度出す）。
+
+守ること:
+  読むだけ。削除しない・お金に触れない・Supabase へ書かない（select だけ）・ノートも書き換えない・
+  Google Drive からの取込もしない（反映と取込は既存の jarvis_kurashift_obsidian_pick_sync の役目）。
+  調査はしない（需給は Grok S3、ペルソナは S5 の仕事）。材料の頼み直しもしない（松野さん・大佐）。
   読む物: (1) ☆Real_Estate_Pick の *_S3.md（ローカル） (2) kurashift_re_deals
   解析と案件の照合は既存の jarvis_kurashift_obsidian_pick_sync の関数を再利用する（作り直さない）。
-  読めない・ノート0件は「問題なし」にせず failed（終了コード 1）。台帳を読まない回は partial。
-記録: ~/.jarvis_state/513/（runs/<run_id>.json・daily_log.jsonl・latest.json）。リポの外。
-  物件名が入りうるのでノート名は run の記録だけに置き、画面の要約には件数だけ出す。
+  読めない・ノート0件は「問題なし」にせず failed（終了コード 1）。
+記録: ~/.jarvis_state/513/（runs/<run_id>.json・daily_log.jsonl・latest.json・baseline.json）。リポの外。
+  物件名が入りうるのでノート名は run の記録だけに置き、画面と Slack には件数だけ出す。
 停止: JARVIS_DEMAND_PERSONA_513_DISABLE=1
 正本: docs/AIエージェントチーム/500_不動産パイプライン実行室/513_需給・ペルソナ材料係/CLAUDE.md
 工程番号は同フォルダ flow.json の n01〜n08 に合わせる。
@@ -29,6 +37,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -41,8 +50,9 @@ import jarvis_kurashift_obsidian_pick_sync as pick  # noqa: E402
 
 JST = timezone(timedelta(hours=9))
 DEFAULT_STATE = Path.home() / ".jarvis_state" / "513"
+POSTER = REPO / "scripts" / "jarvis_slack_webhook_post.py"
 
-# 以下の2つは仮置き（flow.json の Q3・Q4。松野さんの決定で直す）
+# 2026-12-26 松野さん決定（flow.json の Q3・Q4）
 NEED_STAGES = ("replied", "researching", "viewing")  # 材料が要る段階
 MAX_AGE_DAYS = 90  # これより古い需給ノートは「古い」
 VERDICTS = ("go", "hold", "pass")
@@ -238,6 +248,22 @@ def count(states: list[dict[str, Any]], name: str) -> int:
     return sum(1 for s in states if s["state"] == name)
 
 
+def problem_keys(items: list[dict[str, Any]], notes: list[dict[str, Any]], refl: dict[str, Any]) -> list[str]:
+    """前回と比べる単位。「種類|案件 id かノート名|欠けの名前」。同じ案件は新しいノートの欠けだけ。"""
+    current = {s["note"] for s in refl["states"]}
+    by_name = {n.get("filename"): n for n in notes}
+    keys = set()
+    for it in items:
+        n = by_name[it["note"]]
+        if n.get("_deal") and it["note"] not in current:
+            continue  # 同じ案件の古い版
+        keys.update(f"欠け|{n.get('_deal') or it['note']}|{g}" for g in it["n03"] + it["n04"] + it["n05"])
+    keys.update(f"材料なし|{d}" for d in refl["missing_material"])
+    keys.update(f"未反映|{s['deal_id']}" for s in refl["states"] if s["state"] != "反映済")
+    keys.update(f"当たらない|{name}" for name in refl["unmatched"])
+    return sorted(keys)
+
+
 def build_report(summary: dict[str, Any]) -> str:
     """n08: 出すはずの文面（送らない）。物件名・金額は入れない。"""
     lines = [f"【513 需給・ペルソナ材料】{summary['status']}",
@@ -272,10 +298,10 @@ def sample_inputs(now: datetime) -> tuple[list[dict[str, Any]], list[dict[str, A
 def run_trial(state_dir: Path, now: datetime, env: dict[str, str], *, sample: bool = False,
               use_db: bool = True, pick_dir: Path | None = None,
               fetch: Callable[[], list[dict[str, Any]]] | None = None,
-              trigger: str = "手動（試運転・dry-run）") -> dict[str, Any]:
+              trigger: str = "手動（dry-run）", mode: str = "dry-run") -> dict[str, Any]:
     run_id = now.strftime("%Y%m%dT%H%M%S") + ("-sample" if sample else "")
-    base = {"run_id": run_id, "mode": "dry-run", "sample": sample, "started_at": now.isoformat(),
-            "writes": "台帳・ノート・Slack には何も書かない／送らない"}
+    base = {"run_id": run_id, "mode": mode, "sample": sample, "started_at": now.isoformat(),
+            "writes": "台帳・ノートには何も書かない"}
     steps: list[dict[str, Any]] = [{"step": "n01", "state": "executed", "trigger": trigger}]
     if env.get("JARVIS_DEMAND_PERSONA_513_DISABLE", "").strip() in ("1", "true", "yes"):
         return {**base, "status": "skipped_disabled", "summary": {"failures": []}, "steps": steps}
@@ -325,7 +351,7 @@ def run_trial(state_dir: Path, now: datetime, env: dict[str, str], *, sample: bo
                       "checked": len(items), "with_gaps": sum(1 for it in items if it[step]), "gaps": gaps})
 
     with_gaps = [it for it in items if it["n03"] or it["n04"] or it["n05"]]
-    steps.append({"step": "n06", "state": "not_run", "reason": "人が見る（送らない・依頼しない）",
+    steps.append({"step": "n06", "state": "not_run", "reason": "人が見る（依頼しない）",
                   "review_count": len(with_gaps)})
 
     refl: dict[str, Any] | None = None
@@ -338,6 +364,7 @@ def run_trial(state_dir: Path, now: datetime, env: dict[str, str], *, sample: bo
     else:
         steps.append({"step": "n07", "state": "skipped", "reason": "台帳が読めていないので未確認"})
 
+    problems = problem_keys(items, notes, refl) if refl else []
     status = "failed" if failures else ("partial" if degraded else "ok")
     states = refl["states"] if refl else []
     summary = {"status": status, "db": db, "notes": len(notes), "notes_with_gaps": len(with_gaps),
@@ -349,9 +376,89 @@ def run_trial(state_dir: Path, now: datetime, env: dict[str, str], *, sample: bo
                "unmatched": len(refl["unmatched"]) if refl else None,
                "guessed": refl["guessed"] if refl else None,
                "failures": failures, "degraded": degraded}
-    steps.append({"step": "n08", "state": "not_run", "reason": "Slack は送信しない（試運転）",
+    steps.append({"step": "n08", "state": "not_run", "reason": "送らない（点検だけ）",
                   "would_post": "#ops" if failures else "#report", "text": build_report(summary)})
-    return {**base, "status": status, "summary": summary, "steps": steps, "items": with_gaps}
+    return {**base, "status": status, "summary": summary, "steps": steps, "items": with_gaps,
+            "problems": problems}
+
+
+# ---------- n08 前回と比べて、増えた時だけ知らせる ----------
+def increase_message(new: list[str], summary: dict[str, Any]) -> str:
+    """件数だけ。物件名・金額は入れない。"""
+    kinds = {k: sum(1 for x in new if x.startswith(k + "|")) for k in ("欠け", "材料なし", "未反映", "当たらない")}
+    label = {"欠け": "欠けの項目", "材料なし": "材料なしの案件", "未反映": "検討の表に未反映", "当たらない": "案件に当たらないノート"}
+    lines = ["【513 需給・ペルソナ材料：欠けが増えた】", ""]
+    lines += [f"・{label[k]} +{v}" for k, v in kinds.items() if v]
+    lines += ["", f"今: 材料なし {summary['missing_material']}件・欠けのあるノート {summary['notes_with_gaps']}件",
+              f"・台帳の未反映 {summary['unreflected'] + summary['stale']}件",
+              "", "頼み直すかは松野さん・大佐（513 は依頼しない）"]
+    return "\n".join(lines)
+
+
+def post_slack(channel: str, color: str, text: str) -> bool:
+    cmd = [sys.executable, str(POSTER), "--channel", channel, "--agent", "513", "--signal", color,
+           "--no-fb-footer", "--text", text]
+    try:
+        return subprocess.run(cmd, timeout=90, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def report_run(result: dict[str, Any], state_dir: Path, *, dry_run: bool,
+               post: Callable[[str, str, str], bool]) -> dict[str, Any]:
+    """前回の値（baseline.json）と比べて送る。result の status・steps を書き換えて返す。"""
+    if result["status"] == "skipped_disabled":
+        return result
+    summary = result["summary"]
+    step = result["steps"][-1]  # n08
+    failures = summary["failures"]
+    if summary["db"] != "read" and not failures:
+        failures.append("台帳を読めていない（鍵なし）")
+    base, err = load_json(state_dir / "baseline.json")
+    if err and err != "missing":
+        failures.append("前回の値が読めない（基準なしとは扱わない）")
+    elif base is not None and not isinstance(base.get("keys"), list):
+        failures.append("前回の値の形が違う")
+
+    channel = color = text = None
+    keys = None
+    new: list[str] = []
+    if failures:
+        result["status"] = summary["status"] = "failed"
+        channel, color = "ops", "red"
+        text = "\n".join(["【513 需給・ペルソナ材料：点検できなかった】", "",
+                          *[f"・{x}" for x in failures], "", "0件ではなく未確認です"])
+        note = "失敗を知らせる"
+    else:
+        keys = set(result["problems"])
+        if base is None:
+            note = "初回: 今の状態を覚えるだけ（送らない）"
+        else:
+            old = set(base["keys"])
+            new = sorted(keys - old)
+            if summary["degraded"]:
+                keys |= old  # 読めないノートがある回は、前の分を忘れない
+            if new:
+                channel, color, text = "report", "yellow", increase_message(new, summary)
+                note = f"増えた {len(new)}件"
+            else:
+                note = "増えていないので送らない"
+
+    sent = False
+    if channel and not dry_run:
+        sent = post(channel, color, text)
+        if not sent:
+            result["status"] = summary["status"] = "failed"
+            failures.append(f"Slack #{channel} に出せなかった")
+    if not dry_run and keys is not None and (not channel or sent):
+        state_dir.mkdir(parents=True, exist_ok=True)
+        tmp = state_dir / "baseline.json.tmp"
+        tmp.write_text(json.dumps({"run_id": result["run_id"], "keys": sorted(keys)}, ensure_ascii=False),
+                       encoding="utf-8")
+        tmp.replace(state_dir / "baseline.json")
+    step.update({"state": "executed", "reason": note + ("（dry-run）" if dry_run else ""), "would_post": channel,
+                 "sent": sent, "new": new, "text": text})
+    return result
 
 
 def save_run(result: dict[str, Any], state_dir: Path) -> Path:
@@ -369,7 +476,7 @@ def save_run(result: dict[str, Any], state_dir: Path) -> Path:
 
 
 def format_summary(r: dict[str, Any]) -> str:
-    head = f"【513 需給・ペルソナ材料係（試運転 dry-run）】{r['status']}｜run {r['run_id']}"
+    head = f"【513 需給・ペルソナ材料係（{r['mode']}）】{r['status']}｜run {r['run_id']}"
     if r["status"] == "skipped_disabled":
         return head + "｜停止スイッチで何もしなかった"
     s = r["summary"]
@@ -379,22 +486,30 @@ def format_summary(r: dict[str, Any]) -> str:
         lines.append("・欠けの内訳: " + "／".join(f"{g} {c}" for g, c in sorted(gaps.items(), key=lambda x: -x[1])))
     if s.get("guessed"):
         lines.append(f"・地名で当てた案件 {s['guessed']}件（要確認）")
-    lines.append(f"・失敗 {len(s['failures'])}件｜送信0・書き込み0")
+    last = r["steps"][-1]
+    lines.append(f"・失敗 {len(s['failures'])}件｜送信{int(bool(last.get('sent')))}・台帳への書き込み0")
+    if r["mode"] != "trial" and last.get("reason"):
+        lines.append(f"・報告: {last['reason']}")
     lines += [f"  - {x}" for x in s["failures"] + s["degraded"]]
     return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="513 需給・ペルソナ材料（試運転・読むだけ）")
+    ap = argparse.ArgumentParser(description="513 需給・ペルソナ材料の点検（読むだけ）")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    t = sub.add_parser("trial", help="試運転を1回（dry-run）")
+    u = sub.add_parser("run", help="本番の1回（増えた時だけ #report・失敗は #ops）")
+    u.add_argument("--dry-run", action="store_true", help="送らず、前回の値も書き換えない")
+    u.add_argument("--trigger", default="manual")
+    t = sub.add_parser("trial", help="点検を1回（比べない・送らない）")
     t.add_argument("--sample", action="store_true", help="架空の値で動かす")
     t.add_argument("--no-db", action="store_true", help="台帳を読まない")
     t.add_argument("--pick-dir", type=Path, help="需給ノートのフォルダ（既定は取込スクリプトと同じ）")
     t.add_argument("--now", help="現在時刻を差し替える（ISO。テスト用）")
     t.add_argument("--json", action="store_true")
-    s = sub.add_parser("status", help="直近の試運転の要約")
-    for p in (t, s):
+    u.add_argument("--pick-dir", type=Path)
+    u.add_argument("--json", action="store_true")
+    s = sub.add_parser("status", help="直近の要約")
+    for p in (u, t, s):
         p.add_argument("--state-dir", type=Path,
                        default=Path(os.environ.get("DEMAND513_STATE_DIR", DEFAULT_STATE)))
     a = ap.parse_args(argv)
@@ -402,14 +517,20 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "status":
         d, err = load_json(a.state_dir / "latest.json")
         if d is None:
-            print(f"試運転の記録なし（{err}）")
+            print(f"記録なし（{err}）")
             return 1
         print(format_summary(d))
         return 0
 
     a.state_dir.mkdir(parents=True, exist_ok=True)
-    result = run_trial(a.state_dir, now_jst(a.now), dict(os.environ), sample=a.sample,
-                       use_db=not a.no_db, pick_dir=a.pick_dir)
+    if a.cmd == "run":
+        mode = "dry-run" if a.dry_run else "run"
+        result = run_trial(a.state_dir, now_jst(), dict(os.environ), pick_dir=a.pick_dir,
+                           trigger=a.trigger, mode=mode)
+        result = report_run(result, a.state_dir, dry_run=a.dry_run, post=post_slack)
+    else:
+        result = run_trial(a.state_dir, now_jst(a.now), dict(os.environ), sample=a.sample,
+                           use_db=not a.no_db, pick_dir=a.pick_dir)
     path = save_run(result, a.state_dir)
     print(json.dumps(result, ensure_ascii=False, indent=2) if a.json else format_summary(result))
     print(f"記録: {path}", file=sys.stderr)

@@ -1,7 +1,7 @@
 # 需給・ペルソナ材料係
 
 ID: **513**。部門: 不動産パイプライン実行室（500）。  
-Grok S系の **Mac側検収・適用・停滞見回り**（調査本文の再発明はしない）。候補スタブ。
+Grok S系の調査の **Mac側点検**（調査本文の再発明はしない）。状態: **運用**（2026-12-26 松野さん決定・Q1〜Q9 全部 A。図の本人確認は後追い）。
 
 ## AIオートメーション（作業フロー）
 
@@ -17,13 +17,13 @@ Grok S系の **Mac側検収・適用・停滞見回り**（調査本文の再発
 
 ## 1. 役割
 
-- やること: S3（需給）・S5（ペルソナ）の材料が届いているか、欠けがないか、案件の台帳へ反映されたかの点検（受け持ちの範囲は未決 Q1）
-- やらないこと: 対外送信の無断実行／Grok調査の丸写し再実装／秘密の再掲／台帳への反映（既存 `scripts/jarvis_kurashift_obsidian_pick_sync.py` の役目・Q6）
+- やること: S3（需給）・S5（ペルソナ）の材料が届いているか、欠けがないか、案件の台帳へ反映されたかの点検（Q1: 点検と反映の確認だけ）。材料の頼み直しはしない（件数を知らせるだけ・Q5）
+- やらないこと: 対外送信の無断実行／Grok調査の丸写し再実装／秘密の再掲／台帳への反映（既存 `scripts/jarvis_kurashift_obsidian_pick_sync.py` の役目・Q6。15分ごとの `launchd/bucho_inbox_poll_runner.sh` が取込と反映をする）
 
 ## 2. 動き出す合図
 
-- [x] 人が頼む — 試運転のコマンド（§6b）
-- [ ] 時間（定時は未登録・Q2）
+- [x] 人が頼む — §6b のコマンド
+- [x] 時間 — 平日8:30（launchd・Q2）
 - [ ] 何かが届いたら
 - [ ] 変化・失敗を見回ったら:
 
@@ -42,7 +42,8 @@ Grok S系の **Mac側検収・適用・停滞見回り**（調査本文の再発
 
 | 種別 | 行き先 |
 |---|---|
-| 完了報告 | Slack `#report` |
+| 欠け・未反映が前の回より増えた時（Q7） | Slack `#report` |
+| 読めない・送れない | Slack `#ops` |
 | 要判断 | Slack `#consult` |
 
 ### Slack 書き出し（FRIDAY／Jarvis 共通）
@@ -58,22 +59,24 @@ Grok S系の **Mac側検収・適用・停滞見回り**（調査本文の再発
 
 ## 5–6. 成果物・手順
 
-工程は [`flow.json`](./flow.json) の n01〜n08。未決は [`未決の一覧_20261226.md`](./未決の一覧_20261226.md)。
+工程は [`flow.json`](./flow.json) の n01〜n08。決定は同じ file の `decisions`（問いの本文は [`未決の一覧_20261226.md`](./未決の一覧_20261226.md)）。
 
-### 6b. 試運転（dry-run・読むだけ）
+### 6b. 動かし方
 
 ```bash
 cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-~/selenium_env/venv/bin/python scripts/jarvis_demand_persona_trial_513.py trial
+~/selenium_env/venv/bin/python scripts/jarvis_demand_persona_trial_513.py run --dry-run   # 送らず確かめる
 ~/selenium_env/venv/bin/python scripts/jarvis_demand_persona_trial_513.py status
 python3 scripts/jarvis_demand_persona_trial_513.py trial --sample   # 架空の値
+zsh scripts/install_demand_persona_513_launchd.sh                  # 定時の登録（平日8:30）
 ```
 
 - 読む: `☆Real_Estate_Pick` の `*_S3.md`（ローカル）と `kurashift_re_deals`（select だけ）
-- 送信・削除・台帳とノートへの書き込み・Drive からの取込はしない
-- 記録: `~/.jarvis_state/513/`（runs・daily_log.jsonl・latest.json）
-- 停止: `JARVIS_DEMAND_PERSONA_513_DISABLE=1`／戻し方: 定時を登録していないので、実行しないだけ
-- 相手の環境で変える所: ノートの場所（`KURASHIFT_PICK_DIR`／`JARVIS_OBSIDIAN_VAULT`）・`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`。要る物: Python・`pyyaml`・`supabase`
+- 削除・台帳とノートへの書き込み・Drive からの取込はしない
+- `run` は前の回より増えた時だけ `#report`（案件と欠けの組で比べる。同じ案件は新しいノートだけ）。初回は覚えるだけ
+- 記録: `~/.jarvis_state/513/`（runs・daily_log.jsonl・latest.json・baseline.json）／ログ: `~/Library/Logs/jarvis_demand_persona_513/`
+- 停止: `JARVIS_DEMAND_PERSONA_513_DISABLE=1`／戻し方: `launchctl bootout gui/$(id -u)/com.matsunoma.jarvis.demand-persona-513`
+- 相手の環境で変える所: ノートの場所（`KURASHIFT_PICK_DIR`／`JARVIS_OBSIDIAN_VAULT`）・`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`・Slack の Webhook。要る物: Python・`pyyaml`・`supabase`
 
 ## 7. 改善ログ
 
@@ -81,3 +84,4 @@ python3 scripts/jarvis_demand_persona_trial_513.py trial --sample   # 架空の�
 |---|---|
 | 2026-10-09 | Phase C スタブ作成（ID 513） |
 | 2026-12-26 | 試運転版（dry-run）と flow.json の埋め直し・未決 Q1〜Q9（アイテム520） |
+| 2026-12-26 | Q1〜Q9 確定（全部 A）で運用へ。前回と比べる報告・平日8:30の定時 |

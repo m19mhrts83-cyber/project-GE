@@ -978,6 +978,18 @@
           "member_name": "需給・ペルソナ材料係",
           "kind": "review",
           "date": "2026-12-26",
+          "change": "Q1〜Q9 を確定し運用へ。前回と比べる報告と平日8:30の定時を足した",
+          "decided_by": "松野さん",
+          "why": "おすすめ（Q1〜Q9）全部で本番へ",
+          "by": "Claude（アイテム520）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "513",
+          "member_name": "需給・ペルソナ材料係",
+          "kind": "review",
+          "date": "2026-12-26",
           "change": "FlowForge の機械変換 n01〜n08 を実物と照合して埋め直し。試運転版を追加。未決 Q1〜Q9（本人の決定は未）",
           "decided_by": "",
           "why": "",
@@ -1092,8 +1104,8 @@
         }
       ],
       "counts": {
-        "rows": 10,
-        "review": 8,
+        "rows": 11,
+        "review": 9,
         "stage": 2,
         "missing": 3
       },
@@ -1656,8 +1668,8 @@
     }
   ],
   "counts": {
-    "rows": 102,
-    "review": 57,
+    "rows": 103,
+    "review": 58,
     "stage": 45,
     "missing": 15,
     "hidden": 0,
