@@ -55,6 +55,7 @@ python scripts/jarvis_inquiry_reminder.py --dry-run
 - 下書きの前に、問合せ先のアドレスから問合せ後に**別のスレッド**でこの問合せへの返事が来ていないかも見る（`sender_replied_elsewhere` で見送り）。数えるのは References / In-Reply-To が問合せの Message-ID を含むメールか、件名（Re: を外す）が同じメールだけ。同じ会社の別物件の返事・お知らせメールは数えない（12/26 点検: 1件は別物件の返事だった）。
 - 別スレッドの検索は1ページ100件で次のページも見る（最大5ページ＝500件）。以前は20件だけで、お知らせメールの多い送り元では返事を取りこぼすことがあった。
 - `excludedStatuses` に `archived` を足した（12/26）。重複の取り込みで `archived` になった問合せが「動いている問合せ」に数えられ、催促の候補・件数に入っていた。
+- trade-desk の「神大家フォーム送信した」「掲載ページで問合せ」ボタンも `inquiry_sent_at`（列と summary_json）を書く（12/26）。以前は submitted_at だけで、催促では「日付不明」になっていた。判断履歴のイベント（`inquiry_kamiooya_form` / `inquiry_listing_web`）の記録に失敗した時は、応答の `event_error` と画面に出す。`inquiry_listing_web` を許可するマイグレーション `20261226_kurashift_re_deal_events_listing_web.sql` が要る（本番への適用は人の了承の後）。
 - 作り済みの下書き（了承待ち）は自動では消さない。畳む時は triage の `status` を `skipped` にし、`payload.inquiry_reminder.folded`（日時・理由・前の状態）を残す。戻す時は `status` を `pending` に戻し `folded` を消す（再掲したい時は `report_started_at` も消す）。Gmail の下書きはそのまま残る。
 
 ## 失敗と照合
