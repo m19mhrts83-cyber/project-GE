@@ -120,7 +120,7 @@ export function TurnRow({ item, buttons }: { item: TurnItem; buttons?: boolean }
   return (
     <div className="kb-rowwrap" data-kb-item="" data-kb-rowid={item.id}>
       {row}
-      <RowButtons rowId={item.id} title={item.title} value={item.value} href={item.href} />
+      {item.board !== "value" ? <RowButtons rowId={item.id} title={item.title} value={item.value} href={item.href} /> : null}
     </div>
   );
 }
@@ -233,7 +233,7 @@ export function NextCard({ item, left, buttons }: { item: TurnItem | null; left:
           {body}
         </div>
       )}
-      {buttons ? <RowButtons rowId={item.id} title={item.title} value={item.value} href={item.href} /> : null}
+      {buttons && item.board !== "value" ? <RowButtons rowId={item.id} title={item.title} value={item.value} href={item.href} /> : null}
     </section>
   );
 }

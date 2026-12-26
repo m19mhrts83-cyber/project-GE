@@ -612,6 +612,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
 
   return (
     <Shell active="/kpi">
+      <span id="value" />
       <div className="kpi-page">
       <p className="kpi-back">
         <a href="/kpi">← ボードへ戻る</a>

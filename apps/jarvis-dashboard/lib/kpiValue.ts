@@ -1,0 +1,56 @@
+/** Value pipeline projection. Gate definitions and values come from one earnings view. */
+import type { KpiCard, KpiSignal } from './kpi.ts';
+import type { Ban, TurnItem } from './kpiBoards.ts';
+export type ValueStage = 'R0' | 'R1' | 'R2' | 'R3' | 'R4';
+export type ValueRow = {
+  metric_key: string; stage: ValueStage; label: string; value: number | null;
+  unit: string; goal: number | null; signal: KpiSignal; is_gate: boolean;
+  owner: string; due_label: string; note: string; observed_at: string | null;
+  current_stage: ValueStage; transition_decided: boolean;
+};
+export const VALUE_STAGES: ValueStage[] = ['R0','R1','R2','R3','R4'];
+export const STAGE_LABEL: Record<ValueStage,string> = {R0:'土台',R1:'全社のふるい',R2:'仮の売買',R3:'合格線',R4:'本番'};
+const FLAGS: Record<string,[string,string]> = {mirror_equal:['不一致','一致'],price_source:['なし','あり'],exclusion_test:['未合格','合格'],owner_approval:['未決','進む'],surplus:['なし','あり']};
+export const valueText = (r: ValueRow) => r.value == null ? '元なし' : FLAGS[r.metric_key] && (r.value===0||r.value===1) ? FLAGS[r.metric_key][r.value] : `${r.value.toLocaleString('ja-JP')}${r.unit}`;
+export const valueGoal = (r: ValueRow) => r.goal == null ? '合格線は元なし' : r.unit ? `合格線 ${r.goal}${r.unit}` : '条件を満たすこと';
+export function valueCurrent(rows: ValueRow[] | null): ValueStage | null {
+  if (!rows?.length || rows.some(r => r.current_stage !== rows[0].current_stage)) return null;
+  return rows[0].current_stage;
+}
+export function valueGates(rows: ValueRow[] | null) {
+  const current=valueCurrent(rows);
+  const gates=(rows??[]).filter(r=>r.stage===current&&r.is_gate);
+  return {current,gates,green:gates.filter(r=>r.signal==='green').length};
+}
+export function valueConclusion(rows: ValueRow[] | null): string {
+  const {current,gates,green}=valueGates(rows);
+  if (!current) return '株・バリュー投資の記録は元なし。担当が接続を確認します。';
+  return `${current} ${STAGE_LABEL[current]}。合格線 ${green}/${gates.length}。${gates.length&&green===gates.length?'次の段へ進むかは本人が決めます。':'担当が記録と未達の条件を整えています。'}`;
+}
+export function valueBans(rows: ValueRow[] | null): Ban[] {
+  const {current,gates,green}=valueGates(rows);
+  const companies=rows?.find(r=>r.metric_key==='companies_ingested');
+  return [
+    {label:'今の段',value:current??'元なし',unit:'',sig:'none',note:current?STAGE_LABEL[current]:null},
+    {label:'今の段の合格線の🟢',value:current?`${green}/${gates.length}`:'元なし',unit:'個',sig:'none',note:'段は自動で進めない'},
+    {label:'ふるいに乗った会社',value:companies?.value==null?'元なし':String(companies.value),unit:'社',sig:'none',note:'財務を取り込めた観察対象。物差しは除く'},
+  ].map(r=>({...r,sig:r.sig as KpiSignal,spark:[],goal:null,href:'/kpi/all#value'}));
+}
+export function valueTurnItems(rows: ValueRow[] | null): TurnItem[] {
+  const {current,gates,green}=valueGates(rows);
+  const common={board:'value' as const,href:'/kpi?b=value',action:'条件を見る',due:null};
+  const out: TurnItem[]=(rows??[]).filter(r=>r.signal==='red'||r.signal==='yellow').map(r=>({
+    ...common,id:`value:${r.metric_key}`,title:r.label,detail:r.note,value:valueText(r),sig:r.signal,
+    turn:'tantou',who:r.owner,due:{text:r.due_label,over:false},
+  }));
+  // One stable question per stage; the explicit stage/decision record suppresses it
+  // after a decision. Rendering never inserts or updates a database record.
+  if (current&&current!=='R4'&&gates.length&&green===gates.length&&!gates.some(r=>r.transition_decided))
+    out.push({...common,id:`value:advance:${current}`,title:`${current}の次の段へ進めるか`,detail:'合格線がすべて🟢。段を進める判断をお願いします。',value:`${green}/${gates.length}`,sig:'yellow',turn:'owner',who:'松野さん'});
+  return out;
+}
+export function valueCards(rows: ValueRow[] | null): KpiCard[] {
+  return (rows??[{metric_key:"source",stage:"R0",label:"株・バリュー投資",value:null,unit:"",goal:null,signal:"none",is_gate:false,owner:"担当",due_label:"毎朝",note:"記録の接続を確認中",observed_at:null,current_stage:"R0",transition_decided:false} as ValueRow]).map(r=>({id:`value_${r.metric_key}`,name:r.label,value:valueText(r),num:r.value,unit:r.unit,goal:r.goal,projectionSignal:r.signal,
+    detail:r.note,target:valueGoal(r),state:r.signal==='none'?'unconnected':r.signal==='green'?'ok':'behind',
+    delta:null,spark:[],freshness:r.observed_at??'元なし',source:'earnings.kpi_value_pipeline',definition:`${r.stage}・${r.note}`,href:'/kpi?b=value'}));
+}
