@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appRows, appRegionLine, totalOf } from '../lib/uiuxByApp.ts';
+import { appRows, appRegionLine, oldestAxisDate, totalOf } from '../lib/uiuxByApp.ts';
 import scorecard from '../config/uiux_scorecard.json' with { type: 'json' };
 
 const axes = [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }];
@@ -43,4 +43,29 @@ test('本物の採点表: ループウェアが最新で日本・世界とも採
   assert.equal(typeof lw.regions.world.now, 'number');
   assert.ok(lw.regions.japan.trend.length >= 2);
   assert.equal(rows.length, scorecard.apps.length);
+});
+
+test('全軸の採点し直しの日: 1軸だけ磨いても、ページだけの採点でも新しくならない', () => {
+  const one = apps.slice(0, 1);
+  const s = { x: { japan: { a: 7, b: 7 }, world: { a: 6, b: 6 } } };
+  const full = { date: '2026-12-01', scores: s };
+  assert.equal(oldestAxisDate(one, axes, [full]), '2026-12-01');
+  const oneAxis = { date: '2026-12-05', scores: s, rescored: [{ app: 'x', axis: 'a' }] };
+  assert.equal(oldestAxisDate(one, axes, [full, oneAxis]), '2026-12-01');
+  const pageOnly = { date: '2026-12-06', scores: s, rescored: [{ app: 'x', axis: 'b', page: '/p' }] };
+  assert.equal(oldestAxisDate(one, axes, [full, oneAxis, pageOnly]), '2026-12-01');
+  const sunday = { date: '2026-12-07', scores: s, rescored: [{ app: 'x', axis: 'a' }, { app: 'x', axis: 'b' }] };
+  assert.equal(oldestAxisDate(one, axes, [sunday, full, oneAxis]), '2026-12-07');
+});
+
+test('全軸の採点し直しの日: 採点の記録が無い軸があれば null', () => {
+  assert.equal(oldestAxisDate(apps, axes, [evals[1]]), null);
+  assert.equal(oldestAxisDate(apps, axes, []), null);
+});
+
+test('実データ: 全軸の採点し直しの日が出て、最新の採点日より後にならない', () => {
+  const d = oldestAxisDate(scorecard.apps, scorecard.axes, scorecard.evaluations);
+  assert.match(d, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(d >= '2026-12-13');
+  assert.ok(d <= scorecard.evaluations.map((e) => e.date).sort().at(-1));
 });
