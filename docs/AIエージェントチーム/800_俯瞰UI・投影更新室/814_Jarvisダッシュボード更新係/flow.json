@@ -3,8 +3,8 @@
   "agent_id": "814",
   "flow_id": "814-dashboard-update",
   "title": "Jarvisダッシュボード更新係（814）作業フロー",
-  "version": "2026-12-26（Q6=A を反映。814 の点検を 815 との共有から分け、push の失敗と画面5件の鮮度だけを見る）",
-  "reference_date": "2026-12-26",
+  "version": "2026-12-27（Q7=A・Q8=B を反映。問いは全部決定。push ログの既知の穴は partial）",
+  "reference_date": "2026-12-27",
   "purpose": "毎日 12:30 に Mac が投影（triage・watch・cards・finance など）を更新し、既存の点検が最新ログの時刻だけ見て問題時に #ops へ知らせる（稼働中）。足りない点検（push ログの 0 バイト・終了行なし・抜けた日、画面ごとの鮮度、/agent-team の同期、Mac が止まった日に気づく外側の番人）を、読むだけの試運転で確かめる。AI は使わない（ルールだけ）。",
   "plain": {
     "one_line": "毎日お昼に Jarvis ダッシュボードの画面データを更新し、古くなっていないかを見張る係。",
@@ -24,7 +24,7 @@
     "owner_judges": [
       "異常の時の対応",
       "画面ごとの古さの目安",
-      "残りの問い（Q7・Q8）"
+      "運用へ上げるか（大佐が聞く）"
     ]
   },
   "state": "draft",
@@ -231,18 +231,18 @@
       "executor": "scripts/jarvis_dashboard_trial_814.py trial（読むだけ）",
       "trigger": "手動（試運転）。常時化は Q1・Q3 の決定後",
       "input": "~/Library/Logs/jarvis_dashboard/push_*.log（直近3日）",
-      "process": "日ごとに 完走（# end exit=0）／0 バイト／終了行なし（途中で止まった）／ログなし を分ける。12:30 前の今日は『まだ』として数えない",
-      "output": "判定（ok／stale／unknown）と問題の一覧",
+      "process": "日ごとに 完走（# end exit=0）／0 バイト／終了行なし（途中で止まった）／ログなし を分ける。12:30 前の今日は『まだ』として数えない。穴は（日付・状態）で覚え、初回は新しい穴、2回目以降は初回検出日つきの『既知』（Q8=B）。窓を外れた・直った穴は記録から外す",
+      "output": "判定（ok／known／stale／unknown）と問題の一覧",
       "screen": "なし",
       "report": "n11 へ（出すはずだったかを記録）",
       "success": "3日とも完走ログあり",
-      "partial": "—",
-      "failure": "ログのフォルダが読めない→unknown（OK にしない）。0 バイト・終了行なし・抜け日→stale",
+      "partial": "穴が既知だけ→known（全体は partial）",
+      "failure": "ログのフォルダが読めない→unknown（OK にしない）。新しい 0 バイト・終了行なし・抜け日→stale。既知の記録が壊れている時は全部を新しい穴として扱う",
       "decision": "—",
       "implementation": "試運転",
       "confirmed": "確認済み",
       "run_state": "確認済",
-      "evidence": "テスト22件。実ログの試運転で 12/20 の push ログ 0 バイトを検出（本線は動かしていない）",
+      "evidence": "テストで初回 failed／2回目 partial／新しい穴は failed／窓を外れたら消えるを確認。実ログの試運転で 12/20 の push ログ 0 バイトを検出（12/22。本線は動かしていない）",
       "mark": "",
       "mark_reason": "",
       "source_id": "814-N06"
@@ -312,13 +312,13 @@
       "executor": "jarvis_dashboard_trial_814.py judge",
       "trigger": "n06〜n08",
       "input": "3つの判定",
-      "process": "stale が1つでもあれば failed。unknown（読めない所）があれば partial（完全な成功にしない）。抜けた日があれば『出すはず』",
+      "process": "stale が1つでもあれば failed。unknown（読めない所）・known（既知の穴）があれば partial（完全な成功にしない）。failed か新しい抜け日があれば『出すはず』",
       "output": "status・would_notify_ops・今の点検が見逃すか",
       "screen": "なし",
       "report": "n10・n11",
       "success": "全て ok",
-      "partial": "partial（読めない所あり）",
-      "failure": "failed（古い・0バイト・抜け日）",
+      "partial": "partial（読めない所・既知の穴あり）",
+      "failure": "failed（古い・新しい 0バイト・抜け日）",
       "decision": "—",
       "implementation": "試運転",
       "confirmed": "確認済み",
@@ -339,8 +339,8 @@
       "executor": "jarvis_dashboard_trial_814.py save_run",
       "trigger": "n09",
       "input": "判定",
-      "process": "~/git-repos/.jarvis_state/814/trial.log に追記・runs/<run_id>.json・latest.json。値・秘密は書かない（画面名・時刻・件数・状態だけ）",
-      "output": "trial.log／runs／latest.json（リポの外）",
+      "process": "~/git-repos/.jarvis_state/814/trial.log に追記・runs/<run_id>.json・latest.json・known_holes.json（既知の穴と初回検出日）。値・秘密は書かない（画面名・時刻・件数・状態だけ）",
+      "output": "trial.log／runs／latest.json／known_holes.json（リポの外）",
       "screen": "なし",
       "report": "なし",
       "success": "書けた",
@@ -742,11 +742,11 @@
       ],
       "recommend": "A（本 PR では中身を消さず分けるだけ。移す先は松野さんが決める）",
       "if_held": "今のまま（既存の稼働は変えない）",
-      "answer": "",
-      "answer_text": "",
-      "answered_by": "",
-      "answered_at": "",
-      "answered_where": ""
+      "answer": "A",
+      "answer_text": "別件3つは TASK.md の末尾の「別件の記録（814 の役目ではない）」のまま残す。動きは変えない",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-27",
+      "answered_where": "Orca アイテム520"
     },
     {
       "order": 8,
@@ -761,11 +761,11 @@
       ],
       "recommend": "B（既知は消さず日付つきで残すので見落としにくく、新しい異常が埋もれない）",
       "if_held": "今のまま（A: 毎回 failed）",
-      "answer": "",
-      "answer_text": "",
-      "answered_by": "",
-      "answered_at": "",
-      "answered_where": ""
+      "answer": "B",
+      "answer_text": "過去に見つけた push ログの穴は、初回に見つけた日つきの「既知」として partial にし、新しい穴だけ failed。一覧には出し続け、直近3日の窓を外れたら自然に消える",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-27",
+      "answered_where": "Orca アイテム520"
     }
   ],
   "review_log": [
@@ -808,6 +808,11 @@
     {
       "date": "2026-12-26",
       "change": "Q6 の答え A（814 と 815 の点検を分ける）を反映。814 の点検を jarvis_ui_cycle_814.py に分け、共有の1本は 815 だけにした（815 の判定は同じ）。定時の登録は変えていない。Q7・Q8 は未決のまま",
+      "by": "Claude（大佐の振り分け）"
+    },
+    {
+      "date": "2026-12-27",
+      "change": "Q7 の答え A（別件は TASK.md 末尾の別件の記録のまま・動きは変えない）と Q8 の答え B（既知の穴は初回検出日つきで partial・新しい穴だけ failed）を反映。問いは全部決定。運用へ上げるかは大佐が松野さんに聞く段階",
       "by": "Claude（大佐の振り分け）"
     }
   ],

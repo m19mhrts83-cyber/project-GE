@@ -107,9 +107,9 @@ python3 -m unittest scripts/tests/test_dashboard_trial_814.py
 ```
 
 - 見るもの: ①push ログ（0 バイト・終了行なし・抜けた日）②画面別の鮮度（sync_meta の `*_pushed_at`）③`/agent-team` の同期の時刻（8日・毎朝の番人も見る）。
-- 読めない所は OK にせず **unknown → partial**。古い・0 バイト・抜け日は **failed**（終了コード 1）。
-- 送らない・消さない・Supabase に書かない。`--apply` `--post` は無い。記録は `~/git-repos/.jarvis_state/814/`（trial.log・runs/・latest.json）。
-- **既知の穴の扱い（Q8・未決）**: 12/20 の push ログ 0 バイトは直近3日の窓（12/23 まで）毎回 failed になる。毎回 failed のままか、初回検出日つきの『既知』として partial に下げるかは松野さんが決める（おすすめ B）。決まるまで今のまま（毎回 failed）。
+- 読めない所は OK にせず **unknown → partial**。古い・新しい 0 バイト・抜け日は **failed**（終了コード 1）。既知の穴だけなら **partial**。
+- 送らない・消さない・Supabase に書かない。`--apply` `--post` は無い。記録は `~/git-repos/.jarvis_state/814/`（trial.log・runs/・latest.json・known_holes.json）。
+- **既知の穴の扱い（Q8・決定＝B・2026-12-27 松野さん）**: push ログの穴（0 バイト・終了行なし・終了コード非0・抜けた日）は、初めて見つけた回は failed、2回目以降は初回検出日つきの「既知」として partial。新しい穴だけ failed。既知は一覧（報告の行）に出し続け、直近3日の窓を外れたら消える。記録は `~/git-repos/.jarvis_state/814/known_holes.json`（壊れて読めない時は全部を新しい穴として扱う）。画面の古さ・`/agent-team` には使わない。12/20 の 0 バイトは push 失敗の証拠ではない（10/26・12/20 に多数の push ログがまとめて空になった。原因は未確認）。
 - **画面の鮮度の目安（Q2・決定＝A・2026-12-25 松野さん）**: triage・watch・cards は 30h、お金系の finance・subscriptions は 48h を超えたら「古い」。定義は `scripts/jarvis_dashboard_trial_814.py` の `MONEY_SCREEN_IDS`・`FRESH_MAX_H`・`MONEY_FRESH_MAX_H` の1か所（試運転と外側の番人が使う）。
 - **`/agent-team` の鮮度（Q4・決定＝A・2026-12-26 松野さん）**: 同期の確認時刻（`agentTeamSyncState.json` の `checked_at`）が 8日を超えたら「古い」。定義は `AGENT_TEAM_MAX_H` の1か所。同期そのもの（GHA `agent-team-sync` の土曜の週1）は変えない。
 - 抜けた日の数え方などほかの閾値は**仮置き**。決めるのは松野さん（`flow.json` の `decisions`）。
@@ -126,8 +126,8 @@ python3 -m unittest scripts/tests/test_dashboard_trial_814.py
 | 直した穴（2026-12-26） | push が落ちると点検まで届かず無言（実例 12/10 の時間切れ） |
 | 未確認 | 12/20 の push が完走したか（0 バイトのログは後からまとめて空にされた形で、何が空にしたかも未確認）／画面に出たか（保存の時刻まで）／GHA から Supabase を読む鍵 |
 
-状態は registry の **設計中のまま**（Q1〜Q6 は決定済み。運用確認へ上げるかは松野さんの了承待ち）。
-別件（Obsidian 読取 API・履歴画面の訂正）は 814 の役目ではない（`TASK.md` 末尾に退避。移す先は Q7）。
+状態は registry の **設計中のまま**。問い Q1〜Q8 は全部決定済み（2026-12-27）。運用へ上げるかは大佐が松野さんに聞く段階。
+別件（Obsidian 読取 API・履歴画面の訂正）は 814 の役目ではない（Q7=A・2026-12-27: `TASK.md` 末尾の「別件の記録」のまま残す。動きは変えない）。
 
 ## 7. 改善ログ
 
@@ -144,6 +144,7 @@ python3 -m unittest scripts/tests/test_dashboard_trial_814.py
 | 2026-12-26 | Q4=A（松野さん）を反映。毎朝の外側の番人が `/agent-team` の鮮度（8日）も読む（同期の週1は変えない） |
 | 2026-12-26 | Q3=A（松野さん）を反映。push が落ちた日も点検と `#ops` まで届くように runner と ui_cycle を直した（定時の登録は変えない） |
 | 2026-12-26 | Q6=A（松野さん）を反映。814 の点検を `jarvis_ui_cycle_814.py` に分け、push の終了コードと画面5件の鮮度を見る（815 の判定は同じ。定時の登録は変えない） |
+| 2026-12-27 | Q7=A・Q8=B（松野さん）を反映。別件はそのまま。push ログの既知の穴は初回検出日つきで partial。問いは全部決定 |
 
 ## 人に渡す時に変える所
 
