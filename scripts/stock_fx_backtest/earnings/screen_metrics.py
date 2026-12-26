@@ -10,8 +10,8 @@ from decimal import Decimal,InvalidOperation
 
 from .edinet import EDINETError,XBRLI,documents_from_zip
 
-PARSER='screen-xbrl-v1'
-METRICS_VERSION='screen-metrics-v1'
+PARSER='screen-xbrl-v2'
+METRICS_VERSION='screen-metrics-v2'
 YEARS=5  # the annual report's own five-year summary is the longest streak visible
 TRUSTED=('http://disclosure.edinet-fsa.go.jp/taxonomy/','https://disclosure.edinet-fsa.go.jp/taxonomy/',
          'http://xbrl.ifrs.org/taxonomy/','https://xbrl.ifrs.org/taxonomy/')
@@ -82,6 +82,9 @@ def parse(body,edinet_code):
         own={'US GAAP':'USGAAP'}.get(standard,standard)
         consolidated=dei.get('WhetherConsolidatedFinancialStatementsArePreparedDEI') in ('true','1')
         contexts={};units={}
+        # A filer that stopped consolidating keeps its old consolidated years in
+        # member-less contexts, next to its own figures marked NonConsolidated.
+        marked=any(e.tag=='{'+XBRLI+'}context' and CONTEXT.match(e.attrib['id']) and e.attrib['id'].endswith('_NonConsolidatedMember') for e in root)
         for e in root:
             if e.tag=='{'+XBRLI+'}context' and CONTEXT.match(e.attrib['id']):
                 entity=e.find('.//{'+XBRLI+'}identifier');period=e.find('{'+XBRLI+'}period')
@@ -91,7 +94,7 @@ def parse(body,edinet_code):
                 end=period.find('{'+XBRLI+'}instant')
                 if end is None:end=period.find('{'+XBRLI+'}endDate')
                 if end is None or not end.text:continue
-                scope='standalone' if not consolidated or any(m.endswith(':NonConsolidatedMember') for m in members) else 'consolidated'
+                scope='standalone' if any(m.endswith(':NonConsolidatedMember') for m in members) or not (consolidated or marked) else 'consolidated'
                 contexts[e.attrib['id']]=(end.text.strip(),scope,'interim' if e.attrib['id'].startswith('Interim') else 'annual')
             elif e.tag=='{'+XBRLI+'}unit':
                 measures=[(x.text or '').split(':')[-1] for x in e.iter() if x.tag=='{'+XBRLI+'}measure']
@@ -180,9 +183,11 @@ def restatement(annual_rows,later_rows):
 def measures(rows):
     """Measures from the annual rows of one company, without any share price."""
     annual=[r for r in rows if r['period']=='annual'];result=dict(values={},basis={},missing=[])
-    group=[r for r in annual if r['scope']=='consolidated' and set(r['values'])&{'roe','equity_ratio','cfo','eps','net_income','assets'}]
-    scope='consolidated' if group else 'standalone'
-    own=[r for r in annual if r['scope']=='standalone'];group=group or own
+    core={'roe','equity_ratio','cfo','eps','net_income','assets'};filled=[r for r in annual if set(r['values'])&core]
+    newest=max((r['period_end'] for r in filled),default='')
+    # Use the scope of the latest year: old consolidated years are not "latest".
+    scope='consolidated' if any(r['scope']=='consolidated' and r['period_end']==newest for r in filled) else 'standalone'
+    group=[r for r in filled if r['scope']==scope];own=[r for r in annual if r['scope']=='standalone']
     if not group:return dict(result,missing=['roe','equity_ratio','cfo_streak','dividend_streak','eps','bps'],scope=None,period_end=None)
     last=group[-1];previous=group[-2] if len(group)>1 else None;v=last['values'];out=result['values'];basis=result['basis']
     equity=owners_equity(last);before=owners_equity(previous) if previous else None
@@ -196,7 +201,12 @@ def measures(rows):
     elif roe is not None:out['roe']=roe;basis['roe']='calculated'
     for item in ('eps','bps'):
         if item in v:out[item]=v[item];basis[item]='reported'
-    for item,source,years in (('cfo_streak','cfo',group),('dividend_streak','dps',own)):
+    # Cash flow is reported once per year, consolidated or not. When a filer starts
+    # or stops consolidating, the other scope is that year's only cash flow.
+    chosen={r['period_end']:r for r in filled if r['scope']!=scope and 'cfo' in r['values']}
+    chosen.update({r['period_end']:r for r in group if 'cfo' in r['values'] or r['period_end'] not in chosen})
+    flows=[chosen[k] for k in sorted(chosen)]
+    for item,source,years in (('cfo_streak','cfo',flows),('dividend_streak','dps',own)):
         # Dividends per share are always reported by the filing company itself.
         # Stale history must not stand in for the latest fiscal year.
         if not years or years[-1]['period_end']!=last['period_end']:continue

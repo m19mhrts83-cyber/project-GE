@@ -95,6 +95,18 @@ class MetricsTest(unittest.TestCase):
         m=measured(roe='12.0',ratio='50.0',extra=money);self.assertEqual((m['values']['roe'],m['values']['equity_ratio']),(Decimal('0.12'),Decimal('0.5')));self.assertEqual(m['basis']['roe'],'calculated')
     def test_numbers_are_stored_without_padding(self):
         self.assertEqual([sm.plain(Decimal(x)) for x in ('3.000000','0.120','100','-0.50','0.000000')],['3','0.12','100','-0.5','0']);self.assertIsNone(sm.plain(None))
+    def test_starting_or_stopping_consolidation(self):
+        def row(year,scope,**v):return dict(period_end=f'{year}-03-31',scope=scope,period='annual',nil=[],tags={},values={k:Decimal(str(x)) for k,x in v.items()})
+        own=lambda y,**v:row(y,'standalone',equity_ratio='0.4',dps=1,**v);group=lambda y,**v:row(y,'consolidated',equity_ratio='0.7',**v)
+        stopped=sm.measures([group(2024,cfo=1),own(2024),group(2025,cfo=-1),own(2025),own(2026,cfo=5)])
+        self.assertEqual((stopped['scope'],stopped['period_end'],stopped['values']['cfo_streak'],stopped['values']['equity_ratio']),('standalone','2026-03-31',1,Decimal('0.4')))
+        started=sm.measures([own(2024,cfo=1),own(2025,cfo=2),group(2026,cfo=5),own(2026)])
+        self.assertEqual((started['scope'],started['values']['cfo_streak'],started['values']['dividend_streak'],started['values']['equity_ratio']),('consolidated',3,3,Decimal('0.7')))
+    def test_old_consolidated_columns_do_not_collide_with_own_figures(self):
+        S='SummaryOfBusinessResults';old=f'<c:EquityToAssetRatio{S} contextRef="Prior1YearInstant" unitRef="pure">0.9</c:EquityToAssetRatio{S}>'
+        rows,issues=sm.parse(report(consolidated=False,extra=old),'E10001');self.assertEqual(issues,[])
+        self.assertEqual({r['scope']:r['values']['equity_ratio'] for r in rows if r['period_end']=='2025-03-31'},dict(consolidated=Decimal('0.9'),standalone=Decimal('0.5')))
+        self.assertEqual(sm.measures(rows)['scope'],'standalone')
     def test_wrong_entity_rejected(self):
         with self.assertRaisesRegex(EDINETError,'entity_mismatch'):sm.parse(report(code='E99999'),'E10001')
 
