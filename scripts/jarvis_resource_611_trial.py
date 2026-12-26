@@ -164,10 +164,11 @@ def read_decisions() -> tuple[list[dict[str, Any]] | None, str | None]:
     """判断の記録を読むだけ。読めない時は None と理由（基準なしとは扱わない）。"""
     try:
         import agent_decisions_sync as ads
-        from jarvis_owner_decision_log import without_undone
+        from jarvis_owner_decision_log import _load_env_file, without_undone
 
-        profile = ads.agent_profile.load(local=True)
-        ads.load_env_file(profile)
+        # 判断の記録を書く側（jarvis_owner_decision_log.py）と同じ先を読む
+        _load_env_file()
+        profile = {"db": {"url_env": "JARVIS_SUPABASE_URL", "key_env": "JARVIS_SUPABASE_SERVICE_ROLE_KEY"}}
         rows = ads.fetch_rows(profile, query={
             "select": "id,surface,action,employee,final_text,payload,decided_at",
             "or": f"(surface.eq.{REVIEW_SURFACE},action.in.({ads.ADOPT},{ads.REVOKE},undone))",
