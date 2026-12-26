@@ -93,6 +93,8 @@ class MetricsTest(unittest.TestCase):
         S='SummaryOfBusinessResults'
         money=''.join(f'<c:{t}{S} contextRef="CurrentYear{w}" unitRef="JPY">{v}</c:{t}{S}>' for t,w,v in (('TotalAssets','Instant',1000),('EquityAttributableToOwnersOfParent','Instant',500),('ProfitLossAttributableToOwnersOfParent','Duration',60)))
         m=measured(roe='12.0',ratio='50.0',extra=money);self.assertEqual((m['values']['roe'],m['values']['equity_ratio']),(Decimal('0.12'),Decimal('0.5')));self.assertEqual(m['basis']['roe'],'calculated')
+    def test_numbers_are_stored_without_padding(self):
+        self.assertEqual([sm.plain(Decimal(x)) for x in ('3.000000','0.120','100','-0.50','0.000000')],['3','0.12','100','-0.5','0']);self.assertIsNone(sm.plain(None))
     def test_wrong_entity_rejected(self):
         with self.assertRaisesRegex(EDINETError,'entity_mismatch'):sm.parse(report(code='E99999'),'E10001')
 

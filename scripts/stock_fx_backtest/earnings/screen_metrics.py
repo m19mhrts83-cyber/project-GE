@@ -53,7 +53,8 @@ def number(text):
 
 
 def plain(value):
-    return None if value is None else format(value,'f')
+    text=None if value is None else format(value,'f')
+    return text.rstrip('0').rstrip('.') if text and '.' in text else text
 
 
 def match(local,unit,standard):
