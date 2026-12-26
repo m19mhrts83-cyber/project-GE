@@ -15,3 +15,5 @@ google-api-python-client>=2.100.0
 google-auth>=2.23.0
 google-auth-oauthlib>=1.1.0
 google-auth-httplib2>=0.2.0
+# 2026.10.18 より前の certifi は、鍵が漏れた認証局の根（emSign ECC Root CA - G3）を信頼したまま（GHSA-6q48-6c7w-9gw2）
+certifi>=2026.10.19
