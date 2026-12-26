@@ -1,10 +1,11 @@
 -- 質問台帳: 番頭・ジュゲムが自分の鍵で直接呼ぶ口（アイテム642・2026-12-26 松野さん「直接書く権限を付与しましょう」）
 -- 先に 20261227_ask_ledger.sql を当てる。手本: 20261207_kurashift_vendor_claims.sql の鍵（publishable key ＋ ヘッダ）
 --
--- これを当て直したら、続けて 20261228_ask_ledger_direct_read_only.sql も当てる（読みだけの検査が戻るため）
+-- 20261228_ask_ledger_direct_read_only.sql の前なら何度でも当たる。後は、読みだけの検査を消さないよう先頭で止まる（何も変わらない）。
 -- 権限はこの1つだけ: anon に public.ask_direct(text, jsonb) の EXECUTE。
 --   表の読み書き・ほかの台帳関数・ほかの表は渡さない。鍵が無い・違うと何もできない（not_authorized）。
---   誰が呼んだかは鍵だけで決める（本文で名乗ると拒否）。ミス・レモンは受付の代行のまま（鍵を作れない）。
+--   誰が呼んだかは鍵だけで決める（本文で名乗ると拒否）。ここで鍵を作れるのは番頭・ジュゲムだけ。
+--   ミス・レモンの読みだけの鍵は 20261228 で足す（担当確保と書き込みは大佐経由のまま）。
 -- できる操作（p_op）:
 --   読む … lookup 照会／keys 一覧／open 未完了の行
 --   書く … take 担当確保／release 返す／send_begin 送信権／send_result 送った結果／answer 回答（フォローも send_begin・send_result）
@@ -13,6 +14,15 @@
 -- 返事には必ず is_test が付く。p に expect_test を入れると、鍵と違う時は何もせず mode_mismatch を返す。
 -- 鍵ごとに test_only（既定 true）。true の間は試しの行しか見えず書けない。本番に使う時に大佐が false にする。
 -- 鍵の平文はここにもログにも書かない。表に入れるのは sha256 だけ（手順は docs の 80_）。
+
+do $$
+begin
+  if exists (select 1 from pg_catalog.pg_attribute
+              where attrelid = to_regclass('ask_private.direct_tokens') and attname = 'read_only' and not attisdropped) then
+    raise exception '20261228_ask_ledger_direct_read_only.sql is already applied. Re-running this file would remove the read_only check from ask_direct. Nothing was changed.';
+  end if;
+end;
+$$;
 
 create table if not exists ask_private.direct_tokens (
   id uuid primary key default gen_random_uuid(),

@@ -1,6 +1,7 @@
 -- 質問台帳の直接の口に、ミス・レモンの「読みだけ」の鍵を足す（アイテム642・2026-12-26 大佐の判断）
 -- 先に 20261227_ask_ledger.sql と 20261227_ask_ledger_direct.sql を当てる。
--- 20261227_ask_ledger_direct.sql を後から当て直すと ask_direct が古い形に戻り、読みだけの検査が消える。当て直したら必ずこれも当てる。
+-- これを当てた後は、20261227_ask_ledger_direct.sql は先頭で止まる（ask_direct が古い形に戻り、読みだけの検査が消えるのを防ぐ）。
+-- ask_direct を直す時は、このファイルか新しい migration で直す。
 --
 --   read_only=true の鍵 … lookup 照会／keys 一覧／open 未完了の行 だけ。ほかは op_not_allowed
 --   miss_lemon は read_only=true でなければ登録できない（担当確保と書き込みは大佐経由のまま）
