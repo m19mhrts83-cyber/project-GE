@@ -34,15 +34,15 @@ class DeliveryTest(unittest.TestCase):
     def row(self, ident, body):
         return {'id': ident, 'kind': 'mail', 'original_body': body, 'payload': body_metadata(body), '_extract_summary': '架空'}
 
-    def run_post(self, db, send, mark, read, remember):
+    def run_post(self, db, send, mark, read, remember, *, selected=None, wait=None, duplicate=None):
         args = argparse.Namespace(url_buttons=False, id=None, from_triage=True, limit=5,
                                   dry_run=False, webhook=False, no_digest=False, thread_ts=None, morning=False)
-        rows = [r for r in db.rows.values() if not r['payload'].get('slack_ma_posted_at')]
+        rows = [r for r in db.rows.values() if not r['payload'].get('slack_ma_posted_at')] if selected is None else selected
         with contextlib.ExitStack() as stack:
             for name, value in {'_sb': lambda: db, '_bot_token': lambda: 'fake',
                                 'load_pending_from_supabase': lambda **_: (rows, {}),
-                                'load_reply_wait_from_supabase': lambda **_: ([], {}),
-                                'should_skip_duplicate_digest': lambda *a, **k: (False, ''),
+                                'load_reply_wait_from_supabase': lambda **_: (wait or [], {}),
+                                'should_skip_duplicate_digest': duplicate or (lambda *a, **k: (False, '')),
                                 'post_bot_message': send, 'mark_posted': mark,
                                 'mark_gmail_read_after_slack': read, 'remember_digest_fingerprint': remember,
                                 'dio_buttons': lambda _: []}.items():
@@ -106,6 +106,70 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(checkpoint['next_part'], 2)
         self.assertEqual(len(sent) - before, 5)  # 残り4原文＋判断。目次・冒頭・成功済み続きは再投稿しない。
         remember.assert_called_once()
+
+    def test_success_then_due_repost_creates_new_digest_and_cards(self):
+        for body in ('架空の短文', 'x' * 9000 + '末尾条件'):
+            with self.subTest(length=len(body)):
+                row = self.row('fictional-wait', body)
+                db = MemoryDB([row])
+                sent, checkpoints = [], []
+                original_mark = ma.mark_posted
+                def send(payload, **kw):
+                    sent.append((payload, kw))
+                    return 0, 'C-FAKE', str(len(sent))
+                def mark(sb, tid, **kw):
+                    checkpoints.append(dict(db.rows[tid]['payload']['slack_ma_pending']))
+                    original_mark(sb, tid, **kw)
+                read, remember = MagicMock(return_value={}), MagicMock()
+                self.assertEqual(self.run_post(db, send, mark, read, remember), 0)
+                self.assertNotIn('slack_ma_pending', row['payload'])
+                first_count = len(sent)
+                old_ts = row['payload']['slack_ma_ts']
+                row.update(status='todoist', _reply_wait=True)
+                for _day in range(2):
+                    # 旧版の完了済み進捗が残っていても期日の再掲では使わない。
+                    row['payload']['slack_ma_pending'] = checkpoints[0]
+                    row['payload']['slack_ma_wait_posted_on'] = '2000-01-01'
+                    before = len(sent)
+                    duplicate = MagicMock(return_value=(True, 'old fingerprint'))
+                    self.assertEqual(self.run_post(db, send, mark, read, remember,
+                        selected=[], wait=[row], duplicate=duplicate), 0)
+                    new = sent[before:]
+                    self.assertEqual(len(new), first_count)
+                    self.assertIsNone(new[0][1]['thread_ts'])  # 新しい目次
+                    self.assertTrue(all(kw['thread_ts'] == str(before + 1) for _, kw in new[1:]))
+                    self.assertTrue(all(not payload.get('_replace_ts') for payload, _ in new))
+                    self.assertNotEqual(row['payload']['slack_ma_ts'], old_ts)
+                    self.assertNotIn('slack_ma_pending', row['payload'])
+                    duplicate.assert_not_called()
+                    self.assertEqual(row['payload']['slack_ma_wait_posted_on'], ma.datetime.now(ma.JST).strftime('%Y-%m-%d'))
+
+    def test_loopware_miss_repost_does_not_resume_completed_card(self):
+        row = self.row('fictional-miss', 'x' * 9000 + '末尾条件')
+        db = MemoryDB([row])
+        sent, checkpoints = [], []
+        original_mark = ma.mark_posted
+        def send(payload, **kw):
+            sent.append((payload, kw))
+            return 0, 'C-FAKE', str(len(sent))
+        def mark(sb, tid, **kw):
+            checkpoints.append(dict(db.rows[tid]['payload']['slack_ma_pending']))
+            original_mark(sb, tid, **kw)
+        read, remember = MagicMock(return_value={}), MagicMock()
+        self.assertEqual(self.run_post(db, send, mark, read, remember), 0)
+        self.assertNotIn('slack_ma_pending', row['payload'])
+        row['payload'].update(loopware_miss=True, slack_ma_pending=checkpoints[0])
+        before = len(sent)
+        duplicate = MagicMock(return_value=(True, 'old fingerprint'))
+        self.assertEqual(self.run_post(db, send, mark, read, remember, selected=[row], duplicate=duplicate), 0)
+        new = sent[before:]
+        self.assertEqual(len(new), before)
+        self.assertIsNone(new[0][1]['thread_ts'])
+        self.assertTrue(all(kw['thread_ts'] == str(before + 1) for _, kw in new[1:]))
+        self.assertTrue(all(not payload.get('_replace_ts') for payload, _ in new))
+        self.assertNotIn('slack_ma_pending', row['payload'])
+        self.assertFalse(ma.is_loopware_miss_due(row['payload']))
+        duplicate.assert_not_called()
 
     def test_expired_shared_budget_makes_no_more_requests(self):
         payload = {'text': '架空', 'blocks': [], '_deadline': ma.time.monotonic() - 1}

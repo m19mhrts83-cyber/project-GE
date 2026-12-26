@@ -7,7 +7,7 @@ from unittest.mock import patch, MagicMock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import jarvis_mail_action_slack_post as ma
 import jarvis_gha_gmail_triage as gt
-from jarvis_mail_full_text import original_body_confirmed, body_metadata
+from jarvis_mail_full_text import original_body_confirmed, body_metadata, redact_credentials, body_sections
 
 
 class FullTextTest(unittest.TestCase):
@@ -147,6 +147,16 @@ class FullTextTest(unittest.TestCase):
         for row in [self.row('x' * 9004), {'kind': 'mail', 'body': 'x' * 9004}]:
             row.update(gmail_message_id='fictional-message', account='admin')
             self.assertEqual(general.mark_gmail_read_for_items([row], dry_run=True)['ok'], 1)
+
+    def test_shared_examples_mask_values_and_keep_surrounding_sentences(self):
+        import json
+        fixture = Path(__file__).resolve().parents[2] / 'apps/jarvis-dashboard/tests/fixtures/mailCredentialRedaction.json'
+        examples = json.loads(fixture.read_text())
+        for index, example in enumerate(examples):
+            with self.subTest(index=index):
+                self.assertEqual(redact_credentials(example['input']), example['expected'])
+                self.assertEqual(redact_credentials(example['expected']), example['expected'])
+                self.assertEqual(''.join(block['text']['text'] for block in body_sections(example['input'])), example['expected'])
 
     def test_webhook_long_body_fails_before_sending(self):
         with patch.object(ma, 'dio_buttons', return_value=[]):

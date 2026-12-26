@@ -23,19 +23,62 @@ export function canReplyWithFullText(row: MailSource): boolean {
   return isInquiryReminder(row) || (originalBodyConfirmed(row) && String(row.original_body || "").length <= FULL_TEXT_MAX);
 }
 
-const SECRET_LINE = /認証コード|確認コード|ワンタイム|パスワード|password|passcode|\bOTP\b|verification[ -]?code|security[ -]?code|access[ _-]?token|api[ _-]?key|トークン|API[ 　]?キー|one[ -]?time[ -]?(?:code|password)/i;
+
+const SECRET_LABEL_PATTERN = String.raw`認証コード|確認コード|ワンタイム(?:パスワード|コード)?|パスワード|password\b|passcode\b|\bOTP\b|verification[ -]?code|security[ -]?code|(?:access[ _-]?)?token\b|api[ _-]?key\b|トークン|API[ 　]?キー|one[ -]?time[ -]?(?:code|password)`;
+const VALUE = String.raw`[A-Za-z0-9_][A-Za-z0-9_.~+/=@!#$%^&*?\-]*`;
+const INLINE_VALUE = new RegExp(String.raw`^(?:[ \t]*(?:は|is\b))?[ \t]*[:：=]?[ \t]*["'「『]?(?<value>${VALUE})`, "i");
+const NEXT_VALUE = new RegExp(String.raw`^[ \t]*["'「『]?(?<value>${VALUE})["'」』]?[ \t]*$`);
+const INTRO = new RegExp(String.raw`^[ \t]*(?:は|is\b)?[ \t]*[:：=]?[ \t]*(?:(?:以下|下記|次).{0,24}|(?:as follows|below))?[。.:： \t]*$`, "i");
+const PROSE = new Set(["is", "are", "will", "be", "sent", "send", "separately", "provided", "available", "the", "as", "follows", "below", "please"]);
+
+function secretKind(label: string): string {
+  if (/token|key|トークン|キー/i.test(label)) return "トークン";
+  if (/パスワード|password/i.test(label) && !/ワンタイム|one[ -]?time/i.test(label)) return "パスワード";
+  return "認証コード";
+}
+
 export function redactCredentials(text: string): string {
-  let hideNext = false;
-  return text.split(/(\r\n|\r|\n)/).map((part, i) => {
-    if (i % 2) return part;
-    const labelled = SECRET_LINE.test(part);
-    if (labelled || (hideNext && part.trim())) {
-      hideNext = labelled && (/[：:]\s*$/.test(part) || !part.replace(SECRET_LINE, "").trim());
-      return "【伏せ：認証コード】";
+  const parts = text.split(/(\r\n|\r|\n)/);
+  let pending: string | null = null;
+  for (let index = 0; index < parts.length; index += 2) {
+    let line = parts[index];
+    const protectedSpans = [...line.matchAll(/【伏せ：[^】]*】/g)].map(m => [m.index, m.index + m[0].length]);
+    const labels = [...line.matchAll(new RegExp(SECRET_LABEL_PATTERN, "gi"))]
+      .filter(m => !protectedSpans.some(([a, b]) => a <= m.index && m.index < b));
+    const replacements: Array<{start: number; end: number; kind: string}> = [];
+    if (pending && line.trim()) {
+      const value = NEXT_VALUE.exec(line);
+      const token = value?.groups?.value;
+      if (value && token && !PROSE.has(token.toLowerCase())) {
+        const start = line.indexOf(token);
+        const end = start + token.length - Number(token.endsWith("."));
+        parts[index] = line.slice(0, start) + `【伏せ：${pending}】` + line.slice(end);
+        pending = null;
+        continue;
+      }
+      pending = null;
     }
-    if (part.trim()) hideNext = false;
-    return part;
-  }).join("");
+    for (const label of labels) {
+      if (replacements.some(r => r.start <= label.index && label.index < r.end)) continue;
+      const after = label.index + label[0].length;
+      const tail = line.slice(after);
+      const kind = secretKind(label[0]);
+      const value = INLINE_VALUE.exec(tail);
+      const token = value?.groups?.value;
+      pending = null;
+      if (value && token && !PROSE.has(token.toLowerCase().replace(/\.$/, ""))) {
+        const start = after + value[0].length - token.length;
+        replacements.push({start, end: start + token.length - Number(token.endsWith(".")), kind});
+      } else if (INTRO.test(tail)) {
+        pending = kind;
+      }
+    }
+    for (const {start, end, kind} of replacements.reverse()) {
+      line = line.slice(0, start) + `【伏せ：${kind}】` + line.slice(end);
+    }
+    parts[index] = line;
+  }
+  return parts.join("");
 }
 
 export const MA_FULL_CALLBACK = "mail_action_full_modal";

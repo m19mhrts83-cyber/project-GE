@@ -3,24 +3,59 @@ from __future__ import annotations
 
 import re
 
-# 秘密のラベル行と、次行に分かれた値も伏せる。記録の原文自体は変更しない。
-SECRET_LINE_RE = re.compile(r"認証コード|確認コード|ワンタイム|パスワード|password|passcode|\bOTP\b|verification[ -]?code|security[ -]?code|access[ _-]?token|api[ _-]?key|トークン|API[ 　]?キー|one[ -]?time[ -]?(?:code|password)", re.I)
+# 秘密の値だけを置換し、ラベル・期限・前後の文は保存する。
+SECRET_LABEL_PATTERN = r"認証コード|確認コード|ワンタイム(?:パスワード|コード)?|パスワード|password\b|passcode\b|\bOTP\b|verification[ -]?code|security[ -]?code|(?:access[ _-]?)?token\b|api[ _-]?key\b|トークン|API[ 　]?キー|one[ -]?time[ -]?(?:code|password)"
+SECRET_LINE_RE = re.compile(SECRET_LABEL_PATTERN, re.I)
 REDACTED = "【伏せ：認証コード】"
 SLACK_MAX_BODY_PARTS = 7
+_VALUE = r"[A-Za-z0-9_][A-Za-z0-9_.~+/=@!#$%^&*?\-]*"
+_INLINE_VALUE = re.compile(r"(?:[ \t]*(?:は|is\b))?[ \t]*[:：=]?[ \t]*[\"'「『]?(?P<value>" + _VALUE + r")", re.I)
+_NEXT_VALUE = re.compile(r"[ \t]*[\"'「『]?(?P<value>" + _VALUE + r")[\"'」』]?[ \t]*")
+_INTRO = re.compile(r"[ \t]*(?:は|is\b)?[ \t]*[:：=]?[ \t]*(?:(?:以下|下記|次).{0,24}|(?:as follows|below))?[。.:： \t]*", re.I)
+_PROSE = {"is", "are", "will", "be", "sent", "send", "separately", "provided", "available", "the", "as", "follows", "below", "please"}
+
+
+def _secret_kind(label: str) -> str:
+    if re.search(r"token|key|トークン|キー", label, re.I):
+        return "トークン"
+    if re.search(r"パスワード|password", label, re.I) and not re.search(r"ワンタイム|one[ -]?time", label, re.I):
+        return "パスワード"
+    return "認証コード"
 
 
 def redact_credentials(text: str) -> str:
-    lines = text.splitlines(keepends=True)
-    hide_next = False
-    for i, line in enumerate(lines):
-        content = line.rstrip("\r\n")
-        if SECRET_LINE_RE.search(content) or (hide_next and content.strip()):
-            # ラベルだけの行の次に短い値が置かれる形式にも対応。
-            hide_next = bool(SECRET_LINE_RE.search(content) and (re.search(r"[：:]\s*$", content) or not SECRET_LINE_RE.sub("", content).strip()))
-            lines[i] = REDACTED + line[len(content):]
-        elif content.strip():
-            hide_next = False
-    return "".join(lines)
+    parts = re.split(r"(\r\n|\r|\n)", text)
+    pending = None
+    for index in range(0, len(parts), 2):
+        line = parts[index]
+        protected = [(m.start(), m.end()) for m in re.finditer(r"【伏せ：[^】]*】", line)]
+        labels = [m for m in SECRET_LINE_RE.finditer(line)
+                  if not any(a <= m.start() < b for a, b in protected)]
+        replacements = []
+        if pending and line.strip():
+            value = _NEXT_VALUE.fullmatch(line)
+            if value and value.group("value").lower() not in _PROSE:
+                end = value.end("value") - int(value.group("value").endswith("."))
+                parts[index] = line[:value.start("value")] + f"【伏せ：{pending}】" + line[end:]
+                pending = None
+                continue
+            pending = None
+        for number, label in enumerate(labels):
+            if any(start <= label.start() < end for start, end, _ in replacements):
+                continue
+            tail = line[label.end():]
+            kind = _secret_kind(label.group())
+            value = _INLINE_VALUE.match(tail)
+            pending = None
+            if value and value.group("value").lower().rstrip(".") not in _PROSE:
+                value_end = value.end("value") - int(value.group("value").endswith("."))
+                replacements.append((label.end() + value.start("value"), label.end() + value_end, kind))
+            elif _INTRO.fullmatch(tail):
+                pending = kind
+        for start, end, kind in reversed(replacements):
+            line = line[:start] + f"【伏せ：{kind}】" + line[end:]
+        parts[index] = line
+    return "".join(parts)
 
 
 def is_inquiry_reminder(row: dict) -> bool:

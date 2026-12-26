@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {
   MA_FULL_CALLBACK,
   originalBodyConfirmed,
@@ -142,10 +143,21 @@ test("催促は受信原文の確認対象外で、返信の表示上限も受�
 test("原文表示でも秘密の行を伏せ、通常の末尾条件は保つ", () => {
   const body = "通常文\r\n認証コード: DUMMY-CODE\r\nPassword: DUMMY-PASS\r\nOTP:\r\nDUMMY-NEXT\r\n末尾条件";
   const redacted = redactCredentials(body);
-  assert.equal(redacted, "通常文\r\n【伏せ：認証コード】\r\n【伏せ：認証コード】\r\n【伏せ：認証コード】\r\n【伏せ：認証コード】\r\n末尾条件");
+  assert.equal(redacted, "通常文\r\n認証コード: 【伏せ：認証コード】\r\nPassword: 【伏せ：パスワード】\r\nOTP:\r\n【伏せ：認証コード】\r\n末尾条件");
   const blocks = bodyTextBlocks(body);
   assert.ok(!JSON.stringify(blocks).includes("DUMMY"));
   const view = buildFullTextView({meta: {id: "fictional-643"}, who: "架空", subject: "架空",
     channelLabel: "メール", body, canReply: true});
   assert.ok(!JSON.stringify(view).includes("DUMMY"));
+});
+
+
+test("共通の16例で値だけを伏せ、次行の番号と期限の両方を守る", () => {
+  const cases = JSON.parse(readFileSync(new URL('./fixtures/mailCredentialRedaction.json', import.meta.url), 'utf8'));
+  for (const [index, example] of cases.entries()) {
+    assert.equal(redactCredentials(example.input), example.expected, `case ${index}`);
+    assert.equal(redactCredentials(example.expected), example.expected, `idempotent ${index}`);
+    const shown = bodyTextBlocks(example.input).map(block => block.text.text).join('');
+    assert.equal(shown, example.expected, `display ${index}`);
+  }
 });

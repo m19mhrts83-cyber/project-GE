@@ -873,6 +873,7 @@ def build_digest_payload(ranked: list[dict[str, Any]]) -> dict[str, Any]:
     """本線は短索引のみ。要旨・操作はスレのカード側。案件間は空行（見やすさ FB）。"""
     n = len(ranked)
     when = datetime.now(JST).strftime("%m/%d %H:%M")
+    unconfirmed = sum(not decision_ready(row) for row in ranked)
     lines = [digest_index_line(row, index=i) for i, row in enumerate(ranked, 1)]
     # 案件の間は一行空けてダイジェストを読みやすくする（Slack FB 2026-10-22）
     body = "\n\n".join(lines) if lines else "(対象なし)"
@@ -909,6 +910,7 @@ def build_digest_payload(ranked: list[dict[str, Any]]) -> dict[str, Any]:
                     "text": (
                         "本線は索引のみ · カードはスレ · 件数既定5 · "
                         "残り pending は次バッチ"
+                        + (f" · 判断可能{n - unconfirmed}件／原文未確認{unconfirmed}件（通常枠の外）" if unconfirmed else "")
                     ),
                 }
             ],
@@ -1709,7 +1711,7 @@ def skip_summary_line(stats: dict[str, Any], *, posted: int) -> str:
     keys = (
         "pending_loaded", "pool", "ranked", "skim_skip", "self_skip", "muted",
         "policy_hidden", "rule_hidden", "vendor_skip", "already_posted",
-        "star_excluded", "fresh_excluded", "mute_entries",
+        "star_excluded", "fresh_excluded", "mute_entries", "original_unconfirmed", "unconfirmed_cards",
     )
     body = " ".join(f"{k}={int(stats.get(k) or 0)}" for k in keys)
     return f"# skip_summary: posted={posted} {body}"
@@ -1985,13 +1987,19 @@ def load_pending_from_supabase(
 
     keys = [content_dedupe_key(r) for r in pool_rows]
     content_dupes = max(0, len(keys) - len(set(keys)))
-    ranked_all = rank_candidates(
-        pool_rows, limit=limit + near_miss_n() + (STAR_CHECK_EXTRA if _star_check_enabled() else 0)
-    )
-    ranked_all, star_stats = filter_star_or_todoist_done(ranked_all)
-    ranked_all = ranked_all[: limit + near_miss_n()]
+    ready_pool = [row for row in pool_rows if decision_ready(row)]
+    unconfirmed_pool = [row for row in pool_rows if not decision_ready(row)]
+    ready_ids = {str(row.get("id")) for row in ready_pool}
+    extra = STAR_CHECK_EXTRA if _star_check_enabled() else 0
+    selected = rank_candidates(ready_pool, limit=limit + near_miss_n() + extra)
+    notice_limit = 5 if limit > 0 else 0
+    selected += rank_candidates(unconfirmed_pool, limit=notice_limit + extra)
+    selected, star_stats = filter_star_or_todoist_done(selected)
+    ranked_all = [row for row in selected if str(row.get("id")) in ready_ids][:limit + near_miss_n()]
+    notices = [row for row in selected if str(row.get("id")) not in ready_ids][:notice_limit]
     if book.unavailable:
         ranked_all = [{**r, "_rules_unavailable": True} for r in ranked_all]
+        notices = [{**r, "_rules_unavailable": True} for r in notices]
     ranked = ranked_all[:limit]
     near = ranked_all[limit:]
     stats = {
@@ -1999,6 +2007,8 @@ def load_pending_from_supabase(
         "fresh_excluded": fresh_excluded,
         "pool": len(pool_rows),
         "ranked": len(ranked),
+        "original_unconfirmed": len(unconfirmed_pool),
+        "unconfirmed_cards": len(notices),
         "muted": muted_n,
         "policy_hidden": policy_hidden,
         "policy_closed": policy_closed,
@@ -2035,7 +2045,7 @@ def load_pending_from_supabase(
             for i, x in enumerate(near, 1)
         ],
     }
-    return ranked, stats
+    return ranked + notices, stats
 
 
 NEAR_MISS_DEFAULT = 3
@@ -2188,6 +2198,7 @@ def mark_reply_wait_posted(sb: Any, tid: str, *, slack_channel: str | None, slac
         r = sb.table("triage_items").select("payload").eq("id", tid).limit(1).execute()
         pl = (r.data or [{}])[0].get("payload") or {}
         pl = dict(pl) if isinstance(pl, dict) else {}
+        pl.pop("slack_ma_pending", None)
         pl["slack_ma_wait_posted_on"] = datetime.now(JST).strftime("%Y-%m-%d")
         if slack_channel:
             pl["slack_ma_channel"] = slack_channel
@@ -2214,6 +2225,7 @@ def _stamp_posted_payload(
     rules_unavailable: bool = False,
 ) -> dict[str, Any]:
     out = dict(pl)
+    out.pop("slack_ma_pending", None)
     # 判断C: ルール帳を読めなかった回の印（判断ログのトリガーが payload を写す）
     if rules_unavailable:
         out["rules_unavailable"] = True
@@ -2414,6 +2426,16 @@ def main() -> int:
         return _post(ap, args)
 
 
+def fresh_card_requested(row: dict[str, Any]) -> bool:
+    return bool(row.get("_reply_wait")) or is_loopware_miss_due(row.get("payload"))
+
+
+def resumable_card_progress(row: dict[str, Any]) -> dict[str, Any]:
+    if fresh_card_requested(row):
+        return {}
+    return (row.get("payload") or {}).get("slack_ma_pending") or {}
+
+
 def save_card_progress(sb: Any, row: dict[str, Any], checkpoint: dict[str, Any]) -> None:
     """同じ札の更新／途中からの再開だけを記録。投稿済み・既読の印は付けない。"""
     result = sb.table("triage_items").select("payload").eq("id", row["id"]).limit(1).execute()
@@ -2524,7 +2546,7 @@ def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         and not args.no_digest
         and (args.from_triage or len(rows) > 1)
     )
-    pending_cards = [(r.get("payload") or {}).get("slack_ma_pending") for r in rows]
+    pending_cards = [resumable_card_progress(r) for r in rows]
     if want_digest and all(pending_cards):
         # 再試行は元の札／スレッドを使い、目次も重ねない。
         digest_ts = pending_cards[0].get("thread_ts")
@@ -2532,7 +2554,7 @@ def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         want_digest = False
     if want_digest:
         skip_dup, dup_reason = should_skip_duplicate_digest(rows, sb=sb) if all(
-            decision_ready(row) and not (row.get("payload") or {}).get("slack_ma_pending") for row in rows
+            decision_ready(row) and not resumable_card_progress(row) and not fresh_card_requested(row) for row in rows
         ) else (False, "original_pending")
         if skip_dup:
             print(
@@ -2568,7 +2590,7 @@ def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             row, url_mode=url_mode, rank=i, total=total
         )
         payload["_deadline"] = deadline
-        payload["_resume"] = {} if (repost_thread or os.environ.get("JARVIS_MAIL_ACTION_REPOST")) else (row.get("payload") or {}).get("slack_ma_pending") or {}
+        payload["_resume"] = {} if (repost_thread or os.environ.get("JARVIS_MAIL_ACTION_REPOST")) else resumable_card_progress(row)
         if sb is not None and not args.dry_run:
             payload["_on_progress"] = lambda state, row=row: save_card_progress(sb, row, state)
         rc, ch, ts = post_slack(
