@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { buildLoanSchedule, loanYearFigures } from "./mqLoanSchedule";
 import {
+  agreeingSnapshots,
   buildMonthlyBs,
   cashAt,
   closingFor,
@@ -117,7 +118,7 @@ const txn = (t: Partial<BsTxn>): BsTxn =>
   ];
   const a = repairTransfers(dup, accounts);
   assert.equal(a.repaired.length, 1);
-  assert.equal(a.txns.filter((t) => t.transfer_jpy).length, 1);
+  assert.equal(a.txns.filter((t) => t.from_account === CORP).length, 1);
   assert.equal(a.txns.filter((t) => t.adjustment_jpy).length, 0);
   assert.equal(dup[2]!.adjustment_jpy, 700, "元の行は変えない");
   const astray = repairTransfers(
@@ -137,6 +138,102 @@ const txn = (t: Partial<BsTxn>): BsTxn =>
     accounts
   );
   assert.equal(none.repaired.length, 0);
+
+  // 出る側: 引落の日と着金の日に1行ずつ。着金の日の振替と調整は対で外れ、引落の日だけ残る
+  const monthly = repairTransfers(
+    [
+      txn({ txn_date: "2026-02-20", from_account: RENT, to_account: HOME, transfer_jpy: 300 }),
+      txn({ txn_date: "2026-02-20", from_account: HOME, adjustment_jpy: 300 }),
+      txn({ txn_date: "2026-02-25", from_account: RENT, to_account: HOME, transfer_jpy: 300 }),
+      txn({ txn_date: "2026-02-25", to_account: RENT, adjustment_jpy: 300 }),
+    ],
+    accounts
+  ).txns;
+  assert.deepEqual(monthly.map((t) => t.from_account === RENT), [true, false, false, false]);
+  assert.equal(monthly[3]!.adjustment_jpy, null);
+  assert.equal(monthly[1]!.adjustment_jpy, 300, "事業の口座でない調整は触らない");
+
+  // 入る側: 1回の入金に振替が2行。片方と調整が対で外れる
+  const incoming = repairTransfers(
+    [
+      txn({ txn_date: "2026-02-01", from_account: HOME, to_account: CORP, transfer_jpy: 800 }),
+      txn({ txn_date: "2026-02-01", from_account: "別の銀行", to_account: CORP, transfer_jpy: 800 }),
+      txn({ txn_date: "2026-02-01", from_account: CORP, adjustment_jpy: 800 }),
+    ],
+    accounts
+  );
+  assert.equal(incoming.txns.filter((t) => t.to_account === CORP).length, 1);
+  assert.equal(incoming.txns[2]!.adjustment_jpy, null);
+
+  // 同じ額の対が2組あれば、2組とも外れる
+  const twice = repairTransfers(
+    [1, 2].flatMap(() => [
+      txn({ txn_date: "2026-02-01", from_account: RENT, to_account: HOME, transfer_jpy: 500 }),
+      txn({ txn_date: "2026-02-01", to_account: RENT, adjustment_jpy: 500 }),
+    ]),
+    accounts
+  );
+  assert.equal(twice.repaired.length, 2);
+  assert.equal(twice.txns.filter((t) => t.from_account === RENT || t.adjustment_jpy).length, 0);
+
+  // 相手も事業の口座なら、相手の側の動きは残す
+  const between = repairTransfers(
+    [
+      txn({ txn_date: "2026-02-01", from_account: RENT, to_account: CORP, transfer_jpy: 600 }),
+      txn({ txn_date: "2026-02-01", to_account: RENT, adjustment_jpy: 600 }),
+    ],
+    accounts
+  ).txns;
+  assert.equal(between[0]!.from_account, null);
+  assert.equal(between[0]!.to_account, CORP);
+  assert.equal(between[0]!.transfer_jpy, 600);
+
+  // 日が違う・向きが同じなら対ではない
+  const apart = repairTransfers(
+    [
+      txn({ txn_date: "2026-02-01", from_account: RENT, to_account: HOME, transfer_jpy: 400 }),
+      txn({ txn_date: "2026-02-02", to_account: RENT, adjustment_jpy: 400 }),
+      txn({ txn_date: "2026-02-01", from_account: RENT, adjustment_jpy: 400 }),
+    ],
+    accounts
+  );
+  assert.equal(apart.repaired.length, 0);
+}
+
+// ---- 残高の基準: 更新が遅れた日の記録を避ける
+{
+  const flows = [{ date: "2026-03-10", amount: -300, adjustment: false }];
+  const snap = (as_of: string, balance_jpy: number, source = "zaim") => ({
+    account_id: "x",
+    as_of,
+    balance_jpy,
+    source,
+  });
+  // 3/11・3/12 は 3/10 の引落がまだ入っていない
+  const snaps = [
+    snap("2026-03-11", 1000),
+    snap("2026-03-12", 1000),
+    snap("2026-03-13", 700),
+    snap("2026-03-14", 700),
+    snap("2026-03-15", 700),
+  ];
+  assert.deepEqual(agreeingSnapshots(snaps, flows).map((s) => s.as_of), [
+    "2026-03-13",
+    "2026-03-14",
+    "2026-03-15",
+  ]);
+  assert.equal(cashAt("2026-02-28", snaps, flows, true, null).yen, 1000);
+  assert.equal(cashAt("2026-03-12", snaps, flows, true, null).yen, 700);
+  // そろう記録が足りない・同数なら、今までどおり一番近い記録
+  assert.equal(agreeingSnapshots(snaps.slice(0, 4), flows).length, 4);
+  // 試算の記録は数えない
+  const guess = snaps.map((s) => ({ ...s, source: "estimate" }));
+  assert.equal(agreeingSnapshots(guess, flows).length, 5);
+  // 途中で明細が抜けたら、最後にそろった記録から遠い日は推定の印が付く
+  const gap = [...snaps, snap("2026-04-29", 650), snap("2026-04-30", 650)];
+  const late = cashAt("2026-04-30", gap, flows, true, null);
+  assert.equal(late.yen, 700);
+  assert.equal(late.estimated, true);
 }
 
 // ---- 全体
@@ -250,6 +347,20 @@ const corp = model.units.corporate;
   assert.equal(closingFor(null, "realestate", "corporate", "2026"), null);
   assert.equal(columnFor(corp, "2026-02")!.month, "2026-02");
   assert.deepEqual(unitsFor("ai", "corporate"), []);
+}
+{
+  // 対になる振替と調整を足しても、現金・元手・差は変わらない
+  const before = buildMonthlyBs(base).units.personal_re.columns;
+  const after = buildMonthlyBs({
+    ...base,
+    txns: [
+      ...base.txns,
+      txn({ txn_date: "2026-02-25", from_account: RENT, to_account: HOME, transfer_jpy: 12_345 }),
+      txn({ txn_date: "2026-02-25", to_account: RENT, adjustment_jpy: 12_345 }),
+    ],
+  }).units.personal_re.columns;
+  assert.deepEqual(after.map((c) => c.lines), before.map((c) => c.lines));
+  assert.deepEqual(after.map((c) => c.diff), before.map((c) => c.diff));
 }
 {
   // 中身の分からない残高調整は、埋めずに差として出る
