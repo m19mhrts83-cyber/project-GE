@@ -1,5 +1,5 @@
 // 質問台帳の MCP。実際の migration を PGlite に当て、入口から ask_direct まで通す。鍵は架空。
-import { test, before, beforeEach } from "node:test";
+import { test, before, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -9,9 +9,12 @@ import { handleAskLedgerMcp, resetForTest, PER_MINUTE, TOOLS } from "../lib/askL
 const mig = (f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8");
 const MCP = "m".repeat(64);
 const TOK = { jugemu: "j".repeat(64), banto: "b".repeat(64) };
+const REUSE = ["OBSIDIAN_REVIEW_READ_KEY", "FLOWFORGE_READ_PROXY_KEY", "MAC_WATCH_KEY", "CRON_SECRET", "JOB_RECOVERY_KEYS", "COMM_INTAKE_KEYS"];
 const KEY = { theme: "zz_theme", target: "zz_target", qtype: "zz_go" };
 let db;
 let calls;
+let logs;
+const realError = console.error;
 
 before(async () => {
   db = new PGlite();
@@ -28,17 +31,25 @@ before(async () => {
 beforeEach(async () => {
   resetForTest();
   calls = [];
+  logs = [];
+  console.error = (...a) => logs.push(a.join(" "));
   Object.assign(process.env, {
     NEXT_PUBLIC_SUPABASE_URL: "https://example.test",
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "publishable-dummy",
     ASK_LEDGER_MCP_KEY_JUGEMU: MCP,
     ASK_LEDGER_TOKEN_JUGEMU: TOK.jugemu,
   });
-  for (const n of ["ASK_LEDGER_MCP_LIVE", "ASK_LEDGER_MCP_DISABLE", "OBSIDIAN_REVIEW_READ_KEY"]) delete process.env[n];
+  for (const n of ["ASK_LEDGER_MCP_LIVE", "ASK_LEDGER_MCP_DISABLE", ...REUSE]) delete process.env[n];
   await db.query("select public.ask_purge_test()");
   for (const [k, c] of [["theme", "zz_theme"], ["target", "zz_target"], ["qtype", "zz_go"]]) {
     await db.query("select public.ask_key_add($1,$2,'試し','taisa',true)", [k, c]);
   }
+});
+
+afterEach(() => {
+  console.error = realError;
+  // ログに鍵が出ていないことを毎回確かめる
+  for (const k of [MCP, ...Object.values(TOK)]) assert.ok(!logs.join("\n").includes(k));
 });
 
 /** PostgREST の代わり。anon になって ask_direct だけを呼ぶ */
@@ -76,9 +87,13 @@ test("鍵が無い・違う・URL の鍵・短い鍵・使い回しの鍵は 401
   process.env.ASK_LEDGER_MCP_KEY_JUGEMU = TOK.jugemu;
   assert.equal((await send(list, { key: TOK.jugemu })).status, 401);
   process.env.ASK_LEDGER_MCP_KEY_JUGEMU = MCP;
-  process.env.OBSIDIAN_REVIEW_READ_KEY = MCP;
-  assert.equal((await send(list)).status, 401);
-  delete process.env.OBSIDIAN_REVIEW_READ_KEY;
+  for (const n of REUSE) {
+    process.env[n] = n.endsWith("KEYS") ? `hawk:${"h".repeat(64)}, banto:${MCP}` : MCP;
+    assert.equal((await send(list)).status, 401, n);
+    delete process.env[n];
+  }
+  assert.ok(logs.every((l) => l.includes("entry_key_reused")) && logs.length === REUSE.length + 1);
+  assert.equal((await send(list)).status, 200);
   process.env.ASK_LEDGER_MCP_KEY_JUGEMU = "short";
   assert.equal((await send(list, { key: "short" })).status, 401);
   delete process.env.ASK_LEDGER_MCP_KEY_JUGEMU;
@@ -98,7 +113,8 @@ test("ツールは台帳の8つだけ・停止の設定が効く", async () => {
 
 test("照会→担当→送信権→結果→回答→前の答え。担当は鍵からジュゲムに決まる", async () => {
   const l = await call("lookup", KEY);
-  assert.deepEqual([l.isError, l.action, l.may_send, l.is_test], [false, "ask_ok", false, true]);
+  assert.deepEqual([l.isError, l.action, l.may_send, l.may_send_test, l.is_test], [false, "ask_ok", false, false, true]);
+  assert.ok(l.notice);
   const t = await call("take", takeArgs());
   assert.deepEqual([t.isError, t.holder, t.may_send], [false, "jugemu", false]);
   assert.equal((await call("take", takeArgs())).kind, "duplicate_request");
@@ -107,7 +123,7 @@ test("照会→担当→送信権→結果→回答→前の答え。担当は�
   assert.equal((await call("open")).items[0].ask_id, t.ask_id);
   const begin = { ask_id: t.ask_id, kind: "first", dest: "test_sink" };
   const b = await call("send_begin", begin);
-  assert.deepEqual([b.isError, b.may_send], [false, true]);
+  assert.deepEqual([b.isError, b.may_send, b.may_send_test, b.notice], [false, false, true, "試し。松野さんへ実際には送らない"]);
   const again = await call("send_begin", begin);
   assert.deepEqual([again.isError, again.may_send, again.kind], [true, false, "send_open"]);
   assert.equal((await call("send_result", { send_id: b.send_id, result: "sent", place_ref: "sink:1" })).status, "asked");
@@ -142,41 +158,59 @@ test("名乗り・余計な項目・形の違う値は台帳を呼ぶ前に断�
   assert.equal(calls.length, 0);
 });
 
+test("本番の設定と返事の時だけ may_send が true になる", async () => {
+  process.env.ASK_LEDGER_MCP_LIVE = "1";
+  const live = async (_u, init) => Response.json(JSON.parse(init.body).p_op === "open"
+    ? { ok: true, me: "jugemu", items: [], is_test: false }
+    : { ok: true, kind: "send_right", send_id: 5, ask_id: 1, is_test: false });
+  const r = await call("send_begin", { ask_id: 1, kind: "first", dest: "slack_dm" }, { fetcher: live });
+  assert.deepEqual([r.isError, r.may_send, r.may_send_test, r.notice], [false, true, undefined, undefined]);
+});
+
 test("別の AI の鍵を取り違えて入れたら、書く前に止まる", async () => {
   process.env.ASK_LEDGER_TOKEN_JUGEMU = TOK.banto;
-  assert.equal((await call("take", takeArgs())).kind, "ledger_unreadable");
+  const r = await call("take", takeArgs());
+  assert.deepEqual([r.kind, r.reason], ["ledger_unreadable", "wrong_agent"]);
   assert.equal((await db.query("select count(*)::int n from public.ask_ledger")).rows[0].n, 0);
 });
 
 test("試しの鍵のまま本番の設定にすると止まる", async () => {
   process.env.ASK_LEDGER_MCP_LIVE = "1";
-  assert.equal((await call("lookup", KEY)).kind, "ledger_unreadable");
+  const r = await call("lookup", KEY);
+  assert.deepEqual([r.kind, r.reason], ["ledger_unreadable", "mode_mismatch"]);
 });
 
 test("読めない・形が違う時は聞いてよいと返さず、鍵も出さない", async () => {
   const okOpen = { ok: true, me: "jugemu", items: [], is_test: true };
   // 持ち主の確認は通し、その次の返事だけを壊す
   const then = (fn) => async (_u, init) => (JSON.parse(init.body).p_op === "open" ? Response.json(okOpen) : fn());
+  const timeout = () => { throw new DOMException(`${TOK.jugemu}`, "TimeoutError"); };
   const broken = [
-    () => Response.json({ ok: true, action: "ask_ok", is_test: true }, { status: 500 }),
-    () => Response.json({ ok: true, action: "ask_ok", is_test: true }, { status: 201 }),
-    () => { throw new Error(`fetch failed ${TOK.jugemu}`); },
-    () => new Response("<html>", { status: 200 }),
-    () => Response.json([]), () => Response.json(null),
-    () => Response.json({ ok: "true", action: "ask_ok", is_test: true }),
-    () => Response.json({ ok: true, action: "ask_ok" }),
-    () => Response.json({ ok: true, action: "ask_ok", is_test: false }),
-    () => Response.json({ ok: true, action: "maybe", is_test: true }),
+    [() => Response.json({ ok: true, action: "ask_ok", is_test: true }, { status: 500 }), "http_error", 500],
+    [() => Response.json({ ok: true, action: "ask_ok", is_test: true }, { status: 201 }), "http_error", 201],
+    [() => { throw new Error(`fetch failed ${TOK.jugemu}`); }, "network", undefined],
+    [timeout, "timeout", undefined],
+    [() => new Response("<html>", { status: 200 }), "bad_response", 200],
+    [() => Response.json([]), "bad_response", 200], [() => Response.json(null), "bad_response", 200],
+    [() => Response.json({ ok: "true", action: "ask_ok", is_test: true }), "bad_response", 200],
+    [() => Response.json({ ok: true, action: "ask_ok" }), "bad_response", 200],
+    [() => Response.json({ ok: true, action: "maybe", is_test: true }), "bad_response", 200],
+    [() => Response.json({ ok: true, action: "ask_ok", is_test: false }), "mode_mismatch", 200],
+    [() => Response.json({ ok: false, kind: "not_authorized" }), "token_rejected", 200],
   ];
-  for (const fn of broken) {
+  for (const [fn, reason, status] of broken) {
+    logs = [];
     const r = await call("lookup", KEY, { fetcher: then(fn) });
-    assert.deepEqual([r.isError, r.ok, r.kind, r.may_send, r.action], [true, false, "ledger_unreadable", false, undefined]);
+    assert.deepEqual([r.isError, r.ok, r.kind, r.may_send, r.action, r.reason, r.http_status], [true, false, "ledger_unreadable", false, undefined, reason, status]);
     assert.ok(!JSON.stringify(r).includes(TOK.jugemu));
+    assert.deepEqual(logs, [`[ask-ledger-mcp] ${JSON.stringify({ op: "lookup", reason, http_status: status })}`]);
   }
+  const rec = await call("send_result", { send_id: 1, result: "unknown" }, { fetcher: then(timeout) });
+  assert.match(rec.instruction, /^送り直さず/);
   const s = await call("send_begin", { ask_id: 1, kind: "first", dest: "x" }, { fetcher: then(() => Response.json({ ok: true, kind: "other", is_test: true })) });
   assert.deepEqual([s.isError, s.may_send], [true, false]);
   delete process.env.ASK_LEDGER_TOKEN_JUGEMU;
-  assert.equal((await call("lookup", KEY)).kind, "ledger_unreadable");
+  assert.equal((await call("lookup", KEY)).reason, "not_configured");
 });
 
 test("1分あたりの上限を超えたら止まる", async () => {
@@ -185,6 +219,11 @@ test("1分あたりの上限を超えたら止まる", async () => {
   const r = await call("lookup", KEY);
   assert.deepEqual([r.isError, r.kind, r.may_send], [true, "rate_limited", false]);
   assert.equal(calls.length, n);
+  // 記録は別の枠なので、照会で使い切っても書ける
+  const rec = { send_id: 999, result: "unknown" };
+  for (let i = 0; i < PER_MINUTE; i++) assert.equal((await call("send_result", rec)).kind, "not_found");
+  const over = await call("send_result", rec);
+  assert.deepEqual([over.kind, over.instruction, over.retry_after_seconds], ["rate_limited", "送り直さず、60秒後に同じ記録だけやり直す", 60]);
 });
 
 test("壊れた JSON-RPC・id の無い呼び出しでは何も動かない", async () => {

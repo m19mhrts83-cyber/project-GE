@@ -4,21 +4,19 @@
  * - 台帳の鍵 ASK_LEDGER_TOKEN_JUGEMU はサーバーの環境変数だけ。返事・エラー・ログに出さない
  * - 呼ぶのは ask_direct だけ。service_role は使わない（公開鍵＋ x-ask-token）
  * - 読めない・形が違う・断られた時は isError。「聞いてよい」とは返さない
+ * - 試しの間は may_send を true にしない（送信権が取れても may_send_test だけ）
+ * - 読めない理由は分類と HTTP 状態だけを返事とサーバーのログに出す（値・URL・例外の文は出さない）
  */
 import { bearerMatches } from "./obsidianReviewAgent.ts";
 
 const MCP_KEY = "ASK_LEDGER_MCP_KEY_JUGEMU";
 const LEDGER_TOKEN = "ASK_LEDGER_TOKEN_JUGEMU";
 const AGENT = "jugemu";
-// 他の口の鍵を使い回していたら通さない
-const OTHER_KEYS = [
-  LEDGER_TOKEN, "FLOWFORGE_READ_PROXY_KEY", "OBSIDIAN_REVIEW_SUBMIT_KEY", "OBSIDIAN_REVIEW_POLL_KEY",
-  "OBSIDIAN_REVIEW_READ_KEY", "OBSIDIAN_VAULT_POLL_KEY", "OBSIDIAN_REVIEW_MONITOR_KEY",
-];
 const MIN_KEY = 64;
 const MAX_BODY_BYTES = 16 * 1024;
 const UPSTREAM_TIMEOUT_MS = 10_000;
 export const PER_MINUTE = 30;
+const TEST_NOTICE = "試し。松野さんへ実際には送らない";
 
 type Field =
   | { type: "string"; description: string; maxLength?: number; pattern?: string; enum?: string[] }
@@ -41,7 +39,7 @@ const NO_NAMES = "物件名・取引先名・金額・個人情報は書かな�
 export const TOOLS: Record<string, Tool> = {
   ask_ledger_lookup: {
     op: "lookup", readOnly: true, fields: KEY, required: KEY_NAMES,
-    description: "松野さんに聞く前に必ず使う。action は ask_ok（次に take）／wait（聞かずに待つ）／use_previous（前の答えを使う）。エラーなら聞かずに止め、大佐へ知らせる。",
+    description: "松野さんに聞く前に必ず使う。action は ask_ok（次に take）／wait（聞かずに待つ）／use_previous（前の答えを使う）。エラーなら聞かずに止め、大佐へ知らせる。is_test:true の返事は試しで、ask_ok でも松野さんへ実際には送らない。",
   },
   ask_ledger_keys: {
     op: "keys", readOnly: true, fields: {}, required: [],
@@ -68,16 +66,16 @@ export const TOOLS: Record<string, Tool> = {
   },
   ask_ledger_send_begin: {
     op: "send_begin", readOnly: false, required: ["ask_id", "kind", "dest"],
-    description: "送信権を取る。may_send が true の時だけ、質問IDを入れて1通だけ送る。エラー・時間切れの時は送らない。",
+    description: "送信権を取る。may_send が true の時だけ、質問IDを入れて1通だけ送る。may_send_test:true（is_test:true）は試しの印で、松野さんへは送らない。エラー・時間切れの時も送らない。",
     fields: {
       ask_id: id("質問ID"),
       kind: { type: "string", description: "first＝初回／followup＝フォロー", enum: ["first", "followup"] },
-      dest: { type: "string", description: "送り先の種類だけ（例 slack_dm）。宛先IDは書かない", pattern: "^[a-z][a-z0-9_]{0,39}$" },
+      dest: { type: "string", description: "送り先の種類だけ。試しの間は test_sink だけが通る。本番は slack_dm など。宛先IDは書かない", pattern: "^[a-z][a-z0-9_]{0,39}$" },
     },
   },
   ask_ledger_send_result: {
     op: "send_result", readOnly: false, required: ["send_id", "result"],
-    description: "送った結果を書く。分からなければ unknown とし、送り直さない。",
+    description: "送った結果を書く。分からなければ unknown とし、送り直さない。この記録が失敗した時も送り直さず、同じ記録だけをやり直す。",
     fields: {
       send_id: id("send_begin が返した送信ID"),
       result: { type: "string", description: "sent＝届いた（place_ref 必須）／not_sent＝届いていないと確かめた（note 必須）／unknown＝不明", enum: ["sent", "not_sent", "unknown"] },
@@ -131,11 +129,17 @@ const INSTRUCTION: Record<string, string> = {
   wait: "聞かずに待つ",
   use_previous: "聞かずに前の答えを使う",
 };
-const stop = (rid: unknown, kind: string, extra: Json = {}) =>
-  toolResult(rid, {
-    ...extra, ok: false, kind, may_send: false,
-    instruction: INSTRUCTION[String(extra.action)] ?? "聞かずに止めて大佐へ。前例なしと扱わない",
-  }, true);
+const STOP = "聞かずに止めて大佐へ。前例なしと扱わない";
+const stop = (rid: unknown, kind: string, extra: Json = {}, instruction = INSTRUCTION[String(extra.action)] ?? STOP) =>
+  toolResult(rid, { ...extra, ok: false, kind, may_send: false, instruction }, true);
+// 送った後の記録。断ると台帳が「送信中」のまま残るので、枠も案内もほかと分ける
+const isRecord = (op: string) => op === "send_result" || op === "answer";
+const RECORD = {
+  limited: "送り直さず、60秒後に同じ記録だけやり直す",
+  unreadable: "送り直さず、少し待って同じ記録だけやり直す。続けて失敗したら大佐へ",
+  invalid: "送り直さず、項目を直して同じ記録だけやり直す",
+  refused: "送り直さず、大佐へ",
+};
 
 const env = (name: string) => (process.env[name] || "").trim();
 const isObject = (v: unknown): v is Json => Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -143,12 +147,20 @@ const isObject = (v: unknown): v is Json => Boolean(v) && typeof v === "object" 
 /** 試し（既定）か本番か。鍵の test_only と違えば DB 側が mode_mismatch で止める */
 const expectTest = () => env("ASK_LEDGER_MCP_LIVE") !== "1";
 
-/** ask_direct を呼ぶ。HTTP 200 以外・形の違い・試し/本番の違いは null（読めない） */
-async function askDirect(op: string, args: Json, fetcher: typeof fetch): Promise<Json | null> {
+/** 読めない理由の分類。値は含めない */
+type Unreadable = {
+  reason: "not_configured" | "token_rejected" | "wrong_agent" | "mode_mismatch" | "timeout" | "network" | "http_error" | "bad_response";
+  http_status?: number;
+};
+type Ledger = { data: Json } | { fail: Unreadable };
+
+/** ask_direct を呼ぶ。HTTP 200 以外・形の違い・試し/本番の違いは読めない扱い */
+async function askDirect(op: string, args: Json, fetcher: typeof fetch): Promise<Ledger> {
   const url = env("NEXT_PUBLIC_SUPABASE_URL").replace(/\/+$/, "");
   const key = env("NEXT_PUBLIC_SUPABASE_ANON_KEY");
   const token = env(LEDGER_TOKEN);
-  if (!url || !key || token.length < MIN_KEY) return null;
+  if (!url || !key || token.length < MIN_KEY) return { fail: { reason: "not_configured" } };
+  let status: number | undefined;
   try {
     const res = await fetcher(`${url}/rest/v1/rpc/ask_direct`, {
       method: "POST",
@@ -158,13 +170,30 @@ async function askDirect(op: string, args: Json, fetcher: typeof fetch): Promise
       redirect: "error", // 鍵を別の宛先へ持ち出さない
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    if (res.status !== 200) return null;
+    status = res.status;
+    if (status !== 200) return { fail: { reason: "http_error", http_status: status } };
     const data: unknown = await res.json();
-    if (!isObject(data) || typeof data.ok !== "boolean" || data.is_test !== expectTest()) return null;
-    return data;
-  } catch {
-    return null; // 中身（URL・鍵を含みうる）は出さない
+    if (isObject(data) && data.ok === false && data.kind === "not_authorized") return { fail: { reason: "token_rejected", http_status: status } };
+    if (!isObject(data) || typeof data.ok !== "boolean" || typeof data.is_test !== "boolean") return { fail: { reason: "bad_response", http_status: status } };
+    if (data.is_test !== expectTest()) return { fail: { reason: "mode_mismatch", http_status: status } };
+    return { data };
+  } catch (e) {
+    // 例外の文は URL・鍵を含みうるので、種類の名前だけで分ける
+    const name = e instanceof Error ? e.name : "";
+    if (name === "TimeoutError" || name === "AbortError") return { fail: { reason: "timeout", http_status: status } };
+    return { fail: { reason: status === undefined ? "network" : "bad_response", http_status: status } };
   }
+}
+
+/** サーバーのログ。決まった分類だけを書く */
+const log = (event: Json) => console.error("[ask-ledger-mcp]", JSON.stringify(event));
+
+/** 入口の鍵の設定の誤り。ほかの環境変数（鍵の一覧の中も含む）と同じ値なら使わせない */
+function entryKeyProblem(): string | null {
+  const key = env(MCP_KEY);
+  if (key.length < MIN_KEY) return "entry_key_missing_or_short";
+  const reused = Object.entries(process.env).some(([name, v]) => name !== MCP_KEY && v?.includes(key));
+  return reused ? "entry_key_reused" : null;
 }
 
 /** ok: true でも、その操作で決まった形でなければ信じない */
@@ -181,31 +210,36 @@ function wellFormed(op: string, r: Json): boolean {
 
 // 登録した鍵がジュゲムの物かを、書く前に確かめる（取り違えで他の AI の名前で書かない）
 let ownerCheckedFor = "";
-async function tokenIsJugemu(fetcher: typeof fetch): Promise<boolean> {
+async function ownerProblem(fetcher: typeof fetch): Promise<Unreadable | null> {
   const token = env(LEDGER_TOKEN);
-  if (ownerCheckedFor && ownerCheckedFor === token) return true;
+  if (ownerCheckedFor && ownerCheckedFor === token) return null;
   const r = await askDirect("open", {}, fetcher);
-  if (!r?.ok || !wellFormed("open", r)) return false;
+  if ("fail" in r) return r.fail;
+  if (r.data.ok && typeof r.data.me === "string" && r.data.me !== AGENT) return { reason: "wrong_agent" };
+  if (!r.data.ok || !wellFormed("open", r.data)) return { reason: "bad_response" };
   ownerCheckedFor = token;
-  return true;
+  return null;
 }
 
-// 1分あたりの上限。サーバーの1台ごとの数え方（二重送信の防止は台帳側の索引が受け持つ）
-let recent: number[] = [];
-function overLimit(now: number): boolean {
-  recent = recent.filter((t) => now - t < 60_000);
-  if (recent.length >= PER_MINUTE) return true;
-  recent.push(now);
+// 1分あたりの上限。記録（結果・回答）は別の枠。サーバーの1台ごとの数え方（二重送信の防止は台帳側の索引が受け持つ）
+const recent: Record<"ask" | "record", number[]> = { ask: [], record: [] };
+function overLimit(bucket: "ask" | "record", now: number): boolean {
+  recent[bucket] = recent[bucket].filter((t) => now - t < 60_000);
+  if (recent[bucket].length >= PER_MINUTE) return true;
+  recent[bucket].push(now);
   return false;
 }
 export function resetForTest() {
-  recent = [];
+  recent.ask = [];
+  recent.record = [];
   ownerCheckedFor = "";
 }
 
 export async function handleAskLedgerMcp(request: Request, fetcher: typeof fetch = fetch): Promise<Response> {
   if (env("ASK_LEDGER_MCP_DISABLE") === "1") return rpcError(null, -32000, "disabled", 503);
-  if (env(MCP_KEY).length < MIN_KEY || !bearerMatches(request, MCP_KEY, OTHER_KEYS)) {
+  const problem = entryKeyProblem();
+  if (problem) log({ reason: problem });
+  if (problem || !bearerMatches(request, MCP_KEY)) {
     return rpcError(null, -32001, "unauthorized", 401);
   }
   if (request.method === "GET") {
@@ -254,14 +288,26 @@ export async function handleAskLedgerMcp(request: Request, fetcher: typeof fetch
   const tool = TOOLS[name];
   if (params.arguments !== undefined && !isObject(params.arguments)) return stop(rid, "invalid_arguments");
   const args = (params.arguments ?? {}) as Json;
+  const record = isRecord(tool.op);
   const bad = badField(tool, args);
-  if (bad) return stop(rid, "invalid_arguments", { field: bad });
-  if (overLimit(Date.now())) return stop(rid, "rate_limited", { retry_after_seconds: 60 });
+  if (bad) return stop(rid, "invalid_arguments", { field: bad }, record ? RECORD.invalid : STOP);
+  if (overLimit(record ? "record" : "ask", Date.now())) {
+    return stop(rid, "rate_limited", { retry_after_seconds: 60 }, record ? RECORD.limited : STOP);
+  }
 
-  if (!(await tokenIsJugemu(fetcher))) return stop(rid, "ledger_unreadable");
+  const unreadable = (fail: Unreadable) => {
+    log({ op: tool.op, ...fail });
+    return stop(rid, "ledger_unreadable", { ...fail }, record ? RECORD.unreadable : STOP);
+  };
+  const owner = await ownerProblem(fetcher);
+  if (owner) return unreadable(owner);
   const r = await askDirect(tool.op, args, fetcher);
-  if (!r) return stop(rid, "ledger_unreadable");
-  if (!r.ok) return stop(rid, typeof r.kind === "string" ? r.kind : "refused", r);
-  if (!wellFormed(tool.op, r)) return stop(rid, "ledger_unreadable");
-  return toolResult(rid, { ...r, may_send: tool.op === "send_begin" }, false);
+  if ("fail" in r) return unreadable(r.fail);
+  const { data } = r;
+  if (!data.ok) return stop(rid, typeof data.kind === "string" ? data.kind : "refused", data, record ? RECORD.refused : undefined);
+  if (!wellFormed(tool.op, data)) return unreadable({ reason: "bad_response", http_status: 200 });
+  // 試しでは「送ってよい」と読める印を出さない
+  const right = tool.op === "send_begin";
+  const flags = data.is_test ? { may_send: false, may_send_test: right, notice: TEST_NOTICE } : { may_send: right };
+  return toolResult(rid, { ...data, ...flags }, false);
 }
