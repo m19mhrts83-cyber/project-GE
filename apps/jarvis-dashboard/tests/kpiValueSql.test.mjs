@@ -16,7 +16,7 @@ test('review SQL projects evidence, explicit stage, RLS permissions and unknown 
  const sql=await readFile(new URL('../supabase/review/earnings_value_pipeline.sql',import.meta.url),'utf8');
  await db.exec(sql);
  let rows=(await db.query('SELECT * FROM earnings.kpi_value_pipeline')).rows;
- assert.equal(rows.length,22);assert.ok(rows.every(r=>r.current_stage==='R0'));
+ assert.equal(rows.length,23);assert.ok(rows.every(r=>r.current_stage==='R0'));
  const surplus=rows.find(r=>r.metric_key==='surplus');assert.equal(surplus.value,null);assert.equal(surplus.signal,'none');
  assert.equal(rows.find(r=>r.metric_key==='daily_failures').value,null);
  await db.exec(`INSERT INTO earnings.daily_runs
@@ -27,6 +27,19 @@ test('review SQL projects evidence, explicit stage, RLS permissions and unknown 
  assert.equal(rows.find(r=>r.metric_key==='clean_days').signal,'green');
  assert.equal(rows.find(r=>r.metric_key==='mirror_equal').signal,'green');
  assert.ok(rows.every(r=>r.current_stage==='R0')); // green never advances
+ // Mutable observation says zero failures while the final run says two.
+ await db.exec(`INSERT INTO earnings.daily_observations SELECT max(day),'succeeded' FROM earnings.daily_runs;
+ UPDATE earnings.daily_runs SET metadata='{"snapshot_phase":"final","totals":{"succeeded":8,"failed":2,"pending":20}}' WHERE day=(SELECT max(day) FROM earnings.daily_runs);`);
+ rows=(await db.query('SELECT * FROM earnings.kpi_value_pipeline')).rows;
+ assert.equal(Number(rows.find(r=>r.metric_key==='daily_failures').value),2);
+ assert.equal(Number(rows.find(r=>r.metric_key==='daily_success_pct').value),80);
+ assert.equal(Number(rows.find(r=>r.metric_key==='daily_pending').value),20);
+ assert.equal(Number(rows.find(r=>r.metric_key==='clean_days').value),0);
+ assert.equal(rows.find(r=>r.metric_key==='daily_failures').signal,'red');
+ await db.exec(`UPDATE earnings.daily_runs SET metadata='{"snapshot_phase":"final","totals":{"succeeded":0,"failed":0,"pending":5}}' WHERE day=(SELECT max(day) FROM earnings.daily_runs);`);
+ rows=(await db.query('SELECT * FROM earnings.kpi_value_pipeline')).rows;
+ assert.equal(rows.find(r=>r.metric_key==='daily_success_pct').value,null);
+ assert.equal(Number(rows.find(r=>r.metric_key==='daily_pending').value),5);
  await db.exec(`UPDATE earnings.source_policies SET metadata=jsonb_set(metadata::jsonb,'{current_stage}','"R1"')::text`);
  rows=(await db.query('SELECT * FROM earnings.kpi_value_pipeline')).rows;
  assert.ok(rows.every(r=>r.current_stage==='R1'));

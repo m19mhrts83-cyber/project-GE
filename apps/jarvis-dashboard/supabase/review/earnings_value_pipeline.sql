@@ -28,11 +28,14 @@ WITH cfg AS (
 ), local_metrics AS (
  SELECT 'clean_days'::text key,n val,(SELECT at FROM last_run) at FROM continuity
  UNION ALL
- SELECT 'daily_success_pct',100.0*count(*) FILTER(WHERE status='succeeded')/nullif(count(*),0),(SELECT at FROM last_run)
- FROM earnings.daily_observations WHERE day=(SELECT d::text FROM last_run)
+ -- All daily indicators use the SAME finalized run as the clean-day streak.
+ -- Current observation rows may be refreshed by a provisional capture.
+ SELECT 'daily_success_pct',100.0*(j#>>'{totals,succeeded}')::numeric /
+ nullif((j#>>'{totals,succeeded}')::numeric+(j#>>'{totals,failed}')::numeric,0),at FROM last_run
  UNION ALL
- SELECT 'daily_failures',CASE WHEN count(*)=0 THEN NULL ELSE count(*) FILTER(WHERE status='failed') END,(SELECT at FROM last_run)
- FROM earnings.daily_observations WHERE day=(SELECT d::text FROM last_run)
+ SELECT 'daily_failures',(j#>>'{totals,failed}')::numeric,at FROM last_run
+ UNION ALL
+ SELECT 'daily_pending',(j#>>'{totals,pending}')::numeric,at FROM last_run
  UNION ALL
  SELECT 'companies_ingested',count(DISTINCT f.company_id),max(f.available_at::timestamptz)
  FROM earnings.filings f JOIN earnings.companies c USING(company_id)
@@ -43,10 +46,11 @@ WITH cfg AS (
  -- pipeline/price/paper-review evidence stays NULL, never invented zero.
  SELECT e.key,(e.value->>'value')::numeric val,(e.value->>'observed_at')::timestamptz at
  FROM cfg CROSS JOIN LATERAL jsonb_each(coalesce(j->'measurements','{}')) e
- WHERE e.key NOT IN ('clean_days','daily_success_pct','daily_failures','companies_ingested','surplus')
+ WHERE e.key NOT IN ('clean_days','daily_success_pct','daily_failures','daily_pending','companies_ingested','surplus')
 ), measurements AS (SELECT * FROM local_metrics UNION ALL SELECT * FROM supplied),
 defs(stage,key,label,unit,threshold_key,default_goal,op,is_gate,due,note) AS (VALUES
- ('R0','daily_success_pct','日次の成功率','%',NULL,100::numeric,'ge',false,'毎朝10:30','理由つき保留は失敗と分ける'),
+ ('R0','daily_success_pct','日次の成功率','%',NULL,100::numeric,'ge',false,'毎朝10:30','確定回の成功÷（成功＋失敗）。保留は分母から除く'),
+ ('R0','daily_pending','日次の保留','件',NULL,NULL,'ge',false,'毎朝10:30','確定回の保留件数。成功率の分母には含めない'),
  ('R0','daily_failures','日次の失敗','件',NULL,0,'le',false,'毎朝10:30','直近の確定断面'),
  ('R0','clean_days','失敗なく続いた日数','日','clean_days',14,'ge',true,'毎朝10:30','保留可。欠けた日や失敗で継続を止める'),
  ('R0','mirror_equal','写しの件数の一致','',NULL,1,'eq',true,'毎朝10:30','送信成功だけでは一致とみなさない。照合の実測が必要'),
