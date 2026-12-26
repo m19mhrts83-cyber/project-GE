@@ -5,7 +5,7 @@ import { BOARDS, BAN_MAX, NO_SOURCE, boardOf, cardBoard, turnItems, tabCounts, b
 const card = (id, o = {}) => ({ id, name: id, value: '1件', target: '', state: 'ok', delta: null, spark: [], freshness: '', source: '', definition: '', num: 1, ...o });
 const behind = (id, o = {}) => card(id, { state: 'behind', num: 5, goal: 0, better: 'down', value: '5件', ...o });
 
-test('枚は 要対応＋4枚＋大家業とお金（7）＋質問（8）＋トークン（9）。6 はキー盤。知らない id は要対応', () => {
+test('枚は 要対応＋4枚＋大家業とお金（7）＋質問（8）＋トークン（9）＋株（0）。6 はキー盤。知らない id は要対応', () => {
   assert.deepEqual(BOARDS.map((b) => b.id), ['todo', 'judge', 'stuck', 'work', 'ai', 'estate', 'ask', 'tokens', 'value']);
   assert.deepEqual(BOARDS.map((b) => b.key), ['1', '2', '3', '4', '5', '7', '8', '9', '0']);
   assert.equal(boardOf('work').label, '仕事の流れ');
