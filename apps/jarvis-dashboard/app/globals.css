@@ -6792,7 +6792,7 @@ a.kb-ban:hover { box-shadow: var(--shadow-hover); }
 .kb-tok-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .kb-tok-cols h3 { margin: 4px 0 6px; font-size: 0.95rem; }
 .kb-tok-units { list-style: none; margin: 0; padding: 0; }
-.kb-tok-units li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) 7em; gap: 8px; align-items: start; padding: 7px 10px; margin-bottom: 6px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-chip); }
+.kb-tok-units li { display: grid; grid-template-columns: 1.8em minmax(0, 1fr) 7em; gap: 8px; align-items: start; padding: 7px 10px; margin-bottom: 6px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-chip); }
 .kb-tok-units li.is-loose { opacity: 0.62; }
 .kb-tok-units .kb-row-detail { display: block; }
 .kb-tok-units .kb-row-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -6803,7 +6803,19 @@ a.kb-ban:hover { box-shadow: var(--shadow-hover); }
   .kb-tok-cols { grid-template-columns: minmax(0, 1fr); }
   /* 4つの内訳は隠さず、横に動かして見る（合計だけにしない） */
   .kb-tok-table { display: block; overflow-x: auto; font-size: 0.85rem; white-space: nowrap; }
-  .kb-tok-cov { white-space: normal; }
+  /* 測れる範囲は iPhone では1人1枚のカード（だれ＋区分 → 枠のいま → 結びつけ方）。4列の細い表にしない */
+  .kb-tok-cov { display: block; overflow: visible; white-space: normal; border: 0; background: transparent; }
+  .kb-tok-cov thead { display: none; }
+  .kb-tok-cov tbody { display: block; }
+  .kb-tok-cov tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; margin-bottom: 8px; padding: 9px 12px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-chip); }
+  .kb-tok-cov td { display: block; padding: 0; border: 0; }
+  .kb-tok-cov td:nth-child(1) { font-weight: 600; }
+  .kb-tok-cov td:nth-child(3), .kb-tok-cov td:nth-child(4) { grid-column: 1 / -1; }
+  .kb-tok-cov td:nth-child(3)::before { content: "枠のいま: "; color: var(--muted); }
+  /* タスク別の行: 共通の行の決まり（.kb-row-main を下の段へ回す）を打ち消し、順位・題名・数字を1段に */
+  .kb-tok-units li { grid-template-columns: 1.8em minmax(0, 1fr) auto; }
+  .kb-tok-units .kb-row-main { grid-column: 2; order: 0; }
+  .kb-tok-val { min-width: 4.6em; }
 }
 .kb-row.sig-red { border-left-color: var(--sig-red); }
 .kb-row.sig-yellow { border-left-color: var(--sig-yellow); }
