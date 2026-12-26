@@ -8,23 +8,22 @@
 
 - 正本: [`flow.json`](./flow.json)（この図はそこから起こした写し。直す時は flow.json）
 - 指示書: [`CLAUDE.md`](CLAUDE.md)／ [`TASK.md`](TASK.md)
-- 状態: **設計中・試運転あり（2026-12-22 第2稿）**。Q1=B・Q2=A・Q3=A・Q4=A・Q5=A・Q6=A・Q7=A・Q8=B で全部決定（2026-12-27）。運用へ上げるかは大佐が松野さんに聞く段階。AI は使わない（ルールだけ）
+- 状態: **運用（2026-12-27 松野さん「上げる（表示を運用に・異常の時だけ #ops）」）**。Q1=B・Q2=A・Q3=A・Q4=A・Q5=A・Q6=A・Q7=A・Q8=B で全部決定。AI は使わない（ルールだけ）
 
-## 1. 現行と案（既存／試運転／案を分ける）
+## 1. 流れ
 
 ```mermaid
 flowchart TD
-  n01["n01 起動A launchd 12:30（稼働）"] --> n03["n03 停止スイッチ（稼働）"]
-  n02["n02 起動B 外側の番人 GHA 朝（Q1=B・画面と /agent-team を読む）"] -.-> n03
-  n03 --> n04["n04 投影更新 push（稼働）"]
-  n04 -->|成否どちらも| n05["n05 814 の点検 push の終了コードと画面5件（Q6=A）"]
-  n04 -.ログを読む.-> n06["n06 push ログ点検（試運転）"]
-  n06 --> n07["n07 画面別の鮮度（試運転・Q2 決定）"]
-  n07 --> n08["n08 /agent-team の鮮度 8日（試運転と番人・Q4 決定）"]
-  n08 --> n09["n09 判定 ok/部分/失敗（試運転）"]
-  n09 --> n10["n10 記録 trial.log（試運転）"]
-  n09 -.拡張は別 PR.-> n11["n11 #ops（既存は n05 から）"]
-  n05 -->|push失敗・画面が古い／読めない| n11
+  n01["n01 起動A launchd 12:30"] --> n03["n03 停止スイッチ"]
+  n02["n02 起動B 外側の番人 GHA 朝（画面と /agent-team を読む）"] --> n03
+  n03 --> n04["n04 投影更新 push"]
+  n04 -->|成否どちらも| n05["n05 814 の点検（push の後）"]
+  n05 --> n06["n06 push ログの穴"]
+  n06 --> n07["n07 画面別の鮮度"]
+  n07 --> n08["n08 /agent-team の鮮度 8日"]
+  n08 --> n09["n09 判定 ok/部分/失敗"]
+  n09 --> n10["n10 記録 .jarvis_state/814"]
+  n09 -->|push失敗・新しい穴・古い・読めない| n11["n11 #ops（5行まで）"]
   n11 --> n12["n12 人：対応・改修案は #consult"]
   n12 -.人の了承後に再実行.-> n04
   n09 -.出さない・Q5.-> n13["n13 週1 #report（出さないと決定）"]
@@ -35,34 +34,34 @@ flowchart TD
 | 番号 | 工程 | 種別 | 実行者・道具 | 状態 | 成功／部分／失敗 |
 |---|---|---|---|---|---|
 | n01 | 起動A（Mac launchd 毎日 12:30） | プログラム | Mac launchd com.matsunoma.jarvis.dashboard-push → launchd/dashboard_push_runner.sh | 稼働 | 成功: runner が最後まで走り「# end exit=0」が出る／部分: —／失敗: Mac が止まっていると起動せずログも出ない（今の点検は気づけない） |
-| n02 | 起動B（外側の番人：GHA 毎朝 07:00 JST に画面と /agent-team の鮮度を読む） | プログラム | GitHub Actions jarvis-dashboard-outer-watch-814.yml → jarvis_dashboard_outer_watch_814.py | 稼働前の確認待ち | 成功: 画面も /agent-team も目安内（黙る）／部分: 読めない所がある（#ops）／失敗: Supabase を読めない（#ops。「問題なし」にしない） |
-| n03 | 停止スイッチ | プログラム | 環境変数 JARVIS_UI_CYCLE_DISABLE=1（既存）／試運転は JARVIS_DASHBOARD_TRIAL_814_DISABLE=1 | 稼働 | 成功: スイッチが読めて分岐できる／部分: —／失敗: 読めない時は止めずに続ける（既存の動き） |
-| n04 | 投影更新（カード引落ウォッチ → situation_watch → push） | プログラム | jarvis_card_debit_watch.py → jarvis_situation_watch.py → jarvis_dashboard_push.py（+ lane_digest・lanes・finance・subscriptions） | 稼働 | 成功: push が exit 0 で、件数 JSON が出る／部分: 一部の子（cards など）が失敗しても push 本体は続く（子の失敗は 0 件として出る）／失敗: push が非0。終了コードを控えて n05 へ進み、最後に同じコードで終わる |
-| n05 | 814 の点検（push の終了コードと画面5件の鮮度） | プログラム | scripts/jarvis_ui_cycle_814.py --post（runner の最後） | 稼働 | 成功: push が成功し画面5件が目安内／部分: —／失敗: push 非0・画面が古い／読めない（#ops）。Mac が止まった日は n02 の受け持ち |
-| n06 | push ログの点検（0 バイト・終了行なし・抜けた日） | プログラム | scripts/jarvis_dashboard_trial_814.py trial（読むだけ） | 試運転 | 成功: 3日とも完走ログあり／部分: 穴が既知だけ→known（Q8=B）／失敗: ログのフォルダが読めない→unknown（OK にしない）。新しい 0 バイト・終了行なし・抜け日→stale |
-| n07 | 画面ごとの鮮度（sync_meta を読み戻す。30h・お金系 48h） | プログラム | jarvis_dashboard_trial_814.py（Supabase を select するだけ・書かない） | 試運転 | 成功: 全画面が目安内／部分: 読めない画面がある（unknown＝OK にしない）／失敗: Supabase を読めない→全画面 unknown |
-| n08 | /agent-team の同期の鮮度 | プログラム | jarvis_dashboard_trial_814.py の step_agent_team（試運転と毎朝の番人・読むだけ） | 試運転 | 成功: 8日以内／部分: —／失敗: ファイルが読めない・時刻なし→unknown。8日超→stale（どちらも番人は #ops） |
-| n09 | 判定（ok／部分成功／失敗） | プログラム | jarvis_dashboard_trial_814.py judge | 試運転 | 成功: 全て ok／部分: partial（読めない所・既知の穴あり）／失敗: failed（古い・新しい0バイト・抜け日） |
-| n10 | 記録（試運転ログ） | プログラム | jarvis_dashboard_trial_814.py save_run | 試運転 | 成功: 書けた／部分: —／失敗: 書けない→終了コード1 |
-| n11 | 報告（Slack #ops） | プログラム | jarvis_slack_webhook_post.py（既存の n05 が使う）。試運転は送らない | 稼働 | 成功: OK は投稿しない／部分: —／失敗: Webhook 失敗は runner が「continue」で握りつぶす（本線は止まらない） |
+| n02 | 起動B（外側の番人：GHA 毎朝 07:00 JST に画面と /agent-team の鮮度を読む） | プログラム | GitHub Actions jarvis-dashboard-outer-watch-814.yml（新規・既存 heartbeat とは別）／scripts/jarvis_dashboard_outer_watch_814.py | 稼働 | 成功: 全画面が目安内／部分: 読めない画面がある（未確認として出す）／失敗: Supabase を読めない（異常として出す。読取失敗を「問題なし」にしない） |
+| n03 | 停止スイッチ | プログラム | 環境変数 JARVIS_UI_CYCLE_DISABLE=1（本番の点検）／手の確認は JARVIS_DASHBOARD_TRIAL_814_DISABLE=1 でも止まる | 稼働 | 成功: スイッチが読めて分岐できる／部分: —／失敗: 読めない時は止めずに続ける（既存の動き） |
+| n04 | 投影更新（カード引落ウォッチ → situation_watch → push） | プログラム | jarvis_card_debit_watch.py → jarvis_situation_watch.py → jarvis_dashboard_push.py（+ lane_digest・lanes・finance・subscriptions） | 稼働 | 成功: push が exit 0 で、件数 JSON が出る／部分: 一部の子（cards など）が失敗しても push 本体は続く（子の失敗は 0 件として出る）／失敗: push が非0。runner は終了コードを控えて n05〜n11 の点検へ進み、最後に同じコードで終わる（AI 使用量の写しは飛ばす） |
+| n05 | 814 の点検（push の後に n06〜n11 を回す） | プログラム | scripts/jarvis_ui_cycle_814.py --post --push-rc --current-log（runner の最後） | 稼働 | 成功: push が成功し、n06〜n08 が ok か既知の穴だけ／部分: 既知の穴だけ（投稿しない）／失敗: 点検そのものが例外で落ちた時は #ops に1行。Mac が止まった日は動かない（n02 の受け持ち） |
+| n06 | push ログの点検（0 バイト・終了行なし・抜けた日） | プログラム | scripts/jarvis_dashboard_trial_814.py step_push_logs（読むだけ） | 試運転 | 成功: 3日とも完走ログあり／部分: 穴が既知だけ→known（全体は partial）／失敗: ログのフォルダが読めない→unknown（OK にしない）。新しい 0 バイト・終了行なし・抜け日→stale。既知の記録が壊れている時は全部を新しい穴として扱う |
+| n07 | 画面ごとの鮮度（sync_meta を読み戻す） | プログラム | jarvis_dashboard_trial_814.py step_screens（Supabase を select するだけ・書かない） | 試運転 | 成功: 全画面が目安内／部分: 読めない画面がある（unknown＝OK にしない）／失敗: Supabase を読めない→全画面 unknown |
+| n08 | /agent-team の同期の鮮度 | プログラム | jarvis_dashboard_trial_814.py step_agent_team（本番の点検と毎朝の番人・読むだけ） | 試運転 | 成功: 8日以内／部分: —／失敗: ファイルが読めない・時刻なし→unknown。8日超→stale |
+| n09 | 判定（ok／部分成功／失敗） | プログラム | jarvis_dashboard_trial_814.py judge | 試運転 | 成功: 全て ok／部分: partial（読めない所・既知の穴あり）／失敗: failed（古い・新しい 0バイト・抜け日） |
+| n10 | 記録（.jarvis_state/814） | プログラム | jarvis_dashboard_trial_814.py save_run | 試運転 | 成功: 書けた／部分: —／失敗: 書けない→終了コード1 |
+| n11 | 報告（Slack #ops） | プログラム | jarvis_slack_webhook_post.py（n05 が呼ぶ） | 稼働 | 成功: 異常なしは投稿しない／部分: —／失敗: Webhook 失敗は runner が「continue」で通り過ぎる（本線は止まらない）。新しい穴は既知にせず、次の回にもう一度知らせる |
 | n12 | 人：異常時の対応・UI 改修案 | 人 | 松野さん（Jarvis／Claude が補助） | 手動 | 成功: 対応できた／部分: —／失敗: — |
-| n13 | 週1の生存確認（#report）は出さない（Q5=A） | プログラム | なし（作らない） | 未着手 | 成功: —／部分: —／失敗: — |
+| n13 | 週1の生存確認（#report）は出さない | プログラム | なし（作らない） | 未着手 | 成功: —／部分: —／失敗: — |
 
 保存と画面反映は別: 今の確認は sync_meta の**保存の時刻**まで。画面に出たかは未確認（U2）。
 
 ## 3. 既存の穴（2026-10-27 の指摘を 2026-12-22 に実物で照合）
 
 1. **止まったときに黙る**: 点検は push の後ろにあり、push が落ちた日・Mac が寝た日は点検ごと動かなかった → Q1=B（外側の番人＝Mac 停止）・Q3=A（push 失敗でも点検。2026-12-26 に直した）。実例: **12/10 は push が時間切れで落ち、点検も知らせも無かった**。12/20 の 0 バイトのログは後からまとめて空にされた形で、push 失敗の証拠ではない（未確認 U1）。
-2. **画面別の鮮度を見ていない**（ログ時刻のみ）→ 試運転 n07。目安は 30h・お金系 48h（Q2=A 決定）。
+2. **画面別の鮮度を見ていない**（ログ時刻のみ）→ n07。目安は 30h・お金系 48h（Q2=A 決定）。
 3. **`/agent-team`**: 10/25 から止まっていたのは古い話。今は GHA 週次同期で更新されている（12/19・約3日前）。814 が8日を目安に読むだけで見る（Q4=A 決定）。
 4. **815 と点検を共有**（815 は KURASHIFT を見ていない）→ Q6=A で分けた（2026-12-26。815 の中身は未着手）。
 
 ## 4. 4点まとめ
 
-- トリガー: 時刻（Mac 12:30・既存）＋（案）毎朝の外側の番人
-- 権限: 読む＝自動／書く＝Supabase への投影（既存）のみ。試運転は書かない。UI改修・対外送信・削除はしない
-- 作業内容: 投影更新（既存）→ push ログ・画面別・agent-team の読み戻し点検（試運転）
-- 報告: 異常だけ `#ops`（既存）。改修案は `#consult`。週1の生存確認は出さない（Q5=A）
+- トリガー: 時刻（Mac 12:30・既存）＋毎朝の外側の番人
+- 権限: 読む＝自動／書く＝Supabase への投影（n04・既存）のみ。点検は書かない。UI改修・対外送信・削除はしない
+- 作業内容: 投影更新（既存）→ push ログ・画面別・agent-team の読み戻し点検（push の後）
+- 報告: 異常だけ `#ops`。改修案は `#consult`。週1の生存確認は出さない（Q5=A）
 
 ## 5. 問いと決定（全部決定済み・2026-12-27）
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""814 Jarvisダッシュボード更新係 — 試運転（dry-run 専用・読むだけ）。
+"""814 Jarvisダッシュボード更新係 — 点検の部品と、手で回す確認（dry-run 専用・読むだけ）。
+
+毎日の本番の点検（jarvis_ui_cycle_814.py・2026-12-27〜 運用）はこの部品を呼ぶ。ここの CLI は送らない。
 
   cd ~/git-repos
   python3 scripts/jarvis_dashboard_trial_814.py trial              # push ログ・画面別の鮮度・agent-team を読んで判定
@@ -8,10 +10,10 @@
   python3 scripts/jarvis_dashboard_trial_814.py trial --sample     # 架空の値で動かす（ネット・Supabase に出ない）
   python3 scripts/jarvis_dashboard_trial_814.py status             # 直近の試運転の要約
 
-守ること（試運転）:
+守ること（この CLI）:
   読むだけ。Slack に送らない・削除しない・お金に触れない・Supabase へ書かない（select だけ）。
-  既存の push（jarvis_dashboard_push.py・launchd dashboard-push 12:30）と
-  点検（jarvis_ui_cycle_814.py）は呼ばない・変えない。--apply / --post は存在しない。
+  push（jarvis_dashboard_push.py）は呼ばない。--apply / --post は存在しない。
+  known_holes.json は読むだけ（手の確認で穴を「既知」にすると、本番の #ops が黙るため）。書くのは本番の点検だけ。
   読む物: (1) ~/Library/Logs/jarvis_dashboard/push_*.log（Mac のローカル）
           (2) sync_meta の画面別 *_pushed_at（Supabase を select するだけ。鍵が無ければ「未確認」）
           (3) apps/jarvis-dashboard/data/agentTeamSyncState.json（リポ内のファイル）
@@ -158,10 +160,13 @@ def load_known_holes(state_dir: Path) -> tuple[dict[str, str], str | None]:
 
 
 def step_push_logs(log_dir: Path, now: datetime, days: int = PUSH_GAP_DAYS,
-                   known: dict[str, str] | None = None) -> dict[str, Any]:
+                   known: dict[str, str] | None = None,
+                   current: tuple[str, int] | None = None) -> dict[str, Any]:
     """直近 days 日（今日を含む）の push ログを数え、抜けた日・0バイト・途中停止を出す。
 
     known にある穴（日付と状態が同じ）は「既知」。穴が既知だけなら verdict は known。
+    current は runner の中から呼ぶ時の（今回のログ名, push の終了コード）。今回のログは終了行がまだ無いので、
+    この終了コードで終わったものとして数える。
     """
     if not log_dir.is_dir():
         return {"step": "n06", "state": "executed", "verdict": UNKNOWN,
@@ -186,6 +191,9 @@ def step_push_logs(log_dir: Path, now: datetime, days: int = PUSH_GAP_DAYS,
             days_out.append({"date": d, "status": "missing", "logs": 0})
             continue
         infos = [inspect_push_log(p) for p in files]
+        for x in infos:
+            if current and x["name"] == current[0]:
+                x.update(has_end=True, end_exit=current[1])
         # その日のうち「完走した本線ログ」があれば良い（手動の再実行が後ろに付くことがある）
         done = [x for x in infos if x["has_end"] and x["end_exit"] == 0]
         empty = [x for x in infos if x["bytes"] == 0]
@@ -274,8 +282,10 @@ def step_screens(meta: dict[str, str] | None, reason: str, now: datetime,
 
 
 # ---------- n08 /agent-team の鮮度 ----------
-def step_agent_team(path: Path, now: datetime, max_h: int = AGENT_TEAM_MAX_H) -> dict[str, Any]:
-    d, err = load_json(path)
+def step_agent_team(path: Path, now: datetime, max_h: int = AGENT_TEAM_MAX_H,
+                    data: Any = None) -> dict[str, Any]:
+    """data を渡すと、path の代わりにその中身を判定する。"""
+    d, err = (data, None) if data is not None else load_json(path)
     if d is None:
         return {"step": "n08", "state": "executed", "verdict": UNKNOWN,
                 "problems": [f"agentTeamSyncState.json が読めない（{err}）"], "age_h": None}
@@ -316,12 +326,17 @@ def run_trial(state_dir: Path, now: datetime, env: dict[str, str], *, sample: bo
               remote: bool = True, log_dir: Path = DEFAULT_PUSH_LOG_DIR,
               agent_team_path: Path = AGENT_TEAM_STATE,
               fetch_meta: Callable[[dict[str, str]], tuple[dict[str, str] | None, str]] | None = None,
-              trigger: str = "手動（試運転・dry-run）") -> dict[str, Any]:
+              trigger: str = "手動（dry-run）", mode: str = "dry-run",
+              current_log: tuple[str, int] | None = None,
+              agent_team_fallback: Callable[[], Any] | None = None) -> dict[str, Any]:
+    """mode="operate" は本番の点検（jarvis_ui_cycle_814.py）から呼ぶ時。n05・n11 は呼んだ側が足す。"""
+    operate = mode == "operate"
     run_id = now.strftime("%Y%m%dT%H%M%S") + ("-sample" if sample else "")
     steps: list[dict[str, Any]] = [{"step": "n01", "state": "executed", "trigger": trigger,
-                              "note": "手動起動。本来の launchd 12:30（本番の投影）は動かさない"}]
-    base = {"run_id": run_id, "mode": "dry-run", "sample": sample, "started_at": now.isoformat(),
-            "writes": "Supabase・Slack・既存 logs/・launchd/GHA には何も書かない／送らない"}
+                              "note": "push の後の点検" if operate else "手動起動。本番の投影は動かさない"}]
+    base = {"run_id": run_id, "mode": mode, "sample": sample, "started_at": now.isoformat(),
+            "writes": "Supabase へは書かない。Slack は異常の時だけ #ops" if operate
+                      else "Supabase・Slack・既存 logs/・launchd/GHA には何も書かない／送らない"}
     sw = step_stop_switch(env)
     steps.append(sw)
     if not sw["ok"]:
@@ -348,7 +363,7 @@ def run_trial(state_dir: Path, now: datetime, env: dict[str, str], *, sample: bo
 
     # 架空の値の回は本物の既知を読まない・書かない
     known, known_err = ({}, None) if sample else load_known_holes(state_dir)
-    n06 = step_push_logs(log_dir, now, known=known)
+    n06 = step_push_logs(log_dir, now, known=known, current=current_log)
     if known_err:
         # 読めない＝全部を新しい穴として扱い（failed 側）、壊れたファイルは上書きしない
         n06["known_error"] = known_err
@@ -356,8 +371,16 @@ def run_trial(state_dir: Path, now: datetime, env: dict[str, str], *, sample: bo
             n06["problems"].append(f"既知の穴の記録 {KNOWN_HOLES_FILE} が読めない（{known_err}）")
     n07 = step_screens(meta, reason, now)
     n08 = step_agent_team(agent_team_path, now)
+    if n08["verdict"] != OK and agent_team_fallback:
+        other = agent_team_fallback()
+        if other is not None:
+            alt = step_agent_team(agent_team_path, now, data=other)
+            if alt["verdict"] == OK:
+                n08 = alt
     steps += [n06, n07, n08]
     for n, why in NOT_RUN.items():
+        if operate and n in ("n04", "n05", "n11"):
+            continue
         steps.append({"step": n, "state": "not_run", "reason": why})
     j = judge(n06, n07, n08)
     steps.append({"step": "n09", "state": "executed", **{k: j[k] for k in ("status", "verdicts")}})
@@ -373,7 +396,7 @@ def run_trial(state_dir: Path, now: datetime, env: dict[str, str], *, sample: bo
     return {**base, "status": j["status"], "summary": summary, "steps": steps}
 
 
-def save_run(result: dict[str, Any], state_dir: Path) -> Path:
+def save_run(result: dict[str, Any], state_dir: Path, *, update_known: bool = True) -> Path:
     (state_dir / "runs").mkdir(parents=True, exist_ok=True)
     p = state_dir / "runs" / f"{result['run_id']}.json"
     p.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -381,7 +404,7 @@ def save_run(result: dict[str, Any], state_dir: Path) -> Path:
         (state_dir / "latest.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     n06 = next((s for s in result["steps"] if s["step"] == "n06"), None)
     # ログのフォルダが読めない回・既知の記録が壊れている回は、記録を触らない
-    if n06 and not result.get("sample") and "holes" in n06 and not n06.get("known_error"):
+    if update_known and n06 and not result.get("sample") and "holes" in n06 and not n06.get("known_error"):
         tmp = state_dir / (KNOWN_HOLES_FILE + ".tmp")
         tmp.write_text(json.dumps(n06["holes"], ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(state_dir / KNOWN_HOLES_FILE)
@@ -392,14 +415,16 @@ def save_run(result: dict[str, Any], state_dir: Path) -> Path:
 
 def format_summary(r: dict[str, Any]) -> str:
     s = r.get("summary") or {}
-    head = f"【814 Jarvisダッシュボード更新係（試運転 dry-run）】{r['status']}｜run {r['run_id']}"
+    operate = r.get("mode") == "operate"
+    head = f"【814 Jarvisダッシュボード更新係（{'本番の点検' if operate else '手の確認 dry-run'}）】{r['status']}｜run {r['run_id']}"
     if r["status"] == "skipped_disabled":
         return head + "｜停止スイッチで何もしなかった"
     lines = [head,
              f"・画面の鮮度 {s.get('screens_ok')}/{s.get('screens_total')} 件OK｜読み戻し: {s.get('remote')}",
              f"・判定 push ログ={s['verdicts']['n06']}｜画面別={s['verdicts']['n07']}｜agent-team={s['verdicts']['n08']}",
-             f"・抜けた日 {s.get('missing_days')}｜既知の穴 {s.get('known_holes', 0)}｜#ops に出すはず: {'はい' if s.get('would_notify_ops') else 'いいえ'}"
-             f"｜今の点検は見逃す: {'はい' if s.get('why_existing_check_would_miss') else 'いいえ'}｜送信0・書き込み0"]
+             f"・抜けた日 {s.get('missing_days')}｜既知の穴 {s.get('known_holes', 0)}｜"
+             + (f"#ops に出す: {'はい' if s.get('notify_ops') else 'いいえ'}" if operate
+                else f"#ops に出すはず: {'はい' if s.get('would_notify_ops') else 'いいえ'}｜送信0")]
     lines += [f"  - {p}" for p in s.get("problems") or []]
     return "\n".join(lines)
 
@@ -438,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
     now = now_jst(a.now)
     a.state_dir.mkdir(parents=True, exist_ok=True)
     result = run_trial(a.state_dir, now, env, sample=a.sample, remote=not a.no_remote, log_dir=a.log_dir)
-    path = save_run(result, a.state_dir)
+    path = save_run(result, a.state_dir, update_known=False)
     print(json.dumps(result, ensure_ascii=False, indent=2) if a.json else format_summary(result))
     print(f"記録: {path}", file=sys.stderr)
     return 0 if result["status"] in ("ok", "partial", "skipped_disabled") else 1

@@ -6,16 +6,16 @@
 |---|---|
 | task_id | アイテム520（余り枠シリーズ③・試運転） |
 | agent_id | 814 |
-| executor | claude_code（試運転）／launchd（本線 dashboard-push 12:30・変えない） |
-| status | 試運転（設計中・Q1〜Q8 決定済み・運用へ上げるかは大佐が松野さんに聞く段階） |
+| executor | launchd（dashboard-push 12:30 の後の点検）／GHA（朝の外側の番人） |
+| status | 運用（2026-12-27 松野さん「上げる」） |
 | started_at | 2026-12-22 |
-| finished_at | |
+| finished_at | 2026-12-27 |
 
 ## 依頼
 
 814 の役目（Jarvis ダッシュボードの投影を更新し、画面が古くならないよう見張る）を具体化する。既存（launchd 12:30 の push・ui_cycle）は壊さず、足りない点検（push ログの 0 バイト／終了行なし／抜けた日・画面ごとの鮮度・`/agent-team` の鮮度）を**読むだけの試運転**で確かめる。手順・範囲は [CLAUDE.md](./CLAUDE.md) §6b・§6c。
 
-試運転: `python3 scripts/jarvis_dashboard_trial_814.py trial`（`--no-remote`／`--sample` あり）
+手の確認: `python3 scripts/jarvis_dashboard_trial_814.py trial`（`--no-remote`／`--sample` あり）
 
 ## 完了条件
 
@@ -31,7 +31,9 @@
 - [x] Q6=A（12/26）: 814 の点検を 815 との共有から分け、テストを足した
 - [x] Q7=A（12/27）: 別件はこのファイル末尾の「別件の記録」のまま（動きは変えない）
 - [x] Q8=B（12/27）: 既知の穴は初回検出日つきで partial、新しい穴だけ failed。テストを足した
-- [ ] registry を設計中から次の状態へ（大佐が松野さんに聞いてから）
+- [x] registry を運用へ（2026-12-27 松野さん「上げる（表示を運用に・異常の時だけ #ops）」）
+- [x] 試運転の点検を 12:30 の push の後の点検へ組み込み、テストを足した（新しい定時なし）
+- [ ] 本番の初回（main 反映後の 12:30）を `.jarvis_state/814/latest.json` で確認
 - [ ] 必要なとき Slack `#report`／`#consult`／`#ops` に報告
 
 ## 成果物

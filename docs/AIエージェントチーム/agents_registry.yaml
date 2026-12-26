@@ -727,13 +727,13 @@ agents:
     path: 800_俯瞰UI・投影更新室/814_Jarvisダッシュボード更新係
     flowforge_id: flow_wkFbA0v6bq3ouq9dmpX-cxc1
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_wkFbA0v6bq3ouq9dmpX-cxc1
-    status: 設計中
+    status: 運用
     report: ops
     note: 定周期でダッシュボード投影を更新。松野は俯瞰、更新は社員
     trigger: 時間＋失敗
-    tool_assigned: gha
+    tool_assigned: jarvis
     tool_fit: B
-    tool_notes: dashboard-push 12:30＋ui_cycle→#ops
+    tool_notes: "dashboard-push 12:30 の後に jarvis_ui_cycle_814.py（異常だけ #ops）＋GHA 朝の外側の番人"
     schedule: 12:30 launchd
   '815':
     name: KURASHIFT更新係
