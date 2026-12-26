@@ -166,12 +166,17 @@ def is_tally(line: str) -> bool:
 
 
 OTHER_ITEM = re.compile(r"^\s*[・•]\s*(?::[a-z0-9_+\-]+:|[🔴🟡🟢⚪✅])?\s*(\d{3})\s")
+OTHER_GROK = re.compile(r"^\s*[・•]\s*(?::[a-z0-9_+\-]+:|[🔴🟡🟢⚪✅])\s*Grok\s")
 
 
 def other_agent_item(line: str, own_no: str | None) -> bool:
     """別の番号の社員の箇条か（週次まとめの中の各社員の行）。"""
     m = OTHER_ITEM.match(line or "")
-    return bool(m) and m.group(1) != own_no
+    if m:
+        return m.group(1) != own_no
+    # 週次稼働には番号の無い Grok Bot の行（「・🔴 Grok app_dev …: 今週は動いた跡なし」）も並ぶ。
+    # 番号のある社員の投稿の中では別の信号（314 週次の赤の理由に見えていた・2026-12-26 アイテム589）
+    return bool(own_no) and bool(OTHER_GROK.match(line or ""))
 
 
 def color_of(token: str | None) -> str | None:

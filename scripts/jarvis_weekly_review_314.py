@@ -25,7 +25,7 @@ import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 REPO = Path(__file__).resolve().parents[1]
 OUT_DIR = REPO / ".jarvis_state" / "weekly_review_314"
@@ -212,16 +212,58 @@ def collect_commits(since: datetime) -> dict[str, Any]:
     return {"count": len(lines), "subjects": lines[:60], "ai_call_adds": ai_adds[:20]}
 
 
-def collect_gha(since: datetime) -> dict[str, Any]:
+def drop_fixed_pr_failures(
+    failed: list[dict[str, Any]], passed: Callable[[str], list[dict[str, Any]]]
+) -> tuple[list[dict[str, Any]], int]:
+    """PR の失敗のうち、同じブランチ・同じ workflow が後の回で通った物を外す。返すのは (残り, 外した数)。
+
+    PR のチェックは直す前に落ちるのが普通で、直してマージした後も「GHA 失敗」と出続けていた
+    （12/5・12/12・12/19 の赤の先頭に出た3件とも数分後に緑・2026-12-26 アイテム589）。
+    main・定時・手動の失敗は、その回の仕事が抜けたままなので外さない。
+    passed(branch) は、そのブランチの成功した回。読めない時は外さずに残す。"""
+    cache: dict[str, list[dict[str, Any]]] = {}
+    left: list[dict[str, Any]] = []
+    for r in failed:
+        branch = str(r.get("headBranch") or "")
+        if r.get("event") != "pull_request" or not branch:
+            left.append(r)
+            continue
+        if branch not in cache:
+            try:
+                cache[branch] = passed(branch)
+            except Exception as exc:
+                print(f"{LOG}: {branch} の成功回を読めない（失敗は残す）: {exc}", file=sys.stderr)
+                cache[branch] = []
+        if not any(
+            ok.get("workflowName") == r.get("workflowName")
+            and ok.get("event") == "pull_request"
+            and str(ok.get("createdAt") or "") > str(r.get("createdAt") or "")
+            for ok in cache[branch]
+        ):
+            left.append(r)
+    return left, len(failed) - len(left)
+
+
+def _gh_runs(since: datetime, *extra: str) -> list[dict[str, Any]]:
     raw = _run(
         [
-            "gh", "run", "list", "--limit", "400",
+            "gh", "run", "list", "--limit", "1000",
             "--created", f">={since.date().isoformat()}",
-            "--json", "workflowName,conclusion,createdAt,event,databaseId",
+            "--json", "workflowName,conclusion,createdAt,event,databaseId,headBranch", *extra,
         ],
         timeout=120,
     )
-    runs = json.loads(raw or "[]")
+    return json.loads(raw or "[]")
+
+
+def collect_gha(since: datetime) -> dict[str, Any]:
+    # 全部まとめて新しい順に400件だと、週の終わりの1日半しか見えない（2026-12-26 は 12/24 夜からだった）。
+    # 失敗と定時を別々に取れば、1週間ぶんが上限の内に収まる
+    failed, fixed = drop_fixed_pr_failures(
+        _gh_runs(since, "--status", "failure"),
+        lambda branch: _gh_runs(since, "--status", "success", "--branch", branch),
+    )
+    runs = _gh_runs(since, "--event", "schedule")
     wf_paths = {
         str(w.get("name")): Path(str(w.get("path") or "")).name
         for w in json.loads(_run(["gh", "workflow", "list", "--all", "--json", "name,path"]) or "[]")
@@ -230,13 +272,13 @@ def collect_gha(since: datetime) -> dict[str, Any]:
     fails: Counter[str] = Counter()
     fail_ids: dict[str, int] = {}
     delays: dict[str, list[float]] = {}
-    for r in runs:
+    for r in failed:
         name = str(r.get("workflowName") or "")
-        if r.get("conclusion") == "failure":
-            fails[name] += 1
-            fail_ids.setdefault(name, int(r.get("databaseId") or 0))
-        wf_file = wf_paths.get(name, "")
-        if r.get("event") == "schedule" and wf_file in crons:
+        fails[name] += 1
+        fail_ids.setdefault(name, int(r.get("databaseId") or 0))
+    for r in runs:
+        wf_file = wf_paths.get(str(r.get("workflowName") or ""), "")
+        if wf_file in crons:
             created = datetime.fromisoformat(str(r["createdAt"]).replace("Z", "+00:00"))
             d = schedule_delay_min(crons[wf_file], created)
             if d is not None:
@@ -253,6 +295,7 @@ def collect_gha(since: datetime) -> dict[str, Any]:
             {"workflow": k, "count": v, "sample_run_id": fail_ids.get(k)}
             for k, v in fails.most_common()
         ],
+        "fixed_pr_failures": fixed,
         "schedule_delay": delay_rows,
     }
 
@@ -478,7 +521,9 @@ def render_md(facts: dict[str, Any]) -> str:
     lines += [f"- {x}" for x in facts["flags"]] or ["- なし"]
     lines += ["", f"## コミット {c['count']} 件", ""]
     lines += [f"- {s}" for s in c["subjects"]]
-    lines += ["", f"## GHA 実行 {g['runs']} 件・時刻ずれ（分）", ""]
+    lines += ["", f"## GHA 定時の実行 {g['runs']} 件・時刻ずれ（分）", ""]
+    if g.get("fixed_pr_failures"):
+        lines += [f"PR のチェック失敗のうち、同じブランチの後の回で通った {g['fixed_pr_failures']} 件は要確認に入れていない", ""]
     lines += [
         f"- {d['workflow']}: 中央値 {d['median_min']} / 最大 {d['max_min']}（{d['runs']}回）"
         for d in g["schedule_delay"]
@@ -545,7 +590,10 @@ def slack_text(facts: dict[str, Any]) -> str:
     n = len(facts["flags"])
     head = "【ops】314 業務品質監査・週次" if n else "【報告】314 業務品質監査・週次"
     body = [head, f"コミット{facts['commits']['count']}件／要確認{n}件"]
-    body += [f"・{x[:60]}" for x in facts["flags"][:5]]
+    # 赤の理由を先頭に出す。KPI「続いている赤」のカードは最初の箇条を理由として載せる
+    # （12/26 はテスト失敗で赤なのに、先頭は時刻ずれだった・アイテム589）
+    flags = sorted(facts["flags"], key=lambda x: not x.startswith(RED_FLAG_PREFIXES))
+    body += [f"・{x[:60]}" for x in flags[:5]]
     if n > 5:
         body.append(f"・ほか{n - 5}件")
     # 🟡 は週次まとめ: 各AI社員がどれだけ機能したか（エラー以外の実働）
