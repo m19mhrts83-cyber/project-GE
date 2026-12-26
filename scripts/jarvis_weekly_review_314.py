@@ -80,6 +80,8 @@ AI_CALL_RE = re.compile(
 # - 「cursor-agent に再ログイン」のような文中の言及
 AI_NOT_CALL_RE = re.compile(
     r"^\s*(?:#|//|/?\*)"
+    # 2026-12-26: 鍵を外す行（unset …）・docstring の `claude -p`・版の確認先の URL
+    r"|^\s*unset\s|^\s*\"\"\".*`claude -p`|registry\.npmjs\.org|github\.com/anthropics/"
     r"|re\.compile\(|^\s*r[\"']"
     r"|[\"'@.]anthropic\.com[\"']"
     r"|cursor-agent\s*[ぁ-んァ-ヶ一-龠]"
@@ -347,12 +349,31 @@ def collect_launchd_logs(
     return rows
 
 
+def tests_env(env: dict[str, str] | None = None, env_file: Path | None = None) -> dict[str, str]:
+    """テストに渡す環境変数。runner が読み込んだ秘密の .env の変数は外す（CI と同じ条件）。
+    本番の鍵が入ったままだと、「鍵が無い時」のテストが落ち、書き込むテストが本番へ届くおそれがある（2026-12-26）。"""
+    env = dict(os.environ if env is None else env)
+    path = env_file or Path(
+        env.get("WEEKLY_REVIEW_314_ENV_FILE") or env.get("JARVIS_PRIVATE_ENV_FILE") or REPO / ".env.jarvis_private"
+    )
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return env
+    keep = {"PATH", "HOME", "USER", "LANG", "TMPDIR", "SHELL"}
+    for name in re.findall(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=", text, re.M):
+        if name not in keep:
+            env.pop(name, None)
+    return env
+
+
 def collect_tests() -> dict[str, Any]:
     results = []
+    env = tests_env()
     for t in sorted((REPO / "scripts" / "tests").glob("test_*.py")):
         r = subprocess.run(
             [sys.executable, "-m", "unittest", str(t)],
-            cwd=str(REPO), capture_output=True, text=True, timeout=300,
+            cwd=str(REPO), capture_output=True, text=True, timeout=300, env=env,
         )
         tail = (r.stderr or r.stdout).strip().splitlines()[-1:] or [""]
         results.append({"file": t.name, "ok": r.returncode == 0, "tail": tail[0][:120]})

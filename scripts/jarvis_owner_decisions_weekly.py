@@ -316,6 +316,36 @@ def skim_note(skim: list[dict[str, Any]], prev_skim: list[dict[str, Any]]) -> li
     ]
 
 
+# 松野さんの判断ではない機械の記録（2026-12-26 314）。混ぜると件数がふくらみ、率が薄まり、
+# 「アイテムが閉じた」のような同期の印が共通パターンの上位に並ぶ。
+MACHINE_SURFACES = {"watch_ask_sync"}  # アイテムと Slack の答えをそろえた印
+MACHINE_ACTIONS = {
+    ("ai_usage_watch", "alert"), ("ai_usage_watch", "recovered"),
+    ("triage", "unseen"),  # 出したがまだ見ていない（未判断は見送りにも承認にも入れない・2026-11-08 松野さん）
+}
+
+
+def split_machine(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(松野さんの判断の行, 機械の記録・未判断の行)。"""
+    kept: list[dict[str, Any]] = []
+    machine: list[dict[str, Any]] = []
+    for r in rows:
+        surface = str(r.get("surface") or "")
+        hit = surface in MACHINE_SURFACES or (surface, str(r.get("action") or "")) in MACHINE_ACTIONS
+        (machine if hit else kept).append(r)
+    return kept, machine
+
+
+def machine_note(machine: list[dict[str, Any]], prev: list[dict[str, Any]]) -> list[str]:
+    if not machine and not prev:
+        return []
+    unseen = sum(1 for r in machine if r.get("action") == "unseen")
+    return [
+        f"- 機械の記録 {len(machine)} 件（うち 116 の未判断 {unseen} 件。前週 {len(prev)} 件）は"
+        "松野さんの判断ではないので、件数・率・共通パターンから外した",
+    ]
+
+
 def summarize(
     rows: list[dict[str, Any]],
     *,
@@ -327,6 +357,8 @@ def summarize(
 ) -> str:
     rows, skim = split_skim(rows)
     prev_rows, prev_skim = split_skim(prev_rows or [])
+    rows, machine = split_machine(rows)
+    prev_rows, prev_machine = split_machine(prev_rows)
     by_emp: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
         by_emp[employee_of(r)].append(r)
@@ -338,6 +370,7 @@ def summarize(
         "- 見方: 見送りが多い社員＝提案の出しすぎ（判定・閾値）、"
         "直して送るが多い社員＝下書きのプロンプト、を直す候補",
         *skim_note(skim, prev_skim),
+        *machine_note(machine, prev_machine),
         "",
         "| 社員 | 件数 | 内訳 | 見送り率 | 直して送った率 | 平均書き換え |",
         "|---|---|---|---|---|---|",
