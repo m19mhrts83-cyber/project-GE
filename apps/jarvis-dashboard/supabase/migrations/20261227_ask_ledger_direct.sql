@@ -1,6 +1,7 @@
 -- 質問台帳: 番頭・ジュゲムが自分の鍵で直接呼ぶ口（アイテム642・2026-12-26 松野さん「直接書く権限を付与しましょう」）
 -- 先に 20261227_ask_ledger.sql を当てる。手本: 20261207_kurashift_vendor_claims.sql の鍵（publishable key ＋ ヘッダ）
 --
+-- これを当て直したら、続けて 20261228_ask_ledger_direct_read_only.sql も当てる（読みだけの検査が戻るため）
 -- 権限はこの1つだけ: anon に public.ask_direct(text, jsonb) の EXECUTE。
 --   表の読み書き・ほかの台帳関数・ほかの表は渡さない。鍵が無い・違うと何もできない（not_authorized）。
 --   誰が呼んだかは鍵だけで決める（本文で名乗ると拒否）。ミス・レモンは受付の代行のまま（鍵を作れない）。

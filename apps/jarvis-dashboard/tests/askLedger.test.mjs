@@ -21,6 +21,7 @@ before(async () => {
   for (let i = 0; i < 2; i++) { // べき等
     await db.exec(mig('20261227_ask_ledger.sql'));
     await db.exec(mig('20261227_ask_ledger_direct.sql'));
+    await db.exec(mig('20261228_ask_ledger_direct_read_only.sql'));
   }
   for (const [agent, t] of Object.entries(TOK)) await db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256) values ($1,'test',$2)`, [agent, sha(t)]);
 });
@@ -329,4 +330,32 @@ test('点検7: 同じ受付の再処理は、終わった行・期限切れ・�
   assert.deepEqual([(await req(3)).ok, (await req(3)).action, (await req(3)).kind], [false, 'wait', 'asked']);
   await rpc('ask_answer', c.ask_id, 'taisa', 'answered', '了承', null, null, 'r');
   assert.deepEqual([(await req(3)).kind, (await req(3)).status], ['request_closed', 'answered']);
+});
+
+test('ミス・レモンは読みだけの鍵でしか登録できず、照会・一覧・未完了以外は断られる', async () => {
+  const add = (ro, tok = 'l') => db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256,read_only) values ('miss_lemon','test',$1,$2)`, [sha(tok.repeat(64)), ro]);
+  await assert.rejects(() => add(false), /direct_tokens_miss_lemon_read_only/);
+  await assert.rejects(() => db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256) values ('miss_lemon','test',$1)`, [sha('l'.repeat(64))]), /direct_tokens_miss_lemon_read_only/);
+  await add(true);
+  await assert.rejects(() => db.exec(`update ask_private.direct_tokens set read_only=false where agent='miss_lemon'`), /direct_tokens_miss_lemon_read_only/);
+  await assert.rejects(() => db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256) values ('hawk','x',$1)`, [sha('h'.repeat(64))]), /direct_tokens_agent_check/);
+  const lemon = 'l'.repeat(64);
+  const key = { theme: K[0], target: K[1], qtype: K[2] };
+  const a = await take('banto');
+  assert.deepEqual([(await direct(lemon, 'lookup', key)).action, (await direct(lemon, 'keys')).ok], ['wait', true]);
+  assert.deepEqual([(await direct(lemon, 'open')).me, (await direct(lemon, 'open')).items.length], ['miss_lemon', 1]);
+  const writes = { take: key, release: { ask_id: a.ask_id }, send_begin: { ask_id: a.ask_id, kind: 'first', dest: 'test_sink' }, send_result: { send_id: 1, result: 'unknown' }, answer: { ask_id: a.ask_id }, handover: {} };
+  for (const [op, p] of [...Object.entries(writes), [null, {}], ['LOOKUP', key]]) {
+    assert.deepEqual(await direct(lemon, op, p), { ok: false, kind: 'op_not_allowed', is_test: true }, String(op));
+  }
+  // 自分の名前の行（代行で登録した物）も、この鍵では動かせない
+  await rpc('ask_release', a.ask_id, 'banto');
+  const mine = await take('miss_lemon');
+  assert.equal((await direct(lemon, 'release', { ask_id: mine.ask_id })).kind, 'op_not_allowed');
+  // 読みだけの印は担当の名前によらず効き、付いていない鍵は今までどおり書ける
+  await db.exec(`update ask_private.direct_tokens set read_only=true where agent='banto'`);
+  try { assert.equal((await direct('banto', 'take', key)).kind, 'op_not_allowed'); }
+  finally { await db.exec(`update ask_private.direct_tokens set read_only=false where agent='banto'`); }
+  await rpc('ask_release', mine.ask_id, 'miss_lemon');
+  assert.equal((await direct('banto', 'take', key)).ok, true);
 });
