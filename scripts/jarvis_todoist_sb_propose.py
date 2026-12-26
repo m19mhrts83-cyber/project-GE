@@ -2,46 +2,85 @@
 # -*- coding: utf-8 -*-
 """SecondBrain / Genspark → Todoist 候補提案（了承後 create）.
 
-Phase 3b: 無言の自動起票はしない。提案 → 松野了承 → `--apply`。
+何をする物か:
+  Genspark の会議メモ1件の要約から、Todoist の候補を番号つきで出す。
+  拾うのは「## Action Items」の箇条書きと、config/todoist_extract_signals.yaml の合図の言葉がある行。
+  AI は呼ばない（レーンは言葉だけで推定）。無言の自動起票はしない。
+  Todoist に作るのは、本人が番号で了承した分（--apply --select）だけ。
+  312 ダイジェスト（jarvis_todoist_312_digest.py）が --meeting-id と --json で呼ぶ。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+入力:
+  引数なし・--latest            最新1件の会議から提案する。Todoist には触らない
+  --meeting-id ID               会議を指定する
+  --keyword 語                  検索の先頭の会議を使う（--page-size で検索件数）
+  --mine-only                   自分宛だけ（提案・起票の両方で使える）
+  --json                        提案を JSON で出す
+  --apply --select 1,3          保存した提案のその番号を起票する（all で全部）
+  --apply --select 1 --dry-run  起票せずに題だけ見る
+  会議の一覧・要約は子スクリプト jarvis_genspark_meeting_fetch.py（gsk コマンド）、
+  起票は子スクリプト jarvis_todoist_api.py create-task が行う。
+
+出力:
+  stdout に番号つきの提案と起票の結果。
+  .jarvis_state/todoist_sb_propose.json（リポ基準・git 対象外）に最後の提案・起票の結果・起票した ID（直近100件）。
+  714 が準備済みの会議は 714 の受け渡しに任せ、候補を出さず状態ファイルも書かない（終了コード 0）。
+  終了コード: 0=成功／1=会議が取れない・提案が無い・--select が無いか合わない・起票の失敗が1件でもある。
+
+注意:
+  - --apply の番号は、最後に出した提案の番号。312 ダイジェストが動くと提案は作り直されるので、
+    直前に提案を出し直してから選ぶ。
+  - レーン properties の候補は起票に失敗する（jarvis_todoist_api.py が物件と管理会社のラベルを必須にしており、
+    ここでは付けていない）。jarvis_todoist_api.py create-task で --label を付けて起票する。
+
+設定（秘密の値はコード・ログに出さない。雛形は config/personal.example.env）:
+  環境変数 → .env.jarvis_private の順に読む。どれも任意
+    JARVIS_PYTHON_MAC              子スクリプトを動かす Python。無ければホーム直下 selenium_env/venv/bin/python、
+                                   それも無ければ起動した Python
+    MEETING_MINUTES_FAMILY_TERMS   レーン kazoku とみなす家族の呼び名（| 区切り。714 と共用）
+                                   無ければ「家族」の語だけで見分ける
+    OWNER_NAME                     自分宛の見分け。下の mine_name_patterns が無い時だけ使う
+  config/todoist_extract_signals.yaml
+    self_signals・partner_signals・weak_keywords  合図の言葉
+    meeting.mine_name_patterns     自分宛とみなす担当者名（一部一致・大文字小文字は問わない）
+  config/todoist_projects.yaml（読むのに PyYAML が要る。読めない時は一般の語だけで見分ける）
+    property_labels・pm_labels     レーン properties とみなす物件・管理会社の名前（ラベル名。末尾の棟番号 I・II は外して当てる）
+  Genspark と Todoist の鍵はこのスクリプトでは読まない。それぞれの子スクリプトが読む。
+
+画面:
+  ブラウザ・Selenium は使わない（selenium_env は Python の置き場の名前だけ）。画面なし・ロック中でも動く。
+
+実行例:
+  cd <リポ> && set -a && source .env.jarvis_private && set +a
   export PATH="$HOME/.local/bin:$HOME/.genspark-tool-cli/bin:$PATH"
-
-  # 最新1件を提案
   ~/selenium_env/venv/bin/python scripts/jarvis_todoist_sb_propose.py --latest
+  ~/selenium_env/venv/bin/python scripts/jarvis_todoist_sb_propose.py --meeting-id <会議ID>
+  ~/selenium_env/venv/bin/python scripts/jarvis_todoist_sb_propose.py --keyword <語>
+  ~/selenium_env/venv/bin/python scripts/jarvis_todoist_sb_propose.py --apply --select 1
+  ~/selenium_env/venv/bin/python scripts/jarvis_todoist_sb_propose.py --apply --select all --mine-only
 
-  # 会議 ID 指定
-  ~/selenium_env/venv/bin/python scripts/jarvis_todoist_sb_propose.py \\
-    --meeting-id 71f8fa17-23fc-41f3-b78f-b3859416b615
-
-  # キーワード検索の先頭ヒット
-  ~/selenium_env/venv/bin/python scripts/jarvis_todoist_sb_propose.py --keyword LEAF
-
-  # 了承後（番号は提案ブロックの #）
-  ~/selenium_env/venv/bin/python scripts/jarvis_todoist_sb_propose.py \\
-    --apply --select 1
-  ~/selenium_env/venv/bin/python scripts/jarvis_todoist_sb_propose.py \\
-    --apply --select all --mine-only
+テスト: scripts/tests/test_jarvis_todoist_sb_propose.py（子プロセス・ネットワークなし）
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 STATE_PATH = REPO / ".jarvis_state" / "todoist_sb_propose.json"
 SIGNALS_PATH = REPO / "config" / "todoist_extract_signals.yaml"
-PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
+PROJECTS_PATH = REPO / "config" / "todoist_projects.yaml"
+DEFAULT_PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
 JST = timezone(timedelta(hours=9))
 
-# 自分の Action Items を優先（Genspark 表記ゆれ）
-MINE_NAME_RE = re.compile(r"松野|マサハル|matsuno|masaharu", re.I)
+FAMILY_TERMS_ENV = "MEETING_MINUTES_FAMILY_TERMS"
 
 ACTION_SECTION_RE = re.compile(
     r"(?im)^##\s*Action\s*Items?\s*\n(.*?)(?=^##\s|\Z)",
@@ -53,17 +92,12 @@ ASSIGNEE_ITEM_RE = re.compile(
     r"^\*\*(.+?)\*\*\s*[:：]\s*(.+?)(?:\s*[—–-]\s*\([^)]*\))?(?:\s*\[[^\]]*\])?\s*$"
 )
 
+# 上から順に当てる。人・取引先・物件の名前はここに書かず、設定から足す（_extra_terms）
 LANE_HINTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"幹事|飲み会|懇親会|新年会|BBQ|遊愛会", re.I), "kanji"),
-    (re.compile(r"家族|珠己|円香|千景|家族会議", re.I), "kazoku"),
+    (re.compile(r"家族", re.I), "kazoku"),
     (re.compile(r"戸建|土地値|楽待|健美家|物件調査|千三つ", re.I), "kodate"),
-    (
-        re.compile(
-            r"LEAF|ミニテック|ホームプランナー|修繕|退去|原状|空室|管理会社|Grandole|キャラメル",
-            re.I,
-        ),
-        "properties",
-    ),
+    (re.compile(r"修繕|退去|原状|空室|管理会社", re.I), "properties"),
     (re.compile(r"神大家|WeStudy|グルコン|幹事標準|815|オプチャ", re.I), "kamiooya"),
     (
         re.compile(
@@ -74,6 +108,52 @@ LANE_HINTS: list[tuple[re.Pattern[str], str]] = [
     ),
     (re.compile(r"Raimo|チャプロ|Cursor|Grok|AI|Jarvis|Genspark|SecondBrain", re.I), "ai_raimo"),
 ]
+
+
+def _setting(key: str) -> str:
+    """環境変数 → .env.jarvis_private の順に読む（jarvis_personal_config と同じ読み方）。値は出さない。"""
+    try:
+        from jarvis_personal_config import personal_value  # noqa: PLC0415
+
+        return (personal_value(key) or "").strip()
+    except Exception:  # noqa: BLE001 — 読めない時は環境変数だけ
+        return (os.environ.get(key) or "").strip()
+
+
+def _py() -> str:
+    """子スクリプトの Python。設定 JARVIS_PYTHON_MAC → ホーム直下の既定 → 起動した Python の順。"""
+    v = _setting("JARVIS_PYTHON_MAC")
+    py = Path(v).expanduser() if v else DEFAULT_PY
+    return str(py) if py.is_file() else sys.executable
+
+
+def _projects_doc() -> dict[str, Any]:
+    """config/todoist_projects.yaml。読めない時は空。"""
+    try:
+        import yaml  # type: ignore
+
+        return yaml.safe_load(PROJECTS_PATH.read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+@lru_cache(maxsize=None)
+def _extra_terms(lane: str) -> tuple[str, ...]:
+    """設定にある名前（小文字）。家族の呼び名は環境変数、物件・管理会社は YAML のラベル名。文字どおりに当てる。"""
+    terms: list[str] = []
+    if lane == "kazoku":
+        terms = re.split(r"[|,、\n]", _setting(FAMILY_TERMS_ENV))
+    elif lane == "properties":
+        data = _projects_doc()
+        props = [re.sub(r"[IVX]+$", "", str(k)) for k in data.get("property_labels") or {}]
+        terms = props + [str(k) for k in data.get("pm_labels") or {}]
+    return tuple(t.strip().lower() for t in terms if t.strip())
+
+
+def _mine_names(signals: dict[str, Any]) -> list[str]:
+    """自分宛とみなす担当者名（小文字）。YAML の meeting.mine_name_patterns、無ければ OWNER_NAME。"""
+    names = (signals.get("meeting") or {}).get("mine_name_patterns") or [_setting("OWNER_NAME")]
+    return [str(n).strip().lower() for n in names if str(n).strip()]
 
 
 def _now_iso() -> str:
@@ -88,9 +168,15 @@ def _load_yaml_signals() -> dict[str, Any]:
 
         return yaml.safe_load(SIGNALS_PATH.read_text(encoding="utf-8")) or {}
     except Exception:
-        # 最小パーサ（リストの pattern だけ）
+        # 最小パーサ（リストの pattern と、自分宛の名前だけ）
         text = SIGNALS_PATH.read_text(encoding="utf-8")
-        out: dict[str, Any] = {"self_signals": [], "partner_signals": [], "weak_keywords": []}
+        mine: list[str] = []
+        out: dict[str, Any] = {
+            "self_signals": [],
+            "partner_signals": [],
+            "weak_keywords": [],
+            "meeting": {"mine_name_patterns": mine},
+        }
         section = None
         for line in text.splitlines():
             if line.startswith("self_signals:"):
@@ -99,12 +185,18 @@ def _load_yaml_signals() -> dict[str, Any]:
                 section = "partner_signals"
             elif line.startswith("weak_keywords:"):
                 section = "weak_keywords"
+            elif line.strip().startswith("mine_name_patterns:"):
+                section = "mine_name_patterns"
+            elif re.match(r"\s*\w+:\s*$", line):
+                section = None  # 別の見出しに入った
             elif section in ("self_signals", "partner_signals") and "pattern:" in line:
                 m = re.search(r"pattern:\s*(.+)$", line)
                 if m:
                     out[section].append({"pattern": m.group(1).strip().strip("\"'")})
             elif section == "weak_keywords" and line.strip().startswith("- "):
                 out["weak_keywords"].append(line.strip()[2:].strip())
+            elif section == "mine_name_patterns" and line.strip().startswith("- "):
+                mine.append(line.strip()[2:].strip().strip("\"'"))
         return out
 
 
@@ -126,7 +218,7 @@ def _save_state(state: dict[str, Any]) -> None:
 
 def _guess_lane(text: str, default: str = "ai_raimo") -> str:
     for pat, lane in LANE_HINTS:
-        if pat.search(text):
+        if pat.search(text) or any(t in text.lower() for t in _extra_terms(lane)):
             return lane
     return default
 
@@ -142,7 +234,7 @@ def _clean_title(raw: str, *, max_len: int = 80) -> str:
 
 def _fetch_meeting_summary(meeting_id: str) -> dict[str, Any]:
     cmd = [
-        str(PY),
+        _py(),
         str(REPO / "scripts" / "jarvis_genspark_meeting_fetch.py"),
         "get",
         "--task-id",
@@ -169,7 +261,7 @@ def _list_or_search(
     script = REPO / "scripts" / "jarvis_genspark_meeting_fetch.py"
     if keyword:
         cmd = [
-            str(PY),
+            _py(),
             str(script),
             "search",
             "--keyword",
@@ -181,7 +273,7 @@ def _list_or_search(
         ]
     else:
         cmd = [
-            str(PY),
+            _py(),
             str(script),
             "list",
             "--page-size",
@@ -201,7 +293,7 @@ def _list_or_search(
     return list(notes)
 
 
-def _extract_action_items(summary: str) -> list[dict[str, Any]]:
+def _extract_action_items(summary: str, mine_names: list[str]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     m = ACTION_SECTION_RE.search(summary or "")
     if not m:
@@ -214,7 +306,7 @@ def _extract_action_items(summary: str) -> list[dict[str, Any]]:
             assignee, content = am.group(1).strip(), am.group(2).strip()
         else:
             assignee, content = "", line
-        mine = bool(MINE_NAME_RE.search(assignee)) if assignee else False
+        mine = any(n in assignee.lower() for n in mine_names)
         title = _clean_title(content)
         if not title:
             continue
@@ -305,7 +397,7 @@ def _build_candidates(
     summary = meeting.get("summary") or ""
     if not isinstance(summary, str):
         summary = json.dumps(summary, ensure_ascii=False)
-    actions = _extract_action_items(summary)
+    actions = _extract_action_items(summary, _mine_names(signals))
     signals_hits = _extract_signal_hits(summary, signals)
     # Action Items を先に。同趣旨の signal は落とす
     action_titles = {re.sub(r"\s+", "", a["title"]).lower() for a in actions}
@@ -417,7 +509,7 @@ def _create_task(cand: dict[str, Any], *, dry_run: bool) -> dict[str, Any]:
     meeting_title = cand.get("meeting_title") or ""
     meeting_id = cand.get("meeting_id") or ""
     note_parts = [
-        f"出典: SB/Genspark",
+        "出典: SB/Genspark",
         f"会議: {meeting_title}" if meeting_title else "",
         f"meeting_id: {meeting_id}" if meeting_id else "",
         f"level: {cand.get('level')}",
@@ -442,7 +534,7 @@ def _create_task(cand: dict[str, Any], *, dry_run: bool) -> dict[str, Any]:
         }
 
     cmd = [
-        str(PY),
+        _py(),
         str(REPO / "scripts" / "jarvis_todoist_api.py"),
         "create-task",
         "--lane",
@@ -546,7 +638,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--mine-only",
         action="store_true",
-        help="松野さん宛 Action Items のみ（propose / apply 共通）",
+        help="自分宛 Action Items のみ（propose / apply 共通）",
     )
     p.add_argument("--json", action="store_true", help="JSON 出力（propose）")
     p.add_argument(
