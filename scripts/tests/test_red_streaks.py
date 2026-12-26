@@ -186,6 +186,32 @@ class ClearedRowsTest(unittest.TestCase):
         self.assertEqual([(r["signal_key"], r["is_open"]) for r in sig], [("a", False)])
 
 
+class TallyCopyTest(unittest.TestCase):
+    """314 週次の「失敗 2/3 回」は、本人の 🟢 の後なら新しい赤にしない（アイテム589）"""
+    KEY = "715 家族会議週次"
+
+    def run_with(self, *steps, key=KEY):
+        evs = []
+        for i, (day, color, line) in enumerate(steps):
+            evs.append(R.Event(key, f"{1797700000 + i}.0", date(2026, 12, day), color, line))
+        R.settle_copies(evs)
+        return R.runs_of(evs, date(2026, 12, 26))[-1]
+
+    def test_copy_after_green_does_not_reopen(self):
+        r = self.run_with((20, "red", "原因: x"), (21, "green", "会議: x"), (26, "red", "失敗 2/3 回"))
+        self.assertEqual((r.closed_on, r.closed_why, r.last), (date(2026, 12, 21), "green", date(2026, 12, 21) - R.timedelta(days=1)))
+
+    def test_unrecovered_or_new_failure_stays_red(self):
+        for steps in (((20, "red", "原因: x"), (26, "red", "失敗 2/2 回")),
+                      ((21, "green", "会議: x"), (22, "red", "原因: x"), (26, "red", "失敗 1/2 回")),
+                      ((21, "green", "会議: x"), (26, "red", "今週は動いた跡なし"))):
+            self.assertIsNone(self.run_with(*steps).closed_on, steps)
+
+    def test_other_signals_are_untouched(self):
+        r = self.run_with((21, "green", "x"), (26, "red", "失敗 2/3 回"), key="211 返信案内下書き")
+        self.assertIsNone(r.closed_on)
+
+
 class SourceRecoveryTest(unittest.TestCase):
     """直っても 🟢 を投稿しない信号は、元の見張りの状態で閉じる（アイテム589）"""
     KEY = "516 業者開拓フォロー｜S2地場紹介"
