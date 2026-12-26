@@ -11,7 +11,7 @@
 守ること（試運転）:
   読むだけ。Slack に送らない・削除しない・お金に触れない・Supabase へ書かない（select だけ）。
   既存の push（jarvis_dashboard_push.py・launchd dashboard-push 12:30）と
-  点検（jarvis_ui_cycle_814_815.py）は呼ばない・変えない。--apply / --post は存在しない。
+  点検（jarvis_ui_cycle_814.py）は呼ばない・変えない。--apply / --post は存在しない。
   読む物: (1) ~/Library/Logs/jarvis_dashboard/push_*.log（Mac のローカル）
           (2) sync_meta の画面別 *_pushed_at（Supabase を select するだけ。鍵が無ければ「未確認」）
           (3) apps/jarvis-dashboard/data/agentTeamSyncState.json（リポ内のファイル）
@@ -66,7 +66,7 @@ MISSING_DAYS_ALERT = 1  # 抜けた日がこれ以上で「外側の番人」な
 NOT_RUN = {
     "n02": "外側の番人（GHA 朝）は未実装の案。登録しない（Q1）",
     "n04": "push 本体（jarvis_dashboard_push.py）は呼ばない",
-    "n05": "既存の点検（jarvis_ui_cycle_814_815.py）は呼ばない・変えない",
+    "n05": "既存の点検（jarvis_ui_cycle_814.py）は呼ばない・変えない",
     "n11": "Slack #ops は送信しない（試運転）。出すはずだったかだけ記録",
     "n12": "人が見る",
     "n13": "週1 #report の生存確認は案（Q5）。送らない",

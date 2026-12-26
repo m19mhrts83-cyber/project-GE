@@ -90,6 +90,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 本線時間: launchd `dashboard-push` **12:30**（ui_cycle は問題時のみ `#ops`）。  
 814 の点検は `jarvis_ui_cycle_814.py`（push の終了コードと画面5件の鮮度だけ）。815 との共有はやめた（Q6=A・2026-12-26 松野さん）。  
 push が落ちた日も ui_cycle は走り、`--push-rc` で受けた終了コードを `#ops` に出す（Q3=A・2026-12-26 松野さん。`scripts/tests/test_dashboard_push_runner_814.py`）。外側の番人は Mac が止まった日を受け持つ。  
+画面が古いまま続く日は、12:30 の 814 と翌朝 07:00 の外側の番人の両方が `#ops` に出る（1日2通）。  
 停止: `JARVIS_UI_CYCLE_DISABLE=1`
 
 ## 6b. 試運転（2026-12-22・読むだけ・dry-run）
