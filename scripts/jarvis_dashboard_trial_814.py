@@ -17,7 +17,7 @@
           (3) apps/jarvis-dashboard/data/agentTeamSyncState.json（リポ内のファイル）
   読めない・見つからない時は OK 扱いにせず「未確認（unknown）」にして partial/failed に出す
   （読取失敗を「基準なし」「問題なし」と見なさない）。
-  画面の目安（30h・お金系48h）は決定済み（Q2=A）。8日など他の閾値は仮置き（flow.json の decisions）。
+  画面の目安（30h・お金系48h・Q2=A）と /agent-team の 8日（Q4=A）は決定済み。ほかの閾値は仮置き（flow.json の decisions）。
 記録: ~/git-repos/.jarvis_state/814/（trial.log・runs/<run_id>.json・latest.json）。画面名・時刻・件数・状態だけ。
 停止: JARVIS_UI_CYCLE_DISABLE=1（既存と共通）／JARVIS_DASHBOARD_TRIAL_814_DISABLE=1
 正本: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/814_Jarvisダッシュボード更新係/CLAUDE.md
@@ -58,7 +58,8 @@ SCREENS: list[dict[str, Any]] = [
         ("subscriptions", "subscriptions（定額）"),
     )
 ]
-AGENT_TEAM_MAX_H = 24 * 8  # /agent-team は GHA 週次同期。8日まで（仮置き）
+# /agent-team は GHA の週1同期。8日まで（Q4=A・2026-12-26 松野さん決定）。試運転も外側の番人もこの1か所を使う。
+AGENT_TEAM_MAX_H = 24 * 8
 PUSH_GAP_DAYS = 3  # 直近何日の push ログを数えるか（仮置き）
 MISSING_DAYS_ALERT = 1  # 抜けた日がこれ以上で「外側の番人」なら #ops 対象（仮置き）
 
