@@ -19,7 +19,7 @@ from . import screen_metrics as sm
 from .edinet import Client,EDINETError,NoRedirect,read_key
 from .edinet_master import listed_master
 from .model import Universe,digest,normalize,now,private_path,write_private
-from .screen_schema import LOCAL,SHARED
+from .screen_schema import LOCAL,SHARED,specification
 
 JST=ZoneInfo('Asia/Tokyo')
 MASTER_URL='https://disclosure2dl.edinet-fsa.go.jp/searchdocument/codelist/Edinetcode.zip'
@@ -46,7 +46,12 @@ class Screen:
         self.root=private_path(root)/'screen';self.root.mkdir(parents=True,exist_ok=True,mode=0o700)
         self.universe=universe
         self.db=sqlite3.connect(self.root/'screen.db');self.db.row_factory=sqlite3.Row
-        self.db.executescript(LOCAL+SHARED);(self.root/'screen.db').chmod(0o600)
+        self.db.executescript(LOCAL+SHARED)
+        for name,spec in specification().items():
+            info=self.db.execute(f'PRAGMA table_info("{name}")').fetchall()
+            if [c[1] for c in info]!=spec['columns'] or [c[1] for c in sorted(info,key=lambda c:c[5]) if c[5]]!=spec['pk']:
+                self.db.close();raise EDINETError('screen_schema_mismatch')
+        (self.root/'screen.db').chmod(0o600)
 
     def close(self):self.db.close()
 
@@ -125,13 +130,19 @@ class Screen:
         rows,issues=sm.parse(body,row['edinet_code']);version=digest([sm.PARSER,row['sha256']])[:16]
         # A context ending after submission is a forecast or a filing error.
         rows=[r for r in rows if r['period_end']<=row['submitted_at'][:10]]
+        records=[dict(doc_id=doc_id,version=version,**{k:r[k] for k in ('period_end','scope','period','standard')},**{k:row[k] for k in ('edinet_code','doc_type','submitted_at','retrieved_at')},
+            tags=json.dumps(r['tags'],sort_keys=True,separators=(',',':')),nil=','.join(r['nil']),**{k:sm.plain(r['values'].get(k)) for k in sm.FIELDS}) for r in rows]
         with self.db:
-            self.db.execute('DELETE FROM screen_items WHERE doc_id=?',(doc_id,))
-            for r in rows:
-                self.db.execute('INSERT INTO screen_items VALUES ('+','.join('?'*(12+len(sm.FIELDS)))+')',
-                    (doc_id,version,r['period_end'],r['scope'],r['period'],row['edinet_code'],row['doc_type'],row['submitted_at'],row['retrieved_at'],r['standard'],
-                     json.dumps(r['tags'],sort_keys=True,separators=(',',':')),','.join(r['nil']),*[sm.plain(r['values'].get(k)) for k in sm.FIELDS]))
+            if content(records)!=content(self.latest_items(doc_id)):self.append('screen_items',records,now())
             self.db.execute("UPDATE documents SET status=?,error=NULL,parser=?,issues=? WHERE doc_id=?",('extracted' if rows else 'empty',sm.PARSER,json.dumps(issues),doc_id))
+
+    def append(self,table,records,at):
+        """Sent rows are never edited: a redo adds rows with a newer computed_at."""
+        columns=specification()[table]['columns']
+        for r in records:self.db.execute(f"INSERT INTO {table} VALUES ({','.join('?'*len(columns))})",[dict(r,computed_at=at)[c] for c in columns])
+
+    def latest_items(self,doc_id):
+        return [dict(r) for r in self.db.execute('SELECT * FROM screen_items WHERE doc_id=? AND computed_at=(SELECT max(computed_at) FROM screen_items WHERE doc_id=?)',(doc_id,doc_id))]
 
     def extract_pending(self):
         """Also re-reads stored originals after a parser change; no new download."""
@@ -177,14 +188,14 @@ class Screen:
     # --- measures ---------------------------------------------------------
     def rows(self,doc_id):
         result=[]
-        for r in self.db.execute('SELECT * FROM screen_items WHERE doc_id=?',(doc_id,)):
+        for r in self.latest_items(doc_id):
             result.append(dict(period_end=r['period_end'],scope=r['scope'],period=r['period'],standard=r['standard'],tags=json.loads(r['tags']),
                 nil=[x for x in r['nil'].split(',') if x],values={k:Decimal(r[k]) for k in sm.FIELDS if r[k] is not None}))
         return result
 
     def measure(self,clock=None):
-        """One measured row per company; unchanged evidence keeps its old row."""
-        at=(clock or datetime.now(timezone.utc)).isoformat()
+        """Add a row only when a company's result changed, so history stays small."""
+        at=(clock or datetime.now(timezone.utc)).isoformat();latest=self.latest_metrics()
         for code in self.companies():
             annual=[r for r in self.selected(code,'annual') if r['status']=='extracted']
             if not any(r['doc_type'] not in CORRECTION for r in annual):continue
@@ -195,9 +206,11 @@ class Screen:
             factor=sm.restatement(merged,later)
             sources=[r['doc_id'] for r in annual]+[r['doc_id'] for r in half];basis=digest([sm.METRICS_VERSION,sm.PARSER,sources])[:16]
             v={k:sm.plain(round(x,6)) for k,x in m['values'].items()}
-            with self.db:self.db.execute('INSERT OR IGNORE INTO screen_metrics VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                (code,basis,m['period_end'],m['scope'],annual[0]['submitted_at'],v.get('roe'),v.get('equity_ratio'),v.get('cfo_streak'),v.get('dividend_streak'),v.get('eps'),v.get('bps'),
-                 sm.plain(round(factor,6)) if factor else None,'0' if m['missing'] else '1',','.join(m['missing']),json.dumps(m['basis'],sort_keys=True,ensure_ascii=False),json.dumps(sources),at))
+            record=dict(edinet_code=code,basis=basis,period_end=m['period_end'],scope=m['scope'],submitted_at=annual[0]['submitted_at'],
+                **{k:v.get(k) for k in ('roe','equity_ratio','cfo_streak','dividend_streak','eps','bps')},per_share_factor=sm.plain(round(factor,6)) if factor else None,
+                complete='0' if m['missing'] else '1',missing=','.join(m['missing']),method=json.dumps(m['basis'],sort_keys=True,ensure_ascii=False),sources=json.dumps(sources))
+            if code in latest and content([record])==content([latest[code]]):continue
+            with self.db:self.append('screen_metrics',[record],at)
 
     def latest_metrics(self):
         return {r['edinet_code']:dict(r) for r in self.db.execute('SELECT * FROM screen_metrics ORDER BY computed_at')}
@@ -231,6 +244,10 @@ class Screen:
         coverage=self.coverage();ok=self.exclusion_ok()
         with self.db:self.db.execute('INSERT INTO screen_runs VALUES (?,?,?,?,?,?,?,?,?)',(digest([started,now()])[:16],started,now(),str(coverage['targets']),str(coverage['ingested']),str(coverage['valued']),'1' if ok else '0',config['price_source'] or 'none',json.dumps(intake)))
         return dict(coverage,exclusion_ok=ok)
+
+
+def content(records):
+    return sorted(json.dumps({k:v for k,v in r.items() if k!='computed_at'},sort_keys=True) for r in records)
 
 
 def denied_keys(universe):

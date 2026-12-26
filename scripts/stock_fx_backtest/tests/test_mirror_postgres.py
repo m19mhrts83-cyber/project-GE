@@ -59,6 +59,16 @@ class PostgreSQLMirrorTest(unittest.TestCase):
         # A repeated identical row is accepted; a changed one is not.
         self.db.execute("UPDATE earnings.screen_candidates SET rank='1'")
         with self.assertRaises(Exception):self.db.execute("UPDATE earnings.screen_candidates SET rank='2'")
+        # A redo of the same evidence is a new row; editing the old one is refused.
+        def row(name,**given):
+            spec=screen_schema.specification()[name];r={c:'x' if c in spec['notnull'] else None for c in spec['columns']}|given;pk=','.join(spec['pk'])
+            self.db.execute(f"INSERT INTO earnings.{name} ({','.join(r)}) VALUES ({','.join(['%s']*len(r))}) ON CONFLICT ({pk}) DO UPDATE SET "+','.join(f'{c}=excluded.{c}' for c in r),list(r.values()))
+        for name,column in (('screen_metrics','roe'),('screen_items','roe')):
+            row(name,computed_at='1',**{column:'0.1'});row(name,computed_at='1',**{column:'0.1'});row(name,computed_at='2',**{column:'0.2'})
+            self.assertEqual(self.db.execute(f'SELECT count(*) FROM earnings.{name}').fetchone()[0],2)
+            with self.assertRaises(Exception):row(name,computed_at='1',**{column:'0.3'})
+        row('screen_runs')
+        with self.assertRaises(Exception):row('screen_runs',finished_at='later')
         for name in screen_schema.specification():
             with self.assertRaises(Exception):self.db.execute('DELETE FROM earnings.'+name)
     def test_outcome_never_uses_a_later_backfill_for_baseline(self):

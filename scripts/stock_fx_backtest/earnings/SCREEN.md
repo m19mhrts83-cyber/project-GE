@@ -60,4 +60,9 @@ PYTHONPATH=. $PY -m stock_fx_backtest.earnings.screen_schedule remove
 {"mirror":{"enabled":true,"approval_ref":"approval-record-reference","expected_project_ref":"fictionalproject"}}
 ```
 
-送るたびに戻り値を照合し、確認できた分だけ控えを進める。会社の一覧以外は、送った行を書き換えられない。
+送るたびに戻り値を照合し、確認できた分だけ控えを進める。送った行は書き換えない（既存の `preserve_evidence()` が止める。同じ中身の再送だけは通る）。
+
+- `screen_items`・`screen_metrics`: 出し直して中身が変わった時だけ、`computed_at` の違う新しい行を足す。読む側は最新を取る。変わらない日は行を足さない（毎日全社分を足すと年に約140万行になるため）。
+- `screen_runs`: 回が終わってから1度だけ書くので、書き換えは要らない。追加だけ。
+- `screen_candidates`: 確定した月だけを送り、作り直さないので、送った後に状態は変わらない。追加だけ。
+- `screen_companies`: 会社名・上場・除外が変わるので、書き換えを許す（削除だけ止める）。

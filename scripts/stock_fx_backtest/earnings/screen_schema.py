@@ -16,17 +16,24 @@ SHARED=f'''
 CREATE TABLE IF NOT EXISTS screen_companies(edinet_code TEXT PRIMARY KEY,symbol TEXT NOT NULL,name TEXT NOT NULL,industry TEXT NOT NULL,
  role TEXT NOT NULL,candidate_allowed TEXT NOT NULL,listed TEXT NOT NULL,master_version TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS screen_items(doc_id TEXT NOT NULL,version TEXT NOT NULL,period_end TEXT NOT NULL,scope TEXT NOT NULL,period TEXT NOT NULL,
- edinet_code TEXT NOT NULL,doc_type TEXT NOT NULL,submitted_at TEXT NOT NULL,retrieved_at TEXT NOT NULL,standard TEXT NOT NULL,tags TEXT NOT NULL,nil TEXT NOT NULL,
- {",".join(f+" TEXT" for f in FIELDS)},PRIMARY KEY(doc_id,version,period_end,scope,period));
+ edinet_code TEXT NOT NULL,doc_type TEXT NOT NULL,submitted_at TEXT NOT NULL,retrieved_at TEXT NOT NULL,computed_at TEXT NOT NULL,standard TEXT NOT NULL,tags TEXT NOT NULL,nil TEXT NOT NULL,
+ {",".join(f+" TEXT" for f in FIELDS)},PRIMARY KEY(doc_id,version,period_end,scope,period,computed_at));
 CREATE TABLE IF NOT EXISTS screen_metrics(edinet_code TEXT NOT NULL,basis TEXT NOT NULL,period_end TEXT,scope TEXT,submitted_at TEXT NOT NULL,
  roe TEXT,equity_ratio TEXT,cfo_streak TEXT,dividend_streak TEXT,eps TEXT,bps TEXT,per_share_factor TEXT,complete TEXT NOT NULL,missing TEXT NOT NULL,
- method TEXT NOT NULL,sources TEXT NOT NULL,computed_at TEXT NOT NULL,PRIMARY KEY(edinet_code,basis));
+ method TEXT NOT NULL,sources TEXT NOT NULL,computed_at TEXT NOT NULL,PRIMARY KEY(edinet_code,basis,computed_at));
 CREATE TABLE IF NOT EXISTS screen_candidates(month TEXT NOT NULL,edinet_code TEXT NOT NULL,rank TEXT NOT NULL,symbol TEXT NOT NULL,score TEXT NOT NULL,
  basis TEXT NOT NULL,status TEXT NOT NULL,per_pbr TEXT NOT NULL,cheap_now TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(month,edinet_code));
 CREATE TABLE IF NOT EXISTS screen_runs(run_id TEXT PRIMARY KEY,started_at TEXT NOT NULL,finished_at TEXT NOT NULL,targets TEXT NOT NULL,ingested TEXT NOT NULL,
  valued TEXT NOT NULL,exclusion_ok TEXT NOT NULL,price_source TEXT NOT NULL,intake TEXT NOT NULL);
 '''
-# Only the company list changes in place. The rest is evidence and stays as sent.
+# Only the company list changes in place; earnings.preserve_evidence() rejects any
+# changed row elsewhere (an identical re-send passes), so the rest is append-only:
+# - screen_items, screen_metrics: a redo with different content is a NEW row, told
+#   apart by computed_at. Readers take the latest one.
+# - screen_runs: written once, after the run has finished; finished_at is never
+#   filled in later, so no update is needed.
+# - screen_candidates: only a frozen 'final' month is sent and it is never rebuilt,
+#   so its status does not change after sending; the block protects that promise.
 MUTABLE=('screen_companies',)
 
 

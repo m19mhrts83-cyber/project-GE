@@ -36,6 +36,7 @@ CREATE TABLE earnings."screen_items" (
   "doc_type" text NOT NULL,
   "submitted_at" text NOT NULL,
   "retrieved_at" text NOT NULL,
+  "computed_at" text NOT NULL,
   "standard" text NOT NULL,
   "tags" text NOT NULL,
   "nil" text NOT NULL,
@@ -53,7 +54,7 @@ CREATE TABLE earnings."screen_items" (
   "assets" text,
   "shareholders_equity" text,
   "valuation_adjustments" text,
-  PRIMARY KEY ("doc_id","version","period_end","scope","period")
+  PRIMARY KEY ("doc_id","version","period_end","scope","period","computed_at")
 );
 
 ALTER TABLE earnings."screen_items" ENABLE ROW LEVEL SECURITY;
@@ -84,7 +85,7 @@ CREATE TABLE earnings."screen_metrics" (
   "method" text NOT NULL,
   "sources" text NOT NULL,
   "computed_at" text NOT NULL,
-  PRIMARY KEY ("edinet_code","basis")
+  PRIMARY KEY ("edinet_code","basis","computed_at")
 );
 
 ALTER TABLE earnings."screen_metrics" ENABLE ROW LEVEL SECURITY;

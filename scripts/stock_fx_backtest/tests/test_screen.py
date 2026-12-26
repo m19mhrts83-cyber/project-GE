@@ -182,6 +182,19 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(json.loads(self.screen.latest_metrics()['E10001']['sources']),['S10001AA','S10001FX'])
         a=[dict(period_end='x',scope='s',period='annual',values=dict(roe=1,eps=2),tags={},nil=[])];b=[dict(a[0],values=dict(eps=3))]
         self.assertEqual(sm.overlay([a,b])[0]['values'],dict(roe=1,eps=3))
+    def test_redo_appends_only_changes_and_the_latest_row_wins(self):
+        self.full();count=lambda t:self.screen.db.execute('SELECT count(*) FROM '+t).fetchone()[0];items,metrics=count('screen_items'),count('screen_metrics');sent={(n,json.dumps(r,sort_keys=True)) for n,_,rows in batches(self.screen.db) for r in rows}
+        later=datetime(2027,1,5,4,tzinfo=timezone.utc)
+        self.screen.extract('S10001AA');self.screen.measure(later);self.assertEqual((count('screen_items'),count('screen_metrics')),(items,metrics))
+        # Same document and same basis, but a different reading of it.
+        fixed=sm.parse(report(roe='0.77'),'E10001')
+        with patch.object(sm,'parse',return_value=fixed):self.screen.extract('S10001AA')
+        self.screen.measure(later);self.assertEqual((count('screen_items'),count('screen_metrics')),(items+10,metrics+1))
+        self.assertEqual(self.screen.latest_metrics()['E10001']['roe'],'0.77');self.assertEqual(self.screen.coverage()['ingested'],7)
+        now_rows={(n,json.dumps(r,sort_keys=True)) for n,_,rows in batches(self.screen.db) for r in rows};self.assertLessEqual(sent,now_rows) # nothing already sent was edited
+    def test_old_local_layout_is_refused(self):
+        self.screen.db.execute('DROP TABLE screen_runs');self.screen.db.execute('CREATE TABLE screen_runs(run_id TEXT)')
+        with self.assertRaisesRegex(EDINETError,'schema_mismatch'):sc.Screen(Path(self.t.name).resolve(),UNIVERSE)
     def test_coverage_counts_candidates_only(self):
         self.full();self.assertEqual(self.screen.coverage(),dict(targets=7,ingested=7,valued=7,ingestion_pct=100.0,valuation_pct=100.0))
     def test_mirror_is_off_by_default_and_sends_no_original(self):
