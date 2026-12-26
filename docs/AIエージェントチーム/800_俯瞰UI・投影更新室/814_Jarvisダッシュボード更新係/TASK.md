@@ -7,7 +7,7 @@
 | task_id | アイテム520（余り枠シリーズ③・試運転） |
 | agent_id | 814 |
 | executor | claude_code（試運転）／launchd（本線 dashboard-push 12:30・変えない） |
-| status | 試運転（設計中・Q1〜Q5 決定済み・未決 Q6〜Q8 は松野さんの決定待ち） |
+| status | 試運転（設計中・Q1〜Q6 決定済み・未決 Q7・Q8 は松野さんの決定待ち） |
 | started_at | 2026-12-22 |
 | finished_at | |
 
@@ -27,18 +27,21 @@
 - [x] Q3=A（12/26）: push が落ちた日も点検と #ops まで届くように runner を直し、テストを足した
 - [x] Q4=A（12/26）: 毎朝の番人に `/agent-team` の鮮度（8日）を足し、テストを足した（試運転は前から判定に含む）
 - [x] Q5=A（12/26）: 週1の生存確認は出さない（動きは変えない）
-- [ ] 閾値 Q2 を本線の ui_cycle へ反映（画面別の判定）— 別 PR
+- [x] 閾値 Q2 を本線の点検へ反映（`jarvis_ui_cycle_814.py`・画面別）
+- [x] Q6=A（12/26）: 814 の点検を 815 との共有から分け、テストを足した
 - [ ] registry を設計中から次の状態へ（Q1〜Q4 決定後）
 - [ ] 必要なとき Slack `#report`／`#consult`／`#ops` に報告
 
 ## 成果物
 
+- `scripts/jarvis_ui_cycle_814.py`・`scripts/tests/test_dashboard_ui_cycle_814.py`
 - `scripts/jarvis_dashboard_trial_814.py`・`scripts/tests/test_dashboard_trial_814.py`・`.github/workflows/dashboard-trial-814-test.yml`
 - `flow.json`（n01〜n13・decisions Q1〜Q8）／`flow.md`
 - `~/git-repos/.jarvis_state/814/`（リポの外）
 
 ## メモ・障害
 
+- 2026-12-26 Q6=A を実装。push が落ちた日は 814 と 815 が別々に #ops へ出る（1通→2通）。Mac の `~/git-repos` が main に追従してから効く。
 - 2026-12-26 Q4=A を実装。番人は main のファイルを読む（配備後の画面そのものは見ない）。
 - 2026-12-26 Q3=A を実装。Mac の `~/git-repos` が main に追従してから効く。
 - 2026-12-22 試運転は読むだけ。送信0・削除0・本番の表への書き込み0。launchd/GHA の登録は変えていない。既存の push・ui_cycle は呼ばず・変えていない。
