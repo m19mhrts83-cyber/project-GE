@@ -24,6 +24,7 @@
                  項目: land 土地値 / hazard 災害の区域 / rent 家賃と利回り / repair 修繕の見込み / road 接道と再建築
   inquiry-sent   資料請求を送った  [--fix-row 物件の行の送信日が空なら入れ、段階を返事の有無に合わせる]
   inquiry-reply  返事を受けた      [--missing 接道 …（足りない物。あれば△）]
+                 [--fix-row 物件の行が返事待ち（または空）なら inquiry_status だけ has_reply にする]
   list           その物件の出来事を見る
   import-log     物件フォルダの events_log.md をまとめて移す（既定は試し読み。書くのは --apply）
 
@@ -310,6 +311,19 @@ def fix_inquiry_row(deal: dict[str, Any], sent_at: str, *, by: str, dry_run: boo
     return {"before": before, "after": after, "applied": not dry_run}
 
 
+def fix_reply_row(deal: dict[str, Any], *, dry_run: bool) -> dict[str, Any]:
+    """返事が来たのに物件の行が返事待ちのままなら inquiry_status だけ直す。段階などほかの列は触らない。
+
+    行が空でも返事待ちでもない（送る前・調査の依頼中など）時は、食い違いを人が見るので書かない。
+    """
+    before = deal.get("inquiry_status")
+    change = before in (None, "", "none", "awaiting_reply")
+    if change and not dry_run:
+        _rest("PATCH", "kurashift_re_deals", {"id": f"eq.{deal['id']}"}, {"inquiry_status": "has_reply"}, prefer="return=minimal")
+    return {"before": {"inquiry_status": before}, "after": {"inquiry_status": "has_reply" if change else before},
+            "applied": change and not dry_run}
+
+
 # ---------------------------------------------------------------- CLI
 
 
@@ -353,6 +367,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = cmd("inquiry-reply")
     p.add_argument("--from-name", default="")
     p.add_argument("--missing", action="append", default=[])
+    p.add_argument("--fix-row", action="store_true")
 
     p = sub.add_parser("consult-receipts")
     p.add_argument("--days", type=int, default=180)
@@ -461,7 +476,9 @@ def main(argv: list[str] | None = None) -> int:
                         date_only=date_only, dry_run=a.dry_run)
         print(json.dumps({"deal": deal["id"], "event_type": event_type, "result": res}, ensure_ascii=False))
         if getattr(a, "fix_row", False):
-            print(json.dumps(fix_inquiry_row(deal, at, by=a.by, dry_run=a.dry_run), ensure_ascii=False))
+            fixed = (fix_reply_row(deal, dry_run=a.dry_run) if a.cmd == "inquiry-reply"
+                     else fix_inquiry_row(deal, at, by=a.by, dry_run=a.dry_run))
+            print(json.dumps(fixed, ensure_ascii=False))
     except (StageError, OSError) as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1
