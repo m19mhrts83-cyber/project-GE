@@ -13,6 +13,9 @@ account_rules:
     entity: corporate
   - match: "★滋賀銀行"
     entity: corporate
+  # 法人の名古屋銀行口座（Zaim 表記は「名古屋銀行(法人…」）。個人の「★名古屋銀行」より先に判定する
+  - match: "名古屋銀行(法人"
+    entity: corporate
   # 個人生活・給与系
   - match: "★京都銀行"
     entity: personal
