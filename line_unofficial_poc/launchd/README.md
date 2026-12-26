@@ -8,6 +8,7 @@
 ## 前提（2026-07-19 判明の制約）
 - Square **履歴読み取り API** は約17回で401→トークン失効しやすい（過去の一括バックフィルは非現実的）
 - 常駐は **PUSH 受信**で新着を拾う（履歴読みとは別経路）
+- PUSH の合図が届かないことがあるため、5分に1回、前回の続きのイベントも読む（`openchat_event_poll.py`。間隔は `LINE_OPEN_CHAT_WATCH_POLL_SECONDS`、0 で停止。状態ファイルの `last_poll_at`）
 - 実行は必ず **`./run_patch.sh`（CHRLINE-Patch）** 経由
 - 常駐起動時は **QR 禁止**（トークン切れは healthcheck が通知）
 - **公式Mac版LINEは起動しない**。CHRLINEと同じデスクトップ認証枠を使うため、同時起動すると約90秒後に `V3_TOKEN_CLIENT_LOGGED_OUT` となる
