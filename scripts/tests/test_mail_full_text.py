@@ -134,6 +134,20 @@ class FullTextTest(unittest.TestCase):
         self.assertIn('【伏せ：認証コード】', str(card))
         self.assertIn('末尾条件', str(card))
 
+    def test_ingest_does_not_mark_unconfirmed_mail_read_either(self):
+        import jarvis_night_triage_general as general
+        cases = [self.row(''), self.row('partial') | {'payload': {'original_body_truncated': True}},
+                 self.row('x' * 30000), {'kind': 'mail', 'body': 'partial', 'body_truncated': True}]
+        for row in cases:
+            row.update(gmail_message_id='fictional-message', account='admin')
+            with patch.object(general, 'build_admin_gmail_service') as service:
+                result = general.mark_gmail_read_for_items([row], dry_run=False)
+                self.assertEqual(result['skip'], 1)
+                service.assert_not_called()
+        for row in [self.row('x' * 9004), {'kind': 'mail', 'body': 'x' * 9004}]:
+            row.update(gmail_message_id='fictional-message', account='admin')
+            self.assertEqual(general.mark_gmail_read_for_items([row], dry_run=True)['ok'], 1)
+
     def test_webhook_long_body_fails_before_sending(self):
         with patch.object(ma, 'dio_buttons', return_value=[]):
             card = ma.build_compact_payload(self.row('x' * 8001), url_mode=True, rank=1, total=1)

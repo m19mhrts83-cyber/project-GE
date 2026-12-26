@@ -6,6 +6,7 @@ import re
 # 秘密のラベル行と、次行に分かれた値も伏せる。記録の原文自体は変更しない。
 SECRET_LINE_RE = re.compile(r"認証コード|確認コード|ワンタイム|パスワード|password|passcode|\bOTP\b|verification[ -]?code|security[ -]?code|access[ _-]?token|api[ _-]?key|トークン|API[ 　]?キー|one[ -]?time[ -]?(?:code|password)", re.I)
 REDACTED = "【伏せ：認証コード】"
+SLACK_MAX_BODY_PARTS = 7
 
 
 def redact_credentials(text: str) -> str:
@@ -63,3 +64,7 @@ def redact_slack_payload(value):
         return {key: redact_credentials(item) if key == "text" and isinstance(item, str)
                 else redact_slack_payload(item) for key, item in value.items()}
     return value
+
+
+def original_ready_for_slack(row: dict) -> bool:
+    return original_body_confirmed(row) and len(body_sections(str(row.get("original_body") or ""))) <= SLACK_MAX_BODY_PARTS

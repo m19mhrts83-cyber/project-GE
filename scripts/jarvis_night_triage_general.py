@@ -15,6 +15,8 @@
 """
 from __future__ import annotations
 
+from jarvis_mail_full_text import body_metadata, original_ready_for_slack
+
 import base64
 import hashlib
 import os
@@ -565,6 +567,14 @@ def mark_gmail_read_for_items(
     skip = 0
     service = None
     for it in items:
+        # Macは保存前の候補(body)、GHAは保存行(original_body)を渡す。
+        original = it if "original_body" in it else {
+            "original_body": str(it.get("body") or ""),
+            "payload": body_metadata(str(it.get("body") or ""), truncated=bool(it.get("body_truncated"))),
+        }
+        if (it.get("kind") or "mail") == "mail" and not original_ready_for_slack(original):
+            skip += 1
+            continue
         gid = str(it.get("gmail_message_id") or "").strip()
         if not gid:
             skip += 1

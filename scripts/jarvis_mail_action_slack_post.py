@@ -42,7 +42,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from jarvis_mail_full_text import (
     original_body_confirmed, body_sections, plain_section, is_inquiry_reminder,
-    redact_slack_payload, SECRET_LINE_RE,
+    redact_slack_payload, SECRET_LINE_RE, SLACK_MAX_BODY_PARTS, original_ready_for_slack,
 )
 from jarvis_action_keys import sign_link, signing_key  # noqa: E402
 import jarvis_slack_captain as captain  # noqa: E402
@@ -1083,7 +1083,7 @@ def _build_chat_payload(
 
 # 既存の呼出元300秒・GHA10分に対し、投稿は180秒で打ち切り後処理の時間を残す。
 POST_BUDGET_SECONDS = 180
-MAX_CARD_MESSAGES = 8
+MAX_CARD_MESSAGES = SLACK_MAX_BODY_PARTS + 1
 MAX_429_RETRIES = 2
 MAX_RETRY_WAIT = 5
 
@@ -1094,7 +1094,7 @@ def decision_ready(row: dict[str, Any]) -> bool:
         return bool(draft.strip()) and len(body_sections(draft)) + 1 <= MAX_CARD_MESSAGES
     if is_chat_row(row):
         return True
-    return original_body_confirmed(row) and len(body_sections(str(row.get("original_body") or ""))) + 1 <= MAX_CARD_MESSAGES
+    return original_ready_for_slack(row)
 
 
 def _reminder_payload(row: dict[str, Any], *, url_mode: bool) -> dict[str, Any]:
