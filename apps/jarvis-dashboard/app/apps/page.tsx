@@ -63,7 +63,7 @@ function ItemCard({ item }: { item: CatalogItem }) {
             管理画面 ↗
           </a>
         ) : null}
-        {!item.raimo_miniapp_url && !item.admin_url && item.kind === "app" && external ? (
+        {!item.raimo_miniapp_url && !item.admin_url && item.kind === "app" && external && !item.internal ? (
           <span className="meta">※ マイミニアプリ未登録（Pages直）</span>
         ) : null}
       </p>
