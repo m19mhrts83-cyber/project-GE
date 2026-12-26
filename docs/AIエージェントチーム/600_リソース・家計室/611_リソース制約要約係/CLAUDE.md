@@ -94,14 +94,16 @@ ID: **611**。〔Grok:Resource〕ミックス。報告先: Slack `#ops`（判断
 
 ```bash
 cd ~/git-repos
-python3 scripts/jarvis_resource_611_trial.py trial            # ai-usage と社員登記を読む
+python3 scripts/jarvis_resource_611_trial.py trial            # ai-usage・社員登記・判断の記録を読む
 python3 scripts/jarvis_resource_611_trial.py trial --sample   # 架空の見本
 python3 scripts/jarvis_resource_611_trial.py status
 ```
 
 - 送信・削除・お金・Supabase への書き込み・定時の変更はしない。記録は `~/.jarvis_state/611/`。停止は `JARVIS_RESOURCE_611_DISABLE=1`。
-- 頻度の案（n04）は、分からなければ据置。レビュー結果は `--reviews` で渡した時だけ使う（`{"社員ID": "動きすぎ|足りない|意図OK"}`）。
-- 閾値（70／90%）と増減の決め方は仮置き。未決は `flow.json` の `decisions` Q1〜Q6。
+- 頻度の案（n04）は、分からなければ据置。レビュー結果を優先し、レビューの無い社員は「AI を使う・逼迫・毎日以上」の時だけ減（Q2）。
+- 2026-12-26 松野さん決定（`flow.json` の `decisions`）: 70% 注意・90% 逼迫／レビュー優先／レビューと採用済みの判断は `owner_decisions` から読む（読めない時は未確認・全員据置）／週のメモは `sync_meta`（`resource_611_weekly_memo`）／使用状況は毎週 Slack／状態は製作中。
+- 試運転は本番の表へ書かず Slack にも送らない。書く予定の行は `runs/<run_id>.sync_meta.json`、文面は `runs/<run_id>.slack.txt`。本番の書き込み・投稿は運用へ上げる時に別に入れる。
+- レビュー結果の記録: `python3 scripts/jarvis_owner_decision_log.py add --surface agent_review --employee <社員ID> --subject "頻度のレビュー" --final-text 動きすぎ|足りない|意図OK`。今回だけは7日で切れる（仮置き）。次回も使う時は `--scope standing`。手で試すには `--reviews`（`{"社員ID": "動きすぎ"}`）。
 - 型にした社員: 613 Zaim鮮度・二重取込係、615 円動向報告係。
 - テスト: `python3 -m unittest scripts/tests/test_resource_611_trial.py`
 
@@ -128,6 +130,7 @@ python3 scripts/jarvis_resource_611_trial.py status
 | 2026-12-21 | 余り枠⑤（Claude Code 2.1.332→2.1.353 の変更点の還元）で `jarvis_dispatch_launch.py` の `claude -p` 起動引数を直した。原因（事実）: 既定の許可一覧を空白で割っていたため `Bash(gh pr create:*)` が3つに割れて効いていなかった（2.1.332・2.1.353 とも警告だけ出て起動はする）。また 2.1.340 から acceptEdits でも `mv` は確認待ち＝`-p` では拒否になる（2.1.332 は通り、2.1.353 は拒否を隔離環境で確認）。対応: `shlex.split` で1値のまま渡し、`Bash(mv:*)` を足して従来どおりにした。`JARVIS_DISPATCH_CLAUDE_ARGS` で上書きする時も一覧は引用符で1値にする |
 | 2026-12-26 | ホークの週枠が 12/23 18:20 から「4日9時間前・cursor.com・100%」の古い値のまま出続けた件（アイテム440）。原因（事実）: Grok Bot アプリが 12/23 17:39 に 1.15.0 へ更新され、週枠の記録が `*.kblob`（1行目が鍵・2行目から JSON）に移った。`grok_usage.read_app_cache` は `*.blob` しか見ず、見張りは読めないことを `except: pass` で黙っていた。残った cursor.com の 12/19 09:00 の値（前の週・回復 12/19 11:17）が「最新」に選ばれていた。対応: ① `*.blob` と `*.kblob` の両方を読む（新しい方）② 回復時刻を過ぎた読み（前の週の値）は最新に選ばない。前の週の値しか無い時は、回復から48時間まで黙り、その後「今週の読みが無い」と出す ③ アプリの記録が読めない時は `fetch:grok`「Grok Bot アプリの週枠が読めない（理由）」を出す。同じ読み方の snapshot・weekly・precheck も一緒に直る。テスト `test_grok_usage.py`（KblobTests）・`test_ai_usage_watch.py`（GrokWeekAndProblemTests） |
 | 2026-12-26 | 余り枠③の試運転版を追加（§6b）。`flow.json` を実物と照合して n01〜n09 に埋め直し（n08 見張り・n09 配車案を追加、人の確認 n05 は Slack の文面 n07 の後へ）。問い Q1〜Q6。定時・registry は変えていない |
+| 2026-12-26 | Q1〜Q6 の回答を反映（§6b）。判断の記録を読む・sync_meta の予定行と Slack 文面を手元に出す。状態は候補→製作中 |
 
 ## 人に渡す時に変える所
 
