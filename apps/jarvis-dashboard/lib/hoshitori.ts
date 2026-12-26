@@ -573,7 +573,7 @@ function nextAction(c: Record<StepKey, Cell>, current: StepKey): NextAction {
     inquiry: ["資料請求を送る（了承を取ってから）", RECORD_OWNER],
     reply: [c.reply.reason.includes("不足") ? "足りない資料・答えを確かめる" : "返事を待つ（長ければ催促を考える）", RECORD_OWNER],
     desk: [c.desk.mark === "none" ? "机上の確認をする" : "机上の確認の不足を埋める", RECORD_OWNER],
-    consult: ["運営へ購入相談を送る（松野さんの了承）", "ワムウ→松野さん"],
+    consult: ["運営へ購入相談を WeStudy から送る（松野さんの了承）", "ワムウ→松野さん"],
     answer: ["運営の回答を待つ", RECORD_OWNER],
     viewing: ["内見の日を決めて見に行く", "松野さん"],
     offer: ["指値・買付の案を出す", RECORD_OWNER],

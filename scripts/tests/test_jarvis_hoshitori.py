@@ -33,6 +33,14 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(rows[-1]["basis"], "登録完了メール")
         self.assertEqual(len(skipped), 1)  # 打診の下書きは出来事にしない
 
+    def test_consult_sent_keeps_where_it_was_sent(self):
+        args = h.build_parser().parse_args(
+            ["consult-sent", "--deal", "0123abcd", "--at", "2026-01-02", "--by", "記録係", "--basis", "控え", "--via", "WeStudy"]
+        )
+        event_type, summary, extra = h.event_of(args)
+        self.assertEqual((event_type, extra), ("unei_consult_sent", {"via": "WeStudy"}))
+        self.assertIn("WeStudy", summary)
+
     def test_items(self):
         self.assertEqual(h.parse_items(["road=partial:種別"]), {"road": {"state": "partial", "note": "種別"}})
         with self.assertRaises(h.StageError):

@@ -9,7 +9,8 @@
 共通: --deal（物件idの先頭8文字以上）・--at "2026-01-02 10:30"（JST）・--by（記録した人）・--basis（根拠。必須）
       --url（根拠のメール・スレッドの場所）・--dry-run（書かずに中身を出す）
 
-  consult-sent   運営へ購入相談を送った（unei_consult_sent）
+  consult-sent   運営へ購入相談を送った（unei_consult_sent） [--via WeStudy など送った場所]
+                 根拠は送った時の完了メール・控えなら何でもよい（WeStudy の完了メールや画面の控え、受付メール）
   consult-reply  運営の回答（unei_reply）           --summary 要点  [--verdict 内見推奨/見送り…]
   viewing-done   内見をした（viewing_done）         [--photos 写真の置き場]
   offer-made     指値・買付を出した（offer_made）   --amount-man 250  （--basis に了承の根拠）
@@ -254,7 +255,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--dry-run", action="store_true")
         return p
 
-    cmd("consult-sent")
+    p = cmd("consult-sent")
+    p.add_argument("--via", default="", help="送った場所（WeStudy など）")
     p = cmd("consult-reply")
     p.add_argument("--summary", required=True)
     p.add_argument("--verdict")
@@ -291,7 +293,8 @@ def build_parser() -> argparse.ArgumentParser:
 def event_of(a: argparse.Namespace) -> tuple[str, str, dict[str, Any]]:
     """コマンド → (event_type, summary, payload の追加分)。"""
     if a.cmd == "consult-sent":
-        return "unei_consult_sent", "神大家運営へ購入相談を送った", {}
+        where = f"（{a.via} から）" if a.via else ""
+        return "unei_consult_sent", f"神大家運営へ購入相談を送った{where}", {"via": a.via} if a.via else {}
     if a.cmd == "consult-reply":
         return "unei_reply", f"運営の回答: {a.summary}", {"verdict": a.verdict} if a.verdict else {}
     if a.cmd == "viewing-done":
