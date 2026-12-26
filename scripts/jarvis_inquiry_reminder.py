@@ -11,6 +11,7 @@ import base64
 import hashlib
 import html
 import json
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from email.mime.text import MIMEText
@@ -187,17 +188,38 @@ def reply_context(svc: Any, thread_id: str, *, first_reminder: bool = False) -> 
             "message_ids": sorted(str(m["id"]) for m in messages)}
 
 
-def replied_elsewhere(svc: Any, to: str, sent: datetime | None, thread_id: str) -> bool:
-    """問合せ先のアドレスから、問合せ後に別のスレッドでメールが来ているか（読むだけ）。
+_SUBJECT_PREFIX = re.compile(r"^\s*(?:(?:re|fw|fwd)\s*[:：]\s*)+", re.I)
+
+
+def base_subject(subject: Any) -> str:
+    """「Re:」「RE：」「Fwd:」を外し、空白を詰めた件名（比べる用）。"""
+    return " ".join(_SUBJECT_PREFIX.sub("", norm_header(subject)).split())
+
+
+def replied_elsewhere(svc: Any, context: dict, sent: datetime | None, thread_id: str) -> bool:
+    """問合せ先のアドレスから、問合せ後に別のスレッドで**この問合せへの**返事が来ているか（読むだけ）。
 
     2026-12-26: 先方が件名を変えて別スレッドで返事をした物（2件）に、同じスレッドだけ見て催促下書きを作っていた。
-    お知らせメールを送ってくる先も「来ている」に数える（催促しない側に倒す）。
+    同日の点検: 同じ会社からの別物件の返事まで数えていた（1件は実は別物件の返事）。
+    数えるのは、References / In-Reply-To がこの問合せの Message-ID を含むか、件名（Re: を外す）が同じメールだけ。
     """
+    to = context.get("to") or ""
     if not to or sent is None:
         return False
+    mid = norm_header(context.get("in_reply_to"))
+    subj = base_subject(context.get("subject"))
     q = f"from:{to} after:{int(sent.timestamp())}"
-    found = svc.users().messages().list(userId="me", q=q, maxResults=10).execute().get("messages") or []
-    return any(m.get("threadId") != thread_id for m in found)
+    found = svc.users().messages().list(userId="me", q=q, maxResults=20).execute().get("messages") or []
+    for m in found:
+        if m.get("threadId") == thread_id:
+            continue
+        got = svc.users().messages().get(userId="me", id=m["id"], format="metadata",
+                                         metadataHeaders=["Subject", "References", "In-Reply-To"]).execute()
+        h = inquiry.header_map((got.get("payload") or {}).get("headers"))
+        refs = norm_header(h.get("references", "")) + " " + norm_header(h.get("in-reply-to", ""))
+        if (mid and mid in refs) or (subj and base_subject(h.get("subject")) == subj):
+            return True
+    return False
 
 
 def verify_draft(svc: Any, draft_id: str, thread_id: str, context: dict, cfg: dict) -> bytes:
@@ -245,7 +267,7 @@ def create_draft(sb: Any, deal: dict, cfg: dict) -> bool:
         svc = inquiry.gmail_for_account(account)
         stage = "read_thread"
         context = reply_context(svc, thread_id, first_reminder=True)
-        if replied_elsewhere(svc, context["to"], timestamp(inquiry.inquiry_fields(deal)["inquiry_sent_at"]), thread_id):
+        if replied_elsewhere(svc, context, timestamp(inquiry.inquiry_fields(deal)["inquiry_sent_at"]), thread_id):
             raise Skip("sender_replied_elsewhere")
         # 先に予約。途中失敗/結果不明は予約を残し、自動再作成しない。
         stage = "reserve"
