@@ -150,6 +150,39 @@ test('メール全文: 引用も残し、空行の連続だけ詰める。上限
   assert.equal(c.draftText, 'A様\r\n\r\n了解です');
   assert.equal(c.account, 'livingsupport');
   const long = d.toCard({ id: 'gha-full02', original_body: 'あ'.repeat(8000) });
-  assert.equal(long.bodyFull.length, 8000);
+  assert.equal(long.bodyFull, '');
   assert.equal(long.bodyClipped, true);
+});
+
+test('全文を見ると同じ契約: 8000〜12000字の末尾を表示し、原文未確認は止める', () => {
+  for (const length of [8000, 8001, 9004, 12000]) {
+    const original_body = 'あ'.repeat(length - 4) + '末尾条件';
+    const row = { id: 'fictional-full', original_body, payload: {
+      original_body_complete: true, original_body_version: 2, original_body_length: length,
+    } };
+    const card = d.toCard(row);
+    assert.equal(card.bodyFull, original_body);
+    assert.equal(card.bodyClipped, false);
+    assert.equal(d.deskDecisionAllowed(row), true);
+    for (const payload of [
+      { ...row.payload, original_body_truncated: true },
+      { ...row.payload, original_body_complete: false },
+      { ...row.payload, original_body_length: length + 1 },
+    ]) {
+      const missing = { ...row, payload };
+      assert.equal(d.toCard(missing).bodyFull, '');
+      assert.equal(d.toCard(missing).bodyClipped, true);
+      assert.equal(d.deskDecisionAllowed(missing), false);
+    }
+  }
+  for (const original_body of ['', 'x'.repeat(3500), 'x'.repeat(8000), 'x'.repeat(12001)]) {
+    const row = { id: 'fictional-missing', original_body, payload: {} };
+    assert.equal(d.toCard(row).bodyFull, '');
+    assert.equal(d.deskDecisionAllowed(row), false);
+  }
+});
+
+test('デスク全文でも認証コードだけを伏せて期限を保持する', () => {
+  const card = d.toCard({ id: 'fictional-secret', original_body: '【認証コード】１２３ ４５６\nパスワードは12/28までに変更してください。' });
+  assert.equal(card.bodyFull, '【認証コード】【伏せ：認証コード】\nパスワードは12/28までに変更してください。');
 });

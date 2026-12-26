@@ -3,7 +3,7 @@ import { botForbidden } from "@/lib/actor";
 import { serviceClient } from "@/lib/supabase";
 import { writeDecision } from "@/lib/ownerDecisionLog";
 import { draftViaDashboard, loadPastReplies, sendViaDashboard, type DraftOp } from "@/lib/desk";
-import { isDeskItemId } from "@/lib/deskCore";
+import { deskDecisionAllowed, isDeskItemId } from "@/lib/deskCore";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -64,6 +64,15 @@ export async function POST(req: Request) {
   const id = String(b.itemId || "");
   if (!isDeskItemId(id)) return NextResponse.json({ ok: false, message: "itemId が不正です" }, { status: 400 });
   const op = String(b.op || "");
+
+  if (["compose", "proofread", "revise", "send", "gmail_draft"].includes(op)) {
+    const sb = serviceClient();
+    if (!sb) return NextResponse.json({ ok: false, message: "原文未確認。原文を取得できません。" }, { status: 503 });
+    const { data, error } = await sb.from("triage_items").select("id,original_body,payload").eq("id", id).maybeSingle();
+    if (error || !data || !deskDecisionAllowed(data)) {
+      return NextResponse.json({ ok: false, message: "原文未確認。全文を確認するまで返信できません。" }, { status: 409 });
+    }
+  }
 
   if (op === "send") {
     const blocked = await botForbidden(req);

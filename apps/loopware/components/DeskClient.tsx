@@ -280,6 +280,7 @@ export default function DeskClient() {
   const decide = useCallback(
     (choice: DeskChoice) => {
       if (!card) return;
+      if (card.bodyClipped && choice !== "hesitate") return flash("原文未確認。全文を確認するまで判断できません。");
       commitSwipe();
       touch();
       const key = `lw-desk-${uid()}`;
@@ -304,6 +305,7 @@ export default function DeskClient() {
   const swipe = useCallback(
     (choice: DeskChoice) => {
       if (!card || phase.k !== "card") return;
+      if (card.bodyClipped) return flash("原文未確認。全文を確認するまで判断できません。");
       commitSwipe();
       touch();
       const c = card;
@@ -411,6 +413,7 @@ export default function DeskClient() {
   // 返信はこのデスクの返信欄で（Jarvis の画面へは飛ばさない）
   const openReply = useCallback(() => {
     if (!card) return;
+    if (card.bodyClipped) return flash("原文未確認。全文を確認するまで返信できません。");
     touch();
     setPhase({ k: "reply" });
   }, [card, touch]);
@@ -586,13 +589,13 @@ export default function DeskClient() {
                   <p key={i} className={/^\s*>/.test(l) ? "quoted" : undefined}>{l || " "}</p>
                 ))}
               </div>
-              {card.bodyClipped ? (
-                <p className="meta">
-                  取り込みの上限（8000字）で切れています。続きと添付は{" "}
-                  <a href={`${dash}/mail/${encodeURIComponent(card.id)}`} target="_blank" rel="noopener noreferrer">Jarvis の詳細</a>
-                </p>
-              ) : null}
             </details>
+          ) : null}
+          {card.bodyClipped ? (
+            <p className="meta" role="alert">
+              原文未確認（原文なし・途中切れ、または全文の表示上限超過）。全文を確認するまで判断を止めています。{" "}
+              <a href={`${dash}/mail/${encodeURIComponent(card.id)}`} target="_blank" rel="noopener noreferrer">Jarvis の詳細</a>
+            </p>
           ) : null}
 
           {phase.k === "reply" ? null : card.draftLines.length ? (
@@ -634,10 +637,10 @@ export default function DeskClient() {
               <div className="desk-actions" aria-label="判断（スマホでは画面の下に固定。カードを右へ＝ToDo・左へ＝見送る）">
                 {/* PC では行の枠は無いのと同じ（display: contents）。スマホでは上段3つ・下段2つ */}
                 <div className="desk-act-row main">
-                  <button className="primary" onClick={openReply}>
+                  <button className="primary" onClick={openReply} disabled={card.bodyClipped}>
                     <kbd>1</kbd>返信する<small className="desk-act-key">1 採る</small>
                   </button>
-                  <button className="d-skip" onClick={() => decide("skip")}>
+                  <button className="d-skip" onClick={() => decide("skip")} disabled={card.bodyClipped}>
                     <kbd>2</kbd>見送る<small className="desk-act-key">2</small>
                   </button>
                   <button className="d-hold" onClick={() => decide("hesitate")}>
@@ -645,14 +648,14 @@ export default function DeskClient() {
                   </button>
                 </div>
                 <div className="desk-act-row sub">
-                  <button className="d-take" onClick={() => decide("todo")}>
+                  <button className="d-take" onClick={() => decide("todo")} disabled={card.bodyClipped}>
                     <kbd>4</kbd>ToDo<span className="m-only">に入れる</span>
                     <small className="desk-act-key">4</small>
                   </button>
-                  <button className="ghost" onClick={() => decide("done")}>
+                  <button className="ghost" onClick={() => decide("done")} disabled={card.bodyClipped}>
                     <kbd>0</kbd>回答不要<small className="desk-act-key">0</small>
                   </button>
-                  <button className="ghost" onClick={() => decide("answered")} title="別の所でもう返事をした">
+                  <button className="ghost" onClick={() => decide("answered")} disabled={card.bodyClipped} title="別の所でもう返事をした">
                     <kbd>5</kbd>回答済み<small className="desk-act-key">5</small>
                   </button>
                 </div>

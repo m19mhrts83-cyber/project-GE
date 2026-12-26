@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "apps/loopware/**"
+      - "apps/jarvis-dashboard/lib/maFullTextView.ts"
       - ".github/workflows/pr-loopware.yml"
       - ".github/workflows/_app-build.yml"
   workflow_dispatch:
