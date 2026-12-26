@@ -152,7 +152,7 @@ function ownerReason(c: KpiCard, extra: BoardExtra): Mine | null {
         detail: `要判断 ${z.needsDecision}件・操作 ${z.ownerActions}件（正常な口座 ${c.value}）${z.snapshotOld ? `。${z.snapshotOld}ので、今と違うことがある` : ""}`,
         value: `${z.needsDecision + z.ownerActions}件`,
         due: null,
-        action: "直し方を開く",
+        action: "Zaimの直し方を見る",
       };
   }
   if (c.needsOwner) return { title: `${c.name}：松野さん待ち`, detail: c.needsOwner, due: null };
@@ -308,6 +308,8 @@ export type Ban = {
   href: string | null;
   /** いつの値か（小さく出す。大家業とお金の札。無ければ出さない） */
   asOf?: string | null;
+  /** 何を数えているか・単位（初めて見る人向けの短い説明。無ければ出さない） */
+  scope?: string;
 };
 
 export const BAN_MAX = 3;
@@ -374,6 +376,7 @@ export function boardBans(board: BoardId, cards: KpiCard[], items: TurnItem[], e
         unit: "件",
         sig: red ? "red" : mine.length ? "yellow" : "green",
         note: mine.length ? `赤 ${red}・黄 ${mine.length - red}` : "対応なし",
+        scope: "松野さんの判断・操作待ちの行の数（1行＝1件）",
         spark: [],
         goal: 0,
         href: null,
@@ -384,11 +387,12 @@ export function boardBans(board: BoardId, cards: KpiCard[], items: TurnItem[], e
         unit: "個",
         sig: allRed ? "red" : "green",
         note: allRed ? `${cards.length}個のうち。押すと赤の一覧` : `${cards.length}個のうち赤は無し`,
+        scope: "全部の数字（KPIの数字カード）のうち、赤の数字の個数",
         spark: [],
         goal: 0,
         href: RED_LIST_HREF,
       },
-      { label: "担当が持っている赤・黄", value: String(others), unit: "件", sig: "none", note: others ? `${OWNER_NAME}は見るだけでよい` : "対応なし", spark: [], goal: null, href: null },
+      { label: "担当が持っている赤・黄", value: String(others), unit: "件", sig: "none", note: others ? `${OWNER_NAME}は見るだけでよい` : "対応なし", scope: "担当者が持っている赤・黄の行の数（1行＝1件）", spark: [], goal: null, href: null },
     ];
   }
   // 大家業とお金の札は lib/kpiEstate.ts の estateTiles が作る（数え方が違う）
