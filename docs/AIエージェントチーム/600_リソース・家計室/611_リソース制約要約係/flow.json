@@ -3,7 +3,7 @@
   "agent_id": "611",
   "flow_id": "611-from-flowforge",
   "title": "リソース制約・配車係（週次の使用量と頻度の案・見張り・配車案）",
-  "version": "2026-12-26 実物と照合して埋め直し＋試運転（本人の確認前）",
+  "version": "2026-12-26 Q1〜Q6 を反映（図の本人確認は前）",
   "reference_date": "2026-12-26",
   "purpose": "AI使用状況を把握し、レビュー結果を踏まえて各社員の動く頻度を減らす／増やす案を出す。本番の頻度変更は人確認後のみ。813代行指揮と連携。kintone不使用。",
   "plain": {
@@ -162,14 +162,12 @@
       "success": "4枠とも判定できた",
       "partial": "一部が不明",
       "failure": "4枠とも読めない",
-      "decision": "逼迫の線（仮置き）",
+      "decision": "逼迫の線は 70% 注意・90% 逼迫（Q1=A）",
       "implementation": "試運転",
       "confirmed": "一部確認",
       "run_state": "一部",
-      "evidence": "既存の週次集計の 70/90 を使う。FlowForge の下書きは 80%",
-      "plain_title": "使った割合と超えそうな兆しを出す",
-      "mark": "仮置き",
-      "mark_reason": "逼迫の線は 70/90（既存の週次集計）と 80（FlowForge の下書き）が食い違う（Q1）"
+      "evidence": "2026-12-26 松野さん決定。既存の週次集計の 70/90 と同じ",
+      "plain_title": "使った割合と超えそうな兆しを出す"
     },
     {
       "id": "n04",
@@ -182,22 +180,20 @@
       "source_kind": "claude/think",
       "executor": "scripts/jarvis_resource_611_trial.py",
       "trigger": "n03 の後",
-      "input": "枠の判定・社員の定時・AI を使うか・レビュー結果（渡した時だけ）",
-      "process": "レビュー「動きすぎ」は減、「足りない」は増（枠が逼迫なら据置）、「意図OK」は据置。レビューが無ければ、AI を使い・担当の枠が逼迫し・毎日以上の社員だけ減。分からなければ据置。案だけで定時は変えない",
+      "input": "枠の判定・社員の定時・AI を使うか・判断の記録（owner_decisions）のレビュー結果と採用済みの判断",
+      "process": "レビュー結果を優先する。「動きすぎ」は減、「足りない」は増（枠が逼迫なら据置）、「意図OK」は据置。レビューの無い社員は、AI を使い・担当の枠が逼迫し・毎日以上の時だけ減。分からなければ据置。判断の記録が読めない時は「基準なし」と扱わず未確認として全員据置。案だけで定時は変えない",
       "output": "頻度の表",
       "screen": "なし",
       "report": "なし",
       "success": "全社員に案と理由1行",
-      "partial": "レビュー未読・AI を使うか未確認の社員がある",
+      "partial": "判断の記録が読めない・AI を使うか未確認の社員がある",
       "failure": "社員登記が読めない",
-      "decision": "増減の決め方（仮置き）・レビューの読み先（未決）",
+      "decision": "レビュー優先（Q2=A）・読み先は owner_decisions（Q3=A）",
       "implementation": "試運転",
       "confirmed": "未確認",
       "run_state": "一部",
-      "evidence": "2026-12-26 試運転: 20件すべて据置（逼迫の枠なし・レビュー未読）",
-      "plain_title": "まとめと回数の調整表を作る",
-      "mark": "未決",
-      "mark_reason": "レビュー結果の読み先が未決（Q3）。増減の決め方は仮置き（Q2）"
+      "evidence": "2026-12-26 松野さん決定。レビュー行の形（surface=agent_review・今回だけは7日）は実装側の仮の決めで、記録する入口の運用は未確認",
+      "plain_title": "まとめと回数の調整表を作る"
     },
     {
       "id": "n05",
@@ -237,21 +233,19 @@
       "executor": "scripts/jarvis_resource_611_trial.py",
       "trigger": "n04 の後",
       "input": "枠の判定と頻度の表",
-      "process": "試運転は ~/.jarvis_state/611/runs/<run_id>.md だけに書く。Drive・Notion・registry へは書かない",
-      "output": "~/.jarvis_state/611/runs/",
+      "process": "本番の置き場は Supabase の sync_meta（key=resource_611_weekly_memo）。試運転は本番の表へ書かず、書く予定の行を ~/.jarvis_state/611/runs/<run_id>.sync_meta.json に出すだけ。本番の書き込みは運用へ上げる時に別に入れる",
+      "output": "~/.jarvis_state/611/runs/（メモと sync_meta に書く予定の行）",
       "screen": "なし",
       "report": "なし",
       "success": "ファイルができた",
       "partial": "—",
       "failure": "書けない",
-      "decision": "本番の置き場（仮置き）",
+      "decision": "置き場は sync_meta（Q4=B）",
       "implementation": "試運転",
       "confirmed": "未確認",
       "run_state": "一部",
-      "evidence": "FlowForge の下書きは Notion／Drive で食い違い。2026-12-26 試運転でファイル作成を確認",
-      "plain_title": "週のメモを下書き保存する",
-      "mark": "仮置き",
-      "mark_reason": "本番の置き場が決まっていない（Q4）"
+      "evidence": "2026-12-26 松野さん決定。試運転は手元への出力だけ（本番の書き込みは未実装）",
+      "plain_title": "週のメモを下書き保存する"
     },
     {
       "id": "n07",
@@ -265,21 +259,19 @@
       "executor": "scripts/jarvis_resource_611_trial.py（送らない）→ 本番は jarvis_slack_webhook_post.py",
       "trigger": "n06 の後",
       "input": "週のメモ",
-      "process": "試運転は文面を作るだけ。減・増が無い週は #consult の文面を作らない",
-      "output": "文面（手元）",
+      "process": "使用状況の文面は毎週 #ops へ。減・増の案がある週は #consult の文面も作る。試運転は送らず、出す予定の文面を手元に残すだけ",
+      "output": "文面（~/.jarvis_state/611/runs/<run_id>.slack.txt）",
       "screen": "なし",
       "report": "#ops・#consult（未配線）",
       "success": "投稿できた（試運転は対象外）",
       "partial": "片方だけ投稿",
       "failure": "投稿できない",
-      "decision": "出す頻度（仮置き）",
+      "decision": "毎週出す（Q5=B）",
       "implementation": "器だけ",
       "confirmed": "未確認",
       "run_state": "未検証",
-      "evidence": "2026-12-26 試運転: 文面を記録に作成。送信0",
-      "plain_title": "使用状況と案を Slack で知らせる",
-      "mark": "仮置き",
-      "mark_reason": "毎週出すか、変化がある週だけかが未決（Q5）"
+      "evidence": "2026-12-26 松野さん決定。試運転は送信0（本番の投稿は未配線）",
+      "plain_title": "使用状況と案を Slack で知らせる"
     },
     {
       "id": "n08",
@@ -399,7 +391,7 @@
     },
     {
       "id": "U4",
-      "item": "採用済みの判断の読み取りと、n05 の返事の記録は未実装"
+      "item": "n05 の返事の記録、レビュー結果（agent_review）を記録する入口の運用、採用済みの判断の自動適用、sync_meta と Slack への本番の書き込みは未実装"
     }
   ],
   "decisions": [
@@ -416,9 +408,11 @@
       ],
       "recommend": "A",
       "if_held": "A のまま",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answer_text": "70% で注意・90% で逼迫",
+      "answered_where": "チャット（大佐経由の依頼）"
     },
     {
       "order": 2,
@@ -433,9 +427,11 @@
       ],
       "recommend": "A",
       "if_held": "案は出すが定時は変えない",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answer_text": "レビュー結果を優先。レビューの無い社員は AI を使う・逼迫・毎日以上の時だけ減",
+      "answered_where": "チャット（大佐経由の依頼）"
     },
     {
       "order": 3,
@@ -450,9 +446,11 @@
       ],
       "recommend": "A",
       "if_held": "レビューなし＝未確認として扱う",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answer_text": "判断の記録（owner_decisions）から読む。読めない時は未確認として出す",
+      "answered_where": "チャット（大佐経由の依頼）"
     },
     {
       "order": 4,
@@ -467,9 +465,11 @@
       ],
       "recommend": "B",
       "if_held": "A のまま",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "B",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answer_text": "Supabase の sync_meta。試運転では本番の表へ書かない",
+      "answered_where": "チャット（大佐経由の依頼）"
     },
     {
       "order": 5,
@@ -484,9 +484,11 @@
       ],
       "recommend": "A",
       "if_held": "送らない",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "B",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answer_text": "毎週出す。試運転では送らず文面を手元に残す",
+      "answered_where": "チャット（大佐経由の依頼）"
     },
     {
       "order": 6,
@@ -501,9 +503,11 @@
       ],
       "recommend": "A",
       "if_held": "候補のまま",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answer_text": "候補→製作中",
+      "answered_where": "チャット（大佐経由の依頼）"
     }
   ],
   "review_log": [
@@ -512,6 +516,13 @@
       "change": "実物と照合して n01〜n07 を埋め、n08 見張り・n09 配車案を追加。試運転 scripts/jarvis_resource_611_trial.py（n02〜n07・送信なし）。未決は赤・仮置きは黄、問い Q1〜Q6",
       "decided_by": "松野さん（余り枠シリーズ③・アイテム520の依頼）",
       "why": "まだ動いていない社員の具体化を試運転から始める決まり（75_）",
+      "by": "Miss Lemon（Claude Code）"
+    },
+    {
+      "date": "2026-12-26",
+      "change": "Q1〜Q6 の答えを反映し赤・黄の印を外した。判断の記録を読む・sync_meta の予定行と Slack 文面を手元に出す。状態は候補→製作中",
+      "decided_by": "松野さん",
+      "why": "未決の問いへの回答",
       "by": "Miss Lemon（Claude Code）"
     }
   ]

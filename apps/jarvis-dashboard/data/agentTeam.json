@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-26T17:55:00+09:00",
+  "updated": "2026-12-26T20:46:39+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -11,9 +11,9 @@
     "share_id": "uksxiDIzE1AEckKH"
   },
   "counts": {
-    "候補": 10,
+    "候補": 9,
     "設計中": 7,
-    "製作中": 4,
+    "製作中": 5,
     "運用確認": 10,
     "運用": 10,
     "停止": 9
@@ -6160,9 +6160,9 @@
       "department_name": "リソース・家計室",
       "genre_id": "resource",
       "genre_name": "リソース・家計",
-      "status": "候補",
+      "status": "製作中",
       "status_detail": "",
-      "status_icon": "⚪",
+      "status_icon": "🟠",
       "report": "ops",
       "trigger": "時間＋逼迫",
       "schedule": "週次",
@@ -14220,7 +14220,7 @@
             {
               "id": "611",
               "name": "リソース制約・配車係",
-              "status": "候補"
+              "status": "製作中"
             }
           ],
           "leads": [

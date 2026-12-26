@@ -1,4 +1,4 @@
-# リソース制約要約係（611）
+# 【製作中】リソース制約要約係（611）
 
 - **AIオートメーション（FlowForge）**: [flow_azD9MyV6Lk3Pn63YMzf9uIFo](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_azD9MyV6Lk3Pn63YMzf9uIFo)
 
@@ -16,4 +16,3 @@ AI使用状況を把握し、レビュー結果を踏まえて社員の **動く
 - FlowForge は移行期間の参考・読むだけ: [flow_azD9MyV6Lk3Pn63YMzf9uIFo](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_azD9MyV6Lk3Pn63YMzf9uIFo)
 - 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
 <!-- flow-source:end -->
-

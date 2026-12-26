@@ -501,7 +501,7 @@ agents:
     path: 600_リソース・家計室/611_リソース制約要約係
     flowforge_id: flow_azD9MyV6Lk3Pn63YMzf9uIFo
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_azD9MyV6Lk3Pn63YMzf9uIFo
-    status: 候補
+    status: 製作中
     report: ops
     mixup_kind: mac_twin
     grok_counterpart: resource

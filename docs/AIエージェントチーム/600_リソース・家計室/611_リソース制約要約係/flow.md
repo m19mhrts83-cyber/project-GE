@@ -21,7 +21,7 @@
 | 未了 | 同じ週に2回書いても重複しないことの確認（11/14 の自動実行後）、ChatGPT・Genspark の画面確認（ログイン待ち）、FlowForge への写し |
 - 統合の経緯: [`813 flow.md`](../../800_俯瞰UI・投影更新室/813_代行指揮枠切替係/flow.md)（813 は本係に統合。旧案の現行確認とコメントは本ファイル §1・§2 に引き継いだ）
 
-## 流れ図（2026-12-26・`flow.json` の n01〜n09。赤=未決・黄=仮置き）
+## 流れ図（2026-12-26・`flow.json` の n01〜n09。未決・仮置きの工程なし）
 
 ```mermaid
 flowchart TD
@@ -38,13 +38,9 @@ flowchart TD
   subgraph 手動
     n09["9 プログラム: 配車案（試行中）"]
   end
-  classDef undecided fill:#fecaca,stroke:#b91c1c,color:#000
-  classDef tentative fill:#fef08a,stroke:#a16207,color:#000
-  class n04 undecided
-  class n03,n06,n07 tentative
 ```
 
-問いは `flow.json` の `decisions`（Q1〜Q6）。試運転: `python3 scripts/jarvis_resource_611_trial.py trial`（[CLAUDE.md](CLAUDE.md) §6b）。
+Q1〜Q6 は 2026-12-26 に回答済み（`flow.json` の `decisions`）。週のメモ（sync_meta）と Slack は、試運転では手元に出すだけ。試運転: `python3 scripts/jarvis_resource_611_trial.py trial`（[CLAUDE.md](CLAUDE.md) §6b）。
 
 ## 0. この係が何をするか（松野さんの理解どおり）
 
@@ -54,7 +50,7 @@ flowchart TD
 
 | 項目 | 実態 |
 |---|---|
-| 611 | status は候補。動いたことはない。指示書は「使用状況の把握」と「社員の頻度の減増提案」まで書いてある |
+| 611 | （当時）status は候補。動いたことはない。指示書は「使用状況の把握」と「社員の頻度の減増提案」まで書いてある |
 | 813 | status は候補。動いたことはない。「枠が切れたら GenCode → Claude Code → Codex の順に切替を提案」（[`35_`](../../35_枠切れBCP_1枚_20261017.md)） |
 | 使用量の材料 | Cursor だけ（`jarvis_cursor_usage_watch.py`、目視の％を手入力。state は 10/17 から更新なし）。Claude Code・Codex・GenCode は材料なし |
 | 方針 | 10/25 の4者運用（[`50_`](../../50_4者共通運用と品質改善_20261025.md)）で「社員ごとにツールを固定しない。利用枠・タイミング・作業内容で松野さんが実行者を選ぶ」に変更済み |
