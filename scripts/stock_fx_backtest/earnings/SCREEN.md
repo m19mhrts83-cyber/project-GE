@@ -54,7 +54,9 @@ PYTHONPATH=. $PY -m stock_fx_backtest.earnings.screen_schedule remove
 
 ## Supabase
 
-表は [003_screen_tables.sql](sql/003_screen_tables.sql)（適用前。`screen_schema.py` が作り、試験で一致を確かめる）。適用と写しの量の了承のあと、非公開の `screen.private.json` に日次と同じ形で書く。書くまでは資格情報も読まない。
+表は [003_screen_tables.sql](sql/003_screen_tables.sql)（`screen_schema.py` が作り、試験で一致を確かめる）。2026-12-27に本番へ適用済みで、写しも同じ日に始めた。再適用はしない。SQLの先頭の「REVIEW ONLY」は、適用した中身と同じに保つため残している。
+
+写しの設定は、非公開の `screen.private.json` に日次と同じ形で書く。コードの既定は無効で、設定が無い環境では資格情報も読まない。止める時は `enabled` を `false` にする。
 
 ```json
 {"mirror":{"enabled":true,"approval_ref":"approval-record-reference","expected_project_ref":"fictionalproject"}}

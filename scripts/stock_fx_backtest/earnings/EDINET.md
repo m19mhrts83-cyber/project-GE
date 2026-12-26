@@ -35,4 +35,4 @@ PYTHONPATH=. python -m stock_fx_backtest.earnings.edinet \
 
 ## 全社展開の準備
 
-edinet_master.listed_masterは公式コード一覧から上場/証券コードを読み、除外表記を除き、物差しをcandidate_allowed=falseにする。既存のactive manifestを勝手に全社へ広げない。コード一覧の件数をJPXの全上場数と同じと断定せず、分母の定義を照合する。全社への範囲変更・容量・株価元・KPI SQLの適用は後続の区切りで扱う。
+edinet_master.listed_masterは公式コード一覧から上場/証券コードを読み、除外表記を除き、物差しをcandidate_allowed=falseにする。既存のactive manifestを勝手に全社へ広げない。コード一覧の件数をJPXの全上場数と同じと断定せず、分母の定義を照合する。全社の取り込みは日次と分けて[SCREEN.md](SCREEN.md)で行い、その表とKPIのSQLは2026-12-27に適用済み。株価元は未決。
