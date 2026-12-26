@@ -10,7 +10,9 @@ export type ValueRow = {
 };
 export const VALUE_STAGES: ValueStage[] = ['R0','R1','R2','R3','R4'];
 export const STAGE_LABEL: Record<ValueStage,string> = {R0:'土台',R1:'全社のふるい',R2:'仮の売買',R3:'合格線',R4:'本番'};
-export const valueText = (r: ValueRow) => r.value == null ? '元なし' : `${r.value.toLocaleString('ja-JP')}${r.unit}`;
+const FLAGS: Record<string,[string,string]> = {mirror_equal:['不一致','一致'],price_source:['なし','あり'],exclusion_test:['未合格','合格'],owner_approval:['未決','進む'],surplus:['なし','あり']};
+export const valueText = (r: ValueRow) => r.value == null ? '元なし' : FLAGS[r.metric_key] && (r.value===0||r.value===1) ? FLAGS[r.metric_key][r.value] : `${r.value.toLocaleString('ja-JP')}${r.unit}`;
+export const valueGoal = (r: ValueRow) => r.goal == null ? '合格線は元なし' : r.unit ? `合格線 ${r.goal}${r.unit}` : '条件を満たすこと';
 export function valueCurrent(rows: ValueRow[] | null): ValueStage | null {
   if (!rows?.length || rows.some(r => r.current_stage !== rows[0].current_stage)) return null;
   return rows[0].current_stage;
@@ -49,6 +51,6 @@ export function valueTurnItems(rows: ValueRow[] | null): TurnItem[] {
 }
 export function valueCards(rows: ValueRow[] | null): KpiCard[] {
   return (rows??[{metric_key:"source",stage:"R0",label:"株・バリュー投資",value:null,unit:"",goal:null,signal:"none",is_gate:false,owner:"担当",due_label:"毎朝",note:"記録の接続を確認中",observed_at:null,current_stage:"R0",transition_decided:false} as ValueRow]).map(r=>({id:`value_${r.metric_key}`,name:r.label,value:valueText(r),num:r.value,unit:r.unit,goal:r.goal,projectionSignal:r.signal,
-    detail:r.note,target:r.goal==null?'元なし':`${r.goal}${r.unit}`,state:r.signal==='none'?'unconnected':r.signal==='green'?'ok':'behind',
+    detail:r.note,target:valueGoal(r),state:r.signal==='none'?'unconnected':r.signal==='green'?'ok':'behind',
     delta:null,spark:[],freshness:r.observed_at??'元なし',source:'earnings.kpi_value_pipeline',definition:`${r.stage}・${r.note}`,href:'/kpi?b=value'}));
 }

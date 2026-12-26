@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {kpiSignal} from '../lib/kpi.ts';
-import {valueTurnItems,valueConclusion,valueBans,valueCards} from '../lib/kpiValue.ts';
+import {valueTurnItems,valueConclusion,valueBans,valueCards,valueText,valueGoal} from '../lib/kpiValue.ts';
 import {turnItems,tabCounts,phoneDigest,boardBans,BOARDS} from '../lib/kpiBoards.ts';
 const row=(key,o={})=>({metric_key:key,stage:'R0',label:key,value:1,unit:'',goal:1,signal:'green',is_gate:true,owner:'担当',due_label:'毎日',note:'synthetic',observed_at:'2020-01-01',current_stage:'R0',transition_decided:false,...o});
 test('all green yields one stable transition, never one per metric or stage',()=>{
@@ -24,4 +24,10 @@ test('red and stale belong to the 담당; surplus has no source; no invented zer
 test('conflicting manual stage settings fail closed',()=>{
  assert.match(valueConclusion([row('a'),row('b',{current_stage:'R1'})]),/元なし/);
  assert.equal(valueTurnItems([row('a',{current_stage:'R4',stage:'R4'})]).length,0);
+});
+
+test('binary evidence is shown as its meaning and thresholds come from the view',()=>{
+ assert.equal(valueText(row('mirror_equal')),'一致');
+ assert.equal(valueText(row('price_source',{value:0})),'なし');
+ assert.equal(valueGoal(row('days',{goal:17,unit:'日'})),'合格線 17日');
 });

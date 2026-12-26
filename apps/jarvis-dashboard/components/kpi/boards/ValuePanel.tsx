@@ -1,4 +1,4 @@
-import { VALUE_STAGES, STAGE_LABEL, valueCurrent, valueText, type ValueRow } from '@/lib/kpiValue';
+import { VALUE_STAGES, STAGE_LABEL, valueCurrent, valueText, valueGoal, type ValueRow } from '@/lib/kpiValue';
 import { StatusDot, WhoTag, DueTag } from './BoardParts';
 export default function ValuePanel({rows}:{rows:ValueRow[]|null}) {
   const current=valueCurrent(rows);
@@ -7,7 +7,7 @@ export default function ValuePanel({rows}:{rows:ValueRow[]|null}) {
     {!rows?<p className="kb-empty">元なし。担当が記録の接続を確認します。</p>:VALUE_STAGES.map(s=><section className="kb-list" key={s} id={`value-${s}`}>
       <h2>{s} {STAGE_LABEL[s]}</h2>
       {rows.filter(r=>r.stage===s).map(r=><div className="kb-value-row" key={r.metric_key}>
-        <div><StatusDot sig={r.signal}/><strong>{r.label}</strong><p>{r.note}</p><WhoTag who={r.owner}/><DueTag due={{text:r.due_label,over:false}}/></div>
+        <div><StatusDot sig={r.signal}/><strong>{r.label}</strong><p>{r.is_gate ? `${valueGoal(r)}。` : ""}{r.note}</p><WhoTag who={r.owner}/><DueTag due={{text:r.due_label,over:false}}/></div>
         <strong className="kb-value-number">{valueText(r)}</strong>
       </div>)}
     </section>)}
