@@ -70,14 +70,31 @@ test('定時実行: 予定がある社員だけ・走りすぎは予定で頭打
   assert.deepEqual({ exp: h[0].exp, ran: h[0].ran, fail: h[0].fail, missed: h[0].missed, rate: h[0].rate }, { exp: 10, ran: 7, fail: 1, missed: 1, rate: 70 });
 });
 
-test('月 CF: 今月は外し、法人＋個人を足す', () => {
+test('月 CF: 賃貸だけ（家賃 − 賃貸の経費）を法人＋個人で足す・今月は外す', () => {
+  const r = (recorded_at, entity, metric, value) => ({ recorded_at, entity, metric, value });
   const m = monthlyCf([
-    { recorded_at: '2026-11-01', entity: 'corporate', value: 10 },
-    { recorded_at: '2026-11-01', entity: 'personal', value: 5 },
-    { recorded_at: '2026-12-01', entity: 'corporate', value: 99 },
-    { recorded_at: '2026-10-01', entity: 'corporate', value: 7 },
+    r('2026-11-01', 'corporate', 'rent_income', 10),
+    r('2026-11-01', 'corporate', 'rental_expense', 4),
+    r('2026-11-01', 'personal', 'rent_income', 5),
+    r('2026-11-01', 'personal', 'rental_expense', 7),
+    r('2026-12-01', 'corporate', 'rent_income', 99),
+    r('2026-10-01', 'corporate', 'rent_income', 7),
   ], NOW);
-  assert.deepEqual(m, [{ ym: '2026-10', sum: 7, complete: false }, { ym: '2026-11', sum: 15, complete: true }]);
+  assert.deepEqual(m, [
+    { ym: '2026-10', sum: 7, corporate: 7, personal: null, complete: false },
+    { ym: '2026-11', sum: 4, corporate: 6, personal: -2, complete: true },
+  ]);
+});
+
+test('月 CF: 家計込みの手残り・賃貸以外の修繕・自宅の行は足さない', () => {
+  const base = [
+    { recorded_at: '2026-11-01', entity: 'personal', metric: 'rent_income', value: 5 },
+    { recorded_at: '2026-11-01', entity: 'personal', metric: 'rental_expense', value: 2 },
+  ];
+  const noise = ['cashflow', 'income_total', 'expense_total', 'repair_expense'].map((metric) => ({ recorded_at: '2026-11-01', entity: 'personal', metric, value: 1000 }));
+  const home = { recorded_at: '2026-11-01', entity: 'home', metric: 'rent_income', value: 1000 };
+  assert.deepEqual(monthlyCf([...base, ...noise, home], NOW), monthlyCf(base, NOW));
+  assert.equal(monthlyCf(noise, NOW).length, 0);
 });
 
 test('Zaim KPI の読み取りと推移', () => {

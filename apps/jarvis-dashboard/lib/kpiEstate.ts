@@ -189,7 +189,7 @@ export function estateTiles(i: EstateInput): Ban[] {
 
 /** 月 CF の札。月と、財務の写しの時刻（カードの鮮度）を「いつの値か」に出す。推移の線は出さない */
 export function cfTile(c: KpiCard | undefined, href: string): Ban {
-  const label = "月 CF（法人＋個人）";
+  const label = "大家業の月 CF（法人＋個人）";
   if (!c || c.num == null || c.state === "unconnected" || c.state === "preparing") return missing(label, "手残りの記録が無い", href);
   const ym = c.sparkDates?.length ? c.sparkDates[c.sparkDates.length - 1] : null;
   const d = deltaLine(c);
@@ -198,7 +198,7 @@ export function cfTile(c: KpiCard | undefined, href: string): Ban {
     label,
     ...splitValue(c.value),
     sig: kpiSignal(c),
-    note: [d?.text.replace(/^（|）$/g, ""), /片方だけ/.test(c.valueLabel ?? "") ? "片方だけ" : null].filter(Boolean).join("・") || null,
+    note: [d?.text.replace(/^（|）$/g, ""), /一部の記録だけ/.test(c.valueLabel ?? "") ? "一部の記録だけ" : null].filter(Boolean).join("・") || null,
     spark: [],
     goal: null,
     href,

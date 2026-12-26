@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import BusinessPlLinks from "@/components/BusinessPlLinks";
 import Shell from "@/components/Shell";
 import BoardFrame from "@/components/kpi/boards/BoardFrame";
 import { AiPanels, JudgePanels, StuckPanels, WorkPanels } from "@/components/kpi/boards/BoardPanels";
@@ -138,7 +139,10 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
             ) : null}
           </>
         ) : estate ? (
-          <p className="kb-quiet">この枚は大きな数字だけです。札を押すと元の画面が開きます。{NO_SOURCE_NOTE}</p>
+          <>
+            <BusinessPlLinks />
+            <p className="kb-quiet">この枚は大きな数字だけです。札を押すと元の画面が開きます。{NO_SOURCE_NOTE}</p>
+          </>
         ) : ask ? (
           <AskPanel input={ask.input} now={now}>
             <AskWeekPanel rows={ask.weeks} />

@@ -94,6 +94,7 @@ import {
   diaryDays,
   lastWeeks,
   monthlyCf,
+  RENTAL_CF_METRICS,
   paceWeekly,
   parseZaimKpi,
   parsePortabilityKpi,
@@ -329,8 +330,8 @@ export async function loadKpi() {
       .limit(1000),
     sb
       .from("metrics")
-      .select("recorded_at,entity,value")
-      .eq("metric", "cashflow")
+      .select("recorded_at,entity,metric,value")
+      .in("metric", RENTAL_CF_METRICS)
       .gte("recorded_at", new Date(now - 220 * DAY).toISOString().slice(0, 10))
       .limit(200),
     sb
@@ -867,7 +868,7 @@ export async function loadKpi() {
       id: "landlord_cf",
       name: "大家業：月 CF",
       value: last ? yen(last.sum) : "未接続",
-      valueLabel: last ? `${last.ym} の法人＋個人の手残り${last.complete ? "" : "（片方だけ）"}` : undefined,
+      valueLabel: last ? `${last.ym} の賃貸だけの手残り（法人＋個人・返済後）${last.complete ? "" : "（一部の記録だけ）"}` : undefined,
       num: last ? last.sum : null,
       prev: prev ? prev.sum : null,
       unit: "円",
@@ -876,15 +877,15 @@ export async function loadKpi() {
       sparkDates: mon.map((x) => x.ym),
       detail: last ? `${etaText}${dealsText}` : undefined,
       target: `月 ${yen(CF_TARGET_YEN)}（${CF_PATH_TARGET_YEARS}までに）`,
-      state: !last ? "unconnected" : last.sum >= CF_TARGET_YEN ? "ok" : "behind",
+      state: !last ? "unconnected" : last.complete && last.sum >= CF_TARGET_YEN ? "ok" : "behind",
       delta: last && prev ? deltaText(last.sum, prev.sum, "円") : null,
       deltaLabel: "前月比",
       spark: mon.map((x) => x.sum),
       sparkLabel: "月 CF（6か月）",
       freshness: fin?.value ? `財務の写し ${formatJstYmdHm(String(fin.value))}` : "写しの時刻なし",
-      source: "metrics cashflow（Zaim CSV から法人・個人別。/metrics と同じ）。1件あたりの目安は sync_meta kpi_cf_path_settings（設定値）",
+      source: "metrics rent_income − rental_expense（Zaim CSV から法人・個人別。/metrics の「大家業の手残り」と同じ）。1件あたりの目安は sync_meta kpi_cf_path_settings（設定値）",
       definition:
-        "法人と個人の手残り（cashflow）の合計。今月は途中なので外し、済んだ月の最新で見る。道筋＝済んだ月（最大6か月）の傾き（最小二乗）で目標に届く月を見積もる。あと何件＝足りない額÷1件あたりの CF の目安（設定値・Mac の scripts/jarvis_owner_checkin.py cf-setting で置く。未設定なら出さない）。",
+        "法人と個人の賃貸だけの手残り＝家賃 − 賃貸経営の支出（ローン返済・修繕費・管理費・税・保険を含む）。給与や生活費は入れない。今月は途中なので外し、済んだ月の最新で見る。道筋＝済んだ月（最大6か月）の傾き（最小二乗）で目標に届く月を見積もる。あと何件＝足りない額÷1件あたりの CF の目安（設定値・Mac の scripts/jarvis_owner_checkin.py cf-setting で置く。未設定なら出さない）。",
       href: "/metrics",
     });
   }

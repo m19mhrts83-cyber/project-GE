@@ -326,27 +326,37 @@ export function scheduleHealth(rows: ActivityMetricRow[]) {
 
 /* ---------- 7. 大家業 CF ---------- */
 
-export type CfRow = { recorded_at: string; entity: string; value: number };
+export type CfRow = { recorded_at: string; entity: string; metric: string; value: number };
+export type CfMonth = { ym: string; sum: number; corporate: number | null; personal: number | null; complete: boolean };
 
-/** 法人＋個人の月 CF。今月（途中の月）は外す。古い→新しい */
-export function monthlyCf(rows: CfRow[], nowMs: number, n = 6) {
+/** 賃貸だけの月 CF に使う metrics。家計込みの cashflow は使わない */
+export const RENTAL_CF_METRICS = ["rent_income", "rental_expense"];
+
+/**
+ * 賃貸だけの月 CF（家賃 − 賃貸の経費）を法人＋個人で足す。今月（途中の月）は外す。古い→新しい。
+ * - rental_expense は Zaim「賃貸経営」の支出の全部（ローン返済・修繕費・管理費・税・保険）。返した後の手残りになる。
+ * - repair_expense は引かない。賃貸の修繕費は rental_expense に入っていて、repair_expense は賃貸以外の科目の修繕（自宅など）が入る枠のため。
+ * - complete＝法人・個人の両方に家賃と経費の記録がある月。
+ */
+export function monthlyCf(rows: CfRow[], nowMs: number, n = 6): CfMonth[] {
   const curYm = new Date(nowMs + JST_MS).toISOString().slice(0, 7);
-  const m = new Map<string, { sum: number; parts: number }>();
+  const m = new Map<string, { corporate: number | null; personal: number | null; seen: Set<string> }>();
   for (const r of rows) {
     const ym = String(r.recorded_at).slice(0, 7);
     if (ym >= curYm) continue;
     if (r.entity !== "corporate" && r.entity !== "personal") continue;
+    if (!RENTAL_CF_METRICS.includes(r.metric)) continue;
     const v = Number(r.value);
-    if (!Number.isFinite(v)) continue;
-    const e = m.get(ym) || { sum: 0, parts: 0 };
-    e.sum += v;
-    e.parts += 1;
+    if (r.value == null || !Number.isFinite(v)) continue;
+    const e = m.get(ym) || { corporate: null, personal: null, seen: new Set<string>() };
+    e[r.entity] = (e[r.entity] ?? 0) + (r.metric === "rent_income" ? v : -v);
+    e.seen.add(`${r.entity}|${r.metric}`);
     m.set(ym, e);
   }
   return [...m.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .slice(-n)
-    .map(([ym, e]) => ({ ym, sum: e.sum, complete: e.parts >= 2 }));
+    .map(([ym, e]) => ({ ym, sum: (e.corporate ?? 0) + (e.personal ?? 0), corporate: e.corporate, personal: e.personal, complete: e.seen.size === 4 }));
 }
 
 /* ---------- 8. Zaim 連携 ---------- */
