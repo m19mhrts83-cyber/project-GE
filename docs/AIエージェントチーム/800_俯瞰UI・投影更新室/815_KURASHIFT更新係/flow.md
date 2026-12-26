@@ -24,7 +24,7 @@ KURASHIFT のデータを更新しているジョブは、815 の外に散らば
 | GHA `kurashift-stock-watch-daily` | 平日 16:05 | クラウド | 監視対象外 |
 | launchd `kurashift_job_worker` | 常駐 | Mac | — |
 
-815 の点検: 12:30 の dashboard-push に相乗りした `jarvis_ui_cycle_814_815.py --agent both`。判定材料は **814 と同じ dashboard push ログの時刻だけ**。
+815 の点検: 12:30 の dashboard-push に相乗りした `jarvis_ui_cycle_814_815.py --agent 815`。判定材料は **814 と同じ dashboard push ログの時刻だけ**。
 
 ## 2. コメント（気づいた点）
 

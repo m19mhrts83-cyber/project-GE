@@ -104,7 +104,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 ```
 
 朝: `jarvis_morning_mac_refresh` の kurashift vendor / obsidian pick。  
-12:30 dashboard-push 相乗り（`--agent both`）。`#ops` は問題時のみ。停止: `JARVIS_UI_CYCLE_DISABLE=1`
+12:30 dashboard-push 相乗り（`jarvis_ui_cycle_814_815.py --agent 815`）。`#ops` は問題時のみ。停止: `JARVIS_UI_CYCLE_DISABLE=1`
 
 ## 7. 改善ログ
 
