@@ -17,6 +17,10 @@ class PostgreSQLMirrorTest(unittest.TestCase):
             cls.db.execute(f'CREATE ROLE {role} NOLOGIN {extra}')
         cls.db.execute('CREATE TABLE public.fixture_canary(value text)')
         cls.db.execute('GRANT SELECT ON public.fixture_canary TO authenticated')
+        # Supabase may have broad inherited defaults. The new schema must
+        # explicitly remove those grants from its newly created objects.
+        cls.db.execute('ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT ALL ON TABLES TO service_role')
+        cls.db.execute('ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT SELECT ON TABLES TO authenticated')
         cls.db.execute(ddl())
     @classmethod
     def tearDownClass(cls):cls.db.close()
@@ -28,6 +32,7 @@ class PostgreSQLMirrorTest(unittest.TestCase):
         rows=self.db.execute("SELECT relrowsecurity,relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname='earnings' AND c.relkind='r'").fetchall()
         self.assertEqual(len(rows),24);self.assertTrue(all(a and b for a,b in rows))
         self.assertEqual(self.db.execute("SELECT count(*) FROM pg_policies WHERE schemaname='earnings'").fetchone()[0],0)
+        self.assertFalse(self.db.execute("SELECT has_table_privilege('service_role','earnings.companies','DELETE')").fetchone()[0])
         for role in ('anon','authenticated'):
             self.db.execute('SET ROLE '+role)
             for object_name in ('companies','snapshot_outcomes'):

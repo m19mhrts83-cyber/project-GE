@@ -63,6 +63,8 @@ END $$;
               (Path(__file__).parent/'sql/review_views.sql').read_text(),
               'REVOKE ALL ON ALL TABLES IN SCHEMA earnings FROM PUBLIC, anon, authenticated;',
               'REVOKE ALL ON ALL FUNCTIONS IN SCHEMA earnings FROM PUBLIC, anon, authenticated;',
+              'REVOKE ALL ON ALL TABLES IN SCHEMA earnings FROM service_role;',
+              'REVOKE ALL ON ALL FUNCTIONS IN SCHEMA earnings FROM service_role;',
               'GRANT SELECT ON ALL TABLES IN SCHEMA earnings TO service_role;',
               *[f'GRANT INSERT, UPDATE ON earnings."{name}" TO service_role;' for name in spec],
               'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA earnings TO service_role;',

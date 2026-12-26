@@ -488,6 +488,10 @@ REVOKE ALL ON ALL TABLES IN SCHEMA earnings FROM PUBLIC, anon, authenticated;
 
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA earnings FROM PUBLIC, anon, authenticated;
 
+REVOKE ALL ON ALL TABLES IN SCHEMA earnings FROM service_role;
+
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA earnings FROM service_role;
+
 GRANT SELECT ON ALL TABLES IN SCHEMA earnings TO service_role;
 
 GRANT INSERT, UPDATE ON earnings."companies" TO service_role;
