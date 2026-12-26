@@ -76,7 +76,7 @@ import {
   type TodoistDay,
   type TodoistMeta,
 } from "@/lib/kpiTodoist";
-import { appRegionLine, appRows } from "@/lib/uiuxByApp";
+import { appRegionLine, appRows, FULL_RESCORE_MAX_DAYS, oldestAxisDate } from "@/lib/uiuxByApp";
 import {
   REGION_LABEL,
   type Region,
@@ -1530,7 +1530,7 @@ export async function loadKpi() {
     const goal = g ? g[region] : null;
     const regionLabel = REGION_LABEL[region];
     const methods = new Map(uiuxScorecard.evaluations.map((e) => [e.date, e.method]));
-    // 3枚（アプリごと）を1枚に（アイテム457 B）。月1の実画面採点ごとに、アプリの平均点で推移を残す
+    // 3枚（アプリごと）を1枚に（アイテム457 B）。採点（毎日の磨き・日曜の全軸）ごとに、アプリの平均点で推移を残す
     const dates = [...new Set(uiuxScorecard.apps.flatMap((app) => uiuxHistory(app.key, region).map((x) => x.date)))].sort();
     const avg = (rd: Region) =>
       dates.map((d) => {
@@ -1543,6 +1543,8 @@ export async function loadKpi() {
     const last = li >= 0 ? pts[li] : null;
     const prev = li >= 1 ? pts[li - 1] : null;
     const lastDate = dates[li];
+    // 毎日の磨きは触った軸だけ採点するので、鮮度は最新の日付でなく、いちばん古い軸の採点日で見る
+    const fullDate = oldestAxisDate(uiuxScorecard.apps, uiuxScorecard.axes, uiuxScorecard.evaluations);
     cards.push({
       id: "uiux",
       name: "UI/UX 点数（実画面の採点）",
@@ -1558,14 +1560,14 @@ export async function loadKpi() {
       detail: last != null
         ? `アプリ別（日本・世界）: ${appRegionLine(appRows(uiuxScorecard.apps, uiuxScorecard.axes, uiuxScorecard.evaluations))}。札の点は全${uiuxScorecard.apps.length}アプリの${regionLabel}基準の平均、${REGION_LABEL[other as Region]}基準では ${refs[li] ?? "—"}点（参考）。採点の方法: ${methods.get(lastDate) || "—"}`
         : undefined,
-      target: goal != null ? `${regionLabel}の一流水準 ${goal}点（採点表の goals）。月1の実画面採点で更新` : "未定",
+      target: goal != null ? `${regionLabel}の一流水準 ${goal}点（採点表の goals）。毎日の磨きで触った軸を、日曜に全軸を採点し直して更新` : "未定",
       state: last == null ? "unconnected" : goal != null && last >= goal ? "ok" : goal != null ? "behind" : "draft",
       delta: null,
       spark: pts,
       sparkDates: dates,
-      sparkLabel: `${regionLabel}基準の平均点（採点ごと・月1）`,
-      freshness: last != null ? `採点 ${lastDate}` : "—",
-      stale: last == null || Date.parse(`${lastDate}T00:00:00+09:00`) < now - 45 * DAY,
+      sparkLabel: `${regionLabel}基準の平均点（採点ごと）`,
+      freshness: last != null ? `採点 ${lastDate}・全軸の採点し直し ${fullDate ?? "記録なし"}` : "—",
+      stale: last == null || fullDate == null || Date.parse(`${fullDate}T00:00:00+09:00`) < now - FULL_RESCORE_MAX_DAYS * DAY,
       source: "apps/jarvis-dashboard/config/uiux_scorecard.json の evaluations（採点のたびに末尾へ追加）",
       definition:
         "アプリごとに8項目（わかりやすさ・速さ・手数の少なさ・見た目・状態の伝わり方・スマホ・集中・読みやすさ）を各0〜10で採点し、平均×10 で100点換算。この枚はアプリの平均。比較相手と同水準＝10。目標は採点表の goals（一流水準＝各項目で比較相手の8割＝80点）。アプリ別の点は補足に出す。",
