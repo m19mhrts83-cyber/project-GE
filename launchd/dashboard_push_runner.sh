@@ -24,12 +24,19 @@ fi
   # WeStudy 取込 CI の連続成功は --mark-checked でしか進まず、人が回さないと state が古いまま「失敗」と出続けた（314 2026-11-28）。ここで毎回進める（同じ run は重複カウントしない）
   "$PY" "${REPO_DIR}/scripts/jarvis_westudy_weekly_check.py" --mark-checked >/dev/null || echo "# westudy_weekly_check exit=$? (continue)"
   "$PY" "${REPO_DIR}/scripts/jarvis_situation_watch.py" || echo "# situation_watch exit=$? (continue)"
-  "$PY" "${REPO_DIR}/scripts/jarvis_dashboard_push.py"
-  # 611: AI 使用量のいまの値を /ai-usage へ写す（失敗しても push 本体は成功扱い）
-  "$PY" "${REPO_DIR}/scripts/jarvis_ai_usage_snapshot.py" --push >/dev/null || echo "# ai_usage_snapshot exit=$? (continue)"
+  # push が落ちても下の点検（と #ops）まで進む。終了コードは点検に渡し、runner の最後で返す（814 Q3=A 2026-12-26）
+  push_rc=0
+  "$PY" "${REPO_DIR}/scripts/jarvis_dashboard_push.py" || push_rc=$?
+  if (( push_rc == 0 )); then
+    # 611: AI 使用量のいまの値を /ai-usage へ写す（失敗しても push 本体は成功扱い）
+    "$PY" "${REPO_DIR}/scripts/jarvis_ai_usage_snapshot.py" --push >/dev/null || echo "# ai_usage_snapshot exit=$? (continue)"
+  else
+    echo "# dashboard_push exit=${push_rc} (点検へ進む)"
+  fi
   # Phase L: 814/815 鮮度を Slack #ops へ（失敗しても push 本体は成功扱い）
   if [[ "${JARVIS_UI_CYCLE_DISABLE:-}" != "1" ]]; then
-    "$PY" "${REPO_DIR}/scripts/jarvis_ui_cycle_814_815.py" --agent both --post || echo "# ui_cycle_814_815 exit=$? (continue)"
+    "$PY" "${REPO_DIR}/scripts/jarvis_ui_cycle_814_815.py" --agent both --post --push-rc "$push_rc" || echo "# ui_cycle_814_815 exit=$? (continue)"
   fi
-  echo "# end exit=$?"
+  echo "# end exit=${push_rc}"
 } >>"$LOG" 2>&1
+exit "$push_rc"
