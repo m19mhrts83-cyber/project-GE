@@ -56,7 +56,7 @@ NOTES = {
     "ledger_not_live": "台帳に本番の質問がまだ無い",
     "ledger_unreadable": "台帳を読めなかった",
     "send_unknown": "届いたか不明の送信が残る",
-    "lookups_not_logged": "照会の回数は台帳に残らない",
+    "lookups_not_logged": "照会の回数は入れない",
     "orca_unreadable": "Orca を読めなかった",
     "slack_unreadable": "#ai-hub を読めなかった",
     "watch_unreadable": "判断DMの記録を読めなかった",
@@ -75,8 +75,14 @@ NOTES = {
     "marks_unreadable": "重複の印を読めなかった",
     "dm_not_readable": "判断DMの 🔁 を読む権限が無く、印もまだ無い",
     "no_mark_yet": "AI が書いた印がまだ無い",
+    "lookups_unreadable": "照会の記録を読めなかった",
+    "no_lookup_yet": "照会の記録がまだ無い",
+    "no_candidate_list": "候補の一覧を、送る側と別に残す仕組みがまだ無い",
+    "no_denominator": "候補数が未計測なので、割合は出さない",
+    "listed_runs_only": "候補の一覧を残した回だけ",
+    "dm_and_item_only": "判断DMと needs-you で届いた質問だけ。直接の会話は入らない",
 }
-RETRY = {"signal_unreadable", "marks_unreadable", "ledger_unreadable", "orca_unreadable", "slack_unreadable", "watch_unreadable", "route_missing"}
+RETRY = {"lookups_unreadable", "signal_unreadable", "marks_unreadable", "ledger_unreadable", "orca_unreadable", "slack_unreadable", "watch_unreadable", "route_missing"}
 ROUTE_LABEL = {
     "ledger": "台帳", "watch_dm": "判断を聞くDM", "orca_item": "Orca の needs-you", "slack_mention": "Slack の松野さん宛て",
     "direct_chat": "各AIとの直接の会話", "orca_mail": "Orca の連絡", "ai_hub": "#ai-hub", "slack_channel": "Slack の公開チャンネル", "all": "合計", "review": "土曜の見直し",
@@ -88,6 +94,10 @@ METRIC_LABEL = {
     "guard_missed_check": "歯止め: 聞くべきだったのに聞かなかった", "guard_expired_unasked": "歯止め: 担当を取ったまま聞かずに期限切れ",
     "guard_answer_overdue": "歯止め: 回答期限を過ぎた未回答", "guard_answer_hours": "歯止め: 答えが出るまでの時間（中央値）",
 }
+# 聞く前の照会の照合（実行の種類ごと）。route に実行の種類を入れる
+RUN_LABEL = {"morning_brief": "朝のまとめ", "patrol": "見回り", "scheduled": "ほかの定時", "adhoc": "その都度", "unknown": "種類が不明"}
+RUN_METRIC = {"run_candidates": "候補", "run_looked": "送信前の照会", "run_sent": "実際の送信", "run_matched": "台帳の送信記録と一致", "run_late": "急ぎの事後登録"}
+CANDIDATES = Path(__file__).resolve().parents[1] / ".jarvis_state" / "ask_candidates.jsonl"
 MAIN = ("dup_delivered", "followup_overdue", "ai_msgs_per_question")
 
 
@@ -528,6 +538,125 @@ def signal_rows(found: list[dict[str, Any]] | None, marks: list[dict[str, Any]] 
                   row("dup_signal_unlogged", "all", False, unmeasured=no_ledger) if no_ledger else row("dup_signal_unlogged", "all", False, un, n, partial=why)]
 
 
+# ---------------------------------------------------------------- 聞く前の照会の照合（実行の種類ごと）
+
+def read_candidates(path: Path | None = None) -> list[dict[str, Any]]:
+    """候補の一覧。1回の実行=1行 {"at","run_kind","candidates":[ID…],"is_test"}。候補が無かった回は空の一覧。ファイルが無ければ [] （＝どの種類も未計測）。
+
+    書くのは候補を作るプログラムだけ。聞く AI が自分で書いた数は、送る側から独立していないので使わない。
+    """
+    p = path or CANDIDATES
+    return [json.loads(ln) for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()] if p.exists() else []
+
+
+def sent_questions(groups: Iterable[dict[str, Asked]], start: datetime, end: datetime) -> tuple[set[int], int]:
+    """（質問ID つきで届いた質問, 質問ID なしで届いた質問の数）。質問ID が同じなら、DM と needs-you の両方に出ても1件。"""
+    keys = [k for g in groups for k, a in g.items() if any(start <= t < end for t in a.at)]
+    return {int(k[4:]) for k in keys if k.startswith("ask:")}, sum(1 for k in keys if not k.startswith("ask:"))
+
+
+def run_rows(lookups: list[dict[str, Any]] | None, listed: list[dict[str, Any]] | None, ledger: tuple[list, list] | None,
+             groups: list[dict[str, Asked]] | None, start: datetime, end: datetime, is_test: bool) -> list[dict[str, Any]]:
+    """groups は判断DM と needs-you の届いた記録（None＝読めない経路がある）。"""
+    asks, sends = ledger or ([], [])
+    mine = {int(a["id"]): a for a in asks if bool(a["is_test"]) == is_test}
+    ever = [x for x in lookups or [] if bool(x["is_test"]) == is_test and (parse_ts(x["at"]) or end) < end]
+    week = [x for x in ever if parse_ts(x["at"]) >= start]
+    runs = [x for x in listed or [] if bool(x.get("is_test")) == is_test and (t := parse_ts(x.get("at"))) and start <= t < end]
+    if is_test and not (week or runs):
+        return []
+    ok = [x for x in week if x["action"] in ("ask_ok", "wait", "use_previous")]
+    # 候補の ID は、担当を取る時の request_id と同じ値にする決まり。これで質問ID → 実行の種類 が分かる
+    kind_of = {(x["agent"], x["candidate_id"]): x["run_kind"] for x in ever if x["candidate_id"]}
+    first: dict[int, datetime] = {}
+    recorded = set()
+    for s in sends:
+        if s["status"] == "sent" and int(s["ask_id"]) in mine:
+            recorded.add(int(s["ask_id"]))
+            if s["kind"] == "first":
+                first[int(s["ask_id"])] = parse_ts(s["started_at"])
+    sent_at = {(a.get("holder"), a["request_id"]): first[i] for i, a in mine.items() if a.get("request_id") and i in first}
+
+    def before(x: dict[str, Any]) -> bool:
+        t = sent_at.get((x["agent"], x["candidate_id"])) if x["candidate_id"] else None
+        return not x["after_send"] and (t is None or parse_ts(x["at"]) <= t)
+
+    with_id, no_id = sent_questions(groups or [], start, end)
+    kind_sent = {i: kind_of.get((mine[i].get("holder"), mine[i].get("request_id")), "unknown") if i in mine else "unknown" for i in with_id}
+    out, total = [], {m: 0 for m in RUN_METRIC}
+    listed_all = True
+    for k in RUN_LABEL:
+        mine_runs = [r for r in runs if r.get("run_kind") == k]
+        cand = {str(c) for r in mine_runs for c in r.get("candidates") or []}
+        looked_ids = {x["candidate_id"] for x in ok if x["run_kind"] == k and x["candidate_id"] and before(x)}
+        loose = sum(1 for x in ok if x["run_kind"] == k and not x["candidate_id"] and before(x))
+        late = [x for x in week if x["run_kind"] == k and x["after_send"]]
+        n_late = len({x["candidate_id"] for x in late if x["candidate_id"]}) + sum(1 for x in late if not x["candidate_id"])
+        if mine_runs:
+            out.append(row("run_candidates", k, is_test, len(cand), partial="listed_runs_only"))
+            total["run_candidates"] += len(cand)
+        else:
+            listed_all = False
+            out.append(row("run_candidates", k, is_test, unmeasured="no_candidate_list"))
+        why = "lookups_unreadable" if lookups is None else "no_lookup_yet" if not ever else None
+        if why:
+            out += [row(m, k, is_test, unmeasured=why) for m in ("run_looked", "run_late")]
+        else:
+            n = len(looked_ids & cand) if mine_runs else len(looked_ids) + loose
+            out.append(row("run_looked", k, is_test, n, len(cand), ratio(n, len(cand)), partial="listed_runs_only") if mine_runs
+                       else row("run_looked", k, is_test, n, partial="no_denominator"))
+            out.append(row("run_late", k, is_test, n_late))
+            total["run_looked"] += n
+            total["run_late"] += n_late
+        # 届いた質問の種類は、質問ID → 台帳 → 照会の記録 とたどって決める。たどれない物は「種類が不明」
+        why = "route_missing" if groups is None else "ledger_unreadable" if ledger is None else None
+        why = why or (None if k == "unknown" else "ledger_not_live" if not mine else "no_lookup_yet" if not ever else None)
+        ids = {i for i, v in kind_sent.items() if v == k}
+        n = len(ids) + (no_id if k == "unknown" else 0)
+        if why:
+            out += [row(m, k, is_test, unmeasured=why) for m in ("run_sent", "run_matched")]
+            continue
+        out.append(row("run_sent", k, is_test, n, partial="dm_and_item_only"))
+        out.append(row("run_matched", k, is_test, len(ids & recorded), n, ratio(len(ids & recorded), n), partial="dm_and_item_only") if mine
+                   else row("run_matched", k, is_test, unmeasured="ledger_not_live"))
+        total["run_sent"] += n
+        total["run_matched"] += len(ids & recorded)
+    # 合計。候補は、全部の種類で一覧がそろった時だけ
+    by = {(r["metric"], r["route"]): r for r in out}
+    for m in RUN_METRIC:
+        base = by[(m, "unknown")]
+        if m == "run_candidates" and not listed_all:
+            out.append(row(m, "all", is_test, unmeasured="no_candidate_list"))
+        elif base["state"] == "unmeasured":
+            out.append(row(m, "all", is_test, unmeasured=base["reason"]))
+        elif m == "run_looked":
+            d = total["run_candidates"] if listed_all else None
+            out.append(row(m, "all", is_test, total[m], d, ratio(total[m], d) if d else None, partial="listed_runs_only" if listed_all else "no_denominator"))
+        elif m == "run_matched":
+            out.append(row(m, "all", is_test, total[m], total["run_sent"], ratio(total[m], total["run_sent"]), partial="dm_and_item_only"))
+        else:
+            out.append(row(m, "all", is_test, total[m], partial=base["reason"]))
+    return out
+
+
+def run_lines(part: dict[tuple, dict[str, Any]], test: bool) -> list[str]:
+    """実行の種類ごとに1行。候補0は「対象なし」、取れない物は「未計測」。急ぎの事後登録は最後に分けて書く。"""
+    out = []
+    for k, label in {**RUN_LABEL, "all": "合計"}.items():
+        r = {m: part.get((m, k, test)) for m in RUN_METRIC}
+        if not any(r.values()):
+            continue
+
+        def cell(m: str) -> str:
+            x = r[m]
+            return "未計測" if x is None or x["state"] == "unmeasured" else "対象なし" if m == "run_candidates" and x["numerator"] == 0 else f"{x['numerator']}件"
+        notes = list(dict.fromkeys(x["note"] for x in r.values() if x and x.get("note")))
+        rate = r["run_looked"]["value"] if r["run_looked"] else None
+        out.append(f"- {label}: " + "・".join(f"{RUN_METRIC[m]} {cell(m)}" for m in ("run_candidates", "run_looked", "run_sent", "run_matched"))
+                   + (f"・照会率{rate * 100:.0f}%" if rate is not None else "") + f"｜急ぎの事後登録 {cell('run_late')}" + (f"［{'／'.join(notes)}］" if notes else ""))
+    return out
+
+
 def contact_rows(is_test: bool, ids: set[int], ops: dict[int, int], mail: dict[int, int] | str, hub: dict[int, int] | str) -> list[dict[str, Any]]:
     """③。mail・hub が文字列の時は、読めなかった理由。"""
     m = "ai_msgs_per_question"
@@ -571,7 +700,8 @@ def live_ids(ledger: tuple[list, list] | None) -> set[int] | None:
 
 
 def build(ws: date, *, ledger: tuple[list, list] | None, shown: list | None, watch: list | None,
-          mail: list | None, hub: list | None, now_ms: int, found: list | None = None, marks: list | None = None) -> list[dict[str, Any]]:
+          mail: list | None, hub: list | None, now_ms: int, found: list | None = None, marks: list | None = None,
+          lookups: list | None = None, listed: list | None = None) -> list[dict[str, Any]]:
     """読めた物（None＝読めなかった）から、その週の全部の行を作る。"""
     start, end = bounds(ws)
     rows: list[dict[str, Any]] = []
@@ -597,6 +727,7 @@ def build(ws: date, *, ledger: tuple[list, list] | None, shown: list | None, wat
                 rows += [row(m, route, t, unmeasured=why) for m in ("dup_delivered", "followup_overdue", "guard_answer_hours")]
             elif not t or g[t]:
                 rows += outside_rows(route, g[t], start, end, t)
+        rows += run_rows(lookups, listed, ledger, None if wg is None or og is None else [wg[t], og[t]], start, end, t)
     rows.append(row("dup_delivered", "slack_mention", False, unmeasured="not_a_question_mark"))
     rows.append(row("dup_delivered", "direct_chat", False, unmeasured="no_record"))
     rows += signal_rows(found, marks, live_ids(ledger), start, end)
@@ -630,12 +761,16 @@ def read_all(sb: Any, table: str, cols: str, size: int = 1000) -> list[dict[str,
 
 def read_ledger(sb: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """数えるための列だけ（要旨・答え・参照は読まない）。"""
-    return (read_all(sb, "ask_ledger", "id,theme,target,qtype,status,created_at,expires_at,answer_due_at,answered_at,valid_until,hold_until,cleared_by,is_test"),
+    return (read_all(sb, "ask_ledger", "id,theme,target,qtype,status,holder,request_id,created_at,expires_at,answer_due_at,answered_at,valid_until,hold_until,cleared_by,is_test"),
             read_all(sb, "ask_ledger_sends", "id,ask_id,kind,status,started_at,finished_at"))
 
 
 def read_marks(sb: Any) -> list[dict[str, Any]]:
     return read_all(sb, "ask_ledger_dup_marks", "id,ask_id,place,said_at,is_test")
+
+
+def read_lookups(sb: Any) -> list[dict[str, Any]]:
+    return read_all(sb, "ask_ledger_lookups", "id,agent,run_kind,candidate_id,action,after_send,is_test,at")
 
 
 def saved(sb: Any, weeks: list[date]) -> list[dict[str, Any]]:
@@ -739,6 +874,9 @@ def report(ws: date, rows: list[dict[str, Any]]) -> str:
                     if m in MAIN and r["state"] != "unmeasured":
                         line += f" → {verdict(m, k[1], cur, prev)}"
                 out.append(line + (f"［{r['note']}］" if r.get("note") else ""))
+        runs = run_lines(part, test)
+        if runs:
+            out += ["■ 聞く前の照会（実行の種類ごと）" + ("・試し" if test else ""), *runs]
         if apart:
             out += ["■ 未計測（経路別。0件ではない）", *apart]
     return "\n".join(out)
@@ -797,16 +935,16 @@ def main(argv: list[str] | None = None) -> int:
         return slack_threads(lambda m, p: slack_get(m, p, token), channel_id(name), start, end, busy=name in BUSY)
 
     # 時間のかかる読み取り（Orca のアイテムと Slack）は並べて読む
-    reads = {"ledger": lambda: read_ledger(sb), "marks": lambda: read_marks(sb), "orca": lambda: orca_shown(end), "watch": read_watch, "mail": inbox_messages,
+    reads = {"ledger": lambda: read_ledger(sb), "marks": lambda: read_marks(sb), "lookups": lambda: read_lookups(sb), "listed": read_candidates, "orca": lambda: orca_shown(end), "watch": read_watch, "mail": inbox_messages,
              **{f"slack:{c}": lambda c=c: slack(c) for c in SIGNAL_CHANNELS}}
     if sb is None:
-        reads.pop("ledger"), reads.pop("marks")
+        [reads.pop(k) for k in ("ledger", "marks", "lookups")]
     with ThreadPoolExecutor(len(reads)) as ex:
         got = {k: f.result() for k, f in {k: ex.submit(_try, k, errors, f) for k, f in reads.items()}.items()}
     posts = {c: got[f"slack:{c}"] for c in SIGNAL_CHANNELS}
     found = None if None in posts.values() else [x for c, th in posts.items() for x in signals(c, th, owner)]
     rows = build(ws, ledger=got.get("ledger"), shown=got["orca"], watch=got["watch"], mail=got["mail"], hub=None if posts[HUB] is None else hub_threads(posts[HUB]),
-                 now_ms=int(now.timestamp() * 1000), found=found, marks=got.get("marks"))
+                 now_ms=int(now.timestamp() * 1000), found=found, marks=got.get("marks"), lookups=got.get("lookups"), listed=got["listed"])
     print(report(ws, rows))
     for x in found or []:
         if start <= x["at"] < end:

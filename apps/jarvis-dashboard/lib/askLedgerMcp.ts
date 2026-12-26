@@ -28,7 +28,8 @@ const TEST_NOTICE = "試し。松野さんへ実際には送らない";
 
 type Field =
   | { type: "string"; description: string; maxLength?: number; pattern?: string; enum?: string[] }
-  | { type: "integer"; description: string; minimum: number; maximum: number };
+  | { type: "integer"; description: string; minimum: number; maximum: number }
+  | { type: "boolean"; description: string };
 type Tool = { op: string; description: string; readOnly: boolean; fields: Record<string, Field>; required: string[] };
 type Json = Record<string, unknown>;
 
@@ -46,8 +47,20 @@ const NO_NAMES = "物件名・取引先名・金額・個人情報は書かな�
 
 export const TOOLS: Record<string, Tool> = {
   ask_ledger_lookup: {
-    op: "lookup", readOnly: true, fields: KEY, required: KEY_NAMES,
-    description: "松野さんに聞く前に必ず使う。action は ask_ok（次に担当を取る）／wait（聞かずに待つ）／use_previous（前の答えを使う）。エラーなら聞かずに止め、大佐へ知らせる。is_test:true の返事は試しで、ask_ok でも松野さんへ実際には送らない。",
+    op: "lookup", readOnly: true, required: KEY_NAMES,
+    description: "松野さんに聞く前に必ず使う。action は ask_ok（次に担当を取る）／wait（聞かずに待つ）／use_previous（前の答えを使う）。エラーなら聞かずに止め、大佐へ知らせる。is_test:true の返事は試しで、ask_ok でも松野さんへ実際には送らない。引いた記録（誰が・実行の種類・候補のID・結果）だけが残り、質問の文と鍵は残らない。",
+    fields: {
+      ...KEY,
+      run_kind: {
+        type: "string", enum: ["morning_brief", "patrol", "scheduled", "adhoc", "unknown"],
+        description: "いまの実行の種類。morning_brief＝朝のまとめ／patrol＝見回り／scheduled＝ほかの定時／adhoc＝その都度／unknown＝分からない。毎回付ける",
+      },
+      candidate_id: {
+        type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,59}$",
+        description: "聞こうとしている候補の短い ID（例 brief-20261228-1）。言葉や名前は書かない。担当を取る時の request_id にも同じ値を使う",
+      },
+      after_send: { type: "boolean", description: "急ぎで先に聞き、後から登録する時だけ true" },
+    },
   },
   ask_ledger_keys: {
     op: "keys", readOnly: true, fields: {}, required: [],
@@ -126,6 +139,10 @@ export function badField(tool: Tool, args: Json): string | null {
     const f = tool.fields[name];
     if (f.type === "integer") {
       if (!Number.isSafeInteger(v) || (v as number) < f.minimum || (v as number) > f.maximum) return name;
+      continue;
+    }
+    if (f.type === "boolean") {
+      if (typeof v !== "boolean") return name;
       continue;
     }
     if (typeof v !== "string" || !v.trim()) return name;

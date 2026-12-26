@@ -95,6 +95,29 @@ class DirectTest(unittest.TestCase):
             self.assertIs(http.calls[0][1]["p"]["expect_test"], False)
 
 
+class LookupLogTest(unittest.TestCase):
+    def test_marks_are_sent_and_words_are_refused(self):
+        ok = {"ok": True, "action": "ask_ok", "kind": "new", "is_test": True, "logged": True}
+        ledger, http = led(ok, token="t" * 64)
+        self.assertEqual(cli(["--direct", "check", KEY, "--run-kind", "patrol", "--candidate", "p1-2"], ledger)[0], 0)
+        self.assertEqual(http.calls[0][1]["p"], {"theme": "zz_theme", "target": "zz_target", "qtype": "zz_go", "run_kind": "patrol", "candidate_id": "p1-2", "expect_test": True})
+        ledger, http = led(ok)
+        self.assertEqual(cli(["check", KEY, "--candidate", "物件の件"], ledger)[0], 3)
+        self.assertEqual(http.calls, [])
+        cli(["check", KEY, "--as", "taisa", "--after-send"], ledger)
+        self.assertTrue(http.calls[0][0].endswith("/rpc/ask_lookup_logged"))
+        self.assertEqual((http.calls[0][1]["p_agent"], http.calls[0][1]["p_after_send"]), ("taisa", True))
+
+
+class LookupListTest(unittest.TestCase):
+    def test_list(self):
+        ledger, http = led([{"at": "2030-01-05T03:00:00.1+00:00", "agent": "banto", "run_kind": "patrol", "candidate_id": "p1", "action": "use_previous", "after_send": False}])
+        code, out, _ = cli(["lookups"], ledger)
+        self.assertEqual((code, out.strip()), (0, "1/5 12:00 番頭 patrol 候補 p1 → use_previous"))
+        self.assertIn("is_test=is.true", http.calls[0][0])
+        self.assertEqual(cli(["--direct", "lookups"], led(token="t" * 64)[0])[0], 2)
+
+
 class DupMarkTest(unittest.TestCase):
     def test_direct_sends_only_reference(self):
         ledger, http = led({"ok": True, "kind": "dup_marked", "mark_id": 1, "ask_id": 12, "is_test": True}, token="t" * 64)

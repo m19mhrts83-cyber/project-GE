@@ -57,6 +57,25 @@ export default function AskWeekPanel({ rows }: { rows: WeekRow[] | null }) {
           ))}
         </section>
       ) : null}
+      {v.runs.length ? (
+        <section className="kb-list" aria-label="聞く前の照会">
+          <h2>
+            聞く前の照会（実行の種類ごと）<small>候補のうち、聞く前に台帳を引いた割合</small>
+          </h2>
+          {v.runs.map((r) => (
+            <div key={r.id} className="kb-row kb-askweek-row sig-none" tabIndex={0} data-kb-row data-kb-item="" data-kb-rowid={`askweek:run:${r.id}`}>
+              <StatusDot sig="none" />
+              <span className="kb-row-main">
+                <span className="kb-row-title">{r.title}</span>
+                <span className="kb-row-detail">{r.detail}</span>
+                <span className="kb-row-detail">{r.late}</span>
+                {r.notes.length ? <span className="kb-row-detail">{r.notes.join("／")}</span> : null}
+              </span>
+              <span className="kb-row-value">{r.value}</span>
+            </div>
+          ))}
+        </section>
+      ) : null}
       <section className="kb-list" aria-label="歯止め">
         <h2>
           歯止め<small>1つでも増えた週は、上の数字が減っても改善と数えない</small>

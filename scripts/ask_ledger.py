@@ -6,7 +6,7 @@
 表と専用関数: apps/jarvis-dashboard/supabase/migrations/20261227_ask_ledger*.sql
 
   python3 scripts/ask_ledger.py keys
-  python3 scripts/ask_ledger.py check ai_ops/general/policy
+  python3 scripts/ask_ledger.py check ai_ops/general/policy --as taisa --run-kind patrol --candidate p1228-1
   python3 scripts/ask_ledger.py take ai_ops/general/policy --as taisa --summary '要旨'
   python3 scripts/ask_ledger.py send-begin 12 --as taisa --kind first --dest slack_dm
   python3 scripts/ask_ledger.py send-result 34 --as taisa --result sent --place slack:...
@@ -41,6 +41,8 @@ from watch_ask_lib import load_private_env  # noqa: E402
 JST = timezone(timedelta(hours=9))
 AGENT_RE = re.compile(r"^(taisa|banto|hawk|jugemu|miss_lemon|captain_[0-9]{3})$")
 AGENT_LABEL = {"taisa": "大佐", "banto": "番頭", "hawk": "ホーク", "jugemu": "ジュゲム", "miss_lemon": "ミス・レモン"}
+RUN_KINDS = ("morning_brief", "patrol", "scheduled", "adhoc", "unknown")  # 朝のまとめ・見回り・ほかの定時・その都度・不明
+CANDIDATE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,59}$")
 ACTIONS = ("ask_ok", "wait", "use_previous")
 EXIT = {"ask_ok": 0, "wait": 10, "use_previous": 11}
 EXIT_REFUSED = 3
@@ -114,8 +116,13 @@ class Ledger:
             raise LedgerError("鍵の試し/本番が指定と違う")
         return res
 
-    def lookup(self, key: Tuple[str, str, str]) -> Dict[str, Any]:
-        r = self._call("ask_lookup", dict(p_theme=key[0], p_target=key[1], p_qtype=key[2], p_is_test=self.is_test), "lookup")
+    def lookup(self, key: Tuple[str, str, str], agent: Optional[str] = None, *, run_kind: Optional[str] = None, candidate: Optional[str] = None,
+               after_send: bool = False) -> Dict[str, Any]:
+        """照会。誰が・どの実行で・どの候補を引いたかだけが残る（質問の文と鍵は残らない）。"""
+        if candidate is not None and not CANDIDATE_RE.match(candidate):
+            raise ValueError("候補の ID は英数字と _ . : - だけで60字まで（言葉や名前は書かない）")
+        r = self._call("ask_lookup_logged", dict(p_theme=key[0], p_target=key[1], p_qtype=key[2], p_agent=agent, p_run_kind=run_kind,
+                                                 p_candidate_id=candidate, p_after_send=True if after_send else None, p_is_test=self.is_test), "lookup")
         if r["ok"] and r.get("action") not in ACTIONS:
             raise LedgerError("返事の形が違う")
         return r
@@ -171,6 +178,12 @@ class Ledger:
     def open_rows(self) -> List[Dict[str, Any]]:
         return self._rows("ask_ledger", "select=id,theme,target,qtype,status,holder,question_summary,asked_at,answer_due_at,last_followup_at,next_followup_at,hold_until"
                           f"&is_test=is.{str(self.is_test).lower()}&status=in.(claimed,sending,asked,waiting,on_hold)&order=id", "open")
+
+    def lookups(self, limit: int = 30) -> List[Dict[str, Any]]:
+        """照会の記録（大佐側だけ）。"""
+        if self.token:
+            raise LedgerError("直接の口ではできない操作: lookups")
+        return self._rows("ask_ledger_lookups", f"select=at,agent,run_kind,candidate_id,action,after_send&is_test=is.{str(self.is_test).lower()}&order=id.desc&limit={limit}", "")
 
 
 def send_with_right(led: Ledger, ask_id: int, agent: str, kind: str, dest: str,
@@ -321,7 +334,7 @@ def intake(led: Ledger, sender: str, ref: str, line: str) -> Dict[str, Any]:
     """受付の1行を正本へ写す。sender は大佐側が投稿者から確かめた AI（本文では名乗らせない）。ref は受付の投稿の参照。"""
     op, f = parse_line(line)
     if op == "照会":
-        return led.lookup(parse_key(f["鍵"]))
+        return led.lookup(parse_key(f["鍵"]), sender, candidate=ref if CANDIDATE_RE.match(ref) else None)
     if op == "登録":
         return led.take(parse_key(f["鍵"]), sender, summary=f["要旨"], due=parse_when(f.get("回答期限")), request_id=ref, source="intake")
     if op == "返却":
@@ -364,8 +377,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("keys", help="鍵の一覧")
     sub.add_parser("open", help="未完了の質問")
-    p = sub.add_parser("check", help="聞く前の照会")
+    sub.add_parser("lookups", help="照会の記録を新しい順に30件（大佐側だけ。試しが残ったかを見る）")
+    p = sub.add_parser("check", help="聞く前の照会（引いた記録が本文なしで残る）")
     p.add_argument("key")
+    p.add_argument("--run-kind", choices=RUN_KINDS, help="実行の種類。分からなければ付けない（unknown）")
+    p.add_argument("--candidate", help="候補の短い ID（言葉は書かない）。take の --request-id にも同じ値を使う")
+    p.add_argument("--after-send", action="store_true", help="急ぎで先に聞き、後から登録する時だけ")
     p = sub.add_parser("take", help="担当を取る")
     p.add_argument("key")
     p.add_argument("--summary", required=True)
@@ -409,7 +426,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="sender", type=agent_arg, required=True, help="投稿者から確かめた AI")
     p.add_argument("--ref", required=True, help="受付の投稿の参照（同じ参照は2回処理しても1行）")
     p.add_argument("--line", required=True)
-    for name in ("take", "release", "send-begin", "send-result", "answer", "dup-mark", "handover", "key-add"):
+    for name in ("check", "take", "release", "send-begin", "send-result", "answer", "dup-mark", "handover", "key-add"):
         sub.choices[name].add_argument("--as", dest="agent", type=agent_arg, help="どの AI として（--direct では不要）")
     return ap
 
@@ -423,11 +440,15 @@ def run(a: argparse.Namespace, led: Ledger) -> Tuple[Any, str, int]:
         text = "\n".join(f"{x.get('ask_id') or x.get('id')} {x['theme']}/{x['target']}/{x['qtype']} {STATUS_LABEL[x['status']]}・担当 {who(x['holder'])}"
                          f"・回答期限 {jst(x.get('answer_due_at'))}・次のフォロー {jst(x.get('next_followup_at'))}" for x in rows)
         return rows, text or "未完了の質問は0件（台帳は読めた）", 0
+    if a.cmd == "lookups":
+        rows = led.lookups()
+        text = "\n".join(f"{jst(x['at'])} {who(x['agent'])} {x['run_kind']} 候補 {x['candidate_id'] or '—'} → {x['action']}" + ("・事後登録" if x["after_send"] else "") for x in rows)
+        return rows, text or "照会の記録は0件（読めた）", 0
     if a.cmd == "intake":
         r = intake(led, a.sender, a.ref, a.line)
         return r, intake_reply(a.sender, a.ref, r), exit_code(r)
     if a.cmd == "check":
-        r = led.lookup(parse_key(a.key))
+        r = led.lookup(parse_key(a.key), a.agent, run_kind=a.run_kind, candidate=a.candidate, after_send=a.after_send)
     elif a.cmd == "key-add":
         r = led.key_add(a.kind, a.code, a.label, a.agent)
     else:

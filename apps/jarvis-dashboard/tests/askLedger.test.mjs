@@ -8,7 +8,8 @@ import { PGlite } from '@electric-sql/pglite';
 const mig = (f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), 'utf8');
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const TOK = { banto: 'b'.repeat(64), jugemu: 'j'.repeat(64) };
-const LAST = '20261229_ask_ledger_dup_mark_and_allowed_ops.sql';
+const OPS = '20261229_ask_ledger_dup_mark_and_allowed_ops.sql';
+const LAST = '20261230_ask_ledger_lookup_log.sql';
 const K = ['zz_theme', 'zz_target', 'zz_go'];
 let db;
 
@@ -22,7 +23,7 @@ before(async () => {
   // どれも2回当たる。ただし direct は read_only の前だけ（後は止まる。下のテスト）
   for (const f of ['20261227_ask_ledger.sql', '20261227_ask_ledger_direct.sql']) for (let i = 0; i < 2; i++) await db.exec(mig(f));
   for (let i = 0; i < 2; i++) await db.exec(mig('20261228_ask_ledger_direct_read_only.sql'));
-  for (let i = 0; i < 2; i++) await db.exec(mig(LAST));
+  for (const f of [OPS, LAST]) for (let i = 0; i < 2; i++) await db.exec(mig(f));
   for (const [agent, t] of Object.entries(TOK)) await db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256) values ($1,'test',$2)`, [agent, sha(t)]);
 });
 beforeEach(async () => {
@@ -343,6 +344,9 @@ test('read_only を足した後に direct を当て直すと止まり、関数�
   assert.deepEqual(await state(), before);
   await assert.rejects(() => db.exec(mig('20261228_ask_ledger_direct_read_only.sql')), /20261229_ask_ledger_dup_mark_and_allowed_ops\.sql is already applied/);
   await db.exec('rollback').catch(() => {});
+  await assert.rejects(() => db.exec(mig(OPS)), /20261230_ask_ledger_lookup_log\.sql is already applied/);
+  await db.exec('rollback').catch(() => {});
+  assert.match(before.f.map((x) => x[1]).join(), /ask_lookup_logged/);
   assert.deepEqual(await state(), before);
   assert.match(before.f.map((x) => x[1]).join(), /read_only[^]*allowed_ops/);
 });
@@ -447,4 +451,57 @@ test('重複の印: 自分が送って届いた質問か、質問ID なしの1�
   }
   await rpc('ask_purge_test');
   assert.equal((await db.query('select count(*)::int n from public.ask_ledger_dup_marks')).rows[0].n, 0);
+});
+
+const logs = async () => (await db.query('select agent, run_kind, candidate_id, action, after_send, is_test from public.ask_ledger_lookups where is_test order by id')).rows;
+
+test('照会の記録: 3つの答えと引けない鍵が本文なしで1行ずつ残り、判定は ask_lookup と同じ', async () => {
+  const key = { theme: K[0], target: K[1], qtype: K[2] };
+  const look = (tok, o = {}) => direct(tok, 'lookup', { ...key, ...o });
+  const a = await look('banto', { run_kind: 'morning_brief', candidate_id: 'b-1' });
+  assert.deepEqual([a.action, a.logged], ['ask_ok', true]);
+  const t = await take('banto', K, { req: 'b-1' });
+  assert.equal((await look('jugemu', { run_kind: 'patrol', candidate_id: 'p:1.2' })).action, 'wait');
+  await rpc('ask_answer', t.ask_id, 'taisa', 'answered', '秘密の答え', null, null, 'r');
+  const { logged, is_test, ...same } = await look('jugemu', { after_send: true });
+  assert.deepEqual([logged, is_test], [true, true]);
+  assert.deepEqual(same, await lookup());
+  assert.equal((await direct('banto', 'lookup', { ...key, theme: 'nai' })).kind, 'unknown_key');
+  assert.deepEqual((await logs()).map((r) => Object.values(r)), [
+    ['banto', 'morning_brief', 'b-1', 'ask_ok', false, true], ['jugemu', 'patrol', 'p:1.2', 'wait', false, true],
+    ['jugemu', 'unknown', null, 'use_previous', true, true], ['banto', 'unknown', null, 'unknown_key', false, true]]);
+  const cols = (await db.query(`select column_name c from information_schema.columns where table_name='ask_ledger_lookups' order by 1`)).rows.map((r) => r.c);
+  assert.deepEqual(cols, ['action', 'after_send', 'agent', 'at', 'candidate_id', 'id', 'is_test', 'run_kind']); // 質問・答え・鍵の列は無い
+});
+
+test('照会の記録: 言葉は印に入れられず、名乗れず、読みだけの線は変わらない', async () => {
+  const key = { theme: K[0], target: K[1], qtype: K[2] };
+  for (const o of [{ candidate_id: '物件の件' }, { candidate_id: 'a b' }, { candidate_id: '' }, { candidate_id: 'x'.repeat(61) }, { run_kind: 'brief' }, { after_send: 'たぶん' }]) {
+    assert.equal((await direct('banto', 'lookup', { ...key, ...o })).kind, 'invalid_value', JSON.stringify(o));
+  }
+  assert.equal((await direct('banto', 'lookup', { ...key, agent: 'taisa' })).kind, 'field_not_allowed');
+  assert.equal((await rpc('ask_lookup_logged', ...K, 'nobody')).kind, 'invalid_value');
+  assert.equal((await logs()).length, 0);
+  // ask_lookup は stable のまま。記録を残さない
+  assert.equal((await db.query(`select provolatile v from pg_proc where proname='ask_lookup'`)).rows[0].v, 's');
+  await lookup();
+  assert.equal((await logs()).length, 0);
+  // 読みだけの鍵: 照会は残るが、書く操作は断られ、台帳・送信の行は増えない
+  await db.exec(`update ask_private.direct_tokens set read_only=true where agent='banto'`);
+  try {
+    assert.equal((await direct('banto', 'lookup', key)).logged, true);
+    assert.equal((await direct('banto', 'take', key)).kind, 'op_not_allowed');
+  } finally { await db.exec(`update ask_private.direct_tokens set read_only=false where agent='banto'`); }
+  assert.equal((await db.query('select count(*)::int n from public.ask_ledger where is_test')).rows[0].n, 0);
+  await assert.rejects(() => asRole('service_role', `insert into public.ask_ledger_lookups (action) values ('wait')`), /permission denied/);
+  for (const role of ['anon', 'authenticated']) {
+    await assert.rejects(() => asRole(role, 'select count(*) r from public.ask_ledger_lookups'), /permission denied/);
+    await assert.rejects(() => asRole(role, `select public.ask_lookup_logged('a','b','c') r`), /permission denied/);
+  }
+  // 記録に失敗しても、照会の答えは返る
+  await db.exec(`alter table public.ask_ledger_lookups add constraint zz_stop check (agent <> 'jugemu') not valid`);
+  try { assert.deepEqual([(await direct('jugemu', 'lookup', key)).action, (await direct('jugemu', 'lookup', key)).logged], ['ask_ok', false]); }
+  finally { await db.exec('alter table public.ask_ledger_lookups drop constraint zz_stop'); }
+  await rpc('ask_purge_test');
+  assert.equal((await logs()).length, 0);
 });
