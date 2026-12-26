@@ -3,11 +3,11 @@
   "week_rule": "月曜始まり・日曜終わり（日本時間）",
   "weeks": [
     {
-      "week_start": "2026-12-14",
-      "week_end": "2026-12-20",
+      "week_start": "2026-12-21",
+      "week_end": "2026-12-27",
       "counts": {
-        "created": 2,
-        "up": 1,
+        "created": 1,
+        "up": 8,
         "down": 0,
         "stopped": 0,
         "resumed": 0,
@@ -15,6 +15,102 @@
         "flow_added": 0
       },
       "changes": [
+        {
+          "kind": "up",
+          "id": "113",
+          "name": "物件買進め確認係",
+          "from": "設計中",
+          "to": "製作中"
+        },
+        {
+          "kind": "up",
+          "id": "115",
+          "name": "修繕進捗要約係",
+          "from": "候補",
+          "to": "運用"
+        },
+        {
+          "kind": "up",
+          "id": "317",
+          "name": "コメント起動係",
+          "from": "設計中",
+          "to": "運用"
+        },
+        {
+          "kind": "up",
+          "id": "318",
+          "name": "Todoist消化係（仮）",
+          "from": "設計中",
+          "to": "運用確認"
+        },
+        {
+          "kind": "up",
+          "id": "319",
+          "name": "アプリ安全点検係（仮）",
+          "from": "設計中",
+          "to": "運用"
+        },
+        {
+          "kind": "up",
+          "id": "613",
+          "name": "Zaim鮮度・二重取込係",
+          "from": "製作中",
+          "to": "運用"
+        },
+        {
+          "kind": "up",
+          "id": "615",
+          "name": "円動向報告係",
+          "from": "設計中",
+          "to": "運用確認"
+        },
+        {
+          "kind": "up",
+          "id": "817",
+          "name": "UIUX磨き係",
+          "from": "設計中",
+          "to": "運用"
+        },
+        {
+          "kind": "created",
+          "id": "bot:999",
+          "name": "アルテイシア",
+          "from": "",
+          "to": "運用",
+          "group": "orca_bot"
+        }
+      ],
+      "flow_added": [],
+      "total": 50
+    },
+    {
+      "week_start": "2026-12-14",
+      "week_end": "2026-12-20",
+      "counts": {
+        "created": 2,
+        "up": 2,
+        "down": 0,
+        "stopped": 1,
+        "resumed": 0,
+        "removed": 0,
+        "flow_added": 0
+      },
+      "changes": [
+        {
+          "kind": "up",
+          "id": "111",
+          "name": "パートナー連絡整理係",
+          "from": "運用確認",
+          "to": "運用"
+        },
+        {
+          "kind": "stopped",
+          "id": "112",
+          "name": "LINE同期監視係",
+          "from": "候補",
+          "to": "停止",
+          "reason": "111へ統合 2026-12-19"
+        },
         {
           "kind": "up",
           "id": "514",
@@ -640,22 +736,6 @@
       "changes": [],
       "flow_added": [],
       "total": 35
-    },
-    {
-      "week_start": "2026-09-28",
-      "week_end": "2026-10-04",
-      "counts": {
-        "created": 0,
-        "up": 0,
-        "down": 0,
-        "stopped": 0,
-        "resumed": 0,
-        "removed": 0,
-        "flow_added": 0
-      },
-      "changes": [],
-      "flow_added": [],
-      "total": 0
     }
   ]
 }
