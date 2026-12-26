@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""星取表（アイテム607）の出来事を残す書き口。kurashift_re_deal_events に足すだけ（物件の段階は変えない）。
+"""星取表（アイテム607）の出来事を残す書き口。kurashift_re_deal_events に足す。
+物件の行を直すのは --fix-row（問合せまわり）と owner-said --pass（見送り）を付けた時だけ。
 
 画面は Jarvis ダッシュボードの /hoshitori。ここに残した出来事から○×を毎回組み立てる（表は持たない）。
 
@@ -19,6 +20,7 @@
   offer-made     指値・買付を出した（offer_made）   --amount-man 250  （--basis に了承の根拠）
   owner-said     松野さんの一言（owner_said）       --words 言葉そのまま [--step 段 --mark ok|partial|ng|none]
                                                    [--next 次の一手 --owner 担当 --due 2026-01-09]
+                                                   [--pass 松野さんが見送ると決めた: 物件の行も見送りにして進行中から外す]
   consult-none   購入相談を送っていないと確かめた
   deskcheck      机上の確認（5項目）  --item land=ok --item road=partial:道路の種別が未確認 …
                  項目: land 土地値 / hazard 災害の区域 / rent 家賃と利回り / repair 修繕の見込み / road 接道と再建築
@@ -324,6 +326,40 @@ def fix_reply_row(deal: dict[str, Any], *, dry_run: bool) -> dict[str, Any]:
             "applied": change and not dry_run}
 
 
+def pass_row(deal: dict[str, Any], *, by: str, at: str, dry_run: bool) -> dict[str, Any]:
+    """松野さんが見送ると決めた物件の行を見送りにする（status と段階）。画面の「ゲートで見送り」と同じ形。
+
+    届いた返事の印（has_reply）は事実なので残す。返事待ちのままなら none にする。summary_json は列に合わせる。
+    """
+    sj = deal.get("summary_json") if isinstance(deal.get("summary_json"), dict) else {}
+    before = {"status": deal.get("status"), "stage": deal.get("stage"), "inquiry_status": deal.get("inquiry_status"),
+              "summary_json.inquiry_status": sj.get("inquiry_status")}
+    inquiry = deal.get("inquiry_status")
+    if inquiry == "awaiting_reply":
+        inquiry = "none"
+    gate = sj.get("property_gate") if isinstance(sj.get("property_gate"), dict) else {}
+    new_sj = {**sj, "property_gate": gate if gate.get("decision") == "no"
+              else {**gate, "decision": "no", "at": at, "source": "hoshitori_owner_said"}}
+    new_sj.setdefault("auto_pass_reason", "property_gate_no")
+    if "inquiry_status" in sj:
+        new_sj["inquiry_status"] = inquiry
+    after = {"status": "passed", "stage": "passed", "inquiry_status": inquiry,
+             "summary_json.inquiry_status": new_sj.get("inquiry_status")}
+    patch: dict[str, Any] = {}
+    if deal.get("status") != "passed":
+        patch["status"] = "passed"
+    if inquiry != deal.get("inquiry_status"):
+        patch["inquiry_status"] = inquiry
+    if new_sj != sj:
+        patch["summary_json"] = new_sj
+    if not dry_run:
+        if patch:
+            _rest("PATCH", "kurashift_re_deals", {"id": f"eq.{deal['id']}"},
+                  {**patch, "updated_at": datetime.now(timezone.utc).isoformat()}, prefer="return=minimal")
+        set_stage(deal["id"], "passed", actor=by, note="owner-said --pass")
+    return {"before": before, "after": after, "applied": not dry_run}
+
+
 # ---------------------------------------------------------------- CLI
 
 
@@ -357,6 +393,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--next")
     p.add_argument("--owner")
     p.add_argument("--due")
+    p.add_argument("--pass", dest="pass_deal", action="store_true")
     cmd("consult-none")
     p = cmd("deskcheck")
     p.add_argument("--item", action="append", default=[], required=True)
@@ -479,6 +516,8 @@ def main(argv: list[str] | None = None) -> int:
             fixed = (fix_reply_row(deal, dry_run=a.dry_run) if a.cmd == "inquiry-reply"
                      else fix_inquiry_row(deal, at, by=a.by, dry_run=a.dry_run))
             print(json.dumps(fixed, ensure_ascii=False))
+        if getattr(a, "pass_deal", False):
+            print(json.dumps(pass_row(deal, by=a.by, at=at, dry_run=a.dry_run), ensure_ascii=False))
     except (StageError, OSError) as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1
