@@ -28,6 +28,24 @@
 # =============================================================
 set -euo pipefail
 
+# 実体化: launchd 配下はオンラインのみのファイルの実体化が既定で無効で、写し先の上書きが
+#   "Resource deadlock avoided" になる（12/6〜12/20 に毎回 700 件近く飛ばした原因）。
+#   mac_to_onedrive_backup.sh と同じく、有効にしてから自分を起動し直す（子の cp にも引き継がれる）。
+MATERIALIZE="${0:A:h}/macos_materialize_dataless.py"
+if [[ -n "${JARVIS_MIRROR_REEXEC:-}" ]]; then
+  unset JARVIS_MIRROR_REEXEC
+elif [[ "$OSTYPE" == darwin* && -f "$MATERIALIZE" ]]; then
+  export JARVIS_MIRROR_REEXEC=1
+  exec /usr/bin/python3 "$MATERIALIZE" /bin/zsh "${0:A}" "$@"
+fi
+
+# 試験用の上書き: JARVIS_MIRROR_CP（cp の場所）・JARVIS_MIRROR_TRIES・_RETRY_WAIT・_LOCK_MAX・_GIVEUP_RUN
+CP="${JARVIS_MIRROR_CP:-/bin/cp}"
+TRIES="${JARVIS_MIRROR_TRIES:-3}"            # ロックの失敗だけを、全部で何回試すか
+RETRY_WAIT="${JARVIS_MIRROR_RETRY_WAIT:-60}" # やり直すまでの秒
+LOCK_MAX="${JARVIS_MIRROR_LOCK_MAX:-10}"     # 最後まで飛ばした数がこれを越えたら失敗（終了コード1）
+GIVEUP_RUN="${JARVIS_MIRROR_GIVEUP_RUN:-20}" # この数だけ続けて失敗したら、その回は残りを試さない
+
 REPO_DIR="${HOME}/git-repos"
 ONEDRIVE_ROOT="${HOME}/Library/CloudStorage/OneDrive-個人用"
 DEST="${ONEDRIVE_ROOT}/999_ドキュメント/git-repos_code_mirror"
@@ -211,46 +229,44 @@ if [[ "$APPLY" -eq 0 ]]; then
 fi
 
 # ---- 7. 適用 --------------------------------------------------
-# OneDrive の同期中ファイルは cp が "Resource deadlock avoided" で失敗する（クラウド側だけの実体の上書きは
-# "Operation timed out"。OneDrive アプリ停止時に出る）。同じ「OneDrive 側の都合」として扱う。
-# ロックの失敗だけ飛ばして続け、最後に飛ばした数を出す（1 回だけ待って再試行）。
-# 全部飛ばした・ロック以外のエラーがあった時だけ失敗にする。
+# 写し先が「オンラインのみ」(dataless) だと、launchd の回は cp が "Resource deadlock avoided" で必ず失敗する
+# （実体化が既定で無効なため。上の「実体化」で直した・2026-12-26 に実物で再現）。
+# 同期中・OneDrive アプリ停止時の "Operation timed out" も含め、OneDrive 側の都合は間をあけて数回やり直す。
+# 続けて失敗した時は OneDrive 自体が応えていないとみて、その回は残りを試さず次の回へ送る（1件ごとの待ちで何時間もかけない）。
 mkdir -p "$DEST"
-typeset -i n_copied=0 n_locked=0 n_other=0
-: > "$tmp/locked.txt"
+typeset -i n_copied=0 n_locked=0 n_other=0 n_try=1 n_run=0
 cp_one() {  # $1=相対パス。stderr を $tmp/cp.err に残す
   mkdir -p "${DEST}/${1:h}" 2>"$tmp/cp.err" && \
-    cp -pP "${REPO_DIR}/${1}" "${DEST}/${1}" 2>>"$tmp/cp.err"
+    "$CP" -pP "${REPO_DIR}/${1}" "${DEST}/${1}" 2>>"$tmp/cp.err"
 }
-while IFS= read -r f; do
-  if cp_one "$f"; then
-    n_copied+=1
-  elif grep -qE 'Resource deadlock avoided|Operation timed out' "$tmp/cp.err"; then
-    print -r -- "$f" >> "$tmp/locked.txt"
-  else
-    n_other+=1
-    [[ "$n_other" -le 5 ]] && print -u2 "[mirror][ERROR] cp 失敗（ロック以外）: ${f}: $(head -c 200 "$tmp/cp.err")"
-  fi
-done < <(cat "$tmp/new.txt" "$tmp/upd.txt")
-
-if [[ -s "$tmp/locked.txt" ]]; then
-  sleep 20
-  : > "$tmp/locked2.txt"
+cat "$tmp/new.txt" "$tmp/upd.txt" > "$tmp/todo.txt"
+while true; do
+  : > "$tmp/locked.txt"
+  n_run=0
   while IFS= read -r f; do
-    if cp_one "$f"; then
+    if [[ "$n_run" -ge "$GIVEUP_RUN" ]]; then
+      print -r -- "$f" >> "$tmp/locked.txt"
+    elif cp_one "$f"; then
       n_copied+=1
+      n_run=0
     elif grep -qE 'Resource deadlock avoided|Operation timed out' "$tmp/cp.err"; then
-      print -r -- "$f" >> "$tmp/locked2.txt"
+      print -r -- "$f" >> "$tmp/locked.txt"
+      n_run+=1
     else
       n_other+=1
+      n_run=0
       [[ "$n_other" -le 5 ]] && print -u2 "[mirror][ERROR] cp 失敗（ロック以外）: ${f}: $(head -c 200 "$tmp/cp.err")"
     fi
-  done < "$tmp/locked.txt"
-  mv "$tmp/locked2.txt" "$tmp/locked.txt"
-fi
-n_locked=$(wc -l < "$tmp/locked.txt" | tr -d ' ')
+  done < "$tmp/todo.txt"
+  n_locked=$(wc -l < "$tmp/locked.txt" | tr -d ' ')
+  [[ "$n_locked" -eq 0 || "$n_try" -ge "$TRIES" ]] && break
+  print -- "[mirror] ${n_try}回目: ロックで ${n_locked} 件残った。${RETRY_WAIT}秒待ってやり直す"
+  sleep "$RETRY_WAIT"
+  mv "$tmp/locked.txt" "$tmp/todo.txt"
+  n_try+=1
+done
 if [[ "$n_locked" -gt 0 ]]; then
-  print -- "[mirror] ロックで飛ばした: ${n_locked} 件（OneDrive 同期中。次回に回す）"
+  print -- "[mirror] ロックで飛ばした: ${n_locked} 件（${n_try}回試した。次回に回す）"
   sed 's/^/           ~ /' "$tmp/locked.txt" | head -5
 fi
 if [[ "$n_other" -gt 0 ]]; then
@@ -267,6 +283,11 @@ done < "$tmp/del.txt"
 
 find "$DEST" -type d -empty -delete 2>/dev/null || true
 
+# 大量に飛ばした回は成功にしない。印（updated）も書き換えず、最後に写し切れた日が残るようにする
+if [[ "$n_locked" -gt "$LOCK_MAX" ]]; then
+  die "ロックで飛ばした数が多すぎます: ${n_locked} 件（許容 ${LOCK_MAX} 件）。写し切れていません"
+fi
+
 cat > "${DEST}/${MARKER}" <<EOF
 Jarvis repo mirror (sparse, no .git)
 source : ${REPO_DIR}
@@ -275,4 +296,4 @@ files  : ${n_keep}
 note   : コードの正は GitHub。秘密は age。ここは疎コピー。
 EOF
 
-print -- "[mirror] 結果      : 適用完了（新規 ${n_new} / 更新 ${n_upd} / 削除 ${n_del} / ロックで飛ばした ${n_locked}）"
+print -- "[mirror] 結果      : 適用完了（写した ${n_copied} / 新規 ${n_new} / 更新 ${n_upd} / 削除 ${n_del} / ロックで飛ばした ${n_locked}）"
