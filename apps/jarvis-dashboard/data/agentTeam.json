@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-26T20:46:39+09:00",
+  "updated": "2026-12-27T01:27:12+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -8432,7 +8432,7 @@
       "tool_fit": "A",
       "tool_notes": "受け入れ確認",
       "note": "",
-      "summary": "|",
+      "summary": "画面が元のデータと合っているかの点検（今は読むだけの試運転）",
       "flow_summary": "",
       "builder_tag": "",
       "mixup_kind": "",
@@ -8446,36 +8446,36 @@
         "methods": [
           {
             "name": "チャット・検索",
-            "level": "",
+            "level": "○",
             "detail": ""
           },
           {
             "name": "外部連携（API/MCP）",
-            "level": "",
-            "detail": ""
+            "level": "○",
+            "detail": "GitHub の配備を読むだけ（gh）"
           },
           {
             "name": "CLI",
-            "level": "",
-            "detail": ""
+            "level": "○",
+            "detail": "git・試運転スクリプト"
           },
           {
             "name": "ブラウザ",
-            "level": "",
-            "detail": ""
+            "level": "×",
+            "detail": "画面は開かない（Q2 未決）"
           },
           {
             "name": "画面操作",
-            "level": "",
+            "level": "×",
             "detail": ""
           }
         ],
-        "methods_filled": false,
+        "methods_filled": true,
         "env_keys": [],
         "site_logins": [],
         "site_logins_summary": "なし",
         "has_site_logins": false,
-        "human_gate": "お金・外に出す・消す。その他:",
+        "human_gate": "お金・外に出す・消す。食い違いが誤りか仕様の変更か。",
         "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
         "source": "claude+permissions_yaml"
       },
@@ -8483,16 +8483,9 @@
         "trigger_kinds": [
           {
             "id": "human",
-            "on": false,
-            "detail": "人が頼む",
-            "raw": "人が頼む"
-          },
-          {
-            "id": "human",
             "on": true,
-            "detail": "依頼時",
-            "raw": "",
-            "from_registry": true
+            "detail": "人が頼む（今はこれだけ。自動で動かすかは未決＝flow.json の Q1）",
+            "raw": "人が頼む（今はこれだけ。自動で動かすかは未決＝flow.json の Q1）"
           },
           {
             "id": "schedule",

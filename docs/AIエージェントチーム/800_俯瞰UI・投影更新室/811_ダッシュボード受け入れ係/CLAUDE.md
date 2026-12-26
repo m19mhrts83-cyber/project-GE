@@ -17,12 +17,12 @@
 
 ## 1. 役割
 
-- やること:
-- やらないこと:
+- やること: Jarvis ダッシュボードの本番に出ている画面用データが main の正本と合っているかを点検し、食い違いを記録する（今は `/agent-team` の社員一覧と工程表・読むだけの試運転）。
+- やらないこと: 画面や元データを直す・ログイン・送信・削除・本番 DB の変更。更新と鮮度の見張りは 814（Jarvisダッシュボード更新係）の役目。
 
 ## 2. 動き出す合図（4種のいずれか）
 
-- [ ] 人が頼む
+- [x] 人が頼む（今はこれだけ。自動で動かすかは未決＝flow.json の Q1）
 - [ ] 時間（スケジュール）: （例: 毎朝9時）
 - [ ] 何かが届いたら（イベント）:
 - [ ] 変化・失敗を見回ったら:
@@ -31,13 +31,13 @@
 
 | 方法 | 使う？ | 内容 |
 |---|---|---|
-| チャット・検索 | | |
-| 外部連携（API/MCP） | | |
-| CLI | | |
-| ブラウザ | | |
-| 画面操作 | | |
+| チャット・検索 | ○ | |
+| 外部連携（API/MCP） | ○ | GitHub の配備を読むだけ（gh） |
+| CLI | ○ | git・試運転スクリプト |
+| ブラウザ | × | 画面は開かない（Q2 未決） |
+| 画面操作 | × | |
 
-**人が確かめる（必須）**: お金・外に出す・消す。その他:
+**人が確かめる（必須）**: お金・外に出す・消す。食い違いが誤りか仕様の変更か。
 
 ## 4. 報告先
 
@@ -60,17 +60,26 @@
 
 ## 5. 成果物の置き場
 
-- このフォルダ内: `logs/` など
-- 外部正本: （OneDrive / git-repos パス）
+- `~/git-repos/.jarvis_state/811/`（trial.log・runs/・latest.json。リポの外）
+- 未決の問い Q1〜Q6: [`flow.md`](./flow.md)
 
-## 6. 作業手順（チェックリスト）
+## 6. 作業手順（試運転・読むだけ）
 
-1.
-2.
-3. 報告を Slack に送る
+```bash
+cd ~/git-repos
+python3 scripts/jarvis_dashboard_acceptance_811.py trial              # 本番の配備と main を突き合わせる
+python3 scripts/jarvis_dashboard_acceptance_811.py trial --no-remote  # 問い合わせない（partial になる）
+python3 scripts/jarvis_dashboard_acceptance_811.py trial --sample     # 架空の値
+python3 scripts/jarvis_dashboard_acceptance_811.py status
+python3 -m unittest scripts/tests/test_dashboard_acceptance_811.py
+```
+
+- 食い違いは **failed**（終了コード1）、読めない所は **partial**（OK にしない）。
+- 停止: `JARVIS_DASHBOARD_TRIAL_811_DISABLE=1`。`--apply`・`--post` は無い。
+- 30分の配備待ちの猶予は仮置き。
 
 ## 7. 改善ログ
 
 | 日付 | 変更 |
 |---|---|
-| | |
+| 2026-12-27 | 読むだけの試運転 `jarvis_dashboard_acceptance_811.py` とテストを追加。flow.json を実物で埋め直し（Q1〜Q6 未決） |
