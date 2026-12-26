@@ -2,6 +2,13 @@
 """806 神大家AI推進: 送信下書きを Chatwork ルームへ POST し、やり取り.md に追記する。
 
 複数ルーム紐付け時は --room で送信先を明示する（未指定はエラー）。
+
+添付（2026-12-23）: パートナーフォルダの 3.送信添付/（無ければ 送信添付/）に置いたファイルを、
+本文の後に同じ部屋へ1ファイル1件で送る（chatwork_attachments.py）。送ったファイルは
+送信添付(過去)/YYYY-MM-DD/ へ移し、5.やり取り.md に添付のファイル名も残す。添付が無ければ本文だけ。
+1ファイル 5MB を超える・空のファイルがある時は、何も送らずに止める。
+送る前の確認は --dry-run（送り先・本文・添付の一覧を出すだけで、送信も移動もしない）。
+他のパートナーは --folder P8xx_… で同じ形で使える（chatwork_room_id が1つならそのまま、複数なら --room-id）。
 """
 from __future__ import annotations
 
@@ -19,6 +26,16 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from yoritoori_send import parse_draft, base_path, contact_path, trigger_editor_save_all  # noqa: E402
+from chatwork_attachments import (  # noqa: E402
+    AttachmentError,
+    attach_dir_for,
+    attachment_record_line,
+    check_attachments,
+    collect_attachments,
+    describe_plan,
+    move_sent_files,
+    send_with_attachments,
+)
 from yoritoori_utils import (  # noqa: E402
     YORITOORI_FILENAME,
     default_yoritoori_base_dir,
@@ -92,8 +109,13 @@ def _chatwork_channel_label(room_name: str) -> str:
     return "Chatwork"
 
 
-def resolve_room(partner: dict, *, room: str | None, room_id: str | None) -> tuple[str, str]:
-    """(room_id, room_name) を返す。複数ルームで未指定なら SystemExit。"""
+def resolve_room(
+    partner: dict, *, room: str | None, room_id: str | None, folder: str = FOLDER_806
+) -> tuple[str, str]:
+    """(room_id, room_name) を返す。複数ルームで未指定なら SystemExit。
+
+    --room の別名（meguro 等）は 806 専用。他のパートナーは表示名の部分一致か --room-id。
+    """
     room_ids = _normalize_room_ids(partner.get("chatwork_room_id"))
     names = _room_name_map(partner)
 
@@ -101,7 +123,7 @@ def resolve_room(partner: dict, *, room: str | None, room_id: str | None) -> tup
     # 送信できてしまうと誤送信につながるため、空なら送信しない。
     if not room_ids:
         print(
-            f"エラー: {FOLDER_806} の chatwork_room_id が連絡先一覧.yaml に登録されていません。"
+            f"エラー: {folder} の chatwork_room_id が連絡先一覧.yaml に登録されていません。"
             " 先に登録してから再実行してください。",
             file=sys.stderr,
         )
@@ -110,13 +132,15 @@ def resolve_room(partner: dict, *, room: str | None, room_id: str | None) -> tup
     if room_id:
         rid = str(room_id).strip()
         if rid not in room_ids:
-            print(f"エラー: room_id={rid} は 806 の登録ルームではありません。", file=sys.stderr)
+            print(f"エラー: room_id={rid} は {folder} の登録ルームではありません。", file=sys.stderr)
             sys.exit(1)
         return rid, names.get(rid, rid)
 
     if room:
         key = room.strip()
-        rid = ROOM_ALIASES.get(key) or ROOM_ALIASES.get(key.lower())
+        rid = None
+        if folder == FOLDER_806:
+            rid = ROOM_ALIASES.get(key) or ROOM_ALIASES.get(key.lower())
         if not rid:
             # 表示名の部分一致
             for registered_id, label in names.items():
@@ -131,7 +155,7 @@ def resolve_room(partner: dict, *, room: str | None, room_id: str | None) -> tup
             )
             sys.exit(1)
         if rid not in room_ids:
-            print(f"エラー: room_id={rid} は 806 の登録ルームではありません。", file=sys.stderr)
+            print(f"エラー: room_id={rid} は {folder} の登録ルームではありません。", file=sys.stderr)
             sys.exit(1)
         return rid, names.get(rid, rid)
 
@@ -155,6 +179,7 @@ def append_chatwork_block(
     body: str,
     *,
     room_name: str = "",
+    attachment_names: list[str] | None = None,
 ) -> None:
     md_path = base_path / folder_path / YORITOORI_FILENAME
     if not md_path.exists():
@@ -163,11 +188,15 @@ def append_chatwork_block(
     summary = make_summary(body, max_len=50)
     subject_block = f"**件名**: {subject}\n" if subject else ""
     channel = _chatwork_channel_label(room_name)
+    attach_line = attachment_record_line(attachment_names or [])
+    if not body.strip() and attach_line:
+        summary = "添付だけを送信"
+    attach_block = f"\n\n{attach_line}" if attach_line else ""
     block = f"""
 
 ### {date_str}｜{partner_name}｜自分から送信（{channel}）｜{summary}
 
-{subject_block}{body}
+{subject_block}{body}{attach_block}
 
 ---
 """
@@ -177,65 +206,116 @@ def append_chatwork_block(
     md_path.write_text(content, encoding="utf-8")
 
 
+def _room_kind(room_id: str) -> str:
+    return "グループ" if room_id == ROOM_ALIASES["group"] else "個人チャット"
+
+
 def main():
-    parser = argparse.ArgumentParser(description=f"{FOLDER_806} の Chatwork 送信")
+    parser = argparse.ArgumentParser(description="パートナーの Chatwork 送信（本文＋送信添付フォルダのファイル）")
     parser.add_argument(
         "--room",
-        help="送信先: meguro=目黒 啓太（1:1）, group=スクール運営, watabe=渡部 拓哉（1:1）",
+        help="送信先（806）: meguro=目黒 啓太（1:1）, group=スクール運営, watabe=渡部 拓哉（1:1）",
     )
-    parser.add_argument("--room-id", help="room_id を直接指定（上級者用）")
+    parser.add_argument("--room-id", help="room_id を直接指定（上級者用・806 以外で部屋が複数の時）")
+    parser.add_argument("--folder", default=FOLDER_806, help=f"パートナーフォルダ名（既定 {FOLDER_806}）")
+    parser.add_argument("--dry-run", action="store_true", help="送り先・本文・添付の一覧を出すだけ（送らない・動かさない）")
+    parser.add_argument(
+        "--files-only",
+        action="store_true",
+        help="本文は送らず、送信添付フォルダのファイルだけ送る（添付の送信が途中で止まった時の続き）",
+    )
     args = parser.parse_args()
 
     load_env()
     token = os.environ.get("CHATWORK_API_TOKEN", "").strip()
-    if not token:
+    if not token and not args.dry_run:
         print("エラー: CHATWORK_API_TOKEN が .env にありません。", file=sys.stderr)
         sys.exit(1)
 
     cfg = yaml.safe_load(contact_path.read_text(encoding="utf-8"))
     partner = next(
-        (p for p in cfg.get("partners", []) if p.get("folder") == FOLDER_806),
+        (p for p in cfg.get("partners", []) if p.get("folder") == args.folder),
         None,
     )
     if not partner:
-        print(f"エラー: {FOLDER_806} が連絡先一覧にありません。", file=sys.stderr)
+        print(f"エラー: {args.folder} が連絡先一覧にありません。", file=sys.stderr)
         sys.exit(1)
 
-    room_id, room_name = resolve_room(partner, room=args.room, room_id=args.room_id)
+    room_id, room_name = resolve_room(partner, room=args.room, room_id=args.room_id, folder=args.folder)
 
     folder_path = partner["folder"]
     partner_name = partner["name"]
-    draft_path = base_path / folder_path / "4.送信下書き.txt"
+    partner_dir = base_path / folder_path
+    draft_path = partner_dir / "4.送信下書き.txt"
     if not trigger_editor_save_all():
-        print(
-            "エラー: Cursor の「すべて保存」に失敗しました。Cursor を前面にして再実行してください。",
-            file=sys.stderr,
-        )
+        msg = "Cursor の「すべて保存」に失敗しました。Cursor を前面にして再実行してください。"
+        if not args.dry_run:
+            print(f"エラー: {msg}", file=sys.stderr)
+            sys.exit(1)
+        print(f"警告: {msg}（--dry-run なので続けます。保存前の内容かもしれません）", file=sys.stderr)
+
+    subject, body = ("", "") if args.files_only else parse_draft(draft_path)
+    attach_dir = attach_dir_for(partner_dir)
+    files = collect_attachments(attach_dir)
+    if args.files_only and not files:
+        print(f"エラー: --files-only ですが、送信添付フォルダにファイルがありません: {attach_dir}", file=sys.stderr)
         sys.exit(1)
-    subject, body = parse_draft(draft_path)
-    if not body.strip():
-        print("エラー: 送信下書きが空です。", file=sys.stderr)
+    if not args.files_only and not body.strip():
+        if not args.dry_run:
+            print("エラー: 送信下書きが空です。", file=sys.stderr)
+            sys.exit(1)
+        print("警告: 送信下書きが空です（このままでは送れません。--dry-run なので一覧だけ出します）。", file=sys.stderr)
+    try:
+        check_attachments(files)
+    except AttachmentError as e:
+        print(f"エラー: {e}。何も送っていません（大きいファイルはリンクで共有してください）。", file=sys.stderr)
         sys.exit(1)
 
-    url = f"https://api.chatwork.com/v2/rooms/{room_id}/messages"
-    r = requests.post(
-        url,
-        headers={"X-ChatWorkToken": token},
-        data={"body": body},
-        timeout=60,
-    )
-    if not r.ok:
-        print(f"Chatwork API エラー: {r.status_code} {r.text}", file=sys.stderr)
-        sys.exit(1)
-
-    append_chatwork_block(folder_path, partner_name, subject, body, room_name=room_name)
-    # 送った文はやり取り.mdに移したので、下書きは空にする（同じ文の二重送信も防ぐ）
-    draft_path.write_text("", encoding="utf-8")
     label = room_name or room_id
-    kind = "グループ" if room_id == ROOM_ALIASES["group"] else "個人チャット"
+    kind = _room_kind(room_id)
+    if args.dry_run:
+        print("【送信前の確認（--dry-run）: まだ何も送っていません】")
+        print(describe_plan(room_label=label, room_kind=kind, room_id=room_id, body=body, files=files, files_only=args.files_only))
+        print(f"添付フォルダ: {attach_dir}")
+        return
+
+    res = send_with_attachments(requests, token, room_id, body, files, files_only=args.files_only)
+    sent_names = [p.name for p in res.sent_files]
+    if res.message_sent or res.sent_files:
+        append_chatwork_block(
+            folder_path, partner_name, subject, body, room_name=room_name, attachment_names=sent_names
+        )
+        moved_to = move_sent_files(partner_dir, res.sent_files)
+    else:
+        moved_to = None
+    if res.message_sent:
+        # 送った文はやり取り.mdに移したので、下書きは空にする（同じ文の二重送信も防ぐ）
+        draft_path.write_text("", encoding="utf-8")
+
     # 送信報告には送り先（グループか個人か）を必ず書く（2026-11-20: 個人チャットを見て「届いていない」と誤解した件）
-    print(f"Chatwork へ送信しました。送り先: {kind}「{label}」（room_id={room_id}）。5.やり取り.md に追記し、送信下書きを空にしました。")
-    print(r.json())
+    if not res.ok:
+        print(f"エラー: {res.error}", file=sys.stderr)
+        if res.message_sent or res.sent_files:
+            done = ("本文" if res.message_sent else "") + (f"・添付 {len(sent_names)} 件" if sent_names else "")
+            print(
+                f"送り先: {kind}「{label}」（room_id={room_id}）には {done.strip('・')} まで送り、5.やり取り.md に記録しました。"
+                " 残りの添付は送信添付フォルダに残っています。直したら --files-only で続きを送ってください。",
+                file=sys.stderr,
+            )
+        else:
+            print("何も送っていません。", file=sys.stderr)
+        sys.exit(1)
+
+    parts = ["本文"] if res.message_sent else []
+    if sent_names:
+        parts.append(f"添付 {len(sent_names)} 件（{', '.join(sent_names)}）")
+    tail = "5.やり取り.md に追記し、"
+    tail += "送信下書きを空にしました。" if res.message_sent else "送信下書きはそのままです。"
+    if moved_to:
+        tail += f" 添付は {moved_to.parent.name}/{moved_to.name}/ へ移しました。"
+    print(f"Chatwork へ {' と '.join(parts)} を送信しました。送り先: {kind}「{label}」（room_id={room_id}）。{tail}")
+    if res.message_id:
+        print({"message_id": res.message_id})
 
 
 if __name__ == "__main__":

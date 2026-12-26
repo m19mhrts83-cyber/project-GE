@@ -60,7 +60,7 @@ def load_persisted_refresh() -> str:
             .maybe_single()
             .execute()
         )
-        data = r.data
+        data = r.data if r is not None else None  # 0 件は None（maybe_single）
         if isinstance(data, dict):
             v = data.get("value")
             return v.strip() if isinstance(v, str) else ""

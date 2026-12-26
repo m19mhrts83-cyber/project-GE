@@ -15,12 +15,36 @@ Jarvis: 夜間メールトリアージ（パートナー + admin Gmail 全般）
   python scripts/jarvis_night_triage.py --lane general --skip-fetch --limit 5
   python scripts/jarvis_night_triage.py --apply-draft 12
   python scripts/jarvis_night_triage.py --send-gmail 12   # general のみ・承認後
-  # LLM（非推奨・課金）: --allow-llm --engine gemini
+  # LLM（定額AI・Mac）: --allow-llm --engine gemini  ※ 2026-12-13 から engine=gemini は jarvis_flat_ai（従量の Gemini は呼ばない）
+  python scripts/jarvis_night_triage.py --dry-run --skip-fetch --no-gui   # 画面なしで中身だけ確かめる
+
+目的: パートナーと admin Gmail の未返信を拾い、本人が朝に見るキュー（ダッシュボード）へ並べる。
+起動: Mac の launchd（夜間）から。手動は上の「使い方」。
+
+設定（環境変数が先、無ければ .env.jarvis_private。名前の見本は config/personal.example.env・値はリポに書かない）:
+  OWNER_NAME / PERSONAL_NAME / COMPANY_NAME  判定・下書きプロンプトの本人名・署名、チャットの「自分の発言」判定
+  JARVIS_SELF_SPEAKER_NAMES                   「自分」とみなす発言者名（カンマ区切り。無ければ上の3つから作る）
+  YORITOORI_BASE_PATH                         パートナー相談フォルダ（5.やり取り.md の置き場）
+  JARVIS_ONEDRIVE_ROOT                        OneDrive の根（無ければ ~/Library/CloudStorage/OneDrive-個人用）
+  JARVIS_PYTHON_MAC                           取込スクリプトを動かす Python（無ければ ~/selenium_env/venv/bin/python）
+  JARVIS_NIGHT_TRIAGE_LOG_DIR                 実行ログ（無ければ ~/Library/Logs/jarvis_night_triage）
+  JARVIS_TRIAGE_DASHBOARD_LABEL               ローカル画面の launchd ラベル（任意）
+  JARVIS_NIGHT_TRIAGE_NO_GUI=1                通知・ブラウザ起動をしない（--no-gui と同じ）
+  PARTNER_CONTACTS_PRIVATE_JSON ほか          既存の設定（apps/jarvis-dashboard/config/partner_contacts.private.example.json）
+
+出力: .jarvis_state/night_triage/queue.json（キュー）、同 config.json（任意の動作設定）、
+  ログは JARVIS_NIGHT_TRIAGE_LOG_DIR。--dry-run は取込・既読化・キュー保存・送信をしない。
+
+画面なし: このスクリプトは Selenium・ブラウザ操作を使わない（取込の gmail_to_yoritoori.py も Gmail API）。
+  画面に頼るのは macOS の通知（osascript）とダッシュボードを開く open／launchctl だけで、
+  --no-gui か Mac 以外では自動で飛ばす。Keychain は読まないのでロック解除も要らない。
+  ただし --allow-llm の定額AI（jarvis_flat_ai）・cursor-agent は各 CLI のログイン状態に依存する（Mac 専用）。
 """
 from __future__ import annotations
 
+from jarvis_mail_full_text import body_metadata
+
 import argparse
-import fcntl
 import hashlib
 import json
 import os
@@ -44,51 +68,50 @@ REPO = Path(__file__).resolve().parents[1]
 STATE_DIR = REPO / ".jarvis_state" / "night_triage"
 
 
-T3_LOCK_PATH = STATE_DIR / "mail_action_t3.lock"
+def run_mail_action_slack(ma: Path) -> subprocess.CompletedProcess:
+    """T3（116 の #consult 投稿）。同時起動の直列化は ma 側が持つ（ここではロックしない）。
 
-
-def run_mail_action_slack_locked(
-    ma: Path, *, lock_path: Path | None = None, runner: Any = None
-) -> subprocess.CompletedProcess | None:
-    """T3（116 の #consult 投稿）を同時に1本だけ走らせる。
-
-    RunAtLoad や定刻の重なりで night_triage が2本同時に走っても、digest の重複防止
-    （check-then-act）をすり抜けて2通出さないよう flock で直列化する（2026-11-25）。
-    取れなければ None（別の本が投稿中）。プロセスが落ちれば OS がロックを外す。
+    timeout は ma 側のロック待ち（120秒）＋投稿の時間より長くする。
     """
-    path = lock_path or T3_LOCK_PATH
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = open(path, "a+", encoding="utf-8")
-    try:
-        try:
-            fcntl.flock(fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            return None
-        run = runner or subprocess.run
-        return run(
-            [sys.executable, str(ma), "--from-triage", "--limit", "5"],
-            cwd=str(REPO),
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-    finally:
-        fd.close()
+    return subprocess.run(
+        [sys.executable, str(ma), "--from-triage", "--limit", "5"],
+        cwd=str(REPO),
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+
+
 QUEUE_PATH = STATE_DIR / "queue.json"
 CONFIG_PATH = STATE_DIR / "config.json"
-LOG_DIR = Path.home() / "Library" / "Logs" / "jarvis_night_triage"
 MANUAL_DIR = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
-PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
 
-ONEDRIVE_PARTNER = (
-    Path.home()
-    / "Library/CloudStorage/OneDrive-個人用/215_神・大家さん倶楽部"
-    / "C2_ルーティン作業/26_パートナー社への相談"
-)
 # Graph 相対パス（jarvis_onedrive_graph / GHA 共用）
 PARTNER_BASE_REL = (
     "215_神・大家さん倶楽部/C2_ルーティン作業/26_パートナー社への相談"
 )
+
+
+def _setting(key: str) -> str:
+    """環境変数 → .env.jarvis_private の順に読む（jarvis_personal_config と同じ読み方）。"""
+    try:
+        from jarvis_personal_config import personal_value  # noqa: PLC0415
+
+        return (personal_value(key) or "").strip()
+    except Exception:  # noqa: BLE001 — 読めない時は環境変数だけ
+        return (os.environ.get(key) or "").strip()
+
+
+def _path_setting(key: str, default: Path) -> Path:
+    v = _setting(key)
+    return Path(v).expanduser() if v else default
+
+
+# 決め打ちのパスは設定（環境変数／.env.jarvis_private）で差し替えられる。無ければ従来の置き場。
+LOG_DIR = _path_setting("JARVIS_NIGHT_TRIAGE_LOG_DIR", Path.home() / "Library" / "Logs" / "jarvis_night_triage")
+PY = _path_setting("JARVIS_PYTHON_MAC", Path.home() / "selenium_env" / "venv" / "bin" / "python")
+ONEDRIVE_ROOT = _path_setting("JARVIS_ONEDRIVE_ROOT", Path.home() / "Library" / "CloudStorage" / "OneDrive-個人用")
+ONEDRIVE_PARTNER = ONEDRIVE_ROOT / PARTNER_BASE_REL
 
 HEADING_RE = re.compile(
     r"^###\s+(\d{4}/\d{2}/\d{2}(?:\s+\d{2}:\d{2})?)\s*｜\s*([^｜]+)\s*｜\s*([^｜]+)\s*｜\s*(.*)$"
@@ -113,7 +136,7 @@ MAILGATES_PREAMBLE_RE = re.compile(
     r"|(?:Hello,\s*the attachment can be downloaded[\s\S]*?(?:Password Needed|Number of attachment)[^\n]*\n*)+",
     re.I,
 )
-# 件名末尾の「（日本総険 多田羅）」等。返信側に無いと同一スレが未返信扱いになる
+# 件名末尾の「（会社名 担当者名）」等。返信側に無いと同一スレが未返信扱いになる
 SUBJECT_SUFFIX_PAREN_RE = re.compile(r"[\s　]*[（(][^）)]{1,40}[）)]\s*$")
 
 SKIP_FOLDERS = {
@@ -293,25 +316,82 @@ def is_chat_inbound(channel: str) -> bool:
     return False
 
 
-# LINE グループの書き出し行: "2026/10/28 20:12  松野真治  本文"
+# LINE グループの書き出し行: "2026/10/28 20:12  山田太郎  本文"
 _CHAT_SPEAKER_LINE_RE = re.compile(
     r"^\s*\d{4}/\d{1,2}/\d{1,2}\s+\d{1,2}:\d{2}\s+(.+?)\s{2,}\S"
 )
-_SELF_SPEAKER_RE = re.compile(r"松野\s*(真治)?|リビングサポート松")
+_CORP_AFFIX_RE = re.compile(r"株式会社|有限会社|合同会社|一般社団法人|（株）|\(株\)")
+
+
+def owner_name() -> str:
+    """呼び名（姓など）。OWNER_NAME。未設定なら「オーナー」。"""
+    return _setting("OWNER_NAME") or "オーナー"
+
+
+def owner_full_name() -> str:
+    """氏名。PERSONAL_NAME。未設定なら呼び名。"""
+    return _setting("PERSONAL_NAME") or owner_name()
+
+
+def company_name() -> str:
+    return _setting("COMPANY_NAME")
+
+
+def self_speaker_names() -> list[str]:
+    """チャットで「自分」とみなす発言者名。
+
+    JARVIS_SELF_SPEAKER_NAMES（カンマ区切り）があればそれ。無ければ
+    OWNER_NAME・PERSONAL_NAME・COMPANY_NAME（法人格の語は外す）から作る。
+    """
+    explicit = _setting("JARVIS_SELF_SPEAKER_NAMES")
+    if explicit:
+        raw = [x for x in re.split(r"[,、]", explicit)]
+    else:
+        raw = [_setting("OWNER_NAME"), _setting("PERSONAL_NAME"), _CORP_AFFIX_RE.sub("", company_name())]
+    out: list[str] = []
+    for n in raw:
+        n = re.sub(r"\s+", "", n or "")
+        if n and n not in out:
+            out.append(n)
+    return out
+
+
+def build_self_speaker_re(names: list[str]) -> re.Pattern[str] | None:
+    """名前の文字の間の空白は許す（「山田 太郎」も「山田太郎」も当てる）。"""
+    parts = [r"\s*".join(re.escape(ch) for ch in n) for n in names if n]
+    return re.compile("|".join(parts)) if parts else None
+
+
+_SELF_SPEAKER_RE_CACHE: list[re.Pattern[str] | None] = []
+
+
+def _self_speaker_re() -> re.Pattern[str] | None:
+    if not _SELF_SPEAKER_RE_CACHE:
+        _SELF_SPEAKER_RE_CACHE.append(build_self_speaker_re(self_speaker_names()))
+    return _SELF_SPEAKER_RE_CACHE[0]
+
+
+def reset_settings_cache() -> None:
+    """テスト用: 設定を読み直す。"""
+    global _PARTNER_EMAILS
+    _SELF_SPEAKER_RE_CACHE.clear()
+    _PARTNER_EMAILS = None
 
 
 def chat_last_speaker_is_self(body: str) -> bool:
     """見出しは「受信」でも、本文の最後の発言者が自分なら返信不要。
 
     LINE グループはブロックごとに「（…受信）」見出しで書き出され、自分の発言も混ざる。
-    最後の発言者が松野なら未返信候補にしない（2026-10-29: 自分の発言が pending に出ていた）。
+    最後の発言者が本人なら未返信候補にしない（2026-10-29: 自分の発言が pending に出ていた）。
+    本人の名前は self_speaker_names()（設定から読む）。設定が無ければ常に False。
     """
     last = ""
     for line in str(body or "").splitlines():
         m = _CHAT_SPEAKER_LINE_RE.match(line)
         if m:
             last = m.group(1).strip()
-    return bool(last and _SELF_SPEAKER_RE.search(last))
+    pat = _self_speaker_re()
+    return bool(last and pat and pat.search(last))
 
 
 def is_chat_noise(summary: str, body: str, subject: str = "") -> bool:
@@ -583,7 +663,7 @@ def parse_yoritoori_text(text: str, partner_folder: str, partner_name: str) -> l
         body = "\n".join(body_lines).strip()
         sm = SUBJECT_RE.search(body)
         subject = (sm.group(1).strip() if sm else summary) or "(件名なし)"
-        # 件名行以降の本文（引用込みだが上限で切る）
+        # 件名行以降の本文（引用込み・原文保存用は切らない）
         body_main = body
         if sm:
             body_main = body[sm.end() :].strip()
@@ -596,7 +676,7 @@ def parse_yoritoori_text(text: str, partner_folder: str, partner_name: str) -> l
                 "summary": summary[:200],
                 "subject": subject,
                 "subject_norm": normalize_subject(subject),
-                "body": body_main[:8000],
+                "body": body_main,
                 "inbound": is_inbound(channel),
                 "gmail": is_gmail_channel(channel),
             }
@@ -774,32 +854,14 @@ def run_gmail_fetch(dry_run: bool) -> int:
 
 
 def gemini_generate(prompt: str, model: str, api_key: str) -> str:
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={api_key}"
-    )
-    payload = {
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.4, "maxOutputTokens": 2048},
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=90) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        err = e.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Gemini HTTP {e.code}: {err[:500]}") from e
-    cands = data.get("candidates") or []
-    if not cands:
-        raise RuntimeError(f"Gemini empty response: {json.dumps(data, ensure_ascii=False)[:400]}")
-    parts = (((cands[0] or {}).get("content") or {}).get("parts")) or []
-    texts = [p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")]
-    return "\n".join(texts).strip()
+    """互換の名前。2026-12-13 から従量課金の Gemini API は呼ばず、Mac の定額 AI（jarvis_flat_ai）で作る。
+
+    model・api_key は受けるだけで使わない（59_ 従量課金ゼロ）。
+    """
+    del model, api_key
+    import jarvis_flat_ai as flat  # noqa: PLC0415
+
+    return flat.generate(prompt).text
 
 
 def find_cursor_agent() -> str | None:
@@ -852,7 +914,7 @@ def build_judge_prompt(c: dict[str, Any]) -> str:
         role = "相手" if e.get("inbound") else "自分"
         subj = e.get("subject") or e.get("summary") or ""
         ctx_lines.append(f"[{e.get('received_at')}|{role}] {subj}\n{(e.get('body') or '')[:1200]}")
-    return f"""あなたは不動産オーナー（松野）の秘書です。{media} のやり取りについて返信が必要か判定してください。
+    return f"""あなたは不動産オーナー（{owner_name()}）の秘書です。{media} のやり取りについて返信が必要か判定してください。
 
 相手: {c['partner_name']}（{c.get('folder') or c.get('from_email') or c.get('lane') or ''}）
 チャネル: {media}
@@ -907,14 +969,16 @@ def build_draft_prompt(
     line_hint = ""
     if channel == "LINE":
         line_hint = "- LINE 向け: 短め（目安200〜400字）。絵文字は相手のトーンに合わせ最小限。\n"
-    # 松野さんが採用した言い回し（211 ルール帳。最大10行）
+    # 本人が採用した言い回し（211 ルール帳。最大10行）
     learned = "".join(f"- {text}\n" for _rid, text in (rules or [])[:10])
-    return f"""あなたは株式会社リビングサポート松の代表・松野真治です。パートナーへの返信（{media}）下書きを書いてください。
+    corp = company_name()
+    who = f"{corp}の代表・{owner_full_name()}" if corp else owner_full_name()
+    return f"""あなたは{who}です。パートナーへの返信（{media}）下書きを書いてください。
 
 ルール:
 - 日本語。丁寧だが冗長にしない。
 - 冒頭は相手の呼び方に合わせる（〇〇様）。不明なら「ご担当者様」。
-- 末尾署名は「松野」のみ（会社名の長い署名ブロックは付けない）。
+- 末尾署名は「{owner_name()}」のみ（会社名の長い署名ブロックは付けない）。
 - 勝手な約束・金額・日付を捏造しない。文脈にないことは書かない。不明点は確認の一文にする。
 - 件名行は書かない。本文のみ。
 - 「Re:」や引用は付けない。
@@ -949,15 +1013,27 @@ def extract_json_obj(text: str) -> dict[str, Any]:
 
 def generate_with_engine(engine: str, prompt: str, model: str, api_key: str) -> str:
     if engine == "gemini":
-        if not api_key:
-            raise RuntimeError("GEMINI_API_KEY が未設定です")
+        # 名前は互換のまま。中身は定額 AI（従量の鍵は読まない）
         return gemini_generate(prompt, model, api_key)
     if engine == "cursor":
         return cursor_generate(prompt)
     raise RuntimeError(f"unknown engine: {engine}")
 
 
+def gui_available() -> bool:
+    """画面（通知・ブラウザ起動）を使えるか。
+
+    JARVIS_NIGHT_TRIAGE_NO_GUI=1（または --no-gui）なら使わない。Mac 以外・osascript 無しも使わない。
+    """
+    if (os.environ.get("JARVIS_NIGHT_TRIAGE_NO_GUI") or "").strip().lower() in ("1", "true", "yes", "on"):
+        return False
+    return sys.platform == "darwin" and shutil.which("osascript") is not None
+
+
 def macos_notify(title: str, body: str) -> None:
+    if not gui_available():
+        print(f"# notify (no-gui): {title}: {body}")
+        return
     script = f'display notification {json.dumps(body)} with title {json.dumps(title)}'
     try:
         subprocess.run(["osascript", "-e", script], check=False, capture_output=True)
@@ -967,7 +1043,8 @@ def macos_notify(title: str, body: str) -> None:
 
 LOCAL_DASHBOARD_URL = "http://127.0.0.1:8765/"
 LAST_AUTO_OPEN_PATH = STATE_DIR / "last_auto_open_date"
-DASHBOARD_LABEL = "com.matsunoma.jarvis.triage-dashboard"
+# launchd のラベル（JARVIS_TRIAGE_DASHBOARD_LABEL で差し替え。無ければ従来の名前）
+DASHBOARD_LABEL = _setting("JARVIS_TRIAGE_DASHBOARD_LABEL") or "com.matsunoma.jarvis.triage-dashboard"
 
 
 def resolve_dashboard_url() -> str:
@@ -1085,6 +1162,8 @@ def open_dashboard_browser(
     mode = "require_pending" if require_pending else "always"
     if dry_run:
         return True, f"dry-run: open する ({url}) mode={mode} pending={n}"
+    if not gui_available():
+        return False, f"画面なし（no-gui）のため open しない pending={n} url={url}"
     # ローカル 8765 のときだけ起動待ち。クラウドは常に到達可想定。
     if url.startswith("http://127.0.0.1") or url.startswith("http://localhost"):
         if not wait_dashboard_ready():
@@ -1137,7 +1216,7 @@ def expire_stale_pending(items: list[dict[str, Any]], *, now: datetime | None = 
     「件数」が判断材料にならなくなっていた（2026-10-24）。0 で無効。
     """
     days = int(os.environ.get("JARVIS_TRIAGE_PENDING_EXPIRE_DAYS") or "21")
-    # 流し読み（skim）は 7 日で「見た」にする（2026-11-13 松野さん・#ops の赤をゴミで立てない）
+    # 流し読み（skim）は 7 日で「見た」にする（2026-11-13 本人判断・#ops の赤をゴミで立てない）
     skim_days = int(os.environ.get("JARVIS_TRIAGE_SKIM_EXPIRE_DAYS") or "7")
     if days <= 0:
         return 0
@@ -1252,7 +1331,8 @@ def queue_item_fields(c: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any
         "message_id_header": c.get("message_id_header") or "",
         "channel": c.get("channel") or ("Gmail" if (c.get("lane") or "partner") != "openchat" else ""),
         "channel_raw": c.get("channel_raw") or "",
-        "original_body": body[:8000],
+        "original_body": body,
+        **body_metadata(body, truncated=bool(c.get("body_truncated"))),
         # 判断デスクで「自分が送った1つ前のメール」を見せる（DB の payload.thread_context へ）
         "thread_context": compact_context(c.get("context"), body),
         "updated_at": now_iso(),
@@ -1383,7 +1463,7 @@ def process_candidates(
     queue = load_queue()
     drafted = 0
     judged_need = 0
-    sleep_s = 4.5 if engine == "gemini" else 1.0
+    sleep_s = 1.0
 
     for c in candidates[:limit]:
         lane = c.get("lane") or "partner"
@@ -1639,7 +1719,14 @@ def main() -> int:
         action="store_true",
         help="LINE／iMessage を台帳へ書く（または JARVIS_NIGHT_COMM_HUB=1）。無指定は件数だけ出す dry-run",
     )
+    ap.add_argument(
+        "--no-gui",
+        action="store_true",
+        help="通知・ブラウザ起動をしない（JARVIS_NIGHT_TRIAGE_NO_GUI=1 と同じ。画面なし・SSH・CI 向け）",
+    )
     args = ap.parse_args()
+    if args.no_gui:
+        os.environ["JARVIS_NIGHT_TRIAGE_NO_GUI"] = "1"
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -1697,7 +1784,7 @@ def main() -> int:
     if not allow_llm:
         engine = "heuristic"
     model = cfg.get("gemini_model") or DEFAULT_GEMINI_MODEL
-    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    api_key = ""  # 従量の鍵は読まない（59_）
     limit = args.limit or int(cfg.get("max_drafts_per_run") or 15)
     lookback = args.lookback_days or int(cfg.get("lookback_days") or 90)
     general_lookback = int(cfg.get("general_lookback_days") or 14)
@@ -1904,18 +1991,15 @@ def main() -> int:
             if ma.is_file() and not (
                 os.environ.get("JARVIS_MAIL_ACTION_SLACK_DISABLE") or ""
             ).strip():
-                m = run_mail_action_slack_locked(ma)
-                if m is None:
-                    print("# mail_action_slack: skip（別の night_triage が投稿中・ロック）")
-                else:
-                    print(
-                        f"# mail_action_slack: exit={m.returncode} "
-                        f"{(m.stderr or m.stdout or '')[-200:]}"
-                    )
-                    # stderr の警告で統計が切れるため、除外の内訳は専用の1行で残す
-                    for ln in (m.stdout or "").splitlines():
-                        if ln.startswith("# skip_summary:"):
-                            print(ln)
+                m = run_mail_action_slack(ma)
+                print(
+                    f"# mail_action_slack: exit={m.returncode} "
+                    f"{(m.stderr or m.stdout or '')[-200:]}"
+                )
+                # stderr の警告で統計が切れるため、除外の内訳は専用の1行で残す
+                for ln in (m.stdout or "").splitlines():
+                    if ln.startswith("# skip_summary:"):
+                        print(ln)
         except Exception as e:
             print(f"# mail_action_slack soft-fail: {e}")
         # ops: pending が多い／queue が止まったときだけ #ops に1日1回（Todoist には起票しない）

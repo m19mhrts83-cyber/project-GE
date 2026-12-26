@@ -51,11 +51,50 @@ _EXPIRY_RE = re.compile(r"最短有効期限\s*[：:]\s*(20\d{2})\s*[/年.]\s*(\
 MAX_ASOF_LAG_DAYS = 2
 
 # 取得部品の終了コード（main）→ 理由
+# 600室の🔴見張り（jarvis_600_red_alert_precheck.LOGIN_RE）は、理由に「ログイン」「認証」があると『人の操作が必要』の
+# 赤を1回目の失敗で出す。人の操作が要らない失敗の理由には、その語を入れない（2026-12-25 アイテム589:
+# 1つの理由に全部を並べていたため、一時的な失敗が「ログイン切れ」の赤になった）
+EXIT_OTHER, EXIT_BUSY, EXIT_NO_CREDENTIALS, EXIT_NOT_LOGGED_IN, EXIT_TIMEOUT = 1, 4, 5, 6, 7
 _EXIT_REASONS = {
-    1: "ログインまたは取得に失敗（アクセス集中・認証・未設定など）",
+    EXIT_OTHER: "取得の途中で失敗（一時的な失敗か原因不明）",
     2: "Myページから基準日・残高を読めない（画面の形が変わった可能性）",
     3: "保存の読み戻しで取得日時・残高が一致しない",
+    EXIT_BUSY: "Vpass のアクセス集中",
+    EXIT_NO_CREDENTIALS: "認証情報が未設定",
+    EXIT_NOT_LOGGED_IN: "ログインできていない（パスワード変更・追加認証の可能性）",
+    EXIT_TIMEOUT: "画面の応答待ちで時間切れ",
 }
+# 時間をおけば直りうる失敗（assess_fetch の code）。同じ日の取り直しはこれだけ
+TRANSIENT_CODES = frozenset({f"exit_{EXIT_OTHER}", f"exit_{EXIT_BUSY}", f"exit_{EXIT_TIMEOUT}", "run_error"})
+
+
+class NotLoggedIn(RuntimeError):
+    """ログイン操作のあともログイン欄が出ている。"""
+
+
+class NoCredentials(RuntimeError):
+    """VPASS_ID / VPASS_PASSWORD が無い。"""
+
+
+def exit_code_for(exc: BaseException) -> int:
+    if isinstance(exc, NotLoggedIn):
+        return EXIT_NOT_LOGGED_IN
+    if isinstance(exc, NoCredentials):
+        return EXIT_NO_CREDENTIALS
+    if "アクセス集中" in str(exc):
+        return EXIT_BUSY
+    if "Timeout" in type(exc).__name__:  # playwright の TimeoutError も含む
+        return EXIT_TIMEOUT
+    return EXIT_OTHER
+
+
+_FAIL_KIND_RE = re.compile(r"^📎 失敗の種類: ([A-Za-z_]{1,40})$", re.M)
+
+
+def failure_kind(output: str | None) -> str | None:
+    """子の出力から例外の型名だけを拾う（本文は URL や画面の文言が混じり得るので使わない）。"""
+    m = _FAIL_KIND_RE.findall(output or "")
+    return m[-1] if m else None
 
 
 def now_iso() -> str:
@@ -256,7 +295,7 @@ def scrape_mypage_text() -> str:
     vid = (env.get("VPASS_ID") or "").strip()
     vpw = (env.get("VPASS_PASSWORD") or "").strip()
     if not vid or not vpw:
-        raise RuntimeError("未設定: VPASS_ID / VPASS_PASSWORD")
+        raise NoCredentials("未設定: VPASS_ID / VPASS_PASSWORD")
 
     start_cdp_chrome(audit.CDP_PORT, audit.PROFILE, audit.LOGIN_URL)
     try:
@@ -273,6 +312,8 @@ def scrape_mypage_text() -> str:
             if "アクセス集中" in text or "つながりにくい" in text:
                 raise RuntimeError("Vpass アクセス集中（Myページ）")
             if parse_mypage_balance(text)["balance_pt"] is None:
+                if page.locator("input[name='userid']").count() > 0:
+                    raise NotLoggedIn("ログイン欄が残っている")
                 # カード選択画面が挟まる場合だけ、既存の選択処理を1回使う
                 pay._select_olive_inf_if_needed(page)
                 page.goto(audit.MYPAGE_URL, wait_until="domcontentloaded", timeout=90000)
@@ -293,7 +334,8 @@ def main(argv: list[str] | None = None) -> int:
         text = scrape_mypage_text()
     except Exception as e:  # noqa: BLE001 - 失敗は1行で返す
         print(f"⚠️ Vpass 残高の取得に失敗: {e}", file=sys.stderr)
-        return 1
+        print(f"📎 失敗の種類: {type(e).__name__}", file=sys.stderr)
+        return exit_code_for(e)
     rec = build_record(parse_mypage_balance(text), now_iso(), latest_tsite_history())
     if not rec["ok"]:
         # 画面の写しは出さない（残高を含むため）。形が変わった合図だけ返す

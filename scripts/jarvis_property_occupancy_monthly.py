@@ -83,11 +83,13 @@ def parse_tcell_status(text: str, file_name: str, folder_date: str | None, pid: 
     """
     row_yms = [f"{int(y):04d}-{int(m):02d}" for y, m in re.findall(r"(\d{4})年(\d{1,2})月(?!\d{1,2}日)", text)]
     ym: str | None = None
-    hm = re.search(r"\((\d{4})年(\d{1,2})月分\)", text)
+    # 見出しの「(YYYY年M月分)」は全角・半角の括弧が混ざって出ることがある（実物で確認・2026-12-21）
+    hm = re.search(r"[(（](\d{4})年(\d{1,2})月分[)）]", text)
     if hm:
         ym = f"{int(hm.group(1)):04d}-{int(hm.group(2)):02d}"
     elif row_yms:
-        ym = max(set(row_yms), key=row_yms.count)
+        # 同数の時は新しい月。set の順は起動ごとに変わるので、件数だけで max を取ると月が揺れる
+        ym = max(set(row_yms), key=lambda v: (row_yms.count(v), v))
     else:
         fm = re.search(r"(\d{1,2})月分", file_name)
         if fm and folder_date:

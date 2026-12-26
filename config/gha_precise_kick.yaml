@@ -12,6 +12,8 @@ jobs:
   - workflow: jarvis-dashboard-gmail-triage.yml
     time: "05:00"  # 本便（dispatch 既定 daytime=false）。遅れて来た日中便は数えない
     main_marker_step: "Partner Gmail → OneDrive MD (Graph)"
+  - workflow: inquiry-reminder-daily.yml
+    time: "08:10"  # 511 問合せ催促の下書き（送信しない・2026-12-19 アイテム505）
   - workflow: kurashift-grok-mail-noon.yml
     time: "11:00"
   - workflow: jarvis-partner-day-report.yml

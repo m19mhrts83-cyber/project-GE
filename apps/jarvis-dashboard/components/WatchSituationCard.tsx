@@ -9,6 +9,7 @@ import WatchCommentThread, {
   type WatchCommentRow,
 } from "@/components/WatchCommentThread";
 import { LEVEL_LABEL, type HomeLevel } from "@/lib/homeLevels";
+import { humanizeWatchSummary } from "@/lib/homeText";
 import { isOpsEphemeralId } from "@/lib/opsWatch";
 import { isMarkdownWatchId, readWatchMdItems } from "@/lib/watchMdItems";
 
@@ -87,7 +88,9 @@ export default function WatchSituationCard(props: WatchSituationCardProps) {
             展開
           </span>
         </header>
-        {summary ? <p className="sum watch-fold-sum">{summary}</p> : null}
+        {summary ? (
+          <p className="sum watch-fold-sum">{humanizeWatchSummary(summary)}</p>
+        ) : null}
       </summary>
 
       <div className="watch-fold-body">

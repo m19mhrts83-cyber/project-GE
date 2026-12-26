@@ -14,9 +14,21 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 import jarvis_todoist_312_collect as c  # noqa: E402
 
+def setUpModule():
+    global account_patch
+    account_patch = mock.patch.dict(c.ACCOUNT_EMAIL, {
+        "admin": "admin@example.invalid", "estate": "estate@example.invalid",
+    })
+    account_patch.start()
+
+
+def tearDownModule():
+    account_patch.stop()
+
+
 JST = timezone(timedelta(hours=9))
 NOW = datetime(2026, 11, 9, 20, 30, tzinfo=JST)
-OWNER = "U0C7X79N4P7"
+OWNER = "U_TEST_OWNER"
 
 # 11/2 #consult の実発言（取りこぼしの例）
 REAL_315 = "todoistへ追加して。315健全化依頼します。11/1にcodexで確認したらLineオプチャ取得成功報告を受けているから話が整合していない懸念がある"
@@ -207,7 +219,7 @@ class CommPick(unittest.TestCase):
         self.assertIn("お送りします", c.comm_text(yes))
 
     def test_origin_links_back(self):
-        self.assertEqual(c.comm_origin(_item(7)), "https://mail.google.com/mail/u/matsuno.estate@gmail.com/#all/th1")
+        self.assertEqual(c.comm_origin(_item(7)), "https://mail.google.com/mail/u/estate@example.invalid/#all/th1")
         md = _item(8, source_ref={"path": "215/P102/5.やり取り.md", "heading": "### 2026/11/08｜ミニテック"})
         self.assertTrue(c.comm_origin(md).startswith("215/P102/5.やり取り.md"))
 
@@ -231,11 +243,11 @@ class SlackUnchanged(unittest.TestCase):
         p2 = c.build_proposals(text=REAL_315, kind="request", permalink="https://x/p1", when="11/2 9:00", match=m, now=NOW)[1]["body"]
         self.assertIn("追記文：11/2 9:00 の Slack で松野さんから依頼あり。", p2)
 
-    def test_consult_lines_without_comm_unchanged(self):
+    def test_consult_lines_without_comm_is_yellow(self):
         made = [{"kind": "request", "title": "315 健全化", "link": "https://x/p1"}]
         self.assertEqual(
             c.consult_lines(made, []),
-            ["【相談】312 Todoist起票整理｜起票候補 1件", "", "1. [依頼] 315 健全化  <https://x/p1|元の発言>"],
+            ["【相談】312 Todoist起票整理｜起票候補 1件", "判定: 🟡 判断待ち（候補収集は正常）", "", "1. [依頼] 315 健全化  <https://x/p1|元の発言>"],
         )
 
     def test_consult_lines_with_comm(self):
@@ -243,7 +255,16 @@ class SlackUnchanged(unittest.TestCase):
         comm = [{"label": "メール", "title": "空室のご相談", "link": "https://mail.google.com/x"}]
         lines = c.consult_lines(made, comm)
         self.assertEqual(lines[0], "【相談】312 Todoist起票整理｜起票候補 2件（Slack 1件・メール等 1件）")
-        self.assertEqual(lines[3], "2. [メール] 空室のご相談  <https://mail.google.com/x|元のメール>")
+        self.assertEqual(lines[4], "2. [メール] 空室のご相談  <https://mail.google.com/x|元のメール>")
+
+    def test_candidate_waiting_does_not_become_red(self):
+        import jarvis_slack_webhook_post as webhook
+        import jarvis_red_streaks as streaks
+        made = [{"kind": "request", "title": "動作確認", "link": "https://example.invalid/p1"}]
+        text = "\n".join(c.consult_lines(made, []))
+        posted = webhook.ensure_signal(text, "consult")
+        self.assertEqual(posted, text)
+        self.assertEqual(streaks.parse_message(posted)[0].color, "yellow")
 
     def _reflect(self, topic):
         calls = []
@@ -281,7 +302,7 @@ class SlackUnchanged(unittest.TestCase):
         calls, todo = self._reflect(
             {"id": "t1", "source_kind": "comm", "source_ref": "comm_items:c1", "comm_item_id": "c1", "todoist_task_ids": [], "topic_text": "x"}
         )
-        self.assertIn("出典: https://mail.google.com/mail/u/matsuno.estate@gmail.com/#all/th1", todo[0][1]["description"])
+        self.assertIn("出典: https://mail.google.com/mail/u/estate@example.invalid/#all/th1", todo[0][1]["description"])
         links = [b for p, m, _, b in calls if p == "comm_links" and m == "POST"]
         self.assertEqual(links[0]["target_type"], "todoist_task")
         self.assertEqual(links[0]["target_id"], "T9")

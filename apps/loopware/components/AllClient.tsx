@@ -56,6 +56,7 @@ export default function AllClient() {
   const [chosen, setChosen] = useState<Chosen>({});
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
   const [saving, setSaving] = useState(false);
   const [report, setReport] = useState<string[]>([]);
 
@@ -245,6 +246,13 @@ export default function AllClient() {
   const genres: (Genre | "all")[] = ["all", ...GENRES.filter((g) => counts.genre[g] > 0)];
   const levels: (Level | 0)[] = [0, 3, 2, 1];
   const sorts: SortMode[] = ["level", "overdue", "quick"];
+  // 押して開く側の、初期値から変えてある絞り込み（閉じていても見えるように出す）
+  const active = [
+    filter.level ? `重要度 ${LEVEL_LABEL[filter.level]}` : "",
+    filter.weight === "quick" ? "すぐ決まる" : filter.weight === "deep" ? "じっくり" : "",
+    filter.suggestOnly ? "提案ありだけ" : "",
+    sort !== "level" ? SORT_LABEL[sort] : "",
+  ].filter(Boolean);
 
   return (
     <div className={`all-wrap ${nChosen ? "" : "idle"}`}>
@@ -252,44 +260,11 @@ export default function AllClient() {
         <div className="all-total">
           <b>{counts.total}</b>
           <span>件が判断待ち</span>
-        </div>
-        <div className="meta">
-          高 {counts.level[3]}／中 {counts.level[2]}／低 {counts.level[1]}　提案あり {counts.suggest}
-          {counts.overdue ? `　期日超過 ${counts.overdue}` : ""}
-        </div>
-        <div className="all-chips" role="group" aria-label="重要度">
-          {levels.map((l) => (
-            <button key={l} className={`chip ${filter.level === l ? "on" : ""} ${l ? `lv${l}` : ""}`} onClick={() => setFilter({ ...filter, level: l })}>
-              {l === 0 ? "すべて" : `重要度 ${LEVEL_LABEL[l]}`}
-              {l ? ` ${counts.level[l]}` : ""}
-            </button>
-          ))}
-        </div>
-        <div className="all-chips" role="group" aria-label="ジャンル">
-          {genres.map((g) => (
-            <button key={g} className={`chip ${filter.genre === g ? "on" : ""}`} onClick={() => setFilter({ ...filter, genre: g })}>
-              {g === "all" ? "ぜんぶ" : GENRE_LABEL[g]}
-              <span className="all-badge">{g === "all" ? counts.total : counts.genre[g]}</span>
-            </button>
-          ))}
-        </div>
-        <div className="all-chips" role="group" aria-label="判断の重さ・提案">
-          <button className={`chip ${filter.weight === "quick" ? "on" : ""}`} onClick={() => setFilter({ ...filter, weight: filter.weight === "quick" ? "all" : "quick" })}>
-            すぐ決まる {counts.weight.quick}
-          </button>
-          <button className={`chip ${filter.weight === "deep" ? "on" : ""}`} onClick={() => setFilter({ ...filter, weight: filter.weight === "deep" ? "all" : "deep" })}>
-            じっくり {counts.weight.deep}
-          </button>
-          <button className={`chip ${filter.suggestOnly ? "on" : ""}`} onClick={() => setFilter({ ...filter, suggestOnly: !filter.suggestOnly })}>
-            提案ありだけ {counts.suggest}
-          </button>
-        </div>
-        <div className="all-chips" role="group" aria-label="並べ替え">
-          {sorts.map((m) => (
-            <button key={m} className={`chip ${sort === m ? "on" : ""}`} onClick={() => setSort(m)}>
-              {SORT_LABEL[m]}
-            </button>
-          ))}
+          <span className="meta">
+            高 {counts.level[3]}／中 {counts.level[2]}／低 {counts.level[1]}　提案あり {counts.suggest}
+            {counts.overdue ? `　期日超過 ${counts.overdue}` : ""}
+          </span>
+          {active.length > 0 && <span className="all-active">絞り込み中：{active.join("・")}</span>}
         </div>
         <div className="all-quick">
           <button className="secondary" onClick={() => setFilter({ genre: "all", level: 3, weight: "all", suggestOnly: false })}>
@@ -301,6 +276,49 @@ export default function AllClient() {
           <button className="secondary" disabled={!nChecked} onClick={adoptChecked}>
             チェックした {nChecked}件を提案どおりに
           </button>
+        </div>
+        <div className="all-filter">
+          <div className="all-chips" role="group" aria-label="ジャンル">
+            {genres.map((g) => (
+              <button key={g} className={`chip ${filter.genre === g ? "on" : ""}`} onClick={() => setFilter({ ...filter, genre: g })}>
+                {g === "all" ? "ぜんぶ" : GENRE_LABEL[g]}
+                <span className="all-badge">{g === "all" ? counts.total : counts.genre[g]}</span>
+              </button>
+            ))}
+          </div>
+          <div className="all-chips all-more-toggle">
+            <button className={`chip ${more || active.length ? "on" : ""}`} aria-expanded={more} aria-controls="all-more" onClick={() => setMore(!more)}>
+              絞り込み<span className="all-more-long">・並べ替え</span>{active.length ? `（${active.length}）` : ""} {more ? "▴" : "▾"}
+            </button>
+          </div>
+        </div>
+        <div className="all-more" id="all-more" hidden={!more}>
+          <div className="all-chips" role="group" aria-label="重要度">
+            {levels.map((l) => (
+              <button key={l} className={`chip ${filter.level === l ? "on" : ""} ${l ? `lv${l}` : ""}`} onClick={() => setFilter({ ...filter, level: l })}>
+                {l === 0 ? "すべて" : `重要度 ${LEVEL_LABEL[l]}`}
+                {l ? ` ${counts.level[l]}` : ""}
+              </button>
+            ))}
+          </div>
+          <div className="all-chips" role="group" aria-label="判断の重さ・提案">
+            <button className={`chip ${filter.weight === "quick" ? "on" : ""}`} onClick={() => setFilter({ ...filter, weight: filter.weight === "quick" ? "all" : "quick" })}>
+              すぐ決まる {counts.weight.quick}
+            </button>
+            <button className={`chip ${filter.weight === "deep" ? "on" : ""}`} onClick={() => setFilter({ ...filter, weight: filter.weight === "deep" ? "all" : "deep" })}>
+              じっくり {counts.weight.deep}
+            </button>
+            <button className={`chip ${filter.suggestOnly ? "on" : ""}`} onClick={() => setFilter({ ...filter, suggestOnly: !filter.suggestOnly })}>
+              提案ありだけ {counts.suggest}
+            </button>
+          </div>
+          <div className="all-chips" role="group" aria-label="並べ替え">
+            {sorts.map((m) => (
+              <button key={m} className={`chip ${sort === m ? "on" : ""}`} onClick={() => setSort(m)}>
+                {SORT_LABEL[m]}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

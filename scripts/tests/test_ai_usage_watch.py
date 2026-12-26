@@ -116,6 +116,51 @@ class GrokTests(unittest.TestCase):
         self.assertEqual(w.judge_grok(rs, NOW), [])
 
 
+class GrokWeekAndProblemTests(unittest.TestCase):
+    """2026-12-23〜26: アプリが読めず、cursor.com の前の週の 100% が「最新」に選ばれ続けた件。"""
+
+    def r(self, pct, age_h, reset_in, source="Grok Bot アプリ"):
+        return {"source": source, "used_percent": pct, "observed_ts": NOW - age_h * H, "resets_at_ts": NOW + reset_in}
+
+    def test_previous_week_value_is_not_latest(self):
+        old = self.r(100, age_h=4, reset_in=-2 * H, source="cursor.com（Chrome 取得）")  # 回復済みの週の値
+        new = self.r(30, age_h=30, reset_in=5 * DAY)
+        self.assertEqual(w.latest_grok([old, new], NOW)["used_percent"], 30)
+        self.assertEqual(w.judge_grok([old, new], NOW), [])
+
+    def test_only_previous_week_quiet_then_stale(self):
+        old = self.r(100, age_h=4, reset_in=-2 * H, source="cursor.com（Chrome 取得）")
+        self.assertEqual(w.judge_grok([old], NOW), [])        # 回復直後は黙る
+        self.assertIsNone(w.latest_grok([old], NOW))
+        old2 = self.r(100, age_h=110, reset_in=-106 * H, source="cursor.com（Chrome 取得）")
+        a = w.judge_grok([old2], NOW)
+        self.assertEqual(keys(a), ["stale:grok"])
+        self.assertIn("今週の週枠の読みが無い", a[0]["what"])
+        self.assertIn("cursor.com", a[0]["what"])
+
+    def test_unreadable_app_is_reported(self):
+        old = self.r(100, age_h=110, reset_in=-106 * H, source="cursor.com（Chrome 取得）")
+        a = w.judge_grok([old], NOW, app_problem="週枠の記録が見つからない")
+        self.assertEqual(keys(a), ["fetch:grok", "stale:grok"])
+        self.assertIn("読めない", a[0]["what"])
+        # 読めないことは、ほかの読みで残量が出ていても消さない
+        a2 = w.judge_grok([self.r(93, age_h=1, reset_in=3 * DAY)], NOW, app_problem="x")
+        self.assertEqual(keys(a2), ["fetch:grok", "policy:grok"])
+
+    def test_grok_readings_collects_problem(self):
+        problems: list[str] = []
+        rs = w.grok_readings({}, Path("/nonexistent/grok"), problems=problems)
+        self.assertEqual(rs, [])
+        self.assertEqual(len(problems), 1)
+
+    def test_shift_ignores_previous_week_reading(self):
+        # 振り替え中・回復後に前の週の値しか無い → 戻さない（新しい週の読みを待つ）
+        shift = {"active": True, "week": "reset-x", "stages": ["pace"], "resets_at_ts": NOW - 2 * H}
+        old = self.r(100, age_h=1, reset_in=-2 * H)
+        sp = w.plan_shift(shift, [], [old], NOW)
+        self.assertEqual(sp["actions"], [])
+
+
 class PlanTests(unittest.TestCase):
     A = w.alert("fetch:cursor_web", "fetch", "cursor_web", "x", "y")
 
@@ -233,14 +278,20 @@ class ShiftTests(unittest.TestCase):
         return [r for a in sp["actions"] for r in a["rows"]]
 
     def test_pace_moves_s1_to_orca_once_a_week(self):
+        from unittest import mock
+        fake = "<@UAAAAAAAA1> <@UAAAAAAAA2>"  # 架空の ID（本物は SLACK_AI_USAGE_MENTION_USER_IDS）
+        with mock.patch.object(w, "MENTION", fake):
+            self._pace_moves_s1_to_orca_once_a_week()
+
+    def _pace_moves_s1_to_orca_once_a_week(self):
         sp = self.step(None, 75, reset_in=int(2.8 * DAY))
         self.assertEqual([a["stage"] for a in sp["actions"]], ["pace"])
         r = self.rows(sp)[0]
         self.assertEqual((r["kind"], r["task"], r["from_agent"], r["to_agent"], r["result"]),
                          ("handoff", "S1", "ホーク", "Orca", "done"))
         self.assertIn("ペース超過 使用75%", r["reason"])
-        self.assertIn("<@U0CMQMUALDP>", sp["line"])
-        self.assertIn("<@U0CM0MLFBGT>", sp["line"])
+        self.assertIn("<@UAAAAAAAA1>", sp["line"])
+        self.assertIn("<@UAAAAAAAA2>", sp["line"])
         self.assertIn("Orca が引き取った", sp["line"])
         st = sp["new_shift"]
         self.assertTrue(st["active"])

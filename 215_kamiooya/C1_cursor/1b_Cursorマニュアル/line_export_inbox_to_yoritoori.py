@@ -450,6 +450,29 @@ def run_inbox(
     return stats
 
 
+HEARTBEAT_JOB = "launchd:jarvis.line-export-poll"
+_SCRIPTS_DIR = Path(__file__).resolve().parents[3] / "scripts"
+
+
+def heartbeat_args(stats: InboxRunStats) -> tuple[str, int, str | None]:
+    """15分 poll 1回分の (result, seen, note)。seen は inbox 処理の件数。"""
+    if stats.failed:
+        return "error", stats.total, f"failed {stats.failed}件"
+    return ("ok" if stats.total > 0 else "zero"), stats.total, None
+
+
+def _heartbeat(result: str, seen: int | None, note: str | None = None) -> None:
+    """定時の見張り（419）へ1行。line-export-poll の runner から来た回だけ書く（夜枠の子では書かない）。"""
+    try:
+        if str(_SCRIPTS_DIR) not in sys.path:
+            sys.path.insert(0, str(_SCRIPTS_DIR))
+        from jarvis_heartbeat import beat_if_scheduled  # noqa: E402
+
+        beat_if_scheduled(HEARTBEAT_JOB, result, seen, note)
+    except Exception as e:  # noqa: BLE001
+        print(f"heartbeat: 書けなかった（{type(e).__name__}）", file=sys.stderr)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="LINE 公式エクスポート inbox → 5.やり取り.md")
     parser.add_argument("--inbox-dir", type=Path, default=None)
@@ -479,11 +502,14 @@ def main() -> int:
         )
     except FileNotFoundError as e:
         print(f"エラー: {e}", file=sys.stderr)
+        _heartbeat("error", None, "inbox が無い")
         return 1
 
     for msg in stats.messages:
         print(msg, file=sys.stderr)
     print(render_routine_block(stats))
+    if not args.dry_run:
+        _heartbeat(*heartbeat_args(stats))
     return 0
 
 

@@ -2,6 +2,8 @@
 
 2026-12-09 松野さん了承・試行中。watch-ask（番号で返す DM）に、iPhone で押せる URL ボタンを足した形。
 
+**2026-12-17 松野さん：標準は番号の返信（「3」と返すだけ）。** ボタンは画面が切り替わってやりづらいため、`watch_ask_post.py` は既定でボタンを付けない（カードは番号の文＋「→ 番号か言葉で返信（音声でOK）」だけ・署名の鍵も要らない）。ボタンが要る時だけ `--buttons` を付ける。以下の流れのうち、ボタン（3b・6'）は `--buttons` を付けた時の話。受け取り側（`watch_ask_inbox.py`・表 `watch_ask_picks`）はそのまま残す。
+
 ## 流れ（番号は会話・報告と合わせる）
 
 | # | 種類 | 実行者・道具 | 作業 |
@@ -14,7 +16,7 @@
 | 5 | プログラム | ボットの定時 automation の precheck → `scripts/watch_ask_inbox.py check --bot <番号>` | 未届けがある時だけ exit 0（回を起こす）。AI なし |
 | 6 | AI | ボットの回（チャット） | `watch_ask_inbox.py pending` の各行を `orca bot item comment` → `watch_ask_inbox.py done <ask_id>`。あとは watch-ask の「受ける」4〜5 と同じ |
 
-- 届ける道を 5→6 の 2 段にした理由: `orca bot item comment` はボットのチャットからしか打てない（precheck・ターミナルからは「Only a bot writes items, from one of its own chats」で断られる・12/9 確認）。押されていない間は precheck で回を飛ばすので AI の枠を使わない。
+- 届ける道を 5→6 の 2 段にした理由: `orca bot item comment` はボットのチャットからしか打てない（precheck・ターミナルからは「Only a bot writes items, from one of its own chats」で断られる・12/9 確認。Orca 1.4.323 からは precheck もその定時のボットとして動くので、入れ替え後は AI なしの `deliver` が使える見込み＝75_ の 12/26 の行）。押されていない間は precheck で回を飛ばすので AI の枠を使わない。
 - 番号で返した（3a）時と、ボタン（3b）が両方来たら、先に来た方で進め、後の方は「もう答えあり」として扱う。
 
 ## 答えた DM の印（2026-12-10・松野さん「答えたものは識別してほしい」）
@@ -34,7 +36,7 @@
   2 Bで
   ```
 - 印は 1 つの問いに 1 回だけ（先に付いた方。ボタンが後から来ても直さない）。edit が通った時だけ台帳に印を残す（失敗は exit 3・やり直せる）。リアクションだけ失敗した時は印ありで、出力に書く。
-- `orca slack edit/react` はボットのチャットか定時の回からしか打てない（precheck・ターミナル不可）。だから done（回の中）で付ける。
+- `orca slack edit/react` はボットのチャットか定時の回からしか打てない（precheck・ターミナル不可。precheck は Orca 1.4.323 から打てる見込み）。だから done（回の中）で付ける。
 - 開いている問いは `watch_ask_post.py list --bot-id <番号>`。この仕組みより前に送った DM は台帳に無いので印は付かない（「台帳に無い」と出る）。
 
 ## 設定
@@ -48,7 +50,7 @@
 ```sh
 # 試し（送る前に --dry-run で形を見る）
 python3 scripts/watch_ask_post.py --bot-id 001 --bot-name 大佐 --item test \
-  --question "ボタンの試し" --option "押せた" --option "押せない" --recommend 1
+  --question "ボタンの試し" --option "押せた" --option "押せない" --recommend 1   # 既定はボタン無し。ボタンも付けるなら末尾に --buttons
 
 # 受け取りの定時（大佐・5分おき・押された時だけ回が起きる）
 orca automations create --bot 001 --name "判断ボタンの受け取り" --trigger "*/5 * * * *" --runs-in chat \
@@ -66,7 +68,7 @@ orca automations create --bot 001 --name "判断ボタンの受け取り" --trig
 ## 判断デスクの行を自動で「回答済み」にする（2026-12-12・大佐の判断）
 
 - 紐付け: DM を送る時に `--triage-id <triage_items.id>`（繰り返し可）。台帳 `sent.jsonl` の `triage_ids` に残る。DB の列は足さない。
-- 閉じる条件: ボタン・`mark-answered`（その DM の紐付けがちょうど 1 つ）／アイテムの答え（`jarvis_orca_item_decisions_sync.py` が新しく記録した action=answer。そのアイテムに送った DM の紐付けの合わせがちょうど 1 つ）。
+- 閉じる条件: ボタン・`mark-answered`（その DM の紐付けがちょうど 1 つ）／アイテムの答え（`jarvis_orca_item_decisions_sync.py` が新しく記録した action=answer。そのアイテムに送った DM の紐付けの合わせがちょうど 1 つ。問いが複数で一部だけ答えた時＝payload.unanswered がある行は閉じない）。
 - 閉じない: 紐付け無し・2 つ以上・`pending` 以外・読めない時・dry-run・見送りやただのコメント。行はそのまま残る。消去はしない。
 - 記録はデスクの「5 回答済み」と同じ: `triage_items.status=done`＋`payload.loopware_action.action=answered`、判断ログは `action=answered`（判断済み側）。外へは何も送らない（Gmail 既読・Slack・Todoist なし）。
 - 本体: `scripts/watch_ask_triage.py`、テスト: `scripts/tests/test_watch_ask_triage.py`。

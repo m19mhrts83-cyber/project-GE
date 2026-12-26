@@ -1,14 +1,41 @@
 #!/usr/bin/env python3
 """Grok [Grok修繕候補] メール → 修繕業者 YAML 自動反映。
 
-S4 が matsuno.estate@gmail.com へ送った探索レポートを estate Gmail API で読み、
-Markdown 表の候補を kurashift_repair_vendor_list.yaml に merge → Supabase sync。
+何をする:
+  S4（Grok）が estate の Gmail へ送った探索レポート（件名が [Grok修繕候補] で始まる）を
+  Gmail API で読み（読むだけ・送信も削除もしない）、本文の Markdown 表から業者候補を取り出して
+  修繕業者台帳（jarvis_kurashift_repair_vendor_list.py が読む YAML）へ merge する。
+  本文に `--mark-alive ID --alive-status ok|fail|unknown [...]` の行があれば生存確認も反映する。
+  --apply のときだけ YAML を更新し、JARVIS_SUPABASE_* があれば
+  jarvis_kurashift_repair_vendor_sync.py --apply を呼んで Supabase へ反映する。
+  画面は使わない（Gmail API と YAML だけ。Selenium・ブラウザ・ロック解除は不要＝headless で動く）。
+  既定の Python が ~/selenium_env の venv なのは Mac の共通 venv を使い回しているだけ。
 
+呼び出し元: scripts/jarvis_morning_mac_refresh.py（--apply・朝の Mac 更新・soft-fail）。手でも動かす:
   cd ~/git-repos
-  ~/selenium_env/venv/bin/python scripts/jarvis_grok_repair_mail_apply.py --dry-run
-  ~/selenium_env/venv/bin/python scripts/jarvis_grok_repair_mail_apply.py --apply
-  ~/selenium_env/venv/bin/python scripts/jarvis_grok_repair_mail_apply.py --days 90 --apply
+  python3 scripts/jarvis_grok_repair_mail_apply.py --dry-run          # 表示だけ（既定）
+  python3 scripts/jarvis_grok_repair_mail_apply.py --apply            # YAML 反映＋sync
+  python3 scripts/jarvis_grok_repair_mail_apply.py --days 90 --apply  # 検索日数を広げる
+  （--reprocess で処理済みのメールももう一度読む・--max-results で一覧件数）
 
+読むもの:
+  - Gmail トークン: 215_kamiooya/C1_cursor/1b_Cursorマニュアル/token_estate.json
+    （JARVIS_REPAIR_MAIL_TOKEN で差し替え可。期限切れなら更新して同じ所へ書き戻す）
+  - 修繕業者台帳（jarvis_kurashift_repair_vendor_list.py の YAML）
+  - JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY（sync を呼ぶかの判定だけ。値は使わない・出さない）
+書くもの:
+  - 状態: .jarvis_state/grok_repair_mail_apply.json（処理済み message_id。--apply のときだけ。
+    JARVIS_REPAIR_MAIL_STATE で差し替え可）
+  - --apply 時だけ: 修繕業者台帳の更新と sync の呼び出し
+  - 標準出力の最後の行: REPAIR_MAIL_APPLY:{JSON 要約}
+設定（環境変数・省略時は従来どおり）:
+  JARVIS_PYTHON             sync を呼ぶ Python（既定 ~/selenium_env/venv/bin/python、無ければ今の Python）
+  JARVIS_REPAIR_MAIL_TOKEN  Gmail トークンの場所
+  JARVIS_REPAIR_MAIL_STATE  状態ファイルの場所
+  個人のメールアドレス・氏名はこのスクリプトでは使わない（アカウントはトークンで決まる）。
+
+終了コード: 0=全部成功 / 1=どれか失敗（取込・mark-alive・sync のいずれか）
+テスト: scripts/tests/test_grok_repair_mail_apply.py（Gmail・台帳・sync は偽物）
 使用アカウント: estate / Gmail API（受信）
 """
 from __future__ import annotations
@@ -24,19 +51,34 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from google.auth.transport.requests import Request
-from google.oauth2.credentials import Credentials
-from googleapiclient.discovery import build
-
 REPO = Path(__file__).resolve().parents[1]
 MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
-STATE_PATH = REPO / ".jarvis_state" / "grok_repair_mail_apply.json"
+
+
+def _env_path(name: str, default: Path) -> Path:
+    raw = (os.environ.get(name) or "").strip()
+    return Path(os.path.expanduser(raw)) if raw else default
+
+
+STATE_PATH = _env_path("JARVIS_REPAIR_MAIL_STATE", REPO / ".jarvis_state" / "grok_repair_mail_apply.json")
+TOKEN_PATH = _env_path("JARVIS_REPAIR_MAIL_TOKEN", MANUAL / "token_estate.json")
 SCOPES = [
     "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/gmail.modify",
 ]
 SUBJECT_PREFIX = "[Grok修繕候補]"
-PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
+# Mac の共通 venv（ホーム基準）。無い環境ではいま動いている Python で sync を呼ぶ
+_MAC_PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
+
+
+def resolve_python() -> Path:
+    """sync 用の Python: JARVIS_PYTHON → ~/selenium_env の venv → 今の Python。"""
+    explicit = (os.environ.get("JARVIS_PYTHON") or "").strip()
+    if explicit:
+        return Path(os.path.expanduser(explicit))
+    return _MAC_PY if _MAC_PY.exists() else Path(sys.executable)
+
+
 SYNC_SCRIPT = REPO / "scripts" / "jarvis_kurashift_repair_vendor_sync.py"
 
 # name | trade | phone | url | sole_score | notes | source
@@ -97,12 +139,18 @@ def save_state(state: dict[str, Any]) -> None:
 
 
 def gmail_service():
-    path = MANUAL / "token_estate.json"
+    # Google ライブラリは Gmail を使う所でだけ読む（テスト・解析だけなら不要）
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+
+    path = TOKEN_PATH
     if not path.is_file():
         raise FileNotFoundError(f"token not found: {path}")
     creds = Credentials.from_authorized_user_file(str(path), SCOPES)
     if creds.expired and creds.refresh_token:
         creds.refresh(Request())
+        sys.path.insert(0, str(REPO / "scripts"))
         from jarvis_google_token_save import save_creds_keep_scopes
         save_creds_keep_scopes(path, creds)
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
@@ -373,7 +421,7 @@ def maybe_sync(*, dry_run: bool) -> dict[str, Any]:
         return {"ok": True, "skipped": "no JARVIS_SUPABASE_*"}
     if not SYNC_SCRIPT.is_file():
         return {"ok": False, "error": "sync script missing"}
-    py = str(PY if PY.is_file() else sys.executable)
+    py = str(resolve_python())
     r = subprocess.run(
         [py, str(SYNC_SCRIPT), "--apply"],
         cwd=str(REPO),
@@ -483,7 +531,9 @@ def apply_from_gmail(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(
+        description="[Grok修繕候補] メールを修繕業者 YAML へ取り込む（既定は --dry-run・画面不要）"
+    )
     ap.add_argument("--apply", action="store_true", help="YAML に反映＋sync")
     ap.add_argument("--dry-run", action="store_true", help="プレビューのみ")
     ap.add_argument("--days", type=int, default=30, help="検索日数（既定30）")

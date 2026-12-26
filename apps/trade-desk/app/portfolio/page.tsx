@@ -1,6 +1,7 @@
 import {Suspense} from "react";
 import Asset618Status from "@/components/Asset618Status";
 import Shell from "@/components/Shell";
+import { withoutPaperSnapshots } from "@/lib/paperSnapshots";
 import EnqueueJobButton from "@/components/EnqueueJobButton";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -125,7 +126,7 @@ export default async function PortfolioPage() {
     { as_of: string; value_jpy: number; source: string | null }
   >();
   const prev = new Map<string, { as_of: string; value_jpy: number }>();
-  for (const row of snaps ?? []) {
+  for (const row of withoutPaperSnapshots(snaps)) {
     const v = Number(row.value_jpy);
     if (!latest.has(row.account_id)) {
       latest.set(row.account_id, {

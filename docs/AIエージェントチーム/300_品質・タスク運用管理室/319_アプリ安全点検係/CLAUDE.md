@@ -1,9 +1,9 @@
-# アプリ安全点検係（319・仮）— 下書き
+# アプリ安全点検係（319・仮）
 
 **作業を始めたら、まず [`PROGRESS.md`](./PROGRESS.md) を読む**（確定／案／未確認と、松野さんが決めること）。
-流れ図は [`flow.md`](./flow.md)（松野さんの確認待ち。FlowForge 未登録）。共通ルールは [`62_`](../../62_ボット共通ルール入口_20261123.md)。
+流れ図は [`flow.md`](./flow.md)（本人の全体確認は後追い。FlowForge 未登録）。共通ルールは [`62_`](../../62_ボット共通ルール入口_20261123.md)。
 
-- 状態: **設計中**（下書き。実点検・定時実行・権限の発行は**まだ無い**。status の変更は松野さんの了承後）
+- 状態: **運用**（2026-12-22 松野さん「上げる」。**頼まれた時に動く係**。新しい定時は作らない。Vercel・Supabase を読むだけの入口が無い所は「未確認」と出す今の設計のまま。権限の新規発行はしない）
 - 室: 300 品質・タスク運用管理室（隊長＝300 ラス隊長）／アイテム150（松野さん了承済み・000 大佐経由）
 - 担当ツール: Claude Code（Miss Lemon）。道具＝スキル `webapp-security-review`（`~/.claude/skills/webapp-security-review/SKILL.md`・2026-11-28 に実在を確認）
 
@@ -33,7 +33,7 @@
 ## 2. 動き出す合図
 
 - [x] 人が頼む（手動・アイテムで依頼）
-- [ ] 月1／大きな変更の前／四半期（**案**・定時実行は未登録。登録するなら GHA か launchd。Claude の定期タスクに本番を固定しない）
+- [ ] 定時は作らない（2026-12-21 U1=A。軽い点検は既存の security-weekly が毎週月曜に動く）
 
 ## 3. 実行権限
 
@@ -84,8 +84,59 @@
 
 専門家による脆弱性診断の代わりにはならない。見ていない範囲は報告に書く。手元のコードが本番と同じとは限らない（照合できなければ書く）。
 
+## 8b. 動かし方（2026-12-21 松野さんの答えを反映・アイテム520）
+
+決まった事（#ai-hub 2026-12-21・owner_decisions surface=slack・employee=319。理由は本人の記載なし）:
+
+| 問い | 答え | 中身 |
+|---|---|---|
+| U1 定時 | A | 新しい定時は作らない。軽い点検は既存の非公開リポ GHA `security-weekly`（毎週月曜・AIなし）に任せ、319 は**頼まれた時の深い点検**だけ |
+| U2 置き場 | B | Supabase（jarvis-dashboard）の表 `app_security_319_runs`、画面は Jarvis ダッシュボード `/app-security-319`。件数・種類・場所・重さだけ |
+| U3 中も見る | B | Vercel・Supabase の中を見る**読み取り専用の入口**を用意する。無い所は「未確認」（点検0件と扱わない） |
+| U4 判断 | A | 直す／見送る／次回また は既存の owner_decisions、誤検知は非公開リポ `security/allowlist.yaml` |
+| U5 Nuclei | A | 保留 |
+| U6 報告 | A | 深い点検をした時だけ #ai-hub に1行＋アイテム |
+
+```bash
+# 1) Claude Code がスキル webapp-security-review で深く見て、結果を件数・種類・場所・重さだけの JSON にする
+#    {"findings":[{"category":"認可","location":"apps/trade-desk/app/x/route.ts:12","severity":"high"}],"unconfirmed":["Vercel の設定"]}
+#    種類: 認可／秘密／直接アクセス／管理機能／依存／設定／その他。場所はリポ内の相対パス（:行）だけ。本文・鍵の値は書かない
+python3 scripts/jarvis_app_security_319.py run --dry-run --findings /tmp/319_findings.json   # 形の確かめ（書かない）
+python3 scripts/jarvis_app_security_319.py run --findings /tmp/319_findings.json             # Supabase に1行 → /app-security-319
+python3 scripts/jarvis_app_security_319.py run --kind light --dry-run                        # 週次の結果を読むだけ
+python3 -m unittest scripts/tests/test_app_security_319.py
+```
+
+- 結果の JSON は `~/git-repos/.jarvis_state/319/` か `/tmp` に置く（公開リポに置かない）。
+- 読み取り専用の入口（n04）: env の名前 `JARVIS_319_VERCEL_RO_TOKEN`（Vercel の設定）・`JARVIS_319_SUPABASE_RO_DB_URL`（Supabase の表の権限）の有無だけ見る。無ければ「未確認」。既存の `VERCEL_TOKEN`・`SUPABASE_ACCESS_TOKEN`・service_role は書き込みもできるので**点検に使わない**。入口の鍵は未用意（flow.json U8・000 大佐）。
+- 報告: 深い点検で記録できた時だけ 1行（`report_text`）を Claude Code が #ai-hub に出し、アイテムに付ける。軽い点検の回は出さない。
+- 表 `app_security_319_runs` は service_role だけ（anon・authenticated は revoke）。マイグレーション `apps/jarvis-dashboard/supabase/migrations/20261221_app_security_319_runs.sql` は**大佐の点検の後に当てる**（U9）。当てるまで記録の回は failed になる（指摘0件とは扱わない）。
+- 終了コード: success=0・partial=1・failed=2。停止スイッチ `JARVIS_APP_SECURITY_319_DISABLE=1`。
+- 2026-12-21 の答えの記録: `run record-answers --apply`（idem_key で二重にならない。6件記録済み）。
+
 ## 9. 改善ログ
 
 | 日付 | 変更 |
 |---|---|
 | 2026-11-28 | 新設（設計中）。CLAUDE.md 下書き・流れ図。実点検なし |
+| 2026-12-21 | 6問の答えを反映（U1=A・U2=B・U3=B・U4=A・U5=A・U6=A）: 表 app_security_319_runs（未適用）と画面 /app-security-319、深い点検の結果ファイルの受け取り、読み取り専用の入口の有無で未確認を出す。答えは owner_decisions に6件 |
+| 2026-12-22 | 運用へ（アイテム520・松野さん「上げる」）。頼まれた時に動く係・新しい定時は作らない・読むだけの入口が無い所は「未確認」のまま（n04）。登録する定時・launchd の変更なし |
+| 2026-12-21 | 社員の具体化（アイテム520）: 試運転 `scripts/jarvis_app_security_319.py run --dry-run` を1回（result=partial・書き込み0）。軽い点検は既存の security-weekly を読むだけ（作り直さない）。flow.json の15工程を埋め、未決 U1〜U7・仮置きを残した。照合テスト（§8b） |
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 点検するアプリの一覧 … 相手のアプリに直す
+- 非公開の置き場 … 変数 `JARVIS_319_PRIVATE_REPO`。指摘の中身は公開リポに置かない
+- 記録先 … Supabase の表 `app_security_319_runs` と画面 `/app-security-319`。相手の環境に作る
+- 直すかどうかを決める人 … 指摘ごとに本人が選ぶ
+- まだ変数になっていない所 … `scripts/jarvis_app_security_319.py` の文面に本人の呼び名が残る
+
+## 入れる物の一覧
+
+- Python（標準ライブラリだけ）と Claude Code
+- スキル `webapp-security-review`（リポの外。渡す時は別に入れる）
+- Supabase と `apps/jarvis-dashboard`（結果の画面）
+- Vercel・Supabase の読み取り専用の入口（無ければ「未確認」と出る）
+- 定時は無い（頼まれた時に動く）

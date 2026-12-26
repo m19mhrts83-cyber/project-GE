@@ -39,6 +39,34 @@ class TcellParseTest(unittest.TestCase):
         self.assertEqual(dec["101"]["state"], "blank")
         self.assertEqual(dec["101"]["ym"], "2026-12")
 
+    def test_header_month_with_mixed_brackets_wins_over_rows(self) -> None:
+        # 行の年月が前の月に寄っていても、見出し（全角と半角の括弧が混ざる）の月を使う
+        text = (
+            "101 11月28日 ¥11,000 2026年11月 ¥11,000\n102 11月29日 ¥11,000 2026年11月 ¥11,000\n"
+            "103 11月30日 ¥11,000 2026年11月 ¥11,000\n（2026年12月分)\n"
+        )
+        self.assertEqual({r["ym"] for r in rows_for(text, "2026-12-05")}, {"2026-12"})
+        text_full = text.replace("（2026年12月分)", "（2026年12月分）")
+        self.assertEqual({r["ym"] for r in rows_for(text_full, "2026-12-05")}, {"2026-12"})
+
+    def test_tie_without_header_takes_newer_month_every_run(self) -> None:
+        # 見出しが無く行の年月が同数の時は新しい月。起動ごとのハッシュの種で変わらないことを子プロセスで確かめる
+        import subprocess
+
+        text = "101 11月28日 ¥11,000 2026年11月 ¥11,000\n102 11月30日 ¥11,000 2026年12月 ¥11,000\n"
+        self.assertEqual({r["ym"] for r in rows_for(text, "2026-12-05")}, {"2026-12"})
+        code = (
+            "import sys; sys.path.insert(0, sys.argv[1]); import jarvis_property_occupancy_monthly as m; "
+            "print(m.parse_tcell_status(sys.argv[2], 'x.pdf', None, None)[0]['ym'])"
+        )
+        scripts = str(Path(__file__).resolve().parents[1])
+        got = set()
+        for seed in ("1", "2", "3", "4"):
+            env = {"PYTHONHASHSEED": seed, "PATH": "/usr/bin:/bin"}
+            out = subprocess.run([sys.executable, "-c", code, scripts, text], env=env, capture_output=True, text=True, check=True)
+            got.add(out.stdout.strip())
+        self.assertEqual(got, {"2026-12"})
+
 
 class DecideTest(unittest.TestCase):
     def _all_rows(self) -> list[dict]:

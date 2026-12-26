@@ -31,7 +31,8 @@ class StaleOpsTest(Base):
                 self.assertTrue(saved["notify"]["ops_sent"])
                 self.assertEqual([ch for ch, _ in self.posts], ["ops", "hub"])
                 self.assertIn("503", self.posts[0][1])
-                self.assertEqual(len(self.posts[0][1].splitlines()), 1)
+                self.assertEqual(len(self.posts[0][1].splitlines()), 2)
+                self.assertEqual(self.posts[0][1].splitlines()[1], "判定: 🔴 処理失敗")
             else:
                 self.assertEqual(self.posts, [])
 

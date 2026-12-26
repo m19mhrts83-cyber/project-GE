@@ -77,3 +77,16 @@ Use this skill when the user asks to run the migrated source command `nichinoken
 
 - ログインに失敗している場合は、その旨を伝え、headless: false で画面確認するよう促す。
 - 認証情報（.env）は 215 の browser_automation にあり、リポジトリに含めずユーザー自身で設定する。
+
+## 人に渡す時に変える所
+
+- ログインの ID・パスワード … 相手の `.env` に置く（リポには置かない）
+- 取得するページと保存先 … 見本 `215_kamiooya/C1_cursor/browser_automation/config_nichinoken.example.yaml` を `config_nichinoken.yaml` に写し、`login_url`・`target_urls`・`output_dir` を相手の物にする
+- 保存先フォルダ名（`02_Clippings/日能研/`）… 相手の置き場に合わせる
+- 塾が違う場合は使えない（このサイト専用の読み取り）
+
+## 入れる物の一覧
+
+- `215_kamiooya/C1_cursor/browser_automation/` 一式と、その `requirements.txt` を入れた `.venv`（Playwright・pdfplumber など）
+- Playwright のブラウザ（初回だけ入れる。手順は同じフォルダの `README.md`）
+- 相手自身の会員ログイン（取り方だけ。値は書かない）

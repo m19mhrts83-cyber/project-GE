@@ -1,4 +1,4 @@
-# 【運用確認】タスク処置係 — 一目でわかる1枚
+# 【停止】タスク処置係 — 一目でわかる1枚
 
 - **AIオートメーション（FlowForge）**: [flow_HyQRXkqw8SMz_Jg1ipPsQVcp](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HyQRXkqw8SMz_Jg1ipPsQVcp)
 - **人の依頼**: Cursor `/todoist-batch`（掃除）／入口は `/todoist`／「閉じて N」
@@ -27,4 +27,3 @@
 - FlowForge は移行期間の参考・読むだけ: [flow_HyQRXkqw8SMz_Jg1ipPsQVcp](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_HyQRXkqw8SMz_Jg1ipPsQVcp)
 - 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
 <!-- flow-source:end -->
-

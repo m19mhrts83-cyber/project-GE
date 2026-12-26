@@ -59,7 +59,7 @@ jobs:
 
       - name: Install deps
         run: |
-          pip install -q google-api-python-client google-auth-httplib2 google-auth-oauthlib supabase pyyaml
+          pip install -q google-api-python-client google-auth-httplib2 google-auth-oauthlib supabase pyyaml requests
 
       - name: Materialize Gmail credentials
         env:

@@ -21,7 +21,7 @@ export async function GET(
       supabase
         .from("kurashift_re_deals")
         .select(
-          "id, title, status, source, area, structure, price_man, yield_pct, match_score, summary_json, inquiry_status, inquiry_sent_at, updated_at"
+          "id, title, status, source, area, structure, price_man, yield_pct, match_score, summary_json, inquiry_status, inquiry_sent_at, stage, stage_updated_at, updated_at"
         )
         .eq("id", id)
         .maybeSingle(),

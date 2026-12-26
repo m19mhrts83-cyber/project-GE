@@ -16,7 +16,7 @@
 
 ## 1. 役割
 
-- やること: Jarvisダッシュボード（triage/watch/cards/メトリクス等）の定期投影・更新サイクルを回す。松野が見たい画面が鮮度落ちしないようにする。
+- やること: Jarvisダッシュボード（triage/watch/cards/メトリクス等）の定期投影・更新サイクルを回す。松野が見たい画面が鮮度落ちしないようにする。実装状況ページ（/agent-team）の鮮度も見る（読むだけ・Q4=A）。
 - やらないこと: 対外送信・秘密のチャット掲出・UIの独断大幅改修（改修案は#consult）。
 
 ## 2. 動き出す合図（4種のいずれか）
@@ -82,13 +82,52 @@
 
 ```bash
 cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-~/selenium_env/venv/bin/python scripts/jarvis_ui_cycle_814_815.py --agent 814 --post
-# 投影も回す: --push --post
-# OKでも投稿したい検証: --force-post
+~/selenium_env/venv/bin/python scripts/jarvis_ui_cycle_814.py --dry-run   # 読むだけ
+~/selenium_env/venv/bin/python scripts/jarvis_ui_cycle_814.py --post      # 問題の時だけ #ops
+# 投影も回す: zsh launchd/dashboard_push_runner.sh
 ```
 
 本線時間: launchd `dashboard-push` **12:30**（ui_cycle は問題時のみ `#ops`）。  
+814 の点検は `jarvis_ui_cycle_814.py`（push の終了コードと画面5件の鮮度だけ）。815 との共有はやめた（Q6=A・2026-12-26 松野さん）。  
+push が落ちた日も ui_cycle は走り、`--push-rc` で受けた終了コードを `#ops` に出す（Q3=A・2026-12-26 松野さん。`scripts/tests/test_dashboard_push_runner_814.py`）。外側の番人は Mac が止まった日を受け持つ。  
+画面が古いまま続く日は、12:30 の 814 と翌朝 07:00 の外側の番人の両方が `#ops` に出る（1日2通）。  
 停止: `JARVIS_UI_CYCLE_DISABLE=1`
+
+## 6b. 試運転（2026-12-22・読むだけ・dry-run）
+
+試運転は既存の push（launchd 12:30）と点検（`jarvis_ui_cycle_814.py`）を**呼ばない・変えない**。足りない点検だけを読むだけで確かめる。
+
+```bash
+cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+~/selenium_env/venv/bin/python scripts/jarvis_dashboard_trial_814.py trial            # 実読（Supabase は select のみ）
+python3 scripts/jarvis_dashboard_trial_814.py trial --no-remote                        # Supabase を読まない（ローカルだけ）
+python3 scripts/jarvis_dashboard_trial_814.py trial --sample                           # 架空の値（どこにも出ない）
+python3 scripts/jarvis_dashboard_trial_814.py status
+python3 -m unittest scripts/tests/test_dashboard_trial_814.py
+```
+
+- 見るもの: ①push ログ（0 バイト・終了行なし・抜けた日）②画面別の鮮度（sync_meta の `*_pushed_at`）③`/agent-team` の同期の時刻（8日・毎朝の番人も見る）。
+- 読めない所は OK にせず **unknown → partial**。古い・0 バイト・抜け日は **failed**（終了コード 1）。
+- 送らない・消さない・Supabase に書かない。`--apply` `--post` は無い。記録は `~/git-repos/.jarvis_state/814/`（trial.log・runs/・latest.json）。
+- **既知の穴の扱い（Q8・未決）**: 12/20 の push ログ 0 バイトは直近3日の窓（12/23 まで）毎回 failed になる。毎回 failed のままか、初回検出日つきの『既知』として partial に下げるかは松野さんが決める（おすすめ B）。決まるまで今のまま（毎回 failed）。
+- **画面の鮮度の目安（Q2・決定＝A・2026-12-25 松野さん）**: triage・watch・cards は 30h、お金系の finance・subscriptions は 48h を超えたら「古い」。定義は `scripts/jarvis_dashboard_trial_814.py` の `MONEY_SCREEN_IDS`・`FRESH_MAX_H`・`MONEY_FRESH_MAX_H` の1か所（試運転と外側の番人が使う）。
+- **`/agent-team` の鮮度（Q4・決定＝A・2026-12-26 松野さん）**: 同期の確認時刻（`agentTeamSyncState.json` の `checked_at`）が 8日を超えたら「古い」。定義は `AGENT_TEAM_MAX_H` の1か所。同期そのもの（GHA `agent-team-sync` の土曜の週1）は変えない。
+- 抜けた日の数え方などほかの閾値は**仮置き**。決めるのは松野さん（`flow.json` の `decisions`）。
+
+## 6c. 現状の整理（2026-12-22・既存／未実装／未確認）
+
+| 区分 | 内容 |
+|---|---|
+| 既存（稼働） | launchd `dashboard-push` 12:30 → push ／ ui_cycle（814 は push の失敗と画面5件の鮮度を見て、問題時に `#ops`）／ 停止スイッチ |
+| 既存の穴 | 0 バイトのログ・抜けた日は本線の点検では見ない（試運転が見る） |
+| 試運転（本 PR） | push ログの点検・画面別の鮮度・`/agent-team` の鮮度・判定 |
+| 外側の番人（Q1=B・12/22決定） | GHA `jarvis-dashboard-outer-watch-814.yml` が毎朝 07:00 JST に sync_meta の画面別 `*_pushed_at` を読むだけ（`jarvis_dashboard_outer_watch_814.py`）。main の `agentTeamSyncState.json` も読む。古い（triage/watch/cards 30h・finance/subscriptions 48h＝Q2 決定・`/agent-team` 8日＝Q4 決定）・読めない時だけ `#ops`、正常は黙る。書き込み0。要る Secret: `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`・`SLACK_WEBHOOK_AI_TEAM_OPS`（登録は大佐） |
+| 出さない（Q5=A・12/26） | 週1の生存確認の1行は `#report` に出さない。知らせるのは異常の時の `#ops` だけ |
+| 直した穴（2026-12-26） | push が落ちると点検まで届かず無言（実例 12/10 の時間切れ） |
+| 未確認 | 12/20 の push が完走したか（0 バイトのログは後からまとめて空にされた形で、何が空にしたかも未確認）／画面に出たか（保存の時刻まで）／GHA から Supabase を読む鍵 |
+
+状態は registry の **設計中のまま**（Q1〜Q6 は決定済み。運用確認へ上げるかは松野さんの了承待ち）。
+別件（Obsidian 読取 API・履歴画面の訂正）は 814 の役目ではない（`TASK.md` 末尾に退避。移す先は Q7）。
 
 ## 7. 改善ログ
 
@@ -97,3 +136,29 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-10-09 | スタブ作成（俯瞰UI更新担当） |
 | 2026-10-11 | Phase L: `jarvis_ui_cycle_814_815.py`＋dashboard-push 後 `#ops` |
 | 2026-10-16 | `#ops` は要フォロー時のみ（OKは投稿スキップ） |
+| 2026-12-22 | Q1=B（松野さん）を反映。外側の番人 GHA を追加（読むだけ・古い時だけ #ops）。Q2〜Q8 は未決のまま |
+| 2026-12-22 | 試運転2回目で finance『時刻が読めない』。原因は書き手ではなく試運転の時刻パース（Python 3.9 が小数5桁の updated_at を読めない）。parse_ts を直しテスト追加。0 バイト穴の扱いは Q8 に追加 |
+| 2026-12-22 | flow.json を実物で埋め直し（n01〜n13・未決 Q1〜Q8）。試運転 `jarvis_dashboard_trial_814.py`＋テスト22件。実読で 12/20 の push ログ 0 バイトを検出（既存点検は見逃し） |
+| 2026-12-25 | Q2=A（松野さん）を反映。画面の鮮度の目安を 30h・お金系 48h に決定し、お金系の区分をコードの1か所にまとめた |
+| 2026-12-26 | Q5=A（松野さん）を反映。週1の生存確認は出さない（動きは変えない） |
+| 2026-12-26 | Q4=A（松野さん）を反映。毎朝の外側の番人が `/agent-team` の鮮度（8日）も読む（同期の週1は変えない） |
+| 2026-12-26 | Q3=A（松野さん）を反映。push が落ちた日も点検と `#ops` まで届くように runner と ui_cycle を直した（定時の登録は変えない） |
+| 2026-12-26 | Q6=A（松野さん）を反映。814 の点検を `jarvis_ui_cycle_814.py` に分け、push の終了コードと画面5件の鮮度を見る（815 の判定は同じ。定時の登録は変えない） |
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- ダッシュボードの URL と Supabase … 変数 `JARVIS_DASHBOARD_URL`・`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`
+- 見る画面と、古いとみなす時間 … `scripts/jarvis_dashboard_trial_814.py` の設定（`FRESH_MAX_H`・`MONEY_FRESH_MAX_H`・`MONEY_SCREEN_IDS`・`AGENT_TEAM_MAX_H`）
+- 神大家運営の作業履歴の段 … 作った人の仕事の記録。相手には要らないので外す
+- 止める … 変数 `JARVIS_UI_CYCLE_DISABLE`・`JARVIS_DASHBOARD_OUTER_WATCH_814_DISABLE`
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `supabase`・`requests`
+- `apps/jarvis-dashboard` 一式（入れ方はその `README.md` の同じ節）
+- launchd: `launchd/install_dashboard_push_launchd.sh`（毎日 12:30）
+- GHA の定時: `.github/workflows/jarvis-dashboard-outer-watch-814.yml`（毎朝 07:00・読むだけ）
+- Slack の Webhook `SLACK_WEBHOOK_AI_TEAM_OPS`

@@ -2,10 +2,40 @@
 # -*- coding: utf-8 -*-
 """312 ループB — 拾い漏れ候補（多ソース・提案のみ）.
 
-材料: パートナーやり取り末尾 / Obsidian Journal 直近見出し / Slack は別途.
-結果は state と任意で task_loop_misses（Supabase）へ。
+何をする物か:
+  パートナーとのやり取りと Obsidian の Journal から「宿題が残っていそうな行」を拾い、
+  Todoist への入れ忘れ候補として並べる。起票はしない（判定は loopware の /312 で本人）。AI は呼ばない。
 
+入力:
+  引数なし（既定）  候補を拾い、状態ファイルに保存して画面に出す（先頭15件）
+  --json            画面には JSON で出す（保存もする）
+  --push            Supabase の sync_meta（key=loopware_312_candidates）にも置く。Mac 内のパス（ref）は送らない
+  --push --dry-run  置く中身を表示するだけ（Supabase にも状態ファイルにも書かない）
+  読む物: <パートナー相談フォルダ>/P*/5.やり取り.md（更新の新しい順に20件・末尾60行）
+          <vault>/01_Journaling/★Journal/YYYY-MM/YYYY-MM-DD.md（今日から3日分）
+  フォルダが無ければ、その分は0件として続ける。
+
+出力:
+  .jarvis_state/todoist_312_miss_scan.json（リポ基準）と stdout。
+  終了コード: 0（Supabase に置けない時も stderr に「# supabase skip」と出して 0）。
+
+設定（雛形は config/personal.example.env。どれも任意）:
+  置き場は 環境変数 → .env.jarvis_private の順に読む。
+  YORITOORI_BASE_PATH    パートナー相談フォルダそのもの
+  JARVIS_ONEDRIVE_ROOT   OneDrive の根（上が無い時。無ければホーム直下の従来の場所）
+  JARVIS_OBSIDIAN_VAULT  Obsidian の vault（無ければ ~/Documents/500_Obsidian_r1）
+  --push の接続先は環境変数だけを見る（無ければ置かずに終わる。値はコード・ログに出さない）:
+  JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY
+
+画面:
+  ブラウザ・Selenium は使わない（selenium_env は Python の置き場の名前だけ）。画面なしで動く。
+
+実行例:
   ~/selenium_env/venv/bin/python scripts/jarvis_todoist_312_miss_scan.py
+  ~/selenium_env/venv/bin/python scripts/jarvis_todoist_312_miss_scan.py --push --dry-run
+
+テスト: scripts/tests/test_jarvis_todoist_312_miss_scan.py（置き場・読み取り・保存・push）
+        scripts/tests/test_miss_scan_quality.py（行の絞り込み・重複のまとめ）
 """
 from __future__ import annotations
 
@@ -21,11 +51,8 @@ from zoneinfo import ZoneInfo
 REPO = Path(__file__).resolve().parents[1]
 JST = ZoneInfo("Asia/Tokyo")
 STATE = REPO / ".jarvis_state" / "todoist_312_miss_scan.json"
-PARTNERS = Path(
-    "/Users/matsunomasaharu2/Library/CloudStorage/OneDrive-個人用/"
-    "215_神・大家さん倶楽部/C2_ルーティン作業/26_パートナー社への相談"
-)
-JOURNAL = Path.home() / "Documents/500_Obsidian_r1/01_Journaling/★Journal"
+PARTNERS_REL = Path("215_神・大家さん倶楽部/C2_ルーティン作業/26_パートナー社への相談")
+JOURNAL_REL = Path("01_Journaling/★Journal")
 SIGNAL_RE = re.compile(
     r"(要確認|ご確認ください|見積|退去|修繕|折り返し|返信ください|資料提出|未提出)",
     re.I,
@@ -35,6 +62,33 @@ ASK_RE = re.compile(r"(ください|下さい|お願い|いただけ|頂け|で�
 # 箇条書きの条文・契約の取り決め（依頼ではない）
 CLAUSE_RE = re.compile(r"^\s*(?:[・･\-*]\s*\d*年以内|\d+[.．)）]\s)")
 NOISE_RE = re.compile(r"^(何卒|引き続き)?よろしくお願い", re.I)
+
+
+def _setting(key: str) -> str:
+    """環境変数 → .env.jarvis_private の順に読む（jarvis_personal_config と同じ読み方）。値は出さない。"""
+    try:
+        from jarvis_personal_config import personal_value  # noqa: PLC0415
+
+        return (personal_value(key) or "").strip()
+    except Exception:  # noqa: BLE001 — 読めない時は環境変数だけ
+        return (os.environ.get(key) or "").strip()
+
+
+def partners_dir() -> Path:
+    """パートナー相談フォルダ: YORITOORI_BASE_PATH → JARVIS_ONEDRIVE_ROOT の下 → ホームの OneDrive の下（従来）。"""
+    base = _setting("YORITOORI_BASE_PATH")
+    if base:
+        return Path(base).expanduser()
+    root = _setting("JARVIS_ONEDRIVE_ROOT")
+    onedrive = Path(root).expanduser() if root else Path.home() / "Library/CloudStorage/OneDrive-個人用"
+    return onedrive / PARTNERS_REL
+
+
+def journal_dir() -> Path:
+    """Journal: JARVIS_OBSIDIAN_VAULT の下 → ~/Documents/500_Obsidian_r1 の下（従来）。"""
+    vault = _setting("JARVIS_OBSIDIAN_VAULT")
+    base = Path(vault).expanduser() if vault else Path.home() / "Documents/500_Obsidian_r1"
+    return base / JOURNAL_REL
 
 
 def is_ask_line(line: str) -> bool:
@@ -57,10 +111,11 @@ def journal_signal_line(text: str) -> str:
 
 def scan_yoritoori(limit: int = 20) -> list[dict]:
     out: list[dict] = []
-    if not PARTNERS.is_dir():
+    partners = partners_dir()
+    if not partners.is_dir():
         return out
     files = sorted(
-        PARTNERS.glob("P*/5.やり取り.md"),
+        partners.glob("P*/5.やり取り.md"),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
@@ -97,13 +152,14 @@ def scan_yoritoori(limit: int = 20) -> list[dict]:
 
 def scan_journal(days: int = 3) -> list[dict]:
     out: list[dict] = []
-    if not JOURNAL.is_dir():
+    journal = journal_dir()
+    if not journal.is_dir():
         return out
     today = datetime.now(JST).date()
     for i in range(days):
         d = today - timedelta(days=i)
         # YYYY-MM/YYYY-MM-DD.md
-        p = JOURNAL / f"{d:%Y-%m}" / f"{d:%Y-%m-%d}.md"
+        p = journal / f"{d:%Y-%m}" / f"{d:%Y-%m-%d}.md"
         if not p.is_file():
             continue
         try:
@@ -180,7 +236,9 @@ def push_supabase(payload: dict) -> bool:
         print(f"# supabase sync_meta.loopware_312_candidates {len(slim['candidates'])}件", file=sys.stderr)
         return True
     except Exception as e:
-        print(f"# supabase skip: {e}", file=sys.stderr)
+        # 例外文に接続先や鍵が混ざることがあるので伏せる
+        msg = str(e).replace(key, "***").replace(url, "***")
+        print(f"# supabase skip: {msg}", file=sys.stderr)
         return False
 
 

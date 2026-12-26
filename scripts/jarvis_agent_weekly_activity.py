@@ -154,12 +154,14 @@ def count_pending_dir(d: Path, skip_regex: str) -> tuple[int, list[str]]:
 
 def count_stamped_files(paths: Iterable[Path], pattern: str, since: datetime, until: datetime,
                         items_regex: str | None = None, fail_regex: str | None = None,
-                        read: Callable[[Path], str] | None = None) -> dict[str, Any]:
+                        read: Callable[[Path], str] | None = None, ok_regex: str | None = None) -> dict[str, Any]:
     pat = re.compile(pattern)
     items_re = re.compile(items_regex, re.M) if items_regex else None
     fail_re = re.compile(fail_regex, re.M) if fail_regex else None
+    ok_re = re.compile(ok_regex, re.M) if ok_regex else None
+    results: list[tuple[datetime, bool]] = []  # (開始の日時, 成功の印があるか)。ok_regex がある時だけ
     rd = read or (lambda p: p.read_text(encoding="utf-8", errors="replace"))
-    out = {"runs": 0, "worked": 0, "items": 0, "fail": 0, "last_at": None}
+    out = {"runs": 0, "worked": 0, "items": 0, "fail": 0, "last_at": None, "ok_runs": 0, "recovered": False}
     for p in paths:
         m = pat.search(p.name)
         ts = parse_stamp(m.group(1)) if m else None
@@ -173,18 +175,23 @@ def count_stamped_files(paths: Iterable[Path], pattern: str, since: datetime, un
             continue
         out["runs"] += 1
         out["last_at"] = later(out["last_at"], ts.isoformat())
-        if items_re or fail_re:
+        if items_re or fail_re or ok_re:
             try:
                 body = rd(p)
             except OSError:
+                results.append((ts, False))
                 continue
             if items_re:
                 n = sum(int(x) for x in items_re.findall(body))
                 if n:
                     out["worked"] += 1
                     out["items"] += n
-            if fail_re and fail_re.search(body):
+            failed = bool(fail_re and fail_re.search(body))
+            if failed:
                 out["fail"] += 1
+            results.append((ts, bool(ok_re and ok_re.search(body)) and not failed))
+    out["ok_runs"] = sum(ok for _, ok in results)
+    out["recovered"] = bool(out["fail"] and max(results)[1])  # 最後の回に成功の印がある
     if not items_regex:
         out["worked"] = out["runs"] - out["fail"]
         out["items"] = None
@@ -366,6 +373,11 @@ def judge(row: dict[str, Any], expected: int | None, has_source: bool, measured:
         return "⚪", "収集元を読めず未計測"
     if (runs or 0) == 0 and not row["slack_posts"]:
         return ("🔴", "今週は動いた跡なし") if expected else ("⚪", "今週は出番なし")
+    # 失敗の後にやり直して直った週は、過去の失敗の数だけで 🔴 にしない（715: 日曜・月曜朝に失敗→月曜 08:02 に成功
+    # なのに土曜に「失敗 2/3 回」の 🔴 で新しい赤になった・2026-12-26 アイテム589）。
+    # 予定の回数ぶん成功していることも要る（失敗と成功を繰り返す物は 🔴 のまま）
+    if row.get("recovered") and expected and (row.get("ok_runs") or 0) >= expected:
+        return "🟡", f"失敗 {fail}/{runs} 回（最後の回は成功・直っている）"
     if runs and fail and fail / runs >= 0.3:
         return "🔴", f"失敗 {fail}/{runs} 回"
     if row["pending"]:
@@ -467,7 +479,10 @@ def build_report(cfg: dict[str, Any], now: datetime, *, gha_runs: list[dict[str,
             d = log_root / lf["dir"]
             if d.is_dir():
                 f = count_stamped_files(sorted(d.iterdir()), lf["pattern"], since, now,
-                                        lf.get("items_regex"), lf.get("fail_regex"))
+                                        lf.get("items_regex"), lf.get("fail_regex"), ok_regex=lf.get("ok_regex"))
+                # 数える場所が他にもある社員は、そちらの失敗まで「直った」にしないよう使わない
+                if not row["sources"]:
+                    row["recovered"], row["ok_runs"] = f["recovered"], f["ok_runs"]
                 for k in ("runs", "worked", "fail"):
                     bump(row, k, f[k])
                 if f["items"] is not None:

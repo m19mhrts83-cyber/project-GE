@@ -250,7 +250,7 @@ const App = {
   },
 
   // 改善機能の段階公開（2026-11-10）。判定の正本はサーバー。ここは表示の切り替えだけ。
-  featureLabels: { lesson_choices: '講座を選んで要約', cost_saving: '(1)使用量の削減', answer_feedback: '(2)回答の評価', auto_approval: '(3)自動承認', design_theme: '(5)デザイン', change_log: '改善履歴', conversation_signals: 'うまくいかなかった会話', chat_context: '前の質問の引き継ぎ', keyword_all: 'キーワード検索（全データ）', ranking_themes: '(4)質問ランキング・講座テーマ案', openchat_ranking: '(4)オープンチャットの質問ランキング', openchat_threads: 'オプチャのスレッド番号', mobile_layout: 'スマホ縦の表示', openchat_23: '23番オプチャ（成果達成者限定）' },
+  featureLabels: { lesson_choices: '講座を選んで要約', cost_saving: '(1)使用量の削減', answer_feedback: '(2)回答の評価', auto_approval: '(3)自動承認', design_theme: '(5)デザイン', change_log: '改善履歴', conversation_signals: 'うまくいかなかった会話', chat_context: '前の質問の引き継ぎ', keyword_all: 'キーワード検索（全データ）', ranking_themes: '(4)質問ランキング・講座テーマ案', openchat_ranking: '(4)オープンチャットの質問ランキング', openchat_threads: 'オプチャのスレッド番号', mobile_layout: 'スマホ縦の表示', openchat_23: '23番オプチャ（成果達成者限定）', prompt_library: 'プロンプト集' },
   // 会員全員に公開済み（members）の機能は「新しい版で見る」を外しても会員と同じく出す（2026-11-18）
   featureOn: (name) => { const f = App.state.features && App.state.features[name]; return !!(f && (f.members || App.state.featureViewNew)); },
   loadFeatures: async () => {
@@ -1509,6 +1509,9 @@ const App = {
     const changeLogTab = document.getElementById('changeLogTabBtn');
     if (changeLogTab) changeLogTab.classList.toggle('hidden', !App.featureOn('change_log'));
     void App.loadChangeLogBanner();
+    const promptLibraryTab = document.getElementById('promptLibraryTabBtn');
+    if (promptLibraryTab) promptLibraryTab.classList.toggle('hidden', !App.promptLibraryVisible());
+    if (!App.promptLibraryVisible() && App.state.currentScreen === 'promptLibrary') App.switchScreen('chat');
     const allSearchTab = document.getElementById('allSearchTabBtn');
     if (allSearchTab) allSearchTab.classList.toggle('hidden', !App.featureOn('keyword_all'));
     if (!App.featureOn('keyword_all') && App.state.currentScreen === 'allSearch') App.switchScreen('chat');
@@ -1612,6 +1615,7 @@ const App = {
       adminData: 'adminDataScreen',
       adminAnalytics: 'adminAnalyticsScreen',
       changeLog: 'changeLogScreen',
+      promptLibrary: 'promptLibraryScreen',
       allSearch: 'allSearchScreen'
     };
     const targetId = map[screenName];
@@ -1651,6 +1655,7 @@ const App = {
       });
     }
     if (screenName === 'changeLog') void App.loadChangeLog();
+    if (screenName === 'promptLibrary') void App.loadPromptLibrary();
     if (screenName === 'allSearch' && App.elements.allSearchInput) setTimeout(function () { App.elements.allSearchInput.focus(); }, 0);
     // キーワード検索（全データ）を開いたら、言葉を入れている間に一覧データを先に読み込んでおく（初回の待ち時間を減らす）
     if (screenName === 'allSearch' && App.featureOn('keyword_all')) { void App.ensureReferenceData('comments'); void App.ensureReferenceData('knowledge'); }
@@ -1894,6 +1899,7 @@ const App = {
     const res = await App.apiClient('GET', '/chat-sessions/' + sessionId);
     if(generation!==App.state.messageLoadGeneration||owner!==String((App.state.currentUser||{}).id||''))return;
     App.state.chatMessages = (res && res.messages) ? res.messages : [];
+    App.state.showAllChatMessages = false;
     App.restoreCitationsForSession(sessionId);
     App.renderChatMessages();
     App.state.currentSessionId = sessionId;
@@ -3025,6 +3031,31 @@ const App = {
     return y != null ? Date.UTC(y, 0, 1) : 0;
   },
 
+  // 長いチャットを軽くする（スイッチ long_chat_light、2026-12-25 目黒さんの「Chrome が固まる」への対応 A-1/A-2）。
+  // 会話全体を毎回描き直すため、長いチャットほど Markdown 変換が重い。最新20往復だけ描き、変換結果は本文ごとに覚えて使い回す。
+  chatLightTurns: 20,
+  chatSuggestNewAfter: 10,
+  chatUserTurns: (messages) => (messages || []).filter(function (m) { return m && m.role === 'user'; }).length,
+  // 描き始める位置：後ろから数えて chatLightTurns 番目の質問。それより短い時は 0（全部描く）
+  chatLightStart: (messages, turns) => {
+    const list = messages || [], limit = turns || App.chatLightTurns;
+    let seen = 0;
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i] && list[i].role === 'user' && ++seen === limit) return i;
+    }
+    return 0;
+  },
+  assistantHtmlCache: new Map(),
+  assistantHtmlCacheMax: 300,
+  formatAssistantHtmlCached: (text) => {
+    const key = String(text || ''), cache = App.assistantHtmlCache;
+    if (cache.has(key)) return cache.get(key);
+    const html = App.formatAssistantHtml(key);
+    if (cache.size >= App.assistantHtmlCacheMax) cache.delete(cache.keys().next().value);
+    cache.set(key, html);
+    return html;
+  },
+
   formatAssistantHtml: (text) => {
     const raw = String(text || '');
     if (typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined') {
@@ -3239,12 +3270,20 @@ const App = {
         '<div class="font-semibold">申込シート: ' + App.escapeHtml(head) + '</div>' +
         '<div>有効（支払い済み）' + Number(s.active || 0) + ' 件・停止中 ' + Number(s.stopped || 0) + ' 件・停止予定（今月末まで利用可）' + Number(s.stopping || 0) + ' 件' +
         '（うち先月に退会・滞納へ変わった ' + Number(s.changed_last_month || 0) + ' 件）・承認前（ステータス空欄）' + Number(s.waiting || 0) + ' 件・シート全体 ' + Number(s.total || 0) + ' 件</div>' +
-        '<div class="text-xs text-slate-500">シートの読み込み：' + App.escapeHtml(App.jstStamp(s.synced_at)) + '（1日1回・日付が変わった直後）</div>' +
+        App.autoApproveLine(s.auto_approve) +
+        '<div class="text-xs text-slate-500">シートの読み込み：' + App.escapeHtml(App.jstStamp(s.synced_at)) + '（読み込みのたびに、承認待ちの人も照らして自動承認します）</div>' +
         warn.map(function (w) { return '<div class="text-amber-800 mt-1">⚠ ' + App.escapeHtml(w) + '</div>'; }).join('');
     } catch (e) {
       card.className = 'mb-3 rounded border p-3 text-sm border-amber-400 bg-amber-50';
       card.textContent = '申込シートの件数を読めませんでした: ' + ((e && e.message) || String(e));
     }
+  },
+  // 取り込みのたびの自動承認（12/21）。件数だけ。試し運転（dry-run）の間は「承認していません」と書く。
+  autoApproveLine: (a) => {
+    if (!a) return '';
+    const trial = a.mode !== 'on';
+    return '<div>自動承認' + (trial ? '（試し運転中・承認もメールもしていません）' : '') + '：今月 ' + Number(a.approved_this_month || 0) + ' 件・先月 ' + Number(a.approved_last_month || 0) + ' 件' +
+      '／最後の回（' + App.escapeHtml(App.jstStamp(a.at)) + '）承認待ち ' + Number(a.pending || 0) + ' 人のうち条件に合う ' + Number(a.matched || 0) + ' 人・人の確認へ ' + Number(a.review || 0) + ' 人</div>';
   },
   // ユーザー一覧の「申込シート」欄。シートのステータスの文言をそのまま出し、停止の日を添える。
   applicationCell: (u) => {
@@ -3983,7 +4022,25 @@ const App = {
       return;
     }
 
-    App.state.chatMessages.forEach(function (m) {
+    const light = App.featureOn('long_chat_light');
+    const start = light && !App.state.showAllChatMessages ? App.chatLightStart(App.state.chatMessages) : 0;
+    const formatAnswer = light ? App.formatAssistantHtmlCached : App.formatAssistantHtml;
+    if (start > 0) {
+      // 枠に data-role を付けない（一番下へ合わせる処理が会話の吹き出しだけを数えるため）
+      const older = document.createElement('div');
+      older.className = 'chat-older';
+      older.innerHTML = '<button type="button" class="chat-older-btn">以前のやり取りを表示（' + App.chatUserTurns(App.state.chatMessages.slice(0, start)) + '往復）</button>';
+      older.querySelector('button').addEventListener('click', function () {
+        // 上に足した分だけずらし、今見ている吹き出しをそのまま画面に残す
+        const fromBottom = area.scrollHeight - area.scrollTop;
+        App.state.showAllChatMessages = true;
+        App.renderChatMessages();
+        area.scrollTop = Math.max(0, area.scrollHeight - fromBottom);
+      });
+      area.appendChild(older);
+    }
+
+    App.state.chatMessages.slice(start).forEach(function (m) {
       const wrap = document.createElement('div');
       const bubble = document.createElement('div');
       const role = m.role === 'user' ? 'chat-user' : 'chat-assistant';
@@ -4008,7 +4065,7 @@ const App = {
         '</div>' +
         '<div>' +
         (m.role === 'assistant'
-          ? '<div class="md-body">' + App.formatAssistantHtml(App.linkReferenceLabels(m.content || '', messageCitations, msgId)) + '</div>'
+          ? '<div class="md-body">' + formatAnswer(App.linkReferenceLabels(m.content || '', messageCitations, msgId)) + '</div>'
           : App.escapeHtml(m.content || '')) +
         '</div>' +
         (m.role === 'assistant' ? App.renderCitationsPanel(messageCitations, msgId, m.content) : '') +
@@ -4031,6 +4088,15 @@ const App = {
       wrap.setAttribute('data-role', m.role === 'user' ? 'user' : 'assistant');
       area.appendChild(wrap);
     });
+
+    if (light && App.chatUserTurns(App.state.chatMessages) > App.chatSuggestNewAfter) {
+      const tip = document.createElement('div');
+      tip.className = 'chat-new-suggest';
+      tip.innerHTML = '<p>やり取りが長くなりました。動きが重くなるのを防ぐため、新しいチャットをおすすめします。</p>' +
+        '<button type="button" class="chat-new-suggest-btn">新しいチャットを始める</button>';
+      tip.querySelector('button').addEventListener('click', function () { App.createNewChatPlaceholder(); });
+      area.appendChild(tip);
+    }
 
     area.querySelectorAll('.citation-db-link').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -4947,6 +5013,7 @@ const App = {
   createNewChatPlaceholder: () => {
     App.state.currentSessionId = null;
     App.state.chatMessages = [];
+    App.state.showAllChatMessages = false;
     App.renderChatMessages();
     App.switchScreen('chat');
     App.showToast('新しいチャットを開始できます', 'info');
@@ -5089,6 +5156,76 @@ const App = {
       }).join('') : '<p class="text-sm text-slate-500">まだ履歴はありません。</p>';
     } catch (e) {
       list.innerHTML = '<p class="text-sm text-red-600">取得できませんでした: ' + App.escapeHtml((e && e.message) || String(e)) + '</p>';
+    }
+  },
+
+  // プロンプト集（2026-12-21 松野さん「運営さんに相談する前に一度具体化して、私だけが見られるような形に」）。
+  // 並べた文面とコピーボタンだけ。AI は呼ばない。見えるのは「スイッチ prompt_library が見える」かつ「管理者として表示中」の人だけ。
+  // 確認用の帯で「会員として見る」にすると出ない（会員の見え方の確認用）。会員全員へ出すときは、スイッチを all にしてこの判定から isStaffAdmin を外す。
+  promptLibraryVisible: () => App.featureOn('prompt_library') && App.isStaffAdmin(),
+  promptLibraryEntries: [],
+  promptLibraryHtml: (rows) => {
+    const esc = App.escapeHtml;
+    const items = (arr) => '<ul class="prompt-lib-ul">' + (arr || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+    const sec = (no, title, inner) => '<div class="prompt-lib-sec"><div class="prompt-lib-sec-h"><span class="prompt-lib-no">' + no + '</span>' + esc(title) + '</div>' + inner + '</div>';
+    return (rows || []).map(function (e, i) {
+      const prompts = (e.prompts || []).map(function (p, j) {
+        return '<div class="prompt-lib-body"><div class="prompt-lib-body-h"><span>' + esc(p.label || '本文') + '</span>' +
+          '<button type="button" class="prompt-lib-copy" data-prompt-copy="' + i + ':' + j + '"><i class="fa-regular fa-copy mr-1" aria-hidden="true"></i>コピー</button></div>' +
+          '<pre class="prompt-lib-pre">' + esc(p.text || '') + '</pre></div>';
+      }).join('');
+      const ex = e.example ? '<div class="prompt-lib-example"><div class="prompt-lib-example-h">見本（実例の物件名・金額は伏せ字）</div>' +
+        '<dl><dt>入れた例</dt><dd>' + esc(e.example.input) + '</dd><dt>出てきた例</dt><dd>' + esc(e.example.output) + '</dd><dt>確かめた所</dt><dd>' + esc(e.example.checked) + '</dd></dl></div>' : '';
+      return '<article class="prompt-lib-card" id="prompt-' + esc(e.id) + '">' +
+        '<h4 class="prompt-lib-title">' + esc(e.title) + '</h4>' +
+        sec(1, '版と更新日', '<p>' + esc(e.version) + '・' + esc(String(e.updated_on || '').replace(/-/g, '/')) + '</p>' + (e.version_note ? '<p class="prompt-lib-note">' + esc(e.version_note) + '</p>' : '')) +
+        sec(2, '何が楽になるか', '<p>' + esc(e.benefit) + '</p>') +
+        sec(3, '向いている AI', '<p>' + esc(e.suitable_ai) + '</p>') +
+        sec(4, '用意する物', items(e.prepare)) +
+        sec(5, '本文（［　］の所を埋める）', prompts) +
+        sec(6, '2回目以降の聞き方', items(e.follow_ups)) +
+        sec(7, '答えの確かめ方', items(e.checks)) +
+        sec(8, '使ってはいけない物（伏せ字にしても貼らない）', items(e.forbidden)) +
+        ex + '</article>';
+    }).join('');
+  },
+  copyPromptText: async (text) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; }
+    } catch (e) { /* 下の方法で試す */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return !!ok;
+    } catch (e) { return false; }
+  },
+  loadPromptLibrary: async () => {
+    const list = document.getElementById('promptLibraryList');
+    if (!list) return;
+    if (!App.promptLibraryVisible()) { list.innerHTML = ''; return; }
+    list.innerHTML = '<p class="text-sm text-slate-500">読み込み中…</p>';
+    try {
+      const r = await App.apiClient('GET', '/prompt-library');
+      App.promptLibraryEntries = (r && Array.isArray(r.entries)) ? r.entries : [];
+      list.innerHTML = App.promptLibraryEntries.length ? App.promptLibraryHtml(App.promptLibraryEntries) : '<p class="text-sm text-slate-500">まだプロンプトはありません。</p>';
+    } catch (e) {
+      list.innerHTML = '<p class="text-sm text-red-600">取得できませんでした: ' + App.escapeHtml((e && e.message) || String(e)) + '</p>';
+    }
+    if (!list.dataset.bound) {
+      list.dataset.bound = '1';
+      list.addEventListener('click', async function (ev) {
+        const btn = ev.target && ev.target.closest ? ev.target.closest('[data-prompt-copy]') : null;
+        if (!btn) return;
+        const ij = String(btn.getAttribute('data-prompt-copy') || '').split(':').map(Number);
+        const e = App.promptLibraryEntries[ij[0]];
+        const p = e && e.prompts && e.prompts[ij[1]];
+        if (!p) return;
+        const ok = await App.copyPromptText(p.text || '');
+        App.showToast(ok ? 'コピーしました。ご自身の AI に貼って、［　］の所を埋めてください。' : 'コピーできませんでした。文面を長押し（または選択）してコピーしてください。', ok ? 'success' : 'error');
+      });
     }
   },
 

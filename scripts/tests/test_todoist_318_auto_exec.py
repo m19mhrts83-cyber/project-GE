@@ -343,3 +343,39 @@ class WorkUnitTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorkCheckEntryTest(unittest.TestCase):
+    """2026-12-21 U7=A: ラス隊長の Orca 定時の precheck（未処理の材料がある時だけ exit 0）。"""
+
+    def _dir(self, packet=None, results=None):
+        import tempfile as _tf
+        d = Path(_tf.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        if packet is not None:
+            (d / "packet.json").write_text(json.dumps(packet), encoding="utf-8")
+        if results is not None:
+            (d / "results.json").write_text(json.dumps(results), encoding="utf-8")
+        return d
+
+    def run_cli(self, *args):
+        import contextlib, io
+        import jarvis_todoist_318_work as w
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = w.main(list(args))
+        return rc, out.getvalue()
+
+    def test_check_exit_codes(self):
+        none = self._dir()
+        self.assertEqual(self.run_cli("check", "--work-dir", str(none))[0], 1)
+        items = [{"work_id": "w1", "task_id": "t1", "title": "架空の題"}, {"work_id": "w2", "task_id": "t2"}]
+        d = self._dir({"items": items}, {"results": [{"work_id": "w1"}]})
+        rc, out = self.run_cli("check", "--work-dir", str(d))
+        self.assertEqual(rc, 0)
+        self.assertIn("未処理1件", out)
+        self.assertNotIn("架空の題", out)
+        d2 = self._dir({"items": items}, {"results": [{"work_id": "w1"}, {"work_id": "w2"}]})
+        self.assertEqual(self.run_cli("check", "--work-dir", str(d2))[0], 1)
+        bad = self._dir({"items": "x"})
+        self.assertEqual(self.run_cli("check", "--work-dir", str(bad))[0], 2)

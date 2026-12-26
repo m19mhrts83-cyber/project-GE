@@ -1,3 +1,3 @@
-# tests/ — 514
+# テスト
 
-完了条件のチェックリスト。実行ツールが変わっても同じチェックで揃える。
+実行対象はルートの tests/test_loan_consult_watch_514.py。コマンドと結果はconfig/package.md、TASK.md参照。

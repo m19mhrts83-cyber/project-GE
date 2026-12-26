@@ -5,16 +5,18 @@
 `orca slack post` はボットのチャット・automation の回からしか打てない（launchd からは送れない）ので2段にする:
   1. 毎朝 10:30 の 318（launchd・AI なし）が問いのカードを .jarvis_state/todoist_318/watch_outbox.json に置く
   2. ラス隊長の Orca 定時がこのスクリプトを呼ぶ:
-       check   … まだ送っていない問いがあれば exit 0（回を起こす）、無ければ exit 1（AI を使わずに飛ばす）
+       check   … 未送信の問いか、返信を確認する投稿があれば exit 0。両方無ければ exit 1
        send    … 1件ずつ `orca slack post user:<松野さん> --card-file …` で送り、watch_sent.json に印を付ける
-       answer  … Watch で番号を声で返した時（DM の返事で起こされた時）: ボタンと同じ表 watch_ask_picks に入れる
+       replies … 送った問いのスレッドを `orca slack read <ref>` で読み、番号・言葉の返事（Watch の声も）を
+                 ボタンと同じ表 watch_ask_picks に入れる（送信見送り中・週次移行後も、未回答の問いを読む）
+       answer  … 1件を手で入れる（返事で起こされた時など）: ボタンと同じ表 watch_ask_picks に入れる
   翌朝の 318 が watch_sent.json（送った印）と watch_ask_picks（答え）を読み、owner_decisions → GHA reflect へ。
 
   例（ラス隊長・10:40〜12:50 の10分おき）:
     orca automations create --bot "300品質・タスク_ラス隊長" --name "318 答え待ちDMの送信" \
       --trigger "*/10 10-12 * * *" --runs-in new \
       --precheck "python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py check" \
-      --prompt "python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py send を実行し、結果の1行だけ報告する"
+      --prompt "python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py replies と send を順に実行する。見送り・対象なしはログのみ（Slack報告不要）"
 
 置き場（git 管理外）: .jarvis_state/todoist_318/watch_outbox.json（318 が書く）・watch_sent.json（ここが書く）
 """
@@ -23,9 +25,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -74,15 +78,107 @@ def orca_post(to: str, card: dict[str, Any]) -> tuple[int, str]:
         os.unlink(path)
     if r.returncode != 0:
         return r.returncode, (r.stderr or "").strip()[:200]
-    lines = (r.stdout or "").strip().splitlines()
-    return 0, (lines[-1] if lines else "")[:200]  # orca が出す投稿の ref
+    return 0, post_ref(r.stdout or "")
+
+
+REF_RE = re.compile(r"slack:[A-Z0-9]+:[A-Z0-9]+(?::[0-9A-Za-z._-]*)*")
+
+
+def post_ref(stdout: str) -> str:
+    """orca slack post の出力から投稿の ref（slack:T…:D…::ts）を取る。後ろの説明の文は ref ではない。無ければ空。"""
+    for line in stdout.splitlines():
+        m = REF_RE.search(line)
+        if m:
+            return m.group(0)
+    return ""
+
+
+QUEUED_MARK = "::post-"  # orca slack post がすぐ返す仮の ref（送った回のチャットの中でしか使えない）
+_MSG_REF_RE = re.compile(r"^(slack:[A-Z0-9]+:[A-Z0-9]+::\d+\.\d+)\s+https?://")
+
+
+def channel_messages(read_out: str) -> list[tuple[str, str]]:
+    """`orca slack read <DM>` の文から（投稿の ref, 本文）を並べる。ref は ts の形（slack:T…:D…::<ts>）だけ。"""
+    out: list[tuple[str, str]] = []
+    ref, buf, inside = "", [], False
+    for line in read_out.splitlines():
+        if inside:
+            if line.strip() == ">>>":
+                inside = False
+                if ref:
+                    out.append((ref, "\n".join(buf)))
+                ref = ""
+            else:
+                buf.append(line)
+            continue
+        m = _MSG_REF_RE.match(line.strip())
+        if m:
+            ref = m.group(1)
+        elif line.strip() == "<<<":
+            inside, buf = True, []
+    return out
+
+
+def orca_read_place(ref: str) -> tuple[int, str]:
+    r = subprocess.run(["orca", "slack", "read", ref, "--limit", "100"], capture_output=True, text=True, timeout=60)
+    return r.returncode, (r.stdout if r.returncode == 0 else (r.stderr or "").strip()[:200])
+
+
+def resolve_refs(sent: dict[str, Any], read_place: Callable[[str], tuple[int, str]] = orca_read_place) -> int:
+    """仮の ref（…::post-<uuid>）を、DM の一覧で問いID が載った投稿の本当の ref（…::<ts>）に置き換える。
+    別の回（別チャット）の replies でも読めるようにするため。置き換えた数を返す（読めない時は 0・そのまま残す）。"""
+    queued = {aid: m for aid, m in sent.items() if QUEUED_MARK in str((m or {}).get("ref") or "")}
+    n = 0
+    for place in sorted({str(m["ref"]).split("::", 1)[0] for m in queued.values()}):
+        rc, text = read_place(place)
+        if rc != 0:
+            print(f"DM の一覧が読めませんでした（{text}）", file=sys.stderr)
+            continue
+        for ref, body in channel_messages(text):
+            for aid, m in queued.items():
+                if aid in body and QUEUED_MARK in str(m.get("ref") or "") and str(m["ref"]).startswith(place + "::"):
+                    m["ref_queued"], m["ref"] = m["ref"], ref
+                    n += 1
+    return n
+
+
+def reply_card(card: dict[str, Any]) -> dict[str, Any]:
+    """作成済みの未送信カードも番号返信にそろえる（問いIDは保つ）。"""
+    blocks = []
+    for block in card.get("blocks") or []:
+        if block.get("type") == "links":
+            continue
+        block = dict(block)
+        if block.get("type") == "text":
+            block["text"] = str(block.get("text") or "").replace(
+                "→ 番号か言葉で返信（音声でOK）。iPhone はボタンでも。",
+                "→ 番号か言葉で返信（音声でOK）\n",
+            )
+        blocks.append(block)
+    return {**card, "blocks": blocks}
 
 
 def cmd_send(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int, str]] = orca_post,
-             now: datetime | None = None, dry: bool = False) -> int:
+             now: datetime | None = None, dry: bool = False,
+             read_place: Callable[[str], tuple[int, str]] = orca_read_place,
+             sleep: Callable[[float], None] = time.sleep) -> int:
     now = now or _now()
     cfg = wa.load_config()
     outbox, sent = _load(state_dir)
+    if not cfg["enabled"]:
+        print("318 DMは停止中")
+        return 0
+    pending = pending_count(state_dir, sent, now, cfg)
+    if pending > cfg["max_pending"] or outbox.get("paused_on") == now.date().isoformat():
+        if not dry and outbox.get("paused_on") != now.date().isoformat():
+            outbox["paused_on"] = now.date().isoformat()
+            path = state_dir / "todoist_318" / wa.OUTBOX_NAME
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(outbox, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(tmp, path)
+        print(f"318 DM見送り: 返事待ち{pending}件（上限{cfg['max_pending']}件）")
+        return 0
     todo = unsent(outbox, sent, now, cfg["send_within_hours"])
     if not todo:
         print("送る問いはありません")
@@ -92,14 +188,23 @@ def cmd_send(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int
         if dry:
             print(f"下見: {it['label']} {it['card']['title']}")
             continue
-        rc, ref = post(str(it.get("to") or f"user:{cfg['dm_user']}"), it["card"])
+        card = reply_card(it["card"])
+        rc, ref = post(str(it.get("to") or f"user:{cfg['dm_user']}"), card)
         if rc != 0:
             print(f"送れませんでした（{it['label']}・{ref}）。残りも止めます（次の回にまた送る）", file=sys.stderr)
             break
         sent[str(it["ask_id"])] = {"sent_at": now.isoformat(timespec="seconds"), "ref": ref, "task_label": it["label"]}
         wa_write(state_dir, sent)  # 1通ごとに印（途中で止まっても二重に送らない）
         n += 1
-    print(f"318 答え待ちDM 送った {n}／{len(todo)}件")
+    # 送った直後の ref は仮（post-…）。Slack が送り終えるのを少し待ち、DM の一覧から本当の ts の ref にして残す
+    for i in range(3):
+        if not any(QUEUED_MARK in str((m or {}).get("ref") or "") for m in sent.values()):
+            break
+        sleep(3 * (i + 1))
+        if resolve_refs(sent, read_place):
+            wa_write(state_dir, sent)
+    left = sum(QUEUED_MARK in str((m or {}).get("ref") or "") for m in sent.values())
+    print(f"318 答え待ちDM 送った {n}／{len(todo)}件" + (f"（ref が仮のまま {left}件・次の replies で直す）" if left else ""))
     return 0 if n == len(todo) or dry else 1
 
 
@@ -107,11 +212,36 @@ def wa_write(state_dir: Path, sent: dict[str, Any]) -> None:
     path = state_dir / "todoist_318" / wa.SENT_NAME
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    # 30日より古い印は消す（ask_id は二度使わない）
-    cut = (_now() - timedelta(days=30)).isoformat()
-    keep = {k: v for k, v in sent.items() if str((v or {}).get("sent_at") or "") >= cut}
-    tmp.write_text(json.dumps(keep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    # 週次へ回した後の番号返信にも使うため、問いIDと投稿参照は保持する。
+    tmp.write_text(json.dumps(sent, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     os.replace(tmp, path)
+
+
+def unanswered(state_dir: Path, sent: dict[str, Any]) -> dict[str, Any]:
+    """送った印と翌朝の取込履歴を突き合わせる（queued は送信済みの印がある分だけ）。"""
+    hist = wa.read_json(state_dir / "todoist_318" / "history.json", {"tasks": {}})
+    by_ask = {str((r.get("watch_ask") or {}).get("ask_id")): r for r in hist.get("tasks", {}).values()
+              if (r.get("watch_ask") or {}).get("ask_id")}
+    superseded = {str(q.get("ask_id")) for r in hist.get("tasks", {}).values() for q in r.get("watch_reasked", [])}
+    out = {}
+    for aid, mark in sent.items():
+        if aid in superseded:
+            continue
+        row = by_ask.get(aid) or {}
+        q = row.get("watch_ask") or {}
+        if mark.get("reply") or q.get("state") in ("answered", "free"):
+            continue
+        if row.get("queue_state") and row["queue_state"] != "pending":
+            continue
+        out[aid] = mark
+    return out
+
+
+def pending_count(state_dir: Path, sent: dict[str, Any], now: datetime, cfg: dict[str, Any]) -> int:
+    hist = wa.read_json(state_dir / "todoist_318" / "history.json", {"tasks": {}})
+    weekly = {str((r.get("watch_ask") or {}).get("ask_id")) for r in hist.get("tasks", {}).values()
+              if (r.get("watch_ask") or {}).get("state") == "weekly"}
+    return len(set(unanswered(state_dir, sent)) - weekly)
 
 
 def insert_pick(row: dict[str, Any], env: dict[str, str] | None = None, opener: Any = None) -> str:
@@ -129,6 +259,71 @@ def insert_pick(row: dict[str, Any], env: dict[str, str] | None = None, opener: 
             return "already"
         raise
     return "ok"
+
+
+_MSG_RE = re.compile(r"^\[Orca: (.+?) (wrote|posted), [^\]]*\]$")
+
+
+def owner_replies(read_out: str) -> list[str]:
+    """`orca slack read <ref>` の文から人の返事（ボット・アプリの投稿を除く）を古い順に。"""
+    out, who, buf, inside = [], "", [], False
+    for line in read_out.splitlines():
+        if not inside:
+            m = _MSG_RE.match(line.strip())
+            if m:
+                who = "" if (m.group(2) == "posted" or "(bot)" in m.group(1)) else m.group(1)
+            elif line.strip() == "<<<":
+                inside, buf = True, []
+            continue
+        if line.strip() == ">>>":
+            inside = False
+            if who:
+                out.append("\n".join(buf).strip())
+            who = ""
+            continue
+        buf.append(line)
+    return [t for t in out if t]
+
+
+def orca_read(ref: str) -> tuple[int, str]:
+    r = subprocess.run(["orca", "slack", "read", ref, "--limit", "20"], capture_output=True, text=True, timeout=60)
+    return r.returncode, (r.stdout if r.returncode == 0 else (r.stderr or "").strip()[:200])
+
+
+def cmd_replies(state_dir: Path, *, read: Callable[[str], tuple[int, str]] = orca_read,
+                insert: Callable[[dict[str, Any]], str] | None = None, now: datetime | None = None,
+                read_place: Callable[[str], tuple[int, str]] = orca_read_place) -> int:
+    """送った問いのスレッドの返事を読み、番号が分かった物を watch_ask_picks へ（最初の答えだけ）。"""
+    now = now or _now()
+    cfg = wa.load_config()
+    _, sent = _load(state_dir)
+    if resolve_refs(sent, read_place):  # 仮の ref は別の回では読めない（That ref names no post of this bot's.）
+        wa_write(state_dir, sent)
+    if insert is None:
+        insert = insert_pick
+    got = free = 0
+    for aid, mark in unanswered(state_dir, sent).items():
+        ref = str((mark or {}).get("ref") or "")
+        if not ref.startswith("slack:") or (mark or {}).get("reply"):
+            continue
+        rc, text = read(ref)
+        if rc != 0:
+            print(f"読めませんでした（{mark.get('task_label')}・{text}）", file=sys.stderr)
+            continue
+        for body in owner_replies(text):
+            p = wa.parse_reply(body, cfg, [])
+            o = wa.option_of(cfg, p["no"])
+            if o is None:
+                free += 1 if p["free"] else 0
+                continue
+            res = insert({"ask_id": aid, "bot": cfg["bot_code"], "item": str(cfg["item_no"]), "choice": o["no"],
+                          "choice_label": o["label"], "picked_at": now.isoformat(timespec="seconds")})
+            mark["reply"] = {"no": o["no"], "at": now.isoformat(timespec="seconds"), "result": res}
+            wa_write(state_dir, sent)
+            got += 1
+            break
+    print(f"318 答え待ちDM 返事の取り込み {got}件" + (f"（番号の分からない返事 {free}件・番号か言葉で）" if free else ""))
+    return 0
 
 
 def cmd_answer(ask_id: str, choice: int, *, insert: Callable[[dict[str, Any]], str] = insert_pick) -> int:
@@ -153,6 +348,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("check")
     s = sub.add_parser("send")
     s.add_argument("--dry-run", action="store_true")
+    sub.add_parser("replies")
     a = sub.add_parser("answer")
     a.add_argument("--ask-id", required=True)
     a.add_argument("--choice", type=int, required=True)
@@ -165,14 +361,24 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as e:  # noqa: BLE001
             print(f"読めない（{type(e).__name__}）", file=sys.stderr)
             return 2
-        n = len(unsent(outbox, sent, _now(), cfg["send_within_hours"])) if cfg["enabled"] else 0
-        print(f"送る問い {n} 件")
-        return 0 if n else 1
+        now = _now()
+        pending = pending_count(state_dir, sent, now, cfg)
+        n = len(unsent(outbox, sent, now, cfg["send_within_hours"])) if cfg["enabled"] else 0
+        if pending > cfg["max_pending"] or outbox.get("paused_on") == now.date().isoformat():
+            n = 0
+        replies = sum(str(m.get("ref") or "").startswith("slack:") for m in unanswered(state_dir, sent).values())
+        if pending > cfg["max_pending"] or outbox.get("paused_on") == now.date().isoformat():
+            print(f"318 DM見送り: 返事待ち{pending}件（上限{cfg['max_pending']}件）／返事確認 {replies}件")
+        else:
+            print(f"送る問い {n} 件／返事確認 {replies}件")
+        return 0 if cfg["enabled"] and (n or replies) else 1
     if args.cmd == "send":
         return cmd_send(state_dir, dry=args.dry_run)
     import watch_ask_lib as lib  # noqa: PLC0415
 
     lib.load_private_env()
+    if args.cmd == "replies":
+        return cmd_replies(state_dir)
     return cmd_answer(args.ask_id, args.choice)
 
 

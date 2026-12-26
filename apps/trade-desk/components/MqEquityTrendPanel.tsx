@@ -13,7 +13,7 @@ type Props = {
 
 function sourceLabel(s: EquityTrendPoint["source"]): string {
   if (s === "snapshot") return "B/S";
-  if (s === "cashflow_project") return "資金繰り投影";
+  if (s === "cashflow_project") return "月次BS";
   return "なし";
 }
 
@@ -46,7 +46,7 @@ export default function MqEquityTrendPanel({ title, points }: Props) {
       </header>
       <p className="meta" style={{ marginTop: 8 }}>
         自己資本 = 資本金等 + 繰越利益 + 当期利益（万円）。毎期末（12/31 に最も近い B/S）をプロットします。
-        スナップが無い年は資金繰り投影を使います。
+        スナップが無い年は月次BSの締めを使います（2026年から）。
       </p>
       {known.length === 0 ? (
         <p className="meta" style={{ marginTop: 10 }}>

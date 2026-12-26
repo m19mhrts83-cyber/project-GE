@@ -343,7 +343,8 @@ def category_color(category: str) -> str:
 def fit_box(path: Path, box: Box, *, bottom: bool = True) -> Box:
     """画像の縦横比を保って box に収めた位置（bottom=True なら下寄せ）."""
     from PIL import Image  # noqa: WPS433
-    w0, h0 = Image.open(path).size
+    with Image.open(path) as im:  # 寸法だけ読む。ファイルはすぐ閉じる
+        w0, h0 = im.size
     bw, bh = box[2] - box[0], box[3] - box[1]
     k = min(bw / w0, bh / h0)
     w, h = w0 * k, h0 * k
@@ -1127,7 +1128,8 @@ def build(fac_path: Path, out: Path, *, pins_path: Optional[Path] = None, assets
         if p is None or not p.exists():
             res["skipped"].append({"id": "decor", "name": str(d.get("image") or d.get("category")), "reason": "画像が無い"})
             continue
-        w0, h0 = Image.open(p).size
+        with Image.open(p) as im:
+            w0, h0 = im.size
         dw = float(d.get("width_px") or 380)
         decor.append({**d, "_path": p})
         sizes.append((dw, dw * h0 / w0))

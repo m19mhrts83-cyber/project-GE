@@ -15,13 +15,15 @@ triage_items.comm_item_id で台帳とつなぐ。台帳側の失敗では本線
 """
 from __future__ import annotations
 
+from jarvis_mail_full_text import body_metadata
+
 import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
-import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -91,62 +93,13 @@ def heuristic_judge(c: dict[str, Any]) -> dict[str, Any]:
 
 
 def maybe_gemini_judge(c: dict[str, Any], *, allow_gemini: bool = False) -> dict[str, Any]:
-    """needs_reply / priority / summary / draft_text。
+    """needs_reply / priority / summary / draft_text。ルール版だけ（GHA に定額 AI は無い）。
 
-    既定はヒューリスティックのみ（課金削減 2026-09）。
-    allow_gemini=True かつ GEMINI_API_KEY があるときだけ LLM（明示オプトイン）。
+    2026-12-13: 従量課金の Gemini 判定を外した（59_ 従量課金ゼロ）。allow_gemini は互換のため受けるだけ。
+    返信案はダッシュボード・判断デスクで定額 AI（ai_jobs → Mac の係）が作る。
     """
-    if not allow_gemini:
-        return heuristic_judge(c)
-    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
-    subj = c.get("subject") or ""
-    body = (c.get("body") or "")[:2500]
-    partner = c.get("partner_name") or c.get("folder") or ""
-    if not key:
-        return heuristic_judge(c)
-    try:
-        import urllib.request
-
-        model = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
-        prompt = (
-            "あなたは秘書です。パートナーからのメール未返信候補を判定してください。\n"
-            "JSONのみ返してください:"
-            '{"needs_reply":bool,"priority":"high|medium|low","summary":"一文",'
-            '"reason":"短く","draft_text":"要返信なら短い返信下書き。不要なら空"}。\n\n'
-            f"Partner: {partner}\nSubject: {subj}\n\n{body}"
-        )
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{model}:generateContent?key={key}"
-        )
-        payload = json.dumps(
-            {"contents": [{"parts": [{"text": prompt}]}]}
-        ).encode()
-        req = urllib.request.Request(
-            url, data=payload, headers={"Content-Type": "application/json"}
-        )
-        with urllib.request.urlopen(req, timeout=60) as r:
-            data = json.load(r)
-        parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
-        text = "".join(p.get("text") or "" for p in parts).strip()
-        # fence strip
-        if "```" in text:
-            text = text.split("```")[1]
-            if text.startswith("json"):
-                text = text[4:]
-        obj = json.loads(text.strip())
-        return {
-            "needs_reply": bool(obj.get("needs_reply")),
-            "priority": obj.get("priority") or "medium",
-            "summary": (obj.get("summary") or "")[:200],
-            "reason": (obj.get("reason") or "")[:200],
-            "draft_text": (obj.get("draft_text") or "").strip(),
-        }
-    except Exception as e:
-        print(f"# gemini judge fail: {e}", file=sys.stderr)
-        out = heuristic_judge(c)
-        out["reason"] = f"gemini_fail:{type(e).__name__}"
-        return out
+    del allow_gemini
+    return heuristic_judge(c)
 
 
 def _has_gmail_route(p: dict[str, Any]) -> bool:
@@ -364,6 +317,101 @@ def drop_replied_after(
     return kept, dropped
 
 
+# ---- 返信済みの pending を閉じる（2026-12-25・アイテム589）------------------------
+# drop_replied_after は「新しく出す候補」だけを絞るので、先に pending で入った行は、
+# 後から Chatwork やメールで返信してもデスクの確認待ちに残り続けていた。
+
+
+REPLY_SUBJECT_RE = re.compile(r"^\s*(re|ｒｅ|返信)\s*[:：]", re.I)
+
+
+def load_pending_partner_rows(sb: Any, *, limit: int = 500) -> list[dict[str, Any]]:
+    """この係が入れた pending の partner 行（gha-p- / gha-cw-）。"""
+    r = (
+        sb.table("triage_items")
+        .select("id,kind,channel,folder,subject,received_at,payload")
+        .eq("lane", "partner")
+        .eq("status", "pending")
+        .limit(limit)
+        .execute()
+    )
+    return [x for x in r.data or [] if str(x.get("id") or "").startswith(("gha-p-", "gha-cw-"))]
+
+
+def find_replied_pending(
+    rows: list[dict[str, Any]], md_entries: list[dict[str, Any]]
+) -> list[tuple[dict[str, Any], datetime]]:
+    """受信より後に、同じ会話へこちらから送った記録がある行と、その返信時刻。
+
+    同じ会話 = Chatwork は同じルーム、メールは同じ件名への Re:。候補の絞り込み（相手単位）より狭い。
+    閉じると画面から消えるので、別の話への送信では閉じない。ルーム名・件名が分からない行と「迷った」行も触らない。
+    """
+    from jarvis_night_triage import (
+        chat_channel_kind,
+        chat_thread_key,
+        normalize_subject,
+        parse_received_at,
+    )
+
+    def key(folder: str, channel_raw: str, subject: str) -> str | None:
+        kind = chat_channel_kind(channel_raw)
+        if kind == "Chatwork":
+            k = chat_thread_key(folder, channel_raw, kind)
+            return None if k.endswith("|") else k
+        if kind:
+            return None  # LINE・iMessage は見出しだけでは誰の発言か決められない
+        subj = normalize_subject(subject or "")
+        return f"{folder}|mail|{subj}" if subj else None
+
+    sent: dict[str, list[datetime]] = {}
+    for e in md_entries or []:
+        ch = e.get("channel") or ""
+        if e.get("inbound") or "自分から送信" not in ch:
+            continue
+        # メールは「Re:」付きの送信だけ。募集案内の一斉送信は件名が同じでも返信ではない
+        if chat_channel_kind(ch) is None and not REPLY_SUBJECT_RE.match(e.get("subject") or ""):
+            continue
+        k = key(e.get("folder") or "", ch, e.get("subject") or "")
+        dt = parse_received_at(e.get("received_at") or "")
+        if k and dt:
+            sent.setdefault(k, []).append(dt)
+
+    out: list[tuple[dict[str, Any], datetime]] = []
+    for row in rows:
+        payload = row.get("payload") or {}
+        if payload.get("loopware_hesitated_at"):
+            continue
+        ch = str(payload.get("channel_raw") or row.get("channel") or "")
+        k = key(row.get("folder") or "", ch, row.get("subject") or "")
+        later = [t for t in sent.get(k or "", []) if _later_than(t, row.get("received_at") or "")]
+        if later:
+            out.append((row, min(later)))
+    return out
+
+
+def close_replied_pending(sb: Any, hits: list[tuple[dict[str, Any], datetime]]) -> int:
+    """返信済みの行を done（対応済み）にする。
+
+    sent にしない理由: sent は「draft_text を送った」の意味で、台帳への追記と文体の学習が下書きを送信文として扱う。
+    """
+    n = 0
+    for row, at in hits:
+        payload = {
+            **(row.get("payload") or {}),
+            "replied_match_at": now_iso(),
+            "replied_match_sent_at": at.isoformat(timespec="minutes"),
+        }
+        r = (
+            sb.table("triage_items")
+            .update({"status": "done", "payload": payload, "updated_at": now_iso()})
+            .eq("id", row["id"])
+            .eq("status", "pending")  # 画面で先に閉じた行は触らない
+            .execute()
+        )
+        n += len(r.data or [])
+    return n
+
+
 def _readonly_client():
     from supabase import create_client
 
@@ -399,7 +447,7 @@ def row_from_candidate(c: dict[str, Any], judge: dict[str, Any]) -> dict[str, An
         "received_at": c.get("received_at"),
         "summary": judge.get("summary") or c.get("summary"),
         "draft_text": judge.get("draft_text") if needs else None,
-        "original_body": (c.get("body") or "")[:8000] or None,
+        "original_body": (c.get("body") or "") or None,
         "priority": "high"
         if (judge.get("priority") or "").startswith("h")
         else ("low" if (judge.get("priority") or "").startswith("l") else "med"),
@@ -408,6 +456,7 @@ def row_from_candidate(c: dict[str, Any], judge: dict[str, Any]) -> dict[str, An
         "from_email": (c.get("reply_to") or None) if kind == "mail" else None,
         "payload": {
             "source": "gha_partner_triage",
+            **body_metadata(c.get("body") or "", truncated=bool(c.get("body_truncated"))),
             "reason": judge.get("reason"),
             "channel_raw": c.get("channel_raw") or c.get("channel"),
         },
@@ -512,6 +561,8 @@ def protected_status_by_id(sb, ids: list[str], protected: set[str], chunk: int =
 def push_rows(rows: list[dict[str, Any]]) -> int:
     from supabase import create_client
 
+    from jarvis_triage_payload import keep_remote_payload
+
     url = (os.environ.get("JARVIS_SUPABASE_URL") or "").strip()
     key = (os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
     if not url or not key:
@@ -535,6 +586,8 @@ def push_rows(rows: list[dict[str, Any]]) -> int:
         to_up.append(row)
     if not to_up:
         return 0
+    # upsert は payload を丸ごと差し替えるので、116 の投稿済みの印などを引き継ぐ
+    keep_remote_payload(sb, to_up)
     # chunk
     n = 0
     for i in range(0, len(to_up), 40):
@@ -559,7 +612,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--allow-gemini",
         action="store_true",
-        help="明示オプトイン時のみ Gemini 判定（非推奨）",
+        help="互換のため残す（2026-12-13 から何もしない。判定はルール版だけ）",
     )
     ap.add_argument(
         "--no-comm-hub",
@@ -597,6 +650,17 @@ def main(argv: list[str] | None = None) -> int:
             f"# dropped: replied_after={len(replied)} already_skipped={len(reshown)}",
             file=sys.stderr,
         )
+    if sb_ro and os.environ.get("JARVIS_TRIAGE_REPLIED_CLOSE_DISABLE") != "1":
+        try:  # 閉じ残しの片付け。失敗しても取り込み本体は止めない
+            hits = find_replied_pending(load_pending_partner_rows(sb_ro), md_entries)
+            write = args.push and not args.dry_run
+            closed = close_replied_pending(sb_ro, hits) if write else 0
+            print(
+                f"# replied pending: matched={len(hits)} closed={closed} ids={[r['id'] for r, _ in hits]}",
+                file=sys.stderr,
+            )
+        except Exception as e:  # noqa: BLE001
+            print(f"# replied pending soft-fail: {type(e).__name__}", file=sys.stderr)
     n_mail = sum(1 for c in cands if (c.get("channel") or "Gmail") == "Gmail")
     n_cw = sum(1 for c in cands if (c.get("channel") or "") == "Chatwork")
     print(
@@ -624,8 +688,6 @@ def main(argv: list[str] | None = None) -> int:
             continue
         rows.append(row)
         pairs.append((c, row))
-        if allow_gemini and os.environ.get("GEMINI_API_KEY"):
-            time.sleep(1.2)
     if skipped_self:
         print(f"# self-outbound skipped={skipped_self}", file=sys.stderr)
 

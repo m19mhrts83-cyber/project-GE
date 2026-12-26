@@ -25,11 +25,13 @@ def it(no, status, title, closed=None, act=None):
 class LineHealthTest(unittest.TestCase):
     def test_rate_uses_same_base_as_counts(self):
         import json, tempfile
-        d = {"textual_rate_pct": 0.0, "decode_seen": 30, "decode_textual": 8, "decode_rate_base": 3}
+        d = {"textual_rate_pct": 0.0, "decode_seen": 30, "decode_textual": 8, "decode_rate_base": 3,
+             "total_placeholder_blocks": 0}
         with tempfile.TemporaryDirectory() as t:
             f = Path(t) / "h.json"
             f.write_text(json.dumps(d))
             self.assertEqual(m.line_health(f)["textual_rate_pct"], 26.7)
+            self.assertEqual(m.line_health(f)["missing_blocks"], 0)
 
 
 class ProjectProgressTest(unittest.TestCase):
@@ -55,6 +57,41 @@ class ProjectProgressTest(unittest.TestCase):
 
     def test_line_health_missing_file(self):
         self.assertIn("error", m.line_health(Path("/nonexistent/x.json")))
+
+
+
+class OwnerWaitAllTest(unittest.TestCase):
+    """判断待ちの合算（Orca＋デスク）。架空の行だけ。"""
+
+    def desk(self, **o):
+        r = {"id": "t1", "lane": "general", "kind": "mail", "subject": "Re: 架空の件", "from_email": "x@example.com",
+             "original_body": "", "payload": {}, "created_at": "2026-12-06T12:00:00+09:00"}
+        r.update(o)
+        return r
+
+    def test_desk_worthy_same_as_screen(self):
+        self.assertTrue(m.desk_worthy(self.desk(lane="partner", subject="お知らせ")))
+        self.assertTrue(m.desk_worthy(self.desk()))  # Re: で始まる
+        self.assertFalse(m.desk_worthy(self.desk(subject="【架空】お知らせ", from_email="info@example.com")))
+        self.assertFalse(m.desk_worthy(self.desk(kind="skim", subject="お知らせ")))
+        self.assertTrue(m.desk_worthy(self.desk(kind="skim", subject="お支払いエラーのお知らせ")))
+
+    def test_desk_days_skip_vendor_and_bulk(self):
+        rows = [self.desk(), self.desk(id="re-vendor-1"), self.desk(payload={"re_vendor_reply": True}),
+                self.desk(subject="【架空】お知らせ", from_email="info@example.com"), self.desk(created_at="壊れた")]
+        self.assertEqual(m.desk_wait_days(rows, NOW), [2.0])
+
+    def test_desk_days_short_fraction(self):
+        # 小数秒が5桁（末尾0が省かれた）行も落とさない（Python 3.9 で手動実行した時）
+        rows = [self.desk(created_at="2026-12-06T03:00:00.68633+00:00"), self.desk(created_at="2026-12-06T03:00:00Z")]
+        self.assertEqual(m.desk_wait_days(rows, NOW), [2.0, 2.0])
+
+    def test_combined_median(self):
+        cw = m.combined_wait([0.5, 4.0], [2.0, 9.0])
+        self.assertEqual((cw["value"], cw["n"], cw["over3"], cw["orca_n"], cw["desk_n"]), (3.0, 4, 2, 2, 2))
+        self.assertEqual(m.combined_wait([], [])["value"], 0)
+        self.assertEqual(m.median([1.0, 2.0]), 1.5)
+        self.assertEqual(m.WAIT_ALL_METRIC, "kpi_wait_median_all_days")
 
 
 if __name__ == "__main__":

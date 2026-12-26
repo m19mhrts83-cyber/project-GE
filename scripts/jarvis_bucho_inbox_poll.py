@@ -22,6 +22,7 @@ situation_watch（id: grok_bridge_inbox）→ dashboard に載る。
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import subprocess
@@ -72,24 +73,28 @@ def load_state() -> dict[str, Any]:
         data.setdefault("seen", {})
         data.setdefault("pending", [])
         return data
-    except Exception:
-        return {
-            "level": "ok",
-            "summary": "部長ボックス: state 読取失敗のためリセット",
-            "detail": "",
-            "pending": [],
-            "seen": {},
-            "last_poll_at": None,
-        }
+    except Exception as e:
+        # 週報の配信済み rev も含むため、壊れた state の自動リセットは再配信につながる。
+        raise ValueError("inbox state unreadable; restore state before polling") from e
 
 
 def save_state(state: dict[str, Any]) -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    state["last_poll_at"] = now_iso()
-    INBOX_STATE_PATH.write_text(
-        json.dumps(state, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    # poll が読み取った後に手動 apply が配信しても、古いスナップショットで rev を戻さない。
+    with INBOX_STATE_PATH.with_suffix(".slack-report.lock").open("a+") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        current = load_state()
+        versions = dict(state.get("slack_report_versions", {}))
+        for key, record in current.get("slack_report_versions", {}).items():
+            if record["rev"] >= versions.get(key, {}).get("rev", 0):
+                versions[key] = record
+        if versions:
+            state["slack_report_versions"] = versions
+        state["last_poll_at"] = now_iso()
+        INBOX_STATE_PATH.write_text(
+            json.dumps(state, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
 
 
 BODY_LIMIT = 8000

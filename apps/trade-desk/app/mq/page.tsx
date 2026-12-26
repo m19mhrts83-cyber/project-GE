@@ -58,6 +58,16 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllMqPeriodFacts } from "@/lib/mqFactsFetch";
 import { fetchFinanceTxnsRange } from "@/lib/mqIngestDb";
+import MqMonthlyBsPanel from "@/components/MqMonthlyBsPanel";
+import {
+  closingFor,
+  columnFor,
+  combineUnits,
+  nonCashFor,
+  unitsFor,
+  type MonthlyBsModel,
+} from "@/lib/mqMonthlyBs";
+import { loadMonthlyBs } from "@/lib/mqMonthlyBsLoad";
 import MqLaneNav, { type MqView as MqLaneView } from "@/components/MqLaneNav";
 import {
   MQ_BS_SELECT,
@@ -88,7 +98,6 @@ import type {
 import { pickYearendAdjustment } from "@/lib/mqCashflowManual";
 import {
   buildEquityTrend,
-  combineProjectedEquityBs,
   yearsForEquityTrend,
 } from "@/lib/mqEquityTrend";
 import MqEquityTrendPanel from "@/components/MqEquityTrendPanel";
@@ -130,6 +139,7 @@ type Panel = {
   cashOut?: number | null;
   cashEnd?: number | null;
   depreciation?: number | null;
+  interestMan?: number | null;
   /** F 固定費の内訳（クリックで確認用） */
   fMonthlyPart?: number | null;
   fAnnualAllocated?: number | null;
@@ -173,6 +183,13 @@ export default async function MqPage({
   const mode = one(sp, "mode", "aa") as CompareMode;
   const view = one(sp, "view", "mq") as MqView;
 
+  // 月次 BS（事業の口座・簿価・借入の締め）。読めない時も、ほかの表は出す
+  let monthlyError: string | null = null;
+  const monthlyPromise: Promise<MonthlyBsModel | null> = loadMonthlyBs(supabase).catch((e) => {
+    monthlyError = e instanceof Error ? e.message : String(e);
+    return null;
+  });
+
   const { data: bsRaw } = await supabase
     .from("kurashift_mq_bs_snapshots")
     .select(MQ_BS_SELECT)
@@ -182,7 +199,7 @@ export default async function MqPage({
   const { data: loanRaw } = await supabase
     .from("kurashift_loan_tracker_loans")
     .select(
-      "id,name,lender,balance_jpy,monthly_payment_jpy,annual_payment_jpy,rate_pct,category_major,tags,payload"
+      "id,name,lender,start_date,principal_jpy,balance_jpy,monthly_payment_jpy,annual_payment_jpy,rate_pct,category_major,tags,payload"
     );
 
   const { data: taxMetricsRaw } = await supabase
@@ -307,6 +324,9 @@ export default async function MqPage({
 
   const cashflowYear = Number(periodA.slice(0, 4));
 
+  const monthlyModel = await monthlyPromise;
+  const monthlyView = monthlyModel ? combineUnits(monthlyModel, unitsFor(line, entity)) : null;
+
   let rePlModel: ReBusinessPlModel | null = null;
   if (view === "re-pl") {
     const rePlTxns = await fetchFinanceTxnsRange(
@@ -328,7 +348,15 @@ export default async function MqPage({
       "personal",
       asOf
     );
+    const reMonthly = monthlyModel
+      ? columnFor(
+          combineUnits(monthlyModel, unitsFor("realestate", entity)),
+          String(cashflowYear)
+        )
+      : null;
     rePlModel = composeReBusinessPl({
+      monthly: reMonthly,
+      corporateAnnualDepYen: monthlyModel?.corporateAnnualDepYen,
       year: cashflowYear,
       entity:
         entity === "personal" || entity === "corporate" || entity === "combined"
@@ -394,6 +422,7 @@ export default async function MqPage({
       statement: (stRows?.[0] as ReStatementRow | undefined) ?? null,
       plans: (planRows ?? []) as ReAnnualPlanRow[],
       glTop,
+      hasMonthlyClosing: reMonthly != null,
     });
   }
 
@@ -414,7 +443,36 @@ export default async function MqPage({
   const equityProjectedByYear: Record<number, MqBsFields> = {};
   let equityOriginYear: number | null = null;
 
+  /** MG の F には利息と償却が入る。月次 BS のある期間だけ足す */
+  function withNonCash<T extends { computed: MqComputed | null; depreciation: number | null }>(
+    agg: T,
+    ln: string,
+    ent: string,
+    period: string
+  ): T & { interestMan: number | null } {
+    const non = monthlyModel
+      ? nonCashFor(combineUnits(monthlyModel, unitsFor(ln, ent)), period)
+      : null;
+    if (!agg.computed || !non) return { ...agg, interestMan: null };
+    const c = agg.computed;
+    return {
+      ...agg,
+      computed: computeMq({
+        pq: c.pq,
+        vq: c.vq,
+        f: c.f + non.interestMan + non.depreciationMan,
+        q: c.q,
+      }),
+      depreciation: non.depreciationMan,
+      interestMan: non.interestMan,
+    };
+  }
+
   function buildActual(period: string) {
+    return withNonCash(buildActualCash(period), line, entity, period);
+  }
+
+  function buildActualCash(period: string) {
     const subset =
       grain === "year"
         ? filterFactsYearActual(rows, line, entity, period)
@@ -510,7 +568,12 @@ export default async function MqPage({
       ? filterFactsYearActual(rows, line, entity, periodA)
       : filterFactsMonth(rows, line, entity, periodA),
     grain === "year" ? "year" : "month"
-  ).byLine;
+  ).byLine.map((b) => ({
+    ...b,
+    computed:
+      withNonCash({ computed: b.computed, depreciation: null }, b.line, entity, periodA).computed ??
+      b.computed,
+  }));
 
   if (mode === "aa") {
     const a = buildActual(periodA);
@@ -537,6 +600,7 @@ export default async function MqPage({
       cashOut: a.cashOut,
       cashEnd: a.cashEnd,
       depreciation: a.depreciation,
+      interestMan: a.interestMan,
       fMonthlyPart: a.computed ? a.fMonthlyPart : null,
       fAnnualAllocated: a.computed ? a.fAnnualAllocated : null,
       fBreakdownKind: grain === "month" ? "month" : "year",
@@ -557,6 +621,7 @@ export default async function MqPage({
       cashOut: b.cashOut,
       cashEnd: b.cashEnd,
       depreciation: b.depreciation,
+      interestMan: b.interestMan,
       fMonthlyPart: b.computed ? b.fMonthlyPart : null,
       fAnnualAllocated: b.computed ? b.fAnnualAllocated : null,
       fBreakdownKind: grain === "month" ? "month" : "year",
@@ -572,6 +637,7 @@ export default async function MqPage({
       cashOut: a.cashOut,
       cashEnd: a.cashEnd,
       depreciation: a.depreciation,
+      interestMan: a.interestMan,
       fMonthlyPart: a.computed ? a.fMonthlyPart : null,
       fAnnualAllocated: a.computed ? a.fAnnualAllocated : null,
       fBreakdownKind: grain === "month" ? "month" : "year",
@@ -703,6 +769,15 @@ export default async function MqPage({
     } else {
       bsFormEntity = entity;
       bsCombineNote = "この条件のB/Sスナップがありません。下の穴埋めで作成できます。";
+    }
+  }
+
+  // 手入力のスナップが無ければ、月次 BS の締めを出す（家計は入らない）
+  if (!bsFields) {
+    const closing = closingFor(monthlyModel, line, entity, periodA);
+    if (closing) {
+      bsFields = closing.bs;
+      bsCombineNote = `月次BSの ${closing.asOf} の締めを表示（保存はしていません）。推定の欄は「月次BS」で確かめられます。`;
     }
   }
 
@@ -882,6 +957,7 @@ export default async function MqPage({
         year: cashflowYear,
         rows: built.rows,
         settings: built.settings,
+        monthly: closingFor(monthlyModel, "realestate", entity, String(cashflowYear)),
       });
       const subset = filterFactsYearActual(
         rows,
@@ -922,38 +998,10 @@ export default async function MqPage({
     }
 
     equityOriginYear = originYear;
+    // 期首の残高がある年（月次 BS）だけ。無い年の自己資本は作らない
     for (let y = originYear; y <= cashflowYear; y++) {
-      if (entity === "combined") {
-        const corp = buildCashflowWithCarry(
-          { ...engineCtx, entity: "corporate" },
-          y
-        );
-        const pers = buildCashflowWithCarry(
-          { ...engineCtx, entity: "personal" },
-          y
-        );
-        const combined = combineProjectedEquityBs(
-          projectCashflowToMqBs({
-            year: y,
-            rows: pers.rows,
-            settings: pers.settings,
-          }).bs,
-          projectCashflowToMqBs({
-            year: y,
-            rows: corp.rows,
-            settings: corp.settings,
-          }).bs
-        );
-        if (combined) equityProjectedByYear[y] = combined;
-      } else if (entity === "personal" || entity === "corporate") {
-        const builtY =
-          y === cashflowYear ? built : buildCashflowWithCarry(engineCtx, y);
-        equityProjectedByYear[y] = projectCashflowToMqBs({
-          year: y,
-          rows: builtY.rows,
-          settings: builtY.settings,
-        }).bs;
-      }
+      const c = closingFor(monthlyModel, "realestate", entity, String(y));
+      if (c) equityProjectedByYear[y] = c.bs;
     }
   }
 
@@ -1019,7 +1067,12 @@ export default async function MqPage({
       grain === "year"
         ? filterFactsYearActual(rows, line, ent, periodA)
         : filterFactsMonth(rows, line, ent, periodA);
-    return aggregateRows(subset, grain === "year" ? "year" : "month");
+    return withNonCash(
+      aggregateRows(subset, grain === "year" ? "year" : "month"),
+      line,
+      ent,
+      periodA
+    );
   }
 
   const taxCompareDual =
@@ -1078,7 +1131,7 @@ export default async function MqPage({
       <h1>MQ会計評価</h1>
       <p className="sub">
         実績は月次でチューニング、計画は年次で立てる。金額は万円（四捨五入）。年額Fは月次で÷12。
-        AIのQは案件数。現金は家計含む参考・年別クローズで繰越。
+        AIのQは案件数。現金は事業の口座だけで、家計は家計B/Sで見ます。
       </p>
 
       <MqLaneNav
@@ -1089,7 +1142,8 @@ export default async function MqPage({
             ...(v === "cashflow" ||
             v === "reconcile" ||
             v === "trends" ||
-            v === "re-pl"
+            v === "re-pl" ||
+            v === "bs-month"
               ? { grain: "year", a: periodA.slice(0, 4) }
               : {}),
           })
@@ -1102,7 +1156,52 @@ export default async function MqPage({
         </div>
       ) : null}
 
-      {view === "re-pl" ? (
+      {monthlyError ? (
+        <div className="card" style={{ marginTop: 12, borderColor: "var(--high)" }}>
+          <p className="meta">月次BSの読取エラー: {monthlyError}</p>
+        </div>
+      ) : null}
+
+      {view === "bs-month" ? (
+        <>
+          <div className="card" style={{ marginTop: 12 }}>
+            <header>
+              <span className="lvl">条件</span>
+              <strong>月次BS · {cashflowDisplayYear}年</strong>
+            </header>
+            <div className="mq-slicer" style={{ marginTop: 10 }}>
+              <div className="mq-slicer-group">
+                <span className="meta">事業</span>
+                {(
+                  [
+                    ["realestate", "corporate", "法人"],
+                    ["realestate", "personal", "個人・賃貸"],
+                    ["ai", "personal", "個人・AI"],
+                    ["all", "combined", "合算"],
+                  ] as const
+                ).map(([l, e, lab]) => (
+                  <a
+                    key={lab}
+                    className={`btn${line === l && entity === e ? " primary" : ""}`}
+                    href={href({ line: l, entity: e, view: "bs-month" })}
+                  >
+                    {lab}
+                  </a>
+                ))}
+              </div>
+            </div>
+          </div>
+          {monthlyView ? (
+            <MqMonthlyBsPanel bs={monthlyView} year={cashflowDisplayYear} />
+          ) : (
+            <p className="meta" style={{ marginTop: 12 }}>
+              {monthlyModel
+                ? "この組み合わせの事業はありません。上の「事業」から選んでください。"
+                : "月次BSを作れません（事業の口座の対応が未登録か、読取エラー）。"}
+            </p>
+          )}
+        </>
+      ) : view === "re-pl" ? (
         <>
           <div className="card" style={{ marginTop: 12 }}>
             <header>
@@ -1610,7 +1709,7 @@ export default async function MqPage({
               fMonthlyPart={left.fMonthlyPart ?? null}
               fAnnualAllocated={left.fAnnualAllocated ?? null}
               fBreakdownKind={left.fBreakdownKind ?? (grain === "month" ? "month" : "year")}
-              includeDebtServiceInF={line === "realestate"}
+              interestMan={left.interestMan ?? null}
               vqAccountMap={vqAccountMap}
               emptyHint={left.emptyHint}
               qUnitLabel={qLabel}
@@ -1626,7 +1725,7 @@ export default async function MqPage({
               fMonthlyPart={right.fMonthlyPart ?? null}
               fAnnualAllocated={right.fAnnualAllocated ?? null}
               fBreakdownKind={right.fBreakdownKind ?? (grain === "month" ? "month" : "year")}
-              includeDebtServiceInF={line === "realestate"}
+              interestMan={right.interestMan ?? null}
               vqAccountMap={vqAccountMap}
               emptyHint={right.emptyHint}
               qUnitLabel={qLabel}

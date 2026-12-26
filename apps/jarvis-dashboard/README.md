@@ -12,6 +12,22 @@ npm run dev   # http://localhost:3001
 
 ログイン: `.env.jarvis_private` の `PERSONAL_EMAIL` / `JARVIS_DASHBOARD_PASSWORD`
 
+## 左ナビの見出し開閉（C案）
+
+- ホームは先頭固定。残りは「毎日・暮らし／大家業／AIチーム／お金／資料・設定」の5見出しで開閉する。初回は閉じた状態。
+- 閉じても、よく使う1〜2個と現在ページ（子ページを含む）の入口は表示する。全入口のリンク先・バッジ・外部リンクの開き方は維持する。
+- 分類とよく使う入口は `lib/sidebarNav.ts` の `SIDEBAR_GROUPS` に集約。現時点では手動選定で、利用回数の計測は行わない。検索パレットの分類は既存の `lib/nav.ts` のまま。
+- 開閉は `localStorage` の `jarvis.sidebar.groups.v1` に保存。読み書き失敗・壊れた値でもナビ操作は継続できる。
+- 見出しは `button`（`aria-expanded`・`aria-controls`）で、Tab／Enter／Space で操作できる。ナビにラベルと現在ページの `aria-current` を付ける。
+
+## スカイダイブ（`/skydive`・アイテム651・2026-12-26）
+
+- 左ナビ「AIチーム」→「スカイダイブ」。ChatGPT の Mac 画面操作の、呼び出し方・登録の状態・頼む仕事・使う枠を見るだけの画面。
+- 自動: `scripts/jarvis_skydive_snapshot.py --push` が Mac の音声コントロールの独自コマンド（スカイダイブ関係だけ）、スカイダイブの仕事の記録（題名・渡した言葉・状態。アプリが一覧から外した物は件数だけ）、版を読み、`sync_meta.skydive_now` に写す。起動は `launchd/main_checkout_sync_runner.sh`（約30分ごと）に相乗り。Mac の設定は読むだけ。
+- 手入力: `config/skydive_manual.json` の1ファイル（枠の説明・登録するはずのコマンド・これから頼む仕事・動作確認の日 `verified_on`）。公開リポなので秘密・取引先名は書かない。
+- 登録したコマンドは次の写しで「登録済み」に変わる。「動作確認済み」は `verified_on` を書いた時だけ。読めなかった時は「未登録」や0件にせず「読めない」と出す。
+- 渡した言葉はメールアドレスと長い数字を伏せてから写す。直近20件だけで、写すたびに置き換える。
+
 ## Mac → Supabase push
 
 ```bash
@@ -212,6 +228,12 @@ cd ~/git-repos/apps/jarvis-dashboard
 npx vercel --prod
 ```
 
+## 音声の読み替えの確認（/voice-corrections・2026-12-26・アイテム589）
+
+- `voice_corrections` の proposed を全件1画面に出し、［そう］［印だけ］［違う］を選んでまとめて確定する。KPI の「読み替え辞書の確認待ち」とホームのカードから開く
+- ［印だけ］＝confirmed＋real_word（普段も使う言葉。置き換えず印を付ける）。最初は何も選ばれていない。選ばなかった行は確認待ちのまま
+- 書き込みは `app/actions/voiceCorrections.ts`（1件ごとに owner_decisions へ1行）。純関数は `lib/voiceCorrections.ts`
+
 ## 大佐語録（/taisa-goroku・2026-12-09・アイテム382）
 
 - 大佐（000）が返事に添えたもじり・格言。表は `taisa_quotes`（`supabase/migrations/20261209_taisa_quotes.sql`・service_role のみ）
@@ -227,7 +249,29 @@ npx vercel --prod
   - `scripts/jarvis_zaim_link_kpi.py --push` → sync_meta `kpi_zaim_link`（口座ごとの詳細・ログイン後だけ）＋ metrics `kpi_zaim_link_ok_ratio`（毎日の推移・件数だけ）
   - `scripts/jarvis_kpi_mac_push.py --push` → sync_meta `kpi_mac_sources`（LINE 本文取得率・大きなプロジェクトの進捗）＋ metrics `kpi_line_textual_rate`
   - `scripts/jarvis_kpi_work_flow.py --push` → metrics `kpi_flow_week`（entity=orca／todoist・週頭ごとにイン・アウト（済み／取りやめ）・残数・ボット別）＋ sync_meta `kpi_work_flow`（集計時刻・読めなかった理由）。Orca の自動実行で毎日1回。Todoist の削除は活動ログが7日ほどしか読めないので、非公開の `.jarvis_state/kpi_work_flow_todoist.json`（ID と日時だけ）に貯める
+  - `scripts/jarvis_kpi_decision_volume.py --push` → metrics `kpi_decision_ask_day`（entity=orca・日ごとに Orca アイテムでボットが聞いた数・答えた数（ボタン／文／見送り）・答える前に次の問いが出た数・答えるまでの時間・おすすめ通りの数）＋ sync_meta `kpi_decision_volume`（今の待ち・一番古い待ちの日数・30日のおすすめ通りの率（種類別・ボット別））。朝の Mac 更新（`jarvis_morning_mac_refresh.py`）で毎日。KPI タブの「判断の量」（アイテム580）。問い・答えの文は持たない
+  - `scripts/jarvis_kpi_todoist_daily.py --push` → metrics `kpi_todoist_day`（entity=todoist・日ごとに残り（全体とプロジェクト別）・新規・完了／削除（本人／松野さんのトークンのスクリプト／Jarvis 分身のトークン別）・期日切れ・30日動きなし）＋ sync_meta `kpi_todoist_daily`。Todoist API v1 の読み取りだけ。過去の残りは activity からさかのぼり（backfilled）、実数で観測した日は上書きしない。朝の Mac 更新で毎日。KPI タブの「Todoist の件数」（アイテム591）。題名などの中身は持たない
 - Zaim 連携の分母（2026-12-08 改め）: 連携設定ページの全口座 − 既知の連携不可 − Zaim で非表示の口座（`jarvis_zaim_online_accounts.py` が口座設定ページ /accounts の「非表示の口座」を読む。読めない時は「読めない」と出し、予備として非公開ファイルの hidden で外せる） − 松野さんが「解除」と決めた口座。手動のみ・長期停止は決めるまで分母に入れたまま「要判断」。名簿に無い口座は自動で「名簿外」（`jarvis_zaim_bank_sync_check.py` の要約にも件数だけ添える。再接続の自動処理は名簿の口座だけのまま）。決めた区分は Mac の `.jarvis_state/zaim_link_decisions.private.json`（見本 `*.example.json`）
 - 大きなプロジェクトは `config/kpi_projects.json` に入口のアイテム番号だけ置く。残り・済みは Orca のアイテムから数える（手で書く台帳は作らない）
 - 安定した KPI は `lib/kpi.ts` の `GRADUATED` に入れると「卒業（記録だけ）」へ移る。記録は止めない
 - 金額・口座名はコードに書かない。画面はログイン後に Supabase から読む
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- Supabase … 変数 `NEXT_PUBLIC_SUPABASE_URL`・`NEXT_PUBLIC_SUPABASE_ANON_KEY`・`SUPABASE_URL`・`SUPABASE_SERVICE_ROLE_KEY`（見本 `.env.example`）
+- 画面の URL … 変数 `NEXT_PUBLIC_SITE_URL`・`NEXT_PUBLIC_KURASHIFT_URL`・`NEXT_PUBLIC_LOOPWARE_URL`
+- 本人・会社の名前 … 変数 `PERSONAL_NAME`・`REPRESENTATIVE_NAME`・`COMPANY_NAME`
+- パートナーの連絡先 … 変数 `PARTNER_CONTACTS_PRIVATE_JSON`（実物はリポに置かない）
+- OneDrive・Google Drive … `MS_GRAPH_*`・`GDRIVE_*`
+- AI チームの一覧・定時・課金の表 … `data/agentTeam.json`・`config/schedule_watch.yaml`・`config/subscriptions.yaml`（作った人の物。相手の物で作り直す）
+- まだ変数になっていない所 … `lib/kpiBoards.ts`・`lib/kpiLoad.ts`・`lib/kpi.ts` などの文面に本人の呼び名が多く残る
+
+## 入れる物の一覧
+
+- Node.js と `npm install`（Next.js・React・Supabase の部品は `package.json`）
+- Supabase のプロジェクト（表は `supabase/migrations/` を順に当てる）と Vercel のプロジェクト
+- 使う機能の分だけ: Slack アプリ（`SLACK_BOT_TOKEN`・`SLACK_SIGNING_SECRET`）・Todoist・Notion・Gemini・Cursor の鍵
+- Mac 側のデータ送り: `scripts/jarvis_dashboard_push.py` と `launchd/install_dashboard_push_launchd.sh`
+- 手元で動かす: `npm run dev`（3001番）

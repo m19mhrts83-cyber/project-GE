@@ -5,6 +5,49 @@
 ビルダー「物件と連絡の見守り隊」由来。**今週作った仕組み・プログラムを週1回レビューし、問題を直して PR にする**。担当は **Miss Lemon（Claude Code）**。  
 初回の手動レビュー: [`46_週次レビュー_20261023.md`](../../46_週次レビュー_20261023.md)（この型を毎週回す）
 
+## 人に渡す時に変える所
+
+- 設定名の見本は [`config/personal.example.env`](../../../../config/personal.example.env)。実値・認証情報は相手の非公開 `.env.jarvis_private` に置き、公開資料へ写さない。
+- 以下の実行例は、非公開 env を先に読み込んだシェルで使う。`JARVIS_REPO_DIR` は作業リポの絶対パス、`JARVIS_PYTHON_MAC` は依存を入れた Python の絶対パス、`JARVIS_STATE_DIR` は運用リポの `.jarvis_state` の絶対パスにする。これらは資料のコマンド用で、既存 runner の読込先を変える設定ではない。
+- 自動生成の `flow-source` ブロックは現行環境への案内。配布先の案内は生成元で再生成する。手書き部分の `FLOWFORGE_314_FLOW_URL` は移行期間の参照先だけで、フロー編集や新規作成の権限を与えない。名前だけの呼び名は今回の対象外。
+
+- `JARVIS_DASHBOARD_URL`・`FLOWFORGE_314_FLOW_URL` … 相手のダッシュボードと移行期間の参考フロー。
+- `SLACK_CHANNEL_OPS` … §5 の未解決障害を読むチャンネル ID。`SLACK_CHANNEL_AI_HUB`・`SLACK_CHANNEL_REPORT` は機械チェックの報告先。既存 Webhook の宛先も合わせて確認する。
+- レビュー対象は相手のリポ。git の `origin` と `gh` の接続先、`config/agent_weekly_activity.yaml`・`config/agent_stage_review.yaml`・`config/freshness_slo.yaml` の社員・定時・成果物の対象を確認する。
+- §6.1 の `--ledger` は相手の作業 worktree にある改善台帳へ向ける。`--obsidian-dir` を使う場合の保存先も相手の非公開フォルダにする。判断ログ本体は公開しない。
+
+- **差し替えが要る変数・設定（スクリプトが実際に読むもの。「差し替え」＝相手の環境で必ず変える所）**:
+  - 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`（差し替え）… 相手の判断ログ（`owner_decisions`・`task_loop_*`）と週次稼働・段階の見直しの置き先
+  - 変数 `SLACK_WEBHOOK_AI_TEAM_OPS`・`_REPORT`・`_CONSULT`（差し替え）… 機械チェックの結果の出口（#ops／#ai-hub／#report）。値は Secret
+  - 変数 `JARVIS_PYTHON`（任意）… 点検で使う Python。launchd の runner の既定は作った人のホーム直下（下の「まだ変数になっていない所」）
+  - 変数 `JARVIS_WEEKLY_REVIEW_314_DISABLE` … 1 で週次チェックを止めるスイッチ
+  - 変数 `JARVIS_AGENT_ACTIVITY_CONFIG`・`JARVIS_AGENT_ACTIVITY_LOG_ROOT`・`JARVIS_AGENT_ACTIVITY_REPO` … 週次稼働の設定・ログの置き場・対象リポ（既定は同リポ・`~/Library/Logs`）
+  - 設定 `config/agent_weekly_activity.yaml`・`config/agent_stage_review.yaml`・`config/freshness_slo.yaml` … 数える社員一覧・段階の物差し・鮮度の約束。相手の社員構成に合わせる
+  - 設定 `scripts/jarvis_weekly_review_314.py` の `RED_FLAG_PREFIXES` … 即時対応にする指摘の前置き（相手の運用に合わせる）
+  - 点検の対象 … 相手のリポの GHA 履歴（`gh run list`）・launchd のログ・`#ops` のチャンネル（本文 §5 の観点 8 に ID が書いてある。相手のチャンネルに差し替え）
+  - 定期実行 … 土曜 9:00 launchd（機械チェック）・土曜 9:40 Orca の定時実行（AI レビュー）。相手のエージェント（Claude Code／Codex）と曜日・時刻に差し替え
+  - まだ変数になっていない所（渡す前に変数へ出すのが残り）:
+  - Python の既定 … `launchd/weekly_review_314_runner.sh` の `JARVIS_PYTHON` の既定値が作った人のホームの絶対パス
+  - launchd のラベル名 … `com.matsunoma.jarvis.weekly-review-314`（`launchd/install_weekly_review_314_launchd.sh`）
+  - `#ops` のチャンネル ID … 本文 §5 の観点 8 に固定
+  - 状態の置き場 … `.jarvis_state/weekly_review_314/`・Slack 表示名 `314 業務品質監査`
+
+## 入れる物の一覧
+
+- Python 3.11 以上、リポの `scripts/`・`config/`・`scripts/tests` と本フォルダ。点検対象のテストに必要な依存を入れる（アプリを直す時は当該 README の Node・npm 環境も必要）。
+- git、GitHub CLI（`gh`）と対象リポ・Actions の読取権限、作業ブランチへの push・PR 作成権限。main への直接変更・マージ権限を前提にしない。
+- Supabase の判断ログ・稼働表を読む接続（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）、Slack の読取経路と機械チェック用 Webhook。秘密は非公開 env に置く。
+- Mac の機械チェックは `launchd/install_weekly_review_314_launchd.sh` と `launchd/weekly_review_314_runner.sh`。AI レビューは §2 の Orca 定時を相手の実行者で設定する。停止中の Claude 定時と二重に有効化せず、登録前に本人が確認する。
+- **種類別の入れる物（pip・gh・launchd・GHA・Secret）**:
+  - Python 3.11 と `pyyaml`（各スクリプトの import が正。Mac は `~/selenium_env/venv`）。機械チェックは AI を呼ばない
+  - gh（GitHub CLI・`gh run list`／`gh workflow list`。launchd の PATH に入らないので runner が `~/bin`・`/opt/homebrew/bin` を足す）。`gh auth login` 済みの認証
+  - git（`git log origin/main`・worktree・PR 作成）
+  - launchd（Mac）: `launchd/install_weekly_review_314_launchd.sh`（土曜 9:00）
+  - Orca の定時実行（AI レビュー）と Claude Code／Codex。Claude 定期タスクは停止中（二重に回さない）
+  - Supabase（判断ログ・`sync_meta`）と Slack Webhook（上の「変える所」）
+  - 同じ runner が呼ぶ相乗りの点検: 611 AI 使用量・ループウェア週次・社員の週次稼働・段階の見直し・4者交代の振り返り（どれも AI なし）
+  - pnpm・op・GHA は 314 自身では使わない（GHA は点検の対象。該当アプリの `npm run build` はレビュー時にだけ使う）
+
 ## AIオートメーション（作業フロー）
 
 <!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
@@ -13,7 +56,7 @@
 - 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
 <!-- flow-source:end -->
 
-- **FlowForge（移行期間の参考・読むだけ）**: [flow_33PanU2Pe9a6Wm2upTvxTQ_4](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_33PanU2Pe9a6Wm2upTvxTQ_4)
+- **FlowForge（移行期間の参考・読むだけ）**: `FLOWFORGE_314_FLOW_URL`
 - 流れ図: [`flow.md`](./flow.md)
 - 機械チェック CLI: `scripts/jarvis_weekly_review_314.py`（AI なし）
 - 週次稼働 CLI: `scripts/jarvis_agent_weekly_activity.py`（AI なし。9:30 のレビューでは 🔴🟡 の社員を先に見る）
@@ -59,20 +102,22 @@ Orca が閉じている・Mac が止まっていると 9:40 の回は走らな�
 | 人の対応が要るもの | レビュー MD の「人の対応待ち」に1行ずつ（次週も持ち越して消えるまで載せる） |
 | `#ai-hub` 用の下書き | 定期タスクの最終メッセージに書く（投稿しない。松野が確認して `jarvis_slack_webhook_post.py --channel hub`） |
 
-- 判定色は呼び出し側で明示する: 指摘（flags）があれば `--signal red`（ops）、無ければ `--signal green`（hub。稼働に🔴がある週だけ report へ red・2026-12-11）。共通部品の推定は失敗語頼みで指摘ありでも🟢になるため（2026-11-24）
+- 判定色は呼び出し側で明示する: 通常の指摘の引き渡しは `--signal yellow`、314 の収集失敗・テスト失敗・必須依存不足は `--signal red`、指摘なしは `--signal green`。投稿先と本文の他社員の稼働色は従来どおり（2026-12-20）
 
 ## 5. レビューの観点（毎週同じ物差し）
 
 0. **危険・秘密**: 確認なしの送信・削除・送金、無限ループや連投。トークン・パスワード・Webhook URL のコミット
    - 公開ガード（2026-11-21〜）: リポが public かどうかは毎週の人の対応待ちに上げない（公開のまま・機微は非公開リポへ、で解消済み）。代わりに **public-guard の失敗**・**private_paths 対象の追跡有無**（`git ls-files -ci --exclude-from=config/private_paths.txt` が 0 件か）・Pages の選別・guard 失敗が出た元ブランチの残りを見る
 1. **動いているか**: GHA 失敗、launchd の繰り返しエラー、テスト
+   - GHA 失敗の数え方（2026-12-26・アイテム589）: PR のチェックが落ちても、同じブランチ・同じ workflow が後の回で通っていれば数えない（件数だけ事実ファイルに出る）。main・定時・手動の失敗は、後で通っても数える。失敗と定時は別々に取る（まとめて400件だと1日半ぶんしか見えなかった）
+   - Slack の箇条は赤の理由（収集失敗・テスト失敗・依存不足）を先頭に出す。KPI「続いている赤」のカードは最初の箇条を理由として載せる
 2. **AI 使用量**: 今週増えた AI 呼び出し。常時 ON か、回数上限・重複起動ガードがあるか。ルールで置き換えられないか
 3. **時刻の実効性**: cron の予定と実行時刻のずれ。時刻が大事なジョブを GHA schedule に載せていないか
 4. **冗長経路の正しさ**: GHA／Vercel 側に Mac 前提（固定パス・ローカル state）が残っていないか
 5. **二重処理・連投**: 同じ Slack 投稿・同じ Ack・同じ AI 起動が繰り返されないか
 6. **最小権限・秘密**: 不要な鍵を渡していないか、値をログに出していないか
 7. **docs との一致**: 社員 `CLAUDE.md`／`運用コマンド一覧`／`43_`／ハブ `CLAUDE.md` と実装が食い違っていないか
-8. **#ops の開きっぱなし**: 直近7日の `#ops`（`C0C88A6CWQH`）で是正結果が書かれていない障害が無いか（Slack は読むだけ。読めない回はその旨を MD に書く）
+8. **#ops の開きっぱなし**: 直近7日の `#ops`（`SLACK_CHANNEL_OPS`）で是正結果が書かれていない障害が無いか（Slack は読むだけ。読めない回はその旨を MD に書く）
 9. **鮮度（静かな停止）**: `.jarvis_state/freshness_watch.json` の stale が続いていないか。新しい定期成果物を足した週は `config/freshness_slo.yaml` にも 1 行足したか
 
 ## 6. 作業手順（Request）
@@ -96,7 +141,7 @@ Orca が閉じている・Mac が止まっていると 9:40 の回は走らな�
 
 週次スクリプトは**両方**を読み、片方が読めなければ「⚠ 読めなかった」と出す（黙って0件にしない）。
 
-1. `~/selenium_env/venv/bin/python scripts/jarvis_owner_decisions_weekly.py --out ~/git-repos/.jarvis_state/weekly_review_314/YYYYMMDD_判断ログ.md --ledger <worktree>/docs/…/314_業務品質監査係/output/improvements.md`
+1. `"${JARVIS_PYTHON_MAC}" scripts/jarvis_owner_decisions_weekly.py --out "${JARVIS_STATE_DIR}"/weekly_review_314/YYYYMMDD_判断ログ.md --ledger <worktree>/docs/…/314_業務品質監査係/output/improvements.md`
    - **判断ログ本体はコミットしない**（メールの件名・相手の名前・返信の書き換えが入る。リポ `project-GE` は public。2026-11-14）。`.jarvis_state/` は ignore 済み。週次レビュー MD と improvements.md には**件数・率・根拠 ID だけ**書き、名前・件名・本文は書かない
    - 出るもの: 今週と前週の **承認／修正／見送り**（件数・母数・率・前週比）、**共通パターン**（同じ理由タグ・見送り理由が2件以上。根拠 ID＝判断ログ ID・Todoist ID つき）、**改善台帳の効果**（`output/improvements.md` の「実装済」「効果測定中」の行の指標を今週の値と並べる）
    - 承認＝提案どおり、修正＝直して使った・延期・やめる、見送り＝提案を採らなかった（どれも違う・後でを含む）
@@ -155,3 +200,8 @@ PR: <url>
 | 2026-11-28 | 7回目（`output/20261128_週次レビュー.md`）。Orca の定時実行（ラス隊長）での初回。機械チェックの誤検知を2つ減らした（Todoist コメントの引用行 `本文:`・`cursor-agent status` を AI 追加に数えない）。WeStudy 取込 CI の連続成功は人が `--mark-checked` を回さないと進まず、11/22 の失敗が6日残って #ops・Todoist・部長ブリッジに警告が出続けた → dashboard の runner が毎回 `--mark-checked` を回し、状況ウォッチは点検が2日以上止まっていたら「失敗」ではなく「点検が止まっている」と出す。launchd runner の `if ! cmd; then echo exit=$?` は常に 0 になる（4か所直した） |
 | 2026-12-05 | 8回目（`output/20261205_週次レビュー.md`）。Journal 同期の停止（同じ日のファイル2つ）を修正。318 に移った 313 週の整理に、取り逃しのやり直しと停止スイッチを追加。機械チェックは `"errors": []` を数えない |
 | 2026-12-12 | 9回目（`output/20261212_週次レビュー.md`）。機械チェックの誤検知を3つ減らした: 変数名の小文字 `traceback`（contextlib の行）を数えない・`fails=なし` は正常・AI 追加の判定でコメント行／正規表現の定義／ドメイン文字列／「cursor-agent に…」を外す。判断ログでは、ボットが書いた判断を翌朝の発言拾いがもう一度書く二重記録を見つけた（IMP-007 提案） |
+| 2026-12-19 | 10回目（`output/20261219_週次レビュー.md`）。機械チェックの依存不足は `try:` の直後の任意の import を数えない（pr-portability の pyyaml 誤検知）。Mac が寝ていた朝は起きた直後の取り逃しの回が DNS で落ちる（524 日報・514）→ 524 の runner は名前が引けるまで最大 3 分待つ。同じ形の繰り返しエラー（Mac 停止明けの数十分に固まる DNS 失敗）はノイズとして扱い、落ちたまま再実行の無い定時だけを拾う |
+
+## 2026-12-20 判定ずれの修正
+
+正常に収集した通常の指摘は週次点検へ渡すため🟡、指摘なしは🟢。314 の収集失敗・現在再現するテスト失敗・必須依存不足は🔴。他社員の稼働の赤は本文に残し、314 自身の判定へ転記しない。人に渡す時に変える所: 即時対応にする指摘は scripts/jarvis_weekly_review_314.py の RED_FLAG_PREFIXES に集約。
