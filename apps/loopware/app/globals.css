@@ -247,6 +247,10 @@ main {
   margin-bottom: 12px;
 }
 
+/* ホーム: 最初のカードが「今日の仕分け」の札に接しないように間を空ける */
+.hub-home > a.nav-card:first-of-type { margin-top: 12px; }
+.hub-home .nav-card > svg { flex-shrink: 0; }
+
 .nav-card .ico {
   width: 40px;
   height: 40px;
@@ -2341,14 +2345,31 @@ main.wk-main { max-width: 600px; }
 /* 固定帯の高さぶんだけ下を空ける（main の大きな下余白は使わない）。1件も選んでいない間は帯が小さいので余白も小さく */
 main.all-main { padding-bottom: 0; }
 .all-wrap.idle { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
-.all-head { display: grid; gap: 10px; padding: 14px; }
-.all-total { display: flex; align-items: baseline; gap: 6px; }
+/* 上の操作は低くまとめて、最初の判断カードを早く出す。重要度・重さ・並べ替えは押して開く */
+.all-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px; }
+.all-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.all-active { font-size: var(--fs-sm); font-weight: 700; color: var(--accent); }
+.all-filter { display: flex; gap: 6px; min-width: 0; }
+.all-filter > .all-chips:first-child { flex: 1; min-width: 0; }
+.all-more-toggle { flex: none; }
+.all-more { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.all-more[hidden] { display: none; }
+.all-more > .all-chips { max-width: 100%; }
+/* 狭い幅ではジャンルを見える幅に残すため、開くボタンの文字を短くする */
+@media (max-width: 520px) { .all-more-long { display: none; } }
 .all-total b { font-size: var(--fs-xl); line-height: 1; }
 .all-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
 .all-chips .chip { flex: none; min-height: 40px; padding: 0 12px; border-radius: 20px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font-size: var(--fs-sm); }
 .all-chips .chip.on { background: var(--accent-soft); border-color: var(--accent); font-weight: 700; }
-.all-quick { display: grid; gap: 8px; }
-.all-quick button { min-height: 44px; }
+.all-quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.all-quick button { min-height: 44px; padding: 0 12px; }
+.all-quick button:first-child { grid-column: 1 / -1; }
+@media (min-width: 980px) {
+  .all-head { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px; }
+  .all-quick { display: flex; }
+  .all-filter, .all-more { grid-column: 1 / -1; }
+  .all-filter .all-chips .chip { padding: 0 9px; }
+}
 .all-row { display: grid; gap: 8px; padding: 12px; border-left: 4px solid var(--line); }
 .all-row.lv3 { border-left-color: #ff6b6b; }
 .all-row.lv2 { border-left-color: #f0b84a; }
@@ -2507,6 +2528,8 @@ button.primary:disabled,
 }
 
 @media (max-width: 640px) {
+  /* ホームのカード: 説明文が枠の縁や上の札に接しないように余白を取る */
+  .hub-home .nav-card { gap: 10px; padding: 12px; }
   /* 判断デスク（2026-12-05 試作）: 下の固定バーを2段に。上段 返信する・見送る・迷う 56px／下段 ToDo・回答不要 44px */
   .desk { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
   .desk.has-card .desk-top { display: none; }
