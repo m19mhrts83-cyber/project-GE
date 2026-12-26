@@ -89,7 +89,9 @@ def event_key(deal_id: str, event_type: str, action: str | None, at: str, text: 
 
 
 def jst_minute(iso: str) -> str:
-    return datetime.fromisoformat(iso).astimezone(JST).strftime("%Y-%m-%d %H:%M")
+    # Python 3.9 の fromisoformat は小数秒が3桁か6桁でないと読めない（DB は末尾の0を落として返す）
+    fixed = re.sub(r"\.(\d+)", lambda m: "." + m.group(1)[:6].ljust(6, "0"), iso.replace("Z", "+00:00"))
+    return datetime.fromisoformat(fixed).astimezone(JST).strftime("%Y-%m-%d %H:%M")
 
 
 def same_event(existing: list[dict[str, Any]], event_type: str, action: str | None, at: str, date_only: bool) -> bool:
