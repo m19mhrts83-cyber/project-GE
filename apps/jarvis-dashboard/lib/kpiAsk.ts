@@ -23,6 +23,8 @@ export type AskRow = {
   last_followup_at: string | null;
   next_followup_at: string | null;
   hold_until: string | null;
+  /** 送信中・結果不明の送信が残っている（ask_ledger_sends）。残る間は、保留の期限が過ぎても台帳は鍵を空けない */
+  send_open: boolean;
   is_test: boolean;
   updated_at: string;
 };
@@ -41,18 +43,24 @@ export const askTime = (iso: string | null) => (Number.isFinite(ms(iso)) ? FMT.f
 
 const overdue = (r: AskRow, now: number) => r.status !== "on_hold" && ms(r.answer_due_at) < now;
 
+/** 保留の期限が過ぎた */
+const holdOver = (r: AskRow, now: number) => r.status === "on_hold" && ms(r.hold_until) <= now;
+/** 大佐が確かめる物: 届いたか不明（保留の期限が過ぎた物も）・2回聞いて答えなし */
+const needsCheck = (r: AskRow, now: number) => r.status === "sending" || r.status === "waiting" || (holdOver(r, now) && r.send_open);
+
 /** 次にいつ聞くか */
 function nextText(r: AskRow, now: number): string {
   if (r.status === "claimed") return "まだ聞いていない";
   if (r.status === "sending") return "届いたか確かめる";
   if (r.status === "waiting") return "もう聞かない（大佐が確認）";
+  if (holdOver(r, now)) return r.send_open ? "保留は終わり・届いたか確かめる" : "保留は終わり・また聞ける";
   if (r.status === "on_hold") return `保留 ${askTime(r.hold_until)} まで`;
   return ms(r.next_followup_at) < now ? `${askTime(r.next_followup_at)} を過ぎた` : `次に聞く ${askTime(r.next_followup_at)}`;
 }
 
 function sigOf(r: AskRow, now: number): KpiSignal {
   if (overdue(r, now)) return "red";
-  if (r.status === "sending" || r.status === "waiting") return "yellow";
+  if (needsCheck(r, now)) return "yellow";
   if (r.status === "asked") return ms(r.next_followup_at) < now ? "yellow" : "green";
   return "none";
 }
@@ -90,7 +98,7 @@ export function askBans(input: AskInput | null, now: number): Ban[] {
   const live = input?.rows.filter((r) => !r.is_test) ?? null;
   const count = (f: (r: AskRow) => boolean) => live?.filter(f).length ?? null;
   const late = count((r) => overdue(r, now));
-  const check = count((r) => !overdue(r, now) && (r.status === "sending" || r.status === "waiting"));
+  const check = count((r) => !overdue(r, now) && needsCheck(r, now));
   return [
     ban("答えを待っている質問", count((r) => r.status === "asked" || r.status === "waiting"), "green", "聞いた後、まだ答えが無い物"),
     ban("回答の期限を過ぎた", late, late ? "red" : "green", "保留は数えない"),
