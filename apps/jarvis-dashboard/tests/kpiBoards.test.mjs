@@ -97,7 +97,7 @@ test('結論の1行', () => {
 
 test('松野さんの番の行: 題は起きている事・値は待ちの数・開く先の呼び名', () => {
   const items = turnItems(
-    [card('zaim_link', { value: '79.4%', needsOwner: '操作待ち', href: '/kpi?zaim=open' }), card('backup_health', { name: 'バックアップの健全さ', needsOwner: 'Time Machine が未設定' }), card('voice_pending', { num: 3, state: 'draft', href: '/' })],
+    [card('zaim_link', { value: '79.4%', needsOwner: '操作待ち', href: '/kpi?zaim=open' }), card('backup_health', { name: 'バックアップの健全さ', needsOwner: 'Time Machine が未設定' }), card('voice_pending', { num: 3, state: 'draft', href: '/voice-corrections' })],
     { zaim: { needsDecision: 0, ownerActions: 2 } },
   );
   const z = items.find((i) => i.id === 'zaim_link');
@@ -107,7 +107,7 @@ test('松野さんの番の行: 題は起きている事・値は待ちの数・
   const b = items.find((i) => i.id === 'backup_health');
   assert.equal(b.title, 'バックアップの健全さ：松野さん待ち');
   assert.equal(b.action, null); // 開く先が無い行にボタンの字を出さない
-  assert.equal(items.find((i) => i.id === 'voice_pending').action, 'ホームで答える');
+  assert.equal(items.find((i) => i.id === 'voice_pending').action, 'まとめて答える');
 });
 
 test('任せる候補は出た時だけ松野さんの番（判断の枚）', () => {
