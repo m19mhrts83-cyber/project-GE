@@ -29,6 +29,7 @@ from typing import Any
 
 from CHRLINE.hooks import HooksTracer
 from openchat_attachments import capture as capture_attachment
+from openchat_event_poll import poll_once
 
 from chrline_client_utils import (
     build_logged_in_client,
@@ -51,6 +52,9 @@ WRITE_SPOOL_FILENAME = ".chrline_open_chat_write_spool.jsonl"
 DEDUP_FLUSH_EVERY = 25
 DEDUP_FLUSH_SECONDS = 60.0
 HEARTBEAT_SECONDS = 30.0
+POLL_TOKEN_FILENAME = ".chrline_open_chat_watch_poll_token"
+# PUSH の合図が届かない分を読みに行く間隔（秒）。0 で無効
+POLL_SECONDS = max(0, int(os.environ.get("LINE_OPEN_CHAT_WATCH_POLL_SECONDS") or "300"))
 # 先回り延長（2026-11-18）。止めるときは LINE_PROACTIVE_REFRESH=0
 PROACTIVE_REFRESH_ENABLED = os.environ.get("LINE_PROACTIVE_REFRESH", "1").strip().lower() not in ("0", "false", "no", "off")
 MAC_LINE_CHECK_SECONDS = 5.0
@@ -474,6 +478,8 @@ def main() -> int:
     batch_msg_ids = _message_ids_from_batch_dedup(batch_dedup_path)
     flush_state = {"count": 0, "last": time.time()}
     status_lock = threading.Lock()
+    # PUSH とポーリングが同じ発言を同時に追記しないための鍵
+    append_lock = threading.Lock()
     stop_event = threading.Event()
 
     def _status(**updates: Any) -> None:
@@ -687,6 +693,10 @@ def main() -> int:
                 )
 
         def _process_square_event(event: Any, event_code: int):
+            with append_lock:
+                _route_square_event(event, event_code)
+
+        def _route_square_event(event: Any, event_code: int):
             # 専用スレッド（SquareEventType=54）
             if event_code == 54:
                 extracted = _extract_thread_notification(event)
@@ -877,6 +887,38 @@ def main() -> int:
                     )
                     os.kill(os.getpid(), signal.SIGTERM)
                     return
+
+        def _handle_polled(event: Any, event_code: int) -> None:
+            # 1件の失敗で位置が進まなくならないよう、PUSH と同じくログして続ける
+            try:
+                _process_square_event(event, event_code)
+            except Exception as exc:
+                print(f"# poll handler error ev={event_code}: {type(exc).__name__}", file=sys.stderr)
+
+        def _poll_events() -> None:
+            subscription_id = int(time.time() * 1000)
+            while not stop_event.is_set():
+                if not _mac_line_is_running():
+                    try:
+                        count = poll_once(
+                            cl,
+                            save_root / POLL_TOKEN_FILENAME,
+                            subscription_id,
+                            _handle_polled,
+                        )
+                        _status(
+                            last_poll_at=datetime.now().astimezone().isoformat(timespec="seconds"),
+                            last_poll_events=count,
+                            last_poll_error="",
+                        )
+                    except Exception as exc:
+                        # 例外の本文には認証情報が混じりうるので型名だけ残す
+                        _status(last_poll_error=type(exc).__name__)
+                        print(f"# poll error: {type(exc).__name__}", file=sys.stderr)
+                stop_event.wait(POLL_SECONDS)
+
+        if POLL_SECONDS > 0:
+            threading.Thread(target=_poll_events, name="line-watch-poll", daemon=True).start()
 
         guard_thread = threading.Thread(target=_runtime_guard, name="line-watch-guard", daemon=True)
         guard_thread.start()
