@@ -11,9 +11,11 @@
 import { deltaLine, kpiSignal, SIGNAL_ORDER, type KpiCard, type KpiSignal } from "./kpi.ts";
 import type { RedView } from "./redStreaks.ts";
 
-export type BoardId = "todo" | "judge" | "stuck" | "work" | "ai" | "estate";
-/** 赤・黄の行（松野さんの番・担当）を持つテーマの枚。要対応（全部の合計）と、大きな数字だけの枚（大家業とお金）は入らない */
-export type ThemeBoardId = Exclude<BoardId, "todo" | "estate">;
+export type BoardId = "todo" | "judge" | "stuck" | "work" | "ai" | "estate" | "ask";
+/** 赤・黄の行（松野さんの番・担当）を持つテーマの枚。要対応（全部の合計）と、番を数えない枚（大家業とお金・質問）は入らない */
+export type ThemeBoardId = Exclude<BoardId, "todo" | "estate" | "ask">;
+/** 松野さんの番を数えない枚（大きな数字だけの大家業とお金・台帳を見るだけの質問） */
+export const noTurnBoard = (id: BoardId): id is "estate" | "ask" => id === "estate" || id === "ask";
 
 export type BoardDef = {
   id: BoardId;
@@ -32,6 +34,8 @@ export const BOARDS: BoardDef[] = [
   { id: "ai", key: "5", label: "AI と育ち", ask: "枠を使い切れているか・チームは育っているか" },
   // 6 はキー盤（/kpi/keys）。大家業とお金は大きな数字だけの枚（2026-12-25 松野さん）。中身は lib/kpiEstate.ts
   { id: "estate", key: "7", label: "大家業とお金", ask: "物件は進んでいるか・手残りはいくらか" },
+  // 質問の予約・照会台帳を見るだけの枚（アイテム642・2026-12-26 松野さん）。中身は lib/kpiAsk.ts
+  { id: "ask", key: "8", label: "質問", ask: "AI は誰が何を聞いていて、次はいつか" },
 ];
 
 export function boardOf(id: string | null | undefined): BoardDef {
@@ -276,7 +280,7 @@ export function waitItemsText(items: { n: number; days: number }[] | undefined |
 
 /** タブに出す数＝その枚の「松野さんの番」の数。要対応は全部の合計 */
 export function tabCounts(items: TurnItem[]): Record<BoardId, number> {
-  const n: Record<BoardId, number> = { todo: 0, judge: 0, stuck: 0, work: 0, ai: 0, estate: 0 };
+  const n: Record<BoardId, number> = { todo: 0, judge: 0, stuck: 0, work: 0, ai: 0, estate: 0, ask: 0 };
   for (const it of items) {
     if (!isMine(it)) continue;
     n[it.board] += 1;
@@ -388,7 +392,8 @@ export function boardBans(board: BoardId, cards: KpiCard[], items: TurnItem[], e
     ];
   }
   // 大家業とお金の札は lib/kpiEstate.ts の estateTiles が作る（数え方が違う）
-  if (board === "estate") return [];
+  // 質問の札は lib/kpiAsk.ts の askBans
+  if (noTurnBoard(board)) return [];
   const byId = new Map(cards.map((c) => [c.id, c]));
   return BAN_CARDS[board].slice(0, BAN_MAX).map(({ id, label }) => {
     const c = byId.get(id);
@@ -499,7 +504,7 @@ export type PhoneDigest = { counts: PhoneCount[]; links: PhoneLink[] };
  * 1枚目（todo）には使わない（空を返す）。
  */
 export function phoneDigest(board: BoardId, items: TurnItem[], bans: Ban[], hidden = 0): PhoneDigest {
-  if (board === "todo" || board === "estate") return { counts: [], links: [] };
+  if (board === "todo" || noTurnBoard(board)) return { counts: [], links: [] };
   const here = boardItems(items, board);
   const mine = here.filter(isMine);
   const red = mine.filter((i) => i.sig === "red").length;
@@ -570,7 +575,7 @@ export const MONTHLY_LABEL = "月1で見る物";
 
 export function tileGroups(cards: KpiCard[]): TileGroup[] {
   const groups: TileGroup[] = [
-    ...BOARDS.filter((b) => b.id !== "todo" && b.id !== "estate").map((b) => ({ id: b.id as TileGroup["id"], label: b.label, href: `/kpi?b=${b.id}`, tiles: [] as Tile[] })),
+    ...BOARDS.filter((b) => b.id !== "todo" && !noTurnBoard(b.id)).map((b) => ({ id: b.id as TileGroup["id"], label: b.label, href: `/kpi?b=${b.id}`, tiles: [] as Tile[] })),
     { id: "monthly", label: MONTHLY_LABEL, href: "/kpi/all", tiles: [] },
   ];
   for (const c of cards) {

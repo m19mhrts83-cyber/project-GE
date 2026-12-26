@@ -16,6 +16,9 @@ import { phoneDigest } from "@/lib/kpiBoards";
 import { ESTATE_MAX, estateConclusion, estateTiles, type EstateInput } from "@/lib/kpiEstate";
 import { loadEstate } from "@/lib/kpiEstateLoad";
 import { KURASHIFT_URL } from "@/lib/nav";
+import AskPanel from "@/components/kpi/boards/AskPanel";
+import { askBans, askConclusion, type AskInput } from "@/lib/kpiAsk";
+import { loadAsk } from "@/lib/kpiAskLoad";
 
 export const dynamic = "force-dynamic";
 
@@ -73,14 +76,16 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
       href: { pipeline: `${KURASHIFT_URL}/realestate/deals`, intake: "/properties", finance: "/metrics" },
     };
   }
+  // 8枚目（質問）: 質問の台帳を見るだけ。開いた時だけ正本を読む
+  const ask: { input: AskInput | null } | null = board.id === "ask" ? { input: await loadAsk(svc).catch(() => null) } : null;
   const updated = `${new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(now)} 時点`;
   return (
     <Shell active="/kpi">
       <BoardFrame
         board={board}
         counts={tabCounts(items)}
-        conclusion={estate ? estateConclusion(estate) : conclusion(board.id, items, cards)}
-        bans={estate ? estateTiles(estate) : boardBans(board.id, cards, items, bx)}
+        conclusion={estate ? estateConclusion(estate) : ask ? askConclusion(ask.input, now) : conclusion(board.id, items, cards)}
+        bans={estate ? estateTiles(estate) : ask ? askBans(ask.input, now) : boardBans(board.id, cards, items, bx)}
         banMax={estate ? ESTATE_MAX : undefined}
         updated={updated}
         hero={board.id === "todo" ? <NextCard item={step.next} left={step.left} buttons={buttonsOn} /> : undefined}>
@@ -123,6 +128,8 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
           </>
         ) : estate ? (
           <p className="kb-quiet">この枚は大きな数字だけです。札を押すと元の画面が開きます。{NO_SOURCE_NOTE}</p>
+        ) : ask ? (
+          <AskPanel input={ask.input} now={now} />
         ) : (
           <>
             {/* iPhone 幅では件数とリンクだけ（締めの分 C4）。広い画面では下の中身（.kb-wide）を出す */}
