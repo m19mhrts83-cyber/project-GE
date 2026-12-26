@@ -1,5 +1,6 @@
 /** KPI ボード 8枚目「質問」の中身: 誰が・何を・いつまでに・次にいつ聞くか。見るだけ（ボタンは無い） */
 import { askItems, askTime, type AskInput, type AskItem } from "@/lib/kpiAsk";
+import type { ReactNode } from "react";
 import { DueTag, StatusDot, WhoTag } from "./BoardParts";
 
 function AskLine({ item }: { item: AskItem }) {
@@ -17,8 +18,15 @@ function AskLine({ item }: { item: AskItem }) {
   );
 }
 
-export default function AskPanel({ input, now }: { input: AskInput | null; now: number }) {
-  if (!input) return <p className="kb-quiet">質問の台帳を読めませんでした。0件という意味ではありません。</p>;
+/** children＝週の数字。試しの行は数が多いので、その上に置く */
+export default function AskPanel({ input, now, children }: { input: AskInput | null; now: number; children?: ReactNode }) {
+  if (!input)
+    return (
+      <>
+        <p className="kb-quiet">質問の台帳を読めませんでした。0件という意味ではありません。</p>
+        {children}
+      </>
+    );
   const live = askItems(input, now, false);
   const trial = askItems(input, now, true);
   return (
@@ -32,6 +40,7 @@ export default function AskPanel({ input, now }: { input: AskInput | null; now: 
         </h2>
         {live.length ? live.map((i) => <AskLine key={i.id} item={i} />) : <p className="kb-empty">いま聞いている質問はありません</p>}
       </section>
+      {children}
       {trial.length ? (
         <section className="kb-list is-tantou" aria-label="試しの行">
           <h2>

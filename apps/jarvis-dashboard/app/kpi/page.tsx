@@ -135,10 +135,9 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
         ) : estate ? (
           <p className="kb-quiet">この枚は大きな数字だけです。札を押すと元の画面が開きます。{NO_SOURCE_NOTE}</p>
         ) : ask ? (
-          <>
-            <AskPanel input={ask.input} now={now} />
+          <AskPanel input={ask.input} now={now}>
             <AskWeekPanel rows={ask.weeks} />
-          </>
+          </AskPanel>
         ) : (
           <>
             {/* iPhone 幅では件数とリンクだけ（締めの分 C4）。広い画面では下の中身（.kb-wide）を出す */}
