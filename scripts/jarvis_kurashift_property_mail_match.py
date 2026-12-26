@@ -1352,10 +1352,39 @@ def row_fingerprint(row: dict[str, Any]) -> str:
     return "" if fp.startswith("id:") else fp
 
 
+def later_mail_at(prev: Any, mail_at: Any) -> str:
+    """既存の last_mail_at とメールの日時の新しいほう（UTC・秒まで。読めなければ prev のまま）。
+
+    画面が文字列のまま新しい順に並べるので、書式をそろえる。日付ヘッダが未来なら今の時刻に丸める。
+    """
+
+    def parse(v: Any) -> datetime | None:
+        try:
+            t = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+    new = parse(mail_at)
+    if new is None:
+        return str(prev or "")
+    new = min(new, datetime.now(timezone.utc))
+    old = parse(prev)
+    return max(new, old).isoformat(timespec="seconds") if old else new.isoformat(timespec="seconds")
+
+
 def record_duplicate_gmail(
-    sb: Any, existing_id: str, gmail_id: str, source: str | None = None
+    sb: Any,
+    existing_id: str,
+    gmail_id: str,
+    source: str | None = None,
+    mail_at: Any = None,
 ) -> None:
-    """重複取込メールの gmail_id を既存 deal の summary_json.duplicate_gmail_ids へ追記（再取込防止）。"""
+    """重複取込メールの gmail_id を既存 deal の summary_json.duplicate_gmail_ids へ追記（再取込防止）。
+
+    mail_at を渡すと summary_json.last_mail_at（最後にメールが届いた日時）も残す。候補一覧の
+    「直近」が使う（アイテム613）。status・段階・updated_at は変えない＝見送りの行は見送りのまま。
+    """
     cur = (
         sb.table("kurashift_re_deals")
         .select("summary_json")
@@ -1375,6 +1404,9 @@ def record_duplicate_gmail(
         if source not in srcs:
             srcs.append(source)
         sj["duplicate_sources"] = srcs
+    last = later_mail_at(sj.get("last_mail_at"), mail_at) if mail_at else ""
+    if last:
+        sj["last_mail_at"] = last
     sb.table("kurashift_re_deals").update({"summary_json": sj}).eq(
         "id", existing_id
     ).execute()
@@ -2024,7 +2056,9 @@ def main() -> int:
                 import_read += 1
             if gid:
                 try:
-                    record_duplicate_gmail(sb, dup_id, str(gid), c.get("source"))
+                    record_duplicate_gmail(
+                        sb, dup_id, str(gid), c.get("source"), mail_at=c.get("first_seen_at")
+                    )
                 except Exception as e:
                     print(f"# duplicate_gmail record FAIL {type(e).__name__}: {e}")
                 seen.add(gid)
@@ -2100,6 +2134,7 @@ def main() -> int:
             fp_skipped += 1
             if dup_id:
                 try:
+                    # 自動で見送りになるメール（受付終了・対象外など）なので、last_mail_at は動かさない
                     record_duplicate_gmail(sb, dup_id, str(gid), row.get("source"))
                 except Exception as e:
                     print(f"# duplicate_gmail record FAIL {type(e).__name__}: {e}")
