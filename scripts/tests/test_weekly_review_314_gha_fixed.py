@@ -66,6 +66,13 @@ class RedReasonFirstTest(unittest.TestCase):
         obs = rs.parse_message(f"{head}\n判定: 🔴 要対応\n{rest}")
         self.assertEqual([(o.color, o.line) for o in obs], [("red", "テスト失敗: test_x.py")])
 
+    def test_grok_activity_line_is_not_the_reason(self):
+        text = ("【ops】314 業務品質監査・週次\n判定: :red_circle: 要対応\nコミット1件／要確認2件\n"
+                "・テスト失敗: test_x.py\n・時刻ずれ: 22 本\n\n・:red_circle: Grok app_dev 係: 今週は動いた跡なし")
+        self.assertEqual([o.line for o in rs.parse_message(text)], ["テスト失敗: test_x.py"])
+        own = "【ops】Grok の見張り\n判定: 🔴 要対応\n・🔴 Grok app_dev: 止まった"
+        self.assertIn("Grok app_dev", rs.parse_message(own)[0].line)
+
 
 if __name__ == "__main__":
     unittest.main()
