@@ -157,6 +157,7 @@ def push_triage(sb) -> int:
                 "engine",
                 "draft_rules",
                 "thread_context",
+                "original_body_version",
                 "original_body_complete",
                 "original_body_length",
                 "original_body_truncated",

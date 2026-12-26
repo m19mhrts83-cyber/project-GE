@@ -1,4 +1,4 @@
-import { originalBodyConfirmed } from "@/lib/maFullTextView";
+import { mailDecisionAllowed, canReplyWithFullText } from "@/lib/maFullTextView";
 /**
  * メール要対応 — Slack から返信／見送り／Todoist 追加
  * 署名はメール窓口の鍵（MAIL_ACTION_TOKEN。lib/actionKeys.ts）
@@ -671,7 +671,8 @@ export async function applyMailActionSlack(
   if (!row) {
     return { ok: false, message: "対象のメール要対応が見つかりません" };
   }
-  if (!originalBodyConfirmed(row)) return { ok: false, message: "原文未確認。再取得するまで判断できません。" };
+  if (!mailDecisionAllowed(row)) return { ok: false, message: "原文未確認。再取得するまで判断できません。" };
+  if (action === "reply" && !canReplyWithFullText(row)) return { ok: false, message: "原文が返信画面の全文表示上限を超えています。途中までの表示では送信できません。" };
   const st = String(row.status || "pending");
   if (st === "sent") {
     return { ok: false, message: "すでに送信済みです" };

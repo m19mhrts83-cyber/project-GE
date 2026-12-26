@@ -5,7 +5,37 @@ export function originalBodyConfirmed(row: { original_body?: string | null; payl
   const length = Array.from(body).length;
   if (!body.trim() || pl.original_body_truncated || pl.original_body_complete === false) return false;
   if (pl.original_body_length != null && pl.original_body_length !== length) return false;
-  return !(length === 8000 && pl.original_body_complete !== true);
+  return !([3500, 8000].includes(length) && (pl.original_body_version !== 2 || pl.original_body_complete !== true));
+}
+
+type MailSource = { original_body?: string | null; payload?: Record<string, unknown> | null };
+
+export function isInquiryReminder(row: MailSource): boolean {
+  const reminder = row.payload?.inquiry_reminder;
+  return !!reminder && typeof reminder === "object" && !Array.isArray(reminder);
+}
+
+export function mailDecisionAllowed(row: MailSource): boolean {
+  return isInquiryReminder(row) || originalBodyConfirmed(row);
+}
+
+export function canReplyWithFullText(row: MailSource): boolean {
+  return isInquiryReminder(row) || (originalBodyConfirmed(row) && String(row.original_body || "").length <= FULL_TEXT_MAX);
+}
+
+const SECRET_LINE = /認証コード|確認コード|ワンタイム|パスワード|password|passcode|\bOTP\b|verification[ -]?code|security[ -]?code|access[ _-]?token|api[ _-]?key|トークン|API[ 　]?キー|one[ -]?time[ -]?(?:code|password)/i;
+export function redactCredentials(text: string): string {
+  let hideNext = false;
+  return text.split(/(\r\n|\r|\n)/).map((part, i) => {
+    if (i % 2) return part;
+    const labelled = SECRET_LINE.test(part);
+    if (labelled || (hideNext && part.trim())) {
+      hideNext = labelled && (/[：:]\s*$/.test(part) || !part.replace(SECRET_LINE, "").trim());
+      return "【伏せ：認証コード】";
+    }
+    if (part.trim()) hideNext = false;
+    return part;
+  }).join("");
 }
 
 export const MA_FULL_CALLBACK = "mail_action_full_modal";
@@ -42,7 +72,7 @@ function mrkdwnEscape(s: string): string {
 
 /** 本文を plain_text の section に並べる（mrkdwn の * や _ で崩れないよう plain_text） */
 export function bodyTextBlocks(text: string, opts: { maxTotal?: number; moreUrl?: string } = {}) {
-  const { chunks, truncated } = splitBodyChunks(text, CHUNK, opts.maxTotal ?? FULL_TEXT_MAX);
+  const { chunks, truncated } = splitBodyChunks(redactCredentials(text), CHUNK, opts.maxTotal ?? FULL_TEXT_MAX);
   const blocks: Array<Record<string, unknown>> = chunks.length
     ? chunks.map((c) => ({ type: "section", text: { type: "plain_text", text: c, emoji: false } }))
     : [{ type: "section", text: { type: "plain_text", text: "(本文なし)", emoji: false } }];
@@ -92,7 +122,7 @@ export function buildFullTextView(input: FullTextViewInput) {
   if (input.from) headLines.push(`*From:* ${mrkdwnEscape(input.from).slice(0, 120)}`);
   if (input.received) headLines.push(`*受信:* ${mrkdwnEscape(input.received).slice(0, 40)}`);
   const blocks: Array<Record<string, unknown>> = [
-    { type: "section", text: { type: "mrkdwn", text: headLines.join("\n") } },
+    { type: "section", text: { type: "mrkdwn", text: redactCredentials(headLines.join("\n")) } },
     { type: "divider" },
     ...(confirmed ? bodyTextBlocks(input.body, { moreUrl: input.detailUrl }) : [
       { type: "section", text: { type: "plain_text", text: "原文未確認（原文なし・途中切れ、またはモーダルの表示上限超過）。判断を止めています。全文はカードのスレッドで確認してください。", emoji: false } },

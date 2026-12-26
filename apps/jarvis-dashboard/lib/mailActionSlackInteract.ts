@@ -52,7 +52,7 @@ import {
 } from "@/lib/maDecisionBlocks";
 import { decideSenderMute, tagSkipReason, weekDecisionCount } from "@/lib/maDecisionLog";
 import { isMuteAskPending } from "@/lib/mailActionSkipMute";
-import { originalBodyConfirmed, bodyTextBlocks, buildFullTextView } from "@/lib/maFullTextView";
+import { mailDecisionAllowed, canReplyWithFullText, isInquiryReminder, originalBodyConfirmed, bodyTextBlocks, buildFullTextView } from "@/lib/maFullTextView";
 import { isMaDioAction, type MaDioAction } from "@/lib/maDioRequest";
 import { handleMaDioAction } from "@/lib/maDioSlack";
 
@@ -407,7 +407,7 @@ function prepareReplyModal(
 ): { view: ReturnType<typeof buildReplyView>; compose?: (bot: string, viewId: string) => Promise<void> } {
   const triageId = row.id;
   const who = String(row.partner || row.from_email || "相手");
-  const inbound = String(row.original_body || "");
+  const inbound = isInquiryReminder(row) ? "こちらから送る催促です（相手の受信原文はありません）。" : String(row.original_body || "");
   const to = guessMailReplyTo(row);
   const account = normalizeMailAccount(row.account) || "estate";
   const composing = !String(row.draft_text || "").trim() && Boolean(inbound.trim());
@@ -538,7 +538,7 @@ export async function handleMaFullSubmit(payload: Record<string, unknown>): Prom
   if (!meta) return { error: "対象 ID が不正です" };
   const row = await fetchMailActionTriage(meta.id);
   if (!row) return { error: "対象のメール要対応が見つかりません" };
-  if (!originalBodyConfirmed(row)) return { error: "原文未確認。再取得するまで判断できません。" };
+  if (!canReplyWithFullText(row)) return { error: "原文未確認。再取得するまで判断できません。" };
   if (String(row.status || "") === "sent") return { error: "すでに送信済みです" };
   const prepared = prepareReplyModal(row, { channelId: meta.channel, messageTs: meta.message_ts });
   const viewId = String(view.id || "");
@@ -634,8 +634,8 @@ async function loadModalCtx(
   if (!viewId || !meta) return { error: "モーダル情報が不正です" };
   const row = await fetchMailActionTriage(meta.id);
   if (!row) return { error: "対象のメール要対応が見つかりません" };
-  if (!originalBodyConfirmed(row)) return { error: "原文未確認。再取得するまで判断できません。" };
-  const inbound = String(row.original_body || "");
+  if (!canReplyWithFullText(row)) return { error: "原文未確認。再取得するまで判断できません。" };
+  const inbound = isInquiryReminder(row) ? "こちらから送る催促です（相手の受信原文はありません）。" : String(row.original_body || "");
   return {
     bot,
     viewId,
@@ -965,7 +965,7 @@ export async function handleMaBlockAction(opts: {
   const { action, triageId, triggerId, channelId, messageTs } = opts;
   if (action !== "full") {
     const original = await fetchMailActionTriage(triageId);
-    if (!original || !originalBodyConfirmed(original)) return { kind: "ephemeral", text: "原文未確認。再取得するまで判断できません。" };
+    if (!original || !mailDecisionAllowed(original) || (action === "reply" && !canReplyWithFullText(original))) return { kind: "ephemeral", text: "原文未確認。再取得するまで判断できません。" };
   }
 
   if (action === "prep") {

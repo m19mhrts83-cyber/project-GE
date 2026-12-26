@@ -609,7 +609,7 @@ def _header_map(payload: dict) -> dict[str, str]:
     return out
 
 
-def _extract_body(payload: dict, limit: int = 3500) -> str:
+def _extract_body(payload: dict, limit: int | None = None) -> str:
     def walk(part: dict) -> str:
         mime = (part.get("mimeType") or "").lower()
         body = part.get("body") or {}
@@ -634,7 +634,8 @@ def _extract_body(payload: dict, limit: int = 3500) -> str:
                 return ""
         return ""
 
-    return (walk(payload) or "")[:limit]
+    text = walk(payload) or ""
+    return text if limit is None else text[:limit]
 
 
 def _parse_internal_dt(ms: str) -> datetime | None:

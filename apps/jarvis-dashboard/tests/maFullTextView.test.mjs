@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import {
   MA_FULL_CALLBACK,
   originalBodyConfirmed,
+  mailDecisionAllowed,
+  canReplyWithFullText,
+  redactCredentials,
   bodyTextBlocks,
   buildFullTextView,
   splitBodyChunks,
@@ -98,7 +101,7 @@ test("原文欠落・旧8000字・途中切れは判断を止める", () => {
     assert.equal(view.title.text, "原文未確認");
     assert.ok(!JSON.stringify(view).includes("要約だけ"));
   }
-  assert.ok(originalBodyConfirmed({original_body: "x".repeat(8000), payload: {original_body_complete: true}}));
+  assert.ok(originalBodyConfirmed({original_body: "x".repeat(8000), payload: {original_body_complete: true, original_body_version: 2}}));
 });
 
 test("モーダル表示上限超過でも判断を止める", () => {
@@ -116,4 +119,33 @@ test("境界の絵文字と字数メタデータを壊さない", () => {
   assert.ok(chunks.every(c => c.length <= 2800));
   assert.ok(originalBodyConfirmed({original_body: body, payload: {
     original_body_complete: true, original_body_length: Array.from(body).length}}));
+});
+
+
+test("旧3500字・8000字の誤った完全性の印を信用しない", () => {
+  for (const size of [3500, 8000]) {
+    assert.equal(originalBodyConfirmed({original_body: "x".repeat(size), payload: {
+      original_body_complete: true, original_body_length: size}}), false);
+  }
+});
+
+test("催促は受信原文の確認対象外で、返信の表示上限も受信本文だけに掛ける", () => {
+  const reminder = {payload: {inquiry_reminder: {state: "ready"}}};
+  assert.equal(originalBodyConfirmed(reminder), false);
+  assert.equal(mailDecisionAllowed(reminder), true);
+  assert.equal(canReplyWithFullText(reminder), true);
+  assert.equal(mailDecisionAllowed({}), false);
+  assert.equal(canReplyWithFullText({original_body: "x".repeat(12001)}), false);
+  assert.equal(canReplyWithFullText({original_body: "x".repeat(9004)}), true);
+});
+
+test("原文表示でも秘密の行を伏せ、通常の末尾条件は保つ", () => {
+  const body = "通常文\r\n認証コード: DUMMY-CODE\r\nPassword: DUMMY-PASS\r\nOTP:\r\nDUMMY-NEXT\r\n末尾条件";
+  const redacted = redactCredentials(body);
+  assert.equal(redacted, "通常文\r\n【伏せ：認証コード】\r\n【伏せ：認証コード】\r\n【伏せ：認証コード】\r\n【伏せ：認証コード】\r\n末尾条件");
+  const blocks = bodyTextBlocks(body);
+  assert.ok(!JSON.stringify(blocks).includes("DUMMY"));
+  const view = buildFullTextView({meta: {id: "fictional-643"}, who: "架空", subject: "架空",
+    channelLabel: "メール", body, canReply: true});
+  assert.ok(!JSON.stringify(view).includes("DUMMY"));
 });

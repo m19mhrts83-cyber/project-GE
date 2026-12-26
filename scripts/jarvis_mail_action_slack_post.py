@@ -40,7 +40,10 @@ from typing import Any, Iterator
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from jarvis_mail_full_text import original_body_confirmed, body_sections, plain_section
+from jarvis_mail_full_text import (
+    original_body_confirmed, body_sections, plain_section, is_inquiry_reminder,
+    redact_slack_payload, SECRET_LINE_RE,
+)
 from jarvis_action_keys import sign_link, signing_key  # noqa: E402
 import jarvis_slack_captain as captain  # noqa: E402
 from jarvis_mail_account import mailbox_of as _mailbox_of  # noqa: E402
@@ -124,10 +127,7 @@ TODO_ACTION_RE = re.compile(
 # 「手続き／ログイン」単体は定型メールに多いので弱シグナル扱い
 WEAK_TODO_RE = re.compile(r"(ポータル|マイページ|手続|手続き|ログイン)")
 
-OTP_LINE_RE = re.compile(
-    r"(認証コード|ワンタイム|確認コード|OTP).{0,20}\d{4,8}",
-    re.I,
-)
+OTP_LINE_RE = SECRET_LINE_RE
 
 PLACEHOLDER_SUMMARY_RE = re.compile(
     r"^(（本文\s*\d+\s*文字|本文\s*\d+\s*文字|（要約なし）)",
@@ -1081,20 +1081,53 @@ def _build_chat_payload(
     return {"text": text, "blocks": blocks, "username": "Jarvis メール要対応"}
 
 
+# 既存の呼出元300秒・GHA10分に対し、投稿は180秒で打ち切り後処理の時間を残す。
+POST_BUDGET_SECONDS = 180
+MAX_CARD_MESSAGES = 8
+MAX_429_RETRIES = 2
+MAX_RETRY_WAIT = 5
+
+
+def decision_ready(row: dict[str, Any]) -> bool:
+    if is_inquiry_reminder(row):
+        draft = str(row.get("draft_text") or "")
+        return bool(draft.strip()) and len(body_sections(draft)) + 1 <= MAX_CARD_MESSAGES
+    if is_chat_row(row):
+        return True
+    return original_body_confirmed(row) and len(body_sections(str(row.get("original_body") or ""))) + 1 <= MAX_CARD_MESSAGES
+
+
+def _reminder_payload(row: dict[str, Any], *, url_mode: bool) -> dict[str, Any]:
+    tid = str(row.get("id") or "")
+    draft = str(row.get("draft_text") or "")
+    blocks = [plain_section(f"511 問合せ催促\n件名: {str(row.get('subject') or '')[:500]}\n決めてほしいこと: 催促文を確認して送信を了承"),
+              plain_section("こちらから送る催促文（相手からの受信原文ではありません）"), *body_sections(draft)]
+    if not draft.strip() or len(body_sections(draft)) + 1 > MAX_CARD_MESSAGES:
+        return {"text": "511 問合せ催促・下書き未確認", "blocks": [*blocks[:2], plain_section("下書きを確認できないため判断を止めています。")], "_decision_ready": False}
+    button = {"type": "button", "text": {"type": "plain_text", "text": "催促文を確認して送る"},
+              "action_id": MA_ACTION_IDS["reply"], "value": f"ma:reply:{tid}"}
+    if url_mode:
+        button = {**_button_elements(tid, url_mode=True)[0], "action_id": MA_ACTION_IDS["reply"]}
+    blocks.append({"type": "actions", "elements": [button]})
+    return {"text": "511 問合せ催促", "blocks": blocks, "_decision_ready": True}
+
+
 def build_compact_payload(row: dict[str, Any], *, url_mode: bool, rank: int, total: int) -> dict[str, Any]:
     """原文を先に表示し、最後の投稿だけに判断ボタンを置く。"""
+    if is_inquiry_reminder(row):
+        return _reminder_payload(row, url_mode=url_mode)
     if is_chat_row(row):
         return _build_chat_payload(row, url_mode=url_mode, rank=rank, total=total)
     tid = str(row.get("id") or "")
     header = plain_section(
-        f"116 メール要対応 {rank}/{total}\n差出人: {str(row.get('from_email') or row.get('partner') or '不明')[:200]}"
+        f"116 メール要対応\n差出人: {str(row.get('from_email') or row.get('partner') or '不明')[:200]}"
         f"\n日時: {str(row.get('received_at') or '不明')[:80]}\n件名: {str(row.get('subject') or '(件名なし)')[:500]}"
         "\n決めてほしいこと: 返信・見送り・後回しの選択")
-    confirmed = original_body_confirmed(row)
+    confirmed = decision_ready(row)
     sections = body_sections(str(row.get("original_body") or "")) if confirmed else []
     if not confirmed:
         return {"text": "116 メール要対応・原文未確認", "blocks": [header, plain_section(
-            "原文未確認（原文なし・途中切れの可能性）。再取得するまで判断を止めています。") ]}
+            f"原文未確認（欠落・途中切れ、または1件{MAX_CARD_MESSAGES}投稿の上限超過）。最初に受けた担当が原文をそろえ直し、この札で出し直します。残りは Dashboard で確認: {mail_detail_url(tid)}") ], "_decision_ready": False}
     summary = str(row.get("_extract_summary") or extract_summary(row) or "要点未作成")
     draft = str(row.get("draft_text") or "")
     footer = [plain_section("要点\n" + summary[:2500]),
@@ -1104,11 +1137,30 @@ def build_compact_payload(row: dict[str, Any], *, url_mode: bool, rank: int, tot
                                             extra=[] if url_mode else dio_buttons(row))}]
     title = "116 メール要対応"
     if len(sections) == 1:
-        return {"text": title, "blocks": [header, plain_section("受け取った文面（全文）"), *sections, *footer]}
+        return {"text": title, "blocks": [header, plain_section("受け取った文面（全文）"), *sections, *footer], "_decision_ready": True}
     # 続きが失敗した場合は footer（判断ボタン）を投稿しない。
-    return {"text": title, "blocks": [header, plain_section("受け取った文面（全文・続きは同じスレッド）"), sections[0]],
+    return {"text": title, "blocks": [header, plain_section("受け取った文面（全文・続きは同じスレッド）"), sections[0]], "_decision_ready": True,
             "_continuations": [{"text": "116 メール原文（続き）", "blocks": [part]} for part in sections[1:]]
                               + [{"text": "116 メール要対応・判断", "blocks": footer}]}
+
+
+def _slack_request(req: urllib.request.Request, *, deadline: float) -> dict[str, Any]:
+    for attempt in range(MAX_429_RETRIES + 1):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Slack posting budget exceeded")
+        try:
+            with urllib.request.urlopen(req, timeout=min(8, remaining)) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                return json.loads(raw) if raw != "ok" else {"ok": True}
+        except urllib.error.HTTPError as exc:
+            if exc.code != 429 or attempt == MAX_429_RETRIES:
+                raise
+            delay = max(1, float(exc.headers.get("Retry-After", "1")))
+            if delay > MAX_RETRY_WAIT or delay >= deadline - time.monotonic():
+                raise
+            time.sleep(delay)
+    raise RuntimeError("Slack retry budget exceeded")
 
 
 def post_bot_message(
@@ -1119,7 +1171,7 @@ def post_bot_message(
 ) -> tuple[int, str | None, str | None]:
     """Returns (rc, channel_id, message_ts). ts は見送り時の chat.delete 用。"""
     token = _bot_token()
-    channel = _consult_channel()
+    channel = payload.get("_channel") or _consult_channel()
     body: dict[str, Any] = {
         "channel": channel,
         "text": payload.get("text") or "メール要対応",
@@ -1127,6 +1179,7 @@ def post_bot_message(
     }
     if thread_ts:
         body["thread_ts"] = thread_ts
+    body = redact_slack_payload(body)
     if dry_run:
         where = f"thread_ts={thread_ts}" if thread_ts else "channel"
         print(f"# dry-run chat.postMessage ({where})")
@@ -1135,9 +1188,12 @@ def post_bot_message(
     if not token:
         return 3, None, None
     body.update(captain.face_fields("116", token))
+    if payload.get("_replace_ts"):
+        body["ts"] = payload["_replace_ts"]
+        body.pop("thread_ts", None)
     data = json.dumps(body).encode("utf-8")
     req = urllib.request.Request(
-        "https://slack.com/api/chat.postMessage",
+        "https://slack.com/api/" + ("chat.update" if body.get("ts") else "chat.postMessage"),
         data=data,
         headers={
             "Authorization": f"Bearer {token}",
@@ -1146,23 +1202,18 @@ def post_bot_message(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            j = json.loads(resp.read().decode("utf-8", errors="replace"))
-            if not j.get("ok"):
-                print(f"❌ chat.postMessage: {j.get('error')}", file=sys.stderr)
-                return 1, None, None
-            ts = str(j.get("ts") or "") or None
-            ch = str(j.get("channel") or channel) or channel
-            thr = f" thread={thread_ts}" if thread_ts else ""
-            print(f"✅ Slack mail-action Bot OK channel={ch} ts={ts}{thr}")
-            return 0, ch, ts
-    except urllib.error.HTTPError as e:
-        err = e.read().decode("utf-8", errors="replace")
-        print(f"❌ Slack HTTP {e.code}: {err}", file=sys.stderr)
+        j = _slack_request(req, deadline=payload.get("_deadline") or time.monotonic() + POST_BUDGET_SECONDS)
+        if not j.get("ok"):
+            print(f"# Slack post failed: {j.get('error')}", file=sys.stderr)
+            return 1, None, None
+        return 0, str(j.get("channel") or channel), str(j.get("ts") or body.get("ts") or "") or None
+    except (OSError, ValueError) as exc:
+        print(f"# Slack post failed: {type(exc).__name__}", file=sys.stderr)
         return 1, None, None
 
 
 def post_webhook(payload: dict[str, Any], *, dry_run: bool) -> tuple[int, str | None, str | None]:
+    payload = redact_slack_payload({k: v for k, v in payload.items() if not k.startswith("_")})
     url = _webhook_consult()
     if dry_run:
         print("# dry-run Slack webhook payload")
@@ -1171,19 +1222,15 @@ def post_webhook(payload: dict[str, Any], *, dry_run: bool) -> tuple[int, str | 
     if not url:
         print("❌ SLACK_WEBHOOK_AI_TEAM_CONSULT（or REPORT）未設定", file=sys.stderr)
         return 2, None, None
-    data = json.dumps(payload).encode("utf-8")
+    data = json.dumps({k: v for k, v in payload.items() if not k.startswith("_")}).encode("utf-8")
     req = urllib.request.Request(
         url, data=data, headers={"Content-Type": "application/json"}, method="POST"
     )
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            body = resp.read().decode("utf-8", errors="replace")
-            print(f"✅ Slack mail-action Webhook OK status={resp.status} body={body!r}")
-            # Incoming Webhook は ts が取れない → 見送り削除はアプリ内ボタン本線
-            return 0, None, None
-    except urllib.error.HTTPError as e:
-        err = e.read().decode("utf-8", errors="replace")
-        print(f"❌ Slack HTTP {e.code}: {err}", file=sys.stderr)
+        result = _slack_request(req, deadline=payload.get("_deadline") or time.monotonic() + POST_BUDGET_SECONDS)
+        return (0 if result.get("ok") else 1), None, None
+    except (OSError, ValueError) as exc:
+        print(f"# Slack webhook failed: {type(exc).__name__}", file=sys.stderr)
         return 1, None, None
 
 
@@ -1194,34 +1241,50 @@ def post_slack(
     force_webhook: bool,
     thread_ts: str | None = None,
 ) -> tuple[int, str | None, str | None]:
-    continuations = payload.get("_continuations") or []
-    if continuations:
-        if force_webhook or not _bot_token():
+    parts = [payload, *(payload.get("_continuations") or [])]
+    if len(parts) > MAX_CARD_MESSAGES:
+        return 1, None, None
+    use_bot = bool(_bot_token()) and not force_webhook
+    if not use_bot:
+        if len(parts) > 1:
             print("# 全文のスレッド分割には Slack Bot が必要。判断カードは投稿しません", file=sys.stderr)
             return 1, None, None
-        rc, ch, first_ts = post_bot_message(payload, dry_run=dry_run, thread_ts=thread_ts)
-        if rc != 0 or not first_ts:
-            return rc or 1, ch, first_ts
-        decision_ts = first_ts
-        for part in continuations:
-            if not dry_run:
-                time.sleep(1.1)  # 同じチャンネルへの連続投稿を間隔を空けて送る
-            rc, ch, decision_ts = post_bot_message(part, dry_run=dry_run, thread_ts=thread_ts or first_ts)
-            if rc != 0 or not decision_ts:
-                return rc or 1, ch, None
-        return 0, ch, decision_ts
-    if not _action_secret():
-        print("⚠️ 署名の鍵が未設定（MAIL_ACTION_TOKEN／移行中の PROPERTY_GATE_ACTION_TOKEN。予備 URL 署名なし）", file=sys.stderr)
-    use_bot = bool(_bot_token()) and not force_webhook
-    if use_bot:
-        rc, ch, ts = post_bot_message(
-            payload, dry_run=dry_run, thread_ts=thread_ts
-        )
-        if rc == 3:
-            # Webhook は thread_ts 非対応 → 本線に短カード
-            return post_webhook(payload, dry_run=dry_run)
-        return rc, ch, ts
-    return post_webhook(payload, dry_run=dry_run)
+        return post_webhook(payload, dry_run=dry_run)
+    fingerprint = hashlib.sha256(json.dumps(
+        [{k: p[k] for k in ("text", "blocks") if k in p} for p in parts],
+        ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    resume = payload.get("_resume") or {}
+    same_plan = resume.get("fingerprint") == fingerprint
+    start = int(resume.get("next_part") or 0) if same_plan else 0
+    first_ts = resume.get("first_ts")
+    last_ts = resume.get("last_ts")
+    channel = resume.get("channel")
+    parent_ts = resume.get("thread_ts") if first_ts else thread_ts
+    deadline = payload.get("_deadline") or time.monotonic() + POST_BUDGET_SECONDS
+    for i in range(start, len(parts)):
+        if time.monotonic() >= deadline:
+            return 1, channel, None
+        if i > start and not dry_run:
+            time.sleep(min(1.1, max(0, deadline - time.monotonic())))
+        part = {**parts[i], "_deadline": deadline}
+        if channel:
+            part["_channel"] = channel
+        if i == 0 and first_ts:
+            part["_replace_ts"] = first_ts
+        rc, channel, last_ts = post_bot_message(part, dry_run=dry_run,
+            thread_ts=parent_ts if i == 0 else parent_ts or first_ts)
+        if rc != 0 or not last_ts:
+            return rc or 1, channel, None
+        first_ts = first_ts or last_ts
+        checkpoint = {"fingerprint": fingerprint, "next_part": i + 1, "first_ts": first_ts,
+                      "last_ts": last_ts, "channel": channel, "thread_ts": parent_ts}
+        if payload.get("_on_progress") and not dry_run:
+            try:
+                payload["_on_progress"](checkpoint)
+            except Exception as exc:
+                print(f"# Slack checkpoint failed: {type(exc).__name__}", file=sys.stderr)
+                return 1, channel, None
+    return 0, channel, last_ts
 
 
 def _sb():
@@ -2351,7 +2414,17 @@ def main() -> int:
         return _post(ap, args)
 
 
+def save_card_progress(sb: Any, row: dict[str, Any], checkpoint: dict[str, Any]) -> None:
+    """同じ札の更新／途中からの再開だけを記録。投稿済み・既読の印は付けない。"""
+    result = sb.table("triage_items").select("payload").eq("id", row["id"]).limit(1).execute()
+    pl = dict((result.data or [{}])[0].get("payload") or {})
+    pl["slack_ma_pending"] = checkpoint
+    sb.table("triage_items").update({"payload": pl, "updated_at": now_iso()}).eq("id", row["id"]).execute()
+    row["payload"] = pl
+
+
 def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    deadline = time.monotonic() + POST_BUDGET_SECONDS
     url_mode = bool(args.url_buttons)
     # 業者返信と同型: Bot / Signing が無いとアプリ内ボタンは無反応になる
     # （Webhook 投稿は ts が取れず見送り削除も不可 → URL ボタンへフォールバック）
@@ -2441,6 +2514,8 @@ def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
 
     sb = None if args.dry_run else _sb()
     posted = 0
+    failures = 0
+    completed_rows: list[dict[str, Any]] = []
     digest_ch: str | None = None
     digest_ts: str | None = None
 
@@ -2449,8 +2524,16 @@ def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         and not args.no_digest
         and (args.from_triage or len(rows) > 1)
     )
+    pending_cards = [(r.get("payload") or {}).get("slack_ma_pending") for r in rows]
+    if want_digest and all(pending_cards):
+        # 再試行は元の札／スレッドを使い、目次も重ねない。
+        digest_ts = pending_cards[0].get("thread_ts")
+        digest_ch = pending_cards[0].get("channel")
+        want_digest = False
     if want_digest:
-        skip_dup, dup_reason = should_skip_duplicate_digest(rows, sb=sb)
+        skip_dup, dup_reason = should_skip_duplicate_digest(rows, sb=sb) if all(
+            decision_ready(row) and not (row.get("payload") or {}).get("slack_ma_pending") for row in rows
+        ) else (False, "original_pending")
         if skip_dup:
             print(
                 f"⏭ digest skip（同一案件セットの再投稿防止）: {dup_reason}",
@@ -2459,17 +2542,12 @@ def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             print("投稿対象なし（直近ダイジェストと同一セット）")
             RUN_SUMMARY["skipped_reason"] = "直近と同じ顔ぶれのため出し直さず"
             return 0
-        digest = build_digest_payload(rows)
+        digest = {**build_digest_payload(rows), "_deadline": deadline}
         rc, digest_ch, digest_ts = post_slack(
             digest, dry_run=args.dry_run, force_webhook=args.webhook
         )
         if rc != 0:
             return rc
-        if not args.dry_run:
-            try:
-                remember_digest_fingerprint(rows, sb=sb)
-            except OSError as e:
-                print(f"# digest fingerprint save skip: {e}", file=sys.stderr)
 
     # Bot＋ダイジェストあり → カードはスレへ。Webhook／ダイジェスト無しは本線。
     card_thread_ts = digest_ts if (thread_ok and digest_ts) else None
@@ -2489,6 +2567,10 @@ def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         payload = build_compact_payload(
             row, url_mode=url_mode, rank=i, total=total
         )
+        payload["_deadline"] = deadline
+        payload["_resume"] = {} if (repost_thread or os.environ.get("JARVIS_MAIL_ACTION_REPOST")) else (row.get("payload") or {}).get("slack_ma_pending") or {}
+        if sb is not None and not args.dry_run:
+            payload["_on_progress"] = lambda state, row=row: save_card_progress(sb, row, state)
         rc, ch, ts = post_slack(
             payload,
             dry_run=args.dry_run,
@@ -2496,9 +2578,13 @@ def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             thread_ts=card_thread_ts,
         )
         if rc != 0:
-            return rc
+            failures += 1
+            continue  # 1件の失敗でほかのカードを止めない。
         posted += 1
         RUN_SUMMARY["posted"] = posted
+        if not payload.get("_decision_ready", True):
+            continue  # 未確認は再取得後に同じ札で更新。投稿済み・Gmail既読にしない。
+        completed_rows.append(row)
         if sb and not args.dry_run and row.get("_reply_wait"):
             mark_reply_wait_posted(sb, tid, slack_channel=ch, slack_ts=ts)
         elif sb and not args.dry_run:
@@ -2509,14 +2595,20 @@ def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                 summary=str(row.get("_extract_summary") or ""),
                 slack_channel=ch,
                 slack_ts=ts,
-                digest_channel=digest_ch,
-                digest_ts=digest_ts,
+                digest_channel=payload["_resume"].get("channel") or digest_ch,
+                digest_ts=payload["_resume"].get("thread_ts") if payload["_resume"].get("first_ts") else digest_ts,
                 gmail_message_id=str(row.get("gmail_message_id") or "") or None,
                 applied_rules=list(row.get("_applied_rules") or []) or None,
                 rules_unavailable=bool(row.get("_rules_unavailable")),
             )
         if repost_thread and not args.dry_run and tid in old_cards and ts:
             retire_old_card(*old_cards[tid], new_channel=ch or "", new_ts=ts)
+
+    if not args.dry_run and not failures and len(completed_rows) == len(rows):
+        try:
+            remember_digest_fingerprint(rows, sb=sb)
+        except OSError as exc:
+            print(f"# digest fingerprint save skip: {exc}", file=sys.stderr)
 
     if stats.get("rules_unavailable") and posted:
         notify_rules_unavailable_ops(
@@ -2530,9 +2622,9 @@ def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
 
     # Slack に出した＝目を通す動線に載せたので Gmail 既読（物件取込と同型）
     if args.dry_run:
-        read_stats = mark_gmail_read_after_slack(None, rows, dry_run=True)
+        read_stats = mark_gmail_read_after_slack(None, completed_rows, dry_run=True)
     elif sb is not None:
-        read_stats = mark_gmail_read_after_slack(sb, rows, dry_run=False)
+        read_stats = mark_gmail_read_after_slack(sb, completed_rows, dry_run=False)
     else:
         read_stats = {"ok": 0, "fail": 0, "skip": 0}
     print(
@@ -2542,7 +2634,7 @@ def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     )
     if args.from_triage:
         print(skip_summary_line(stats, posted=posted))
-    return 0
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

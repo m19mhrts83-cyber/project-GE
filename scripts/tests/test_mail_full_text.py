@@ -83,6 +83,57 @@ class FullTextTest(unittest.TestCase):
                 self.assertEqual(ts, str(len(sent)))
                 self.assertTrue(all(k['thread_ts'] == '1' for _, k in sent[1:]))
 
+    def test_upstream_extraction_keeps_9004_chars_in_general_and_partner(self):
+        import base64
+        import jarvis_night_triage_general as general
+        import jarvis_night_triage as night
+        body = 'x' * 9000 + '末尾条件'
+        payload = {'mimeType': 'text/plain', 'body': {'data': base64.urlsafe_b64encode(body.encode()).decode()}}
+        extracted = general._extract_body(payload)
+        self.assertEqual(extracted, body)
+        row = gt.candidates_to_rows([{'id': 'fictional-long', 'body': extracted, 'kind': 'mail'}])[0]
+        self.assertEqual(row['original_body'], body)
+        self.assertTrue(original_body_confirmed(row))
+        entries = night.parse_yoritoori_text('### 2026/12/26 09:00 ｜ 架空 ｜ Gmail受信 ｜ 架空\n**件名**: 架空\n' + body,
+                                             'fictional', '架空')
+        self.assertEqual(entries[0]['body'], body)
+        queued = night.queue_item_fields({'id': 'fictional-long', **entries[0]}, {})
+        self.assertEqual(queued['original_body'], body)
+        self.assertTrue(original_body_confirmed(queued))
+
+    def test_old_capped_rows_with_incorrect_complete_flag_are_blocked(self):
+        for size in (3500, 8000):
+            row = self.row('x' * size)
+            row['payload'].pop('original_body_version')
+            self.assertFalse(original_body_confirmed(row))
+            self.assertFalse(ma.build_compact_payload(row, url_mode=False, rank=1, total=1)['_decision_ready'])
+
+    def test_reminder_without_inbound_has_only_individual_reply_button(self):
+        row = {'id': 'fictional-reminder', 'draft_text': '架空の催促文', 'payload': {'inquiry_reminder': {'state': 'ready'}}}
+        for url_mode in (False, True):
+            card = ma.build_compact_payload(row, url_mode=url_mode, rank=1, total=1)
+            self.assertTrue(card['_decision_ready'])
+            actions = [el for block in card['blocks'] if block['type'] == 'actions' for el in block['elements']]
+            self.assertEqual(len(actions), 1)
+            self.assertEqual(actions[0]['action_id'], ma.MA_ACTION_IDS['reply'])
+            self.assertNotIn('原文未確認', str(card))
+            self.assertIn('架空の催促文', str(card))
+
+    def test_message_limit_stops_buttons_and_points_to_dashboard(self):
+        card = ma.build_compact_payload(self.row('x' * 30000), url_mode=False, rank=1, total=1)
+        self.assertFalse(card['_decision_ready'])
+        self.assertNotIn('_continuations', card)
+        self.assertIn('Dashboard', str(card))
+        self.assertFalse(any(b['type'] == 'actions' for b in card['blocks']))
+
+    def test_raw_card_redacts_credentials_even_across_chunk_boundary(self):
+        body = 'x' * 2799 + '\n認証コード: DUMMY-CODE\nPassword: DUMMY-PASS\nOTP:\nDUMMY-NEXT\n末尾条件'
+        with patch.object(ma, 'dio_buttons', return_value=[]):
+            card = ma.build_compact_payload(self.row(body), url_mode=False, rank=1, total=1)
+        self.assertNotIn('DUMMY', str(card))
+        self.assertIn('【伏せ：認証コード】', str(card))
+        self.assertIn('末尾条件', str(card))
+
     def test_webhook_long_body_fails_before_sending(self):
         with patch.object(ma, 'dio_buttons', return_value=[]):
             card = ma.build_compact_payload(self.row('x' * 8001), url_mode=True, rank=1, total=1)

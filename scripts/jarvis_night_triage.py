@@ -663,7 +663,7 @@ def parse_yoritoori_text(text: str, partner_folder: str, partner_name: str) -> l
         body = "\n".join(body_lines).strip()
         sm = SUBJECT_RE.search(body)
         subject = (sm.group(1).strip() if sm else summary) or "(件名なし)"
-        # 件名行以降の本文（引用込みだが上限で切る）
+        # 件名行以降の本文（引用込み・原文保存用は切らない）
         body_main = body
         if sm:
             body_main = body[sm.end() :].strip()
@@ -676,7 +676,7 @@ def parse_yoritoori_text(text: str, partner_folder: str, partner_name: str) -> l
                 "summary": summary[:200],
                 "subject": subject,
                 "subject_norm": normalize_subject(subject),
-                "body": body_main[:8000],
+                "body": body_main,
                 "inbound": is_inbound(channel),
                 "gmail": is_gmail_channel(channel),
             }
