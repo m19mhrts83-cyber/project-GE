@@ -22,8 +22,8 @@ def make_plist(python,runtime,root,universe,config,reports,secrets_file):
                 Umask=0o077)
 
 
-def install(python,root,universe,config,reports,secrets_file):
-    root=private_path(root)
+def deploy(root):
+    """Copy the code into a content-addressed release; installed jobs keep theirs."""
     package=Path(__file__).resolve().parents[1]
     files=[package/name for name in ("__init__.py","scorecard.py","paper_ledger.py","costs.py")]+sorted((package/"earnings").glob("*.py"))
     version=digest([(p.relative_to(package).as_posix(),digest(p.read_bytes())) for p in files])[:20]
@@ -34,20 +34,31 @@ def install(python,root,universe,config,reports,secrets_file):
             target.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
             shutil.copyfile(p,target)
             target.chmod(0o600)
-    agent=Path.home()/"Library/LaunchAgents"/(LABEL+".plist")
+    return runtime
+
+
+def register(label,data,root):
+    agent=Path.home()/"Library/LaunchAgents"/(label+".plist")
     agent.parent.mkdir(parents=True,exist_ok=True)
-    # Resolving a venv's python symlink would bypass its site-packages.
-    data=make_plist(Path(python).expanduser().absolute(),runtime,root,Path(universe).expanduser().resolve(),
-                    Path(config).expanduser().resolve(),Path(reports).expanduser().resolve(),Path(secrets_file).expanduser().resolve())
     if agent.exists():
         existing=plistlib.loads(agent.read_bytes())
         write_private(root/"runtime"/("previous-"+digest(existing)+".json"),existing)
-        subprocess.run(["launchctl","bootout",f"gui/{os.getuid()}/{LABEL}"],capture_output=True)
+        subprocess.run(["launchctl","bootout",f"gui/{os.getuid()}/{label}"],capture_output=True)
     agent.write_bytes(plistlib.dumps(data))
     agent.chmod(0o600)
     result=subprocess.run(["launchctl","bootstrap",f"gui/{os.getuid()}",str(agent)],capture_output=True,text=True)
     if result.returncode:
         raise RuntimeError("launchctl bootstrap failed")
+    return agent
+
+
+def install(python,root,universe,config,reports,secrets_file):
+    root=private_path(root)
+    runtime=deploy(root)
+    # Resolving a venv's python symlink would bypass its site-packages.
+    data=make_plist(Path(python).expanduser().absolute(),runtime,root,Path(universe).expanduser().resolve(),
+                    Path(config).expanduser().resolve(),Path(reports).expanduser().resolve(),Path(secrets_file).expanduser().resolve())
+    agent=register(LABEL,data,root)
     return dict(label=LABEL,plist=str(agent),runtime=str(runtime),schedule="10:30 system local time (Mac timezone must be Asia/Tokyo)")
 
 
