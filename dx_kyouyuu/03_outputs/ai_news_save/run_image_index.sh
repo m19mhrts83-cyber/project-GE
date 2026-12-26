@@ -7,7 +7,7 @@ VENV="$BASE/.venv_index"
 if [[ ! -d "$VENV" ]]; then
   echo "初回: .venv_index を作成し、Pillow と pytesseract をインストールします..."
   python3 -m venv "$VENV"
-  "$VENV/bin/pip" install -q --trusted-host pypi.org --trusted-host files.pythonhosted.org Pillow pytesseract
+  "$VENV/bin/pip" install -q Pillow pytesseract
 fi
 
 "$VENV/bin/python" build_image_index.py "$@"
