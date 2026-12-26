@@ -244,6 +244,7 @@ class Proof:
         me = "miss_lemon"
 
         def line(ref: str, text: str, sender: str = me) -> Tuple[Dict[str, Any], str]:
+            ref = f"{ref}:{self.tag}"  # 前の回の受付と同じ参照にしない
             r = al.intake(self.led, sender, ref, text)
             return r, al.intake_reply(sender, ref, r)
 
