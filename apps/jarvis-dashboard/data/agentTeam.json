@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-27T08:02:27+09:00",
+  "updated": "2026-12-27T08:08:57+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -9002,7 +9002,7 @@
       "schedule": "12:30 launchd",
       "tool_assigned": "jarvis",
       "tool_fit": "B",
-      "tool_notes": "dashboard-push 12:30 の後に jarvis_ui_cycle_814.py（異常だけ",
+      "tool_notes": "dashboard-push 12:30 の後に jarvis_ui_cycle_814.py（異常だけ #ops）＋GHA 朝の外側の番人",
       "note": "定周期でダッシュボード投影を更新。松野は俯瞰、更新は社員",
       "summary": "ダッシュボードの投影を更新し、古くならないか見張る",
       "flow_summary": "",

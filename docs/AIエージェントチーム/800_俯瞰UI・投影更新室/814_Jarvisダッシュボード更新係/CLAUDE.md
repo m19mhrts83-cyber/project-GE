@@ -105,7 +105,7 @@ python3 -m unittest scripts/tests/test_dashboard_trial_814.py scripts/tests/test
 ```
 
 - 見るもの: ①今回の push の終了コード ②push ログ（0 バイト・終了行なし・抜けた日・終了コード非0）③画面別の鮮度（sync_meta の `*_pushed_at`）④`/agent-team` の同期の時刻（8日。Mac の写しが古い時は origin/main も読む）。
-- `#ops` に出すのは **failed（push 失敗・新しい穴・古い）と、読めない時だけ**。5行まで。正常・既知の穴だけの日は出さない。点検そのものが落ちた時も1行出す。
+- `#ops` に出すのは **failed（push 失敗・新しい穴・古い）と、読めない時だけ**。投稿側が足す「判定:」の行を入れて5行まで。正常・既知の穴だけの日は出さない。点検そのものが落ちた時・記録を書けない時も1行出す（種類名だけ）。
 - 記録は `~/git-repos/.jarvis_state/814/`（trial.log・runs/・latest.json・known_holes.json）。`#ops` が届かなかった回は穴を「既知」にしない（次の回にもう一度知らせる）。
 - **既知の穴の扱い（Q8・決定＝B・2026-12-27 松野さん）**: push ログの穴（0 バイト・終了行なし・終了コード非0・抜けた日）は、初めて見つけた回は failed、2回目以降は初回検出日つきの「既知」として partial。新しい穴だけ failed。既知は一覧（報告の行）に出し続け、直近3日の窓を外れたら消える。記録は `~/git-repos/.jarvis_state/814/known_holes.json`（壊れて読めない時は全部を新しい穴として扱う）。画面の古さ・`/agent-team` には使わない。12/20 の 0 バイトは push 失敗の証拠ではない（10/26・12/20 に多数の push ログがまとめて空になった。原因は未確認）。
 - 本番の点検は Supabase へ書かない（select だけ）・消さない。

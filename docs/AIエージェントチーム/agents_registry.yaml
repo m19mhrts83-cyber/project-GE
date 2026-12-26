@@ -733,7 +733,7 @@ agents:
     trigger: 時間＋失敗
     tool_assigned: jarvis
     tool_fit: B
-    tool_notes: dashboard-push 12:30 の後に jarvis_ui_cycle_814.py（異常だけ #ops）＋GHA 朝の外側の番人
+    tool_notes: "dashboard-push 12:30 の後に jarvis_ui_cycle_814.py（異常だけ #ops）＋GHA 朝の外側の番人"
     schedule: 12:30 launchd
   '815':
     name: KURASHIFT更新係

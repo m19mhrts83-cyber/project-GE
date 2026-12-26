@@ -36,7 +36,8 @@ import jarvis_dashboard_trial_814 as trial  # noqa: E402
 REPO = Path(__file__).resolve().parents[1]
 LOG_DIR = REPO / "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/814_Jarvisダッシュボード更新係/logs"
 LABEL = "814 Dash更新"
-ALERT_MAX_LINES = 5
+# 投稿側が「判定:」の行を1つ足すので、本文は4行まで（届く形で5行）
+ALERT_MAX_LINES = 4
 
 
 def agent_team_on_main() -> Any:
@@ -112,7 +113,7 @@ def build_message(r: dict[str, Any], push_rc: int, now: datetime) -> str:
 
 
 def build_ops_alert(r: dict[str, Any], now: datetime) -> str | None:
-    """異常の時の #ops の短い文（5行まで）。異常が無ければ None（投稿しない）。"""
+    """異常の時の #ops の短い文（届く形で5行まで）。異常が無ければ None（投稿しない）。"""
     problems = r["problems"]
     if not problems:
         return None
@@ -125,8 +126,13 @@ def build_ops_alert(r: dict[str, Any], now: datetime) -> str | None:
 
 
 def post_ops(text: str) -> int:
-    p = subprocess.run([sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"),
-                        "--channel", "ops", "--agent", "814", "--text", text], cwd=str(REPO), timeout=60)
+    """届いたら 0。時間切れ・起動できないは 1（落とさず、記録まで進める）。"""
+    try:
+        p = subprocess.run([sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"),
+                            "--channel", "ops", "--agent", "814", "--text", text], cwd=str(REPO), timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"#ops 投稿に失敗（{type(e).__name__}）", file=sys.stderr)
+        return 1
     return p.returncode
 
 
@@ -161,11 +167,18 @@ def main(argv: list[str] | None = None) -> int:
         print("（--dry-run → 何も書かない・Slack未投稿）")
         return a.push_rc
     post_rc = post_ops(alert) if a.post and alert else 0
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    (LOG_DIR / f"{now:%Y%m%d_%H%M%S}_ui_cycle.md").write_text(msg + "\n", encoding="utf-8")
-    a.state_dir.mkdir(parents=True, exist_ok=True)
-    # 届かなかった穴は「既知」にしない（次の回にもう一度知らせる）
-    trial.save_run(r["result"], a.state_dir, update_known=a.post and post_rc == 0)
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        (LOG_DIR / f"{now:%Y%m%d_%H%M%S}_ui_cycle.md").write_text(msg + "\n", encoding="utf-8")
+        a.state_dir.mkdir(parents=True, exist_ok=True)
+        # 届かなかった穴は「既知」にしない（次の回にもう一度知らせる）
+        trial.save_run(r["result"], a.state_dir, update_known=a.post and post_rc == 0)
+    except Exception as e:  # noqa: BLE001 — 種類だけ出す（パス・値は出さない）
+        failed = f"⚠️ 【ops】{LABEL} — 記録の書き込みに失敗（{type(e).__name__}）"
+        print(failed)
+        if a.post:
+            post_ops(failed)
+        return 1
     return post_rc or a.push_rc
 
 
