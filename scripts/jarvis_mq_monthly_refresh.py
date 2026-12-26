@@ -201,6 +201,12 @@ def push_sync_meta(summary: dict[str, Any]) -> None:
     try:
         sb = sb_client()
         now = jst_now().isoformat(timespec="seconds")
+        # 明細を取り直した時刻（取込側が書く finance_at）は引き継ぐ
+        rows = sb.table("sync_meta").select("value").eq("key", "mq_monthly_refresh").execute().data or []
+        raw = rows[0].get("value") if rows else None
+        old = json.loads(raw) if isinstance(raw, str) and raw else (raw or {})
+        if old.get("finance_at"):
+            summary = {**summary, "finance_at": old["finance_at"]}
         sb.table("sync_meta").upsert(
             {
                 "key": "mq_monthly_refresh",

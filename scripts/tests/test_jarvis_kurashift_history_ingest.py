@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -207,6 +207,61 @@ class FilesTest(unittest.TestCase):
             hi.ingest_zaim_raw(Client(), 2024, tax / "2024年度" / "Zaim.2024年度.csv",
                                dry_run=False, push_metrics=False)
         self.assertEqual(deleted, [])
+
+    def meta_client(self, value):
+        """sync_meta だけの架空の表。upsert された行を writes に残す"""
+        writes = []
+
+        class Query:
+            data = [{"value": value}]
+
+            def upsert(self, row, **_kw):
+                writes.append(row)
+                return self
+
+            def __getattr__(self, name):
+                if name == "execute" and isinstance(value, Exception):
+                    raise value
+                return lambda *_a, **_kw: self
+
+        class Client:
+            def table(self, _name):
+                return Query()
+
+        return Client(), writes
+
+    def test_mark_finance_ingested_keeps_monthly_result(self):
+        at = datetime(2030, 1, 27, 0, 30, tzinfo=timezone(timedelta(hours=9)))
+        client, writes = self.meta_client('{"at": "2030-01-10", "ok": true, "cycle_month": "2030-01"}')
+        hi.mark_finance_ingested(client, 2030, at)
+        self.assertEqual(json.loads(writes[0]["value"]), {
+            "at": "2030-01-10", "ok": True, "cycle_month": "2030-01", "finance_at": "2030-01-27T00:30:00+09:00"})
+
+    def test_mark_finance_ingested_skips_past_year_and_unreadable(self):
+        at = datetime(2030, 1, 27, tzinfo=timezone.utc)
+        client, writes = self.meta_client("{}")
+        hi.mark_finance_ingested(client, 2029, at)
+        broken, broken_writes = self.meta_client("not json")
+        hi.mark_finance_ingested(broken, 2030, at)
+        self.assertEqual((writes, broken_writes), ([], []))
+
+    def test_ingest_raw_marks_only_after_insert(self):
+        tax = self.make_tax_dir()
+        client, _ = self.meta_client("{}")
+        path = tax / "2024年度" / "Zaim.2024年度.csv"
+        with patch.object(hi, "load_entity_map", return_value={}), patch.object(hi, "mark_finance_ingested") as mark:
+            hi.ingest_zaim_raw(None, 2024, path, dry_run=True, push_metrics=False)
+            mark.assert_not_called()
+            with patch.object(client.table("x").__class__, "data", [{"id": "s1"}]):
+                hi.ingest_zaim_raw(client, 2024, path, dry_run=False, push_metrics=False)
+            mark.assert_called_once()
+
+    def test_monthly_refresh_carries_finance_at(self):
+        import jarvis_mq_monthly_refresh as mr
+        client, writes = self.meta_client('{"finance_at": "2030-01-27T00:30:00+09:00", "ok": false}')
+        with patch.object(mr, "sb_client", return_value=client):
+            mr.push_sync_meta({"ok": True})
+        self.assertEqual(writes[0]["value"], {"ok": True, "finance_at": "2030-01-27T00:30:00+09:00"})
 
     def test_ingest_summary_dry_run(self):
         tax = self.make_tax_dir()
