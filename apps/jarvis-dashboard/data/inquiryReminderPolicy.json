@@ -3,6 +3,7 @@
   "waitDays": 7,
   "afterReminderDays": 7,
   "maxReminders": 1,
+  "maxInquiryAgeDays": 30,
   "dailyDraftLimit": 5,
   "excludedStatuses": ["passed", "purchased", "closed", "rejected"],
   "excludedViewingSteps": ["requested", "scheduled", "done"],
