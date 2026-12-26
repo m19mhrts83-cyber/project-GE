@@ -127,7 +127,8 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 - AI ナビの接続先 … 変数 `KAMIOOYA_PROJECT_REF`（`scripts/kamiooya_target.py`）
 - スレッド巡回の本数・間隔 … `scripts/jarvis_openchat_thread_rotation.py` の先頭の【差し替え】
 - 止める … 変数 `JARVIS_UI_CYCLE_DISABLE`
-- まだ変数になっていない所 … 同じ巡回スクリプトに本人の呼び名、`scripts/jarvis_ui_cycle_814_815.py` にホームの場所が残る
+- 点検が子を動かす Python … 変数 `JARVIS_PYTHON_MAC`（`scripts/jarvis_ui_cycle_814_815.py`。無ければ `~/selenium_env/venv/bin/python`）
+- まだ変数になっていない所 … 同じ巡回スクリプトに本人の呼び名が残る
 - launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
 
 ## 入れる物の一覧

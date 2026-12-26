@@ -1,20 +1,43 @@
 #!/usr/bin/env python3
 """815 俯瞰UI更新サイクル — 投影鮮度確認＋任意 push＋Slack #ops（問題時のみ）。
 
-使い方:
+何をする物か:
+  Mac に残る dashboard push のログの新しさ（48時間以内か）と、今回の push の終了コードを見て、
+  点検の記録を logs/ に残す。問題がある時だけ Slack #ops に短く知らせる。AI は呼ばない。
+  814 の点検は scripts/jarvis_ui_cycle_814.py に分けた（814 Q6=A・2026-12-26）。
+  ファイル名は前のまま。中身は 815 を具体化する時に決める。
+
+入力:
+  引数なし       点検して logs/ に残すだけ（Slack に出さない）
+  --post         要フォローの時だけ #ops に投稿（OK の日は投稿しない）
+  --force-post   --post と一緒に使い、OK でも投稿（検証用）
+  --dry-run      Slack に出さない。logs/ には書く。--push を付けると push は実際に動くので注意
+  --push         先に jarvis_situation_watch.py と jarvis_dashboard_push.py を動かす（本番へ書く）
+  --push-rc N    呼び出し元（runner）で動かした push の終了コード。push が落ちた日も点検して知らせる
+  読むファイル   ~/Library/Logs/jarvis_dashboard/push_*.log の名前と更新時刻、.jarvis_state/ の控え
+
+出力:
+  stdout と、815 の社員フォルダの logs/<日時>_ui_cycle.md（リポ基準）。
+  終了コード: 投稿しない時は push の終了コード（無ければ 0）、投稿した時は投稿の終了コード。
+
+設定（環境変数。秘密の値はコード・ログに出さない）:
+  JARVIS_PYTHON_MAC            子スクリプトを動かす Python（環境変数 → .env.jarvis_private の順。
+                               無ければホーム直下 selenium_env/venv/bin/python、それも無ければ起動した Python）
+  JARVIS_UI_CYCLE_DISABLE=1    止める（何も読まず・書かず 0 で終わる）
+  このスクリプト自身は秘密を読まない。Slack Webhook や DB の鍵は、.env.jarvis_private を読み込んだ
+  環境変数のまま子スクリプトへ渡す。変数名の見本は config/personal.example.env。
+
+画面:
+  ブラウザ・Selenium・ロック解除は使わない（selenium_env は Python の置き場の名前だけ）。画面なしで動く。
+
+起動例（定時は launchd/dashboard_push_runner.sh が毎日 12:30 の push の後に呼ぶ）:
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   ~/selenium_env/venv/bin/python scripts/jarvis_ui_cycle_814_815.py
+  ~/selenium_env/venv/bin/python scripts/jarvis_ui_cycle_814_815.py --post
   ~/selenium_env/venv/bin/python scripts/jarvis_ui_cycle_814_815.py --push --post
-  ~/selenium_env/venv/bin/python scripts/jarvis_ui_cycle_814_815.py --post --force-post  # OKでも投稿
-  （runner からは --push-rc <push の終了コード>。push が落ちた日も点検して知らせる）
 
-814 は scripts/jarvis_ui_cycle_814.py に分けた（814 Q6=A・2026-12-26）。
-ファイル名は前のまま。中身は 815 を具体化する時に決める。
-
-入口: sync_meta / 既存 runner
-確認: Slack は問題時のみ自動。UI破壊的変更は人
-履歴: 各係 logs/（常時）＋ Slack #ops（要フォロー時のみ）
-停止: JARVIS_UI_CYCLE_DISABLE=1
+UI の破壊的変更は人が決める。
+テスト: scripts/tests/test_jarvis_ui_cycle_814_815.py（子プロセス・ネットワーク・画面なし）
 """
 from __future__ import annotations
 
@@ -29,13 +52,30 @@ from zoneinfo import ZoneInfo
 
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
-PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
+DEFAULT_PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
 LOG815 = (
     REPO
     / "docs/AIエージェントチーム/800_俯瞰UI・投影更新室/815_KURASHIFT更新係/logs"
 )
 
 AGENT_LABEL = {"815": "815 KURASHIFT更新"}
+
+
+def _setting(key: str) -> str:
+    """環境変数 → .env.jarvis_private の順に読む（jarvis_personal_config と同じ読み方）。値は出さない。"""
+    try:
+        from jarvis_personal_config import personal_value  # noqa: PLC0415
+
+        return (personal_value(key) or "").strip()
+    except Exception:  # noqa: BLE001 — 読めない時は環境変数だけ
+        return (os.environ.get(key) or "").strip()
+
+
+def _py() -> str:
+    """子スクリプトの Python。設定 JARVIS_PYTHON_MAC → ホーム直下の既定 → 起動した Python の順。"""
+    v = _setting("JARVIS_PYTHON_MAC")
+    py = Path(v).expanduser() if v else DEFAULT_PY
+    return str(py) if py.is_file() else sys.executable
 
 
 def _run(cmd: list[str], *, timeout: int = 300) -> tuple[int, str]:
@@ -148,10 +188,9 @@ def build_ops_alert(agent: str, meta: dict, push_rc: int | None) -> str | None:
 
 
 def post_ops(text: str) -> int:
-    py = str(PY if PY.is_file() else sys.executable)
     code, out = _run(
         [
-            py,
+            _py(),
             str(REPO / "scripts" / "jarvis_slack_webhook_post.py"),
             "--channel",
             "ops",
@@ -168,12 +207,14 @@ def post_ops(text: str) -> int:
     return code
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     if os.environ.get("JARVIS_UI_CYCLE_DISABLE") == "1":
         print("📎 UI cycle: disabled")
         return 0
 
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--agent", choices=("815",), default="815")
     push_group = ap.add_mutually_exclusive_group()
     push_group.add_argument("--push", action="store_true", help="jarvis_dashboard_push.py を実行")
@@ -194,12 +235,12 @@ def main() -> int:
         help="判定OKでも #ops に投稿（検証用）",
     )
     ap.add_argument("--dry-run", action="store_true")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     # 0（成功）は渡さなかった時と同じ扱い（成功の日の文面と判定を変えない）
     push_rc: int | None = args.push_rc or None
     if args.push:
-        py = str(PY if PY.is_file() else sys.executable)
+        py = _py()
         # soft situation_watch then push
         _run([py, str(REPO / "scripts" / "jarvis_situation_watch.py")], timeout=180)
         push_rc, out = _run(
