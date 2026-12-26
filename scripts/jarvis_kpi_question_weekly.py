@@ -46,6 +46,20 @@ HUB = "hub"
 SIGNAL_CHANNELS = {"hub": "#ai-hub", "consult": "#consult", "report": "#report", "ops": "#ops", "deal": "#deal"}  # 🔁 を拾う所（ID は config/slack_ai_team_hub.yaml）
 BUSY = ("hub", "consult", "report")  # 毎日動く場所。0件なら読めなかったとみなす
 SIGNAL = "repeat"  # 🔁
+# 松野さんの短い返事のうち、重複を示す言い回し（一覧と限界は docs 81_）。空白を詰めて見る
+SAID_MAX = 80
+_DID = r"(?:答え|回答し|返事し|返信し|返し|言い|言っ|伝え|話し)(?:まし)?(?:た|て(?:い)?(?:る|ます))"
+SAID_RE = re.compile("|".join((
+    rf"(?:前に|前にも|前も|以前|以前も|もう|既に|すでに|さっき|さっきも|先ほど|先ほども){_DID}",
+    r"(?:前にも|前も|以前も|さっきも|先ほども)(?:聞|きい|見|来)",
+    r"(?:前に|以前|さっき|先ほど)(?:聞い|きい|聞か)(?:た|れ)",
+    r"(?:ここ|そこ|こっち|別の(?:所|ところ|場所))で(?:も)?見(?:た|まし)",
+    r"(?:また|何度も|何回も|2回|二回|2度|二度)(?:も)?同じ",
+    r"同じ(?:質問|確認|内容|こと|メッセージ|もの)(?:を|が|も)?(?:また|何度|何回|2回|二回|2度|二度|繰り返|くり返|来て|きて)",
+    r"(?:何度|何回|2回|二回|2度|二度)も?(?:聞|きか|来て|きて|送られ|届)",
+    r"(?:重複|ダブ[っり]|かぶ[っり])(?!.{0,4}(?:防|避|しない|ない|なし|無|排除|チェック|確認して|を見|の仕組))",
+)))
+BY_AI_RE = re.compile(r"使用して送信されました|^[【\[]|より[)）】]")  # 松野さんの名前で AI が書いた投稿
 HUB_ROOT_DAYS = 14  # 週より前に立ったスレッドへの返信を拾うためにさかのぼる日数
 SWAP = timedelta(minutes=10)  # needs-you の札を、答えの前にこの間に差し替えた物は、届いたのは1回
 PERIODIC = (("今日", 1), ("今週", 6), ("今月", 27))  # 定例の質問: この日数が空いていれば、同じ文でも別の質問
@@ -488,13 +502,34 @@ def hub_week(threads: list[list[tuple[datetime, str]]], known: set[int], start: 
 
 # ---------------------------------------------------------------- 松野さんの合図（🔁・「重複」の一言）
 
+def says_dup(text: str) -> bool:
+    """松野さんの短い返事が「重複」を示すか。引用・宛先・URL は外して見る。長い文は、話題が混じるので見ない。"""
+    raw = re.sub(r"(?m)^\s*(?:>|&gt;).*$", "", text or "")
+    raw = unicodedata.normalize("NFKC", re.sub(r"<[^>]*>", "", raw)).strip()
+    if BY_AI_RE.search(raw):
+        return False
+    s = re.sub(r"\s+", "", raw)
+    return 0 < len(s) <= SAID_MAX and SAID_RE.search(s) is not None
+
+
 def signals(channel: str, threads: list[list[dict[str, Any]]], owner: str) -> list[dict[str, Any]]:
-    """松野さんが 🔁 を付けた、ボットの投稿。残すのはチャンネル・時刻・ボット名・質問ID だけ（文は残さない）。"""
+    """松野さんが 🔁 を付けたか、短い返事で重複と言った、ボットの投稿。残すのはチャンネル・時刻・ボット名・質問ID だけ（文は残さない）。
+
+    返事の相手は、同じスレッドでその直前にあるボットの投稿。同じ投稿に両方あっても、何度言っても1件。
+    """
     out: dict[str, dict[str, Any]] = {}
     for p in (p for th in threads for p in th):
         if p.get("bot_id") and any(x.get("name") == SIGNAL and owner in (x.get("users") or []) for x in p.get("reactions") or []):
             bot = p.get("username") or (p.get("bot_profile") or {}).get("name") or "名前なし"
-            out[p["ts"]] = {"channel": channel, "at": post_at(p), "bot": str(bot), "ids": ask_ids(post_text(p))}
+            out[p["ts"]] = {"channel": channel, "at": post_at(p), "bot": str(bot), "ids": ask_ids(post_text(p)), "how": "🔁"}
+    for th in threads:
+        last, ids = None, set()
+        for p in sorted(th, key=lambda x: float(x["ts"])):
+            if p.get("bot_id"):
+                last, ids = p, ids | ask_ids(post_text(p))
+            elif last and p.get("user") == owner and last["ts"] not in out and says_dup(p.get("text") or ""):
+                bot = last.get("username") or (last.get("bot_profile") or {}).get("name") or "名前なし"
+                out[last["ts"]] = {"channel": channel, "at": post_at(last), "bot": str(bot), "ids": set(ids), "how": "返事"}
     return [out[k] for k in sorted(out)]
 
 
@@ -948,7 +983,7 @@ def main(argv: list[str] | None = None) -> int:
     print(report(ws, rows))
     for x in found or []:
         if start <= x["at"] < end:
-            print(f"# 🔁 {SIGNAL_CHANNELS[x['channel']]} {x['at']:%-m/%-d %H:%M} {x['bot']}" + ("" if x["ids"] else "・質問IDなし"))
+            print(f"# {x['how']} {SIGNAL_CHANNELS[x['channel']]} {x['at']:%-m/%-d %H:%M} {x['bot']}" + ("" if x["ids"] else "・質問IDなし"))
     for k, v in errors.items():
         print(f"# 読めなかった: {k} {v}", file=sys.stderr)
     if a.push:

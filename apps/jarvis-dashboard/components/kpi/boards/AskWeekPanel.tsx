@@ -34,7 +34,7 @@ export default function AskWeekPanel({ rows }: { rows: WeekRow[] | null }) {
       </section>
       <section className="kb-list" aria-label="合図で見つかった重複">
         <h2>
-          合図で見つかった重複<small>Slack は 🔁、会話は「重複」の一言。上の数字とは足さない</small>
+          合図で見つかった重複<small>Slack は 🔁 か短い返事、会話は「重複」の一言。上の数字とは足さない</small>
         </h2>
         <Line line={v.signal} />
       </section>

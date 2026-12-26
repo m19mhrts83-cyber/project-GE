@@ -202,6 +202,35 @@ class Signal(unittest.TestCase):
         # 台帳に無い番号・試しの番号が書いてあっても「記録あり」にしない
         self.assertEqual(self.rows(got, live={9})[("dup_signal_unlogged", "slack_channel")]["numerator"], 2)
 
+    def test_docs_table_matches_phrases(self):
+        doc = next((Path(q.__file__).parents[1] / "docs/AIエージェントチーム").glob("81_*.md")).read_text(encoding="utf-8")
+        table = doc.split("| 数える | 数えない |\n|---|---|\n")[1].split("\n\n")[0]
+        rows = [[c.strip() for c in ln.strip("|").split("|")] for ln in table.splitlines()]
+        self.assertGreaterEqual(len(rows), 10)
+        for yes, no in rows:
+            self.assertTrue(q.says_dup(yes), yes)
+            self.assertFalse(q.says_dup(no), no)
+
+    def test_reply_text_edges(self):
+        self.assertTrue(q.says_dup("<@U1> 前にも\n聞いた"))
+        for x in ("", None, "前にも聞いた" + "あ" * 80, "&gt; 前にも聞いた\n了解", "【番頭より】前にも聞いた件です", "重複しています *使用して送信されました* Cursor"):
+            self.assertFalse(q.says_dup(x), x)
+
+    def test_reply_points_to_the_bot_post_just_before(self):
+        def p(at, text, **o):
+            return {"ts": f"{at.timestamp():.6f}", "text": text, **o}
+        bot = lambda at, text, who: p(at, text, bot_id="B", username=who)  # noqa: E731
+        th = [bot(t(1), "質問ID=3", "番頭"), p(t(1, 13), "了解", user="U1"), bot(t(1, 14), "秘密の文", "隊長"), p(t(1, 15), "前にも聞いた", user="U1"), p(t(1, 16), "重複", user="U1")]
+        got = q.signals("hub", [th], "U1")
+        self.assertEqual([(x["at"], x["bot"], x["ids"], x["how"]) for x in got], [(t(1, 14), "隊長", {3}, "返事")])
+        self.assertNotIn("秘密", str(got))
+        self.assertNotIn("前にも", str(got))
+        # 🔁 と返事の両方でも1件。本人以外・ボットの投稿が前に無い・ボットの文は数えない
+        both = [{**post(t(1)), "text": ""}, p(t(1, 13), "重複", user="U1")]
+        self.assertEqual([x["how"] for x in q.signals("hub", [both], "U1")], ["🔁"])
+        for th in ([bot(t(1), "", "x"), p(t(2), "重複", user="U2")], [p(t(1), "重複", user="U1"), bot(t(2), "", "x")], [bot(t(1), "", "x"), p(t(2), "重複", user="U1", bot_id="B2")]):
+            self.assertEqual(q.signals("hub", [th], "U1"), [])
+
     def test_unread_routes_are_unmeasured_not_zero(self):
         r = self.rows([])
         self.assertEqual(r[("dup_signal", "slack_channel")]["numerator"], 0)
