@@ -21,11 +21,11 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 ZSH = shutil.which("zsh")
 
-# 点検だけ本物の python で動かし、ほかの子は呼ばれた記録だけ残す
+# 点検と、点検が呼ぶ投稿（偽物）だけ本物の python で動かし、ほかの子は呼ばれた記録だけ残す
 FAKE_PY = """#!/bin/sh
 echo "$(basename "$1")" >> "$HOME/calls.txt"
 case "$1" in
-  *jarvis_ui_cycle_814.py|*jarvis_ui_cycle_814_815.py) exec "{python}" "$@" ;;
+  *jarvis_ui_cycle_814.py|*jarvis_ui_cycle_814_815.py|*jarvis_slack_webhook_post.py) exec "{python}" "$@" ;;
   *jarvis_dashboard_push.py) exit "${{FAKE_PUSH_RC:-0}}" ;;
 esac
 exit 0

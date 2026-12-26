@@ -153,7 +153,6 @@ python3 -m unittest scripts/tests/test_dashboard_trial_814.py
 - 見る画面と、古いとみなす時間 … `scripts/jarvis_dashboard_trial_814.py` の設定（`FRESH_MAX_H`・`MONEY_FRESH_MAX_H`・`MONEY_SCREEN_IDS`・`AGENT_TEAM_MAX_H`）
 - 神大家運営の作業履歴の段 … 作った人の仕事の記録。相手には要らないので外す
 - 止める … 変数 `JARVIS_UI_CYCLE_DISABLE`・`JARVIS_DASHBOARD_OUTER_WATCH_814_DISABLE`
-- まだ変数になっていない所 … `scripts/jarvis_ui_cycle_814_815.py`（815）にホームの場所が1か所残る
 - launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
 
 ## 入れる物の一覧
