@@ -169,6 +169,35 @@ class ReminderTest(unittest.TestCase):
             with self.assertRaises(r.Skip):
                 r.reply_context(self.gmail(inbound=True), "sample-thread", first_reminder=True)
 
+    def test_too_old_inquiry_gets_no_reminder(self):
+        """2026-12-26: 8〜11月の問合せ（最長121日前）にも初回の催促下書きが出ていた。"""
+        self.assertEqual(self.cfg["maxInquiryAgeDays"], 30)
+        self.assertEqual(r.classify(deal(30), NOW, self.cfg), "candidate")
+        self.assertEqual(r.classify(deal(31), NOW, self.cfg), "too_old")
+        self.assertEqual(r.classify(deal(121), NOW, self.cfg), "too_old")
+        for bad in [7, 0, "30", True]:
+            with patch.object(r.Path, "read_text", return_value=r.json.dumps({**self.cfg, "maxInquiryAgeDays": bad})):
+                with self.assertRaises(ValueError):
+                    r.policy()
+
+    def test_reply_in_another_thread_is_a_skip(self):
+        """先方が件名を変えて別スレッドで返事をした物には催促しない（2026-12-26 の2件）。"""
+        svc = self.gmail()
+        svc.users.return_value.messages.return_value.list.return_value.execute.return_value = {
+            "messages": [{"id": "m1", "threadId": "other-thread"}]}
+        with self.assertRaisesRegex(r.Skip, "sender_replied_elsewhere"):
+            self._create_with(svc)
+        q = svc.users.return_value.messages.return_value.list.call_args.kwargs["q"]
+        self.assertTrue(q.startswith("from:recipient@example.invalid after:"))
+        svc.users.return_value.drafts.return_value.create.assert_not_called()
+
+    def test_same_thread_only_still_drafts(self):
+        svc = self.gmail()
+        svc.users.return_value.messages.return_value.list.return_value.execute.return_value = {
+            "messages": [{"id": "original", "threadId": "sample-thread"}]}
+        self.assertFalse(r.replied_elsewhere(svc, "recipient@example.invalid", NOW, "sample-thread"))
+        self.assertFalse(r.replied_elsewhere(svc, "", NOW, "sample-thread"))
+
     def test_existing_property_triage_does_not_create_again(self):
         sb = MagicMock()
         sb.table.return_value.select.return_value.eq.return_value.execute.return_value.data = [{"id": "sample"}]

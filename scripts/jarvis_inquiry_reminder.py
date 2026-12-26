@@ -59,9 +59,11 @@ def norm_header(value: Any) -> str:
 def policy() -> dict:
     cfg = json.loads(POLICY_PATH.read_text())
     cfg.setdefault("dailyDraftLimit", 5)
-    limit = cfg["dailyDraftLimit"]
+    cfg.setdefault("maxInquiryAgeDays", 30)
+    limit, max_age = cfg["dailyDraftLimit"], cfg["maxInquiryAgeDays"]
     if (cfg["maxReminders"] != 1 or min(cfg["waitDays"], cfg["afterReminderDays"]) <= 0
-            or not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0):
+            or not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0
+            or not isinstance(max_age, int) or isinstance(max_age, bool) or max_age <= cfg["waitDays"]):
         raise ValueError("invalid_reminder_policy")
     return cfg
 
@@ -99,7 +101,12 @@ def classify(deal: dict, now: datetime, cfg: dict) -> str:
         if followed and now - followed >= timedelta(days=cfg["afterReminderDays"]):
             return "pass_candidate"
         return "reserved"
-    return "candidate" if now - sent >= timedelta(days=cfg["waitDays"]) else "waiting"
+    if now - sent < timedelta(days=cfg["waitDays"]):
+        return "waiting"
+    # 2026-12-26: 8〜11月の問合せ（最長121日前）にも初回の催促下書きが出ていた。古すぎる問合せには催促しない
+    if now - sent > timedelta(days=cfg["maxInquiryAgeDays"]):
+        return "too_old"
+    return "candidate"
 
 
 def reserved_on(deal: dict, day: Any) -> bool:
@@ -180,6 +187,19 @@ def reply_context(svc: Any, thread_id: str, *, first_reminder: bool = False) -> 
             "message_ids": sorted(str(m["id"]) for m in messages)}
 
 
+def replied_elsewhere(svc: Any, to: str, sent: datetime | None, thread_id: str) -> bool:
+    """問合せ先のアドレスから、問合せ後に別のスレッドでメールが来ているか（読むだけ）。
+
+    2026-12-26: 先方が件名を変えて別スレッドで返事をした物（2件）に、同じスレッドだけ見て催促下書きを作っていた。
+    お知らせメールを送ってくる先も「来ている」に数える（催促しない側に倒す）。
+    """
+    if not to or sent is None:
+        return False
+    q = f"from:{to} after:{int(sent.timestamp())}"
+    found = svc.users().messages().list(userId="me", q=q, maxResults=10).execute().get("messages") or []
+    return any(m.get("threadId") != thread_id for m in found)
+
+
 def verify_draft(svc: Any, draft_id: str, thread_id: str, context: dict, cfg: dict) -> bytes:
     """Gmail に入った下書きが予約した宛先・件名・本文・返信先と同じか。違えば DraftError。"""
     stored = svc.users().drafts().get(userId="me", id=draft_id, format="raw").execute().get("message") or {}
@@ -225,6 +245,8 @@ def create_draft(sb: Any, deal: dict, cfg: dict) -> bool:
         svc = inquiry.gmail_for_account(account)
         stage = "read_thread"
         context = reply_context(svc, thread_id, first_reminder=True)
+        if replied_elsewhere(svc, context["to"], timestamp(inquiry.inquiry_fields(deal)["inquiry_sent_at"]), thread_id):
+            raise Skip("sender_replied_elsewhere")
         # 先に予約。途中失敗/結果不明は予約を残し、自動再作成しない。
         stage = "reserve"
         follow = {"state": "creating", "triage_id": tid, "reserved_at": inquiry.now_iso(), "count": cfg["maxReminders"]}
@@ -376,6 +398,7 @@ def run(sb: Any, *, apply: bool = False) -> dict:
            "excluded_113": sum(inquiry.inquiry_fields(d)["inquiry_status"] == "awaiting_reply" and (inquiry.sj_of(d).get("viewing") or {}).get("step") in cfg["excludedViewingSteps"] for d in deals),
            "draft_candidates": kinds.count("candidate"), "pass_candidates": kinds.count("pass_candidate"),
            "invalid_dates": kinds.count("invalid_date"), "no_thread": kinds.count("no_thread"),
+           "too_old": kinds.count("too_old"),
            "created": 0, "skipped": 0, "errors": 0, "skip_reasons": {}, "error_reasons": {}}
     queue, slots = daily_plan(deals, kinds, now, cfg)
     out.update({"daily_limit": cfg["dailyDraftLimit"], "daily_used": cfg["dailyDraftLimit"] - slots,
