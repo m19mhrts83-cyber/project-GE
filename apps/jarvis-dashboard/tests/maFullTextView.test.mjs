@@ -152,7 +152,7 @@ test("原文表示でも秘密の行を伏せ、通常の末尾条件は保つ",
 });
 
 
-test("共通の16例で値だけを伏せ、次行の番号と期限の両方を守る", () => {
+test("共通の例で値だけを伏せ、次行の番号と期限の両方を守る", () => {
   const cases = JSON.parse(readFileSync(new URL('./fixtures/mailCredentialRedaction.json', import.meta.url), 'utf8'));
   for (const [index, example] of cases.entries()) {
     assert.equal(redactCredentials(example.input), example.expected, `case ${index}`);

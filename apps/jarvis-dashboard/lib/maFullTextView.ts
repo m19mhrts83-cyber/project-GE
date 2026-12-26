@@ -49,7 +49,7 @@ export function redactCredentials(text: string): string {
     if (pending && line.trim()) {
       const value = NEXT_VALUE.exec(line);
       const token = value?.groups?.value;
-      if (value && token && !PROSE.has(token.toLowerCase())) {
+      if (value && token) {
         const start = line.indexOf(token);
         const end = start + token.length - Number(token.endsWith("."));
         parts[index] = line.slice(0, start) + `【伏せ：${pending}】` + line.slice(end);
@@ -66,7 +66,7 @@ export function redactCredentials(text: string): string {
       const value = INLINE_VALUE.exec(tail);
       const token = value?.groups?.value;
       pending = null;
-      if (value && token && !PROSE.has(token.toLowerCase().replace(/\.$/, ""))) {
+      if (value && token && (!PROSE.has(token.toLowerCase().replace(/\.$/, "")) || /[:：="'「『]/.test(value[0].slice(0, -token.length)))) {
         const start = after + value[0].length - token.length;
         replacements.push({start, end: start + token.length - Number(token.endsWith(".")), kind});
       } else if (INTRO.test(tail)) {

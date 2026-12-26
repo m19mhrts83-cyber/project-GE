@@ -34,7 +34,7 @@ def redact_credentials(text: str) -> str:
         replacements = []
         if pending and line.strip():
             value = _NEXT_VALUE.fullmatch(line)
-            if value and value.group("value").lower() not in _PROSE:
+            if value:
                 end = value.end("value") - int(value.group("value").endswith("."))
                 parts[index] = line[:value.start("value")] + f"【伏せ：{pending}】" + line[end:]
                 pending = None
@@ -47,7 +47,7 @@ def redact_credentials(text: str) -> str:
             kind = _secret_kind(label.group())
             value = _INLINE_VALUE.match(tail)
             pending = None
-            if value and value.group("value").lower().rstrip(".") not in _PROSE:
+            if value and (value.group("value").lower().rstrip(".") not in _PROSE or re.search(r"[:：=\"'「『]", tail[:value.start("value")])):
                 value_end = value.end("value") - int(value.group("value").endswith("."))
                 replacements.append((label.end() + value.start("value"), label.end() + value_end, kind))
             elif _INTRO.fullmatch(tail):
