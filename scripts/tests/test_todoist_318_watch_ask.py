@@ -400,7 +400,10 @@ class OrcaBotTest(FlowBase):
             self.sent_posts.append((to, card))
             return (0, f"slack:T:D:{len(self.sent_posts)}") if ok else (1, "refused")
 
-        return ws.cmd_send(self.state, post=post, now=now)
+        # Retention uses the same fixture clock as sending, even when this
+        # test runs more than thirty days after the synthetic task dates.
+        with mock.patch.object(ws, "_now", return_value=now):
+            return ws.cmd_send(self.state, post=post, now=now)
 
     def test_outbox_then_bot_sends_then_button_answer(self):
         import jarvis_todoist_318_watch_send as ws
