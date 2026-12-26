@@ -176,7 +176,7 @@ def step_push_logs(log_dir: Path, now: datetime, days: int = PUSH_GAP_DAYS) -> d
         elif all(x["bytes"] == 0 for x in infos):
             status = "empty"
         elif any(not x["has_end"] for x in infos):
-            status = "no_end"  # set -e で push が失敗し、終了行まで届いていない
+            status = "no_end"  # 途中で止まり、終了行まで届いていない（push の失敗は bad_exit）
         else:
             status = "bad_exit"
         if status != OK:

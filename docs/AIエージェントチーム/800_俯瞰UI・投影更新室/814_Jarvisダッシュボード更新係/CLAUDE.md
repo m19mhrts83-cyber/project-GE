@@ -88,11 +88,12 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 ```
 
 本線時間: launchd `dashboard-push` **12:30**（ui_cycle は問題時のみ `#ops`）。  
+push が落ちた日も ui_cycle は走り、`--push-rc` で受けた終了コードを `#ops` に出す（Q3=A・2026-12-26 松野さん。`scripts/tests/test_dashboard_push_runner_814.py`）。外側の番人は Mac が止まった日を受け持つ。  
 停止: `JARVIS_UI_CYCLE_DISABLE=1`
 
 ## 6b. 試運転（2026-12-22・読むだけ・dry-run）
 
-既存の push（launchd 12:30）と点検（`jarvis_ui_cycle_814_815.py`）は**変えない・呼ばない**。足りない点検だけを読むだけで確かめる。
+試運転は既存の push（launchd 12:30）と点検（`jarvis_ui_cycle_814_815.py`）を**呼ばない・変えない**。足りない点検だけを読むだけで確かめる。
 
 ```bash
 cd ~/git-repos && set -a && source .env.jarvis_private && set +a
@@ -114,14 +115,15 @@ python3 -m unittest scripts/tests/test_dashboard_trial_814.py
 
 | 区分 | 内容 |
 |---|---|
-| 既存（稼働） | launchd `dashboard-push` 12:30 → push ／ ui_cycle（最新ログの時刻 48h 超だけ見て、問題時に `#ops`）／ 停止スイッチ |
-| 既存の穴 | push が落ちると点検まで届かず無言（runner は `set -e`）／0 バイトのログでも時刻が新しければ OK／画面別は見ない／815 と点検を共有 |
+| 既存（稼働） | launchd `dashboard-push` 12:30 → push ／ ui_cycle（push の失敗か最新ログの時刻 48h 超を見て、問題時に `#ops`）／ 停止スイッチ |
+| 既存の穴 | 0 バイトのログでも時刻が新しければ OK／画面別は見ない／815 と点検を共有 |
 | 試運転（本 PR） | push ログの点検・画面別の鮮度・`/agent-team` の鮮度・判定 |
 | 外側の番人（Q1=B・12/22決定） | GHA `jarvis-dashboard-outer-watch-814.yml` が毎朝 07:00 JST に sync_meta の画面別 `*_pushed_at` を読むだけ（`jarvis_dashboard_outer_watch_814.py`）。古い（triage/watch/cards 30h・finance/subscriptions 48h＝Q2 決定）・読めない時だけ `#ops`、正常は黙る。書き込み0。要る Secret: `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`・`SLACK_WEBHOOK_AI_TEAM_OPS`（登録は大佐） |
 | 未実装（案） | 週1 生存確認 → 松野さんの決定待ち（Q5） |
-| 未確認 | 12/20 の push が完走したか／画面に出たか（保存の時刻まで）／GHA から Supabase を読む鍵 |
+| 直した穴（2026-12-26） | push が落ちると点検まで届かず無言（実例 12/10 の時間切れ） |
+| 未確認 | 12/20 の push が完走したか（0 バイトのログは後からまとめて空にされた形で、何が空にしたかも未確認）／画面に出たか（保存の時刻まで）／GHA から Supabase を読む鍵 |
 
-状態は registry の **設計中のまま**（Q1〜Q4 が決まってから試運転 → 運用確認へ）。
+状態は registry の **設計中のまま**（Q1〜Q4 が決まってから試運転 → 運用確認へ。残りは Q4）。
 別件（Obsidian 読取 API・履歴画面の訂正）は 814 の役目ではない（`TASK.md` 末尾に退避。移す先は Q7）。
 
 ## 7. 改善ログ
@@ -135,6 +137,7 @@ python3 -m unittest scripts/tests/test_dashboard_trial_814.py
 | 2026-12-22 | 試運転2回目で finance『時刻が読めない』。原因は書き手ではなく試運転の時刻パース（Python 3.9 が小数5桁の updated_at を読めない）。parse_ts を直しテスト追加。0 バイト穴の扱いは Q8 に追加 |
 | 2026-12-22 | flow.json を実物で埋め直し（n01〜n13・未決 Q1〜Q8）。試運転 `jarvis_dashboard_trial_814.py`＋テスト22件。実読で 12/20 の push ログ 0 バイトを検出（既存点検は見逃し） |
 | 2026-12-25 | Q2=A（松野さん）を反映。画面の鮮度の目安を 30h・お金系 48h に決定し、お金系の区分をコードの1か所にまとめた |
+| 2026-12-26 | Q3=A（松野さん）を反映。push が落ちた日も点検と `#ops` まで届くように runner と ui_cycle を直した（定時の登録は変えない） |
 
 ## 人に渡す時に変える所
 

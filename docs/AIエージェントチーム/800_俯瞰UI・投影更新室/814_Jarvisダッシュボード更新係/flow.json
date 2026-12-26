@@ -3,8 +3,8 @@
   "agent_id": "814",
   "flow_id": "814-dashboard-update",
   "title": "Jarvisダッシュボード更新係（814）作業フロー",
-  "version": "2026-12-22 第2稿（既存の稼働と穴を実物で照合・未決 Q1〜Q8・試運転）",
-  "reference_date": "2026-12-22",
+  "version": "2026-12-26（Q3=A を反映。push が落ちた日も点検と #ops まで届く）",
+  "reference_date": "2026-12-26",
   "purpose": "毎日 12:30 に Mac が投影（triage・watch・cards・finance など）を更新し、既存の点検が最新ログの時刻だけ見て問題時に #ops へ知らせる（稼働中）。足りない点検（push ログの 0 バイト・終了行なし・抜けた日、画面ごとの鮮度、/agent-team の同期、Mac が止まった日に気づく外側の番人）を、読むだけの試運転で確かめる。AI は使わない（ルールだけ）。",
   "plain": {
     "one_line": "毎日お昼に Jarvis ダッシュボードの画面データを更新し、古くなっていないかを見張る係。",
@@ -183,7 +183,7 @@
       "report": "なし（結果は n05・n11）",
       "success": "push が exit 0 で、件数 JSON が出る",
       "partial": "一部の子（cards など）が失敗しても push 本体は続く（子の失敗は 0 件として出る）",
-      "failure": "push が非0。runner は set -e のためここで止まり、n05 まで届かない",
+      "failure": "push が非0。runner は終了コードを控えて n05 の点検へ進み、最後に同じコードで終わる（AI 使用量の写しは飛ばす）",
       "decision": "—",
       "implementation": "稼働",
       "confirmed": "確認済み",
@@ -197,27 +197,27 @@
       "id": "n05",
       "number": 5,
       "lane": "check",
-      "title": "既存の点検（ログの時刻だけ見る）",
-      "plain_title": "最後の push ログが古すぎないかだけ見る",
+      "title": "既存の点検（ログの時刻と push の終了コード）",
+      "plain_title": "push が失敗していないか、最後のログが古すぎないかを見る",
       "actor": "プログラム",
       "runtime_ai": null,
       "executor": "scripts/jarvis_ui_cycle_814_815.py --agent both --post（runner の最後）",
       "trigger": "n04 の後（runner 内）",
-      "input": "~/Library/Logs/jarvis_dashboard の最新 push ログの更新時刻",
-      "process": "最新ログが 48h 超なら「要フォロー」。OK は logs/ のみ・異常だけ #ops",
+      "input": "~/Library/Logs/jarvis_dashboard の最新 push ログの更新時刻と、runner から渡る push の終了コード（--push-rc）",
+      "process": "push の終了コードが非0、または最新ログが 48h 超なら「要フォロー」。OK は logs/ のみ・異常だけ #ops",
       "output": "logs/<日時>_ui_cycle.md（814・815 に同じ内容）",
       "screen": "なし",
       "report": "#ops（要フォロー時のみ）",
-      "success": "最新ログが 48h 以内",
+      "success": "push が成功し、最新ログが 48h 以内",
       "partial": "—",
-      "failure": "push 失敗なら n05 まで届かず無言／0 バイトのログでも時刻が新しければ OK／画面別は見ない／815 と共有",
-      "decision": "Q3（push 失敗でも点検を走らせるか）・Q6（815 と分けるか）",
+      "failure": "0 バイトのログでも時刻が新しければ OK／画面別は見ない／815 と共有／Mac が止まった日は動かない（外側の番人 n02 の受け持ち）",
+      "decision": "Q3=A（push が落ちても点検する・2026-12-26 決定）・Q6（815 と分けるか）",
       "implementation": "稼働",
       "confirmed": "確認済み",
       "run_state": "確認済",
-      "evidence": "flow.md §2 の既知の穴。試運転 n06 は 12/20 の 0 バイトのログを検出（既存点検は OK のまま）。リポの logs/ は 11/17 以降は Mac 側ログ（コミットされない）",
+      "evidence": "12/10 は push が時間切れで落ち、終了行も点検も無かった（push_20261210 のログ）。直した後は test_dashboard_push_runner_814.py で失敗の日の知らせと成功の日の不変を確認",
       "mark": "未決（赤）",
-      "mark_reason": "push 失敗でも点検まで届く直し方（Q3）と 815 との分離（Q6）は松野さんが決める",
+      "mark_reason": "815 との分離（Q6）は松野さんが決める",
       "source_id": "814-N05"
     },
     {
@@ -465,7 +465,7 @@
     {
       "from": "n04",
       "to": "n05",
-      "condition": "push 成功（失敗時は届かない・Q3）",
+      "condition": "push の成否にかかわらず（失敗は終了コードを渡す・Q3=A）",
       "plain_condition": "",
       "kind": "normal",
       "status": "現行"
@@ -505,7 +505,7 @@
     {
       "from": "n05",
       "to": "n11",
-      "condition": "48h超・push失敗（既存）",
+      "condition": "48h超・push失敗",
       "plain_condition": "",
       "kind": "branch",
       "status": "現行"
@@ -592,7 +592,7 @@
   "unconfirmed": [
     {
       "id": "U1",
-      "item": "2026-12-20 の push ログが 0 バイトで、その日 push が完走したか（Mac 停止か中断か）。sync_meta は今は新しいが、12/20 当日の更新は読み戻しでは判別できない",
+      "item": "2026-12-20 の push ログが 0 バイトで、その日 push が完走したか（Mac 停止か中断か）。sync_meta は今は新しいが、12/20 当日の更新は読み戻しでは判別できない。2026-12-26 追記: 0 バイトのログは 12/20 だけでなく多数あり、更新時刻が 10/26 23:20・12/20 13:40 などにそろっている（後からまとめて空にされた形）。push が落ちた証拠とは言えない。何が空にしたかは未確認",
       "related": "n06"
     },
     {
@@ -668,11 +668,11 @@
       ],
       "recommend": "A（B と併用。内側で気づければ、外側の番人は Mac 停止だけを担当できる）",
       "if_held": "今のまま（既存の稼働は変えない）",
-      "answer": "",
-      "answer_text": "",
-      "answered_by": "",
-      "answered_at": "",
-      "answered_where": ""
+      "answer": "A",
+      "answer_text": "push が落ちた日も点検を走らせて #ops に知らせる（外側の番人は Mac が止まった日を受け持つ）",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26",
+      "answered_where": "チャット（大佐が聞き取り）"
     },
     {
       "order": 4,
@@ -789,6 +789,11 @@
       "date": "2026-12-25",
       "change": "Q2 の答え A（3画面は30時間・お金系の2画面は48時間で「古い」）を反映。お金系の区分はコードの MONEY_SCREEN_IDS にまとめた。Q3〜Q8 は未決のまま",
       "by": "Claude（アイテム520）"
+    },
+    {
+      "date": "2026-12-26",
+      "change": "Q3 の答え A（push が落ちた日も点検して #ops に知らせる）を反映。runner が push の終了コードを点検に渡す。定時の登録は変えていない。Q4〜Q8 は未決のまま",
+      "by": "Claude（大佐の振り分け）"
     }
   ],
   "employee_status": "設計中"
