@@ -93,7 +93,7 @@ def main() -> int:
     ap.add_argument("--refresh", action="store_true")
     ap.add_argument("--track", default=None, help="仮の余剰が出た日（例 2026-12-11）。その日からの ①②③ の今の位置を出す（仮の売買の記録用）")
     ap.add_argument("--market", default="全世界株", help="--track で見る市場の名前の一部（--blend-nav が無い時だけ使う）")
-    ap.add_argument("--ladder", default="半分すぐ", help="--track で追う段の名前の一部（既定は「半分すぐ＋-10/-20%」の 1 本だけ）")
+    ap.add_argument("--ladder", default="半分すぐ", help="--track で追う段の名前の一部（既定は「半分すぐ＋-10/-20%%」の 1 本だけ）")
     ap.add_argument("--blend-nav", default=None, help="判定に使う投資信託の合成。'コード:割合,…'（運用会社が公開している基準価額）。金額は入れない")
     ap.add_argument("--compare-with", default="全世界株", help="--blend-nav の合成と見比べる市場の名前の一部")
     args = ap.parse_args()
