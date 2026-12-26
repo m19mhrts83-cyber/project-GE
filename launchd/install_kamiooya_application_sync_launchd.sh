@@ -3,6 +3,8 @@
 # 毎時に取り込むのは 2027-01-15 まで。1/16 からは runner が毎日1回（0:05 の回、眠っていれば起きた後の最初の回）だけ取り込む。
 # plist は毎時のまま入れ替え不要。期限を変えるときは runner の KAMIOOYA_APPLICATION_SYNC_HOURLY_UNTIL の既定値（YYYY-MM-DD）を直す。
 # 毎日 0:05 に戻すとき: KAMIOOYA_APPLICATION_SYNC_DAILY=1 sh launchd/install_kamiooya_application_sync_launchd.sh
+# 自動承認のモードも plist に書く（既定 on＝本番。12/27 松野さん）。plist の指定は .env.jarvis_private より優先。
+# 試し運転に戻すとき: KAMIOOYA_APPLICATION_AUTO_APPROVE=dry-run sh launchd/install_kamiooya_application_sync_launchd.sh（off も可）
 # 専用 worktree（~/.jarvis_worktrees/kamiooya-application、origin/main を追う）を作り、
 # launchd はその中の runner を動かす。~/git-repos の main（未コミットの変更あり）は使わない。
 set -euo pipefail
@@ -11,6 +13,11 @@ WT="${HOME}/.jarvis_worktrees/kamiooya-application"
 LABEL="com.matsunoma.jarvis.kamiooya-application-sync"
 PLIST="${HOME}/Library/LaunchAgents/${LABEL}.plist"
 LOG_DIR="${HOME}/Library/Logs/kamiooya_application_sync"
+AUTO_APPROVE="${KAMIOOYA_APPLICATION_AUTO_APPROVE:-on}"
+case "$AUTO_APPROVE" in
+  on|dry-run|off) ;;
+  *) echo "KAMIOOYA_APPLICATION_AUTO_APPROVE は on / dry-run / off のどれか" >&2; exit 1 ;;
+esac
 mkdir -p "$LOG_DIR" "$(dirname "$WT")"
 
 git -C "$MAIN_REPO" fetch -q origin main
@@ -36,6 +43,11 @@ cat >"$PLIST" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>KAMIOOYA_APPLICATION_AUTO_APPROVE</key>
+    <string>${AUTO_APPROVE}</string>
+  </dict>
   <key>Label</key>
   <string>${LABEL}</string>
   <key>ProgramArguments</key>
@@ -61,6 +73,6 @@ EOF
 launchctl bootout "gui/$(id -u)/${LABEL}" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/${LABEL}"
-echo "installed ${LABEL}（${SCHEDULE} ＋ 起動時。同じ時間帯に成功済みならスキップ）→ ${PLIST}"
+echo "installed ${LABEL}（${SCHEDULE} ＋ 起動時。同じ時間帯に成功済みならスキップ。自動承認 ${AUTO_APPROVE}）→ ${PLIST}"
 echo "worktree: ${WT}"
 echo "logs: ${LOG_DIR}/sync.log"
