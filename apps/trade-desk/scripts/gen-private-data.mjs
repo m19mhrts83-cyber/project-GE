@@ -71,6 +71,27 @@ if (railData) {
   rails = railData.rails;
 }
 
+// ---- 月次 BS（事業の口座の対応・土地の路線価）。無くても止めない（画面に「未登録」と出す）
+const BS_UNITS = ["corporate", "personal_re", "personal_ai"];
+let bsAccounts = [];
+let bsLand = [];
+const bsData = load("mq_bs.private.json");
+if (bsData) {
+  bsAccounts = bsData.cashAccounts ?? [];
+  bsLand = bsData.landReferences ?? [];
+  if (!Array.isArray(bsAccounts) || !Array.isArray(bsLand)) stop("config/mq_bs.private.json の形が違います");
+  for (const row of bsAccounts) {
+    const ok = ["id", "label", "match"].every((k) => typeof row?.[k] === "string" && row[k]) && BS_UNITS.includes(row?.unit);
+    if (!ok) stop("config/mq_bs.private.json の cashAccounts に欠けか型違いがあります");
+  }
+  for (const row of bsLand) {
+    const ok =
+      ["propertyId", "year"].every((k) => typeof row?.[k] === "string") &&
+      ["rosenkaPerM2", "landM2"].every((k) => Number.isFinite(row?.[k]));
+    if (!ok) stop("config/mq_bs.private.json の landReferences に欠けか型違いがあります");
+  }
+}
+
 if (required && Object.keys(loans).length === 0) {
   stop("借入データがありません（非公開リポの apps/trade-desk/config/roi_loans.private.json）");
 }
@@ -88,4 +109,12 @@ emit(
   'import type { TransferRail } from "./cardSettlementBuffer";',
   `export const TRANSFER_RAILS: TransferRail[] = ${JSON.stringify(rails, null, 2)};`,
 );
-console.log(`gen-private-data: 借入 ${Object.keys(loans).length} 件 / 送金レール ${rails.length} 件`);
+emit(
+  "mqBsPrivate.generated.ts",
+  'import type { BsCashAccount, LandReference } from "./mqMonthlyBs";',
+  `export const BS_CASH_ACCOUNTS: BsCashAccount[] = ${JSON.stringify(bsAccounts, null, 2)};\n` +
+    `export const LAND_REFERENCES: LandReference[] = ${JSON.stringify(bsLand, null, 2)};`,
+);
+console.log(
+  `gen-private-data: 借入 ${Object.keys(loans).length} 件 / 送金レール ${rails.length} 件 / 事業の口座 ${bsAccounts.length} 件 / 路線価 ${bsLand.length} 件`,
+);

@@ -1316,6 +1316,30 @@ AI社員とは、作業手順・実行権限・報告先を決めて、AIに仕�
   <div class="src">出どころ：Orca の設定画面の表示（2026-12-06 確認）、OpenAI の ChatGPT アプリ設定の説明（learn.chatgpt.com）。C は松野の Mac の設定を元にした頼み方の例</div>
 </section>
 
+<!-- O3b 補足 最初の権限を見直す（2026-12-13 追加） -->
+<section class="pg st aw" data-ch="5">
+  <div class="hd">次の一歩｜補足：最初の権限を見直す</div><div class="tag">TIPS｜安全</div>
+  <div class="body" style="gap:16px">
+    <h2 class="t" data-a="up" style="font-size:50px;--d:.1s">Orca は入れた直後、<em>確認なしで書き換える</em>設定になっている</h2>
+    <div class="g2" data-a="up" style="gap:24px;grid-template-columns:1fr 1fr 1fr 1.25fr;--d:.4s">
+      <div class="box"><div class="k">いちばん慎重</div><h3>承認を求める</h3><p>ファイルを変える・操作する前に、<b>毎回あなたに確認</b>する。最初はここから</p></div>
+      <div class="box"><div class="k">慣れたら</div><h3>代わりに承認</h3><p>安全な操作はそのまま進め、迷う操作は <b>AI が審査</b>してから進める</p></div>
+      <div class="box"><div class="k">入れた直後はこれ</div><h3>フルアクセス</h3><p><b>確認なしで実行</b>する。練習用の空のフォルダ以外では使わない</p></div>
+      <div class="panel" style="flex:1">
+        <div class="bar"><b>変え方｜3つの手順</b></div>
+        <div class="pbody"><ol style="font-size:21px;line-height:1.6;margin:0;padding-left:1.2em">
+<li>設定 → <b>Agent</b> → 権限を「承認を求める」か「代わりに承認」にする</li>
+<li>「代わりに承認」が選べない AI は、<b>「各 Agent 独自の設定」</b>を選び、AI ごとにそろえる</li>
+<li>変えたら、開いているチャットを<b>閉じて開き直す</b>（新しい会話から効く）</li>
+</ol></div>
+      </div>
+    </div>
+    <p class="note" data-a="fade" style="--d:.8s">ボットを作った時も、最初はフルアクセスです。作ったらすぐ「承認を求める」に。迷ったら慎重な方を選び、分からない時は設定画面のスクショを添えて聞いてください</p>
+  </div>
+  <div class="src">出どころ：池田朋弘さん「AIエージェントをつなげて、仕事を任せる！ Day2 Orca実践編」（2026-12-13）p.22〜23・p.44 を要約。画面の文字は Orca の版で変わることがあります</div>
+</section>
+
+
 <!-- 13a SECTION 04 -->
 <section class="pg door" data-ch="6">
   <div class="vp-sweep"></div><div class="secno" data-a="fade" style="--d:.2s">06</div>

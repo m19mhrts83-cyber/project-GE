@@ -46,6 +46,10 @@ jobs:
         run: |
           cp _private_data/apps/trade-desk/config/roi_loans.private.json apps/trade-desk/config/
           cp _private_data/apps/trade-desk/config/transfer_rails.private.json apps/trade-desk/config/
+          # 月次 BS の設定は無くても止めない（画面に「未登録」と出る）
+          if [ -f _private_data/apps/trade-desk/config/mq_bs.private.json ]; then
+            cp _private_data/apps/trade-desk/config/mq_bs.private.json apps/trade-desk/config/
+          fi
           rm -rf _private_data
 
       - name: Install Vercel CLI

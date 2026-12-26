@@ -1399,3 +1399,30 @@
 .rl-optional { border: 1px dashed var(--line); border-radius: var(--ap-r); padding: 8px var(--ap-s3); min-width: 0; }
 .rl-optional > summary { cursor: pointer; font-size: 0.85rem; color: var(--muted); }
 .rl-optional[open] > summary { margin-bottom: 10px; }
+
+/* ---- /agent-team: スマホで要約を先に（2026-12-24） ---- */
+.ab-scope .at-summary { margin: 8px 0 12px; }
+.ab-scope .at-summary-line { margin: 0 0 8px; font-size: 0.95rem; }
+.ab-scope .at-summary-nums { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0 0 10px; padding: 0; list-style: none; }
+.ab-scope .at-summary-nums li { border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 0.85rem; background: var(--card); }
+.ab-scope .at-summary-nums strong { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.ab-scope .at-jump { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ab-scope .at-jump a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); text-decoration: none; font-size: 0.9rem; }
+.ab-scope .at-jump a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ab-scope .at-fold { margin: 0 0 12px; }
+.ab-scope .at-fold-sum { display: none; }
+.ab-scope .at-fold-body > :first-child { margin-top: 0; }
+.ab-scope .at-dept-row th { text-align: left; }
+.ab-scope .at-dept-btn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 8px; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.ab-scope .at-dept-btn small { color: var(--muted); font-weight: 400; }
+@media (max-width: 700px) {
+  .ab-scope .at-fold { border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  .ab-scope .at-fold-sum { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; text-align: left; gap: 2px; min-height: 48px; padding: 8px 14px; cursor: pointer; list-style: none; }
+  .ab-scope .at-fold-sum::-webkit-details-marker { display: none; }
+  .ab-scope .at-fold-title { font-weight: 700; }
+  .ab-scope .at-fold-title::before { content: "▸ "; }
+  .ab-scope .at-fold[open] > .at-fold-sum .at-fold-title::before { content: "▾ "; }
+  .ab-scope .at-fold-hint { font-size: 0.8rem; color: var(--muted); }
+  .ab-scope .at-fold-body { padding: 0 8px 8px; }
+  .ab-scope .at-fold-body > :is(.card, .home-section) { border: 0; box-shadow: none; padding-left: 4px; padding-right: 4px; }
+}

@@ -21,7 +21,7 @@ Todoist REST API（Jarvis タスク正本・試験導入）。
 
 正本トークン: .env.jarvis_private の TODOIST_API_TOKEN（**Jarvis 分身**本線）
 admin 退避: TODOIST_API_TOKEN_OWNER（常用しない。松野は UI のみ／bootstrap-inbox・filter-* のみ）
-メール: JARVIS_TODOIST_EMAIL（例: jarvis.livingsupport.matsu@gmail.com）
+メール: JARVIS_TODOIST_EMAIL（分身のメール。値は .env 側にだけ置く）
 設定: config/todoist_projects.yaml（inbox.project_id＝共有「受信箱」。分身のシステム Inbox は使わない）
 値は標準出力に出さない。
 

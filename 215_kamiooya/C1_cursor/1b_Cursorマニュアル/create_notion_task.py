@@ -76,7 +76,7 @@ def main():
         "properties": build_properties(TASK),
     }
 
-    res = requests.post(url, headers=headers, json=body)
+    res = requests.post(url, headers=headers, json=body, timeout=30)
 
     if not res.ok:
         print(f"API エラー: {res.status_code} {res.text}", file=sys.stderr)

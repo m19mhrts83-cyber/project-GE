@@ -54,6 +54,10 @@ const CHOICE_LABEL: Record<DeskChoice, string> = {
   hesitate: "迷うにしました（NGにはしません）",
 };
 
+/** 右の列（PC幅だけ）に出す、直近に決めた判断 */
+type RecentRow = { itemId: string; subject: string; outcome: string; note: string; at: string };
+const RECENT_LABEL: Record<string, string> = { take: "採った", ng: "見送った", hesitate: "迷った", none: "未判断", later: "後で", note: "ひとこと" };
+
 function uid(): string {
   try {
     return crypto.randomUUID();
@@ -100,6 +104,7 @@ export default function DeskClient() {
   const [idx, setIdx] = useState(0);
   const [tallyWeek, setTallyWeek] = useState<WeekTally | null>(null);
   const [beads, setBeads] = useState<Bead[]>([]);
+  const [recent, setRecent] = useState<RecentRow[]>([]);
   const [phase, setPhase] = useState<Phase>({ k: "card" });
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
@@ -151,6 +156,7 @@ export default function DeskClient() {
         setCards(j.cards || []);
         setCapped(!item && Array.isArray(j.cards) && j.cards.length >= DESK_PAGE);
         setTallyWeek(j.tally || null);
+        setRecent(Array.isArray(j.recent) ? (j.recent as RecentRow[]) : []);
         if (j.dashboard) setDash(j.dashboard);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -196,6 +202,12 @@ export default function DeskClient() {
   const next = useCallback(() => {
     setPhase({ k: "card" });
     setIdx((i) => i + 1);
+  }, []);
+
+  const pushRecent = useCallback((c: DeskCard, choice: DeskChoice) => {
+    setRecent((r) =>
+      [{ itemId: c.id, subject: c.subject, outcome: CHOICE_BEAD[choice], note: "", at: new Date().toISOString() }, ...r.filter((x) => x.itemId !== c.id)].slice(0, 5),
+    );
   }, []);
 
   const flash = (s: string) => {
@@ -268,6 +280,7 @@ export default function DeskClient() {
   const decide = useCallback(
     (choice: DeskChoice) => {
       if (!card) return;
+      if (card.bodyClipped && choice !== "hesitate") return flash("原文未確認。全文を確認するまで判断できません。");
       commitSwipe();
       touch();
       const key = `lw-desk-${uid()}`;
@@ -276,6 +289,7 @@ export default function DeskClient() {
       invalidateDesk();
       // 先に次へ進める（楽観的更新）。粒も先に落とす
       setBeads((b) => [...b, CHOICE_BEAD[choice]]);
+      pushRecent(c, choice);
       if (choice === "skip" || choice === "hesitate" || choice === "done") {
         setLeft(AUTO_MS);
         setPhase({ k: "reason", key, choice, itemId: c.id });
@@ -291,12 +305,14 @@ export default function DeskClient() {
   const swipe = useCallback(
     (choice: DeskChoice) => {
       if (!card || phase.k !== "card") return;
+      if (card.bodyClipped) return flash("原文未確認。全文を確認するまで判断できません。");
       commitSwipe();
       touch();
       const c = card;
       const body = bodyOf(c, choice, `lw-desk-${uid()}`);
       invalidateDesk();
       setBeads((b) => [...b, CHOICE_BEAD[choice]]);
+      pushRecent(c, choice);
       next();
       const timer = window.setTimeout(() => commitRef.current(), UNDO_MS);
       swipeHold.current = { c, choice, body, timer };
@@ -323,6 +339,7 @@ export default function DeskClient() {
     // スワイプしたカードは1つ前にあるので、位置を1つ戻せばそのカードに戻る
     setIdx((i) => Math.max(0, i - 1));
     setBeads((b) => b.slice(0, -1));
+    setRecent((r) => r.slice(1));
     flash("元に戻しました（まだ何も記録していません）");
   }, []);
 
@@ -396,6 +413,7 @@ export default function DeskClient() {
   // 返信はこのデスクの返信欄で（Jarvis の画面へは飛ばさない）
   const openReply = useCallback(() => {
     if (!card) return;
+    if (card.bodyClipped) return flash("原文未確認。全文を確認するまで返信できません。");
     touch();
     setPhase({ k: "reply" });
   }, [card, touch]);
@@ -449,7 +467,8 @@ export default function DeskClient() {
   const ago = useMemo(() => agoLabel(card?.receivedAt || null), [card]);
 
   return (
-    <div className={`desk${card ? " has-card" : ""}`} onPointerDown={touch}>
+    <div className={`desk desk-split${card ? " has-card" : ""}`} onPointerDown={touch}>
+      <div className="desk-main">
       <header className="desk-top">
         <div>
           <div className="eyebrow acc">判断デスク・メール</div>
@@ -570,13 +589,13 @@ export default function DeskClient() {
                   <p key={i} className={/^\s*>/.test(l) ? "quoted" : undefined}>{l || " "}</p>
                 ))}
               </div>
-              {card.bodyClipped ? (
-                <p className="meta">
-                  取り込みの上限（8000字）で切れています。続きと添付は{" "}
-                  <a href={`${dash}/mail/${encodeURIComponent(card.id)}`} target="_blank" rel="noopener noreferrer">Jarvis の詳細</a>
-                </p>
-              ) : null}
             </details>
+          ) : null}
+          {card.bodyClipped ? (
+            <p className="meta" role="alert">
+              原文未確認（原文なし・途中切れ、または全文の表示上限超過）。全文を確認するまで判断を止めています。{" "}
+              <a href={`${dash}/mail/${encodeURIComponent(card.id)}`} target="_blank" rel="noopener noreferrer">Jarvis の詳細</a>
+            </p>
           ) : null}
 
           {phase.k === "reply" ? null : card.draftLines.length ? (
@@ -618,10 +637,10 @@ export default function DeskClient() {
               <div className="desk-actions" aria-label="判断（スマホでは画面の下に固定。カードを右へ＝ToDo・左へ＝見送る）">
                 {/* PC では行の枠は無いのと同じ（display: contents）。スマホでは上段3つ・下段2つ */}
                 <div className="desk-act-row main">
-                  <button className="primary" onClick={openReply}>
+                  <button className="primary" onClick={openReply} disabled={card.bodyClipped}>
                     <kbd>1</kbd>返信する<small className="desk-act-key">1 採る</small>
                   </button>
-                  <button className="d-skip" onClick={() => decide("skip")}>
+                  <button className="d-skip" onClick={() => decide("skip")} disabled={card.bodyClipped}>
                     <kbd>2</kbd>見送る<small className="desk-act-key">2</small>
                   </button>
                   <button className="d-hold" onClick={() => decide("hesitate")}>
@@ -629,14 +648,14 @@ export default function DeskClient() {
                   </button>
                 </div>
                 <div className="desk-act-row sub">
-                  <button className="d-take" onClick={() => decide("todo")}>
+                  <button className="d-take" onClick={() => decide("todo")} disabled={card.bodyClipped}>
                     <kbd>4</kbd>ToDo<span className="m-only">に入れる</span>
                     <small className="desk-act-key">4</small>
                   </button>
-                  <button className="ghost" onClick={() => decide("done")}>
+                  <button className="ghost" onClick={() => decide("done")} disabled={card.bodyClipped}>
                     <kbd>0</kbd>回答不要<small className="desk-act-key">0</small>
                   </button>
-                  <button className="ghost" onClick={() => decide("answered")} title="別の所でもう返事をした">
+                  <button className="ghost" onClick={() => decide("answered")} disabled={card.bodyClipped} title="別の所でもう返事をした">
                     <kbd>5</kbd>回答済み<small className="desk-act-key">5</small>
                   </button>
                 </div>
@@ -702,6 +721,38 @@ export default function DeskClient() {
       ) : null}
 
       {toast ? <div className="desk-toast" role="status">{toast}</div> : null}
+      </div>
+
+      {/* PC幅（1100px〜）だけ。判断カードの横で、進み具合が見える */}
+      <aside className="desk-side" aria-label="今週の進み具合">
+        <section className="side-box">
+          <div className="eyebrow">今週のログ</div>
+          <LogJar week={tallyWeek} session={beads} large />
+        </section>
+        <section className="side-box">
+          <div className="eyebrow">直近に決めた{recent.length ? ` ${recent.length} 件` : ""}</div>
+          {recent.length ? (
+            <ul className="side-recent">
+              {recent.map((r) => (
+                <li key={`${r.itemId}-${r.at}`}>
+                  <a href={`/desk?surface=triage&item=${encodeURIComponent(r.itemId)}`}>
+                    <i className={`bead ${r.outcome}`} />
+                    <span className="side-txt">
+                      <span className="side-subj">{r.subject || "（件名なし）"}</span>
+                      <span className="side-meta">
+                        {RECENT_LABEL[r.outcome] || "ひとこと"}
+                        {r.note ? ` ・ ${r.note}` : ""}
+                      </span>
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="meta">判断するとここに並びます</p>
+          )}
+        </section>
+      </aside>
     </div>
   );
 }

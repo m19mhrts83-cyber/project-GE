@@ -3,7 +3,8 @@
 
   cd ~/git-repos
   set -a && source .env.jarvis_private && set +a
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/shuhen_auto_server.py
+  "${SHUHEN_PYTHON:-$HOME/selenium_env/venv/bin/python}" scripts/shuhen_auto_server.py
+  # まとめて起動・表示するなら ./scripts/shuhen_auto_open.sh（--help 参照）
   # http://127.0.0.1:8770/shuhen-auto.html
 
 既定ポートは 8770（8765 は Jarvis triage ダッシュボードと競合）。
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import threading
 import time
@@ -117,7 +119,8 @@ class Handler(SimpleHTTPRequestHandler):
                 200,
                 {
                     "ok": True,
-                    "gemini": bool(os.environ.get("SHUHEN_GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY")),
+                    "claude_cli": bool(shutil.which("claude")),
+                    "codex_cli": bool(shutil.which("codex")),
                     # 2026-12-02: 地図は OpenStreetMap の手元データ（Google Maps キーは使わない）
                     "osm_data": osm_data_path().is_file(),
                     "token_required": bool(TOKEN),
@@ -222,8 +225,9 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main() -> int:
-    if not (os.environ.get("SHUHEN_GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY")):
-        print("WARN: SHUHEN_GEMINI_API_KEY 未設定", file=sys.stderr)
+    for cli in ("claude", "codex"):
+        if not shutil.which(cli):
+            print(f"WARN: {cli} CLI が見つかりません（周辺MAPは定額枠の CLI を使います）", file=sys.stderr)
     if not osm_data_path().is_file():
         print(f"WARN: OSM データがありません: {osm_data_path()}（scripts/shuhen_osm_map.py の説明を参照）", file=sys.stderr)
 

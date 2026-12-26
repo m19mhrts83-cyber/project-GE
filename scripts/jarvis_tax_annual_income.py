@@ -1,18 +1,32 @@
-#!/Users/matsunomasaharu2/selenium_env/venv/bin/python
+#!/usr/bin/env python3
 """確定申告PDFから給与の支払金額（前年度税込年収の根拠）を抽出する。
 
 正本は .env.jarvis_private の TAX_RETURN_* のみ。
 ANNUAL_INCOME / ANNUAL_INCOME_MANYEN は jarvis_export_annual_income() で都度算出する。
+使い方・設定は scripts/jarvis_tax_annual_income.sh の先頭コメントと
+config/jarvis_tax_annual_income.example.env を見る。
+
+.env の場所: JARVIS_TAX_ENV_FILE → JARVIS_PRIVATE_ENV_FILE → <リポ>/.env.jarvis_private
 """
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-ENV_FILE = REPO_ROOT / ".env.jarvis_private"
+DEFAULT_ENV_FILE = REPO_ROOT / ".env.jarvis_private"
+
+
+def env_file_path() -> Path:
+    """秘密の .env の場所。環境変数で差し替えられる（無ければリポ直下）。"""
+    for key in ("JARVIS_TAX_ENV_FILE", "JARVIS_PRIVATE_ENV_FILE"):
+        val = os.environ.get(key, "").strip()
+        if val:
+            return Path(val).expanduser()
+    return DEFAULT_ENV_FILE
 
 
 def load_env(path: Path) -> dict[str, str]:
@@ -106,9 +120,22 @@ def main() -> int:
     parser.add_argument("--export-shell", action="store_true", help="source 用に ANNUAL_INCOME_* を出力")
     args = parser.parse_args()
 
-    env = load_env(ENV_FILE)
-    pdf = args.pdf or resolve_pdf(env)
-    gross = extract_salary_gross_yen(pdf)
+    env_file = env_file_path()
+    try:
+        if args.pdf:
+            pdf = args.pdf
+        else:
+            if not env_file.is_file():
+                print(f"⚠️  設定の .env が見つかりません: {env_file}（JARVIS_TAX_ENV_FILE で指定可）", file=sys.stderr)
+                return 2
+            pdf = resolve_pdf(load_env(env_file))
+        if not pdf.is_file():
+            print(f"⚠️  PDF が見つかりません: {pdf}", file=sys.stderr)
+            return 2
+        gross = extract_salary_gross_yen(pdf)
+    except (FileNotFoundError, RuntimeError) as exc:
+        print(f"⚠️  {exc}", file=sys.stderr)
+        return 2
     if gross is None:
         print(f"⚠️  給与支払金額を PDF から特定できませんでした: {pdf}", file=sys.stderr)
         return 1

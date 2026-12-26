@@ -144,6 +144,30 @@ def spool(beat: dict[str, Any]) -> None:
         f.write(json.dumps(beat, ensure_ascii=False) + "\n")
 
 
+ENV_JOB = "JARVIS_HEARTBEAT_JOB"
+
+
+def beat_if_scheduled(job: str, result: str, seen: int | None = None, note: str | None = None) -> bool:
+    """定時の本体から呼ぶ。runner が env JARVIS_HEARTBEAT_JOB=<job> を置いた時だけ書く。
+
+    手で動かした時・別の定時から子として呼ばれた時（env の job が違う）は書かない。
+    例外は外へ出さず、ログに1行だけ残す（本体の終了コード・投稿は変えない）。戻り値は書きに行ったか。
+    """
+    try:
+        if (os.environ.get(ENV_JOB) or "").strip() != job:
+            return False
+        argv = ["--job", job, "--result", result]
+        if seen is not None:
+            argv += ["--seen", str(int(seen))]
+        if note:
+            argv += ["--note", note]
+        main(argv)
+        return True
+    except Exception as e:  # noqa: BLE001 — 本体を止めない
+        print(f"heartbeat: 書けなかった（{type(e).__name__}）", file=sys.stderr)
+        return False
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         ap = argparse.ArgumentParser(description="定時の心拍を1行残す（必ず終了コード0）")

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import datetime as dt
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
@@ -18,10 +20,10 @@ TODAY = dt.date(2026, 11, 6)
 def deal(status="viewing", **sj):
     return {
         "id": "d1",
-        "title": "瀬戸 西吉田町 戸建",
+        "title": "見本 架空町 戸建",
         "status": status,
-        "area": "瀬戸市",
-        "price_man": 400,
+        "area": "見本市",
+        "price_man": 500,
         "updated_at": "2026-11-01T10:00:00+09:00",
         "summary_json": sj,
     }
@@ -302,34 +304,69 @@ class LinkManualTests(unittest.TestCase):
         b = deal("viewing") | {"id": "new", "created_at": "2026-10-20T00:00:00Z"}
         sb = FakeSB([a, b])
         with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
-            f.write('threads:\n  - label: x\n    ts: "1.2"\n    match: ["西吉田"]\n    pick: newest\n')
+            f.write('threads:\n  - label: x\n    ts: "1.2"\n    match: ["架空町"]\n    pick: newest\n')
         c = m.run_link_manual(sb, today=TODAY, apply=True, path=f.name)
         self.assertEqual(c["linked"], 1)
         self.assertIn(("eq", "id", "new"), sb.updates[0][0])
 
     def test_price_narrows_match(self):
-        a = deal("viewing") | {"id": "a", "price_man": 400}
+        a = deal("viewing") | {"id": "a", "price_man": 500}
         b = deal("viewing") | {"id": "b", "price_man": 980}
-        self.assertEqual([d["id"] for d in m.match_manual({"match": ["西吉田"]}, [a, b])], ["a", "b"])
-        self.assertEqual([d["id"] for d in m.match_manual({"match": ["西吉田"], "price_man": 400}, [a, b])], ["a"])
+        self.assertEqual([d["id"] for d in m.match_manual({"match": ["架空町"]}, [a, b])], ["a", "b"])
+        self.assertEqual([d["id"] for d in m.match_manual({"match": ["架空町"], "price_man": 500}, [a, b])], ["a"])
 
-    def test_config_matches_real_file(self):
+    def test_example_is_empty(self):
         import yaml
 
-        with open(m.MANUAL_LINKS, encoding="utf-8") as f:
-            entries = yaml.safe_load(f)["threads"]
+        with open(m.MANUAL_LINKS_EXAMPLE, encoding="utf-8") as f:
+            self.assertEqual(yaml.safe_load(f), {"threads": []})
+
+    def test_real_file_ts_format_if_present(self):
+        import yaml
+
+        path = m.manual_links_path() if not os.environ.get("DEAL_ACTIVE_MANUAL_PATH") else None
+        if path is None:
+            self.skipTest("非公開の設定がこの環境に無い")
+        with open(path, encoding="utf-8") as f:
+            entries = (yaml.safe_load(f) or {}).get("threads") or []
         for e in entries:
             self.assertRegex(str(e["ts"]), r"^\d{10}\.\d{6}$")
+
+    def test_missing_config_runs_empty(self):
+        import tempfile
+
+        sb = FakeSB([deal("viewing")])
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.dict(os.environ, {"DEAL_ACTIVE_MANUAL_PATH": "", "PRIVATE_DATA_REPO_DIR": d}), \
+                mock.patch.object(m, "REPO_ROOT", d):
+            self.assertIsNone(m.manual_links_path())
+            c = m.run_link_manual(sb, today=TODAY, apply=True)
+        self.assertEqual(c, {"linked": 0, "already": 0, "unmatched": 0, "ambiguous": 0})
+        self.assertEqual(sb.updates, [])
+
+    def test_env_path_used_and_missing_env_file_stops(self):
+        import tempfile
+
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
+            f.write("threads: []\n")
+        try:
+            with mock.patch.dict(os.environ, {"DEAL_ACTIVE_MANUAL_PATH": f.name}):
+                self.assertEqual(m.manual_links_path(), f.name)
+        finally:
+            os.unlink(f.name)
+        with mock.patch.dict(os.environ, {"DEAL_ACTIVE_MANUAL_PATH": f.name}):
+            with self.assertRaises(FileNotFoundError):
+                m.manual_links_path()
 
     def test_link_only_unique_match(self):
         import tempfile, os
 
-        cfg = "threads:\n  - {label: a, ts: '1.1', match: ['西吉田']}\n  - {label: b, ts: '2.2', match: ['市']}\n  - {label: c, ts: '3.3', skip: true}\n"
+        cfg = "threads:\n  - {label: a, ts: '1.1', match: ['架空町']}\n  - {label: b, ts: '2.2', match: ['市']}\n  - {label: c, ts: '3.3', skip: true}\n"
         with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
             f.write(cfg)
         try:
-            d1 = deal("viewing") | {"id": "d1", "title": "瀬戸市西吉田町 戸建"}
-            d2 = deal("viewing") | {"id": "d2", "title": "碧南市幸町 戸建"}
+            d1 = deal("viewing") | {"id": "d1", "title": "見本市架空町 戸建"}
+            d2 = deal("viewing") | {"id": "d2", "title": "例示市仮町 戸建"}
             sb = FakeSB([d1, d2])
             c = m.run_link_manual(sb, today=TODAY, apply=True, path=f.name)
         finally:

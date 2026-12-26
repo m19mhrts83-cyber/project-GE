@@ -223,7 +223,10 @@ jobs:
 
       # 取込のあと、embedding が null の comments／公開済み openchat に emb を付ける。
       # 失敗しても state のコミットは続ける（emb は次回の週次で取り返せる）。
+      # ただし失敗は隠さない: continue-on-error で後続を走らせ、最後の
+      # 「Fail if embedding failed」で job を赤にする（2026-12-18）。
       - name: Embed new rows (comments + openchat)
+        id: embed
         continue-on-error: true
         shell: bash
         env:
@@ -235,12 +238,24 @@ jobs:
             exit 0
           fi
           log="${RUNNER_TEMP}/embed.log"
+          set +e
           python "$CHATBOT_DIR/scripts/embed_to_supabase.py" \
             --table comments --table line_openchat_logs 2>&1 | tee "$log"
+          rc=${PIPESTATUS[0]}
+          set -e
           {
             echo "### Embedding"
-            grep -E "^(embedding total|emb未付与):" "$log" | sed 's/^/- /'
+            grep -E "^(embedding total|emb未付与):" "$log" | sed 's/^/- /' || true
+            if [[ "$rc" -ne 0 ]]; then
+              echo "- failed: exit=$rc"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$rc" -ne 0 ]]; then
+            # 理由は HTTP コードだけ拾う（応答本文・鍵は出さない）
+            http="$(grep -oE 'embedding failed: HTTP [0-9]{3}' "$log" | tail -n 1 | grep -oE '[0-9]{3}$' || true)"
+            echo "::error::embed_to_supabase.py failed (exit=$rc${http:+, Gemini HTTP $http})"
+            exit "$rc"
+          fi
 
       # 失敗時もサマリーを残す（ログ Artifact と合わせて原因切り分け用）
       - name: Collect latest run info
@@ -372,4 +387,13 @@ jobs:
             sleep $((i * 3))
           done
           echo "::error::state push failed after 5 attempts"
+          exit 1
+
+      # Embed 工程は continue-on-error（state コミットを止めないため）なので、
+      # 失敗していたらここで job を赤にする。
+      - name: Fail if embedding failed
+        if: always() && steps.embed.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::error::Embed new rows failed — see the Embed step log (emb は次回取り返し・鍵の確認が必要な場合あり)"
           exit 1

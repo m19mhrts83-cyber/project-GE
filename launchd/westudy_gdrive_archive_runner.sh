@@ -127,7 +127,9 @@ set +e
   echo "# out=$OUT"
   cd "$REPO_DIR"
   # 既存ファイルはスキップ。新規コメントの画像を拾うため --force
-  /usr/bin/caffeinate -dimsu "$PY" -u "$SCRAPER" \
+  # caffeinate に -u を付けない: 閉じた蓋の画面を約10秒だけ点け、消える時に
+  # headless Chrome が終了信号を受けてログインの途中で切れる（2026-12-25）。-d も headless には不要
+  /usr/bin/caffeinate -ims "$PY" -u "$SCRAPER" \
     --force --save-attachments --strict \
     --output-root "$OUT" \
     --state-dir "$STATE_DIR"

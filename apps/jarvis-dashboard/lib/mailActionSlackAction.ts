@@ -1,7 +1,9 @@
+import { mailDecisionAllowed, canReplyWithFullText } from "@/lib/maFullTextView";
 /**
  * メール要対応 — Slack から返信／見送り／Todoist 追加
  * 署名はメール窓口の鍵（MAIL_ACTION_TOKEN。lib/actionKeys.ts）
  */
+import { applyInquiryReminder } from "@/lib/inquiryReminder";
 import { checkLink, signLink, type LinkCheck } from "@/lib/actionKeys";
 import { isChatworkRow, postChatworkMessage, roomLabel } from "@/lib/chatworkSend";
 import { loadChatworkRooms, loadPartyPhones } from "@/lib/commHistoryServer";
@@ -446,7 +448,7 @@ function buildDigestUpdatePayload(rows: DigestSibling[]): {
           text:
             `*${when}* · 対応後に更新\n` +
             "👉 *スレッドを開く* → 各カードで返信／見送り／Todoist\n" +
-            "本文全文はカード内「詳細を見る」（Dashboard）",
+            "メール原文はカードと同じスレッド（チャットは「全文を見る」）",
         },
       },
       {
@@ -669,6 +671,8 @@ export async function applyMailActionSlack(
   if (!row) {
     return { ok: false, message: "対象のメール要対応が見つかりません" };
   }
+  if (!mailDecisionAllowed(row)) return { ok: false, message: "原文未確認。再取得するまで判断できません。" };
+  if (action === "reply" && !canReplyWithFullText(row)) return { ok: false, message: "原文が返信画面の全文表示上限を超えています。途中までの表示では送信できません。" };
   const st = String(row.status || "pending");
   if (st === "sent") {
     return { ok: false, message: "すでに送信済みです" };
@@ -705,6 +709,13 @@ export async function applyMailActionSlack(
   const payload = asPayload(row.payload);
   const source = opts?.source || "slack_ma";
   const now = new Date().toISOString();
+
+  if (payload.inquiry_reminder) {
+    if (action !== "reply") return { ok: false, message: "催促は内容確認後の個別了承だけで送信できます" };
+    const result = await applyInquiryReminder(sb, row, opts || {});
+    if (result.ok) revalidateMailActionPaths();
+    return result;
+  }
 
   if (action === "skip") {
     const learn = await recordMailSkipLearn(

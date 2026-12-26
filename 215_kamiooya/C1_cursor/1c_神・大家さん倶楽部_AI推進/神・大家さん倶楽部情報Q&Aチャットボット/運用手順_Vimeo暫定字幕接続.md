@@ -146,6 +146,7 @@
 - 実行: Mac の launchd `com.matsunoma.jarvis.kamiooya-video-weekly` → `launchd/kamiooya_video_weekly_runner.sh` → `scripts/kamiooya_video_weekly.py --post`
 - 設置: `zsh scripts/install_kamiooya_video_weekly_launchd.sh`。今すぐ1回は `launchctl kickstart gui/$(id -u)/com.matsunoma.jarvis.kamiooya-video-weekly`。止めるときは `KAMIOOYA_VIDEO_WEEKLY_DISABLE=1`
 - 試し: `~/selenium_env/venv/bin/python scripts/kamiooya_video_weekly.py --dry-run`（字幕取得と Whisper までで、登録はしない）
+- ランナーの設定（2026-12-21〜）: Python は `KAMIOOYA_VIDEO_WEEKLY_PYTHON` → `JARVIS_PYTHON` → `$HOME/selenium_env/venv/bin/python`、秘密の .env は `JARVIS_PRIVATE_ENV_FILE`（既定リポ直下・値は出さない）、`KAMIOOYA_VIDEO_WEEKLY_CAFFEINATE=0` でスリープ止めなし、`KAMIOOYA_VIDEO_WEEKLY_RUNNER_DRY_RUN=1` でコマンドだけ表示。引数を渡すと既定の `--post` の代わりにそれを Python へ（例 `launchd/kamiooya_video_weekly_runner.sh --dry-run`）。見本 `config/kamiooya_video_weekly_runner.example.env`、テスト `scripts/tests/test_kamiooya_video_weekly_runner.py`。WeStudy の字幕取得の Chrome は既定で画面なし（headless）
 - 流れ:
   1. 新しいレッスンの Vimeo 自動字幕を取得する（取込済みのレッスンは飛ばす）
   2. 字幕のない動画をローカル Whisper で起こす（`--skip-notta`: Notta版がある動画は起こさない）。基礎の字幕なしの残りもここで埋まる

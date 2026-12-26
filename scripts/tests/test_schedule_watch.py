@@ -54,6 +54,23 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(w.next_after(jst(2026, 12, 11, 9, 0)), jst(2026, 12, 13, 21, 45))
 
 
+class EarlyStampTest(unittest.TestCase):
+    def test_last_just_before_schedule_counts_as_that_run(self):
+        # 月・木 10:15 JST。last=木 10:14:29 JST（=01:14:29Z）は、その回が走った印
+        p = sw.launchd_plan({"StartCalendarInterval": [
+            {"Weekday": 1, "Hour": 10, "Minute": 15}, {"Weekday": 4, "Hour": 10, "Minute": 15}]})
+        last = datetime(2026, 12, 17, 1, 14, 29, tzinfo=timezone.utc)
+        due, dead = sw.deadline(p, last, {})
+        self.assertEqual(due, datetime(2026, 12, 21, 1, 15, tzinfo=timezone.utc))  # 次の月曜 10:15 JST
+        self.assertGreater(dead, datetime(2026, 12, 18, 0, 0, tzinfo=timezone.utc))
+
+    def test_other_schedules_unchanged(self):
+        p = sw.launchd_plan({"StartCalendarInterval": {"Hour": 8, "Minute": 20}})
+        last = datetime(2026, 12, 17, 0, 0, tzinfo=timezone.utc)  # 09:00 JST
+        due, _ = sw.deadline(p, last, {})
+        self.assertEqual(due, datetime(2026, 12, 17, 23, 20, tzinfo=timezone.utc))
+
+
 class JudgeTest(unittest.TestCase):
     def job(self, **kw):
         base = {"plan": sw.orca_plan("0 9 * * *", "Asia/Tokyo"), "last_run_at": jst(2026, 12, 11, 9, 0), "last_result": "ok"}
@@ -154,6 +171,11 @@ class OrcaEventTest(unittest.TestCase):
     def test_running_is_skipped(self):
         self.assertIsNone(self.ev("running"))
 
+    def test_dispatching_is_in_progress_not_error(self):
+        # 2026-12-19 の週1の回を dispatching の間に拾い、🔴「Orca の状態 dispatching」が1週間残った（アイテム589）
+        self.assertIsNone(self.ev("dispatching"))
+        self.assertEqual(self.ev("dispatch_failed")["result"], "error")
+
 
 class FoldTest(unittest.TestCase):
     def test_counts_once_and_keeps_late_runs(self):
@@ -166,6 +188,29 @@ class FoldTest(unittest.TestCase):
         d = st["days"]["2026-12-11"]
         self.assertEqual((d["runs"], d["seen"], d["woke"]), (3, 6, 3))
         self.assertEqual(st["last_run_at"], jst(2026, 12, 11, 11).isoformat())
+
+    def test_last_run_result_is_corrected_when_it_changes(self):
+        # 前の版で途中の状態を error と数えた回が、いまは completed。最後の結果と失敗数を直す
+        now = jst(2026, 12, 23, 5)
+        at = jst(2026, 12, 19, 9, 20)
+        st = {"last_run_at": at.isoformat(), "last_result": "error", "last_why": "Orca の状態 dispatching",
+              "last_ref": "orca run 3", "last_from": "collector", "cursor": at.isoformat(), "refs": ["orca run 3"],
+              "days": {"2026-12-19": {"runs": 1, "fails": 1, "woke": 0}}}
+        sw.fold({"events": [{"at": at, "result": "ok", "seen": None, "woke": 1, "ref": "orca run 3", "why": None}]}, st, 35, now)
+        self.assertEqual((st["last_result"], st["last_why"]), ("ok", None))
+        self.assertEqual(st["days"]["2026-12-19"]["runs"], 1)
+        self.assertEqual(st["days"]["2026-12-19"]["fails"], 0)
+        # 同じ結果のまま・前の回は触らない
+        sw.fold({"events": [{"at": at, "result": "ok", "seen": None, "woke": 1, "ref": "orca run 3", "why": None}]}, st, 35, now)
+        self.assertEqual(st["days"]["2026-12-19"]["fails"], 0)
+
+    def test_older_run_change_does_not_touch_last_result(self):
+        now = jst(2026, 12, 23, 5)
+        a, b = jst(2026, 12, 12, 9, 20), jst(2026, 12, 19, 9, 20)
+        st = {"last_run_at": b.isoformat(), "last_result": "ok", "last_ref": "orca run 3", "last_from": "collector",
+              "cursor": b.isoformat(), "refs": ["orca run 2", "orca run 3"], "days": {}}
+        sw.fold({"events": [{"at": a, "result": "error", "seen": None, "woke": 0, "ref": "orca run 2", "why": "x"}]}, st, 35, now)
+        self.assertEqual(st["last_result"], "ok")
 
     def test_no_ref_uses_cursor(self):
         st = {}
@@ -180,6 +225,40 @@ class FoldTest(unittest.TestCase):
                               "last_run_at": jst(2026, 12, 11, 20, 31).isoformat(), "last_result": "zero", "note": "今夜は試行済み"}])
         self.assertEqual(st["days"]["2026-12-11"]["seen"], 0)
         self.assertEqual((st["last_result"], st["last_from"]), ("zero", "writer"))
+
+
+class LaunchdRerunTest(unittest.TestCase):
+    """週1の launchd 定時が失敗したあと、手で走り直して ok を書いた（715 の 12/20 週）。"""
+    CFG = {"judge": JUDGE, "overrides": {}}
+
+    def job(self):
+        return {"job_id": "launchd:w", "kind": "launchd", "label": "w", "room": "700", "owner": "715",
+                "plan": sw.launchd_plan({"StartCalendarInterval": {"Weekday": 0, "Hour": 21, "Minute": 30}}),
+                "exit_bad": True, "exit_why": "最後の終了コード 1", "events": []}
+
+    def state(self):
+        fail = jst(2026, 12, 20, 21, 33)
+        return {"last_run_at": fail.isoformat(), "last_result": "error", "last_from": "collector",
+                "cursor": fail.isoformat(), "first_seen": jst(2026, 12, 11).isoformat(), "days": {}}
+
+    def test_later_writer_ok_clears_exit_code(self):
+        st = self.state()
+        sw.apply_writer(st, [{"job_id": "launchd:w", "day": "2026-12-21", "runs": 1, "fails": 0, "seen": 1,
+                              "last_run_at": jst(2026, 12, 21, 8, 2).isoformat(), "last_result": "ok", "note": "完了"}])
+        row = sw.build_row(self.job(), st, jst(2026, 12, 22, 12), self.CFG, None)
+        self.assertEqual(row["state"], "green")
+
+    def test_same_run_writer_does_not_hide_exit_code(self):
+        st = self.state()
+        # 書いた時刻が失敗の回を見た時刻より前（同じ回の途中で書いて、そのあと落ちた）
+        sw.apply_writer(st, [{"job_id": "launchd:w", "day": "2026-12-20", "runs": 1, "fails": 0, "seen": 1,
+                              "last_run_at": jst(2026, 12, 20, 21, 31).isoformat(), "last_result": "ok", "note": "途中"}])
+        row = sw.build_row(self.job(), st, jst(2026, 12, 22, 12), self.CFG, None)
+        self.assertEqual(row["state"], "red")
+
+    def test_no_writer_stays_red(self):
+        row = sw.build_row(self.job(), self.state(), jst(2026, 12, 22, 12), self.CFG, None)
+        self.assertEqual(row["state"], "red")
 
 
 class LaunchdTest(unittest.TestCase):
@@ -229,6 +308,24 @@ class GhaTest(unittest.TestCase):
         self.assertEqual(sorted(jobs), ["gha:a.yml", "gha:local-only.yml"])
         self.assertEqual(len(jobs["gha:a.yml"]["events"]), 1)  # PR での起動は定時に数えない
         self.assertEqual(jobs["gha:local-only.yml"]["watch"], False)
+
+    def test_workflow_in_another_repo(self):
+        # 別のリポで動く定時は -R を付けて読む。手元に同じ名前の古い写しがあっても二重にしない
+        calls = []
+
+        def gh(cmd, **_k):
+            calls.append(cmd)
+            return json.dumps([{"databaseId": 1, "createdAt": "2026-12-11T21:00:00Z", "conclusion": "success", "event": "schedule", "status": "completed"}])
+
+        cfg = {"collect": {"gha_other_repos": [{"file": "local-only.yml", "repo": "o/private", "cron": "5 18 * * *"}]}}
+        with tempfile.TemporaryDirectory() as td:
+            jobs = {j["job_id"]: j for j in sw.collect_gha(cfg, self.repo(td), run_cmd=gh)}
+        self.assertEqual(sorted(jobs), ["gha:a.yml", "gha:local-only.yml"])
+        j = jobs["gha:local-only.yml"]
+        self.assertEqual(len(j["events"]), 1)
+        self.assertNotIn("watch", j)
+        self.assertEqual(j["plan"].next_after(jst(2026, 12, 11, 12)), jst(2026, 12, 12, 3, 5))
+        self.assertEqual([("-R" in c) for c in calls], [False, True])
 
     def test_all_failing_raises(self):
         def gh(cmd, **_k):

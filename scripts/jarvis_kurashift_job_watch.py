@@ -1,17 +1,52 @@
 #!/usr/bin/env python3
 """KURASHIFT job watch — KeepAlive 常駐。
 
-本線: 短いポーリング（既定 3秒）で queued をドレイン。
-加速: Supabase Realtime（async・INSERT）でキュー直後に起こす。
-手動キック: SIGUSR1 または scripts/jarvis_kurashift_job_kick.py
-起動／再接続時は即ドレイン。heartbeat を .jarvis_state に書く。
+何をする:
+  Supabase の表 kurashift_jobs に積まれた queued のジョブを、Mac の worker
+  （scripts/jarvis_kurashift_job_worker.py --limit 8）を子プロセスで起こして片付ける（ドレイン）。
+  本線: 短いポーリング（既定 3秒）で queued をドレイン。
+  加速: Supabase Realtime（async・INSERT）でキュー直後に起こす。
+  手動キック: SIGUSR1 または scripts/jarvis_kurashift_job_kick.py
+  起動／再接続時は即ドレイン。heartbeat を .jarvis_state に書く。
+  この常駐自身は送信・削除をしない（ジョブの中身は worker が行う）。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+入力:
+  Supabase の kurashift_jobs（読むのは worker。ここは INSERT の知らせを受けるだけ）。
+
+出力:
+  <リポ>/.jarvis_state/kurashift_job_watch.json  心拍（最後のドレインの時刻・終了コード・末尾ログ）
+  <リポ>/.jarvis_state/kurashift_job_watch.pid   二重起動よけのロック
+  Supabase sync_meta の key=kurashift_job_watch に同じ心拍を upsert（鍵が無ければ飛ばす）
+  標準出力: 「# drain start ...」など1行ずつ（launchd のログへ）
+
+必要な設定（値はリポに書かない。見本は config/personal.example.env）:
+  JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY（秘密）
+      環境変数から読むだけ。launchd/kurashift_job_worker_runner.sh が <リポ>/.env.jarvis_private を
+      読み込んでから起動する。無ければ心拍の DB 書き込みと Realtime を飛ばし、ポーリングだけ続ける。
+      値は表示しない。worker には環境変数をそのまま渡す。
+  JARVIS_KURASHIFT_JOB_POLL_SEC（任意）ポーリング間隔の秒。既定 3。
+  KURASHIFT_JOB_WORKER_PYTHON（任意）worker を動かす Python。無ければ
+      $HOME/selenium_env/venv/bin/python（従来どおり）、それも無ければこの Python。
+
+終了コード:
+  0 SIGTERM／SIGINT で止まった（--dry-run は設定を表示しただけ）
+  1 別の watch が動いている（「another watch running pid=…」を出して止まる）
+
+画面:
+  この常駐はブラウザ・Selenium・画面ロック解除を使わない（supabase と子プロセスだけ）。
+  ssh や launchd からも同じに動く。画面を使うジョブがあるのは worker の側で、
+  worker の KURASHIFT_FORM_FILL_MODE=headless は環境変数としてそのまま worker に届く。
+
+起動例:
+  cd <リポ> && set -a && source .env.jarvis_private && set +a
   ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_job_watch.py
+  python3 scripts/jarvis_kurashift_job_watch.py --dry-run   # 設定・鍵の有無だけ表示（通信・ロックなし）
+  （本番は launchd の KeepAlive。登録は launchd/install_kurashift_job_worker_launchd.sh）
 """
 from __future__ import annotations
 
 import atexit
+import argparse
 import asyncio
 import json
 import os
@@ -22,9 +57,13 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Mapping, Optional, Sequence
 
 REPO = Path(__file__).resolve().parents[1]
-PY = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
+# worker を動かす Python: KURASHIFT_JOB_WORKER_PYTHON → $HOME/selenium_env/venv/bin/python → この Python
+WORKER_PYTHON_ENV = "KURASHIFT_JOB_WORKER_PYTHON"
+WORKER_PYTHON_REL_DEFAULT = Path("selenium_env/venv/bin/python")
+SUPABASE_KEYS = ("JARVIS_SUPABASE_URL", "JARVIS_SUPABASE_SERVICE_ROLE_KEY")
 STATE_PATH = REPO / ".jarvis_state" / "kurashift_job_watch.json"
 LOCK_PATH = REPO / ".jarvis_state" / "kurashift_job_watch.pid"
 WORKER = REPO / "scripts" / "jarvis_kurashift_job_worker.py"
@@ -36,6 +75,17 @@ WAKE_NETWORK_WAIT_SEC = 4
 _stop = False
 _wake = threading.Event()
 _drain_lock = threading.Lock()
+
+
+def resolve_worker_python(
+    env: Optional[Mapping[str, str]] = None,
+    home: Optional[Path] = None,
+) -> str:
+    """worker 用の Python。指定（または従来の置き場）が在ればそれ、無ければ今の Python。"""
+    env = os.environ if env is None else env
+    val = (env.get(WORKER_PYTHON_ENV) or "").strip()
+    cand = Path(val).expanduser() if val else (home or Path.home()) / WORKER_PYTHON_REL_DEFAULT
+    return str(cand if cand.exists() else sys.executable)
 
 
 def now_iso() -> str:
@@ -111,7 +161,7 @@ def drain_once(*, reason: str = "poll") -> int:
         return -1
     try:
         print(f"# drain start reason={reason}", flush=True)
-        py = str(PY if PY.exists() else sys.executable)
+        py = resolve_worker_python()
         env = os.environ.copy()
         proc = subprocess.run(
             [py, str(WORKER), "--limit", str(DRAIN_LIMIT)],
@@ -195,8 +245,39 @@ def on_signal(signum: int, _frame: object) -> None:
         request_drain("sigusr1")
 
 
-def main() -> int:
+def describe_config(env: Optional[Mapping[str, str]] = None) -> list[str]:
+    """--dry-run 用。パスと鍵の有無だけ（値は出さない）。"""
+    env = os.environ if env is None else env
+    keys = ", ".join(
+        f"{k}={'あり' if (env.get(k) or '').strip() else 'なし'}" for k in SUPABASE_KEYS
+    )
+    return [
+        f"# worker python: {resolve_worker_python(env)}",
+        f"# worker: {WORKER}",
+        f"# state: {STATE_PATH}",
+        f"# lock: {LOCK_PATH}",
+        f"# poll_sec: {POLL_SEC}",
+        f"# supabase: {keys}",
+    ]
+
+
+def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description="KURASHIFT job watch（KeepAlive 常駐）")
+    ap.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="設定・鍵の有無だけ表示して終わる（通信・ロック・ドレインなし）",
+    )
+    return ap.parse_args(argv)
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
     global _stop
+    args = parse_args(argv)
+    if args.dry_run:
+        for line in describe_config():
+            print(line, flush=True)
+        return 0
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
     try:

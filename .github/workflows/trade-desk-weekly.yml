@@ -51,9 +51,6 @@ jobs:
           fi
           # キー無しでも ingest 側がキャッシュ／既存DBで続ける（オフライン可）
           python scripts/jarvis_trade_weekly_cloud.py "${ARGS[@]}"
-          # 週次: 衛星 Theme 提案（Todoist Theme株式＋Theme下書き）。通知あり
-          if [[ -n "${TODOIST_API_TOKEN:-}" ]]; then
-            python scripts/jarvis_kurashift_stock_watch.py --propose-weekly --notify || true
-          else
-            echo "TODOIST_API_TOKEN missing: skip stock_watch propose"
-          fi
+          # 衛星 Theme 提案（--propose-weekly）は 2026-12-24 に外した。
+          # 12/13 決定4「メガ企業の押し目は観察リスト＋1社メモだけ。売買ルールは走らせない」
+          # に合わせ、Theme 下書き・Todoist [提案] を自動で作らない。

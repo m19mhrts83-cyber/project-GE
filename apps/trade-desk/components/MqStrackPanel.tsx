@@ -38,7 +38,7 @@ export default function MqStrackPanel({
   fMonthlyPart,
   fAnnualAllocated,
   fBreakdownKind,
-  includeDebtServiceInF,
+  interestMan,
   vqAccountMap,
   cashBridgeNote,
 }: {
@@ -58,8 +58,8 @@ export default function MqStrackPanel({
   fAnnualAllocated?: number | null;
   /** UI の見せ方: 粒度（month=年額÷12 / year=年額） */
   fBreakdownKind?: "month" | "year";
-  /** 不動産ラインだけ: ローン出金（cash_out）をFへ寄せて「実態版」で表示 */
-  includeDebtServiceInF?: boolean;
+  /** F に入っている利息（万円）。null は、まだ F に利息と償却が入っていない期間 */
+  interestMan?: number | null;
   /** VQ（変動費）に割り当てられているZaimカテゴリのマップ（クリック内訳用） */
   vqAccountMap?: AccountMapSummary[];
   /** 現金橋の出典（資金繰り連動など） */
@@ -85,9 +85,9 @@ export default function MqStrackPanel({
     "pq" | "vq" | "mq" | "f" | "g" | "eq" | null
   >(null);
 
-  const debtServiceMan = includeDebtServiceInF && cashOut != null ? cashOut : null;
-  const fShown = debtServiceMan == null ? c.f : c.f + debtServiceMan;
-  const gShown = debtServiceMan == null ? c.g : c.g - debtServiceMan;
+  const hasNonCash = interestMan != null;
+  const fShown = c.f;
+  const gShown = c.g;
   const gOverPqShown = c.pq !== 0 ? gShown / c.pq : null;
 
   const equationDiff = useMemo(() => {
@@ -178,9 +178,9 @@ export default function MqStrackPanel({
           <div className="mq-box-label">F 固定費</div>
           <div className="mq-box-val">{yenOrDash(fShown)}</div>
           <div className="meta">
-            {debtServiceMan == null
-              ? "元本返済は含めない（MQ定義）"
-              : "元本相当（ローン出金）を含む（実態版）"}
+            {hasNonCash
+              ? `利息 ${fmtMqMan(interestMan)}・償却 ${yenOrDash(depreciation)}を含む。元金は入れない`
+              : "利息と償却はまだ入っていません。元金は入れない"}
           </div>
         </div>
         <div
@@ -246,9 +246,6 @@ export default function MqStrackPanel({
               <div className="k">F（表示）</div>
               <div className="v">{fmtMqMan(fShown)}</div>
 
-              <div className="k">従来MQの固定費</div>
-              <div className="v">{fmtMqMan(c.f)}</div>
-
               <div className="k">月次側</div>
               <div className="v">{fMonthlyPart == null ? "要確認" : fmtMqMan(fMonthlyPart)}</div>
 
@@ -257,10 +254,11 @@ export default function MqStrackPanel({
                 {fAnnualAllocated == null ? "要確認" : fmtMqMan(fAnnualAllocated)}
               </div>
 
-              <div className="k">＋元本相当（ローン出金）</div>
-              <div className="v">
-                {debtServiceMan == null ? "要確認" : fmtMqMan(debtServiceMan)}
-              </div>
+              <div className="k">利息</div>
+              <div className="v">{yenOrDash(interestMan)}</div>
+
+              <div className="k">償却</div>
+              <div className="v">{yenOrDash(depreciation)}</div>
             </div>
           ) : (
             <div className="mq-detail-grid">
@@ -323,9 +321,7 @@ export default function MqStrackPanel({
 
           <div className="mq-detail-note">
             {detail === "f"
-              ? debtServiceMan == null
-                ? "元本返済は含めません（MQ定義）"
-                : "ローン出金（元本相当近似）をFへ寄せた実態版です（従来MQと考え方が異なります）"
+              ? "返済のうち利息は F、元金は借入の減少です（F に入れません）"
               : "企業方程式: PQ = VQ + F + G"}
             {detail === "f" && fBreakdownText ? ` · ${fBreakdownText}` : ""}
             {equationDiff != null ? ` · 差分 ${equationDiff.toFixed(0)}万` : ""}
@@ -372,7 +368,7 @@ export default function MqStrackPanel({
               </td>
             </tr>
             <tr>
-              <td>期末現金（家計含む・参考）</td>
+              <td>期末現金（資金繰り表）</td>
               <td className="num">
                 {cashEnd == null ? "要入力" : yenOrDash(cashEnd)}
               </td>

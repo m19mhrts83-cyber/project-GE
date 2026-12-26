@@ -31,6 +31,15 @@ def write_cache(d: Path, pct: float, read_at: float, expires_at: float | None, r
     (d / fn).write_text(json.dumps(body), encoding="utf-8")
 
 
+def write_kblob(d: Path, pct: float, read_at: float, reset: float, fn: str = "ucsqxu53ki6nccam.kblob"):
+    """Grok Bot 1.15.0〜（2026-12-23）の形: 1行目が鍵（JSON 文字列）、2行目から JSON。ファイル名は鍵と関係ない。"""
+    key = "sand.client.slice.account.x.weekly-usage.cache"
+    body = {"schemaVersion": 3, "value": {"kind": "present", "reading": {
+        "usage": {"percentUsed": pct, "nextResetMs": reset * 1000, "grokPlanLabel": "X"},
+        "readAtMs": read_at * 1000}, "expiresAtMs": (read_at + DAY) * 1000}}
+    (d / fn).write_text(json.dumps(key) + "\n" + json.dumps(body), encoding="utf-8")
+
+
 # 12/5 の実例: Cursor 側は 11/21 09:00 に測った 100%（リセット 11/21 11:17 は過ぎている）
 CURSOR_STATE = {"grok_bot_weekly_pct": 100.0, "grok_bot_resets_at": "2026-11-21T11:17+09:00",
                 "auto_fetched_at": "2026-11-21T09:00:10+0900", "updated_at": "2026-11-21T09:00:10+0900",
@@ -75,6 +84,41 @@ class PickTests(unittest.TestCase):
     def test_ts_formats(self):
         self.assertEqual(gu._ts("2026-11-21T09:00:10+0900"), gu._ts("2026-11-21T00:00:10Z"))
         self.assertIsNone(gu._ts("2026-11-21T09:00:10"))  # 時差なしは推測しない
+
+
+class KblobTests(unittest.TestCase):
+    """2026-12-23 の Grok Bot 1.15.0 で記録が *.kblob に移り、*.blob しか見ない読み方が無言で None を返した件。"""
+
+    def test_reads_kblob(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            write_kblob(d, 12.5, NOW - 600, NOW + 6 * DAY)
+            # 関係ない kblob（別の鍵）は無視する
+            (d / "other.kblob").write_text('"sand.client.slice.account.x.roster.last-roster"\n{}', encoding="utf-8")
+            g, why = gu.read_app_cache_status(d)
+        self.assertIsNone(why)
+        self.assertEqual((g["used_percent"], g["source"]), (12.5, gu.SRC_APP))
+        self.assertAlmostEqual(g["read_at_ts"], NOW - 600)
+        self.assertAlmostEqual(g["resets_at_ts"], NOW + 6 * DAY)
+
+    def test_newer_of_blob_and_kblob_wins(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            write_cache(d, 88.4, NOW - 3 * DAY, None, NOW + DAY)   # 旧形式に残った古い読み
+            write_kblob(d, 4.0, NOW - 600, NOW + 6 * DAY)           # 新形式の新しい読み
+            self.assertEqual(gu.read_app_cache(d)["used_percent"], 4.0)
+            write_kblob(d, 4.0, NOW - 5 * DAY, NOW + 6 * DAY)
+            self.assertEqual(gu.read_app_cache(d)["used_percent"], 88.4)
+
+    def test_problem_reasons(self):
+        self.assertEqual(gu.read_app_cache_status(Path("/nonexistent/grok")), (None, gu.PROBLEM_NO_DIR))
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "x.kblob").write_text('"sand.client.slice.account.x.roster.last-roster"\n{}', encoding="utf-8")
+            self.assertEqual(gu.read_app_cache_status(d), (None, gu.PROBLEM_NO_FILE))
+            (d / "y.kblob").write_text('"sand.client.slice.account.x.weekly-usage.cache"\n{"value": {}}',
+                                       encoding="utf-8")
+            self.assertEqual(gu.read_app_cache_status(d), (None, gu.PROBLEM_BAD_FILE))
 
 
 class WeeklyTests(unittest.TestCase):

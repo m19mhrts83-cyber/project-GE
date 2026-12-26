@@ -1,0 +1,28 @@
+name: 814 dashboard trial tests
+on:
+  pull_request:
+    paths:
+      - scripts/jarvis_dashboard_trial_814.py
+      - scripts/jarvis_dashboard_outer_watch_814.py
+      - scripts/jarvis_ui_cycle_814.py
+      - scripts/jarvis_ui_cycle_814_815.py
+      - scripts/tests/test_dashboard_ui_cycle_814.py
+      - scripts/tests/test_jarvis_ui_cycle_814_815.py
+      - launchd/dashboard_push_runner.sh
+      - scripts/tests/test_dashboard_push_runner_814.py
+      - scripts/tests/test_dashboard_outer_watch_814.py
+      - scripts/tests/test_dashboard_trial_814.py
+      - .github/workflows/dashboard-trial-814-test.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
+      - run: python -m unittest scripts/tests/test_dashboard_ui_cycle_814.py scripts/tests/test_jarvis_ui_cycle_814_815.py scripts/tests/test_dashboard_trial_814.py scripts/tests/test_dashboard_outer_watch_814.py scripts/tests/test_dashboard_push_runner_814.py

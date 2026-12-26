@@ -1,4 +1,5 @@
 import Shell from "@/components/Shell";
+import { withoutPaperSnapshots } from "@/lib/paperSnapshots";
 import { createClient } from "@/lib/supabase/server";
 import { DASHBOARD_URL, fmtMan, fmtPct, fmtYen } from "@/lib/format";
 import {
@@ -86,13 +87,13 @@ export default async function RoiPage() {
 
   const { data: snaps } = await supabase
     .from("portfolio_snapshots")
-    .select("account_id, as_of, value_jpy, cost_jpy")
+    .select("account_id, as_of, value_jpy, cost_jpy, source")
     .order("as_of", { ascending: false })
     .limit(200);
 
   const latest = new Map<string, SnapRow>();
   const prev = new Map<string, SnapRow>();
-  for (const row of (snaps ?? []) as SnapRow[]) {
+  for (const row of withoutPaperSnapshots((snaps ?? []) as (SnapRow & { source?: string | null })[]) as SnapRow[]) {
     if (!latest.has(row.account_id)) {
       latest.set(row.account_id, row);
       continue;

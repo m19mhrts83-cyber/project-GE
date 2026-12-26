@@ -84,7 +84,9 @@
   - 毎日の回と同じロック（`openchat-ops/daily.lock`）を取り、取れなければ見送る。常時監視は同じ手順で止めて必ず戻す。再ログイン印があれば LINE に触らず `stopped: relogin_required` を残して止まる（QR ログインはしない）。Mac版LINE 起動中は見送り
   - 直近3日に通知が出たスレッドは毎日の回が取るので除く → 追記件数＝「通知に出ていなかった返信」。結果は `~/.local/share/jarvis/openchat-ops/thread_rotation_health.json`（件数だけ）と `thread_rotation_history.jsonl`、巡回の記録は `thread_rotation_state.json`
   - 1回の本数・間隔・目標日数は同スクリプト先頭の【差し替え】だけで決める。毎日の回がこの30日に取った（＝動きのあった）スレッドに、目標21日で一巡できる分だけ先に枠を取り、残りを静かなスレッドへ回す。`--plan` で一巡日数を LINE に触らず確かめられる
-  - 2026-12-08 時点: 対象2,288本（登録2,507本から削除済み・直近通知分を除く）。既定150本/週だと動きのあった243本は21日で一巡、静かな2,045本は210日。**全部を30日内に回すには1回約760本（週1）が要る**ので、本数か頻度は松野さんの判断待ち
+  - 2026-12-08 時点: 対象2,288本（登録2,507本から削除済み・直近通知分を除く）。既定150本/週だと動きのあった243本は21日で一巡、静かな2,045本は210日。**全部を30日内に回すには1回約760本（週1）が要る**ので、本数か頻度は松野さんの判断待ちだった
+  - 2026-12-13 松野さん決定: 1回300本/週に増やして様子を見る。同日の `--plan` で対象2,339本、動きのあった170本は21日、静かな2,169本は63日で一巡（30日内に全部は1回約780本が要る＝一巡30日以上の黄は当面続く見込み）
+  - 2026-12-20 松野さん決定: 1回800本/週に上げる（現在の既定）。同日の300本の回は約3分で完了。同日の `--plan`（800本）で対象2,402本・動きのあった122本は21日・静かな2,280本は28日で一巡（30日内）。800本でも取得の段の打ち切り（1時間）には十分余裕がある
   - 夜の点検 N8（`scripts/jarvis_night_precheck_openchat.py`）: 前回が失敗・再ログイン停止・監視復帰失敗、前回の成功から15日以上で赤。記録なし・見送り・8日以上・一巡30日以上は黄
 
 ### 使い勝手への声（2026-11-10〜）
@@ -102,7 +104,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 ```
 
 朝: `jarvis_morning_mac_refresh` の kurashift vendor / obsidian pick。  
-12:30 dashboard-push 相乗り（`--agent both`）。`#ops` は問題時のみ。停止: `JARVIS_UI_CYCLE_DISABLE=1`
+12:30 dashboard-push 相乗り（`jarvis_ui_cycle_814_815.py --agent 815`）。`#ops` は問題時のみ。停止: `JARVIS_UI_CYCLE_DISABLE=1`
 
 ## 7. 改善ログ
 
@@ -115,3 +117,23 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-11-10 | 使い勝手への声（app_feedback）を拾って直す手順を追加。お金の判断ログ（判断メモ・答え合わせ）導入 |
 | 2026-12-08 | LINEオプチャの登録済みスレッドの週1巡回（通知に出ない返信の取りこぼし対策）を追加。有効化は松野さんの確認後。夜の点検に N8 |
 | 2026-12-08 | オプチャの md → DB → 公開 → 埋め込みの突き合わせを毎日の回の後に追加（読むだけ・件数だけ）。夜の点検に N9。取込の時刻比較の誤り（毎回約1,300行の書き直し）を修正 |
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 見る画面 … KURASHIFT（`apps/trade-desk`）を相手の環境に置いた物
+- LINE オープンチャットの正本と経路 … 作った人が入っている会の物。相手の会に直すか、この段ごと外す（会の投稿は会の決まりを先に確かめる）
+- AI ナビの接続先 … 変数 `KAMIOOYA_PROJECT_REF`（`scripts/kamiooya_target.py`）
+- スレッド巡回の本数・間隔 … `scripts/jarvis_openchat_thread_rotation.py` の先頭の【差し替え】
+- 止める … 変数 `JARVIS_UI_CYCLE_DISABLE`
+- 点検が子を動かす Python … 変数 `JARVIS_PYTHON_MAC`（`scripts/jarvis_ui_cycle_814_815.py`。無ければ `~/selenium_env/venv/bin/python`）
+- まだ変数になっていない所 … 同じ巡回スクリプトに本人の呼び名が残る
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `pyyaml`・`python-dotenv`
+- `apps/trade-desk` 一式（入れ方はその `README.md` の同じ節）
+- LINE の取込（CHRLINE。入れ方は 112 の同じ節）
+- launchd: `launchd/install_openchat_md_db_sync_launchd.sh`・`launchd/install_openchat_thread_rotation_launchd.sh`（日曜 13:10）・`launchd/install_dashboard_push_launchd.sh`

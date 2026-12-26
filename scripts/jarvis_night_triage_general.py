@@ -15,6 +15,8 @@
 """
 from __future__ import annotations
 
+from jarvis_mail_full_text import body_metadata, original_ready_for_slack
+
 import base64
 import hashlib
 import os
@@ -85,7 +87,7 @@ SKIM_HINT_RE = re.compile(
 )
 
 
-# --- 取込の上限・クエリ（2026-11-28 松野さん決定: 重要な自動通知が40件上限と no-reply 除外で落ちていた） ---
+# --- 取込の上限・クエリ（2026-11-28 オーナー決定: 重要な自動通知が40件上限と no-reply 除外で落ちていた） ---
 # 取得上限（threads.list の打ち切り）。環境変数 GENERAL_MAX_THREADS または引数で上書き可。
 DEFAULT_MAX_THREADS = 200
 # True: 母数を未読に絞る（既読は対応済みとみなす）。False か環境変数 GENERAL_UNREAD_ONLY=0 で従来クエリへ戻せる。
@@ -545,7 +547,9 @@ def build_admin_gmail_service():
     )
     if not service:
         raise RuntimeError("failed to build Gmail service for admin")
-    return service, (email or "admin@livingsupport-matsu.co.jp").lower()
+    from jarvis_personal_config import personal_value  # noqa: E402
+
+    return service, (email or personal_value("GMAIL_ADMIN_EMAIL")).lower()
 
 
 def mark_gmail_read_for_items(
@@ -563,6 +567,14 @@ def mark_gmail_read_for_items(
     skip = 0
     service = None
     for it in items:
+        # Macは保存前の候補(body)、GHAは保存行(original_body)を渡す。
+        original = it if "original_body" in it else {
+            "original_body": str(it.get("body") or ""),
+            "payload": body_metadata(str(it.get("body") or ""), truncated=bool(it.get("body_truncated"))),
+        }
+        if (it.get("kind") or "mail") == "mail" and not original_ready_for_slack(original):
+            skip += 1
+            continue
         gid = str(it.get("gmail_message_id") or "").strip()
         if not gid:
             skip += 1
@@ -607,7 +619,7 @@ def _header_map(payload: dict) -> dict[str, str]:
     return out
 
 
-def _extract_body(payload: dict, limit: int = 3500) -> str:
+def _extract_body(payload: dict, limit: int | None = None) -> str:
     def walk(part: dict) -> str:
         mime = (part.get("mimeType") or "").lower()
         body = part.get("body") or {}
@@ -632,7 +644,8 @@ def _extract_body(payload: dict, limit: int = 3500) -> str:
                 return ""
         return ""
 
-    return (walk(payload) or "")[:limit]
+    text = walk(payload) or ""
+    return text if limit is None else text[:limit]
 
 
 def _parse_internal_dt(ms: str) -> datetime | None:

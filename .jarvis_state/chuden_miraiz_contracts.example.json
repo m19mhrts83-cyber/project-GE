@@ -1,0 +1,35 @@
+{
+  "_note": "jarvis_chuden_miraiz_card_register.py の契約一覧の見本（架空の値）。実ファイルは同じ場所の chuden_miraiz_contracts.json（git 対象外）。先頭の契約が --contract 省略時の対象。",
+  "updated_at": "2026-01-01T00:00:00+09:00",
+  "contracts": [
+    {
+      "id": "sample_a_common",
+      "property": "見本アパートA",
+      "status": "pending_card_register",
+      "contract_holder": "山田太郎",
+      "contract_holder_kana": "ヤマダタロウ",
+      "customer_no": "0000000000000",
+      "supply_location": {
+        "postal_code": "000-0000",
+        "address": "見本県見本市見本町",
+        "banti": "１",
+        "facility_name": "見本アパートA"
+      }
+    },
+    {
+      "id": "sample_b_common",
+      "property": "見本ビルB",
+      "status": "cancelled_sample",
+      "cancel_reason": "見本: 共用部ではないため対象外",
+      "is_corporate": true,
+      "contract_holder": "株式会社見本",
+      "contract_holder_kana": "カブシキガイシャミホン",
+      "customer_no": "0000000000001",
+      "supply_location": {
+        "postal_code": "000-0001",
+        "banti": "２"
+      }
+    }
+  ],
+  "jarvis_actions_done": []
+}

@@ -1,0 +1,19 @@
+# 113 物件買進め確認係 — #deal-active に手で立てたスレッドと KURASHIFT 案件の紐付け（見本・値は空）
+#
+# 実値は公開リポに置かない。非公開リポ project-GE-private の config/deal_active_113_manual.yaml が正本（2026-12-21）。
+# scripts/kurashift_deal_active_113.py --link-manual が読む。探す順:
+#   DEAL_ACTIVE_MANUAL_PATH（config/personal.example.env）→ この checkout の config/deal_active_113_manual.yaml
+#   （Mac では private_data_sync.py restore が戻す）→ 非公開リポの clone。どれも無ければ空で続ける。
+#
+# 1件の書き方（キーだけ。値は自分の #deal-active のスレッドで書く）:
+#   - label:              # 人が読む名前
+#     ts: ""              # #deal-active の親メッセージの ts（例 "1234567890.123456"）
+#     posted_at: ""       # 親メッセージを立てた日（YYYY-MM-DD）
+#     match: []           # 案件の title/area にすべて入る語
+#     price_man:          # 価格（万円・±1 で照合。空なら見ない）
+#     deal_id:            # 候補が複数出たとき、ログの候補一覧から選んで書く（書けば match より優先）
+#     pick:               # newest = 同じ物件の重複登録のとき、作成日時が一番新しい案件に結ぶ
+#     skip:               # true = 案件に結ばない（相談の置き場など）
+# match の語がすべて入り、price_man も合う案件が「ちょうど1件」のときだけ結びつける。
+
+threads: []

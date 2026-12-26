@@ -11,8 +11,19 @@ def els_from_preview(path):
     for pn in sorted(d['text']['pages'], key=int):
         for e in d['text']['pages'][pn]:
             x, y, w, h = e['r']; yield int(pn), x, y, e['t']
+# pypdf 6.18.1 より前は visitor_text に渡る文字の位置（tm）が同じ行の2つ目以降で 0 になり、
+# 列が全部 kubun に寄る（#4062。6.13.0 で確認）。黙ってずれた行を作らないよう止める。
+MIN_PYPDF = (6, 18, 1)
+def pypdf_version_ok(ver):
+    nums = []
+    for part in ver.split(".")[:3]:
+        digits = re.match(r"\d+", part)
+        nums.append(int(digits.group()) if digits else 0)
+    return tuple(nums + [0] * (3 - len(nums))) >= MIN_PYPDF
 def els_from_pdf(path):
     import pypdf
+    if not pypdf_version_ok(pypdf.__version__):
+        raise RuntimeError(f"pypdf {pypdf.__version__} では位置がずれる。6.18.1 以上を入れる（pip install -U pypdf）")
     r = pypdf.PdfReader(path)
     for pn, page in enumerate(r.pages):
         out = []

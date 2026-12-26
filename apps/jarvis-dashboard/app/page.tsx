@@ -4,7 +4,6 @@ import Shell from "@/components/Shell";
 import { BandSkeleton, TodayQueueSkeleton } from "@/components/Skeletons";
 import HomeFocus from "@/components/home/HomeFocus";
 import HomeSyncBar from "@/components/home/HomeSyncBar";
-import HomePinBanner from "@/components/home/HomePinBanner";
 import HomeMqMonthClosePin from "@/components/home/HomeMqMonthClosePin";
 import HomePartnerBand from "@/components/home/HomePartnerBand";
 import HomeMetricsBand from "@/components/home/HomeMetricsBand";
@@ -148,10 +147,6 @@ export default async function HomePage() {
 
       <Suspense fallback={<TodayQueueSkeleton />}>
         <HomeFocus />
-      </Suspense>
-
-      <Suspense fallback={null}>
-        <HomePinBanner />
       </Suspense>
 
       <Suspense fallback={null}>

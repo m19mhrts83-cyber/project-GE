@@ -217,12 +217,12 @@ test('オプチャ検索・検索記録・運営の分析と字幕取込は gate
   assert.equal(failed.status, 503); assert.equal((await failed.text()).includes('upstream detail'), false);
 });
 
-// 12/9 松野さん「まだ全体適用は待って。目黒さんたちへ」: チャットの根拠から融資情報1・2を外す・注意書きは管理者の役割（運営・松野さん）だけ。
-test('loan_policy follows the server role: staff get it, members do not, and the browser cannot forge it', async () => {
+// 12/15 全員へ（12/9〜12/14 は管理者の役割だけだった）: チャットの根拠から融資情報1・2を外す・注意書きは会員にも出す。
+test('loan_policy is on for every member and the browser cannot forge it', async () => {
   const s = setup();
   s.d.featureFlags = async () => [];
   const features = async uid => (await (await s.handler(req('/features', await s.login(uid), undefined, 'GET'))).json()).features;
-  assert.deepEqual(await features('u'), {});
+  assert.deepEqual(await features('u'), { loan_policy: { members: true } });
   assert.deepEqual(await features('a'), { loan_policy: { members: true } });
   assert.deepEqual(await features('m'), { loan_policy: { members: true } });
   // 12/10 運営「一旦はAで」: 検索タブの一覧には誰にでも融資情報1・2も出す。画面からの loan_policy は通さない。

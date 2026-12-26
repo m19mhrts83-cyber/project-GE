@@ -1,5 +1,6 @@
 # ブラウザ自動操作（日能研・銀行などログイン後の情報取得）
 # Python 3.12+ で stdlib の distutils が消えたため、undetected-chromedriver の import に必要
+# （distutils.version.LooseVersion を setuptools の写しから読む。82.0.1・84.2.1 で確認。上限は付けない。pkg_resources は使わない）
 setuptools>=69.0.0
 playwright>=1.40.0
 playwright-stealth>=2.0.0
