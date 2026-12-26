@@ -18,7 +18,7 @@ export function roundMan(man: number | null | undefined): number {
   if (man == null || man === ("" as unknown)) return 0;
   const n = Number(man);
   if (!Number.isFinite(n)) return 0;
-  return Math.round(n);
+  return Math.round(n) || 0; // -0 を出さない
 }
 
 export function yenToManOrNull(

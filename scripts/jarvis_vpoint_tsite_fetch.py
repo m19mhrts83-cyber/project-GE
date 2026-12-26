@@ -33,7 +33,7 @@ from playwright.sync_api import Page, sync_playwright
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from car_loan.chrome_cdp import CHROME, cdp_ready, start_cdp_chrome  # noqa: E402
+from car_loan.chrome_cdp import CHROME, cdp_ready, start_cdp_chrome, stop_cdp_chrome  # noqa: E402
 from car_loan.env_state import ENV_FILE, load_env  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
@@ -62,12 +62,34 @@ def now_iso() -> str:
     return datetime.now(JST).isoformat(timespec="seconds")
 
 
+# 画面が消えている（蓋を閉じた）Mac では、専用プロファイルの Chrome が描画フレームを1枚も出さないことがある。
+# その状態ではスクショが時間切れになり、mouse.wheel は上限なしで返ってこない（2026-12-24 の失敗）。
+FRAME_PROBE_JS = """() => Promise.race([
+  new Promise(r => requestAnimationFrame(() => r(true))),
+  new Promise(r => setTimeout(() => r(false), 4000)),
+])"""
+SHOT_TIMEOUT_MS = 10000
+
+
+def _step(name: str) -> None:
+    """今どの段か。時間切れの時に包み役（scheduled）が最後の段をログに出す。値は書かない。"""
+    print(f"📎 段: {name}", flush=True)
+
+
+def frames_alive(page: Page) -> bool:
+    try:
+        return bool(page.evaluate(FRAME_PROBE_JS))
+    except Exception:
+        return False
+
+
 def _shot(page: Page, name: str) -> None:
+    _step(name)
     SHOT_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(JST).strftime("%Y%m%d_%H%M%S")
     path = SHOT_DIR / f"{stamp}_{name}.png"
     try:
-        page.screenshot(path=str(path), full_page=True)
+        page.screenshot(path=str(path), full_page=True, timeout=SHOT_TIMEOUT_MS)
         print(f"📎 screenshot: {path}")
     except Exception as e:
         print(f"⚠️ shot {name}: {e}")
@@ -418,6 +440,21 @@ def _do_email_otp(page: Page) -> None:
     _shot(page, "after_otp")
 
 
+def history_row_count(text: str) -> int:
+    """日付だけの行で始まる履歴の行数（『有効期限:2099/01/31』は数えない）。"""
+    return len(re.findall(r"^20\d{2}/\d{1,2}/\d{1,2}", text, re.M))
+
+
+def wait_history_rows(page: Page, timeout_sec: float = 15) -> bool:
+    end = time.time() + timeout_sec
+    while True:
+        if history_row_count(_body(page, 20000)):
+            return True
+        if time.time() >= end:
+            return False
+        time.sleep(1)
+
+
 def login_and_scrape(page: Page, vid: str) -> dict[str, Any]:
     page.goto(MYPAGE, wait_until="domcontentloaded", timeout=90000)
     time.sleep(2)
@@ -471,30 +508,15 @@ def login_and_scrape(page: Page, vid: str) -> dict[str, Any]:
                 f"ログイン未完了のままです url={page.url} snip={body[:200]!r}"
             )
 
-    # 履歴タブへ
-    for url in (
-        "https://mypage.tsite.jp/#point-history-tab/",
-        "https://mypage.tsite.jp/",
-    ):
-        try:
-            page.goto(url, wait_until="domcontentloaded", timeout=90000)
-            time.sleep(3)
-        except Exception:
-            continue
-        for pat in (r"ポイント履歴", r"履歴"):
-            loc = page.locator("a,button,div,span").filter(has_text=re.compile(pat))
-            if loc.count():
-                try:
-                    loc.first.click(timeout=3000)
-                    time.sleep(2)
-                except Exception:
-                    pass
-        body = _body(page, 8000)
-        if re.search(r"ポイント|獲得|利用|積立", body) and len(body) > 200:
-            break
+    # 履歴はマイページを開いた時点で既定のタブに出ている。#point-history-tab/ へ移ると、
+    # どのタブも選ばれず行が消える（2026-12-25 実画面で確認）ので、移動もタブのクリックもしない
+    _step("history_tab")
+    if not wait_history_rows(page):
+        page.goto(MYPAGE, wait_until="domcontentloaded", timeout=90000)
+        wait_history_rows(page)
     time.sleep(2)
     for _ in range(10):
-        page.mouse.wheel(0, 1800)
+        page.evaluate("() => window.scrollBy(0, 1800)")
         time.sleep(0.35)
     time.sleep(1)
     _shot(page, "history")
@@ -558,10 +580,21 @@ def login_and_scrape(page: Page, vid: str) -> dict[str, Any]:
         "balance_pt": dom.get("balance_pt") or parsed_fallback.get("balance_pt"),
         "key_entries": interesting[:80] or (parsed_fallback.get("key_entries") or []),
         "raw_line_count": len(rows) or parsed_fallback.get("raw_line_count"),
+        "history_rows": len(rows),
         "page_url": page.url,
         "body_snip": re.sub(r"\d{6,}", "****", body[:2000]),
     }
     return parsed
+
+
+def _open_cdp_page(p: Any, *, headless: bool) -> Page:
+    _step("chrome_headless" if headless else "chrome")
+    start_cdp_chrome(CDP_PORT, PROFILE, MYPAGE, headless=headless)
+    if not cdp_ready(CDP_PORT):
+        raise RuntimeError(f"CDP {CDP_PORT} not ready")
+    browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{CDP_PORT}")
+    ctx = browser.contexts[0] if browser.contexts else browser.new_context()
+    return ctx.pages[0] if ctx.pages else ctx.new_page()
 
 
 def run(*, headless: bool) -> dict[str, Any]:
@@ -583,12 +616,14 @@ def run(*, headless: bool) -> dict[str, Any]:
                 ctx.close()
                 browser.close()
 
-        start_cdp_chrome(CDP_PORT, PROFILE, MYPAGE)
-        if not cdp_ready(CDP_PORT):
-            raise RuntimeError(f"CDP {CDP_PORT} not ready")
-        browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{CDP_PORT}")
-        ctx = browser.contexts[0] if browser.contexts else browser.new_context()
-        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        page = _open_cdp_page(p, headless=False)
+        if not frames_alive(page):
+            # 同じプロファイル（ログイン済みの状態）のまま、画面なしで起動し直す
+            print("📎 描画フレームが出ません（画面が消えている等）→ 画面なしで起動し直します")
+            stop_cdp_chrome(PROFILE, CDP_PORT, force=False)
+            page = _open_cdp_page(p, headless=True)
+            if not frames_alive(page):
+                raise RuntimeError("Chrome の描画フレームが出ません（画面なしの起動でも同じ）")
         return login_and_scrape(page, vid)
 
 
@@ -602,6 +637,7 @@ def save_history(parsed: dict[str, Any]) -> Path:
         "page_url": parsed.get("page_url"),
         "key_entries": parsed.get("key_entries") or [],
         "raw_line_count": parsed.get("raw_line_count"),
+        "history_rows": parsed.get("history_rows"),
     }
     path.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"✅ wrote {path} entries={len(out['key_entries'])} balance={out.get('balance_pt')}")
@@ -617,13 +653,12 @@ def main() -> int:
     except Exception as e:
         print(f"⚠️ Tサイト取得失敗: {e}", file=sys.stderr)
         return 1
+    if not parsed.get("history_rows"):
+        # 残高だけ取れても成功にしない。空の履歴を保存すると、定例が新しい履歴と読み違える
+        print("⚠️ 履歴の行が0件です。保存しません（スクショ確認）", file=sys.stderr)
+        return 2
     path = save_history(parsed)
     print(json.dumps({"path": str(path), "balance_pt": parsed.get("balance_pt"), "n": len(parsed.get("key_entries") or [])}, ensure_ascii=False))
-    if not parsed.get("key_entries") and not parsed.get("balance_pt"):
-        print("⚠️ 履歴・残高をパースできませんでした（スクショ確認）", file=sys.stderr)
-        snip = (parsed.get("body_snip") or "")[:800]
-        print(snip)
-        return 2
     return 0
 
 

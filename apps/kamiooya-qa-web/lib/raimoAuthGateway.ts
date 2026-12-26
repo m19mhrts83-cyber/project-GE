@@ -4,10 +4,12 @@ import {loanPolicyFor} from './loanForum.ts';
 import {parseFeedback, feedbackRow} from './answerFeedback.ts';
 import {feedbackMetaColumns, type AnswerMeta} from './answerMeta.ts';
 import {changeLogAdminFor,publicChangeLog} from './changeLog.ts';
+import {PROMPT_LIBRARY_FEATURE,publicPromptLibrary} from './promptLibrary.ts';
+import {PROMPT_LIBRARY_ENTRIES} from './promptLibraryData.ts';
 import {findTroubledChats, summarizeSignals, SIGNAL_LABELS} from './conversationSignals.ts';
 import {parseSourceClick, sourceClickRow, summarizeSourceClicks} from './sourceClicks.ts';
 import {matchPending} from './rosterMatch.ts';
-import {applicationKey,accessView,isStopped,matchApplications,monthlyStats,STOPPED_MESSAGE,type ApplicationEntry} from './applicationAccess.ts';
+import {applicationKey,accessView,isStopped,matchApplications,monthlyStats,STOPPED_MESSAGE,type ApplicationEntry,type AutoApproveInput} from './applicationAccess.ts';
 import {parseThemeDecision, shapeRound, decisionRow, rebuildState, REBUILD_DAILY_LIMIT} from './rankingThemes.ts';
 import {shapeOpenchatRound} from './openchatRanking.ts';
 // Shared gateway: the production adapter supplies persistent sessions and live membership checks.
@@ -39,11 +41,13 @@ export type GatewayDependencies = {
   // 申込シート（案A、12/9）の照合結果。キーは lib/applicationAccess.ts の applicationKey（会員番号＋メール）。
   application?: {
     entries(keys: string[]): Promise<Map<string, ApplicationEntry>>;
-    stats(): Promise<{ rows: ApplicationEntry[]; meta: { synced_at?: string | null; row_count?: number | null } | null }>;
+    stats(): Promise<{ rows: ApplicationEntry[]; meta: { synced_at?: string | null; row_count?: number | null } | null; auto?: AutoApproveInput | null }>;
   };
   saveFeedback?(row: Record<string, unknown>): Promise<void>;
   answerMeta?(userId: string, chatId: string, answer: string): Promise<AnswerMeta | null>;
   listChangeLog?(opts?:{admin:boolean}): Promise<unknown[]>;
+  // プロンプト集の中身（テストで差し替える用。無ければ lib/promptLibraryData.ts）
+  promptLibrary?(): Promise<unknown>;
   listFeedback?(): Promise<unknown[]>;
   saveSourceClick?(row: Record<string, unknown>): Promise<void>;
   listSourceClicks?(): Promise<unknown[]>;
@@ -204,6 +208,13 @@ export function createRaimoAuthGateway(d: GatewayDependencies) {
         const admin=changeLogAdminFor(user.role);
         return json({entries:publicChangeLog(await d.listChangeLog({admin}) as any[],{admin})});
       }
+      // プロンプト集（12/21）。スイッチ prompt_library が見える人だけ（最初は松野さんだけ）。中身は lib/promptLibraryData.ts。AI は呼ばない。
+      if(path==='/prompt-library' && req.method==='GET'){
+        let flags:FeatureFlag[]=[];
+        try{flags=d.featureFlags?await d.featureFlags():[];}catch{flags=[];}
+        requireFeature(Array.isArray(flags)?flags:[],PROMPT_LIBRARY_FEATURE,{id:user.id,email:user.email,role:user.role});
+        return json({entries:publicPromptLibrary(d.promptLibrary?await d.promptLibrary():PROMPT_LIBRARY_ENTRIES)});
+      }
       // (2) 回答の評価。スイッチで見えない人には「無い」と同じ 404。本文はサーバーが本人のチャットから引く。
       if(path==='/answer-feedback' && req.method==='POST'){
         let flags:FeatureFlag[]=[];
@@ -260,7 +271,7 @@ export function createRaimoAuthGateway(d: GatewayDependencies) {
         if(!['admin','master_admin'].includes(user.role))return json({error:'forbidden'},403);
         if(!d.application)return json({error:'feature_not_available'},404);
         const st=await d.application.stats();
-        return json(monthlyStats(st.rows,st.meta,now()));
+        return json(monthlyStats(st.rows,st.meta,now(),st.auto));
       }
       // (4) 質問ランキング＋講座テーマ案（運営分析）。管理者で、かつスイッチ ranking_themes で見える人だけ。
       if((path==='/admin/ranking-themes/list'||path==='/admin/ranking-themes/decide'||path==='/admin/ranking-themes/rebuild') && req.method==='POST'){

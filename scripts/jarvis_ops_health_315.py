@@ -25,10 +25,12 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from jarvis_ops_health_315_sources import collect, collection_result
+from jarvis_personal_config import personal_value
 
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
-PYTHON_MAC = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
+# 収集用の Python。JARVIS_PYTHON_MAC（任意・config/personal.example.env）が無ければ、家の標準の置き場（ホーム直下）
+PYTHON_MAC = Path(personal_value("JARVIS_PYTHON_MAC") or str(Path.home() / "selenium_env" / "venv" / "bin" / "python"))
 LOG_DIR = (
     REPO
     / "docs"
@@ -718,7 +720,7 @@ def main() -> int:
             "決めてほしいこと: 保存済み結果の確認／QR再ログイン／WeStudy再実行／Gmail再同意の要否\n\n"
             "次: 人判断のみ\n"
             "担当メモ: #ops の315点検とログを確認\n"
-            "橋渡し: 松野が了承したら、担当へ一声"
+            "橋渡し: オーナーが了承したら、担当へ一声"
         )
         crc = post_slack("consult", consult)
         if crc != 0 and rc == 0:

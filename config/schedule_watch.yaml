@@ -21,11 +21,15 @@ judge:
 # ---- 収集 ----
 collect:
   # 差し替え: launchd のラベルの頭（これで始まる物だけ集める）
-  launchd_prefix: "com.matsunoma."
+  launchd_prefix: "${SCHEDULE_WATCH_LAUNCHD_PREFIX}"
   # GitHub は呼びすぎない（分）。この間は前回の結果を使う
   gha_min_interval_min: 55
   # 定時として数える GitHub の起動の種類（PR・push での起動は定時ではない）
   gha_events: [schedule, workflow_dispatch, workflow_run, repository_dispatch]
+  # 別のリポ（非公開リポ等）で動く GitHub の定時。予定（cron・UTC）はこちらに写しておく（向こうを変えたらここも直す）
+  # 差し替え: リポの名前
+  gha_other_repos:
+    - { file: "supabase-nightly-backup.yml", repo: "m19mhrts83-cyber/project-GE-private", cron: "5 18 * * *" }
   # 前回の収集からこの分数より空いたら「Mac が寝ていた」とみて、間隔で動く launchd の止まり判定を1周だけ待つ
   resume_gap_min: 90
   # 日ごとの控えを残す日数（Mac の状態ファイル）
@@ -80,6 +84,8 @@ owners:
     - { match: "jarvis.partner-111-night", room: "100", owner: "111" }
     - { match: "jarvis.line-export-poll", room: "100" }
     - { match: "jarvis.property-gate-114", room: "100", owner: "114" }
+    - { match: "jarvis.repair-summary-115", room: "100", owner: "115" }
+    - { match: "jarvis.demand-persona-513", room: "500", owner: "513" }
     - { match: "line.openchat.*", room: "100" }
     - { match: "jarvis.openchat-*", room: "100" }
     - { match: "jarvis.comm-hub-*", room: "100" }
@@ -121,6 +127,7 @@ owners:
     - { match: "jarvis.bedtime-notice", room: "000" }
     - { match: "jarvis.private-backup", room: "000" }
     - { match: "jarvis.repo-mirror", room: "000" }
+    - { match: "jarvis.mac-onedrive-backup", room: "000" }
     - { match: "jarvis.ms-graph-refresh-gha-sync", room: "000" }
     - { match: "jarvis.relogin-listener", room: "000" }
     - { match: "jarvis.open-chrome-local", room: "000" }
@@ -148,8 +155,10 @@ owners:
 # interval_min: 60  … 予定を読めない定時の間隔（分）
 overrides:
   # 家族会議の週まとめ: その日の録音が無い週は「空振り」（zero）で終える。失敗でも 🟡 でもない（2026-12-12 松野さん）
-  "launchd:matsunoma.friday.family-meeting-weekly": { zero_ok: true }
-  "launchd:matsunoma.friday.family-meeting-weekly-retry": { zero_ok: true }
+  # 定時ID は launchd のラベルから launchd_prefix を外した残り（収集と同じ作り方。個人の頭は付けない）。
+  # 715 が書く心拍も同じ ID（scripts/friday_family_meeting_weekly.py の WATCH_JOB_IDS）。
+  "launchd:friday.family-meeting-weekly": { zero_ok: true }
+  "launchd:friday.family-meeting-weekly-retry": { zero_ok: true }
 
 # ---- 外のサービスで動く定時 ----
 # こちらからは集められないので、何も書かれていない間は ⚪見張りなし で画面に出す。

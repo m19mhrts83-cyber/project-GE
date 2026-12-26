@@ -59,7 +59,7 @@ export function taxOnPretax(
 ): SourcedAmount {
   if (pretax == null) return sourced(null, null);
   if (pretax <= 0) return sourced(0, "derived", `税率${rate}・赤字は0`);
-  return sourced(Math.round(pretax * rate), "derived", `税率${rate}`);
+  return sourced(pretax * rate, "derived", `税率${rate}`);
 }
 
 export function afterTax(
@@ -142,9 +142,10 @@ export function currentLiab(
 
 export function fixedLiab(
   ltLoan: number | null,
-  deposits: number | null
+  deposits: number | null,
+  officerLoan: number | null = null
 ): SourcedAmount {
-  const man = sumMan([ltLoan, deposits]);
+  const man = sumMan([ltLoan, deposits, officerLoan]);
   return sourced(man, man == null ? null : "derived");
 }
 
@@ -157,8 +158,8 @@ export function totalLiab(
 }
 
 /**
- * 資本側をバランスさせる簡易法。
- * capital / retained が両方 null のとき、資産−負債を retained に載せる（推定）。
+ * 資本側。差額で利益剰余金を作らない（差額で置くのは月次 BS の期首の1回だけ）。
+ * 資本と利益剰余金がそろわない時は、純資産＝資産−負債だけを出し、内訳は空のまま。
  */
 export function balanceEquity(args: {
   totalAssets: number | null;
@@ -170,38 +171,25 @@ export function balanceEquity(args: {
   retained: SourcedAmount;
   equity: SourcedAmount;
   totalLiabEquity: SourcedAmount;
+  diffMan: number | null;
   balanced: boolean;
 } {
-  const { totalAssets: ta, totalLiab: tl } = args;
-  let capital = args.capital;
-  let retained = args.retained;
-  let estimated = false;
-
-  if (ta != null && tl != null && capital == null && retained == null) {
-    retained = ta - tl;
-    estimated = true;
-  }
-
-  const equityMan = sumMan([capital, retained]);
-  const totalLe = sumMan([tl, equityMan]);
-  const balanced =
-    ta != null &&
-    totalLe != null &&
-    Math.abs(ta - totalLe) <= 1;
-
+  const { totalAssets: ta, totalLiab: tl, capital, retained } = args;
+  const known = capital != null && retained != null;
+  const equityMan = known ? capital + retained : ta != null && tl != null ? ta - tl : null;
+  const totalLe = known ? sumMan([tl, equityMan]) : null;
+  const diffMan = ta != null && totalLe != null ? ta - totalLe : null;
   return {
-    capital: sourced(
-      capital,
-      capital == null ? null : estimated ? "estimated" : "override"
+    capital: sourced(capital, "override"),
+    retained: sourced(retained, "override"),
+    equity: sourced(
+      equityMan,
+      known ? "derived" : "estimated",
+      known ? undefined : "資産−負債（内訳は未確認）"
     ),
-    retained: sourced(
-      retained,
-      retained == null ? null : estimated ? "estimated" : "override",
-      estimated ? "資産−負債（推定）" : undefined
-    ),
-    equity: sourced(equityMan, equityMan == null ? null : "derived"),
-    totalLiabEquity: sourced(totalLe, totalLe == null ? null : "derived"),
-    balanced,
+    totalLiabEquity: sourced(totalLe, "derived"),
+    diffMan,
+    balanced: diffMan == null || Math.abs(diffMan) < 0.00005,
   };
 }
 
@@ -232,19 +220,19 @@ export function debtPaybackYears(
   return fixedLiabilities / cf;
 }
 
-/** ROI = 年CF / 資本（Excel: CF/資本金側） */
-export function roiOnEquity(
+/** ROI = 年CF / 資本金（ゼミ・過去の Excel と同じ） */
+export function roiOnCapital(
   cf: number | null,
-  equity: number | null
+  capital: number | null
 ): number | null {
-  if (cf == null || equity == null || equity <= 0) return null;
-  return cf / equity;
+  if (cf == null || capital == null || capital <= 0) return null;
+  return cf / capital;
 }
 
 export function computeRatios(
   bs: Pick<
     ReBsColumn,
-    "totalAssets" | "equity" | "currentAssets" | "currentLiab" | "fixedLiab"
+    "totalAssets" | "equity" | "capital" | "currentAssets" | "currentLiab" | "fixedLiab"
   >,
   cf: number | null
 ): RePlRatios {
@@ -252,40 +240,41 @@ export function computeRatios(
     equityRatio: equityRatio(bs.equity.man, bs.totalAssets.man),
     currentRatio: currentRatio(bs.currentAssets.man, bs.currentLiab.man),
     debtPaybackYears: debtPaybackYears(bs.fixedLiab.man, cf),
-    roi: roiOnEquity(cf, bs.equity.man),
+    roi: roiOnCapital(cf, bs.capital.man),
   };
 }
 
-/** 定額償却（年）= 取得簿価 / 耐用年数。経過年で残存は別途 */
+/** 定額償却（年・万円）= 取得簿価 / 耐用年数 */
 export function straightLineDepMan(
   bookYen: number | null | undefined,
   years: number | null | undefined
 ): number | null {
   if (bookYen == null || years == null || years <= 0) return null;
-  return Math.round(bookYen / years / 10_000);
+  return bookYen / years / 10_000;
 }
 
 /**
- * 期末簿価（万円）= max(0, 取得 − 年償却 × 経過年)
- * elapsedYears は取得日から対象年末までの経過（端数切り捨て）
+ * 月割りの償却。買った月から数え、PL の額と BS の減り方を同じにする。
+ * bookIsNet: 簿価がすでに base 時点の残り（その月の分まで償却済み）の時
  */
-export function netBookMan(
-  bookYen: number | null | undefined,
-  years: number | null | undefined,
-  elapsedYears: number
-): number | null {
-  if (bookYen == null) return null;
-  const depYear = straightLineDepMan(bookYen, years);
-  if (depYear == null || years == null) return Math.round(bookYen / 10_000);
-  const elapsed = Math.max(0, Math.min(elapsedYears, years));
-  return Math.max(0, Math.round(bookYen / 10_000) - depYear * elapsed);
-}
-
-export function yearsElapsed(acquired: string, asOfYear: number): number {
-  const m = acquired.match(/^(\d{4})/);
-  if (!m) return 0;
-  const y = Number(m[1]);
-  return Math.max(0, asOfYear - y);
+export function depreciationForYear(args: {
+  bookYen: number | null | undefined;
+  annualYen: number | null | undefined;
+  base: string;
+  bookIsNet?: boolean;
+  year: number;
+}): { depMan: number | null; netMan: number | null } {
+  const { bookYen, annualYen, base, bookIsNet, year } = args;
+  if (bookYen == null) return { depMan: null, netMan: null };
+  const [y, m] = base.split("-").map(Number);
+  const monthsAt = (yy: number) =>
+    Math.max(0, (yy - y!) * 12 + (12 - m!) + (bookIsNet ? 0 : 1));
+  const acc = (yy: number) =>
+    Math.min(Math.max(0, bookYen - 1), Math.round(((annualYen ?? 0) * monthsAt(yy)) / 12));
+  return {
+    depMan: annualYen == null ? null : (acc(year) - acc(year - 1)) / 10_000,
+    netMan: (bookYen - acc(year)) / 10_000,
+  };
 }
 
 export function emptyPlColumn(
@@ -338,7 +327,7 @@ export function finalizePlColumn(col: RePlColumn, taxRate: number): RePlColumn {
   );
   const tax = taxOnPretax(pretax.man, taxRate);
   const after = afterTax(pretax.man, tax.man);
-  const taxPaid = col.taxPaid.man != null ? col.taxPaid : sourced(0, "estimated", "初回は0");
+  const taxPaid = col.taxPaid.man != null ? col.taxPaid : sourced(0, "estimated", "支払いの明細なし");
   const cf = cashFlowBridge({
     afterTax: after.man,
     depreciation: depreciation.man,

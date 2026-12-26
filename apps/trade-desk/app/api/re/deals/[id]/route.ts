@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 import { parseDecisionNote } from "@/lib/kurashiftDecision";
+import { recordDealStage } from "@/lib/reDealStage";
 
 type Action =
   | "confirm"
@@ -185,6 +186,28 @@ export async function POST(
       decided_by: user.email ?? user.id,
     },
   });
+
+  // 段階（依頼デッキ）。失敗しても本来の処理（status 更新・イベント）は止めない
+  // 内見・買付は status が実際にそうなった時だけ（融資以降からは戻さない）
+  const stageTo =
+    action === "pass"
+      ? "passed"
+      : action === "set_viewing" && status === "viewing"
+        ? "viewing"
+        : action === "set_offer" && status === "offer"
+          ? "offer"
+          : null;
+  if (stageTo) {
+    try {
+      const sres = await recordDealStage(supabase, id, stageTo, {
+        actor: `owner:${user.email ?? user.id}`,
+        note: `button:${action}`,
+      });
+      if (!sres.ok) console.warn("deal_stage skipped:", sres.error);
+    } catch (e) {
+      console.warn("deal_stage failed:", e instanceof Error ? e.message : String(e));
+    }
+  }
 
   // 取込時に既読済みが本線。確認／対象外は未既読の残りだけキュー。
   let mark_read_queued = false;

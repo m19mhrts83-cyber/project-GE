@@ -126,6 +126,8 @@
 書き出し: `【報告】312 Todoist起票整理`／`【相談】312 Todoist起票整理`  
 `#consult` 末尾（L2・要判断時）: `次: …` ＋ `担当メモ` ＋ `橋渡し`（[`38_`](../../38_Slack書き出し_FRIDAY_Jarvis_20261018.md)）
 
+受け渡しの正本は [`78_受け渡し体制`](../../78_受け渡し体制_20261222.md)（2026-12-22）。窓口は大佐（不在時は番頭さん）。依頼・進捗は #ai-hub の同じ案件スレッドで案件ID・担当・次の手をそろえる。状態は既存Supabase表、添付・長文はDrive。
+
 ## 6. 成果物の置き場
 
 - このフォルダ: `logs/`／`flow.md`
@@ -157,6 +159,14 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
 ## 8. 改善ログ
 
+### 個人設定の受け渡し（2026-12-14）
+
+- `jarvis_todoist_312_collect.py` の Slack 本人・チャンネル・ワークスペースと Gmail アカウントは `config/personal.example.env` の変数で設定する。実値は非公開 env に置く。名前を使う既存の判定・文面は今回の対象外。
+- 環境変数が空・未設定なら `scripts/jarvis_personal_config.py` が `JARVIS_ENV_FILE` → 作業リポの `.env.jarvis_private` → ホーム配下 `git-repos/.env.jarvis_private` の順に読む。値の実行・出力はしない。設定が無い collect は API 取得前に変数名だけを示して停止する。
+- GHA `todoist-312-collect.yml` は同名のリポジトリ Secrets を渡す。Mac の既存値も非公開 env に退避し、公開コードに実値の既定値を残さない。
+- 定時監視の `config/schedule_watch.yaml` は `SCHEDULE_WATCH_LAUNCHD_PREFIX` を読む（`SCHEDULE_WATCH_FAMILY_JOB_PREFIX` は 2026-12-22 から使わない。家族週次の定時ID は頭を外した残りで固定）。空なら同じ非公開 env に戻り、どこにも無ければ設定不足として止める（全定時を誤収集しない）。
+- 掃除スキルの引き渡し前提・必要な物は `.agents/skills/todoist-batch-sweep/SKILL.md` の2節を参照。
+
 | 日付 | 変更 |
 |---|---|
 | 2026-10-09 | ビルダー構成に合わせ候補フォルダ作成（ID 312） |
@@ -179,3 +189,26 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-11-23 | 今週の9件に**判断の重さ**（すぐ決まる／じっくり／未判別）を足す（松野さん依頼）。基準は `config/todoist_weekly_weight.yaml`（AI は呼ばない・手がかりは proposed、週1レビューで足し引き）。おすすめは「じっくりは週1件・**火・金のじっくり枠**に同じ件の1回目・2回目」「すぐ決まるは月→水→金に前倒し」。9件の上限は枠の2回を含めて数える（月水金は7件まで）。2件目以降のじっくりは翌週以降の候補へ（理由を表示・締切がこの週の件は例外で月水金へ）。枠には社員1名のフロー磨き込みも入れられる（社員は本人が決める＝`deep_frame.staff_by_week` か /week。Todoist には起票しない）。11/23 の週は 317 コメント拾い。基準が読めない時は全件 未判別・バランスなし（基準なしとは扱わない）。判断ログに `payload.weight`／`weights`、枠は target_type=`weekly_deep_frame` |
 | 2026-11-23 | 今週の9件の候補に 318 Todoist消化係の ③（本人の操作が要る）を足す入口: `sync_meta.todoist_318_weekly_handoff`（318 が `--publish` した時だけ・8日より古いものは使わない）。🤖 の件でも候補に入り、理由「318: 本人の操作が要る」＋点数 +20。キーが無ければ従来どおり（`jarvis_todoist_weekly_pick.build_snapshot(handoff=…)`） |
 | 2026-11-22 | `todoist_312_digest.json` の最終まとめ時刻が 10/21 で止まって見えた件: 旧 digest の状態ファイルで本線は GHA。ローカル週次（`weekly_pick`）の成功時に `last_run_at`／`last_digest_at` を書くようにした。生存の判断は GHA 実行履歴（315-B） |
+
+### 正常な候補相談の色（2026-12-19）
+
+- collect が候補を正常に保存して Nody の判断を待つ相談は、明示的に黄（判断待ち）を付ける。相談があるだけで稼働不良の赤にしない。停止判定は315-Bが collect の成功履歴と更新周期（最大80時間）で行う。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- Slack の本人・チャンネル・ワークスペース … 変数 `SLACK_OWNER_USER_ID`・`SLACK_CHANNEL_CONSULT`・`SLACK_CHANNEL_AI_HUB`・`SLACK_CHANNEL_REPORT`・`SLACK_WORKSPACE_DOMAIN`
+- Gmail のリンク先 … 変数 `GMAIL_ADMIN_EMAIL`・`GMAIL_ESTATE_EMAIL`
+- 起票先のプロジェクト・拾う語 … `config/todoist_projects.yaml`・`config/todoist_extract_signals.yaml`
+- 拾い漏れを見るフォルダ … 変数 `YORITOORI_BASE_PATH`
+- コメントの名乗り … 変数 `TODOIST_312_AUTHOR`（見本ファイルには未掲載）
+- まだ変数になっていない所 … `scripts/jarvis_todoist_312_collect.py` の判定・文面に本人の呼び名が残る
+- 起票してよいかを決める人 … 候補ごとの了承が前提。相手の決まりに合わせる
+
+## 入れる物の一覧
+
+- Python 3.11 以上と `supabase`（拾い漏れの点検で使う）
+- Todoist の API トークン（`TODOIST_API_TOKEN`）・Slack の Bot（`SLACK_BOT_TOKEN`）と Webhook・Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）
+- GHA の定時: `.github/workflows/todoist-312-collect.yml`（月・水・金 20:30 に集め、日中30分ごとに反映）
+- 候補を見て決める画面 Nody（`apps/loopware`。入場の鍵 `LOOPWARE_ACCESS_KEY`）

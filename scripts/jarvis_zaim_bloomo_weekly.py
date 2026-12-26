@@ -183,8 +183,9 @@ def mark_sync_meta_bloomo_zaim_ok(*, reason: str) -> None:
         .eq("key", "portfolio_weekly_summary")
         .maybe_single()
         .execute()
-        .data
     )
+    # maybe_single は 0 件のとき応答そのものが None（supabase 2.31〜2.34 共通）
+    row = row.data if row is not None else None
     if not row or not row.get("value"):
         print("# heal-meta skip: no portfolio_weekly_summary")
         return

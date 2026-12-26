@@ -846,7 +846,11 @@ def fingerprint_index(sb: Any) -> dict[str, str]:
 
     保存済みの property_fingerprint を優先し、無い行は同じ関数で算出。重複統合で負けた行（duplicate_of）は除く。
     """
-    from jarvis_kurashift_re_deal_dedupe_merge import deal_fingerprint, fetch_all_deals
+    from jarvis_kurashift_re_deal_dedupe_merge import (
+        current_fingerprint,
+        deal_fingerprint,
+        fetch_all_deals,
+    )
 
     index: dict[str, str] = {}
     for d in fetch_all_deals(sb):
@@ -857,6 +861,8 @@ def fingerprint_index(sb: Any) -> dict[str, str]:
         if fp.startswith("id:"):
             continue
         index.setdefault(fp, str(d.get("id")))
+        # 価格の直しの前に付いた指紋の行は、今の価格の指紋でも引けるようにする（アイテム613）
+        index.setdefault(current_fingerprint(d), str(d.get("id")))
     return index
 
 
@@ -996,6 +1002,13 @@ def kurashift_upsert(sb: Any, row: dict[str, Any], index: dict[str, str] | None,
             insert_deal_event(sb, deal_id=deal_id, event_type="created", actor="jarvis",
                               summary="取込: 117 物件調査代行（source=orca）", to_status="info",
                               payload={"source": "orca", "agent": "117"})
+            try:  # 段階（依頼デッキ）: 新しい物件だけ candidate。失敗しても取込を止めない
+                from jarvis_deal_stage import safe_set_stage
+
+                safe_set_stage(deal_id, "candidate", actor="jarvis_property_research_117",
+                               run_id=(row["summary_json"].get("research_117") or {}).get("run_id"))
+            except Exception as e:  # noqa: BLE001
+                print(f"# deal_stage import/書き込み失敗: {type(e).__name__}")
     back = sb.table(DEALS_TABLE).select("*").eq("id", deal_id).limit(1).execute() if deal_id else None
     got = (back.data or [None])[0] if back is not None else None
     return {"op": op, "ok": _readback_ok(got, row), "deal_id": deal_id, "deal": got}

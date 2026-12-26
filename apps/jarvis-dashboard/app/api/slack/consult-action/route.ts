@@ -11,6 +11,7 @@ import {
   tokenOk,
 } from "@/lib/propertyGateAction";
 import { handleConsultActionGet } from "@/lib/consultActionLink";
+import { gateReplaceBlocks } from "@/lib/gateCardReplace";
 import {
   extractVrModalBody,
   handleVrBlockAction,
@@ -37,6 +38,8 @@ import {
   parseMaModalMeta,
 } from "@/lib/mailActionSlackInteract";
 import { MA_FULL_CALLBACK } from "@/lib/maFullTextView";
+import { MA_DIO_REVISE_BLOCK, MA_DIO_REVISE_CALLBACK, dioReviseNoteOf, parseDioReviseMeta } from "@/lib/maDioRequest";
+import { handleMaDioReviseSubmit } from "@/lib/maDioSlack";
 import { parseT313ButtonValue } from "@/lib/todoist313SlackAction";
 import { handleT313BlockAction } from "@/lib/todoist313SlackInteract";
 import { parseT312ButtonValue } from "@/lib/todoist312SlackAction";
@@ -223,6 +226,26 @@ export async function POST(request: NextRequest) {
         }
         if (next.run) after(next.run);
         return NextResponse.json({ response_action: "update", view: next.view });
+      }
+
+      // 116「ディオに依頼」: 案の［直す］の窓 → 直しの一言を置く（送らない）
+      if (callbackId === MA_DIO_REVISE_CALLBACK) {
+        const meta = parseDioReviseMeta(String(view.private_metadata || ""));
+        const result = meta
+          ? await handleMaDioReviseSubmit({
+              triageId: meta.id,
+              channel: meta.channel,
+              messageTs: meta.message_ts,
+              note: dioReviseNoteOf(view),
+            })
+          : { ok: false, text: "対象 ID が不正です" };
+        if (!result.ok) {
+          return NextResponse.json({
+            response_action: "errors",
+            errors: { [MA_DIO_REVISE_BLOCK]: result.text.slice(0, 100) },
+          });
+        }
+        return NextResponse.json({ response_action: "clear" });
       }
 
       if (callbackId === MA_MODAL_CALLBACK) {
@@ -536,20 +559,18 @@ export async function POST(request: NextRequest) {
         : ok
           ? "見送りにしました"
           : "見送り更新に失敗";
+    // 保留リマインド（複数件）では押した行だけ差し替え、他の件のボタンを残す
     const replaceBody = {
       replace_original: true,
       text: `${icon} ${result.message}`,
-      blocks: [
-        {
-          type: "section",
-          text: {
-            type: "mrkdwn" as const,
-            text: `${icon} *${title}*\n${result.message}${
-              result.job_id ? `\njob_id=\`${result.job_id}\`` : ""
-            }`,
-          },
-        },
-      ],
+      blocks: gateReplaceBlocks({
+        messageBlocks: messageObj.blocks,
+        blockId: String(act.block_id || ""),
+        icon,
+        title,
+        message: result.message,
+        jobId: result.job_id,
+      }),
     };
     if (responseUrl) {
       await postResponseUrl(responseUrl, replaceBody);

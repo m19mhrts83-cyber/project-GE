@@ -55,7 +55,7 @@ def main():
             },
         }
 
-        res = requests.patch(url, headers=headers, json=body)
+        res = requests.patch(url, headers=headers, json=body, timeout=30)
 
         if not res.ok:
             print(f"更新失敗: {page_id} {res.status_code} {res.text}", file=sys.stderr)

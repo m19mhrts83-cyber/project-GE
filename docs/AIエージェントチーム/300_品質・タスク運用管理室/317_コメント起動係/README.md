@@ -1,4 +1,4 @@
-# 【設計中】コメント起動係（317）— 一目でわかる1枚
+# 【運用】コメント起動係（317）— 一目でわかる1枚
 
 - **AIオートメーション（FlowForge）**: （作成後に URL）
 
@@ -24,4 +24,3 @@
 - FlowForge は移行期間の参考・読むだけ: [flow_xSUdJZJb541Dn4FPzRlJ_m22](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_xSUdJZJb541Dn4FPzRlJ_m22)
 - 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
 <!-- flow-source:end -->
-

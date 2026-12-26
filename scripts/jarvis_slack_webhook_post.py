@@ -93,6 +93,22 @@ def existing_signal(text: str) -> str | None:
     return None
 
 
+_LEAD_ICONS = {
+    "🔴": "red", ":red_circle:": "red",
+    "🟡": "yellow", ":large_yellow_circle:": "yellow",
+    "🟢": "green", ":large_green_circle:": "green",
+}
+
+
+def lead_color(line: str) -> str | None:
+    """行の先頭の色の印（🟢／🟡／🔴、Slack の :large_green_circle: 形も）。無ければ None。"""
+    ln = (line or "").lstrip()
+    for ic, lv in _LEAD_ICONS.items():
+        if ln.startswith(ic):
+            return lv
+    return None
+
+
 def guess_signal(text: str, channel: str) -> str | None:
     """色を推定する。hub／deal（AI間・案件板）は付けない（None）。"""
     if channel not in ("report", "consult", "ops"):
@@ -102,6 +118,11 @@ def guess_signal(text: str, channel: str) -> str | None:
     marks = [lv for ln in lines[1:] for ic, lv in _ITEM_ICONS.items() if ln.lstrip().startswith(ic)]
     if marks:
         return sig.worst(marks)
+    # 見出しの先頭に色の印があれば、書いた側の色に従う。#consult の既定（🔴）で上書きしない
+    # （313「🟢 Todoist の片付けを反映しました」が「判定: 🔴 要対応」になり /kpi/red の赤に見えていた・2026-12-24 アイテム589）
+    lead = lead_color(first)
+    if lead:
+        return lead
     if any(t in first for t in _RED_TAGS) or "失敗" in first:
         return "red"
     if channel == "consult":
@@ -221,6 +242,10 @@ def _webhook_for(channel: str) -> tuple[str, str, bool]:
     url = (os.environ.get(env_map[ch]) or "").strip()
     if url:
         return url, ch, False
+    # hub（#ai-hub）は #report に落とさない（2026-12-18 松野さん・アイテム410:
+    # 「【#ai-hub】」付きで #report に届いていた）。宛先が無ければ main が投稿せず控えだけ残す。
+    if ch == "hub":
+        return "", ch, False
     # fallback: REPORT（専用 Webhook が無いとき）
     report = (os.environ.get("SLACK_WEBHOOK_AI_TEAM_REPORT") or "").strip()
     if report and ch != "report":
@@ -306,6 +331,15 @@ def main() -> int:
     requested = _normalize_channel(args.channel)
     display = _display_name(requested)
     url, resolved, fallback = _webhook_for(args.channel)
+    if not url and requested == "hub":
+        try:
+            import jarvis_quiet_report as quiet_report  # noqa: WPS433
+
+            quiet_report.record("slack_hub_no_webhook", args.text)
+        except Exception as e:  # noqa: BLE001
+            print(f"# 控え保存 skip: {type(e).__name__}", file=sys.stderr)
+        print("⏭ #ai-hub の Webhook 未設定のため投稿しない（#report には落とさない）")
+        return 0
     if not url:
         print(
             "❌ Webhook URL がありません。"

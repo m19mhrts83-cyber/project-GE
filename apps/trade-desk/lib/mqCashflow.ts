@@ -36,8 +36,9 @@ export type MqCashflowMonthRow = {
   repaymentRatio: number | null;
 };
 
-function yenToManRounded(yen: number): number {
-  return Math.round((Number(yen) || 0) / 10_000);
+/** 1件ごとに丸めると少額が消える。万円のまま端数を残し、画面で丸める */
+function yenToManExact(yen: number): number {
+  return (Number(yen) || 0) / 10_000;
 }
 
 function safeNum(n: number | null | undefined): number | null {
@@ -124,7 +125,7 @@ export function buildMqCashflowMonthRows(args: {
     if (resolved.column == null || resolved.reason === "excluded") continue;
 
     const amountMan =
-      inc > 0 ? yenToManRounded(inc) : yenToManRounded(exp);
+      inc > 0 ? yenToManExact(inc) : yenToManExact(exp);
 
     const sums = columnSumsByMonth.get(mo) ?? emptyColumnSums();
     addToColumn(sums, resolved.column, amountMan);

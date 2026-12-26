@@ -60,3 +60,11 @@ money-ops: https://jarvis-trade-desk.vercel.app/money-ops
 - 了承前の `--go` / `--execute`
 - Preferred 残債・マイカー引落を無視した寄せ
 - 秘密・OTP をチャットに再掲
+
+## 人に渡す時に変える所
+
+なし（個人の値を持たない）。変える所は正本スキル `adjust-cash` の同名の節に書く。
+
+## 入れる物の一覧
+
+正本スキル `adjust-cash` の「入れる物の一覧」と同じ。このコマンドは呼び出し名だけを持つ。

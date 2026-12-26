@@ -26,7 +26,9 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 # 管理会社（100番台）— P接頭辞正本＋旧 `101_` 互換
 PM_CODES = frozenset({"101", "102", "103", "104"})
-ESTIMATE_RE = re.compile(r"(退去|原状回復|修繕費|見積|請求|精算)")
+# 見積B待ちにする語。「退去」だけ（退去の連絡）では見積Bは要らないので入れない。
+ESTIMATE_RE = re.compile(r"(原状回復|修繕費|見積|精算)")
+_SPEAKER_LINE_RE = re.compile(r"^\s*\d{4}/\d{1,2}/\d{1,2}\s+\d{1,2}:\d{2}\s+(.+?)\s{2,}(.*)$")
 B_NAME_RE = re.compile(r"(提示用|見積B|見積_B|_B_|退去者提示)", re.I)
 JST = ZoneInfo("Asia/Tokyo")
 # 人がクローズした案件（folder＋この日以前の受信）は起案も相談も出さない（Slack FB 2026-10-23）
@@ -128,8 +130,50 @@ def _is_closed(it: dict, closed: dict[str, datetime]) -> bool:
     return received is None or received < end
 
 
+def _self_re() -> re.Pattern[str] | None:
+    """本人（松野さん）の発言者名の照合。名前は設定（OWNER_NAME 等）から読む。"""
+    try:
+        import jarvis_night_triage as nt  # type: ignore
+
+        return nt.build_self_speaker_re(nt.self_speaker_names())
+    except Exception as e:  # 読めなければ本人判定なし（従来どおり）
+        print(f"# self speaker re skip: {e}", file=sys.stderr)
+        return None
+
+
+def _split_speakers(body: str) -> list[tuple[str, str]]:
+    """チャット本文を（発言者, 発言）に分ける。発言者行が無ければ空。"""
+    out: list[tuple[str, str]] = []
+    for line in str(body or "").splitlines():
+        m = _SPEAKER_LINE_RE.match(line)
+        if m:
+            out.append((m.group(1).strip(), m.group(2)))
+        elif out:
+            out[-1] = (out[-1][0], out[-1][1] + "\n" + line)
+    return out
+
+
+def _is_owner_last(it: dict) -> bool:
+    """チャットの最後の発言者が本人なら True（相手の発言ではないので起案も見積B待ちもしない）。"""
+    pat = _self_re()
+    spk = _split_speakers(str(it.get("original_body") or ""))
+    return bool(pat and spk and pat.search(spk[-1][0]))
+
+
+def _partner_text(it: dict) -> str:
+    """相手側の発言だけの文。本人の発言と、こちらの下書き（要約の写し）は含めない。"""
+    body = str(it.get("original_body") or "")
+    spk = _split_speakers(body)
+    if spk:
+        pat = _self_re()
+        return "\n".join(t for who, t in spk if not (pat and pat.search(who)))
+    return "\n".join(
+        [str(it.get("subject") or ""), str(it.get("summary") or ""), body[:2000]]
+    )
+
+
 def _needs_estimate_b(it: dict) -> bool:
-    return bool(ESTIMATE_RE.search(_blob(it)))
+    return bool(ESTIMATE_RE.search(_partner_text(it)))
 
 
 def _has_estimate_b_file(folder: str) -> bool | None:
@@ -171,6 +215,13 @@ def _has_estimate_b_file(folder: str) -> bool | None:
         return None
 
 
+def _sign_name() -> str:
+    """下書き末尾の署名の名前。個人の値なので OWNER_NAME（.env.jarvis_private）から読む。"""
+    from jarvis_personal_config import personal_value
+
+    return personal_value("OWNER_NAME")
+
+
 def _template_draft(it: dict) -> str:
     """heuristic キューは draft_text 空のため、管理会社向けの控えめテンプレを埋める。"""
     channel = (it.get("channel") or "Gmail").strip() or "Gmail"
@@ -186,14 +237,14 @@ def _template_draft(it: dict) -> str:
             f"「{hint}」確認しました。\n"
             "内容を拝見し、必要なら追ってご連絡します。\n\n"
             "（211自動下書き・送信前に人手で調整してください）\n\n"
-            "松野\n"
+            f"{_sign_name()}\n"
         )
     return (
         "お世話になっております。\n\n"
         f"「{hint}」につきまして、ご連絡ありがとうございます。\n"
         "内容を確認のうえ、改めてご連絡いたします。\n\n"
         "（211自動下書き・送信前に人手で調整してください）\n\n"
-        "松野\n"
+        f"{_sign_name()}\n"
     )
 
 
@@ -213,6 +264,8 @@ def _pm_candidates(items: list[dict], lookback_days: int) -> tuple[list[dict], l
         if not _is_pm_folder(folder):
             continue
         if _is_closed(it, closed):
+            continue
+        if _is_owner_last(it):
             continue
         received = _parse_received(str(it.get("received_at") or ""))
         if received and received < cutoff:
@@ -499,7 +552,7 @@ def main() -> int:
             if it:
                 lines.append(f"・参考（台帳の過去分 / {it.get('folder')}）")
                 lines.extend(f"　- {r}" for r in it["ledger_refs"])
-        # 正常（🟢）は #report に出さない（2026-12-11 松野さん・アイテム410）。
+        # 正常（🟢）は #report に出さない（2026-12-11 オーナー・アイテム410）。
         # 起案の知らせは #ai-hub へ。異常（失敗）は上の ops 通知／GHA の job_finish が担う。
         rc = _slack("hub", lines)
         _record_run("green", n, b_n, len(skipped_old), posted_to="hub" if rc == 0 else None)

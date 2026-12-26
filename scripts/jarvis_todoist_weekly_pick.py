@@ -71,6 +71,7 @@ PICK_TEXT = {
     "planned": "前の週の見通しでこの週に置いていた",
     "handoff_318": "318: 本人の操作が要る",
     "handoff_318_large": "318: 大規模（週次で進め方を決める）",
+    "handoff_318_watch": "318: DM未回答（週次で判断）",
 }
 
 
@@ -490,7 +491,8 @@ def build_snapshot(
     for c in cands:
         if c["id"] in handoff:
             c["score"] += 20
-            tag = "handoff_318_large" if (handoff.get(c["id"]) or {}).get("kind") == "large" else "handoff_318"
+            kind = (handoff.get(c["id"]) or {}).get("kind")
+            tag = {"large": "handoff_318_large", "watch_weekly": "handoff_318_watch"}.get(kind, "handoff_318")
             c["reasons"] = ([{"tag": tag, "text": PICK_TEXT[tag]}] + c["reasons"])[:3]
             c["from_318"] = True
     cands.sort(key=lambda c: (-c["score"], c["title"]))
@@ -685,6 +687,7 @@ def snapshot(*, dry: bool, now: datetime, notify: bool) -> int:
         url = c.nody_url("/week", now)
         text = (
             f"🟡 *今週の9件を選ぶ準備ができました*（{_md(snap['week'])}(月) からの週・土曜の午前中に）\n"
+            f"判定: 🟡 判断待ち（候補収集は正常）\n"
             f"{_md(last['week'])}〜の週: 完了 {last['done']} 件／残り {last['left']} 件／追加 {last['added']} 件。松野さん対応の残り {last['owner_open']} 件\n"
             f"おすすめの内訳: すぐ決まる {wr['quick']}／じっくり {wr['deep']}／未判別 {wr['unknown']}\n"
             + (f"{frame_text}\n" if frame_text else "") +

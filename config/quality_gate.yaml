@@ -2,7 +2,8 @@ version: "1"
 outlets:
   vendor_reply_send_card:
     employee: "516"
-    mode: observe
+    # enforce: 空の下書きの時だけ送信ボタンを外す（カードと他の行は出す）。OK・要確認は従来どおり
+    mode: enforce
     rules:
       - id: vendor_send_draft
         check: nonempty_draft

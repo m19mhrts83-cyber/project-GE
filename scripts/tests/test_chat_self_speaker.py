@@ -5,21 +5,26 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 
+import jarvis_night_triage as nt  # noqa: E402
 from jarvis_night_triage import chat_last_speaker_is_self, find_unreplied_chat  # noqa: E402
+
+# 本人の名前は設定から読む。テストは架空の値で固定する。
+FAKE_SETTINGS = {"OWNER_NAME": "山田", "PERSONAL_NAME": "山田 太郎", "COMPANY_NAME": "株式会社サンプル商事"}
 
 SELF_BODY = """<details>
 <summary>本文</summary>
 
-2026/10/28 20:12  松野真治  お疲れさまです！ ブロード担当は麓伊吹さんです。よろしくお願いします。
+2026/10/28 20:12  山田太郎  お疲れさまです！ 担当は佐藤花子さんです。よろしくお願いします。
 
 </details>"""
 
-PARTNER_LAST = """2026/10/28 19:00  松野真治  確認お願いします
-2026/10/28 20:30  本多拓人  確認しました、明日回答します"""
+PARTNER_LAST = """2026/10/28 19:00  山田太郎  確認お願いします
+2026/10/28 20:30  鈴木一郎  確認しました、明日回答します"""
 
 PLAIN = """内容確認しました！
 101の方ですが、11月27日の退去予定になりました。"""
@@ -27,8 +32,8 @@ PLAIN = """内容確認しました！
 
 def _entry(body: str, at: str) -> dict:
     return {
-        "folder": "P103_Tcell",
-        "partner_name": "Tcell",
+        "folder": "P999_サンプル管理",
+        "partner_name": "サンプル管理",
         "received_at": at,
         "channel": "LINE（グループ受信）",
         "summary": body.splitlines()[-1][:60],
@@ -38,6 +43,13 @@ def _entry(body: str, at: str) -> dict:
 
 
 class ChatSelfSpeakerTest(unittest.TestCase):
+    def setUp(self) -> None:
+        p = mock.patch.object(nt, "_setting", side_effect=lambda k: FAKE_SETTINGS.get(k, ""))
+        p.start()
+        self.addCleanup(p.stop)
+        nt.reset_settings_cache()
+        self.addCleanup(nt.reset_settings_cache)
+
     def test_self_last(self) -> None:
         self.assertTrue(chat_last_speaker_is_self(SELF_BODY))
 

@@ -662,7 +662,7 @@ def main() -> int:
             .maybe_single()
             .execute()
         )
-        deal = row.data
+        deal = row.data if row is not None else None  # 0 件は None（maybe_single）
         if not deal:
             print(f"not found: {args.deal_id}", file=sys.stderr)
             return 1

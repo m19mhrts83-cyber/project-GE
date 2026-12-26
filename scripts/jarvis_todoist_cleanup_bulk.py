@@ -392,6 +392,19 @@ def snapshot(*, dry: bool, now: datetime) -> int:
     return 0
 
 
+def has_open_children(c: Any, tid: str) -> bool:
+    """未完了の子タスクがあるか（親を閉じると Todoist は子も閉じる）。"""
+    cursor = ""
+    for _ in range(20):
+        d = c.todoist(f"tasks?parent_id={tid}&limit=200" + (f"&cursor={urllib.parse.quote(cursor)}" if cursor else "")) or {}
+        if any(str(t.get("parent_id") or "") == tid and not t.get("checked") for t in d.get("results") or []):
+            return True
+        cursor = str(d.get("next_cursor") or "")
+        if not cursor:
+            return False
+    return True
+
+
 def apply_one(row: dict[str, Any], *, dry: bool) -> str:
     """1件を Todoist に反映。戻り値は結果（ok / gone / failed:…）。"""
     c = _io()
@@ -428,6 +441,8 @@ def apply_one(row: dict[str, Any], *, dry: bool) -> str:
             c.todoist(f"tasks/{tid}/close", method="POST")
         elif origin == "close_leak" and action == "close":
             # 313 閉じ漏れ（外で済んだ検知）: 本人が「済み」を選んだ件だけ、根拠を添えて完了にする
+            if has_open_children(c, tid):
+                return "has_children"  # 子は子ごとに選んでもらう
             ev = (row.get("payload") or {}).get("evidence") or []
             lines = ["【313】タスク完了したよ（閉じ漏れ・本人が「済み」を選択）", "サマリ: /313?tab=misses で選んだ結果を反映"]
             for e in ev[:3]:
@@ -477,16 +492,27 @@ def reflect(*, dry: bool, now: datetime) -> int:
     last: dict[str, str] = {}
     for r in todo:
         last[str(r["target_id"])] = str(r["id"])
-    n = {"ok": 0, "gone": 0, "failed": 0, "superseded": 0}
+    n = {"ok": 0, "gone": 0, "failed": 0, "superseded": 0, "kept_parent": 0}
     by_action = {"close": 0, "drop": 0, "reschedule": 0, "stop": 0, "keep_to_action": 0}
-    for r in todo:
+    queue = list(todo)
+    waited: set[str] = set()
+    while queue:
+        r = queue.pop(0)
         rid = str(r["id"])
         if last[str(r["target_id"])] != rid:
             res = "superseded"
         else:
             res = apply_one(r, dry=dry)
-        key = "failed" if res.startswith("failed") else ("superseded" if res == "superseded" else ("gone" if res == "gone" else "ok"))
-        n[key] += 1
+        # 子も同じ回に選ばれていれば、子を閉じた後でもう一度だけ親を見る
+        if res == "has_children" and rid not in waited:
+            waited.add(rid)
+            queue.append(r)
+            continue
+        if res == "has_children":
+            n["kept_parent"] += 1
+        key = "failed" if res.startswith("failed") else (res if res in ("superseded", "gone", "has_children") else "ok")
+        if key != "has_children":
+            n[key] += 1
         if key == "ok" and not dry:
             pl = r.get("payload") or {}
             is313 = str(pl.get("origin") or "") in ("313", "318_watch") or bool(pl.get("close_only"))  # やめる＝完了扱い
@@ -507,7 +533,8 @@ def reflect(*, dry: bool, now: datetime) -> int:
                 f"完了 {by_action['close']}／削除 {by_action['drop']}／日を変更 {by_action['reschedule']}"
                 + (f"／やる事へ {by_action['keep_to_action']}" if by_action["keep_to_action"] else "")
                 + (f"／やめる（完了扱い） {by_action['stop']}" if by_action["stop"] else "")
-                + (f"／失敗 {n['failed']}（次回また試します）" if n["failed"] else ""),
+                + (f"／失敗 {n['failed']}（次回また試します）" if n["failed"] else "")
+                + (f"／子が残る親 {n['kept_parent']}（閉じていません）" if n["kept_parent"] else ""),
                 dry=False,
                 agent="313",
             )

@@ -9,7 +9,7 @@ FlowForge flow_HMy15MUxWiSpw5QgAPYa_8e4 のノード対応:
     → fetch_owner_answers で読み戻し、318 の判断履歴へ入れて次回に再判定する。
 - ③本人作業 … build_weekly_handoff → sync_meta.todoist_318_weekly_handoff
     既存の scripts/jarvis_todoist_weekly_pick.py（土曜 07:00 の snapshot）が候補に入れ、理由「318: 本人の操作が要る」を付ける。
-- node_znkxTG8H（#consult 通知）／end（#ai-hub 報告）… consult_text／hub_report_text（案。送るのはフラグを付けた時だけ）
+- node_znkxTG8H（#consult は件数1行・2026-12-21〜。② の答えは DM が主）／end（#ai-hub 報告）… consult_text／hub_report_text（案。送るのはフラグを付けた時だけ）
 
 313 との二重質問の防止（同じタスクは片方だけ）:
 - 313 の 20:00 片付けが直近 36 時間に出した件は、318 は /313/bulk に載せない（313 の質問中）
@@ -18,7 +18,7 @@ FlowForge flow_HMy15MUxWiSpw5QgAPYa_8e4 のノード対応:
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -191,15 +191,17 @@ def build_weekly_handoff(hist_tasks: dict[str, Any], active_by_id: dict[str, dic
             continue
         # ① の大規模（--execute-auto の実行前確認で「週次へ」にした件）も、既存タスクのまま週次計画へ
         large1 = row.get("last_category") == "1" and row.get("last_large") and (row.get("work_318") or {}).get("state") == "weekly"
-        if row.get("last_category") != "3" and not large1:
+        watch_weekly = ((row.get("watch_ask") or {}).get("state") == "weekly"
+                        and row.get("queue_state") == "pending")
+        if row.get("last_category") != "3" and not large1 and not watch_weekly:
             continue
-        out.append({"id": tid, "reason": HANDOFF_LARGE_TEXT if large1 else HANDOFF_REASON_TEXT,
-                    "detail": str(row.get("last_reason") or "")[:120], "kind": "large" if large1 else "owner",
+        out.append({"id": tid, "reason": "318: DM未回答（週次で判断）" if watch_weekly else HANDOFF_LARGE_TEXT if large1 else HANDOFF_REASON_TEXT,
+                    "detail": str(row.get("last_reason") or "")[:120], "kind": "watch_weekly" if watch_weekly else "large" if large1 else "owner",
                     "large": bool(row.get("last_large")), "since": str(row.get("last_evaluated") or "")[:10]})
     return out
 
 
-WATCH_ACTIVE = ("queued", "asked", "hold")  # jarvis_todoist_318_watch_ask.ACTIVE_STATES と同じ（queued＝ボットの送信待ち）
+WATCH_ACTIVE = ("queued", "asked", "hold", "weekly")  # jarvis_todoist_318_watch_ask.ACTIVE_STATES と同じ
 
 
 def watch_active_ids(hist_tasks: dict[str, Any], active_by_id: dict[str, dict]) -> list[str]:
@@ -287,28 +289,34 @@ def handoff_map(doc: Any, now: datetime) -> dict[str, dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-def consult_text(new_cards: list[dict[str, Any]], total: int, url: str) -> str:
-    """#consult へ出す判断依頼。313 の片付けと同じ件は載っていない（重なりは除外済み）。"""
-    lines = [
-        "【相談】318 Todoist消化・判断依頼",
-        f"🟡 新しく判断が要る {len(new_cards)}件（待ち 合計 {total}件）",
-        "",
-    ]
-    for c in new_cards[:5]:
-        due = c.get("deadline") or c.get("due") or "期限なし"
-        lines.append(f"・{str(c.get('title') or '')[:40]}")
-        lines.append(f"　{str(c.get('why') or '')[:60]}｜{due}" + (f"｜{c['prev']}" if c.get("prev") else ""))
-    if len(new_cards) > 5:
-        lines.append(f"ほか {len(new_cards) - 5}件")
-    lines += [
-        "",
-        f"<{url}|まとめて判断する（/313/bulk）>",
-        "",
-        "次: 人判断のみ",
-        "担当メモ: 回答は /313/bulk で（Slack では選ばない）。翌朝 318 が読み戻して再判定",
-        "橋渡し: 送信・削除などの実行は、画面で選んだものだけ反映される",
-    ]
-    return "\n".join(lines)
+def consult_text(
+    new_cards: list[dict[str, Any]], total: int, url: str, *,
+    pending_cards: list[dict[str, Any]] | None = None, today: date | None = None,
+) -> str:
+    """#consult へ出す件数1行（2026-12-21 松野さん U3=A）。
+
+    ② の答えは Watch で答えられる DM（答え待ちの番号選択・n13）が主。#consult には題を並べず、
+    件数と受け口の1行に判定行を添える。正常な判断待ちは黄、実際の締切が近い件だけ赤。
+    既存の待ちも含めて判定し、due（予定日）や滞留日数では赤にしない。
+    """
+    import yaml  # noqa: PLC0415
+
+    config_path = Path(__file__).resolve().parents[1] / "config" / "todoist_318_notifications.yaml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    days = config["deadline_soon_days"]
+    if type(days) is not int or days < 0:
+        raise ValueError("deadline_soon_days は0以上の整数が必要")
+    today = today or datetime.now(timezone(timedelta(hours=9))).date()
+    urgent = 0
+    for card in pending_cards if pending_cards is not None else new_cards:
+        try:
+            deadline = date.fromisoformat(str(card.get("deadline") or "")[:10])
+        except ValueError:
+            continue  # 不明な締切を推測で赤にしない
+        urgent += deadline <= today + timedelta(days=days)
+    signal = f"🔴 締切間近・超過 {urgent}件" if urgent else "🟡 判断待ち（処理は正常）"
+    return (f"【318 Todoist消化係：判断待ち】新しく{len(new_cards)}件（待ち 合計{total}件）"
+            f"｜答えは DM の番号で（Watch で可）｜まとめては <{url}|/313/bulk>\n判定: {signal}")
 
 
 def stale_report_line(counts: dict[str, int]) -> str:

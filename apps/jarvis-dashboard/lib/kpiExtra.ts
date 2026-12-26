@@ -9,12 +9,24 @@ const JST_MS = 9 * 3_600_000;
 
 /* ---------- 1. バックアップの健全さ ---------- */
 
-/** 守る対象は今ある物だけ（schedule_heartbeats の job_id）。Time Machine は未設定なので別に赤で出す */
-export const BACKUP_TARGETS: { id: string; label: string }[] = [
-  { id: "gha:supabase-nightly-backup.yml", label: "Supabase の夜間予備" },
-  { id: "launchd:jarvis.private-backup", label: "非公開リポの30分同期" },
-  { id: "launchd:jarvis.repo-mirror", label: "コードの OneDrive 写し" },
+export type BackupCadence = "daily" | "weekly";
+
+/** 周期ごとの「この時間内に成功していれば守れている」。毎日は GitHub の遅れと見張りの間隔の分だけ24時間より長くする */
+export const BACKUP_WINDOW: Record<BackupCadence, { hours: number; label: string; within: string }> = {
+  daily: { hours: 30, label: "毎日", within: "30時間以内" },
+  weekly: { hours: 8 * 24, label: "週1", within: "8日以内" },
+};
+
+/** 守る対象は今ある物だけ（schedule_heartbeats の job_id）と、その周期。Time Machine は保留なので入れない */
+export const BACKUP_TARGETS: { id: string; label: string; cadence: BackupCadence }[] = [
+  { id: "gha:supabase-nightly-backup.yml", label: "Supabase の夜間予備", cadence: "daily" },
+  { id: "launchd:jarvis.mac-onedrive-backup", label: "Mac だけにある物の OneDrive 写し", cadence: "daily" },
+  { id: "launchd:jarvis.private-backup", label: "秘密の設定の暗号化した予備", cadence: "weekly" },
+  { id: "launchd:jarvis.repo-mirror", label: "コードの OneDrive 写し", cadence: "weekly" },
 ];
+
+/** Time Machine は松野さんが保留と決めた（2026-12-13・アイテム454）。要対応に出さず、保留と分かる形で出す */
+export const TIME_MACHINE_HOLD = "Time Machine は保留（12/13 に決定）";
 
 export type HeartbeatLite = {
   job_id: string;
@@ -24,22 +36,22 @@ export type HeartbeatLite = {
   last_run_at?: string | null;
 };
 
-/** ok＝24時間以内に成功／ng＝失敗・赤・24時間より古い／unknown＝記録なし（読めない・走った記録が無い） */
+/** ok＝周期の時間内に成功／ng＝失敗・赤・周期の時間より古い／unknown＝記録なし（読めない・走った記録が無い） */
 export type BackupStatus = "ok" | "ng" | "unknown";
 
-export function backupStatus(row: HeartbeatLite | undefined, atMs: number): BackupStatus {
+export function backupStatus(row: HeartbeatLite | undefined, atMs: number, cadence: BackupCadence = "daily"): BackupStatus {
   if (!row) return "unknown";
   const last = row.last_run_at ? Date.parse(row.last_run_at) : NaN;
   if (Number.isNaN(last)) return "unknown";
   if (row.last_result === "error" || row.last_result === "alert" || row.state === "red" || row.state === "black") return "ng";
-  return atMs - last <= DAY ? "ok" : "ng";
+  return atMs - last <= BACKUP_WINDOW[cadence].hours * 3_600_000 ? "ok" : "ng";
 }
 
 export function backupHealth(rows: HeartbeatLite[], day: string, nowMs: number) {
   const atMs = Math.min(nowMs, Date.parse(`${day}T23:59:59+09:00`));
   const items = BACKUP_TARGETS.map((t) => ({
     ...t,
-    status: backupStatus(rows.find((r) => r.job_id === t.id && r.day === day), atMs),
+    status: backupStatus(rows.find((r) => r.job_id === t.id && r.day === day), atMs, t.cadence),
   }));
   const ok = items.filter((i) => i.status === "ok").length;
   const ng = items.filter((i) => i.status === "ng").length;
@@ -63,6 +75,26 @@ export function backupWeekly(rows: HeartbeatLite[], weeks: string[], nowMs: numb
   });
 }
 
+/* ---------- LINE の本文取得率の読み方 ---------- */
+
+/** 見た件数（母数）がこれより少ない時は、率を良し悪しに使わない */
+export const LINE_RATE_MIN_BASE = 10;
+
+/**
+ * 率を良し悪し（色・前週比）に使ってよいか。欠けている本文が無い／母数が少ない時は使わない。
+ * missing＝やり取りに残っている「本文なし」の印の数（読めなければ null）。
+ */
+export function lineRateView(seen: number | null, missing: number | null): { judge: boolean; why: string | null } {
+  if (missing === 0) return { judge: false, why: "欠けている本文なし" };
+  if (seen != null && seen < LINE_RATE_MIN_BASE) return { judge: false, why: `母数${seen}件・${LINE_RATE_MIN_BASE}件未満は判定しない` };
+  return { judge: true, why: null };
+}
+
+/** 推移に入れてよい日か（母数が少ない日の率は入れない。母数の記録が無い古い行はそのまま） */
+export function lineRateCounts(payload: { seen?: unknown } | null | undefined): boolean {
+  return typeof payload?.seen !== "number" || payload.seen >= LINE_RATE_MIN_BASE;
+}
+
 /* ---------- 2. 判断待ちの日数 ---------- */
 
 export function median(xs: number[]): number | null {
@@ -78,29 +110,107 @@ export function waitDays(sinceIso: string | null | undefined, nowMs: number): nu
   return Number.isNaN(t) ? null : Math.max(0, Math.round(((nowMs - t) / DAY) * 10) / 10);
 }
 
+/**
+ * Mac の写し（Orca の Needs you）の待ち日数を「今まで」にそろえる。写しは朝に1回なので、
+ * そのままだとデスク（今の時点で数える）より最大1日近く短く出る。写した時刻から今までを足す。
+ * 写した時刻が読めない時はそのまま返す。
+ */
+export function ageSnapshotDays(days: number[], generatedAt: string | null | undefined, nowMs: number): number[] {
+  const t = generatedAt ? Date.parse(generatedAt) : NaN;
+  if (Number.isNaN(t) || nowMs <= t) return [...days];
+  const add = (nowMs - t) / DAY;
+  return days.map((d) => Math.round((d + add) * 10) / 10);
+}
+
+export type OrcaWaitItem = { n: number; days: number };
+export type OrcaWait = {
+  /** 待ち日数（今まで）。Needs you の1件につき1つ */
+  days: number[];
+  /** アイテムの番号つき（新しい写しから数えた時だけ入る。古い順） */
+  items: OrcaWaitItem[];
+  /** どの写しから数えたか: keys＝キー盤の写し（5分おき）／mac＝朝の写し */
+  from: "keys" | "mac";
+  /** その写しの時刻（読めなければ null） */
+  at: string | null;
+};
+
+/**
+ * Orca の Needs you（松野さんの判断待ち）を、手元にある一番新しい写しから数える（4者協議の締めの分 C2）。
+ * 朝の写し（kpi_mac_sources）だけだと、アイテム・Watch DM・通勤ブリーフなど他の入口で答えた物が次の朝まで残る。
+ * キー盤の写し（kpi_key_board・5分おき）が朝の写しより新しければ、そちらの「今 Needs you の物」だけを数える
+ * （答えて Needs you でなくなった物は、次の読み込みで消える）。数え方は朝の写しと同じ（最後に動いた時刻から今まで）。
+ * どちらも無ければ null（0件と偽らない）。
+ */
+export function orcaWaitNow(
+  mac: { days: number[] | null | undefined; generatedAt: string | null | undefined },
+  keys: { generated_at_ms: number; items: { n: number; s: string; at: number }[] } | null | undefined,
+  nowMs: number,
+): OrcaWait | null {
+  const macOk = Array.isArray(mac.days);
+  const macAt = mac.generatedAt ? Date.parse(mac.generatedAt) : NaN;
+  const keysOk = !!keys && Number.isFinite(keys.generated_at_ms) && keys.generated_at_ms > 0;
+  if (keysOk && (!macOk || Number.isNaN(macAt) || (keys as { generated_at_ms: number }).generated_at_ms > macAt)) {
+    const k = keys as { generated_at_ms: number; items: { n: number; s: string; at: number }[] };
+    const seen = new Set<number>();
+    const items: OrcaWaitItem[] = [];
+    for (const it of k.items) {
+      if (it.s !== "needs_you" || !(it.at > 0) || seen.has(it.n)) continue;
+      seen.add(it.n);
+      items.push({ n: it.n, days: Math.max(0, Math.round(((nowMs - it.at) / DAY) * 10) / 10) });
+    }
+    items.sort((a, b) => b.days - a.days || a.n - b.n);
+    return { days: items.map((i) => i.days).sort((a, b) => a - b), items, from: "keys", at: new Date(k.generated_at_ms).toISOString() };
+  }
+  if (!macOk) return null;
+  return { days: ageSnapshotDays(mac.days as number[], mac.generatedAt, nowMs), items: [], from: "mac", at: Number.isNaN(macAt) ? null : (mac.generatedAt as string) };
+}
+
 export function waitStats(days: number[]) {
   return { n: days.length, median: median(days), over3: days.filter((d) => d > 3).length };
 }
 
+/** 判断待ちの合算（Orca＋デスク）の中央値を残す metric。Orca だけの kpi_wait_median_days とは物差しが違うので混ぜない */
+export const WAIT_ALL_METRIC = "kpi_wait_median_all_days";
+export const WAIT_NO_PREV_NOTE = "前週比なし（集計の元を増やしたため）";
+
+/**
+ * 判断待ちの前週の値。今の値が合算（Orca・デスク両方読めた）で、前週にも合算の記録がある時だけ比べる。
+ * 基準が違う（Orca だけ・合算の記録がまだ無い）時は prev を出さず note を返す。
+ */
+export function waitPrev(allWeekly: (number | null)[], curIsAll: boolean): { prev: number | null; note: string | null } {
+  const p = allWeekly.length > 1 ? allWeekly[allWeekly.length - 2] : null;
+  if (curIsAll && p != null) return { prev: p, note: null };
+  return { prev: null, note: WAIT_NO_PREV_NOTE };
+}
+
 /* ---------- 3. 買い進めの手数 ---------- */
 
-export type DealStageRow = { created_at?: string | null; inquiry_sent_at?: string | null };
+/**
+ * 週（月曜始まり・日本時間）ごとの範囲。from 以上・to 未満（ISO）。最後の週は to=null（今まで）。
+ * 行を全部読むと Supabase の1回の上限（1000行）で切れるので、週ごとに件数だけ数える（count=exact・head）ために使う。
+ */
+export function weekRangesJst(weeks: string[]): { week: string; from: string; to: string | null }[] {
+  return weeks.map((w, i) => ({
+    week: w,
+    from: new Date(Date.parse(`${w}T00:00:00+09:00`)).toISOString(),
+    to: i + 1 < weeks.length ? new Date(Date.parse(`${weeks[i + 1]}T00:00:00+09:00`)).toISOString() : null,
+  }));
+}
 
-/** 週ごとの 候補（案件が出来た）・問合せ（問合せを送った）。内見・買付は記録の口が無いので数えない */
-export function buyFunnelWeekly(rows: DealStageRow[], weeks: string[]) {
-  const cand = weeks.map(() => 0);
-  const inq = weeks.map(() => 0);
-  const put = (iso: string | null | undefined, arr: number[]) => {
-    const t = iso ? Date.parse(iso) : NaN;
-    if (Number.isNaN(t)) return;
-    const i = weeks.indexOf(weekStartJst(t));
-    if (i >= 0) arr[i] += 1;
+/** 見送り（status=passed）以外。status が空の行も「残った」に数える（PostgREST の or 条件） */
+export const DEAL_KEPT_FILTER = "status.is.null,status.neq.passed";
+
+export type DealWeekCount = { all: number | null; kept: number | null; inq: number | null };
+
+/** 週ごとの件数（取り込み全件・見送らず残った・問合せ）。1つでも読めない数があれば failed（0 と偽らない） */
+export function buyFunnelFromCounts(counts: DealWeekCount[]) {
+  const failed = counts.some((c) => c.all == null || c.kept == null || c.inq == null);
+  return {
+    failed,
+    all: counts.map((c) => c.all ?? 0),
+    kept: counts.map((c) => c.kept ?? 0),
+    inq: counts.map((c) => c.inq ?? 0),
   };
-  for (const r of rows) {
-    put(r.created_at, cand);
-    put(r.inquiry_sent_at, inq);
-  }
-  return { cand, inq };
 }
 
 /* ---------- 4. 使用量の線の守られ方 ---------- */

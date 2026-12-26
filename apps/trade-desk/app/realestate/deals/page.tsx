@@ -27,6 +27,12 @@ import { loadInquiryAutoConfig } from "@/lib/reInquiryAutoConfig";
 import { getTier2QueueSummary } from "@/lib/reInquiryTier2Queue";
 import { dedupeAndPrioritizeDeals } from "@/lib/reDealDedupe";
 import {
+  RECENT_DEAL_SORT_COLUMNS,
+  RECENT_DEALS_DAYS,
+  RECENT_DEALS_LIMIT,
+  pickRecentDeals,
+} from "@/lib/reDealRecent";
+import {
   filterBuyPushDeals,
   filterDetailedInvestigationDeals,
   filterInProgressDeals,
@@ -104,13 +110,15 @@ export default async function RealEstateDealsPage({
   } = await supabase.auth.getUser();
 
   const DEAL_COLUMNS =
-    "id, title, status, source, area, structure, price_man, yield_pct, match_score, updated_at, advice_json, summary_json, inquiry_status, inquiry_thread_id, inquiry_sent_at";
+    "id, title, status, source, area, structure, price_man, yield_pct, match_score, created_at, updated_at, stage, stage_updated_at, advice_json, summary_json, inquiry_status, inquiry_thread_id, inquiry_sent_at";
   // 上位200件（match_score 順）だけだと、スコアの低い新着（[117調査]・[Grok調査] など）が一覧に出ない。
   // 直近14日の候補（情報・内見）を別に読み、重ならない分だけ足す（2026-12-06）。
-  const recentSince = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+  // 直近は、作成日・段階の日付・最後にメールが届いた日時の新しいほうで見る（アイテム613）。
+  const recentSinceMs = Date.now() - RECENT_DEALS_DAYS * 24 * 60 * 60 * 1000;
+  const recentSince = new Date(recentSinceMs).toISOString();
   const [
     { data: topDeals },
-    { data: recentDeals },
+    recentLists,
     { data: criteria },
     { data: ops },
     { data: buyPlan },
@@ -122,13 +130,17 @@ export default async function RealEstateDealsPage({
         .order("match_score", { ascending: false, nullsFirst: false })
         .order("updated_at", { ascending: false })
         .limit(200),
-      supabase
-        .from("kurashift_re_deals")
-        .select(DEAL_COLUMNS)
-        .in("status", ["info", "viewing"])
-        .gte("created_at", recentSince)
-        .order("created_at", { ascending: false })
-        .limit(100),
+      Promise.all(
+        RECENT_DEAL_SORT_COLUMNS.map((col) =>
+          supabase
+            .from("kurashift_re_deals")
+            .select(DEAL_COLUMNS)
+            .in("status", ["info", "viewing"])
+            .gte(col, recentSince)
+            .order(col, { ascending: false })
+            .limit(RECENT_DEALS_LIMIT)
+        )
+      ),
       supabase
         .from("kurashift_buy_plan_criteria")
         .select("kind, raw_text, sort_order, version_id")
@@ -147,9 +159,13 @@ export default async function RealEstateDealsPage({
     ]);
 
   const topIds = new Set((topDeals || []).map((d) => d.id));
+  const recentDeals = pickRecentDeals(
+    recentLists.map((r) => r.data),
+    recentSinceMs
+  );
   const deals = [
     ...(topDeals || []),
-    ...(recentDeals || []).filter((d) => !topIds.has(d.id)),
+    ...recentDeals.filter((d) => !topIds.has(d.id)),
   ];
 
   const watch = await readMacWatchStatus(120);

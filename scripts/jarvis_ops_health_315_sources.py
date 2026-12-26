@@ -11,8 +11,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-# Weekly cadence + six hours of scheduling / collection allowance.
-MAX_AGE_HOURS = 174
+# Weekly cadence + one day of scheduling / collection allowance.
+# The previous completed run is checked while the current weekly run is still active.
+MAX_AGE_HOURS = 192
 CHRLINE_PYTHON = REPO / "line_unofficial_poc" / ".venv" / "bin" / "python"
 CHRLINE_TIMEOUT = 90
 # Resident watch (com.matsunoma.line.openchat.watch) rewrites heartbeat_at about

@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""811 ダッシュボード受け入れ係の試運転のテスト（ネット・gh に出ない）。"""
+import contextlib
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import jarvis_dashboard_acceptance_811 as t  # noqa: E402
+
+NOW = datetime(2026, 12, 27, 17, 45, tzinfo=t.JST)
+
+
+class Fake(t.SampleRepo):
+    """SampleRepo の一部だけを差し替える。"""
+
+    def __init__(self, **kw):
+        super().__init__(NOW)
+        self.kw = kw
+
+    def fetch(self):
+        return self.kw.get("fetch", True)
+
+    def production_sha(self):
+        return self.kw.get("sha", ("a" * 40, "ok"))
+
+    def is_ancestor(self, a, b):
+        return self.kw.get("ancestor", True)
+
+    def last_commit(self, ref, path):
+        return "b" * 40, NOW - timedelta(minutes=self.kw.get("age_min", 180))
+
+    def read(self, ref, path):
+        for suffix, text in self.kw.get("files", {}).items():
+            if path.endswith(suffix):
+                return text
+        return super().read(ref, path)
+
+
+def run(repo, env=None, **kw):
+    return t.run_trial(repo, NOW, env or {}, **kw)
+
+
+class Acceptance811Test(unittest.TestCase):
+    def test_all_match_is_ok_and_sends_nothing(self):
+        r = run(Fake())
+        self.assertEqual(r["status"], "ok")
+        self.assertEqual(r["summary"]["mismatches"], 0)
+        states = {s["step"]: s["state"] for s in r["steps"]}
+        self.assertEqual(sorted(states), [f"n0{i}" for i in range(1, 9)])
+        self.assertEqual((states["n07"], states["n08"]), ("not_run", "not_run"))
+
+    def test_status_and_node_mismatch_fail(self):
+        team = json.dumps({"agents": [{"id": "999", "name": "見本係", "status": "運用"}]})
+        flow = json.dumps({"flow": {"nodes": [{"id": "n01", "number": 1, "title": "別の名前", "actor": "プログラム"}]}})
+        r = run(Fake(files={"agentTeam.json": team, "999.json": flow}))
+        self.assertEqual(r["status"], "failed")
+        self.assertEqual(r["summary"]["mismatches"], 2)
+        self.assertTrue(any("名前が違う" in p for p in r["problems"]))
+
+    def test_missing_screen_flow_and_missing_agent_fail(self):
+        r = run(Fake(files={"agentTeam.json": '{"agents": []}', "999.json": None}))
+        self.assertEqual(r["status"], "failed")
+        self.assertEqual(r["summary"]["mismatches"], 2)
+
+    def test_old_deploy_fails_but_fresh_merge_waits(self):
+        self.assertEqual(run(Fake(ancestor=False))["status"], "failed")
+        self.assertEqual(run(Fake(ancestor=False, age_min=5))["status"], "partial")
+
+    def test_unreadable_is_never_ok(self):
+        for repo, kw in ((Fake(sha=(None, "x")), {}), (Fake(fetch=False), {}), (Fake(), {"remote": False}),
+                         (Fake(ancestor=None), {}), (Fake(files={"agentTeam.json": "{"}), {}),
+                         (Fake(files={"flow.json": "{"}), {})):
+            self.assertEqual(run(repo, **kw)["status"], "partial")
+
+    def test_stop_switch(self):
+        r = run(Fake(), env={"JARVIS_DASHBOARD_TRIAL_811_DISABLE": "1"})
+        self.assertEqual(r["status"], "skipped_disabled")
+
+    def test_record_and_cli_sample(self):
+        with tempfile.TemporaryDirectory() as d:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(t.main(["trial", "--sample", "--state-dir", d]), 0)
+            self.assertTrue((Path(d) / "trial.log").is_file())
+            self.assertFalse((Path(d) / "latest.json").exists())  # 見本は「直近の実績」にしない
+
+    def test_repo_reads_real_git(self):
+        with tempfile.TemporaryDirectory() as d:
+            def git(*a):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
+                               cwd=d, check=True, capture_output=True)
+            git("init", "-q")
+            (Path(d) / "名前.txt").write_text("x", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-qm", "c")
+            repo = t.Repo(Path(d))
+            self.assertEqual(repo.read("HEAD", "名前.txt"), "x")
+            sha = repo.last_commit("HEAD", "名前.txt")[0]
+            self.assertTrue(repo.is_ancestor(sha, "HEAD"))
+            self.assertIsNone(repo.is_ancestor("f" * 40, "HEAD"))
+            self.assertIsNone(repo.read("HEAD", "なし"))
+
+
+if __name__ == "__main__":
+    unittest.main()

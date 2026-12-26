@@ -52,6 +52,7 @@
 - [x] **人が頼む（副）**: 「Zaim 見て」「再接続して」「費目直して」等 → runner／reconnect
 - [x] **ダッシュキュー**: `/zaim`「今すぐ更新」→ Mac `refresh_queue` poll
 - [ ] 毎日朝オープン取りこぼし強化（合意後に本線化）
+- [x] **時間（見張り・運用 2026-12-21〜）**: 毎日 **13:00** JST（12:00 の取込の後）— Orca 定時。**事前チェックつき**（`scripts/precheck_zaim_613.py`）で、**知らせるのは変化があった時だけ**。報告先は **#ops**。手順は §6b-2
 
 ## 3. 実行権限
 
@@ -117,6 +118,8 @@
 3. `jarvis_zaim_watch_runner.py --skip-finance`（二重取込・費目の安全適用）
 4. 残留 stale／失敗があれば Todoist または `#ops`（dedupe あり）
 
+**ログインの扱い（2026-12-26）**: Zaim のログイン Cookie は約2時間で切れるので、定時の最初は切れているのが普通。`jarvis_zaim_online_accounts.py --fetch` と `jarvis_zaim_bank_sync_manual.py`（`--from-stale`・`--manual-only`）は CSV 取込みと同じ開き方（`zaim_budget_apply.open_browser_context`）を使い、ログイン画面なら **1回だけ**入り直す。素の headless Chromium は使わない（403 で弾かれる）。403・画像認証は繰り返さず失敗で終わる（fetch は `last_failed` に理由・前回分を残す／manual は終了コード 2）。
+
 ### B. 毎日 12:00（CSV＋学習。前年 metrics・MQ月次 refresh・エアウォレット確認は金曜のみ）
 
 1. Zaim CSV export（Playwright・`zaim_playwright.lock` 共有）
@@ -163,6 +166,50 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_agent_team_statu
 
 詳細: ハブ [`CLAUDE.md`](../../CLAUDE.md) / [`22_運用状態の識別`](../../22_運用状態の識別_20261011.md)
 
+## 6b. 試運転版（2026-12-21・余り枠シリーズ③・dry-run のみ）
+
+流れ図 n01〜n31 の番号・順序は変えず、読むだけで動く所から試運転にした。**本番の定時・Zaim・Supabase・Slack には何も足していない**（定時は 2026-12-21 に §6b-2 の読むだけの見張りとして運用へ）。
+
+```bash
+cd ~/git-repos
+python3 scripts/jarvis_zaim_freshness_613.py trial            # 手元の書き出し・キャッシュを読む
+python3 scripts/jarvis_zaim_freshness_613.py trial --sample   # 架空の見本で動かす（~/.jarvis_state/613/sample_input）
+python3 scripts/jarvis_zaim_freshness_613.py status           # 直近の要約
+python3 -m unittest scripts/tests/test_zaim_freshness_613.py  # テスト（架空データ・一時フォルダのみ）
+```
+
+| 工程 | 試運転でやること | まだやらない |
+|---|---|---|
+| n01・n02 | 手動起動・停止スイッチ（`JARVIS_ZAIM_*_DISABLE`・`JARVIS_ZAIM_FRESHNESS_613_DISABLE`）を読む | 定時の登録 |
+| n03 | `zaim_csv_weekly.json` の直近の取込結果を読む（取り込まない） | CSV の取込・Zaim ログイン |
+| n04 | CSV の列・行数・最終取引日・前回試運転との行数差を判定（ok／stale／ng） | 本番 runner への組み込み |
+| 鮮度 | `zaim_bank_sync.json`（30時間超で古い）・`zaim_online_accounts.json`（96時間超で古い）・連携切れを判定。読めなければ fresh にせず unverified | stale 更新（OTP 再接続）・押す操作 |
+| n06・n07 | 重複の候補を**数えるだけ**（型B・同日同額。交通は対象外）。採用済み基準（n05）が未実装なので全件「迷い」 | 型A の再現・除外・まとめ・集計から除く操作（一切しない） |
+| n26・n27 | run ごとに取込・CSV検証・鮮度・候補・失敗を別々に記録／候補0は成功に数えない | Supabase の run 一覧 |
+| 上記以外 | `not_run` として理由つきで記録 | n05・n08〜n25（一部）・n28〜n31 |
+
+- 記録: `~/.jarvis_state/613/`（`runs/<run_id>.json`・`daily_log.jsonl`・`latest.json`）。口座名・店名・金額は書かない（件数・状態・日付・伏せた印だけ）。見本は `latest.json` を上書きしない。
+- 報告の型（共通）: 1行目 `【613 Zaim鮮度・二重取込係：…】状態｜件｜次`。試運転の間は Slack に投稿しない。
+- 本番へ上げる前に要る物: ①流れ図 U1〜U3 の確認（Zaim 画面・型A/B の PR・Loopware /zaim の本番）②n05 の採用済み基準（Loopware）③CSV 取込の失敗（`session_expired`）が出た時の #ops 通知の確認（U10）④定時にするなら launchd/GHA の登録（松野さんの了承後）⑤昇格は `employee_buildout.py mark --id 613 --stage operational`（本人了承後）。
+
+### 6b-2. 運用（2026-12-21〜・読むだけの見張りを定時に）
+
+松野さんの選択「上げる（読むだけの見張りを定時に）」（アイテム520）。上げたのは**試運転の読むだけの見張り**だけ。二重取込の判断・反映（n05・n08〜n23）は未実装のまま（上の表の「まだやらない」は変わらない）。
+
+- **定時: 毎日 13:00 JST**（12:00 の CSV 取込の後）。Orca の定時（登録は大佐）
+- **事前チェック**（前例は `scripts/precheck_property_watch.py`・PR #1200。約束は [`73_定時の見張り_各室の書き方`](../../73_定時の見張り_各室の書き方_20261211.md)）:
+
+```bash
+cd ~/git-repos && python3 scripts/precheck_zaim_613.py   # 0=起こす 1=見送り。最後の行 seen=<CSVの行数> new=<理由の数> ...
+```
+
+  - 試運転（`trial`、起点は「定時（事前チェック）」）を1回流し、流す**前に**読んだ `~/.jarvis_state/613/latest.json`（前回）と比べる
+  - 起こす: `failures` が1件以上／取込の失敗（`import_failed`）／鮮度の問題が新しく出た（`fresh_new:*`）・件数が増えた（`fresh_up:*`）・遅れの口座が入れ替わった（`stale_id_new`）／型B（未判断）の候補が増えた（`dup_b_up`）／CSV 検証 ng／読めない・形が変わった（`error=prev|trial|shape|unverified:*`。初回も前回なしで1回起こす）
+  - 見送り: 前回と同じ問題だけ（再認証待ちの連携切れ・遅れが続いている、など）。同日同額の候補数の増減では起こさない（取引が増えれば自然に増える）。停止スイッチの日も見送り
+  - AI を呼ばない・外へ送らない・Zaim／Supabase／本番の表に書かない。書くのは試運転の自分の記録（`~/.jarvis_state/613/`）だけ。60秒以内（試運転は50秒で打ち切り）
+- **起きた時（AI）**: `python3 scripts/jarvis_zaim_freshness_613.py status` と `latest.json` を読み、Slack **#ops** に1通（1行目 `【613 Zaim鮮度・二重取込係：見張り】状態｜件｜次`・5行まで・件数と状態名だけ。口座名・店名・金額は書かない）。再認証が要るなら「人：Zaim で再認証」を次に書く。消す・まとめる・再接続の操作はしない
+- テスト: `python3 -m unittest scripts/tests/test_precheck_zaim_613.py`（見送り・起こす・読めない）
+
 ## 7. 改善ログ
 
 | 日付 | 変更 |
@@ -176,6 +223,9 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_agent_team_statu
 | 2026-11-30 | 集計設定の自動直しで、保存直後の画面の再読み込みと確認の開き直しが重なると例外で全体が落ち、**保存できていても失敗扱い・残りの件も未実行**になっていた。中断だけ開き直す（最大3回）・想定外の失敗は1件ごとに記録して続行。読み方の注意: Mac の品質ウォッチは毎日昼の CSV を見るので、直した後も次の CSV まで同じ指摘が残る（今の状態はクラウド同期の最新 CSV か Zaim で確かめる）。銀行連携の「未検出」は CSV の支払元／入金先だけで見るため、取引行が出ない残高だけの口座は Zaim の更新日時一覧にあっても未検出になる（未修正） |
 | 2026-11-30 | 銀行連携ウォッチの直し: CSV に取引行が無い口座（残高だけの口座など）も、Zaim の更新日時一覧にあればその日時で判定する（一覧に無い・取れないときは従来どおり「未検出」。上の行の未修正はこれで解消）。一覧が代表口座名＋ほかN件の表示で名前が合わない口座は、非公開の `.jarvis_state/zaim_bank_sync_watch.private.json` の `online_match` で接続に結ぶ（見本 `*.private.example.json`）。クラウド（GHA）は一覧も非公開ファイルも持たないので従来判定のまま |
 | 2026-12-06 | CSV 取込みを毎日12:00に（火・金→毎日。前年 metrics・MQ月次 refresh・エアウォレット確認は金曜のみ。外部負荷を増やさない）。重複外しも取込みごとの毎日自動に（型Aのみ・1回5件まで。型Bは候補数を出すだけ。松野さん決定） |
+| 2026-12-21 | 試運転版（dry-run）を追加（§6b）。`scripts/jarvis_zaim_freshness_613.py`・テスト。読むだけ・送信なし・削除なし・本番の表なし。二重取込は候補を数えるだけ。定時は未登録 |
+| 2026-12-21 | 運用へ（アイテム520・松野さん選択「上げる（読むだけの見張りを定時に）」）。毎日13:00・事前チェック `scripts/precheck_zaim_613.py`・変化があった時だけ #ops（§6b-2）。registry status=運用 |
+| 2026-12-26 | 連携設定ページの写し（火金09:00）が login_failed で止まり、手動口座の更新が「セッション切れ」になる直し。2つのスクリプトを CSV 取込みと同じブラウザの開き方にし、手動口座の更新はログイン画面なら1回だけ入り直す。403・画像認証は繰り返さない（§6 A） |
 
 ## Slack は異常の時だけ（2026-12-11 松野さん「報告を減らす枠組み」）
 
@@ -183,3 +233,24 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_agent_team_statu
 
 - 費目の自動直し・学習、重複除外の成功・戻し: 投稿せず `.jarvis_state/quiet_reports.jsonl` に控え。
 - 投稿するのは、重複除外の失敗（`#ops`）と、GHA 日次取込の失敗・要再ログイン（`#report`。06:00 の回は出さず、09:30 の補欠か手動の回が失敗した時）。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- Zaim のログイン … 相手の `.env.jarvis_private`（GHA は Secret `ZAIM_LOGIN_EMAIL`・`ZAIM_PASSWORD`・`ZAIM_STORAGE_STATE_B64`）
+- 口座の一覧 … `config/zaim_bank_sync_watch.yaml` と、非公開の `.jarvis_state/zaim_bank_sync_watch.private.json`
+- 費目と品質の基準 … `config/zaim_category_catalog.yaml`・`config/zaim_quality_watch.yaml`
+- 再ログインの設定 … `config/relogin_sites.yaml`（型だけ）と非公開の `.jarvis_state/relogin_sites.private.json`
+- CSV の置き場 … 変数 `ZAIM_CSV_BASE_DIR`、見張りの記録 … `ZAIM613_STATE_DIR`
+- 重複を自動で外す範囲（今は型Aだけ・1回5件まで）… 相手の了承を取り直す
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `pyyaml`・Playwright
+- Zaim の契約（オンライン口座と CSV の書き出し）
+- Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）と、結果を見る画面 `/zaim`（`apps/loopware`・`apps/jarvis-dashboard`）
+- launchd: `launchd/install_zaim_csv_weekly_launchd.sh`（毎日 12:00）・`launchd/install_zaim_bank_sync_friday_launchd.sh`
+- GHA の定時: `.github/workflows/zaim-finance-sync.yml`
+- 見張りの定時（毎日 13:00）は Orca。事前チェックは `scripts/precheck_zaim_613.py`。Orca が無い環境での代わりは未確認

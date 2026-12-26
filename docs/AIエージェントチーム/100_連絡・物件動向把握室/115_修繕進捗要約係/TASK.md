@@ -4,27 +4,51 @@
 
 | 項目 | 値 |
 |---|---|
-| task_id | （Todoist id または run_id） |
+| task_id | task_2025a28fb90b（アイテム520・余り枠③） |
 | agent_id | 115 |
-| executor | cursor / claude_code / gencode / launchd / gha / … |
-| status | queued |
-| started_at | |
-| finished_at | |
+| executor | claude_code（Orca worker） |
+| status | done（2026-12-25 運用へ。PR のマージ後に本番の定時が動く） |
+| started_at | 2026-12-23 |
+| finished_at | 2026-12-25 |
 
 ## 依頼
 
-（何をするか。入力は `input/` または外部パス）
+型（114・111）に合わせて流れ図を埋め、試運転（dry-run・送信なし・削除なし・お金なし・本番の表なし）で動く実装とテストを作る。決まっていない所は勝手に決めず、flow に「未決」「仮置き」と印をつけて松野さんに聞く。
 
 ## 完了条件
 
-- [ ] 期待する成果物が `output/`（または記した外部パス）にある
-- [ ] `tests/` のチェックを通す
-- [ ] 必要なとき Slack `#report`／`#consult`／`#ops` に報告
+- [x] flow.json の各工程が埋まり、確定／仮置き／未決の印と根拠がある
+- [x] `python3 -m unittest scripts/tests/test_repair_summary_115.py` が通る
+- [x] 試運転を1回走らせた（記録は `~/.jarvis_state/115/`、下書きは `output/`）
+- [x] 未決 U1〜U7 の本人判断（2026-12-25 全部おすすめどおり）
+- [x] launchd に登録し、試し（送らない）で1回動かして exit 0（2026-12-25）
+- [ ] マージ後の最初の 10:30 の本番の実行を確かめる
 
 ## 成果物
 
-- 
+- `scripts/jarvis_repair_summary_115.py`（dry-run だけ）・`scripts/tests/test_repair_summary_115.py`
+- `flow.json`・`flow.md`・ダッシュボードの写し `apps/jarvis-dashboard/data/agentFlows/115.json`
+- 試運転の出力: `output/dryrun_<日付>_summary.md`・`_slack_draft.txt`（相手の名前が入るため追跡しない）
+
+## 試運転の結果（2026-12-23）
+
+- result=partial（工程7は人の確認待ちのため・工程4は物件の記録に名前が無い連絡があるため）・書き込み 0・失敗 0。
+- 27ファイルを読み、直近30日402件のうち修繕の連絡31件・相手7件・返信待ち3件。
+- おかしな所: 語の一致だけの見分けは空室対策の連絡・LINE グループの書き出しも拾う（U2）。物件の修繕ファイルは索引1行・スレッド2件で、進行中の工事台帳としては空に近い（U4）。判断ログ（115）は0件。
+
+## 松野さんの決定（2026-12-25・理由の記載なし）
+
+| # | 決定 |
+|---|---|
+| U1 | 定時は Mac の launchd で毎日10:30 |
+| U2 | 物件の修繕ファイルに載った相手を優先し、語の一致だけは「要確認」 |
+| U3 | 返信待ちは3日・見る範囲は30日分 |
+| U4 | 台帳は作らない |
+| U5 | 反映は Slack と output/ だけ |
+| U6 | #report。返信待ちがある日だけ #consult にも |
+| U7 | 確認は音声・チャット |
 
 ## メモ・障害
 
-- 
+- 流れ図の本人確認は後追い。直しが出たら同じ番号で flow.json・実装へ戻す。
+- 本体リポ（`~/git-repos`）に取り込まれるまで、10:30 の定時は runner が無く失敗する。

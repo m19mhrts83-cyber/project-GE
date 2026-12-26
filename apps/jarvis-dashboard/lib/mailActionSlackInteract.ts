@@ -52,7 +52,9 @@ import {
 } from "@/lib/maDecisionBlocks";
 import { decideSenderMute, tagSkipReason, weekDecisionCount } from "@/lib/maDecisionLog";
 import { isMuteAskPending } from "@/lib/mailActionSkipMute";
-import { bodyTextBlocks, buildFullTextView } from "@/lib/maFullTextView";
+import { mailDecisionAllowed, canReplyWithFullText, isInquiryReminder, originalBodyConfirmed, bodyTextBlocks, buildFullTextView } from "@/lib/maFullTextView";
+import { isMaDioAction, type MaDioAction } from "@/lib/maDioRequest";
+import { handleMaDioAction } from "@/lib/maDioSlack";
 
 export const MA_ACTION_IDS = {
   reply: "mail_action_reply",
@@ -85,18 +87,18 @@ export function maTimingFromMeta(meta: MaModalMeta) {
 }
 
 /** カードのボタン。prep =「過去資料で回答案（後回し）」: 資料探し＋下書き＋Todoist */
-export type MaButtonAction = MailActionSlackAction | "prep" | "chatdraft" | "full" | "imsend";
+export type MaButtonAction = MailActionSlackAction | "prep" | "chatdraft" | "full" | "imsend" | MaDioAction;
 
-/** value: ma:reply|skip|todoist|done|prep:{triage_id} */
+/** value: ma:reply|skip|todoist|done|prep:{triage_id}（dio… は「ディオに依頼」。lib/maDioRequest.ts） */
 export function parseMaButtonValue(
   value: string,
 ): { action: MaButtonAction; id: string } | null {
   const m = String(value || "")
     .trim()
-    .match(/^ma:(reply|skip|todoist|done|prep|chatdraft|full|imsend):([a-zA-Z0-9_.:-]{6,80})$/i);
+    .match(/^ma:(reply|skip|todoist|done|prep|chatdraft|full|imsend|dio|diosend|diorevise|dioskip):([a-zA-Z0-9_.:-]{6,80})$/i);
   if (!m) return null;
   const extra = m[1].toLowerCase();
-  if (extra === "prep" || extra === "chatdraft" || extra === "full" || extra === "imsend") {
+  if (extra === "prep" || extra === "chatdraft" || extra === "full" || extra === "imsend" || isMaDioAction(extra)) {
     return isMailActionTriageId(m[2]) ? { action: extra, id: m[2] } : null;
   }
   const action = parseMaAction(m[1]);
@@ -405,7 +407,7 @@ function prepareReplyModal(
 ): { view: ReturnType<typeof buildReplyView>; compose?: (bot: string, viewId: string) => Promise<void> } {
   const triageId = row.id;
   const who = String(row.partner || row.from_email || "相手");
-  const inbound = String(row.original_body || "");
+  const inbound = isInquiryReminder(row) ? "こちらから送る催促です（相手の受信原文はありません）。" : String(row.original_body || "");
   const to = guessMailReplyTo(row);
   const account = normalizeMailAccount(row.account) || "estate";
   const composing = !String(row.draft_text || "").trim() && Boolean(inbound.trim());
@@ -491,11 +493,13 @@ async function openFullTextModal(opts: {
 }): Promise<{ kind: "modal_opened" | "ephemeral" | "error"; text: string }> {
   const detail = `${dashboardBase()}/mail/${opts.triageId}`;
   const bot = (process.env.SLACK_BOT_TOKEN || "").trim();
-  if (!bot || !opts.triggerId) {
-    return { kind: "ephemeral", text: `全文は Dashboard で見られます: ${detail}` };
-  }
   const row = await fetchMailActionTriage(opts.triageId);
   if (!row) return { kind: "error", text: "対象の要対応が見つかりません" };
+  if (!bot || !opts.triggerId) {
+    return { kind: "ephemeral", text: originalBodyConfirmed(row)
+      ? `全文はカードのスレッド、または Dashboard で見られます: ${detail}`
+      : "原文未確認。再取得するまで判断できません。" };
+  }
   const { label, chat } = channelLabelOf(row);
   const app = chat
     ? findAppReplyButton(opts.messageBlocks) || (label === "LINE" ? { url: LINE_CHATS_URL, text: "LINEで返信" } : null)
@@ -508,8 +512,9 @@ async function openFullTextModal(opts: {
     from: String(row.from_email || ""),
     received: received ? received.replace("T", " ").slice(0, 16) : "",
     channelLabel: label,
-    body: String(row.original_body || row.summary || ""),
-    canReply: !chat && String(row.status || "") !== "sent",
+    body: String(row.original_body || ""),
+    bodyConfirmed: originalBodyConfirmed(row),
+    canReply: originalBodyConfirmed(row) && !chat && String(row.status || "") !== "sent",
     app,
     detailUrl: detail,
   });
@@ -533,6 +538,7 @@ export async function handleMaFullSubmit(payload: Record<string, unknown>): Prom
   if (!meta) return { error: "対象 ID が不正です" };
   const row = await fetchMailActionTriage(meta.id);
   if (!row) return { error: "対象のメール要対応が見つかりません" };
+  if (!canReplyWithFullText(row)) return { error: "原文未確認。再取得するまで判断できません。" };
   if (String(row.status || "") === "sent") return { error: "すでに送信済みです" };
   const prepared = prepareReplyModal(row, { channelId: meta.channel, messageTs: meta.message_ts });
   const viewId = String(view.id || "");
@@ -628,7 +634,8 @@ async function loadModalCtx(
   if (!viewId || !meta) return { error: "モーダル情報が不正です" };
   const row = await fetchMailActionTriage(meta.id);
   if (!row) return { error: "対象のメール要対応が見つかりません" };
-  const inbound = String(row.original_body || "");
+  if (!canReplyWithFullText(row)) return { error: "原文未確認。再取得するまで判断できません。" };
+  const inbound = isInquiryReminder(row) ? "こちらから送る催促です（相手の受信原文はありません）。" : String(row.original_body || "");
   return {
     bot,
     viewId,
@@ -956,9 +963,27 @@ export async function handleMaBlockAction(opts: {
   run?: () => Promise<void>;
 }> {
   const { action, triageId, triggerId, channelId, messageTs } = opts;
+  if (action !== "full") {
+    const original = await fetchMailActionTriage(triageId);
+    if (!original || !mailDecisionAllowed(original) || (action === "reply" && !canReplyWithFullText(original))) return { kind: "ephemeral", text: "原文未確認。再取得するまで判断できません。" };
+  }
 
   if (action === "prep") {
     return startMaterialPrep({ triageId, channelId, messageTs });
+  }
+  // ［🎨 ディオに依頼］と、ディオの案の［送る］［直す］［見送る］
+  if (isMaDioAction(action)) {
+    const r = await handleMaDioAction({
+      action,
+      triageId,
+      triggerId,
+      channelId,
+      messageTs,
+      messageThreadTs: opts.messageThreadTs,
+      messageBlocks: opts.messageBlocks,
+      userId: opts.userId,
+    });
+    return { kind: r.kind, text: r.text, blocks: r.blocks as ReturnType<typeof maDoneBlocks> | undefined };
   }
   if (action === "chatdraft") {
     return startChatDraft({

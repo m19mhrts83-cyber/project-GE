@@ -114,6 +114,14 @@ def new_work_id(now: datetime) -> str:
     return f"w318-{now.strftime('%Y%m%dT%H%M%S')}-{secrets.token_hex(3)}"
 
 
+def deliverable_mark(t: dict) -> str | None:
+    """依頼の印（ラベルか説明の独立1行）。「必須」「不要」のどちらか1つだけの時に返す。無い・両方は None。"""
+    markers = {str(x).strip() for x in (t.get("labels") or [])}
+    markers.update(line.strip() for line in str(t.get("description") or "").splitlines())
+    required, optional = "成果物必須" in markers, "成果物不要" in markers
+    return "必須" if required and not optional else "不要" if optional and not required else None
+
+
 def packet_item(t: dict, comments: list[dict], snap_id: str, plan: dict[str, Any], scope: dict[str, Any],
                 *, work_id: str, run_id: str, now: datetime) -> dict[str, Any]:
     return {
@@ -132,6 +140,9 @@ def packet_item(t: dict, comments: list[dict], snap_id: str, plan: dict[str, Any
         "allowed_actions": scope["allowed_actions"],
         "forbidden": sorted(scope["approval_operations"]) + sorted(scope["owner_operations"]),
         "limits": plan.get("limits"),
+        "deliverable_mark": deliverable_mark(t),
+        # 印が無い依頼は、着手時に「成果物必須／成果物不要」のどちらかを付けるか聞く（印なしを必須とはみなさない）
+        "mark_hint": None if deliverable_mark(t) else "成果物の印（成果物必須／成果物不要）が無い。ラベルか説明1行で付けるよう松野さんに聞く",
     }
 
 
@@ -325,3 +336,49 @@ def format_work_comment(r: dict[str, Any], run_id: str, prefix: str, id_label: s
                  "必要な判断: 進めてよいか（承認されるまで自動で再実行しない）"]
     lines.append(f"{id_label}{run_id}")
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# 入口（2026-12-21 松野さん U7=A: ① の材料はラス隊長の Orca 定時で処理する）
+#   check   材料に、まだ結果を書いていない件がある時だけ exit 0（Orca 定時の precheck 用。AI を呼ばない）
+#   status  件数だけ表示（題は出さない）
+# ---------------------------------------------------------------------------
+
+
+def pending_items(packet: dict[str, Any], results: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """結果（results.json）にまだ無い材料。work_id で照合する。"""
+    done = {str(r.get("work_id")) for r in ((results or {}).get("results") or []) if isinstance(r, dict)}
+    return [i for i in packet.get("items") or [] if isinstance(i, dict) and str(i.get("work_id")) not in done]
+
+
+def _read_results(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    d = json.loads(path.read_text(encoding="utf-8"))
+    return d if isinstance(d, dict) else None
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse  # noqa: PLC0415
+
+    default_dir = Path(__file__).resolve().parents[1] / ".jarvis_state" / "todoist_318" / "work"
+    ap = argparse.ArgumentParser(description="318 ① の材料（work/packet.json）の確認。AI・外部は呼ばない")
+    ap.add_argument("command", choices=("check", "status"))
+    ap.add_argument("--work-dir", default=str(default_dir), help="既定 <repo>/.jarvis_state/todoist_318/work")
+    args = ap.parse_args(argv)
+    work = Path(args.work_dir).expanduser()
+    try:
+        packet = read_packet(work / "packet.json")
+        results = _read_results(work / "results.json")
+    except (OSError, ValueError) as e:
+        print(f"318 ①の材料: 読めない（{type(e).__name__}）")
+        return 2
+    pend = pending_items(packet, results)
+    print(f"318 ①の材料: 全{len(packet.get('items') or [])}件／未処理{len(pend)}件")
+    if args.command == "check":
+        return 0 if pend else 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

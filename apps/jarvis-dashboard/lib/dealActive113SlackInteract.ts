@@ -8,6 +8,7 @@
  */
 import { createServiceClient } from "@/lib/supabase/admin";
 import { logOwnerDecision } from "@/lib/ownerDecisionLog";
+import { markDealStagePassed } from "@/lib/dealStagePassed";
 import {
   D113_ICON,
   D113_LABEL,
@@ -61,6 +62,8 @@ export async function handleD113BlockAction(opts: {
   if (upErr) {
     return { kind: "error", text: `KURASHIFT への反映に失敗しました: ${upErr.message.slice(0, 120)}` };
   }
+
+  if (action === "pass") await markDealStagePassed(sb, dealId, "matsuno_slack", "deal_active_113:pass");
 
   // 判断履歴（best-effort）
   try {

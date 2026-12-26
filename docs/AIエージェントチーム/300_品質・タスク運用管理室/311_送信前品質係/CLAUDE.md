@@ -81,7 +81,7 @@ OK→送信／NG→送らず再確認。311自体は送信ボタンを押さな�
 
 | 経路 | 誰向け | やり方 |
 |---|---|---|
-| **A. inbox MD** | S9／ホーク | `input/`（または Drive 相当）に短い依頼 MD（`draft_path` / `source`）。Jarvis／poll が拾う |
+| **A. inbox MD** | S9／ホーク | `input/`（または Drive 相当）に短い依頼 MD（`draft_path` / `source`）。Jarvis／poll が拾う（311 の取込口＝仕組みとして維持。日常の依頼キューではない。依頼は #ai-hub の案件スレッド・78_） |
 | **B. CLI** | 211 GHA・Jarvis | `jarvis_send_gate_311.py --draft … --source …`（実装時） |
 
 ペイロード最小: `draft_path`＋`source`（s9|211|hawk|s2|manual）。本文は渡さない。  
@@ -118,6 +118,8 @@ OK→送信／NG→送らず再確認。311自体は送信ボタンを押さな�
 `#consult` 末尾: `次: Grokで続行 | Jarvisに依頼 | 人判断のみ` ＋ `担当メモ` ＋ `橋渡し`  
 正本: [`38_Slack書き出し_FRIDAY_Jarvis_20261018.md`](../../38_Slack書き出し_FRIDAY_Jarvis_20261018.md) · [`36_`](../../36_Slack_consult手渡し_次の担当_20261018.md)
 
+受け渡しの正本は [`78_受け渡し体制`](../../78_受け渡し体制_20261222.md)（2026-12-22）。窓口は大佐（不在時は番頭さん）。依頼・進捗は #ai-hub の同じ案件スレッドで案件ID・担当・次の手をそろえる。状態は既存Supabase表、添付・長文はDrive。上の「Jarvisに依頼」は「大佐（不在時は番頭さん）へ」と読む（形式自体は変えない）。
+
 ## 5. 成果物の置き場
 
 - 下書き正本: OneDrive 各パートナー `4.送信下書き.txt` 等（**きっかけで渡されたパスのみ**）
@@ -147,3 +149,25 @@ OK→送信／NG→送らず再確認。311自体は送信ボタンを押さな�
 | 2026-10-18 | Phase3 上流キック（enqueue・211配線・ホーク action） |
 | 2026-10-18 | 本文宛名↔実To（yoritoori dry-run）。Jarvis「了承後→311→送信」ルール接続 |
 | 2026-11-21 | P0: 3状態判定（OK／要確認／NG）・依頼の重複排除（state＋`--force-recheck`）・非公開 restore が処理済み依頼を input/ へ戻さない（同名が processed/ にあれば戻さない）。11/19 の1依頼が30分ごとに82回再判定された事故の再発防止 |
+
+## 人に渡す時に変える所
+
+書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env)）。
+
+- 変数 `SEND_GATE_ALLOWED_FROM_EMAILS` … 差出人として許す自分のアドレス（カンマ区切り）。`config/banned_patterns.yaml` の `allowed_from_emails` に足される
+- 変数 `SEND_GATE_GREET_EMAIL_HINTS_JSON` … 本文の「〇〇様」とメールの対応（`{"呼び": "メール"}` の JSON）。`greet_email_hints` に足される
+- 変数 `SEND_GATE_CONTACT_LIST_PATH` … パートナー連絡先一覧（YAML）の置き場（任意。無ければホームの OneDrive 配下の標準の置き場）
+- 変数 `PERSONAL_EMAIL`・`COMPANY_EMAIL` … 本人名義として許す From（`allowed_from_env_keys` が名前を指す）
+- `config/banned_patterns.yaml` の禁止語・宛先の型 … 相手の取引先に合わせて足し引き（個人の値は書かず、上の変数へ）
+- 未確認: 相手の連絡先一覧の列の形
+
+## 入れる物の一覧
+
+- Python 3.11 と `pyyaml`
+- パートナー連絡先一覧（YAML）と、やり取りのフォルダ（OneDrive 同期）
+- 下書きの置き場 `input/`（このフォルダ。無ければ作る）
+- 動作確認: `python3 scripts/jarvis_send_gate_311.py --help`
+
+## 2026-12-20 判定ずれの修正
+
+Slack の判定行は OK=🟢・要確認=🟡・NG=🔴。要確認の exit=11 と送信停止は従来どおり。
