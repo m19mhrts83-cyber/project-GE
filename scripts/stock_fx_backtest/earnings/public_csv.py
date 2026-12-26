@@ -11,7 +11,6 @@ def fetch_fred_csv(url):
         raise ValueError('unsupported_public_csv_url')
     result=subprocess.run(['curl','--disable','--silent','--show-error','--max-time','35',
                            '--max-filesize','20000000','--proto','=https',
-                           '--user-agent','EarningsResearch/0.3 LocalPersonalResearch',
                            '--write-out','\n%{http_code}',url],capture_output=True,timeout=40)
     if result.returncode:
         raise RuntimeError('public_csv_transport_failed')
