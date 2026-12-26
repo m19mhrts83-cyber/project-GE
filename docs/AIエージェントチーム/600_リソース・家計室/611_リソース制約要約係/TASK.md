@@ -85,6 +85,13 @@
 - 成功／部分成功／失敗: 投稿と記録の両方できた＝成功。投稿できて記録が soft-fail＝部分成功（stderr とログ `~/Library/Logs/jarvis_ai_usage/watch.log`）。投稿できない＝失敗（exit 1・次の回にもう一度）
 - 未確認: launchd 上での初回の実投稿（マージ後の 18:20 か翌 08:20）、`/ai-usage` 画面への週次の表示（今は sync_meta だけ。画面は別作業）
 
+## 試運転（アイテム520・余り枠シリーズ③・2026-12-26）
+
+- 依頼: 週次フローの試運転版（dry-run）。手順は [CLAUDE.md](./CLAUDE.md) §6b
+- [x] `python3 -m unittest scripts/tests/test_resource_611_trial.py` が通る
+- [x] `~/.jarvis_state/611/` に run の記録（`611-20261226-202542`・partial: レビューと判断の記録を読んでいないため）
+- [ ] 未決の問い（`flow.json` の `decisions` Q1〜Q6）を松野さんが決める
+
 ## 以前の完了タスクの記録（2026-11-01）
 
 以下は `ai-usage-management-20261101` の調査完了記録です。上の `611-impl-1` とは別タスクとして保持します。
