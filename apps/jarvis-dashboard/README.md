@@ -20,6 +20,14 @@ npm run dev   # http://localhost:3001
 - 開閉は `localStorage` の `jarvis.sidebar.groups.v1` に保存。読み書き失敗・壊れた値でもナビ操作は継続できる。
 - 見出しは `button`（`aria-expanded`・`aria-controls`）で、Tab／Enter／Space で操作できる。ナビにラベルと現在ページの `aria-current` を付ける。
 
+## スカイダイブ（`/skydive`・アイテム651・2026-12-26）
+
+- 左ナビ「AIチーム」→「スカイダイブ」。ChatGPT の Mac 画面操作の、呼び出し方・登録の状態・頼む仕事・使う枠を見るだけの画面。
+- 自動: `scripts/jarvis_skydive_snapshot.py --push` が Mac の音声コントロールの独自コマンド（スカイダイブ関係だけ）、スカイダイブの仕事の記録（題名・渡した言葉・状態。アプリが一覧から外した物は件数だけ）、版を読み、`sync_meta.skydive_now` に写す。起動は `launchd/main_checkout_sync_runner.sh`（約30分ごと）に相乗り。Mac の設定は読むだけ。
+- 手入力: `config/skydive_manual.json` の1ファイル（枠の説明・登録するはずのコマンド・これから頼む仕事・動作確認の日 `verified_on`）。公開リポなので秘密・取引先名は書かない。
+- 登録したコマンドは次の写しで「登録済み」に変わる。「動作確認済み」は `verified_on` を書いた時だけ。読めなかった時は「未登録」や0件にせず「読めない」と出す。
+- 渡した言葉はメールアドレスと長い数字を伏せてから写す。直近20件だけで、写すたびに置き換える。
+
 ## Mac → Supabase push
 
 ```bash

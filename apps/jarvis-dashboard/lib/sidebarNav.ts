@@ -22,7 +22,7 @@ export const SIDEBAR_GROUPS: SidebarGroup[] = [
   },
   {
     id: "ai", title: "AIチーム",
-    hrefs: ["/agent-team", "/schedule-watch", "/situation", "/go/loopware?to=/", "/ai-raimo", "/ai-usage", "/agent-handoffs", "/taisa-goroku", "/policy"],
+    hrefs: ["/agent-team", "/schedule-watch", "/situation", "/go/loopware?to=/", "/ai-raimo", "/ai-usage", "/skydive", "/agent-handoffs", "/taisa-goroku", "/policy"],
     frequent: ["/agent-team", "/schedule-watch"],
   },
   {

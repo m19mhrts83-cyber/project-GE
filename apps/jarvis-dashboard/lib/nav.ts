@@ -77,6 +77,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/apps", label: "アプリ・プロンプト集", icon: "grid" },
       { href: "/agent-team", label: "AIエージェントチーム", icon: "bolt" },
       { href: "/notebooklm", label: "NotebookLM", icon: "book" },
+      // 2026-12-26: ChatGPT の Mac 画面操作。呼び出し方・登録の状態・頼んだ仕事（アイテム651）
+      { href: "/skydive", label: "スカイダイブ", icon: "mic" },
     ],
   },
   {
