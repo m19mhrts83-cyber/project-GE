@@ -18,6 +18,7 @@ import os
 import secrets
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -58,10 +59,10 @@ def send(led: al.Ledger, sink: Sink, ask_id: int, agent: str, kind: str) -> Dict
 
 
 def ledger(token: Optional[str] = None) -> al.Ledger:
+    led = al.Ledger.from_env()
     if token is None:
-        return al.Ledger.from_env()
-    os.environ["ASK_LEDGER_TOKEN"] = token
-    return al.Ledger.from_env(direct=True)
+        return led
+    return al.Ledger(led.url, os.environ["JARVIS_SUPABASE_PUBLISHABLE_KEY"], token=token)
 
 
 # ---- 別プロセスで動く「1体の AI」
@@ -273,6 +274,7 @@ class Proof:
         twice = [k for k in {(r["ask_id"], r["kind"]) for r in self.sink.rows()} if len(self.sink.rows(*k)) > 1]
         self.check("計", "試験先の行と台帳の「届いた」が同じ・二重なし・試験先以外の送り先なし",
                    sum(s["status"] == "sent" for s in mine) == len(self.sink.rows()) and not twice and all(s["dest"] == DEST for s in sends), len(self.sink.rows()), {"twice": twice})
+        self.results.sort(key=lambda r: "①②③④⑤⑥計".index(r["no"]))
         bad = [r for r in self.results if not r["ok"]]
         (self.out / "result.json").write_text(json.dumps(self.results, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"記録: {self.out}\n合格 {len(self.results) - len(bad)}／{len(self.results)}・松野さんへの送信のコードなし")
@@ -292,11 +294,10 @@ def main() -> int:
     p = Proof(out)
 
     def body(toks: Dict[str, str]) -> None:
-        p.p1_p2(toks)
-        p.p3(toks)
-        p.p4()
-        p.p5()
-        p.p6(toks)
+        # 組ごとに鍵（質問）が別なので、並べて動かす
+        with ThreadPoolExecutor(max_workers=5) as ex:
+            for f in [ex.submit(p.p1_p2, toks), ex.submit(p.p3, toks), ex.submit(p.p4), ex.submit(p.p5), ex.submit(p.p6, toks)]:
+                f.result()
 
     with_tokens(f"proof_{stamp}", body)
     return p.finish()
