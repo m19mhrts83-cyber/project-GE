@@ -81,6 +81,10 @@ export async function middleware(request: NextRequest) {
   ) {
     return NextResponse.next({ request });
   }
+  // 質問台帳の MCP（ジュゲム専用。ASK_LEDGER_MCP_KEY_JUGEMU の Bearer を route で確認）
+  if (path === "/api/ask-ledger/mcp") {
+    return NextResponse.next({ request });
+  }
   // 復旧窓口（ホーク・番頭さん。JOB_RECOVERY_KEYS の鍵を各 route で確認）
   if (path === "/api/job-recovery/status" || path === "/api/job-recovery/run") {
     return NextResponse.next({ request });
