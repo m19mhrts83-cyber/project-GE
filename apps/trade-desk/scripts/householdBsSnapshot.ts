@@ -3,6 +3,7 @@
  * 家計B/S 月次スナップ保存（Phase C）
  *   cd apps/trade-desk && npx tsx scripts/householdBsSnapshot.ts [--year 2026] [--dry-run]
  */
+import { withoutPaperSnapshots } from "../lib/paperSnapshots";
 import { createClient } from "@supabase/supabase-js";
 import { composeHouseholdBs } from "../lib/householdBsCompose";
 import type { MqFactRow } from "../lib/mqAggregate";
@@ -77,7 +78,7 @@ async function main() {
   const view = composeHouseholdBs({
     year,
     grain: "year",
-    portfolioSnaps: portfolioSnaps ?? [],
+    portfolioSnaps: withoutPaperSnapshots(portfolioSnaps),
     securitiesSnaps: securitiesSnaps ?? [],
     liquiditySnaps: liqSnaps ?? [],
     liquidityLabels: liqLabels,

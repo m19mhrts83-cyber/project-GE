@@ -130,6 +130,21 @@ class TodoistTest(unittest.TestCase):
         self.assertEqual(st["deleted"], {})
         self.assertEqual(st["tracked_from"], old)
 
+    def test_token_prefers_owner(self):
+        # 正は松野さんのトークン（全プロジェクト）。無い時だけ Jarvis 分身
+        self.assertEqual(wf.todoist_token({"TODOIST_API_TOKEN_OWNER": " o ", "TODOIST_API_TOKEN": "j"}), ("o", "owner"))
+        self.assertEqual(wf.todoist_token({"TODOIST_API_TOKEN": "j"}), ("j", "jarvis"))
+        self.assertEqual(wf.todoist_token({}), ("", "jarvis"))
+
+    def test_state_reset_when_account_changes(self):
+        old = {"tracked_from": iso(2026, 11, 1, 0), "observed_open": {"2026-11-30": {"open": 42, "at": "x"}}}
+        # 印の無い古い貯めは Jarvis 分身で数えた物 → 松野さんのトークンでは使わない
+        self.assertEqual(wf.state_for_account(old, "owner"), {})
+        self.assertIs(wf.state_for_account(old, "jarvis"), old)
+        st = wf.merge_state(wf.state_for_account({**old, "account": "owner"}, "owner"), {}, NOW)
+        self.assertEqual(st["account"], "owner")
+        self.assertIn("2026-11-30", st["observed_open"])
+
 
 if __name__ == "__main__":
     unittest.main()

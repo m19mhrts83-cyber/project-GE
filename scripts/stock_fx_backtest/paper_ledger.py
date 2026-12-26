@@ -1,6 +1,6 @@
 """決算の採点の「仮の売買」の台帳（実際のお金は動かさない。発注もしない）。
 
-  python -m stock_fx_backtest.paper_ledger add --symbol 6954.T --market JP --period 2026年度3Q --decision 仮買い \\
+  python -m stock_fx_backtest.paper_ledger add --symbol 0000.T --market JP --period 2026年度3Q --decision 仮買い \\
       --announced "2027-01-25 15:30" --material "2027-01-25 16:10" --scored "2027-01-26 08:20" --approved "2027-01-26 12:40" \\
       --band 高い --shelf "B 見張り（初回）"
   python -m stock_fx_backtest.paper_ledger settle     # 約定の日と値段を無料データで埋める

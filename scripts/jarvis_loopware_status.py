@@ -130,6 +130,10 @@ def main() -> int:
         if len(res.data or []) < 1000:
             break
         start += 1000
+    # 取り消された押下と、その取り消しの行は判断の数に入れない（KPI ボード・アイテム592）
+    from jarvis_owner_decision_log import without_undone
+
+    rows = without_undone(rows)
     meta = sb.table("sync_meta").select("value").eq("key", "loopware_rule_candidates").limit(1).execute()
     try:
         cm = json.loads((meta.data or [{}])[0].get("value") or "{}")

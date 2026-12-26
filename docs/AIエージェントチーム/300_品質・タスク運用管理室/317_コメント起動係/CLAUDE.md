@@ -138,7 +138,44 @@ Slack FB スレ返信と Todoist タスクコメントを **チャット依頼�
 - 先頭1行: `【報告】317 コメント起動｜未処理 N件`（rc・path は出さない。path は failover 時のみ「（Mac停止中・GHA）」）
 - 📌要ボス N件 → 項目（番号＋タイトル／種別｜コメント）を空行で区切る（最大5件、超過は「他N件はTodoistで確認」）
 - 各件の2行目は「種別｜決めること1行」。コメント冒頭の【…】見出し・定型語は出さず、問い・選択肢の文を優先。同文が複数件なら1項目に畳む（`N. タイトル ほかM件` ／ `同じ内容の判断 N件 → 項目でまとめて`）
-- 「次: 判断待ちはJarvisに一声」は判断待ち（要判断・確認のみ）が1件以上の時だけ
+- 「次: 判断待ちはJarvisに一声」（報告の固定文。窓口は大佐・不在時は番頭さん＝[`78_`](../../78_受け渡し体制_20261222.md)。文言は実装側のため今回は変えない）は判断待ち（要判断・確認のみ）が1件以上の時だけ
 - 締めのコメント（了承・クローズ・完了）は種別「メモ」（分類器は「？」で要判断に寄るため報告側で補正）
 - 対応したよ（Local／Cloud）も同じ形の短報
 - 正本の表示ルール: `41_Slackスマホレイアウト_草案_20261022.md`
+
+
+## 8. アイテム520：読むだけの試運転（2026-12-21）
+
+既に本番用のdispatch・launchd 300秒・GHA stale冗長・Webhook lifecycle/reconcile/hawk・Slack FB巡回とslack-fb-daily・611の起動部品がある。**今回それらを再作成・起動・定時変更しない**。実装が存在することと、本番稼働・成功を確認したことは区別する。
+
+`python3 scripts/jarvis_comment_trial_317.py trial`。既存envが必要。見本は `trial --sample`、直近は `status`。`--apply` はない。試運転は既存dispatchのmainを呼ばず、GET接続・分類・署名除外・Slack未対応判定だけ再利用する。実行時AIなし。
+
+- n01〜n04を読取・分類だけ実行。停止スイッチ `JARVIS_COMMENT_DISPATCH_DISABLE=1` は読取・保存前に止まる。手動試運転は夜間でも読む（既存定時の夜間除外は変更しない）。
+- Todoist未処理コメント最大100件。上限到達はpartial（全件取得とは言わない）。Slackは既存の受領済みローカルキャッシュだけで、新着・鮮度は未検証。
+- n05本人判断・n06 AI処置・n08相談・n07本番状態更新・n09投稿は未実行。Ack・ラベル・処理済・heartbeat・本番state・Slack・Todoistへの書込は0。611も呼ばない。
+- 件数・分類名・成否だけを `~/git-repos/.jarvis_state/317/runs/` と `latest.json` に保存。見本はlatestを上書きしない。取得失敗を0件扱いせずfailed、一部読取不可・上限到達はpartial。CLIはいずれも非0。本文・名前・ID・金額・例外文は保存しない。
+- 許可リスト候補数は既存の部分一致判定の観測であり、安全性や実行許可の判定ではない。AI署名も既存 `is_agent_comment` の範囲だけを除外する。
+- 2026-12-22 U1〜U4（4〜7番）は松野さんが全部Aで確定（flow.json D1〜D4）: 自動は分類・受領まで／Slackは既存の受領済みキャッシュだけ／本番の記録は既存stateが正／判断は既存の判断ログへ接続（理由は推測せず、読めない時は保留）。判断ログへの接続は未実装（U5）で、接続までは採用済み基準を自動採用しない。状態は運用。定時・launchd・GHAは既存のまま変更なし。工程番号・元の接続は維持。
+
+検証: `~/selenium_env/venv/bin/python -m unittest scripts/tests/test_comment_trial_317.py scripts/tests/test_comment_dispatch_slack_dedupe.py scripts/tests/test_comment_dispatch_runner.py`。試運転証拠とPRはTASK.md。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY` … 相手の Supabase
+- Slack の出口 … 相手のワークスペースの Bot と Webhook（`#ai-hub`・`#report`・`#consult`・`#ops`）
+- コメントの名乗り（`【Jarvis】`）… 相手の AI の呼び名に直す
+- AI に任せてよい範囲（許可リスト）… 相手の決まりで決め直す。広げる前に試運転 `scripts/jarvis_comment_trial_317.py` で確かめる
+- 夜に動かさない時間 … 変数 `JARVIS_COMMENT_DISPATCH_QUIET_START`・`JARVIS_COMMENT_DISPATCH_QUIET_END`（既定 0〜6時）
+- Python の場所 … 変数 `COMMENT_DISPATCH_PYTHON`（無ければ `JARVIS_PYTHON`）
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `pyyaml`
+- Todoist の API トークンと、コメントの Webhook を受ける画面（`apps/jarvis-dashboard` を Vercel に置く）
+- Slack の Bot（`SLACK_BOT_TOKEN`）と Webhook・Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）
+- launchd: `launchd/install_comment_dispatch_launchd.sh`（300秒おき）
+- GHA の控え: `.github/workflows/comment-dispatch-failover.yml`（Mac が止まった時だけ）
+- AI の処置に使うエージェント（Mac の中か Cursor の `CURSOR_API_KEY`）

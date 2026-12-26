@@ -16,6 +16,8 @@ GHA では GMAIL_CREDENTIALS_B64 / GMAIL_ADMIN_TOKEN_B64 をファイルに展�
 """
 from __future__ import annotations
 
+from jarvis_mail_full_text import body_metadata
+
 import argparse
 import json
 import os
@@ -53,42 +55,6 @@ def resolve_contact() -> Path:
     return CONTACT
 
 
-def maybe_gemini_draft(subject: str, body: str, from_email: str) -> str | None:
-    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
-    if not key:
-        return None
-    try:
-        import urllib.request
-
-        model = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
-        prompt = (
-            "あなたは秘書です。次のメールに対する短い日本語の返信下書きを1通だけ書いてください。"
-            "挨拶と要点、次のアクション提案まで。署名は不要。\n\n"
-            f"From: {from_email}\nSubject: {subject}\n\n{body[:2500]}"
-        )
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{model}:generateContent?key={key}"
-        )
-        payload = json.dumps(
-            {"contents": [{"parts": [{"text": prompt}]}]}
-        ).encode()
-        req = urllib.request.Request(
-            url, data=payload, headers={"Content-Type": "application/json"}
-        )
-        with urllib.request.urlopen(req, timeout=60) as r:
-            data = json.load(r)
-        parts = (
-            data.get("candidates")
-            or [{}]
-        )[0].get("content", {}).get("parts") or []
-        text = "".join(p.get("text") or "" for p in parts).strip()
-        return text or None
-    except Exception as e:
-        print(f"# gemini draft skipped: {e}", file=sys.stderr)
-        return None
-
-
 def _mail_payload(
     c: dict[str, Any],
     body_full: str,
@@ -98,6 +64,7 @@ def _mail_payload(
 ) -> dict[str, Any]:
     pl: dict[str, Any] = {
         "source": "gha_gmail_triage",
+        **body_metadata(body_full, truncated=bool(c.get("body_truncated"))),
         "message_id_header": c.get("message_id_header"),
         "ingest_kind": kind,
         "list_unsubscribe": bool(c.get("list_unsubscribe")),
@@ -108,20 +75,7 @@ def _mail_payload(
     ctx = compact_context(c.get("context"), body_full)
     if ctx:
         pl["thread_context"] = ctx
-    # 英語和訳は Gemini 課金のため既定オフ（課金削減 2026-09）
-    if not allow_gemini:
-        return pl
-    from jarvis_mail_language import looks_english, translate_mail_en
-
-    subj = c.get("subject") or ""
-    if looks_english(body_full) or looks_english(subj):
-        tr = translate_mail_en(subject=subj, body=body_full)
-        if tr.get("body_ja"):
-            pl["body_ja"] = tr["body_ja"]
-        if tr.get("subject_ja"):
-            pl["subject_ja"] = tr["subject_ja"]
-        if tr:
-            pl["body_ja_at"] = now_iso()
+    # 英語の和訳はここではしない（GHA に定額 AI は無い）。ダッシュボードが表示時に定額 AI（ai_jobs → Mac）で訳す
     return pl
 
 
@@ -156,14 +110,8 @@ def candidates_to_rows(
     for c in cands:
         if is_self_email(c.get("from_email") or ""):
             continue
-        # 下書きは既定オフ（課金削減）。明示 --allow-gemini 時のみ。
+        # 下書きは作らない（2026-12-13 従量の Gemini を外した）。返信案はダッシュボード・判断デスクで定額 AI が作る
         draft = None
-        if allow_gemini:
-            draft = maybe_gemini_draft(
-                c.get("subject") or "",
-                c.get("body") or "",
-                c.get("from_email") or "",
-            )
         # カード上の「要約」にはしない。全文は original_body。短いメモのみ。
         body_full = c.get("body") or ""
         summary = f"（本文 {len(body_full)} 文字・全文はカード内）" if body_full else ""
@@ -199,7 +147,7 @@ def candidates_to_rows(
                 "received_at": c.get("received_at"),
                 "summary": summary or None,
                 "draft_text": draft if kind == "mail" else None,
-                "original_body": (c.get("body") or "")[:8000] or None,
+                "original_body": (c.get("body") or "") or None,
                 "priority": priority,
                 "channel": c.get("channel") or "gmail",
                 "account": account,
@@ -273,6 +221,8 @@ def only_new_rows(rows: list[dict[str, Any]], have_ids: set[str], have_gids: set
 def push_rows(rows: list[dict[str, Any]]) -> int:
     from supabase import create_client
 
+    from jarvis_triage_payload import keep_remote_payload
+
     url = (os.environ.get("JARVIS_SUPABASE_URL") or "").strip()
     key = (os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
     if not url or not key:
@@ -290,6 +240,8 @@ def push_rows(rows: list[dict[str, Any]]) -> int:
         rid = row["id"]
         if rid in remote_map and row.get("status") == "pending":
             row["status"] = remote_map[rid]
+    # upsert は payload を丸ごと差し替えるので、116 の投稿済みの印などを引き継ぐ
+    keep_remote_payload(sb, rows)
     n = 0
     for i in range(0, len(rows), 40):
         chunk = rows[i : i + 40]
@@ -315,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--allow-gemini",
         action="store_true",
-        help="下書き・英語和訳に Gemini を使う（非推奨・課金）",
+        help="その他メールのダイジェストを定額AI（Mac）で作る。GHA では使わない（2026-12-13 から従量の Gemini は呼ばない）",
     )
     # 317 日中便（2026-11-15）: 05:00 本便のあとに届いたメールを昼・夜の 116 カードへ載せる
     ap.add_argument(

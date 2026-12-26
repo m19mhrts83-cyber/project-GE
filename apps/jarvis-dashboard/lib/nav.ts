@@ -61,6 +61,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/glucon", label: "グルコン報告", icon: "file" },
       { href: "/properties", label: "所有物件", icon: "building" },
       { href: "/kodate", label: "戸建て購入", icon: "house" },
+      // 2026-12-26: 物件ごとの進み具合（資料請求→運営相談→内見→指値→融資）の○×（アイテム607）
+      { href: "/hoshitori", label: "星取表", icon: "house" },
       // 2026-12-11: 一次調査の記録を市区町村と調査月で比べる地図（アイテム365）
       { href: "/property-map", label: "物件の地図", icon: "house" },
       { href: "/ai-raimo", label: "AI推進・Raimo", icon: "ai" },
@@ -77,6 +79,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/apps", label: "アプリ・プロンプト集", icon: "grid" },
       { href: "/agent-team", label: "AIエージェントチーム", icon: "bolt" },
       { href: "/notebooklm", label: "NotebookLM", icon: "book" },
+      // 2026-12-26: ChatGPT の Mac 画面操作。呼び出し方・登録の状態・頼んだ仕事（アイテム651）
+      { href: "/skydive", label: "スカイダイブ", icon: "mic" },
     ],
   },
   {

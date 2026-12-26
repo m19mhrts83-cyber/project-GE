@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "_comment": "見本。実物は config/mq_bs.private.json（非公開リポ）。unit は corporate / personal_re / personal_ai。match は Zaim の口座名に含まれる文字",
+  "cashAccounts": [
+    { "id": "sample_corp", "unit": "corporate", "label": "見本銀行（法人）", "match": "見本銀行(法人" }
+  ],
+  "landReferences": [
+    { "propertyId": "sample", "rosenkaPerM2": 10000, "landM2": 100, "year": "令和8年" }
+  ]
+}

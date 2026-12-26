@@ -3,7 +3,7 @@ import { botForbidden } from "@/lib/actor";
 import { serviceClient } from "@/lib/supabase";
 import { writeDecision } from "@/lib/ownerDecisionLog";
 import { draftViaDashboard, loadPastReplies, sendViaDashboard, type DraftOp } from "@/lib/desk";
-import { isDeskItemId } from "@/lib/deskCore";
+import { deskDecisionAllowed, isDeskItemId } from "@/lib/deskCore";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export const maxDuration = 90;
  * 判断デスクの返信欄（2026-11-17）。
  * GET  ?item=<id>  → この相手に過去に送った返信と、やり取り md の末尾（AI は使わない）
  * POST { itemId, op: compose|proofread|revise|send|status|senders|gmail_draft, draft?, instruction?, engine?, to?, account?, openedAt?, assist? }
- *   engine=gemini は従量課金。画面で松野さんが「Gemini で作る」を押したその1回だけ送られてくる
+ *   engine は受けても使わない（2026-12-13 従量課金の Gemini を外した。下書きは Mac の定額 AI だけ）
  */
 export async function GET(req: Request) {
   const id = new URL(req.url).searchParams.get("item") || "";
@@ -64,6 +64,15 @@ export async function POST(req: Request) {
   const id = String(b.itemId || "");
   if (!isDeskItemId(id)) return NextResponse.json({ ok: false, message: "itemId が不正です" }, { status: 400 });
   const op = String(b.op || "");
+
+  if (["compose", "proofread", "revise", "send", "gmail_draft"].includes(op)) {
+    const sb = serviceClient();
+    if (!sb) return NextResponse.json({ ok: false, message: "原文未確認。原文を取得できません。" }, { status: 503 });
+    const { data, error } = await sb.from("triage_items").select("id,original_body,payload").eq("id", id).maybeSingle();
+    if (error || !data || !deskDecisionAllowed(data)) {
+      return NextResponse.json({ ok: false, message: "原文未確認。全文を確認するまで返信できません。" }, { status: 409 });
+    }
+  }
 
   if (op === "send") {
     const blocked = await botForbidden(req);
@@ -130,21 +139,6 @@ export async function POST(req: Request) {
     }).catch(() => undefined);
   }
 
-  const engine = b.engine === "gemini" ? "gemini" : "flat";
-  // 従量課金を使った判断も残す（週次で「Mac が止まっていた回数・Gemini を使った回数」を見るため）
-  if (engine === "gemini") {
-    await writeDecision(serviceClient(), {
-      surface: "triage",
-      action: "comment",
-      source: "loopware",
-      targetType: "triage_item",
-      targetId: id,
-      subject: String(b.subject || "").slice(0, 200),
-      note: `従量課金の Gemini で${op === "compose" ? "下書き作成" : op === "proofread" ? "誤字脱字チェック" : "見直し"}を了承`,
-      idemKey: `${String(b.idemKey || `lw-reply-${op}-${id}`).slice(0, 100)}-paid`,
-      payload: { step: "paid_ai_ok", engine: "gemini", op },
-    }).catch(() => undefined);
-  }
-  const r = await draftViaDashboard(id, op as DraftOp, { draft: String(b.draft || ""), instruction, engine });
+  const r = await draftViaDashboard(id, op as DraftOp, { draft: String(b.draft || ""), instruction });
   return NextResponse.json(r, { status: r.ok || r.pending ? 200 : 409 });
 }

@@ -2,6 +2,44 @@
 """物件進行ゲート共有（114 振分 / 511 送信 / Slack Yes No）。
 
 正本: docs/AIエージェントチーム/23_物件進行ゲート_Grok調査_20261012.md
+
+何をする:
+  114 物件一次判定（scripts/jarvis_property_gate_114.py ほか）と 511 送信・Slack の Yes/No が共用する部品集。
+  単体では動かさない（import して使う。__main__ は無い）。
+  - 案件（Supabase の deals 行の dict）から振分け（A/B/C）・判断カードの文面・Slack blocks を組み立てる
+  - Yes/No・判断材料表の署名つきリンクを作る（鍵は jarvis_action_keys が読む）
+  - Slack へ投稿する（consult＋blocks は Bot、それ以外・失敗時は Webhook）
+  - 状態ファイルの読み書き（並列実行でも潰さないよう排他つき）
+  - Supabase の読み書き（案件・イベント・問い合わせジョブの積み込み）
+
+入力:
+  関数の引数（deal の dict・Supabase クライアント）と、下の環境変数・非公開設定。
+
+出力:
+  <リポ>/.jarvis_state/property_gate.json   ゲートの状態（同じ場所に .json.lock）
+  Slack 投稿（post_slack。dry_run=True なら標準出力に出すだけで送らない）
+  Supabase の更新（mark_* / enqueue_inquiry_job など、呼び出し側が呼んだ時だけ）
+
+必要な設定（値はリポに書かない。名前の見本は config/personal.example.env）:
+  JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY（秘密）  sb_client() が環境変数から読む。
+  SLACK_BOT_TOKEN / SLACK_SIGNING_SECRET（秘密・任意）  揃えば Bot とアプリ内ボタン。無ければ URL ボタン＋Webhook。
+  SLACK_WEBHOOK_AI_TEAM_REPORT / _CONSULT / _OPS / _HUB / _DEAL_ACTIVE（秘密）  Webhook 投稿先。
+  SLACK_CONSULT_CHANNEL_ID  Bot で出す #consult の ID。環境変数 → 非公開 env（.env.jarvis_private）の順。
+      無ければ Bot は使わず Webhook に回る（以前はコードに ID を直書きしていた）。
+  JARVIS_DASHBOARD_URL  署名つきリンクの土台。環境変数 → 非公開 env → 従来の既定 URL。
+  JARVIS_TRADE_DESK_URL（任意）  DEALS_UI（案件一覧画面）の土台。無ければ従来の既定 URL。
+  JARVIS_PYTHON_MAC（任意）  Webhook CLI を子プロセスで動かす Python。環境変数 → 非公開 env →
+      $HOME/selenium_env/venv/bin/python（従来どおり）→ それも無ければこの Python。
+  JARVIS_PROPERTY_GATE_URL_BUTTONS=1（任意）  ボタンを URL 形式に固定。
+  秘密は launchd/property_gate_114_runner.sh が <リポ>/.env.jarvis_private を読み込んでから渡す。値は表示しない。
+
+画面:
+  ブラウザ・Selenium・画面ロック解除は使わない（HTTP と子プロセスだけ）。ssh・launchd からも同じに動く。
+  上の Python 名が selenium_env なのは家の共通 venv の置き場というだけ。
+
+テスト:
+  python3 -m unittest discover -s scripts/tests -p 'test_property_gate_*.py'
+  （設定の解決は test_property_gate_lib_config_20261222.py。通信・Supabase・秘密なし）
 """
 from __future__ import annotations
 
@@ -19,6 +57,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from jarvis_action_keys import sign_link  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
 import jarvis_slack_captain as captain  # noqa: E402
 
 try:
@@ -29,12 +68,33 @@ except ImportError:  # pragma: no cover
 REPO = Path(__file__).resolve().parents[1]
 JST = ZoneInfo("Asia/Tokyo")
 STATE_PATH = REPO / ".jarvis_state" / "property_gate.json"
-DEALS_UI = "https://jarvis-trade-desk.vercel.app/realestate/deals"
-DASHBOARD = (
-    (os.environ.get("JARVIS_DASHBOARD_URL") or "").strip().rstrip("/")
-    or "https://jarvis-dashboard-amber.vercel.app"
-)
-PYTHON_MAC = Path("/Users/matsunomasaharu2/selenium_env/venv/bin/python")
+DEFAULT_TRADE_DESK_URL = "https://jarvis-trade-desk.vercel.app"
+DEFAULT_DASHBOARD_URL = "https://jarvis-dashboard-amber.vercel.app"
+# Webhook CLI 用の Python: JARVIS_PYTHON_MAC → $HOME/selenium_env/venv/bin/python → この Python
+PYTHON_ENV = "JARVIS_PYTHON_MAC"
+PYTHON_REL_DEFAULT = Path("selenium_env/venv/bin/python")
+
+
+def resolve_dashboard_url() -> str:
+    """署名つきリンクの土台。JARVIS_DASHBOARD_URL（環境変数→非公開 env）→ 従来の既定。"""
+    return (personal_value("JARVIS_DASHBOARD_URL") or "").strip().rstrip("/") or DEFAULT_DASHBOARD_URL
+
+
+def resolve_deals_ui() -> str:
+    """案件一覧画面。JARVIS_TRADE_DESK_URL（無ければ従来の既定）＋ /realestate/deals。"""
+    base = (os.environ.get("JARVIS_TRADE_DESK_URL") or "").strip().rstrip("/") or DEFAULT_TRADE_DESK_URL
+    return f"{base}/realestate/deals"
+
+
+def resolve_python(home: Path | None = None) -> str:
+    """子プロセス用の Python。指定（または従来の置き場）が在ればそれ、無ければ今の Python。"""
+    val = (personal_value(PYTHON_ENV) or "").strip()
+    cand = Path(val).expanduser() if val else (home or Path.home()) / PYTHON_REL_DEFAULT
+    return str(cand) if cand.is_file() else sys.executable
+
+
+DEALS_UI = resolve_deals_ui()
+DASHBOARD = resolve_dashboard_url()
 
 
 def now_iso() -> str:
@@ -56,9 +116,7 @@ def sb_client() -> Any:
 
 
 def py() -> str:
-    if PYTHON_MAC.is_file():
-        return str(PYTHON_MAC)
-    return sys.executable
+    return resolve_python()
 
 
 def load_state() -> dict[str, Any]:
@@ -175,7 +233,6 @@ def action_url(deal_id: str, action: str) -> str:
     return f"{DASHBOARD}/api/g/{kind}/{deal_id}?s={sig}"
 
 
-DEFAULT_CONSULT_CHANNEL_ID = "C0C7R0UF3MM"
 
 # 判断カードには Yes/No の署名つきリンクが入る。Slack のリンク展開（Slackbot-LinkExpanding）に
 # 開かせないよう、Bot・Webhook とも展開を止める（アイテム391。確定はリンク先の POST だけ）。
@@ -192,10 +249,8 @@ def _bot_token() -> str:
 
 
 def _consult_channel_id() -> str:
-    return (
-        (os.environ.get("SLACK_CONSULT_CHANNEL_ID") or "").strip()
-        or DEFAULT_CONSULT_CHANNEL_ID
-    )
+    """#consult の ID。SLACK_CONSULT_CHANNEL_ID（環境変数→非公開 env）。無ければ空（Bot は使わない）。"""
+    return (personal_value("SLACK_CONSULT_CHANNEL_ID") or "").strip()
 
 
 def gate_action_buttons(deal_id: str, *, url_mode: bool = False) -> list[dict[str, Any]]:
@@ -260,10 +315,11 @@ def b_card_blocks(
     lane: dict[str, Any],
     *,
     url_mode: bool = False,
+    pre: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """#consult Bカード用 Block Kit（Yes/No は action_id 本線）。"""
     deal_id = str(deal["id"])
-    body = format_b_card(deal, lane, include_action_links=False)
+    body = format_b_card(deal, lane, include_action_links=False, pre=pre)
     yes_u = action_url(deal_id, "yes")
     no_u = action_url(deal_id, "no")
     detail = deal_url(deal_id)
@@ -434,6 +490,8 @@ def _post_slack_bot(
         return {"ok": True, "dry_run": True, "via": "bot"}
     if not token:
         return {"ok": False, "error": "no_bot_token"}
+    if not channel:
+        return {"ok": False, "error": "no_consult_channel_id", "via": "bot"}
     body.update(captain.face_fields(agent, token))
     data = json.dumps(body).encode("utf-8")
     req = urllib.request.Request(
@@ -1118,11 +1176,18 @@ def _yield_estimate(deal: dict[str, Any]) -> tuple[str, str, str]:
     return rng, rent, src
 
 
+def _yield_withheld(deal: dict[str, Any]) -> str:
+    """想定利回りを出さない理由（114 の調べで「戸数不明のため出さない」等にした時）。"""
+    yi = _yield_info_dict(deal)
+    return str(yi.get("note") or "") if str(yi.get("type") or "") == "withheld" else ""
+
+
 def _yield_summary_line(deal: dict[str, Any]) -> str:
     surf = _yield_pct_number(deal)
     est, _, _ = _yield_estimate(deal)
     left = f"表面 {_fmt_pct(surf)}" if surf is not None else "表面 —"
-    right = f"想定 {est}" if est else "想定 —"
+    held = _yield_withheld(deal)
+    right = f"想定 {est}" if est else (f"想定 —（{held}）" if held else "想定 —")
     return f"• 利回り：{left} ／ {right}"
 
 
@@ -1172,10 +1237,15 @@ def yield_eval_lines(deal: dict[str, Any]) -> list[str]:
         if surf is not None
         else "• 表面（マイソク賃料）：未記載"
     )
+    held = _yield_withheld(deal)
     if est_rng:
         extra = f"｜想定家賃 {est_rent}" if est_rent else ""
+        if est_rent and re.search(r"÷|×", est_rent):  # 114 が戸数×家賃・レントロールで計算し直した時は式をそのまま
+            extra = f"｜{est_rent}"
         src = f"｜{est_src}" if est_src else ""
         lines.append(f"• 想定（独自調査）：{est_rng}{extra}{src}")
+    elif held:
+        lines.append(f"• 想定（独自調査）：出さない（{held}）")
     else:
         lines.append("• 想定（独自調査）：未取得（S3需給／ペルソナ待ち）")
     lines.append(f"• 聞くゲート：{kind}")
@@ -1348,19 +1418,52 @@ def hazard_eval_lines(
     return lines
 
 
+def prior_flag_lines(pre: dict[str, Any]) -> list[str]:
+    """Bカードの題名のすぐ下に出す「⚠️ 同じ物件は ○/○ に見送り済み」と、記録にある理由の1行。"""
+    flag = str(pre.get("prior_flag") or "").strip()
+    if not flag:
+        return []
+    prior = pre.get("prior") or {}
+    who = str(prior.get("who") or pre.get("prior_who") or "").strip()
+    reason = re.sub(r"\s+", " ", str(prior.get("reason") or pre.get("prior_reason") or "")).strip()
+    out = [f"⚠️ *{flag}*" + (f"（{who}）" if who else "") + "　くわしくは下の「これまでのやり取り」"]
+    if reason:
+        out.append(f"　前の理由：{reason[:80]}")
+    return out
+
+
 def format_b_card(
     deal: dict[str, Any],
     lane: dict[str, Any],
     *,
     include_action_links: bool = True,
+    pre: dict[str, Any] | None = None,
 ) -> str:
     """#consult Bカード。コードブロック表は使わない（モバイル崩れ防止）。
 
     include_action_links=False のとき本文は判断材料のみ（ボタンは Block Kit）。
+    pre は「最低限の調べ」（jarvis_property_gate_precheck.run_precheck）の結果。あれば、空の欄を
+    調べで取れた値で埋めて見せ、取れなかった物・やり取り・案の節を足す（DB の行と振分は変えない）。
     """
     deal_id = str(deal["id"])
     title = str(deal.get("title") or "物件")[:80]
     title_disp = title.replace("[Grok調査]", "").strip() or title
+    pre_lines: list[str] = []
+    flag_lines: list[str] = []
+    dt_lines: list[str] = []
+    head = "【114・物件一次判定】Bレーン（要人判断）— 要あなたの判断"
+    if pre:
+        from jarvis_property_gate_precheck import card_sections, deal_type_line, view_deal
+
+        if pre.get("deal_type"):  # 元付か（12/24 松野さん「元付との調整のほうが確度高い」）。判断軸のすぐ下に1行
+            dt_lines = [f"*取引態様*　{deal_type_line(pre['deal_type'], short=True)}"]
+
+        deal = view_deal(deal, pre)
+        pre_lines = [*card_sections(pre), ""]
+        if pre.get("prior_flag"):  # 同じ物件の前の判断（見送り・問合せ済み）は題名のすぐ下で目立たせる
+            flag_lines = prior_flag_lines(pre)
+        if not pre.get("sufficient"):
+            head = "【114・物件一次判定】Bレーン（要人判断）— 材料不足：まず紹介元へ聞く案"
     rows = judgment_rows(deal, max_cell=160)
     # 建物はカードでは短く（全文は詳細HTML）
     for i, (lab, val) in enumerate(rows):
@@ -1372,7 +1475,8 @@ def format_b_card(
     y = _yield_pct_number(deal)
     y_s = _fmt_pct(y) if y is not None else "未記載"
     est_rng, _, _ = _yield_estimate(deal)
-    y_all = f"表面 {y_s}" + (f" ／ 想定 {est_rng}" if est_rng else "")
+    held = _yield_withheld(deal)
+    y_all = f"表面 {y_s}" + (f" ／ 想定 {est_rng}" if est_rng else (f" ／ 想定 —（{held}）" if held else ""))
     land_s = rb or "未記載"
     # ハザード一行サマリ
     haz_lines = hazard_eval_lines(deal)
@@ -1382,14 +1486,17 @@ def format_b_card(
             haz_status = ln.replace("• ステータス：", "").strip()
             break
     lines = [
-        "【114・物件一次判定】Bレーン（要人判断）— 要あなたの判断",
+        head,
         "調査=Grok S1 → 振分=114 → Yes後=511 ／ ※BotチャットでもCursorでもない",
         "",
         f"*{title_disp}*",
+        *flag_lines,
         f"理由：{lane.get('reason')} ・ listen={lane.get('listen') or '—'}",
         f"*判断軸*　土地値率 {land_s} ／ 利回り {y_all}",
         f"*ハザード*　{haz_status}",
+        *dt_lines,
         "",
+        *pre_lines,
         *format_judgment_card(deal, rows),
         "",
         "*■ 判断*",
@@ -1469,6 +1576,12 @@ def _c_reason_bucket(lane: dict[str, Any]) -> str:
         return "調査のみ"
     if "判定材料不足" in reason:
         return "判定材料不足"
+    if "物件ではない" in reason:
+        return "物件ではない"
+    if "まとめメール" in reason:
+        return "まとめメール"
+    if "材料不足" in reason:
+        return "材料不足（聞く下書きあり）"
     return "その他"
 
 
@@ -1481,7 +1594,7 @@ def format_c_digest(
     from collections import Counter
 
     buckets = Counter(_c_reason_bucket(lane) for _, lane in items)
-    order = ("見送り", "保留", "調査のみ", "判定材料不足", "その他")
+    order = ("見送り", "保留", "調査のみ", "判定材料不足", "物件ではない", "まとめメール", "材料不足（聞く下書きあり）", "その他")
     lines = [
         f"【114・物件一次判定】Cレーン（報告のみ・見送り等）サマリ（{now_jst_date()}・{len(items)}件）",
         "人判断不要・一覧は読まなくてよい。詳細が必要なら deals／ログへ。",
@@ -2064,6 +2177,68 @@ def trial_summary(sb: Any, trial_id: str) -> dict[str, Any]:
     }
 
 
+def sieve_stats(deals: list[dict[str, Any]]) -> dict[str, Any]:
+    """候補をふるい線に当てた件数（読むだけ。物件名は出さない）。
+
+    - lanes: 振分（物件ではないメールを B→C に回した後）
+    - auto_send: A のうち自動で送信キューへ積む物（ポータル送信済みの A は入らない）
+    - sieve_evaluated: ふるい線まで届いた件数。届かない物は not_evaluated に理由別
+    - checks: 条件ごとの pass / fail / unknown
+    - unknown_count: 不明の数ごとの件数（"0" が材料の揃った物）
+    """
+    import jarvis_property_gate_precheck as precheck
+    from jarvis_inquiry_sieve import LABELS
+
+    pcfg = precheck.load_config()
+    lanes = {"A": 0, "B": 0, "C": 0}
+    checks = {k: {"pass": 0, "fail": 0, "unknown": 0} for k in LABELS}
+    unknown_count: dict[str, int] = {}
+    not_evaluated: dict[str, int] = {}
+    reason_codes: dict[str, int] = {}
+    auto = evaluated = 0
+    for deal in deals:
+        ln = classify_lane(deal)
+        lane = ln["lane"]
+        if lane == "B" and pcfg["enabled"] and pcfg["non_listing_to_c"]:
+            if precheck.mail_kind(deal) != precheck.KIND_LISTING:
+                lane = "C"
+        lanes[lane] = lanes.get(lane, 0) + 1
+        if lane == "A" and ln.get("auto_send"):
+            auto += 1
+        sv = ln.get("sieve")
+        if not sv:
+            if ln.get("orca"):
+                why = "orca"
+            elif ln.get("reason_code"):
+                why = str(ln["reason_code"])
+            elif ln.get("reason") == "portal_sent":
+                why = "portal_sent"
+            elif ln.get("listen"):
+                why = f"listen={ln['listen']}"
+            else:
+                why = "no_grok_verdict"  # 調査の判定（聞く価値）がまだ無い
+            not_evaluated[why] = not_evaluated.get(why, 0) + 1
+            continue
+        evaluated += 1
+        code = str(ln.get("reason_code") or "")
+        reason_codes[code] = reason_codes.get(code, 0) + 1
+        for c in sv["checks"]:
+            checks[c["key"]][c["result"]] += 1
+        n = str(len(sv["unknowns"]))
+        unknown_count[n] = unknown_count.get(n, 0) + 1
+    return {
+        "ok": True,
+        "count": len(deals),
+        "lanes": lanes,
+        "auto_send": auto,
+        "sieve_evaluated": evaluated,
+        "not_evaluated": not_evaluated,
+        "reason_codes": reason_codes,
+        "checks": checks,
+        "unknown_count": dict(sorted(unknown_count.items())),
+    }
+
+
 def mark_trial_regret(
     sb: Any,
     deal_id: str,
@@ -2145,4 +2320,10 @@ def mark_skip_no(sb: Any, deal: dict[str, Any], *, source: str) -> dict[str, Any
         sb.table("kurashift_re_deals").update(
             {"summary_json": sj, "updated_at": now}
         ).eq("id", deal_id).execute()
+    try:  # 段階（依頼デッキ）。失敗しても見送りの処理を止めない
+        from jarvis_deal_stage import safe_set_stage
+
+        safe_set_stage(deal_id, "passed", actor="jarvis_property_gate_lib", note=f"gate_no:{source}")
+    except Exception as e:  # noqa: BLE001
+        print(f"# deal_stage import/書き込み失敗: {type(e).__name__}", file=sys.stderr)
     return {"ok": True, "decision": "no", "deal_id": deal_id}

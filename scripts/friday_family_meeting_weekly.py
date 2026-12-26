@@ -258,6 +258,19 @@ def _score(note: dict[str, Any], shaped: dict[str, Any] | None, s: dict[str, Any
     return score
 
 
+def _is_family_candidate(note: dict[str, Any], shaped: dict[str, Any] | None) -> bool:
+    title = str((shaped or note).get("title") or "")
+    summary = str((shaped or {}).get("summary") or "")
+    hay = f"{title}\n{summary}"
+    if not any(h in hay for h in FAMILY_HINTS):
+        return False
+    # 題名が業務の会（勉強会・業務自動化など）で「家族」の語が無ければ、
+    # 「勉強」「チケット」等の広い手がかりだけでは家族会議にしない
+    if any(h in title for h in BUSINESS_HINTS) and "家族" not in hay:
+        return False
+    return True
+
+
 class NoMeetingRecord(Exception):
     """その週の会議記録（Genspark の録音・議事録）がそもそも無い。失敗ではなく「記録なし」。"""
 
@@ -304,11 +317,16 @@ def find_meeting(target: Date, s: dict[str, Any]) -> dict[str, Any]:
             )
         except SystemExit:
             shaped = None
+        if not _is_family_candidate(n, shaped):
+            continue  # 題名・要約に家族会議の手がかりが無い会議は候補にしない
         sc = _score(n, shaped, s)
         if best is None or sc > best[0]:
             best = (sc, shaped or n)
     if best is None:
-        raise SystemExit("会議 ID を特定できませんでした")
+        raise NoMeetingRecord(
+            f"{target} の会議は {len(same_day)} 件ありましたが、家族会議と言える物がありません"
+            "（題名・要約に家族会議の手がかり無し）。家族会議だった場合は --meeting-id で指定してください。"
+        )
     shaped = best[1]
     shaped.setdefault("candidate_count", len(same_day))
     shaped.setdefault("score", best[0])
@@ -347,8 +365,31 @@ def build_minutes_md(
         dest = Path("/tmp") / f"{stamp}_家族会議_Genspark議事録.md"
     else:
         dest = fmw.resolve_drive_minutes_dir() / f"{stamp}_家族会議_Genspark議事録.md"
+    dest = _safe_minutes_dest(dest, str(shaped.get("id") or ""))
     dest.write_text(md, encoding="utf-8")
     return dest, md, used
+
+
+_MEETING_ID_RE = re.compile(r"^- Meeting ID:\s*(\S+)", re.MULTILINE)
+
+
+def _safe_minutes_dest(dest: Path, mid: str) -> Path:
+    """既存の議事録が別の会議IDから作られていたら上書きせず、別名の保存先を返す。"""
+    if not dest.is_file() or not mid:
+        return dest
+    try:
+        existing = _MEETING_ID_RE.search(dest.read_text(encoding="utf-8"))
+    except OSError:
+        return dest
+    old = existing.group(1) if existing else ""
+    if old == mid:
+        return dest
+    alt = dest.with_name(f"{dest.stem}_会議{mid[:8]}{dest.suffix}")
+    print(
+        f"# 既存の議事録は別の会議ID({old or '不明'})のため上書きしません → {alt.name}",
+        file=sys.stderr,
+    )
+    return alt
 
 
 MINUTES_GUIDE = REPO / "docs" / "AIエージェントチーム" / "52_議事録のまとめ方_20261029.md"
@@ -569,7 +610,9 @@ def insert_into_notion(
     if not page:
         raise RuntimeError(
             f"Notion に ({target.year:04d}/{target.month:02d}/{target.day:02d}) のページがありません。"
-            " 先に前週ページを複製して日付を変えてください。"
+            " 対処: Notion で前週ページを複製して日付を変え、"
+            "`friday_family_meeting_weekly.py --retry` を実行"
+            "（月曜07:00の自動再試行でも通ります。会議は本番の回の選択を引き継ぎます）。"
         )
     iso = target.isoformat()
     removed = cleanup_old_weekly_sections(page["id"], iso, dry_run=dry_run)
@@ -805,19 +848,33 @@ def report_failure(target: Date, err: str, *, retry: bool, stopped: bool = False
 # --------------------------------------------------------------------------
 # main
 # --------------------------------------------------------------------------
-def _heartbeat_skip(retry: bool) -> None:
-    """録音が無い週は失敗ではなく「空振り」。定時の見張り（schedule_heartbeats）へ zero＋理由で書く
-    （表の結果は ok/zero/alert/error だけ。zero は config/schedule_watch.yaml の zero_ok で 🟡 にもならない）。
-    書けなくても本体は止めない。"""
-    label = "matsunoma.friday.family-meeting-weekly" + ("-retry" if retry else "")
+# 定時の見張り（config/schedule_watch.yaml）の定時ID。launchd のラベルから launchd_prefix を外した残りと同じ
+WATCH_JOB_IDS = {False: "launchd:friday.family-meeting-weekly", True: "launchd:friday.family-meeting-weekly-retry"}
+
+
+def _heartbeat(job_id: str, result: str, note: str, seen: int | None = None) -> None:
+    """定時の見張り（schedule_heartbeats）へ1行書く。書けなくても本体は止めない。"""
+    cmd = [sys.executable, str(Path(__file__).with_name("jarvis_heartbeat.py")), "--job", job_id,
+           "--result", result, "--note", note]
+    if seen is not None:
+        cmd += ["--seen", str(seen)]
     try:
-        subprocess.run(
-            [sys.executable, str(Path(__file__).with_name("jarvis_heartbeat.py")), "--job", f"launchd:{label}",
-             "--result", "zero", "--seen", "0", "--note", "空振り（その日の録音なし）"],
-            timeout=60, check=False, capture_output=True,
-        )
+        subprocess.run(cmd, timeout=60, check=False, capture_output=True)
     except Exception as e:  # noqa: BLE001
         print(f"# heartbeat soft-fail: {e}", file=sys.stderr)
+
+
+def _heartbeat_skip(retry: bool) -> None:
+    """録音が無い週は失敗ではなく「空振り」。定時の見張りへ zero＋理由で書く
+    （表の結果は ok/zero/alert/error だけ。zero は config/schedule_watch.yaml の zero_ok で 🟡 にもならない）。"""
+    _heartbeat(WATCH_JOB_IDS[retry], "zero", "空振り（その日の録音なし）", seen=0)
+
+
+def _heartbeat_done(iso: str) -> None:
+    """その週が完了したら、本番・再試行の両方へ ok を書く。日曜の本番や月曜の再試行が失敗したあと、
+    手で走り直して済ませた週も、次の予定（1週間後）まで 🔴 のまま残らないようにする。"""
+    for job_id in WATCH_JOB_IDS.values():
+        _heartbeat(job_id, "ok", f"{iso} 週は完了（Notion 反映済み）", seen=1)
 
 
 def run(args: argparse.Namespace) -> int:
@@ -843,9 +900,14 @@ def run(args: argparse.Namespace) -> int:
         return 0
 
     shaped: dict[str, Any]
-    if args.meeting_id:
+    pinned_id = args.meeting_id
+    if not pinned_id and args.retry and ent.get("meeting_id"):
+        # 再試行は本番の回が選んだ会議だけを使う（別の会を拾い直さない）
+        pinned_id = str(ent["meeting_id"])
+        print(f"# retry: 本番の回が選んだ会議ID {pinned_id} を使用", file=sys.stderr)
+    if pinned_id:
         shaped = gsk.shape_get(
-            gsk.run_gsk(["get", "--task_id", args.meeting_id, "--detail_level", "full"]),
+            gsk.run_gsk(["get", "--task_id", pinned_id, "--detail_level", "full"]),
             "full",
         )
     else:
@@ -881,6 +943,8 @@ def run(args: argparse.Namespace) -> int:
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
     )
+    if not args.dry_run:
+        save_state(state)  # 会議IDを先に残す（再試行がこれを読む）
 
     if args.dry_run:
         page = nops.find_dated_child(s["hub_page_id"], target.year, target.month, target.day)
@@ -944,6 +1008,7 @@ def run(args: argparse.Namespace) -> int:
             + "- 次回: 日曜21:30 自動",
         )
         print(f"# done page={result['page_url']} blocks={result['inserted']}", file=sys.stderr)
+        _heartbeat_done(iso)
         return 0
     except Exception as e:
         save_state(state)

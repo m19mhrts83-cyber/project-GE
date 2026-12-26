@@ -1,0 +1,60 @@
+# 「人に渡せる作り」項目ごとの判定（アイテム523）。jarvis_portability_scan.py が読む。
+# 項目 = 他の人に「ニーズがあれば提供します」と渡す一式。社名・個人名・値は書かない。
+# A 判定（渡せる）の条件（4つ全部）:
+#   1. files の直書きが 0 件（A 指標と同じ数え方）
+#   2. files が読む個人の値の変数が、config/personal.example.env に全部載っている
+#   3. docs のどれか1つに「人に渡す時に変える所」と「入れる物の一覧」の2節がある
+#   4. files・docs が全部リポに在る（無ければ「未計測」）
+# files / docs はリポ（このリポの相対パス）。external_docs はリポの外（ボットの SKILL.md）で、
+#   A 判定には入れず「外の直し待ち」として別に数える。
+items:
+  - id: ai_usage_watch
+    name: AIの使用量の見張り
+    files: [scripts/ai_usage_cli.py, scripts/jarvis_ai_usage_watch.py]
+    docs: ["docs/AIエージェントチーム/600_リソース・家計室/611_リソース制約要約係/CLAUDE.md"]
+  - id: yt_knowledge
+    name: 動画の要約ストック
+    files: [scripts/yt_knowledge.py, scripts/spare_window.py]
+    docs: [docs/人に渡せる作り_動画の要約ストック_20261216.md]
+    external_docs: [yt-knowledge]
+  - id: inquiry_sieve
+    name: 物件紹介メールのふるい
+    files: [scripts/jarvis_inquiry_sieve.py, config/kurashift_re_inquiry_auto.yaml, config/kurashift_re_inquiry_template.yaml]
+    docs: ["docs/AIエージェントチーム/100_連絡・物件動向把握室/114_物件一次判定係/CLAUDE.md"]
+  - id: partner_intake
+    name: パートナー連絡の取込と差分
+    files:
+      - scripts/jarvis_partner_day_pipeline.py
+      - scripts/jarvis_gha_partner_gmail_yoritoori.py
+      - scripts/jarvis_gha_partner_chatwork_yoritoori.py
+      - scripts/jarvis_partner_slack_report.py
+      - .github/workflows/jarvis-partner-day-report.yml
+    docs: ["docs/AIエージェントチーム/100_連絡・物件動向把握室/111_パートナー連絡整理係/CLAUDE.md"]
+  - id: notice_watch
+    name: 新着お知らせの見張り
+    files:
+      - scripts/notice_watch_119.py
+      - "docs/AIエージェントチーム/100_連絡・物件動向把握室/119_お知らせ見張り係/config/keywords.yaml"
+    docs: ["docs/AIエージェントチーム/100_連絡・物件動向把握室/119_お知らせ見張り係/CLAUDE.md"]
+    external_docs: [notice-watch-119]
+  - id: reply_draft
+    name: 返信案内の下書き
+    files:
+      - .github/workflows/jarvis-reply-draft-211.yml
+      - scripts/jarvis_gha_reply_draft_211.py
+      - scripts/jarvis_reply_draft_211.py
+      - scripts/jarvis_night_triage_general.py
+    docs: ["docs/AIエージェントチーム/200_返信・案内文面制作室/211_返信案内下書き係/CLAUDE.md"]
+  - id: send_gate
+    name: 送信前の品質チェック
+    files:
+      - scripts/jarvis_send_gate_311.py
+      - "docs/AIエージェントチーム/300_品質・タスク運用管理室/311_送信前品質係/config/banned_patterns.yaml"
+    docs: ["docs/AIエージェントチーム/300_品質・タスク運用管理室/311_送信前品質係/CLAUDE.md"]
+  - id: ops_health
+    name: 連携の健全性点検
+    files:
+      - .github/workflows/ops-health-315.yml
+      - scripts/jarvis_ops_health_315.py
+      - scripts/jarvis_ops_health_315_sources.py
+    docs: ["docs/AIエージェントチーム/300_品質・タスク運用管理室/315_連携健全性点検係/CLAUDE.md"]

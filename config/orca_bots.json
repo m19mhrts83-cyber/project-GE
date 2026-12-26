@@ -1,5 +1,5 @@
 {
-  "exported_at": "2026-12-12T07:02:46+09:00",
+  "exported_at": "2026-12-26T07:01:52+09:00",
   "source": "orca bot list --json（scripts/jarvis_orca_bots_export.py）",
   "note": "番号・名前・持ち場・担当する室だけ。SOUL.md の本文は公開リポに載せない",
   "bots": [
@@ -49,6 +49,24 @@
       "paused": false
     },
     {
+      "code": "005",
+      "name": "005経営・税務・法務_ブチャラティ",
+      "nickname": "ブチャラティ",
+      "area": "経営・税務・法務",
+      "kind": "specialist",
+      "room": "",
+      "paused": false
+    },
+    {
+      "code": "006",
+      "name": "006投資・資産運用_スピードワゴン",
+      "nickname": "スピードワゴン",
+      "area": "投資・資産運用",
+      "kind": "specialist",
+      "room": "",
+      "paused": false
+    },
+    {
       "code": "100",
       "name": "100連絡・物件動向_こんぶ隊長",
       "nickname": "こんぶ隊長",
@@ -91,6 +109,15 @@
       "area": "俯瞰UI",
       "kind": "captain",
       "room": "800",
+      "paused": false
+    },
+    {
+      "code": "999",
+      "name": "☆999スーパーバイザー_アルテイシア",
+      "nickname": "アルテイシア",
+      "area": "スーパーバイザー",
+      "kind": "other",
+      "room": "",
       "paused": false
     }
   ]

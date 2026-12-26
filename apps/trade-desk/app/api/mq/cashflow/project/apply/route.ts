@@ -2,6 +2,8 @@ import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 import type { EntityFilter } from "@/lib/mqAggregate";
 import { buildCashflowYearFromDb } from "@/lib/mqCashflowLoad";
+import { closingFor } from "@/lib/mqMonthlyBs";
+import { loadMonthlyBs } from "@/lib/mqMonthlyBsLoad";
 import { projectCashflowToMqBs } from "@/lib/mqCashflowProject";
 import { fetchYearActualFacts } from "@/lib/mqIngestDb";
 
@@ -47,6 +49,7 @@ export async function POST(req: Request) {
       year,
       rows: built.rows,
       settings: built.settings,
+      monthly: closingFor(await loadMonthlyBs(supabase), line, entity, String(year)),
     });
 
     const existing = await fetchYearActualFacts(supabase, year);
@@ -99,7 +102,8 @@ export async function POST(req: Request) {
     }
 
     let bsApplied = false;
-    if (applyBs) {
+    // 月次 BS の締めが無い年は、B/S を空で上書きしない
+    if (applyBs && project.nonCashIncluded) {
       const { data: existingBs } = await supabase
         .from("kurashift_mq_bs_snapshots")
         .select("source")

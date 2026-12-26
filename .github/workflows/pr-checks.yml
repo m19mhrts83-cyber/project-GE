@@ -29,17 +29,32 @@ concurrency:
 
 jobs:
   python-tests:
-    runs-on: ubuntu-latest
+    # 2026-12-21 アイテム570: 3.11 の1本を 3.9（Mac の /usr/bin/python3 と同じ系）と 3.14（次の移行先）の2本立てに。
+    # 3.9 を外すのは Mac の /usr/bin/python3 を使う所の入れ替えが済んでから（PR #1173 の「本番の入れ替えの案」）
+    # 3.9 の配布物（actions/python-versions）は Ubuntu 22.04/24.04 向けだけで、ubuntu-latest（26.04）には無いので 3.9 は 24.04 で動かす
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: "3.9"
+            os: ubuntu-24.04
+          - python-version: "3.14"
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: .github/workflows/pr-checks.yml
       # Dashboard投影・Gmail処理の純粋関数テストもモジュールをimportする。
-      - run: pip install requests pyyaml supabase google-api-python-client python-dotenv pillow
+      # pypdf は版を固定しない: 3.9 では 6.21.x、3.14 では 7.x が入り、test_pypdf_text_readers が両方の系で走る
+      # requests も版を固定しない: 3.9 では 2.32.5、3.14 では 2.34.x が入り、test_requests_compat が両方の系で走る
+      # selenium も版を固定しない: 3.9 では 4.36.0、3.14 では 4.55.x が入り、test_selenium_compat が両方の系で走る（Chrome がある時は 127.0.0.1 の頁だけで起動まで）
+      # setuptools は下限だけ: 3.9 では 82.0.1（ランナーに古い版があっても上げる）、3.14 では 84.x が入り、test_setuptools_compat が pkg_resources の無い版で走る
+      - run: pip install requests pyyaml supabase google-api-python-client python-dotenv pillow pypdf selenium 'setuptools>=82'
       # オプチャ常駐監視のランナー（launchd/open_chat_watch_runner.sh）は Mac の zsh 前提。テストで実際に動かすため入れる
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
       - run: python -m unittest discover -s scripts/tests -v

@@ -57,6 +57,10 @@ jobs:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_WEBHOOK_AI_TEAM_REPORT: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_REPORT }}
           SLACK_WEBHOOK_AI_TEAM_OPS: ${{ secrets.SLACK_WEBHOOK_AI_TEAM_OPS }}
+          # 個人の値（config/personal.example.env）: 送り手のメンションと業者一覧の送信元メール
+          SLACK_BANTO_USER_ID: ${{ secrets.SLACK_BANTO_USER_ID }}
+          SLACK_HAWK_USER_ID: ${{ secrets.SLACK_HAWK_USER_ID }}
+          GMAIL_ESTATE_EMAIL: ${{ secrets.GMAIL_ESTATE_EMAIL }}
           KURASHIFT_REPAIR_VENDOR_LIST_B64: ${{ secrets.KURASHIFT_REPAIR_VENDOR_LIST_B64 }}
           JARVIS_VENDOR_OUTREACH_STALL_GHA_DISABLE: ${{ secrets.JARVIS_VENDOR_OUTREACH_STALL_GHA_DISABLE }}
           JARVIS_VENDOR_OUTREACH_STALL_SKIP_REFILL: "1"

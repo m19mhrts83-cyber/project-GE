@@ -148,12 +148,45 @@ def is_authenticated(page: Page) -> bool:
     return page.locator('text="HOME"').count() > 0
 
 
+class LoginBlocked(RuntimeError):
+    """403 や画像認証で止められた。繰り返さない。reason は "http_403" か "captcha"。"""
+
+    def __init__(self, reason: str, url: str = "") -> None:
+        self.reason = reason
+        label = "403 で止められた" if reason == "http_403" else "画像認証が出た"
+        # 「ログイン完了を待ちましたが」は CSV 取込みの runner が失敗の型を見分ける語
+        super().__init__(f"ログイン完了を待ちましたが HOME に到達しませんでした（{label}）: {url.split('?')[0]}")
+
+
+def blocked_reason(page: Page) -> str | None:
+    """ログインを続けても通らない画面かどうか。"""
+    try:
+        body = page.inner_text("body", timeout=3000)
+    except Exception:
+        return None
+    if "403 ERROR" in body or "Request blocked" in body:
+        return "http_403"
+    markers = ("画像認証", "ロボットではありません", "confirm you are human")
+    if any(m in body for m in markers) and not page.locator('input[type="password"]').count():
+        return "captcha"
+    return None
+
+
+def raise_if_blocked(page: Page, *, only: tuple[str, ...] = ("http_403", "captcha")) -> None:
+    reason = blocked_reason(page)
+    if reason in only:
+        _screenshot_login(page, "login_blocked.png")
+        raise LoginBlocked(reason, page.url)
+
+
 def wait_for_authenticated(page: Page, timeout_ms: int = LOGIN_WAIT_MS) -> None:
     deadline = time.time() + timeout_ms / 1000
     while time.time() < deadline:
         if is_authenticated(page):
             page.wait_for_timeout(1000)
             return
+        # 画像認証は手動ログインなら人が解けるので、ここで止めるのは 403 だけ
+        raise_if_blocked(page, only=("http_403",))
         page.wait_for_timeout(1000)
     page.screenshot(path=str(SCREENSHOT_DIR / "login_timeout.png"), full_page=True)
     raise TimeoutError(f"ログイン完了を待ちましたが HOME に到達しませんでした: {page.url}")
@@ -198,12 +231,15 @@ def login_with_email_password(page: Page, email: str, password: str) -> None:
     for attempt in range(1, EMAIL_LOGIN_ATTEMPTS + 1):
         if is_authenticated(page):
             return
+        raise_if_blocked(page)
         if is_login_page(page) or page.locator('input[type="password"]').count():
             print(f"  メールログイン試行 {attempt}/{EMAIL_LOGIN_ATTEMPTS}...")
             submit_email_login_once(page, email, password)
         else:
             break
 
+    if not is_authenticated(page):
+        raise_if_blocked(page)
     wait_for_authenticated(page)
 
 

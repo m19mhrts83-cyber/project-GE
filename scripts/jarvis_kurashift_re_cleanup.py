@@ -225,6 +225,12 @@ def run_cleanup(
                     occurred_at=now_iso,
                 )
                 applied_count += 1
+                try:  # 段階（依頼デッキ）。失敗しても整理を止めない
+                    from jarvis_deal_stage import safe_set_stage
+
+                    safe_set_stage(deal_id, "passed", actor="jarvis_kurashift_re_cleanup", note=f"auto_cleanup:{reason}")
+                except Exception as se:  # noqa: BLE001
+                    print(f"# deal_stage import/書き込み失敗: {type(se).__name__}")
             except Exception as e:
                 errors.append(f"{deal_id}: {e}")
 

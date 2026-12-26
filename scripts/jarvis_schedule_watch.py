@@ -40,6 +40,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jarvis_heartbeat as hb  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 CONFIG = REPO / "config" / "schedule_watch.yaml"
@@ -202,9 +203,17 @@ def _clamp(x: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, x))
 
 
+EARLY_STAMP_MIN = 5  # 予定のこの分数以内に付いた記録は、その予定の回とみなす
+
+
 def deadline(plan: Plan, last: datetime, judge: dict[str, Any], observed_gap_min: float | None = None) -> tuple[datetime | None, datetime | None]:
     """(次に動くはずの時刻, これを過ぎたら止まり)。"""
     due = plan.next_after(last)
+    # 収集の時刻が予定の直前に付く（例: 10:14:29 で記録された 10:15 の回）。
+    # 時刻指定の予定で、直後の予定が数分以内なら、その回は走った回として次へ送る。
+    if due and plan.every_min is None and (due - last) <= timedelta(minutes=EARLY_STAMP_MIN):
+        last = due
+        due = plan.next_after(last)
     if not due:
         return None, None
     iv = plan.interval_min(last) or 0
@@ -298,11 +307,16 @@ _LAST: dict[str, Any] = {}  # 直近の Orca の一覧（1回きりの期限切�
 BOT_RE = re.compile(r"^★?(\d{3})(.*?)_(.+)$")
 
 
+# 動いている途中の Orca の状態。ここで数えると、あとで completed になっても 🔴 が次の予定まで残る
+# （dispatching のまま拾った週1の回が1週間 🔴 だった。2026-12-23 アイテム589）
+ORCA_IN_PROGRESS = ("pending", "queued", "prechecking", "dispatching", "dispatched", "launching", "starting", "running")
+
+
 def orca_event(run: dict[str, Any], seen_re: re.Pattern[str]) -> dict[str, Any] | None:
     """Orca の1回分 → {at, result, seen, woke, ref, why}。動いている途中の回は None。"""
     at = _ms(run.get("scheduledFor")) or _ms(run.get("createdAt"))
     st = str(run.get("status") or "")
-    if not at or st in ("pending", "running", "dispatched", "queued"):
+    if not at or st in ORCA_IN_PROGRESS:
         return None
     pre = run.get("precheckResult") or {}
     seen = None
@@ -374,19 +388,26 @@ def collect_gha(cfg: dict[str, Any], repo: Path = REPO, run_cmd=_run, fetch: boo
     events = set((cfg.get("collect") or {}).get("gha_events") or ["schedule", "workflow_dispatch"])
     jobs: list[dict[str, Any]] = []
     failed: list[str] = []
-    for f in sorted((repo / ".github" / "workflows").glob("*.yml")):
-        plan = gha_plan(f.read_text(encoding="utf-8"))
+    # 別のリポで動く workflow は、置き場と予定を設定から読む（手元に同じ名前の古い写しがあっても、そちらは見ない）
+    other = {str(o["file"]): o for o in ((cfg.get("collect") or {}).get("gha_other_repos") or [])}
+    targets: list[tuple[str, Plan, list[str]]] = [
+        (f.name, gha_plan(f.read_text(encoding="utf-8")), [])
+        for f in sorted((repo / ".github" / "workflows").glob("*.yml")) if f.name not in other]
+    for name, o in other.items():
+        e = cron_entry(str(o.get("cron") or ""), UTC)
+        targets.append((name, Plan([e]) if e else Plan(), ["-R", str(o["repo"])]))
+    for name, plan, repo_args in targets:
         if not plan.known:
             continue
-        room, owner = owner_of("gha", f.name, cfg)
-        job = {"job_id": f"gha:{f.name}", "kind": "gha", "label": f.name, "room": room, "owner": owner, "plan": plan, "events": []}
+        room, owner = owner_of("gha", name, cfg)
+        job = {"job_id": f"gha:{name}", "kind": "gha", "label": name, "room": room, "owner": owner, "plan": plan, "events": []}
         jobs.append(job)
         try:
-            rows = json.loads(run_cmd(["gh", "run", "list", "-w", f.name, "-L", "40", "--json",
+            rows = json.loads(run_cmd(["gh", "run", "list", "-w", name, *repo_args, "-L", "40", "--json",
                                        "databaseId,createdAt,conclusion,event,status"], cwd=repo) or "[]") if fetch else []
         except Exception as e:
             # 1本読めなくても他を止めない（例: 手元にだけあって GitHub にまだ無い workflow）
-            failed.append(f"{f.name}: {type(e).__name__}: {e}"[:100])
+            failed.append(f"{name}: {type(e).__name__}: {e}"[:100])
             job["fetch_failed"] = True
             if "not found on the default branch" in str(e):
                 job.update({"watch": False, "why": "GitHub にまだ無い（手元だけの workflow）"})
@@ -464,6 +485,16 @@ def fold(job: dict[str, Any], st: dict[str, Any], keep_days: int, now: datetime)
     evs = sorted(job.get("events") or [], key=lambda e: e["at"])
     for e in evs:
         day = e["at"].astimezone(JST).date().isoformat()
+        if e.get("ref") and e["ref"] in known and e["ref"] == st.get("last_ref") and st.get("last_from") == "collector" \
+                and e["result"] != st.get("last_result"):
+            # 最後に数えた回の結果が、あとで変わった（途中の状態で拾った回が completed になった等）。最後の結果だけ直す
+            d = days.get(day)
+            if d and st.get("last_result") in ("error", "alert") and e["result"] not in ("error", "alert"):
+                d["fails"] = max(0, int(d.get("fails") or 0) - 1)
+            elif d and e["result"] in ("error", "alert") and st.get("last_result") not in ("error", "alert"):
+                d["fails"] = int(d.get("fails") or 0) + 1
+            st.update({"last_result": e["result"], "last_why": e.get("why")})
+            continue
         if day < cut or (e.get("ref") in known if e.get("ref") else bool(cursor and e["at"] <= cursor)):
             continue
         d = days.setdefault(day, {"runs": 0, "fails": 0})
@@ -521,10 +552,17 @@ def build_row(job: dict[str, Any], st: dict[str, Any], now: datetime, cfg: dict[
     days = st.setdefault("days", {})
     obs = st.get("observed_gap_min") if job["kind"] in (judge.get("observed_gap_kinds") or []) else None
     result, why_last = st.get("last_result"), st.get("last_why")
+    exit_bad = job.get("exit_bad")
     if job["kind"] == "launchd" and st.get("last_from") != "writer":
         # launchd は「今の終了コード」で決める（直ったら次の収集で戻る）
-        result, why_last = ("error", job.get("exit_why")) if job.get("exit_bad") else ("ok" if last else None, None)
-    j = {**job, "plan": plan, "last_run_at": last, "last_result": result, "last_why": why_last,
+        result, why_last = ("error", job.get("exit_why")) if exit_bad else ("ok" if last else None, None)
+    elif job["kind"] == "launchd" and exit_bad and result in ("ok", "zero"):
+        # 失敗の回を外から見たあとで、同じ定時が手で走り直して ok/zero を書いた（週1の定時は次の予定まで
+        # 終了コードが1のまま残る）。書いた回の方が新しいときだけ、その結果を採る
+        seen_at = _iso(st.get("cursor"))
+        if last and seen_at and last > seen_at:
+            exit_bad = False
+    j = {**job, "plan": plan, "last_run_at": last, "last_result": result, "last_why": why_last, "exit_bad": exit_bad,
          "first_seen": _iso(st.get("first_seen")), "resumed_at": resumed_at, "observed_gap_min": obs,
          "zero_ok": bool(o.get("zero_ok"))}
     if o.get("watch") is False:
@@ -780,7 +818,22 @@ def render(rows: list[dict[str, Any]], meta: dict[str, Any]) -> str:
 def load_config(path: Path = CONFIG) -> dict[str, Any]:
     import yaml
 
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    def expand(value: Any) -> Any:
+        if isinstance(value, str):
+            def replace(match: re.Match[str]) -> str:
+                key = match.group(1)
+                configured = personal_value(key)
+                if not configured:
+                    raise ValueError(f"未設定: {key}（config/personal.example.env 参照）")
+                return configured
+            return re.sub(r"\$\{([A-Z][A-Z0-9_]*)\}", replace, value)
+        if isinstance(value, dict):
+            return {expand(k): expand(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [expand(v) for v in value]
+        return value
+
+    return expand(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
 
 
 def main(argv: list[str] | None = None) -> int:

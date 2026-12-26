@@ -108,6 +108,8 @@ ID: **715**。コーチング支援室（700）。2026-10-19 新設。
 | 2026-10-29 | 議事録要約を `52_議事録のまとめ方` の型で仕上げて掲載（自動は Gemini、失敗時は元の要約。松野さん了承） |
 | 2026-11-14 | NLM ソース追加も Chrome 本体（`channel="chrome"`）で起動。付属 Chromium で Studio プロファイルを開くと Chrome のログインが読めず、ログアウト化していた（11/1・11/8 が停止した原因）。プロファイルは3本（ログイン・ソース追加・Studio）すべて Chrome で開くこと |
 | 2026-11-14 | Genspark クレジット0で `gsk` が読めない週は、Web 画面（ログイン済みブラウザ）から要約を取り、Drive MD を元に流す手当てで 11/1・11/8 を反映（Miss Lemon） |
+| 2026-12-22 | 定時の見張りで2本が 🔴 のまま残った件（アイテム71）。12/20 週は日曜・月曜07:00とも NotebookLM ソース追加の Chrome プロファイルが Google の「本人確認」画面で止まり失敗、07:59 の手動再試行で完了。launchd の終了コードは次の予定まで1のままなので 🔴 が続いた。直し: 完了時に本番・再試行の両方へ心拍 ok を書く（`_heartbeat_done`）／見張りは、失敗の回より後に書かれた ok/zero を採る／心拍と zero_ok の定時ID を収集と同じ `launchd:friday.family-meeting-weekly[-retry]` に揃えた（従来は頭がずれて空振りの心拍も効いていなかった）。12/14 朝の再試行が別の会議を拾った件は #1097 の会議ID固定で直っている |
+| 2026-12-26 | 続く赤（KPI）に「失敗 2/3 回」で出た件（アイテム589）。12/20 週の失敗2回（日曜21:30・月曜07:00）と 12/21 08:02 の成功を、土曜の 314 週次が数えた写しで、新しい失敗ではない。直し: 週次稼働は、最後の回が Notion へ入れ終えた印（`# done page=`）で終わり予定回数ぶん成功していれば 🟡「直っている」／続く赤は、本人の 🟢 の後の写しを新しい赤にしない。直っていない週は今までどおり 🔴 |
 
 ## 8. Jarvis回答（2026-10-19 #ai-hub）
 
@@ -120,3 +122,24 @@ ID: **715**。コーチング支援室（700）。2026-10-19 新設。
 | 5 | NotebookLM | **1ノート固定**。2026-09-20以降も週次ソース追加の運用 |
 
 初回ライブ解除OK（日曜21:30本線／月曜07:00 `--retry` のまま）。
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- Notion の家族会議のページ・自動化の入り切り … `config/notion_family_coaching.yaml`
+- NotebookLM のノートと Drive の保存先 … 相手のアカウントで作り直す（ノートは1つに決める）
+- 会議の曜日と時刻（日曜 21:30）… 相手の家族の予定に合わせる
+- 家族の呼び名・見分けの語 … `scripts/friday_family_meeting_weekly.py` に残る（まだ変数になっていない）
+- Notion のページの複製とアジェンダ … 相手の家族が用意する
+- 止める … 変数 `FRIDAY_FAMILY_MEETING_WEEKLY_DISABLE`
+- launchd のラベル名 … install スクリプトと plist に作った人の名前が入る。相手の名前に直す
+
+## 入れる物の一覧
+
+- Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `pyyaml`・`PyMuPDF`・Playwright
+- Genspark の議事録（コマンド `gsk` のログイン・鍵 `GSK_API_KEY`・残高）
+- Notion の連携トークン `NOTION_API_TOKEN`
+- NotebookLM を使える Google アカウント（ログインは本人が専用の窓で行う）
+- launchd: `launchd/install_friday_family_meeting_weekly_launchd.sh`（日曜 21:30。月曜 07:00 にやり直し）
+- Slack の Webhook

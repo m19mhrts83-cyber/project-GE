@@ -32,3 +32,13 @@ Use this skill when the user asks to run the migrated source command `todoist-ba
 - 正本: `.cursor/skills/todoist-batch-sweep/SKILL.md` · `313_完了候補確認係/CLAUDE.md`
 
 入口俯瞰・起票は `/todoist`。
+
+## 人に渡す時に変える所
+
+- 対象のプロジェクト名（既定テンプレの `apps`・`ai_raimo`）… 相手の Todoist のプロジェクトに直す
+- コメント先頭の名乗り（`【Jarvis】` など）… 相手の AI の呼び名に直す
+- その他はスキル `todoist-batch-sweep` の同名の節と同じ
+
+## 入れる物の一覧
+
+- スキル `todoist-batch-sweep` の「入れる物の一覧」と同じ。このコマンドは呼び出しの型だけを持つ

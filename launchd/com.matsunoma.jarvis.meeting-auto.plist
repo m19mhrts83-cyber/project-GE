@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 会議録音の自動書き起こし → 大佐へ場所だけ渡す（アイテム488）。AI は呼ばない。
+     見る場所: ~/.jarvis_state/meeting/in と ~/Downloads。WatchPaths ＋ 900秒の保険。
+     60秒待ち・大きさ確認は台帳側で行うので、起動が多くても二重処理しない（lock あり）。
+     入れ方: launchctl bootstrap gui/$(id -u) ~/git-repos/launchd/com.matsunoma.jarvis.meeting-auto.plist
+     外し方: launchctl bootout gui/$(id -u)/com.matsunoma.jarvis.meeting-auto -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.matsunoma.jarvis.meeting-auto</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/matsunomasaharu2/git-repos/scripts/meeting_auto_handoff.py</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/matsunomasaharu2/git-repos</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/Applications/Orca.app/Contents/Resources/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>WatchPaths</key>
+  <array>
+    <string>/Users/matsunomasaharu2/.jarvis_state/meeting/in</string>
+    <string>/Users/matsunomasaharu2/Downloads</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>900</integer>
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/Users/matsunomasaharu2/Library/Logs/jarvis_meeting_auto/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/matsunomasaharu2/Library/Logs/jarvis_meeting_auto/launchd.err.log</string>
+</dict>
+</plist>

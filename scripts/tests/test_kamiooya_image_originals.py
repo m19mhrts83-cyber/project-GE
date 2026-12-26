@@ -35,7 +35,7 @@ class OriginalImagesTest(unittest.TestCase):
         import ast,re
         source=Path(__file__).parents[2]/'ProgramCode/alfred_python/westudy_forum_all.py'
         tree=ast.parse(source.read_text());fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='original_upload_url');scope={'re':re}
-        exec(compile(ast.Module(body=[fn],type_ignores=[]),str(source),'exec'),scope)
+        import __future__;exec(compile(ast.Module(body=[fn],type_ignores=[]),str(source),'exec',flags=__future__.annotations.compiler_flag),scope)  # 元ファイルと同じ from __future__ import annotations で（3.9 でも str | None を評価しない）
         url='https://westudy.co.jp/wp-content/uploads/2026/11/a-150x150.jpg'
         self.assertEqual(scope['original_upload_url'](url),mod.original_url(url))
     def test_mpo_camera_jpeg_keeps_its_original_bytes(self):

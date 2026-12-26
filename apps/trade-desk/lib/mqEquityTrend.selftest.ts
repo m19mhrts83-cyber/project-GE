@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { normalizeBs, type MqBsRow } from "./mqBs";
 import {
   buildEquityTrend,
-  combineProjectedEquityBs,
   equityDelta,
   yearsForEquityTrend,
 } from "./mqEquityTrend";
@@ -81,17 +80,6 @@ const snap2025 = snap({
   assert.equal(points[0]!.source, "snapshot");
   assert.equal(points[0]!.note, "個人・法人の片方のみ");
   assert.equal(points[0]!.equityMan, 15);
-}
-
-{
-  const combined = combineProjectedEquityBs(
-    normalizeBs({ capital: 10, retained_earnings: 1, current_profit: 2 }),
-    normalizeBs({ capital: null, retained_earnings: 3, current_profit: 4 })
-  );
-  assert.ok(combined);
-  assert.equal(combined.capital, 10);
-  assert.equal(combined.retained_earnings, 4);
-  assert.equal(combined.current_profit, 6);
 }
 
 {

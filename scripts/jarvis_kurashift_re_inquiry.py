@@ -706,6 +706,17 @@ def send_inquiry(
         inquiry_sent_at=now_iso(),
         summary_json=fp_patch,
     )
+    try:  # 段階（依頼デッキ）。失敗しても送信後の処理を止めない
+        from jarvis_deal_stage import safe_set_stage
+
+        safe_set_stage(
+            deal_id,
+            "researching" if handoff else "inquiry",
+            actor="jarvis_kurashift_re_inquiry",
+            only_if_null_or_before=True,
+        )
+    except Exception as e:  # noqa: BLE001
+        print(f"# deal_stage import/書き込み失敗: {type(e).__name__}")
     if not handoff and deal.get("status") == "info":
         try:
             sb.table("kurashift_re_deals").update(
@@ -838,6 +849,17 @@ def poll_replies(sb: Any, *, deal_id: str | None = None, dry_run: bool = False) 
                 appended += 1
                 if direction == "inbound":
                     update_inquiry(sb, deal, inquiry_status="has_reply")
+                    try:  # 段階（依頼デッキ）。失敗しても取込を止めない
+                        from jarvis_deal_stage import safe_set_stage
+
+                        safe_set_stage(
+                            deal["id"],
+                            "replied",
+                            actor="jarvis_kurashift_re_inquiry",
+                            only_if_null_or_before=True,
+                        )
+                    except Exception as e:  # noqa: BLE001
+                        print(f"# deal_stage import/書き込み失敗: {type(e).__name__}")
                     try:
                         from jarvis_kurashift_deal_events import insert_deal_event
 

@@ -1,0 +1,46 @@
+{
+ "schema": "vacancy_facts/1",
+ "_note": "試験用のダミー物件（実在しない）。vacancy_flyer.py が別物件で図面とMAPを出せるかの確認用。位置・分数・店はダミー",
+ "property": {"name": "ダミー荘", "room": "203", "address": "愛知県名古屋市千種区（ダミー）1-2-3",
+              "lat": 35.1612, "lng": 136.9601, "coord_source": "ダミー（試験用）"},
+ "building": {"layout": "1K", "area": "25.00m²", "structure": "木造2階建て／2階", "built": "2015年4月", "status": "即入居可"},
+ "access": [
+  {"line": "地下鉄東山線", "station": "本山駅", "min": "徒歩8分", "map_label": "地下鉄東山線「本山駅」"},
+  {"line": "市バス", "station": "ダミー停", "min": null}
+ ],
+ "equipment": ["エアコン", "バス・トイレ別", "室内洗濯機置場", "宅配BOX", "インターネット無料", "オートロック"],
+ "lifeline": "上下水道／都市ガス",
+ "nearby": ["ダミースーパー", "ダミー公園"],
+ "conditions": [{"label": "家賃", "value": "48,000円"}, {"label": "管理費", "value": "3,000円"},
+                {"label": "敷金", "value": "0円"}, {"label": "礼金", "value": "要確認"}],
+ "bike": "あり",
+ "parking": null,
+ "flyer": {
+  "catch": "はじめての一人暮らしに、ちょうどいい。",
+  "headline": "初期費用おさえめ",
+  "subcatch": "駅まで歩ける静かな住宅街（ダミー）",
+  "campaign": null,
+  "discount": null,
+  "bubble": ["駅が近くて", "通勤がラク！"],
+  "exterior": null,
+  "floorplan": null,
+  "keep_arrows": false,
+  "photos": {"A": {"caption": "コンロ2口で自炊もできる"}},
+  "cards": [{"label": "洗面台"}]
+ },
+ "map": {
+  "title_sub": "周辺MAP",
+  "area_copy": "試験用のダミー物件です\n位置と施設は実在の確認をしていません",
+  "font": "Zen Maru Gothic",
+  "places": [
+   {"id": "sta_dummy", "name": "本山駅", "category": "station", "min": "徒歩8分", "lat": 35.1631, "lng": 136.9626,
+    "coord_source": "ダミー（試験用・おおよその位置）"},
+   {"id": "park_dummy", "name": "ダミー公園", "category": "park", "lat": 35.1590, "lng": 136.9640,
+    "coord_source": "ダミー", "comment": "ダミーの吹き出し"},
+   {"id": "super_dummy", "name": "ダミースーパー", "category": "supermarket", "lat": 35.1625, "lng": 136.9575,
+    "coord_source": "ダミー"}
+  ],
+  "decor": []
+ },
+ "sources": {"all": "ダミー"}
+}

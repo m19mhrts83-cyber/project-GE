@@ -2,6 +2,8 @@ import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 import type { EntityFilter } from "@/lib/mqAggregate";
 import { buildCashflowYearFromDb } from "@/lib/mqCashflowLoad";
+import { closingFor } from "@/lib/mqMonthlyBs";
+import { loadMonthlyBs } from "@/lib/mqMonthlyBsLoad";
 import { projectCashflowToMqBs } from "@/lib/mqCashflowProject";
 
 export async function GET(req: Request) {
@@ -38,6 +40,7 @@ export async function GET(req: Request) {
       year,
       rows: built.rows,
       settings: built.settings,
+      monthly: closingFor(await loadMonthlyBs(supabase), line, entity, String(year)),
     });
     return NextResponse.json({
       ok: true,

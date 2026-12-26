@@ -15,6 +15,10 @@ import {
   buildInquiryPreviewFromTemplate,
   DEFAULT_RE_INQUIRY_TEMPLATE,
 } from "@/lib/reInquiryShared";
+import {
+  manualInquiryUpdate,
+  recordManualInquiryEvent,
+} from "@/lib/reManualInquirySubmit";
 
 function bodySha256(body: string): string {
   return createHash("sha256").update(body, "utf8").digest("hex");
@@ -408,36 +412,28 @@ export async function POST(
       );
     }
     const now = new Date().toISOString();
-    const nextSj = {
-      ...sj,
-      inquiry_status: "awaiting_reply",
-      kamiooya_form_submitted_at: now,
-      kamiooya_form_submitted_by: user.email ?? user.id,
-    };
     const { error: upErr } = await supabase
       .from("kurashift_re_deals")
-      .update({
-        inquiry_status: "awaiting_reply",
-        summary_json: nextSj,
-        updated_at: now,
-      })
+      .update(manualInquiryUpdate("kamiooya_form", sj, now, user.email ?? user.id))
       .eq("id", id);
     if (upErr) {
       return NextResponse.json({ error: upErr.message }, { status: 500 });
     }
-    await supabase.from("kurashift_re_deal_events").insert({
-      deal_id: id,
-      event_type: "inquiry_kamiooya_form",
-      from_status: String(row.status || "info"),
-      to_status: String(row.status || "info"),
-      actor: "user",
+    const eventError = await recordManualInquiryEvent(supabase, {
+      dealId: id,
+      kind: "kamiooya_form",
+      status: String(row.status || "info"),
       summary: "神大家紹介フォーム送信済",
-      payload: { action: "kamiooya_form_submitted" },
+      payload: { action: "kamiooya_form_submitted", inquiry_sent_at: now },
     });
+    if (eventError) console.error("inquiry_kamiooya_form event", id, eventError);
     return NextResponse.json({
       ok: true,
       inquiry_status: "awaiting_reply",
       inquiry_channel: "kamiooya_form",
+      inquiry_sent_at: now,
+      event_recorded: !eventError,
+      ...(eventError ? { event_error: eventError } : {}),
     });
   }
 
@@ -492,42 +488,37 @@ export async function POST(
       );
     }
     const now = new Date().toISOString();
-    const nextSj = {
-      ...sj,
-      inquiry_status: "awaiting_reply",
-      inquiry_channel: "listing_web",
-      listing_web_submitted_at: now,
-      listing_web_submitted_by: user.email ?? user.id,
-      listing_web_url: listingUrl,
-    };
     const { error: upErr } = await supabase
       .from("kurashift_re_deals")
-      .update({
-        inquiry_status: "awaiting_reply",
-        summary_json: nextSj,
-        updated_at: now,
-      })
+      .update(
+        manualInquiryUpdate("listing_web", sj, now, user.email ?? user.id, {
+          listing_web_url: listingUrl,
+        })
+      )
       .eq("id", id);
     if (upErr) {
       return NextResponse.json({ error: upErr.message }, { status: 500 });
     }
-    await supabase.from("kurashift_re_deal_events").insert({
-      deal_id: id,
-      event_type: "inquiry_listing_web",
-      from_status: String(row.status || "info"),
-      to_status: String(row.status || "info"),
-      actor: "user",
+    const eventError = await recordManualInquiryEvent(supabase, {
+      dealId: id,
+      kind: "listing_web",
+      status: String(row.status || "info"),
       summary: "掲載ページで問合せ（定型文コピー）",
       payload: {
         action: "listing_web_submit",
         listing_url: listingUrl,
         inquiry_status: "awaiting_reply",
+        inquiry_sent_at: now,
       },
     });
+    if (eventError) console.error("inquiry_listing_web event", id, eventError);
     return NextResponse.json({
       ok: true,
       inquiry_status: "awaiting_reply",
       inquiry_channel: "listing_web",
+      inquiry_sent_at: now,
+      event_recorded: !eventError,
+      ...(eventError ? { event_error: eventError } : {}),
       listing_url: listingUrl,
       subject: preview.subject,
       body: bodyText,

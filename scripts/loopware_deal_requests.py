@@ -160,6 +160,14 @@ def claim(sb: Any, kind: str, by: str, *, limit: int = 1) -> list[dict[str, Any]
         )
         if r.data:
             got.append({**row, **r.data[0]})
+            if kind == "deep_research":
+                try:  # 段階（依頼デッキ）: 詳しい調査を始めた。失敗しても claim を止めない
+                    from jarvis_deal_stage import safe_set_stage
+
+                    safe_set_stage(row.get("deal_id"), "researching", actor=f"loopware:{by[:40]}",
+                                   run_id=str(row["id"]), only_if_null_or_before=True)
+                except Exception as e:  # noqa: BLE001
+                    print(f"# deal_stage import/書き込み失敗: {type(e).__name__}", file=sys.stderr)
     return got
 
 

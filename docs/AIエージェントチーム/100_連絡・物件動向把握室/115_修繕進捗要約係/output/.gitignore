@@ -1,0 +1,5 @@
+# 試運転の出力（相手・物件の名前が入る）はリポに入れない
+*
+!.gitignore
+!.gitkeep
+!README.md

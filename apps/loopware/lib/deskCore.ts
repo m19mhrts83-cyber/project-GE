@@ -5,6 +5,8 @@
  * - ボタン → 判断ログの action
  */
 
+import { canReplyWithFullText, FULL_TEXT_MAX, redactCredentials } from "../../jarvis-dashboard/lib/maFullTextView";
+
 export type TriageRow = {
   id: string;
   status?: string | null;
@@ -39,7 +41,7 @@ export type DeskCard = {
   isChatwork: boolean;
   summary: string;
   bodyLines: string[];
-  /** メール全文（取り込み時に 8000 字まで。続き・添付は Jarvis の詳細） */
+  /** 確認できたメール全文（秘密の値だけ伏せる） */
   bodyFull: string;
   /** 全文が取り込みの上限で切れていそうか */
   bodyClipped: boolean;
@@ -126,16 +128,19 @@ function bodyHead(text: string | null | undefined): string[] {
   return out;
 }
 
-/** 取り込み側（Slack の全文モーダルと同じ）の本文上限 */
-export const BODY_CAP = 8000;
+/** Slack の「全文を見る」と同じ表示上限・完全性判定 */
+export const BODY_CAP = FULL_TEXT_MAX;
+
+export function deskDecisionAllowed(row: TriageRow): boolean {
+  return canReplyWithFullText({ original_body: row.original_body, payload: obj(row.payload) });
+}
 
 /** 全文（改行をそろえ、空行の連続だけ詰める。引用・署名も落とさない） */
 export function fullBody(text: string | null | undefined): string {
-  return String(text || "")
+  return redactCredentials(String(text || ""))
     .replace(/\r\n?/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .slice(0, BODY_CAP);
+    .trim();
 }
 
 function threadOf(x: unknown): ThreadMsg[] {
@@ -156,6 +161,7 @@ export function toCard(r: TriageRow): DeskCard {
   const score = typeof digest.score === "number" ? digest.score : null;
   const rules = Array.isArray(pl.applied_rules) ? pl.applied_rules.map(String) : [];
   const draftRules = Array.isArray(pl.draft_rules) ? pl.draft_rules.map(String) : [];
+  const confirmed = deskDecisionAllowed(r);
   return {
     id: r.id,
     subject: String(r.subject || "（件名なし）").slice(0, 200),
@@ -165,9 +171,9 @@ export function toCard(r: TriageRow): DeskCard {
     kind: String(r.kind || "mail"),
     isChatwork: /chatwork/i.test(String(r.channel || "")) || /Chatwork/.test(String(pl.channel_raw || "")),
     summary: String(digest.summary || r.summary || "").slice(0, 400),
-    bodyLines: bodyHead(r.original_body),
-    bodyFull: fullBody(r.original_body),
-    bodyClipped: String(r.original_body || "").length >= BODY_CAP - 10,
+    bodyLines: confirmed ? bodyHead(redactCredentials(String(r.original_body || ""))) : [],
+    bodyFull: confirmed ? fullBody(r.original_body) : "",
+    bodyClipped: !confirmed,
     draftLines: lines(r.draft_text, 40),
     draftText: String(r.draft_text || "").slice(0, 8000),
     account: String(r.account || ""),

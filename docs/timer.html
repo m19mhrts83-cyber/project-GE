@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DX互助会 タイマー</title>
+  <link rel="icon" type="image/png" href="/project-GE/docs/assets/dx-study/icon_dx.png">
+  <link rel="apple-touch-icon" href="/project-GE/docs/assets/dx-study/icon_dx.png">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif; background: #1a1a2e; color: #eee; min-height: 100vh; padding: 2rem 3rem; }
+    h1 { font-size: 1.5rem; margin: 0 0 0.5rem; border-bottom: 2px solid #4a9; padding-bottom: 0.5rem; }
+    .back { margin: 0 0 1.25rem; font-size: 0.95rem; }
+    .back a { display: inline-block; color: #8cf; border: 1px solid #6a9; border-radius: 8px; padding: 0.4rem 0.8rem; text-decoration: none; }
+    .back a:hover { background: #0f3460; color: #fff; }
+    .panel { background: #16213e; border: 1px solid #4a9; border-radius: 12px; padding: 1.5rem; text-align: center; }
+    .panel.warn { border-color: #e8b04a; }
+    .panel.done { border-color: #e05a5a; animation: flash 1s steps(2) infinite; }
+    @keyframes flash { 50% { background: #3a1626; } }
+    #display { font-variant-numeric: tabular-nums; font-weight: 700; font-size: clamp(4.5rem, 22vw, 16rem); line-height: 1.05; letter-spacing: 0.02em; color: #e6f4ec; margin: 0.25rem 0; }
+    .warn #display { color: #f2c36b; }
+    .done #display { color: #ff7a7a; }
+    #status { min-height: 1.6em; font-size: 1.15rem; color: #a6b0bc; margin: 0 0 1rem; }
+    .done #status { color: #ff9a9a; font-weight: 700; font-size: 1.5rem; }
+    .row { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; margin: 0.75rem 0; }
+    button { font: inherit; font-size: 1.05rem; color: #8cf; background: #0f2a4a; border: 1px solid #4a9; border-radius: 8px; padding: 0.6rem 1.1rem; cursor: pointer; min-width: 4.5rem; }
+    button:hover { background: #0f3460; color: #fff; }
+    button:focus-visible, input:focus-visible { outline: 3px solid #e8d893; outline-offset: 3px; }
+    button.primary { background: #2f7a5a; border-color: #6c9; color: #fff; font-weight: 700; min-width: 8rem; }
+    button.primary:hover { background: #3a9470; }
+    button.active { background: #4a9; color: #10202a; font-weight: 700; }
+    .custom { display: flex; gap: 0.5rem; align-items: center; justify-content: center; flex-wrap: wrap; }
+    .custom input { font: inherit; font-size: 1.05rem; width: 6rem; padding: 0.55rem 0.6rem; border-radius: 8px; border: 1px solid #4a9; background: #0f1a30; color: #eee; text-align: right; }
+    .note { background: #0f3460; padding: 0.75rem 1rem; border-radius: 8px; font-size: 0.9rem; margin-top: 1.5rem; color: #adb8c7; line-height: 1.7; }
+    .note code { color: #e6f4ec; }
+    /* 全画面のときは数字だけを大きく */
+    body.fs { padding: 1rem; display: flex; flex-direction: column; justify-content: center; }
+    body.fs .back, body.fs h1, body.fs .note, body.fs .presets, body.fs .custom { display: none; }
+    body.fs .panel { min-height: calc(100vh - 2rem); display: flex; flex-direction: column; justify-content: center; }
+    body.fs #display { font-size: clamp(6rem, 30vw, 32rem); }
+    @media(max-width:600px) { body { padding: 1.25rem 1rem; } .panel { padding: 1rem 0.5rem; } button { padding: 0.55rem 0.8rem; min-width: 3.8rem; } }
+  </style>
+</head>
+<body>
+  <p class="back"><a href="index.html">← トップ（勉強会資料）へ</a></p>
+  <h1>⏱ タイマー</h1>
+
+  <div class="panel" id="panel">
+    <div id="display" aria-live="off">05:00</div>
+    <p id="status" aria-live="polite">時間を選んで「開始」</p>
+
+    <div class="row">
+      <button type="button" class="primary" id="startBtn">▶ 開始</button>
+      <button type="button" id="resetBtn">↺ リセット</button>
+      <button type="button" id="fsBtn">⛶ 全画面</button>
+    </div>
+
+    <div class="row presets" id="presets">
+      <button type="button" data-m="1">1分</button>
+      <button type="button" data-m="3">3分</button>
+      <button type="button" data-m="5">5分</button>
+      <button type="button" data-m="10">10分</button>
+      <button type="button" data-m="15">15分</button>
+      <button type="button" data-m="30">30分</button>
+    </div>
+
+    <form class="custom" id="customForm">
+      <label for="customMin">好きな長さ</label>
+      <input id="customMin" type="number" min="0.5" max="600" step="0.5" inputmode="decimal" placeholder="例 7">
+      <span>分</span>
+      <button type="submit">セットして開始</button>
+    </form>
+  </div>
+
+  <p class="note">
+    残り1分で黄色、0になると音と赤い表示で知らせます（音は最初に何かボタンを押したあとに鳴ります）。<br>
+    URLで時間を指定できます：<code>timer.html?m=10</code> で10分がセットされた状態で開きます。<br>
+    キー操作：スペース＝開始／一時停止、R＝リセット、F＝全画面。
+  </p>
+
+<script>
+(function () {
+  var displayEl = document.getElementById('display');
+  var statusEl = document.getElementById('status');
+  var panel = document.getElementById('panel');
+  var startBtn = document.getElementById('startBtn');
+  var resetBtn = document.getElementById('resetBtn');
+  var fsBtn = document.getElementById('fsBtn');
+  var customForm = document.getElementById('customForm');
+  var customMin = document.getElementById('customMin');
+  var presetBtns = document.querySelectorAll('#presets button');
+
+  var totalMs = 5 * 60000;   // セットした長さ
+  var remainMs = totalMs;    // 残り
+  var endAt = 0;             // 動作中の終了時刻
+  var running = false;
+  var finished = false;
+  var tickId = null;
+  var audioCtx = null;
+
+  function parseMinutes(v) {
+    var n = parseFloat(v);
+    if (!isFinite(n) || n <= 0) return null;
+    return Math.min(n, 600);
+  }
+
+  function fmt(ms) {
+    var s = Math.ceil(Math.max(ms, 0) / 1000);
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    var mm = (h ? String(m).padStart(2, '0') : String(m).padStart(2, '0'));
+    var out = mm + ':' + String(sec).padStart(2, '0');
+    return h ? h + ':' + out : out;
+  }
+
+  function render() {
+    displayEl.textContent = fmt(remainMs);
+    document.title = (running ? '▶ ' : '') + fmt(remainMs) + ' | DX互助会 タイマー';
+    panel.classList.toggle('done', finished);
+    panel.classList.toggle('warn', !finished && remainMs <= 60000 && remainMs < totalMs);
+    startBtn.textContent = running ? '❚❚ 一時停止' : (remainMs < totalMs && !finished ? '▶ 再開' : '▶ 開始');
+    var curMin = totalMs / 60000;
+    presetBtns.forEach(function (b) { b.classList.toggle('active', parseFloat(b.dataset.m) === curMin); });
+  }
+
+  function minutesLabel(m) {
+    return (Number.isInteger(m) ? m : m.toFixed(1)) + '分';
+  }
+
+  function updateUrl(m) {
+    try {
+      var url = new URL(location.href);
+      url.searchParams.set('m', String(m));
+      history.replaceState(null, '', url);
+    } catch (e) { /* file:// などでは無視 */ }
+  }
+
+  function setMinutes(m, opts) {
+    stop();
+    totalMs = Math.round(m * 60000);
+    remainMs = totalMs;
+    finished = false;
+    statusEl.textContent = minutesLabel(m) + 'にセットしました';
+    if (!opts || opts.url !== false) updateUrl(m);
+    render();
+  }
+
+  function ensureAudio() {
+    try {
+      if (!audioCtx) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) { audioCtx = null; }
+  }
+
+  function beep() {
+    if (!audioCtx) return;
+    var t0 = audioCtx.currentTime + 0.05;
+    for (var i = 0; i < 6; i++) {
+      var start = t0 + i * 0.45;
+      var osc = audioCtx.createOscillator();
+      var gain = audioCtx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = (i % 2) ? 660 : 880;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.25, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.35);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(start);
+      osc.stop(start + 0.4);
+    }
+  }
+
+  function tick() {
+    remainMs = endAt - Date.now();
+    if (remainMs <= 0) {
+      remainMs = 0;
+      stop();
+      finished = true;
+      statusEl.textContent = '⏰ 時間です！';
+      beep();
+    }
+    render();
+  }
+
+  function start() {
+    ensureAudio();
+    if (finished || remainMs <= 0) { remainMs = totalMs; finished = false; }
+    if (remainMs <= 0) return;
+    running = true;
+    endAt = Date.now() + remainMs;
+    statusEl.textContent = '計測中';
+    clearInterval(tickId);
+    tickId = setInterval(tick, 200);
+    render();
+  }
+
+  function stop() {
+    running = false;
+    clearInterval(tickId);
+    tickId = null;
+  }
+
+  function pause() {
+    remainMs = Math.max(endAt - Date.now(), 0);
+    stop();
+    statusEl.textContent = '一時停止中';
+    render();
+  }
+
+  function reset() {
+    stop();
+    remainMs = totalMs;
+    finished = false;
+    statusEl.textContent = minutesLabel(totalMs / 60000) + '：「開始」で始まります';
+    render();
+  }
+
+  function toggle() { running ? pause() : start(); }
+
+  function toggleFullscreen() {
+    ensureAudio();
+    var d = document;
+    var isFs = d.fullscreenElement || d.webkitFullscreenElement;
+    if (isFs) {
+      (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+    } else {
+      var el = d.documentElement;
+      var req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (req) {
+        try { var p = req.call(el); if (p && p.catch) p.catch(function () { d.body.classList.toggle('fs'); }); }
+        catch (e) { d.body.classList.toggle('fs'); }
+      } else {
+        d.body.classList.toggle('fs'); // iPhone Safari など
+      }
+    }
+  }
+  function onFsChange() {
+    var isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    document.body.classList.toggle('fs', isFs);
+    fsBtn.textContent = isFs ? '⛶ 全画面を閉じる' : '⛶ 全画面';
+  }
+  document.addEventListener('fullscreenchange', onFsChange);
+  document.addEventListener('webkitfullscreenchange', onFsChange);
+
+  startBtn.addEventListener('click', toggle);
+  resetBtn.addEventListener('click', function () { ensureAudio(); reset(); });
+  fsBtn.addEventListener('click', toggleFullscreen);
+  presetBtns.forEach(function (b) {
+    b.addEventListener('click', function () { ensureAudio(); setMinutes(parseFloat(b.dataset.m)); });
+  });
+  customForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var m = parseMinutes(customMin.value);
+    if (m === null) { statusEl.textContent = '分を数字で入れてください（例 7）'; customMin.focus(); return; }
+    setMinutes(m);
+    start();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); toggle(); }
+    else if (e.key === 'r' || e.key === 'R') { reset(); }
+    else if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); }
+  });
+
+  // URL の ?m= で初期時間
+  var initial = null;
+  try { initial = parseMinutes(new URLSearchParams(location.search).get('m')); } catch (e) {}
+  if (initial !== null) {
+    setMinutes(initial, { url: false });
+    statusEl.textContent = minutesLabel(initial) + 'にセット済み：「開始」で始まります';
+  } else {
+    render();
+  }
+})();
+</script>
+</body>
+</html>
