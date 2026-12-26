@@ -27,6 +27,7 @@ import { extractMaterialRequests } from "@/lib/materialRequest";
 import { closeTodoistTaskById, createTodoistTask } from "@/lib/todoistTasks";
 import { checkStarOrTodoistDone, findStarTodoistTask } from "@/lib/starTodoistGuard";
 import { editRatio } from "@/lib/maDecisionBlocks";
+import { closePendingTwins, type ClosedTwin } from "@/lib/mailTwin";
 
 /** done = LINE／Chatwork などアプリ側で返信済み（送信はしない） */
 export type MailActionSlackAction = "reply" | "skip" | "todoist" | "done";
@@ -318,6 +319,8 @@ export type MaApplyResult = {
   todoist_url?: string;
   muted?: boolean;
   muted_siblings_skipped?: number;
+  /** 同時に閉じた双子（取込の経路が違う同じメール）の id */
+  twins_closed?: string[];
   /** 見送りがしきい値に届いた（Slack で「次からも？」と聞く） */
   mute_ask?: { skips: number };
   slack_deleted?: boolean;
@@ -544,6 +547,39 @@ async function syncDigestFromPayload(
   };
 }
 
+/**
+ * 返信・見送り・回答済みのあと、取込の経路が違う同じメール（双子）の pending も同じ状態にする（アイテム660）。
+ * 双子に別のダイジェストがあれば、その一覧も残件に合わせる。失敗しても本線の結果は変えない。
+ */
+async function closeTwinsAfterAction(
+  sb: NonNullable<ReturnType<typeof createServiceClient>>,
+  row: TriageRow,
+  status: string,
+  action: MailActionSlackAction,
+  source: string,
+  mainPayload: Record<string, unknown>,
+): Promise<{ twins_closed?: string[]; note: string }> {
+  let closed: ClosedTwin[] = [];
+  try {
+    closed = await closePendingTwins(sb, row, { status, action, source });
+  } catch (e) {
+    console.error(`twin close skip ${row.id}: ${e instanceof Error ? e.message : String(e)}`);
+    return { note: "" };
+  }
+  if (!closed.length) return { note: "" };
+  const mainTs = String(mainPayload.slack_ma_digest_ts || "");
+  const seen = new Set<string>([mainTs]);
+  for (const t of closed) {
+    if (!t.digestTs || seen.has(t.digestTs)) continue;
+    seen.add(t.digestTs);
+    await syncMailActionDigest({ digestChannel: t.digestChannel, digestTs: t.digestTs });
+  }
+  return {
+    twins_closed: closed.map((t) => t.id),
+    note: ` · 同じメールの別の行 ${closed.length} 件も同じ状態にしました`,
+  };
+}
+
 /** 「Todoist追加」で後回しにした返信の目印（朝の再掲で拾い直す） */
 export const MAIL_REPLY_WAIT_LABEL = "返信待ち";
 /** 資料依頼の目印 */
@@ -741,6 +777,7 @@ export async function applyMailActionSlack(
       })
       .eq("id", id);
     if (error) return { ok: false, message: error.message };
+    const twinsSkip = await closeTwinsAfterAction(sb, row, "skipped", action, source, payload);
     let siblings = 0;
     if (learn.muted) {
       siblings = await skipPendingFromMutedSender({
@@ -767,8 +804,9 @@ export async function applyMailActionSlack(
     revalidateMailActionPaths();
     return {
       ok: true,
-      message: `見送りにしました（${row.partner || row.from_email || id}）${muteNote}`,
+      message: `見送りにしました（${row.partner || row.from_email || id}）${muteNote}${twinsSkip.note}`,
       status: "skipped",
+      twins_closed: twinsSkip.twins_closed,
       muted: learn.muted,
       muted_siblings_skipped: siblings || undefined,
       mute_ask: learn.ask ? { skips: learn.skips } : undefined,
@@ -913,12 +951,14 @@ export async function applyMailActionSlack(
       .update({ status: "sent", payload, updated_at: now })
       .eq("id", id);
     if (error) return { ok: false, message: error.message };
+    const twinsDone = await closeTwinsAfterAction(sb, row, "sent", action, source, payload);
     const digestSync = await syncDigestFromPayload(payload);
     revalidateMailActionPaths();
     return {
       ok: true,
-      message: `回答不要・回答済みにしました（${row.partner || id}）· 次回も判断に出します`,
+      message: `回答不要・回答済みにしました（${row.partner || id}）· 次回も判断に出します${twinsDone.note}`,
       status: "sent",
+      twins_closed: twinsDone.twins_closed,
       ...digestSync,
     };
   }
@@ -1071,12 +1111,14 @@ export async function applyMailActionSlack(
       }
     }
     await resetMailSkipStreak(to);
+    const twinsReply = await closeTwinsAfterAction(sb, row, "sent", action, source, payload);
     const digestSync = await syncDigestFromPayload(payload);
     revalidateMailActionPaths();
     return {
       ok: true,
-      message: `送信しました → ${to}（${row.partner || id}）${attachments.length ? `／添付${attachments.length}件` : ""}`,
+      message: `送信しました → ${to}（${row.partner || id}）${attachments.length ? `／添付${attachments.length}件` : ""}${twinsReply.note}`,
       status: "sent",
+      twins_closed: twinsReply.twins_closed,
       ...digestSync,
     };
   } catch (e) {
