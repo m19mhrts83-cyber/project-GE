@@ -64,6 +64,7 @@ export function BigNumber({ ban }: { ban: Ban }) {
         {ban.unit ? <small>{ban.unit}</small> : null}
       </span>
       <BanSpark values={ban.spark} goal={ban.goal} />
+      {ban.scope ? <span className="kb-ban-scope">{ban.scope}</span> : null}
       <span className="kb-ban-note">{ban.note ?? "\u00a0"}</span>
       {ban.asOf ? <span className="kb-ban-asof">{ban.asOf}</span> : null}
     </>

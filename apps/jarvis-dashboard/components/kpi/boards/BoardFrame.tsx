@@ -36,6 +36,7 @@ export default function BoardFrame({
         <BoardTabs current={board.id} counts={counts} />
         <span className="kb-updated">{updated}</span>
       </header>
+      <p className="kb-lead">松野さんの番になっている物と、担当が持っている赤・黄の数字を、タブごとに確かめる画面です。</p>
       {hero ?? (
         <p className="kb-conclusion">
           <span className="kb-ask">{board.ask}</span>

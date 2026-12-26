@@ -102,7 +102,7 @@ test('松野さんの番の行: 題は起きている事・値は待ちの数・
   );
   const z = items.find((i) => i.id === 'zaim_link');
   assert.equal(z.value, '2件');
-  assert.equal(z.action, '直し方を開く');
+  assert.equal(z.action, 'Zaimの操作手順を見る');
   assert.match(z.detail, /要判断 0件・操作 2件（正常な口座 79.4%）/);
   const b = items.find((i) => i.id === 'backup_health');
   assert.equal(b.title, 'バックアップの健全さ：松野さん待ち');
