@@ -196,6 +196,23 @@ def base_subject(subject: Any) -> str:
     return " ".join(_SUBJECT_PREFIX.sub("", norm_header(subject)).split())
 
 
+REPLY_SEARCH_PAGES = 5  # 1ページ100件。メルマガの多い送り元でも、問合せ後の500件までは見る。
+
+
+def _list_messages(svc: Any, q: str):
+    """次のページも見る（2026-12-26: 1ページ20件だけでは、メルマガの多い送り元で返事を取りこぼす）。"""
+    token = None
+    for _ in range(REPLY_SEARCH_PAGES):
+        kw = {"userId": "me", "q": q, "maxResults": 100}
+        if token:
+            kw["pageToken"] = token
+        res = svc.users().messages().list(**kw).execute()
+        yield from res.get("messages") or []
+        token = res.get("nextPageToken")
+        if not token:
+            return
+
+
 def replied_elsewhere(svc: Any, context: dict, sent: datetime | None, thread_id: str) -> bool:
     """問合せ先のアドレスから、問合せ後に別のスレッドで**この問合せへの**返事が来ているか（読むだけ）。
 
@@ -209,8 +226,7 @@ def replied_elsewhere(svc: Any, context: dict, sent: datetime | None, thread_id:
     mid = norm_header(context.get("in_reply_to"))
     subj = base_subject(context.get("subject"))
     q = f"from:{to} after:{int(sent.timestamp())}"
-    found = svc.users().messages().list(userId="me", q=q, maxResults=20).execute().get("messages") or []
-    for m in found:
+    for m in _list_messages(svc, q):
         if m.get("threadId") == thread_id:
             continue
         got = svc.users().messages().get(userId="me", id=m["id"], format="metadata",

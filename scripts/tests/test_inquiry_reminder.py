@@ -32,6 +32,7 @@ class ReminderTest(unittest.TestCase):
 
     def test_reply_pass_and_113_are_excluded(self):
         for d in [deal(inquiry_status="has_reply"), deal(status="passed"), deal(status="purchased"),
+                  deal(status="archived"),
                   deal(summary_json={"viewing": {"step": "requested"}}), deal(inquiry_status="awaiting_grok")]:
             self.assertEqual(r.classify(d, NOW, self.cfg), "excluded")
 
@@ -212,6 +213,28 @@ class ReminderTest(unittest.TestCase):
         done, _cas, drafts = self._create_with(svc)
         self.assertTrue(done)
         drafts.create.assert_called_once()
+
+    def test_reply_on_second_page_is_found(self):
+        """2026-12-26: メルマガの多い送り元で、返事が1ページ目に入らなくても見つける。"""
+        svc = self.gmail()
+        msgs = svc.users.return_value.messages.return_value
+        pages = [{"messages": [{"id": f"n{i}", "threadId": f"news{i}"} for i in range(100)], "nextPageToken": "p2"},
+                 {"messages": [{"id": "reply", "threadId": "other-thread"}]}]
+        msgs.list.return_value.execute.side_effect = pages
+        news = {"payload": {"headers": [{"name": "Subject", "value": "新着物件のお知らせ"}]}}
+        reply = {"payload": {"headers": [{"name": "In-Reply-To", "value": "<original@example.invalid>"}]}}
+        msgs.get.return_value.execute.side_effect = [news] * 100 + [reply]
+        ctx = {"to": "recipient@example.invalid", "subject": "Re: Sample inquiry", "in_reply_to": "<original@example.invalid>"}  # public-ok: テスト用の架空アドレス
+        self.assertTrue(r.replied_elsewhere(svc, ctx, NOW, "sample-thread"))
+        self.assertEqual(msgs.list.call_args_list[1].kwargs["pageToken"], "p2")
+
+    def test_reply_search_stops_at_page_cap(self):
+        svc = self.gmail()
+        msgs = svc.users.return_value.messages.return_value
+        msgs.list.return_value.execute.return_value = {"messages": [], "nextPageToken": "again"}
+        ctx = {"to": "recipient@example.invalid", "subject": "Re: Sample inquiry", "in_reply_to": "<original@example.invalid>"}  # public-ok: テスト用の架空アドレス
+        self.assertFalse(r.replied_elsewhere(svc, ctx, NOW, "sample-thread"))
+        self.assertEqual(msgs.list.call_count, r.REPLY_SEARCH_PAGES)
 
     def test_same_thread_only_still_drafts(self):
         svc = self.gmail()

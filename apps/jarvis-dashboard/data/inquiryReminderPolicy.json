@@ -5,7 +5,7 @@
   "maxReminders": 1,
   "maxInquiryAgeDays": 30,
   "dailyDraftLimit": 5,
-  "excludedStatuses": ["passed", "purchased", "closed", "rejected"],
+  "excludedStatuses": ["passed", "purchased", "closed", "rejected", "archived"],
   "excludedViewingSteps": ["requested", "scheduled", "done"],
   "body": "お世話になっております。\n先日お問い合わせした件について、その後の状況を確認させていただけますでしょうか。\nご確認のうえ、ご返信いただけますと幸いです。\nどうぞよろしくお願いいたします。"
 }
