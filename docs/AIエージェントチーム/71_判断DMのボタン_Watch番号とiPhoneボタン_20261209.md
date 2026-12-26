@@ -68,7 +68,7 @@ orca automations create --bot 001 --name "判断ボタンの受け取り" --trig
 ## 判断デスクの行を自動で「回答済み」にする（2026-12-12・大佐の判断）
 
 - 紐付け: DM を送る時に `--triage-id <triage_items.id>`（繰り返し可）。台帳 `sent.jsonl` の `triage_ids` に残る。DB の列は足さない。
-- 閉じる条件: ボタン・`mark-answered`（その DM の紐付けがちょうど 1 つ）／アイテムの答え（`jarvis_orca_item_decisions_sync.py` が新しく記録した action=answer。そのアイテムに送った DM の紐付けの合わせがちょうど 1 つ）。
+- 閉じる条件: ボタン・`mark-answered`（その DM の紐付けがちょうど 1 つ）／アイテムの答え（`jarvis_orca_item_decisions_sync.py` が新しく記録した action=answer。そのアイテムに送った DM の紐付けの合わせがちょうど 1 つ。問いが複数で一部だけ答えた時＝payload.unanswered がある行は閉じない）。
 - 閉じない: 紐付け無し・2 つ以上・`pending` 以外・読めない時・dry-run・見送りやただのコメント。行はそのまま残る。消去はしない。
 - 記録はデスクの「5 回答済み」と同じ: `triage_items.status=done`＋`payload.loopware_action.action=answered`、判断ログは `action=answered`（判断済み側）。外へは何も送らない（Gmail 既読・Slack・Todoist なし）。
 - 本体: `scripts/watch_ask_triage.py`、テスト: `scripts/tests/test_watch_ask_triage.py`。

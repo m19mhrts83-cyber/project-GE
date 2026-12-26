@@ -7,7 +7,9 @@
   - 自由記述（data.plain）          … ai_proposal は空（直前の問いを勝手に当てない）
   - 「その他」に文で答えたもの（ラベルに無い答え）も自由記述。自由記述は本文をそのまま final_text と note に残し、
     payload.kind=free_text（ボタンは kind=button・note は空）
-  - 見送り（data.skipped）          … action = skip
+  - 見送り（data.skipped だけ）     … action = skip
+  - 問いが複数で一部だけ答えた（data.skipped に残りの問いが入る） … action = answer。
+    final_text は答えた分だけで、答えていない問いは payload.unanswered（見送りにしない・判断デスクの行も閉じない）
 1行 = surface=orca_item・source=owner・target_type=item・target_id=<番号>・final_text=答え。
 二重防止: idem_key = orca_item:<番号>:<コメント時刻ms>（既にある行は足さない・既存行は変えない）。
 
@@ -95,6 +97,18 @@ def _option_labels(asked: dict | None) -> set[str]:
     return labels
 
 
+def is_partial_answer(data: dict) -> bool:
+    """data.skipped があっても「問い → 答え」の行があれば、一部の問いには答えている。"""
+    skipped = data.get("skipped")
+    if not isinstance(skipped, list) or not skipped or not data.get("answers"):
+        return False
+    unanswered = {str(q).strip() for q in skipped}
+    return any(
+        "→" in ln and ln.rsplit("→", 1)[0].strip() not in unanswered
+        for ln in str(data.get("text") or "").splitlines()
+    )
+
+
 def is_free_text(data: dict, asked: dict | None) -> bool:
     """ボタン（選択肢のラベル）でなく、松野さんが文で書いた答えなら True。
 
@@ -103,7 +117,7 @@ def is_free_text(data: dict, asked: dict | None) -> bool:
     """
     if data.get("plain") or not data.get("answers"):
         return True
-    if data.get("skipped"):
+    if data.get("skipped") and not is_partial_answer(data):
         return False
     labels = _option_labels(asked)
     if not labels:
@@ -136,7 +150,8 @@ def owner_answer_rows(item: dict, events: list[dict], since_ms: int) -> list[dic
             continue
         asked = by_id.get(data.get("answers")) if data.get("answers") else None
         question = ((asked or {}).get("data") or {}).get("text") if asked else None
-        if data.get("skipped"):
+        partial = is_partial_answer(data)
+        if data.get("skipped") and not partial:
             action = "skip"
         elif data.get("answers"):
             action = "answer"
@@ -156,7 +171,7 @@ def owner_answer_rows(item: dict, events: list[dict], since_ms: int) -> list[dic
         if data.get("askedInConversation"):
             payload["asked_in_conversation"] = True
         if data.get("skipped"):
-            payload["skipped"] = data.get("skipped")
+            payload["unanswered" if partial else "skipped"] = data.get("skipped")
         if data.get("images"):
             payload["images"] = len(data.get("images") or [])
         rows.append(contract_row(
@@ -228,13 +243,13 @@ def since_ms_for(arg_since: str | None, state: dict) -> int:
 
 def close_answered_desk_rows(new_rows: list[dict[str, Any]], asks: dict[str, Any], closer: Any = None) -> list[tuple[str, str, str]]:
     """今回新しく記録した「答え」（action=answer）のアイテムに、判断デスクの行の紐付けがちょうど 1 つあれば「回答済み」にする。
-    紐付けは DM を送る時の --triage-id（台帳）。無い・2 つ以上は閉じない。見送り・ただのコメントは答えに数えない。
+    紐付けは DM を送る時の --triage-id（台帳）。無い・2 つ以上は閉じない。見送り・ただのコメント・問いが残る答えは数えない。
     返り値は (アイテム番号, 結果, 説明) の列（紐付け無しは入れない）。"""
     closer = closer or watch_ask_triage.close_for_candidates
     out: list[tuple[str, str, str]] = []
     seen: set[str] = set()
     for r in new_rows:
-        if r.get("action") != "answer":
+        if r.get("action") != "answer" or (r.get("payload") or {}).get("unanswered"):
             continue
         n = str(r.get("target_id"))
         if n in seen:
