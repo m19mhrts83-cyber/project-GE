@@ -59,6 +59,22 @@ class ParseTest(unittest.TestCase):
         for iso in ("2026-01-02T02:05:45.57409+00:00", "2026-01-02T02:05:45.5+00:00", "2026-01-02T02:05:45Z"):
             self.assertEqual(h.jst_minute(iso), "2026-01-02 11:05")
 
+    def test_reply_fix_row_changes_only_the_waiting_status(self):
+        calls = []
+        real = h._rest
+        h._rest = lambda method, table, params, body=None, **kw: calls.append((method, table, body))
+        try:
+            waiting = {"id": "d1", "inquiry_status": "awaiting_reply", "stage": "inquiry"}
+            self.assertEqual(h.fix_reply_row(waiting, dry_run=True)["applied"], False)
+            self.assertEqual(calls, [])
+            self.assertEqual(h.fix_reply_row(waiting, dry_run=False)["after"], {"inquiry_status": "has_reply"})
+            self.assertEqual(calls, [("PATCH", "kurashift_re_deals", {"inquiry_status": "has_reply"})])
+            for other in ("has_reply", "awaiting_grok", "sending"):
+                self.assertFalse(h.fix_reply_row({"id": "d1", "inquiry_status": other}, dry_run=False)["applied"])
+            self.assertEqual(len(calls), 1)
+        finally:
+            h._rest = real
+
     def test_items(self):
         self.assertEqual(h.parse_items(["road=partial:種別"]), {"road": {"state": "partial", "note": "種別"}})
         with self.assertRaises(h.StageError):
