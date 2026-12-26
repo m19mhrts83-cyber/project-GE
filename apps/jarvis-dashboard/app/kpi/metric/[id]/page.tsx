@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import Shell from "@/components/Shell";
 import KpiSpark from "@/components/kpi/KpiSpark";
 import { StatusDot, TurnRow } from "@/components/kpi/boards/BoardParts";
-import { achievement, deltaLine, kpiSignal, worseningStreak } from "@/lib/kpi";
+import { achievement, deltaLine, kpiSignal, cardStreak } from "@/lib/kpi";
 import { BOARDS, NO_SOURCE, cardBoard, drillFacts, turnItems, MONTHLY_LABEL } from "@/lib/kpiBoards";
 import { loadKpi, yen } from "@/lib/kpiLoad";
 
@@ -25,7 +25,7 @@ export default async function KpiMetricPage({ params }: { params: Promise<{ id: 
   const noData = noSource || c.num == null;
   const d = noData ? null : deltaLine(c);
   const a = noData ? null : achievement(c.num, c.goal, c.better);
-  const streak = worseningStreak(c.spark, c.better);
+  const streak = cardStreak(c);
   const digits = c.digits ?? (c.unit === "%" ? 1 : 0);
   const goal = c.goal != null && Number.isFinite(c.goal) ? c.goal : null;
   const pts = c.spark.filter((v) => v != null && Number.isFinite(v)).length;

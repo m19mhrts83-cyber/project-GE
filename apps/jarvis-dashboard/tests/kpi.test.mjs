@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   sortCards, weekStartJst, lastWeeks, deltaText, decisionWho, decisionWeekly, promotedCount, paceWeekly,
-  scheduleHealth, monthlyCf, parseZaimKpi, zaimState, weeklyLast, valueDaysAgo, splitGraduated, diaryDays, projectEta,
+  scheduleHealth, monthlyCf, parseZaimKpi, zaimState, zaimSnapshotOld, kpiSignal as signalOf, weeklyLast, valueDaysAgo, splitGraduated, diaryDays, projectEta,
   judgeChange, worseningStreak, achievement, deltaInfo, kpiSignal, sortBySignal,
   deltaLine, diaryScore, diaryAverage, parsePortabilityKpi, splitLowered, GRADUATED,
 } from '../lib/kpi.ts';
@@ -247,4 +247,20 @@ test('下の段へ下げた KPI は上の並びから外れ、取りこぼし率
   assert.deepEqual(upper.map((c) => c.id), ['a']);
   assert.equal(lowered[0].loweredWhy, '理由');
   assert.ok(GRADUATED.decision_capture);
+});
+
+test('Zaim: 写しが5日より古い・無い時は一言を返す', () => {
+  const now = Date.parse('2026-12-26T11:00:00+09:00');
+  assert.equal(zaimSnapshotOld('2026-12-22T09:00:00+0900', now), null);
+  assert.match(zaimSnapshotOld('2026-12-18T09:01:39+0900', now), /写しが古い（12\/18・8日前）/);
+  assert.match(zaimSnapshotOld(null, now), /写しが無い/);
+});
+
+test('動きを良し悪しに使えないカードは、悪化が続いても色を付けない', () => {
+  const c = { state: 'draft', better: 'up', spark: [25, 20, 0], num: 0 };
+  assert.equal(signalOf(c), 'yellow');
+  assert.equal(signalOf({ ...c, noTrend: true }), 'none');
+  const z = { state: 'behind', better: 'up', spark: [91.4, 88.6, 73.5], num: 73.5, goal: 100 };
+  assert.equal(signalOf(z), 'red');
+  assert.equal(signalOf({ ...z, noTrend: true }), 'yellow');
 });

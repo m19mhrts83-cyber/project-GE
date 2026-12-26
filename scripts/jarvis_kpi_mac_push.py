@@ -58,6 +58,8 @@ def line_health(path: Path = LINE_HEALTH_PATH) -> dict[str, Any]:
         "decode_seen": d.get("decode_seen"),
         "decode_textual": d.get("decode_textual"),
         "rate_base_in_file": d.get("decode_rate_base"),
+        # やり取りに残っている「本文なし」の印の数。0 なら欠けは無く、率を良し悪しに使わない（画面側で判定）
+        "missing_blocks": d.get("total_placeholder_blocks"),
         "generated_at": d.get("generated_at"),
     }
 
@@ -264,7 +266,7 @@ def push(rep: dict[str, Any]) -> bool:
                 {"metric": "kpi_line_textual_rate", "entity": "chrline", "value": line["textual_rate_pct"],
                  "unit": "pct", "recorded_at": rep["generated_at"][:10],
                  "payload": {"observed_at": line.get("generated_at"), "seen": line.get("decode_seen"),
-                             "textual": line.get("decode_textual")}},
+                             "textual": line.get("decode_textual"), "missing": line.get("missing_blocks")}},
                 on_conflict="metric,entity,recorded_at",
             ).execute()
         wait = rep.get("wait")

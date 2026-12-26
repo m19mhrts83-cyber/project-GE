@@ -110,7 +110,7 @@ export type BoardExtra = {
   wait?: { n: number; over3: number; oldest: number | null; orca?: { items?: { n: number; days: number }[] } | null } | undefined;
   red?: { views: RedView[]; ownerWait: number; lineDays: number } | undefined;
   /** Zaim の松野さん待ち（要判断・操作） */
-  zaim?: { needsDecision: number; ownerActions: number } | undefined;
+  zaim?: { needsDecision: number; ownerActions: number; snapshotOld?: string | null } | undefined;
   /** AI に任せてよさそうな問いの種類（おすすめ通りに選ばれた率が高い物） */
   delegate?: { kinds: string[] } | undefined;
 };
@@ -145,7 +145,7 @@ function ownerReason(c: KpiCard, extra: BoardExtra): Mine | null {
     if (z)
       return {
         title: "Zaim に松野さんの操作待ちがある",
-        detail: `要判断 ${z.needsDecision}件・操作 ${z.ownerActions}件（正常な口座 ${c.value}）`,
+        detail: `要判断 ${z.needsDecision}件・操作 ${z.ownerActions}件（正常な口座 ${c.value}）${z.snapshotOld ? `。${z.snapshotOld}ので、今と違うことがある` : ""}`,
         value: `${z.needsDecision + z.ownerActions}件`,
         due: null,
         action: "直し方を開く",
@@ -342,7 +342,7 @@ const BAN_CARDS: Record<ThemeBoardId, { id: string; label: string }[]> = {
   stuck: [
     { id: "red_streaks", label: "今赤の信号" },
     { id: "schedule_health", label: "定時実行：正常の割合" },
-    { id: "backup_health", label: "バックアップ（24時間以内）" },
+    { id: "backup_health", label: "バックアップ（周期どおり）" },
   ],
   work: [
     { id: "todoist_counts", label: "Todoist の残り" },

@@ -1,20 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backupStatus, backupHealth, backupWeekly, median, waitStats, waitDays, ageSnapshotDays, buyFunnelFromCounts, weekRangesJst, waitPrev, WAIT_NO_PREV_NOTE, limitHitsWeekly } from '../lib/kpiExtra.ts';
+import { BACKUP_TARGETS, lineRateCounts, lineRateView, backupStatus, backupHealth, backupWeekly, median, waitStats, waitDays, ageSnapshotDays, buyFunnelFromCounts, weekRangesJst, waitPrev, WAIT_NO_PREV_NOTE, limitHitsWeekly } from '../lib/kpiExtra.ts';
 
 const NOW = Date.parse('2026-12-12T12:00:00+09:00');
 const row = (job_id, o = {}) => ({ job_id, day: '2026-12-12', state: 'green', last_result: 'ok', last_run_at: '2026-12-12T03:00:00+09:00', ...o });
 
-test('バックアップ: 24時間以内の成功だけ ok。記録なしは 0 にしない', () => {
+test('バックアップ: 周期の時間内の成功だけ ok。記録なしは 0 にしない', () => {
   assert.equal(backupStatus(row('a'), NOW), 'ok');
   assert.equal(backupStatus(row('a', { last_run_at: '2026-12-10T03:00:00+09:00' }), NOW), 'ng');
   assert.equal(backupStatus(row('a', { last_result: 'error' }), NOW), 'ng');
   assert.equal(backupStatus(row('a', { last_run_at: null }), NOW), 'unknown');
   assert.equal(backupStatus(undefined, NOW), 'unknown');
   const h = backupHealth([row('launchd:jarvis.repo-mirror'), row('launchd:jarvis.private-backup', { last_run_at: null })], '2026-12-12', NOW);
-  assert.deepEqual([h.ok, h.ng, h.unknown, h.rate], [1, 0, 2, 100]);
+  assert.deepEqual([h.ok, h.ng, h.unknown, h.rate], [1, 0, 3, 100]);
   const none = backupHealth([], '2026-12-12', NOW);
   assert.equal(none.rate, null);
+});
+
+test('バックアップ: 週1の物は8日、毎日の物は30時間で見る', () => {
+  const ago = (h) => new Date(NOW - h * 3_600_000).toISOString();
+  assert.equal(backupStatus(row('a', { last_run_at: ago(29) }), NOW, 'daily'), 'ok');
+  assert.equal(backupStatus(row('a', { last_run_at: ago(31) }), NOW, 'daily'), 'ng');
+  assert.equal(backupStatus(row('a', { last_run_at: ago(24 * 7) }), NOW, 'weekly'), 'ok');
+  assert.equal(backupStatus(row('a', { last_run_at: ago(24 * 9) }), NOW, 'weekly'), 'ng');
+  assert.equal(backupStatus(row('a', { last_run_at: ago(1), state: 'red' }), NOW, 'weekly'), 'ng');
+  // 週1の2つが6日前、毎日の2つが今朝 → 全部守れている
+  const rows = BACKUP_TARGETS.map((t) => row(t.id, { last_run_at: ago(t.cadence === 'weekly' ? 24 * 6 : 5) }));
+  assert.equal(backupHealth(rows, '2026-12-12', NOW).rate, 100);
+});
+
+test('LINE の本文取得率: 欠けが無い・母数10未満は良し悪しに使わない', () => {
+  assert.equal(lineRateView(4, null).judge, false);
+  assert.equal(lineRateView(30, 0).judge, false);
+  assert.equal(lineRateView(10, 3).judge, true);
+  assert.equal(lineRateView(30, null).judge, true);
+  assert.deepEqual([lineRateCounts({ seen: 4 }), lineRateCounts({ seen: 10 }), lineRateCounts(null)], [false, true, true]);
 });
 
 test('バックアップ: 週ごとは週の最後の日', () => {

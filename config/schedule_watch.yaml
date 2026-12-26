@@ -26,6 +26,10 @@ collect:
   gha_min_interval_min: 55
   # 定時として数える GitHub の起動の種類（PR・push での起動は定時ではない）
   gha_events: [schedule, workflow_dispatch, workflow_run, repository_dispatch]
+  # 別のリポ（非公開リポ等）で動く GitHub の定時。予定（cron・UTC）はこちらに写しておく（向こうを変えたらここも直す）
+  # 差し替え: リポの名前
+  gha_other_repos:
+    - { file: "supabase-nightly-backup.yml", repo: "m19mhrts83-cyber/project-GE-private", cron: "5 18 * * *" }
   # 前回の収集からこの分数より空いたら「Mac が寝ていた」とみて、間隔で動く launchd の止まり判定を1周だけ待つ
   resume_gap_min: 90
   # 日ごとの控えを残す日数（Mac の状態ファイル）
@@ -122,6 +126,7 @@ owners:
     - { match: "jarvis.bedtime-notice", room: "000" }
     - { match: "jarvis.private-backup", room: "000" }
     - { match: "jarvis.repo-mirror", room: "000" }
+    - { match: "jarvis.mac-onedrive-backup", room: "000" }
     - { match: "jarvis.ms-graph-refresh-gha-sync", room: "000" }
     - { match: "jarvis.relogin-listener", room: "000" }
     - { match: "jarvis.open-chrome-local", room: "000" }

@@ -7,6 +7,7 @@ import { FreshStrip, LineDefs, NextCard, ScopeNote, SigBar, TileGroups, TurnRow 
 import { DEFAULT_WHO, DELEGATE_TOP, boardBans, boardItems, boardOf, conclusion, freshNotes, isMine, lineDefs, nextStep, scopeCheck, sigCounts, tabCounts, tileGroups, turnItems, type BoardExtra } from "@/lib/kpiBoards";
 import { DELEGATE_MIN_N, DELEGATE_MIN_RATE, delegationCandidates } from "@/lib/kpiDecisionVolume";
 import { applyActions, type StoredAction } from "@/lib/kpiBoardActions";
+import { zaimSnapshotOld } from "@/lib/kpi";
 import { loadKpi } from "@/lib/kpiLoad";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -38,7 +39,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
   const bx: BoardExtra = {
     wait: extra.wait,
     red: extra.red,
-    zaim: zaim?.kpi ? { needsDecision: zaim.kpi.needs_decision ?? 0, ownerActions: zaim.kpi.owner_actions ?? 0 } : undefined,
+    zaim: zaim?.kpi ? { needsDecision: zaim.kpi.needs_decision ?? 0, ownerActions: zaim.kpi.owner_actions ?? 0, snapshotOld: zaimSnapshotOld(zaim.snapshot_at, now) } : undefined,
     delegate: { kinds: delegationCandidates(vol.meta?.orca?.rec30?.kind, DELEGATE_TOP).map((k) => k.key) },
   };
   // 押したボタンの効き（受け皿の表）。表が読めない時はボタンを出さない（押せるように見せて記録できない、を避ける）
@@ -128,7 +129,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
             <PhoneDigestCard digest={phoneDigest(board.id, items, boardBans(board.id, cards, items, bx), applied.hidden)} />
             <div className="kb-wide">
               {board.id === "judge" ? <JudgePanels wait={extra.wait} vol={vol} /> : null}
-              {board.id === "stuck" ? <StuckPanels red={extra.red} schedule={extra.schedule} backup={extra.backup} zaim={zaim} /> : null}
+              {board.id === "stuck" ? <StuckPanels red={extra.red} schedule={extra.schedule} backup={extra.backup} zaim={zaim} zaimOld={zaim ? zaimSnapshotOld(zaim.snapshot_at, now) : null} /> : null}
               {board.id === "work" ? <WorkPanels tdv={tdv} flows={flows} /> : null}
               {board.id === "ai" ? <AiPanels ai={extra.ai} pace={cards.find((c) => c.id === "agent_pace")} /> : null}
               <section className="kb-list" aria-label="松野さんの番">

@@ -173,12 +173,12 @@ export function JudgePanels({ wait, vol }: { wait: KpiExtra["wait"]; vol: VolVie
 const WATCH_ORDER: WatchState[] = ["black", "red", "yellow", "green", "white"];
 const WATCH_SIG: Record<WatchState, string> = { black: "red", red: "red", yellow: "yellow", green: "green", white: "none" };
 const BACKUP_TEXT: Record<string, { text: string; sig: string }> = {
-  ok: { text: "24時間以内に成功", sig: "green" },
-  ng: { text: "失敗か、24時間より古い", sig: "red" },
+  ok: { text: "周期どおりに成功", sig: "green" },
+  ng: { text: "失敗か、周期より古い", sig: "red" },
   unknown: { text: "記録なし", sig: "none" },
 };
 
-export function StuckPanels({ red, schedule, backup, zaim }: { red: KpiExtra["red"]; schedule: KpiExtra["schedule"]; backup: KpiExtra["backup"]; zaim: ZaimKpi | null }) {
+export function StuckPanels({ red, schedule, backup, zaim, zaimOld }: { red: KpiExtra["red"]; schedule: KpiExtra["schedule"]; backup: KpiExtra["backup"]; zaim: ZaimKpi | null; zaimOld: string | null }) {
   const r = red ? redRows(red.views, red.lineDays, STAGE_LABEL) : null;
   const total = schedule ? WATCH_ORDER.reduce((a, k) => a + schedule.counts[k], 0) : 0;
   return (
@@ -229,6 +229,7 @@ export function StuckPanels({ red, schedule, backup, zaim }: { red: KpiExtra["re
         )}
       </Panel>
       <Panel title="Zaim：止まっている口座" sub={zaim?.kpi ? `正常 ${zaim.kpi.ok}・止まり ${zaim.kpi.stopped}・松野さんの操作待ち ${zaim.kpi.owner_actions ?? 0}件` : undefined} href="/kpi/all?zaim=open#zaim-detail">
+        {zaimOld ? <p className="kb-quiet">{zaimOld}。止まりの数は今と違うことがある</p> : null}
         {zaim ? (
           zaim.top_stopped.length ? (
             <table className="kb-table">
@@ -258,18 +259,23 @@ export function StuckPanels({ red, schedule, backup, zaim }: { red: KpiExtra["re
       </Panel>
       <Panel title="バックアップ：守る対象" sub={backup ? `${backup.day} の記録` : undefined} href="/schedule-watch">
         {backup ? (
-          backup.items.map((i) => {
-            const t = BACKUP_TEXT[i.status] ?? BACKUP_TEXT.unknown;
-            return (
-              <div key={i.label} className="kb-backup">
-                <span className={`kb-status sig-${t.sig}`}>
-                  <span className="kb-dot" aria-hidden="true" />
-                  {t.text}
-                </span>
-                <span>{i.label}</span>
-              </div>
-            );
-          })
+          <>
+            {backup.items.map((i) => {
+              const t = BACKUP_TEXT[i.status] ?? BACKUP_TEXT.unknown;
+              return (
+                <div key={i.label} className="kb-backup">
+                  <span className={`kb-status sig-${t.sig}`}>
+                    <span className="kb-dot" aria-hidden="true" />
+                    {t.text}
+                  </span>
+                  <span>
+                    {i.label}（{i.every}）
+                  </span>
+                </div>
+              );
+            })}
+            <p className="kb-quiet">{backup.hold}</p>
+          </>
         ) : (
           <NoSource why="バックアップの記録を読めませんでした" />
         )}

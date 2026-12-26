@@ -60,6 +60,8 @@ export type KpiCard = {
    * 目標割れ／達成は大きな数字と目標だけで決め、これがある時は 🟡 注意にして数字の下に書く（物差しをそろえる・アイテム376）。
    */
   issue?: string | null;
+  /** 元が古い・母数が少ないなどで、値の動きを良し悪しに使えない時（悪化の連続・前週比の色を付けない） */
+  noTrend?: boolean;
   /** 松野さんの判断・操作待ちがある（🔴 要判断にする） */
   needsOwner?: string | null;
 };
@@ -150,6 +152,11 @@ export function worseningStreak(series: (number | null)[], better?: "up" | "down
   return n;
 }
 
+/** カードの悪化の連続。動きを良し悪しに使えないカード（noTrend）は 0 */
+export function cardStreak(c: Pick<KpiCard, "spark" | "better" | "noTrend">): number {
+  return c.noTrend ? 0 : worseningStreak(c.spark, c.better);
+}
+
 /**
  * 達成度（%）。増えるのが良い物＝今÷目標、減るのが良い物＝目標÷今。
  * 目標 0 で減るのが良い物は割合にできないので null（「あと N」で出す）。
@@ -194,7 +201,7 @@ export function deltaLine(c: Pick<KpiCard, "num" | "prev" | "unit" | "digits" | 
 export function kpiSignal(c: KpiCard): KpiSignal {
   if (c.state === "unconnected" || c.state === "preparing") return "none";
   if (c.needsOwner) return "red";
-  const streak = worseningStreak(c.spark, c.better);
+  const streak = cardStreak(c);
   if (c.state === "behind") {
     const a = achievement(c.num, c.goal, c.better);
     if (streak >= 2 || (a != null && a < 50)) return "red";
@@ -425,6 +432,22 @@ export function parseZaimKpi(raw: unknown): ZaimKpi | null {
   } catch {
     return null;
   }
+}
+
+/** 写しは週2回なので、これより古ければ止まっている */
+export const ZAIM_SNAPSHOT_MAX_DAYS = 5;
+
+/**
+ * 連携設定ページの写しが古い（または無い）時の一言。新しければ null。
+ * 古い写しのまま日がたつと、動いている口座も「止まり」に変わって率が下がるので、その間は悪化と読まない。
+ */
+export function zaimSnapshotOld(snapshotAt: string | null | undefined, nowMs: number): string | null {
+  const t = snapshotAt ? Date.parse(snapshotAt) : NaN;
+  if (Number.isNaN(t)) return "連携設定ページの写しが無い";
+  const days = (nowMs - t) / DAY;
+  if (days <= ZAIM_SNAPSHOT_MAX_DAYS) return null;
+  const d = new Date(t + JST_MS);
+  return `連携設定ページの写しが古い（${d.getUTCMonth() + 1}/${d.getUTCDate()}・${Math.floor(days)}日前）`;
 }
 
 /** Zaim カードの状態: 全口座 100% 正常・止まり0・要判断0 で達成 */
