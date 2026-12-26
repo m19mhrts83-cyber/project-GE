@@ -6776,6 +6776,35 @@ a.kb-ban:hover { box-shadow: var(--shadow-hover); }
 /* 質問の枚（8）: 開く先の列は無い。期日の札は日時まで入るので広め（アイテム642） */
 .kb-ask-row { grid-template-columns: 5em minmax(0, 1fr) auto 7em 11em; }
 .kb-ask-row .kb-row-value { font-size: 1rem; }
+.kb-askweek-row { grid-template-columns: 5em minmax(0, 1fr) auto; }
+/* トークンの枚（9）: 区分の表・週次の表・タスク別の上位（アイテム649） */
+.kb-tok-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-chip); font-size: 0.95rem; }
+.kb-tok-table th, .kb-tok-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.kb-tok-table th { font-weight: 600; color: var(--muted); font-size: 0.85rem; }
+.kb-tok-table td small { display: block; color: var(--muted); font-size: 0.8rem; }
+.kb-tok-table tr:last-child td { border-bottom: 0; }
+.kb-tok-barcell { min-width: 9em; }
+.kb-tok-bar { display: block; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--kb-blue, #3a6ea5); }
+.kb-tok-measure { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 0.85rem; border: 1px solid var(--line); white-space: nowrap; }
+.kb-tok-measure.is-measured { background: var(--sig-green, #2e7d32); color: #fff; border-color: transparent; }
+.kb-tok-measure.is-pct_only { background: var(--sig-yellow, #f2b600); color: #222; border-color: transparent; }
+.kb-tok-measure.is-unavailable { background: transparent; color: var(--muted); }
+.kb-tok-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.kb-tok-cols h3 { margin: 4px 0 6px; font-size: 0.95rem; }
+.kb-tok-units { list-style: none; margin: 0; padding: 0; }
+.kb-tok-units li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) 7em; gap: 8px; align-items: start; padding: 7px 10px; margin-bottom: 6px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-chip); }
+.kb-tok-units li.is-loose { opacity: 0.62; }
+.kb-tok-units .kb-row-detail { display: block; }
+.kb-tok-units .kb-row-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.kb-tok-rank { font-weight: 700; color: var(--muted); }
+.kb-tok-val { text-align: right; }
+.kb-tok-val .kb-tok-bar { margin-left: auto; }
+@media (max-width: 820px) {
+  .kb-tok-cols { grid-template-columns: minmax(0, 1fr); }
+  /* 4つの内訳は隠さず、横に動かして見る（合計だけにしない） */
+  .kb-tok-table { display: block; overflow-x: auto; font-size: 0.85rem; white-space: nowrap; }
+  .kb-tok-cov { white-space: normal; }
+}
 .kb-row.sig-red { border-left-color: var(--sig-red); }
 .kb-row.sig-yellow { border-left-color: var(--sig-yellow); }
 a.kb-row:hover { box-shadow: var(--shadow-hover); }

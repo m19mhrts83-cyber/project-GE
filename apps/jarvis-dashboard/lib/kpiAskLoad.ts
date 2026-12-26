@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ASK_OPEN, type AskInput, type AskRow } from "@/lib/kpiAsk";
+import type { WeekRow } from "@/lib/kpiAskWeekly";
 
 const ROWS_MAX = 300;
 const COLS = "id,theme,target,qtype,status,holder,question_summary,asked_at,answer_due_at,last_followup_at,next_followup_at,hold_until,is_test,updated_at";
@@ -23,4 +24,14 @@ export async function loadAsk(sb: SupabaseClient | null): Promise<AskInput | nul
     labels: Object.fromEntries(keys.data.map((k) => [`${k.kind}:${k.code}`, String(k.label)])),
     lastMoved: (last.data[0]?.updated_at as string | undefined) ?? null,
   };
+}
+
+const WEEK_COLS = "week_start,metric,route,is_test,state,numerator,denominator,value,note";
+const WEEK_ROWS_MAX = 1000;
+
+/** 週の数字（アイテム650・Mac の scripts/jarvis_kpi_question_weekly.py が週1で書く）。読めない時は null（0 と偽らない） */
+export async function loadAskWeeks(sb: SupabaseClient | null): Promise<WeekRow[] | null> {
+  if (!sb) return null;
+  const r = await sb.from("kpi_weekly_counts").select(WEEK_COLS).eq("topic", "question").order("week_start", { ascending: false }).limit(WEEK_ROWS_MAX);
+  return r.error ? null : (r.data as WeekRow[]);
 }
