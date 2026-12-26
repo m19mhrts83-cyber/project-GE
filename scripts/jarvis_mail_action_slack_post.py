@@ -746,36 +746,101 @@ def _prefer_canonical_id(tid: str) -> int:
     return 2
 
 
+def _prefer_row(row: dict[str, Any], prev: dict[str, Any]) -> bool:
+    """同じメールの2行のうち row を残すなら True。"""
+    cur_score = int(row.get("_score") or 0)
+    prev_score = int(prev.get("_score") or 0)
+    cur_id = str(row.get("id") or "")
+    prev_id = str(prev.get("id") or "")
+    # 原文の完全性 → Gmail id の有無（取込の経路違いの双子だけで差が出る。返信・既読に要る）
+    # → スコア → 非 gha- id → received_at が新しい方。
+    if decision_ready(row) != decision_ready(prev):
+        return decision_ready(row)
+    cur_gid = bool(str(row.get("gmail_message_id") or "").strip())
+    prev_gid = bool(str(prev.get("gmail_message_id") or "").strip())
+    if cur_gid != prev_gid:
+        return cur_gid
+    if cur_score != prev_score:
+        return cur_score > prev_score
+    if _prefer_canonical_id(cur_id) != _prefer_canonical_id(prev_id):
+        return _prefer_canonical_id(cur_id) > _prefer_canonical_id(prev_id)
+    return str(row.get("received_at") or "") > str(prev.get("received_at") or "")
+
+
+# ---- 取込の経路が違う同じメール（2026-12-27・アイテム660）--------------------------
+# GHA の Gmail 取込（gmail_message_id あり・差出人はアドレス）と、Mac の 5.やり取り.md 取込
+# （Gmail の id なし・差出人はパートナー名）は、同じメールでも content_dedupe_key が別になる。
+# 件名と受信の分が同じで、本文の先頭（空白を除く）が一致する時だけ同じメールとみなす。
+# 同じ件名・同じ分でも本文が違えば別のメール（続きの返信・同時刻の別送信）として残す。
+TWIN_BODY_PREFIX = 120
+TWIN_BODY_MIN = 20
+_NO_SUBJECT = {"(件名なし)", "(no subject)", "件名なし"}
+
+
+def _twin_subject(row: dict[str, Any]) -> str:
+    s = " ".join(str(row.get("subject") or "").split()).casefold()
+    return "" if s in _NO_SUBJECT else s
+
+
+def _twin_received(row: dict[str, Any]) -> str:
+    r = str(row.get("received_at") or "").strip()
+    return r[:16] if len(r) >= 16 else ""
+
+
+def _twin_body(row: dict[str, Any]) -> str:
+    return "".join(str(row.get("original_body") or "").split())
+
+
+def twin_eligible(row: dict[str, Any]) -> bool:
+    """経路違いの双子を探してよい行か（メールで、件名・分・本文がある）。"""
+    if str(row.get("kind") or "mail").lower() != "mail":
+        return False
+    return bool(
+        _twin_subject(row) and _twin_received(row) and len(_twin_body(row)) >= TWIN_BODY_MIN
+    )
+
+
+def same_mail_twin(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """取込の経路が違う同じメールの2行か。迷う時は False（別のメールとして残す）。"""
+    if str(a.get("id") or "") == str(b.get("id") or ""):
+        return False
+    if not (twin_eligible(a) and twin_eligible(b)):
+        return False
+    ga = str(a.get("gmail_message_id") or "").strip()
+    gb = str(b.get("gmail_message_id") or "").strip()
+    if ga and gb:
+        # 両方に id があるなら id で決まる（違えば別のメール。同じなら gid の鍵で既に1つ）
+        return ga == gb
+    if _twin_subject(a) != _twin_subject(b) or _twin_received(a) != _twin_received(b):
+        return False
+    ba, bb = _twin_body(a), _twin_body(b)
+    n = min(TWIN_BODY_PREFIX, len(ba), len(bb))
+    return n >= TWIN_BODY_MIN and ba[:n] == bb[:n]
+
+
 def dedupe_candidates(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
-    """同じ鍵は原文がそろった1件を優先し、同条件ならスコアで選ぶ。"""
+    """同じ鍵は原文がそろった1件を優先し、同条件ならスコアで選ぶ。
+
+    鍵が違っても same_mail_twin（GHA と Mac の取込の双子）なら1件にまとめる。
+    """
     best: dict[str, dict[str, Any]] = {}
     order: list[str] = []
     dropped = 0
     for row in rows:
         key = content_dedupe_key(row)
+        if key not in best:
+            twin_key = next(
+                (k for k in order if k in best and same_mail_twin(row, best[k])), None
+            )
+            if twin_key is not None:
+                key = twin_key
         prev = best.get(key)
         if prev is None:
             best[key] = row
             order.append(key)
             continue
         dropped += 1
-        cur_score = int(row.get("_score") or 0)
-        prev_score = int(prev.get("_score") or 0)
-        cur_id = str(row.get("id") or "")
-        prev_id = str(prev.get("id") or "")
-        # 原文の完全性 → スコア → 非 gha- id → received_at が新しい方。
-        replace = False
-        if decision_ready(row) != decision_ready(prev):
-            replace = decision_ready(row)
-        elif cur_score > prev_score:
-            replace = True
-        elif cur_score == prev_score:
-            if _prefer_canonical_id(cur_id) > _prefer_canonical_id(prev_id):
-                replace = True
-            elif _prefer_canonical_id(cur_id) == _prefer_canonical_id(prev_id):
-                if str(row.get("received_at") or "") > str(prev.get("received_at") or ""):
-                    replace = True
-        if replace:
+        if _prefer_row(row, prev):
             best[key] = row
     return [best[k] for k in order if k in best], dropped
 
@@ -1712,7 +1777,7 @@ def skip_summary_line(stats: dict[str, Any], *, posted: int) -> str:
     """除外の内訳を1行で（night_triage のログ末尾切れ対策で短い key=value 形式）。"""
     keys = (
         "pending_loaded", "pool", "ranked", "skim_skip", "self_skip", "muted",
-        "policy_hidden", "rule_hidden", "vendor_skip", "already_posted",
+        "policy_hidden", "rule_hidden", "vendor_skip", "already_posted", "twin_posted",
         "star_excluded", "fresh_excluded", "mute_entries", "original_unconfirmed", "unconfirmed_cards",
     )
     body = " ".join(f"{k}={int(stats.get(k) or 0)}" for k in keys)
@@ -1805,6 +1870,87 @@ def merge_unshown_backlog(
         seen.add(tid)
         extra.append(x)
     return rows_all + extra
+
+
+TWIN_SELECT = "id,status,kind,subject,received_at,original_body,gmail_message_id,payload"
+
+
+def load_twin_rows(sb: Any, received_values: list[str], *, pending_only: bool = False) -> list[dict[str, Any]]:
+    """受信日時が同じメール行（双子探しの母集団）。読めなければ例外のまま返す。"""
+    vals = sorted({v for v in received_values if v})
+    out: list[dict[str, Any]] = []
+    for i in range(0, len(vals), 50):
+        q = (
+            sb.table("triage_items")
+            .select(TWIN_SELECT)
+            .eq("kind", "mail")
+            .in_("received_at", vals[i : i + 50])
+        )
+        if pending_only:
+            q = q.eq("status", "pending")
+        out.extend(q.limit(200).execute().data or [])
+    return out
+
+
+def find_posted_twins(
+    sb: Any, rows: list[dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """rows のうち、同じメールの別の行がもう Slack に出ている物 → {row id: 出た行}。
+
+    12/27 朝: GHA の行を 05:05 に出した後、05:07 に Mac の行（Gmail の id なし）が入り、
+    05:10 にもう1枚出た。同じ回の候補どうししか比べていなかったため。
+    出た行の status は問わない（返信・見送り済みでも、そのメールのカードは出ている）。
+    """
+    cands = [r for r in rows if twin_eligible(r)]
+    if not cands:
+        return {}
+    others = load_twin_rows(sb, [str(r.get("received_at") or "") for r in cands])
+    posted = [
+        o
+        for o in others
+        if isinstance(o.get("payload"), dict) and o["payload"].get("slack_ma_posted_at")
+    ]
+    hits: dict[str, dict[str, Any]] = {}
+    for r in cands:
+        tw = next((o for o in posted if same_mail_twin(r, o)), None)
+        if tw is not None:
+            hits[str(r.get("id") or "")] = tw
+    return hits
+
+
+def mark_twin_sibling(sb: Any, row: dict[str, Any], twin: dict[str, Any]) -> bool:
+    """出た行の双子に「出し済み（sibling_of）」の印だけ付ける。ダイジェストの鍵は写さない
+    （写すと見送り後のダイジェストに同じ件が残る）。status は変えない。"""
+    tid = str(row.get("id") or "")
+    tpl = twin.get("payload") if isinstance(twin.get("payload"), dict) else {}
+    try:
+        cur = (
+            sb.table("triage_items").select("id,payload,status").eq("id", tid).limit(1).execute()
+        ).data or []
+        if not cur:
+            return False
+        pl = cur[0].get("payload") if isinstance(cur[0].get("payload"), dict) else {}
+        if pl.get("slack_ma_posted_at"):
+            return False
+        stamped = _stamp_posted_payload(
+            pl,
+            score=None,
+            summary="",
+            slack_channel=str(tpl.get("slack_ma_channel") or "") or None,
+            slack_ts=str(tpl.get("slack_ma_ts") or "") or None,
+            digest_channel=None,
+            digest_ts=None,
+            sibling_of=str(twin.get("id") or ""),
+        )
+        stamped["slack_ma_dedupe_via"] = "same_mail_twin"
+        sb.table("triage_items").update({"payload": stamped, "updated_at": now_iso()}).eq(
+            "id", tid
+        ).execute()
+        print(f"# twin sibling id={tid} of={twin.get('id')}")
+        return True
+    except Exception as e:  # noqa: BLE001 — 印の失敗で本線を止めない（次の回にまた見る）
+        print(f"# twin sibling skip {tid}: {e}", file=sys.stderr)
+        return False
 
 
 def load_pending_from_supabase(
@@ -1987,6 +2133,32 @@ def load_pending_from_supabase(
             continue
         pool_rows.append(row)
 
+    # 同じメールの別の行（GHA / Mac の取込の双子）がもう出ていれば出さない（アイテム660）
+    twin_posted = 0
+    if not os.environ.get("JARVIS_MAIL_ACTION_REPOST"):
+        check = [
+            r
+            for r in pool_rows
+            if not is_loopware_miss_due(r.get("payload") if isinstance(r.get("payload"), dict) else {})
+        ]
+        try:
+            twins = find_posted_twins(sb, check)
+        except Exception as e:  # noqa: BLE001 — 読めない時は従来どおり（重複は出うる）
+            print(f"# twin posted check soft-fail: {e}", file=sys.stderr)
+            twins = {}
+        if twins:
+            kept: list[dict[str, Any]] = []
+            for r in pool_rows:
+                tw = twins.get(str(r.get("id") or ""))
+                if tw is None:
+                    kept.append(r)
+                    continue
+                twin_posted += 1
+                print(f"# skip twin of posted id={r.get('id')} posted={tw.get('id')}")
+                if not dry_run:
+                    mark_twin_sibling(sb, r, tw)
+            pool_rows = kept
+
     keys = [content_dedupe_key(r) for r in pool_rows]
     content_dupes = max(0, len(keys) - len(set(keys)))
     # Mac/GHA の双子を枠分け前にまとめ、原文がそろった方を残す。
@@ -2025,6 +2197,7 @@ def load_pending_from_supabase(
         "skim_skip": skipped_skim,
         "self_skip": skipped_self,
         "already_posted": skipped_posted,
+        "twin_posted": twin_posted,
         "loopware_miss": loopware_miss_n,
         "content_dupes": content_dupes,
         "mute_entries": len(mute.get("entries") or {}),
@@ -2285,7 +2458,7 @@ def mark_posted(
     try:
         r = (
             sb.table("triage_items")
-            .select("id,payload,gmail_message_id,status")
+            .select("id,payload,gmail_message_id,status,kind,subject,received_at,original_body")
             .eq("id", tid)
             .limit(1)
             .execute()
@@ -2309,6 +2482,20 @@ def mark_posted(
         sb.table("triage_items").update(
             {"payload": pl, "updated_at": now_iso()}
         ).eq("id", tid).execute()
+
+        # 取込の経路が違う双子（Gmail の id が片方に無い）にも印（アイテム660）
+        if twin_eligible(primary):
+            pgid = str(primary.get("gmail_message_id") or "").strip()
+            try:
+                for trow in load_twin_rows(
+                    sb, [str(primary.get("received_at") or "")], pending_only=True
+                ):
+                    if pgid and str(trow.get("gmail_message_id") or "").strip() == pgid:
+                        continue  # 同じ id の姉妹は下で印を付ける
+                    if same_mail_twin(primary, trow):
+                        mark_twin_sibling(sb, trow, {**primary, "payload": pl})
+            except Exception as e:  # noqa: BLE001
+                print(f"# mark posted twin skip {tid}: {e}", file=sys.stderr)
 
         gid = (gmail_message_id or str(primary.get("gmail_message_id") or "")).strip()
         if not gid:
