@@ -47,15 +47,15 @@ test('合図で見つかった重複と未計測は別の欄。未計測を 0 �
     typeof un === 'string' ? none(w, 'dup_signal_unlogged', route, un) : row(w, 'dup_signal_unlogged', route, { state: 'partial', numerator: un, denominator: n, value: null, note: '合図の分だけ' })];
   const dm = [none(W1, 'dup_signal', 'watch_dm', '権限なし'), none(W1, 'dup_signal_unlogged', 'watch_dm', '権限なし')];
   const v = weekView([...sig(W0, 'all', 1, 1), ...sig(W1, 'all', 3, 2), ...sig(W1, 'slack_channel', 3, 2), ...dm, none(W1, 'dup_delivered', 'direct_chat', '口が無い')]);
-  assert.equal(v.signal.value, '3件（うち台帳に記録なし 2件）');
+  assert.equal(v.signal.value, '3件');
   assert.equal(v.signal.compare, '前週 1件（うち台帳に記録なし 1件）');
   assert.equal(v.signal.sig, 'yellow');
-  assert.deepEqual(v.signal.routes, ['合図の分だけ', 'Slack の公開チャンネル 3件（うち台帳に記録なし 2件）']);
+  assert.deepEqual(v.signal.routes, ['うち台帳に記録なし（決まりの漏れ） 2件', '合図の分だけ', 'Slack の公開チャンネル 3件（うち台帳に記録なし 2件）']);
   assert.deepEqual(v.unread, [{ route: '判断を聞くDM', why: ['合図: 権限なし'] }, { route: '各AIとの直接の会話', why: ['① 重複: 口が無い'] }]);
   assert.ok(!JSON.stringify(v.lines).includes('口が無い'));
   // 台帳が試しの間は「記録なし」を数えない。0件でも緑にしない
   const z = weekView(sig(W1, 'all', 0, '本番の質問がまだ無い')).signal;
-  assert.deepEqual([z.value, z.sig], ['0件（うち台帳に記録なし 未計測）', 'none']);
-  assert.match(z.routes[1], /決まりの漏れ）は未計測: 本番の質問がまだ無い/);
+  assert.deepEqual([z.value, z.sig], ['0件', 'none']);
+  assert.equal(z.routes[0], 'うち台帳に記録なし（決まりの漏れ） 未計測（本番の質問がまだ無い）');
   assert.equal(weekView([row(W1, 'dup_delivered', 'ledger')]).signal.value, UNMEASURED);
 });

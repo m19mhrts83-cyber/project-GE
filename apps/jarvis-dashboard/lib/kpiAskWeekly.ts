@@ -102,13 +102,14 @@ export function weekView(rows: WeekRow[]): WeekView | null {
   const signal = line(SIGNAL);
   const [all, un] = [find(week, "dup_signal", "all"), find(week, UNLOGGED, "all")];
   const more = [worse(all, find(prevWeek(week), "dup_signal", "all")), worse(un, find(prevWeek(week), UNLOGGED, "all"))].includes(true);
-  signal.value = withUnlogged(week, "all");
   // 0件でも「重複なし」とは言えないので、緑にしない
   signal.sig = more ? "yellow" : "none";
   signal.compare = `前週 ${withUnlogged(prevWeek(week), "all")}`;
+  // 値の欄は件数だけ（長いとスマホで左の印に重なる）。内訳は行の中に出す
+  const unlogged = !un || un.state === "unmeasured" ? `${UNMEASURED}${un?.note ? `（${un.note}）` : ""}` : weekValue(un);
   signal.routes = [
+    ...(all && all.state !== "unmeasured" ? [`うち台帳に記録なし（決まりの漏れ） ${unlogged}`] : []),
     ...(all?.note ? [all.note] : []),
-    ...(all && all.state !== "unmeasured" && un?.state === "unmeasured" && un.note ? [`台帳に記録なし（決まりの漏れ）は${UNMEASURED}: ${un.note}`] : []),
     ...now.filter((r) => !r.is_test && r.metric === "dup_signal" && r.route !== "all" && r.state !== "unmeasured").map((r) => `${ROUTE[r.route] ?? r.route} ${withUnlogged(week, r.route)}`),
   ];
   // 経路 → 理由 → どの数字か
