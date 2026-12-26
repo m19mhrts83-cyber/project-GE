@@ -2448,7 +2448,9 @@ def save_card_progress(sb: Any, row: dict[str, Any], checkpoint: dict[str, Any])
     """同じ札の更新／途中からの再開だけを記録。投稿済み・既読の印は付けない。"""
     result = sb.table("triage_items").select("payload").eq("id", row["id"]).limit(1).execute()
     pl = dict((result.data or [{}])[0].get("payload") or {})
-    pl["slack_ma_pending"] = {**checkpoint, "decision_ready": decision_ready(row)}
+    # 未確認の札から復旧中に分割投稿が失敗しても、最後まで同じ札を再開する。
+    was_unconfirmed = (pl.get("slack_ma_pending") or {}).get("decision_ready") is False
+    pl["slack_ma_pending"] = {**checkpoint, "decision_ready": decision_ready(row) and not was_unconfirmed}
     sb.table("triage_items").update({"payload": pl, "updated_at": now_iso()}).eq("id", row["id"]).execute()
     row["payload"] = pl
 
