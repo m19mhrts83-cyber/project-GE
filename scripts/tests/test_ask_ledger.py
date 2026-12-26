@@ -70,11 +70,11 @@ class CheckTest(unittest.TestCase):
 
 class DirectTest(unittest.TestCase):
     def test_name_is_not_sent(self):
-        ledger, http = led({"ok": True, "kind": "taken", "ask_id": 1}, token="t")
+        ledger, http = led({"ok": True, "kind": "taken", "ask_id": 1, "is_test": True}, token="t")
         ledger.take(("a", "b", "c"), "hawk", summary="s")
         url, body, headers = http.calls[0]
         self.assertTrue(url.endswith("/rpc/ask_direct"))
-        self.assertEqual(body, {"p_op": "take", "p": {"theme": "a", "target": "b", "qtype": "c", "summary": "s"}})
+        self.assertEqual(body, {"p_op": "take", "p": {"theme": "a", "target": "b", "qtype": "c", "summary": "s", "expect_test": True}})
         self.assertEqual(headers["X-ask-token"], "t")
         self.assertNotIn("Authorization", headers)
 
@@ -85,6 +85,31 @@ class DirectTest(unittest.TestCase):
         self.assertEqual(http.calls, [])
 
 
+    def test_trial_key_with_live_stops(self):
+        """点検2: 試し専用の鍵で --live を付けても「聞いてよい」にならない。"""
+        for reply in ({"ok": False, "kind": "mode_mismatch", "is_test": True}, {"ok": True, "action": "ask_ok", "is_test": True}, {"ok": True, "action": "ask_ok"}):
+            ledger, http = led(reply, token="t")
+            ledger.is_test = False
+            code, out, _ = cli(["--direct", "--live", "check", KEY], ledger)
+            self.assertEqual((code, out), (2, ""), reply)
+            self.assertIs(http.calls[0][1]["p"]["expect_test"], False)
+
+
+class TaisaOnlyTest(unittest.TestCase):
+    def test_others_cannot_use_taisa_mark(self):
+        """点検5: --as が大佐でなければ、台帳へ送る前に断る。"""
+        for who in (["--as", "hawk"], ["--as", "banto"], []):
+            for argv in (["take", KEY, "--summary", "s", "--cleared-note", "別"], ["key-add", "target", "x", "X"]):
+                ledger, http = led()
+                self.assertEqual((cli(argv + who, ledger)[0], http.calls), (3, []), argv)
+
+    def test_taisa_can(self):
+        ledger, http = led({"ok": True, "kind": "taken", "ask_id": 1}, {"ok": True, "kind": "added"})
+        self.assertEqual(cli(["take", KEY, "--summary", "s", "--cleared-note", "別", "--as", "taisa"], ledger)[0], 0)
+        self.assertEqual(cli(["key-add", "target", "x", "X", "--as", "taisa"], ledger)[0], 0)
+        self.assertEqual((http.calls[0][1]["p_cleared_by"], http.calls[1][1]["p_by"]), ("taisa", "taisa"))
+
+
 class IntakeTest(unittest.TestCase):
     def test_register(self):
         ledger, http = led({"ok": True, "kind": "taken", "ask_id": 5, "expires_at": "2026-12-26T10:00:00+00:00"})
@@ -93,6 +118,14 @@ class IntakeTest(unittest.TestCase):
         self.assertEqual((body["p_agent"], body["p_request_id"], body["p_summary"]), ("miss_lemon", "slack:1", "進めて よいか a=b"))
         self.assertEqual(body["p_answer_due_at"], "2026-12-28T23:59:00+09:00")
         self.assertIn("まだ聞かない", al.intake_reply("miss_lemon", "slack:1", r))
+
+    def test_closed_request_is_not_taken(self):
+        """点検7: 終わった依頼の再処理に「担当を取れた」と返さない。"""
+        for reply, word in (({"ok": False, "kind": "request_closed", "ask_id": 5, "status": "answered"}, "もう終わっている（質問ID 5・回答済み）"),
+                            ({"ok": False, "action": "wait", "kind": "asked", "ask_id": 5, "holder": "miss_lemon"}, "待つ")):
+            text = al.intake_reply("miss_lemon", "slack:1", al.intake(led(reply)[0], "miss_lemon", "slack:1", f"質問台帳 登録 鍵={KEY} 要旨=x"))
+            self.assertIn(word, text)
+            self.assertNotIn("取れた", text)
 
     def test_bad_lines_do_not_reach_the_ledger(self):
         for line in ("登録して", "質問台帳 登録", f"質問台帳 登録 鍵={KEY}", f"質問台帳 照会 鍵={KEY} 担当", "質問台帳 照会 鍵=日本語/b/c", "質問台帳 付け替え 質問ID=1",

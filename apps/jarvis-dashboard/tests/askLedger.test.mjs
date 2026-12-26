@@ -7,7 +7,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const mig = (f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), 'utf8');
 const sha = (s) => createHash('sha256').update(s).digest('hex');
-const TOK = { banto: 'test-banto-token-xxxxxxxx', jugemu: 'test-jugemu-token-yyyyyyy' };
+const TOK = { banto: 'b'.repeat(64), jugemu: 'j'.repeat(64) };
 const K = ['zz_theme', 'zz_target', 'zz_go'];
 let db;
 
@@ -34,6 +34,7 @@ const asRole = async (role, sql, params) => {
   try { return (await db.query(sql, params)).rows[0]?.r; } finally { await db.exec('reset role'); }
 };
 const rpc = (fn, ...a) => asRole('service_role', `select public.${fn}(${a.map((_, i) => `$${i + 1}`).join(',')}) r`, a);
+const days = (n) => new Date(Date.now() + n * 864e5).toISOString();
 const take = (agent, key = K, o = {}) => rpc('ask_take', ...key, agent, '試しの質問', null, 60, o.req ?? null, o.by ?? null, o.note ?? null);
 const lookup = (key = K) => rpc('ask_lookup', ...key);
 const direct = async (tok, op, p = {}) => {
@@ -211,7 +212,7 @@ test('直接の口: 担当は鍵で決まり、名乗り・大佐だけの操作
   const s = await direct('banto', 'send_begin', { ask_id: a.ask_id, kind: 'first', dest: 'test_sink' });
   assert.equal((await direct('banto', 'send_result', { send_id: s.send_id, result: 'sent', place_ref: 'sink:1' })).status, 'asked');
   assert.equal((await direct('jugemu', 'open')).items.length, 1);
-  assert.equal((await direct('jugemu', 'answer', { ask_id: a.ask_id, outcome: 'answered', summary: '了承', ref: 'r' })).ok, true);
+  assert.equal((await direct('jugemu', 'answer', { ask_id: a.ask_id, outcome: 'answered', summary: '了承', ref: 'r', valid_until: days(30) })).ok, true);
   assert.equal((await direct('banto', 'answer', { ask_id: 'abc' })).kind, 'invalid_value');
   await db.exec(`update ask_private.direct_tokens set revoked_at=now() where agent='jugemu'`);
   assert.equal((await direct('jugemu', 'keys')).kind, 'not_authorized');
@@ -238,4 +239,94 @@ test('権限: anon・authenticated が呼べるのは ask_direct だけ。servic
   assert.deepEqual(tbl, ['service_role:ask_ledger:select', 'service_role:ask_ledger_keys:select', 'service_role:ask_ledger_sends:select']);
   await assert.rejects(() => asRole('anon', 'select id r from public.ask_ledger'), /permission denied/);
   await assert.rejects(() => asRole('anon', `select public.ask_take('a','b','c','banto') r`), /permission denied/);
+});
+
+test('点検1: 空・短い鍵は通らず、空の鍵の sha256 は登録できない', async () => {
+  await assert.rejects(() => db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256) values ('banto','空',$1)`, [sha('')]), /direct_tokens_not_empty/);
+  // 仮に登録されていても、照合の前に長さで止まる
+  await db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256) values ('banto','短い',$1)`, [sha('x'.repeat(63))]);
+  for (const t of [null, '', 'x'.repeat(63)]) {
+    await db.query(`select set_config('request.headers', $1, false)`, [JSON.stringify(t == null ? {} : { 'x-ask-token': t })]);
+    assert.deepEqual(await asRole('anon', `select public.ask_direct('keys') r`), { ok: false, kind: 'not_authorized' });
+  }
+  await db.exec(`select set_config('request.headers', '', false); select public.ask_direct('keys');`);
+  await db.exec(`delete from ask_private.direct_tokens where label='短い'`);
+});
+
+test('点検2: 直接の口の返事に is_test が付き、指定と違えば何もしない', async () => {
+  const key = { theme: K[0], target: K[1], qtype: K[2] };
+  const r = await direct('banto', 'take', { ...key, expect_test: false });
+  assert.deepEqual(r, { ok: false, kind: 'mode_mismatch', is_test: true });
+  assert.equal((await db.query('select count(*)::int n from ask_ledger where is_test')).rows[0].n, 0);
+  for (const p of [key, { ...key, expect_test: true }, { ...key, agent: 'x' }]) assert.equal((await direct('banto', 'lookup', p)).is_test, true);
+  await db.exec(`update ask_private.direct_tokens set test_only=false where agent='banto'`);
+  assert.equal((await direct('banto', 'lookup', { theme: 'ai_ops', target: 'general', qtype: 'done', expect_test: false })).is_test, false);
+  await db.exec(`update ask_private.direct_tokens set test_only=true`);
+});
+
+test('点検3: 届いたか不明の送信が残る保留は、期限の後も空かない。確かめたら空く', async () => {
+  for (const unknown of [false, true]) {
+    const target = `zz_hold_${unknown}`;
+    await rpc('ask_key_add', 'target', target, '試し', 'taisa', true);
+    const key = [K[0], target, K[2]];
+    const a = await take('hawk', key);
+    const s = await rpc('ask_send_begin', a.ask_id, 'hawk', 'first', 'test_sink');
+    if (unknown) await rpc('ask_send_result', s.send_id, 'hawk', 'unknown');
+    await rpc('ask_answer', a.ask_id, 'banto', 'on_hold', '後で', null, null, 'r', null, null, days(1));
+    await rpc('ask_test_shift', a.ask_id, 48);
+    const l = await lookup(key);
+    assert.deepEqual([l.action, l.kind, l.send_state], ['wait', 'on_hold', unknown ? 'unknown' : 'sending']);
+    assert.equal((await take('banto', key)).ok, false);
+    assert.equal((await lookup([K[0], target, 'zz_when'])).kind, 'similar');
+    await rpc('ask_send_result', s.send_id, 'taisa', 'sent', 'sink:1');
+    assert.deepEqual([(await lookup(key)).action, (await lookup(key)).kind], ['ask_ok', 'hold_over']);
+    assert.equal((await take('banto', key)).ok, true);
+  }
+});
+
+test('点検4: 直接の口の回答は、もう聞いた行だけ・期限は必須で90日まで・書いた者が照会に出る', async () => {
+  const a = await take('hawk');
+  const ans = (o = {}) => direct('jugemu', 'answer', { ask_id: a.ask_id, outcome: 'answered', summary: '了承', ref: 'r', valid_until: days(30), ...o });
+  assert.equal((await ans()).kind, 'answer_not_allowed_claimed');
+  const s = await rpc('ask_send_begin', a.ask_id, 'hawk', 'first', 'test_sink');
+  assert.equal((await ans()).kind, 'answer_not_allowed_sending');
+  await rpc('ask_send_result', s.send_id, 'hawk', 'sent', 'sink:1');
+  for (const v of [null, days(-1), days(91), 'infinity']) assert.equal((await ans({ valid_until: v })).kind, 'until_required_within_90_days');
+  assert.equal((await ans({ outcome: 'on_hold' })).kind, 'until_required_within_90_days');
+  assert.equal((await ans()).ok, true);
+  assert.equal((await lookup()).answer_recorded_by, 'jugemu');
+});
+
+test('点検6: 聞き直して保留になった後は、期限が過ぎても古い答えを復活させない', async () => {
+  const old = await take('taisa');
+  await rpc('ask_answer', old.ask_id, 'taisa', 'answered', '古い答え', null, null, 'r');
+  // 大佐の印で取っただけ（聞いていない）なら、期限切れの後は古い答えのまま
+  const idle = await take('hawk', K, { by: 'taisa', note: '条件が変わった' });
+  await rpc('ask_test_shift', idle.ask_id, 2);
+  assert.equal((await lookup()).action, 'use_previous');
+  const b = await take('hawk', K, { by: 'taisa', note: '条件が変わった' });
+  await rpc('ask_answer', b.ask_id, 'hawk', 'on_hold', '後で', null, null, 'r', null, null, days(1));
+  await rpc('ask_test_shift', b.ask_id, 48);
+  assert.deepEqual([(await lookup()).action, (await lookup()).kind], ['ask_ok', 'hold_over']);
+  assert.equal((await lookup([K[0], K[1], 'zz_when'])).action, 'ask_ok');
+  const c = await take('banto');
+  assert.equal(c.ok, true);
+  await rpc('ask_release', c.ask_id, 'banto');
+  assert.equal((await lookup()).action, 'ask_ok');
+});
+
+test('点検7: 同じ受付の再処理は、終わった行・期限切れ・もう送った行で ok を返さない', async () => {
+  const req = (n) => take('miss_lemon', K, { req: `slack:${n}` });
+  const a = await req(1);
+  await rpc('ask_release', a.ask_id, 'miss_lemon');
+  assert.deepEqual(await req(1), { ok: false, kind: 'request_closed', ask_id: a.ask_id, status: 'released' });
+  const b = await req(2);
+  await rpc('ask_test_shift', b.ask_id, 2);
+  assert.deepEqual([(await req(2)).kind, (await req(2)).status], ['request_closed', 'expired']);
+  const c = await req(3);
+  const s = await rpc('ask_send_begin', c.ask_id, 'miss_lemon', 'first', 'test_sink');
+  await rpc('ask_send_result', s.send_id, 'miss_lemon', 'sent', 'sink:1');
+  assert.deepEqual([(await req(3)).ok, (await req(3)).action, (await req(3)).kind], [false, 'wait', 'asked']);
+  await rpc('ask_answer', c.ask_id, 'taisa', 'answered', '了承', null, null, 'r');
+  assert.deepEqual([(await req(3)).kind, (await req(3)).status], ['request_closed', 'answered']);
 });

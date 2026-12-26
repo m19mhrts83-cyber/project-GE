@@ -2,6 +2,7 @@
 """質問台帳の実証①〜⑥（アイテム642）。試しの行だけを使い、宛先は手元のファイル（試験先）だけ。
 
   python3 scripts/ask_ledger_prove.py run      # 記録を ~/.jarvis_state/ask_ledger/proof_<時刻>/ に残す
+  python3 scripts/ask_ledger_prove.py run --no-direct   # 直接の口を外す（鍵を作らない）
   python3 scripts/ask_ledger_prove.py purge    # 点検が済んだら試しの行を消す
 
 - AI の代わりに、担当の名前ごとに別のプロセスを動かす（番頭・ジュゲム本人の環境からの呼び出しではない）。
@@ -144,7 +145,7 @@ class Proof:
     def key(self, name: str, qtype: str = "zz_go") -> Key:
         target = f"zz_{self.tag}_{name}"
         for kind, code in (("theme", "zz_theme"), ("target", target), ("qtype", "zz_go"), ("qtype", "zz_when")):
-            r = self.led.key_add(kind, code, "試し")
+            r = self.led.key_add(kind, code, "試し", "taisa")
             assert r["ok"] or r["kind"] == "already_exists", r
         return "zz_theme", target, qtype
 
@@ -165,7 +166,7 @@ class Proof:
         return len(self.sink.rows(ask_id, kind)) if ask_id else 0
 
     def p1_p2(self, toks: Dict[str, str]) -> None:
-        for route, t in (("代行の口", {}), ("直接の口", toks)):
+        for route, t in (("代行の口", {}), ("直接の口", toks))[: 2 if toks else 1]:
             k = self.key("answered" + ("_d" if t else ""))
             ask_id = self.led.take(k, "taisa", summary="進めてよいか")["ask_id"]
             assert self.led.answer(ask_id, "taisa", "answered", "進めてよい（試し）", "sink:none")["ok"]
@@ -179,7 +180,7 @@ class Proof:
         self.check("②", "問いの型だけ違う似た質問・聞かずに大佐へ", r2.get("kind") == "similar", 0, r2)
 
     def p3(self, toks: Dict[str, str]) -> None:
-        for route, agents, t in (("代行の口", ("hawk", "banto"), {}), ("直接の口", ("banto", "jugemu"), toks)):
+        for route, agents, t in (("代行の口", ("hawk", "banto"), {}), ("直接の口", ("banto", "jugemu"), toks))[: 2 if toks else 1]:
             rounds, posts = [], 0
             for i in range(5):
                 r = together([(a, t.get(a), "同時の質問") for a in agents], self.key(f"race{i}" + ("_d" if t else "")), self.sink)
@@ -258,12 +259,12 @@ class Proof:
         r6, t6 = line("test:6", f"質問台帳 照会 鍵={k}", "captain_300")
         ok = (r1["ok"] and r1b["ask_id"] == r1["ask_id"] and after_reg == 0 and r2["ok"] and r3["ok"] and r4["action"] == "wait" and r5["ok"] and r6["action"] == "use_previous")
         self.check("⑥", "受付経由の登録→送信権→結果→回答と、返す1行", ok and self.n(r1["ask_id"]) == 1, self.n(r1["ask_id"]), [t1, t2, t3, t4, t5, t6])
-        for a in ("banto", "jugemu"):
+        for a in toks:
             led = ledger(toks[a])
             dk = self.key(f"direct_{a}")
             t = led.take(dk, "hawk", summary="直接の登録")  # 名乗っても鍵の持ち主になる
             s = send(led, self.sink, t["ask_id"], a, "first")
-            ans = led.answer(t["ask_id"], a, "answered", "了承（試し）", "sink:none")
+            ans = led.answer(t["ask_id"], a, "answered", "了承（試し）", "sink:none", valid_until=datetime.fromtimestamp(time.time() + 86400, al.JST).isoformat())
             ok = t.get("holder") == a and s["ok"] and ans["ok"] and led.lookup(dk)["action"] == "use_previous"
             self.check("⑥", f"{al.who(a)}の鍵で直接の登録→送信→回答→照会", ok and self.n(t["ask_id"]) == 1, self.n(t["ask_id"]), [t, s, ans])
 
@@ -284,6 +285,7 @@ class Proof:
 def main() -> int:
     ap = argparse.ArgumentParser(description="質問台帳の実証（試しの行だけ）")
     ap.add_argument("cmd", choices=["run", "purge"])
+    ap.add_argument("--no-direct", action="store_true", help="直接の口を外す（試しの鍵も作らない）")
     a = ap.parse_args()
     if a.cmd == "purge":
         print(ledger()._call("ask_purge_test", {}))
@@ -299,7 +301,10 @@ def main() -> int:
             for f in [ex.submit(p.p1_p2, toks), ex.submit(p.p3, toks), ex.submit(p.p4), ex.submit(p.p5), ex.submit(p.p6, toks)]:
                 f.result()
 
-    with_tokens(f"proof_{stamp}", body)
+    if a.no_direct:
+        body({})
+    else:
+        with_tokens(f"proof_{stamp}", body)
     return p.finish()
 
 

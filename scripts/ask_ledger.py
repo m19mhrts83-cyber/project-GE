@@ -13,6 +13,7 @@
   python3 scripts/ask_ledger.py answer 12 --as banto --outcome answered --summary '了承' --ref slack:...
   python3 scripts/ask_ledger.py open
   python3 scripts/ask_ledger.py intake --from miss_lemon --ref slack:... --line '質問台帳 登録 鍵=... 要旨=...'
+  python3 scripts/ask_ledger.py key-add target deal_012 '呼び名' --as taisa
 
 終了コード: 0＝聞いてよい・書けた／10＝待つ／11＝前の答えを使う／3＝断られた／2＝台帳が読めない・書けない（聞かずに止める）
 既定は試しの行だけ。本番の行は --live（大佐が運用に入れてから）。
@@ -50,6 +51,7 @@ STATUS_LABEL = {
     "on_hold": "保留",
     "similar": "似た質問あり（大佐が同じかを決める）",
 }
+CLOSED_LABEL = {"answered": "回答済み", "not_needed": "不要", "released": "返却済み", "expired": "担当の期限切れ", "hold_over": "保留の期限切れ"}
 UNREADABLE = "台帳が読めない・書けない。前例なしではない。聞かずに止めて大佐へ"
 
 
@@ -97,6 +99,7 @@ class Ledger:
             if not op:
                 raise LedgerError(f"直接の口ではできない操作: {fn}")
             p = {k[2:]: v for k, v in args.items() if v is not None and k not in ("p_agent", "p_is_test", "p_source", "p_cleared_by", "p_clear_note")}
+            p["expect_test"] = self.is_test
             res = self._http("POST", "rpc/ask_direct", {"p_op": op, "p": p})
         else:
             res = self._http("POST", f"rpc/{fn}", {k: v for k, v in args.items() if v is not None})
@@ -104,6 +107,9 @@ class Ledger:
             raise LedgerError("返事の形が違う")
         if res.get("kind") == "not_authorized":
             raise LedgerError("鍵が通らない")
+        # 鍵が試し専用なのに本番のつもり（またはその逆）で読み書きしない
+        if self.token and (res.get("kind") == "mode_mismatch" or res.get("is_test") is not self.is_test):
+            raise LedgerError("鍵の試し/本番が指定と違う")
         return res
 
     def lookup(self, key: Tuple[str, str, str]) -> Dict[str, Any]:
@@ -114,6 +120,8 @@ class Ledger:
 
     def take(self, key: Tuple[str, str, str], agent: str, *, summary: Optional[str] = None, due: Optional[str] = None, request_id: Optional[str] = None,
              cleared_note: Optional[str] = None, source: str = "cli") -> Dict[str, Any]:
+        if cleared_note and agent != "taisa":
+            raise ValueError("別の質問と決めるのは大佐だけ（--as taisa）")
         return self._call("ask_take", dict(
             p_theme=key[0], p_target=key[1], p_qtype=key[2], p_agent=agent, p_summary=summary, p_answer_due_at=due, p_request_id=request_id,
             p_cleared_by="taisa" if cleared_note else None, p_clear_note=cleared_note, p_source=source, p_is_test=self.is_test), "take")
@@ -136,8 +144,10 @@ class Ledger:
     def handover(self, ask_id: int, to: str, by: str, reason: str) -> Dict[str, Any]:
         return self._call("ask_handover", dict(p_ask_id=ask_id, p_to_agent=to, p_by=by, p_reason=reason))
 
-    def key_add(self, kind: str, code: str, label: str) -> Dict[str, Any]:
-        return self._call("ask_key_add", dict(p_kind=kind, p_code=code, p_label=label, p_by="taisa", p_is_test=self.is_test))
+    def key_add(self, kind: str, code: str, label: str, by: Optional[str]) -> Dict[str, Any]:
+        if by != "taisa":
+            raise ValueError("一覧に足すのは大佐だけ（--as taisa）")
+        return self._call("ask_key_add", dict(p_kind=kind, p_code=code, p_label=label, p_by=by, p_is_test=self.is_test))
 
     def _rows(self, table: str, query: str, op: str) -> List[Dict[str, Any]]:
         rows = self._call("", {}, op).get("items") if self.token else self._http("GET", f"{table}?{query}")
@@ -197,18 +207,23 @@ def describe(r: Dict[str, Any]) -> str:
         return f"待つ: 一覧に無い鍵（{r.get('fields')}）。聞かずに大佐へ。大佐が一覧に足す"
     action = r.get("action")
     if action == "ask_ok":
-        return "聞いてよい: 前の質問・有効な答えはない。先に担当を取ること" + ("（前の答えは期限切れ）" if kind == "answer_expired" else "")
+        return "聞いてよい: 前の質問・有効な答えはない。先に担当を取ること" + {"answer_expired": "（前の答えは期限切れ）", "hold_over": "（保留の期限が過ぎた）"}.get(str(kind), "")
     if action == "use_previous":
         cond = f"・条件 {r['answer_condition']}" if r.get("answer_condition") else ""
         head = "不要とのこと" if kind == "not_needed" else "前の答え"
         return (f"前の答えを使う: 質問ID {r.get('ask_id')}・{head}「{r.get('answer_summary')}」{cond}・{jst(r.get('answered_at'))}"
-                f"・参照 {r.get('answer_ref')}・有効期限 {jst(r.get('valid_until')) if r.get('valid_until') else 'なし'}")
+                f"・参照 {r.get('answer_ref')}・有効期限 {jst(r.get('valid_until')) if r.get('valid_until') else 'なし'}"
+                f"・書いた者 {who(r.get('answer_recorded_by'))}")
     if action == "wait" and kind == "similar":
         ids = "・".join(f"{x['ask_id']}（{x['qtype']}）" for x in r.get("similar") or [])
         return f"待つ: {STATUS_LABEL['similar']}・質問ID {ids}"
     if action == "wait":
         extra = f"・保留は {jst(r.get('hold_until'))} まで" if kind == "on_hold" else f"・次のフォロー {jst(r.get('next_followup_at'))}"
+        if r.get("send_state") in ("sending", "unknown"):
+            extra += "・届いたか未確認（確かめるまで空かない）"
         return f"待つ: 質問ID {r.get('ask_id', '—')}・{STATUS_LABEL.get(str(kind), kind)}・担当 {who(r.get('holder'))}{extra}"
+    if kind == "request_closed":
+        return f"断られた: この依頼はもう終わっている（質問ID {r.get('ask_id')}・{CLOSED_LABEL.get(str(r.get('status')), r.get('status'))}）。聞かずに照会からやり直す"
     if r.get("ok"):
         ids = "・".join(f"{label} {r[k]}" for k, label in (("ask_id", "質問ID"), ("send_id", "送信ID")) if r.get(k))
         return f"できた: {kind}" + (f"・{ids}" if ids else "")
@@ -376,7 +391,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="sender", type=agent_arg, required=True, help="投稿者から確かめた AI")
     p.add_argument("--ref", required=True, help="受付の投稿の参照（同じ参照は2回処理しても1行）")
     p.add_argument("--line", required=True)
-    for name in ("take", "release", "send-begin", "send-result", "answer", "handover"):
+    for name in ("take", "release", "send-begin", "send-result", "answer", "handover", "key-add"):
         sub.choices[name].add_argument("--as", dest="agent", type=agent_arg, help="どの AI として（--direct では不要）")
     return ap
 
@@ -396,7 +411,7 @@ def run(a: argparse.Namespace, led: Ledger) -> Tuple[Any, str, int]:
     if a.cmd == "check":
         r = led.lookup(parse_key(a.key))
     elif a.cmd == "key-add":
-        r = led.key_add(a.kind, a.code, a.label)
+        r = led.key_add(a.kind, a.code, a.label, a.agent)
     else:
         if not a.agent and not a.direct:
             raise ValueError("--as が要る")

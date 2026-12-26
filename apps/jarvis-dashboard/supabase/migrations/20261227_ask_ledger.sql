@@ -18,7 +18,7 @@
 --   sending    送信権確保（送信中・結果不明。時間切れで空けない）
 --   asked      質問済み（翌日のフォローはこれから。空けない）
 --   waiting    回答待ち（フォローも1回済み。自動の催促はもう出さず、大佐の確認予定に残す。空けない）
---   on_hold    保留（hold_until まで。過ぎたら新しく聞ける）
+--   on_hold    保留（hold_until まで。過ぎたら新しく聞ける。届いたか不明の送信が残る間は空けない）
 --   answered   回答済み／not_needed 不要（valid_until まで前の答えを使う。空なら無期限）
 --   released   送らずに返した／expired 取っただけで期限切れ／hold_over 保留の期限が過ぎて次の行へ移った
 
@@ -118,6 +118,29 @@ revoke all on table public.ask_ledger_keys, public.ask_ledger, public.ask_ledger
 grant select on table public.ask_ledger_keys, public.ask_ledger, public.ask_ledger_sends to service_role;
 revoke all on sequence public.ask_ledger_id_seq, public.ask_ledger_sends_id_seq from public, anon, authenticated, service_role;
 
+-- ---------------------------------------------------------------- 行の見方（照会と担当確保が同じ物を使う）
+-- 鍵を押さえているか。空くのは「取っただけで期限切れ」と「保留の期限切れ」だけ。
+-- 保留でも、送信中・結果不明の送信が残る間は空けない（届いたかを確かめて ask_send_result に書いてから空く）
+create or replace function ask_private.is_open(l public.ask_ledger)
+returns boolean language sql stable set search_path = ''
+as $$
+  select case l.status
+    when 'claimed' then l.expires_at > now()
+    when 'on_hold' then l.hold_until > now()
+      or exists (select 1 from public.ask_ledger_sends s where s.ask_id = l.id and s.status in ('sending', 'unknown'))
+    else l.status in ('sending', 'asked', 'waiting') end
+$$;
+
+-- 使える答えか。有効期限の内で、その後に同じ鍵で「保留」と言われていない（聞き直した後に古い答えを復活させない）
+create or replace function ask_private.answer_live(l public.ask_ledger)
+returns boolean language sql stable set search_path = ''
+as $$
+  select l.status in ('answered', 'not_needed') and (l.valid_until is null or l.valid_until > now())
+    and not exists (select 1 from public.ask_ledger h
+                     where h.is_test = l.is_test and h.theme = l.theme and h.target = l.target and h.qtype = l.qtype
+                       and h.id > l.id and h.status in ('on_hold', 'hold_over'))
+$$;
+
 -- ---------------------------------------------------------------- 判定（照会と担当確保が同じ物を使う）
 -- action: ask_ok 聞いてよい（担当を取ってから）／wait 待つ／use_previous 前の答えを使う
 create or replace function ask_private.evaluate(p_theme text, p_target text, p_qtype text, p_is_test boolean)
@@ -143,8 +166,7 @@ begin
   select * into cur from public.ask_ledger
    where is_test = p_is_test and theme = p_theme and target = p_target and qtype = p_qtype
      and status in ('claimed', 'sending', 'asked', 'waiting', 'on_hold');
-  if found and not (cur.status = 'claimed' and cur.expires_at <= now())
-           and not (cur.status = 'on_hold' and cur.hold_until <= now()) then
+  if found and ask_private.is_open(cur) then
     select s.status into snd from public.ask_ledger_sends s where s.ask_id = cur.id order by s.id desc limit 1;
     return jsonb_build_object('ok', true, 'action', 'wait', 'kind', cur.status, 'ask_id', cur.id, 'holder', cur.holder,
       'send_state', snd, 'expires_at', case when cur.status = 'claimed' then cur.expires_at end,
@@ -156,10 +178,10 @@ begin
    where is_test = p_is_test and theme = p_theme and target = p_target and qtype = p_qtype
      and status in ('answered', 'not_needed')
    order by id desc limit 1;
-  if found and (ans.valid_until is null or ans.valid_until > now()) then
+  if found and ask_private.answer_live(ans) then
     return jsonb_build_object('ok', true, 'action', 'use_previous', 'kind', ans.status, 'ask_id', ans.id,
       'answer_summary', ans.answer_summary, 'answer_condition', ans.answer_condition, 'answered_at', ans.answered_at,
-      'answer_ref', ans.answer_ref, 'owner_decision_id', ans.owner_decision_id, 'valid_until', ans.valid_until);
+      'answer_ref', ans.answer_ref, 'answer_recorded_by', ans.answer_recorded_by, 'owner_decision_id', ans.owner_decision_id, 'valid_until', ans.valid_until);
   end if;
 
   -- 同じテーマ・対象で問いの型だけ違う、生きている質問か有効な答え → 大佐が同じかを決める（言葉の近さでは見ない）
@@ -167,15 +189,14 @@ begin
     into sim
     from public.ask_ledger l
    where l.is_test = p_is_test and l.theme = p_theme and l.target = p_target and l.qtype <> p_qtype
-     and (l.status in ('sending', 'asked', 'waiting')
-          or (l.status = 'claimed' and l.expires_at > now())
-          or (l.status = 'on_hold' and l.hold_until > now())
-          or (l.status in ('answered', 'not_needed') and (l.valid_until is null or l.valid_until > now())));
+     and (ask_private.is_open(l) or ask_private.answer_live(l));
   if sim is not null then
     return jsonb_build_object('ok', true, 'action', 'wait', 'kind', 'similar', 'similar', sim);
   end if;
 
-  return jsonb_build_object('ok', true, 'action', 'ask_ok', 'kind', case when ans.id is null then 'new' else 'answer_expired' end,
+  return jsonb_build_object('ok', true, 'action', 'ask_ok', 'kind', case
+      when cur.status = 'on_hold' or (ans.id is not null and (ans.valid_until is null or ans.valid_until > now())) then 'hold_over'
+      when ans.id is null then 'new' else 'answer_expired' end,
     'prev_id', coalesce(cur.id, ans.id));
 end;
 $$;
@@ -219,6 +240,14 @@ begin
       if dup.holder <> p_agent or (dup.theme, dup.target, dup.qtype) is distinct from (p_theme, p_target, p_qtype) then
         return jsonb_build_object('ok', false, 'kind', 'request_mismatch', 'ask_id', dup.id);
       end if;
+      -- 終わった依頼・期限切れの依頼は「担当を取れた」と返さない。もう送った依頼は「待つ」
+      if not ask_private.is_open(dup) then
+        return jsonb_build_object('ok', false, 'kind', 'request_closed', 'ask_id', dup.id,
+          'status', case dup.status when 'claimed' then 'expired' when 'on_hold' then 'hold_over' else dup.status end);
+      elsif dup.status <> 'claimed' then
+        return jsonb_build_object('ok', false, 'action', 'wait', 'kind', dup.status, 'ask_id', dup.id, 'holder', dup.holder,
+          'next_followup_at', dup.next_followup_at, 'hold_until', dup.hold_until);
+      end if;
       return jsonb_build_object('ok', true, 'kind', 'duplicate_request', 'ask_id', dup.id, 'holder', dup.holder,
         'status', dup.status, 'expires_at', dup.expires_at);
     end if;
@@ -232,11 +261,11 @@ begin
   end if;
 
   -- ここまで来た未完了の行は「取っただけで期限切れ」か「保留の期限切れ」だけ
-  update public.ask_ledger
-     set status = case status when 'claimed' then 'expired' else 'hold_over' end, updated_at = now()
-   where is_test = t and theme = p_theme and target = p_target and qtype = p_qtype
-     and ((status = 'claimed' and expires_at <= now()) or (status = 'on_hold' and hold_until <= now()))
-  returning id into old_id;
+  update public.ask_ledger l
+     set status = case l.status when 'claimed' then 'expired' else 'hold_over' end, updated_at = now()
+   where l.is_test = t and l.theme = p_theme and l.target = p_target and l.qtype = p_qtype
+     and l.status in ('claimed', 'on_hold') and not ask_private.is_open(l)
+  returning l.id into old_id;
 
   exp := now() + make_interval(mins => p_ttl_minutes);
   insert into public.ask_ledger (theme, target, qtype, holder, expires_at, request_id, question_summary, answer_due_at,
@@ -497,6 +526,8 @@ begin
   end loop;
 end $$;
 revoke all on function ask_private.evaluate(text, text, text, boolean) from public, anon, authenticated;
+revoke all on function ask_private.is_open(public.ask_ledger) from public, anon, authenticated;
+revoke all on function ask_private.answer_live(public.ask_ledger) from public, anon, authenticated;
 revoke all on function ask_private.agent_ok(text) from public, anon, authenticated;
 
 -- ---------------------------------------------------------------- 一覧の初版（公開してよい一般語だけ。物件・取引先は入れない。足すのは大佐）
