@@ -11,11 +11,11 @@
 import { deltaLine, kpiSignal, SIGNAL_ORDER, type KpiCard, type KpiSignal } from "./kpi.ts";
 import type { RedView } from "./redStreaks.ts";
 
-export type BoardId = "todo" | "judge" | "stuck" | "work" | "ai" | "estate" | "ask";
+export type BoardId = "todo" | "judge" | "stuck" | "work" | "ai" | "estate" | "ask" | "tokens";
 /** 赤・黄の行（松野さんの番・担当）を持つテーマの枚。要対応（全部の合計）と、番を数えない枚（大家業とお金・質問）は入らない */
-export type ThemeBoardId = Exclude<BoardId, "todo" | "estate" | "ask">;
-/** 松野さんの番を数えない枚（大きな数字だけの大家業とお金・台帳を見るだけの質問） */
-export const noTurnBoard = (id: BoardId): id is "estate" | "ask" => id === "estate" || id === "ask";
+export type ThemeBoardId = Exclude<BoardId, "todo" | "estate" | "ask" | "tokens">;
+/** 松野さんの番を数えない枚（大きな数字だけの大家業とお金・台帳を見るだけの質問・数を見るだけのトークン） */
+export const noTurnBoard = (id: BoardId): id is "estate" | "ask" | "tokens" => id === "estate" || id === "ask" || id === "tokens";
 
 export type BoardDef = {
   id: BoardId;
@@ -36,6 +36,8 @@ export const BOARDS: BoardDef[] = [
   { id: "estate", key: "7", label: "大家業とお金", ask: "物件は進んでいるか・手残りはいくらか" },
   // 質問の予約・照会台帳を見るだけの枚（アイテム642・2026-12-26 松野さん）。中身は lib/kpiAsk.ts
   { id: "ask", key: "8", label: "質問", ask: "AI は誰が何を聞いていて、次はいつか" },
+  // AI のトークン消費を見るだけの枚（アイテム649・2026-12-26 松野さん了承の5者協議の案）。中身は lib/kpiTokens.ts
+  { id: "tokens", key: "9", label: "トークン", ask: "同じ枠で、どの仕事にどれだけ使ったか" },
 ];
 
 export function boardOf(id: string | null | undefined): BoardDef {
@@ -280,7 +282,7 @@ export function waitItemsText(items: { n: number; days: number }[] | undefined |
 
 /** タブに出す数＝その枚の「松野さんの番」の数。要対応は全部の合計 */
 export function tabCounts(items: TurnItem[]): Record<BoardId, number> {
-  const n: Record<BoardId, number> = { todo: 0, judge: 0, stuck: 0, work: 0, ai: 0, estate: 0, ask: 0 };
+  const n: Record<BoardId, number> = { todo: 0, judge: 0, stuck: 0, work: 0, ai: 0, estate: 0, ask: 0, tokens: 0 };
   for (const it of items) {
     if (!isMine(it)) continue;
     n[it.board] += 1;
