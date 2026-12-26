@@ -1,6 +1,6 @@
 """SEC companyfacts only; serialized cached GETs, 1 request/sec, bounded retries.
 
-No EDINET/J-Quants connection exists. Every fact keeps its JSON pointer and
+EDINET is provided by the separate optional edinet module; J-Quants is unconnected. Every fact keeps its JSON pointer and
 filing accession. companyfacts is extracted source data, not a verified score.
 """
 from __future__ import annotations
@@ -215,7 +215,7 @@ def coverage(repo):
                                      "periods": len(set((r["period_start"], r["period_end"]) for r in rows if r["metric"] == m))} for m in TAGS},
                     "missing_metrics": [m for m in TAGS if not any(r["metric"] == m for r in rows)],
                     "year_metric_coverage": {y: {"metrics": sorted(ms), "canonical_presence_pct": round(100 * len(set(TAGS) & ms) / len(TAGS), 2)} for y, ms in sorted(by_year.items())},
-                    "blockers": (["EDINET/J-Quants registration required; no connection attempted"] if c["market"] == "JP" else [])
+                    "blockers": (["Japanese price source and source-specific evidence review still required"] if c["market"] == "JP" else [])
                                 + ["official long/latest price, dividend, split, FX series absent", "guidance/one-offs need source review"]})
     return {"universe_version": repo.universe.version, "universe_hash": repo.universe.hash,
             "intake_status": "available_data_only", "investment_status": "pending",

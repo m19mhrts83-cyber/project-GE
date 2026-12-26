@@ -301,11 +301,12 @@ def run_part(repo, day, cid, kind, fn, source_url=None):
 
 
 class Daily:
-    def __init__(self, repo, config, http, day, *, clock=None):
+    def __init__(self, repo, config, http, day, *, clock=None, edinet_key=None):
         self.repo, self.config, self.http, self.day = repo, config, http, day
         self.clock = clock or datetime.now(timezone.utc)
         self.cutoff = stamp(self.clock.isoformat())
         self.sec_cache = {}
+        self.edinet_key=edinet_key
         self.companies = [repo.universe.resolve(c) for c in config["companies"]]
         self.price_companies = [repo.universe.resolve(c) for c in config["price_companies"]]
         if len({c["company_id"] for c in self.companies}) != len(self.companies):
@@ -538,6 +539,10 @@ class Daily:
             self.repo.db.execute("INSERT OR IGNORE INTO daily_runs VALUES (?,?,NULL,?)",(self.day,self.cutoff,json.dumps(dict(universe_hash=self.repo.universe.hash,config_hash=digest(self.config),ai_calls=0))))
         for c in self.price_companies:
             run_part(self.repo,self.day,c["company_id"],"price",lambda c=c:self.price(c),"https://api.massive.com/v1/open-close/"+c["symbol"])
+        edinet=None
+        if self.config.get('edinet',{}).get('enabled'):
+            from .edinet import Intake,Client
+            edinet=Intake(self.repo,Client(self.repo.root,self.edinet_key),[c['company_id'] for c in self.companies if c['market']=='JP'],clock=self.clock)
         for c in self.companies:
             cid=c["company_id"]
             if c['market']=='JP':
@@ -549,7 +554,19 @@ class Daily:
                     return dict(status="succeeded",acquired_at=now(),source_url=f"https://data.sec.gov/api/xbrl/companyfacts/CIK{int(c['cik']):010d}.json",version=digest(r),**r)
                 run_part(self.repo,self.day,cid,"financials",facts,f"https://data.sec.gov/api/xbrl/companyfacts/CIK{int(c['cik']):010d}.json")
             else:
-                run_part(self.repo,self.day,cid,"ir",lambda c=c:self.ir(c),self.config.get("ir",{}).get(cid,{}).get("url"))
+                alternative=None
+                if edinet:
+                    run_part(self.repo,self.day,cid,'edinet',lambda c=c:edinet.company(c),'https://api.edinet-fsa.go.jp/api/v2/documents.json')
+                    row=self.repo.db.execute("SELECT payload FROM daily_observations WHERE day=? AND company_id=? AND kind='edinet'",(self.day,cid)).fetchone()
+                    candidate=json.loads(row[0]) if row else {}
+                    if candidate.get('status')=='succeeded' and self.config['edinet'].get('ir_fallback'):
+                        alternative=candidate|dict(reason='EDINET statutory report alternative; official IR web page not acquired')
+                def ir_with_alternative(c=c,alternative=alternative):
+                    primary=self.ir(c)
+                    if primary.get('status')!='succeeded' and alternative:
+                        return alternative|dict(ir_web_status=primary.get('status'),ir_web_reason=primary.get('reason') or primary.get('error'))
+                    return primary
+                run_part(self.repo,self.day,cid,"ir",ir_with_alternative,self.config.get("ir",{}).get(cid,{}).get("url"))
             run_part(self.repo,self.day,cid,"guidance",lambda c=c:self.guidance_summary(c))
             run_part(self.repo,self.day,cid,"score",lambda c=c:self.score(c))
         run_part(self.repo,self.day,"__fx__","fx",self.fx,'https://fred.stlouisfed.org/series/DEXJPUS')
@@ -559,7 +576,8 @@ class Daily:
                      universe_hash=self.repo.universe.hash,config_hash=digest(self.config),
                      snapshot_phase=phase,
                      score_pending=sum(json.loads(r["payload"]).get("score",{}).get("result",{}).get("band")=="保留" for r in rows if r["kind"]=="score"),
-                     new_announcements=sum(json.loads(r[0]).get("observed_day")==self.day and json.loads(r[0]).get("is_new",False) for r in self.repo.db.execute("SELECT payload FROM daily_announcements")),
+                     new_announcements=sum(json.loads(r[0]).get("observed_day")==self.day and json.loads(r[0]).get("is_new",False) for r in self.repo.db.execute("SELECT payload FROM daily_announcements WHERE document_id NOT LIKE 'EDINET:%'")),
+                     new_edinet_filings=sum(json.loads(r[0]).get('observed_day')==self.day and json.loads(r[0]).get('is_new',False) for r in self.repo.db.execute("SELECT payload FROM daily_announcements WHERE document_id LIKE 'EDINET:%'")),
                      new_ir_links=sum(json.loads(r["payload"]).get("new_links",0) for r in rows))
         lines=[f"# 決算DBの日次記録 {self.day}","",f"取得成功 {totals['succeeded']} / 保留 {totals['pending']} / 失敗 {totals['failed']}（処理項目数）",f"新しいSEC決算発表 {summary['new_announcements']} / 日本IRの新リンク {summary['new_ir_links']} / 採点保留 {summary['score_pending']}","AI呼出し0。本人判断・仮約定・外部通知なし。", ""]
         for r in rows:
@@ -567,6 +585,7 @@ class Daily:
             label="USD/JPY" if r["company_id"]=="__fx__" else self.repo.universe.resolve(r["company_id"])["symbol"]
             detail=p.get("reason") or p.get("error") or ("原文取得失敗あり" if p.get("failures") else "記録済み")
             lines.append(f"- {label} / {r['kind']}: {r['status']} — {detail}")
+        lines += ['',f"EDINETの新しい提出 {summary['new_edinet_filings']}件（初回の過去分baselineは除く）。"]
         lines += ["", "各行の取得時刻・出所URL・版・失敗理由・原文参照はSQLiteのdaily_observations/daily_attempts。成功項目は当日固定し、再実行で上書きしない。", "古い決算の初回収集はbaselineで、新発表件数と分ける。会社予想は数値候補をextractedのまま保存し、採点へ自動昇格しない。"]
         write_private(Path(report_root)/(self.day.replace("-","")+".md"),"\n".join(lines)+"\n")
         write_private(self.repo.root/"daily"/(self.day+".json"),summary)
@@ -596,7 +615,11 @@ def main():
             repo=Repository(root,Universe.load(args.universe))
             config=json.loads(Path(args.config).expanduser().read_text())
             current=datetime.now(timezone.utc)
-            daily=Daily(repo,config,HTTP(read_massive_key(args.secrets_file),read_sec_contact(args.secrets_file)),current.astimezone(JST).date().isoformat(),clock=current)
+            edinet_key=None
+            if config.get('edinet',{}).get('enabled'):
+                from .edinet import read_key
+                edinet_key=read_key(args.secrets_file)
+            daily=Daily(repo,config,HTTP(read_massive_key(args.secrets_file),read_sec_contact(args.secrets_file)),current.astimezone(JST).date().isoformat(),clock=current,edinet_key=edinet_key)
             result=daily.run(args.reports)
             from .mirror import after_daily
             after_daily(repo,config,args.secrets_file,result,args.reports)
