@@ -1,6 +1,7 @@
 /**
  * KPI タブの読み込み（サーバー専用）。純関数は lib/kpi*.ts、ここは Supabase を読んでカードにまとめる所。
  */
+import { VOICE_REVIEW_HREF } from "@/lib/voiceCorrections";
 import { withoutUndone } from "./decisionContract";
 import {
   createServiceClient,
@@ -1360,7 +1361,7 @@ export async function loadKpi() {
       unit: "件",
       better: "down",
       goal: 0,
-      detail: n == null ? "読み替え辞書を読めませんでした（確認待ちが無いとは限りません）" : "ホームの確認カードで そう／違う／あとで を押すと減る",
+      detail: n == null ? "読み替え辞書を読めませんでした（確認待ちが無いとは限りません）" : "確認の画面で そう／印だけ／違う を選んで確定すると減る（まとめて答えられる）",
       target: "0件（溜めない）",
       draft: true,
       state: n == null ? "unconnected" : n === 0 ? "ok" : "behind",
@@ -1369,7 +1370,7 @@ export async function loadKpi() {
       freshness: "今の値",
       source: "Supabase voice_corrections（status=proposed）",
       definition: "音声入力の読み替え辞書で、会話から推定しただけ（proposed）の組の数。",
-      href: "/",
+      href: VOICE_REVIEW_HREF,
     });
   }
 

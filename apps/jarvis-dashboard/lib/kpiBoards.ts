@@ -161,7 +161,7 @@ function ownerReason(c: KpiCard, extra: BoardExtra): Mine | null {
   if (c.id === "decision_review_due" && (c.num ?? 0) > 0)
     return { title: "見直し日を過ぎた判断がある", detail: `${c.num}件を見直す（続ける・改める・取り消す）`, due: { text: "見直し日を過ぎた", over: true } };
   if (c.id === "voice_pending" && (c.num ?? 0) > 0)
-    return { title: "読み替えの確認が溜まっている", detail: `${c.num}件に そう／違う／あとで を押す`, due: null, action: "ホームで答える" };
+    return { title: "読み替えの確認が溜まっている", detail: `${c.num}件に そう／印だけ／違う を選んで、まとめて確定する`, due: null, action: "まとめて答える" };
   if (c.id === "weekly_checkin") {
     const s = kpiSignal(c);
     if (s === "red" || s === "yellow") return { title: "週1の1問にまだ答えていない", detail: "時間配分と宇宙の一歩に答える", due: { text: "今週", over: false } };

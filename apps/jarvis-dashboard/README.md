@@ -228,6 +228,12 @@ cd ~/git-repos/apps/jarvis-dashboard
 npx vercel --prod
 ```
 
+## 音声の読み替えの確認（/voice-corrections・2026-12-26・アイテム589）
+
+- `voice_corrections` の proposed を全件1画面に出し、［そう］［印だけ］［違う］を選んでまとめて確定する。KPI の「読み替え辞書の確認待ち」とホームのカードから開く
+- ［印だけ］＝confirmed＋real_word（普段も使う言葉。置き換えず印を付ける）。最初は何も選ばれていない。選ばなかった行は確認待ちのまま
+- 書き込みは `app/actions/voiceCorrections.ts`（1件ごとに owner_decisions へ1行）。純関数は `lib/voiceCorrections.ts`
+
 ## 大佐語録（/taisa-goroku・2026-12-09・アイテム382）
 
 - 大佐（000）が返事に添えたもじり・格言。表は `taisa_quotes`（`supabase/migrations/20261209_taisa_quotes.sql`・service_role のみ）
