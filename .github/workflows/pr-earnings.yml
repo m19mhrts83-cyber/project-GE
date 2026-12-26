@@ -18,11 +18,25 @@ jobs:
   offline-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: earnings_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - run: pip install -r scripts/stock_fx_backtest/earnings/requirements-daily.txt
+      - run: pip install -r scripts/stock_fx_backtest/earnings/requirements-mirror.txt 'psycopg[binary]>=3,<4'
       - run: python -m unittest discover -s stock_fx_backtest/tests -t . -v
         working-directory: scripts
+        env:
+          EARNINGS_TEST_POSTGRES_DSN: postgresql://postgres:test-only@localhost:5432/earnings_test

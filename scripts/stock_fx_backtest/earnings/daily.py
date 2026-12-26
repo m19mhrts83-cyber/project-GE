@@ -561,7 +561,7 @@ class Daily:
                      score_pending=sum(json.loads(r["payload"]).get("score",{}).get("result",{}).get("band")=="保留" for r in rows if r["kind"]=="score"),
                      new_announcements=sum(json.loads(r[0]).get("observed_day")==self.day and json.loads(r[0]).get("is_new",False) for r in self.repo.db.execute("SELECT payload FROM daily_announcements")),
                      new_ir_links=sum(json.loads(r["payload"]).get("new_links",0) for r in rows))
-        lines=[f"# 決算DBの日次記録 {self.day}","",f"取得成功 {totals['succeeded']} / 保留 {totals['pending']} / 失敗 {totals['failed']}（処理項目数）",f"新しいSEC決算発表 {summary['new_announcements']} / 日本IRの新リンク {summary['new_ir_links']} / 採点保留 {summary['score_pending']}","AI呼出し0。本人判断・仮約定・外部送信なし。", ""]
+        lines=[f"# 決算DBの日次記録 {self.day}","",f"取得成功 {totals['succeeded']} / 保留 {totals['pending']} / 失敗 {totals['failed']}（処理項目数）",f"新しいSEC決算発表 {summary['new_announcements']} / 日本IRの新リンク {summary['new_ir_links']} / 採点保留 {summary['score_pending']}","AI呼出し0。本人判断・仮約定・外部通知なし。", ""]
         for r in rows:
             p=json.loads(r["payload"])
             label="USD/JPY" if r["company_id"]=="__fx__" else self.repo.universe.resolve(r["company_id"])["symbol"]
@@ -598,6 +598,8 @@ def main():
             current=datetime.now(timezone.utc)
             daily=Daily(repo,config,HTTP(read_massive_key(args.secrets_file),read_sec_contact(args.secrets_file)),current.astimezone(JST).date().isoformat(),clock=current)
             result=daily.run(args.reports)
+            from .mirror import after_daily
+            after_daily(repo,config,args.secrets_file,result,args.reports)
             print(json.dumps(result,ensure_ascii=False))
             return 0  # partial failures are durable and summarized; other sources continue
         except Exception as exc:
