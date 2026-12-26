@@ -17,6 +17,12 @@ EVENT_TYPES = frozenset(
         "review_confirm",
         "review_pass",
         "note",
+        # 星取表（アイテム607）。書く時は scripts/jarvis_hoshitori.py
+        "unei_consult_sent",
+        "unei_reply",
+        "viewing_done",
+        "offer_made",
+        "owner_said",
     }
 )
 

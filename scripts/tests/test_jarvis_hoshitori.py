@@ -1,0 +1,73 @@
+"""星取表の書き口（scripts/jarvis_hoshitori.py）の純関数と重複防止。値はすべて架空。"""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import jarvis_hoshitori as h  # noqa: E402
+
+LOG = """# 出来事の記録 — 架空｜deal 0123abcd
+日時(JST)｜出来事｜誰｜根拠
+2026-01-02｜資料請求を送った（見本サイト経由）｜記録係｜draft.md
+2026-01-03 08:14｜仲介の返事と資料を受けた｜仲介の人｜メール
+2026-01-04｜主「先に机の上の確認」｜松野さん（ボタン）｜アイテム
+2026-01-04｜机の上の確認が済んだ｜記録係｜deskcheck.md
+2026-01-04｜運営への購入相談はまだ（送った記録なし）｜—｜両方を検索。下書き draft.md
+2026-01-05 10:00｜unei_consult_sent｜0123abcd｜記録係｜登録完了メール
+2026-01-06｜内見の打診の下書きを作った｜記録係｜draft.md
+"""
+
+
+class ParseTest(unittest.TestCase):
+    def test_parse_log(self):
+        deal, rows, skipped = h.parse_log(LOG)
+        self.assertEqual(deal, "0123abcd")
+        self.assertEqual(
+            [(r["event_type"], r["action"]) for r in rows],
+            [("inquiry_sent", None), ("inquiry_reply", None), ("owner_said", None), ("note", "desk_check_done"),
+             ("note", "unei_consult_checked_none"), ("unei_consult_sent", None)],
+        )
+        self.assertEqual(rows[-1]["by"], "記録係")
+        self.assertEqual(rows[-1]["basis"], "登録完了メール")
+        self.assertEqual(len(skipped), 1)  # 打診の下書きは出来事にしない
+
+    def test_items(self):
+        self.assertEqual(h.parse_items(["road=partial:種別"]), {"road": {"state": "partial", "note": "種別"}})
+        with self.assertRaises(h.StageError):
+            h.parse_items(["road=maybe"])
+
+    def test_add_event_is_idempotent_and_needs_basis(self):
+        sent = []
+        original = h._rest
+        h._rest = lambda *a, **k: sent.append(k.get("body"))
+        try:
+            deal, have = {"id": "d"}, []
+            at, date_only = h.parse_at("2026-01-02 23:51")
+            kw = {"at": at, "by": "記録係", "summary": "送った", "basis": "メール", "existing": have}
+            self.assertEqual(h.add_event(deal, "inquiry_sent", **kw), "added")
+            self.assertEqual(h.add_event(deal, "inquiry_sent", **kw), "exists")
+            day, date_only = h.parse_at("2026-01-02")
+            self.assertEqual(
+                h.add_event(deal, "inquiry_sent", **{**kw, "at": day, "summary": "別の書き方"}, date_only=date_only),
+                "exists",
+            )
+            self.assertEqual(len(sent), 1)
+            with self.assertRaises(h.StageError):
+                h.add_event(deal, "viewing_done", **{**kw, "basis": " "})
+        finally:
+            h._rest = original
+
+    def test_fix_row_only_touches_inquiry_fields(self):
+        deal = {"id": "d", "inquiry_sent_at": None, "stage": "candidate", "inquiry_status": "has_reply",
+                "summary_json": {"keep": 1}}
+        out = h.fix_inquiry_row(deal, "2026-01-02T23:51:00+09:00", by="記録係", dry_run=True)
+        self.assertEqual(out["after"]["stage"], "replied")
+        self.assertEqual(out["after"]["inquiry_status"], "has_reply")
+        ahead = h.fix_inquiry_row({**deal, "stage": "viewing"}, "2026-01-02T23:51:00+09:00", by="記録係", dry_run=True)
+        self.assertEqual(ahead["after"]["stage"], "viewing")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,7 +17,7 @@ export const SIDEBAR_GROUPS: SidebarGroup[] = [
   },
   {
     id: "property", title: "大家業",
-    hrefs: ["/properties", "/partners", "/kodate", "/property-map", "/grok-candidates", "/kamiooya", "/openchat", "/glucon"],
+    hrefs: ["/properties", "/partners", "/kodate", "/hoshitori", "/property-map", "/grok-candidates", "/kamiooya", "/openchat", "/glucon"],
     frequent: ["/properties", "/partners"],
   },
   {
