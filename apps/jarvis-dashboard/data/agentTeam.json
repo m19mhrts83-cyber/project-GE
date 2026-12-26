@@ -5441,15 +5441,15 @@
       "department_name": "不動産パイプライン実行室",
       "genre_id": "property",
       "genre_name": "物件",
-      "status": "候補",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "⚪",
+      "status_icon": "🟢",
       "report": "report",
-      "trigger": "時間",
-      "schedule": "時間ずらす",
+      "trigger": "時間（平日8:30）",
+      "schedule": "平日8:30",
       "tool_assigned": "jarvis",
-      "tool_fit": "A+B",
-      "tool_notes": "需給材料突合",
+      "tool_fit": "A",
+      "tool_notes": "需給材料の欠けと反映の点検。jarvis_demand_persona_trial_513.py（読むだけ・AI なし）＋ launchd",
       "note": "",
       "summary": "S3/S5材料のObsidian/deals突合（欠けと反映の点検）",
       "flow_summary": "",
@@ -5461,7 +5461,7 @@
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/JEmliuimy5D_ypKt",
       "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_dd86n-D2nu5pFF1iiQiqRcoc",
       "permissions": {
-        "can_do": "需給・ペルソナ材料の突合・整形",
+        "can_do": "需給・ペルソナ材料の欠けと反映の点検（平日8:30・読むだけ）",
         "methods": [
           {
             "name": "チャット・検索",
@@ -5500,14 +5500,14 @@
           {
             "id": "human",
             "on": true,
-            "detail": "人が頼む — 試運転のコマンド（§6b）",
-            "raw": "人が頼む — 試運転のコマンド（§6b）"
+            "detail": "人が頼む — §6b のコマンド",
+            "raw": "人が頼む — §6b のコマンド"
           },
           {
             "id": "schedule",
-            "on": false,
-            "detail": "時間（定時は未登録・Q2）",
-            "raw": "時間（定時は未登録・Q2）"
+            "on": true,
+            "detail": "30（launchd・Q2）",
+            "raw": "時間 — 平日8:30（launchd・Q2）"
           },
           {
             "id": "event",
@@ -5523,24 +5523,33 @@
           }
         ],
         "trigger_kinds_on": [
-          "human"
+          "human",
+          "schedule"
         ],
-        "trigger_kinds_label": "人依頼",
+        "trigger_kinds_label": "人依頼 · 時間",
         "triggers_filled": true,
-        "when": "時間ずらす",
-        "registry_trigger": "時間",
-        "registry_schedule": "時間ずらす",
+        "when": "平日8:30",
+        "registry_trigger": "時間（平日8:30）",
+        "registry_schedule": "平日8:30",
         "primary_report": "report",
         "report_channels": [
           "report",
+          "ops",
           "consult"
         ],
         "reports": [
           {
-            "kind": "完了報告",
+            "kind": "欠け・未反映が前の回より増えた時（Q7）",
             "destination": "Slack `#report`",
             "channels": [
               "report"
+            ]
+          },
+          {
+            "kind": "読めない・送れない",
+            "destination": "Slack `#ops`",
+            "channels": [
+              "ops"
             ]
           },
           {
@@ -13986,7 +13995,7 @@
             {
               "id": "513",
               "name": "需給・ペルソナ材料係",
-              "status": "候補"
+              "status": "運用"
             }
           ],
           "leads": [

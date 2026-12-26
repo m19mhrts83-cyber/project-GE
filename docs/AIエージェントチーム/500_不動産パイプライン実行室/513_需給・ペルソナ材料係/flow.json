@@ -3,13 +3,13 @@
   "agent_id": "513",
   "flow_id": "513-from-flowforge",
   "title": "需給・ペルソナ材料係（513）作業フロー",
-  "version": "2026-12-26 第2稿（試運転・未決 Q1〜Q9）",
+  "version": "2026-12-26 第3版（運用・Q1〜Q9 確定）",
   "reference_date": "2026-12-26",
-  "purpose": "問い合わせ以降の物件について、需給（S3）とペルソナ（S5）の材料が届いているか・欠けがないか・案件の台帳へ反映されたかを点検する。調査そのものはしない（提案・Q1）。試運転は読むだけ。",
+  "purpose": "問い合わせ以降の物件について、需給（S3）とペルソナ（S5）の材料が届いているか・欠けがないか・案件の台帳へ反映されたかを点検する。調査そのものはしない（Q1）。読むだけ。",
   "plain": {
     "one_line": "検討中の物件の「周りの需給」と「住みそうな人」の調べがそろっていて、検討の表に写っているかを確かめる係。調べる本人ではない。",
     "when": [
-      "今は手で試すだけ（決まった時刻は未定）"
+      "平日の朝8時30分に1回"
     ],
     "looks_at": [
       "調べの担当が残した需給のメモ",
@@ -17,10 +17,10 @@
     ],
     "outputs": [
       "欠け・写っていない物の件数の記録",
-      "決まった後は Slack #report へ（試運転は送らない）"
+      "前の回より欠けが増えた時だけ Slack #report（読めない時は #ops）"
     ],
     "owner_judges": [
-      "欠けている材料を出し直すか",
+      "欠けている材料を出し直すか（件数を見て決める）",
       "需給の要約と入居者像が妥当か（現地の事情を足して直す）"
     ]
   },
@@ -99,12 +99,12 @@
       "number": 1,
       "source_kind": "start",
       "lane": "main",
-      "title": "起動（試運転は手動）",
+      "title": "起動（平日8:30）",
       "plain_title": "始める",
       "actor": "プログラム",
       "runtime_ai": false,
-      "executor": "人が scripts/jarvis_demand_persona_trial_513.py trial を実行。定時は未登録",
-      "trigger": "手動（定時は Q2）",
+      "executor": "launchd com.matsunoma.jarvis.demand-persona-513 → launchd/demand_persona_513_runner.sh → scripts/jarvis_demand_persona_trial_513.py run",
+      "trigger": "平日8:30（手でも run）",
       "input": "停止指定 JARVIS_DEMAND_PERSONA_513_DISABLE",
       "process": "停止指定があれば何もしない",
       "output": "run_id",
@@ -113,13 +113,13 @@
       "success": "run が始まる",
       "partial": "—",
       "failure": "停止指定で skipped_disabled",
-      "decision": "Q2 未決: 定時をいつにするか",
-      "implementation": "試運転",
-      "confirmed": "提案",
+      "decision": "Q2 確定: 平日の朝1回・需給ノートの取込の後（取込は15分ごと）",
+      "implementation": "稼働",
+      "confirmed": "確認済み",
       "run_state": "確認済",
-      "evidence": "2026-12-26 手動で実行",
-      "mark": "仮置き（黄）",
-      "mark_reason": "起動の時刻は未定（Q2）"
+      "evidence": "定時の登録は scripts/install_demand_persona_513_launchd.sh",
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n02",
@@ -134,20 +134,20 @@
       "executor": "scripts/jarvis_demand_persona_trial_513.py（解析は既存 jarvis_kurashift_obsidian_pick_sync.parse_s3_file）",
       "trigger": "n01",
       "input": "☆Real_Estate_Pick の *_S3.md（ローカル）・kurashift_re_deals（select のみ）",
-      "process": "対象は type が s3_supply のノート。材料が要る案件は段階が replied／researching／viewing（仮）",
+      "process": "対象は type が s3_supply のノート。材料が要る案件は段階が replied／researching／viewing",
       "output": "件数（対象・対象外・読めない・案件）",
       "screen": "なし",
       "report": "なし",
       "success": "ノート1件以上と台帳が読めた",
       "partial": "台帳を読まない回・読めないノートあり",
       "failure": "フォルダなし・ノート0件・台帳の読み取り失敗（0件を成功にしない）",
-      "decision": "Q3 仮置き: 材料が要る段階",
-      "implementation": "試運転",
-      "confirmed": "一部確認",
+      "decision": "Q3 確定: 返事あり・調べ中・内見",
+      "implementation": "稼働",
+      "confirmed": "確認済み",
       "run_state": "確認済",
-      "evidence": "2026-12-26 試運転で実際に読んだ。Drive からの取込は試運転ではしない",
-      "mark": "仮置き（黄）",
-      "mark_reason": "対象の段階は仮（Q3）"
+      "evidence": "2026-12-26 dry-run で実際に読んだ。Drive からの取込は 513 はしない",
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n03",
@@ -169,13 +169,13 @@
       "success": "3つとも節がある",
       "partial": "一部の節がない（欠けとして数える）",
       "failure": "ノートが読めない",
-      "decision": "Q1 未決: 513 が自分で調査するか（FlowForge の下書きは自分で調査する形）",
-      "implementation": "試運転",
-      "confirmed": "提案",
+      "decision": "Q1 確定: 513 は調査しない（点検と反映の確認だけ）",
+      "implementation": "稼働",
+      "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "config/grok_supply_bot_grok_paste.md・kurashift_re_supply_schema.yaml の節立て",
-      "mark": "未決（赤）",
-      "mark_reason": "誰が調べるかは未決（Q1）"
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n04",
@@ -197,13 +197,13 @@
       "success": "欠けなし",
       "partial": "欠けあり（件数を出す）",
       "failure": "ノートが読めない",
-      "decision": "Q4 仮置き: 古さ90日／Q8 未決: 解析が拾えない形の直し方",
-      "implementation": "試運転",
-      "confirmed": "一部確認",
+      "decision": "Q4 確定: 90日で古い／Q8 確定: 解析が拾えない形は取込の側を直す（別の PR）",
+      "implementation": "稼働",
+      "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "2026-12-26 試運転: -[ヒアリング確認リスト] の形は取込の解析が拾わないことを確認",
-      "mark": "仮置き（黄）",
-      "mark_reason": "古さの目安は仮（Q4）。解析の直しは未決（Q8）"
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n05",
@@ -225,13 +225,13 @@
       "success": "5項目ある",
       "partial": "一部の項目がない",
       "failure": "行がない",
-      "decision": "Q9 未決: S5 のメール本文も取り込むか",
-      "implementation": "試運転",
-      "confirmed": "提案",
+      "decision": "Q9 確定: 需給ノートの s5_line で足りる",
+      "implementation": "稼働",
+      "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "S5 の [Grokペルソナ] メールを台帳へ写す処理は scripts に見つからない（2026-12-26 検索）",
-      "mark": "未決（赤）",
-      "mark_reason": "ペルソナの正本が未決（Q9）"
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n06",
@@ -244,7 +244,7 @@
       "actor": "人",
       "runtime_ai": false,
       "executor": "松野さん",
-      "trigger": "欠けがあった時",
+      "trigger": "欠けが増えた知らせを受けた時",
       "input": "欠けの一覧（run の記録）・需給ノート",
       "process": "妥当性を見る。現地の事情を足して直す。出し直しを頼むかを決める",
       "output": "判断（承認・出し直し・保留）",
@@ -253,13 +253,13 @@
       "success": "判断が記録された",
       "partial": "一部だけ判断",
       "failure": "未判断（恒久の基準にしない）",
-      "decision": "Q5 未決: 欠けた材料の頼み方",
+      "decision": "Q5 確定: 513 は件数を知らせるだけ。頼み直すかは松野さん・大佐",
       "implementation": "手動",
-      "confirmed": "提案",
+      "confirmed": "確認済み",
       "run_state": "未実行",
-      "evidence": "試運転では依頼も送信もしない",
-      "mark": "未決（赤）",
-      "mark_reason": "欠けの頼み方は未決（Q5）"
+      "evidence": "513 は依頼文を作らない・出さない",
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n07",
@@ -271,7 +271,7 @@
       "plain_title": "検討の表に写ったか確かめる",
       "actor": "プログラム",
       "runtime_ai": false,
-      "executor": "書き込みは既存 jarvis_kurashift_obsidian_pick_sync --apply（朝の Mac 更新・メール取込の中）。513 は scripts/jarvis_demand_persona_trial_513.py で比べるだけ",
+      "executor": "書き込みは既存 jarvis_kurashift_obsidian_pick_sync --apply（launchd/bucho_inbox_poll_runner.sh の15分ごと・朝の Mac 更新）。513 は scripts/jarvis_demand_persona_trial_513.py で比べるだけ",
       "trigger": "n05",
       "input": "需給ノートと summary_json.s3_investigation",
       "process": "同じ案件は新しいノートを比べ、反映済／未反映／反映が古い／案件に当たらない を分ける。地名で当てた案件は要確認",
@@ -281,13 +281,13 @@
       "success": "全部反映済",
       "partial": "未反映・古い・当たらない がある",
       "failure": "台帳が読めない（未確認にする）",
-      "decision": "Q6 未決: 反映は既存の取込に任せるか（FlowForge の下書きは Notion へ保存）",
-      "implementation": "試運転",
-      "confirmed": "一部確認",
+      "decision": "Q6 確定: 反映は既存の取込に任せ、513 は確認だけ",
+      "implementation": "稼働",
+      "confirmed": "確認済み",
       "run_state": "確認済",
       "evidence": "2026-12-26 試運転で比較した。画面に出たかまでは見ていない",
-      "mark": "未決（赤）",
-      "mark_reason": "反映の受け持ちは未決（Q6）"
+      "mark": "",
+      "mark_reason": ""
     },
     {
       "id": "n08",
@@ -295,27 +295,27 @@
       "number": 8,
       "source_kind": "end",
       "lane": "main",
-      "title": "結果の報告（試運転は送らない）",
+      "title": "前の回と比べて、増えた時だけ報告",
       "plain_title": "結果を知らせる",
       "actor": "プログラム",
       "runtime_ai": false,
       "executor": "scripts/jarvis_demand_persona_trial_513.py",
       "trigger": "n07",
-      "input": "件数の要約",
-      "process": "物件名・金額を入れない文面を作る。試運転は送らず、出すはずの行き先を記録",
-      "output": "~/.jarvis_state/513/（runs・daily_log.jsonl・latest.json）",
+      "input": "件数の要約と前回の値（baseline.json）",
+      "process": "案件（当たらない物はノート）と欠けの組で前回と比べ、新しい物がある時だけ #report。同じ案件は新しいノートだけ。物件名・金額は入れない。初回は覚えるだけ",
+      "output": "~/.jarvis_state/513/（runs・daily_log.jsonl・latest.json・baseline.json）",
       "screen": "なし",
-      "report": "Slack #report（失敗は #ops）。試運転は送らない",
-      "success": "記録と文面ができた",
-      "partial": "台帳を読まない回は「未確認」と書く",
-      "failure": "失敗は would_post=#ops",
-      "decision": "Q7 仮置き: 欠け・未反映が増えた時だけ出す",
-      "implementation": "試運転",
-      "confirmed": "提案",
+      "report": "Slack #report（増えた時だけ）・#ops（読めない時）",
+      "success": "送った、または増えていないので送らない",
+      "partial": "読めないノートがある回は前の分を忘れない",
+      "failure": "読めない・0件・送れない（前回の値は書き換えない）",
+      "decision": "Q7 確定: 欠け・未反映が増えた時だけ（前回と比べる）",
+      "implementation": "稼働",
+      "confirmed": "確認済み",
       "run_state": "確認済",
-      "evidence": "2026-12-26 試運転で記録を作った",
-      "mark": "仮置き（黄）",
-      "mark_reason": "出す頻度は仮（Q7）"
+      "evidence": "scripts/tests/test_demand_persona_trial_513.py の Report",
+      "mark": "",
+      "mark_reason": ""
     }
   ],
   "edges": [
@@ -324,70 +324,70 @@
       "to": "n02",
       "condition": "停止指定なし",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n02",
       "to": "n03",
       "condition": "ノートが読めた",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n03",
       "to": "n04",
       "condition": "",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n04",
       "to": "n05",
       "condition": "",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n05",
       "to": "n06",
       "condition": "欠けがある",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n05",
       "to": "n07",
       "condition": "欠けの有無にかかわらず点検する",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n06",
       "to": "n07",
       "condition": "確かめた後",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n07",
       "to": "n08",
       "condition": "",
       "kind": "normal",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n02",
       "to": "n08",
       "condition": "読めない・0件（失敗として報告）",
       "kind": "branch",
-      "status": "提案"
+      "status": "確定"
     },
     {
       "from": "n06",
       "to": "n03",
       "condition": "今回の取り直し: S3／S5 に出し直して届いた",
       "kind": "retry",
-      "status": "提案",
+      "status": "確定",
       "max_retry": 1,
       "stop_condition": "1回出し直しても欠ける物は保留にする"
     },
@@ -396,7 +396,7 @@
       "to": "n04",
       "condition": "次回の基準: 本人が採用した見方を点検の項目に足す",
       "kind": "next_run",
-      "status": "提案"
+      "status": "確定"
     }
   ],
   "decided": [
@@ -413,6 +413,13 @@
       "item": "やらないこと",
       "decision": "対外送信の無断実行・Grok 調査の丸写し再実装・秘密の再掲はしない",
       "note": "CLAUDE.md §1"
+    },
+    {
+      "id": "K3",
+      "date": "2026-12-26",
+      "item": "本番へ上げる",
+      "decision": "おすすめ（Q1〜Q9 全部 A）で本番へ",
+      "note": "松野さんの答え。図の確認は後追い"
     }
   ],
   "unconfirmed": [
@@ -451,9 +458,9 @@
       ],
       "recommend": "A（調査を二重にしない。AI の枠を使わない）",
       "if_held": "A の形の試運転のまま",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26"
     },
     {
       "order": 2,
@@ -468,9 +475,9 @@
       ],
       "recommend": "A（取込の直後なら未反映の見かけが減る）",
       "if_held": "手動だけ（定時は登録しない）",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26"
     },
     {
       "order": 3,
@@ -485,9 +492,9 @@
       ],
       "recommend": "A",
       "if_held": "A の仮の値",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26"
     },
     {
       "order": 4,
@@ -502,9 +509,9 @@
       ],
       "recommend": "A",
       "if_held": "90日の仮の値",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26"
     },
     {
       "order": 5,
@@ -519,9 +526,9 @@
       ],
       "recommend": "A（まず量を見る）",
       "if_held": "依頼しない",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26"
     },
     {
       "order": 6,
@@ -536,9 +543,9 @@
       ],
       "recommend": "A（書く場所を1つに保つ）",
       "if_held": "確認だけ",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26"
     },
     {
       "order": 7,
@@ -553,9 +560,9 @@
       ],
       "recommend": "A",
       "if_held": "送らない",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26"
     },
     {
       "order": 8,
@@ -570,9 +577,9 @@
       ],
       "recommend": "A（古いノートも写る）",
       "if_held": "そのまま（513 は件数を出すだけ）",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26"
     },
     {
       "order": 9,
@@ -586,21 +593,29 @@
       ],
       "recommend": "A",
       "if_held": "A の形で点検",
-      "answer": "",
-      "answered_by": "",
-      "answered_at": ""
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2026-12-26"
     }
   ],
   "acceptance": [
-    "読むだけ（送信0・削除0・台帳とノートへの書き込み0）",
+    "読むだけ（削除0・台帳とノートへの書き込み0）",
     "ノート0件・台帳の読み取り失敗を成功にしない",
-    "報告の文面に物件名・金額を入れない"
+    "報告の文面に物件名・金額を入れない",
+    "#report は欠け・未反映が増えた時だけ"
   ],
   "review_log": [
     {
       "date": "2026-12-26",
       "change": "FlowForge の機械変換 n01〜n08 を実物と照合して埋め直し。試運転版を追加。未決 Q1〜Q9（本人の決定は未）",
       "by": "Claude（アイテム520・余り枠③）"
+    },
+    {
+      "date": "2026-12-26",
+      "change": "Q1〜Q9 を確定し運用へ。前回と比べる報告と平日8:30の定時を足した",
+      "by": "Claude（アイテム520）",
+      "decided_by": "松野さん",
+      "why": "おすすめ（Q1〜Q9）全部で本番へ"
     }
   ]
 }
