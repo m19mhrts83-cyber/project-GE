@@ -61,10 +61,10 @@ class _Exec:
         return self.data
 
 
-def _msg(mid, subject, body):
+def _msg(mid, subject, body, from_hdr="架空 <someone@example.invalid>"):
     return {"id": mid, "payload": {"mimeType": "text/plain",
                                    "headers": [{"name": "Subject", "value": subject},
-                                               {"name": "From", "value": "架空 <someone@example.invalid>"}],
+                                               {"name": "From", "value": from_hdr}],
                                    "body": {"data": base64.urlsafe_b64encode(body.encode()).decode()}}}
 
 
@@ -101,6 +101,35 @@ class FetchAccountSkipsNotListing(unittest.TestCase):
         self.assertNotIn("a", ids)
         self.assertNotIn("b", ids)
         self.assertIn("c", ids)
+
+
+class FetchGrokSkipsOwnHandoff(unittest.TestCase):
+    SELF = "self-dummy@example.invalid"
+    OTHER = "架空 <vendor-dummy@example.invalid>"
+
+    def _run(self, msgs):
+        import jarvis_kurashift_property_mail_match as mm
+
+        with patch.dict(os.environ, {"INQUIRY_GROK_HANDOFF_TO": self.SELF}), \
+                patch.object(mm, "gmail_service", lambda _t: _Svc(msgs)):
+            rows = mm.fetch_grok_mails(days=3, limit=10, criteria_blob="戸建")
+        return {r["summary_json"]["gmail_id"] for r in rows}
+
+    def test_own_handoff_skipped_and_reply_from_other_kept(self):
+        ids = self._run([
+            _msg("own", HANDOFF_SUBJECT, HANDOFF_BODY, from_hdr=f"自分 <{self.SELF}>"),
+            _msg("reply", "Re: " + HANDOFF_SUBJECT, "ご連絡ありがとうございます。", from_hdr=self.OTHER),
+        ])
+        self.assertNotIn("own", ids)
+        self.assertIn("reply", ids)
+
+    def test_own_grok_report_without_handoff_mark_is_kept(self):
+        ids = self._run([_msg("g", "[Grok調査] 架空市 戸建", "調査結果", from_hdr=f"自分 <{self.SELF}>")])
+        self.assertIn("g", ids)
+
+    def test_subject_match_from_other_sender_kept(self):
+        ids = self._run([_msg("x", HANDOFF_SUBJECT, HANDOFF_BODY, from_hdr=self.OTHER)])
+        self.assertIn("x", ids)
 
 
 if __name__ == "__main__":
