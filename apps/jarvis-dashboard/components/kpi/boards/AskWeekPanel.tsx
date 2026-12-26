@@ -34,7 +34,7 @@ export default function AskWeekPanel({ rows }: { rows: WeekRow[] | null }) {
       </section>
       <section className="kb-list" aria-label="合図で見つかった重複">
         <h2>
-          合図で見つかった重複<small>Slack は 🔁、会話は「重複」の一言。上の数字とは足さない</small>
+          合図で見つかった重複<small>Slack は 🔁 か短い返事、会話は「重複」の一言。上の数字とは足さない</small>
         </h2>
         <Line line={v.signal} />
       </section>
@@ -53,6 +53,25 @@ export default function AskWeekPanel({ rows }: { rows: WeekRow[] | null }) {
                 ))}
               </span>
               <span className="kb-row-value">{UNMEASURED}</span>
+            </div>
+          ))}
+        </section>
+      ) : null}
+      {v.runs.length ? (
+        <section className="kb-list" aria-label="聞く前の照会">
+          <h2>
+            聞く前の照会（実行の種類ごと）<small>候補のうち、聞く前に台帳を引いた割合</small>
+          </h2>
+          {v.runs.map((r) => (
+            <div key={r.id} className="kb-row kb-askweek-row sig-none" tabIndex={0} data-kb-row data-kb-item="" data-kb-rowid={`askweek:run:${r.id}`}>
+              <StatusDot sig="none" />
+              <span className="kb-row-main">
+                <span className="kb-row-title">{r.title}</span>
+                <span className="kb-row-detail">{r.detail}</span>
+                <span className="kb-row-detail">{r.late}</span>
+                {r.notes.length ? <span className="kb-row-detail">{r.notes.join("／")}</span> : null}
+              </span>
+              <span className="kb-row-value">{r.value}</span>
             </div>
           ))}
         </section>

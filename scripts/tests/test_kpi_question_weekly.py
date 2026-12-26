@@ -202,6 +202,35 @@ class Signal(unittest.TestCase):
         # 台帳に無い番号・試しの番号が書いてあっても「記録あり」にしない
         self.assertEqual(self.rows(got, live={9})[("dup_signal_unlogged", "slack_channel")]["numerator"], 2)
 
+    def test_docs_table_matches_phrases(self):
+        doc = next((Path(q.__file__).parents[1] / "docs/AIエージェントチーム").glob("81_*.md")).read_text(encoding="utf-8")
+        table = doc.split("| 数える | 数えない |\n|---|---|\n")[1].split("\n\n")[0]
+        rows = [[c.strip() for c in ln.strip("|").split("|")] for ln in table.splitlines()]
+        self.assertGreaterEqual(len(rows), 10)
+        for yes, no in rows:
+            self.assertTrue(q.says_dup(yes), yes)
+            self.assertFalse(q.says_dup(no), no)
+
+    def test_reply_text_edges(self):
+        self.assertTrue(q.says_dup("<@U1> 前にも\n聞いた"))
+        for x in ("", None, "前にも聞いた" + "あ" * 80, "&gt; 前にも聞いた\n了解", "【番頭より】前にも聞いた件です", "重複しています *使用して送信されました* Cursor"):
+            self.assertFalse(q.says_dup(x), x)
+
+    def test_reply_points_to_the_bot_post_just_before(self):
+        def p(at, text, **o):
+            return {"ts": f"{at.timestamp():.6f}", "text": text, **o}
+        bot = lambda at, text, who: p(at, text, bot_id="B", username=who)  # noqa: E731
+        th = [bot(t(1), "質問ID=3", "番頭"), p(t(1, 13), "了解", user="U1"), bot(t(1, 14), "秘密の文", "隊長"), p(t(1, 15), "前にも聞いた", user="U1"), p(t(1, 16), "重複", user="U1")]
+        got = q.signals("hub", [th], "U1")
+        self.assertEqual([(x["at"], x["bot"], x["ids"], x["how"]) for x in got], [(t(1, 14), "隊長", {3}, "返事")])
+        self.assertNotIn("秘密", str(got))
+        self.assertNotIn("前にも", str(got))
+        # 🔁 と返事の両方でも1件。本人以外・ボットの投稿が前に無い・ボットの文は数えない
+        both = [{**post(t(1)), "text": ""}, p(t(1, 13), "重複", user="U1")]
+        self.assertEqual([x["how"] for x in q.signals("hub", [both], "U1")], ["🔁"])
+        for th in ([bot(t(1), "", "x"), p(t(2), "重複", user="U2")], [p(t(1), "重複", user="U1"), bot(t(2), "", "x")], [bot(t(1), "", "x"), p(t(2), "重複", user="U1", bot_id="B2")]):
+            self.assertEqual(q.signals("hub", [th], "U1"), [])
+
     def test_unread_routes_are_unmeasured_not_zero(self):
         r = self.rows([])
         self.assertEqual(r[("dup_signal", "slack_channel")]["numerator"], 0)
@@ -246,19 +275,80 @@ class Signal(unittest.TestCase):
         self.assertEqual(q.parse_ts("2030-01-05T03:00:00+0000"), q.parse_ts("2030-01-05T03:00:00Z"))
 
 
+class Runs(unittest.TestCase):
+    """聞く前の照会の照合（実行の種類ごと）"""
+
+    def look(self, at, kind="morning_brief", cand=None, action="ask_ok", late=False, agent="banto", test=False):
+        return {"agent": agent, "run_kind": kind, "candidate_id": cand, "action": action, "after_send": late, "is_test": test, "at": iso(at)}
+
+    def rows(self, lookups, listed=(), asks=(), sends=(), groups=(), test=False):
+        got = q.run_rows(lookups, None if listed is None else list(listed), None if asks is None else (list(asks), list(sends)),
+                         None if groups is None else [dict(g) for g in groups], START, END, test)
+        return {(r["metric"], r["route"]): r for r in got}
+
+    def group(self, *keys, at=None):
+        out = {}
+        for k in keys:
+            out[k] = q.Asked()
+            out[k].at = [at or t(2)]
+        return out
+
+    def test_unmeasured_none_and_zero_are_different(self):
+        runs = [{"at": iso(t(1)), "run_kind": "morning_brief", "candidates": ["a", "b", "c", "d"]}, {"at": iso(t(1)), "run_kind": "patrol", "candidates": []}]
+        looks = [self.look(t(1), cand="a"), self.look(t(1), cand="a"), self.look(t(1), cand="b", action="wait"), self.look(t(1), cand="c", action="use_previous"),
+                 self.look(t(1), cand="d", action="unknown_key"), self.look(t(1), cand="zz"), self.look(t(1), "adhoc")]
+        r = self.rows(looks, runs)
+        x = r[("run_looked", "morning_brief")]
+        self.assertEqual((x["numerator"], x["denominator"], x["value"]), (3, 4, 0.75))  # 待つ・前の答えも成功。引けない鍵は数えない
+        self.assertEqual((r[("run_candidates", "patrol")]["numerator"], r[("run_looked", "patrol")]["value"]), (0, None))
+        self.assertEqual((r[("run_candidates", "adhoc")]["state"], r[("run_looked", "adhoc")]["numerator"], r[("run_looked", "adhoc")]["value"]), ("unmeasured", 1, None))
+        self.assertEqual(r[("run_candidates", "all")]["state"], "unmeasured")  # 一覧の無い種類があるので合計は出さない
+        lines = q.run_lines({q.ident(v): v for v in r.values()}, False)
+        self.assertIn("候補 4件・送信前の照会 3件", lines[0])
+        self.assertIn("照会率75%", lines[0])
+        self.assertIn("候補 対象なし", lines[1])
+        self.assertIn("候補 未計測", lines[3])
+
+    def test_unreadable_or_no_record_is_not_zero(self):
+        for looks, why in ((None, "lookups_unreadable"), ([], "no_lookup_yet"), ([self.look(t(1), test=True)], "no_lookup_yet")):
+            r = self.rows(looks)
+            self.assertEqual({r[(m, k)]["reason"] for m in ("run_looked", "run_late") for k in (*q.RUN_LABEL, "all")}, {why})
+        r = self.rows([self.look(t(1))], groups=None)
+        self.assertEqual(r[("run_sent", "all")]["reason"], "route_missing")
+        self.assertEqual(self.rows([], test=True), {})
+
+    def test_late_registration_is_apart(self):
+        a = {**ask(3), "holder": "banto", "request_id": "x"}
+        r = self.rows([self.look(t(1), cand="u", late=True), self.look(t(3), cand="x")], asks=[a], sends=[send(3, t(2))])
+        self.assertEqual((r[("run_looked", "morning_brief")]["numerator"], r[("run_late", "morning_brief")]["numerator"]), (0, 1))  # x は送った後に引いた
+        r = self.rows([self.look(t(1), cand="x")], asks=[a], sends=[send(3, t(2))])
+        self.assertEqual(r[("run_looked", "morning_brief")]["numerator"], 1)
+
+    def test_sent_is_joined_through_question_id(self):
+        asks = [{**ask(3), "holder": "banto", "request_id": "x"}, {**ask(4), "holder": "banto", "request_id": "nolook"}, {**ask(5), "holder": "banto", "request_id": "y"}]
+        looks = [self.look(t(1), cand="x"), self.look(t(1), "patrol", "y")]
+        g = [self.group("ask:3", "text:1"), self.group("ask:3", "ask:4", "ask:5"), self.group("text:2", at=t(-1))]
+        r = self.rows(looks, asks=asks, sends=[send(3, t(2)), send(4, t(2)), send(5, t(2), status="unknown")], groups=g)
+        got = {k: (r[("run_sent", k)]["numerator"], r[("run_matched", k)]["numerator"]) for k in ("morning_brief", "patrol", "unknown", "all")}
+        self.assertEqual(got, {"morning_brief": (1, 1), "patrol": (1, 0), "unknown": (2, 1), "all": (4, 2)})
+
+    def test_candidates_file(self):
+        self.assertEqual(q.read_candidates(Path("/nonexistent/x.jsonl")), [])
+
+
 class Build(unittest.TestCase):
     def rows(self, **o):
-        args = {"ledger": ([ask(1, test=True)], []), "shown": [], "watch": [], "mail": [{"created_at": iso(t(-9))}], "hub": [[(t(1), "")]], "now_ms": int(END.timestamp() * 1000), "found": [], "marks": [], **o}
+        args = {"ledger": ([ask(1, test=True)], []), "shown": [], "watch": [], "mail": [{"created_at": iso(t(-9))}], "hub": [[(t(1), "")]], "now_ms": int(END.timestamp() * 1000), "found": [], "marks": [], "lookups": [], "listed": [], **o}
         return q.build(WS, **args)
 
     def test_shape_matches_table(self):
         sql = (Path(q.__file__).parents[1] / "apps/jarvis-dashboard/supabase/migrations/20261228_kpi_weekly_counts.sql").read_text(encoding="utf-8")
-        for rows in (self.rows(), self.rows(ledger=None, shown=None, watch=None, mail=None, hub=None, found=None, marks=None)):
+        for rows in (self.rows(), self.rows(ledger=None, shown=None, watch=None, mail=None, hub=None, found=None, marks=None, lookups=None, listed=None)):
             keys = [q.ident(r) for r in rows]
             self.assertEqual(len(keys), len(set(keys)))
             for r in rows:
-                self.assertIn(r["metric"], q.METRIC_LABEL)
-                self.assertIn(r["route"], q.ROUTE_LABEL)
+                self.assertIn(r["metric"], {**q.METRIC_LABEL, **q.RUN_METRIC})
+                self.assertIn(r["route"], {**q.ROUTE_LABEL, **q.RUN_LABEL})
                 self.assertEqual(r["state"] == "unmeasured", r["numerator"] is None)
                 self.assertTrue(r["state"] == "measured" or r["note"])
                 self.assertLessEqual(len(r["note"] or ""), 120)

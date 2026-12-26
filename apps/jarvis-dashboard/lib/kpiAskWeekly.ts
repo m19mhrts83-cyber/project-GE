@@ -19,7 +19,9 @@ export type WeekRow = {
 };
 
 export type WeekLine = { id: string; title: string; value: string; sig: KpiSignal; compare: string; routes: string[] };
-export type WeekView = { span: string; lines: WeekLine[]; signal: WeekLine; unread: { route: string; why: string[] }[]; guards: WeekLine[]; trial: string[] };
+/** 実行の種類ごとの「聞く前に台帳を引いたか」。late＝急ぎの事後登録（別に出す） */
+export type RunLine = { id: string; title: string; value: string; detail: string; late: string; notes: string[] };
+export type WeekView = { span: string; lines: WeekLine[]; signal: WeekLine; unread: { route: string; why: string[] }[]; runs: RunLine[]; guards: WeekLine[]; trial: string[] };
 
 export const UNMEASURED = "未計測";
 
@@ -46,6 +48,9 @@ const UNLOGGED = "dup_signal_unlogged";
 const LABEL: Record<string, string> = Object.fromEntries([...MAIN, SIGNAL, ...GUARDS].map(([m, , t]) => [m, t]));
 const SHORT: Record<string, string> = { dup_delivered: "① 重複", dup_signal: "合図", followup_overdue: "② 放置", ai_msgs_per_question: "③ 連絡", [TOTAL]: "③ 連絡の全体" };
 
+const RUN: [string, string][] = [["morning_brief", "朝のまとめ"], ["patrol", "見回り"], ["scheduled", "ほかの定時"], ["adhoc", "その都度"], ["unknown", "種類が不明"], ["all", "合計"]];
+const RUN_METRICS = ["run_candidates", "run_looked", "run_sent", "run_matched", "run_late"] as const;
+
 const n1 = (v: number | null) => (v == null ? "—" : String(Math.round(v * 10) / 10));
 
 export function weekValue(r: WeekRow | undefined): string {
@@ -71,6 +76,25 @@ const day = (iso: string, add: number) => {
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
 };
 const prevWeek = (iso: string) => new Date(Date.parse(`${iso}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
+
+/** 実行の種類ごとの行。候補0は「対象なし」、候補数が取れない種類の率は「未計測」。0 と書かない */
+export function runLines(rows: WeekRow[]): RunLine[] {
+  return RUN.flatMap(([route, title]) => {
+    const r = Object.fromEntries(RUN_METRICS.map((m) => [m, rows.find((x) => x.metric === m && x.route === route && !x.is_test)]));
+    if (RUN_METRICS.every((m) => !r[m])) return [];
+    const none = (m: string) => !r[m] || r[m]!.state === "unmeasured" || r[m]!.numerator == null;
+    const noTarget = !none("run_candidates") && r.run_candidates!.numerator === 0;
+    const cell = (m: string) => (none(m) ? UNMEASURED : m === "run_candidates" && noTarget ? "対象なし" : `${r[m]!.numerator}件`);
+    const rate = none("run_looked") ? null : r.run_looked!.value;
+    return [{
+      id: route, title,
+      value: noTarget ? "対象なし" : rate == null ? UNMEASURED : `${n1(rate * 100)}%`,
+      detail: `候補 ${cell("run_candidates")}・送信前の照会 ${cell("run_looked")}・実際の送信 ${cell("run_sent")}・台帳の送信記録と一致 ${cell("run_matched")}`,
+      late: `急ぎの事後登録 ${cell("run_late")}`,
+      notes: [...new Set(RUN_METRICS.flatMap((m) => (r[m]?.note ? [r[m]!.note!] : [])))],
+    }];
+  });
+}
 
 /** rows は新しい順でなくてよい。1週も無い時は null */
 export function weekView(rows: WeekRow[]): WeekView | null {
@@ -121,6 +145,7 @@ export function weekView(rows: WeekRow[]): WeekView | null {
   }
   return {
     signal,
+    runs: runLines(now),
     unread: [...unread].map(([route, by]) => ({ route: ROUTE[route] ?? route, why: [...by].map(([note, ms]) => `${ms.join("・")}: ${note}`) })),
     span: `${day(week, 0)}〜${day(week, 6)}`,
     lines: MAIN.map(line),

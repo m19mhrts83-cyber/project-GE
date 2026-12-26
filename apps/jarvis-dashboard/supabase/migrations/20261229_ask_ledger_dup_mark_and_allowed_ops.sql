@@ -1,7 +1,7 @@
 -- 質問台帳: 「重複」の印（dup_mark）と、鍵ごとに使える操作の一覧（アイテム650・2026-12-26 松野さん了承）
 -- 先に 20261227_ask_ledger.sql・20261227_ask_ledger_direct.sql・20261228_ask_ledger_direct_read_only.sql を当てる。
 -- これを当てた後は、20261228_ask_ledger_direct_read_only.sql は先頭で止まる（操作の一覧の検査が消えるのを防ぐ）。
--- ask_direct・direct_call を直す時は、このファイルか新しい migration で直す。何度当てても同じ結果になる。
+-- 20261230_ask_ledger_lookup_log.sql を当てた後は、このファイルも先頭で止まる。直す時は新しい migration で直す。それまでは何度当てても同じ結果になる。
 --
 -- 1. 重複の印 public.ask_ledger_dup_marks … 松野さんが「重複」と言った時に、聞いた AI が1行書く。言葉・質問の文は入れない
 --      質問ID あり … 自分が送って届いた質問だけ。1つの質問に1行
@@ -11,6 +11,14 @@
 --      read_only=true の鍵は今までどおり lookup／keys／open だけ（一覧に何が書いてあっても、こちらが先に効く）
 --      miss_lemon は read_only=true か、返却（release）を含まない一覧つきでなければ登録できない
 -- 権限は変えない（anon に ask_direct の EXECUTE だけ）。鍵の行もここでは変えない（切り替えの手順は docs の 80_）。
+
+do $$
+begin
+  if to_regclass('public.ask_ledger_lookups') is not null then
+    raise exception '20261230_ask_ledger_lookup_log.sql is already applied. Re-running this file would remove the lookup log from direct_call. Nothing was changed.';
+  end if;
+end;
+$$;
 
 begin;
 

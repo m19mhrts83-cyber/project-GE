@@ -59,3 +59,19 @@ test('合図で見つかった重複と未計測は別の欄。未計測を 0 �
   assert.equal(z.routes[0], 'うち台帳に記録なし（決まりの漏れ） 未計測（本番の質問がまだ無い）');
   assert.equal(weekView([row(W1, 'dup_delivered', 'ledger')]).signal.value, UNMEASURED);
 });
+
+test('聞く前の照会: 候補が取れない種類は未計測、候補0は対象なし、事後登録は別', () => {
+  const p = (m, route, n, d = null, v = null) => row(W1, m, route, { state: 'partial', numerator: n, denominator: d, value: v, note: '断り' });
+  const runs = weekView([
+    p('run_candidates', 'morning_brief', 4), p('run_looked', 'morning_brief', 3, 4, 0.75), p('run_sent', 'morning_brief', 1), p('run_matched', 'morning_brief', 1, 1, 1), p('run_late', 'morning_brief', 0),
+    p('run_candidates', 'scheduled', 0), p('run_looked', 'scheduled', 0, 0),
+    none(W1, 'run_candidates', 'patrol', '一覧なし'), p('run_looked', 'patrol', 2), none(W1, 'run_sent', 'patrol', '台帳なし'), p('run_late', 'patrol', 1),
+  ]).runs;
+  assert.deepEqual(runs.map((r) => [r.id, r.value]), [['morning_brief', '75%'], ['patrol', UNMEASURED], ['scheduled', '対象なし']]);
+  assert.equal(runs[0].detail, '候補 4件・送信前の照会 3件・実際の送信 1件・台帳の送信記録と一致 1件');
+  assert.equal(runs[1].detail, '候補 未計測・送信前の照会 2件・実際の送信 未計測・台帳の送信記録と一致 未計測');
+  assert.equal(runs[1].late, '急ぎの事後登録 1件');
+  assert.deepEqual(runs[1].notes, ['一覧なし', '断り', '台帳なし']);
+  assert.match(runs[2].detail, /候補 対象なし/);
+  assert.deepEqual(weekView([row(W1, 'dup_delivered', 'ledger')]).runs, []);
+});

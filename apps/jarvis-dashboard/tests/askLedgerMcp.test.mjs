@@ -7,7 +7,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { handleAskLedgerMcp, resetForTest, PER_MINUTE, TOOLS } from "../lib/askLedgerMcp.ts";
 
 const mig = (f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8");
-const LAST = "20261229_ask_ledger_dup_mark_and_allowed_ops.sql";
+const LAST = "20261230_ask_ledger_lookup_log.sql";
 const LEMON_OPS = ["lookup", "keys", "open", "take", "send_begin", "send_result", "answer", "dup_mark"];
 const MCP = "m".repeat(64);
 const LEMON = "n".repeat(64);
@@ -27,6 +27,7 @@ before(async () => {
   await db.exec(mig("20261227_ask_ledger.sql"));
   await db.exec(mig("20261227_ask_ledger_direct.sql"));
   await db.exec(mig("20261228_ask_ledger_direct_read_only.sql"));
+  await db.exec(mig("20261229_ask_ledger_dup_mark_and_allowed_ops.sql"));
   await db.exec(mig(LAST));
   for (const [agent, t] of Object.entries(TOK)) {
     await db.query("insert into ask_private.direct_tokens (agent,label,token_sha256,allowed_ops) values ($1,'test',$2,$3)", [agent, createHash("sha256").update(t).digest("hex"), agent === "miss_lemon" ? LEMON_OPS : null]);
@@ -327,4 +328,18 @@ test("SSE の待ち受けの GET は 405", async () => {
   const headers = { Authorization: `Bearer ${MCP}`, Accept: "text/event-stream" };
   assert.equal((await send(null, { method: "GET", headers })).status, 405);
   assert.equal((await send(null, { method: "GET" })).status, 200);
+});
+
+test("照会に実行の種類と候補の ID を付けると記録に残り、言葉は入口で断る", async () => {
+  lemonEnv();
+  const l = await call("lookup", { ...KEY, run_kind: "morning_brief", candidate_id: "brief-20261228-1", after_send: false }, asLemon);
+  assert.deepEqual([l.isError, l.action, l.logged], [false, "ask_ok", true]);
+  assert.deepEqual((await db.query("select agent, run_kind, candidate_id, action from public.ask_ledger_lookups")).rows,
+    [{ agent: "miss_lemon", run_kind: "morning_brief", candidate_id: "brief-20261228-1", action: "ask_ok" }]);
+  const n = calls.length;
+  for (const [o, field] of [[{ run_kind: "brief" }, "run_kind"], [{ candidate_id: "物件の件" }, "candidate_id"], [{ after_send: "true" }, "after_send"]]) {
+    const r = await call("lookup", { ...KEY, ...o }, asLemon);
+    assert.deepEqual([r.isError, r.kind, r.field], [true, "invalid_arguments", field]);
+  }
+  assert.equal(calls.length, n);
 });
