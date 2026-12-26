@@ -1,0 +1,206 @@
+// 質問台帳の MCP。実際の migration を PGlite に当て、入口から ask_direct まで通す。鍵は架空。
+import { test, before, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { PGlite } from "@electric-sql/pglite";
+import { handleAskLedgerMcp, resetForTest, PER_MINUTE, TOOLS } from "../lib/askLedgerMcp.ts";
+
+const mig = (f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8");
+const MCP = "m".repeat(64);
+const TOK = { jugemu: "j".repeat(64), banto: "b".repeat(64) };
+const KEY = { theme: "zz_theme", target: "zz_target", qtype: "zz_go" };
+let db;
+let calls;
+
+before(async () => {
+  db = new PGlite();
+  await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin;
+                 grant usage on schema public to anon, authenticated, service_role;
+                 create table public.owner_decisions (id bigserial primary key);`);
+  await db.exec(mig("20261227_ask_ledger.sql"));
+  await db.exec(mig("20261227_ask_ledger_direct.sql"));
+  for (const [agent, t] of Object.entries(TOK)) {
+    await db.query("insert into ask_private.direct_tokens (agent,label,token_sha256) values ($1,'test',$2)", [agent, createHash("sha256").update(t).digest("hex")]);
+  }
+});
+
+beforeEach(async () => {
+  resetForTest();
+  calls = [];
+  Object.assign(process.env, {
+    NEXT_PUBLIC_SUPABASE_URL: "https://example.test",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "publishable-dummy",
+    ASK_LEDGER_MCP_KEY_JUGEMU: MCP,
+    ASK_LEDGER_TOKEN_JUGEMU: TOK.jugemu,
+  });
+  for (const n of ["ASK_LEDGER_MCP_LIVE", "ASK_LEDGER_MCP_DISABLE", "OBSIDIAN_REVIEW_READ_KEY"]) delete process.env[n];
+  await db.query("select public.ask_purge_test()");
+  for (const [k, c] of [["theme", "zz_theme"], ["target", "zz_target"], ["qtype", "zz_go"]]) {
+    await db.query("select public.ask_key_add($1,$2,'試し','taisa',true)", [k, c]);
+  }
+});
+
+/** PostgREST の代わり。anon になって ask_direct だけを呼ぶ */
+const viaDb = async (url, init) => {
+  calls.push({ url: String(url), init });
+  const { p_op, p } = JSON.parse(init.body);
+  await db.query("select set_config('request.headers', $1, false)", [JSON.stringify({ "x-ask-token": init.headers["x-ask-token"] })]);
+  await db.exec("set role anon");
+  try {
+    return Response.json((await db.query("select public.ask_direct($1,$2) r", [p_op, p])).rows[0].r);
+  } finally {
+    await db.exec("reset role");
+  }
+};
+const send = (body, { key = MCP, headers, url = "https://dash.test/api/ask-ledger/mcp", method = "POST", fetcher = viaDb } = {}) =>
+  handleAskLedgerMcp(new Request(url, {
+    method,
+    headers: headers ?? { Authorization: `Bearer ${key}` },
+    ...(method === "POST" ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}),
+  }), fetcher);
+const call = async (name, args = {}, opts) => {
+  const res = await send({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: `ask_ledger_${name}`, arguments: args } }, opts);
+  const { result } = await res.json();
+  return { isError: result.isError === true, ...JSON.parse(result.content[0].text) };
+};
+const takeArgs = (request_id = "r1") => ({ ...KEY, summary: "試しの質問", request_id });
+
+test("鍵が無い・違う・URL の鍵・短い鍵・使い回しの鍵は 401 で、台帳を呼ばない", async () => {
+  const list = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+  assert.equal((await send(list, { headers: {} })).status, 401);
+  assert.equal((await send(list, { key: "x".repeat(64) })).status, 401);
+  assert.equal((await send(list, { headers: {}, url: `https://dash.test/api/ask-ledger/mcp?key=${MCP}` })).status, 401);
+  assert.equal((await send(null, { headers: {}, method: "GET" })).status, 401);
+  // 台帳の鍵そのものを入口の鍵にしてはいけない
+  process.env.ASK_LEDGER_MCP_KEY_JUGEMU = TOK.jugemu;
+  assert.equal((await send(list, { key: TOK.jugemu })).status, 401);
+  process.env.ASK_LEDGER_MCP_KEY_JUGEMU = MCP;
+  process.env.OBSIDIAN_REVIEW_READ_KEY = MCP;
+  assert.equal((await send(list)).status, 401);
+  delete process.env.OBSIDIAN_REVIEW_READ_KEY;
+  process.env.ASK_LEDGER_MCP_KEY_JUGEMU = "short";
+  assert.equal((await send(list, { key: "short" })).status, 401);
+  delete process.env.ASK_LEDGER_MCP_KEY_JUGEMU;
+  assert.equal((await send(list, { key: "" })).status, 401);
+  assert.equal(calls.length, 0);
+});
+
+test("ツールは台帳の8つだけ・停止の設定が効く", async () => {
+  const { result } = await (await send({ jsonrpc: "2.0", id: 1, method: "tools/list" })).json();
+  assert.deepEqual(result.tools.map((t) => t.name), ["lookup", "keys", "open", "take", "release", "send_begin", "send_result", "answer"].map((n) => `ask_ledger_${n}`));
+  assert.ok(result.tools.every((t) => t.inputSchema.additionalProperties === false));
+  for (const n of ["handover", "key_add", "purge_test"]) assert.equal((await call(n)).kind, "unknown_tool");
+  process.env.ASK_LEDGER_MCP_DISABLE = "1";
+  assert.equal((await send({ jsonrpc: "2.0", id: 1, method: "tools/list" })).status, 503);
+  assert.equal(calls.length, 0);
+});
+
+test("照会→担当→送信権→結果→回答→前の答え。担当は鍵からジュゲムに決まる", async () => {
+  const l = await call("lookup", KEY);
+  assert.deepEqual([l.isError, l.action, l.may_send, l.is_test], [false, "ask_ok", false, true]);
+  const t = await call("take", takeArgs());
+  assert.deepEqual([t.isError, t.holder, t.may_send], [false, "jugemu", false]);
+  assert.equal((await call("take", takeArgs())).kind, "duplicate_request");
+  const other = await call("take", takeArgs("r2"));
+  assert.deepEqual([other.isError, other.action, other.instruction], [true, "wait", "聞かずに待つ"]);
+  assert.equal((await call("open")).items[0].ask_id, t.ask_id);
+  const begin = { ask_id: t.ask_id, kind: "first", dest: "test_sink" };
+  const b = await call("send_begin", begin);
+  assert.deepEqual([b.isError, b.may_send], [false, true]);
+  const again = await call("send_begin", begin);
+  assert.deepEqual([again.isError, again.may_send, again.kind], [true, false, "send_open"]);
+  assert.equal((await call("send_result", { send_id: b.send_id, result: "sent", place_ref: "sink:1" })).status, "asked");
+  const answer = { ask_id: t.ask_id, outcome: "answered", summary: "進めてよい", ref: "sink:2" };
+  assert.equal((await call("answer", answer)).kind, "until_required_within_90_days");
+  assert.equal((await call("answer", { ...answer, valid_until: new Date(Date.now() + 864e5).toISOString() })).isError, false);
+  const last = await call("lookup", KEY);
+  assert.deepEqual([last.action, last.answer_summary], ["use_previous", "進めてよい"]);
+  // ask_direct 以外は呼ばず、service_role も渡さない
+  assert.deepEqual([...new Set(calls.map((c) => c.url))], ["https://example.test/rest/v1/rpc/ask_direct"]);
+  assert.ok(calls.every((c) => !("Authorization" in c.init.headers) && c.init.redirect === "error"));
+});
+
+test("担当を返せる・keys が読める", async () => {
+  const { ask_id } = await call("take", takeArgs());
+  assert.equal((await call("release", { ask_id })).kind, "released");
+  assert.ok((await call("keys")).items.some((k) => k.kind === "theme" && k.code === "zz_theme"));
+});
+
+test("名乗り・余計な項目・形の違う値は台帳を呼ぶ前に断り、値を返さない", async () => {
+  const bad = [
+    ["take", { ...takeArgs(), agent: "taisa" }], ["lookup", { ...KEY, is_test: false }], ["lookup", { ...KEY, expect_test: false }],
+    ["lookup", { theme: "zz_theme" }], ["lookup", { ...KEY, theme: "秘密の値" }], ["take", { ...takeArgs(), summary: "あ".repeat(201) }],
+    ["take", { ...takeArgs(), answer_due_at: "2026-12-28T09:00:00" }], ["send_begin", { ask_id: "1", kind: "first", dest: "x" }],
+    ["send_begin", { ask_id: 1, kind: "third", dest: "x" }], ["release", { ask_id: 0 }],
+  ];
+  for (const [n, a] of bad) {
+    const r = await call(n, a);
+    assert.deepEqual([r.isError, r.kind, r.may_send], [true, "invalid_arguments", false], n);
+    assert.ok(!JSON.stringify(r).includes("秘密の値"));
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("別の AI の鍵を取り違えて入れたら、書く前に止まる", async () => {
+  process.env.ASK_LEDGER_TOKEN_JUGEMU = TOK.banto;
+  assert.equal((await call("take", takeArgs())).kind, "ledger_unreadable");
+  assert.equal((await db.query("select count(*)::int n from public.ask_ledger")).rows[0].n, 0);
+});
+
+test("試しの鍵のまま本番の設定にすると止まる", async () => {
+  process.env.ASK_LEDGER_MCP_LIVE = "1";
+  assert.equal((await call("lookup", KEY)).kind, "ledger_unreadable");
+});
+
+test("読めない・形が違う時は聞いてよいと返さず、鍵も出さない", async () => {
+  const okOpen = { ok: true, me: "jugemu", items: [], is_test: true };
+  // 持ち主の確認は通し、その次の返事だけを壊す
+  const then = (fn) => async (_u, init) => (JSON.parse(init.body).p_op === "open" ? Response.json(okOpen) : fn());
+  const broken = [
+    () => Response.json({ ok: true, action: "ask_ok", is_test: true }, { status: 500 }),
+    () => Response.json({ ok: true, action: "ask_ok", is_test: true }, { status: 201 }),
+    () => { throw new Error(`fetch failed ${TOK.jugemu}`); },
+    () => new Response("<html>", { status: 200 }),
+    () => Response.json([]), () => Response.json(null),
+    () => Response.json({ ok: "true", action: "ask_ok", is_test: true }),
+    () => Response.json({ ok: true, action: "ask_ok" }),
+    () => Response.json({ ok: true, action: "ask_ok", is_test: false }),
+    () => Response.json({ ok: true, action: "maybe", is_test: true }),
+  ];
+  for (const fn of broken) {
+    const r = await call("lookup", KEY, { fetcher: then(fn) });
+    assert.deepEqual([r.isError, r.ok, r.kind, r.may_send, r.action], [true, false, "ledger_unreadable", false, undefined]);
+    assert.ok(!JSON.stringify(r).includes(TOK.jugemu));
+  }
+  const s = await call("send_begin", { ask_id: 1, kind: "first", dest: "x" }, { fetcher: then(() => Response.json({ ok: true, kind: "other", is_test: true })) });
+  assert.deepEqual([s.isError, s.may_send], [true, false]);
+  delete process.env.ASK_LEDGER_TOKEN_JUGEMU;
+  assert.equal((await call("lookup", KEY)).kind, "ledger_unreadable");
+});
+
+test("1分あたりの上限を超えたら止まる", async () => {
+  for (let i = 0; i < PER_MINUTE; i++) assert.equal((await call("keys")).isError, false);
+  const n = calls.length;
+  const r = await call("lookup", KEY);
+  assert.deepEqual([r.isError, r.kind, r.may_send], [true, "rate_limited", false]);
+  assert.equal(calls.length, n);
+});
+
+test("壊れた JSON-RPC・id の無い呼び出しでは何も動かない", async () => {
+  for (const b of ["{", "null", "[]", '{"jsonrpc":"2.0"}']) assert.equal((await send(b)).status, 400);
+  assert.equal((await send("x".repeat(17 * 1024))).status, 413);
+  const note = await send({ jsonrpc: "2.0", method: "tools/call", params: { name: "ask_ledger_take", arguments: takeArgs() } });
+  assert.equal(note.status, 202);
+  assert.equal(calls.length, 0);
+  assert.equal((await (await send({ jsonrpc: "2.0", id: 1, method: "initialize" })).json()).result.serverInfo.name, "jarvis-ask-ledger");
+  assert.equal((await (await send({ jsonrpc: "2.0", id: 1, method: "resources/list" })).json()).error.code, -32601);
+});
+
+test("ツールの項目は migration の許可一覧と同じ", () => {
+  const sql = mig("20261227_ask_ledger_direct.sql");
+  for (const t of Object.values(TOOLS)) {
+    const [, list] = sql.match(new RegExp(`when '${t.op}' then array\\[([^\\]]*)\\]`));
+    assert.deepEqual(Object.keys(t.fields).sort(), [...list.matchAll(/'(\w+)'/g)].map((m) => m[1]).sort(), t.op);
+  }
+});
