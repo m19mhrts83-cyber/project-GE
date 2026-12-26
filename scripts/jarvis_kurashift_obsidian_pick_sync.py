@@ -270,7 +270,11 @@ def parse_s3_file(path: Path) -> dict[str, Any] | None:
 
     # Hearing questions
     questions: list[str] = []
-    h_m = re.search(r"## ヒアリング確認リスト\n+(.*?)(?=\n##|\Z)", body, re.DOTALL)
+    # 見出しは「## ヒアリング確認リスト」「## …（宛先などの但し書き）」「-[ヒアリング確認リスト]」「## -[…]」の形がある
+    h_m = re.search(
+        r"^(?:##[ \t]*(?:-\[)?|-\[)ヒアリング確認リスト[^\n]*\n(.*?)(?=^##|^-\[|^判定:|\Z)",
+        body, re.DOTALL | re.MULTILINE,
+    )
     if h_m:
         for q in re.findall(r"^\d+\.\s*(.*?)$", h_m.group(1), re.MULTILINE):
             q_clean = q.strip()
