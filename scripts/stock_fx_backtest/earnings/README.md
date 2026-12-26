@@ -16,7 +16,7 @@ python -m stock_fx_backtest.earnings --universe ~/.jarvis_state/earnings_db/univ
 python -m unittest discover -s stock_fx_backtest/tests -t . -v
 ```
 
-取得はSECだけで鍵不要。`sec-import --company <ID>` で限定する。通常は保存済みHTTPレスポンスを再利用し、再取得は明示的な `--refresh`。直列1秒1件、タイムアウト40秒、429/一時的なサーバエラーは最大3試行。403は回避しない。User-AgentはEarningsResearch/0.3とSEC_CONTACT_EMAIL（設定時）の組で、連絡先値はSEC宛てだけに送る。[SEC API仕様](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)と[取得ルール](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)（確認2026-12-14）。EDINET/J-Quantsは接続未実装。必要なら登録の了承を別途得る。
+SECの取得は鍵不要。`sec-import --company <ID>` で限定する。通常は保存済みHTTPレスポンスを再利用し、再取得は明示的な `--refresh`。直列1秒1件、タイムアウト40秒、429/一時的なサーバエラーは最大3試行。403は回避しない。User-AgentはEarningsResearch/0.3とSEC_CONTACT_EMAIL（設定時）の組で、連絡先値はSEC宛てだけに送る。[SEC API仕様](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)と[取得ルール](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)（確認2026-12-14）。EDINETは承認済みの別モジュールで接続する。J-Quantsは未接続で、登録の了承を別途得る。
 
 ## 非公開の対象設定
 
@@ -121,3 +121,5 @@ Macがログイン中に実行するLaunchAgent。スリープ/電源断中は�
 SEC連絡先は環境変数 `SEC_CONTACT_EMAIL` を優先し、未設定なら指定の非公開secrets-fileの同名項目だけを読む。本人が値を設定し、プログラムは作成しない。User-Agentの連絡先はSECホスト（sec.gov / www.sec.gov / data.sec.gov）のみに送る。外部ホストへのリダイレクトを遮断し、応答に値が含まれた場合は保存を拒否する。ログ・DB・原文・報告・PRへ値やヘッダーを書かず、状態は連絡先あり/なしのみ。未設定時も提出JSON・他サイト・採点は継続し、Archives原文は `pending / sec_contact_unset`（保留・連絡先未設定）にする。SECホストをまたいでも同一クライアント内で1.05秒に1要求以下。
 
 日次元の取得経路（2026-12-26）: FREDのキー不要CSVは、Python TLS経路で継続タイムアウトしたMacに合わせ、システムcurlで取得する。同じ公式DEXJPUS系列を使い、curl設定ファイルは読まず、認証ヘッダー・リダイレクト・無制限再試行は使わない。35秒・20MBで制限し、直近28日以内かつ未来でない観測日を検証する。curlが無い/失敗した場合も他項目は継続する。IRページのHTTP403は配信側の取得制限として `pending / official_ir_access_restricted_403` を残し、取得成功や数値0と扱わない。許可のないアクセス回避は行わない。対象の公式ページURLは非公開設定で管理する。
+
+EDINET v2の原文/XBRL/日次検知は [EDINET.md](EDINET.md)。取得対象とミラー設定は非公開の設定を使う。
