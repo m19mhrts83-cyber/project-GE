@@ -1,28 +1,30 @@
-# SQLite → Supabase ミラー（適用前）
+# SQLite → Supabase ミラー（適用済み）
 
-SQLiteを正本に残す。SQL・設定・コードのレビューを006へ返し、大佐の適用可否が来るまでは、本番スキーマ/API/権限/launchdを変更しない。ここまでの実装は既定で無効。既存の夜間バックアップActionsには触れない。
+SQLiteを正本に残す。001とAPI設定は2026-12-26に本番へ適用済みで、初回の全件コピーと件数照合も済んでいる。写しは毎朝10:30の日次に組み込んである。001は再適用しない。本番スキーマ/API/権限/launchdを今後変える時は、変更ごとに大佐の可否を得る。コードの既定は無効のままで、非公開設定で有効にした環境だけが送る。既存の夜間バックアップActionsには触れない。
 
-## 適用前に渡す物
+## 適用した物
 
 - [001_mirror.sql](sql/001_mirror.sql): 新しいearningsだけに24表、証拠保護トリガー関数、2ビュー、索引、RLSと権限。新規schema専用で、既にearningsがあれば安全側で失敗する。既存schemaを上書きしない。
 - [002_verify.sql](sql/002_verify.sql): 適用後の権限/RLSの読取検査。
-- API設定: 組織Kamiooya（Pro）の **jarvis-dashboard** を確認し、Data APIのExposed schemasの**既存の一覧を維持したままearningsを1つ追加**する。他の公開schema・検索パス・DB/ロールは変更しない。kamiooya-qa-tokyoには接続しない。
+- API設定: 組織Kamiooya（Pro）の **jarvis-dashboard** で、Data APIのExposed schemasの**既存の一覧を維持したままearningsを1つ追加**した。他の公開schema・検索パス・DB/ロールは変更しない。kamiooya-qa-tokyoには接続しない。
 - 公式[カスタムschema手順](https://supabase.com/docs/guides/api/using-custom-schemas)（2026-12-26確認）とは異なり、anon/authenticatedへGRANTしない。全24表にENABLE/FORCE RLS、ポリシーなし。schema/table/view/functionのPUBLIC/anon/authenticated権限を明示的に剥がし、service_roleだけに必要なSELECT/INSERT/UPDATE/EXECUTEを付ける。DELETEは付けない。ビューはsecurity_invoker=true、関数もSECURITY INVOKER。
 
 本番適用を自動実行するコードはない。SQL Editorなどの管理操作は別途承認された人/担当が行う。直接Postgresの接続文字列、BANTO_SUPABASE_WRITE_TOKEN、SUPABASE_ACCESS_TOKENを使わない。CIのPostgres接続先はlocalhostの架空DBのみ。
 
-## 許可後の設定と順序
+## 設定と順序（適用時の手順。別の環境へ入れ直す時の控え）
 
-1. 対象プロジェクト名・組織・refと既存のExposed schemasを担当者が画面で照合し、変更前一覧を非公開に控える。現時点では実プロジェクトの設定を読んでいない。
+現在の本番では1〜5を実施済み。以下は繰り返さない。
+
+1. 対象プロジェクト名・組織・refと既存のExposed schemasを担当者が画面で照合し、変更前一覧を非公開に控える。
 2. 001を承認された手順で適用し、earningsをAPIへ追加、002で検査する。anon/authenticatedでテーブル/ビュー/RPCへ到達できないことをRESTでも確認する。
-3. `requirements-mirror.txt` を既存の永続Pythonへ追加する。既存日次venvへのインストールとruntime再登録は適用承認後に行う。
+3. `requirements-mirror.txt` を既存の永続Pythonへ追加する。日次venvへのインストールとruntime再登録には承認が要る（本番は2026-12-26に実施済み）。
 4. 非公開 `daily_sources.private.json` に次を追加する。expected_project_refには担当者が承認済みの実refを入れる。公開の見本値のままでは実プロジェクトへ送れない。
 
 ```json
 {"supabase_mirror":{"enabled":false,"approval_ref":"approval-record-reference","expected_project_ref":"fictionalproject"}}
 ```
 
-有効化は承認後にenabled=trueへ変更。資格情報は環境優先、なければ指定の非公開secrets-fileの **JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY / JARVIS_SUPABASE_PROJECT_REF** だけを読む。URLホスト/ref/expected_project_refの一致とservice roleの鍵の形を確認する。環境名の値や接続先をログに出さない。対象名/refの対応は管理画面での人の照合が必要。
+見本は無効の状態。有効化は承認後にenabled=trueへ変更する（本番は有効）。資格情報は環境優先、なければ指定の非公開secrets-fileの **JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY / JARVIS_SUPABASE_PROJECT_REF** だけを読む。URLホスト/ref/expected_project_refの一致とservice roleの鍵の形を確認する。環境名の値や接続先をログに出さない。対象名/refの対応は管理画面での人の照合が必要。
 
 5. ローカルdry-run → 初回copy → RESTの件数/参照試験 → 許可されたruntime更新の順で進む。コマンドはscriptsを作業ディレクトリとし、出力は非公開だけへ保存する。
 
@@ -61,4 +63,4 @@ PYTHONPATH=. python -m stock_fx_backtest.earnings.mirror review \
 
 障害時はenabled=falseに戻せばSQLiteだけへ記録する。承認前のコードへlaunchd runtimeを戻す手順はscheduleのREADMEを使う。APIからearningsだけを外す場合は事前に控えた一覧へ戻し、データは削除しない。既存publicや夜間の予備を変更しない。
 
-再取得できる財務/価格履歴と、再現できない「その日に何を取得・採点していたか」は別。daily_attempts/daily_observations/scorecards/資料版・取得時刻を予備から一律除外する案は推さない。SQLite+原文を安全に保存し、再取得手順は補助として残す。外部元から取り直した値に元の取得時刻を付け戻さない。容量試算と残課題は非公開の適用前REPORTで渡す。
+再取得できる財務/価格履歴と、再現できない「その日に何を取得・採点していたか」は別。daily_attempts/daily_observations/scorecards/資料版・取得時刻を予備から一律除外する案は推さない。SQLite+原文を安全に保存し、再取得手順は補助として残す。外部元から取り直した値に元の取得時刻を付け戻さない。容量試算と残課題は非公開のREPORTに置く。

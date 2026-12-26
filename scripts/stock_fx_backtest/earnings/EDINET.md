@@ -31,7 +31,7 @@ PYTHONPATH=. python -m stock_fx_backtest.earnings.edinet \
 
 日次要約にはEDINETの新提出件数と会社別取得状態を出す。取得できる公式IRページの更新検知は継続する。IRが保留/失敗の場合だけ、EDINETの原文が取得できれば代替取得として成功を記録する。これは有報/半期であり、決算短信や会社予想の更新を取得したこととは同じにしない。
 
-新しい表は作らず、既存のfilings/financials/daily_announcements/日次観測・全試行/source_policiesを使い、承認済みのSupabaseミラーへ載せる。001の再適用・RLS変更は不要。原文バイナリは従来どおり手元、Supabaseには参照と取得した数字・出所・版を写す。10:30のruntime反映は試験後に行う。
+新しい表は作らず、既存のfilings/financials/daily_announcements/日次観測・全試行/source_policiesを使い、承認済みのSupabaseミラーへ載せる。001の再適用・RLS変更は不要。原文バイナリは従来どおり手元、Supabaseには参照と取得した数字・出所・版を写す。10:30のruntimeへは2026-12-27に反映済み。
 
 ## 全社展開の準備
 
