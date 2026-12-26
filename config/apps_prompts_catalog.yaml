@@ -2,7 +2,7 @@
 # ダッシュボード表示は apps/jarvis-dashboard/data/apps_prompts_catalog.json と同期すること
 
 version: 1
-updated: "2026-11-07"
+updated: "2026-12-27"
 
 items:
   - id: loopware-312-313
@@ -12,6 +12,14 @@ items:
     note: "別アプリ apps/loopware。判断ログ→Supabase。ダッシュは外部リンクのみ。iPhoneはChrome"
     tags: [ループウェア, 312, 313, Todoist]
     internal: false
+
+  - id: slide-maker-local
+    kind: app
+    title: スライド作り（この Mac で開く）
+    url: "http://127.0.0.1:8790/"
+    note: "常駐している Mac のブラウザ専用。iPhone やほかの PC からは開けない。資料は Mac の中だけに置く"
+    tags: [スライド, Mac専用]
+    internal: true
 
   - id: purchase-compare
     kind: app
