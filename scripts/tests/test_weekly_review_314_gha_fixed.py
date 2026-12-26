@@ -1,0 +1,71 @@
+"""314 週次: 直った PR の失敗を数えない・赤の理由を先頭に出す（2026-12-26 アイテム589。ネットワーク不要）。"""
+import json
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import jarvis_red_streaks as rs  # noqa: E402
+import jarvis_weekly_review_314 as wr  # noqa: E402
+
+
+def run(i, at, *, wf="PR Checks", event="pull_request", branch="b"):
+    return {"databaseId": i, "workflowName": wf, "createdAt": at, "event": event, "headBranch": branch}
+
+
+class FixedPrFailureTest(unittest.TestCase):
+    def left(self, failed, passed):
+        rows, n = wr.drop_fixed_pr_failures(failed, lambda b: [r for r in passed if r["headBranch"] == b])
+        self.assertEqual(n, len(failed) - len(rows))
+        return [r["databaseId"] for r in rows]
+
+    def test_only_later_success_of_same_check_counts(self):
+        f = [run(1, "2026-12-17T00:04:35Z")]
+        self.assertEqual(self.left(f, [run(2, "2026-12-17T00:06:09Z")]), [])
+        self.assertEqual(self.left(f, []), [1])
+        self.assertEqual(self.left(f, [run(2, "2026-12-17T00:01:00Z")]), [1])  # 通った後に壊れた
+        self.assertEqual(self.left(f, [run(2, "2026-12-17T00:06:09Z", wf="Public guard")]), [1])
+        self.assertEqual(self.left(f, [run(2, "2026-12-17T00:06:09Z", branch="other")]), [1])
+
+    def test_main_and_schedule_failures_stay(self):
+        f = [run(1, "2026-12-20T00:00:00Z", event="schedule", branch="main"),
+             run(2, "2026-12-20T00:00:00Z", event="workflow_dispatch", branch="main")]
+        ok = [run(3, "2026-12-21T00:00:00Z", event="schedule", branch="main")]
+        self.assertEqual(self.left(f, ok), [1, 2])
+
+    def test_unreadable_branch_keeps_failure(self):
+        def boom(_):
+            raise RuntimeError("gh")
+        rows, n = wr.drop_fixed_pr_failures([run(1, "2026-12-20T00:00:00Z")], boom)
+        self.assertEqual((len(rows), n), (1, 0))
+
+    def test_collect_reads_failures_and_schedule_separately(self):
+        def fake(cmd, **_):
+            if cmd[1] == "workflow":
+                return "[]"
+            if "schedule" in cmd:
+                return json.dumps([run(9, "2026-12-20T00:00:00Z", event="schedule", branch="main")])
+            if "failure" in cmd:
+                return json.dumps([run(1, "2026-12-20T00:00:00Z"), run(2, "2026-12-20T00:00:00Z", branch="c")])
+            return json.dumps([run(3, "2026-12-20T00:05:00Z")] if cmd[-1] == "b" else [])
+        with mock.patch.object(wr, "_run", side_effect=fake):
+            g = wr.collect_gha(datetime(2026, 12, 19, tzinfo=timezone.utc))
+        self.assertEqual(g["failures"], [{"workflow": "PR Checks", "count": 1, "sample_run_id": 2}])
+        self.assertEqual((g["runs"], g["fixed_pr_failures"]), (1, 1))
+
+
+class RedReasonFirstTest(unittest.TestCase):
+    def test_card_value_is_the_red_reason(self):
+        facts = {"flags": ["時刻ずれ: 22 本", *[f"繰り返しエラー: {i}" for i in range(6)], "テスト失敗: test_x.py"],
+                 "commits": {"count": 1}, "activity": []}
+        text = wr.slack_text(facts)
+        head, rest = text.split("\n", 1)
+        obs = rs.parse_message(f"{head}\n判定: 🔴 要対応\n{rest}")
+        self.assertEqual([(o.color, o.line) for o in obs], [("red", "テスト失敗: test_x.py")])
+
+
+if __name__ == "__main__":
+    unittest.main()
