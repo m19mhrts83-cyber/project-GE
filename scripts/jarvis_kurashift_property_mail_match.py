@@ -1287,10 +1287,11 @@ def build_fingerprint_index(
 ) -> dict[str, str]:
     """既存 deals の property_fingerprint（未設定は算出）→ deal id。重複マージ済み敗者は除く。
 
+    価格の直しの前に付いた指紋は、今の価格に読み替えて引く（current_fingerprint・アイテム613）。
     tp_index を渡すと、題名＋値段 → [(時刻, deal id)] も同じ1回の読み出しで詰める
     （url: と tp: で指紋が食い違う同一物件を拾う予備の突き合わせ用）。
     """
-    from jarvis_kurashift_re_deal_dedupe_merge import deal_fingerprint, fetch_all_deals
+    from jarvis_kurashift_re_deal_dedupe_merge import current_fingerprint, fetch_all_deals
 
     index: dict[str, str] = {}
     for d in fetch_all_deals(sb):
@@ -1301,7 +1302,7 @@ def build_fingerprint_index(
             k = title_price_key(d)
             if k:
                 tp_index.setdefault(k, []).append((_deal_time(d), str(d.get("id"))))
-        fp = deal_fingerprint(d)
+        fp = current_fingerprint(d)
         if fp.startswith("id:"):
             continue
         index.setdefault(fp, str(d.get("id")))

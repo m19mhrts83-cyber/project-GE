@@ -135,5 +135,49 @@ class TitlePriceFallbackTest(unittest.TestCase):
         self.assertEqual(sj["duplicate_sources"], ["mail_admin"])
 
 
+class ReparsedPriceFingerprintTest(unittest.TestCase):
+    """価格の桁落ちを直した行（price_man_reparse の印）の指紋が、直す前の価格のまま残る件（アイテム613）。"""
+
+    TITLE = "架空市 テスト町 戸建"
+
+    def _stale(self, **over):
+        return {"id": "old", "title": self.TITLE, "price_man": 1090, "area": "架空市", "source": "mail_estate",
+                "status": "viewing", "first_seen_at": "2026-10-01T00:00:00+00:00",
+                "property_fingerprint": "tp:架空市テスト町戸建|90|架空市",
+                "summary_json": {"price_man_reparse": {"old": 90, "new": 1090}}, **over}
+
+    def _new(self, price=1090):
+        return _row("mail_admin", area="架空市", title=self.TITLE, price=price, first_seen="2026-12-25T00:00:00+00:00")
+
+    def _index(self, mod, *deals):
+        with mock.patch("jarvis_kurashift_re_deal_dedupe_merge.fetch_all_deals", return_value=list(deals)):
+            return mod(object())
+
+    def test_new_mail_hits_reparsed_row_months_later(self):
+        idx = self._index(m.build_fingerprint_index, self._stale())
+        self.assertEqual(idx.get(m.row_fingerprint(self._new())), "old")
+        # 桁落ちの価格では当てない（本当にその価格の別物件を巻き込まない）
+        self.assertNotIn(m.row_fingerprint(self._new(price=90)), idx)
+
+    def test_row_without_marker_keeps_stored(self):
+        # 印の無い行（値下げ等で price_man だけ動いた行）は保存値のまま
+        d = self._stale(summary_json={})
+        self.assertEqual(list(self._index(m.build_fingerprint_index, d)), [d["property_fingerprint"]])
+
+    def test_url_fingerprint_and_missing_price_untouched(self):
+        import jarvis_kurashift_re_deal_dedupe_merge as dm
+
+        for over in ({"property_fingerprint": "url:example.com/p/1"}, {"price_man": None}):
+            d = self._stale(**over)
+            self.assertEqual(dm.current_fingerprint(d), d["property_fingerprint"])
+
+    def test_117_index_finds_by_both(self):
+        import jarvis_property_research_117 as r
+
+        idx = self._index(r.fingerprint_index, self._stale())
+        self.assertEqual(idx.get(m.row_fingerprint(self._new())), "old")
+        self.assertEqual(idx.get(self._stale()["property_fingerprint"]), "old")
+
+
 if __name__ == "__main__":
     unittest.main()

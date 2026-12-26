@@ -846,7 +846,11 @@ def fingerprint_index(sb: Any) -> dict[str, str]:
 
     保存済みの property_fingerprint を優先し、無い行は同じ関数で算出。重複統合で負けた行（duplicate_of）は除く。
     """
-    from jarvis_kurashift_re_deal_dedupe_merge import deal_fingerprint, fetch_all_deals
+    from jarvis_kurashift_re_deal_dedupe_merge import (
+        current_fingerprint,
+        deal_fingerprint,
+        fetch_all_deals,
+    )
 
     index: dict[str, str] = {}
     for d in fetch_all_deals(sb):
@@ -857,6 +861,8 @@ def fingerprint_index(sb: Any) -> dict[str, str]:
         if fp.startswith("id:"):
             continue
         index.setdefault(fp, str(d.get("id")))
+        # 価格の直しの前に付いた指紋の行は、今の価格の指紋でも引けるようにする（アイテム613）
+        index.setdefault(current_fingerprint(d), str(d.get("id")))
     return index
 
 

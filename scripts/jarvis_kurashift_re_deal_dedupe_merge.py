@@ -151,6 +151,25 @@ def deal_fingerprint(deal: dict[str, Any]) -> str:
     return f"id:{deal.get('id')}"
 
 
+def current_fingerprint(deal: dict[str, Any]) -> str:
+    """取込の突き合わせ用の指紋。保存値の価格が、価格の直しの前のままなら今の price_man に読み替える。
+
+    jarvis_kurashift_price_man_reparse.py（2026-12-11）は price_man だけを直し、保存済みの
+    property_fingerprint は桁落ちの価格のまま残した。保存値を優先する deal_fingerprint だと、
+    同じ物件の新しいメールが当たらず二重に入る（アイテム613）。
+    直しの印（summary_json.price_man_reparse）がある tp: の行だけが対象。保存値は書き換えない
+    （114 の判定記録・問合せの督促が保存値を鍵にしているため、deal_fingerprint も変えない）。
+    """
+    fp = deal_fingerprint(deal)
+    if not fp.startswith("tp:") or not sj_of(deal).get("price_man_reparse"):
+        return fp
+    parts = fp.rsplit("|", 2)
+    price = price_key(deal.get("price_man"))
+    if len(parts) != 3 or not parts[1].isdigit() or not price:
+        return fp
+    return f"{parts[0]}|{price}|{parts[2]}"
+
+
 def classify_channel(deal: dict[str, Any]) -> str:
     try:
         from jarvis_kurashift_re_inquiry_channel import classify_inquiry_channel
