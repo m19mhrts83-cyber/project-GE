@@ -366,6 +366,28 @@ def source_recoveries(events: list[Event], now: datetime) -> list[Event]:
     return [e for e in found if e]
 
 
+# 成功も失敗も自分で Slack に出す信号。314 週次の「失敗 2/3 回」は週内の失敗の数の写しで、新しい失敗ではない。
+# 自分の 🟢 が最新なのに、その写しで翌土曜に新しい赤が始まっていた（715・2026-12-26 アイテム589）。
+# 失敗を自分で投稿しない社員をここに足すと、本当の失敗を隠すので足さない。
+SELF_REPORTING = {"715 家族会議週次"}
+TALLY_COPY = re.compile(r"^失敗 \d+/\d+ 回")
+
+
+def settle_copies(events: list[Event]) -> int:
+    """🟢 の後に来た「失敗 n/m 回」の写しを ⚪ に変える（最新の本人の投稿が 🟢 の時だけ）。変えた数を返す。"""
+    last: dict[str, str] = {}
+    n = 0
+    for e in sorted(events, key=lambda e: float(e.ts)):
+        if e.key not in SELF_REPORTING:
+            continue
+        if TALLY_COPY.match(e.line):
+            if e.color == "red" and last.get(e.key) == "green":
+                e.color, n = "white", n + 1
+            continue
+        last[e.key] = e.color
+    return n
+
+
 def event_row(e: Event) -> dict[str, Any]:
     return {
         "signal_key": e.key, "signal_id": signal_id(e.key), "ts": e.ts, "day": e.day.isoformat(), "color": e.color,
@@ -697,6 +719,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
             msgs[ch] = []
     names = {}
     pairs = events_from_slack(msgs, names)
+    settle_copies([ev for ev, _ in pairs])
     red_keys = {ev.key for ev, _ in pairs if ev.color == "red"}
     known: set[str] = set()
     open_keys: set[str] = set()

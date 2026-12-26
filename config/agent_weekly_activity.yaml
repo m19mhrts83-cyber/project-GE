@@ -19,6 +19,7 @@
 #               items_regex: 報告本文から件数を拾う（1つ目のグループ）
 #   log_blocks: 追記型ログを「======== 日時 ========」の区切りで1回ずつ数える（~/Library/Logs からの相対）
 #   log_files:  1回1ファイルのログ（ファイル名の日時で週を判定）
+#               ok_regex: 成功の印。失敗の後の最後の回にこれがあり、予定の回数ぶん成功していれば 🔴 でなく 🟡（直っている）
 #   files:      リポジトリ内の成果物ファイル（ファイル名の日時で週を判定）
 #   （log_blocks の retry_regex: 処理できず次回へ回した回 ＝ 詰まり）
 #   output_files: 1件1ファイルの成果物で件数・OK/NG を数え直す（JSON の result_field）
@@ -105,6 +106,7 @@ agents:
       dir: friday_family_meeting_weekly
       pattern: 'run_(\d{8}_\d{6})\.log$'
       fail_regex: '# end exit=[1-9]'
+      ok_regex: '^# done page='  # Notion へ入れ終えた回だけ（「retry 不要」の exit=0 は成功に数えない）
     expected_per_week: 1
   "814":
     files:
