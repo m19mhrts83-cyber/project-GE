@@ -33,6 +33,7 @@ const NEXT_VALUE = new RegExp(String.raw`^[ \t]*["'「『]?(?<value>${VALUE})["'
 const INTRO = new RegExp(String.raw`^${PREFIX}(?:(?:以下|下記|次).{0,24}|(?:as follows|below))?[。.:： \t]*$`, "i");
 const REVERSE_VALUE = new RegExp(String.raw`(?<![A-Za-z0-9０-９/.\-])(?<value>[0-9０-９]+(?:[ \t　]+[0-9０-９]+)*)[ \t　]*(?:が|は)[ \t　]*$`);
 const DATE = /^[0-9０-９]{1,4}[/.-][0-9０-９]{1,2}(?:[/.-][0-9０-９]{1,4})?\.?$/;
+const NUMBER_UNIT = /^[ \t　]*[月年日時分秒件円桁]/;
 const PROSE = new Set(["is", "are", "will", "be", "sent", "send", "separately", "provided", "available", "the", "as", "follows", "below", "please"]);
 
 function secretKind(label: string): string {
@@ -71,10 +72,10 @@ export function redactCredentials(text: string): string {
       const token = value?.groups?.value;
       pending = null;
       const before = REVERSE_VALUE.exec(line.slice(0, label.index));
-      if (before?.groups?.value && !replacements.some(r => r.start < before.index + before.groups!.value.length && before.index < r.end)) {
+      if (before?.groups?.value && /^(?:です|になります|として使|としてご利用)/.test(tail) && !replacements.some(r => r.start < before.index + before.groups!.value.length && before.index < r.end)) {
         replacements.push({start: before.index, end: before.index + before.groups.value.length, kind});
       }
-      if (value && token && !DATE.test(token) && (!PROSE.has(token.toLowerCase().replace(/\.$/, "")) || /[:：="'「『]/.test(value[0].slice(0, -token.length)))) {
+      if (value && token && !DATE.test(token) && !(/^[0-9０-９ \t　]+$/.test(token) && NUMBER_UNIT.test(tail.slice(value[0].length))) && (!PROSE.has(token.toLowerCase().replace(/\.$/, "")) || /[:：="'「『]/.test(value[0].slice(0, -token.length)))) {
         const start = after + value[0].length - token.length;
         replacements.push({start, end: start + token.length - Number(token.endsWith(".")), kind});
       } else if (INTRO.test(tail)) {

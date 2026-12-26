@@ -16,6 +16,7 @@ _NEXT_VALUE = re.compile(r"[ \t]*[\"'「『]?(?P<value>" + _VALUE + r")[\"'」�
 _INTRO = re.compile(_PREFIX + r"(?:(?:以下|下記|次).{0,24}|(?:as follows|below))?[。.:： \t]*", re.I)
 _REVERSE_VALUE = re.compile(r"(?<![A-Za-z0-9０-９/.\-])(?P<value>[0-9０-９]+(?:[ \t　]+[0-9０-９]+)*)[ \t　]*(?:が|は)[ \t　]*$")
 _DATE = re.compile(r"[0-9０-９]{1,4}[/.-][0-9０-９]{1,2}(?:[/.-][0-9０-９]{1,4})?\.?$")
+_NUMBER_UNIT = re.compile(r"^[ \t　]*[月年日時分秒件円桁]")
 _PROSE = {"is", "are", "will", "be", "sent", "send", "separately", "provided", "available", "the", "as", "follows", "below", "please"}
 
 
@@ -52,9 +53,9 @@ def redact_credentials(text: str) -> str:
             value = _INLINE_VALUE.match(tail)
             pending = None
             before = _REVERSE_VALUE.search(line[:label.start()])
-            if before and not any(a < before.end("value") and before.start("value") < b for a, b, _ in replacements):
+            if before and re.match(r"^(?:です|になります|として使|としてご利用)", tail) and not any(a < before.end("value") and before.start("value") < b for a, b, _ in replacements):
                 replacements.append((before.start("value"), before.end("value"), kind))
-            if value and not _DATE.fullmatch(value.group("value")) and (value.group("value").lower().rstrip(".") not in _PROSE or re.search(r"[:：=\"'「『]", tail[:value.start("value")])):
+            if value and not _DATE.fullmatch(value.group("value")) and not (re.fullmatch(r"[0-9０-９ \t　]+", value.group("value")) and _NUMBER_UNIT.match(tail[value.end("value"):])) and (value.group("value").lower().rstrip(".") not in _PROSE or re.search(r"[:：=\"'「『]", tail[:value.start("value")])):
                 value_end = value.end("value") - int(value.group("value").endswith("."))
                 replacements.append((label.end() + value.start("value"), label.end() + value_end, kind))
             elif _INTRO.fullmatch(tail):
