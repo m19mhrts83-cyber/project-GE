@@ -75,6 +75,30 @@ class ParseTest(unittest.TestCase):
         finally:
             h._rest = real
 
+    def test_pass_row(self):
+        calls, stages = [], []
+        real, real_stage = h._rest, h.set_stage
+        h._rest = lambda method, table, params, body=None, **kw: calls.append(body)
+        h.set_stage = lambda deal_id, to, **kw: stages.append(to)
+        try:
+            deal = {"id": "d1", "status": "viewing", "stage": "inquiry", "inquiry_status": "has_reply",
+                    "summary_json": {"inquiry_status": "awaiting_reply", "keep": 1}}
+            kw = {"by": "記録係", "at": "2026-01-02T01:00:00+00:00"}
+            self.assertFalse(h.pass_row(deal, dry_run=True, **kw)["applied"])
+            self.assertEqual((calls, stages), ([], []))
+            h.pass_row(deal, dry_run=False, **kw)
+            self.assertEqual(calls[0]["status"], "passed")
+            self.assertNotIn("inquiry_status", calls[0])
+            self.assertEqual(calls[0]["summary_json"]["inquiry_status"], "has_reply")
+            self.assertEqual(calls[0]["summary_json"]["property_gate"]["decision"], "no")
+            self.assertEqual(calls[0]["summary_json"]["keep"], 1)
+            self.assertEqual(stages, ["passed"])
+            waiting = {**deal, "inquiry_status": "awaiting_reply"}
+            self.assertEqual(h.pass_row(waiting, dry_run=False, **kw)["after"]["summary_json.inquiry_status"], "none")
+            self.assertEqual(calls[1]["inquiry_status"], "none")
+        finally:
+            h._rest, h.set_stage = real, real_stage
+
     def test_items(self):
         self.assertEqual(h.parse_items(["road=partial:種別"]), {"road": {"state": "partial", "note": "種別"}})
         with self.assertRaises(h.StageError):
