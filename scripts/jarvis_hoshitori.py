@@ -5,12 +5,15 @@
 
 使う前に:
   cd ~/git-repos && set -a && . ./.env.jarvis_private && set +a
+  （consult-receipts / consult-receipt は Gmail を読むので ~/selenium_env/venv/bin/python で動かす）
 
 共通: --deal（物件idの先頭8文字以上）・--at "2026-01-02 10:30"（JST）・--by（記録した人）・--basis（根拠。必須）
       --url（根拠のメール・スレッドの場所）・--dry-run（書かずに中身を出す）
 
   consult-sent   運営へ購入相談を送った（unei_consult_sent） [--via WeStudy など送った場所]
-                 根拠は送った時の完了メール・控えなら何でもよい（WeStudy の完了メールや画面の控え、受付メール）
+                 WeStudy の相談ボタンは os7 のフォーム。控えは estate に届く受付メールで、WeStudy 側には残らない
+  consult-receipts 受付メールの一覧（estate の Gmail を読むだけ）。未記録の物がわかる
+  consult-receipt  受付メール1通を物件に結ぶ（ops_consult_form_submitted） --deal --message <メールid> --by
   consult-reply  運営の回答（unei_reply）           --summary 要点  [--verdict 内見推奨/見送り…]
   viewing-done   内見をした（viewing_done）         [--photos 写真の置き場]
   offer-made     指値・買付を出した（offer_made）   --amount-man 250  （--basis に了承の根拠）
@@ -29,6 +32,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import re
@@ -158,6 +162,72 @@ def parse_log(text: str) -> tuple[str, list[dict[str, Any]], list[str]]:
     return deal, rows, skipped
 
 
+def parse_receipt(sender: str, body: str) -> dict[str, str] | None:
+    """os7 の受付メールが運営への購入相談（戸建て購入フォーム）なら、フォーム名と物件名を返す。"""
+    if "orange-cloud7.com" not in (sender or "").lower():
+        return None
+    form = re.search(r"フォーム名[：:]\s*(【戸建て購入[^\n]*?)お問合せフォーム", body or "")
+    if not form:
+        return None
+    name = re.search(r"【物件名[^\n]*?】\s*\n\s*([^\n]+)", body.replace("\r", ""))
+    return {"form": form.group(1).strip(), "property": name.group(1).strip() if name else ""}
+
+
+# ---------------------------------------------------------------- Gmail（読むだけ）
+
+RECEIPT_QUERY = "from:orange-cloud7.com 戸建て購入"
+
+
+def _gmail():
+    from jarvis_kurashift_property_mail_match import gmail_service  # Google のライブラリが要る時だけ読む
+
+    return gmail_service("token_estate.json")
+
+
+def _plain_text(part: dict[str, Any]) -> str:
+    data = part.get("body", {}).get("data")
+    own = base64.urlsafe_b64decode(data + "==").decode("utf-8", "replace") if part.get("mimeType") == "text/plain" and data else ""
+    return own + "".join(_plain_text(p) for p in part.get("parts") or [])
+
+
+def read_receipt(service: Any, message_id: str) -> dict[str, str] | None:
+    m = service.users().messages().get(userId="me", id=message_id, format="full").execute()
+    sender = next((h["value"] for h in m["payload"]["headers"] if h["name"].lower() == "from"), "")
+    got = parse_receipt(sender, _plain_text(m["payload"]))
+    if not got:
+        return None
+    at = datetime.fromtimestamp(int(m["internalDate"]) / 1000, JST).isoformat(timespec="seconds")
+    return {**got, "message_id": message_id, "at": at}
+
+
+def mail_url(service: Any, message_id: str) -> str:
+    me = service.users().getProfile(userId="me").execute()["emailAddress"]
+    return f"https://mail.google.com/mail/u/?authuser={me}#all/{message_id}"
+
+
+def recorded_for(events: list[dict[str, Any]], receipt: dict[str, str]) -> dict[str, Any] | None:
+    """この受付メールがもう記録されているか。同じメールid、または同じ日の受付の記録（手で入れた物）で見る。"""
+    day = jst_minute(receipt["at"])[:10]
+    for e in events:
+        if (e.get("payload") or {}).get("gmail_id") == receipt["message_id"]:
+            return e
+    return next((e for e in events if e.get("event_type") == "ops_consult_form_submitted"
+                 and not (e.get("payload") or {}).get("gmail_id") and jst_minute(e["occurred_at"])[:10] == day), None)
+
+
+def list_receipts(days: int) -> None:
+    service = _gmail()
+    found = service.users().messages().list(userId="me", q=f"{RECEIPT_QUERY} newer_than:{days}d", maxResults=100).execute()
+    events = _rest("GET", TABLE, {"select": "deal_id,event_type,payload,occurred_at",
+                                  "event_type": "eq.ops_consult_form_submitted", "limit": "1000"}) or []
+    for m in found.get("messages", []):
+        r = read_receipt(service, m["id"])
+        if r:
+            hit = recorded_for(events, r)
+            state = f"記録済（物件 {hit['deal_id'][:8]}）" if hit else "未記録"
+            print(state, jst_minute(r["at"]), r["message_id"], r["form"], r["property"], sep="｜")
+
+
 # ---------------------------------------------------------------- Supabase
 
 
@@ -282,6 +352,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from-name", default="")
     p.add_argument("--missing", action="append", default=[])
 
+    p = sub.add_parser("consult-receipts")
+    p.add_argument("--days", type=int, default=180)
+    p = sub.add_parser("consult-receipt")
+    p.add_argument("--deal", required=True)
+    p.add_argument("--message", required=True, help="consult-receipts に出るメールid")
+    p.add_argument("--by", required=True)
+    p.add_argument("--dry-run", action="store_true")
     p = sub.add_parser("list")
     p.add_argument("--deal", required=True)
     p = sub.add_parser("import-log")
@@ -353,7 +430,25 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "import-log":
             import_logs(a.files, a.apply)
             return 0
+        if a.cmd == "consult-receipts":
+            list_receipts(a.days)
+            return 0
         deal = resolve_deal(a.deal)
+        if a.cmd == "consult-receipt":
+            service = _gmail()
+            r = read_receipt(service, a.message)
+            if not r:
+                raise StageError("運営への購入相談の受付メールではない")
+            have = events_of(deal["id"])
+            if recorded_for(have, r):
+                print(json.dumps({"deal": deal["id"], "event_type": "ops_consult_form_submitted", "result": "exists"}, ensure_ascii=False))
+                return 0
+            res = add_event(deal, "ops_consult_form_submitted", existing=have, at=r["at"], by=a.by, summary="運営の購入相談フォームの受付メール",
+                            basis=f"受付メール（{r['form']}・{r['property']}）", extra={"gmail_id": r["message_id"]},
+                            url=mail_url(service, r["message_id"]),
+                            dry_run=a.dry_run)
+            print(json.dumps({"deal": deal["id"], "event_type": "ops_consult_form_submitted", "result": res}, ensure_ascii=False))
+            return 0
         if a.cmd == "list":
             for e in events_of(deal["id"]):
                 print(jst_minute(e["occurred_at"]), e["event_type"], e["actor"], e["summary"], sep="｜")

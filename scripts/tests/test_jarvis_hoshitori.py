@@ -41,6 +41,20 @@ class ParseTest(unittest.TestCase):
         self.assertEqual((event_type, extra), ("unei_consult_sent", {"via": "WeStudy"}))
         self.assertIn("WeStudy", summary)
 
+    def test_receipt_mail(self):
+        body = "ご送信ありがとうございました。\r\nフォーム名： 【戸建て購入(物件住所が東海地域)】お問合せフォーム\r\n【物件名（資料格納フォルダ名）】 \r\n \r\n13_見本市の戸建\r\n"
+        got = h.parse_receipt("事務局（orange-cloud7.com）", body)
+        self.assertEqual(got, {"form": "【戸建て購入(物件住所が東海地域)】", "property": "13_見本市の戸建"})
+        self.assertIsNone(h.parse_receipt("someone@example.com", body))
+        self.assertIsNone(h.parse_receipt("orange-cloud7.com", "フォーム名： 東海地域 物件紹介申込お問合せフォーム"))
+
+    def test_receipt_already_recorded_by_hand(self):
+        receipt = {"message_id": "m1", "at": "2026-01-02T17:53:00+09:00"}
+        by_hand = {"event_type": "ops_consult_form_submitted", "payload": {}, "occurred_at": "2026-01-02T09:13:00+00:00"}
+        self.assertIs(h.recorded_for([by_hand], receipt), by_hand)
+        other_mail = {**by_hand, "payload": {"gmail_id": "m0"}}
+        self.assertIsNone(h.recorded_for([other_mail], receipt))
+
     def test_items(self):
         self.assertEqual(h.parse_items(["road=partial:種別"]), {"road": {"state": "partial", "note": "種別"}})
         with self.assertRaises(h.StageError):
