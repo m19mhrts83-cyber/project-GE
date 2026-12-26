@@ -3,7 +3,7 @@
 # 取り込むのは 2027-01-15 までは毎時、1/16 からは毎日1回（下の HOURLY_UNTIL）。眠っていた間は起きたときに1回。
 # 退会/未払いの停止は、ここで反映した qa_application_entries を raimo-auth が読んで決める。
 # 取り込みの後に、承認待ちの人を照らして自動承認する（kamiooya_application_auto_approve.py、12/21）。
-# モードは .env.jarvis_private の KAMIOOYA_APPLICATION_AUTO_APPROVE（off / dry-run / on。無ければ dry-run＝承認もメールもしない）。
+# モードは plist（install スクリプトが書く。既定 on）の KAMIOOYA_APPLICATION_AUTO_APPROVE。plist に無ければ .env.jarvis_private の同じ名前（off / dry-run / on。無ければ dry-run＝承認もメールもしない）。
 # ~/git-repos の main は未コミットの変更で遅れることがあるので使わない。
 # 申込シート取り込み専用の worktree（origin/main を追う）を毎回 fetch → origin/main に切り替えてから実行する。
 # ログには件数と成功・失敗だけを書く（名前・会員番号・メールは kamiooya_application_sync.py 自体が出さない）。
