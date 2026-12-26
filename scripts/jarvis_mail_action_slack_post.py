@@ -747,7 +747,7 @@ def _prefer_canonical_id(tid: str) -> int:
 
 
 def dedupe_candidates(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
-    """同じ content_dedupe_key はスコア高い1件だけ残す。戻り値 (rows, dropped)。"""
+    """同じ鍵は原文がそろった1件を優先し、同条件ならスコアで選ぶ。"""
     best: dict[str, dict[str, Any]] = {}
     order: list[str] = []
     dropped = 0
@@ -763,9 +763,11 @@ def dedupe_candidates(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]],
         prev_score = int(prev.get("_score") or 0)
         cur_id = str(row.get("id") or "")
         prev_id = str(prev.get("id") or "")
-        # スコア優先。同点なら非 gha- id、さらに received_at が新しい方
+        # 原文の完全性 → スコア → 非 gha- id → received_at が新しい方。
         replace = False
-        if cur_score > prev_score:
+        if decision_ready(row) != decision_ready(prev):
+            replace = decision_ready(row)
+        elif cur_score > prev_score:
             replace = True
         elif cur_score == prev_score:
             if _prefer_canonical_id(cur_id) > _prefer_canonical_id(prev_id):
@@ -1987,6 +1989,8 @@ def load_pending_from_supabase(
 
     keys = [content_dedupe_key(r) for r in pool_rows]
     content_dupes = max(0, len(keys) - len(set(keys)))
+    # Mac/GHA の双子を枠分け前にまとめ、原文がそろった方を残す。
+    pool_rows = rank_candidates(pool_rows, limit=len(pool_rows))
     ready_pool = [row for row in pool_rows if decision_ready(row)]
     unconfirmed_pool = [row for row in pool_rows if not decision_ready(row)]
     ready_ids = {str(row.get("id")) for row in ready_pool}
@@ -2193,12 +2197,13 @@ def load_reply_wait_from_supabase(*, limit: int) -> tuple[list[dict[str, Any]], 
     return out, stats
 
 
-def mark_reply_wait_posted(sb: Any, tid: str, *, slack_channel: str | None, slack_ts: str | None) -> None:
+def mark_reply_wait_posted(sb: Any, tid: str, *, slack_channel: str | None, slack_ts: str | None, confirmed: bool = True) -> None:
     try:
         r = sb.table("triage_items").select("payload").eq("id", tid).limit(1).execute()
         pl = (r.data or [{}])[0].get("payload") or {}
         pl = dict(pl) if isinstance(pl, dict) else {}
-        pl.pop("slack_ma_pending", None)
+        if confirmed:
+            pl.pop("slack_ma_pending", None)
         pl["slack_ma_wait_posted_on"] = datetime.now(JST).strftime("%Y-%m-%d")
         if slack_channel:
             pl["slack_ma_channel"] = slack_channel
@@ -2427,6 +2432,9 @@ def main() -> int:
 
 
 def fresh_card_requested(row: dict[str, Any]) -> bool:
+    pending = (row.get("payload") or {}).get("slack_ma_pending") or {}
+    if pending.get("first_ts") and (pending.get("decision_ready") is False or not decision_ready(row)):
+        return False  # 未確認の札は、原文がそろった後も同じ場所で更新する。
     return bool(row.get("_reply_wait")) or is_loopware_miss_due(row.get("payload"))
 
 
@@ -2440,7 +2448,9 @@ def save_card_progress(sb: Any, row: dict[str, Any], checkpoint: dict[str, Any])
     """同じ札の更新／途中からの再開だけを記録。投稿済み・既読の印は付けない。"""
     result = sb.table("triage_items").select("payload").eq("id", row["id"]).limit(1).execute()
     pl = dict((result.data or [{}])[0].get("payload") or {})
-    pl["slack_ma_pending"] = checkpoint
+    # 未確認の札から復旧中に分割投稿が失敗しても、最後まで同じ札を再開する。
+    was_unconfirmed = (pl.get("slack_ma_pending") or {}).get("decision_ready") is False
+    pl["slack_ma_pending"] = {**checkpoint, "decision_ready": decision_ready(row) and not was_unconfirmed}
     sb.table("triage_items").update({"payload": pl, "updated_at": now_iso()}).eq("id", row["id"]).execute()
     row["payload"] = pl
 
@@ -2491,7 +2501,7 @@ def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             print(f"# reply wait load soft-fail: {e}", file=sys.stderr)
             wait_rows, wait_stats = [], {}
         seen = {str(r.get("id")) for r in rows}
-        rows = rows + [w for w in wait_rows if str(w.get("id")) not in seen]
+        rows, _ = dedupe_candidates(rows + [w for w in wait_rows if str(w.get("id")) not in seen])
         stats.update(wait_stats)
         RUN_SUMMARY["stats"] = stats
     else:
@@ -2605,6 +2615,12 @@ def _post(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         posted += 1
         RUN_SUMMARY["posted"] = posted
         if not payload.get("_decision_ready", True):
+            pending = (row.get("payload") or {}).get("slack_ma_pending") or {}
+            if sb is not None and not args.dry_run and pending.get("first_ts") and "decision_ready" not in pending:
+                save_card_progress(sb, row, pending)  # 旧版の未確認札も再開可能にする。
+            if sb is not None and not args.dry_run and row.get("_reply_wait"):
+                # 未確認は「今日案内した」だけ。再開用の札・未読状態を残す。
+                mark_reply_wait_posted(sb, tid, slack_channel=None, slack_ts=None, confirmed=False)
             continue  # 未確認は再取得後に同じ札で更新。投稿済み・Gmail既読にしない。
         completed_rows.append(row)
         if sb and not args.dry_run and row.get("_reply_wait"):

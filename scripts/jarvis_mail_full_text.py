@@ -8,10 +8,15 @@ SECRET_LABEL_PATTERN = r"認証コード|確認コード|ワンタイム(?:パ�
 SECRET_LINE_RE = re.compile(SECRET_LABEL_PATTERN, re.I)
 REDACTED = "【伏せ：認証コード】"
 SLACK_MAX_BODY_PARTS = 7
-_VALUE = r"[A-Za-z0-9_][A-Za-z0-9_.~+/=@!#$%^&*?\-]*"
-_INLINE_VALUE = re.compile(r"(?:[ \t]*(?:は|is\b))?[ \t]*[:：=]?[ \t]*[\"'「『]?(?P<value>" + _VALUE + r")", re.I)
+_TOKEN = r"[A-Za-z0-9０-９_][A-Za-z0-9０-９_.~+/=@!#$%^&*?\-]*"
+_VALUE = r"(?:[0-9０-９]+(?:[ \t　]+[0-9０-９]+)+(?![A-Za-z0-9０-９_.~+/=@!#$%^&*?\-])|" + _TOKEN + r")"
+_PREFIX = r"[ \t　]*[】\]）)]?[ \t　]*(?:[（(][^）)\r\n]{0,24}[）)][ \t　]*)?(?:(?:は|is\b)[ \t　]*)?[:：=]?[ \t　]*"
+_INLINE_VALUE = re.compile(_PREFIX + r"[\"'「『]?(?P<value>" + _VALUE + r")", re.I)
 _NEXT_VALUE = re.compile(r"[ \t]*[\"'「『]?(?P<value>" + _VALUE + r")[\"'」』]?[ \t]*")
-_INTRO = re.compile(r"[ \t]*(?:は|is\b)?[ \t]*[:：=]?[ \t]*(?:(?:以下|下記|次).{0,24}|(?:as follows|below))?[。.:： \t]*", re.I)
+_INTRO = re.compile(_PREFIX + r"(?:(?:以下|下記|次).{0,24}|(?:as follows|below))?[。.:： \t]*", re.I)
+_REVERSE_VALUE = re.compile(r"(?<![A-Za-z0-9０-９/.\-])(?P<value>[0-9０-９]+(?:[ \t　]+[0-9０-９]+)*)[ \t　]*(?:が|は)[ \t　]*$")
+_DATE = re.compile(r"[0-9０-９]{1,4}[/.-][0-9０-９]{1,2}(?:[/.-][0-9０-９]{1,4})?\.?$")
+_NUMBER_UNIT = re.compile(r"^[ \t　]*[月年日時分秒件円桁]")
 _PROSE = {"is", "are", "will", "be", "sent", "send", "separately", "provided", "available", "the", "as", "follows", "below", "please"}
 
 
@@ -34,7 +39,7 @@ def redact_credentials(text: str) -> str:
         replacements = []
         if pending and line.strip():
             value = _NEXT_VALUE.fullmatch(line)
-            if value:
+            if value and not _DATE.fullmatch(value.group("value")):
                 end = value.end("value") - int(value.group("value").endswith("."))
                 parts[index] = line[:value.start("value")] + f"【伏せ：{pending}】" + line[end:]
                 pending = None
@@ -47,12 +52,15 @@ def redact_credentials(text: str) -> str:
             kind = _secret_kind(label.group())
             value = _INLINE_VALUE.match(tail)
             pending = None
-            if value and (value.group("value").lower().rstrip(".") not in _PROSE or re.search(r"[:：=\"'「『]", tail[:value.start("value")])):
+            before = _REVERSE_VALUE.search(line[:label.start()])
+            if before and re.match(r"^(?:です|になります|として使|としてご利用)", tail) and not any(a < before.end("value") and before.start("value") < b for a, b, _ in replacements):
+                replacements.append((before.start("value"), before.end("value"), kind))
+            if value and not _DATE.fullmatch(value.group("value")) and not (re.fullmatch(r"[0-9０-９ \t　]+", value.group("value")) and _NUMBER_UNIT.match(tail[value.end("value"):])) and (value.group("value").lower().rstrip(".") not in _PROSE or re.search(r"[:：=\"'「『]", tail[:value.start("value")])):
                 value_end = value.end("value") - int(value.group("value").endswith("."))
                 replacements.append((label.end() + value.start("value"), label.end() + value_end, kind))
             elif _INTRO.fullmatch(tail):
                 pending = kind
-        for start, end, kind in reversed(replacements):
+        for start, end, kind in sorted(set(replacements), reverse=True):
             line = line[:start] + f"【伏せ：{kind}】" + line[end:]
         parts[index] = line
     return "".join(parts)

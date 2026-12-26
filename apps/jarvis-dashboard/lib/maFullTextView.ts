@@ -25,10 +25,15 @@ export function canReplyWithFullText(row: MailSource): boolean {
 
 
 const SECRET_LABEL_PATTERN = String.raw`認証コード|確認コード|ワンタイム(?:パスワード|コード)?|パスワード|password\b|passcode\b|\bOTP\b|verification[ -]?code|security[ -]?code|(?:access[ _-]?)?token\b|api[ _-]?key\b|トークン|API[ 　]?キー|one[ -]?time[ -]?(?:code|password)`;
-const VALUE = String.raw`[A-Za-z0-9_][A-Za-z0-9_.~+/=@!#$%^&*?\-]*`;
-const INLINE_VALUE = new RegExp(String.raw`^(?:[ \t]*(?:は|is\b))?[ \t]*[:：=]?[ \t]*["'「『]?(?<value>${VALUE})`, "i");
+const TOKEN = String.raw`[A-Za-z0-9０-９_][A-Za-z0-9０-９_.~+/=@!#$%^&*?\-]*`;
+const VALUE = String.raw`(?:[0-9０-９]+(?:[ \t　]+[0-9０-９]+)+(?![A-Za-z0-9０-９_.~+/=@!#$%^&*?\-])|${TOKEN})`;
+const PREFIX = String.raw`[ \t　]*[】\]）)]?[ \t　]*(?:[（(][^）)\r\n]{0,24}[）)][ \t　]*)?(?:(?:は|is\b)[ \t　]*)?[:：=]?[ \t　]*`;
+const INLINE_VALUE = new RegExp(String.raw`^${PREFIX}["'「『]?(?<value>${VALUE})`, "i");
 const NEXT_VALUE = new RegExp(String.raw`^[ \t]*["'「『]?(?<value>${VALUE})["'」』]?[ \t]*$`);
-const INTRO = new RegExp(String.raw`^[ \t]*(?:は|is\b)?[ \t]*[:：=]?[ \t]*(?:(?:以下|下記|次).{0,24}|(?:as follows|below))?[。.:： \t]*$`, "i");
+const INTRO = new RegExp(String.raw`^${PREFIX}(?:(?:以下|下記|次).{0,24}|(?:as follows|below))?[。.:： \t]*$`, "i");
+const REVERSE_VALUE = new RegExp(String.raw`(?<![A-Za-z0-9０-９/.\-])(?<value>[0-9０-９]+(?:[ \t　]+[0-9０-９]+)*)[ \t　]*(?:が|は)[ \t　]*$`);
+const DATE = /^[0-9０-９]{1,4}[/.-][0-9０-９]{1,2}(?:[/.-][0-9０-９]{1,4})?\.?$/;
+const NUMBER_UNIT = /^[ \t　]*[月年日時分秒件円桁]/;
 const PROSE = new Set(["is", "are", "will", "be", "sent", "send", "separately", "provided", "available", "the", "as", "follows", "below", "please"]);
 
 function secretKind(label: string): string {
@@ -49,7 +54,7 @@ export function redactCredentials(text: string): string {
     if (pending && line.trim()) {
       const value = NEXT_VALUE.exec(line);
       const token = value?.groups?.value;
-      if (value && token) {
+      if (value && token && !DATE.test(token)) {
         const start = line.indexOf(token);
         const end = start + token.length - Number(token.endsWith("."));
         parts[index] = line.slice(0, start) + `【伏せ：${pending}】` + line.slice(end);
@@ -66,14 +71,18 @@ export function redactCredentials(text: string): string {
       const value = INLINE_VALUE.exec(tail);
       const token = value?.groups?.value;
       pending = null;
-      if (value && token && (!PROSE.has(token.toLowerCase().replace(/\.$/, "")) || /[:：="'「『]/.test(value[0].slice(0, -token.length)))) {
+      const before = REVERSE_VALUE.exec(line.slice(0, label.index));
+      if (before?.groups?.value && /^(?:です|になります|として使|としてご利用)/.test(tail) && !replacements.some(r => r.start < before.index + before.groups!.value.length && before.index < r.end)) {
+        replacements.push({start: before.index, end: before.index + before.groups.value.length, kind});
+      }
+      if (value && token && !DATE.test(token) && !(/^[0-9０-９ \t　]+$/.test(token) && NUMBER_UNIT.test(tail.slice(value[0].length))) && (!PROSE.has(token.toLowerCase().replace(/\.$/, "")) || /[:：="'「『]/.test(value[0].slice(0, -token.length)))) {
         const start = after + value[0].length - token.length;
         replacements.push({start, end: start + token.length - Number(token.endsWith(".")), kind});
       } else if (INTRO.test(tail)) {
         pending = kind;
       }
     }
-    for (const {start, end, kind} of replacements.reverse()) {
+    for (const {start, end, kind} of replacements.sort((a, b) => b.start - a.start)) {
       line = line.slice(0, start) + `【伏せ：${kind}】` + line.slice(end);
     }
     parts[index] = line;

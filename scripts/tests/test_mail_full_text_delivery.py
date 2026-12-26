@@ -107,6 +107,88 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(len(sent) - before, 5)  # 残り4原文＋判断。目次・冒頭・成功済み続きは再投稿しない。
         remember.assert_called_once()
 
+    def test_unconfirmed_due_and_miss_reuse_notice_then_recover(self):
+        for reason in ('wait', 'miss'):
+            with self.subTest(reason=reason):
+                row = self.row('fictional-repost', 'x' * 3500)
+                row['payload'] = {'original_body_complete': True}  # 旧版の切れた原文
+                row['status'] = 'todoist' if reason == 'wait' else 'pending'
+                if reason == 'wait':
+                    row['_reply_wait'] = True
+                else:
+                    row['payload'].update(loopware_miss=True, slack_ma_posted_at='old')
+                db, sent = MemoryDB([row]), []
+                def send(payload, **kw):
+                    sent.append((payload, kw))
+                    return 0, 'C-FAKE', payload.get('_replace_ts') or str(len(sent))
+                read, remember = MagicMock(return_value={}), MagicMock()
+                def run():
+                    return self.run_post(db, send, ma.mark_posted, read, remember,
+                        selected=[] if reason == 'wait' else [row], wait=[row] if reason == 'wait' else [])
+                self.assertEqual(run(), 0)
+                anchor = row['payload']['slack_ma_pending']['first_ts']
+                count = len(sent)
+                self.assertEqual(count, 2)  # 目次と未確認の札
+                if reason == 'wait':
+                    self.assertEqual(row['payload']['slack_ma_wait_posted_on'], ma.datetime.now(ma.JST).strftime('%Y-%m-%d'))
+                    self.assertNotIn('slack_ma_posted_at', row['payload'])
+                else:
+                    self.assertTrue(ma.is_loopware_miss_due(row['payload']))
+                    self.assertEqual(row['payload']['slack_ma_posted_at'], 'old')
+                # 実ローダーが後回しを外す前でも、同日の2回目は新しい投稿をしない。
+                self.assertEqual(run(), 0)
+                self.assertEqual(len(sent), count)
+                self.assertEqual(read.call_args.args[1], [])
+                remember.assert_not_called()
+                row['original_body'] = 'x' * 9000 + '末尾条件'
+                row['payload'].update(body_metadata(row['original_body']))
+                self.assertEqual(run(), 0)
+                self.assertEqual(sent[count][0]['_replace_ts'], anchor)
+                self.assertTrue(all(kw['thread_ts'] == '1' for _, kw in sent[count:]))
+                self.assertNotIn('slack_ma_pending', row['payload'])
+                self.assertEqual(read.call_args.args[1], [row])
+                if reason == 'miss':
+                    self.assertFalse(ma.is_loopware_miss_due(row['payload']))
+
+    def test_legacy_unconfirmed_progress_is_reused_for_miss(self):
+        row = self.row('fictional-legacy', '')
+        db, sent = MemoryDB([row]), []
+        def send(payload, **kw):
+            sent.append(payload)
+            return 0, 'C-FAKE', payload.get('_replace_ts') or str(len(sent))
+        read, remember = MagicMock(return_value={}), MagicMock()
+        self.assertEqual(self.run_post(db, send, ma.mark_posted, read, remember), 0)
+        row['payload']['slack_ma_pending'].pop('decision_ready')
+        row['payload']['loopware_miss'] = True
+        count = len(sent)
+        self.assertEqual(self.run_post(db, send, ma.mark_posted, read, remember), 0)
+        self.assertEqual(len(sent), count)
+        self.assertIs(row['payload']['slack_ma_pending']['decision_ready'], False)
+
+    def test_miss_recovery_failure_keeps_unconfirmed_anchor_until_complete(self):
+        row = self.row('fictional-recovery', '')
+        row['payload']['loopware_miss'] = True
+        db, sent, fail = MemoryDB([row]), [], [True]
+        def send(payload, **kw):
+            sent.append((payload, kw))
+            if payload.get('text') == '116 メール原文（続き）' and fail[0]:
+                fail[0] = False
+                return 1, None, None
+            return 0, 'C-FAKE', payload.get('_replace_ts') or str(len(sent))
+        read, remember = MagicMock(return_value={}), MagicMock()
+        self.assertEqual(self.run_post(db, send, ma.mark_posted, read, remember), 0)
+        anchor = row['payload']['slack_ma_pending']['first_ts']
+        row['original_body'] = 'x' * 9000 + '末尾条件'
+        row['payload'].update(body_metadata(row['original_body']))
+        self.assertEqual(self.run_post(db, send, ma.mark_posted, read, remember), 1)
+        self.assertIs(row['payload']['slack_ma_pending']['decision_ready'], False)
+        self.assertEqual(row['payload']['slack_ma_pending']['first_ts'], anchor)
+        before = len(sent)
+        self.assertEqual(self.run_post(db, send, ma.mark_posted, read, remember), 0)
+        self.assertTrue(all(kw['thread_ts'] == '1' for _, kw in sent[before:]))
+        self.assertNotIn('slack_ma_pending', row['payload'])
+        self.assertFalse(ma.is_loopware_miss_due(row['payload']))
+
     def test_success_then_due_repost_creates_new_digest_and_cards(self):
         for body in ('架空の短文', 'x' * 9000 + '末尾条件'):
             with self.subTest(length=len(body)):
