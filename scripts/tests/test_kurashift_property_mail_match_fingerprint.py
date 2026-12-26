@@ -134,6 +134,23 @@ class TitlePriceFallbackTest(unittest.TestCase):
         sj = sb.updates[0][1]["summary_json"]
         self.assertEqual(sj["duplicate_sources"], ["mail_admin"])
 
+    def test_record_duplicate_gmail_keeps_latest_mail_time_only(self):
+        sb = FakeSb([{"id": "1", "summary_json": {"last_mail_at": "2026-01-05T00:00:00+00:00"}}])
+        m.record_duplicate_gmail(sb, "1", "g1", "mail_admin", mail_at="2026-01-10T09:00:00+09:00")
+        payload = sb.updates[0][1]
+        self.assertEqual(payload["summary_json"]["last_mail_at"], "2026-01-10T00:00:00+00:00")
+        # 見送りの行を候補へ戻さない・放置の判定も動かさない
+        self.assertEqual(list(payload), ["summary_json"])
+        m.record_duplicate_gmail(sb, "1", "g2", "mail_admin", mail_at="2026-01-01T00:00:00+00:00")
+        self.assertEqual(sb.updates[1][1]["summary_json"]["last_mail_at"], "2026-01-05T00:00:00+00:00")
+        m.record_duplicate_gmail(sb, "1", "g3", "mail_admin")
+        self.assertEqual(sb.updates[2][1]["summary_json"]["last_mail_at"], "2026-01-05T00:00:00+00:00")
+
+    def test_later_mail_at_bad_or_future_date(self):
+        self.assertEqual(m.later_mail_at(None, "not a date"), "")
+        self.assertEqual(m.later_mail_at("2026-01-05T00:00:00+00:00", None), "2026-01-05T00:00:00+00:00")
+        self.assertLess(m.later_mail_at(None, "2999-01-01T00:00:00+00:00"), "2999")
+
 
 class ReparsedPriceFingerprintTest(unittest.TestCase):
     """価格の桁落ちを直した行（price_man_reparse の印）の指紋が、直す前の価格のまま残る件（アイテム613）。"""
