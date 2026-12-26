@@ -1,11 +1,11 @@
 """Mirror acceptance using fictional issuers, credentials and prices."""
-import base64,json,tempfile,unittest
+import base64,json,tempfile,unittest,importlib.util
 from pathlib import Path
 from unittest.mock import patch
 from stock_fx_backtest.tests.test_earnings import universe,filing,fact
 from stock_fx_backtest.earnings.store import Repository
 from stock_fx_backtest.earnings.daily import init_daily,record
-from stock_fx_backtest.earnings.mirror import synchronize,dry_run,after_daily,target,credentials,NAMES
+from stock_fx_backtest.earnings.mirror import synchronize,dry_run,after_daily,target,credentials,NAMES,sdk
 from stock_fx_backtest.earnings.mirror_schema import specification,ddl
 
 
@@ -98,3 +98,17 @@ class MirrorTest(unittest.TestCase):
             r=after_daily(self.repo,dict(supabase_mirror=CONFIG),'/secret',dict(day='2020-03-01'),path)
         self.assertEqual(r['status'],'failed');self.assertEqual(self.repo.db.execute('select status from daily_observations').fetchone()[0],'succeeded')
         self.assertNotIn('secret',(path/'20200301.md').read_text());self.assertEqual((path/'20200301.md').read_text().count('Supabase:'),1)
+    @unittest.skipUnless(importlib.util.find_spec('supabase'),'optional SDK validated in CI')
+    def test_real_sdk_sends_rest_only_to_earnings_schema(self):
+        import httpx
+        requests=[];rows=[dict(company_id='fiction',metadata='{}')]
+        def send(client,request,**kwargs):
+            requests.append(request)
+            return httpx.Response(201,json=rows,request=request)
+        v=values()
+        with patch('httpx.Client.send',send):
+            client=sdk(v[NAMES[0]],v[NAMES[1]])
+            result=client.schema('earnings').table('companies').upsert(rows,on_conflict='company_id',returning='representation').execute()
+        self.assertEqual(result.data,rows);self.assertEqual(len(requests),1)
+        self.assertEqual(requests[0].headers['content-profile'],'earnings')
+        self.assertEqual(requests[0].url.path,'/rest/v1/companies')
