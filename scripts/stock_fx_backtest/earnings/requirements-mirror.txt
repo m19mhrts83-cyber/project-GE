@@ -1,0 +1,2 @@
+# Optional runtime dependency. Install only for the approved mirror activation.
+supabase>=2,<3
