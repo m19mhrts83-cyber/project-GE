@@ -429,12 +429,11 @@ def fetch_html(*, headless: bool) -> tuple[str | None, dict[str, Any]]:
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=headless)
+        # 素の headless Chromium は id.kufu.jp に 403 で弾かれるので、CSV 取込みと同じ開き方をする
+        browser, ctx, _ = zaim.open_browser_context(
+            pw, headless=headless, connect_cdp=None, storage_state=zaim.STORAGE_STATE
+        )
         try:
-            kwargs: dict[str, Any] = {}
-            if zaim.STORAGE_STATE.is_file():
-                kwargs["storage_state"] = str(zaim.STORAGE_STATE)
-            ctx = browser.new_context(**kwargs)
             page = ctx.new_page()
             try:
                 zaim.ensure_logged_in(
@@ -446,6 +445,10 @@ def fetch_html(*, headless: bool) -> tuple[str | None, dict[str, Any]]:
                     manual=False,
                 )
             except Exception as exc:
+                if getattr(exc, "reason", None) == "captcha":
+                    return None, {"status": "auth_blocked", "reason": "画像認証が出た（ここで止めた）"}
+                if getattr(exc, "reason", None) == "http_403":
+                    return None, {"status": "login_failed", "reason": "403 で止められた（繰り返さない）"}
                 body = ""
                 try:
                     body = page.inner_text("body", timeout=3000)
