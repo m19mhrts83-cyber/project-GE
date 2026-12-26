@@ -1,3 +1,4 @@
+import { originalBodyConfirmed } from "@/lib/maFullTextView";
 /**
  * メール要対応 — Slack から返信／見送り／Todoist 追加
  * 署名はメール窓口の鍵（MAIL_ACTION_TOKEN。lib/actionKeys.ts）
@@ -447,7 +448,7 @@ function buildDigestUpdatePayload(rows: DigestSibling[]): {
           text:
             `*${when}* · 対応後に更新\n` +
             "👉 *スレッドを開く* → 各カードで返信／見送り／Todoist\n" +
-            "本文全文はカード内「詳細を見る」（Dashboard）",
+            "メール原文はカードと同じスレッド（チャットは「全文を見る」）",
         },
       },
       {
@@ -670,6 +671,7 @@ export async function applyMailActionSlack(
   if (!row) {
     return { ok: false, message: "対象のメール要対応が見つかりません" };
   }
+  if (!originalBodyConfirmed(row)) return { ok: false, message: "原文未確認。再取得するまで判断できません。" };
   const st = String(row.status || "pending");
   if (st === "sent") {
     return { ok: false, message: "すでに送信済みです" };

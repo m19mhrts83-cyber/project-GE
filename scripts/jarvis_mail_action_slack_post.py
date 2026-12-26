@@ -8,7 +8,7 @@
     - バッチ1回あたりスコア上位 N 件（既定5）
     - 本線ダイジェストは短索引のみ（partner＋件名）。要旨・ボタンはスレのカードへ
     - Bot 投稿時はカードを digest の thread_ts 配下へ（Webhook 時は本線に短カード）
-    - 要約は抽出（Plan A・LLMなし）。本文全文はカードの「📄 全文を見る」（モーダル）。下書き全文はカードに載せない
+    - 要約は抽出（Plan A・LLMなし）。メール原文をカードと同じスレッドに全文表示し、成功した最後の投稿に判断ボタンを置く
     - Slack に出した件は Gmail 既読（物件取込と同型。失敗時は morning catchup）
     - 各カードに digest_ts/channel を保存。見送り等で残 pending 更新／残0でダイジェスト削除
     - スレ投稿オフ: JARVIS_MAIL_ACTION_THREAD_CARDS=0
@@ -40,6 +40,7 @@ from typing import Any, Iterator
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from jarvis_mail_full_text import original_body_confirmed, body_sections, plain_section
 from jarvis_action_keys import sign_link, signing_key  # noqa: E402
 import jarvis_slack_captain as captain  # noqa: E402
 from jarvis_mail_account import mailbox_of as _mailbox_of  # noqa: E402
@@ -892,7 +893,7 @@ def build_digest_payload(ranked: list[dict[str, Any]]) -> dict[str, Any]:
                 "text": (
                     f"*{when}* · スコア順\n"
                     "👉 *スレッドを開く* → 各カードで返信／見送り／Todoist\n"
-                    "本文全文はスレのカードの「📄 全文を見る」"
+                    "メール原文はカードと同じスレッド（チャットは「📄 全文を見る」）"
                 ),
             },
         },
@@ -965,7 +966,7 @@ def dio_buttons(row: dict[str, Any]) -> list[dict[str, Any]]:
         return []
 
 
-def build_compact_payload(
+def _build_chat_payload(
     row: dict[str, Any],
     *,
     url_mode: bool,
@@ -1080,6 +1081,36 @@ def build_compact_payload(
     return {"text": text, "blocks": blocks, "username": "Jarvis メール要対応"}
 
 
+def build_compact_payload(row: dict[str, Any], *, url_mode: bool, rank: int, total: int) -> dict[str, Any]:
+    """原文を先に表示し、最後の投稿だけに判断ボタンを置く。"""
+    if is_chat_row(row):
+        return _build_chat_payload(row, url_mode=url_mode, rank=rank, total=total)
+    tid = str(row.get("id") or "")
+    header = plain_section(
+        f"116 メール要対応 {rank}/{total}\n差出人: {str(row.get('from_email') or row.get('partner') or '不明')[:200]}"
+        f"\n日時: {str(row.get('received_at') or '不明')[:80]}\n件名: {str(row.get('subject') or '(件名なし)')[:500]}"
+        "\n決めてほしいこと: 返信・見送り・後回しの選択")
+    confirmed = original_body_confirmed(row)
+    sections = body_sections(str(row.get("original_body") or "")) if confirmed else []
+    if not confirmed:
+        return {"text": "116 メール要対応・原文未確認", "blocks": [header, plain_section(
+            "原文未確認（原文なし・途中切れの可能性）。再取得するまで判断を止めています。") ]}
+    summary = str(row.get("_extract_summary") or extract_summary(row) or "要点未作成")
+    draft = str(row.get("draft_text") or "")
+    footer = [plain_section("要点\n" + summary[:2500]),
+              plain_section("AI の読みと案\n" + ((draft[:2500] + ("\n（案の冒頭のみ）" if len(draft) > 2500 else "")) if draft else "案は未作成。全文を読んでから返信案を作成できます。")),
+              {"type": "actions", "block_id": f"ma_actions_{tid[:24]}",
+               "elements": _button_elements(tid, url_mode=url_mode, materials=bool(material_items(row)),
+                                            extra=[] if url_mode else dio_buttons(row))}]
+    title = "116 メール要対応"
+    if len(sections) == 1:
+        return {"text": title, "blocks": [header, plain_section("受け取った文面（全文）"), *sections, *footer]}
+    # 続きが失敗した場合は footer（判断ボタン）を投稿しない。
+    return {"text": title, "blocks": [header, plain_section("受け取った文面（全文・続きは同じスレッド）"), sections[0]],
+            "_continuations": [{"text": "116 メール原文（続き）", "blocks": [part]} for part in sections[1:]]
+                              + [{"text": "116 メール要対応・判断", "blocks": footer}]}
+
+
 def post_bot_message(
     payload: dict[str, Any],
     *,
@@ -1163,6 +1194,22 @@ def post_slack(
     force_webhook: bool,
     thread_ts: str | None = None,
 ) -> tuple[int, str | None, str | None]:
+    continuations = payload.get("_continuations") or []
+    if continuations:
+        if force_webhook or not _bot_token():
+            print("# 全文のスレッド分割には Slack Bot が必要。判断カードは投稿しません", file=sys.stderr)
+            return 1, None, None
+        rc, ch, first_ts = post_bot_message(payload, dry_run=dry_run, thread_ts=thread_ts)
+        if rc != 0 or not first_ts:
+            return rc or 1, ch, first_ts
+        decision_ts = first_ts
+        for part in continuations:
+            if not dry_run:
+                time.sleep(1.1)  # 同じチャンネルへの連続投稿を間隔を空けて送る
+            rc, ch, decision_ts = post_bot_message(part, dry_run=dry_run, thread_ts=thread_ts or first_ts)
+            if rc != 0 or not decision_ts:
+                return rc or 1, ch, None
+        return 0, ch, decision_ts
     if not _action_secret():
         print("⚠️ 署名の鍵が未設定（MAIL_ACTION_TOKEN／移行中の PROPERTY_GATE_ACTION_TOKEN。予備 URL 署名なし）", file=sys.stderr)
     use_bot = bool(_bot_token()) and not force_webhook

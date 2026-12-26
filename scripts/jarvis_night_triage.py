@@ -42,6 +42,8 @@ Jarvis: 夜間メールトリアージ（パートナー + admin Gmail 全般）
 """
 from __future__ import annotations
 
+from jarvis_mail_full_text import body_metadata
+
 import argparse
 import hashlib
 import json
@@ -1329,7 +1331,8 @@ def queue_item_fields(c: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any
         "message_id_header": c.get("message_id_header") or "",
         "channel": c.get("channel") or ("Gmail" if (c.get("lane") or "partner") != "openchat" else ""),
         "channel_raw": c.get("channel_raw") or "",
-        "original_body": body[:8000],
+        "original_body": body,
+        **body_metadata(body, truncated=bool(c.get("body_truncated"))),
         # 判断デスクで「自分が送った1つ前のメール」を見せる（DB の payload.thread_context へ）
         "thread_context": compact_context(c.get("context"), body),
         "updated_at": now_iso(),

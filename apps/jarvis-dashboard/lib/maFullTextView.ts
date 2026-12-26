@@ -1,53 +1,39 @@
-/**
- * メール要対応カードの「📄 全文を見る」モーダルと、返信モーダルに載せる受信本文。
- *
- * Slack の制約（2026-11-14 時点）:
- * - メッセージにもモーダルにも「開閉トグル」部品は無い → カードは要旨のまま、
- *   ボタンで全文モーダルを開く（ドリルダウン）。
- * - section の text は 3000 字まで、モーダルは 100 ブロックまで → 2800 字ずつに割って並べる。
- * - 取り込み時点で本文は 8000 字まで保存（jarvis_gha_gmail_triage / night_triage）。
- *   それ以上長いものの続きと添付ファイルの中身は Dashboard で見る。
- *
- * ここは Slack 依存のない組み立てだけ（tests/maFullTextView.test.mjs で確認）。
- */
+/** Slack に原文を表示する。カード側の全文は同じスレッドに分割投稿する。 */
+export function originalBodyConfirmed(row: { original_body?: string | null; payload?: Record<string, unknown> | null }): boolean {
+  const body = String(row.original_body || "");
+  const pl = row.payload || {};
+  const length = Array.from(body).length;
+  if (!body.trim() || pl.original_body_truncated || pl.original_body_complete === false) return false;
+  if (pl.original_body_length != null && pl.original_body_length !== length) return false;
+  return !(length === 8000 && pl.original_body_complete !== true);
+}
 
 export const MA_FULL_CALLBACK = "mail_action_full_modal";
 
 /** 1 ブロックに載せる字数（section 上限 3000 の手前） */
 const CHUNK = 2800;
-/** モーダル 1 枚に載せる本文の上限（保存上限 8000 字＋余裕） */
+/** モーダル 1 枚に載せる本文の上限。超過時は判断を止め、カードのスレッドへ案内 */
 export const FULL_TEXT_MAX = 12000;
 
-/** 行の切れ目で size 字ずつに割る。長すぎる 1 行はそのまま切る。 */
+/** 空白・改行を保ち、UTF-16 のペアを壊さず size 字以内に分ける。 */
 export function splitBodyChunks(text: string, size = CHUNK, maxTotal = FULL_TEXT_MAX): {
   chunks: string[];
   truncated: boolean;
 } {
-  const src = String(text || "").replace(/\r\n?/g, "\n").replace(/\n{4,}/g, "\n\n\n").trim();
+  if (size < 2) throw new RangeError("size must be at least 2");
+  const src = String(text || "");
   const truncated = src.length > maxTotal;
   const body = truncated ? src.slice(0, maxTotal) : src;
   const chunks: string[] = [];
-  let cur = "";
-  for (const line of body.split("\n")) {
-    let rest = line;
-    while (rest.length > size) {
-      if (cur) {
-        chunks.push(cur);
-        cur = "";
-      }
-      chunks.push(rest.slice(0, size));
-      rest = rest.slice(size);
-    }
-    const next = cur ? `${cur}\n${rest}` : rest;
-    if (next.length > size) {
-      chunks.push(cur);
-      cur = rest;
-    } else {
-      cur = next;
-    }
+  let i = 0;
+  while (i < body.length) {
+    // UTF-16 サロゲートペアの途中で分けない。
+    let end = Math.min(i + size, body.length);
+    if (end < body.length && /[\uD800-\uDBFF]/.test(body[end - 1])) end--;
+    chunks.push(body.slice(i, end));
+    i = end;
   }
-  if (cur.trim()) chunks.push(cur);
-  return { chunks: chunks.filter((c) => c.trim()), truncated };
+  return { chunks, truncated };
 }
 
 function mrkdwnEscape(s: string): string {
@@ -89,6 +75,7 @@ export type FullTextViewInput = {
   body: string;
   /** メールなら「返信する」で返信モーダルへ進める */
   canReply: boolean;
+  bodyConfirmed?: boolean;
   /** チャットのアプリを開く URL（任意） */
   app?: { url: string; text: string } | null;
   /** Dashboard の詳細ページ（添付・長文の続き） */
@@ -96,6 +83,8 @@ export type FullTextViewInput = {
 };
 
 export function buildFullTextView(input: FullTextViewInput) {
+  const confirmed = input.bodyConfirmed !== false && !!input.body.trim() && input.body.length <= FULL_TEXT_MAX;
+  const canReply = input.canReply && confirmed;
   const headLines = [
     `*${mrkdwnEscape(input.who).slice(0, 80)}*（${mrkdwnEscape(input.channelLabel)}）`,
     `*件名:* ${mrkdwnEscape(input.subject || "(件名なし)").slice(0, 150)}`,
@@ -105,11 +94,13 @@ export function buildFullTextView(input: FullTextViewInput) {
   const blocks: Array<Record<string, unknown>> = [
     { type: "section", text: { type: "mrkdwn", text: headLines.join("\n") } },
     { type: "divider" },
-    ...bodyTextBlocks(input.body, { moreUrl: input.detailUrl }),
+    ...(confirmed ? bodyTextBlocks(input.body, { moreUrl: input.detailUrl }) : [
+      { type: "section", text: { type: "plain_text", text: "原文未確認（原文なし・途中切れ、またはモーダルの表示上限超過）。判断を止めています。全文はカードのスレッドで確認してください。", emoji: false } },
+    ]),
     { type: "divider" },
   ];
   const elements: Array<Record<string, unknown>> = [];
-  if (input.app?.url) {
+  if (confirmed && input.app?.url) {
     elements.push({
       type: "button",
       text: { type: "plain_text", text: input.app.text.slice(0, 30), emoji: true },
@@ -131,7 +122,7 @@ export function buildFullTextView(input: FullTextViewInput) {
     elements: [
       {
         type: "mrkdwn",
-        text: input.canReply
+        text: !confirmed ? "原文未確認。再取得・全文確認が必要です。" : canReply
           ? "読んだら「返信する」で返信画面へ（下書き・誤字チェック・送信まで Slack で完結）。不要なら閉じてカードの「見送り」"
           : "読んだら閉じて、カードの「✍️ 返信案を作る」か「見送り」へ",
       },
@@ -141,8 +132,8 @@ export function buildFullTextView(input: FullTextViewInput) {
     type: "modal",
     callback_id: MA_FULL_CALLBACK,
     private_metadata: JSON.stringify(input.meta).slice(0, 2900),
-    title: { type: "plain_text", text: "本文（全文）" },
-    ...(input.canReply ? { submit: { type: "plain_text", text: "返信する" } } : {}),
+    title: { type: "plain_text", text: confirmed ? "本文（全文）" : "原文未確認" },
+    ...(canReply ? { submit: { type: "plain_text", text: "返信する" } } : {}),
     close: { type: "plain_text", text: "閉じる" },
     blocks: blocks.slice(0, 100),
   };

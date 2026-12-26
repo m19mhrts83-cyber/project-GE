@@ -171,3 +171,20 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   - 理由は聞かない。週次レビューで「未判断N件、理由を1つだけ」聞く材料
 - 投稿のとき、枠（既定5件）に惜しくも入らなかった次点 3 件に `payload.slack_ma_near_miss`（score・理由・順位）を付ける（`JARVIS_MAIL_ACTION_NEAR_MISS=0` で止める）
   - ループウェア `/misses?surface=triage` に「惜しくも入らなかった（次点）」として当日から出る。判断は surface=`triage_miss`（wrong=要対応だった／good=出さなくてよい）
+
+## 原文を先に表示する（2026-12-26・アイテム643）
+
+メールのカードは、差出人・日時・件名・決めてほしいこと → 受け取った原文 → 要点 → AIの案 → 判断ボタンの順。
+原文は引用・署名・空白も含め、書式を付けない `plain_text` で表示する。2,800字を超える場合は同じスレッドの続きに分割し、すべての投稿が成功してから最後に判断ボタンを投稿する。BotのないWebhook経路では長文を投稿せず失敗として返す。途中失敗では投稿済みの原文が残るため、再試行で重複する可能性がある。
+
+GHA Gmail／パートナー取り込み、Mac夜間キューとDashboard pushの8,000字制限を外した。DBの `original_body` は既存の `text` 列を使い、列の変更・本番マイグレーションは不要。
+`payload.original_body_complete`・`original_body_length`・`original_body_truncated` に完全性を記録する。原文なし、途中切れの印、保存字数の不一致、完全性の印がない旧8,000字の原文は「原文未確認」と表示し、要約では補わない。再取得までカード・モーダルの判断ボタンを出さず、古いカードやURLからの判断もサーバー側で止める。
+
+「全文を見る」のモーダルは12,000字まで。それを超える場合も「原文未確認」と表示し返信ボタンを止め、全文があるカードのスレッドへ案内する。カードのスレッド分割には総字数による打ち切りを設けない。既存DBの途中切れ原文をこの変更で復元することはできず、再取得が必要。
+
+送信なしの確認:
+
+```sh
+~/selenium_env/venv/bin/python -m unittest discover -s scripts/tests -p 'test_mail_full_text.py'
+node --experimental-strip-types --test apps/jarvis-dashboard/tests/maFullTextView.test.mjs
+```
