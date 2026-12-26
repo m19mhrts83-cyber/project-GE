@@ -439,16 +439,16 @@ agents:
     path: 500_不動産パイプライン実行室/513_需給・ペルソナ材料係
     flowforge_id: flow_dd86n-D2nu5pFF1iiQiqRcoc
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_dd86n-D2nu5pFF1iiQiqRcoc
-    status: 候補
+    status: 運用
     report: report
     mixup_kind: mac_twin
     grok_counterpart: s3+s5
     builder_tag: 〔Grok:S3+S5〕
-    trigger: 時間
+    trigger: 時間（平日8:30）
     tool_assigned: jarvis
-    tool_fit: A+B
-    tool_notes: 需給材料突合
-    schedule: 時間ずらす
+    tool_fit: A
+    tool_notes: 需給材料の欠けと反映の点検。jarvis_demand_persona_trial_513.py（読むだけ・AI なし）＋ launchd
+    schedule: 平日8:30
   '514':
     name: 融資打診準備係
     path: 500_不動産パイプライン実行室/514_融資打診準備係
@@ -469,16 +469,17 @@ agents:
     path: 500_不動産パイプライン実行室/515_購入後クリエイティブ係
     flowforge_id: flow_d4e_RNt_JmLxU7eqAEB2laAX
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_d4e_RNt_JmLxU7eqAEB2laAX
-    status: 候補
-    report: ops
+    status: 運用
+    report: report
     mixup_kind: mac_twin
     grok_counterpart: s10-s13
     builder_tag: 〔Grok:S10–S13〕
-    trigger: 時間
+    trigger: 人依頼
     tool_assigned: gencode
     tool_fit: B
-    tool_notes: 購入後クリエイティブ点検
-    schedule: 点検ずらす
+    tool_notes: 募集素材の点検。正本 jarvis_post_purchase_creative_trial_515.py。読めない・書けない時は #ops
+    schedule: 定時なし（空室の下書きの後に手で呼ぶ）
+    note: 2026-12-26 試運転3回の後、松野さんが Q1〜Q7 おすすめ全部で本番へと決定し運用へ（運用確認14日は置いていない）
   '516':
     name: 業者開拓フォロー係
     path: 500_不動産パイプライン実行室/516_業者開拓フォロー係

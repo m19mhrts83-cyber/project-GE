@@ -903,14 +903,20 @@ def find_property(cfg: Dict[str, Any], text: str) -> Dict[str, Any]:
     return next(p for p in cfg["properties"] if p["name"] == names[0])
 
 
-def latest_facts(facts_dir: Path) -> Optional[Path]:
-    """facts_<号室>_<YYYYMMDD>.json のうち日付が一番新しい物。"""
+def facts_version(path: Path) -> Optional[Tuple[str, str, int]]:
+    """facts_<号室>_<YYYYMMDD>[-版].json → (号室, 日付, 版)。版が無ければ 1。同じ日の版は -2, -3…。"""
+    m = re.match(r"facts_(.+)_(\d{8})(?:-(\d+))?$", path.stem)
+    return (m.group(1), m.group(2), int(m.group(3) or 1)) if m else None
+
+
+def latest_facts(facts_dir: Path, room: Optional[str] = None, date: Optional[str] = None) -> Optional[Path]:
+    """日付（同じ日なら版）が一番新しい facts。room・date で絞れる。"""
     cands = []
     for f in facts_dir.glob("facts_*_*.json"):
-        m = re.match(r"facts_.+_(\d{8})$", f.stem)
-        if m:
-            cands.append((m.group(1), f.name, f))
-    return max(cands)[2] if cands else None
+        v = facts_version(f)
+        if v and (room is None or v[0] == room) and (date is None or v[1] == date):
+            cands.append((v[1], v[0], v[2], f))
+    return max(cands)[3] if cands else None
 
 
 def draft_for_room(base: Optional[Dict[str, Any]], name: str, room: str, today: str) -> Dict[str, Any]:
@@ -934,6 +940,7 @@ def draft_for_room(base: Optional[Dict[str, Any]], name: str, room: str, today: 
         f["_note"] = f"{today} start で前の部屋の facts から作った下書き。{ROOM_RESET_NOTE}"
         src = f.setdefault("sources", {})
         src["start_base"] = f"前の部屋の facts（{(base.get('property') or {}).get('room')}号室）"
+    f.pop("_check_515", None)  # 515 の点検の記録は部屋ごと（前の部屋の分は持ち越さない）
     f.setdefault("property", {})
     f["property"]["name"] = f["property"].get("name") or name
     f["property"]["room"] = str(room)
@@ -956,7 +963,7 @@ def start(cfg: Dict[str, Any], cfg_path: Path, prop_text: str, room: str, *, tod
         raise SystemExit(f"設定の properties に flyer_dir（募集チラシのフォルダ）が無い: {prop['name']}")
     fdir = resolve_path(Path(cfg_path).parent, prop["flyer_dir"])
     facts_dir = fdir / "facts"
-    facts_path = facts_dir / f"facts_{room}_{today}.json"
+    facts_path = (facts_dir.is_dir() and latest_facts(facts_dir, room, today)) or facts_dir / f"facts_{room}_{today}.json"
     res: Dict[str, Any] = {"property": prop["name"], "room": room, "facts": str(facts_path)}
     if facts_path.exists():
         res["facts_from"] = "既存（上書きしない）"

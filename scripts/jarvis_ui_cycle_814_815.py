@@ -7,6 +7,7 @@
   ~/selenium_env/venv/bin/python scripts/jarvis_ui_cycle_814_815.py --push --post
   ~/selenium_env/venv/bin/python scripts/jarvis_ui_cycle_814_815.py --agent 814 --post
   ~/selenium_env/venv/bin/python scripts/jarvis_ui_cycle_814_815.py --post --force-post  # OKでも投稿
+  （runner からは --push-rc <push の終了コード>。push が落ちた日も点検して知らせる）
 
 入口: sync_meta / 既存 runner
 確認: Slack は問題時のみ自動。UI破壊的変更は人
@@ -180,7 +181,14 @@ def main() -> int:
 
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--agent", choices=("814", "815", "both"), default="both")
-    ap.add_argument("--push", action="store_true", help="jarvis_dashboard_push.py を実行")
+    push_group = ap.add_mutually_exclusive_group()
+    push_group.add_argument("--push", action="store_true", help="jarvis_dashboard_push.py を実行")
+    push_group.add_argument(
+        "--push-rc",
+        type=int,
+        default=0,
+        help="呼び出し元（runner）で実行した push の終了コード。0 以外なら要フォロー",
+    )
     ap.add_argument(
         "--post",
         action="store_true",
@@ -194,7 +202,8 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
-    push_rc: int | None = None
+    # 0（成功）は渡さなかった時と同じ扱い（成功の日の文面と判定を変えない）
+    push_rc: int | None = args.push_rc or None
     if args.push:
         py = str(PY if PY.is_file() else sys.executable)
         # soft situation_watch then push

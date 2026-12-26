@@ -1,7 +1,7 @@
 /**
- * 質問の予約・照会台帳（アイテム642）の MCP。ジュゲム（ChatGPT）専用。
- * - 入口: Authorization: Bearer（ASK_LEDGER_MCP_KEY_JUGEMU）。URL の鍵は受けない（履歴・ログに残るため）
- * - 台帳の鍵 ASK_LEDGER_TOKEN_JUGEMU はサーバーの環境変数だけ。返事・エラー・ログに出さない
+ * 質問の予約・照会台帳（アイテム642）の MCP。ジュゲム（ChatGPT）と、読みだけのミス・レモン（Claude）。
+ * - 入口: Authorization: Bearer。鍵は AI ごとに別で、鍵で担当と使えるツールが決まる（CLIENTS）。URL の鍵は受けない（履歴・ログに残るため）
+ * - 台帳の鍵 ASK_LEDGER_TOKEN_* はサーバーの環境変数だけ。返事・エラー・ログに出さない
  * - 呼ぶのは ask_direct だけ。service_role は使わない（公開鍵＋ x-ask-token）
  * - 読めない・形が違う・断られた時は isError。「聞いてよい」とは返さない
  * - 試しの間は may_send を true にしない（送信権が取れても may_send_test だけ）
@@ -9,13 +9,17 @@
  */
 import { bearerMatches } from "./obsidianReviewAgent.ts";
 
-const MCP_KEY = "ASK_LEDGER_MCP_KEY_JUGEMU";
-const LEDGER_TOKEN = "ASK_LEDGER_TOKEN_JUGEMU";
-const AGENT = "jugemu";
+type Client = { agent: string; mcpKey: string; tokenEnv: string; readOnly: boolean };
+/** 読みだけは DB の鍵（read_only）でも止まる。ここは二重の止め */
+const CLIENTS: Client[] = [
+  { agent: "jugemu", mcpKey: "ASK_LEDGER_MCP_KEY_JUGEMU", tokenEnv: "ASK_LEDGER_TOKEN_JUGEMU", readOnly: false },
+  { agent: "miss_lemon", mcpKey: "ASK_LEDGER_MCP_KEY_MISS_LEMON", tokenEnv: "ASK_LEDGER_TOKEN_MISS_LEMON", readOnly: true },
+];
 const MIN_KEY = 64;
 const MAX_BODY_BYTES = 16 * 1024;
 const UPSTREAM_TIMEOUT_MS = 10_000;
 export const PER_MINUTE = 30;
+const READ_ONLY_NOTE = "この口は読みだけ。ask_ok でも自分では聞かず、担当を取るのも記録も大佐に頼む";
 const TEST_NOTICE = "試し。松野さんへ実際には送らない";
 
 type Field =
@@ -39,7 +43,7 @@ const NO_NAMES = "物件名・取引先名・金額・個人情報は書かな�
 export const TOOLS: Record<string, Tool> = {
   ask_ledger_lookup: {
     op: "lookup", readOnly: true, fields: KEY, required: KEY_NAMES,
-    description: "松野さんに聞く前に必ず使う。action は ask_ok（次に take）／wait（聞かずに待つ）／use_previous（前の答えを使う）。エラーなら聞かずに止め、大佐へ知らせる。is_test:true の返事は試しで、ask_ok でも松野さんへ実際には送らない。",
+    description: "松野さんに聞く前に必ず使う。action は ask_ok（次に担当を取る）／wait（聞かずに待つ）／use_previous（前の答えを使う）。エラーなら聞かずに止め、大佐へ知らせる。is_test:true の返事は試しで、ask_ok でも松野さんへ実際には送らない。",
   },
   ask_ledger_keys: {
     op: "keys", readOnly: true, fields: {}, required: [],
@@ -141,6 +145,9 @@ const RECORD = {
   refused: "送り直さず、大佐へ",
 };
 
+// 記録の項目が足りないだけの断り。直せば書ける
+const FIXABLE = ["place_ref_required", "evidence_required", "until_required_within_90_days"];
+
 const env = (name: string) => (process.env[name] || "").trim();
 const isObject = (v: unknown): v is Json => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
@@ -155,10 +162,10 @@ type Unreadable = {
 type Ledger = { data: Json } | { fail: Unreadable };
 
 /** ask_direct を呼ぶ。HTTP 200 以外・形の違い・試し/本番の違いは読めない扱い */
-async function askDirect(op: string, args: Json, fetcher: typeof fetch): Promise<Ledger> {
+async function askDirect(client: Client, op: string, args: Json, fetcher: typeof fetch): Promise<Ledger> {
   const url = env("NEXT_PUBLIC_SUPABASE_URL").replace(/\/+$/, "");
   const key = env("NEXT_PUBLIC_SUPABASE_ANON_KEY");
-  const token = env(LEDGER_TOKEN);
+  const token = env(client.tokenEnv);
   if (!url || !key || token.length < MIN_KEY) return { fail: { reason: "not_configured" } };
   let status: number | undefined;
   try {
@@ -189,61 +196,85 @@ async function askDirect(op: string, args: Json, fetcher: typeof fetch): Promise
 const log = (event: Json) => console.error("[ask-ledger-mcp]", JSON.stringify(event));
 
 /** 入口の鍵の設定の誤り。ほかの環境変数（鍵の一覧の中も含む）と同じ値なら使わせない */
-function entryKeyProblem(): string | null {
-  const key = env(MCP_KEY);
+function entryKeyProblem({ mcpKey }: Client): string | null {
+  const key = env(mcpKey);
   if (key.length < MIN_KEY) return "entry_key_missing_or_short";
-  const reused = Object.entries(process.env).some(([name, v]) => name !== MCP_KEY && v?.includes(key));
+  const reused = Object.entries(process.env).some(([name, v]) => name !== mcpKey && v?.includes(key));
   return reused ? "entry_key_reused" : null;
 }
 
+// 設定の誤りは鍵なしの呼び出しでも通る所なので、同じ理由はサーバー1台につき1回だけ書く
+const loggedProblems = new Set<string>();
+function logProblemOnce(agent: string, reason: string) {
+  const name = `${agent}:${reason}`;
+  if (loggedProblems.has(name)) return;
+  loggedProblems.add(name);
+  log({ agent, reason });
+}
+
+/** 鍵から呼び手を決める。通らなければ null（設定の誤りはログに残す） */
+function clientOf(request: Request): Client | null {
+  const hit = CLIENTS.find((c) => !entryKeyProblem(c) && bearerMatches(request, c.mcpKey));
+  if (hit) return hit;
+  // 片方だけ使っている間、使っていない AI の「鍵なし」は出さない
+  const noneSet = CLIENTS.every((c) => !env(c.mcpKey));
+  for (const c of CLIENTS) {
+    const reason = entryKeyProblem(c);
+    if (reason && (noneSet || env(c.mcpKey))) logProblemOnce(c.agent, reason);
+  }
+  return null;
+}
+
 /** ok: true でも、その操作で決まった形でなければ信じない */
-function wellFormed(op: string, r: Json): boolean {
+function wellFormed(client: Client, op: string, r: Json): boolean {
   switch (op) {
     case "lookup": return ["ask_ok", "wait", "use_previous"].includes(String(r.action));
     case "keys": return Array.isArray(r.items);
-    case "open": return Array.isArray(r.items) && r.me === AGENT;
-    case "take": return Number.isSafeInteger(r.ask_id) && r.holder === AGENT;
+    case "open": return Array.isArray(r.items) && r.me === client.agent;
+    case "take": return Number.isSafeInteger(r.ask_id) && r.holder === client.agent;
     case "send_begin": return r.kind === "send_right" && Number.isSafeInteger(r.send_id);
     default: return Number.isSafeInteger(r.ask_id);
   }
 }
 
-// 登録した鍵がジュゲムの物かを、書く前に確かめる（取り違えで他の AI の名前で書かない）
-let ownerCheckedFor = "";
-async function ownerProblem(fetcher: typeof fetch): Promise<Unreadable | null> {
-  const token = env(LEDGER_TOKEN);
-  if (ownerCheckedFor && ownerCheckedFor === token) return null;
-  const r = await askDirect("open", {}, fetcher);
+// 登録した鍵が本人の物かを、使う前に確かめる（取り違えで他の AI の名前で書かない）
+const ownerCheckedFor = new Map<string, string>();
+async function ownerProblem(client: Client, fetcher: typeof fetch): Promise<Unreadable | null> {
+  const token = env(client.tokenEnv);
+  if (token && ownerCheckedFor.get(client.agent) === token) return null;
+  const r = await askDirect(client, "open", {}, fetcher);
   if ("fail" in r) return r.fail;
-  if (r.data.ok && typeof r.data.me === "string" && r.data.me !== AGENT) return { reason: "wrong_agent" };
-  if (!r.data.ok || !wellFormed("open", r.data)) return { reason: "bad_response" };
-  ownerCheckedFor = token;
+  if (r.data.ok && typeof r.data.me === "string" && r.data.me !== client.agent) return { reason: "wrong_agent" };
+  if (!r.data.ok || !wellFormed(client, "open", r.data)) return { reason: "bad_response" };
+  ownerCheckedFor.set(client.agent, token);
   return null;
 }
 
-// 1分あたりの上限。記録（結果・回答）は別の枠。サーバーの1台ごとの数え方（二重送信の防止は台帳側の索引が受け持つ）
-const recent: Record<"ask" | "record", number[]> = { ask: [], record: [] };
-function overLimit(bucket: "ask" | "record", now: number): boolean {
-  recent[bucket] = recent[bucket].filter((t) => now - t < 60_000);
-  if (recent[bucket].length >= PER_MINUTE) return true;
-  recent[bucket].push(now);
+// 1分あたりの上限。AI ごと、さらに記録（結果・回答）は別の枠。サーバーの1台ごとの数え方（二重送信の防止は台帳側の索引が受け持つ）
+const recent = new Map<string, number[]>();
+function overLimit(client: Client, bucket: "ask" | "record", now: number): boolean {
+  const name = `${client.agent}:${bucket}`;
+  const times = (recent.get(name) ?? []).filter((t) => now - t < 60_000);
+  recent.set(name, times);
+  if (times.length >= PER_MINUTE) return true;
+  times.push(now);
   return false;
 }
 export function resetForTest() {
-  recent.ask = [];
-  recent.record = [];
-  ownerCheckedFor = "";
+  recent.clear();
+  ownerCheckedFor.clear();
+  loggedProblems.clear();
 }
 
 export async function handleAskLedgerMcp(request: Request, fetcher: typeof fetch = fetch): Promise<Response> {
   if (env("ASK_LEDGER_MCP_DISABLE") === "1") return rpcError(null, -32000, "disabled", 503);
-  const problem = entryKeyProblem();
-  if (problem) log({ reason: problem });
-  if (problem || !bearerMatches(request, MCP_KEY)) {
-    return rpcError(null, -32001, "unauthorized", 401);
-  }
+  const client = clientOf(request);
+  if (!client) return rpcError(null, -32001, "unauthorized", 401);
+  const tools = Object.entries(TOOLS).filter(([, t]) => t.readOnly || !client.readOnly);
   if (request.method === "GET") {
-    return reply({ ok: true, transport: "streamable-http", tools: Object.keys(TOOLS) });
+    // MCP クライアントの待ち受け（SSE）は持たない。JSON を返すと取り違えるので 405
+    if (request.headers.get("accept")?.includes("text/event-stream")) return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    return reply({ ok: true, transport: "streamable-http", tools: tools.map(([name]) => name) });
   }
 
   const raw = await request.text();
@@ -272,9 +303,9 @@ export async function handleAskLedgerMcp(request: Request, fetcher: typeof fetch
   if (body.method === "ping") return rpc(rid, {});
   if (body.method === "tools/list") {
     return rpc(rid, {
-      tools: Object.entries(TOOLS).map(([name, t]) => ({
+      tools: tools.map(([name, t]) => ({
         name,
-        description: t.description,
+        description: client.readOnly ? `${t.description}${READ_ONLY_NOTE}。` : t.description,
         inputSchema: { type: "object", properties: t.fields, required: t.required, additionalProperties: false },
         annotations: { readOnlyHint: t.readOnly, destructiveHint: false, openWorldHint: false },
       })),
@@ -286,28 +317,32 @@ export async function handleAskLedgerMcp(request: Request, fetcher: typeof fetch
   const name = typeof params.name === "string" ? params.name : "";
   if (!Object.hasOwn(TOOLS, name)) return stop(rid, "unknown_tool");
   const tool = TOOLS[name];
+  if (client.readOnly && !tool.readOnly) return stop(rid, "op_not_allowed", {}, READ_ONLY_NOTE);
   if (params.arguments !== undefined && !isObject(params.arguments)) return stop(rid, "invalid_arguments");
   const args = (params.arguments ?? {}) as Json;
   const record = isRecord(tool.op);
   const bad = badField(tool, args);
   if (bad) return stop(rid, "invalid_arguments", { field: bad }, record ? RECORD.invalid : STOP);
-  if (overLimit(record ? "record" : "ask", Date.now())) {
+  if (overLimit(client, record ? "record" : "ask", Date.now())) {
     return stop(rid, "rate_limited", { retry_after_seconds: 60 }, record ? RECORD.limited : STOP);
   }
 
   const unreadable = (fail: Unreadable) => {
-    log({ op: tool.op, ...fail });
+    log({ agent: client.agent, op: tool.op, ...fail });
     return stop(rid, "ledger_unreadable", { ...fail }, record ? RECORD.unreadable : STOP);
   };
-  const owner = await ownerProblem(fetcher);
+  const owner = await ownerProblem(client, fetcher);
   if (owner) return unreadable(owner);
-  const r = await askDirect(tool.op, args, fetcher);
+  const r = await askDirect(client, tool.op, args, fetcher);
   if ("fail" in r) return unreadable(r.fail);
   const { data } = r;
-  if (!data.ok) return stop(rid, typeof data.kind === "string" ? data.kind : "refused", data, record ? RECORD.refused : undefined);
-  if (!wellFormed(tool.op, data)) return unreadable({ reason: "bad_response", http_status: 200 });
+  if (!data.ok) {
+    const kind = typeof data.kind === "string" ? data.kind : "refused";
+    return stop(rid, kind, data, record ? (FIXABLE.includes(kind) ? RECORD.invalid : RECORD.refused) : undefined);
+  }
+  if (!wellFormed(client, tool.op, data)) return unreadable({ reason: "bad_response", http_status: 200 });
   // 試しでは「送ってよい」と読める印を出さない
   const right = tool.op === "send_begin";
   const flags = data.is_test ? { may_send: false, may_send_test: right, notice: TEST_NOTICE } : { may_send: right };
-  return toolResult(rid, { ...data, ...flags }, false);
+  return toolResult(rid, { ...data, ...flags, ...(client.readOnly ? { instruction: READ_ONLY_NOTE } : {}) }, false);
 }
