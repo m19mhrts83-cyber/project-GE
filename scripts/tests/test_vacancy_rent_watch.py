@@ -137,5 +137,36 @@ class FilterReportTest(unittest.TestCase):
         self.assertIn("送信・投稿はしていない", md)
 
 
+    def test_partial_site_warned_even_if_total_nonzero(self):
+        """2ページ目で HTTP 405 → 途中まで。合計が0件でなくても週報の先頭に出す（2026-12-25）。"""
+        ls = v.parse_suumo(SUUMO_HTML)
+        cfg = {"filter": FLT, "units": []}
+        homes = v.SiteResult(site="homes", pages=[{"rows": 45, "status": 200}, {"status": 405}],
+                             listings=v.parse_homes(HOMES_HTML), error="HTTP 405")
+        res = [v.SiteResult(site="suumo", pages=[{"rows": 2}], listings=ls), homes,
+               v.SiteResult(site="uchicomi", pages=[{"status": 200}], error="一覧を読めなかった（ページの形が変わった可能性）"),
+               v.SiteResult(site="athome", error="設定で停止中")]
+        self.assertEqual(v.site_status(res[0])[0], "ok")
+        self.assertEqual(v.site_status(homes)[0], "partial")
+        self.assertIn("2ページ目で止まった", v.site_status(homes)[1])
+        self.assertIn("回避はしない", v.site_status(homes)[1])
+        self.assertEqual(v.site_status(res[2])[0], "failed")
+        self.assertEqual(v.site_status(res[3])[0], "off")
+        self.assertEqual([r.site for r, _, _ in v.incomplete_sites(res)], ["homes", "uchicomi"])
+        md = v.build_report(cfg, res, ls, date(2026, 1, 11), "vrw-test", own_found=[])
+        self.assertIn("## ⚠ 取れなかったサイト（2／4サイト）", md)
+        self.assertIn("LIFULL HOME'S: 途中まで", md)
+        self.assertIn("取れた分だけで計算", md)
+        self.assertIn("（取れなかったサイトあり）", md)
+        self.assertLess(md.index("取れなかったサイト"), md.index("## 1. 空室の日数"))
+
+    def test_all_ok_has_no_warning(self):
+        ls = v.parse_suumo(SUUMO_HTML)
+        res = [v.SiteResult(site="suumo", pages=[{"rows": 2}], listings=ls)]
+        md = v.build_report({"filter": FLT, "units": []}, res, ls, date(2026, 1, 11), "vrw-test", own_found=[])
+        self.assertNotIn("取れなかったサイト", md)
+        self.assertEqual(v.incomplete_sites(res), [])
+
+
 if __name__ == "__main__":
     unittest.main()

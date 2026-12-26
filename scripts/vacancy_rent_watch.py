@@ -263,6 +263,36 @@ def is_challenge(title: str, content: str) -> bool:
     return "万円" not in content and any(m in head for m in CHALLENGE_MARKERS)
 
 
+def site_status(r: SiteResult) -> tuple[str, str]:
+    """サイトの取れ方。("ok"|"partial"|"failed"|"off", 説明)。
+
+    途中のページで止まった（HTTP 4xx・ロボット確認・例外）時は件数が0でなくても partial。
+    2026-12-25: 2ページ目で HTTP 405 が出て途中までの件数になったが、合計が0件でないので
+    失敗として出ていなかった（アイテム500・300 隊長）。
+    """
+    if not r.error:
+        return "ok", "取得できた"
+    if r.error == "設定で停止中":
+        return "off", r.error
+    got = [p for p in r.pages if p.get("rows")]
+    why = r.error
+    if why.startswith("HTTP 4"):
+        why += "（先方がこの取り方を断った可能性。回避はしない）"
+    if got and r.listings:
+        return "partial", f"途中まで（{len(got) + 1}ページ目で止まった: {why}）"
+    return "failed", f"取れなかった（{why}）"
+
+
+def incomplete_sites(results: list[SiteResult]) -> list[tuple[SiteResult, str, str]]:
+    """週報・ログで警告するサイト（途中まで・取れなかった）。設定で止めたサイトは含めない。"""
+    out = []
+    for r in results:
+        kind, text = site_status(r)
+        if kind in ("partial", "failed"):
+            out.append((r, kind, text))
+    return out
+
+
 # ---------- 絞り込み・集計 ----------
 
 def matches(l: Listing, flt: dict) -> bool:
@@ -339,6 +369,12 @@ def build_report(cfg: dict, results: list[SiteResult], listings: list[Listing], 
              f"run_id: {run_id}／この下書きはファイルに書いただけ。送信・投稿はしていない。",
              "目安の判定は 0 の表だけ。ほかは比べた事実だけを並べる。", ""]
     lines += alert_lines or []
+    bad = incomplete_sites(results)
+    if bad:
+        lines += [f"## ⚠ 取れなかったサイト（{len(bad)}／{len(results)}サイト）", ""]
+        for r, _kind, text in bad:
+            lines.append(f"- {SITE_LABELS.get(r.site, r.site)}: {text}。読めた部屋 {len(r.listings)} 件")
+        lines += ["", "下の件数と相場は、取れた分だけで計算している（全件ではない）。", ""]
 
     lines += ["## 1. 空室の日数", "", "| 部屋 | 退去日 | 今日までの空室日数 | 退去日の出どころ |", "|---|---|---|---|"]
     for u in cfg.get("units", []):
@@ -352,14 +388,14 @@ def build_report(cfg: dict, results: list[SiteResult], listings: list[Listing], 
     for r in results:
         raw = sum(p.get("rows", 0) for p in r.pages)
         hit = sum(1 for l in listings if l.site == r.site)
-        state = r.error or "取得できた"
+        state = site_status(r)[1]
         lines.append(f"| {SITE_LABELS.get(r.site, r.site)} | {len(r.pages)} | {raw} | {hit} | {state} |")
     uniq = dedup(listings)
     near = [l for l in uniq if l.near]
     if own_found:
         where = "、".join(sorted({SITE_LABELS.get(l.site, l.site) for l in own_found}))
         lines += ["", f"自分の部屋の募集が {len(own_found)} 件見つかった（{where}）。相場の計算からは外した。"]
-    lines += ["", f"4サイト合計 {len(listings)} 件。住所・間取り・面積・家賃・管理費が同じものを1件にまとめると {len(uniq)} 件"
+    lines += ["", f"{len(results)}サイト合計 {len(listings)} 件{'（取れなかったサイトあり）' if bad else ''}。住所・間取り・面積・家賃・管理費が同じものを1件にまとめると {len(uniq)} 件"
               f"（うち近隣 {len(near)} 件）。", ""]
 
     def block(title: str, ls: list[Listing]) -> list[str]:
@@ -528,7 +564,8 @@ def main(argv: list[str] | None = None) -> int:
         write_csv(out_dir / "data" / f"{today.isoformat()}_raw.csv", all_rows)
         run = {"run_id": run_id, "at": now.isoformat(), "sites": [
             {"site": r.site, "pages": r.pages, "rows": len(r.listings),
-             "matched": sum(1 for l in listings if l.site == r.site), "error": r.error} for r in results]}
+             "matched": sum(1 for l in listings if l.site == r.site), "error": r.error,
+             "status": site_status(r)[0]} for r in results]}
         (out_dir / "data" / f"{today.isoformat()}_run.json").write_text(
             json.dumps(run, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -561,7 +598,12 @@ def main(argv: list[str] | None = None) -> int:
     rp.write_text(report, encoding="utf-8")
     print(f"run_id={run_id} matched={len(listings)} report={rp}")
     for r in results:
-        print(f"  {r.site}: pages={len(r.pages)} rows={len(r.listings)} error={r.error or '-'}")
+        print(f"  {r.site}: pages={len(r.pages)} rows={len(r.listings)} error={r.error or '-'} status={site_status(r)[0]}")
+    bad = incomplete_sites(results)
+    if bad:
+        # 全サイト0件でなくても警告する（週報の先頭にも同じ内容）。終了コードは 0 のまま（週報は書けている）
+        print(f"WARN incomplete_sites={len(bad)}/{len(results)}: "
+              + ", ".join(f"{r.site}={kind}" for r, kind, _ in bad))
     return 0
 
 
