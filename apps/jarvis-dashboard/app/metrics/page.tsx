@@ -1,9 +1,12 @@
+import BusinessPlLinks from "@/components/BusinessPlLinks";
 import Shell from "@/components/Shell";
 import EnergyCfChart, {
   type EnergyPoint,
 } from "@/components/EnergyCfChart";
 import FolderLinks from "@/components/FolderLinks";
 import { getFolderLinks, pageFolderKey } from "@/lib/folderLinks";
+import { MQ_REFRESH_KEY } from "@/lib/businessPlLinks";
+import { monthlyCf, rentalAverages, type CfRow } from "@/lib/kpi";
 import { createClient } from "@/lib/supabase/server";
 
 function fmt(n: number | null | undefined) {
@@ -43,6 +46,7 @@ export default async function MetricsPage() {
     .in("metric", [
       "cashflow",
       "rent_income",
+      "rental_expense",
       "expense_total",
       "repair_expense",
       "income_total",
@@ -78,6 +82,11 @@ export default async function MetricsPage() {
 
   const pick = (ent: string, metric: string, ym = financeYm) =>
     ym ? latest.get(`${ym}|${ent}|${metric}`) : undefined;
+
+  // 大家業の手残り（賃貸だけ）。KPI「大家業：月 CF」と同じ計算。途中の今月は出さない
+  const rental = new Map(monthlyCf((rows || []) as CfRow[], Date.now(), 12).map((m) => [m.ym, m]));
+  const rentalAvg = rentalAverages((rows || []) as CfRow[], Date.now()).at(-1);
+  const rentalNow = financeYm ? rental.get(financeYm) : undefined;
 
   const energyMonths = [
     ...new Set(
@@ -120,7 +129,9 @@ export default async function MetricsPage() {
       <p className="sub">
         表示の基準は<strong>先月（{targetYm}）</strong>。Zaim
         CSVから法人／個人別に集計。部屋単位の修繕引き当てはせず法人単位で見ます。
+        「大家業の手残り」は家賃−賃貸経営の支出（返済・修繕費込み）、「全体の手残り」は給与や生活費も入った数字です。
       </p>
+      <BusinessPlLinks refresh={metaMap[MQ_REFRESH_KEY]} />
 
       {!hasTargetFinance ? (
         <p className="empty metrics-callout">
@@ -142,10 +153,18 @@ export default async function MetricsPage() {
           {financeYm && financeYm !== targetYm ? "（直近あり）" : ""}
         </div>
         <div className="stat">
-          法人 手残り <strong>{fmt(pick("corporate", "cashflow"))}</strong>
+          大家業の手残り（平均） <strong>{fmt(rentalAvg?.avg)}</strong>
+          {rentalAvg ? `（${rentalAvg.from}〜${rentalAvg.ym}・${rentalAvg.months}か月）` : ""}
         </div>
         <div className="stat">
-          個人 手残り <strong>{fmt(pick("personal", "cashflow"))}</strong>
+          大家業の手残り（{financeYm || "—"} 単月） <strong>{fmt(rentalNow?.sum)}</strong>
+          {rentalNow && !rentalNow.complete ? "（一部の記録だけ）" : ""}
+        </div>
+        <div className="stat">
+          法人 全体の手残り <strong>{fmt(pick("corporate", "cashflow"))}</strong>
+        </div>
+        <div className="stat">
+          個人 全体の手残り <strong>{fmt(pick("personal", "cashflow"))}</strong>
         </div>
         <div className="stat">
           Vポイント{" "}
@@ -171,8 +190,10 @@ export default async function MetricsPage() {
         </header>
         <p className="sum">家賃収入 {fmt(pick("corporate", "rent_income"))}</p>
         <p className="sum">支出合計 {fmt(pick("corporate", "expense_total"))}</p>
-        <p className="sum">修繕 {fmt(pick("corporate", "repair_expense"))}</p>
-        <p className="sum">手残り（CF） {fmt(pick("corporate", "cashflow"))}</p>
+        <p className="sum">賃貸経営の支出 {fmt(pick("corporate", "rental_expense"))}</p>
+        <p className="sum">大家業の手残り {fmt(rentalNow?.corporate)}</p>
+        <p className="sum">賃貸以外の修繕 {fmt(pick("corporate", "repair_expense"))}</p>
+        <p className="sum">全体の手残り（CF） {fmt(pick("corporate", "cashflow"))}</p>
       </article>
       <article className="card">
         <header>
@@ -180,7 +201,9 @@ export default async function MetricsPage() {
         </header>
         <p className="sum">家賃収入 {fmt(pick("personal", "rent_income"))}</p>
         <p className="sum">支出合計 {fmt(pick("personal", "expense_total"))}</p>
-        <p className="sum">手残り（CF） {fmt(pick("personal", "cashflow"))}</p>
+        <p className="sum">賃貸経営の支出 {fmt(pick("personal", "rental_expense"))}</p>
+        <p className="sum">大家業の手残り {fmt(rentalNow?.personal)}</p>
+        <p className="sum">全体の手残り（CF） {fmt(pick("personal", "cashflow"))}</p>
       </article>
 
       <h2>電力・太陽光キャッシュフロー（自宅）</h2>
@@ -251,7 +274,12 @@ export default async function MetricsPage() {
               </strong>
             </header>
             <p className="sum">
-              法人 {fmt(pick("corporate", "cashflow", ym))} ／ 個人{" "}
+              大家業 {fmt(rental.get(ym)?.sum)}（法人 {fmt(rental.get(ym)?.corporate)} ／ 個人{" "}
+              {fmt(rental.get(ym)?.personal)}）
+              {rental.get(ym)?.complete === false ? "（一部の記録だけ・平均に入れない）" : ""}
+            </p>
+            <p className="meta">
+              全体 法人 {fmt(pick("corporate", "cashflow", ym))} ／ 個人{" "}
               {fmt(pick("personal", "cashflow", ym))}
             </p>
             <p className="meta">

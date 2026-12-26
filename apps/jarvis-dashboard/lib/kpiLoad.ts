@@ -42,7 +42,7 @@ import {
   CF_PATH_TARGET_YEARS,
   CHECKIN_AREAS,
   type CheckinRow,
-  cfPath,
+  cfGap,
   checkinShares,
   spaceStepStreak,
 } from "@/lib/kpiExtra";
@@ -93,7 +93,8 @@ import {
   deltaText,
   diaryDays,
   lastWeeks,
-  monthlyCf,
+  rentalAverages,
+  RENTAL_CF_METRICS,
   paceWeekly,
   parseZaimKpi,
   parsePortabilityKpi,
@@ -329,9 +330,9 @@ export async function loadKpi() {
       .limit(1000),
     sb
       .from("metrics")
-      .select("recorded_at,entity,value")
-      .eq("metric", "cashflow")
-      .gte("recorded_at", new Date(now - 220 * DAY).toISOString().slice(0, 10))
+      .select("recorded_at,entity,metric,value")
+      .in("metric", RENTAL_CF_METRICS)
+      .gte("recorded_at", new Date(now - 430 * DAY).toISOString().slice(0, 10))
       .limit(200),
     sb
       .from("metrics")
@@ -839,9 +840,10 @@ export async function loadKpi() {
 
   /* 7. 大家業 CF */
   {
-    const mon = monthlyCf((cf.data || []) as CfRow[], now, 6);
-    const last = mon[mon.length - 1];
-    const prev = mon[mon.length - 2];
+    const rows = (cf.data || []) as CfRow[];
+    const avgs = rentalAverages(rows, now).slice(-6);
+    const last = avgs[avgs.length - 1];
+    const prev = avgs[avgs.length - 2];
     const fin = meta.get("finance_pushed_at");
     // 目標への道筋（アイテム458 B）。1件あたりの CF の目安は設定値（Supabase の sync_meta）。公開リポには書かない
     const perDeal = (() => {
@@ -853,38 +855,31 @@ export async function loadKpi() {
         return null;
       }
     })();
-    const path = cfPath(mon.map((x) => x.sum), last?.ym ?? null, CF_TARGET_YEN, perDeal);
-    const etaText =
-      path.kind === "reached"
-        ? "目標に届いています"
-        : path.kind === "eta"
-          ? `今のペース（直近${mon.length}か月の傾き）だと ${path.eta}ごろ。目標は ${CF_PATH_TARGET_YEARS}（3〜4年）`
-          : path.kind === "flat"
-            ? `今のペースでは届かない（直近${mon.length}か月が横ばい〜下向き）。目標は ${CF_PATH_TARGET_YEARS}`
-            : "見込みは出せない（済んだ月が3か月に満たない）";
-    const dealsText = path.kind === "reached" ? "" : path.deals != null ? `・あと ${path.deals}件（足りない ${yen(path.gap as number)}÷1件の目安）` : "・あと何件: 1件あたりの目安が未設定";
+    const path = last ? cfGap(last.avg, CF_TARGET_YEN, perDeal) : null;
+    const gapText = !path ? undefined : path.reached ? "平均が目標に届いています" : `目標まで あと ${yen(path.gap)}（目標 − 平均）${path.deals != null ? `・あと ${path.deals}件（1件の目安で割った数）` : "・あと何件: 1件あたりの目安が未設定"}`;
     cards.push({
       id: "landlord_cf",
       name: "大家業：月 CF",
-      value: last ? yen(last.sum) : "未接続",
-      valueLabel: last ? `${last.ym} の法人＋個人の手残り${last.complete ? "" : "（片方だけ）"}` : undefined,
-      num: last ? last.sum : null,
-      prev: prev ? prev.sum : null,
+      value: last ? yen(last.avg) : "未接続",
+      valueLabel: last ? `賃貸だけの手残りの平均（${last.from}〜${last.ym}・${last.months}か月・法人＋個人・返済後）` : undefined,
+      subValue: last ? `単月 ${last.ym} は ${yen(last.single)}` : undefined,
+      num: last ? last.avg : null,
+      prev: prev ? prev.avg : null,
       unit: "円",
       better: "up",
       goal: CF_TARGET_YEN,
-      sparkDates: mon.map((x) => x.ym),
-      detail: last ? `${etaText}${dealsText}` : undefined,
+      sparkDates: avgs.map((x) => x.ym),
+      detail: gapText,
       target: `月 ${yen(CF_TARGET_YEN)}（${CF_PATH_TARGET_YEARS}までに）`,
-      state: !last ? "unconnected" : last.sum >= CF_TARGET_YEN ? "ok" : "behind",
-      delta: last && prev ? deltaText(last.sum, prev.sum, "円") : null,
-      deltaLabel: "前月比",
-      spark: mon.map((x) => x.sum),
-      sparkLabel: "月 CF（6か月）",
+      state: !last ? "unconnected" : last.avg >= CF_TARGET_YEN ? "ok" : "behind",
+      delta: last && prev ? deltaText(last.avg, prev.avg, "円") : null,
+      deltaLabel: "前の月までの平均比",
+      spark: avgs.map((x) => x.avg),
+      sparkLabel: "その月までの平均",
       freshness: fin?.value ? `財務の写し ${formatJstYmdHm(String(fin.value))}` : "写しの時刻なし",
-      source: "metrics cashflow（Zaim CSV から法人・個人別。/metrics と同じ）。1件あたりの目安は sync_meta kpi_cf_path_settings（設定値）",
+      source: "metrics rent_income − rental_expense（Zaim CSV から法人・個人別。/metrics の「大家業の手残り」と同じ）。1件あたりの目安は sync_meta kpi_cf_path_settings（設定値）",
       definition:
-        "法人と個人の手残り（cashflow）の合計。今月は途中なので外し、済んだ月の最新で見る。道筋＝済んだ月（最大6か月）の傾き（最小二乗）で目標に届く月を見積もる。あと何件＝足りない額÷1件あたりの CF の目安（設定値・Mac の scripts/jarvis_owner_checkin.py cf-setting で置く。未設定なら出さない）。",
+        "法人と個人の賃貸だけの手残り＝家賃 − 賃貸経営の支出（ローン返済・修繕費・管理費・税・保険を含む）。給与や生活費は入れない。大きい数字は済んだ月の平均（最大12か月）。今月と、家賃・経費の記録が法人・個人でそろわない月は入れない。目標まで＝目標 − 平均。到達の月は出さない（一時の出費で見積もりが振れるため）。あと何件＝足りない額÷1件あたりの CF の目安（設定値・Mac の scripts/jarvis_owner_checkin.py cf-setting で置く。未設定なら出さない）。",
       href: "/metrics",
     });
   }

@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import BusinessPlLinks from "@/components/BusinessPlLinks";
+import { MQ_REFRESH_KEY } from "@/lib/businessPlLinks";
 import Shell from "@/components/Shell";
 import BoardFrame from "@/components/kpi/boards/BoardFrame";
 import { AiPanels, JudgePanels, StuckPanels, WorkPanels } from "@/components/kpi/boards/BoardPanels";
@@ -70,11 +72,14 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
   const step = nextStep(here);
   // 7枚目（大家業とお金）: 大きな数字の札だけ。開いた時だけ読む（他の枚の読み込みは増やさない）
   let estate: EstateInput | null = null;
+  let mqRefresh: string | null = null;
   if (board.id === "estate") {
     const sb = svc ?? (await createClient());
     const d = extra.deal;
+    const [loaded, mq] = await Promise.all([loadEstate(sb), sb.from("sync_meta").select("value").eq("key", MQ_REFRESH_KEY).maybeSingle()]);
+    mqRefresh = (mq.data?.value as string | undefined) ?? null;
     estate = {
-      ...(await loadEstate(sb)),
+      ...loaded,
       week: d ? { all: d.all[d.all.length - 1], kept: d.kept[d.kept.length - 1], weekStart: weeks9[weeks9.length - 1] } : null,
       cf: cards.find((c) => c.id === "landlord_cf"),
       now,
@@ -138,7 +143,10 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
             ) : null}
           </>
         ) : estate ? (
-          <p className="kb-quiet">この枚は大きな数字だけです。札を押すと元の画面が開きます。{NO_SOURCE_NOTE}</p>
+          <>
+            <BusinessPlLinks refresh={mqRefresh} />
+            <p className="kb-quiet">この枚は大きな数字だけです。札を押すと元の画面が開きます。{NO_SOURCE_NOTE}</p>
+          </>
         ) : ask ? (
           <AskPanel input={ask.input} now={now}>
             <AskWeekPanel rows={ask.weeks} />
