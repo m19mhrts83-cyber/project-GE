@@ -314,8 +314,10 @@ function accountFlows(txns: BsTxn[], accounts: BsCashAccount[]): Map<string, Flo
 
 /**
  * Zaim の自動連携のくせを、同じ日・同じ額の残高調整と突き合わせて直す。
- * 1. 同じ振替が2行あり、出した口座に同額の戻しの調整がある → 1行は重複なので調整と一緒に外す
- * 2. 事業の口座の外へ出た振替と、事業の口座に同額が入った調整がある → 振替先はその口座だったとみなす
+ * Zaim は自分の口座間の1回の振替を、出た側と入った側の明細から別々に作り、余った側を残高調整で打ち消す。
+ * 1. 口座の調整と、同じ口座・同じ日・同じ額で逆向きの振替がある → 実際には動いていないので、
+ *    調整と「振替のその口座の側」を対で外す（片方だけは外さない。相手の口座の側は残す）
+ * 2. 対の振替が無く、別の事業の口座から事業の外へ出た振替が1件ある → 振替先は調整の口座だったとみなす
  */
 export function repairTransfers(
   txns: BsTxn[],
@@ -329,20 +331,28 @@ export function repairTransfers(
     if (yen(t.transfer_jpy) || yen(t.adjustment_jpy)) byDate.set(d, [...(byDate.get(d) ?? []), t]);
   }
   for (const [date, rows] of byDate) {
+    const transfersOf = (amount: number) => rows.filter((t) => yen(t.transfer_jpy) === amount);
+    for (const adj of rows) {
+      const amount = yen(adj.adjustment_jpy);
+      if (amount <= 0) continue;
+      const into = accountOf(adj.to_account, accounts);
+      const account = into ?? accountOf(adj.from_account, accounts);
+      if (!account) continue;
+      // 入れる調整は出た振替と、出す調整は入った振替と対になる
+      const near = into ? "from_account" : "to_account";
+      const far = into ? "to_account" : "from_account";
+      const pairs = transfersOf(amount).filter((t) => accountOf(t[near], accounts)?.id === account.id);
+      const pair = pairs.find((t) => !accountOf(t[far], accounts)) ?? pairs[0];
+      if (!pair) continue;
+      pair[near] = null;
+      adj.adjustment_jpy = null;
+      repaired.push({ date, accountIds: [account.id] });
+    }
     for (const adj of rows) {
       const into = accountOf(adj.to_account, accounts);
       const amount = yen(adj.adjustment_jpy);
       if (!into || amount <= 0) continue;
-      const same = rows.filter((t) => yen(t.transfer_jpy) === amount);
-      const dup = same.filter((t) => accountOf(t.from_account, accounts)?.id === into.id);
-      if (dup.length >= 2) {
-        const drop = dup[dup.length - 1]!;
-        drop.transfer_jpy = null;
-        adj.adjustment_jpy = null;
-        repaired.push({ date, accountIds: [into.id] });
-        continue;
-      }
-      const astray = same.filter((t) => {
+      const astray = transfersOf(amount).filter((t) => {
         const from = accountOf(t.from_account, accounts);
         return from && from.id !== into.id && !accountOf(t.to_account, accounts);
       });
@@ -356,9 +366,31 @@ export function repairTransfers(
   return { txns: out, repaired };
 }
 
+/** 記録がこの数以上、明細を通して同じ残高を指した時だけ、それを基準にする */
+const AGREE_MIN = 3;
+
+/**
+ * 連携の更新が遅れた日の残高は、日付だけ新しくて中身が古い。
+ * 「残高 − その日までの明細の合計」が一番多くそろう記録だけを残す。そろわなければ全部を返す。
+ * 途中で明細が抜けると後の記録はそろわなくなり、最後にそろった記録から遠い月は推定の印が付く。
+ */
+export function agreeingSnapshots(snaps: BsSnapshot[], flows: Flow[]): BsSnapshot[] {
+  const groups = new Map<number, BsSnapshot[]>();
+  for (const s of snaps) {
+    if (s.source === "estimate") continue;
+    const base =
+      yen(s.balance_jpy) -
+      flows.filter((f) => f.date <= s.as_of).reduce((sum, f) => sum + f.amount, 0);
+    groups.set(base, [...(groups.get(base) ?? []), s]);
+  }
+  const [first, second] = [...groups.values()].sort((a, b) => b.length - a.length);
+  if (!first || first.length < AGREE_MIN || first.length === second?.length) return snaps;
+  return first;
+}
+
 type CashAt = { yen: number; estimated: boolean; why: string | null };
 
-/** 一番近い残高の記録から、出入りを足し引きしてその日の残高を出す */
+/** 明細とそろう記録のうち一番近いものから、出入りを足し引きしてその日の残高を出す */
 export function cashAt(
   date: string,
   snaps: BsSnapshot[],
@@ -367,7 +399,7 @@ export function cashAt(
   openedOn: string | null
 ): CashAt {
   if (openedOn && date < openedOn) return { yen: 0, estimated: false, why: null };
-  const near = [...snaps].sort(
+  const near = agreeingSnapshots(snaps, flows).sort(
     (a, b) =>
       Math.abs(daysBetween(a.as_of, date)) - Math.abs(daysBetween(b.as_of, date)) ||
       b.as_of.localeCompare(a.as_of) // 同じ近さなら後の記録（反映の遅れが少ない）
@@ -959,7 +991,7 @@ export function buildMonthlyBs(input: MonthlyBsInput): MonthlyBsModel {
       if (fixed.length && !g) {
         notes.push({
           fields: [unit === "corporate" ? "officerLoan" : "ownerMoves"],
-          why: `振替 ${fixed.length}件は、同じ日・同じ額の残高調整と突き合わせて重複や振替先を直した`,
+          why: `振替 ${fixed.length}件は、同じ日・同じ額の残高調整と突き合わせて打ち消すか振替先を直した`,
           need: "その日の通帳の明細",
         });
       }
