@@ -199,6 +199,92 @@ class RunTrial(Base):
 
 
 
+class KnownHoles(Base):
+    """Q8=B: 初回は failed、2回目以降は既知として partial、新しい穴は failed。"""
+
+    def run_at(self, now=NOW):
+        at = self.dir / "a.json"
+        at.write_text(json.dumps({"checked_at": (now - timedelta(days=1)).isoformat()}))
+        iso = (now - timedelta(hours=3)).isoformat()
+        r = m.run_trial(self.state, now, {}, log_dir=self.logs, agent_team_path=at,
+                        fetch_meta=lambda env: ({s["key"]: iso for s in m.SCREENS}, "ok"))
+        m.save_run(r, self.state)
+        return r
+
+    def known(self):
+        return json.loads((self.state / m.KNOWN_HOLES_FILE).read_text(encoding="utf-8"))
+
+    def holed(self):
+        self.write_log(0)
+        self.write_log(1, text="")
+        self.write_log(2)
+
+    def test_first_failed_then_partial_with_first_seen_date(self):
+        self.holed()
+        first = self.run_at()
+        self.assertEqual(first["status"], "failed")
+        self.assertTrue(first["summary"]["would_notify_ops"])
+        second = self.run_at(NOW + timedelta(hours=1))
+        self.assertEqual(second["status"], "partial")
+        self.assertEqual(second["summary"]["verdicts"]["n06"], m.KNOWN)
+        self.assertFalse(second["summary"]["would_notify_ops"])
+        self.assertEqual(second["summary"]["known_holes"], 1)
+        self.assertIn(f"{day(1)}: push ログ empty（既知・初回検出 2026-12-22）", second["summary"]["problems"])
+        self.assertIn("既知・初回検出", m.format_summary(second))
+
+    def test_new_hole_is_failed_and_known_one_stays_listed(self):
+        self.holed()
+        self.run_at()
+        self.write_log(0, text="# start\n")
+        r = self.run_at(NOW + timedelta(hours=1))
+        self.assertEqual(r["status"], "failed")
+        self.assertEqual(len(r["summary"]["problems"]), 2)
+        self.assertEqual(sum("既知" in p for p in r["summary"]["problems"]), 1)
+
+    def test_known_missing_day_does_not_notify(self):
+        self.write_log(0)
+        self.write_log(2)
+        self.assertEqual(self.run_at()["status"], "failed")
+        r = self.run_at()
+        self.assertEqual(r["status"], "partial")
+        self.assertFalse(r["summary"]["would_notify_ops"])
+        self.assertEqual(r["summary"]["missing_days"], 1)
+
+    def test_hole_drops_out_after_window(self):
+        self.holed()
+        self.run_at()
+        for n in (-1, -2):
+            self.write_log(n)
+        r = self.run_at(NOW + timedelta(days=2))  # 穴の日は3日の窓の外
+        self.assertEqual(r["status"], "ok")
+        self.assertEqual(r["summary"]["problems"], [])
+        self.assertEqual(self.known(), {})
+
+    def test_broken_record_is_failed_and_kept(self):
+        self.holed()
+        self.run_at()
+        p = self.state / m.KNOWN_HOLES_FILE
+        p.write_text("{", encoding="utf-8")
+        r = self.run_at()
+        self.assertEqual(r["status"], "failed")
+        self.assertTrue(any("読めない" in x for x in r["summary"]["problems"]))
+        self.assertEqual(p.read_text(encoding="utf-8"), "{")
+
+    def test_unreadable_log_dir_keeps_record(self):
+        self.holed()
+        self.run_at()
+        before = self.known()
+        self.logs = self.dir / "nope"
+        self.assertEqual(self.run_at()["status"], "partial")
+        self.assertEqual(self.known(), before)
+
+    def test_sample_and_stopped_runs_do_not_touch_record(self):
+        for kw in ({"sample": True}, {"env": {"JARVIS_UI_CYCLE_DISABLE": "1"}}):
+            r = m.run_trial(self.state, NOW, kw.get("env", {}), sample=kw.get("sample", False))
+            m.save_run(r, self.state)
+        self.assertFalse((self.state / m.KNOWN_HOLES_FILE).exists())
+
+
 class ParseTs(unittest.TestCase):
     """Python 3.9 でも Supabase の updated_at（末尾 0 落ち・コロン無しオフセット）を読める。"""
 

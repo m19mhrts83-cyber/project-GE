@@ -17,8 +17,10 @@
           (3) apps/jarvis-dashboard/data/agentTeamSyncState.json（リポ内のファイル）
   読めない・見つからない時は OK 扱いにせず「未確認（unknown）」にして partial/failed に出す
   （読取失敗を「基準なし」「問題なし」と見なさない）。
+  push ログの穴は、初めて見つけた回は failed、2回目以降は「既知（初回検出日つき）」で partial（Q8=B）。
+  既知の記録は状態フォルダの known_holes.json。直近の日数の窓を外れた・直った穴は記録から外れる。
   画面の目安（30h・お金系48h・Q2=A）と /agent-team の 8日（Q4=A）は決定済み。ほかの閾値は仮置き（flow.json の decisions）。
-記録: ~/git-repos/.jarvis_state/814/（trial.log・runs/<run_id>.json・latest.json）。画面名・時刻・件数・状態だけ。
+記録: ~/git-repos/.jarvis_state/814/（trial.log・runs/<run_id>.json・latest.json・known_holes.json）。画面名・時刻・件数・状態だけ。
 停止: JARVIS_UI_CYCLE_DISABLE=1（既存と共通）／JARVIS_DASHBOARD_TRIAL_814_DISABLE=1
 正本: docs/AIエージェントチーム/800_俯瞰UI・投影更新室/814_Jarvisダッシュボード更新係/CLAUDE.md
 工程番号は同フォルダ flow.json の n01〜n13 に合わせる（動かした所だけ executed。他は not_run）。
@@ -74,6 +76,8 @@ NOT_RUN = {
 
 # 分類名（判定の言葉）
 OK, STALE, UNKNOWN = "ok", "stale", "unknown"
+KNOWN = "known"  # 穴はあるが、前の回で見つけた分だけ（Q8=B）
+KNOWN_HOLES_FILE = "known_holes.json"
 
 
 def now_jst(override: str | None = None) -> datetime:
@@ -143,8 +147,22 @@ def inspect_push_log(path: Path) -> dict[str, Any]:
     return info
 
 
-def step_push_logs(log_dir: Path, now: datetime, days: int = PUSH_GAP_DAYS) -> dict[str, Any]:
-    """直近 days 日（今日を含む）の push ログを数え、抜けた日・0バイト・途中停止を出す。"""
+def load_known_holes(state_dir: Path) -> tuple[dict[str, str], str | None]:
+    """{"YYYYMMDD:状態": 初回検出日} を読む。ファイルが無いのは「既知なし」、壊れているのは読取失敗。"""
+    d, err = load_json(state_dir / KNOWN_HOLES_FILE)
+    if err == "missing":
+        return {}, None
+    if err is None and isinstance(d, dict) and all(isinstance(v, str) for v in d.values()):
+        return d, None
+    return {}, err or "unreadable:形が違う"
+
+
+def step_push_logs(log_dir: Path, now: datetime, days: int = PUSH_GAP_DAYS,
+                   known: dict[str, str] | None = None) -> dict[str, Any]:
+    """直近 days 日（今日を含む）の push ログを数え、抜けた日・0バイト・途中停止を出す。
+
+    known にある穴（日付と状態が同じ）は「既知」。穴が既知だけなら verdict は known。
+    """
     if not log_dir.is_dir():
         return {"step": "n06", "state": "executed", "verdict": UNKNOWN,
                 "problems": [f"push ログのフォルダが読めない（{log_dir.name}）"], "days": []}
@@ -154,7 +172,6 @@ def step_push_logs(log_dir: Path, now: datetime, days: int = PUSH_GAP_DAYS) -> d
         if m:
             by_day.setdefault(m.group(1), []).append(p)
     days_out: list[dict[str, Any]] = []
-    problems: list[str] = []
     missing: list[str] = []
     for i in range(days):
         d = (now - timedelta(days=i)).strftime("%Y%m%d")
@@ -180,15 +197,32 @@ def step_push_logs(log_dir: Path, now: datetime, days: int = PUSH_GAP_DAYS) -> d
             status = "no_end"  # 途中で止まり、終了行まで届いていない（push の失敗は bad_exit）
         else:
             status = "bad_exit"
-        if status != OK:
-            problems.append(f"{d}: push ログ {status}")
         days_out.append({"date": d, "status": status, "logs": len(files), "empty_logs": len(empty),
                          "last": infos[-1]["name"], "counts": (done[-1] if done else infos[-1]).get("counts")})
-    if missing:
-        problems.append(f"push ログが無い日: {', '.join(missing)}（Mac 停止か未実行）")
-    verdict = OK if not problems else STALE
+    problems: list[str] = []
+    holes: dict[str, str] = {}  # 今回見えている穴 → 初回検出日（次の回の「既知」）
+    new_holes: list[str] = []
+    new_missing: list[str] = []
+    for row in sorted(days_out, key=lambda r: r["date"]):
+        d, status = row["date"], row["status"]
+        if status in (OK, "pending"):
+            continue
+        key = f"{d}:{status}"
+        first = (known or {}).get(key)
+        holes[key] = first or now.strftime("%Y-%m-%d")
+        text = f"{d}: push ログが無い（Mac 停止か未実行）" if status == "missing" else f"{d}: push ログ {status}"
+        if first:
+            text += f"（既知・初回検出 {first}）"
+        else:
+            new_holes.append(key)
+            if status == "missing":
+                new_missing.append(d)
+        row["first_seen"] = holes[key]
+        problems.append(text)
+    verdict = OK if not holes else (STALE if new_holes else KNOWN)
     return {"step": "n06", "state": "executed", "verdict": verdict, "problems": problems,
-            "missing_days": missing, "days": days_out}
+            "missing_days": missing, "new_missing_days": new_missing, "holes": holes,
+            "new_holes": new_holes, "days": days_out}
 
 
 # ---------- n07 画面別の鮮度（sync_meta 読み戻し） ----------
@@ -261,16 +295,18 @@ def judge(n06: dict[str, Any], n07: dict[str, Any], n08: dict[str, Any]) -> dict
     verdicts = {"n06": n06["verdict"], "n07": n07["verdict"], "n08": n08["verdict"]}
     stale = [k for k, v in verdicts.items() if v == STALE]
     unknown = [k for k, v in verdicts.items() if v == UNKNOWN]
+    known = [k for k, v in verdicts.items() if v == KNOWN]
     problems = n06["problems"] + n07["problems"] + n08["problems"]
     if stale:
         status = "failed"
-    elif unknown:
-        status = "partial"  # 読めない所がある＝完全な成功にしない
+    elif unknown or known:
+        status = "partial"  # 読めない所・既知の穴が残る＝完全な成功にしない
     else:
         status = "ok"
     # 外側の番人が見るはずの「止まった日」は n06 の missing_days。今の点検では気づけない
     gap = len(n06.get("missing_days") or [])
-    would_notify = status == "failed" or gap >= MISSING_DAYS_ALERT
+    new_gap = len(n06.get("new_missing_days") or [])
+    would_notify = status == "failed" or new_gap >= MISSING_DAYS_ALERT
     return {"status": status, "verdicts": verdicts, "problems": problems,
             "would_notify_ops": would_notify, "missing_days": gap,
             "why_existing_check_would_miss": gap >= MISSING_DAYS_ALERT}
@@ -310,7 +346,14 @@ def run_trial(state_dir: Path, now: datetime, env: dict[str, str], *, sample: bo
     else:
         meta, reason = None, "読まない指定（--no-remote）"
 
-    n06 = step_push_logs(log_dir, now)
+    # 架空の値の回は本物の既知を読まない・書かない
+    known, known_err = ({}, None) if sample else load_known_holes(state_dir)
+    n06 = step_push_logs(log_dir, now, known=known)
+    if known_err:
+        # 読めない＝全部を新しい穴として扱い（failed 側）、壊れたファイルは上書きしない
+        n06["known_error"] = known_err
+        if n06.get("holes"):
+            n06["problems"].append(f"既知の穴の記録 {KNOWN_HOLES_FILE} が読めない（{known_err}）")
     n07 = step_screens(meta, reason, now)
     n08 = step_agent_team(agent_team_path, now)
     steps += [n06, n07, n08]
@@ -322,6 +365,7 @@ def run_trial(state_dir: Path, now: datetime, env: dict[str, str], *, sample: bo
     steps.sort(key=lambda s: s["step"])
     summary = {"problems": j["problems"], "verdicts": j["verdicts"], "would_notify_ops": j["would_notify_ops"],
                "missing_days": j["missing_days"],
+               "known_holes": len(n06.get("holes") or {}) - len(n06.get("new_holes") or []),
                "why_existing_check_would_miss": j["why_existing_check_would_miss"],
                "screens_ok": sum(1 for r in n07["screens"] if r["status"] == OK),
                "screens_total": len(n07["screens"]),
@@ -335,6 +379,12 @@ def save_run(result: dict[str, Any], state_dir: Path) -> Path:
     p.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     if not result.get("sample") and result["status"] != "skipped_disabled":
         (state_dir / "latest.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    n06 = next((s for s in result["steps"] if s["step"] == "n06"), None)
+    # ログのフォルダが読めない回・既知の記録が壊れている回は、記録を触らない
+    if n06 and not result.get("sample") and "holes" in n06 and not n06.get("known_error"):
+        tmp = state_dir / (KNOWN_HOLES_FILE + ".tmp")
+        tmp.write_text(json.dumps(n06["holes"], ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(state_dir / KNOWN_HOLES_FILE)
     with (state_dir / "trial.log").open("a", encoding="utf-8") as f:
         f.write(f"{result['started_at']} {format_summary(result)}\n")
     return p
@@ -348,7 +398,7 @@ def format_summary(r: dict[str, Any]) -> str:
     lines = [head,
              f"・画面の鮮度 {s.get('screens_ok')}/{s.get('screens_total')} 件OK｜読み戻し: {s.get('remote')}",
              f"・判定 push ログ={s['verdicts']['n06']}｜画面別={s['verdicts']['n07']}｜agent-team={s['verdicts']['n08']}",
-             f"・抜けた日 {s.get('missing_days')}｜#ops に出すはず: {'はい' if s.get('would_notify_ops') else 'いいえ'}"
+             f"・抜けた日 {s.get('missing_days')}｜既知の穴 {s.get('known_holes', 0)}｜#ops に出すはず: {'はい' if s.get('would_notify_ops') else 'いいえ'}"
              f"｜今の点検は見逃す: {'はい' if s.get('why_existing_check_would_miss') else 'いいえ'}｜送信0・書き込み0"]
     lines += [f"  - {p}" for p in s.get("problems") or []]
     return "\n".join(lines)
