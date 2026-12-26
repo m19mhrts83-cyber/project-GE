@@ -77,6 +77,15 @@ class RunnerPushFailureTest(unittest.TestCase):
         for name in CYCLES + ["jarvis_dashboard_trial_814.py", "jarvis_dashboard_outer_watch_814.py"]:
             shutil.copy(REPO / "scripts" / name, root / "scripts")
         (root / "scripts/jarvis_slack_webhook_post.py").write_text(FAKE_POST, encoding="utf-8")
+        # 814 の点検が読む分: 前の2日の完走ログと /agent-team の同期の時刻（架空の値）
+        push_logs = root / "Library/Logs/jarvis_dashboard"
+        push_logs.mkdir(parents=True)
+        for n in (1, 2):
+            (push_logs / f"push_{datetime.now() - timedelta(days=n):%Y%m%d}_123005.log").write_text(
+                "# end exit=0\n", encoding="utf-8")
+        team = root / "apps/jarvis-dashboard/data/agentTeamSyncState.json"
+        team.parent.mkdir(parents=True)
+        team.write_text(json.dumps({"checked_at": datetime.now(timezone.utc).isoformat()}), encoding="utf-8")
         py = root / "selenium_env/venv/bin/python"
         py.parent.mkdir(parents=True)
         py.write_text(FAKE_PY.format(python=sys.executable), encoding="utf-8")
@@ -87,7 +96,8 @@ class RunnerPushFailureTest(unittest.TestCase):
                "JARVIS_SUPABASE_SERVICE_ROLE_KEY": "dummy", **extra}
         p = subprocess.run([ZSH, "-f", str(root / "launchd/dashboard_push_runner.sh")],
                            env=env, capture_output=True, text=True, timeout=120)
-        logs = list((root / "Library/Logs/jarvis_dashboard").glob("push_*.log"))
+        today = f"{datetime.now():%Y%m%d}"
+        logs = list(push_logs.glob(f"push_{today}_*.log"))
         self.assertEqual(len(logs), 1)
         posted = root / "posted.txt"
         reports = {n: list(root.glob(f"docs/**/{n}_*/logs/*_ui_cycle.md")) for n in ("814", "815")}

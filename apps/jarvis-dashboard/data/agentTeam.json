@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-27T01:27:12+09:00",
+  "updated": "2026-12-27T08:02:27+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -12,10 +12,10 @@
   },
   "counts": {
     "候補": 9,
-    "設計中": 7,
+    "設計中": 6,
     "製作中": 5,
     "運用確認": 10,
-    "運用": 10,
+    "運用": 11,
     "停止": 9
   },
   "genres": [
@@ -8994,17 +8994,17 @@
       "department_name": "俯瞰UI・投影更新室",
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
-      "status": "設計中",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "🔵",
+      "status_icon": "🟢",
       "report": "ops",
       "trigger": "時間＋失敗",
       "schedule": "12:30 launchd",
-      "tool_assigned": "gha",
+      "tool_assigned": "jarvis",
       "tool_fit": "B",
-      "tool_notes": "dashboard-push 12:30＋ui_cycle→#ops",
+      "tool_notes": "dashboard-push 12:30 の後に jarvis_ui_cycle_814.py（異常だけ",
       "note": "定周期でダッシュボード投影を更新。松野は俯瞰、更新は社員",
-      "summary": "|",
+      "summary": "ダッシュボードの投影を更新し、古くならないか見張る",
       "flow_summary": "",
       "builder_tag": "",
       "mixup_kind": "",
@@ -9094,8 +9094,8 @@
         ],
         "reports": [
           {
-            "kind": "問題あり（投影失敗・鮮度48h超等）",
-            "destination": "Slack `#ops`（1〜2行）",
+            "kind": "異常（push 失敗・push ログの新しい穴・画面や /agent-team が古い・読めない）",
+            "destination": "Slack `#ops`（5行まで）",
             "channels": [
               "ops"
             ]
@@ -14509,7 +14509,7 @@
             {
               "id": "814",
               "name": "Jarvisダッシュボード更新係",
-              "status": "設計中"
+              "status": "運用"
             },
             {
               "id": "815",
