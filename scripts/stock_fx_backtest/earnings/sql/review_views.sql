@@ -3,7 +3,8 @@
 CREATE VIEW earnings.observed_prices WITH (security_invoker=true) AS
 WITH candidates AS (
  SELECT company_id, payload::jsonb->>'trade_date' AS session_date,
-        acquired_at, source_url, version, payload::jsonb->>'close' AS close_text,
+        acquired_at, payload::jsonb->>'source_url' AS source_url,
+        payload::jsonb->>'version' AS version, payload::jsonb->>'close' AS close_text,
         'daily_attempt'::text AS provenance
  FROM earnings.daily_attempts WHERE kind='price' AND payload::jsonb ? 'close'
  UNION ALL
