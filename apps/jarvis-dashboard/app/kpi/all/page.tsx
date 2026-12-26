@@ -28,13 +28,14 @@ import {
   deltaInfo,
   deltaLine,
   sortBySignal,
-  worseningStreak,
+  cardStreak,
   type KpiSignal,
   PORTABILITY_KIND_LABEL,
   splitGraduated,
   splitLowered,
   type KpiCard,
   ZAIM_STATUS_LABEL,
+  zaimSnapshotOld,
   flowJudgeWeek,
   flowMet,
   flowOut,
@@ -71,7 +72,7 @@ function Spark({ c }: { c: KpiCard }) {
 function signalReason(c: KpiCard, sig: KpiSignal): string | null {
   if (sig === "none") return c.state === "unconnected" ? "未接続" : c.state === "preparing" ? "準備中" : "目標未定";
   if (c.needsOwner) return "判断・操作待ち";
-  const streak = worseningStreak(c.spark, c.better);
+  const streak = cardStreak(c);
   const parts: string[] = [];
   if (c.state === "behind") {
     const a = achievement(c.num, c.goal, c.better);
@@ -600,7 +601,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
   const sp = await searchParams;
   const filter = SIGNALS.includes(sp.sig as KpiSignal) ? (sp.sig as KpiSignal) : null;
   const zaimOpen = sp.zaim === "open";
-  const { weeks9, cards, flows, vol, decError, tdv, zaim, port } = await loadKpi();
+  const { now, weeks9, cards, flows, vol, decError, tdv, zaim, port } = await loadKpi();
   const { active: activeAll, graduated } = splitGraduated(cards);
   const { upper: active, lowered } = splitLowered(activeAll);
   const shown = sortBySignal(active);
@@ -684,7 +685,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       ) : (
         <>
           <p className="meta">
-            判定 {formatJstYmdHm(zaim.generated_at)}・連携設定ページの写し {zaim.snapshot_at ? formatJstYmdHm(zaim.snapshot_at) : "なし"}（週2回）・
+            判定 {formatJstYmdHm(zaim.generated_at)}・連携設定ページの写し {zaim.snapshot_at ? formatJstYmdHm(zaim.snapshot_at) : "なし"}（週2回）{zaimSnapshotOld(zaim.snapshot_at, now) ? "・写しが古いので、止まりの判定は今と違うことがある" : ""}・
             決めた区分 {zaim.decisions_n ?? 0}件。再連携はここからは行いません。
           </p>
           {zaim.kpi.hidden_status !== "ok" ? (

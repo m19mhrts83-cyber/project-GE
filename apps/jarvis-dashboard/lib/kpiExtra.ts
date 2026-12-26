@@ -9,12 +9,24 @@ const JST_MS = 9 * 3_600_000;
 
 /* ---------- 1. バックアップの健全さ ---------- */
 
-/** 守る対象は今ある物だけ（schedule_heartbeats の job_id）。Time Machine は未設定なので別に赤で出す */
-export const BACKUP_TARGETS: { id: string; label: string }[] = [
-  { id: "gha:supabase-nightly-backup.yml", label: "Supabase の夜間予備" },
-  { id: "launchd:jarvis.private-backup", label: "非公開リポの30分同期" },
-  { id: "launchd:jarvis.repo-mirror", label: "コードの OneDrive 写し" },
+export type BackupCadence = "daily" | "weekly";
+
+/** 周期ごとの「この時間内に成功していれば守れている」。毎日は GitHub の遅れと見張りの間隔の分だけ24時間より長くする */
+export const BACKUP_WINDOW: Record<BackupCadence, { hours: number; label: string; within: string }> = {
+  daily: { hours: 30, label: "毎日", within: "30時間以内" },
+  weekly: { hours: 8 * 24, label: "週1", within: "8日以内" },
+};
+
+/** 守る対象は今ある物だけ（schedule_heartbeats の job_id）と、その周期。Time Machine は保留なので入れない */
+export const BACKUP_TARGETS: { id: string; label: string; cadence: BackupCadence }[] = [
+  { id: "gha:supabase-nightly-backup.yml", label: "Supabase の夜間予備", cadence: "daily" },
+  { id: "launchd:jarvis.mac-onedrive-backup", label: "Mac だけにある物の OneDrive 写し", cadence: "daily" },
+  { id: "launchd:jarvis.private-backup", label: "秘密の設定の暗号化した予備", cadence: "weekly" },
+  { id: "launchd:jarvis.repo-mirror", label: "コードの OneDrive 写し", cadence: "weekly" },
 ];
+
+/** Time Machine は松野さんが保留と決めた（2026-12-13・アイテム454）。要対応に出さず、保留と分かる形で出す */
+export const TIME_MACHINE_HOLD = "Time Machine は保留（12/13 に決定）";
 
 export type HeartbeatLite = {
   job_id: string;
@@ -24,22 +36,22 @@ export type HeartbeatLite = {
   last_run_at?: string | null;
 };
 
-/** ok＝24時間以内に成功／ng＝失敗・赤・24時間より古い／unknown＝記録なし（読めない・走った記録が無い） */
+/** ok＝周期の時間内に成功／ng＝失敗・赤・周期の時間より古い／unknown＝記録なし（読めない・走った記録が無い） */
 export type BackupStatus = "ok" | "ng" | "unknown";
 
-export function backupStatus(row: HeartbeatLite | undefined, atMs: number): BackupStatus {
+export function backupStatus(row: HeartbeatLite | undefined, atMs: number, cadence: BackupCadence = "daily"): BackupStatus {
   if (!row) return "unknown";
   const last = row.last_run_at ? Date.parse(row.last_run_at) : NaN;
   if (Number.isNaN(last)) return "unknown";
   if (row.last_result === "error" || row.last_result === "alert" || row.state === "red" || row.state === "black") return "ng";
-  return atMs - last <= DAY ? "ok" : "ng";
+  return atMs - last <= BACKUP_WINDOW[cadence].hours * 3_600_000 ? "ok" : "ng";
 }
 
 export function backupHealth(rows: HeartbeatLite[], day: string, nowMs: number) {
   const atMs = Math.min(nowMs, Date.parse(`${day}T23:59:59+09:00`));
   const items = BACKUP_TARGETS.map((t) => ({
     ...t,
-    status: backupStatus(rows.find((r) => r.job_id === t.id && r.day === day), atMs),
+    status: backupStatus(rows.find((r) => r.job_id === t.id && r.day === day), atMs, t.cadence),
   }));
   const ok = items.filter((i) => i.status === "ok").length;
   const ng = items.filter((i) => i.status === "ng").length;
@@ -61,6 +73,26 @@ export function backupWeekly(rows: HeartbeatLite[], weeks: string[], nowMs: numb
     const d = lastDay.get(w);
     return d ? backupHealth(rows, d, nowMs).rate : null;
   });
+}
+
+/* ---------- LINE の本文取得率の読み方 ---------- */
+
+/** 見た件数（母数）がこれより少ない時は、率を良し悪しに使わない */
+export const LINE_RATE_MIN_BASE = 10;
+
+/**
+ * 率を良し悪し（色・前週比）に使ってよいか。欠けている本文が無い／母数が少ない時は使わない。
+ * missing＝やり取りに残っている「本文なし」の印の数（読めなければ null）。
+ */
+export function lineRateView(seen: number | null, missing: number | null): { judge: boolean; why: string | null } {
+  if (missing === 0) return { judge: false, why: "欠けている本文なし" };
+  if (seen != null && seen < LINE_RATE_MIN_BASE) return { judge: false, why: `母数${seen}件・${LINE_RATE_MIN_BASE}件未満は判定しない` };
+  return { judge: true, why: null };
+}
+
+/** 推移に入れてよい日か（母数が少ない日の率は入れない。母数の記録が無い古い行はそのまま） */
+export function lineRateCounts(payload: { seen?: unknown } | null | undefined): boolean {
+  return typeof payload?.seen !== "number" || payload.seen >= LINE_RATE_MIN_BASE;
 }
 
 /* ---------- 2. 判断待ちの日数 ---------- */

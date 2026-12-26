@@ -309,6 +309,24 @@ class GhaTest(unittest.TestCase):
         self.assertEqual(len(jobs["gha:a.yml"]["events"]), 1)  # PR での起動は定時に数えない
         self.assertEqual(jobs["gha:local-only.yml"]["watch"], False)
 
+    def test_workflow_in_another_repo(self):
+        # 別のリポで動く定時は -R を付けて読む。手元に同じ名前の古い写しがあっても二重にしない
+        calls = []
+
+        def gh(cmd, **_k):
+            calls.append(cmd)
+            return json.dumps([{"databaseId": 1, "createdAt": "2026-12-11T21:00:00Z", "conclusion": "success", "event": "schedule", "status": "completed"}])
+
+        cfg = {"collect": {"gha_other_repos": [{"file": "local-only.yml", "repo": "o/private", "cron": "5 18 * * *"}]}}
+        with tempfile.TemporaryDirectory() as td:
+            jobs = {j["job_id"]: j for j in sw.collect_gha(cfg, self.repo(td), run_cmd=gh)}
+        self.assertEqual(sorted(jobs), ["gha:a.yml", "gha:local-only.yml"])
+        j = jobs["gha:local-only.yml"]
+        self.assertEqual(len(j["events"]), 1)
+        self.assertNotIn("watch", j)
+        self.assertEqual(j["plan"].next_after(jst(2026, 12, 11, 12)), jst(2026, 12, 12, 3, 5))
+        self.assertEqual([("-R" in c) for c in calls], [False, True])
+
     def test_all_failing_raises(self):
         def gh(cmd, **_k):
             raise RuntimeError("error connecting to api.github.com")

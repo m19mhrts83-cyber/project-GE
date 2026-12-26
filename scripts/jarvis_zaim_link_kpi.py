@@ -363,6 +363,7 @@ def metric_row(rep: dict[str, Any]) -> dict[str, Any] | None:
         return None
     payload: dict[str, Any] = {key: k[key] for key in METRIC_KEYS}  # 件数だけ（口座名は sync_meta 側にだけ置く）
     payload["observed_at"] = rep["generated_at"]
+    payload["snapshot_at"] = rep.get("snapshot_at")  # 写しが古いまま判定した日を、画面の推移から外すため
     payload["basis"] = "screen_all_v2"
     return {"metric": METRIC, "entity": "zaim", "value": float(k["ok_ratio"]), "unit": "pct",
             "recorded_at": rep["generated_at"][:10], "payload": payload}

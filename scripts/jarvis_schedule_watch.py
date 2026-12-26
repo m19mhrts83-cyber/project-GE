@@ -388,19 +388,26 @@ def collect_gha(cfg: dict[str, Any], repo: Path = REPO, run_cmd=_run, fetch: boo
     events = set((cfg.get("collect") or {}).get("gha_events") or ["schedule", "workflow_dispatch"])
     jobs: list[dict[str, Any]] = []
     failed: list[str] = []
-    for f in sorted((repo / ".github" / "workflows").glob("*.yml")):
-        plan = gha_plan(f.read_text(encoding="utf-8"))
+    # 別のリポで動く workflow は、置き場と予定を設定から読む（手元に同じ名前の古い写しがあっても、そちらは見ない）
+    other = {str(o["file"]): o for o in ((cfg.get("collect") or {}).get("gha_other_repos") or [])}
+    targets: list[tuple[str, Plan, list[str]]] = [
+        (f.name, gha_plan(f.read_text(encoding="utf-8")), [])
+        for f in sorted((repo / ".github" / "workflows").glob("*.yml")) if f.name not in other]
+    for name, o in other.items():
+        e = cron_entry(str(o.get("cron") or ""), UTC)
+        targets.append((name, Plan([e]) if e else Plan(), ["-R", str(o["repo"])]))
+    for name, plan, repo_args in targets:
         if not plan.known:
             continue
-        room, owner = owner_of("gha", f.name, cfg)
-        job = {"job_id": f"gha:{f.name}", "kind": "gha", "label": f.name, "room": room, "owner": owner, "plan": plan, "events": []}
+        room, owner = owner_of("gha", name, cfg)
+        job = {"job_id": f"gha:{name}", "kind": "gha", "label": name, "room": room, "owner": owner, "plan": plan, "events": []}
         jobs.append(job)
         try:
-            rows = json.loads(run_cmd(["gh", "run", "list", "-w", f.name, "-L", "40", "--json",
+            rows = json.loads(run_cmd(["gh", "run", "list", "-w", name, *repo_args, "-L", "40", "--json",
                                        "databaseId,createdAt,conclusion,event,status"], cwd=repo) or "[]") if fetch else []
         except Exception as e:
             # 1本読めなくても他を止めない（例: 手元にだけあって GitHub にまだ無い workflow）
-            failed.append(f"{f.name}: {type(e).__name__}: {e}"[:100])
+            failed.append(f"{name}: {type(e).__name__}: {e}"[:100])
             job["fetch_failed"] = True
             if "not found on the default branch" in str(e):
                 job.update({"watch": False, "why": "GitHub にまだ無い（手元だけの workflow）"})

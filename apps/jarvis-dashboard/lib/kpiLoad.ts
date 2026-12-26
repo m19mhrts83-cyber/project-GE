@@ -21,6 +21,11 @@ import {
 } from "@/lib/deskWorthy";
 import {
   BACKUP_TARGETS,
+  BACKUP_WINDOW,
+  TIME_MACHINE_HOLD,
+  LINE_RATE_MIN_BASE,
+  lineRateCounts,
+  lineRateView,
   backupHealth,
   backupWeekly,
   buyFunnelFromCounts,
@@ -105,6 +110,8 @@ import {
   type KpiCard,
   type ProjectProgress,
   type ZaimKpi,
+  ZAIM_SNAPSHOT_MAX_DAYS,
+  zaimSnapshotOld,
   zaimState,
   flowJudgeWeek,
   flowMet,
@@ -266,7 +273,7 @@ export type VolView = {
 export type KpiExtra = {
   ai?: { rows: ReturnType<typeof viewRows>; generatedAt: string; limitHits: number | null };
   schedule?: { counts: ScheduleCounts; rate: number | null; stale: boolean; collectedAt: string | null };
-  backup?: { day: string; rate: number | null; ok: number; unknown: number; items: { label: string; status: string }[] };
+  backup?: { day: string; rate: number | null; ok: number; unknown: number; hold: string; items: { label: string; status: string; every: string }[] };
   wait?: {
     n: number;
     median: number | null;
@@ -327,7 +334,7 @@ export async function loadKpi() {
       .limit(200),
     sb
       .from("metrics")
-      .select("recorded_at,value")
+      .select("recorded_at,value,payload")
       .eq("metric", "kpi_line_textual_rate")
       .eq("entity", "chrline")
       .gte("recorded_at", weeks9[0])
@@ -886,19 +893,26 @@ export async function loadKpi() {
   {
     const m = meta.get("kpi_zaim_link");
     zaim = parseZaimKpi(m?.value);
-    const pts = ((zaimHist.data || []) as { recorded_at: string; value: number; payload?: { basis?: string } | null }[])
+    const pts = ((zaimHist.data || []) as { recorded_at: string; value: number; payload?: { basis?: string; snapshot_at?: string | null; observed_at?: string } | null }[])
       // 2026-12-08 に分母を名簿14口座→画面の全口座へ改めた。古い数え方の値は推移に混ぜない
       .filter((r) => r.payload?.basis === "screen_all_v2")
+      // 写しが古いまま判定した日は推移に入れない（写しの日付が無い古い行はそのまま）
+      .filter((r) => !r.payload?.snapshot_at || !zaimSnapshotOld(r.payload.snapshot_at, Date.parse(r.payload.observed_at || `${r.recorded_at}T12:00:00+09:00`)))
       .map((r) => ({ day: r.recorded_at, value: Number(r.value) }));
     const k = zaim?.kpi;
     const top = (zaim?.top_stopped || []).slice(0, 3);
+    const old = zaim ? zaimSnapshotOld(zaim.snapshot_at, now) : null;
+    const zaimPrev = old ? null : valueDaysAgo(pts, now, 7);
     cards.push({
       id: "zaim_link",
       name: "Zaim 連携：正常な口座の割合",
       value: k?.ok_ratio != null ? `${k.ok_ratio}%` : "未接続",
       valueLabel: k?.ok_ratio != null ? `正常な口座 ${k.ok}/${k.linkable}` : undefined,
       num: k?.ok_ratio ?? null,
-      prev: valueDaysAgo(pts, now, 7),
+      prev: zaimPrev,
+      deltaNote: old ? "前週比なし（写しが古いため）" : null,
+      noTrend: !!old,
+      issue: old ? `${old}。止まりの数は今と違うことがある` : null,
       unit: "%",
       digits: 1,
       better: "up",
@@ -917,14 +931,14 @@ export async function loadKpi() {
         : "Mac からの写しがまだ届いていません（送り方は定義の中）",
       target: "全口座 100% 正常・止まり 0・要判断 0",
       state: zaimState(k),
-      delta: k?.ok_ratio != null ? deltaText(k.ok_ratio, valueDaysAgo(pts, now, 7), "pt", 1) : null,
+      delta: k?.ok_ratio != null ? deltaText(k.ok_ratio, zaimPrev, "pt", 1) : null,
       spark: weeklyLast(pts, weeks9),
       sparkLabel: "正常の割合（週の最後の値）",
-      freshness: zaim ? `判定 ${formatJstYmdHm(zaim.generated_at)}` : "—",
-      stale: !zaim || (ageLabel(zaim.generated_at, now).hours ?? 99) > 36,
+      freshness: zaim ? `判定 ${formatJstYmdHm(zaim.generated_at)}${old ? `・${old}` : ""}` : "—",
+      stale: !zaim || !!old || (ageLabel(zaim.generated_at, now).hours ?? 99) > 36,
       source: "sync_meta.kpi_zaim_link と metrics kpi_zaim_link_ok_ratio（scripts/jarvis_zaim_link_kpi.py・毎日 12:00 の CSV 取込みの後）",
       definition:
-        "分母＝Zaim の連携設定ページの全口座（＋名簿にあるが画面で個別に見えない口座）−既知の連携不可−Zaim で非表示の口座−松野さんが「解除」と決めた口座。正常＝更新が閾値内の口座と「手動で続ける」と決めた口座。手動のみ・長期停止は松野さんが決めるまで分母に入れたまま「要判断」。名簿（監視の対象）に無い口座は自動で「名簿外」と数える。決めた区分は Mac の非公開ファイル .jarvis_state/zaim_link_decisions.private.json。送り方: Mac の scripts/jarvis_zaim_link_kpi.py --push。",
+        `分母＝Zaim の連携設定ページの全口座（＋名簿にあるが画面で個別に見えない口座）−既知の連携不可−Zaim で非表示の口座−松野さんが「解除」と決めた口座。正常＝更新が閾値内の口座と「手動で続ける」と決めた口座。手動のみ・長期停止は松野さんが決めるまで分母に入れたまま「要判断」。名簿（監視の対象）に無い口座は自動で「名簿外」と数える。連携設定ページの写し（手動口座の更新の回が保存する）が${ZAIM_SNAPSHOT_MAX_DAYS}日より古い間は「写しが古い」と出し、前週比と悪化の判定をしない。決めた区分は Mac の非公開ファイル .jarvis_state/zaim_link_decisions.private.json。送り方: Mac の scripts/jarvis_zaim_link_kpi.py --push。`,
       href: "/kpi/all?zaim=open#zaim-detail",
     });
   }
@@ -1040,14 +1054,18 @@ export async function loadKpi() {
       seenN != null && seenN > 0 && textN != null
         ? Math.round((1000 * textN) / seenN) / 10
         : typeof line?.textual_rate_pct === "number" ? (line.textual_rate_pct as number) : null;
-    const pts = ((lineHist.data || []) as { recorded_at: string; value: number }[]).map((r) => ({ day: r.recorded_at, value: Number(r.value) }));
+    const missingN = typeof line?.missing_blocks === "number" ? (line.missing_blocks as number) : null;
+    const lv = lineRateView(seenN, missingN);
+    const pts = ((lineHist.data || []) as { recorded_at: string; value: number; payload?: { seen?: unknown } | null }[]).filter((r) => lineRateCounts(r.payload)).map((r) => ({ day: r.recorded_at, value: Number(r.value) }));
     cards.push({
       id: "line_text_rate",
       name: "LINE の本文取得率",
       value: rate == null ? "未接続" : `${rate}%`,
-      valueLabel: rate == null ? undefined : "本文（文字）が取れた割合",
+      valueLabel: rate == null ? undefined : `本文（文字）が取れた割合${lv.why ? `・参考（${lv.why}）` : ""}`,
       num: rate,
-      prev: valueDaysAgo(pts, now, 7),
+      prev: lv.judge ? valueDaysAgo(pts, now, 7) : null,
+      deltaNote: lv.why ? "前週比なし" : null,
+      noTrend: !lv.judge,
       unit: "%",
       digits: 1,
       better: "up",
@@ -1055,16 +1073,16 @@ export async function loadKpi() {
       detail:
         rate == null
           ? line?.error ? "LINE の点検結果を読めませんでした（中身は定義の中）" : "Mac からの写しがまだ届いていません（送り方は定義の中）"
-          : `見た ${line?.decode_seen ?? "—"}件のうち本文が取れた ${line?.decode_textual ?? "—"}件`,
+          : `見た ${line?.decode_seen ?? "—"}件のうち本文が取れた ${line?.decode_textual ?? "—"}件${missingN != null ? `・やり取りに残る欠け ${missingN}件` : ""}`,
       target: "上げる（数の目標は未定）",
       draft: true,
       state: rate == null ? "unconnected" : "draft",
-      delta: rate != null ? deltaText(rate, valueDaysAgo(pts, now, 7), "pt", 1) : null,
+      delta: rate != null && lv.judge ? deltaText(rate, valueDaysAgo(pts, now, 7), "pt", 1) : null,
       spark: weeklyLast(pts, weeks9),
       sparkLabel: "本文取得率（週の最後の値）",
       freshness: line?.generated_at ? `点検 ${String(line.generated_at).slice(0, 16).replace("T", " ")}` : "—",
       source: "CHRLINE 点検（line_unofficial_poc/.line_auth/.chrline_line_health_last.json の textual_rate_pct）",
-      definition: `CHRLINE で解読を試みたメッセージのうち、本文（文字）が取れた割合。送り方: Mac の scripts/jarvis_kpi_mac_push.py --push。${line?.error ? ` 読めなかった理由: ${String(line.error).slice(0, 120)}` : ""}`,
+      definition: `CHRLINE で解読を試みたメッセージのうち、本文（文字）が取れた割合。欠けている本文が無い時・見た件数が${LINE_RATE_MIN_BASE}件未満の時は、率を良し悪しに使わない（色と前週比を付けず、推移にも入れない）。送り方: Mac の scripts/jarvis_kpi_mac_push.py --push。${line?.error ? ` 読めなかった理由: ${String(line.error).slice(0, 120)}` : ""}`,
     });
   }
 
@@ -1077,12 +1095,12 @@ export async function loadKpi() {
     const weekly = backupWeekly(hb, weeks9, now);
     const failed = !!hbRes.error;
     const mark = (st: string) => (st === "ok" ? "✓" : st === "ng" ? "✗" : "記録なし");
-    if (!failed && h) extra.backup = { day, rate: h.rate, ok: h.ok, unknown: h.unknown, items: h.items.map((i) => ({ label: i.label, status: i.status })) };
+    if (!failed && h) extra.backup = { day, rate: h.rate, ok: h.ok, unknown: h.unknown, hold: TIME_MACHINE_HOLD, items: h.items.map((i) => ({ label: i.label, status: i.status, every: BACKUP_WINDOW[i.cadence].label })) };
     cards.push({
       id: "backup_health",
       name: "バックアップの健全さ",
       value: failed ? "取得失敗" : h?.rate == null ? "記録なし" : `${h.rate}%`,
-      valueLabel: failed || !h ? undefined : `守る対象のうち24時間以内に成功した割合（${h.ok}/${h.items.length}件が確認できた成功）`,
+      valueLabel: failed || !h ? undefined : `守る対象のうち周期どおりに成功した割合（${h.ok}/${h.items.length}件が確認できた成功）`,
       num: h?.rate ?? null,
       prev: weekly.length > 1 ? weekly[weekly.length - 2] : null,
       unit: "%",
@@ -1093,11 +1111,10 @@ export async function loadKpi() {
       detail: failed
         ? `定時の見張りを読めませんでした（${hbRes.error?.message.slice(0, 60)}）`
         : h
-          ? `${h.items.map((i) => `${i.label} ${mark(i.status)}`).join("・")}・Time Machine 未設定`
+          ? `${h.items.map((i) => `${i.label} ${mark(i.status)}`).join("・")}・${TIME_MACHINE_HOLD}`
           : "定時の見張りにバックアップの行がまだありません",
       issue: h && h.unknown > 0 ? `${h.unknown}件は最終成功の記録なし（確認できていない）` : null,
-      needsOwner: "Time Machine が未設定（バックアップ先を決めて設定する）",
-      target: "100%（守る対象が全部24時間以内に成功）。Time Machine は未設定のため赤",
+      target: "100%（守る対象が全部、周期どおりに成功）",
       state: failed ? "unconnected" : h?.rate == null ? "unconnected" : (h.rate as number) >= 100 ? "ok" : "behind",
       delta: null,
       spark: weekly,
@@ -1106,7 +1123,7 @@ export async function loadKpi() {
       stale: !day,
       source: "schedule_heartbeats（Mac の定時の見張り scripts/jarvis_schedule_watch.py が30分ごとに集める）",
       definition:
-        "対象は今ある物だけ: Supabase の夜間予備（GitHub Actions）・非公開リポの30分同期・コードの OneDrive 写し。各対象の最終成功が24時間以内で、結果が失敗でも赤でもなければ成功。分母は成功か失敗と分かった対象。最終成功の記録が無い対象は 0 にせず「記録なし」と別に出す。Time Machine は未設定なので対象に入れず、🔴で未設定と出す（設定したら対象に足す）。",
+        `対象は今ある物だけ: ${BACKUP_TARGETS.map((t) => `${t.label}（${BACKUP_WINDOW[t.cadence].label}）`).join("・")}。最終成功が、毎日の物は${BACKUP_WINDOW.daily.within}、週1の物は${BACKUP_WINDOW.weekly.within}で、結果が失敗でも赤でもなければ成功。分母は成功か失敗と分かった対象。最終成功の記録が無い対象は 0 にせず「記録なし」と別に出す。${TIME_MACHINE_HOLD}なので対象に入れない（始めたら足す）。2026-12-26 に周期ごとの判定へ改めた（それまでは全部24時間で見ていた）。`,
       href: "/schedule-watch",
     });
   }
