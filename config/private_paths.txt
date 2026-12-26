@@ -108,3 +108,6 @@ apps/jarvis-dashboard/supabase/seed_quiet_edge_*.json
 
 # 113 #deal-active に手で立てたスレッドの手掛かり（物件の地名・金額。見本 config/deal_active_113_manual.example.yaml は公開。2026-12-21）
 config/deal_active_113_manual.yaml
+
+# AI 顧問の台帳の表の定義（正本は非公開リポ。2026-12-27）
+apps/jarvis-dashboard/supabase/migrations/*_ai_advisory_ledger*.sql
