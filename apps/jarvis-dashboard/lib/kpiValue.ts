@@ -30,10 +30,11 @@ export function valueConclusion(rows: ValueRow[] | null): string {
 export function valueBans(rows: ValueRow[] | null): Ban[] {
   const {current,gates,green}=valueGates(rows);
   const companies=rows?.find(r=>r.metric_key==='companies_ingested');
+  const total=rows?.find(r=>r.metric_key==='listed_total');
   return [
     {label:'今の段',value:current??'元なし',unit:'',sig:'none',note:current?STAGE_LABEL[current]:null},
     {label:'今の段の合格線の🟢',value:current?`${green}/${gates.length}`:'元なし',unit:'個',sig:'none',note:'段は自動で進めない'},
-    {label:'ふるいに乗った会社',value:companies?.value==null?'元なし':String(companies.value),unit:'社',sig:'none',note:'財務を取り込めた観察対象。物差しは除く'},
+    {label:'ふるいに乗った会社',value:companies?.value==null?'元なし':total?.value==null?String(companies.value):`${companies.value}/${total.value}`,unit:'社',sig:'none',note:total?.value==null?'財務を取り込めた観察対象。物差しは除く':'財務を取り込めた会社／ふるいの分母。除外と物差しは除く'},
   ].map(r=>({...r,sig:r.sig as KpiSignal,spark:[],goal:null,href:'/kpi/all#value'}));
 }
 export function valueTurnItems(rows: ValueRow[] | null): TurnItem[] {
