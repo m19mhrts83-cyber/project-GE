@@ -1,0 +1,241 @@
+// 質問の予約・照会台帳（アイテム642）のマイグレーションを PGlite に当てて確かめる。架空の鍵だけを使う。
+import { test, before, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+
+const mig = (f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), 'utf8');
+const sha = (s) => createHash('sha256').update(s).digest('hex');
+const TOK = { banto: 'test-banto-token-xxxxxxxx', jugemu: 'test-jugemu-token-yyyyyyy' };
+const K = ['zz_theme', 'zz_target', 'zz_go'];
+let db;
+
+before(async () => {
+  db = new PGlite();
+  await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin;
+                 grant usage on schema public to anon, authenticated, service_role;
+                 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+                 alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+                 create table public.owner_decisions (id bigserial primary key); insert into public.owner_decisions default values;`);
+  for (let i = 0; i < 2; i++) { // べき等
+    await db.exec(mig('20261227_ask_ledger.sql'));
+    await db.exec(mig('20261227_ask_ledger_direct.sql'));
+  }
+  for (const [agent, t] of Object.entries(TOK)) await db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256) values ($1,'test',$2)`, [agent, sha(t)]);
+});
+beforeEach(async () => {
+  await rpc('ask_purge_test');
+  for (const [kind, code] of [['theme', 'zz_theme'], ['target', 'zz_target'], ['qtype', 'zz_go'], ['qtype', 'zz_when']]) await rpc('ask_key_add', kind, code, '試し', 'taisa', true);
+});
+
+const asRole = async (role, sql, params) => {
+  await db.exec(`set role ${role}`);
+  try { return (await db.query(sql, params)).rows[0]?.r; } finally { await db.exec('reset role'); }
+};
+const rpc = (fn, ...a) => asRole('service_role', `select public.${fn}(${a.map((_, i) => `$${i + 1}`).join(',')}) r`, a);
+const take = (agent, key = K, o = {}) => rpc('ask_take', ...key, agent, '試しの質問', null, 60, o.req ?? null, o.by ?? null, o.note ?? null);
+const lookup = (key = K) => rpc('ask_lookup', ...key);
+const direct = async (tok, op, p = {}) => {
+  await db.query(`select set_config('request.headers', $1, false)`, [JSON.stringify(tok ? { 'x-ask-token': TOK[tok] ?? tok } : {})]);
+  try { return await asRole('anon', 'select public.ask_direct($1,$2) r', [op, p]); }
+  finally { await db.exec(`select set_config('request.headers', '', false)`); }
+};
+const asked = async (agent = 'hawk') => {
+  const { ask_id } = await take(agent);
+  const { send_id } = await rpc('ask_send_begin', ask_id, agent, 'first', 'test_sink');
+  const r = await rpc('ask_send_result', send_id, agent, 'sent', 'sink:1');
+  return { ask_id, send_id, r };
+};
+
+test('① 回答済みは前の答えを使う・期限が過ぎた答えだけ聞ける', async () => {
+  const { ask_id } = await take('taisa');
+  assert.equal((await rpc('ask_answer', ask_id, 'taisa', 'answered', '進めてよい', '今月だけ', null, 'ref:1', 1, new Date(Date.now() + 5 * 3600e3).toISOString())).ok, true);
+  const l = await lookup();
+  assert.deepEqual([l.action, l.answer_summary, l.answer_condition, l.owner_decision_id], ['use_previous', '進めてよい', '今月だけ', 1]);
+  const t = await take('hawk');
+  assert.deepEqual([t.ok, t.action], [false, 'use_previous']);
+  await rpc('ask_test_shift', ask_id, 6);
+  assert.deepEqual([(await lookup()).action, (await lookup()).kind], ['ask_ok', 'answer_expired']);
+});
+
+test('② 言い回しが違っても鍵が同じなら止まる・問いの型だけ違う物は大佐が決める', async () => {
+  await take('banto');
+  const again = await rpc('ask_take', ...K, 'hawk', 'まったく違う言い回し');
+  assert.deepEqual([again.ok, again.action, again.holder], [false, 'wait', 'banto']);
+  const when = ['zz_theme', 'zz_target', 'zz_when'];
+  assert.equal((await lookup(when)).kind, 'similar');
+  assert.equal((await take('hawk', when)).ok, false);
+  assert.equal((await take('hawk', when, { by: 'hawk', note: 'x' })).kind, 'invalid_clear');
+  assert.equal((await take('hawk', when, { by: 'taisa' })).kind, 'invalid_clear');
+  assert.equal((await take('hawk', when, { by: 'taisa', note: '別の質問' })).ok, true);
+  // 生きている同じ鍵の行は、大佐の印があっても二重に取れない
+  assert.equal((await take('hawk', K, { by: 'taisa', note: '別' })).ok, false);
+});
+
+test('一覧に無い鍵は「聞いてよい」にならない・試しの鍵は本番の行に使えない', async () => {
+  assert.deepEqual([(await lookup(['nope', 'zz_target', 'zz_go'])).ok, (await lookup(['nope', 'zz_target', 'zz_go'])).fields], [false, 'theme']);
+  assert.equal((await rpc('ask_lookup', ...K, false)).kind, 'unknown_key');
+  assert.equal((await rpc('ask_key_add', 'theme', 'zz_x', 'x', 'hawk', true)).kind, 'not_allowed');
+});
+
+test('③ 取れるのは1体・表への直接の追加も索引が止める', async () => {
+  assert.equal((await take('hawk')).ok, true);
+  const b = await take('banto');
+  assert.deepEqual([b.ok, b.kind, b.holder], [false, 'claimed', 'hawk']);
+  await assert.rejects(() => db.query(`insert into ask_ledger (theme,target,qtype,holder,expires_at,is_test) values ('zz_theme','zz_target','zz_go','banto',now()+interval '1h',true)`), /ask_ledger_one_open/);
+});
+
+test('取っただけの行は期限で空く・期限が切れた担当は送れない', async () => {
+  const a = await take('hawk');
+  await rpc('ask_test_shift', a.ask_id, 2);
+  assert.equal((await rpc('ask_send_begin', a.ask_id, 'hawk', 'first', 'test_sink')).kind, 'claim_expired');
+  const b = await take('banto');
+  assert.equal(b.ok, true);
+  const rows = (await db.query('select id,status,prev_id from ask_ledger order by id')).rows;
+  assert.deepEqual(rows.map((r) => r.status), ['expired', 'claimed']);
+  assert.equal(rows[1].prev_id, a.ask_id);
+});
+
+test('④ 送信権は1回だけ。送信中・結果不明は時間が過ぎても空かず、取り直せない', async () => {
+  const a = await take('hawk');
+  const s = await rpc('ask_send_begin', a.ask_id, 'hawk', 'first', 'test_sink');
+  assert.equal(s.ok, true);
+  await rpc('ask_test_shift', a.ask_id, 72);
+  for (const step of ['sending', 'unknown']) {
+    assert.equal((await rpc('ask_send_begin', a.ask_id, 'hawk', 'first', 'test_sink')).kind, 'send_open');
+    const l = await lookup();
+    assert.deepEqual([l.action, l.kind, l.send_state], ['wait', 'sending', step]);
+    assert.equal((await take('banto')).ok, false);
+    if (step === 'sending') await rpc('ask_send_result', s.send_id, 'hawk', 'unknown');
+  }
+  assert.equal((await rpc('ask_send_result', s.send_id, 'banto', 'sent', 'x')).kind, 'not_holder');
+  assert.equal((await rpc('ask_send_result', s.send_id, 'hawk', 'sent')).kind, 'place_ref_required');
+  assert.equal((await rpc('ask_send_result', s.send_id, 'hawk', 'not_sent')).kind, 'evidence_required');
+  assert.equal((await rpc('ask_send_result', s.send_id, 'hawk', 'sent', 'sink:1')).status, 'asked');
+  assert.equal((await rpc('ask_send_begin', a.ask_id, 'hawk', 'first', 'test_sink')).kind, 'already_asked');
+});
+
+test('届いていないと確かめた時だけ、初回の送信権を取り直せる', async () => {
+  const a = await take('hawk');
+  const s = await rpc('ask_send_begin', a.ask_id, 'hawk', 'first', 'test_sink');
+  assert.equal((await rpc('ask_send_result', s.send_id, 'hawk', 'not_sent', null, '試験先に質問IDなし')).status, 'claimed');
+  assert.equal((await rpc('ask_send_begin', a.ask_id, 'hawk', 'first', 'test_sink')).ok, true);
+});
+
+test('⑤ 質問済みは24時間超でも空かない・フォローは翌日に1回だけ', async () => {
+  const { ask_id, r } = await asked();
+  const jst = new Date(new Date(r.next_followup_at).getTime() + 9 * 3600e3);
+  assert.equal(jst.toISOString().slice(11, 16), '08:00');
+  assert.equal(jst.toISOString().slice(0, 10), new Date(Date.now() + 33 * 3600e3).toISOString().slice(0, 10));
+  assert.equal((await rpc('ask_send_begin', ask_id, 'hawk', 'followup', 'test_sink')).kind, 'followup_not_due');
+  await rpc('ask_test_shift', ask_id, 33);
+  assert.equal((await take('banto')).kind, 'asked');
+  assert.equal((await rpc('ask_send_begin', ask_id, 'banto', 'followup', 'test_sink')).kind, 'not_holder');
+  const f = await rpc('ask_send_begin', ask_id, 'hawk', 'followup', 'test_sink');
+  assert.equal(f.ok, true);
+  assert.equal((await rpc('ask_send_begin', ask_id, 'hawk', 'followup', 'test_sink')).kind, 'send_open');
+  assert.equal((await rpc('ask_send_result', f.send_id, 'hawk', 'sent', 'sink:2')).status, 'waiting');
+  await rpc('ask_test_shift', ask_id, 48);
+  assert.equal((await rpc('ask_send_begin', ask_id, 'hawk', 'followup', 'test_sink')).kind, 'no_followup_waiting');
+  assert.equal((await lookup()).kind, 'waiting');
+});
+
+test('⑤ 回答済み・不要・保留・交代後の旧担当はフォローを取れない。新担当は続きから', async () => {
+  for (const outcome of ['answered', 'not_needed', 'on_hold']) {
+    await rpc('ask_purge_test');
+    for (const [k, c] of [['theme', K[0]], ['target', K[1]], ['qtype', K[2]]]) await rpc('ask_key_add', k, c, '試し', 'taisa', true);
+    const { ask_id } = await asked();
+    await rpc('ask_test_shift', ask_id, 33);
+    assert.equal((await rpc('ask_answer', ask_id, 'jugemu', outcome, '要旨', null, null, 'ref', null, null, new Date(Date.now() + 36e5).toISOString())).ok, true);
+    assert.equal((await rpc('ask_send_begin', ask_id, 'hawk', 'followup', 'test_sink')).kind, `no_followup_${outcome}`);
+  }
+  const l = await lookup();
+  assert.deepEqual([l.action, l.kind], ['wait', 'on_hold']);
+  await rpc('ask_test_shift', l.ask_id, 2);
+  assert.equal((await lookup()).action, 'ask_ok');
+  assert.equal((await take('banto')).ok, true);
+  assert.equal((await db.query('select status from ask_ledger where id=$1', [l.ask_id])).rows[0].status, 'hold_over');
+});
+
+test('付け替えは大佐か番頭だけ・理由が要る・旧担当は0通、新担当は1通まで', async () => {
+  const { ask_id } = await asked();
+  await rpc('ask_test_shift', ask_id, 33);
+  assert.equal((await rpc('ask_handover', ask_id, 'banto', 'hawk', '枠切れ')).kind, 'not_allowed');
+  assert.equal((await rpc('ask_handover', ask_id, 'banto', 'taisa', ' ')).kind, 'reason_required');
+  assert.equal((await rpc('ask_handover', ask_id, 'banto', 'taisa', '枠切れ')).ok, true);
+  assert.equal((await rpc('ask_send_begin', ask_id, 'hawk', 'followup', 'test_sink')).kind, 'not_holder');
+  assert.equal((await rpc('ask_send_begin', ask_id, 'banto', 'first', 'test_sink')).kind, 'already_asked');
+  assert.equal((await rpc('ask_send_begin', ask_id, 'banto', 'followup', 'test_sink')).ok, true);
+});
+
+test('送っている間に回答が入っても、結果の記録で状態を戻さない', async () => {
+  const a = await take('hawk');
+  const s = await rpc('ask_send_begin', a.ask_id, 'hawk', 'first', 'test_sink');
+  await rpc('ask_answer', a.ask_id, 'banto', 'answered', '了承', null, null, 'ref');
+  const r = await rpc('ask_send_result', s.send_id, 'hawk', 'sent', 'sink:1');
+  assert.deepEqual([r.status, r.next_followup_at], ['answered', null]);
+  assert.equal((await rpc('ask_answer', a.ask_id, 'banto', 'answered', '別', null, null, 'ref')).kind, 'already_answered');
+});
+
+test('⑥ 同じ受付の依頼は2回処理しても1行・別の担当や鍵では使えない', async () => {
+  const a = await take('miss_lemon', K, { req: 'slack:1' });
+  const b = await take('miss_lemon', K, { req: 'slack:1' });
+  assert.deepEqual([b.ok, b.kind, b.ask_id], [true, 'duplicate_request', a.ask_id]);
+  assert.equal((await take('hawk', K, { req: 'slack:1' })).kind, 'request_mismatch');
+});
+
+test('試しの行は試験先だけ・本番の行は時刻を動かせず片付けでも消えない', async () => {
+  const a = await take('hawk');
+  assert.equal((await rpc('ask_send_begin', a.ask_id, 'hawk', 'first', 'slack_dm')).kind, 'dest_not_allowed');
+  const live = await rpc('ask_take', 'ai_ops', 'general', 'policy', 'taisa', null, null, 60, null, null, null, null, false);
+  assert.equal(live.ok, true);
+  assert.equal((await rpc('ask_send_begin', live.ask_id, 'taisa', 'first', 'test_sink')).kind, 'dest_not_allowed');
+  assert.equal((await rpc('ask_test_shift', live.ask_id, 5)).kind, 'not_test_row');
+  await rpc('ask_purge_test');
+  assert.equal((await db.query('select count(*)::int n from ask_ledger')).rows[0].n, 1);
+  await rpc('ask_release', live.ask_id, 'taisa');
+});
+
+test('直接の口: 担当は鍵で決まり、名乗り・大佐だけの操作・知らない項目は拒否', async () => {
+  assert.equal((await direct(null, 'keys')).kind, 'not_authorized');
+  assert.equal((await direct('wrong', 'lookup', {})).kind, 'not_authorized');
+  const key = { theme: K[0], target: K[1], qtype: K[2] };
+  assert.equal((await direct('banto', 'take', { ...key, agent: 'jugemu' })).kind, 'field_not_allowed');
+  assert.equal((await direct('banto', 'take', { ...key, cleared_by: 'taisa' })).kind, 'field_not_allowed');
+  for (const op of ['handover', 'key_add', 'purge_test', null]) assert.equal((await direct('banto', op)).kind, 'op_not_allowed');
+  const a = await direct('banto', 'take', key);
+  assert.deepEqual([a.ok, a.holder], [true, 'banto']);
+  assert.deepEqual([(await direct('jugemu', 'take', key)).ok, (await direct('jugemu', 'lookup', key)).holder], [false, 'banto']);
+  assert.equal((await direct('jugemu', 'send_begin', { ask_id: a.ask_id, kind: 'first', dest: 'test_sink' })).kind, 'not_holder');
+  const s = await direct('banto', 'send_begin', { ask_id: a.ask_id, kind: 'first', dest: 'test_sink' });
+  assert.equal((await direct('banto', 'send_result', { send_id: s.send_id, result: 'sent', place_ref: 'sink:1' })).status, 'asked');
+  assert.equal((await direct('jugemu', 'open')).items.length, 1);
+  assert.equal((await direct('jugemu', 'answer', { ask_id: a.ask_id, outcome: 'answered', summary: '了承', ref: 'r' })).ok, true);
+  assert.equal((await direct('banto', 'answer', { ask_id: 'abc' })).kind, 'invalid_value');
+  await db.exec(`update ask_private.direct_tokens set revoked_at=now() where agent='jugemu'`);
+  assert.equal((await direct('jugemu', 'keys')).kind, 'not_authorized');
+  await db.exec(`update ask_private.direct_tokens set revoked_at=null`);
+});
+
+test('直接の口: 試し専用の鍵は本番の行に触れない', async () => {
+  const live = await rpc('ask_take', 'ai_ops', 'general', 'fact', 'banto', null, null, 60, null, null, null, null, false);
+  assert.equal(live.ok, true);
+  assert.equal((await direct('banto', 'release', { ask_id: live.ask_id })).kind, 'not_found');
+  assert.equal((await direct('banto', 'answer', { ask_id: live.ask_id, outcome: 'answered', summary: 'x', ref: 'r' })).kind, 'not_found');
+  assert.equal((await direct('banto', 'open')).items.length, 0);
+  assert.equal((await direct('banto', 'lookup', { theme: 'ai_ops', target: 'general', qtype: 'fact' })).action, 'ask_ok');
+});
+
+test('権限: anon・authenticated が呼べるのは ask_direct だけ。service_role も表は読むだけ', async () => {
+  const fns = (await db.query(`select p.proname f, r.rolname r from pg_proc p join pg_namespace n on n.oid=p.pronamespace, pg_roles r
+    where n.nspname in ('public','ask_private') and (p.proname like 'ask\\_%' or n.nspname='ask_private') and r.rolname in ('anon','authenticated')
+      and has_function_privilege(r.rolname, p.oid, 'execute')`)).rows;
+  assert.deepEqual(fns, [{ f: 'ask_direct', r: 'anon' }]);
+  const tbl = (await db.query(`select r.rolname||':'||t||':'||pr x from unnest(array['ask_ledger','ask_ledger_keys','ask_ledger_sends']) t,
+    unnest(array['select','insert','update','delete','truncate']) pr, pg_roles r
+    where r.rolname in ('anon','authenticated','service_role') and has_table_privilege(r.rolname, 'public.'||t, pr) order by 1`)).rows.map((r) => r.x);
+  assert.deepEqual(tbl, ['service_role:ask_ledger:select', 'service_role:ask_ledger_keys:select', 'service_role:ask_ledger_sends:select']);
+  await assert.rejects(() => asRole('anon', 'select id r from public.ask_ledger'), /permission denied/);
+  await assert.rejects(() => asRole('anon', `select public.ask_take('a','b','c','banto') r`), /permission denied/);
+});
