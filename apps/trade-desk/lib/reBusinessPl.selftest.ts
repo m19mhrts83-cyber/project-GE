@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import {
   afterTax,
+  balanceEquity,
   cashFlowBridge,
   debtPaybackYears,
+  depreciationForYear,
   equityRatio,
   pretaxProfit,
+  roiOnCapital,
   straightLineDepMan,
   taxOnPretax,
 } from "./reBusinessPlMath";
@@ -43,6 +46,33 @@ import {
 {
   assert.equal(equityRatio(30, 100), 0.3);
   assert.equal(debtPaybackYears(200, 40), 5);
+}
+
+// 差額で利益剰余金を作らない
+{
+  const unknown = balanceEquity({ totalAssets: 100, totalLiab: 70, capital: 10, retained: null });
+  assert.equal(unknown.retained.man, null);
+  assert.equal(unknown.equity.man, 30);
+  assert.equal(unknown.diffMan, null);
+  const known = balanceEquity({ totalAssets: 100, totalLiab: 70, capital: 10, retained: 15 });
+  assert.equal(known.diffMan, 5);
+  assert.equal(known.balanced, false);
+}
+
+// ROI は資本金で割る
+assert.equal(roiOnCapital(5, 50), 0.1);
+
+// 償却は買った月から月割り。PL の合計だけ BS の簿価が減る
+{
+  const book = { bookYen: 12_000_000, annualYen: 1_200_000, base: "2025-10-15" };
+  const y1 = depreciationForYear({ ...book, year: 2025 });
+  const y2 = depreciationForYear({ ...book, year: 2026 });
+  assert.equal(y1.depMan, 30);
+  assert.equal(y1.netMan, 1170);
+  assert.equal(y2.depMan, 120);
+  assert.equal(y2.netMan, 1050);
+  const net = depreciationForYear({ ...book, base: "2025-05-31", bookIsNet: true, year: 2025 });
+  assert.equal(net.depMan, 70);
 }
 
 console.log("reBusinessPl.selftest: ok");

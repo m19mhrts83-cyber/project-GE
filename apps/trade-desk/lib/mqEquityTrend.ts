@@ -66,28 +66,6 @@ function fieldsFromSnap(snap: MqBsRow | null): {
   };
 }
 
-/**
- * 投影B/Sの合算。スナップの combineBs と違い、片側 null は 0 として足す
- * （資金繰り未設定側の資本を合算から消さない）。
- */
-export function combineProjectedEquityBs(
-  a: MqBsFields | null,
-  b: MqBsFields | null
-): MqBsFields | null {
-  if (!a && !b) return null;
-  if (a && !b) return { ...a };
-  if (!a && b) return { ...b };
-  const keys = Object.keys(a!) as (keyof MqBsFields)[];
-  const out = { ...a! };
-  for (const k of keys) {
-    const va = a![k];
-    const vb = b![k];
-    if (va == null && vb == null) out[k] = null;
-    else out[k] = (va ?? 0) + (vb ?? 0);
-  }
-  return out;
-}
-
 export function yearsForEquityTrend(args: {
   bsRows: MqBsRow[];
   line: string;
@@ -158,7 +136,7 @@ export function buildEquityTrend(args: {
       fields = projectedByYear[year] ?? null;
       asOf = yearEndDate(String(year));
       source = "cashflow_project";
-      note = note ?? "資金繰り投影（B/Sスナップ未保存）";
+      note = note ?? "月次BSの締め（B/Sスナップ未保存）";
     }
 
     if (!fields) {

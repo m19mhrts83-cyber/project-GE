@@ -255,6 +255,13 @@ def upsert_chunks(sb: Any, table: str, rows: list[dict], on_conflict: str, size:
     return n
 
 
+def yen_or_none(raw: Any) -> Any:
+    """空と 0 は None（動きなし）。それ以外は yen_num と同じ"""
+    if raw in (None, ""):
+        return None
+    return yen_num(raw) or None
+
+
 def ingest_zaim_raw(sb: Any, year: int, path: Path, *, dry_run: bool, push_metrics: bool) -> dict:
     cfg = load_entity_map()
     source_key = f"zaim_raw_{year}"
@@ -287,6 +294,9 @@ def ingest_zaim_raw(sb: Any, year: int, path: Path, *, dry_run: bool, push_metri
                     "income_jpy": yen_num(row.get("収入")),
                     "expense_jpy": yen_num(row.get("支出")),
                     "balance_jpy": yen_num(row.get("残高")) if row.get("残高") not in (None, "") else None,
+                    # 振替と残高調整は収入・支出の列に出ない。口座の残高をさかのぼるのに要る
+                    "transfer_jpy": yen_or_none(row.get("振替")),
+                    "adjustment_jpy": yen_or_none(row.get("残高調整")),
                     "currency": (row.get("通貨") or "").strip() or None,
                     "aggregation": (row.get("集計の設定") or "").strip() or None,
                     "entity": entity,
@@ -307,6 +317,15 @@ def ingest_zaim_raw(sb: Any, year: int, path: Path, *, dry_run: bool, push_metri
     out = {"year": year, "path": str(path), "rows": len(rows_out), "dry_run": dry_run}
     if dry_run:
         return out
+
+    # 列が無い DB だと、消した後の挿入で落ちて明細が空になる。消す前に確かめる
+    try:
+        sb.table("kurashift_finance_transactions").select("transfer_jpy,adjustment_jpy").limit(1).execute()
+    except Exception as e:
+        raise SystemExit(
+            "kurashift_finance_transactions に transfer_jpy / adjustment_jpy がありません"
+            f"（20261227_kurashift_finance_transfer_amounts.sql を先に適用）: {type(e).__name__}"
+        ) from e
 
     src = (
         sb.table("kurashift_finance_sources")

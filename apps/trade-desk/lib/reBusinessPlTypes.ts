@@ -68,13 +68,16 @@ export type ReBsColumn = {
   currentLiab: SourcedAmount;
   ltLoan: SourcedAmount;
   deposits: SourcedAmount;
+  /** 役員借入（固定負債に別掲） */
+  officerLoan: SourcedAmount;
   fixedLiab: SourcedAmount;
   totalLiab: SourcedAmount;
   capital: SourcedAmount;
   retained: SourcedAmount;
   equity: SourcedAmount;
   totalLiabEquity: SourcedAmount;
-  /** 負債・純資産が資産と一致するか（推定資本込み） */
+  /** 資産 −（負債＋純資産）。資本と利益剰余金が分からない列は null（差額で埋めない） */
+  diffMan: number | null;
   balanced: boolean;
 };
 
@@ -121,7 +124,8 @@ export const DEFAULT_TAX_RATE = 0.2;
 
 export function yenToMan(yen: number | null | undefined): number | null {
   if (yen == null || !Number.isFinite(Number(yen))) return null;
-  return Math.round(Number(yen) / 10_000);
+  // 円の端数を残す。丸めるのは画面だけ
+  return Number(yen) / 10_000;
 }
 
 export function sumMan(

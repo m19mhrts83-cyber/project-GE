@@ -4,6 +4,8 @@
 **対象アプリ**: `apps/trade-desk`（`/mq?view=cashflow`）  
 **目的**: 「キャッシュ・イズ・キング」の思想に沿い、月次の現金推移・借入区分・期末決算・翌年繰越・マイナス回避シミュレーションを一貫して評価できる資金繰り表に刷新する。
 
+> **2026-12-27 改定**: BS の作り方（期首残高・償却・元利の分け方・役員借入）は `KURASHIFT_月次BS_設計_20261227.md` を正とする。取得時は F に入れず資産だけ、個人借入（役員借入）は長期の負債に別掲。現金に家計は入れない。
+
 ---
 
 ## 0. 設計の前提
@@ -182,7 +184,7 @@ for (const month of months) {
 |---|---|---|---|
 | **長期借入** | loan tracker の **実行日（disbursement）** を月次集計 | 月次上書き可 | `category_major` が物件融資系 / tags に `property` |
 | **短期借入** | Zaim 入金で「借入」「フリーローン」「教育ローン」等 | 月次上書き可 | **事業用**のみ。自動車ローン等は `exclude` |
-| **個人借入** | 原則手入力 | 月次入力 | 役員借入・個人持出。B/S `liabilities_st` の役員借入と整合確認 |
+| **個人借入** | 原則手入力 | 月次入力 | 役員借入・個人持出。B/S 長期の負債（役員借入の別掲）と整合確認 |
 
 > loan tracker の `payload` に実行日・区分が無い場合は、Phase 1 では手入力を正とし、Phase 2 でトラッカー拡張を検討。
 
@@ -1049,10 +1051,10 @@ flowchart TB
 | `sales` | `pq` | `pq` ↑, `cash_in` ↑ | — | 家賃収入 |
 | `borrow_lt` | — | `cash_in` ↑ | `liabilities_lt` ↑ | 物件融資実行 |
 | `borrow_st` | — | `cash_in` ↑ | `liabilities_st` ↑ | 運転・フリー等 |
-| `borrow_officer` | — | `cash_in` ↑ | `liabilities_st` ↑ | 役員借入 |
+| `borrow_officer` | — | `cash_in` ↑ | 長期の負債（役員借入の別掲）↑ | 役員借入 |
 | `repair` / `advertising` / `expense` | `f` | `f` ↑, `cash_out` ↑ | — | |
 | `management` | `vq` | `vq` ↑, `cash_out` ↑ | — | 変動費寄り |
-| `acquisition` | `f` | `f` ↑, `cash_out` ↑ | `fixed_assets` ↑ | 取得費用 |
+| `acquisition` | — | `cash_out` ↑（F に入れない） | `fixed_assets` ↑ | 取得費用 |
 | `tax_accountant` | `f` | `f` ↑, `cash_out` ↑ | — | |
 | `loan_repayment` | `cash_out` のみ | `cash_out` ↑ | `liabilities_lt` ↓ | **G/F に入れない** |
 | `annual_tax` | `f_annual` | `f_annual` ↑ | — | 固都税等 |

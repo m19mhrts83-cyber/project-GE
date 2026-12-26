@@ -6,7 +6,9 @@
 import { computeRatios, sumPlColumns } from "./reBusinessPlMath";
 import {
   sourced,
+  sumMan,
   yenToMan,
+  type ReBsColumn,
   type ReBusinessPlModel,
   type RePlColumn,
 } from "./reBusinessPlTypes";
@@ -83,7 +85,8 @@ function overlayPlTotals(
     tax: sourced(yenToMan(tax), "statement", "法人税等"),
     afterTaxProfit: sourced(
       yenToMan(
-        pretax != null && tax != null ? pretax - (pretax > 0 ? tax : 0) : pretax
+        // 赤字でも均等割はかかる
+        pretax != null && tax != null ? pretax - tax : pretax
       ),
       "statement"
     ),
@@ -105,6 +108,8 @@ export function applyCorporateStatementOverlay(
     statement: ReStatementRow | null;
     plans: ReAnnualPlanRow[];
     glTop: ReGlAggRow[];
+    /** BS の合計が月次 BS の締めで埋まっている */
+    hasMonthlyClosing?: boolean;
   }
 ): ReBusinessPlModel {
   const { statement, plans, glTop } = args;
@@ -141,6 +146,8 @@ export function applyCorporateStatementOverlay(
   }
 
   const columns = model.columns.map((c) => {
+    // 物件に紐づかない Zaim の列へ決算の額を重ねると、同じ額が2列に出る
+    if (c.propertyId === "_unallocated") return c;
     if (model.entity === "corporate" || c.entity === "corporate") {
       return overlayPlTotals(c, statement, planCf);
     }
@@ -164,44 +171,36 @@ export function applyCorporateStatementOverlay(
       ? statement.bs_json
       : {};
 
+  // 資本・役員借入を決算の額にしたら、負債・純資産の合計と差も計算し直す
+  const withStatement = (c: ReBsColumn): ReBsColumn => {
+    const equity = capital != null && retained != null ? capital + retained : null;
+    const fl = sumMan([c.ltLoan.man, c.deposits.man, yenToMan(officer)]);
+    const tl = sumMan([c.currentLiab.man, fl]);
+    const le = equity == null ? null : sumMan([tl, yenToMan(equity)]);
+    const diffMan = c.totalAssets.man != null && le != null ? c.totalAssets.man - le : null;
+    return {
+      ...c,
+      officerLoan: sourced(yenToMan(officer), "statement"),
+      fixedLiab: sourced(fl, "derived"),
+      totalLiab: sourced(tl, "derived"),
+      capital: sourced(yenToMan(capital), "statement"),
+      retained: sourced(yenToMan(retained), "statement", "累積損益（概算を含む）"),
+      equity: sourced(yenToMan(equity), "statement", "簿価純資産"),
+      totalLiabEquity: sourced(le, "derived"),
+      diffMan,
+      balanced: diffMan == null || Math.abs(diffMan) < 0.00005,
+    };
+  };
+
   let totalBs = model.totalBs;
   let bsColumns = model.bsColumns;
-  if (model.entity === "corporate") {
-    totalBs = {
-      ...model.totalBs,
-      capital: sourced(yenToMan(capital), "statement"),
-      retained: sourced(
-        yenToMan(retained),
-        "statement",
-        "累積損益（Notion概算可）"
-      ),
-      equity: sourced(
-        yenToMan(
-          capital != null && retained != null ? capital + retained : null
-        ),
-        "statement",
-        "簿価純資産（債務超過見え）"
-      ),
-    };
+  if (args.hasMonthlyClosing) {
+    notes.push("法人の資本・利益剰余金は月次BSの締め。決算の額は下の KPI で見比べてください。");
+  } else if (model.entity === "corporate") {
+    totalBs = withStatement(model.totalBs);
   } else if (model.entity === "combined") {
-    bsColumns = model.bsColumns.map((c) => {
-      if (c.entity !== "corporate") return c;
-      return {
-        ...c,
-        capital: sourced(yenToMan(capital), "statement"),
-        retained: sourced(yenToMan(retained), "statement"),
-        equity: sourced(
-          yenToMan(
-            capital != null && retained != null ? capital + retained : null
-          ),
-          "statement"
-        ),
-      };
-    });
-    // 合算の合計BSは物件列合算のまま（資本は法人列にのみ statement）。二重計上しない。
-    notes.push(
-      "合算BS合計の資本は従来合成。法人列の資本・剰余は Kneesbee statement。"
-    );
+    bsColumns = model.bsColumns.map((c) => (c.entity === "corporate" ? withStatement(c) : c));
+    notes.push("合算BS合計の資本は空のまま。法人列の資本・剰余は決算の額。");
   }
 
   const ratios = computeRatios(totalBs, totalPl.cashFlow.man);

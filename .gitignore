@@ -276,9 +276,11 @@ config/mobile_plan_watch.yaml
 
 # 上の借入データから作る生成物（コミットしない）
 apps/trade-desk/lib/roiLoans.generated.ts
+apps/trade-desk/lib/mqBsPrivate.generated.ts
 
 # 送金の金額・口座残高のメモ・銀行の実行ログ、ほかの会員の投稿を含む控え（2026-12-01）
 apps/trade-desk/config/transfer_rails.private.json
+apps/trade-desk/config/mq_bs.private.json
 config/kurashift_transfer_amounts.private.yaml
 config/kurashift_transfer_rails.yaml
 config/kurashift_ib_mufg_chikage.yaml
