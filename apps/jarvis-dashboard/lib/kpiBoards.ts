@@ -152,7 +152,7 @@ function ownerReason(c: KpiCard, extra: BoardExtra): Mine | null {
         detail: `要判断 ${z.needsDecision}件・操作 ${z.ownerActions}件（正常な口座 ${c.value}）${z.snapshotOld ? `。${z.snapshotOld}ので、今と違うことがある` : ""}`,
         value: `${z.needsDecision + z.ownerActions}件`,
         due: null,
-        action: "Zaimの操作手順を見る",
+        action: "Zaimの直し方を見る",
       };
   }
   if (c.needsOwner) return { title: `${c.name}：松野さん待ち`, detail: c.needsOwner, due: null };

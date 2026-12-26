@@ -44,7 +44,7 @@ test('案内帯: 今使える操作だけを出す', () => {
   // 引き出しが開いている間は、閉じる操作だけ
   assert.deepEqual(guideItems(ctx({ overlay: '全部の数字' }))[0], { keys: 'Esc', label: '全部の数字を閉じる' });
   // 行の外の押せる物（引き出しを開くボタンなど）の上: Enter はその物に効く。行の操作は出さない
-  assert.deepEqual(guideItems(ctx({ rowSelected: true, rowAction: 'Zaimの操作手順を見る', rowButtons: ['済み'], other: '全部の数字を開く' })).map((g) => `${g.keys}=${g.label}`), ['Enter=全部の数字を開く', '↑ ↓=行へ戻る']);
+  assert.deepEqual(guideItems(ctx({ rowSelected: true, rowAction: 'Zaimの直し方を見る', rowButtons: ['済み'], other: '全部の数字を開く' })).map((g) => `${g.keys}=${g.label}`), ['Enter=全部の数字を開く', '↑ ↓=行へ戻る']);
   // 足さないと決めたキーは案内に出ない
   const all = [ctx(), ctx({ rowSelected: true, rowAction: 'x', rowButtons: ['済み'] }), ctx({ onButton: '済み', rowButtons: ['済み', 'あとで'] }), ctx({ overlay: 'x' })].flatMap(keys).join(' ');
   assert.doesNotMatch(all, /[DLHZQV]/);
