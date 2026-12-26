@@ -11,13 +11,15 @@
   python3 scripts/ask_ledger.py send-begin 12 --as taisa --kind first --dest slack_dm
   python3 scripts/ask_ledger.py send-result 34 --as taisa --result sent --place slack:...
   python3 scripts/ask_ledger.py answer 12 --as banto --outcome answered --summary '了承' --ref slack:...
+  python3 scripts/ask_ledger.py dup-mark 12 --as banto                       # 松野さんが「重複」と言った（自分が送った質問）
+  python3 scripts/ask_ledger.py dup-mark --request-id chat-20261228-1 --as banto  # 質問ID なし＝台帳にない重複
   python3 scripts/ask_ledger.py open
   python3 scripts/ask_ledger.py intake --from miss_lemon --ref slack:... --line '質問台帳 登録 鍵=... 要旨=...'
   python3 scripts/ask_ledger.py key-add target deal_012 '呼び名' --as taisa
 
 終了コード: 0＝聞いてよい・書けた／10＝待つ／11＝前の答えを使う／3＝断られた／2＝台帳が読めない・書けない（聞かずに止める）
 既定は試しの行だけ。本番の行は --live（大佐が運用に入れてから）。
-接続: 大佐側は .env.jarvis_private の service_role。番頭・ジュゲムは --direct（ASK_LEDGER_TOKEN と publishable key。担当は鍵で決まる）。
+接続: 大佐側は .env.jarvis_private の service_role。番頭・ジュゲム・ミス・レモンは --direct（ASK_LEDGER_TOKEN と publishable key。担当は鍵で決まる）。
 Slack への投稿・読み取りはしない。
 """
 from __future__ import annotations
@@ -141,6 +143,14 @@ class Ledger:
             p_ask_id=ask_id, p_agent=agent, p_outcome=outcome, p_summary=summary, p_ref=ref, p_condition=condition, p_answered_at=answered_at,
             p_owner_decision_id=decision_id, p_valid_until=valid_until, p_hold_until=hold_until), "answer")
 
+    def dup_mark(self, agent: Optional[str], ask_id: Optional[int] = None, *, place: str = "direct_chat", said_at: Optional[str] = None,
+                 request_id: Optional[str] = None) -> Dict[str, Any]:
+        """松野さんが「重複」と言った印。質問ID は自分が送った物だけ。無い時は「台帳にない重複」で、request_id が要る。"""
+        if ask_id is None and not request_id:
+            raise ValueError("質問ID が無い時は --request-id が要る（同じ番号は何度書いても1件）")
+        return self._call("ask_dup_mark", dict(p_agent=agent, p_ask_id=ask_id, p_place=place, p_said_at=said_at, p_request_id=request_id,
+                                               p_is_test=self.is_test), "dup_mark")
+
     def handover(self, ask_id: int, to: str, by: str, reason: str) -> Dict[str, Any]:
         return self._call("ask_handover", dict(p_ask_id=ask_id, p_to_agent=to, p_by=by, p_reason=reason))
 
@@ -224,6 +234,9 @@ def describe(r: Dict[str, Any]) -> str:
         return f"待つ: 質問ID {r.get('ask_id', '—')}・{STATUS_LABEL.get(str(kind), kind)}・担当 {who(r.get('holder'))}{extra}"
     if kind == "request_closed":
         return f"断られた: この依頼はもう終わっている（質問ID {r.get('ask_id')}・{CLOSED_LABEL.get(str(r.get('status')), r.get('status'))}）。聞かずに照会からやり直す"
+    if r.get("ok") and kind in ("dup_marked", "already_marked"):
+        where = f"質問ID {r['ask_id']}" if r.get("ask_id") else "台帳にない重複"
+        return f"重複の印を{'書いた' if kind == 'dup_marked' else 'もう書いてある'}: {where}"
     if r.get("ok"):
         ids = "・".join(f"{label} {r[k]}" for k, label in (("ask_id", "質問ID"), ("send_id", "送信ID")) if r.get(k))
         return f"できた: {kind}" + (f"・{ids}" if ids else "")
@@ -379,6 +392,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--decision-id", type=int, help="owner_decisions の id")
     p.add_argument("--valid-until")
     p.add_argument("--hold-until")
+    p = sub.add_parser("dup-mark", help="松野さんが「重複」と言った印を書く（言葉や質問の文は書かない）")
+    p.add_argument("ask_id", type=int, nargs="?", help="自分が送った質問の質問ID。無ければ「台帳にない重複」")
+    p.add_argument("--place", choices=["direct_chat", "slack_dm"], default="direct_chat", help="言われた場所（公開チャンネルの 🔁 は集計が拾うので書かない）")
+    p.add_argument("--said-at", help="言われた時刻 2026-12-28T18:00（既定は今）")
+    p.add_argument("--request-id", help="質問ID が無い時に必須。同じ番号は何度書いても1件")
     p = sub.add_parser("handover", help="付け替え（大佐、予備は番頭）")
     p.add_argument("ask_id", type=int)
     p.add_argument("--to", type=agent_arg, required=True)
@@ -391,7 +409,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="sender", type=agent_arg, required=True, help="投稿者から確かめた AI")
     p.add_argument("--ref", required=True, help="受付の投稿の参照（同じ参照は2回処理しても1行）")
     p.add_argument("--line", required=True)
-    for name in ("take", "release", "send-begin", "send-result", "answer", "handover", "key-add"):
+    for name in ("take", "release", "send-begin", "send-result", "answer", "dup-mark", "handover", "key-add"):
         sub.choices[name].add_argument("--as", dest="agent", type=agent_arg, help="どの AI として（--direct では不要）")
     return ap
 
@@ -426,6 +444,8 @@ def run(a: argparse.Namespace, led: Ledger) -> Tuple[Any, str, int]:
         elif a.cmd == "answer":
             r = led.answer(a.ask_id, a.agent, a.outcome, a.summary, a.ref, condition=a.condition, decision_id=a.decision_id,
                            valid_until=parse_when(a.valid_until), hold_until=parse_when(a.hold_until))
+        elif a.cmd == "dup-mark":
+            r = led.dup_mark(a.agent, a.ask_id, place=a.place, said_at=parse_when(a.said_at), request_id=a.request_id)
         else:
             r = led.handover(a.ask_id, a.to, a.agent, a.reason)
     return r, describe(r), exit_code(r)

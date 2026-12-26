@@ -8,6 +8,7 @@ import { PGlite } from '@electric-sql/pglite';
 const mig = (f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), 'utf8');
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const TOK = { banto: 'b'.repeat(64), jugemu: 'j'.repeat(64) };
+const LAST = '20261229_ask_ledger_dup_mark_and_allowed_ops.sql';
 const K = ['zz_theme', 'zz_target', 'zz_go'];
 let db;
 
@@ -21,6 +22,7 @@ before(async () => {
   // どれも2回当たる。ただし direct は read_only の前だけ（後は止まる。下のテスト）
   for (const f of ['20261227_ask_ledger.sql', '20261227_ask_ledger_direct.sql']) for (let i = 0; i < 2; i++) await db.exec(mig(f));
   for (let i = 0; i < 2; i++) await db.exec(mig('20261228_ask_ledger_direct_read_only.sql'));
+  for (let i = 0; i < 2; i++) await db.exec(mig(LAST));
   for (const [agent, t] of Object.entries(TOK)) await db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256) values ($1,'test',$2)`, [agent, sha(t)]);
 });
 beforeEach(async () => {
@@ -339,22 +341,25 @@ test('read_only を足した後に direct を当て直すと止まり、関数�
   const before = await state();
   await assert.rejects(() => db.exec(mig('20261227_ask_ledger_direct.sql')), /20261228_ask_ledger_direct_read_only\.sql is already applied/);
   assert.deepEqual(await state(), before);
-  assert.match(before.f.map((x) => x[1]).join(), /read_only/);
+  await assert.rejects(() => db.exec(mig('20261228_ask_ledger_direct_read_only.sql')), /20261229_ask_ledger_dup_mark_and_allowed_ops\.sql is already applied/);
+  await db.exec('rollback').catch(() => {});
+  assert.deepEqual(await state(), before);
+  assert.match(before.f.map((x) => x[1]).join(), /read_only[^]*allowed_ops/);
 });
 
-test('ミス・レモンは読みだけの鍵でしか登録できず、照会・一覧・未完了以外は断られる', async () => {
+test('ミス・レモンは絞った鍵でしか登録できず、読みだけの鍵では照会・一覧・未完了以外は断られる', async () => {
   const add = (ro, tok = 'l') => db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256,read_only) values ('miss_lemon','test',$1,$2)`, [sha(tok.repeat(64)), ro]);
-  await assert.rejects(() => add(false), /direct_tokens_miss_lemon_read_only/);
-  await assert.rejects(() => db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256) values ('miss_lemon','test',$1)`, [sha('l'.repeat(64))]), /direct_tokens_miss_lemon_read_only/);
+  await assert.rejects(() => add(false), /direct_tokens_miss_lemon_limited/);
+  await assert.rejects(() => db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256) values ('miss_lemon','test',$1)`, [sha('l'.repeat(64))]), /direct_tokens_miss_lemon_limited/);
   await add(true);
-  await assert.rejects(() => db.exec(`update ask_private.direct_tokens set read_only=false where agent='miss_lemon'`), /direct_tokens_miss_lemon_read_only/);
+  await assert.rejects(() => db.exec(`update ask_private.direct_tokens set read_only=false where agent='miss_lemon'`), /direct_tokens_miss_lemon_limited/);
   await assert.rejects(() => db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256) values ('hawk','x',$1)`, [sha('h'.repeat(64))]), /direct_tokens_agent_check/);
   const lemon = 'l'.repeat(64);
   const key = { theme: K[0], target: K[1], qtype: K[2] };
   const a = await take('banto');
   assert.deepEqual([(await direct(lemon, 'lookup', key)).action, (await direct(lemon, 'keys')).ok], ['wait', true]);
   assert.deepEqual([(await direct(lemon, 'open')).me, (await direct(lemon, 'open')).items.length], ['miss_lemon', 1]);
-  const writes = { take: key, release: { ask_id: a.ask_id }, send_begin: { ask_id: a.ask_id, kind: 'first', dest: 'test_sink' }, send_result: { send_id: 1, result: 'unknown' }, answer: { ask_id: a.ask_id }, handover: {} };
+  const writes = { take: key, release: { ask_id: a.ask_id }, send_begin: { ask_id: a.ask_id, kind: 'first', dest: 'test_sink' }, send_result: { send_id: 1, result: 'unknown' }, answer: { ask_id: a.ask_id }, dup_mark: { ask_id: a.ask_id }, handover: {} };
   for (const [op, p] of [...Object.entries(writes), [null, {}], ['LOOKUP', key]]) {
     assert.deepEqual(await direct(lemon, op, p), { ok: false, kind: 'op_not_allowed', is_test: true }, String(op));
   }
@@ -368,4 +373,78 @@ test('ミス・レモンは読みだけの鍵でしか登録できず、照会�
   finally { await db.exec(`update ask_private.direct_tokens set read_only=false where agent='banto'`); }
   await rpc('ask_release', mine.ask_id, 'miss_lemon');
   assert.equal((await direct('banto', 'take', key)).ok, true);
+});
+
+const LEMON = 'z'.repeat(64);
+const LEMON_OPS = ['lookup', 'keys', 'open', 'take', 'send_begin', 'send_result', 'answer', 'dup_mark'];
+const lemonKey = async (ops = LEMON_OPS) => {
+  await db.exec(`delete from ask_private.direct_tokens where agent='miss_lemon'`);
+  await db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256,allowed_ops) values ('miss_lemon','test',$1,$2)`, [sha(LEMON), ops]);
+};
+
+test('ミス・レモンの限った書き: 取る→送信権→結果→回答が通り、返却・付け替え・一覧に足すは断られる', async () => {
+  for (const bad of [null, [], [...LEMON_OPS, 'release'], ['handover'], ['lookup', null]]) await assert.rejects(() => lemonKey(bad), /direct_tokens_(miss_lemon_limited|allowed_ops_known)/, String(bad));
+  await lemonKey();
+  const key = { theme: K[0], target: K[1], qtype: K[2] };
+  const a = await direct(LEMON, 'take', { ...key, summary: '試し', request_id: 'r1' });
+  assert.deepEqual([a.ok, a.holder, a.is_test], [true, 'miss_lemon', true]);
+  for (const [op, p] of [['release', { ask_id: a.ask_id }], ['handover', { ask_id: a.ask_id }], ['key_add', {}], ['test_shift', {}], [null, {}]]) {
+    assert.deepEqual(await direct(LEMON, op, p), { ok: false, kind: 'op_not_allowed', is_test: true }, String(op));
+  }
+  const s = await direct(LEMON, 'send_begin', { ask_id: a.ask_id, kind: 'first', dest: 'test_sink' });
+  assert.equal(s.kind, 'send_right');
+  assert.equal((await direct(LEMON, 'send_result', { send_id: s.send_id, result: 'sent', place_ref: 'sink:1' })).kind, 'recorded');
+  assert.equal((await direct(LEMON, 'answer', { ask_id: a.ask_id, outcome: 'answered', summary: '了承', ref: 'r', valid_until: days(5) })).kind, 'answered');
+  const l = (await db.query('select holder, answer_recorded_by from public.ask_ledger where id=$1', [a.ask_id])).rows[0];
+  assert.deepEqual(l, { holder: 'miss_lemon', answer_recorded_by: 'miss_lemon' });
+});
+
+test('ミス・レモンはほかの AI の行を送れず、名乗れず、本番の行に触れない', async () => {
+  await lemonKey();
+  const other = await take('jugemu');
+  assert.deepEqual([(await direct(LEMON, 'send_begin', { ask_id: other.ask_id, kind: 'first', dest: 'test_sink' })).kind], ['not_holder']);
+  const s = await rpc('ask_send_begin', other.ask_id, 'jugemu', 'first', 'test_sink');
+  assert.equal((await direct(LEMON, 'send_result', { send_id: s.send_id, result: 'sent', place_ref: 'x' })).kind, 'not_holder');
+  assert.equal((await direct(LEMON, 'take', { theme: 'a', target: 'b', qtype: 'c', agent: 'taisa' })).kind, 'field_not_allowed');
+  assert.equal((await direct(LEMON, 'lookup', { theme: 'a', target: 'b', qtype: 'c', expect_test: false })).kind, 'mode_mismatch');
+  // 一覧の無い鍵（番頭・ジュゲム）は今までどおり返せる。読みだけの印は一覧より先に効く
+  await rpc('ask_send_result', s.send_id, 'jugemu', 'not_sent', null, '確かめた');
+  assert.equal((await direct('jugemu', 'release', { ask_id: other.ask_id })).kind, 'released');
+  await db.exec(`update ask_private.direct_tokens set read_only=true where agent='miss_lemon'`);
+  assert.equal((await direct(LEMON, 'take', { theme: K[0], target: K[1], qtype: K[2] })).kind, 'op_not_allowed');
+});
+
+test('重複の印: 自分が送って届いた質問か、質問ID なしの1行だけ', async () => {
+  const mine = await take('banto');
+  const mark = (tok, p) => direct(tok, 'dup_mark', p);
+  assert.equal((await mark('banto', { ask_id: mine.ask_id })).kind, 'not_sender'); // まだ送っていない
+  const s = await rpc('ask_send_begin', mine.ask_id, 'banto', 'first', 'test_sink');
+  assert.equal((await mark('banto', { ask_id: mine.ask_id })).kind, 'not_sender'); // 届いたか分からない
+  await rpc('ask_send_result', s.send_id, 'banto', 'sent', 'sink:1');
+  assert.equal((await mark('jugemu', { ask_id: mine.ask_id })).kind, 'not_sender');
+  const m = await mark('banto', { ask_id: mine.ask_id });
+  assert.deepEqual([m.ok, m.kind, m.ask_id, m.in_ledger, m.is_test], [true, 'dup_marked', mine.ask_id, true, true]);
+  assert.deepEqual([(await mark('banto', { ask_id: mine.ask_id })).kind, (await mark('banto', { ask_id: mine.ask_id })).mark_id], ['already_marked', m.mark_id]);
+  assert.equal((await mark('banto', {})).kind, 'request_id_required');
+  const n = await mark('banto', { request_id: 'c1', place: 'slack_dm' });
+  assert.deepEqual([n.kind, n.ask_id, n.in_ledger], ['dup_marked', null, false]);
+  assert.equal((await mark('banto', { request_id: 'c1' })).mark_id, n.mark_id);
+  assert.notEqual((await mark('jugemu', { request_id: 'c1' })).mark_id, n.mark_id);
+  assert.equal((await mark('banto', { request_id: 'c2', place: 'slack_channel' })).kind, 'invalid_value');
+  assert.equal((await mark('banto', { request_id: 'c2', said_at: 'x' })).kind, 'invalid_value');
+  for (const d of [-20, 2]) assert.equal((await mark('banto', { request_id: 'c2', said_at: days(d) })).kind, 'said_at_out_of_range');
+  assert.equal((await mark('banto', { request_id: 'c2', note: '文' })).kind, 'field_not_allowed');
+  assert.equal((await mark('banto', { ask_id: 999999 })).kind, 'not_found');
+  // 試し/本番が違う行には付けられない（大佐側の口）
+  assert.equal((await rpc('ask_dup_mark', 'banto', mine.ask_id, 'direct_chat', null, null, false)).kind, 'not_found');
+  assert.equal((await rpc('ask_dup_mark', 'nobody', null, 'direct_chat', null, 'c9')).kind, 'invalid_agent');
+  // 印を付けても質問の状態は変わらない。表は service_role でも読むだけ
+  assert.equal((await lookup()).kind, 'asked');
+  await assert.rejects(() => asRole('service_role', `insert into public.ask_ledger_dup_marks (agent,place,request_id) values ('taisa','direct_chat','x')`), /permission denied/);
+  for (const role of ['anon', 'authenticated']) {
+    await assert.rejects(() => asRole(role, 'select count(*) r from public.ask_ledger_dup_marks'), /permission denied/);
+    await assert.rejects(() => asRole(role, `select public.ask_dup_mark('taisa',null,'direct_chat',null,'x') r`), /permission denied/);
+  }
+  await rpc('ask_purge_test');
+  assert.equal((await db.query('select count(*)::int n from public.ask_ledger_dup_marks')).rows[0].n, 0);
 });

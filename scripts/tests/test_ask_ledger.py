@@ -95,6 +95,27 @@ class DirectTest(unittest.TestCase):
             self.assertIs(http.calls[0][1]["p"]["expect_test"], False)
 
 
+class DupMarkTest(unittest.TestCase):
+    def test_direct_sends_only_reference(self):
+        ledger, http = led({"ok": True, "kind": "dup_marked", "mark_id": 1, "ask_id": 12, "is_test": True}, token="t" * 64)
+        code, out, _ = cli(["--direct", "dup-mark", "12"], ledger)
+        self.assertEqual(code, 0)
+        self.assertIn("質問ID 12", out)
+        self.assertEqual(http.calls[0][1], {"p_op": "dup_mark", "p": {"ask_id": 12, "place": "direct_chat", "expect_test": True}})
+
+    def test_without_ask_id_needs_request_id(self):
+        ledger, http = led({"ok": True, "kind": "already_marked", "mark_id": 1, "ask_id": None})
+        self.assertEqual(cli(["dup-mark", "--as", "banto"], ledger)[0], 3)
+        self.assertEqual(http.calls, [])
+        code, out, _ = cli(["dup-mark", "--as", "banto", "--request-id", "chat-1"], ledger)
+        self.assertEqual((code, "台帳にない重複" in out), (0, True))
+        self.assertTrue(http.calls[0][0].endswith("/rpc/ask_dup_mark"))
+        self.assertEqual(http.calls[0][1], {"p_agent": "banto", "p_place": "direct_chat", "p_request_id": "chat-1", "p_is_test": True})
+
+    def test_not_my_question_is_refused(self):
+        self.assertEqual(cli(["dup-mark", "12", "--as", "banto"], led({"ok": False, "kind": "not_sender"})[0])[0], 3)
+
+
 class TaisaOnlyTest(unittest.TestCase):
     def test_others_cannot_use_taisa_mark(self):
         """点検5: --as が大佐でなければ、台帳へ送る前に断る。"""

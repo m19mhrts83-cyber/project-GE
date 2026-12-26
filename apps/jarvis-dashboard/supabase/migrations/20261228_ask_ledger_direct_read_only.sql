@@ -1,12 +1,21 @@
 -- 質問台帳の直接の口に、ミス・レモンの「読みだけ」の鍵を足す（アイテム642・2026-12-26 大佐の判断）
 -- 先に 20261227_ask_ledger.sql と 20261227_ask_ledger_direct.sql を当てる。
 -- これを当てた後は、20261227_ask_ledger_direct.sql は先頭で止まる（ask_direct が古い形に戻り、読みだけの検査が消えるのを防ぐ）。
--- ask_direct を直す時は、このファイルか新しい migration で直す。
+-- 20261229_ask_ledger_dup_mark_and_allowed_ops.sql を当てた後は、このファイルも先頭で止まる。ask_direct を直す時は 20261229 か新しい migration で直す。
 --
 --   read_only=true の鍵 … lookup 照会／keys 一覧／open 未完了の行 だけ。ほかは op_not_allowed
 --   miss_lemon は read_only=true でなければ登録できない（担当確保と書き込みは大佐経由のまま）
 --   番頭・ジュゲムの鍵は read_only=false のままで、動きは変わらない
 -- 権限は変えない（anon に ask_direct の EXECUTE だけ）。鍵の登録はここではしない（手順は docs の 80_）。
+
+do $$
+begin
+  if exists (select 1 from pg_catalog.pg_attribute
+              where attrelid = to_regclass('ask_private.direct_tokens') and attname = 'allowed_ops' and not attisdropped) then
+    raise exception '20261229_ask_ledger_dup_mark_and_allowed_ops.sql is already applied. Re-running this file would remove the allowed_ops check from ask_direct. Nothing was changed.';
+  end if;
+end;
+$$;
 
 begin;
 

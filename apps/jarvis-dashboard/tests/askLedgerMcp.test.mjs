@@ -7,6 +7,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { handleAskLedgerMcp, resetForTest, PER_MINUTE, TOOLS } from "../lib/askLedgerMcp.ts";
 
 const mig = (f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8");
+const LAST = "20261229_ask_ledger_dup_mark_and_allowed_ops.sql";
+const LEMON_OPS = ["lookup", "keys", "open", "take", "send_begin", "send_result", "answer", "dup_mark"];
 const MCP = "m".repeat(64);
 const LEMON = "n".repeat(64);
 const TOK = { jugemu: "j".repeat(64), banto: "b".repeat(64), miss_lemon: "l".repeat(64) };
@@ -25,8 +27,9 @@ before(async () => {
   await db.exec(mig("20261227_ask_ledger.sql"));
   await db.exec(mig("20261227_ask_ledger_direct.sql"));
   await db.exec(mig("20261228_ask_ledger_direct_read_only.sql"));
+  await db.exec(mig(LAST));
   for (const [agent, t] of Object.entries(TOK)) {
-    await db.query("insert into ask_private.direct_tokens (agent,label,token_sha256,read_only) values ($1,'test',$2,$3)", [agent, createHash("sha256").update(t).digest("hex"), agent === "miss_lemon"]);
+    await db.query("insert into ask_private.direct_tokens (agent,label,token_sha256,allowed_ops) values ($1,'test',$2,$3)", [agent, createHash("sha256").update(t).digest("hex"), agent === "miss_lemon" ? LEMON_OPS : null]);
   }
 });
 
@@ -104,9 +107,9 @@ test("鍵が無い・違う・URL の鍵・短い鍵・使い回しの鍵は 401
   assert.equal(calls.length, 0);
 });
 
-test("ツールは台帳の8つだけ・停止の設定が効く", async () => {
+test("ツールは台帳の9つだけ・停止の設定が効く", async () => {
   const { result } = await (await send({ jsonrpc: "2.0", id: 1, method: "tools/list" })).json();
-  assert.deepEqual(result.tools.map((t) => t.name), ["lookup", "keys", "open", "take", "release", "send_begin", "send_result", "answer"].map((n) => `ask_ledger_${n}`));
+  assert.deepEqual(result.tools.map((t) => t.name), ["lookup", "keys", "open", "take", "release", "send_begin", "send_result", "answer", "dup_mark"].map((n) => `ask_ledger_${n}`));
   assert.ok(result.tools.every((t) => t.inputSchema.additionalProperties === false));
   for (const n of ["handover", "key_add", "purge_test"]) assert.equal((await call(n)).kind, "unknown_tool");
   process.env.ASK_LEDGER_MCP_DISABLE = "1";
@@ -248,7 +251,7 @@ test("壊れた JSON-RPC・id の無い呼び出しでは何も動かない", as
 });
 
 test("ツールの項目は migration の許可一覧と同じ", () => {
-  const sql = mig("20261227_ask_ledger_direct.sql");
+  const sql = mig(LAST);
   for (const t of Object.values(TOOLS)) {
     const [, list] = sql.match(new RegExp(`when '${t.op}' then array\\[([^\\]]*)\\]`));
     assert.deepEqual(Object.keys(t.fields).sort(), [...list.matchAll(/'(\w+)'/g)].map((m) => m[1]).sort(), t.op);
@@ -258,29 +261,46 @@ test("ツールの項目は migration の許可一覧と同じ", () => {
 const lemonEnv = () => Object.assign(process.env, { ASK_LEDGER_MCP_KEY_MISS_LEMON: LEMON, ASK_LEDGER_TOKEN_MISS_LEMON: TOK.miss_lemon });
 const asLemon = { key: LEMON };
 
-test("ミス・レモンには読みの3つだけが見え、書くツールは台帳を呼ばずに断る", async () => {
+test("ミス・レモンには返却のほかの8つが見え、返却は台帳を呼ばずに断る", async () => {
   lemonEnv();
   const list = { jsonrpc: "2.0", id: 1, method: "tools/list" };
   const { result } = await (await send(list, asLemon)).json();
-  assert.deepEqual(result.tools.map((t) => t.name), ["ask_ledger_lookup", "ask_ledger_keys", "ask_ledger_open"]);
-  assert.ok(result.tools.every((t) => t.annotations.readOnlyHint && t.description.includes("読みだけ")));
-  assert.equal((await (await send(list)).json()).result.tools.length, 8);
-  for (const n of ["take", "release", "send_begin", "send_result", "answer"]) {
-    const r = await call(n, takeArgs(), asLemon);
-    assert.deepEqual([r.isError, r.kind, r.may_send], [true, "op_not_allowed", false], n);
-  }
+  assert.deepEqual(result.tools.map((t) => t.name), LEMON_OPS.map((op) => `ask_ledger_${op}`));
+  assert.equal((await (await send(list)).json()).result.tools.length, 9);
+  const r = await call("release", { ask_id: 1 }, asLemon);
+  assert.deepEqual([r.isError, r.kind, r.may_send, r.instruction], [true, "op_not_allowed", false, "この口ではできない操作。大佐に頼む"]);
+  for (const n of ["handover", "key_add"]) assert.equal((await call(n, {}, asLemon)).kind, "unknown_tool");
   assert.equal(calls.length, 0);
 });
 
-test("ミス・レモンは自分の鍵で読み、ask_ok でも大佐に頼むと返る", async () => {
+test("ミス・レモンは自分の鍵で取る→送信権→結果→回答→重複の印まで書け、送ってよいとは返らない", async () => {
   lemonEnv();
-  const l = await call("lookup", KEY, asLemon);
-  assert.deepEqual([l.isError, l.action, l.may_send, l.is_test], [false, "ask_ok", false, true]);
-  assert.match(l.instruction, /大佐に頼む/);
-  await call("take", takeArgs());
-  const o = await call("open", {}, asLemon);
-  assert.deepEqual([o.me, o.items[0].holder], ["miss_lemon", "jugemu"]);
+  const t = await call("take", takeArgs(), asLemon);
+  assert.deepEqual([t.isError, t.holder, t.may_send], [false, "miss_lemon", false]);
+  const s = await call("send_begin", { ask_id: t.ask_id, kind: "first", dest: "test_sink" }, asLemon);
+  assert.deepEqual([s.may_send, s.may_send_test, s.is_test], [false, true, true]);
+  assert.equal((await call("send_result", { send_id: s.send_id, result: "sent", place_ref: "sink:1" }, asLemon)).isError, false);
+  const m = await call("dup_mark", { ask_id: t.ask_id }, asLemon);
+  assert.deepEqual([m.isError, m.kind, m.ask_id], [false, "dup_marked", t.ask_id]);
+  const miss = await call("dup_mark", {}, asLemon);
+  assert.deepEqual([miss.isError, miss.kind, miss.instruction], [true, "request_id_required", "送り直さず、項目を直して同じ記録だけやり直す"]);
+  const until = new Date(Date.now() + 5 * 864e5).toISOString();
+  assert.equal((await call("answer", { ask_id: t.ask_id, outcome: "answered", summary: "了承", ref: "r", valid_until: until }, asLemon)).kind, "answered");
+  assert.equal((await call("dup_mark", { ask_id: t.ask_id })).kind, "not_sender"); // ジュゲムは他人の質問に付けられない
   assert.deepEqual([...new Set(calls.map((c) => c.init.headers["x-ask-token"]))], [TOK.miss_lemon, TOK.jugemu]);
+});
+
+test("ミス・レモンはほかの AI の行を送れず、DB の鍵が読みだけの間は書けない", async () => {
+  lemonEnv();
+  const t = await call("take", takeArgs());
+  assert.equal((await call("send_begin", { ask_id: t.ask_id, kind: "first", dest: "test_sink" }, asLemon)).kind, "not_holder");
+  await db.exec("update ask_private.direct_tokens set read_only=true where agent='miss_lemon'");
+  try {
+    assert.equal((await call("take", takeArgs(), asLemon)).kind, "op_not_allowed");
+    assert.equal((await call("lookup", KEY, asLemon)).action, "wait");
+  } finally {
+    await db.exec("update ask_private.direct_tokens set read_only=false where agent='miss_lemon'");
+  }
 });
 
 test("鍵の共用・取り違えは通らず、回数の枠は AI ごと", async () => {

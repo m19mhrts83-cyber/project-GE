@@ -16,7 +16,8 @@ test('未計測は 0 と書かない', () => {
   assert.deepEqual(v.lines[0].routes, ['台帳に本番の質問がまだ無い']);
   assert.equal(weekView([]), null);
   const c = weekView([none(W1, 'ai_msgs_per_question', 'all', 'x'), none(W1, 'ai_msgs_per_question', 'ledger', 'x'), none(W1, 'ai_msgs_per_question', 'ai_hub', 'y')]);
-  assert.deepEqual(c.lines[2].routes, ['x', '#ai-hub 未計測（y）']);
+  assert.deepEqual(c.lines[2].routes, ['x']);
+  assert.deepEqual(c.unread, [{ route: '台帳', why: ['③ 連絡: x'] }, { route: '#ai-hub', why: ['③ 連絡: y'] }]);
 });
 
 test('前週比と基準値。増えた物だけ黄', () => {
@@ -39,4 +40,22 @@ test('1週空いたら前週と比べない・試しの行は分ける', () => {
   assert.equal(v.lines[0].sig, 'none');
   assert.equal(v.lines[0].value, '2件／10件（20%）');
   assert.deepEqual(v.trial, ['① 本人に届いた重複質問／台帳 9件／10件（10%）']);
+});
+
+test('合図で見つかった重複と未計測は別の欄。未計測を 0 と書かない', () => {
+  const sig = (w, route, n, un) => [row(w, 'dup_signal', route, { state: 'partial', numerator: n, denominator: null, value: null, note: '合図の分だけ' }),
+    typeof un === 'string' ? none(w, 'dup_signal_unlogged', route, un) : row(w, 'dup_signal_unlogged', route, { state: 'partial', numerator: un, denominator: n, value: null, note: '合図の分だけ' })];
+  const dm = [none(W1, 'dup_signal', 'watch_dm', '権限なし'), none(W1, 'dup_signal_unlogged', 'watch_dm', '権限なし')];
+  const v = weekView([...sig(W0, 'all', 1, 1), ...sig(W1, 'all', 3, 2), ...sig(W1, 'slack_channel', 3, 2), ...dm, none(W1, 'dup_delivered', 'direct_chat', '口が無い')]);
+  assert.equal(v.signal.value, '3件');
+  assert.equal(v.signal.compare, '前週 1件（うち台帳に記録なし 1件）');
+  assert.equal(v.signal.sig, 'yellow');
+  assert.deepEqual(v.signal.routes, ['うち台帳に記録なし（決まりの漏れ） 2件', '合図の分だけ', 'Slack の公開チャンネル 3件（うち台帳に記録なし 2件）']);
+  assert.deepEqual(v.unread, [{ route: '判断を聞くDM', why: ['合図: 権限なし'] }, { route: '各AIとの直接の会話', why: ['① 重複: 口が無い'] }]);
+  assert.ok(!JSON.stringify(v.lines).includes('口が無い'));
+  // 台帳が試しの間は「記録なし」を数えない。0件でも緑にしない
+  const z = weekView(sig(W1, 'all', 0, '本番の質問がまだ無い')).signal;
+  assert.deepEqual([z.value, z.sig], ['0件', 'none']);
+  assert.equal(z.routes[0], 'うち台帳に記録なし（決まりの漏れ） 未計測（本番の質問がまだ無い）');
+  assert.equal(weekView([row(W1, 'dup_delivered', 'ledger')]).signal.value, UNMEASURED);
 });

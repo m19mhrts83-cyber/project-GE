@@ -1,5 +1,5 @@
 /**
- * 質問の予約・照会台帳（アイテム642）の MCP。ジュゲム（ChatGPT）と、読みだけのミス・レモン（Claude）。
+ * 質問の予約・照会台帳（アイテム642）の MCP。ジュゲム（ChatGPT）と、操作を絞ったミス・レモン（Claude・担当を返す操作は無い）。
  * - 入口: Authorization: Bearer。鍵は AI ごとに別で、鍵で担当と使えるツールが決まる（CLIENTS）。URL の鍵は受けない（履歴・ログに残るため）
  * - 台帳の鍵 ASK_LEDGER_TOKEN_* はサーバーの環境変数だけ。返事・エラー・ログに出さない
  * - 呼ぶのは ask_direct だけ。service_role は使わない（公開鍵＋ x-ask-token）
@@ -9,17 +9,21 @@
  */
 import { bearerMatches } from "./obsidianReviewAgent.ts";
 
-type Client = { agent: string; mcpKey: string; tokenEnv: string; readOnly: boolean };
-/** 読みだけは DB の鍵（read_only）でも止まる。ここは二重の止め */
+/** ops: 使える操作（null＝全部）。DB の鍵（allowed_ops・read_only）でも止まる。ここは二重の止め */
+type Client = { agent: string; mcpKey: string; tokenEnv: string; ops: string[] | null };
 const CLIENTS: Client[] = [
-  { agent: "jugemu", mcpKey: "ASK_LEDGER_MCP_KEY_JUGEMU", tokenEnv: "ASK_LEDGER_TOKEN_JUGEMU", readOnly: false },
-  { agent: "miss_lemon", mcpKey: "ASK_LEDGER_MCP_KEY_MISS_LEMON", tokenEnv: "ASK_LEDGER_TOKEN_MISS_LEMON", readOnly: true },
+  { agent: "jugemu", mcpKey: "ASK_LEDGER_MCP_KEY_JUGEMU", tokenEnv: "ASK_LEDGER_TOKEN_JUGEMU", ops: null },
+  {
+    agent: "miss_lemon", mcpKey: "ASK_LEDGER_MCP_KEY_MISS_LEMON", tokenEnv: "ASK_LEDGER_TOKEN_MISS_LEMON",
+    ops: ["lookup", "keys", "open", "take", "send_begin", "send_result", "answer", "dup_mark"],
+  },
 ];
+const canUse = (c: Client, op: string) => !c.ops || c.ops.includes(op);
 const MIN_KEY = 64;
 const MAX_BODY_BYTES = 16 * 1024;
 const UPSTREAM_TIMEOUT_MS = 10_000;
 export const PER_MINUTE = 30;
-const READ_ONLY_NOTE = "この口は読みだけ。ask_ok でも自分では聞かず、担当を取るのも記録も大佐に頼む";
+const NOT_ALLOWED_NOTE = "この口ではできない操作。大佐に頼む";
 const TEST_NOTICE = "試し。松野さんへ実際には送らない";
 
 type Field =
@@ -102,6 +106,16 @@ export const TOOLS: Record<string, Tool> = {
       hold_until: time("保留の期限"),
     },
   },
+  ask_ledger_dup_mark: {
+    op: "dup_mark", readOnly: false, required: [],
+    description: "松野さんが質問に「重複」と言った時だけ、印を1つ書く。自分が送った質問なら ask_id、質問IDが無ければ request_id（台帳にない重複）。松野さんの言葉や質問の文は書かない。言われていないのに推測で書かない。",
+    fields: {
+      ask_id: id("自分が送った質問の質問ID"),
+      place: { type: "string", description: "言われた場所。direct_chat＝直接の会話（既定）／slack_dm＝判断を聞くDM", enum: ["direct_chat", "slack_dm"] },
+      said_at: time("言われた時刻（既定は今・14日前まで）"),
+      request_id: text("質問IDが無い時に必須の一意な番号。やり直す時は同じ値を使う", 100),
+    },
+  },
 };
 
 /** 引数の誤りを項目名だけで返す（値は返さない）。問題なければ null */
@@ -137,7 +151,7 @@ const STOP = "聞かずに止めて大佐へ。前例なしと扱わない";
 const stop = (rid: unknown, kind: string, extra: Json = {}, instruction = INSTRUCTION[String(extra.action)] ?? STOP) =>
   toolResult(rid, { ...extra, ok: false, kind, may_send: false, instruction }, true);
 // 送った後の記録。断ると台帳が「送信中」のまま残るので、枠も案内もほかと分ける
-const isRecord = (op: string) => op === "send_result" || op === "answer";
+const isRecord = (op: string) => ["send_result", "answer", "dup_mark"].includes(op);
 const RECORD = {
   limited: "送り直さず、60秒後に同じ記録だけやり直す",
   unreadable: "送り直さず、少し待って同じ記録だけやり直す。続けて失敗したら大佐へ",
@@ -146,7 +160,7 @@ const RECORD = {
 };
 
 // 記録の項目が足りないだけの断り。直せば書ける
-const FIXABLE = ["place_ref_required", "evidence_required", "until_required_within_90_days"];
+const FIXABLE = ["place_ref_required", "evidence_required", "until_required_within_90_days", "request_id_required", "said_at_out_of_range"];
 
 const env = (name: string) => (process.env[name] || "").trim();
 const isObject = (v: unknown): v is Json => Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -232,6 +246,7 @@ function wellFormed(client: Client, op: string, r: Json): boolean {
     case "keys": return Array.isArray(r.items);
     case "open": return Array.isArray(r.items) && r.me === client.agent;
     case "take": return Number.isSafeInteger(r.ask_id) && r.holder === client.agent;
+    case "dup_mark": return Number.isSafeInteger(r.mark_id);
     case "send_begin": return r.kind === "send_right" && Number.isSafeInteger(r.send_id);
     default: return Number.isSafeInteger(r.ask_id);
   }
@@ -270,7 +285,7 @@ export async function handleAskLedgerMcp(request: Request, fetcher: typeof fetch
   if (env("ASK_LEDGER_MCP_DISABLE") === "1") return rpcError(null, -32000, "disabled", 503);
   const client = clientOf(request);
   if (!client) return rpcError(null, -32001, "unauthorized", 401);
-  const tools = Object.entries(TOOLS).filter(([, t]) => t.readOnly || !client.readOnly);
+  const tools = Object.entries(TOOLS).filter(([, t]) => canUse(client, t.op));
   if (request.method === "GET") {
     // MCP クライアントの待ち受け（SSE）は持たない。JSON を返すと取り違えるので 405
     if (request.headers.get("accept")?.includes("text/event-stream")) return new Response(null, { status: 405, headers: { Allow: "POST" } });
@@ -305,7 +320,7 @@ export async function handleAskLedgerMcp(request: Request, fetcher: typeof fetch
     return rpc(rid, {
       tools: tools.map(([name, t]) => ({
         name,
-        description: client.readOnly ? `${t.description}${READ_ONLY_NOTE}。` : t.description,
+        description: t.description,
         inputSchema: { type: "object", properties: t.fields, required: t.required, additionalProperties: false },
         annotations: { readOnlyHint: t.readOnly, destructiveHint: false, openWorldHint: false },
       })),
@@ -317,7 +332,7 @@ export async function handleAskLedgerMcp(request: Request, fetcher: typeof fetch
   const name = typeof params.name === "string" ? params.name : "";
   if (!Object.hasOwn(TOOLS, name)) return stop(rid, "unknown_tool");
   const tool = TOOLS[name];
-  if (client.readOnly && !tool.readOnly) return stop(rid, "op_not_allowed", {}, READ_ONLY_NOTE);
+  if (!canUse(client, tool.op)) return stop(rid, "op_not_allowed", {}, NOT_ALLOWED_NOTE);
   if (params.arguments !== undefined && !isObject(params.arguments)) return stop(rid, "invalid_arguments");
   const args = (params.arguments ?? {}) as Json;
   const record = isRecord(tool.op);
@@ -344,5 +359,5 @@ export async function handleAskLedgerMcp(request: Request, fetcher: typeof fetch
   // 試しでは「送ってよい」と読める印を出さない
   const right = tool.op === "send_begin";
   const flags = data.is_test ? { may_send: false, may_send_test: right, notice: TEST_NOTICE } : { may_send: right };
-  return toolResult(rid, { ...data, ...flags, ...(client.readOnly ? { instruction: READ_ONLY_NOTE } : {}) }, false);
+  return toolResult(rid, { ...data, ...flags }, false);
 }
