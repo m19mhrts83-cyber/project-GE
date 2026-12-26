@@ -28,3 +28,4 @@
 ## 不具合の記録
 
 - **2026-12-11 価格の先頭桁落ち**: Bカード「概要」の価格は `kurashift_re_deals.price_man` をそのまま出す。メール取込（`scripts/jarvis_kurashift_property_mail_match.py`）の旧式 `(\d{2,5})万` が「1,090万」を 90万と読み、保存値・戸建500万線（`jarvis_inquiry_sieve.py`）・117 のふるいにも効いていた。`parse_price_man` に直した（カンマ・億・全角対応、テスト `scripts/tests/test_kurashift_property_mail_price_parse_20261211.py`）。既存行の直しは `scripts/jarvis_kurashift_price_man_reparse.py`（既定 dry-run、`--apply` は本人了承後のみ）。
+- **2026-12-26 価格を直した行に新着が当たらない（アイテム613）**: 上の直しは `price_man` だけを書き換え、保存済みの `property_fingerprint` は桁落ちの価格のまま残した。取込は保存値を優先して引くので、同じ物件の新しいメールが別の行になった（題名＋値段の予備の突き合わせは7日以内だけ）。取込と 117 の索引で、直しの印（`summary_json.price_man_reparse`）がある行の指紋を今の価格に読み替える（`current_fingerprint`）。保存値は 114 の判定記録・督促の鍵でもあるので書き換えていない。
