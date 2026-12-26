@@ -19,8 +19,10 @@ Zaim の連携設定ページ（https://zaim.net/online_accounts）を Playwrigh
 
 前提
 ----
-- 先に zaim_budget_apply.py --login（セッション切れ時）。ログイン状態はそのフォルダの
-  .zaim_storage_state.json（Cookie。リポに入れない）を使う。このスクリプトはパスワードを読まない。
+- 初回は zaim_budget_apply.py --login でログイン状態（そのフォルダの .zaim_storage_state.json。
+  Cookie。リポに入れない）を作る。ログインの Cookie は約 2 時間で切れるので、ログイン画面が出たら
+  1 回だけ入り直す（zaim_budget_apply.ensure_logged_in。ZAIM_LOGIN_EMAIL / ZAIM_PASSWORD を使う。
+  値は表示しない）。403・画像認証で止められたら繰り返さず終了コード 2。
 - YAML の automation: off / cooldown は --from-stale 時に尊重。
 - OTP 値は標準出力・ログに出さない（--try-otp 時も同様）。
 - 画像認証は対象外。CSV export と共有ロック（zaim_playwright.lock）。
@@ -47,7 +49,7 @@ Zaim の連携設定ページ（https://zaim.net/online_accounts）を Playwrigh
 - --headless（または JARVIS_ZAIM_HEADLESS=1）で画面なしで動く。launchd の金曜 runner はこれで動く。
   既定は画面ありのまま（「手動」で人が様子を見る用途のため）。
 - 画面ロック解除・キーチェーンには頼らない。ただし次は人が要る（自動化しない）:
-  - Zaim のログイン（セッション切れ）: zaim_budget_apply.py --login を人が画面ありで行う。
+  - Zaim のログインが自動で通らない時（画像認証など）: zaim_budget_apply.py --login を画面ありで行う。
   - 画像認証・パズル型・チェック型: 人へ回す（--try-captcha-ai の時だけ文字入力型を AI が 1 回読む）。
   - SMS の OTP: --try-otp は Messages の chat.db を読むので、実行する Python に
     フルディスクアクセスが要る（ロック中でも読めるが、許可が無いと始めない）。
@@ -412,6 +414,48 @@ def open_online(page) -> None:
     dismiss(page)
 
 
+def needs_login(page) -> bool:
+    return bool(zaim.is_login_page(page)) or "kufu.jp/signin" in page.url
+
+
+def open_session(pw, *, headless: bool):
+    """連携設定ページを開く。ログイン画面なら 1 回だけ入り直す。
+
+    戻り値は (browser, ctx, page)。入り直せなければ理由を stderr に出して None（呼び出し側は終了コード 2）。
+    """
+    # 素の headless Chromium は id.kufu.jp に 403 で弾かれるので、CSV 取込みと同じ開き方をする
+    browser, ctx, _ = zaim.open_browser_context(
+        pw, headless=headless, connect_cdp=None, storage_state=zaim.STORAGE_STATE
+    )
+    page = ctx.new_page()
+    open_online(page)
+    if not needs_login(page):
+        return browser, ctx, page
+    print("# セッション切れ。1回だけ入り直す", file=sys.stderr)
+    why = "入り直した後もログイン画面"
+    try:
+        zaim.ensure_logged_in(
+            page,
+            email=zaim.DEFAULT_LOGIN_EMAIL,
+            password=zaim.DEFAULT_LOGIN_PASSWORD,
+            google_email=zaim.DEFAULT_GOOGLE_EMAIL,
+            login_method="email",
+            manual=False,
+        )
+        zaim.save_storage_state(ctx)
+        open_online(page)
+        if not needs_login(page):
+            return browser, ctx, page
+    except Exception as exc:
+        # 例外の本文は出さない（URL などが入る）
+        why = {"http_403": "403 で止められた", "captcha": "画像認証が出た"}.get(
+            getattr(exc, "reason", None), type(exc).__name__
+        )
+    print(f"セッション切れ。再ログインできませんでした（{why}）。繰り返さず終了する。", file=sys.stderr)
+    browser.close()
+    return None
+
+
 def press_update(page, row: dict[str, Any]) -> bool:
     """口座 1 行の「連携データを更新」を押す。行やメニューが 1 つに決まらなければ押さない。"""
     if row.get("account"):
@@ -454,14 +498,10 @@ def run_manual_only(*, headless: bool, lock_wait: int, wait_sec: int, list_only:
 
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=headless)
-            ctx = browser.new_context(storage_state=str(zaim.STORAGE_STATE))
-            page = ctx.new_page()
-            open_online(page)
-            if zaim.is_login_page(page) or "kufu.jp/signin" in page.url:
-                print("セッション切れ。zaim_budget_apply.py --login を先に。", file=sys.stderr)
-                browser.close()
+            session = open_session(pw, headless=headless)
+            if session is None:
                 return 2
+            browser, ctx, page = session
             accounts = parse_online_accounts_html(page.content())
             if not accounts:
                 browser.close()
@@ -669,16 +709,10 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=not headed)
-            ctx = browser.new_context(storage_state=str(zaim.STORAGE_STATE))
-            page = ctx.new_page()
-            page.goto(ONLINE, wait_until="networkidle", timeout=90000)
-            page.wait_for_timeout(2000)
-            dismiss(page)
-            if zaim.is_login_page(page) or "kufu.jp/signin" in page.url:
-                print("セッション切れ。zaim_budget_apply.py --login を先に。", file=sys.stderr)
-                browser.close()
+            session = open_session(pw, headless=not headed)
+            if session is None:
                 return 2
+            browser, ctx, page = session
             for name in names:
                 print(f"# update {name}", file=sys.stderr)
                 res = update_one(

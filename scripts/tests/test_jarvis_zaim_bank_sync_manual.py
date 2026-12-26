@@ -209,6 +209,51 @@ class StaleTest(Base):
         self.assertEqual(m.load_cfg(), {})
 
 
+class OpenSessionTest(Base):
+    """ログイン画面なら 1 回だけ入り直す。403・画像認証は繰り返さない。"""
+
+    def setup_session(self, login_pages: list[bool], error: Exception | None = None):
+        m = self.mod()
+        browser, ctx = mock.Mock(), mock.Mock()
+        ctx.new_page.return_value = mock.Mock(url="https://zaim.net/online_accounts")
+        m.zaim.open_browser_context = mock.Mock(return_value=(browser, ctx, None))
+        m.zaim.ensure_logged_in = mock.Mock(side_effect=error)
+        m.zaim.is_login_page = mock.Mock(side_effect=login_pages)
+        for name in ("DEFAULT_LOGIN_EMAIL", "DEFAULT_LOGIN_PASSWORD", "DEFAULT_GOOGLE_EMAIL"):
+            setattr(m.zaim, name, "dummy")
+        err = io.StringIO()
+        with mock.patch.object(m, "open_online"), redirect_stderr(err):
+            session = m.open_session(mock.Mock(), headless=True)
+        return m, session, browser, err.getvalue()
+
+    def test_alive_session_does_not_log_in(self) -> None:
+        m, session, _, _ = self.setup_session([False])
+        self.assertIsNotNone(session)
+        m.zaim.ensure_logged_in.assert_not_called()
+
+    def test_expired_session_logs_in_once(self) -> None:
+        m, session, _, _ = self.setup_session([True, False])
+        self.assertIsNotNone(session)
+        m.zaim.ensure_logged_in.assert_called_once()
+
+    def test_still_login_page_gives_up(self) -> None:
+        m, session, browser, err = self.setup_session([True, True])
+        self.assertIsNone(session)
+        m.zaim.ensure_logged_in.assert_called_once()
+        browser.close.assert_called_once()
+        self.assertIn("再ログインできませんでした", err)
+
+    def test_blocked_is_not_retried(self) -> None:
+        for reason, label in (("http_403", "403"), ("captcha", "画像認証")):
+            exc = RuntimeError("secret-url")
+            exc.reason = reason
+            m, session, _, err = self.setup_session([True], exc)
+            self.assertIsNone(session)
+            m.zaim.ensure_logged_in.assert_called_once()
+            self.assertIn(label, err)
+            self.assertNotIn("secret-url", err)
+
+
 class LockTest(Base):
     def test_lock_acquire_busy_release(self) -> None:
         m = self.mod(JARVIS_ZAIM_LOG_DIR=str(self.dir / "logs"))
