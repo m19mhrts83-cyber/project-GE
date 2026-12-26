@@ -768,54 +768,18 @@ def _prefer_row(row: dict[str, Any], prev: dict[str, Any]) -> bool:
 
 
 # ---- 取込の経路が違う同じメール（2026-12-27・アイテム660）--------------------------
-# GHA の Gmail 取込（gmail_message_id あり・差出人はアドレス）と、Mac の 5.やり取り.md 取込
-# （Gmail の id なし・差出人はパートナー名）は、同じメールでも content_dedupe_key が別になる。
-# 件名と受信の分が同じで、本文の先頭（空白を除く）が一致する時だけ同じメールとみなす。
-# 同じ件名・同じ分でも本文が違えば別のメール（続きの返信・同時刻の別送信）として残す。
-TWIN_BODY_PREFIX = 120
-TWIN_BODY_MIN = 20
-_NO_SUBJECT = {"(件名なし)", "(no subject)", "件名なし"}
-
-
-def _twin_subject(row: dict[str, Any]) -> str:
-    s = " ".join(str(row.get("subject") or "").split()).casefold()
-    return "" if s in _NO_SUBJECT else s
-
-
-def _twin_received(row: dict[str, Any]) -> str:
-    r = str(row.get("received_at") or "").strip()
-    return r[:16] if len(r) >= 16 else ""
-
-
-def _twin_body(row: dict[str, Any]) -> str:
-    return "".join(str(row.get("original_body") or "").split())
-
-
-def twin_eligible(row: dict[str, Any]) -> bool:
-    """経路違いの双子を探してよい行か（メールで、件名・分・本文がある）。"""
-    if str(row.get("kind") or "mail").lower() != "mail":
-        return False
-    return bool(
-        _twin_subject(row) and _twin_received(row) and len(_twin_body(row)) >= TWIN_BODY_MIN
-    )
-
-
-def same_mail_twin(a: dict[str, Any], b: dict[str, Any]) -> bool:
-    """取込の経路が違う同じメールの2行か。迷う時は False（別のメールとして残す）。"""
-    if str(a.get("id") or "") == str(b.get("id") or ""):
-        return False
-    if not (twin_eligible(a) and twin_eligible(b)):
-        return False
-    ga = str(a.get("gmail_message_id") or "").strip()
-    gb = str(b.get("gmail_message_id") or "").strip()
-    if ga and gb:
-        # 両方に id があるなら id で決まる（違えば別のメール。同じなら gid の鍵で既に1つ）
-        return ga == gb
-    if _twin_subject(a) != _twin_subject(b) or _twin_received(a) != _twin_received(b):
-        return False
-    ba, bb = _twin_body(a), _twin_body(b)
-    n = min(TWIN_BODY_PREFIX, len(ba), len(bb))
-    return n >= TWIN_BODY_MIN and ba[:n] == bb[:n]
+# 見分けは jarvis_mail_twin.same_mail_twin（TypeScript の lib/mailTwin.ts と同じ決まり）。
+from jarvis_mail_twin import (  # noqa: E402
+    TWIN_BODY_MIN,
+    TWIN_BODY_PREFIX,
+    TWIN_SELECT,
+    load_twin_rows,
+    same_mail_twin,
+    twin_body as _twin_body,
+    twin_eligible,
+    twin_received as _twin_received,
+    twin_subject as _twin_subject,
+)
 
 
 def dedupe_candidates(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
@@ -1870,26 +1834,6 @@ def merge_unshown_backlog(
         seen.add(tid)
         extra.append(x)
     return rows_all + extra
-
-
-TWIN_SELECT = "id,status,kind,subject,received_at,original_body,gmail_message_id,payload"
-
-
-def load_twin_rows(sb: Any, received_values: list[str], *, pending_only: bool = False) -> list[dict[str, Any]]:
-    """受信日時が同じメール行（双子探しの母集団）。読めなければ例外のまま返す。"""
-    vals = sorted({v for v in received_values if v})
-    out: list[dict[str, Any]] = []
-    for i in range(0, len(vals), 50):
-        q = (
-            sb.table("triage_items")
-            .select(TWIN_SELECT)
-            .eq("kind", "mail")
-            .in_("received_at", vals[i : i + 50])
-        )
-        if pending_only:
-            q = q.eq("status", "pending")
-        out.extend(q.limit(200).execute().data or [])
-    return out
 
 
 def find_posted_twins(

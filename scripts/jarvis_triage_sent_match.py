@@ -12,6 +12,8 @@ triage_items は pending のまま残ることがある（画面の送信ボタ�
      受信より後の送信済みが「ちょうど1スレッド」のときだけ sent（via=subject_to）。
      2スレッド以上・宛先違い・受信元が空なら何もせずログ（ambiguous）
   3. 閉じるのは status=pending の行だけ。draft_text や payload の他の値は消さない
+  4. 閉じた行に、取込の経路が違う同じメールの pending の行（双子・jarvis_mail_twin.same_mail_twin）が
+     あれば、それも sent にする（payload.slack_ma_twin_closed に閉じた行の id。2026-12-27・アイテム660）
 
   python scripts/jarvis_triage_sent_match.py --dry-run     # 本番の表は読むだけ・何も書かない
   python scripts/jarvis_triage_sent_match.py --push        # 一致した行を sent にする
@@ -136,7 +138,7 @@ def fetch_sent(service: Any, days: int, max_n: int = 300) -> list[dict[str, Any]
 def fetch_pending(sb: Any, limit: int = 500) -> list[dict[str, Any]]:
     r = (
         sb.table("triage_items")
-        .select("id,subject,received_at,from_email,gmail_thread_id,payload,account,lane")
+        .select("id,subject,received_at,from_email,gmail_thread_id,payload,account,lane,kind,original_body,gmail_message_id")
         .eq("status", "pending")
         .eq("kind", "mail")
         .eq("account", "admin")
@@ -147,7 +149,9 @@ def fetch_pending(sb: Any, limit: int = 500) -> list[dict[str, Any]]:
 
 
 def run(rows: list[dict[str, Any]], sent: list[dict[str, Any]], *, sb: Any = None, push: bool = False) -> dict[str, int]:
-    stat = {"checked": len(rows), "matched": 0, "ambiguous": 0, "closed": 0}
+    from jarvis_mail_twin import close_pending_twins
+
+    stat = {"checked": len(rows), "matched": 0, "ambiguous": 0, "closed": 0, "twins_closed": 0}
     now = datetime.now(JST).isoformat(timespec="seconds")
     for row in rows:
         res, hit, why = match_row(row, sent)
@@ -173,6 +177,10 @@ def run(rows: list[dict[str, Any]], sent: list[dict[str, Any]], *, sb: Any = Non
         )
         if upd.data:
             stat["closed"] += 1
+            # 同じメールの別の行（GHA / Mac の取込の双子）も「返信した」にする（アイテム660）
+            stat["twins_closed"] += len(
+                close_pending_twins(sb, row, status="sent", action="sent_match", source="sent_match", now=now)
+            )
     return stat
 
 
