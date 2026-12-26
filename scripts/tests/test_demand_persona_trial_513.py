@@ -99,7 +99,7 @@ class Trial(Base):
 
     def test_unparsed_heading_is_separated_from_missing(self):
         p = self.note()
-        p.write_text(p.read_text(encoding="utf-8").replace("## ヒアリング確認リスト", "-[ヒアリング確認リスト]"),
+        p.write_text(p.read_text(encoding="utf-8").replace("## ヒアリング確認リスト", "### ヒアリング確認（仲介向け）"),
                      encoding="utf-8")
         r = self.run_it(use_db=False)
         n04 = next(s for s in r["steps"] if s["step"] == "n04")
