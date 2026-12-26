@@ -180,23 +180,47 @@ class ReminderTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     r.policy()
 
-    def test_reply_in_another_thread_is_a_skip(self):
-        """先方が件名を変えて別スレッドで返事をした物には催促しない（2026-12-26 の2件）。"""
+    def _other_thread(self, svc, headers):
+        msgs = svc.users.return_value.messages.return_value
+        msgs.list.return_value.execute.return_value = {"messages": [{"id": "m1", "threadId": "other-thread"}]}
+        msgs.get.return_value.execute.return_value = {"payload": {"headers": headers}}
+        return msgs
+
+    def test_reply_in_another_thread_with_reference_is_a_skip(self):
+        """先方が件名を変えて別スレッドで返事をした物には催促しない（References に問合せの Message-ID）。"""
         svc = self.gmail()
-        svc.users.return_value.messages.return_value.list.return_value.execute.return_value = {
-            "messages": [{"id": "m1", "threadId": "other-thread"}]}
+        msgs = self._other_thread(svc, [{"name": "Subject", "value": "物件について"},
+                                        {"name": "In-Reply-To", "value": "<original@example.invalid>"}])
         with self.assertRaisesRegex(r.Skip, "sender_replied_elsewhere"):
             self._create_with(svc)
-        q = svc.users.return_value.messages.return_value.list.call_args.kwargs["q"]
-        self.assertTrue(q.startswith("from:recipient@example.invalid after:"))
+        self.assertTrue(msgs.list.call_args.kwargs["q"].startswith("from:recipient@example.invalid after:"))
         svc.users.return_value.drafts.return_value.create.assert_not_called()
+
+    def test_reply_in_another_thread_with_same_subject_counts(self):
+        svc = self.gmail()
+        self._other_thread(svc, [{"name": "Subject", "value": "RE： Re: Sample   inquiry"}])
+        ctx = {"to": "recipient@example.invalid", "subject": "Re: Sample inquiry", "in_reply_to": "<original@example.invalid>"}
+        self.assertTrue(r.replied_elsewhere(svc, ctx, NOW, "sample-thread"))
+
+    def test_other_property_reply_from_same_company_is_not_counted(self):
+        """2026-12-26 点検: 同じ会社の別物件の返事（件名も参照も違う）は数えない。"""
+        svc = self.gmail()
+        self._other_thread(svc, [{"name": "Subject", "value": "Re: 別の物件のご依頼"},
+                                 {"name": "References", "value": "<another@example.invalid>"}])
+        ctx = {"to": "recipient@example.invalid", "subject": "Re: Sample inquiry", "in_reply_to": "<original@example.invalid>"}
+        self.assertFalse(r.replied_elsewhere(svc, ctx, NOW, "sample-thread"))
+        done, _cas, drafts = self._create_with(svc)
+        self.assertTrue(done)
+        drafts.create.assert_called_once()
 
     def test_same_thread_only_still_drafts(self):
         svc = self.gmail()
         svc.users.return_value.messages.return_value.list.return_value.execute.return_value = {
             "messages": [{"id": "original", "threadId": "sample-thread"}]}
-        self.assertFalse(r.replied_elsewhere(svc, "recipient@example.invalid", NOW, "sample-thread"))
-        self.assertFalse(r.replied_elsewhere(svc, "", NOW, "sample-thread"))
+        ctx = {"to": "recipient@example.invalid", "subject": "Re: Sample inquiry", "in_reply_to": "<original@example.invalid>"}
+        self.assertFalse(r.replied_elsewhere(svc, ctx, NOW, "sample-thread"))
+        self.assertFalse(r.replied_elsewhere(svc, {**ctx, "to": ""}, NOW, "sample-thread"))
+        svc.users.return_value.messages.return_value.get.assert_not_called()
 
     def test_existing_property_triage_does_not_create_again(self):
         sb = MagicMock()
