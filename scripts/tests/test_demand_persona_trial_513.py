@@ -99,7 +99,7 @@ class Trial(Base):
 
     def test_unparsed_heading_is_separated_from_missing(self):
         p = self.note()
-        p.write_text(p.read_text(encoding="utf-8").replace("## ヒアリング確認リスト", "-[ヒアリング確認リスト]"),
+        p.write_text(p.read_text(encoding="utf-8").replace("## ヒアリング確認リスト", "### ヒアリング確認（仲介向け）"),
                      encoding="utf-8")
         r = self.run_it(use_db=False)
         n04 = next(s for s in r["steps"] if s["step"] == "n04")
@@ -145,6 +145,80 @@ class Trial(Base):
         r = self.run_it([deal()])
         self.assertNotIn("見本市", m.format_summary(r))
         self.assertNotIn("見本市", r["steps"][-1]["text"])
+
+
+class Report(Base):
+    """Q7: 前回と比べて増えた時だけ送る。"""
+
+    def go(self, rows, ok=True, dry_run=False):
+        sent = []
+        result = self.run_it(rows, mode="run")
+        result = m.report_run(result, self.state, dry_run=dry_run,
+                              post=lambda ch, color, text: sent.append((ch, text)) or ok)
+        return result, sent
+
+    def baseline(self):
+        return json.loads((self.state / "baseline.json").read_text(encoding="utf-8"))["keys"]
+
+    def test_first_run_only_remembers(self):
+        self.note()
+        _, sent = self.go([deal()])
+        self.assertEqual(sent, [])
+        self.assertIn(f"未反映|{ID_A}", self.baseline())
+
+    def test_post_only_when_increased(self):
+        self.note()
+        ok = deal(s3=S3_SAME)
+        self.go([ok])
+        self.assertEqual(self.go([ok])[1], [])
+        more = deal(stage="replied", id_="00000000-0000-4000-8000-000000000009")
+        _, sent = self.go([ok, more])
+        self.assertEqual(sent[0][0], "report")
+        self.assertIn("材料なしの案件 +1", sent[0][1])
+        self.assertNotIn("見本", sent[0][1])
+        self.assertEqual(self.go([ok, more])[1], [])  # 同じ状態は出し直さない
+        self.assertEqual(self.go([ok])[1], [])        # 減っただけは出さない
+
+    def test_same_count_different_item_is_increase(self):
+        self.note()
+        a, b = (deal(stage="replied", id_=f"00000000-0000-4000-8000-00000000000{i}") for i in (7, 8))
+        ok = deal(s3=S3_SAME)
+        self.go([ok, a])
+        self.assertEqual(len(self.go([ok, b])[1]), 1)
+
+    def test_old_version_of_same_deal_is_not_counted(self):
+        self.note("2026-08-01_見本市_見本_S3.md", updated="2026-08-01")
+        self.note()
+        self.go([deal(s3=S3_SAME)])
+        self.assertEqual([k for k in self.baseline() if k.startswith("欠け")], [])
+
+    def test_send_failure_keeps_baseline(self):
+        self.note()
+        ok = deal(s3=S3_SAME)
+        self.go([ok])
+        before = self.baseline()
+        result, sent = self.go([ok, deal(stage="replied", id_="x")], ok=False)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(self.baseline(), before)
+
+    def test_dry_run_sends_and_writes_nothing(self):
+        self.note()
+        result, sent = self.go([deal()], dry_run=True)
+        self.assertEqual(sent, [])
+        self.assertFalse((self.state / "baseline.json").exists())
+
+    def test_failure_goes_to_ops(self):
+        result, sent = self.go([deal()])  # ノート0件
+        self.assertEqual((result["status"], sent[0][0]), ("failed", "ops"))
+        self.assertFalse((self.state / "baseline.json").exists())
+
+    def test_broken_baseline_is_not_first_run(self):
+        self.note()
+        self.state.mkdir()
+        (self.state / "baseline.json").write_text("{", encoding="utf-8")
+        result, sent = self.go([deal()])
+        self.assertEqual(sent[0][0], "ops")
+        self.assertEqual((self.state / "baseline.json").read_text(encoding="utf-8"), "{")
 
 
 if __name__ == "__main__":

@@ -260,6 +260,22 @@ class ParseTest(unittest.TestCase):
             p.write_text("frontmatter なし", encoding="utf-8")
             self.assertIsNone(pick.parse_s3_file(p))
 
+    def test_hearing_heading_variants(self):
+        items = "\n1. 例の質問A\n\n2. 例の質問B\n"
+        cases = {
+            "## ヒアリング確認リスト": "## 次の節\n1. 別の番号\n",
+            "## ヒアリング確認リスト（仲介向け）": "## 次の節\n1. 別の番号\n",
+            "-[ヒアリング確認リスト]": "-[次の節]\n1. 別の番号\n",
+            "## -[ヒアリング確認リスト]": "判定: hold\n1. 別の番号\n",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "2026-01-01_見本町_S3.md"
+            for head, tail in cases.items():
+                with self.subTest(head=head):
+                    p.write_text(f"---\ntype: s3_supply\n---\n本文でヒアリング確認リストに触れる\n{head}{items}{tail}",
+                                 encoding="utf-8")
+                    self.assertEqual(pick.parse_s3_file(p)["hearing_questions"], ["例の質問A", "例の質問B"])
+
 
 class SyncTest(unittest.TestCase):
     def setUp(self):

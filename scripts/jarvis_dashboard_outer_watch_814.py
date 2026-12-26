@@ -8,6 +8,8 @@
 読む物: Supabase sync_meta の画面別 *_pushed_at（GET の select だけ。書かない）。
 古い線・画面の一覧は jarvis_dashboard_trial_814.SCREENS（Mac 内の試運転と同じ。triage/watch/cards 30h・
 お金系の finance/subscriptions 48h＝Q2=A 決定）。Mac のログには依存しない＝Mac が止まっても気づく（Q1=B）。
+/agent-team（実装状況ページ）の鮮度も見る（Q4=A）: checkout した main の agentTeamSyncState.json を読むだけ。
+目安は t.AGENT_TEAM_MAX_H（8日）。同期そのもの（GHA agent-team-sync の週1）は変えない。
 読めない（鍵なし・通信失敗・時刻なし）は「問題なし」にせず、異常として出す。
 秘密: JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY / SLACK_WEBHOOK_AI_TEAM_OPS（値は出さない）。
 停止: JARVIS_DASHBOARD_OUTER_WATCH_814_DISABLE=1
@@ -53,17 +55,28 @@ def fetch_sync_meta(env: dict[str, str], opener: Callable[..., Any] = urllib.req
     return {r["key"]: (r.get("updated_at") or r.get("value") or "") for r in rows if "key" in r}, "ok"
 
 
-def evaluate(meta: dict[str, str] | None, reason: str, now: datetime) -> dict[str, Any]:
+def evaluate(meta: dict[str, str] | None, reason: str, now: datetime,
+             agent_team_path: Path = t.AGENT_TEAM_STATE) -> dict[str, Any]:
     n07 = t.step_screens(meta, reason, now)
-    return {"verdict": n07["verdict"], "problems": n07["problems"], "screens": n07["screens"],
-            "notify": n07["verdict"] != t.OK}  # 正常だけ黙る。古い・読めないは出す
+    n08 = t.step_agent_team(agent_team_path, now)
+    verdicts = (n07["verdict"], n08["verdict"])
+    verdict = t.STALE if t.STALE in verdicts else (t.UNKNOWN if t.UNKNOWN in verdicts else t.OK)
+    return {"verdict": verdict, "problems": n07["problems"] + n08["problems"], "screens": n07["screens"],
+            "screen_problems": n07["problems"], "agent_team": n08,
+            "notify": verdict != t.OK}  # 正常だけ黙る。古い・読めないは出す
 
 
 def build_message(r: dict[str, Any]) -> str:
+    screens, team = r["screen_problems"], r["agent_team"]["problems"]
     lines = ["【814 ダッシュボードの画面が古い・確認できない（毎朝の外側の番人）】",
              "判定: 🔴 Mac の外から読んだ画面の更新時刻が目安を超えた、または読めない"]
     lines += [f"・{p}" for p in r["problems"]]
-    lines.append("読むだけ・書き込み0。直す前に Mac の push（12:30）と画面を確認")
+    checks = []
+    if screens:
+        checks.append("Mac の push（12:30）と画面")
+    if team:
+        checks.append("GitHub の agent-team-sync（土曜の週1）")
+    lines.append(f"読むだけ・書き込み0。直す前に {'、'.join(checks)}を確認")
     return "\n".join(lines)
 
 
@@ -79,6 +92,8 @@ def main(argv: list[str] | None = None) -> int:
     r = evaluate(meta, reason, now)
     for s in r["screens"]:
         print(f"{s['id']}: {s['status']} age_h={s['age_h']} max_h={s['max_h']}")
+    team = r["agent_team"]
+    print(f"agent-team: {team['verdict']} age_h={team['age_h']} max_h={t.AGENT_TEAM_MAX_H}")
     if not r["notify"]:
         print("正常（黙る）")
         return 0

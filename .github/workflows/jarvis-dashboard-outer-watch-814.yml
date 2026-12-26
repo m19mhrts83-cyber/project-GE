@@ -1,6 +1,7 @@
 name: Jarvis dashboard outer watch 814
 
 # 814 外側の番人（Q1=B・2026-12-22 松野さん）。毎朝、本番の画面の鮮度（sync_meta の *_pushed_at）を読むだけ。
+# /agent-team の同期の時刻（main の agentTeamSyncState.json・8日＝Q4=A）も読む。
 # 古い／読めない時だけ #ops。正常の日は黙る。Mac が止まっても気づく。書き込みなし。AI 不使用。
 on:
   schedule:

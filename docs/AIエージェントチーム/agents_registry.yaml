@@ -439,16 +439,16 @@ agents:
     path: 500_不動産パイプライン実行室/513_需給・ペルソナ材料係
     flowforge_id: flow_dd86n-D2nu5pFF1iiQiqRcoc
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_dd86n-D2nu5pFF1iiQiqRcoc
-    status: 候補
+    status: 運用
     report: report
     mixup_kind: mac_twin
     grok_counterpart: s3+s5
     builder_tag: 〔Grok:S3+S5〕
-    trigger: 時間
+    trigger: 時間（平日8:30）
     tool_assigned: jarvis
-    tool_fit: A+B
-    tool_notes: 需給材料突合
-    schedule: 時間ずらす
+    tool_fit: A
+    tool_notes: 需給材料の欠けと反映の点検。jarvis_demand_persona_trial_513.py（読むだけ・AI なし）＋ launchd
+    schedule: 平日8:30
   '514':
     name: 融資打診準備係
     path: 500_不動産パイプライン実行室/514_融資打診準備係
