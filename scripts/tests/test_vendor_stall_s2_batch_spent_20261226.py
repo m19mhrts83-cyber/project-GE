@@ -79,7 +79,9 @@ class RunLaneSpentTests(LaneHarness):
 
     def test_fresh_batch_gives_nothing(self):
         now = runner.now_jst()
-        lst, r, ev = self._run(now - timedelta(hours=13), 27)
+        # 月曜の 0〜13 時は13時間前が前の週になり、週替わりの束が正しく出てしまう。今日の 0 時より前にしない
+        given = max(now - timedelta(hours=13), now.replace(hour=0, minute=0, second=0, microsecond=0))
+        lst, r, ev = self._run(given, 27)
         self.assertEqual([t for k, t in ev if k == "outbox"], [])
         self.assertEqual(lst["last_batch_size"], 27)
 
