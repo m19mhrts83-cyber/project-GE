@@ -23,6 +23,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jarvis_kurashift_re_inquiry as inquiry
+from jarvis_vendor_url_lib import email_host
 
 POLICY_PATH = Path(__file__).resolve().parents[1] / "apps/jarvis-dashboard/data/inquiryReminderPolicy.json"
 KEY = "inquiry_reminder"
@@ -213,27 +214,90 @@ def _list_messages(svc: Any, q: str):
             return
 
 
-def replied_elsewhere(svc: Any, context: dict, sent: datetime | None, thread_id: str) -> bool:
-    """問合せ先のアドレスから、問合せ後に別のスレッドで**この問合せへの**返事が来ているか（読むだけ）。
+_CJK_RUN = re.compile(r"[\u3005\u30f6\u30b1\u4e00-\u9fff]{3,}")
+_PLACE_STOP = ("新着", "物件", "依頼", "値下", "紹介", "資料")
+
+
+def property_keys(deal: dict | None) -> tuple[str, set[str]]:
+    """件名で同じ物件かを見る手がかり（価格「NNN万」と、題名の漢字3字の並び）。無ければ空。"""
+    if not deal:
+        return "", set()
+    try:
+        price = f"{int(float(deal.get('price_man')))}万"
+    except (TypeError, ValueError):
+        price = ""
+    grams: set[str] = set()
+    for run in _CJK_RUN.findall(str(deal.get("title") or "")):
+        for i in range(len(run) - 2):
+            g = run[i:i + 3]
+            if "県" not in g and not any(w in g for w in _PLACE_STOP):
+                grams.add(g)
+    return price, grams
+
+
+def same_property_subject(subject: Any, keys: tuple[str, set[str]]) -> bool:
+    """件名に、同じ価格（前に数字が続かない）と、題名の地名の3字が両方あるか。"""
+    price, grams = keys
+    text = norm_header(subject)
+    if not price or not grams:
+        return False
+    if not re.search(r"(?<![\d,，])" + re.escape(price), text):
+        return False
+    return any(g in text for g in grams)
+
+
+def _hosts_in(*values: Any) -> set[str]:
+    out = set()
+    for v in values:
+        for part in norm_header(v).split(","):
+            addr = parseaddr(part)[1].lower()
+            if "@" in addr:
+                out.add(addr.rsplit("@", 1)[1])
+    return out
+
+
+def _under_domain(host: str, domain: str) -> bool:
+    return host == domain or host.endswith("." + domain)
+
+
+def replied_elsewhere(svc: Any, context: dict, sent: datetime | None, thread_id: str,
+                      deal: dict | None = None) -> bool:
+    """問合せの後、別のスレッドで**この問合せ**のやり取りが進んでいるか（読むだけ）。
 
     2026-12-26: 先方が件名を変えて別スレッドで返事をした物（2件）に、同じスレッドだけ見て催促下書きを作っていた。
     同日の点検: 同じ会社からの別物件の返事まで数えていた（1件は実は別物件の返事）。
-    数えるのは、References / In-Reply-To がこの問合せの Message-ID を含むか、件名（Re: を外す）が同じメールだけ。
+    2026-12-27: 同じ会社の別の担当者が、件名を変えて返事をしていた（宛先のアドレスだけ見ていて拾えなかった）。
+
+    見る範囲: 宛先のドメインが会社のもの（フリーメール・ISP でない）なら、そのドメインとの送受信すべて。
+    それ以外は、宛先のアドレスからのメールだけ。
+    数えるメール: References / In-Reply-To が問合せの Message-ID を含む、件名（Re: を外す）が同じ、
+    または（同じドメインの時だけ）件名に同じ価格と題名の地名がある。別物件・お知らせは数えない。
     """
-    to = context.get("to") or ""
+    to = (context.get("to") or "").strip().lower()
     if not to or sent is None:
         return False
     mid = norm_header(context.get("in_reply_to"))
     subj = base_subject(context.get("subject"))
-    q = f"from:{to} after:{int(sent.timestamp())}"
+    domain = email_host({"contact_email": to})
+    keys = property_keys(deal) if domain else ("", set())
+    after = int(sent.timestamp())
+    q = f"(from:{domain} OR to:{domain}) after:{after}" if domain else f"from:{to} after:{after}"
     for m in _list_messages(svc, q):
         if m.get("threadId") == thread_id:
             continue
         got = svc.users().messages().get(userId="me", id=m["id"], format="metadata",
-                                         metadataHeaders=["Subject", "References", "In-Reply-To"]).execute()
+                                         metadataHeaders=["From", "To", "Cc", "Subject", "References", "In-Reply-To"]).execute()
         h = inquiry.header_map((got.get("payload") or {}).get("headers"))
+        if domain:
+            # Gmail の検索は部分一致もあるので、本当に同じ会社のドメインか見直す（別会社を拾わない）
+            if not any(_under_domain(x, domain) for x in _hosts_in(h.get("from"), h.get("to"), h.get("cc"))):
+                continue
+        elif parseaddr(norm_header(h.get("from")))[1].lower() not in ("", to):
+            continue
         refs = norm_header(h.get("references", "")) + " " + norm_header(h.get("in-reply-to", ""))
         if (mid and mid in refs) or (subj and base_subject(h.get("subject")) == subj):
+            return True
+        if domain and same_property_subject(h.get("subject"), keys):
             return True
     return False
 
@@ -283,7 +347,7 @@ def create_draft(sb: Any, deal: dict, cfg: dict) -> bool:
         svc = inquiry.gmail_for_account(account)
         stage = "read_thread"
         context = reply_context(svc, thread_id, first_reminder=True)
-        if replied_elsewhere(svc, context, timestamp(inquiry.inquiry_fields(deal)["inquiry_sent_at"]), thread_id):
+        if replied_elsewhere(svc, context, timestamp(inquiry.inquiry_fields(deal)["inquiry_sent_at"]), thread_id, deal):
             raise Skip("sender_replied_elsewhere")
         # 先に予約。途中失敗/結果不明は予約を残し、自動再作成しない。
         stage = "reserve"
