@@ -90,6 +90,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 本線時間: launchd `dashboard-push` **12:30**（ui_cycle は異常の時だけ `#ops`）。  
 814 の点検は `jarvis_ui_cycle_814.py`（push の終了コード・push ログの穴・画面5件の鮮度・`/agent-team` の鮮度。§6b）。815 との共有はやめた（Q6=A・2026-12-26 松野さん）。  
 push が落ちた日も ui_cycle は走り、`--push-rc` で受けた終了コードを `#ops` に出す（Q3=A・2026-12-26 松野さん。`scripts/tests/test_dashboard_push_runner_814.py`）。外側の番人は Mac が止まった日を受け持つ。  
+push などが固まった日は、runner の時間上限（push は40分）で止めて点検まで進む（exit=124・2026-12-27）。Mac の電源が落ちた日はその回は点検できず、次の 12:30 がログの穴（`no_end`）として知らせる。  
 画面が古いまま続く日は、12:30 の 814 と翌朝 07:00 の外側の番人の両方が `#ops` に出る（1日2通）。  
 停止: `JARVIS_UI_CYCLE_DISABLE=1`
 
@@ -141,6 +142,7 @@ python3 -m unittest scripts/tests/test_dashboard_trial_814.py scripts/tests/test
 | 2026-12-26 | Q6=A（松野さん）を反映。814 の点検を `jarvis_ui_cycle_814.py` に分け、push の終了コードと画面5件の鮮度を見る（815 の判定は同じ。定時の登録は変えない） |
 | 2026-12-27 | Q7=A・Q8=B（松野さん）を反映。別件はそのまま。push ログの既知の穴は初回検出日つきで partial。問いは全部決定 |
 | 2026-12-27 | 運用へ（松野さん「上げる（表示を運用に・異常の時だけ #ops）」）。push ログの穴・`/agent-team` の点検を 12:30 の点検に組み込んだ |
+| 2026-12-27 | 本番初回の 12:30 は点検まで届かず（電池切れで 12:50 にスリープ→復帰失敗で再起動）。あわせて push が固まっていたため、runner の各工程に時間上限を付けた |
 
 ## 人に渡す時に変える所
 
