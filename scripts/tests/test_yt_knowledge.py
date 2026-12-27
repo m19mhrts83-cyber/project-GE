@@ -19,7 +19,7 @@ class KnowledgeTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         # 窓の履歴・幅の調整が本物の ~/.jarvis_state に書かれないよう、一時フォルダへ向ける
-        patcher = patch.dict(os.environ, {"SPARE_WINDOW_DIR": str(self.root / "spare_window")})
+        patcher = patch.dict(os.environ, {"SPARE_WINDOW_DIR": str(self.root / "spare_window"), "YT_KNOWLEDGE_PUSH": "off"})
         patcher.start()
         self.addCleanup(patcher.stop)
         self.db = yt.connect(self.root)
@@ -60,7 +60,7 @@ class KnowledgeTests(unittest.TestCase):
         self.db.execute("UPDATE videos SET caption_status='error' WHERE video_id='abcdefghij3'")
         self.db.commit()
         stat = yt.stats(self.db)["test"]
-        self.assertEqual((stat["total"], stat["captions_available"], stat["captions_none"], stat["unprocessed"], stat["errors"]), (5, 2, 1, 2, 1))
+        self.assertEqual((stat["total"], stat["captions_available"], stat["captions_none"], stat["captions_remaining"], stat["summaries_remaining"], stat["errors"]), (5, 2, 1, 2, 1, 1))
         self.assertEqual([r["video_id"] for r in yt.pending(self.db, "test", 1, True)], ["abcdefghij1"])
         self.assertEqual(len(yt.pending(self.db, "test", 0, True)), 0)
         self.assertEqual(yt.pending(self.db, "missing", 10), [])
@@ -81,7 +81,7 @@ class KnowledgeTests(unittest.TestCase):
         with patch.object(yt, "ytdlp", side_effect=RuntimeError("temporary network error")):
             result = yt.captions(self.db, self.root, "test", 1, 3)
         self.assertEqual(result["error"], 1)
-        self.assertEqual(yt.stats(self.db)["test"]["unprocessed"], 1)
+        self.assertEqual(yt.stats(self.db)["test"]["captions_remaining"], 1)
 
     def test_download_only_subtitles_and_save_plaintext(self):
         self.add()
@@ -277,6 +277,113 @@ class KnowledgeTests(unittest.TestCase):
         self.assertEqual(migrated.execute("SELECT list_position FROM video_sources").fetchone()[0], 0)
         self.assertIn("caption_text", {r[1] for r in migrated.execute("PRAGMA table_info(videos)")})
         migrated.close()
+
+    # ---- 1日1回の一覧と、入れ先ごとの送信（通信はすべて偽物） ----
+
+    def channels(self, **stores):
+        return {name: {"store": store, "ai_navi": False} for name, store in stores.items()}
+
+    def configure(self, **sources):
+        (self.root / "sources.yaml").write_text(json.dumps({"sources": {
+            name: dict({"url": "https://www.youtube.com/@" + name, "category": "other"}, **extra)
+            for name, extra in sources.items()}}), encoding="utf-8")
+
+    def test_lists_refresh_once_a_day_and_retry_failures(self):
+        self.configure(good={}, bad={})
+        def fake(*args, timeout=None):
+            if args[-1].endswith("@bad"):
+                raise RuntimeError("temporary")
+            return json.dumps({"entries": [{"id": "abcdefghijk", "title": "新着"}]})
+        with patch.object(yt, "ytdlp", side_effect=fake):
+            first = yt.refresh_lists(self.db, self.root, yt.time.monotonic() + 30)
+            second = yt.refresh_lists(self.db, self.root, yt.time.monotonic() + 30)
+        self.assertEqual(first, {"good": {"listed": 1, "new": 1}, "bad": {"error": "RuntimeError"}})
+        self.assertEqual(second, {"bad": {"error": "RuntimeError"}})
+        with patch.object(yt, "ytdlp") as call:
+            self.assertEqual(yt.refresh_lists(self.db, self.root, yt.time.monotonic() + 1), {"bad": {"error": "time_budget"}})
+        call.assert_not_called()
+
+    def test_caption_run_records_publication_date(self):
+        self.add()
+        with patch.object(yt, "ytdlp", return_value='{"upload_date": "20261226"}'):
+            yt.captions(self.db, self.root, "test", 1, 3)
+        self.assertEqual(self.db.execute("SELECT published_date FROM videos").fetchone()[0], "20261226")
+
+    def test_source_store_validation(self):
+        self.configure(a={"store": "kamiooya", "ai_navi": False}, b={})
+        self.assertEqual(yt.remote_store.stores_in(yt.sources(self.root)), ["kamiooya"])
+        for bad in ({"store": "elsewhere"}, {"ai_navi": "false"}):
+            self.configure(a=bad)
+            with self.assertRaises(ValueError):
+                yt.sources(self.root)
+
+    def fake_remote(self, name="kamiooya"):
+        remote = yt.remote_store.Remote(name, "https://example.invalid", "synthetic")
+        remote.sent = []
+        remote.upsert = lambda table, rows, timeout=30: remote.sent.append((table, [dict(r) for r in rows]))
+        return remote
+
+    def test_push_routes_by_channel_and_sends_only_changes(self):
+        yt.upsert(self.db, "club", [{"id": "abcdefghij0", "title": "甲", "upload_date": "20261226"}])
+        yt.upsert(self.db, "mine", [{"id": "abcdefghij1", "title": "乙"}])
+        yt.upsert(self.db, "none", [{"id": "abcdefghij2", "title": "丙"}])
+        self.db.execute("UPDATE videos SET caption_status='available',caption_text='字幕'")
+        self.db.commit()
+        channels = self.channels(club="kamiooya", mine="personal")
+        channels["none"] = {}
+        remote = self.fake_remote()
+        result = yt.remote_store.push(self.db, remote, channels)
+        self.assertEqual((result["videos_pushed"], result["captions_pushed"]), (1, 1))
+        self.assertEqual([t for t, _ in remote.sent], ["yt_videos", "yt_captions"])
+        video = remote.sent[0][1][0]
+        self.assertEqual((video["video_id"], video["sources"], video["published_date"], video["ai_navi"]),
+                         ("abcdefghij0", ["club"], "2026-12-26", False))
+        self.assertEqual(remote.sent[1][1][0]["char_count"], 2)
+        # 変わっていなければ送らない。一覧の取り直しだけでも送らない。
+        yt.upsert(self.db, "club", [{"id": "abcdefghij0", "title": "甲", "view_count": 9}])
+        self.assertEqual(yt.remote_store.push(self.db, remote, channels)["videos_changed"], 0)
+        # 要約が付いたら動画の行だけ送る。
+        yt.save_summary(self.db, "abcdefghij0", self.summary())
+        result = yt.remote_store.push(self.db, remote, channels)
+        self.assertEqual((result["videos_pushed"], result["captions_pushed"]), (1, 0))
+        # 別の入れ先は別に数える。
+        self.assertEqual(yt.remote_store.push(self.db, self.fake_remote("personal"), channels)["videos_pushed"], 1)
+
+    def test_push_failure_keeps_rows_for_next_run_and_verify_reports(self):
+        self.add()
+        channels = self.channels(test="kamiooya")
+        remote = self.fake_remote()
+        def fail(*args, **kwargs):
+            raise yt.remote_store.RemoteError("HTTP 500")
+        good, remote.upsert = remote.upsert, fail
+        with self.assertRaises(yt.remote_store.RemoteError):
+            yt.remote_store.push(self.db, remote, channels)
+        with patch.dict(os.environ, {"YT_KNOWLEDGE_PUSH": "on"}), patch.object(yt.remote_store.Remote, "for_store", return_value=remote):
+            self.assertIn("HTTP 500", yt.remote_store.push_safely(self.db, channels)["kamiooya"]["error"])
+        remote.upsert = good
+        self.assertEqual(yt.remote_store.push(self.db, remote, channels)["videos_pushed"], 1)
+        rows = {t: r for t, r in remote.sent}
+        remote.fetch_all = lambda table, columns: rows.get(table, [])
+        self.assertTrue(yt.remote_store.verify(self.db, remote, channels)["ok"])
+        remote.fetch_all = lambda table, columns: []
+        self.assertEqual(yt.remote_store.verify(self.db, remote, channels)["videos"]["missing"], 1)
+
+    def test_push_stops_at_deadline_and_batches_by_size(self):
+        self.add()
+        remote = self.fake_remote()
+        result = yt.remote_store.push(self.db, remote, self.channels(test="kamiooya"), deadline=yt.time.monotonic())
+        self.assertTrue(result["stopped_time_budget"])
+        self.assertEqual(remote.sent, [])
+        rows = [{"body": "x" * 6}, {"body": "x" * 6}, {"body": "x"}]
+        self.assertEqual([len(b) for b in yt.remote_store.batches(rows, 10, 10)], [1, 2])
+
+    def test_remote_error_does_not_expose_response(self):
+        def opener(request, timeout):
+            raise yt.remote_store.urllib.error.HTTPError(request.full_url, 409, "secret detail", {}, None)
+        remote = yt.remote_store.Remote("kamiooya", "https://example.invalid", "synthetic", opener=opener)
+        with self.assertRaises(yt.remote_store.RemoteError) as caught:
+            remote.request("GET", "yt_videos")
+        self.assertEqual(str(caught.exception), "HTTP 409")
 
 
 if __name__ == "__main__":

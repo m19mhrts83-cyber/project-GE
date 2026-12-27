@@ -99,8 +99,8 @@ def parse_usage(raw, reference):
     return parsed, errors
 
 
-def read_usage():
-    result = subprocess.run([str(USAGE_BIN), "--json"], capture_output=True, text=True, timeout=10)
+def read_usage(timeout=10):
+    result = subprocess.run([str(USAGE_BIN), "--json"], capture_output=True, text=True, timeout=timeout)
     if result.returncode:
         raise ValueError("ai-usage failed with exit " + str(result.returncode))
     return result.stdout
