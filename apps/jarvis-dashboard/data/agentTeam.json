@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-27T08:08:57+09:00",
+  "updated": "2026-12-27T17:26:10+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -8622,7 +8622,7 @@
       "tool_fit": "A",
       "tool_notes": "残り棚週次",
       "note": "",
-      "summary": "|",
+      "summary": "止まっているタスクと残り棚の棚卸し（読むだけの試運転）",
       "flow_summary": "",
       "builder_tag": "",
       "mixup_kind": "",
@@ -8636,36 +8636,36 @@
         "methods": [
           {
             "name": "チャット・検索",
-            "level": "",
+            "level": "○",
             "detail": ""
           },
           {
             "name": "外部連携（API/MCP）",
-            "level": "",
-            "detail": ""
+            "level": "○",
+            "detail": "Todoist を読むだけ（GET）"
           },
           {
             "name": "CLI",
-            "level": "",
-            "detail": ""
+            "level": "○",
+            "detail": "試運転スクリプト"
           },
           {
             "name": "ブラウザ",
-            "level": "",
+            "level": "×",
             "detail": ""
           },
           {
             "name": "画面操作",
-            "level": "",
+            "level": "×",
             "detail": ""
           }
         ],
-        "methods_filled": false,
+        "methods_filled": true,
         "env_keys": [],
         "site_logins": [],
         "site_logins_summary": "なし",
         "has_site_logins": false,
-        "human_gate": "お金・外に出す・消す。その他:",
+        "human_gate": "お金・外に出す・消す。タスクを閉じる・保留を続ける・優先度。",
         "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
         "source": "claude+permissions_yaml"
       },
@@ -8673,22 +8673,15 @@
         "trigger_kinds": [
           {
             "id": "human",
-            "on": false,
-            "detail": "人が頼む",
-            "raw": "人が頼む"
+            "on": true,
+            "detail": "人が頼む（今はこれだけ。定時は未決＝Q2）",
+            "raw": "人が頼む（今はこれだけ。定時は未決＝Q2）"
           },
           {
             "id": "schedule",
             "on": false,
             "detail": "（例: 毎朝9時）",
             "raw": "時間（スケジュール）: （例: 毎朝9時）"
-          },
-          {
-            "id": "schedule",
-            "on": true,
-            "detail": "週次",
-            "raw": "",
-            "from_registry": true
           },
           {
             "id": "event",
@@ -8704,9 +8697,9 @@
           }
         ],
         "trigger_kinds_on": [
-          "schedule"
+          "human"
         ],
-        "trigger_kinds_label": "時間",
+        "trigger_kinds_label": "人依頼",
         "triggers_filled": true,
         "when": "週次",
         "registry_trigger": "時間",
