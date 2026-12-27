@@ -419,4 +419,19 @@ const corp = model.units.corporate;
   assert.equal(jun!.lines.currentProfit, jun!.pl.afterTax);
 }
 
+// 個人・AI は、専用口座なし・請求の情報が未確認を別々の注記で出す（0 を「無い」と読ませない）
+{
+  const ai = model.units.personal_ai;
+  assert.ok(ai.columns.length > 0);
+  for (const c of ai.columns) {
+    const cashNote = c.notes.find((n) => n.fields.includes("cash"));
+    const recvNote = c.notes.find((n) => n.fields.includes("receivables"));
+    assert.ok(cashNote && /専用口座なし/.test(cashNote.why), `${c.month} cash note`);
+    assert.ok(recvNote && /請求の情報が未確認/.test(recvNote.why), `${c.month} receivables note`);
+    assert.notEqual(cashNote, recvNote);
+    assert.ok(c.estimated.includes("cash") && c.estimated.includes("receivables"));
+    assert.ok(c.notes.every((n) => n.need.length > 0));
+  }
+}
+
 console.log("mqMonthlyBs.selftest: ok");
