@@ -14,6 +14,10 @@
 ページ一覧は各アプリの app/**/page.tsx から拾う（login と api は除く。一覧の別ファイルは持たない）。
 ページを最後に磨いた日は、score --page で残した評価（evaluations[].rescored）から読む。
 score は直前の評価を写して触った軸だけ書き換える。過去の日付の評価は書き換えない。同じ日は1件にまとめる。
+評価の scope: "app"（無ければ app とみなす）＝アプリ全体の点。"/mail" のようなページの道＝そのページだけの点。
+  score --page P はページの点だけを別の評価（scope=P）に書き、アプリ全体の点（scores）は動かさない。
+  アプリ全体の点が動くのは --page なしの score と日曜の全軸採点だけ。today/pending/trend/札/ホームの帯は scope=app だけを読む。
+  trend --pages でページ別の点（古い順）を出す。
 
 旧・週替わり版（pick。残してあるだけで 817 の手順では使わない）
   pick --date YYYY-MM-DD   今週のアプリ（週替わりの表）と、未済の改善ポイント一覧を JSON で出す
@@ -47,6 +51,8 @@ APP_DIRS = {"dashboard": "apps/jarvis-dashboard/app", "kurashift": "apps/trade-d
 SKIP_SEGMENTS = {"api", "login"}
 REGIONS = ("world", "japan")
 SCORE_METHOD = "毎日の磨き（触った軸だけ採点し直し。他の軸は前回の点を引き継ぎ）"
+PAGE_METHOD = "ページの磨き（そのページの点だけ。アプリ全体の点は動かさない）"
+APP_SCOPE = "app"
 
 
 def week_of_month(d: date) -> int:
@@ -64,8 +70,17 @@ def save(data: dict, path: Path = SCORECARD) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def scope_of(e: dict) -> str:
+    """評価の範囲。scope が無い過去の記録は app（アプリ全体）。"""
+    return e.get("scope") or APP_SCOPE
+
+
+def app_evals(data: dict) -> list[dict]:
+    return [e for e in data["evaluations"] if scope_of(e) == APP_SCOPE]
+
+
 def latest_eval(data: dict) -> dict:
-    return sorted(data["evaluations"], key=lambda e: e["date"])[-1]
+    return sorted(app_evals(data), key=lambda e: e["date"])[-1]
 
 
 def status_of(m: dict) -> str:
@@ -178,6 +193,8 @@ def score(data: dict, app: str, axis: str, world: int, japan: int, note: str, on
     last = latest_eval(data)
     if on < last["date"]:
         raise SystemExit(f"最新の評価（{last['date']}）より前の日付には追記できません: {on}")
+    if page:
+        return score_page(data, app, page, axis, world, japan, note, on, pr)
     if on == last["date"]:
         if "rescored" not in last:
             raise SystemExit(f"{on} の評価は score で作ったものではないので書き換えません")
@@ -191,14 +208,47 @@ def score(data: dict, app: str, axis: str, world: int, japan: int, note: str, on
     for region, value in (("world", world), ("japan", japan)):
         ev["scores"].setdefault(app, {}).setdefault(region, {})[axis] = value
     entry = {"app": app, "axis": axis, "world": world, "japan": japan, "note": note}
-    if page:
-        entry["page"] = page
     if pr:
         entry["pr"] = pr
-    key = (app, axis, page)
-    same = [r for r in ev["rescored"] if (r["app"], r["axis"], r.get("page")) == key]
-    ev["rescored"] = [r for r in ev["rescored"] if r not in same] + [entry]
-    return {"date": on, "previous": prev, "entry": entry}
+    key = (app, axis)
+    ev["rescored"] = [r for r in ev["rescored"] if (r["app"], r["axis"]) != key or r.get("page")] + [entry]
+    return {"date": on, "scope": APP_SCOPE, "previous": prev, "entry": entry}
+
+
+def page_evals(data: dict, app: str | None = None, page: str | None = None) -> list[dict]:
+    return sorted((e for e in data["evaluations"] if scope_of(e) != APP_SCOPE
+                   and (app is None or e.get("app") == app) and (page is None or e["scope"] == page)),
+                  key=lambda e: e["date"])
+
+
+def score_page(data: dict, app: str, page: str, axis: str, world: int, japan: int, note: str, on: str,
+               pr: str | None) -> dict:
+    """ページの点だけを scope=page の評価に書く。アプリ全体の scores・improvements には触らない。"""
+    same = [e for e in page_evals(data, app, page) if e["date"] == on]
+    if same:
+        ev = same[0]
+    else:
+        ev = {"date": on, "scope": page, "app": app, "method": PAGE_METHOD, "by": "Claude",
+              "scores": {}, "rescored": []}
+        data["evaluations"].append(ev)
+    prev_ev = [e for e in page_evals(data, app, page) if e["date"] < on]
+    prev = {r: (prev_ev[-1]["scores"].get(app, {}).get(r, {}).get(axis) if prev_ev else None) for r in REGIONS}
+    for region, value in (("world", world), ("japan", japan)):
+        ev["scores"].setdefault(app, {}).setdefault(region, {})[axis] = value
+    entry = {"app": app, "axis": axis, "world": world, "japan": japan, "note": note, "page": page}
+    if pr:
+        entry["pr"] = pr
+    ev["rescored"] = [r for r in ev["rescored"] if r["axis"] != axis] + [entry]
+    return {"date": on, "scope": page, "previous": prev, "entry": entry}
+
+
+def pages_trend(data: dict, app: str | None = None) -> list[dict]:
+    """ページ別の点（古い順）。アプリ全体の trend には混ぜない。"""
+    out = []
+    for e in page_evals(data, app):
+        out.append({"date": e["date"], "app": e.get("app"), "page": e["scope"],
+                    "scores": {r: e["scores"].get(e.get("app"), {}).get(r, {}) for r in REGIONS}})
+    return out
 
 
 def total(axis_scores: dict | None, axes: list[str]) -> int | None:
@@ -215,7 +265,7 @@ def trend(data: dict, app: str | None = None) -> list[dict]:
         raise SystemExit(f"app が見つかりません: {app}")
     axes = [a["key"] for a in data["axes"]]
     out = []
-    for e in sorted(data["evaluations"], key=lambda e: e["date"]):
+    for e in sorted(app_evals(data), key=lambda e: e["date"]):
         apps = {}
         for k in ([app] if app else keys):
             s = e["scores"].get(k)
@@ -240,6 +290,15 @@ def trend_table(rows: list[dict]) -> str:
         cells = [f"{row['apps'][k]['japan']['total']}/{row['apps'][k]['world']['total']}" if k in row["apps"] else "-"
                  for k in keys]
         lines.append("\t".join([row["date"], *cells, f"{row['average']['japan']}/{row['average']['world']}"]))
+    return "\n".join(lines)
+
+
+def pages_table(rows: list[dict]) -> str:
+    lines = ["ページ別の点 日本/世界（軸ごと 0〜10）", "\t".join(["date", "app", "page", "点"])]
+    for r in rows:
+        axes = sorted(set(r["scores"]["japan"]) | set(r["scores"]["world"]))
+        cells = " ".join(f"{a}={r['scores']['japan'].get(a, '-')}/{r['scores']['world'].get(a, '-')}" for a in axes)
+        lines.append("\t".join([r["date"], r["app"] or "-", r["page"], cells]))
     return "\n".join(lines)
 
 
@@ -272,6 +331,7 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("trend")
     r.add_argument("--app", default=None)
     r.add_argument("--table", action="store_true", help="JSON ではなく表で出す")
+    r.add_argument("--pages", action="store_true", help="ページ別の点（scope=ページ）を出す。アプリ全体の推移には含めない")
     r.add_argument("--scorecard", default=str(SCORECARD))
     a = ap.parse_args(argv)
     path = Path(a.scorecard)
@@ -286,6 +346,10 @@ def main(argv: list[str] | None = None) -> int:
         save(data, path)
         print(json.dumps(res, ensure_ascii=False, indent=2))
     elif a.cmd == "trend":
+        if a.pages:
+            prow = pages_trend(data, a.app)
+            print(pages_table(prow) if a.table else json.dumps(prow, ensure_ascii=False, indent=2))
+            return 0
         rows = trend(data, a.app)
         print(trend_table(rows) if a.table else json.dumps(rows, ensure_ascii=False, indent=2))
     else:

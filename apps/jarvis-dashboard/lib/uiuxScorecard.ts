@@ -1,4 +1,5 @@
 import raw from "@/config/uiux_scorecard.json";
+import { isAppEval } from "@/lib/uiuxByApp";
 
 /** UI/UX採点表（config/uiux_scorecard.json）の読み出しと計算 */
 
@@ -16,6 +17,10 @@ export type ImprovementStatus = "todo" | "doing" | "done";
 export type Improvement = { axis: string; gap: string; next: string; status?: ImprovementStatus; done_on?: string; pr?: string };
 export type Evaluation = {
   date: string;
+  /** "app"（無ければ app）＝アプリ全体の点。"/mail" のようなページの道＝そのページだけの点（札・推移・帯には出さない） */
+  scope?: string;
+  /** scope がページの時の対象アプリ */
+  app?: string;
   method: string;
   by?: string;
   scores: Record<string, Record<Region, Record<string, number>>>;
@@ -47,8 +52,14 @@ export function goalAt(date: string, goals: Goal[] = scorecard.goals): Goal | nu
   return ok[ok.length - 1] ?? null;
 }
 
+/** アプリ全体の評価だけ（古い順）。札・ホームの帯・推移はこれを読む */
 export function sortedEvaluations(evals: Evaluation[] = scorecard.evaluations): Evaluation[] {
-  return [...evals].sort((a, b) => a.date.localeCompare(b.date));
+  return evals.filter(isAppEval).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** ページ別の評価（古い順）。小さな「ページ別」の表用 */
+export function pageEvaluations(evals: Evaluation[] = scorecard.evaluations): Evaluation[] {
+  return evals.filter((e) => !isAppEval(e)).sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** アプリ×地域の点数の推移（古い順） */

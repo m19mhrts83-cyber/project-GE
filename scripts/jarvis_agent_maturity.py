@@ -205,7 +205,9 @@ def m_uiux(out: dict, missing: dict) -> None:
         missing["uiux_japan_avg"] = "UI/UX採点表が見つからない"
         return
     sc = json.loads(p.read_text(encoding="utf-8"))
-    evals = sorted(sc.get("evaluations", []), key=lambda e: e.get("date", ""))
+    # アプリ全体の記録だけ（scope が無い過去の記録は app）。ページの点は混ぜない
+    evals = sorted((e for e in sc.get("evaluations", []) if (e.get("scope") or "app") == "app"),
+                   key=lambda e: e.get("date", ""))
     if not evals:
         missing["uiux_japan_avg"] = "UI/UX採点がまだ無い"
         return
