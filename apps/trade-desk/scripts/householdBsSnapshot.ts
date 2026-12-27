@@ -7,6 +7,15 @@ import { withoutPaperSnapshots } from "../lib/paperSnapshots";
 import { createClient } from "@supabase/supabase-js";
 import { composeHouseholdBs } from "../lib/householdBsCompose";
 import type { MqFactRow } from "../lib/mqAggregate";
+import {
+  computeJgbFloat10,
+  livingMonthlyAverage,
+  livingWindow,
+  loadJgbFloat10Config,
+  type JgbAccountBalance,
+  type JgbFloat10Result,
+  type LivingTxn,
+} from "../lib/jgbFloat10";
 
 function env(name: string): string {
   const v = process.env[name];
@@ -75,6 +84,58 @@ async function main() {
     (liqAccounts ?? []).map((a) => [a.id as string, a.name as string])
   );
 
+  // 変動10年に回せる額。設定が読めない時は null のまま保存し、画面は「未確認」と出す（0円にしない）
+  const nowJst = new Date(Date.now() + 9 * 3600_000);
+  const jgbMonth = `${nowJst.getUTCFullYear()}-${String(nowJst.getUTCMonth() + 1).padStart(2, "0")}`;
+  let jgbFloat10: JgbFloat10Result | null = null;
+  const jgbConfig = loadJgbFloat10Config();
+  if (jgbConfig) {
+    const ids = jgbConfig.deposit_account_ids;
+    const { data: depSnaps, error: depErr } = await sb
+      .from("liquidity_snapshots")
+      .select("account_id, as_of, balance_jpy")
+      .in("account_id", ids)
+      .order("as_of", { ascending: false })
+      .limit(400);
+    if (depErr) throw new Error(`liquidity_snapshots: ${depErr.message}`);
+    const latest = new Map<string, JgbAccountBalance>();
+    for (const r of depSnaps ?? []) {
+      const id = r.account_id as string;
+      if (latest.has(id)) continue;
+      latest.set(id, {
+        id,
+        label: liqLabels.get(id) ?? id,
+        balanceJpy: r.balance_jpy == null ? null : Number(r.balance_jpy),
+        asOf: (r.as_of as string) ?? null,
+      });
+    }
+    const win = livingWindow(jgbMonth, 12);
+    const txns: LivingTxn[] = [];
+    for (let from = 0; from < 100_000; from += 1000) {
+      const { data, error } = await sb
+        .from("kurashift_finance_transactions")
+        .select("txn_date, category, expense_jpy, method, aggregation")
+        .eq("method", "payment")
+        .eq("aggregation", "常に集計に含める")
+        .gt("expense_jpy", 0)
+        .gte("txn_date", `${win.from}-01`)
+        .lt("txn_date", `${jgbMonth}-01`)
+        .order("id", { ascending: true })
+        .range(from, from + 999);
+      if (error) throw new Error(`kurashift_finance_transactions: ${error.message}`);
+      txns.push(...((data ?? []) as LivingTxn[]));
+      if ((data ?? []).length < 1000) break;
+    }
+    jgbFloat10 = computeJgbFloat10({
+      config: jgbConfig,
+      balances: ids.map(
+        (id) => latest.get(id) ?? { id, label: liqLabels.get(id) ?? id, balanceJpy: null, asOf: null }
+      ),
+      livingMonthlyJpy: livingMonthlyAverage(txns, jgbMonth, 12),
+      asOfMonth: jgbMonth,
+    });
+  }
+
   const view = composeHouseholdBs({
     year,
     grain: "year",
@@ -89,6 +150,7 @@ async function main() {
     taxMetrics: (taxMetrics ?? []) as import("../lib/taxInsights").TaxYearMetricRow[],
     cardDebitAmountJpy,
     cardDebitDue,
+    jgbFloat10,
   });
 
   const now = new Date();
@@ -109,6 +171,8 @@ async function main() {
         asset_jpy: view.totals.assetJpy,
         liability_jpy: view.totals.liabilityJpy,
         rows: view.rows.length,
+        jgb_float10_jpy: jgbFloat10 ? jgbFloat10.amountJpy : null,
+        jgb_float10_unconfirmed: jgbFloat10 ? jgbFloat10.unconfirmed.length : null,
       })
     );
     return;
@@ -138,6 +202,7 @@ async function main() {
       fiscal_year: Number(year),
       asset_jpy: view.totals.assetJpy,
       liability_jpy: view.totals.liabilityJpy,
+      jgb_float10_jpy: jgbFloat10 ? jgbFloat10.amountJpy : null,
     })
   );
 }
