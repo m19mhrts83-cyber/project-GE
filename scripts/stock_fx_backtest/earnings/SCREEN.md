@@ -73,7 +73,7 @@ EDINETの有報・半期のXBRLから、株価の要らない物差しを全社�
 
 1. J-Quants v2の日足を、1日1回の要求で全銘柄分取る。新しい日から順に、500日前まで。間隔は15秒（上限は1分5件）、1日150件・60分まで。上限は再実行も合わせて数える。
 2. 401・403・429が返ったら、その日はやめる。鍵は `JQUANTS_API_KEY` だけを読み、ヘッダーにだけ入れる。
-3. 株価は `~/.jarvis_state/earnings_db/prices/` に置き、Supabaseへは写さない。写すのは倍率だけ（配布の条件を確かめていないため、広げない）。
+3. 株価は `~/.jarvis_state/earnings_db/prices/` に置き、Supabaseへは写さない。写すのは倍率だけ（2026-12-27 了承済み）。
 4. PER・PBRは、会社ごとの株価の日付で計算する。その日より前に公表された決算と訂正だけを使い、株価の日付より後の決算が混じれば止まる。12週の間に新しい有報が出た会社は、1つ前の有報も13:00の枠で取る。
 5. 有報の提出より後の分割は、調整係数で直す。決算日から提出日までの分割は、有報の数字に入っているか分からないので保留（`split_near_report`）。株主割当、株価の履歴の欠け、決算日から460日を超えた有報も保留する。
 6. 赤字の会社のPERと、1株純資産がゼロ以下の会社のPBRは出さない。PERは直近の有報の実績で、会社予想ではない。
@@ -101,7 +101,9 @@ PYTHONPATH=. $PY -m stock_fx_backtest.earnings.screen_schedule remove
 
 最初の5表は [003_screen_tables.sql](sql/003_screen_tables.sql)（`screen_schema.py` が作り、試験で一致を確かめる）。2026-12-27に本番へ適用済みで、写しも同じ日に始めた。再適用はしない。SQLの先頭の「REVIEW ONLY」は、適用した中身と同じに保つため残している。
 
-伸びを見る項目の列と `screen_signals`・`screen_lists` は [004_screen_lists.sql](sql/004_screen_lists.sql)（**未適用**）、`screen_valuations` は [005_screen_valuations.sql](sql/005_screen_valuations.sql)（**未適用**）。列は後ろに足すだけで、送った行は変わらない。順番は、004 → 005 → KPIの `earnings_screen_prices_kpi.sql` → 13:00の実行ファイルの入れ替え → 15:30の登録。SQLより先に入れ替えると写しが失敗する（手元の取り込みは続く）。15:30を先に登録すると、手元の表の形が変わり、入れ替え前の13:00が止まる。
+伸びを見る項目の列と `screen_signals`・`screen_lists` は [004_screen_lists.sql](sql/004_screen_lists.sql)、`screen_valuations` は [005_screen_valuations.sql](sql/005_screen_valuations.sql)。どちらも2026-12-27に本番へ適用済みで、KPIの `earnings_screen_prices_kpi.sql` も当ててある。再適用はしない。列は後ろに足すだけで、送った行は変わらない。
+
+この版を動かす順番は、13:00の実行ファイルの入れ替え → 15:30の登録。15:30を先に動かすと、手元の表の形が変わり、入れ替え前の13:00が止まる。別の環境へ入れる時は、その前にSQLを004 → 005 → KPIの順に当てる（先に動かすと写しが失敗する）。
 
 写しの設定は、非公開の `screen.private.json` に日次と同じ形で書く。コードの既定は無効で、設定が無い環境では資格情報も読まない。止める時は `enabled` を `false` にする。
 
