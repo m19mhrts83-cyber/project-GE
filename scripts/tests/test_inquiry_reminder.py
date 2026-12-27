@@ -245,14 +245,14 @@ class ReminderTest(unittest.TestCase):
         msgs.get.return_value.execute.return_value = {"payload": {"headers": headers}}
         return msgs
 
-    CO_CTX = {"to": "agent-a@sample-co.example.test", "subject": "Re: 物件資料のご依頼（新着物件：架空県見本市／見本線試験町／480万円）",  # public-ok: テスト用の架空アドレス
+    CO_CTX = {"to": "agent-a@sample-co.example.test", "subject": "Re: 物件資料のご依頼（新着物件：架空県見本市／見本線試験町／350万円）",  # public-ok: テスト用の架空アドレス
               "in_reply_to": "<original@sample-co.example.test>"}  # public-ok: テスト用の架空アドレス
-    CO_DEAL = {"title": "新着物件：架空県見本市／見本線試験町／480万円", "price_man": 480}
+    CO_DEAL = {"title": "新着物件：架空県見本市／見本線試験町／350万円", "price_man": 350}
 
     def test_other_staff_same_company_same_property_counts(self):
         svc = self.gmail()
         msgs = self._same_company(svc, [{"name": "From", "value": "<agent-b@sample-co.example.test>"},  # public-ok: テスト用の架空アドレス
-                                        {"name": "Subject", "value": "RE: 見本市試験町の物件（480万円）の件"}])
+                                        {"name": "Subject", "value": "RE: 見本市試験町の物件（350万円）の件"}])
         self.assertTrue(r.replied_elsewhere(svc, self.CO_CTX, NOW, "sample-thread", self.CO_DEAL))
         self.assertTrue(msgs.list.call_args.kwargs["q"].startswith("(from:sample-co.example.test OR to:sample-co.example.test) after:"))
 
@@ -261,12 +261,12 @@ class ReminderTest(unittest.TestCase):
         svc = self.gmail()
         self._same_company(svc, [{"name": "From", "value": "<me@mail.example.test>"},  # public-ok: テスト用の架空アドレス
                                  {"name": "To", "value": "B <agent-b@sample-co.example.test>"},  # public-ok: テスト用の架空アドレス
-                                 {"name": "Subject", "value": "【ご確認】見本市試験町の物件（480万円）の件"}])
+                                 {"name": "Subject", "value": "【ご確認】見本市試験町の物件（350万円）の件"}])
         self.assertTrue(r.replied_elsewhere(svc, self.CO_CTX, NOW, "sample-thread", self.CO_DEAL))
 
     def test_same_company_other_property_is_not_counted(self):
         svc = self.gmail()
-        for subject in ["RE: 別町の物件（520万円）の件", "見本市の物件（1480万円）のご案内", "480万円の新着のお知らせ"]:
+        for subject in ["RE: 別町の物件（520万円）の件", "見本市の物件（1350万円）のご案内", "350万円の新着のお知らせ"]:
             self._same_company(svc, [{"name": "From", "value": "<agent-b@sample-co.example.test>"},  # public-ok: テスト用の架空アドレス
                                      {"name": "Subject", "value": subject}])
             self.assertFalse(r.replied_elsewhere(svc, self.CO_CTX, NOW, "sample-thread", self.CO_DEAL), subject)
@@ -276,21 +276,21 @@ class ReminderTest(unittest.TestCase):
         svc = self.gmail()
         for sender in ["<x@sample-co.example.test.other.test>", "<x@notsample-co.example.test>"]:  # public-ok: テスト用の架空アドレス
             self._same_company(svc, [{"name": "From", "value": sender},
-                                     {"name": "Subject", "value": "RE: 見本市試験町の物件（480万円）の件"}])
+                                     {"name": "Subject", "value": "RE: 見本市試験町の物件（350万円）の件"}])
             self.assertFalse(r.replied_elsewhere(svc, self.CO_CTX, NOW, "sample-thread", self.CO_DEAL), sender)
 
     def test_free_mail_keeps_exact_address_only(self):
         """フリーメールの宛先は会社のドメインとみなさず、同じアドレスからの返事だけ見る。"""
         svc = self.gmail()
         msgs = self._same_company(svc, [{"name": "From", "value": "<someone-else@gmail.com>"},  # public-ok: テスト用の架空アドレス
-                                        {"name": "Subject", "value": "RE: 見本市試験町の物件（480万円）の件"}])
+                                        {"name": "Subject", "value": "RE: 見本市試験町の物件（350万円）の件"}])
         ctx = {**self.CO_CTX, "to": "agent@gmail.com"}  # public-ok: テスト用の架空アドレス
         self.assertFalse(r.replied_elsewhere(svc, ctx, NOW, "sample-thread", self.CO_DEAL))
         self.assertTrue(msgs.list.call_args.kwargs["q"].startswith("from:agent@gmail.com after:"))  # public-ok: テスト用の架空アドレス
 
     def test_property_keys(self):
         price, grams = r.property_keys(self.CO_DEAL)
-        self.assertEqual(price, "480万")
+        self.assertEqual(price, "350万")
         self.assertIn("試験町", grams)
         self.assertFalse(any("県" in g or "物件" in g for g in grams))
         self.assertEqual(r.property_keys({"title": "x", "price_man": None}), ("", set()))
