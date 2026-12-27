@@ -15,11 +15,12 @@ from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import screen_metrics as sm
+from . import screen_lists as sl,screen_metrics as sm
 from .edinet import Client,EDINETError,NoRedirect,read_key
 from .edinet_master import listed_master
 from .model import Universe,digest,normalize,now,private_path,write_private
-from .screen_schema import LOCAL,SHARED,specification
+from .screen_schema import migrate,specification
+from .screen_signals import COUNTED,NO_SOURCE,SIGNALS_VERSION,signals
 
 JST=ZoneInfo('Asia/Tokyo')
 MASTER_URL='https://disclosure2dl.edinet-fsa.go.jp/searchdocument/codelist/Edinetcode.zip'
@@ -28,8 +29,7 @@ CORRECTION=('130','170')
 # The 10:30 daily capture owns EDINET during this window (JST).
 QUIET=(clock_time(10,10),clock_time(11,15))
 DEFAULTS=dict(max_documents=1000,max_minutes=100,lookback_days=400,publish_coverage_pct=90,
-              weights=dict(roe=1,equity_ratio=1,cfo_streak=1,dividend_streak=1),price_source=None,mirror=dict(enabled=False))
-FINANCIAL=('銀行業','保険業','証券、商品先物取引業','その他金融業')
+              price_source=None,mirror=dict(enabled=False))
 STOP=('edinet_http_429','edinet_http_403','edinet_http_401','edinet_http_503','edinet_api_429','edinet_api_403','edinet_api_401')
 
 
@@ -46,7 +46,7 @@ class Screen:
         self.root=private_path(root)/'screen';self.root.mkdir(parents=True,exist_ok=True,mode=0o700)
         self.universe=universe
         self.db=sqlite3.connect(self.root/'screen.db');self.db.row_factory=sqlite3.Row
-        self.db.executescript(LOCAL+SHARED)
+        migrate(self.db)
         for name,spec in specification().items():
             info=self.db.execute(f'PRAGMA table_info("{name}")').fetchall()
             if [c[1] for c in info]!=spec['columns'] or [c[1] for c in sorted(info,key=lambda c:c[5]) if c[5]]!=spec['pk']:
@@ -69,7 +69,7 @@ class Screen:
             for r in self.db.execute('SELECT * FROM screen_companies').fetchall():
                 if is_denied(r,denied):
                     self.db.execute("UPDATE screen_companies SET role='exclude',candidate_allowed='0',listed='0' WHERE edinet_code=?",(r['edinet_code'],))
-                    self.db.execute('DELETE FROM screen_candidates WHERE edinet_code=?',(r['edinet_code'],))
+                    for table in ('screen_candidates','screen_lists'):self.db.execute(f'DELETE FROM {table} WHERE edinet_code=?',(r['edinet_code'],))
         write_private(self.root/'master.json',dict(version=version,universe_hash=self.universe.hash,retrieved_at=now(),source_url=MASTER_URL,**{k:master[k] for k in ('version_note','source_listed_count','excluded_count','eligible_candidate_count')}))
 
     def companies(self):
@@ -97,9 +97,14 @@ class Screen:
                 self.db.execute('INSERT OR REPLACE INTO list_days VALUES (?,?,?,?,?)',(day,response['retrieved_at'],response['sha256'],len(results),int(day<end.isoformat())))
         return requests
 
-    def selected(self,code,family):
-        """Latest original report of a family and its own corrections, oldest first."""
+    def selected(self,code,family,before=None):
+        """Latest original report of a family and its own corrections, oldest first.
+
+        With "before", only what had been published before that day exists: a report
+        or a correction of that day or later is not used, however it is stored.
+        """
         rows=[dict(r) for r in self.db.execute("SELECT * FROM documents WHERE edinet_code=? AND family=? AND status<>'withheld'",(code,family))]
+        if before:rows=[r for r in rows if r['submitted_at'] and r['submitted_at'][:10]<before]
         originals=[r for r in rows if r['doc_type'] not in CORRECTION]
         if not originals:return []
         base=max(originals,key=lambda r:(r['period_end'],r['submitted_at']))
@@ -187,9 +192,11 @@ class Screen:
 
     # --- measures ---------------------------------------------------------
     def rows(self,doc_id):
-        result=[]
+        """Every value keeps the publication time of the report it was read from."""
+        issues=self.db.execute('SELECT issues FROM documents WHERE doc_id=?',(doc_id,)).fetchone()[0]
+        conflicts=[i.split(':',1)[1] for i in json.loads(issues or '[]') if i.startswith('conflict:')];result=[]
         for r in self.latest_items(doc_id):
-            result.append(dict(period_end=r['period_end'],scope=r['scope'],period=r['period'],standard=r['standard'],tags=json.loads(r['tags']),
+            result.append(dict(conflicts=conflicts,known={k:(r['submitted_at'],doc_id) for k in sm.FIELDS if r[k] is not None},period_end=r['period_end'],scope=r['scope'],period=r['period'],standard=r['standard'],tags=json.loads(r['tags']),
                 nil=[x for x in r['nil'].split(',') if x],values={k:Decimal(r[k]) for k in sm.FIELDS if r[k] is not None}))
         return result
 
@@ -212,6 +219,30 @@ class Screen:
             if code in latest and content([record])==content([latest[code]]):continue
             with self.db:self.append('screen_metrics',[record],at)
 
+    def signal(self,code,before):
+        """One company as it could be known before a day, or None without a report."""
+        annual=[r for r in self.selected(code,'annual',before) if r['status']=='extracted']
+        if not any(r['doc_type'] not in CORRECTION for r in annual):return None
+        merged=sm.overlay([self.rows(r['doc_id']) for r in annual]);found=signals(merged,sm.measures(merged))
+        if found is None:return None
+        sources=[dict(doc_id=r['doc_id'],doc_type=r['doc_type'],submitted_at=r['submitted_at']) for r in annual]
+        return dict(found,sources=sources,basis=digest([SIGNALS_VERSION,sm.METRICS_VERSION,sm.PARSER,[r['doc_id'] for r in annual]])[:16])
+
+    def signals(self,clock=None):
+        """Store today's view of every company; a row is added only when it changed."""
+        at=(clock or datetime.now(timezone.utc)).isoformat();before=today(clock).isoformat();compact=lambda x:json.dumps(x,sort_keys=True,separators=(',',':'),ensure_ascii=False)
+        latest={r['edinet_code']:dict(r) for r in self.db.execute('SELECT * FROM screen_signals ORDER BY computed_at')};result={}
+        for code in self.companies():
+            found=self.signal(code,before)
+            if found is None:continue
+            result[code]=found
+            record=dict(edinet_code=code,as_of=before,**{k:found[k] for k in ('basis','period_end','scope','standard','known_at')},numbers=compact(found['numbers']),missing=compact(found['missing']),improving=compact(found['improving']),sources=compact(found['sources']))
+            # The day it was looked at is not a change of the company.
+            same=lambda r:content([{k:v for k,v in r.items() if k!='as_of'}])
+            if code in latest and same(latest[code])==same(record):continue
+            with self.db:self.append('screen_signals',[record],at)
+        return result
+
     def latest_metrics(self):
         return {r['edinet_code']:dict(r) for r in self.db.execute('SELECT * FROM screen_metrics ORDER BY computed_at')}
 
@@ -222,23 +253,46 @@ class Screen:
         metrics=self.latest_metrics();valued={c for c in allowed if c in metrics and metrics[c]['complete']=='1'}
         return dict(targets=len(allowed),ingested=len(ingested),valued=len(valued),ingestion_pct=round(100*len(ingested)/len(allowed),2) if allowed else None,valuation_pct=round(100*len(valued)/len(allowed),2) if allowed else None)
 
-    def candidates(self,config,clock=None):
-        """Rank without a price. A finished month is frozen and never rebuilt."""
+    def availability(self,found):
+        """How many ingested companies report each added item, and why not."""
+        companies=self.companies();allowed=[c for c in found if companies[c]['candidate_allowed']=='1'];result={}
+        for item in COUNTED:
+            reasons={}
+            for c in allowed:
+                if item not in found[c]['numbers']:reason=found[c]['missing'].get(item,NO_SOURCE);reasons[reason]=reasons.get(reason,0)+1
+            have=len(allowed)-sum(reasons.values());result[item]=dict(have=have,of=len(allowed),pct=round(100*have/len(allowed),1) if allowed else None,missing=reasons)
+        return result
+
+    def lists(self,config,found,clock=None):
+        """Rebuild the month's lists without a price. A finished month is frozen."""
         month=today(clock).isoformat()[:7];coverage=self.coverage()
-        if self.db.execute("SELECT 1 FROM screen_candidates WHERE month=? AND status='final'",(month,)).fetchone():
-            return dict(month=month,status='final',rebuilt=False)
-        companies=self.companies();ranked=rank([dict(companies[c],**m) for c,m in self.latest_metrics().items() if c in companies],config['weights'],self.universe)
+        if self.db.execute("SELECT 1 FROM screen_lists WHERE month=? AND status='final'",(month,)).fetchone():
+            return dict(month=month,status='final',rebuilt=False,counts=self.list_counts(month))
+        weights=sl.load_weights(config.get('lists'));denied=denied_keys(self.universe);companies=self.companies()
+        # Exclusions are checked again here, whatever the stored flag says.
+        rows=[dict(companies[c],**f) for c,f in found.items() if c in companies and companies[c]['candidate_allowed']=='1' and not is_denied(companies[c],denied)]
         status='final' if (coverage['ingestion_pct'] or 0)>=config['publish_coverage_pct'] else 'partial'
+        columns=specification()['screen_lists']['columns'];created=now();as_of=today(clock).isoformat()
         with self.db:
-            self.db.execute('DELETE FROM screen_candidates WHERE month=?',(month,))
-            for r in ranked:self.db.execute('INSERT INTO screen_candidates VALUES (?,?,?,?,?,?,?,?,?,?)',(month,r['edinet_code'],str(r['rank']),r['symbol'],r['score'],r['basis'],status,'pending_price_source','pending_price_source',now()))
-        return dict(month=month,status=status,rebuilt=True,companies=len(ranked))
+            self.db.execute('DELETE FROM screen_lists WHERE month=?',(month,))
+            for name,entries in sl.build(rows,weights).items():
+                for e in entries:
+                    record=dict(month=month,list=name,rank=None if e['rank'] is None else str(e['rank']),score=None if e['score'] is None else sm.plain(round(e['score'],6)),held=','.join(e['held']),flags=','.join(e['flags']),
+                        as_of=as_of,weights=sl.weights_id(weights),price_status=sl.PENDING_PRICE,status=status,created_at=created,**{k:e[k] for k in ('edinet_code','symbol','peers','basis','known_at')})
+                    self.db.execute(f"INSERT INTO screen_lists VALUES ({','.join('?'*len(columns))})",[record[c] for c in columns])
+        return dict(month=month,status=status,rebuilt=True,counts=self.list_counts(month))
+
+    def list_counts(self,month):
+        counts={name:dict(ranked=0,held=0,listed=0,check=0) for name in sl.LISTS}
+        for r in self.db.execute('SELECT list,rank,held,flags FROM screen_lists WHERE month=?',(month,)):
+            c=counts[r['list']];c['listed']+=1;c['ranked']+=r['rank'] is not None;c['held']+=bool(r['held']);c['check']+='check_' in r['flags']
+        return counts
 
     def exclusion_ok(self):
         """Re-read what was stored, instead of trusting the code that stored it."""
         denied=denied_keys(self.universe);companies={r['edinet_code']:dict(r) for r in self.db.execute('SELECT * FROM screen_companies')}
         if any(is_denied(c,denied) and c['candidate_allowed']!='0' for c in companies.values()):return False
-        return all(companies.get(r['edinet_code'],{}).get('candidate_allowed')=='1' for r in self.db.execute('SELECT edinet_code FROM screen_candidates'))
+        return all(companies.get(r['edinet_code'],{}).get('candidate_allowed')=='1' for r in self.db.execute('SELECT edinet_code FROM screen_candidates UNION SELECT edinet_code FROM screen_lists'))
 
     def finish(self,config,intake,started):
         coverage=self.coverage();ok=self.exclusion_ok()
@@ -279,31 +333,6 @@ def check_exclusions(master,universe):
         if cid and universe.companies[cid]['role']!='observe' and c['candidate_allowed']:raise EDINETError('screen_benchmark_leak')
 
 
-def percentile(values):
-    """Share of the other companies at or below this value; ties share a rank."""
-    ordered=sorted(values);n=len(ordered)
-    from bisect import bisect_left,bisect_right
-    return {v:Decimal(bisect_left(ordered,v)+bisect_right(ordered,v))/(2*n) for v in set(ordered)}
-
-
-def rank(rows,weights,universe):
-    """Quality order only. It does not say that any company is cheap today."""
-    denied=denied_keys(universe);pool=[]
-    for r in rows:
-        if r['candidate_allowed']!='1' or r['complete']!='1' or is_denied(r,denied):continue
-        if Decimal(r['eps'])<=0 or Decimal(r['bps'])<=0 or Decimal(r['equity_ratio'])<=0:continue
-        pool.append(r)
-    scores={r['edinet_code']:Decimal(0) for r in pool};total=sum(Decimal(str(w)) for w in weights.values())
-    for item,weight in weights.items():
-        # A bank's equity ratio is not comparable with a manufacturer's.
-        groups=[[r for r in pool if r['industry'] in FINANCIAL],[r for r in pool if r['industry'] not in FINANCIAL]] if item=='equity_ratio' else [pool]
-        for group in groups:
-            table=percentile([Decimal(r[item]) for r in group]) if group else {}
-            for r in group:scores[r['edinet_code']]+=table[Decimal(r[item])]*Decimal(str(weight))/total
-    pool.sort(key=lambda r:(-scores[r['edinet_code']],-Decimal(r['roe']),r['symbol']))
-    return [dict(r,rank=i,score=sm.plain(round(scores[r['edinet_code']],6))) for i,r in enumerate(pool,1)]
-
-
 def fetch_master(universe):
     import certifi
     opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=certifi.where())))
@@ -315,16 +344,25 @@ def settings(root):
     path=Path(root).expanduser()/'screen.private.json'
     config=json.loads(json.dumps(DEFAULTS))|(json.loads(path.read_text()) if path.exists() else {})
     if not 1<=config['max_documents']<=1500 or not 1<=config['max_minutes']<=240 or not 1<=config['lookback_days']<=730:raise ValueError('Screen limits out of range')
+    sl.load_weights(config.get('lists'))
     return config
 
 
+LABELS=dict(sales='売上高',operating_income='営業利益',gross_profit='売上総利益',cfi='投資CF',cff='財務CF',cash='現金',debt='有利子負債',lease_debt='リース負債',research='研究開発費',shares_issued='発行済株式数')
+
+
 def report(summary,screen):
-    remaining=len(screen.queue());i=summary['intake'];c=summary['coverage'];per_day=summary['max_documents']
+    remaining=len(screen.queue());i=summary['intake'];c=summary['coverage'];t=summary['lists'];n=t['counts'];per_day=summary['max_documents']
     lines=['# 全社のふるい（R1） '+summary['day'],'',
       f"取り込めた会社 {c['ingested']}／{c['targets']}社（{c['ingestion_pct']}%）、物差しを出せた会社 {c['valued']}社（{c['valuation_pct']}%）",
       f"今回の取得 {i['downloaded']}書類・{i['bytes']/1e6:.0f}MB・失敗{i['failed']}・{i['seconds']}秒、止めた理由 {i['stopped'] or 'なし'}",
       f"残り {remaining}書類、1日{per_day}件の上限で約{-(-remaining//per_day)}日",
-      f"候補の表 {summary['candidates']['month']} {'確定' if summary['candidates']['status']=='final' else '途中（取り込みが合格線に届くまで仮）'}",
+      f"表 {t['month']} {'確定' if t['status']=='final' else '途中（取り込みが合格線に届くまで仮）'}",
+      f"- 伸びの芽（主）: 順位あり {n['growth']['ranked']}社、順位保留 {n['growth']['held']}社、自己資本比率の要確認 {n['growth']['check']}社",
+      f"- 底堅い配当株（脇）: 順位あり {n['dividend']['ranked']}社、順位保留 {n['dividend']['held']}社",
+      f"- 金融: 順位あり {n['financial']['ranked']}社、順位保留 {n['financial']['held']}社",
+      f"- 別枠（赤字・短い履歴・新しいコード・株数の増加）: {n['watch']['listed']}社、順位なし",
+      '足した項目の取れた割合（取り込み済みの会社のうち）: '+'、'.join(f"{LABELS[k]} {a['pct']}%" for k,a in summary['availability'].items()),
       f"除外の試験 {'合格' if c['exclusion_ok'] else '不合格'}、PER・PBR・今割安は保留（日本株の株価の元が未決）",
       f"写し {summary['mirror']['status']} {summary['mirror'].get('rows_sent',0)}行",'']
     return '\n'.join(lines)
@@ -354,9 +392,9 @@ def main():
                     except OSError:
                         if not saved or saved.get('universe_hash')!=screen.universe.hash:raise EDINETError('edinet_master_unavailable') from None
                 key=read_key(args.secrets_file);intake=screen.intake(Client(root,key),config) if key else dict(intake,stopped='edinet_key_unset')
-            screen.extract_pending();screen.measure();candidates=screen.candidates(config);coverage=screen.finish(config,intake,started)
+            screen.extract_pending();screen.measure();found=screen.signals();lists=screen.lists(config,found);coverage=screen.finish(config,intake,started)
             if not coverage['exclusion_ok']:raise EDINETError('screen_exclusion_leak')
-            summary=dict(day=today().isoformat(),started_at=started,finished_at=now(),intake=intake,coverage=coverage,candidates=candidates,max_documents=config['max_documents'],
+            summary=dict(day=today().isoformat(),started_at=started,finished_at=now(),intake=intake,coverage=coverage,lists=lists,availability=screen.availability(found),max_documents=config['max_documents'],
                          mirror=synchronize(screen.db,screen.root,config['mirror'],args.secrets_file))
             write_private(Path(args.reports)/(summary['day'].replace('-','')+'.md'),report(summary,screen));write_private(screen.root/'last-run.json',summary)
             print(report(summary,screen));return 0

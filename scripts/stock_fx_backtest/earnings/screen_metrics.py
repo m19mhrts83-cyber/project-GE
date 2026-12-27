@@ -10,13 +10,14 @@ from decimal import Decimal,InvalidOperation
 
 from .edinet import EDINETError,XBRLI,documents_from_zip
 
-PARSER='screen-xbrl-v2'
+PARSER='screen-xbrl-v3'
 METRICS_VERSION='screen-metrics-v2'
 YEARS=5  # the annual report's own five-year summary is the longest streak visible
 TRUSTED=('http://disclosure.edinet-fsa.go.jp/taxonomy/','https://disclosure.edinet-fsa.go.jp/taxonomy/',
          'http://xbrl.ifrs.org/taxonomy/','https://xbrl.ifrs.org/taxonomy/')
 XSI_NIL='{http://www.w3.org/2001/XMLSchema-instance}nil'
 CONTEXT=re.compile(r'^(?:CurrentYear|Prior[1-9]Year|Interim)(?:Duration|Instant)(?:_NonConsolidatedMember|_ConsolidatedMember)?$')
+CONTRACT_PROFIT='GrossProfitOnCompletedConstructionContractsCNS'
 SUMMARY=re.compile(r'(?:SummaryOfBusinessResults|KeyFinancialData)$')
 STANDARD=re.compile(r'(IFRS|USGAAP|JMIS)$')
 
@@ -42,8 +43,41 @@ ITEMS={
  'assets':('JPY',('TotalAssets',),('Assets',)),
  'shareholders_equity':('JPY',(),('ShareholdersEquity',)),
  'valuation_adjustments':('JPY',(),('ValuationAndTranslationAdjustments',)),
+ # Added for the growth/dividend/financial lists; see ADDED for the column order.
+ 'sales':('JPY',('NetSales','Revenue','OperatingRevenue1','OperatingRevenue2','GrossOperatingRevenue'),('NetSales','Revenue','OperatingRevenue1','OperatingRevenue2')),
+ # A builder's completed-contract profit is its whole gross profit only when no
+ # other line of business is reported next to it; parse() checks that.
+ 'gross_profit':('JPY',(),('GrossProfit','OperatingGrossProfit',CONTRACT_PROFIT)),
+ 'operating_income':('JPY',(),('OperatingIncome','OperatingProfitLoss')),
+ 'cfi':('JPY',('NetCashProvidedByUsedInInvestingActivities','CashFlowsFromUsedInInvestingActivities'),
+        ('NetCashProvidedByUsedInInvestmentActivities','NetCashProvidedByUsedInInvestingActivities')),
+ 'cff':('JPY',('NetCashProvidedByUsedInFinancingActivities','CashFlowsFromUsedInFinancingActivities'),
+        ('NetCashProvidedByUsedInFinancingActivities',)),
+ 'cash':('JPY',('CashAndCashEquivalents',),('CashAndCashEquivalents',)),
+ # Totals only. The part inside selling expenses alone is a different number.
+ 'research':('JPY',(),('ResearchAndDevelopmentExpensesResearchAndDevelopmentActivities',
+        'ResearchAndDevelopmentExpensesIncludedInGeneralAndAdministrativeExpensesAndManufacturingCostForCurrentPeriod',
+        'ResearchAndDevelopmentExpenditureRecognizedAsExpenseDuringPeriod')),
+ 'shares_issued':('shares',('TotalNumberOfIssuedShares',),()),
+ 'treasury_shares':('shares',(),('TotalNumberOfSharesHeldTreasurySharesEtc',)),
 }
-FIELDS=tuple(ITEMS)
+# item -> alternatives, best first; each alternative is the set of elements to add
+# up. A filer without any of these elements is "no source", never zero debt.
+def _sides(*names):return {n+s for n in names for s in ('CL','NCL')}
+SUMS={
+ 'debt':(_sides('InterestBearingLiabilities'),_sides('BondsAndBorrowings'),
+   _sides('Borrowings','BondsPayable')|{'CurrentPortionOfLongTermBorrowingsCL','ShortTermLoansPayable','CurrentPortionOfLongTermLoansPayable','LongTermLoansPayable',
+   'BondsPayable','CurrentPortionOfBonds','ShortTermBondsPayable','CommercialPapersLiabilities','ConvertibleBondTypeBondsWithSubscriptionRightsToShares',
+   'BondsWithSubscriptionRightsToSharesNCL','ShortTermLoansPayableToSubsidiariesAndAffiliates','LongTermLoansPayableToSubsidiariesAndAffiliates',
+   'CurrentPortionOfLongTermLoansPayableToSubsidiariesAndAffiliates'}),
+ 'lease_debt':(_sides('LeaseObligations','LeaseLiabilities'),),
+ 'share_issue':({'ProceedsFromIssuanceOfCommonStockFinCF','ProceedsFromIssuanceOfSharesFinCF',
+   'ProceedsFromIssuanceOfStockResultingFromExerciseOfSubscriptionRightsToSharesFinCF'},),
+}
+PART_OF={name:item for item,groups in SUMS.items() for group in groups for name in group}
+# Columns already in production first; the rest is appended in this order.
+ADDED=('sales','gross_profit','operating_income','cfi','cff','cash','debt','lease_debt','research','shares_issued','treasury_shares','share_issue')
+FIELDS=tuple(i for i in ITEMS if i not in ADDED)+ADDED
 
 
 def number(text):
@@ -71,7 +105,7 @@ def match(local,unit,standard):
 
 def parse(body,edinet_code):
     """Return (rows by period, issues). One row per reported period and scope."""
-    best={};nils=set();issues=[];standard=''
+    best={};nils=set();issues=[];standard='';parts={};side_business=set()
     for _,raw in documents_from_zip(body):
         try:root=ET.fromstring(raw)
         except ET.ParseError:raise EDINETError('edinet_xml_invalid') from None
@@ -102,6 +136,12 @@ def parse(body,edinet_code):
         for e in root:
             where=contexts.get(e.attrib.get('contextRef'))
             if not where or not e.tag[1:].startswith(TRUSTED):continue
+            name=STANDARD.sub('',local(e.tag))
+            if name.startswith('GrossProfitOn') and name!=CONTRACT_PROFIT:side_business.add(where)
+            if name in PART_OF and units.get(e.attrib.get('unitRef'))=='JPY' and e.attrib.get(XSI_NIL) not in ('true','1'):
+                value=number(e.text);found=parts.setdefault(where+(PART_OF[name],),{})
+                if name in found and found[name]!=value:value=None;issues.append('conflict:'+PART_OF[name])
+                found[name]=value
             for item,preference in match(local(e.tag),units.get(e.attrib.get('unitRef')),own):
                 key=where+(item,)
                 if e.attrib.get(XSI_NIL) in ('true','1'):nils.add(key);continue
@@ -112,6 +152,12 @@ def parse(body,edinet_code):
                     # Same element, same period, two values: do not pick one.
                     best[key]=(preference,None,local(e.tag));issues.append('conflict:'+item)
                 elif not old or preference<old[0]:best[key]=(preference,value,local(e.tag))
+    for key,found in parts.items():
+        names=next(g&set(found) for g in SUMS[key[3]] if g&set(found))
+        # One unreadable part makes the total unknown rather than too small.
+        best[key]=(0,None if any(found[n] is None for n in names) else sum(found[n] for n in names),'+'.join(sorted(names)))
+    for where in side_business:
+        if best.get(where+('gross_profit',),(0,0,''))[2]==CONTRACT_PROFIT:del best[where+('gross_profit',)];issues.append('partial:gross_profit')
     rows={}
     for (end,scope,period,item),(_,value,tag) in best.items():
         row=rows.setdefault((end,scope,period),dict(period_end=end,scope=scope,period=period,values={},tags={},nil=[]))
@@ -129,8 +175,9 @@ def overlay(documents):
     for rows in documents:
         for row in rows:
             key=(row['period_end'],row['scope'],row['period'])
-            target=merged.setdefault(key,dict(row,values={},tags={},nil=[]))
+            target=merged.setdefault(key,dict(row,values={},tags={},nil=[],known={}))
             target['values'].update(row['values']);target['tags'].update(row['tags'])
+            target['known']={**target.get('known',{}),**row.get('known',{})}
             target['nil']=sorted((set(target['nil'])|set(row['nil']))-set(target['values']))
     return sorted(merged.values(),key=lambda r:r['period_end'])
 
@@ -180,14 +227,17 @@ def restatement(annual_rows,later_rows):
     return None
 
 
+def latest_scope(annual):
+    """Use the scope of the latest year: old consolidated years are not "latest"."""
+    core={'roe','equity_ratio','cfo','eps','net_income','assets'};filled=[r for r in annual if set(r['values'])&core]
+    newest=max((r['period_end'] for r in filled),default='')
+    return filled,'consolidated' if any(r['scope']=='consolidated' and r['period_end']==newest for r in filled) else 'standalone'
+
+
 def measures(rows):
     """Measures from the annual rows of one company, without any share price."""
     annual=[r for r in rows if r['period']=='annual'];result=dict(values={},basis={},missing=[])
-    core={'roe','equity_ratio','cfo','eps','net_income','assets'};filled=[r for r in annual if set(r['values'])&core]
-    newest=max((r['period_end'] for r in filled),default='')
-    # Use the scope of the latest year: old consolidated years are not "latest".
-    scope='consolidated' if any(r['scope']=='consolidated' and r['period_end']==newest for r in filled) else 'standalone'
-    group=[r for r in filled if r['scope']==scope];own=[r for r in annual if r['scope']=='standalone']
+    filled,scope=latest_scope(annual);group=[r for r in filled if r['scope']==scope];own=[r for r in annual if r['scope']=='standalone']
     if not group:return dict(result,missing=['roe','equity_ratio','cfo_streak','dividend_streak','eps','bps'],scope=None,period_end=None)
     last=group[-1];previous=group[-2] if len(group)>1 else None;v=last['values'];out=result['values'];basis=result['basis']
     equity=owners_equity(last);before=owners_equity(previous) if previous else None
