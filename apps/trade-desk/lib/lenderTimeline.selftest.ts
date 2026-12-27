@@ -13,3 +13,14 @@ assert(events[1].label.includes("未確認"));
 assert(!events[1].body.includes("0円"));
 assert.equal(timeline([{ ...consult, consulted_on: null, response_on: null }], [loan]).at(-1)?.date, null);
 console.log("lender timeline: pass");
+
+async function responseTests() {
+  const { jsonResponse } = await import("./lenderResponse");
+  for (const status of [401,405]) await assert.rejects(jsonResponse(new Response("",{status})), /ログインが必要/);
+  await assert.rejects(jsonResponse(new Response("<html>",{headers:{"content-type":"text/html"}})), /ログインが必要/);
+  const redirected = new Response("{}");
+  Object.defineProperties(redirected,{redirected:{value:true},url:{value:"https://example.com/login"}});
+  await assert.rejects(jsonResponse(redirected), /ログインが必要/);
+  assert.deepEqual(await jsonResponse(Response.json({ok:true})),{ok:true});
+}
+responseTests().catch(e => { console.error(e); process.exitCode=1; });

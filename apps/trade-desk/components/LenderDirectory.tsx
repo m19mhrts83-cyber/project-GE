@@ -1,34 +1,44 @@
 "use client";
+import { jsonResponse } from "@/lib/lenderResponse";
 import { useState } from "react";
 import { APPROACH_LABEL, sortLenders, timeline, type Lender, type LoanInfo, type LenderIntel } from "@/lib/lenderTimeline";
-import { LOAN_CHANNELS, LOAN_STATUSES, type LoanConsult } from "@/lib/reLoanConsults";
+import { LOAN_CHANNELS, LOAN_PURPOSES, LOAN_STATUSES, type LoanConsult } from "@/lib/reLoanConsults";
 const REGION_LABEL: Record<string, string> = { tokai: "東海", aichi: "愛知", gifu: "岐阜", mie: "三重", shizuoka: "静岡", sendai: "仙台", miyagi: "宮城", yamagata: "山形", gunma: "群馬", kinki: "近畿", national: "全国系" };
 type Packet = { consults: LoanConsult[] | null; loans: LoanInfo[] | null; intel: LenderIntel[] | null; more: boolean; consultError: string | null; loanError: string | null; intelError: string | null };
 function LenderDetail({ lender }: { lender: Lender }) {
   const [data, setData] = useState<Packet | null>(null);
-  const [offset, setOffset] = useState(0);
+  const [editing, setEditing] = useState<LoanConsult | null>(null);
+  const [pages, setPages] = useState<Record<string, number>>({consults: 0, loans: 0, intel: 0});
+  const [more, setMore] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
-  async function load(next = 0) {
+  async function load(append = false) {
     setBusy(true); setError("");
-    try {
-      const r = await fetch(`/api/re/lenders/${encodeURIComponent(lender.id)}?offset=${next}`, { cache: "no-store" });
-      if (!r.ok) throw new Error("記録を取得できません。再読込してください。");
-      const p: Packet = await r.json();
-      setData(old => next && old ? { ...p, consults: [...(old.consults || []), ...(p.consults || [])], loans: [...(old.loans || []), ...(p.loans || [])], intel: [...(old.intel || []), ...(p.intel || [])] } : p);
-      setOffset(next);
-    } catch (e) { setError(e instanceof Error ? e.message : "取得に失敗しました"); }
-    finally { setBusy(false); }
+    const streams = ["consults", "loans", "intel"] as const;
+    const errorKeys = {consults:"consultError",loans:"loanError",intel:"intelError"} as const;
+    await Promise.all(streams.map(async kind => {
+      if (append && (!more[kind] || data?.[errorKeys[kind]])) return;
+      const next = append ? (pages[kind] || 0) + 100 : 0;
+      try {
+        const r = await fetch(`/api/re/lenders/${encodeURIComponent(lender.id)}?offset=${next}&kind=${kind}`, {cache:"no-store"});
+        const p: Packet = await jsonResponse(r);
+        setData(old => ({...(old || {consults:[],loans:[],intel:[],more:false,consultError:null,loanError:null,intelError:null}),
+          [kind]: append ? Array.from(new Map([...(old?.[kind] || []), ...(p[kind] || [])].map(row => ["loan_item_id" in row ? row.loan_item_id : row.id, row])).values()) : p[kind], [errorKeys[kind]]:p[errorKeys[kind]]}));
+        setMore(old => ({...old,[kind]:p.more}));
+        if (!p[errorKeys[kind]]) setPages(old => ({...old,[kind]:next}));
+      } catch(e) { setError(e instanceof Error ? e.message : "取得できませんでした"); }
+    }));
+    setBusy(false);
   }
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const form = e.currentTarget;
-    const body = Object.fromEntries(new FormData(form));
+    const body = {...Object.fromEntries(new FormData(form)), ...(editing ? {consult_id:editing.id} : {})};
     setBusy(true); setError(""); setSaved(false);
     try {
-      const r = await fetch(`/api/re/lenders/${encodeURIComponent(lender.id)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      if (!r.ok) { const p = await r.json(); throw new Error(p.error || "保存できませんでした"); }
-      form.reset(); setSaved(true); await load();
+      const r = await fetch(`/api/re/lenders/${encodeURIComponent(lender.id)}`, { method: editing ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      await jsonResponse(r);
+      form.reset(); setEditing(null); setSaved(true); await load();
     } catch (e) { setError(e instanceof Error ? e.message : "保存に失敗しました"); }
     finally { setBusy(false); }
   }
@@ -54,20 +64,23 @@ function LenderDetail({ lender }: { lender: Lender }) {
       <small>{event.date || "日付未確認"}</small><br /><strong>{event.label}</strong>
       <p style={{ whiteSpace: "pre-wrap", marginBottom: 0 }}>{event.body || "内容未記入"}</p>
     </li>)}</ol>
-    {data?.more && <button className="btn" disabled={busy || !!data.consultError || !!data.loanError || !!data.intelError} onClick={() => void load(offset + 100)}>さらに読み込む</button>}
-    <details style={{ marginTop: 16 }}>
+    {Object.entries(more).some(([k,v]) => v && !data?.[{consults:"consultError",loans:"loanError",intel:"intelError"}[k] as "consultError"]) && <button className="btn" disabled={busy} onClick={() => void load(true)}>さらに読み込む</button>}
+    {(data?.consults || []).filter(c => !c.deal_id && !c.loan_id).map(c => <button className="btn" key={c.id} disabled={busy} onClick={() => {setEditing(c);setSaved(false);}}>打診を編集: {c.consulted_on || "日付未確認"} · {c.status}</button>)}
+    <details open={editing ? true : undefined} style={{ marginTop: 16 }}>
       <summary style={{ minHeight: 44, cursor: "pointer" }}>アプローチ結果を記録する</summary>
-      <form onSubmit={save} style={{ display: "grid", gap: 12 }}>
-        <label>打診日（必須）<input name="consulted_on" type="date" required /></label>
-        <label>支店<input name="lender_branch" maxLength={200} /></label>
-        <label>担当者・紹介者<input name="via_person" maxLength={200} /></label>
-        <label>方法<select name="channel"><option value="">未確認</option>{LOAN_CHANNELS.map(c => <option key={c}>{c}</option>)}</select></label>
-        <label>打診した内容<textarea name="ask_notes" rows={3} maxLength={5000} /></label>
-        <label>回答日<input name="response_on" type="date" /></label>
-        <label>結果<select name="status">{LOAN_STATUSES.map(s => <option key={s}>{s}</option>)}</select></label>
-        <label>相手に言われたこと<textarea name="reason" rows={3} maxLength={5000} /></label>
-        <label>次の一手<input name="next_action" maxLength={1000} /></label>
-        <button className="btn" disabled={busy}>記録を保存</button>
+      <form key={editing?.id || "new"} onSubmit={save} style={{ display: "grid", gap: 12 }}>
+        <label>用途<select name="purpose" defaultValue={editing?.purpose || "購入"}>{LOAN_PURPOSES.map(p => <option key={p}>{p}</option>)}</select></label>
+        <label>打診日（必須）<input name="consulted_on" defaultValue={editing?.consulted_on || ""} type="date" required /></label>
+        <label>支店<input name="lender_branch" defaultValue={editing?.lender_branch || ""} maxLength={200} /></label>
+        <label>担当者・紹介者<input name="via_person" defaultValue={editing?.via_person || ""} maxLength={200} /></label>
+        <label>方法<select name="channel" defaultValue={editing?.channel || ""}><option value="">未確認</option>{LOAN_CHANNELS.map(c => <option key={c}>{c}</option>)}</select></label>
+        <label>打診した内容<textarea name="ask_notes" defaultValue={editing?.ask_notes || ""} rows={3} maxLength={5000} /></label>
+        <label>回答日<input name="response_on" defaultValue={editing?.response_on || ""} type="date" /></label>
+        <label>結果<select name="status" defaultValue={editing?.status || ""}>{LOAN_STATUSES.map(s => <option key={s}>{s}</option>)}</select></label>
+        <label>相手に言われたこと<textarea name="reason" defaultValue={editing?.reason || ""} rows={3} maxLength={5000} /></label>
+        <label>次の一手<input name="next_action" defaultValue={editing?.next_action || ""} maxLength={1000} /></label>
+        <button className="btn" disabled={busy}>{editing ? "変更を保存" : "記録を保存"}</button>
+        {editing && <button type="button" onClick={() => setEditing(null)}>編集をやめる</button>}
         {saved && <p role="status">保存しました。</p>}
       </form>
     </details>
