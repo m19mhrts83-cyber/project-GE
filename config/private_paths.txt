@@ -111,3 +111,9 @@ config/deal_active_113_manual.yaml
 
 # AI 顧問の台帳の表の定義（正本は非公開リポ。2026-12-27）
 apps/jarvis-dashboard/supabase/migrations/*_ai_advisory_ledger*.sql
+
+# 公庫の使い道の台帳の表の定義（正本は非公開リポ。2026-12-27）と、本番に流す前のSQL案・行のINSERT案（実額あり）
+apps/jarvis-dashboard/supabase/migrations/*_jfc_fund_usage_ledger*.sql
+apps/jarvis-dashboard/supabase/drafts/*_jfc_fund_usage_ledger*.sql
+apps/jarvis-dashboard/supabase/drafts/*_ai_advisory_ledger*.sql
+apps/jarvis-dashboard/supabase/drafts/*_monthly_bs_history_proposal*.sql

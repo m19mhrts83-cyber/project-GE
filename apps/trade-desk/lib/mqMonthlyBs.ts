@@ -965,6 +965,19 @@ export function buildMonthlyBs(input: MonthlyBsInput): MonthlyBsModel {
           why: "元手は期首に1回だけ差額で置いた",
           need: "2025年12月末の口座残高と借入残高",
         });
+      } else if (unit === "personal_ai") {
+        // 個人・AI は専用の口座も請求の記録も無い。0 と出ても「無い」ではなく「分からない」。
+        // 売上は Zaim の 19.5（AIコンサル）の入金だけを数える。ai_advisory_ledger は突き合わせ用で、ここには足さない。
+        notes.push({
+          fields: ["cash"],
+          why: "専用口座なし（現金は0と表示。入金は個人の口座に入る）",
+          need: "AI顧問の入金を受ける口座を決めるか、個人のどの口座かの確認",
+        });
+        notes.push({
+          fields: ["receivables"],
+          why: "請求の情報が未確認（未収は0と表示。未収が無いという意味ではない）",
+          need: "AI顧問の請求書（請求日・額・入金予定日）",
+        });
       }
       if (props.length > 0) {
         notes.push({
