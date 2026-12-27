@@ -117,4 +117,5 @@ Jarvis運用時: 各ステップのプロンプト内容に沿って Jarvis が�
 
 - 認証: `.env.jarvis_private` の `RAIMO_PORTAL_*`
 - 調査スクリプト例: `~/git-repos/scripts/jarvis_raimo_pamphlet_inspect.py`
+- 貼り付けスクリプト: `scripts/jarvis_raimo_pamphlet_fill.py`（Step1〜4 に原稿を貼り、完了の手前で止まる。先に `--dry-run`。原稿の置き場・設定は先頭の docstring、架空の見本は `config/raimo_pamphlet_example/`）
 - 初回はフル自動化しない（手順書＋手動相当）。安定後にスクリプト化を検討。
