@@ -14,6 +14,10 @@ Tサイトが成功した回の直後に、同じ日の Vpass 残高（基準日
 理由を run 状態の vpass に残すだけ（#ops には出さない）。24日に取れなかった時は、窓C（25日〜）の定例が従来どおり取り直す。
 停止スイッチ JARVIS_VPASS_BALANCE_DISABLE=1。
 
+🔴 を #ops に出した後に履歴が取れたら、🟢 を1回だけ出す（close_recovered・2026-12-28 アイテム589）。
+手で取り直した時はこのスクリプトを通らないので、窓Cの定例（jarvis_vpoint_routine.py）からも毎回呼ぶ。
+🟢 が無いと、直っていても /kpi/red の赤が最後の赤から8日残る。
+
 Mac がスリープで朝に動かなかった時は、launchd の StartCalendarInterval が復帰時に1回実行する
 （既存の時刻指定ジョブと同じ。新しい常駐は作らない）。
 
@@ -167,6 +171,61 @@ def post_ops(text: str) -> bool:
         return False
 
 
+def red_since(state: dict[str, Any]) -> str | None:
+    """#ops に 🔴 を出したまま、まだ 🟢 を出していない時の、赤の時刻（ISO）。無ければ None。"""
+    if "red_at" in state:
+        return state["red_at"] or None
+    # red_at を持たない古い記録（2026-12-24 の失敗まで）
+    if state.get("status") == "failed" and state.get("ops_notified"):
+        return state.get("updated_at") or None
+    return None
+
+
+def history_after(since: str, state_dir: Path | None = None) -> datetime | None:
+    """since より後に取れた、行のある履歴の取得時刻（いちばん新しい物）。無ければ None。"""
+    try:
+        red = datetime.fromisoformat(since)
+    except (TypeError, ValueError):
+        return None
+    found: list[datetime] = []
+    for path in (state_dir or STATE_DIR).glob(f"{HISTORY_PREFIX}*.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            at = datetime.fromisoformat(str(data["fetched_at"]))
+            if at > red and (data.get("key_entries") or data.get("history_rows")):
+                found.append(at)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return max(found, default=None)
+
+
+def recovered_text(red_at: str, got: datetime) -> str:
+    # 見出しは jarvis_red_streaks.py の ALIASES で失敗の見出しと同じ信号になる（一致はテストで確かめる）
+    return (
+        "【ops】Vポイント Tサイト履歴の定期取得が失敗から戻りました\n"
+        "判定: 🟢 履歴を取り直せた\n"
+        f"失敗: {red_at[:10]} → 取得できた日: {got.astimezone(JST).date().isoformat()}\n"
+        "次の定期取得: 毎月24日 08:30"
+    )
+
+
+def close_recovered() -> str:
+    """🔴 の後に履歴が取れていれば 🟢 を1回だけ出す。戻り値は none／still_red／sent／send_failed。"""
+    state = load_state()
+    red_at = red_since(state)
+    if not red_at:
+        return "none"
+    got = history_after(red_at)
+    if got is None:
+        return "still_red"
+    if not post_ops(recovered_text(red_at, got)):
+        return "send_failed"  # red_at を残し、次の回で出し直す
+    state["red_at"] = None
+    state["recovered_at"] = now_jst().isoformat(timespec="seconds")
+    save_state(state)
+    return "sent"
+
+
 def run_fetch() -> tuple[int | None, str, bool]:
     """tsite_fetch.py を1回。(終了コード, 出力の末尾, タイムアウトか)。出力に実額が混じるので呼び出し側はログに出さない。"""
     try:
@@ -275,6 +334,7 @@ def main(argv: list[str] | None = None) -> int:
         "status": status,
         "updated_at": now_jst().isoformat(timespec="seconds"),
         "ops_notified": bool(state.get("ops_notified")) if state.get("date") == today else False,
+        "red_at": red_since(state),  # まだ 🟢 を出していない赤は、月をまたいでも引き継ぐ
     }
     if status == "ok":
         new_state["last_ok_at"] = new_state["updated_at"]
@@ -283,7 +343,12 @@ def main(argv: list[str] | None = None) -> int:
         if not new_state["ops_notified"]:
             new_state["ops_notified"] = post_ops(ops_text(status, today, attempts))
             log(f"#ops 通知: {'送信' if new_state['ops_notified'] else '送れず'}")
+            if status == "failed" and new_state["ops_notified"]:
+                new_state["red_at"] = new_state["updated_at"]
     save_state(new_state)
+    if status == "ok" and new_state["red_at"]:
+        log(f"復旧の 🟢: {close_recovered()}")
+        new_state = load_state()
     if status == "ok" and not vpass_disabled(env):
         # Tサイトが成功した直後に同じ日の Vpass 残高。ここでの失敗・例外は Tサイトの結果を変えない
         started = now_jst()

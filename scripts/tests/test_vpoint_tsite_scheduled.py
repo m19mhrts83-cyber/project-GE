@@ -79,6 +79,61 @@ class HangTest(unittest.TestCase):
         self.assertIn("frames_alive(page)", self.SRC)
 
 
+class RecoveryTest(unittest.TestCase):
+    """2026-12-28 アイテム589: 12/25 に取り直せたのに 🟢 が出ず、/kpi/red の赤が残っていた。"""
+
+    LEGACY = {"date": "2099-01-24", "attempts": 2, "status": "failed",
+              "updated_at": "2099-01-24T09:00:00+09:00", "ops_notified": True, "last_ok_at": None}
+
+    def _close(self, state, histories, sent=True):
+        with tempfile.TemporaryDirectory() as d:
+            st = Path(d) / "run.json"
+            st.write_text(json.dumps(state), encoding="utf-8")
+            for i, h in enumerate(histories):
+                (Path(d) / f"vpoint_tsite_history_2099012{i}.json").write_text(json.dumps(h), encoding="utf-8")
+            with mock.patch.object(ts, "RUN_STATE", st), mock.patch.object(ts, "STATE_DIR", Path(d)), \
+                    mock.patch.object(ts, "post_ops", return_value=sent) as post:
+                got = [ts.close_recovered(), ts.close_recovered()]
+            return got, post, json.loads(st.read_text(encoding="utf-8"))
+
+    def test_green_once_after_manual_refetch(self):
+        got, post, state = self._close(self.LEGACY, [{"fetched_at": "2099-01-25T04:29:07+09:00", "history_rows": 3, "balance_pt": 987654}])
+        self.assertEqual(got, ["sent", "none"])
+        post.assert_called_once()
+        self.assertNotIn("987654", post.call_args.args[0])
+        self.assertEqual((state["red_at"], state["status"]), (None, "failed"))
+
+    def test_stays_red_without_newer_rows(self):
+        old = {"fetched_at": "2099-01-24T08:59:59+09:00", "history_rows": 3}
+        empty = {"fetched_at": "2099-01-25T04:29:07+09:00", "history_rows": 0, "key_entries": []}
+        got, post, _ = self._close(self.LEGACY, [old, empty, [], {"history_rows": 3}])
+        self.assertEqual(got, ["still_red", "still_red"])
+        post.assert_not_called()
+
+    def test_send_failure_is_retried_next_time(self):
+        got, post, _ = self._close(self.LEGACY, [{"fetched_at": "2099-01-25T04:29:07+09:00", "history_rows": 3}], sent=False)
+        self.assertEqual(got, ["send_failed", "send_failed"])
+
+    def test_no_green_without_a_red(self):
+        for state in ({}, {**self.LEGACY, "status": "auth_wait"}, {**self.LEGACY, "ops_notified": False}, {**self.LEGACY, "status": "ok"}):
+            got, post, _ = self._close(state, [{"fetched_at": "2099-01-25T04:29:07+09:00", "history_rows": 3}])
+            self.assertEqual(got, ["none", "none"])
+            post.assert_not_called()
+
+    def test_green_closes_the_same_red_card(self):
+        import jarvis_red_streaks as R
+        red = R.parse_message(ts.ops_text("failed", "2099-01-24", 2))
+        green = R.parse_message(ts.recovered_text("2099-01-24T09:00:00+09:00", ts.datetime(2099, 1, 25, 4, 29, tzinfo=ts.JST)))
+        self.assertEqual([o.color for o in red + green], ["red", "green"])
+        self.assertEqual(red[0].key, green[0].key)
+        self.assertEqual(R.signal_id(red[0].key), "035178e98103")  # 今の画面のカードと同じ ID のまま
+
+    def test_routine_calls_it_only_when_applying(self):
+        src = (SCRIPTS / "jarvis_vpoint_routine.py").read_text(encoding="utf-8")
+        head, tail = src.split("tsite614.close_recovered()")
+        self.assertIn("if args.apply and not args.dry_run:", head[-700:])
+
+
 class ScheduleMainTest(unittest.TestCase):
     """main() の流れ。取得・通知・保存先はすべて差し替え（本番アクセスなし）。"""
 
@@ -137,6 +192,16 @@ class ScheduleMainTest(unittest.TestCase):
         rc, calls, state = self._run([(1, "CDP not ready", False), (0, "", False)])
         self.assertEqual((rc, calls["fetch"], calls["post"]), (0, 2, 0))
         self.assertEqual(state["status"], "ok")
+
+    def test_red_at_is_kept_then_closed_by_next_success(self):
+        _, _, state = self._run([(1, "x", False), (1, "x", False)])
+        self.assertEqual(state["red_at"], state["updated_at"])
+        last_month = {**state, "date": "2098-12-24", "red_at": "2098-12-24T09:00:00+09:00"}
+        with mock.patch.object(ts, "history_after", return_value=ts.datetime(2099, 1, 24, 8, 30, tzinfo=ts.JST)):
+            rc, calls, state = self._run([(0, "", False)], state=last_month)
+        self.assertEqual((rc, calls["post"], state["red_at"]), (0, 1, None))
+        self.assertEqual(state["vpass"]["status"], "success")  # Vpass の記録で 🟢 済みの印を消さない
+        self.assertIn("recovered_at", state)
 
     def test_auth_wait_stops_without_retry(self):
         rc, calls, state = self._run([(1, "Gmail から Tサイト OTP を取得できませんでした", False)])
