@@ -17,6 +17,7 @@ import {
 import {
   parseAiUsage,
   viewRows,
+  unreadText,
 } from "@/lib/aiUsage";
 import changesData from "@/data/agentTeamChanges.json";
 import {
@@ -678,6 +679,7 @@ export async function loadKpi() {
       const rows = viewRows(p, now);
       const failed = rows.filter((r) => r.used_percent == null).length;
       const stale = rows.filter((r) => r.used_percent != null && r.stale).length;
+      const unread = unreadText(rows);
       const main: Record<string, string> = { claude: "weekly", codex: "weekly", cursor: "monthly" };
       const mains = rows.filter((r) => main[r.agent] === r.window && r.used_percent != null);
       // 上限に当たった回数（Claude Code・直近7日・metrics ai_usage_limit_hits＝scripts/jarvis_ai_usage_weekly.py）。新カードにせずここへ足す
@@ -698,7 +700,7 @@ export async function loadKpi() {
         unit: "枠",
         better: "down",
         goal: 0,
-        detail: `今の使用率: ${mains.map((r) => `${r.agent_label} ${Math.round(r.used_percent as number)}%${r.stale ? "（古い）" : ""}`).join("・")}。${hitText}`,
+        detail: `${unread ? `${unread}。` : ""}今の使用率: ${mains.map((r) => `${r.agent_label} ${Math.round(r.used_percent as number)}%${r.stale ? "（古い）" : ""}`).join("・")}。${hitText}`,
         issue: typeof hitNow === "number" && hitNow > 0 ? `使用量の上限に当たった ${hitNow}回（直近7日・目標 0）` : null,
         target: "取得失敗・古い値 0。使用率とペースは AI 使用量の画面の判断どおり",
         state: failed + stale === 0 ? "ok" : "behind",

@@ -186,5 +186,40 @@ class CursorTokenExpiryTest(unittest.TestCase):
     def test_unreadable_token_is_expiring(self):
         self.assertTrue(c._cursor_token_expiring("opaque-token", now=1000))
 
+
+class CursorFallbackTest(unittest.TestCase):
+    """2026-12-27: cursor-agent のログインが消え、月枠が丸ごと「読めない」になった件。"""
+    SEEN = 1798243211  # 2026-12-26T09:00:11+09:00
+    STATE = {"total_pct_used": 84.0, "auto_fetched_at": "2026-12-26T09:00:11+0900", "billing_cycle_end": "2027-01-06"}
+
+    @staticmethod
+    def _logged_out():
+        raise RuntimeError("キーチェーンに Cursor ログインなし")
+
+    def _read(self, state, now, live=None):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "s.json")
+            with open(p, "w") as fh:
+                json.dump(state, fh)
+            return c.read_cursor_monthly(now, live=live or self._logged_out, path=p)
+
+    def test_live_wins(self):
+        out = self._read(self.STATE, self.SEEN + 60, live=lambda: {"used_percent": 10, "resets_at_ts": 1})
+        self.assertEqual((out["monthly"]["used_percent"], out["age_min"], "live_error" in out), (10, 0, False))
+
+    def test_falls_back_with_age_and_reason(self):
+        now = self.SEEN + 40 * 3600
+        out = self._read(self.STATE, now)
+        self.assertEqual((out["monthly"]["used_percent"], out["age_min"]), (84.0, 2400))
+        text = c.render({"cursor": out}, now)
+        self.assertIn("割り振りに使えない", text)
+        self.assertIn("ログインなし", text)
+
+    def test_no_usable_record_keeps_error(self):
+        for state, now in ((self.STATE, self.SEEN + 12 * 86400),  # 請求月が替わった後
+                           ({k: v for k, v in self.STATE.items() if k != "total_pct_used"}, self.SEEN + 60), ([], self.SEEN)):
+            with self.assertRaisesRegex(RuntimeError, "ログインなし"):
+                self._read(state, now)
+
 if __name__ == "__main__":
     unittest.main()

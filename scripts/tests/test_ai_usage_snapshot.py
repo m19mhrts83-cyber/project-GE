@@ -107,5 +107,21 @@ class SetClaudeTests(unittest.TestCase):
             self.assertEqual(out["age_min"], 0)
 
 
+class CursorFallbackRowTest(unittest.TestCase):
+    def test_fallback_row_is_stale_and_still_alerts_login(self):
+        import jarvis_ai_usage_watch as w
+        r = raw()
+        r["cursor"] = {"monthly": {"used_percent": 84.0, "resets_at_ts": None, "message": None}, "age_min": 2400,
+                       "live_error": "RuntimeError: ログインなし"}
+        rep = s.build(r, {}, NOW)
+        cur = next(x for x in rep["rows"] if x["agent"] == "cursor")
+        self.assertEqual((cur["used_percent"], cur["stale"], cur["resets_at"]), (84.0, True, None))
+        self.assertIn("ログインなし", cur["note"])
+        self.assertEqual(verdict(rep, "cursor")["level"], "unknown")
+        self.assertNotIn("cursor.monthly", rep["history"])  # 控えの値は月の最大値に混ぜない
+        a = [x for x in w.judge_live(rep["rows"], NOW) if x["agent"] == "cursor"]
+        self.assertEqual([(x["key"], x["cmd"]) for x in a], [("fetch:cursor", "cursor-agent login")])
+
+
 if __name__ == "__main__":
     unittest.main()
