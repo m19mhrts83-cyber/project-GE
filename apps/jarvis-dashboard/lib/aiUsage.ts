@@ -102,6 +102,18 @@ export function ageText(ageMin: number | null): string {
   return `${Math.floor(ageMin / 1440)}日前`;
 }
 
+/** 読めない・古い枠を名指しする1文（KPI カード用）。無ければ空文字 */
+export function unreadText(rows: AiUsageRowView[]): string {
+  const bad = rows.filter((r) => r.used_percent == null || r.stale);
+  if (!bad.length) return "";
+  return `読めない・古い枠: ${bad
+    .map((r) => {
+      const what = r.used_percent == null ? "読めない" : `${r.label} ${Math.round(r.used_percent)}%（${ageText(r.ageMin)}の値）`;
+      return `${r.agent_label} ${what}${r.note ? `｜${r.note}` : ""}`;
+    })
+    .join("・")}`;
+}
+
 export function historyRows(p: AiUsagePayload, key: string, nowMs: number) {
   return (p.history[key] || [])
     .map((e) => ({ ...e, closed: Date.parse(e.resets_at) <= nowMs }))

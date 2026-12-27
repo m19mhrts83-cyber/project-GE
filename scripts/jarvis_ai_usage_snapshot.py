@@ -76,7 +76,7 @@ def collect(now: float) -> dict[str, Any]:
     return {
         "claude": cli._safe(lambda: read_claude_all(now, live=cli.fetch_claude_live)),
         "codex": cli._safe(lambda: cli.read_codex(now, live=cli.fetch_codex_live)),
-        "cursor": cli._safe(lambda: {"monthly": cli.read_cursor(), "age_min": 0}),
+        "cursor": cli._safe(lambda: cli.read_cursor_monthly(now)),
         "antigravity": cli._safe(cli.read_antigravity),
     }
 
@@ -176,10 +176,10 @@ def normalize(raw: dict[str, Any], now: float) -> list[dict[str, Any]]:
                 g = short.get(b.get("group"), b.get("group") or "")
                 add(agent, f"{b.get('window')}:{g}", f"{g} {WINDOW_LABEL.get(b.get('window'), b.get('window'))}", b, v.get("age_min", 0))
             continue
-        if "monthly" in v:
-            add(agent, "monthly", "月枠", v["monthly"], v.get("age_min", 0), v["monthly"].get("message"))
-            continue
         note = f"直接読めず手元の記録（{v['live_error']}）" if v.get("live_error") else None
+        if "monthly" in v:
+            add(agent, "monthly", "月枠", v["monthly"], v.get("age_min", 0), note or v["monthly"].get("message"))
+            continue
         for key in ("five_hour", "weekly"):
             if key in v:
                 add(agent, key, WINDOW_LABEL[key], v[key], v.get("age_min"), note)

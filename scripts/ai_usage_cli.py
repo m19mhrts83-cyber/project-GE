@@ -62,7 +62,8 @@ def window_text(label, w, now, age_min):
 
 
 RECORD_HINT = {"claude": "手元の記録は画面つきの Claude を使った時などにしか増えない",
-               "codex": "手元の記録は Codex を使った時にしか増えない"}
+               "codex": "手元の記録は Codex を使った時にしか増えない",
+               "cursor": "手元の記録は土曜の Chrome 取得でしか増えない"}
 
 
 def line_text(name, windows, now, age_min, live_error=None):
@@ -449,6 +450,41 @@ def read_cursor():
         return call(tok2)
 
 
+# 週1（土曜）の Chrome 取得（scripts/jarvis_cursor_usage_fetch.py）が残す％。ログイン切れの時の控え
+CURSOR_WEB_STATE = os.path.expanduser(
+    os.environ.get("JARVIS_CURSOR_USAGE_STATE") or "~/git-repos/.jarvis_state/cursor_usage_watch.json")
+
+
+def read_cursor_monthly(now, live=None, path=None):
+    """live（既定 read_cursor）で直接読む。失敗したら Chrome 取得の最後の値＋測った時刻＋理由（claude・codex と同じ形）。"""
+    try:
+        return {"monthly": (live or read_cursor)(), "age_min": 0}
+    except Exception as e:
+        saved = _read_cursor_web(now, path or CURSOR_WEB_STATE)
+        if saved is None:
+            raise
+        saved["live_error"] = _short_error(e)
+        return saved
+
+
+def _read_cursor_web(now, path):
+    """同じ請求月の中で測った値だけ返す。無い・読めない・月が替わった後は None。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        pct = float(d["total_pct_used"])
+        seen = datetime.datetime.strptime(d["auto_fetched_at"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+        end = datetime.date.fromisoformat(d["billing_cycle_end"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    jst = datetime.timezone(datetime.timedelta(hours=9))
+    if seen > now or datetime.datetime.fromtimestamp(now, jst).date() >= end:
+        return None
+    # 控えの回復は日付だけで時刻が無い。推測の時刻を入れず None にする（履歴の枠の名前にも使わせない）
+    return {"monthly": {"used_percent": pct, "resets_at_ts": None, "message": None},
+            "age_min": round((now - seen) / 60)}
+
+
 # ---- Antigravity: `agy -p /usage --output-format json` ----
 def read_antigravity():
     env = dict(os.environ, AGY_CLI_DISABLE_AUTO_UPDATE="true")
@@ -497,7 +533,7 @@ def render(out, now):
             lines.append(f"{'antigr':7} " + (" / ".join(parts) if parts else "枠情報なし"))
         elif "monthly" in v:
             m = v["monthly"]
-            lines.append(line_text(name, [("月枠", m)], now, v.get("age_min", 0)))
+            lines.append(line_text(name, [("月枠", m)], now, v.get("age_min", 0), v.get("live_error")))
         elif v.get("limited") and "five_hour" not in v:
             lines.append(f"{name:7} 制限中（エラー記録・回復目安 {v['limit_error'].get('retry') or '不明'}）"
                          f" ※{fmt_age(v.get('age_min'))}の記録")
@@ -515,7 +551,7 @@ def main(argv):
     out = {}
     out["claude"] = _safe(lambda: read_claude(now, live=fetch_claude_live))
     out["codex"] = _safe(lambda: read_codex(now, live=fetch_codex_live))
-    out["cursor"] = _safe(lambda: {"monthly": read_cursor(), "age_min": 0})
+    out["cursor"] = _safe(lambda: read_cursor_monthly(now))
     out["antigravity"] = _safe(read_antigravity)
     if "--json" in argv:
         print(json.dumps(out, ensure_ascii=False, indent=2))

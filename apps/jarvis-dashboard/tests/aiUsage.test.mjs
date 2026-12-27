@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseAiUsage, viewRows, viewVerdicts, ageText, historyRows } from '../lib/aiUsage.ts';
+import { parseAiUsage, viewRows, viewVerdicts, ageText, historyRows, unreadText } from '../lib/aiUsage.ts';
 
 const NOW = Date.parse('2026-11-22T13:30:00Z');
 const payload = (observedAt, resetsAt = '2026-11-24T22:00:00Z') => JSON.stringify({
@@ -63,4 +63,12 @@ test('月額はエージェントの道具と基盤に分ける。知らない i
   assert.equal(r.baseTotal, 2052);
   assert.equal(r.total, 21220);
   assert.deepEqual(r.base.map((s) => s.id), ['typeless', 'new_thing']);
+});
+
+test('読めない・古い枠を名指しする。無ければ空文字', () => {
+  const base = { agent: 'cursor', agent_label: 'Cursor', window: 'monthly', label: '月枠', resets_at: null, resetPassed: false };
+  const fresh = { ...base, used_percent: 84, stale: false, ageMin: 5 };
+  assert.equal(unreadText([fresh]), '');
+  assert.equal(unreadText([fresh, { ...base, used_percent: null, stale: true, ageMin: null, note: 'ログインなし' }]), '読めない・古い枠: Cursor 読めない｜ログインなし');
+  assert.equal(unreadText([{ ...base, used_percent: 84, stale: true, ageMin: 2520 }]), '読めない・古い枠: Cursor 月枠 84%（42時間前の値）');
 });
