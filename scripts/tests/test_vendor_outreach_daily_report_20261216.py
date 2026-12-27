@@ -62,7 +62,7 @@ class DailyReport(unittest.TestCase):
         t = rpt.slack_text(self.rep())
         self.assertLessEqual(len(t.splitlines()), 5)
         self.assertNotIn("架空", t)
-        self.assertIn("電話の記録は未整備", t)
+        self.assertIn("持ち越し 1社＝新規", t)  # 電話の注記は PDF 側（12/27 から5行目は持ち越しの内訳）
 
     def test_html_has_phone_placeholder_and_sections(self):
         h = rpt.render_html(self.rep())
