@@ -1,53 +1,114 @@
 #!/usr/bin/env python3
-"""マネーフォワード ME 経由でブルーモ証券の評価額を取得する。
+"""マネーフォワード ME の口座画面から、ブルーモ証券の評価額（資産総額）を1件読む。
 
-正本ログイン:
-  - 推奨: Playwright storage_state（一度 --save-session で Google ログイン）
-  - 任意: MONEYFORWARD_EMAIL / MONEYFORWARD_PASSWORD（ID+パスワード方式のとき）
+何をする物か
+------------
+保存済みのログイン（専用ブラウザプロファイル）で口座画面を開き、「資産総額」の円を読む。
+マネーフォワードの記録・口座は書き換えない。読むだけ。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_mf_bloomo_balance.py --save-session
-  ~/selenium_env/venv/bin/python scripts/jarvis_mf_bloomo_balance.py --json --headless
+使い方
+------
+  cd <リポ> && set -a && source .env.jarvis_private && set +a
+  PY=~/selenium_env/venv/bin/python   # playwright の入った Python
+  $PY scripts/jarvis_mf_bloomo_balance.py --save-session   # 初回・期限切れ時。開いた画面で人がログインする
+  $PY scripts/jarvis_mf_bloomo_balance.py --json           # 評価額を JSON 1行で
+  $PY scripts/jarvis_mf_bloomo_balance.py --json --save-debug  # 読めた画面の画像と HTML も残す
+  $PY scripts/jarvis_mf_bloomo_balance.py --json --dry-run # ブラウザを開かず、出力の形だけ見る（金額は 0 固定）
+
+呼び出し元: scripts/jarvis_portfolio_weekly.py・jarvis_zaim_bloomo_weekly.py（--headless --json）、
+jarvis_purchase_asset_evidence.py（--save-debug --json）。
+
+出力:
+- 標準出力の最後の行に {"status": "ok", "value_jpy": …, "note": "url=…", "parser_mode": …, "source": "moneyforward"}。
+  失敗は {"status": "error", "reason": …}、ログインの用意が無い時は {"status": "skipped", "reason": …}。
+- 終了コード: 0=読めた・skipped・--dry-run／1=ログインや画面の読取に失敗
+- 失敗した時と --save-debug の時は、画面の画像と HTML を MONEYFORWARD_DEBUG_DIR に残す。
+- 残高と口座の URL が入るので、出力も画像も公開の場所へ貼らない。
+
+設定（環境変数。無ければ .env.jarvis_private から同じ名前を読む。見本は config/jarvis_mf_bloomo_balance.example.env）
+--------------------------------------------------------------------------------------------------------------
+すべて任意。
+- MONEYFORWARD_EMAIL             ログインするアカウントのメール（アカウント選択の画面で押す相手）。
+                                 MONEYFORWARD_USERNAME でも可
+- MONEYFORWARD_PASSWORD          ID＋パスワード方式の時だけ（秘密。画面にもログにも出さない）
+- MONEYFORWARD_BLOOMO_SHOW_URL   口座の詳細画面の URL。無ければ口座一覧から名前で開く
+- MONEYFORWARD_BLOOMO_LINK_TEXT  口座一覧で押すリンクの文字（既定 ブルーモ証券）
+- MONEYFORWARD_BROWSER_PROFILE   専用プロファイルの置き場（既定 リポ直下 .jarvis_state/mf_me_browser_profile）
+- MONEYFORWARD_STORAGE_STATE     ログイン状態の JSON（既定 リポ直下 .jarvis_state/mf_me_storage_state.json）
+- MONEYFORWARD_DEBUG_DIR         画像と HTML の置き場（既定 リポ直下 .jarvis_state/mf_bloomo_debug）。
+                                 618 の証拠スクショは既定の場所を読むので、618 を使う Mac では変えない
+- MONEYFORWARD_BROWSER_CHANNEL   使うブラウザ（既定 chrome。chromium で Playwright 付属の物）
+- MONEYFORWARD_HEADLESS          1 で画面なし（既定は画面あり）
+プロファイルとログイン状態は鍵と同じ扱い。リポにも共有フォルダにも置かない。
+
+画面（headless）:
+- 取得は既定で画面あり。以前、画面なしがマネーフォワードに拒否（403）されたため。
+  --headless は呼び出し元との互換で受け取るだけで、画面なしにはしない。
+- 画面なしを試す時は MONEYFORWARD_HEADLESS=1。2026-12-28 に、未ログインのログイン画面までは
+  画面なしで開けると確認した。ログイン後の残高画面はまだ確かめていない。
+- --save-session は人がログインするので、いつも画面あり。
+- パスワード再入力・パスキー・2段階認証が出たら自動では進まない。
+
+テスト: python -m unittest scripts/tests/test_jarvis_mf_bloomo_balance.py（ネット・画面・ログインなし）
 """
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jarvis_personal_config import personal_value  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[1]
-DEBUG = REPO / ".jarvis_state" / "mf_bloomo_debug"
-DEFAULT_STATE = REPO / ".jarvis_state" / "mf_me_storage_state.json"
-DEFAULT_PROFILE = REPO / ".jarvis_state" / "mf_me_browser_profile"
+STATE_ROOT = REPO / ".jarvis_state"
+DEFAULT_DEBUG = STATE_ROOT / "mf_bloomo_debug"
+DEFAULT_STATE = STATE_ROOT / "mf_me_storage_state.json"
+DEFAULT_PROFILE = STATE_ROOT / "mf_me_browser_profile"
+DEFAULT_LINK_TEXT = "ブルーモ証券"
 ACCOUNTS_URL = "https://moneyforward.com/accounts"
 SIGN_IN = "https://id.moneyforward.com/sign_in"
 
 
+def setting(key: str, default: str = "") -> str:
+    """環境変数 → .env.jarvis_private → 既定。空白だけの値は未設定とみなす。"""
+    return personal_value(key).strip() or default
+
+
+def _path_setting(key: str, default: Path) -> Path:
+    raw = setting(key)
+    return Path(raw).expanduser() if raw else default
+
+
 def state_path() -> Path:
-    raw = (os.environ.get("MONEYFORWARD_STORAGE_STATE") or "").strip()
-    return Path(raw).expanduser() if raw else DEFAULT_STATE
+    return _path_setting("MONEYFORWARD_STORAGE_STATE", DEFAULT_STATE)
 
 
 def profile_path() -> Path:
-    raw = (os.environ.get("MONEYFORWARD_BROWSER_PROFILE") or "").strip()
-    return Path(raw).expanduser() if raw else DEFAULT_PROFILE
+    return _path_setting("MONEYFORWARD_BROWSER_PROFILE", DEFAULT_PROFILE)
+
+
+def debug_dir() -> Path:
+    return _path_setting("MONEYFORWARD_DEBUG_DIR", DEFAULT_DEBUG)
 
 
 def show_url() -> str:
-    return (os.environ.get("MONEYFORWARD_BLOOMO_SHOW_URL") or "").strip()
+    return setting("MONEYFORWARD_BLOOMO_SHOW_URL")
+
+
+def link_text() -> str:
+    return setting("MONEYFORWARD_BLOOMO_LINK_TEXT", DEFAULT_LINK_TEXT)
+
+
+def headless_opt_in() -> bool:
+    return setting("MONEYFORWARD_HEADLESS").lower() in ("1", "true", "yes", "on")
 
 
 def creds() -> tuple[str, str]:
-    email = (
-        os.environ.get("MONEYFORWARD_EMAIL")
-        or os.environ.get("MONEYFORWARD_USERNAME")
-        or ""
-    ).strip()
-    password = (os.environ.get("MONEYFORWARD_PASSWORD") or "").strip()
-    return email, password
+    email = setting("MONEYFORWARD_EMAIL") or setting("MONEYFORWARD_USERNAME")
+    return email, setting("MONEYFORWARD_PASSWORD")
 
 
 def parse_yen(text: str) -> int | None:
@@ -62,9 +123,10 @@ def parse_yen(text: str) -> int | None:
 
 
 def save_debug(page, tag: str) -> None:
-    DEBUG.mkdir(parents=True, exist_ok=True)
-    (DEBUG / f"{tag}.html").write_text(page.content(), encoding="utf-8")
-    page.screenshot(path=str(DEBUG / f"{tag}.png"), full_page=True)
+    out = debug_dir()
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"{tag}.html").write_text(page.content(), encoding="utf-8")
+    page.screenshot(path=str(out / f"{tag}.png"), full_page=True)
 
 
 def login_with_password(page, email: str, password: str) -> None:
@@ -136,7 +198,7 @@ def fetch_bloomo_value(page) -> tuple[int, str]:
         page.goto(target, wait_until="domcontentloaded", timeout=60000)
     else:
         ensure_logged_in(page)
-        link = page.locator('a:has-text("ブルーモ証券")').first
+        link = page.locator("a").filter(has_text=link_text()).first
         link.click(timeout=15000)
         page.wait_for_timeout(1500)
     page.wait_for_timeout(1000)
@@ -151,7 +213,7 @@ def fetch_bloomo_value(page) -> tuple[int, str]:
             title = ""
         if is_maintenance_page(title, body):
             raise RuntimeError("マネーフォワードがメンテナンス中（時間をおいて再実行）")
-        raise RuntimeError("ブルーモ資産総額が見つかりません（mf_bloomo_debug を確認）")
+        raise RuntimeError("ブルーモ資産総額が見つかりません（MONEYFORWARD_DEBUG_DIR の bloomo_fail を確認）")
     if "/accounts/show/" in page.url:
         print(f"# MONEYFORWARD_BLOOMO_SHOW_URL={page.url}", file=sys.stderr)
     return value, note
@@ -220,8 +282,8 @@ def _advance_login(page, email: str) -> bool:
 
 def browser_channel() -> str | None:
     """Google OAuth 用。既定は実 Chrome（Playwright Chromium は Google に拒否されやすい）。"""
-    raw = (os.environ.get("MONEYFORWARD_BROWSER_CHANNEL") or "chrome").strip().lower()
-    if raw in ("", "chromium", "none", "0"):
+    raw = setting("MONEYFORWARD_BROWSER_CHANNEL", "chrome").lower()
+    if raw in ("chromium", "none", "0"):
         return None
     return raw  # chrome / chrome-beta / msedge 等
 
@@ -237,7 +299,7 @@ def cmd_save_session(*, headless: bool, wait_sec: int = 300) -> int:
     ch = browser_channel()
     print(
         f"{'Google Chrome' if ch == 'chrome' else 'ブラウザ'} が開きます。"
-        " 表示ウィンドウで Google（m19m.hrts83@gmail.com）→ マネーフォワード にログインし、"
+        " 表示ウィンドウで Google（MONEYFORWARD_EMAIL のアカウント）→ マネーフォワード にログインし、"
         f"口座一覧が出るまで待ってください（最大 {wait_sec} 秒）。",
         flush=True,
     )
@@ -296,11 +358,18 @@ def cmd_save_session(*, headless: bool, wait_sec: int = 300) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--json", action="store_true")
-    ap.add_argument("--headless", action="store_true")
-    ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--save-debug", action="store_true")
+    ap = argparse.ArgumentParser(
+        description="マネーフォワード ME からブルーモ証券の評価額を1件読む（読むだけ）",
+        epilog="設定は config/jarvis_mf_bloomo_balance.example.env とファイル先頭の説明を参照",
+    )
+    ap.add_argument("--json", action="store_true", help="結果を JSON 1行で出す")
+    ap.add_argument(
+        "--headless",
+        action="store_true",
+        help="互換用。画面なしにはしない（画面なしは MONEYFORWARD_HEADLESS=1）",
+    )
+    ap.add_argument("--dry-run", action="store_true", help="ブラウザを開かず出力の形だけ見る")
+    ap.add_argument("--save-debug", action="store_true", help="読めた画面の画像と HTML も残す")
     ap.add_argument(
         "--save-session",
         action="store_true",
@@ -345,13 +414,14 @@ def main() -> int:
     value: int | None = None
     note = ""
     ch = browser_channel()
-    # MF は headless（Chromium/Chrome とも）を Forbidden にするため、取得は常に headed。
-    if args.headless:
+    # MF が headless を Forbidden にしたことがあるため、既定は headed。画面なしは設定で明示した時だけ。
+    effective_headless = headless_opt_in()
+    if args.headless and not effective_headless:
         print(
-            "# note: MoneyForward 取得は headed 強制（--headless は無視・403回避）",
+            "# note: MoneyForward 取得は headed 強制（--headless は無視・403回避。"
+            "画面なしを試すなら MONEYFORWARD_HEADLESS=1）",
             file=sys.stderr,
         )
-    effective_headless = False
     # 永続プロファイルが正（storage_state だけでは Google セッションが足りないことが多い）
     with sync_playwright() as p:
         if use_profile:
