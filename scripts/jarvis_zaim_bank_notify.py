@@ -1,16 +1,56 @@
 #!/usr/bin/env python3
-"""
-Zaim 銀行連携の失敗・残留 stale を Todoist に起票（要Jarvis連携）。
+"""Zaim 銀行連携の失敗・残留 stale を Todoist に起票する（要Jarvis連携）。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_bank_notify.py
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_bank_notify.py --dry-run
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_bank_notify.py --reason otp_required --accounts '★MUFG(アパート経営)'
+何をする物か
+------------
+jarvis_zaim_bank_sync_check.py が残した stale（更新が止まっている口座）の一覧か、呼び出し元が渡した
+理由（--reason）をもとに、Todoist のタスクを1件作る。作成は jarvis_todoist_api.py create-task に任せる。
+同じ理由・同じ口座の組は、設定した日数のあいだ作り直さない。
+**--dry-run を付けないと、実際に Todoist へタスクが入る。**
+
+使い方
+------
+  cd <リポ> && set -a && source .env.jarvis_private && set +a
+  $PY scripts/jarvis_zaim_bank_notify.py --dry-run     # 起票する内容だけ表示（起票も記録もしない）
+  $PY scripts/jarvis_zaim_bank_notify.py               # stale があれば起票
+  $PY scripts/jarvis_zaim_bank_notify.py --reason otp_required --accounts '<口座の表示名>'
+  （$PY は PyYAML を入れた Python。Mac では $HOME/selenium_env/venv/bin/python）
+
+呼び出し元: launchd/zaim_bank_sync_friday_runner.sh（引数なし）と jarvis_zaim_reconnect.py（--reason だけ）。
+
+入力:
+- <状態フォルダ>/zaim_bank_sync.json  stale の一覧と summary（読むだけ）
+- <状態フォルダ>/zaim_bank_auto.json  前回起票した記録（last_todoist）
+- --reason   session_expired / otp_required / stale_persist / update_failed。無ければ stale がある時だけ stale_persist
+- --accounts カンマ区切りの口座の表示名。無ければ stale の先頭5件
+- --force    重複の抑止と todoist_notify.enabled: false を無視する
+
+出力:
+- 標準出力に JSON。起票した時は Todoist のタスク1件と、zaim_bank_auto.json の last_todoist（他の項目は残す）。
+- 終了コード: 0=起票した・--dry-run・起票不要（skipped に理由）／それ以外=create-task の終了コード（記録は書かない）
+
+設定（すべて省略可。見本は config/jarvis_zaim_bank_notify.example.env）
+----------------------------------------------------------------------
+- 起票先は口座の YAML の todoist_notify: enabled／lane（レーン）／label（追加ラベル）／dedupe_days（日数）
+- JARVIS_ZAIM_BANK_SYNC_CFG  口座の YAML（既定: <リポ>/config/zaim_bank_sync_watch.yaml）
+- JARVIS_ZAIM_STATE_DIR      状態フォルダ（既定: <リポ>/.jarvis_state）
+  上の2つは jarvis_zaim_bank_sync_manual.py と同じ名前。jarvis_zaim_bank_sync_check.py はまだ既定の場所に
+  固定なので、状態フォルダを変えると stale を見つけられない。普段は変えない。
+- JARVIS_PYTHON_MAC          create-task を動かす Python（環境変数 → .env.jarvis_private。既定:
+                             $HOME/selenium_env/venv/bin/python → それも無ければ今の Python）
+秘密（Todoist のトークン）はここでは読まない。jarvis_todoist_api.py が自分で読む。OTP の値も扱わない。
+
+画面（headless）:
+- このスクリプトはブラウザも Selenium も使わない（パスの selenium_env は共用の Python 環境の名前）。
+  画面なし・ロック中でも動き、切り替えの設定は要らない。
+
+テスト: python -m unittest scripts/tests/test_jarvis_zaim_bank_notify.py（起票・ネット・ブラウザなし）
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from datetime import datetime, timedelta
@@ -22,12 +62,29 @@ import yaml
 
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
-CFG_PATH = REPO / "config" / "zaim_bank_sync_watch.yaml"
-BANK_STATE = REPO / ".jarvis_state" / "zaim_bank_sync.json"
-AUTO_STATE = REPO / ".jarvis_state" / "zaim_bank_auto.json"
-PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
-if not PY.is_file():
-    PY = Path(sys.executable)
+
+
+def _env_path(name: str, default: Path) -> Path:
+    raw = (os.environ.get(name) or "").strip()
+    return Path(raw).expanduser() if raw else default
+
+
+CFG_PATH = _env_path("JARVIS_ZAIM_BANK_SYNC_CFG", REPO / "config" / "zaim_bank_sync_watch.yaml")
+STATE_DIR = _env_path("JARVIS_ZAIM_STATE_DIR", REPO / ".jarvis_state")
+BANK_STATE = STATE_DIR / "zaim_bank_sync.json"
+AUTO_STATE = STATE_DIR / "zaim_bank_auto.json"
+
+
+def task_python() -> str:
+    """create-task を動かす Python。JARVIS_PYTHON_MAC → ホーム直下の既定 → 今の Python の順。"""
+    try:
+        from jarvis_personal_config import personal_value
+
+        raw = personal_value("JARVIS_PYTHON_MAC").strip()
+    except (ImportError, ValueError):  # 設定ファイルを読めない時は環境変数だけ見る
+        raw = (os.environ.get("JARVIS_PYTHON_MAC") or "").strip()
+    py = Path(raw).expanduser() if raw else Path.home() / "selenium_env" / "venv" / "bin" / "python"
+    return str(py) if py.is_file() else sys.executable
 
 
 def now_iso() -> str:
@@ -67,7 +124,9 @@ def should_skip_dedupe(auto: dict[str, Any], fingerprint: str, days: int) -> boo
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(
+        description="Zaim 銀行連携の要対応を Todoist に起票する（--dry-run なしは実際に起票）"
+    )
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument(
         "--reason",
@@ -132,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     cmd = [
-        str(PY),
+        task_python(),
         str(REPO / "scripts" / "jarvis_todoist_api.py"),
         "create-task",
         "--lane",
