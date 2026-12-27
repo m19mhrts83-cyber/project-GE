@@ -11,6 +11,8 @@ on:
       - "line_unofficial_poc/**"
       - "docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/tests/**"
       - "launchd/jarvis_todoist_318_runner.sh"
+      - "launchd/com.matsunoma.jarvis.meeting-auto.plist.template"
+      - "launchd/install_meeting_auto_launchd.sh"
       - "launchd/openchat_md_db_sync_runner.sh"
       - "launchd/westudy_gdrive_archive_runner.sh"
       - "launchd/westudy_html_backup_runner.sh"
