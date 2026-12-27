@@ -46,6 +46,24 @@ PostgRESTの返す行を元データと照合してからbatchごとにcheckpoin
 
 クラウド側は成功したdaily_observationsを上書きさせず、immutableの資料/数値/試行は変更を拒否する。戻り値がSQLiteと異なればmirror_evidence_conflictとしてcheckpointを進めない。勝手な修復はせず、人に照会する。今日の暫定断面は全試行だけを先に保存し、当日成功行が早期に凍らないよう、観測行は定時のfinal後に送る。過去の暫定記録は初回copyへ含める。
 
+## 毎朝の件数照合（KPI「写しの件数の一致」）
+
+日次の送信のあと、24表それぞれについて「手元の送る対象の行数」と「本番の行数（RESTの正確な件数）」を突き合わせる。結果は本番の `source_policies` の `value-pipeline` 行にある `measurements.mirror_equal`（value・observed_at）だけに書き、KPIのビューがそれを読む。表・ビュー・権限は変えない。
+
+- 一致（1）: 直前の送信が成功し、24表とも同数。中身の照合は送信のたびに戻り値のハッシュで済んでいる。
+- 不一致（0）: どれかの表の行数が違う、または直前の送信が失敗した（更新が届いていない恐れがあるので、同数でも一致としない）。違った表の名前は日次の要約に出る。
+- 測れず: 件数が読めない時は何も書かない。前回の値が36時間で古くなり、KPIは🔴になる。
+- `value-pipeline` 行は本番だけにあるKPIの設定なので、件数から除く。書く時は読んだ時の中身と同じ場合だけ更新し、段や合格線の同時編集を上書きしない。
+- 対象は日次の24表。全社のふるい（screen_*）は別の仕事の写しなので含めない。
+
+手で確かめる時（`--apply` なしは読むだけ。付けるとKPIの実測として記録する）:
+
+```sh
+PYTHONPATH=. python -m stock_fx_backtest.earnings.mirror reconcile \
+  --config "$HOME/.jarvis_state/earnings_db/daily_sources.private.json" \
+  --out "$HOME/.jarvis_reports/earnings_db/mirror-reconcile.json"
+```
+
 ## 土曜の断面と後日の株価
 
 `earnings.snapshot_outcomes` は採点時点の入力/結果/状態/出所/版と、**その時点までに取得済み**だった最新終値、7/30/90暦日後以降の最初の観測終値を返す。後から取り込んだ過去株価を基準値にしない。期間は暦日で、未到来・欠損はoutcome_statusで保留。除外会社は出さず、物差しはcompany_role=benchmarkで区別する。
