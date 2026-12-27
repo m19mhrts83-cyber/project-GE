@@ -1,10 +1,13 @@
 /**
- * 物件の星取表（/hoshitori・アイテム607）。
+ * 物件の星取表（KURASHIFT /realestate/hoshitori・アイテム607／652）。判定の正本はここ1か所。
  * 物件の行を正本に、既にある記録（物件の行・判断履歴・仲介とのメール・融資の記録）から毎回組み立てる派生表示。
  * 表は持たない。ここは純関数だけ（読むのは hoshitoriLoad.ts、書くのは scripts/jarvis_hoshitori.py）。
+ * Jarvis（ホームの大家業カード・旧 /hoshitori）は /api/re/summary をサーバー側で読むだけで、判定を持たない。
  *
  * 記号: ○証拠あり／△途中・返事待ち・一部不足／×見送り・不可／空＝未着手／？＝証拠不足・記録の食い違い。
  * 証拠の無いセルは○にしない。物件の行の status='viewing' は「見ている」の初期値なので内見とは数えない。
+ * 資料請求の○は出来事（inquiry_sent など）と控え（送信の記録・フォーム送信の記録）だけで付ける。
+ * 物件の行の列 inquiry_sent_at は Grok への依頼時刻が入っている行があるため根拠にしない（列だけなら要確認）。
  */
 
 export type Mark = "ok" | "partial" | "ng" | "none" | "unknown";
@@ -190,12 +193,12 @@ function sentEvidence(d: DealRow, events: EventRow[], messages: MessageRow[]): E
       out.push({ at: str(sj[key]), source: "フォーム", by: str(sj[key.replace("_at", "_by")]) || "—", label, href });
     }
   }
-  const rowAt = d.inquiry_sent_at || str(sj.inquiry_sent_at);
-  if (rowAt && !isHandoffOnly(d)) {
-    out.push({ at: rowAt, source: "物件の行", by: "物件の行", label: "資料請求の送信日", href });
-  }
   return out;
 }
+
+/** 列 inquiry_sent_at だけに送った日がある（出来事・控えが無い）。○の根拠にはしない。 */
+const rowSentAt = (d: DealRow): string | null =>
+  isHandoffOnly(d) ? null : d.inquiry_sent_at || str(sjOf(d).inquiry_sent_at) || null;
 
 function replyEvidence(ids: Set<string>, events: EventRow[], messages: MessageRow[]): Evidence[] {
   const out: Evidence[] = [];
@@ -375,6 +378,11 @@ function buildCard(members: DealRow[], input: HoshitoriInput, now: number): Card
     c.inquiry = cell("unknown", "返事ありなのに、資料請求を送った日が空", [rowEvidence(hasReplyRow || rep, "返事ありの印")]);
   } else if (awaitingRow) {
     c.inquiry = cell("unknown", "返事待ちなのに、資料請求を送った日が空", [rowEvidence(awaitingRow, "返事待ちの印")]);
+  } else if (rows.some(rowSentAt)) {
+    const d = rows.find(rowSentAt)!;
+    c.inquiry = cell("unknown", "送った日は物件の行の列にだけある（出来事・控えが無い）", [
+      { at: rowSentAt(d), source: "物件の行", by: "物件の行", label: "列 inquiry_sent_at", href: dealHref(d.id) },
+    ]);
   } else if (["sending", "draft", "awaiting_first_inquiry"].some((s) => inquiryStatuses.has(s))) {
     c.inquiry = cell("partial", "送る前（下書き・送信待ち）", [rowEvidence(rep, "問合せの状態")]);
   } else if (stage === "inquiry" || stage === "replied" || pastDesk) {
@@ -599,7 +607,8 @@ function scopeOf(members: DealRow[], input: HoshitoriInput): { include: boolean;
   const progressed =
     members.some((d) => sentEvidence(d, events, input.messages).length > 0) ||
     replyEvidence(ids, events, input.messages).length > 0 ||
-    members.some((d) => d.status !== "archived" && ["awaiting_reply", "has_reply"].includes(d.inquiry_status || ""));
+    members.some((d) => d.status !== "archived" && ["awaiting_reply", "has_reply"].includes(d.inquiry_status || "")) ||
+    members.some((d) => d.status !== "archived" && !!rowSentAt(d));
   if (!(owner || recorded || progressed)) return null;
   const distribution = members.every((d) => DISTRIBUTION.test(d.title || ""));
   if (distribution && !owner && !recorded) return { include: false, reason: "配信メール由来の行" };
@@ -630,4 +639,10 @@ export function buildBoard(input: HoshitoriInput, now: number = Date.now()): Boa
   );
   overdue.sort((a, b) => time(b.cell.unknown!.since) - time(a.cell.unknown!.since));
   return { active, passed, excluded, overdue };
+}
+
+/** 1物件（同じ物件の行をまとめた組）の星取。載せる範囲の外でも作る（物件ページの1行用）。無ければ null。 */
+export function cardFor(input: HoshitoriInput, dealId: string, now: number = Date.now()): Card | null {
+  const members = groupDeals(input.deals).find((g) => g.some((d) => d.id === dealId));
+  return members ? buildCard(members, input, now) : null;
 }

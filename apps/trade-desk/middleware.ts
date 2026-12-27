@@ -45,7 +45,9 @@ export async function middleware(request: NextRequest) {
 
   const path = request.nextUrl.pathname;
   const isAuth = path.startsWith("/login") || path.startsWith("/auth");
-  if (!user && !isAuth) {
+  // 大家業の要約は、Jarvis のサーバーが鍵で読む。鍵の確かめは route 側（app/api/re/summary）
+  const isSummaryApi = path === "/api/re/summary";
+  if (!user && !isAuth && !isSummaryApi) {
     const url = request.nextUrl.clone();
     const next = `${request.nextUrl.pathname}${request.nextUrl.search}`;
     url.pathname = "/login";
