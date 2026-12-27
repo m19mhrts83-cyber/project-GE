@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "updated_at": "2026-12-26T02:53:33.130763+00:00",
+  "updated_at": "2026-12-27T02:43:26.580366+00:00",
   "lessons": {
-    "lesson_desc_kamiooya-otoiawase": "ab792c4d84f5493b",
-    "lesson_desc_toiawase_option": "8f7d809dde6aae1b",
+    "lesson_desc_kamiooya-otoiawase": "65e3e80c3d223720",
+    "lesson_desc_toiawase_option": "0f7c6d842630f621",
     "lesson_desc_link": "062d064f62968839",
     "lesson_desc_step0_1": "0f3949b4f3e5c915",
     "lesson_desc_3658": "6c9bf178f0dd8ab5",
@@ -100,7 +100,7 @@
     "lesson_desc_option_shuuzen_listup": "58ef0cd3b7ce459e",
     "lesson_desc_seikomind_1": "dd787be8acffacc1",
     "lesson_desc_mokuhyou_gohubi": "1208ba726400fb3d",
-    "lesson_desc_kamihotel": "29444a792cdc5849",
+    "lesson_desc_kamihotel": "dce2f7604574efba",
     "lesson_desc_planning_simulation": "855223463ee09624",
     "lesson_desc_plan2": "e6b921134224a068",
     "lesson_desc_tahojin_dakaisaku": "d4dddf70d104bdea",
@@ -162,7 +162,7 @@
     "lesson_desc_kuushitu_site": "926854f84245864c",
     "lesson_desc_ukeru_uchikomi": "d04947b58f4218f8",
     "lesson_desc_photogrid": "95f019c15dfc6c51",
-    "lesson_desc_shiroari": "9955405b3e5fbc00",
+    "lesson_desc_shiroari": "0f5c4aebd2f4c073",
     "lesson_desc_option_diy": "16fe49219f97ae11",
     "lesson_desc_shuzen_daikou": "9c7702e0d2aaaf74",
     "lesson_desc_rimawariup": "2d07ef4ec7b1ff25",
@@ -218,9 +218,11 @@
     "lesson_desc_niigata_niigatashi": "f59e58bc71104c5b",
     "lesson_desc_niigata_nishiku": "43fcbb3cc630c4e7",
     "lesson_desc_area_komatsu": "43fcbb3cc630c4e7",
+    "lesson_desc_toyama_namerikawa": "4d2c42de3fa3839d",
     "lesson_desc_oosaka_ibaraki": "df0ff7f6c50f1348",
     "lesson_desc_osaka_fujidera": "df0ff7f6c50f1348",
-    "lesson_desc_osaka_kadoma": "c504e8964b5e5c1a",
+    "lesson_desc_osaka_kadoma": "6911c1852890cde1",
+    "lesson_desc_osaka_sayama": "4d2c42de3fa3839d",
     "lesson_desc_area_kansai_hanwa": "7d97d8c1668810d9",
     "lesson_desc_area_wakayama": "bcf3cbea41cf239d",
     "lesson_desc_himeji-kakogawa": "1be66ae13442207e",
@@ -273,7 +275,7 @@
     "lesson_desc_seikatushuukan6": "22330be85d18090a",
     "lesson_desc_margarine": "04a955f2a3fb8b18",
     "lesson_desc_firstgroupcon": "7d8f50db332225a8",
-    "lesson_desc_lesson-20261129_groupconsulting": "78b337b443e28c3e",
+    "lesson_desc_lesson-20261129_groupconsulting": "56df29fc12b4b57a",
     "lesson_desc_lesson-20261025_groupconsulting": "c2c9c44d89055ad5",
     "lesson_desc_lesson-20260927_groupconsulting": "c5607dbed1458e10",
     "lesson_desc_lesson-20260830_groupconsulting": "4c683a980dc68446",
@@ -285,8 +287,6 @@
     "lesson_desc_lesson-20260222_groupconsulting": "b8678ccbd5f3ab4d",
     "lesson_desc_lesson-20260125_groupconsulting": "170dd31892fe0632",
     "lesson_desc_lesson-20251228_groupconsulting": "a20387dff2338e75",
-    "lesson_desc_lesson-20251123_groupconsulting": "a698b82ad43f4379",
-    "lesson_desc_toyama_namerikawa": "4d2c42de3fa3839d",
-    "lesson_desc_osaka_sayama": "4d2c42de3fa3839d"
+    "lesson_desc_lesson-20251123_groupconsulting": "a698b82ad43f4379"
   }
 }
