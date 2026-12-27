@@ -1,26 +1,60 @@
+/**
+ * 旧 星取表（読むだけで残す・まだ転送しない・アイテム652）。正本は KURASHIFT の /realestate/hoshitori。
+ * 判定は KURASHIFT（apps/trade-desk/lib/hoshitori.ts）だけが持ち、ここは /api/re/summary?view=board を
+ * サーバー側で読んで並べるだけ（鍵は lib/kurashiftSummary.ts・画面には出さない）。
+ */
 import Shell from "@/components/Shell";
-import { createServiceClient } from "@/lib/supabase/admin";
 import { formatJstMmDdHm } from "@/lib/formatJst";
-import { MARK_CHAR, STEPS, buildBoard, type Board, type Card, type Cell, type StepKey } from "@/lib/hoshitori";
-import { loadHoshitori } from "@/lib/hoshitoriLoad";
+import { fetchKurashift, kurashiftHref } from "@/lib/kurashiftSummary";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "星取表｜Jarvis" };
 
-const SHOWN = STEPS.filter((s) => !s.folded);
-const MARK_NAME: Record<Cell["mark"], string> = { ok: "済", partial: "途中・不足", ng: "見送り・不可", none: "未着手", unknown: "要確認" };
-const stepLabel = (k: StepKey) => STEPS.find((s) => s.key === k)!.label;
+/** KURASHIFT から受け取る形（判定はしない） */
+type Mark = "ok" | "partial" | "ng" | "none" | "unknown";
+type StepKey = string;
+type Step = { key: StepKey; label: string; short: string; folded: boolean };
+type Evidence = { at: string | null; source: string; by: string; label: string; href: string; note?: string };
+type Cell = { mark: Mark; reason: string; evidence: Evidence[]; unknown?: { owner: string; since: string; due: string; overdue: boolean } };
+type Card = {
+  id: string;
+  memberIds: string[];
+  title: string;
+  priceMan: number | null;
+  area: { label: string };
+  passed: boolean;
+  cells: Record<StepKey, Cell>;
+  current: StepKey;
+  next: { text: string; owner: string; due: string | null };
+  stops: string[];
+  consultStop: boolean;
+  lastAt: string | null;
+  href: string;
+};
+type Board = {
+  active: Card[];
+  passed: Card[];
+  excluded: { id: string; title: string; reason: string }[];
+  overdue: { card: Card; step: StepKey; cell: Cell }[];
+};
+type BoardView = { steps: Step[]; markChar: Record<Mark, string>; board: Board };
+
+let STEPS: Step[] = [];
+let MARK_CHAR: Record<Mark, string> = { ok: "○", partial: "△", ng: "×", none: "", unknown: "？" };
+let SHOWN: Step[] = [];
+const MARK_NAME: Record<Mark, string> = { ok: "済", partial: "途中・不足", ng: "見送り・不可", none: "未着手", unknown: "要確認" };
+const stepLabel = (k: StepKey) => STEPS.find((s) => s.key === k)?.label || k;
 const price = (n: number | null) => (n == null ? "価格未確認" : `${n.toLocaleString("ja-JP")}万`);
 const md = (iso: string | null) => (iso ? iso.slice(5, 10).replace("-", "/") : "—");
 
 async function load(): Promise<{ board: Board | null; error: string | null }> {
-  const sb = createServiceClient();
-  if (!sb) return { board: null, error: "Supabase が未設定です" };
-  try {
-    return { board: buildBoard(await loadHoshitori(sb)), error: null };
-  } catch (e) {
-    return { board: null, error: e instanceof Error ? e.message : String(e) };
-  }
+  const res = await fetchKurashift<BoardView>("?view=board");
+  if (!res.ok) return { board: null, error: res.error };
+  // 段と記号も KURASHIFT から受け取る（ここに写しを持たない）。中身は全員同じ定数なので、読み込みごとに置き換えてよい
+  STEPS = res.data.steps;
+  MARK_CHAR = res.data.markChar;
+  SHOWN = STEPS.filter((s) => !s.folded);
+  return { board: res.data.board, error: null };
 }
 
 function MarkBadge({ cell }: { cell: Cell }) {
@@ -185,6 +219,11 @@ export default async function HoshitoriPage() {
       <Shell active="/hoshitori">
         <h1>星取表</h1>
         <p className="empty">読み込みに失敗しました（0件ではありません）: {error}</p>
+        <p className="meta">
+          <a href={kurashiftHref("/realestate/hoshitori")} target="_blank" rel="noreferrer">
+            KURASHIFT の星取表を開く →
+          </a>
+        </p>
       </Shell>
     );
   }
@@ -193,6 +232,12 @@ export default async function HoshitoriPage() {
     <Shell active="/hoshitori">
       <div className="hs-page">
         <h1>星取表</h1>
+        <p className="meta">
+          正本は KURASHIFT に移りました（ここは読むだけ）。{" "}
+          <a href={kurashiftHref("/realestate/hoshitori")} target="_blank" rel="noreferrer">
+            KURASHIFT の星取表 →
+          </a>
+        </p>
         <p className="sub">
           物件ごとの進み具合。今ある記録（物件の行・判断履歴・仲介とのメール・融資の記録）から毎回組み立てます。○証拠あり／△途中・不足／×見送り・不可／空欄は未着手／？は証拠不足・食い違い。
         </p>

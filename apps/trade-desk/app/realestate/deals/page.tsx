@@ -1,4 +1,7 @@
 import Shell from "@/components/Shell";
+import { cardFor } from "@/lib/hoshitori";
+import { loadHoshitoriForDeal } from "@/lib/hoshitoriLoad";
+import { starRow, type StarRow } from "@/lib/hoshitoriSummary";
 import EnqueueJobButton from "@/components/EnqueueJobButton";
 import DealsDrawerHost from "@/components/DealsDrawerHost";
 import DealsListTable, { type DealsListRow } from "@/components/DealsListTable";
@@ -108,6 +111,16 @@ export default async function RealEstateDealsPage({
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  // 物件ページの星取1行（判定は lib/hoshitori.ts。読めなければ undefined＝「読めませんでした」と出す）
+  let hoshitoriRow: StarRow | null | undefined = null;
+  if (highlightDeal) {
+    try {
+      const card = cardFor(await loadHoshitoriForDeal(supabase, highlightDeal), highlightDeal);
+      hoshitoriRow = card ? starRow(card) : null;
+    } catch {
+      hoshitoriRow = undefined;
+    }
+  }
 
   const DEAL_COLUMNS =
     "id, title, status, source, area, structure, price_man, yield_pct, match_score, created_at, updated_at, stage, stage_updated_at, advice_json, summary_json, inquiry_status, inquiry_thread_id, inquiry_sent_at";
@@ -1195,7 +1208,7 @@ export default async function RealEstateDealsPage({
       />
 
       <Suspense fallback={null}>
-        <DealsDrawerHost dealId={highlightDeal || null} />
+        <DealsDrawerHost dealId={highlightDeal || null} hoshitori={hoshitoriRow} />
       </Suspense>
     </Shell>
   );

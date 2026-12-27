@@ -6,6 +6,7 @@ export type ReLaneId =
   | "a"
   | "b-plan"
   | "b-funnel"
+  | "b-hoshitori"
   | "b-vendors"
   | "b-mgmt"
   | "b-repair"
@@ -31,6 +32,12 @@ const LANES: {
     href: "/realestate/deals",
     short: "B実",
     label: "物件探し（千三つ）",
+  },
+  {
+    id: "b-hoshitori",
+    href: "/realestate/hoshitori",
+    short: "B星",
+    label: "星取表（全物件）",
   },
   {
     id: "b-vendors",

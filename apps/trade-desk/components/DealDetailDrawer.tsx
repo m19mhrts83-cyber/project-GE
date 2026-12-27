@@ -7,6 +7,8 @@ import DealPipelineFieldsPanel from "@/components/DealPipelineFieldsPanel";
 import DealStageSelect from "@/components/DealStageSelect";
 import DealReviewActions from "@/components/DealReviewActions";
 import GrokInvestigateCopy from "@/components/GrokInvestigateCopy";
+import HoshitoriRow from "@/components/HoshitoriRow";
+import type { StarRow } from "@/lib/hoshitoriSummary";
 import OpsFormDraftPanel, {
   type OpsFormDraftData,
   type OpsFormFillData,
@@ -90,9 +92,11 @@ function showProgressPanel(d: DealRow): boolean {
 
 export default function DealDetailDrawer({
   dealId,
+  hoshitori,
   onClose,
 }: {
   dealId: string;
+  hoshitori?: StarRow | null;
   onClose: () => void;
 }) {
   const [loading, setLoading] = useState(true);
@@ -281,6 +285,13 @@ export default function DealDetailDrawer({
                 {deal?.title || "…"}
               </h2>
             </div>
+            {hoshitori === undefined ? (
+              <p className="meta" style={{ margin: "6px 0 0" }}>
+                星取: 読めませんでした（0件ではありません）
+              </p>
+            ) : (
+              <HoshitoriRow row={hoshitori} />
+            )}
             {typeof sj.ops_consult_notion_url === "string" &&
             sj.ops_consult_notion_url ? (
               <p className="meta" style={{ margin: "6px 0 0" }}>

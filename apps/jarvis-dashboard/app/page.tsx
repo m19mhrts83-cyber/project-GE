@@ -100,8 +100,12 @@ export default async function HomePage() {
     },
     {
       id: "kurashift",
-      label: "KURASHIFT へのリンク",
-      node: <HomeKurashiftLink />,
+      label: "大家業（KURASHIFT）",
+      node: (
+        <Suspense fallback={<BandSkeleton label="大家業" />}>
+          <HomeKurashiftLink />
+        </Suspense>
+      ),
     },
     {
       id: "watch",
