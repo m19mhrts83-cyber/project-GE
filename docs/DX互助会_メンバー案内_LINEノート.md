@@ -57,7 +57,7 @@ https://m19mhrts83-cyber.github.io/project-GE/docs/
 | 区分 | URL / 備考 |
 |---|---|
 | Notion ハブ（入口の正） | `https://www.notion.so/2eff6bbe5a7680f0a165ee1457a25f2b` |
-| Drive 共有（Notion から辿る） | `https://drive.google.com/drive/folders/1ZVND1RYGYpkWrE8PaisQuuVpbk8XmgDy` |
+| Drive 共有（Notion から辿る） | `https://drive.google.com/drive/folders/1lv4drFrFfNOQOhC3wscqVwTHa8kkab6a` |
 | Pages 資料ハブ | `https://m19mhrts83-cyber.github.io/project-GE/docs/` |
 | 周辺MAPシリーズ入口 | `https://m19mhrts83-cyber.github.io/project-GE/docs/kamiooya-ai.html`（資料＋ツール） |
 | ノートに載せない | 回別URLの全列挙、チャプロ各Stepの直列挙、Prompt Share 詳細 |
