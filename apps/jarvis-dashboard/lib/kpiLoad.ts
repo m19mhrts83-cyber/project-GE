@@ -84,6 +84,7 @@ import {
   type Region,
   goalAt,
   history as uiuxHistory,
+  sortedEvaluations,
   scorecard as uiuxScorecard,
   todayJst,
 } from "@/lib/uiuxScorecard";
@@ -1526,7 +1527,7 @@ export async function loadKpi() {
     const other = region === "japan" ? "world" : "japan";
     const goal = g ? g[region] : null;
     const regionLabel = REGION_LABEL[region];
-    const methods = new Map(uiuxScorecard.evaluations.map((e) => [e.date, e.method]));
+    const methods = new Map(sortedEvaluations(uiuxScorecard.evaluations).map((e) => [e.date, e.method]));
     // 3枚（アプリごと）を1枚に（アイテム457 B）。採点（毎日の磨き・日曜の全軸）ごとに、アプリの平均点で推移を残す
     const dates = [...new Set(uiuxScorecard.apps.flatMap((app) => uiuxHistory(app.key, region).map((x) => x.date)))].sort();
     const avg = (rd: Region) =>

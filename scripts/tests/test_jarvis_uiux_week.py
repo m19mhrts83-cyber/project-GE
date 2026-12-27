@@ -147,6 +147,62 @@ class DailyTest(unittest.TestCase):
         self.assertEqual(rows[-1]["average"], {"world": 50.0, "japan": 50.0})
         self.assertIn("2026-12-09\t50/50\t50.0/50.0", w.trend_table(rows))
 
+    def test_page_score_does_not_move_app_scores(self):
+        data = daily_card()
+        before = json.loads(json.dumps(data["evaluations"][0]))
+        r = w.score(data, "dashboard", "clarity", 9, 9, "p", "2026-12-07", page="/tax", repo=self.root)
+        self.assertEqual(r["scope"], "/tax")
+        # アプリ全体の評価は増えず・変わらず、ページの評価が別に1件できる
+        self.assertEqual(w.app_evals(data), [before])
+        self.assertEqual(w.latest_eval(data), before)
+        pe = w.page_evals(data, "dashboard", "/tax")
+        self.assertEqual(len(pe), 1)
+        self.assertEqual(pe[0]["scores"]["dashboard"]["japan"], {"clarity": 9})
+        # 同じ日・同じページはまとめ、別ページは別の評価
+        w.score(data, "dashboard", "focus", 6, 6, "p2", "2026-12-07", page="/tax", repo=self.root)
+        w.score(data, "dashboard", "focus", 7, 7, "p3", "2026-12-07", page="/mail", repo=self.root)
+        self.assertEqual(len(w.page_evals(data, "dashboard", "/tax")), 1)
+        self.assertEqual(len(w.page_evals(data, "dashboard")), 2)
+        self.assertEqual(w.app_evals(data), [before])
+        # 磨いた日はページの記録から読める
+        self.assertEqual(w.polished_pages(data, "dashboard"), {"/tax": "2026-12-07", "/mail": "2026-12-07"})
+
+    def test_score_without_page_moves_app_scores(self):
+        data = daily_card()
+        w.score(data, "dashboard", "clarity", 9, 8, "a", "2026-12-07", repo=self.root)
+        ev = w.latest_eval(data)
+        self.assertEqual(ev["date"], "2026-12-07")
+        self.assertEqual(ev["scores"]["dashboard"]["japan"]["clarity"], 8)
+        self.assertEqual(w.scope_of(ev), "app")
+
+    def test_trend_and_pending_read_app_scope_only(self):
+        data = daily_card()
+        w.score(data, "dashboard", "clarity", 9, 9, "p", "2026-12-08", page="/tax", repo=self.root)
+        rows = w.trend(data)
+        self.assertEqual([r["date"] for r in rows], ["2026-11-13"])
+        self.assertEqual(rows[0]["apps"]["dashboard"]["japan"]["total"], 40)
+        self.assertEqual(len(w.pending(data, "dashboard")), 2)
+        prow = w.pages_trend(data, "dashboard")
+        self.assertEqual([(r["date"], r["page"], r["scores"]["japan"]) for r in prow],
+                         [("2026-12-08", "/tax", {"clarity": 9})])
+        self.assertIn("/tax", w.pages_table(prow))
+
+    def test_page_score_cli_and_trend_pages(self):
+        path = self.root / "card2.json"
+        path.write_text(json.dumps(daily_card()), encoding="utf-8")
+        self.assertEqual(w.main(["score", "--scorecard", str(path), "--app", "kurashift", "--axis", "visual",
+                                 "--world", "6", "--japan", "6", "--note", "n", "--page", "/tax",
+                                 "--date", "2026-12-09"]), 0)
+        data = w.load(path)
+        self.assertEqual(len(w.app_evals(data)), 1)
+        self.assertEqual(w.main(["trend", "--scorecard", str(path), "--pages", "--table"]), 0)
+
+    def test_real_scorecard_sunday_full_rescore_marked(self):
+        data = w.load()
+        e = [x for x in data["evaluations"] if x["date"] == "2026-12-27"][0]
+        self.assertIn("日曜の全軸採点", e["method"])
+        self.assertEqual(w.scope_of(e), "app")
+
     def test_real_repo_pages_and_themes(self):
         data = w.load()
         for app in w.APP_DIRS:

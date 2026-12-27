@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appRows, appRegionLine, oldestAxisDate, totalOf } from '../lib/uiuxByApp.ts';
+import { appRows, appRegionLine, isAppEval, oldestAxisDate, totalOf } from '../lib/uiuxByApp.ts';
 import scorecard from '../config/uiux_scorecard.json' with { type: 'json' };
 
 const axes = [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }];
@@ -68,4 +68,17 @@ test('実データ: 全軸の採点し直しの日が出て、最新の採点日
   assert.match(d, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(d >= '2026-12-13');
   assert.ok(d <= scorecard.evaluations.map((e) => e.date).sort().at(-1));
+});
+
+test('ページの評価（scope がページ）は札・帯・推移・鮮度に混ざらない', () => {
+  const page = { date: '2026-12-03', scope: '/mail', scores: { x: { japan: { a: 1, b: 1 }, world: { a: 1, b: 1 } } } };
+  const withPage = [...evals, page];
+  assert.equal(isAppEval({}), true);
+  assert.equal(isAppEval({ scope: 'app' }), true);
+  assert.equal(isAppEval(page), false);
+  const x = appRows(apps, axes, withPage)[0];
+  assert.deepEqual(x.regions.japan.trend.map((p) => p.date), ['2026-12-01', '2026-12-02']);
+  assert.equal(x.regions.japan.now, 80);
+  assert.deepEqual(x.regions.japan.axes.map((a) => a.score), [8, 8]);
+  assert.equal(oldestAxisDate(apps, axes, withPage), oldestAxisDate(apps, axes, evals));
 });

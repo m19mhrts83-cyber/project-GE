@@ -13,7 +13,10 @@ type ScoresByApp = Record<string, Record<string, AxisScores> | undefined>;
 /** 採点し直した軸の記録。page 付きは1ページを磨いた日の採点で、アプリ全体を見直した記録には数えない */
 export type UiuxRescored = { app: string; axis: string; page?: string };
 /** rescored が無い評価は、全軸をまとめて採点した回 */
-export type UiuxEval = { date: string; scores: ScoresByApp; rescored?: UiuxRescored[] };
+export type UiuxEval = { date: string; scope?: string; scores: ScoresByApp; rescored?: UiuxRescored[] };
+
+/** scope が無い過去の記録は "app"（アプリ全体）。"/mail" のようなページの道はそのページだけの点 */
+export const isAppEval = (e: { scope?: string }): boolean => !e.scope || e.scope === "app";
 export type UiuxApp = { key: string; label: string };
 export type UiuxAxis = { key: string; label: string };
 
@@ -36,7 +39,7 @@ export type RegionRow = {
 export type AppRow = { key: string; label: string; regions: Record<UiuxRegion, RegionRow> };
 
 export function appRows(apps: UiuxApp[], axes: UiuxAxis[], evals: UiuxEval[]): AppRow[] {
-  const sorted = [...evals].sort((a, b) => a.date.localeCompare(b.date));
+  const sorted = evals.filter(isAppEval).sort((a, b) => a.date.localeCompare(b.date));
   const latest = sorted[sorted.length - 1];
   return apps.map((app) => {
     const mk = (region: UiuxRegion): RegionRow => {
@@ -79,7 +82,7 @@ export function oldestAxisDate(apps: UiuxApp[], axes: UiuxAxis[], evals: UiuxEva
     const k = `${app}/${axis}`;
     if (date > (last.get(k) ?? "")) last.set(k, date);
   };
-  for (const e of evals) {
+  for (const e of evals.filter(isAppEval)) {
     if (e.rescored) {
       for (const r of e.rescored) if (!r.page) put(r.app, r.axis, e.date);
     } else {
