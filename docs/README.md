@@ -44,7 +44,7 @@ HTML 資料を外部から閲覧・Notion でリンク共有するために使�
 
 ## 資料の更新手順
 
-1. Google Drive の「DX互助会_共有フォルダ」内の HTML を編集
+1. Google Drive の「【東海DX互助会 メンバー共有】」内の HTML を編集
 2. 更新した HTML を **git-repos/docs**（リポジトリルートの `docs`）にコピー
 3. `git add docs/` → `git commit` → `git push origin main`
 4. GitHub Pages は自動で再デプロイされます（1〜2分程度）。

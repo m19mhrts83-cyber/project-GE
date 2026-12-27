@@ -54,9 +54,10 @@ from googleapiclient.discovery import build
 
 # 設定
 SCRIPT_DIR = Path(__file__).resolve().parent
-DEFAULT_SAVE_PATH = Path(
-    "/Users/matsunomasaharu2/Library/CloudStorage/GoogleDrive-m19m.hrts83@gmail.com"
-    "/マイドライブ/DX互助会_共有フォルダ/05_knowledge/いけともAIニュース"
+_DRIVE_REL = "マイドライブ/【東海DX互助会 メンバー共有】/05_knowledge/いけともAIニュース"
+DEFAULT_SAVE_PATH = next(
+    iter(sorted((Path.home() / "Library/CloudStorage").glob(f"GoogleDrive-*/{_DRIVE_REL}"))),
+    Path.home() / "Library/CloudStorage" / _DRIVE_REL,  # Drive 未接続時（存在しない）
 )
 # credentials は 215 フォルダの gmail_to_yoritoori と共通
 DEFAULT_CREDENTIALS_DIR = Path(
@@ -451,6 +452,11 @@ def main():
     parser.add_argument("--list", action="store_true", help="送信者からの直近メール一覧を表示（件名・日付）。アカウント確認用")
     parser.add_argument("--allow-forwarded", action="store_true", help="転送メールも対象にする（件名に「注目AIニュース」を含むメールを差出人不問で検索）")
     args = parser.parse_args()
+
+    if not os.environ.get("AI_NEWS_SAVE_PATH") and not save_path.is_dir():
+        # Drive が見えない時に、別の場所へフォルダを作って保存しない
+        print(f"エラー: 保存先が見つかりません（Google ドライブの接続を確認）: {save_path}", file=sys.stderr)
+        sys.exit(1)
 
     out_dir = Path(args.output) if args.output else save_path
     if args.dry_run:

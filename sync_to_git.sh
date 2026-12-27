@@ -22,12 +22,15 @@ COMMON_EXCLUDES=(
   --exclude='.DS_Store'
 )
 
+# 互助会の共有フォルダ（法人 Drive）。見つからない時は存在しないパスになり、同期を飛ばす
+DX_SRC=("$HOME"/Library/CloudStorage/GoogleDrive-*/"マイドライブ/【東海DX互助会 メンバー共有】"(N[1]))
+
 # 同期ペア（元 → 先）を配列で定義
 SYNC_SRCS=(
   "$HOME/Library/CloudStorage/OneDrive-個人用/215_神・大家さん倶楽部/"
   "$HOME/Library/CloudStorage/OneDrive-個人用/500_Obsidian/"
   "$HOME/Library/CloudStorage/OneDrive-個人用/300_AIリスキリング講座(助成金活用）/"
-  "$HOME/Library/CloudStorage/GoogleDrive-m19m.hrts83@gmail.com/マイドライブ/DX互助会_共有フォルダ/"
+  "${DX_SRC[1]:-$HOME/Library/CloudStorage/DX互助会_未接続}/"
 )
 SYNC_DSTS=(
   "$GIT_REPOS/215_kamiooya/"
