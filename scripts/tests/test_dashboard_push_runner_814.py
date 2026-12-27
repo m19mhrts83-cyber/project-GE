@@ -26,7 +26,7 @@ FAKE_PY = """#!/bin/sh
 echo "$(basename "$1")" >> "$HOME/calls.txt"
 case "$1" in
   *jarvis_ui_cycle_814.py|*jarvis_ui_cycle_814_815.py|*jarvis_slack_webhook_post.py) exec "{python}" "$@" ;;
-  *jarvis_dashboard_push.py) exit "${{FAKE_PUSH_RC:-0}}" ;;
+  *jarvis_dashboard_push.py) sleep "${{FAKE_PUSH_SLEEP:-0}}"; exit "${{FAKE_PUSH_RC:-0}}" ;;
 esac
 exit 0
 """
@@ -121,6 +121,15 @@ class RunnerPushFailureTest(unittest.TestCase):
         self.assertIn("今回 push: exit=3", r["report815"])
         self.assertIn("# end exit=3", r["log"])
         self.assertEqual(r["rc"], 3)
+
+    @unittest.skipUnless(Path("/usr/bin/timeout").exists(), "/usr/bin/timeout が無い")
+    def test_hung_push_is_cut_and_checks_run(self) -> None:
+        r = self.run_runner(0, FAKE_PUSH_SLEEP="60", DASH_PUSH_LIMIT_SEC="2")
+        self.assertEqual([c for c in r["calls"] if c in CYCLES], CYCLES)
+        self.assertIn("# time limit 2s: jarvis_dashboard_push.py", r["log"])
+        self.assertIn("今回 push exit=124", r["posted"])
+        self.assertIn("# end exit=124", r["log"])
+        self.assertEqual(r["rc"], 124)
 
     def test_success_is_unchanged(self) -> None:
         r = self.run_runner(0)
