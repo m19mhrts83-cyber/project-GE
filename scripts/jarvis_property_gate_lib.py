@@ -429,6 +429,8 @@ def reminder_blocks(
             parts.append(f"問合せ済み {cleaned['already_inquired']}")
         if cleaned.get("duplicate"):
             parts.append(f"重複 {cleaned['duplicate']}")
+        if cleaned.get("receipt"):
+            parts.append(f"{RECEIPT_REASON} {cleaned['receipt']}")
         if parts:
             blocks.append(
                 {
@@ -658,6 +660,141 @@ def owner_requeue_of(deal: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+# --- 受付控え（Web フォームからの問合せ済み）の再問合せ止め（2026-12-27） ---
+# 会社の Web フォームから送った問合せは Gmail の送信に残らない。受付控えが届いている事が問合せ済みの証拠。
+# 戻し方: 全体は環境変数 JARVIS_RECEIPT_GUARD_DISABLE=1、1件だけは summary_json.owner_requeue。
+RECEIPT_CODE = "own_form_receipt"
+RECEIPT_REASON = "受付控えあり・再問合せしない"
+RECEIPT_LOOKBACK_DAYS = 180
+
+
+def receipt_reason(deal: dict[str, Any]) -> str:
+    """この案件のメール自体が受付控えなら理由（通信なし）。違う・止めている・本人が聞き直し指定なら ""。"""
+    from jarvis_kurashift_mail_not_listing import is_form_receipt, receipt_guard_on
+
+    sj = sj_of(deal)
+    if not receipt_guard_on() or sj.get("kamiooya_intro") or owner_requeue_of(deal):
+        return ""
+    if is_form_receipt(str(deal.get("title") or ""), str(sj.get("snippet") or "")):
+        return f"{RECEIPT_REASON}（この案件のメールが自分の問合せの受付控え）"
+    return ""
+
+
+def _domains_of(*raws: Any) -> set[str]:
+    """アドレスのドメイン（フリーメールはアドレスそのもの）。"""
+    from jarvis_property_gate_precheck import FREE_MAIL
+
+    out: set[str] = set()
+    for raw in raws:
+        for a in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", str(raw or "").lower()):
+            dom = a.split("@")[-1]
+            out.add(a if dom in FREE_MAIL else dom)
+    return out
+
+
+def _receipts_on_file(sb: Any) -> list[tuple[str, str, str, set[str], str]]:
+    """直近の受付控え全部（案件id・件名・本文・ドメイン・置き場所）。1回の実行で1度だけ読む。"""
+    cached = getattr(sb, "_jarvis_receipts", None)
+    if isinstance(cached, list):
+        return cached
+    from jarvis_kurashift_mail_not_listing import is_form_receipt
+
+    since = (datetime.now(timezone.utc) - timedelta(days=RECEIPT_LOOKBACK_DAYS)).isoformat()
+    words = ("合わせ", "合せ", "送信", "受付", "リクエスト", "申込", "申し込み")
+
+    def read(table: str, cols: str, subject: str, day: str, where: str) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        try:
+            while True:
+                q = sb.table(table).select(cols).gte(day, since)
+                if table == "comm_items":
+                    q = q.eq("direction", "inbound")
+                q = q.or_(",".join(f"{subject}.ilike.%{w}%" for w in words)).order("id")
+                page = q.range(len(rows), len(rows) + 499).execute().data or []
+                rows += page
+                if len(page) < 500:
+                    return rows
+        except Exception as e:  # noqa: BLE001
+            print(f"⚠️ 受付控えの照合: {where}を読めなかった（{type(e).__name__}）", file=sys.stderr)
+            return rows
+
+    out: list[tuple[str, str, str, set[str], str]] = []
+    for r in read("comm_items", "id,subject,body_text,source_ref", "subject", "occurred_at", "やり取り台帳"):
+        ref = r.get("source_ref") if isinstance(r.get("source_ref"), dict) else {}
+        subject, body = str(r.get("subject") or ""), str(r.get("body_text") or "")
+        if is_form_receipt(subject, body):
+            out.append(("", subject, body, _domains_of(ref.get("from_email")), "やり取り台帳"))
+    cols = "id,title,mail_from:summary_json->>from,reply_to:summary_json->>reply_to,snippet:summary_json->>snippet"
+    for r in read("kurashift_re_deals", cols, "title", "first_seen_at", "取込済みメール"):
+        subject, body = str(r.get("title") or ""), str(r.get("snippet") or "")
+        if is_form_receipt(subject, body):
+            out.append((str(r.get("id") or ""), subject, body,
+                        _domains_of(r.get("mail_from"), r.get("reply_to")), "取込済みメール"))
+    try:
+        sb._jarvis_receipts = out
+    except AttributeError:
+        pass
+    return out
+
+
+def ledger_receipt_reason(
+    sb: Any, deal: dict[str, Any], *, location: str = "", price_man: Any = None
+) -> str:
+    """同じ会社・同じ物件の受付控えが、やり取り台帳か取込済みメールにあれば理由。無ければ ""。
+
+    会社＝差出人（返信先・掲載ページ）のドメインが同じ。物件＝掲載URLが控えの本文にある、または町名の全体が
+    控えの本文にあり、番地・価格が食い違わない。117 が作った行は差出人が無いので掲載URLが頼り。
+    会社だけ同じ時は外さない（問合せた会社から後で届く、別の物件の紹介を落とさないため）。
+    読めない時は外さない（標準エラーに残す）。
+    """
+    from jarvis_kurashift_mail_not_listing import receipt_guard_on
+    from jarvis_property_gate_precheck import (
+        _norm_place, listing_url_of, parse_listing_facts, price_to_man, town_key,
+    )
+
+    sj = sj_of(deal)
+    if sb is None or not receipt_guard_on() or owner_requeue_of(deal):
+        return ""
+    view = (sj.get("gate_precheck") or {}).get("view") if isinstance(sj.get("gate_precheck"), dict) else {}
+    view = view if isinstance(view, dict) else {}
+    location = location or str(view.get("location") or grok_of(deal).get("location") or "")
+    if price_man in (None, ""):
+        price_man = deal.get("price_man") or view.get("price_man")
+    key, full, num = town_key(re.sub(r"\s*周辺の物件.*$", "", location))  # 掲載ページのボタンの文字を除く
+    url = re.sub(r"^https?://(www\.)?|[?#].*$", "", listing_url_of(deal) or str(view.get("url") or "")).rstrip("/")
+    if "/" not in url:  # トップページだけの URL は物件を指さない
+        url = ""
+    mine = _domains_of(sj.get("from"), sj.get("reply_to"))
+    if url:
+        mine.add(url.split("/")[0].lower())
+    if not mine or not (key or url):
+        return ""
+    for did, subject, body, domains, where in _receipts_on_file(sb):
+        if did == str(deal.get("id")) or not (mine & domains):
+            continue
+        hit = f"{RECEIPT_REASON}（同じ会社・同じ物件の受付控えが{where}にある）"
+        if url and re.search(re.escape(url) + r"(?![\w-])", body):
+            return hit
+        place = _norm_place(f"{subject} {body}")
+        if not full or full not in place:
+            continue
+        nums = re.findall(rf"{re.escape(full)}(\d+)", place)
+        if num and nums and num not in nums:
+            continue
+        theirs = price_to_man(str(parse_listing_facts(f"{subject}\n{body}").get("price") or ""))
+        try:
+            ours = float(price_man) if price_man not in (None, "") else None
+        except (TypeError, ValueError):
+            ours = None
+        if theirs is not None and ours is not None:
+            if abs(theirs - ours) > max(1.0, ours * 0.01):
+                continue
+        elif not (num and num in nums):
+            continue  # 価格も番地も照らせない時は「同じ物件」と言い切らない
+        return hit
+    return ""
+
+
 def classify_lane(deal: dict[str, Any]) -> dict[str, Any]:
     """A / B / C 振分。Web 再調査しない。"""
     from jarvis_kurashift_re_inquiry_rules import evaluate_inquiry_candidate
@@ -688,6 +825,22 @@ def classify_lane(deal: dict[str, Any]) -> dict[str, Any]:
         f"ハザード: {haz_disp}",
         f"価格帯/スコア: {deal.get('price_man') or g.get('price_man') or '—'}万 / score={score}",
     ]
+
+    # 自分の問合せの受付控え＝もう問合せ済み。117 代行分・聞く価値にかかわらず問合せ候補にしない（2026-12-27）
+    rr = receipt_reason(deal)
+    if rr:
+        return {
+            "lane": "C",
+            "reason": rr,
+            "reason_code": RECEIPT_CODE,
+            "listen": listen,
+            "inquiry_action": action,
+            "inquiry_status": inq,
+            "has_to": has_to,
+            "tier3": False,
+            "three_points": three,
+            "eval": ev,
+        }
 
     # 117 の代行分（source=orca）は A にせず必ず B（511 の送信前で止める。2026-12-05 決定）
     from jarvis_kurashift_re_inquiry_rules import is_orca_source
@@ -1568,6 +1721,8 @@ def _c_reason_bucket(lane: dict[str, Any]) -> str:
     listen = str(lane.get("listen") or "")
     reason = str(lane.get("reason") or "")
     action = str(lane.get("inquiry_action") or "")
+    if lane.get("reason_code") == RECEIPT_CODE:
+        return RECEIPT_REASON
     if listen in ("見送り", "見送り候補") or "見送り" in reason:
         return "見送り"
     if listen == "保留" or "保留" in reason:
@@ -1594,7 +1749,7 @@ def format_c_digest(
     from collections import Counter
 
     buckets = Counter(_c_reason_bucket(lane) for _, lane in items)
-    order = ("見送り", "保留", "調査のみ", "判定材料不足", "物件ではない", "まとめメール", "材料不足（聞く下書きあり）", "その他")
+    order = ("見送り", "保留", "調査のみ", "判定材料不足", RECEIPT_REASON, "物件ではない", "まとめメール", "材料不足（聞く下書きあり）", "その他")
     lines = [
         f"【114・物件一次判定】Cレーン（報告のみ・見送り等）サマリ（{now_jst_date()}・{len(items)}件）",
         "人判断不要・一覧は読まなくてよい。詳細が必要なら deals／ログへ。",
@@ -1675,7 +1830,7 @@ def reconcile_pending(
         and (d or {}).get("decision") not in _OPEN_DECISIONS
     ]
     deal_map = fetch_deals_by_ids(sb, ids)
-    cleaned = {"already_inquired": 0, "duplicate": 0}
+    cleaned = {"already_inquired": 0, "duplicate": 0, "receipt": 0}
     for did in ids:
         cur = dict(deals.get(did) or {})
         deal = deal_map.get(did)
@@ -1690,6 +1845,20 @@ def reconcile_pending(
             deals[did] = cur
             cleaned["already_inquired"] += 1
             continue
+        # 受付控えは decision を付けない（止めれば・本人が聞き直しを指定すれば、次の回に保留へ戻る）
+        rr = receipt_reason(deal) or ledger_receipt_reason(sb, deal)
+        if rr:
+            if cur.get("cleaned_reason") != RECEIPT_CODE:
+                cur.update(cleaned_reason=RECEIPT_CODE, cleaned_note=rr, cleaned_at=now_iso())
+                deals[did] = cur
+                cleaned["receipt"] += 1
+                print(f"保留から外した: {did} {rr}")
+            continue
+        if cur.get("cleaned_reason") == RECEIPT_CODE:
+            for k in ("cleaned_reason", "cleaned_note", "cleaned_at"):
+                cur.pop(k, None)
+            deals[did] = cur
+            print(f"保留へ戻した: {did}（受付控えの扱いが外れた）")
         fp = deal_fp_key(deal)
         if fp:
             prev = (st.get("by_fp") or {}).get(fp) or {}
@@ -1724,6 +1893,8 @@ def pending_b_items(
     for did, d in rows:
         deal = deal_map.get(did)
         if deal is None or inquiry_done(deal):
+            continue
+        if (d or {}).get("cleaned_reason") == RECEIPT_CODE or receipt_reason(deal):
             continue
         ts = str(
             (d or {}).get("b_card_posted_at") or (d or {}).get("b_deferred_at") or ""
@@ -1777,6 +1948,8 @@ def format_reminder(
             parts.append(f"問合せ済み {cleaned['already_inquired']}")
         if cleaned.get("duplicate"):
             parts.append(f"重複 {cleaned['duplicate']}")
+        if cleaned.get("receipt"):
+            parts.append(f"{RECEIPT_REASON} {cleaned['receipt']}")
         if parts:
             lines += ["", "（保留から外したもの: " + "／".join(parts) + "）"]
     return "\n".join(lines)
@@ -2001,6 +2174,9 @@ def enqueue_inquiry_job(
         return {"ok": True, "skipped": "send_stopped", "reason": stop}
     if auto and is_orca_source(deal):
         return {"ok": True, "skipped": "orca_requires_b"}
+    rr = receipt_reason(deal)
+    if rr:  # 本人の Yes でも止めて理由を返す。送るなら owner_requeue を付ける
+        return {"ok": True, "skipped": RECEIPT_CODE, "reason": rr}
     inq = inquiry_status(deal)
     if inq in ("sending", "awaiting_reply", "has_reply"):
         return {"ok": True, "skipped": "already_active", "inquiry_status": inq}

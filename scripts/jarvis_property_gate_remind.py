@@ -97,7 +97,10 @@ def main() -> int:
     if not args.dry_run:
         save_state(st)
 
-    dropped = f"外した: 問合せ済み{cleaned['already_inquired']}／重複{cleaned['duplicate']}"
+    dropped = (
+        f"外した: 問合せ済み{cleaned['already_inquired']}／重複{cleaned['duplicate']}"
+        f"／受付控えあり{cleaned['receipt']}"
+    )
     if not items:
         print(f"保留なし（{dropped}）")
         return 0

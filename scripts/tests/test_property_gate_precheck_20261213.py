@@ -255,8 +255,8 @@ class CardAndLaneTest(unittest.TestCase):
             )
         post.assert_not_called()
         self.assertIn("_c_pair", out)
-        self.assertIn("物件ではない", out["reason"])
-        self.assertEqual(lib._c_reason_bucket(out["_c_pair"][1]), "物件ではない")
+        self.assertIn("受付控えあり・再問合せしない", out["reason"])
+        self.assertEqual(lib._c_reason_bucket(out["_c_pair"][1]), "受付控えあり・再問合せしない")
 
     def test_listing_still_goes_to_b_with_precheck(self) -> None:
         d = deal("物件のご紹介【見本ハイツ】", INTRO_MAIL[:500])
