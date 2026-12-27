@@ -13,7 +13,7 @@
  */
 import { createHmac, timingSafeEqual } from "crypto";
 
-export type ActionChannel = "gate" | "mail" | "vendor" | "t312" | "t313" | "s9" | "d113" | "relogin" | "wa";
+export type ActionChannel = "gate" | "mail" | "vendor" | "t312" | "t313" | "s9" | "d113" | "relogin" | "wa" | "send";
 
 export const ACTION_KEY_ENV: Record<ActionChannel, string> = {
   gate: "PROPERTY_GATE_ACTION_TOKEN",
@@ -25,6 +25,7 @@ export const ACTION_KEY_ENV: Record<ActionChannel, string> = {
   d113: "DEAL_ACTIVE_113_ACTION_TOKEN",
   relogin: "RELOGIN_ACTION_TOKEN",
   wa: "WATCH_ASK_ACTION_TOKEN",
+  send: "SEND_APPROVAL_ACTION_TOKEN",
 };
 
 /** 移行のあいだの予備の鍵（窓口の鍵が未設定の時だけ使う）。 */
