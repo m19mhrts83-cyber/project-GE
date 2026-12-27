@@ -323,3 +323,10 @@ config/deal_active_113_manual.yaml
 
 # AI 顧問の台帳の表の定義（正本は非公開リポ。2026-12-27）
 apps/jarvis-dashboard/supabase/migrations/*_ai_advisory_ledger*.sql
+
+# 公庫の使い道の台帳・月次BSのSQL案・変動10年の設定（config/private_paths.txt と同じ。非公開リポが正本。2026-12-27）
+apps/jarvis-dashboard/supabase/migrations/*_jfc_fund_usage_ledger*.sql
+apps/jarvis-dashboard/supabase/drafts/*_jfc_fund_usage_ledger*.sql
+apps/jarvis-dashboard/supabase/drafts/*_ai_advisory_ledger*.sql
+apps/jarvis-dashboard/supabase/drafts/*_monthly_bs_history_proposal*.sql
+config/jgb_float10.private.json
