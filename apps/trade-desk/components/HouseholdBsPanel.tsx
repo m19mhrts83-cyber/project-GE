@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { HouseholdBsRow, HouseholdBsView } from "@/lib/householdBsCompose";
 import { fmtManRounded } from "@/lib/format";
+import { JGB_FLOAT10_LABEL, type JgbFloat10Result } from "@/lib/jgbFloat10";
 
 function fmtAmount(n: number | null | undefined): string {
   return fmtManRounded(n);
@@ -143,6 +144,46 @@ function StockQuadrantCard({
   );
 }
 
+function yenText(n: number | null | undefined): string {
+  return n == null ? "—" : `${Math.round(n).toLocaleString("ja-JP")}円`;
+}
+
+function JgbFloat10Card({ result }: { result: JgbFloat10Result | null }) {
+  return (
+    <div className="card" style={{ marginTop: 12 }}>
+      <header>
+        <span className="lvl">余剰</span>
+        <strong>{JGB_FLOAT10_LABEL}</strong>
+      </header>
+      {result ? (
+        <>
+          <p className="bs-quadrant-total-value" style={{ marginTop: 8 }}>
+            {result.upperBound ? "最大 " : ""}
+            {yenText(result.amountJpy)}
+          </p>
+          <p className="meta" style={{ marginTop: 6 }}>
+            個人の預金 {yenText(result.depositJpy)} − 生活費{result.livingMonths}か月分{" "}
+            {yenText(result.livingJpy)} − 今後{result.horizonMonths}か月の支払い{" "}
+            {yenText(result.plannedJpy)} ＝ {yenText(result.rawJpy)}
+            （0円以下は0円）。名義は個人。公庫・教育ローン・法人・事業の口座のお金は入れていません。
+          </p>
+          {result.unconfirmed.length > 0 ? (
+            <ul className="meta" style={{ marginTop: 6 }}>
+              {result.unconfirmed.map((u) => (
+                <li key={u}>未確認: {u}</li>
+              ))}
+            </ul>
+          ) : null}
+        </>
+      ) : (
+        <p className="meta" style={{ marginTop: 8 }}>
+          未確認: 設定ファイルが読めないため計算していません（0円ではありません）。
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function HouseholdBsPanel({ view }: { view: HouseholdBsView }) {
   const { rows, totals, mqSlices, notes } = view;
   const netWorth = totals.assetJpy - totals.liabilityJpy;
@@ -214,6 +255,8 @@ export default function HouseholdBsPanel({ view }: { view: HouseholdBsView }) {
           {fmtAmount(netWorth)}
         </p>
       </div>
+
+      {view.jgbFloat10 !== undefined ? <JgbFloat10Card result={view.jgbFloat10} /> : null}
 
       <details className="card" style={{ marginTop: 12 }} open>
         <summary style={{ cursor: "pointer", fontWeight: 600 }}>

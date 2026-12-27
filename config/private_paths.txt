@@ -117,3 +117,6 @@ apps/jarvis-dashboard/supabase/migrations/*_jfc_fund_usage_ledger*.sql
 apps/jarvis-dashboard/supabase/drafts/*_jfc_fund_usage_ledger*.sql
 apps/jarvis-dashboard/supabase/drafts/*_ai_advisory_ledger*.sql
 apps/jarvis-dashboard/supabase/drafts/*_monthly_bs_history_proposal*.sql
+
+# 個人向け国債（変動10年）に回せる額の入力（口座の一覧・12か月の支払い予定。見本 config/jgb_float10.example.json は公開。2026-12-27）
+config/jgb_float10.private.json

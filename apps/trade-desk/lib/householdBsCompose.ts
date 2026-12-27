@@ -24,6 +24,7 @@ import {
 } from "@/lib/householdReFiled";
 import { ROI_ASSETS, type PropertyUnitRow } from "@/lib/roiAssets";
 import type { TaxYearMetricRow } from "@/lib/taxInsights";
+import { jgbFloat10Row, type JgbFloat10Result } from "@/lib/jgbFloat10";
 
 export type Quadrant = "income" | "expense" | "asset" | "liability";
 
@@ -67,6 +68,8 @@ export type HouseholdBsView = {
   snapshotSource?: string | null;
   reFlow?: HouseholdReFlow | null;
   filedRe?: HouseholdFiledRe | null;
+  /** 個人向け国債（変動10年）に回せる額の内訳（月次保存でだけ入る。null = 設定が読めない） */
+  jgbFloat10?: JgbFloat10Result | null;
 };
 
 export type HouseholdConfig = {
@@ -371,6 +374,8 @@ export function composeHouseholdBs(args: {
   cardDebitAmountJpy?: number | null;
   cardDebitDue?: string | null;
   config?: HouseholdConfig;
+  /** 変動10年に回せる額。undefined = 計算していない（行を出さない）／null = 設定が読めない（未確認の行を出す） */
+  jgbFloat10?: JgbFloat10Result | null;
 }): HouseholdBsView {
   const cfg = args.config ?? loadHouseholdBsConfig();
   const year = args.year.slice(0, 4);
@@ -803,6 +808,10 @@ export function composeHouseholdBs(args: {
     });
   }
 
+  if (args.jgbFloat10 !== undefined) {
+    rows.push(jgbFloat10Row(args.jgbFloat10));
+  }
+
   notes.push(
     filedRe.useFiledInTotals
       ? "過去年の家賃収入は確定申告（収支内訳の収入金額）が正。内容確認は参考。準拠: docs/KURASHIFT_家計BS_不動産フロー.md"
@@ -838,6 +847,7 @@ export function composeHouseholdBs(args: {
     composedAt: new Date().toISOString(),
     reFlow,
     filedRe,
+    ...(args.jgbFloat10 !== undefined ? { jgbFloat10: args.jgbFloat10 } : {}),
   };
 }
 
@@ -858,6 +868,8 @@ export function householdBsViewFromSnapshot(payload: unknown): HouseholdBsView |
     snapshotSource: p.snapshotSource ?? null,
     reFlow: (p.reFlow as HouseholdReFlow | undefined) ?? null,
     filedRe: (p.filedRe as HouseholdFiledRe | undefined) ?? null,
+    // null（設定が読めなかった）と、キーが無い（古い保存）を区別する
+    jgbFloat10: p.jgbFloat10 === undefined ? undefined : (p.jgbFloat10 as JgbFloat10Result | null),
   };
 }
 
