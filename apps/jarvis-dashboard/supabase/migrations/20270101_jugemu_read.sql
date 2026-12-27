@@ -61,16 +61,24 @@ create or replace view jugemu_private.v_schedule_heartbeats as
          interval_min, runs, woke, fails, seen, last_run_at, last_result, next_due_at, state, streak_days
     from public.schedule_heartbeats;
 
+-- role_name は値の制約が無いので出さない（agent_no で分かる）
 create or replace view jugemu_private.v_red_signals as
-  select id, agent_no, role_name, room, first_red_on, last_red_on, run_days, red_days, red_posts,
+  select case when id ~ '^[0-9a-f]{12}$' then id else 'other' end as id,
+         case when agent_no is null or agent_no ~ '^[0-9]{3}$' then agent_no else 'other' end as agent_no,
+         case when room is null or room ~ '^[0-9]{3}$' then room else 'other' end as room,
+         first_red_on, last_red_on, run_days, red_days, red_posts,
          is_open, closed_on, over_line, runs_total, updated_at
     from public.red_signals;
 
 create or replace view jugemu_private.v_red_signal_stage as
-  select signal_id, stage, next_look_on, updated_at from public.red_signal_stage;
+  select case when signal_id ~ '^[0-9a-f]{12}$' then signal_id else 'other' end as signal_id,
+         stage, next_look_on, updated_at from public.red_signal_stage;
 
 create or replace view jugemu_private.v_integrity_checks as
-  select check_date, check_group, check_name, status, auto_fixed, fixed_at from public.integrity_checks;
+  select check_date, case when check_group ~ '^[a-z][A-Za-z0-9_:*.-]{0,79}$' then check_group else 'other' end as check_group,
+         case when check_name ~ '^[a-z][A-Za-z0-9_:*.-]{0,79}$' then check_name else 'other' end as check_name,
+         status, auto_fixed, fixed_at
+    from public.integrity_checks;
 
 create or replace view jugemu_private.v_kpi_weekly_counts as
   select topic, week_start, metric, route, is_test, state, numerator, denominator, value, reason, counted_at
@@ -78,7 +86,8 @@ create or replace view jugemu_private.v_kpi_weekly_counts as
 
 -- 作業名（unit_id・unit_label）は出さず合計だけ
 create or replace view jugemu_private.v_ai_token_usage as
-  select day, provider, model, lane, case when bot = '' or bot ~ '^[0-9]{3}$' then bot else 'other' end as bot, measure,
+  select day, provider, case when model is null or model ~* '^(claude|gpt|codex|grok|gemini|cursor|muse|composer)[a-z0-9 ._-]{0,40}$' then model else 'other' end as model,
+         lane, case when bot = '' or bot ~ '^[0-9]{3}$' then bot else 'other' end as bot, measure,
          sum(requests) as requests, sum(sub_requests) as sub_requests, sum(input_new) as input_new,
          sum(cache_write) as cache_write, sum(cache_read) as cache_read, sum(output) as output, sum(reasoning) as reasoning
     from public.ai_token_usage_daily
@@ -118,11 +127,13 @@ create or replace view jugemu_private.v_owner_decision_counts as
    group by 1, 2, 3;
 
 create or replace view jugemu_private.v_watch_status_ops as
-  select case when id ~ '^[a-z][a-z0-9_]{0,59}$' then id else 'other' end as id, level, status, checked_at, updated_at
+  select case when id ~ '^[a-z][a-z0-9_]{0,59}$' then id else 'other' end as id,
+         case when level in ('ok', 'info', 'attention', 'warn') then level else 'other' end as level, status, checked_at, updated_at
     from public.watch_status where category = 'ops';
 
 create or replace view jugemu_private.v_mac_watch_status as
-  select check_id, notified_state, state_changed_at, updated_at from public.mac_watch_status;
+  select case when check_id ~ '^[a-z][A-Za-z0-9_:*.-]{0,79}$' then check_id else 'other' end as check_id,
+         notified_state, state_changed_at, updated_at from public.mac_watch_status;
 
 -- day_expr: 期間で絞る日付（日本時間）。null は今の状態の表で、期間では絞らない
 create or replace view jugemu_private.catalog as

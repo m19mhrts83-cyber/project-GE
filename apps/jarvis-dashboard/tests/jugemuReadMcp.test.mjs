@@ -42,16 +42,20 @@ const TODAY = "(now() at time zone 'Asia/Tokyo')::date";
 const SEED = `
   insert into public.schedule_heartbeats (day, job_id, room, source) select ${TODAY} - g, 'gha:x.yml', '300', 'collector' from generate_series(0, 120) g;
   insert into public.schedule_heartbeats (day, job_id, room) values (${TODAY}, '${SECRET}', '${SECRET}');
-  insert into public.red_signals (id) values ('a'); insert into public.red_signal_stage (signal_id) values ('a');
-  insert into public.integrity_checks (check_date, check_name) values (${TODAY}, 'c');
+  insert into public.red_signals (id, agent_no, room) values ('0123456789ab', '318', '300'); insert into public.red_signal_stage (signal_id) values ('0123456789ab');
+  insert into public.integrity_checks (check_date, check_name) values (${TODAY}, 'owner_decisions:slack*');
   insert into public.kpi_weekly_counts (week_start, topic, state) values (${TODAY}, 'question', 'unmeasured');
-  insert into public.ai_token_usage_daily (day, provider, model, lane, bot, output) values (${TODAY}, 'codex', 'm', 'worker', '300', 2), (${TODAY}, 'codex', 'm', 'worker', '300', 3), (${TODAY}, 'codex', 'm', 'worker', '${SECRET}', 3);
+  insert into public.ai_token_usage_daily (day, provider, model, lane, bot, output) values (${TODAY}, 'codex', 'gpt-6.1-sol', 'worker', '300', 2), (${TODAY}, 'codex', 'gpt-6.1-sol', 'worker', '300', 3), (${TODAY}, 'codex', '${SECRET}', 'worker', '${SECRET}', 3);
   insert into public.agent_handoffs (kind, from_agent, to_agent, model, result) values ('handoff', 'ホーク', '${SECRET}', '${SECRET}', '${SECRET}'), ('handoff', 'ホーク', 'Orca', 'Claude Sonnet', 'done');
   insert into public.property_research_runs default values; insert into public.property_research_117_runs default values;
   insert into public.deal_stall_113_runs (day) values (${TODAY});
   insert into public.owner_decisions (surface, action) values ('triage', 'done'), ('triage', 'done'), ('${SECRET}', '${SECRET}');
   insert into public.watch_status (id, category) values ('gha', 'ops'), ('${SECRET}', 'ops'), ('hidden_property', 'properties');
-  insert into public.mac_watch_status (check_id) values ('mac'); insert into public.triage_items default values;`;
+  insert into public.red_signals (id, agent_no, role_name, room) values ('${SECRET}', '${SECRET}', '${SECRET}', '${SECRET}');
+  insert into public.red_signal_stage (signal_id) values ('${SECRET}');
+  insert into public.integrity_checks (check_date, check_group, check_name) values (${TODAY}, '${SECRET}', '${SECRET}');
+  insert into public.watch_status (id, category, level) values ('gha_ok', 'ops', 'ok'), ('gha_bad', 'ops', '${SECRET}');
+  insert into public.mac_watch_status (check_id) values ('mac'), ('${SECRET}'); insert into public.triage_items default values;`;
 let db;
 let calls;
 let logs;
@@ -154,7 +158,16 @@ test("全部のビューが読め、自由文は1つも出ない。集計と oth
   }
   assert.equal(rows.ai_token_usage.find((x) => x.bot === "300").output, 5);
   assert.equal(rows.owner_decision_counts.find((x) => x.surface === "triage").decisions, 2);
-  assert.deepEqual(rows.watch_status_ops.map((x) => x.id).sort(), ["gha", "other"]);
+  assert.deepEqual(rows.watch_status_ops.map((x) => x.id).sort(), ["gha", "gha_bad", "gha_ok", "other"]);
+  // 値の制約が無い列: 外れた値は other、決まった形の値はそのまま
+  for (const [view, column, kept] of [["red_signals", "id", "0123456789ab"], ["red_signals", "agent_no", "318"], ["red_signals", "room", "300"], ["red_signal_stage", "signal_id", "0123456789ab"],
+    ["integrity_checks", "check_group", null], ["integrity_checks", "check_name", "owner_decisions:slack*"], ["ai_token_usage", "model", "gpt-6.1-sol"],
+    ["watch_status_ops", "level", "ok"], ["mac_watch_status", "check_id", "mac"]]) {
+    const got = rows[view].map((x) => x[column]);
+    assert.ok(got.includes("other"), `${view}.${column}`);
+    if (kept) assert.ok(got.includes(kept), `${view}.${column}`);
+  }
+  assert.ok(rows.red_signals.every((x) => !("role_name" in x)));
   assert.ok(rows.agent_handoffs.some((x) => x.to_agent === "other" && x.model === "other" && x.result === "other"));
   assert.ok(rows.agent_handoffs.some((x) => x.to_agent === "Orca" && x.model === "Claude Sonnet" && x.result === "done"));
   assert.deepEqual([...new Set(calls.map((c) => c.url))], ["https://example.test/rest/v1/rpc/jugemu_read"]);
@@ -205,7 +218,7 @@ test("DB: anon は関数の実行だけ。jugemu_reader はビューの外を読
   }
   for (const role of ["authenticated", "service_role"]) await assert.rejects(as(role, "select public.jugemu_read()"), /permission denied/);
   // 持ち主の権限を、superuser の目で1つずつ見る
-  await db.exec("reset session authorization");
+  await db.exec("set session authorization postgres");
   const [f] = (await db.query("select pg_get_userbyid(proowner) o, prosecdef, provolatile::text v from pg_proc where proname = 'jugemu_read'")).rows;
   assert.deepEqual([f.o, f.prosecdef, f.v], ["jugemu_reader", true, "s"]);
   const [r] = (await db.query("select rolcanlogin l, rolsuper s, rolbypassrls b, rolcreaterole c from pg_roles where rolname = 'jugemu_reader'")).rows;
@@ -218,9 +231,12 @@ test("DB: anon は関数の実行だけ。jugemu_reader はビューの外を読
     where n.nspname in ('public', 'jugemu_private') and c.relkind in ('r', 'v') and has_table_privilege('jugemu_reader', c.oid, p) order by 1`)).rows;
   assert.deepEqual([...new Set(can.map((x) => x.p))], ["select"]);
   assert.deepEqual(can.map((x) => x.t).sort(), ["jugemu_private.catalog", ...VIEWS.map((v) => `jugemu_private.v_${v}`)].sort());
+  // 役割になれたことを先に確かめる。なれないまま permission denied で合格させない
+  assert.equal((await as("jugemu_reader", "select current_user::text u"))[0].u, "jugemu_reader");
+  assert.ok((await as("jugemu_reader", "select * from jugemu_private.v_mac_watch_status")).length > 0);
   for (const q of ["insert into public.triage_items default values", "update public.red_signals set id = 'b'", "delete from public.owner_decisions",
-    "update jugemu_private.v_red_signals set id = 'b'", "delete from jugemu_private.v_mac_watch_status", "select * from public.triage_items", "select * from jugemu_private.tokens", "create table public.x (a int)"]) {
-    await assert.rejects(as("jugemu_reader", q), /permission denied/, q);
+    "update jugemu_private.v_red_signals set is_open = false", "delete from jugemu_private.v_mac_watch_status", "select * from public.triage_items", "select * from jugemu_private.tokens", "create table public.x (a int)"]) {
+    await assert.rejects(as("jugemu_reader", q), /permission denied for (table|view|schema)/, q);
   }
   await db.exec("set session authorization supa_postgres");
 });
@@ -274,5 +290,5 @@ test("消す SQL で全部消え、元の表は残る（最後に回す）", asy
   await db.exec(DROP);
   const [r] = (await db.query(`select (select count(*)::int from pg_roles where rolname = 'jugemu_reader') role, (select count(*)::int from pg_namespace where nspname = 'jugemu_private') nsp,
     (select count(*)::int from pg_proc where proname = 'jugemu_read') fn, (select count(*)::int from public.red_signals) kept`)).rows;
-  assert.deepEqual(r, { role: 0, nsp: 0, fn: 0, kept: 1 });
+  assert.deepEqual(r, { role: 0, nsp: 0, fn: 0, kept: 2 });
 });
