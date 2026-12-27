@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -317,6 +318,7 @@ def find_meeting(target: Date, s: dict[str, Any]) -> dict[str, Any]:
         )
 
     best: tuple[int, dict[str, Any]] | None = None
+    detail_failures = 0
     for n in same_day:
         mid = n.get("id")
         if not mid:
@@ -327,6 +329,7 @@ def find_meeting(target: Date, s: dict[str, Any]) -> dict[str, Any]:
                 "full",
             )
         except SystemExit:
+            detail_failures += 1
             shaped = None
         if not _is_family_candidate(n, shaped):
             continue  # 題名・要約に家族会議の手がかりが無い会議は候補にしない
@@ -334,6 +337,10 @@ def find_meeting(target: Date, s: dict[str, Any]) -> dict[str, Any]:
         if best is None or sc > best[0]:
             best = (sc, shaped or n)
     if best is None:
+        if detail_failures:
+            raise RuntimeError(
+                f"{target} の会議詳細を {detail_failures} 件取得できず、家族会議候補を判定できません"
+            )
         raise NoMeetingRecord(
             f"{target} の会議は {len(same_day)} 件ありましたが、家族会議と言える物がありません"
             "（題名・要約に家族会議の手がかり無し）。家族会議だった場合は --meeting-id で指定してください。"
@@ -487,8 +494,11 @@ def add_notebook_source(md_path: Path, s: dict[str, Any]) -> None:
     )
 
 
-def generate_infographic(target: Date, s: dict[str, Any]) -> Path:
-    stem = f"{target.strftime('%Y%m%d')}_家族会議_週次インフォ"
+def generate_infographic(target: Date, s: dict[str, Any], meeting_id: str) -> Path:
+    # 日付だけの出力名だと、会議を切り替えた時に以前の画像をglobで拾う。
+    # IDそのものはファイル名に出さず、会議ごとの短いハッシュで分ける。
+    meeting_key = hashlib.sha256(meeting_id.encode("utf-8")).hexdigest()[:10]
+    stem = f"{target.strftime('%Y%m%d')}_家族会議_週次インフォ_{meeting_key}"
     prompt = REPO / s["prompt_file"]
     if not prompt.is_file():
         raise RuntimeError(f"Studio プロンプトがありません: {prompt}")
@@ -888,6 +898,29 @@ def _heartbeat_done(iso: str) -> None:
         _heartbeat(job_id, "ok", f"{iso} 週は完了（Notion 反映済み）", seen=1)
 
 
+MEETING_PROGRESS_KEYS = (
+    "created_at",
+    "md_path",
+    "corrections",
+    "summary_notes",
+    "source_added",
+    "infographic_png",
+    "notion",
+    "notion_inserted",
+    "status",
+    "error",
+    "cause",
+    "escalated_causes",
+    "escalated_at",
+)
+
+
+def _clear_meeting_progress(ent: dict[str, Any]) -> None:
+    """Remove date-entry progress tied to the old meeting without deleting its files."""
+    for key in MEETING_PROGRESS_KEYS:
+        ent.pop(key, None)
+
+
 def run(args: argparse.Namespace) -> int:
     if (os.environ.get("FRIDAY_FAMILY_MEETING_WEEKLY_DISABLE") or "").strip() == "1":
         print("# disabled by FRIDAY_FAMILY_MEETING_WEEKLY_DISABLE=1", file=sys.stderr)
@@ -924,6 +957,7 @@ def run(args: argparse.Namespace) -> int:
             print(f"# retry: 保存済み会議ID {pinned_id} は現行判定を通過", file=sys.stderr)
         else:
             print("# retry: 保存済み会議IDは家族会議候補外。再検索します", file=sys.stderr)
+            _clear_meeting_progress(ent)
             ent.pop("meeting_id", None)
             ent.pop("meeting_title", None)
             if not args.dry_run:
@@ -948,6 +982,9 @@ def run(args: argparse.Namespace) -> int:
             return 0
 
     mid = str(shaped.get("id") or "")
+    previous_mid = str(ent.get("meeting_id") or "")
+    if previous_mid and previous_mid != mid:
+        _clear_meeting_progress(ent)
     print(f"# meeting: {mid} {shaped.get('title')}", file=sys.stderr)
     print(f"# created_at(UTC): {shaped.get('created_at')} duration={shaped.get('duration_human')}", file=sys.stderr)
 
@@ -1000,7 +1037,7 @@ def run(args: argparse.Namespace) -> int:
             save_state(state)
 
         if not args.skip_infographic and not ent.get("infographic_png"):
-            png = generate_infographic(target, s)
+            png = generate_infographic(target, s, mid)
             ent["infographic_png"] = str(png)
             save_state(state)
 
