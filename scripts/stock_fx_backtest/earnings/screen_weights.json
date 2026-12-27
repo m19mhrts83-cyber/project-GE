@@ -1,0 +1,32 @@
+{
+ "version": "provisional-2026-12-27",
+ "note": "すべて仮置き。論文が決めた数字ではなく、仮の売買（R2）で確かめる。過去の成績に合わせて細かく直さない。",
+ "lists": {
+  "growth": {
+   "sales_growth":            {"weight": 1,   "better": "high", "reason": "事業の伸びを直接見る数字。続く保証はないので、1つで決まらない重さにする"},
+   "operating_margin_change": {"weight": 1,   "better": "high", "reason": "売上の伸びが本業のもうけに変わり始めたかを見る。水準でなく前の年との差にして、もとの薄い会社を不利にしない"},
+   "gross_margin_change":     {"weight": 0.5, "better": "high", "reason": "値上げや製品の組み合わせの改善を見る。営業利益率と重なるので半分にする"},
+   "asset_turnover_change":   {"weight": 0.5, "better": "high", "reason": "資産を増やしただけの伸びと区別する。売上の伸びと重なるので半分にする"}
+  },
+  "dividend": {
+   "dividend_streak": {"weight": 1,   "better": "high", "reason": "この表の目的そのもの。有報1通で見えるのは最大5年"},
+   "cfo_streak":      {"weight": 1,   "better": "high", "reason": "配当の元になる現金が毎年入っているかを見る"},
+   "payout_room":     {"weight": 0.5, "better": "high", "reason": "利益を超える配当は続かない。60%までは差をつけず、100%で0にする（60%は仮の線）"},
+   "roe_level":       {"weight": 0.5, "better": "high", "reason": "資本の効率。借金や自己資本の減少でも上がるので控えめにする"},
+   "roe_spread":      {"weight": 0.5, "better": "low",  "reason": "成熟した会社では安定に意味がある。低いまま安定した会社も高く出るので強くしない"}
+  },
+  "financial": {
+   "roe_level":       {"weight": 1, "better": "high", "reason": "本人の決定（12/27）で並べる項目。水準"},
+   "roe_spread":      {"weight": 1, "better": "low",  "reason": "本人の決定（12/27）で並べる項目。ぶれ"},
+   "dividend_streak": {"weight": 1, "better": "high", "reason": "本人の決定（12/27）で並べる項目。配当"}
+  }
+ },
+ "lines": {
+  "equity_ratio_growth":   {"value": 0.10, "reason": "要確認の印だけ。落とさない。根拠のある線ではなく、調査の案をそのまま仮置き"},
+  "equity_ratio_dividend": {"value": 0.30, "reason": "要確認の印だけ。落とさない。根拠のある線ではなく、調査の案をそのまま仮置き"},
+  "share_growth":          {"value": 0.05, "reason": "1年で株数が5%を超えて増えたら別枠にも載せる。減点はしない"},
+  "payout_full":           {"value": 0.60, "reason": "配当性向の余裕を満点にする上限。好みの線で、論文の数字ではない"},
+  "min_years":             {"value": 3,    "reason": "比べられる年がこれより少なければ、傾きを言わず別枠にする"},
+  "min_peers":             {"value": 10,   "reason": "同業がこれより少ない順位は偶然で動く。大分類にまとめ、それでも足りなければ順位を付けない"}
+ }
+}

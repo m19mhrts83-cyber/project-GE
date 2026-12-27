@@ -24,6 +24,10 @@ class PostgreSQLMirrorTest(unittest.TestCase):
         cls.db.execute('ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT SELECT ON TABLES TO authenticated')
         cls.db.execute(ddl())
         cls.db.execute(screen_schema.ddl())
+        # A row mirrored before 004 must still pass an identical re-send after it.
+        spec=screen_schema.specification(3)['screen_items'];old={c:'x' if c in spec['notnull'] else None for c in spec['columns']}
+        send=lambda r,pk:cls.db.execute(f"INSERT INTO earnings.screen_items ({','.join(r)}) VALUES ({','.join(['%s']*len(r))}) ON CONFLICT ({','.join(pk)}) DO UPDATE SET "+','.join(f'{c}=excluded.{c}' for c in r),list(r.values()))
+        send(old,spec['pk']);cls.db.execute(screen_schema.ddl_004());send({c:old.get(c) for c in screen_schema.specification()['screen_items']['columns']},spec['pk'])
     @classmethod
     def tearDownClass(cls):cls.db.close()
     def setUp(self):
@@ -32,12 +36,12 @@ class PostgreSQLMirrorTest(unittest.TestCase):
     def tearDown(self):self.db.execute('RESET ROLE')
     def test_all_rls_no_client_privileges_public_unchanged(self):
         rows=self.db.execute("SELECT relrowsecurity,relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname='earnings' AND c.relkind='r'").fetchall()
-        self.assertEqual(len(rows),24+5);self.assertTrue(all(a and b for a,b in rows))
+        self.assertEqual(len(rows),24+7);self.assertTrue(all(a and b for a,b in rows))
         self.assertEqual(self.db.execute("SELECT count(*) FROM pg_policies WHERE schemaname='earnings'").fetchone()[0],0)
         self.assertFalse(self.db.execute("SELECT has_table_privilege('service_role','earnings.companies','DELETE')").fetchone()[0])
         for role in ('anon','authenticated'):
             self.db.execute('SET ROLE '+role)
-            for object_name in ('companies','snapshot_outcomes','screen_companies','screen_candidates'):
+            for object_name in ('companies','snapshot_outcomes','screen_companies','screen_candidates','screen_signals','screen_lists'):
                 with self.assertRaises(Exception):self.db.execute('SELECT * FROM earnings.'+object_name)
             self.db.execute('RESET ROLE')
         self.db.execute('SET ROLE authenticated');self.db.execute('SELECT * FROM public.fixture_canary')
@@ -63,9 +67,9 @@ class PostgreSQLMirrorTest(unittest.TestCase):
         def row(name,**given):
             spec=screen_schema.specification()[name];r={c:'x' if c in spec['notnull'] else None for c in spec['columns']}|given;pk=','.join(spec['pk'])
             self.db.execute(f"INSERT INTO earnings.{name} ({','.join(r)}) VALUES ({','.join(['%s']*len(r))}) ON CONFLICT ({pk}) DO UPDATE SET "+','.join(f'{c}=excluded.{c}' for c in r),list(r.values()))
-        for name,column in (('screen_metrics','roe'),('screen_items','roe')):
+        for name,column in (('screen_metrics','roe'),('screen_items','sales'),('screen_signals','missing')):
             row(name,computed_at='1',**{column:'0.1'});row(name,computed_at='1',**{column:'0.1'});row(name,computed_at='2',**{column:'0.2'})
-            self.assertEqual(self.db.execute(f'SELECT count(*) FROM earnings.{name}').fetchone()[0],2)
+            self.assertEqual(self.db.execute(f"SELECT count(*) FROM earnings.{name} WHERE {column} IN ('0.1','0.2')").fetchone()[0],2)
             with self.assertRaises(Exception):row(name,computed_at='1',**{column:'0.3'})
         row('screen_runs')
         with self.assertRaises(Exception):row('screen_runs',finished_at='later')

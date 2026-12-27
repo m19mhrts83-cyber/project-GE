@@ -1,7 +1,7 @@
 """Tables of the whole-market screen. LOCAL stays on the Mac, SHARED can be mirrored."""
 import sqlite3
 
-from .screen_metrics import FIELDS
+from .screen_metrics import ADDED,FIELDS
 
 LOCAL='''
 CREATE TABLE IF NOT EXISTS list_days(day TEXT PRIMARY KEY,retrieved_at TEXT,body_sha256 TEXT,records INTEGER,final INTEGER);
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS screen_companies(edinet_code TEXT PRIMARY KEY,symbol 
  role TEXT NOT NULL,candidate_allowed TEXT NOT NULL,listed TEXT NOT NULL,master_version TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS screen_items(doc_id TEXT NOT NULL,version TEXT NOT NULL,period_end TEXT NOT NULL,scope TEXT NOT NULL,period TEXT NOT NULL,
  edinet_code TEXT NOT NULL,doc_type TEXT NOT NULL,submitted_at TEXT NOT NULL,retrieved_at TEXT NOT NULL,computed_at TEXT NOT NULL,standard TEXT NOT NULL,tags TEXT NOT NULL,nil TEXT NOT NULL,
- {",".join(f+" TEXT" for f in FIELDS)},PRIMARY KEY(doc_id,version,period_end,scope,period,computed_at));
+ {",".join(f+" TEXT" for f in FIELDS if f not in ADDED)},PRIMARY KEY(doc_id,version,period_end,scope,period,computed_at));
 CREATE TABLE IF NOT EXISTS screen_metrics(edinet_code TEXT NOT NULL,basis TEXT NOT NULL,period_end TEXT,scope TEXT,submitted_at TEXT NOT NULL,
  roe TEXT,equity_ratio TEXT,cfo_streak TEXT,dividend_streak TEXT,eps TEXT,bps TEXT,per_share_factor TEXT,complete TEXT NOT NULL,missing TEXT NOT NULL,
  method TEXT NOT NULL,sources TEXT NOT NULL,computed_at TEXT NOT NULL,PRIMARY KEY(edinet_code,basis,computed_at));
@@ -26,19 +26,44 @@ CREATE TABLE IF NOT EXISTS screen_candidates(month TEXT NOT NULL,edinet_code TEX
 CREATE TABLE IF NOT EXISTS screen_runs(run_id TEXT PRIMARY KEY,started_at TEXT NOT NULL,finished_at TEXT NOT NULL,targets TEXT NOT NULL,ingested TEXT NOT NULL,
  valued TEXT NOT NULL,exclusion_ok TEXT NOT NULL,price_source TEXT NOT NULL,intake TEXT NOT NULL);
 '''
+# Second step (004). Columns are only ever appended, so rows sent earlier stay equal.
+COLUMNS={'screen_items':ADDED}
+# "values" keeps, per number, the publication time of the report it came from.
+SHARED_004='''
+CREATE TABLE IF NOT EXISTS screen_signals(edinet_code TEXT NOT NULL,basis TEXT NOT NULL,as_of TEXT NOT NULL,period_end TEXT NOT NULL,scope TEXT NOT NULL,standard TEXT NOT NULL,
+ known_at TEXT NOT NULL,numbers TEXT NOT NULL,missing TEXT NOT NULL,improving TEXT NOT NULL,sources TEXT NOT NULL,computed_at TEXT NOT NULL,PRIMARY KEY(edinet_code,basis,computed_at));
+CREATE TABLE IF NOT EXISTS screen_lists(month TEXT NOT NULL,list TEXT NOT NULL,edinet_code TEXT NOT NULL,symbol TEXT NOT NULL,rank TEXT,score TEXT,held TEXT NOT NULL,flags TEXT NOT NULL,
+ peers TEXT NOT NULL,basis TEXT NOT NULL,as_of TEXT NOT NULL,known_at TEXT NOT NULL,weights TEXT NOT NULL,price_status TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(month,list,edinet_code));
+'''
 # Only the company list changes in place; earnings.preserve_evidence() rejects any
 # changed row elsewhere (an identical re-send passes), so the rest is append-only:
 # - screen_items, screen_metrics: a redo with different content is a NEW row, told
 #   apart by computed_at. Readers take the latest one.
 # - screen_runs: written once, after the run has finished; finished_at is never
 #   filled in later, so no update is needed.
-# - screen_candidates: only a frozen 'final' month is sent and it is never rebuilt,
+# - screen_signals: like screen_metrics. screen_lists: like screen_candidates below.
+# - screen_candidates (no longer written, replaced by screen_lists): only a frozen 'final' month is sent and it is never rebuilt,
 #   so its status does not change after sending; the block protects that promise.
 MUTABLE=('screen_companies',)
 
 
-def specification():
-    db=sqlite3.connect(':memory:');db.executescript(SHARED);result={}
+def add_columns(db):
+    """An existing table only gains columns, at its end."""
+    for table,columns in COLUMNS.items():
+        have=[c[1] for c in db.execute(f'PRAGMA table_info("{table}")')]
+        for column in columns:
+            if column not in have:db.execute(f'ALTER TABLE "{table}" ADD COLUMN "{column}" TEXT')
+
+
+def migrate(db):
+    db.executescript(LOCAL+SHARED+SHARED_004);add_columns(db)
+
+
+def specification(step=None):
+    """All mirrored tables, or only those a SQL step creates (3: 003, 4: 004)."""
+    db=sqlite3.connect(':memory:');result={}
+    db.executescript({3:SHARED,4:SHARED_004}.get(step,SHARED+SHARED_004))
+    if step is None:add_columns(db)
     for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY rowid"):
         info=db.execute(f'PRAGMA table_info("{name}")').fetchall()
         result[name]=dict(columns=[c[1] for c in info],notnull=[c[1] for c in info if c[3] or c[5]],pk=[c[1] for c in sorted(info,key=lambda c:c[5]) if c[5]])
@@ -46,18 +71,36 @@ def specification():
 
 
 def ddl():
-    """Additive tables inside the already approved earnings schema."""
+    """003: additive tables inside the already approved earnings schema (applied)."""
     lines=['-- Item 653 R1: REVIEW ONLY. Generated by screen_schema.py; apply after 001_mirror.sql.',
            '-- New tables only. No existing table, public object or API setting is changed.','BEGIN;']
-    for name,s in specification().items():
+    lines+=tables(3)
+    lines+=['CREATE INDEX screen_items_company ON earnings.screen_items(edinet_code,doc_type);',"NOTIFY pgrst, 'reload schema';",'COMMIT;']
+    return '\n\n'.join(lines)+'\n'
+
+
+def ddl_004():
+    """Appended columns and the list tables. Rows already mirrored are not touched."""
+    lines=['-- Item 653 R1: REVIEW ONLY. Generated by screen_schema.py; apply once after 003_screen_tables.sql.',
+           '-- Adds nullable columns to one screen table and two new tables. Nothing is rewritten, dropped or exposed.','BEGIN;']
+    for name,columns in COLUMNS.items():
+        lines+=[f'ALTER TABLE earnings."{name}"\n'+',\n'.join(f'  ADD COLUMN "{c}" text' for c in columns)+';']
+    lines+=tables(4)+['CREATE INDEX screen_lists_order ON earnings.screen_lists(month,list);',"NOTIFY pgrst, 'reload schema';",'COMMIT;']
+    return '\n\n'.join(lines)+'\n'
+
+
+def tables(step):
+    lines=[]
+    for name,s in specification(step).items():
         columns=[f'  "{c}" text'+(' NOT NULL' if c in s['notnull'] else '') for c in s['columns']]+['  PRIMARY KEY ('+','.join(f'"{c}"' for c in s['pk'])+')']
         lines+=[f'CREATE TABLE earnings."{name}" (\n'+',\n'.join(columns)+'\n);',f'ALTER TABLE earnings."{name}" ENABLE ROW LEVEL SECURITY;',f'ALTER TABLE earnings."{name}" FORCE ROW LEVEL SECURITY;',
                 f'REVOKE ALL ON earnings."{name}" FROM PUBLIC, anon, authenticated, service_role;',f'GRANT SELECT, INSERT, UPDATE ON earnings."{name}" TO service_role;']
         # The existing trigger function rejects any change to a table it does not list.
         event='DELETE' if name in MUTABLE else 'UPDATE OR DELETE'
         lines+=[f'CREATE TRIGGER preserve_evidence BEFORE {event} ON earnings."{name}" FOR EACH ROW EXECUTE FUNCTION earnings.preserve_evidence();']
-    lines+=['CREATE INDEX screen_items_company ON earnings.screen_items(edinet_code,doc_type);',"NOTIFY pgrst, 'reload schema';",'COMMIT;']
-    return '\n\n'.join(lines)+'\n'
+    return lines
 
 
-if __name__=='__main__':print(ddl(),end='')
+if __name__=='__main__':
+    import sys
+    print({'003':ddl,'004':ddl_004}[sys.argv[1]](),end='')
