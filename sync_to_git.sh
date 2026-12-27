@@ -22,8 +22,8 @@ COMMON_EXCLUDES=(
   --exclude='.DS_Store'
 )
 
-# 互助会の共有フォルダ（法人 Drive の共有ドライブ。マイドライブの同名の空フォルダは使わない）。見つからない時は存在しないパスになり、同期を飛ばす
-DX_SRC=("$HOME"/Library/CloudStorage/GoogleDrive-*/"共有ドライブ/東海DX互助会 メンバー共有/【東海DX互助会 メンバー共有】"(N[1]))
+# 互助会の共有フォルダ（法人 Drive の共有ドライブ。個人のマイドライブにある同名の古いフォルダは使わない）。見つからない時は存在しないパスになり、同期を飛ばす
+DX_SRC=("$HOME"/Library/CloudStorage/GoogleDrive-*/"共有ドライブ/東海DX互助会 メンバー共有/DX互助会_共有フォルダ"(N[1]))
 
 # 同期ペア（元 → 先）を配列で定義
 SYNC_SRCS=(

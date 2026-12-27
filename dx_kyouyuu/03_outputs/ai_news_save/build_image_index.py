@@ -21,8 +21,8 @@ from pathlib import Path
 
 # デフォルト: いけともAIニュースのパス（gmail_ai_news_save と同じ）
 SCRIPT_DIR = Path(__file__).resolve().parent
-# マイドライブに同名の空フォルダがあるため、共有ドライブの中だけを探す
-_DRIVE_REL = "共有ドライブ/東海DX互助会 メンバー共有/【東海DX互助会 メンバー共有】/05_knowledge/いけともAIニュース"
+# 個人のマイドライブに同名の古いフォルダがあるため、共有ドライブの中だけを探す
+_DRIVE_REL = "共有ドライブ/東海DX互助会 メンバー共有/DX互助会_共有フォルダ/05_knowledge/いけともAIニュース"
 DEFAULT_BASE = next(
     iter(sorted((Path.home() / "Library/CloudStorage").glob(f"GoogleDrive-*/{_DRIVE_REL}"))),
     Path.home() / "Library/CloudStorage" / _DRIVE_REL,  # Drive 未接続時（存在しない）
