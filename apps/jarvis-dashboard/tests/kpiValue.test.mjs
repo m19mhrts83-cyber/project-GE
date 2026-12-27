@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {kpiSignal} from '../lib/kpi.ts';
 import {valueTurnItems,valueConclusion,valueBans,valueCards,valueText,valueGoal} from '../lib/kpiValue.ts';
-import {turnItems,tabCounts,phoneDigest,boardBans,BOARDS} from '../lib/kpiBoards.ts';
+import {turnItems,tabCounts,phoneDigest,boardBans,BOARDS,freshFlag,tileGroups} from '../lib/kpiBoards.ts';
 const row=(key,o={})=>({metric_key:key,stage:'R0',label:key,value:1,unit:'',goal:1,signal:'green',is_gate:true,owner:'担当',due_label:'毎日',note:'synthetic',observed_at:'2020-01-01',current_stage:'R0',transition_decided:false,...o});
 test('all green yields one stable transition, never one per metric or stage',()=>{
  const rows=[row('a'),row('b'),row('future',{stage:'R1'})];
@@ -30,4 +30,18 @@ test('binary evidence is shown as its meaning and thresholds come from the view'
  assert.equal(valueText(row('mirror_equal')),'一致');
  assert.equal(valueText(row('price_source',{value:0})),'なし');assert.equal(valueText(row('price_source',{value:1})),'あり（12週遅れ）');
  assert.equal(valueGoal(row('days',{goal:17,unit:'日'})),'合格線 17日');
+});
+
+test('値はあるが合格線が無い行は「目標は未定」。値が無い行だけ「未接続」（アイテム589）',()=>{
+ const [pending,empty,stale]=valueCards([
+  row('daily_pending',{value:20,unit:'件',goal:null,signal:'none',is_gate:false}),
+  row('max_drawdown',{value:null,unit:'%',goal:null,signal:'none',is_gate:false}),
+  row('listed_total',{value:5,unit:'社',goal:null,signal:'red',is_gate:false}),
+ ]);
+ assert.equal(pending.state,'draft');assert.equal(kpiSignal(pending),'none');
+ assert.equal(pending.target,'合格線は未定（今は数だけ見る）');assert.equal(freshFlag(pending),null);
+ assert.equal(tileGroups([pending])[0].tiles[0].value,'20件');
+ assert.equal(empty.state,'unconnected');assert.equal(empty.target,'合格線は元なし');assert.equal(freshFlag(empty),'missing');
+ // 合格線が無くても、記録が古くて view が赤にした行は赤のまま
+ assert.equal(stale.state,'behind');assert.equal(kpiSignal(stale),'red');
 });
