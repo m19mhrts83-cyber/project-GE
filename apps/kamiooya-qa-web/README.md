@@ -102,6 +102,30 @@
 - **2026-12-21 20:32 有効化済み**（松野さん item 385「有効にしてよい」）: migration 適用・`raimo-auth` v29（main と 25 ファイル一致）・`publish_raimo_1346.py`・launchd 毎時・`KAMIOOYA_APPLICATION_AUTO_APPROVE=on`・`--force` 1回（承認待ち1人・条件に合う0人・承認0人）。GAS は新名称の件名・差出人「神・大家さん倶楽部 事務局」・`received` の道ありを実際の送信履歴と空メールの問い合わせ（送信なし）で確認。`REPLY_TO` は未確認。
 - 有効化の手順（記録）: ① migration `20261221_qa_application_auto_approve.sql` を東京に当てる ② `raimo-auth` を deploy・`publish_raimo_1346.py`（管理画面の件数）③ `sh launchd/install_kamiooya_application_sync_launchd.sh`（毎時）④ `.env.jarvis_private` に `KAMIOOYA_APPLICATION_AUTO_APPROVE=on` ⑤ `--force` で1回回して `sync.log` の件数を見る。戻し方は上の「試し運転に戻すとき」。
 
+### 登録人数の推移（2026-12-27 松野さん・アイテム670）
+管理者メニュー「ユーザ一覧」の、申込シートの件数の下に出す（管理者だけ・件数だけ・直近30日）。窓口は `GET /admin/registration-stats`、数え方は `lib/registrationStats.ts`。
+- 正本は Raimo の `users`。**Supabase の `public.users` は2026年4月で止まった古い写しなので数えない。**
+- 有効＝承認済みで、申込シートの退会・滞納で停止していない人（管理者を含む）。全体＝有効＋停止中＋承認待ち。退会・却下した人は入らない。
+- 今日はその場で数える。過去の日は `qa_registration_daily`（取り込みのたびに `scripts/kamiooya_registration_daily.py` が今日の行を上書き）。記録を始める前の日は「—」。「新しい登録」だけは登録日から数えるので過去も出る。
+- 自動承認＝登録の瞬間（`qa_registration_auto_approvals`。時刻だけ）＋取り込みのたび（`qa_application_auto_approvals`）。
+- 2027-01-16 から取り込みは毎日 0:05 の1回なので、その日の行は 0:05 の時点の数になる。
+- 反映の順: migration `20261227_qa_registration_daily.sql` → `raimo-auth` の deploy → 画面の公開。
+
+件数だけを読む SQL（毎朝の報告用）:
+```sql
+select r.day, r.total, r.active, r.pending, r.stopped,
+       r.total - lag(r.total) over (order by r.day) as total_diff,
+       (select count(*) from public.qa_registration_auto_approvals a
+         where (a.approved_at at time zone 'Asia/Tokyo')::date = r.day)
+     + (select count(*) from public.qa_application_auto_approvals b
+         where b.status in ('approved','mail_failed')
+           and (b.approved_at at time zone 'Asia/Tokyo')::date = r.day) as auto_approved,
+       r.recorded_at at time zone 'Asia/Tokyo' as recorded_at_jst
+from public.qa_registration_daily r
+where r.day >= (now() at time zone 'Asia/Tokyo')::date - 7
+order by r.day desc;
+```
+
 本番反映（松野さんの了承後）:
 1. マイグレーション `20261210_qa_application_entries.sql` を東京に当てる（`kamiooya-qa-release.yml` の migration）。
 2. Mac で `~/selenium_env/venv/bin/python scripts/kamiooya_application_sync.py` を1回（件数だけ出る）→ `sh launchd/install_kamiooya_application_sync_launchd.sh`。

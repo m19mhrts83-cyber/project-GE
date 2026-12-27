@@ -9,7 +9,8 @@ import {PROMPT_LIBRARY_ENTRIES} from './promptLibraryData.ts';
 import {findTroubledChats, summarizeSignals, SIGNAL_LABELS} from './conversationSignals.ts';
 import {parseSourceClick, sourceClickRow, summarizeSourceClicks} from './sourceClicks.ts';
 import {matchPending} from './rosterMatch.ts';
-import {applicationKey,accessView,isStopped,matchApplications,monthlyStats,STOPPED_MESSAGE,type ApplicationEntry,type AutoApproveInput} from './applicationAccess.ts';
+import {applicationKey,accessView,isStopped,jstDate,matchApplications,monthlyStats,STOPPED_MESSAGE,type ApplicationEntry,type AutoApproveInput} from './applicationAccess.ts';
+import {registrationTrend,type RegistrationSource} from './registrationStats.ts';
 import {parseThemeDecision, shapeRound, decisionRow, rebuildState, REBUILD_DAILY_LIMIT} from './rankingThemes.ts';
 import {shapeOpenchatRound} from './openchatRanking.ts';
 // Shared gateway: the production adapter supplies persistent sessions and live membership checks.
@@ -43,6 +44,8 @@ export type GatewayDependencies = {
     entries(keys: string[]): Promise<Map<string, ApplicationEntry>>;
     stats(): Promise<{ rows: ApplicationEntry[]; meta: { synced_at?: string | null; row_count?: number | null } | null; auto?: AutoApproveInput | null }>;
   };
+  // 登録人数の推移（lib/registrationStats.ts）。指定した日（JST）からの件数の記録。
+  registrationDaily?(sinceDay: string): Promise<RegistrationSource>;
   saveFeedback?(row: Record<string, unknown>): Promise<void>;
   answerMeta?(userId: string, chatId: string, answer: string): Promise<AnswerMeta | null>;
   listChangeLog?(opts?:{admin:boolean}): Promise<unknown[]>;
@@ -272,6 +275,17 @@ export function createRaimoAuthGateway(d: GatewayDependencies) {
         if(!d.application)return json({error:'feature_not_available'},404);
         const st=await d.application.stats();
         return json(monthlyStats(st.rows,st.meta,now(),st.auto));
+      }
+      // 登録人数の推移（12/27）。管理者だけ。件数だけ返す（名前・メール・番号・ID は返さない）。
+      if(path==='/admin/registration-stats' && req.method==='GET'){
+        if(!['admin','master_admin'].includes(user.role))return json({error:'forbidden'},403);
+        if(!d.registrationDaily)return json({error:'feature_not_available'},404);
+        const actor={actor_user_id:user.id,actor_email:user.email},days=30;
+        const [ok,waiting,source]=await Promise.all([d.forward('GET','/admin/users',actor) as Promise<any>,d.forward('GET','/admin/users/pending',actor) as Promise<any>,
+          d.registrationDaily(jstDate(now()-(days-1)*86400000)).catch(()=>null)]);
+        if(!Array.isArray(ok?.users)||!Array.isArray(waiting?.users))throw new Error('invalid_user_list');
+        const members=(await withApplication(ok)).users.map((u:any)=>({role:u.role,created_at:u.created_at,stopped:u.role==='user'&&!!u.application?.stopped}));
+        return json(registrationTrend(members,waiting.users.map((u:any)=>({created_at:u.created_at})),source,now(),days));
       }
       // (4) 質問ランキング＋講座テーマ案（運営分析）。管理者で、かつスイッチ ranking_themes で見える人だけ。
       if((path==='/admin/ranking-themes/list'||path==='/admin/ranking-themes/decide'||path==='/admin/ranking-themes/rebuild') && req.method==='POST'){
