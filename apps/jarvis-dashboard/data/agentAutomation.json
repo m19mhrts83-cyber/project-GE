@@ -1,0 +1,1100 @@
+{
+ "note": "/agent-team「チームの構成」「自動化の取り組み」の元。手で直す。直し方は README。公開リポなので会員名・取引先・物件・金額・秘密は書かない。jobs は定時の見張り（.jarvis_state/schedule_watch）の id。",
+ "as_of": "2026-12-27",
+ "share": {
+  "title": "AI活用一覧（大家業・共有版）",
+  "url": "https://drive.google.com/file/d/1TEcR0Ql93QAEkvQWGgDGwX1pmqYLtD02/view",
+  "link_version": "v1",
+  "link_note": "リンク先はまだ前の版（v1・53件）です。「共有」の印は新しい版（v2・41件）に合わせています",
+  "marks_version": "v2"
+ },
+ "team": {
+  "roles": [
+   {
+    "role": "決める人",
+    "who": "松野さん",
+    "ai": "",
+    "does": "お金・外へ出す物・消す物と、大事な方針を決める"
+   },
+   {
+    "role": "受付・束ね役",
+    "who": "★000 シャア大佐",
+    "ai": "Claude",
+    "does": "依頼を受けて担当に振り、室をまたぐ件をまとめる。不在の時の受付は番頭さん"
+   },
+   {
+    "role": "諫め役・横断点検",
+    "who": "☆999 アルテイシア",
+    "ai": "Codex",
+    "does": "毎朝、期限切れ・担当なし・引き継ぎ漏れを探す。見落としや反対意見を言う。指揮と決裁はしない"
+   },
+   {
+    "role": "巡回・相談役",
+    "who": "番頭さん",
+    "ai": "Muse",
+    "does": "朝・昼・夜に回り、停滞と忘れ物を見つける。業者さんへの挨拶の送信も受け持つ"
+   },
+   {
+    "role": "参謀",
+    "who": "ホーク",
+    "ai": "Grok",
+    "does": "目標と優先順位を考え、判断の案を出す。配下に部長と社員がいる"
+   },
+   {
+    "role": "相談役",
+    "who": "ジュゲム",
+    "ai": "ChatGPT",
+    "does": "おせっかい役として、気づいた事を言う"
+   },
+   {
+    "role": "点検者",
+    "who": "案件ごとに起こす",
+    "ai": "",
+    "does": "アプリ作りの時だけ起こす役。作った担当とは別のAIが点検する。いつも居る担当ではない"
+   }
+  ],
+  "council": {
+   "members": [
+    "大佐（Claude）",
+    "番頭さん（Muse）",
+    "ホーク（Grok）",
+    "ジュゲム（ChatGPT）",
+    "アルテイシア（Codex）"
+   ],
+   "how": "大佐が論点表の下書きを作り、アルテイシアが3点まで代替案つきで指摘する。大佐は1点ずつ「採る／採らない」と理由を返し、最後は松野さんが決める。",
+   "since": "2026-12-24 から5者"
+  },
+  "grok_note": "Grok は判断を受け持ち、データの読み取りと送信は Mac・番頭さん・大佐が行う（2026-12-22 の決定）。",
+  "unknown": [
+   "Grok の部と社員の数は 10/17 の登録のまま。いまの数は未確認",
+   "Grok と Muse の中で動く定時は、見張りの外なので本数に入れていない"
+  ]
+ },
+ "snapshot": {
+  "at": "2026-12-27 10:35",
+  "total": 198,
+  "by_place": {
+   "Mac": 82,
+   "Orca": 79,
+   "GitHub": 37
+  },
+  "by_state": {
+   "green": 179,
+   "yellow": 10,
+   "red": 4,
+   "black": 0,
+   "white": 5
+  },
+  "excluded": "見張りの一覧の203件から、止めてある2・GitHub に無い1・外のサービス2を除いた数。1回きりの予約は数えない"
+ },
+ "rules": [
+  "相手に届く操作（送信・買付・削除など）は、原則として自分が確認してから。例外は、一度了承した定型の文面だけ",
+  "お金を動かす操作は、必ず自分が了承してから",
+  "普段は静かに動かし、異常・止まり・判断が要る時だけ知らせる"
+ ],
+ "genres": [
+  {
+   "id": "property",
+   "title": "物件",
+   "summary": "探す・見極める・進める",
+   "items": [
+    {
+     "name": "物件の調査",
+     "does": "公開情報で候補の物件を調べ、判定待ちの一覧に積む。気になる物件は、頼めば深掘りする。",
+     "kind": "auto",
+     "when": "週4回",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": ["orca:0f8deec4", "orca:13aca79e"]
+    },
+    {
+     "name": "物件紹介メールのふるい",
+     "does": "業者さんから届く紹介を、利回りや土地値など自分の基準で一次判定する。",
+     "kind": "auto",
+     "when": "毎日",
+     "tool": "Grok Bot・Muse",
+     "state": "trial",
+     "shared": true,
+     "jobs": ["gha:kurashift-re-daily-inquiry.yml", "gha:kurashift-grok-mail-noon.yml"]
+    },
+    {
+     "name": "物件の一次判定",
+     "does": "調べた物件をA・B・Cに分け、Slackにカードで出す。",
+     "kind": "auto",
+     "when": "毎日",
+     "tool": "Mac",
+     "state": "trial",
+     "shared": true,
+     "jobs": ["launchd:jarvis.property-gate-114"]
+    },
+    {
+     "name": "業者サイトの新着見回り",
+     "does": "決めた業者さんのサイトを見て、基準に合う物だけを拾う。",
+     "kind": "auto",
+     "when": "毎朝",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": ["orca:97094432"]
+    },
+    {
+     "name": "投資サイトのメッセージ読み取り",
+     "does": "届いたメッセージを読み取り、仕分ける。",
+     "kind": "auto",
+     "when": "通知が来た時",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": []
+    },
+    {
+     "name": "問合せ文の準備",
+     "does": "自分が「進める」と決めた物件の、最初の問合せ文を整える。",
+     "kind": "ask",
+     "when": "決めた時",
+     "tool": "GitHub・Mac",
+     "state": "trial",
+     "shared": true,
+     "jobs": ["launchd:jarvis.loopware-deal-draft", "gha:inquiry-send-failover.yml"]
+    },
+    {
+     "name": "問合せの催促の下書き",
+     "does": "問合せから7日返事がない物件に、催促の文を下書きする。",
+     "kind": "auto",
+     "when": "毎日",
+     "tool": "GitHub",
+     "state": "trial",
+     "shared": true,
+     "jobs": ["gha:inquiry-reminder-daily.yml"]
+    },
+    {
+     "name": "動きの止まった物件の確認",
+     "does": "14日動きのない検討中の物件を、月曜の朝に「どうしますか」と聞く。",
+     "kind": "auto",
+     "when": "毎朝＋月曜",
+     "tool": "GitHub",
+     "state": "trial",
+     "shared": true,
+     "jobs": ["gha:deal-active-113.yml"]
+    },
+    {
+     "name": "段階に合わせた準備",
+     "does": "内見・買付・融資へ進んだ時に、聞くことの一覧や指値の点検を用意する。",
+     "kind": "auto",
+     "when": "段階が進んだ時",
+     "tool": "Claude Code",
+     "state": "trial",
+     "shared": false,
+     "jobs": []
+    },
+    {
+     "name": "需給と入居者像の材料の点検",
+     "does": "地域の需要や想定する入居者の資料に、足りない物がないかを見る。",
+     "kind": "auto",
+     "when": "平日の朝（12/28から）",
+     "tool": "Mac",
+     "state": "trial",
+     "shared": false,
+     "jobs": ["launchd:jarvis.demand-persona-513"]
+    },
+    {
+     "name": "物件の進み具合の表",
+     "does": "物件ごとに、済み・途中・未着手を1枚の表で見せる。",
+     "kind": "watch",
+     "when": "出来事のたび",
+     "tool": "Claude Code",
+     "state": "trial",
+     "shared": false,
+     "jobs": []
+    },
+    {
+     "name": "物件アプリの裏方",
+     "does": "物件アプリの画面から頼んだ処理を、Mac が受け取って動かす。",
+     "kind": "auto",
+     "when": "常時",
+     "tool": "Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.kurashift-job-worker"]
+    },
+    {
+     "name": "不動産の室の週1の生存確認",
+     "does": "物件・業者開拓の担当が動いているかを週1回まとめる。",
+     "kind": "watch",
+     "when": "週1回",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["orca:25113dbd"]
+    }
+   ]
+  },
+  {
+   "id": "contact",
+   "title": "連絡",
+   "summary": "届いた連絡を取り込み、返事を用意する",
+   "items": [
+    {
+     "name": "パートナー連絡の取込と差分",
+     "does": "取引先とのメールやチャットを取り込み、変わった所だけを報告する。",
+     "kind": "auto",
+     "when": "毎日2回",
+     "tool": "GitHub・Mac",
+     "state": "run",
+     "shared": true,
+     "jobs": ["gha:jarvis-partner-day-report.yml", "launchd:jarvis.partner-111-night", "gha:jarvis-dashboard-gmail-triage.yml"]
+    },
+    {
+     "name": "LINE のやり取りの保存",
+     "does": "書き出したトーク履歴を、相手ごとの記録に自動で足す。",
+     "kind": "auto",
+     "when": "15分おき",
+     "tool": "Mac",
+     "state": "run",
+     "shared": true,
+     "jobs": ["launchd:jarvis.line-export-poll"]
+    },
+    {
+     "name": "返事が要るメールのカード",
+     "does": "返事が要るメールを選んでSlackに出す。「返信・見送り・タスクにする」をボタンで選ぶ。",
+     "kind": "auto",
+     "when": "毎日",
+     "tool": "GitHub",
+     "state": "trial",
+     "shared": true,
+     "jobs": ["gha:jarvis-mail-action-noon.yml", "gha:jarvis-mail-action-unseen.yml", "launchd:jarvis.mail-action-dio"]
+    },
+    {
+     "name": "返信案内の下書き",
+     "does": "届いた連絡への返事を下書きし、毎朝まとめて見せる。",
+     "kind": "auto",
+     "when": "毎朝",
+     "tool": "GitHub・Mac",
+     "state": "trial",
+     "shared": true,
+     "jobs": ["gha:jarvis-reply-draft-211.yml", "launchd:jarvis.reply-draft-211", "launchd:jarvis.cursor-revise-worker"]
+    },
+    {
+     "name": "グループの返事の下書き",
+     "does": "LINEグループの新着に、返事の案を作る。送るのは自分。",
+     "kind": "auto",
+     "when": "10分おき",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": ["orca:a3b62cc0"]
+    },
+    {
+     "name": "新着お知らせの見張り",
+     "does": "期限や支払いなど、決めた語に当たったメールだけを知らせる。",
+     "kind": "auto",
+     "when": "5分おき",
+     "tool": "Claude Code",
+     "state": "trial",
+     "shared": true,
+     "jobs": ["orca:ceb079d8"]
+    },
+    {
+     "name": "修繕の進み具合のまとめ",
+     "does": "修繕の連絡を読み、相手ごとの進み具合と3日以上の返信待ちを出す。",
+     "kind": "auto",
+     "when": "毎朝",
+     "tool": "Mac",
+     "state": "run",
+     "shared": true,
+     "jobs": ["launchd:jarvis.repair-summary-115"]
+    },
+    {
+     "name": "iMessage の取込と送信",
+     "does": "iMessage を相手ごとの記録に足す。送るのは、自分がボタンを押した1通だけ。",
+     "kind": "auto",
+     "when": "20分おき・押した時",
+     "tool": "Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.imessage-poll", "launchd:jarvis.imessage-send-worker"]
+    },
+    {
+     "name": "連絡の台帳",
+     "does": "メールなどのやり取りを1つの台帳に集め、毎日突き合わせて控えを取る。",
+     "kind": "auto",
+     "when": "毎日",
+     "tool": "Mac・GitHub",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.comm-hub-mail", "launchd:jarvis.comm-hub-backup", "gha:jarvis-comm-reconcile.yml"]
+    },
+    {
+     "name": "オープンチャットの記録",
+     "does": "参加しているオープンチャットの新着を記録し、取りこぼしと止まりを点検する。",
+     "kind": "auto",
+     "when": "常時",
+     "tool": "Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:line.openchat.watch", "launchd:line.openchat.healthcheck", "launchd:jarvis.openchat-md-db-sync", "launchd:jarvis.openchat-thread-rotation"]
+    },
+    {
+     "name": "要確認メールの仕分け画面",
+     "does": "夜にメールを仕分け、朝に確認画面を開く。",
+     "kind": "auto",
+     "when": "毎日",
+     "tool": "Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.night-triage", "launchd:jarvis.triage-dashboard", "launchd:jarvis.triage-morning-open"]
+    },
+    {
+     "name": "昼の見落としメール拾い",
+     "does": "返事や判断が要るのに残っている未読メールを、昼に拾う。",
+     "kind": "auto",
+     "when": "毎日 12時",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["orca:9d06afb2"]
+    },
+    {
+     "name": "連絡の室の点検",
+     "does": "夜の点検と、4つの連絡経路の新しさ・週1の生存確認。",
+     "kind": "watch",
+     "when": "毎晩・週1回",
+     "tool": "Claude Code・GitHub",
+     "state": "run",
+     "shared": false,
+     "jobs": ["orca:8da90af8", "orca:1a964fed", "gha:yoritoori-route-freshness-weekly.yml"]
+    }
+   ]
+  },
+  {
+   "id": "vacancy",
+   "title": "空室・入居",
+   "summary": "空室に気づき、募集し、入金を確かめる",
+   "items": [
+    {
+     "name": "空室の検知と募集の下書き",
+     "does": "管理会社の解約通知メールを見つけ、募集図面と周辺マップの下書きまで作る。",
+     "kind": "auto",
+     "when": "1日2回",
+     "tool": "Mac",
+     "state": "trial",
+     "shared": true,
+     "jobs": ["launchd:jarvis.vacancy-notice-515"]
+    },
+    {
+     "name": "空室日数と近所の家賃の見張り",
+     "does": "空室の日数と近所の募集家賃を記録し、見直しの目安に当たったら知らせる。",
+     "kind": "auto",
+     "when": "週1回",
+     "tool": "Mac",
+     "state": "run",
+     "shared": true,
+     "jobs": ["launchd:jarvis.vacancy-rent-watch"]
+    },
+    {
+     "name": "空室対策の週1フォロー",
+     "does": "募集の動きをまとめ、業者さんへの連絡文の案を作る。",
+     "kind": "auto",
+     "when": "週1回",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": ["orca:722e188c"]
+    },
+    {
+     "name": "号室ごとの入居台帳",
+     "does": "各室の入居・空室を更新する。紙の明細は写真から読み取る。",
+     "kind": "auto",
+     "when": "毎日",
+     "tool": "Mac",
+     "state": "trial",
+     "shared": true,
+     "jobs": []
+    },
+    {
+     "name": "家賃の入金の照合",
+     "does": "入金の記録と予定を照らし合わせ、違う所だけ確認文の下書きを作る。",
+     "kind": "auto",
+     "when": "月2回（初回はこれから）",
+     "tool": "Mac",
+     "state": "trial",
+     "shared": true,
+     "jobs": ["launchd:jarvis.rent-deposit-check"]
+    },
+    {
+     "name": "募集図面・周辺マップ作り",
+     "does": "物件の特徴に合わせ、ひな形から作って見た目も直す。",
+     "kind": "ask",
+     "when": "頼んだ時",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": []
+    },
+    {
+     "name": "募集の写真と紹介文の点検",
+     "does": "足りない写真や説明を挙げ、撮影の指示を作る。",
+     "kind": "ask",
+     "when": "頼んだ時",
+     "tool": "Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": []
+    }
+   ]
+  },
+  {
+   "id": "partner",
+   "title": "業者開拓・融資",
+   "summary": "業者さん・金融機関とのつながりを増やす",
+   "items": [
+    {
+     "name": "業者さんへの挨拶の送信",
+     "does": "一度了承した文面を、問い合わせフォームから送る。1日の上限つき。",
+     "kind": "auto",
+     "when": "平日（ペース調整中）",
+     "tool": "Muse",
+     "state": "trial",
+     "shared": true,
+     "jobs": []
+    },
+    {
+     "name": "業者開拓の日報",
+     "does": "送った先・返事・電話を、1枚の表にして届ける。",
+     "kind": "auto",
+     "when": "毎朝",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": ["launchd:jarvis.vendor-outreach-daily-report", "orca:3b295a91"]
+    },
+    {
+     "name": "業者開拓の見守り",
+     "does": "送り先が足りているか、記録が止まっていないかを見る。",
+     "kind": "auto",
+     "when": "平日",
+     "tool": "Claude Code・GitHub",
+     "state": "trial",
+     "shared": false,
+     "jobs": ["gha:kurashift-vendor-outreach-stall.yml", "orca:33cbcd79", "orca:db34196e"]
+    },
+    {
+     "name": "融資打診の見張り",
+     "does": "金融機関への打診の記録を点検し、頼めば打診文も下書きする。",
+     "kind": "auto",
+     "when": "毎朝",
+     "tool": "Mac",
+     "state": "run",
+     "shared": true,
+     "jobs": ["launchd:jarvis.loan-consult-watch-514"]
+    },
+    {
+     "name": "融資情報の月次更新",
+     "does": "毎月の融資一覧メールが届いたら、自分用の一覧を更新する。",
+     "kind": "auto",
+     "when": "一覧が届いた時",
+     "tool": "Claude Code",
+     "state": "trial",
+     "shared": true,
+     "jobs": []
+    }
+   ]
+  },
+  {
+   "id": "aiops",
+   "title": "AIを動かす仕組み",
+   "summary": "止まりに気づき、直し、枠と控えを守る",
+   "items": [
+    {
+     "name": "自動実行の見張り",
+     "does": "すべての自動実行を、青・黄・赤・黒（止まり）の色で画面に出す。",
+     "kind": "watch",
+     "when": "30分おき",
+     "tool": "Mac",
+     "state": "run",
+     "shared": true,
+     "jobs": ["launchd:jarvis.schedule-watch", "launchd:jarvis.freshness-watch", "orca:73b0111b"]
+    },
+    {
+     "name": "異常を見つけて1手で直す",
+     "does": "監視が異常を見つけた時だけAIが起き、1手だけ直す。",
+     "kind": "watch",
+     "when": "1日2回",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": ["orca:c2753670"]
+    },
+    {
+     "name": "続いている赤への対応",
+     "does": "何日も赤いままの物を担当へ回す。3日続いたら自分に上げる。",
+     "kind": "watch",
+     "when": "毎朝",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["gha:red-streaks.yml", "orca:97bb4a28"]
+    },
+    {
+     "name": "連携の健全性点検",
+     "does": "外部サービスとのつなぎ目や、送信の抜けを点検する。",
+     "kind": "watch",
+     "when": "週1回",
+     "tool": "GitHub・Mac",
+     "state": "run",
+     "shared": true,
+     "jobs": ["launchd:jarvis.ops-health-315", "gha:ops-health-315.yml"]
+    },
+    {
+     "name": "AIの使用量の見張り",
+     "does": "各AIの残りの枠を見て、余裕のあるAIに仕事を回す。",
+     "kind": "watch",
+     "when": "毎日",
+     "tool": "Claude Code・Mac",
+     "state": "run",
+     "shared": true,
+     "jobs": ["orca:83bf5c31", "orca:eb7e90dc", "orca:b0dc9b69", "orca:788951ef"]
+    },
+    {
+     "name": "送信前の品質チェック",
+     "does": "外へ出す文面の宛先や抜けを、送る前に点検する。",
+     "kind": "watch",
+     "when": "送る前",
+     "tool": "Mac",
+     "state": "trial",
+     "shared": true,
+     "jobs": ["launchd:jarvis.send-gate-311-inbox-poll"]
+    },
+    {
+     "name": "自作アプリの安全点検",
+     "does": "自分で作った画面やアプリに、危ない所がないかを見る。",
+     "kind": "ask",
+     "when": "頼んだ時",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": []
+    },
+    {
+     "name": "控え（バックアップ）",
+     "does": "データ・書類・プログラムの控えを、別の置き場に写す。",
+     "kind": "auto",
+     "when": "毎日・週1回",
+     "tool": "GitHub・Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": ["gha:supabase-nightly-backup.yml", "launchd:jarvis.mac-onedrive-backup", "launchd:jarvis.private-backup", "launchd:jarvis.repo-mirror"]
+    },
+    {
+     "name": "Mac の土台の手入れ",
+     "does": "プログラムを最新にそろえ、古い作業場所を片づけ、ログインの期限切れと寝落ちを防ぐ。",
+     "kind": "auto",
+     "when": "数分〜週1回",
+     "tool": "Mac・Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.main-checkout-sync", "launchd:jarvis.claude-worktree-cleanup", "launchd:jarvis.ms-graph-refresh-gha-sync", "launchd:jarvis.relogin-listener", "launchd:jarvis.open-chrome-local", "launchd:jarvis.screen-unlock-catchup", "orca:18619422", "orca:43c61eeb", "orca:a5c04d2e"]
+    },
+    {
+     "name": "定刻に動かす仕組み",
+     "does": "時刻どおりに要る処理を、遅れずに起動する。Mac が寝ている時は代わりが動く。",
+     "kind": "auto",
+     "when": "10〜15分おき",
+     "tool": "Mac・GitHub",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.gha-precise-kick", "gha:comment-dispatch-failover.yml"]
+    },
+    {
+     "name": "定額の AI に仕事を渡す係",
+     "does": "画面や待ち箱に入った依頼を、追加料金のかからない定額の AI やツールへ渡す。",
+     "kind": "auto",
+     "when": "常時",
+     "tool": "Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.flat-ai-worker", "launchd:jarvis.flowforge-edit-queue", "launchd:jarvis.notebooklm-workbench"]
+    },
+    {
+     "name": "記録の健康の見張り",
+     "does": "毎日残すはずの記録に欠けがないかを見る。",
+     "kind": "watch",
+     "when": "毎朝",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["orca:7477f32c"]
+    },
+    {
+     "name": "人に渡せる作りへの直し",
+     "does": "個人の値の直書きが残るプログラムを見つけ、週1回直しを割り振る。",
+     "kind": "auto",
+     "when": "週1回",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["orca:d556deb5"]
+    },
+    {
+     "name": "画像づくりの AI の比べ",
+     "does": "同じお題で画像の AI を比べ、使い分けを決める。",
+     "kind": "auto",
+     "when": "月1回",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["orca:d2c945ab"]
+    }
+   ]
+  },
+  {
+   "id": "aiteam",
+   "title": "AIチームの運営",
+   "summary": "分担・協議・判断・見直しを回す",
+   "items": [
+    {
+     "name": "分野ごとの常駐AI担当",
+     "does": "13体に連絡・物件・融資・税務などを分担させ、1体が全体を束ねる。",
+     "kind": "watch",
+     "when": "常時",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": []
+    },
+    {
+     "name": "5者の協議と、点検者",
+     "does": "4つのAIに、5人目のスーパーバイザー（見落としや反対意見を言う役）を加えて話し合う。アプリ作りでは、作った担当とは別のAIが点検者になる。",
+     "kind": "watch",
+     "when": "随時＋週1回",
+     "tool": "Claude・Muse・Grok・ChatGPT・Codex",
+     "state": "run",
+     "shared": true,
+     "jobs": []
+    },
+    {
+     "name": "スーパーバイザーの横断点検",
+     "does": "期限切れ・担当なし・引き継ぎ漏れを、分野をまたいで探す。",
+     "kind": "watch",
+     "when": "毎朝",
+     "tool": "Codex",
+     "state": "trial",
+     "shared": true,
+     "jobs": ["orca:ec40ccb7", "orca:0d0d71cc"]
+    },
+    {
+     "name": "枠が余ったら動かす",
+     "does": "AIの利用枠が戻る前に残りがあれば、動画の要約や新しいAI担当の試運転に使う。互助会メンバーの取り組みを参考に決めた。",
+     "kind": "auto",
+     "when": "枠が余る時（1時間おきに確認）",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": ["orca:e3c792c4", "orca:ea360d94", "orca:f0ee8fa0", "orca:664729c8"]
+    },
+    {
+     "name": "判断のまとめ通知と記録",
+     "does": "決めてほしい事だけを選択肢つきで届ける。決めた事は理由と一緒に残し、次の提案に使う。",
+     "kind": "watch",
+     "when": "30分ごと（待ちがある時）",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": ["orca:cef591b9", "orca:465f3b06", "orca:a30cd815", "orca:b618b3f6", "orca:5f757cb2", "orca:ec018fbd", "orca:aca36482", "orca:a383c4b5", "orca:c83b7078", "orca:55213d30", "orca:8fea09ac", "orca:f820e846", "launchd:jarvis.orca-item-decisions-sync"]
+    },
+    {
+     "name": "返事待ちタスクの声かけ",
+     "does": "自分の答え待ちで止まっているタスクを、選択肢つきで聞く。",
+     "kind": "watch",
+     "when": "毎日の午前",
+     "tool": "Claude Code",
+     "state": "trial",
+     "shared": false,
+     "jobs": ["launchd:jarvis.todoist-318", "orca:9a8ef45a", "orca:608d72e2"]
+    },
+    {
+     "name": "夜の総まとめ",
+     "does": "連絡・物件・残りの課題を、1本にまとめて報告する。",
+     "kind": "auto",
+     "when": "毎晩",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": ["orca:08076e40", "orca:732bb330", "orca:d84f8971"]
+    },
+    {
+     "name": "仕組みの週1見直し",
+     "does": "今週作った物を点検し、作る・やめる・まとめる候補を出す。",
+     "kind": "watch",
+     "when": "週1回",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": ["launchd:jarvis.weekly-review-314", "orca:818390be", "orca:73cd47e5", "orca:19d0fbef", "orca:c1cccc90"]
+    },
+    {
+     "name": "全体を見る画面",
+     "does": "仕事の流れを毎日集計して1つの画面に出し、見やすさも少しずつ直す。",
+     "kind": "watch",
+     "when": "毎日",
+     "tool": "Claude Code・Mac",
+     "state": "run",
+     "shared": true,
+     "jobs": ["launchd:jarvis.dashboard-push", "gha:jarvis-dashboard-heartbeat.yml", "gha:jarvis-dashboard-lanes.yml", "gha:jarvis-dashboard-situation-watch.yml", "gha:jarvis-dashboard-outer-watch-814.yml", "gha:agent-team-sync.yml", "launchd:jarvis.agent-team-drive-sync", "orca:96a09df9", "orca:98442b60", "orca:d5f58a63", "orca:91eafd50", "orca:519fa143", "orca:f0afee80", "launchd:jarvis.request-deck-export"]
+    },
+    {
+     "name": "手順書を1か所に",
+     "does": "繰り返す仕事の手順をまとめ、どのAIにも同じ物を読ませる。",
+     "kind": "watch",
+     "when": "常時",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": []
+    },
+    {
+     "name": "タスクの整理",
+     "does": "発言からタスクの種を拾い、週2回束ね、選んだ物だけ Todoist に反映する。",
+     "kind": "auto",
+     "when": "30分おき・週2回",
+     "tool": "GitHub・Mac・Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["gha:todoist-312-collect.yml", "gha:todoist-cleanup-bulk.yml", "gha:todoist-hold-stamp.yml", "gha:todoist-weekly-pick.yml", "launchd:jarvis.todoist-comment-inbox", "launchd:jarvis.weekly-pick-calendar", "orca:e0462871"]
+    },
+    {
+     "name": "朝と昼のまとめ",
+     "does": "通勤中に聞くまとめと、昼に必ず見る物を用意する。聞く事は前の晩にそろえる。",
+     "kind": "auto",
+     "when": "平日の朝・毎日の昼",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["orca:0bf15456", "orca:603a89e5", "orca:16da31c8"]
+    },
+    {
+     "name": "AI どうしの受け渡し",
+     "does": "コメントや呼びかけ、急ぎの上げを拾い、担当の AI へ渡す。",
+     "kind": "auto",
+     "when": "5〜15分おき",
+     "tool": "Mac・Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.comment-dispatch", "launchd:jarvis.bucho-inbox-poll", "orca:af7e2330", "orca:9840599d"]
+    },
+    {
+     "name": "朝の確認の見張り",
+     "does": "朝の確認が出ていない時だけ知らせる。",
+     "kind": "watch",
+     "when": "毎朝",
+     "tool": "GitHub",
+     "state": "run",
+     "shared": false,
+     "jobs": ["gha:morning-check-watch.yml"]
+    },
+    {
+     "name": "室ごとの生存確認と赤の通知",
+     "does": "担当が止まっていないかを週1回見る。家計の異常はすぐ知らせる。",
+     "kind": "watch",
+     "when": "週1回・30分おき",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["orca:bcbf33d8", "orca:e4b70778"]
+    },
+    {
+     "name": "月1回の体制の見直し",
+     "does": "戦力と土台、Grok と Orca の分担を月1回比べて見直す。",
+     "kind": "auto",
+     "when": "月1回",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["orca:7fa2820d", "orca:6cc18e6d"]
+    },
+    {
+     "name": "AIチームの成熟度と判断の振り返り",
+     "does": "運用の成熟度を測り、たまった判断から基準を直す候補を出す。",
+     "kind": "auto",
+     "when": "週1回",
+     "tool": "GitHub",
+     "state": "run",
+     "shared": false,
+     "jobs": ["gha:agent-maturity-weekly.yml", "gha:loopware-weekly-review.yml"]
+    },
+    {
+     "name": "大佐の語録",
+     "does": "まとめ役の言葉を週1回集めて残す。",
+     "kind": "auto",
+     "when": "週1回",
+     "tool": "Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.taisa-goroku-weekly"]
+    }
+   ]
+  },
+  {
+   "id": "dx",
+   "title": "DX互助会",
+   "summary": "講座の準備と、仲間への共有",
+   "items": [
+    {
+     "name": "講座の資料づくり",
+     "does": "説明の図・ふりかえり・アンケートの案を作る。出すかどうかは自分が決める。",
+     "kind": "ask",
+     "when": "頼んだ時",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": []
+    },
+    {
+     "name": "AI活用一覧の共有版",
+     "does": "大家業に絞った一覧を作り、互助会のメンバーに共有する。",
+     "kind": "ask",
+     "when": "頼んだ時",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": []
+    }
+   ]
+  },
+  {
+   "id": "kamiooya",
+   "title": "その他：神・大家さん倶楽部",
+   "summary": "会員向け AI ナビと、学びの記録",
+   "items": [
+    {
+     "name": "AI ナビの見張り",
+     "does": "会員向けの AI ナビが止まっていないかを見て、止まったら案内を切り替える。",
+     "kind": "watch",
+     "when": "15分おき・毎時",
+     "tool": "GitHub・Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["gha:kamiooya-navi-watch.yml", "gha:kamiooya-qa-heartbeat.yml", "orca:6480cdb2"]
+    },
+    {
+     "name": "AI ナビの申込と名簿",
+     "does": "申込と名簿を取り込み、条件に合う人を自動で承認する。登録の人数は毎朝の報告（初回はこれから）。",
+     "kind": "auto",
+     "when": "毎時・毎日",
+     "tool": "Mac・Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.kamiooya-application-sync", "launchd:jarvis.kamiooya-roster-sync", "orca:9398b3bc"]
+    },
+    {
+     "name": "AI ナビの月1レビュー",
+     "does": "前の月の使われ方を見て、直す所を出す。",
+     "kind": "auto",
+     "when": "月1回",
+     "tool": "Claude Code",
+     "state": "trial",
+     "shared": false,
+     "jobs": ["orca:bea079bc"]
+    },
+    {
+     "name": "講座の動画とコメントの取込",
+     "does": "講座の動画の文字起こしと、掲示板のコメントを取り込む。",
+     "kind": "auto",
+     "when": "毎日",
+     "tool": "Mac・GitHub",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.kamiooya-video-weekly", "gha:westudy-raimo-weekly.yml"]
+    },
+    {
+     "name": "グループコンサルの記録と投稿",
+     "does": "日誌から該当する所を抜き出し、提出の期限を見る。了承した文を投稿する。",
+     "kind": "auto",
+     "when": "毎日・頼んだ時",
+     "tool": "Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.glucon-journal-sync", "launchd:jarvis.westudy-forum-post"]
+    },
+    {
+     "name": "学びの控え",
+     "does": "掲示板の自分用の控えと、AI ナビのプログラムの控えを取る。",
+     "kind": "auto",
+     "when": "週1回",
+     "tool": "Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.westudy-gdrive-archive", "launchd:kamiooya-navi.dropbox-backup", "launchd:westudy.html-backup"],
+     "failing": 1
+    }
+   ]
+  },
+  {
+   "id": "money",
+   "title": "その他：家計・お金",
+   "summary": "記録・見張り・相談が中心",
+   "items": [
+    {
+     "name": "税務・法務・経営の相談",
+     "does": "事実・推測・未確認に分けて答える。最終確認は専門家にする。",
+     "kind": "ask",
+     "when": "頼んだ時",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": []
+    },
+    {
+     "name": "見積や選択肢の比べ表",
+     "does": "修繕の見積を並べる。「売る・借り換える・持つ」も1枚で比べる。",
+     "kind": "ask",
+     "when": "頼んだ時",
+     "tool": "Claude Code",
+     "state": "trial",
+     "shared": false,
+     "jobs": []
+    },
+    {
+     "name": "家計簿の自動更新",
+     "does": "家計簿アプリの記録を取り込み、古い口座や二重の取り込みを見つける。",
+     "kind": "auto",
+     "when": "毎日",
+     "tool": "GitHub・Mac・Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["gha:zaim-finance-sync.yml", "launchd:jarvis.zaim-csv-weekly", "launchd:jarvis.zaim-bank-sync-friday", "orca:50bbb8b8", "orca:05f7b6d0"],
+     "failing": 1
+    },
+    {
+     "name": "カードとポイント",
+     "does": "特典・ポイント・還元の記録を取り、取りこぼしを防ぐ。",
+     "kind": "auto",
+     "when": "毎日〜月1回",
+     "tool": "Mac",
+     "state": "trial",
+     "shared": false,
+     "jobs": ["launchd:jarvis.card-benefit-monthly", "launchd:jarvis.etc-rebate-monthly", "launchd:jarvis.teiki-draw", "launchd:jarvis.vpoint-routine", "launchd:jarvis.vpoint-tsite-fetch"]
+    },
+    {
+     "name": "資産の記録",
+     "does": "資産の残高の記録と、証明に使う画面の控えを取る。",
+     "kind": "auto",
+     "when": "毎日・週1回",
+     "tool": "Mac・GitHub",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.portfolio-weekly", "gha:asset-618-observation.yml"]
+    },
+    {
+     "name": "株と為替の見張り",
+     "does": "株価と円の動きを見て、決めた線を越えたら知らせる。発注はしない。",
+     "kind": "auto",
+     "when": "平日・週2回",
+     "tool": "GitHub",
+     "state": "run",
+     "shared": false,
+     "jobs": ["gha:kurashift-stock-watch-daily.yml", "gha:yen-rate-watch.yml"]
+    },
+    {
+     "name": "仮の売買の練習",
+     "does": "実際のお金を使わない仮の売買を記録し、週1回振り返る。",
+     "kind": "auto",
+     "when": "平日・週1回",
+     "tool": "Mac・GitHub・Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.trade-desk-daily", "gha:trade-desk-weekly.yml", "orca:c0966111"]
+    }
+   ]
+  },
+  {
+   "id": "life",
+   "title": "その他：家族・学び・暮らし",
+   "summary": "家族の時間と、自分の学び",
+   "items": [
+    {
+     "name": "動画の要約ストック",
+     "does": "学習用のYouTube動画の字幕を取り、要点をまとめて保存する。",
+     "kind": "auto",
+     "when": "1時間おき",
+     "tool": "Claude Code",
+     "state": "trial",
+     "shared": true,
+     "jobs": ["orca:c2145f27"]
+    },
+    {
+     "name": "家族会議の週次",
+     "does": "家族会議の議事録を保存し、1枚の図と要約を会議のページに載せる。",
+     "kind": "auto",
+     "when": "週1回",
+     "tool": "Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:friday.family-meeting-weekly", "launchd:friday.family-meeting-weekly-retry"],
+     "failing": 2
+    },
+    {
+     "name": "日誌のまとめ",
+     "does": "日誌を週ごとにまとめ、体調や気持ちの記録に写す。",
+     "kind": "auto",
+     "when": "毎日・週1回",
+     "tool": "Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.family-journal-weekly", "launchd:jarvis.quiet-edge-journal-sync"]
+    },
+    {
+     "name": "コーチング AI への材料",
+     "does": "家族・習い事の助言役の AI に渡す材料をまとめ、返りを受け取る。",
+     "kind": "auto",
+     "when": "週1〜2回",
+     "tool": "Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.advisor-weekly-pack", "launchd:jarvis.karate-advisor-sync"]
+    },
+    {
+     "name": "成長の提案と論点の整理",
+     "does": "4つの AI が成長の提案を出し、進行中のテーマを1枚の表に整理する。",
+     "kind": "auto",
+     "when": "週1回",
+     "tool": "Claude Code",
+     "state": "trial",
+     "shared": false,
+     "jobs": ["orca:77eb908a", "orca:3d35f65b"]
+    },
+    {
+     "name": "録音の文字起こし",
+     "does": "録音を Mac の中で文字にし、話した人の名前を付ける。",
+     "kind": "auto",
+     "when": "毎時・毎晩",
+     "tool": "Mac・Claude Code",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.jpr-auto-transcribe", "orca:a7d2d9eb"]
+    },
+    {
+     "name": "ニュースとメモの学習",
+     "does": "ニュースへの評価を次の選び方に効かせ、確認済みの振り返りをメモに残す。",
+     "kind": "auto",
+     "when": "毎日・1分おき",
+     "tool": "Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.news-feedback-sync", "launchd:jarvis.obsidian-review-inbox"]
+    },
+    {
+     "name": "朝の天気と、夜の終わりの合図",
+     "does": "朝に天気と予定を届け、夜に作業の終わりを知らせる。",
+     "kind": "auto",
+     "when": "毎日",
+     "tool": "Mac",
+     "state": "run",
+     "shared": false,
+     "jobs": ["launchd:jarvis.weather-morning-brief", "launchd:jarvis.bedtime-notice"]
+    }
+   ]
+  }
+ ]
+}

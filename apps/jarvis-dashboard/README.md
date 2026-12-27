@@ -37,6 +37,14 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
 夜間トリアージ後にも自動 push（`JARVIS_SUPABASE_SERVICE_ROLE_KEY` があるとき）。
 
+## /agent-team「チームの構成」「自動化の取り組み」
+
+- 元は `data/agentAutomation.json`（手で直す）。隊長と専任の名前だけは `agentTeam.json` のボット一覧から出る
+- 互助会に共有する一覧のリンクは `share.url` の1か所。差し替えたら `link_version` と `link_note` も直す（`link_note` は空でよい）
+- 共有する物の印は各項目の `shared`。`jobs` は定時の見張りの id で、合計が `snapshot.total` と合わないと `npm test` で落ちる
+- いまの色は `/schedule-watch` が正。こちらは `snapshot.at` の時点の記録
+- 公開リポなので、会員名・取引先・物件・金額・秘密は書かない
+
 ## /agent-team「いま、誰が・いつ・何を自動でしているか」
 
 - 時刻・曜日・何をするか: `data/agentTeamSchedule.json`（出どころはファイル先頭の `_source`）。**予約（Orca・launchd・GitHub の cron）を変えたらここも直す**
