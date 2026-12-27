@@ -1,37 +1,55 @@
 #!/usr/bin/env python3
-"""Prune Cursor globalStorage state.vscdb chat/agent cache (safe subset).
+"""Cursor の state.vscdb から古いチャット・Agent の履歴だけを消して小さくする。
 
-What this is
+何をする物か
 ------------
-~/Library/Application Support/Cursor/User/globalStorage/state.vscdb
-is Cursor's SQLite app DB. Almost all bulk is chat/agent history in
-cursorDiskKV (bubbleId / agentKv / checkpointId), not settings.
+state.vscdb は Cursor の SQLite DB。容量のほとんどは設定ではなく、表 cursorDiskKV に入った
+チャット・Agent の履歴。--keep-days（既定30日）より前から触っていないチャットを消し、VACUUM で縮める。
 
-Business impact
----------------
-- Keeps ItemTable (settings, UI prefs, privacy flags, MCP secret refs, etc.)
-- Keeps composerData / bubbles for chats touched within --keep-days (default 30)
-- Removes older chat bubbles + related composer rows + checkpoints
-- Then deletes orphan agentKv blobs and VACUUMs
+残る物:
+- ItemTable（設定・画面の好み・MCP の参照など）は一切触らない
+- --keep-days 以内に触ったチャットの本文（bubbleId）と見出し（composerData・composerHeaders）
+- 日付が読めない composerData（安全側に倒して残す）
 
-Preferred (Cursor still open)
------------------------------
-Command Palette:
-  1) Developer: Delete Old Chats...  (keep 30 days)
-  2) Developer: GC Agent KV Blobs
+消える物（--apply の時だけ）:
+- 古いチャットの bubbleId・composerData・composerHeaders と、見出しの無い bubbleId
+- checkpointId 全部（新しいチャットの分も。巻き戻し用の控え。--no-purge-checkpoints で残せる）
+- 差分表示などの付随キャッシュ全部（ANCILLARY_PATTERNS。新しいチャットの分も）
+- agentKv 全部は --also-purge-agentkv を付けた時だけ（一番縮むが、チャットが Loading のままになることがある）
 
-Use this script only when Cursor.app is fully quit
-(otherwise the DB is locked / corruption risk).
+前提
+----
+- --apply の前に Cursor を完全に終了する（Mac は Cmd+Q）。動いている時・動いているか確かめられない時は
+  何もせず終了コード 3。--dry-run は Cursor を開いたままでもよい。
+- 空き容量: バックアップと VACUUM の作業用に、DB の大きさの2倍ほど。
+- 標準ライブラリだけで動く（Python 3.9 以上・追加インストール不要）。ブラウザも画面操作も使わない。
+- Cursor を開いたまま済ませるなら、コマンドパレットの「Developer: Delete Old Chats...」と
+  「Developer: GC Agent KV Blobs」を先に試す。
 
-Usage
------
-  # dry-run
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python \\
-    scripts/jarvis_cursor_state_vscdb_prune.py --dry-run
+使い方
+------
+  python3 scripts/jarvis_cursor_state_vscdb_prune.py --dry-run                # 消える件数と量を見るだけ
+  python3 scripts/jarvis_cursor_state_vscdb_prune.py --apply --keep-days 30   # バックアップを取ってから消す
 
-  # apply (Cursor must be quit)
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python \\
-    scripts/jarvis_cursor_state_vscdb_prune.py --apply --keep-days 30
+--dry-run と --apply を両方付けると --dry-run が優先。どちらも無ければ何もせず終了コード 2。
+
+DB の場所（上から順に使う）:
+1. --db <パス>
+2. 環境変数 JARVIS_CURSOR_STATE_DB
+3. ~/Library/Application Support/Cursor/User/globalStorage/state.vscdb（Mac の既定。他の OS は 1 か 2 で渡す）
+
+戻し方
+------
+--apply は消す前に、DB と同じフォルダへ <DB名>.jarvis-prune-backup.<日時> を必ず作る（-wal があればそれも）。
+戻す時は Cursor を終了し、次の順で行う。
+1. 今の state.vscdb-wal と state.vscdb-shm があれば消す
+2. バックアップを state.vscdb へ上書きコピーする
+3. バックアップに -wal が付いた物もあれば、state.vscdb-wal へコピーする
+バックアップは自動では消えない。Cursor の動きを確かめてから手で消す（消すまで空き容量は増えない）。
+
+終了コード: 0=済み／1=DB が無い／2=引数の誤り／3=Cursor が動いている・確かめられない
+
+テスト: python3 -m unittest scripts/tests/test_jarvis_cursor_state_vscdb_prune.py（一時フォルダの DB だけを使う）
 """
 
 from __future__ import annotations
@@ -48,7 +66,24 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 JST = timezone(timedelta(hours=9))
-DEFAULT_DB = Path.home() / "Library/Application Support/Cursor/User/globalStorage/state.vscdb"
+DB_ENV = "JARVIS_CURSOR_STATE_DB"
+
+# チャットに付随するキャッシュ。新しいチャットの分も消す
+ANCILLARY_PATTERNS = (
+    "codeBlockPartialInlineDiffFates:%",
+    "ofsContent:%",
+    "inlineDiff:%",
+    "composerVirtualRowHeights:%",
+    "patch-graph:%",
+)
+
+
+def default_db() -> Path:
+    """環境変数 JARVIS_CURSOR_STATE_DB → Mac の Cursor の既定の場所。"""
+    raw = (os.environ.get(DB_ENV) or "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    return Path.home() / "Library/Application Support/Cursor/User/globalStorage/state.vscdb"
 
 
 def human(n: int) -> str:
@@ -59,12 +94,18 @@ def human(n: int) -> str:
     return f"{n:.1f} PB"
 
 
-def cursor_running() -> bool:
+def cursor_running() -> bool | None:
+    """Cursor が動いているか。確かめられない時は None（呼び出し側は動いている扱いにする）。"""
+    # Mac の pgrep は既定で自分の親プロセスを省く。Cursor の中のターミナルから実行しても見つかるよう -a を付ける
     try:
-        out = subprocess.check_output(["pgrep", "-x", "Cursor"], text=True).strip()
-        return bool(out)
-    except subprocess.CalledProcessError:
-        return False
+        rc = subprocess.run(
+            ["pgrep", "-a", "-x", "Cursor|cursor"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode
+    except OSError:
+        return None
+    return {0: True, 1: False}.get(rc)
 
 
 def composer_ts_ms(obj: dict) -> int | None:
@@ -122,10 +163,12 @@ def estimate(con: sqlite3.Connection, keep: set[str]) -> dict:
         "checkpoint_bytes": 0,
         "agentkv_rows": 0,
         "agentkv_bytes": 0,
+        "ancillary_rows": 0,
+        "ancillary_bytes": 0,
         "keep_composers": len(keep),
     }
     for key, n in con.execute(
-        "SELECT key, LENGTH(value) FROM cursorDiskKV WHERE key LIKE 'bubbleId:%'"
+        "SELECT key, COALESCE(LENGTH(value), 0) FROM cursorDiskKV WHERE key LIKE 'bubbleId:%'"
     ):
         parts = key.split(":")
         cid = parts[1] if len(parts) >= 2 else ""
@@ -133,28 +176,36 @@ def estimate(con: sqlite3.Connection, keep: set[str]) -> dict:
             stats["bubble_delete_rows"] += 1
             stats["bubble_delete_bytes"] += n
     for key, n in con.execute(
-        "SELECT key, LENGTH(value) FROM cursorDiskKV WHERE key LIKE 'composerData:%'"
+        "SELECT key, COALESCE(LENGTH(value), 0) FROM cursorDiskKV WHERE key LIKE 'composerData:%'"
     ):
         cid = key.split(":", 1)[1]
         if cid not in keep:
             stats["composer_delete_rows"] += 1
             stats["composer_delete_bytes"] += n
     for n, in con.execute(
-        "SELECT LENGTH(value) FROM cursorDiskKV WHERE key LIKE 'checkpointId:%'"
+        "SELECT COALESCE(LENGTH(value), 0) FROM cursorDiskKV WHERE key LIKE 'checkpointId:%'"
     ):
         stats["checkpoint_rows"] += 1
         stats["checkpoint_bytes"] += n
     for n, in con.execute(
-        "SELECT LENGTH(value) FROM cursorDiskKV WHERE key LIKE 'agentKv:%'"
+        "SELECT COALESCE(LENGTH(value), 0) FROM cursorDiskKV WHERE key LIKE 'agentKv:%'"
     ):
         stats["agentkv_rows"] += 1
         stats["agentkv_bytes"] += n
+    for pattern in ANCILLARY_PATTERNS:
+        for n, in con.execute(
+            "SELECT COALESCE(LENGTH(value), 0) FROM cursorDiskKV WHERE key LIKE ?", (pattern,)
+        ):
+            stats["ancillary_rows"] += 1
+            stats["ancillary_bytes"] += n
     return stats
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--db", type=Path, default=DEFAULT_DB)
+    ap.add_argument(
+        "--db", type=Path, default=None, help=f"state.vscdb path (default: ${DB_ENV}, then the macOS location)"
+    )
     ap.add_argument("--keep-days", type=int, default=30)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--apply", action="store_true")
@@ -170,7 +221,9 @@ def main() -> int:
         help="DELETE checkpointId:* (default on)",
     )
     ap.add_argument("--no-purge-checkpoints", action="store_true")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
+    if args.keep_days < 0:
+        ap.error("--keep-days must be 0 or more")
     if args.no_purge_checkpoints:
         args.also_purge_checkpoints = False
 
@@ -178,7 +231,7 @@ def main() -> int:
         print("Specify --dry-run or --apply", file=sys.stderr)
         return 2
 
-    db: Path = args.db
+    db: Path = args.db.expanduser() if args.db else default_db()
     if not db.is_file():
         print(f"DB not found: {db}", file=sys.stderr)
         return 1
@@ -188,15 +241,20 @@ def main() -> int:
     print(f"Size before: {human(size_before)}")
     print(f"Keep chats touched within: {args.keep_days} days")
 
-    if args.apply and cursor_running():
-        print(
-            "ERROR: Cursor.app is running. Fully quit Cursor (Cmd+Q) before --apply.",
-            file=sys.stderr,
-        )
-        return 3
+    if args.apply and not args.dry_run:
+        running = cursor_running()
+        if running is None:
+            print("ERROR: could not check whether Cursor is running (pgrep failed).", file=sys.stderr)
+            return 3
+        if running:
+            print(
+                "ERROR: Cursor.app is running. Fully quit Cursor (Cmd+Q) before --apply.",
+                file=sys.stderr,
+            )
+            return 3
 
     # Always open read-only first for plan
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    con = sqlite3.connect(f"{db.absolute().as_uri()}?mode=ro", uri=True)
     keep = collect_keep_ids(con, args.keep_days)
     stats = estimate(con, keep)
     con.close()
@@ -204,6 +262,7 @@ def main() -> int:
     reclaim_est = (
         stats["bubble_delete_bytes"]
         + stats["composer_delete_bytes"]
+        + stats["ancillary_bytes"]
         + (stats["checkpoint_bytes"] if args.also_purge_checkpoints else 0)
         + (stats["agentkv_bytes"] if args.also_purge_agentkv else 0)
     )
@@ -219,6 +278,9 @@ def main() -> int:
         print(
             f"delete checkpointId: {stats['checkpoint_rows']:,} rows / {human(stats['checkpoint_bytes'])}"
         )
+    print(
+        f"delete ancillary caches: {stats['ancillary_rows']:,} rows / {human(stats['ancillary_bytes'])}"
+    )
     if args.also_purge_agentkv:
         print(
             f"delete agentKv: {stats['agentkv_rows']:,} rows / {human(stats['agentkv_bytes'])}"
@@ -236,7 +298,7 @@ def main() -> int:
 
     # Backup beside DB
     stamp = datetime.now(JST).strftime("%Y%m%d_%H%M%S")
-    backup = db.with_name(f"state.vscdb.jarvis-prune-backup.{stamp}")
+    backup = db.with_name(f"{db.name}.jarvis-prune-backup.{stamp}")
     print(f"Copying backup → {backup} (may take a few minutes)")
     shutil.copy2(db, backup)
     # also copy wal/shm if present so backup is consistent-ish when Cursor was quit
@@ -293,13 +355,7 @@ def main() -> int:
         cur.execute("DELETE FROM cursorDiskKV WHERE key LIKE 'agentKv:%'")
 
     # ancillary caches tied to chats
-    for pattern in (
-        "codeBlockPartialInlineDiffFates:%",
-        "ofsContent:%",
-        "inlineDiff:%",
-        "composerVirtualRowHeights:%",
-        "patch-graph:%",
-    ):
+    for pattern in ANCILLARY_PATTERNS:
         cur.execute("DELETE FROM cursorDiskKV WHERE key LIKE ?", (pattern,))
 
     con.commit()
