@@ -91,6 +91,10 @@ def active(deal: dict, cfg: dict) -> bool:
 def classify(deal: dict, now: datetime, cfg: dict) -> str:
     if not active(deal, cfg):
         return "excluded"
+    from jarvis_property_gate_lib import receipt_reason
+
+    if receipt_reason(deal):  # 自分の問合せの受付控え（自動返信）には催促しない（2026-12-27）
+        return "receipt"
     sent = timestamp(inquiry.inquiry_fields(deal)["inquiry_sent_at"])
     if not sent:
         return "invalid_date"
@@ -500,7 +504,7 @@ def run(sb: Any, *, apply: bool = False) -> dict:
            "excluded_113": sum(inquiry.inquiry_fields(d)["inquiry_status"] == "awaiting_reply" and (inquiry.sj_of(d).get("viewing") or {}).get("step") in cfg["excludedViewingSteps"] for d in deals),
            "draft_candidates": kinds.count("candidate"), "pass_candidates": kinds.count("pass_candidate"),
            "invalid_dates": kinds.count("invalid_date"), "no_thread": kinds.count("no_thread"),
-           "too_old": kinds.count("too_old"),
+           "too_old": kinds.count("too_old"), "receipt": kinds.count("receipt"),
            "created": 0, "skipped": 0, "errors": 0, "skip_reasons": {}, "error_reasons": {}}
     queue, slots = daily_plan(deals, kinds, now, cfg)
     out.update({"daily_limit": cfg["dailyDraftLimit"], "daily_used": cfg["dailyDraftLimit"] - slots,

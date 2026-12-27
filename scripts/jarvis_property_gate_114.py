@@ -178,6 +178,8 @@ def process_deal(
         "inquiry_action": lane.get("inquiry_action"),
         "inquiry_status": lane.get("inquiry_status"),
     }
+    if lane.get("reason_code"):
+        out["reason_code"] = lane["reason_code"]
     if already_gated(st, deal_id, lane["lane"], deal=deal) and not force:
         out["skipped"] = "already_gated"
         return out
@@ -195,6 +197,20 @@ def process_deal(
                 pre = precheck.run_precheck(deal, sb, cfg=pcfg)
             except Exception as e:  # 調べが落ちても振分・投稿は止めない
                 print(f"⚠️ precheck 失敗 {deal_id}: {type(e).__name__}: {e}", file=sys.stderr)
+        # 同じ会社・同じ物件の受付控えがある＝Web フォームから問合せ済み。B のカードに出さない（2026-12-27）
+        if post or precheck_preview:
+            from jarvis_property_gate_lib import RECEIPT_CODE, ledger_receipt_reason
+
+            loc = (((pre or {}).get("facts") or {}).get("location") or {}).get("value")
+            rr = ledger_receipt_reason(
+                sb, deal, location=str(loc or ""), price_man=(pre or {}).get("price_man")
+            )
+            if rr:
+                lane = {**lane, "lane": "C", "reason": rr, "reason_code": RECEIPT_CODE,
+                        "was_b_reason": lane.get("reason")}
+                out.update(lane="C", reason=rr, reason_code=RECEIPT_CODE)
+                out["_c_pair"] = (deal, lane)
+                return out
         if pre is not None:
             out["precheck"] = {
                 "sufficient": bool(pre.get("sufficient")),

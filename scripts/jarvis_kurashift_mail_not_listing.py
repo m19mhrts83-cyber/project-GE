@@ -14,10 +14,16 @@
 
 3つ目の型 own_form_receipt（自分が不動産会社の問合せフォームから送った内容の受付控え）は
 is_own_form_receipt で見分けるが、not_listing_reason には入れていない（取込と 117 の候補は今のまま）。
-使うのは 114 のBカード前の調べ（scripts/jarvis_property_gate_precheck.py）だけ（2026-12-13）。
+使うのは 114 のBカード前の調べ（scripts/jarvis_property_gate_precheck.py）と、下の再問合せ止め（2026-12-13）。
+
+受付控えの見落とし対策（2026-12-27）: is_form_receipt は言い回しの幅を広げた版（「〜をいただき誠に
+ありがとうございます」「お問合せ内容のご確認」「自動配信メール」など）。受付控え＝会社の Web フォームから
+もう問合せた証拠なので、114 の問合せ候補・保留リマインド・511 の催促から外すのに使う。
+環境変数 JARVIS_RECEIPT_GUARD_DISABLE=1 で広げた判定ごと止まり、元の動きに戻る。
 """
 from __future__ import annotations
 
+import os
 import re
 
 # config/kurashift_re_inquiry_auto.yaml の grok_handoff.subject_prefix・jarvis_kurashift_re_inquiry_channel と同じ印
@@ -104,6 +110,45 @@ def is_own_form_receipt(subject: str, text: str = "") -> bool:
     if not _RECEIPT_THANKS.search(head):
         return False
     return bool(_RECEIPT_ECHO.search(text or "")) or bool(_RECEIPT_ECHO.search(subject or ""))
+
+
+RECEIPT_GUARD_DISABLE_ENV = "JARVIS_RECEIPT_GUARD_DISABLE"
+
+_ACK = re.compile(
+    r"(問い?合わ?せ|ご?送信|リクエスト|資料請求|申し?込み?).{0,14}(ありがとう|有難う|有り難う|受け?付け|承り)"
+    r"|(問い?合わ?せ|リクエスト|送信|申し?込み?)内容の?ご?確認"
+)
+# 機械が返した印、または送った内容の写しの印（どちらも無ければ人の返信かもしれないので外さない）
+_AUTO_OR_ECHO = re.compile(
+    r"自動(返信|配信|送信|応答)|自動(で|的に)(送|返信|配信)|システムから送信"
+    r"|(以下|下記)の?(お?問い?合わ?せ)?内容(で|にて|を).{0,8}(受け?付け|送信|承)"
+    r"|(送信|登録|入力|お?問い?合わ?せ)(を?(いただい|頂い|頂きまし|いただきまし)た)?ご?内容(は|の|を|に)?.{0,3}"
+    r"(以下|下記|ご?確認|控え|受け?付け)"
+    r"|お名前.{0,20}(フリガナ|ふりがな|電話番号|メールアドレス)"
+    r"|受付番号|問い?合わ?せ番号|お?問い?合わ?せ(情報|内容)([\]】:：》＞>＝=\-ー─━]|$)"
+)
+# 相手が物件や資料を出している返信（受付控えではない）
+_REPLY_WITH_MATERIAL = re.compile(
+    r"資料.{0,8}(お送り(いた|致|しま|させ)|送付(いた|致|しま|させ))|下記の?物件は?いかが|添付(いた|致|しま|の(資料|ファイル))"
+)
+
+
+def receipt_guard_on() -> bool:
+    return (os.environ.get(RECEIPT_GUARD_DISABLE_ENV) or "").strip().lower() not in ("1", "true", "yes", "on")
+
+
+def is_form_receipt(subject: str, text: str = "") -> bool:
+    """受付控えか（広い版）。止めている時は元の is_own_form_receipt と同じ。"""
+    if not receipt_guard_on():
+        return is_own_form_receipt(subject, text)
+    own = strip_quoted(text)
+    if is_own_form_receipt(subject, own):
+        return True
+    plain = re.sub(r"(?is)<(style|script)\b.*?</\1>|<!--.*?-->|<[^>]+>", " ", own)
+    head = _squash(f"{subject}\n{plain[:600]}")
+    if not _ACK.search(head) or _REPLY_WITH_MATERIAL.search(head):
+        return False
+    return bool(_AUTO_OR_ECHO.search(head))
 
 
 def not_listing_reason(subject: str, text: str, *, is_intro: bool = False) -> str:
