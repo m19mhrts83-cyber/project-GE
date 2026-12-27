@@ -13,6 +13,7 @@ from .model import digest,now,private_path,write_private
 from .mirror_schema import specification
 
 NAMES=('JARVIS_SUPABASE_URL','JARVIS_SUPABASE_SERVICE_ROLE_KEY','JARVIS_SUPABASE_PROJECT_REF')
+KPI_SOURCE='value-pipeline'  # KPI settings live only in the cloud; never a mirrored row
 
 
 class MirrorError(Exception):
@@ -150,17 +151,73 @@ def synchronize(db,root,config,secrets_file,*,client_factory=sdk,full=False):
     return result
 
 
+def compare_counts(db,client):
+    """Exact remote counts against the rows this mirror is meant to have sent."""
+    local={name:0 for name in specification()}
+    copy=snapshot(db)
+    try:
+        for name,_,rows in batches(copy):local[name]+=len(rows)
+    finally:copy.close()
+    different={}
+    for name,count in local.items():
+        query=client.table(name).select('*',count='exact',head=True)
+        if name=='source_policies':query=query.neq('source',KPI_SOURCE)
+        remote=query.execute().count
+        if remote is None:raise MirrorError('mirror_count_unavailable')
+        if remote!=count:different[name]=dict(local=count,remote=remote)
+    return dict(tables=len(local),rows=sum(local.values()),different=different)
+
+
+def record_measurement(client,value,observed_at):
+    """Set only measurements.mirror_equal; an owner's concurrent edit is never overwritten."""
+    for _ in range(3):
+        rows=client.table('source_policies').select('metadata').eq('source',KPI_SOURCE).execute().data
+        if not rows:raise MirrorError('kpi_settings_missing')
+        before=rows[0]['metadata'];metadata=json.loads(before)
+        metadata['measurements']={**(metadata.get('measurements') or {}),'mirror_equal':dict(value=value,observed_at=observed_at)}
+        if client.table('source_policies').update(dict(metadata=json.dumps(metadata,ensure_ascii=False))).eq('source',KPI_SOURCE).eq('metadata',before).execute().data:return
+    raise MirrorError('kpi_settings_busy')
+
+
+def reconcile(db,config,secrets_file,*,synced=True,record=True,client_factory=sdk):
+    """Measure the copy. A failed count records nothing, so the KPI goes stale, not green.
+
+    synced=False (the last send failed) is never equal, even when counts agree:
+    an updated row may still be missing remotely.
+    """
+    if not config.get('enabled'):return dict(status='disabled')
+    result=dict(at=now(),status='failed',equal=None,recorded=False,error=None)
+    try:
+        values=credentials(secrets_file);target(values,config)
+        client=client_factory(values[NAMES[0]],values[NAMES[1]]).schema('earnings')
+        result.update(compare_counts(db,client))
+        result['equal']=bool(synced and not result['different'])
+        if record:
+            record_measurement(client,int(result['equal']),result['at'])
+            result['recorded']=True
+        result['status']='succeeded'
+    except Exception as exc:
+        result['error']=str(exc) if isinstance(exc,MirrorError) else 'mirror_reconcile_failed'
+    return result
+
+
 def after_daily(repo,config,secrets_file,summary,report_root):
     """Local capture is committed before this hook; any mirror error is isolated."""
     try:
         result=synchronize(repo.db,repo.root,config.get('supabase_mirror',{}),secrets_file)
     except Exception:
         result=dict(status='failed',error='mirror_local_or_client_failed',rows_sent=0)
+    check=reconcile(repo.db,config.get('supabase_mirror',{}),secrets_file,synced=result['status']=='succeeded')
+    result['reconcile']=check
     summary['supabase_mirror']=result
     path=Path(report_root)/(summary['day'].replace('-','')+'.md')
     line='\nSupabase: '+result['status']+' / '+str(result.get('rows_sent',0))+'行'
     if result.get('error'):line+=' / '+result['error']
     if result.get('reason'):line+=' / '+result['reason']
+    if check['status']!='disabled':
+        line+='\n写しの照合: '+({True:'一致',False:'不一致',None:'測れず'}[check['equal']])
+        if check.get('different'):line+=' / '+'、'.join(check['different'])
+        if check.get('error'):line+=' / '+check['error']
     write_private(path,path.read_text()+line+'\n')
     write_private(repo.root/'daily'/(summary['day']+'.json'),summary)
     return result
@@ -180,7 +237,7 @@ def review(client,start,end):
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('action',choices=('dry-run','sync','review'))
+    ap.add_argument('action',choices=('dry-run','sync','reconcile','review'))
     ap.add_argument('--root',default=str(Path.home()/'.jarvis_state/earnings_db'))
     ap.add_argument('--config')
     ap.add_argument('--secrets-file',default=str(Path.home()/'git-repos/.env.jarvis_private'))
@@ -198,6 +255,10 @@ def main():
                 if args.action=='sync':
                     if not args.apply:raise MirrorError('explicit_apply_required')
                     result=synchronize(db,root,config,args.secrets_file,full=args.full)
+                elif args.action=='reconcile':
+                    # Reads only unless --apply; then the KPI measurement is recorded.
+                    # Rows not sent yet since the last sync show up as a difference.
+                    result=reconcile(db,config,args.secrets_file,record=args.apply)
                 else:
                     if not config.get('enabled'):raise MirrorError('mirror_disabled')
                     values=credentials(args.secrets_file);target(values,config)

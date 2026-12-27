@@ -5,7 +5,7 @@ from unittest.mock import patch
 from stock_fx_backtest.tests.test_earnings import universe,filing,fact
 from stock_fx_backtest.earnings.store import Repository
 from stock_fx_backtest.earnings.daily import init_daily,record
-from stock_fx_backtest.earnings.mirror import synchronize,dry_run,after_daily,target,credentials,NAMES,sdk
+from stock_fx_backtest.earnings.mirror import synchronize,dry_run,after_daily,reconcile,target,credentials,NAMES,sdk
 from stock_fx_backtest.earnings.mirror_schema import specification,ddl
 
 
@@ -30,6 +30,26 @@ class FakeREST:
             if name=='daily_observations' and old and old['status']=='succeeded':result.append(old)
             else:table[k]=dict(row);result.append(dict(row))
         return type('Response',(),dict(data=result))()
+
+
+class CountingREST:
+    """Select/count/conditional-update half of the REST surface, over FakeREST rows."""
+    def __init__(self,rows,edits=0):self.rows=rows;self.edits=edits;self.fail=False
+    def schema(self,name):assert name=='earnings';return self
+    def table(self,name):self.name=name;self.filters=[];self.change=None;return self
+    def select(self,*_,**__):return self
+    def update(self,change):self.change=change;return self
+    def eq(self,k,v):self.filters.append(lambda r:r[k]==v);return self
+    def neq(self,k,v):self.filters.append(lambda r:r[k]!=v);return self
+    def execute(self):
+        if self.fail:raise RuntimeError('fiction-sensitive-do-not-report')
+        if self.change and self.edits:
+            self.edits-=1;row=self.rows['source_policies'][('value-pipeline',)]
+            row['metadata']=json.dumps({**json.loads(row['metadata']),'current_stage':'R1','edit':self.edits})
+        found=[r for r in self.rows.get(self.name,{}).values() if all(f(r) for f in self.filters)]
+        if self.change:
+            for r in found:r.update(self.change)
+        return type('Response',(),dict(data=[dict(r) for r in found],count=len(found)))()
 
 
 class MirrorTest(unittest.TestCase):
@@ -89,6 +109,45 @@ class MirrorTest(unittest.TestCase):
         record(self.repo,'2020-03-01','c0','price',dict(status='succeeded',version='v2'),replace_success=True)
         self.assertEqual(self.sync()['error'],'mirror_evidence_conflict')
         self.assertEqual(next(iter(self.remote.rows['daily_observations'].values()))['version'],'v1')
+    def check(self,remote,**kwargs):
+        with patch('stock_fx_backtest.earnings.mirror.credentials',return_value=values()):
+            return reconcile(self.repo.db,CONFIG,'/fictional/secret',client_factory=lambda *_:remote,**kwargs)
+    def counted(self,**changes):
+        self.assertEqual(self.sync()['status'],'succeeded')
+        self.remote.rows.setdefault('source_policies',{})[('value-pipeline',)]=dict(source='value-pipeline',metadata='{"current_stage":"R0","measurements":{"price_source":{"value":0}}}')
+        return CountingREST(self.remote.rows,**changes)
+    def test_reconcile_records_equal_and_keeps_other_settings(self):
+        self.repo.policy('fixture',dict(enabled=True));remote=self.counted();r=self.check(remote)
+        self.assertEqual((r['status'],r['equal'],r['recorded'],r['different'],r['tables']),('succeeded',True,True,{},24))
+        saved=json.loads(self.remote.rows['source_policies'][('value-pipeline',)]['metadata'])
+        self.assertEqual(saved['current_stage'],'R0');self.assertEqual(saved['measurements']['price_source'],dict(value=0))
+        self.assertEqual(saved['measurements']['mirror_equal'],dict(value=1,observed_at=r['at']))
+    def test_reconcile_missing_or_extra_row_and_failed_send_are_not_equal(self):
+        remote=self.counted();self.assertFalse(self.check(remote,synced=False)['equal'])
+        self.remote.rows['companies'].popitem();r=self.check(remote)
+        self.assertFalse(r['equal']);self.assertEqual(list(r['different']),['companies'])
+        saved=json.loads(self.remote.rows['source_policies'][('value-pipeline',)]['metadata'])
+        self.assertEqual(saved['measurements']['mirror_equal']['value'],0)
+        self.remote.rows['source_policies'][('stray',)]=dict(source='stray',metadata='{}')
+        self.assertIn('source_policies',self.check(remote)['different'])
+    def test_reconcile_unreadable_count_or_read_only_records_nothing(self):
+        remote=self.counted();before=self.remote.rows['source_policies'][('value-pipeline',)]['metadata']
+        self.assertTrue(self.check(remote,record=False)['equal'])
+        remote.fail=True;r=self.check(remote)
+        self.assertEqual((r['status'],r['equal'],r['error']),('failed',None,'mirror_reconcile_failed'));self.assertNotIn('sensitive',json.dumps(r))
+        self.assertEqual(self.remote.rows['source_policies'][('value-pipeline',)]['metadata'],before)
+    def test_reconcile_concurrent_owner_edit_is_kept(self):
+        remote=self.counted(edits=1);self.assertTrue(self.check(remote)['recorded'])
+        saved=json.loads(self.remote.rows['source_policies'][('value-pipeline',)]['metadata'])
+        self.assertEqual(saved['current_stage'],'R1');self.assertEqual(saved['measurements']['mirror_equal']['value'],1)
+        remote=self.counted(edits=9);r=self.check(remote);self.assertEqual((r['recorded'],r['error']),(False,'kpi_settings_busy'))
+    def test_after_daily_reports_the_measurement(self):
+        path=Path(self.tmp.name)/'reports';path.mkdir();(path/'20200301.md').write_text('local report\n');summary=dict(day='2020-03-01')
+        for check,text in [(dict(status='succeeded',equal=True,different={}),'写しの照合: 一致'),(dict(status='succeeded',equal=False,different=dict(companies={})),'写しの照合: 不一致 / companies'),(dict(status='failed',equal=None,error='mirror_reconcile_failed'),'写しの照合: 測れず / mirror_reconcile_failed')]:
+            with patch('stock_fx_backtest.earnings.mirror.synchronize',return_value=dict(status='failed',rows_sent=0)),patch('stock_fx_backtest.earnings.mirror.reconcile',return_value=check) as called:
+                after_daily(self.repo,dict(supabase_mirror=CONFIG),'/secret',summary,path)
+            self.assertFalse(called.call_args.kwargs['synced']);self.assertTrue((path/'20200301.md').read_text().endswith(text+'\n'))
+        self.assertEqual(summary['supabase_mirror']['reconcile'],check)
     def test_dry_run_no_credentials(self):
         with patch('stock_fx_backtest.earnings.mirror.credentials',side_effect=AssertionError()):r=dry_run(self.repo.db)
         self.assertGreater(r['rows'],0);self.assertEqual(r['status'],'dry_run')
