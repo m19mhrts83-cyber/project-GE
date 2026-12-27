@@ -122,7 +122,7 @@ test("鍵なし・違う鍵・URL の鍵・DB の鍵・使い回し・短い鍵�
   assert.equal((await send(LIST, { headers: {}, query: `?key=${MCP}` })).status, 401);
   assert.equal((await send(LIST, { headers: {}, method: "GET" })).status, 401);
   for (const key of ["x".repeat(64), TOKEN]) assert.equal((await send(LIST, { key })).status, 401);
-  for (const project of ["kamiooya", "constructor"]) assert.equal((await send(LIST, { project })).status, 404);
+  for (const project of ["unknown", "constructor"]) assert.equal((await send(LIST, { project })).status, 404);
   process.env.ASK_LEDGER_MCP_KEY_JUGEMU = MCP;
   assert.equal((await send(LIST)).status, 401);
   assert.equal((await send(LIST)).status, 401);
@@ -280,10 +280,11 @@ test("1分の上限を超えたら DB を呼ばない", async () => {
   assert.equal(calls.length, PER_MINUTE);
 });
 
-test("middleware はこの道だけを通し、kamiooya の道はまだ開けない", () => {
+test("middleware は2つの道だけを、丸ごとの一致で通す", () => {
   const m = readFileSync(new URL("../middleware.ts", import.meta.url), "utf8");
   assert.ok(m.includes('path === "/api/jugemu-read/jarvis/mcp"'));
-  assert.equal(m.match(/jugemu-read/g).length, 1);
+  assert.ok(m.includes('path === "/api/jugemu-read/kamiooya/mcp"'));
+  assert.equal(m.match(/jugemu-read/g).length, 2);
 });
 
 test("消す SQL で全部消え、元の表は残る（最後に回す）", async () => {

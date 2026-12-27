@@ -15,6 +15,11 @@ const PROJECTS: Record<string, Project> = {
     mcpKey: "JUGEMU_READ_MCP_KEY_JARVIS", tokenEnv: "JUGEMU_READ_TOKEN_JARVIS",
     urlEnv: "NEXT_PUBLIC_SUPABASE_URL", anonEnv: "NEXT_PUBLIC_SUPABASE_ANON_KEY",
   },
+  // AI ナビ（運営へ引き渡す DB）。4つともこの口だけの環境変数で、引き渡しの時にまとめて消す
+  kamiooya: {
+    mcpKey: "JUGEMU_READ_MCP_KEY_KAMIOOYA", tokenEnv: "JUGEMU_READ_TOKEN_KAMIOOYA",
+    urlEnv: "JUGEMU_READ_URL_KAMIOOYA", anonEnv: "JUGEMU_READ_ANON_KEY_KAMIOOYA",
+  },
 };
 const MIN_KEY = 64;
 const MAX_BODY_BYTES = 8 * 1024;
