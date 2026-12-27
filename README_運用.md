@@ -42,4 +42,4 @@
 
 - **215** の旧 .git は `215_kamiooya/.git.bak.日付` に退避済み。不要なら削除してよい。
 - **DX** の旧 .git は `dx_kyouyuu/.git.bak.日付` に退避済み。DX-_- リポジトリは今後は使わず、project-GE に一本化。
-- Google Drive「DX互助会_共有フォルダ」内の **`.git` ファイル**（`gitdir: .../dx_kyouyuu` を指していたもの）は、今後は Git の作業ツリーとして使わない。削除してもよい（Git の管理は `git-repos` のみ）。
+- 移転前（2026-12-27 まで）の Google Drive「DX互助会_共有フォルダ」内の **`.git` ファイル**（`gitdir: .../dx_kyouyuu` を指していたもの）は、今後は Git の作業ツリーとして使わない。削除してもよい（Git の管理は `git-repos` のみ）。
