@@ -1,0 +1,20 @@
+name: 812 shelf inventory trial tests
+on:
+  pull_request:
+    paths:
+      - scripts/jarvis_shelf_inventory_812.py
+      - scripts/tests/test_shelf_inventory_812.py
+      - .github/workflows/shelf-trial-812-test.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest scripts/tests/test_shelf_inventory_812.py
