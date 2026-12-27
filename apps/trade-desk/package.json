@@ -14,7 +14,7 @@
     "pretest:household": "node scripts/gen-private-data.mjs",
     "test:household": "npx --yes tsx lib/householdBsCompose.selftest.ts && npx --yes tsx lib/householdReFlow.selftest.ts && npx --yes tsx lib/householdReFiled.selftest.ts",
     "pretest:re": "node scripts/gen-private-data.mjs",
-    "test:re": "npx --yes tsx lib/rePropertyMaster.selftest.ts && npx --yes tsx lib/reDealsListUi.selftest.ts && npx --yes tsx lib/reDealRecent.selftest.ts && npx --yes tsx lib/notionPropertyKeys.selftest.ts && npx --yes tsx lib/reDealStages.selftest.ts && npx --yes tsx lib/reViewingGate.selftest.ts && npx --yes tsx lib/reLoanConsults.selftest.ts && npx --yes tsx lib/mobileMore.selftest.ts && npx --yes tsx lib/reDealFields.selftest.ts && npx --yes tsx lib/reManualInquirySubmit.selftest.ts && npx --yes tsx lib/hoshitori.selftest.ts",
+    "test:re": "npx --yes tsx lib/rePropertyMaster.selftest.ts && npx --yes tsx lib/reDealsListUi.selftest.ts && npx --yes tsx lib/reDealRecent.selftest.ts && npx --yes tsx lib/notionPropertyKeys.selftest.ts && npx --yes tsx lib/reDealStages.selftest.ts && npx --yes tsx lib/reViewingGate.selftest.ts && npx --yes tsx lib/reLoanConsults.selftest.ts && npx --yes tsx lib/mobileMore.selftest.ts && npx --yes tsx lib/reDealFields.selftest.ts && npx --yes tsx lib/reManualInquirySubmit.selftest.ts && npx --yes tsx lib/hoshitori.selftest.ts && npm run test:lenders",
     "pretest": "node scripts/gen-private-data.mjs",
     "test": "npm run test:mq && npm run test:re && npm run test:household && npm run test:decisions && npm run test:assets && npm run test:paper",
     "pretest:decisions": "node scripts/gen-private-data.mjs",
@@ -23,7 +23,8 @@
     "test:paper": "npx --yes tsx lib/paperScorecard.selftest.ts && npx --yes tsx lib/paperSnapshots.selftest.ts",
     "paper:scorecard": "npx --yes tsx scripts/paperScorecard.ts",
     "pretest:assets": "node scripts/gen-private-data.mjs",
-    "test:assets": "node --test tests/asset618.test.mjs"
+    "test:assets": "node --test tests/asset618.test.mjs",
+    "test:lenders": "npx --yes tsx lib/lenderTimeline.selftest.ts && node --test tests/lenderLoans.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.6.1",
@@ -34,6 +35,7 @@
     "yaml": "^2.8.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@types/node": "^24.3.1",
     "@types/react": "^19.1.12",
     "@types/react-dom": "^19.1.9",
