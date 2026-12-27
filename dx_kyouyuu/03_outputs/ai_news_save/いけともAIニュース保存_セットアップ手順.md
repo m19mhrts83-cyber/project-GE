@@ -56,7 +56,7 @@ launchctl unload ~/Library/LaunchAgents/co.workstyle.ai-news-save.plist
 
 ## 保存先
 
-デフォルト: `05_knowledge/いけともAIニュース/`（DX互助会_共有フォルダ内）
+デフォルト: `05_knowledge/いけともAIニュース/`（法人 Google ドライブの【東海DX互助会 メンバー共有】内。2026-12-27 に DX互助会_共有フォルダ から移行）
 
 環境変数 `AI_NEWS_SAVE_PATH` または `--output` で変更可能。
 

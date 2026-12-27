@@ -21,9 +21,10 @@ from pathlib import Path
 
 # デフォルト: いけともAIニュースのパス（gmail_ai_news_save と同じ）
 SCRIPT_DIR = Path(__file__).resolve().parent
-DEFAULT_BASE = Path(
-    "/Users/matsunomasaharu2/Library/CloudStorage/GoogleDrive-m19m.hrts83@gmail.com"
-    "/マイドライブ/DX互助会_共有フォルダ/05_knowledge/いけともAIニュース"
+_DRIVE_REL = "マイドライブ/【東海DX互助会 メンバー共有】/05_knowledge/いけともAIニュース"
+DEFAULT_BASE = next(
+    iter(sorted((Path.home() / "Library/CloudStorage").glob(f"GoogleDrive-*/{_DRIVE_REL}"))),
+    Path.home() / "Library/CloudStorage" / _DRIVE_REL,  # Drive 未接続時（存在しない）
 )
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png"}
