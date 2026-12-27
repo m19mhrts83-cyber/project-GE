@@ -139,11 +139,8 @@ export function dutyToday(
     headline = `${hawk ? "ホーク" : "ジュゲム"}が不在：下の代わりで回す`;
   }
 
-  if (hawk) {
-    lines.push({ task: "S1", who: "Orca" }, { task: "S2・S9", who: "番頭" });
-  } else {
-    lines.push({ task: "S1・S2・S9", who: "ホーク" });
-  }
+  // S2・S9 の送信はホークの在・不在によらず番頭さん固定（2026-12-13・12-18 決定）
+  lines.push({ task: "S1", who: hawk ? "Orca" : "ホーク" }, { task: "S2・S9", who: "番頭" });
   if (jugem) {
     lines.push({ task: "食い違いチェック", who: "番頭" });
     if (!hawk && hawkRoom) {

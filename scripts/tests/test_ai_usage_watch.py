@@ -300,22 +300,52 @@ class ShiftTests(unittest.TestCase):
         self.assertEqual(again["actions"], [])
         self.assertIsNone(again["line"])
 
-    def test_remain20_adds_s2_s9_to_banto(self):
+    def assert_no_s2_s9(self, sp):
+        self.assertFalse({"S2", "S9"} & {r.get("task") for r in self.rows(sp)})
+        text = "".join([sp["line"] or ""] + [a["did"] for a in sp["actions"]])
+        self.assertNotRegex(text, "S2|S9")
+
+    def test_remain20_moves_only_s1(self):
+        sp = self.step(None, 82)
+        self.assertEqual([(r["task"], r["to_agent"]) for r in self.rows(sp)], [("S1", "Orca")])
+        self.assertIn("残り18%", sp["line"])
+        self.assert_no_s2_s9(sp)
+        # ペース超過で S1 を移した後に残り20%へ下がっても、追加の振り替えは無い
         st = self.step(None, 75, reset_in=int(2.8 * DAY))["new_shift"]
-        sp = self.step(st, 82)
-        self.assertEqual([a["stage"] for a in sp["actions"]], ["remain20"])
-        self.assertEqual(sorted((r["task"], r["to_agent"]) for r in self.rows(sp)), [("S2", "番頭"), ("S9", "番頭")])
-        self.assertIn("番頭さんが引き取った", sp["line"])
+        again = self.step(st, 82)
+        self.assertEqual((again["actions"], again["line"]), ([], None))
+
+    def test_depleted_and_recovered_never_mention_s2_s9(self):
+        down = self.step(None, 93, reset_in=2 * DAY)
+        self.assert_no_s2_s9(down)
+        for a in w.judge_grok(self.g(93), NOW):
+            self.assertNotRegex(a["what"] + a["next"], "S2|S9")
+        later = NOW + 2 * DAY + 2 * H
+        rs = [{"source": "x", "used_percent": 3, "observed_ts": later - H, "resets_at_ts": later + 6 * DAY}]
+        up = w.plan_shift(down["new_shift"], [], rs, later)
+        self.assertIn("S1 を引き取り直す", up["line"])
+        self.assert_no_s2_s9(up)
+
+    def test_saved_state_from_old_version_stays_quiet_about_s2_s9(self):
+        old = {"active": True, "week": "reset-" + w.jst(NOW + 3 * DAY, "%Y-%m-%d"),
+               "stages": ["pace", "remain20"], "resets_at_ts": NOW + 3 * DAY}
+        self.assertEqual(self.step(old, 82)["actions"], [])
+        sp = self.step(old, 93)
+        self.assertEqual(sp["new_shift"]["stages"], ["pace", "remain10"])
+        self.assert_no_s2_s9(sp)
+        later = NOW + 3 * DAY + 2 * H
+        rs = [{"source": "x", "used_percent": 3, "observed_ts": later - H, "resets_at_ts": later + 6 * DAY}]
+        self.assert_no_s2_s9(w.plan_shift(old, [], rs, later))
 
     def test_jump_to_remain10_does_all_lower_steps(self):
         sp = self.step(None, 93)
-        self.assertEqual([a["stage"] for a in sp["actions"]], ["pace", "remain20", "remain10"])
+        self.assertEqual([a["stage"] for a in sp["actions"]], ["pace", "remain10"])
         rows = self.rows(sp)
         absent = [r for r in rows if r["kind"] == "presence"][0]
         self.assertEqual((absent["from_agent"], absent["result"]), ("ホーク", "absent"))
         self.assertTrue(absent["until_at"].endswith("+09:00"))
         self.assertIn("返事だけ", sp["line"])
-        self.assertEqual(sp["new_shift"]["stages"], ["pace", "remain20", "remain10"])
+        self.assertEqual(sp["new_shift"]["stages"], ["pace", "remain10"])
 
     def test_mute_before_reset_keeps_shift(self):
         st = self.step(None, 93)["new_shift"]
@@ -353,7 +383,7 @@ class ShiftTests(unittest.TestCase):
 
         def fake_post(row):
             calls.append(row)
-            return (row.get("task") != "S2", "x")  # S2 だけ失敗
+            return (row.get("kind") != "presence", "x")  # 不在の行だけ失敗
         import agent_handoff_log as hl
         orig = hl.post_row
         hl.post_row = fake_post
@@ -361,13 +391,13 @@ class ShiftTests(unittest.TestCase):
             new, done = w.run_shift(sp, dry_run=False)
         finally:
             hl.post_row = orig
-        self.assertEqual([a["stage"] for a in done], ["pace", "remain10"])
-        self.assertEqual(new["stages"], ["pace", "remain10"])
+        self.assertEqual([a["stage"] for a in done], ["pace"])
+        self.assertEqual(new["stages"], ["pace"])
         again = self.step(new, 93, now=NOW + H)
-        self.assertEqual([a["stage"] for a in again["actions"]], ["remain20"])
+        self.assertEqual([a["stage"] for a in again["actions"]], ["remain10"])
 
     def test_decision_rows_are_bot_auto_and_idempotent(self):
-        sp = self.step(None, 82)
+        sp = self.step(None, 93)
         rows = w.shift_decision_rows(sp["actions"], sp["week"], {}, NOW)
         self.assertEqual(len(rows), 2)
         for r in rows:
