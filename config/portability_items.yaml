@@ -14,7 +14,7 @@ items:
     docs: ["docs/AIエージェントチーム/600_リソース・家計室/611_リソース制約要約係/CLAUDE.md"]
   - id: yt_knowledge
     name: 動画の要約ストック
-    files: [scripts/yt_knowledge.py, scripts/spare_window.py]
+    files: [scripts/yt_knowledge.py, scripts/yt_knowledge_remote.py, scripts/spare_window.py]
     docs: [docs/人に渡せる作り_動画の要約ストック_20261216.md]
     external_docs: [yt-knowledge]
   - id: inquiry_sieve

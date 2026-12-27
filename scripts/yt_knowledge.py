@@ -4,14 +4,18 @@
 Commands: list --source NAME; captions --source NAME --limit 30;
 stats; next-batch --source NAME --limit 10.
 YT_KNOWLEDGE_DIR defaults to ~/.jarvis_state/yt_knowledge. sources.yaml
-contains {sources: {NAME: {url: CHANNEL_URL, category: other}}}; JSON is
+contains {sources: {NAME: {url: CHANNEL_URL, category: other,
+store: kamiooya|personal, ai_navi: false}}} (store: where push sends it); JSON is
 also valid YAML and needs no dependencies. Ordinary YAML requires PyYAML.
 Additional commands: precheck [--limit 5], save-summary --video-id ID --file JSON,
 search WORD... [--source NAME] [--json], export-md [--source NAME].
 precheck exits 0 only for an eligible weekly spare-usage window with work;
 its local precheck-state.json explains closed windows. It never invokes AI.
 YT_KNOWLEDGE_CLAUDE_MAX_USED / YT_KNOWLEDGE_CODEX_MAX_USED default to 95 / 90.
-No cookies, media downloads, API keys or remote writes are used.
+The hourly precheck also lists every source once a day (JST) and, after the
+precheck, pushes changed rows to Supabase (push [--full] / push --verify).
+Sources without a store are never pushed. YT_KNOWLEDGE_PUSH=off disables it.
+No cookies or media downloads are used, and no AI API is called.
 SQLite gives atomic ID upserts and maps directly to future relational tables.
 Do not put configuration, titles, captions or runtime files in public git.
 """
@@ -34,6 +38,9 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import spare_window  # noqa: E402
+import yt_knowledge_remote as remote_store  # noqa: E402
+
+LOCK_WAIT_SECONDS = 120
 
 
 def now():
@@ -54,6 +61,8 @@ def connect(root):
         CREATE TABLE IF NOT EXISTS video_sources (
             video_id TEXT REFERENCES videos(video_id), source TEXT,
             PRIMARY KEY (video_id, source));
+        CREATE TABLE IF NOT EXISTS source_state (
+            source TEXT PRIMARY KEY, listed_on TEXT, last_error TEXT);
     """)
     # Additive migration preserves phase-0 metadata and caption progress.
     for column in ("summary_meta", "caption_text"):
@@ -89,6 +98,10 @@ def sources(root):
     for name, item in result.items():
         if item.get("category") not in ("kamiooya", "honne", "other"):
             raise ValueError("Invalid category for source " + name)
+        if item.get("store") is not None and item["store"] not in remote_store.STORES:
+            raise ValueError("Invalid store for source " + name)
+        if not isinstance(item.get("ai_navi", False), bool):
+            raise ValueError("ai_navi must be true or false for source " + name)
         if not re.fullmatch(r"https://(?:www\.)?youtube\.com/(?:@[^/?#]+|channel/[A-Za-z0-9_-]+)(?:/(?:videos|streams|shorts))?/?", item["url"]):
             raise ValueError("Expected a YouTube channel URL")
     return result
@@ -144,6 +157,44 @@ def upsert(db, source, items):
     return count
 
 
+def list_source(db, name, url, timeout=600):
+    # lang=ja keeps the original Japanese titles instead of translated ones.
+    info = json.loads(ytdlp("--flat-playlist", "--skip-download", "--extractor-args", "youtube:lang=ja",
+                            "--dump-single-json", url, timeout=timeout))
+    before = db.execute("SELECT count(*) FROM videos").fetchone()[0]
+    listed = upsert(db, name, entries(info))
+    if not listed:
+        raise RuntimeError("Listing returned no videos")
+    with db:
+        db.execute("INSERT OR REPLACE INTO source_state VALUES (?,?,NULL)", (name, today()))
+    return {"listed": listed, "new": db.execute("SELECT count(*) FROM videos").fetchone()[0] - before}
+
+
+def today():
+    return datetime.now(spare_window.JST).date().isoformat()
+
+
+def refresh_lists(db, root, deadline):
+    """Once per JST day per source; a failed source is retried by the next hourly run."""
+    result = {}
+    done = {r[0] for r in db.execute("SELECT source FROM source_state WHERE listed_on=?", (today(),))}
+    for name, item in sources(root).items():
+        if name in done:
+            continue
+        left = deadline - time.monotonic()
+        if left < 5:
+            result[name] = {"error": "time_budget"}
+            continue
+        try:
+            result[name] = list_source(db, name, item["url"], timeout=left)
+        except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
+            with db:
+                db.execute("""INSERT INTO source_state VALUES (?,NULL,?) ON CONFLICT(source)
+                    DO UPDATE SET last_error=excluded.last_error""", (name, str(exc)[-500:]))
+            result[name] = {"error": type(exc).__name__}
+    return result
+
+
 def plain_caption(raw, fmt):
     if fmt == "json3":
         data = json.loads(raw)
@@ -192,7 +243,8 @@ def stats(db):
     for row in db.execute("""SELECT s.source, count(*) AS total,
         sum(v.caption_status='available') AS captions_available,
         sum(v.caption_status='none') AS captions_none,
-        sum(v.caption_status IN ('pending','error')) AS unprocessed,
+        sum(v.caption_status IN ('pending','error')) AS captions_remaining,
+        sum(v.caption_status='available' AND v.summary IS NULL) AS summaries_remaining,
         sum(v.caption_status='error') AS errors,
         coalesce(sum(v.members_only=1),0) AS members_only_seen,
         sum(v.members_only IS NULL) AS membership_unknown,
@@ -228,6 +280,9 @@ def captions(db, root, source, limit, interval, deadline=None):
         vid = row["video_id"]
         try:
             info = json.loads(run("--skip-download", "--no-playlist", "--ignore-no-formats-error", "--dump-single-json", row["url"]))
+            if re.fullmatch(r"\d{8}", str(info.get("upload_date") or "")):
+                with db:
+                    db.execute("UPDATE videos SET published_date=? WHERE video_id=?", (info["upload_date"], vid))
             choice = select_caption(info)
             if not choice:
                 with db:
@@ -297,14 +352,17 @@ def write_state(root, state):
     temporary.replace(root / "precheck-state.json")
 
 
-def precheck(db, root, limit=5):
+def precheck(db, root, limit=5, refresh=False):
+    # The scheduler allows 120s: 50 for listing+captions, 25 for usage, 25 for the push.
     started = time.monotonic()
     state = {"checked_at": now(), "open": False}
     try:
-        state["captions"] = captions(db, root, None, limit, 4, deadline=started + 60)
+        if refresh:
+            state["lists"] = refresh_lists(db, root, started + 35)
+        state["captions"] = captions(db, root, None, limit, 4, deadline=started + 50)
         thresholds = {engine: float(os.environ.get("YT_KNOWLEDGE_" + engine.upper() + "_MAX_USED", default))
                       for engine, default in (("claude", "95"), ("codex", "90"))}
-        state.update(usage_window(spare_window.read_usage(), thresholds=thresholds))
+        state.update(usage_window(spare_window.read_usage(timeout=25), thresholds=thresholds))
         state["target_count"] = db.execute("SELECT count(*) FROM videos WHERE caption_status='available' AND summary IS NULL").fetchone()[0]
         if state["open"] and not state["target_count"]:
             state.update(open=False, reason="no_unsummarized_captions")
@@ -423,6 +481,18 @@ def export_md(db, root, source=None):
     return exports
 
 
+def acquire_lock(lock, wait):
+    """Other commands wait for a short hourly precheck instead of failing at once."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            return fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -444,6 +514,9 @@ def main():
     p.add_argument("--source")
     p.add_argument("--limit", type=int, default=20)
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("push", help="copy changed rows to Supabase")
+    p.add_argument("--full", action="store_true", help="resend every row")
+    p.add_argument("--verify", action="store_true", help="compare counts and hashes only; no writes")
     p = sub.add_parser("export-md")
     p.add_argument("--source")
     args = parser.parse_args()
@@ -457,7 +530,7 @@ def main():
     with (root / ".lock").open("a") as lock:
         if args.command != "stats" and args.command != "next-batch":
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                acquire_lock(lock, 0 if args.command == "precheck" else LOCK_WAIT_SECONDS)
             except BlockingIOError:
                 if args.command != "precheck":
                     raise
@@ -469,7 +542,24 @@ def main():
             if args.command == "stats":
                 result = stats(db)
             elif args.command == "precheck":
-                result = precheck(db, root, args.limit)
+                result = precheck(db, root, args.limit, refresh=True)
+                # Runs whether or not a summary turn follows; never changes the exit code.
+                try:
+                    result["push"] = remote_store.push_safely(db, sources(root))
+                except (ValueError, OSError) as exc:
+                    result["push"] = {"error": type(exc).__name__}
+                write_state(root, result)
+            elif args.command == "push":
+                channels = sources(root)
+                if not remote_store.stores_in(channels):
+                    raise ValueError("No source has a store in sources.yaml")
+                hydrate_captions(db, root)
+                result = {}
+                for store in remote_store.stores_in(channels):
+                    remote = remote_store.Remote.for_store(store)
+                    result[store] = (remote_store.verify(db, remote, channels) if args.verify
+                                     else remote_store.push(db, remote, channels, full=args.full))
+                result["ok"] = all(item.get("ok", True) for item in result.values())
             elif args.command == "save-summary":
                 result = save_summary(db, args.video_id, json.loads(Path(args.file).read_text(encoding="utf-8")))
             elif args.command == "search":
@@ -486,14 +576,15 @@ def main():
                 if args.source not in config:
                     raise ValueError("Unknown source")
                 if args.command == "list":
-                    info = json.loads(ytdlp("--flat-playlist", "--skip-download", "--dump-single-json", config[args.source]["url"]))
-                    result = {"listed": upsert(db, args.source, entries(info)), "stats": stats(db)}
+                    result = dict(list_source(db, args.source, config[args.source]["url"]), stats=stats(db))
                 elif args.command == "captions":
                     result = captions(db, root, args.source, args.limit, args.interval)
                 else:
                     result = [dict(row) for row in pending(db, args.source, args.limit, True)]
             print(json.dumps(result, ensure_ascii=False, indent=2))
-            return 0 if args.command != "precheck" or result["open"] else 1
+            if args.command == "precheck":
+                return 0 if result["open"] else 1
+            return 0 if result.get("ok", True) else 1
 
 
 if __name__ == "__main__":
