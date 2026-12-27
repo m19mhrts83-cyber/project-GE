@@ -23,13 +23,13 @@ AUTO = (
 )
 PORTAL = (
     "以下の内容でお問合せを受け付けました。\n【お問合せ内容】\n"
-    "所在地　　　：愛知県見本市見本町1-2\n販売価格　　：480万円\n"
+    "所在地　　　：愛知県見本市見本町1-2\n販売価格　　：350万円\n"
 )
 OFF = {nl.RECEIPT_GUARD_DISABLE_ENV: "1"}
 
 
 def deal(title="【見本不動産】お問い合わせ内容のご確認", snippet=AUTO, did="d1", **sj):
-    return {"id": did, "title": title, "status": "viewing", "inquiry_status": "none", "price_man": 480.0,
+    return {"id": did, "title": title, "status": "viewing", "inquiry_status": "none", "price_man": 350.0,
             "summary_json": {"from": "見本不動産 <info@mihon.example>", "snippet": snippet,
                              "research_source": "orca", **sj}}
 
@@ -58,7 +58,7 @@ def ledger_row(body=PORTAL, addr="noreply@mihon.example", **kw):
             "source_ref": {"from_email": addr}, **kw}
 
 
-LISTING = deal("物件のご紹介", "所在地：愛知県見本市見本町1-2\n価格：480万円", location="")
+LISTING = deal("物件のご紹介", "所在地：愛知県見本市見本町1-2\n価格：350万円", location="")
 
 
 def ledger_reason(sb, **kw):
@@ -74,7 +74,7 @@ class DetectTest(unittest.TestCase):
         for subject, body in (
             ("Re: 物件の件", "お問い合わせありがとうございます。下記の物件はいかがでしょうか。\n価格：980万円"),
             ("物件資料送付の件", "お問い合わせをいただきありがとうございます。物件の資料をお送りいたします。\n受付番号：1"),
-            ("物件のご紹介", "所在地：愛知県見本市見本町1-2\n価格：480万円"),
+            ("物件のご紹介", "所在地：愛知県見本市見本町1-2\n価格：350万円"),
             ("Re: ご相談", "お問い合わせありがとうございます。担当の見本です。\n> 以下の内容で受け付けました"),
         ):
             self.assertFalse(nl.is_form_receipt(subject, body), subject)
@@ -100,7 +100,7 @@ class LaneTest(unittest.TestCase):
             self.assertTrue(r.get("dry_run"))
 
     def test_card_is_not_posted_when_ledger_has_receipt(self):
-        pre = {"facts": {"location": {"value": "愛知県見本市見本町1-2"}}, "price_man": 480.0}
+        pre = {"facts": {"location": {"value": "愛知県見本市見本町1-2"}}, "price_man": 350.0}
         with mock.patch.object(gate, "heal_handoff_status", return_value=None), \
                 mock.patch("jarvis_property_gate_precheck.run_precheck", return_value=pre), \
                 mock.patch.object(gate, "post_slack") as post:
@@ -118,7 +118,7 @@ class LedgerTest(unittest.TestCase):
         self.assertIn("取込済みメール", ledger_reason(SB(deals=[other])))
 
     def test_117_row_without_sender_matches_by_listing_url(self):
-        d = {"id": "d9", "title": "[117調査] 見本", "price_man": 480.0,
+        d = {"id": "d9", "title": "[117調査] 見本", "price_man": 350.0,
              "summary_json": {"listing_url": "https://www.mihon.example/s_1/index.html"}}
         body = "以下の内容でお問合せを受け付けました。\n物件URL：https://mihon.example/{}/index.html"
         self.assertTrue(lib.ledger_receipt_reason(SB([ledger_row(body.format("s_1"))]), d))
@@ -127,7 +127,7 @@ class LedgerTest(unittest.TestCase):
     def test_not_matched(self):
         for row in (
             ledger_row(addr="x@other.example"),  # 別の会社
-            ledger_row(PORTAL.replace("480万円", "900万円")),  # 価格が違う
+            ledger_row(PORTAL.replace("350万円", "900万円")),  # 価格が違う
             ledger_row(PORTAL.replace("見本町1-2", "見本町7-1")),  # 番地が違う
             ledger_row(AUTO),  # 会社だけ同じ（物件が書かれていない）
         ):
