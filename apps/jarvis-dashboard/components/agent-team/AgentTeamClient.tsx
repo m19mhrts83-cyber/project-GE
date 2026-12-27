@@ -1166,6 +1166,9 @@ export default function AgentTeamClient({
 
       {tab === "grok" ? (
         <>
+          <p className="at-hint">
+            この欄は {grok.updated} の登録のままです。いまの分担は、上の<a href="#fold-structure">「チームの構成」</a>を見てください。
+          </p>
           <p className="at-hint">{grok.note}</p>
 
           {grok.pillars.length ? (

@@ -6,6 +6,10 @@ import TimelinePanel from "@/components/agent-team/TimelinePanel";
 import TimeUsePanel from "@/components/agent-team/TimeUsePanel";
 import WeeklyActivityPanel from "@/components/agent-team/WeeklyActivityPanel";
 import WeeklyChangesPanel, { type WeeklyChangeWeek } from "@/components/agent-team/WeeklyChangesPanel";
+import TeamStructurePanel from "@/components/agent-team/TeamStructurePanel";
+import AutomationPanel from "@/components/agent-team/AutomationPanel";
+import automationData from "@/data/agentAutomation.json";
+import type { AgentAutomation } from "@/lib/agentAutomation";
 import changesData from "@/data/agentTeamChanges.json";
 import orgData from "@/data/agentOrg.json";
 import type { OrgSkeleton } from "@/lib/agentOrg";
@@ -37,6 +41,7 @@ export default function AgentTeamPage() {
   const genres = getGenres();
   const permissionsMeta = getPermissionsMeta();
   const opsMeta = getOpsMeta();
+  const automation = automationData as AgentAutomation;
   const timeline = buildTimeline(scheduleData, team, faces);
   // 古さは「中身が変わった日」と「週次で突き合わせた日」の新しい方から数える
   const checkedAt = syncState.checked_at || "";
@@ -68,6 +73,8 @@ export default function AgentTeamPage() {
         </ul>
         <nav aria-label="見出しへの飛び先">
           <ul className="at-jump">
+            <li><a href="#fold-structure">チームの構成</a></li>
+            <li><a href="#fold-automation">自動化の取り組み</a></li>
             <li><a href="#fold-timeuse">時間の使い方</a></li>
             <li><a href="#fold-timeline">1日の流れ</a></li>
             <li><a href="#fold-changes">今週の変化</a></li>
@@ -83,6 +90,19 @@ export default function AgentTeamPage() {
           <small>いけともさんの Agent Team Builder ／ 押すと下の「編成の考え方」のビルダーへ移ります</small>
         </a>
       </p>
+      <PhoneFold id="fold-structure" title="チームの構成" hint="束ね役・横断点検・協議の顔ぶれ">
+        <TeamStructurePanel
+          team={automation.team}
+          asOf={automation.as_of}
+          bots={team.orca_bots?.bots ?? []}
+          grokDepts={grok.departments.length}
+          grokBots={grok.bots.length}
+          grokUpdated={grok.updated}
+        />
+      </PhoneFold>
+      <PhoneFold id="fold-automation" title="自動化の取り組み" hint={`自動実行 ${automation.snapshot.total}本・分野ごとの一覧`}>
+        <AutomationPanel data={automation} />
+      </PhoneFold>
       <PhoneFold id="fold-timeuse" title="時間の使い方" hint="聞くまでもない確認の割合">
         <TimeUsePanel />
       </PhoneFold>
