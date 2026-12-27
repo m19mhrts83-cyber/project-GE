@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 会議録音の自動書き起こし → 大佐へ場所だけ渡す（アイテム488）の雛形。この処理は AI を呼ばない。
+     このファイルは直接 load しない。__REPO__ と __HOME__ を install スクリプトが実際の場所に置き換える。
+     動く時: ~/.jarvis_state/meeting/in か ~/Downloads に変化があった時、900秒ごと、登録・ログインの時。
+             60秒待ち・大きさ確認は台帳側で行うので、起動が多くても二重処理しない（lock あり）。
+     入れ方・止め方・中身の確かめ方: launchd/install_meeting_auto_launchd.sh の先頭
+     ログ: ~/Library/Logs/jarvis_meeting_auto/（run.log＝処理の記録、launchd.out.log、launchd.err.log） -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.matsunoma.jarvis.meeting-auto</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>__REPO__/scripts/meeting_auto_handoff.py</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__REPO__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/Applications/Orca.app/Contents/Resources/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>WatchPaths</key>
+  <array>
+    <string>__HOME__/.jarvis_state/meeting/in</string>
+    <string>__HOME__/Downloads</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>900</integer>
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/jarvis_meeting_auto/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/jarvis_meeting_auto/launchd.err.log</string>
+</dict>
+</plist>
