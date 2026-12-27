@@ -1,0 +1,15 @@
+{
+  "_comment": "見本（架空の口座・額）。本物は config/jgb_float10.private.json（非公開リポ）。",
+  "deposit_account_ids": ["example_bank_a", "example_bank_b"],
+  "excluded_accounts": [
+    { "id": "example_corp_bank", "reason": "法人の口座（公庫の入金口座）" },
+    { "id": "example_rental_bank", "reason": "事業（賃貸）の口座" }
+  ],
+  "living_months": 6,
+  "horizon_months": 12,
+  "stale_days": 45,
+  "planned_outflows_status": "unconfirmed",
+  "planned_outflows": [
+    { "month": "2027-04", "label": "見本の支払い", "kind": "頭金", "status": "確定", "amount_jpy": 100000 }
+  ]
+}

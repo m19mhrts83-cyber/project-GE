@@ -2,7 +2,12 @@
  * householdBsCompose.selftest.ts
  * Run: npx tsx lib/householdBsCompose.selftest.ts
  */
-import { composeHouseholdBs, type HouseholdConfig } from "./householdBsCompose";
+import {
+  composeHouseholdBs,
+  householdBsViewFromSnapshot,
+  type HouseholdConfig,
+} from "./householdBsCompose";
+import { computeJgbFloat10 } from "./jgbFloat10";
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -115,5 +120,46 @@ assert(
   view2026.rows.some((r) => r.id === "re_rent_gross" && r.countsTowardTotal),
   "2026 uses occupancy"
 );
+
+
+// ---- 変動10年に回せる額: 渡さなければ行なし／null は未確認の行／結果は合計に入れない
+{
+  const base = {
+    year: "2026",
+    config: cfg,
+    portfolioSnaps: [],
+    securitiesSnaps: [],
+    liquiditySnaps: [],
+    mqFacts: [],
+    loanTracker: [],
+  };
+  const none = composeHouseholdBs(base);
+  assert(!none.rows.some((r) => r.id === "jgb_float10_capacity"), "no jgb row when not computed");
+  assert(none.jgbFloat10 === undefined, "no jgb block when not computed");
+
+  const unreadable = composeHouseholdBs({ ...base, jgbFloat10: null });
+  const urow = unreadable.rows.find((r) => r.id === "jgb_float10_capacity");
+  assert(urow && urow.amountJpy === null, "unreadable config is 未確認, not 0");
+  assert(unreadable.jgbFloat10 === null, "null kept in view");
+  const back = householdBsViewFromSnapshot(JSON.parse(JSON.stringify(unreadable)));
+  assert(back && back.jgbFloat10 === null, "null survives snapshot round trip");
+
+  const res = computeJgbFloat10({
+    config: {
+      deposit_account_ids: ["x"],
+      planned_outflows_status: "unconfirmed",
+      planned_outflows: [],
+    },
+    balances: [{ id: "x", label: "見本", balanceJpy: 100_000, asOf: new Date().toISOString().slice(0, 10) }],
+    livingMonthlyJpy: 100_000,
+    asOfMonth: "2026-12",
+  });
+  const withRow = composeHouseholdBs({ ...base, jgbFloat10: res });
+  const row = withRow.rows.find((r) => r.id === "jgb_float10_capacity");
+  assert(row && row.amountJpy === 0 && !row.countsTowardTotal, "negative formula shows 0, not in totals");
+  assert(withRow.totals.assetJpy === none.totals.assetJpy, "jgb row does not change totals");
+  const round = householdBsViewFromSnapshot(JSON.parse(JSON.stringify(withRow)));
+  assert(round && round.jgbFloat10 && round.jgbFloat10.amountJpy === 0, "result survives snapshot round trip");
+}
 
 console.log("householdBsCompose.selftest: ok");
