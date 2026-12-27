@@ -1,4 +1,4 @@
-import { NAV_GROUPS, type NavItem } from "./nav.ts";
+import { HOSHITORI_URL, NAV_GROUPS, type NavItem } from "./nav.ts";
 
 export type SidebarGroup = {
   id: string;
@@ -17,7 +17,7 @@ export const SIDEBAR_GROUPS: SidebarGroup[] = [
   },
   {
     id: "property", title: "大家業",
-    hrefs: ["/properties", "/partners", "/kodate", "/hoshitori", "/property-map", "/grok-candidates", "/kamiooya", "/openchat", "/glucon"],
+    hrefs: ["/properties", "/partners", "/kodate", HOSHITORI_URL, "/property-map", "/grok-candidates", "/kamiooya", "/openchat", "/glucon"],
     frequent: ["/properties", "/partners"],
   },
   {

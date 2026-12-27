@@ -18,6 +18,9 @@ export const TRADE_DESK_URL =
 
 export const KURASHIFT_URL = TRADE_DESK_URL;
 
+/** 星取表の正本は KURASHIFT（アイテム652）。旧 /hoshitori は next.config.js でここへ転送する */
+export const HOSHITORI_URL = `${KURASHIFT_URL}/realestate/hoshitori`;
+
 /** 312/313 判断 UI（別アプリ。ダッシュにルートを足さない） */
 export const LOOPWARE_URL =
   process.env.NEXT_PUBLIC_LOOPWARE_URL ||
@@ -62,7 +65,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/properties", label: "所有物件", icon: "building" },
       { href: "/kodate", label: "戸建て購入", icon: "house" },
       // 2026-12-26: 物件ごとの進み具合（資料請求→運営相談→内見→指値→融資）の○×（アイテム607）
-      { href: "/hoshitori", label: "星取表", icon: "house" },
+      { href: HOSHITORI_URL, label: "星取表", external: true, icon: "house" },
       // 2026-12-11: 一次調査の記録を市区町村と調査月で比べる地図（アイテム365）
       { href: "/property-map", label: "物件の地図", icon: "house" },
       { href: "/ai-raimo", label: "AI推進・Raimo", icon: "ai" },
