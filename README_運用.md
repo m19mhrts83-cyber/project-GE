@@ -19,7 +19,7 @@
 1. **編集**  
    - 215: これまでどおり OneDrive「215_神・大家さん倶楽部」で編集し、必要に応じて rsync で `git-repos/215_kamiooya` に反映してもよい。  
      または `git-repos/215_kamiooya` を直接編集してもよい。
-   - DX: **`git-repos/dx_kyouyuu`** を編集する（Google Drive の「【東海DX互助会 メンバー共有】」は Git の作業ツリーではなくなった。定期実行は GitHub 上の project-GE を参照する想定）。
+   - DX: **`git-repos/dx_kyouyuu`** を編集する（Google Drive の共有ドライブ「東海DX互助会 メンバー共有」は Git の作業ツリーではなくなった。定期実行は GitHub 上の project-GE を参照する想定）。
    - 500 / 300: `git-repos/500_obsidian`、`git-repos/300_ai` を編集。
    - ProgramCode: `git-repos/ProgramCode` を編集（旧 `~/ProgramCode` はワークスペースから外し、1つのリポジトリでコミットする）。
 
