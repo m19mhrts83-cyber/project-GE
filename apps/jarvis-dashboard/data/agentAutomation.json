@@ -3,10 +3,10 @@
  "as_of": "2026-12-27",
  "share": {
   "title": "AI活用一覧（大家業・共有版）",
-  "url": "https://drive.google.com/file/d/1AmMOMMrWiSJIizN3sfOcJObSM6NZ51Ru/view",
-  "link_version": "v2",
+  "url": "https://drive.google.com/file/d/1WY6cvB2sNXqOtkfzoa3o0iC8pXUUwORU/view",
+  "link_version": "v3",
   "link_note": "",
-  "marks_version": "v2"
+  "marks_version": "v3"
  },
  "team": {
   "roles": [
@@ -143,8 +143,8 @@
      "jobs": ["orca:97094432"]
     },
     {
-     "name": "投資サイトのメッセージ読み取り",
-     "does": "届いたメッセージを読み取り、仕分ける。",
+     "name": "不動産投資サイトのメッセージ読み取り",
+     "does": "物件を探す不動産投資サイトで、業者さんから届いたメッセージを読み取り、仕分ける。",
      "kind": "auto",
      "when": "通知が来た時",
      "tool": "Claude Code",
@@ -250,14 +250,14 @@
      "jobs": ["gha:jarvis-partner-day-report.yml", "launchd:jarvis.partner-111-night", "gha:jarvis-dashboard-gmail-triage.yml"]
     },
     {
-     "name": "LINE のやり取りの保存",
-     "does": "書き出したトーク履歴を、相手ごとの記録に自動で足す。",
+     "name": "取引先とのやり取りの保存",
+     "does": "LINE・Chatwork・iMessage・メールのやり取りを、相手ごとの記録に自動で足す。",
      "kind": "auto",
-     "when": "15分おき",
-     "tool": "Mac",
+     "when": "15分おき〜毎日2回",
+     "tool": "Mac・GitHub",
      "state": "run",
      "shared": true,
-     "jobs": ["launchd:jarvis.line-export-poll"]
+     "jobs": ["launchd:jarvis.line-export-poll", "launchd:jarvis.imessage-poll"]
     },
     {
      "name": "返事が要るメールのカード",
@@ -310,14 +310,14 @@
      "jobs": ["launchd:jarvis.repair-summary-115"]
     },
     {
-     "name": "iMessage の取込と送信",
-     "does": "iMessage を相手ごとの記録に足す。送るのは、自分がボタンを押した1通だけ。",
+     "name": "iMessage の送信",
+     "does": "自分がボタンを押した1通だけを送る。",
      "kind": "auto",
-     "when": "20分おき・押した時",
+     "when": "押した時",
      "tool": "Mac",
      "state": "run",
      "shared": false,
-     "jobs": ["launchd:jarvis.imessage-poll", "launchd:jarvis.imessage-send-worker"]
+     "jobs": ["launchd:jarvis.imessage-send-worker"]
     },
     {
      "name": "連絡の台帳",
@@ -521,10 +521,10 @@
      "jobs": []
     },
     {
-     "name": "動画の要約ストック",
-     "does": "学習用のYouTube動画の字幕を取り、要点をまとめて保存する。",
+     "name": "不動産投資のYouTube動画の要約",
+     "does": "決めた2つのチャンネルの動画から字幕を取り、要点をまとめて手元のMacに保存する。",
      "kind": "auto",
-     "when": "1時間おき",
+     "when": "枠が余る時",
      "tool": "Claude Code",
      "state": "trial",
      "shared": true,
