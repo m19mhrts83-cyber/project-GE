@@ -1,43 +1,159 @@
 #!/usr/bin/env python3
-"""
-NotebookLM に新規ノートブックを作成し、指定した Google Drive フォルダ内のファイルを一括アップロードする自動化スクリプト。
+"""NotebookLM に新しいノートブックを作り、Drive の1フォルダにあるファイルをソースとしてまとめて入れる。
 
-使用アカウント: admin (NOTEBOOKLM_EMAIL / NOTEBOOKLM_PASSWORD)
+何をする物か
+------------
+Drive の根（既定は config/notebooklm_studio.yaml の drive_root）の下の --folder を開き、直下の *.md
+（または --files で挙げた物）を、新しいノートブックへアップロードする。--title があれば名前も付ける。
+実行するたびにノートが1冊増える。既にあるノートへ足す時は jarvis_notebooklm_add_source.py を使う。
 
-使用例:
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  python scripts/jarvis_notebooklm_create_and_upload.py \
-    --folder "09_家族受験会議2026秋_円香と珠己" \
-    --title "家族受験会議2026秋（円香・珠己）"
+前提:
+- Google Chrome と、playwright・pyyaml の入った Python（--dry-run だけなら playwright は不要）
+- Studio 用の専用プロファイルが NotebookLM にログイン済み
+  （初回・期限切れ時は人が jarvis_notebooklm_mcp_login.py --profile studio --headed）
+- Drive のフォルダが Mac に同期されている
+
+使い方
+------
+  cd <リポ> && set -a && source .env.jarvis_private && set +a
+  PY=~/selenium_env/venv/bin/python
+  $PY scripts/jarvis_notebooklm_create_and_upload.py --folder "01_例のフォルダ" --dry-run   # 入れるファイルの確認だけ
+  $PY scripts/jarvis_notebooklm_create_and_upload.py --folder "01_例のフォルダ" --title "例のノート"
+  $PY scripts/jarvis_notebooklm_create_and_upload.py --folder "01_例のフォルダ" --files a.md b.pdf
+
+引数:
+- --folder（必須）  Drive の根の下のフォルダ名
+- --title           ノートの名前（無ければ NotebookLM が付けた名前のまま）
+- --files           入れるファイル名（無ければ直下の *.md 全部・名前順）
+- --drive-root      Drive の根をこの回だけ変える
+- --dry-run         ブラウザを開かず、設定とファイルの確認だけ
+- --display / --headless / --offscreen / --headed   ブラウザの出し方（既定 headless）
+
+出力: 標準出力に JSON（ok・folder・title・files・notebook_url・notebook_id）。途中経過は標準エラー。
+終了コード: 0=できた・--dry-run で問題なし／1=設定・ファイルの不足や画面操作の失敗／2=引数の誤り
+
+設定（すべて任意。環境変数、無ければ .env.jarvis_private。見本は config/jarvis_notebooklm_create_and_upload.example.env）
+--------------------------------------------------------------------------------------------------------------
+- NOTEBOOKLM_DRIVE_ROOT        Drive の根（無ければ yaml の drive_root）
+- NOTEBOOKLM_STUDIO_PROFILE    専用プロファイルの置き場（無ければ yaml の profile_dir）。
+                               このスクリプトだけが読む。ログイン用・Studio 用のスクリプトは yaml か既定の場所を使う
+- NOTEBOOKLM_CREATE_DEBUG_DIR  失敗時の画像と HTML の置き場（既定 /tmp/notebooklm_create_fail）。
+                               アカウントのメールやノート名が写るので、公開の場所へ貼らない
+- NOTEBOOKLM_EMAIL / NOTEBOOKLM_PASSWORD  ログイン欄へ入れる値（秘密。画面にもログにも出さない）。
+                               メールは無ければ COMPANY_EMAIL
+- NOTEBOOKLM_BROWSER_DISPLAY   ブラウザの出し方の既定（環境変数だけ）
+
+画面・ロック解除: ログイン済みなら画面なしで動く作り（2026-12-28 に、画面なしでホームと作成ボタンが出る所まで確認。
+ノートの作成とアップロードは、この時は試していない）。ログインが切れている時は自動で進まず、エラーで止まる。
+
+テスト: python -m unittest scripts/tests/test_jarvis_notebooklm_create_and_upload.py（ネット・画面・ログインなし）
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
-import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
 from jarvis_notebooklm_studio_lib import (  # noqa: E402
+    PROFILE_STUDIO,
     add_display_args,
     default_display,
     display_launch_kwargs,
-    expand,
     load_cfg,
     resolve_display,
 )
+from jarvis_personal_config import personal_value  # noqa: E402
 
-DRIVE_ROOT = Path(
-    os.path.expanduser(
-        "~/Library/CloudStorage/GoogleDrive-admin@livingsupport-matsu.co.jp/マイドライブ/200_NoteBookLM"
-    )
-)
-PROFILE_STUDIO = Path.home() / "Library/Application Support/notebooklm-studio/chrome_profile"
+DEFAULT_DEBUG_DIR = "/tmp/notebooklm_create_fail"
+
+
+class SettingsError(ValueError):
+    """設定が足りない（値は文に入れない）。"""
+
+
+def setting(key: str, default: str = "") -> str:
+    """環境変数 → .env.jarvis_private → 既定。空白だけの値は未設定とみなす。"""
+    return personal_value(key).strip() or default
+
+
+def _yaml_value(key: str) -> str:
+    try:
+        return str(load_cfg().get(key) or "").strip()
+    except FileNotFoundError:
+        return ""
+
+
+def drive_root(override: str | None = None) -> Path:
+    raw = (override or "").strip() or setting("NOTEBOOKLM_DRIVE_ROOT") or _yaml_value("drive_root")
+    if not raw:
+        raise SettingsError(
+            "Drive の根が未設定です。--drive-root か NOTEBOOKLM_DRIVE_ROOT、"
+            "または config/notebooklm_studio.yaml の drive_root で指定してください"
+        )
+    return Path(raw).expanduser()
+
+
+def profile_dir() -> Path:
+    raw = setting("NOTEBOOKLM_STUDIO_PROFILE") or _yaml_value("profile_dir")
+    return Path(raw).expanduser() if raw else PROFILE_STUDIO
+
+
+def debug_dir() -> Path:
+    return Path(setting("NOTEBOOKLM_CREATE_DEBUG_DIR", DEFAULT_DEBUG_DIR)).expanduser()
+
+
+def creds() -> tuple[str, str]:
+    return setting("NOTEBOOKLM_EMAIL") or setting("COMPANY_EMAIL"), personal_value("NOTEBOOKLM_PASSWORD")
+
+
+def safe_url(url: str) -> str:
+    """ログ用。ログイン画面の URL はクエリにメールなどが入るので落とす。"""
+    return url.split("?")[0].split("#")[0]
+
+
+def collect_files(folder_name: str, files: list[str] | None = None, root: str | None = None) -> list[str]:
+    """アップロードするファイルのパス。ノートを作る前に、無い物をここで見つける。"""
+    target_dir = drive_root(root) / folder_name
+    if not target_dir.is_dir():
+        # Drive の根はアカウントのメールを含むことがあるので、フォルダ名だけ出す
+        raise FileNotFoundError(f"Drive の根の下にフォルダがありません: {folder_name}")
+    if files:
+        missing = [f for f in files if not (target_dir / f).is_file()]
+        if missing:
+            raise FileNotFoundError(f"{folder_name} にファイルがありません: {', '.join(missing)}")
+        return [str(target_dir / f) for f in files]
+    # 既定ではフォルダ内のすべての .md ファイル
+    found = sorted((str(p) for p in target_dir.glob("*.md")), key=lambda p: Path(p).name)
+    if not found:
+        raise FileNotFoundError(f"{folder_name} に入れるファイル（*.md）がありません")
+    return found
+
+
+def fill_secret(locator, value: str, label: str) -> None:
+    """Playwright の例外文には入力した値が載ることがあるので、出さずに言い換える。"""
+    failed = False
+    try:
+        locator.fill(value)
+    except Exception:
+        failed = True
+    if failed:
+        raise RuntimeError(f"ログイン画面の{label}欄に入力できませんでした")
+
+
+def save_debug(page, tag: str) -> Path:
+    dbg = debug_dir()
+    dbg.mkdir(parents=True, exist_ok=True)
+    try:
+        (dbg / f"{tag}.png").write_bytes(page.screenshot(full_page=True))
+        (dbg / f"{tag}.html").write_text(page.content(), encoding="utf-8")
+    except Exception:
+        pass
+    return dbg
 
 
 def login_if_needed(page, email: str, password: str) -> None:
@@ -49,9 +165,11 @@ def login_if_needed(page, email: str, password: str) -> None:
     )
     page.wait_for_timeout(2000)
 
-    # 既にログイン済みの場合はスキップ
+    # 既にログイン済みの場合はスキップ。
+    # ログイン画面の URL も continue= に notebooklm.google.com を含むため、切れている時もここで戻り、
+    # 下の自動入力には進まず、呼び出し側のホーム確認で止まる（2026-12-28 に確認。今の動きのまま残す）
     if "notebooklm.google.com" in page.url or "notebook.google.com" in page.url:
-        print("# Already logged in to NotebookLM", file=sys.stderr)
+        print(f"# login step skipped: {safe_url(page.url)}", file=sys.stderr)
         return
 
     # confirmidentifier または email input
@@ -65,7 +183,7 @@ def login_if_needed(page, email: str, password: str) -> None:
 
     email_input = page.locator("input[type='email'], input[name='identifier'], #identifierId")
     if email_input.count() and email_input.first.is_visible():
-        email_input.first.fill(email)
+        fill_secret(email_input.first, email, "メール")
         if next_btn.count():
             next_btn.first.click(timeout=3000)
             page.wait_for_timeout(2000)
@@ -73,12 +191,12 @@ def login_if_needed(page, email: str, password: str) -> None:
     # password input
     pw_input = page.locator("input[name='Passwd'], input[type='password']")
     if pw_input.count() and pw_input.first.is_visible():
-        pw_input.first.fill(password)
+        fill_secret(pw_input.first, password, "パスワード")
         if next_btn.count():
             next_btn.first.click(timeout=3000)
             page.wait_for_timeout(5000)
 
-    print(f"# Logged in! Current URL: {page.url}", file=sys.stderr)
+    print(f"# Logged in! Current URL: {safe_url(page.url)}", file=sys.stderr)
 
 
 def create_and_upload(
@@ -87,34 +205,15 @@ def create_and_upload(
     files: list[str] | None = None,
     headed: bool = False,
     display: str | None = None,
+    drive_root_override: str | None = None,
+    dry_run: bool = False,
 ) -> dict:
-    from playwright.sync_api import sync_playwright
-
-    target_dir = DRIVE_ROOT / folder_name
-    if not target_dir.is_dir():
-        raise FileNotFoundError(f"Target folder not found: {target_dir}")
-
-    # アップロード対象ファイルの収集
-    if files:
-        upload_files = [str(target_dir / f) for f in files]
-    else:
-        # 既定ではフォルダ内のすべての .md ファイル
-        upload_files = sorted(
-            [str(p) for p in target_dir.glob("*.md")],
-            key=lambda p: Path(p).name,
-        )
-
-    if not upload_files:
-        raise ValueError(f"No uploadable files found in {target_dir}")
+    upload_files = collect_files(folder_name, files, drive_root_override)
 
     print(f"# Found {len(upload_files)} files to upload:", file=sys.stderr)
     for f in upload_files:
         print(f"  - {Path(f).name}", file=sys.stderr)
 
-    email = os.environ.get("NOTEBOOKLM_EMAIL") or os.environ.get("COMPANY_EMAIL") or "admin@livingsupport-matsu.co.jp"
-    password = os.environ.get("NOTEBOOKLM_PASSWORD") or ""
-
-    PROFILE_STUDIO.mkdir(parents=True, exist_ok=True)
     # 既定は画面に出さない。headed=True（旧引数）か display="headed" の時だけ前面に出す
     display = display or ("headed" if headed else default_display())
     print(f"# browser display: {display}", file=sys.stderr)
@@ -127,10 +226,19 @@ def create_and_upload(
         "notebook_url": None,
         "notebook_id": None,
     }
+    if dry_run:
+        print("# dry-run: ブラウザは開いていません", file=sys.stderr)
+        return {**result, "ok": True, "dry_run": True}
+
+    from playwright.sync_api import sync_playwright
+
+    email, password = creds()
+    profile = profile_dir()
+    profile.mkdir(parents=True, exist_ok=True)
 
     with sync_playwright() as p:
         context = p.chromium.launch_persistent_context(
-            user_data_dir=str(PROFILE_STUDIO),
+            user_data_dir=str(profile),
             channel="chrome",
             **display_launch_kwargs(display, ["--disable-blink-features=AutomationControlled"]),
             ignore_default_args=["--enable-automation"],
@@ -146,7 +254,7 @@ def create_and_upload(
             page.wait_for_timeout(4000)
             if "trynow" in page.url or "accounts.google" in page.url:
                 raise RuntimeError(
-                    f"Not logged into NotebookLM home (url={page.url}). "
+                    f"Not logged into NotebookLM home (url={safe_url(page.url)}). "
                     "Run: jarvis_notebooklm_mcp_login.py --profile studio --headed"
                 )
 
@@ -171,15 +279,9 @@ def create_and_upload(
                 except Exception:
                     continue
             if create_btn is None:
-                dbg = Path("/tmp/notebooklm_create_fail")
-                dbg.mkdir(parents=True, exist_ok=True)
-                try:
-                    (dbg / "home.png").write_bytes(page.screenshot(full_page=True))
-                    (dbg / "home.html").write_text(page.content(), encoding="utf-8")
-                except Exception:
-                    pass
+                dbg = save_debug(page, "home")
                 raise RuntimeError(
-                    f"Could not find '新しいノートブック' on home (url={page.url}). "
+                    f"Could not find '新しいノートブック' on home (url={safe_url(page.url)}). "
                     f"See {dbg}"
                 )
 
@@ -234,14 +336,8 @@ def create_and_upload(
                 upload_btn = _first_visible(upload_sels)
 
             if upload_btn is None:
-                dbg = Path("/tmp/notebooklm_create_fail")
-                dbg.mkdir(parents=True, exist_ok=True)
-                try:
-                    (dbg / "after_create.png").write_bytes(page.screenshot(full_page=True))
-                    (dbg / "after_create.html").write_text(page.content(), encoding="utf-8")
-                except Exception:
-                    pass
-                raise RuntimeError(f"Could not find upload button (url={page.url}). See {dbg}")
+                dbg = save_debug(page, "after_create")
+                raise RuntimeError(f"Could not find upload button (url={safe_url(page.url)}). See {dbg}")
 
             with page.expect_file_chooser(timeout=15000) as fc_info:
                 upload_btn.click()
@@ -282,20 +378,28 @@ def create_and_upload(
             context.close()
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Create NotebookLM notebook and upload Drive sources")
-    parser.add_argument("--folder", required=True, help="Folder name under 200_NoteBookLM")
-    parser.add_argument("--title", help="Notebook title")
-    parser.add_argument("--files", nargs="*", help="Specific filenames to upload (default: all *.md)")
+def main() -> int:
+    parser = argparse.ArgumentParser(description="NotebookLM にノートを作り、Drive のフォルダのファイルを入れる")
+    parser.add_argument("--folder", required=True, help="Drive の根の下のフォルダ名")
+    parser.add_argument("--title", help="ノートの名前")
+    parser.add_argument("--files", nargs="*", help="入れるファイル名（既定: 直下の *.md 全部）")
+    parser.add_argument("--drive-root", help="Drive の根（既定: NOTEBOOKLM_DRIVE_ROOT → config/notebooklm_studio.yaml）")
+    parser.add_argument("--dry-run", action="store_true", help="ブラウザを開かず、設定とファイルの確認だけ")
     add_display_args(parser)
 
     args = parser.parse_args()
-    res = create_and_upload(
-        folder_name=args.folder,
-        title=args.title,
-        files=args.files,
-        display=resolve_display(args),
-    )
+    try:
+        res = create_and_upload(
+            folder_name=args.folder,
+            title=args.title,
+            files=args.files,
+            display=resolve_display(args),
+            drive_root_override=args.drive_root,
+            dry_run=args.dry_run,
+        )
+    except (SettingsError, FileNotFoundError) as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        return 1
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0 if res["ok"] else 1
 
