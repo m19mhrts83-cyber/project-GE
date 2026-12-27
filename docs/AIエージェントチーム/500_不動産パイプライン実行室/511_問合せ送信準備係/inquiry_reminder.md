@@ -52,10 +52,12 @@ python scripts/jarvis_inquiry_reminder.py --dry-run
 
 - 判断デスクに 12/19・12/20 の催促8通が残り、うち7通は元の問合せが 8/26〜10/27（59〜121日前）だった。返事待ち7日の条件だけで、上限が無かった。
 - `maxInquiryAgeDays`（設定ファイル・既定30日）を超えた問合せは `too_old` として下書きを作らない。dry-run に件数が出る。本人の了承済みの「7日で1回」に上限を足したので、数字は本人の判断で変える。
+- 案件のメール自体が自分の問合せの受付控え（自動返信）なら `receipt` として催促しない（2026-12-27）。`JARVIS_RECEIPT_GUARD_DISABLE=1` で元に戻る。
 - 下書きの前に、問合せ先のアドレスから問合せ後に**別のスレッド**でこの問合せへの返事が来ていないかも見る（`sender_replied_elsewhere` で見送り）。数えるのは References / In-Reply-To が問合せの Message-ID を含むメールか、件名（Re: を外す）が同じメールだけ。同じ会社の別物件の返事・お知らせメールは数えない（12/26 点検: 1件は別物件の返事だった）。
 - 別スレッドの検索は1ページ100件で次のページも見る（最大5ページ＝500件）。以前は20件だけで、お知らせメールの多い送り元では返事を取りこぼすことがあった。
 - `excludedStatuses` に `archived` を足した（12/26）。重複の取り込みで `archived` になった問合せが「動いている問合せ」に数えられ、催促の候補・件数に入っていた。
 - trade-desk の「神大家フォーム送信した」「掲載ページで問合せ」ボタンも `inquiry_sent_at`（列と summary_json）を書く（12/26）。以前は submitted_at だけで、催促では「日付不明」になっていた。判断履歴のイベント（`inquiry_kamiooya_form` / `inquiry_listing_web`）の記録に失敗した時は、応答の `event_error` と画面に出す。`inquiry_listing_web` を許可するマイグレーション `20261226_kurashift_re_deal_events_listing_web.sql` が要る（本番への適用は人の了承の後）。
+- 同じ会社の別担当の返事も見る（12/27）。宛先のドメインが会社のもの（フリーメール・ISP でない。判定は `jarvis_vendor_url_lib.email_host`）なら、そのドメインとの送受信（こちらから送った物も）を見る。数えるのは上の参照・件名の一致に加えて、件名に同じ価格（「NNN万」、前に数字が続かない）と題名の地名の漢字3字が両方ある物。別物件・お知らせは数えない。Gmail の検索の部分一致で混じった別ドメインは、From/To/Cc を見直して除く。フリーメールの宛先は従来どおり同じアドレスからの返事だけ。
 - 作り済みの下書き（了承待ち）は自動では消さない。畳む時は triage の `status` を `skipped` にし、`payload.inquiry_reminder.folded`（日時・理由・前の状態）を残す。戻す時は `status` を `pending` に戻し `folded` を消す（再掲したい時は `report_started_at` も消す）。Gmail の下書きはそのまま残る。
 
 ## 失敗と照合

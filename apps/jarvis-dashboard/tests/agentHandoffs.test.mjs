@@ -16,6 +16,11 @@ test('記録が無ければ全員在・ふだんの当番', () => {
   assert.match(d.headline, /ふだん/);
 });
 
+test('ホーク在: S1 はホーク、S2・S9 は番頭のまま', () => {
+  const d = dutyToday(presenceNow([], {}, NOW), {}, NOW);
+  assert.deepEqual(d.lines.slice(0, 2).map((l) => [l.task, l.who]), [['S1', 'ホーク'], ['S2・S9', '番頭']]);
+});
+
 test('ホーク不在: S1 は Orca、S2・S9 は番頭', () => {
   const p = presenceNow([row({ kind: 'presence', result: 'absent', reason: '週枠切れ', task: null, to_agent: null })], {}, NOW);
   assert.equal(p.find((x) => x.agent === 'ホーク').absent, true);

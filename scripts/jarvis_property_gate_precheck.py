@@ -135,7 +135,7 @@ def grok_of(deal: dict[str, Any]) -> dict[str, Any]:
 
 def mail_kind(deal: dict[str, Any], text: str | None = None) -> str:
     """listing か、物件ではない型の名前。取込済みの題名と冒頭だけで見る（通信しない）。"""
-    from jarvis_kurashift_mail_not_listing import is_own_form_receipt, not_listing_reason
+    from jarvis_kurashift_mail_not_listing import is_form_receipt, not_listing_reason
 
     sj = sj_of(deal)
     title = str(deal.get("title") or "")
@@ -146,7 +146,7 @@ def mail_kind(deal: dict[str, Any], text: str | None = None) -> str:
     r = not_listing_reason(title, body, is_intro=intro)
     if r:
         return r
-    if not intro and is_own_form_receipt(title, body):
+    if not intro and is_form_receipt(title, body):
         return "own_form_receipt"
     if not intro and is_multi_listing_digest(title):
         return "multi_listing_digest"

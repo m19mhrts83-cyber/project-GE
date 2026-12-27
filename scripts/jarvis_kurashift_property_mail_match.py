@@ -39,7 +39,8 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from jarvis_kurashift_mail_not_listing import not_listing_reason  # noqa: E402
+from jarvis_kurashift_mail_not_listing import HANDOFF_SUBJECT_MARK, not_listing_reason  # noqa: E402
+from jarvis_kurashift_re_inquiry_channel import is_self_email  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
@@ -122,6 +123,8 @@ TWIN_SOURCE = {
 
 GROK_QUERY = 'subject:"[Grok調査]" newer_than:{days}d'
 GROK_SUBJECT_PREFIX = "[Grok調査]"
+# Grok 部長の日報・夕方・週次。物件ではないので取込の入口で外す（アイテム668）
+GROK_REPORT_MARK = "[Grok部長]"
 
 # 神大家物件紹介 → 末尾フォーム（運営相談・登録・配信停止は除外）
 FORM_OS7_RE = re.compile(
@@ -985,6 +988,10 @@ def _deal_row_from_message(
         "snippet": text[:500],
         "account": source,
     }
+    message_id = (hm.get("message-id") or "").strip()
+    if message_id and GROK_SUBJECT_PREFIX in (subject or ""):
+        # 同じ調査が admin と estate の両方の箱に届く（gmail_id は箱ごとに違う）ので、見分けに使う
+        sj["message_id"] = message_id
     apply_kamiooya_intro_fields(
         sj,
         subject=subject or "",
@@ -1043,10 +1050,14 @@ def fetch_account(
     partner_emails: set[str] | None = None,
     partner_domains: set[str] | None = None,
     partner_names: dict[str, str] | None = None,
+    report_ids: list[str] | None = None,
+    unread_ids: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Returns (candidates_to_review, auto_pass_out_of_scope).
 
     パートナー差出も評価土俵に載せる（Jarvis partner レーンと併存）。
+    report_ids / unread_ids を渡すと、行にしなかった [Grok部長] の gmail_id と、未読の gmail_id を詰める
+    （行を作らなくても、これまでどおり既読にするため。既読化は呼び出し側が --apply の時だけ行う）。
     """
     if partner_emails is None or partner_domains is None:
         partner_emails, partner_domains = _partner_filters()
@@ -1064,6 +1075,7 @@ def fetch_account(
     auto_pass: list[dict[str, Any]] = []
     partner_hits = 0
     not_listing: dict[str, int] = {}
+    reports_skipped = 0
     for m in resp.get("messages") or []:
         full = (
             svc.users()
@@ -1072,10 +1084,17 @@ def fetch_account(
             .execute()
         )
         hm = header_map(full.get("payload", {}).get("headers") or [])
+        subject = hm.get("subject") or "(無題)"
+        if unread_ids is not None and "UNREAD" in (full.get("labelIds") or []):
+            unread_ids.add(str(m["id"]))
+        if GROK_REPORT_MARK in subject:
+            reports_skipped += 1
+            if report_ids is not None:
+                report_ids.append(str(m["id"]))
+            continue
         pmeta = _partner_meta(hm, partner_emails, partner_domains, partner_names)
         if pmeta.get("is_partner"):
             partner_hits += 1
-        subject = hm.get("subject") or "(無題)"
         body = decode_body(full.get("payload") or {})
         text = f"{subject}\n{body}"
         # 自分たちの問合せ依頼の控え・「紹介できる物件はない」返信は物件の行にしない（2026-12-10 松野さん決定）。
@@ -1123,6 +1142,7 @@ def fetch_account(
             f"# partner-sourced property mails included: {partner_hits} ({source})",
             file=sys.stderr,
         )
+    print(f"# {source}: [Grok部長] の日報を除外={reports_skipped}件", file=sys.stderr)
     if not_listing:
         print(f"# not listing (no row): {not_listing} ({source})", file=sys.stderr)
     keepers.sort(key=lambda x: (-(x["match_score"] or 0), x["title"]))
@@ -1146,6 +1166,7 @@ def fetch_grok_mails(
         .execute()
     )
     keepers: list[dict[str, Any]] = []
+    own_handoff_skipped = 0
     for m in resp.get("messages") or []:
         full = (
             svc.users()
@@ -1156,6 +1177,11 @@ def fetch_grok_mails(
         hm = header_map(full.get("payload", {}).get("headers") or [])
         subject = hm.get("subject") or "(無題)"
         if GROK_SUBJECT_PREFIX not in subject:
+            continue
+        # 自分（estate 等）が送った [KURASHIFT問合せ依頼] の控えは行にしない（重複行の原因・2026-12-13）。
+        # 差出人が自分でなければ（相手の返信 Re: 等）今までどおり取り込む。自アドレスは is_self_email の設定に従う
+        if HANDOFF_SUBJECT_MARK in subject and is_self_email(hm.get("from") or ""):
+            own_handoff_skipped += 1
             continue
         body = decode_body(full.get("payload") or {})
         text = f"{subject}\n{body}"
@@ -1219,12 +1245,51 @@ def fetch_grok_mails(
         if re.search(r"戸建|戸建て", text):
             row["structure"] = "戸建"
         keepers.append(row)
+    print(f"# mail_grok: 自送信の問合せ依頼を除外={own_handoff_skipped}件", file=sys.stderr)
     keepers.sort(key=lambda x: (-(x["match_score"] or 0), x["title"]))
     return keepers
 
 
-def existing_gmail_ids(sb: Any) -> set[str]:
-    """既取込 gmail_id を全件ページングで収集（PostgREST 既定上限の窓落ち防止）。"""
+def _grok_row_keys(row: dict[str, Any]) -> set[str]:
+    """mail_grok の行の gmail_id と Message-ID（それ以外の source は空）。"""
+    sj = row.get("summary_json")
+    if row.get("source") != "mail_grok" or not isinstance(sj, dict):
+        return set()
+    return {str(v) for v in (sj.get("gmail_id"), sj.get("message_id")) if v}
+
+
+def grok_rows_first(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """mail_grok を先に並べる（同じ調査の写しより先に行を作るため。それ以外の順は変えない）。"""
+    return sorted(rows, key=lambda c: c.get("source") != "mail_grok")
+
+
+def is_grok_twin_copy(
+    row: dict[str, Any], candidates: list[dict[str, Any]], grok_own: set[str]
+) -> bool:
+    """[Grok調査] の写しで、同じ Message-ID の mail_grok 側が自分の行を持っているか（アイテム668）。
+
+    grok_own は「自分の行を持つ mail_grok」の gmail_id と Message-ID。mail_grok 側が届いていない、
+    または過去の行の重複として吸収されて行が無い時は False（写しのほうを取り込む＝調査を落とさない）。
+    mail_grok 側（調査の中身を読み取った行）は決して外さない。
+    """
+    if row.get("source") == "mail_grok" or GROK_SUBJECT_PREFIX not in str(row.get("title") or ""):
+        return False
+    mid = (row.get("summary_json") or {}).get("message_id")
+    if not mid:
+        return False
+    if mid in grok_own:
+        return True
+    # Message-ID を残す前に入った mail_grok の行は、今回読んだメールの gmail_id で突き合わせる
+    return any(
+        mid in keys and keys & grok_own for keys in (_grok_row_keys(c) for c in candidates)
+    )
+
+
+def existing_gmail_ids(sb: Any, grok_own: set[str] | None = None) -> set[str]:
+    """既取込 gmail_id を全件ページングで収集（PostgREST 既定上限の窓落ち防止）。
+
+    grok_own を渡すと、自分の行を持つ mail_grok の gmail_id と Message-ID も同じ読み出しで詰める。
+    """
     ids: set[str] = set()
     page_size = 1000
     start = 0
@@ -1233,7 +1298,7 @@ def existing_gmail_ids(sb: Any) -> set[str]:
     for _ in range(max_pages):
         resp = (
             sb.table("kurashift_re_deals")
-            .select("summary_json")
+            .select("source, summary_json")
             .in_("source", ["mail_admin", "mail_estate", "mail_grok"])
             .order("id")
             .range(start, start + page_size - 1)
@@ -1244,6 +1309,8 @@ def existing_gmail_ids(sb: Any) -> set[str]:
             sj = r.get("summary_json") or {}
             if not isinstance(sj, dict):
                 continue
+            if grok_own is not None:
+                grok_own |= _grok_row_keys(r)
             gid = sj.get("gmail_id")
             if gid:
                 ids.add(str(gid))
@@ -1748,6 +1815,10 @@ def backfill_interest_forms(
     }
 
 
+def _dedupe_rank(row: dict[str, Any]) -> tuple[bool, float]:
+    return row.get("source") == "mail_grok", float(row.get("match_score") or 0)
+
+
 def _dedupe_by_gmail(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     by_id: dict[str, dict[str, Any]] = {}
     for c in rows:
@@ -1755,7 +1826,8 @@ def _dedupe_by_gmail(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not gid:
             continue
         prev = by_id.get(gid)
-        if not prev or (c.get("match_score") or 0) > (prev.get("match_score") or 0):
+        # estate の [Grok調査] は mail_estate と mail_grok の両方で読む。調査の中身を読み取った mail_grok を残す
+        if not prev or _dedupe_rank(c) > _dedupe_rank(prev):
             by_id[gid] = c
     return sorted(by_id.values(), key=lambda x: (-(x["match_score"] or 0), x["title"]))
 
@@ -1972,20 +2044,25 @@ def main() -> int:
     criteria_blob = load_criteria_blob(sb)
     candidates: list[dict[str, Any]] = []
     auto_pass_all: list[dict[str, Any]] = []
+    report_mails: list[tuple[str, str]] = []
+    unread_ids: set[str] = set()
     if not args.grok_only:
         for token, source in (
             ("token_livingsupport.json", "mail_admin"),
             ("token_estate.json", "mail_estate"),
         ):
+            report_ids: list[str] = []
             try:
                 keepers, auto_pass = fetch_account(
-                    token, source, days=args.days, limit=args.limit, criteria_blob=criteria_blob
+                    token, source, days=args.days, limit=args.limit, criteria_blob=criteria_blob,
+                    report_ids=report_ids, unread_ids=unread_ids,
                 )
                 print(
                     f"# {source}: candidates={len(keepers)} auto_pass={len(auto_pass)}"
                 )
                 candidates.extend(keepers)
                 auto_pass_all.extend(auto_pass)
+                report_mails.extend((source, gid) for gid in report_ids)
             except Exception as e:
                 print(f"# {source}: FAIL {type(e).__name__}: {e}")
     try:
@@ -2034,15 +2111,27 @@ def main() -> int:
         )
         return 0
 
-    seen = existing_gmail_ids(sb)
+    # 行は作らないが、これまでどおり既読にする（未読の時だけ）
+    for source, report_id in report_mails:
+        if report_id in unread_ids:
+            mark_gmail_message_read(source, report_id)
+
+    grok_own: set[str] = set()
+    seen = existing_gmail_ids(sb, grok_own)
+    twin_skipped = 0
     tp_index: dict[str, list[tuple[datetime | None, str]]] = {}
     fp_index = build_fingerprint_index(sb, tp_index)
     fp_skipped = 0
     inserted = 0
     import_read = 0
-    for c in uniq:
+    for c in grok_rows_first(uniq):
         gid = (c.get("summary_json") or {}).get("gmail_id")
         if gid in seen:
+            continue
+        if is_grok_twin_copy(c, uniq, grok_own):
+            twin_skipped += 1
+            if gid in unread_ids:
+                mark_gmail_message_read(str(c.get("source")), str(gid))
             continue
         fp = row_fingerprint(c)
         dup_id = fp_index.get(fp, "") if fp else ""
@@ -2071,6 +2160,7 @@ def main() -> int:
             import_read += 1
         ins = sb.table("kurashift_re_deals").insert(c).execute()
         inserted += 1
+        grok_own |= _grok_row_keys(c)
         _mark_stage((ins.data or [{}])[0].get("id"), "candidate")
         if gid:
             seen.add(gid)
@@ -2116,6 +2206,11 @@ def main() -> int:
         gid = (c.get("summary_json") or {}).get("gmail_id")
         if not gid or gid in seen:
             continue
+        if is_grok_twin_copy(c, uniq, grok_own):
+            twin_skipped += 1
+            if gid in unread_ids:
+                mark_gmail_message_read(str(c.get("source")), str(gid))
+            continue
         sj = dict(c.get("summary_json") or {})
         sj["auto_pass_pending_read"] = False
         row = stamp_row_gmail_read_on_import({**c, "summary_json": sj, "status": "passed"})
@@ -2150,6 +2245,8 @@ def main() -> int:
         if fp:
             fp_index[fp] = new_pass_id
         _add_tp(tp_index, row, new_pass_id)
+
+    print(f"# [Grok調査] mail_grok と同じ調査の写しを除外={twin_skipped}件", file=sys.stderr)
 
     uketsuke_pass = pass_deals_with_uketsuke_shuryo(sb)
 

@@ -9,8 +9,9 @@
   (e) 画面の写し … /ai-usage への写し（sync_meta ai_usage_now）が止まっている
 を判定し、見つけたら #ai-hub に1件1〜2行で「何が起きたか＋次の一手」を出す。
 ホークの警告は知らせるだけで終わらせず、段階ごとに自動で振り替える（アイテム440・12/12 オーナー）:
-  ペース超過 → S1 を Orca へ／残り20% → S2・S9 も番頭へ／残り10% → ホークを不在（返事だけ）／
+  ペース超過か残り20% → S1 を Orca へ／残り10% → ホークを不在（返事だけ）／
   回復（回復時刻の後の読みで残りが戻った）→ ホークを在に戻し振り替えを戻す。
+  S2・S9 は番頭さん固定（12/13・12/18 決定）なので、振り替えにも振り戻しにも出さない。
   同じ週・同じ段階は1回。交代ログ（agent_handoffs）と判断ログ（by=大佐(自動)）に残し、#ai-hub に1〜2行。
 同じ問題は1日1回まで（段階が上がった時だけ同じ日でももう1回）。直ったら「復旧」を1行。
 警告・復旧・対応は owner_decisions（surface=ai_usage_watch）に1行ずつ残す。
@@ -68,7 +69,7 @@ PACE_MIN_USED = 25.0            # 使用率がこれ未満ならペースを出�
 PACE_OVER = 1.10                # 使用率 ÷ 経過率 がこれ以上、かつ回復前に使い切る見込み
 FIVE_HOUR_HIGH = 90.0           # 5時間枠はペースでなく、この％以上で知らせる
 CODEX_LOW_REMAIN = 10.0         # 方針: Codex 残り10%以下 → ChatGPT 枠はジュゲム専用
-GROK_REMAIN_STAGES = (10.0, 20.0)  # 方針: ホーク残り20%・10%で番頭さんへ引き継ぎ
+GROK_REMAIN_STAGES = (10.0, 20.0)  # 方針: ホーク残り20%で S1 を Orca へ・10%で返事だけ
 GROK_MUTE_BEFORE_RESET_H = 24   # 方針: 回復まで24時間を切ったらホークの残量・ペースの知らせは出さない（12/12 オーナー）
 #   ただし自動の振り替え（grok_shift）は回復まで保つ。知らせを止めても振り替えは戻さない
 GROK_RECOVER_REMAIN = 20.0      # 回復: 回復時刻より後の読みで残りがこれを超えたら振り替えを戻す
@@ -89,11 +90,11 @@ NAME = {"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "antigravity":
 PACE_NEXT = {
     "claude": "重い作業を Codex・Cursor へ回す（土台は Claude Max）",
     "codex": "Codex に振る工兵を減らし Claude へ",
-    "grok": "ホークの S1 を番頭さんへ前倒しで引き継ぐ",
+    "grok": "ホークの S1 を Orca へ前倒しで引き継ぐ",
     "antigravity": "アングラに振る軽作業を Claude へ",
 }
 # ---- ホークの自動の振り替え（アイテム440）
-SHIFT_STAGES = ("pace", "remain20", "remain10")  # 軽い順。上の段階に飛んだ時は下の段階の一手もまとめて行う
+SHIFT_STAGES = ("pace", "remain10")  # 軽い順。上の段階に飛んだ時は下の段階の一手もまとめて行う
 SHIFT_BY = "大佐(自動)"
 SHIFT_SOURCE = "ai_usage_watch_auto"
 from jarvis_personal_config import personal_value  # noqa: E402
@@ -103,8 +104,9 @@ from jarvis_personal_config import personal_value  # noqa: E402
 MENTION = personal_value("SLACK_AI_USAGE_MENTION_USER_IDS")
 _OWNER = personal_value("OWNER_NAME") or "オーナー"
 OWNER_SAN = f"{_OWNER}さん"
-SHIFT_HANDOFFS = {"pace": [("S1", "Orca")], "remain20": [("S2", "番頭"), ("S9", "番頭")], "remain10": []}
-SHIFT_ALERT_KEY = {"pace": "pace:grok:weekly", "remain20": "policy:grok", "remain10": "policy:grok",
+# 振り替えるのは S1 だけ。S2・S9 の送り手は番頭さん固定なので、ここに足さない
+SHIFT_HANDOFFS = {"pace": [("S1", "Orca")], "remain10": []}
+SHIFT_ALERT_KEY = {"pace": "pace:grok:weekly", "remain10": "policy:grok",
                    "recover": "policy:grok"}
 
 KIND_LABEL = {"fetch": "取得失敗", "stale": "値が古い", "pace": "ペース超過", "policy": "方針の線",
@@ -344,7 +346,7 @@ def judge_grok(readings: list[dict[str, Any]], now: float,
         if remain <= line:
             out.append(alert("policy:grok", "policy", "grok",
                              f"ホーク週枠 残り{remain:g}%（{g['source']}・{jst(g['observed_ts'])} 測定）",
-                             "番頭さんへ引き継ぐ（ホークの S1 は Orca へ）"
+                             "ホークの S1 は Orca へ"
                              + ("。今週は新しい調査を振らない" if line <= 10 else ""),
                              stage=f"remain{line:g}", value=g["used_percent"], observed_at=obs,
                              cmd="cd ~/git-repos && python3 scripts/agent_handoff_log.py --task S1 --from ホーク "
@@ -492,8 +494,8 @@ def shift_stage(alerts: list[dict[str, Any]]) -> str | None:
         st = None
         if a["key"] == "pace:grok:weekly":
             st = "pace"
-        elif a["key"] == "policy:grok" and a.get("stage") in SHIFT_STAGES:
-            st = a["stage"]
+        elif a["key"] == "policy:grok" and a.get("stage") in ("remain20", "remain10"):
+            st = "pace" if a["stage"] == "remain20" else "remain10"  # 残り20%は S1 の振り替えまで
         if st:
             best = max(best, SHIFT_STAGES.index(st))
     return SHIFT_STAGES[best] if best >= 0 else None
@@ -524,9 +526,9 @@ def plan_shift(shift: dict[str, Any] | None, alerts: list[dict[str, Any]], readi
             acts.append({"stage": "recover", "key": SHIFT_ALERT_KEY["recover"],
                          "rows": [_handoff_row(["--present", "ホーク", "--reason",
                                                 f"週枠回復 残り{remain:g}%（振り替えを戻す）"], now)],
-                         "did": f"ホークの週枠が回復（残り{remain:g}%）。ホークを在に戻し、S1・S2・S9 をホークへ戻した"})
+                         "did": f"ホークの週枠が回復（残り{remain:g}%）。ホークを在に戻し、S1 をホークへ戻した"})
             line = (f"振り替えを戻した: ホーク週枠が回復（残り{remain:g}%） {MENTION}\n"
-                    "→ ホークが S1・S2・S9 を引き取り直す。Orca の S1 代行と番頭さんの S2・S9 はここまで")
+                    "→ ホークが S1 を引き取り直す。Orca の S1 代行はここまで")
             new = {**shift, "active": False, "recovered_at": iso(now)}
             return {"actions": acts, "line": line, "new_shift": new, "week": shift.get("week")}
     stage = shift_stage(alerts)
@@ -553,20 +555,16 @@ def plan_shift(shift: dict[str, Any] | None, alerts: list[dict[str, Any]], readi
                 argv += ["--until", _until(reset)]
             rows.append(_handoff_row(argv, now))
         did = {"pace": "S1 を Orca へ振り替えた（117 が代行）",
-               "remain20": "S2・S9 を番頭へ振り替えた",
                "remain10": "ホークを不在（返事だけ）にした"}[st]
         acts.append({"stage": st, "key": SHIFT_ALERT_KEY[st], "rows": rows, "did": f"{did}（{why}）"})
     top = todo[-1]
     back = f"回復 {jst(reset)}" if reset else "回復時刻は不明"
-    if top == "pace":
+    if remain > max(GROK_REMAIN_STAGES):
         head = f"自動の振り替え: ホーク週枠がペース超過（使用{used:g}%・{back}）"
     else:
         head = f"自動の振り替え: ホーク週枠 残り{remain:g}%（{back}）"
     taken = {"pace": "S1（物件調査）は Orca が引き取った（117 が代行。ホークの取込は待たない）",
-             "remain20": "S2・S9 は番頭さんが引き取った（S1 は Orca のまま）",
-             "remain10": "ホークは回復まで不在・返事だけ。S1 は Orca、S2・S9 は番頭さん"}[top]
-    if top == "remain20" and "pace" in todo:
-        taken = "S1 は Orca（117 が代行）、S2・S9 は番頭さんが引き取った"
+             "remain10": "ホークは回復まで不在・返事だけ。S1 は Orca"}[top]
     line = f"{head} {MENTION}\n→ {taken}"
     new = {"active": True, "week": week, "stages": [s for s in SHIFT_STAGES if s in done or s in todo],
            "since": shift.get("since") if shift.get("week") == week and shift.get("active") else iso(now),
