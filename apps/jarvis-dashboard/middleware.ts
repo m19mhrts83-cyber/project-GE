@@ -86,7 +86,7 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next({ request });
   }
   // ジュゲムの読むだけの MCP（JUGEMU_READ_MCP_KEY_* の Bearer を route で確認）
-  if (path === "/api/jugemu-read/jarvis/mcp") {
+  if (path === "/api/jugemu-read/jarvis/mcp" || path === "/api/jugemu-read/kamiooya/mcp") {
     return NextResponse.next({ request });
   }
   // 復旧窓口（ホーク・番頭さん。JOB_RECOVERY_KEYS の鍵を各 route で確認）
