@@ -10,6 +10,8 @@ import sys
 import unittest
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(REPO / "scripts"))
@@ -40,6 +42,263 @@ class TestCorrection(unittest.TestCase):
         out, used = f.correct_text("そのまま", {"さあ": "さわ"})
         self.assertEqual(out, "そのまま")
         self.assertEqual(used, [])
+
+
+class TestMeetingSelection(unittest.TestCase):
+    def test_business_group_call_with_two_incidental_words_is_rejected(self) -> None:
+        note = {"title": "神大家グルコン 12月"}
+        shaped = {"title": note["title"], "summary": "家族の話題と勉強の話題が一度出た"}
+        self.assertFalse(f._is_family_candidate(note, shaped))
+
+    def test_explicit_family_meeting_title_is_selected(self) -> None:
+        title = "受験準備と日程確認・試験当日の対応に関する家族会議"
+        self.assertTrue(f._is_family_candidate({"title": title}, {"title": title, "summary": ""}))
+
+    def test_neutral_title_can_be_selected_from_multiple_family_cues(self) -> None:
+        title = "週末の確認"
+        summary = "家族で試験の日程と子どもの宿題を相談した"
+        self.assertTrue(f._is_family_candidate({"title": title}, {"title": title, "summary": summary}))
+
+    def test_business_only_week_is_normal_zero_without_red_post(self) -> None:
+        import tempfile
+
+        tmp = Path(tempfile.mkdtemp())
+        old_state, old_slack = f.STATE_PATH, f.slack
+        f.STATE_PATH = tmp / "state.json"
+        posts: list[tuple[str, str]] = []
+        f.slack = lambda channel, message: posts.append((channel, message))
+        heartbeats: list[tuple] = []
+        try:
+            with patch.object(f, "settings", return_value={"hub_page_id": "hub", "notebook_url": "nb"}), \
+                 patch.object(f, "find_meeting", side_effect=f.NoMeetingRecord("業務会のみ")), \
+                 patch.object(f, "_heartbeat", side_effect=lambda *a, **k: heartbeats.append((a, k))):
+                result = f.run(SimpleNamespace(date="2026-12-27", retry=False, meeting_id=None, dry_run=False))
+            self.assertEqual(result, 0)
+            self.assertEqual(posts, [])
+            self.assertEqual(heartbeats[0][0][1:3], ("zero", "今週は家族会議なし"))
+        finally:
+            f.STATE_PATH, f.slack = old_state, old_slack
+
+    def test_fetch_failure_still_posts_red_and_returns_one(self) -> None:
+        import tempfile
+        from contextlib import nullcontext
+
+        tmp = Path(tempfile.mkdtemp())
+        old_state, old_slack, old_lock = f.STATE_PATH, f.slack, f.lock
+        f.STATE_PATH = tmp / "state.json"
+        posts: list[tuple[str, str]] = []
+        f.slack = lambda channel, message: posts.append((channel, message))
+        f.lock = lambda _: nullcontext()
+        try:
+            with patch.object(f, "settings", return_value={"hub_page_id": "hub", "notebook_url": "nb"}), \
+                 patch.object(f, "find_meeting", side_effect=RuntimeError("Genspark fetch failed")):
+                result = f.main(["--date", "2026-12-27"])
+            self.assertEqual(result, 1)
+            self.assertEqual([channel for channel, _ in posts], ["ops"])
+        finally:
+            f.STATE_PATH, f.slack, f.lock = old_state, old_slack, old_lock
+
+    def test_retry_rejects_saved_business_id_but_explicit_id_is_kept(self) -> None:
+        import tempfile
+
+        tmp = Path(tempfile.mkdtemp())
+        original_state = f.STATE_PATH
+        f.STATE_PATH = tmp / "state.json"
+        try:
+            f.save_state({"version": 1, "dates": {"2026-12-27": {"status": "pending", "meeting_id": "saved"}}})
+            business = {"id": "saved", "title": "神大家グルコン 12月", "summary": "家族と勉強"}
+            calls: list[str] = []
+            def get(args: list[str]) -> dict:
+                mid = args[args.index("--task_id") + 1]
+                calls.append(mid)
+                return business | {"id": mid}
+            with patch.object(f, "settings", return_value={"hub_page_id": "hub", "notebook_url": "nb", "keyword": "家族会議", "aliases": {}, "window_start": 17, "window_end": 24}), \
+                 patch.object(f.gsk, "run_gsk", side_effect=get), \
+                 patch.object(f.gsk, "shape_get", side_effect=lambda raw, _: raw), \
+                 patch.object(f, "find_meeting", side_effect=f.NoMeetingRecord("なし")), \
+                 patch.object(f, "_heartbeat_skip"):
+                result = f.run(SimpleNamespace(date="2026-12-27", retry=True, meeting_id=None, dry_run=False))
+                self.assertEqual(result, 0)
+                self.assertEqual(calls, ["saved"])
+                self.assertNotIn("meeting_id", f.load_state()["dates"]["2026-12-27"])
+
+            f.save_state({"version": 1, "dates": {"2026-12-27": {"status": "pending", "meeting_id": "saved"}}})
+            calls.clear()
+            with patch.object(f, "settings", return_value={"hub_page_id": "hub", "notebook_url": "nb", "keyword": "家族会議", "aliases": {}, "window_start": 17, "window_end": 24}), \
+                 patch.object(f.gsk, "run_gsk", side_effect=get), \
+                 patch.object(f.gsk, "shape_get", side_effect=lambda raw, _: raw), \
+                 patch.object(f, "build_minutes_md", return_value=(tmp / "minutes.md", "", [])), \
+                 patch.object(f, "summary_for_notion", return_value=("", [])), \
+                 patch.object(f.nops, "find_dated_child", return_value=None):
+                result = f.run(SimpleNamespace(date="2026-12-27", retry=True, meeting_id="manual", dry_run=True))
+                self.assertEqual(result, 0)
+                self.assertEqual(calls, ["manual"])
+        finally:
+            f.STATE_PATH = original_state
+
+    def _run_pipeline(self, tmp: Path, initial: dict, args: SimpleNamespace, shaped_by_id: dict):
+        f.save_state({"version": 1, "dates": {"2026-12-27": initial}})
+        source_calls: list[str] = []
+        infographic_calls: list[str] = []
+        image = tmp / "new-image.png"
+
+        def generate(_target, _settings, meeting_id):
+            infographic_calls.append(meeting_id)
+            image.write_bytes(b"test image")
+            return image
+
+        with patch.object(f, "settings", return_value={"hub_page_id": "hub", "notebook_url": "nb", "keyword": "家族会議", "aliases": {}, "window_start": 17, "window_end": 24}), \
+             patch.object(f, "load_yaml", return_value={"automation": {"enabled": True}}), \
+             patch.object(f.gsk, "run_gsk", side_effect=lambda cmd: {"id": cmd[cmd.index("--task_id") + 1]}), \
+             patch.object(f.gsk, "shape_get", side_effect=lambda raw, _: shaped_by_id[raw["id"]]), \
+             patch.object(f, "build_minutes_md", return_value=(tmp / "minutes.md", "", [])), \
+             patch.object(f, "summary_for_notion", return_value=("", [])), \
+             patch.object(f, "add_notebook_source", side_effect=lambda *_: source_calls.append("source")), \
+             patch.object(f, "generate_infographic", side_effect=generate), \
+             patch.object(f, "insert_into_notion", return_value={"have_info": True, "have_minutes": True, "inserted": 0, "page_url": "local"}), \
+             patch.object(f, "slack"), patch.object(f, "_heartbeat_done"):
+            result = f.run(args)
+        return result, source_calls, infographic_calls
+
+    def test_manual_meeting_switch_repeats_source_and_infographic(self) -> None:
+        import tempfile
+
+        tmp = Path(tempfile.mkdtemp())
+        old_state = f.STATE_PATH
+        f.STATE_PATH = tmp / "state.json"
+        try:
+            old_image = tmp / "old-image.png"
+            old_image.write_bytes(b"old")
+            initial = {"meeting_id": "business", "meeting_title": "業務会", "source_added": True,
+                       "infographic_png": str(old_image), "notion": {"old": True},
+                       "notion_inserted": True, "md_path": str(tmp / "old.md"), "status": "pending"}
+            family = {"id": "family-next", "title": "家族会議", "summary": ""}
+            result, source_calls, infographic_calls = self._run_pipeline(
+                tmp, initial,
+                SimpleNamespace(date="2026-12-27", retry=False, meeting_id="family-next", dry_run=False, skip_source=False, skip_infographic=False),
+                {"family-next": family},
+            )
+            self.assertEqual(result, 0)
+            self.assertEqual(source_calls, ["source"])
+            self.assertEqual(infographic_calls, ["family-next"])
+            self.assertEqual(f.load_state()["dates"]["2026-12-27"]["meeting_id"], "family-next")
+        finally:
+            f.STATE_PATH = old_state
+
+    def test_cleared_saved_id_then_manual_meeting_repeats_progress(self) -> None:
+        import tempfile
+
+        tmp = Path(tempfile.mkdtemp())
+        old_state = f.STATE_PATH
+        f.STATE_PATH = tmp / "state.json"
+        try:
+            old_image = tmp / "old-image.png"
+            old_image.write_bytes(b"old")
+            f.save_state({"version": 1, "dates": {"2026-12-27": {
+                "meeting_id": "business", "meeting_title": "業務会", "status": "pending",
+                "source_added": True, "infographic_png": str(old_image), "notion": {"old": True},
+                "notion_inserted": True, "md_path": str(tmp / "old.md"),
+            }}})
+            business = {"id": "business", "title": "神大家グルコン 12月", "summary": "家族と勉強"}
+            with patch.object(f, "settings", return_value={"hub_page_id": "hub", "notebook_url": "nb", "keyword": "家族会議"}), \
+                 patch.object(f, "load_yaml", return_value={"automation": {"enabled": True}}), \
+                 patch.object(f.gsk, "run_gsk", return_value={"id": "business"}), \
+                 patch.object(f.gsk, "shape_get", return_value=business), \
+                 patch.object(f, "find_meeting", side_effect=f.NoMeetingRecord("業務会のみ")), \
+                 patch.object(f, "_heartbeat_skip"):
+                self.assertEqual(f.run(SimpleNamespace(date="2026-12-27", retry=True, meeting_id=None, dry_run=False)), 0)
+            cleared = f.load_state()["dates"]["2026-12-27"]
+            self.assertNotIn("meeting_id", cleared)
+            self.assertNotIn("source_added", cleared)
+            self.assertNotIn("infographic_png", cleared)
+            family = {"id": "family-next", "title": "家族会議", "summary": ""}
+            result, source_calls, infographic_calls = self._run_pipeline(
+                tmp, cleared,
+                SimpleNamespace(date="2026-12-27", retry=False, meeting_id="family-next", dry_run=False, skip_source=False, skip_infographic=False),
+                {"family-next": family},
+            )
+            self.assertEqual(result, 0)
+            self.assertEqual(source_calls, ["source"])
+            self.assertEqual(infographic_calls, ["family-next"])
+        finally:
+            f.STATE_PATH = old_state
+
+    def test_retry_same_meeting_skips_completed_source_and_infographic(self) -> None:
+        import tempfile
+
+        tmp = Path(tempfile.mkdtemp())
+        old_state = f.STATE_PATH
+        f.STATE_PATH = tmp / "state.json"
+        try:
+            existing_image = tmp / "same-image.png"
+            existing_image.write_bytes(b"existing")
+            initial = {"meeting_id": "family-same", "meeting_title": "家族会議", "status": "pending",
+                       "source_added": True, "infographic_png": str(existing_image)}
+            family = {"id": "family-same", "title": "家族会議", "summary": ""}
+            result, source_calls, infographic_calls = self._run_pipeline(
+                tmp, initial,
+                SimpleNamespace(date="2026-12-27", retry=True, meeting_id=None, dry_run=False, skip_source=False, skip_infographic=False),
+                {"family-same": family},
+            )
+            self.assertEqual(result, 0)
+            self.assertEqual(source_calls, [])
+            self.assertEqual(infographic_calls, [])
+        finally:
+            f.STATE_PATH = old_state
+
+    def test_detail_fetch_failure_without_candidate_is_red(self) -> None:
+        from contextlib import nullcontext
+        import tempfile
+
+        tmp = Path(tempfile.mkdtemp())
+        old_state, old_slack, old_lock = f.STATE_PATH, f.slack, f.lock
+        f.STATE_PATH = tmp / "state.json"
+        posts: list[tuple[str, str]] = []
+        f.slack = lambda channel, message: posts.append((channel, message))
+        f.lock = lambda _: nullcontext()
+        target = date(2026, 12, 27)
+        notes = [{"id": "unavailable-detail", "title": "業務の集まり", "created_at": "2026-12-27T12:00:00Z"}]
+        try:
+            with patch.object(f, "settings", return_value={"hub_page_id": "hub", "notebook_url": "nb", "keyword": "家族会議", "aliases": {}, "window_start": 17, "window_end": 24}), \
+                 patch.object(f, "load_yaml", return_value={"automation": {"enabled": True}}), \
+                 patch.object(f.gsk, "run_gsk", side_effect=[{}, {}]), \
+                 patch.object(f.gsk, "shape_list_or_search", return_value={"notes": notes}), \
+                 patch.object(f.gsk, "shape_get", side_effect=SystemExit("get failed")):
+                result = f.main(["--date", "2026-12-27"])
+            self.assertEqual(result, 1)
+            self.assertEqual([channel for channel, _ in posts], ["ops"])
+            self.assertIn("詳細を", posts[0][1])
+        finally:
+            f.STATE_PATH, f.slack, f.lock = old_state, old_slack, old_lock
+
+    def test_infographic_output_is_scoped_to_meeting_and_preserves_old_file(self) -> None:
+        import tempfile
+
+        tmp = Path(tempfile.mkdtemp())
+        old_repo, old_drive_root = f.REPO, f.fmw.DRIVE_ROOT
+        repo = tmp / "repo"
+        repo.mkdir()
+        (repo / "prompt.md").write_text("local prompt", encoding="utf-8")
+        output = tmp / "folder" / "★アウトプット"
+        output.mkdir(parents=True)
+        old_file = output / "20261227_家族会議_週次インフォ.png"
+        old_file.write_bytes(b"previous meeting")
+
+        def fake_run(cmd, **_kwargs):
+            stem = cmd[cmd.index("--output-name") + 1]
+            (output / f"{stem}.png").write_bytes(b"new meeting")
+
+        f.REPO, f.fmw.DRIVE_ROOT = repo, tmp
+        try:
+            with patch.object(f, "_run", side_effect=fake_run):
+                result = f.generate_infographic(
+                    date(2026, 12, 27), {"prompt_file": "prompt.md", "notebook_key": "family", "drive_folder": "folder"}, "family-next"
+                )
+            self.assertNotEqual(result, old_file)
+            self.assertIn("家族会議_週次インフォ_", result.name)
+            self.assertTrue(old_file.is_file())
+        finally:
+            f.REPO, f.fmw.DRIVE_ROOT = old_repo, old_drive_root
 
 
 class TestBlocks(unittest.TestCase):

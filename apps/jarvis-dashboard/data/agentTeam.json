@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-27T17:26:10+09:00",
+  "updated": "2026-12-28T08:34:23+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -8356,6 +8356,11 @@
           {
             "kind": "原因（自動判定）",
             "destination": "`#ai-hub` に出す時点",
+            "channels": []
+          },
+          {
+            "kind": "当週の会議が無い／家族会議候補が無い",
+            "destination": "正常終了。Slack には出さない（heartbeat は `zero`）",
             "channels": []
           },
           {
