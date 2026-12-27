@@ -91,6 +91,8 @@ ALIASES: dict[str, str] = {
     "Nody 週1レビュー": "Nody 週1レビュー（確認待ち）",
     "Todoist の片付けを反映しました": "313 Todoist の片付け",
     "今週の件を選ぶ準備ができました": "313 今週のタスクを選ぶ",
+    # 復旧の 🟢（jarvis_vpoint_tsite_scheduled.recovered_text）で失敗の赤を閉じる（2026-12-28 アイテム589）
+    "Vポイント Tサイト履歴の定期取得が失敗から戻りました": "Vポイント Tサイト履歴の定期取得に失敗しました",
 }
 
 SIG_LINE = re.compile(r"判定[:：]\s*(🔴|🟡|🟢|⚪|:red_circle:|:large_yellow_circle:|:large_green_circle:|:white_circle:)\s*(.*)")

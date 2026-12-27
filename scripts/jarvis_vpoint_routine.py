@@ -41,6 +41,7 @@ import jarvis_614_ops as ops614  # noqa: E402
 import jarvis_614_runlog as runlog614  # noqa: E402
 import jarvis_614_verified_state as vs  # noqa: E402
 import jarvis_vpass_balance_fetch as vpass614  # noqa: E402
+import jarvis_vpoint_tsite_scheduled as tsite614  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
@@ -491,6 +492,11 @@ def _main() -> int:
             ops614.flush_pending()  # 保留中の #ops 通知を再送（全体停止中は何もしない）
         except Exception as e:  # noqa: BLE001
             ops614.emergency_log(f"flush_pending 例外 {type(e).__name__}")
+        try:
+            # Tサイト取得の 🔴 の後に手で取り直せていたら 🟢 を1回（/kpi/red の赤を閉じる・2026-12-28 アイテム589）
+            report["auto"]["tsite_recovery"] = tsite614.close_recovered()
+        except Exception as e:  # noqa: BLE001 - 通知の失敗で定例本線を止めない
+            report["auto"]["tsite_recovery"] = f"error_{type(e).__name__}"
     monthly = load_json(MONTHLY_PATH)
     if monthly.get("disabled"):
         report["skipped"] = "vpoint_monthly disabled"
