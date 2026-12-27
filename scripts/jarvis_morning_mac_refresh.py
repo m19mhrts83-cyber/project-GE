@@ -1520,6 +1520,12 @@ def main() -> int:
                 rc_td = subprocess.call([exe, str(td_py), "--push"], cwd=str(REPO), timeout=240,
                                         stdout=subprocess.DEVNULL)
                 results["steps"]["kpi_todoist_daily"] = rc_td
+            # KPI タブ「通勤ブリーフ」（アイテム589）: Slack のブリーフとまとめから、載せた・話した件数を数える（読むだけ・投稿しない）
+            cb_py = REPO / "scripts" / "jarvis_kpi_commute_brief.py"
+            if cb_py.is_file():
+                rc_cb = subprocess.call([exe, str(cb_py), "--push"], cwd=str(REPO), timeout=180,
+                                        stdout=subprocess.DEVNULL)
+                results["steps"]["kpi_commute_brief"] = rc_cb
             # KPI タブ「人に渡せる作り」（アイテム455）: 毎日数えて写す。月曜は週の報告（悪化した時だけ Slack）
             port_py = REPO / "scripts" / "jarvis_portability_scan.py"
             if port_py.is_file():

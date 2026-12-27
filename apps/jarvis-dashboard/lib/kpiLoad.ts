@@ -79,6 +79,7 @@ import {
   type TodoistDay,
   type TodoistMeta,
 } from "@/lib/kpiTodoist";
+import { COMMUTE_MIN_DAYS, COMMUTE_WINDOW, commuteDays, commuteRate, commuteSum } from "@/lib/kpiCommute";
 import { appRegionLine, appRows, FULL_RESCORE_MAX_DAYS, oldestAxisDate } from "@/lib/uiuxByApp";
 import {
   REGION_LABEL,
@@ -316,9 +317,9 @@ export async function loadKpi() {
   const weeks = weeks9.slice(0, 8); // 済んだ8週
   const since = new Date(Date.parse(`${weeks9[0]}T00:00:00+09:00`)).toISOString();
 
-  const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes, portHist, hbRes, dealRes, deskRes, extraMetRes, checkinRes, dueRes, repayRes, askRes, todoistRes] = await Promise.all([
+  const [dec, metaRes, zaimHist, activity, cf, lineHist, integ, voice, flowRes, portHist, hbRes, dealRes, deskRes, extraMetRes, checkinRes, dueRes, repayRes, askRes, todoistRes, commuteRes] = await Promise.all([
     fetchDecisions(sb, since),
-    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow", "schedule_watch_meta", "kpi_portability", "kpi_cf_path_settings", "kpi_decision_volume", "kpi_todoist_daily", KEY_BOARD_SYNC_KEY]),
+    sb.from("sync_meta").select("key,value,updated_at").in("key", ["ai_usage_now", "kpi_zaim_link", "kpi_mac_sources", "finance_pushed_at", "kpi_work_flow", "schedule_watch_meta", "kpi_portability", "kpi_cf_path_settings", "kpi_decision_volume", "kpi_todoist_daily", "kpi_commute_brief", KEY_BOARD_SYNC_KEY]),
     sb
       .from("metrics")
       .select("recorded_at,value,payload")
@@ -411,6 +412,15 @@ export async function loadKpi() {
       .eq("metric", "kpi_todoist_day")
       .eq("entity", "todoist")
       .gte("recorded_at", lastDays(now, VOL_DAYS)[0])
+      .order("recorded_at", { ascending: true })
+      .limit(100),
+    // アイテム589 通勤ブリーフ: 載せた・話した件数（日ごと・Mac の scripts/jarvis_kpi_commute_brief.py）
+    sb
+      .from("metrics")
+      .select("recorded_at,payload")
+      .eq("metric", "kpi_commute_brief")
+      .eq("entity", "ai_hub")
+      .gte("recorded_at", lastDays(now, COMMUTE_WINDOW * 2)[0])
       .order("recorded_at", { ascending: true })
       .limit(100),
   ]);
@@ -794,19 +804,57 @@ export async function loadKpi() {
   }
 
   /* 6. 通勤ブリーフ */
-  cards.push({
-    id: "commute_brief",
-    name: "通勤ブリーフ：話した件数÷載せた件数",
-    value: "未接続",
-    target: "未定",
-    draft: true,
-    state: "unconnected",
-    delta: null,
-    spark: [],
-    freshness: "—",
-    source: "未接続（Slack のまとめ行に「載せた件数・話した件数」が数字で残っていない）",
-    definition: "ブリーフに載せた件数と、車で実際に話した件数（判断ログ commute_voice か要約）を毎日残せば出せる。",
-  });
+  {
+    const days = commuteDays((commuteRes.data || []) as { payload: unknown }[]);
+    const span = lastDays(now, COMMUTE_WINDOW * 2);
+    const cur = commuteSum(days, span[COMMUTE_WINDOW], span[span.length - 1]);
+    const before = commuteSum(days, span[0], span[COMMUTE_WINDOW - 1]);
+    const comparable = cur.counted >= COMMUTE_MIN_DAYS && before.counted >= COMMUTE_MIN_DAYS;
+    const recent = days.filter((d) => d.day >= span[COMMUTE_WINDOW]);
+    const last = [...recent].reverse().find((d) => d.spoken != null);
+    const m = meta.get("kpi_commute_brief");
+    let failed: string | null = commuteRes.error?.message ?? null;
+    let countedAt: string | null = null;
+    try {
+      const v = m ? (JSON.parse(m.value) as { generated_at?: string; ok?: boolean; error?: string }) : null;
+      countedAt = v?.generated_at ?? null;
+      if (v && !v.ok) failed = failed ?? (v.error || "数えられなかった");
+    } catch {
+      failed = failed ?? "集計の記録が読めない";
+    }
+    const age = ageLabel(countedAt, now);
+    const connected = days.length > 0;
+    cards.push({
+      id: "commute_brief",
+      name: "通勤ブリーフ：話した件数÷載せた件数",
+      value: !connected ? "未接続" : cur.rate == null ? "まとめなし" : `${cur.rate}%`,
+      valueLabel: connected ? `直近${COMMUTE_WINDOW}日・まとめがあった日（${cur.counted}/${cur.briefs}日）だけの率` : undefined,
+      num: cur.rate,
+      prev: comparable ? before.rate : null,
+      deltaNote: comparable ? null : `前の${COMMUTE_WINDOW}日と比べるには、まとめのある日が両方に${COMMUTE_MIN_DAYS}日以上要る`,
+      unit: "%",
+      digits: 0,
+      better: "up",
+      detail: connected
+        ? `話した ${cur.spoken}件÷載せた ${cur.loaded}件（うち ${cur.estimated}日は突き合わせの推定で、少なめに出る）。まとめが無く数えられない日 ${cur.briefs - cur.counted}日。` +
+          (last ? `最新 ${last.day.slice(5).replace("-", "/")} は ${last.spoken}/${last.loaded}件` : "")
+        : undefined,
+      target: "未定",
+      draft: true,
+      state: connected ? "draft" : "unconnected",
+      issue: failed ? `集計に失敗: ${failed.slice(0, 60)}` : null,
+      delta: comparable ? deltaText(cur.rate, before.rate, "pt") : null,
+      deltaLabel: `前の${COMMUTE_WINDOW}日比`,
+      spark: recent.map(commuteRate),
+      sparkDates: recent.map((d) => d.day.slice(5).replace("-", "/")),
+      sparkLabel: "話した割合（ブリーフを出した日ごと・欠けはまとめなし）",
+      freshness: countedAt ? `集計 ${age.text}` : "—",
+      stale: connected && (!!failed || !countedAt || Date.parse(countedAt) < now - 2 * DAY),
+      source: "metrics kpi_commute_brief（Mac の scripts/jarvis_kpi_commute_brief.py・朝の Mac 更新。#ai-hub のブリーフ本文と、ジュゲムのまとめ・判断ログ commute_voice を読む）",
+      definition:
+        "載せた＝ブリーフのメールと判断待ちの項目（続きも含む。ニュースと報告だけの物は除く）。話した＝ジュゲムのまとめに「話した件数」の数字があればそれ、無ければ載せた項目のうち、まとめか判断ログに出てくる物の数（推定・言い換えは拾えないので少なめ）。まとめが無い日は、話さなかったのか書かれなかったのか分からないので、0 とせず率に入れない。その日の分は次の朝に入る。",
+    });
+  }
 
   /* C. 車で話したデイリーログ */
   {
