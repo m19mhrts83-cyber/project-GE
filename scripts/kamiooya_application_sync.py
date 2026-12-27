@@ -202,7 +202,18 @@ def main() -> int:
     if mode != "off":
         newly = out.get("newly_paid")
         print(auto_approve_safely(aa, mode, states, int(newly) if newly is not None else None, rel.mgmt_query, helpers))
+    print(record_registrations_safely(aa, rel.mgmt_query))
     return 0
+
+
+def record_registrations_safely(aa, q) -> str:
+    """登録人数の今日の件数を残す（管理画面の推移、12/27）。失敗しても取り込み・自動承認は失敗にしない。"""
+    try:
+        import kamiooya_registration_daily as rd
+
+        return rd.record(aa.Raimo((os.environ.get("RAIMO_AUTH_GATEWAY_SECRET") or "").strip()), q, application_key)
+    except (Exception, SystemExit) as e:  # noqa: BLE001
+        return f"登録人数の記録 失敗: {str(e)[:120]}"
 
 
 def auto_approve_safely(aa, mode: str, states: dict, newly_paid, q, helpers: dict) -> str:

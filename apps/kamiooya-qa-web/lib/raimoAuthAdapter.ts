@@ -141,6 +141,8 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
     if(memberNoAlreadyApproved(approved.users,memberNo,String(u.id)))return false;
     await backend('PUT','/admin/users/'+encodeURIComponent(String(u.id))+'/approve',{});
     await backend('POST','/notify/approval',{email}).catch(()=>{}); // メールが失敗しても承認は済んでいる（ログインはできる）
+    // 登録人数の推移の「自動承認」用に時刻だけ残す（12/27）。残せなくても承認の結果は変えない
+    await rest('qa_registration_auto_approvals',{method:'POST',headers:{Prefer:'return=minimal'},body:'{}'}).catch(()=>{});
     return true;
   };
 
@@ -233,6 +235,16 @@ export function createProductionAdapter(c: RuntimeConfig, verify: (raw: string, 
         }catch{auto=null;}
         return {rows,meta:m?{row_count:m.row_count,synced_at:m.synced_at}:null,auto};
       }
+    },
+    // 登録人数の推移（12/27）。日ごとの件数と、自動承認の時刻（登録の瞬間・取り込みのたびの両方）。件数の材料だけで、誰かは読まない
+    registrationDaily:async(sinceDay:string)=>{
+      const since=encodeURIComponent(sinceDay+'T00:00:00+09:00');
+      const [daily,atSignup,atSync]=await Promise.all([
+        rest('qa_registration_daily?select=day,total,active,pending,stopped,recorded_at&day=gte.'+sinceDay+'&order=day&limit=400'),
+        rest('qa_registration_auto_approvals?select=approved_at&approved_at=gte.'+since+'&limit=5000'),
+        rest('qa_application_auto_approvals?select=approved_at&status=in.(approved,mail_failed)&approved_at=gte.'+since+'&limit=5000')]);
+      const times=[atSignup,atSync].flatMap(x=>Array.isArray(x)?x:[]).map((r:any)=>String(r.approved_at||''));
+      return {daily:Array.isArray(daily)?daily:[],auto_approved_at:times};
     },
     roster:{
       has:rosterHas,

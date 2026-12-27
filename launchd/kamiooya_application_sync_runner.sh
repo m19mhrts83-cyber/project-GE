@@ -58,7 +58,7 @@ main() {
   if (( ok_git )); then
     # Google 側の一時的な 5xx（Authentication backend unavailable など）に備えて最大3回
     for attempt in 1 2 3; do
-      out="$(cd "$WT" && "$PY" scripts/kamiooya_application_sync.py 2>&1 | grep -vE 'FutureWarning|warnings.warn' | tail -3)"
+      out="$(cd "$WT" && "$PY" scripts/kamiooya_application_sync.py 2>&1 | grep -vE 'FutureWarning|warnings.warn' | tail -4)"
       if echo "$out" | grep -q "反映しました"; then rc=0; break; fi
       sleep $((attempt * 30))
     done
@@ -69,6 +69,8 @@ main() {
   local count; count="$(echo "$out" | grep -oE '申込シート: [0-9]+ 件' | head -1)"
   # 自動承認の件数の行（件数だけ。名前・メール・番号は出ない）
   local auto; auto="$(echo "$out" | grep -E '^自動承認' | tail -1 | cut -c1-400)"
+  # 登録人数の記録（12/27）。残せなかった時だけログに書く
+  local reg; reg="$(echo "$out" | grep -E '^登録人数の記録( 失敗|: 表がまだ無い)' | tail -1 | cut -c1-160)"
   local head; head="$(git -C "$WT" rev-parse --short HEAD 2>/dev/null || echo '?')"
   local fails=0
   if [[ -f "$STATE" ]]; then
@@ -80,7 +82,7 @@ main() {
   [[ -f "$STATE" ]] && auto_alerted="$(grep -oE '"auto_fail_alerted": "[0-9-]*"' "$STATE" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' || true)"
 
   if (( rc == 0 )); then
-    echo "$(date '+%F %T') OK ${count} (main ${head})${auto:+ ${auto}}" >>"$LOG"
+    echo "$(date '+%F %T') OK ${count} (main ${head})${auto:+ ${auto}}${reg:+ ${reg}}" >>"$LOG"
     # 自動承認だけ失敗（取り込みは成功）→ #ops に1日1回
     if [[ "$auto" == 自動承認\ 失敗* && "$auto_alerted" != "$today" ]]; then
       # --agent は付けない（下の取り込み失敗の知らせと同じ理由: WT が古いままだと知らせが落ちる。無指定は 000 の名前）

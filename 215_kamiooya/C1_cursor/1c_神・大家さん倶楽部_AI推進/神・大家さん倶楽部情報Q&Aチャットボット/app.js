@@ -3241,6 +3241,7 @@ const App = {
   loadApprovedUsers: async () => {
     if (!App.isStaffAdmin()) return;
     void App.loadApplicationStats();
+    void App.loadRegistrationStats();
     const res = await App.apiClient('GET', '/admin/users');
     App.state.approvedUsers = (res && res.users) ? res.users : [];
     App.renderApprovedUsers();
@@ -3277,6 +3278,37 @@ const App = {
       card.className = 'mb-3 rounded border p-3 text-sm border-amber-400 bg-amber-50';
       card.textContent = '申込シートの件数を読めませんでした: ' + ((e && e.message) || String(e));
     }
+  },
+  // 登録人数の推移（12/27）。直近30日、新しい日が上。記録が無い日は「—」（0 と書かない）。件数だけ。
+  loadRegistrationStats: async () => {
+    const card = document.getElementById('registrationStatsCard');
+    if (!card || !App.isStaffAdmin()) return;
+    card.className = 'mb-3 rounded border p-3 text-sm bg-white';
+    card.textContent = '登録人数を読み込み中…';
+    try {
+      card.innerHTML = App.registrationStatsHtml(await App.apiClient('GET', '/admin/registration-stats'));
+    } catch (e) {
+      card.className = 'mb-3 rounded border p-3 text-sm border-amber-400 bg-amber-50';
+      card.textContent = '登録人数を読めませんでした: ' + ((e && e.message) || String(e));
+    }
+  },
+  registrationStatsHtml: (s) => {
+    const n = (s && s.now) || {};
+    const v = function (x) { return x == null ? '—' : String(Number(x)); };
+    const day = function (d) { const p = String(d || '').split('-'); return p.length === 3 ? Number(p[1]) + '/' + Number(p[2]) : ''; };
+    const cols = [['registered', '新しい登録'], ['total', '全体'], ['active', '有効'], ['pending', '承認待ち'], ['stopped', '停止中'], ['auto_approved', '自動承認']];
+    const from = s && s.recorded_from;
+    return '<div class="font-semibold">登録人数: 全体 ' + v(n.total) + ' 人（有効 ' + v(n.active) + '・承認待ち ' + v(n.pending) + '・停止中 ' + v(n.stopped) + '）</div>' +
+      '<div class="text-xs text-slate-500">有効は承認済みで停止していない人（管理者 ' + v(n.admins) + ' 人を含む）。退会・却下した人は全体に入りません。</div>' +
+      ((s && s.warnings) || []).map(function (w) { return '<div class="text-amber-800 mt-1">⚠ ' + App.escapeHtml(w) + '</div>'; }).join('') +
+      '<div class="overflow-auto mt-2" style="max-height:16rem" tabindex="0" role="region" aria-label="登録人数の推移（直近30日）"><table class="min-w-full text-sm" style="white-space:nowrap">' +
+      '<thead class="bg-slate-100"><tr><th scope="col" class="p-2 text-left">日付</th>' +
+      cols.map(function (c) { return '<th scope="col" class="p-2 text-right">' + c[1] + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      ((s && s.days) || []).map(function (r, i) {
+        return '<tr class="border-t"><th scope="row" class="p-2 text-left">' + day(r.day) + (i === 0 ? '（今）' : '') + '</th>' +
+          cols.map(function (c) { return '<td class="p-2 text-right">' + v(r[c[0]]) + '</td>'; }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<div class="text-xs text-slate-500 mt-1">' + (from ? '全体・有効・承認待ち・停止中・自動承認は ' + day(from) + ' から記録（その日の最後の取り込みの時点）。' : '日ごとの記録はまだありません。') + '「—」は記録なし。</div>';
   },
   // 取り込みのたびの自動承認（12/21）。件数だけ。試し運転（dry-run）の間は「承認していません」と書く。
   autoApproveLine: (a) => {
