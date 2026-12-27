@@ -1,15 +1,50 @@
 #!/usr/bin/env python3
-"""Sync Karate Advisor research & diagrams from Grok Bot to Obsidian & OGD.
+"""Grok Bot「空手アドバイザー」の調べ物と図解を Obsidian へ写し、iPhone から見えるようにする。
 
-Workflow:
-1. Connects to Grok Bot desktop app via CDP.
-2. Reads messages in "空手アドバイザー" (Karate Advisor).
-3. Detects "## Obsidian追記案" blocks and generated anatomical diagrams (images).
-4. Saves notes to ~/Documents/500_Obsidian_r1/01_Journaling/☆Karate/{subfolder}/.
-5. Saves images to ~/Documents/500_Obsidian_r1/01_Journaling/☆Karate/assets/.
-6. Updates 00_このフォルダ.md index.
-7. Calls jarvis_obsidian_ogd_retag.py so iPhone Obsidian pulls them cleanly.
-8. Records state in ~/.jarvis_state/karate_advisor_sync.json.
+何をする物か
+------------
+起動中の Grok Bot.app に CDP（127.0.0.1:9222）でつなぎ、Bot の会話から「## Obsidian追記案」と図解の画像を拾って、
+Obsidian のノートにする。新しいノートがあれば jarvis_obsidian_ogd_retag.py を呼び、Google Drive へ載せる。
+**--dry-run を付けないと、ノートの保存と Google Drive への送信まで進む。**
+
+使い方
+------
+  cd <リポ> && set -a && source .env.jarvis_private && set +a
+  $PY scripts/jarvis_karate_advisor_sync.py --dry-run   # 保存する予定のノート名だけ表示（保存・送信なし）
+  $PY scripts/jarvis_karate_advisor_sync.py             # 保存済みの一覧に無いノートだけ保存
+  $PY scripts/jarvis_karate_advisor_sync.py --force     # 保存済みのノートも書き直す（手で直した分は消える）
+  （$PY は websockets を入れた Python。Mac では $HOME/selenium_env/venv/bin/python）
+
+前提: Grok Bot を CDP 付きで起動しておく（普通に起動している時は、終了してから）。
+  open -a "Grok Bot" --args --remote-debugging-port=9222 --force-renderer-accessibility
+
+呼び出し元: launchd/karate_advisor_sync_runner.sh と jarvis_morning_mac_refresh.py（どちらも引数なし）。
+
+出力:
+- <vault>/<空手のフォルダ>/{和道流,骨と筋肉}/<題>_<日付>.md  ノート。分類はカテゴリ行と題の語で決める（parse_obsidian_draft）
+- <vault>/<空手のフォルダ>/assets/                         図解の画像
+- <vault>/<空手のフォルダ>/00_このフォルダ.md              目次。ある時だけリンクを足す
+- <状態フォルダ>/karate_advisor_sync.json                  保存済みの一覧
+- 終了コード: 0=完了。**Grok Bot につながらない時も 0**（「Cannot connect ...」と出して何もしない）ので、
+  取り込めたかどうかは終了コードでなくログか last_sync_at で見る。
+
+設定（すべて省略可。環境変数 → .env.jarvis_private の順。見本は config/jarvis_karate_advisor_sync.example.env）
+----------------------------------------------------------------------------------------------------------
+- JARVIS_OBSIDIAN_VAULT    Obsidian の vault（既定: $HOME/Documents/500_Obsidian_r1）
+  jarvis_obsidian_ogd_retag.py は既定の vault に固定なので、別の vault を指定した時は Drive への送信を飛ばす。
+- JARVIS_KARATE_FOLDER     vault の中の空手のフォルダ（既定: 01_Journaling/☆Karate）
+- JARVIS_KARATE_BOT_NAME   Grok Bot の名前（一部でよい。既定: 空手アドバイザー）
+- JARVIS_STATE_DIR         状態フォルダ（既定: <リポ>/.jarvis_state）
+- JARVIS_PYTHON_MAC        jarvis_obsidian_ogd_retag.py を動かす Python
+                           （既定: $HOME/selenium_env/venv/bin/python → 無ければ今の Python）
+秘密はここでは読まない。Google Drive の鍵は jarvis_obsidian_ogd_retag.py が自分で読む。
+
+画面（headless）:
+- Selenium もブラウザの起動も使わない（パスの selenium_env は共用の Python 環境の名前）。起動中のアプリに CDP で
+  つなぐだけで、画面の前面化・マウス・キー操作はしないため、画面あり／なしの切り替えはない。
+- ただし Grok Bot.app 自体は画面のあるアプリで、ログイン中の Mac で CDP 付きで動いている必要がある。
+
+テスト: python -m unittest scripts/tests/test_jarvis_karate_advisor_sync.py（Grok Bot・ネット・Drive なし）
 """
 from __future__ import annotations
 
@@ -24,16 +59,49 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-# Paths
 REPO_ROOT = Path(__file__).resolve().parent.parent
-VAULT_DIR = Path.home() / "Documents/500_Obsidian_r1"
-KARATE_DIR = VAULT_DIR / "01_Journaling/☆Karate"
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+from jarvis_personal_config import personal_value  # noqa: E402
+
+DEFAULT_VAULT = Path.home() / "Documents/500_Obsidian_r1"
+DEFAULT_FOLDER = "01_Journaling/☆Karate"
+DEFAULT_BOT_NAME = "空手アドバイザー"
+
+
+def _setting(name: str) -> str:
+    try:
+        return personal_value(name).strip()
+    except ValueError:  # 設定ファイルの引用符が崩れている時は環境変数だけ見る
+        return (os.environ.get(name) or "").strip()
+
+
+def _path_setting(name: str, default: Path) -> Path:
+    raw = _setting(name)
+    return Path(raw).expanduser() if raw else default
+
+
+def _folder_setting() -> str:
+    """vault の中の相対パス。vault の外を指す値は止める。"""
+    raw = _setting("JARVIS_KARATE_FOLDER") or DEFAULT_FOLDER
+    rel = Path(raw)
+    if rel.is_absolute() or ".." in rel.parts or not rel.parts:
+        raise SystemExit("JARVIS_KARATE_FOLDER は vault の中の相対パスで書いてください")
+    return rel.as_posix()
+
+
+VAULT_DIR = _path_setting("JARVIS_OBSIDIAN_VAULT", DEFAULT_VAULT)
+KARATE_REL = _folder_setting()
+KARATE_DIR = VAULT_DIR / KARATE_REL
 ASSETS_DIR = KARATE_DIR / "assets"
 INDEX_FILE = KARATE_DIR / "00_このフォルダ.md"
-STATE_FILE = REPO_ROOT / ".jarvis_state/karate_advisor_sync.json"
+STATE_FILE = _path_setting("JARVIS_STATE_DIR", REPO_ROOT / ".jarvis_state") / "karate_advisor_sync.json"
+BOT_NAME = _setting("JARVIS_KARATE_BOT_NAME") or DEFAULT_BOT_NAME
 
-sys.path.insert(0, str(REPO_ROOT / "scripts"))
-import jarvis_grok_bot_cdp  # noqa: E402
+
+def retag_python() -> str:
+    """retag を動かす Python。JARVIS_PYTHON_MAC → ホーム直下の既定 → 今の Python の順。"""
+    py = _path_setting("JARVIS_PYTHON_MAC", Path.home() / "selenium_env/venv/bin/python")
+    return str(py) if py.is_file() else sys.executable
 
 
 def load_state() -> dict:
@@ -136,8 +204,8 @@ def update_index_file(category: str, note_stem: str) -> None:
 
 
 async def fetch_karate_messages(g) -> list[dict]:
-    """Retrieve messages and images from 空手アドバイザー."""
-    await g.open_bot("空手アドバイザー")
+    """Retrieve messages and images from the karate bot."""
+    await g.open_bot(BOT_NAME)
     await asyncio.sleep(1.0)
 
     raw_items = await g.ev("""(() => {
@@ -171,7 +239,9 @@ async def sync_karate_advisor(dry_run: bool = False, force: bool = False) -> int
     saved_notes = set(state.get("saved_notes", []))
     saved_images = set(state.get("saved_images", []))
 
-    print(f"Connecting to Grok Bot CDP...")
+    import jarvis_grok_bot_cdp  # websockets が要るので、つなぐ時だけ読む
+
+    print("Connecting to Grok Bot CDP...")
     try:
         ws, g = await jarvis_grok_bot_cdp.connect()
     except Exception as e:
@@ -184,15 +254,16 @@ async def sync_karate_advisor(dry_run: bool = False, force: bool = False) -> int
         await ws.close()
 
     if not items:
-        print("No messages found in 空手アドバイザー.")
+        print(f"No messages found in {BOT_NAME}.")
         return 0
 
-    print(f"Retrieved {len(items)} messages from 空手アドバイザー.")
+    print(f"Retrieved {len(items)} messages from {BOT_NAME}.")
 
     synced_notes = []
     synced_files_for_ogd = []
 
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+    if not dry_run:
+        ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 
     for item in items:
         text = item["text"]
@@ -205,9 +276,10 @@ async def sync_karate_advisor(dry_run: bool = False, force: bool = False) -> int
 
         filename = parsed["filename"]
         cat_dir = KARATE_DIR / parsed["category"]
-        cat_dir.mkdir(parents=True, exist_ok=True)
+        if not dry_run:
+            cat_dir.mkdir(parents=True, exist_ok=True)
         target_path = cat_dir / filename
-        rel_path = f"01_Journaling/☆Karate/{parsed['category']}/{filename}"
+        rel_path = f"{KARATE_REL}/{parsed['category']}/{filename}"
 
         if target_path.exists() and not force and rel_path in saved_notes:
             continue
@@ -225,7 +297,7 @@ async def sync_karate_advisor(dry_run: bool = False, force: bool = False) -> int
                 safe_alt = re.sub(r'[\\/*?:"<>|()（）]', "_", alt).strip("_")
                 img_name = f"{parsed['filename'].replace('.md', '')}_{safe_alt}.{ext}"
                 img_path = ASSETS_DIR / img_name
-                rel_img_path = f"01_Journaling/☆Karate/assets/{img_name}"
+                rel_img_path = f"{KARATE_REL}/assets/{img_name}"
 
                 if not dry_run:
                     try:
@@ -257,13 +329,15 @@ async def sync_karate_advisor(dry_run: bool = False, force: bool = False) -> int
             synced_files_for_ogd.append(rel_path)
 
     # Sync to OGD if new files were created
-    if synced_files_for_ogd and not dry_run:
+    if synced_files_for_ogd and not dry_run and VAULT_DIR != DEFAULT_VAULT:
+        print("OGD Retag skipped: retag は既定の vault だけを読むため、Drive への送信を飛ばしました。")
+    elif synced_files_for_ogd and not dry_run:
         print(f"\nTriggering jarvis_obsidian_ogd_retag.py for {len(synced_files_for_ogd)} files...")
         retag_script = REPO_ROOT / "scripts/jarvis_obsidian_ogd_retag.py"
         cmd = [
-            "/Users/matsunomasaharu2/selenium_env/venv/bin/python",
+            retag_python(),
             str(retag_script),
-        ] + synced_files_for_ogd + ["01_Journaling/☆Karate/00_このフォルダ.md"]
+        ] + synced_files_for_ogd + [f"{KARATE_REL}/{INDEX_FILE.name}"]
         try:
             res = subprocess.run(cmd, capture_output=True, text=True, check=False)
             print("OGD Retag output:\n" + res.stdout)
