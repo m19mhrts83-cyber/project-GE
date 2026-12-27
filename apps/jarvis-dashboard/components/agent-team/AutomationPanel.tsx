@@ -20,7 +20,7 @@ export default function AutomationPanel({ data }: { data: AgentAutomation }) {
           <small>本</small>
         </b>
         <p>
-          動いている自動実行（{s.at} の記録）
+          動いている自動実行（大家業以外も含む・{s.at} の記録）
           <span>
             {Object.entries(s.by_place)
               .map(([k, v]) => `${k} ${v}`)
@@ -43,7 +43,7 @@ export default function AutomationPanel({ data }: { data: AgentAutomation }) {
         {share.link_note ? <p className="meta">{share.link_note}</p> : null}
       </div>
       <h3>
-        やっていることの全部 {all.length}件 <small>大家業以外も含む。分野を押すと開きます</small>
+        やっていること {all.length}件 <small>自動実行 {jobCount(all)}本の分。分野を押すと開きます</small>
       </h3>
       <div className="aa-filter" role="group" aria-label="一覧の絞り込み">
         <button type="button" aria-pressed={!sharedOnly} onClick={() => setSharedOnly(false)}>
@@ -89,7 +89,7 @@ export default function AutomationPanel({ data }: { data: AgentAutomation }) {
           <li key={r}>{r}</li>
         ))}
       </ul>
-      <p className="meta">本数の数え方: {s.excluded}。</p>
+      <p className="meta">本数の数え方: {s.excluded}。このうち{s.unlisted.jobs}本（失敗{s.unlisted.failing}本を含む）は、上の一覧に載せていない分野の物です。</p>
     </section>
   );
 }

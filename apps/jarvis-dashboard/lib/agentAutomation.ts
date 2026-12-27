@@ -31,6 +31,8 @@ export type AgentAutomation = {
     total: number;
     by_place: Record<string, number>;
     by_state: { green: number; yellow: number; red: number; black: number; white: number };
+    /** 下の一覧に載せていない分野の本数と、そのうち失敗していた本数 */
+    unlisted: { jobs: number; failing: number };
     excluded: string;
   };
   rules: string[];

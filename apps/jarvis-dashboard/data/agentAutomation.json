@@ -85,7 +85,11 @@
    "black": 0,
    "white": 5
   },
-  "excluded": "見張りの一覧の203件から、止めてある2・GitHub に無い1・外のサービス2を除いた数。1回きりの予約は数えない"
+  "excluded": "見張りの一覧の203件から、止めてある2・GitHub に無い1・外のサービス2を除いた数。1回きりの予約は数えない",
+  "unlisted": {
+   "jobs": 31,
+   "failing": 3
+  }
  },
  "rules": [
   "相手に届く操作（送信・買付・削除など）は、原則として自分が確認してから。例外は、一度了承した定型の文面だけ",
@@ -498,6 +502,33 @@
      "state": "trial",
      "shared": true,
      "jobs": []
+    }
+   ]
+  },
+  {
+   "id": "learn",
+   "title": "相談・学習",
+   "summary": "専門家に聞く前の整理と、動画での学び",
+   "items": [
+    {
+     "name": "税務・法務・経営の相談",
+     "does": "事実・推測・未確認に分けて答える。最終確認は専門家にする。",
+     "kind": "ask",
+     "when": "頼んだ時",
+     "tool": "Claude Code",
+     "state": "run",
+     "shared": true,
+     "jobs": []
+    },
+    {
+     "name": "動画の要約ストック",
+     "does": "学習用のYouTube動画の字幕を取り、要点をまとめて保存する。",
+     "kind": "auto",
+     "when": "1時間おき",
+     "tool": "Claude Code",
+     "state": "trial",
+     "shared": true,
+     "jobs": ["orca:c2145f27"]
     }
    ]
   },
@@ -927,172 +958,6 @@
      "shared": false,
      "jobs": ["launchd:jarvis.westudy-gdrive-archive", "launchd:kamiooya-navi.dropbox-backup", "launchd:westudy.html-backup"],
      "failing": 1
-    }
-   ]
-  },
-  {
-   "id": "money",
-   "title": "その他：家計・お金",
-   "summary": "記録・見張り・相談が中心",
-   "items": [
-    {
-     "name": "税務・法務・経営の相談",
-     "does": "事実・推測・未確認に分けて答える。最終確認は専門家にする。",
-     "kind": "ask",
-     "when": "頼んだ時",
-     "tool": "Claude Code",
-     "state": "run",
-     "shared": true,
-     "jobs": []
-    },
-    {
-     "name": "見積や選択肢の比べ表",
-     "does": "修繕の見積を並べる。「売る・借り換える・持つ」も1枚で比べる。",
-     "kind": "ask",
-     "when": "頼んだ時",
-     "tool": "Claude Code",
-     "state": "trial",
-     "shared": false,
-     "jobs": []
-    },
-    {
-     "name": "家計簿の自動更新",
-     "does": "家計簿アプリの記録を取り込み、古い口座や二重の取り込みを見つける。",
-     "kind": "auto",
-     "when": "毎日",
-     "tool": "GitHub・Mac・Claude Code",
-     "state": "run",
-     "shared": false,
-     "jobs": ["gha:zaim-finance-sync.yml", "launchd:jarvis.zaim-csv-weekly", "launchd:jarvis.zaim-bank-sync-friday", "orca:50bbb8b8", "orca:05f7b6d0"],
-     "failing": 1
-    },
-    {
-     "name": "カードとポイント",
-     "does": "特典・ポイント・還元の記録を取り、取りこぼしを防ぐ。",
-     "kind": "auto",
-     "when": "毎日〜月1回",
-     "tool": "Mac",
-     "state": "trial",
-     "shared": false,
-     "jobs": ["launchd:jarvis.card-benefit-monthly", "launchd:jarvis.etc-rebate-monthly", "launchd:jarvis.teiki-draw", "launchd:jarvis.vpoint-routine", "launchd:jarvis.vpoint-tsite-fetch"]
-    },
-    {
-     "name": "資産の記録",
-     "does": "資産の残高の記録と、証明に使う画面の控えを取る。",
-     "kind": "auto",
-     "when": "毎日・週1回",
-     "tool": "Mac・GitHub",
-     "state": "run",
-     "shared": false,
-     "jobs": ["launchd:jarvis.portfolio-weekly", "gha:asset-618-observation.yml"]
-    },
-    {
-     "name": "株と為替の見張り",
-     "does": "株価と円の動きを見て、決めた線を越えたら知らせる。発注はしない。",
-     "kind": "auto",
-     "when": "平日・週2回",
-     "tool": "GitHub",
-     "state": "run",
-     "shared": false,
-     "jobs": ["gha:kurashift-stock-watch-daily.yml", "gha:yen-rate-watch.yml"]
-    },
-    {
-     "name": "仮の売買の練習",
-     "does": "実際のお金を使わない仮の売買を記録し、週1回振り返る。",
-     "kind": "auto",
-     "when": "平日・週1回",
-     "tool": "Mac・GitHub・Claude Code",
-     "state": "run",
-     "shared": false,
-     "jobs": ["launchd:jarvis.trade-desk-daily", "gha:trade-desk-weekly.yml", "orca:c0966111"]
-    }
-   ]
-  },
-  {
-   "id": "life",
-   "title": "その他：家族・学び・暮らし",
-   "summary": "家族の時間と、自分の学び",
-   "items": [
-    {
-     "name": "動画の要約ストック",
-     "does": "学習用のYouTube動画の字幕を取り、要点をまとめて保存する。",
-     "kind": "auto",
-     "when": "1時間おき",
-     "tool": "Claude Code",
-     "state": "trial",
-     "shared": true,
-     "jobs": ["orca:c2145f27"]
-    },
-    {
-     "name": "家族会議の週次",
-     "does": "家族会議の議事録を保存し、1枚の図と要約を会議のページに載せる。",
-     "kind": "auto",
-     "when": "週1回",
-     "tool": "Mac",
-     "state": "run",
-     "shared": false,
-     "jobs": ["launchd:friday.family-meeting-weekly", "launchd:friday.family-meeting-weekly-retry"],
-     "failing": 2
-    },
-    {
-     "name": "日誌のまとめ",
-     "does": "日誌を週ごとにまとめ、体調や気持ちの記録に写す。",
-     "kind": "auto",
-     "when": "毎日・週1回",
-     "tool": "Mac",
-     "state": "run",
-     "shared": false,
-     "jobs": ["launchd:jarvis.family-journal-weekly", "launchd:jarvis.quiet-edge-journal-sync"]
-    },
-    {
-     "name": "コーチング AI への材料",
-     "does": "家族・習い事の助言役の AI に渡す材料をまとめ、返りを受け取る。",
-     "kind": "auto",
-     "when": "週1〜2回",
-     "tool": "Mac",
-     "state": "run",
-     "shared": false,
-     "jobs": ["launchd:jarvis.advisor-weekly-pack", "launchd:jarvis.karate-advisor-sync"]
-    },
-    {
-     "name": "成長の提案と論点の整理",
-     "does": "4つの AI が成長の提案を出し、進行中のテーマを1枚の表に整理する。",
-     "kind": "auto",
-     "when": "週1回",
-     "tool": "Claude Code",
-     "state": "trial",
-     "shared": false,
-     "jobs": ["orca:77eb908a", "orca:3d35f65b"]
-    },
-    {
-     "name": "録音の文字起こし",
-     "does": "録音を Mac の中で文字にし、話した人の名前を付ける。",
-     "kind": "auto",
-     "when": "毎時・毎晩",
-     "tool": "Mac・Claude Code",
-     "state": "run",
-     "shared": false,
-     "jobs": ["launchd:jarvis.jpr-auto-transcribe", "orca:a7d2d9eb"]
-    },
-    {
-     "name": "ニュースとメモの学習",
-     "does": "ニュースへの評価を次の選び方に効かせ、確認済みの振り返りをメモに残す。",
-     "kind": "auto",
-     "when": "毎日・1分おき",
-     "tool": "Mac",
-     "state": "run",
-     "shared": false,
-     "jobs": ["launchd:jarvis.news-feedback-sync", "launchd:jarvis.obsidian-review-inbox"]
-    },
-    {
-     "name": "朝の天気と、夜の終わりの合図",
-     "does": "朝に天気と予定を届け、夜に作業の終わりを知らせる。",
-     "kind": "auto",
-     "when": "毎日",
-     "tool": "Mac",
-     "state": "run",
-     "shared": false,
-     "jobs": ["launchd:jarvis.weather-morning-brief", "launchd:jarvis.bedtime-notice"]
     }
    ]
   }

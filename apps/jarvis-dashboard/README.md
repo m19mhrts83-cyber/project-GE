@@ -41,7 +41,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
 - 元は `data/agentAutomation.json`（手で直す）。隊長と専任の名前だけは `agentTeam.json` のボット一覧から出る
 - 互助会に共有する一覧のリンクは `share.url` の1か所。差し替えたら `link_version` と `link_note` も直す（`link_note` は空でよい）
-- 共有する物の印は各項目の `shared`。`jobs` は定時の見張りの id で、合計が `snapshot.total` と合わないと `npm test` で落ちる
+- 共有する物の印は各項目の `shared`。`jobs` は定時の見張りの id で、合計と `snapshot.unlisted.jobs`（一覧に載せない家計・家族などの分）を足して `snapshot.total` と合わないと `npm test` で落ちる
 - いまの色は `/schedule-watch` が正。こちらは `snapshot.at` の時点の記録
 - 公開リポなので、会員名・取引先・物件・金額・秘密は書かない
 
