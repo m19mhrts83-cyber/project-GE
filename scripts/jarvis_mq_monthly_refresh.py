@@ -239,6 +239,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="MQ成功後の家計B/Sスナップ保存を省略",
     )
+    ap.add_argument(
+        "--skip-monthly-bs",
+        action="store_true",
+        help="MQ成功後の月次BS（法人・個人賃貸・個人AI）の月ごとの保存を省略",
+    )
     args = ap.parse_args(argv)
 
     env_file = REPO / ".env.jarvis_private"
@@ -351,6 +356,11 @@ def main(argv: list[str] | None = None) -> int:
                 ]
                 hb = subprocess.run(hb_cmd, cwd=str(REPO), capture_output=True, text=True)
                 print((hb.stdout or hb.stderr or "").strip(), flush=True)
+        # 月次BSの月ごとの保存（追記・版つき）。表が無い間はスキップ。失敗しても月次更新の結果は変えない
+        if not args.skip_monthly_bs:
+            mb_cmd = [sys.executable, str(REPO / "scripts" / "jarvis_mq_monthly_bs_snapshot.py")]
+            mb = subprocess.run(mb_cmd, cwd=str(REPO), capture_output=True, text=True)
+            print((mb.stdout or mb.stderr or "").strip(), flush=True)
     elif args.dry_run:
         print("# dry-run: state / sync_meta は更新しません", flush=True)
     else:
