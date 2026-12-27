@@ -1,5 +1,5 @@
 /**
- * 旧 星取表（読むだけで残す・まだ転送しない・アイテム652）。正本は KURASHIFT の /realestate/hoshitori。
+ * 旧 星取表（アイテム652）。next.config.js で KURASHIFT の /realestate/hoshitori へ転送するので、ふだんは開かれない（転送を外せば戻る）。
  * 判定は KURASHIFT（apps/trade-desk/lib/hoshitori.ts）だけが持ち、ここは /api/re/summary?view=board を
  * サーバー側で読んで並べるだけ（鍵は lib/kurashiftSummary.ts・画面には出さない）。
  */

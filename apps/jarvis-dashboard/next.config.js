@@ -5,6 +5,9 @@
  * 未設定（本番）の時は今までと同じ設定。
  */
 const DEMO = process.env.AGENT_BUILDER_DEMO === "1";
+/** lib/nav.ts の KURASHIFT_URL と同じ決め方 */
+const KURASHIFT_URL =
+  process.env.NEXT_PUBLIC_KURASHIFT_URL || process.env.NEXT_PUBLIC_TRADE_DESK_URL || "https://jarvis-trade-desk.vercel.app";
 
 /** @type {import('next').NextConfig} */
 const demoConfig = {
@@ -21,6 +24,12 @@ const nextConfig = {
       {
         source: "/openchat/health",
         destination: "/openchat",
+        permanent: false,
+      },
+      // 星取表は KURASHIFT へ移した（アイテム652）。ブックマークはそのまま開ける。戻せるよう一時転送にしておく
+      {
+        source: "/hoshitori",
+        destination: `${KURASHIFT_URL}/realestate/hoshitori`,
         permanent: false,
       },
     ];
