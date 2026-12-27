@@ -28,7 +28,7 @@ EDINETの有報・半期のXBRLから、株価の要らない物差しを全社�
 
 - 最新の年が連結なら連結、そうでなければ単体。連結を始めた・やめた会社の営業CFは、その年に出ている方（連結か単体のどちらか一方）をつなぐ。配当は提出会社の値。IFRSの `EquityToAssetRatioIFRS` は名前と違って1株あたりの持分なので、単位で見分ける。
 - 空欄を0にしない。同じ項目に違う値が2つあれば、どちらも選ばず欠損にする。会社独自のタグは使わない。
-- **PER・PBR・今割安は保留**（`pending_price_source`）。株価の元が決まるまで、ほかの元で埋めない。
+- PER・PBRは下の「株価とPER・PBR」。株価の元はJ-Quants Freeだけで、ほかの元で埋めない。12週遅れなので、**「今割安」は言わない。**
 
 ## 伸びを見る項目（2026-12-27 追加）
 
@@ -61,11 +61,25 @@ EDINETの有報・半期のXBRLから、株価の要らない物差しを全社�
 - 同業（33業種）の中の位置を点にする。10社に満たない業種は大分類でまとめ、それでも足りなければ順位を付けない（`too_few_peers`）。
 - 点に使う数字が1つでも無い会社は、`missing:…` の理由を付けて順位を保留する。0点にも、残りの項目への割り増しにもしない。
 - 重みと線は [screen_weights.json](screen_weights.json)。すべて仮置きで、1行ずつ理由を書く。非公開の `screen.private.json` の `lists` に同じ形で丸ごと書けば置き換わる。使った版は各行の `weights` に残る。
-- 株価はまだつながっていない（`price_status=pending_price_source`）。つなぐ時は、`Screen.signal(会社, 株価の日付)` で、その日より前に公表された決算だけを使う。
+- PER・PBRは順位の点に入れていない（重みが未決で、株価の日付と順位の日付も違うため）。別の表 `screen_valuations` に並べる。株価が届いていない時は `price_status=pending_price_source`。
 
 取り込みが90%に届くまでは `partial`（途中）で、手元だけに置く。届いた回で `final` にして固定し、同じ月は作り直さない。
 
 除外は4か所で止める: コード一覧で保存しない／日本株の除外が一覧で全部見つからなければ全体を止める（後継の会社が紛れるのを防ぐ）／順位づけの中でもう一度外す／保存した4つの表を読み直して確かめ、1社でもあれば写さずに止まる。
+
+## 株価とPER・PBR
+
+プログラム（`screen_prices.py`）が、毎日15:30（`com.jarvis.earnings-prices`）に動く。10:30・13:00とは、DB・鍵のかけ方・launchdの名前を分ける。
+
+1. J-Quants v2の日足を、1日1回の要求で全銘柄分取る。新しい日から順に、500日前まで。間隔は15秒（上限は1分5件）、1日150件・60分まで。上限は再実行も合わせて数える。
+2. 401・403・429が返ったら、その日はやめる。鍵は `JQUANTS_API_KEY` だけを読み、ヘッダーにだけ入れる。
+3. 株価は `~/.jarvis_state/earnings_db/prices/` に置き、Supabaseへは写さない。写すのは倍率だけ（配布の条件を確かめていないため、広げない）。
+4. PER・PBRは、会社ごとの株価の日付で計算する。その日より前に公表された決算と訂正だけを使い、株価の日付より後の決算が混じれば止まる。12週の間に新しい有報が出た会社は、1つ前の有報も13:00の枠で取る。
+5. 有報の提出より後の分割は、調整係数で直す。決算日から提出日までの分割は、有報の数字に入っているか分からないので保留（`split_near_report`）。株主割当、株価の履歴の欠け、決算日から460日を超えた有報も保留する。
+6. 赤字の会社のPERと、1株純資産がゼロ以下の会社のPBRは出さない。PERは直近の有報の実績で、会社予想ではない。
+7. `screen_valuations` は月ごとの表。伸びの芽などの表が確定し、株価の履歴がそろった回で確定し、確定した月だけを写す。
+
+株価の元の表示は、実際に届いている間だけ「あり」になる（最新の株価が105日より古ければ「なし」に戻る）。
 
 ## 使い方
 
@@ -76,6 +90,8 @@ PYTHONPATH=. $PY -m stock_fx_backtest.earnings.screen run --universe $U       # 
 PYTHONPATH=. $PY -m stock_fx_backtest.earnings.screen measure --universe $U   # 取得なしで計算だけ
 PYTHONPATH=. $PY -m stock_fx_backtest.earnings.screen volume --universe $U    # 写す量（行数・バイト）
 PYTHONPATH=. $PY -m stock_fx_backtest.earnings.screen_schedule install --python $PY --universe $U
+PYTHONPATH=. $PY -m stock_fx_backtest.earnings.screen_prices fetch --universe $U      # 株価の取り込みだけ
+PYTHONPATH=. $PY -m stock_fx_backtest.earnings.screen_schedule install --job prices --python $PY --universe $U
 PYTHONPATH=. $PY -m stock_fx_backtest.earnings.screen_schedule remove
 ```
 
@@ -85,7 +101,7 @@ PYTHONPATH=. $PY -m stock_fx_backtest.earnings.screen_schedule remove
 
 最初の5表は [003_screen_tables.sql](sql/003_screen_tables.sql)（`screen_schema.py` が作り、試験で一致を確かめる）。2026-12-27に本番へ適用済みで、写しも同じ日に始めた。再適用はしない。SQLの先頭の「REVIEW ONLY」は、適用した中身と同じに保つため残している。
 
-伸びを見る項目の列と `screen_signals`・`screen_lists` は [004_screen_lists.sql](sql/004_screen_lists.sql)（**未適用**）。列は後ろに足すだけで、送った行は変わらない。順番は、004の適用 → 13:00の実行ファイルの入れ替え。逆にすると写しが失敗する（手元の取り込みは続く）。
+伸びを見る項目の列と `screen_signals`・`screen_lists` は [004_screen_lists.sql](sql/004_screen_lists.sql)（**未適用**）、`screen_valuations` は [005_screen_valuations.sql](sql/005_screen_valuations.sql)（**未適用**）。列は後ろに足すだけで、送った行は変わらない。順番は、004 → 005 → KPIの `earnings_screen_prices_kpi.sql` → 13:00の実行ファイルの入れ替え → 15:30の登録。SQLより先に入れ替えると写しが失敗する（手元の取り込みは続く）。15:30を先に登録すると、手元の表の形が変わり、入れ替え前の13:00が止まる。
 
 写しの設定は、非公開の `screen.private.json` に日次と同じ形で書く。コードの既定は無効で、設定が無い環境では資格情報も読まない。止める時は `enabled` を `false` にする。
 
@@ -98,6 +114,6 @@ PYTHONPATH=. $PY -m stock_fx_backtest.earnings.screen_schedule remove
 - `screen_items`・`screen_metrics`: 出し直して中身が変わった時だけ、`computed_at` の違う新しい行を足す。読む側は最新を取る。変わらない日は行を足さない（毎日全社分を足すと年に約140万行になるため）。
 - `screen_runs`: 回が終わってから1度だけ書くので、書き換えは要らない。追加だけ。
 - `screen_signals`: `screen_metrics` と同じ。中身が変わった時だけ足す。
-- `screen_lists`: 確定した月だけを送り、作り直さないので、送った後に状態は変わらない。追加だけ。
+- `screen_lists`・`screen_valuations`: 確定した月だけを送り、作り直さないので、送った後に状態は変わらない。追加だけ。
 - `screen_candidates`: 自己資本比率を点に入れていた前の順位。もう書かない。
 - `screen_companies`: 会社名・上場・除外が変わるので、書き換えを許す（削除だけ止める）。

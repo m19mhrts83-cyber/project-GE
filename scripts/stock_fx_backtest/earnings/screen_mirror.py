@@ -9,7 +9,7 @@ from .screen_schema import specification
 def batches(db,size=250):
     """A month is sent only once it is final, so nothing sent needs replacing."""
     for name,spec in specification().items():
-        where=" WHERE status='final'" if name in ('screen_candidates','screen_lists') else ''
+        where=" WHERE status='final'" if name in ('screen_candidates','screen_lists','screen_valuations') else ''
         cursor=db.execute(f'SELECT * FROM {name}{where} ORDER BY '+','.join(spec['pk']))
         while rows:=[dict(r) for r in cursor.fetchmany(size)]:yield name,spec,rows
 
