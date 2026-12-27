@@ -10,6 +10,8 @@ import sys
 import unittest
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(REPO / "scripts"))
@@ -40,6 +42,99 @@ class TestCorrection(unittest.TestCase):
         out, used = f.correct_text("そのまま", {"さあ": "さわ"})
         self.assertEqual(out, "そのまま")
         self.assertEqual(used, [])
+
+
+class TestMeetingSelection(unittest.TestCase):
+    def test_business_group_call_with_two_incidental_words_is_rejected(self) -> None:
+        note = {"title": "神大家グルコン 12月"}
+        shaped = {"title": note["title"], "summary": "家族の話題と勉強の話題が一度出た"}
+        self.assertFalse(f._is_family_candidate(note, shaped))
+
+    def test_explicit_family_meeting_title_is_selected(self) -> None:
+        title = "受験準備と日程確認・試験当日の対応に関する家族会議"
+        self.assertTrue(f._is_family_candidate({"title": title}, {"title": title, "summary": ""}))
+
+    def test_neutral_title_can_be_selected_from_multiple_family_cues(self) -> None:
+        title = "週末の確認"
+        summary = "家族で試験の日程と子どもの宿題を相談した"
+        self.assertTrue(f._is_family_candidate({"title": title}, {"title": title, "summary": summary}))
+
+    def test_business_only_week_is_normal_zero_without_red_post(self) -> None:
+        import tempfile
+
+        tmp = Path(tempfile.mkdtemp())
+        old_state, old_slack = f.STATE_PATH, f.slack
+        f.STATE_PATH = tmp / "state.json"
+        posts: list[tuple[str, str]] = []
+        f.slack = lambda channel, message: posts.append((channel, message))
+        heartbeats: list[tuple] = []
+        try:
+            with patch.object(f, "settings", return_value={"hub_page_id": "hub", "notebook_url": "nb"}), \
+                 patch.object(f, "find_meeting", side_effect=f.NoMeetingRecord("業務会のみ")), \
+                 patch.object(f, "_heartbeat", side_effect=lambda *a, **k: heartbeats.append((a, k))):
+                result = f.run(SimpleNamespace(date="2026-12-27", retry=False, meeting_id=None, dry_run=False))
+            self.assertEqual(result, 0)
+            self.assertEqual(posts, [])
+            self.assertEqual(heartbeats[0][0][1:3], ("zero", "今週は家族会議なし"))
+        finally:
+            f.STATE_PATH, f.slack = old_state, old_slack
+
+    def test_fetch_failure_still_posts_red_and_returns_one(self) -> None:
+        import tempfile
+        from contextlib import nullcontext
+
+        tmp = Path(tempfile.mkdtemp())
+        old_state, old_slack, old_lock = f.STATE_PATH, f.slack, f.lock
+        f.STATE_PATH = tmp / "state.json"
+        posts: list[tuple[str, str]] = []
+        f.slack = lambda channel, message: posts.append((channel, message))
+        f.lock = lambda _: nullcontext()
+        try:
+            with patch.object(f, "settings", return_value={"hub_page_id": "hub", "notebook_url": "nb"}), \
+                 patch.object(f, "find_meeting", side_effect=RuntimeError("Genspark fetch failed")):
+                result = f.main(["--date", "2026-12-27"])
+            self.assertEqual(result, 1)
+            self.assertEqual([channel for channel, _ in posts], ["ops"])
+        finally:
+            f.STATE_PATH, f.slack, f.lock = old_state, old_slack, old_lock
+
+    def test_retry_rejects_saved_business_id_but_explicit_id_is_kept(self) -> None:
+        import tempfile
+
+        tmp = Path(tempfile.mkdtemp())
+        original_state = f.STATE_PATH
+        f.STATE_PATH = tmp / "state.json"
+        try:
+            f.save_state({"version": 1, "dates": {"2026-12-27": {"status": "pending", "meeting_id": "saved"}}})
+            business = {"id": "saved", "title": "神大家グルコン 12月", "summary": "家族と勉強"}
+            calls: list[str] = []
+            def get(args: list[str]) -> dict:
+                mid = args[args.index("--task_id") + 1]
+                calls.append(mid)
+                return business | {"id": mid}
+            with patch.object(f, "settings", return_value={"hub_page_id": "hub", "notebook_url": "nb", "keyword": "家族会議", "aliases": {}, "window_start": 17, "window_end": 24}), \
+                 patch.object(f.gsk, "run_gsk", side_effect=get), \
+                 patch.object(f.gsk, "shape_get", side_effect=lambda raw, _: raw), \
+                 patch.object(f, "find_meeting", side_effect=f.NoMeetingRecord("なし")), \
+                 patch.object(f, "_heartbeat_skip"):
+                result = f.run(SimpleNamespace(date="2026-12-27", retry=True, meeting_id=None, dry_run=False))
+                self.assertEqual(result, 0)
+                self.assertEqual(calls, ["saved"])
+                self.assertNotIn("meeting_id", f.load_state()["dates"]["2026-12-27"])
+
+            f.save_state({"version": 1, "dates": {"2026-12-27": {"status": "pending", "meeting_id": "saved"}}})
+            calls.clear()
+            with patch.object(f, "settings", return_value={"hub_page_id": "hub", "notebook_url": "nb", "keyword": "家族会議", "aliases": {}, "window_start": 17, "window_end": 24}), \
+                 patch.object(f.gsk, "run_gsk", side_effect=get), \
+                 patch.object(f.gsk, "shape_get", side_effect=lambda raw, _: raw), \
+                 patch.object(f, "build_minutes_md", return_value=(tmp / "minutes.md", "", [])), \
+                 patch.object(f, "summary_for_notion", return_value=("", [])), \
+                 patch.object(f.nops, "find_dated_child", return_value=None):
+                result = f.run(SimpleNamespace(date="2026-12-27", retry=True, meeting_id="manual", dry_run=True))
+                self.assertEqual(result, 0)
+                self.assertEqual(calls, ["manual"])
+        finally:
+            f.STATE_PATH = original_state
 
 
 class TestBlocks(unittest.TestCase):

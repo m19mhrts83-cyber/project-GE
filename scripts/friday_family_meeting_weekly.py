@@ -92,6 +92,10 @@ BUSINESS_HINTS = (
     "報道",
     "パートナー",
     "会議総括",
+    "グルコン",
+    "勉強会",
+    "セミナー",
+    "研修",
     "長時間",
     "長時間",
 )
@@ -262,13 +266,20 @@ def _is_family_candidate(note: dict[str, Any], shaped: dict[str, Any] | None) ->
     title = str((shaped or note).get("title") or "")
     summary = str((shaped or {}).get("summary") or "")
     hay = f"{title}\n{summary}"
-    if not any(h in hay for h in FAMILY_HINTS):
+    title_family = any(h in title for h in FAMILY_HINTS)
+    title_business = any(h in title for h in BUSINESS_HINTS)
+    # 「家族」や家族固有の呼び名が題名にあれば、題名に勉強会等の語が
+    # 混じっていても家庭の会議として残す（広い単語だけの題名は下で判定）。
+    specific_title_family = any(
+        h in title for h in ("家族", "円香", "珠己", "紗和", "まどか", "たまき", "さわ", "子ども", "子供", "家事")
+    )
+    if specific_title_family or (title_family and not title_business):
+        return True
+    # 題名に家庭の手がかりがない場合は、本文の単発語（例: 家族・勉強）で
+    # 業務会を拾わないよう複数の独立した家庭語を要求する。業務題名は常に除外。
+    if title_business:
         return False
-    # 題名が業務の会（勉強会・業務自動化など）で「家族」の語が無ければ、
-    # 「勉強」「チケット」等の広い手がかりだけでは家族会議にしない
-    if any(h in title for h in BUSINESS_HINTS) and "家族" not in hay:
-        return False
-    return True
+    return sum(1 for hint in set(FAMILY_HINTS) if hint in summary) >= 2
 
 
 class NoMeetingRecord(Exception):
@@ -865,9 +876,9 @@ def _heartbeat(job_id: str, result: str, note: str, seen: int | None = None) -> 
 
 
 def _heartbeat_skip(retry: bool) -> None:
-    """録音が無い週は失敗ではなく「空振り」。定時の見張りへ zero＋理由で書く
+    """家族会議が無い週は失敗ではなく「空振り」。定時の見張りへ zero＋理由で書く
     （表の結果は ok/zero/alert/error だけ。zero は config/schedule_watch.yaml の zero_ok で 🟡 にもならない）。"""
-    _heartbeat(WATCH_JOB_IDS[retry], "zero", "空振り（その日の録音なし）", seen=0)
+    _heartbeat(WATCH_JOB_IDS[retry], "zero", "今週は家族会議なし", seen=0)
 
 
 def _heartbeat_done(iso: str) -> None:
@@ -902,21 +913,36 @@ def run(args: argparse.Namespace) -> int:
     shaped: dict[str, Any]
     pinned_id = args.meeting_id
     if not pinned_id and args.retry and ent.get("meeting_id"):
-        # 再試行は本番の回が選んだ会議だけを使う（別の会を拾い直さない）
-        pinned_id = str(ent["meeting_id"])
-        print(f"# retry: 本番の回が選んだ会議ID {pinned_id} を使用", file=sys.stderr)
-    if pinned_id:
-        shaped = gsk.shape_get(
-            gsk.run_gsk(["get", "--task_id", pinned_id, "--detail_level", "full"]),
+        # state 由来のIDにも現行判定を適用し、古い誤選定を再利用しない。
+        saved_id = str(ent["meeting_id"])
+        saved = gsk.shape_get(
+            gsk.run_gsk(["get", "--task_id", saved_id, "--detail_level", "full"]),
             "full",
         )
+        if _is_family_candidate(saved, saved):
+            pinned_id = saved_id
+            print(f"# retry: 保存済み会議ID {pinned_id} は現行判定を通過", file=sys.stderr)
+        else:
+            print("# retry: 保存済み会議IDは家族会議候補外。再検索します", file=sys.stderr)
+            ent.pop("meeting_id", None)
+            ent.pop("meeting_title", None)
+            if not args.dry_run:
+                save_state(state)
+    if args.meeting_id:
+        # 人が明示した会議IDは判定で差し替えない。
+        shaped = gsk.shape_get(
+            gsk.run_gsk(["get", "--task_id", args.meeting_id, "--detail_level", "full"]),
+            "full",
+        )
+    elif pinned_id:
+        shaped = saved
     else:
         try:
             shaped = find_meeting(target, s)
         except NoMeetingRecord as e:
             # 記録が無い週は失敗に数えない（314 週次の「715 の録音なしは失敗に数えない」と同じ考え）。
             # 一覧の取得自体が失敗した場合は NoMeetingRecord にならず、従来どおり失敗になる。
-            print(f"# 記録なし（正常終了）: {e}", file=sys.stderr)
+            print(f"# 今週は家族会議なし（正常終了）: {e}", file=sys.stderr)
             if not args.dry_run:
                 _heartbeat_skip(args.retry)
             return 0
