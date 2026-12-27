@@ -1,10 +1,11 @@
 // 星取表の判定を端末に出す（読むだけ）。画面と同じ関数を使う。
 //   set -a; . ~/git-repos/.env.jarvis_private; set +a
-//   cd apps/trade-desk && npx --yes tsx scripts/hoshitori_judge.ts [物件idの先頭 ...]
+//   cd apps/trade-desk && npx --yes tsx scripts/hoshitori_judge.mts [物件idの先頭 ...]
+// .mts（ESM）にしているのは top-level await のため（.ts だと tsx が cjs に変換して失敗する）。
 // 物件名・金額が出るので、出力は公開の場所（PR・docs）に貼らない。
 import { createClient } from "@supabase/supabase-js";
-import { MARK_CHAR, STEPS, buildBoard } from "../lib/hoshitori";
-import { loadHoshitori } from "../lib/hoshitoriLoad";
+import { MARK_CHAR, STEPS, buildBoard } from "../lib/hoshitori.ts";
+import { loadHoshitori } from "../lib/hoshitoriLoad.ts";
 
 const url = process.env.JARVIS_SUPABASE_URL;
 const key = process.env.JARVIS_SUPABASE_SERVICE_ROLE_KEY;

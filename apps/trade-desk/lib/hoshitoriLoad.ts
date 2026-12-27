@@ -1,5 +1,5 @@
 /**
- * 星取表の材料を読むだけ（書かない）。画面（app/realestate/hoshitori・物件ページ・/api/re/summary）と判定の出力（scripts/hoshitori_judge.ts）が同じ物を使う。
+ * 星取表の材料を読むだけ（書かない）。画面（app/realestate/hoshitori・物件ページ・/api/re/summary）と判定の出力（scripts/hoshitori_judge.mts）が同じ物を使う。
  * 物件の行は1万件を超えるので、動きの記録がある物件の id を先に集めてから、その行だけを読む。
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
