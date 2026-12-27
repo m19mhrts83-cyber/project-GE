@@ -10,7 +10,7 @@ export type ValueRow = {
 };
 export const VALUE_STAGES: ValueStage[] = ['R0','R1','R2','R3','R4'];
 export const STAGE_LABEL: Record<ValueStage,string> = {R0:'土台',R1:'全社のふるい',R2:'仮の売買',R3:'合格線',R4:'本番'};
-const FLAGS: Record<string,[string,string]> = {mirror_equal:['不一致','一致'],price_source:['なし','あり'],exclusion_test:['未合格','合格'],owner_approval:['未決','進む'],surplus:['なし','あり']};
+const FLAGS: Record<string,[string,string]> = {mirror_equal:['不一致','一致'],price_source:['なし','あり（12週遅れ）'],exclusion_test:['未合格','合格'],owner_approval:['未決','進む'],surplus:['なし','あり']};
 export const valueText = (r: ValueRow) => r.value == null ? '元なし' : FLAGS[r.metric_key] && (r.value===0||r.value===1) ? FLAGS[r.metric_key][r.value] : `${r.value.toLocaleString('ja-JP')}${r.unit}`;
 export const valueGoal = (r: ValueRow) => r.goal == null ? '合格線は元なし' : r.unit ? `合格線 ${r.goal}${r.unit}` : '条件を満たすこと';
 export function valueCurrent(rows: ValueRow[] | null): ValueStage | null {

@@ -28,6 +28,6 @@ test('conflicting manual stage settings fail closed',()=>{
 
 test('binary evidence is shown as its meaning and thresholds come from the view',()=>{
  assert.equal(valueText(row('mirror_equal')),'一致');
- assert.equal(valueText(row('price_source',{value:0})),'なし');
+ assert.equal(valueText(row('price_source',{value:0})),'なし');assert.equal(valueText(row('price_source',{value:1})),'あり（12週遅れ）');
  assert.equal(valueGoal(row('days',{goal:17,unit:'日'})),'合格線 17日');
 });

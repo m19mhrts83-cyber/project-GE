@@ -49,6 +49,16 @@ test('R1 rows are counted from the mirrored screen, never invented',async()=>{
  // Hand-entered measurements can no longer duplicate or override a counted row.
  await db.exec(`UPDATE earnings.source_policies SET metadata=jsonb_set(metadata::jsonb,'{measurements}','{"price_source":{"value":1,"observed_at":"2026-12-01T00:00:00Z"}}')::text`);
  assert.equal(pick(await read(),'price_source').value,0);
+ // Third step: only the approved late source counts, and every list is checked.
+ await db.exec("DELETE FROM earnings.screen_candidates WHERE edinet_code='unknown'");
+ await db.exec('CREATE TABLE earnings.screen_lists(month text,list text,edinet_code text);CREATE TABLE earnings.screen_valuations(month text,edinet_code text);');
+ const third=await read();await db.exec(await review('earnings_screen_prices_kpi.sql'));rows=await read();
+ const same=l=>l.filter(r=>r.metric_key!=='price_source');assert.deepEqual(same(rows),same(third));assert.equal(pick(rows,'price_source').value,0);
+ for(const [name,value] of [['jquants-free-12w',1],['something-else',0]]){await db.exec(`UPDATE earnings.screen_runs SET price_source='${name}'`);assert.equal(pick(await read(),'price_source').value,value);}
+ assert.match(pick(rows,'price_source').note,/12週遅れ/);assert.equal(pick(rows,'exclusion_test').value,1);
+ for(const [table,values] of [['screen_lists',"'2026-12','growth','E11'"],['screen_valuations',"'2026-12','E11'"]]){
+  await db.exec(`INSERT INTO earnings.${table} VALUES(${values})`);assert.equal(pick(await read(),'exclusion_test').value,0,table);await db.exec(`DELETE FROM earnings.${table}`);}
+ assert.equal(pick(await read(),'exclusion_test').value,1);
  const grants=(await db.query("SELECT grantee,privilege_type FROM information_schema.table_privileges WHERE table_schema='earnings' AND table_name='kpi_value_pipeline' AND grantee IN ('anon','authenticated','service_role')")).rows;
  assert.deepEqual(grants,[{grantee:'service_role',privilege_type:'SELECT'}]);
  const opts=(await db.query("SELECT reloptions FROM pg_class WHERE relname='kpi_value_pipeline'")).rows[0].reloptions;assert.deepEqual(opts,['security_invoker=true']);
