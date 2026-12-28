@@ -322,7 +322,8 @@ def stats(n_rows: int, row_labels: dict[int, dict], groups: list[dict]) -> dict:
     unsure = sum(1 for v in row_labels.values() if v["unsure"])
     unknown = sum(1 for v in row_labels.values() if not v["unsure"] and groups[v["group"]]["state"] != "named")
     pct = lambda x: round(100 * x / n_rows, 1) if n_rows else 0.0
-    return {"rows": n_rows, "named_pct": pct(named), "unsure_pct": pct(unsure), "unknown_pct": pct(unknown),
+    # judged（話者を付けた区間）と unsure（うち迷い）は KPI「迷い率」が読む件数
+    return {"rows": n_rows, "judged": len(row_labels), "unsure": unsure, "named_pct": pct(named), "unsure_pct": pct(unsure), "unknown_pct": pct(unknown),
             "none_pct": pct(n_rows - len(row_labels))}
 
 
@@ -487,12 +488,13 @@ def label_recording(st: Path, rec_id: str, transcript: Path, a, cal: dict | None
 
 # ---------- コマンド ----------
 def recordings(src: Path) -> list[tuple[str, Path, Path]]:
-    out = []
-    for o in sorted(src.glob("*.opus")):
+    """録音の一覧。置き方は2通り: 直下の <録音ID>.opus と、<録音ID>/<録音ID>.opus（2026-12-19 頃からの Speakly）。"""
+    out: dict[str, tuple[str, Path, Path]] = {}
+    for o in sorted(src.glob("*.opus")) + sorted(src.glob("*/*.opus")):
         t = o.with_name(o.stem + ".transcript.jsonl")
         if t.is_file():
-            out.append((o.stem, o, t))
-    return out
+            out.setdefault(o.stem, (o.stem, o, t))
+    return [out[k] for k in sorted(out)]
 
 
 def sig(*ps: Path) -> str:
@@ -613,7 +615,8 @@ def cmd_answer(a) -> int:
     sp = st / "state.json"
     state = read_json(sp, {"recordings": {}})
     for rid in redo:
-        tr = src / f"{rid}.transcript.jsonl"
+        fn = f"{rid}.transcript.jsonl"
+        tr = src / fn if (src / fn).exists() else src / rid / fn  # 置き方は2通り（recordings と同じ）
         if not (st / "cache" / f"{rid}.npz").exists() or not tr.exists():
             continue
         lr = label_recording(st, rid, tr, a)

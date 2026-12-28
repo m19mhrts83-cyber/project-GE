@@ -87,7 +87,7 @@ export PATH="$HOME/.local/bin:$HOME/.genspark-tool-cli/bin:$PATH"
 | # | 内容 | 実行者 | 種類 | 入力 → 保存先 | 成功／部分成功／失敗 |
 |---|---|---|---|---|---|
 | S0 | 定時の前さばき：未処理の録音があれば S1〜S6 を回し、未回答の聞く事項が新しく増えた時だけ終了コード 0（増えない 1・失敗 2）。出力は件数だけ。AI は呼ばない | `speakly-label-precheck` → `precheck` | プログラム | 詳細は `logs/precheck.log` | 0 の時だけ S7（聞く）へ進む |
-| S1 | 未処理の録音を拾う（書き込み中＝更新5分以内は飛ばす） | `run` | プログラム | Speakly `meeting-recordings/*.opus`＋`*.transcript.jsonl`（読むだけ）→ `state.json`（録音ID・大きさ・更新時刻） | 処理済みで変化なしは飛ばす |
+| S1 | 未処理の録音を拾う（書き込み中＝更新5分以内は飛ばす） | `run` | プログラム | Speakly `meeting-recordings/` の直下と1本ずつのフォルダの中の `*.opus`＋`*.transcript.jsonl`（読むだけ）→ `state.json`（録音ID・大きさ・更新時刻） | 処理済みで変化なしは飛ばす |
 | S2 | 時刻を合わせる（書き起こしが音声より長い録音だけ） | `run` → 手元 mlx-whisper | プログラム（手元 ASR） | → `work/<録音ID>.asr.json` | 合わせられない時は `needs_align`（md を出さない・次回やり直し） |
 | S3 | 区間ごとに声紋 → 群に分ける（2〜4群） | `run`（SpeechBrain ECAPA） | プログラム | → `cache/<録音ID>.npz` | 1本の失敗は `failed` で記録し、ほかは続ける |
 | S4 | 名簿と照合（群：0.6以上＝名前／0.5〜0.6＝聞く／未満＝知らない声。区間：群の差0.1未満などは「迷い」。名前の付いた群の中でも、区間が別の登録者に0.1以上近ければその人、差0.1未満なら迷い＝1つの群に2人が混ざる講座の録音への対処） | `run` | プログラム | `voiceprints/roster.json`＋1人1ファイル | 名簿が壊れていたら止める（空として扱わない） |

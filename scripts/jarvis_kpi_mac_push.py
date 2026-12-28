@@ -9,6 +9,7 @@
   - LINE の本文取得率 … CHRLINE 点検の結果（line_unofficial_poc/.line_auth/.chrline_line_health_last.json の textual_rate_pct）
   - 大きなプロジェクトの進捗 … config/kpi_projects.json の入口アイテムと、関係するアイテム（Orca の全ボットのアイテム）
     残り・済み・最後に動いた日・ここ14日で済んだ数（完了の見込みは画面で計算）
+  - 話者判定の迷い … jarvis_speakly_label.py の state.json（録音ごとの件数と日付だけ。録音ID・人名・発言は写さない）
 取れない物は error に理由を書き、値は入れない（0 と偽らない）。
 """
 from __future__ import annotations
@@ -62,6 +63,56 @@ def line_health(path: Path = LINE_HEALTH_PATH) -> dict[str, Any]:
         "missing_blocks": d.get("total_placeholder_blocks"),
         "generated_at": d.get("generated_at"),
     }
+
+
+def _speaker_counts(stats: Any) -> tuple[int, int] | None:
+    """録音1本の（話者を付けた区間, うち迷い）。件数の無い古い記録は、残っている割合（0.1%刻み）から戻す。"""
+    if not isinstance(stats, dict):
+        return None
+    j, u = stats.get("judged"), stats.get("unsure")
+    if isinstance(j, int) and isinstance(u, int):
+        return j, u
+    n, none, up = stats.get("rows"), stats.get("none_pct"), stats.get("unsure_pct")
+    if not all(isinstance(v, (int, float)) for v in (n, none, up)):
+        return None
+    return n - round(n * none / 100), round(n * up / 100)
+
+
+def speaker_unsure(state_path: Path | None = None, src: Path | None = None, now_ts: float | None = None) -> dict[str, Any]:
+    """声紋の話者判定（アイテム364）の迷い。録音の古い順に日付と件数だけ。読めない時は error（0 と偽らない）。"""
+    import jarvis_speakly_label as sl
+
+    p = state_path or sl.state_dir() / "state.json"
+    if not p.is_file():
+        return {"error": "話者判定の記録（state.json）が無い"}
+    try:
+        state = json.loads(p.read_text(encoding="utf-8"))
+        recs = state["recordings"]
+        rows, bad = [], 0
+        for v in recs.values():
+            if v.get("status") != "done":
+                bad += 1
+                continue
+            c = _speaker_counts(v.get("stats"))
+            if c is None or c[0] <= 0:
+                continue
+            # 出力名は <録音の日>_<時刻>_…。無ければ処理した日時
+            name = Path(str(v.get("out") or "")).name
+            key = name[:15] if re.match(r"\d{4}-\d\d-\d\d_\d{4}", name) else str(v.get("at") or "")
+            rows.append((key, {"day": key[:10], "judged": c[0], "unsure": c[1]}))
+    except (OSError, ValueError, KeyError, AttributeError, TypeError) as e:
+        return {"error": f"読めない: {type(e).__name__}"}
+    rows.sort(key=lambda r: r[0])
+    out: dict[str, Any] = {"recordings": [r for _, r in rows][-40:], "total": len(rows), "not_done": bad}
+    try:  # 36時間たっても話者判定に拾われていない録音（毎晩の処理が止まっている印）。数えられない時は入れない
+        ts = now_ts if now_ts is not None else datetime.now(JST).timestamp()
+        out["late"] = sum(
+            1 for rid, o, t in sl.recordings(src or sl.speakly_dir())
+            if sl.needs_work(rid, o, t, state) == "todo" and ts - max(o.stat().st_mtime, t.stat().st_mtime) > 36 * 3600
+        )
+    except OSError:
+        pass
+    return out
 
 
 def _orca(args: list[str]) -> dict[str, Any]:
@@ -234,7 +285,8 @@ def project_progress(p: dict[str, Any], items: list[dict[str, Any]], now: dateti
 
 
 def collect(now: datetime) -> dict[str, Any]:
-    rep: dict[str, Any] = {"generated_at": now.isoformat(timespec="seconds"), "line": line_health(), "projects": []}
+    rep: dict[str, Any] = {"generated_at": now.isoformat(timespec="seconds"), "line": line_health(),
+                           "speaker": speaker_unsure(), "projects": []}
     try:
         cfg = json.loads(PROJECTS_PATH.read_text(encoding="utf-8"))
         items = all_items()

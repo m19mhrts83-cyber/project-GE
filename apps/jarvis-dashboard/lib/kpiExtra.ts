@@ -95,6 +95,40 @@ export function lineRateCounts(payload: { seen?: unknown } | null | undefined): 
   return typeof payload?.seen !== "number" || payload.seen >= LINE_RATE_MIN_BASE;
 }
 
+/* ---------- 声紋の話者判定の迷い率（アイテム589） ---------- */
+
+export type SpeakerCopy = {
+  error?: string;
+  /** 録音の古い順 */
+  recordings?: { day: string; judged: number; unsure: number }[];
+  total?: number;
+  not_done?: number;
+  /** 36時間たっても判定されていない録音 */
+  late?: number;
+};
+
+/** 今の値に使う録音の本数 */
+export const SPEAKER_RECENT = 10;
+
+/** 直近10本の「迷い÷話者を付けた区間」。1本ずつの率の平均ではなく件数で割る。前の10本がそろわなければ prev は null */
+export function speakerUnsureView(copy: SpeakerCopy | null | undefined) {
+  const recs = (copy?.recordings || []).filter((r) => r.judged > 0);
+  const pool = (xs: typeof recs) => {
+    const judged = xs.reduce((a, r) => a + r.judged, 0);
+    const unsure = xs.reduce((a, r) => a + r.unsure, 0);
+    return { judged, unsure, rate: judged ? Math.round((1000 * unsure) / judged) / 10 : null };
+  };
+  const recent = recs.slice(-SPEAKER_RECENT);
+  const before = recs.slice(-2 * SPEAKER_RECENT, -SPEAKER_RECENT);
+  return {
+    ...pool(recent),
+    n: recent.length,
+    prev: before.length === SPEAKER_RECENT ? pool(before).rate : null,
+    lastDay: recent.length ? recent[recent.length - 1].day : null,
+    each: recs.slice(-9).map((r) => ({ day: r.day, rate: pool([r]).rate })),
+  };
+}
+
 /* ---------- 2. 判断待ちの日数 ---------- */
 
 export function median(xs: number[]): number | null {

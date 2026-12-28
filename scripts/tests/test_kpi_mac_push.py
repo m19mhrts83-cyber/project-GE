@@ -34,6 +34,35 @@ class LineHealthTest(unittest.TestCase):
             self.assertEqual(m.line_health(f)["missing_blocks"], 0)
 
 
+class SpeakerUnsureTest(unittest.TestCase):
+    def test_counts_only_and_late(self):
+        import json, os, tempfile
+        old = {"rows": 200, "named_pct": 60.0, "unsure_pct": 10.0, "unknown_pct": 10.0, "none_pct": 20.0}
+        recs = {
+            "recNew": {"status": "done", "out": "/x/2030-01-03_0900_recNew.md", "stats": {"rows": 50, "judged": 40, "unsure": 4}},
+            "recOld": {"status": "done", "out": "/x/2030-01-02_0900_recOld.md", "stats": old},
+            "recBad": {"status": "failed"},
+        }
+        with tempfile.TemporaryDirectory() as t:
+            p, src = Path(t) / "state.json", Path(t) / "src"
+            p.write_text(json.dumps({"recordings": recs}))
+            for rid, age_h in (("recLate", 48), ("recFresh", 2)):
+                (src / rid).mkdir(parents=True)
+                for ext in (".opus", ".transcript.jsonl"):
+                    f = src / rid / (rid + ext)
+                    f.write_text("")
+                    ts = NOW.timestamp() - age_h * 3600
+                    os.utime(f, (ts, ts))
+            r = m.speaker_unsure(p, src, NOW.timestamp())
+            self.assertEqual(r["recordings"], [{"day": "2030-01-02", "judged": 160, "unsure": 20},
+                                               {"day": "2030-01-03", "judged": 40, "unsure": 4}])
+            self.assertEqual((r["total"], r["not_done"], r["late"]), (2, 1, 1))
+            self.assertNotIn("rec", json.dumps(r["recordings"]))
+            p.write_text("{")
+            self.assertIn("error", m.speaker_unsure(p, src))
+            self.assertIn("error", m.speaker_unsure(Path(t) / "none.json", src))
+
+
 class ProjectProgressTest(unittest.TestCase):
     def test_counts(self):
         items = [
