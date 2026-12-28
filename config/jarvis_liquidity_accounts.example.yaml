@@ -1,0 +1,11 @@
+# scripts/jarvis_liquidity_weekly.py --dry-run --accounts-file で使う口座の見本（すべて架空）。
+# 列は Supabase の liquidity_accounts と同じ。実際の口座名を書いた物はリポに入れない。
+accounts:
+  - id: example_bank
+    name: 見本銀行
+    kind: bank # bank / cash / emoney / card（card は残高を記録しない）
+    zaim_match: 見本銀行(個人 # Zaim の口座名に含まれる、1つに決まる語。無ければ name を使う
+  - id: example_wallet
+    name: 見本の財布
+    kind: cash
+    zaim_match: 見本の財布
