@@ -2,18 +2,59 @@
 """
 ETC 平日朝夕・還元額の自動取得（smile-etc）→ etc_monthly → ダッシュボード。
 
+何をする物か
+------------
+ETCマイレージサービス（smile-etc）にログインし、対象の利用月の還元額を1件読む。
+サイト側の登録・申請は変えない。読むだけ。
+
 公式（NEXCO / smile-etc Q&A）:
   利用月（1日〜末日）の対象走行 → 翌月20日に還元額付与。
 
 定例:
-  launchd 毎月 20〜26日 09:30 JST（付与当日〜遅延吸収）。
+  launchd 毎月 20〜26日 09:30 JST（付与当日〜遅延吸収）。launchd/etc_rebate_monthly_runner.sh
   朝オープン取りこぼしも jarvis_morning_mac_refresh から拾う。
 
-使い方:
-  python scripts/jarvis_etc_rebate_fetch.py --dry-run
+使い方（playwright の入った Python で動かす。例 ~/selenium_env/venv/bin/python）
+------
+  python scripts/jarvis_etc_rebate_fetch.py --check-config   # 設定だけ見る（ログイン・ネット・記録なし）
+  python scripts/jarvis_etc_rebate_fetch.py --dry-run        # ログインして取得するが、保存・push はしない
   python scripts/jarvis_etc_rebate_fetch.py --apply --push
   python scripts/jarvis_etc_rebate_fetch.py --target-month 2026-07 --apply --push --force
-  # --push → /etc 投影 ＋ Slack #report（614）。Slackだけ切る: --no-slack
+  # --push → /etc 投影 ＋ 614 の短報（投稿は失敗の時だけ）。短報だけ切る: --no-slack
+  # --dry-run も実際にログインする。--push／--slack と一緒に使うと、失敗の短報は出る
+
+入力: smile-etc の還元額明細とポイント明細の画面／etc_monthly.json の履歴（取得済みの月は取りに行かない）
+出力:
+- 標準出力に JSON（還元額が入るので公開の場所へ貼らない）
+- --apply で etc_monthly.json（保存後に読み戻して照合。だめなら etc_monthly.pending.json に控え）
+- 実行の記録 614_watch/runs.jsonl（--dry-run でも残る。--check-config は残さない）
+- 終了コード: 0=取得済み・窓外・停止中・取得待ち（付与前）も含む／1=取得か保存に失敗／2=ID・パスワードか設定の誤り
+
+秘密（.env.jarvis_private から読む。ファイルに無い時だけ環境変数。値は画面にもログにも出さない）
+- ETC_MILEAGE_ID             マイレージ ID
+- ETC_MILEAGE_WEB_PASSWORD   Web 用パスワード
+
+設定（環境変数。無ければ .env.jarvis_private。すべて任意。見本は config/jarvis_etc_rebate_fetch.example.env）
+- JARVIS_ETC_HEADLESS         0 で画面あり（既定は画面なし）。引数 --headless／--headed が優先
+- JARVIS_ETC_TIMEOUT_MS       ページを開く時の上限（既定 60000）
+- JARVIS_ETC_LOGIN_WAIT_MS    ログイン後の待ち（既定 2500）
+- JARVIS_ETC_PAGE_WAIT_MS     明細を開いた後の待ち（既定 1200）
+- JARVIS_ETC_PREV_WAIT_MS     「前月」を押した後の待ち（既定 1500）
+- JARVIS_ETC_LOGIN_URL・JARVIS_ETC_REBATE_URL・JARVIS_ETC_POINTS_URL
+                              各画面の URL。パスワードを他へ送らないよう、smile-etc.jp（https）と手元の 127.0.0.1 だけ通す
+- JARVIS_PYTHON_MAC           短報の子スクリプトを動かす Python（既定 ホーム直下 selenium_env、無ければ今の Python）
+- JARVIS_ETC_MONTHLY_DISABLE・JARVIS_ETC_REBATE_AUTO_DISABLE  1 で停止（環境変数とファイルのどちらかが 1 なら止まる）
+環境変数だけで効く物:
+- JARVIS_ENV_FILE    秘密・設定のファイル（既定 リポ直下 .env.jarvis_private）
+- JARVIS_STATE_DIR   etc_monthly.json の置き場（既定 リポ直下 .jarvis_state）。ダッシュボードの push は
+                     既定の場所を読むので、--push と一緒には変えない
+
+画面（headless）:
+- 既定は画面なし。Playwright の Chromium が毎回まっさらな状態で開くので、専用プロファイルや
+  ログイン済みの Chrome は使わない。
+- 追加認証や画面の変更があれば自動では進まず、失敗で終わる。その時は --headed で画面を見る。
+
+テスト: python -m unittest scripts/tests/test_jarvis_etc_rebate_fetch.py（本番のサイトには触れない）
 """
 
 from __future__ import annotations
@@ -24,9 +65,11 @@ import os
 import re
 import subprocess
 import sys
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -37,17 +80,24 @@ import jarvis_614_verified_state as vs  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
-STATE_PATH = REPO / ".jarvis_state" / "etc_monthly.json"
-PRIVATE_ENV = REPO / ".env.jarvis_private"
-LOGIN_URL = (
+
+
+def _env_path(key: str, default: Path) -> Path:
+    raw = os.environ.get(key, "").strip()
+    return Path(raw).expanduser() if raw else default
+
+
+STATE_PATH = _env_path("JARVIS_STATE_DIR", REPO / ".jarvis_state") / "etc_monthly.json"
+PRIVATE_ENV = _env_path("JARVIS_ENV_FILE", REPO / ".env.jarvis_private")
+DEFAULT_LOGIN_URL = (
     "https://www2.smile-etc.jp/NASApp/etcmlg/MlgReq"
     "?gvlddpef=1013000000&mdwsetmb=1013000000"
 )
-REBATE_URL = (
+DEFAULT_REBATE_URL = (
     "https://www2.smile-etc.jp/NASApp/etcmlg/MlgReq"
     "?gvlddpef=1015000000&mdwsetmb=1015000000"
 )
-POINTS_URL = (
+DEFAULT_POINTS_URL = (
     "https://www2.smile-etc.jp/NASApp/etcmlg/MlgReq"
     "?gvlddpef=1014000000&mdwsetmb=1014000000&H_KBN=NEXCO"
 )
@@ -65,6 +115,123 @@ def load_dotenv(path: Path) -> dict[str, str]:
         if m and not line.lstrip().startswith("#"):
             out[m.group(1)] = m.group(2).strip().strip("\"'")
     return out
+
+
+class ConfigError(ValueError):
+    """設定の誤り。文には設定名だけを入れ、値は入れない。"""
+
+
+@dataclass(frozen=True)
+class Settings:
+    login_url: str = DEFAULT_LOGIN_URL
+    rebate_url: str = DEFAULT_REBATE_URL
+    points_url: str = DEFAULT_POINTS_URL
+    headless: bool = True
+    timeout_ms: int = 60000
+    login_wait_ms: int = 2500
+    page_wait_ms: int = 1200
+    prev_wait_ms: int = 1500
+
+
+def setting(key: str, file_env: dict[str, str]) -> str:
+    """環境変数 → 設定ファイル。空白だけの値は未設定とみなす。"""
+    return os.environ.get(key, "").strip() or file_env.get(key, "").strip()
+
+
+def _url_setting(key: str, default: str, file_env: dict[str, str]) -> str:
+    url = setting(key, file_env)
+    if not url:
+        return default
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+    except ValueError:
+        raise ConfigError(f"{key} が URL として読めません") from None
+    official = parts.scheme == "https" and (host == "smile-etc.jp" or host.endswith(".smile-etc.jp"))
+    local = parts.scheme == "http" and host == "127.0.0.1"
+    if not (official or local):
+        raise ConfigError(f"{key} は https の smile-etc.jp か http://127.0.0.1 だけ指定できます")
+    return url
+
+
+def _ms_setting(key: str, default: int, file_env: dict[str, str], minimum: int = 0) -> int:
+    raw = setting(key, file_env)
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ConfigError(f"{key} は整数（ミリ秒）で指定してください") from None
+    if value < minimum:
+        raise ConfigError(f"{key} は {minimum} 以上で指定してください")
+    return value
+
+
+def _headless_setting(file_env: dict[str, str]) -> bool:
+    raw = setting("JARVIS_ETC_HEADLESS", file_env).lower()
+    if raw in ("", "1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    raise ConfigError("JARVIS_ETC_HEADLESS は 1 か 0 で指定してください")
+
+
+def load_settings(file_env: dict[str, str], headless: bool | None = None) -> Settings:
+    """設定をまとめて読む。headless は引数で指定された時（None 以外）だけ設定より優先する。"""
+    d = Settings()
+    return Settings(
+        login_url=_url_setting("JARVIS_ETC_LOGIN_URL", d.login_url, file_env),
+        rebate_url=_url_setting("JARVIS_ETC_REBATE_URL", d.rebate_url, file_env),
+        points_url=_url_setting("JARVIS_ETC_POINTS_URL", d.points_url, file_env),
+        headless=_headless_setting(file_env) if headless is None else headless,
+        timeout_ms=_ms_setting("JARVIS_ETC_TIMEOUT_MS", d.timeout_ms, file_env, minimum=1),
+        login_wait_ms=_ms_setting("JARVIS_ETC_LOGIN_WAIT_MS", d.login_wait_ms, file_env),
+        page_wait_ms=_ms_setting("JARVIS_ETC_PAGE_WAIT_MS", d.page_wait_ms, file_env),
+        prev_wait_ms=_ms_setting("JARVIS_ETC_PREV_WAIT_MS", d.prev_wait_ms, file_env),
+    )
+
+
+def credentials(file_env: dict[str, str]) -> tuple[str, str]:
+    """(ID, パスワード)。ファイルが先（シェルで source した値は記号の解釈が変わることがあるため）。"""
+    def pick(key: str) -> str:
+        return file_env.get(key) or os.environ.get(key, "")
+
+    return pick("ETC_MILEAGE_ID"), pick("ETC_MILEAGE_WEB_PASSWORD")
+
+
+def switch_on(key: str, file_env: dict[str, str]) -> bool:
+    """停止スイッチ。環境変数とファイルのどちらかが 1 なら止める。"""
+    return any(
+        (src.get(key) or "").strip().lower() in ("1", "true", "yes") for src in (os.environ, file_env)
+    )
+
+
+def redact(text: str, *secrets: str) -> str:
+    """例外文から秘密を伏せる（Playwright の例外は入力した値を含むことがある）。"""
+    for secret in sorted((x for x in secrets if x), key=len, reverse=True):
+        text = text.replace(secret, "***")
+    return text
+
+
+def child_python(file_env: dict[str, str]) -> Path:
+    """短報の子スクリプトを動かす Python。JARVIS_PYTHON_MAC → ホーム直下の既定 → 今の Python。"""
+    raw = setting("JARVIS_PYTHON_MAC", file_env)
+    py = Path(raw).expanduser() if raw else Path.home() / "selenium_env" / "venv" / "bin" / "python"
+    return py if py.is_file() else Path(sys.executable)
+
+
+def config_report(file_env: dict[str, str], settings: Settings) -> dict[str, Any]:
+    """--check-config の出力。秘密は有無だけ。"""
+    mid, pw = credentials(file_env)
+    return {
+        "env_file_found": PRIVATE_ENV.is_file(),
+        "state_file": str(STATE_PATH),
+        "state_file_found": STATE_PATH.is_file(),
+        "ETC_MILEAGE_ID": "設定あり" if mid else "未設定",
+        "ETC_MILEAGE_WEB_PASSWORD": "設定あり" if pw else "未設定",
+        "child_python": str(child_python(file_env)),
+        "settings": asdict(settings),
+    }
 
 
 def load_state() -> dict[str, Any]:
@@ -182,6 +349,12 @@ def upsert_rebate_history(state: dict[str, Any], result: dict[str, Any]) -> None
     state["rebate_history"] = hist[:24]
 
 
+def displayed_month(text: str) -> str:
+    """還元額明細の本文から、いま表示している月（『2026年08月』）を取る。無ければ空。"""
+    m = re.search(r"(20\d{2}年\d{1,2}月)分", text)
+    return m.group(1) if m else ""
+
+
 def parse_tokuten_yen(text: str) -> int | None:
     """還元額明細本文から『特典 … 平日朝夕』金額を取る。"""
     # 例: 特典 5,190 … [平日朝夕割引（ＮＥＸＣＯ）]
@@ -233,7 +406,7 @@ def scrape_rebate(
     mileage_id: str,
     password: str,
     target_month: str,
-    headless: bool = True,
+    settings: Settings = Settings(),
 ) -> dict[str, Any]:
     """smile-etc から target_month（利用月）の還元額を取得。"""
     try:
@@ -245,23 +418,22 @@ def scrape_rebate(
     grant_label = ym_label(grant_month)
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=headless)
+        browser = p.chromium.launch(headless=settings.headless)
         page = browser.new_page(locale="ja-JP")
-        page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=60000)
+        page.goto(settings.login_url, wait_until="domcontentloaded", timeout=settings.timeout_ms)
         page.fill("input[name=mlgloginid]", mileage_id)
         page.fill("input[name=mlgpassword]", password)
         page.click("input[type=submit]")
-        page.wait_for_timeout(2500)
+        page.wait_for_timeout(settings.login_wait_ms)
 
-        page.goto(REBATE_URL, wait_until="domcontentloaded", timeout=60000)
-        page.wait_for_timeout(1200)
+        page.goto(settings.rebate_url, wait_until="domcontentloaded", timeout=settings.timeout_ms)
+        page.wait_for_timeout(settings.page_wait_ms)
 
         found = False
         first_label = None
         for _ in range(10):
             body = page.inner_text("body")
-            m = re.search(r"(20\d{2}年\d{1,2}月)分", body)
-            cur = m.group(1) if m else ""
+            cur = displayed_month(body)
             if first_label is None:
                 first_label = cur
             if cur == grant_label:
@@ -271,7 +443,7 @@ def scrape_rebate(
             if prev.count() == 0:
                 break
             prev.first.click()
-            page.wait_for_timeout(1500)
+            page.wait_for_timeout(settings.prev_wait_ms)
         if not found:
             browser.close()
             kind = classify_unavailable(first_label or "", grant_label)
@@ -310,8 +482,8 @@ def scrape_rebate(
         # NEXCO ポイント（参考）
         nexco_pts = None
         try:
-            page.goto(POINTS_URL, wait_until="domcontentloaded", timeout=60000)
-            page.wait_for_timeout(1200)
+            page.goto(settings.points_url, wait_until="domcontentloaded", timeout=settings.timeout_ms)
+            page.wait_for_timeout(settings.page_wait_ms)
             pts_text = page.inner_text("body")
             nexco_pts = parse_nexco_points_for_usage(pts_text, target_month)
         except Exception:
@@ -372,29 +544,6 @@ def apply_result(state: dict[str, Any], scraped: dict[str, Any], now: datetime) 
     return result
 
 
-def push_dashboard() -> dict[str, Any]:
-    py = Path.home() / "selenium_env" / "venv" / "bin" / "python"
-    cmd = [str(py), str(REPO / "scripts" / "jarvis_dashboard_push.py"), "--watch-only"]
-    env = os.environ.copy()
-    # private env for supabase
-    if PRIVATE_ENV.is_file():
-        for k, v in load_dotenv(PRIVATE_ENV).items():
-            env.setdefault(k, v)
-    proc = subprocess.run(
-        cmd,
-        cwd=str(REPO),
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
-    return {
-        "returncode": proc.returncode,
-        "stdout_tail": (proc.stdout or "")[-800:],
-        "stderr_tail": (proc.stderr or "")[-400:],
-    }
-
-
 def push_slack_report(
     *,
     outcome: str,
@@ -413,11 +562,8 @@ def push_slack_report(
     script = REPO / "scripts" / "jarvis_points_rebate_slack_report.py"
     if not script.is_file():
         return {"ok": False, "error": "jarvis_points_rebate_slack_report.py missing"}
-    py = Path.home() / "selenium_env" / "venv" / "bin" / "python"
-    if not py.is_file():
-        py = Path(sys.executable)
     cmd = [
-        str(py),
+        str(child_python(load_dotenv(PRIVATE_ENV))),
         str(script),
         "--kind",
         "etc",
@@ -487,30 +633,9 @@ def _slack_stage(res: dict[str, Any] | None) -> None:
         _stage("slack", "failed", f"exit {rc}", "post_failed")
 
 
-def main() -> int:
-    """run を集約記録（P1・工程31）して本体を実行する。記録の失敗で本線は落とさない。"""
-    global REC
-    argv = sys.argv[1:]
-    dry = "--dry-run" in argv or "--apply" not in argv
-    REC = runlog614.RunRecord(
-        run_id=runlog614.new_run_id(SYS), dry_run=dry,
-        trigger="manual" if "--target-month" in argv or "--force" in argv else "auto",
-        script="jarvis_etc_rebate_fetch.py",
-    )
-    os.environ["JARVIS_614_RUN_ID"] = REC.run_id  # 子（Slack 短報）が同じ run_id を使う
-    try:
-        rc = _main()
-    except Exception as e:  # noqa: BLE001
-        _stage("run", "failed", f"想定外のエラー（{type(e).__name__}）", "unexpected_error")
-        REC.finish()
-        raise
-    REC.finish()
-    return rc
-
-
-def _main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="ETC 平日朝夕還元額の自動取得")
-    ap.add_argument("--dry-run", action="store_true", help="取得のみ（state/push しない）")
+    ap.add_argument("--dry-run", action="store_true", help="ログインして取得のみ（state/push しない）")
     ap.add_argument("--apply", action="store_true", help="etc_monthly.json に反映")
     ap.add_argument("--push", action="store_true", help="dashboard_push --watch-only（Slack 相乗り）")
     ap.add_argument(
@@ -525,8 +650,45 @@ def _main() -> int:
         default="",
         help="利用月 YYYY-MM（省略時: 定例窓なら前月）",
     )
-    ap.add_argument("--headed", action="store_true", help="ブラウザ表示")
-    args = ap.parse_args()
+    ap.add_argument("--check-config", action="store_true", help="設定の読込だけ確かめる（ログイン・ネット・記録なし）")
+    view = ap.add_mutually_exclusive_group()
+    view.add_argument("--headless", dest="headless", action="store_true", help="画面なし（既定。設定より優先）")
+    view.add_argument("--headed", dest="headless", action="store_false", help="ブラウザ表示（設定より優先）")
+    ap.set_defaults(headless=None)
+    return ap
+
+
+def main() -> int:
+    """run を集約記録（P1・工程31）して本体を実行する。記録の失敗で本線は落とさない。"""
+    global REC
+    args = build_parser().parse_args()
+    if args.check_config:  # 記録・通知・ログインなし
+        file_env = load_dotenv(PRIVATE_ENV)
+        try:
+            settings = load_settings(file_env, args.headless)
+        except ConfigError as e:
+            print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False, indent=2))
+            return 2
+        print(json.dumps(config_report(file_env, settings), ensure_ascii=False, indent=2))
+        return 0
+    dry = args.dry_run or not args.apply
+    REC = runlog614.RunRecord(
+        run_id=runlog614.new_run_id(SYS), dry_run=dry,
+        trigger="manual" if args.target_month or args.force else "auto",
+        script="jarvis_etc_rebate_fetch.py",
+    )
+    os.environ["JARVIS_614_RUN_ID"] = REC.run_id  # 子（Slack 短報）が同じ run_id を使う
+    try:
+        rc = _main(args)
+    except Exception as e:  # noqa: BLE001
+        _stage("run", "failed", f"想定外のエラー（{type(e).__name__}）", "unexpected_error")
+        REC.finish()
+        raise
+    REC.finish()
+    return rc
+
+
+def _main(args: argparse.Namespace) -> int:
     want_slack = (args.slack or args.push) and not args.no_slack
 
     now = datetime.now(JST)
@@ -542,8 +704,8 @@ def _main() -> int:
     disabled = (
         state.get("disabled")
         or stopped_all
-        or env.get("JARVIS_ETC_MONTHLY_DISABLE", "").strip().lower() in ("1", "true", "yes")
-        or env.get("JARVIS_ETC_REBATE_AUTO_DISABLE", "").strip().lower() in ("1", "true", "yes")
+        or switch_on("JARVIS_ETC_MONTHLY_DISABLE", env)
+        or switch_on("JARVIS_ETC_REBATE_AUTO_DISABLE", env)
     )
     report: dict[str, Any] = {
         "now_jst": now.isoformat(),
@@ -592,8 +754,22 @@ def _main() -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
 
-    mid = env.get("ETC_MILEAGE_ID") or ""
-    pw = env.get("ETC_MILEAGE_WEB_PASSWORD") or ""
+    try:
+        settings = load_settings(env, args.headless)
+    except ConfigError as e:
+        report["ok"] = False
+        report["error"] = str(e)
+        _stage("fetch", "failed", "設定の誤り", "config_invalid")
+        if want_slack:
+            report["slack"] = push_slack_report(
+                outcome="failed", target_month=target, error=str(e),
+                stage="n09 ETC 取得", next_action="設定を直し --check-config で確認",
+            )
+            _slack_stage(report["slack"])
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 2
+
+    mid, pw = credentials(env)
     if not mid or not pw:
         report["ok"] = False
         report["error"] = "ETC_MILEAGE_ID / ETC_MILEAGE_WEB_PASSWORD 未設定"
@@ -615,17 +791,17 @@ def _main() -> int:
             mileage_id=mid,
             password=pw,
             target_month=target,
-            headless=not args.headed,
+            settings=settings,
         )
     except Exception as e:
         report["ok"] = False
-        report["error"] = str(e)
+        report["error"] = redact(str(e), mid, pw)
         _stage("fetch", "failed", f"取得中の例外（{type(e).__name__}）", "scrape_exception")
         if want_slack:
             report["slack"] = push_slack_report(
                 outcome="failed",
                 target_month=target,
-                error=str(e),
+                error=str(report["error"]),
                 stage="n09 ETC 取得",
                 next_action="smile-etc のログイン・画面変更を確認（窓内は翌日に再試行）",
             )
