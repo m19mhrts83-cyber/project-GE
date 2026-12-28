@@ -127,9 +127,9 @@
 
 ## 人に渡す時に変える所
 
-- やり取り取込・送信（`gmail_to_yoritoori.py`／`yoritoori_send.py`）: `GMAIL_ESTATE_EMAIL` は自分の送信者判定・認可案内・送信時のログインヒント、`GMAIL_ADMIN_EMAIL`・`JARVIS_M19M_ADDRESS` は自分の送信者判定。既存の変数を共用する。
+- やり取り取込・送信（`gmail_to_yoritoori.py`／`yoritoori_send.py`）: `GMAIL_ESTATE_EMAIL` は自分の送信者判定・認可案内・送信時のログインヒント、`GMAIL_ADMIN_EMAIL`・`JARVIS_M19M_ADDRESS` は自分の送信者判定。既存の変数を共用する。3つのどれかが無いと取込は止まる。自社ドメインは `GMAIL_ADMIN_EMAIL` から決める。
 - 読取は `scripts/jarvis_personal_config.py`。環境変数を優先し、未設定・空なら `JARVIS_ENV_FILE` → リポ直下 → `~/git-repos` の `.env.jarvis_private`。実値の既定は持たない。引き渡し先では非公開の設定に自分の値を入れる。
-- 100室の定時報告（`jarvis_report_quiet_100.py`）: `SLACK_CHANNEL_REPORT` は報告先、`SLACK_CHANNEL_AI_HUB` は連携スレッド先。上と同じ設定読取を使い、投稿条件・本文・件数上限は従来どおり。
+- 100室の定時報告（`jarvis_report_quiet_100.py`）: `SLACK_CHANNEL_REPORT` は報告先、`SLACK_CHANNEL_AI_HUB` は連携スレッド先。上と同じ設定読取を使い、投稿条件・本文・件数上限は従来どおり。`SLACK_CHANNEL_AI_HUB` が無いと投稿せず、ログに変数名を出す。
 
 書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`・GHA Secret）。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env) の「100室」の段。
 

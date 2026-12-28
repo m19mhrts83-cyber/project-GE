@@ -91,11 +91,14 @@ def post_hub_thread(
 ) -> dict[str, Any]:
     """#ai-hub のスレッドに返信する。parent_ts（固定スレッド or その日の親）が無ければ親を1通立てる。
 
-    Bot トークンが無い・親が立たない時は出さない（チャンネル直下や #report には落とさない）。
+    チャンネル ID の変数が無い・Bot トークンが無い・親が立たない時は出さない（チャンネル直下や #report には落とさない）。
     戻り: {ok, parent_ts, ts, error}
     """
     body_text = clip_lines(text)
     thread = (parent_ts or "").strip()
+    if not AI_HUB_CHANNEL_ID:
+        print("# #ai-hub に出せません: 変数 SLACK_CHANNEL_AI_HUB が未設定（.env.jarvis_private に設定）", file=sys.stderr)
+        return {"ok": False, "error": "no_channel_id:SLACK_CHANNEL_AI_HUB", "parent_ts": thread, "ts": ""}
     if dry_run:
         where = f"thread_ts={thread}" if thread else "親を立てて返信"
         print(f"[dry-run] #ai-hub({AI_HUB_CHANNEL_ID}) {where}:\n{body_text}")
