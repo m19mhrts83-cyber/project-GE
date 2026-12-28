@@ -28,8 +28,10 @@ class AddressTest(unittest.TestCase):
     def test_same_place_written_differently(self):
         want = "見本市例町2-127-10"
         for t in ("愛知県見本市例町二丁目127番10", "見本市例町2-127-10（掲載）", "所在地：愛知県 見本市 例町２丁目１２７番地１０"):
-            self.assertEqual(pt.address_key(t), want, t)
-        self.assertEqual(pt.address_key("愛知県例郡見本町大字北字上12-2"), pt.address_key("見本町北上12-2"))
+            self.assertEqual(pt.split_address(pt.address_key(t))[1], want, t)
+        self.assertEqual(pt.address_key("愛知県見本市例町1-2"), "愛知県/見本市例町1-2")
+        self.assertEqual(pt.address_key("東京都府中市例町1-2"), "東京都/府中市例町1-2")
+        self.assertEqual(pt.address_key("愛知県例郡見本町大字北字上12-2"), "愛知県/" + pt.address_key("見本町北上12-2"))
 
     def test_without_banchi_is_empty(self):
         for t in ("見本市例町2丁目", "見本市例町（番地12-3は未確認）", "見本市例町", "例町5", ""):
@@ -58,6 +60,20 @@ class GroupTest(unittest.TestCase):
         self.assertEqual(sorted(p.group_of("a")), ["a", "b", "c", "d"])
         self.assertEqual(p.group_of("e"), ["e"])  # 値段が違えば自動では寄せない
         self.assertEqual(p.group_of("f"), ["f"])
+
+    def test_same_town_name_in_another_prefecture_is_another_property(self):
+        aichi, gifu, bare = deal("a", "愛知県見本市例町1-2"), deal("g", "岐阜県見本市例町1-2"), deal("n", "見本市例町1-2")
+        p = pt.group_deals([aichi, gifu])
+        self.assertEqual((p.group_of("a"), p.group_of("g")), (["a"], ["g"]))
+        self.assertEqual(p.at_address("岐阜県/見本市例町1-2", "500"), "g")
+        self.assertEqual(p.at_address("見本市例町1-2", "500"), "")  # 県が無いと決まらない
+        p = pt.group_deals([aichi, bare])
+        self.assertEqual(sorted(p.group_of("a")), ["a", "n"])  # 県が1つなら、省いた書き方も同じ物件
+        self.assertEqual(p.at_address("見本市例町1-2", "500"), p.root["a"])
+        self.assertEqual(p.at_address("岐阜県/見本市例町1-2", "500"), "")
+        for rows in ([aichi, gifu, bare], [bare, gifu, aichi]):
+            p = pt.group_deals(rows)
+            self.assertEqual([len(p.group_of(i)) for i in "agn"], [1, 1, 1])  # 省いた行が橋渡しにならない
 
     def test_representative_prefers_thread_then_progress(self):
         rows = [deal("a", "見本市例町1-2"), deal("b", "見本市例町1-2", inquiry_status="has_reply"),
@@ -253,14 +269,25 @@ class MaskTest(unittest.TestCase):
             self.assertNotRegex(r.text, r"[0-9０-９]", t)
 
     def test_spelled_numbers_hide_the_whole_text(self):
-        for t in ("暗証番号は一二三四です", "鍵の番号：ABCD", "ダイヤルは①②③の順"):
+        for t in ("暗証番号は一二三四です", "鍵の番号：ABCD", "ダイヤルは①②③の順", "キーボックスはABCDです", "キーボックスは十六です",
+                  "キーボックスはＡＢＣＤです", "鍵は五です", "ダイヤルは右に三、左に五", "暗証番号 一・二・三・四", "キーボックス\nabcd",
+                  "暗証番号はいちにさんよんです", "鍵の番号 AB12CD", "パスコードはXYZ", "カギはXYZ", "鍵はKです", "暗証番号は弐参"):
             r = pt.safe_text(t)
             self.assertTrue(r.hidden, t)
             self.assertEqual(r.text, pt.HIDDEN_TEXT)
 
     def test_date_price_room_and_phone_stay(self):
-        t = "鍵の件は1月5日10:30、101号室、500万円、03-0000-0000 へ"  # public-ok: 架空の電話番号
+        t = "鍵の件は1月5日10:30、101号室、500万円、電話 03-0000-0000 へ"  # public-ok: 架空の電話番号
         self.assertEqual(pt.mask_key_numbers(t).text, t)
+
+    def test_phone_or_time_shaped_key_numbers_are_hidden(self):
+        for t in ("鍵の番号 01012345678", "鍵の番号 010-1234-5678", "暗証番号は12:34", "キーボックス：12/25"):  # public-ok: 架空の番号
+            r = pt.safe_text(t)
+            self.assertNotRegex(r.text, r"\d", t)
+
+    def test_ordinary_words_near_a_key_do_not_hide_all(self):
+        for t in ("鍵は一度お返しください", "鍵の件、PDF を添付します", "Key Box は玄関です", "鍵は2LDKの方です", "鍵は tanto@agent.example.jp へ連絡ください"):
+            self.assertEqual(pt.mask_key_numbers(t), pt.SafeText(t), t)
 
     def test_text_without_key_words_is_untouched(self):
         for t in ("築1990年 土地123㎡ 番号4567", "フリーダイヤル 番号4567", "オートロック完備 駐車場10台"):

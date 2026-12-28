@@ -72,7 +72,7 @@ _PREFS = (
     "北海道|東京都|大阪府|京都府|(?:青森|岩手|宮城|秋田|山形|福島|茨城|栃木|群馬|埼玉|千葉|神奈川|新潟|富山|石川|福井|山梨|長野|"
     "岐阜|静岡|愛知|三重|滋賀|兵庫|奈良|和歌山|鳥取|島根|岡山|広島|山口|徳島|香川|愛媛|高知|福岡|佐賀|長崎|熊本|大分|宮崎|鹿児島|沖縄)県"
 )
-_BEFORE_CITY = re.compile(rf"^.*(?:{_PREFS})")
+_PREF = re.compile(_PREFS)
 # 郡は書いたり書かなかったりする。郡上市・大和郡山市のような市の名前は落とさない
 _GUN = re.compile(r"^[一-龥]{1,4}郡(?=[^市]*?[町村])")
 _JP = "一-龥々ぁ-んァ-ヶー"
@@ -90,6 +90,12 @@ def _kanji_number(s: str) -> str:
     return str(int(_KANJI_DIGIT.get(a, "1")) * 10 + int(_KANJI_DIGIT.get(b, "0")))
 
 
+def _split_pref(s: str) -> tuple[str, str]:
+    """(都道府県, その後ろ)。左から順に当てる（「東京都府中市」を京都府と読まない）。"""
+    hits = list(_PREF.finditer(s))
+    return (hits[-1].group(), s[hits[-1].end():]) if hits else ("", s)
+
+
 def _flat(text: Any) -> str:
     s = unicodedata.normalize("NFKC", str(text or ""))
     s = re.sub(r"(?<=\d)[‐‑‒–—―−ー](?=\d)", "-", s)
@@ -99,7 +105,10 @@ def _flat(text: Any) -> str:
 
 
 def address_key(text: Any) -> str:
-    """番地まで書かれた住所の鍵。丁目まで・番地なし・かっこの中だけの番地は ""（別の物件を巻き込まない）。"""
+    """番地まで書かれた住所の鍵「県/市町名番地」。県が書かれていない時は「市町名番地」だけ。
+
+    丁目まで・番地なし・かっこの中だけの番地は ""（別の物件を巻き込まない）。
+    """
     s = _flat(text).split("(", 1)[0]
     s = re.sub(r"^\[[^\]]*\]", "", re.sub(r"^[^:]{0,12}:", "", s))
     m = _ADDRESS.search(s)
@@ -108,9 +117,16 @@ def address_key(text: Any) -> str:
     nums = re.findall(r"\d+", m.group("num"))
     if len(nums) == 1 and "番" not in m.group("num"):
         return ""
-    place = re.sub(r"大字|字", "", _GUN.sub("", _BEFORE_CITY.sub("", m.group("place"))))
+    place = re.sub(r"大字|字", "", _GUN.sub("", _split_pref(m.group("place"))[1]))
     room = re.search(r"(\d+)号室", m.group("tail"))
-    return f"{place}{'-'.join(nums)}{'#' + room.group(1) if room else ''}"
+    pref = _split_pref(s[: m.end("place")])[0]
+    return f"{pref + '/' if pref else ''}{place}{'-'.join(nums)}{'#' + room.group(1) if room else ''}"
+
+
+def split_address(key: str) -> tuple[str, str]:
+    """住所の鍵 → (県か "", 市町名から後ろ)"""
+    pref, sep, rest = key.partition("/")
+    return (pref, rest) if sep else ("", key)
 
 
 def address_keys_in(text: Any) -> set[str]:
@@ -120,7 +136,7 @@ def address_keys_in(text: Any) -> set[str]:
 def town_key(text: Any) -> str:
     """市区町村＋町名まで。候補を挙げるためだけに使う。"""
     s = re.sub(r"^\[[^\]]*\]", "", _flat(text))
-    m = _TOWN.search(_BEFORE_CITY.sub("", s))
+    m = _TOWN.search(_split_pref(s)[1])
     return _GUN.sub("", m.group(0)) if m else ""
 
 
@@ -138,16 +154,11 @@ def url_key(raw: Any) -> str:
     return key if path else ""
 
 
-def deal_keys(deal: dict[str, Any]) -> set[str]:
-    out: set[str] = set()
-    url = url_key(deal_listing_url(deal))
-    if url:
-        out.add(f"url:{url}")
-    addr = address_key(deal_location(deal)) or address_key(deal.get("title"))
+def deal_address(deal: dict[str, Any]) -> tuple[str, str]:
+    """(県か "", 「市町名番地|値段」)。番地か値段が無ければ ("", "")。"""
+    pref, rest = split_address(address_key(deal_location(deal)) or address_key(deal.get("title")))
     price = price_key(deal.get("price_man"))
-    if addr and price:
-        out.add(f"addr:{addr}|{price}")
-    return out
+    return (pref, f"{rest}|{price}") if rest and price else ("", "")
 
 
 # ---------- 物件ごとにまとめる ----------
@@ -159,7 +170,21 @@ class Properties:
     deals: dict[str, dict[str, Any]]
     root: dict[str, str]
     members: dict[str, list[str]]
-    by_key: dict[str, str]
+    by_url: dict[str, str]
+    # 「市町名番地|値段」→ 県（書かれていなければ ""）→ 物件
+    by_address: dict[str, dict[str, set[str]]]
+
+    def at_address(self, address: str, price: str) -> str:
+        """住所と値段が同じ物件。県まで見て1つに決まる時だけ返す。"""
+        pref, rest = split_address(address)
+        prefs = self.by_address.get(f"{rest}|{price}", {}) if price else {}
+        if pref and pref in prefs:
+            hits = prefs[pref]
+        elif pref and any(prefs):
+            return ""  # 同じ市町名・番地で、県が違う
+        else:
+            hits = set().union(*prefs.values())
+        return next(iter(hits)) if len(hits) == 1 else ""
 
     def group_of(self, deal_id: str) -> list[str]:
         return self.members.get(self.root.get(deal_id, ""), [])
@@ -192,18 +217,34 @@ def group_deals(deals: Iterable[dict[str, Any]]) -> Properties:
         if ra != rb:
             parent[max(ra, rb)] = min(ra, rb)
 
-    first: dict[str, str] = {}
+    urls: dict[str, str] = {}
+    places: dict[str, dict[str, list[str]]] = {}
     for did, d in by_id.items():
         dup = str(_sj(d).get("duplicate_of") or "")
         if dup in by_id:
             join(did, dup)
-        for k in deal_keys(d):
-            join(did, first.setdefault(k, did))
+        url = url_key(deal_listing_url(d))
+        if url:
+            join(did, urls.setdefault(url, did))
+        pref, place = deal_address(d)
+        if place:
+            places.setdefault(place, {}).setdefault(pref, []).append(did)
+    for prefs in places.values():
+        # 県が書かれていない行は、当てはまる県が1つの時だけ寄せる。2つ以上なら、どの県か決めつけない
+        same = [ids for p, ids in prefs.items() if p]
+        if len(same) <= 1:
+            same = [[i for ids in prefs.values() for i in ids]]
+        for ids in same:
+            for i in ids[1:]:
+                join(ids[0], i)
     root = {i: find(i) for i in by_id}
     members: dict[str, list[str]] = {}
     for i, r in root.items():
         members.setdefault(r, []).append(i)
-    return Properties(by_id, root, members, {k: root[i] for k, i in first.items()})
+    return Properties(
+        by_id, root, members, {k: root[i] for k, i in urls.items()},
+        {k: {p: {root[i] for i in ids} for p, ids in prefs.items()} for k, prefs in places.items()},
+    )
 
 
 # ---------- 1通の行き先 ----------
@@ -266,11 +307,11 @@ def route_mail(
     text_hits: dict[str, str] = {}
     for u in _URL.findall(f"{mail.subject}\n{mail.body}"):
         k = url_key(u)
-        if f"url:{k}" in props.by_key:
-            text_hits.setdefault(props.by_key[f"url:{k}"], "listing_url")
+        if k in props.by_url:
+            text_hits.setdefault(props.by_url[k], "listing_url")
     price = price_key(mail.price_man)
     for a in address_keys_in(f"{mail.subject}\n{mail.body}"):
-        hit = props.by_key.get(f"addr:{a}|{price}") if price else None
+        hit = props.at_address(a, price)
         if hit:
             text_hits.setdefault(hit, "address_price")
 
@@ -441,19 +482,36 @@ def stuck_seats(seats: Iterable[Seat], now: datetime) -> list[Seat]:
 MASK_KEY = "【伏せ：鍵の番号】"
 HIDDEN_TEXT = "鍵の案内あり・Gmail で見る"
 _KEY_WORD = re.compile(
-    r"鍵|キー\s*(?:ボックス|BOX)|key\s*box|暗証|(?<!フリー)ダイ[ヤア]ル|解錠|開錠|施錠"
+    r"鍵|カギ|かぎ(?![らりるれろっ])|暗唱番号|パスコード|キー\s*(?:ボックス|BOX)|key\s*box|暗証|(?<!フリー)ダイ[ヤア]ル|解錠|開錠|施錠"
     r"|オートロック(?!完備|付|有|あり|つき)|スマートロック|ロック番号", re.I)
 _PHONE = r"(?<!\d)0\d{1,4}[-(]\d{1,4}[-)]\d{3,4}(?!\d)|(?<!\d)0\d{9,10}(?!\d)"
 # 鍵の番号に見えない数字（日時・値段・広さ・階・部屋・所要時間）
+_PHONE_ONLY = re.compile(_PHONE)
 _UNIT = (
     r"(?:\d{4}|\d{1,2})年|\d{1,2}(?:月|日|時|分|階|丁目|%|LDK|DK|K)|\d{1,4}(?:号室|番地)|\d[\d,.]*(?:円|万|億|㎡|m2|坪)"
     r"|\d{1,2}:\d{2}(?!\d)|(?:20\d{2}/)?\d{1,2}/\d{1,2}(?![\d/])"
 )
+# 電話番号・時刻・日付は、鍵の番号と見分けがつかない書き方がある
+_PHONE_BEFORE = re.compile(r"(?:電話|携帯|TEL|FAX|℡|連絡先)[^\d]{0,12}$", re.I)
+_CODE_BEFORE = re.compile(rf"(?:{_KEY_WORD.pattern}|番号|コード|No\.?)\s*(?:は|が|[:：])?\s*$", re.I)
+_LOOKS_LIKE_CODE = re.compile(r"\d{1,2}:\d{2}|\d{1,2}/\d{1,2}")
 _KEEP_OR_DIGITS = re.compile(
     rf"(?P<keep>{_PHONE}|{_UNIT})|(?P<url>https?://[^\s<>\"']+)"
     r"|(?P<num>[A-Za-z]?\d(?:[\s\-→>,、.・*#]*\d)*[A-Za-z*#]?)"
 )
-_SPELLED = re.compile(r"[〇零一二三四五六七八九]{3,}|[①-⑳]|(?:番号|暗証|コード)\s*(?:は|[:：])\s*[A-Za-z]{2,}")
+_N = "〇零一二三四五六七八九十百千壱弐参拾"
+_KANA_N = "ゼロ|ぜろ|レイ|れい|イチ|いち|ニ|に|サン|さん|ヨン|よん|シ|し|ゴ|ご|ロク|ろく|ナナ|なな|シチ|しち|ハチ|はち|キュウ|きゅう|ク|く"
+# 漢数字の並び・丸数字・読みがな。1文字の漢数字は「〜は五です」「右に三、」のような言い切りの時だけ
+_SPELLED = re.compile(
+    rf"[{_N}][\s・、,\-→]*[{_N}]|[①-⑳]|(?:は|が|に|へ|[:：])\s*[{_N}]\s*(?:です|番|と|[、。・,.)）]|$)"
+    rf"|(?:(?:{_KANA_N})[\s・、,\-→]*){{4,}}"
+)
+_LETTERS = re.compile(r"[A-Za-z]+")
+# 鍵の番号ではない英字。ここに無い英字が鍵の言葉の近くにあれば、本文ごと出さない
+_PLAIN_LETTERS = frozenset(
+    "key box keybox ok pdf fax tel mail email line url hp re fw fwd cc no am pm".split()
+)
+_EMAIL = re.compile(r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+")
 _AFTER_LINES = 3
 
 
@@ -469,6 +527,7 @@ def mask_key_numbers(text: str) -> SafeText:
 
     番号の扱いは決まっていない（2026-12-29）ので、伏せすぎる側に倒す。
     漢数字や英字で書かれていて伏せきれない恐れがある時は、本文ごと出さない。
+    電話番号は「電話」「TEL」などの言葉が直前にある時だけ残す。
     """
     lines = str(text or "").splitlines()
     flat = [unicodedata.normalize("NFKC", x) for x in lines]
@@ -485,13 +544,18 @@ def mask_key_numbers(text: str) -> SafeText:
 
     def hide(m: re.Match[str]) -> str:
         nonlocal masked
-        if m.group("keep"):
-            return m.group()
+        keep, before = m.group("keep"), m.string[: m.start()]
+        if keep and (_PHONE_BEFORE.search(before) if _PHONE_ONLY.fullmatch(keep)
+                     else not (_LOOKS_LIKE_CODE.fullmatch(keep) and _CODE_BEFORE.search(before))):
+            return keep
         masked += 1
         return MASK_KEY
 
     for i in near:
         new = _KEEP_OR_DIGITS.sub(hide, flat[i])
+        left = _LETTERS.findall(_KEEP_OR_DIGITS.sub(" ", _EMAIL.sub(" ", flat[i])))
+        if any(w.lower() not in _PLAIN_LETTERS for w in left):
+            return SafeText(HIDDEN_TEXT, hidden=True)
         if new != flat[i]:
             lines[i] = new
     return SafeText("\n".join(lines), masked=masked)
