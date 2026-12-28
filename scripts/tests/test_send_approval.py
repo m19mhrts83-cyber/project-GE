@@ -61,6 +61,8 @@ class LinkTest(unittest.TestCase):
         exp = datetime.fromtimestamp(NOW, timezone.utc) + timedelta(hours=72)
         self.assertEqual(sa.page_url(AID, exp, now=NOW, env=ENV), VECTOR_URL)
         self.assertEqual(sa.page_url(AID, exp, now=NOW, env={}), "")
+        # 本番は予備の鍵を受けないので、物件ゲートの鍵だけでは URL を出さない
+        self.assertEqual(sa.page_url(AID, exp, now=NOW, env={"PROPERTY_GATE_ACTION_TOKEN": "g"}), "")
 
 
 class CreateTest(unittest.TestCase):
