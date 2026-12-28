@@ -1,24 +1,56 @@
 #!/usr/bin/env python3
 """
-Zaim 重複（二重取込）を『集計に含めない』へ直す — 安全な2型だけ。
+Zaim 重複（二重取込）を『集計に含めない』へ直す — 安全な2型だけ。AI は呼ばない。
 
+何をする物か:
   型A: レシート内訳の合計＝同日・同額・一意のカード行 → カード行を除外（既存 Watch の both_include 判定を使う）
   型B: 同カード・同日・同額・同店のちょうど2行で、片方だけ品目/メモあり → 記述なし側を除外
   対象外: 3行以上／交通(高速・ETC)／スマートレシート同士／すでに除外済み／記述あり側が除外済み（ルールと逆向き）
+  行の特定は『ちょうど1件』に絞れたときだけ（0件・複数件は何もしない）。保存後は日別を再読み込みし、
+  同じ明細IDの行の集計アイコンが変わったかで成功判定する（スクショだけで成功にしない）。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  python scripts/jarvis_zaim_dup_exclude.py                    # 既定 = --dry-run（候補と Zaim 上の行特定だけ。変更なし）
-  python scripts/jarvis_zaim_dup_exclude.py --no-web           # CSV だけで候補を出す（Zaim を開かない）
-  python scripts/jarvis_zaim_dup_exclude.py --apply --yes      # 実際に保存（1回の上限5件）
-  python scripts/jarvis_zaim_dup_exclude.py --apply --yes --types A   # weekly 自動の呼び方（型Aのみ。型Bは候補数を出すだけ）
-  自動実行: 2026-12-06 松野さん決定で毎日自動（CSV 取込みごと・型Aのみ・1回5件まで）。launchd/zaim_csv_weekly_runner.sh が CSV 取込み成功後に呼ぶ。
-  python scripts/jarvis_zaim_dup_exclude.py --revert 12345678  # Zaim の明細IDで戻す（既定は dry-run。--apply --yes で実行）
-  python scripts/jarvis_zaim_dup_exclude.py --revert-run dup-20261124-153000 --apply --yes
+使い方（既定は dry-run。Zaim を変えるのは --apply と --yes の両方を付けた時だけ）:
+  cd <リポ> && set -a && source .env.jarvis_private && set +a
+  PY=~/selenium_env/venv/bin/python     # playwright と pyyaml を入れた Python
+  $PY scripts/jarvis_zaim_dup_exclude.py                    # 候補と Zaim 上の行特定だけ（ログインはする・変更なし）
+  $PY scripts/jarvis_zaim_dup_exclude.py --no-web           # CSV だけで候補を出す（Zaim もブラウザも開かない）
+  $PY scripts/jarvis_zaim_dup_exclude.py --apply --yes      # 実際に保存（1回の上限5件）
+  $PY scripts/jarvis_zaim_dup_exclude.py --apply --yes --types A   # 毎日の自動の呼び方（型Aのみ。型Bは候補数を出すだけ）
+  $PY scripts/jarvis_zaim_dup_exclude.py --revert 12345678  # Zaim の明細IDで戻す（これも既定は dry-run）
+  $PY scripts/jarvis_zaim_dup_exclude.py --revert-run dup-20261124-153000 --apply --yes
+  自動実行: 2026-12-06 松野さん決定で毎日（CSV 取込みごと・型Aのみ・1回5件まで）。
+  launchd/zaim_csv_weekly_runner.sh が CSV 取込み成功後に呼ぶ。
 
-記録: .jarvis_state/zaim_dup_exclusions.json（非公開・gitignore 済み）。
-Slack: --apply のときだけ。成功は #report、失敗3回（要手動）・ログイン不可は #ops に1回。--dry-run は投稿しない。
-行の特定は『ちょうど1件』に絞れたときだけ（0件・複数件は何もしない）。保存後は日別を再読み込みし、
-同じ明細IDの行の集計アイコンが変わったかで成功判定する（スクショだけで成功にしない）。
+入力: Zaim の CSV（<csv_base_dir>/<年>年度/Zaim.<年>年度.csv。今年が無ければ前年）
+出力:
+  標準出力に候補と結果（日付・金額・店名が出る。手元の端末・ログ用で、公開物に貼らない）。最後に DUP_SUMMARY の1行。
+  記録 <置き場>/zaim_dup_exclusions.json（非公開・gitignore 済み。戻す時と、戻した物を再び外さないために使う）。
+  Slack は --apply の時だけ。失敗3回（要手動）・ログイン不可を #ops に出す。成功は投稿せず控え
+  （jarvis_quiet_report）に残す。dry-run と --no-slack はどちらもしない。
+  終了コード: 0 成功（dry-run も）／1 引数・設定・CSV・記録の不備／2 失敗・要手動あり／3 共有ロック中／4 ログイン不可
+
+設定ファイル config/zaim_quality_watch.yaml:
+  csv_base_dir（環境変数 ZAIM_CSV_BASE_DIR が優先）・include_label・exclude_label・card_pay_keywords・
+  daily_shop_keywords・exclude_shop_keywords … jarvis_zaim_quality_check.py と共用
+  dup_exclude: この道具だけの値（どれも省略可）
+    max_per_run          1回に保存する上限（1〜5。5 は安全弁でコード側に固定）
+    scan                 1回に Zaim 上で特定を試す候補数（1以上）
+    lock_wait_sec        共有ロックを待つ秒数（0以上）
+    extra_exclude_words  型Bで対象外にする語（店名・カテゴリに含まれる語）
+設定（環境変数。すべて省略可。見本は config/personal.example.env）:
+  JARVIS_ZAIM_STATE_DIR  記録の置き場（既定 <リポ>/.jarvis_state）
+  JARVIS_ZAIM_LOG_DIR    共有ロック zaim_playwright.lock の置き場（既定 ~/Library/Logs/jarvis_zaim）。
+                         CSV 取込み・銀行更新と同じ場所でないとロックが効かないので、普段は変えない
+  JARVIS_PYTHON_MAC      Slack 投稿を動かす Python（既定 ~/selenium_env/venv/bin/python、無ければ今の Python）
+秘密: ZAIM_LOGIN_EMAIL・ZAIM_PASSWORD は .env.jarvis_private を source して渡す（読むのは zaim_budget_apply。
+  1Password から渡す時も同じ環境変数に入れればよい）。この道具は値を受け取らず、表示もしない。
+
+画面とロック解除:
+  Selenium ではなく Playwright。既定で画面なし（headless=True）で、毎日の自動もこれで動く。
+  画面のロック解除・キーチェーン・画面操作の道具は使わない。様子を見たい時だけ画面ありの引数を付ける（--help）。
+  ログインは保存済みの状態を使い、切れていれば入り直す。画像認証などで通れない時は変更せず終了コード 4。
+
+テスト: scripts/tests/test_jarvis_zaim_dup_exclude.py（設定・CLI）と test_zaim_dup_exclude.py（判定）。ネット・ブラウザに出ない。
 """
 from __future__ import annotations
 
@@ -36,14 +68,24 @@ from zoneinfo import ZoneInfo
 
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
-STATE = REPO / ".jarvis_state"
+
+
+def _env_path(name: str, default: Path) -> Path:
+    raw = (os.environ.get(name) or "").strip()
+    return Path(raw).expanduser() if raw else default
+
+
+def _child_python() -> str:
+    p = _env_path("JARVIS_PYTHON_MAC", Path.home() / "selenium_env" / "venv" / "bin" / "python")
+    return str(p) if p.is_file() else sys.executable
+
+
+STATE = _env_path("JARVIS_ZAIM_STATE_DIR", REPO / ".jarvis_state")
 RECORD_PATH = STATE / "zaim_dup_exclusions.json"
 SLACK_POST = REPO / "scripts" / "jarvis_slack_webhook_post.py"
-LOG_DIR = Path.home() / "Library" / "Logs" / "jarvis_zaim"
+LOG_DIR = _env_path("JARVIS_ZAIM_LOG_DIR", Path.home() / "Library" / "Logs" / "jarvis_zaim")
 PLAYWRIGHT_LOCK = LOG_DIR / "zaim_playwright.lock"
 SYNC_DIR = REPO / "215_kamiooya" / "C1_cursor" / "finance" / "zaim_budget_sync"
-PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
-EXE = str(PY) if PY.is_file() else sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(SYNC_DIR))
@@ -51,15 +93,41 @@ import jarvis_quiet_report as quiet_report  # noqa: E402
 import jarvis_zaim_quality_check as qc  # noqa: E402
 import zaim_row_match as zmatch  # noqa: E402
 
-MAX_PER_RUN = 5  # 1回の上限（安全弁。引数でも超えられない）
+MAX_PER_RUN = 5  # 1回の上限（安全弁。引数でも設定でも超えられない）
 MAX_ATTEMPTS = 3  # 失敗3回で要手動
-DEFAULT_SCAN = 25  # 1回に Zaim 上で特定を試す候補数の上限
-EXTRA_EXCLUDE_WORDS = ["交通"]  # 高速・ETC は設定の exclude_shop_keywords に加えて交通カテゴリも対象外
+# 設定ファイルの dup_exclude に無い時の値
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "max_per_run": MAX_PER_RUN,
+    "scan": 25,  # 1回に Zaim 上で特定を試す候補数の上限
+    "lock_wait_sec": 180,
+    "extra_exclude_words": ["交通"],  # 高速・ETC は exclude_shop_keywords に加えて交通カテゴリも対象外
+}
 
 ST_EXCLUDED = "excluded"
 ST_REVERTED = "reverted"
 ST_FAILED = "failed"
 ST_MANUAL = "manual_required"
+
+
+def dup_settings(cfg: dict[str, Any]) -> dict[str, Any]:
+    """設定ファイルの dup_exclude を読む。値がおかしい時は、既定で進めずに止める。"""
+    raw = cfg.get("dup_exclude")
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise SystemExit("設定 dup_exclude は「項目: 値」の形で書いてください")
+    unknown = sorted(str(k) for k in set(raw) - set(DEFAULT_SETTINGS))
+    if unknown:
+        raise SystemExit(f"設定 dup_exclude に知らない項目があります: {', '.join(unknown)}")
+    out = {**DEFAULT_SETTINGS, **raw}
+    for key, low, high in (("max_per_run", 1, MAX_PER_RUN), ("scan", 1, None), ("lock_wait_sec", 0, None)):
+        v = out[key]
+        if type(v) is not int or v < low or (high is not None and v > high):
+            raise SystemExit(f"設定 dup_exclude.{key} は {low}〜{'' if high is None else high} の整数にしてください")
+    words = out["extra_exclude_words"]
+    if not isinstance(words, list) or not all(isinstance(w, str) and w.strip() for w in words):
+        raise SystemExit("設定 dup_exclude.extra_exclude_words は空でない文字の一覧にしてください")
+    return out
 
 
 def now_iso() -> str:
@@ -148,7 +216,7 @@ def type_b_candidates(
     include = cfg.get("include_label") or qc.INCLUDE
     exclude = cfg.get("exclude_label") or qc.EXCLUDE
     card_kw = cfg.get("card_pay_keywords") or []
-    excl_kw = list(cfg.get("exclude_shop_keywords") or []) + EXTRA_EXCLUDE_WORDS
+    excl_kw = list(cfg.get("exclude_shop_keywords") or []) + dup_settings(cfg)["extra_exclude_words"]
     skips: Counter = Counter()
     groups: dict[tuple, list[dict[str, str]]] = defaultdict(list)
     for r in payments:
@@ -222,12 +290,16 @@ def web_action(c: dict[str, Any]) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- 記録
 def load_record(path: Path = RECORD_PATH) -> dict[str, Any]:
-    if path.is_file():
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return {"updated_at": None, "entries": []}
+    """記録を読む。壊れている時は空として扱わず止める（上書きで履歴を失い、戻した物をまた外すため）。"""
+    if not path.is_file():
+        return {"updated_at": None, "entries": []}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"記録 {path.name} を読めません（{type(e).__name__}）。直すか退避してから再実行してください")
+    if not isinstance(data, dict) or not isinstance(data.get("entries", []), list):
+        raise SystemExit(f"記録 {path.name} の形が違います。直すか退避してから再実行してください")
+    return data
 
 
 def save_record(data: dict[str, Any], path: Path = RECORD_PATH) -> None:
@@ -287,7 +359,7 @@ def post_slack(channel: str, text: str, *, username: str = "613 Zaim重複除外
         print(f"# missing {SLACK_POST}", file=sys.stderr)
         return 2
     r = subprocess.run(
-        [EXE, str(SLACK_POST), "--channel", channel, "--text", text, "--username", username, "--agent", "613"],
+        [_child_python(), str(SLACK_POST), "--channel", channel, "--text", text, "--username", username, "--agent", "613"],
         cwd=str(REPO),
         timeout=60,
     )
@@ -542,16 +614,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--yes", action="store_true")
     ap.add_argument("--no-web", action="store_true", help="Zaim を開かず CSV だけで候補を出す")
     ap.add_argument("--year", type=int, default=None)
-    ap.add_argument("--max", type=int, default=MAX_PER_RUN, help=f"1回に保存する上限（最大{MAX_PER_RUN}）")
-    ap.add_argument("--scan", type=int, default=DEFAULT_SCAN, help="Zaim 上で特定を試す候補数の上限")
+    ap.add_argument("--max", type=int, default=None, help=f"1回に保存する上限（既定は設定の max_per_run。最大{MAX_PER_RUN}）")
+    ap.add_argument("--scan", type=int, default=None, help="Zaim 上で特定を試す候補数の上限（既定は設定の scan）")
     ap.add_argument("--retry-manual", action="store_true", help="要手動になった候補を再試行する")
     ap.add_argument("--revert", nargs="*", default=None, metavar="ZAIM_ID", help="明細IDで戻す")
     ap.add_argument("--revert-run", nargs="*", default=None, metavar="RUN_ID", help="実行IDの除外を全部戻す")
     ap.add_argument("--types", default="AB", help="対象の型（例: A）。対象外の型B は候補数だけ表示（weekly 自動は A）")
     ap.add_argument("--no-slack", action="store_true")
-    ap.add_argument("--headed", action="store_true")
+    ap.add_argument("--headed", action="store_true", help="画面ありで動かす（既定は画面なし）")
     ap.add_argument("--login-method", choices=["email", "google"], default="email")
-    ap.add_argument("--lock-wait", type=int, default=180)
+    ap.add_argument("--lock-wait", type=int, default=None, help="共有ロックを待つ秒数（既定は設定の lock_wait_sec）")
     args = ap.parse_args(argv)
 
     apply = bool(args.apply)
@@ -561,7 +633,11 @@ def main(argv: list[str] | None = None) -> int:
     if apply and args.dry_run:
         print("--dry-run と --apply は同時に指定できません", file=sys.stderr)
         return 1
-    max_apply = max(1, min(int(args.max), MAX_PER_RUN))
+    settings = dup_settings(qc.load_cfg())
+    # 引数でも設定の上限は超えられない
+    max_apply = max(1, min(settings["max_per_run"] if args.max is None else args.max, settings["max_per_run"]))
+    scan = settings["scan"] if args.scan is None else args.scan
+    lock_wait = settings["lock_wait_sec"] if args.lock_wait is None else args.lock_wait
     run_id = new_run_id()
     rec = load_record()
 
@@ -577,7 +653,7 @@ def main(argv: list[str] | None = None) -> int:
         if not targets:
             return 0
         zedit = _import_edit()
-        if not acquire_lock(wait_sec=args.lock_wait):
+        if not acquire_lock(wait_sec=lock_wait):
             print("# Playwright 共有ロックを取れません。後で再実行してください", file=sys.stderr)
             return 3
         try:
@@ -605,7 +681,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     zedit = _import_edit()
-    if not acquire_lock(wait_sec=args.lock_wait):
+    if not acquire_lock(wait_sec=lock_wait):
         print("# Playwright 共有ロックを取れません。後で再実行してください", file=sys.stderr)
         return 3
     try:
@@ -620,7 +696,7 @@ def main(argv: list[str] | None = None) -> int:
             return 4
         try:
             results, new_manual, unmatched = process_candidates(
-                cands, rec, apply=apply, run_id=run_id, max_apply=max_apply, scan=args.scan,
+                cands, rec, apply=apply, run_id=run_id, max_apply=max_apply, scan=scan,
                 retry_manual=args.retry_manual, zedit=zedit, page=page,
             )
         finally:
