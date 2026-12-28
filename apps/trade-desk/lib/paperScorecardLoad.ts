@@ -20,7 +20,7 @@ type Q = {
   gte: (c: string, v: unknown) => Q;
   order: (c: string, o?: { ascending: boolean }) => Q;
   range: (a: number, b: number) => Q;
-  maybeSingle: () => PromiseLike<{ data: unknown }>;
+  maybeSingle: () => PromiseLike<{ data: unknown; error?: unknown }>;
   then: PromiseLike<{ data: unknown[] | null; error: unknown }>["then"];
 };
 export type SbLike = { from: (t: string) => Q };
@@ -50,7 +50,8 @@ export async function loadScorecard(
     .from("trade_risk_state")
     .select("capital_jpy")
     .eq("id", "paper")
-    .maybeSingle()) as { data: { capital_jpy: number | string | null } | null };
+    .maybeSingle()) as { data: { capital_jpy: number | string | null } | null; error?: unknown };
+  if (riskRes.error) throw new Error(`成績表: 読み取り失敗 ${JSON.stringify(riskRes.error)}`);
   const capital = riskRes.data?.capital_jpy != null ? Number(riskRes.data.capital_jpy) : null;
 
   const daily = await allRows<{ trade_date: string; equity: number }>(() =>
