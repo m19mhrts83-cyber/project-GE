@@ -212,7 +212,7 @@ $PY scripts/jarvis_mail_action_dio.py decline --triage-id <id> --reason '作れ�
 - Gmail の受信箱 … 受信箱ごとの OAuth トークンで読む。相手の箱の数と名前に合わせる（箱の対応は `scripts/jarvis_mail_account.py`）
 - 時刻 … 昼 12:30 平日（`jarvis-mail-action-noon.yml` の cron）、取込 05:00（`install_night_triage_launchd.sh`）、朝は Mac を開いた時（`install_triage_morning_open_launchd.sh`）
 - 調整のつまみ（任意）… `JARVIS_MAIL_ACTION_LIMIT`・`JARVIS_MAIL_ACTION_MUTE_THRESHOLD`・`GENERAL_MAX_THREADS`・`GENERAL_UNREAD_ONLY`・`JARVIS_MAIL_ACTION_STAR_CHECK` ほか `JARVIS_MAIL_ACTION_*`
-- 変数 `JARVIS_IMESSAGE_SEND_TEST_TO` … iMessage 送信係の自分宛てテストの宛先
+- 変数 `JARVIS_IMESSAGE_SEND_TEST_TO` … iMessage 送信係の自分宛てテストの宛先（読めない値なら送らずに止まる）。待ち時間・置き場は `config/jarvis_imessage_send_worker.example.env`、確かめ方は `scripts/jarvis_imessage_send_worker.py --check-config`
 - Slack・Todoist の出口 … 相手のワークスペースの Bot・Webhook・Todoist（`SLACK_BOT_TOKEN`・`SLACK_SIGNING_SECRET`・`SLACK_WEBHOOK_AI_TEAM_CONSULT`／`_REPORT`・`TODOIST_API_TOKEN`）。値は Secret
 - スター起票（工程03）… Claude 予定タスク「スター付きメール→Todoist起票」は作った人のアカウントにある。相手は自分のアカウントで作り直し、Gmail ラベル `Todoist済`・Todoist ラベル `スター起票` を用意する
 - 設定 `config/mail_action_dio.yaml` … ［ディオに依頼］の渡す先のボット名・呼び名・見分ける言葉・係が動く時間・案を出すチャンネル・既定の差出人（【差し替え】の印の所）。呼び名は `apps/jarvis-dashboard/lib/maDioRequest.ts` の `DIO_NICKNAME` も揃える。launchd のラベルは `launchd/install_mail_action_dio_launchd.sh` の `LABEL`
