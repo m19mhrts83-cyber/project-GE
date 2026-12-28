@@ -3,6 +3,7 @@ export const ARCHIVE_BCC = "admin@livingsupport-matsu.co.jp"; // public-ok: æœ¬ä
 
 function addresses(value: string): string[] {
   return (value.match(/(?:"(?:\\.|[^"\\])*"|[^,])+/g) || []).flatMap((part) => {
+    part = part.replace(/"(?:\\.|[^"\\])*"/g, "");
     const angle = part.match(/<([^<>]+)>/);
     const addr = angle ? angle[1] : part.replace(/"(?:\\.|[^"\\])*"/g, "").trim();
     return [addr.trim().toLowerCase()];
@@ -10,7 +11,7 @@ function addresses(value: string): string[] {
 }
 
 export function archiveBcc(account: string, to: string, cc = "", bcc = ""): string {
-  if (!["estate", "m19m"].includes(account.toLowerCase())) return bcc;
+  if (!["estate"].includes(account.toLowerCase())) return bcc;
   if ([to, cc, bcc].flatMap(addresses).includes(ARCHIVE_BCC)) return bcc;
   return [bcc, ARCHIVE_BCC].filter(Boolean).join(", ");
 }

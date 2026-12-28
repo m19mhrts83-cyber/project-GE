@@ -4,7 +4,7 @@
 
 環境変数:
   GMAIL_ARCHIVE_BCC          控え先（未設定時: admin@livingsupport-matsu.co.jp）
-  GMAIL_ARCHIVE_BCC_DISABLE  1/true/yes で無効化
+  GMAIL_ARCHIVE_BCC_DISABLE  1/true/yes で従来の個人名義のみ無効化（Estateには効かない）
   GMAIL_ARCHIVE_BCC_SOURCES  カンマ区切りで BCC 対象の送信元アドレス（未設定時は下記既定2件）
 """
 

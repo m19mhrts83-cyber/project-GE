@@ -52,7 +52,7 @@ function fakeDb(deal, row, { failTriageRecord = false, failDealRecord = false } 
 }
 function moduleWith(send) {
   return load('inquiryReminder.ts', { '@/data/inquiryReminderPolicy.json': { default: policy },
-    '@/lib/gmail/sendFromEnv': { sendGmailViaEnv: send } });
+    '@/lib/gmail/sendFromEnv': { sendGmailViaEnv: send, preflightReminderDraft: async () => {} } });
 }
 
 test('individual approval sends once and records both ledgers, retaining other summary fields', async () => {
@@ -158,4 +158,17 @@ test('Gmail saved draft without archive is never sent', async () => {
   const { m, opts, calls } = gmailModule({ missingArchive: true });
   await assert.rejects(m.sendGmailViaEnv(opts), /archive_bcc_missing/);
   assert.equal(calls.length, 0);
+});
+
+test('missing archive stops before either sending reservation', async () => {
+  const { row, deal } = fixture();
+  const db = fakeDb(deal, row);
+  let sends = 0;
+  const m = load('inquiryReminder.ts', { '@/data/inquiryReminderPolicy.json': { default: policy },
+    '@/lib/gmail/sendFromEnv': { sendGmailViaEnv: async () => { sends++; },
+      preflightReminderDraft: async () => { throw Error('archive_bcc_missing'); } } });
+  const result = await m.applyInquiryReminder(db, row, {});
+  assert.match(result.message, /控えが無いので作り直し/);
+  assert.equal(db.writes.length, 0);
+  assert.equal(sends, 0);
 });

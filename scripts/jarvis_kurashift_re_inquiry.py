@@ -663,6 +663,11 @@ def send_inquiry(
         print(f"KURASHIFT_RESULT:{json.dumps(result, ensure_ascii=False)}")
         return result
 
+    svc = gmail_for_account(from_acct)
+    sender = svc.users().getProfile(userId="me").execute().get("emailAddress", "").strip()
+    if not sender:
+        raise RuntimeError("sender_profile_empty: 差出人を確認できないため送信しません")
+
     # 先に sending と送信開始の印を書いてから送る（クラッシュ時の二重送信を抑止）
     update_inquiry(
         sb,
@@ -673,11 +678,10 @@ def send_inquiry(
     deal = get_deal(sb, deal_id)
 
     try:
-        svc = gmail_for_account(from_acct)
         msg = MIMEText(body, _charset="utf-8")
         msg["to"] = to_email
         msg["subject"] = subject
-        apply_archive_bcc(msg, account_email(from_acct))
+        apply_archive_bcc(msg, sender) if from_acct == "estate" else False
         raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
         sent = (
             svc.users()

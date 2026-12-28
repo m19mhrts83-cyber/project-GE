@@ -4,7 +4,7 @@ import { ARCHIVE_BCC, archiveBcc, assertDraftArchiveBcc } from '../lib/gmail/arc
 
 test('adds archive only for business/legacy personal senders', () => {
   assert.equal(archiveBcc('estate', 'recipient@example.com'), ARCHIVE_BCC);
-  assert.equal(archiveBcc('m19m', 'recipient@example.com'), ARCHIVE_BCC);
+  assert.equal(archiveBcc('m19m', 'recipient@example.com'), '');
   assert.equal(archiveBcc('admin', 'recipient@example.com'), '');
 });
 test('checks To Cc Bcc with case and display names', () => {
@@ -21,4 +21,8 @@ test('saved drafts fail closed and support folded recipient headers', () => {
   assert.throws(() => assertDraftArchiveBcc('estate', 'To: recipient@example.com\r\n\r\nBody'), /archive_bcc_missing/);
   assert.doesNotThrow(() => assertDraftArchiveBcc('estate', `To: recipient@example.com,\r\n Archive <${ARCHIVE_BCC}>\r\n\r\nBody`));
   assert.doesNotThrow(() => assertDraftArchiveBcc('estate', `To: recipient@example.com\r\nBcc: ${ARCHIVE_BCC}\r\n\r\nBody`));
+});
+
+test('angle brackets inside quoted display names are ignored', () => {
+ assert.equal(archiveBcc('estate', `"Copy <${ARCHIVE_BCC}>" <other@example.com>`), ARCHIVE_BCC);
 });

@@ -239,3 +239,11 @@ export async function deleteGmailDraftViaEnv(opts: { draftId: string; account: s
     return false;
   }
 }
+
+/** 送信予約を書く前の読取専用検査。送信直前にも既存の検査を繰り返す。 */
+export async function preflightReminderDraft(account: string, draftId: string): Promise<void> {
+  const client = gmailClientFromEnv(account);
+  if (!client.ok) throw new Error(client.error);
+  const draft = await client.gmail.users.drafts.get({ userId: "me", id: draftId, format: "raw" });
+  assertDraftArchiveBcc(account, Buffer.from(draft.data.message?.raw || "", "base64url").toString("utf8"));
+}

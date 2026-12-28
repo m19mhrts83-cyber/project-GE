@@ -274,7 +274,7 @@ def build_raw(to: str, subject: str, body: str, *, in_reply_to: str = "", refere
     if in_reply_to:
         msg["In-Reply-To"] = in_reply_to
         msg["References"] = references or in_reply_to
-    apply_archive_bcc(msg, sender)
+    apply_archive_bcc(msg, sender) if next((a.lower() for _, a in getaddresses([sender]) if a), "") == "matsuno.estate@gmail.com" else False
     return base64.urlsafe_b64encode(msg.as_bytes()).decode()
 
 
@@ -326,10 +326,20 @@ def send_existing_draft(service, *, draft_id: str, sender: str, confirm: bool, d
     blocked = blocked_recipients(", ".join(x for x in (to, h.get("cc", ""), h.get("bcc", "")) if x))
     if blocked:
         raise SystemExit(f"送信禁止宛先です（noreply／自動通知）: {blocked[0]}")
+    from email.message import Message
+    headers = Message()
+    for name in ("to", "cc", "bcc"):
+        if h.get(name):
+            headers[name] = h[name]
+    try:
+        assert_archive_bcc(headers, sender) if next((a.lower() for _, a in getaddresses([sender]) if a), "") == "matsuno.estate@gmail.com" else None
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     info = {"draft_id": draft_id, "to": to, "subject": h.get("subject") or "", "threadId": m.get("threadId") or ""}
     print(
         "===== 下書きの送信プレビュー（まだ送っていません）=====\n"
         f"From: {sender}\nTo: {to}\nSubject: {info['subject']}\nthreadId: {info['threadId'] or '（新規）'}\n"
+        f"Bcc: {h.get('bcc', '')}\n"
         f"snippet: {m.get('snippet') or ''}\n"
         f"開く: {draft_link(sender, m.get('id') or '')}\n"
         "===== ここまで =====\n"
@@ -337,21 +347,18 @@ def send_existing_draft(service, *, draft_id: str, sender: str, confirm: bool, d
     if not confirm or dry_run:
         print("# mode: preview（未送信）。松野さんの了承後に --i-confirm-send を付けて再実行。", file=sys.stderr)
         return {"sent": False, **info}
-    from email.message import Message
-    headers = Message()
-    for name in ("to", "cc", "bcc"):
-        if h.get(name):
-            headers[name] = h[name]
-    assert_archive_bcc(headers, sender)
     sent = service.users().drafts().send(userId="me", body={"id": draft_id}).execute()
     return {"sent": True, "id": sent.get("id"), **info, "threadId": sent.get("threadId") or info["threadId"]}
 
 
 def preview_block(to: str, subject: str, body: str, *, sender: str, thread: str) -> str:
+    from email import message_from_bytes
+    bcc = message_from_bytes(base64.urlsafe_b64decode(build_raw(to, subject, body, sender=sender))).get("Bcc", "")
     return (
         "===== 送信プレビュー（まだ送っていません）=====\n"
         f"From: {sender}\n"
         f"To: {to}\n"
+        f"Bcc: {bcc}\n"
         f"Subject: {subject}\n"
         f"threadId: {thread or '（新規）'}\n"
         "----- 本文 -----\n"

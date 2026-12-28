@@ -38,5 +38,6 @@ test('複数宛先・名前付きでも1件でも禁止なら投げる', () => {
 test('sendGmailViaEnv は Gmail API 呼び出し前にガードを通る', () => {
   const src = readFileSync(new URL('../lib/gmail/sendFromEnv.ts', import.meta.url), 'utf8');
   const fn = src.split('export async function sendGmailViaEnv')[1];
-  assert.ok(fn.indexOf('assertSendableRecipients(opts.to)') < fn.indexOf('gmailClientFromEnv'));
+  const guard = fn.indexOf('assertSendableRecipients([opts.to, opts.cc, opts.bcc]');
+  assert.ok(guard >= 0 && guard < fn.indexOf('gmailClientFromEnv'));
 });

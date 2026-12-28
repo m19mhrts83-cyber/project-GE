@@ -69,6 +69,33 @@ class ArchiveTest(unittest.TestCase):
         draft = {"message": {"id": "draft-message", "payload": {"headers": [{"name": "To", "value": "recipient@example.com"}]}}}
         fake = FakeGmail(sender=ESTATE, draft=draft)
         import contextlib, io
-        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError, "archive_bcc_missing"):
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "archive_bcc_missing"):
             cloud.send_existing_draft(fake, draft_id="draft", sender=ESTATE, confirm=True, dry_run=False)
         self.assertNotIn("drafts.send", fake.names())
+
+    def test_new_cloud_paths_leave_m19m_unchanged(self):
+        sender = next(x for x in DEFAULT_SOURCE_ACCOUNTS if 'estate' not in x)
+        raw = cloud.build_raw('recipient@example.com', 'Test', 'Body', sender=sender)
+        self.assertIsNone(email.message_from_bytes(base64.urlsafe_b64decode(raw))['Bcc'])
+
+    def test_repair_ready_draft_keeps_same_id(self):
+        import hashlib
+        from unittest.mock import MagicMock
+        import jarvis_inquiry_reminder as r
+        msg = Message()
+        msg['To'] = 'recipient@example.com'
+        original = msg.as_bytes()
+        meta = {'state': 'ready', 'account': 'estate', 'draft_id': 'draft', 'thread_id': 'thread', 'deal_id': 'deal', 'body': 'Body', 'draft_sha256': hashlib.sha256(original).hexdigest()}
+        row = {'id': 'same-id', 'status': 'pending', 'payload': {r.KEY: meta}}
+        sb, svc = MagicMock(), MagicMock()
+        sb.table.return_value.select.return_value.eq.return_value.single.return_value.execute.return_value.data = row
+        svc.users.return_value.getProfile.return_value.execute.return_value = {'emailAddress': ESTATE}
+        svc.users.return_value.drafts.return_value.get.return_value.execute.return_value = {'message': {'raw': base64.urlsafe_b64encode(original).decode(), 'threadId': 'thread'}}
+        deal = {'summary_json': {r.KEY: {'state': 'ready', 'draft_id': 'draft'}}}
+        with patch.object(r.inquiry, 'get_deal', return_value=deal), patch.object(r.inquiry, 'gmail_for_account', return_value=svc), patch.object(r, 'verify_draft', return_value=b'verified'):
+            self.assertTrue(r.repair_archive_draft(sb, 'same-id', apply=True)['requires_approval'])
+        svc.users.return_value.drafts.return_value.update.assert_called_once()
+        svc.users.return_value.drafts.return_value.send.assert_not_called()
+        update = sb.table.return_value.update.call_args.args[0]
+        self.assertEqual(update['payload'][r.KEY]['state'], 'ready')
+        self.assertEqual(update['payload'][r.KEY]['draft_id'], 'draft')
