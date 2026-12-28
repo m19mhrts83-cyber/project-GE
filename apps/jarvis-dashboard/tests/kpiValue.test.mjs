@@ -45,3 +45,11 @@ test('値はあるが合格線が無い行は「目標は未定」。値が無�
  // 合格線が無くても、記録が古くて view が赤にした行は赤のまま
  assert.equal(stale.state,'behind');assert.equal(kpiSignal(stale),'red');
 });
+
+test('実売買の0件は R4 の前だけ「開始前」。記録が読めない時は元なしのまま（アイテム589）',()=>{
+ const live=o=>row('live_trades',{stage:'R4',value:0,unit:'件',goal:null,signal:'none',is_gate:false,...o});
+ const [card]=valueCards([live()]);
+ assert.equal(card.value,'0件（開始前）');assert.equal(card.state,'draft');assert.equal(kpiSignal(card),'none');
+ assert.equal(valueText(live({current_stage:'R4'})),'0件');assert.equal(valueText(live({value:2})),'2件');
+ assert.equal(valueText(live({value:null})),'元なし');
+});

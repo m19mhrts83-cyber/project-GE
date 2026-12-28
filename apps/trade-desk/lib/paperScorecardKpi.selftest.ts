@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { countGreenWeeks, recordGreenSignals, type SettingsStore } from "./paperScorecardKpi";
+import { countGreenWeeks, countLiveTrades, recordGreenSignals, type SettingsStore } from "./paperScorecardKpi";
 
 const AT = "2026-12-26T01:30:00.000Z";
 const initial = {
@@ -63,6 +63,15 @@ async function main() {
     green_signals: { value: 1, observed_at: AT },
     green_weeks: { value: 0, observed_at: AT },
   });
+
+  // 実売買の記録: 読めた時だけ書き、0件も実測として書く
+  const g = memory(JSON.stringify(initial));
+  await recordGreenSignals(g.store, { greenCount: 1, total: 7 }, AT, null, 0);
+  assert.deepEqual(JSON.parse(g.s.row!).measurements.live_trades, { value: 0, observed_at: AT });
+  assert.equal(countLiveTrades([]), 0);
+  assert.equal(countLiveTrades([{ payload: { fills: [{}, {}] } }, { payload: { fills: [{}] } }]), 3);
+  assert.throws(() => countLiveTrades([{ payload: { fills: [{}] } }, { payload: {} }]));
+  assert.throws(() => countLiveTrades([{ payload: null }]));
 
   // すべて🟢が続いた週
   const card = (to: string, greenCount = 7, from = "2026-12-12") => ({ from, to, greenCount, total: 7 });

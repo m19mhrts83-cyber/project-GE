@@ -6,6 +6,7 @@
  *
  * 出力: ~/.jarvis_reports/paper_scorecard/YYYYMMDD.md と .json（資金・金額は載せない）
  * 書き出しのあと、🟢の数と「すべて🟢が続いた週」を KPI の設定行（measurements.green_signals / green_weeks）へ書く。
+ * 実売買の約定の件数（measurements.live_trades）も同じ更新で書く。
  * 続いた週は、上の出力フォルダにたまった毎週の .json から数える（--out の時も数える元は同じ）。
  * --stdout・--from（期間を変えた試し）・--no-kpi の時は書かない。書けなくても成績表は残り、KPI は8日で🔴になる。
  * 必要な環境変数: JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY（値は出力しない）
@@ -14,9 +15,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@supabase/supabase-js";
-import { loadScorecard, jstToday, type SbLike } from "../lib/paperScorecardLoad";
+import { loadLivePositions, loadScorecard, jstToday, type SbLike } from "../lib/paperScorecardLoad";
 import { renderMarkdown } from "../lib/paperScorecard";
-import { KPI_SOURCE, countGreenWeeks, recordGreenSignals, type SettingsStore, type WeekCard } from "../lib/paperScorecardKpi";
+import { KPI_SOURCE, countGreenWeeks, countLiveTrades, recordGreenSignals, type SettingsStore, type WeekCard } from "../lib/paperScorecardKpi";
 
 function arg(name: string): string | null {
   const i = process.argv.indexOf(name);
@@ -83,9 +84,15 @@ async function main() {
   } catch (e) {
     console.error(`KPI「すべて🟢が続いた週」は数えられず: ${String((e as Error)?.message ?? e)}`);
   }
+  let live: number | null = null;
   try {
-    const n = await recordGreenSignals(store, sc, new Date().toISOString(), weeks);
-    console.log(`KPI「成績表の🟢」へ記録: ${n}個${weeks == null ? "" : `・「すべて🟢が続いた週」: ${weeks}週`}`);
+    live = countLiveTrades(await loadLivePositions(sb as unknown as SbLike));
+  } catch (e) {
+    console.error(`KPI「実売買の記録」は数えられず: ${String((e as Error)?.message ?? e)}`);
+  }
+  try {
+    const n = await recordGreenSignals(store, sc, new Date().toISOString(), weeks, live);
+    console.log(`KPI「成績表の🟢」へ記録: ${n}個${weeks == null ? "" : `・「すべて🟢が続いた週」: ${weeks}週`}${live == null ? "" : `・「実売買の記録」: ${live}件`}`);
   } catch (e) {
     console.error(`KPI へ記録できず（成績表は書き出し済み）: ${String((e as Error)?.message ?? e)}`);
   }
