@@ -10,10 +10,12 @@
 
 数え方（トークン＝松野さんの TODOIST_API_TOKEN_OWNER。全プロジェクトを見られる）:
   残り   … 開いているタスク（サブタスク含む）。今日の値は API の実数。過去の日は「今の実数 − その後の新規 ＋ その後の処置」で
-           さかのぼって埋める（backfilled。タスクのプロジェクト間の移動は反映されない近似）。一度「実数で観測した日」は上書きしない
+           さかのぼった「その日の終わり」の値（タスクのプロジェクト間の移動は反映されない近似）。朝に見た実数は observed_remaining に残す
+           （朝5時台の実数は前の日の終わりの値と同じ物なので、その日の残りとして残すと1日ずれる）。今日の行は途中の値（partial）
   新規   … activity の added（その日に入った数）
+  戻し   … uncompleted（完了から開き直した数）。残りの増減＝新規 ＋ 戻し − 処置
   処置   … completed（完了）と deleted（削除）を分ける。誰が閉じたか＝
-           owner（松野さん本人の画面・アプリ）／ai_owner（松野さんのトークンで動くスクリプト＝client が python・curl 等）／ai_jarvis（Jarvis 分身のトークン）
+           owner（松野さん本人の画面・アプリ＝client が Todoist の公式アプリ）／ai_owner（松野さんの権限で動くスクリプトと AI の連携アプリ）／ai_jarvis（Jarvis 分身のトークン）
   期日切れ … 期日が今日（JST）より前の開いているタスク。30日動きなし … updated_at が30日より前（今日の値だけ。過去は取れないので null）
 公開リポなので、タスクの題名・説明・人名・物件名・金額は読んでも保存しない（数とプロジェクト名だけ）。読めない時は error に理由を書き、0 と偽らない。
 """
@@ -37,8 +39,9 @@ DAYS = 30
 STALE_DAYS = 30
 API = "https://api.todoist.com/api/v1"
 EVENT_TYPES = ("added", "completed", "deleted", "uncompleted")
-# 松野さんのトークンでも、人の画面ではなくスクリプトから来た印（activity の extra_data.client）
-SCRIPT_CLIENT = re.compile(r"python|urllib|requests|curl|node|axios|httpx|go-http|java|okhttp|claude|codex|jarvis|bot", re.I)
+# 本人の画面・アプリの印（activity の extra_data.client。例「Todoist v12294 (macOS)」）。
+# スクリプトや AI の連携アプリは名前が増えていくので、そちらを並べずに公式アプリの側で見分ける
+OWNER_CLIENT = re.compile(r"^\s*todoist\b", re.I)
 
 Getter = Callable[[str], Any]
 
@@ -80,11 +83,11 @@ def day_list(now: datetime, n: int = DAYS) -> list[str]:
 
 
 def who_closed(ev: dict[str, Any], owner_uid: str) -> str:
-    """owner / ai_owner / ai_jarvis。誰か分からない時は owner に寄せず ai_owner とも言わず、client が無ければ owner（画面）扱い。"""
+    """owner / ai_owner / ai_jarvis。client が無い時だけ owner（画面）扱い。"""
     if str(ev.get("initiator_id") or "") != owner_uid:
         return "ai_jarvis"
     client = str((ev.get("extra_data") or {}).get("client") or "")
-    return "ai_owner" if SCRIPT_CLIENT.search(client) else "owner"
+    return "owner" if not client.strip() or OWNER_CLIENT.search(client) else "ai_owner"
 
 
 def fetch_events(get: Getter, since_day: str) -> list[dict[str, Any]]:
@@ -150,6 +153,8 @@ def build(now: datetime, tasks: list[dict[str, Any]], projects: dict[str, str], 
         run_by = {k: v for k, v in run_by.items() if v}
     for r in rows:
         r["observed"] = r["day"] == today
+        r["partial"] = r["day"] == today  # 今日はまだ途中（朝の集計の時点まで）
+        r["observed_remaining"] = total if r["day"] == today else None
         r["overdue"] = overdue if r["day"] == today else None
         r["stale30"] = stale if r["day"] == today else None
     return {"generated_at": now.isoformat(timespec="seconds"), "days": [days[0], today], "rows": rows,
@@ -175,14 +180,19 @@ def collect(now: datetime, get: Getter | None = None) -> dict[str, Any]:
 
 
 def merge_observed(rep: dict[str, Any], existing: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """過去の日で、前に実数で観測した値（observed）があればそれを残す（さかのぼり値で上書きしない）。流れ（新規・処置）は毎回 activity から作り直す。"""
+    """過去の日で、前に実数で見た値（observed）があれば observed_remaining・期日切れ・30日動きなしとして残す。
+    残り（remaining）はどの過去の日も「その日の終わり」の値にそろえる。流れ（新規・戻し・処置）と一緒に毎回 activity から作り直す。"""
     out = []
     for r in rep["rows"]:
         old = existing.get(r["day"])
         p = {**r, "observed_at": rep["generated_at"]}
         if old and old.get("observed") and not r["observed"]:
-            for k in ("remaining", "by_project", "overdue", "stale30"):
+            for k in ("overdue", "stale30"):
                 p[k] = old.get(k)
+            if old.get("observed_remaining") is not None:
+                p["observed_remaining"], p["observed_at"] = old["observed_remaining"], old.get("observed_at")
+            else:  # 2026-12-29 より前の形: remaining に見た時の実数が入っていて、見た時刻は残っていない
+                p["observed_remaining"], p["observed_at"] = old.get("remaining"), None
             p["observed"] = True
         p["backfilled"] = not p["observed"]
         out.append(p)
@@ -233,10 +243,11 @@ def brief(rep: dict[str, Any]) -> str:
     n = lambda c: sum(c.values())  # noqa: E731
     w = rows[-7:]
     added7 = sum(r["added"] for r in w)
+    back7 = sum(r["uncompleted"] for r in w)
     done7 = sum(n(r["completed"]) + n(r["deleted"]) for r in w)
-    return (f"- 今日: 残り {t['remaining']}・新規 {t['added']}・完了 {n(t['completed'])}・削除 {n(t['deleted'])}"
+    return (f"- 今日（今まで）: 残り {t['remaining']}・新規 {t['added']}・完了 {n(t['completed'])}・削除 {n(t['deleted'])}"
             f"・期日切れ {t['overdue']}・30日動きなし {t['stale30']}\n"
-            f"- 直近7日: 新規 {added7}・処置 {done7}（新規−処置 {added7 - done7:+d}）")
+            f"- 直近7日: 新規 {added7}・戻し {back7}・処置 {done7}（新規＋戻し−処置 {added7 + back7 - done7:+d}）")
 
 
 def main(argv: list[str] | None = None) -> int:

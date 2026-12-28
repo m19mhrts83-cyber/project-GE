@@ -69,6 +69,7 @@ import {
 } from "@/lib/kpiDecisionVolume";
 import {
   NET_LIMIT_7D,
+  closedRemaining,
   netLine,
   parseTodoistMeta,
   sumTodoist,
@@ -583,7 +584,8 @@ export async function loadKpi() {
   {
     const t = tdv.series[tdv.series.length - 1];
     const age = ageLabel(tdv.meta?.generated_at ?? null, now);
-    const rem = tdv.series.map((x) => (x ? x.remaining : null));
+    const y = tdv.series[tdv.series.length - 2];
+    const flow = (x: TodoistDay) => `新規 ${x.added}${x.uncompleted ? `・戻し ${x.uncompleted}` : ""}・完了 ${sumWho(x.completed)}・削除 ${sumWho(x.deleted)}`;
     const cur = t?.remaining ?? tdv.meta?.today?.remaining ?? null;
     cards.push({
       id: "todoist_counts",
@@ -594,23 +596,23 @@ export async function loadKpi() {
       prev: tdv.series.length > 7 ? (tdv.series[tdv.series.length - 8]?.remaining ?? null) : null,
       unit: "件",
       better: "down",
-      sparkDates: tdv.days.map((d) => d.slice(5).replace("-", "/")),
-      spark: rem,
-      sparkLabel: "残り（日ごと・30日。過去の日はさかのぼり）",
+      sparkDates: tdv.days.slice(0, -1).map((d) => d.slice(5).replace("-", "/")),
+      spark: closedRemaining(tdv.series),
+      sparkLabel: "残り（その日の終わり・昨日まで。さかのぼり）",
       detail: tdv.error
         ? `読めませんでした（${tdv.error.slice(0, 60)}）`
-        : (t ? `今日: 新規 ${t.added}・完了 ${sumWho(t.completed)}・削除 ${sumWho(t.deleted)}・期日切れ ${t.overdue ?? "—"}・30日動きなし ${t.stale30 ?? "—"}。` : "今日の記録なし。") + netLine(tdv.s7, "7日"),
-      target: `仮: 7日で 新規−処置 が ${NET_LIMIT_7D} 以下（残りを増やさない）。線は土曜の KPI 見直しで決める`,
+        : (t ? `${y ? `昨日: ${flow(y)}。` : ""}今日（朝の集計まで）: ${flow(t)}・期日切れ ${t.overdue ?? "—"}・30日動きなし ${t.stale30 ?? "—"}。` : "今日の記録なし。") + netLine(tdv.s7, "7日"),
+      target: `仮: 7日で 新規＋戻し−処置 が ${NET_LIMIT_7D} 以下（残りを増やさない）。線は土曜の KPI 見直しで決める`,
       draft: true,
       state: tdv.error || cur == null ? "unconnected" : "draft",
       issue: tdv.s7 && tdv.s7.net > NET_LIMIT_7D ? `7日で残りが ${tdv.s7.net}件 増えた` : null,
       delta: tdv.s7 ? deltaText(tdv.s7.net, tdv.p7?.net ?? null, "件") : null,
-      deltaLabel: "新規−処置（7日・前の7日比）",
+      deltaLabel: "残り・7日前比",
       freshness: tdv.meta?.generated_at ? `集計 ${age.text}` : "集計なし",
       stale: !tdv.meta?.generated_at || (age.hours ?? 99) > 36,
       source: "metrics kpi_todoist_day／sync_meta kpi_todoist_daily（Mac の scripts/jarvis_kpi_todoist_daily.py・朝の Mac 更新。Todoist API v1 の読み取りだけ）",
       definition:
-        "残り＝開いているタスク（サブタスク含む・全プロジェクト）。今日は API の実数、過去の日は「今の実数 − その後の新規 ＋ その後の処置」でさかのぼった値（プロジェクト間の移動は反映されない近似）。新規＝その日に入った数。処置＝完了と削除を分け、誰が閉じたか（本人の画面・松野さんのトークンのスクリプト・Jarvis 分身のトークン）も分ける。期日切れ＝期日が今日より前。30日動きなし＝最後の更新が30日より前（今日の値だけ）。題名などの中身は保存しない。",
+        "残り＝開いているタスク（サブタスク含む・全プロジェクト）。今日は朝の集計の時点の API の実数、過去の日はその日の終わりの値で「今の実数 − その後の新規・戻し ＋ その後の処置」でさかのぼる（プロジェクト間の移動は反映されない近似）。推移と「続けて悪化」は1日が終わった日だけで見る。新規＝その日に入った数。戻し＝完了から開き直した数。処置＝完了と削除を分け、誰が閉じたか（本人の画面・松野さんの権限のスクリプトと連携アプリ・Jarvis 分身のトークン）も分ける。期日切れ＝期日が今日より前。30日動きなし＝最後の更新が30日より前（今日の値だけ）。題名などの中身は保存しない。",
       href: "/kpi/all#todoist-counts",
     });
   }

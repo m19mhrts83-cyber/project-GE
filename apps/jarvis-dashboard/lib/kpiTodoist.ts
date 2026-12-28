@@ -16,12 +16,16 @@ export type TodoistDay = {
   overdue: number | null;
   stale30: number | null;
   observed?: boolean;
+  /** 今日の行＝朝の集計の時点までの途中の値 */
+  partial?: boolean;
+  /** その日に見た実数（remaining は、過去の日ならその日の終わりの値） */
+  observed_remaining?: number | null;
   backfilled?: boolean;
 };
 
 export const WHO_LABEL: Record<keyof Who, string> = {
   owner: "松野さん本人（画面・アプリ）",
-  ai_owner: "AI（松野さんのトークンのスクリプト）",
+  ai_owner: "AI（松野さんの権限のスクリプト・連携アプリ）",
   ai_jarvis: "AI（Jarvis 分身のトークン）",
 };
 
@@ -36,11 +40,13 @@ export function todoistSeries(rows: { recorded_at: string; payload: TodoistDay |
 export type TodoistSum = {
   days: number;
   added: number;
+  /** 戻し（完了から開き直した数） */
+  reopened: number;
   completed: number;
   deleted: number;
   closed: number;
   byWho: Who;
-  /** 新規 − 処置（＋なら残りが増えた） */
+  /** 新規 ＋ 戻し − 処置（＋なら残りが増えた） */
   net: number;
 };
 
@@ -50,26 +56,36 @@ export function sumTodoist(xs: (TodoistDay | null)[]): TodoistSum | null {
   if (!got.length) return null;
   const byWho: Who = { owner: 0, ai_owner: 0, ai_jarvis: 0 };
   let added = 0;
+  let reopened = 0;
   let completed = 0;
   let deleted = 0;
   for (const x of got) {
     added += x.added;
+    reopened += x.uncompleted ?? 0;
     completed += sumWho(x.completed);
     deleted += sumWho(x.deleted);
     for (const k of Object.keys(byWho) as (keyof Who)[]) byWho[k] += x.completed[k] + x.deleted[k];
   }
   const closed = completed + deleted;
-  return { days: got.length, added, completed, deleted, closed, byWho, net: added - closed };
+  return { days: got.length, added, reopened, completed, deleted, closed, byWho, net: added + reopened - closed };
 }
 
-/** 「新規 − 処置」を1行で。残りが増えたか減ったか */
+/** 「新規 ＋ 戻し − 処置」を1行で（戻しが無ければ省く）。残りが増えたか減ったか */
 export function netLine(s: TodoistSum | null, label: string): string {
   if (!s) return `${label}: 記録なし`;
   const dir = s.net > 0 ? `残りが ${s.net}件 増えた` : s.net < 0 ? `残りが ${-s.net}件 減った` : "残りは増減なし";
-  return `${label}: 新規 ${s.added} − 処置 ${s.closed} ＝ ${s.net > 0 ? "+" : ""}${s.net}（${dir}）`;
+  return `${label}: 新規 ${s.added}${s.reopened ? ` ＋ 戻し ${s.reopened}` : ""} − 処置 ${s.closed} ＝ ${s.net > 0 ? "+" : ""}${s.net}（${dir}）`;
 }
 
-/** 仮の線（土曜の KPI 見直しで松野さんが決める）: 7日で新規−処置が 0 以下（増えない） */
+/**
+ * 推移と「N回続けて悪化」に使う残り。1日が終わった日だけ（最後の日＝今日と、途中のままの行は null）。
+ * 朝5時台の「今日」は前の日の終わりとほぼ同じ値なので、点に入れると連続の数が毎朝途切れる。
+ */
+export function closedRemaining(series: (TodoistDay | null)[]): (number | null)[] {
+  return series.slice(0, -1).map((x) => (x && !x.partial ? x.remaining : null));
+}
+
+/** 仮の線（土曜の KPI 見直しで松野さんが決める）: 7日で新規＋戻し−処置が 0 以下（増えない） */
 export const NET_LIMIT_7D = 0;
 
 export type TodoistMeta = {

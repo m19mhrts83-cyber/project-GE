@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { todoistSeries, sumTodoist, netLine, sumWho, parseTodoistMeta, latestOverdue, latestRemaining, overdueWeekly, alignOpenNow } from '../lib/kpiTodoist.ts';
+import { todoistSeries, sumTodoist, closedRemaining, netLine, sumWho, parseTodoistMeta, latestOverdue, latestRemaining, overdueWeekly, alignOpenNow } from '../lib/kpiTodoist.ts';
 
 const w = (o = 0, a = 0, j = 0) => ({ owner: o, ai_owner: a, ai_jarvis: j });
 const day = (d, added, comp, del = w(), remaining = 100) => ({ day: d, remaining, added, completed: comp, deleted: del, overdue: null, stale30: null });
@@ -29,6 +29,19 @@ test('届いた日が無ければ null・1行の文', () => {
   assert.match(netLine(sumTodoist([day('a', 2, w(5))]), '7日'), /3件 減った/);
   assert.match(netLine(sumTodoist([day('a', 5, w(2))]), '7日'), /\+3.*3件 増えた/);
   assert.match(netLine(sumTodoist([day('a', 2, w(2))]), '7日'), /増減なし/);
+});
+
+test('戻し（完了から開き直した物）も増えた数に入れる', () => {
+  const s = sumTodoist([{ ...day('a', 19, w(16)), uncompleted: 3 }]);
+  assert.equal(s.reopened, 3);
+  assert.equal(s.net, 6);
+  assert.match(netLine(s, '7日'), /新規 19 ＋ 戻し 3 − 処置 16 ＝ \+6.*6件 増えた/);
+});
+
+test('推移の残りは1日が終わった日だけ（朝の時点の今日・途中のままの行は入れない）', () => {
+  const s = [day('a', 0, w(), w(), 178), day('b', 0, w(), w(), 184), null, { ...day('c', 0, w(), w(), 184), partial: true }, { ...day('d', 0, w(), w(), 185), partial: true }];
+  assert.deepEqual(closedRemaining(s), [178, 184, null, null]);
+  assert.deepEqual(closedRemaining([]), []);
 });
 
 test('meta は壊れた文字列でも落ちない', () => {
