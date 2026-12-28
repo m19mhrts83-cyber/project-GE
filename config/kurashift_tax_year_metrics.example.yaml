@@ -1,0 +1,27 @@
+# KPI カタログの書き方の見本（数字はすべて架空）。
+# 読む所: scripts/jarvis_kurashift_tax.py --import-metrics-catalog／--ingest-filed-returns
+# 場所は --catalog か KURASHIFT_TAX_CATALOG で指定する。source_pdf は税フォルダからの相対パス
+version: 1
+
+personal:   # 暦年
+  - fiscal_year: 2025
+    filing_status: filed          # draft | filed | amended | unknown
+    taxable_income_jpy: 1000000
+    income_tax_jpy: 50000
+    refund_or_pay: refund         # refund | pay | zero
+    note: 見本
+    payload:
+      re_income_jpy: 100000       # 第一表の不動産所得
+      re_revenue_jpy: 500000      # 収支内訳書の収入金額
+      source_pdf: "2025年度/確定申告書.pdf"
+
+corporate:  # 5月期
+  - fiscal_year: 2026
+    filing_status: filed
+    filed_on: "2026-07-31"
+    revenue_jpy: 1000000
+    ordinary_income_jpy: 100000
+    corporate_tax_jpy: 0
+    tax_payable_jpy: 70000
+    payload:
+      source_pdf: "税理士法人/決算/申告書.pdf"
