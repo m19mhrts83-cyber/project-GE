@@ -1,9 +1,32 @@
 #!/usr/bin/env python3
-"""スマートホーム手順書のデザイン・トーンを踏襲した入居者向けスマートロック手順書を生成する。"""
+"""スマートホーム手順書のデザイン・トーンを踏襲した入居者向けスマートロック手順書（PPTX）を生成する。
+
+入力（置き場フォルダの中）:
+  スマートホーム手順書【入居者向け】.pptx … ひな形（23枚以上。読むだけで変えない）
+  _sesami_assets/                         … 製品画像。無いものは公式ストアから取る（--no-download で止める）
+出力:
+  スマートロック手順書【入居者向け】.pptx … 同じ置き場。既にある時は --overwrite が無ければ止まる
+
+置き場の決め方（上が優先）:
+  --dir → SESAME_MANUAL_DIR → JARVIS_ONEDRIVE_ROOT の下の従来の場所 → $HOME の OneDrive の従来の場所
+
+必要なもの:
+  python-pptx（pip install python-pptx）。PowerPoint・画面・ロック解除は要らない
+  OWNER_NAME … 「お問い合わせ」に載せる大家の呼び名
+  携帯番号   … config/owner_contact.private.json（見本 config/owner_contact.private.example.json）
+  変数は環境変数か .env.jarvis_private から読む（見本 config/personal.example.env）。無ければ書き出さずに止まる
+
+実行例:
+  python3 scripts/build_sesame_tenant_manual_pptx.py --dry-run
+  python3 scripts/build_sesame_tenant_manual_pptx.py --out /tmp/sesame.pptx --no-download
+  python3 scripts/build_sesame_tenant_manual_pptx.py --dir ~/manual --overwrite
+
+終了コード: 0=できた / 1=ひな形・画像が無い、出力が既にある / 2=設定が無い
+"""
 from __future__ import annotations
 
+import argparse
 import copy
-import shutil
 import sys
 import urllib.request
 from pathlib import Path
@@ -13,14 +36,18 @@ from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jarvis_private_config as private_config  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
 
-BASE_DIR = Path(
-    "/Users/matsunomasaharu2/Library/CloudStorage/OneDrive-個人用/215_神・大家さん倶楽部/"
-    "20_【空室対策】【修繕】【売却】/21_【空室対策】募集,ステージング,物件管理"
+TEMPLATE_NAME = "スマートホーム手順書【入居者向け】.pptx"
+OUT_NAME = "スマートロック手順書【入居者向け】.pptx"
+ASSETS_NAME = "_sesami_assets"
+DIR_ENV = "SESAME_MANUAL_DIR"
+ONEDRIVE_ROOT_ENV = "JARVIS_ONEDRIVE_ROOT"
+# OneDrive の根から見た従来の置き場
+DEFAULT_REL = Path(
+    "215_神・大家さん倶楽部/20_【空室対策】【修繕】【売却】/"
+    "21_【空室対策】募集,ステージング,物件管理/4.セサミ_スマートロック"
 )
-TEMPLATE = BASE_DIR / "スマートホーム手順書【入居者向け】.pptx"
-OUT = BASE_DIR / "スマートロック手順書【入居者向け】.pptx"
-ASSETS_DIR = BASE_DIR / "_sesami_assets"
 
 # CANDY HOUSE 公式ストア（Shopify）の製品画像
 ASSET_URLS: dict[str, str] = {
@@ -86,14 +113,22 @@ def delete_slide(prs: Presentation, index: int) -> None:
     del prs.slides._sldIdLst[index]
 
 
-def ensure_assets() -> None:
-    ASSETS_DIR.mkdir(exist_ok=True)
-    for name, url in ASSET_URLS.items():
-        path = ASSETS_DIR / name
-        if path.exists() and path.stat().st_size > 1000:
-            continue
-        data = urllib.request.urlopen(url, timeout=60).read()
-        path.write_bytes(data)
+def missing_assets(assets_dir: Path) -> list[str]:
+    """まだ無い画像の名前。1000 バイト以下は取り損ねとみなす。"""
+    paths = {name: assets_dir / name for name in ASSET_URLS}
+    return [n for n, p in paths.items() if not (p.exists() and p.stat().st_size > 1000)]
+
+
+def ensure_assets(assets_dir: Path, download: bool = True) -> None:
+    missing = missing_assets(assets_dir)
+    if not missing:
+        return
+    if not download:
+        raise SystemExit(f"画像がありません: {', '.join(missing)}（置き場: {assets_dir}）")
+    assets_dir.mkdir(exist_ok=True)
+    for name in missing:
+        data = urllib.request.urlopen(ASSET_URLS[name], timeout=60).read()
+        (assets_dir / name).write_bytes(data)
 
 
 def picture_shapes(slide):
@@ -118,7 +153,7 @@ def swap_pictures(slide, image_paths: list[Path]) -> None:
         slide.shapes.add_picture(str(path), box[0], box[1], width=box[2], height=box[3])
 
 
-def patch_diagram_pictures(slide) -> None:
+def patch_diagram_pictures(slide, assets_dir: Path) -> None:
     large = [s for s in picture_shapes(slide) if s.width >= 2000000 and s.height >= 2000000]
     boxes = sorted(
         [(s.left, s.top, s.width, s.height) for s in large],
@@ -127,7 +162,7 @@ def patch_diagram_pictures(slide) -> None:
     sp_tree = slide.shapes._spTree
     for shape in picture_shapes(slide):
         sp_tree.remove(shape._element)
-    paths = [ASSETS_DIR / "sesame_touch2_main.png", ASSETS_DIR / "sesame5_main.png"]
+    paths = [assets_dir / "sesame_touch2_main.png", assets_dir / "sesame5_main.png"]
     for box, path in zip(boxes[: len(paths)], paths):
         slide.shapes.add_picture(str(path), box[0], box[1], width=box[2], height=box[3])
 
@@ -211,7 +246,7 @@ def text_shapes(slide):
     return [s for s in slide.shapes if s.has_text_frame]
 
 
-def patch_intro_slides(prs: Presentation) -> None:
+def patch_intro_slides(prs: Presentation, assets_dir: Path) -> None:
     s1 = prs.slides[IDX_TITLE]
     set_single_line(s1.shapes[1], "スマートロックのつくりかた")
     set_single_line(s1.shapes[2], "※鍵の設定は、入居日に大家（オーナー）と一緒に行ってください。")
@@ -237,7 +272,7 @@ def patch_intro_slides(prs: Presentation) -> None:
     s3 = prs.slides[IDX_DEVICE_A]
     swap_pictures(
         s3,
-        [ASSETS_DIR / "sesame5_lifestyle.png", ASSETS_DIR / "sesame5_app.png"],
+        [assets_dir / "sesame5_lifestyle.png", assets_dir / "sesame5_app.png"],
     )
     ts3 = text_shapes(s3)
     set_single_line(ts3[0], "SESAME 5")
@@ -251,7 +286,7 @@ def patch_intro_slides(prs: Presentation) -> None:
     )
 
     s4 = prs.slides[IDX_DEVICE_B]
-    swap_pictures(s4, [ASSETS_DIR / "sesame_touch2_hero.png"])
+    swap_pictures(s4, [assets_dir / "sesame_touch2_hero.png"])
     ts4 = text_shapes(s4)
     set_single_line(ts4[0], "SESAMEタッチ2")
     set_shape_lines(
@@ -264,7 +299,7 @@ def patch_intro_slides(prs: Presentation) -> None:
     )
 
     s5 = prs.slides[IDX_DIAGRAM]
-    patch_diagram_pictures(s5)
+    patch_diagram_pictures(s5, assets_dir)
     title5 = next((s for s in text_shapes(s5) if "仕組み" in s.text_frame.text or "スマート" in s.text_frame.text), text_shapes(s5)[0])
     set_single_line(title5, "つまり、スマートロックの仕組みはこういうこと！")
     replacements = [
@@ -294,7 +329,9 @@ def patch_intro_slides(prs: Presentation) -> None:
     set_single_line(s6.shapes[0], "入居者さまの準備のしかた")
 
 
-def build_content_slides(prs: Presentation, tpl: dict[str, int]) -> None:
+def build_content_slides(
+    prs: Presentation, tpl: dict[str, int], owner_name: str, owner_mobile: str
+) -> None:
     list_slide(
         prs,
         tpl,
@@ -500,8 +537,8 @@ def build_content_slides(prs: Presentation, tpl: dict[str, int]) -> None:
         [
             [
                 "大家（オーナー）",
-                "松野",
-                private_config.owner_mobile(),
+                owner_name,
+                owner_mobile,
             ],
             [
                 "セサミサポート",
@@ -517,23 +554,79 @@ def build_content_slides(prs: Presentation, tpl: dict[str, int]) -> None:
     )
 
 
-def main() -> None:
-    if not TEMPLATE.exists():
-        raise SystemExit(f"Template not found: {TEMPLATE}")
+def manual_dir(cli_dir: str = "") -> Path:
+    """置き場: --dir → SESAME_MANUAL_DIR → OneDrive の根（変数か $HOME）の下の従来の場所。"""
+    explicit = cli_dir or personal_value(DIR_ENV)
+    if explicit:
+        return Path(explicit).expanduser()
+    root = personal_value(ONEDRIVE_ROOT_ENV)
+    base = Path(root).expanduser() if root else (
+        Path.home() / "Library" / "CloudStorage" / "OneDrive-個人用"
+    )
+    return base / DEFAULT_REL
 
-    private_config.owner_mobile()  # 読めなければ、出力ファイルを書き換える前に止まる
-    ensure_assets()
-    shutil.copy2(TEMPLATE, OUT)
-    prs = Presentation(str(OUT))
 
-    patch_intro_slides(prs)
+def owner_contact() -> tuple[str, str]:
+    """手順書に載せる大家の呼び名と携帯番号。どちらか欠けたら止める。"""
+    name = personal_value("OWNER_NAME").strip()
+    if not name:
+        raise private_config.PrivateConfigError(
+            "OWNER_NAME がありません（見本: config/personal.example.env）"
+        )
+    return name, private_config.owner_mobile()
+
+
+def build(template: Path, assets_dir: Path, out: Path, owner_name: str, owner_mobile: str) -> int:
+    """ひな形から手順書を作って out へ保存し、枚数を返す。"""
+    prs = Presentation(str(template))
+    patch_intro_slides(prs, assets_dir)
     tpl = prep_templates(prs)
-    build_content_slides(prs, tpl)
+    build_content_slides(prs, tpl, owner_name, owner_mobile)
     cleanup_templates(prs, tpl)
+    prs.save(str(out))
+    return len(prs.slides)
 
-    prs.save(str(OUT))
-    print(f"Wrote: {OUT} ({len(prs.slides)} slides)")
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description="入居者向けスマートロック手順書（PPTX）を作る")
+    ap.add_argument("--dir", default="", help=f"ひな形と画像の置き場（無ければ {DIR_ENV}）")
+    ap.add_argument("--out", default="", help="出力先の PPTX（無ければ置き場の中）")
+    ap.add_argument("--overwrite", action="store_true", help="出力が既にあっても上書きする")
+    ap.add_argument("--no-download", action="store_true", help="画像を取りに行かず、無ければ止まる")
+    ap.add_argument("--dry-run", action="store_true", help="場所と設定を確かめるだけで、何も書かない")
+    return ap.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    base = manual_dir(args.dir)
+    template = base / TEMPLATE_NAME
+    assets_dir = base / ASSETS_NAME
+    out = Path(args.out).expanduser() if args.out else base / OUT_NAME
+
+    if not template.exists():
+        raise SystemExit(f"Template not found: {template}")
+    if out.exists() and out.samefile(template):
+        raise SystemExit("出力先がひな形と同じです。--out を変えてください")
+    try:
+        owner_name, owner_mobile = owner_contact()  # 読めなければ、何も書かないうちに止まる
+    except private_config.PrivateConfigError as e:
+        print(f"設定エラー: {e}", file=sys.stderr)
+        return private_config.EXIT_CODE
+
+    if args.dry_run:
+        print(f"ひな形: {template}")
+        print(f"出力先: {out}（{'既にある' if out.exists() else '新規'}）")
+        print(f"足りない画像: {', '.join(missing_assets(assets_dir)) or 'なし'}")
+        return 0
+    if out.exists() and not args.overwrite:
+        raise SystemExit(f"出力が既にあります（上書きは --overwrite）: {out}")
+
+    ensure_assets(assets_dir, download=not args.no_download)
+    count = build(template, assets_dir, out, owner_name, owner_mobile)
+    print(f"Wrote: {out} ({count} slides)")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
