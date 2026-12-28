@@ -255,7 +255,7 @@ npx vercel --prod
 - 既存の置き場を読むだけ: owner_decisions・integrity_checks・metrics（agent_weekly_activity・cashflow）・sync_meta.ai_usage_now・voice_corrections・`data/agentTeamChanges.json`
 - Mac が写す物（朝の Mac 更新・毎日 12:00 の Zaim CSV 取込みの後）:
   - `scripts/jarvis_zaim_link_kpi.py --push` → sync_meta `kpi_zaim_link`（口座ごとの詳細・ログイン後だけ）＋ metrics `kpi_zaim_link_ok_ratio`（毎日の推移・件数だけ）
-  - `scripts/jarvis_kpi_mac_push.py --push` → sync_meta `kpi_mac_sources`（LINE 本文取得率・大きなプロジェクトの進捗）＋ metrics `kpi_line_textual_rate`
+  - `scripts/jarvis_kpi_mac_push.py --push` → sync_meta `kpi_mac_sources`（LINE 本文取得率・大きなプロジェクトの進捗・話者判定の迷いの件数）＋ metrics `kpi_line_textual_rate`
   - `scripts/jarvis_kpi_work_flow.py --push` → metrics `kpi_flow_week`（entity=orca／todoist・週頭ごとにイン・アウト（済み／取りやめ）・残数・ボット別）＋ sync_meta `kpi_work_flow`（集計時刻・読めなかった理由）。Orca の自動実行で毎日1回。Todoist の削除は活動ログが7日ほどしか読めないので、非公開の `.jarvis_state/kpi_work_flow_todoist.json`（ID と日時だけ）に貯める
   - `scripts/jarvis_kpi_decision_volume.py --push` → metrics `kpi_decision_ask_day`（entity=orca・日ごとに Orca アイテムでボットが聞いた数・答えた数（ボタン／文／見送り）・答える前に次の問いが出た数・答えるまでの時間・おすすめ通りの数）＋ sync_meta `kpi_decision_volume`（今の待ち・一番古い待ちの日数・30日のおすすめ通りの率（種類別・ボット別））。朝の Mac 更新（`jarvis_morning_mac_refresh.py`）で毎日。KPI タブの「判断の量」（アイテム580）。問い・答えの文は持たない
   - `scripts/jarvis_kpi_todoist_daily.py --push` → metrics `kpi_todoist_day`（entity=todoist・日ごとに残り（全体とプロジェクト別）・新規・完了／削除（本人／松野さんのトークンのスクリプト／Jarvis 分身のトークン別）・期日切れ・30日動きなし）＋ sync_meta `kpi_todoist_daily`。Todoist API v1 の読み取りだけ。過去の残りは activity からさかのぼり（backfilled）、実数で観測した日は上書きしない。朝の Mac 更新で毎日。KPI タブの「Todoist の件数」（アイテム591）。題名などの中身は持たない

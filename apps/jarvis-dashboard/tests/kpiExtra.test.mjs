@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BACKUP_TARGETS, lineRateCounts, lineRateView, backupStatus, backupHealth, backupWeekly, median, waitStats, waitDays, ageSnapshotDays, buyFunnelFromCounts, weekRangesJst, waitPrev, WAIT_NO_PREV_NOTE, limitHitsWeekly } from '../lib/kpiExtra.ts';
+import { BACKUP_TARGETS, lineRateCounts, lineRateView, backupStatus, backupHealth, backupWeekly, median, waitStats, waitDays, ageSnapshotDays, buyFunnelFromCounts, weekRangesJst, waitPrev, WAIT_NO_PREV_NOTE, limitHitsWeekly, speakerUnsureView } from '../lib/kpiExtra.ts';
 
 const NOW = Date.parse('2026-12-12T12:00:00+09:00');
 const row = (job_id, o = {}) => ({ job_id, day: '2026-12-12', state: 'green', last_result: 'ok', last_run_at: '2026-12-12T03:00:00+09:00', ...o });
@@ -160,3 +160,15 @@ test('週1の1問: 割合と宇宙の一歩の連続', () => {
     assert.deepEqual(turnItems([card], { wait: { n: 1, over3: 0, oldest: 0.7, orca: { items: [] } } }), []);
   });
 }
+
+test('話者判定の迷い率: 直近10本を件数で割り、前の10本がそろうまで比べない', () => {
+  const rec = (i, judged, unsure) => ({ day: `2030-01-${String(i + 1).padStart(2, '0')}`, judged, unsure });
+  assert.equal(speakerUnsureView(null).rate, null);
+  assert.equal(speakerUnsureView({ error: 'x' }).rate, null);
+  const two = speakerUnsureView({ recordings: [rec(0, 100, 50), rec(1, 900, 50)] });
+  assert.deepEqual([two.rate, two.n, two.judged, two.unsure, two.prev, two.lastDay], [10, 2, 1000, 100, null, '2030-01-02']);
+  const many = Array.from({ length: 20 }, (_, i) => rec(i, 100, i < 10 ? 30 : 20));
+  const v = speakerUnsureView({ recordings: many });
+  assert.deepEqual([v.rate, v.prev, v.n, v.each.length], [20, 30, 10, 9]);
+  assert.equal(speakerUnsureView({ recordings: many.slice(1) }).prev, null);
+});

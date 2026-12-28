@@ -48,6 +48,8 @@ import {
   cfGap,
   checkinShares,
   spaceStepStreak,
+  speakerUnsureView,
+  type SpeakerCopy,
 } from "@/lib/kpiExtra";
 import { KEY_BOARD_SYNC_KEY, parseKeyBoard } from "@/lib/kpiKeyBoard";
 import {
@@ -1032,7 +1034,7 @@ export async function loadKpi() {
   const mac = (() => {
     try {
       const v = meta.get("kpi_mac_sources")?.value;
-      return v ? (JSON.parse(v) as { generated_at: string; line?: Record<string, unknown>; projects?: ProjectProgress[]; projects_error?: string; wait?: { orca_days?: number[]; orca_n?: number } }) : null;
+      return v ? (JSON.parse(v) as { generated_at: string; line?: Record<string, unknown>; speaker?: SpeakerCopy; projects?: ProjectProgress[]; projects_error?: string; wait?: { orca_days?: number[]; orca_n?: number } }) : null;
     } catch {
       return null;
     }
@@ -1480,20 +1482,40 @@ export async function loadKpi() {
     });
   }
 
-  /* G. 声紋の話者判定の迷い率 */
-  cards.push({
-    id: "speaker_unsure",
-    name: "声紋の話者判定の迷い率",
-    value: "未接続",
-    target: "下げる（数はアイテム364 の結果を見て決める）",
-    draft: true,
-    state: "unconnected",
-    delta: null,
-    spark: [],
-    freshness: "—",
-    source: "未接続（アイテム364 の話者判定が数字を残すようになったら）",
-    definition: "話者を自動で付けた区間のうち、確からしさが線より低く「迷い」とした区間の割合。",
-  });
+  /* G. 声紋の話者判定の迷い率（アイテム589） */
+  {
+    const sp = mac?.speaker || null;
+    const v = speakerUnsureView(sp);
+    const late = sp?.late ?? 0;
+    cards.push({
+      id: "speaker_unsure",
+      name: "声紋の話者判定の迷い率",
+      value: v.rate == null ? "未接続" : `${v.rate}%`,
+      valueLabel: v.rate == null ? undefined : `直近の録音${v.n}本で迷いとした区間の割合`,
+      num: v.rate,
+      prev: v.prev,
+      deltaLabel: "前の10本比",
+      deltaNote: v.rate != null && v.prev == null ? "前の10本がまだそろっていない" : null,
+      unit: "%",
+      digits: 1,
+      better: "down",
+      detail:
+        v.rate == null
+          ? sp?.error ? "話者判定の記録を読めませんでした（中身は定義の中）" : "Mac からの写しがまだ届いていません（送り方は定義の中）"
+          : `話者を付けた ${v.judged}区間のうち迷い ${v.unsure}区間${late ? `・まだ判定していない録音 ${late}本` : ""}${sp?.not_done ? `・判定できなかった録音 ${sp.not_done}本` : ""}`,
+      target: "下げる（数はアイテム364 の結果を見て決める）",
+      draft: true,
+      state: v.rate == null ? "unconnected" : "draft",
+      delta: v.rate != null && v.prev != null ? deltaText(v.rate, v.prev, "pt", 1) : null,
+      spark: v.each.map((r) => r.rate),
+      sparkDates: v.each.map((r) => r.day.slice(5).replace("-", "/")),
+      sparkLabel: "録音1本ごとの迷い率（古い→新しい）",
+      freshness: v.lastDay ? `${v.lastDay} の録音まで・写し ${formatJstYmdHm(mac?.generated_at)}` : "—",
+      stale: v.rate != null && (late > 0 || (ageLabel(mac?.generated_at, now).hours ?? 99) > 36),
+      source: "話者判定の記録（Mac の ~/.jarvis_state/speaker_id/state.json）→ sync_meta kpi_mac_sources",
+      definition: `話者を自動で付けた区間のうち、確からしさが線より低く「迷い」とした区間の割合。短すぎるなどで判定しなかった区間は分母に入れない。迷いの線は scripts/jarvis_speakly_label.py の既定値（1位と2位の声の差 0.1 未満、または名前を付けた人の声紋との近さ 0.35 未満）で、線を変えると率も動く。12/28 までの記録は割合から件数へ戻したので、1本につき1区間ほどずれることがある。写すのは件数と日付だけ。送り方: Mac の scripts/jarvis_kpi_mac_push.py --push（毎朝）。${sp?.error ? ` 読めなかった理由: ${sp.error.slice(0, 120)}` : ""}`,
+    });
+  }
 
   /* I. 仕事の流れ（Orca のアイテム・Todoist の残タスク／12/9 追加） */
   const flowMeta = (() => {

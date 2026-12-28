@@ -148,12 +148,21 @@ class LabelTest(TmpState):
         self.assertEqual(len(d["questions"]), 1)
         st = sl.stats(3, rl, g)
         self.assertEqual((st["named_pct"], st["unknown_pct"], st["none_pct"]), (33.3, 33.3, 33.3))
+        self.assertEqual((st["judged"], st["unsure"]), (2, 0))
         meta = {"recording_id": "recA", "started": "2030-01-01T20:00:00+09:00", "audio_sec": 65, "processed_at": "x",
                 "events": cal["events"], "calendar_status": "ok", "stats": st}
         md = sl.render_md(meta, rows, rl, g, lambda i: -1.0)
         self.assertIn("**[00:00] 登録者**: こんにちは", md)
         self.assertIn("**[00:02] ？**: はい", md)
         self.assertIn("**[00:04] 知らない声A**:", md)
+
+    def test_recordings_in_top_and_own_folder(self):
+        src = self.st / "src"
+        (src / "recB").mkdir(parents=True)
+        (src / "recC").mkdir()
+        for f in ("recA.opus", "recA.transcript.jsonl", "recB/recB.opus", "recB/recB.transcript.jsonl", "recC/recC.opus"):
+            (src / f).write_text("", encoding="utf-8")
+        self.assertEqual([r[0] for r in sl.recordings(src)], ["recA", "recB"])  # 書き起こしの無い recC は拾わない
 
     def test_out_dir_priority(self):
         self.assertEqual(sl.out_dir(self.st), self.st / "out")
