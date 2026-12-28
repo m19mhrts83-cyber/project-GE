@@ -19,7 +19,7 @@ products:
     kind: connection_state
     file: .jarvis_state/integration_connections.json
     path: google_drive_connector
-    expected_account: admin@livingsupport-matsu.co.jp
+    expected_account: ${FRESHNESS_ADMIN_ACCOUNT_EMAIL}
     max_age_h: 168
     notify: false
     owner: 315 連携健全性点検
@@ -29,7 +29,7 @@ products:
     kind: connection_state
     file: .jarvis_state/integration_connections.json
     path: notebooklm_browser
-    expected_account: admin@livingsupport-matsu.co.jp
+    expected_account: ${FRESHNESS_ADMIN_ACCOUNT_EMAIL}
     max_age_h: 168
     notify: false
     owner: 315 連携健全性点検
@@ -39,7 +39,7 @@ products:
     kind: connection_state
     file: .jarvis_state/integration_connections.json
     path: notebooklm_mcp
-    expected_account: admin@livingsupport-matsu.co.jp
+    expected_account: ${FRESHNESS_ADMIN_ACCOUNT_EMAIL}
     max_age_h: 168
     notify: false
     owner: 315 連携健全性点検
@@ -51,7 +51,7 @@ products:
     source: docs/AIエージェントチーム/CLAUDE.md
     # 差し替え: points_to（正本を置くリポの場所）と mirror（Drive の同期先）は相手の環境に合わせる
     points_to: git-repos/docs/AIエージェントチーム/CLAUDE.md
-    mirror: ~/Library/CloudStorage/GoogleDrive-admin@livingsupport-matsu.co.jp/マイドライブ/★AIエージェントチーム/CLAUDE.md
+    mirror: ~/Library/CloudStorage/GoogleDrive-${FRESHNESS_ADMIN_ACCOUNT_EMAIL}/マイドライブ/★AIエージェントチーム/CLAUDE.md
     owner: 315 連携健全性点検
     action: "unknown は Drive の同期状態を確認。stale は案内の元 _drive/CLAUDE.md の正本パスを確認し、直すなら git 側で直して jarvis_agent_team_status_sync.py で写す"
   - id: openchat_threads

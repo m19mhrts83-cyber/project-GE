@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -129,6 +130,14 @@ class TestEscapedQuery(unittest.TestCase):
 
 
 class TestDestination(unittest.TestCase):
+    def test_gdrive_uses_private_folder_id_and_requires_it(self):
+        cfg = {"destination": {"type": "gdrive_api", "token_path": "/token"}}
+        with mock.patch("jarvis_personal_config.personal_value", return_value="folder-test-id"):
+            self.assertEqual(b.resolve_destination(cfg, {})["folder_id"], "folder-test-id")
+        with mock.patch("jarvis_personal_config.personal_value", return_value=""):
+            with self.assertRaisesRegex(ValueError, "WESTUDY_BACKUP_DRIVE_FOLDER_ID"):
+                b.resolve_destination(cfg, {})
+
     def test_env_override_and_expand(self):
         cfg = {"destination": {"type": "local", "path": "/a"}}
         d = b.resolve_destination(cfg, {"WESTUDY_BACKUP_DEST_PATH": "~/x"})
