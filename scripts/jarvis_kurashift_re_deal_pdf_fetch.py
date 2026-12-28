@@ -96,9 +96,11 @@ def fetch_pdfs_for_deal(
     *,
     dry_run: bool = False,
     pdf_only: bool = True,
+    account: str | None = None,
 ) -> dict[str, Any]:
+    """account: スレッドを実際に読めた箱。分かっている時は渡す（記録から選び直すと違う箱になることがある）。"""
     deal_id = str(deal["id"])
-    acct = account_for_deal_with_sb(sb, deal)
+    acct = account or account_for_deal_with_sb(sb, deal)
     svc = gmail_for_account(acct)
     fields = inquiry_fields(deal)
     thread_id = fields.get("inquiry_thread_id")
