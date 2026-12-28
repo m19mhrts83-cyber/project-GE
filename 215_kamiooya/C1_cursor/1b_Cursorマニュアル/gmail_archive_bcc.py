@@ -49,6 +49,8 @@ def apply_archive_bcc(msg, sender_email: str | None) -> bool:
     sender = next((a.lower() for _, a in getaddresses([sender_email or ""]) if a), "")
     # Estate は本人決定による必須控え。既存の個人名義設定は維持する。
     mandatory = sender == "matsuno.estate@gmail.com"
+    if not mandatory:
+        sender = (sender_email or "").strip().lower()
     if not mandatory and (archive_bcc_disabled() or sender not in archive_bcc_source_accounts()):
         return False
     bcc = DEFAULT_ARCHIVE_BCC if mandatory else archive_bcc_address()
