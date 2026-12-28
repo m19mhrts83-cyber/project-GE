@@ -114,3 +114,15 @@ ID: **616**。リソース・家計室。
 | 2026-10-19 | 新設（設計中）。銀行秘密は持たない |
 | 2026-10-19 | Builder 組織図反映（共有 `uksxiDIzE1AEckKH`）。Drive 旧 `614_Vポイント・テイチャン係` を `_unused_` 退避 |
 | 2026-10-19 | **スキル振分を廃止**。ルール＋CLAUDE.md 本線。他ツール可。送金だけ Jarvis |
+
+## 人に渡す時に変える所
+
+- まだ無い（社員専用の実行コードはなく、`jarvis_adjust_cash_remind.py` は TASK.md にある将来作業）。
+- `scripts/jarvis_card_debit_watch.py` の閾値や対象は環境変数／設定で調整する。個人ごとの値が必要になる場合は、変数名を `config/personal.example.env` に追加し、実値は非公開 env に置く。
+
+## 入れる物の一覧
+
+- Python 3 とリポジトリ共通依存（`scripts/jarvis_card_debit_watch.py` が実行コード。個別の requirements.txt は確認できない）。
+- `config/card_benefit_watch.yaml` と `scripts/jarvis_card_benefit_watch.py`／`scripts/jarvis_card_benefit_monthly.py` は年会費・特典の別の見張り資産。月次起動は `launchd/card_benefit_monthly_runner.sh` と install/uninstall スクリプトがある。
+- 引落情報の収集には Gmail API 認証ファイルが必要（`jarvis_card_debit_watch.py` が `215_kamiooya/.../1b_Cursorマニュアル` の token ファイルを読む）。取得・配置手順の専用資料は未確認。
+- 寄せリマインド本体 `jarvis_adjust_cash_remind.py`、専用 GHA、専用 launchd はまだ無い。社員フォルダの `.env.example` に記載された Webhook 設定だけで実行できる本体は確認できない。

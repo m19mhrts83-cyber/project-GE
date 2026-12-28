@@ -5,10 +5,10 @@ Zaim 再接続オーケストレーション（P1/P2）。
   「再接続して」→ stale 口座の連携更新 →（任意）CSV → bank_sync_check →（任意）Todoist
 
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_reconnect.py --dry-run
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_reconnect.py --from-stale
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_reconnect.py --from-stale --with-csv --notify
-  /Users/matsunomasaharu2/selenium_env/venv/bin/python scripts/jarvis_zaim_reconnect.py --from-stale --try-otp
+  ~/selenium_env/venv/bin/python scripts/jarvis_zaim_reconnect.py --dry-run
+  ~/selenium_env/venv/bin/python scripts/jarvis_zaim_reconnect.py --from-stale
+  ~/selenium_env/venv/bin/python scripts/jarvis_zaim_reconnect.py --from-stale --with-csv --notify
+  ~/selenium_env/venv/bin/python scripts/jarvis_zaim_reconnect.py --from-stale --try-otp
 
 OTP 値は標準出力に出さない。--try-otp は manual に渡し、画面へ半自動入力する。
 （2026-12-06 アイテム321 P0）--try-otp の事前確認ではコードを取らない。chat.db を開けるか等の

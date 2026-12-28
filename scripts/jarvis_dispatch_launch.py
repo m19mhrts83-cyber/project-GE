@@ -37,14 +37,16 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from jarvis_personal_config import personal_value
+
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "scripts"
 QUEUE_DIR = REPO / ".jarvis_state" / "dispatch_queue"
 STATE_PATH = REPO / ".jarvis_state" / "dispatch_launch.json"
 WORKTREES = REPO / ".jarvis_state" / "dispatch_worktrees"
-CONSULT_CHANNEL = os.environ.get("JARVIS_SLACK_CONSULT_CHANNEL", "C0C7R0UF3MM")
-OWNER_USER = os.environ.get("JARVIS_OWNER_SLACK_USER", "U0C7X79N4P7")
+CONSULT_CHANNEL = (os.environ.get("SLACK_CHANNEL_CONSULT") or personal_value("SLACK_CHANNEL_CONSULT")).strip()
+OWNER_USER = (os.environ.get("SLACK_OWNER_USER_ID") or personal_value("SLACK_OWNER_USER_ID")).strip()
 APPROVE_REACTIONS = {"white_check_mark", "heavy_check_mark", "ballot_box_with_check", "o", "ok"}
 RISK_WORDS = ("送金", "振込", "銀行", "OTP", "対外送信", "返信", "送信", "投稿", "本番", "削除",
               "migration", "マイグレーション", "デプロイ", "課金")
@@ -320,6 +322,12 @@ def run(*, apply: bool) -> int:
         return 0
     if in_quiet_hours():
         print("611 dispatch: quiet hours — skip")
+        return 0
+    missing = [name for name, value in (
+        ("SLACK_CHANNEL_CONSULT", CONSULT_CHANNEL), ("SLACK_OWNER_USER_ID", OWNER_USER),
+    ) if not value]
+    if missing:
+        print(f"611 dispatch: skip; missing required configuration: {', '.join(missing)}", file=sys.stderr)
         return 0
     state = load_json(STATE_PATH, {})
     now = datetime.now(JST)
