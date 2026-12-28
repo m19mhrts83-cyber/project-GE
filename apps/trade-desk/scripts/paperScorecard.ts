@@ -5,21 +5,37 @@
  *   cd apps/trade-desk && npx --yes tsx scripts/paperScorecard.ts [--from YYYY-MM-DD] [--out DIR] [--stdout] [--no-kpi]
  *
  * 出力: ~/.jarvis_reports/paper_scorecard/YYYYMMDD.md と .json（資金・金額は載せない）
- * 書き出しのあと、🟢の数だけを KPI の設定行（measurements.green_signals）へ書く。
+ * 書き出しのあと、🟢の数と「すべて🟢が続いた週」を KPI の設定行（measurements.green_signals / green_weeks）へ書く。
+ * 続いた週は、上の出力フォルダにたまった毎週の .json から数える（--out の時も数える元は同じ）。
  * --stdout・--from（期間を変えた試し）・--no-kpi の時は書かない。書けなくても成績表は残り、KPI は8日で🔴になる。
  * 必要な環境変数: JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY（値は出力しない）
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { loadScorecard, jstToday, type SbLike } from "../lib/paperScorecardLoad";
 import { renderMarkdown } from "../lib/paperScorecard";
-import { KPI_SOURCE, recordGreenSignals, type SettingsStore } from "../lib/paperScorecardKpi";
+import { KPI_SOURCE, countGreenWeeks, recordGreenSignals, type SettingsStore, type WeekCard } from "../lib/paperScorecardKpi";
 
 function arg(name: string): string | null {
   const i = process.argv.indexOf(name);
   return i >= 0 ? (process.argv[i + 1] ?? null) : null;
+}
+
+const HISTORY_DIR = join(homedir(), ".jarvis_reports", "paper_scorecard");
+
+/** 毎週の成績表（YYYYMMDD.json）。1枚でも読めなければ投げる（途切れたと数え間違えない） */
+function readHistory(): WeekCard[] {
+  if (!existsSync(HISTORY_DIR)) return [];
+  return readdirSync(HISTORY_DIR)
+    .filter((f) => /^\d{8}\.json$/.test(f))
+    .map((f) => {
+      const c = JSON.parse(readFileSync(join(HISTORY_DIR, f), "utf8")) as WeekCard;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(c.to) || !Number.isInteger(c.greenCount) || !Number.isInteger(c.total))
+        throw new Error(`${f} の形が違う`);
+      return c;
+    });
 }
 
 async function main() {
@@ -54,18 +70,24 @@ async function main() {
     console.log(md);
     return;
   }
-  const dir = arg("--out") ?? join(homedir(), ".jarvis_reports", "paper_scorecard");
+  const dir = arg("--out") ?? HISTORY_DIR;
   mkdirSync(dir, { recursive: true });
   const stem = today.replaceAll("-", "");
   writeFileSync(join(dir, `${stem}.md`), md, "utf8");
   writeFileSync(join(dir, `${stem}.json`), JSON.stringify(sc, null, 2) + "\n", "utf8");
   console.log(`書き出し: ${join(dir, `${stem}.md`)}（${sc.greenCount}/${sc.total} 達成）`);
   if (arg("--from") || process.argv.includes("--no-kpi")) return;
+  let weeks: number | null = null;
   try {
-    const n = await recordGreenSignals(store, sc, new Date().toISOString());
-    console.log(`KPI「成績表の🟢」へ記録: ${n}個`);
+    weeks = countGreenWeeks(readHistory(), sc);
   } catch (e) {
-    console.error(`KPI「成績表の🟢」へ記録できず（成績表は書き出し済み）: ${String((e as Error)?.message ?? e)}`);
+    console.error(`KPI「すべて🟢が続いた週」は数えられず: ${String((e as Error)?.message ?? e)}`);
+  }
+  try {
+    const n = await recordGreenSignals(store, sc, new Date().toISOString(), weeks);
+    console.log(`KPI「成績表の🟢」へ記録: ${n}個${weeks == null ? "" : `・「すべて🟢が続いた週」: ${weeks}週`}`);
+  } catch (e) {
+    console.error(`KPI へ記録できず（成績表は書き出し済み）: ${String((e as Error)?.message ?? e)}`);
   }
 }
 
