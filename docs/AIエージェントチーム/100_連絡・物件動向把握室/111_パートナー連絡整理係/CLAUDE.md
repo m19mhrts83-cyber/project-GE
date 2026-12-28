@@ -127,6 +127,10 @@
 
 ## 人に渡す時に変える所
 
+- やり取り取込・送信（`gmail_to_yoritoori.py`／`yoritoori_send.py`）: `GMAIL_ESTATE_EMAIL` は自分の送信者判定・認可案内・送信時のログインヒント、`GMAIL_ADMIN_EMAIL`・`JARVIS_M19M_ADDRESS` は自分の送信者判定。既存の変数を共用する。
+- 読取は `scripts/jarvis_personal_config.py`。環境変数を優先し、未設定・空なら `JARVIS_ENV_FILE` → リポ直下 → `~/git-repos` の `.env.jarvis_private`。実値の既定は持たない。引き渡し先では非公開の設定に自分の値を入れる。
+- 100室の定時報告（`jarvis_report_quiet_100.py`）: `SLACK_CHANNEL_REPORT` は報告先、`SLACK_CHANNEL_AI_HUB` は連携スレッド先。上と同じ設定読取を使い、投稿条件・本文・件数上限は従来どおり。
+
 書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`・GHA Secret）。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env) の「100室」の段。
 
 - 変数 `GMAIL_ADMIN_TOKEN_PATH` … 相手の管理者 Gmail の OAuth トークンの置き場（未設定だとコード既定のファイル名を読む。下の「定数」参照）
@@ -147,6 +151,9 @@
 - 未確認: 連絡先一覧.yaml の項目の全部（相手向けの空の見本は未作成）
 
 ## 入れる物の一覧
+
+- 対象の Gmail スクリプトと同じリポの `scripts/jarvis_personal_config.py`（標準ライブラリのみ）。Gmail 側の追加依存は `215_kamiooya/C1_cursor/1b_Cursorマニュアル/requirements_gmail.txt`。
+- 非公開設定: 上記の環境変数。`config/personal.example.env` は名前と用途の見本で、値は空。Mac では `~/git-repos/.env.jarvis_private` も読める。送信の前には従来の人の了承が必要。
 
 - Python 3.11（GHA）／Mac は `~/selenium_env/venv` の Python。足す物: `google-api-python-client`・`google-auth-httplib2`・`google-auth-oauthlib`・`supabase`・`pyyaml`・`requests`・`msal`（GHA の pip 行と同じ）。GHA は二重実行の見張り `_kick-guard.yml` も使う
 - Google の認可: 管理者 Gmail の OAuth（GHA は Secret `GMAIL_CREDENTIALS_B64`・`GMAIL_ADMIN_TOKEN_B64`。中身の型は書かない・取り直し・点検は `docs/運用コマンド一覧.md` の「Gmail token ヘルス」）
