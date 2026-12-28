@@ -186,7 +186,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 - 7指標（期間・件数／損益（日経平均連動ETF 1321 比）／最大の下げ幅／損益比／規律／答え合わせ14日後／週の振り返り）に🟢🟡🔴⚪。⚪は未集計・未取得（不合格ではない）。
 - 合格線は `apps/trade-desk/config/paper_scorecard.json` の1か所。松野さんが決めたらここだけ直す。
 - 週の振り返りは、人の記録（`trade_reviews.user_comment` あり、または `payload.review_kind = "paper_weekly"`）だけ数える。資産の週次レビュー行（自動）は数えない。
-- 土曜の振り返り用の書き出し（読み取りだけ・資金や金額は載せない）:
+- 土曜の振り返り用の書き出し（売買の表は読み取りだけ・資金や金額は載せない）。書き出しのあと、🟢の数だけを KPI「成績表の🟢」（`/kpi?b=value` の R3）へ書く。KPI へ書きたくない時は `-- --no-kpi`（`--from`・`--stdout` の時も書かない）:
 
 ```bash
 cd ~/git-repos && set -a && source .env.jarvis_private && set +a
