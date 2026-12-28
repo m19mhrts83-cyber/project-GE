@@ -74,7 +74,7 @@ class QuietGraceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory) / "state.json"
             row = self.evaluate(33, 0.01)
-            with mock.patch.object(fw, "STATE", state), mock.patch.object(fw, "evaluate", return_value=[row]), mock.patch.object(fw.subprocess, "run") as run, mock.patch.object(sys, "argv", ["watch", "--dry-run"]), mock.patch.dict(fw.os.environ, {"JARVIS_FRESHNESS_WATCH_DISABLE": "0"}):
+            with mock.patch.object(fw, "STATE", state), mock.patch.object(fw, "evaluate", return_value=[row]), mock.patch.object(fw.subprocess, "run") as run, mock.patch.object(sys, "argv", ["watch", "--dry-run"]), mock.patch.dict(fw.os.environ, {"JARVIS_FRESHNESS_WATCH_DISABLE": "0"}), mock.patch.object(fw, "personal_value", side_effect=lambda name: "test-account"):
                 self.assertEqual(fw.main(), 0)
             run.assert_not_called()
             self.assertFalse(state.exists())

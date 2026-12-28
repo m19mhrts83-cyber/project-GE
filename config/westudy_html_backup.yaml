@@ -11,21 +11,21 @@
 destination:
   # local: 同期フォルダ等のローカルパスへ zip を置く / gdrive_api: Drive API で folder_id へアップロード
   type: local
-  # 置き先: 運営さんの Dropbox 共有フォルダ「01_westudy」（目黒さんから matsuno.estate@gmail.com に共有、2026-10-28）。
+  #   Mac の Dropbox アプリの同期フォルダに書けば、共有フォルダへ上がる。
   #   Mac の Dropbox アプリ（matsuno.estate でサインイン）の同期フォルダに書けば、Dropbox へ上がる。
   #   01_ソースコード/     毎週バックアップを取る仕組み（このプログラム一式。毎回最新に上書き）
   #   02_バックアップデータ/ 毎週の取得結果（zip・summary.json・latest.json）
-  #   動作確認に使った Drive「217_westudyソースコードバックアップ」（admin@livingsupport-matsu.co.jp）は 2026-10-28 の回までで更新を止めた
+  #   動作確認に使った Drive フォルダは 2026-10-28 の回までで更新を止めた。
   path: "~/Library/CloudStorage/Dropbox/01_westudy/02_バックアップデータ"
-  # gdrive_api のとき使う（Drive の 217 フォルダ。subfolder の下に自動作成）
-  folder_id: "1lpkD9i6WITPr4h74doqT8QtKZk5g9cUf"
+  # gdrive_api のとき使う（Drive の 217 フォルダ。subfolder の下に自動作成）。値は Python 側で環境変数から解決
+  folder_id: "${WESTUDY_BACKUP_DEST_FOLDER_ID}"
   subfolder: "02_バックアップデータ"
   # 何回分残すか（毎週 約300MB。0 = すべて残す）。type: local のときだけ効く。
   # 消えたときの備えなので最新1回分で十分（2026-10-28 松野さん）。新しい zip を置き終えてから古い回を消す
   keep_last: 1
   # gdrive_api の OAuth トークン（authorized_user 形式・drive スコープ）。
   # 置き先フォルダに書き込める Google アカウントのものを指定する。
-  # 既存の token_google_workspace_estate.json は matsuno.estate@gmail.com・drive.file のため
+  # 既存の OAuth 認可は drive.file スコープのため、他人所有フォルダには書けない点に注意。
   # 他人所有フォルダには書けない点に注意（運営フォルダ用は別途トークンを作る）。
   token_path: ""
 

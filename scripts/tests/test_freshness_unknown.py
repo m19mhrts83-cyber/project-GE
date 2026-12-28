@@ -14,6 +14,14 @@ import jarvis_freshness_watch as fw
 
 
 class UnknownTests(unittest.TestCase):
+    def test_config_variable_is_resolved_and_missing_name_is_reported(self):
+        with mock.patch.object(fw, "personal_value", return_value="test-account"):
+            self.assertEqual(fw.resolve_config_variables({"mirror": "${FRESHNESS_GUIDE_DRIVE_ACCOUNT}"}),
+                             {"mirror": "test-account"})
+        with mock.patch.object(fw, "personal_value", return_value=""):
+            with self.assertRaisesRegex(ValueError, "FRESHNESS_GUIDE_DRIVE_ACCOUNT"):
+                fw.resolve_config_variables("${FRESHNESS_GUIDE_DRIVE_ACCOUNT}")
+
     def test_mirror_state_persists_without_age_limit(self):
         with tempfile.TemporaryDirectory() as d:
             cfg, state = Path(d) / "config.yaml", Path(d) / "state.json"

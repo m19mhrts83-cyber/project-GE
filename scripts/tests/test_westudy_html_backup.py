@@ -139,6 +139,14 @@ class TestDestination(unittest.TestCase):
         with self.assertRaises(ValueError):
             b.resolve_destination(cfg, {})
 
+    def test_gdrive_folder_variable_is_resolved_and_missing_name_is_reported(self):
+        cfg = {"destination": {"type": "gdrive_api", "folder_id": "${WESTUDY_BACKUP_DEST_FOLDER_ID}",
+                                "token_path": "/tmp/drive-token.json"}}
+        dest = b.resolve_destination(cfg, {"WESTUDY_BACKUP_DEST_FOLDER_ID": "folder-test"})
+        self.assertEqual(dest["folder_id"], "folder-test")
+        with self.assertRaisesRegex(ValueError, "WESTUDY_BACKUP_DEST_FOLDER_ID"):
+            b.resolve_destination(cfg, {})
+
     def test_unknown_type(self):
         with self.assertRaises(ValueError):
             b.resolve_destination({"destination": {"type": "s3"}}, {})

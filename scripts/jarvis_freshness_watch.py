@@ -18,6 +18,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 import unicodedata
@@ -27,12 +28,32 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import yaml
+from jarvis_personal_config import personal_value
 
 REPO = Path(__file__).resolve().parents[1]
 CONFIG = REPO / "config" / "freshness_slo.yaml"
 STATE = REPO / ".jarvis_state" / "freshness_watch.json"
 JST = ZoneInfo("Asia/Tokyo")
 LOG = "📎 315 鮮度監視"
+
+
+def resolve_config_variables(value: Any) -> Any:
+    """Resolve ${NAME} strings from personal config without exposing values."""
+    if isinstance(value, dict):
+        return {key: resolve_config_variables(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [resolve_config_variables(item) for item in value]
+    if not isinstance(value, str):
+        return value
+
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        resolved = personal_value(name).strip()
+        if not resolved:
+            raise ValueError(f"config/freshness_slo.yaml の変数 {name} が未設定です（config/personal.example.env 参照）")
+        return resolved
+
+    return re.sub(r"\$\{([A-Z][A-Z0-9_]*)\}", replace, value)
 
 
 def _parse_ts(v: Any) -> datetime | None:
@@ -206,7 +227,7 @@ def main() -> int:
         print(f"{LOG}: disabled")
         return 0
 
-    cfg = yaml.safe_load(CONFIG.read_text(encoding="utf-8")) or {}
+    cfg = resolve_config_variables(yaml.safe_load(CONFIG.read_text(encoding="utf-8")) or {})
     now = datetime.now(timezone.utc)
     rows = evaluate(cfg, now)
     prev: dict[str, Any] = {}

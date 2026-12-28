@@ -47,6 +47,8 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 from urllib.parse import parse_qsl, unquote, urldefrag, urlencode, urljoin, urlsplit, urlunsplit
 
+from jarvis_personal_config import personal_value
+
 REPO = Path(__file__).resolve().parents[1]
 CONFIG_PATH = REPO / "config" / "westudy_html_backup.yaml"
 LESSON_SCRAPER_DIR = REPO / "ProgramCode" / "alfred_python"
@@ -84,6 +86,12 @@ def resolve_destination(cfg: dict[str, Any], env: dict[str, str] | None = None) 
         v = (env.get(env_key) or "").strip()
         if v:
             dest[key] = v
+    folder_id = str(dest.get("folder_id") or "").strip()
+    if folder_id == "${WESTUDY_BACKUP_DEST_FOLDER_ID}":
+        folder_id = (env.get("WESTUDY_BACKUP_DEST_FOLDER_ID") or "").strip()
+        if not folder_id and env is os.environ:
+            folder_id = personal_value("WESTUDY_BACKUP_DEST_FOLDER_ID").strip()
+        dest["folder_id"] = folder_id
     dest["type"] = (dest.get("type") or "local").strip()
     if dest["type"] not in ("local", "gdrive_api"):
         raise ValueError(f"destination.type は local / gdrive_api のどちらか: {dest['type']}")
@@ -92,8 +100,11 @@ def resolve_destination(cfg: dict[str, Any], env: dict[str, str] | None = None) 
             dest[key] = str(Path(str(dest[key])).expanduser())
     if dest["type"] == "local" and not dest.get("path"):
         raise ValueError("destination.type=local には destination.path が必要です")
-    if dest["type"] == "gdrive_api" and not (dest.get("folder_id") and dest.get("token_path")):
-        raise ValueError("destination.type=gdrive_api には folder_id と token_path が必要です")
+    if dest["type"] == "gdrive_api":
+        if not dest.get("folder_id"):
+            raise ValueError("destination.type=gdrive_api には WESTUDY_BACKUP_DEST_FOLDER_ID が必要です（config/personal.example.env 参照）")
+        if not dest.get("token_path"):
+            raise ValueError("destination.type=gdrive_api には WESTUDY_BACKUP_GDRIVE_TOKEN が必要です（config/personal.example.env 参照）")
     return dest
 
 
