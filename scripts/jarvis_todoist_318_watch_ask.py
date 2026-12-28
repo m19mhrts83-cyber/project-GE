@@ -83,6 +83,7 @@ def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
             "bot_code": str(d.get("bot_code") or "318"),
             "sender_bot": str(d.get("sender_bot") or ""),
             "send_within_hours": int(d.get("send_within_hours", 20)),
+            "reply_check_min_hours": int(d.get("reply_check_min_hours", 12)),
             "links_valid_from": str(d.get("links_valid_from") or "").strip(),
         }
     except (TypeError, ValueError, KeyError) as e:

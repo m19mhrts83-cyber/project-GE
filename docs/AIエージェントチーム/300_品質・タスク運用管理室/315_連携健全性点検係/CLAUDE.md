@@ -175,6 +175,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env)）。
 
 - 点検する対象の一覧 … `scripts/jarvis_ops_health_315_sources.py`（Gmail トークン・WeStudy・LINE オープンチャットなど）。相手が使う連携だけに差し替える
+- 鮮度監視 `scripts/jarvis_freshness_watch.py` … `config/freshness_slo.yaml` の `FRESHNESS_ADMIN_ACCOUNT_EMAIL`（差し替え）を接続確認と Drive 同期パスに使う。環境変数または `.env.jarvis_private` に設定する。未設定なら変数名を表示して停止する
 - 変数 `JARVIS_PYTHON_MAC` … 点検で使う Python（任意。無ければホーム直下 `selenium_env/venv/bin/python`、それも無ければ今の Python）
 - 変数 `JARVIS_GMAIL_TOKEN_HEALTH_DISABLE` … `1` で Gmail トークンの点検を止める
 - 報告先 … 相手の Slack `#ops` の Webhook（値は Secret）

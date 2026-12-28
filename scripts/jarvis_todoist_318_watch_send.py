@@ -5,7 +5,8 @@
 `orca slack post` はボットのチャット・automation の回からしか打てない（launchd からは送れない）ので2段にする:
   1. 毎朝 10:30 の 318（launchd・AI なし）が問いのカードを .jarvis_state/todoist_318/watch_outbox.json に置く
   2. ラス隊長の Orca 定時がこのスクリプトを呼ぶ:
-       check   … 未送信の問いか、返信を確認する投稿があれば exit 0。両方無ければ exit 1
+       check   … 未送信の問いがあるか、返信の確認が前回から reply_check_min_hours 以上あいていれば exit 0。
+                 どちらも無ければ exit 1（AI を起こさない。10分おきに毎回起きて週100回になっていた・2026-12-26 314）
        send    … 1件ずつ `orca slack post user:<松野さん> --card-file …` で送り、watch_sent.json に印を付ける
        replies … 送った問いのスレッドを `orca slack read <ref>` で読み、番号・言葉の返事（Watch の声も）を
                  ボタンと同じ表 watch_ask_picks に入れる（送信見送り中・週次移行後も、未回答の問いを読む）
@@ -40,6 +41,9 @@ import jarvis_todoist_318_watch_ask as wa  # noqa: E402
 
 JST = timezone(timedelta(hours=9))
 DEFAULT_STATE = HERE.parent / ".jarvis_state"
+
+
+REPLIES_CHECKED_NAME = "replies_checked.json"  # 返事を最後に読みに行った時刻（cmd_replies が書く）
 
 
 def _now() -> datetime:
@@ -290,6 +294,21 @@ def orca_read(ref: str) -> tuple[int, str]:
     return r.returncode, (r.stdout if r.returncode == 0 else (r.stderr or "").strip()[:200])
 
 
+def replies_due(state_dir: Path, now: datetime, min_hours: int) -> bool:
+    """前に返事を読みに行ってから min_hours 以上たったか。印が無い・読めない時は読みに行く。"""
+    mark = wa.read_json(state_dir / "todoist_318" / REPLIES_CHECKED_NAME, {})
+    try:
+        return now - datetime.fromisoformat(str(mark.get("at"))) >= timedelta(hours=min_hours)
+    except (AttributeError, TypeError, ValueError):
+        return True
+
+
+def mark_replies_checked(state_dir: Path, now: datetime) -> None:
+    p = state_dir / "todoist_318" / REPLIES_CHECKED_NAME
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"at": now.isoformat(timespec="seconds")}) + "\n", encoding="utf-8")
+
+
 def cmd_replies(state_dir: Path, *, read: Callable[[str], tuple[int, str]] = orca_read,
                 insert: Callable[[dict[str, Any]], str] | None = None, now: datetime | None = None,
                 read_place: Callable[[str], tuple[int, str]] = orca_read_place) -> int:
@@ -322,6 +341,7 @@ def cmd_replies(state_dir: Path, *, read: Callable[[str], tuple[int, str]] = orc
             wa_write(state_dir, sent)
             got += 1
             break
+    mark_replies_checked(state_dir, now)
     print(f"318 答え待ちDM 返事の取り込み {got}件" + (f"（番号の分からない返事 {free}件・番号か言葉で）" if free else ""))
     return 0
 
@@ -371,6 +391,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"318 DM見送り: 返事待ち{pending}件（上限{cfg['max_pending']}件）／返事確認 {replies}件")
         else:
             print(f"送る問い {n} 件／返事確認 {replies}件")
+        if replies and not replies_due(state_dir, now, cfg["reply_check_min_hours"]):
+            print(f"返事は {cfg['reply_check_min_hours']} 時間以内に確認済み")
+            replies = 0
         return 0 if cfg["enabled"] and (n or replies) else 1
     if args.cmd == "send":
         return cmd_send(state_dir, dry=args.dry_run)

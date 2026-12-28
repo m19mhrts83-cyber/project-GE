@@ -13,6 +13,9 @@ on:
       - "launchd/jarvis_todoist_318_runner.sh"
       - "launchd/com.matsunoma.jarvis.meeting-auto.plist.template"
       - "launchd/install_meeting_auto_launchd.sh"
+      - "launchd/com.matsunoma.jarvis.vacancy-notice-515.plist.template"
+      - "launchd/install_vacancy_notice_515_launchd.sh"
+      - "launchd/vacancy_notice_515_runner.sh"
       - "launchd/openchat_md_db_sync_runner.sh"
       - "launchd/westudy_gdrive_archive_runner.sh"
       - "launchd/westudy_html_backup_runner.sh"
@@ -57,7 +60,7 @@ jobs:
       # selenium も版を固定しない: 3.9 では 4.36.0、3.14 では 4.55.x が入り、test_selenium_compat が両方の系で走る（Chrome がある時は 127.0.0.1 の頁だけで起動まで）
       # setuptools は下限だけ: 3.9 では 82.0.1（ランナーに古い版があっても上げる）、3.14 では 84.x が入り、test_setuptools_compat が pkg_resources の無い版で走る
       # 金融機関一覧の読取検査は openpyxl で見本の XLSX を作り、原本を変えないことも検証する。
-      - run: pip install requests pyyaml supabase google-api-python-client python-dotenv pillow pypdf selenium openpyxl 'setuptools>=82'
+      - run: pip install requests pyyaml supabase google-api-python-client python-dotenv pillow pypdf selenium openpyxl python-pptx 'setuptools>=82'
       # オプチャ常駐監視のランナー（launchd/open_chat_watch_runner.sh）は Mac の zsh 前提。テストで実際に動かすため入れる
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
       - run: python -m unittest discover -s scripts/tests -v

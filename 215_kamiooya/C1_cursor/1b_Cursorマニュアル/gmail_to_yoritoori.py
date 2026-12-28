@@ -60,6 +60,11 @@ except ImportError:
 # メール日付・表示・比較はすべて日本時間で統一（OSのタイムゾーンに依存しない）
 JST = ZoneInfo("Asia/Tokyo")
 
+_REPO_SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
+if str(_REPO_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_REPO_SCRIPTS))
+from jarvis_personal_config import personal_value
+
 import yaml
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -250,7 +255,7 @@ def build_service_for_token(
             f"📎 Gmail 再同意が必要: {token_path_for_account.name}\n"
             f"   必要スコープ: {', '.join(flow_scopes)}\n"
             f"   ブラウザが開いたら対象アカウントで許可してください"
-            f"（estate なら matsuno.estate@gmail.com）。\n"
+            f"（estate なら {personal_value('GMAIL_ESTATE_EMAIL')}）。\n"
             f"   一度フルスコープで同意すれば、以後は毎回聞かれません。",
             file=sys.stderr,
             flush=True,
@@ -785,25 +790,42 @@ def append_to_yoritoori(folder_path, partner_name, date_str, body, attachment_na
 
 
 # 自分発信（BCC 控えを「相手から返信」にしない）。scripts/is_self_email と同値
+_SELF_SENDER_KEYS = ("GMAIL_ESTATE_EMAIL", "GMAIL_ADMIN_EMAIL", "JARVIS_M19M_ADDRESS")
 _KNOWN_SELF_SENDERS = {
-    "matsuno.estate@gmail.com",
-    "admin@livingsupport-matsu.co.jp",
-    "m19m.hrts83@gmail.com",
+    value.strip().lower()
+    for key in _SELF_SENDER_KEYS
+    if (value := personal_value(key))
 }
+# だれでも取れるドメインは「ドメインごと自分」とみなさない
+_FREE_MAIL_DOMAINS = {"gmail.com", "googlemail.com", "icloud.com", "outlook.com", "yahoo.co.jp"}
+
+
+def _self_domain() -> str:
+    """自社ドメイン "@…"（GMAIL_ADMIN_EMAIL から）。未設定・フリーメールは空。"""
+    domain = personal_value("GMAIL_ADMIN_EMAIL").strip().lower().rpartition("@")[2]
+    return f"@{domain}" if domain and domain not in _FREE_MAIL_DOMAINS else ""
+
+
+_SELF_DOMAIN = _self_domain()
+
+
+def _require_self_senders() -> None:
+    """自分のアドレスの変数が足りなければ止める（自分の送信控えを「相手から返信」と書かないため）。"""
+    missing = [key for key in _SELF_SENDER_KEYS if not personal_value(key).strip()]
+    if missing:
+        print(
+            f"エラー: 変数 {'、'.join(missing)} が未設定のため取込を止めます（.env.jarvis_private に設定）。",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 
 def _is_self_sender(email: str | None, from_raw: str | None = None) -> bool:
     e = (email or "").strip().lower()
-    if e.endswith("@livingsupport-matsu.co.jp"):
-        return True
-    if e in _KNOWN_SELF_SENDERS:
+    if e in _KNOWN_SELF_SENDERS or (_SELF_DOMAIN and e.endswith(_SELF_DOMAIN)):
         return True
     raw = (from_raw or "").strip().lower()
-    if raw and any(s in raw for s in _KNOWN_SELF_SENDERS):
-        return True
-    if "@livingsupport-matsu.co.jp" in raw:
-        return True
-    return False
+    return any(s in raw for s in _KNOWN_SELF_SENDERS) or bool(_SELF_DOMAIN and _SELF_DOMAIN in raw)
 
 
 def process_message(service, msg, resolver, mark_read=True):
@@ -889,6 +911,7 @@ def main():
         help="email_domains で拾った新規 From を連絡先一覧.yaml へ追記しない",
     )
     args = parser.parse_args()
+    _require_self_senders()
 
     if not credentials_path.exists():
         print("エラー: credentials.json が見つかりません", file=sys.stderr)

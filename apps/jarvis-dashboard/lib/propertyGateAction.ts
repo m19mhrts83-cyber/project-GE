@@ -5,6 +5,16 @@ import { createServiceClient } from "@/lib/supabase/admin";
 import { usableLandRatioText } from "@/lib/landRatio";
 import { markDealStagePassed } from "@/lib/dealStagePassed";
 import { dealTypeCell } from "@/lib/propertyDealType";
+import {
+  SIBLING_BLOCK_LABEL,
+  outboundHostsByDeal,
+  priceKey,
+  sendBlockedLine,
+  siblingSendBlock,
+  storedFingerprint,
+  type SiblingBlock,
+  type SiblingDeal,
+} from "@/lib/siblingDeals";
 
 export type GateAction = "yes" | "no";
 
@@ -412,6 +422,13 @@ export function judgmentDetailHtml(
         priorReason ? `<br/>前の理由：${esc(priorReason.slice(0, 80))}` : ""
       }</p>`
     : "";
+  // Slack ゲートの Yes が送信前の判定で止まった時の印（同じ物件の別案件が見送り・送信済み等）
+  const gateSj =
+    sj.property_gate && typeof sj.property_gate === "object"
+      ? (sj.property_gate as Record<string, unknown>)
+      : {};
+  const blockedLine = sendBlockedLine(gateSj.send_blocked as { reason?: unknown } | undefined);
+  const blockedHtml = blockedLine ? `<p class="pending">⚠️ <strong>${esc(blockedLine)}</strong></p>` : "";
   const precheckHtml = preLines.length
     ? `<div class="pre">${preLines
         .map((ln) =>
@@ -467,6 +484,7 @@ export function judgmentDetailHtml(
   Grok Bot のチャットでも、Cursor 本人でもありません。
 </div>
 <h1>${title}</h1>
+${blockedHtml}
 ${priorHtml}
 <div class="axis">
   <div class="card">
@@ -538,6 +556,37 @@ export function toJapaneseDbError(msg: string | undefined | null): string {
   return `データベースのエラーです（問合せは送っていません）。\n原文: ${raw.slice(0, 120)}`;
 }
 
+/** 同じ物件の別案件（値段が同じ・保存済みの指紋が同じ）と送った宛先を読み、止める理由を返す。読めない時も止める。 */
+async function findSiblingBlock(
+  sb: NonNullable<ReturnType<typeof createServiceClient>>,
+  deal: SiblingDeal,
+): Promise<SiblingBlock | null> {
+  try {
+    const found = new Map<string, SiblingDeal>();
+    const cols = "id, title, area, price_man, status, inquiry_status, property_fingerprint, summary_json";
+    const price = priceKey(deal.price_man);
+    const fp = storedFingerprint(deal);
+    const queries = [];
+    if (price) queries.push(sb.from("kurashift_re_deals").select(cols).eq("price_man", Number(price)).neq("id", deal.id).limit(300));
+    if (fp) queries.push(sb.from("kurashift_re_deals").select(cols).eq("property_fingerprint", fp).neq("id", deal.id).limit(300));
+    for (const q of queries) {
+      const { data, error } = await q;
+      if (error) throw new Error(error.message);
+      for (const d of (data || []) as SiblingDeal[]) found.set(String(d.id), d);
+    }
+    if (!found.size) return null;
+    const ids = [String(deal.id), ...found.keys()];
+    const { data: msgs, error: msgErr } = await sb
+      .from("kurashift_re_deal_messages")
+      .select("deal_id, direction, to_email")
+      .in("deal_id", ids);
+    if (msgErr) throw new Error(msgErr.message);
+    return siblingSendBlock(deal, [...found.values()], { outbound: outboundHostsByDeal(msgs || []) });
+  } catch {
+    return { reason: "sibling_check_failed", sibling_id: "" };
+  }
+}
+
 export async function applyGate(
   dealId: string,
   action: GateAction,
@@ -550,7 +599,7 @@ export async function applyGate(
 
   const { data: row, error } = await sb
     .from("kurashift_re_deals")
-    .select("id, title, inquiry_status, summary_json, status")
+    .select("id, title, inquiry_status, summary_json, status, area, price_man, property_fingerprint")
     .eq("id", dealId)
     .maybeSingle();
   if (error || !row) {
@@ -644,6 +693,40 @@ export async function applyGate(
       job_id: String(dup.id),
     };
   }
+
+  // 同じ物件の別案件が見送り・送信済み・読めないなら、送信中にせずジョブも積まない（2026-12-28）
+  const block = await findSiblingBlock(sb, row as SiblingDeal);
+  if (block) {
+    const label = SIBLING_BLOCK_LABEL[block.reason];
+    sj.property_gate = {
+      ...prevGate,
+      send_blocked: { reason: block.reason, sibling_id: block.sibling_id, at: now, source },
+    };
+    await sb
+      .from("kurashift_re_deals")
+      .update({ summary_json: sj, updated_at: now })
+      .eq("id", dealId);
+    await sb.from("kurashift_re_deal_events").insert({
+      deal_id: dealId,
+      event_type: "note",
+      actor: "jarvis",
+      summary: `問合せを送れませんでした（${label}）`,
+      payload: {
+        action: "gate_send_blocked",
+        reason: block.reason,
+        sibling_id: block.sibling_id,
+        source,
+      },
+      occurred_at: now,
+    });
+    return {
+      ok: false,
+      message: `送れませんでした（${label}）: ${title}\n問合せは送っていません。${
+        block.sibling_id ? `\n別の案件: ${block.sibling_id}` : ""
+      }`,
+    };
+  }
+  delete prevGate.send_blocked;
 
   // handoff 誤ラベル修復
   if (inq === "awaiting_grok" && sj.awaiting_kurashift_first_inquiry) {

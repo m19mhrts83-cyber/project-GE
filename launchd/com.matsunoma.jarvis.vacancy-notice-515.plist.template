@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 515 空室検知（管理会社の解約通知メールの見張り。読むだけ・AI なし）の雛形。
+     このファイルは直接 load しない。__REPO__ と __HOME__ を install スクリプトが実際の場所に置き換える。
+     動く時: 毎日 8:10 と 18:10（登録・ログインの時は動かない）
+     入れ方・外し方・中身の確かめ方: launchd/install_vacancy_notice_515_launchd.sh の先頭
+     ログ: ~/Library/Logs/jarvis_515/（vacancy_notice.out.log、vacancy_notice.err.log） -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.matsunoma.jarvis.vacancy-notice-515</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__REPO__/launchd/vacancy_notice_515_runner.sh</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>__REPO__</string>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>10</integer></dict>
+		<dict><key>Hour</key><integer>18</integer><key>Minute</key><integer>10</integer></dict>
+	</array>
+	<key>StandardOutPath</key>
+	<string>__HOME__/Library/Logs/jarvis_515/vacancy_notice.out.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/Library/Logs/jarvis_515/vacancy_notice.err.log</string>
+</dict>
+</plist>

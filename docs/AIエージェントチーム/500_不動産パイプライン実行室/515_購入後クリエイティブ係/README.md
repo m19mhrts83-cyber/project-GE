@@ -41,10 +41,22 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_post_purchase_cr
 cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/vacancy_flyer.py check --facts 募集チラシ/facts/facts_号室_日付.json
 ```
 
-見張り（毎日 8:10・18:10）の登録。main にマージして `~/git-repos` を追従してから:
+見張り（毎日 8:10・18:10 に管理会社の解約通知メールを読む。AI なし・画面の操作なし）の登録。main にマージして `~/git-repos` を追従してから。plist は雛形 `launchd/com.matsunoma.jarvis.vacancy-notice-515.plist.template` の `__REPO__`・`__HOME__` を、このスクリプトが実際の場所に置き換えて作る:
 
 ```bash
-~/git-repos/launchd/install_vacancy_notice_515_launchd.sh
+bash ~/git-repos/launchd/install_vacancy_notice_515_launchd.sh --yes
+```
+
+登録せずに、出来上がる plist を見るだけ:
+
+```bash
+bash ~/git-repos/launchd/install_vacancy_notice_515_launchd.sh
+```
+
+見張りのログ（最後の行の `exit=` は 0＝新しい当たり・1＝なし・2＝読めない）:
+
+```bash
+tail -20 ~/Library/Logs/jarvis_515/vacancy_notice.out.log
 ```
 
 見張りの手動の1回（当たりだけ #ai-hub に1行）:
@@ -53,8 +65,8 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/vacancy_flyer.py check 
 ~/git-repos/launchd/vacancy_notice_515_runner.sh
 ```
 
-見張りを外す:
+見張りを外す（plist も消す。ログと状態は残る）:
 
 ```bash
-launchctl bootout gui/$(id -u)/com.matsunoma.jarvis.vacancy-notice-515
+bash ~/git-repos/launchd/install_vacancy_notice_515_launchd.sh --uninstall
 ```

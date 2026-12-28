@@ -1051,14 +1051,16 @@ def main() -> int:
                 st["processed_phase_b"] = pb
 
     # 611 配車案の ✅ 起動（#consult の了承を拾う）。本当に起動するのは
-    # JARVIS_DISPATCH_LAUNCH_ENABLE=1 のときだけ。失敗しても 317 は止めない（終了コード 0）
+    # JARVIS_DISPATCH_LAUNCH_ENABLE=1 のときだけ。失敗は記録・ログに残し、317 の後続は続ける。
+    dispatch_rc = 0
     if (os.environ.get("JARVIS_COMMENT_DISPATCH_611") or "1").strip() not in ("0", "false", "no", "off"):
-        run_py("jarvis_dispatch_launch.py", ["--apply"] if args.apply else ["--dry-run"],
-               dry_run=False, timeout=300)
+        dispatch_rc = run_py("jarvis_dispatch_launch.py", ["--apply"] if args.apply else ["--dry-run"],
+                             dry_run=False, timeout=300)
 
     summary = {
         "fb_rc": fb_rc,
         "wh_rc": wh_rc,
+        "dispatch_rc": dispatch_rc,
         "notes": len(notes),
         "phase_b": len(phase_b_results),
         "kinds": {n.get("kind"): 0 for n in notes},
@@ -1129,6 +1131,11 @@ def main() -> int:
     if fb_rc != 0 or wh_rc != 0:
         print(
             f"{LOG}: soft-fail fb_rc={fb_rc} wh_rc={wh_rc} (heartbeat/state は更新済)",
+            file=sys.stderr,
+        )
+    if dispatch_rc != 0:
+        print(
+            f"{LOG}: soft-fail dispatch_rc={dispatch_rc} (後続処理・heartbeat/state は完了)",
             file=sys.stderr,
         )
     return 0

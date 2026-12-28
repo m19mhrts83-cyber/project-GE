@@ -157,13 +157,16 @@ class MainRunTests(unittest.TestCase):
         self.state = self.d / "state" / "comment_dispatch.json"
         self.calls: list[list[str]] = []
         self.requests: list[tuple[str, str, bytes | None]] = []
+        self.dispatch_child_rc = 0
 
     def tearDown(self):
         self._tmp.cleanup()
 
     def _fake_run(self, cmd, *a, **kw):
-        self.calls.append(list(cmd) if isinstance(cmd, (list, tuple)) else [str(cmd)])
-        return mock.Mock(returncode=0, stdout="", stderr="")
+        call = list(cmd) if isinstance(cmd, (list, tuple)) else [str(cmd)]
+        self.calls.append(call)
+        rc = self.dispatch_child_rc if any(str(part).endswith("jarvis_dispatch_launch.py") for part in call) else 0
+        return mock.Mock(returncode=rc, stdout="", stderr="")
 
     def _fake_urlopen(self, notes):
         def _open(req, timeout=None):
@@ -258,6 +261,17 @@ class MainRunTests(unittest.TestCase):
         self.assertTrue(self.state.is_file())
         self.assertEqual(json.loads(self.state.read_text(encoding="utf-8"))["last_path"], "mac")
         self.assertNotIn(DUMMY_KEY, out)
+
+    def test_dispatch_failure_is_recorded_and_later_processing_continues(self):
+        self.dispatch_child_rc = 2
+        rc, out = self._run_main(["--apply", "--no-slack"], self._env())
+        self.assertEqual(rc, 0)  # 317 completes its independent follow-up work
+        scripts = [Path(c[1]).name for c in self.calls]
+        self.assertIn("jarvis_todoist_webhook_handle.py", scripts)
+        self.assertIn("jarvis_dispatch_launch.py", scripts)
+        saved = json.loads(self.state.read_text(encoding="utf-8"))
+        self.assertEqual(saved["last_summary"]["dispatch_rc"], 2)
+        self.assertIn("soft-fail dispatch_rc=2", out)
 
     def test_disabled_exits_early(self):
         rc, out = self._run_main(["--apply"], self._env(JARVIS_COMMENT_DISPATCH_DISABLE="1"))
