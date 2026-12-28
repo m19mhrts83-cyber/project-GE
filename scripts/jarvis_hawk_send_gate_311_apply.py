@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from jarvis_bucho_bridge_lib import folder, list_queue_files  # noqa: E402
+from jarvis_bucho_bridge_lib import folder, is_stale_request, list_queue_files  # noqa: E402
 from jarvis_send_gate_311 import enqueue_request  # noqa: E402
 
 ACTION = "send_gate_311"
@@ -148,7 +148,9 @@ def main() -> int:
         print(json.dumps(result, ensure_ascii=False) if args.json else result)
         return 0
 
-    targets = collect_targets()
+    found = collect_targets()
+    stale = [p.name for p in found if is_stale_request(p)]  # 古い依頼は 311 へ回さない（ファイルは残す）
+    targets = [p for p in found if p.name not in stale]
     results: list[dict[str, Any]] = []
     for p in targets:
         r = apply_one(p, dry_run=bool(args.dry_run))
@@ -168,6 +170,7 @@ def main() -> int:
     summary = {
         "ok": all(x.get("ok") for x in results) if results else True,
         "count": len(results),
+        "stale": stale,
         "results": results,
     }
     if args.json:

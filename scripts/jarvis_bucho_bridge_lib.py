@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -110,6 +112,23 @@ def list_queue_files(dir_path: Path) -> list[Path]:
         return []
     files = [p for p in dir_path.iterdir() if is_queue_file(p)]
     return sorted(files, key=lambda p: p.stat().st_mtime)
+
+
+def request_max_age_days() -> int:
+    """自動で反映する依頼の古さの上限（日）。JARVIS_BUCHO_REQUEST_MAX_AGE_DAYS で変える。0 以下で上限なし。"""
+    try:
+        return int((os.environ.get("JARVIS_BUCHO_REQUEST_MAX_AGE_DAYS") or "14").strip())
+    except ValueError:
+        return 14
+
+
+def is_stale_request(path: Path, *, now: float | None = None) -> bool:
+    """古い依頼か（更新時刻で見る）。Drive の写しが戻って 10〜11 月の依頼が受信箱に現れ、
+    古い起票が Todoist に入った（2026-12-19）。古い物は自動で反映せず、ファイルは残して人が見る。"""
+    days = request_max_age_days()
+    if days <= 0:
+        return False
+    return (time.time() if now is None else now) - path.stat().st_mtime > days * 86400
 
 
 def sanitize_title(title: str, max_len: int = 60) -> str:

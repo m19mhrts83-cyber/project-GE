@@ -37,14 +37,15 @@ try:
 except Exception:  # noqa: BLE001
     HAVE_SUPABASE = False
 
-SKIP_DIRS = {"node_modules", ".venv", "venv", ".git", "__pycache__", "site-packages"}
+# .claude/worktrees は古い作業コピー（本体の週次点検だけがここを拾って落ちていた・2026-12-26）
+SKIP_DIRS = {".claude", "node_modules", ".venv", "venv", ".git", "__pycache__", "site-packages"}
 # ダミーの JWT 形（本物の鍵ではない）
 DUMMY_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.x"
 
 
 def _py_files():
     for p in REPO.rglob("*.py"):
-        if SKIP_DIRS & set(p.parts):
+        if SKIP_DIRS & set(p.relative_to(REPO).parts):
             continue
         if p.name == Path(__file__).name:
             continue

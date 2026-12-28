@@ -402,7 +402,8 @@ def apply_todoist_tasks(*, dry_run: bool = False) -> dict[str, Any]:
         "returncode": r.returncode,
         "count": parsed.get("count"),
         "stdout_tail": out[-500:] if out else "",
-        "stderr_tail": err[-300:] if err else "",
+        "stderr_tail": err[-300:] or _fail_reason(parsed)[-300:],
+        "stale": parsed.get("stale") or [],
     }
 
 
@@ -489,7 +490,8 @@ def apply_send_gate_311(*, dry_run: bool = False) -> dict[str, Any]:
         "returncode": r.returncode,
         "count": parsed.get("count"),
         "stdout_tail": out[-500:] if out else "",
-        "stderr_tail": err[-300:] if err else "",
+        "stderr_tail": err[-300:] or _fail_reason(parsed)[-300:],
+        "stale": parsed.get("stale") or [],
     }
 
 
@@ -534,7 +536,8 @@ def apply_slack_reports(*, dry_run: bool = False) -> dict[str, Any]:
         "returncode": r.returncode,
         "count": parsed.get("count"),
         "stdout_tail": out[-500:] if out else "",
-        "stderr_tail": err[-300:] if err else "",
+        "stderr_tail": err[-300:] or _fail_reason(parsed)[-300:],
+        "stale": parsed.get("stale") or [],
     }
 
 
@@ -609,7 +612,8 @@ def apply_app_dev_cards(*, dry_run: bool = False) -> dict[str, Any]:
         "count": parsed.get("count"),
         "created": parsed.get("created"),
         "stdout_tail": out[-500:] if out else "",
-        "stderr_tail": err[-300:] if err else "",
+        "stderr_tail": err[-300:] or _fail_reason(parsed)[-300:],
+        "stale": parsed.get("stale") or [],
     }
 
 
@@ -650,6 +654,27 @@ def print_block(state: dict[str, Any]) -> None:
         for it in weekly_state.get("items") or []:
             print(f"  - {it.get('name')}")
         print(f"- state: {WEEKLY_SUMMARY_STATE_PATH}")
+
+
+def _fail_reason(parsed: Any) -> str:
+    """子スクリプトの JSON から最初の失敗の理由。stderr が空のまま FAIL とだけ残り、
+    12/20〜12/26 に 541 回失敗しても理由が分からなかった（2026-12-26 314）。"""
+    if isinstance(parsed, dict):
+        if parsed.get("ok") is False:
+            for key in ("error", "stderr"):
+                if parsed.get(key):
+                    return str(parsed[key])
+        parsed = list(parsed.values())
+    if isinstance(parsed, list):
+        for x in parsed:
+            if isinstance(x, (dict, list)) and (why := _fail_reason(x)):
+                return why
+    return ""
+
+
+def _stale_note(result: dict[str, Any]) -> str:
+    n = len(result.get("stale") or [])
+    return f"（古い依頼 {n} 件は反映せず残しています）" if n else ""
 
 
 def _err_line(tail: str | None, width: int = 160) -> str:
@@ -719,7 +744,7 @@ def main() -> int:
                     )
                 elif apply_result.get("ok"):
                     n = apply_result.get("count")
-                    print(f"📎 Todoist inbox apply: ok count={n}")
+                    print(f"📎 Todoist inbox apply: ok count={n}{_stale_note(apply_result)}")
                 else:
                     print(
                         f"📎 Todoist inbox apply: FAIL rc={apply_result.get('returncode')} "
@@ -749,7 +774,7 @@ def main() -> int:
                     )
                 elif send_gate_311_result.get("ok"):
                     n = send_gate_311_result.get("count")
-                    print(f"📎 311 send_gate apply: ok count={n}")
+                    print(f"📎 311 send_gate apply: ok count={n}{_stale_note(send_gate_311_result)}")
                 else:
                     print(
                         f"📎 311 send_gate apply: FAIL rc={send_gate_311_result.get('returncode')} "

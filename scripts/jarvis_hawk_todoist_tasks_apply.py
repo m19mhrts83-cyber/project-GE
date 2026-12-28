@@ -60,7 +60,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from jarvis_bucho_bridge_lib import STATE_DIR, folder, list_queue_files  # noqa: E402
+from jarvis_bucho_bridge_lib import STATE_DIR, folder, is_stale_request, list_queue_files  # noqa: E402
 from jarvis_todoist_comment_links import (  # noqa: E402
     enrich_comment_output_links,
     format_outputs_block,
@@ -438,10 +438,14 @@ def main() -> int:
     if args.file:
         files = [f for f in files if f.name == args.file]
     reports = []
+    stale: list[str] = []
     for f in files:
         text = f.read_text(encoding="utf-8", errors="replace")
         meta, _ = _parse_frontmatter(text)
         if (meta.get("action") or "").strip() != ACTION:
+            continue
+        if not args.file and is_stale_request(f):  # 古い依頼は起票しない（--file で名指しした時だけ反映）
+            stale.append(f.name)
             continue
         report = apply_file(f, dry_run=args.dry_run, ledger=ledger)
         if not args.dry_run:
@@ -456,7 +460,7 @@ def main() -> int:
             f.rename(dest)
             report["archived_to"] = str(dest)
 
-    print(json.dumps({"ok": True, "count": len(reports), "reports": reports}, ensure_ascii=False, indent=2))
+    print(json.dumps({"ok": True, "count": len(reports), "stale": stale, "reports": reports}, ensure_ascii=False, indent=2))
     if any(not r.get("ok", True) for r in reports):
         return 1
     return 0
