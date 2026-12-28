@@ -1032,6 +1032,28 @@ def mgmt_router(sb: Any, *, route: str = "consult") -> Any:
     return lambda row: mgmt.destination(row, ctx, worker_alive=alive, now=now)
 
 
+def purchase_move_buttons(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """［#物件購入 へ移す］（アイテム740）。失敗してもカードは出す。"""
+    try:
+        import jarvis_purchase_route as purchase
+
+        return purchase.move_buttons(row)
+    except Exception as e:  # noqa: BLE001
+        print(f"# purchase button soft-fail: {type(e).__name__}", file=sys.stderr)
+        return []
+
+
+def channel_router(sb: Any, *, route: str = "consult") -> Any:
+    """row → 'purchase'／'mgmt'／'consult'。購入（アイテム740）→ 管理会社（738）→ #consult の順。"""
+    import jarvis_purchase_route as purchase
+
+    to_purchase = purchase.router(sb, route=route)
+    to_mgmt = mgmt_router(sb, route=route)
+    if to_purchase is None:
+        return to_mgmt
+    return lambda row: ("purchase" if to_purchase(row) == "purchase" else to_mgmt(row) if to_mgmt else "consult")
+
+
 def _build_chat_payload(
     row: dict[str, Any],
     *,
@@ -1200,7 +1222,7 @@ def build_compact_payload(row: dict[str, Any], *, url_mode: bool, rank: int, tot
               plain_section("AI の読みと案\n" + ((draft[:2500] + ("\n（案の冒頭のみ）" if len(draft) > 2500 else "")) if draft else "案は未作成。全文を読んでから返信案を作成できます。")),
               {"type": "actions", "block_id": f"ma_actions_{tid[:24]}",
                "elements": _button_elements(tid, url_mode=url_mode, materials=bool(material_items(row)),
-                                            extra=[] if url_mode else [*dio_buttons(row), *mgmt_move_buttons(row)])}]
+                                            extra=[] if url_mode else [*dio_buttons(row), *mgmt_move_buttons(row), *purchase_move_buttons(row)])}]
     title = "116 メール要対応"
     if len(sections) == 1:
         return {"text": title, "blocks": [header, plain_section("受け取った文面（全文）"), *sections, *footer], "_decision_ready": True}
@@ -1934,12 +1956,12 @@ def mark_twin_sibling(sb: Any, row: dict[str, Any], twin: dict[str, Any]) -> boo
 def load_pending_from_supabase(
     *, limit: int, dry_run: bool = False, route: str = "consult", extra_rows: list[dict[str, Any]] | None = None
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """要対応の候補。route=mgmt は管理会社・仲介の分だけ（呼ぶのは jarvis_mail_action_dio.py の係）。
+    """要対応の候補。route=mgmt は管理会社・仲介、purchase は購入の分だけ（呼ぶのは jarvis_mail_action_dio.py の係）。
 
     仕分け（ミュート・ルール帳・スター・双子）はどちらも同じ。出し先だけが違う。
     """
     sb = _sb()
-    router = mgmt_router(sb, route=route)
+    router = channel_router(sb, route=route)
     mgmt_routed = 0
     mute = load_mute_registry(sb)
     policies = load_sender_policies(sb)
@@ -2043,11 +2065,12 @@ def load_pending_from_supabase(
         if dest != route:
             mgmt_routed += dest == "mgmt"
             continue
-        if route == "mgmt":
-            state = str((pl.get("mgmt_route") or {}).get("status") or "")
+        if route != "consult":
+            state = str((pl.get({"mgmt": "mgmt_route", "purchase": "slack_purchase_route"}[route]) or {}).get("status") or "")
             if state == "posted":
                 continue
-            if state == "requested":  # 人が移すと決めた物は仕分けに掛けない
+            # 人が移すと決めた物と、係が途中まで持っている物は仕分けに掛けない
+            if state == "requested" or (route == "purchase" and state in ("posting", "waiting")):
                 pool_rows.append(row)
                 continue
         # 見落とし → 仕分け・ミュート・投稿済みの判定を通さず1回だけ出し直す
@@ -2333,7 +2356,7 @@ def load_reply_wait_from_supabase(*, limit: int, route: str = "consult") -> tupl
         .execute()
     )
     today = datetime.now(JST).strftime("%Y-%m-%d")
-    router = mgmt_router(sb, route=route)
+    router = channel_router(sb, route=route)
     out: list[dict[str, Any]] = []
     for row in r.data or []:
         pl = row.get("payload") if isinstance(row.get("payload"), dict) else {}

@@ -1224,6 +1224,18 @@ def main() -> int:
     else:
         results["steps"]["mail_action_slack"] = "skipped"
 
+    # 2c2b-2. 購入の返信の突き合わせ（アイテム740）。使っている時だけ。合わない時だけ #ops
+    if (os.environ.get("SLACK_CHANNEL_PURCHASE") or "").strip() and not args.skip_fetch:
+        rc = run_step(
+            "purchase_reconcile",
+            [exe, str(REPO / "scripts" / "jarvis_purchase_route.py"), "reconcile", "--notify"],
+            timeout=120,
+            dry_run=args.dry_run,
+        )
+        results["steps"]["purchase_reconcile"] = rc
+        if rc not in (0, "skipped"):
+            print(f"# purchase_reconcile soft-fail rc={rc}", file=sys.stderr)
+
     # 2c2c. 報告スレ FB 拾い（Phase 1 · soft-fail · Bot token 必要）
     if SLACK_REPORT_FB_POLL.is_file() and not args.skip_fetch:
         rc = run_step(

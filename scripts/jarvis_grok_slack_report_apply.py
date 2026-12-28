@@ -28,6 +28,10 @@ iPhone 可読（必須・2026-10-19）: 先頭に📌要ボス最大3つ（無�
 1項目は2行以内・入れ子と長い（）は使わない／管理情報は末尾「参考」かスレッド／
 変化なしは1行まとめ。正本: docs/AIエージェントチーム/33_Slack日次集約_第1段階_20261017.md「レイアウト」
 
+物件の買い進めの経過（アイテム740）: channel: purchase と deal_id: <案件の id> を付ける。その物件のスレッドに出る。
+SLACK_CHANNEL_PURCHASE が空・deal_id が無い・出せない時は #consult に出す。
+変数が入っている間は、channel: deal（旧 #deal-active）も purchase と同じに扱う。
+
 channel: consult のとき本文末尾に「次:」が無いと、橋渡し3行を補完する
 （正本: docs/AIエージェントチーム/36_Slack_consult手渡し_次の担当_20261018.md）
 """
@@ -107,6 +111,8 @@ def normalize_channel(raw: str) -> str:
         return "hub"
     if ch in ("deal-active", "deal_active"):
         return "deal"
+    if ch in ("purchase", "物件購入"):
+        return "purchase"
     if ch in ("report", "consult", "ops", "hub", "deal"):
         return ch
     return "report"
@@ -351,6 +357,29 @@ def post_slack(channel: str, text: str, *, dry_run: bool) -> dict[str, Any]:
     }
 
 
+def deliver(meta: dict[str, str], body: str, name: str, *, dry_run: bool) -> dict[str, Any]:
+    """行き先へ1件。物件購入だけは物件のスレッドへ出し、出せなければ #consult に倒す。"""
+    channel = normalize_channel(meta.get("channel") or "report")
+    on = bool((os.environ.get("SLACK_CHANNEL_PURCHASE") or "").strip())
+    if channel != "purchase" and not (channel == "deal" and on):
+        return post_slack(channel, build_text(meta, body, name), dry_run=dry_run)
+    why = "purchase_off" if not on else "" if meta.get("deal_id") else "no_deal_id"
+    if not why and dry_run:
+        return {"ok": True, "dry_run": True, "channel": "purchase"}
+    if not why:
+        try:
+            import jarvis_purchase_route as purchase
+            from jarvis_mail_action_dio import client
+
+            text = build_text({**meta, "channel": "purchase"}, body, name)
+            ts = purchase.post_note(client(), meta["deal_id"].strip(), text, name)
+            return {"ok": True, "channel": "purchase", "ts": ts}
+        except (SystemExit, Exception) as e:  # noqa: BLE001 — 出せない物を黙って落とさない
+            why = type(e).__name__
+    res = post_slack("consult", build_text({**meta, "channel": "consult"}, body, name), dry_run=dry_run)
+    return {**res, "purchase_fallback": why}
+
+
 def report_version(meta: dict[str, str], name: str) -> tuple[str, str, int] | None:
     """週・版が無い既存形式は対象外。名前の週・版は明示値が無い時だけ補完。"""
     match = re.search(r"(?:^|_)(\d{4}-W\d{2})_rev([1-9]\d*)(?=_|\.|$)", name)
@@ -435,7 +464,7 @@ def apply_reports(
             if reason:
                 posted = {"ok": True, "skipped": True, "reason": reason}
             else:
-                posted = post_slack(channel, build_text(meta, body, path.name), dry_run=dry_run)
+                posted = deliver(meta, body, path.name, dry_run=dry_run)
                 if posted.get("ok") and key:
                     if not dry_run:
                         save_report_version(key, rev, path.name)

@@ -551,13 +551,13 @@ MGMT_COLS = TRIAGE_COLS + ",folder,summary,draft_text,priority,created_at"
 DIO_ACTIVE = ("queued", "handed", "proposed", "revise_queued")
 
 
-def patch_route(sb: Any, tid: str, route: dict[str, Any], **changes: Any) -> dict[str, Any]:
-    """payload.mgmt_route を置き換え、ほかのキーも変える（None は消す）。直前に読み直す。書けなければ例外。"""
+def patch_route(sb: Any, tid: str, route: dict[str, Any], *, route_key: str = "mgmt_route", **changes: Any) -> dict[str, Any]:
+    """payload.mgmt_route（route_key）を置き換え、ほかのキーも変える（None は消す）。直前に読み直す。書けなければ例外。"""
     rows = sb.table("triage_items").select("payload").eq("id", tid).limit(1).execute().data or []
     if not rows:
         raise RuntimeError("triage row not found")
     payload = as_payload(rows[0].get("payload"))
-    payload["mgmt_route"] = route
+    payload[route_key] = route
     for k, v in changes.items():
         if v is None:
             payload.pop(k, None)
@@ -924,6 +924,13 @@ def run_mgmt_thread(args: argparse.Namespace) -> int:
     return 0
 
 
+def purchase_intake(sb: Any, cfg: dict[str, Any], *, dry_run: bool) -> dict[str, int]:
+    """購入の返信 → #物件購入（アイテム740）。変数が空なら何も読まない。"""
+    import jarvis_purchase_route as purchase
+
+    return purchase.intake(sb, cfg, dry_run=dry_run)
+
+
 def run_worker(args: argparse.Namespace) -> int:
     cfg = load_config()
     if not enabled(cfg):
@@ -935,8 +942,8 @@ def run_worker(args: argparse.Namespace) -> int:
         return 0
     sb = client()
     orca = args.orca or find_orca()
-    # 管理会社・仲介の受信 → 会社のスレッドへ（失敗しても、押された依頼は渡す）
-    for step in (mgmt_intake, close_sent_elsewhere):
+    # 購入の返信 → 物件のスレッドへ、管理会社・仲介の受信 → 会社のスレッドへ（失敗しても、押された依頼は渡す）
+    for step in (purchase_intake, mgmt_intake, close_sent_elsewhere):
         try:
             step(sb, cfg, dry_run=bool(args.dry_run))
         except (SystemExit, Exception) as e:  # noqa: BLE001
