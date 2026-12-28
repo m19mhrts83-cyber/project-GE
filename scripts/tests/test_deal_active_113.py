@@ -11,10 +11,18 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
+sys.path.insert(0, str(REPO / "scripts" / "tests"))
 
 import kurashift_deal_active_113 as m  # noqa: E402
 
 TODAY = dt.date(2026, 11, 6)
+
+
+def setUpModule():
+    # 既存のテストは「SLACK_CHANNEL_PURCHASE が空＝今までどおり」の確認を兼ねる
+    p = mock.patch.dict(os.environ, {m.PURCHASE_CHANNEL_ENV: "", "KURASHIFT_SUMMARY_TOKEN": ""})
+    p.start()
+    unittest.addModuleCleanup(p.stop)
 
 
 def deal(status="viewing", **sj):
@@ -92,17 +100,25 @@ class FakeSB:
 
 
 class FakeSlack:
-    def __init__(self):
-        self.calls = []
+    def __init__(self, channel="COLD", log=None):
+        self.channel, self.calls, self.log = channel, [], [] if log is None else log
+
+    def at(self, channel):
+        other = FakeSlack(channel, self.log)
+        other.calls = self.calls
+        return other
 
     def post(self, payload, thread_ts=None):
+        self.log.append((self.channel, "post", thread_ts))
         self.calls.append(("post", thread_ts, payload))
         return "111.222"
 
     def update(self, ts, payload):
+        self.log.append((self.channel, "update", ts))
         self.calls.append(("update", ts, payload))
 
     def delete(self, ts):
+        self.log.append((self.channel, "delete", ts))
         self.calls.append(("delete", ts, None))
 
     def replies(self, ts):
@@ -376,6 +392,258 @@ class LinkManualTests(unittest.TestCase):
         st = sb.updates[0][1]["summary_json"]["slack_deal_active"]
         self.assertEqual(st["posted_by"], "user")
         self.assertEqual(st["next_check_at"], TODAY.isoformat())
+
+
+BUY = "C0NEWTEST1"
+
+
+class MetaSB(FakeSB):
+    """席（sync_meta）も覚える偽の DB。書いた案件はその場で反映する。"""
+
+    def __init__(self, deals):
+        super().__init__(deals)
+        self.meta = {}
+
+    def table(self, name):
+        from test_purchase_route_20261229 import Q
+
+        return Q(self, name) if name == "sync_meta" else super().table(name)
+
+    def state(self, i):
+        for filters, payload in self.updates:
+            for d in self.deals:
+                if ("eq", "id", d["id"]) in filters:
+                    d.update(payload)
+        self.updates = []
+        return next(d for d in self.deals if d["id"] == i)["summary_json"].get(m.SJ_KEY)
+
+
+class PurchaseChannelTests(unittest.TestCase):
+    """アイテム740 PR4: 保存した channel＋ts の組で動かし、新しい物だけ #物件購入 に1物件1本。"""
+
+    def setUp(self):
+        import jarvis_purchase_route as route
+
+        self.new_posts, self.board = [], None
+        env = {m.PURCHASE_CHANNEL_ENV: BUY, "SLACK_OWNER_USER_ID": "UOWNER"}
+        for p in (mock.patch.dict(os.environ, env), mock.patch.object(route, "slack_post", self.parent),
+                  mock.patch.object(m.time, "sleep"), mock.patch.object(m, "fetch_board", lambda: self.board)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def parent(self, ch, thread_ts, text, blocks, agent=""):
+        self.new_posts.append((ch, thread_ts, agent, blocks[0]["text"]["text"]))
+        return f"{len(self.new_posts)}.5"
+
+    def off(self):
+        return mock.patch.dict(os.environ, {m.PURCHASE_CHANNEL_ENV: ""})
+
+    def sync(self, sb, **kw):
+        slack = FakeSlack()
+        return m.run(sb, slack, today=TODAY, apply=kw.pop("apply", True), only=None, **kw), slack
+
+    def replied(self, i="r", **kw):
+        return deal("viewing") | {"id": i, "inquiry_status": "has_reply"} | kw
+
+    def test_replied_deals_only_when_channel_is_set(self):
+        d = self.replied()
+        self.assertTrue(m.is_target(d))
+        self.assertEqual((m.stage_label(d), m.stage_key(d)), ("返事あり", "viewing:replied"))
+        self.assertTrue(m.is_target(self.replied(status="info")))
+        self.assertFalse(m.is_target(self.replied(status="passed")))
+        self.assertFalse(m.is_target(self.replied(summary_json={"pursue_exclude": True})))
+        self.assertFalse(m.is_target(self.replied(summary_json={"property_gate": {"decision": "no"}})))
+        with self.off():
+            self.assertFalse(m.is_target(d))
+            self.assertEqual(m.stage_key(d), "viewing:candidate")
+
+    def test_new_thread_opens_once_in_purchase_channel(self):
+        sb = MetaSB([self.replied()])
+        c, slack = self.sync(sb)
+        self.assertEqual((c["posted"], c["error"], slack.calls), (1, 0, []))
+        ch, thread, agent, text = self.new_posts[0]
+        self.assertEqual((ch, thread, agent), (BUY, "", "113"))
+        self.assertIn("期限: 期限なし", text)
+        st = sb.state("r")
+        self.assertEqual((st["channel"], st["ts"]), (BUY, "1.5"))
+        # 記録が消えても、席があるので2本目は立たない
+        sb.deals[0]["summary_json"] = {}
+        c, slack = self.sync(sb)
+        self.assertEqual((len(self.new_posts), c.get("joined")), (1, 1))
+        self.assertEqual(slack.log, [(BUY, "update", "1.5")])
+
+    def test_dry_run_takes_no_seat(self):
+        sb = MetaSB([self.replied()])
+        self.sync(sb, apply=False)
+        self.assertEqual((sb.meta, sb.updates, self.new_posts), ({}, [], []))
+
+    def test_old_thread_stays_in_its_channel(self):
+        d = deal("viewing", viewing={"step": "scheduled"}, slack_deal_active={"ts": "1.1", "channel": "COLD", "stage_key": "viewing:requested"})
+        sb = MetaSB([d])
+        _, slack = self.sync(sb)
+        self.assertEqual(slack.log, [("COLD", "update", "1.1"), ("COLD", "post", "1.1")])
+        self.assertEqual((self.new_posts, sb.state("d1")["channel"]), ([], "COLD"))
+
+    def test_saved_channel_is_used_even_when_variable_is_empty(self):
+        d = deal("viewing", viewing={"step": "scheduled"}, slack_deal_active={"ts": "7.7", "channel": BUY, "stage_key": "viewing:requested"})
+        with self.off():
+            _, slack = self.sync(MetaSB([d]))
+        self.assertEqual({x[0] for x in slack.log}, {BUY})
+
+    def test_seat_taken_by_another_job_waits(self):
+        import jarvis_purchase_thread as pt
+
+        sb = MetaSB([self.replied()])
+        pt.claim_thread(sb, "r")
+        c, _ = self.sync(sb)
+        self.assertEqual((c["deferred"], c["error"], self.new_posts), (1, 0, []))
+
+    def test_human_parent_is_not_rewritten(self):
+        url = {"listing_url": "https://portal.example.com/kodate/1"}
+        old = deal("viewing", **url, slack_deal_active={"ts": "5.5", "channel": BUY, "state": "closed", "posted_by": "user", "closed_shown": True}) | {"id": "a"}
+        new = deal("offer", **url) | {"id": "b"}
+        sb = MetaSB([old, new])
+        c, slack = self.sync(sb)
+        self.assertEqual((c["joined"], slack.log, self.new_posts), (1, [], []))
+        self.assertEqual((sb.state("b")["ts"], sb.state("b")["posted_by"]), ("5.5", "user"))
+
+    def test_one_row_per_property(self):
+        url = {"listing_url": "https://portal.example.com/kodate/1"}
+
+        def go(*rows):
+            import jarvis_purchase_thread as pt
+
+            return [d["id"] for d in m.one_per_property([r for r in rows if m.is_target(r)], pt.group_deals(rows))]
+
+        a, b = self.replied("a", summary_json=dict(url)), self.replied("b", summary_json=dict(url))
+        self.assertEqual(len(go(a, b)), 1)
+        offer = deal("offer", **url) | {"id": "z"}
+        self.assertEqual(go(a, offer), ["z"])
+        live = self.replied("l", summary_json={**url, m.SJ_KEY: {"ts": "1.1", "state": "active"}})
+        self.assertEqual(go(a, live), ["l"])
+        # 閉じた・見送った物件は、返事だけでは開き直さない。買付に進めた時は開く
+        closed = deal("viewing", **url, slack_deal_active={"ts": "1.1", "state": "closed"}) | {"id": "c"}
+        passed = deal("passed", **url) | {"id": "p"}
+        self.assertEqual((go(a, closed), go(a, passed), go(offer, closed)), ([], [], ["z"]))
+
+    def test_parent_uses_star_board_and_follows_changes(self):
+        sb = MetaSB([self.replied()])
+        self.board = {"r": {"text": "机上の確認をする", "owner": "ワムウ", "due": "2026-11-09"}}
+        self.sync(sb)
+        text = self.new_posts[0][3]
+        for want in ("担当: ワムウ", "次の一手: 机上の確認をする", "期限: 2026-11-09"):
+            self.assertIn(want, text)
+        sb.state("r")
+        _, slack = self.sync(sb)
+        self.assertEqual(slack.log, [])
+        self.board = {"r": {"text": "鍵の番号は 4649", "owner": "松野さん", "due": None}}
+        _, slack = self.sync(sb)
+        self.assertEqual(slack.log, [(BUY, "update", "1.5")])  # 知らせは出さず親だけ直す
+        body = slack.calls[0][2]["blocks"][0]["text"]["text"]
+        self.assertIn("期限なし", body)
+        self.assertNotIn("4649", body)
+        sb.state("r")
+        self.board = None  # 読めない日は書き直さない
+        self.assertEqual(self.sync(sb)[1].log, [])
+
+    def test_monday_card_goes_into_each_property_thread(self):
+        def due(i, ch):
+            return deal(slack_deal_active={"ts": f"{i}.1", "channel": ch, "next_check_at": "2026-11-01", "last_moved_at": "2026-10-20"}) | {"id": f"d{i}"}
+
+        sb = MetaSB([due(1, "COLD"), due(2, "COLD"), due(3, BUY), due(4, BUY)])
+        slack = FakeSlack()
+        c = m.run_ask(sb, slack, today=TODAY, apply=True, secret="s", stall_line="見回り: 見本")
+        self.assertEqual((c, len(sb.updates)), ({"asked": 4, "error": 0}, 4))
+        self.assertEqual(slack.log, [("COLD", "post", None), (BUY, "post", "3.1"), (BUY, "post", "4.1")])
+        heads = [x[2]["blocks"][0]["text"]["text"] for x in slack.calls]
+        self.assertIn("見回り: 見本", heads[0])
+        self.assertNotIn("UOWNER", heads[0])
+        self.assertTrue(heads[1].startswith("<@UOWNER> *【松野さんへ・判断】*"))
+        self.assertEqual(sum(b["type"] == "actions" for b in slack.calls[1][2]["blocks"]), 1)
+
+    def test_closed_is_kept_in_purchase_channel(self):
+        st = {"ts": "1.1", "channel": BUY, "state": "closed", "closed_at": "2026-10-01", "closed_reason": "pass"}
+        sb = MetaSB([deal("passed", slack_deal_active=st)])
+        slack = FakeSlack()
+        with self.off():  # 変数を空に戻しても消さない
+            c = m.run_closed(sb, slack, today=TODAY, apply=True)
+        self.assertEqual((c["closed_shown"], c["deleted"]), (1, 0))
+        text = slack.calls[0][2]["blocks"][0]["text"]["text"]
+        self.assertIn("クローズ（見送り", text)
+        self.assertNotIn("消えます", text)
+
+    def test_closed_row_does_not_cover_a_live_thread(self):
+        st = {"ts": "1.1", "channel": BUY, "closed_at": "2026-10-01"}
+        sb = MetaSB([deal("viewing", slack_deal_active={**st, "state": "closed"}) | {"id": "a"},
+                     deal("offer", slack_deal_active={**st, "state": "active"}) | {"id": "b"}])
+        slack = FakeSlack()
+        m.run_closed(sb, slack, today=TODAY, apply=True)
+        self.assertEqual(slack.calls, [])
+
+
+class BoardTests(unittest.TestCase):
+    def read(self, body):
+        import io
+        import json
+
+        with mock.patch.dict(os.environ, {"KURASHIFT_SUMMARY_TOKEN": "x"}), \
+                mock.patch.object(m.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(body).encode())):
+            return m.fetch_board()
+
+    def test_reads_moving_then_board_and_none_when_unreadable(self):
+        nxt = {"text": "架空", "owner": "ワムウ", "due": None}
+        board = {"active": [{"memberIds": ["a", "b"], "next": nxt}]}
+        self.assertEqual(self.read({"board": board}), {"a": nxt, "b": nxt})
+        self.assertEqual(self.read({"board": board, "moving": {"c": nxt}}), {"c": nxt})
+        self.assertIsNone(self.read({"error": "x"}))
+        self.assertIsNone(m.fetch_board())
+
+
+class RelinkTests(unittest.TestCase):
+    def relink(self, sb, entries, **kw):
+        import tempfile
+
+        import yaml
+
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
+            yaml.safe_dump({"threads": entries}, f, allow_unicode=True)
+        self.addCleanup(os.unlink, f.name)
+        return m.run_link_manual(sb, today=TODAY, apply=kw.pop("apply", True), path=f.name, relink=kw.pop("relink", True))
+
+    ENTRY = {"label": "x", "ts": "1234567890.123456", "channel": BUY, "match": ["架空町"]}
+
+    def test_moves_the_record_and_keeps_the_rest(self):
+        old = {"ts": "1.1", "channel": "COLD", "state": "hold", "asked_count": 1, "stage_key": "viewing:requested", "next_check_at": "2026-12-01"}
+        sb = MetaSB([deal(slack_deal_active=old)])
+        self.assertEqual(self.relink(sb, [self.ENTRY], apply=False)["relinked"], 1)
+        self.assertEqual(sb.updates, [])
+        self.assertEqual(self.relink(sb, [self.ENTRY])["relinked"], 1)
+        st = sb.state("d1")
+        self.assertEqual((st["channel"], st["ts"], st["posted_by"]), (BUY, self.ENTRY["ts"], "user"))
+        self.assertEqual((st["state"], st["asked_count"], st["next_check_at"]), ("hold", 1, "2026-12-01"))
+        self.assertEqual(st["relinked_from"], {"channel": "COLD", "ts": "1.1", "posted_by": None})
+        self.assertEqual((self.relink(sb, [self.ENTRY])["already"], sb.updates), (1, []))
+
+    def test_skips_rows_without_channel_and_closed_deals(self):
+        sb = MetaSB([deal(slack_deal_active={"ts": "1.1", "state": "closed"})])
+        no_ch = {k: v for k, v in self.ENTRY.items() if k != "channel"}
+        c = self.relink(sb, [no_ch, self.ENTRY, {**self.ENTRY, "channel": "#x"}])
+        self.assertEqual((c["no_channel"], c["closed"], c["bad"], sb.updates), (1, 1, 1, []))
+
+    def test_new_link_uses_channel_and_defaults_to_old(self):
+        for entry, want in ((self.ENTRY, BUY), ({**self.ENTRY, "channel": None}, m.DEAL_ACTIVE_CHANNEL)):
+            sb = MetaSB([deal()])
+            self.assertEqual(self.relink(sb, [entry], relink=False)["linked"], 1)
+            self.assertEqual(sb.state("d1")["channel"], want)
+
+    def test_main_relink_never_touches_slack(self):
+        with mock.patch.object(m, "sb_client"), mock.patch.object(m, "Slack") as slack, \
+                mock.patch.object(m, "run") as run, \
+                mock.patch.object(m, "run_link_manual", return_value={"unmatched": 0, "ambiguous": 0, "bad": 0}) as link:
+            self.assertEqual(m.main(["--relink"]), 0)
+        self.assertEqual((link.call_args.kwargs["relink"], link.call_args.kwargs["apply"]), (True, False))
+        slack.assert_not_called()
+        run.assert_not_called()
 
 
 if __name__ == "__main__":

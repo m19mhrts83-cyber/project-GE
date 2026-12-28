@@ -12,6 +12,13 @@ flow: docs/AIエージェントチーム/100_連絡・物件動向把握室/113_
   4. 段階が変わった → 親メッセージを書き換え、スレッドに経緯を1行
   5. 内見日が明日 → スレッドに内見チェックリスト（1案件1回）
 
+出す場所（アイテム740 PR4・2026-12-29）:
+  ・既にスレッドがある案件 … 保存した channel＋ts の組へ。続き・書き換え・月曜カードも同じ組
+  ・新しいスレッド … SLACK_CHANNEL_PURCHASE（#物件購入）がある時だけそこへ、席を取って1物件1本。空なら今までどおり #deal-active
+  ・#deal-active 以外では7日後に消さない（「クローズ」表示で残す）。月曜カードは物件のスレッドの中に1物件1枚
+  ・SLACK_CHANNEL_PURCHASE がある時は「業者の返信が来た案件」も対象
+  ・--relink … 手で立てた #物件購入 のスレッドへ、今の記録を付け替える（Mac で1回。Slack には出さない）
+
 やらないこと: 仲介・銀行への送信、削除、KURASHIFT status の変更。
 「どうしますか？」カード・ボタン・休眠・削除は実装②③で足す。
 
@@ -30,7 +37,9 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -40,7 +49,9 @@ import jarvis_slack_captain as captain  # noqa: E402
 
 JST = dt.timezone(dt.timedelta(hours=9))
 DEAL_ACTIVE_CHANNEL = "C0CAJQT7QQY"
+PURCHASE_CHANNEL_ENV = "SLACK_CHANNEL_PURCHASE"
 DEALS_UI = "https://jarvis-trade-desk.vercel.app/realestate/deals"
+BOARD_API = "https://jarvis-trade-desk.vercel.app/api/re/summary?view=board"
 AGENT_USERNAME = "113 物件買進め確認係"
 SJ_KEY = "slack_deal_active"
 CHECK_INTERVAL_DAYS = 14
@@ -72,6 +83,7 @@ ACQ_STAGE_LABEL = {
 }
 # 段階ごとの「次の一手」（ルール文。AI は使わない）
 NEXT_STEP = {
+    "replied": "返事を読み、内見するか決める",
     "pursue": "内見するか決める（内見候補に進めるなら KURASHIFT で）",
     "candidate": "仲介へ内見希望を連絡する（送信は本人）",
     "requested": "内見日時の確定を待つ／催促する",
@@ -124,7 +136,28 @@ def is_mirrored(deal: dict[str, Any]) -> bool:
     return isinstance(st, dict) and bool(st.get("ts")) and st.get("state") != "closed"
 
 
+def purchase_channel() -> str:
+    """#物件購入。空なら今までどおり（新しいスレッドは #deal-active・返事ありは対象外）。"""
+    return (os.environ.get(PURCHASE_CHANNEL_ENV) or "").strip()
+
+
+def is_replied(deal: dict[str, Any]) -> bool:
+    """業者の返信が来た案件。#物件購入 を使う時だけ数える。人が外した物・見送った物は入れない。"""
+    sj = sj_of(deal)
+    if not purchase_channel() or str(deal.get("status") or "") not in ("info", "viewing"):
+        return False
+    gate = sj.get("property_gate")
+    if sj.get("pursue_exclude") is True or (isinstance(gate, dict) and gate.get("decision") == "no"):
+        return False
+    return (deal.get("inquiry_status") or sj.get("inquiry_status")) == "has_reply"
+
+
 def is_target(deal: dict[str, Any]) -> bool:
+    return is_moved(deal) or is_replied(deal)
+
+
+def is_moved(deal: dict[str, Any]) -> bool:
+    """人が進めた案件（買付・融資・フォロー・内見）と、もうスレッドがある案件。"""
     status = str(deal.get("status") or "")
     if status in ("passed", "purchased"):
         return False
@@ -148,13 +181,16 @@ def stage_key(deal: dict[str, Any]) -> str:
         return f"{status}:{acq.get('stage') or ''}"
     if status == "viewing":
         v = sj.get("viewing") if isinstance(sj.get("viewing"), dict) else {}
-        return f"viewing:{v.get('step') or 'candidate'}"
-    return "info:pursue"
+        step = v.get("step") or "candidate"
+        return f"viewing:{'replied' if step == 'candidate' and is_replied(deal) else step}"
+    return "info:replied" if is_replied(deal) else "info:pursue"
 
 
 def stage_label(deal: dict[str, Any]) -> str:
     key = stage_key(deal)
     status, _, sub = key.partition(":")
+    if sub == "replied":
+        return "返事あり"
     if status == "viewing":
         return VIEWING_STEP_LABEL.get(sub, "内見候補")
     if status in ("offer", "loan"):
@@ -221,15 +257,43 @@ def title_line(deal: dict[str, Any]) -> str:
     return f"{title}（{' / '.join(bits)}）" if bits else title
 
 
-def build_parent(deal: dict[str, Any]) -> dict[str, Any]:
-    """親メッセージ: タイトル＋4行（段階・次の一手・期限・KURASHIFT リンク）。"""
+def safe(text: str) -> str:
+    """#物件購入 に出す文。鍵の番号などを伏せる（扱いが決まるまで書かない・アイテム740）。"""
+    from jarvis_purchase_thread import safe_text  # noqa: PLC0415
+
+    return safe_text(text).text
+
+
+def for_purchase(deal: dict[str, Any]) -> dict[str, Any]:
+    return {**deal, "title": safe(str(deal.get("title") or "（無題）"))}
+
+
+def facts_of(deal: dict[str, Any], board: dict[str, dict[str, Any]] | None) -> dict[str, str]:
+    """担当・次の一手・期限。/deals と同じ星取表の判定を使い、読めない・載っていない時は段階から出す。"""
+    nxt = (board or {}).get(str(deal["id"])) or {}
+    due = str(nxt.get("due") or "") or deadline_text(deal)
+    return {
+        "owner": str(nxt.get("owner") or ""),
+        "next": safe(str(nxt.get("text") or "")) or next_step(deal),
+        "due": "期限なし" if due == "—" else due,
+    }
+
+
+def facts_key(facts: dict[str, str]) -> str:
+    return hashlib.sha256(json.dumps(facts, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def build_parent(deal: dict[str, Any], facts: dict[str, str] | None = None) -> dict[str, Any]:
+    """親メッセージ: タイトル＋4行（段階・次の一手・期限・KURASHIFT リンク）。facts は #物件購入 の時だけ。"""
     url = deal_url(str(deal["id"]))
     lines = [
         f"*{title_line(deal)}*",
         f"段階: {stage_label(deal)}",
-        f"次の一手: {next_step(deal)}",
-        f"期限: {deadline_text(deal)}",
+        *([f"担当: {facts['owner']}"] if facts and facts["owner"] else []),
+        f"次の一手: {facts['next'] if facts else next_step(deal)}",
+        f"期限: {facts['due'] if facts else deadline_text(deal)}",
         f"<{url}|KURASHIFT で開く>",
+        *(["この物件の連絡・返信案・判断は、このスレッドで進めます"] if facts else []),
     ]
     text = "\n".join(lines)
     return {
@@ -316,19 +380,20 @@ def build_parent_dormant(deal: dict[str, Any]) -> dict[str, Any]:
     return {"text": f"休眠: {title_line(deal)}", "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]}
 
 
-def build_parent_closed(deal: dict[str, Any], st: dict[str, Any]) -> dict[str, Any]:
+def build_parent_closed(deal: dict[str, Any], st: dict[str, Any], *, keep: bool = False) -> dict[str, Any]:
     reason = "見送り" if st.get("closed_reason") == "pass" else "完了"
     closed = str(st.get("closed_at") or "")
     try:
         gone = (dt.date.fromisoformat(closed) + dt.timedelta(days=DELETE_AFTER_DAYS)).isoformat()
     except ValueError:
         gone = "—"
-    text = f"~{title_line(deal)}~\nクローズ（{reason}・{closed}）。{gone} にこのスレッドは消えます。KURASHIFT には残ります。"
+    after = "このスレッドは記録として残します。" if keep else f"{gone} にこのスレッドは消えます。KURASHIFT には残ります。"
+    text = f"~{title_line(deal)}~\nクローズ（{reason}・{closed}）。{after}"
     return {"text": f"クローズ: {title_line(deal)}", "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]}
 
 
-def plan_closed(deal: dict[str, Any], today: dt.date) -> list[str]:
-    """ボタンで閉じた案件: 表示を「クローズ」にし、7日後に消す。手で立てたスレッドは消さない。"""
+def plan_closed(deal: dict[str, Any], today: dt.date, *, keep: bool = False) -> list[str]:
+    """ボタンで閉じた案件: 表示を「クローズ」にし、7日後に消す。手で立てたスレッドと keep（#deal-active 以外）は消さない。"""
     st = sj_of(deal).get(SJ_KEY)
     if not isinstance(st, dict) or st.get("state") != "closed" or not st.get("ts"):
         return []
@@ -341,16 +406,19 @@ def plan_closed(deal: dict[str, Any], today: dt.date) -> list[str]:
         due = dt.date.fromisoformat(str(st.get("closed_at"))[:10]) + dt.timedelta(days=DELETE_AFTER_DAYS)
     except ValueError:
         return acts
-    if today >= due and st.get("posted_by") != "user":
+    if today >= due and st.get("posted_by") != "user" and not keep:
         acts.append("delete")
     return acts
 
 
 def next_state(
-    st: dict[str, Any], acts: list[dict[str, Any]], *, ts: str | None, today: dt.date
+    st: dict[str, Any], acts: list[dict[str, Any]], *, ts: str | None, today: dt.date,
+    channel: str = DEAL_ACTIVE_CHANNEL,
 ) -> dict[str, Any]:
     new = dict(st)
-    new.setdefault("channel", DEAL_ACTIVE_CHANNEL)
+    if any(a["kind"] == "post" for a in acts):
+        new["channel"] = channel  # 実際に出した所
+    new.setdefault("channel", channel)
     new.setdefault("state", "active")
     new.setdefault("asked_count", 0)
     new.setdefault("closed_at", None)
@@ -429,11 +497,17 @@ def idle_days(deal: dict[str, Any], today: dt.date) -> int | None:
 
 
 def build_ask_card(
-    deals: list[dict[str, Any]], today: dt.date, secret: str, stall_line: str | None = None
+    deals: list[dict[str, Any]], today: dt.date, secret: str, stall_line: str | None = None,
+    *, in_thread: bool = False,
 ) -> dict[str, Any]:
     head = f"*どうしますか？*　{today.month}/{today.day}（{len(deals)}件）\n14日以上動きのない案件です。1件ずつ選んでください。"
     if stall_line:  # 見回りの1行要約（jarvis_deal_stall_113.monday_head・2026-12-21 Q3=A）
         head = f"{stall_line}\n{head}"
+    if in_thread:  # 物件のスレッドの中の1枚。松野さんの判断待ちだと分かる頭にする
+        owner = (os.environ.get("SLACK_OWNER_USER_ID") or "").strip()
+        again = today + dt.timedelta(days=7)
+        head = (f"{f'<@{owner}> ' if owner else ''}*【松野さんへ・判断】*\nこの物件をどうしますか？"
+                f"\n返事がなければ {again.month}/{again.day} 以降にもう一度聞きます")
     blocks: list[dict[str, Any]] = [{"type": "section", "text": {"type": "mrkdwn", "text": head}}]
     for d in deals:
         did = str(d["id"])
@@ -489,20 +563,26 @@ def run_ask(
     due.sort(key=lambda d: str((sj_of(d).get(SJ_KEY) or {}).get("last_moved_at") or ""))
     due = due[:ASK_LIMIT]
     counts = {"asked": len(due), "error": 0}
-    if not due:
-        return counts
-    try:
-        ts = slack.post(build_ask_card(due, today, secret, stall_line))
-    except Exception as e:
-        print(f"❌ ask card: {e}", file=sys.stderr)
-        counts["error"] += 1
-        return counts
+    # #deal-active の分は今までどおり1枚にまとめ、ほかは物件のスレッドの中に1物件1枚
+    old = [d for d in due if is_legacy(channel_of(d, slack), slack)]
+    cards = [(old, slack, build_ask_card(old, today, secret, stall_line), None)] if old else []
     for d in due:
-        new = asked_state(dict(sj_of(d).get(SJ_KEY) or {}), today, None if ts == "dry-run" else ts)
-        if apply:
-            save_state(sb, d, new)
-        else:
-            print(f"# dry-run ask-save {d['id']}: {json.dumps(new, ensure_ascii=False)}")
+        if d not in old:
+            cards.append(([d], slack.at(channel_of(d, slack)),
+                          build_ask_card([for_purchase(d)], today, secret, in_thread=True), str(sj_of(d)[SJ_KEY]["ts"])))
+    for deals, target, card, thread_ts in cards:
+        try:
+            ts = target.post(card, thread_ts=thread_ts) if thread_ts else target.post(card)
+        except Exception as e:
+            print(f"❌ ask card: {e}", file=sys.stderr)
+            counts["error"] += 1
+            continue
+        for d in deals:
+            new = asked_state(dict(sj_of(d).get(SJ_KEY) or {}), today, None if ts == "dry-run" else ts)
+            if apply:
+                save_state(sb, d, new)
+            else:
+                print(f"# dry-run ask-save {d['id']}: {json.dumps(new, ensure_ascii=False)}")
     return counts
 
 
@@ -510,10 +590,16 @@ def run_ask(
 
 
 class Slack:
-    def __init__(self, token: str, channel: str, *, dry_run: bool) -> None:
+    """channel は #deal-active。ほかのチャンネルのスレッドへは at(channel) で向きを変えて使う。"""
+
+    def __init__(self, token: str, channel: str, *, dry_run: bool, pause: float = 0) -> None:
         self.token = token
         self.channel = channel
         self.dry_run = dry_run
+        self.pause = pause
+
+    def at(self, channel: str) -> "Slack":
+        return self if channel == self.channel else Slack(self.token, channel, dry_run=self.dry_run, pause=1.1)
 
     def _call(self, method: str, body: dict[str, Any]) -> dict[str, Any]:
         body = {"channel": self.channel, "username": AGENT_USERNAME, **body}
@@ -539,6 +625,8 @@ class Slack:
             raise RuntimeError(f"Slack HTTP {e.code}") from e
         if not j.get("ok"):
             raise RuntimeError(f"Slack {method}: {j.get('error')}")
+        if self.pause and method == "chat.postMessage":
+            time.sleep(self.pause)  # 同じチャンネルへ続けて出すため（Slack は1秒1通）
         return j
 
     def post(self, payload: dict[str, Any], thread_ts: str | None = None) -> str:
@@ -568,11 +656,21 @@ class Slack:
         return [m for m in (j.get("messages") or []) if m.get("ts") != ts] if j.get("ok") else []
 
 
+def channel_of(deal: dict[str, Any], slack: Any) -> str:
+    """その案件のスレッドがあるチャンネル。記録に無い古い行は #deal-active。"""
+    st = sj_of(deal).get(SJ_KEY)
+    return str((st if isinstance(st, dict) else {}).get("channel") or slack.channel)
+
+
+def is_legacy(channel: str, slack: Any) -> bool:
+    return channel in (slack.channel, DEAL_ACTIVE_CHANNEL)
+
+
 PAGE = 1000  # PostgREST の1回の上限
 
 
 def _fetch_status(sb: Any, statuses: list[str]) -> list[dict[str, Any]]:
-    cols = "id, title, status, area, price_man, yield_pct, updated_at, created_at, summary_json"
+    cols = "id, title, status, area, price_man, yield_pct, updated_at, created_at, inquiry_status, summary_json"
     rows: list[dict[str, Any]] = []
     start = 0
     while True:
@@ -590,7 +688,7 @@ def _fetch_status(sb: Any, statuses: list[str]) -> list[dict[str, Any]]:
 def fetch_candidates(sb: Any) -> list[dict[str, Any]]:
     """内見段階以降（自動昇格を含む）と、フォロー中の info。手作業スレッドの紐付けに使う。"""
     rows = _fetch_status(sb, list(TARGET_STATUSES))
-    rows += [d for d in _fetch_status(sb, ["info"]) if is_pursued(d) or is_mirrored(d)]
+    rows += [d for d in _fetch_status(sb, ["info"]) if is_pursued(d) or is_mirrored(d) or is_replied(d)]
     return rows
 
 
@@ -600,6 +698,74 @@ def fetch_deals(sb: Any) -> list[dict[str, Any]]:
     skipped = sum(1 for d in rows if str(d.get("status")) == "viewing" and not is_target(d))
     print(f"113 targets: {len(out)}（自動の内見候補 {skipped} 件は対象外）")
     return out
+
+
+def one_per_property(deals: list[dict[str, Any]], props: Any) -> list[dict[str, Any]]:
+    """1物件1本: 同じ物件の行のうち、スレッドのある行だけ（無ければいちばん進んだ1行）を残す。"""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for d in deals:
+        groups.setdefault(props.root.get(str(d["id"]), str(d["id"])), []).append(d)
+    rank = {"loan": 0, "offer": 1, "viewing": 2}
+    out = []
+    for root, rows in groups.items():
+        live = [d for d in rows if is_mirrored(d)]
+        if live:
+            out += live
+            continue
+        members = [props.deals[i] for i in props.members.get(root, [])]
+        settled = any(
+            str(x.get("status") or "") in ("passed", "purchased")
+            or (sj_of(x).get(SJ_KEY) or {}).get("state") == "closed"
+            for x in members
+        )
+        # 閉じた・見送った物件は、返事が来ただけでは開き直さない
+        rows = [d for d in rows if is_moved(d) or not settled]
+        if rows:
+            rep = props.representative(root) if members else ""
+            out.append(min(rows, key=lambda d: (
+                not is_moved(d), rank.get(str(d.get("status")), 3), str(d["id"]) != rep, str(d["id"]))))
+    return out
+
+
+def fetch_board() -> dict[str, dict[str, Any]] | None:
+    """星取表の次の一手（案件 id → text・owner・due）。鍵が無い・読めない時は None（段階から出す）。"""
+    token = (os.environ.get("KURASHIFT_SUMMARY_TOKEN") or "").strip()
+    if not token:
+        print("113 board: KURASHIFT_SUMMARY_TOKEN が無いので、次の一手は段階から出します")
+        return None
+    try:
+        req = urllib.request.Request(BOARD_API, headers={"Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            got = json.loads(resp.read().decode("utf-8"))
+        if isinstance(got.get("moving"), dict):  # /deals の「動いている物件」と同じ物（PR5 から）
+            return got["moving"]
+        board = got["board"]
+        return {str(i): card["next"] for card in board["active"] for i in card["memberIds"]}
+    except Exception as e:  # noqa: BLE001 — 読めなくても同期は続ける
+        print(f"⚠️ 113 board: 読めません（{type(e).__name__}）。次の一手は段階から出します", file=sys.stderr)
+        return None
+
+
+def open_purchase_thread(sb: Any, props: Any, deal: dict[str, Any], payload: dict[str, Any]) -> tuple[str, bool, bool]:
+    """(親の ts, 今立てたか, 人が立てた親か)。席は jarvis_purchase_thread。もう親があればそれを使う。"""
+    import jarvis_purchase_route as route  # noqa: PLC0415
+
+    channel = purchase_channel()
+    made = []
+
+    def post() -> str:
+        made.append(True)
+        ts = route.slack_post(channel, "", payload["text"], payload["blocks"], agent="113")
+        time.sleep(1.1)
+        return ts
+
+    root = props.root[str(deal["id"])]
+    _, ts = route.property_thread(sb, route.Context(channel), props, root, post)
+    by_user = any(
+        st.get("ts") == ts and st.get("posted_by") == "user"
+        for st in (sj_of(props.deals[i]).get(SJ_KEY) or {} for i in props.members[root])
+    )
+    return ts, bool(made), by_user
 
 
 def fetch_event_times(sb: Any, deal_id: str) -> list[str]:
@@ -672,41 +838,76 @@ def run(
     max_posts: int = 10,
 ) -> dict[str, int]:
     counts = {"target": 0, "posted": 0, "updated": 0, "checklist": 0, "saved": 0, "deferred": 0, "dormant": 0, "missing": 0, "error": 0}
-    for deal in fetch_deals(sb):
+    deals = fetch_deals(sb)
+    purchase = purchase_channel()
+    props = None
+    if purchase:
+        import jarvis_purchase_route as route  # noqa: PLC0415
+
+        props = route.load_props(sb)
+        before = len(deals)
+        deals = one_per_property(deals, props)
+        counts["same_property"] = before - len(deals)
+    elsewhere = purchase or any(not is_legacy(channel_of(d, slack), slack) for d in deals)
+    board = fetch_board() if elsewhere else None
+    for deal in deals:
         if only and str(deal["id"]) != only:
             continue
         counts["target"] += 1
         did = str(deal["id"])
         moved = last_moved_at(deal, fetch_event_times(sb, did), fetch_comm_times(sb, did))
         acts = plan_actions(deal, today=today, moved=moved)
+        st = dict(sj_of(deal).get(SJ_KEY) or {})
+        ts = st.get("ts")
+        ch = channel_of(deal, slack) if ts else (purchase or slack.channel)
+        kept = not is_legacy(ch, slack)  # #物件購入 のスレッド
+        shown = for_purchase(deal) if kept else deal
+        facts = facts_of(deal, board) if kept else None
+        fkey = facts_key(facts) if facts and board is not None else None
+        if (
+            ts and fkey and fkey != st.get("facts_key") and st.get("posted_by") != "user"
+            and st.get("state") not in ("dormant", "missing")
+            and not any(a["kind"] in ("update", "dormant") for a in acts)
+        ):
+            acts.append({"kind": "update"})  # 担当・次の一手・期限だけが変わった。知らせは出さず親だけ直す
         if not acts:
             continue
         if any(a["kind"] == "post" for a in acts) and counts["posted"] >= max_posts:
             counts["deferred"] += 1  # 新規掲載は1回あたり上限まで。残りは次回
             continue
-        st = dict(sj_of(deal).get(SJ_KEY) or {})
-        ts = st.get("ts")
+        target = slack.at(ch) if kept else slack
         try:
             for a in acts:
                 k = a["kind"]
-                if k == "post":
-                    ts = slack.post(build_parent(deal))
+                if k == "post" and kept and apply:
+                    ts, made, by_user = open_purchase_thread(sb, props, deal, build_parent(shown, facts))
+                    if by_user:
+                        st["posted_by"] = "user"  # 人の親は書き換えられない
+                    elif not made:
+                        target.update(ts, build_parent(shown, facts))
+                    counts["posted" if made else "joined"] = counts.get("posted" if made else "joined", 0) + 1
+                elif k == "post":
+                    ts = target.post(build_parent(shown, facts))
                     counts["posted"] += 1
                 elif k == "update":
-                    slack.update(str(ts), build_parent(deal))
+                    target.update(str(ts), build_parent(shown, facts))
                     counts["updated"] += 1
                 elif k == "reply":
-                    slack.post({"text": a["text"]}, thread_ts=str(ts))
+                    target.post({"text": a["text"]}, thread_ts=str(ts))
                 elif k == "checklist":
-                    slack.post({"text": build_checklist(deal)}, thread_ts=str(ts))
+                    target.post({"text": build_checklist(deal)}, thread_ts=str(ts))
                     counts["checklist"] += 1
                 elif k == "dormant":
                     if a.get("user_owned"):
-                        slack.post({"text": "💤 休眠にしました（2回お聞きして返事がなく30日動きなし）。動きがあれば戻ります。"}, thread_ts=str(ts))
+                        target.post({"text": "💤 休眠にしました（2回お聞きして返事がなく30日動きなし）。動きがあれば戻ります。"}, thread_ts=str(ts))
                     else:
-                        slack.update(str(ts), build_parent_dormant(deal))
+                        target.update(str(ts), build_parent_dormant(shown))
                     counts["dormant"] = counts.get("dormant", 0) + 1
-            new = next_state(st, acts, ts=None if ts == "dry-run" else ts, today=today)
+            new = next_state(st, acts, ts=None if ts == "dry-run" else ts, today=today, channel=ch)
+            if any(a["kind"] in ("post", "update") for a in acts):
+                new.pop("facts_key", None)  # 星取表を読めずに書いた親は、読めた日に書き直す
+                if fkey:
+                    new["facts_key"] = fkey
             if apply:
                 save_state(sb, deal, new)
             else:
@@ -720,8 +921,11 @@ def run(
                     save_state(sb, deal, {**st, "state": "missing", "missing_at": today.isoformat()})
                 print(f"⚠️ {did}: 親メッセージが消されています（KURASHIFT も見送りにするかは松野さん判断）")
                 continue
+            if type(e).__name__ == "Busy":  # ほかの係が同じ物件の親を立てている途中。次回に回す
+                counts["deferred"] += 1
+                continue
             counts["error"] += 1
-            print(f"❌ {did}: {e}", file=sys.stderr)
+            print(f"❌ {did}: {type(e).__name__} {e}", file=sys.stderr)
     return counts
 
 
@@ -739,29 +943,39 @@ def fetch_closed(sb: Any) -> list[dict[str, Any]]:
 
 def run_closed(sb: Any, slack: "Slack", *, today: dt.date, apply: bool) -> dict[str, int]:
     counts = {"closed_shown": 0, "deleted": 0, "error": 0}
+    live: set[tuple[str, str]] | None = None
     for deal in fetch_closed(sb):
         st = dict(sj_of(deal).get(SJ_KEY) or {})
-        acts = plan_closed(deal, today)
+        ch = channel_of(deal, slack)
+        kept = not is_legacy(ch, slack)
+        acts = plan_closed(deal, today, keep=kept)
         if not acts:
             continue
         ts = str(st["ts"])
+        target = slack.at(ch) if kept else slack
+        shown = for_purchase(deal) if kept else deal
+        if kept:
+            if live is None:
+                live = {(channel_of(d, slack), str(sj_of(d)[SJ_KEY]["ts"])) for d in fetch_candidates(sb) if is_mirrored(d)}
+            if (ch, ts) in live:
+                continue  # 同じ物件の別の行が、このスレッドで進んでいる
         try:
             for k in acts:
                 if k == "show_closed":
                     if st.get("posted_by") == "user":
-                        slack.post({"text": build_parent_closed(deal, st)["text"]}, thread_ts=ts)
+                        target.post({"text": build_parent_closed(shown, st, keep=kept)["text"]}, thread_ts=ts)
                     else:
-                        slack.update(ts, build_parent_closed(deal, st))
+                        target.update(ts, build_parent_closed(shown, st, keep=kept))
                     st["closed_shown"] = True
                     counts["closed_shown"] += 1
                 elif k == "delete":
-                    for r in slack.replies(ts):
+                    for r in target.replies(ts):
                         if r.get("bot_id"):
                             try:
-                                slack.delete(str(r["ts"]))
+                                target.delete(str(r["ts"]))
                             except Exception:
                                 pass  # 人の返信は Bot では消せない（残る）
-                    slack.delete(ts)
+                    target.delete(ts)
                     st["deleted_at"] = today.isoformat()
                     counts["deleted"] += 1
             if apply:
@@ -826,11 +1040,22 @@ def match_manual(entry: dict[str, Any], deals: list[dict[str, Any]]) -> list[dic
     return out
 
 
-def run_link_manual(sb: Any, *, today: dt.date, apply: bool, path: str | None = None) -> dict[str, int]:
-    """config の手作業スレッドを KURASHIFT の案件に結びつける。1件に決まったものだけ。"""
+_CHANNEL_ID = re.compile(r"[CG][A-Z0-9]{8,}")
+
+
+def run_link_manual(
+    sb: Any, *, today: dt.date, apply: bool, path: str | None = None, relink: bool = False
+) -> dict[str, int]:
+    """config の手作業スレッドを KURASHIFT の案件に結びつける。1件に決まったものだけ。
+
+    channel の無い行は #deal-active。relink=True の時は channel を書いた行だけを見て、既にある記録も
+    その channel＋ts へ付け替える（段階・聞いた回数などは残す。閉じた案件は触らない。Slack には出さない）。
+    """
     import yaml  # noqa: PLC0415
 
     counts = {"linked": 0, "already": 0, "unmatched": 0, "ambiguous": 0}
+    if relink:
+        counts |= {"relinked": 0, "closed": 0, "no_channel": 0, "bad": 0}
     if path is None:
         path = manual_links_path()
     if path is None:
@@ -844,7 +1069,18 @@ def run_link_manual(sb: Any, *, today: dt.date, apply: bool, path: str | None = 
     for e in entries:
         if e.get("skip"):
             continue
+        channel = str(e.get("channel") or "").strip()
+        if relink and not channel:
+            counts["no_channel"] += 1
+            continue
+        if (channel and not _CHANNEL_ID.fullmatch(channel)) or (relink and not re.fullmatch(r"\d{10}\.\d{6}", str(e.get("ts") or ""))):
+            counts["bad"] = counts.get("bad", 0) + 1
+            print(f"⚠️ {e.get('label')}: channel か ts の形が違います")
+            continue
         hits = [d for d in deals if d.get("id") == e["deal_id"]] if e.get("deal_id") else match_manual(e, deals)
+        if relink and len(hits) > 1:
+            # 後から同じ物件の行が増えていても、今スレッドの記録がある行を優先する
+            hits = [d for d in hits if is_mirrored(d)] or hits
         if len(hits) > 1 and e.get("pick") == "newest":
             # 同じ物件の重複登録。作成日時が一番新しい案件に結ぶ（2026-11-09 松野さん）
             hits = [max(hits, key=lambda d: str(d.get("created_at") or ""))]
@@ -857,11 +1093,33 @@ def run_link_manual(sb: Any, *, today: dt.date, apply: bool, path: str | None = 
             continue
         d = hits[0]
         st = sj_of(d).get(SJ_KEY) or {}
-        if st.get("ts"):
+        same = str(st.get("ts")) == str(e["ts"]) and (st.get("channel") or DEAL_ACTIVE_CHANNEL) == channel
+        if st.get("ts") and (not relink or same):
             counts["already"] += 1
             continue
+        if relink and st.get("state") == "closed":
+            counts["closed"] += 1
+            continue
+        if st.get("ts"):
+            new = {k: v for k, v in st.items() if k not in ("facts_key", "ask_card_ts", "missing_at")}
+            new |= {
+                "channel": channel,
+                "ts": str(e["ts"]),
+                "posted_by": "user",
+                "relinked_from": {"channel": st.get("channel") or DEAL_ACTIVE_CHANNEL, "ts": st["ts"],
+                                  "posted_by": st.get("posted_by")},
+                "relinked_at": today.isoformat(),
+            }
+            if new.get("state") == "missing":
+                new["state"] = "active"
+            if apply:
+                save_state(sb, d, new)
+            else:
+                print(f"# dry-run relink {d['id']}")
+            counts["relinked"] += 1
+            continue
         new = {
-            "channel": DEAL_ACTIVE_CHANNEL,
+            "channel": channel or DEAL_ACTIVE_CHANNEL,
             "ts": str(e["ts"]),
             "posted_by": "user",
             "state": "active",
@@ -892,8 +1150,15 @@ def main(argv: list[str] | None = None) -> int:
         help="「どうしますか？」カード: auto=月曜のみ / always / never",
     )
     ap.add_argument("--link-manual", action="store_true", help="手作業スレッドの設定（DEAL_ACTIVE_MANUAL_PATH・非公開リポ）を案件に結びつけてから同期する")
+    ap.add_argument("--relink", action="store_true", help="設定に channel を書いた行だけ、案件の記録をそのスレッドへ付け替えて終わる（同期・投稿はしない。Mac で1回）")
     ap.add_argument("--today", help="基準日 YYYY-MM-DD（試し用）")
     args = ap.parse_args(argv)
+
+    if args.relink:
+        day = dt.date.fromisoformat(args.today) if args.today else dt.datetime.now(JST).date()
+        rc = run_link_manual(sb_client(), today=day, apply=args.apply, relink=True)
+        print(f"113 relink {'apply' if args.apply else 'dry-run'}: " + " ".join(f"{k}={v}" for k, v in rc.items()))
+        return 1 if rc["unmatched"] or rc["ambiguous"] or rc["bad"] else 0
 
     token = (os.environ.get("SLACK_BOT_TOKEN") or "").strip()
     if args.apply and not token:

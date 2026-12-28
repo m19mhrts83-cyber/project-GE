@@ -16,7 +16,7 @@ Slack `#deal-active` を KURASHIFT の写しとして棚卸しする係（2026-1
 
 ## 1. 役割
 
-- やること: KURASHIFT で内見候補以上の案件を #deal-active に1案件1スレッドで載せる・段階変更で書き換える・14日動きなしを月曜朝に「どうしますか？」で聞く・休眠表示・松野さんが閉じた案件を7日後に削除
+- やること: KURASHIFT で内見候補以上の案件を #deal-active に1案件1スレッドで載せる・段階変更で書き換える・14日動きなしを月曜朝に「どうしますか？」で聞く・休眠表示・松野さんが閉じた案件を7日後に削除（#deal-active だけ。#物件購入 では「クローズ」表示で残す）
 - やらないこと: 了承なしの対外送信・秘密の再掲・勝手な完了 close
 
 ## 2. 動き出す合図
@@ -102,7 +102,7 @@ python3 -m unittest scripts/tests/test_deal_stall_113.py  # テスト（架空�
 - 本番の表は**マイグレーション未適用**（大佐の点検の後に当てる）。表ができる前に月曜の回が走ると記録が書けず `#ops` に失敗が出るので、PR のマージは表を作った後。
 - 昇格（製作中→運用中）は `employee_buildout.py mark --id 113 --stage operational`（表を作り、初回の月曜を確かめてから・本人了承後）。
 
-## 6c. 物件購入のスレッドの台帳（アイテム740・準備だけ。まだ投稿しない）
+## 6c. 物件購入のスレッドの台帳（アイテム740・`SLACK_CHANNEL_PURCHASE` を入れるまで動かない）
 
 物件購入の話を「1物件＝1スレッド」にするための部品。`scripts/jarvis_purchase_thread.py`。113・516 などが後の段で同じ物を呼ぶ。
 
@@ -113,6 +113,26 @@ python3 -m unittest scripts/tests/test_deal_stall_113.py  # テスト（架空�
 - **鍵の番号**: 扱いが決まるまで伏せる。鍵の言葉の近くの数字を伏せ、漢数字や英字で伏せきれない恐れがある時は本文を出さない
 - **止める手段**: `SLACK_CHANNEL_PURCHASE` が空の間は、台帳にも書けない
 - **試し見**: `python scripts/jarvis_purchase_thread.py preview --days 30`（件数だけ。DB にも Slack にも書かない）
+
+### 113 の動き（PR4）
+
+- **既にあるスレッド**: 案件に保存した `channel`＋`ts` の組へ。続き・書き換え・月曜カードも同じ組
+- **新しいスレッド**: `SLACK_CHANNEL_PURCHASE` がある時だけ #物件購入 へ、上の席を取って1物件1本。空なら今までどおり #deal-active
+- **対象の追加**: 変数がある時だけ「業者の返信が来た案件」（段階は「返事あり」）。見送り・閉じた物件は、返事だけでは開き直さない
+- **担当・次の一手・期限**: /deals と同じ星取表の判定（`/api/re/summary?view=board`）を読む。鍵 `KURASHIFT_SUMMARY_TOKEN` が無い・読めない時は段階から出す。期限が無ければ「期限なし」
+- **月曜カード**: #deal-active の分は今までの1枚。ほかは物件のスレッドの中に1物件1枚（松野さん宛て）
+- **見回りの1行**: #deal-active のカードの頭に付くので、そちらの対象が0件になると Slack には出ない（記録と画面 `/deal-stall-113` は続く）
+- **閉じた後**: #deal-active 以外では消さず「クローズ」表示で残す。変数を空に戻しても消さない
+
+**有効にする順番（変数を先に入れない）**
+
+1. Bot を #物件購入 に招待し、鍵の番号の扱いを松野さんが決める
+2. 非公開リポの `config/deal_active_113_manual.yaml` の、#物件購入 に手で立てた親の行に `channel` と `ts` を書く
+3. Mac で1回 `python scripts/kurashift_deal_active_113.py --relink`（件数の確認）→ `--relink --apply`
+4. GHA の Secret に `KURASHIFT_SUMMARY_TOKEN`、最後に `SLACK_CHANNEL_PURCHASE`（GHA と Mac の両方）
+
+- 3 より先に変数を入れると、今ある親とは別に新しい親が立ち、1物件2本になる
+- 3 を済ませた物件は、変数が空でも続きが #物件購入 に出る
 
 ## 7. 改善ログ
 
@@ -125,6 +145,7 @@ python3 -m unittest scripts/tests/test_deal_stall_113.py  # テスト（架空�
 | 2026-11-09 | 実装③: クローズ表示→7日後削除（Bot の投稿のみ）・休眠・手作業スレッドの紐付け（`config/deal_active_113_manual.yaml`） |
 | 2026-12-21 | 3問の答え（Q1=B・Q2=Supabase＋ダッシュボード・Q3=A）を反映（§6b）。表 `deal_stall_113_runs`・画面 `/deal-stall-113`・月曜カードの頭の1行・失敗は #ops。flow.json の n01・n04・n07・n08 を確定 |
 | 2026-12-21 | 試運転版（dry-run）を追加（§6b）。`scripts/jarvis_deal_stall_113.py`・テスト。読むだけ・送信なし・削除なし・本番の表なし。flow.json の n01〜n08 を埋め、段階を 設計中 → 製作中。定時は未登録 |
+| 2026-12-29 | #物件購入 への移行（§6c・アイテム740 PR4）: 保存した channel＋ts で動かす・`--relink`・返事ありを対象に・物件ごとの月曜カード・#deal-active 以外は消さない。変数が空なら今までどおり |
 | 2026-12-29 | 物件購入のスレッドの台帳（見分け・席取り・鍵の番号の伏せ・試し見）を足した（§6c・アイテム740）。投稿と定時はまだ |
 
 ## 人に渡す時に変える所
@@ -132,6 +153,9 @@ python3 -m unittest scripts/tests/test_deal_stall_113.py  # テスト（架空�
 書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`・GHA Secret）。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env) の「100室」の段。本体は `scripts/kurashift_deal_active_113.py`（GHA `deal-active-113.yml`）。
 
 - 変数 `DEAL_ACTIVE_CHANNEL` … 写し先の Slack `#deal-active` のチャンネル ID（未設定だとコードの既定＝作った人のチャンネル。下の「まだ変数になっていない所」参照）
+- 変数 `SLACK_CHANNEL_PURCHASE` … 新しいスレッドの行き先（#物件購入）。空なら `#deal-active`。入れる順番は §6c
+- 変数 `KURASHIFT_SUMMARY_TOKEN` … 星取表を読む鍵（任意）。値は Secret
+- 変数 `SLACK_OWNER_USER_ID` … 物件ごとの月曜カードの宛先（任意）
 - 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY` … 相手の KURASHIFT（`kurashift_re_deals` ほか）が入った Supabase。値は Secret
 - 変数 `SLACK_BOT_TOKEN` … 相手のワークスペースの Bot（投稿・書き換え・削除・スレッド読み）。値は Secret
 - ボタンの署名鍵 `DEAL_ACTIVE_113_ACTION_TOKEN`（無ければ `PROPERTY_GATE_ACTION_TOKEN`）… GHA とダッシュボード（Vercel の `/api/slack/consult-action`）で同じ値にする。値は Secret
