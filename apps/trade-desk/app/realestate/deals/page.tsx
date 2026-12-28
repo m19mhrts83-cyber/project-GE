@@ -41,6 +41,7 @@ import {
   filterInProgressDeals,
 } from "@/lib/reDealPursue";
 import DetailedInvestigatedDealsSection from "@/components/DetailedInvestigatedDealsSection";
+import MovingDealsSection from "@/components/MovingDealsSection";
 import ViewingBoardSection from "@/components/ViewingBoardSection";
 import {
   acquisitionNextStep,
@@ -495,6 +496,10 @@ export default async function RealEstateDealsPage({
       <p className="meta" style={{ marginBottom: 12 }}>
         {watch.label} · <a href="/jobs">ジョブ一覧</a>
       </p>
+
+      <Suspense fallback={<div className="card mv-card">動いている物件を読んでいます…</div>}>
+        <MovingDealsSection />
+      </Suspense>
 
       {/* ☀️ 最上部：第一問合せ状況 ＆ Tier2/Tier3 サマリーカード */}
       <div

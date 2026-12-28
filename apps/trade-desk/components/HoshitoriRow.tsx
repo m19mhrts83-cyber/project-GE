@@ -12,6 +12,12 @@ export default function HoshitoriRow({ row }: { row: StarRow | null }) {
           </li>
         ))}
       </ul>
+      {row.passed ? null : (
+        <p className="mv-line">
+          担当 {row.next.owner}・次の一手 {row.next.text}・
+          <span className={row.next.due ? undefined : "mv-red"}>{row.next.due ? `期限 ${row.next.due}` : "期限なし"}</span>
+        </p>
+      )}
       <a className="meta" href="/realestate/hoshitori">
         全部の物件の星取 →
       </a>

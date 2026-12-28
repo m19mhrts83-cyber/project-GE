@@ -2486,3 +2486,13 @@ main:has(.hs-page) { max-width: 1400px; }
 .hs-page .stat { flex: 1 1 8rem; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: 0.8rem; color: var(--muted); }
 .hs-page .stat strong { display: block; font-size: 1.4rem; color: inherit; }
 .hs-page .empty { color: var(--muted); }
+
+/* /realestate/deals の「動いている物件」（アイテム740） */
+.mv-card { margin-bottom: 20px; }
+.mv-scroll { overflow: auto; max-height: 60vh; }
+.mv-scroll table { margin: 0; }
+.mv-scroll th, .mv-scroll td { white-space: nowrap; }
+.mv-scroll td.mv-title, .mv-scroll td.mv-next { white-space: normal; min-width: 12rem; }
+.mv-red { color: var(--high); font-weight: 700; }
+.mv-wait { display: inline-block; padding: 1px 8px; border-radius: 4px; background: #fef3c7; color: #92400e; font-weight: 700; }
+.mv-line { margin: 4px 0 0; font-size: 0.85rem; }
