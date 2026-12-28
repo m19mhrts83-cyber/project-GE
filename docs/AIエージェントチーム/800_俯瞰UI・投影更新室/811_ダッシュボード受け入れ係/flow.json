@@ -3,7 +3,7 @@
   "agent_id": "811",
   "flow_id": "811-dashboard-acceptance",
   "title": "ダッシュボード受け入れ係（811）作業フロー",
-  "version": "2026-12-27（実物で埋め直し。読むだけの試運転を追加。Q1〜Q6 は未決）",
+  "version": "2026-12-29（n02 で配備の失敗と待ちを分ける。Q1〜Q6 は未決）",
   "reference_date": "2026-12-27",
   "purpose": "Jarvis ダッシュボードの本番に出ている画面用データが main の正本と合っているかを確かめ、食い違いを記録する。今は読むだけの試運転で、AI は使わない（規則だけ）。画面そのものは開かない。",
   "plain": {
@@ -110,23 +110,23 @@
       "plain_title": "本番の画面がどの版かを確かめる",
       "actor": "プログラム",
       "runtime_ai": false,
-      "executor": "scripts/jarvis_dashboard_acceptance_811.py（gh で GitHub の deployments を読むだけ）",
+      "executor": "scripts/jarvis_dashboard_acceptance_811.py（gh で GitHub の deployments と commit status を読むだけ）",
       "trigger": "n01 の後",
-      "input": "GitHub の本番配備の一覧と、apps/jarvis-dashboard を最後に変えた main のコミット",
-      "process": "配備コミットに main の画面の変更が入っているかを比べる。ログイン・画面取得はしない",
+      "input": "GitHub の本番配備の一覧と、apps/jarvis-dashboard を最後に変えた main のコミットと、その commit status（Vercel – jarvis-dashboard）",
+      "process": "配備コミットに main の画面の変更が入っているかを比べる。入っていなければ commit status で失敗・待ちを分ける。ログイン・画面取得はしない",
       "output": "配備コミット",
       "screen": "本番の Jarvis ダッシュボード（読まない。版だけ）",
       "report": "なし",
       "success": "配備に main の画面の変更が入っている",
-      "partial": "配備を読めない／変更から30分以内の配備待ち → unknown",
-      "failure": "30分を超えても入っていない → mismatch",
+      "partial": "配備を読めない／変更から30分以内／Vercel が pending で60分以内の配備待ち → unknown",
+      "failure": "Vercel の配備が失敗（回数の上限を含む）・pending のまま60分超 → failed／それ以外で30分を超えても入っていない → mismatch",
       "decision": "描かれた画面の数字まで見るか（Q2）",
       "implementation": "試運転",
       "confirmed": "未確認",
       "run_state": "テスト・dry-run 済",
-      "evidence": "test_dashboard_acceptance_811.py・試運転 run 811-20261227T012606",
+      "evidence": "test_dashboard_acceptance_811.py・試運転 run 811-20261229T012549（配備回数の上限を failed と判定）",
       "mark": "未決",
-      "mark_reason": "FlowForge の『画面を自動巡回して数字を取る』はログインが要るので作っていない（Q2）。30分の猶予は仮置き"
+      "mark_reason": "FlowForge の『画面を自動巡回して数字を取る』はログインが要るので作っていない（Q2）。30分の猶予と、pending を待つ上限60分は仮置き"
     },
     {
       "id": "n03",
@@ -522,6 +522,13 @@
       "change": "FlowForge 機械変換の下書きを工程8のまま実物で埋め直し、読むだけの試運転 jarvis_dashboard_acceptance_811.py を追加。未決は Q1〜Q6（本人の決定は未）",
       "decided_by": "シャア大佐（振り分け）",
       "why": "余り枠シリーズ③（アイテム520）で、まだ動いていない社員を試運転で動く版にする",
+      "by": "Claude"
+    },
+    {
+      "date": "2026-12-29",
+      "change": "n02 で Vercel の commit status を読み、配備の失敗（回数の上限を含む）を「配備待ち」と取り違えないようにした。pending を待つ上限は60分（仮置き）",
+      "decided_by": "シャア大佐（振り分け）",
+      "why": "試運転 811-20261229T012406 で、上限で止まった配備を「待ち」と判定した",
       "by": "Claude"
     }
   ],

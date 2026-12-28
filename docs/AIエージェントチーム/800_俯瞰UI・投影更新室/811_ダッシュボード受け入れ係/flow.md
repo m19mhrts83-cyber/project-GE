@@ -30,7 +30,7 @@ flowchart TD
 | 番号 | 工程 | 種別 | 実行者・道具 | 印 | 実装 | 成功／部分／失敗 |
 |---|---|---|---|---|---|---|
 | n01 | 起動（今は手で試運転） | 人 | 松野さん・エージェントが scripts/jarvis_dashboard_acceptance_811.py trial を実行 | 未決 | 手動 | 起動して run_id が付く／—／停止スイッチで何もしない（skipped_disabled と記録） |
-| n02 | 本番が配備しているコミットを読む（画面そのものは開かない） | プログラム | scripts/jarvis_dashboard_acceptance_811.py（gh で GitHub の deployments を読むだけ） | 未決 | 試運転 | 配備に main の画面の変更が入っている／配備を読めない／変更から30分以内の配備待ち → unknown／30分を超えても入っていない → mismatch |
+| n02 | 本番が配備しているコミットを読む（画面そのものは開かない） | プログラム | scripts/jarvis_dashboard_acceptance_811.py（gh で GitHub の deployments と commit status を読むだけ） | 未決 | 試運転 | 配備に main の画面の変更が入っている／配備を読めない／変更から30分以内／Vercel が pending で60分以内の配備待ち → unknown／Vercel の配備が失敗（回数の上限を含む）・pending のまま60分超 → failed／それ以外で30分を超えても入っていない → mismatch |
 | n03 | 画面用データの更新差分を取る（直近24時間） | プログラム | scripts/jarvis_dashboard_acceptance_811.py（git fetch と git log） | 仮置き | 試運転 | 一覧が取れる（0件でも成功）／git fetch に失敗・履歴を読めない → unknown／— |
 | n04 | 正本と、本番に出ている画面用データを突き合わせる | プログラム | scripts/jarvis_dashboard_acceptance_811.py（規則だけ。AI なし） | 仮置き | 試運転 | 食い違い 0 件／読めない物がある・配備コミットが分からない → unknown（OK にしない）／食い違いが1件以上 → failed |
 | n05 | 食い違いが誤りか仕様変更かを人が見る | 人 | 松野さん（一次の仕分けを誰がするかは Q6） | 未決 | 手動 | 判断が記録された／一部だけ判断した／判断できない → 保留のまま（次回も同じ食い違いが出る） |

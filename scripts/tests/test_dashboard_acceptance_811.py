@@ -32,6 +32,9 @@ class Fake(t.SampleRepo):
     def is_ancestor(self, a, b):
         return self.kw.get("ancestor", True)
 
+    def deploy_status(self, sha):
+        return self.kw.get("status", ("success", "Deployment has completed"))
+
     def last_commit(self, ref, path):
         return "b" * 40, NOW - timedelta(minutes=self.kw.get("age_min", 180))
 
@@ -71,6 +74,50 @@ class Acceptance811Test(unittest.TestCase):
     def test_old_deploy_fails_but_fresh_merge_waits(self):
         self.assertEqual(run(Fake(ancestor=False))["status"], "failed")
         self.assertEqual(run(Fake(ancestor=False, age_min=5))["status"], "partial")
+
+    def n02(self, **kw):
+        r = run(Fake(ancestor=False, **kw))
+        return r, next(s for s in r["steps"] if s["step"] == "n02")
+
+    def test_failed_deploy_is_failed_even_when_fresh(self):
+        # 2026-12-29 の取り違え: 9分後でも、上限で止まった物は待ちではない
+        r, n02 = self.n02(age_min=9, status=("failure", "Deployment rate limited — retry in 24 hours."))
+        self.assertEqual((r["status"], n02["verdict"], r["summary"]["mismatches"]), ("failed", "failed", 1))
+        self.assertIn("Vercel の配備回数の上限で止まった", n02["problems"][0])
+        self.assertIn("retry in 24 hours", n02["problems"][0])
+        for state in ("failure", "error"):
+            _, n02 = self.n02(age_min=9, status=(state, "Deployment has failed"))
+            self.assertEqual(n02["verdict"], "failed")
+            self.assertIn("Deployment has failed", n02["problems"][0])
+            self.assertNotIn("上限", n02["problems"][0])
+
+    def test_pending_waits_until_limit(self):
+        for age, verdict, status in ((9, "unknown", "partial"), (60, "unknown", "partial"), (61, "failed", "failed")):
+            r, n02 = self.n02(age_min=age, status=("pending", "Vercel is deploying your app"))
+            self.assertEqual((n02["verdict"], r["status"]), (verdict, status))
+
+    def test_unreadable_deploy_status(self):
+        r, n02 = self.n02(age_min=9, status=(None, "gh で commit status が読めない"))
+        self.assertEqual((n02["verdict"], r["status"]), ("unknown", "partial"))
+        self.assertIn("commit status が読めない", n02["problems"][0])
+        # 猶予を過ぎて本番に無いことは、status が読めなくても分かる（これまでと同じ mismatch）
+        _, n02 = self.n02(age_min=180, status=(None, "gh で commit status が読めない"))
+        self.assertEqual(n02["verdict"], "mismatch")
+
+    def test_deploy_status_parses_github_reply(self):
+        repo, calls = t.Repo(), []
+
+        def reply(out):
+            repo._run = lambda *a, **k: (calls.append(a), out)[1]
+            return repo.deploy_status("c" * 40)
+
+        rows = [{"context": "Vercel – agent-team-builder-demo", "state": "success", "description": "x"},
+                {"context": "Vercel – jarvis-dashboard", "state": "failure", "description": "y"}]
+        self.assertEqual(reply(json.dumps({"statuses": rows})), ("failure", "y"))
+        for bad in (None, "{", "[]", '{"statuses": []}', json.dumps({"statuses": rows[:1]})):
+            self.assertIsNone(reply(bad)[0])
+        for c in calls:  # 読むだけ（GET のまま。書く指定を付けない）
+            self.assertEqual((c[:2], len(c)), (("gh", "api"), 3))
 
     def test_unreadable_is_never_ok(self):
         for repo, kw in ((Fake(sha=(None, "x")), {}), (Fake(fetch=False), {}), (Fake(), {"remote": False}),
