@@ -54,6 +54,14 @@ def apply_archive_bcc(msg, sender_email: str | None) -> bool:
     bcc = DEFAULT_ARCHIVE_BCC if mandatory else archive_bcc_address()
     if not bcc:
         return False
+    if not mandatory:
+        # 従来名義は main の控え設定・振る舞いを維持する。
+        existing = (msg.get("Bcc") or "").strip()
+        addrs = {addr.lower() for _, addr in getaddresses([existing, bcc]) if addr}
+        if not addrs:
+            return False
+        msg["Bcc"] = ", ".join(sorted(addrs))
+        return True
     target = {a.lower() for _, a in getaddresses([bcc]) if a}
     existing = {a.lower() for _, a in getaddresses([
         value for name in ("To", "Cc", "Bcc") for value in msg.get_all(name, [])
