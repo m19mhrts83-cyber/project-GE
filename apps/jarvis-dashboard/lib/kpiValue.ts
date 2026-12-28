@@ -51,18 +51,24 @@ export function valueTurnItems(rows: ValueRow[] | null): TurnItem[] {
     out.push({...common,id:`value:advance:${current}`,title:`${current}の次の段へ進めるか`,detail:'合格線がすべて🟢。段を進める判断をお願いします。',value:`${green}/${gates.length}`,sig:'yellow',turn:'owner',who:'松野さん'});
   return out;
 }
+/** 実売買が始まるまで数える物が無い行と、R4へ進んだ上で値が出るのに要る物 */
+const BEFORE_LIVE: Record<string,string> = {
+  live_benchmark_diff:'約定の記録・比べる計算をつなぐ',
+  rule_breaks:'損切りの線の記録・終値と比べる計算',
+};
 /**
  * まだ数える物が始まっていない行（元データが無いのが正しい）。「未接続」と分け、何がそろえば値が出るかを返す。
  * 段と実売買の件数の両方で確かめる。件数が読めない・古い（赤）・1件でもある時は null＝従来どおり「未接続」。
  */
 export function valueBefore(r: ValueRow, rows: ValueRow[] | null): { value: string; detail: string; freshness: string } | null {
-  if (r.metric_key!=='live_benchmark_diff'||r.value!=null) return null;
+  const needs=BEFORE_LIVE[r.metric_key];
+  if (!needs||r.value!=null) return null;
   const current=valueCurrent(rows);
   const trades=rows?.find(x=>x.metric_key==='live_trades');
   if (!current||current==='R4'||trades?.value!==0||trades.signal==='red') return null;
   return {
     value:'開始前（R4から）',
-    detail:`今は${current}（${STAGE_LABEL[current]}）・実売買0件。R4へ進む・約定の記録・比べる計算をつなぐ、の3つがそろうと出る（日付は未定）`,
+    detail:`今は${current}（${STAGE_LABEL[current]}）・実売買0件。R4へ進む・${needs}、の3つがそろうと出る（日付は未定）`,
     freshness:'まだ無い（開始前）',
   };
 }
@@ -73,6 +79,6 @@ export function valueState(r: ValueRow): KpiState {
 }
 export function valueCards(rows: ValueRow[] | null): KpiCard[] {
   return (rows??[{metric_key:"source",stage:"R0",label:"株・バリュー投資",value:null,unit:"",goal:null,signal:"none",is_gate:false,owner:"担当",due_label:"毎朝",note:"記録の接続を確認中",observed_at:null,current_stage:"R0",transition_decided:false} as ValueRow]).map(r=>{const before=valueBefore(r,rows);return {id:`value_${r.metric_key}`,name:r.label,value:before?.value??valueText(r),num:r.value,unit:r.unit,goal:r.goal,projectionSignal:r.signal,
-    detail:before?.detail??r.note,target:before?'合格線は未定':valueGoal(r),state:before?'before':valueState(r),
+    detail:before?.detail??r.note,target:before&&r.goal==null?'合格線は未定':valueGoal(r),state:before?'before':valueState(r),
     delta:null,spark:[],freshness:before?.freshness??r.observed_at??'元なし',source:'earnings.kpi_value_pipeline',definition:`${r.stage}・${r.note}`,href:'/kpi?b=value'};});
 }
