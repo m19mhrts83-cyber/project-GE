@@ -46,3 +46,4 @@ launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (Sun 08:00 金締 + RunAtLoad) → ${PLIST}"
 echo "logs: ${LOG_DIR}/"
 echo "金締（土〜金）を日曜08:00以降に成功済みなら起動時はスキップします"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

@@ -57,3 +57,4 @@ launchctl kickstart -k "gui/${UID_VALUE}/${LABEL}" || true
 echo "Installed: ${LABEL} (KeepAlive)"
 echo "URL: http://127.0.0.1:8766/notebooklm-workbench"
 launchctl print "gui/${UID_VALUE}/${LABEL}" | /usr/bin/awk '/state =|pid =|last exit code/'
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

@@ -63,6 +63,7 @@ case "${1:-}" in
     launchctl bootstrap "$DOMAIN" "$PLIST"
     echo "登録した: ${LABEL}（repo=${REPO_DIR}）"
     echo "ログ: ${HOME}/Library/Logs/jarvis_meeting_auto/"
+    bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
     ;;
   --uninstall)
     launchctl bootout "${DOMAIN}/${LABEL}" >/dev/null 2>&1 || true

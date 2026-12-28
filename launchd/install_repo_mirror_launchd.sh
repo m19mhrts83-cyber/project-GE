@@ -47,3 +47,4 @@ echo "installed ${LABEL} (Sun 09:15 JST) → ${PLIST}"
 echo "logs: ${LOG_DIR}/"
 echo "手動実行: ${REPO_DIR}/scripts/jarvis_repo_onedrive_mirror.sh        # dry-run"
 echo "          ${REPO_DIR}/scripts/jarvis_repo_onedrive_mirror.sh --apply # 本番"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

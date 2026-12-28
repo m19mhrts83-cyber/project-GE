@@ -46,3 +46,4 @@ echo "installed ${LABEL} (Sun 21:45 JST · remediate-once) → ${PLIST}"
 echo "logs: ${LOG_DIR}/"
 echo "manual: ${RUNNER}"
 echo "disable: JARVIS_OPS_HEALTH_315_DISABLE=1"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

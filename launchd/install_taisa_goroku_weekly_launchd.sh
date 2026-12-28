@@ -42,3 +42,4 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (Sat 07:30) → ${PLIST}"
 echo "logs: ${LOG_DIR}/"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

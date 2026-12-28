@@ -137,3 +137,4 @@ sleep 1
 curl -fsS "http://127.0.0.1:18765/health" && echo ""
 echo "installed: ${LABEL}"
 echo "endpoint: http://127.0.0.1:18765/open-chrome?url=..."
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

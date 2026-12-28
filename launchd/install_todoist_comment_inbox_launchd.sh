@@ -36,3 +36,4 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (every 900s) → ${PLIST}"
 echo "auto mark-read: JARVIS_TODOIST_COMMENT_INBOX_MARK_READ=1 in jarvis_private（既定OFF）"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

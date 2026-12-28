@@ -76,3 +76,4 @@ launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL}（${SCHEDULE} ＋ 起動時。同じ時間帯に成功済みならスキップ。自動承認 ${AUTO_APPROVE}）→ ${PLIST}"
 echo "worktree: ${WT}"
 echo "logs: ${LOG_DIR}/sync.log"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

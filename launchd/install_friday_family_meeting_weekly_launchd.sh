@@ -82,3 +82,5 @@ echo "installed ${LABEL} (Sun 21:30) → ${PLIST}"
 echo "installed ${RETRY_LABEL} (Mon 07:00 --retry) → ${RETRY_PLIST}"
 echo "logs: ${LOG_DIR}/"
 echo "前提: 当日 (YYYY/MM/DD) の Notion ページを松野さんが前週複製で用意しておく"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$RETRY_LABEL" || true

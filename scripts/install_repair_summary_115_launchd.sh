@@ -46,3 +46,4 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (毎日10:30) → ${PLIST}"
 echo "stop: JARVIS_REPAIR_SUMMARY_115_DISABLE=1 または launchctl bootout gui/$(id -u)/${LABEL}"
+bash "$(dirname "${BASH_SOURCE[0]}")/launchd_cleanmymac_check.sh" "$LABEL" || true

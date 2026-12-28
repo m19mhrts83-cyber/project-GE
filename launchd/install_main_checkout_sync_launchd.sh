@@ -36,3 +36,4 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (30分ごと) → ${PLIST}"
 echo "stop: JARVIS_MAIN_CHECKOUT_SYNC_DISABLE=1 または launchctl bootout gui/$(id -u)/${LABEL}"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

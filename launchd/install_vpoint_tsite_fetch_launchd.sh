@@ -44,3 +44,4 @@ echo "installed ${LABEL} (毎月24日 08:30 JST) → ${PLIST}"
 echo "logs: ${LOG_DIR}/"
 echo "手動: ${REPO_DIR}/scripts/jarvis_vpoint_tsite_scheduled.py（--dry-run で予定だけ）"
 echo "無効化: JARVIS_VPOINT_TSITE_FETCH_DISABLE=1（.env.jarvis_private）または uninstall_vpoint_tsite_fetch_launchd.sh"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

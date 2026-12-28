@@ -54,3 +54,4 @@ echo "Installed: ${LABEL}"
 echo "Schedule: every day 07:30 (local)"
 echo "Logs: ${LOG_DIR}/"
 launchctl print "gui/${UID_VALUE}/${LABEL}" | /usr/bin/awk '/state =|last exit code|runs =/'
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

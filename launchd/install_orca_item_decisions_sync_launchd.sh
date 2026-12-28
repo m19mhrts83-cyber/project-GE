@@ -46,3 +46,4 @@ launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (every ${INTERVAL}s) → ${PLIST}"
 echo "状態: ~/.local/share/jarvis/orca-item-decisions/state.json"
 echo "manual: launchctl kickstart gui/$(id -u)/${LABEL}"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
