@@ -62,7 +62,7 @@ export function valueBefore(r: ValueRow, rows: ValueRow[] | null): { value: stri
   if (!current||current==='R4'||trades?.value!==0||trades.signal==='red') return null;
   return {
     value:'開始前（R4から）',
-    detail:`今は${current}（${STAGE_LABEL[current]}）で、実売買は0件。値が出るのは、R4へ進む・実売買の約定が記録される・費用と物差しを同じ期間で比べる計算をつなぐ、の3つがそろった後の土曜。日付は未定`,
+    detail:`今は${current}（${STAGE_LABEL[current]}）・実売買0件。R4へ進む・約定の記録・比べる計算をつなぐ、の3つがそろうと出る（日付は未定）`,
     freshness:'まだ無い（開始前）',
   };
 }

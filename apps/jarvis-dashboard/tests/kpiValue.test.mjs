@@ -60,7 +60,8 @@ test('実売買と物差しの差は、R4の前で実売買が0件の時だけ�
  const card=rows=>valueCards(rows).find(c=>c.id==='value_live_benchmark_diff');
  const c=card([diff(),trades()]);
  assert.equal(c.state,'before');assert.equal(c.value,'開始前（R4から）');assert.equal(c.num,null);assert.equal(kpiSignal(c),'none');
- assert.match(c.detail,/今はR0（土台）で、実売買は0件/);assert.equal(c.target,'合格線は未定');
+ assert.match(c.detail,/今はR0（土台）・実売買0件/);assert.ok(c.detail.length<=70); // 70字を超えると /kpi/all で折りたたまれる
+ assert.equal(c.target,'合格線は未定');
  assert.equal(freshFlag(c),null);assert.equal(tileGroups([c])[0].tiles[0].value,'開始前（R4から）');
  // 始まった後・約定がある・件数が読めない／古い・段が食い違う時は、つなぎ忘れや故障を隠さない
  for(const rows of [
