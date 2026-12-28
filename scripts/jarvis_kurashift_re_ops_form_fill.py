@@ -1,27 +1,146 @@
 #!/usr/bin/env python3
-"""神大家運営相談フォーム（1906a1a5）へ下書きを転記（入力のみ・送信しない）。
+"""運営相談フォーム（os7）へ、案件の下書きを転記する（入力だけ・送信しない）。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_ops_form_fill.py \\
-    --deal-id <uuid> --apply --headed
+何をする物か
+------------
+案件（Supabase の kurashift_re_deals）の summary_json.ops_form_draft にある下書きを読み、
+ブラウザでフォームを開いて各欄へ入れる。確認／送信ボタンは押さない（jarvis-outbound-confirm）。
+--headed --leave-open で画面を残し、本人が見直して送信する。
+下書きは先に scripts/jarvis_kurashift_re_ops_form_draft.py --deal-id <uuid> --apply で作る。
 
-確認／送信ボタンは押さない（jarvis-outbound-confirm）。
-ブラウザを残して松野が最終確認→送信する。
+使い方（例 ~/selenium_env/venv/bin/python で動かす。playwright と Chromium・pyyaml、
+--deal-id の時は supabase と、案件の読み出しを借りる jarvis_kurashift_re_inquiry の google-api-python-client も要る）
+------
+  python scripts/jarvis_kurashift_re_ops_form_fill.py --check-config             # 設定だけ見る（ネット・ブラウザなし）
+  python scripts/jarvis_kurashift_re_ops_form_fill.py --deal-id <uuid> --dry-run # 下書きを読むだけ（ブラウザなし）
+  python scripts/jarvis_kurashift_re_ops_form_fill.py --deal-id <uuid>           # 画面なしで入力の下見（終わったら閉じる）
+  python scripts/jarvis_kurashift_re_ops_form_fill.py --deal-id <uuid> --apply --headed --leave-open   # 本番の使い方
+  python scripts/jarvis_kurashift_re_ops_form_fill.py --draft-json draft.json    # DB を使わず手元の下書きで試す
+  # draft.json: {"form_url": "http://127.0.0.1:8000/", "filled": [{"id": "gas", "label": "ガス状況", "value": "都市ガス"}]}
+ふだんは KURASHIFT の画面 → job re_ops_form_fill → jarvis_kurashift_job_worker.py が呼ぶ。
+
+入力: 下書きの filled（id・label・value）。無ければ markdown の「· 項目: 値」の行
+出力:
+- 標準出力に項目名と文字数（値は出さない。見たい時だけ --show-values）、最後に KURASHIFT_RESULT:{JSON}
+- status: filled_pending_submit＝全部入った／partial_pending_submit＝入らない欄がある（failed に項目名）／failed＝1つも入らない
+- --apply の時だけ、結果（件数・入らなかった項目名）を案件の summary_json.ops_form_fill に保存する
+- 終了コード: 0=1つ以上入った（--dry-run・--check-config は成功）／1=設定・下書きの誤り、1つも入らない
+
+必要な設定（値は画面にもログにも出さない）
+- JARVIS_SUPABASE_URL・JARVIS_SUPABASE_SERVICE_ROLE_KEY   案件の読み書き（--draft-json では要らない）
+任意（見本は config/jarvis_kurashift_re_ops_form_fill.example.env）
+- PERSONAL_NAME_FAMILY・PERSONAL_NAME_GIVEN   姓・名の欄に入れる値。無ければ下書きの姓名を分ける
+- KURASHIFT_FORM_FILL_URL                     開くフォーム。無ければ下書きの form_url、
+                                              それも無ければ config/kurashift_re_ops_form_1906a1a5.yaml の form_url
+- KURASHIFT_FORM_FILL_PAGE_TIMEOUT_MS・_LOAD_WAIT_MS・_CLOSE_WAIT_MS   開く時の上限・開いた後・閉じる前の待ち
+環境変数 → JARVIS_ENV_FILE のファイル → リポ直下の .env.jarvis_private → ~/git-repos/.env.jarvis_private の順に探す
+（jarvis_personal_config）。先に source しなくても動く。
+
+画面（headless）について
+- 使うのは Playwright の Chromium（Selenium ではない。venv の名前が selenium_env なだけ）。
+- 既定は画面なし。ログインも専用プロファイルも無いので、画面のロック解除は要らない。
+- 画面なしの時は GET／HEAD 以外の通信を止める。下見から送信されることはない。
+- 画面が要るのは最後の見直しと送信だけ（--headed --leave-open）。このフォームは入力途中を保存できず、
+  ブラウザを閉じると消えるうえ、送信は本人が見て行う決まりのため、ここは画面なしに置き換えられない。
+- worker 経由は KURASHIFT_FORM_FILL_MODE=headless で画面なしにできる（既定は headed）。
+
+テスト: python -m unittest scripts/tests/test_jarvis_kurashift_re_ops_form_fill.py（ブラウザ・ネットなし）
 """
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 import time
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
-FORM_URL_DEFAULT = "https://form.os7.biz/f/1906a1a5/"
+sys.path.insert(0, str(REPO / "scripts"))
+from jarvis_personal_config import personal_value  # noqa: E402
+
+FORM_YAML = REPO / "config" / "kurashift_re_ops_form_1906a1a5.yaml"
+# 入力欄の探し方が os7 専用で、個人の情報も入れるため、他のサイトは開かない（127.0.0.1 は手元の試し用）
+FORM_URL_RE = re.compile(r"https://form\.os7\.biz/\S*|http://127\.0\.0\.1(:\d+)?(/\S*)?")
+SECRET_KEYS = ("JARVIS_SUPABASE_URL", "JARVIS_SUPABASE_SERVICE_ROLE_KEY")
+NAME_KEYS = ("PERSONAL_NAME_FAMILY", "PERSONAL_NAME_GIVEN")
+
+
+class ConfigError(ValueError):
+    """設定の誤り。文には設定名だけを入れ、値は入れない。"""
+
+
+@dataclass(frozen=True)
+class Settings:
+    """既定値。*_ms は KURASHIFT_FORM_FILL_<大文字の名前> で変えられる。form_url が空なら下書き → YAML の順。"""
+
+    form_url: str = ""
+    page_timeout_ms: int = 90000
+    load_wait_ms: int = 1500
+    close_wait_ms: int = 2000
+
+
+def setting(key: str) -> str:
+    try:
+        return personal_value(key).strip()
+    except ValueError:
+        raise ConfigError(f"{key} を読めません（引用符の閉じ忘れなど）") from None
+
+
+def load_settings() -> Settings:
+    got: dict[str, Any] = {"form_url": setting("KURASHIFT_FORM_FILL_URL")}
+    if got["form_url"]:
+        check_form_url(got["form_url"], "KURASHIFT_FORM_FILL_URL")
+    for name in (f.name for f in fields(Settings) if f.name.endswith("_ms")):
+        key = f"KURASHIFT_FORM_FILL_{name.upper()}"
+        raw = setting(key)
+        if not raw:
+            continue
+        # Playwright の timeout=0 は「無制限」なので、上限には 0 を許さない
+        minimum = 1 if name.endswith("_timeout_ms") else 0
+        if not re.fullmatch(r"[0-9]+", raw) or int(raw) < minimum:
+            raise ConfigError(f"{key} は {minimum} 以上の整数（ミリ秒）で指定してください")
+        got[name] = int(raw)
+    return Settings(**got)
+
+
+def check_form_url(url: str, where: str) -> str:
+    if not FORM_URL_RE.fullmatch(url):
+        raise ConfigError(f"{where} は https の form.os7.biz か http://127.0.0.1 だけ指定できます")
+    return url
+
+
+def yaml_form_url() -> str:
+    import yaml
+
+    try:
+        data = yaml.safe_load(FORM_YAML.read_text(encoding="utf-8")) or {}
+        url = str(data.get("form_url") or "").strip()
+    except (OSError, yaml.YAMLError, AttributeError):
+        url = ""
+    if not url:
+        raise ConfigError(f"{FORM_YAML.relative_to(REPO)} の form_url を読めません")
+    return url
+
+
+def resolve_form_url(draft: dict[str, Any], settings: Settings) -> str:
+    if settings.form_url:
+        return settings.form_url
+    from_draft = str(draft.get("form_url") or "").strip()
+    if from_draft:
+        return check_form_url(from_draft, "下書きの form_url")
+    return check_form_url(yaml_form_url(), "YAML の form_url")
+
+
+def config_report(settings: Settings) -> dict[str, Any]:
+    """--check-config の出力。秘密と氏名は有無だけ。"""
+    return {
+        **{k: "設定あり" if setting(k) else "未設定" for k in SECRET_KEYS + NAME_KEYS},
+        "settings": {**asdict(settings), "form_url": settings.form_url or "下書き（無ければ YAML）の form_url"},
+    }
 
 
 def now_iso() -> str:
@@ -29,10 +148,9 @@ def now_iso() -> str:
 
 
 def sb_client() -> Any:
-    url = os.environ.get("JARVIS_SUPABASE_URL")
-    key = os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY")
+    url, key = (setting(k) for k in SECRET_KEYS)
     if not url or not key:
-        raise SystemExit("JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY が必要です")
+        raise ConfigError("JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY が必要です")
     from supabase import create_client
 
     return create_client(url, key)
@@ -43,11 +161,10 @@ def _sj(deal: dict[str, Any]) -> dict[str, Any]:
     return sj if isinstance(sj, dict) else {}
 
 
-def load_filled(deal: dict[str, Any]) -> tuple[list[dict[str, str]], str]:
-    draft = _sj(deal).get("ops_form_draft")
+def load_filled(draft: Any) -> list[dict[str, str]]:
+    """下書き（ops_form_draft）から、フォームに入れる項目を組み立てる。"""
     if not isinstance(draft, dict):
-        raise SystemExit("ops_form_draft がありません。先に form draft --apply を実行してください")
-    form_url = str(draft.get("form_url") or FORM_URL_DEFAULT)
+        raise ConfigError("ops_form_draft がありません。先に form draft --apply を実行してください")
     filled = draft.get("filled")
     out: list[dict[str, str]] = []
     if isinstance(filled, list) and filled:
@@ -73,40 +190,109 @@ def load_filled(deal: dict[str, Any]) -> tuple[list[dict[str, str]], str]:
             if m:
                 out.append({"id": "", "label": m.group(1).strip(), "value": m.group(2).strip()})
     if not out:
-        raise SystemExit("転記する filled 項目が空です")
-    return out, form_url
+        raise ConfigError("転記する filled 項目が空です")
+    return out
 
 
 def _split_name(full: str) -> tuple[str, str]:
-    """姓名を姓・名に分割。スペース無し日本語は1文字切りしない。
+    """姓名を姓・名に分ける。
 
-    優先: PERSONAL_NAME_FAMILY / PERSONAL_NAME_GIVEN → 空白分割
-    → 既知の2文字姓（松野など）→ 残りを名。
+    PERSONAL_NAME_FAMILY / PERSONAL_NAME_GIVEN → 空白 → 設定の姓で始まればそこ
+    → 「佐々木」型は3文字 → 残りは2文字姓とみなす。
     """
-    family_env = (os.environ.get("PERSONAL_NAME_FAMILY") or "").strip()
-    given_env = (os.environ.get("PERSONAL_NAME_GIVEN") or "").strip()
-    if family_env and given_env:
-        return family_env, given_env
+    family, given = (setting(k) for k in NAME_KEYS)
+    if family and given:
+        return family, given
 
     s = full.strip()
-    if not s:
-        return "", ""
-    if " " in s or "　" in s:
-        parts = re.split(r"[\s　]+", s, maxsplit=1)
-        return parts[0], parts[1] if len(parts) > 1 else ""
-
-    # 2文字姓のヒューリスティック（チャット固定ではなく env 優先）
-    two_char = ("松野", "佐藤", "鈴木", "高橋", "田中", "伊藤", "渡辺", "山本", "中村", "小林")
-    for sur in two_char:
-        if s.startswith(sur) and len(s) > len(sur):
-            return sur, s[len(sur) :]
-    # 3文字姓の簡易（例: 佐々木）
+    parts = s.split(maxsplit=1)  # 全角の空白でも切れる
+    if len(parts) == 2:
+        return parts[0], parts[1]
+    if family and s.startswith(family):
+        return family, s[len(family) :]
     if len(s) >= 4 and s[1] == "々":
         return s[:3], s[3:]
-    # 不明時は後半を名とみなす（2文字姓想定）
     if len(s) >= 3:
         return s[:2], s[2:]
     return s, ""
+
+
+def fill_page(page: Any, filled: list[dict[str, str]]) -> tuple[int, list[str]]:
+    """開いた画面の各欄に入れ、（入った数, 入らなかった項目名）を返す。ボタンは押さない。"""
+    ok = 0
+    failed: list[str] = []
+    name_item = next((x for x in filled if x.get("id") == "name"), None)
+    if name_item:
+        family, given = _split_name(name_item["value"])
+        # os7 フォームは id=seimei1（姓）/ seimei2（名）が正
+        filled_family = False
+        filled_given = False
+        try:
+            loc1 = page.locator("#seimei1")
+            if loc1.count() > 0 and family:
+                loc1.first.fill(family)
+                filled_family = True
+                ok += 1
+        except Exception:
+            pass
+        try:
+            loc2 = page.locator("#seimei2")
+            if loc2.count() > 0 and given:
+                loc2.first.fill(given)
+                filled_given = True
+                ok += 1
+        except Exception:
+            pass
+        if not filled_family:
+            if _try_fill_by_labels(page, ["姓", "（姓）"], family):
+                ok += 1
+            else:
+                failed.append("姓名/姓")
+        if given and not filled_given:
+            if _try_fill_by_labels(page, ["名", "（名）"], given):
+                ok += 1
+            else:
+                failed.append("姓名/名")
+
+    for item in filled:
+        fid = item.get("id") or ""
+        if fid == "name":
+            continue
+        label = item["label"]
+        value = item["value"]
+        needles = _label_needles(label, fid)
+        if _try_fill_by_labels(page, needles, value):
+            ok += 1
+        else:
+            failed.append(label[:40])
+    return ok, failed
+
+
+def build_result(ok: int, failed: list[str], notes: list[str]) -> dict[str, Any]:
+    notes = list(notes)
+    status = "filled_pending_submit" if ok > 0 else "failed"
+    if failed:
+        if ok > 0:
+            status = "partial_pending_submit"
+        notes.append(f"未入力: {', '.join(failed[:8])}" + ("…" if len(failed) > 8 else ""))
+    return {
+        "status": status,
+        "filled_count": ok,
+        "failed_count": len(failed),
+        "failed": failed,
+        "note": " / ".join(notes),
+    }
+
+
+def _read_only_route(route: Any) -> None:
+    if route.request.method in ("GET", "HEAD"):
+        route.continue_()
+    else:
+        route.abort()
+
+
+_KEEP_BROWSER = None
+_KEEP_PW = None
 
 
 def fill_form(
@@ -115,143 +301,53 @@ def fill_form(
     filled: list[dict[str, str]],
     headed: bool,
     keep_open_sec: int,
+    settings: Settings,
 ) -> dict[str, Any]:
-    """入力して結果を返す。leave-open（keep_open_sec<0）時はブラウザを維持したまま戻る前に
-    呼び出し側が RESULT を書き出せるよう、closer は返さず main 側で sleep する。
-    実装: leave-open のときは結果 dict に _browser_keep を載せず、main が再起動せず
-    fill 完了直後に RESULT を出してから sleep するよう fill_and_maybe_keep を使う。
+    """フォームを開いて入力し、結果を返す。
+
+    headed で keep_open_sec<0 の時はブラウザを開いたまま返す（結果の行を先に出すため、待つのは main）。
     """
-    return fill_and_maybe_keep(
-        form_url=form_url,
-        filled=filled,
-        headed=headed,
-        keep_open_sec=keep_open_sec,
-        block_keep=False,
-    )
-
-
-def fill_and_maybe_keep(
-    *,
-    form_url: str,
-    filled: list[dict[str, str]],
-    headed: bool,
-    keep_open_sec: int,
-    block_keep: bool,
-) -> dict[str, Any]:
     from playwright.sync_api import sync_playwright
 
-    ok = 0
-    failed: list[str] = []
-    notes: list[str] = []
+    global _KEEP_BROWSER, _KEEP_PW
     leave_open = keep_open_sec < 0 and headed
-
+    keep = False
+    browser = None
     pw = sync_playwright().start()
-    browser = pw.chromium.launch(headless=not headed)
     try:
+        browser = pw.chromium.launch(headless=not headed)
         context = browser.new_context(locale="ja-JP")
+        if not headed:
+            context.route("**/*", _read_only_route)
         page = context.new_page()
-        page.goto(form_url, wait_until="domcontentloaded", timeout=90000)
-        page.wait_for_timeout(1500)
+        page.goto(form_url, wait_until="domcontentloaded", timeout=settings.page_timeout_ms)
+        page.wait_for_timeout(settings.load_wait_ms)
+        ok, failed = fill_page(page, filled)
 
-        name_item = next((x for x in filled if x.get("id") == "name"), None)
-        if name_item:
-            family, given = _split_name(name_item["value"])
-            # os7 フォームは id=seimei1（姓）/ seimei2（名）が正
-            filled_family = False
-            filled_given = False
-            try:
-                loc1 = page.locator("#seimei1")
-                if loc1.count() > 0 and family:
-                    loc1.first.fill(family)
-                    filled_family = True
-                    ok += 1
-            except Exception:
-                pass
-            try:
-                loc2 = page.locator("#seimei2")
-                if loc2.count() > 0 and given:
-                    loc2.first.fill(given)
-                    filled_given = True
-                    ok += 1
-            except Exception:
-                pass
-            if not filled_family:
-                if _try_fill_by_labels(page, ["姓", "（姓）"], family):
-                    ok += 1
-                else:
-                    failed.append("姓名/姓")
-            if given and not filled_given:
-                if _try_fill_by_labels(page, ["名", "（名）"], given):
-                    ok += 1
-                else:
-                    failed.append("姓名/名")
-
-        for item in filled:
-            fid = item.get("id") or ""
-            if fid == "name":
-                continue
-            label = item["label"]
-            value = item["value"]
-            needles = _label_needles(label, fid)
-            if _try_fill_by_labels(page, needles, value):
-                ok += 1
-            else:
-                failed.append(label[:40])
-
-        notes.append("確認・送信ボタンは押していません")
+        notes = ["確認・送信ボタンは押していません"]
         if leave_open:
             notes.append("ブラウザは閉じず残しています（検証用・手動で閉じてください）")
+            _KEEP_BROWSER, _KEEP_PW = browser, pw
+            keep = True
         elif keep_open_sec > 0 and headed:
             notes.append(f"ブラウザを{keep_open_sec}秒維持（最終確認用）")
             page.wait_for_timeout(keep_open_sec * 1000)
         else:
-            page.wait_for_timeout(2000)
-
-        status = "filled_pending_submit" if ok > 0 else "failed"
-        if failed and ok > 0:
-            status = "partial_pending_submit"
-            notes.append(
-                f"未入力: {', '.join(failed[:8])}" + ("…" if len(failed) > 8 else "")
-            )
-        elif failed and ok == 0:
-            notes.append(f"未入力: {', '.join(failed[:8])}")
-
-        result = {
-            "status": status,
-            "filled_count": ok,
-            "failed_count": len(failed),
-            "failed": failed,
-            "note": " / ".join(notes),
-            "_leave_open": leave_open,
-        }
-
-        if leave_open and block_keep:
-            # RESULT 出力後に main から呼ぶ想定。ここでは閉じない。
-            try:
-                while True:
-                    time.sleep(3600)
-            except KeyboardInterrupt:
-                pass
-        return result
+            page.wait_for_timeout(settings.close_wait_ms)
+        return build_result(ok, failed, notes)
     finally:
-        if not leave_open:
-            try:
-                browser.close()
-            except Exception:
-                pass
-            try:
-                pw.stop()
-            except Exception:
-                pass
-        else:
-            # leave-open: browser/pw はプロセス生存中に維持。グローバルに逃がす
-            global _KEEP_BROWSER, _KEEP_PW
-            _KEEP_BROWSER = browser
-            _KEEP_PW = pw
+        if not keep:
+            _close(browser, pw)
 
 
-_KEEP_BROWSER = None
-_KEEP_PW = None
+def _close(browser: Any, pw: Any) -> None:
+    for obj, name in ((browser, "close"), (pw, "stop")):
+        if obj is None:
+            continue
+        try:
+            getattr(obj, name)()
+        except Exception:
+            pass
 
 
 def _label_needles(label: str, fid: str) -> list[str]:
@@ -322,10 +418,16 @@ def _try_fill_by_labels(page: Any, needles: list[str], value: str) -> bool:
             found = page.evaluate(
                 """([needle, val]) => {
                   const norm = (s) => (s || '').replace(/\\s+/g, '');
+                  // 欄の中の記入例や選択肢は項目名ではないので、探す文字から除く
+                  const caption = (el) => {
+                    const c = el.cloneNode(true);
+                    c.querySelectorAll('textarea, select, script, style').forEach((x) => x.remove());
+                    return norm(c.textContent);
+                  };
                   const n = norm(needle);
                   const all = Array.from(document.querySelectorAll('label, th, td, div, span, p, dt'));
                   for (const el of all) {
-                    const t = norm(el.textContent || '');
+                    const t = caption(el);
                     if (!t || t.length > 200) continue;
                     if (!t.includes(n.slice(0, Math.min(12, n.length)))) continue;
                     let input = el.querySelector('input, textarea, select');
@@ -341,8 +443,17 @@ def _try_fill_by_labels(page: Any, needles: list[str], value: str) -> bool:
                       }
                     }
                     if (input && input.type !== 'checkbox' && input.type !== 'radio') {
+                      let v = val;
+                      if (input.tagName === 'SELECT') {
+                        // 同じ文字の選択肢。無ければ、値に含まれる選択肢が1つだけの時それを選ぶ（未内見 → 未）
+                        const opts = Array.from(input.options).filter((o) => norm(o.text));
+                        const same = opts.filter((o) => norm(o.text) === norm(val));
+                        const hit = same.length ? same : opts.filter((o) => norm(val).includes(norm(o.text)));
+                        if (hit.length !== 1) return false;
+                        v = hit[0].value;
+                      }
                       input.focus();
-                      input.value = val;
+                      input.value = v;
                       input.dispatchEvent(new Event('input', { bubbles: true }));
                       input.dispatchEvent(new Event('change', { bubbles: true }));
                       return true;
@@ -370,7 +481,7 @@ def persist_result(sb: Any, deal_id: str, result: dict[str, Any]) -> None:
     # maybe_single は 0 件のとき応答そのものが None（supabase 2.31〜2.34 共通）
     deal = deal.data if deal is not None else None
     if not deal:
-        raise SystemExit(f"deal not found: {deal_id}")
+        raise ConfigError(f"deal not found: {deal_id}")
     sj = deal.get("summary_json") if isinstance(deal.get("summary_json"), dict) else {}
     sj = dict(sj)
     sj["ops_form_fill"] = {
@@ -386,11 +497,17 @@ def persist_result(sb: Any, deal_id: str, result: dict[str, Any]) -> None:
     ).eq("id", deal_id).execute()
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="運営相談フォーム転記（送信なし）")
-    ap.add_argument("--deal-id", required=True)
+    src = ap.add_mutually_exclusive_group()
+    src.add_argument("--deal-id", help="案件の uuid（Supabase の下書きを使う）")
+    src.add_argument("--draft-json", type=Path, help="手元の下書き JSON を使う（DB に触れない・試し用）")
+    src.add_argument("--check-config", action="store_true", help="設定だけ見る（ネット・ブラウザなし）")
     ap.add_argument("--apply", action="store_true", help="ops_form_fill を summary_json に保存")
-    ap.add_argument("--headed", action="store_true", help="ブラウザ表示（確認用）")
+    view = ap.add_mutually_exclusive_group()
+    view.add_argument("--headed", action="store_true", help="ブラウザ表示（確認用）")
+    view.add_argument("--headless", dest="headed", action="store_false", help="画面なし（既定）")
+    ap.set_defaults(headed=False)
     ap.add_argument(
         "--keep-open-sec",
         type=int,
@@ -403,19 +520,50 @@ def main() -> int:
         help="ブラウザを閉じない（--keep-open-sec -1 と同義）",
     )
     ap.add_argument("--dry-run", action="store_true", help="入力せず項目数だけ表示")
-    args = ap.parse_args()
-    if args.leave_open:
-        args.keep_open_sec = -1
+    ap.add_argument("--show-values", action="store_true", help="入れる値の先頭も表示する（ログに残る所では使わない）")
+    return ap
 
-    sys.path.insert(0, str(REPO / "scripts"))
-    from jarvis_kurashift_re_inquiry import get_deal  # noqa: E402
 
-    sb = sb_client()
-    deal = get_deal(sb, args.deal_id)
-    filled, form_url = load_filled(deal)
-    print(f"# deal={args.deal_id[:8]}… fields={len(filled)} url={form_url}")
+def read_draft_json(path: Path) -> Any:
+    try:
+        return json.loads(path.expanduser().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ConfigError("--draft-json のファイルを読めません（場所と JSON の形を確かめてください）") from None
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = build_parser()
+    args = ap.parse_args(argv)
+    if not (args.deal_id or args.draft_json or args.check_config):
+        ap.error("--deal-id が必要です（試しは --draft-json、設定の確認は --check-config）")
+    if args.apply and not args.deal_id:
+        ap.error("--apply は --deal-id と一緒に使います")
+    try:
+        return run(args)
+    except ConfigError as e:
+        raise SystemExit(str(e)) from None
+
+
+def run(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    if args.check_config:
+        print(json.dumps(config_report(settings), ensure_ascii=False, indent=2))
+        return 0
+
+    sb = None
+    if args.draft_json:
+        draft, source = read_draft_json(args.draft_json), "draft-json"
+    else:
+        sb = sb_client()
+        from jarvis_kurashift_re_inquiry import get_deal  # noqa: E402
+
+        draft = _sj(get_deal(sb, args.deal_id)).get("ops_form_draft")
+        source = f"deal={args.deal_id[:8]}…"
+    filled = load_filled(draft)
+    form_url = resolve_form_url(draft, settings)
+    print(f"# {source} fields={len(filled)} url={form_url}")
     for f in filled[:5]:
-        print(f"  · {f['label'][:40]}: {f['value'][:60]}")
+        print(f"  · {f['label'][:40]}: " + (f["value"][:60] if args.show_values else f"{len(f['value'])}文字"))
     if len(filled) > 5:
         print(f"  … +{len(filled) - 5}")
 
@@ -423,15 +571,13 @@ def main() -> int:
         print("# dry-run: skip browser")
         return 0
 
-    result = fill_and_maybe_keep(
+    result = fill_form(
         form_url=form_url,
         filled=filled,
         headed=args.headed,
-        keep_open_sec=args.keep_open_sec if args.headed else 0,
-        block_keep=False,
+        keep_open_sec=-1 if args.leave_open else args.keep_open_sec,
+        settings=settings,
     )
-    # 内部フラグはログに出さない
-    leave_open = bool(result.pop("_leave_open", False))
     print(
         f"# result status={result['status']} filled={result['filled_count']} "
         f"failed={result['failed_count']} note={result.get('note')}"
@@ -443,7 +589,7 @@ def main() -> int:
     print("KURASHIFT_RESULT:" + json.dumps(result, ensure_ascii=False))
     sys.stdout.flush()
 
-    if leave_open and args.headed:
+    if _KEEP_BROWSER is not None:
         print("# leave-open: keeping browser (Ctrl+C or close window to end)")
         sys.stdout.flush()
         try:
@@ -452,16 +598,7 @@ def main() -> int:
         except KeyboardInterrupt:
             print("# leave-open interrupted")
         finally:
-            try:
-                if _KEEP_BROWSER is not None:
-                    _KEEP_BROWSER.close()
-            except Exception:
-                pass
-            try:
-                if _KEEP_PW is not None:
-                    _KEEP_PW.stop()
-            except Exception:
-                pass
+            _close(_KEEP_BROWSER, _KEEP_PW)
 
     return 0 if result.get("filled_count", 0) > 0 else 1
 
