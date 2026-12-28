@@ -31,10 +31,10 @@ import jarvis_vpass_payment_fetch as v
 
 MYPAGE_UNCONFIRMED = (
     "ご利用状況 2026年11月9日現在\n"
-    "11月26日お支払い金額（未確定）\n577,567 円\n"
+    "11月26日お支払い金額（未確定）\n123,456 円\n"
     "お支払い金額の変更は11月24日まで"
 )
-MYPAGE_CONFIRMED = "8月26日お支払い金額 （確定）\n1,596,308円"
+MYPAGE_CONFIRMED = "8月26日お支払い金額 （確定）\n1,234,567円"
 
 
 def mail_hit(notice="2026-10-22", due="2026-10-26", amount=None):
@@ -56,7 +56,7 @@ def state_after_vpass(due="2026-11-26"):
             "olive_infinite": {
                 "id": "olive_infinite",
                 "primary": True,
-                "amount_jpy": 577567,
+                "amount_jpy": 123456,
                 "due_date": due,
                 "due_source": "vpass_web",
                 "notice_date": "2026-10-22",
@@ -68,13 +68,13 @@ def state_after_vpass(due="2026-11-26"):
 class VpassParse(unittest.TestCase):
     def test_unconfirmed_heading_gives_due_and_amount(self):
         r = v.parse_payment_from_text(MYPAGE_UNCONFIRMED)
-        self.assertEqual(r["amount_jpy"], 577567)
+        self.assertEqual(r["amount_jpy"], 123456)
         self.assertTrue(r["due_date"].endswith("-11-26"), r["due_date"])
         self.assertIs(r["amount_confirmed"], False)
 
     def test_confirmed_heading_still_works(self):
         r = v.parse_payment_from_text(MYPAGE_CONFIRMED)
-        self.assertEqual(r["amount_jpy"], 1596308)
+        self.assertEqual(r["amount_jpy"], 1234567)
         self.assertTrue(r["due_date"].endswith("-08-26"), r["due_date"])
         self.assertIs(r["amount_confirmed"], True)
 
@@ -83,7 +83,7 @@ class MergeScanDue(unittest.TestCase):
     def test_same_old_mail_does_not_roll_due_back(self):
         s = w.merge_scan(state_after_vpass(), [mail_hit()])
         self.assertEqual(s["cards"]["olive_infinite"]["due_date"], "2026-11-26")
-        self.assertEqual(s["cards"]["olive_infinite"]["amount_jpy"], 577567)
+        self.assertEqual(s["cards"]["olive_infinite"]["amount_jpy"], 123456)
 
     def test_newer_mail_updates_due(self):
         s = w.merge_scan(

@@ -1,42 +1,71 @@
 #!/usr/bin/env python3
-"""カード引落ウォッチ（Olive Infinite 本線）。
+"""カード引落ウォッチ: 次のカード引落の金額・引落日と、引落口座の不足を記録して知らせる。
 
-財務お知らせ（Gmail: statement@vpass.ne.jp の「お支払い金額のお知らせ」）を取り込み、
-金額・引落日・SMBC不足を state / sync_meta に載せる。自動振込なし。
+何をする物か:
+  カード会社のお知らせメール（Gmail）と Vpass の画面から金額と引落日を取り、引落口座の残高と比べて
+  アラートを作る。メール・カード・銀行側は変えない。振込もしない。AI は呼ばない。
+  本線のカードは Olive Infinite。記録の名前 olive_infinite はダッシュボードと KURASHIFT も使うので、設定では変わらない。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_card_debit_watch.py
+金額の取り方（優先順）:
+  1) メール「お支払い金額のお知らせ」に金額がある時（Vpass 側でメールの金額表示が ON の時だけ）
+  2) Vpass の画面（--fetch-vpass／日次は --fetch-vpass-if-pending）← 本線
+  3) 手入力（--set）。手入力の値は 1)・2) で上書きしない
+  「お支払い日のご案内」は引落日の補強にだけ使う。
+
+入力（引数。どれも省略可）:
+  --dry-run                  記録（state・Supabase）を書かずに結果だけ表示する。Gmail と残高は読みに行く
+                             （--fetch-vpass を付ければ Vpass も開く）。ネットの読取を減らすなら --no-gmail も付ける
+  --no-gmail                 Gmail を読まず、今の記録から計算し直す
+  --newer-days N             Gmail を何日前まで見るか（既定 60）
+  --set ID --amount N --due YYYY-MM-DD  手入力（Gmail は読まない）
+  --dismiss-due YYYY-MM-DD   その引落日を支払い済みとしてアラートを消す（Gmail は読まない）
+  --fetch-vpass              Vpass の画面から金額・引落日を取る
+  --fetch-vpass-if-pending   本線カードの金額か引落日が未確定の時だけ、同じことをする
+  --headless                 Vpass を画面なしで開く（無ければ VPASS_PAYMENT_HEADLESS に従う）
+
+出力:
+  stdout に金額・引落日・不足・アラート、stderr に経過。残高や請求額が出るので、公開の場所へ貼らない。
+  .jarvis_state/card_debit_watch.json（公開リポに入れない。見本 card_debit_watch.example.json）
+  Supabase の sync_meta（card_debit_watch_summary・card_debit_lifecycle）
+  終了コード: 0 終了／2 引数の誤り。Gmail・Vpass・Supabase の失敗は stderr に出し、残りを続けて 0 で終わる
+  （日次の処理を止めないため）。
+
+設定（環境変数 → .env.jarvis_private の順。見本は config/jarvis_card_debit_watch.example.env）:
+  CARD_DEBIT_ACCOUNT_ID       引落口座の ID（Supabase の liquidity_snapshots.account_id）。
+                              無ければ前回の記録の smbc_account_id。どちらも無ければ残高と不足は「—」
+  CARD_DEBIT_ACCOUNT_LABEL    表示する口座の呼び名（既定 引落口座）
+  CARD_DEBIT_GMAIL_TOKEN_PATH Gmail の token の場所（無ければマニュアルフォルダの既定の名前を順に探す）
+  CARD_DEBIT_OLIVE_WARN_YEN・CARD_DEBIT_OTHER_WARN_YEN  警告にする金額（既定 500000・300000）
+  CARD_DEBIT_DEFAULT_DUE_DAY  メールに引落日が無い時の日（既定 26）
+  CARD_DEBIT_LEAD_DAYS        引落の何日前から知らせるか（既定 14）
+  JARVIS_SUPABASE_URL・JARVIS_SUPABASE_SERVICE_ROLE_KEY  残高の読取と記録（秘密。無ければその分を飛ばす。値は出さない）
+  Vpass のログインと専用 Chrome の設定は jarvis_vpass_payment_fetch.py の説明にある。
+
+記録の中の引落日:
+  settled_due … 支払い済み（money_ops の done か --dismiss-due。その引落日のアラートを消す）
+  plan_ready_due … 寄せの計画あり（warn を attention に下げる）
+  dashboard_ack_due … ダッシュボードで「確認」済み（ホームのピンだけ消える）
+
+画面（ブラウザ）:
+  Vpass を取る時だけ使う（Selenium ではなく Playwright。selenium_env は共用の Python 環境の名前）。
+  それ以外は画面なしで動く。Vpass の画面なしは実サイトで未確認なので、既定にはしていない。
+  追加の本人確認が出た時は、画面の有無によらず自動では通れない。
+
+起動例:
+  cd ~/git-repos
   ~/selenium_env/venv/bin/python scripts/jarvis_card_debit_watch.py --dry-run
-  ~/selenium_env/venv/bin/python scripts/jarvis_card_debit_watch.py \\
-    --set olive_infinite --amount 1200000 --due 2026-08-26
-  ~/selenium_env/venv/bin/python scripts/jarvis_card_debit_watch.py \\
-    --dismiss-due 2026-08-26
   ~/selenium_env/venv/bin/python scripts/jarvis_card_debit_watch.py --fetch-vpass
-  ~/selenium_env/venv/bin/python scripts/jarvis_card_debit_watch.py --fetch-vpass-if-pending
+  ~/selenium_env/venv/bin/python scripts/jarvis_card_debit_watch.py --set olive_infinite --amount 10000 --due 2030-01-26
+  ~/selenium_env/venv/bin/python scripts/jarvis_card_debit_watch.py --dismiss-due 2030-01-26
 
-金額把握ライン（優先・確定）:
-  1) Gmail「お支払い金額のお知らせ」に金額あり（Vpassでメール金額表示ON時）
-  2) Vpass Web 取得（--fetch-vpass / 日次 --fetch-vpass-if-pending）← 本線
-  3) 手動 --set
-  ※既定メールは金額非表示。「お支払い日のご案内」は due 補強のみ。
-
-閾値（env・任意）:
-  CARD_DEBIT_OLIVE_WARN_YEN=500000
-  CARD_DEBIT_OTHER_WARN_YEN=300000
-  CARD_DEBIT_DEFAULT_DUE_DAY=26
-  CARD_DEBIT_LEAD_DAYS=14
-
-ライフサイクル（state / sync_meta）:
-  settled_due … money_ops done または --dismiss-due（当該 due のアラート消）
-  plan_ready_due … consulting/approved/executing（warn→attention）
-  dashboard_ack_due … ダッシュボード「確認」（ホームピンのみ消）
+呼び出し元: launchd/dashboard_push_runner.sh（日次。--fetch-vpass-if-pending）
+テスト: scripts/tests/test_jarvis_card_debit_watch.py・test_card_debit_due_date.py（ネット・画面・ログインなし）
 """
 from __future__ import annotations
 
 import argparse
 import base64
 import json
-import os
 import re
 import sys
 from datetime import date, datetime, timedelta
@@ -49,10 +78,14 @@ JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
 STATE_PATH = REPO / ".jarvis_state" / "card_debit_watch.json"
 MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
-SMBC_ACCOUNT_ID = "smbc_kariya"
+DEFAULT_ACCOUNT_LABEL = "引落口座"
+# 設定が無い時に MANUAL から探す token（上から順）
+TOKEN_NAMES = ("token_m19m.json", "token_livingsupport.json", "token.json")
 
 sys.path.insert(0, str(MANUAL))
 sys.path.insert(0, str(REPO / "scripts"))
+
+from jarvis_personal_config import personal_value  # noqa: E402
 
 # カード製品 → id（本文マッチ）
 CARD_PATTERNS: list[tuple[str, str, str, bool]] = [
@@ -99,7 +132,7 @@ def today_jst() -> date:
 
 
 def env_int(name: str, default: int) -> int:
-    raw = (os.environ.get(name) or "").strip()
+    raw = personal_value(name).strip()
     if not raw:
         return default
     try:
@@ -108,12 +141,30 @@ def env_int(name: str, default: int) -> int:
         return default
 
 
+def account_id(state: dict[str, Any]) -> str:
+    """引落口座の ID。設定 → 前回の記録 → 空（残高を読まない）。"""
+    return personal_value("CARD_DEBIT_ACCOUNT_ID").strip() or str(state.get("smbc_account_id") or "").strip()
+
+
+def account_label() -> str:
+    return personal_value("CARD_DEBIT_ACCOUNT_LABEL").strip() or DEFAULT_ACCOUNT_LABEL
+
+
+def gmail_token_path() -> Path:
+    """設定があればそれだけを見る（別のアカウントを黙って読まない）。無ければ既定の名前を順に探す。"""
+    custom = personal_value("CARD_DEBIT_GMAIL_TOKEN_PATH").strip()
+    paths = [Path(custom).expanduser()] if custom else [MANUAL / name for name in TOKEN_NAMES]
+    for path in paths:
+        if path.is_file():
+            return path
+    raise FileNotFoundError(f"Gmail token が見つかりません（{paths[0].name}）")
+
+
 def load_state() -> dict[str, Any]:
     if not STATE_PATH.is_file():
         return {
             "updated_at": None,
             "disabled": False,
-            "gmail_account": "m19m",
             "cards": {},
             "alerts": [],
         }
@@ -137,13 +188,7 @@ def gmail_service():
     from googleapiclient.discovery import build
     from gmail_api_scopes import GMAIL_SCOPES_215 as SCOPES
 
-    for name in ("token_m19m.json", "token_livingsupport.json", "token.json"):
-        path = MANUAL / name
-        if path.is_file():
-            break
-    else:
-        raise FileNotFoundError("Gmail token が見つかりません（token_m19m.json）")
-
+    path = gmail_token_path()
     creds = Credentials.from_authorized_user_file(str(path), SCOPES)
     if creds.expired and creds.refresh_token:
         creds.refresh(Request())
@@ -250,19 +295,19 @@ def default_due(notice_date: date) -> date:
     return date(notice_date.year, notice_date.month + 1, day)
 
 
-def fetch_smbc_balance() -> int | None:
-    url = (os.environ.get("JARVIS_SUPABASE_URL") or "").strip()
-    key = (os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
-    if not url or not key:
+def fetch_smbc_balance(acct: str) -> int | None:
+    """引落口座の最新残高。口座 ID か Supabase の設定が無ければ None。"""
+    if not acct:
+        print("# 残高 skip: CARD_DEBIT_ACCOUNT_ID が未設定", file=sys.stderr)
         return None
     try:
-        from supabase import create_client
-
-        sb = create_client(url, key)
+        sb = _sb()
+        if not sb:
+            return None
         rows = (
             sb.table("liquidity_snapshots")
             .select("account_id, balance_jpy, as_of")
-            .eq("account_id", SMBC_ACCOUNT_ID)
+            .eq("account_id", acct)
             .order("as_of", desc=True)
             .limit(1)
             .execute()
@@ -287,8 +332,8 @@ def _ymd(s: Any) -> date | None:
 
 
 def _sb():
-    url = (os.environ.get("JARVIS_SUPABASE_URL") or "").strip()
-    key = (os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+    url = personal_value("JARVIS_SUPABASE_URL").strip()
+    key = personal_value("JARVIS_SUPABASE_SERVICE_ROLE_KEY").strip()
     if not url or not key:
         return None
     from supabase import create_client
@@ -524,7 +569,7 @@ def build_alerts(
 def scan_gmail(svc, newer_days: int = 60) -> list[dict[str, Any]]:
     queries = [
         # 金額が入るのはメール表示設定ON時のみ。OFFでもカード特定・通知日は取れる
-        f'from:statement@vpass.ne.jp subject:お支払い金額のお知らせ newer_than:{newer_days}d',
+        f'from:statement@vpass.ne.jp subject:お支払い金額のお知らせ newer_than:{newer_days}d',  # public-ok カード会社の公式の送信元（個人のアドレスではない）
         # 引落日の再通知（金額は通常なし。due 補強用）
         f'subject:お支払い日のご案内 newer_than:{newer_days}d',
         # AMEX 請求系
@@ -640,11 +685,11 @@ def merge_vpass_fetch(state: dict[str, Any], fetched: dict[str, Any]) -> dict[st
     return state
 
 
-def fetch_vpass_payment() -> dict[str, Any]:
+def fetch_vpass_payment(headless: bool = False) -> dict[str, Any]:
     try:
         from jarvis_vpass_payment_fetch import fetch_olive_payment
 
-        return fetch_olive_payment()
+        return fetch_olive_payment(headless=headless)
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
@@ -768,7 +813,7 @@ def summary_for_meta(state: dict[str, Any], smbc: int | None) -> dict[str, Any]:
 
 def print_block(state: dict[str, Any], smbc: int | None) -> None:
     print("📎 カード引落ウォッチ")
-    print(f"- SMBC刈谷: {smbc:,}円" if smbc is not None else "- SMBC刈谷: —")
+    print(f"- {account_label()}: " + (f"{smbc:,}円" if smbc is not None else "—"))
     cards = state.get("cards") or {}
     for cid in ("olive_infinite", "amazon_master", "smcc_pp", "paypay_card", "amex"):
         c = cards.get(cid)
@@ -789,9 +834,9 @@ def print_block(state: dict[str, Any], smbc: int | None) -> None:
             print(f"  → {a.get('href')}")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="カード引落ウォッチ")
-    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--dry-run", action="store_true", help="state / sync_meta を書かずに結果だけ表示（読取はする）")
     ap.add_argument("--no-gmail", action="store_true", help="Gmail を読まず state だけ再計算")
     ap.add_argument("--set", dest="set_card", help="手動更新するカード id")
     ap.add_argument("--amount", type=int, help="手動の請求額（円）")
@@ -810,8 +855,9 @@ def main() -> int:
         action="store_true",
         help="olive_infinite が amount_pending のときだけ Vpass 取得",
     )
-    ap.add_argument("--newer-days", type=int, default=60)
-    args = ap.parse_args()
+    ap.add_argument("--headless", action="store_true", help="Vpass を画面なしで開く（実サイトでは未確認）")
+    ap.add_argument("--newer-days", type=int, default=60, help="Gmail を何日前まで見るか（既定 60）")
+    args = ap.parse_args(argv)
 
     state = load_state()
     if state.get("disabled"):
@@ -833,7 +879,7 @@ def main() -> int:
             svc, token_name = gmail_service()
             scanned = scan_gmail(svc, newer_days=args.newer_days)
             state = merge_scan(state, scanned)
-            state["gmail_account"] = "m19m"
+            state["gmail_account"] = Path(token_name).stem.removeprefix("token_")
             state["gmail_token"] = token_name
             print(f"# gmail scanned={len(scanned)} token={token_name}", file=sys.stderr)
         except Exception as e:
@@ -854,7 +900,7 @@ def main() -> int:
     )
     if need_vpass:
         print("# vpass fetch…", file=sys.stderr)
-        fetched = fetch_vpass_payment()
+        fetched = fetch_vpass_payment(headless=args.headless)
         state = merge_vpass_fetch(state, fetched)
         if fetched.get("ok"):
             print(
@@ -866,9 +912,11 @@ def main() -> int:
 
     state = merge_lifecycle_from_remote(state)
 
-    smbc = fetch_smbc_balance()
+    acct = account_id(state)
+    smbc = fetch_smbc_balance(acct)
     state["smbc_balance_jpy"] = smbc
-    state["smbc_account_id"] = SMBC_ACCOUNT_ID
+    if acct:
+        state["smbc_account_id"] = acct  # 設定が無い時、次回はこれを使う
     state["alerts"] = build_alerts(
         state.get("cards") or {},
         smbc,

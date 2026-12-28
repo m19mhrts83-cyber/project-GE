@@ -1,8 +1,8 @@
 {
   "updated_at": null,
   "disabled": false,
-  "gmail_account": "m19m",
-  "smbc_account_id": "smbc_kariya",
+  "gmail_account": null,
+  "smbc_account_id": null,
   "smbc_balance_jpy": null,
   "settled_due": null,
   "plan_ready_due": null,
