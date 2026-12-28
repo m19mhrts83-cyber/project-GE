@@ -67,6 +67,12 @@ jobs:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           DEAL_ACTIVE_113_ACTION_TOKEN: ${{ secrets.DEAL_ACTIVE_113_ACTION_TOKEN }}
           PROPERTY_GATE_ACTION_TOKEN: ${{ secrets.PROPERTY_GATE_ACTION_TOKEN }}
+          # 新しいスレッドの行き先（#物件購入）。未登録＝空なら今までどおり #deal-active（アイテム740）。
+          # 入れる順番は 113 の CLAUDE.md §6c。--relink より先に入れない。
+          SLACK_CHANNEL_PURCHASE: ${{ secrets.SLACK_CHANNEL_PURCHASE }}
+          SLACK_OWNER_USER_ID: ${{ secrets.SLACK_OWNER_USER_ID }}
+          # 担当・次の一手・期限を /deals と同じ星取表から読む鍵（未登録なら次の一手は段階から出す）
+          KURASHIFT_SUMMARY_TOKEN: ${{ secrets.KURASHIFT_SUMMARY_TOKEN }}
           ASK: ${{ github.event.inputs.ask || 'auto' }}
           LINK_MANUAL: ${{ github.event.inputs.link_manual || 'false' }}
           APPLY: ${{ github.event_name == 'schedule' && 'true' || github.event.inputs.apply || 'false' }}

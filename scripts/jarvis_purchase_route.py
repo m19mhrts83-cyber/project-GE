@@ -241,12 +241,19 @@ class Book:
     outbound: dict[str, set[str]]
 
 
+def load_props(sb: Any) -> Any:
+    """案件を全部読んで、物件ごとにまとめる（重い）。"""
+    import jarvis_purchase_thread as pt
+
+    return pt.group_deals(pt._pages(lambda: sb.table("kurashift_re_deals").select(pt.DEAL_COLS)))
+
+
 def load_book(sb: Any) -> Book:
     """案件を全部読む（重い）。出す物がある時だけ呼ぶ。"""
     import jarvis_purchase_thread as pt
     from jarvis_kurashift_re_sibling_deals import deal_threads, outbound_hosts_by_deal, threads_by_deal
 
-    props = pt.group_deals(pt._pages(lambda: sb.table("kurashift_re_deals").select(pt.DEAL_COLS)))
+    props = load_props(sb)
     messages = pt._pages(
         lambda: sb.table("kurashift_re_deal_messages").select("id,deal_id,direction,to_email,thread_id"))
     recorded = threads_by_deal(messages)
@@ -286,8 +293,9 @@ def deal_label(deal: dict[str, Any]) -> str:
     return pt.safe_text(" ／ ".join(b for b in bits if b)).text
 
 
-def open_thread(sb: Any, ctx: Context, key: str, aliases: list[str], label: str, deals: list[dict[str, Any]]) -> tuple[str, str]:
-    """(席の鍵, 親の ts)。無ければ席を取ってから親を立てる。"""
+def open_thread(sb: Any, ctx: Context, key: str, aliases: list[str], label: str, deals: list[dict[str, Any]],
+                post: Callable[[], str] | None = None) -> tuple[str, str]:
+    """(席の鍵, 親の ts)。無ければ席を取ってから親を立てる。post は親の立て方（113 が自分の文で立てる時に渡す）。"""
     import jarvis_purchase_thread as pt
 
     claim = pt.claim_thread(sb, key, aliases)
@@ -299,14 +307,14 @@ def open_thread(sb: Any, ctx: Context, key: str, aliases: list[str], label: str,
         raise Busy()
     if claim.status != "mine":
         raise GiveUp("two_threads")
-    # 113 がもう同じチャンネルに立てた親があれば、それを使う
+    # 113 がもう同じチャンネルに立てた親があれば、それを使う（閉じた案件の親も。新しく立てると1物件2本になる）
     for d in deals:
         old = mgmt.as_dict(mgmt.as_dict(d.get("summary_json")).get(pt.DEAL_ACTIVE_KEY))
-        if old.get("ts") and old.get("channel") == ctx.channel and old.get("state") != "closed":
+        if old.get("ts") and old.get("channel") == ctx.channel and old.get("state") != "missing" and not old.get("deleted_at"):
             pt.mark_posted(sb, claim.seat, channel_id=ctx.channel, ts=str(old["ts"]))
             return claim.seat.thread_key, str(old["ts"])
     try:
-        ts = slack_post(ctx.channel, "", label.splitlines()[0], [plain_section(label)])
+        ts = post() if post else slack_post(ctx.channel, "", label.splitlines()[0], [plain_section(label)])
     except Refused:
         # 立っていないと分かっているので席を返す（返さないと、次からずっと順番待ちになる）
         sb.table("sync_meta").delete().eq("key", claim.seat.key).execute()
@@ -315,11 +323,11 @@ def open_thread(sb: Any, ctx: Context, key: str, aliases: list[str], label: str,
     return claim.seat.thread_key, ts
 
 
-def property_thread(sb: Any, ctx: Context, props: Any, root: str) -> tuple[str, str]:
+def property_thread(sb: Any, ctx: Context, props: Any, root: str, post: Callable[[], str] | None = None) -> tuple[str, str]:
     rep = props.representative(root)
     ids = [rep, *[i for i in props.members[root] if i != rep]]
     label = f"【物件】{deal_label(props.deals[rep])}\nこの物件の連絡・返信案・判断は、このスレッドで進めます"
-    return open_thread(sb, ctx, rep, ids[1:], label, [props.deals[i] for i in ids])
+    return open_thread(sb, ctx, rep, ids[1:], label, [props.deals[i] for i in ids], post)
 
 
 def vendor_thread(sb: Any, ctx: Context, row: dict[str, Any]) -> tuple[str, str]:
