@@ -332,3 +332,6 @@ apps/jarvis-dashboard/supabase/drafts/*_jfc_fund_usage_ledger*.sql
 apps/jarvis-dashboard/supabase/drafts/*_ai_advisory_ledger*.sql
 apps/jarvis-dashboard/supabase/drafts/*_monthly_bs_history_proposal*.sql
 config/jgb_float10.private.json
+
+# 家族会議スライドの指示文・ノートの URL・置き場（家族の名前と学校。見本 config/generate_slides_v5.example.yaml は公開。2026-12-28）
+config/generate_slides_v5.private.yaml
