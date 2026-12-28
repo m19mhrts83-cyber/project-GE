@@ -2,6 +2,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import jarvis_dispatch_launch as L
@@ -111,6 +112,17 @@ class CommandTests(unittest.TestCase):
     def test_real_launch_needs_enable_flag(self):
         os.environ.pop("JARVIS_DISPATCH_LAUNCH_ENABLE", None)
         self.assertFalse(L._flag("JARVIS_DISPATCH_LAUNCH_ENABLE"))
+
+
+class RequiredConfigTests(unittest.TestCase):
+    def test_missing_slack_config_returns_nonzero_without_slack_io(self):
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(L, "CONSULT_CHANNEL", ""), \
+                mock.patch.object(L, "OWNER_USER", ""), \
+                mock.patch.object(L, "in_quiet_hours", return_value=False), \
+                mock.patch.object(L, "load_json") as load_state:
+            self.assertEqual(L.run(apply=True), 2)
+        load_state.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -328,7 +328,7 @@ def run(*, apply: bool) -> int:
     ) if not value]
     if missing:
         print(f"611 dispatch: skip; missing required configuration: {', '.join(missing)}", file=sys.stderr)
-        return 0
+        return 2
     state = load_json(STATE_PATH, {})
     now = datetime.now(JST)
     follow_up(state, dry=dry)
