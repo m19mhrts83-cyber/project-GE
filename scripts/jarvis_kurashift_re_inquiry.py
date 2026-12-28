@@ -358,6 +358,27 @@ def list_messages(sb: Any, deal: dict[str, Any]) -> list[dict[str, Any]]:
     return list(sj_of(deal).get("messages") or [])
 
 
+def sibling_block(sb: Any, deal: dict[str, Any], to_email: str) -> dict[str, str] | None:
+    """同じ物件の別案件に見送り・送信済みがあれば止める理由。読めない時は止める（送らない側に倒す）。"""
+    from jarvis_kurashift_re_deal_dedupe_merge import fetch_all_deals
+    from jarvis_kurashift_re_sibling_deals import outbound_hosts_by_deal, sibling_send_block
+
+    try:
+        deals = fetch_all_deals(sb)
+        messages = []
+        if messages_table_ok(sb):
+            messages = list(
+                sb.table("kurashift_re_deal_messages")
+                .select("deal_id, direction, to_email, thread_id")
+                .execute()
+                .data
+                or []
+            )
+    except Exception as e:
+        return {"reason": f"sibling_check_failed:{type(e).__name__}", "sibling_id": ""}
+    return sibling_send_block(deal, to_email, deals, outbound=outbound_hosts_by_deal(messages))
+
+
 BAIRITSU_MARKER = "【倍率地域のため】"
 
 
@@ -607,6 +628,15 @@ def send_inquiry(
             out = {"ok": True, "skipped": "inquiry_already_active", "deal_id": deal_id}
             print(f"KURASHIFT_RESULT:{json.dumps(out, ensure_ascii=False)}")
             return out
+        # 同じ物件の別案件（業者の返信から出来た重複など）が見送り・送信済みなら送らない（2026-12-28）。
+        # 判定は案件をまたぐ。--force の時だけ通す
+        if not handoff:
+            block = sibling_block(sb, deal, to_email)
+            if block:
+                out = {"ok": False, "error": block["reason"], "deal_id": deal_id,
+                       "sibling_id": block["sibling_id"]}
+                print(f"KURASHIFT_RESULT:{json.dumps(out, ensure_ascii=False)}")
+                return out
 
     result = {
         "ok": True,

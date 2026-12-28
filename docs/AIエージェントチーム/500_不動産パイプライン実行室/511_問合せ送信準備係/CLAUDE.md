@@ -77,6 +77,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-10-09 | Phase C スタブ |
 | 2026-10-12 | Yes/No → 既存 re_inquiry 接続。状態＝運用確認中 |
 | 2026-10-12 | **作業フロー更新**: consult-action／ジョブ／冪等を `flow.md` に反映 |
+| 2026-12-28 | **同じ物件の別案件を送信前に見る**: 業者の返信から別の案件が出来て、見送り済みの物件へ第一問合せをもう一度送った件の再発防止。`jarvis_kurashift_re_inquiry.py` の送信は、同じ物件の別案件（指紋が同じ、または同じ値段・地名で送る宛先と同じ業者のドメイン）が見送り（passed）なら `sibling_passed`、同じ業者へ送信済みなら `sibling_sent` で止める。自分たちの問合せ依頼の控えの行は数えない。読めない時も止める（`sibling_check_failed`）。通すのは `--force` だけ。判定は `scripts/jarvis_kurashift_re_sibling_deals.py`。取込側は 117 の CLAUDE.md の同日の行 |
 
 ### 問合せ催促の下書き（2026-12-19・毎朝 08:10 定時）
 
