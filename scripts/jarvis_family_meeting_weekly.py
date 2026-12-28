@@ -1,26 +1,55 @@
 #!/usr/bin/env python3
 """家族会議・週次: Genspark 議事録 → Drive ＋ Notion 掲載用 Markdown 準備。
 
-Notion 掲載順は「インフォ画像 → 議事録要約本文」（MDファイル添付はしない）。
-本 CLI は MD 生成・Drive 配置・要約表示までを一本化する。
+何をする物か:
+  Genspark AI Meeting Notes から会議を1件取り、議事録の Markdown を Drive のフォルダへ置く
+  （NotebookLM のソース用）。Notion・Slack・NotebookLM には書かない。AI は呼ばない。
+  Notion 掲載順は「インフォ画像 → 議事録要約本文」（MDファイル添付はしない）。
+  日曜夜の自動の流れは friday_family_meeting_weekly.py で、この中の関数を使う。
+
+入力（引数）:
+  --attach-minutes           取得して保存する（無ければ使い方を出して終わる）
+  --dry-run                  Genspark は読みに行くが、ファイルは書かず、選んだ会議と保存先だけ表示する
+  会議の選び方（上が優先）:
+    --task-id ID             Genspark の meeting task id
+    --genspark-url URL／--project-id ID  共有 URL かその id
+    --keyword 語 --date YYYY-MM-DD       検索（--date 以降。題名に「家族会議」を含む物を先に選ぶ）。
+                             その日より後の会議が選ばれることもあるので、--dry-run の created_at で確かめる
+  --date は保存するファイル名の日付にもなる（無ければ会議の日時）
+  --copy-dir DIR             作業用コピーの置き場（既定 /tmp）
+  --print-notion-hint・--notion-page-id  Notion に載せる手順の案内を出す（載せる作業はしない）
+
+出力:
+  <Drive の根>/<フォルダ>/議事録/YYYYMMDD_家族会議_Genspark議事録.md。同じ名前があれば上書きする
+  （手で直した版があるかは --dry-run で分かる）。同じ物を --copy-dir にも置く。
+  stdout に題名と要約の抜粋が出るので、公開の場所へ貼らない。
+  終了コード: 0 終了／1 会議が無い・取得できない・設定や Drive が無い／2 引数の誤り
+
+設定:
+  Drive の根   NOTEBOOKLM_DRIVE_ROOT（環境変数 → .env.jarvis_private）
+               → config/notebooklm_studio.yaml の drive_root。根が無い（未マウント等）時は作らずに止まる
+  フォルダ     config/notebooklm_studio.yaml の notebooks.family_meeting_weekly.drive_folder
+               → config/notion_family_coaching.yaml の weekly_log_pattern.drive_folder → 13_家族会議_週次
+  GSK_API_KEY  Genspark の鍵（秘密。環境変数 → .env.jarvis_private）。gsk コマンドも要る
+
+画面（ブラウザ）:
+  使わない。Selenium も使わない（selenium_env は共用の Python 環境の名前）。画面ロック中でも動く作り。
 
 例:
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+  cd ~/git-repos
   export PATH="$HOME/.local/bin:$HOME/.genspark-tool-cli/bin:$PATH"
 
-  # 当該週を検索して MD を Drive に置く
+  # 予行（書き込みなし）→ よければ --dry-run を外す
   ~/selenium_env/venv/bin/python scripts/jarvis_family_meeting_weekly.py \\
-    --attach-minutes --date 2026-09-20 --keyword 家族会議
+    --attach-minutes --date 2030-01-06 --dry-run
 
-  # 共有 URL / project_id 指定
+  # 共有 URL 指定＋Notion 用の案内
   ~/selenium_env/venv/bin/python scripts/jarvis_family_meeting_weekly.py \\
     --attach-minutes --genspark-url \\
-    'https://www.genspark.ai/meetingnotes/SharedMeetingNotes?id=e8706170-...'
+    'https://www.genspark.ai/meetingnotes/SharedMeetingNotes?id=<project_id>' \\
+    --print-notion-hint --notion-page-id <日付ページID>
 
-  # Notion 用の貼付案内だけ（添付はチャット側 MCP）
-  ~/selenium_env/venv/bin/python scripts/jarvis_family_meeting_weekly.py \\
-    --attach-minutes --date 2026-09-20 --print-notion-hint \\
-    --notion-page-id 3e1f6bbe5a76803b8a3ac7cc13380ade
+テスト: scripts/tests/test_jarvis_family_meeting_weekly.py（ネット・Drive・鍵なし）
 """
 
 from __future__ import annotations
@@ -41,13 +70,16 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
 import jarvis_genspark_meeting_fetch as gsk  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
 
 FAMILY_YAML = REPO / "config" / "notion_family_coaching.yaml"
 STUDIO_YAML = REPO / "config" / "notebooklm_studio.yaml"
-DRIVE_ROOT = Path.home() / (
-    "Library/CloudStorage/GoogleDrive-admin@livingsupport-matsu.co.jp"
-    "/マイドライブ/200_NoteBookLM"
-)
+DEFAULT_DRIVE_FOLDER = "13_家族会議_週次"
+DEFAULT_COPY_DIR = "/tmp"
+
+
+class SettingsError(ValueError):
+    """設定か置き場が足りない（値は文に入れない。Drive の根はメールを含むことがある）。"""
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
@@ -57,17 +89,50 @@ def _load_yaml(path: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def resolve_drive_minutes_dir() -> Path:
+def studio_drive_root() -> Path:
+    """config/notebooklm_studio.yaml の drive_root。Studio がインフォを書き出す根でもある。"""
+    raw = str(_load_yaml(STUDIO_YAML).get("drive_root") or "").strip()
+    if not raw:
+        raise SettingsError(
+            "Drive の根が未設定です。NOTEBOOKLM_DRIVE_ROOT か "
+            "config/notebooklm_studio.yaml の drive_root で指定してください"
+        )
+    return Path(raw).expanduser()
+
+
+def __getattr__(name: str) -> Any:
+    # friday_family_meeting_weekly.py が Studio の出力を探す時に fmw.DRIVE_ROOT を読む。
+    # 使う時に設定を読む（設定の誤りで import ごと落ちると、失敗の通知も出せないため）。
+    if name == "DRIVE_ROOT":
+        return studio_drive_root()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def minutes_drive_root() -> Path:
+    raw = personal_value("NOTEBOOKLM_DRIVE_ROOT").strip()
+    return Path(raw).expanduser() if raw else studio_drive_root()
+
+
+def drive_folder_name() -> str:
     cfg = _load_yaml(FAMILY_YAML)
     weekly = cfg.get("weekly_log_pattern") if isinstance(cfg.get("weekly_log_pattern"), dict) else {}
-    folder = str(weekly.get("drive_folder") or "13_家族会議_週次").strip()
     studio = _load_yaml(STUDIO_YAML)
     notebooks = studio.get("notebooks") if isinstance(studio.get("notebooks"), dict) else {}
     meta = notebooks.get("family_meeting_weekly") if isinstance(notebooks.get("family_meeting_weekly"), dict) else {}
-    if meta.get("drive_folder"):
-        folder = str(meta["drive_folder"]).strip()
-    out = DRIVE_ROOT / folder / "議事録"
-    out.mkdir(parents=True, exist_ok=True)
+    return str(meta.get("drive_folder") or weekly.get("drive_folder") or DEFAULT_DRIVE_FOLDER).strip()
+
+
+def resolve_drive_minutes_dir(*, create: bool = True) -> Path:
+    root = minutes_drive_root()
+    if not root.is_dir():
+        # 無い根を作ると、Drive に上がらない普通のフォルダへ書いて成功に見えてしまう
+        raise SettingsError(
+            "Drive の根のフォルダがありません。Google Drive が起動しているか、"
+            "NOTEBOOKLM_DRIVE_ROOT／config/notebooklm_studio.yaml の drive_root を確認してください"
+        )
+    out = root / drive_folder_name() / "議事録"
+    if create:
+        out.mkdir(parents=True, exist_ok=True)
     return out
 
 
@@ -177,9 +242,13 @@ def date_stamp_from_meeting(shaped: dict[str, Any], override: str | None) -> str
     return datetime.now().strftime("%Y%m%d")
 
 
+def minutes_filename(date_stamp: str) -> str:
+    return f"{date_stamp}_家族会議_Genspark議事録.md"
+
+
 def write_minutes_md(shaped: dict[str, Any], date_stamp: str) -> Path:
     md = meeting_to_markdown(shaped)
-    dest = resolve_drive_minutes_dir() / f"{date_stamp}_家族会議_Genspark議事録.md"
+    dest = resolve_drive_minutes_dir() / minutes_filename(date_stamp)
     dest.write_text(md, encoding="utf-8")
     # docs ミラーは容量方針上不要（Drive 正本）
     return dest
@@ -233,18 +302,26 @@ def cmd_attach_minutes(args: argparse.Namespace) -> int:
         task_id=args.task_id,
     )
     stamp = date_stamp_from_meeting(shaped, args.date)
-    md_path = write_minutes_md(shaped, stamp)
+    if args.dry_run:
+        md_path = resolve_drive_minutes_dir(create=False) / minutes_filename(stamp)
+    else:
+        md_path = write_minutes_md(shaped, stamp)
     print_summary_block(shaped, md_path)
     if args.print_notion_hint:
         print_notion_hint(md_path, shaped, args.notion_page_id)
-    # 作業用コピー（/tmp）も残すと MCP 添付しやすい
-    tmp = Path(f"/tmp/{md_path.name}")
+    if args.dry_run:
+        print(f"- created_at: {shaped.get('created_at') or '—'}")
+        state = "あり（本番では上書き）" if md_path.is_file() else "なし（本番では新規）"
+        print(f"- dry-run: 書き込みなし。同じ名前のファイル: {state}")
+        return 0
+    # 作業用コピーも残すと MCP 添付しやすい
+    tmp = Path(args.copy_dir).expanduser() / md_path.name
     shutil.copy2(md_path, tmp)
     print(f"- tmp_copy: {tmp}")
     return 0
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="家族会議・週次（Genspark→Drive MD）")
     p.add_argument(
         "--attach-minutes",
@@ -263,11 +340,17 @@ def main() -> int:
         action="store_true",
         help="Notion MCP 添付手順のヒントを出す",
     )
-    args = p.parse_args()
+    p.add_argument("--dry-run", action="store_true", help="ファイルを書かず、選んだ会議と保存先だけ出す")
+    p.add_argument("--copy-dir", default=DEFAULT_COPY_DIR, help="作業用コピーの置き場（既定 /tmp）")
+    args = p.parse_args(argv)
     if not args.attach_minutes:
         p.print_help()
         return 2
-    return cmd_attach_minutes(args)
+    try:
+        return cmd_attach_minutes(args)
+    except SettingsError as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
