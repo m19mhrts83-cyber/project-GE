@@ -55,6 +55,8 @@ import { isMuteAskPending } from "@/lib/mailActionSkipMute";
 import { mailDecisionAllowed, canReplyWithFullText, isInquiryReminder, originalBodyConfirmed, bodyTextBlocks, buildFullTextView } from "@/lib/maFullTextView";
 import { isMaDioAction, type MaDioAction } from "@/lib/maDioRequest";
 import { handleMaDioAction } from "@/lib/maDioSlack";
+import { isMaMgmtAction, type MaMgmtAction } from "@/lib/maMgmtRoute";
+import { handleMaMgmtAction } from "@/lib/maMgmtSlack";
 
 export const MA_ACTION_IDS = {
   reply: "mail_action_reply",
@@ -87,7 +89,7 @@ export function maTimingFromMeta(meta: MaModalMeta) {
 }
 
 /** カードのボタン。prep =「過去資料で回答案（後回し）」: 資料探し＋下書き＋Todoist */
-export type MaButtonAction = MailActionSlackAction | "prep" | "chatdraft" | "full" | "imsend" | MaDioAction;
+export type MaButtonAction = MailActionSlackAction | "prep" | "chatdraft" | "full" | "imsend" | MaDioAction | MaMgmtAction;
 
 /** value: ma:reply|skip|todoist|done|prep:{triage_id}（dio… は「ディオに依頼」。lib/maDioRequest.ts） */
 export function parseMaButtonValue(
@@ -95,10 +97,10 @@ export function parseMaButtonValue(
 ): { action: MaButtonAction; id: string } | null {
   const m = String(value || "")
     .trim()
-    .match(/^ma:(reply|skip|todoist|done|prep|chatdraft|full|imsend|dio|diosend|diorevise|dioskip):([a-zA-Z0-9_.:-]{6,80})$/i);
+    .match(/^ma:(reply|skip|todoist|done|prep|chatdraft|full|imsend|dio|diosend|diorevise|dioskip|mgmtback|mgmtmove):([a-zA-Z0-9_.:-]{6,80})$/i);
   if (!m) return null;
   const extra = m[1].toLowerCase();
-  if (extra === "prep" || extra === "chatdraft" || extra === "full" || extra === "imsend" || isMaDioAction(extra)) {
+  if (extra === "prep" || extra === "chatdraft" || extra === "full" || extra === "imsend" || isMaDioAction(extra) || isMaMgmtAction(extra)) {
     return isMailActionTriageId(m[2]) ? { action: extra, id: m[2] } : null;
   }
   const action = parseMaAction(m[1]);
@@ -963,6 +965,11 @@ export async function handleMaBlockAction(opts: {
   run?: () => Promise<void>;
 }> {
   const { action, triageId, triggerId, channelId, messageTs } = opts;
+  // 出し先を直すだけ（返信・見送りの判断ではない）
+  if (isMaMgmtAction(action)) {
+    const r = await handleMaMgmtAction(action, triageId);
+    return { kind: r.kind, text: r.text, blocks: r.blocks as ReturnType<typeof maDoneBlocks> | undefined };
+  }
   if (action !== "full") {
     const original = await fetchMailActionTriage(triageId);
     if (!original || !mailDecisionAllowed(original) || (action === "reply" && !canReplyWithFullText(original))) return { kind: "ephemeral", text: "原文未確認。再取得するまで判断できません。" };

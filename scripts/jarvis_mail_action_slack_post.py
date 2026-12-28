@@ -999,6 +999,39 @@ def dio_buttons(row: dict[str, Any]) -> list[dict[str, Any]]:
         return []
 
 
+def mgmt_move_buttons(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """［#管理会社 へ移す］（アイテム738）。失敗してもカードは出す。"""
+    try:
+        import jarvis_mail_action_mgmt as mgmt
+
+        return mgmt.move_buttons(row)
+    except Exception as e:  # noqa: BLE001
+        print(f"# mgmt button soft-fail: {type(e).__name__}", file=sys.stderr)
+        return []
+
+
+def mgmt_router(sb: Any, *, route: str = "consult") -> Any:
+    """row → 'mgmt'／'consult' の関数。止めている・読めない時は None（全部 #consult。route=mgmt なら例外）。"""
+    import jarvis_mail_action_mgmt as mgmt
+
+    if not mgmt.channel():
+        return None
+    try:
+        from jarvis_mail_action_dio import load_config
+
+        ctx = mgmt.load_context(sb, load_config())
+    except Exception as e:  # noqa: BLE001 — 見分けられない時は今までどおり #consult
+        if route == "mgmt":
+            raise
+        print(f"# mgmt route soft-fail: {type(e).__name__}", file=sys.stderr)
+        return None
+    if ctx is None:
+        return None
+    now = datetime.now(timezone.utc)
+    alive = route == "mgmt" or ctx.worker_alive(now)
+    return lambda row: mgmt.destination(row, ctx, worker_alive=alive, now=now)
+
+
 def _build_chat_payload(
     row: dict[str, Any],
     *,
@@ -1167,7 +1200,7 @@ def build_compact_payload(row: dict[str, Any], *, url_mode: bool, rank: int, tot
               plain_section("AI の読みと案\n" + ((draft[:2500] + ("\n（案の冒頭のみ）" if len(draft) > 2500 else "")) if draft else "案は未作成。全文を読んでから返信案を作成できます。")),
               {"type": "actions", "block_id": f"ma_actions_{tid[:24]}",
                "elements": _button_elements(tid, url_mode=url_mode, materials=bool(material_items(row)),
-                                            extra=[] if url_mode else dio_buttons(row))}]
+                                            extra=[] if url_mode else [*dio_buttons(row), *mgmt_move_buttons(row)])}]
     title = "116 メール要対応"
     if len(sections) == 1:
         return {"text": title, "blocks": [header, plain_section("受け取った文面（全文）"), *sections, *footer], "_decision_ready": True}
@@ -1337,6 +1370,7 @@ def fetch_one(tid: str) -> dict[str, Any] | None:
         .select(
             "id,status,subject,draft_text,original_body,from_email,partner,"
             "account,lane,kind,summary,payload,received_at,priority,"
+            "folder,gmail_thread_id,created_at,"
             "gmail_message_id"
         )
         .eq("id", tid)
@@ -1898,9 +1932,15 @@ def mark_twin_sibling(sb: Any, row: dict[str, Any], twin: dict[str, Any]) -> boo
 
 
 def load_pending_from_supabase(
-    *, limit: int, dry_run: bool = False
+    *, limit: int, dry_run: bool = False, route: str = "consult", extra_rows: list[dict[str, Any]] | None = None
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """要対応の候補。route=mgmt は管理会社・仲介の分だけ（呼ぶのは jarvis_mail_action_dio.py の係）。
+
+    仕分け（ミュート・ルール帳・スター・双子）はどちらも同じ。出し先だけが違う。
+    """
     sb = _sb()
+    router = mgmt_router(sb, route=route)
+    mgmt_routed = 0
     mute = load_mute_registry(sb)
     policies = load_sender_policies(sb)
     policy_hidden = 0
@@ -1911,6 +1951,7 @@ def load_pending_from_supabase(
         .select(
             "id,status,subject,draft_text,original_body,from_email,partner,"
             "account,lane,kind,summary,payload,received_at,priority,"
+            "folder,gmail_thread_id,created_at,"
             "gmail_message_id"
         )
         .eq("status", "pending")
@@ -1926,6 +1967,7 @@ def load_pending_from_supabase(
             .select(
                 "id,status,subject,draft_text,original_body,from_email,partner,"
                 "account,lane,kind,summary,payload,received_at,priority,"
+                "folder,gmail_thread_id,created_at,"
                 "gmail_message_id"
             )
             .eq("status", "pending")
@@ -1945,6 +1987,7 @@ def load_pending_from_supabase(
             .select(
                 "id,status,subject,draft_text,original_body,from_email,partner,"
                 "account,lane,kind,summary,payload,received_at,priority,"
+                "folder,gmail_thread_id,created_at,"
                 "gmail_message_id"
             )
             .eq("status", "pending")
@@ -1957,6 +2000,9 @@ def load_pending_from_supabase(
         rows_all = merge_unshown_backlog(rows_all, list(backlog.data or []))
     except Exception as e:  # noqa: BLE001 — 補充の失敗で本線を止めない
         print(f"# unshown backlog load soft-fail: {e}", file=sys.stderr)
+    if extra_rows:
+        have = {str(x.get("id")) for x in rows_all}
+        rows_all = [x for x in extra_rows if str(x.get("id")) not in have] + rows_all
     from jarvis_kurashift_re_inquiry_channel import is_mail_action_excluded
     from jarvis_learned_rules import apply_to_row, load_rulebook
     from jarvis_mail_human import has_strong_action_signal, looks_human_mail
@@ -1992,6 +2038,18 @@ def load_pending_from_supabase(
         ):
             skipped_self += 1
             continue
+        # 管理会社・仲介は専用チャンネルだけに出す（二重に出さない・アイテム738）
+        dest = router(row) if router else "consult"
+        if dest != route:
+            mgmt_routed += dest == "mgmt"
+            continue
+        if route == "mgmt":
+            state = str((pl.get("mgmt_route") or {}).get("status") or "")
+            if state == "posted":
+                continue
+            if state == "requested":  # 人が移すと決めた物は仕分けに掛けない
+                pool_rows.append(row)
+                continue
         # 見落とし → 仕分け・ミュート・投稿済みの判定を通さず1回だけ出し直す
         if is_loopware_miss_due(pl):
             loopware_miss_n += 1
@@ -2107,6 +2165,9 @@ def load_pending_from_supabase(
     content_dupes = max(0, len(keys) - len(set(keys)))
     # Mac/GHA の双子を枠分け前にまとめ、原文がそろった方を残す。
     pool_rows = rank_candidates(pool_rows, limit=len(pool_rows))
+    if route == "mgmt":  # 原文がそろっている物だけが来る（mgmt.destination）。長い物は係が分けて出す
+        picked, star_stats = filter_star_or_todoist_done(pool_rows[: limit + STAR_CHECK_EXTRA])
+        return picked[:limit], {"mgmt_ranked": len(picked[:limit]), **star_stats}
     ready_pool = [row for row in pool_rows if decision_ready(row)]
     unconfirmed_pool = [row for row in pool_rows if not decision_ready(row)]
     ready_ids = {str(row.get("id")) for row in ready_pool}
@@ -2138,6 +2199,7 @@ def load_pending_from_supabase(
         "rules_warnings": list(book.warnings)[:3],
         **star_stats,
         "vendor_skip": skipped_vendor,
+        "mgmt_routed": mgmt_routed,
         "skim_skip": skipped_skim,
         "self_skip": skipped_self,
         "already_posted": skipped_posted,
@@ -2249,7 +2311,7 @@ def todoist_task_state(task_id: str) -> dict[str, Any] | None:
     return {"closed": closed, "due": due}
 
 
-def load_reply_wait_from_supabase(*, limit: int) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def load_reply_wait_from_supabase(*, limit: int, route: str = "consult") -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """期日が来た後回し返信（status=todoist）を再掲候補にする。1日1回まで。"""
     stats = {"wait_pool": 0, "wait_due": 0, "wait_closed": 0, "wait_later": 0}
     if limit <= 0 or not _todoist_token():
@@ -2262,6 +2324,7 @@ def load_reply_wait_from_supabase(*, limit: int) -> tuple[list[dict[str, Any]], 
         .select(
             "id,status,subject,draft_text,original_body,from_email,partner,"
             "account,lane,kind,summary,payload,received_at,priority,"
+            "folder,gmail_thread_id,created_at,"
             "gmail_message_id"
         )
         .eq("status", "todoist")
@@ -2270,6 +2333,7 @@ def load_reply_wait_from_supabase(*, limit: int) -> tuple[list[dict[str, Any]], 
         .execute()
     )
     today = datetime.now(JST).strftime("%Y-%m-%d")
+    router = mgmt_router(sb, route=route)
     out: list[dict[str, Any]] = []
     for row in r.data or []:
         pl = row.get("payload") if isinstance(row.get("payload"), dict) else {}
@@ -2282,6 +2346,8 @@ def load_reply_wait_from_supabase(*, limit: int) -> tuple[list[dict[str, Any]], 
             from_email=str(row.get("from_email") or ""),
             body=str(row.get("original_body") or ""),
         ):
+            continue
+        if (router({**row, "_reply_wait": True}) if router else "consult") != route:
             continue
         stats["wait_pool"] += 1
         st = todoist_task_state(task_id)

@@ -701,6 +701,8 @@ export async function applyMailActionSlack(
     timing?: { openedAt?: number; proofread?: number; revise?: number; findFiles?: number };
     /** Chatwork の返信待ちで送るルーム（判断デスクで選択。名簿に登録されたルームだけ） */
     chatworkRoomId?: string;
+    /** 原文の全文を同じスレッドに分けて出してある（返信画面の表示上限を当てない） */
+    fullTextShown?: boolean;
   },
 ): Promise<MaApplyResult> {
   const row = await fetchMailActionTriage(id);
@@ -708,7 +710,7 @@ export async function applyMailActionSlack(
     return { ok: false, message: "対象のメール要対応が見つかりません" };
   }
   if (!mailDecisionAllowed(row)) return { ok: false, message: "原文未確認。再取得するまで判断できません。" };
-  if (action === "reply" && !canReplyWithFullText(row)) return { ok: false, message: "原文が返信画面の全文表示上限を超えています。途中までの表示では送信できません。" };
+  if (action === "reply" && !opts?.fullTextShown && !canReplyWithFullText(row)) return { ok: false, message: "原文が返信画面の全文表示上限を超えています。途中までの表示では送信できません。" };
   const st = String(row.status || "pending");
   if (st === "sent") {
     return { ok: false, message: "すでに送信済みです" };
