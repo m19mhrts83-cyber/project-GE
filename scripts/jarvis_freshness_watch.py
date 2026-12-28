@@ -18,6 +18,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 import unicodedata
@@ -33,6 +34,27 @@ CONFIG = REPO / "config" / "freshness_slo.yaml"
 STATE = REPO / ".jarvis_state" / "freshness_watch.json"
 JST = ZoneInfo("Asia/Tokyo")
 LOG = "📎 315 鮮度監視"
+
+
+class MissingPersonalConfigError(ValueError):
+    def __init__(self, names: list[str]) -> None:
+        self.names = names
+        super().__init__(", ".join(names))
+
+
+def load_config(path: Path = CONFIG) -> dict[str, Any]:
+    """YAML内の ${NAME} を環境変数または個人設定から解決する。"""
+    from jarvis_personal_config import personal_value
+
+    raw = path.read_text(encoding="utf-8")
+    names = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)\}", raw))
+    values = {name: personal_value(name) for name in names}
+    missing = sorted(name for name, value in values.items() if not value)
+    if missing:
+        raise MissingPersonalConfigError(missing)
+    for name, value in values.items():
+        raw = raw.replace("${" + name + "}", value)
+    return yaml.safe_load(raw) or {}
 
 
 def _parse_ts(v: Any) -> datetime | None:
@@ -206,7 +228,14 @@ def main() -> int:
         print(f"{LOG}: disabled")
         return 0
 
-    cfg = yaml.safe_load(CONFIG.read_text(encoding="utf-8")) or {}
+    try:
+        cfg = load_config()
+    except MissingPersonalConfigError as exc:
+        print(f"{LOG}: 個人設定が未設定です: {', '.join(exc.names)}（config/personal.example.env 参照）", file=sys.stderr)
+        return 2
+    except (OSError, ValueError) as exc:
+        print(f"{LOG}: 設定を読めません（{type(exc).__name__}）", file=sys.stderr)
+        return 2
     now = datetime.now(timezone.utc)
     rows = evaluate(cfg, now)
     prev: dict[str, Any] = {}

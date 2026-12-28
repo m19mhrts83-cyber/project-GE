@@ -67,14 +67,17 @@ def log(msg: str) -> None:
 
 def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
     import yaml
-
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
 
 def resolve_destination(cfg: dict[str, Any], env: dict[str, str] | None = None) -> dict[str, Any]:
     """config の destination に環境変数の上書きを当て、~ を展開して返す。"""
+    from jarvis_personal_config import personal_value
+
     env = os.environ if env is None else env
     dest = dict(cfg.get("destination") or {})
+    selected_type = (env.get("WESTUDY_BACKUP_DEST_TYPE") or dest.get("type") or "local").strip()
+    dest["type"] = selected_type
     for key, env_key in (
         ("type", "WESTUDY_BACKUP_DEST_TYPE"),
         ("path", "WESTUDY_BACKUP_DEST_PATH"),
@@ -82,9 +85,10 @@ def resolve_destination(cfg: dict[str, Any], env: dict[str, str] | None = None) 
         ("token_path", "WESTUDY_BACKUP_GDRIVE_TOKEN"),
     ):
         v = (env.get(env_key) or "").strip()
+        if not v and key == "folder_id" and selected_type == "gdrive_api":
+            v = personal_value("WESTUDY_BACKUP_DRIVE_FOLDER_ID")
         if v:
             dest[key] = v
-    dest["type"] = (dest.get("type") or "local").strip()
     if dest["type"] not in ("local", "gdrive_api"):
         raise ValueError(f"destination.type は local / gdrive_api のどちらか: {dest['type']}")
     for key in ("path", "token_path"):
@@ -93,7 +97,9 @@ def resolve_destination(cfg: dict[str, Any], env: dict[str, str] | None = None) 
     if dest["type"] == "local" and not dest.get("path"):
         raise ValueError("destination.type=local には destination.path が必要です")
     if dest["type"] == "gdrive_api" and not (dest.get("folder_id") and dest.get("token_path")):
-        raise ValueError("destination.type=gdrive_api には folder_id と token_path が必要です")
+        if not dest.get("folder_id"):
+            raise ValueError("destination.type=gdrive_api には WESTUDY_BACKUP_DRIVE_FOLDER_ID または WESTUDY_BACKUP_DEST_FOLDER_ID が必要です")
+        raise ValueError("destination.type=gdrive_api には token_path が必要です")
     return dest
 
 

@@ -142,6 +142,8 @@ Mac の Dropbox アプリ（matsuno.estate でサインイン）の同期フォ�
 - Mac の Dropbox / Google ドライブで同期できる → `type: local` のまま `path` と `handover.source_dest` を差し替え
 - Google ドライブのフォルダ ID しか分からない → `type: gdrive_api`、`folder_id` と、そのフォルダに書ける Google アカウントの
   OAuth トークン（`token_path`）を指定
+- `type: gdrive_api` の `folder_id` は `WESTUDY_BACKUP_DRIVE_FOLDER_ID`（差し替え）から読み、環境変数または `.env.jarvis_private` に設定する。未設定なら変数名を表示して停止する。`type: local` では不要
+- 設定コメントの `WESTUDY_BACKUP_SHARE_CONTACT_EMAIL`・`WESTUDY_BACKUP_LEGACY_ACCOUNT_EMAIL`・`WESTUDY_BACKUP_TOKEN_ACCOUNT_EMAIL` は引き渡し時に人が差し替える案内用の名前。値はこのファイルや公開リポジトリに置かない
 
 config を変えずに試すときは環境変数 `WESTUDY_BACKUP_DEST_TYPE` / `WESTUDY_BACKUP_DEST_PATH` /
 `WESTUDY_BACKUP_DEST_FOLDER_ID` / `WESTUDY_BACKUP_GDRIVE_TOKEN` で上書きできる。

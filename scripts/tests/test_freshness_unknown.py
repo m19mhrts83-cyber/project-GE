@@ -4,6 +4,8 @@ import unittest
 import subprocess
 import tempfile
 import unicodedata
+from contextlib import redirect_stderr
+from io import StringIO
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
@@ -14,12 +16,28 @@ import jarvis_freshness_watch as fw
 
 
 class UnknownTests(unittest.TestCase):
+    def test_main_reports_missing_variable_name_without_value(self):
+        stderr = StringIO()
+        err = fw.MissingPersonalConfigError(["FRESHNESS_ADMIN_ACCOUNT_EMAIL"])
+        with mock.patch.object(fw, "load_config", side_effect=err), mock.patch.object(sys, "argv", ["watch"]), redirect_stderr(stderr):
+            self.assertEqual(fw.main(), 2)
+        self.assertIn("FRESHNESS_ADMIN_ACCOUNT_EMAIL", stderr.getvalue())
+        self.assertNotIn("private-value-sentinel", stderr.getvalue())
+
+    def test_personal_placeholders_resolve_and_missing_value_is_named(self):
+        with mock.patch("jarvis_personal_config.personal_value", return_value="account@example.test"):
+            cfg = fw.load_config()
+        self.assertEqual(cfg["products"][0]["expected_account"], "account@example.test")
+        with mock.patch("jarvis_personal_config.personal_value", return_value=""):
+            with self.assertRaisesRegex(ValueError, "FRESHNESS_ADMIN_ACCOUNT_EMAIL"):
+                fw.load_config()
+
     def test_mirror_state_persists_without_age_limit(self):
         with tempfile.TemporaryDirectory() as d:
             cfg, state = Path(d) / "config.yaml", Path(d) / "state.json"
             cfg.write_text("products: []")
             row = dict(id="m", label="Mirror", last=None, age_h=None, stale=False, status="ok", why="正本を案内", kind="guide_pointer")
-            with mock.patch.object(fw, "CONFIG", cfg), mock.patch.object(fw, "STATE", state), mock.patch.object(fw, "evaluate", return_value=[row]), mock.patch.object(sys, "argv", ["watch"]), mock.patch.dict(fw.os.environ, {"JARVIS_FRESHNESS_WATCH_DISABLE": "0"}):
+            with mock.patch.object(fw, "CONFIG", cfg), mock.patch.object(fw, "STATE", state), mock.patch.object(fw, "load_config", return_value={}), mock.patch.object(fw, "evaluate", return_value=[row]), mock.patch.object(sys, "argv", ["watch"]), mock.patch.dict(fw.os.environ, {"JARVIS_FRESHNESS_WATCH_DISABLE": "0"}):
                 self.assertEqual(fw.main(), 0)
             saved = json.loads(state.read_text())
             self.assertEqual(saved["rows"][0]["status"], "ok")
