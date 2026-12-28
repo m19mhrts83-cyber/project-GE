@@ -39,6 +39,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from ai_usage_cli import fmt_age
+
 REPO = Path(__file__).resolve().parents[1]
 JST = timezone(timedelta(hours=9))
 HUB_REL = "docs/AIエージェントチーム"
@@ -56,6 +58,8 @@ WARN_PCT = 70.0
 TIGHT_PCT = 90.0
 USAGE_STALE_MIN = 180
 ACTIVITY_STALE_DAYS = 8
+# Cursor の控えは週1（土曜の Chrome 取得）でしか増えない。8日（週1＋余裕1日）以内は参考値として読めた扱い（仮置き）
+CURSOR_RECORD_MAX_MIN = 8 * 24 * 60
 
 # 枠: (ai-usage の道具, 窓)。週・月の枠だけを頻度の判断に使う
 QUOTAS = [("claude", "weekly"), ("codex", "weekly"), ("cursor", "monthly"), ("antigravity", "weekly")]
@@ -233,16 +237,21 @@ def quota_rows(usage: dict[str, Any], now: datetime) -> list[dict[str, Any]]:
         reset = w.get("resets_at_ts")
         age = src.get("age_min")
         stale = bool((age is not None and age > USAGE_STALE_MIN) or (reset and reset <= now.timestamp()))
-        level = "unknown" if (pct is None or stale) else level_of(float(pct))
+        reference = bool(tool == "cursor" and pct is not None and age is not None
+                         and USAGE_STALE_MIN < age <= CURSOR_RECORD_MAX_MIN
+                         and not (reset and reset <= now.timestamp()))
+        level = "unknown" if (pct is None or (stale and not reference)) else level_of(float(pct))
         rows.append({"quota": tool, "window": window, "used_percent": pct, "stale": stale, "level": level,
+                     "reference": reference, "age_min": age,
                      "resets_at": datetime.fromtimestamp(reset, JST).isoformat(timespec="minutes") if reset else None})
     return rows
 
 
 # ---------- n04 頻度の案 ----------
 def propose(emp: dict[str, Any], ai: str, levels: dict[str, str], review: str | None,
-            reviews_unread: bool = False) -> tuple[str, str]:
-    """(減|増|据置, 理由1行)。案だけ。根拠が足りない時は据置。"""
+            reviews_unread: bool = False, references: frozenset[str] = frozenset()) -> tuple[str, str]:
+    """(減|増|据置, 理由1行)。案だけ。根拠が足りない時は据置。
+    references の枠は古い記録（参考値）。減・増の根拠にしない。逼迫なら増を止めるのはそのまま（月の中で％は減らない）。"""
     if reviews_unread:
         return "据置", "レビューが読めない（未確認）"
     quota = TOOL_QUOTA.get(emp.get("tool_assigned") or "")
@@ -263,6 +272,8 @@ def propose(emp: dict[str, Any], ai: str, levels: dict[str, str], review: str | 
         return "据置", "使う枠が特定できない"
     if level == "unknown":
         return "据置", f"{TOOL_LABEL[quota]}の値が読めない"
+    if quota in references:
+        return "据置", f"{TOOL_LABEL[quota]}は古い記録（参考値）"
     if level == "tight" and DAILY_RE.search(emp.get("schedule") or ""):
         return "減", f"{TOOL_LABEL[quota]}が逼迫し、毎日以上の頻度"
     return "据置", f"{TOOL_LABEL[quota]}は{LEVEL_LABEL[level]}"
@@ -271,7 +282,8 @@ def propose(emp: dict[str, Any], ai: str, levels: dict[str, str], review: str | 
 # ---------- n06 週のメモ（sync_meta に書く予定の行。書かない） ----------
 def memo_row(result: dict[str, Any], quotas: list[dict[str, Any]], at: datetime) -> dict[str, str]:
     value = {"run_id": result["run_id"], "status": result["status"],
-             "quotas": [{k: q[k] for k in ("quota", "used_percent", "level", "stale")} for q in quotas],
+             "quotas": [{k: q[k] for k in ("quota", "used_percent", "level", "stale", "reference", "age_min")}
+                        for q in quotas],
              "proposals": result["summary"]["proposals"],
              "changes": [{"id": r["id"], "proposal": r["proposal"]} for r in result["table"]
                          if r["proposal"] != "据置"],
@@ -285,6 +297,9 @@ def render_ops(run_id: str, quotas: list[dict[str, Any]], gaps: list[str]) -> st
     for i, q in enumerate(quotas, 1):
         pct = "—" if q["used_percent"] is None else f"{q['used_percent']:.0f}%"
         old = "・古い値" if q["stale"] else ""
+        if q["quota"] == "cursor" and q["stale"] and q["used_percent"] is not None and q["age_min"] is not None:
+            pct += f"（{fmt_age(q['age_min'])}の記録）"
+            old = "・参考値" if q["reference"] else old
         lines.append(f"{i}. {TOOL_LABEL[q['quota']]}: {pct} {LEVEL_LABEL[q['level']]}{old}")
     if gaps:
         lines.append(f"{len(quotas) + 1}. 未確認 {len(gaps)}件（記録を参照）")
@@ -390,11 +405,13 @@ def run_trial(now: datetime, env: dict[str, str], *, sample: bool = False, revie
     steps.append({"step": "n03", "state": "executed", "quotas": quotas,
                   "thresholds": {"warn": WARN_PCT, "tight": TIGHT_PCT}})
 
+    references = frozenset(q["quota"] for q in quotas if q["reference"])
     table = []
     for emp in sorted(employees, key=lambda e: str(e.get("id"))):
         eid = str(emp.get("id"))
         ai = emp.get("ai") or runtime_ai_of(str(emp.get("path") or ""), hub)
-        proposal, reason = propose(emp, ai, levels, (reviews or {}).get(eid), reviews_unread=reviews is None)
+        proposal, reason = propose(emp, ai, levels, (reviews or {}).get(eid), reviews_unread=reviews is None,
+                                   references=references)
         table.append({"id": eid, "name": emp.get("name"), "schedule": emp.get("schedule") or "",
                       "tool": emp.get("tool_assigned") or "", "runtime_ai": ai, "proposal": proposal,
                       "reason": reason, "runs": (activity.get(eid) or {}).get("runs")})

@@ -155,7 +155,7 @@
       "executor": "scripts/jarvis_resource_611_trial.py",
       "trigger": "n02 の後",
       "input": "枠の％・回復時刻・値の古さ",
-      "process": "Claude 週・Codex 週・Cursor 月・Gemini 週を 70% 以上＝注意、90% 以上＝逼迫に分ける。180分より古い値と回復時刻を過ぎた値は不明",
+      "process": "Claude 週・Codex 週・Cursor 月・Gemini 週を 70% 以上＝注意、90% 以上＝逼迫に分ける。180分より古い値と回復時刻を過ぎた値は不明。例外: Cursor 月は直接読めない時の控え（土曜の取得）が8日以内なら「○日前の記録」の参考値として判定し、頻度の減・増の根拠にはしない（8日は仮置き）",
       "output": "枠ごとの判定",
       "screen": "/ai-usage（既存の写し。試運転は書かない）",
       "report": "なし",
@@ -167,6 +167,8 @@
       "confirmed": "一部確認",
       "run_state": "一部",
       "evidence": "2026-12-26 松野さん決定。既存の週次集計の 70/90 と同じ",
+      "mark": "仮置き",
+      "mark_reason": "Cursor の控えを読めた扱いにする線を8日以内に置いた（週1の取得＋余裕1日）",
       "plain_title": "使った割合と超えそうな兆しを出す"
     },
     {
@@ -524,6 +526,13 @@
       "decided_by": "松野さん",
       "why": "未決の問いへの回答",
       "by": "Miss Lemon（Claude Code）"
+    },
+    {
+      "date": "2026-12-28",
+      "change": "Cursor 月は控えが8日以内なら参考値として判定（status は ok になれる）。古さを文面に出す。参考値は頻度の減・増の根拠にしない。8日は仮置き",
+      "decided_by": "大佐経由の依頼（アイテム520）",
+      "why": "Cursor の控えは週1でしか増えず、180分の線だと試運転がずっと partial になる",
+      "by": "Claude Code"
     }
   ]
 }
