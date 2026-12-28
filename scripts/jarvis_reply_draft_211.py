@@ -376,6 +376,64 @@ def _slack(channel: str, lines: list[str]) -> int:
     return subprocess.call(cmd, cwd=str(REPO))
 
 
+def _morning_notice(*, dry_run: bool, now: datetime | None = None) -> str:
+    """既存 sync_meta の主キーで、Mac/GHA 共通の日単位投稿権を確保する。
+
+    dry-run は読取だけ。通常は INSERT ... ON CONFLICT DO NOTHING 相当で
+    同時起動でも1件だけ返る。通信障害では投稿せず、下書き保存は取り消さない。
+    印は投稿前に置く。Slack の応答喪失でも再送しない（結果不明は ops へ）。
+    """
+    from jarvis_heartbeat import load_env, rest
+
+    at = (now or datetime.now(JST)).astimezone(JST)
+    key = f"reply_draft_211:morning_slack:{at.date().isoformat()}"
+    load_env()
+    if dry_run:
+        rows = rest("GET", f"sync_meta?select=key&key=eq.{key}")
+        if not isinstance(rows, list):
+            raise RuntimeError("invalid sync_meta response")
+        return "duplicate" if rows else "send"
+    rows = rest(
+        "POST", "sync_meta?on_conflict=key",
+        {"key": key, "value": json.dumps({"reserved_at": at.isoformat(),
+         "runner": "gha" if os.environ.get("GITHUB_ACTIONS") else "mac"}),
+         "updated_at": at.isoformat()},
+        prefer="resolution=ignore-duplicates,return=representation",
+    )
+    if not isinstance(rows, list):
+        raise RuntimeError("invalid sync_meta response")
+    return "send" if rows else "duplicate"
+
+
+def _deliver_morning_report(lines: list[str], n: int, b_n: int, skipped: int,
+                            *, dry_run: bool) -> int:
+    try:
+        decision = _morning_notice(dry_run=dry_run)
+    except Exception as e:
+        # 例外の本文には URL/応答が含まれ得るので型だけを記録する。
+        print(f"# morning notice unavailable: {type(e).__name__}", file=sys.stderr)
+        if not dry_run:
+            _record_run("error", n, b_n, skipped, posted_to=None)
+            _slack("ops", ["【ops】211 返信案内下書き・朝便",
+                           "・共有の投稿印を確認できず、朝便の投稿を保留。正本保存は実施済み",
+                           "・同日印と Slack を確認してから復旧してください"])
+        return 1
+    print(f"# {'dry-run ' if dry_run else ''}morning notice: {decision}")
+    if dry_run:
+        return 0
+    if decision == "duplicate":
+        _record_run("green", n, b_n, skipped, posted_to=None)
+        return 0
+    rc = _slack("hub", lines)
+    _record_run("green" if rc == 0 else "error", n, b_n, skipped,
+                posted_to="hub" if rc == 0 else None)
+    if rc != 0:
+        _slack("ops", ["【ops】211 返信案内下書き・朝便",
+                       "・Slack 投稿が失敗または結果不明。正本保存は実施済み",
+                       "・重複防止のため同日印を保持。Slack を確認してから復旧してください"])
+    return rc
+
+
 def _record_run(level: str, n: int, b_n: int, skipped: int, *, posted_to: str | None) -> None:
     """動いている証拠（最後に動いた時刻と判定）。投稿の有無に関わらず残す。"""
     path = REPO / ".jarvis_state" / "reply_draft_211_last_run.json"
@@ -427,7 +485,7 @@ def main() -> int:
     ap.add_argument("--triage", action="store_true", help="night_triage partner 実行")
     ap.add_argument("--morning", action="store_true", help="朝便一式（triage→見積B分岐→apply→report）")
     ap.add_argument("--apply", action="store_true", help="PM候補を正本へ書込")
-    ap.add_argument("--report", action="store_true", help="起案があれば Slack #report")
+    ap.add_argument("--report", action="store_true", help="起案があれば Slack #ai-hub（同一JST日1回）")
     ap.add_argument("--dry-run", action="store_true", help="書込・Slackなし（判定のみ）")
     ap.add_argument("--with-fetch", action="store_true", help="Gmail取込も行う")
     ap.add_argument("--limit", type=int, default=30)
@@ -533,7 +591,7 @@ def main() -> int:
             return 0
         if args.dry_run:
             print(f"# dry-run report: 起案候補{n} / 見積B待ち{b_n}")
-            return 0
+            return _deliver_morning_report([], n, b_n, len(skipped_old), dry_run=True)
         today = datetime.now(JST).strftime("%Y-%m-%d")
         partners = [Path(p).parent.name for _, p in written if p != "(dry-run)"]
         refs_by_id = {_id_of(it): it for it in applyable if it.get("ledger_refs")}
@@ -554,9 +612,7 @@ def main() -> int:
                 lines.extend(f"　- {r}" for r in it["ledger_refs"])
         # 正常（🟢）は #report に出さない（2026-12-11 オーナー・アイテム410）。
         # 起案の知らせは #ai-hub へ。異常（失敗）は上の ops 通知／GHA の job_finish が担う。
-        rc = _slack("hub", lines)
-        _record_run("green", n, b_n, len(skipped_old), posted_to="hub" if rc == 0 else None)
-        return rc
+        return _deliver_morning_report(lines, n, b_n, len(skipped_old), dry_run=False)
 
     return 0
 

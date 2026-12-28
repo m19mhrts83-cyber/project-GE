@@ -3,7 +3,7 @@
 #
 # 報告先（2026-12-12）: 正常は #report に出さない。起案の知らせは #ai-hub、失敗は #ops。
 # 動いた証拠は job_finish の heartbeat と .jarvis_state/reply_draft_211_last_run.json。
-# 送信はしない。Mac launchd は保険（GHA 緑化後に uninstall）。
+# 送信はしない。Mac launchd と併用し、朝便通知は共通のJST日付印で1日1回。
 # 停止: Secrets JARVIS_REPLY_DRAFT_211_GHA_DISABLE=1 または本 schedule を外す。
 
 name: Jarvis Reply Draft 211 Morning
