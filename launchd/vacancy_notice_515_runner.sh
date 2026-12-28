@@ -2,6 +2,7 @@
 # 515 空室検知（毎日 8:10／18:10・2026-12-19 松野さん了承）。管理会社の解約通知メールを見る（読むだけ・AI なし）。
 # 当たりがあった時だけ #ai-hub に1行＋その部屋の facts・図面・MAP の下書き。外れは何も出さない。
 # 読めない時は exit 2（「当たりなし」にしない）。続けて失敗している間の最初の1回だけ #ops に1行。
+# 登録・外し方・ログの場所: launchd/install_vacancy_notice_515_launchd.sh の先頭。画面の操作は使わない。
 # 設定（物件名・送り主）は OneDrive。公開リポに置かない。Webhook は .env.jarvis_private（値はログに出さない）。
 set -uo pipefail
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
