@@ -1,4 +1,6 @@
 """Gmail の個人設定による送信者判定・認可ヒント（通信・実値の読取なし）。"""
+from __future__ import annotations
+
 import ast
 import contextlib
 import io
