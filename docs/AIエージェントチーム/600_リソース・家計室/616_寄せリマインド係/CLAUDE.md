@@ -117,16 +117,19 @@ ID: **616**。リソース・家計室。
 
 ## 人に渡す時に変える所
 
-- `scripts/jarvis_card_debit_watch.py` 内に口座識別用の値があるため、相手の口座へ合わせて確認・変更する（他の値はここに書かず、実値は `.env.jarvis_private` か GHA Secret。変数名の見本は `config/personal.example.env`）。
-- 閾値は `CARD_DEBIT_OLIVE_WARN_YEN`・`CARD_DEBIT_OTHER_WARN_YEN`（任意）。
-- 接続先は `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`（非公開 env）、Python の場所は `JARVIS_PYTHON_MAC`（未設定ならホーム基準の venv または起動した Python）。
-- Zaim 再接続を使う場合は `scripts/jarvis_zaim_reconnect.py` を同じ Python から呼ぶ。
-- 報告先 Slack Webhook を使う場合は相手のチャンネル設定にする。送金・確認コードはこの係では扱わない。
-- 寄せリマインド本体 `jarvis_adjust_cash_remind.py` はまだ無い。
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。現状は設計中で、読む部分は `scripts/jarvis_card_debit_watch.py`。
+
+- 寄せ先の口座の呼び名 … `scripts/jarvis_card_debit_watch.py` の中に作った人の口座の呼び名が残る（まだ変数になっていない所）。相手の口座の呼び名に直す。請求メールは Vpass の通知を読む作りなので、相手が別のカードなら取り込みも直す
+- 閾値 … 環境変数 `CARD_DEBIT_OLIVE_WARN_YEN`・`CARD_DEBIT_OTHER_WARN_YEN`（任意。名前の見本は `config/personal.example.env`）
+- 接続先（ダッシュボードの DB） … 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`（値は非公開 env）
+- Python の場所 … 変数 `JARVIS_PYTHON_MAC`（無ければ `~/selenium_env/venv/bin/python`）
+- Zaim の再接続を呼ぶ時 … `scripts/jarvis_zaim_reconnect.py` も同じ `JARVIS_PYTHON_MAC` を読む（個人の絶対パスは書かない）
+- 報告先の Slack（Webhook） … 相手のチャンネルに直す
+- 送金・確認コード … この係ではやらない（相手の環境でも人の了承のうえ別の係が行う）
 
 ## 入れる物の一覧
 
-- Python 環境（`pyyaml`・`supabase`）と `scripts/jarvis_card_debit_watch.py`。専用の requirements.txt は未確認。
-- `config/card_benefit_watch.yaml`、`scripts/jarvis_card_benefit_watch.py`／`scripts/jarvis_card_benefit_monthly.py`、および月次起動用 `launchd/card_benefit_monthly_runner.sh` と install/uninstall スクリプト。
-- 引落情報の収集には Gmail API 認証ファイルが必要（`jarvis_card_debit_watch.py` が `215_kamiooya/.../1b_Cursorマニュアル` の token ファイルを読む）。取得・配置手順の専用資料は未確認。
-- `jarvis_adjust_cash_remind.py` と、616寄せリマインド専用の定時起動設定はまだ無い。社員フォルダの `.env.example` に Webhook 変数名はあるが、専用の実行本体は確認できない。
+- Python 環境（`pyyaml`・`supabase`）。Python の場所は変数 `JARVIS_PYTHON_MAC`
+- 請求メールを読める Gmail の読み取りと、Zaim の取込（`scripts/jarvis_zaim_reconnect.py` の入れ方は 613 の同じ節）
+- ダッシュボードの DB と、Slack の報告先（Webhook）
+- 毎朝の起動（launchd か GHA）

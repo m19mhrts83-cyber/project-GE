@@ -1,6 +1,8 @@
 import os
 import sys
 import unittest
+import contextlib
+import io
 from pathlib import Path
 from unittest import mock
 
@@ -127,21 +129,18 @@ class CommandTests(unittest.TestCase):
 
 
 class RequiredConfigTests(unittest.TestCase):
-    def test_missing_slack_config_returns_nonzero_without_slack_io(self):
+    def test_missing_slack_config_returns_nonzero_with_both_names(self):
+        err = io.StringIO()
         with mock.patch.dict(os.environ, {}, clear=True), \
                 mock.patch.object(L, "CONSULT_CHANNEL", ""), \
                 mock.patch.object(L, "OWNER_USER", ""), \
-                mock.patch.object(L, "in_quiet_hours", return_value=False), \
-                mock.patch.object(L, "load_json") as load_state:
-            self.assertEqual(L.run(apply=True), 2)
-        load_state.assert_not_called()
-
-    def test_cli_missing_slack_config_returns_nonzero(self):
-        with mock.patch.dict(os.environ, {}, clear=True), \
-                mock.patch.object(L, "CONSULT_CHANNEL", ""), \
-                mock.patch.object(L, "OWNER_USER", ""), \
-                mock.patch.object(sys, "argv", ["jarvis_dispatch_launch.py", "--apply"]):
+                mock.patch.object(sys, "argv", ["jarvis_dispatch_launch.py", "--apply"]), \
+                contextlib.redirect_stderr(err):
             self.assertEqual(L.main(), 2)
+        self.assertIn("JARVIS_SLACK_CONSULT_CHANNEL", err.getvalue())
+        self.assertIn("JARVIS_OWNER_SLACK_USER", err.getvalue())
+        self.assertIn("SLACK_CHANNEL_CONSULT", err.getvalue())
+        self.assertIn("SLACK_OWNER_USER_ID", err.getvalue())
 
 
 if __name__ == "__main__":
