@@ -15,6 +15,7 @@ import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from importlib import metadata
 from pathlib import Path
 from unittest import mock
 
@@ -239,10 +240,13 @@ class FakeSite(BaseHTTPRequestHandler):
 
 class HeadlessLocalTests(unittest.TestCase):
     def test_scrape_fake_site_headless(self) -> None:
+        # CI では他のテストが代用の playwright を sys.modules に置くので、import ではなくパッケージの有無で見る
         try:
-            from playwright.sync_api import sync_playwright
-        except ImportError:
+            metadata.version("playwright")
+        except metadata.PackageNotFoundError:
             self.skipTest("playwright なし")
+        from playwright.sync_api import sync_playwright
+
         with sync_playwright() as p:
             if not Path(p.chromium.executable_path).exists():
                 self.skipTest("Chromium なし")
