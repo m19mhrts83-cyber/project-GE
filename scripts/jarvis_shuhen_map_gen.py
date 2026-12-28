@@ -1,19 +1,50 @@
 #!/usr/bin/env python3
 """周辺マップ作成職人（S10）連携 — 地図素材＆Canva組立シート自動生成 CLI.
 
-Grok Bot「周辺マップ作成職人」が出力した情報、または物件名・住所を渡すだけで、
-A4横クリーン地図、ピン位置合わせ用ガイド地図、およびCanva組立シートを一括生成する。
+何をする物か
+------------
+物件名と住所（または Grok Bot「周辺マップ作成職人」が出したカード）から、次の物を1つのフォルダに作る。
+- 01_クリーン地図_A4横.png／02_ピン位置合わせ用ガイド_A4横.png／03_Canva組立シート.md／result.json
+- 00_編集用/（文字を後から直せる map.svg・map.pptx など）
+地図・位置・徒歩は OpenStreetMap（shuhen_osm_map.py）。Google Maps の鍵は使わない。
+画面（ブラウザ・Canva）は操作しない。Canva での仕上げは人が行う。
 
-使い方:
-  # 1. 完全自動生成（Gemini で施設を選定 → OpenStreetMap で位置・徒歩・地図）
-  python scripts/jarvis_shuhen_map_gen.py --property "Grandole志賀本通Ⅰ" --address "愛知県名古屋市北区長田町4丁目69番地5"
+使い方（物件名・住所・施設名は架空の例）
+----------------------------------------
+  PY=~/selenium_env/venv/bin/python   # 下の「前提」が入った Python なら何でもよい
+  # 1. 完全自動（claude が施設を選ぶ → OpenStreetMap で位置・徒歩・地図）
+  $PY scripts/jarvis_shuhen_map_gen.py --property "見本ハイツ" --address "見本県見本市見本町1丁目1番地1"
 
-  # 2. 施設名を指定して生成（Grok Botが厳選した8施設を反映）
-  python scripts/jarvis_shuhen_map_gen.py --property "Grandole志賀本通Ⅰ" --address "愛知県名古屋市北区長田町4丁目69番地5" \\
-    --facilities "志賀本通駅,尼ケ坂駅,ナフコトミダ杉栄店,ドラッグスギヤマ杉栄店,つばめパン＆Milk 尼ケ坂本店,Cafe de Lyon Palette,つけそば 神宮寺,コノズコーヒー 志賀本通駅前店"
+  # 2. 施設名を指定（claude は使わない）。--blurbs は施設と同じ順。空の所は決まり文句になる
+  $PY scripts/jarvis_shuhen_map_gen.py --property "見本ハイツ" --address "見本県見本市見本町1丁目1番地1" \\
+    --facilities "見本駅,見本スーパー" --blurbs "通勤に便利な駅です|毎日の買い物に"
 
-  # 3. YAML/JSON ファイルから生成（Grok Botのカードをそのまま渡す）
-  python scripts/jarvis_shuhen_map_gen.py --card card.yaml
+  # 3. YAML/JSON のカードから（Grok Bot のカードをそのまま渡す。キーは property_name・address・facilities[].name）
+  $PY scripts/jarvis_shuhen_map_gen.py --card card.yaml
+
+- 出力先は --out のフォルダ。無ければ「下の設定の置き場/<物件名>_<日付>」。同じ名前のファイルは上書きする
+- 物件名・住所はカードの値が --property・--address より優先。施設は --facilities がカードより優先
+- 終了コード: 0 成功／1 物件名・住所・カード・出力先の不足。住所が見つからない等は例外で止まる
+
+前提
+----
+- Python に pillow・osmium・python-pptx・pyyaml（すべて無料）
+- 地域の地図データ（.osm.pbf）。取り方は scripts/shuhen_osm_map.py の先頭。既定は中部なので、他の地域は
+  その地域のデータを取り SHUHEN_OSM_PBF で指す
+- 住所と、地図データに無い施設の名前は、国土地理院・Nominatim へ問い合わせる（ネットが要る）
+- 使い方1の時だけ、定額ログイン済みの claude CLI（従量課金の API 鍵は使わない）
+
+設定（すべて任意。見本は config/jarvis_shuhen_map_gen.example.env）
+------------------------------------------------------------------
+環境変数、無ければ .env.jarvis_private から同じ名前だけを読む。秘密の値は使わない。
+- SHUHEN_MAP_OUT_DIR    出力の置き場。無ければ JARVIS_ONEDRIVE_ROOT（それも無ければ $HOME の OneDrive-個人用）の
+                        下の従来の「生成マップ」。OneDrive が無い Mac では、これか --out を必ず指定する
+- JARVIS_ONEDRIVE_ROOT  OneDrive の同期フォルダの根（他のスクリプトと共用）
+- SHUHEN_OSM_PBF・SHUHEN_OSM_CACHE・SHUHEN_FONT   地図データ・キャッシュ・日本語フォント（shuhen_osm_map.py が使う）
+- SHUHEN_CLAUDE_MODEL   施設を選ぶ時のモデル（shuhen_auto_pipeline.py が使う）
+
+呼び出し元: 人・エージェントが手で動かすだけ（2026-12-28 時点で launchd・他のスクリプトからの呼び出しは無い）。
+テスト: python -m unittest scripts/tests/test_jarvis_shuhen_map_gen.py（ネット・claude・地図データなし）
 """
 from __future__ import annotations
 
@@ -29,21 +60,79 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-# 環境変数読み込み（.env.jarvis_private）
-env_path = ROOT / ".env.jarvis_private"
-if env_path.exists():
-    for line in env_path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.strip())
+from jarvis_personal_config import personal_value  # noqa: E402
 
-import shuhen_auto_pipeline as sap
+DEFAULT_ONEDRIVE_NAME = "OneDrive-個人用"
+OUT_REL = Path("215_神・大家さん倶楽部/C1_cursor/1c_神・大家さん倶楽部_AI推進/AI×周辺MAP/生成マップ")
+# 地図・施設選定のモジュールが環境変数から読む設定（.env.jarvis_private に書いてあれば渡す）
+PATH_SETTINGS = ("SHUHEN_OSM_PBF", "SHUHEN_OSM_CACHE", "SHUHEN_FONT")
+TEXT_SETTINGS = ("SHUHEN_CLAUDE_MODEL",)
 
-ONEDRIVE_BASE = Path(
-    "/Users/matsunomasaharu2/Library/CloudStorage/OneDrive-個人用/215_神・大家さん倶楽部"
-    "/C1_cursor/1c_神・大家さん倶楽部_AI推進/AI×周辺MAP/生成マップ"
-)
+
+def setting(key: str) -> str:
+    """環境変数 → .env.jarvis_private → 空。"""
+    return personal_value(key).strip()
+
+
+def load_pipeline() -> Any:
+    """設定を環境変数へ渡してから地図のモジュールを読む（読み込み時に設定を見るので、この順にする）。"""
+    for key in PATH_SETTINGS + TEXT_SETTINGS:
+        value = setting(key)
+        if value:
+            os.environ[key] = str(Path(value).expanduser()) if key in PATH_SETTINGS else value
+    import shuhen_auto_pipeline
+
+    return shuhen_auto_pipeline
+
+
+def default_out_base() -> Path:
+    """--out が無い時の置き場。OneDrive が無い Mac で、偽の同期フォルダを作らないよう先に止める。"""
+    raw = setting("SHUHEN_MAP_OUT_DIR")
+    if raw:
+        return Path(raw).expanduser()
+    root_raw = setting("JARVIS_ONEDRIVE_ROOT")
+    root = Path(root_raw).expanduser() if root_raw else (
+        Path.home() / "Library" / "CloudStorage" / DEFAULT_ONEDRIVE_NAME
+    )
+    if not root.is_dir():
+        raise FileNotFoundError(
+            "出力の置き場がありません。--out か、設定 SHUHEN_MAP_OUT_DIR・JARVIS_ONEDRIVE_ROOT で指定してください。"
+        )
+    return root / OUT_REL
+
+
+def parse_card(text: str) -> dict[str, Any]:
+    """カード（YAML/JSON。```yaml の囲みがあってもよい）→ property_name・address・facilities（名前の列）。"""
+    fenced = re.search(r"```[A-Za-z]*[ \t]*\n(.*?)```", text, re.S)
+    body = fenced.group(1) if fenced else text
+    data: Any = None
+    try:
+        import yaml
+
+        data = yaml.safe_load(body)
+    except Exception:
+        data = None  # PyYAML が無い・前後に文章がある・全角コロンのカードは、下の行ごとの読み取りで拾う
+    if isinstance(data, dict) and (data.get("property_name") or data.get("address")):
+        names = []
+        for row in data.get("facilities") or []:
+            name = row.get("name") if isinstance(row, dict) else row
+            if name and str(name).strip():
+                names.append(str(name).strip())
+        return {
+            "property_name": str(data.get("property_name") or "").strip(),
+            "address": str(data.get("address") or "").strip(),
+            "facilities": names,
+        }
+
+    def values(pattern: str) -> list[str]:
+        found = re.findall(pattern + r"[ \t]*[:：][ \t]*[\"']?([^\"'\n]+)", body)
+        return [v.strip() for v in found if v.strip()]
+
+    return {
+        "property_name": (values("property_name") or [""])[0],
+        "address": (values("address") or [""])[0],
+        "facilities": values(r"-[ \t]*name"),
+    }
 
 
 def _safe_name(name: str) -> str:
@@ -143,6 +232,10 @@ def generate_map(
     custom_blurbs: list[str] | None = None,
     out_dir: Path | None = None,
 ) -> dict[str, Any]:
+    # 置き場の不足は、時間のかかる処理の前に知らせる
+    date_str = datetime.date.today().strftime("%Y%m%d")
+    target_dir = out_dir or (default_out_base() / f"{_safe_name(property_name)}_{date_str}")
+    sap = load_pipeline()
     # 2026-12-02: 地図・位置・徒歩は OpenStreetMap（shuhen_osm_map.py）。Google Maps キーは使わない。
     print(f"# 開始: {property_name} ({address})")
 
@@ -204,7 +297,7 @@ def generate_map(
                 "blurb": blurb_text,
             })
     else:
-        print("# 施設自動選定パイプライン（Gemini + OpenStreetMap）を実行中...")
+        print("# 施設自動選定パイプライン（claude + OpenStreetMap）を実行中...")
         res = sap.run_pipeline(property_name=property_name, address=address, target=target)
         job_id = res["job_id"]
         prop_pin = res["property_pin"]
@@ -213,9 +306,6 @@ def generate_map(
     # 地図画像ペアのレンダリング
     print("# A4横クリーン地図 ＆ ピン位置合わせ用ガイド地図をレンダリング中...")
     pins_for_map = [prop_pin] + facilities
-    date_str = datetime.date.today().strftime("%Y%m%d")
-    folder_name = f"{_safe_name(property_name)}_{date_str}"
-    target_dir = out_dir or (ONEDRIVE_BASE / folder_name)
     target_dir.mkdir(parents=True, exist_ok=True)
     # 文字を後から直せる版（map.svg / map.pptx）は 00_編集用 に出す
     clean_img, c0_base, c0_with_pins = sap.render_c0_pair(pins_for_map, out_dir=target_dir / "00_編集用")
@@ -265,13 +355,13 @@ def generate_map(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="周辺マップ作成職人（S10）連携 地図素材生成 CLI")
-    parser.add_argument("--property", help="物件名（例: Grandole志賀本通Ⅰ）")
+    parser.add_argument("--property", help="物件名（例: 見本ハイツ）")
     parser.add_argument("--address", help="物件住所")
     parser.add_argument("--target", default="", help="想定ターゲット（任意）")
     parser.add_argument("--facilities", default="", help="カンマ区切りの施設名リスト（任意）")
     parser.add_argument("--blurbs", default="", help="パイプ区切りの吹き出し文言リスト（任意）")
     parser.add_argument("--card", default="", help="Grok Botが出力したYAML/JSONカードファイル（任意）")
-    parser.add_argument("--out", default="", help="出力ディレクトリ（任意）")
+    parser.add_argument("--out", default="", help="出力ディレクトリ（任意。無ければ設定の置き場）")
 
     args = parser.parse_args()
 
@@ -282,22 +372,18 @@ def main() -> int:
     blurb_list = None
 
     if args.blurbs:
-        blurb_list = [x.strip() for x in args.blurbs.split("|") if x.strip()]
+        # 空の所も残す（詰めると、後ろの施設の文言がずれる）
+        blurb_list = [x.strip() for x in args.blurbs.split("|")]
 
     if args.card:
-        card_p = Path(args.card)
-        if card_p.exists():
-            text = card_p.read_text(encoding="utf-8")
-            # 簡易パース
-            m_p = re.search(r'property_name[:：]\s*["\']?([^"\']+)["\']?', text)
-            m_a = re.search(r'address[:：]\s*["\']?([^"\']+)["\']?', text)
-            if m_p:
-                prop = m_p.group(1).strip()
-            if m_a:
-                addr = m_a.group(1).strip()
-            names = re.findall(r'-\s*name[:：]\s*["\']?([^"\']+)["\']?', text)
-            if names:
-                fac_list = names
+        card_p = Path(args.card).expanduser()
+        if not card_p.is_file():
+            print(f"エラー: カードのファイルがありません: {card_p}", file=sys.stderr)
+            return 1
+        card = parse_card(card_p.read_text(encoding="utf-8"))
+        prop = card["property_name"] or prop
+        addr = card["address"] or addr
+        fac_list = card["facilities"] or None
 
     if args.facilities:
         fac_list = [x.strip() for x in args.facilities.split(",") if x.strip()]
@@ -306,7 +392,15 @@ def main() -> int:
         print("エラー: --property と --address は必須です。（または --card を指定）", file=sys.stderr)
         return 1
 
-    out_p = Path(args.out) if args.out else None
+    if args.out:
+        out_p = Path(args.out).expanduser()
+    else:
+        out_p = None
+        try:
+            default_out_base()
+        except FileNotFoundError as e:
+            print(f"エラー: {e}", file=sys.stderr)
+            return 1
     generate_map(
         property_name=prop,
         address=addr,
