@@ -51,13 +51,28 @@ export function valueTurnItems(rows: ValueRow[] | null): TurnItem[] {
     out.push({...common,id:`value:advance:${current}`,title:`${current}の次の段へ進めるか`,detail:'合格線がすべて🟢。段を進める判断をお願いします。',value:`${green}/${gates.length}`,sig:'yellow',turn:'owner',who:'松野さん'});
   return out;
 }
+/**
+ * まだ数える物が始まっていない行（元データが無いのが正しい）。「未接続」と分け、何がそろえば値が出るかを返す。
+ * 段と実売買の件数の両方で確かめる。件数が読めない・古い（赤）・1件でもある時は null＝従来どおり「未接続」。
+ */
+export function valueBefore(r: ValueRow, rows: ValueRow[] | null): { value: string; detail: string; freshness: string } | null {
+  if (r.metric_key!=='live_benchmark_diff'||r.value!=null) return null;
+  const current=valueCurrent(rows);
+  const trades=rows?.find(x=>x.metric_key==='live_trades');
+  if (!current||current==='R4'||trades?.value!==0||trades.signal==='red') return null;
+  return {
+    value:'開始前（R4から）',
+    detail:`今は${current}（${STAGE_LABEL[current]}）で、実売買は0件。値が出るのは、R4へ進む・実売買の約定が記録される・費用と物差しを同じ期間で比べる計算をつなぐ、の3つがそろった後の土曜。日付は未定`,
+    freshness:'まだ無い（開始前）',
+  };
+}
 /** 色が none の行は2通り: 値が無い＝未接続、値はあるが合格線が無い＝目標は未定（draft）。未接続と混ぜない */
 export function valueState(r: ValueRow): KpiState {
   if (r.signal==='none') return r.value!=null&&r.goal==null?'draft':'unconnected';
   return r.signal==='green'?'ok':'behind';
 }
 export function valueCards(rows: ValueRow[] | null): KpiCard[] {
-  return (rows??[{metric_key:"source",stage:"R0",label:"株・バリュー投資",value:null,unit:"",goal:null,signal:"none",is_gate:false,owner:"担当",due_label:"毎朝",note:"記録の接続を確認中",observed_at:null,current_stage:"R0",transition_decided:false} as ValueRow]).map(r=>({id:`value_${r.metric_key}`,name:r.label,value:valueText(r),num:r.value,unit:r.unit,goal:r.goal,projectionSignal:r.signal,
-    detail:r.note,target:valueGoal(r),state:valueState(r),
-    delta:null,spark:[],freshness:r.observed_at??'元なし',source:'earnings.kpi_value_pipeline',definition:`${r.stage}・${r.note}`,href:'/kpi?b=value'}));
+  return (rows??[{metric_key:"source",stage:"R0",label:"株・バリュー投資",value:null,unit:"",goal:null,signal:"none",is_gate:false,owner:"担当",due_label:"毎朝",note:"記録の接続を確認中",observed_at:null,current_stage:"R0",transition_decided:false} as ValueRow]).map(r=>{const before=valueBefore(r,rows);return {id:`value_${r.metric_key}`,name:r.label,value:before?.value??valueText(r),num:r.value,unit:r.unit,goal:r.goal,projectionSignal:r.signal,
+    detail:before?.detail??r.note,target:before?'合格線は未定':valueGoal(r),state:before?'before':valueState(r),
+    delta:null,spark:[],freshness:before?.freshness??r.observed_at??'元なし',source:'earnings.kpi_value_pipeline',definition:`${r.stage}・${r.note}`,href:'/kpi?b=value'};});
 }

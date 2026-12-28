@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {kpiSignal} from '../lib/kpi.ts';
-import {valueTurnItems,valueConclusion,valueBans,valueCards,valueText,valueGoal} from '../lib/kpiValue.ts';
+import {valueTurnItems,valueConclusion,valueBans,valueCards,valueText,valueGoal,valueBefore} from '../lib/kpiValue.ts';
 import {turnItems,tabCounts,phoneDigest,boardBans,BOARDS,freshFlag,tileGroups} from '../lib/kpiBoards.ts';
 const row=(key,o={})=>({metric_key:key,stage:'R0',label:key,value:1,unit:'',goal:1,signal:'green',is_gate:true,owner:'担当',due_label:'毎日',note:'synthetic',observed_at:'2020-01-01',current_stage:'R0',transition_decided:false,...o});
 test('all green yields one stable transition, never one per metric or stage',()=>{
@@ -52,4 +52,22 @@ test('実売買の0件は R4 の前だけ「開始前」。記録が読めない
  assert.equal(card.value,'0件（開始前）');assert.equal(card.state,'draft');assert.equal(kpiSignal(card),'none');
  assert.equal(valueText(live({current_stage:'R4'})),'0件');assert.equal(valueText(live({value:2})),'2件');
  assert.equal(valueText(live({value:null})),'元なし');
+});
+
+test('実売買と物差しの差は、R4の前で実売買が0件の時だけ「段階前」。それ以外の値なしは未接続のまま（アイテム589）',()=>{
+ const diff=o=>row('live_benchmark_diff',{stage:'R4',value:null,unit:'ポイント',goal:null,signal:'none',is_gate:false,observed_at:null,...o});
+ const trades=o=>row('live_trades',{stage:'R4',value:0,unit:'件',goal:null,signal:'none',is_gate:false,...o});
+ const card=rows=>valueCards(rows).find(c=>c.id==='value_live_benchmark_diff');
+ const c=card([diff(),trades()]);
+ assert.equal(c.state,'before');assert.equal(c.value,'開始前（R4から）');assert.equal(c.num,null);assert.equal(kpiSignal(c),'none');
+ assert.match(c.detail,/今はR0（土台）で、実売買は0件/);assert.equal(c.target,'合格線は未定');
+ assert.equal(freshFlag(c),null);assert.equal(tileGroups([c])[0].tiles[0].value,'開始前（R4から）');
+ // 始まった後・約定がある・件数が読めない／古い・段が食い違う時は、つなぎ忘れや故障を隠さない
+ for(const rows of [
+  [diff({current_stage:'R4'}),trades({current_stage:'R4'})],
+  [diff(),trades({value:1})],[diff(),trades({value:null})],[diff(),trades({signal:'red'})],[diff()],
+  [diff(),trades({current_stage:'R1'})],
+ ]) assert.equal(card(rows).state,'unconnected');
+ assert.equal(card([diff({value:-1.5}),trades()]).value,'-1.5ポイント');
+ assert.equal(valueBefore(row('rule_breaks',{value:null}),[trades()]),null);
 });
