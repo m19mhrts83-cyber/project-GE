@@ -11,6 +11,7 @@
       - 問合せ中・送信済・返信あり（inquiry_status != none）
       - 明示的フォロー中（pursue: true）
       - GrokBot「聞く」判定物件（grok.listen_value == "聞く"）
+      - 自分の問合せへの業者の返信の形の行は、点数・エリアでは退避しない（30日放置・受付終了は対象。2026-12-29）
   - 退避先は status = "passed"（見送りタブに残るため、過去データ・相場参照は100%可能）
 
 実行:
@@ -33,6 +34,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 from jarvis_kurashift_deal_events import insert_deal_event  # noqa: E402
 from jarvis_kurashift_re_inquiry import sb_client  # noqa: E402
+from jarvis_kurashift_re_reply_shape import is_vendor_reply  # noqa: E402
 
 UKETSUKE_SHURYO_MARKERS = ("※受付終了※", "＊受付終了＊", "*受付終了*", "商談中")
 BOT_REPORT_MARKERS = ("[Grok部長]", "日報", "探索追報")
@@ -108,18 +110,20 @@ def check_cleanup_reason(
     if any(m in title for m in BOT_REPORT_MARKERS):
         return "bot_report", "Bot日報・連絡メール"
 
-    if is_out_of_target_area(deal):
-        return "out_of_area", "対象エリア外"
+    # 業者の返信は値段も地名も書かれないことが多く、点数・エリアで落とすと返事を見落とす（アイテム740）
+    if not is_vendor_reply(deal):
+        if is_out_of_target_area(deal):
+            return "out_of_area", "対象エリア外"
 
-    score_val = deal.get("match_score")
-    if score_val is None:
-        return "low_score", "スコアなし"
-    try:
-        score = float(score_val)
-        if score < low_score_threshold:
-            return "low_score", f"低スコア({score:.1f}点 < {low_score_threshold}点)"
-    except Exception:
-        return "low_score", "低スコア"
+        score_val = deal.get("match_score")
+        if score_val is None:
+            return "low_score", "スコアなし"
+        try:
+            score = float(score_val)
+            if score < low_score_threshold:
+                return "low_score", f"低スコア({score:.1f}点 < {low_score_threshold}点)"
+        except Exception:
+            return "low_score", "低スコア"
 
     dt_str = deal.get("updated_at") or deal.get("created_at")
     age = 0
@@ -151,7 +155,7 @@ def run_cleanup(
     res = (
         sb.table("kurashift_re_deals")
         .select(
-            "id, title, area, status, inquiry_status, match_score, updated_at, created_at, summary_json"
+            "id, title, area, source, status, inquiry_status, match_score, updated_at, created_at, summary_json"
         )
         .in_("status", ["info"])
         .order("match_score", desc=False)

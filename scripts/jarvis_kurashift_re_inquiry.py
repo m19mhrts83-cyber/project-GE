@@ -798,29 +798,69 @@ def send_inquiry(
     return result
 
 
+POLL_STATUSES = ("awaiting_reply", "has_reply", "sending", "sent")
+POLL_PAGE = 500
+
+
+def poll_target_deals(sb: Any, deal_id: str | None = None) -> list[dict[str, Any]]:
+    """返信を見に行く案件。deal_id 指定時はその1件、無ければ返事待ち・返事ありを全部。
+
+    2026-12-29 までは順番も条件も無い 200 行だけを読んでいて、返事待ちの大半を見ていなかった。
+    update_inquiry は列に書けない時 summary_json だけに書くので、そちらの状態でも拾う。
+    """
+    if deal_id:
+        return list(sb.table("kurashift_re_deals").select("*").eq("id", deal_id).limit(1).execute().data or [])
+    out: list[dict[str, Any]] = []
+    start = 0
+    statuses = ",".join(POLL_STATUSES)
+    while True:
+        rows = (
+            sb.table("kurashift_re_deals")
+            .select("*")
+            .or_(f"inquiry_status.in.({statuses}),summary_json->>inquiry_status.in.({statuses})")
+            .neq("status", "archived")
+            .order("id")
+            .range(start, start + POLL_PAGE - 1)
+            .execute()
+            .data
+            or []
+        )
+        out.extend(rows)
+        if len(rows) < POLL_PAGE:
+            return out
+        start += POLL_PAGE
+
+
+def _is_not_found(e: Exception) -> bool:
+    return str(getattr(getattr(e, "resp", None), "status", "")) == "404"
+
+
 def poll_replies(sb: Any, *, deal_id: str | None = None, dry_run: bool = False) -> dict[str, Any]:
     print("使用アカウント: estate（主）+ admin（既存スレッド） / Gmail API（返信取込）")
-    q = sb.table("kurashift_re_deals").select("*").limit(200)
-    if deal_id:
-        q = q.eq("id", deal_id)
-    deals = q.execute().data or []
+    deals = poll_target_deals(sb, deal_id)
     svc_cache: dict[str, Any] = {}
     appended = 0
     scanned = 0
-    for deal in deals:
-        fields = inquiry_fields(deal)
-        if fields.get("inquiry_status") == "awaiting_grok":
-            continue
-        acct = account_for_deal_with_sb(sb, deal)
+    no_thread = 0
+    failed = 0
+
+    def service(acct: str) -> Any:
         if acct not in svc_cache:
             try:
                 svc_cache[acct] = gmail_for_account(acct)
             except Exception as e:
                 print(f"# gmail {acct}: {type(e).__name__}: {e}")
-                continue
-        svc = svc_cache[acct]
-        payload_account = ACCOUNT_PAYLOAD.get(acct, "mail_estate")
+                svc_cache[acct] = None
+        return svc_cache[acct]
+
+    def read_thread(acct: str, thread_id: str) -> dict[str, Any]:
+        return service(acct).users().threads().get(userId="me", id=thread_id, format="full").execute()
+
+    for deal in deals:
         fields = inquiry_fields(deal)
+        if fields.get("inquiry_status") == "awaiting_grok":
+            continue
+        acct = account_for_deal_with_sb(sb, deal)
         thread_id = fields.get("inquiry_thread_id")
         if not thread_id:
             # summary_json メッセージから推定
@@ -830,18 +870,30 @@ def poll_replies(sb: Any, *, deal_id: str | None = None, dry_run: bool = False) 
                     thread_id = m["thread_id"]
                     break
         if not thread_id:
+            no_thread += 1
+            continue
+        if service(acct) is None:
+            failed += 1
             continue
         scanned += 1
         try:
-            full = (
-                svc.users()
-                .threads()
-                .get(userId="me", id=thread_id, format="full")
-                .execute()
-            )
+            full = read_thread(acct, thread_id)
         except Exception as e:
-            print(f"# thread {thread_id}: {type(e).__name__}: {e}")
-            continue
+            # 送った箱の記録が違うことがある。無い時だけ、もう片方の箱を見る
+            other = "admin" if acct == "estate" else "estate"
+            err: Exception | None = e
+            if _is_not_found(e) and service(other) is not None:
+                try:
+                    full = read_thread(other, thread_id)
+                    acct, err = other, None
+                except Exception as e2:
+                    err = e2
+            if err is not None:
+                failed += 1
+                print(f"# thread {thread_id}: {type(err).__name__} (deal={str(deal['id'])[:8]})")
+                continue
+        svc = service(acct)
+        payload_account = ACCOUNT_PAYLOAD.get(acct, "mail_estate")
         existing = {m.get("gmail_id") for m in list_messages(sb, deal) if m.get("gmail_id")}
         for m in full.get("messages") or []:
             mid = m.get("id")
@@ -893,6 +945,8 @@ def poll_replies(sb: Any, *, deal_id: str | None = None, dry_run: bool = False) 
             if r != "dup":
                 appended += 1
                 if direction == "inbound":
+                    # 読む件数が増えて1周が長くなった。始めに読んだ古い summary_json で上書きしないよう読み直す
+                    deal = get_deal(sb, deal["id"])
                     update_inquiry(sb, deal, inquiry_status="has_reply")
                     try:  # 段階（依頼デッキ）。失敗しても取込を止めない
                         from jarvis_deal_stage import safe_set_stage
@@ -933,7 +987,7 @@ def poll_replies(sb: Any, *, deal_id: str | None = None, dry_run: bool = False) 
                             if _spec and _spec.loader:
                                 _mod = importlib.util.module_from_spec(_spec)
                                 _spec.loader.exec_module(_mod)
-                                pr = _mod.fetch_pdfs_for_deal(sb, deal, dry_run=False)
+                                pr = _mod.fetch_pdfs_for_deal(sb, deal, dry_run=False, account=acct)
                                 if int(pr.get("saved") or 0) > 0:
                                     print(
                                         f"# pdf_fetch deal={deal['id'][:8]}… "
@@ -958,8 +1012,19 @@ def poll_replies(sb: Any, *, deal_id: str | None = None, dry_run: bool = False) 
                             )
                         except Exception as e:
                             print(f"# reply_extract soft-fail: {type(e).__name__}: {e}")
-    out = {"ok": True, "scanned_threads": scanned, "appended": appended, "dry_run": dry_run}
-    print(f"📎 inquiry_poll: scanned={scanned} appended={appended}")
+    out = {
+        "ok": True,
+        "targets": len(deals),
+        "scanned_threads": scanned,
+        "no_thread": no_thread,
+        "failed_threads": failed,
+        "appended": appended,
+        "dry_run": dry_run,
+    }
+    print(
+        f"📎 inquiry_poll: targets={len(deals)} scanned={scanned} no_thread={no_thread} "
+        f"failed={failed} appended={appended}"
+    )
     print(f"KURASHIFT_RESULT:{json.dumps(out, ensure_ascii=False)}")
     return out
 
