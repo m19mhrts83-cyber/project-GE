@@ -122,3 +122,6 @@ apps/jarvis-dashboard/supabase/drafts/*_monthly_bs_history_proposal*.sql
 
 # 個人向け国債（変動10年）に回せる額の入力（口座の一覧・12か月の支払い予定。見本 config/jgb_float10.example.json は公開。2026-12-27）
 config/jgb_float10.private.json
+
+# 家族会議スライドの指示文・ノートの URL・置き場（家族の名前と学校。見本 config/generate_slides_v5.example.yaml は公開。2026-12-28）
+config/generate_slides_v5.private.yaml

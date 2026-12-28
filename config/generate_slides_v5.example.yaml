@@ -1,0 +1,32 @@
+# scripts/jarvis_generate_slides_v5_final.py の設定の見本（架空の値だけ）。
+# 本物は config/generate_slides_v5.private.yaml に書く（.gitignore 済み。正本は非公開リポ project-GE-private の同じ場所）。
+# 別の場所に置く時は --config か JARVIS_SLIDES_V5_CONFIG で指す。
+
+# 資料を作るノート
+notebook_url: "https://notebooklm.google.com/notebook/00000000-0000-0000-0000-000000000000"
+
+# PDF と PNG の置き場。~ が使える。相対パスはリポの直下から数える
+output_dir: "~/Documents/slides_example"
+pdf_name: "見本スライド.pdf"
+# PNG を入れるフォルダの名前（output_dir の下。省略時 slides_png_v5）
+png_dir_name: "slides_png_v5"
+
+# ログイン済みの専用 Chrome プロファイル（省略可。環境変数 NOTEBOOKLM_STUDIO_PROFILE があればそちらを使う）
+# profile_dir: "~/Library/Application Support/notebooklm-studio/chrome_profile"
+
+# 生成を待つ上限の秒数（省略時 420）
+# timeout_sec: 420
+
+# Studio の「指示」欄へそのまま入れる文
+prompt: |-
+  登録ソース「構成案_見本.md」に従い、指定の順序で【全2枚】のスライドデッキを作成してください。
+
+  【全スライド共通のデザイントーン】
+  - 背景: 純白 #FFFFFF
+  - 文字: 丸ゴシック風
+
+  ■ スライド 1：表紙
+  - タイトル: 見本の作戦会議
+
+  ■ スライド 2：まとめ
+  - 見出し: これからの進め方
