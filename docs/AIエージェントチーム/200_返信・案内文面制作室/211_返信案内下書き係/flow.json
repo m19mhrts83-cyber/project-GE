@@ -314,14 +314,14 @@
       "source_id": "211-FF-end",
       "number": 10,
       "lane": "main",
-      "title": "Slack #report へ終了報告（起案あり時のみ）",
+      "title": "Slack #ai-hub へ朝便報告（同一JST日に1回）",
       "actor": "未確認",
       "runtime_ai": null,
       "source_kind": "end",
-      "executor": "Slack #report",
+      "executor": "Slack #ai-hub",
       "trigger": "未記入",
       "input": "未記入",
-      "process": "起案が1件以上、または要確認事項がある場合のみSlack #reportへ要約を報告します（下書き全文は含めず件数・状態のみ）。対象0件かつエラーなしの場合は報告をスキップします。方針迷いはSlack #consult、起動失敗はSlack #opsへ通知します。",
+      "process": "起案または要確認事項がある場合、正本保存後に共有の日付印を確保できた初回だけ #ai-hub へ報告する。同日2回目も正本保存・311引渡し・実行記録・heartbeatは継続。見積B相談と失敗時 #ops は抑止しない。印確認不能は投稿保留・#ops、投稿失敗や結果不明では印を保持し人が復旧判断する。",
       "output": "未記入",
       "screen": "未記入",
       "report": "未記入",
@@ -329,11 +329,11 @@
       "partial": "未記入",
       "failure": "未記入",
       "decision": "未記入",
-      "implementation": "未確認",
+      "implementation": "scripts/jarvis_reply_draft_211.py: _morning_notice / _deliver_morning_report",
       "confirmed": "未確認",
-      "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/200_返信・案内文面制作室/211_返信案内下書き係/CLAUDE.md l.35「| 終了報告（本線） | Slack `#report`（起案あり時のみ）。迷い=`#consult`／失敗=`#ops」（主体を決める印なし）",
-      "plain_title": "作った時だけ Slack で知らせる"
+      "run_state": "隔離テスト確認・本番未適用",
+      "evidence": "2026-12-28 Mac/GHA共通入口と既存sync_metaを照合。test_reply_draft_211_daily_notice.py。実投稿なし。docs/morning-dedup-20261228.md",
+      "plain_title": "朝便のお知らせを1日1回にする"
     }
   ],
   "edges": [
@@ -418,6 +418,15 @@
     {
       "id": "FF4",
       "item": "接続の条件は FlowForge に無く空。説明文に書かれた分岐（例: OK／NG）は図に反映していない"
+    }
+  ],
+  "review_log": [
+    {
+      "date": "2026-12-28",
+      "by": "Codex",
+      "decision": "松野さん: Mac/GHAを両方残して同日2回目の朝便だけ抑止",
+      "change": "既存sync_metaの日付印を投稿前に原子的に確保。DBスキーマ変更なし。",
+      "reason": "両経路からの同日二重投稿を防ぐ"
     }
   ]
 }

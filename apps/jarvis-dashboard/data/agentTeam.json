@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T08:34:23+09:00",
+  "updated": "2026-12-28T12:34:56+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -2361,6 +2361,12 @@
             "kind": "doc"
           },
           {
+            "title": "morning-dedup-20261228.md",
+            "path": "docs/AIエージェントチーム/200_返信・案内文面制作室/211_返信案内下書き係/docs/morning-dedup-20261228.md",
+            "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/200_返信・案内文面制作室/211_返信案内下書き係/docs/morning-dedup-20261228.md",
+            "kind": "doc"
+          },
+          {
             "title": "phase1-pilot.md",
             "path": "docs/AIエージェントチーム/200_返信・案内文面制作室/211_返信案内下書き係/docs/phase1-pilot.md",
             "url": "https://github.com/m19mhrts83-cyber/project-GE/blob/main/docs/AIエージェントチーム/200_返信・案内文面制作室/211_返信案内下書き係/docs/phase1-pilot.md",
@@ -2379,7 +2385,7 @@
             "kind": "doc"
           }
         ],
-        "procedure_count": 11,
+        "procedure_count": 12,
         "source": "claude+registry+ops_yaml"
       }
     },

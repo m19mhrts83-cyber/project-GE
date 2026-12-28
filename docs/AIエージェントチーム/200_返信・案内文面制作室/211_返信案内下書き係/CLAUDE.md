@@ -26,7 +26,7 @@
 
 ## 1. 役割
 
-- **やること**: 管理会社の新着・受信要約から返信文を起案し、OneDrive `4.送信下書き.txt` に正本保存。**完了・承認待ちの知らせは Slack `#report` が本線**（Todoist／Dashboard は補助）
+- **やること**: 管理会社の新着・受信要約から返信文を起案し、OneDrive `4.送信下書き.txt` に正本保存。**朝便の知らせは Slack `#ai-hub` が本線（同一JST日に1回）**（Todoist／Dashboard は補助）
 - **やらないこと**: 了承前の対外送信／815オプチャへの返信／原価見積Aの相手提示／秘密の再掲／勝手な Todoist complete／Slack に下書き全文を載せる
 
 ## 2. 決定事項（2026-10-11）
@@ -38,7 +38,7 @@
 | 下書き正本 | 経路別: Gmail=`4.送信下書き.txt`（1行目=`件名：`）／LINE=`4.LINE送信下書き.txt`。Gmailトレイは正本にしない |
 | From | estate。既存スレが m19m のときだけ例外 |
 | 見積 | 退去・修繕・見積・請求時は提示用B確認。Aは相手に出さない |
-| 終了報告（本線） | Slack `#report`（起案あり時のみ）。迷い=`#consult`／失敗=`#ops` |
+| 終了報告（本線） | Slack `#ai-hub`（起案・要確認あり、同一JST日に1回）。迷い=`#consult`／失敗=`#ops` |
 | 作業トラッキング（補助） | Todoist（オーナー確認／進行中）＋ Jarvis Dashboard |
 | 送信ゲート | 人が「これで送ってOK」と言うまで送信しない。本フローに送信ステップを置かない |
 | 定期実行 | **Phase3 本線: GHA** `jarvis-reply-draft-211.yml`（07:30 JST・Graph）。Mac launchd は保険 |
@@ -69,7 +69,7 @@
 
 | 種別 | 行き先 |
 |---|---|
-| 完了・承認待ち（本線） | Slack `#report`（文面: `report_consult.md`） |
+| 朝便（本線・同一JST日に1回） | Slack `#ai-hub`（文面: `report_consult.md`） |
 | 方針の迷い・見積B待ち判断 | Slack `#consult` |
 | 起動・投稿失敗 | Slack `#ops` |
 | 補助 | Todoist／Dashboard／伴走中のみ Cursor チャット |
@@ -98,7 +98,7 @@
 |---|---|---|
 | 1 | 手動で正本起案＋Slack `#report`＋送信クローズ | **完了**（ミニテック Gmail／Tcell LINE・2026-10-11） |
 | 2 | 管理会社複数の朝便定常＋見積B分岐 | **完了**（dry-run 検証・2026-10-11） |
-| 3 | 毎朝7:30 GHA（Graph） | **実装済**（push 後に dispatch 確認→Mac 保険解除） |
+| 3 | 毎朝7:30 GHA（Graph） | **実装済**（Macも継続、朝便通知のみ日次抑止） |
 
 ## 8. 作業手順（Phase 3 朝便・GHA）
 
@@ -117,11 +117,25 @@ gh workflow run jarvis-reply-draft-211.yml -f dry_run=true
 1. Graph で 101〜104 の `5.やり取り.md` を materialize
 2. `night_triage --lane partner`（heuristic・LLM off）→ 空下書きは 211 テンプレで補完
 3. 社ごと最新1件。21日超スキップ。クローズ済み案件（`config/reply_draft_211_closed.json` の folder＋through 日以前）は起案も相談も出さない。見積B無し → `#consult`
-4. 起案あり → Graph PUT で正本 → Slack `#report`
+4. 起案あり → Graph PUT で正本 → Slack `#ai-hub`（同一JST日は1回）
 5. 送信は人が別フロー（LINEは貼付＋`record-only`）
 
 停止: `JARVIS_REPLY_DRAFT_211_GHA_DISABLE=1`  
 Phase1 人向け: `docs/phase1-pilot.md`
+
+### 朝便の重複防止（2026-12-28）
+
+松野さん決定: Mac launchd と GHA は両方残す。現在の朝便通知先は `#ai-hub`。
+両経路が使う `jarvis_reply_draft_211.py` は、正本保存後に既存 Supabase `sync_meta` の
+`reply_draft_211:morning_slack:YYYY-MM-DD`（JST）を重複無視 INSERT で確保する。
+同日2回目は朝便の hub 投稿だけを省略し、起案・正本保存・311引渡し・実行記録・heartbeat を続ける。
+見積Bの相談と失敗時の `#ops` は対象外。表・列・DB関数・許可値の追加はない。
+
+印を確認できない場合は hub 投稿を保留し、実行記録と `#ops` に失敗を残す。
+投稿前に印を確保するため、確保後の停止・投稿失敗・応答不明では同日再送をしない。
+復旧時は Slack の到達状況と印を人が確認する。自動で印を解除しない。
+`--dry-run` は共有印の読取だけを行い、`send` / `duplicate` を表示する（印・Slack・正本は書かない）。
+調査と改善案: [`docs/morning-dedup-20261228.md`](docs/morning-dedup-20261228.md)。
 
 ## 9. 改善ログ
 
