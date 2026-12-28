@@ -7,7 +7,7 @@
  * - ログインした人: いつものログイン（Supabase のセッション）で読む。
  * どちらも無ければ 401。鍵が未設定なら 503（「0件」と見せない）。
  *
- * ?view=board で星取表まるごと（旧 Jarvis /hoshitori が読む）。既定は要約（ホームのカード）。
+ * ?view=board で星取表まるごと（旧 Jarvis /hoshitori が読む）と、moving＝案件ごとの担当・次の一手・期限（113 が Slack の親に書く）。既定は要約（ホームのカード）。
  */
 import { timingSafeEqual } from "node:crypto";
 import { createClient as createSupabase, type SupabaseClient } from "@supabase/supabase-js";
@@ -15,6 +15,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { MARK_CHAR, STEPS, buildBoard } from "@/lib/hoshitori";
 import { loadHoshitori } from "@/lib/hoshitoriLoad";
 import { summarize } from "@/lib/hoshitoriSummary";
+import { movingCards, movingNext } from "@/lib/reDealMoving";
 import { createClient as createSessionClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -54,9 +55,10 @@ export async function GET(req: NextRequest) {
   const sb = await clientFor(req);
   if (sb instanceof NextResponse) return sb;
   try {
-    const board = buildBoard(await loadHoshitori(sb));
+    const input = await loadHoshitori(sb);
+    const board = buildBoard(input);
     if (req.nextUrl.searchParams.get("view") === "board") {
-      return NextResponse.json({ steps: STEPS, markChar: MARK_CHAR, board }, { headers: noStore });
+      return NextResponse.json({ steps: STEPS, markChar: MARK_CHAR, board, moving: movingNext(movingCards(input)) }, { headers: noStore });
     }
     return NextResponse.json(summarize(board), { headers: noStore });
   } catch (e) {

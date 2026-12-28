@@ -546,6 +546,9 @@ function buildCard(members: DealRow[], input: HoshitoriInput, now: number): Card
   } else if (loan?.next_action && current === "loan") {
     next = { text: loan.next_action, owner: RECORD_OWNER, due: loan.next_action_due };
   }
+  // 期限が決まっていない時、内見の予定が入っていればその日を期限にする（113 の Slack の親と同じ）
+  const planned = str(viewingSj.date).slice(0, 10);
+  if (!next.due && rep.status === "viewing" && !viewed.length && /^\d{4}-\d{2}-\d{2}$/.test(planned)) next = { ...next, due: planned };
   if (passed) next = { text: "見送り", owner: "—", due: null };
 
   const all = STEPS.filter((s) => s.key !== "pick" && s.key !== "sieve").flatMap((s) => c[s.key].evidence);

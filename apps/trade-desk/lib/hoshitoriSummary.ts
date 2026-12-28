@@ -8,7 +8,7 @@
  * - 判断待ち＝次の一手の担当に松野さんが入っている物件
  * - 期限超過＝「要確認」が出てから期限（3日）を過ぎた物件（物件の数。段の数ではない）
  */
-import { STEPS, type Board, type Card, type Cell, type StepKey } from "./hoshitori";
+import { STEPS, type Board, type Card, type Cell, type NextAction, type StepKey } from "./hoshitori";
 
 export const ALL_PROPERTIES_PATH = "/realestate/hoshitori";
 
@@ -34,6 +34,7 @@ export type StarRow = {
   passed: boolean;
   lastAt: string | null;
   cells: RowCell[];
+  next: NextAction;
 };
 export type ReSummary = {
   generatedAt: string;
@@ -66,6 +67,7 @@ export function starRow(card: Card): StarRow {
     current: STEPS.find((s) => s.key === card.current)?.label || "",
     passed: card.passed,
     lastAt: card.lastAt,
+    next: card.next,
     cells: ROW_STEPS.map((s) => {
       const c = card.cells[s.key];
       return { key: s.key, label: s.label, ...rowCell(c), reason: oneLine(c.reason || "", 60) };

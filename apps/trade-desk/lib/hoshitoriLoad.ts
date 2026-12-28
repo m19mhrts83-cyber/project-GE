@@ -64,6 +64,9 @@ export async function loadHoshitori(sb: SupabaseClient): Promise<HoshitoriInput>
           "inquiry_status.in.(awaiting_reply,has_reply)",
           "and(inquiry_sent_at.not.is.null,inquiry_status.neq.awaiting_grok)",
           "owner_handed_on.not.is.null",
+          // 星取表に載るかは buildBoard が決める。この2つは /deals の「動いている物件」（reDealMoving.ts）が使う
+          "status.in.(offer,loan)",
+          "summary_json->slack_deal_active->>ts.not.is.null",
           "summary_json->>pursue.eq.true",
           "summary_json->>kamiooya_form_submitted_at.not.is.null",
           "summary_json->>listing_web_submitted_at.not.is.null",
