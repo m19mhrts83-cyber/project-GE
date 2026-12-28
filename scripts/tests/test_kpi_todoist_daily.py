@@ -31,6 +31,9 @@ class T(unittest.TestCase):
         self.assertEqual(td.who_closed(ev("completed", 22, client="Python-urllib/3.9"), OWNER), "ai_owner")
         self.assertEqual(td.who_closed(ev("completed", 22, who="2", client="Python-urllib/3.9"), OWNER), "ai_jarvis")
         self.assertEqual(td.who_closed({"initiator_id": OWNER}, OWNER), "owner")
+        self.assertEqual(td.who_closed(ev("completed", 22, client="Todoist v12294 (macOS)"), OWNER), "owner")
+        for c in ("Claude", "Cursor", "ChatGPT", "SomeNewAgent"):
+            self.assertEqual(td.who_closed(ev("completed", 22, client=c), OWNER), "ai_owner")
 
     def test_backcalc_and_flows(self):
         tasks = [task("p1", due="2026-12-01"), task("p1", due="2026-12-30"), task("p2", updated="2026-10-01T00:00:00Z")]
@@ -51,11 +54,29 @@ class T(unittest.TestCase):
         self.assertIsNone(rows["2026-12-22"]["overdue"])
         self.assertTrue(rows["2026-12-23"]["observed"])
 
+    def test_uncompleted_goes_into_balance(self):
+        rep = td.build(NOW, [task(), task()], {"p1": "A"}, [ev("uncompleted", 23)], OWNER)
+        rows = {r["day"]: r for r in rep["rows"]}
+        self.assertEqual((rows["2026-12-23"]["remaining"], rows["2026-12-22"]["remaining"]), (2, 1))
+        self.assertIn("戻し 1", td.brief({**rep, "ok": True}))
+        self.assertIn("+1", td.brief({**rep, "ok": True}))
+
     def test_merge_keeps_observed_past(self):
         rep = td.build(NOW, [task()], {"p1": "A"}, [ev("added", 22)], OWNER)
         old = {"2026-12-22": {"observed": True, "remaining": 77, "by_project": {"A": 77}, "overdue": 5, "stale30": 6}}
         rows = {p["day"]: p for p in td.merge_observed(rep, old)}
-        self.assertEqual(rows["2026-12-22"]["remaining"], 77)
+        # 残りは「その日の終わり」にそろえ、朝に見た実数は別に残す
+        self.assertEqual(rows["2026-12-22"]["remaining"], 1)
+        self.assertEqual(rows["2026-12-22"]["observed_remaining"], 77)
+        self.assertIsNone(rows["2026-12-22"]["observed_at"])
+        self.assertEqual((rows["2026-12-22"]["overdue"], rows["2026-12-22"]["stale30"]), (5, 6))
+        self.assertFalse(rows["2026-12-22"]["partial"])
+        self.assertTrue(rows["2026-12-23"]["partial"])
+        self.assertEqual(rows["2026-12-23"]["observed_remaining"], 1)
+        # 2回目の写し: 見た時刻と実数がそのまま残る
+        old2 = {"2026-12-22": {**old["2026-12-22"], "remaining": 1, "observed_remaining": 70, "observed_at": "2026-12-22T05:00:00+09:00"}}
+        r2 = {p["day"]: p for p in td.merge_observed(rep, old2)}["2026-12-22"]
+        self.assertEqual((r2["observed_remaining"], r2["observed_at"]), (70, "2026-12-22T05:00:00+09:00"))
         self.assertFalse(rows["2026-12-22"]["backfilled"])
         self.assertTrue(rows["2026-12-21"]["backfilled"])
         self.assertFalse(rows["2026-12-23"]["backfilled"])

@@ -308,7 +308,7 @@ function TodoistCountsSection({ v }: { v: TodoistView }) {
     <section className="kpi-flow" id="todoist-counts" aria-labelledby="kpi-td-h">
       <h2 id="kpi-td-h">Todoist の件数（残り・新規・処置）</h2>
       <p className="meta">
-        タスクの進み具合を見る数。新規−処置が＋なら残りが増えている。線は<strong>仮</strong>（土曜の KPI 見直しで決める）。過去の残りは activity からのさかのぼり（近似）。
+        タスクの進み具合を見る数。新規＋戻し−処置が＋なら残りが増えている（戻し＝完了から開き直した数）。線は<strong>仮</strong>（土曜の KPI 見直しで決める）。今日は朝の集計の時点まで、過去の残りはその日の終わりの値で activity からのさかのぼり（近似）。
       </p>
       {v.error ? <p className="meta">読めませんでした（{v.error.slice(0, 80)}）。</p> : null}
       {!v.series.some(Boolean) ? (
@@ -343,6 +343,7 @@ function TodoistCountsSection({ v }: { v: TodoistView }) {
                   <th>日</th>
                   <th>残り</th>
                   <th>新規</th>
+                  <th>戻し</th>
                   <th>完了</th>
                   <th>削除</th>
                 </tr>
@@ -356,6 +357,7 @@ function TodoistCountsSection({ v }: { v: TodoistView }) {
                       {x?.backfilled ? "＊" : ""}
                     </td>
                     <td>{x ? x.added : "—"}</td>
+                    <td>{x ? (x.uncompleted ?? 0) : "—"}</td>
                     <td>{x ? sumWho(x.completed) : "—"}</td>
                     <td>{x ? sumWho(x.deleted) : "—"}</td>
                   </tr>
