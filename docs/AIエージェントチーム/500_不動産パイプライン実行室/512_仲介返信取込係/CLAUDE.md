@@ -60,8 +60,27 @@ Grok S系の **Mac側検収・適用・停滞見回り**（調査本文の再発
 
 （設計時に埋める。対応Grok: プラン Phase C 表）
 
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。512 はまだ候補（スタブ）で、今動いているのは GHA の返信取込だけ。
+
+- 返信を読む Gmail … 相手の受信箱にする（admin／estate の2つの箱。認可は `GMAIL_ADMIN_TOKEN_B64`・`GMAIL_ESTATE_TOKEN_B64`）
+- 送信元の控えのメール … `GMAIL_ADMIN_EMAIL`・`GMAIL_ESTATE_EMAIL`（返信を取り込む案件の送信記録に使う。未設定なら空のまま）
+- 業者返信の下書きの送信元・署名 … `GMAIL_ESTATE_EMAIL`（`config/kurashift_re_vendor_reply_template.yaml` の `{from_email}`。未設定なら下書きを作らない）と、同じファイルの `from_name`・本文の名乗り
+- 取込の時刻 … `.github/workflows/kurashift-re-daily-inquiry.yml` の cron（今は1日4回）
+- 停止 … repo 変数 `JARVIS_INQUIRY_SEND_STOP`（送信の全停止）と、workflow の無効化（取込も止める）
+
+## 入れる物の一覧
+
+- GHA の定時: `.github/workflows/kurashift-re-daily-inquiry.yml`（`scripts/jarvis_kurashift_re_inquiry.py --poll-replies` が返信を取り込み、添付を保存して既読にする）
+- Gmail の認可（Secret `GMAIL_CREDENTIALS_B64`・`GMAIL_ADMIN_TOKEN_B64`・`GMAIL_ESTATE_TOKEN_B64`。中身の型は書かない）
+- Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）と KURASHIFT の表（`kurashift_re_deals`・`kurashift_re_deal_messages`・`kurashift_re_deal_events`）
+- 非公開データの取り出し（Secret `PRIVATE_DATA_DEPLOY_KEY`。業者一覧などを重ねる）
+- Python の部品: `google-api-python-client`・`google-auth-httplib2`・`google-auth-oauthlib`・`supabase`・`pyyaml`・`requests`
+
 ## 7. 改善ログ
 
 | 日付 | 内容 |
 |---|---|
 | 2026-10-09 | Phase C スタブ作成（ID 512） |
+| 2026-12-28 | 「人に渡す時に変える所」「入れる物の一覧」を足した（アイテム455） |
