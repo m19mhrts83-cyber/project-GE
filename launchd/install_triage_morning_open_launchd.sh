@@ -52,3 +52,4 @@ echo "Triggers: RunAtLoad (login) + every 120s (sleep 中は停止 → 開いた
 echo "Logs: ${LOG_DIR}/morning_open.*.log / mac_morning_refresh.*.log"
 echo "LINE opt-in: JARVIS_MORNING_WITH_LINE=1 in .env.jarvis_private"
 launchctl print "gui/${UID_VALUE}/${LABEL}" | /usr/bin/awk '/state =|last exit code|runs =/'
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

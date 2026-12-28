@@ -42,3 +42,4 @@ launchctl bootstrap "gui/${UID_VALUE}" "$PLIST"
 echo "Installed: ${LABEL}（毎朝 10:30・repo=${REPO_DIR}）"
 echo "Logs: ${LOG_DIR}/"
 launchctl print "gui/${UID_VALUE}/${LABEL}" | /usr/bin/awk '/state =|last exit code|runs =/'
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

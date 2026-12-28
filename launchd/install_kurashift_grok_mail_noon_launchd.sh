@@ -42,3 +42,4 @@ launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (毎日 11:00) → ${PLIST}"
 echo "logs: ${LOG_DIR}/"
 echo "本線は GHA kurashift-grok-mail-noon.yml も可（どちらか一方で足りる）"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

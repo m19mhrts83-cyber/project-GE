@@ -48,3 +48,4 @@ echo "manual: ${RUNNER}"
 echo "logs: ${LOG_DIR}/"
 echo "fallback: 朝オープン時に、今週日曜 08:00 以降まだ成功していなければ裏実行（Zaim と同じ）"
 echo "note: 日曜に開けなくても、月曜以降に Mac を開ければ拾う。GHA 週次（文字）とは別"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

@@ -52,3 +52,4 @@ echo "installed ${LABEL} (日 20–26 · 09:30 JST) → ${PLIST}"
 echo "logs: ${LOG_DIR}/"
 echo "手動: ${REPO_DIR}/scripts/jarvis_etc_rebate_fetch.py --apply --push"
 echo "無効化: JARVIS_ETC_REBATE_AUTO_DISABLE=1 または etc_monthly.json disabled"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

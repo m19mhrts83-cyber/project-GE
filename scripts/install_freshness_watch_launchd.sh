@@ -37,3 +37,4 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (08:20, 18:20) → ${PLIST}"
 echo "stop: JARVIS_FRESHNESS_WATCH_DISABLE=1 または launchctl bootout gui/$(id -u)/${LABEL}"
+bash "$(dirname "${BASH_SOURCE[0]}")/launchd_cleanmymac_check.sh" "$LABEL" || true

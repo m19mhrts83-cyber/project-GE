@@ -46,3 +46,4 @@ launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (every ${INTERVAL}s) → ${PLIST}"
 echo "出力: ~/.jarvis_state/request_deck/deck.json ・ログ: ${LOG_DIR}"
 echo "manual: launchctl kickstart gui/$(id -u)/${LABEL}"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

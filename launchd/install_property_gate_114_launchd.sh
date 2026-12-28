@@ -43,3 +43,4 @@ echo "installed ${LABEL} (毎日 11:15) → ${PLIST}"
 echo "logs: ${LOG_DIR}/"
 echo "手動: ${RUNNER}"
 echo "無効: JARVIS_PROPERTY_GATE_DISABLE=1"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

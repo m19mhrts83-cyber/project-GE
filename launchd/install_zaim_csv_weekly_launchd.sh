@@ -46,3 +46,4 @@ echo "manual: ${RUNNER}"
 echo "fallback: Mac 朝オープン時に 2 日以上古い／未成功なら裏実行"
 echo "logs: ${LOG_DIR}/"
 echo "note: Mac が起動・ログイン中であることが前提"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

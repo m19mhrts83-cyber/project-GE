@@ -52,3 +52,4 @@ echo "installed ${LABEL} (月・木 10:15 JST) → ${PLIST}"
 echo "logs: ${LOG_DIR}/"
 echo "手動: ${REPO_DIR}/scripts/jarvis_teiki_barai_chance.py --run --push"
 echo "無効化: JARVIS_TEIKI_BARAI_DISABLE=1 または teiki_barai_chance.json disabled"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

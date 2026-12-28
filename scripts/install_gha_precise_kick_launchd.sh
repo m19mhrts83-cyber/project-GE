@@ -34,3 +34,4 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (every 10 min) → ${PLIST}"
 echo "stop: JARVIS_GHA_PRECISE_KICK_DISABLE=1 または launchctl bootout gui/$(id -u)/${LABEL}"
+bash "$(dirname "${BASH_SOURCE[0]}")/launchd_cleanmymac_check.sh" "$LABEL" || true

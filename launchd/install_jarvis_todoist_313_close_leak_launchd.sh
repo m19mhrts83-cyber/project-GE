@@ -61,3 +61,4 @@ echo "Installed: ${LABEL}"
 echo "Schedule: every day 19:30 (local) — 313 閉じ漏れ検知 → Nody"
 echo "Logs: ${LOG_DIR}/"
 launchctl print "gui/${UID_VALUE}/${LABEL}" | /usr/bin/awk '/state =|last exit code|runs =/'
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

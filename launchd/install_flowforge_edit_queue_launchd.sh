@@ -43,3 +43,4 @@ launchctl enable "gui/$(id -u)/${LABEL}"
 launchctl kickstart -k "gui/$(id -u)/${LABEL}" 2>/dev/null || true
 echo "installed ${LABEL} → ${PLIST}"
 echo "logs: ${LOG_DIR}/watch.*.log"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

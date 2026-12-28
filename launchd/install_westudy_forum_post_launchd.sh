@@ -43,3 +43,4 @@ echo "installed ${LABEL} (KeepAlive watch・queued 即ドレイン) → ${PLIST}
 echo "logs: ${LOG_DIR}/watch.*.log"
 echo "heartbeat: ${REPO_DIR}/.jarvis_state/westudy_forum_post_watch.json"
 echo "手動キック: ~/selenium_env/venv/bin/python scripts/jarvis_westudy_forum_post_kick.py"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

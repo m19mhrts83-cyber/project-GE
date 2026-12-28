@@ -36,3 +36,4 @@ launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (毎日 12:00。日曜は週次フル・平日は新着だけ) → ${PLIST}"
 echo "今すぐ1回: launchctl kickstart gui/$(id -u)/${LABEL}"
 echo "stop: KAMIOOYA_VIDEO_WEEKLY_DISABLE=1 または launchctl bootout gui/$(id -u)/${LABEL}"
+bash "$(dirname "${BASH_SOURCE[0]}")/launchd_cleanmymac_check.sh" "$LABEL" || true

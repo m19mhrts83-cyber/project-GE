@@ -57,3 +57,4 @@ echo "installed ${LABEL} (Tue+Fri 09:00 JST) → ${PLIST}"
 echo "manual: ${RUNNER}"
 echo "disable: JARVIS_ZAIM_BANK_SYNC_DISABLE=1 or state disabled"
 echo "logs: ${LOG_DIR}/"
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
