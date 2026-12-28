@@ -172,3 +172,10 @@ test('missing archive stops before either sending reservation', async () => {
   assert.equal(db.writes.length, 0);
   assert.equal(sends, 0);
 });
+
+test('preflight rejects changed hash or thread before reservations', async () => {
+  const { m, opts } = gmailModule();
+  await m.preflightReminderDraft('estate', opts.reminderDraft.id, opts.reminderDraft.sha256, opts.threadId);
+  await assert.rejects(m.preflightReminderDraft('estate', opts.reminderDraft.id, 'wrong-hash', opts.threadId), /reminder_draft_changed/);
+  await assert.rejects(m.preflightReminderDraft('estate', opts.reminderDraft.id, opts.reminderDraft.sha256, 'wrong-thread'), /reminder_draft_changed/);
+});

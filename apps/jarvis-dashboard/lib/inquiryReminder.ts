@@ -45,7 +45,7 @@ export async function applyInquiryReminder(
     return { ok: false, message: "催促は予約済みの1通だけ送れます。処理中・送信済みのものは再送しません" };
   }
   try {
-    await preflightReminderDraft(m.account, m.draft_id);
+    await preflightReminderDraft(m.account, m.draft_id, m.draft_sha256, m.thread_id);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     return { ok: false, message: reason.includes("archive_bcc_missing")

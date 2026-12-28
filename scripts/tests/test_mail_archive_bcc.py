@@ -79,23 +79,73 @@ class ArchiveTest(unittest.TestCase):
         self.assertIsNone(email.message_from_bytes(base64.urlsafe_b64decode(raw))['Bcc'])
 
     def test_repair_ready_draft_keeps_same_id(self):
-        import hashlib
+        import hashlib, json, copy
+        from types import SimpleNamespace
         from unittest.mock import MagicMock
+        from email.mime.text import MIMEText
         import jarvis_inquiry_reminder as r
-        msg = Message()
-        msg['To'] = 'recipient@example.com'
+        msg = MIMEText('Body', _charset='utf-8')
+        msg['To'], msg['Subject'] = 'recipient@example.com', 'Test'
+        long_id = '<' + 'x' * 120 + '@example.com>'
+        msg['In-Reply-To'] = msg['References'] = long_id
         original = msg.as_bytes()
-        meta = {'state': 'ready', 'account': 'estate', 'draft_id': 'draft', 'thread_id': 'thread', 'deal_id': 'deal', 'body': 'Body', 'draft_sha256': hashlib.sha256(original).hexdigest()}
+        meta = {'state': 'ready', 'account': 'estate', 'draft_id': 'draft', 'thread_id': 'thread', 'deal_id': 'deal', 'body': 'Body', 'to': 'recipient@example.com', 'subject': 'Test', 'in_reply_to': long_id, 'draft_sha256': hashlib.sha256(original).hexdigest()}
         row = {'id': 'same-id', 'status': 'pending', 'payload': {r.KEY: meta}}
-        sb, svc = MagicMock(), MagicMock()
-        sb.table.return_value.select.return_value.eq.return_value.single.return_value.execute.return_value.data = row
+        class DB:
+            def __init__(self): self.pending = None; self.fail = True; self.filters = []
+            def table(self, name): self.pending = None; return self
+            def select(self, *a): return self
+            def single(self): return self
+            def eq(self, key, value):
+                self.assertion = key != 'payload'
+                assert self.assertion
+                return self
+            def filter(self, key, op, value):
+                assert isinstance(value, str)
+                assert json.loads(value) == row['payload']
+                self.filters.append(value)
+                return self
+            def update(self, value): self.pending = value; return self
+            def execute(self):
+                if self.pending:
+                    if 'repair_expected_sha256' not in self.pending['payload'][r.KEY] and self.fail:
+                        self.fail = False
+                        raise RuntimeError('DB connection lost after Gmail update')
+                    row.update(copy.deepcopy(self.pending))
+                return SimpleNamespace(data=copy.deepcopy(row))
+        sb, svc = DB(), MagicMock()
+        stored = {'raw': base64.urlsafe_b64encode(original).decode(), 'threadId': 'thread'}
         svc.users.return_value.getProfile.return_value.execute.return_value = {'emailAddress': ESTATE}
-        svc.users.return_value.drafts.return_value.get.return_value.execute.return_value = {'message': {'raw': base64.urlsafe_b64encode(original).decode(), 'threadId': 'thread'}}
+        svc.users.return_value.drafts.return_value.get.return_value.execute.side_effect = lambda: {'message': stored.copy()}
+        def update(**kw):
+            stored.update(kw['body']['message'])
+            return SimpleNamespace(execute=lambda: {})
+        svc.users.return_value.drafts.return_value.update.side_effect = update
         deal = {'summary_json': {r.KEY: {'state': 'ready', 'draft_id': 'draft'}}}
-        with patch.object(r.inquiry, 'get_deal', return_value=deal), patch.object(r.inquiry, 'gmail_for_account', return_value=svc), patch.object(r, 'verify_draft', return_value=b'verified'):
+        with patch.object(r.inquiry, 'get_deal', return_value=deal), patch.object(r.inquiry, 'gmail_for_account', return_value=svc):
+            with self.assertRaisesRegex(RuntimeError, 'DB connection'):
+                r.repair_archive_draft(sb, 'same-id', apply=True)
             self.assertTrue(r.repair_archive_draft(sb, 'same-id', apply=True)['requires_approval'])
         svc.users.return_value.drafts.return_value.update.assert_called_once()
         svc.users.return_value.drafts.return_value.send.assert_not_called()
-        update = sb.table.return_value.update.call_args.args[0]
-        self.assertEqual(update['payload'][r.KEY]['state'], 'ready')
-        self.assertEqual(update['payload'][r.KEY]['draft_id'], 'draft')
+        self.assertGreaterEqual(len(sb.filters), 3)
+        repaired = base64.urlsafe_b64decode(stored['raw'])
+        self.assertNotIn(b'=?utf-8?q?', repaired)
+        self.assertIn(long_id.encode(), repaired)
+        self.assertEqual(row['payload'][r.KEY]['draft_sha256'], hashlib.sha256(repaired).hexdigest())
+
+    def test_profile_failure_uses_existing_send_failure_recovery(self):
+        import ast, inspect, contextlib, io
+        from unittest.mock import MagicMock
+        import jarvis_kurashift_re_inquiry as inquiry
+        tree = ast.parse(inspect.getsource(inquiry.send_inquiry))
+        sending = next(n for n in ast.walk(tree) if isinstance(n, ast.Try) and any(isinstance(x, ast.Name) and x.id == 'sent' for x in ast.walk(n)))
+        fn = ast.FunctionDef(name='run', args=ast.arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[]), body=[sending], decorator_list=[])
+        mod = ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[]))
+        factory, record = MagicMock(side_effect=RuntimeError('profile unavailable')), MagicMock()
+        env = {**inquiry.__dict__, 'gmail_for_account': factory, 'update_inquiry': record, 'from_acct': 'estate', 'sb': object(), 'deal': {}, 'deal_id': 'sample'}
+        exec(compile(mod, '<actual send try block>', 'exec'), env)
+        with contextlib.redirect_stdout(io.StringIO()): result = env['run']()
+        factory.assert_called_once()
+        self.assertIn('send_failed:RuntimeError', result['error'])
+        self.assertEqual(record.call_args.kwargs['inquiry_status'], 'draft')

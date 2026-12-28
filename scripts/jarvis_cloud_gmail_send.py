@@ -339,6 +339,7 @@ def send_existing_draft(service, *, draft_id: str, sender: str, confirm: bool, d
     print(
         "===== 下書きの送信プレビュー（まだ送っていません）=====\n"
         f"From: {sender}\nTo: {to}\nSubject: {info['subject']}\nthreadId: {info['threadId'] or '（新規）'}\n"
+        f"Cc: {h.get('cc', '')}\n"
         f"Bcc: {h.get('bcc', '')}\n"
         f"snippet: {m.get('snippet') or ''}\n"
         f"開く: {draft_link(sender, m.get('id') or '')}\n"

@@ -574,19 +574,37 @@ def repair_archive_draft(sb: Any, tid: str, *, apply: bool = False) -> dict:
     stored = svc.users().drafts().get(userId="me", id=meta["draft_id"], format="raw").execute()["message"]
     raw = stored["raw"]
     original = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
-    if stored.get("threadId") != meta["thread_id"] or hashlib.sha256(original).hexdigest() != meta["draft_sha256"]:
+    actual_hash = hashlib.sha256(original).hexdigest()
+    recovering = actual_hash == meta.get("repair_expected_sha256")
+    if stored.get("threadId") != meta["thread_id"] or (actual_hash != meta["draft_sha256"] and not recovering):
         raise ValueError("repair_draft_changed")
-    parsed = BytesParser(policy=email_policy).parsebytes(original)
+    parsed = BytesParser(policy=email_policy.clone(refold_source="none")).parsebytes(original)
     changed = apply_archive_bcc(parsed, sender)
-    if not apply or not changed:
-        return {"needs_repair": changed, "applied": False}
-    encoded = base64.urlsafe_b64encode(parsed.as_bytes()).decode()
-    svc.users().drafts().update(userId="me", id=meta["draft_id"], body={"message": {"threadId": meta["thread_id"], "raw": encoded}}).execute()
+    if not apply or (not changed and not recovering):
+        return {"needs_repair": changed or recovering, "applied": False}
+
+    def save_payload(value, expected):
+        result = (sb.table("triage_items").update({"payload": value}).eq("id", tid).eq("status", "pending")
+                  .filter("payload", "eq", json.dumps(expected, ensure_ascii=False)).execute())
+        if not result.data:
+            raise ValueError("repair_record_conflict: 下書きを照合してください")
+
+    expected_payload = row["payload"]
+    if changed:
+        repaired_bytes = parsed.as_bytes()
+        # Gmail更新より先に修復予定ハッシュをCAS記録。記録失敗ならGmailに書かない。
+        meta = {**meta, "repair_expected_sha256": hashlib.sha256(repaired_bytes).hexdigest()}
+        intent = {**row["payload"], KEY: meta}
+        save_payload(intent, expected_payload)
+        expected_payload = intent
+        encoded = base64.urlsafe_b64encode(repaired_bytes).decode()
+        svc.users().drafts().update(userId="me", id=meta["draft_id"], body={"message": {"threadId": meta["thread_id"], "raw": encoded}}).execute()
     verified = verify_draft(svc, meta["draft_id"], meta["thread_id"], meta, {"body": meta["body"]})
-    payload = {**row["payload"], KEY: {**meta, "draft_sha256": hashlib.sha256(verified).hexdigest()}}
-    result = sb.table("triage_items").update({"payload": payload}).eq("id", tid).eq("status", "pending").eq("payload", row["payload"]).execute()
-    if not result.data:
-        raise ValueError("repair_record_conflict: 下書きを照合してください")
+    if hashlib.sha256(verified).hexdigest() != meta["repair_expected_sha256"]:
+        raise ValueError("repair_draft_changed")
+    cleaned = {k: v for k, v in meta.items() if k != "repair_expected_sha256"}
+    payload = {**row["payload"], KEY: {**cleaned, "draft_sha256": hashlib.sha256(verified).hexdigest()}}
+    save_payload(payload, expected_payload)
     return {"applied": True, "requires_approval": True}
 
 
