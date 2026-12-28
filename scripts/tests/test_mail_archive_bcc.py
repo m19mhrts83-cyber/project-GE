@@ -79,6 +79,14 @@ class ArchiveTest(unittest.TestCase):
         self.assertIsNone(email.message_from_bytes(base64.urlsafe_b64decode(raw))['Bcc'])
 
     def test_repair_ready_draft_keeps_same_id(self):
+        for mode in ("unchanged", "crlf", "once", "every"):
+            with self.subTest(mode=mode):
+                self._repair_scenario(mode)
+
+    def test_repair_stops_if_recipient_changed(self):
+        self._repair_scenario("every", edited=True)
+
+    def _repair_scenario(self, mode, edited=False):
         import hashlib, json, copy
         from types import SimpleNamespace
         from unittest.mock import MagicMock
@@ -108,7 +116,7 @@ class ArchiveTest(unittest.TestCase):
             def update(self, value): self.pending = value; return self
             def execute(self):
                 if self.pending:
-                    if 'repair_expected_sha256' not in self.pending['payload'][r.KEY] and self.fail:
+                    if 'repair_expected_content_sha256' not in self.pending['payload'][r.KEY] and self.fail:
                         self.fail = False
                         raise RuntimeError('DB connection lost after Gmail update')
                     row.update(copy.deepcopy(self.pending))
@@ -116,15 +124,34 @@ class ArchiveTest(unittest.TestCase):
         sb, svc = DB(), MagicMock()
         stored = {'raw': base64.urlsafe_b64encode(original).decode(), 'threadId': 'thread'}
         svc.users.return_value.getProfile.return_value.execute.return_value = {'emailAddress': ESTATE}
-        svc.users.return_value.drafts.return_value.get.return_value.execute.side_effect = lambda: {'message': stored.copy()}
+        reads = [0]
+        updated = [False]
+        def read():
+            if updated[0]:
+                reads[0] += 1
+                raw = base64.urlsafe_b64decode(stored['raw'])
+                if mode != 'unchanged':
+                    raw = raw.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
+                if mode == 'every' or (mode == 'once' and reads[0] == 1):
+                    raw = (b'From: sender@example.com\r\nDate: Mon, 28 Dec 2026 12:00:00 +0900\r\nReceived: by example.com\r\n' + raw)
+                stored['raw'] = base64.urlsafe_b64encode(raw).decode()
+            return {'message': stored.copy()}
+        svc.users.return_value.drafts.return_value.get.return_value.execute.side_effect = read
         def update(**kw):
             stored.update(kw['body']['message'])
+            updated[0] = True
             return SimpleNamespace(execute=lambda: {})
         svc.users.return_value.drafts.return_value.update.side_effect = update
         deal = {'summary_json': {r.KEY: {'state': 'ready', 'draft_id': 'draft'}}}
         with patch.object(r.inquiry, 'get_deal', return_value=deal), patch.object(r.inquiry, 'gmail_for_account', return_value=svc):
             with self.assertRaisesRegex(RuntimeError, 'DB connection'):
                 r.repair_archive_draft(sb, 'same-id', apply=True)
+            if edited:
+                changed = base64.urlsafe_b64decode(stored['raw']).replace(b'recipient@example.com', b'changed@example.com')
+                stored['raw'] = base64.urlsafe_b64encode(changed).decode()
+                with self.assertRaisesRegex(ValueError, 'repair_draft_changed'):
+                    r.repair_archive_draft(sb, 'same-id', apply=True)
+                return
             self.assertTrue(r.repair_archive_draft(sb, 'same-id', apply=True)['requires_approval'])
         svc.users.return_value.drafts.return_value.update.assert_called_once()
         svc.users.return_value.drafts.return_value.send.assert_not_called()

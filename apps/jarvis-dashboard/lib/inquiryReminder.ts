@@ -50,7 +50,9 @@ export async function applyInquiryReminder(
     const reason = err instanceof Error ? err.message : String(err);
     return { ok: false, message: reason.includes("archive_bcc_missing")
       ? `控えが無いので作り直しが必要です。担当へ下書き修復を依頼してください（triage: ${row.id}）。再確認後に送れます。`
-      : "下書きを確認できません。送信予約をせず停止しました" };
+      : reason.includes("reminder_draft_changed")
+        ? `修復途中または人による編集で下書きが変わっています。担当へ修復状況と内容の照合を依頼してください（triage: ${row.id}）。送信予約はしていません。`
+        : "下書きを確認できません。送信予約をせず停止しました" };
   }
   const now = new Date().toISOString();
   const sending = { ...row.payload, [KEY]: { ...m, state: "sending", send_started_at: now } };

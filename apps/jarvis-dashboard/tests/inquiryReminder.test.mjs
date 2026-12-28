@@ -179,3 +179,16 @@ test('preflight rejects changed hash or thread before reservations', async () =>
   await assert.rejects(m.preflightReminderDraft('estate', opts.reminderDraft.id, 'wrong-hash', opts.threadId), /reminder_draft_changed/);
   await assert.rejects(m.preflightReminderDraft('estate', opts.reminderDraft.id, opts.reminderDraft.sha256, 'wrong-thread'), /reminder_draft_changed/);
 });
+
+test('changed hash reports repair or manual editing with triage ID and no reservation', async () => {
+  const { row, deal } = fixture();
+  const db = fakeDb(deal, row);
+  const m = load('inquiryReminder.ts', { '@/data/inquiryReminderPolicy.json': { default: policy },
+    '@/lib/gmail/sendFromEnv': { sendGmailViaEnv: async () => { throw Error('must not send'); },
+      preflightReminderDraft: async () => { throw Error('reminder_draft_changed'); } } });
+  const result = await m.applyInquiryReminder(db, row, {});
+  assert.match(result.message, /修復途中または人による編集/);
+  assert.match(result.message, /担当へ/);
+  assert.ok(result.message.includes(row.id));
+  assert.equal(db.writes.length, 0);
+});

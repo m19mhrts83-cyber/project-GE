@@ -557,6 +557,22 @@ def run(sb: Any, *, apply: bool = False) -> dict:
     return out
 
 
+def repair_content_hash(raw: bytes) -> str:
+    """控え修復の内容の印。Gmailの管理ヘッダ・改行・折返しに依存しない。"""
+    from email.utils import getaddresses
+    parsed = BytesParser(policy=email_policy.clone(refold_source="none")).parsebytes(raw)
+    normalize = lambda value: " ".join(str(value or "").split())
+    fields = {}
+    for name in ("To", "Cc", "Bcc"):
+        fields[name] = sorted((normalize(label), addr.casefold()) for label, addr in
+                              getaddresses([str(x) for x in parsed.get_all(name, [])]))
+    for name in ("Subject", "In-Reply-To", "References"):
+        fields[name] = [normalize(x) for x in parsed.get_all(name, [])]
+    body = parsed.get_body(preferencelist=("plain",)) if parsed.is_multipart() else parsed
+    fields["body"] = normalize(body.get_content() if body else "")
+    return hashlib.sha256(json.dumps(fields, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def repair_archive_draft(sb: Any, tid: str, *, apply: bool = False) -> dict:
     """ready下書きの控えだけ修復。同じtriage IDを維持し、送信はしない。"""
     row = sb.table("triage_items").select("*").eq("id", tid).single().execute().data
@@ -575,7 +591,7 @@ def repair_archive_draft(sb: Any, tid: str, *, apply: bool = False) -> dict:
     raw = stored["raw"]
     original = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
     actual_hash = hashlib.sha256(original).hexdigest()
-    recovering = actual_hash == meta.get("repair_expected_sha256")
+    recovering = repair_content_hash(original) == meta.get("repair_expected_content_sha256")
     if stored.get("threadId") != meta["thread_id"] or (actual_hash != meta["draft_sha256"] and not recovering):
         raise ValueError("repair_draft_changed")
     parsed = BytesParser(policy=email_policy.clone(refold_source="none")).parsebytes(original)
@@ -593,16 +609,16 @@ def repair_archive_draft(sb: Any, tid: str, *, apply: bool = False) -> dict:
     if changed:
         repaired_bytes = parsed.as_bytes()
         # Gmail更新より先に修復予定ハッシュをCAS記録。記録失敗ならGmailに書かない。
-        meta = {**meta, "repair_expected_sha256": hashlib.sha256(repaired_bytes).hexdigest()}
+        meta = {**meta, "repair_expected_content_sha256": repair_content_hash(repaired_bytes)}
         intent = {**row["payload"], KEY: meta}
         save_payload(intent, expected_payload)
         expected_payload = intent
         encoded = base64.urlsafe_b64encode(repaired_bytes).decode()
         svc.users().drafts().update(userId="me", id=meta["draft_id"], body={"message": {"threadId": meta["thread_id"], "raw": encoded}}).execute()
     verified = verify_draft(svc, meta["draft_id"], meta["thread_id"], meta, {"body": meta["body"]})
-    if hashlib.sha256(verified).hexdigest() != meta["repair_expected_sha256"]:
+    if repair_content_hash(verified) != meta["repair_expected_content_sha256"]:
         raise ValueError("repair_draft_changed")
-    cleaned = {k: v for k, v in meta.items() if k != "repair_expected_sha256"}
+    cleaned = {k: v for k, v in meta.items() if k != "repair_expected_content_sha256"}
     payload = {**row["payload"], KEY: {**cleaned, "draft_sha256": hashlib.sha256(verified).hexdigest()}}
     save_payload(payload, expected_payload)
     return {"applied": True, "requires_approval": True}
