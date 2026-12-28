@@ -151,7 +151,7 @@ class ArchiveRunnerExitTest(unittest.TestCase):
         ):
             (repo / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REPO / rel, repo / rel)
-        (home / "Library/CloudStorage/GoogleDrive-admin@livingsupport-matsu.co.jp/マイドライブ/215_神大家_WeStudyスクレイプ").mkdir(parents=True)  # public-ok: runner にある既存の Drive パス
+        (home / "Library/CloudStorage/GoogleDrive-user@example.com/マイドライブ/215_神大家_WeStudyスクレイプ").mkdir(parents=True)
         fake_py = home / "selenium_env/venv/bin/python"
         fake_py.parent.mkdir(parents=True)
         fake_py.write_text(f"#!/bin/sh\nexit {scraper_exit}\n", encoding="utf-8")
