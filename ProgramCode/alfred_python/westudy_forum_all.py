@@ -11,15 +11,24 @@ WeStudy フォーラム収集スクリプト（完全版）
 - 可視化: ハートビート JSON とログ、ウォッチドッグで停滞検知＆スクショ
 
 実行例（スリープ防止 & ヘッドレス）:
-  caffeinate -dimsu python3 ~/git-repos/ProgramCode/alfred_python/westudy_forum_all.py
+  caffeinate -ims python3 ~/git-repos/ProgramCode/alfred_python/westudy_forum_all.py
 
 画面表示したい時:
-  caffeinate -dimsu python3 .../westudy_forum_all.py --show
+  caffeinate -ims python3 .../westudy_forum_all.py --show
 
 出力先:
   既定はこのファイルから見た ProgramCode/outputs/westudy/<RUN_ID>/ 。
   WESTUDY_OUTPUT_ROOT で1本のディレクトリを直接指定、または --output-root で上書き。
   WESTUDY_STATE_DIR で完了フラグ・done_topics.json の場所（既定: ProgramCode/outputs/westudy_state）。
+
+設定（環境変数。WESTUDY_USER / WESTUDY_PASS だけ必須で、値はログに出さない）:
+  WESTUDY_LOGIN_URL / WESTUDY_FORUM_URL / WESTUDY_TOPIC_HREF_PREFIX  入口の URL（既定は会員サイト）
+  WESTUDY_EXTRA_TOPICS                          一覧に出ない板の追加
+  WESTUDY_CHROME_BINARY / WESTUDY_CHROMEDRIVER  Chrome と ChromeDriver の版を固定する時の場所
+  WESTUDY_LOGIN_NAV_RETRIES / WESTUDY_PAGE_GET_RETRIES / WESTUDY_LOGIN_FORM_ATTEMPTS  再試行の回数
+  HEADLESS                                      0 で画面を出す（--show / --headless より優先）
+
+Mac の週次アーカイブは launchd/westudy_gdrive_archive_runner.sh が認証と置き場を決めて呼ぶ。
 """
 
 from __future__ import annotations
@@ -399,8 +408,9 @@ def get_env_or_raise(key: str) -> str:
     val = os.environ.get(key)
     if not val:
         raise RuntimeError(
-            f"環境変数 {key} が未設定です。~/.zshrc に以下を追加し、shell を再読み込みしてください。\n"
-            f"  echo \"export {key}='...'\" >> ~/.zshrc\n  source ~/.zshrc"
+            f"環境変数 {key} が未設定です。Mac の週次は launchd/westudy_gdrive_archive_runner.sh が"
+            " 1Password か .env から読んで渡します（確認: --check-auth）。"
+            "直接動かす時は WESTUDY_USER / WESTUDY_PASS を書いた .env を source してください。"
         )
     return val
 
