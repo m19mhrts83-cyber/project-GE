@@ -48,6 +48,19 @@ function fmtNum(n: number, unit = "", digits = 0) {
   return `${n.toLocaleString("ja-JP", { minimumFractionDigits: digits, maximumFractionDigits: digits })}${unit}`;
 }
 
+/** 長い前回比を折り返す時に、数字と単位・矢印の間で切らない（Safari でも効くよう要素で包む） */
+function keepNumbers(text: string) {
+  return text.split(/([+−±]?\d[\d,.]*(?:時間|日|件|回|分|円|%|pt)?(?: [↑↓→])?）?)/).map((s, i) =>
+    i % 2 ? (
+      <span key={i} className="kpi-keep">
+        {s}
+      </span>
+    ) : (
+      s
+    ),
+  );
+}
+
 /** 推移。2点以上はグラフ（KpiSpark）、1点以下は線を描かない */
 function Spark({ c }: { c: KpiCard }) {
   const values = c.spark;
@@ -109,7 +122,7 @@ function Card({ c }: { c: KpiCard & { signal: KpiSignal; graduatedOn?: string } 
       </header>
       <div className={`kpi-hero${noData ? " is-empty" : ""}`}>
         <span className="kpi-big">{c.value}</span>
-        {d ? <span className={`kpi-delta j${d.judge ?? "n"}`}>{d.text}</span> : !noData && c.deltaNote ? <span className="kpi-delta jn">（{c.deltaNote}）</span> : null}
+        {d ? <span className={`kpi-delta j${d.judge ?? "n"}`}>{keepNumbers(d.text)}</span> : !noData && c.deltaNote ? <span className="kpi-delta jn">{keepNumbers(`（${c.deltaNote}）`)}</span> : null}
       </div>
       {c.valueLabel ? <p className="kpi-value-label">{c.valueLabel}</p> : null}
       {c.subValue ? <p className="kpi-value-label">{c.subValue}</p> : null}
@@ -181,7 +194,7 @@ function FlowTile({ label, cur, prev, better, warn, partialSum }: { label: strin
       <strong className="kpi-flow-tile-num">{cur == null ? "—" : cur}</strong>
       {d ? (
         <span className={`kpi-delta j${judge}`}>
-          {partialSum ? "前週（7日分）" : "前週末"} {prev}（{d.text} {d.arrow}）
+          {keepNumbers(`${partialSum ? "前週（7日分）" : "前週末"} ${prev}（${d.text} ${d.arrow}）`)}
         </span>
       ) : null}
     </div>
@@ -377,7 +390,7 @@ function VolTile({ label, cur, prev, unit = "件", warn }: { label: string; cur:
     <div className={`kpi-flow-tile${warn ? " is-warn" : ""}`}>
       <span className="kpi-flow-tile-label">{label}</span>
       <strong className="kpi-flow-tile-num">{cur == null ? "—" : `${cur}${unit === "件" ? "" : unit}`}</strong>
-      {prev !== undefined ? <span className="kpi-delta jn">前の7日 {prev == null ? "—" : `${prev}${unit === "件" ? "件" : unit}`}</span> : null}
+      {prev !== undefined ? <span className="kpi-delta jn">{keepNumbers(`前の7日 ${prev == null ? "—" : `${prev}${unit === "件" ? "件" : unit}`}`)}</span> : null}
     </div>
   );
 }

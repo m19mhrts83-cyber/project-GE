@@ -6305,8 +6305,12 @@ a.kpi-band-item:hover { box-shadow: var(--shadow-hover); }
   font-size: 0.95rem;
   font-weight: 600;
   color: var(--muted);
-  white-space: nowrap;
+  /* 長い前回比はスマホで折り返す（nowrap だと画面が横にはみ出す）。数字は .kpi-keep でまとめる */
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: auto-phrase;
 }
+.kpi-keep { white-space: nowrap; }
 
 .kpi-delta.j1 { color: var(--delta-good); }
 .kpi-delta.j-1 { color: var(--delta-bad); }
@@ -6664,8 +6668,7 @@ a.kpi-owner:hover { text-decoration: underline; }
 .kpi-flow-tile.is-warn { background: var(--sig-yellow-bg); }
 .kpi-flow-tile-label { font-size: 0.76rem; color: var(--muted); }
 .kpi-flow-tile-num { font-size: 1.7rem; line-height: 1.1; }
-/* 前週との差は狭いタイルでは折り返す（nowrap のままだとスマホで画面が横にはみ出す） */
-.kpi-flow-tile .kpi-delta { font-size: 0.8125rem; white-space: normal; }
+.kpi-flow-tile .kpi-delta { font-size: 0.8125rem; }
 .kpi-flow-chart { margin: 10px 0 0; }
 .kpi-flow-chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
 .kpi-flow-chart figcaption { font-size: 0.76rem; color: var(--muted); }
