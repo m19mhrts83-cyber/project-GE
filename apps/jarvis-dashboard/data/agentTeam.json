@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T10:21:49+09:00",
+  "updated": "2026-12-28T08:34:23+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -3413,13 +3413,39 @@
       "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_TA9fHAyKHFlfTFb8fvpDG6Nh",
       "permissions": {
         "can_do": "データ分析・集計メモ（候補）",
-        "methods": [],
-        "methods_filled": false,
+        "methods": [
+          {
+            "name": "チャット・検索",
+            "level": "○",
+            "detail": ""
+          },
+          {
+            "name": "外部連携（API/MCP）",
+            "level": "△",
+            "detail": ""
+          },
+          {
+            "name": "CLI",
+            "level": "△",
+            "detail": ""
+          },
+          {
+            "name": "ブラウザ",
+            "level": "△",
+            "detail": ""
+          },
+          {
+            "name": "画面操作",
+            "level": "×",
+            "detail": "送信・課金は人"
+          }
+        ],
+        "methods_filled": true,
         "env_keys": [],
         "site_logins": [],
         "site_logins_summary": "なし",
         "has_site_logins": false,
-        "human_gate": "お金・外に出す・消す",
+        "human_gate": "外に出す・金・削除。",
         "secrets_note": "社員 .env は最小セット。マスターは .env.jarvis_private",
         "source": "claude+permissions_yaml"
       },
@@ -3428,8 +3454,14 @@
           {
             "id": "human",
             "on": false,
-            "detail": "",
-            "raw": ""
+            "detail": "人が頼む",
+            "raw": "人が頼む"
+          },
+          {
+            "id": "schedule",
+            "on": false,
+            "detail": "時間",
+            "raw": "時間"
           },
           {
             "id": "schedule",
@@ -3441,14 +3473,14 @@
           {
             "id": "event",
             "on": false,
-            "detail": "",
-            "raw": ""
+            "detail": "何かが届いたら",
+            "raw": "何かが届いたら"
           },
           {
             "id": "watch",
             "on": false,
-            "detail": "",
-            "raw": ""
+            "detail": "変化・失敗を見回ったら",
+            "raw": "変化・失敗を見回ったら"
           }
         ],
         "trigger_kinds_on": [
@@ -3461,9 +3493,45 @@
         "registry_schedule": "夜間ずらす",
         "primary_report": "ops",
         "report_channels": [
-          "ops"
+          "ops",
+          "consult"
         ],
-        "reports": [],
+        "reports": [
+          {
+            "kind": "完了報告",
+            "destination": "Slack `#ops`",
+            "channels": [
+              "ops"
+            ]
+          },
+          {
+            "kind": "要判断",
+            "destination": "Slack `#consult`",
+            "channels": [
+              "consult"
+            ]
+          },
+          {
+            "kind": "ch",
+            "destination": "いつ",
+            "channels": []
+          },
+          {
+            "kind": "`#report`",
+            "destination": "完了・定型・生存確認",
+            "channels": []
+          },
+          {
+            "kind": "`#consult`",
+            "destination": "要判断。末尾「次の担当」3行必須",
+            "channels": []
+          },
+          {
+            "kind": "`#ops`",
+            "destination": "障害・失敗・枠切れ",
+            "channels": []
+          }
+        ],
         "procedures": [
           {
             "title": "FlowForge（作業フロー）",
