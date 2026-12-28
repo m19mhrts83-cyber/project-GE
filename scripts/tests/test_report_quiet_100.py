@@ -8,7 +8,7 @@ import importlib
 import os
 import sys
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -142,6 +142,21 @@ class P114CTest(unittest.TestCase):
 
 
 class HubThreadTest(unittest.TestCase):
+    def setUp(self):
+        p = mock.patch.object(quiet, "AI_HUB_CHANNEL_ID", "hub-test-channel")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_missing_channel_does_not_post(self):
+        for dry_run in (False, True):
+            err = io.StringIO()
+            with mock.patch.object(quiet, "AI_HUB_CHANNEL_ID", ""), redirect_stderr(err), \
+                    mock.patch.object(quiet, "_post") as post:
+                pr = quiet.post_hub_thread("x", agent="114", agent_label="114", day="d", dry_run=dry_run)
+            post.assert_not_called()
+            self.assertFalse(pr["ok"])
+            self.assertIn("SLACK_CHANNEL_AI_HUB", err.getvalue())
+
     def test_no_token_does_not_post(self):
         with mock.patch.dict(os.environ, {"SLACK_CAPTAIN_BOT_TOKEN": "", "SLACK_BOT_TOKEN": ""}), \
                 mock.patch.object(quiet, "_post") as post:

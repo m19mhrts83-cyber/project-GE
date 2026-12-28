@@ -445,7 +445,7 @@ def _partner_send_token_paths() -> list[Path]:
 def resolve_partner_gmail_service(partner_emails, email_domains=None, prefer_subject=None):
     """
     パートナーとの既存スレッドがある個人 Gmail を選び (service, sender_email, ref_info) を返す。
-    スレッドがなければ token_estate.json を優先（既定の matsuno.estate）。
+    スレッドがなければ token_estate.json を優先（既定）。
     """
     if not credentials_path.exists():
         print("エラー: credentials.json が見つかりません", file=sys.stderr)
@@ -467,8 +467,18 @@ def resolve_partner_gmail_service(partner_emails, email_domains=None, prefer_sub
     for tpath in token_paths:
         try:
             # パートナー送信は estate 優先。login_hint でアカウント取り違えを減らす。
-            if tpath.name == "token_estate.json":
-                os.environ.setdefault("GMAIL_LOGIN_HINT", personal_value("GMAIL_ESTATE_EMAIL"))
+            if tpath.name == "token_estate.json" and not os.environ.get("GMAIL_LOGIN_HINT"):
+                hint = personal_value("GMAIL_ESTATE_EMAIL")
+                if hint:
+                    os.environ["GMAIL_LOGIN_HINT"] = hint
+                else:
+                    # 有効な token での送信はそのまま。再同意だけは別アカウントを選びうるので開かない。
+                    print(
+                        "警告: 変数 GMAIL_ESTATE_EMAIL が未設定です（.env.jarvis_private に設定）。"
+                        "再同意が必要な時はブラウザを開かずに止めます。",
+                        file=sys.stderr,
+                    )
+                    open_browser = False
             service, email_addr = build_service_for_token(
                 tpath, open_browser=open_browser
             )
