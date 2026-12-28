@@ -287,6 +287,45 @@ test("middleware は2つの道だけを、丸ごとの一致で通す", () => {
   assert.equal(m.match(/jugemu-read/g).length, 2);
 });
 
+test("賃貸のビュー: 合計・明細とも、自由文・番号を出さず、外すと13に戻る（アイテム673）", async () => {
+  await db.exec(`set session authorization supa_postgres;
+    create table public.kurashift_mq_period_facts (business_line text, entity text, period_month date, scenario_kind text, plan_variant_id text default '', pq numeric, vq numeric, f numeric,
+      f_annual numeric, cash_in numeric, cash_out numeric, note text default '${SECRET}', updated_at timestamptz);
+    create table public.kurashift_finance_transactions (txn_date date, category text default '${SECRET}', subcategory text, description text default '${SECRET}', memo text default '${SECRET}',
+      from_account text, to_account text, income_jpy numeric default 0, expense_jpy numeric default 0, entity text, kind text);
+    create table public.kurashift_mq_monthly_bs_snapshots (unit text, as_of_month text, data_through date, partial boolean, diff_jpy numeric, revision int, lines jsonb default '{"x":"${SECRET}"}',
+      note text default '${SECRET}', created_at timestamptz);
+    insert into public.kurashift_mq_period_facts (business_line, entity, period_month, scenario_kind, pq) values ('realestate', 'personal', '2026-02-01', 'actual', 1), ('ai', 'personal', '2026-02-01', 'actual', 2),
+      ('realestate', 'personal', '2025-12-01', 'actual', 3), ('realestate', 'personal', '2026-02-01', 'plan', 4);
+    insert into public.kurashift_finance_transactions (txn_date, subcategory, from_account, expense_jpy, entity, kind) values
+      (${TODAY}, '[不]修繕費(法人)', '★架空銀行 見本支店 普通 ****999', 10, 'corporate', 'rental_expense'), (${TODAY}, '[不]修繕費(法人)', '見本カード -9999', 5, 'corporate', 'rental_expense'),
+      (${TODAY}, '${SECRET}', '${SECRET}', 7, 'corporate', 'rental_expense'), (${TODAY}, '食費', '-', 100, 'personal', 'other_expense'), ('2025-12-31', '経費(法人)', '-', 200, 'corporate', 'rental_expense');
+    insert into public.kurashift_finance_transactions (txn_date, subcategory, from_account, to_account, income_jpy, entity, kind) values (${TODAY}, '-', '-', '★MUFG(見本) 見本999', 50, 'personal', 'rent_income');
+    insert into public.kurashift_mq_monthly_bs_snapshots (unit, as_of_month, diff_jpy, revision) values ('corporate', '2026-01', 9, 1), ('corporate', '2026-01', 0, 2), ('personal_ai', '2026-01', 8, 1);
+    alter table public.kurashift_mq_period_facts enable row level security; alter table public.kurashift_finance_transactions enable row level security; alter table public.kurashift_mq_monthly_bs_snapshots enable row level security;`);
+  const rows = async (view) => {
+    const r = await call("read_view", { view });
+    assert.equal(r.isError, false, view);
+    assert.doesNotMatch(JSON.stringify(r), new RegExp(`${SECRET}|999|支店|見本`), view);
+    return r.rows;
+  };
+  const TOTALS = ["rental_bs_check", "rental_mq_monthly", "rental_txn_monthly"];
+  await db.exec(sql("migrations/20270103_jugemu_read_rental_totals.sql"));
+  await db.exec(sql("migrations/20270103_jugemu_read_rental_totals.sql"));
+  assert.deepEqual((await call("list_views")).views.map((v) => v.view), [...VIEWS, ...TOTALS].sort());
+  assert.deepEqual((await rows("rental_mq_monthly")).map((r) => [r.period_month, r.entity, r.pq]), [["2026-02-01", "personal", 1]]);
+  assert.deepEqual((await rows("rental_txn_monthly")).map((r) => [r.entity, r.item, r.txns, r.income_jpy, r.expense_jpy]).sort(),
+    [["corporate", "other", 1, 0, 7], ["corporate", "修繕費", 2, 0, 15], ["personal", "家賃収入", 1, 50, 0]]);
+  assert.deepEqual((await rows("rental_bs_check")).map((r) => [r.as_of_month, r.entity, r.diff_jpy, r.revision]), [["2026-01", "corporate", 0, 2]]);
+  assert.equal((await call("read_view", { view: "rental_txn_rows" })).kind, "view_not_allowed");
+  await db.exec(sql("migrations/20270104_jugemu_read_rental_rows.sql"));
+  assert.deepEqual((await rows("rental_txn_rows")).map((r) => [r.item, r.bank, r.income_jpy, r.expense_jpy]).sort(),
+    [["other", "other", 0, 7], ["修繕費", "カード", 0, 5], ["修繕費", "架空銀行", 0, 10], ["家賃収入", "MUFG", 50, 0]]);
+  for (const role of ["anon", "authenticated", "service_role"]) for (const v of [...TOTALS, "rental_txn_rows"]) await assert.rejects(as(role, `select * from jugemu_private.v_${v}`), /permission denied/);
+  await db.exec(sql("rollback/20270103_jugemu_read_rental_drop.sql"));
+  assert.deepEqual((await call("list_views")).views.map((v) => v.view), VIEWS);
+});
+
 test("消す SQL で全部消え、元の表は残る（最後に回す）", async () => {
   await db.exec(DROP);
   const [r] = (await db.query(`select (select count(*)::int from pg_roles where rolname = 'jugemu_reader') role, (select count(*)::int from pg_namespace where nspname = 'jugemu_private') nsp,
