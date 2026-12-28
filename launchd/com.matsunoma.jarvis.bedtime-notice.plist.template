@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 夜の作業終了の合図（22:15〜22:45、5分おき・無音・AI なし）の雛形。消えた時に戻すための正本（アイテム710）。
+     このファイルは直接 load しない。__HOME__ を実際のホームに置き換えて使う。戻し方（main の checkout で）:
+       sed "s|__HOME__|$HOME|g" launchd/com.matsunoma.jarvis.bedtime-notice.plist.template > ~/Library/LaunchAgents/com.matsunoma.jarvis.bedtime-notice.plist
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.matsunoma.jarvis.bedtime-notice.plist
+     呼び先の ~/.local/bin/bedtime-notice.sh と bedtime-overlay はリポに無い（Mac だけ）。ログ: ~/Library/Logs/bedtime-notice.log -->
+<plist version="1.0">
+<dict>
+	<key>AbandonProcessGroup</key>
+	<true/>
+	<key>Label</key>
+	<string>com.matsunoma.jarvis.bedtime-notice</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>__HOME__/.local/bin/bedtime-notice.sh</string>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/Library/Logs/bedtime-notice.log</string>
+	<key>StandardOutPath</key>
+	<string>__HOME__/Library/Logs/bedtime-notice.log</string>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict>
+			<key>Hour</key>
+			<integer>22</integer>
+			<key>Minute</key>
+			<integer>15</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
+			<integer>22</integer>
+			<key>Minute</key>
+			<integer>20</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
+			<integer>22</integer>
+			<key>Minute</key>
+			<integer>25</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
+			<integer>22</integer>
+			<key>Minute</key>
+			<integer>30</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
+			<integer>22</integer>
+			<key>Minute</key>
+			<integer>35</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
+			<integer>22</integer>
+			<key>Minute</key>
+			<integer>40</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
+			<integer>22</integer>
+			<key>Minute</key>
+			<integer>45</integer>
+		</dict>
+	</array>
+</dict>
+</plist>
