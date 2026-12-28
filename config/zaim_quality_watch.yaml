@@ -40,6 +40,13 @@ card_pay_keywords:
 
 attention_dup_yen: 50000
 
+# 重複外し（scripts/jarvis_zaim_dup_exclude.py）だけの値。省略した項目は下と同じ値になる
+dup_exclude:
+  max_per_run: 5        # 1回に保存する上限。1〜5（5 を超える値はエラーで止まる）
+  scan: 25              # 1回に Zaim 上で特定を試す候補数
+  lock_wait_sec: 180    # ほかの Zaim の自動操作が終わるのを待つ秒数
+  extra_exclude_words: ["交通"]  # 型Bで対象外にする語（exclude_shop_keywords に足す）
+
 dual_source_rules:
   - id: smart_vs_card_daily
     description: "日常店はスマートレシートを含め、同額クレカは含めない"
