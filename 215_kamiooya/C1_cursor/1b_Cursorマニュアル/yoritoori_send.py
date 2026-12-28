@@ -89,6 +89,7 @@ from gmail_to_yoritoori import (
     build_service_for_token,
     extract_email,
     extract_emails_from_header,
+    personal_value,
 )
 
 # パートナー送信で試す token（admin@ は相手の From が変わるため含めない）
@@ -467,7 +468,7 @@ def resolve_partner_gmail_service(partner_emails, email_domains=None, prefer_sub
         try:
             # パートナー送信は estate 優先。login_hint でアカウント取り違えを減らす。
             if tpath.name == "token_estate.json":
-                os.environ.setdefault("GMAIL_LOGIN_HINT", "matsuno.estate@gmail.com")
+                os.environ.setdefault("GMAIL_LOGIN_HINT", personal_value("GMAIL_ESTATE_EMAIL"))
             service, email_addr = build_service_for_token(
                 tpath, open_browser=open_browser
             )
@@ -476,7 +477,7 @@ def resolve_partner_gmail_service(partner_emails, email_domains=None, prefer_sub
             print(
                 "是正: estate をフルスコープで再同意してください。\n"
                 "  cd ~/git-repos/215_kamiooya/C1_cursor/1b_Cursorマニュアル && \\\n"
-                "  GMAIL_LOGIN_HINT=matsuno.estate@gmail.com \\\n"
+                f"  GMAIL_LOGIN_HINT={personal_value('GMAIL_ESTATE_EMAIL')} \\\n"
                 "  ~/selenium_env/venv/bin/python -c \"from pathlib import Path; "
                 "from gmail_to_yoritoori import build_service_for_token, credentials_path; "
                 "build_service_for_token(Path('token_estate.json'), open_browser=True)\"",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import importlib
 import os
 import sys
 import unittest
@@ -31,8 +32,22 @@ def _args111(**kw):
 
 class ConfigTest(unittest.TestCase):
     def test_channel_ids(self):
-        self.assertEqual(quiet.REPORT_CHANNEL_ID, "C0C866FNU3C")
-        self.assertEqual(quiet.AI_HUB_CHANNEL_ID, "C0CA3M5SNNS")
+        import jarvis_personal_config as config
+        try:
+            with mock.patch.dict(os.environ, {
+                "SLACK_CHANNEL_REPORT": "report-test-channel",
+                "SLACK_CHANNEL_AI_HUB": "hub-test-channel",
+            }):
+                importlib.reload(quiet)
+                self.assertEqual(quiet.REPORT_CHANNEL_ID, "report-test-channel")
+                self.assertEqual(quiet.AI_HUB_CHANNEL_ID, "hub-test-channel")
+            with mock.patch.dict(os.environ, {}, clear=True), \
+                    mock.patch.object(config.Path, "read_text", side_effect=OSError):
+                importlib.reload(quiet)
+                self.assertEqual(quiet.REPORT_CHANNEL_ID, "")
+                self.assertEqual(quiet.AI_HUB_CHANNEL_ID, "")
+        finally:
+            importlib.reload(quiet)
 
     def test_clip_lines(self):
         self.assertEqual(quiet.clip_lines("a\n\nb"), "a\nb")
@@ -157,7 +172,7 @@ class HubThreadTest(unittest.TestCase):
         with redirect_stdout(buf):
             pr = quiet.post_hub_thread("x", agent="114", agent_label="114", day="d", dry_run=True)
         self.assertTrue(pr["ok"])
-        self.assertIn("C0CA3M5SNNS", buf.getvalue())
+        self.assertIn(f"#ai-hub({quiet.AI_HUB_CHANNEL_ID})", buf.getvalue())
 
 
 if __name__ == "__main__":

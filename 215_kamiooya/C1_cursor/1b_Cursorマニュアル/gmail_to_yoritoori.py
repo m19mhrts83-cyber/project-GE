@@ -60,6 +60,11 @@ except ImportError:
 # メール日付・表示・比較はすべて日本時間で統一（OSのタイムゾーンに依存しない）
 JST = ZoneInfo("Asia/Tokyo")
 
+_REPO_SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
+if str(_REPO_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_REPO_SCRIPTS))
+from jarvis_personal_config import personal_value
+
 import yaml
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -250,7 +255,7 @@ def build_service_for_token(
             f"📎 Gmail 再同意が必要: {token_path_for_account.name}\n"
             f"   必要スコープ: {', '.join(flow_scopes)}\n"
             f"   ブラウザが開いたら対象アカウントで許可してください"
-            f"（estate なら matsuno.estate@gmail.com）。\n"
+            f"（estate なら {personal_value('GMAIL_ESTATE_EMAIL')}）。\n"
             f"   一度フルスコープで同意すれば、以後は毎回聞かれません。",
             file=sys.stderr,
             flush=True,
@@ -786,9 +791,9 @@ def append_to_yoritoori(folder_path, partner_name, date_str, body, attachment_na
 
 # 自分発信（BCC 控えを「相手から返信」にしない）。scripts/is_self_email と同値
 _KNOWN_SELF_SENDERS = {
-    "matsuno.estate@gmail.com",
-    "admin@livingsupport-matsu.co.jp",
-    "m19m.hrts83@gmail.com",
+    value.strip().lower()
+    for key in ("GMAIL_ESTATE_EMAIL", "GMAIL_ADMIN_EMAIL", "JARVIS_M19M_ADDRESS")
+    if (value := personal_value(key))
 }
 
 
