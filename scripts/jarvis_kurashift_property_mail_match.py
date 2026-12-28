@@ -964,6 +964,7 @@ def _deal_row_from_message(
     status: str,
     auto_pass_reason: str | None = None,
     partner_meta: dict[str, Any] | None = None,
+    thread_id: str | None = None,
 ) -> dict[str, Any]:
     date_hdr = hm.get("date")
     try:
@@ -988,6 +989,11 @@ def _deal_row_from_message(
         "snippet": text[:500],
         "account": source,
     }
+    if thread_id:
+        # 返信を既存の案件へつなぐ手がかり（jarvis_kurashift_re_sibling_deals・2026-12-28）
+        sj["gmail_thread_id"] = str(thread_id)
+    if (hm.get("in-reply-to") or "").strip():
+        sj["in_reply_to"] = True
     message_id = (hm.get("message-id") or "").strip()
     if message_id and GROK_SUBJECT_PREFIX in (subject or ""):
         # 同じ調査が admin と estate の両方の箱に届く（gmail_id は箱ごとに違う）ので、見分けに使う
@@ -1135,6 +1141,7 @@ def fetch_account(
                 hits=hits,
                 status="viewing" if sc >= VIEWING_SCORE_MIN else "info",
                 partner_meta=pmeta,
+                thread_id=full.get("threadId"),
             )
         )
     if partner_hits:
@@ -1350,7 +1357,9 @@ def title_price_key(d: dict[str, Any]) -> str:
 
 
 def build_fingerprint_index(
-    sb: Any, tp_index: dict[str, list[tuple[datetime | None, str]]] | None = None
+    sb: Any,
+    tp_index: dict[str, list[tuple[datetime | None, str]]] | None = None,
+    all_deals: list[dict[str, Any]] | None = None,
 ) -> dict[str, str]:
     """既存 deals の property_fingerprint（未設定は算出）→ deal id。重複マージ済み敗者は除く。
 
@@ -1362,6 +1371,8 @@ def build_fingerprint_index(
 
     index: dict[str, str] = {}
     for d in fetch_all_deals(sb):
+        if all_deals is not None:
+            all_deals.append(d)
         sj = d.get("summary_json") if isinstance(d.get("summary_json"), dict) else {}
         if sj.get("duplicate_of"):
             continue
@@ -1438,6 +1449,58 @@ def later_mail_at(prev: Any, mail_at: Any) -> str:
     new = min(new, datetime.now(timezone.utc))
     old = parse(prev)
     return max(new, old).isoformat(timespec="seconds") if old else new.isoformat(timespec="seconds")
+
+
+def reply_link_target(
+    row: dict[str, Any], deals: list[dict[str, Any]], messages: list[dict[str, Any]]
+) -> tuple[str, str]:
+    """mail_grok 以外の行で、つなぐ先の既存案件（無ければ ("", "")）。判定は sibling_deals。"""
+    if row.get("source") == "mail_grok":
+        return "", ""
+    from jarvis_kurashift_re_sibling_deals import (
+        find_reply_link,
+        outbound_hosts_by_deal,
+        threads_by_deal,
+    )
+
+    return find_reply_link(
+        row, deals, outbound=outbound_hosts_by_deal(messages), threads=threads_by_deal(messages)
+    )
+
+
+def load_deal_messages(sb: Any) -> list[dict[str, Any]]:
+    """送受信の記録（宛先・スレッド）。読めない時は空（つなぐ判定は差出の手がかりだけで続ける）。"""
+    try:
+        return list(
+            sb.table("kurashift_re_deal_messages")
+            .select("deal_id, direction, to_email, thread_id")
+            .execute()
+            .data
+            or []
+        )
+    except Exception as e:
+        print(f"# deal_messages read FAIL {type(e).__name__}", file=sys.stderr)
+        return []
+
+
+def link_reply_to_deal(sb: Any, deal_id: str, how: str, row: dict[str, Any]) -> None:
+    """返信メールを新しい案件にせず、既存の案件へつなぐ（gmail_id を控え、履歴にメモを足す）。
+
+    status・判断・問合せの状態は変えない（見送りの行は見送りのまま）。
+    """
+    gid = str((row.get("summary_json") or {}).get("gmail_id") or "")
+    if gid:
+        record_duplicate_gmail(sb, deal_id, gid, row.get("source"), mail_at=row.get("first_seen_at"))
+    from jarvis_kurashift_deal_events import insert_deal_event
+
+    insert_deal_event(
+        sb,
+        deal_id=deal_id,
+        event_type="note",
+        summary=f"返信を取込（新しい案件にせずつないだ・{how}）: {str(row.get('title') or '')[:80]}",
+        actor="jarvis",
+        payload={"action": "reply_linked", "how": how, "gmail_id": gid, "source": row.get("source")},
+    )
 
 
 def record_duplicate_gmail(
@@ -2120,8 +2183,11 @@ def main() -> int:
     seen = existing_gmail_ids(sb, grok_own)
     twin_skipped = 0
     tp_index: dict[str, list[tuple[datetime | None, str]]] = {}
-    fp_index = build_fingerprint_index(sb, tp_index)
+    all_deals: list[dict[str, Any]] = []
+    fp_index = build_fingerprint_index(sb, tp_index, all_deals)
+    deal_messages = load_deal_messages(sb)
     fp_skipped = 0
+    reply_linked = 0
     inserted = 0
     import_read = 0
     for c in grok_rows_first(uniq):
@@ -2152,6 +2218,22 @@ def main() -> int:
                     print(f"# duplicate_gmail record FAIL {type(e).__name__}: {e}")
                 seen.add(gid)
             fp_skipped += 1
+            continue
+        link_id, how = reply_link_target(c, all_deals, deal_messages)
+        if link_id:
+            # 業者の返信（同じスレッド、または同じ業者・値段・地名の Re:）は既存の案件へつなぐ（2026-12-28）
+            c = stamp_row_gmail_read_on_import(c)
+            if (c.get("summary_json") or {}).get("gmail_read_at"):
+                import_read += 1
+            try:
+                link_reply_to_deal(sb, link_id, how, c)
+            except Exception as e:
+                print(f"# reply_link record FAIL {type(e).__name__}: {e}")
+            if gid:
+                seen.add(gid)
+            if fp:
+                fp_index.setdefault(fp, link_id)
+            reply_linked += 1
             continue
         if fp:
             c = {**c, "property_fingerprint": fp}
@@ -2272,6 +2354,7 @@ def main() -> int:
         f"{uketsuke_pass.get('passed_siblings', 0)} "
         f"skipped_existing={len(uniq) + len(uniq_pass) - inserted - auto_inserted} "
         f"fingerprint_dup_skipped={fp_skipped} "
+        f"reply_linked={reply_linked} "
         f"promoted_to_viewing={promoted}"
     )
     print(
@@ -2283,6 +2366,7 @@ def main() -> int:
                 "auto_pass_inserted": auto_inserted,
                 "auto_pass_marked_read": auto_read,
                 "fingerprint_dup_skipped": fp_skipped,
+                "reply_linked": reply_linked,
                 "promoted": promoted,
             },
             ensure_ascii=False,
