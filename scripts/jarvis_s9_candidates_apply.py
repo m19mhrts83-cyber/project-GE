@@ -35,7 +35,7 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from jarvis_bucho_bridge_lib import STATE_DIR, folder, list_queue_files  # noqa: E402
+from jarvis_bucho_bridge_lib import STATE_DIR, folder, is_stale_request, list_queue_files  # noqa: E402
 import jarvis_s9_slack_blocks as s9blocks  # noqa: E402
 import jarvis_slack_signal as sig  # noqa: E402
 import jarvis_grok_candidates_snapshot as snap  # noqa: E402
@@ -289,11 +289,15 @@ def main() -> int:
     dups = 0
     upgraded: list[str] = []
     files_done: list[Path] = []
+    stale: list[str] = []
     snap_items: list[dict[str, Any]] = []
     now_utc = datetime.now(ZoneInfo("UTC"))
     for p in list_queue_files(inbox):
         meta, body = parse_frontmatter(p.read_text(encoding="utf-8", errors="replace"))
         if (meta.get("action") or "").strip() != ACTION:
+            continue
+        if is_stale_request(p):  # 古い候補は台帳へ入れない（ファイルは残して人が見る）
+            stale.append(p.name)
             continue
         md_date = (meta.get("date") or p.name[:10]).strip()
         for c in parse_candidates(body):
@@ -326,7 +330,7 @@ def main() -> int:
     res: dict[str, Any] = {"files": [f.name for f in files_done], "add": [r["name"] for r in clean], "dups": dups,
                            "consult": [(r["name"], why) for r, why, _ in consult],
                            "dropped": [(r["name"], why) for r, why in dropped],
-                           "upgraded": upgraded}
+                           "upgraded": upgraded, "stale": stale}
     if args.apply and upgraded:
         ml.save_list(data)  # merge_append より先に保存（merge_append は読み直す）
     merged = None
