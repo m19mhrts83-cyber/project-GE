@@ -70,5 +70,22 @@ test('実売買と物差しの差は、R4の前で実売買が0件の時だけ�
   [diff(),trades({current_stage:'R1'})],
  ]) assert.equal(card(rows).state,'unconnected');
  assert.equal(card([diff({value:-1.5}),trades()]).value,'-1.5ポイント');
- assert.equal(valueBefore(row('rule_breaks',{value:null}),[trades()]),null);
+ assert.equal(valueBefore(row('surplus',{value:null}),[trades()]),null);
+});
+
+test('損切りの線を破った回数は、実売買が始まる前だけ「段階前」。0件とも🟢とも出さない（アイテム589）',()=>{
+ const breaks=o=>row('rule_breaks',{stage:'R4',value:null,unit:'件',goal:0,signal:'none',observed_at:null,...o});
+ const trades=o=>row('live_trades',{stage:'R4',value:0,unit:'件',goal:null,signal:'none',is_gate:false,...o});
+ const card=rows=>valueCards(rows).find(c=>c.id==='value_rule_breaks');
+ const c=card([breaks(),trades()]);
+ assert.equal(c.state,'before');assert.equal(c.value,'開始前（R4から）');assert.equal(c.num,null);assert.equal(kpiSignal(c),'none');
+ assert.match(c.detail,/損切りの線の記録/);assert.ok(c.detail.length<=70);
+ assert.equal(c.target,'合格線 0件');assert.equal(freshFlag(c),null);
+ for(const rows of [
+  [breaks({current_stage:'R4'}),trades({current_stage:'R4'})],
+  [breaks(),trades({value:1})],[breaks(),trades({value:null})],[breaks(),trades({signal:'red'})],[breaks()],
+ ]){assert.equal(card(rows).state,'unconnected');assert.equal(card(rows).value,'元なし');}
+ // 実測が入ったら、段に関係なくその値と色を出す
+ assert.equal(card([breaks({value:0,signal:'green'}),trades()]).value,'0件');
+ assert.equal(card([breaks({value:1,signal:'red'}),trades()]).state,'behind');
 });
