@@ -221,4 +221,57 @@ const agg2 = aggregateZaimToMq(
 assert(agg2.heuristicRealestateCount === 1, "reason heuristic count");
 assert(agg2.reasonCounts.heuristic_realestate === 1, "reasonCounts");
 
+// 立替の戻り（費目キャッシュバックの入金）は、不動産の口座に入っても売上に入れない
+{
+  const cashback = {
+    category: "0.4キャッシュバック",
+    subcategory: "-",
+    entity: "personal",
+    kind: "other_income",
+    txn_date: "2026-04-10",
+    income_jpy: 1000,
+    expense_jpy: 0,
+    to_account: "★MUFG(アパート経営)",
+  };
+  const r = resolveMapDetailed(maps, cashback);
+  assert(r.reason === "reimbursement_exclude", "cashback reason");
+  assert(r.map?.mq_element === "exclude", "cashback excluded");
+  // 承認済みの割当が広く当たっていても、先に外れる
+  const broad: MqAccountMapRow = {
+    business_line: "realestate",
+    category_match: "",
+    subcategory_match: "",
+    entity_match: "",
+    mq_element: "pq",
+    combine_treatment: "include",
+    priority: 1,
+    approved: true,
+  };
+  assert(
+    resolveMapDetailed([broad], cashback).reason === "reimbursement_exclude",
+    "cashback beats broad map"
+  );
+  const rent = {
+    category: "19.1 家賃収入(個人)",
+    subcategory: "-",
+    entity: "personal",
+    kind: "rent_income",
+    txn_date: "2026-04-10",
+    income_jpy: 5000,
+    expense_jpy: 0,
+    to_account: "★MUFG(アパート経営)",
+  };
+  const ag = aggregateZaimToMq([cashback, rent], maps, { year: 2026 });
+  assert(ag.buckets.length === 1, "cashback leaves no bucket of its own");
+  assert(ag.buckets[0].pq === 5000, `pq only rent ${ag.buckets[0].pq}`);
+  assert(ag.buckets[0].cash_in === 5000, "cash_in only rent");
+  assert(ag.reasonCounts.reimbursement_exclude === 1, "cashback counted");
+  // 同じ費目でも出金（支出側）には効かない
+  const outgo = { ...cashback, income_jpy: 0, expense_jpy: 300 };
+  assert(
+    resolveMapDetailed([], outgo).reason !== "reimbursement_exclude",
+    "expense side not excluded"
+  );
+}
+
 console.log("mqZaimMap.selftest: ok");

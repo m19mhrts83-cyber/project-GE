@@ -40,6 +40,7 @@ export type FinanceTxnLite = {
 };
 
 export type MapResolveReason =
+  | "reimbursement_exclude"
   | "account_map"
   | "kind_rent_income"
   | "heuristic_realestate"
@@ -81,6 +82,19 @@ const RE_TEXT_HINTS = [
   "キャラメル",
   "LEAF",
 ];
+
+/**
+ * 立替の戻り（飲み会などを立て替えた分の入金）の費目。売上ではないので MQ の売上に入れない。
+ * config/finance_entity_map.yaml の category_rules「キャッシュバック」と同じ語にそろえる。
+ * 口座・金額・取引IDは見ない（どの口座に入っても同じ扱い）。
+ */
+const REIMBURSEMENT_CATEGORY_HINTS = ["キャッシュバック"];
+
+function isReimbursementIncome(txn: FinanceTxnLite): boolean {
+  if (yen(txn.income_jpy) <= 0) return false;
+  const cat = txn.category || "";
+  return REIMBURSEMENT_CATEGORY_HINTS.some((h) => cat.includes(h));
+}
 
 function blobOf(txn: FinanceTxnLite): string {
   return [
@@ -146,6 +160,25 @@ export function resolveMapDetailed(
   const cat = txn.category || "";
   const sub = txn.subcategory || "";
   const ent = txn.entity || "";
+
+  // 立替の戻りは、承認済みの割当や口座のヒューリスティックより先に売上から外す
+  if (isReimbursementIncome(txn)) {
+    return {
+      map: {
+        business_line: "realestate",
+        category_match: "",
+        subcategory_match: "",
+        entity_match: "",
+        mq_element: "exclude",
+        combine_treatment: "exclude_on_combined",
+        priority: 0,
+        approved: true,
+        note: "reimbursement_exclude",
+      },
+      reason: "reimbursement_exclude",
+    };
+  }
+
   const sorted = [...maps]
     .filter((m) => m.approved)
     .sort(
@@ -257,6 +290,7 @@ export function aggregateZaimToMq(
   let loanMixedWarn = false;
   let heuristicRealestateCount = 0;
   const reasonCounts: MapReasonCounts = {
+    reimbursement_exclude: 0,
     account_map: 0,
     kind_rent_income: 0,
     heuristic_realestate: 0,
@@ -329,6 +363,8 @@ export function aggregateZaimToMq(
     }
 
     reasonCounts[reason] += 1;
+    // 立替の戻りは売上・現金のどこにも載せない（空の月バケットも作らない）
+    if (reason === "reimbursement_exclude") continue;
     if (reason === "heuristic_realestate") heuristicRealestateCount += 1;
 
     const b = getBucket(hit.business_line, ent, month);
