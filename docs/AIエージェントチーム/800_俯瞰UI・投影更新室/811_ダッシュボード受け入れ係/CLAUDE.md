@@ -76,10 +76,15 @@ python3 -m unittest scripts/tests/test_dashboard_acceptance_811.py
 
 - 食い違いは **failed**（終了コード1）、読めない所は **partial**（OK にしない）。
 - 停止: `JARVIS_DASHBOARD_TRIAL_811_DISABLE=1`。`--apply`・`--post` は無い。
-- 30分の配備待ちの猶予は仮置き。
+- 画面の変更が本番に出ていない時は、main の画面の最新コミットに付いた commit status（`Vercel – jarvis-dashboard`）で分ける（読むだけ）:
+  - failure／error → **failed**（`rate limited` は「Vercel の配備回数の上限で止まった」と出す）
+  - pending → 60分までは待ち（unknown）、超えたら **failed**
+  - status が読めない → 30分までは unknown。30分を超えたら、本番に無いことは確かなので mismatch
+- 仮置きの値: 配備待ちの猶予30分（`DEPLOY_GRACE_MIN`）、pending を待つ上限60分（`PENDING_LIMIT_MIN`）。
 
 ## 7. 改善ログ
 
 | 日付 | 変更 |
 |---|---|
 | 2026-12-27 | 読むだけの試運転 `jarvis_dashboard_acceptance_811.py` とテストを追加。flow.json を実物で埋め直し（Q1〜Q6 未決） |
+| 2026-12-29 | n02 が配備の失敗（回数の上限）を「配備待ち」と取り違えたのを修正。Vercel の commit status を読んで分ける |

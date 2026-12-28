@@ -9,7 +9,8 @@
 
 見るもの（ログインしない・画面そのものは開かない）:
   (1) 本番の Jarvis ダッシュボードが配備しているコミット（GitHub の deployments を読むだけ）。
-      apps/jarvis-dashboard を最後に変えた main のコミットが入っていなければ「配備が古い」
+      apps/jarvis-dashboard を最後に変えた main のコミットが入っていなければ、そのコミットに Vercel が付けた
+      commit status を読み、「配備の失敗（回数の上限を含む）」「配備待ち」「配備が古い」を分ける
   (2) その配備コミットの画面用データ（data/agentTeam.json・data/agentFlows/）と、
       main の正本（agents_registry.yaml・各社員の flow.json）の突き合わせ
 見ないもの: 描かれた画面の数字・見た目（ログインが要る。flow.json の未決）、Supabase の投影（814 が鮮度を見る）。
@@ -45,10 +46,12 @@ TEAM_JSON = f"{APP}/data/agentTeam.json"
 FLOWS_DIR = f"{APP}/data/agentFlows"
 ENVIRONMENT = "Production – jarvis-dashboard"  # Vercel が GitHub に書く環境名（– は en dash）
 CANON_REF = "origin/main"
+STATUS_CONTEXT = "Vercel – jarvis-dashboard"  # Vercel がコミットに付ける status の名前（– は en dash）
 DEPLOY_GRACE_MIN = 30  # main に入ってからこの分数までは「配備待ち」（仮置き）
+PENDING_LIMIT_MIN = 60  # Vercel が pending のままでも、この分数を超えたら待ちにせず failed（仮置き）
 ACTORS = ("人", "AI", "プログラム", "外部サービス", "未確認")
 
-OK, MISMATCH, UNKNOWN = "ok", "mismatch", "unknown"
+OK, MISMATCH, UNKNOWN, FAILED = "ok", "mismatch", "unknown", "failed"
 
 
 class Repo:
@@ -110,8 +113,39 @@ class Repo:
             return None, "配備の返りが読めない"
         return None, "成功した本番配備が見つからない"
 
+    def deploy_status(self, sha: str) -> tuple[Optional[str], str]:
+        """そのコミットに Vercel が付けた status の (state, description)。GitHub を GET で読むだけ。"""
+        out = self._run("gh", "api", f"repos/{{owner}}/{{repo}}/commits/{sha}/status?per_page=100")
+        if out is None:
+            return None, "gh で commit status が読めない"
+        try:
+            for s in json.loads(out)["statuses"]:
+                if s["context"] == STATUS_CONTEXT:
+                    return str(s["state"]), str(s.get("description") or "")
+        except (ValueError, KeyError, TypeError):
+            return None, "commit status の返りが読めない"
+        return None, "Vercel の commit status がまだ無い"
+
 
 # ---------- n02 本番の配備 ----------
+def judge_undeployed(sha: str, age_min: float, state: Optional[str], desc: str) -> tuple[str, str]:
+    """画面の変更が本番に出ていない時に、失敗・待ち・未確認・配備が古い を分ける。"""
+    if state in ("failure", "error"):
+        why = "Vercel の配備回数の上限で止まった" if "rate limited" in desc.lower() else "Vercel の配備が失敗した"
+        return FAILED, f"{why}（main {sha[:9]}・Vercel の表示: {desc or '説明なし'}）"
+    if state == "pending":
+        if age_min <= PENDING_LIMIT_MIN:
+            return UNKNOWN, f"画面の変更が配備待ち（main に入って約{age_min:.0f}分）"
+        return FAILED, f"Vercel の配備が終わらない（main {sha[:9]}・pending のまま約{age_min:.0f}分）"
+    if age_min > DEPLOY_GRACE_MIN:
+        # status が読めなくても、本番に入っていないことは配備コミットから分かっている
+        note = f"・status は未確認: {desc}" if state is None else ""
+        return MISMATCH, f"画面の変更が本番に出ていない（main {sha[:9]}・約{age_min / 60:.1f}時間前{note}）"
+    if state is None:
+        return UNKNOWN, f"画面の変更が本番に無く、配備の状態も読めない（{desc}・main に入って約{age_min:.0f}分）"
+    return UNKNOWN, f"画面の変更が配備待ち（main に入って約{age_min:.0f}分）"
+
+
 def step_deploy(repo: Any, now: datetime, remote: bool) -> dict[str, Any]:
     base = {"step": "n02", "state": "executed", "deployed_sha": None, "problems": []}
     if not remote:
@@ -127,11 +161,9 @@ def step_deploy(repo: Any, now: datetime, remote: bool) -> dict[str, Any]:
     res = {**base, "deployed_sha": sha, "app_last_commit": last[0], "verdict": OK}
     if not contains:
         age_min = (now - last[1]).total_seconds() / 60
-        if age_min <= DEPLOY_GRACE_MIN:
-            res.update(verdict=UNKNOWN, problems=[f"画面の変更が配備待ち（main に入って約{age_min:.0f}分）"])
-        else:
-            res.update(verdict=MISMATCH, problems=[
-                f"画面の変更が本番に出ていない（main {last[0][:9]}・約{age_min / 60:.0f}時間前）"])
+        state, desc = repo.deploy_status(last[0])
+        verdict, problem = judge_undeployed(last[0], age_min, state, desc)
+        res.update(deploy_state=state, verdict=verdict, problems=[problem])
     return res
 
 
@@ -229,7 +261,7 @@ def step_compare(repo: Any, deployed_sha: Optional[str]) -> dict[str, Any]:
 # ---------- 判定と記録 ----------
 def judge(steps: list[dict[str, Any]]) -> str:
     verdicts = [s["verdict"] for s in steps if "verdict" in s]
-    if MISMATCH in verdicts:
+    if MISMATCH in verdicts or FAILED in verdicts:
         return "failed"
     return "partial" if UNKNOWN in verdicts else "ok"
 
@@ -245,6 +277,9 @@ class SampleRepo:
 
     def production_sha(self):
         return "a" * 40, "ok(sample)"
+
+    def deploy_status(self, sha):
+        return "success", "sample"
 
     def last_commit(self, ref, path):
         return "b" * 40, self.now - timedelta(hours=3)
@@ -284,7 +319,7 @@ def run_trial(repo: Any, now: datetime, env: dict[str, str], *, sample: bool = F
     steps += [n02, n03, n04]
     status = judge(steps)
     problems = [p for s in (n02, n03, n04) for p in s["problems"]]
-    mismatches = len(n04["mismatches"]) + (1 if n02["verdict"] == MISMATCH else 0)
+    mismatches = len(n04["mismatches"]) + (1 if n02["verdict"] in (MISMATCH, FAILED) else 0)
     steps += [
         {"step": "n05", "state": "not_run", "reason": "食い違いが誤りか仕様変更かは人が見る",
          "needed": mismatches > 0},
