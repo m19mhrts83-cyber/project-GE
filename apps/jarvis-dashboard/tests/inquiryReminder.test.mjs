@@ -52,7 +52,7 @@ function fakeDb(deal, row, { failTriageRecord = false, failDealRecord = false } 
 }
 function moduleWith(send) {
   return load('inquiryReminder.ts', { '@/data/inquiryReminderPolicy.json': { default: policy },
-    '@/lib/gmail/sendFromEnv': { sendGmailViaEnv: send } });
+    '@/lib/gmail/sendFromEnv': { sendGmailViaEnv: send, preflightReminderDraft: async () => {} } });
 }
 
 test('individual approval sends once and records both ledgers, retaining other summary fields', async () => {
@@ -113,8 +113,9 @@ test('timeout or sent-record failure stays reserved and never retries', async ()
   }
 });
 
-function gmailModule({ changedThread = false, changedDraft = false } = {}) {
-  const raw = Buffer.from('Sample immutable draft');
+function gmailModule({ changedThread = false, changedDraft = false, missingArchive = false } = {}) {
+  const archive = load("gmail/archiveBcc.ts", {});
+  const raw = Buffer.from(`To: recipient@example.invalid\r\n${missingArchive ? "" : `Bcc: ${archive.ARCHIVE_BCC}\r\n`}\r\nSample immutable draft`);
   const calls = [];
   const gmail = { users: {
     getProfile: async () => ({ data: { emailAddress: 'self@example.invalid' } }),
@@ -126,6 +127,7 @@ function gmailModule({ changedThread = false, changedDraft = false } = {}) {
   } };
   const m = load('gmail/sendFromEnv.ts', {
     crypto,
+    '@/lib/gmail/archiveBcc': archive,
     '@/lib/gmail/clientFromEnv': { hasOwnGmailToken: () => true, gmailClientFromEnv: () => ({ ok: true, gmail }) },
     '@/lib/gmail/blockedRecipient': { assertSendableRecipients: () => {} },
     '@/lib/materialFileSearch': { buildMimeMessage: () => { throw Error('must not compose'); } },
@@ -149,4 +151,44 @@ test('Gmail draft edits and replies arriving before polling block send', async (
     await assert.rejects(m.sendGmailViaEnv(opts), /reminder_(thread|draft)_changed/);
     assert.equal(calls.length, 0);
   }
+});
+
+
+test('Gmail saved draft without archive is never sent', async () => {
+  const { m, opts, calls } = gmailModule({ missingArchive: true });
+  await assert.rejects(m.sendGmailViaEnv(opts), /archive_bcc_missing/);
+  assert.equal(calls.length, 0);
+});
+
+test('missing archive stops before either sending reservation', async () => {
+  const { row, deal } = fixture();
+  const db = fakeDb(deal, row);
+  let sends = 0;
+  const m = load('inquiryReminder.ts', { '@/data/inquiryReminderPolicy.json': { default: policy },
+    '@/lib/gmail/sendFromEnv': { sendGmailViaEnv: async () => { sends++; },
+      preflightReminderDraft: async () => { throw Error('archive_bcc_missing'); } } });
+  const result = await m.applyInquiryReminder(db, row, {});
+  assert.match(result.message, /控えが無いので作り直し/);
+  assert.equal(db.writes.length, 0);
+  assert.equal(sends, 0);
+});
+
+test('preflight rejects changed hash or thread before reservations', async () => {
+  const { m, opts } = gmailModule();
+  await m.preflightReminderDraft('estate', opts.reminderDraft.id, opts.reminderDraft.sha256, opts.threadId);
+  await assert.rejects(m.preflightReminderDraft('estate', opts.reminderDraft.id, 'wrong-hash', opts.threadId), /reminder_draft_changed/);
+  await assert.rejects(m.preflightReminderDraft('estate', opts.reminderDraft.id, opts.reminderDraft.sha256, 'wrong-thread'), /reminder_draft_changed/);
+});
+
+test('changed hash reports repair or manual editing with triage ID and no reservation', async () => {
+  const { row, deal } = fixture();
+  const db = fakeDb(deal, row);
+  const m = load('inquiryReminder.ts', { '@/data/inquiryReminderPolicy.json': { default: policy },
+    '@/lib/gmail/sendFromEnv': { sendGmailViaEnv: async () => { throw Error('must not send'); },
+      preflightReminderDraft: async () => { throw Error('reminder_draft_changed'); } } });
+  const result = await m.applyInquiryReminder(db, row, {});
+  assert.match(result.message, /修復途中または人による編集/);
+  assert.match(result.message, /担当へ/);
+  assert.ok(result.message.includes(row.id));
+  assert.equal(db.writes.length, 0);
 });

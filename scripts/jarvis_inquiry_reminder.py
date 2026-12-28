@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+from jarvis_mail_archive import apply_archive_bcc
+
 import argparse
 import base64
 import hashlib
@@ -349,6 +351,9 @@ def create_draft(sb: Any, deal: dict, cfg: dict) -> bool:
         stage = "gmail_auth"
         account = inquiry.account_for_deal_with_sb(sb, deal)
         svc = inquiry.gmail_for_account(account)
+        sender = svc.users().getProfile(userId="me").execute().get("emailAddress", "").strip()
+        if not sender:
+            raise Skip("sender_profile_empty")
         stage = "read_thread"
         context = reply_context(svc, thread_id, first_reminder=True)
         if replied_elsewhere(svc, context, timestamp(inquiry.inquiry_fields(deal)["inquiry_sent_at"]), thread_id, deal):
@@ -368,6 +373,7 @@ def create_draft(sb: Any, deal: dict, cfg: dict) -> bool:
         msg = MIMEText(cfg["body"], _charset="utf-8")
         msg["To"], msg["Subject"] = context["to"], context["subject"]
         msg["In-Reply-To"], msg["References"] = context["in_reply_to"], context["references"]
+        apply_archive_bcc(msg, sender) if account == "estate" else False
         raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
         stage = "gmail_draft_create"
         draft = svc.users().drafts().create(userId="me", body={"message": {"threadId": thread_id, "raw": raw}}).execute()
@@ -551,6 +557,73 @@ def run(sb: Any, *, apply: bool = False) -> dict:
     return out
 
 
+def repair_content_hash(raw: bytes) -> str:
+    """控え修復の内容の印。Gmailの管理ヘッダ・改行・折返しに依存しない。"""
+    from email.utils import getaddresses
+    parsed = BytesParser(policy=email_policy.clone(refold_source="none")).parsebytes(raw)
+    normalize = lambda value: " ".join(str(value or "").split())
+    fields = {}
+    for name in ("To", "Cc", "Bcc"):
+        fields[name] = sorted((normalize(label), addr.casefold()) for label, addr in
+                              getaddresses([str(x) for x in parsed.get_all(name, [])]))
+    for name in ("Subject", "In-Reply-To", "References"):
+        fields[name] = [normalize(x) for x in parsed.get_all(name, [])]
+    body = parsed.get_body(preferencelist=("plain",)) if parsed.is_multipart() else parsed
+    fields["body"] = normalize(body.get_content() if body else "")
+    return hashlib.sha256(json.dumps(fields, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def repair_archive_draft(sb: Any, tid: str, *, apply: bool = False) -> dict:
+    """ready下書きの控えだけ修復。同じtriage IDを維持し、送信はしない。"""
+    row = sb.table("triage_items").select("*").eq("id", tid).single().execute().data
+    meta = (row.get("payload") or {}).get(KEY) or {}
+    if meta.get("state") != "ready" or row.get("status") != "pending" or meta.get("account") != "estate":
+        raise ValueError("repair_requires_estate_ready_pending")
+    deal = inquiry.get_deal(sb, meta["deal_id"])
+    follow = (deal.get("summary_json") or {}).get(KEY) or {}
+    if follow.get("state") != "ready" or follow.get("draft_id") != meta["draft_id"] or follow.get("sent_at"):
+        raise ValueError("repair_deal_not_ready")
+    svc = inquiry.gmail_for_account("estate")
+    sender = svc.users().getProfile(userId="me").execute().get("emailAddress", "").strip()
+    if not sender:
+        raise ValueError("sender_profile_empty")
+    stored = svc.users().drafts().get(userId="me", id=meta["draft_id"], format="raw").execute()["message"]
+    raw = stored["raw"]
+    original = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
+    actual_hash = hashlib.sha256(original).hexdigest()
+    recovering = repair_content_hash(original) == meta.get("repair_expected_content_sha256")
+    if stored.get("threadId") != meta["thread_id"] or (actual_hash != meta["draft_sha256"] and not recovering):
+        raise ValueError("repair_draft_changed")
+    parsed = BytesParser(policy=email_policy.clone(refold_source="none")).parsebytes(original)
+    changed = apply_archive_bcc(parsed, sender)
+    if not apply or (not changed and not recovering):
+        return {"needs_repair": changed or recovering, "applied": False}
+
+    def save_payload(value, expected):
+        result = (sb.table("triage_items").update({"payload": value}).eq("id", tid).eq("status", "pending")
+                  .filter("payload", "eq", json.dumps(expected, ensure_ascii=False)).execute())
+        if not result.data:
+            raise ValueError("repair_record_conflict: 下書きを照合してください")
+
+    expected_payload = row["payload"]
+    if changed:
+        repaired_bytes = parsed.as_bytes()
+        # Gmail更新より先に修復予定ハッシュをCAS記録。記録失敗ならGmailに書かない。
+        meta = {**meta, "repair_expected_content_sha256": repair_content_hash(repaired_bytes)}
+        intent = {**row["payload"], KEY: meta}
+        save_payload(intent, expected_payload)
+        expected_payload = intent
+        encoded = base64.urlsafe_b64encode(repaired_bytes).decode()
+        svc.users().drafts().update(userId="me", id=meta["draft_id"], body={"message": {"threadId": meta["thread_id"], "raw": encoded}}).execute()
+    verified = verify_draft(svc, meta["draft_id"], meta["thread_id"], meta, {"body": meta["body"]})
+    if repair_content_hash(verified) != meta["repair_expected_content_sha256"]:
+        raise ValueError("repair_draft_changed")
+    cleaned = {k: v for k, v in meta.items() if k != "repair_expected_content_sha256"}
+    payload = {**row["payload"], KEY: {**cleaned, "draft_sha256": hashlib.sha256(verified).hexdigest()}}
+    save_payload(payload, expected_payload)
+    return {"applied": True, "requires_approval": True}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     mode = ap.add_mutually_exclusive_group()
@@ -558,7 +631,11 @@ def main() -> int:
     mode.add_argument("--apply", action="store_true")
     ap.add_argument("--reconcile", action="store_true",
                     help="照合で止まった予約（creating）を Gmail の下書きと突き合わせる。--apply の時だけ記録")
+    ap.add_argument("--repair-archive-draft", metavar="TRIAGE_ID", help="readyの控え不足だけ修復。既定は読取、--applyで同じ下書きとハッシュを更新し再了承待ち")
     args = ap.parse_args()
+    if args.repair_archive_draft:
+        print(json.dumps(repair_archive_draft(inquiry.sb_client(), args.repair_archive_draft, apply=args.apply)))
+        return 0
     if args.reconcile:
         out = reconcile(inquiry.sb_client(), apply=args.apply)
         print(json.dumps(out, ensure_ascii=False))

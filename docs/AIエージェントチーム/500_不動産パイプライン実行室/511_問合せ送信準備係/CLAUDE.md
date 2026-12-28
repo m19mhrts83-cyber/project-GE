@@ -105,3 +105,5 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 - Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）と KURASHIFT の表・Mac の job worker（`scripts/jarvis_kurashift_job_worker.py`）
 - Slack アプリ（Bot とボタンの受け口）と `apps/jarvis-dashboard`
 - GHA の定時: `.github/workflows/inquiry-reminder-daily.yml`（毎朝 08:10・下書きまで）
+
+- 催促ready下書きの控え修復（同じtriage ID・再確認・DB記録失敗時の再実行）は[メール控え経路](../../../メール送信_控えの経路_20261228.md)を参照。修復CLIは送信しない。

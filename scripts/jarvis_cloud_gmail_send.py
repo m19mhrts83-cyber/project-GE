@@ -46,6 +46,8 @@ from email.utils import formataddr, getaddresses
 from pathlib import Path
 from typing import Any
 
+from jarvis_mail_archive import apply_archive_bcc, assert_archive_bcc
+
 REPO = Path(__file__).resolve().parents[1]
 MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
 CRED_DIR = REPO / ".credentials"
@@ -265,13 +267,14 @@ def encode_addresses(to: str) -> str:
     return ", ".join(formataddr((n, a), charset="utf-8") for n, a in pairs) if pairs else to
 
 
-def build_raw(to: str, subject: str, body: str, *, in_reply_to: str = "", references: str = "") -> str:
+def build_raw(to: str, subject: str, body: str, *, in_reply_to: str = "", references: str = "", sender: str = "") -> str:
     msg = MIMEText(body, _charset="utf-8")
     msg["to"] = encode_addresses(to)
     msg["subject"] = Header(subject, "utf-8") if not subject.isascii() else subject
     if in_reply_to:
         msg["In-Reply-To"] = in_reply_to
         msg["References"] = references or in_reply_to
+    apply_archive_bcc(msg, sender) if next((a.lower() for _, a in getaddresses([sender]) if a), "") == "matsuno.estate@gmail.com" else False
     return base64.urlsafe_b64encode(msg.as_bytes()).decode()
 
 
@@ -294,7 +297,7 @@ def create_reply_draft(
     blocked = blocked_recipients(to)
     if blocked:
         raise SystemExit(f"送信禁止宛先です（noreply／自動通知）。下書きも作りません: {blocked[0]}")
-    raw = build_raw(to, subject, body, in_reply_to=in_reply_to, references=references)
+    raw = build_raw(to, subject, body, in_reply_to=in_reply_to, references=references, sender=sender)
     message: dict[str, Any] = {"raw": raw}
     if thread_id:
         message["threadId"] = thread_id
@@ -323,10 +326,21 @@ def send_existing_draft(service, *, draft_id: str, sender: str, confirm: bool, d
     blocked = blocked_recipients(", ".join(x for x in (to, h.get("cc", ""), h.get("bcc", "")) if x))
     if blocked:
         raise SystemExit(f"送信禁止宛先です（noreply／自動通知）: {blocked[0]}")
+    from email.message import Message
+    headers = Message()
+    for name in ("to", "cc", "bcc"):
+        if h.get(name):
+            headers[name] = h[name]
+    try:
+        assert_archive_bcc(headers, sender) if next((a.lower() for _, a in getaddresses([sender]) if a), "") == "matsuno.estate@gmail.com" else None
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     info = {"draft_id": draft_id, "to": to, "subject": h.get("subject") or "", "threadId": m.get("threadId") or ""}
     print(
         "===== 下書きの送信プレビュー（まだ送っていません）=====\n"
         f"From: {sender}\nTo: {to}\nSubject: {info['subject']}\nthreadId: {info['threadId'] or '（新規）'}\n"
+        f"Cc: {h.get('cc', '')}\n"
+        f"Bcc: {h.get('bcc', '')}\n"
         f"snippet: {m.get('snippet') or ''}\n"
         f"開く: {draft_link(sender, m.get('id') or '')}\n"
         "===== ここまで =====\n"
@@ -339,10 +353,13 @@ def send_existing_draft(service, *, draft_id: str, sender: str, confirm: bool, d
 
 
 def preview_block(to: str, subject: str, body: str, *, sender: str, thread: str) -> str:
+    from email import message_from_bytes
+    bcc = message_from_bytes(base64.urlsafe_b64decode(build_raw(to, subject, body, sender=sender))).get("Bcc", "")
     return (
         "===== 送信プレビュー（まだ送っていません）=====\n"
         f"From: {sender}\n"
         f"To: {to}\n"
+        f"Bcc: {bcc}\n"
         f"Subject: {subject}\n"
         f"threadId: {thread or '（新規）'}\n"
         "----- 本文 -----\n"
@@ -360,11 +377,13 @@ def send_mail(
     body: str,
     thread_id: str | None,
     dry_run: bool,
+    sender: str = "",
 ) -> dict[str, Any]:
     blocked = blocked_recipients(to)
     if blocked:
         raise SystemExit(f"送信禁止宛先です（noreply／自動通知）。needs_review として人が確認してください: {blocked[0]}")
-    payload: dict[str, Any] = {"raw": build_raw(to, subject, body)}
+    sender = sender or service.users().getProfile(userId="me").execute().get("emailAddress", "")
+    payload: dict[str, Any] = {"raw": build_raw(to, subject, body, sender=sender)}
     if thread_id:
         payload["threadId"] = thread_id
     if dry_run:
@@ -502,7 +521,7 @@ def main(argv: list[str] | None = None) -> int:
     if not do_send:
         print("# mode: preview/dry-run（未送信）", file=sys.stderr)
         if args.dry_run:
-            print(json.dumps(send_mail(service, to=to, subject=subject, body=body, thread_id=thread_id or None, dry_run=True), ensure_ascii=False))
+            print(json.dumps(send_mail(service, to=to, subject=subject, body=body, thread_id=thread_id or None, dry_run=True, sender=sender), ensure_ascii=False))
         return 0
 
     result = send_mail(
@@ -512,6 +531,7 @@ def main(argv: list[str] | None = None) -> int:
         body=body,
         thread_id=thread_id or None,
         dry_run=False,
+        sender=sender,
     )
     print(json.dumps({"ok": True, **result}, ensure_ascii=False))
     print("# sent", file=sys.stderr)

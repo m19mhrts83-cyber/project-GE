@@ -13,6 +13,8 @@
 """
 from __future__ import annotations
 
+from jarvis_mail_archive import apply_archive_bcc
+
 import argparse
 import base64
 import json
@@ -672,9 +674,13 @@ def send_inquiry(
 
     try:
         svc = gmail_for_account(from_acct)
+        sender = svc.users().getProfile(userId="me").execute().get("emailAddress", "").strip()
+        if not sender:
+            raise RuntimeError("sender_profile_empty: 差出人を確認できないため送信しません")
         msg = MIMEText(body, _charset="utf-8")
         msg["to"] = to_email
         msg["subject"] = subject
+        apply_archive_bcc(msg, sender) if from_acct == "estate" else False
         raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
         sent = (
             svc.users()

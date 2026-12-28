@@ -4,7 +4,7 @@
 
 環境変数:
   GMAIL_ARCHIVE_BCC          控え先（未設定時: admin@livingsupport-matsu.co.jp）
-  GMAIL_ARCHIVE_BCC_DISABLE  1/true/yes で無効化
+  GMAIL_ARCHIVE_BCC_DISABLE  1/true/yes で従来の個人名義のみ無効化（Estateには効かない）
   GMAIL_ARCHIVE_BCC_SOURCES  カンマ区切りで BCC 対象の送信元アドレス（未設定時は下記既定2件）
 """
 
@@ -46,18 +46,39 @@ def apply_archive_bcc(msg, sender_email: str | None) -> bool:
     個人 Gmail からの送信時、msg に Bcc 控えを付与する。
     付与した場合 True。
     """
-    if archive_bcc_disabled():
+    sender = next((a.lower() for _, a in getaddresses([sender_email or ""]) if a), "")
+    # Estate は本人決定による必須控え。既存の個人名義設定は維持する。
+    mandatory = sender == "matsuno.estate@gmail.com"
+    if not mandatory:
+        sender = (sender_email or "").strip().lower()
+    if not mandatory and (archive_bcc_disabled() or sender not in archive_bcc_source_accounts()):
         return False
-    sender = (sender_email or "").strip().lower()
-    if not sender or sender not in archive_bcc_source_accounts():
-        return False
-    bcc = archive_bcc_address()
+    bcc = DEFAULT_ARCHIVE_BCC if mandatory else archive_bcc_address()
     if not bcc:
         return False
-
-    existing = (msg.get("Bcc") or "").strip()
-    addrs = {addr.lower() for _, addr in getaddresses([existing, bcc]) if addr}
-    if not addrs:
+    if not mandatory:
+        # 従来名義は main の控え設定・振る舞いを維持する。
+        existing = (msg.get("Bcc") or "").strip()
+        addrs = {addr.lower() for _, addr in getaddresses([existing, bcc]) if addr}
+        if not addrs:
+            return False
+        msg["Bcc"] = ", ".join(sorted(addrs))
+        return True
+    target = {a.lower() for _, a in getaddresses([bcc]) if a}
+    existing = {a.lower() for _, a in getaddresses([
+        value for name in ("To", "Cc", "Bcc") for value in msg.get_all(name, [])
+    ]) if a}
+    if target <= existing:
         return False
-    msg["Bcc"] = ", ".join(sorted(addrs))
+    values = msg.get_all("Bcc", [])
+    if values:
+        del msg["Bcc"]
+    msg["Bcc"] = ", ".join([*values, bcc])
     return True
+
+
+def assert_archive_bcc(msg, sender_email: str | None) -> None:
+    """承認済み下書きは書き換えず、不足時に再作成・再確認へ戻す。"""
+    from copy import deepcopy
+    if apply_archive_bcc(deepcopy(msg), sender_email):
+        raise ValueError("archive_bcc_missing: 控え先を含む下書きを作り直し、送信前に再確認してください。")

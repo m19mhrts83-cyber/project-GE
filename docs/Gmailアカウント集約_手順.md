@@ -45,7 +45,7 @@ Gmail には「他アカウントの Sent を自動で Sent に同期」する�
 `yoritoori_send.py` / `send_mail.py` / `gmail_send_insurance_submit.py` で送る場合、  
 **admin@livingsupport-matsu.co.jp へ BCC 控え**する（`gmail_archive_bcc.py`）。
 
-無効化: `GMAIL_ARCHIVE_BCC_DISABLE=1`
+無効化: `GMAIL_ARCHIVE_BCC_DISABLE=1`（従来の個人名義のみ。Estateの必須控えには効かない）
 
 ### B. Gmail アプリ / ブラウザから手動送信
 
