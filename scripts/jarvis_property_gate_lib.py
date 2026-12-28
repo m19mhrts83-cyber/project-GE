@@ -368,6 +368,23 @@ def b_card_blocks(
     return blocks
 
 
+SEND_BLOCKED_LABEL = {
+    "sibling_passed": "同じ物件の別の案件が見送り済み",
+    "sibling_sent": "同じ物件の別の案件で、同じ業者へ問合せ済み",
+    "sibling_check_failed": "同じ物件の別の案件を読めなかった",
+}
+
+
+def send_blocked_line(deal: dict[str, Any]) -> str:
+    """Slack ゲートの Yes が送信前の判定で止まった印（apps/jarvis-dashboard/lib/siblingDeals.ts と同じ文言）。"""
+    gate = sj_of(deal).get("property_gate")
+    blocked = gate.get("send_blocked") if isinstance(gate, dict) else None
+    if not isinstance(blocked, dict):
+        return ""
+    reason = str(blocked.get("reason") or "")
+    return f"送れませんでした（{SEND_BLOCKED_LABEL.get(reason) or reason or '理由不明'}）"
+
+
 def reminder_blocks(
     items: list[dict[str, Any]],
     *,
@@ -391,13 +408,15 @@ def reminder_blocks(
         title = str(deal.get("title") or "物件")[:60]
         rb = land_ratio_brief(deal)
         meta = f"｜土地値率 {rb}" if rb else ""
+        blocked = send_blocked_line(deal)
+        warn = f"⚠️ {blocked}\n" if blocked else ""
         blocks.append(
             {
                 "type": "section",
                 "text": {
                     "type": "mrkdwn",
                     "text": (
-                        f"*{i}) {title}*\n"
+                        f"*{i}) {title}*\n{warn}"
                         f"理由：{it.get('reason') or '—'}{meta}\n"
                         f"<{deal_url(did)}|全文>"
                     ),
@@ -1934,6 +1953,9 @@ def format_reminder(
         rb = land_ratio_brief(deal)
         meta = f"｜土地値率 {rb}" if rb else ""
         lines.append(f"{i}) {title}")
+        blocked = send_blocked_line(deal)
+        if blocked:
+            lines.append(f"   ⚠️ {blocked}")
         lines.append(f"   理由：{it.get('reason') or '—'}{meta}")
         lines.append(
             f"   ✅ <{action_url(did, 'yes')}|問合せYes> ／ "
