@@ -6,10 +6,11 @@ settings:
   # scripts/jarvis_vendor_thread_folder.py（2026-12-04）。環境変数 JARVIS_VENDOR_THREAD_MIN_REPLIES でも上書き可
   thread_folder_min_replies: 3
   from_name: 松野真治
-  from_email: matsuno.estate@gmail.com
+  # 送信元・署名・本文のメール。空なら config/personal.example.env の GMAIL_ESTATE_EMAIL（未設定なら下書きを作らない）
+  from_email: ""
   signature: |
     松野真治
-    matsuno.estate@gmail.com
+    {from_email}
 
 # 変数: {vendor_name} {inquiry_summary}（先頭200字）
 
@@ -22,7 +23,7 @@ templates:
 
     引き続き、愛知・岐阜・三重（滋賀リストの場合は滋賀）の戸建てで、
     予算500万円以下中心・築古可の物件情報をお待ちしております。
-    概要資料（PDF等）があれば matsuno.estate@gmail.com 宛にご送付ください。
+    概要資料（PDF等）があれば {from_email} 宛にご送付ください。
 
     よろしくお願いいたします。
 

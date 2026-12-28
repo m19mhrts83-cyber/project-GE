@@ -36,9 +36,10 @@ JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
 MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
 TEMPLATE_PATH = REPO / "config" / "kurashift_re_vendor_reply_template.yaml"
-ESTATE_MY = "matsuno.estate@gmail.com"
 
 sys.path.insert(0, str(REPO / "scripts"))
+
+from jarvis_personal_config import personal_value  # noqa: E402
 
 from jarvis_kurashift_vendor_match import (  # noqa: E402
     build_match_index,
@@ -73,7 +74,13 @@ def render_draft(vendor_name: str, body: str, subject: str) -> str:
     tpl_data = load_template()
     settings = tpl_data.get("settings") or {}
     templates = tpl_data.get("templates") or {}
-    sig = str(settings.get("signature") or "松野真治\nmatsuno.estate@gmail.com").strip()
+    # 送信元のメールは設定から（config/personal.example.env の GMAIL_ESTATE_EMAIL）。未設定なら下書きを作らない
+    from_email = str(settings.get("from_email") or "").strip() or personal_value("GMAIL_ESTATE_EMAIL").strip()
+    if not from_email:
+        print("# 下書きなし: 送信元メールが未設定（GMAIL_ESTATE_EMAIL）", file=sys.stderr)
+        return ""
+    from_name = str(settings.get("from_name") or "").strip()
+    sig = str(settings.get("signature") or f"{from_name}\n{{from_email}}").strip()
     blob = f"{subject}\n{body[:1200]}"
     if is_kurashift_property_mail(subject, body):
         key = "property_thanks"
@@ -85,6 +92,7 @@ def render_draft(vendor_name: str, body: str, subject: str) -> str:
     return (
         raw.replace("{vendor_name}", vendor_name or "ご担当者")
         .replace("{signature}", sig)
+        .replace("{from_email}", from_email)
         .replace("{inquiry_summary}", body[:200].replace("\n", " "))
         .strip()
     )
@@ -99,7 +107,7 @@ def gmail_service():
         creds.refresh(Request())
     svc = build("gmail", "v1", credentials=creds, cache_discovery=False)
     prof = svc.users().getProfile(userId="me").execute()
-    my_email = (prof.get("emailAddress") or ESTATE_MY).lower()
+    my_email = (prof.get("emailAddress") or personal_value("GMAIL_ESTATE_EMAIL")).lower()
     return svc, my_email
 
 

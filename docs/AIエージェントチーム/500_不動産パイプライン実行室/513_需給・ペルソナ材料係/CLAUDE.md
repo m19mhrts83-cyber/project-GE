@@ -76,7 +76,26 @@ zsh scripts/install_demand_persona_513_launchd.sh                  # 定時の�
 - `run` は前の回より増えた時だけ `#report`（案件と欠けの組で比べる。同じ案件は新しいノートだけ）。初回は覚えるだけ
 - 記録: `~/.jarvis_state/513/`（runs・daily_log.jsonl・latest.json・baseline.json）／ログ: `~/Library/Logs/jarvis_demand_persona_513/`
 - 停止: `JARVIS_DEMAND_PERSONA_513_DISABLE=1`／戻し方: `launchctl bootout gui/$(id -u)/com.matsunoma.jarvis.demand-persona-513`
-- 相手の環境で変える所: ノートの場所（`KURASHIFT_PICK_DIR`／`JARVIS_OBSIDIAN_VAULT`）・`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`・Slack の Webhook。要る物: Python・`pyyaml`・`supabase`
+- 相手の環境で変える所・要る物: 下の「人に渡す時に変える所」「入れる物の一覧」
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private`。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
+
+- 材料のノートの場所 … `KURASHIFT_PICK_DIR`（無ければ `JARVIS_OBSIDIAN_VAULT` の下の `☆Real_Estate_Pick`）
+- 案件の台帳 … `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`（読むだけ）
+- 報告の出口 … Slack の Webhook（`scripts/jarvis_slack_webhook_post.py` が読む。`#report`・`#ops`）
+- 定時 … 平日8:30（`scripts/install_demand_persona_513_launchd.sh` が作る launchd。時刻は同じファイル）
+- 記録の置き場 … `DEMAND513_STATE_DIR`（既定 `~/.jarvis_state/513/`）
+- 停止 … `JARVIS_DEMAND_PERSONA_513_DISABLE=1`
+
+## 入れる物の一覧
+
+- Mac の Python 環境（既定は `~/selenium_env/venv/bin/python`）。足す物: `pyyaml`・`supabase`
+- 点検の本体: `scripts/jarvis_demand_persona_trial_513.py`（`run`・`status`・`trial --sample`）
+- 定時: `scripts/install_demand_persona_513_launchd.sh` と `launchd/demand_persona_513_runner.sh`
+- 材料の取込と台帳への反映（513 はしない・前提として要る）: `scripts/jarvis_kurashift_obsidian_pick_sync.py` と `launchd/bucho_inbox_poll_runner.sh`（15分ごと）
+- Slack の Webhook（`#report`・`#ops`）
 
 ## 7. 改善ログ
 
@@ -85,3 +104,4 @@ zsh scripts/install_demand_persona_513_launchd.sh                  # 定時の�
 | 2026-10-09 | Phase C スタブ作成（ID 513） |
 | 2026-12-26 | 試運転版（dry-run）と flow.json の埋め直し・未決 Q1〜Q9（アイテム520） |
 | 2026-12-26 | Q1〜Q9 確定（全部 A）で運用へ。前回と比べる報告・平日8:30の定時 |
+| 2026-12-28 | 「人に渡す時に変える所」「入れる物の一覧」を足した（アイテム455） |

@@ -7,7 +7,7 @@
 
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --preview-deal-id <uuid>
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --send-deal-id <uuid> --to 'a@b.com' --i-confirm-send
+  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --send-deal-id <uuid> --to 'agent@example.com' --i-confirm-send
   ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --poll-replies
   ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --build-ops-pack --deal-id <uuid>
 """
@@ -43,9 +43,11 @@ SCOPES = [
 ]
 ADMIN_TOKEN = "token_livingsupport.json"
 ESTATE_TOKEN = "token_estate.json"
-ACCOUNT_EMAIL = {
-    "admin": "admin@livingsupport-matsu.co.jp",
-    "estate": "matsuno.estate@gmail.com",
+# 送信元の控え（DB の送信記録の from_email）。値は config/personal.example.env の
+# GMAIL_ADMIN_EMAIL / GMAIL_ESTATE_EMAIL（環境変数 → .env.jarvis_private）。未設定なら空（送信そのものは Gmail の認可で決まる）
+ACCOUNT_EMAIL_KEYS = {
+    "admin": "GMAIL_ADMIN_EMAIL",
+    "estate": "GMAIL_ESTATE_EMAIL",
 }
 ACCOUNT_PAYLOAD = {
     "admin": "mail_admin",
@@ -194,8 +196,15 @@ def default_from_account() -> str:
     return str(load_template().get("from_account") or "estate")
 
 
+def account_email(account: str) -> str:
+    from jarvis_personal_config import personal_value
+
+    key = ACCOUNT_EMAIL_KEYS.get(account)
+    return personal_value(key).strip() if key else ""
+
+
 def estate_email() -> str:
-    return ACCOUNT_EMAIL["estate"]
+    return account_email("estate")
 
 
 def account_for_deal_with_sb(sb: Any, deal: dict[str, Any]) -> str:
@@ -686,7 +695,7 @@ def send_inquiry(
 
     gmail_id = sent.get("id")
     thread_id = sent.get("threadId")
-    from_email = ACCOUNT_EMAIL.get(from_acct, estate_email())
+    from_email = account_email(from_acct) or estate_email()
     payload_account = ACCOUNT_PAYLOAD.get(from_acct, "mail_estate")
     kind = "grok_handoff" if handoff else "first_inquiry"
     insert_message(
