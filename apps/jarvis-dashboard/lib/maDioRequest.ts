@@ -59,6 +59,8 @@ export type DioState = {
   card_ts: string;
   thread_ts: string;
   revise_note: string;
+  /** 管理会社・仲介の受信（ボタンを待たずに渡した物。#consult にカードは無い・アイテム738） */
+  mgmt: boolean;
   proposal: DioProposal | null;
 };
 
@@ -84,6 +86,7 @@ export function dioStateOf(payload: unknown): DioState | null {
     card_ts: str(o.card_ts),
     thread_ts: str(o.thread_ts),
     revise_note: str(o.revise_note),
+    mgmt: o.mgmt === true,
     proposal: p
       ? {
           draft_id: str(p.draft_id),

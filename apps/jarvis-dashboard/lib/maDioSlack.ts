@@ -4,6 +4,7 @@
  * ここからは Orca を呼べないので、依頼は triage_items.payload.dio に置き、Mac の係が拾う。
  */
 import { deleteGmailDraftViaEnv } from "@/lib/gmail/sendFromEnv";
+import { checkSentReply } from "@/lib/gmail/sentReplyFromEnv";
 import { applyMailActionSlack, fetchMailActionTriage } from "@/lib/mailActionSlackAction";
 import {
   DIO_NICKNAME,
@@ -14,8 +15,10 @@ import {
   dioSentLine,
   dioReviseView,
   dioStateOf,
+  type DioState,
   type MaDioAction,
 } from "@/lib/maDioRequest";
+import { addressesOf, receivedAtMs } from "@/lib/maMgmtRoute";
 import { createServiceClient } from "@/lib/supabase/admin";
 
 type Block = Record<string, unknown>;
@@ -67,6 +70,17 @@ async function patchDio(id: string, patch: Record<string, unknown>): Promise<str
   payload.dio = { ...cur, ...patch };
   const up = await sb.from("triage_items").update({ payload }).eq("id", id);
   return up.error ? up.error.message : "";
+}
+
+/** 管理会社・仲介の受信の下のボタンを、結果の1行に差し替える（原文は別の投稿なので残る）。 */
+async function closeReceipt(d: DioState, messageTs: string, text: string): Promise<void> {
+  if (!d.mgmt || !d.channel || !d.card_ts || d.card_ts === messageTs) return;
+  await slackApi("chat.update", {
+    channel: d.channel,
+    ts: d.card_ts,
+    text: text.replace(/\*/g, ""),
+    blocks: [{ type: "section", text: { type: "mrkdwn", text } }],
+  });
 }
 
 export async function handleMaDioAction(opts: {
@@ -129,6 +143,17 @@ export async function handleMaDioAction(opts: {
       : { kind: "ephemeral", text: `❌ 窓を開けませんでした（${opened.error}）` };
   }
 
+  // 管理会社・仲介の受信はほかにカードが無いので、［見送る］で受信ごと閉じる。
+  // 「見送り」の学習（2回で差出人を隠す）は掛けない（次の返信が届かなくなるため）
+  if (action === "dioskip" && d!.mgmt) {
+    const closed = await applyMailActionSlack(id, "done", { source: "slack_dio_skip" });
+    if (!closed.ok) return { kind: "ephemeral", text: `❌ 閉じられませんでした: ${closed.message}` };
+    await patchDio(id, { status: "dismissed", dismissed_at: new Date().toISOString() });
+    const done = "🚫 *見送りました*（送っていません）。この受信は閉じました";
+    await closeReceipt(d!, messageTs, done);
+    return { kind: "replace", text: `${DIO_NICKNAME}の案を見送りました`, blocks: dioProposalBlocks({ ...base, done }) };
+  }
+
   // ［見送る］: 案を閉じるだけ。Gmail の下書きは消さない。元のカードはそのまま
   if (action === "dioskip") {
     const err = await patchDio(id, { status: "dismissed", dismissed_at: new Date().toISOString() });
@@ -143,12 +168,41 @@ export async function handleMaDioAction(opts: {
     };
   }
 
-  // ［送る］→ 確認ダイアログの「送信する」= この1通の了承。見せた文をそのまま、116 の返信と同じ経路で送る
+  // ［送る］→ 確認ダイアログの「送信する」= この1通の了承。見せた文をそのまま、116 の返信と同じ経路で送る。
+  // その前に、別の経路（ボットの直接の返信・Gmail）で返信済みでないかを estate・admin の両方で確かめる
+  const since = receivedAtMs(row.received_at) ?? Date.parse(d!.requested_at);
+  const check = Number.isFinite(since)
+    ? await checkSentReply({
+        to: addressesOf(`${row.from_email || ""} ${p.to}`),
+        since,
+        subject: String(row.subject || ""),
+        threadId: row.gmail_thread_id,
+      })
+    : ({ state: "unknown", account: "受信日時" } as const);
+  if (check.state === "unknown") {
+    return {
+      kind: "ephemeral",
+      text: `❌ 送っていません。もう返信済みかを確かめられませんでした（${check.account}）。少し待ってもう一度押してください`,
+    };
+  }
+  if (check.state === "sent") {
+    const at = new Date(check.at);
+    await applyMailActionSlack(id, "done", { source: "slack_dio_sent_elsewhere" });
+    await patchDio(id, {
+      status: "sent",
+      sent_at: at.toISOString(),
+      sent_elsewhere: { account: check.account, message_id: check.messageId, at: at.toISOString() },
+    });
+    const done = `✅ *送信済み*（${jstLabel(at)}・Gmail の別の経路）\nここからは送っていません`;
+    await closeReceipt(d!, messageTs, done);
+    return { kind: "replace", text: "もう返信済みです（送っていません）", blocks: dioProposalBlocks({ ...base, done }) };
+  }
   const result = await applyMailActionSlack(id, "reply", {
     body: p.body,
     to: p.to,
     account: p.account,
     source: "slack_dio",
+    fullTextShown: d!.mgmt,
   });
   if (!result.ok) return { kind: "ephemeral", text: `❌ 送れませんでした: ${result.message}` };
   await patchDio(id, { status: "sent", sent_at: new Date().toISOString() });

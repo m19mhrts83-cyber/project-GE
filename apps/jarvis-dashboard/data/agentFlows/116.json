@@ -895,6 +895,15 @@
     "by": "Miss Lemon（Claude Code・工兵）",
     "source_url": "",
     "pr": ""
+   },
+   {
+    "date": "2026-12-29",
+    "change": "管理会社・仲介の受信を、#consult ではなく非公開の #管理会社 の会社ごとのスレッドに原文つきで出し、ボタンを待たずにディオへ渡すようにした（flow.md 27〜29）。送る直前に返信済みかを確かめる。SLACK_CHANNEL_MGMT が空なら今までどおり",
+    "decided_by": "松野さん（2026-12-29）",
+    "why": "非公開なので",
+    "by": "Miss Lemon（Claude Code・工兵）",
+    "source_url": "",
+    "pr": ""
    }
   ],
   "plain": {
