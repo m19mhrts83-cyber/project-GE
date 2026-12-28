@@ -87,6 +87,11 @@ export function isStale(
   return ageDays(d.updated_at, nowMs) >= days;
 }
 
+/** 自分の問合せへの業者の返信（取込時の印）。点数・エリアだけでは整理候補に出さない */
+export function isVendorReply(d: CleanupDealFields): boolean {
+  return sjOf(d).vendor_reply === true;
+}
+
 /** ハード除外: 一覧に出さない */
 export function isCleanupHardExcluded(d: CleanupDealFields): boolean {
   const st = String(d.status || "");
@@ -102,8 +107,10 @@ export function cleanupReasons(
   nowMs = Date.now()
 ): CleanupReason[] {
   const reasons: CleanupReason[] = [];
-  if (isLowScore(d)) reasons.push("low_score");
-  if (isOutOfTargetArea(d)) reasons.push("out_of_area");
+  if (!isVendorReply(d)) {
+    if (isLowScore(d)) reasons.push("low_score");
+    if (isOutOfTargetArea(d)) reasons.push("out_of_area");
+  }
   if (isStale(d, nowMs)) reasons.push("stale_30d");
   return reasons;
 }

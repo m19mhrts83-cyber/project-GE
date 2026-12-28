@@ -962,7 +962,6 @@ def _deal_row_from_message(
     sc: float,
     hits: list[str],
     status: str,
-    auto_pass_reason: str | None = None,
     partner_meta: dict[str, Any] | None = None,
     thread_id: str | None = None,
 ) -> dict[str, Any]:
@@ -1011,9 +1010,6 @@ def _deal_row_from_message(
         sj["is_partner"] = bool(partner_meta.get("is_partner"))
         if partner_meta.get("partner_name"):
             sj["partner_name"] = partner_meta["partner_name"]
-    if auto_pass_reason:
-        sj["auto_pass_reason"] = auto_pass_reason
-        sj["auto_pass_at_ingest"] = True
     try:
         from email.utils import parseaddr
 
@@ -1044,6 +1040,22 @@ def _deal_row_from_message(
         "first_seen_at": occurred.isoformat(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
+
+
+def mark_vendor_reply(row: dict[str, Any]) -> None:
+    """自分の問合せへの業者の返信の形なら summary_json に印を残す（アイテム740）。"""
+    from jarvis_kurashift_re_reply_shape import FLAG, is_vendor_reply
+
+    if is_vendor_reply(row):
+        row["summary_json"][FLAG] = True
+
+
+# 本文に値段や地名が無いだけで付く理由。業者の返信はこれだけで見送りにしない
+REPLY_KEEP_REASONS = ("low_score",)
+
+
+def keep_vendor_reply(row: dict[str, Any], reason: str) -> bool:
+    return reason in REPLY_KEEP_REASONS and bool(row["summary_json"].get("vendor_reply"))
 
 
 def fetch_account(
@@ -1113,37 +1125,26 @@ def fetch_account(
             not_listing[nl_reason] = not_listing.get(nl_reason, 0) + 1
             continue
         sc, hits = score_text(text, criteria_blob)
-        out, reason = clearly_out_of_scope(subject, text, sc)
-        if out:
-            auto_pass.append(
-                _deal_row_from_message(
-                    gmail_id=m["id"],
-                    source=source,
-                    subject=subject,
-                    text=text,
-                    hm=hm,
-                    sc=sc,
-                    hits=hits,
-                    status="passed",
-                    auto_pass_reason=reason,
-                    partner_meta=pmeta,
-                )
-            )
-            continue
-        keepers.append(
-            _deal_row_from_message(
-                gmail_id=m["id"],
-                source=source,
-                subject=subject,
-                text=text,
-                hm=hm,
-                sc=sc,
-                hits=hits,
-                status="viewing" if sc >= VIEWING_SCORE_MIN else "info",
-                partner_meta=pmeta,
-                thread_id=full.get("threadId"),
-            )
+        row = _deal_row_from_message(
+            gmail_id=m["id"],
+            source=source,
+            subject=subject,
+            text=text,
+            hm=hm,
+            sc=sc,
+            hits=hits,
+            status="viewing" if sc >= VIEWING_SCORE_MIN else "info",
+            partner_meta=pmeta,
+            thread_id=full.get("threadId"),
         )
+        mark_vendor_reply(row)
+        out, reason = clearly_out_of_scope(subject, text, sc)
+        if out and not keep_vendor_reply(row, reason):
+            row["status"] = "passed"
+            row["summary_json"].update({"auto_pass_reason": reason, "auto_pass_at_ingest": True})
+            auto_pass.append(row)
+            continue
+        keepers.append(row)
     if partner_hits:
         print(
             f"# partner-sourced property mails included: {partner_hits} ({source})",
@@ -2317,6 +2318,17 @@ def main() -> int:
                     print(f"# duplicate_gmail record FAIL {type(e).__name__}: {e}")
             seen.add(gid)
             continue
+        if (row.get("summary_json") or {}).get("vendor_reply"):
+            # 対象外の語で見送りになる返信も、元の案件が分かる時は別の行にせずつなぐ（アイテム740）
+            link_id, how = reply_link_target(row, all_deals, deal_messages)
+            if link_id:
+                try:
+                    link_reply_to_deal(sb, link_id, how, row)
+                except Exception as e:
+                    print(f"# reply_link record FAIL {type(e).__name__}: {e}")
+                seen.add(gid)
+                reply_linked += 1
+                continue
         if fp:
             row["property_fingerprint"] = fp
         ins_pass = sb.table("kurashift_re_deals").insert(row).execute()
