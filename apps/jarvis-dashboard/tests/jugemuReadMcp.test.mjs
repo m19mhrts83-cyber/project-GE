@@ -287,7 +287,7 @@ test("middleware は2つの道だけを、丸ごとの一致で通す", () => {
   assert.equal(m.match(/jugemu-read/g).length, 2);
 });
 
-test("案（未適用）賃貸のビュー: 合計だけの案・明細を出す案とも、自由文・番号を出さず、外すと13に戻る（アイテム673）", async () => {
+test("賃貸のビュー: 合計・明細とも、自由文・番号を出さず、外すと13に戻る（アイテム673）", async () => {
   await db.exec(`set session authorization supa_postgres;
     create table public.kurashift_mq_period_facts (business_line text, entity text, period_month date, scenario_kind text, plan_variant_id text default '', pq numeric, vq numeric, f numeric,
       f_annual numeric, cash_in numeric, cash_out numeric, note text default '${SECRET}', updated_at timestamptz);
@@ -310,19 +310,19 @@ test("案（未適用）賃貸のビュー: 合計だけの案・明細を出す
     return r.rows;
   };
   const TOTALS = ["rental_bs_check", "rental_mq_monthly", "rental_txn_monthly"];
-  await db.exec(sql("drafts/jugemu_read_chintai_totals.sql"));
-  await db.exec(sql("drafts/jugemu_read_chintai_totals.sql"));
+  await db.exec(sql("migrations/20270103_jugemu_read_rental_totals.sql"));
+  await db.exec(sql("migrations/20270103_jugemu_read_rental_totals.sql"));
   assert.deepEqual((await call("list_views")).views.map((v) => v.view), [...VIEWS, ...TOTALS].sort());
   assert.deepEqual((await rows("rental_mq_monthly")).map((r) => [r.period_month, r.entity, r.pq]), [["2026-02-01", "personal", 1]]);
   assert.deepEqual((await rows("rental_txn_monthly")).map((r) => [r.entity, r.item, r.txns, r.income_jpy, r.expense_jpy]).sort(),
     [["corporate", "other", 1, 0, 7], ["corporate", "修繕費", 2, 0, 15], ["personal", "家賃収入", 1, 50, 0]]);
   assert.deepEqual((await rows("rental_bs_check")).map((r) => [r.as_of_month, r.entity, r.diff_jpy, r.revision]), [["2026-01", "corporate", 0, 2]]);
   assert.equal((await call("read_view", { view: "rental_txn_rows" })).kind, "view_not_allowed");
-  await db.exec(sql("drafts/jugemu_read_chintai_rows.sql"));
+  await db.exec(sql("migrations/20270104_jugemu_read_rental_rows.sql"));
   assert.deepEqual((await rows("rental_txn_rows")).map((r) => [r.item, r.bank, r.income_jpy, r.expense_jpy]).sort(),
     [["other", "other", 0, 7], ["修繕費", "カード", 0, 5], ["修繕費", "架空銀行", 0, 10], ["家賃収入", "MUFG", 50, 0]]);
   for (const role of ["anon", "authenticated", "service_role"]) for (const v of [...TOTALS, "rental_txn_rows"]) await assert.rejects(as(role, `select * from jugemu_private.v_${v}`), /permission denied/);
-  await db.exec(sql("drafts/jugemu_read_chintai_drop.sql"));
+  await db.exec(sql("rollback/20270103_jugemu_read_rental_drop.sql"));
   assert.deepEqual((await call("list_views")).views.map((v) => v.view), VIEWS);
 });
 

@@ -1,4 +1,5 @@
--- 【案】賃貸のビュー（アイテム673）を外し、読み口を 20270101_jugemu_read.sql の13ビューに戻す。元の表と鍵は触らない
+-- 先に非公開側の公庫の2ビューを外す SQL を当てる。その後にこれを当てると、
+-- 賃貸の4ビュー（アイテム673）が外れ、読み口を 20270101_jugemu_read.sql の13ビューに戻す。元の表と鍵は触らない
 begin;
 create or replace view jugemu_private.catalog as
   select * from (values
