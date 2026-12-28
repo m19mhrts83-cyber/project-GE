@@ -5,10 +5,10 @@ Zaim 再接続オーケストレーション（P1/P2）。
   「再接続して」→ stale 口座の連携更新 →（任意）CSV → bank_sync_check →（任意）Todoist
 
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_zaim_reconnect.py --dry-run
-  ~/selenium_env/venv/bin/python scripts/jarvis_zaim_reconnect.py --from-stale
-  ~/selenium_env/venv/bin/python scripts/jarvis_zaim_reconnect.py --from-stale --with-csv --notify
-  ~/selenium_env/venv/bin/python scripts/jarvis_zaim_reconnect.py --from-stale --try-otp
+  "${JARVIS_PYTHON_MAC:-python3}" scripts/jarvis_zaim_reconnect.py --dry-run
+  "${JARVIS_PYTHON_MAC:-python3}" scripts/jarvis_zaim_reconnect.py --from-stale
+  "${JARVIS_PYTHON_MAC:-python3}" scripts/jarvis_zaim_reconnect.py --from-stale --with-csv --notify
+  "${JARVIS_PYTHON_MAC:-python3}" scripts/jarvis_zaim_reconnect.py --from-stale --try-otp
 
 OTP 値は標準出力に出さない。--try-otp は manual に渡し、画面へ半自動入力する。
 （2026-12-06 アイテム321 P0）--try-otp の事前確認ではコードを取らない。chat.db を開けるか等の
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -30,7 +31,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from jarvis_relogin_gate import account_by_match, normalize_otp_channel, site_id_for  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
-PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
+# 子スクリプトを動かす Python: JARVIS_PYTHON_MAC → ホーム直下の既定 → 今の Python の順
+_PY_ENV = (os.environ.get("JARVIS_PYTHON_MAC") or "").strip()
+PY = Path(_PY_ENV).expanduser() if _PY_ENV else Path.home() / "selenium_env" / "venv" / "bin" / "python"
 if not PY.is_file():
     PY = Path(sys.executable)
 STATE = REPO / ".jarvis_state" / "zaim_bank_sync.json"

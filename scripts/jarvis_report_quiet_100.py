@@ -18,9 +18,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from jarvis_personal_config import personal_value
+
 # --- 設定（差し替え） --------------------------------------------------------
-REPORT_CHANNEL_ID = "C0C866FNU3C"  # 差し替え: #report
-AI_HUB_CHANNEL_ID = "C0CA3M5SNNS"  # 差し替え: #ai-hub
+REPORT_CHANNEL_ID = personal_value("SLACK_CHANNEL_REPORT")  # 差し替え: #report
+AI_HUB_CHANNEL_ID = personal_value("SLACK_CHANNEL_AI_HUB")  # 差し替え: #ai-hub
 REPORT_MAX_LINES = 5  # 差し替え: #report／スレッド返信の1投稿の行数の上限
 
 P111_POST_GREEN = False  # 差し替え: True で 111 の正常（🟢）も #report に出す（旧の出し方）

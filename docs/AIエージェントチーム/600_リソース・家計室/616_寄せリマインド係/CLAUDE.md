@@ -117,12 +117,16 @@ ID: **616**。リソース・家計室。
 
 ## 人に渡す時に変える所
 
-- まだ無い（社員専用の実行コードはなく、`jarvis_adjust_cash_remind.py` は TASK.md にある将来作業）。
-- `scripts/jarvis_card_debit_watch.py` の閾値や対象は環境変数／設定で調整する。個人ごとの値が必要になる場合は、変数名を `config/personal.example.env` に追加し、実値は非公開 env に置く。
+- `scripts/jarvis_card_debit_watch.py` 内に口座識別用の値があるため、相手の口座へ合わせて確認・変更する（他の値はここに書かず、実値は `.env.jarvis_private` か GHA Secret。変数名の見本は `config/personal.example.env`）。
+- 閾値は `CARD_DEBIT_OLIVE_WARN_YEN`・`CARD_DEBIT_OTHER_WARN_YEN`（任意）。
+- 接続先は `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`（非公開 env）、Python の場所は `JARVIS_PYTHON_MAC`（未設定ならホーム基準の venv または起動した Python）。
+- Zaim 再接続を使う場合は `scripts/jarvis_zaim_reconnect.py` を同じ Python から呼ぶ。
+- 報告先 Slack Webhook を使う場合は相手のチャンネル設定にする。送金・確認コードはこの係では扱わない。
+- 寄せリマインド本体 `jarvis_adjust_cash_remind.py` はまだ無い。
 
 ## 入れる物の一覧
 
-- Python 3 とリポジトリ共通依存（`scripts/jarvis_card_debit_watch.py` が実行コード。個別の requirements.txt は確認できない）。
-- `config/card_benefit_watch.yaml` と `scripts/jarvis_card_benefit_watch.py`／`scripts/jarvis_card_benefit_monthly.py` は年会費・特典の別の見張り資産。月次起動は `launchd/card_benefit_monthly_runner.sh` と install/uninstall スクリプトがある。
+- Python 環境（`pyyaml`・`supabase`）と `scripts/jarvis_card_debit_watch.py`。専用の requirements.txt は未確認。
+- `config/card_benefit_watch.yaml`、`scripts/jarvis_card_benefit_watch.py`／`scripts/jarvis_card_benefit_monthly.py`、および月次起動用 `launchd/card_benefit_monthly_runner.sh` と install/uninstall スクリプト。
 - 引落情報の収集には Gmail API 認証ファイルが必要（`jarvis_card_debit_watch.py` が `215_kamiooya/.../1b_Cursorマニュアル` の token ファイルを読む）。取得・配置手順の専用資料は未確認。
-- 寄せリマインド本体 `jarvis_adjust_cash_remind.py`、専用 GHA、専用 launchd はまだ無い。社員フォルダの `.env.example` に記載された Webhook 設定だけで実行できる本体は確認できない。
+- `jarvis_adjust_cash_remind.py` と、616寄せリマインド専用の定時起動設定はまだ無い。社員フォルダの `.env.example` に Webhook 変数名はあるが、専用の実行本体は確認できない。

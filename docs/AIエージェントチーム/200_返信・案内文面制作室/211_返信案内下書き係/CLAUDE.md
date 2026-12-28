@@ -140,6 +140,9 @@ Phase1 人向け: `docs/phase1-pilot.md`
 
 ## 人に渡す時に変える所
 
+- やり取り取込・送信（`gmail_to_yoritoori.py`／`yoritoori_send.py`）: `GMAIL_ESTATE_EMAIL` は自分の送信者判定・認可案内・送信時のログインヒント、`GMAIL_ADMIN_EMAIL`・`JARVIS_M19M_ADDRESS` は自分の送信者判定。既存の変数を共用する。
+- 読取は `scripts/jarvis_personal_config.py`。環境変数を優先し、未設定・空なら `JARVIS_ENV_FILE` → リポ直下 → `~/git-repos` の `.env.jarvis_private`。実値の既定は持たない。引き渡し先では非公開の設定に自分の値を入れる。
+
 書き方の手本: [`docs/人に渡せる作り_書き方の手本_20261212.md`](../../../人に渡せる作り_書き方の手本_20261212.md)。値はここに書かない（本物は `.env.jarvis_private`。変数の名前は [`config/personal.example.env`](../../../../config/personal.example.env)）。
 
 - 変数 `OWNER_NAME` … 下書きの末尾の署名に入る名前
@@ -150,6 +153,9 @@ Phase1 人向け: `docs/phase1-pilot.md`
 - 未確認: 分類に使う KURASHIFT の区分を相手が使わない場合の振り分け
 
 ## 入れる物の一覧
+
+- 対象の Gmail スクリプトと同じリポの `scripts/jarvis_personal_config.py`（標準ライブラリのみ）。Gmail 側の追加依存は `215_kamiooya/C1_cursor/1b_Cursorマニュアル/requirements_gmail.txt`。
+- 非公開設定: 上記の環境変数。`config/personal.example.env` は名前と用途の見本で、値は空。Mac では `~/git-repos/.env.jarvis_private` も読める。送信の前には従来の人の了承が必要。
 
 - Python 3.11 と `pyyaml`・`google-api-python-client`・`msal`・`requests`
 - GitHub Actions（`jarvis-reply-draft-211.yml`）と、その Secret（Graph・Gmail・Slack）

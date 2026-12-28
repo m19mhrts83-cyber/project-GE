@@ -41,3 +41,20 @@ ID: **612**。Phase D スタブ。
 | 日付 | 内容 |
 |---|---|
 | 2026-10-09 | Phase D スタブ |
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。現状は候補（スタブ）で、実際に動くのは月次確認と一覧の取込だけ。
+
+- 課金・サブスクの一覧 … `config/subscriptions.yaml`（相手の契約に作り直す。作った人の一覧は渡さない）
+- 月次確認を止める … 変数 `JARVIS_BILLING_MONTHLY_DISABLE`（`scripts/jarvis_billing_monthly_check.py`）
+- 一覧の送り先（ダッシュボードの DB） … 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`（`scripts/jarvis_subscriptions_push.py`。値は非公開 env）
+- 年会費・カード退会の操作 … 取り消せないので、相手本人の了承がある時だけ手で（`scripts/jarvis_vpass_pp_cancel.py` の変数は `config/personal.example.env` の Vpass の節）
+- 報告先の Slack … 相手のチャンネルに直す（作った人の通知先を使わない）
+
+## 入れる物の一覧
+
+- Python 環境（`pyyaml`）。Python の場所は変数 `JARVIS_PYTHON_MAC`（無ければ `~/selenium_env/venv/bin/python`）
+- 課金・サブスクの一覧 `config/subscriptions.yaml` と、状態の置き場 `.jarvis_state/`（月次確認の記録）
+- ダッシュボードの DB（`subscription_services` の表）
+- 月次の起動（launchd か GHA。本線は GHA か launchd）

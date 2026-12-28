@@ -37,16 +37,23 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from jarvis_personal_config import personal_value
-
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "scripts"
 QUEUE_DIR = REPO / ".jarvis_state" / "dispatch_queue"
 STATE_PATH = REPO / ".jarvis_state" / "dispatch_launch.json"
 WORKTREES = REPO / ".jarvis_state" / "dispatch_worktrees"
-CONSULT_CHANNEL = (os.environ.get("SLACK_CHANNEL_CONSULT") or personal_value("SLACK_CHANNEL_CONSULT")).strip()
-OWNER_USER = (os.environ.get("SLACK_OWNER_USER_ID") or personal_value("SLACK_OWNER_USER_ID")).strip()
+# 個人の値は環境変数で渡す（.env.jarvis_private）。未設定なら起動しない（安全側）
+CONSULT_CHANNEL = (
+    os.environ.get("JARVIS_SLACK_CONSULT_CHANNEL")
+    or os.environ.get("SLACK_CHANNEL_CONSULT")
+    or ""
+).strip()
+OWNER_USER = (
+    os.environ.get("JARVIS_OWNER_SLACK_USER")
+    or os.environ.get("SLACK_OWNER_USER_ID")
+    or ""
+).strip()
 APPROVE_REACTIONS = {"white_check_mark", "heavy_check_mark", "ballot_box_with_check", "o", "ok"}
 RISK_WORDS = ("送金", "振込", "銀行", "OTP", "対外送信", "返信", "送信", "投稿", "本番", "削除",
               "migration", "マイグレーション", "デプロイ", "課金")
@@ -131,6 +138,8 @@ def parse_approval(texts: list[str], n_items: int) -> dict[int, dict[str, Any]]:
 def approvals_from(reactions: list[dict[str, Any]], replies: list[dict[str, Any]],
                    n_items: int) -> dict[int, dict[str, Any]]:
     res: dict[int, dict[str, Any]] = {}
+    if not OWNER_USER:  # 了承者が決まらなければ誰の了承も数えない
+        return res
     for r in reactions:
         name = (r.get("name") or "").split("::", 1)[0]
         if name in APPROVE_REACTIONS and OWNER_USER in (r.get("users") or []):
@@ -380,6 +389,9 @@ def main() -> int:
     ap.add_argument("--apply", action="store_true", help="JARVIS_DISPATCH_LAUNCH_ENABLE=1 のときだけ本当に起動")
     ap.add_argument("--dry-run", action="store_true", help="何を起動するかだけ出す（既定）")
     args = ap.parse_args()
+    if not (CONSULT_CHANNEL and OWNER_USER):
+        print("# 611 dispatch skip: JARVIS_SLACK_CONSULT_CHANNEL と JARVIS_OWNER_SLACK_USER が未設定", file=sys.stderr)
+        return 2
     try:
         return run(apply=args.apply and not args.dry_run)
     except Exception as e:  # 317 を止めない

@@ -7,7 +7,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import jarvis_dispatch_launch as L
 
-OWNER = L.OWNER_USER
+L.OWNER_USER = OWNER = "UTESTOWNER"
 
 
 def rec(*items):
@@ -38,6 +38,18 @@ class ApprovalTests(unittest.TestCase):
         a = L.approvals_from(reactions, replies, 2)
         self.assertTrue(a[1]["ok"])
         self.assertFalse(a[2]["ok"])
+
+
+class OwnerUnsetTests(unittest.TestCase):
+    def test_no_owner_counts_nobody(self):
+        old = L.OWNER_USER
+        try:
+            L.OWNER_USER = ""
+            reactions = [{"name": "white_check_mark", "users": [""]}]
+            replies = [{"user": "", "text": "1はOK"}]
+            self.assertEqual(L.approvals_from(reactions, replies, 2), {})
+        finally:
+            L.OWNER_USER = old
 
 
 class PlanTests(unittest.TestCase):
@@ -123,6 +135,13 @@ class RequiredConfigTests(unittest.TestCase):
                 mock.patch.object(L, "load_json") as load_state:
             self.assertEqual(L.run(apply=True), 2)
         load_state.assert_not_called()
+
+    def test_cli_missing_slack_config_returns_nonzero(self):
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(L, "CONSULT_CHANNEL", ""), \
+                mock.patch.object(L, "OWNER_USER", ""), \
+                mock.patch.object(sys, "argv", ["jarvis_dispatch_launch.py", "--apply"]):
+            self.assertEqual(L.main(), 2)
 
 
 if __name__ == "__main__":
