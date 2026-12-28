@@ -6,10 +6,10 @@
  *  - 定時実行の健全さ … metrics(agent_weekly_activity)
  *  - 大家業 CF … metrics(cashflow)。金額はコードに書かず、ログイン後の画面だけに出す
  *  - Zaim 連携 … sync_meta.kpi_zaim_link と metrics(kpi_zaim_link_ok_ratio)（scripts/jarvis_zaim_link_kpi.py）
- * 取れない KPI は「未接続」、別件で協議中の物は「準備中」と出す（0 と偽らない）。
+ * 取れない KPI は「未接続」、別件で協議中の物は「準備中」、数える物がまだ始まっていない物は「段階前」と出す（0 と偽らない）。
  */
 
-export type KpiState = "behind" | "ok" | "draft" | "unconnected" | "preparing";
+export type KpiState = "behind" | "ok" | "draft" | "unconnected" | "preparing" | "before";
 
 export type KpiCard = {
   /** An authoritative projection already evaluated this signal. */
@@ -70,13 +70,14 @@ export type KpiCard = {
   needsOwner?: string | null;
 };
 
-export const STATE_ORDER: Record<KpiState, number> = { behind: 0, ok: 1, draft: 2, preparing: 3, unconnected: 4 };
+export const STATE_ORDER: Record<KpiState, number> = { behind: 0, ok: 1, draft: 2, preparing: 3, before: 4, unconnected: 5 };
 
 export const STATE_LABEL: Record<KpiState, { text: string; tone: string }> = {
   behind: { text: "目標未達", tone: "attention" },
   ok: { text: "達成", tone: "ok" },
   draft: { text: "目標は未定", tone: "warn" },
   preparing: { text: "準備中", tone: "info" },
+  before: { text: "段階前", tone: "info" },
   unconnected: { text: "未接続", tone: "info" },
 };
 
@@ -204,7 +205,7 @@ export function deltaLine(c: Pick<KpiCard, "num" | "prev" | "unit" | "digits" | 
  */
 export function kpiSignal(c: KpiCard): KpiSignal {
   if (c.projectionSignal) return c.projectionSignal;
-  if (c.state === "unconnected" || c.state === "preparing") return "none";
+  if (c.state === "unconnected" || c.state === "preparing" || c.state === "before") return "none";
   if (c.needsOwner) return "red";
   const streak = cardStreak(c);
   if (c.state === "behind") {

@@ -83,7 +83,7 @@ function Spark({ c }: { c: KpiCard }) {
 }
 
 function signalReason(c: KpiCard, sig: KpiSignal): string | null {
-  if (sig === "none") return c.state === "unconnected" ? "未接続" : c.state === "preparing" ? "準備中" : "目標未定";
+  if (sig === "none") return c.state === "unconnected" ? "未接続" : c.state === "preparing" ? "準備中" : c.state === "before" ? "段階前" : "目標未定";
   if (c.needsOwner) return "判断・操作待ち";
   const streak = cardStreak(c);
   const parts: string[] = [];
@@ -633,7 +633,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       </p>
       <h1>KPI：全部の数字</h1>
       <p className="sub">
-        仕組みが回っているかを数字で見る入口。🔴→🟡→🟢 の順。括弧は前回比で、緑＝良くなった・赤＝悪くなった。取れない数字は 0 と出さず「未接続」。
+        仕組みが回っているかを数字で見る入口。🔴→🟡→🟢 の順。括弧は前回比で、緑＝良くなった・赤＝悪くなった。取れない数字は 0 と出さず「未接続」、まだ始まっていない段の数字は「段階前」。
         下の件数を押すと、その印のカードだけに絞れます。
       </p>
       <nav className="kpi-band" aria-label="印で絞り込む">
