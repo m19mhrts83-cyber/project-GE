@@ -806,16 +806,18 @@ def poll_target_deals(sb: Any, deal_id: str | None = None) -> list[dict[str, Any
     """返信を見に行く案件。deal_id 指定時はその1件、無ければ返事待ち・返事ありを全部。
 
     2026-12-29 までは順番も条件も無い 200 行だけを読んでいて、返事待ちの大半を見ていなかった。
+    update_inquiry は列に書けない時 summary_json だけに書くので、そちらの状態でも拾う。
     """
     if deal_id:
         return list(sb.table("kurashift_re_deals").select("*").eq("id", deal_id).limit(1).execute().data or [])
     out: list[dict[str, Any]] = []
     start = 0
+    statuses = ",".join(POLL_STATUSES)
     while True:
         rows = (
             sb.table("kurashift_re_deals")
             .select("*")
-            .in_("inquiry_status", list(POLL_STATUSES))
+            .or_(f"inquiry_status.in.({statuses}),summary_json->>inquiry_status.in.({statuses})")
             .neq("status", "archived")
             .order("id")
             .range(start, start + POLL_PAGE - 1)
@@ -985,7 +987,7 @@ def poll_replies(sb: Any, *, deal_id: str | None = None, dry_run: bool = False) 
                             if _spec and _spec.loader:
                                 _mod = importlib.util.module_from_spec(_spec)
                                 _spec.loader.exec_module(_mod)
-                                pr = _mod.fetch_pdfs_for_deal(sb, deal, dry_run=False)
+                                pr = _mod.fetch_pdfs_for_deal(sb, deal, dry_run=False, account=acct)
                                 if int(pr.get("saved") or 0) > 0:
                                     print(
                                         f"# pdf_fetch deal={deal['id'][:8]}… "
