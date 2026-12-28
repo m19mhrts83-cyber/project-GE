@@ -1,6 +1,7 @@
 /**
  * 成績表の🟢の数と「すべて🟢が続いた週」を KPI（/kpi?b=value の R3）へ渡す。
- * 書くのは本番だけにある設定行の measurements.green_signals と green_weeks だけ。段・合格線・他の実測は触らない。
+ * 同じ更新で「実売買の記録」（R4）の件数も書く。
+ * 書くのは本番だけにある設定行の measurements.green_signals・green_weeks・live_trades だけ。段・合格線・他の実測は触らない。
  * 仕組みは scripts/stock_fx_backtest/earnings/mirror.py の record_measurement と同じ:
  * 読んだ時と中身が同じ場合だけ更新し、同時の編集を上書きしない。
  */
@@ -47,12 +48,27 @@ export function countGreenWeeks(history: WeekCard[], current: WeekCard): number 
   }
 }
 
-/** greenWeeks が null（履歴を読めない）の時は green_weeks を触らず、前の値と日時を残す */
+export type LivePosition = { payload: { fills?: unknown } | null };
+
+/**
+ * 実売買の約定の件数。建玉の行数ではなく、行ごとの payload.fills（約定1回＝1件。買い増し・一部売りも1件）を足す。
+ * fills の無い行は何回の約定か分からないので、少なく数えずに投げる。
+ */
+export function countLiveTrades(positions: LivePosition[]): number {
+  return positions.reduce((n, p) => {
+    const fills = p.payload?.fills;
+    if (!Array.isArray(fills) || !fills.length) throw new Error("約定の履歴（payload.fills）が無い建玉がある");
+    return n + fills.length;
+  }, 0);
+}
+
+/** greenWeeks・liveTrades が null（読めない）の時はその項目を触らず、前の値と日時を残す */
 export async function recordGreenSignals(
   store: SettingsStore,
   sc: Pick<Scorecard, "greenCount" | "total">,
   observedAt: string,
-  greenWeeks: number | null
+  greenWeeks: number | null,
+  liveTrades: number | null = null
 ): Promise<number> {
   if (sc.total !== SIGNAL_COUNT) throw new Error(`信号が${SIGNAL_COUNT}つではない（${sc.total}）`);
   for (let i = 0; i < 3; i++) {
@@ -63,6 +79,7 @@ export async function recordGreenSignals(
       ...(metadata.measurements ?? {}),
       green_signals: { value: sc.greenCount, observed_at: observedAt },
       ...(greenWeeks == null ? {} : { green_weeks: { value: greenWeeks, observed_at: observedAt } }),
+      ...(liveTrades == null ? {} : { live_trades: { value: liveTrades, observed_at: observedAt } }),
     };
     if (await store.replace(before, JSON.stringify(metadata))) return sc.greenCount;
   }

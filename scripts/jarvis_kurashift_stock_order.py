@@ -648,6 +648,13 @@ def _open_position_row(sb: Any, *, symbol: str, mode: str) -> dict[str, Any] | N
     return rows[0] if rows else None
 
 
+def with_fill(payload: dict[str, Any] | None, note: dict[str, Any]) -> dict[str, Any]:
+    """約定を payload.fills へ1件足す。KPI「実売買の記録」はこの件数を数える（last_fill は最新の1件だけ）。"""
+    base = dict(payload or {})
+    fill = {**note["last_fill"], "recorded_at": note["recorded_at"]}
+    return {**base, **note, "fills": [*(base.get("fills") or []), fill]}
+
+
 def cmd_record_fill(
     cfg: dict[str, Any], args: argparse.Namespace
 ) -> dict[str, Any]:
@@ -686,8 +693,7 @@ def cmd_record_fill(
             old_avg = float(existing.get("avg_price") or 0)
             new_q = old_q + qty
             new_avg = (old_avg * old_q + price * qty) / new_q if new_q else price
-            payload = dict(existing.get("payload") or {})
-            payload.update(note)
+            payload = with_fill(existing.get("payload"), note)
             row = {
                 "qty": new_q,
                 "avg_price": round(new_avg, 4),
@@ -704,7 +710,7 @@ def cmd_record_fill(
                 "avg_price": row["avg_price"],
                 "id": existing["id"],
             }
-        payload = {**note, "broker": (_order_cfg(cfg).get("broker") or "tachibana")}
+        payload = {**with_fill(None, note), "broker": (_order_cfg(cfg).get("broker") or "tachibana")}
         insert_row = {
             "mode": mode,
             "symbol": sym,
@@ -738,8 +744,7 @@ def cmd_record_fill(
     avg = float(existing.get("avg_price") or 0)
     pnl = (price - avg) * qty
     prev_pnl = float(existing.get("realized_pnl") or 0)
-    payload = dict(existing.get("payload") or {})
-    payload.update(note)
+    payload = with_fill(existing.get("payload"), note)
     payload["last_realized_pnl"] = pnl
     new_q = old_q - qty
     if new_q <= 0:

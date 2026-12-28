@@ -11,7 +11,8 @@ export type ValueRow = {
 export const VALUE_STAGES: ValueStage[] = ['R0','R1','R2','R3','R4'];
 export const STAGE_LABEL: Record<ValueStage,string> = {R0:'土台',R1:'全社のふるい',R2:'仮の売買',R3:'合格線',R4:'本番'};
 const FLAGS: Record<string,[string,string]> = {mirror_equal:['不一致','一致'],price_source:['なし','あり（12週遅れ）'],exclusion_test:['未合格','合格'],owner_approval:['未決','進む'],surplus:['なし','あり']};
-export const valueText = (r: ValueRow) => r.value == null ? '元なし' : FLAGS[r.metric_key] && (r.value===0||r.value===1) ? FLAGS[r.metric_key][r.value] : `${r.value.toLocaleString('ja-JP')}${r.unit}`;
+/** 実売買は R4 で始める。その前の0件は「止まっている」ではなく「まだ始めていない」 */
+export const valueText = (r: ValueRow) => r.value == null ? '元なし' : r.metric_key==='live_trades'&&r.value===0&&r.current_stage!=='R4' ? '0件（開始前）' : FLAGS[r.metric_key] && (r.value===0||r.value===1) ? FLAGS[r.metric_key][r.value] : `${r.value.toLocaleString('ja-JP')}${r.unit}`;
 export const valueGoal = (r: ValueRow) => r.goal == null ? (r.value == null ? '合格線は元なし' : '合格線は未定（今は数だけ見る）') : r.unit ? `合格線 ${r.goal}${r.unit}` : '条件を満たすこと';
 export function valueCurrent(rows: ValueRow[] | null): ValueStage | null {
   if (!rows?.length || rows.some(r => r.current_stage !== rows[0].current_stage)) return null;

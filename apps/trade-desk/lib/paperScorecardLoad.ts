@@ -9,6 +9,7 @@ import {
   type Scorecard,
   type Thresholds,
 } from "./paperScorecard";
+import type { LivePosition } from "./paperScorecardKpi";
 
 export const THRESHOLDS = config as unknown as Thresholds;
 
@@ -36,6 +37,10 @@ async function allRows<T>(build: () => Q): Promise<T[]> {
   }
   return out;
 }
+
+/** 実売買（mode=live）の建玉。約定の履歴は payload.fills（jarvis_kurashift_stock_order.py --record-fill が足す） */
+export const loadLivePositions = (sb: SbLike) =>
+  allRows<LivePosition>(() => sb.from("trade_positions").select("id, payload").eq("mode", "live").order("id"));
 
 export function jstToday(now = new Date()): string {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(now);
