@@ -1,39 +1,76 @@
 #!/usr/bin/env python3
-"""Vpass から Olive Infinite の次回お支払い金額・引落日を取得。
+"""Vpass（三井住友カード会員サイト）から、次回のお支払い金額と引落日を読む。
 
-既定の「お支払い金額のお知らせ」メールは金額非表示のため、金額把握の本線。
+何をする物か:
+  専用の Chrome で Vpass にログインし、Myページ（無ければお支払金額の画面）の文から金額と引落日を取る。
+  「お支払い金額のお知らせ」メールは既定で金額が出ないので、金額はこちらを本線にしている。
+  読むだけで、支払い方法や登録の変更はしない。AI は呼ばない。
+  jarvis_card_debit_watch.py（--fetch-vpass など）からも fetch_olive_payment() として呼ばれる。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+入力（引数）:
+  --dry-run     設定の読み取り結果だけを出して終わる（Chrome もサイトも開かない）
+  --json        結果を JSON で出す（途中経過は stderr へ回す）
+  --headless    画面なしで動かす
+  --headed      画面ありで動かす（既定。VPASS_PAYMENT_HEADLESS=1 を今回だけ打ち消す時に使う）
+  --wait-sec N  読み終えたあと Chrome を閉じるまで待つ秒数（既定 0。画面なしの時は待たない）
+
+出力:
+  stdout に金額・引落日。--json の主な項目は ok・amount_jpy・due_date・amount_confirmed（確定か）・error。
+  金額を読めなかった時の --json には、画面の文の先頭 800 字（text_sample）も入る。
+  <置き場>/vpass_payment_fetch/ に画面の画像（全画面）。
+  どれにもカードや会員の情報が入りうる。人に渡さず、公開リポにも入れない（置き場は .gitignore 済み）。
+  終了コード: 0 取れた（--dry-run も 0）／1 取れない・設定なし／2 引数の誤り
+
+設定（環境変数 → .env.jarvis_private の順。見本は config/personal.example.env）:
+  VPASS_ID・VPASS_PASSWORD    ログイン（必須。リポ直下の .env.jarvis_private から読む。値は出さない）
+  VPASS_PAYMENT_CARD_HINTS    カードを選ぶ画面で選ぶカードの名前に含まれる語
+                              （カンマ区切り。既定は下の DEFAULT_CARD_HINTS）
+  VPASS_PAYMENT_PROFILE_DIR   専用 Chrome のプロファイル（既定 ~/.jarvis_state/chrome_vpass_payment）
+  VPASS_PAYMENT_HEADLESS      1/true/yes で --headless と同じ（他のスクリプトから呼ばれた時にも効く）
+  JARVIS_STATE_DIR            画像の置き場の親（環境変数だけ。既定はリポ直下の .jarvis_state）
+  結果の card_id は、引落ウォッチの記録の名前に合わせて olive_infinite のまま（設定では変わらない）。
+
+画面（ブラウザ）:
+  Selenium ではなく Playwright。画面のロック解除や画面操作の道具は使わない。
+  既定は画面あり。画面なしは実サイトで未確認なので、既定にはしていない。
+  ワンタイムパスワード等の追加認証が出た時は、画面の有無によらず自動では通れず、error に出して終わる。
+  すでに専用 Chrome が開いている時は、--headless でもその Chrome を使う。
+
+起動例:
+  cd ~/git-repos
+  ~/selenium_env/venv/bin/python scripts/jarvis_vpass_payment_fetch.py --dry-run
   ~/selenium_env/venv/bin/python scripts/jarvis_vpass_payment_fetch.py
-  ~/selenium_env/venv/bin/python scripts/jarvis_vpass_payment_fetch.py --json
-  ~/selenium_env/venv/bin/python scripts/jarvis_vpass_payment_fetch.py --headed
+  ~/selenium_env/venv/bin/python scripts/jarvis_vpass_payment_fetch.py --json --headless
 
-秘密は .env.jarvis_private の VPASS_ID / VPASS_PASSWORD。値は出さない。
+テスト: scripts/tests/test_jarvis_vpass_payment_fetch.py（実サイトへつながない。画面は偽物）
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import os
 import re
 import sys
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-from playwright.sync_api import Page, sync_playwright
-
 SCRIPT_DIR = Path(__file__).resolve().parent
+REPO = SCRIPT_DIR.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from car_loan.chrome_cdp import start_cdp_chrome, stop_cdp_chrome  # noqa: E402
 from car_loan.env_state import ENV_FILE, load_env  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
+
+if TYPE_CHECKING:  # playwright は実行時だけ要る（--dry-run・テストは無しで動く）
+    from playwright.sync_api import Page
 
 JST = ZoneInfo("Asia/Tokyo")
 CDP_PORT = 9233
-PROFILE = Path.home() / ".jarvis_state" / "chrome_vpass_payment"
-SHOT_DIR = Path.home() / "git-repos" / ".jarvis_state" / "vpass_payment_fetch"
 LOGIN_URL = "https://www.smbc-card.com/memx/force_login/index.html"
 MYPAGE_URL = "https://www.smbc-card.com/memx/mypage/index.html"
 # お支払い金額まわり（ログイン後にリンク探索もする）
@@ -49,12 +86,33 @@ PAYMENT_URL_CANDIDATES = (
     "https://www.smbc-card.com/memx/mypage/index.html",  # Myページに確定額が出る
     "https://www.smbc-card.com/memx/seikyu/index.html",  # お支払金額の確認・変更
 )
-INF_HINTS = ("Ｏｌｉｖｅ　ＩＮＦ", "Ｏｌｉｖｅ ＩＮＦ", "Olive　INF", "ＩＮＦ", "INF", "インフィニット")
+DEFAULT_CARD_HINTS = ("Ｏｌｉｖｅ　ＩＮＦ", "Ｏｌｉｖｅ ＩＮＦ", "Olive　INF", "ＩＮＦ", "INF", "インフィニット")
+_TRUE = ("1", "true", "yes")
+
+
+def _card_hints() -> tuple[str, ...]:
+    words = tuple(w for w in (x.strip() for x in personal_value("VPASS_PAYMENT_CARD_HINTS").split(",")) if w)
+    return words or DEFAULT_CARD_HINTS
+
+
+def _profile_dir() -> Path:
+    v = personal_value("VPASS_PAYMENT_PROFILE_DIR").strip()
+    return Path(v).expanduser() if v else Path.home() / ".jarvis_state" / "chrome_vpass_payment"
+
+
+def _shot_dir() -> Path:
+    v = (os.environ.get("JARVIS_STATE_DIR") or "").strip()
+    return (Path(v).expanduser() if v else REPO / ".jarvis_state") / "vpass_payment_fetch"
+
+
+def _headless_setting() -> bool:
+    return personal_value("VPASS_PAYMENT_HEADLESS").strip().lower() in _TRUE
 
 
 def _shot(page: Page, name: str) -> Path:
-    SHOT_DIR.mkdir(parents=True, exist_ok=True)
-    path = SHOT_DIR / f"{datetime.now(JST):%Y%m%d_%H%M%S}_{name}.png"
+    shot_dir = _shot_dir()
+    shot_dir.mkdir(parents=True, exist_ok=True)
+    path = shot_dir / f"{datetime.now(JST):%Y%m%d_%H%M%S}_{name}.png"
     try:
         page.screenshot(path=str(path), full_page=True)
         print(f"# shot {path.name}", file=sys.stderr)
@@ -68,6 +126,10 @@ def _body(page: Page, n: int = 8000) -> str:
         return page.inner_text("body")[:n]
     except Exception:
         return ""
+
+
+def _needs_otp(body: str) -> bool:
+    return "ワンタイム" in body or "認証コード" in body
 
 
 def _login(page: Page, vpass_id: str, vpass_pw: str) -> None:
@@ -132,7 +194,8 @@ def _select_olive_inf_if_needed(page: Page) -> None:
     body = _body(page, 3000)
     if "ログインするカードを選択" not in body and "次へ進む" not in body:
         return
-    for hint in INF_HINTS:
+    hints = _card_hints()
+    for hint in hints:
         loc = page.locator("label,a,button,div,span,option").filter(
             has_text=re.compile(re.escape(hint))
         )
@@ -143,7 +206,7 @@ def _select_olive_inf_if_needed(page: Page) -> None:
             if page.locator("select").count():
                 sel = page.locator("select").first
                 opts = sel.locator("option").all_inner_texts()
-                target = next((o for o in opts if hint in o or "ＩＮＦ" in o or "INF" in o), None)
+                target = next((o for o in opts if any(h in o for h in hints)), None)
                 if target:
                     sel.select_option(label=target)
                     print(f"# select option ~/{hint}/", file=sys.stderr)
@@ -232,6 +295,17 @@ def _parse_yen(text: str) -> list[int]:
     return out
 
 
+def _next_month_day(mo: int, d: int, today: date) -> str | None:
+    """年の無い「○月○日」に年を付ける。7日より前に過ぎた日付は翌年とみなす。"""
+    try:
+        due = date(today.year, mo, d)
+        if due < today - timedelta(days=7):
+            due = date(today.year + 1, mo, d)
+        return due.isoformat()
+    except ValueError:
+        return None
+
+
 def _parse_due(text: str, today: date | None = None) -> str | None:
     today = today or datetime.now(JST).date()
     # 2026年8月26日 / 2026/08/26 / 8月26日（金）
@@ -249,25 +323,18 @@ def _parse_due(text: str, today: date | None = None) -> str | None:
             pass
     m = re.search(r"(\d{1,2})\s*月\s*(\d{1,2})\s*日", text)
     if m:
-        mo, d = int(m.group(1)), int(m.group(2))
-        y = today.year
-        try:
-            due = date(y, mo, d)
-            if due < today - __import__("datetime").timedelta(days=7):
-                due = date(y + 1, mo, d)
-            return due.isoformat()
-        except ValueError:
-            pass
+        return _next_month_day(int(m.group(1)), int(m.group(2)), today)
     return None
 
 
-def parse_payment_from_text(text: str) -> dict[str, Any]:
+def parse_payment_from_text(text: str, today: date | None = None) -> dict[str, Any]:
     """画面テキストから次回支払額・引落日を推定（Myページ見出しを最優先）。"""
+    today = today or datetime.now(JST).date()
     t = text.replace("\xa0", " ").replace("&nbsp;", " ")
     amount: int | None = None
     due: str | None = None
 
-    # Myページ: 「8月26日お支払い金額 （確定）」「1,596,308円」
+    # Myページ: 「8月26日お支払い金額 （確定）」「123,456円」
     # 確定前は「11月26日お支払い金額（未確定）」と出る。これを拾えないと
     # 引落日が画面上部の「2026年11月9日現在」に化ける。
     amount_confirmed: bool | None = None
@@ -279,16 +346,7 @@ def parse_payment_from_text(text: str) -> dict[str, Any]:
     )
     if m:
         amount_confirmed = m.group(3) == "確定"
-        today = datetime.now(JST).date()
-        mo, d = int(m.group(1)), int(m.group(2))
-        y = today.year
-        try:
-            due_d = date(y, mo, d)
-            if due_d < today - __import__("datetime").timedelta(days=7):
-                due_d = date(y + 1, mo, d)
-            due = due_d.isoformat()
-        except ValueError:
-            due = None
+        due = _next_month_day(int(m.group(1)), int(m.group(2)), today)
         amount = int(m.group(4).replace(",", ""))
 
     if amount is None:
@@ -315,7 +373,7 @@ def parse_payment_from_text(text: str) -> dict[str, Any]:
             if idx >= 0:
                 due_block = t[idx : idx + 120]
                 break
-        due = _parse_due(due_block) or _parse_due(t)
+        due = _parse_due(due_block, today) or _parse_due(t, today)
 
     has_inf = any(h in t for h in ("ＩＮＦ", "INF", "インフィニット", "Olive"))
     return {
@@ -327,15 +385,25 @@ def parse_payment_from_text(text: str) -> dict[str, Any]:
     }
 
 
-def fetch_olive_payment(*, headed: bool = False, wait_sec: int = 0) -> dict[str, Any]:
+def fetch_olive_payment(
+    *, headed: bool = False, wait_sec: int = 0, headless: bool = False
+) -> dict[str, Any]:
+    """支払額を取る。どちらも指定が無ければ VPASS_PAYMENT_HEADLESS に従う（既定は画面あり）。"""
+    headless = not headed and (headless or _headless_setting())
     env = load_env(ENV_FILE)
     vpass_id = env.get("VPASS_ID", "")
     vpass_pw = env.get("VPASS_PASSWORD", "")
     if not vpass_id or not vpass_pw:
         return {"ok": False, "error": "VPASS_ID/VPASS_PASSWORD 未設定"}
 
-    start_cdp_chrome(CDP_PORT, PROFILE, LOGIN_URL)
+    from playwright.sync_api import sync_playwright  # noqa: PLC0415
+
+    if headless:
+        wait_sec = 0  # 画面が無いので、開いたまま待つ意味がない
+    profile = _profile_dir()
+    start_cdp_chrome(CDP_PORT, profile, LOGIN_URL, headless=headless)
     result: dict[str, Any] = {"ok": False}
+    otp = False
 
     try:
         with sync_playwright() as pw:
@@ -344,6 +412,8 @@ def fetch_olive_payment(*, headed: bool = False, wait_sec: int = 0) -> dict[str,
             page = ctx.new_page()
             try:
                 _login(page, vpass_id, vpass_pw)
+                # お知らせ文にも出うる語なので、ここでは止めず、取れなかった時の理由にだけ使う
+                otp = _needs_otp(_body(page))
                 _select_olive_inf_if_needed(page)
                 _goto_mypage(page)
                 _select_olive_inf_if_needed(page)
@@ -379,20 +449,44 @@ def fetch_olive_payment(*, headed: bool = False, wait_sec: int = 0) -> dict[str,
                     _shot(page, "error")
                 except Exception:
                     pass
+            if otp and not result["ok"]:
+                result["error"] = f"追加認証（ワンタイムパスワード等）の画面の可能性: {result.get('error')}"
             if wait_sec > 0:
                 time.sleep(wait_sec)
     finally:
-        stop_cdp_chrome(PROFILE, CDP_PORT, force=True)
+        stop_cdp_chrome(profile, CDP_PORT, force=True)
     return result
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="Vpass から Olive INF 支払額を取得")
-    ap.add_argument("--json", action="store_true")
-    ap.add_argument("--headed", action="store_true", help="互換用（CDP Chrome）")
-    ap.add_argument("--wait-sec", type=int, default=0)
-    args = ap.parse_args()
-    out = fetch_olive_payment(headed=args.headed, wait_sec=args.wait_sec)
+def _dry_run(headless: bool) -> int:
+    """設定の読み取り結果だけを出す。Chrome もサイトも開かない。"""
+    env = load_env(ENV_FILE)
+    print("📎 dry-run（Chrome もサイトも開きません）")
+    for key in ("VPASS_ID", "VPASS_PASSWORD"):
+        print(f"  {key}: {'設定あり' if env.get(key) else '未設定'}")
+    print(f"  選ぶカードの語: {'・'.join(_card_hints())}")
+    print(f"  プロファイル: {_profile_dir()}")
+    print(f"  画像の置き場: {_shot_dir()}")
+    print(f"  ポート: {CDP_PORT}／画面: {'なし' if headless else 'あり'}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument("--dry-run", action="store_true", help="設定の読み取り結果だけを出す（Chrome を開かない）")
+    ap.add_argument("--json", action="store_true", help="結果を JSON で出す")
+    screen = ap.add_mutually_exclusive_group()
+    screen.add_argument("--headless", action="store_true", help="画面なし（VPASS_PAYMENT_HEADLESS=1 でも同じ）")
+    screen.add_argument("--headed", action="store_true", help="画面あり（既定。設定より優先）")
+    ap.add_argument("--wait-sec", type=int, default=0, help="閉じるまで待つ秒数")
+    args = ap.parse_args(argv)
+    if args.dry_run:
+        return _dry_run(not args.headed and (args.headless or _headless_setting()))
+    # Chrome 起動の案内は stdout に出るので、--json の時は stderr へ回して JSON だけにする
+    with contextlib.redirect_stdout(sys.stderr) if args.json else contextlib.nullcontext():
+        out = fetch_olive_payment(headed=args.headed, wait_sec=args.wait_sec, headless=args.headless)
     if args.json:
         print(json.dumps(out, ensure_ascii=False, indent=2))
     else:
