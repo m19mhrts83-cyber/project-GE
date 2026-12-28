@@ -114,6 +114,17 @@ def _button_elements(tid: str, *, url_mode: bool) -> list[dict[str, Any]]:
     ]
 
 
+def purchase_move_buttons(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """［#物件購入 へ移す］（アイテム740）。失敗してもカードは出す。"""
+    try:
+        import jarvis_purchase_route as purchase
+
+        return purchase.move_buttons(row)
+    except Exception as e:  # noqa: BLE001
+        print(f"# purchase button soft-fail: {type(e).__name__}", file=sys.stderr)
+        return []
+
+
 def inbound_blocks(original_body: str, *, tid: str) -> list[dict[str, Any]]:
     """受け取ったメールを全文で（引用・署名は省き、長文は section を分けて）出す。
 
@@ -154,6 +165,8 @@ def build_payload(row: dict[str, Any], *, url_mode: bool, record_gate: bool = Fa
     skip_u = vr_url(tid, "skip")
     mode_note = "アプリ内ボタン（Interactivity）" if not url_mode else "URLボタン（ブラウザ）"
     elements = _button_elements(tid, url_mode=url_mode)
+    if not url_mode:
+        elements += purchase_move_buttons(row)
     def is_send(button: dict[str, Any]) -> bool:
         return button.get("action_id") == VR_ACTION_IDS["send"] or button.get("url", "").partition("?")[0] == send_u.partition("?")[0]
 
@@ -274,13 +287,16 @@ def load_pending_from_supabase(*, limit: int) -> list[dict[str, Any]]:
     r = (
         sb.table("triage_items")
         .select(
-            "id,status,subject,draft_text,original_body,from_email,partner,payload,received_at,updated_at"
+            "id,status,subject,draft_text,original_body,from_email,partner,payload,received_at,updated_at,created_at,kind"
         )
         .eq("status", "pending")
         .order("updated_at", desc=True)
         .limit(max(limit * 5, 50))
         .execute()
     )
+    import jarvis_purchase_route as purchase
+
+    router = purchase.router(sb)  # 止めている時は None（全部ここで #consult へ）
     rows: list[dict[str, Any]] = []
     for x in r.data or []:
         pl = x.get("payload") or {}
@@ -288,6 +304,8 @@ def load_pending_from_supabase(*, limit: int) -> list[dict[str, Any]]:
             continue
         if pl.get("slack_vr_posted_at"):
             continue
+        if router and router(x) == "purchase":
+            continue  # #物件購入 のスレッドだけに出す（二重に出さない・アイテム740）
         rows.append(x)
         if len(rows) >= limit:
             break

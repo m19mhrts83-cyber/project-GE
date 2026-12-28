@@ -47,6 +47,8 @@ import { handleT312BlockAction } from "@/lib/todoist312SlackInteract";
 import { parseS9ButtonValue } from "@/lib/s9SlackAction";
 import { handleS9BlockAction } from "@/lib/s9SlackInteract";
 import { handleD113BlockAction } from "@/lib/dealActive113SlackInteract";
+import { parsePurchaseButton } from "@/lib/purchaseRoute";
+import { handlePurchaseAction } from "@/lib/purchaseSlack";
 
 export const runtime = "nodejs";
 // 返信モーダルの誤字脱字チェック／見直し・返信案（Mac の定額AI）を応答後に走らせる。定額AIは 1 分ほどかかる
@@ -453,6 +455,20 @@ export async function POST(request: NextRequest) {
         response_type: "ephemeral",
         text: result.text,
       });
+    }
+
+    // #物件購入 の行き先を直すボタン（アイテム740）
+    const purchase = parsePurchaseButton(value);
+    if (purchase) {
+      const result = await handlePurchaseAction(purchase, messageObj.blocks);
+      if (result.kind === "ephemeral") {
+        return NextResponse.json({ response_type: "ephemeral", text: result.text });
+      }
+      const body = { replace_original: true, text: result.text, blocks: result.blocks };
+      if (responseUrl) {
+        await postResponseUrl(responseUrl, body);
+      }
+      return NextResponse.json(body);
     }
 
     const vr = parseVrButtonValue(value);
