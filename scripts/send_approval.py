@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from jarvis_action_keys import sign_link  # noqa: E402
+from jarvis_action_keys import ACTION_KEY_ENV, sign_link, signing_key_name  # noqa: E402
 from watch_ask_lib import dashboard_base, load_private_env  # noqa: E402
 
 TABLE = "send_approvals"
@@ -54,7 +54,12 @@ class SendApprovalError(Exception):
 
 
 def page_url(aid: str, exp: datetime, *, now: float | None = None, env: Mapping[str, str] | None = None) -> str:
-    """署名つきの URL。リンクの期限＝依頼の期限。鍵が無ければ空文字。"""
+    """署名つきの URL。リンクの期限＝依頼の期限。専用の鍵が無ければ空文字。
+
+    本番の Vercel は ACTION_KEYS_STRICT=1 で、物件ゲートの鍵の署名を受けない。予備の鍵で開けない URL を出さない。
+    """
+    if signing_key_name("send", env) != ACTION_KEY_ENV["send"]:
+        return ""
     start = datetime.now(timezone.utc).timestamp() if now is None else now
     token = sign_link("send", f"sa:{aid}:open", start, env, ttl_sec=exp.timestamp() - start)
     return f"{dashboard_base(env)}/send-approval/{aid}?s={token}" if token else ""
