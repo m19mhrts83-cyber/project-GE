@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ai_usage_cli  # noqa: E402
 import jarvis_resource_611_trial as t  # noqa: E402
 
 NOW = t.now_jst("2026-12-26T10:00:00+09:00")
@@ -60,6 +61,69 @@ class TrialTests(unittest.TestCase):
         rows = t.quota_rows({"claude": {"weekly": {"used_percent": 99, "resets_at_ts": NOW.timestamp() - 1}},
                              "codex": {"weekly": {"used_percent": 99}, "age_min": 999}}, NOW)
         self.assertEqual([q["level"] for q in rows], ["unknown"] * 4)
+
+    def _cursor_run(self, *, live_ok=False, record_days=None):
+        """ai-usage と同じ読み方（read_cursor_monthly）で Cursor の値を作り、試運転に渡す。"""
+        def live():
+            if not live_ok:
+                raise RuntimeError("キーチェーンに Cursor ログインなし")
+            return {"used_percent": 95, "resets_at_ts": NOW.timestamp() + 86400}
+
+        with tempfile.TemporaryDirectory() as d:
+            record = Path(d) / "cursor.json"
+            if record_days is not None:
+                seen = NOW - t.timedelta(days=record_days)
+                record.write_text(json.dumps({"total_pct_used": 95, "billing_cycle_end": "2027-01-06",
+                                              "auto_fetched_at": seen.strftime("%Y-%m-%dT%H:%M:%S%z")}),
+                                  encoding="utf-8")
+            try:
+                cursor = ai_usage_cli.read_cursor_monthly(NOW.timestamp(), live=live, path=str(record))
+            except RuntimeError as e:
+                cursor = {"error": str(e)}
+            usage = {k: {"weekly": {"used_percent": 10}, "age_min": 1} for k in ("claude", "codex")}
+            usage["antigravity"] = {"buckets": [{"window": "weekly", "used_percent": 0}], "age_min": 0}
+            usage["cursor"] = cursor
+            (Path(d) / "u.json").write_text(json.dumps(usage), encoding="utf-8")
+            team = Path(d) / "team.json"
+            team.write_text(json.dumps({"agents": [{"id": "901", "name": "x", "status": "運用", "path": "p",
+                                                    "tool_assigned": "jarvis", "schedule": "毎日"}]}),
+                            encoding="utf-8")
+            (Path(d) / "p").mkdir()
+            (Path(d) / "p" / "flow.json").write_text(json.dumps({"nodes": [{"actor": "AI"}]}), encoding="utf-8")
+            act = Path(d) / "act.json"
+            act.write_text(json.dumps({"generated_at": NOW.isoformat(), "agents": []}), encoding="utf-8")
+            return run(usage_path=Path(d) / "u.json", team_json=team, hub=Path(d), activity_paths=[act],
+                       decisions_reader=lambda: ([], None))
+
+    def test_cursor_live_value_drives_proposal(self):
+        r = self._cursor_run(live_ok=True)
+        self.assertEqual(r["status"], "ok")
+        self.assertEqual(by_id(r)["901"]["proposal"], "減")
+        self.assertNotIn("の記録", r["ops_text"])
+
+    def test_cursor_record_2days_is_ok_but_reference_only(self):
+        r = self._cursor_run(record_days=2)
+        self.assertEqual(r["status"], "ok")
+        self.assertIn("Cursor 月: 95%（2日前の記録） 逼迫・参考値", r["ops_text"])
+        self.assertEqual(by_id(r)["901"]["proposal"], "据置")
+        self.assertIn("参考値", by_id(r)["901"]["reason"])
+
+    def test_cursor_record_10days_is_partial(self):
+        r = self._cursor_run(record_days=10)
+        self.assertEqual(r["status"], "partial")
+        self.assertIn("Cursor 月: 95%（10日前の記録） 不明・古い値", r["ops_text"])
+        self.assertEqual(by_id(r)["901"]["proposal"], "据置")
+
+    def test_cursor_without_record_is_partial(self):
+        r = self._cursor_run()
+        self.assertEqual(r["status"], "partial")
+        self.assertIn("Cursor 月: — 不明", r["ops_text"])
+        self.assertEqual(by_id(r)["901"]["proposal"], "据置")
+
+    def test_cursor_record_8days_boundary(self):
+        for age, ref in ((8 * 1440, True), (8 * 1440 + 1, False)):
+            q = t.quota_rows({"cursor": {"monthly": {"used_percent": 50}, "age_min": age}}, NOW)[2]
+            self.assertEqual(q["reference"], ref)
 
     def test_unreadable_decisions_are_unconfirmed_and_hold_everyone(self):
         with tempfile.TemporaryDirectory() as d:
