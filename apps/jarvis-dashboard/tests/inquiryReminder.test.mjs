@@ -113,8 +113,9 @@ test('timeout or sent-record failure stays reserved and never retries', async ()
   }
 });
 
-function gmailModule({ changedThread = false, changedDraft = false } = {}) {
-  const raw = Buffer.from('Sample immutable draft');
+function gmailModule({ changedThread = false, changedDraft = false, missingArchive = false } = {}) {
+  const archive = load("gmail/archiveBcc.ts", {});
+  const raw = Buffer.from(`To: recipient@example.invalid\r\n${missingArchive ? "" : `Bcc: ${archive.ARCHIVE_BCC}\r\n`}\r\nSample immutable draft`);
   const calls = [];
   const gmail = { users: {
     getProfile: async () => ({ data: { emailAddress: 'self@example.invalid' } }),
@@ -126,6 +127,7 @@ function gmailModule({ changedThread = false, changedDraft = false } = {}) {
   } };
   const m = load('gmail/sendFromEnv.ts', {
     crypto,
+    '@/lib/gmail/archiveBcc': archive,
     '@/lib/gmail/clientFromEnv': { hasOwnGmailToken: () => true, gmailClientFromEnv: () => ({ ok: true, gmail }) },
     '@/lib/gmail/blockedRecipient': { assertSendableRecipients: () => {} },
     '@/lib/materialFileSearch': { buildMimeMessage: () => { throw Error('must not compose'); } },
@@ -149,4 +151,11 @@ test('Gmail draft edits and replies arriving before polling block send', async (
     await assert.rejects(m.sendGmailViaEnv(opts), /reminder_(thread|draft)_changed/);
     assert.equal(calls.length, 0);
   }
+});
+
+
+test('Gmail saved draft without archive is never sent', async () => {
+  const { m, opts, calls } = gmailModule({ missingArchive: true });
+  await assert.rejects(m.sendGmailViaEnv(opts), /archive_bcc_missing/);
+  assert.equal(calls.length, 0);
 });
