@@ -5,14 +5,16 @@ version: 1
 
 # entity: corporate | personal | skip
 account_rules:
-  # 法人寄り口座
-  # MQ不動産の単独採用は ★MUFG(アパート経営) のみ。PayPay/滋賀は文言とセット。
+  # 法人口座は PayPay銀行 と 名古屋銀行(法人…) のみ。
+  # ★MUFG(アパート経営) と ★滋賀銀行 は個人名義（2026-12-28 本人確認）。
+  # MQ の不動産口座の判定（apps/trade-desk/lib/mqZaimMap.ts）は名義と別に口座名を見るので、
+  # ここを個人にしても MUFG は不動産の口座のまま。
   - match: "★PayPay銀行"
     entity: corporate
   - match: "★MUFG(アパート経営)"
-    entity: corporate
+    entity: personal
   - match: "★滋賀銀行"
-    entity: corporate
+    entity: personal
   # 法人の名古屋銀行口座（Zaim 表記は「名古屋銀行(法人…」）。個人の「★名古屋銀行」より先に判定する
   - match: "名古屋銀行(法人"
     entity: corporate
