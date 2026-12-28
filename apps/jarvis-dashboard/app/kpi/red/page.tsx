@@ -42,29 +42,51 @@ async function load() {
   };
 }
 
+// スマホではカードに並べ替える（display を変えると表の role が消えるので、role を書いて残す）。
+// カード内の見出し（kr-label）は目で読む用。読み上げは列見出し（スマホでも隠すだけで残る）が受け持つ。
+function Label({ children }: { children: string }) {
+  return (
+    <span className="kr-label" aria-hidden="true">
+      {children}
+    </span>
+  );
+}
+
 function Row({ v }: { v: RedView }) {
   return (
-    <tr className={v.overLine ? "red-over" : undefined}>
-      <td>
+    <tr role="row" className={v.overLine ? "red-over" : undefined}>
+      <td role="cell" className="kr-title">
         <a href={`/kpi/red/${v.id}`}>
           <strong>{v.title}</strong>
         </a>
       </td>
-      <td>{v.captain || "—"}</td>
-      <td>{mmdd(v.first_red_on)}</td>
-      <td style={{ whiteSpace: "nowrap" }}>
-        <strong>{v.days}日</strong>（{v.red_posts ?? 0}回）{v.overLine ? " ⚠" : ""}
+      <td role="cell" className="kr-captain">
+        <Label>担当</Label>
+        {v.captain || "—"}
       </td>
-      <td style={{ minWidth: 220 }}>{v.latest_line || "—"}</td>
-      <td style={{ whiteSpace: "nowrap" }}>
+      <td role="cell" className="kr-first">
+        <Label>初めて赤</Label>
+        {mmdd(v.first_red_on)}
+      </td>
+      <td role="cell" className="kr-days">
+        <strong>{v.days}日</strong>
+        <span className="kr-sub">
+          （{v.red_posts ?? 0}回）{v.overLine ? " ⚠" : ""}
+        </span>
+      </td>
+      <td role="cell" className="kr-latest">
+        {v.latest_line || "—"}
+      </td>
+      <td role="cell" className="kr-stage">
         {STAGE_MARK[v.stage]} {STAGE_LABEL[v.stage]}
         {!v.stageByHand && v.stage === "rasu" ? <span className="meta">（既定）</span> : null}
       </td>
-      <td style={{ whiteSpace: "nowrap" }}>
+      <td role="cell" className={v.nextLook ? "kr-next" : "kr-next is-empty"}>
+        <Label>次に見る日</Label>
         {v.nextLook ? mmdd(v.nextLook) : "—"}
-        {v.nextLook && !v.nextByHand ? <span className="meta">（{v.overLine ? "線越え・今日" : "線の日"}）</span> : null}
+        {v.nextLook && !v.nextByHand ? <span className="meta kr-sub">（{v.overLine ? "線越え・今日" : "線の日"}）</span> : null}
       </td>
-      <td style={{ whiteSpace: "nowrap" }}>
+      <td role="cell" className={v.latest_permalink ? "kr-link" : "kr-link is-empty"}>
         {v.latest_permalink ? (
           <a href={v.latest_permalink} target="_blank" rel="noreferrer">
             {CHANNEL_LABEL[v.latest_channel || ""] || "Slack"} →
@@ -77,23 +99,22 @@ function Row({ v }: { v: RedView }) {
   );
 }
 
-function Table({ rows }: { rows: RedView[] }) {
+const HEADS = ["信号", "担当の隊長", "初めて赤", "続いた日数（回数）", "最新の赤の中身", "段階", "次に見る日", "元の投稿"];
+
+function Table({ rows, compact }: { rows: RedView[]; compact?: boolean }) {
   return (
-    <div style={{ overflowX: "auto", border: "1px solid var(--line)", borderRadius: 10, marginBottom: 12 }}>
-      <table className="prop-event-table">
-        <thead>
-          <tr>
-            <th>信号</th>
-            <th>担当の隊長</th>
-            <th>初めて赤</th>
-            <th>続いた日数（回数）</th>
-            <th>最新の赤の中身</th>
-            <th>段階</th>
-            <th>次に見る日</th>
-            <th>元の投稿</th>
+    <div className="kpi-red-wrap">
+      <table role="table" className={`prop-event-table kpi-red-table${compact ? " is-compact" : ""}`}>
+        <thead role="rowgroup">
+          <tr role="row">
+            {HEADS.map((h) => (
+              <th key={h} role="columnheader" scope="col">
+                {h}
+              </th>
+            ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {rows.map((v) => (
             <Row key={v.id} v={v} />
           ))}
@@ -153,7 +174,7 @@ export default async function RedStreaksPage() {
       {closed.length ? (
         <details className="card" style={{ padding: "4px 14px", marginBottom: 12 }}>
           <summary style={{ cursor: "pointer", padding: "10px 0", minHeight: 44 }}>✅ 解消した赤（{closed.length}件）</summary>
-          <Table rows={closed} />
+          <Table rows={closed} compact />
         </details>
       ) : null}
 

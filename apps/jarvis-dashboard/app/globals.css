@@ -6664,7 +6664,8 @@ a.kpi-owner:hover { text-decoration: underline; }
 .kpi-flow-tile.is-warn { background: var(--sig-yellow-bg); }
 .kpi-flow-tile-label { font-size: 0.76rem; color: var(--muted); }
 .kpi-flow-tile-num { font-size: 1.7rem; line-height: 1.1; }
-.kpi-flow-tile .kpi-delta { font-size: 0.72rem; }
+/* 前週との差は狭いタイルでは折り返す（nowrap のままだとスマホで画面が横にはみ出す） */
+.kpi-flow-tile .kpi-delta { font-size: 0.8125rem; white-space: normal; }
 .kpi-flow-chart { margin: 10px 0 0; }
 .kpi-flow-chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
 .kpi-flow-chart figcaption { font-size: 0.76rem; color: var(--muted); }
@@ -7246,3 +7247,71 @@ main:has(.hs-page) { max-width: 1400px; }
 .kb-value-row p {color:var(--muted);margin:8px 0;}
 .kb-value-row strong {margin-left:8px;}
 .kb-value-number {white-space:nowrap;color:var(--kb-blue);font-variant-numeric:tabular-nums;}
+
+/* ---------- 続いている赤 /kpi/red ----------
+   PC は表。短い列は折らず、長い文（信号・最新の赤の中身）が残りの幅を分ける。スマホは1件を1枚のカードにする。 */
+.kpi-red-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; }
+.kpi-red-table.prop-event-table { font-size: 0.8125rem; }
+.kpi-red-table.prop-event-table th,
+.kpi-red-table.prop-event-table td { padding-left: 6px; padding-right: 6px; }
+.kpi-red-table .meta { font-size: 0.8125rem; }
+.kpi-red-table .kr-title { width: 17%; overflow-wrap: anywhere; }
+.kpi-red-table .kr-latest { overflow-wrap: anywhere; min-width: 17em; }
+.kpi-red-table .kr-stage { min-width: 7em; }
+.kpi-red-table :is(.kr-captain, .kr-first, .kr-days, .kr-next, .kr-link) { white-space: nowrap; }
+.kpi-red-table .kr-sub { display: block; }
+.kpi-red-table .kr-label { display: none; }
+
+@media (max-width: 640px) {
+  .kpi-red-wrap { overflow-x: visible; border: 0; }
+  .kpi-red-table,
+  .kpi-red-table tbody { display: block; }
+  /* 列見出しは目からは隠すだけ（読み上げには残す） */
+  .kpi-red-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .kpi-red-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 1.15fr);
+    grid-template-areas:
+      "title title title"
+      "days stage stage"
+      "latest latest latest"
+      "captain first next"
+      "link link link";
+    gap: 6px 10px;
+    padding: 12px 12px 6px;
+    margin-bottom: 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+  }
+  .kpi-red-table.prop-event-table tbody td { display: block; min-width: 0; width: auto; padding: 0; border: 0; white-space: normal; }
+  .kpi-red-table .kr-title { grid-area: title; font-size: 0.95rem; }
+  .kpi-red-table.prop-event-table tbody td.kr-days { grid-area: days; white-space: nowrap; }
+  .kpi-red-table .kr-days .kr-sub { display: inline; }
+  .kpi-red-table .kr-stage { grid-area: stage; }
+  .kpi-red-table .kr-latest { grid-area: latest; }
+  .kpi-red-table .kr-captain { grid-area: captain; }
+  .kpi-red-table .kr-first { grid-area: first; }
+  .kpi-red-table .kr-next { grid-area: next; }
+  .kpi-red-table .kr-link { grid-area: link; }
+  .kpi-red-table .kr-link a { display: inline-flex; align-items: center; min-height: 40px; min-width: 120px; color: var(--accent); font-weight: 600; }
+  .kpi-red-table .kr-label { display: block; color: var(--muted); }
+
+  /* 解消した赤は件数が多いので詰める（中身は2行まで。全文は信号名の先の詳細） */
+  .kpi-red-table.is-compact tbody tr {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "title title title"
+      "days stage stage"
+      "latest latest latest"
+      "captain captain first"
+      "link link link";
+    gap: 2px 8px;
+    padding: 8px 10px 2px;
+    margin-bottom: 6px;
+  }
+  .kpi-red-table.is-compact .kr-latest { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .kpi-red-table.is-compact .kr-label { display: inline; margin-right: 6px; }
+  .kpi-red-table.is-compact.prop-event-table tbody td.kr-first { white-space: nowrap; }
+  .kpi-red-table.is-compact :is(.kr-next, .kr-link).is-empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
