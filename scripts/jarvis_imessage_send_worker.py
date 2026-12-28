@@ -18,13 +18,39 @@
   - --dry-run は拾う候補を表示するだけ。送らない・DB を変えない
   - 番号・本文はログに出さない
 
-launchd: launchd/install_imessage_send_worker_launchd.sh（KeepAlive）
-送信アプリ: launchd/build_imessage_sender_app.sh → ~/Applications/JarvisiMessageSender.app（com.matsunoma.jarvis.imessage-sender）
-  ~/selenium_env/venv/bin/python scripts/jarvis_imessage_send_worker.py --ping       # 送らずに許可ダイアログを出す
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_imessage_send_worker.py --dry-run
-  ~/selenium_env/venv/bin/python scripts/jarvis_imessage_send_worker.py --selftest   # 自分宛てに1通（TEST_TO 必須）
+前提（Mac だけで動く）:
+  - supabase の入った Python。例の ~/selenium_env/venv は置き場の名前で、Selenium もブラウザも使わない
+  - 送信アプリ: launchd/build_imessage_sender_app.sh で ~/Applications/JarvisiMessageSender.app を作り、
+    --ping で出る「メッセージを制御」のダイアログを［許可］する（最初の1回だけ・画面が要る）
+  - Mac にログイン済みで、メッセージ app が iMessage にサインイン済みであること
+  - 画面なしで動く所・動かない所と理由: scripts/imessage_sender_app/README.md
+
+使い方（リポ直下で。先に .env.jarvis_private を source しなくても動く）:
+  PY=~/selenium_env/venv/bin/python
+  $PY scripts/jarvis_imessage_send_worker.py --check-config  # 設定だけ見る（ネット・アプリ起動なし。秘密は有無だけ）
+  $PY scripts/jarvis_imessage_send_worker.py --dry-run       # 送信待ちの件数を見る（送らない・DB を変えない）
+  $PY scripts/jarvis_imessage_send_worker.py --ping          # 送らずに許可ダイアログを出す・許可を確かめる
+  $PY scripts/jarvis_imessage_send_worker.py --selftest      # 自分宛てに1通【実際に送る】（TEST_TO 必須）
+  $PY scripts/jarvis_imessage_send_worker.py --once          # 1巡だけ【積まれた1通があれば実際に送る】
+  $PY scripts/jarvis_imessage_send_worker.py                 # 常駐【同上】。launchd はこの形で呼ぶ
+常駐の登録: launchd/install_imessage_send_worker_launchd.sh（KeepAlive）
 停止: JARVIS_IMESSAGE_SEND_WORKER_DISABLE=1
+終了コード: 0=成功／1=失敗・設定の誤り／2=--selftest で TEST_TO が未設定
+
+秘密（値は画面にもログにも出さない）:
+  JARVIS_SUPABASE_URL・JARVIS_SUPABASE_SERVICE_ROLE_KEY（必須）／SLACK_BOT_TOKEN（無いとカードを差し替えられない）
+
+設定（すべて任意。見本と既定値は config/jarvis_imessage_send_worker.example.env）:
+  JARVIS_IMESSAGE_SEND_TEST_TO              宛先をこれ（自分の番号かメール）に差し替える。読めない値なら送らずに止まる
+  JARVIS_IMESSAGE_SENDER_APP                送信アプリの場所
+  JARVIS_IMESSAGE_SEND_REQUEST_DIR          送信アプリへ渡す依頼（番号・本文）を一時的に置くフォルダ
+  JARVIS_IMESSAGE_SEND_<名前>               POLL_SEC・HEARTBEAT_SEC・SEND_WAIT_SEC・PING_WAIT_SEC・STUCK_MIN・
+                                            FAIL_WAIT_BASE_SEC・FAIL_WAIT_MAX_SEC（待ち時間。整数）
+  秘密も設定も、環境変数（空の指定も「未設定」として優先）→ JARVIS_ENV_FILE のファイル → リポ直下の .env.jarvis_private
+  → ~/git-repos/.env.jarvis_private の順に探す。設定は起動時に1回読む（常駐中に変えたら係の再起動が要る）。
+  IMSEND_EXPIRE_MIN はダッシュボードの表示と同じ値でないと困るので、設定にしない。
+
+テスト: python -m unittest scripts/tests/test_jarvis_imessage_send_worker.py（送信・osascript・ネットは全部止めてある）
 """
 from __future__ import annotations
 
@@ -39,19 +65,29 @@ import sys
 import tempfile
 import time
 import urllib.request
+from dataclasses import dataclass, fields
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jarvis_personal_config import personal_value  # noqa: E402
+
+# 待ち時間の既定。JARVIS_IMESSAGE_SEND_<名前> で変えられる（Settings）
 POLL_SEC = 4
 HEARTBEAT_SEC = 60
-HEARTBEAT_KEY = "imessage_send_worker_at"
-IMSEND_EXPIRE_MIN = 30  # apps/jarvis-dashboard/lib/maChatDraftCopy.ts と同じ
+SEND_WAIT_SEC = 60
+PING_WAIT_SEC = 120
 STUCK_MIN = 5
 FAIL_WAIT_BASE_SEC = 10
 FAIL_WAIT_MAX_SEC = 300
+OPEN_TIMEOUT_SEC = 30
+HEARTBEAT_KEY = "imessage_send_worker_at"
+IMSEND_EXPIRE_MIN = 30  # apps/jarvis-dashboard/lib/maChatDraftCopy.ts と同じ
 TABLE = "chat_send_jobs"
-
+# 送信アプリの側にも書いてある置き場（ping.result はここに固定）
+SENDER_DIR = Path.home() / "Library/Application Support/jarvis-imessage-sender"
+SECRET_KEYS = ("JARVIS_SUPABASE_URL", "JARVIS_SUPABASE_SERVICE_ROLE_KEY", "SLACK_BOT_TOKEN")
 
 
 def now_utc() -> datetime:
@@ -106,12 +142,97 @@ def norm_folder(folder: Any) -> str:
     return re.sub(r"^P(?=\d)", "", str(folder or "").strip())
 
 
+# ------------------------------------------------------------------ 設定
+
+
+class ConfigError(ValueError):
+    """設定の誤り。文には設定名だけを入れ、値は入れない。"""
+
+
+def setting(key: str) -> str:
+    """環境変数にあればそれ（空も「未設定」として尊重）。無ければ非公開 env から読む。"""
+    if key in os.environ:
+        return os.environ[key].strip()
+    try:
+        return personal_value(key).strip()
+    except ValueError:
+        raise ConfigError(f"{key} を読めません（引用符の閉じ忘れなど）") from None
+
+
+def sender_app() -> Path:
+    """Messages を操作する名前付きアプリ（launchd/build_imessage_sender_app.sh で作る）。"""
+    v = setting("JARVIS_IMESSAGE_SENDER_APP")
+    return Path(v).expanduser() if v else Path.home() / "Applications/JarvisiMessageSender.app"
+
+
+def test_to() -> str:
+    """自分宛てテストの宛先。電話番号か、iMessage のメールアドレス（自分の iMessage がメールだけの時）。"""
+    v = setting("JARVIS_IMESSAGE_SEND_TEST_TO")
+    if re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", v):
+        return v.lower()
+    return e164(v)
+
+
+@dataclass(frozen=True)
+class Settings:
+    app: Path
+    test_to: str = ""
+    request_dir: Path | None = None  # None は SENDER_DIR/requests
+    poll_sec: int = POLL_SEC
+    heartbeat_sec: int = HEARTBEAT_SEC
+    send_wait_sec: int = SEND_WAIT_SEC
+    ping_wait_sec: int = PING_WAIT_SEC
+    stuck_min: int = STUCK_MIN
+    fail_wait_base_sec: int = FAIL_WAIT_BASE_SEC
+    fail_wait_max_sec: int = FAIL_WAIT_MAX_SEC
+
+
+def load_settings() -> Settings:
+    got: dict[str, Any] = {"app": sender_app(), "test_to": test_to()}
+    # 差し替えたつもりの宛先が読めない時に、実在の相手へ送らない
+    if setting("JARVIS_IMESSAGE_SEND_TEST_TO") and not got["test_to"]:
+        raise ConfigError("JARVIS_IMESSAGE_SEND_TEST_TO が電話番号でもメールアドレスでもありません")
+    raw_dir = setting("JARVIS_IMESSAGE_SEND_REQUEST_DIR")
+    if raw_dir:
+        d = Path(raw_dir).expanduser()
+        if not d.is_absolute():
+            raise ConfigError("JARVIS_IMESSAGE_SEND_REQUEST_DIR は絶対パスで指定してください")
+        got["request_dir"] = d
+    for name in (f.name for f in fields(Settings) if f.name.endswith(("_sec", "_min"))):
+        key = f"JARVIS_IMESSAGE_SEND_{name.upper()}"
+        raw = setting(key)
+        if not raw:
+            continue
+        # アプリに渡す期限は send_wait_sec の5秒前なので、短すぎる値は通さない
+        minimum = 10 if name == "send_wait_sec" else 1
+        if not re.fullmatch(r"[0-9]{1,5}", raw) or int(raw) < minimum:
+            raise ConfigError(f"{key} は {minimum} 以上 99999 以下の整数で指定してください")
+        got[name] = int(raw)
+    s = Settings(**got)
+    if s.stuck_min * 60 <= s.send_wait_sec + OPEN_TIMEOUT_SEC:
+        raise ConfigError("JARVIS_IMESSAGE_SEND_STUCK_MIN が短すぎます（送信を待っている間に「不明」になります）")
+    return s
+
+
+def config_report(s: Settings) -> dict[str, Any]:
+    """--check-config の出力。秘密と宛先は有無だけ。"""
+    return {
+        **{k: "設定あり" if setting(k) else "未設定" for k in SECRET_KEYS},
+        "test_to": "設定あり（自分宛てに差し替え）" if s.test_to else "未設定（名簿の相手に送る）",
+        "disabled": setting("JARVIS_IMESSAGE_SEND_WORKER_DISABLE") == "1",
+        "app": str(s.app),
+        "app_exists": s.app.exists(),
+        "request_dir": str(s.request_dir or SENDER_DIR / "requests"),
+        **{f.name: getattr(s, f.name) for f in fields(s) if f.name.endswith(("_sec", "_min"))},
+    }
+
+
 # ------------------------------------------------------------------ Supabase
 
 
 def client() -> Any:
-    url = (os.environ.get("JARVIS_SUPABASE_URL") or "").strip()
-    key = (os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+    url = setting("JARVIS_SUPABASE_URL")
+    key = setting("JARVIS_SUPABASE_SERVICE_ROLE_KEY")
     if not url or not key:
         raise SystemExit("JARVIS_SUPABASE_* 未設定")
     from supabase import create_client
@@ -177,7 +298,10 @@ def heartbeat(sb: Any) -> None:
 
 
 def slack_api(method: str, body: dict[str, Any]) -> dict[str, Any]:
-    token = (os.environ.get("SLACK_BOT_TOKEN") or "").strip()
+    try:
+        token = setting("SLACK_BOT_TOKEN")
+    except ConfigError:  # 送った後の記録を、カードの都合で止めない
+        token = ""
     if not token:
         return {"ok": False, "error": "no SLACK_BOT_TOKEN"}
     req = urllib.request.Request(
@@ -245,16 +369,6 @@ class SendUnknown(Exception):
     """送れたか分からない（osascript が時間切れ等）。送り直さず人が確かめる。"""
 
 
-SEND_WAIT_SEC = 60
-PING_WAIT_SEC = 120
-SENDER_DIR = Path.home() / "Library/Application Support/jarvis-imessage-sender"
-
-
-def sender_app() -> Path:
-    """Messages を操作する名前付きアプリ（launchd/build_imessage_sender_app.sh で作る）。"""
-    return Path(os.environ.get("JARVIS_IMESSAGE_SENDER_APP") or str(Path.home() / "Applications/JarvisiMessageSender.app"))
-
-
 def _wait_file(p: Path, sec: float) -> str | None:
     end = time.time() + sec
     while time.time() < end:
@@ -265,58 +379,53 @@ def _wait_file(p: Path, sec: float) -> str | None:
     return None
 
 
-def send_imessage(handle: str, body: str) -> tuple[bool, str]:
+def send_imessage(handle: str, body: str, settings: Settings | None = None) -> tuple[bool, str]:
     """JarvisiMessageSender.app に依頼dirを渡して1通送る（12/2: Python から直接 osascript だと許可が付かない）。"""
-    app = sender_app()
+    cfg = settings or load_settings()
+    app, wait = cfg.app, cfg.send_wait_sec
     if not app.exists():
         return False, f"送信アプリが未導入です（launchd/build_imessage_sender_app.sh を実行: {app.name}）"
-    req_root = SENDER_DIR / "requests"
-    req_root.mkdir(parents=True, exist_ok=True)
-    os.chmod(SENDER_DIR, 0o700)
-    os.chmod(req_root, 0o700)
+    req_root = cfg.request_dir or SENDER_DIR / "requests"
+    req_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if cfg.request_dir is None:  # 指定されたフォルダの権限は変えない（依頼ごとの job-* は mkdtemp が 700 で作る）
+        os.chmod(SENDER_DIR, 0o700)
+        os.chmod(req_root, 0o700)
     d = Path(tempfile.mkdtemp(prefix="job-", dir=req_root))
     try:
         # アプリは deadline を過ぎていたら送らない（こちらが諦めた後に許可が押されても送らない）
-        for name, val in (("handle", handle), ("body", body), ("deadline", str(int(time.time()) + SEND_WAIT_SEC - 5))):
+        for name, val in (("handle", handle), ("body", body), ("deadline", str(int(time.time()) + wait - 5))):
             f = d / name
             f.write_text(val, encoding="utf-8")
             os.chmod(f, 0o600)
-        r = subprocess.run(["open", "-g", "-a", str(app), str(d)], capture_output=True, text=True, timeout=30)
+        r = subprocess.run(["open", "-g", "-a", str(app), str(d)], capture_output=True, text=True, timeout=OPEN_TIMEOUT_SEC)
         if r.returncode != 0:
             return False, (r.stderr or r.stdout or "").strip()[:300] or f"open rc={r.returncode}"
-        res = _wait_file(d / "result", SEND_WAIT_SEC)
+        res = _wait_file(d / "result", wait)
     finally:
         shutil.rmtree(d, ignore_errors=True)  # 依頼を取り下げる（アプリは handle が無ければ送らない）
     if res is None:
-        raise SendUnknown(f"送信アプリが {SEND_WAIT_SEC} 秒で終わりませんでした（Messages の操作許可の確認待ちの可能性）")
+        raise SendUnknown(f"送信アプリが {wait} 秒で終わりませんでした（Messages の操作許可の確認待ちの可能性）")
     if res == "ok":
         return True, ""
     return False, res.replace(handle, mask(handle))[:300]
 
 
-def ping_sender() -> tuple[bool, str]:
+def ping_sender(settings: Settings | None = None) -> tuple[bool, str]:
     """送らずに、アプリから Messages に1回話しかける（初回は許可ダイアログが出る）。"""
-    app = sender_app()
+    cfg = settings or load_settings()
+    app = cfg.app
     if not app.exists():
         return False, f"送信アプリが未導入です（launchd/build_imessage_sender_app.sh を実行: {app}）"
     SENDER_DIR.mkdir(parents=True, exist_ok=True)
     out = SENDER_DIR / "ping.result"
     out.unlink(missing_ok=True)
-    r = subprocess.run(["open", "-g", "-a", str(app)], capture_output=True, text=True, timeout=30)
+    r = subprocess.run(["open", "-g", "-a", str(app)], capture_output=True, text=True, timeout=OPEN_TIMEOUT_SEC)
     if r.returncode != 0:
         return False, (r.stderr or r.stdout or "").strip()[:300]
-    res = _wait_file(out, PING_WAIT_SEC)
+    res = _wait_file(out, cfg.ping_wait_sec)
     if res is None:
-        return False, f"{PING_WAIT_SEC} 秒待っても返事がありません（許可ダイアログが出ていれば［許可］を押してから --ping をもう一度）"
+        return False, f"{cfg.ping_wait_sec} 秒待っても返事がありません（許可ダイアログが出ていれば［許可］を押してから --ping をもう一度）"
     return res.startswith("ok"), res
-
-
-def test_to() -> str:
-    """自分宛てテストの宛先。電話番号か、iMessage のメールアドレス（自分の iMessage がメールだけの時）。"""
-    v = (os.environ.get("JARVIS_IMESSAGE_SEND_TEST_TO") or "").strip()
-    if re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", v):
-        return v.lower()
-    return e164(v)
 
 
 def check_job(sb: Any, job: dict[str, Any]) -> tuple[str, str, dict[str, Any] | None]:
@@ -364,10 +473,12 @@ def process_job(
     sb: Any,
     job: dict[str, Any],
     *,
-    sender: Callable[[str, str], tuple[bool, str]] = send_imessage,
+    sender: Callable[[str, str], tuple[bool, str]] | None = None,
     now: datetime | None = None,
+    settings: Settings | None = None,
 ) -> str:
-    """1件を処理して結果の状態を返す（sent/failed/expired/cancelled）。"""
+    """1件を処理して結果の状態を返す（sent/failed/expired/cancelled/unknown）。"""
+    cfg = settings or load_settings()
     jid = str(job["id"])
     tid = str(job.get("triage_id") or "")
     body = str(job.get("body") or "")
@@ -385,10 +496,10 @@ def process_job(
         set_job(sb, jid, status=state, finished_at=now_iso(), error=why)
         update_card(job, result_blocks(state, tid=tid, who=who, handle="", body=body, detail=why), f"iMessage: {why}")
         return state
-    tt = test_to()
+    tt = cfg.test_to
     handle = tt or e164(str(job.get("to_handle") or ""))
     try:
-        ok, err = sender(handle, body)
+        ok, err = sender(handle, body) if sender else send_imessage(handle, body, cfg)
     except SendUnknown as e:
         set_job(sb, jid, status="unknown", finished_at=now_iso(), error=str(e)[:300])
         update_card(job, result_blocks("unknown", tid=tid, who=who, handle=handle, body=body), "送れたか不明です")
@@ -409,9 +520,9 @@ def process_job(
     return "sent"
 
 
-def sweep_stuck(sb: Any, now: datetime | None = None) -> int:
-    """sending のまま STUCK_MIN 分を過ぎた行を unknown に（自動で送り直さない）。"""
-    cut = ((now or now_utc()) - timedelta(minutes=STUCK_MIN)).isoformat()
+def sweep_stuck(sb: Any, now: datetime | None = None, stuck_min: int = STUCK_MIN) -> int:
+    """sending のまま stuck_min 分を過ぎた行を unknown に（自動で送り直さない）。"""
+    cut = ((now or now_utc()) - timedelta(minutes=stuck_min)).isoformat()
     rows = sb.table(TABLE).select("*").eq("status", "sending").lt("claimed_at", cut).execute().data or []
     for job in rows:
         set_job(sb, str(job["id"]), status="unknown", finished_at=now_iso(), error="stuck in sending")
@@ -421,9 +532,9 @@ def sweep_stuck(sb: Any, now: datetime | None = None) -> int:
     return len(rows)
 
 
-def fail_wait_sec(streak: int) -> float:
+def fail_wait_sec(streak: int, base: int = FAIL_WAIT_BASE_SEC, longest: int = FAIL_WAIT_MAX_SEC) -> float:
     n = max(1, streak) - 1
-    return float(min(FAIL_WAIT_MAX_SEC, FAIL_WAIT_BASE_SEC * (2 ** min(n, 10))))
+    return float(min(longest, base * (2 ** min(n, 10))))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -432,21 +543,33 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="送信待ちの件数を表示するだけ（送らない・DB を変えない）")
     ap.add_argument("--selftest", action="store_true", help="JARVIS_IMESSAGE_SEND_TEST_TO（自分）に1通だけ送る")
     ap.add_argument("--ping", action="store_true", help="送らずに送信アプリから Messages に1回話しかける（許可ダイアログを出す）")
+    ap.add_argument("--check-config", action="store_true", help="設定だけ見る（ネット・アプリ起動なし。秘密は有無だけ）")
     args = ap.parse_args(argv)
+    try:
+        return run(args)
+    except ConfigError as e:
+        raise SystemExit(f"設定の誤り: {e}") from None
+
+
+def run(args: argparse.Namespace) -> int:
+    if args.check_config:
+        print(json.dumps(config_report(load_settings()), ensure_ascii=False, indent=2))
+        return 0
     if args.ping:
-        ok, msg = ping_sender()
+        ok, msg = ping_sender(load_settings())
         print(f"ping: {'ok' if ok else 'NG'} {msg}")
         return 0 if ok else 1
-    if (os.environ.get("JARVIS_IMESSAGE_SEND_WORKER_DISABLE") or "").strip() == "1":
+    if setting("JARVIS_IMESSAGE_SEND_WORKER_DISABLE") == "1":
         print("# imessage_send_worker disabled")
         return 0
+    cfg = load_settings()
     if args.selftest:
-        to = test_to()
+        to = cfg.test_to
         if not to:
             print("JARVIS_IMESSAGE_SEND_TEST_TO（自分の番号）が未設定なので送りません", file=sys.stderr)
             return 2
         try:
-            ok, err = send_imessage(to, f"Jarvis iMessage 送信係のテストです（{datetime.now().strftime('%Y-%m-%d %H:%M')}）")
+            ok, err = send_imessage(to, f"Jarvis iMessage 送信係のテストです（{datetime.now().strftime('%Y-%m-%d %H:%M')}）", cfg)
         except SendUnknown as e:
             ok, err = False, str(e)
         print(f"selftest to {mask(to)}: {'ok' if ok else 'NG ' + err}")
@@ -455,7 +578,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         rows = sb.table(TABLE).select("id,triage_id,created_at,status").in_("status", ["queued", "sending"]).order("created_at").limit(20).execute().data or []
         print(f"# queued/sending {len(rows)}: {[(r['status'], r['created_at']) for r in rows]}")
-        print(f"# test_to={'set ' + mask(test_to()) if test_to() else 'unset'}")
+        print(f"# test_to={'set ' + mask(cfg.test_to) if cfg.test_to else 'unset'}")
         return 0
     last_hb = 0.0
     last_sw = 0.0
@@ -463,20 +586,20 @@ def main(argv: list[str] | None = None) -> int:
     while True:
         now = time.time()
         try:
-            if now - last_hb >= HEARTBEAT_SEC:
+            if now - last_hb >= cfg.heartbeat_sec:
                 heartbeat(sb)
                 last_hb = now
             if now - last_sw >= 60:
-                sweep_stuck(sb)
+                sweep_stuck(sb, stuck_min=cfg.stuck_min)
                 last_sw = now
             job = claim(sb)
             fail_streak = 0
             if job:
-                print(f"{now_iso()} job {job['id']}: {process_job(sb, job)}", flush=True)
+                print(f"{now_iso()} job {job['id']}: {process_job(sb, job, settings=cfg)}", flush=True)
                 continue
         except Exception as e:  # noqa: BLE001
             fail_streak += 1
-            wait = fail_wait_sec(fail_streak)
+            wait = fail_wait_sec(fail_streak, cfg.fail_wait_base_sec, cfg.fail_wait_max_sec)
             print(f"{now_iso()} worker error (streak={fail_streak}, wait={wait:.0f}s): {type(e).__name__}: {str(e)[:200]}", flush=True)
             if args.once:
                 return 1
@@ -484,7 +607,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         if args.once:
             return 0
-        time.sleep(POLL_SEC)
+        time.sleep(cfg.poll_sec)
 
 
 if __name__ == "__main__":
