@@ -581,6 +581,24 @@ class PurchaseChannelTests(unittest.TestCase):
         self.assertEqual(slack.calls, [])
 
 
+class BoardTests(unittest.TestCase):
+    def read(self, body):
+        import io
+        import json
+
+        with mock.patch.dict(os.environ, {"KURASHIFT_SUMMARY_TOKEN": "x"}), \
+                mock.patch.object(m.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(body).encode())):
+            return m.fetch_board()
+
+    def test_reads_moving_then_board_and_none_when_unreadable(self):
+        nxt = {"text": "架空", "owner": "ワムウ", "due": None}
+        board = {"active": [{"memberIds": ["a", "b"], "next": nxt}]}
+        self.assertEqual(self.read({"board": board}), {"a": nxt, "b": nxt})
+        self.assertEqual(self.read({"board": board, "moving": {"c": nxt}}), {"c": nxt})
+        self.assertIsNone(self.read({"error": "x"}))
+        self.assertIsNone(m.fetch_board())
+
+
 class RelinkTests(unittest.TestCase):
     def relink(self, sb, entries, **kw):
         import tempfile

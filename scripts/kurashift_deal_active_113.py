@@ -736,7 +736,10 @@ def fetch_board() -> dict[str, dict[str, Any]] | None:
     try:
         req = urllib.request.Request(BOARD_API, headers={"Authorization": f"Bearer {token}"})
         with urllib.request.urlopen(req, timeout=60) as resp:
-            board = json.loads(resp.read().decode("utf-8"))["board"]
+            got = json.loads(resp.read().decode("utf-8"))
+        if isinstance(got.get("moving"), dict):  # /deals の「動いている物件」と同じ物（PR5 から）
+            return got["moving"]
+        board = got["board"]
         return {str(i): card["next"] for card in board["active"] for i in card["memberIds"]}
     except Exception as e:  # noqa: BLE001 — 読めなくても同期は続ける
         print(f"⚠️ 113 board: 読めません（{type(e).__name__}）。次の一手は段階から出します", file=sys.stderr)
