@@ -114,3 +114,22 @@ ID: **616**。リソース・家計室。
 | 2026-10-19 | 新設（設計中）。銀行秘密は持たない |
 | 2026-10-19 | Builder 組織図反映（共有 `uksxiDIzE1AEckKH`）。Drive 旧 `614_Vポイント・テイチャン係` を `_unused_` 退避 |
 | 2026-10-19 | **スキル振分を廃止**。ルール＋CLAUDE.md 本線。他ツール可。送金だけ Jarvis |
+
+## 人に渡す時に変える所
+
+値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。現状は設計中で、読む部分は `scripts/jarvis_card_debit_watch.py`。
+
+- 寄せ先の口座の呼び名 … `scripts/jarvis_card_debit_watch.py` の中に作った人の口座の呼び名が残る（まだ変数になっていない所）。相手の口座の呼び名に直す。請求メールは Vpass の通知を読む作りなので、相手が別のカードなら取り込みも直す
+- 閾値 … 環境変数 `CARD_DEBIT_OLIVE_WARN_YEN`・`CARD_DEBIT_OTHER_WARN_YEN`（任意。名前の見本は `config/personal.example.env`）
+- 接続先（ダッシュボードの DB） … 変数 `JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`（値は非公開 env）
+- Python の場所 … 変数 `JARVIS_PYTHON_MAC`（無ければ `~/selenium_env/venv/bin/python`）
+- Zaim の再接続を呼ぶ時 … `scripts/jarvis_zaim_reconnect.py` も同じ `JARVIS_PYTHON_MAC` を読む（個人の絶対パスは書かない）
+- 報告先の Slack（Webhook） … 相手のチャンネルに直す
+- 送金・確認コード … この係ではやらない（相手の環境でも人の了承のうえ別の係が行う）
+
+## 入れる物の一覧
+
+- Python 環境（`pyyaml`・`supabase`）。Python の場所は変数 `JARVIS_PYTHON_MAC`
+- 請求メールを読める Gmail の読み取りと、Zaim の取込（`scripts/jarvis_zaim_reconnect.py` の入れ方は 613 の同じ節）
+- ダッシュボードの DB と、Slack の報告先（Webhook）
+- 毎朝の起動（launchd か GHA）
