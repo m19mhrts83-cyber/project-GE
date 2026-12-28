@@ -420,6 +420,9 @@ def _hard_import(text: str, mod: str) -> bool:
     return False
 
 
+PATHS_ITEM = re.compile(r"""^\s*-\s*(["']?)scripts/[\w./*-]+\1\s*(?:#.*)?$""", re.M)
+
+
 def collect_workflow_deps() -> list[str]:
     """workflow が呼ぶ scripts の import に対して pip 導入が足りないもの。"""
 
@@ -439,6 +442,9 @@ def collect_workflow_deps() -> list[str]:
         s = wf.read_text(encoding="utf-8")
         # コメント行の説明（「Mac の scripts/x.py が…」）は実行しないので数えない
         s = "\n".join(ln for ln in s.splitlines() if not ln.lstrip().startswith("#"))
+        # `on: … paths:` の「- scripts/x.py」は起動の条件で、実行ではないので数えない
+        # （テストだけの shelf-trial-812-test を依存不足＝赤と誤検知・2026-12-28 アイテム589）
+        s = PATHS_ITEM.sub("", s)
         scripts = set(re.findall(r"scripts/(\w+\.py)", s))
         if not scripts:
             continue

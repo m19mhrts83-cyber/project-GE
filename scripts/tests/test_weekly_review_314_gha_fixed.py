@@ -1,6 +1,7 @@
 """314 週次: 直った PR の失敗を数えない・赤の理由を先頭に出す（2026-12-26 アイテム589。ネットワーク不要）。"""
 import json
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -72,6 +73,23 @@ class RedReasonFirstTest(unittest.TestCase):
         self.assertEqual([o.line for o in rs.parse_message(text)], ["テスト失敗: test_x.py"])
         own = "【ops】Grok の見張り\n判定: 🔴 要対応\n・🔴 Grok app_dev: 止まった"
         self.assertIn("Grok app_dev", rs.parse_message(own)[0].line)
+
+
+class WorkflowPathsTest(unittest.TestCase):
+    def test_trigger_paths_are_not_executions(self):
+        """`paths:` に名前があるだけの scripts は依存不足にしない。実行する物は拾う（2026-12-28）"""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "scripts").mkdir()
+            (root / ".github" / "workflows").mkdir(parents=True)
+            (root / "scripts" / "uses_yaml.py").write_text("def f():\n    import yaml\n", encoding="utf-8")
+            on = "on:\n  pull_request:\n    paths:\n      - scripts/uses_yaml.py\n      - 'scripts/uses_yaml.py'  # 本体\n"
+            wf = root / ".github" / "workflows"
+            (wf / "only_paths.yml").write_text(on + "steps:\n  - run: python -m unittest scripts/tests/test_x.py\n", encoding="utf-8")
+            (wf / "runs.yml").write_text(on + "steps:\n  - run: python scripts/uses_yaml.py\n", encoding="utf-8")
+            (wf / "runs_block.yml").write_text(on + "steps:\n  - run: |\n      python scripts/uses_yaml.py --x\n", encoding="utf-8")
+            with mock.patch.object(wr, "REPO", root):
+                self.assertEqual(wr.collect_workflow_deps(), ["runs.yml: pyyaml", "runs_block.yml: pyyaml"])
 
 
 if __name__ == "__main__":
