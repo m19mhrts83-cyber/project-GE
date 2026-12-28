@@ -1,10 +1,52 @@
 #!/usr/bin/env python3
-"""KURASHIFT tax: personal Yayoi CSV + corporate accountant mail (Gmail).
+"""KURASHIFT の申告まわり: 個人の弥生 CSV の下書き、証憑（PDF など）の取り込み、申告結果 KPI の登録。
 
-Personal: Zaim summary → CSV draft（税理士メール取込はしない）。
-Corporate: Knees bee（大野さん）PDF, yearly.
-Default Gmail: admin (token_livingsupport.json).
-Override: KURASHIFT_TAX_GMAIL_TOKEN=/path/to/token.json
+何をする物か（1回に1つ選ぶ）
+------------
+  --build-csv               個人。Zaim の年間サマリー CSV → 弥生取り込み用 CSV の下書き（弥生への本登録はしない）
+  --ingest-mail             法人。税理士から届いたメールの添付を Gmail から保存し、証憑として登録（--scope corporate が要る）
+  --ingest-manual-dir       個人。evidence/inbox に置いた PDF・画像を証憑として登録（inbox から移す）
+  --ingest-filed-returns    KPI カタログの source_pdf（と、同じ場所の収支内訳書）を証憑として登録
+  --export-evidence         証憑1件（--evidence-id）を、その証憑の区分・年度の export/ へ写す
+  --sync-storage            登録済みの証憑を、画面のプレビュー用 Storage へ上げる
+  --import-metrics-catalog  KPI カタログ（YAML）を一括登録
+  --upsert-metrics          KPI を1年分だけ登録（--metrics-json はフラグより優先。書かなかった項目は消さない）
+  --check-config            設定だけ見る（ネット・DB なし。秘密と宛先は有無だけ）
+
+使い方（~/selenium_env/venv/bin/python で動かす。pyyaml、DB を使う時は supabase、
+メールの時は google-api-python-client も要る）
+------
+  python scripts/jarvis_kurashift_tax.py --check-config
+  python scripts/jarvis_kurashift_tax.py --build-csv --year 2026 --dry-run
+  python scripts/jarvis_kurashift_tax.py --ingest-mail --scope corporate --year 2026 --dry-run
+どれも先に --dry-run で試せる（ファイル・DB・Storage に書かない。--sync-storage だけは DB を読む）。
+ふだんは KURASHIFT の画面 /tax → job → jarvis_kurashift_job_worker.py が呼ぶ。
+年の省略時: 個人は 4〜12月=当年・1〜3月=前年。法人は 1〜8月=当年5月期・9〜12月=翌年5月期（5月決算が前提。画面側も同じ）。
+
+出力: 標準出力に JSON と、worker が読む KURASHIFT_RESULT:{JSON}。終了コード 0=成功／1=設定・入力の誤り
+ファイル: <個人の置き場>/<年>/（yayoi_personal_<年>.csv・evidence・export）、<法人の置き場>/<年>/（同）
+DB: kurashift_tax_cases・kurashift_tax_evidence・kurashift_tax_year_metrics、Storage: kurashift-tax
+
+設定（見本は config/jarvis_kurashift_tax.example.env。値は .env.jarvis_private に書き、リポには書かない）
+- JARVIS_SUPABASE_URL・JARVIS_SUPABASE_SERVICE_ROLE_KEY   DB と Storage。--build-csv だけは無くても CSV を作る
+- KURASHIFT_TAX_ACCOUNTANT_FROM   --ingest-mail で必須。税理士の差出人（メールかドメイン。カンマ区切り）
+任意
+- KURASHIFT_LIFEPLAN_TAX_DIR   税フォルダ（jarvis_kurashift_lifeplan.py と共用）。無ければ
+      JARVIS_ONEDRIVE_ROOT（無ければ $HOME の OneDrive）/215_神・大家さん倶楽部/50_税金,確定申告
+- KURASHIFT_TAX_PERSONAL_DIR   個人の置き場。無ければ OneDrive の従来の場所
+- KURASHIFT_TAX_CORPORATE_DIR  法人の置き場。無ければ税フォルダの直下で kurashift/ を持つフォルダ（1つだけの時）
+- KURASHIFT_TAX_GMAIL_TOKEN    Gmail のトークン。無ければ GMAIL_ADMIN_TOKEN_PATH、
+      それも無ければマニュアルフォルダの token_livingsupport.json → token.json
+- KURASHIFT_TAX_GMAIL_CREDENTIALS   OAuth の credentials.json。無ければマニュアルフォルダの物
+- KURASHIFT_TAX_ACCOUNT_MAP    Zaim のカテゴリ → 弥生の勘定の表。無ければ config/kurashift_tax_account_map.yaml
+- KURASHIFT_TAX_CATALOG        KPI カタログ（--catalog が優先）。無ければ config/kurashift_tax_year_metrics.yaml
+                               （書き方の見本は config/kurashift_tax_year_metrics.example.yaml）
+環境変数 → JARVIS_ENV_FILE のファイル → リポ直下の .env.jarvis_private → ~/git-repos/.env.jarvis_private の順に探す
+（jarvis_personal_config）。先に source しなくても動く。
+
+画面: ブラウザは使わない。ロック中や SSH でも動く（Gmail のトークンが切れた時の再同意だけは人が画面で行う）。
+
+テスト: python -m unittest scripts/tests/test_jarvis_kurashift_tax.py（ネット・本物の設定・DB なし）
 """
 from __future__ import annotations
 
@@ -13,8 +55,8 @@ import base64
 import csv
 import json
 import mimetypes
-import os
 import re
+import shutil
 import sys
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -22,16 +64,95 @@ from pathlib import Path
 from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "scripts"))
+from jarvis_personal_config import personal_value  # noqa: E402
+
 MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
-OUT_ROOT = Path(
-    "/Users/matsunomasaharu2/Library/CloudStorage/OneDrive-個人用/"
-    "215_神・大家さん倶楽部/C2_ルーティン作業/27_確定申告_個人/kurashift"
-)
-TAX_DIR = Path(
-    "/Users/matsunomasaharu2/Library/CloudStorage/OneDrive-個人用/"
-    "215_神・大家さん倶楽部/50_税金,確定申告"
-).expanduser()
+# OneDrive の根からの場所（個人の値ではなく、フォルダ構成の約束）
+TAX_DIR_REL = Path("215_神・大家さん倶楽部") / "50_税金,確定申告"
+PERSONAL_DIR_REL = Path("215_神・大家さん倶楽部") / "C2_ルーティン作業" / "27_確定申告_個人" / "kurashift"
+SUPABASE_KEYS = ("JARVIS_SUPABASE_URL", "JARVIS_SUPABASE_SERVICE_ROLE_KEY")
+# メールアドレスかドメインだけ。空白や括弧で Gmail の検索式を変えられないようにする
+SENDER_RE = re.compile(r"[A-Za-z0-9._%+-]+(@[A-Za-z0-9.-]+)?")
 STORAGE_BUCKET = "kurashift-tax"
+
+
+def setting(key: str) -> str:
+    try:
+        return personal_value(key).strip()
+    except ValueError:
+        raise SystemExit(f"{key} を読めません（引用符の閉じ忘れなど）") from None
+
+
+def path_setting(key: str) -> Path | None:
+    raw = setting(key)
+    return Path(raw).expanduser() if raw else None
+
+
+def onedrive_root() -> Path:
+    return path_setting("JARVIS_ONEDRIVE_ROOT") or (
+        Path.home() / "Library" / "CloudStorage" / "OneDrive-個人用"
+    )
+
+
+def tax_dir() -> Path:
+    return path_setting("KURASHIFT_LIFEPLAN_TAX_DIR") or onedrive_root() / TAX_DIR_REL
+
+
+def personal_dir() -> Path:
+    return path_setting("KURASHIFT_TAX_PERSONAL_DIR") or onedrive_root() / PERSONAL_DIR_REL
+
+
+def corporate_dir() -> Path:
+    explicit = path_setting("KURASHIFT_TAX_CORPORATE_DIR")
+    if explicit:
+        return explicit
+    hits = sorted(p for p in tax_dir().glob("*/kurashift") if p.is_dir())
+    if len(hits) != 1:
+        raise SystemExit(
+            f"法人の置き場を決められません（税フォルダの直下で kurashift/ を持つフォルダが {len(hits)} 件）。"
+            "KURASHIFT_TAX_CORPORATE_DIR を設定してください"
+        )
+    return hits[0]
+
+
+def accountant_senders() -> list[str]:
+    senders = [x.strip() for x in setting("KURASHIFT_TAX_ACCOUNTANT_FROM").split(",") if x.strip()]
+    if not senders:
+        raise SystemExit(
+            "KURASHIFT_TAX_ACCOUNTANT_FROM（税理士の差出人）が未設定です。見本: config/jarvis_kurashift_tax.example.env"
+        )
+    if not all(SENDER_RE.fullmatch(x) for x in senders):
+        raise SystemExit("KURASHIFT_TAX_ACCOUNTANT_FROM はメールアドレスかドメインをカンマ区切りで書いてください")
+    return senders
+
+
+def check_config() -> dict:
+    """設定の確認。秘密と宛先は有無だけを出す。"""
+    paths: dict[str, Any] = {
+        "tax_dir": tax_dir(),
+        "personal_dir": personal_dir(),
+        "gmail_credentials": gmail_paths()[0],
+        "gmail_token": gmail_paths()[1],
+        "account_map": account_map_path(),
+        "catalog": catalog_path(""),
+    }
+    problems: list[str] = []
+    for name, fn in (("corporate_dir", corporate_dir), ("accountant_from", accountant_senders)):
+        try:
+            value = fn()
+            if name == "corporate_dir":
+                paths[name] = value
+        except SystemExit as e:
+            problems.append(str(e))
+    out = {
+        "action": "check_config",
+        **{k: "設定あり" if setting(k) else "未設定" for k in (*SUPABASE_KEYS, "KURASHIFT_TAX_ACCOUNTANT_FROM")},
+        "paths": {k: {"path": str(p), "exists": p.exists()} for k, p in paths.items()},
+        "problems": problems,
+    }
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return out
 
 
 def now_iso() -> str:
@@ -97,14 +218,14 @@ def sync_storage(dry_run: bool) -> dict:
         .data
         or []
     )
-    out: dict[str, Any] = {"action": "sync_storage", "checked": len(rows), "uploaded": 0, "skipped": 0, "missing": []}
+    out: dict[str, Any] = {"action": "sync_storage", "checked": len(rows), "uploaded": 0, "skipped": 0, "failed": 0, "missing": []}
     for row in rows:
         if row.get("storage_path"):
             out["skipped"] += 1
             continue
         src = Path(row.get("stored_path") or "")
-        if not src.exists():
-            out["missing"].append(str(src))
+        if not src.is_file():  # stored_path が空だと Path(".") になるので exists では足りない
+            out["missing"].append(row.get("stored_path") or f"(stored_path なし) {row['id']}")
             continue
         if dry_run:
             out["uploaded"] += 1
@@ -119,6 +240,8 @@ def sync_storage(dry_run: bool) -> dict:
         if uploaded:
             sb.table("kurashift_tax_evidence").update({"storage_path": uploaded}).eq("id", row["id"]).execute()
             out["uploaded"] += 1
+        else:
+            out["failed"] += 1
     print(json.dumps(out, ensure_ascii=False, indent=2))
     emit_result(out)
     return out
@@ -126,8 +249,8 @@ def sync_storage(dry_run: bool) -> dict:
 
 def year_dir(year: int, scope: str = "personal") -> Path:
     if scope == "corporate":
-        return TAX_DIR / "knees bee 税理士法人" / "kurashift" / str(year)
-    return OUT_ROOT / str(year)
+        return corporate_dir() / str(year)
+    return personal_dir() / str(year)
 
 
 def default_year(scope: str = "personal") -> int:
@@ -138,8 +261,7 @@ def default_year(scope: str = "personal") -> int:
 
 
 def sb_client() -> Any | None:
-    url = os.environ.get("JARVIS_SUPABASE_URL")
-    key = os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY")
+    url, key = (setting(k) for k in SUPABASE_KEYS)
     if not url or not key:
         return None
     from supabase import create_client
@@ -147,21 +269,43 @@ def sb_client() -> Any | None:
     return create_client(url, key)
 
 
-# 個人側のざっくり勘定（弥生取り込み用ドラフト。検証で直す）
-ZAIM_TO_YAYOI: dict[str, str] = {
-    "2C.食費": "消耗品費",
-    "3C.水道/光熱": "水道光熱費",
-    "4C.通信": "通信費",
-    "5C.日用雑貨": "消耗品費",
-    "6.1C.エ/交際/被服/趣味": "接待交際費",
-    "6.2C 自己投資・寄付": "新聞図書費",
-    "7C.医療費": "医療費",
-    "8C.交通": "旅費交通費",
-    "13.1F.生命保険": "保険料",
-    "13.2F.自動車保険": "保険料",
-    "17S.帰省・旅行": "旅費交通費",
-    "21F.AIリスキリング": "研修費",
-}
+def account_map_path() -> Path:
+    return path_setting("KURASHIFT_TAX_ACCOUNT_MAP") or REPO / "config" / "kurashift_tax_account_map.yaml"
+
+
+def load_yaml(path: Path) -> dict[str, Any]:
+    try:
+        import yaml
+    except ImportError as e:
+        raise SystemExit(f"PyYAML が必要です: {e}") from e
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError) as e:
+        raise SystemExit(f"YAML を読めません: {path}（{type(e).__name__}）") from None
+    if not isinstance(data, dict):
+        raise SystemExit(f"YAML の一番外側は「項目: 値」の形で書いてください: {path}")
+    return data
+
+
+def load_account_map() -> dict[str, Any]:
+    path = account_map_path()
+    data = load_yaml(path)
+    accounts = data.get("accounts")
+    if not isinstance(accounts, dict) or not accounts:
+        raise SystemExit(f"accounts（カテゴリ: 勘定）がありません: {path}")
+    return {
+        "accounts": {str(k): str(v) for k, v in accounts.items()},
+        "exclude_prefixes": tuple(str(x) for x in data.get("exclude_prefixes") or []),
+        "exclude_contains": tuple(str(x) for x in data.get("exclude_contains") or []),
+    }
+
+
+def account_for(cat: str, amap: dict[str, Any]) -> str | None:
+    """カテゴリ → 弥生の勘定。除外・該当なしは None。表の名前で始まるカテゴリも拾う（長い名前が優先）。"""
+    if cat.startswith(amap["exclude_prefixes"]) or any(x in cat for x in amap["exclude_contains"]):
+        return None
+    hits = [k for k in amap["accounts"] if cat.startswith(k)]
+    return amap["accounts"][max(hits, key=len)] if hits else None
 
 
 def parse_yen_cell(raw: str) -> int:
@@ -175,13 +319,10 @@ def parse_yen_cell(raw: str) -> int:
 
 
 def find_zaim_summary(year: int) -> Path | None:
-    year_dir_path = TAX_DIR / f"{year}年度"
-    for p in [
-        year_dir_path / f"Zaim_ライフプラン_サマリー_{year}年度.csv",
-        year_dir_path / f"Zaim_ライフプラン_サマリー_{year}年度.csv",
-    ]:
-        if p.is_file():
-            return p
+    year_dir_path = tax_dir() / f"{year}年度"
+    exact = year_dir_path / f"Zaim_ライフプラン_サマリー_{year}年度.csv"
+    if exact.is_file():
+        return exact
     if year_dir_path.is_dir():
         for p in sorted(year_dir_path.glob("Zaim*サマリー*.csv")):
             return p
@@ -191,6 +332,7 @@ def find_zaim_summary(year: int) -> Path | None:
 def build_csv(year: int, dry_run: bool) -> dict:
     d = year_dir(year)
     path = d / f"yayoi_personal_{year}.csv"
+    amap = load_account_map()
     summary = find_zaim_summary(year)
     rows: list[list[str]] = [
         ["日付", "借方勘定科目", "借方金額", "貸方勘定科目", "貸方金額", "摘要", "スコープ"],
@@ -205,20 +347,10 @@ def build_csv(year: int, dry_run: bool) -> dict:
                 cat = (r.get("カテゴリ") or "").strip()
                 if not cat or cat.startswith("合計"):
                     continue
-                # 法人・不動産事業は個人CSVから除外（税理士／別仕訳）
-                if cat.startswith("19") or "賃貸" in cat or "マンション" in cat or cat.startswith("A."):
-                    skipped.append(cat)
-                    continue
                 expense = parse_yen_cell(r.get("支出（円）") or r.get("支出") or "0")
                 if expense <= 0:
                     continue
-                account = ZAIM_TO_YAYOI.get(cat)
-                if not account:
-                    # 前方一致のゆるいマップ
-                    for k, v in ZAIM_TO_YAYOI.items():
-                        if k in cat or cat in k:
-                            account = v
-                            break
+                account = account_for(cat, amap)
                 if not account:
                     skipped.append(cat)
                     continue
@@ -261,8 +393,11 @@ def build_csv(year: int, dry_run: bool) -> dict:
         ),
         "register": False,
     }
-    if dry_run:
-        out["dry_run"] = True
+    keep_existing = mapped == 0 and path.exists()
+    if keep_existing:
+        out["note"] = "Zaim サマリーから1行も作れないため、既存の CSV と案件の状態はそのまま残す。"
+    if dry_run or keep_existing:
+        out["dry_run"] = dry_run
         print(json.dumps(out, ensure_ascii=False, indent=2))
         emit_result(out)
         return out
@@ -277,7 +412,7 @@ def build_csv(year: int, dry_run: bool) -> dict:
         title = f"個人申告 {year}"
         existing = (
             sb.table("kurashift_tax_cases")
-            .select("id")
+            .select("id, status")
             .eq("fiscal_year", year)
             .eq("title", title)
             .limit(1)
@@ -287,13 +422,15 @@ def build_csv(year: int, dry_run: bool) -> dict:
         row = {
             "fiscal_year": year,
             "title": title,
-            "status": "csv_ready",
+            "status": "csv_ready" if mapped else "draft",
             "scope": "personal",
             "csv_path": str(path),
             "notes": f"mapped={mapped} from Zaim summary; register=false",
             "updated_at": now_iso(),
         }
         if existing:
+            if existing[0].get("status") in ("registered", "closed"):
+                del row["status"]  # 登録済み・完了を、CSV の作り直しで戻さない
             sb.table("kurashift_tax_cases").update(row).eq("id", existing[0]["id"]).execute()
         else:
             sb.table("kurashift_tax_cases").insert(row).execute()
@@ -304,16 +441,18 @@ def build_csv(year: int, dry_run: bool) -> dict:
     return out
 
 
-def resolve_gmail_paths() -> tuple[Path, Path]:
-    cred = MANUAL / "credentials.json"
-    env_tok = os.environ.get("KURASHIFT_TAX_GMAIL_TOKEN", "").strip()
-    if env_tok:
-        tok = Path(env_tok).expanduser()
-    else:
-        # admin 集約を既定。個人申告メールが別箱なら env で切替。
+def gmail_paths() -> tuple[Path, Path]:
+    cred = path_setting("KURASHIFT_TAX_GMAIL_CREDENTIALS") or MANUAL / "credentials.json"
+    tok = path_setting("KURASHIFT_TAX_GMAIL_TOKEN") or path_setting("GMAIL_ADMIN_TOKEN_PATH")
+    if not tok:
         tok = MANUAL / "token_livingsupport.json"
         if not tok.is_file():
             tok = MANUAL / "token.json"
+    return cred, tok
+
+
+def resolve_gmail_paths() -> tuple[Path, Path]:
+    cred, tok = gmail_paths()
     if not cred.is_file() or not tok.is_file():
         raise SystemExit(f"Gmail credentials/token がありません: {cred} / {tok}")
     return cred, tok
@@ -394,28 +533,18 @@ def ensure_tax_case(sb: Any, year: int, scope: str = "personal") -> str | None:
     return (res.data or [{}])[0].get("id")
 
 
-def mail_query(year: int, scope: str) -> str:
-    """法人: year = N年5月期。決算報告メールは概ね同年5〜12月に届く。
-
-    旧クエリ before:{year}/10/1 だと遅延便を落とす。2025窓で0件だったのは、
-    実際の大野さん決算報告が 2026-07（2026年5月期）だったため。
-    """
-    if scope == "corporate":
-        return (
-            "(from:t.ohno@knees-bee.jp OR from:knees-bee.jp) "
-            "(filename:pdf OR subject:決算 OR subject:申告書 OR subject:法人税) "
-            f"after:{year}/5/1 before:{year + 1}/1/1"
-        )
+def mail_query(year: int, senders: list[str]) -> str:
+    """year = N年5月期。決算報告メールは概ね同年5〜12月に届く（10月で切ると遅延便を落とす）。"""
+    who = " OR ".join(f"from:{x}" for x in senders)
     return (
-        f"(from:税理士 OR from:公認会計士 OR from:会計事務所 "
-        f"OR subject:税理士 OR subject:確定申告 OR subject:決算 OR subject:申告 "
-        f"OR subject:源泉 OR subject:控除 OR filename:pdf) "
-        f"after:{year}/1/1 before:{year + 1}/4/1"
+        f"({who}) "
+        "(filename:pdf OR subject:決算 OR subject:申告書 OR subject:法人税) "
+        f"after:{year}/5/1 before:{year + 1}/1/1"
     )
 
 
 def ingest_mail(year: int, dry_run: bool, limit: int, scope: str = "personal") -> dict:
-    """法人のみ。Knees bee 大野さんPDFを Gmail から取り込む。個人は対象外。"""
+    """法人のみ。税理士から届いた添付を Gmail から取り込む。個人は対象外。"""
     if scope != "corporate":
         out = {
             "ok": False,
@@ -427,15 +556,14 @@ def ingest_mail(year: int, dry_run: bool, limit: int, scope: str = "personal") -
         print(json.dumps(out, ensure_ascii=False, indent=2))
         emit_result(out)
         return out
-    query = mail_query(year, scope)
+    query = mail_query(year, accountant_senders())
     store = year_dir(year, scope) / "evidence"
     out: dict[str, Any] = {
         "action": "ingest_mail",
         "fiscal_year": year,
         "scope": scope,
-        "gmail_query": query,
+        "gmail_query": mail_query(year, ["（設定の差出人）"]),
         "store_dir": str(store),
-        "account_default": "admin / token_livingsupport.json",
     }
 
     if dry_run:
@@ -476,53 +604,27 @@ def ingest_mail(year: int, dry_run: bool, limit: int, scope: str = "personal") -
         except Exception:  # noqa: BLE001
             received_at = None
 
-        # skip if already stored
+        # 登録済みの添付は飛ばす。途中で止まったメールは、残りの添付だけ取り直す
+        done: set[str] = set()
         if sb:
-            exists = (
-                sb.table("kurashift_tax_evidence")
-                .select("id")
+            done = {
+                x.get("original_filename") or ""
+                for x in sb.table("kurashift_tax_evidence")
+                .select("original_filename")
                 .eq("gmail_message_id", mid)
-                .limit(1)
                 .execute()
                 .data
-            )
-            if exists:
-                continue
+                or []
+            }
 
         parts = collect_attachment_parts(full.get("payload") or {})
-        if not parts:
-            if scope == "corporate":
-                continue
-            # still record a placeholder note file for body-only mail
-            note_path = store / f"{mid}_no_attachment.txt"
-            note_path.write_text(
-                f"subject: {subject}\ndate: {date_hdr}\nid: {mid}\n",
-                encoding="utf-8",
-            )
-            if sb:
-                insert_evidence_row(
-                    sb,
-                    {
-                        "tax_case_id": case_id,
-                        "fiscal_year": year,
-                        "scope": scope,
-                        "source": "gmail",
-                        "doc_kind": "mail_note",
-                        "subject": subject,
-                        "gmail_message_id": mid,
-                        "stored_path": str(note_path),
-                        "original_filename": note_path.name,
-                        "received_at": received_at,
-                        "metadata": {"has_attachment": False},
-                    },
-                    note_path,
-                    None,
-                )
-            saved.append({"message_id": mid, "subject": subject, "files": [str(note_path)]})
+        if all(p["filename"] in done for p in parts):
             continue
 
         files: list[str] = []
         for i, part in enumerate(parts):
+            if part["filename"] in done:
+                continue
             att = (
                 service.users()
                 .messages()
@@ -575,14 +677,10 @@ def ingest_mail(year: int, dry_run: bool, limit: int, scope: str = "personal") -
 
 
 def export_evidence(year: int, evidence_id: str, dry_run: bool) -> dict:
-    import shutil
-
-    export_dir = year_dir(year) / "export"
     out: dict[str, Any] = {
         "action": "export_evidence",
         "fiscal_year": year,
         "evidence_id": evidence_id,
-        "export_dir": str(export_dir),
     }
     if dry_run or not evidence_id:
         out["dry_run"] = True
@@ -606,10 +704,16 @@ def export_evidence(year: int, evidence_id: str, dry_run: bool) -> dict:
         raise SystemExit(f"evidence not found: {evidence_id}")
     row = rows[0]
     src = Path(row["stored_path"])
-    if not src.exists():
+    if not src.is_file():
         raise SystemExit(f"file missing: {src}")
+    # 法人の証憑を個人の置き場へ混ぜないよう、区分と年度は証憑の行に合わせる
+    year = int(row.get("fiscal_year") or year)
+    export_dir = year_dir(year, str(row.get("scope") or "personal")) / "export"
+    out.update(fiscal_year=year, export_dir=str(export_dir))
     export_dir.mkdir(parents=True, exist_ok=True)
-    dest = export_dir / (row.get("original_filename") or src.name)
+    dest = export_dir / sanitize_filename(row.get("original_filename") or src.name)
+    if dest.exists() and dest.read_bytes() != src.read_bytes():
+        dest = dest.with_name(f"{evidence_id[:8]}_{dest.name}")  # 同名の別の証憑を上書きしない
     shutil.copy2(src, dest)
     out["exported_to"] = str(dest)
     out["artifacts"] = [{"kind": "evidence_export", "path": str(dest)}]
@@ -620,8 +724,6 @@ def export_evidence(year: int, evidence_id: str, dry_run: bool) -> dict:
 
 def ingest_manual_dir(year: int, dry_run: bool) -> dict:
     """OneDrive kurashift/{year}/evidence/inbox の PDF 等を証憑として取り込む。"""
-    import shutil
-
     inbox = year_dir(year) / "evidence" / "inbox"
     store = year_dir(year) / "evidence"
     out: dict[str, Any] = {
@@ -632,8 +734,11 @@ def ingest_manual_dir(year: int, dry_run: bool) -> dict:
         "items": [],
     }
     if not inbox.is_dir():
-        inbox.mkdir(parents=True, exist_ok=True)
-        out["note"] = "inbox を作成しました。PDF を置いて再実行してください。"
+        if dry_run:
+            out["note"] = "inbox がありません（--dry-run なしで実行すると作ります）。"
+        else:
+            inbox.mkdir(parents=True, exist_ok=True)
+            out["note"] = "inbox を作成しました。PDF を置いて再実行してください。"
         print(json.dumps(out, ensure_ascii=False, indent=2))
         emit_result(out)
         return out
@@ -649,23 +754,29 @@ def ingest_manual_dir(year: int, dry_run: bool) -> dict:
         emit_result(out)
         return out
 
-    store.mkdir(parents=True, exist_ok=True)
     sb = sb_client()
+    if files and not sb:
+        # 登録できないまま inbox から移すと、次の実行で拾えなくなる
+        raise SystemExit("JARVIS_SUPABASE_* required")
     for src in files:
         dest = store / src.name
-        if dest.exists():
-            dest = store / f"{date.today().isoformat()}_{src.name}"
+        n = 1
+        while dest.exists():
+            suffix = "" if n == 1 else f"-{n}"
+            dest = store / f"{date.today().isoformat()}{suffix}_{src.name}"
+            n += 1
         shutil.move(str(src), str(dest))
         item = {
             "filename": dest.name,
             "path": str(dest),
         }
-        if sb:
+        try:
             insert_evidence_row(
                 sb,
                 {
                     "fiscal_year": year,
                     "scope": "personal",
+                    "source": "upload",
                     "doc_kind": "manual_inbox",
                     "subject": f"手動取込: {dest.name}",
                     "original_filename": src.name,
@@ -675,6 +786,10 @@ def ingest_manual_dir(year: int, dry_run: bool) -> dict:
                 dest,
                 None,
             )
+        except Exception:
+            if not src.exists():
+                shutil.move(str(dest), str(src))  # 登録できなければ inbox へ戻し、次の実行で拾えるようにする
+            raise
         out["items"].append(item)
         out["saved"] += 1
 
@@ -686,28 +801,18 @@ def ingest_manual_dir(year: int, dry_run: bool) -> dict:
 
 def upsert_metrics(args: argparse.Namespace) -> dict:
     """申告結果KPIを kurashift_tax_year_metrics へ upsert。"""
-    sb = sb_client()
-    if sb is None:
-        raise SystemExit("JARVIS_SUPABASE_* 未設定")
-
     year = args.year if args.year is not None else default_year(args.scope)
     row: dict[str, Any] = {
         "scope": args.scope,
         "fiscal_year": int(year),
         "filing_status": args.filing_status or "filed",
-        "filed_on": (args.filed_on or "").strip() or None,
-        "note": (args.note or "").strip() or None,
         "source": "jarvis",
+        "updated_at": now_iso(),
     }
-    if (args.metrics_json or "").strip():
-        extra = json.loads(args.metrics_json)
-        if not isinstance(extra, dict):
-            raise SystemExit("--metrics-json はオブジェクトである必要があります")
-        row.update(extra)
-        row["scope"] = args.scope
-        row["fiscal_year"] = int(year)
-        row.setdefault("source", "jarvis")
-
+    # 空のまま送ると、登録済みの日付・メモを消してしまう
+    for key in ("filed_on", "note"):
+        if (getattr(args, key) or "").strip():
+            row[key] = getattr(args, key).strip()
     if args.scope == "personal":
         if args.taxable_income is not None:
             row["taxable_income_jpy"] = args.taxable_income
@@ -725,11 +830,22 @@ def upsert_metrics(args: argparse.Namespace) -> dict:
         if args.tax_payable is not None:
             row["tax_payable_jpy"] = args.tax_payable
 
+    if (args.metrics_json or "").strip():
+        extra = json.loads(args.metrics_json)
+        if not isinstance(extra, dict):
+            raise SystemExit("--metrics-json はオブジェクトである必要があります")
+        row.update(extra)
+        row["scope"] = args.scope
+        row["fiscal_year"] = int(year)
+
     out = {"ok": True, "dry_run": bool(args.dry_run), "row": row}
     if args.dry_run:
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return out
 
+    sb = sb_client()
+    if sb is None:
+        raise SystemExit("JARVIS_SUPABASE_* 未設定")
     sb.table("kurashift_tax_year_metrics").upsert(
         row, on_conflict="scope,fiscal_year"
     ).execute()
@@ -737,12 +853,10 @@ def upsert_metrics(args: argparse.Namespace) -> dict:
     return out
 
 
-def _catalog_path(args: argparse.Namespace) -> Path:
-    raw = (args.catalog or "").strip()
-    path = Path(raw).expanduser() if raw else REPO / "config" / "kurashift_tax_year_metrics.yaml"
-    if not path.is_file():
-        raise SystemExit(f"catalog が見つかりません: {path}")
-    return path
+def catalog_path(raw: str) -> Path:
+    if (raw or "").strip():
+        return Path(raw.strip()).expanduser()
+    return path_setting("KURASHIFT_TAX_CATALOG") or REPO / "config" / "kurashift_tax_year_metrics.yaml"
 
 
 def _find_re_statement(pdf: Path) -> Path | None:
@@ -795,15 +909,11 @@ def _evidence_already(sb: Any, *, scope: str, year: int, stored_path: str, filen
 
 def ingest_filed_returns(args: argparse.Namespace) -> dict:
     """KPIカタログの source_pdf（＋収支内訳書）を証憑化し Storage へ上げる。"""
-    try:
-        import yaml
-    except ImportError as e:
-        raise SystemExit(f"PyYAML が必要です: {e}") from e
-
-    path = _catalog_path(args)
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    path = catalog_path(args.catalog)
+    data = load_yaml(path)
     year_filter = args.year
     want_scopes = ("personal", "corporate")
+    root = tax_dir()
 
     candidates: list[dict[str, Any]] = []
     for scope in want_scopes:
@@ -817,7 +927,7 @@ def ingest_filed_returns(args: argparse.Namespace) -> dict:
             rel = (payload.get("source_pdf") or "").strip()
             if not rel:
                 continue
-            pdf = (TAX_DIR / rel).resolve()
+            pdf = (root / rel).resolve()
             label = f"{year}年分 確定申告書" if scope == "personal" else f"{year}年5月期 申告書"
             candidates.append(
                 {
@@ -833,7 +943,7 @@ def ingest_filed_returns(args: argparse.Namespace) -> dict:
                 re_pdf = _find_re_statement(pdf)
                 if re_pdf is not None:
                     try:
-                        rel_re = str(re_pdf.relative_to(TAX_DIR))
+                        rel_re = str(re_pdf.relative_to(root.resolve()))
                     except ValueError:
                         rel_re = re_pdf.name
                     candidates.append(
@@ -940,14 +1050,9 @@ def ingest_filed_returns(args: argparse.Namespace) -> dict:
 
 
 def import_metrics_catalog(args: argparse.Namespace) -> dict:
-    """config/kurashift_tax_year_metrics.yaml から一括 upsert。"""
-    try:
-        import yaml
-    except ImportError as e:
-        raise SystemExit(f"PyYAML が必要です: {e}") from e
-
-    path = _catalog_path(args)
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    """KPI カタログ（YAML）から一括 upsert。"""
+    path = catalog_path(args.catalog)
+    data = load_yaml(path)
     rows_out: list[dict[str, Any]] = []
     for scope in ("personal", "corporate"):
         for item in data.get(scope) or []:
@@ -1004,7 +1109,8 @@ def import_metrics_catalog(args: argparse.Namespace) -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="KURASHIFT の申告まわり（使い方はファイル先頭）")
+    ap.add_argument("--check-config", action="store_true", help="設定だけ見る（ネット・DB なし）")
     ap.add_argument("--scope", choices=["personal", "corporate"], default="personal")
     ap.add_argument("--year", type=int, default=None)
     ap.add_argument("--build-csv", action="store_true")
@@ -1021,7 +1127,7 @@ def main() -> int:
     ap.add_argument(
         "--import-metrics-catalog",
         action="store_true",
-        help="config/kurashift_tax_year_metrics.yaml からKPI一括登録",
+        help="KPI カタログ（YAML）から一括登録",
     )
     ap.add_argument("--catalog", default="", help="metrics/filed カタログYAMLパス")
     ap.add_argument("--taxable-income", type=float, default=None)
@@ -1041,7 +1147,9 @@ def main() -> int:
     args = ap.parse_args()
     year = args.year if args.year is not None else default_year(args.scope)
 
-    if args.build_csv:
+    if args.check_config:
+        check_config()
+    elif args.build_csv:
         if args.scope == "corporate":
             raise SystemExit("法人は弥生CSV対象外。--ingest-mail --scope corporate を使う")
         build_csv(year, args.dry_run)
@@ -1061,7 +1169,7 @@ def main() -> int:
         upsert_metrics(args)
     else:
         raise SystemExit(
-            "specify --build-csv | --ingest-mail | --ingest-manual-dir | "
+            "specify --check-config | --build-csv | --ingest-mail | --ingest-manual-dir | "
             "--ingest-filed-returns | --export-evidence | --sync-storage | "
             "--upsert-metrics | --import-metrics-catalog"
         )
