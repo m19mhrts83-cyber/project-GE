@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from jarvis_bucho_bridge_lib import INBOX_STATE_PATH, folder, list_queue_files  # noqa: E402
+from jarvis_bucho_bridge_lib import INBOX_STATE_PATH, folder, is_stale_request, list_queue_files  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
@@ -479,12 +479,17 @@ def main() -> int:
         print(json.dumps(result, ensure_ascii=False) if args.json else f"📎 skipped: {result}")
         return 0
 
-    results = apply_reports(iter_targets(), dry_run=args.dry_run, archive_done=args.archive_done)
+    found = iter_targets()
+    # 古い報告は投稿しない（ファイルは残す）。12/19 に Drive の写しが戻り、過去の報告がまとめて再投稿された
+    stale = [it[0].name for it in found if is_stale_request(it[0])]
+    items = [it for it in found if it[0].name not in stale]
+    results = apply_reports(items, dry_run=args.dry_run, archive_done=args.archive_done)
 
     summary = {
         "ok": all((r.get("post") or {}).get("ok") for r in results) if results else True,
         "count": len(results),
         "dry_run": bool(args.dry_run),
+        "stale": stale,
         "items": results,
     }
     if args.json:
@@ -499,6 +504,8 @@ def main() -> int:
                 err = (r.get("post") or {}).get("stderr") or (r.get("post") or {}).get("error")
                 if err:
                     print(f"    {err[:160]}")
+        if stale:
+            print(f"  （古い報告 {len(stale)} 件は投稿せず残しています）")
         if not results:
             print("  （対象なし）")
     return 0 if summary["ok"] else 1

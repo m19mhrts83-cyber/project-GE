@@ -562,6 +562,7 @@ def apply_s9_candidates() -> dict[str, Any]:
         "files": len(parsed.get("files") or []),
         "added": len(parsed.get("add") or []),
         "consult": len(parsed.get("consult") or []),
+        "stale": parsed.get("stale") or [],
         "stderr_tail": (r.stderr or "")[-300:],
     }
 
@@ -759,7 +760,7 @@ def main() -> int:
                     )
                 elif slack_apply_result.get("ok"):
                     n = slack_apply_result.get("count")
-                    print(f"📎 Slack report apply: ok count={n}")
+                    print(f"📎 Slack report apply: ok count={n}{_stale_note(slack_apply_result)}")
                 else:
                     print(
                         f"📎 Slack report apply: FAIL rc={slack_apply_result.get('returncode')} "
@@ -798,9 +799,9 @@ def main() -> int:
                         file=sys.stderr,
                     )
             s9 = apply_s9_candidates()
-            if s9.get("ok") and s9.get("files"):
+            if s9.get("ok") and (s9.get("files") or s9.get("stale")):
                 print(
-                    f"📎 s9_candidates apply: files={s9['files']} added={s9['added']} consult={s9['consult']}"
+                    f"📎 s9_candidates apply: files={s9['files']} added={s9['added']} consult={s9['consult']}{_stale_note(s9)}"
                 )
             elif not s9.get("ok") and not s9.get("skipped"):
                 print(

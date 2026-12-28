@@ -16,9 +16,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import jarvis_bucho_bridge_lib as lib  # noqa: E402
 import jarvis_bucho_inbox_poll as poll  # noqa: E402
+import jarvis_grok_slack_report_apply as report  # noqa: E402
 import jarvis_hawk_send_gate_311_apply as gate  # noqa: E402
 import jarvis_hawk_todoist_tasks_apply as tasks  # noqa: E402
+import jarvis_kurashift_mgmt_vendor_list as ml  # noqa: E402
 import jarvis_owner_decisions_weekly as wk  # noqa: E402
+import jarvis_s9_candidates_apply as s9  # noqa: E402
 import jarvis_todoist_318_watch_send as ws  # noqa: E402
 import jarvis_weekly_review_314 as wr  # noqa: E402
 
@@ -50,6 +53,13 @@ class StaleRequestTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"JARVIS_BUCHO_REQUEST_MAX_AGE_DAYS": "0"}):
             self.assertFalse(lib.is_stale_request(self.box / "old.md"))
 
+    def sub(self, name):
+        """受信箱は box そのもの、それ以外（archive 等）は box の下。"""
+        p = self.box if name == "inbox_from_grok" else self.box / name
+        if name == "archive":
+            p.mkdir(exist_ok=True)
+        return p
+
     def run_main(self, mod, argv):
         out = io.StringIO()
         with mock.patch.object(sys, "argv", ["x", *argv]), contextlib.redirect_stdout(out):
@@ -76,6 +86,52 @@ class StaleRequestTest(unittest.TestCase):
             rc, d = self.run_main(gate, ["--apply", "--archive-done", "--json"])
         self.assertEqual((rc, d["count"], d["stale"]), (0, 0, ["old.md"]))
         self.assertTrue(old.exists())
+
+    def test_slack_report_skips_old_and_keeps_file(self):
+        old = self.put("old.md", report.ACTION, 40)
+        new = self.put("new.md", report.ACTION, 1)
+        posted = []
+        with mock.patch.object(report, "folder", side_effect=lambda n: self.sub(n)), \
+                mock.patch.object(report, "INBOX_STATE_PATH", self.box / "state" / "inbox.json"), \
+                mock.patch.object(report, "post_slack",
+                                  side_effect=lambda ch, text, **k: posted.append(text) or {"ok": True}):
+            os.environ.pop("JARVIS_GROK_SLACK_REPORT_DISABLE", None)
+            rc, d = self.run_main(report, ["--apply", "--archive-done", "--json"])
+        self.assertEqual((rc, d["count"], d["stale"], len(posted)), (0, 1, ["old.md"], 1))
+        self.assertEqual(d["items"][0]["file"], "new.md")
+        self.assertTrue(old.exists())
+        self.assertFalse(new.exists())
+
+    def test_s9_candidates_skips_old_and_keeps_file(self):
+        inbox = self.sub("inbox")
+        inbox.mkdir()
+        for name, age in (("old.md", 40), ("new.md", 1)):
+            p = inbox / name
+            p.write_text(f"---\naction: {s9.ACTION}\n---\n\n## 1. ダミー{name[:3]}\n"
+                         f"- 連絡経路: {name[:3]}@{name[:3]}.example.com\n", encoding="utf-8")
+            at = time.time() - age * DAY
+            os.utime(p, (at, at))
+        added = []
+        os.environ["JARVIS_GROK_SNAPSHOT"] = "0"
+        os.environ.pop("JARVIS_S9_CANDIDATES_AUTO_APPLY", None)
+        with mock.patch.object(s9, "folder", return_value=inbox), \
+                mock.patch.object(s9, "STATE_DIR", self.box / "state"), \
+                mock.patch.object(s9, "_post", side_effect=AssertionError("投稿しない")), \
+                mock.patch.object(ml, "load_list", return_value={"vendors": []}), \
+                mock.patch.object(ml, "merge_append",
+                                  side_effect=lambda rows, **k: added.extend(rows) or {"added": len(rows)}):
+            rc, d = self.run_main(s9, ["--apply", "--archive-done", "--json"])
+        self.assertEqual((rc, d["files"], d["stale"]), (0, ["new.md"], ["old.md"]))
+        self.assertEqual([r["name"] for r in added], ["ダミーnew"])
+        self.assertTrue((inbox / "old.md").exists())
+        self.assertFalse((inbox / "new.md").exists())
+
+    def test_poll_passes_s9_stale(self):
+        out = json.dumps({"ok": True, "files": [], "stale": ["old.md"]})
+        with mock.patch.object(poll.subprocess, "run",
+                               return_value=mock.Mock(returncode=0, stdout=out, stderr="")):
+            r = poll.apply_s9_candidates()
+        self.assertEqual((r["files"], r["stale"]), (0, ["old.md"]))
 
     def test_poll_shows_reason_from_child_json(self):
         parsed = {"ok": True, "reports": [{"ok": False, "results": [
