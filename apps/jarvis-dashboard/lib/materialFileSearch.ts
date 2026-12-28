@@ -155,6 +155,8 @@ function wrap76(b64: string): string {
 /** Gmail API raw 用の MIME 本文（添付なしなら text/plain 1パート） */
 export function buildMimeMessage(opts: {
   to: string;
+  cc?: string;
+  bcc?: string;
   subject: string;
   body: string;
   attachments?: MailAttachment[];
@@ -162,6 +164,8 @@ export function buildMimeMessage(opts: {
 }): string {
   const head = [
     `To: ${opts.to}`,
+    ...(opts.cc ? [`Cc: ${opts.cc}`] : []),
+    ...(opts.bcc ? [`Bcc: ${opts.bcc}`] : []),
     `Subject: ${b64Header(opts.subject)}`,
     "MIME-Version: 1.0",
   ];

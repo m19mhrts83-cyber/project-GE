@@ -13,6 +13,8 @@
 """
 from __future__ import annotations
 
+from jarvis_mail_archive import apply_archive_bcc
+
 import argparse
 import base64
 import json
@@ -675,6 +677,7 @@ def send_inquiry(
         msg = MIMEText(body, _charset="utf-8")
         msg["to"] = to_email
         msg["subject"] = subject
+        apply_archive_bcc(msg, account_email(from_acct))
         raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
         sent = (
             svc.users()

@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+from jarvis_mail_archive import apply_archive_bcc
+
 import argparse
 import base64
 import hashlib
@@ -368,6 +370,7 @@ def create_draft(sb: Any, deal: dict, cfg: dict) -> bool:
         msg = MIMEText(cfg["body"], _charset="utf-8")
         msg["To"], msg["Subject"] = context["to"], context["subject"]
         msg["In-Reply-To"], msg["References"] = context["in_reply_to"], context["references"]
+        apply_archive_bcc(msg, inquiry.account_email(account))
         raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
         stage = "gmail_draft_create"
         draft = svc.users().drafts().create(userId="me", body={"message": {"threadId": thread_id, "raw": raw}}).execute()

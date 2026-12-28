@@ -14,6 +14,8 @@ import { assertSendableRecipients } from "@/lib/gmail/blockedRecipient";
 import { buildMimeMessage, type MailAttachment } from "@/lib/materialFileSearch";
 import { SENDER_KEYS, duplicateOf } from "@/lib/gmail/senderAccounts";
 
+import { archiveBcc, assertDraftArchiveBcc } from "@/lib/gmail/archiveBcc";
+
 class SenderMismatchError extends Error {}
 
 /**
@@ -82,6 +84,8 @@ function friendlySendError(err: unknown, account: string, kind: "send" | "draft"
 
 export async function sendGmailViaEnv(opts: {
   to: string;
+  cc?: string;
+  bcc?: string;
   subject: string;
   body: string;
   threadId?: string | null;
@@ -93,7 +97,7 @@ export async function sendGmailViaEnv(opts: {
   account?: string | null;
 }): Promise<{ id: string; threadId?: string; from: string; account: string }> {
   // 最終関門: noreply 等には Gmail API を呼ぶ前に必ず弾く（全送信経路共通）
-  assertSendableRecipients(opts.to);
+  assertSendableRecipients([opts.to, opts.cc, opts.bcc].filter(Boolean).join(", "));
   const preferred = (opts.account || "").trim().toLowerCase();
   const candidates = preferred
     ? [preferred]
@@ -128,6 +132,7 @@ export async function sendGmailViaEnv(opts: {
         const bytes = Buffer.from(draft.data.message?.raw || "", "base64url");
         if (draft.data.message?.threadId !== opts.threadId
           || createHash("sha256").update(bytes).digest("hex") !== expected.sha256) throw new Error("reminder_draft_changed");
+        assertDraftArchiveBcc(account, bytes.toString("utf8"));
         const sent = await gmail.users.drafts.send({ userId: "me", requestBody: { id: expected.id } });
         if (!sent.data.id) throw new Error("reminder_send_unconfirmed");
         return { id: sent.data.id, threadId: sent.data.threadId || undefined, from, account };
@@ -135,6 +140,8 @@ export async function sendGmailViaEnv(opts: {
 
       const mime = buildMimeMessage({
         to: opts.to,
+        cc: opts.cc,
+        bcc: archiveBcc(account, opts.to, opts.cc, opts.bcc),
         subject: opts.subject,
         body: opts.body,
         attachments: opts.attachments,
@@ -177,12 +184,14 @@ export async function sendGmailViaEnv(opts: {
  */
 export async function createGmailDraftViaEnv(opts: {
   to: string;
+  cc?: string;
+  bcc?: string;
   subject: string;
   body: string;
   threadId?: string | null;
   account: string;
 }): Promise<{ id: string; messageId?: string; from: string; account: string }> {
-  assertSendableRecipients(opts.to);
+  assertSendableRecipients([opts.to, opts.cc, opts.bcc].filter(Boolean).join(", "));
   const account = (opts.account || "").trim().toLowerCase();
   if (!hasOwnGmailToken(account)) {
     throw new Error(`${tokenEnvForAccount(account)} が未設定のため ${account} では下書きを作れません`);
@@ -194,7 +203,7 @@ export async function createGmailDraftViaEnv(opts: {
     const profile = await gmail.users.getProfile({ userId: "me" });
     const from = profile.data.emailAddress || "";
     await assertOwnAccount(account, from, "下書きを作りません");
-    const raw = Buffer.from(buildMimeMessage({ to: opts.to, subject: opts.subject, body: opts.body }), "utf8")
+    const raw = Buffer.from(buildMimeMessage({ to: opts.to, cc: opts.cc, bcc: archiveBcc(account, opts.to, opts.cc, opts.bcc), subject: opts.subject, body: opts.body }), "utf8")
       .toString("base64")
       .replace(/\+/g, "-")
       .replace(/\//g, "_")

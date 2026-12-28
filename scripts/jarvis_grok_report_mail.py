@@ -13,6 +13,8 @@
 """
 from __future__ import annotations
 
+from jarvis_mail_archive import apply_archive_bcc
+
 import argparse
 import base64
 import json
@@ -134,6 +136,7 @@ def send_report(
     msg = MIMEText(body, _charset="utf-8")
     msg["to"] = to_email
     msg["subject"] = subj
+    apply_archive_bcc(msg, svc.users().getProfile(userId="me").execute().get("emailAddress", ""))
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
     sent = svc.users().messages().send(userId="me", body={"raw": raw}).execute()
     result["gmail_id"] = sent.get("id")
