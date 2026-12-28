@@ -128,6 +128,20 @@ class SiblingSendBlockTest(unittest.TestCase):
         copy = _deal("d1", status="passed", title="[KURASHIFT問合せ依頼] 新着物件：見本", property_fingerprint="tp:x|300|みほん")
         self.assertIsNone(self.block(me, f"b@{VENDOR}", [me, copy], []))
 
+    def test_portal_sender_is_not_a_vendor(self):
+        # 同じサイトの新着メール（差出が同じ）・同じ値段・地名でも、送った記録が無ければ別物件として止めない
+        portal = "news <n@portal.example.com>"
+        me = _deal("d2", title="新着物件：見本県みほん市／見本線東駅／300万円", summary_json={"from": portal})
+        other_title = "新着物件：見本県みほん市／見本線西駅／300万円"
+        for other in (_deal("d1", title=other_title, inquiry_status="awaiting_reply", summary_json={"from": portal}),
+                      _deal("d1", title=other_title, status="passed", summary_json={"from": portal})):
+            self.assertIsNone(self.block(me, "n@portal.example.com", [me, other], []))
+
+    def test_reply_shaped_passed_sibling_blocks(self):
+        me = _deal("d2")
+        passed = _deal("d1", status="passed", title="RE: みほん市の物件の件", summary_json={"from": f"x <c@{VENDOR}>"})
+        self.assertEqual(self.block(me, f"b@{VENDOR}", [me, passed], [])["reason"], "sibling_passed")
+
     def test_other_vendor_sent_does_not_block(self):
         me = _deal("d2")
         sent = _deal("d1", summary_json={"inquiry_sent_at": "2030-01-02T00:00:00+00:00"})

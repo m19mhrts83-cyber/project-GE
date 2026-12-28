@@ -78,6 +78,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-10-12 | Yes/No → 既存 re_inquiry 接続。状態＝運用確認中 |
 | 2026-10-12 | **作業フロー更新**: consult-action／ジョブ／冪等を `flow.md` に反映 |
 | 2026-12-28 | **同じ物件の別案件を送信前に見る**: 業者の返信から別の案件が出来て、見送り済みの物件へ第一問合せをもう一度送った件の再発防止。`jarvis_kurashift_re_inquiry.py` の送信は、同じ物件の別案件（指紋が同じ、または同じ値段・地名で送る宛先と同じ業者のドメイン）が見送り（passed）なら `sibling_passed`、同じ業者へ送信済みなら `sibling_sent` で止める。自分たちの問合せ依頼の控えの行は数えない。読めない時も止める（`sibling_check_failed`）。通すのは `--force` だけ。判定は `scripts/jarvis_kurashift_re_sibling_deals.py`。取込側は 117 の CLAUDE.md の同日の行 |
+| 2026-12-28 | **Slack ゲートの Yes でも先に止める**: `apps/jarvis-dashboard/lib/propertyGateAction.ts` の `applyGate` は、送信ジョブを積む前に同じ判定（`lib/siblingDeals.ts`。送る先は送信側と同じ contact_email → reply_to → from の最初に使えるドメイン）をする。あわせて「同じ業者」の見方を送信側も含めて直した: 別案件で実際に送った宛先と、返信の形の別案件の差出だけで見る（ポータルの新着メールの差出は、同じサイトから別の物件が何通も来るので業者とみなさない。#1523 の判定では同じ値段・地名のポータル物件を誤って止め得た）。止めた時は「送信中」にせず、ジョブも積まず、`summary_json.property_gate.send_blocked`（理由・別案件 id・時刻・経路）と出来事 `note`（`action=gate_send_blocked`）を残す。保留リマインド（114 `jarvis_property_gate_lib.py`）と判断ページに「⚠️ 送れませんでした（理由）」を出す。後で Yes が通れば印は消える。最後の関門は今まで通り送信側 |
 
 ### 問合せ催促の下書き（2026-12-19・毎朝 08:10 定時）
 

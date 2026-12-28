@@ -14,7 +14,8 @@
    - 当てはまる案件が2件以上なら、どれにもつながない（今まで通り新しい案件にする）。
 2. sibling_send_block … 第一問合せを送る前に、同じ物件の別案件に「見送り」か「送信済み」があれば止める理由。
    - 見送り: 同じ物件（指紋が同じ、または同じ値段・地名で、送る宛先と同じ業者）の別案件が passed。
-   - 送信済み: 同じ値段・地名で、同じ業者のドメインへ第一問合せを送った別案件がある。
+   - 送信済み: 同じ値段・地名で、同じ業者のドメインへ第一問合せを送った別案件がある（送った記録で見る）。
+   - 見送りの「同じ業者」は、別案件で送った宛先か、返信の形の別案件の差出（ポータルの差出は数えない）。
    - 指紋が同じでも業者が違う送信済みは止めない（別の仲介に聞くのは今まで通り）。
 
 フリーメール・自分たちのドメインは「同じ業者」の手がかりにしない（別人を巻き込まないため）。
@@ -217,10 +218,15 @@ def sibling_send_block(
         did = str(d.get("id") or "")
         if not did or did == me or str(d.get("status") or "") == "archived" or own_copy(d):
             continue
-        same_vendor = bool(to_hosts & deal_hosts(d, outbound))
+        # 「同じ業者」は、別案件で実際に送った宛先と、返信の形の別案件の差出だけで見る。
+        # ポータルの新着メールの差出（同じサイトから別の物件が何通も来る）を業者とみなさない（2026-12-28）
+        sent_hosts = (outbound or {}).get(did, set())
+        reply_hosts = vendor_hosts(_sj(d).get("from"), _sj(d).get("reply_to")) if is_reply_row(d) else set()
         near = same_price_place(deal, d)
-        if str(d.get("status") or "") == "passed" and ((fp and fp == _fp(d)) or (near and same_vendor)):
+        if str(d.get("status") or "") == "passed" and (
+            (fp and fp == _fp(d)) or (near and to_hosts & (sent_hosts | reply_hosts))
+        ):
             return {"reason": "sibling_passed", "sibling_id": did}
-        if near and same_vendor and (_sent(d) or (outbound or {}).get(did, set()) & to_hosts):
+        if near and to_hosts & sent_hosts:
             return {"reason": "sibling_sent", "sibling_id": did}
     return None
