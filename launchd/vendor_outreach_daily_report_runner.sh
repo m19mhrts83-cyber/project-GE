@@ -83,14 +83,9 @@ fi
 
 # Mac が寝ていた朝は、起きた直後（ネット未接続）に取り逃しの回が走り DNS で落ちる（2026-12-19 08:27・314 週次）。
 # 名前が引けるまで最大 3 分待ってから始める。待っても繋がらなければそのまま走らせ、失敗はログに残す。
+source "${REPO_DIR}/launchd/lib_wait_network.sh"
 wait_network() {
-  local url="${JARVIS_SUPABASE_URL:-https://slack.com}" i
-  (( NET_TRIES > 0 )) || return 0
-  for (( i = 1; i <= NET_TRIES; i++ )); do
-    /usr/bin/curl -s -o /dev/null --max-time 5 "$url" && return 0
-    sleep "${JARVIS_NET_WAIT_STEP_SEC:-10}"
-  done
-  return 1
+  jarvis_wait_network "${JARVIS_SUPABASE_URL:-https://slack.com}" "$NET_TRIES"
 }
 
 mkdir -p "$LOG_DIR"
