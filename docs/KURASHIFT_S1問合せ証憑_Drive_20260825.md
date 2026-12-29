@@ -14,9 +14,11 @@ Grok チャンネル画像は **人が見やすい副線**。正本は **estate 
 
 既定ルート（優先順）:
 
-1. 環境変数 `KURASHIFT_INQUIRY_EVIDENCE_ROOT`
+1. 設定 `KURASHIFT_INQUIRY_EVIDENCE_ROOT`（環境変数 → `.env.jarvis_private`）
 2. OneDrive `…/230_物件調査/KURASHIFT_問合せ証憑/`
-3. admin Drive デスクトップ `…/マイドライブ/230_物件調査/KURASHIFT_問合せ証憑/`（無い場合は 2）
+3. admin Drive デスクトップ `…/マイドライブ/230_物件調査/KURASHIFT_問合せ証憑/`（`GMAIL_ADMIN_EMAIL` のアカウント）
+
+どれも無い時・候補が2つ以上ある時は、保存せずに止まる（2026-12-29〜）。
 
 配下:
 
