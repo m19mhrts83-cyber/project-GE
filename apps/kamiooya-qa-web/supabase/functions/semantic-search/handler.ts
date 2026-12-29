@@ -508,7 +508,7 @@ function displaySourceTitle(title: string): string {
   return title.replace(/^\s*【[^】]*(?:暫定|自動字幕)[^】]*】\s*/, "").replace(/\s*[（(]動画\s*[0-9０-９]+[）)]/g, "").trim();
 }
 
-// 「〇〇の講座動画を探して」への対応（2026-11-27 目黒さん指摘）。
+// 「〇〇の講座動画を探して」への対応（2026-11-27 運営指摘）。
 // 動画は文字起こしの意味検索だけで探していたため、タイトルに「公庫」とある講座が出てこなかった。
 // 講座・動画を探す質問のときは、タイトルからも探して回答の最初に一覧を出し、その動画の中身も参考情報に入れる。
 const VIDEO_WORD_RE = /(動画|講座|セミナー|グルコン|レッスン)/;
@@ -1358,7 +1358,7 @@ export async function handleSemanticSearch(req: Request): Promise<Response> {
     // 12/15 から会員全員（LOAN_POLICY_STAGE='all'）。呼び出し側が loan_policy を付け忘れても効かせる。
     const loanPolicy = body?.loan_policy === true || LOAN_POLICY_STAGE === 'all';
     // 融資の質問は、成果報告を指定していなくても成果報告など会員の事例（融資情報1・2は除く）から答え、末尾に補足を1行添える
-    // （12/13 目黒さん依頼。決まった文面はやめた）。講座動画の中の融資の話は対象外（今までどおり字幕から答える）。
+    // （12/13 運営依頼。決まった文面はやめた）。講座動画の中の融資の話は対象外（今までどおり字幕から答える）。
     const loanCase = loanPolicy && !skipAnswer && isLoanQuestion(query);
 
     // A named lesson is an identity constraint, not a similarity hint. Resolve it

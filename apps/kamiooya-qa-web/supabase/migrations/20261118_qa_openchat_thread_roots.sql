@@ -1,5 +1,5 @@
 -- オプチャのスレッドに「元の投稿」（スレッドを始めたメイン投稿）を結び付ける（2026-11-18）
--- 運営（目黒さん・木村さん）要望「どの投稿に対するスレッドか分かるように」。木村さんは特に物件名の履歴を重視。
+-- 運営（担当の方・木村さん）要望「どの投稿に対するスレッドか分かるように」。木村さんは特に物件名の履歴を重視。
 -- 元投稿は LINE の getSquareThread(includeRootMessage) で取得（line_unofficial_poc/chrline_openchat_thread_roots.py）。
 -- ここでは受け取った元投稿を qa_openchat_threads に書き、DB のメイン投稿（line_openchat_logs）と
 -- 「オプチャ名＋日時（前後2分）＋本文の書き出し」で照合して root_log_id を入れる。

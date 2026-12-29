@@ -218,7 +218,7 @@ const App = {
     App.showAuthView();
   },
 
-  // ログイン状態を端末に残す（2026-11-20 目黒さん「F5で更新するとログイン画面に戻る」）。
+  // ログイン状態を端末に残す（2026-11-20 運営「F5で更新するとログイン画面に戻る」）。
   // 中身はサーバーが発行したトークン（有効8時間）と表示用のユーザー情報だけ。パスワードは残さない。
   // 期限切れ・無効ならサーバーが401を返し、apiClient が消してログイン画面へ戻す。
   savedAuthKey: 'qa_auth_session',
@@ -283,7 +283,7 @@ const App = {
     if (document.documentElement) document.documentElement.classList.toggle('ff-mobile-layout', App.featureOn('mobile_layout'));
     // 注意書き（MEMBER_NOTICE_TEXT）は運営・松野さんだけ（サーバーが役割で loan_policy を返す、12/9）
     if (document.documentElement) document.documentElement.classList.toggle('ff-loan-policy', App.featureOn('loan_policy'));
-    // アプリ名「神大家AIナビ」（2026-11-11 目黒さん「一旦これで」）。配色と同じスイッチの人だけ。
+    // アプリ名「神大家AIナビ」（2026-11-11 運営「一旦これで」）。配色と同じスイッチの人だけ。
     document.title = on ? '神大家AIナビ' : '神・大家さん倶楽部Q&Aチャットボット';
     App.applyAppIcon(on);
     try { localStorage.setItem('qa_design_theme', on ? '1' : '0'); } catch (e) { /* ignore */ }
@@ -713,7 +713,7 @@ const App = {
         void App.runAllSearch();
       });
     }
-    // 左上のアプリ名を押したらトップ（Q&Aチャット）へ（2026-11-17 目黒さん要望）
+    // 左上のアプリ名を押したらトップ（Q&Aチャット）へ（2026-11-17 運営要望）
     const brandHomeBtn = document.getElementById('brandHomeBtn');
     if (brandHomeBtn) {
       // 2026-11-19 松野さん「PCでタイトルを押しても最初の画面に行かない」→ チャット画面にいる時も、最初の質問画面（新しいチャット）へ戻す。
@@ -3031,7 +3031,7 @@ const App = {
     return y != null ? Date.UTC(y, 0, 1) : 0;
   },
 
-  // 長いチャットを軽くする（スイッチ long_chat_light、2026-12-25 目黒さんの「Chrome が固まる」への対応 A-1/A-2）。
+  // 長いチャットを軽くする（スイッチ long_chat_light、2026-12-25 運営の「Chrome が固まる」への対応 A-1/A-2）。
   // 会話全体を毎回描き直すため、長いチャットほど Markdown 変換が重い。最新20往復だけ描き、変換結果は本文ごとに覚えて使い回す。
   chatLightTurns: 20,
   chatSuggestNewAfter: 10,
