@@ -120,3 +120,6 @@ config/generate_slides_v5.private.yaml
 
 # 仲介パートナー共有フォルダの一覧（物件名を含む。見本 config/kurashift_mgmt_share_setup.example.yaml は公開。2026-12-29）
 .jarvis_state/kurashift_mgmt_share_setup.yaml
+
+# 申告結果の実データ（公開側は *.example.yaml のみ）
+config/kurashift_tax_year_metrics.yaml

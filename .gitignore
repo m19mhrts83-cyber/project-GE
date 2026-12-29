@@ -335,3 +335,6 @@ config/jgb_float10.private.json
 
 # 家族会議スライドの指示文・ノートの URL・置き場（家族の名前と学校。見本 config/generate_slides_v5.example.yaml は公開。2026-12-28）
 config/generate_slides_v5.private.yaml
+
+# 申告結果の実データ（公開側は *.example.yaml のみ）
+config/kurashift_tax_year_metrics.yaml

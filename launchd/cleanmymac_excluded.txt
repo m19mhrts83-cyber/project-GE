@@ -92,3 +92,4 @@ com.matsunoma.line.openchat.watch
 com.matsunoma.westudy.html-backup
 ~/git-repos/scripts
 ~/git-repos/launchd
+~/.local/share/jarvis/meeting

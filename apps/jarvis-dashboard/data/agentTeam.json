@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-29T23:29:31+09:00",
+  "updated": "2026-12-29T23:35:37+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -11,11 +11,11 @@
     "share_id": "uksxiDIzE1AEckKH"
   },
   "counts": {
-    "候補": 9,
+    "候補": 8,
     "設計中": 6,
     "製作中": 5,
     "運用確認": 10,
-    "運用": 11,
+    "運用": 12,
     "停止": 9
   },
   "genres": [
@@ -8623,17 +8623,17 @@
       "department_name": "俯瞰UI・投影更新室",
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
-      "status": "候補",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "⚪",
+      "status_icon": "🟢",
       "report": "ops",
       "trigger": "時間",
-      "schedule": "週次",
+      "schedule": "毎週土曜朝（時刻案09:00 JST・Orca定時はマージ後に登録）",
       "tool_assigned": "jarvis",
       "tool_fit": "A",
       "tool_notes": "残り棚週次",
       "note": "",
-      "summary": "止まっているタスクと残り棚の棚卸し（読むだけの試運転）",
+      "summary": "止まっているタスクと残り棚の棚卸し（報告のみ・Todoist更新なし）",
       "flow_summary": "",
       "builder_tag": "",
       "mixup_kind": "",
@@ -8658,7 +8658,7 @@
           {
             "name": "CLI",
             "level": "○",
-            "detail": "試運転スクリプト"
+            "detail": "run（運用）／run --dry-run（送信なし）"
           },
           {
             "name": "ブラウザ",
@@ -8685,14 +8685,14 @@
           {
             "id": "human",
             "on": true,
-            "detail": "人が頼む（今はこれだけ。定時は未決＝Q2）",
-            "raw": "人が頼む（今はこれだけ。定時は未決＝Q2）"
+            "detail": "人が頼む（手動も可）",
+            "raw": "人が頼む（手動も可）"
           },
           {
             "id": "schedule",
-            "on": false,
-            "detail": "（例: 毎朝9時）",
-            "raw": "時間（スケジュール）: （例: 毎朝9時）"
+            "on": true,
+            "detail": "毎週土曜の朝（Q2=B）。09:00 JSTを提案・大佐がマージ後にOrca定時を登録",
+            "raw": "時間: 毎週土曜の朝（Q2=B）。09:00 JSTを提案・大佐がマージ後にOrca定時を登録"
           },
           {
             "id": "event",
@@ -8708,25 +8708,24 @@
           }
         ],
         "trigger_kinds_on": [
-          "human"
+          "human",
+          "schedule"
         ],
-        "trigger_kinds_label": "人依頼",
+        "trigger_kinds_label": "人依頼 · 時間",
         "triggers_filled": true,
-        "when": "週次",
+        "when": "毎週土曜朝（時刻案09:00 JST・Orca定時はマージ後に登録）",
         "registry_trigger": "時間",
-        "registry_schedule": "週次",
+        "registry_schedule": "毎週土曜朝（時刻案09:00 JST・Orca定時はマージ後に登録）",
         "primary_report": "ops",
         "report_channels": [
           "ops",
-          "report",
           "consult"
         ],
         "reports": [
           {
             "kind": "完了報告",
-            "destination": "Slack `#report` または `#ops`（体による）",
+            "destination": "Slack `#ops` に件数と閉じ確認候補の題名（最大10件）を週1通",
             "channels": [
-              "report",
               "ops"
             ]
           },
@@ -8739,7 +8738,7 @@
           },
           {
             "kind": "Webhook（秘密）",
-            "destination": "env キー名のみ記す（URLは書かない）: `SLACK_WEBHOOK_…`",
+            "destination": "env キー名のみ記す（URLは書かない）: `SLACK_WEBHOOK_AI_TEAM_OPS`",
             "channels": []
           },
           {
@@ -14503,7 +14502,7 @@
             {
               "id": "812",
               "name": "残り棚棚卸し係",
-              "status": "候補"
+              "status": "運用"
             },
             {
               "id": "813",

@@ -69,7 +69,8 @@ class TrialTest(unittest.TestCase):
         self.assertEqual([p["owner"] for p in t.project_list(cfg)], [False, True])
 
     def test_client_is_get_only_and_needs_token(self):
-        self.assertIsNone(t.Todoist({}, "https://example.invalid").tasks("p", True))
+        with self.assertRaises(t.MissingToken):
+            t.Todoist({}, "https://example.invalid").tasks("p", True)
         seen = []
 
         def fake(req, timeout):
@@ -95,6 +96,104 @@ class TrialTest(unittest.TestCase):
             sample, rep = run(sample=True)
             t.save_run(sample, rep, state)
             self.assertEqual(t.read_previous(state)["run_id"], r["run_id"])
+
+
+class ProductionTest(unittest.TestCase):
+    def test_missing_owner_token_stops_before_any_network(self):
+        cfg = {"inbox": {"project_id": "p0"}, "projects": {"private": {"project_id": "p1"}},
+               "lanes": {"owner": {"project_id": "p1", "use_owner_token": True}}}
+        client = t.Todoist({"TODOIST_API_TOKEN": "dummy"}, "https://example.invalid")
+        with mock.patch("urllib.request.urlopen") as request:
+            r, _ = run(client, cfg=cfg)
+        request.assert_not_called()
+        self.assertEqual(r["status"], "failed")
+        self.assertEqual(r["problems"], ["トークンなし: TODOIST_API_TOKEN_OWNER"])
+        self.assertEqual(r["summary"]["open"], 0)
+
+    def test_ops_limits_titles_and_escapes_mentions(self):
+        rows = [t.classify({"id": str(i), "content": f"架空の案件{i}\n<!channel>",
+                            "updated_at": "2026-01-01"}, NOW.date()) for i in range(12)]
+        result = {"status": "ok", "summary": t.summarize(rows, [], None, True), "problems": []}
+        body = t.format_ops(result, rows)
+        self.assertEqual(body.count("・架空の案件"), 10)
+        self.assertIn("ほか 2件", body)
+        self.assertNotIn("<!channel>", body)
+        self.assertIn("&lt;!channel&gt;", body)
+
+    def test_threshold_boundaries(self):
+        for days, stale, close in [(29, False, False), (30, True, False),
+                                   (89, True, False), (90, True, True)]:
+            row = t.classify({"id": "sample", "updated_at": (NOW-timedelta(days=days)).isoformat()}, NOW.date())
+            self.assertEqual((row["stale"], row["close_check"]), (stale, close))
+        row = t.classify({"id": "sample", "updated_at": "2026-01-01", "due": {"date": "2027-01-01"}}, NOW.date())
+        self.assertFalse(row["close_check"])
+
+    def test_dry_run_has_no_post_or_marker(self):
+        r, report = run()
+        with tempfile.TemporaryDirectory() as d:
+            post = mock.Mock(return_value=True)
+            state = Path(d)
+            outcome = t.publish_weekly(r, "架空の本文", state, NOW, {}, dry_run=True, post=post)
+            self.assertEqual(outcome["sent"], 0)
+            post.assert_not_called()
+            self.assertFalse((state / "posted.json").exists())
+            t.save_run(r, report, state)
+            body = state / "reports" / f"{r['run_id']}.slack.txt"
+            self.assertIn("見本のタスク3", body.read_text())
+            self.assertEqual(stat.S_IMODE(body.stat().st_mode), 0o600)
+
+    def test_weekly_idempotency_and_unchanged_next_week(self):
+        r, _ = run()
+        with tempfile.TemporaryDirectory() as d:
+            post = mock.Mock(return_value=True)
+            state = Path(d)
+            def publish(now):
+                return t.publish_weekly(r, "架空の本文", state, now-timedelta(days=1), {}, dry_run=False, post=post)
+            self.assertEqual(publish(NOW)["state"], "posted")
+            self.assertEqual(publish(NOW+timedelta(days=1))["state"], "already_posted")
+            self.assertEqual(publish(NOW+timedelta(days=7))["state"], "posted")
+            self.assertEqual(post.call_count, 2)
+
+    def test_failed_post_and_corrupt_marker_are_not_success(self):
+        r, _ = run()
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d)
+            post = mock.Mock(return_value=False)
+            outcome = t.publish_weekly(r, "架空", state, NOW, {}, dry_run=False, post=post)
+            self.assertEqual(outcome["state"], "failed")
+            self.assertFalse((state / "posted.json").exists())
+            (state / "posted.json").write_text("broken")
+            post.reset_mock()
+            outcome = t.publish_weekly(r, "架空", state, NOW, {}, dry_run=False, post=post)
+            self.assertEqual(outcome["state"], "failed")
+            post.assert_not_called()
+
+    def test_failed_collection_never_posts(self):
+        r, _ = run(t.Todoist({}, "https://example.invalid"))
+        post = mock.Mock()
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(t.publish_weekly(r, "", Path(d), NOW, {}, dry_run=False, post=post)["sent"], 0)
+        post.assert_not_called()
+
+    def test_missing_ops_hook_never_falls_back(self):
+        with mock.patch("subprocess.run") as process:
+            self.assertFalse(t.post_ops("架空", {}))
+        process.assert_not_called()
+
+    def test_env_file_not_executed_and_existing_env_wins(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "test.env"
+            p.write_text('TODOIST_API_TOKEN="fake-file"\nLITERAL=$(touch /never-run)\nOTHER=${TODOIST_API_TOKEN}\n')
+            env = t.load_runtime_env(p, {"TODOIST_API_TOKEN": "fake-env"})
+            self.assertEqual(env["TODOIST_API_TOKEN"], "fake-env")
+            self.assertEqual(env["LITERAL"], "$(touch /never-run)")
+            self.assertEqual(env["OTHER"], "${TODOIST_API_TOKEN}")
+
+    def test_cli_dry_run_never_calls_poster(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(t, "post_ops") as post:
+            with mock.patch("builtins.print"):
+                self.assertEqual(t.main(["run", "--sample", "--dry-run", "--state-dir", d]), 0)
+        post.assert_not_called()
 
 
 if __name__ == "__main__":

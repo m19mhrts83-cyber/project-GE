@@ -21,6 +21,15 @@ NO_LISTING_BODY = (
 )
 
 
+# すべて架空。希望予算・引用の物件情報があっても控えは紹介物件ではない。
+NEW_NON_LISTINGS = (
+    ("お問い合わせの控え", "戸建を探しています。予算は700万円、土地100㎡を希望します。", "own_inquiry_copy"),
+    ("お問い合わせ内容のご確認", "お問い合わせをいただき誠にありがとうございます。自動返信メールです。\n"
+     "お問い合わせ内容：戸建を探しています。予算700万円。", "own_form_receipt"),
+    ("修繕業者の一覧まとめ", "架空工務店A：内装工事\n架空修理店B：設備修理", "vendor_directory"),
+)
+
+
 class NotListingTest(unittest.TestCase):
     def test_own_handoff_copy_by_subject_or_body(self):
         self.assertEqual(nl.not_listing_reason(HANDOFF_SUBJECT, HANDOFF_BODY), "own_handoff_copy")
@@ -51,6 +60,39 @@ class NotListingTest(unittest.TestCase):
 
     def test_ordinary_listing_mail_is_kept(self):
         self.assertEqual(nl.not_listing_reason("【新着】戸建 架空市 800万円", "表面利回り 12%\n所在地: 架空市"), "")
+
+
+class AdditionalNotListingTest(unittest.TestCase):
+    def test_three_non_listing_shapes(self):
+        for subject, body, reason in NEW_NON_LISTINGS:
+            with self.subTest(subject=subject):
+                self.assertEqual(nl.not_listing_reason(subject, body), reason)
+                self.assertEqual(nl.not_listing_reason(subject, body, is_intro=True), "")
+
+    def test_receipt_with_property_echo_is_excluded(self):
+        body = "以下の内容でお問い合わせを受け付けました。\nお問い合わせ内容：所在地 架空市\n価格 700万円"
+        self.assertEqual(nl.not_listing_reason("受付完了", body), "own_form_receipt")
+
+    def test_listings_and_ambiguous_replies_are_kept(self):
+        cases = (
+            ("Re: お問い合わせ", "お問い合わせありがとうございます。下記の物件はいかがでしょうか。価格700万円"),
+            ("お問い合わせありがとうございます", "お問い合わせ内容：戸建。物件資料をお送りいたします。"),
+            ("Re: お問い合わせの控え", "物件資料を添付しました。\n> 戸建を探しています。"),
+            ("物件一覧まとめ", "架空市の戸建2件をご案内します。"),
+            ("修繕業者一覧付き物件紹介", "所在地：架空市\n価格700万円"),
+            ("物件のご紹介", "架空市の戸建です。修繕業者一覧もご案内できます。"),
+            ("Re: ご相談", "承知しました。\n> お問い合わせを受け付けました。自動返信です。"),
+            ("Re: ご相談", "ありがとうございます。\n> お問い合わせの控え\n> 戸建を探しています。"),
+            ("戸建を探しています", "希望に合う物件がありましたらご紹介ください。"),
+        )
+        for subject, body in cases:
+            with self.subTest(subject=subject, body=body):
+                self.assertEqual(nl.not_listing_reason(subject, body), "")
+
+    def test_receipt_guard_switch_is_preserved(self):
+        subject, body, _ = NEW_NON_LISTINGS[1]
+        with patch.dict(os.environ, {nl.RECEIPT_GUARD_DISABLE_ENV: "1"}):
+            self.assertEqual(nl.not_listing_reason(subject, body), "")
 
 
 class _Exec:
@@ -94,6 +136,7 @@ class FetchAccountSkipsNotListing(unittest.TestCase):
             _msg("b", "RE: お問い合わせメール", NO_LISTING_BODY),
             _msg("c", "【新着】戸建 架空県架空市 480万円", "戸建 価格 480万円 土地 120㎡ 築35年 表面利回り 15%"),
         ]
+        msgs.extend(_msg(f"new{i}", subject, body) for i, (subject, body, _) in enumerate(NEW_NON_LISTINGS))
         with patch.object(mm, "gmail_service", lambda _t: _Svc(msgs)):
             keep, passed = mm.fetch_account("tok", "mail_admin", days=3, limit=10, criteria_blob="戸建 愛知",
                                             partner_emails=set(), partner_domains=set(), partner_names={})
@@ -101,6 +144,7 @@ class FetchAccountSkipsNotListing(unittest.TestCase):
         self.assertNotIn("a", ids)
         self.assertNotIn("b", ids)
         self.assertIn("c", ids)
+        self.assertEqual(ids, {"c"})
 
 
 class FetchGrokSkipsOwnHandoff(unittest.TestCase):

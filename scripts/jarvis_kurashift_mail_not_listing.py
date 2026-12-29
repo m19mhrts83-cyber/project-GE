@@ -5,16 +5,15 @@
   - scripts/jarvis_kurashift_property_mail_match.py … 取込時に新しい物件の行にしない
   - scripts/jarvis_property_research_117.py … 117 の候補から、取込済みのそれらを外す
 
-見分ける型は2つだけ（迷う型は外さない）:
-  1. own_handoff_copy: 自分たちが送った「問合せ依頼」メールの控え（件名に KURASHIFT の問合せ依頼の印）
-  2. no_listing_reply: 不動産会社の「紹介できる物件はない」返信。否定の言い回しがあり、
-     かつ（引用を除いた）本文に物件の要素（価格・利回り・面積・築年・間取り・所在地）が無い時だけ
+見分ける型（迷う型は外さない）:
+  - own_handoff_copy: KURASHIFT の問合せ依頼の控え
+  - no_listing_reply: 紹介なしの返信で、引用を除く本文に物件の要素がないもの
+  - own_inquiry_copy: 物件を探す問合せの明示的な送信控え
+  - own_form_receipt: 問合せへの受付・自動返信（物件資料の送付返信は残す）
+  - vendor_directory: 修繕などの業者一覧・まとめ（物件の要素があれば残す）
 
-紹介フォーム由来（神大家の物件紹介）は呼ぶ側で先に除外しない扱いにする（is_intro=True なら必ず ""）。
-
-3つ目の型 own_form_receipt（自分が不動産会社の問合せフォームから送った内容の受付控え）は
-is_own_form_receipt で見分けるが、not_listing_reason には入れていない（取込と 117 の候補は今のまま）。
-使うのは 114 のBカード前の調べ（scripts/jarvis_property_gate_precheck.py）と、下の再問合せ止め（2026-12-13）。
+紹介フォーム由来は is_intro=True なら必ず ""。
+受付判定は114の事前確認・再問合せ止めとも共用する。
 
 受付控えの見落とし対策（2026-12-27）: is_form_receipt は言い回しの幅を広げた版（「〜をいただき誠に
 ありがとうございます」「お問合せ内容のご確認」「自動配信メール」など）。受付控え＝会社の Web フォームから
@@ -151,12 +150,49 @@ def is_form_receipt(subject: str, text: str = "") -> bool:
     return bool(_AUTO_OR_ECHO.search(head))
 
 
+# 件名または冒頭に控えの明示があり、本文が「物件を探す」依頼であるものだけ。
+_INQUIRY_COPY = re.compile(
+    r"(問い?合わ?せ|送信)(内容)?の?(控え|写し|コピー)"
+    r"|(送信済み|送信した)(メール|問い?合わ?せ)"
+)
+_SEARCH_REQUEST = re.compile(
+    r"(戸建て?|一戸建て?|物件).{0,30}(探して(い|おり)|探す|探しております)"
+    r"|(戸建て?|一戸建て?|物件).{0,30}(紹介|ご案内).{0,15}(ください|下さい|お願い|いただけ)"
+)
+_VENDOR_DIRECTORY = re.compile(
+    r"(修繕|修理|リフォーム|工事|施工|管理|仲介)?業者(の)?(一覧|リスト|まとめ|候補)"
+    r"|(修繕|修理|リフォーム|工事|施工)(会社|業者)の?(一覧|リスト|まとめ|候補)"
+)
+
+
+def is_own_inquiry_copy(subject: str, text: str) -> bool:
+    own = strip_quoted(text)
+    head = _squash(f"{subject}\n{own[:300]}")
+    return bool(_INQUIRY_COPY.search(head) and _SEARCH_REQUEST.search(_squash(own))
+                and not _REPLY_WITH_MATERIAL.search(_squash(own)))
+
+
+def is_vendor_directory(subject: str, text: str) -> bool:
+    own = strip_quoted(text)
+    # 本文中の付記だけで物件紹介を落とさない。題名が業者一覧のものに限定。
+    return bool(_VENDOR_DIRECTORY.search(_squash(subject))
+                and not has_listing_hint(f"{subject}\n{own}"))
+
+
 def not_listing_reason(subject: str, text: str, *, is_intro: bool = False) -> str:
     """物件ではないと言い切れる時だけ理由を返す。言い切れない時は ""（取り込む・候補に残す）。"""
     if is_intro:
         return ""
     if is_own_handoff_copy(subject, text):
         return "own_handoff_copy"
+    own = strip_quoted(text)
+    if is_own_inquiry_copy(subject, own):
+        return "own_inquiry_copy"
+    if (not _REPLY_WITH_MATERIAL.search(_squash(own))
+            and is_form_receipt(subject, own)):
+        return "own_form_receipt"
+    if is_vendor_directory(subject, own):
+        return "vendor_directory"
     if is_no_listing_reply(subject, text):
         return "no_listing_reply"
     return ""
