@@ -4,6 +4,7 @@ export type Lender = {
   id: string; name: string; display_name: string | null; category: string;
   approach: string; case_report: boolean; matsuno_notes: string | null;
   store_page_label: string | null;
+  relationship_status?: "active" | "ended" | null;
   region_tags?: string[] | null;
 };
 export const APPROACH_LABEL: Record<string, string> = {
@@ -45,4 +46,15 @@ export function timeline(consults: LoanConsult[], loans: LoanInfo[], intel: Lend
   });
   for (const i of intel) events.push({ key: `i-${i.id}`, date: i.observed_on, label: `既存の検討材料 · ${i.source_kind}`, body: [i.income_requirement && `年収: ${i.income_requirement}`, i.specialty && `得意: ${i.specialty}`, i.summary, i.source_ref && `出典: ${i.source_ref}`].filter(Boolean).join("\n") });
   return events.sort((a, b) => (b.date || "").localeCompare(a.date || "") || a.key.localeCompare(b.key));
+}
+
+export function relationshipLabel(status: Lender["relationship_status"]): string {
+  return status === "active" ? "取引中" : status === "ended" ? "取引終了" : "取引状況 未確認";
+}
+export function sourceGroups(consults: LoanConsult[], loans: LoanInfo[], intel: LenderIntel[]) {
+  return [
+    {id:"personal",title:"自分のメモ・打診",description:"チャットや手入力で残した本人の記録",events:timeline(consults,[],intel.filter(i=>i.source_kind === "manual"))},
+    {id:"community",title:"神大家の融資事例・情報",description:"DBから読み込んだ参考情報。本人の取引実績とは別です。",events:timeline([],loans,intel.filter(i=>i.source_kind === "kamiooya_qa"))},
+    {id:"reference",title:"その他の参考資料",description:"既存資料・出どころ未確認の情報。本人の記録と区別しています。",events:timeline([],[],intel.filter(i=>!["manual","kamiooya_qa"].includes(i.source_kind)))},
+  ];
 }

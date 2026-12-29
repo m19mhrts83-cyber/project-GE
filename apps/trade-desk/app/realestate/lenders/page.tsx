@@ -14,10 +14,10 @@ export default async function LendersPage() {
   let failed = false;
   for (let offset = 0; ; offset += 500) {
     const { data, error } = await db.from("kurashift_lenders")
-      .select("id,name,display_name,category,approach,case_report,matsuno_notes,store_page_label,region_tags")
+      .select("*")
       .eq("active", true).order("id").range(offset, offset + 499);
     if (error) { failed = true; break; }
-    rows.push(...(data || []));
+    rows.push(...(data || []).map(r => ({id:r.id,name:r.name,display_name:r.display_name,category:r.category,approach:r.approach,case_report:r.case_report,matsuno_notes:r.matsuno_notes,store_page_label:r.store_page_label,region_tags:r.region_tags,relationship_status:r.relationship_status})));
     if ((data?.length || 0) < 500) break;
   }
   return <Shell active="/realestate" email={user.email || null}>
