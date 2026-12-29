@@ -24,3 +24,12 @@ async function responseTests() {
   assert.deepEqual(await jsonResponse(Response.json({ok:true})),{ok:true});
 }
 responseTests().catch(e => { console.error(e); process.exitCode=1; });
+
+import { sourceGroups, relationshipLabel } from "./lenderTimeline";
+const grouped = sourceGroups([consult],[loan],[{id:"m",observed_on:null,summary:"見本",source_kind:"manual",source_ref:null},{id:"q",observed_on:null,summary:"見本",source_kind:"kamiooya_qa",source_ref:null},{id:"u",observed_on:null,summary:"見本",source_kind:"unknown",source_ref:null}]);
+assert.deepEqual(grouped.map(g=>g.events.length),[3,2,1]);
+assert.equal(relationshipLabel(undefined),"取引状況 未確認");
+assert.equal(relationshipLabel("active"),"取引中");
+assert.equal(relationshipLabel("ended"),"取引終了");
+assert(!grouped[0].events.some(e=>e.key.startsWith("w-")));
+assert(!grouped[1].events.some(e=>e.key.startsWith("c-")));

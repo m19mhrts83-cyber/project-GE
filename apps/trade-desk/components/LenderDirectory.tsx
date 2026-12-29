@@ -1,7 +1,7 @@
 "use client";
 import { jsonResponse } from "@/lib/lenderResponse";
 import { useState } from "react";
-import { APPROACH_LABEL, sortLenders, timeline, type Lender, type LoanInfo, type LenderIntel } from "@/lib/lenderTimeline";
+import { APPROACH_LABEL, sortLenders, sourceGroups, relationshipLabel, type Lender, type LoanInfo, type LenderIntel } from "@/lib/lenderTimeline";
 import { LOAN_CHANNELS, LOAN_PURPOSES, LOAN_STATUSES, type LoanConsult } from "@/lib/reLoanConsults";
 const REGION_LABEL: Record<string, string> = { tokai: "東海", aichi: "愛知", gifu: "岐阜", mie: "三重", shizuoka: "静岡", sendai: "仙台", miyagi: "宮城", yamagata: "山形", gunma: "群馬", kinki: "近畿", national: "全国系" };
 type Packet = { consults: LoanConsult[] | null; loans: LoanInfo[] | null; intel: LenderIntel[] | null; more: boolean; consultError: string | null; loanError: string | null; intelError: string | null };
@@ -42,32 +42,35 @@ function LenderDetail({ lender }: { lender: Lender }) {
     } catch (e) { setError(e instanceof Error ? e.message : "保存に失敗しました"); }
     finally { setBusy(false); }
   }
-  const events = timeline(data?.consults || [], data?.loans || [], data?.intel || []);
-  return <details className="card lender-row" onToggle={e => { if (e.currentTarget.open && !data && !busy) void load(); }}>
+  const groups = sourceGroups(data?.consults || [], data?.loans || [], data?.intel || []);
+  return <details className="card lender-row" data-approach={lender.approach} onToggle={e => { if (e.currentTarget.open && !data && !busy) void load(); }}>
     <summary style={{ cursor: "pointer", minHeight: 44, padding: "6px 0" }}>
       <strong>{lender.display_name || lender.name}</strong>
-      <span style={{ display: "block", paddingLeft: 18, marginTop: 6 }}>{APPROACH_LABEL[lender.approach] || "未確認"}{lender.case_report ? " · 融資事例あり" : ""}</span>
+      <span className={`relationship ${lender.relationship_status === "active" ? "is-active" : ""}`}>{relationshipLabel(lender.relationship_status)}</span>
+      <span className="approach-badge" style={{ display: "block", paddingLeft: 18, marginTop: 6 }}>{APPROACH_LABEL[lender.approach] || "未確認"}{lender.case_report ? " · 融資事例あり" : ""}</span>
       {!!lender.region_tags?.length && <small style={{ display: "block", paddingLeft: 18 }}>{lender.region_tags.map(t => REGION_LABEL[t] || t).join(" · ")}</small>}
     </summary>
-    {lender.matsuno_notes && <p style={{ whiteSpace: "pre-wrap" }}>{lender.matsuno_notes}</p>}
     {lender.store_page_label && <p className="muted">店舗情報: {lender.store_page_label}</p>}
-    <h3>アプローチ結果と融資情報</h3>
-    <p className="muted">読み込んだ記録を新しい順に表示。融資情報の日付は月までです。表記が一致しない情報は含みません。</p>
+    <p className="muted">出どころごとに、新しい順で表示します。○は候補の印で、取引中とは別です。</p>
     {busy && <p role="status">読み込み・保存中…</p>}
     {error && <p role="alert">{error}</p>}
     {data?.consultError && <p role="alert">{data.consultError}</p>}
     {data?.loanError && <p role="alert">{data.loanError}</p>}
     {data?.intelError && <p role="alert">{data.intelError}</p>}
     <button type="button" className="btn" disabled={busy} onClick={() => void load()}>再読込</button>
-    {data && !events.length && !data.consultError && !data.loanError && !data.intelError && <p>記録はまだありません。</p>}
-    <ol style={{ listStyle: "none", padding: 0 }}>{events.map(event => <li key={event.key} style={{ borderLeft: "3px solid var(--border, #ddd)", padding: "0 0 18px 12px", marginTop: 16 }}>
-      <small>{event.date || "日付未確認"}</small><br /><strong>{event.label}</strong>
-      <p style={{ whiteSpace: "pre-wrap", marginBottom: 0 }}>{event.body || "内容未記入"}</p>
-    </li>)}</ol>
+    {groups.map(group => <section key={group.id} className={`lender-source source-${group.id}`} aria-label={group.title}>
+      <h2>{group.title}</h2><p className="source-help">{group.description}</p>
+      {group.id === "personal" && lender.matsuno_notes && <div className="owner-note"><strong>自分のメモ</strong><p>{lender.matsuno_notes}</p></div>}
+      <ol>{group.events.map(event => <li key={event.key}>
+        <small>{event.date || "日付未確認"}</small><br/><strong>{event.label}</strong><p>{event.body || "内容未記入"}</p>
+      </li>)}</ol>
+      {data && !busy && !group.events.length && !(group.id === "personal" && lender.matsuno_notes) && !(group.id === "personal" ? data.consultError || data.intelError : group.id === "community" ? data.loanError || data.intelError : data.intelError) && <p className="source-help">{group.id === "personal" ? "自分の記録はまだありません。" : group.id === "community" ? "一致する融資情報はまだありません。表記が異なる情報は含みません。" : "参考資料はまだありません。"}</p>}
+      {group.id === "community" && <p className="source-help">融資情報の日付は月まで。未確認の事例はラベルを付けています。</p>}
+    </section>)}
     {Object.entries(more).some(([k,v]) => v && !data?.[{consults:"consultError",loans:"loanError",intel:"intelError"}[k] as "consultError"]) && <button className="btn" disabled={busy} onClick={() => void load(true)}>さらに読み込む</button>}
     {(data?.consults || []).filter(c => !c.deal_id && !c.loan_id).map(c => <button className="btn" key={c.id} disabled={busy} onClick={() => {setEditing(c);setSaved(false);}}>打診を編集: {c.consulted_on || "日付未確認"} · {c.status}</button>)}
     <details open={editing ? true : undefined} style={{ marginTop: 16 }}>
-      <summary style={{ minHeight: 44, cursor: "pointer" }}>アプローチ結果を記録する</summary>
+      <summary style={{ minHeight: 44, cursor: "pointer" }}>自分の打診を記録する</summary>
       <form key={editing?.id || "new"} onSubmit={save} style={{ display: "grid", gap: 12 }}>
         <label>用途<select name="purpose" defaultValue={editing?.purpose || "購入"}>{LOAN_PURPOSES.map(p => <option key={p}>{p}</option>)}</select></label>
         <label>打診日（必須）<input name="consulted_on" defaultValue={editing?.consulted_on || ""} type="date" required /></label>
@@ -89,12 +92,12 @@ function LenderDetail({ lender }: { lender: Lender }) {
 export default function LenderDirectory({ lenders }: { lenders: Lender[] }) {
   const [query, setQuery] = useState(""); const [onlyYes, setOnlyYes] = useState(false);
   const rows = sortLenders(lenders).filter(l => (!onlyYes || l.approach === "yes") && `${l.name} ${l.display_name || ""}`.normalize("NFKC").toLowerCase().includes(query.normalize("NFKC").toLowerCase()));
-  return <div>
+  return <div className="lender-directory">
     <p>登録 <strong>{lenders.length}</strong> 行 · ○ <strong>{lenders.filter(l => l.approach === "yes").length}</strong> 行</p>
     <label>金融機関を探す<input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="金融機関名" /></label>
     <label style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 44 }}><input style={{ width: "auto" }} type="checkbox" checked={onlyYes} onChange={e => setOnlyYes(e.target.checked)} />○ だけ表示</label>
     {!rows.length && <p>{lenders.length ? "条件に合う金融機関はありません。" : "一覧がまだ登録されていません。"}</p>}
     <div style={{ display: "grid", gap: 12 }}>{rows.map(l => <LenderDetail key={l.id} lender={l} />)}</div>
-    <style>{`.lender-row{min-width:0;overflow-wrap:anywhere}.lender-row input,.lender-row textarea,.lender-row select{display:block;box-sizing:border-box;width:100%;max-width:100%;font:inherit;min-height:44px}.lender-row label{display:block}`}</style>
+    <style>{`.lender-directory>label>input[type=search]{display:block;width:100%;box-sizing:border-box;min-height:44px;font:inherit;margin:8px 0}.relationship{display:inline-block;margin:8px 0 0 18px;padding:3px 8px;border:1px solid #9eaaa6;border-radius:99px;font-size:12px}.relationship.is-active{background:#135744;color:white;border-color:#135744;font-weight:700}.lender-row summary>span:nth-of-type(2){font-weight:600}.lender-source{padding:16px;margin-top:18px;border-radius:12px;border:1px solid #cbd5d1;border-left:4px solid #6b7973}.source-personal{background:#faf6e9;border-left-color:#977322}.source-community{background:#edf5f0;border-left-color:#27725a}.source-reference{background:#f2f3f4;border-left-color:#75808a}.lender-row[data-approach=yes] .approach-badge{color:#176044}.lender-row[data-approach=maybe] .approach-badge{color:#7a5708}.lender-row[data-approach=no] .approach-badge{color:#843c3c}.lender-source h2{font-size:17px;margin:0 0 8px}.source-help{font-size:13px;color:#52615b;line-height:1.6;margin:8px 0}.lender-source ol{list-style:none;padding:0;margin:0}.lender-source li{border-top:1px solid #ccd7d0;padding-top:12px;margin-top:14px}.lender-source li p,.owner-note p{white-space:pre-wrap;line-height:1.7;margin:8px 0}.lender-row{min-width:0;overflow-wrap:anywhere}.lender-row input,.lender-row textarea,.lender-row select{display:block;box-sizing:border-box;width:100%;max-width:100%;font:inherit;min-height:44px}.lender-row label{display:block}`}</style>
   </div>;
 }
