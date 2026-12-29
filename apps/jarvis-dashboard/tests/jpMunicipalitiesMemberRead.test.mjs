@@ -24,7 +24,7 @@ async function as(role, uid, fn) {
   }
 }
 
-before(async () => {
+async function freshDb() {
   db = new PGlite();
   await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
     grant usage on schema public to anon, authenticated, service_role;
@@ -35,15 +35,19 @@ before(async () => {
   await db.exec(`insert into auth.users values ('${OWNER}'), ('${BOT}'), ('${STRANGER}');
     insert into private.app_members (user_id, role) values ('${OWNER}', 'owner'), ('${BOT}', 'bot');`);
   await db.exec(BASE);
-});
+}
 
-test('当てる前: 名簿の人でも permission denied（本番で起きた失敗）', async () => {
-  await as('authenticated', OWNER, () => assert.rejects(() => db.query(CITIES), /permission denied for table jp_municipalities/));
-});
+const policies = async () => (await db.query(
+  `select policyname, cmd, roles::text roles, qual from pg_policies where schemaname = 'public' and tablename = 'jp_municipalities'`)).rows;
 
-test('当てた後（2回当てる）: 名簿の人は全部、名簿に無い人は0件、anon は拒否', async () => {
-  await db.exec(READ);
-  await db.exec(READ);
+/** 当てた後の形: policy は1件だけ。名簿の人は全部、名簿に無い人は0件、anon と書き込みは拒否 */
+async function assertMembersOnly() {
+  const pol = await policies();
+  assert.equal(pol.length, 1);
+  assert.equal(pol[0].policyname, 'jp_municipalities_members_read');
+  assert.equal(pol[0].cmd, 'SELECT');
+  assert.equal(pol[0].roles, '{authenticated}');
+  assert.match(pol[0].qual, /private\.app_is_member\(\)/);
   const all = (await db.query(CITIES)).rows;
   assert.ok(all.length > 100);
   for (const uid of [OWNER, BOT]) {
@@ -51,6 +55,25 @@ test('当てた後（2回当てる）: 名簿の人は全部、名簿に無い�
   }
   assert.equal((await as('authenticated', STRANGER, () => db.query(CITIES))).rows.length, 0);
   await as('anon', '', () => assert.rejects(() => db.query(CITIES), /permission denied/));
+  await as('authenticated', OWNER, async () => {
+    for (const q of ['update jp_municipalities set city_name = city_name', 'delete from jp_municipalities',
+      `insert into jp_municipalities (muni_code, pref_code, pref_name, city_name) values ('99999', '99', 'x', 'x')`]) {
+      await assert.rejects(() => db.query(q), /permission denied/);
+    }
+  });
+}
+
+before(freshDb);
+
+test('当てる前: 名簿の人でも permission denied（本番で起きた失敗）', async () => {
+  await as('authenticated', OWNER, () => assert.rejects(() => db.query(CITIES), /permission denied for table jp_municipalities/));
+});
+
+test('権限が無い状態から当てる（2回当てても同じ）', async () => {
+  for (let i = 0; i < 2; i += 1) {
+    await db.exec(READ);
+    await assertMembersOnly();
+  }
 });
 
 test('付くのは authenticated の select だけ。書けず、台帳の表は閉じたまま', async () => {
@@ -64,4 +87,16 @@ test('付くのは authenticated の select だけ。書けず、台帳の表は
       await assert.rejects(() => db.query(`select 1 from ${t} limit 1`), /permission denied/);
     }
   });
+});
+
+test('本番の 12/29 の状態（using (true) の policy と grant）から当てる（2回当てても同じ）', async () => {
+  await freshDb();
+  await db.exec(`grant select on table public.jp_municipalities to authenticated;
+    create policy jp_municipalities_select_authenticated on public.jp_municipalities for select to authenticated using (true);`);
+  // 当てる前は、名簿に無い人にも全部見えている
+  assert.ok((await as('authenticated', STRANGER, () => db.query(CITIES))).rows.length > 100);
+  for (let i = 0; i < 2; i += 1) {
+    await db.exec(READ);
+    await assertMembersOnly();
+  }
 });

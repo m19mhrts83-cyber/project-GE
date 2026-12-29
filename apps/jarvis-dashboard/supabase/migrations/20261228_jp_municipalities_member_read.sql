@@ -12,6 +12,9 @@ begin;
 
 grant select on table public.jp_municipalities to authenticated;
 
+-- 12/29 に本番へ先に当てた policy（using (true)・リポに記録なし）を置き換える。
+-- 残すと OR でつながり、名簿で絞る効果が出ない。
+drop policy if exists jp_municipalities_select_authenticated on public.jp_municipalities;
 drop policy if exists jp_municipalities_members_read on public.jp_municipalities;
 create policy jp_municipalities_members_read on public.jp_municipalities
   for select to authenticated using ((select private.app_is_member()));
