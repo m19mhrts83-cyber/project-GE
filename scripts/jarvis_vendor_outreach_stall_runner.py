@@ -275,7 +275,7 @@ STALE_MARK_BUSINESS_DAYS_DEFAULT = 2
 # 毎日送る前提の「平日2日で停滞」は実態に合わず誤通知になっていたため、レーンごとに置き直した。
 #   green  = 回っている / yellow = 遅れ気味（週次まとめに出す。通知はしない）/ red = オーナーの判断が要る
 HEALTH_RULES: dict[str, dict[str, Any]] = {
-    # gap = 最後の contacted からの平日数
+    # gap = 最後の contacted からの日数（S2 は土日も数える暦日・S9 は平日。2026-12-29）
     "s2": {"min_7d": 5, "yellow_gap": 5, "red_gap": 8},
     "s9": {"min_7d": None, "yellow_gap": 10, "red_gap": 15},
     "s4": {"min_7d": None, "yellow_gap": None, "red_gap": None},  # 送信なし。キューと生存確認で見る
@@ -337,22 +337,23 @@ def health_rating(
     lc = q.get("last_contacted")
     if lc:
         try:
-            gap = business_days_between(date.fromisoformat(str(lc)), today)
+            gap = lane_gap_days(lane, date.fromisoformat(str(lc)), today)
         except ValueError:
             gap = None
     red_gap_n = gap
     if gap is not None and import_cutoff is not None and import_cutoff < today:
-        red_gap_n = business_days_between(date.fromisoformat(str(lc)), import_cutoff)
+        red_gap_n = lane_gap_days(lane, date.fromisoformat(str(lc)), import_cutoff)
+    w = lane_day_word(lane)
     reasons: list[str] = []
     level = "green"
     if rule["red_gap"] is not None and red_gap_n is not None and red_gap_n >= rule["red_gap"]:
-        return "red", f"最後の送信から平日{gap}日（{rule['red_gap']}日で要対応）"
+        return "red", f"最後の送信から{w}{gap}日（{rule['red_gap']}日で要対応）"
     if rule["red_gap"] is not None and gap is not None and gap >= rule["red_gap"]:
         level = "yellow"
-        reasons.append(f"最後の送信から平日{gap}日（日報メール取込待ちの可能性）")
+        reasons.append(f"最後の送信から{w}{gap}日（日報メール取込待ちの可能性）")
     if rule["yellow_gap"] is not None and gap is not None and gap > rule["yellow_gap"]:
         level = "yellow"
-        reasons.append(f"最後の送信から平日{gap}日（目安{rule['yellow_gap']}日以内）")
+        reasons.append(f"最後の送信から{w}{gap}日（目安{rule['yellow_gap']}日以内）")
     min7 = rule.get("min_7d")
     n7 = q.get("contacted_7d")
     if min7 is not None and n7 is not None and n7 < min7:
@@ -459,9 +460,18 @@ def parse_iso(s: str | None) -> datetime | None:
         return None
 
 
-def business_days_between(start: date, end: date) -> int:
+# 土日・休日も送るレーン（2026-12-29 松野さん: S2 は土日も送り、見張りも土日を見る）。
+# このレーンの止まりは暦日で数える。S9 は従来どおり平日だけ数える。
+# 年末年始の停止（12/29〜1/5）はここでは扱わない（既存の扱いのまま）。
+EVERY_DAY_LANES = frozenset({"s2"})
+
+
+def business_days_between(start: date, end: date, *, every_day: bool = False) -> int:
+    """start の翌日から end までの日数。every_day=False は平日だけ、True は土日も数える。"""
     if end <= start:
         return 0
+    if every_day:
+        return (end - start).days
     n = 0
     d = start + timedelta(days=1)
     while d <= end:
@@ -469,6 +479,16 @@ def business_days_between(start: date, end: date) -> int:
             n += 1
         d += timedelta(days=1)
     return n
+
+
+def lane_gap_days(lane: str | None, start: date, end: date) -> int:
+    """止まりの判定に使う日数。土日も送るレーンは暦日、それ以外は平日。"""
+    return business_days_between(start, end, every_day=(lane or "") in EVERY_DAY_LANES)
+
+
+def lane_day_word(lane: str | None) -> str:
+    """理由文の日数の言い方（S2 は「日」、平日で数えるレーンは「平日」）。"""
+    return "" if (lane or "") in EVERY_DAY_LANES else "平日"
 
 
 def lane_state(state: dict[str, Any], lane: str) -> dict[str, Any]:
@@ -1339,12 +1359,13 @@ def stale_marks_reason(
             end = date.today()
             if import_cutoff is not None and import_cutoff < end:
                 end = import_cutoff
-            gap = business_days_between(lc, end)
+            gap = lane_gap_days(lane, lc, end)
             over = gap > thr if strict else gap >= thr
             if over and int(q.get("contacted_today") or 0) == 0:
+                w = lane_day_word(lane)
                 return (
-                    f"最終 contacted から平日{gap}日"
-                    f"（目安{thr}平日）・本日 mark なし（{last_c}）"
+                    f"最終 contacted から{w}{gap}日"
+                    f"（目安{thr}{w or '日'}）・本日 mark なし（{last_c}）"
                 )
         except ValueError:
             return ""

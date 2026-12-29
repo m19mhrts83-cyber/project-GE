@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-29T23:18:02+09:00",
+  "updated": "2026-12-29T23:35:37+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -6020,8 +6020,8 @@
           {
             "id": "schedule",
             "on": true,
-            "detail": "00**（`kurashift-vendor-outreach-stall.yml`・見守り／`--skip-refill`）／Mac **朝** soft-fail・**夕方** `--evening`（補給保険） / [`印の記録_書き方_Supabase_20261202.md`](./印の記録_書き方_Supabase_20261202.md)",
-            "raw": "時間 — **GHA 平日16:00**（`kurashift-vendor-outreach-stall.yml`・見守り／`--skip-refill`）／Mac **朝** soft-fail・**夕方** `--evening`（補給保険）"
+            "detail": "00**（S2 は土日も送るので土日も見る・2026-12-29〜。`kurashift-vendor-outreach-stall.yml`・見守り／`--skip-refill`）／Mac **朝** soft-fail・**夕方** `--evening`（補給保険） / [`印の記録_書き方_Supabase_20261202.md`](./印の記録_書き方_Supabase_20261202.md)",
+            "raw": "時間 — **GHA 毎日16:00**（S2 は土日も送るので土日も見る・2026-12-29〜。`kurashift-vendor-outreach-stall.yml`・見守り／`--skip-refill`）／Mac **朝** soft-fail・**夕方** `--evening`（補給保険）"
           },
           {
             "id": "event",

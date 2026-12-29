@@ -77,8 +77,9 @@ class StaleMarksImportLagTests(unittest.TestCase):
     """閾値の上書き（stale_marks_business_days=2）で動く S2 の実運用と同じ条件。"""
 
     def test_incident_20261222_not_stale_while_import_pending(self):
-        # 12/22(火) 00:01: 台帳の最終は 12/18(金)。12/21 の送信は 12/21 05:03 の取込の後
-        qq = q()
+        # 12/22(火) 00:01: 台帳の最終は 12/19(土)。12/21 の送信は 12/21 05:03 の取込の後
+        # （12/29〜 S2 は土日も数えるので、土曜の送信で日付を置き直した）
+        qq = q(last_contacted="2026-12-19")
         self.assertTrue(runner.stale_marks_reason(qq, threshold_days=2, lane="s2"))
         cutoff = date(2026, 12, 20)
         self.assertEqual(
@@ -109,7 +110,7 @@ class StaleMarksImportLagTests(unittest.TestCase):
             q=qq, lst={}, bridge_ok=True, threshold_days=2, lane="s2", import_cutoff=cutoff
         )
         self.assertTrue(ops)
-        self.assertIn("平日", reason)
+        self.assertIn("4日", reason)
 
     def test_no_import_info_keeps_old_behavior(self):
         qq = q()
@@ -130,8 +131,9 @@ class StaleMarksImportLagTests(unittest.TestCase):
 class HealthRedGapImportLagTests(unittest.TestCase):
     def test_red_gap_waits_for_import(self):
         today = date(2026, 12, 22)  # 火
-        # 最終 12/10(木) → 今日までは平日8日（赤の境目）、取込済み 12/20 までなら平日6日
-        qq = q(last_contacted="2026-12-10")
+        # 最終 12/13(日) → 今日までは9日（赤の境目は8日）、取込済み 12/20 までなら7日
+        # （12/29〜 S2 は土日も数える）
+        qq = q(last_contacted="2026-12-13")
         h, _ = runner.health_rating("s2", qq, today=today)
         self.assertEqual(h, "red")
         h2, why = runner.health_rating("s2", qq, today=today, import_cutoff=date(2026, 12, 20))

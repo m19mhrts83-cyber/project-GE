@@ -1098,6 +1098,8 @@ def grok_weekly_kickoff(payload: dict[str, Any]) -> str:
 同じスレッド内で batch_progress を保持し、毎日「本日分」と言ったら、キューの続きから順に送り、送れた数が {daily} 社になったら止めてください（土日も同じ）。
 
 ルール:
+- 土日・祝日も平日と同じく「本日分」を送る。送らない曜日は無い（週末に止めない）
+- 「本日分」と言われない日も、その日の分は土日を含めて毎日あるものとして続きから送る
 - 送れた数で1日 {daily} 社まで（Phase {phase}）。超えない。skip・失敗は送れた数に数えない
 - skip・失敗の分は、同じキューの次の社（補欠）で埋める。1日に試すのは最大 {cand} 社。キューに無い店は足さない
 - 系列重複は skip（Instructions どおり）
@@ -1105,7 +1107,7 @@ def grok_weekly_kickoff(payload: dict[str, Any]) -> str:
 - 送信ごとに --mark 行を報告
 - その日終了時: 「本日完了（成功X / skipY / 失敗Z）」+ 日次 [Grok部長] 日報メール
 - 土曜 or 日曜: 週次 [Grok部長] 週次 メール + 全 --mark 行一覧再掲
-- キュー残り0または不足: 部長ボックスへの再依頼は不要。516／Jarvis の自律 refill（stall runner）を待つ。2営業日空いたら Slack #ops を確認
+- キュー残り0または不足: 部長ボックスへの再依頼は不要。516／Jarvis の自律 refill（stall runner）を待つ。2日（土日も数える）空いたら Slack #ops を確認
 
 既 contact 済み: {contacted_n} 社（JSON の contacted_vendors 参照）。
 キュー先頭: {first_id} から。
