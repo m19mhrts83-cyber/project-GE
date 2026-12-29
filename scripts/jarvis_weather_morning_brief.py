@@ -1,15 +1,56 @@
 #!/usr/bin/env python3
-"""朝の天気＋カレンダー＋交通ヒント → JarvisBox（target: weather）。
+"""朝の天気＋カレンダー＋交通ヒントを1枚の材料にまとめ、JarvisBox（target: weather）へ置く。
 
-  cd ~/git-repos
-  ~/selenium_env/venv/bin/python scripts/jarvis_weather_morning_brief.py
-  ~/selenium_env/venv/bin/python scripts/jarvis_weather_morning_brief.py --dry-run
+何をする物か:
+  入力  天気（Open-Meteo・鍵なし）／今日の Google カレンダーの予定／予約メールの断片（Gmail・読むだけ）／
+        乗換の候補（Yahoo!路線情報。jarvis_weather_transit_hints.py が引く）
+  出力  JarvisBox の振り分け先（既定 weather）に置く MD 1枚。書くのは jarvis_bucho_outbox_write.py
+  Slack へは投稿しない。置いた材料を天気お知らせの Bot が読んで投稿する。AI は呼ばない。
+
+使い方（リポの直下で。Google API と PyYAML の入った Python を使う）:
+  PY="${JARVIS_PYTHON_MAC:-python3}"
+  "$PY" scripts/jarvis_weather_morning_brief.py --check       # 設定の確認だけ（通信・書き込みなし）
+  "$PY" scripts/jarvis_weather_morning_brief.py --dry-run     # 材料を画面に出すだけ（箱へ置かない）
+  "$PY" scripts/jarvis_weather_morning_brief.py --skip-gmail  # ★予約メールを見ずに置く
+  "$PY" scripts/jarvis_weather_morning_brief.py               # ★材料を箱へ置く（本番と同じ）
+  --dry-run も天気・カレンダー・Gmail は読みに行く（カレンダーの token を更新した時はファイルに保存する）。
+  予定と予約メールの中身が画面に出るので、公開の場所に貼らない。
+
+設定（すべて任意。環境変数 → .env.jarvis_private の順に読む。名前の一覧は config/personal.example.env）:
+  HOME_LAT・HOME_LON                   天気を見る地点。両方そろわない・数字でない時は市の範囲のおおまかな座標
+  HOME_STATION                         乗換検索の出発駅。無ければ jarvis_weather_transit_hints.py の既定
+  JARVIS_WEATHER_TRANSIT_BUFFER_MIN    予定の何分前に着く便を探すか（既定 15）
+  JARVIS_WEATHER_OUTBOX_TARGET         JarvisBox の振り分け先（既定 weather）
+  JARVIS_WEATHER_POST_TIME             材料に書く Bot の投稿時刻（既定 6:30。書くだけで、時刻は動かない）
+  KURASHIFT_MAIL_TOKEN_DIR             Google の token の置き場（既定 リポの 215 のマニュアルフォルダ）
+  GMAIL_CREDENTIALS_PATH               OAuth の credentials.json（既定 同上）
+  JARVIS_PYTHON_MAC                    箱へ書く子スクリプトの Python（既定 ホーム直下の selenium_env → 起動した Python）
+
+秘密:
+  token_calendar.json（予定）と token_livingsupport.json（予約メール。無ければ token_calendar.json）だけ。
+  値も置き場も表示しない。失敗の理由は例外の種類と HTTP の番号だけを出す。
+
+画面（ブラウザ）:
+  Selenium は使わない。API だけなので、画面なし・画面ロック中でも動く。
+  カレンダーの token が使えない時は、ブラウザを開いて待たずに「取得失敗」と材料に書いて先へ進む。
+  認可のやり直しは scripts/jarvis_todoist_calendar_sync.py --auth（同じ token_calendar.json を使う）。
+
+定期実行: launchd/weather_morning_brief_runner.sh（毎日 6:05）。朝の更新 jarvis_morning_mac_refresh.py も呼ぶ。
+
+終了コード:
+  0 材料を置いた（天気・予定の片方が取れなくても、その旨を書いて置く。理由は標準エラーにも出す）
+  1 箱へ書く子スクリプトを起動できない、--check で不足あり／2 設定・引数の誤り／ほかは子スクリプトの終了コード
+
+テスト: scripts/tests/test_jarvis_weather_morning_brief.py（ネット・本物の token なし）
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
+import importlib.util
 import json
+import math
 import os
 import subprocess
 import sys
@@ -21,12 +62,23 @@ from zoneinfo import ZoneInfo
 
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
-PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
 OUTBOX = REPO / "scripts" / "jarvis_bucho_outbox_write.py"
 MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
+CALENDAR_TOKEN = "token_calendar.json"
+GMAIL_TOKENS = ("token_livingsupport.json", CALENDAR_TOKEN)  # 先にある方を使う
+
+LAT_ENV = "HOME_LAT"
+LON_ENV = "HOME_LON"
+STATION_ENV = "HOME_STATION"
+BUFFER_ENV = "JARVIS_WEATHER_TRANSIT_BUFFER_MIN"
+TARGET_ENV = "JARVIS_WEATHER_OUTBOX_TARGET"
+POST_TIME_ENV = "JARVIS_WEATHER_POST_TIME"
+TOKEN_DIR_ENV = "KURASHIFT_MAIL_TOKEN_DIR"
+CREDENTIALS_ENV = "GMAIL_CREDENTIALS_PATH"
+PYTHON_ENV = "JARVIS_PYTHON_MAC"
 
 sys.path.insert(0, str(REPO / "scripts"))
-from google_calendar_today import fetch_events, format_md  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
 from jarvis_weather_transit_hints import (  # noqa: E402
     build_transit_section,
     gmail_reservation_snippets,
@@ -35,6 +87,9 @@ from jarvis_weather_transit_hints import (  # noqa: E402
 # 市の範囲の大まかな座標（HOME_LAT 未設定時の既定。正確な位置は公開リポに書かない）
 DEFAULT_LAT = 35.1
 DEFAULT_LON = 137.0
+DEFAULT_BUFFER_MIN = 15
+DEFAULT_TARGET = "weather"
+DEFAULT_POST_TIME = "6:30"
 
 # 降水確率の時間帯（JST）— Slack UI FB 2026-10-22
 # 午前 5–11 / 午後 12–16 / 夕方 17–20 / 夜 21–4
@@ -46,15 +101,76 @@ POP_BUCKETS: tuple[tuple[str, range], ...] = (
 )
 
 
+class SetupError(Exception):
+    """設定が原因で進めない。文面に設定の値を入れない。"""
+
+
+def setting(name: str) -> str:
+    """環境変数 → .env.jarvis_private の順に読む。"""
+    try:
+        return personal_value(name).strip()
+    except ValueError:  # 設定ファイルの引用符が崩れている時は環境変数だけ見る
+        return (os.environ.get(name) or "").strip()
+
+
+def token_dir() -> Path:
+    raw = setting(TOKEN_DIR_ENV)
+    return Path(raw).expanduser() if raw else MANUAL
+
+
+def credentials_path() -> Path:
+    raw = setting(CREDENTIALS_ENV)
+    return Path(raw).expanduser() if raw else MANUAL / "credentials.json"
+
+
+def child_python() -> str:
+    """箱へ書く子スクリプトの Python。設定 → ホーム直下の既定 → 起動した Python の順。"""
+    raw = setting(PYTHON_ENV)
+    if raw:
+        return str(Path(raw).expanduser())
+    default = Path.home() / "selenium_env" / "venv" / "bin" / "python"
+    return str(default) if default.is_file() else sys.executable
+
+
+def transit_options() -> dict:
+    """build_transit_section に渡す設定。駅が未設定なら渡さず、向こうの既定に任せる。"""
+    raw = setting(BUFFER_ENV)
+    try:
+        buffer_min = int(raw) if raw else DEFAULT_BUFFER_MIN
+    except ValueError:
+        buffer_min = -1
+    if buffer_min < 0:
+        raise SetupError(f"{BUFFER_ENV} は 0 以上の整数で書いてください")
+    options: dict = {"buffer_min": buffer_min}
+    station = setting(STATION_ENV)
+    if station:
+        options["home_station"] = station
+    return options
+
+
+def _reason(exc: Exception) -> str:
+    """例外の本文には接続先・置き場・カレンダーの ID が混ざるので、種類と番号だけ出す。"""
+    status = getattr(exc, "code", None) or getattr(getattr(exc, "resp", None), "status", None)
+    return type(exc).__name__ + (f" HTTP {status}" if isinstance(status, int) else "")
+
+
+def _warn(message: str) -> None:
+    print(f"# {message}", file=sys.stderr)
+
+
+def home_lat_lon_from_settings() -> tuple[float, float] | None:
+    """設定した地点。両方そろい、緯度経度として読める時だけ返す。"""
+    try:
+        lat, lon = float(setting(LAT_ENV)), float(setting(LON_ENV))
+    except ValueError:
+        return None
+    if not (math.isfinite(lat) and math.isfinite(lon) and abs(lat) <= 90 and abs(lon) <= 180):
+        return None
+    return lat, lon
+
+
 def load_home_lat_lon() -> tuple[float, float]:
-    lat = os.environ.get("HOME_LAT", "").strip()
-    lon = os.environ.get("HOME_LON", "").strip()
-    if lat and lon:
-        try:
-            return float(lat), float(lon)
-        except ValueError:
-            pass
-    return DEFAULT_LAT, DEFAULT_LON
+    return home_lat_lon_from_settings() or (DEFAULT_LAT, DEFAULT_LON)
 
 
 def fetch_open_meteo(lat: float, lon: float) -> dict:
@@ -177,19 +293,42 @@ def weather_summary_tomorrow(data: dict, *, today: str) -> str | None:
     return weather_summary(data, day=tomorrow)
 
 
-def _gmail_service_admin():
-    """admin Gmail（カレンダーと同系 token）。失敗時 None。"""
-    try:
+def fetch_calendar(day: str) -> tuple[list[dict], str]:
+    """今日の予定と、その MD。token が使えない時はブラウザを開かずに例外にする。"""
+    if str(MANUAL) not in sys.path:
         sys.path.insert(0, str(MANUAL))
+    import google_calendar_create as gcc
+    import google_calendar_today as gct
+
+    # 置き場とブラウザの可否は向こうのモジュールの中で決まるので、ここで差し替える。
+    # そのままだと、token が切れた朝に launchd の裏でブラウザの認可を待ち続ける
+    gcc.TOKEN_PATH = token_dir() / CALENDAR_TOKEN
+    gcc.CREDENTIALS_PATH = credentials_path()
+    gct._load_credentials = functools.partial(gcc._load_credentials, allow_browser=False)
+    # login_hint は認可の画面だけで使う物なので、ここでは空でよい
+    events = gct.fetch_events(login_hint="")
+    return events, gct.format_md(events, day)
+
+
+def gmail_token_path() -> Path | None:
+    for name in GMAIL_TOKENS:
+        path = token_dir() / name
+        if path.is_file():
+            return path
+    return None
+
+
+def _gmail_service_admin():
+    """予約メールを読む Gmail。使えない時は None（予約メールなしで材料を作る）。"""
+    token = gmail_token_path()
+    if token is None:
+        _warn("予約メール: token が無いので見ない")
+        return None
+    try:
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
         from googleapiclient.discovery import build
 
-        token = MANUAL / "token_livingsupport.json"
-        if not token.is_file():
-            token = MANUAL / "token_calendar.json"
-        if not token.is_file():
-            return None
         scopes = [
             "https://www.googleapis.com/auth/gmail.readonly",
             "https://www.googleapis.com/auth/calendar.readonly",
@@ -199,7 +338,8 @@ def _gmail_service_admin():
         if creds and creds.expired and creds.refresh_token:
             creds.refresh(Request())
         return build("gmail", "v1", credentials=creds)
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 予約メールは参考なので、無くても続ける
+        _warn(f"予約メール: 読めない（{_reason(exc)}）")
         return None
 
 
@@ -210,6 +350,8 @@ def build_body(
     gmail_lines: list[str],
     *,
     weather_tomorrow: str | None = None,
+    target: str = DEFAULT_TARGET,
+    post_time: str = DEFAULT_POST_TIME,
 ) -> str:
     day = datetime.now(JST).strftime("%Y-%m-%d")
     gmail_block = ""
@@ -225,7 +367,7 @@ def build_body(
         f"{transit_md}\n"
         f"{gmail_block}"
         f"---\n"
-        f"target: weather · ホーク参謀傘下 · @天気お知らせ Bot が 6:30 に投稿\n"
+        f"target: {target} · ホーク参謀傘下 · @天気お知らせ Bot が {post_time} に投稿\n"
         f"指示: 「## 乗る便（何時何分）」の発時刻・列車名／便名をそのまま投稿に載せる。"
         f"予約があれば予約優先。パスワード禁止。時刻をでっち上げない。\n"
         f"投稿レイアウト（Slack UI FB 2026-10-22）:\n"
@@ -235,11 +377,88 @@ def build_body(
     )
 
 
-def main() -> int:
+def check() -> int:
+    """設定の確認だけ。通信も書き込みもしない。地点・駅・置き場の値は出さない。"""
+    problems: list[str] = []
+    print("設定の確認（通信・書き込みなし）")
+    if home_lat_lon_from_settings():
+        print("- 地点: 設定あり")
+    elif setting(LAT_ENV) or setting(LON_ENV):
+        problems.append(f"{LAT_ENV}・{LON_ENV} は両方を緯度経度の数字で書く（今は既定のおおまかな座標になる）")
+    else:
+        print("- 地点: 既定のおおまかな座標")
+    try:
+        options = transit_options()
+        station = "設定あり" if "home_station" in options else "既定"
+        print(f"- 乗換: 出発駅は{station}・予定の {options['buffer_min']} 分前に着く便")
+    except SetupError as exc:
+        problems.append(str(exc))
+    if (token_dir() / CALENDAR_TOKEN).is_file():
+        print(f"- カレンダー: {CALENDAR_TOKEN} あり")
+    else:
+        problems.append(f"{CALENDAR_TOKEN} がありません（置き場は {TOKEN_DIR_ENV}）")
+    gmail = gmail_token_path()
+    print(f"- 予約メール: {gmail.name + ' を使う' if gmail else 'token が無いので見ない'}")
+    for module in ("googleapiclient", "google_auth_oauthlib"):
+        if importlib.util.find_spec(module) is None:
+            problems.append(f"Python に {module} が入っていません")
+    target = setting(TARGET_ENV) or DEFAULT_TARGET
+    try:
+        from jarvis_bucho_bridge_lib import list_target_ids
+
+        if target in list_target_ids():
+            print("- 振り分け先: OK")
+        else:
+            problems.append(f"{TARGET_ENV} の振り分け先が JarvisBox の設定にありません")
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"JarvisBox の設定を読めません（{_reason(exc)}）")
+    if Path(child_python()).is_file():
+        print("- 子スクリプトの Python: あり")
+    else:
+        problems.append(f"子スクリプトの Python がありません（{PYTHON_ENV}）")
+    for p in problems:
+        print(f"- 不足: {p}")
+    print("結果: " + ("不足あり" if problems else "OK"))
+    return 1 if problems else 0
+
+
+def write_outbox(body: str, *, day: str, target: str) -> int:
+    """箱へ置く。本文には予定が入るので、引数（ps で見える）ではなく標準入力で渡す。"""
+    cmd = [
+        child_python(),
+        str(OUTBOX),
+        "--title",
+        f"朝の天気と予定_{day}",
+        "--action",
+        "weather_brief",
+        "--target",
+        target,
+        "--stdin",
+    ]
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    try:
+        return subprocess.run(cmd, cwd=str(REPO), input=body.encode("utf-8"), env=env).returncode
+    except OSError as exc:
+        print(f"ERROR: 箱へ書く子スクリプトを起動できません（{_reason(exc)}）", file=sys.stderr)
+        return 1
+
+
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Morning weather + calendar → JarvisBox weather")
-    ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--skip-gmail", action="store_true")
-    args = ap.parse_args()
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="設定の確認だけ（通信・書き込みなし）")
+    mode.add_argument("--dry-run", action="store_true", help="材料を画面に出すだけ（箱へ置かない）")
+    ap.add_argument("--skip-gmail", action="store_true", help="予約メールを見ない")
+    args = ap.parse_args(argv)
+
+    if args.check:
+        return check()
+    try:
+        options = transit_options()
+    except SetupError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    target = setting(TARGET_ENV) or DEFAULT_TARGET
 
     lat, lon = load_home_lat_lon()
     day = datetime.now(JST).strftime("%Y-%m-%d")
@@ -248,17 +467,17 @@ def main() -> int:
         wx = fetch_open_meteo(lat, lon)
         wx_today = weather_summary(wx, day=day)
         wx_tomorrow = weather_summary_tomorrow(wx, today=day)
-    except Exception as exc:
-        wx_today = f"（天気 API 失敗: {exc}）"
+    except Exception as exc:  # noqa: BLE001 片方が取れなくても材料は置く
+        wx_today = f"（天気 API 失敗: {_reason(exc)}）"
+        _warn(f"天気: 取得失敗（{_reason(exc)}）")
 
     try:
-        events = fetch_events(login_hint="admin@livingsupport-matsu.co.jp")
-        cal = format_md(events, day)
-        transit = build_transit_section(events)
-    except Exception as exc:
-        cal = f"（カレンダー取得失敗: {exc}）"
+        events, cal = fetch_calendar(day)
+        transit = build_transit_section(events, **options)
+    except Exception as exc:  # noqa: BLE001
+        cal = f"（カレンダー取得失敗: {_reason(exc)}）"
         transit = "## 交通・予約ヒント\n- （カレンダー失敗のためスキップ）\n"
-        events = []
+        _warn(f"カレンダー: 取得失敗（{_reason(exc)}）")
 
     gmail_lines: list[str] = []
     if not args.skip_gmail:
@@ -272,28 +491,14 @@ def main() -> int:
         transit,
         gmail_lines,
         weather_tomorrow=wx_tomorrow,
+        target=target,
+        post_time=setting(POST_TIME_ENV) or DEFAULT_POST_TIME,
     )
 
     if args.dry_run:
         print(body)
         return 0
-
-    proc = subprocess.run(
-        [
-            str(PY),
-            str(OUTBOX),
-            "--title",
-            f"朝の天気と予定_{day}",
-            "--action",
-            "weather_brief",
-            "--target",
-            "weather",
-            "--body",
-            body,
-        ],
-        cwd=str(REPO),
-    )
-    return proc.returncode
+    return write_outbox(body, day=day, target=target)
 
 
 if __name__ == "__main__":
