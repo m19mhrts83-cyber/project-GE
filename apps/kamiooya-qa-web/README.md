@@ -171,7 +171,7 @@ order by r.day desc;
 
 - このフォルダは特定の会（神・大家さん倶楽部）の AI ナビのサーバー側。講座・会員のデータは会の物なので、一緒には渡さない
 - Supabase のプロジェクト … 相手の物を作り、`scripts/kamiooya_target.py` の接続先（変数 `KAMIOOYA_PROJECT_REF`）を直す
-- 申込シート … 変数 `KAMIOOYA_APPLICATION_SHEET_ID`（見本ファイルには未掲載）と、列の決まり `config/kamiooya_application_status.json`
+- 申込シート … 変数 `KAMIOOYA_APPLICATION_SHEET_ID`（ほかの設定と使い方は `scripts/kamiooya_application_sync.py` の先頭。そろっているかは `--check`＝通信なしで見る）と、列の決まり `config/kamiooya_application_status.json`
 - 自動承認の入り切り … 変数 `KAMIOOYA_APPLICATION_AUTO_APPROVE`（相手の会の了承を取り直す）
 - 管理者・先に試す人 … データベースの `qa_feature_flags` の持ち主
 - Dropbox の書き出し先 … `config/kamiooya_navi_dropbox_backup.yaml`
