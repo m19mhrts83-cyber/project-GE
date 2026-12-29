@@ -32,6 +32,19 @@ if [[ "${JARVIS_ZAIM_BANK_SYNC_DISABLE:-}" == "1" ]]; then
 fi
 
 cd "$REPO_DIR"
+# ふた閉じの短い起床では、ネットがつながる前にこの回が走ることがある。つながるまで待ち（既定 30回×10秒）、
+# つながらなければ何も進めず印を残す。印がその日の物なら、ロック解除の回収（jarvis_screen_unlock_catchup.py）がやり直す。
+SKIP_MARK="${STATE_DIR}/zaim_bank_sync_friday_skip"
+source "${REPO_DIR}/launchd/lib_wait_network.sh"
+if ! jarvis_wait_network "${JARVIS_ZAIM_NET_CHECK_URL:-https://zaim.net}" "${JARVIS_ZAIM_BANK_NET_WAIT_TRIES:-30}"; then
+  mkdir -p "$STATE_DIR"
+  date '+%Y-%m-%d' >"$SKIP_MARK"
+  echo "[$(date '+%Y-%m-%dT%H:%M:%S%z')] zaim_bank_sync_friday ネット未接続で見送り（同じ日にロック解除した時にやり直す）" \
+    >>"${LOG_DIR}/bank_sync.out.log"
+  exit 0
+fi
+rm -f "$SKIP_MARK"
+
 # Zaim 連携設定ページの「最終更新」・エラー表示を読む（読み取り専用・押す操作なし）。
 # 取れなければ前回分を残し、check は従来の CSV 判定に戻る。週2回（火・金）だけ。
 "$PY" scripts/jarvis_zaim_online_accounts.py --fetch --headless --lock-wait 180 \

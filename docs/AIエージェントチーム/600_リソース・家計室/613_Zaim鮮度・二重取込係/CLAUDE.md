@@ -120,6 +120,8 @@
 
 **ログインの扱い（2026-12-26）**: Zaim のログイン Cookie は約2時間で切れるので、定時の最初は切れているのが普通。`jarvis_zaim_online_accounts.py --fetch` と `jarvis_zaim_bank_sync_manual.py`（`--from-stale`・`--manual-only`）は CSV 取込みと同じ開き方（`zaim_budget_apply.open_browser_context`）を使い、ログイン画面なら **1回だけ**入り直す。素の headless Chromium は使わない（403 で弾かれる）。403・画像認証は繰り返さず失敗で終わる（fetch は `last_failed` に理由・前回分を残す／manual は終了コード 2）。
 
+**ネット未接続の時（2026-12-29）**: ふた閉じの短い起床では 09:00 の回がネット未接続で走ることがある。runner は最初につながるまで待ち（`launchd/lib_wait_network.sh`・既定 30回×10秒）、つながらなければ何も進めず「ネット未接続で見送り」を `bank_sync.out.log` に書き、`.jarvis_state/zaim_bank_sync_friday_skip` に日付を残す。**同じ日**に画面ロックを解除すると、ロック解除の回収（`jarvis_screen_unlock_catchup.py`）が同じ launchd の回を起こしてやり直す。日をまたいだら次の火・金の回に任せる。
+
 ### B. 毎日 12:00（CSV＋学習。前年 metrics・MQ月次 refresh・エアウォレット確認は金曜のみ）
 
 1. Zaim CSV export（Playwright・`zaim_playwright.lock` 共有）
@@ -226,6 +228,7 @@ cd ~/git-repos && python3 scripts/precheck_zaim_613.py   # 0=起こす 1=見送�
 | 2026-12-21 | 試運転版（dry-run）を追加（§6b）。`scripts/jarvis_zaim_freshness_613.py`・テスト。読むだけ・送信なし・削除なし・本番の表なし。二重取込は候補を数えるだけ。定時は未登録 |
 | 2026-12-21 | 運用へ（アイテム520・松野さん選択「上げる（読むだけの見張りを定時に）」）。毎日13:00・事前チェック `scripts/precheck_zaim_613.py`・変化があった時だけ #ops（§6b-2）。registry status=運用 |
 | 2026-12-26 | 連携設定ページの写し（火金09:00）が login_failed で止まり、手動口座の更新が「セッション切れ」になる直し。2つのスクリプトを CSV 取込みと同じブラウザの開き方にし、手動口座の更新はログイン画面なら1回だけ入り直す。403・画像認証は繰り返さない（§6 A） |
+| 2026-12-29 | 09:00 の回が短い起床のネット未接続で落ちた（写しの取得・Todoist 起票）。runner の最初でネットを待ち、だめなら見送って同じ日のロック解除でやり直す（§6 A） |
 
 ## Slack は異常の時だけ（2026-12-11 松野さん「報告を減らす枠組み」）
 
