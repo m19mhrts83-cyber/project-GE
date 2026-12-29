@@ -1,0 +1,59 @@
+# アイテム745: 「AIナビ登録人数の毎日報告」の集計を GHA で並行照合する（AI なし・送信なし・読むだけ）。
+# 送信は今の定時のまま。結果は暗号化した artifact だけ（公開リポなので件数をログに出さない）。
+# 照合は Mac で python3 scripts/jarvis_item745_shadow_compare.py。期限 SHADOW_UNTIL を過ぎたら何もしない。
+# 09:05 JST は Mac の定刻キック（config/gha_precise_kick.yaml）、schedule は控え。
+name: item745 registration shadow
+
+on:
+  schedule:
+    - cron: "5 0 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/jarvis_item745_shadow_*.py
+      - scripts/tests/test_item745_shadow.py
+      - .github/workflows/item745-registration-shadow.yml
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest scripts/tests/test_item745_shadow.py
+
+  guard:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/_kick-guard.yml
+
+  shadow:
+    needs: guard
+    if: github.event_name != 'pull_request' && needs.guard.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SHADOW_UNTIL: "2027-01-15"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read counts (read-only) and encrypt
+        env:
+          KAMIOOYA_QA_SHADOW_URL: ${{ secrets.KAMIOOYA_QA_SHADOW_URL }}
+          KAMIOOYA_QA_SHADOW_ANON_KEY: ${{ secrets.KAMIOOYA_QA_SHADOW_ANON_KEY }}
+          KAMIOOYA_QA_SHADOW_TOKEN: ${{ secrets.KAMIOOYA_QA_SHADOW_TOKEN }}
+        run: |
+          if [[ "$(TZ=Asia/Tokyo date +%F)" > "$SHADOW_UNTIL" ]]; then
+            echo "::notice::並行照合の期間が終わりました。このワークフローは外してください"
+            exit 0
+          fi
+          python3 scripts/jarvis_item745_shadow_fetch.py shadow.p7m
+      - uses: actions/upload-artifact@v4 # public-ok: 中身は公開鍵で暗号化済み（開ける鍵は Mac だけ）。非公開置き場の service_role 鍵を GHA に置かないため
+        with:
+          name: item745-shadow
+          path: shadow.p7m
+          if-no-files-found: ignore
+          retention-days: 45
