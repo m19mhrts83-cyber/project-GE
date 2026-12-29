@@ -268,8 +268,31 @@ def _maybe_sync_admin_to_vercel(primary: Path) -> None:
         print(f"📎 Gmail admin token → Vercel: FAIL {e}", file=sys.stderr)
 
 
+def _narrows_saved_token(token_path: Path, creds_json: str) -> bool:
+    """同じ refresh_token のまま scopes が減る保存なら True（狭い access token で上書きしない）。"""
+    try:
+        new = json.loads(creds_json)
+        old = json.loads(token_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not new.get("refresh_token") or new.get("refresh_token") != old.get("refresh_token"):
+        return False
+
+    def scopes(d: dict) -> set[str]:
+        raw = d.get("scopes") or []
+        return set(raw.split() if isinstance(raw, str) else raw)
+
+    return bool(scopes(new)) and not scopes(old) <= scopes(new)
+
+
 def save_token_json_and_sync(token_path: Path, creds_json: str, *, log_prefix: str = "📎 Gmail token") -> None:
-    """token を保存してからミラー・GitHub 更新。"""
+    """token を保存してからミラー・GitHub 更新。許可が減る保存はしない。"""
+    if _narrows_saved_token(token_path, creds_json):
+        print(
+            f"{log_prefix}: 保存しません（今の token より許可が狭い）→ {token_path.name}",
+            file=sys.stderr,
+        )
+        return
     token_path.parent.mkdir(parents=True, exist_ok=True)
     token_path.write_text(creds_json, encoding="utf-8")
     sync_token_mirrors(token_path, log_prefix=log_prefix)
