@@ -45,3 +45,18 @@ test("loan read function: membership, exact normalized names, exclusions and pag
     await assert.rejects(db.query("select * from public.kc_loan_items"), /permission denied/);
   } finally { await db.close(); }
 });
+
+test("relationship migration preserves unknowns and restricts values", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec("create table public.kurashift_lenders(id text primary key); insert into public.kurashift_lenders values ('sample');");
+    const sql = readFileSync(new URL("../../jarvis-dashboard/supabase/migrations/20261230_lender_relationship_status.sql", import.meta.url), "utf8");
+    await db.exec(sql);
+    await db.exec(sql);
+    assert.equal((await db.query("select relationship_status from public.kurashift_lenders")).rows[0].relationship_status, null);
+    await db.exec("update public.kurashift_lenders set relationship_status='active'");
+    await db.exec("update public.kurashift_lenders set relationship_status='ended'");
+    await assert.rejects(db.exec("update public.kurashift_lenders set relationship_status='other'"), /check constraint/);
+    await db.exec("update public.kurashift_lenders set relationship_status=null");
+  } finally { await db.close(); }
+});
