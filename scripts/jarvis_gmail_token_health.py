@@ -1,18 +1,61 @@
 #!/usr/bin/env python3
-"""Gmail OAuth token のスコープ・refresh 有無を一覧し、再認証が必要なものを示す。
+"""Gmail・カレンダーの OAuth token の許可（スコープ）と refresh の有無を一覧し、再認証が要る物を示す。
 
-  cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_gmail_token_health.py
-  cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_gmail_token_health.py --mark-prompted
-  cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_gmail_token_health.py --quiet-ok
+何をする物か:
+  token ファイルの記録を読み、足りない許可と、直すためのコマンドを表示する。再認証そのものはしない。
+  メールの読取・送信・変更はしない。AI は呼ばない。
+  Google へつなぐのは、記録の許可が足りず refresh_token がある時の自己修復だけ（下の「書き込み」を参照）。
+  記録を見る点検なので、Google 側で失効した token は、記録の許可が足りていれば OK と出る。
 
-相乗り: 朝オープン（morning_mac_refresh）／パートナー確認前半末尾。
-停止: JARVIS_GMAIL_TOKEN_HEALTH_DISABLE=1 または state disabled。
+見る token:
+  215 のマニュアルフォルダの token_*.json・token.json と、mail_automation/token_estate.json。
+  場所は、このスクリプトのあるリポの中で決まる（どこで起動しても同じ）。無いファイルは「なし」と出すだけで NG にしない。
+
+引数（どれも省略可）:
+  --mark-prompted  促した日時を状態ファイルに記録する（朝オープン・パートナー確認の相乗り用）
+  --quiet-ok       問題が無い時は何も出さない
+  --force          停止の設定と、下の「出し過ぎ防止」を無視して出す
+  --json           結果を JSON で出す（315 の点検が使う。出し過ぎ防止は効かない）
+  出し過ぎ防止: --mark-prompted で記録した前回と同じ結果なら、NG は 6 時間・OK は 24 時間、表示を省く（終了コードは同じ）
+
+設定（どれも任意。環境変数 → .env.jarvis_private の順。名前の一覧は config/personal.example.env）:
+  別の personal.env に実値を置く時は JARVIS_ENV_FILE で指定する（非公開の場所に置く）。
+  表示する再認証コマンドの中身にだけ使う。未設定でも点検はできる。
+  GMAIL_ADMIN_EMAIL     カレンダー再認証の --login-hint（無ければ --login-hint を付けない）
+  YORITOORI_BASE_PATH   パートナー相談フォルダ（無ければ JARVIS_ONEDRIVE_ROOT の下、それも無ければホームの OneDrive の下）
+  JARVIS_PYTHON_MAC     再認証に使う Python（無ければホーム直下の selenium_env）
+  次の 2 つは環境変数だけを見る:
+  JARVIS_GMAIL_TOKEN_HEALTH_DISABLE=1  点検を止める（状態ファイルの "disabled": true でも止まる）
+  JARVIS_GMAIL_TOKEN_SELF_HEAL=0       自己修復を止める（Google へつながず、token も書き換えない）
+
+書き込み:
+  .jarvis_state/gmail_token_health.json  点検日時・促した日時・直近 7 日の NG（毎回）
+  token ファイル                          自己修復が通った時だけ。Google 側の許可が全部生きている時に記録を戻す
+  token の中身は表示しない。token も状態ファイルも公開リポに入れない。
+
+終了コード:
+  0 問題なし・停止中／1 再認証が要る物がある／2 引数の誤り
+
+画面（ブラウザ）:
+  使わない。launchd・SSH からも動く（起動例の selenium_env は共用の Python 環境の名前で、Selenium は使わない）。
+  表示されるコマンドの方は、Google の同意を本人が画面で押す必要があり、画面なしにはできない。
+
+起動例:
+  cd ~/git-repos
+  ~/selenium_env/venv/bin/python scripts/jarvis_gmail_token_health.py
+  ~/selenium_env/venv/bin/python scripts/jarvis_gmail_token_health.py --quiet-ok --mark-prompted
+  JARVIS_GMAIL_TOKEN_SELF_HEAL=0 ~/selenium_env/venv/bin/python scripts/jarvis_gmail_token_health.py --force
+
+呼び出し元: 朝オープン（jarvis_morning_mac_refresh.py）・315 の点検（jarvis_ops_health_315.py）・パートナー確認の前半
+テスト: scripts/tests/test_jarvis_gmail_token_health.py（ネット・画面・本物の token なし）
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
+import shlex
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -23,6 +66,7 @@ STATE_PATH = REPO / ".jarvis_state" / "gmail_token_health.json"
 JST = timezone(timedelta(hours=9))
 
 sys.path.insert(0, str(MANUAL))
+sys.path.insert(0, str(REPO / "scripts"))
 
 from gmail_api_scopes import (  # noqa: E402
     GMAIL_SCOPES_215,
@@ -31,6 +75,7 @@ from gmail_api_scopes import (  # noqa: E402
     token_satisfies_215_scopes,
     token_satisfies_read_modify_scopes,
 )
+from jarvis_personal_config import personal_value  # noqa: E402
 
 TOKENS = (
     ("admin", "token_livingsupport.json"),
@@ -50,19 +95,56 @@ EXTRA_TOKENS = (("estate_mail_automation", MAIL_AUTOMATION_ESTATE),)
 def _token_entries() -> list[tuple[str, Path]]:
     return [(label, MANUAL / name) for label, name in TOKENS] + list(EXTRA_TOKENS)
 
-REAUTH_CMD = (
-    "cd ~/git-repos/215_kamiooya/C1_cursor/1b_Cursorマニュアル && "
-    "export YORITOORI_BASE_PATH="
-    '"$HOME/Library/CloudStorage/OneDrive-個人用/215_神・大家さん倶楽部/'
-    'C2_ルーティン作業/26_パートナー社への相談" && '
-    "export GMAIL_TOKEN_PATHS={token} && "
-    "~/selenium_env/venv/bin/python gmail_to_yoritoori.py --include-read"
-)
 
-REAUTH_ESTATE_SEND = (
-    "cd ~/git-repos/215_kamiooya/C1_cursor/1b_Cursorマニュアル && "
-    "~/selenium_env/venv/bin/python reauth_estate_gmail_send.py"
-)
+PARTNERS_REL = Path("215_神・大家さん倶楽部/C2_ルーティン作業/26_パートナー社への相談")
+
+
+def _path_setting(key: str) -> Path | None:
+    raw = personal_value(key).strip()
+    return Path(os.path.expandvars(raw)).expanduser() if raw else None
+
+
+def _shell_path(path: Path) -> str:
+    """端末に貼れる形のパス。ホームは ~ か $HOME に縮め、記号や空白があれば引用符で囲む。"""
+    try:
+        head, rest = "~/", path.relative_to(Path.home()).as_posix()
+    except ValueError:
+        head, rest = "", path.as_posix()
+    if re.fullmatch(r"[\w./-]+", rest):
+        return head + rest
+    return '"' + head.replace("~", "$HOME") + re.sub(r'([\\"$`])', r"\\\1", rest) + '"'
+
+
+def _partners_dir() -> Path:
+    base = _path_setting("YORITOORI_BASE_PATH")
+    if base:
+        return base
+    onedrive = _path_setting("JARVIS_ONEDRIVE_ROOT") or Path.home() / "Library/CloudStorage/OneDrive-個人用"
+    return onedrive / PARTNERS_REL
+
+
+def _manual_command(script: str) -> str:
+    python = _path_setting("JARVIS_PYTHON_MAC") or Path.home() / "selenium_env/venv/bin/python"
+    return f"{_shell_path(python)} {script}"
+
+
+def reauth_command(token: str) -> str:
+    return (
+        f"cd {_shell_path(MANUAL)} && "
+        f"export YORITOORI_BASE_PATH={_shell_path(_partners_dir())} && "
+        f"export GMAIL_TOKEN_PATHS={token} && "
+        + _manual_command("gmail_to_yoritoori.py --include-read")
+    )
+
+
+def reauth_estate_send_command() -> str:
+    return f"cd {_shell_path(MANUAL)} && " + _manual_command("reauth_estate_gmail_send.py")
+
+
+def calendar_reauth_hint() -> str:
+    email = personal_value("GMAIL_ADMIN_EMAIL").strip()
+    return "google_calendar_create.py --auth-console" + (f" --login-hint {shlex.quote(email)}" if email else "")
+
 
 # 促しすぎ防止（重大 NG は短め）
 PROMPT_COOLDOWN_HOURS_OK = 24
@@ -155,10 +237,7 @@ def collect_health() -> tuple[list[str], list[str], bool]:
             )
             if not ok:
                 issues.append(label)
-                lines.append(
-                    "    再認証: google_calendar_create.py "
-                    "--auth-console --login-hint admin@livingsupport-matsu.co.jp"
-                )
+                lines.append(f"    再認証: {calendar_reauth_hint()}")
             continue
         full = token_satisfies_215_scopes(d)
         if not full and refresh and try_self_heal(path, d):
@@ -189,7 +268,7 @@ def collect_health() -> tuple[list[str], list[str], bool]:
                 lines.append(
                     "    ※取込は readonly でも可。パートナー送信にはフルスコープ再同意が必要。"
                 )
-                lines.append(f"    → {REAUTH_ESTATE_SEND}")
+                lines.append(f"    → {reauth_estate_send_command()}")
             elif not full:
                 issues.append(label)
         if not refresh:
@@ -200,14 +279,14 @@ def collect_health() -> tuple[list[str], list[str], bool]:
         lines.append("⚠️ 再認証（ブラウザで対象アカウントを選んで許可）:")
         for label, name in TOKENS:
             if label in issues and (MANUAL / name).is_file():
-                lines.append(REAUTH_CMD.format(token=name))
+                lines.append(reauth_command(name))
         for label, path in EXTRA_TOKENS:
             if label in issues and path.is_file():
-                lines.append(f"{REAUTH_ESTATE_SEND} --token {path}")
+                lines.append(f"{reauth_estate_send_command()} --token {_shell_path(path)}")
         if estate_send_missing or "estate_send" in issues:
             lines.append("")
             lines.append("⚠️ estate 送信用（readonly+modify+send を一度に付与）:")
-            lines.append(REAUTH_ESTATE_SEND)
+            lines.append(reauth_estate_send_command())
             lines.append(
                 "   ※必ず reauth_estate_gmail_send.py（取込の狭い再同意では send が戻らない）"
             )
