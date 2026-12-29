@@ -1,15 +1,64 @@
 #!/usr/bin/env python3
-"""Grok 部長日報メール → 業者リスト --mark / 探索 YAML 自動反映。
+"""Grok 部長日報メール → 業者台帳の --mark・探索 YAML を自動反映。
 
-部長 Bot が matsuno.estate@gmail.com へ送った `[Grok部長]` メールを estate Gmail API で読み、
-本文の `--mark` 行と `📎 Jarvis 用（探索追記）` の vendors YAML を反映する。
+何をする物か:
+  部長 Bot が estate の Gmail へ送った、件名に [Grok部長] を含むメールを Gmail API で読み、本文の
+  `--mark` 行（送信済みなどの印）と `📎 Jarvis 用（探索追記）` の vendors YAML を業者台帳へ反映する。
+  メールの送信・削除はしない。AI は呼ばない。
 
-  cd ~/git-repos
-  ~/selenium_env/venv/bin/python scripts/jarvis_grok_bucho_mail_apply.py --dry-run
-  ~/selenium_env/venv/bin/python scripts/jarvis_grok_bucho_mail_apply.py --apply
+入力:
+  - Gmail: 直近 --days 日の [Grok部長] メール（最大 30 通）
+  - 業者台帳: jarvis_kurashift_vendor_list.py が読む先
+    （JARVIS_VENDOR_LEDGER_BACKEND=supabase と JARVIS_SUPABASE_* があれば Supabase、無ければ config の YAML）
+  - 状態: .jarvis_state/grok_bucho_mail_apply.json（処理済みの message_id と失敗回数）
 
-取込が済んだメールは受信トレイから外し、既読＋ラベル「Grok部長」にする（自分発信の機械連絡を
-要対応判断に出さないため）。残したいときは JARVIS_GROK_BUCHO_KEEP_INBOX=1。
+出力（--apply の時だけ書く）:
+  - 業者台帳への反映と、状態ファイルの更新
+  - 取込が済んだメールは受信トレイから外し、既読＋ラベル「Grok部長」にする
+    （自分発信の機械連絡を要対応判断に出さないため）
+  - 同じメールが 3 回続けて失敗したら #ops へ 1 回だけ知らせる（jarvis_slack_webhook_post.py）
+  - 印を 1 件以上反映したら jarvis_vendor_outreach_stall_runner.py を呼ぶ（日次の報告。Slack へ出ることがある）
+  - 受付窓口への中継（既定オフ。下の設定を参照）
+  標準出力の「BUCHO_MAIL_APPLY:」の行に結果の JSON を出す（件名・業者 id を含むので公開の場所に貼らない）。
+
+使い方（リポの checkout で。Google API と PyYAML の入った Python を使う）:
+  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+  ~/selenium_env/venv/bin/python scripts/jarvis_grok_bucho_mail_apply.py --dry-run   # 見るだけ（既定）
+  ~/selenium_env/venv/bin/python scripts/jarvis_grok_bucho_mail_apply.py --apply     # 本番の反映
+  先に .env.jarvis_private を環境変数へ読み込む（台帳の接続先と Slack の設定を子の処理が環境変数で見るため。
+  読み込まずに --apply すると台帳を見つけられず、印の反映が失敗として数えられる）。launchd の朝の更新は読み込み済み。
+  --days N     検索日数（既定 14）
+  --reprocess  処理済みの message_id ももう一度読む
+  --apply と --dry-run を両方付けると --apply として動く。
+  --dry-run も Gmail へはつなぐ（token の期限切れなら更新して書き戻す）。
+
+設定（どれも任意。名前の一覧は config/personal.example.env）:
+  JARVIS_PYTHON_MAC  子スクリプトを動かす Python。環境変数 → .env.jarvis_private の順に読む
+                     （無ければホーム直下 selenium_env/venv/bin/python、それも無ければ起動した Python）
+  次は環境変数だけを見る（.env.jarvis_private に書いた値は、上のように読み込んだ時だけ効く）:
+  JARVIS_GROK_BUCHO_KEEP_INBOX=1           取込済みメールを受信トレイに残す
+  JARVIS_VENDOR_OUTREACH_STALL_DISABLE=1   反映後の stall runner を呼ばない
+  JARVIS_GROK_INTAKE_RELAY=1・COMM_INTAKE_URL・COMM_INTAKE_KEY
+                                           3 つそろった時だけ、読んだ日報を台帳の受付窓口へ送る
+
+秘密の読み方:
+  Gmail の token は 215 のマニュアルフォルダの token_estate.json（公開リポに入れない）。どのアカウントを
+  読むかは token で決まり、メールアドレスはコードにも設定にも書かない。COMM_INTAKE_KEY・Supabase の鍵は環境変数。
+  token と鍵は表示しない。
+
+画面（ブラウザ）:
+  使わない。launchd・SSH からも動く（selenium_env は共用の Python 環境の名前で、Selenium は使わない）。
+  token の再認可だけは本人が画面で同意する必要があり、このスクリプトはしない（案内: jarvis_gmail_token_health.py）。
+
+終了コード:
+  0 最後まで動いた（個別のメールの失敗は JSON の results と marks_failed で見る）／1 token が無い・
+  Gmail へつながらない等の例外／2 引数の誤り
+
+呼び出し元: 朝の Mac 更新（jarvis_morning_mac_refresh.py が --apply で呼ぶ）。
+  jarvis_agent_weekly_activity.py は gmail_service() だけを使う。
+  状態ファイルは jarvis_vendor_outreach_daily_report.py・jarvis_vendor_outreach_stall_runner.py も読む（場所を変えない）。
+テスト: scripts/tests/test_jarvis_grok_bucho_mail_apply.py（ネット・画面・本物の token なし）
+  印の反映の細部は test_grok_bucho_mail_*.py が見る。
 
 使用アカウント: estate / Gmail API（受信）
 """
@@ -29,6 +78,9 @@ from typing import Any
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jarvis_personal_config import personal_value  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
@@ -67,6 +119,14 @@ FAIL_NOTIFY_THRESHOLD = 3  # 同じメールで連続この回数失敗したら
 SLACK_POST = REPO / "scripts" / "jarvis_slack_webhook_post.py"
 
 
+def child_python() -> str:
+    """子スクリプトの Python。設定 JARVIS_PYTHON_MAC → ホーム直下の既定 → 起動した Python の順。"""
+    raw = personal_value("JARVIS_PYTHON_MAC").strip()
+    candidates = [Path(os.path.expandvars(raw)).expanduser()] if raw else []
+    candidates.append(Path.home() / "selenium_env" / "venv" / "bin" / "python")
+    return str(next((p for p in candidates if p.is_file()), sys.executable))
+
+
 def mail_date_jst(date_header: str) -> str | None:
     """メールの Date ヘッダ → JST の YYYY-MM-DD（読めなければ None＝今日 JST にフォールバック）。"""
     from email.utils import parsedate_to_datetime
@@ -82,10 +142,9 @@ def notify_ops(text: str) -> bool:
     """#ops へ1回投稿（既存の webhook 投稿スクリプト経由）。成功なら True。"""
     if not SLACK_POST.is_file():
         return False
-    py = Path.home() / "selenium_env" / "venv" / "bin" / "python"
     try:
         r = subprocess.run(
-            [str(py if py.is_file() else sys.executable), str(SLACK_POST),
+            [child_python(), str(SLACK_POST),
              "--channel", "ops", "--text", text, "--username", "Grok部長メール取込", "--agent", "000"],
             cwd=str(REPO), env=os.environ.copy(), capture_output=True, text=True, timeout=60,
         )
@@ -481,11 +540,9 @@ def _soft_stall_evening_after_marks(marks_applied: int) -> None:
     stall = REPO / "scripts" / "jarvis_vendor_outreach_stall_runner.py"
     if not stall.is_file():
         return
-    py = Path.home() / "selenium_env" / "venv" / "bin" / "python"
-    exe = str(py if py.is_file() else sys.executable)
     try:
         r = subprocess.run(
-            [exe, str(stall), "--apply", "--evening", "--lane", "all"],
+            [child_python(), str(stall), "--apply", "--evening", "--lane", "all"],
             cwd=str(REPO),
             env=os.environ.copy(),
             capture_output=True,
