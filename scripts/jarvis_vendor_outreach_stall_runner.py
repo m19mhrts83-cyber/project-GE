@@ -1258,6 +1258,41 @@ def shared_ops_alert_recent(lane: str, shared: dict[str, str]) -> bool:
     )
 
 
+MARK_IMPORT_META_KEY = "vendor_mark_import"
+
+
+def fetch_shared_mark_import_last_run() -> str | None:
+    """日報メール取込（--mark）の最終実行時刻（Mac が sync_meta に置く）。読めなければ None。"""
+    sb = _sb_client()
+    if sb is None:
+        return None
+    try:
+        res = (
+            sb.table("sync_meta")
+            .select("value")
+            .eq("key", MARK_IMPORT_META_KEY)
+            .limit(1)
+            .execute()
+        )
+        rows = getattr(res, "data", None) or []
+        if not rows:
+            return None
+        val = rows[0].get("value")
+        data = json.loads(val) if isinstance(val, str) else (val or {})
+        if isinstance(data, dict) and data.get("last_run_at"):
+            return str(data["last_run_at"])
+    except Exception as e:
+        print(f"# shared mark import fetch failed: {e}", file=sys.stderr)
+    return None
+
+
+def remember_mark_import(last_run_at: str, *, dry_run: bool = False) -> None:
+    """取込が走った時刻を sync_meta に置く（GHA の見守りが取込待ちを赤にしないため）。"""
+    if not last_run_at:
+        return
+    push_sync_meta(MARK_IMPORT_META_KEY, {"last_run_at": last_run_at}, dry_run=dry_run)
+
+
 def mark_import_cutoff(
     *, path: Path | None = None, now: datetime | None = None
 ) -> date | None:
@@ -1267,15 +1302,22 @@ def mark_import_cutoff(
     取込の状態が読めない・取込が MARK_IMPORT_MAX_AGE_HOURS より古い（取込が止まっている）ときは None
     （取込待ちとして赤を止めない＝従来どおりの判定）。
     """
+    use_shared = path is None
     path = path or MARK_IMPORT_STATE_PATH
     now = now or datetime.now(timezone.utc)
+    last: datetime | None = None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            last = parse_iso(data.get("last_run_at"))
     except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    last = parse_iso(data.get("last_run_at"))
+        last = None
+    if use_shared:
+        # GHA は Mac の取込状態ファイルを持たない。sync_meta の取込時刻を見る（2026-12-29:
+        # GHA の夜の見守りが取込前の台帳だけ見て、送信済みの S2 を「送信が止まっています」と赤にした）
+        shared = parse_iso(fetch_shared_mark_import_last_run())
+        if shared and (last is None or shared > last):
+            last = shared
     if not last:
         return None
     if now - last > timedelta(hours=MARK_IMPORT_MAX_AGE_HOURS) or last > now + timedelta(minutes=5):
