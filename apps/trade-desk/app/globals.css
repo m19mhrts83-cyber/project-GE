@@ -2445,6 +2445,7 @@ main:has(.hs-page) { max-width: 1400px; }
 .hs-ng { color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, var(--card)); }
 .hs-unknown { color: var(--high); background: color-mix(in srgb, var(--high) 10%, var(--card)); border-color: color-mix(in srgb, var(--high) 45%, var(--line)); border-style: dashed; }
 .hs-why { display: block; color: var(--high); font-weight: 700; font-size: 0.82rem; margin-top: 4px; }
+.hs-error { margin: 6px 0 0; padding: 8px 10px; border: 1px solid var(--high); border-left-width: 4px; border-radius: 6px; color: var(--high); font-weight: 700; font-size: 0.86rem; }
 .hs-stop { border-left: 4px solid var(--high); }
 .hs-card > summary { display: block; cursor: pointer; list-style: none; } /* 端末幅の共通 summary は flex なので戻す */
 .hs-card summary::-webkit-details-marker { display: none; }
