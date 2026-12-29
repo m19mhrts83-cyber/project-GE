@@ -74,7 +74,7 @@ class RunPicksOldTest(Base):
     def test_old_picks_are_processed_beyond_candidate_cap(self):
         ts = [task(f"c{i}", days_over=i + 1) for i in range(16)]  # 候補が上限を超えても拾いは別枠
         ts += [old_task("n1"), old_task("n2")]
-        run = self.run_once(FakeReader(ts), dry=True)
+        run = self.run_once(FakeReader(ts), dry=True, slot_cfg_path=self.slot_off())
         self.assertEqual(run["counts"]["picked_old_nodue"], 2)
         ids = {e["task_id"] for e in run["tasks"] if e.get("pick")}
         self.assertEqual(ids, {"n1", "n2"})

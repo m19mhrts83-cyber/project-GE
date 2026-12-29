@@ -105,6 +105,15 @@ class Base(unittest.TestCase):
         self.posts.append((ch, text))
         return True
 
+    def slot_off(self) -> Path:
+        """枠の絞り込みを切った設定（期日・件数の上限・古い物の拾いの、元の候補の条件を確かめる時に使う）。"""
+        p = self.state / "slot_off.yaml"
+        raw = tr.sl.CONFIG_PATH.read_text(encoding="utf-8")
+        out = raw.replace("enabled: true  # 【差し替え】\n\n# 枠のラベル", "enabled: false\n\n# 枠のラベル")
+        assert out != raw
+        p.write_text(out, encoding="utf-8")
+        return p
+
     def run_once(self, reader, dry=False, env=None, **kw):
         kw.setdefault("sb", self.sb)
         kw.setdefault("poster", self.poster)
@@ -248,7 +257,7 @@ class ExtractTest(Base):
     def test_max_fifteen_and_carry_over(self):
         self.assertEqual(tr.MAX_TASKS, 15)
         ts = [task(f"t{i}", days_over=i + 1) for i in range(19)]
-        run = self.run_once(FakeReader(ts))
+        run = self.run_once(FakeReader(ts), slot_cfg_path=self.slot_off())
         self.assertEqual(run["counts"]["processed"], 15)
         self.assertEqual(run["counts"]["carried_over"], 4)
         self.assertEqual(run["result"], "success")

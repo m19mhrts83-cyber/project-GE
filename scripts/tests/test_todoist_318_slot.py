@@ -19,7 +19,8 @@ import jarvis_todoist_313_weekly as w313  # noqa: E402
 import jarvis_todoist_318_slot as sl  # noqa: E402
 import jarvis_todoist_318_triage as tr  # noqa: E402
 import jarvis_todoist_318_watch_send as ws  # noqa: E402
-from test_todoist_318_triage import CRITERIA, NOW, SLOT, TODAY, Base, FakeReader, task  # noqa: E402
+from test_todoist_318_done_old import FakeSource  # noqa: E402
+from test_todoist_318_triage import CRITERIA, NOW, SLOT, TODAY, UID, Base, FakeReader, task  # noqa: E402
 from test_todoist_318_watch_ask import FlowBase  # noqa: E402
 
 CFG = sl.load_slot()
@@ -114,7 +115,8 @@ class SlotRunTest(Base):
         self.paths.root.mkdir(parents=True)
         row = {"last_category": "3", "last_evaluated": NOW.isoformat()}
         self.paths.history.write_text(json.dumps({"tasks": {"a": row, "b": dict(row)}}), encoding="utf-8")
-        self.live([task("a", days_over=-30), outside("b", days_over=-30)])
+        mine = "窓口で書類を受け取り"  # ③（本人の操作）に当たる題
+        self.live([task("a", content=mine, days_over=-30), outside("b", content=mine, days_over=-30)])
         self.assertEqual(self.weekly(), ["a"])
 
     def test_pending_comment_outside_is_held_not_dropped(self):
@@ -174,6 +176,126 @@ class SlotRunTest(Base):
     def test_read_failure_is_still_failure(self):
         run = self.run_once(FakeReader([], fail_tasks=True))
         self.assertEqual((run["result"], run["stop_code"]), ("failed", "read_failed"))
+
+
+class LookAllTest(Base):
+    """アイテム763: 枠の中は期日・追加日・件数の上限に関係なく毎朝見る。見ても、変化なし・答え待ちは重ねない。"""
+
+    AI = "🤖 公開資料の下調べ"
+
+    def hist(self):
+        return json.loads(self.paths.history.read_text(encoding="utf-8"))["tasks"]
+
+    def by_id(self, run):
+        return {e["task_id"]: e for e in run["tasks"] if e.get("status")}
+
+    def items(self):
+        return [x["task_id"] for x in json.loads(self.paths.work_packet.read_text(encoding="utf-8"))["items"]]
+
+    def test_future_due_and_new_nodue_are_looked_at(self):
+        ts = [task("future", days_over=-60), task("fresh", due=None, added_at=NOW.isoformat()),
+              task("old", due=None, added_at="2026-01-01T00:00:00Z")]
+        run = self.run_once(FakeReader(ts))
+        self.assertEqual(sorted(self.by_id(run)), ["fresh", "future", "old"])
+        self.assertEqual((run["slot"]["count"], run["slot"]["seen"]), (3, 3))
+        self.assertEqual((run["counts"]["picked_old_stale"], run["counts"]["picked_old_nodue"]), (0, 0))
+        for k in ("report_draft", "hub_report_draft"):
+            self.assertIn("枠3件・見た3件", run[k])
+            self.assertNotIn("見ていない", run[k])
+
+    def test_unchanged_is_looked_at_but_nothing_is_repeated(self):
+        t = task("a", content=self.AI, days_over=-60)
+        posted = []
+
+        class Writer:
+            def __init__(self, _token):
+                pass
+
+            def post_comment(self, tid, body):
+                posted.append(tid)
+                return {"id": f"c{len(posted)}"}
+
+        kw = {"execute_auto": True, "write_comments": True, "writer_factory": Writer}
+        self.run_once(FakeReader([t]), **kw)
+        self.assertEqual(self.items(), ["a"])
+        work = self.hist()["a"]["work_318"]["work_id"]
+        # 30日以上たっても、変化が無ければ分類し直し・作業のやり直し・コメントはしない
+        for days in (1, 40):
+            opts = tr.RunOptions(dry_run=False, sb=self.sb, poster=self.poster, **kw)
+            run = tr.execute(self.paths, CRITERIA, self.env, lambda _t: FakeReader([t]), opts,
+                             now_fn=lambda d=days: NOW + timedelta(days=d))
+            self.assertEqual(self.by_id(run)["a"]["status"], "unchanged")
+            self.assertEqual((run["slot"]["seen"], run["counts"]["work_started"], run["counts"]["processed"]), (1, 0, 0))
+        self.assertEqual(self.hist()["a"]["work_318"]["work_id"], work)
+        self.assertLessEqual(posted.count("a"), 1)
+
+    def test_waiting_for_owner_and_recheck_period_are_not_asked_again(self):
+        t = task("a", content=ASK, days_over=-60)
+        first = self.run_once(FakeReader([t]))
+        self.assertEqual(self.by_id(first)["a"]["category"], "2")
+        since = self.hist()["a"]["pending_since"]
+        run = self.run_once(FakeReader([t]))
+        self.assertEqual((self.by_id(run)["a"]["status"], run["counts"]["cat2"]), ("unchanged", 0))
+        self.assertEqual(self.hist()["a"]["pending_since"], since)
+        self.sb.decisions = [{"id": "d1", "action": "defer", "target_id": "a",
+                              "decided_at": (NOW + timedelta(hours=1)).isoformat()}]
+        self.assertEqual(self.by_id(self.run_once(FakeReader([t])))["a"]["status"], "answered")
+        run = self.run_once(FakeReader([t]))  # 待ち期間中（recheck_on が先）
+        self.assertEqual((self.by_id(run)["a"]["status"], run["counts"]["queued"], run["counts"]["cat2"]),
+                         ("unchanged", 0, 0))
+
+    def test_no_cap_by_task_count(self):
+        ts = [task(f"t{i}", days_over=-i) for i in range(19)]
+        run = self.run_once(FakeReader(ts))
+        self.assertEqual((run["slot"]["count"], run["slot"]["seen"], run["counts"]["carried_over"]), (19, 19, 0))
+
+    def test_other_assignee_is_not_looked_at_and_is_counted(self):
+        ts = [task("a"), task("other", responsible_uid="someone"), task("mine", responsible_uid=UID)]
+        run = self.run_once(FakeReader(ts))
+        self.assertEqual(sorted(self.by_id(run)), ["a", "mine"])
+        self.assertEqual((run["slot"]["count"], run["slot"]["seen"], run["slot"]["other_assignee"]), (3, 2, 1))
+        self.assertIn("枠3件・見た2件（見ていない: 担当が他の人1）", run["hub_report_draft"])
+
+    def test_comment_read_cap_and_time_limit_are_reported(self):
+        ts = [task(f"t{i}") for i in range(3)]
+        run = self.run_once(FakeReader(ts), comment_cap=1)
+        self.assertEqual((run["slot"]["seen"], run["slot"]["unseen_limit"], run["counts"]["carried_over"]), (1, 2, 2))
+        self.assertIn("見ていない: 時間・コメント上限2", run["report_draft"])
+        run = self.run_once(FakeReader(ts), max_minutes=0)
+        self.assertEqual((run["slot"]["seen"], run["slot"]["unseen_limit"]), (0, 3))
+        self.assertIn("時間上限", run["stop_reason"])
+
+    def test_unreadable_comments_are_reported(self):
+        run = self.run_once(FakeReader([task("a"), task("b")], fail_comments=("b",)))
+        self.assertEqual((run["slot"]["seen"], run["slot"]["unreadable"]), (1, 1))
+        self.assertIn("見ていない: コメントが読めず保留1", run["report_draft"])
+
+    def test_filter_off_returns_to_the_old_candidate_rules(self):
+        ts = [task("due"), task("future", days_over=-60), task("fresh", due=None, added_at=NOW.isoformat())]
+        run = self.run_once(FakeReader(ts), slot_cfg_path=self.slot_off())
+        self.assertEqual(sorted(self.by_id(run)), ["due"])
+        self.assertNotIn("seen", run["slot"])
+        self.assertIn("枠の絞り込みなし（対象3件）", run["report_draft"])
+
+    def test_same_done_evidence_is_not_commented_twice(self):
+        t = task("a", content="NURO光 請求書 支払い確認", days_over=-60)
+        posted = []
+
+        class Writer:
+            def __init__(self, _token):
+                pass
+
+            def post_comment(self, tid, body):
+                posted.append(body)
+                return {"id": f"c{len(posted)}"}
+
+        src = [FakeSource("slack", [{"source": "slack", "url": "https://s/1", "text": "NURO光 請求書 支払いました"}])]
+        for days in (0, 1, 8, 16):
+            opts = tr.RunOptions(dry_run=False, sb=self.sb, poster=self.poster, detect_done=True, done_sources=src,
+                                 write_comments=True, writer_factory=Writer)
+            tr.execute(self.paths, CRITERIA, self.env, lambda _t: FakeReader([t]), opts,
+                       now_fn=lambda d=days: NOW + timedelta(days=d))
+        self.assertEqual(sum("済みらしい" in b for b in posted), 1, posted)
 
 
 class NoticeTest(Base):
