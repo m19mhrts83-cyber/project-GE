@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import grok_usage as gu  # noqa: E402
@@ -187,8 +188,9 @@ class FetchAndFlagTests(unittest.TestCase):
             rep = {"generated_at": "2026-12-05T09:00:40+09:00", "cursor_fetch_line": "x",
                    "tools": {"cursor": {"auto_fetched_at": "2026-11-21T09:00:10+0900"}}}
             p.write_text(json.dumps({"latest": rep}), encoding="utf-8")
-            f = r314.cursor_fetch_flag("2026-12-05", p)
-            self.assertEqual(f, "611 Cursor 使用量の自動取得が失敗（最後 11/21 09:00）。再ログインは松野さん")
+            with mock.patch.object(r314, "setting", return_value="見本"):  # 呼び名は .env から（CI には無い）
+                f = r314.cursor_fetch_flag("2026-12-05", p)
+            self.assertEqual(f, "611 Cursor 使用量の自動取得が失敗（最後 11/21 09:00）。再ログインは見本さん")
             self.assertLessEqual(len(f), 60)
             self.assertIsNone(r314.cursor_fetch_flag("2026-12-12", p))
             rep["cursor_fetch_line"] = None

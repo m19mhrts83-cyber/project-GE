@@ -2,15 +2,48 @@
 # -*- coding: utf-8 -*-
 """314 業務品質監査 — 週次の機械チェック（AI を使わない事実収集）。
 
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_weekly_review_314.py --dry-run
-  ~/selenium_env/venv/bin/python scripts/jarvis_weekly_review_314.py --post
+何をする物か:
+  入力  main のコミット（git）／GitHub Actions の失敗と時刻ずれ（gh・読むだけ）／launchd ログの繰り返しエラー／
+        scripts/tests の結果／workflow の pip 不足／同じ日に作った週次稼働・段階の提案・611 の記録
+  出力  .jarvis_state/weekly_review_314/facts_YYYYMMDD.md と latest.json。--post の時だけ Slack に1通
+  見つけた物は直さない。判断と修正は、この後の AI レビューが PR で行う。
 
-入口: launchd 土曜 9:00（Mac。launchd ログを読むため GHA ではなく Mac）
-確認: 読むだけ。修正は 30 分後の Claude 定期タスク（判断）→ PR
-履歴: .jarvis_state/weekly_review_314/facts_YYYYMMDD.md ／ latest.json
-停止: JARVIS_WEEKLY_REVIEW_314_DISABLE=1
+使い方（リポの直下で。PyYAML の入った Python を使う）:
+  PY="${JARVIS_PYTHON_MAC:-python3}"
+  "$PY" scripts/jarvis_weekly_review_314.py --check      # 設定の確認だけ（通信・書き込み・送信なし）
+  "$PY" scripts/jarvis_weekly_review_314.py --dry-run    # 集めて書き出す。Slack なし
+  "$PY" scripts/jarvis_weekly_review_314.py --days 14 --dry-run   # 見る日数を変える（既定 7）
+  set -a && source .env.jarvis_private && set +a         # --post を手で動かす時だけ（Webhook を環境変数へ）
+  "$PY" scripts/jarvis_weekly_review_314.py --post       # ★Slack に出す（本番と同じ）
+  引数なしは --dry-run と同じ。どちらも git fetch と gh で通信し、scripts/tests を全部動かす（数分かかる）。
+  launchd ログを読んだ位置（log_offsets.json）を進めるのは --post だけ。
 
+設定（すべて任意。名前の一覧は config/personal.example.env）:
+  環境変数 → .env.jarvis_private の順に読む物
+    OWNER_NAME                       「再ログインは〇〇さん」の呼び名（無ければ「オーナー」）
+    JARVIS_DASHBOARD_URL             Slack に載せる画面の URL の頭（無ければ config/profile.repo.yaml の
+                                     dashboard.base_url。それも無ければリンクを載せない）
+  環境変数だけを見る物
+    JARVIS_AGENT_ACTIVITY_LOG_ROOT   launchd ログの置き場（既定 ~/Library/Logs。週次稼働と共用）
+    WEEKLY_REVIEW_314_ENV_FILE       秘密の .env の場所（runner と共用。無ければ JARVIS_PRIVATE_ENV_FILE →
+                                     リポ直下 → ~/git-repos の .env.jarvis_private）。テストへ渡さない変数の名前を知るために読む
+    JARVIS_WEEKLY_REVIEW_314_DISABLE 1 で何もせずに終わる
+  人に渡す時に変える所: 下の DELAY_FLAG_MIN・REPEAT_FLAG（要確認にする境目）と RED_FLAG_PREFIXES（即時対応にする指摘）
+
+秘密:
+  SLACK_WEBHOOK_AI_TEAM_OPS・_HUB・_REPORT だけ。投稿する jarvis_slack_webhook_post.py が環境変数から読む。
+  値はこのスクリプトでは扱わず、表示もしない。gh は `gh auth login` 済みの認証を使う。
+
+画面（ブラウザ）:
+  使わない。git・gh・ファイルだけなので、画面なし・画面ロック中でも動く（selenium_env は Python 環境の名前）。
+
+定期実行: launchd/weekly_review_314_runner.sh（土曜 9:00。launchd ログを読むため GHA ではなく Mac）
+
+終了コード:
+  0 集計できた（集められない項目があっても「収集失敗」と書いて続ける）・停止中・--check で不足なし
+  1 --check で不足あり／2 Slack に出せなかった・引数の誤り
+
+テスト: scripts/tests/test_jarvis_weekly_review_314.py（ネット・本物の秘密なし。ほかに test_weekly_review_*.py）
 正本: docs/AIエージェントチーム/300_品質・タスク運用管理室/314_業務品質監査係/CLAUDE.md
 """
 from __future__ import annotations
@@ -19,19 +52,24 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 REPO = Path(__file__).resolve().parents[1]
 OUT_DIR = REPO / ".jarvis_state" / "weekly_review_314"
-LOG_ROOT = Path.home() / "Library" / "Logs"
+# 週次稼働（jarvis_agent_weekly_activity.py）と同じ設定を使う
+LOG_ROOT = Path(os.environ.get("JARVIS_AGENT_ACTIVITY_LOG_ROOT") or Path.home() / "Library" / "Logs").expanduser()
 JST = timezone(timedelta(hours=9))
 LOG = "📎 314 業務品質監査"
+
+sys.path.insert(0, str(REPO / "scripts"))
+from jarvis_personal_config import personal_value  # noqa: E402
 
 # 予定より何分遅れたら「時刻ずれ」とみなすか
 DELAY_FLAG_MIN = 60
@@ -76,7 +114,7 @@ AI_CALL_RE = re.compile(
 # AI 呼び出しではない追加行（2026-12-12: 5 件中 4 件が誤検知）
 # - コメント行（`#` `//` `*`）: 説明文に anthropic／claude -p と書いてあるだけ
 # - 検出用の正規表現の定義（re.compile(…)／r"…" の行）: 秘密の走査や AI 検出の物差し
-# - メールのドメイン（noreply@anthropic.com など）: 許可一覧の文字列
+# - メールのドメイン（AI の会社の noreply など）: 許可一覧の文字列
 # - 「cursor-agent に再ログイン」のような文中の言及
 AI_NOT_CALL_RE = re.compile(
     r"^\s*(?:#|//|/?\*)"
@@ -392,21 +430,27 @@ def collect_launchd_logs(
     return rows
 
 
+def private_env_files(env: Mapping[str, str]) -> list[Path]:
+    """秘密の .env。場所の指定があればそれだけ、無ければリポ直下と ~/git-repos（別 worktree で動かした時の本体）。"""
+    named = env.get("WEEKLY_REVIEW_314_ENV_FILE") or env.get("JARVIS_PRIVATE_ENV_FILE")
+    if named:
+        return [Path(named).expanduser()]
+    return [REPO / ".env.jarvis_private", Path.home() / "git-repos" / ".env.jarvis_private"]
+
+
 def tests_env(env: dict[str, str] | None = None, env_file: Path | None = None) -> dict[str, str]:
     """テストに渡す環境変数。runner が読み込んだ秘密の .env の変数は外す（CI と同じ条件）。
     本番の鍵が入ったままだと、「鍵が無い時」のテストが落ち、書き込むテストが本番へ届くおそれがある（2026-12-26）。"""
     env = dict(os.environ if env is None else env)
-    path = env_file or Path(
-        env.get("WEEKLY_REVIEW_314_ENV_FILE") or env.get("JARVIS_PRIVATE_ENV_FILE") or REPO / ".env.jarvis_private"
-    )
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return env
     keep = {"PATH", "HOME", "USER", "LANG", "TMPDIR", "SHELL"}
-    for name in re.findall(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=", text, re.M):
-        if name not in keep:
-            env.pop(name, None)
+    for path in [env_file] if env_file else private_env_files(env):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for name in re.findall(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=", text, re.M):
+            if name not in keep:
+                env.pop(name, None)
     return env
 
 
@@ -562,8 +606,33 @@ def render_md(facts: dict[str, Any]) -> str:
 
 
 ACTIVITY_LATEST = REPO / ".jarvis_state" / "agent_weekly_activity" / "latest.json"
-ACTIVITY_URL = "https://jarvis-dashboard-amber.vercel.app/agent-team#activity"
 STAGE_LATEST = REPO / ".jarvis_state" / "agent_stage_review" / "latest.json"
+
+
+def setting(name: str) -> str:
+    """環境変数 → .env.jarvis_private の順に読む。"""
+    try:
+        return personal_value(name).strip()
+    except ValueError:  # 設定ファイルの引用符が崩れている時は環境変数だけ見る
+        return (os.environ.get(name) or "").strip()
+
+
+def dashboard_base() -> str:
+    """Slack に載せる画面の URL の頭。設定が無ければ空（推測で URL を作らない）。"""
+    base = setting("JARVIS_DASHBOARD_URL")
+    if not base:
+        try:
+            import agent_profile  # PyYAML が要るので、使う時だけ読む
+
+            base = str(agent_profile.get(agent_profile.load(), "dashboard.base_url") or "")
+        except Exception as exc:  # リンクが無くても報告は出す
+            print(f"{LOG}: 画面の URL を読めない（リンクなしで続行）: {type(exc).__name__}", file=sys.stderr)
+    return base.strip().rstrip("/")
+
+
+def dashboard_link(path: str, label: str) -> list[str]:
+    base = dashboard_base()
+    return [f"<{base}{path}|{label}>"] if base else []
 
 
 def activity_lines(today: str, path: Path = ACTIVITY_LATEST) -> list[str]:
@@ -574,10 +643,9 @@ def activity_lines(today: str, path: Path = ACTIVITY_LATEST) -> list[str]:
         return []
     if str(rep.get("until", ""))[:10] != today:
         return []
-    sys.path.insert(0, str(REPO / "scripts"))
     from jarvis_agent_weekly_activity import slack_lines  # noqa: E402
 
-    lines = slack_lines(rep) + [f"<{ACTIVITY_URL}|週次稼働を開く>"]
+    lines = slack_lines(rep) + dashboard_link("/agent-team#activity", "週次稼働を開く")
     return lines + stage_lines(today)
 
 
@@ -595,7 +663,7 @@ def cursor_fetch_flag(today: str, path: Path = AI_USAGE_COPY) -> str | None:
         return None
     cu = (rep.get("tools") or {}).get("cursor") or {}
     last = str(cu.get("auto_fetched_at") or "")[5:16].replace("-", "/").replace("T", " ") or "不明"
-    return f"611 Cursor 使用量の自動取得が失敗（最後 {last}）。再ログインは松野さん"
+    return f"611 Cursor 使用量の自動取得が失敗（最後 {last}）。再ログインは{setting('OWNER_NAME') or 'オーナー'}さん"
 
 
 def stage_lines(today: str, path: Path = STAGE_LATEST) -> list[str]:
@@ -606,11 +674,10 @@ def stage_lines(today: str, path: Path = STAGE_LATEST) -> list[str]:
         return []
     if str(rep.get("generated_at", ""))[:10] != today:
         return []
-    sys.path.insert(0, str(REPO / "scripts"))
-    from jarvis_agent_stage_review import REVIEW_URL, slack_lines as stage_slack  # noqa: E402
+    from jarvis_agent_stage_review import slack_lines as stage_slack  # noqa: E402
 
     out = stage_slack(rep)
-    return out + ([f"<{REVIEW_URL}|段階の提案を決める>"] if rep.get("proposals") else [])
+    return out + (dashboard_link("/review#stage", "段階の提案を決める") if rep.get("proposals") else [])
 
 
 def slack_text(facts: dict[str, Any]) -> str:
@@ -646,12 +713,80 @@ def slack_text_short(facts: dict[str, Any]) -> str:
     return "\n".join([*head[:2], *picked[:1], head[-1]])
 
 
+def _local_ok(cmd: list[str]) -> bool:
+    """手元だけで終わるコマンドの成否。出力（gh の token を含む）は捨てる。"""
+    try:
+        return subprocess.run(
+            cmd, cwd=str(REPO), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20
+        ).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def check() -> int:
+    """設定の確認だけ。通信・書き込み・送信をしない。設定の値と置き場は表示しない。"""
+    bad = 0
+
+    def row(ok: bool | None, name: str, note: str = "") -> None:
+        nonlocal bad
+        bad += ok is False
+        mark = {True: "OK", False: "NG", None: "--"}[ok]
+        print(f"{mark} {name}" + (f": {note}" if note else ""))
+
+    ref = _local_ok(["git", "rev-parse", "--verify", "--quiet", "origin/main"])
+    row(ref, "git の origin/main", "" if ref else "リポの中で git fetch origin main をする")
+    if not shutil.which("gh"):
+        row(False, "gh（GitHub CLI）", "PATH に無い")
+    else:
+        auth = _local_ok(["gh", "auth", "token"])
+        row(auth, "gh（GitHub CLI）", "認証あり（有効かは通信しないと分からない）" if auth else "gh auth login をする")
+    n = len(list((REPO / ".github" / "workflows").glob("*.yml")))
+    row(n > 0, "workflow", f"{n} 本")
+    n = len(list((REPO / "scripts" / "tests").glob("test_*.py")))
+    row(n > 0, "テスト", f"{n} 本")
+    try:
+        import yaml  # noqa: F401
+
+        row(True, "PyYAML")
+    except ImportError:
+        row(False, "PyYAML", "この Python に入っていない")
+    n = len([d for d in LOG_ROOT.glob("jarvis_*") if d.is_dir()]) if LOG_ROOT.is_dir() else 0
+    row(n > 0, "launchd ログの置き場", f"{n} 系統" if n else "jarvis_* のフォルダが無い（JARVIS_AGENT_ACTIVITY_LOG_ROOT で変えられる）")
+    if OFFSETS_PATH.exists():
+        good = bool(_load_offsets(OFFSETS_PATH))
+        row(good, "前回読んだ位置", "" if good else "読めないか空。次の回は古い行まで数える")
+    else:
+        row(None, "前回読んだ位置", "まだ無い（最初の --post で作る）")
+    row(any(p.is_file() for p in private_env_files(os.environ)) or None, "秘密の .env")
+    for key in ("SLACK_WEBHOOK_AI_TEAM_OPS", "SLACK_WEBHOOK_AI_TEAM_HUB", "SLACK_WEBHOOK_AI_TEAM_REPORT"):
+        if (os.environ.get(key) or "").strip():
+            row(True, key, "環境変数にある")
+        elif setting(key):
+            row(True, key, ".env にある（手で --post する時は先に source する）")
+        else:
+            row(False, key, "無い（--post で使う）")
+    row(bool(setting("OWNER_NAME")) or None, "OWNER_NAME", "" if setting("OWNER_NAME") else "無い（「オーナー」と書く）")
+    base = dashboard_base()
+    row(bool(base) or None, "画面の URL", "" if base else "無い（リンクを載せない）")
+    if (os.environ.get("JARVIS_WEEKLY_REVIEW_314_DISABLE") or "").strip() in ("1", "true"):
+        row(None, "停止スイッチ", "入っている（本番は何もせずに終わる）")
+    print(f"{LOG}: --check 不足 {bad} 件")
+    return 1 if bad else 0
+
+
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument("--dry-run", action="store_true", help="書き出しのみ。Slack なし")
     ap.add_argument("--post", action="store_true", help="Slack（要確認あり #ops／なし #ai-hub／稼働に🔴 #report）")
+    ap.add_argument("--check", action="store_true", help="設定の確認だけ（通信・書き込み・送信なし）")
     args = ap.parse_args()
+    if args.check:
+        if args.post or args.dry_run:
+            ap.error("--check は --post・--dry-run と一緒に使えません")
+        return check()
 
     if (os.environ.get("JARVIS_WEEKLY_REVIEW_314_DISABLE") or "").strip() in ("1", "true"):
         print(f"{LOG}: disabled")
