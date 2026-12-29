@@ -1,0 +1,33 @@
+# 仲介パートナー共有 Drive フォルダの一覧の見本（scripts/jarvis_mgmt_partner_share_setup.py）。名前はすべて架空。
+# 使い方: .jarvis_state/kurashift_mgmt_share_setup.yaml に写して、自分のフォルダ名に直す（そちらは公開しない）。
+#
+# root_folder_name … マイドライブの直下に置く親フォルダ。親は共有しない
+# folders … 親を子より先に書く
+#   path    … 親フォルダからの相対（/ で区切る）
+#   key     … 結果の記録に使う名前（重ならないこと）
+#   share   … true はリンクを知る全員が閲覧できる。中のフォルダも全部見えるので、true の下に false は置けない
+#   url_env … 共有 URL を書く .env.jarvis_private の変数名（任意。MGMT_SHARE_URL_ で始める）
+#   readme  … 新しく作る README.txt の中身（任意。share: true なら相手にも見える）
+root_folder_name: 【共有フォルダの名前】
+folders:
+  - path: 00_共通
+    key: common
+    share: true
+    url_env: MGMT_SHARE_URL_COMMON
+    readme: どの物件にも使う資料
+  - path: 10_A地域
+    key: area_a
+    share: true
+    url_env: MGMT_SHARE_URL_KITA
+  - path: 10_A地域/物件A
+    key: property_a
+    share: true
+    readme: 募集図面と周辺の地図
+  - path: 20_B地域
+    key: area_b
+    share: true
+    url_env: MGMT_SHARE_URL_MIDORI
+  - path: 90_運用メモ_非共有
+    key: ops_private
+    share: false
+    readme: リンク共有しない。自分用のメモ
