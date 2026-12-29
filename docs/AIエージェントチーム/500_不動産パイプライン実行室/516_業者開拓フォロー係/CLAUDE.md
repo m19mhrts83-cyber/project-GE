@@ -36,13 +36,13 @@ Grok S系（**S2 / S4 / S9**）の **見守り係**（枯渇検知・Drive補給
 ## 2. 動き出す合図
 
 - [x] 人が頼む — 「業者開拓フォローして」→ `…stall_runner.py --apply --lane all --force-refill`（必要なら `--daily-report`）
-- [x] 時間 — **GHA 平日16:00**（`kurashift-vendor-outreach-stall.yml`・見守り／`--skip-refill`）／Mac **朝** soft-fail・**夕方** `--evening`（補給保険）
+- [x] 時間 — **GHA 毎日16:00**（S2 は土日も送るので土日も見る・2026-12-29〜。`kurashift-vendor-outreach-stall.yml`・見守り／`--skip-refill`）／Mac **朝** soft-fail・**夕方** `--evening`（補給保険）
 - [x] 何かが届いたら — `jarvis_bucho_inbox_poll` 成功後フック（再生成依頼・`--next` 依頼 MD）
 - [x] 印が記録されたら — Supabase `kurashift_vendor_marks` の未反映行を Mac の 15 分ポーリング（`launchd/bucho_inbox_poll_runner.sh`）で `scripts/jarvis_kurashift_vendor_marks_apply.py --apply` が業者表へ反映（AI なし）。書き方: [`印の記録_書き方_Supabase_20261202.md`](./印の記録_書き方_Supabase_20261202.md)
 - [x] S9 を送る前に担当を取る（2026-12-07〜・アイテム328）— 送り手（2026-12-18〜 番頭さんだけ）は `vendor_send_inventory` → `vendor_claim_take` → 送る → `vendor_mark_add`（Supabase RPC・各自の `x-claim-token`）。同じ会社の有効な担当は1つだけ、期限切れ・結果不明は在庫に戻らない（人が `vendor_claim_resolve`）。手順: [`S9_担当確保と印の追加_手順_20261207.md`](./S9_担当確保と印の追加_手順_20261207.md)
 - [x] 変化・失敗を見回ったら:
   - `needs_refill`（送信可能件数が日次枠未満）
-  - `no_marks` / stale（最終 contacted から平日2日以上・本日 mark なし）
+  - `no_marks` / stale（最終 contacted から2日以上・本日 mark なし。S2 は土日・休日も数える暦日、S9 は平日。2026-12-29〜）
   - Mac／Drive ブリッジ未接続（outbox 不可）
 
 - 同じ社の再依頼ループ止め（2026-11-06・11-30・12-13 改定）: 同じ社を **2日** 渡し、**最後に渡してから24時間**たっても mark が無ければ保留 → `#consult` に1回、次の社へ。S2 は停滞時に週途中の追加バッチ（`2026-Wxx-r2`）
@@ -201,6 +201,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 | 2026-12-23 | **電話の道をやめる**（松野さん決定 12/23 #consult・000大佐経由・次回基準）。決まり5のロボット確認・Googleサインインの行き先を「メール・電話」から「メール（宛先がある社だけ）／無ければ skip」に。channel=phone は読み側で skip 扱い（S2 候補・S9 送れる相手・保留の出口から外す。台帳は書き換えない）。束の文面（`FORM_BLOCK_RULES`）・Grok 貼り付け指示も同じ。skip の分は補欠（上限の2倍）の次の社で埋める前提は変えない。点検の直し: 束 JSON も channel を effective に（電話＋メール宛先 → email）・電話だけの扱いは S2/S9 だけ（S4 は従来どおり）・送り済みの社（contacted_at・precheck_sent_at あり）へのロボット確認・サインインの印は status・記録を変えない（営業お断りの skip は送り済みでも通し、送った記録は残す）・重複の疑いはメール宛先のドメインも見る（フリーメール・中部の ISP はサブドメインも除く）・送り手に渡す channel の読み替えは S2/S9 だけ（S4 は従来どおり）。テスト `scripts/tests/test_vendor_outreach_fix_20261218.py`。 |
 | 2026-12-23 | **保留の相談（#consult）を 🟡 にする**（続く赤の決まり①④・アイテム589）。事実: /kpi/red の「516 S2」の赤 20回のうち 15回は #consult の保留の相談で、本文に判定行が無く #consult の既定で 🔴 になっていた（12/8〜12/23 ほぼ毎晩）。保留は束が次の社へ進み、理由が無ければ送る前提なので「今日手を打たないと損が出る」赤ではない。直し: `build_held_consult` の2行目に `判定: 🟡 保留の理由待ち（送り手）` を明示。#ops の「送信が止まっています」は従来どおり 🔴（12/22 の取込待ちの誤赤は 12/22 の直しで止めた）。テスト `scripts/tests/test_vendor_stall_held_consult_yellow_20261223.py` | Claude |
 | 2026-12-25 | **同じ束の重複止めと、2日続けて未実行の社の skip**（アイテム541・大佐指示）。事実: S9 送信再開が6時間ごとに同じ中身で積まれた／S2 の1社が確認ダイアログで未送信のまま何度も先頭に出た（台帳に未実行の印が無かった）。決まりは §2「未実行」「同じ束を重ねない」。テスト `scripts/tests/test_vendor_stall_dedupe_unexecuted_20261225.py` | Claude |
+| 2026-12-29 | **S2 は土日も送り、見張りも土日を数える**（松野さん 12/29 夜の決定・大佐経由。「土日は止める」案は取らない）。直し: ①束の文面（`grok_weekly_kickoff`）に「土日・祝日も平日と同じく本日分を送る」「土日を含めて毎日続きから送る」の2行、#ops 確認の目安を「2日（土日も数える）」に。②`stall_runner` の止まりの日数は S2 だけ暦日（`EVERY_DAY_LANES`・`lane_gap_days`）。S9 は平日のまま。理由文は S2 が「◯日」、S9 が「平日◯日」。閾値の数（S2 黄5・赤8・上書き2）は変えていない。取込待ち（12/22）の数え終わりも同じ暦日で数える。③GHA の見守りを毎日 16:00 に。Mac の朝・夕は元から毎日。年末年始（12/29〜1/5）の停止は扱いを変えない。日報（`jarvis_vendor_outreach_daily_report.py`）の「休日（土日）」「前営業日」は今回は未変更。テスト `scripts/tests/test_vendor_stall_s2_weekend_20261229.py` | Claude |
 
 ## 品質ゲート　空の草案だけ送信ボタンを外す（2026-12-19 アイテム252・松野さん決定）
 
@@ -212,6 +213,8 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
 毎朝の日報（S2/S9 の送った先・未送信の理由・持ち越し）は `scripts/jarvis_vendor_outreach_daily_report.py`（読むだけ）。詳細・電話記録の第2段案は `日報_業者開拓_第1段と電話記録の案_20261216.md`。出力は社名入りなので `~/.jarvis_reports/vendor_outreach_daily/`（リポに入れない）。
 2026-12-27〜（松野さんの通話からの要望）: 冒頭に「0. まとめ」（持ち越しの新規／継続／解消・だれ待ちの内訳と次の一手・S2 の残りの見通し）。送信は日ごとに「送信／束未着／休日（土日）／失敗（skip の理由別）／台帳未反映（印の取込待ちを含む）」に書き分け、平日の S2 で束があるのに0社の日は「止まりの疑い」と出す。だれ待ちは台帳のメモの書き方で分ける（返事から30日超＝長期停滞、判断・回答の中身＝本人判断待ち、こちらが最後に返した＝相手待ち、受け取っただけ＝AI作業待ち）。前日比は出力先の `carry_YYYY-MM-DD.json`（社の id だけ）で数える。
+
+2026-12-29〜（S2 は土日も送る決定に合わせる）: S2 の土日は送る日として扱い、「休日」と書かない。束がある土日の送信0は平日と同じく「止まりの疑い」。S2 の「前日」は土日を飛ばさない（月曜の前日＝日曜）。S9 は平日だけ送る日のままで、土日は「休み（S9 は平日のみ）」、前の日は「前営業日」。日ごとの表の列は「送る日か」（送る日／送る日（土日）／休み（平日のみ））。残りの見通しは S2 を暦日で数える（「約◯日」・毎日6社の場合の終わる日）。持ち越しの新規（前回の控えなし）も S2 は前日、S9 は前営業日から。月曜の日報で前日（前営業日）の送信が今週の外になり 0社と出ていたのも直した。テスト `scripts/tests/test_vendor_outreach_daily_weekend_20261229.py`。
 
 ## 人に渡す時に変える所
 
@@ -231,6 +234,6 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 - Mac の Python 環境（runner の既定は `~/selenium_env/venv/bin/python`）と `supabase`・`pyyaml`
 - Supabase（`JARVIS_SUPABASE_URL`・`JARVIS_SUPABASE_SERVICE_ROLE_KEY`）の業者の台帳と印の表（`kurashift_vendor_marks`）
 - 業者を探して送る外のボット（Grok。貼り付ける指示は `config/grok_vendor_outreach_bot_grok_paste.md` など）
-- GHA の定時: `.github/workflows/kurashift-vendor-outreach-stall.yml`（平日 16:00）
+- GHA の定時: `.github/workflows/kurashift-vendor-outreach-stall.yml`（毎日 16:00）
 - launchd: `launchd/install_bucho_inbox_poll_launchd.sh`（15分おき）・`scripts/install_vendor_outreach_daily_report_launchd.sh`（毎朝の日報）
 - Slack の Bot と Webhook、日報の画像を作る Chrome（変数 `JARVIS_CHROME`）

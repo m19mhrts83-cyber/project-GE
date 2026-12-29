@@ -21,7 +21,8 @@
   - 変数 `SLACK_WEBHOOK_AI_TEAM_OPS`・`_REPORT`・`_CONSULT`（差し替え）… 機械チェックの結果の出口（#ops／#ai-hub／#report）。値は Secret
   - 変数 `JARVIS_PYTHON`（任意）… 点検で使う Python。launchd の runner の既定は作った人のホーム直下（下の「まだ変数になっていない所」）
   - 変数 `JARVIS_WEEKLY_REVIEW_314_DISABLE` … 1 で週次チェックを止めるスイッチ
-  - 変数 `JARVIS_AGENT_ACTIVITY_CONFIG`・`JARVIS_AGENT_ACTIVITY_LOG_ROOT`・`JARVIS_AGENT_ACTIVITY_REPO` … 週次稼働の設定・ログの置き場・対象リポ（既定は同リポ・`~/Library/Logs`）
+  - 変数 `OWNER_NAME`・`JARVIS_DASHBOARD_URL`（差し替え）… Slack に書く呼び名と画面のリンク。無ければ「オーナー」・`config/profile.repo.yaml` の URL。そろっているかは `scripts/jarvis_weekly_review_314.py --check`（通信・送信なし）で見る
+  - 変数 `JARVIS_AGENT_ACTIVITY_CONFIG`・`JARVIS_AGENT_ACTIVITY_LOG_ROOT`・`JARVIS_AGENT_ACTIVITY_REPO` … 週次稼働の設定・ログの置き場・対象リポ（既定は同リポ・`~/Library/Logs`）。ログの置き場は機械チェックも同じ変数を見る
   - 設定 `config/agent_weekly_activity.yaml`・`config/agent_stage_review.yaml`・`config/freshness_slo.yaml` … 数える社員一覧・段階の物差し・鮮度の約束。相手の社員構成に合わせる
   - 設定 `scripts/jarvis_weekly_review_314.py` の `RED_FLAG_PREFIXES` … 即時対応にする指摘の前置き（相手の運用に合わせる）
   - 点検の対象 … 相手のリポの GHA 履歴（`gh run list`）・launchd のログ・`#ops` のチャンネル（本文 §5 の観点 8 に ID が書いてある。相手のチャンネルに差し替え）

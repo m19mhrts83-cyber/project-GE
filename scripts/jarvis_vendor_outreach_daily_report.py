@@ -13,8 +13,11 @@
       同じ所に carry_YYYY-MM-DD.json（持ち越しの社の id だけ。翌日の新規／継続／解消を数える控え）
 
 冒頭の「0. まとめ」: 持ち越しの新規／継続／解消と、だれ待ち（相手・AI作業・本人判断・長期停滞）の内訳と次の一手、
-S2 の残りの見通し（1日6社なら何営業日か）。送信は日ごとに 送信／束未着／休日（土日）／失敗（skip の理由別）／
+S2 の残りの見通し（1日6社なら何日か）。送信は日ごとに 送信／束未着／休み（S9 の土日）／失敗（skip の理由別）／
 台帳未反映 に書き分け、送信0の日は理由を出す（12/27 松野さんの通話からの要望）。
+
+土日（2026-12-29 松野さん）: S2 は土日も送る。S2 の土日は送る日として扱い、送信0なら止まりの疑いとして書く。
+「前日」「見通し」も土日を含めて数える。S9 は従来どおり平日だけ送る日で、土日は「休み（S9 は平日のみ）」。
 """
 from __future__ import annotations
 
@@ -44,12 +47,14 @@ STATE_PATH = REPO / ".jarvis_state" / "vendor_outreach_stall.json"
 if not STATE_PATH.is_file():
     STATE_PATH = Path.home() / "git-repos" / ".jarvis_state" / "vendor_outreach_stall.json"
 
-# S2 は全担当合計で1営業日最大6社（2026-12-16 松野さん。ノルマではなく上限の目安）
+# S2 は全担当合計で1日最大6社（2026-12-16 松野さん。ノルマではなく上限の目安。12/29〜 土日も送る）
 S2_LINE = int(os.environ.get("JARVIS_VENDOR_S2_DAILY_LINE") or 6)
 # S9 は週5社ほど（変えない）
 S9_WEEK_LINE = int(os.environ.get("JARVIS_VENDOR_S9_WEEK_LINE") or 5)
 
 LANES = ("s2", "s9")
+# 土日も送るレーン（2026-12-29 松野さん）。ここに無いレーン（S9）は平日だけ送る日
+EVERY_DAY_LANES = frozenset({"s2"})
 LANE_LABEL = {"s2": "S2 売買の業者", "s9": "S9 管理会社"}
 LANE_KIND = {"s2": "re", "s9": "mgmt"}
 CHANNEL_JA = {"email": "メール", "web_form": "フォーム", "phone": "電話", "line": "LINE"}
@@ -219,6 +224,20 @@ def prev_business_day(d: date) -> date:
     return p
 
 
+def is_send_day(lane: str, d: date) -> bool:
+    """そのレーンで送る日か。S2 は毎日（土日も）、S9 は平日だけ。"""
+    return lane in EVERY_DAY_LANES or d.weekday() < 5
+
+
+def prev_send_day(lane: str, d: date) -> date:
+    """前の送る日。S2 は前日（土日も飛ばさない）、S9 は前営業日。"""
+    return d - timedelta(days=1) if lane in EVERY_DAY_LANES else prev_business_day(d)
+
+
+def prev_day_label(lane: str) -> str:
+    return "前日" if lane in EVERY_DAY_LANES else "前営業日"
+
+
 # ---------------------------------------------------------------- 持ち越しの内訳・送信の書き分け・見通し（12/27 通話の要望）
 LONG_STALL_DAYS = 30  # 返事から30日を超えたら「長期停滞」（だれ待ちより先に数える）
 CARRY_KINDS = ("相手待ち", "AI作業待ち", "本人判断待ち", "長期停滞")
@@ -247,14 +266,18 @@ def carry_kind(c: dict[str, Any]) -> str:
 
 
 def carry_summary(carry: list[dict[str, Any]], prev_ids: set[str] | None, today: date) -> dict[str, Any]:
-    """新規／継続／解消と、だれ待ちの内訳。前回の控え（prev_ids）が無い時は、新規＝前営業日以降の返事・解消は数えない。"""
+    """新規／継続／解消と、だれ待ちの内訳。前回の控え（prev_ids）が無い時は、新規＝前の送る日以降の返事・解消は数えない。
+
+    前の送る日は S2 が前日（土日も）、S9 が前営業日。"""
     ids = {f"{c['lane']}:{c['id']}" for c in carry}
     kinds = {k: 0 for k in CARRY_KINDS}
     for c in carry:
         kinds[carry_kind(c)] += 1
     if prev_ids is None:
-        since = prev_business_day(today).isoformat()
-        new = sum(1 for c in carry if c.get("replied") and c["replied"] >= since)
+        new = sum(
+            1 for c in carry
+            if c.get("replied") and c["replied"] >= prev_send_day(str(c.get("lane") or ""), today).isoformat()
+        )
         return {"total": len(carry), "new": new, "continuing": len(carry) - new, "resolved": None, "kinds": kinds, "basis": "前回の控えなし"}
     new = len(ids - prev_ids)
     return {"total": len(carry), "new": new, "continuing": len(ids & prev_ids), "resolved": len(prev_ids - ids), "kinds": kinds, "basis": "前回の控え"}
@@ -294,7 +317,9 @@ BATCH_VALID_DAYS = 7  # S2 の束は週ごと。渡してから7日の間は「�
 
 def day_breakdown(vendors: list[dict[str, Any]], marks: list[dict[str, Any]], lane: str, state: dict[str, Any],
                   start: date, end: date, covered_until: date | None = None) -> list[dict[str, Any]]:
-    """日ごとの書き分け: 送信／束未着／休日（土日）／失敗（skip の理由別）／台帳未反映、と送信0の理由。"""
+    """日ごとの書き分け: 送信／束未着／休み（S9 の土日）／失敗（skip の理由別）／台帳未反映、と送信0の理由。
+
+    S2 は土日も送る日なので、土日の送信0も平日と同じ理由で書く（止まりの疑いを含む。2026-12-29）。"""
     kind = LANE_KIND[lane]
     by_id = {str(v.get("id")): v for v in vendors}
     given = batch_days(state, lane)
@@ -314,11 +339,11 @@ def day_breakdown(vendors: list[dict[str, Any]], marks: list[dict[str, Any]], la
             if str(m.get("status") or "") == "contacted" and _d((by_id.get(str(m.get("vendor_id"))) or {}).get("contacted_at")) != d
         )
         has_batch = any(0 <= (d - g).days < BATCH_VALID_DAYS for g in given)
-        holiday = d.weekday() >= 5
+        holiday = not is_send_day(lane, d)
         if sent:
             why = "送信あり"
         elif holiday:
-            why = "休日（土日）"
+            why = "休み（S9 は平日のみ）"
         elif not has_batch:
             why = "束未着"
         elif skips and not unsynced:
@@ -347,34 +372,46 @@ def business_days_after(d: date, n: int) -> date:
     return cur
 
 
-def outlook(open_total: int, per_day: int, today: date) -> dict[str, Any]:
+def outlook(open_total: int, per_day: int, today: date, *, every_day: bool = True) -> dict[str, Any]:
+    """残りの見通し。S2 は土日も送るので暦日で数える（every_day=True）。"""
     days = -(-open_total // per_day) if per_day > 0 else 0
-    return {"open": open_total, "per_day": per_day, "business_days": days,
-            "finish": business_days_after(today, days).isoformat() if days else today.isoformat()}
+    if not days:
+        finish = today
+    elif every_day:
+        finish = today + timedelta(days=days)
+    else:
+        finish = business_days_after(today, days)
+    return {"open": open_total, "per_day": per_day, "business_days": days, "every_day": every_day,
+            "finish": finish.isoformat()}
 
 
 def build_report(today: date, *, ledgers: dict[str, list[dict[str, Any]]], marks: list[dict[str, Any]],
                  state: dict[str, Any], marks_note: str = "", prev_carry: set[str] | None = None,
                  covered_until: date | None = None) -> dict[str, Any]:
-    yday = prev_business_day(today)
     week_start = today - timedelta(days=today.weekday())
-    rep: dict[str, Any] = {"date": today.isoformat(), "yesterday": yday.isoformat(),
+    rep: dict[str, Any] = {"date": today.isoformat(), "yesterday": prev_send_day("s2", today).isoformat(),
                            "week_start": week_start.isoformat(), "marks_note": marks_note, "lanes": {}}
     for lane in LANES:
+        yday = prev_send_day(lane, today)
         vendors = ledgers[lane]
         week = sent_rows(vendors, lane, week_start, today)
         per_day = business_days_sent(week)
-        y_n = per_day.get(yday.isoformat(), 0)
+        # 前日（前営業日）は今週の外のこともある（月曜の前日＝日曜）。今週の集計とは別に数える
+        recent = sent_rows(vendors, lane, yday, today)
+        y_n = sum(1 for r in recent if r["sent"] == yday.isoformat())
         t_n = per_day.get(today.isoformat(), 0)
         rep["lanes"][lane] = {
             "label": LANE_LABEL[lane],
+            "yesterday": yday.isoformat(),
+            "yesterday_label": prev_day_label(lane),
+            "every_day": lane in EVERY_DAY_LANES,
             "yesterday_n": y_n,
             "today_n": t_n,
             "week_n": len(week),
             "per_day": per_day,
             "line": S2_LINE if lane == "s2" else None,
             "week_line": S9_WEEK_LINE if lane == "s9" else None,
-            "sent": [r for r in week if r["sent"] in (yday.isoformat(), today.isoformat())],
+            "sent": [r for r in recent if r["sent"] in (yday.isoformat(), today.isoformat())],
             "week_sent": week,
             "unsent": unsent_breakdown(vendors, lane, state),
             "carry": carryover(vendors, marks, lane, today),
@@ -382,7 +419,7 @@ def build_report(today: date, *, ledgers: dict[str, list[dict[str, Any]]], marks
             "days": day_breakdown(vendors, marks, lane, state, today - timedelta(days=6), today, covered_until),
         }
     s2u = rep["lanes"]["s2"]["unsent"]["open_total"]
-    rep["outlook"] = outlook(s2u, S2_LINE, today)
+    rep["outlook"] = outlook(s2u, S2_LINE, today, every_day="s2" in EVERY_DAY_LANES)
     all_carry = [c for l in LANES for c in rep["lanes"][l]["carry"]]
     rep["carry_summary"] = carry_summary(all_carry, prev_carry, today)
     return rep
@@ -413,6 +450,10 @@ def carry_line(cs: dict[str, Any]) -> str:
             f"相手待ち{k['相手待ち']}・AI作業待ち{k['AI作業待ち']}・本人判断待ち{k['本人判断待ち']}・長期停滞{k['長期停滞']}")
 
 
+def outlook_unit(ol: dict[str, Any]) -> str:
+    return "日" if ol.get("every_day", True) else "営業日"
+
+
 def slack_text(rep: dict[str, Any]) -> str:
     """#report 本文（5行まで）。社名は入れない。"""
     s2, s9 = rep["lanes"]["s2"], rep["lanes"]["s9"]
@@ -421,9 +462,9 @@ def slack_text(rep: dict[str, Any]) -> str:
     return "\n".join(
         [
             f"[524 業者開拓 日報] {rep['date']}（詳細はPDF）",
-            f"・S2 前営業日 {s2['yesterday_n']}社{_zero_why(s2, rep['yesterday'])}／本日 {s2['today_n']}社（上限の目安{S2_LINE}社）・今週 {s2['week_n']}社",
-            f"・S9 前営業日 {s9['yesterday_n']}社{_zero_why(s9, rep['yesterday'])}／本日 {s9['today_n']}社・今週 {s9['week_n']}社（週{S9_WEEK_LINE}社ほど）",
-            f"・未送信の残り S2 {s2['unsent']['open_total']}社（1日{S2_LINE}社で約{rep['outlook']['business_days']}営業日）／S9 {s9['unsent']['open_total']}社（保留 {held}社）",
+            f"・S2 {s2['yesterday_label']} {s2['yesterday_n']}社{_zero_why(s2, s2['yesterday'])}／本日 {s2['today_n']}社（上限の目安{S2_LINE}社・土日も）・今週 {s2['week_n']}社",
+            f"・S9 {s9['yesterday_label']} {s9['yesterday_n']}社{_zero_why(s9, s9['yesterday'])}／本日 {s9['today_n']}社・今週 {s9['week_n']}社（週{S9_WEEK_LINE}社ほど・平日のみ）",
+            f"・未送信の残り S2 {s2['unsent']['open_total']}社（1日{S2_LINE}社で約{rep['outlook']['business_days']}{outlook_unit(rep['outlook'])}）／S9 {s9['unsent']['open_total']}社（保留 {held}社）",
             f"・持ち越し {carry}社＝{carry_line(rep['carry_summary'])}",
         ]
     )
@@ -450,7 +491,7 @@ def _t(rows: list[list[str]], head: list[str]) -> str:
 def render_html(rep: dict[str, Any]) -> str:
     p = [f"<html><head><meta charset='utf-8'><style>{CSS}</style></head><body>",
          f"<h1>業者開拓 日報 {rep['date']}</h1>",
-         f"<div class='sub'>前営業日 {rep['yesterday']}／今週 {rep['week_start']}〜。読むだけの集計（送信・台帳書換なし）。送り手は番頭さん。</div>"]
+         f"<div class='sub'>前日（S2・土日も）{rep['lanes']['s2']['yesterday']}／前営業日（S9）{rep['lanes']['s9']['yesterday']}／今週 {rep['week_start']}〜。読むだけの集計（送信・台帳書換なし）。送り手は番頭さん。</div>"]
     cs, ol = rep["carry_summary"], rep["outlook"]
     p.append("<h2>0. まとめ</h2>")
     p.append(f"<div class='box'><b>持ち越し（返事あり・対応待ち）{cs['total']}社</b>：新規 {cs['new']}・継続 {cs['continuing']}・解消 "
@@ -458,26 +499,32 @@ def render_html(rep: dict[str, Any]) -> str:
     p.append(_t([[k, cs["kinds"][k], CARRY_NEXT[k]] for k in CARRY_KINDS], ["だれ待ち", "社数", "次の一手"]))
     p.append(f"<div class='sub'>だれ待ちの決め方: 返事から{LONG_STALL_DAYS}日超＝長期停滞／メモに判断・回答の中身＝本人判断待ち／"
              "こちらが最後に返した＝相手待ち／受け取っただけ＝AI作業待ち（台帳に返事の種類の列が無いため、メモの書き方で分けています）</div>")
-    p.append(f"<div class='box'><b>残りの見通し</b>：S2 未送信 {ol['open']}社 ÷ 1日{ol['per_day']}社 ＝ 約{ol['business_days']}営業日"
-             f"（土日を除く・祝日は数えない。毎営業日{ol['per_day']}社送れた場合 {ol['finish']} ごろ）</div>")
+    if ol.get("every_day", True):
+        how = f"（土日も送る前提・祝日も数える。毎日{ol['per_day']}社送れた場合 {ol['finish']} ごろ）"
+    else:
+        how = f"（土日を除く・祝日は数えない。毎営業日{ol['per_day']}社送れた場合 {ol['finish']} ごろ）"
+    p.append(f"<div class='box'><b>残りの見通し</b>：S2 未送信 {ol['open']}社 ÷ 1日{ol['per_day']}社 ＝ 約{ol['business_days']}{outlook_unit(ol)}"
+             + how + "</div>")
     summ = [[LANE_LABEL[l], rep["lanes"][l]["yesterday_n"], rep["lanes"][l]["today_n"], rep["lanes"][l]["week_n"],
              line_judgement(rep["lanes"][l]), rep["lanes"][l]["unsent"]["open_total"], len(rep["lanes"][l]["carry"])]
             for l in LANES]
     p.append("<h2>1. 実送信（6社の線との比べ）</h2>")
-    p.append(_t(summ, ["レーン", "前営業日", "本日", "今週", "線との比べ", "未送信の残り", "持ち越し"]))
-    p.append("<div class='sub'>S2 の6社は「全担当合計で1営業日の最大」でノルマではない（12/16〜）。S9 は週5社ほどのまま。</div>")
+    p.append(_t(summ, ["レーン", "前日（S2）／前営業日（S9）", "本日", "今週", "線との比べ", "未送信の残り", "持ち越し"]))
+    p.append("<div class='sub'>S2 の6社は「全担当合計で1日の最大」でノルマではない（12/16〜）。S2 は土日も送る（12/29〜）。S9 は平日だけ・週5社ほどのまま。</div>")
     p.append("<h3>日ごとの書き分け（直近7日）</h3>")
     drows = []
     for l in LANES:
         for d in rep["lanes"][l]["days"]:
             sk = "・".join(f"{k}{n}" for k, n in sorted(d["skips"].items())) or "0"
-            drows.append([d["date"], LANE_LABEL[l], d["sent"], "あり" if d["batch"] else "未着", "休日" if d["holiday"] else "平日",
+            dd = _d(d["date"])
+            kind_day = "休み（平日のみ）" if d["holiday"] else ("送る日（土日）" if dd and dd.weekday() >= 5 else "送る日")
+            drows.append([d["date"], LANE_LABEL[l], d["sent"], "あり" if d["batch"] else "未着", kind_day,
                           sk, d["unsynced"], d["why"]])
-    p.append(_t(drows, ["日", "レーン", "送信", "束", "休日", "失敗（skip の理由別）", "台帳未反映", "送信0の理由"]))
+    p.append(_t(drows, ["日", "レーン", "送信", "束", "送る日か", "失敗（skip の理由別）", "台帳未反映", "送信0の理由"]))
     p.append(f"<div class='sub'>束＝送り手へ候補を渡した記録（渡してから{BATCH_VALID_DAYS}日はありとみる）。台帳未反映＝送った印はあるが台帳の送信日がその日でない社。</div>")
     rows = [[r["sent"], LANE_LABEL[r["lane"]], r["name"], r["channel"], r["source"] or "-"]
             for l in LANES for r in rep["lanes"][l]["sent"]]
-    p.append("<h3>送った先（前営業日・本日）</h3>")
+    p.append("<h3>送った先（S2 は前日・S9 は前営業日、と本日）</h3>")
     p.append(_t(rows, ["送った日", "レーン", "社名", "経路", "出どころ"]))
 
     p.append("<h2>2. 未送信の理由</h2>")

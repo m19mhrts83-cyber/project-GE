@@ -31,6 +31,8 @@ Grokは渡された材料で判断だけを行います。以下の自己読取�
 
 ```bash
 cd ~/git-repos
-~/selenium_env/venv/bin/python scripts/jarvis_weather_morning_brief.py
+~/selenium_env/venv/bin/python scripts/jarvis_weather_morning_brief.py --check    # 設定の確認だけ（通信・書き込みなし）
+~/selenium_env/venv/bin/python scripts/jarvis_weather_morning_brief.py --dry-run  # 材料を画面に出すだけ
+~/selenium_env/venv/bin/python scripts/jarvis_weather_morning_brief.py            # 箱へ置く（本番と同じ）
 # 定時: ~/git-repos/launchd/install_weather_morning_brief_launchd.sh
 ```

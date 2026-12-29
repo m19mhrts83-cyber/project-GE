@@ -3,8 +3,8 @@
   "agent_id": "714",
   "flow_id": "714-from-flowforge",
   "title": "714 議事録整理係（Notion保存・Todoist連携）（FlowForge から移した下書き）",
-  "version": "2026-12-06 FlowForge からの機械変換（下書き）",
-  "reference_date": "2026-12-06",
+  "version": "2026-12-30 実物と照合・試運転（本人確認は後追い）",
+  "reference_date": "2026-12-30",
   "purpose": "会議議事録から本人担当TODOをAIで抽出し、人間の承認後にNotionへ保存してTodoist起票係へ引き渡す自動化ワークフローです。",
   "plain": {
     "one_line": "会議の録音から議事録を整え、松野さんが担当する「やる事」の候補を抜き出す係。松野さんの了承の後に Notion へ保存し、タスク登録の係へ渡す。",
@@ -35,7 +35,7 @@
     "converter": "scripts/agent_flow_from_flowforge.py",
     "note": "FlowForge は読むだけの保管（2026-12-06 松野さん決定）。直すのはこの flow.json（会話→PR）"
   },
-  "runtime_ai_nodes": null,
+  "runtime_ai_nodes": 1,
   "legend": {
     "actor": [
       "人",
@@ -57,6 +57,11 @@
       "branch",
       "retry",
       "next_run"
+    ],
+    "mark": [
+      "未決（赤）＝人が決めるまで進められない",
+      "仮置き（黄）＝仮の値を置いた。人が確かめる",
+      "空＝印なし"
     ]
   },
   "lanes": [
@@ -72,24 +77,24 @@
       "number": 1,
       "lane": "main",
       "title": "開始",
-      "actor": "未確認",
-      "runtime_ai": null,
+      "actor": "人",
+      "runtime_ai": false,
       "source_kind": "start",
-      "executor": "チャット",
-      "trigger": "manual",
-      "input": "未記入",
-      "process": "承認済みの整理依頼から開始する。\n（FlowForge の補足: 手動トリガー）",
-      "output": "未記入",
-      "screen": "未記入",
-      "report": "未記入",
-      "success": "未記入",
-      "partial": "未記入",
-      "failure": "未記入",
-      "decision": "未記入",
-      "implementation": "未確認",
-      "confirmed": "未確認",
-      "run_state": "未検証",
-      "evidence": "FlowForge の node start から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "executor": "松野さん（チャットで依頼）",
+      "trigger": "松野さんの「議事録整理して」。朝の Mac 更新は依頼なしで n03 だけを回す",
+      "input": "整理の依頼",
+      "process": "承認済みの整理依頼から開始する。",
+      "output": "依頼そのもの（保存しない）",
+      "screen": "なし",
+      "report": "なし",
+      "success": "どの会議を整理するか分かる",
+      "partial": "会議が特定できず聞き返す",
+      "failure": "停止の指定（JARVIS_MEETING_MINUTES_CURATE_DISABLE か控えの disabled）で始めない",
+      "decision": "なし",
+      "implementation": "手動",
+      "confirmed": "一部確認",
+      "run_state": "確認済",
+      "evidence": "scripts/jarvis_meeting_minutes_curate.py の _disabled／CLAUDE.md §2／scripts/jarvis_morning_mac_refresh.py の 2b3",
       "plain_title": "頼まれた時に始まる"
     },
     {
@@ -99,23 +104,23 @@
       "lane": "main",
       "title": "1 人間｜会議の録音・整理依頼",
       "actor": "人",
-      "runtime_ai": null,
+      "runtime_ai": false,
       "source_kind": "human/human",
-      "executor": "未記入",
-      "trigger": "未記入",
-      "input": "未記入",
+      "executor": "松野さん",
+      "trigger": "会議を録音した時",
+      "input": "会議の録音（Genspark／JPR）",
       "process": "録音・整理依頼を受ける。家族会議は715へ。全文文字起こしをチャットで行わない。",
-      "output": "未記入",
-      "screen": "未記入",
-      "report": "未記入",
-      "success": "未記入",
-      "partial": "未記入",
-      "failure": "未記入",
-      "decision": "未記入",
-      "implementation": "未確認",
-      "confirmed": "文書で照合（実ログ未確認）",
+      "output": "Genspark の会議メモ",
+      "screen": "Genspark",
+      "report": "なし",
+      "success": "会議メモができる",
+      "partial": "要約がまだ出ていない",
+      "failure": "録音が無い",
+      "decision": "なし",
+      "implementation": "手動",
+      "confirmed": "一部確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node m714_request から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/CLAUDE.md l.65「| 2026-11-15 | 松野さん依頼で手動整理（Claude Code）。所要45分〜4時間の録音を会議候補とし、」（人の印）",
+      "evidence": "CLAUDE.md §1。録音は人の手で、試運転は控えから始める",
       "plain_title": "松野さんが録音の整理を頼む"
     },
     {
@@ -124,25 +129,27 @@
       "number": 3,
       "lane": "main",
       "title": "2 プログラム｜未処理会議の取得・見回り",
-      "actor": "未確認",
-      "runtime_ai": null,
+      "actor": "プログラム",
+      "runtime_ai": false,
       "source_kind": "tool/api",
-      "executor": "未記入",
-      "trigger": "未記入",
-      "input": "未記入",
-      "process": "既存Genspark/JPR取得と714 scan。既存の朝更新で未処理を回収。保存済み・家族会議を除外。",
-      "output": "未記入",
-      "screen": "未記入",
-      "report": "未記入",
-      "success": "未記入",
-      "partial": "未記入",
-      "failure": "未記入",
-      "decision": "未記入",
-      "implementation": "未確認",
-      "confirmed": "未確認",
-      "run_state": "未検証",
-      "evidence": "FlowForge の node m714_scan から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
-      "plain_title": "まだ整理していない会議を取る"
+      "executor": "scripts/jarvis_meeting_minutes_curate.py scan",
+      "trigger": "朝の Mac 更新／パートナー確認のついで／頼まれた時",
+      "input": "Genspark の会議一覧と要約・控え（保存済みの一覧）",
+      "process": "全ページを取り、保存済み・家族会議・短すぎる会議を外して点数を付ける。取得に失敗した時は失敗にする（0件にしない）。",
+      "output": ".jarvis_state/meeting_minutes_curate.json の proposals（非公開）",
+      "screen": "なし（チャットの出力だけ。Slack や画面への出し口は無い）",
+      "report": "朝の更新のログ。失敗は soft-fail で他を止めない",
+      "success": "候補の控えが今日の日付で更新される",
+      "partial": "要約が取れない会議がある",
+      "failure": "一覧が取れない・途中で切れる（控えは前のまま）",
+      "decision": "人に見せる範囲（試運転は直近14日・点数順で5件）",
+      "implementation": "稼働",
+      "confirmed": "一部確認",
+      "run_state": "一部",
+      "evidence": "2026-12-30 の試運転で控え 103 件（最終 scan 2026-12-29 05:13）。14日より古い物が 88 件",
+      "plain_title": "まだ整理していない会議を取る",
+      "mark": "仮置き",
+      "mark_reason": "人に見せる範囲を直近14日・5件に置いた（試運転だけ。本線の scan は全件のまま）"
     },
     {
       "id": "n04",
@@ -150,25 +157,27 @@
       "number": 4,
       "lane": "main",
       "title": "3 AI｜議事録整理＋本人担当TODO候補抽出",
-      "actor": "未確認",
-      "runtime_ai": null,
+      "actor": "AI",
+      "runtime_ai": true,
       "source_kind": "claude/think",
-      "executor": "未記入",
-      "trigger": "未記入",
-      "input": "未記入",
+      "executor": "チャットのエージェント（整理）＋ scripts/jarvis_meeting_minutes_curate.py prepare（検証）",
+      "trigger": "頼まれた時（n03 の候補から会議を選んだ後）",
+      "input": "会議の要約・52_の型・本人の呼び名の非公開設定",
       "process": "既存エージェントが52_型に整理し同時抽出。候補IDは会議ID＋省略前TODO＋担当の正規化hash。本人根拠、期限原文、出典を保持。不明担当は保留。抽出済みを312で再抽出しない。新AI/APIは追加しない。",
-      "output": "未記入",
-      "screen": "未記入",
-      "report": "未記入",
-      "success": "未記入",
-      "partial": "未記入",
-      "failure": "未記入",
-      "decision": "未記入",
-      "implementation": "未確認",
-      "confirmed": "未確認",
-      "run_state": "未検証",
-      "evidence": "FlowForge の node m714_curate から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/CLAUDE.md l.69「議事録整理と本人TODO抽出を同時に行い、Notion保存成功後だけ312へ。Notion了承と起票了承は別。起票はSl」（主体を決める印なし）",
-      "plain_title": "議事録を整え、やる事の候補を出す"
+      "output": ".jarvis_state/meeting_minutes_prepared/<hash>.json（非公開）",
+      "screen": "なし",
+      "report": "チャット",
+      "success": "型の見出し4つがそろい、やる事の候補（0件も明示）がある",
+      "partial": "担当が本人か分からず保留がある",
+      "failure": "型が欠ける・根拠が無い・保存済みの会議",
+      "decision": "本人の担当かどうか（分からなければ保留）",
+      "implementation": "試運転",
+      "confirmed": "一部確認",
+      "run_state": "保留",
+      "evidence": "2026-12-30 の実データ試運転で整理済み 0 件。Mac の本体 checkout に config/meeting_owner.private.json が無く、今のままだと候補は全部 policy_not_configured で保留",
+      "plain_title": "議事録を整え、やる事の候補を出す",
+      "mark": "未決",
+      "mark_reason": "本人の呼び名の設定が無い（Q1）。整理をいつ誰がするかは仮置き（Q2）"
     },
     {
       "id": "n05",
@@ -177,23 +186,23 @@
       "lane": "main",
       "title": "4 人間｜Notion保存の了承",
       "actor": "人",
-      "runtime_ai": null,
+      "runtime_ai": false,
       "source_kind": "human/human",
-      "executor": "未記入",
-      "trigger": "未記入",
-      "input": "未記入",
+      "executor": "松野さん",
+      "trigger": "n04 の整理を見せた後",
+      "input": "整理した議事録",
       "process": "整理した議事録を提示し本人了承を待つ。保留・無応答は保存しない。Notion保存了承はTodoist起票の了承を兼ねない。",
-      "output": "未記入",
-      "screen": "未記入",
-      "report": "未記入",
-      "success": "未記入",
-      "partial": "未記入",
-      "failure": "未記入",
-      "decision": "未記入",
-      "implementation": "未確認",
-      "confirmed": "文書で照合（実ログ未確認）",
+      "output": "了承（番号で apply --select）",
+      "screen": "チャット",
+      "report": "チャット",
+      "success": "残す会議が番号で決まる",
+      "partial": "一部だけ残す",
+      "failure": "無応答・保留（保存しない。次に聞いた時にまた出る）",
+      "decision": "Notion に残すか",
+      "implementation": "手動",
+      "confirmed": "一部確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node m714_approve から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。主体の根拠: docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/CLAUDE.md l.69「議事録整理と本人TODO抽出を同時に行い、Notion保存成功後だけ312へ。Notion了承と起票了承は別。起票はSl」（人の印）",
+      "evidence": "CLAUDE.md §3・714→312（2026-11-22承認）。試運転は承認待ちで止まる",
       "plain_title": "松野さんが保存を了承する"
     },
     {
@@ -202,25 +211,27 @@
       "number": 6,
       "lane": "main",
       "title": "5 プログラム｜Notion保存＋312候補引渡し",
-      "actor": "未確認",
-      "runtime_ai": null,
+      "actor": "プログラム",
+      "runtime_ai": false,
       "source_kind": "tool/api",
-      "executor": "未記入",
-      "trigger": "未記入",
-      "input": "未記入",
-      "process": "了承後だけNotion保存。保存成功を会議ごと即時記録してから312へ。失敗は渡さない。保存後の配送失敗はoutboxに保持し朝更新で回収。既存sync_metaとowner_decisionsを使う。登録済み/見送り済み候補を再提案しない。過去保存済み6件は抽出限定検証・起票/Slack投稿しない。",
-      "output": "未記入",
-      "screen": "未記入",
-      "report": "未記入",
-      "success": "未記入",
-      "partial": "未記入",
-      "failure": "未記入",
-      "decision": "未記入",
-      "implementation": "未確認",
-      "confirmed": "未確認",
+      "executor": "scripts/jarvis_meeting_minutes_curate.py apply／recover",
+      "trigger": "n05 の了承後。未送分は朝の recover",
+      "input": "整理済みの本文・了承した番号・config/notion_phone_meeting.yaml",
+      "process": "了承後だけNotion保存。保存成功を会議ごと即時記録してから312へ。失敗は渡さない。保存後の配送失敗はoutboxに保持し朝更新で回収。登録済み/見送り済み候補を再提案しない。",
+      "output": "Notion の子ページ・Obsidian の索引1行・控えの saved・312 の送り待ち（.jarvis_state/meeting_todo_outbox.json）・reports/",
+      "screen": "Notion（作成の応答まで。画面で見えるかの読み戻しは無い）",
+      "report": "失敗は #ops",
+      "success": "Notion の page_id が記録され、本人の候補が送り待ちに入る",
+      "partial": "Notion は保存できて 312 へ渡せない（recover で回収）。Obsidian の索引だけ失敗",
+      "failure": "Notion の結果が不明（自動で作り直さず、人が照合）",
+      "decision": "置き場（今のコードは全部 電話・面談の _Inbox）",
+      "implementation": "試運転",
+      "confirmed": "一部確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node m714_save_dispatch から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合。照合の候補: docs/AIエージェントチーム/700_コーチング支援室/714_議事録整理係/CLAUDE.md l.69「議事録整理と本人TODO抽出を同時に行い、Notion保存成功後だけ312へ。Notion了承と起票了承は別。起票はSl」（主体を決める印なし）",
-      "plain_title": "Notion に保存し、候補を渡す"
+      "evidence": "モックのテスト（scripts/tests/test_meeting_todo.py・test_meeting_minutes_curate.py）と scripts/jarvis_minutes_714_trial.py（予定をファイルに出すだけ）。新しい経路の本番実行は未確認",
+      "plain_title": "Notion に保存し、候補を渡す",
+      "mark": "仮置き",
+      "mark_reason": "置き場は今のコードどおり _Inbox に置いた（Q3）"
     },
     {
       "id": "n07",
@@ -228,24 +239,24 @@
       "number": 7,
       "lane": "main",
       "title": "完了｜312の個別承認へ",
-      "actor": "未確認",
-      "runtime_ai": null,
+      "actor": "プログラム",
+      "runtime_ai": false,
       "source_kind": "end",
-      "executor": "Slack",
-      "trigger": "未記入",
-      "input": "未記入",
-      "process": "714完了はNotion保存と候補受け渡しまで。312は候補ごとのSlack了承後だけTodoist登録。\n（FlowForge の補足: 終了報告）",
-      "output": "未記入",
-      "screen": "未記入",
-      "report": "未記入",
-      "success": "未記入",
-      "partial": "未記入",
-      "failure": "未記入",
-      "decision": "未記入",
-      "implementation": "未確認",
-      "confirmed": "未確認",
+      "executor": "312（jarvis_meeting_todo.dispatch → Slack の個別ボタン）",
+      "trigger": "n06 の保存成功後",
+      "input": "312 の送り待ち",
+      "process": "714完了はNotion保存と候補受け渡しまで。312は候補ごとのSlack了承後だけTodoist登録。",
+      "output": "sync_meta の meeting_todo 行・owner_decisions",
+      "screen": "Slack #consult",
+      "report": "#consult（候補）・#report（起票）・#ops（失敗）",
+      "success": "本人の候補が1件ずつ出る",
+      "partial": "1回3件までで残りは次の朝",
+      "failure": "投稿の結果が不明（再送しない）",
+      "decision": "候補ごとに起票／見送り（松野さん）",
+      "implementation": "試運転",
+      "confirmed": "一部確認",
       "run_state": "未検証",
-      "evidence": "FlowForge の node end から機械変換（2026-12-06T07:08:37+09:00）。実物（スクリプト・ログ）は未照合",
+      "evidence": "docs/saved-minutes-to-todo.md（本番の投稿・起票は未実行と記録）。試運転は呼ばない",
       "plain_title": "終わる（タスク登録は次の係）"
     }
   ],
@@ -255,61 +266,74 @@
       "to": "n02",
       "condition": "",
       "kind": "normal",
-      "status": "未確認"
+      "status": "コードで照合"
     },
     {
       "from": "n02",
       "to": "n03",
       "condition": "",
       "kind": "normal",
-      "status": "未確認"
+      "status": "コードで照合"
     },
     {
       "from": "n03",
       "to": "n04",
       "condition": "",
       "kind": "normal",
-      "status": "未確認"
+      "status": "試運転"
     },
     {
       "from": "n04",
       "to": "n05",
       "condition": "",
       "kind": "normal",
-      "status": "未確認"
+      "status": "試運転"
     },
     {
       "from": "n05",
       "to": "n06",
-      "condition": "",
+      "condition": "了承した時だけ",
       "kind": "normal",
-      "status": "未確認"
+      "status": "試運転"
     },
     {
       "from": "n06",
       "to": "n07",
       "condition": "",
       "kind": "normal",
-      "status": "未確認"
+      "status": "コードで照合"
+    },
+    {
+      "from": "n06",
+      "to": "n06",
+      "condition": "Notion は保存済みで 312 へ未送の時だけ、朝の recover",
+      "kind": "retry",
+      "status": "コードで照合",
+      "max_retry": 1,
+      "stop_condition": "送れた、または結果が不明（不明は再送しない）"
     }
   ],
   "decided": [],
   "unconfirmed": [
     {
-      "id": "FF1",
-      "item": "主体は文書（flow.md・CLAUDE.md）と scripts に根拠がある工程だけ埋めた（人 2・プログラム 0・AI 0・外部サービス 0・未確認 5）。根拠は各工程の evidence。照合は文字の似かたによる機械の当て込みなので、人が確かめるまで下書き"
+      "id": "U1",
+      "item": "Notion に保存した後、画面で見えるかの確認（今は作成の応答まで）",
+      "related": "n06"
     },
     {
-      "id": "FF2",
-      "item": "入力・出力・成功／一部／失敗・判断・実装状態は FlowForge に欄が無く未記入。実物を見て埋め、根拠を evidence に書く"
+      "id": "U2",
+      "item": "新しい経路（prepare→apply→312）の本番実行。モックと手元の予定出しまで",
+      "related": "n06・n07"
     },
     {
-      "id": "FF3",
-      "item": "接続の種類は全部 normal で入れた。分かれ道・今回のやり直し・次回の基準は人と確かめて付ける"
+      "id": "U3",
+      "item": "Obsidian の索引の追記が実際に届いているか",
+      "related": "n06"
     },
     {
-      "id": "FF4",
-      "item": "接続の条件は FlowForge に無く空。説明文に書かれた分岐（例: OK／NG）は図に反映していない"
+      "id": "U4",
+      "item": "図の松野さんの確認は後追い",
+      "related": "n01〜n07"
     }
   ],
   "review_log": [
@@ -320,6 +344,85 @@
       "source_url": "",
       "decided_by": "松野さん（12/8: 辞書は Supabase の表）・大佐（12/8: 714 の取り込みで Notion/Obsidian に載せる前に apply_text を当てる）",
       "why": "714 の取り込みで Notion/Obsidian に載せる前に apply_text を当てる（原文は残す）"
+    },
+    {
+      "date": "2026-12-30",
+      "change": "n01〜n07 を実物と照合して埋め、朝の取り直しの戻りを追加。試運転 scripts/jarvis_minutes_714_trial.py（書き込み・送信なし）。未決は赤・仮置きは黄、問い Q1〜Q5",
+      "decided_by": "松野さん（余り枠シリーズ③・アイテム520の依頼）",
+      "why": "まだ動いていない社員の具体化を試運転から始める決まり（75_）",
+      "by": "Claude Code（Orca の作業者）"
+    }
+  ],
+  "decisions": [
+    {
+      "order": 1,
+      "id": "Q1",
+      "nodes": "n04",
+      "item": "本人の呼び名（担当欄のどの書き方を松野さんと見るか）をどう用意するか",
+      "reason": "Mac の本体 checkout に非公開の設定が無く、今は候補が全部保留になる",
+      "options": [
+        "A: 呼び名を教えてもらい、非公開の設定を作る",
+        "B: 非公開リポや別の場所に控えがあるか先に探して戻す",
+        "C: 当面は作らず、毎回チャットで本人の分を選ぶ"
+      ],
+      "recommend": "B",
+      "if_held": "候補は保留のまま（312 へ渡らない）"
+    },
+    {
+      "order": 2,
+      "id": "Q2",
+      "nodes": "n04",
+      "item": "整理（52_の型）はいつやるか",
+      "reason": "11/22 にこの経路ができてから、整理済みの控えが1件も無い",
+      "options": [
+        "A: 頼まれた時にチャットで（今の形・仮置き）",
+        "B: 朝の回収の後、上位1件だけ下ごしらえする（新しい定時は作らず案として別に出す）",
+        "C: 週1回まとめて"
+      ],
+      "recommend": "A",
+      "if_held": "頼まれた時だけ"
+    },
+    {
+      "order": 3,
+      "id": "Q3",
+      "nodes": "n06",
+      "item": "Notion の置き場",
+      "reason": "今のコードは全部 _Inbox。11/15 の手動整理では内容別に3か所へ置いた",
+      "options": [
+        "A: 全部 電話・面談の _Inbox（今のコード・仮置き）",
+        "B: 了承の時に内容別の置き場の案を出し、選んだ先に置く",
+        "C: _Inbox に置いて、後で人が動かす"
+      ],
+      "recommend": "B",
+      "if_held": "_Inbox に置く"
+    },
+    {
+      "order": 4,
+      "id": "Q4",
+      "nodes": "n03・n05",
+      "item": "人に見せる候補の範囲",
+      "reason": "控えに 103 件たまり、点数が同じ時は古い順に並ぶ。見送りを覚える仕組みが無い",
+      "options": [
+        "A: 直近14日・5件だけ出す（今の試運転の仮置き）",
+        "B: A に加えて「見送り」を記録し、二度と出さない",
+        "C: 全部出す（今の本線）"
+      ],
+      "recommend": "B",
+      "if_held": "本線は変えない（全件）"
+    },
+    {
+      "order": 5,
+      "id": "Q5",
+      "nodes": "n03・n05",
+      "item": "朝の回収で見つけた候補の知らせ方",
+      "reason": "朝の scan は控えとログに書くだけで、松野さんに届く出し口が無い",
+      "options": [
+        "A: 知らせない。頼まれた時にチャットで出す（今の形）",
+        "B: 週1回だけ #report に件数を知らせる",
+        "C: 新しい候補がある朝に #report に件数を知らせる"
+      ],
+      "recommend": "A",
+      "if_held": "知らせない"
     }
   ]
 }
