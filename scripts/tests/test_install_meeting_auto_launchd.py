@@ -42,6 +42,9 @@ class MeetingAutoLaunchdTests(unittest.TestCase):
         (repo / "launchd").mkdir(parents=True)
         for f in (TEMPLATE, INSTALL):
             shutil.copy(f, repo / "launchd" / f.name)
+        (repo / "scripts").mkdir()
+        for name in ("meeting_auto_handoff.py", "meeting_hq_transcribe.py", "jarvis_speaker_id_poc.py"):
+            shutil.copy(REPO / "scripts" / name, repo / "scripts" / name)
         if worktree:
             (repo / ".git").write_text("gitdir: /nowhere\n", encoding="utf-8")
         else:
@@ -60,9 +63,10 @@ class MeetingAutoLaunchdTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         d = plistlib.loads(r.stdout)
         self.assertEqual(d["Label"], LABEL)
-        self.assertEqual(d["ProgramArguments"], ["/usr/bin/python3", str(REPO / "scripts" / "meeting_auto_handoff.py")])
-        self.assertTrue(Path(d["ProgramArguments"][1]).is_file())
-        self.assertEqual(d["WorkingDirectory"], str(REPO))
+        runtime = self.home / ".local/share/jarvis/meeting"
+        self.assertEqual(d["ProgramArguments"], ["/usr/bin/python3", str(runtime / "scripts/meeting_auto_handoff.py")])
+        self.assertFalse(runtime.exists(), "表示だけなのに固定先へ写した")
+        self.assertEqual(d["WorkingDirectory"], str(runtime))
         self.assertEqual(d["WatchPaths"], [f"{self.home}/.jarvis_state/meeting/in", f"{self.home}/Downloads"])
         self.assertEqual((d["StartInterval"], d["ThrottleInterval"], d["RunAtLoad"]), (900, 60, True))
         logs = f"{self.home}/Library/Logs/jarvis_meeting_auto"
@@ -88,7 +92,10 @@ class MeetingAutoLaunchdTests(unittest.TestCase):
         script = repo / "launchd" / INSTALL.name
         r = self.run_sh("--yes", script=script)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(plistlib.loads(self.agent.read_bytes())["WorkingDirectory"], str(repo))
+        runtime = self.home / ".local/share/jarvis/meeting"
+        self.assertEqual(plistlib.loads(self.agent.read_bytes())["WorkingDirectory"], str(runtime))
+        for name in ("meeting_auto_handoff.py", "meeting_hq_transcribe.py", "jarvis_speaker_id_poc.py"):
+            self.assertEqual((runtime / "scripts" / name).read_bytes(), (repo / "scripts" / name).read_bytes())
         self.assertTrue((self.home / "Library" / "Logs" / "jarvis_meeting_auto").is_dir())
         self.assertTrue((self.home / ".jarvis_state" / "meeting" / "in").is_dir())
         self.assertIn(f"bootstrap gui/{os.getuid()} {self.agent}", self.calls.read_text(encoding="utf-8"))
@@ -96,11 +103,33 @@ class MeetingAutoLaunchdTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(self.agent.exists())
 
-    def test_yes_refuses_worktree(self) -> None:
+    def test_worktree_can_disappear_after_install(self) -> None:
         repo = self.fake_repo(worktree=True)
         r = self.run_sh("--yes", script=repo / "launchd" / INSTALL.name)
-        self.assertEqual(r.returncode, 3)
-        self.assertFalse(self.agent.exists())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        shutil.rmtree(repo)
+        d = plistlib.loads(self.agent.read_bytes())
+        copied = Path(d["ProgramArguments"][1])
+        # REPO と TRANSCRIBE_SCRIPT も配置先を向き、元の checkout に依存しない。
+        import runpy
+        module = runpy.run_path(str(copied))
+        self.assertEqual(str(module["REPO"]), d["WorkingDirectory"])
+        self.assertTrue(module["TRANSCRIBE_SCRIPT"].is_file())
+        help_run = subprocess.run(["/usr/bin/python3", str(copied), "--help"], capture_output=True)
+        self.assertEqual(help_run.returncode, 0, help_run.stderr)
+
+    def test_missing_source_keeps_existing_installation(self) -> None:
+        repo = self.fake_repo(worktree=False)
+        script = repo / "launchd" / INSTALL.name
+        self.assertEqual(self.run_sh("--yes", script=script).returncode, 0)
+        before = self.agent.read_bytes()
+        self.calls.unlink()
+        runtime = self.home / ".local/share/jarvis/meeting/scripts/meeting_auto_handoff.py"
+        old_script = runtime.read_bytes()
+        (repo / "scripts/meeting_hq_transcribe.py").unlink()
+        self.assertNotEqual(self.run_sh("--yes", script=script).returncode, 0)
+        self.assertEqual(self.agent.read_bytes(), before)
+        self.assertEqual(runtime.read_bytes(), old_script)
         self.assertFalse(self.calls.exists())
 
     def test_unknown_option_does_nothing(self) -> None:

@@ -10,6 +10,7 @@
 #   json_time  … JSON の時刻フィールド（path の * は配列／dict の全要素。最大値を採用）
 #     quiet_grace（任意）… 同じJSONの生存時刻 path が max_age_h 以内なら、成果物の上限を content_max_age_h まで延長。生存時刻が欠落・不正・未来・古い場合は元の上限を維持
 #   guide_pointer … 案内ファイル mirror が読めて、本文に points_to（正本の場所）があるか。読めない=unknown／指していない=stale
+#   meeting_installation … 会議の固定台本・plist・launchd の読み込み先を確かめる（録音処理はしない）
 # owner: 担当社員（番号＋役割）／action: 古くなったとき最初にやること（1 行）
 products:
   # 接続記録はブラウザ／MCP／Driveを混同しない。初期は表示・記録のみで自動投稿しない。
@@ -24,6 +25,11 @@ products:
     notify: false
     owner: 315 連携健全性点検
     action: "コネクタのプロフィールと対象Driveの読取を再確認"
+  - id: meeting_auto_installation
+    label: 会議録音の自動書き起こしの起動設定
+    kind: meeting_installation
+    owner: 000 大佐
+    action: "bash ~/git-repos/launchd/install_meeting_auto_launchd.sh --yes で固定台本とplistを入れ直し、scripts/meeting_auto_health.py で再点検"
   - id: notebooklm_browser_admin
     label: NotebookLMブラウザ（admin）
     kind: connection_state
