@@ -1,15 +1,65 @@
 #!/usr/bin/env python3
 """千三つ — 不動産会社への第一問い合わせ（From=estate）／返信取込／運営相談パック。
 
-使用アカウント: estate / Gmail API（token_estate.json。テンプレ YAML 参照）
-既存 admin スレッドは poll 時 payload.account=mail_admin で admin token にフォールバック。
-対外送信は UI 確認後のジョブのみ（取込時は送らない）。
+何をする物か:
+  KURASHIFT の案件（Supabase の kurashift_re_deals）1件について、第一問い合わせの文面を作り、人の確認後に Gmail で送る。
+  送った後は、そのスレッドの返信を案件へ取り込み、運営への相談文（相談パック）もまとめる。AI は呼ばない。
+  対外送信は UI 確認後のジョブのみ（取込時は送らない）。
 
+使い方（リポの checkout で。Google API と supabase の入った Python を使う）:
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --preview-deal-id <uuid>
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --send-deal-id <uuid> --to 'agent@example.com' --i-confirm-send
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --poll-replies
+  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --check                      # 設定と token の確認だけ
+  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --preview-deal-id <uuid>     # 文面を見るだけ
+  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --send-deal-id <uuid> --dry-run
+  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --send-deal-id <uuid> --to 'agent@example.com' --i-confirm-send  # ★本当に送る
+  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --poll-replies --dry-run
+  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --poll-replies               # ★返信の取込と既読付け
   ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry.py --build-ops-pack --deal-id <uuid>
+
+書き込みの有無（どれか1つを選ぶ）:
+  --check            通信も書き込みもしない
+  --preview-deal-id  案件を読んで文面を出すだけ
+  --send-deal-id     --i-confirm-send か --dry-run が無ければ何もせず終了コード 1。両方付けると --dry-run が勝つ（送らない）
+  --poll-replies     返信を案件へ書き、読んだスレッドを既読にし、添付 PDF の保存と項目の抜き出しも続ける。
+                     --deal-id で1件に絞れる。--dry-run は読むだけ
+  --build-ops-pack   ★--dry-run は効かない。相談（kurashift_consultations）を1件作り、案件に下書きを書く
+
+設定（値はリポに書かない。名前の一覧は config/personal.example.env）:
+  環境変数だけを見る物（上の source で入る）:
+  JARVIS_SUPABASE_URL・JARVIS_SUPABASE_SERVICE_ROLE_KEY
+      --check 以外で必須。無ければ、足りない名前を出して終了コード 1 で止まる
+  PERSONAL_NAME                             文面の署名（estate から送る時）。無い時は COMPANY_NAME・REPRESENTATIVE_NAME
+  INQUIRY_GROK_HANDOFF_TO／PERSONAL_EMAIL   仲介のメールが分からない案件で、調査を頼む先（前が優先）。
+      ★ほかの人が使う時は必ず入れる（どちらも無いと jarvis_kurashift_re_inquiry_channel.py の既定の宛先になる）
+  JARVIS_INQUIRY_SEND_STOP                  1 で送信を全部止める（任意）
+  JARVIS_INQUIRY_311_DISABLE                1 で送信前の点検 311 を飛ばす（任意。普段は使わない）
+  環境変数 → .env.jarvis_private の順に読む物（任意。jarvis_personal_config.py）:
+  KURASHIFT_MAIL_TOKEN_DIR                  Gmail の token の置き場（既定 このリポの 215 のマニュアルフォルダ）
+  GMAIL_ADMIN_EMAIL・GMAIL_ESTATE_EMAIL     送信記録に残す送信元。無ければ空で残す
+  文面・送信元の箱・運営の Notion の URL は config/kurashift_re_inquiry_template.yaml（KURASHIFT の画面と共用）。
+
+秘密の読み方:
+  Gmail の token は token_estate.json（主）と token_livingsupport.json（admin）。公開リポに入れない。
+  期限切れならその場で更新して使う（ファイルへは書き戻さない）。鍵・token の値は表示しない。
+  標準出力には宛先・件名・文面が出るので、公開の場所に貼らない。
+  既存 admin スレッドは poll 時 payload.account=mail_admin で admin token にフォールバック。
+
+画面（ブラウザ）:
+  使わない。Gmail API と Supabase だけなので、launchd・SSH・GitHub Actions・画面ロック中でも動く（selenium_env は
+  共用の Python 環境の名前で、Selenium は使わず、headless の切り替えも要らない）。token の再認可だけは本人の画面での
+  同意が要り、このスクリプトはしない（案内: jarvis_gmail_token_health.py）。
+
+終了コード:
+  0 最後まで動いた（送信済みで飛ばした時、--poll-replies で一部のスレッドや片方の箱を読めない時も 0。件数は failed_threads）／
+  1 Supabase の設定が無い・送信を止めた、または失敗した・案件が無い・例外・--check で不足あり／
+  2 --poll-replies で Gmail の token がどちらも無い（何も書かずに止まる）・何をするか指定が無い・引数の誤り
+  結果は標準出力の「KURASHIFT_RESULT:」の行に JSON で出る。
+
+呼び出し元: jarvis_kurashift_job_worker.py・jarvis_property_gate_511.py・朝の Mac 更新・GHA（kurashift-re-daily-inquiry）。
+  関数は jarvis_inquiry_reminder.py・jarvis_kurashift_re_deal_pdf_fetch.py なども使う
+テスト: scripts/tests/test_jarvis_kurashift_re_inquiry.py ほか（ネット・本物の token なし。送信しない）
+
+使用アカウント: estate（主） + admin（既存スレッド） / Gmail API
 """
 from __future__ import annotations
 
@@ -37,6 +87,9 @@ from googleapiclient.discovery import build
 REPO = Path(__file__).resolve().parents[1]
 MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
 TEMPLATE_PATH = REPO / "config" / "kurashift_re_inquiry_template.yaml"
+SUPABASE_ENVS = ("JARVIS_SUPABASE_URL", "JARVIS_SUPABASE_SERVICE_ROLE_KEY")
+# 物件紹介メールの取込（jarvis_kurashift_property_mail_match.py）と同じ名前。無ければ MANUAL
+TOKEN_DIR_ENV = "KURASHIFT_MAIL_TOKEN_DIR"
 GATE_311 = REPO / "scripts" / "jarvis_send_gate_311.py"
 SCOPES = [
     "https://www.googleapis.com/auth/gmail.readonly",
@@ -61,14 +114,24 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def missing_supabase_message() -> str:
+    """足りない設定の名前だけを知らせる文（値は出さない）。そろっていれば空。"""
+    missing = [name for name in SUPABASE_ENVS if not os.environ.get(name)]
+    if not missing:
+        return ""
+    return (
+        f"設定が足りません: {'・'.join(missing)}（.env.jarvis_private に書き、"
+        "set -a && source .env.jarvis_private && set +a をしてから動かしてください）"
+    )
+
+
 def sb_client() -> Any:
-    url = os.environ.get("JARVIS_SUPABASE_URL")
-    key = os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY")
-    if not url or not key:
-        raise SystemExit("JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY が必要です")
+    problem = missing_supabase_message()
+    if problem:
+        raise SystemExit(problem)
     from supabase import create_client
 
-    return create_client(url, key)
+    return create_client(*(os.environ[name] for name in SUPABASE_ENVS))
 
 
 def load_template() -> dict[str, Any]:
@@ -183,15 +246,68 @@ def _token_name_for_account(account: str) -> str:
     return str(tmpl.get("from_token") or ESTATE_TOKEN)
 
 
+def token_dir() -> Path:
+    from jarvis_personal_config import personal_value
+
+    try:
+        raw = personal_value(TOKEN_DIR_ENV).strip()
+    except ValueError:  # 設定ファイルの引用符が崩れている時は環境変数だけ見る
+        raw = (os.environ.get(TOKEN_DIR_ENV) or "").strip()
+    return Path(raw).expanduser() if raw else MANUAL
+
+
 def gmail_for_account(account: str):
     token_name = _token_name_for_account(account)
-    path = MANUAL / token_name
+    path = token_dir() / token_name
     if not path.is_file():
-        raise FileNotFoundError(path)
+        raise FileNotFoundError(f"Gmail の token が無い: {token_name}（置き場は {TOKEN_DIR_ENV} で変えられる）")
     creds = Credentials.from_authorized_user_file(str(path), SCOPES)
     if creds.expired and creds.refresh_token:
         creds.refresh(Request())
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
+
+
+def _token_problem(name: str) -> str:
+    try:
+        data = json.loads((token_dir() / name).read_text(encoding="utf-8"))
+        # Credentials.from_authorized_user_file が求める項目
+        lacking = [k for k in ("refresh_token", "client_id", "client_secret") if not data.get(k)]
+    except FileNotFoundError:
+        return f"が無い（置き場は {TOKEN_DIR_ENV} で変えられる）"
+    except (OSError, ValueError, AttributeError):
+        return "を読めない"
+    return f"に {'・'.join(lacking)} が無い（再認可が要る）" if lacking else ""
+
+
+def check() -> int:
+    """設定と token のファイルだけを見る（通信・書き込みなし。値は出さない）。"""
+    ok = True
+    problem = missing_supabase_message()
+    if problem:
+        ok = False
+        print(f"NG Supabase: {problem}")
+    else:
+        print("OK Supabase: 設定あり（つながるかは実行時に分かる）")
+    for name in (ESTATE_TOKEN, ADMIN_TOKEN):
+        problem = _token_problem(name)
+        if problem:
+            ok = False
+            print(f"NG token: {name} {problem}")
+        else:
+            print(f"OK token: {name}（有効かどうかは実行時に分かる）")
+
+    def any_env(*names: str) -> bool:
+        return any((os.environ.get(n) or "").strip() for n in names)
+
+    if any_env("PERSONAL_NAME", "COMPANY_NAME", "REPRESENTATIVE_NAME"):
+        print("OK 署名: 設定あり")
+    else:
+        print("-- 署名: 無い（文面の署名が空になる。PERSONAL_NAME で入れる）")
+    if any_env("INQUIRY_GROK_HANDOFF_TO", "PERSONAL_EMAIL"):
+        print("OK 調査を頼む先: 設定あり")
+    else:
+        print("-- 調査を頼む先: 無い（既定の宛先になる。ほかの人が使う時は INQUIRY_GROK_HANDOFF_TO を必ず入れる）")
+    return 0 if ok else 1
 
 
 def default_from_account() -> str:
@@ -1143,25 +1259,28 @@ def build_ops_pack(sb: Any, deal_id: str) -> dict[str, Any]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--preview-deal-id", default="")
-    ap.add_argument("--send-deal-id", default="")
-    ap.add_argument("--to", default="")
-    ap.add_argument("--subject", default="")
-    ap.add_argument("--body", default="")
-    ap.add_argument("--i-confirm-send", action="store_true")
+    ap = argparse.ArgumentParser(description="第一問い合わせ・返信取込・運営相談パック（詳しい使い方はファイル先頭の説明）")
+    ap.add_argument("--check", action="store_true", help="設定と token の確認だけ（通信・書き込みなし）")
+    ap.add_argument("--preview-deal-id", default="", help="この案件の文面を出すだけ")
+    ap.add_argument("--send-deal-id", default="", help="この案件の第一問い合わせを送る（--i-confirm-send か --dry-run が要る）")
+    ap.add_argument("--to", default="", help="宛先（省略時は案件から決める）")
+    ap.add_argument("--subject", default="", help="件名（省略時はひな形）")
+    ap.add_argument("--body", default="", help="本文（省略時はひな形）")
+    ap.add_argument("--i-confirm-send", action="store_true", help="人の確認が済んだ印。付けると本当に送る")
     ap.add_argument("--handoff", action="store_true", help="Grok 依頼メール（awaiting_grok）")
     ap.add_argument(
         "--inquiry-channel",
         default="",
         help="agent_email | grok_handoff（省略時は自動判定）",
     )
-    ap.add_argument("--poll-replies", action="store_true")
+    ap.add_argument("--poll-replies", action="store_true", help="返信を案件へ取り込み、既読にする")
     ap.add_argument("--deal-id", default="", help="poll/pack の対象絞り込み")
-    ap.add_argument("--build-ops-pack", action="store_true")
-    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--build-ops-pack", action="store_true", help="運営相談を1件作る（--dry-run は効かない）")
+    ap.add_argument("--dry-run", action="store_true", help="送信・返信取込を読むだけにする")
     ap.add_argument("--force", action="store_true", help="強制送信（awaiting_grok からの送信等）")
     args = ap.parse_args()
+    if args.check:
+        return check()
     sb = sb_client()
 
     if args.preview_deal_id:
@@ -1188,8 +1307,16 @@ def main() -> int:
             inquiry_channel=args.inquiry_channel or None,
             force=args.force,
         )
+        if not args.i_confirm_send and not args.dry_run and not r.get("ok"):
+            print(f"送っていません: {r.get('error')}", file=sys.stderr)
         return 0 if r.get("ok") else 1
     if args.poll_replies:
+        if not any((token_dir() / name).is_file() for name in (ESTATE_TOKEN, ADMIN_TOKEN)):
+            print(
+                "Gmail の token がどちらも無いので止めました（何も書いていません）。--check で足りない物を確かめてください",
+                file=sys.stderr,
+            )
+            return 2
         r = poll_replies(sb, deal_id=args.deal_id or None, dry_run=args.dry_run)
         return 0 if r.get("ok") else 1
     if args.build_ops_pack:
