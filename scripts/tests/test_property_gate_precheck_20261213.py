@@ -66,9 +66,9 @@ class FormReceiptTest(unittest.TestCase):
             nl.is_own_form_receipt("Re: 物件の件", "お問い合わせありがとうございます。下記の物件はいかがでしょうか。\n価格：980万円")
         )
 
-    def test_import_and_117_filter_unchanged(self) -> None:
-        # 取込と 117 の候補が使う not_listing_reason には入れていない（今のまま）
-        self.assertEqual(nl.not_listing_reason("[ 0000 ] お問い合せありがとうございました", RECEIPT_MAIL), "")
+    def test_import_and_117_also_filter_receipts(self) -> None:
+        # アイテム749: 取込と117の共通判定も受付控えを外す
+        self.assertEqual(nl.not_listing_reason("[ 0000 ] お問い合せありがとうございました", RECEIPT_MAIL), "own_form_receipt")
 
 
 class ParseTest(unittest.TestCase):
