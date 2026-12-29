@@ -9,6 +9,10 @@ store: kamiooya|personal, ai_navi: false}}} (store: where push sends it); JSON i
 also valid YAML and needs no dependencies. Ordinary YAML requires PyYAML.
 Additional commands: precheck [--limit 5], save-summary --video-id ID --file JSON,
 search WORD... [--source NAME] [--json], export-md [--source NAME].
+backfill-dates [--limit 20] fills missing published_date from video metadata
+(manual only, never run by precheck). timed-caption --video-id ID prints the
+caption with [mm:ss] marks (only for captions fetched since times are kept).
+save-summary refuses to replace an existing summary without --replace.
 precheck exits 0 only for an eligible weekly spare-usage window with work;
 its local precheck-state.json explains closed windows. It never invokes AI.
 YT_KNOWLEDGE_CLAUDE_MAX_USED / YT_KNOWLEDGE_CODEX_MAX_USED default to 95 / 90.
@@ -65,7 +69,7 @@ def connect(root):
             source TEXT PRIMARY KEY, listed_on TEXT, last_error TEXT);
     """)
     # Additive migration preserves phase-0 metadata and caption progress.
-    for column in ("summary_meta", "caption_text"):
+    for column in ("summary_meta", "caption_text", "caption_segments", "date_checked_at"):
         if column not in {r[1] for r in db.execute("PRAGMA table_info(videos)")}:
             db.execute("ALTER TABLE videos ADD COLUMN " + column + " TEXT")
     if "list_position" not in {r[1] for r in db.execute("PRAGMA table_info(video_sources)")}:
@@ -195,10 +199,18 @@ def refresh_lists(db, root, deadline):
     return result
 
 
-def plain_caption(raw, fmt):
+def vtt_ms(stamp):
+    seconds = 0.0
+    for part in stamp.replace(",", ".").split(":"):
+        seconds = seconds * 60 + float(part)
+    return int(round(seconds * 1000))
+
+
+def caption_segments(raw, fmt):
+    """[[start_ms, line], ...]; start_ms is None when the source gives no time."""
     if fmt == "json3":
         data = json.loads(raw)
-        chunks = ["".join(s.get("utf8", "") for s in e.get("segs", []))
+        chunks = [(e.get("tStartMs"), "".join(s.get("utf8", "") for s in e.get("segs", [])))
                   for e in data.get("events", [])]
     else:
         chunks = []
@@ -207,14 +219,48 @@ def plain_caption(raw, fmt):
             # Ignore VTT headers, metadata, NOTE and STYLE blocks.
             timing = next((i for i, line in enumerate(lines) if "-->" in line), None)
             if timing is not None:
-                chunks.append("\n".join(lines[timing + 1:]))
+                stamp = re.match(r"\s*((?:\d+:)?\d+:\d+[.,]\d+)", lines[timing])
+                chunks.append((vtt_ms(stamp.group(1)) if stamp else None, "\n".join(lines[timing + 1:])))
     result = []
-    for chunk in chunks:
+    for start, chunk in chunks:
         for line in chunk.splitlines():
             line = html.unescape(re.sub(r"<[^>]*>", "", line)).strip()
-            if line and (not result or result[-1] != line):
-                result.append(line)
-    return "\n".join(result) + ("\n" if result else "")
+            if line and (not result or result[-1][1] != line):
+                result.append([start, line])
+    return result
+
+
+def joined(segments):
+    return "\n".join(line for _, line in segments) + ("\n" if segments else "")
+
+
+def plain_caption(raw, fmt):
+    return joined(caption_segments(raw, fmt))
+
+
+def clock(ms):
+    seconds = int(ms // 1000)
+    hours, minutes, seconds = seconds // 3600, seconds // 60 % 60, seconds % 60
+    return "{}:{:02d}:{:02d}".format(hours, minutes, seconds) if hours else "{:02d}:{:02d}".format(minutes, seconds)
+
+
+def segment_at(segments, offset):
+    """Start time of the line holding the character offset of the joined text."""
+    end = 0
+    for start, line in segments:
+        end += len(line) + 1
+        if offset < end:
+            return start
+    return None
+
+
+def timed_caption(db, video_id):
+    row = db.execute("SELECT url,caption_segments FROM videos WHERE video_id=?", (video_id,)).fetchone()
+    if row is None or not row["caption_segments"]:
+        raise ValueError("No timed caption for this video (fetched before times were kept, or not available)")
+    lines = ["[{}] {}".format(clock(start), line) if start is not None else line
+             for start, line in json.loads(row["caption_segments"])]
+    return "# " + row["url"] + "\n" + "\n".join(lines)
 
 
 def select_caption(info):
@@ -303,7 +349,8 @@ def captions(db, root, source, limit, interval, deadline=None):
                 files = [p for p in files if p.suffix in (".json3", ".vtt")]
                 if not files:
                     raise RuntimeError("Advertised caption was not downloaded")
-                text = plain_caption(files[0].read_text(encoding="utf-8"), files[0].suffix[1:])
+                segments = caption_segments(files[0].read_text(encoding="utf-8"), files[0].suffix[1:])
+                text = joined(segments)
                 if not text.strip():
                     raise RuntimeError("Caption download contained no text")
                 destination = target / (vid + ".txt")
@@ -312,8 +359,9 @@ def captions(db, root, source, limit, interval, deadline=None):
                 staging.replace(destination)
             with db:
                 db.execute("""UPDATE videos SET caption_status='available',caption_path=?,
-                    caption_kind=?,caption_language=?,caption_text=?,last_error=NULL,caption_checked_at=?
-                    WHERE video_id=?""", ("captions/" + vid + ".txt", kind, language, text, now(), vid))
+                    caption_kind=?,caption_language=?,caption_text=?,caption_segments=?,last_error=NULL,
+                    caption_checked_at=? WHERE video_id=?""", ("captions/" + vid + ".txt", kind, language, text,
+                    json.dumps(segments, ensure_ascii=False), now(), vid))
             counts["available"] += 1
         except (RuntimeError, subprocess.TimeoutExpired, ValueError, OSError) as exc:
             message = str(exc)
@@ -327,6 +375,52 @@ def captions(db, root, source, limit, interval, deadline=None):
             if isinstance(exc, subprocess.TimeoutExpired) and deadline is not None:
                 counts["stopped_time_budget"] = True
                 break
+    return counts
+
+
+def backfill_dates(db, source=None, limit=20, interval=4, max_errors=3):
+    """Fill only missing published_date; nothing else about the video changes.
+
+    Runs without the writer lock so the hourly precheck is never skipped; each
+    write is one conditional UPDATE. Stops on rate limiting or repeated errors.
+    """
+    where, params = "v.published_date IS NULL", []
+    if source is not None:
+        where += " AND EXISTS(SELECT 1 FROM video_sources s WHERE s.video_id=v.video_id AND s.source=?)"
+        params.append(source)
+    rows = db.execute("SELECT v.video_id,v.url FROM videos v WHERE " + where +
+                      " ORDER BY v.date_checked_at IS NOT NULL, v.date_checked_at, v.rowid LIMIT ?",
+                      params + [limit]).fetchall()
+    counts = {"attempted": 0, "filled": 0, "no_date": 0, "error": 0}
+    streak = 0
+    for index, row in enumerate(rows):
+        if index:
+            time.sleep(interval)
+        counts["attempted"] += 1
+        vid, date, message = row["video_id"], None, None
+        try:
+            info = json.loads(ytdlp("--skip-download", "--no-playlist", "--ignore-no-formats-error",
+                                    "--dump-single-json", row["url"], timeout=90))
+            date = str(info.get("upload_date") or "")
+            date = date if re.fullmatch(r"\d{8}", date) else None
+            streak = 0
+        except (RuntimeError, subprocess.TimeoutExpired, ValueError, OSError) as exc:
+            message = str(exc)
+            streak += 1
+        with db:
+            # An unknown date stays empty; the check time only moves it to the back of the queue.
+            db.execute("UPDATE videos SET published_date=coalesce(published_date,?),date_checked_at=? "
+                       "WHERE video_id=?", (date, now(), vid))
+        counts["error" if message else "filled" if date else "no_date"] += 1
+        if message:
+            print("Metadata error for " + vid, file=sys.stderr)
+            if "429" in message or "Too Many Requests" in message:
+                counts["stopped_rate_limit"] = True
+                break
+        if streak >= max_errors:
+            counts["stopped_errors"] = True
+            break
+    counts["remaining"] = db.execute("SELECT count(*) FROM videos v WHERE " + where, params).fetchone()[0]
     return counts
 
 
@@ -373,7 +467,7 @@ def precheck(db, root, limit=5, refresh=False):
     return state
 
 
-def save_summary(db, video_id, payload):
+def save_summary(db, video_id, payload, replace=False):
     if not isinstance(payload, dict):
         raise ValueError("Summary JSON must be an object")
     summary = payload.get("summary")
@@ -386,15 +480,26 @@ def save_summary(db, video_id, payload):
     if not isinstance(numbers, list) or not all(isinstance(n, dict) and isinstance(n.get("claim"), str)
             and n["claim"].strip() and isinstance(n.get("context"), str) and n["context"].strip() for n in numbers):
         raise ValueError("key_numbers must be a list of {claim: string, context: string}")
+    for number in numbers:
+        start = number.get("start_sec")
+        if start is not None and (type(start) not in (int, float) or not math.isfinite(start) or start < 0):
+            raise ValueError("start_sec must be a nonnegative number (omit it when the time is unknown)")
     if not isinstance(payload.get("model"), str) or not payload["model"].strip():
         raise ValueError("model must be a nonempty string")
-    row = db.execute("SELECT caption_status FROM videos WHERE video_id=?", (video_id,)).fetchone()
+    row = db.execute("SELECT caption_status,summary,duration FROM videos WHERE video_id=?", (video_id,)).fetchone()
     if row is None or row["caption_status"] != "available":
         raise ValueError("Unknown video or caption not available")
+    if row["summary"] is not None and not replace:
+        raise ValueError("Summary already saved; pass --replace to overwrite it")
+    if row["duration"] and any((n.get("start_sec") or 0) > row["duration"] for n in numbers):
+        raise ValueError("start_sec is beyond the video duration")
     metadata = {"tags": tags, "key_numbers": numbers, "model": payload["model"], "saved_at": now()}
     with db:
-        db.execute("UPDATE videos SET summary=?,summary_meta=? WHERE video_id=?",
-                   (summary.strip(), json.dumps(metadata, ensure_ascii=False), video_id))
+        saved = db.execute("UPDATE videos SET summary=?,summary_meta=? WHERE video_id=?"
+                           + ("" if replace else " AND summary IS NULL"),
+                           (summary.strip(), json.dumps(metadata, ensure_ascii=False), video_id)).rowcount
+    if not saved:
+        raise ValueError("Summary already saved; pass --replace to overwrite it")
     return {"video_id": video_id, "saved": True}
 
 
@@ -448,7 +553,12 @@ def search(db, root, terms, source=None, limit=20):
         hits = [text.casefold().find(term.casefold()) for term in terms]
         offset = next((hit for hit in hits if hit >= 0), None)
         snippet = text[max(0, offset - 70):offset + 150] if offset is not None else ""
-        results.append({"video_id": row["video_id"], "title": row["title"], "published_date": row["published_date"],
+        start = None
+        if offset is not None and row["caption_segments"]:
+            start = segment_at(json.loads(row["caption_segments"]), offset)
+        results.append({**({} if start is None else {
+                            "time": clock(start), "time_url": row["url"] + "&t=" + str(int(start // 1000)) + "s"}),
+                        "video_id": row["video_id"], "title": row["title"], "published_date": row["published_date"],
                         "url": row["url"], "summary_head": (row["summary"] or "")[:180], "caption_context": snippet})
     return {"backend": backend, "count": len(results), "results": results}
 
@@ -506,9 +616,16 @@ def main():
             p.add_argument("--interval", type=float, default=4)
     p = sub.add_parser("precheck")
     p.add_argument("--limit", type=int, default=5)
-    p = sub.add_parser("save-summary", help="key_numbers entries: {claim: string, context: string}")
+    p = sub.add_parser("backfill-dates", help="fill missing published_date only")
+    p.add_argument("--source")
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--interval", type=float, default=4)
+    p = sub.add_parser("timed-caption", help="caption with [mm:ss] marks")
+    p.add_argument("--video-id", required=True)
+    p = sub.add_parser("save-summary", help="key_numbers entries: {claim, context, start_sec (optional)}")
     p.add_argument("--video-id", required=True)
     p.add_argument("--file", required=True)
+    p.add_argument("--replace", action="store_true", help="overwrite an existing summary")
     p = sub.add_parser("search")
     p.add_argument("terms", nargs="+")
     p.add_argument("--source")
@@ -528,7 +645,8 @@ def main():
     root.mkdir(parents=True, exist_ok=True)
     # A single writer prevents parallel runs from processing the same batch.
     with (root / ".lock").open("a") as lock:
-        if args.command != "stats" and args.command != "next-batch":
+        # backfill-dates runs long and only fills empty cells, so it must not block precheck.
+        if args.command not in ("stats", "next-batch", "timed-caption", "backfill-dates"):
             try:
                 acquire_lock(lock, 0 if args.command == "precheck" else LOCK_WAIT_SECONDS)
             except BlockingIOError:
@@ -561,12 +679,18 @@ def main():
                                      else remote_store.push(db, remote, channels, full=args.full))
                 result["ok"] = all(item.get("ok", True) for item in result.values())
             elif args.command == "save-summary":
-                result = save_summary(db, args.video_id, json.loads(Path(args.file).read_text(encoding="utf-8")))
+                result = save_summary(db, args.video_id, json.loads(Path(args.file).read_text(encoding="utf-8")),
+                                      replace=args.replace)
+            elif args.command == "backfill-dates":
+                result = backfill_dates(db, args.source, args.limit, args.interval)
+            elif args.command == "timed-caption":
+                print(timed_caption(db, args.video_id))
+                return 0
             elif args.command == "search":
                 result = search(db, root, args.terms, args.source, args.limit)
                 if not args.json:
                     for item in result["results"]:
-                        print("{} | {}\n{}\n{}\n{}\n".format(item["title"], item["published_date"] or "未確認", item["url"], item["summary_head"], item["caption_context"]))
+                        print("{} | {}\n{}\n{}\n{}\n".format(item["title"], item["published_date"] or "未確認", item.get("time_url", item["url"]), item["summary_head"], item["caption_context"]))
                     print(str(result["count"]) + " results (" + result["backend"] + ")")
                     return 0
             elif args.command == "export-md":
@@ -580,7 +704,9 @@ def main():
                 elif args.command == "captions":
                     result = captions(db, root, args.source, args.limit, args.interval)
                 else:
-                    result = [dict(row) for row in pending(db, args.source, args.limit, True)]
+                    # Times are read with timed-caption; keep them out of the already large batch.
+                    result = [{k: row[k] for k in row.keys() if k != "caption_segments"}
+                              for row in pending(db, args.source, args.limit, True)]
             print(json.dumps(result, ensure_ascii=False, indent=2))
             if args.command == "precheck":
                 return 0 if result["open"] else 1
