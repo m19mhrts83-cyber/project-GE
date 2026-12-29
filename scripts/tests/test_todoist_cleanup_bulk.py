@@ -106,6 +106,8 @@ class CleanupBulkTests(unittest.TestCase):
             @staticmethod
             def todoist(path, method="GET", body=None):
                 calls.append((method, path, body))
+                if path.startswith("comments?"):
+                    return {"results": []}
                 if method == "GET":
                     return {"labels": ["スター起票", "AIへ"], "description": "要件：y"}
                 return {}
@@ -127,7 +129,8 @@ class CleanupBulkTests(unittest.TestCase):
             calls.clear()
             # やめる（close_only）は削除せず完了
             self.assertEqual(b.apply_one({"target_id": "9", "action": "drop", "payload": {"close_only": True}}, dry=False), "ok")
-            self.assertEqual(calls, [("POST", "tasks/9/close", None)])
+            self.assertEqual([(m, p.split("?")[0]) for m, p, _ in calls],
+                             [("GET", "comments"), ("POST", "comments"), ("POST", "tasks/9/close")])
             self.assertFalse(any(c[0] == "DELETE" for c in calls))
         finally:
             b._io = orig
@@ -140,6 +143,8 @@ class CleanupBulkTests(unittest.TestCase):
             @staticmethod
             def todoist(path, method="GET", body=None):
                 calls.append((method, path))
+                if path.startswith("comments?"):
+                    return {"results": []}
                 return {"results": kids} if method == "GET" else {}
 
         orig = b._io
@@ -151,6 +156,53 @@ class CleanupBulkTests(unittest.TestCase):
             kids.clear()
             self.assertEqual(b.apply_one(row, dry=False), "ok")
             self.assertIn(("POST", "tasks/9/close"), calls)
+        finally:
+            b._io = orig
+
+    def test_owner_answer_comment_then_close_without_duplicate(self):
+        comments, calls, fail = [], [], {"post": True}
+
+        class Fake:
+            @staticmethod
+            def permalink(channel, ts):
+                return f"https://example.slack.com/archives/{channel}/p{ts.replace('.', '')}"
+
+            @staticmethod
+            def todoist(path, method="GET", body=None):
+                calls.append((method, path.split("?")[0]))
+                if path.startswith("comments?"):
+                    return {"results": list(comments), "next_cursor": None}
+                if path == "comments":
+                    if fail["post"]:
+                        raise OSError("down")
+                    comments.append({"content": body["content"]})
+                return {}
+
+        row = {"id": 2936, "target_id": "9", "action": "close", "decided_at": "2026-12-29T23:15:00+00:00",
+               "payload": {"origin": "318_watch", "bulk": True, "ask_id": "wa-0000000000000001",
+                           "ref": "slack:T0AAA:D0BBB::1797990046.573099"}}
+        orig = b._io
+        b._io = lambda: Fake
+        try:
+            self.assertTrue(b.apply_one(row, dry=False).startswith("failed"))  # 書けなければ閉じない
+            self.assertNotIn(("POST", "tasks/9/close"), calls)
+            fail["post"] = False
+            self.assertEqual(b.apply_one(row, dry=False), "ok")
+            self.assertLess(calls.index(("POST", "comments")), calls.index(("POST", "tasks/9/close")))
+            self.assertEqual(comments[0]["content"], "【完了】本人回答（済み）・2026-12-30 08:15 JST・参照 wa-0000000000000001 "
+                             "https://example.slack.com/archives/D0BBB/p1797990046573099")
+            self.assertEqual(b.apply_one(row, dry=False), "ok")  # 閉じるのに失敗した後のやり直し
+            self.assertEqual(len(comments), 1)
+            # /313/bulk の「やめる」は owner_decisions の番号で
+            b.apply_one({"id": 2940, "target_id": "9", "action": "drop", "decided_at": "2026-12-30T01:00:00+00:00",
+                         "payload": {"origin": "318", "bulk": True, "close_only": True}}, dry=False)
+            self.assertEqual(comments[1]["content"], "【完了】本人回答（やめる）・2026-12-30 10:00 JST・参照 owner_decisions #2940")
+            # 317 と 318 はこの1行を人のコメントとして扱わない
+            import jarvis_todoist_318_triage as tr
+            import jarvis_todoist_webhook_handle as hook
+
+            self.assertTrue(hook.is_agent_comment(comments[0]["content"]))
+            self.assertTrue(tr._ignored_comment(comments[0]))
         finally:
             b._io = orig
 

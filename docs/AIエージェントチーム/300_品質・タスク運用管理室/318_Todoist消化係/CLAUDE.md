@@ -6,6 +6,14 @@
 
 > **2026-12-17 番号返信に戻す**: 318 の DM は承認リンクを載せず、`→ 番号か言葉で返信（音声でOK）` と問いID（wa-…）を残す。`watch_send.py replies`／`answer` → `watch_ask_picks` の取り込みは継続。作成済みの未送信カードも送信時にリンクを外す。署名鍵は不要。共通 watch_ask 部品と他ボットは変更しない。
 
+> **2026-12-29 「同時3件」の枠の中だけで動く（大佐決定・アイテム759）**: Todoist の取り回しは寿限無に一任。ラベル `同時3件` を付け外しするのは寿限無だけ（318 は読むだけ）。この決定より前の下の記述（「全件から拾う」「先に閉じる」「A を閉じる」）は、ここが上書きする。
+> - 枠の中の未完了タスクだけ: ① 拾う（候補・古い物の拾い・①の材料）② 【318】コメント ③ DM で聞く（送る直前にも枠を確かめる）④ 今週の9件への受け渡しと /313/bulk の一覧 ⑤ 金曜の片付け。判定は `jarvis_todoist_318_slot.in_slot` の1つ。
+> - 枠の外の物は `history.json` を消さない。枠に入ったら続きから扱う。松野さんが答えた物の取り込みは枠の外でも今までどおり。
+> - ラベルが1件も無ければ「枠0件」で正常終了（全件には戻さない）。Todoist の読取失敗は今までどおり失敗。`退避_20261229` は `同時3件` が無ければ対象外。
+> - 枠の外で締切（deadline）が3日以内・超過の物と、繰り返しで次の期日が3日以内の物は、触らずに寿限無へ1日1通で知らせる（同じ締切は1回・繰り返しは7日に1回・0件は送らない）。318 は `slot_notice.json` を置くだけで、送るのは `jarvis_todoist_318_watch_send.py send`。
+> - 根拠による自動の close はしない。「【完了確認待ち】」＋根拠のコメントを1回書き、閉じるのは寿限無。松野さん本人の「済み／やめる」は今までどおり反映し、閉じる前に `【完了】本人回答（済み|やめる）・日時 JST・参照 …` を1行書く（書けなければ閉じずに次の回）。
+> - 設定は `config/todoist_318_slot.yaml` の【差し替え】だけ。`enabled: false` で枠の絞り込みを戻せる（退避ラベルは除いたまま）。壊れた設定では動かさず失敗にする。
+
 **作業を始めたら、まず [`PROGRESS.md`](./PROGRESS.md) を読む**（どの Phase まで出来ているか・持ち越しがここにある）。
 
 Todoist の未完了タスクを優先順に拾い、前回から変わっていない件は飛ばし、①AIのみ／②松野さんの判断／③本人操作に仕分ける。
@@ -40,6 +48,7 @@ Phase 3 準備として【318】コメント（`--write-comments`）と 10:30 �
   - 変数 `TODOIST_318_STOP`・`TODOIST_318_SKIP_313`・`TODOIST_318_RUN_FLAGS` … 停止スイッチ・313 分だけ止める・runner に渡す印（`--publish --send-slack --write-comments --execute-auto`）。相手が有効にするものを選ぶ
   - 設定 `config/todoist_318_watch_ask.yaml` の【差し替え】行: `enabled`・`transport`・`sender_bot`（送る Orca ボット名）・`bot_code`・`dm_user`（DM の宛先 Slack ID）・`token_env`・`per_day`・`max_pending`・`hold_after_days`・`item_no`・`agent_label`
   - 設定 `config/todoist_318_criteria.yaml` … 採用済み基準（②にする印・①の作業範囲 `work_scope`）。相手の判断で貯め直す（`decision_id` は松野さんの判断なので引き継がない）
+  - 設定 `config/todoist_318_slot.yaml` の【差し替え】行: `enabled`・`slot_label`（枠のラベル名）・`retreat_label`（退避ラベル名）・`auto_close`・`notice.enabled`・`notice.to`（知らせを送る Slack スレッド）・`notice.mention`（宛先）・`notice.deadline_within_days`・`notice.recurring_within_days`・`notice.recurring_repeat_days`
   - 設定 `config/todoist_313_weekly.yaml` … 313 の週の整理の基準（保留語・ボット名の正規表現）。318 の runner が呼ぶ
   - 時刻 … 毎朝 10:30（`launchd/com.matsunoma.jarvis.todoist-318.plist.template`）。相手の生活時間で変える
   - 送り方 … `transport: orca_bot` は相手の Orca ボットの定時が要る。無ければ `slack_api`（`im:write`・`im:history` が要る）
@@ -229,6 +238,7 @@ orca automations create --bot "300品質・タスク_ラス隊長" --name "318 �
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-29 | 大佐決定（アイテム759）: 318 は「同時3件」ラベルの枠の中だけで動く／枠の外の締切・繰り返しは寿限無へ1日1通の知らせ／根拠による自動 close をやめて「【完了確認待ち】」コメントに／本人の「済み・やめる」は閉じる前に「【完了】本人回答…」を1行。設定 `config/todoist_318_slot.yaml`。テスト `scripts/tests/test_todoist_318_slot.py` |
 | 2026-12-26 | 314 週次レビュー: 「318 答え待ちDMの送信」の事前チェックが、返事待ちが1件でも残ると10分おきに毎回 AI を起こしていた（6日で100回）。返事を読みに行くのは前回から `reply_check_min_hours`（12時間）以上あいた時だけに。送る問いがある時は今までどおりすぐ送る。1日 18回 → 2回前後の見込み |
 | 2026-12-24 | 成果物の印: 印なしは依頼時に1件ずつ聞かず、翌朝の 318 の DM（②の知らせ）にまとめて1回で聞く方針へ。答えが来るまで印なしのまま進め必須とはみなさない。DM に載せる実装は次の段（今回はコード変更なし） |
 | 2026-12-21 | 松野さんの答え（U2・U3・U6・U7 すべて A・owner_decisions 2936〜2939）: 設計中→運用確認／#consult は件数1行（答えは DM が主）／n13〜n15 を正式な工程に・30日動きなし一覧は大佐の水・土の点検で使う／① の材料はラス隊長の Orca 定時で処理（入口 `jarvis_todoist_318_work.py check`・登録は大佐）（§6c） |

@@ -6,6 +6,8 @@
 社員フォルダ: docs/AIエージェントチーム/300_品質・タスク運用管理室/318_Todoist消化係/
 
 守ること（コードで縛る）:
+- 扱うのは「同時3件」の枠の中だけ（config/todoist_318_slot.yaml・jarvis_todoist_318_slot.in_slot）。
+  枠の外は拾わない・コメントしない・DM で聞かない・/313/bulk と週次に載せない。本人の答えの取り込みは枠に関係なく動く
 - Todoist の読取は GET だけ（TodoistReader に書き込みの口が無い）。完了・削除・期限変更の口はどこにも作らない
 - Todoist への書き込みは【318】コメントの追記だけ（jarvis_todoist_318_comment.py・--write-comments の時だけ・既定オフ）
 - Slack・/313/bulk・週次へは --send-slack／--publish の時だけ（既定は案の保存）
@@ -58,6 +60,7 @@ import jarvis_todoist_morning_slot as ms  # noqa: E402  （Phase 3 準備: 10:30
 import jarvis_todoist_318_work as wk  # noqa: E402  （①自律実行 2-1・2-2。--execute-auto の時だけ）
 import jarvis_todoist_318_done as dn  # noqa: E402  （済み検出: 根拠つきの「済みらしい」印と大佐向けの一覧）
 import jarvis_todoist_318_watch_ask as wa  # noqa: E402  （答え待ちを1日3件ずつ番号選択 DM で聞く・読み戻しの直し）
+import jarvis_todoist_318_slot as sl  # noqa: E402  （「同時3件」の枠の判定・枠の外の知らせ）
 from jarvis_todoist_mark import AI_MARK, REQUESTED_MARK, strip_mark  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
@@ -79,7 +82,7 @@ DEADLINE_SOON_DAYS = 3
 OWN_COMMENT_PREFIX = "【318】"  # 自分のコメントは変化に数えない（Phase 3 の循環防止）
 # 317 の受領の返し（元のコメントを引用するだけで新しい情報が無い）も変化に数えない。
 # これを数えると、コメントが付くたびに 317 の返しでもう一度「変化あり」になる（2026-11-23 実データで確認）
-ACK_COMMENT_PREFIXES = ("【AIチーム】見たよ",)
+ACK_COMMENT_PREFIXES = ("【AIチーム】見たよ", "【完了】本人回答")  # 後ろは閉じる前の記録（reflect が書く）
 WINDOW_313 = ((10, 15), (11, 30))  # 313 0.5（毎朝 10:30 ごろ）と重ねない時間帯
 API_BASE = "https://api.todoist.com/api/v1"
 
@@ -731,7 +734,7 @@ def dependency_sig(t: dict, children: dict[str, list[str]]) -> str:
 
 def _ignored_comment(c: dict) -> bool:
     body = str(c.get("content") or "").lstrip()
-    return body.startswith(OWN_COMMENT_PREFIX) or body.startswith(ACK_COMMENT_PREFIXES)
+    return body.startswith(OWN_COMMENT_PREFIX) or body.startswith(ACK_COMMENT_PREFIXES) or sl.is_done_wait(body)
 
 
 def note_count_of(t: dict) -> str:
@@ -746,6 +749,7 @@ def snapshot(
     owner_answer: str,
     *,
     comments_hash: str = "",
+    ignore_labels: set[str] | frozenset[str] = frozenset(),
 ) -> dict[str, str]:
     """比べる項目ごとのハッシュ。題そのものは残さない。
 
@@ -761,7 +765,7 @@ def snapshot(
         "content": _h(t.get("content") or "", t.get("description") or ""),
         "due": _h(du.get("date") or "", du.get("is_recurring") or "", (t.get("deadline") or {}).get("date") or ""),
         "priority": str(t.get("priority") or ""),
-        "labels": _h(",".join(sorted(str(x) for x in (t.get("labels") or [])))),
+        "labels": _h(",".join(sorted(str(x) for x in (t.get("labels") or []) if str(x) not in ignore_labels))),
         "comments": c_hash,
         "note_count": note_count_of(t),
         "owner_answer": _h(owner_answer),
@@ -938,6 +942,7 @@ class RunOptions:
     watch_ask_send: bool = False  # 手動の回でも DM を送る（試し送り1回だけ。定時の回は --send-slack で送る）
     watch_cfg_path: Path | None = None  # config/todoist_318_watch_ask.yaml（テストで差し替え）
     watch_deps: Any = None  # wa.Deps（テストで差し替え。None なら本物の口）
+    slot_cfg_path: Path | None = None  # config/todoist_318_slot.yaml（テストで差し替え）
 
 
 def new_run_id(now: datetime) -> str:
@@ -955,6 +960,8 @@ def build_report_draft(run: dict[str, Any]) -> str:
         f"仕分け ①{c['cat1']} ②{c['cat2']} ③{c['cat3']}（大規模 {c['large']}）／回答取込 {c['answered']}件",
         f"/313/bulk 待ち {c['queued']}件（313で質問中 {c['asked_313']}）／週次へ {c['handoff']}件",
     ]
+    if run.get("slot"):
+        lines.append(ho.slot_report_line(run["slot"]))
     if run.get("colonel_stale"):
         lines.append(ho.stale_report_line(run["colonel_stale"]))
     if (run.get("flags") or {}).get("execute_auto"):
@@ -1067,6 +1074,8 @@ def execute(
     reader: Reader | None = None
     hist_tasks: dict[str, Any] = {}
     active_by_id: dict[str, dict] = {}
+    slot_by_id: dict[str, dict] = {}  # 枠の中だけ
+    outside_ids: set[str] = set()  # 未完了だが枠の外（履歴は消さない）
     try:
         why = stop_switch_on(paths, env)  # 停止スイッチはロックより先に見る（ロックを残さない）
         if why:
@@ -1095,6 +1104,10 @@ def execute(
         run["checks"].update(checks)
         user_id = str(user.get("id"))
 
+        try:
+            slot_cfg = sl.load_slot(opts.slot_cfg_path)
+        except sl.SlotConfigError as e:
+            raise SafeStop("slot_config", f"{e}。全件には戻さない") from e
         basis = load_basis(paths, criteria_path)
         run["basis"] = {
             "criteria_file": criteria_path.name,
@@ -1143,10 +1156,20 @@ def execute(
             if t.get("parent_id"):
                 children.setdefault(str(t["parent_id"]), []).append(str(t.get("id")))
         hist_tasks = basis.history["tasks"]
-        ranked = rank(candidate_filter(active, user_id, today), today, hist_tasks)
+        active_by_id = {str(t.get("id")): t for t in active}
+        in_frame = sl.slot_tasks(active, slot_cfg)
+        slot_by_id = {str(t.get("id")): t for t in in_frame}
+        outside_ids = set(active_by_id) - set(slot_by_id)
+        run["slot"] = {"enabled": slot_cfg["enabled"], "count": len(in_frame), "notice": 0}
+        hide_labels = sl.marker_labels(slot_cfg)
+        for tid in outside_ids:  # ① の結果待ちのまま枠を出た件は、戻った時に材料を出し直す印
+            w = (hist_tasks.get(tid) or {}).get("work_318") or {}
+            if w.get("state") == "awaiting_ai":
+                hist_tasks[tid]["work_318"] = {**w, "state": "parked"}
+        ranked = rank(candidate_filter(in_frame, user_id, today), today, hist_tasks)
         run["counts"]["candidates"] = len(ranked)
         # 古い物を毎回拾う（期限今日以前の候補とは別枠。上限 max_tasks には数えず、時間・コメント読取の上限は守る）
-        old_picks = pick_old(active, user_id, today, hist_tasks, {str(t.get("id")) for t in ranked})
+        old_picks = pick_old(in_frame, user_id, today, hist_tasks, {str(t.get("id")) for t in ranked})
         run["counts"]["picked_old_stale"] = sum(1 for _, k in old_picks if k == "old_stale")
         run["counts"]["picked_old_nodue"] = sum(1 for _, k in old_picks if k == "old_nodue")
         picked_ids = {str(t.get("id")) for t, _ in old_picks}
@@ -1213,6 +1236,7 @@ def execute(
             snap = snapshot(
                 t, comments, children, owner_answer_sig(tid, basis),
                 comments_hash=str((prev or {}).get("comments") or "") if comments is None else "",
+                ignore_labels=hide_labels,
             )
             snap_id = _snap_id(snap)
             status, changed = detect_change(tid, snap, basis)
@@ -1232,6 +1256,8 @@ def execute(
                 # 件590: 30日以上動きの無い期日ありの物は「変化なし」で飛ばさず、1日 old_stale_per_day 件まで分類し直す。
                 # 拾い直しは old_cooldown_days 日あける（pick_old）。本人の「残す」回答中・待ち期間中は上の分岐で別扱い
                 status, changed = "recheck", ["old_pick"]
+            elif status == "unchanged" and scope is not None and (row.get("work_318") or {}).get("state") == "parked":
+                status, changed = "recheck", ["slot_return"]
             entry["status"] = status
             entry["snapshot_id"] = snap_id
             if status == "answered":
@@ -1310,6 +1336,9 @@ def execute(
                 last_large=bool(cls.get("large")),
                 recheck_on="",
             )
+            if (hist_tasks[tid].get("work_318") or {}).get("state") == "parked" and (
+                    cls["category"] != "1" or work_decision not in ("", "hold")):
+                hist_tasks[tid].pop("work_318")
             if work_decision == "weekly":
                 hist_tasks[tid]["work_318"] = {"state": "weekly", "at": started.isoformat(timespec="seconds"), "run_id": run_id}
             if work_decision == "start":
@@ -1336,19 +1365,20 @@ def execute(
                         comments = []
                 packet.append(_packet_row(t, comments, snap_id, cls))
 
-        active_by_id = {str(t.get("id")): t for t in active}
         stale_items, run["colonel_stale"] = colonel_stale(
             active, user_id, basis, reader, known_comments, opts.comment_cap - comment_reads,
             lambda: (clock() - t0) / 60 < opts.max_minutes, started,
         )
         if opts.detect_done:
-            _run_done_detection(run, paths, opts, env, hist_tasks, active_by_id, checked_changed,
+            _run_done_detection(run, paths, opts, env, hist_tasks, slot_by_id, checked_changed,
                                 {str(t.get("id")) for t, k in old_picks}, started)
         if scope is not None:
-            _run_work(run, paths, opts, env, reader, basis, hist_tasks, active_by_id, children, scope,
-                      old_packet, new_items, started, lambda: (clock() - t0) / 60.0)
-        _run_watch_ask(run, paths, opts, env, reader, basis, hist_tasks, active_by_id, started)
-        _route_and_notify(run, paths, opts, hist_tasks, active_by_id, started)
+            _run_work(run, paths, opts, env, reader, basis, hist_tasks, slot_by_id, children, scope,
+                      old_packet, new_items, started, lambda: (clock() - t0) / 60.0,
+                      outside_ids=outside_ids, hide_labels=hide_labels)
+        _run_watch_ask(run, paths, opts, env, reader, basis, hist_tasks, active_by_id, started, slot_cfg, set(slot_by_id))
+        _route_and_notify(run, paths, opts, hist_tasks, active_by_id, slot_by_id, started)
+        _run_slot_notice(run, paths, opts, active, user_id, slot_cfg, started)
         # 【318】コメントの下書き（変化があって分類した件だけ）。書くのは内部ログを保存した後・--write-comments の時だけ
         # ① の作業を始めた件（結果待ち）は、結果を取り込んだ回にだけコメントする
         for e in run["tasks"]:
@@ -1390,7 +1420,7 @@ def execute(
             elif not run.get("saved") or run["result"] not in ("success", "partial") or reader is None:
                 run["comments"] = {"enabled": False, "why": "内部ログの保存・本実行の成功が先（今回は書かない）"}
             else:
-                _run_comments(run, opts, env, reader, hist_tasks, set(active_by_id), save_hist, now_fn())
+                _run_comments(run, opts, env, reader, hist_tasks, set(slot_by_id), save_hist, now_fn(), outside_ids)
                 if run["errors"] and run["result"] == "success":
                     run["result"] = "partial"
                 run["report_draft"] = build_report_draft(run)
@@ -1453,6 +1483,7 @@ def _run_work(
     run: dict[str, Any], paths: Paths, opts: RunOptions, env: dict[str, str], reader: Reader, basis: Basis,
     hist_tasks: dict[str, Any], active_by_id: dict[str, dict], children: dict[str, list[str]], scope: dict[str, Any],
     old_packet: list[dict[str, Any]], new_items: list[dict[str, Any]], started: datetime, elapsed_min: Callable[[], float],
+    *, outside_ids: set[str], hide_labels: set[str],
 ) -> None:
     """2-1 の結果の取り込み（2-2 の確認つき）と、材料（packet）の書き出し。Todoist には触らない。"""
     run_id = run["run_id"]
@@ -1465,7 +1496,7 @@ def _run_work(
         if not t:
             return None
         cs = paginate(reader, f"/comments?task_id={urllib.parse.quote(tid)}", limit=100)
-        return _snap_id(snapshot(t, cs, children, owner_answer_sig(tid, basis)))
+        return _snap_id(snapshot(t, cs, children, owner_answer_sig(tid, basis), ignore_labels=hide_labels))
 
     def stop_check() -> str:
         why = stop_switch_on(paths, env)
@@ -1473,11 +1504,17 @@ def _run_work(
             return f"停止スイッチ（{why}）"
         return f"①の作業時間の上限 {opts.work_minutes} 分" if elapsed_min() >= opts.work_minutes else ""
 
+    # 枠の外の材料は渡さない・その結果は取り込まない（枠に戻ったら出し直す）
+    old_packet = [x for x in old_packet if str(x.get("task_id")) not in outside_ids]
+    results = [r for r in (opts.work_results or []) if not (isinstance(r, dict) and str(r.get("task_id")) in outside_ids)]
     if opts.work_results:
         outs, stopped = wk.import_results(
-            opts.work_results, old_packet, scope=scope, current_snap=current_snap, work_dir=paths.work,
+            results, old_packet, scope=scope, current_snap=current_snap, work_dir=paths.work,
             run_id=run_id, now=started, dry_run=opts.dry_run, stop_check=stop_check,
         )
+        outs += [{"task_id": str(r.get("task_id")), "work_id": str(r.get("work_id") or ""), "outcome": "discarded",
+                  "reason": "枠の外になった（取り込まない）"}
+                 for r in opts.work_results if isinstance(r, dict) and str(r.get("task_id")) in outside_ids]
         if stopped:
             work_log["stopped"] = stopped + "。残りの結果は取り込まず材料に残した（中断点）"
             run["stop_reason"] = run.get("stop_reason") or work_log["stopped"]
@@ -1578,12 +1615,13 @@ def _run_done_detection(
 
 def _run_comments(
     run: dict[str, Any], opts: RunOptions, env: dict[str, str], reader: Reader, hist_tasks: dict[str, Any],
-    active_ids: set[str], save_hist: Callable[[], None], now: datetime,
+    active_ids: set[str], save_hist: Callable[[], None], now: datetime, outside_ids: set[str],
 ) -> None:
     tok = (env.get("TODOIST_API_TOKEN_OWNER") or "").strip()
     writer = (opts.writer_factory or cm.TodoistCommentWriter)(tok)
     try:
-        cm.write_comments(run, hist_tasks, active_ids, lambda p: paginate(reader, p, limit=100), writer, save_hist, now)
+        cm.write_comments(run, hist_tasks, active_ids, lambda p: paginate(reader, p, limit=100), writer, save_hist, now,
+                          parked_ids=outside_ids)
     except Exception as e:  # noqa: BLE001
         run["errors"].append({"where": "comment", "error": f"コメント処理で想定外の失敗（{type(e).__name__}）"})
 
@@ -1660,6 +1698,7 @@ def _watch_deps(cfg: dict[str, Any], opts: RunOptions, env: dict[str, str], read
 def _run_watch_ask(
     run: dict[str, Any], paths: Paths, opts: RunOptions, env: dict[str, str], reader: Reader, basis: Basis,
     hist_tasks: dict[str, Any], active_by_id: dict[str, dict], started: datetime,
+    slot_cfg: dict[str, Any], slot_ids: set[str],
 ) -> None:
     """答え待ちの読み戻しの直し（毎回）と、1日3件の番号選択 DM（live の時だけ送る）。"""
     res = wa.empty_result("preview")
@@ -1684,8 +1723,9 @@ def _run_watch_ask(
         asked = set()
     deps = opts.watch_deps if opts.watch_deps is not None else _watch_deps(
         cfg, opts, env, reader, live, paths, run["run_id"], started, res["errors"])
+    deps.slot = slot_cfg
     if cfg["transport"] == "orca_bot":
-        _run_watch_orca_bot(run, res, cfg, deps, paths, hist_tasks, active_by_id, asked, started, live)
+        _run_watch_orca_bot(run, res, cfg, deps, paths, hist_tasks, active_by_id, asked, started, live, slot_ids)
         return
     if live:
         try:
@@ -1703,7 +1743,8 @@ def _run_watch_ask(
         if wa.ingest(cfg, deps, hist_tasks, state, started, run["run_id"], res):
             state["paused_on"] = wa.pause_new_dm(cfg, hist_tasks, active_by_id, started, res, state.get("paused_on", ""))
             res["held"] = wa.hold_stale(cfg, hist_tasks, started)
-    wa.select_and_send(cfg, deps, hist_tasks, active_by_id, asked, started, run["run_id"], res, live=live, state=state)
+    wa.select_and_send(cfg, deps, hist_tasks, active_by_id, asked, started, run["run_id"], res, live=live, state=state,
+                       eligible=slot_ids)
     res["summary"] = wa.counts_summary(hist_tasks)
     if res["drafts"]:
         _save_draft(paths, run["run_id"], "watch", "\n\n".join(d["text"] for d in res["drafts"]))
@@ -1716,7 +1757,7 @@ def _run_watch_ask(
 
 def _run_watch_orca_bot(
     run: dict[str, Any], res: dict[str, Any], cfg: dict[str, Any], deps: Any, paths: Paths, hist_tasks: dict[str, Any],
-    active_by_id: dict[str, dict], asked: set[str], started: datetime, live: bool,
+    active_by_id: dict[str, dict], asked: set[str], started: datetime, live: bool, slot_ids: set[str],
 ) -> None:
     """orca_bot の道: 送るのはラス隊長の Orca 定時（watch_send.py）。ここは答えの取り込みと、送る箱を作るまで。"""
     if live and deps.picks is None:
@@ -1737,7 +1778,7 @@ def _run_watch_orca_bot(
             wa.pause_new_dm(cfg, hist_tasks, active_by_id, started, res, previous)
             res["held"] = wa.hold_stale(cfg, hist_tasks, started)
             res["reasked"] = wa.reask_stale_links(cfg, hist_tasks, started)  # 週次へ回した問いは再DMしない
-    chosen = wa.choose(cfg, deps, hist_tasks, active_by_id, asked, started, res, live=live)
+    chosen = wa.choose(cfg, deps, hist_tasks, active_by_id, asked, started, res, live=live, eligible=slot_ids)
     try:
         items = wa.queue_cards(cfg, deps, hist_tasks, active_by_id, chosen, started, run["run_id"], res, live=live,
                                new_ask_id=deps.new_ask_id or opts_new_ask_id())
@@ -1776,7 +1817,7 @@ def _watch_finish(run: dict[str, Any], res: dict[str, Any]) -> None:
 
 def _route_and_notify(
     run: dict[str, Any], paths: Paths, opts: RunOptions, hist_tasks: dict[str, Any],
-    active_by_id: dict[str, dict], started: datetime,
+    active_by_id: dict[str, dict], slot_by_id: dict[str, dict], started: datetime,
 ) -> None:
     """② → /313/bulk の待ち、③ → 週次の受け渡し、通知・報告の案。外へ出すのはフラグの時だけ。"""
     live = not opts.dry_run
@@ -1786,8 +1827,8 @@ def _route_and_notify(
         run["errors"].append({"where": "cleanup_313", "error": "313 片付けの状態が読めないので②を /313/bulk に載せない"})
         cards, gone = [], {"gone": 0, "asked_313": 0}
     else:
-        cards, gone = ho.build_bulk_cards(hist_tasks, active_by_id, asked)
-    handoff = ho.build_weekly_handoff(hist_tasks, active_by_id)
+        cards, gone = ho.build_bulk_cards(hist_tasks, slot_by_id, asked)
+    handoff = ho.build_weekly_handoff(hist_tasks, slot_by_id)
     run["counts"]["queued"] = len(cards)
     run["counts"]["asked_313"] = gone["asked_313"]
     run["counts"]["queued_watch"] = gone.get("watch", 0)
@@ -1832,6 +1873,26 @@ def _route_and_notify(
                 run["errors"].append({"where": "slack_consult", "error": "送信失敗"})
         elif consult:
             run["notify"]["consult_skip"] = "/313/bulk に載っていないので通知しない（--publish が要る）"
+
+
+def _run_slot_notice(
+    run: dict[str, Any], paths: Paths, opts: RunOptions, active: list[dict], user_id: str,
+    slot_cfg: dict[str, Any], started: datetime,
+) -> None:
+    """枠の外の締切・繰り返しは触らずに知らせるだけ。ここは控えを置くまで（送るのは watch_send.py send）。"""
+    live = not opts.dry_run and opts.send_slack and (opts.trigger == "schedule" or opts.watch_ask_send)
+    try:
+        sent = sl.read_state(paths.root / sl.NOTICE_SENT_NAME)
+        rows = sl.notice_rows(active, user_id, started.date(), slot_cfg, sent)
+        doc = sl.notice_doc(rows, slot_cfg, started, run["run_id"])
+        if doc["text"]:
+            _save_draft(paths, run["run_id"], "slot_notice", doc["text"])
+        if live:
+            sl.write_state(paths.root / sl.NOTICE_NAME, doc)
+    except Exception as e:  # noqa: BLE001
+        run["errors"].append({"where": "slot_notice", "error": f"枠の外の知らせを用意できない（{type(e).__name__}）"})
+        return
+    run["slot"]["notice"] = len(rows)
 
 
 def _bulk_url(now: datetime) -> str:

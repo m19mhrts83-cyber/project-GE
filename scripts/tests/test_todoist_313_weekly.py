@@ -255,15 +255,15 @@ class ReflectTests(unittest.TestCase):
         class Fake:
             @staticmethod
             def todoist(path, method="GET", body=None):
-                calls.append((method, path))
-                return {}
+                calls.append((method, path.split("?")[0]))
+                return {"results": []}
 
         orig = b._io
         b._io = lambda: Fake
         try:
             r = b.apply_one({"target_id": "9", "action": "drop", "payload": {"origin": "313"}}, dry=False)
             self.assertEqual(r, "ok")
-            self.assertEqual(calls, [("POST", "comments"), ("POST", "tasks/9/close")])
+            self.assertEqual(calls, [("GET", "comments"), ("POST", "comments"), ("POST", "tasks/9/close")])
             calls.clear()
             b.apply_one({"target_id": "9", "action": "drop", "payload": {"origin": "318"}}, dry=False)
             self.assertEqual(calls, [("DELETE", "tasks/9")])  # 313 以外は従来どおり

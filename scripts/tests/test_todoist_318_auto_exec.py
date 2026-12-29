@@ -304,7 +304,7 @@ class WeeklyLargeTest(unittest.TestCase):
 
         jst = timezone(timedelta(hours=9))
         now = datetime(2026, 11, 15, 17, 0, tzinfo=jst)
-        tasks = [{"id": "1", "content": "🤖 通知の仕組み化", "labels": [], "priority": 1, "added_at": "2026-11-01T00:00:00Z"}]
+        tasks = [{"id": "1", "content": "🤖 通知の仕組み化", "labels": ["同時3件"], "priority": 1, "added_at": "2026-11-01T00:00:00Z"}]
         doc = {"published": True, "generated_at": now.isoformat(),
                "items": [{"id": "1", "reason": ho.HANDOFF_LARGE_TEXT, "kind": "large"}]}
         snap = wp.build_snapshot(tasks=tasks, completed_last_week=[], pick_history={}, inlet_topics=[],
