@@ -24,8 +24,14 @@ check() {
   fi
 }
 
+check_meeting_runtime() {
+  # 固定先は plist と別の除外対象。画面で足した控えが無ければ知らせる。
+  check '~/.local/share/jarvis/meeting'
+}
+
 if [[ $# -eq 1 ]]; then
   check "$1"
+  [[ "$1" != "com.matsunoma.jarvis.meeting-auto" ]] || check_meeting_runtime
 else
   for plist in "$AGENTS_DIR"/*.plist; do
     [[ -e "$plist" ]] || continue
@@ -34,5 +40,7 @@ else
       com.matsunoma.*|com.matsuno.*|com.jarvis.*|co.workstyle.*) check "$name" ;;
     esac
   done
+  # plist 自体が消えても、固定先の除外漏れを見逃さない。
+  check_meeting_runtime
 fi
 exit "$missing"

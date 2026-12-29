@@ -123,6 +123,12 @@ def last_time(p: dict[str, Any], *, repo: Path = REPO) -> tuple[datetime | None,
 def evaluate(cfg: dict[str, Any], now: datetime, getter=last_time) -> list[dict[str, Any]]:
     rows = []
     for p in cfg.get("products") or []:
+        if p.get("kind") == "meeting_installation":
+            from meeting_auto_health import check
+
+            status, why = check()
+            rows.append({**p, "last": None, "age_h": None, "stale": status != "ok", "status": status, "why": why})
+            continue
         if p.get("kind") == "connection_state":
             try:
                 f = Path(str(p["file"])).expanduser()
@@ -209,7 +215,7 @@ def build_message(newly: list[dict], recovered: list[dict]) -> str:
     for r in newly:
         if r.get("status") == "unknown":
             lines.append(f"🟡 {r['label']}: 未確認（{_age(r)}）")
-        elif r.get("kind") == "guide_pointer":
+        elif r.get("kind") in ("guide_pointer", "meeting_installation"):
             lines.append(f"🔴 {r['label']}: {r['why']}")
         else:
             lines.append(f"🔴 {r['label']}: 最終成功 {_age(r)}（上限 {r.get('effective_max_age_h', r['max_age_h']):g}h）")
