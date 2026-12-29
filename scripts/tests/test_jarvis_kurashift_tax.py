@@ -394,10 +394,36 @@ class MetricsTest(Base):
 
     def test_import_example_catalog(self):
         self.db = FakeDb()
-        self.run_main("--import-metrics-catalog", "--catalog",
-                      str(REPO / "config" / "kurashift_tax_year_metrics.example.yaml"))
+        catalog = self.root / "catalog.yaml"
+        catalog.write_text((REPO / "config/kurashift_tax_year_metrics.example.yaml").read_text())
+        self.run_main("--import-metrics-catalog", "--catalog", str(catalog))
         self.assertEqual([(r["scope"], r["fiscal_year"]) for r in self.db.upserts],
                          [("personal", 2025), ("corporate", 2026)])
+
+    def test_private_catalog_and_fallback(self):
+        with mock.patch.object(Path, "home", return_value=self.root), mock.patch.object(tax, "REPO", self.root):
+            private = self.write(self.root / "git-repos-private/project-GE-private/config/kurashift_tax_year_metrics.yaml")
+            self.assertEqual(tax.catalog_path(""), private)
+            self.env["KURASHIFT_TAX_CATALOG"] = str(self.root / "configured.yaml")
+            self.assertEqual(tax.catalog_path(""), self.root / "configured.yaml")
+            self.assertEqual(tax.catalog_path("~/explicit.yaml"), Path("~/explicit.yaml").expanduser())
+            self.env.pop("KURASHIFT_TAX_CATALOG")
+            private.rename(private.with_suffix(".bak"))
+            restored = self.write(self.root / "config/kurashift_tax_year_metrics.yaml")
+            self.assertEqual(tax.catalog_path(""), restored)
+            restored.rename(restored.with_suffix(".bak"))
+            with contextlib.redirect_stderr(io.StringIO()) as warning:
+                self.assertEqual(tax.catalog_path(""), self.root / "config/kurashift_tax_year_metrics.example.yaml")
+            self.assertIn("架空の見本", warning.getvalue())
+
+    def test_example_cannot_write(self):
+        self.db = FakeDb()
+        example = str(REPO / "config/kurashift_tax_year_metrics.example.yaml")
+        for action in ("--import-metrics-catalog", "--ingest-filed-returns"):
+            with self.assertRaisesRegex(SystemExit, "見本カタログは保存できません"):
+                self.run_main(action, "--catalog", example)
+        self.assertEqual(self.db.upserts, [])
+        self.run_main("--import-metrics-catalog", "--catalog", example, "--dry-run")
 
     def test_bad_catalog(self):
         with self.assertRaisesRegex(SystemExit, "YAML を読めません"):

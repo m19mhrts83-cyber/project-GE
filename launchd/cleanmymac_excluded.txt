@@ -91,3 +91,6 @@ com.matsunoma.line.openchat.healthcheck
 com.matsunoma.line.openchat.watch
 com.matsunoma.westudy.html-backup
 ~/git-repos/scripts
+~/git-repos/launchd
+# 追加待ち（画面で追加を確認後、次の行のコメントを外す。未登録を登録済みとしない）:
+# ~/.local/share/jarvis/meeting

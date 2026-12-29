@@ -133,16 +133,20 @@
 - 税理士メール＋添付は **法人のみ** Gmail API で取込 → アプリで検索・閲覧（**既定アカウント: admin** `token_livingsupport.json`。切替は `KURASHIFT_TAX_GMAIL_TOKEN`）
 - 添付は年度・案件・資料種別と紐づけ、**証憑として再出力**できる
 - **年度評価**（`/tax`）: 個人＝暦年／法人＝5月期で推移表。申告結果KPIは `kurashift_tax_year_metrics`（画面登録 or `--upsert-metrics`／`--import-metrics-catalog`）。気配はZaim不動産CFの絶対値で、確定不動産所得（第一表③）との差・差率も表示する
-- カタログ正本: `config/kurashift_tax_year_metrics.yaml`（OneDrive `50_税金,確定申告`）
+- カタログ正本: 非公開リポ `~/git-repos-private/project-GE-private/config/kurashift_tax_year_metrics.yaml`。公開側は `config/kurashift_tax_year_metrics.example.yaml`（架空）のみ。
+- Python と画面補助は `KURASHIFT_TAX_CATALOG`（Python は `--catalog` が優先）→ 非公開リポの既定パス → private-data で復元した `config/kurashift_tax_year_metrics.yaml` の順に読む。環境変数はサーバー専用とし、`NEXT_PUBLIC_` に置かない。`~` も利用可。
+- 無い環境では警告して見本を読む。見本は確定値の集計に使わず、取り込みは `--dry-run` だけ許可する。明示したパスの不備・壊れた実データはエラーとして直す。
+- 本番画面の通常経路は既存DB。ファイル補助が必要なデプロイでは非公開データを復元し、サーバーから読めるパスを設定する。DB・本番設定は今回変更しない。
+- 最新版から実額を除外したが、過去の履歴には残る。履歴の書き換え・強制 push はしない。
 - 回帰ログ: `docs/KURASHIFT_Tax_YoY_QAゲート_20260813.md`
-- CLI 例:
+- CLI 例（金額は架空。最後の例も試行のみ）:
 
 ```bash
 cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_tax.py --import-metrics-catalog
 ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_tax.py --ingest-filed-returns
 ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_tax.py --upsert-metrics \
-  --scope personal --year 2025 --taxable-income 7305000 --income-tax 795410 --refund-or-pay refund
+  --scope personal --year 2025 --taxable-income 1000000 --income-tax 50000 --refund-or-pay refund --dry-run
 ```
 
 ## テーマ提案（ステージ2）

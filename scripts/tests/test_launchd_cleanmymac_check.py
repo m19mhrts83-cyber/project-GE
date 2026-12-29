@@ -17,7 +17,7 @@ class CleanMyMacCheckTest(unittest.TestCase):
         self.agents = Path(tmp.name) / "LaunchAgents"
         self.agents.mkdir()
         self.listing = Path(tmp.name) / "excluded.txt"
-        self.listing.write_text("# 控え\ncom.matsunoma.jarvis.known\n~/git-repos/scripts\n", encoding="utf-8")
+        self.listing.write_text("# 控え\ncom.matsunoma.jarvis.known\n~/git-repos/scripts\n~/.local/share/jarvis/meeting\n", encoding="utf-8")
 
     def add(self, *names: str) -> None:
         for name in names:
@@ -55,6 +55,13 @@ class CleanMyMacCheckTest(unittest.TestCase):
     def test_unreadable_list(self) -> None:
         self.listing.unlink()
         self.assertEqual(self.run_check().returncode, 2)
+
+    def test_meeting_runtime_exclusion_is_separate(self) -> None:
+        self.listing.write_text("com.matsunoma.jarvis.meeting-auto\n# ~/.local/share/jarvis/meeting\n")
+        for args in ((), ("com.matsunoma.jarvis.meeting-auto",)):
+            result = self.run_check(*args)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("未登録: ~/.local/share/jarvis/meeting", result.stdout)
 
 
 if __name__ == "__main__":
