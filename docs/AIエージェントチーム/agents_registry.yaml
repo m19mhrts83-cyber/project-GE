@@ -501,17 +501,17 @@ agents:
     path: 600_リソース・家計室/611_リソース制約要約係
     flowforge_id: flow_azD9MyV6Lk3Pn63YMzf9uIFo
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_azD9MyV6Lk3Pn63YMzf9uIFo
-    status: 製作中
+    status: 運用
     report: ops
     mixup_kind: mac_twin
     grok_counterpart: resource
     builder_tag: 〔Grok:R〕
-    note: 全エージェントの使用量を見て「この作業はこのエージェントで」の割り振り案を#consultに出す（2026-11-05 に813を統合。実装の指示は松野）。flow.md参照
+    note: 2026-12-29 松野さん決定で運用。週1で枠の表を#ops、減・増の案を#consultへ。週のメモはsync_meta。定時・初回本番確認は大佐。813統合済み。CLAUDE.md参照
     trigger: 時間＋逼迫
     tool_assigned: jarvis
     tool_fit: A
-    tool_notes: リソース制約要約＋頻度提案
-    schedule: 週次
+    tool_notes: 週次run（AIなし）。Slackとsync_meta専用キーのみ。頻度の変更は案まで
+    schedule: 土曜09:00 JST案（Orca登録はマージ後に大佐）
   '612':
     name: 課金・年会費ガード係
     path: 600_リソース・家計室/612_課金・年会費ガード係

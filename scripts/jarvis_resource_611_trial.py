@@ -179,7 +179,7 @@ def read_decisions() -> tuple[list[dict[str, Any]] | None, str | None]:
         })
         return without_undone(rows), None
     except Exception as e:  # noqa: BLE001 — 読めなかったことを明示する
-        return None, str(e)[:120] or type(e).__name__
+        return None, type(e).__name__  # 例外本文に URL や秘密が混ざることがある
 
 
 def reviews_from_rows(rows: list[dict[str, Any]], now: datetime) -> tuple[dict[str, str], dict[str, int], int]:
@@ -293,7 +293,7 @@ def memo_row(result: dict[str, Any], quotas: list[dict[str, Any]], at: datetime)
 
 # ---------- n07 文面（送らない） ----------
 def render_ops(run_id: str, quotas: list[dict[str, Any]], gaps: list[str]) -> str:
-    lines = [f"【611 週次】AI の枠（試運転・{run_id}）"]
+    lines = [f"【611 リソース・週次】AI の枠（試運転・{run_id}）"]
     for i, q in enumerate(quotas, 1):
         pct = "—" if q["used_percent"] is None else f"{q['used_percent']:.0f}%"
         old = "・古い値" if q["stale"] else ""
@@ -321,7 +321,8 @@ def render_consult(table: list[dict[str, Any]]) -> str | None:
 
 def render_memo(result: dict[str, Any]) -> str:
     """n06 週のメモ。state の下だけに置く。"""
-    lines = [f"# 611 週のメモ（試運転 {result['run_id']}）", "", result["ops_text"], "",
+    mode = "運用" if result.get("mode") == "run" else "試運転"
+    lines = [f"# 611 週のメモ（{mode} {result['run_id']}）", "", result["ops_text"], "",
              "## 頻度の表", "", "| ID | 係 | 現状 | 提案 | 理由 | 直近の起動 |", "|---|---|---|---|---|---|"]
     for r in result["table"]:
         runs = "—" if r["runs"] is None else str(r["runs"])
@@ -329,7 +330,7 @@ def render_memo(result: dict[str, Any]) -> str:
                      f"| {r['reason']} | {runs} |")
     lines += ["", "## 未確認", ""] + [f"- {g}" for g in result["gaps"] or ["なし"]]
     if result.get("consult_text"):
-        lines += ["", "## #consult に出すはずの文面（未送信）", "", result["consult_text"]]
+        lines += ["", "## #consult の文面（送達は配信記録を参照）", "", result["consult_text"]]
     return "\n".join(lines) + "\n"
 
 
@@ -443,9 +444,10 @@ def save_run(result: dict[str, Any], state_dir: Path) -> Path:
     p.write_text(body, encoding="utf-8")
     if "table" in result:
         (runs / f"{result['run_id']}.md").write_text(render_memo(result), encoding="utf-8")
-        slack = [f"#ops（毎週・未送信）\n{result['ops_text']}"]
+        state = "送達は配信記録を参照" if result.get("mode") == "run" else "未送信"
+        slack = [f"#ops（毎週・{state}）\n{result['ops_text']}"]
         if result.get("consult_text"):
-            slack.append(f"#consult（未送信）\n{result['consult_text']}")
+            slack.append(f"#consult（{state}）\n{result['consult_text']}")
         (runs / f"{result['run_id']}.slack.txt").write_text("\n\n".join(slack) + "\n", encoding="utf-8")
         (runs / f"{result['run_id']}.sync_meta.json").write_text(
             json.dumps(result["sync_meta_row"], ensure_ascii=False, indent=2), encoding="utf-8")
@@ -458,7 +460,8 @@ def save_run(result: dict[str, Any], state_dir: Path) -> Path:
 
 
 def format_summary(r: dict[str, Any]) -> str:
-    head = f"【611 リソース制約・配車係（試運転 dry-run）】{r['status']}｜run {r['run_id']}"
+    mode = "運用" if r.get("mode") == "run" else "試運転 dry-run"
+    head = f"【611 リソース制約・配車係（{mode}）】{r['status']}｜run {r['run_id']}"
     if r["status"] == "skipped_disabled":
         return head + "｜停止スイッチで何もしなかった"
     s = r["summary"]
@@ -467,7 +470,8 @@ def format_summary(r: dict[str, Any]) -> str:
         head,
         f"・社員 {s['employees']}件｜案 減{c['減']}・増{c['増']}・据置{c['据置']}",
         f"・逼迫の枠: {'、'.join(TOOL_LABEL[t] for t in s['tight']) or 'なし'}",
-        f"・未確認 {len(r['gaps'])}件｜失敗 {len(r['failures'])}件｜送信0・変更0",
+        f"・未確認 {len(r['gaps'])}件｜失敗 {len(r['failures'])}件｜" +
+        ("送達は配信記録を参照・頻度変更0" if r.get("mode") == "run" else "送信0・変更0"),
     ])
 
 

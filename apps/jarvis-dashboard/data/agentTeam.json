@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-29T23:35:37+09:00",
+  "updated": "2026-12-30T01:05:50+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -13,9 +13,9 @@
   "counts": {
     "候補": 8,
     "設計中": 6,
-    "製作中": 5,
+    "製作中": 4,
     "運用確認": 10,
-    "運用": 12,
+    "運用": 13,
     "停止": 9
   },
   "genres": [
@@ -6166,17 +6166,17 @@
       "department_name": "リソース・家計室",
       "genre_id": "resource",
       "genre_name": "リソース・家計",
-      "status": "製作中",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "🟠",
+      "status_icon": "🟢",
       "report": "ops",
       "trigger": "時間＋逼迫",
-      "schedule": "週次",
+      "schedule": "土曜09:00 JST案（Orca登録はマージ後に大佐）",
       "tool_assigned": "jarvis",
       "tool_fit": "A",
-      "tool_notes": "リソース制約要約＋頻度提案",
-      "note": "全エージェントの使用量を見て「この作業はこのエージェントで」の割り振り案を#consultに出す（2026-11-05 に813を統合。実装の指示は松野）。flow.md参照",
-      "summary": "全エージェントの使用量を見て「この作業はこのエージェントで」の割り振り案を#consultに出す（2026-11-05 に813を統合。実装の指示は松野）。flow.md参照",
+      "tool_notes": "週次run（AIなし）。Slackとsync_meta専用キーのみ。頻度の変更は案まで",
+      "note": "2026-12-29 松野さん決定で運用。週1で枠の表を#ops、減・増の案を#consultへ。週のメモはsync_meta。定時・初回本番確認は大佐。813統合済み。CLAUDE.md参照",
+      "summary": "2026-12-29 松野さん決定で運用。週1で枠の表を#ops、減・増の案を#consultへ。週のメモはsync_meta。定時・初回本番確認は大佐。813統合済み。CLAUDE.md参照",
       "flow_summary": "",
       "builder_tag": "〔Grok:R〕",
       "mixup_kind": "mac_twin",
@@ -6200,8 +6200,8 @@
           },
           {
             "name": "外部連携",
-            "level": "△",
-            "detail": "Slack 投稿は Webhook 配線後。秘密は env のみ"
+            "level": "✅",
+            "detail": "週次の Slack #ops・増減案がある時 #consult、sync_meta の専用キーだけ書込。秘密は env のみ"
           },
           {
             "name": "ブラウザ",
@@ -6231,8 +6231,8 @@
           {
             "id": "schedule",
             "on": true,
-            "detail": "**週次**（既存週次に相乗り。専用スケジューラ乱立禁止） / **毎日 08:20・18:20 使用量の見張り**（鮮度監視に相乗り・AI なし。`jarvis_ai_usage_watch.py`。流れは `49_` R13 の 7.）",
-            "raw": "時間: **週次**（既存週次に相乗り。専用スケジューラ乱立禁止）"
+            "detail": "**週1回・土曜09:00 JST案**（Orca 定時の登録はマージ後に大佐。まだ未登録） / **毎日 08:20・18:20 使用量の見張り**（鮮度監視に相乗り・AI なし。`jarvis_ai_usage_watch.py`。流れは `49_` R13 の 7.）",
+            "raw": "時間: **週1回・土曜09:00 JST案**（Orca 定時の登録はマージ後に大佐。まだ未登録）"
           },
           {
             "id": "event",
@@ -6254,9 +6254,9 @@
         ],
         "trigger_kinds_label": "人依頼 · 時間 · 見回り",
         "triggers_filled": true,
-        "when": "週次",
+        "when": "土曜09:00 JST案（Orca登録はマージ後に大佐）",
         "registry_trigger": "時間＋逼迫",
-        "registry_schedule": "週次",
+        "registry_schedule": "土曜09:00 JST案（Orca登録はマージ後に大佐）",
         "primary_report": "ops",
         "report_channels": [
           "ops",
@@ -14216,7 +14216,7 @@
             {
               "id": "611",
               "name": "リソース制約・配車係",
-              "status": "製作中"
+              "status": "運用"
             }
           ],
           "leads": [

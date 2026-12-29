@@ -1,4 +1,4 @@
-# リソース制約要約係
+# 【運用】リソース制約・配車係
 
 ID: **611**。〔Grok:Resource〕ミックス。報告先: Slack `#ops`（判断は `#consult`）。
 
@@ -28,7 +28,9 @@ ID: **611**。〔Grok:Resource〕ミックス。報告先: Slack `#ops`（判断
 
 ## 2. 動き出す合図
 
-- [x] 時間: **週次**（既存週次に相乗り。専用スケジューラ乱立禁止）
+- [x] 時間: **週1回・土曜09:00 JST案**（Orca 定時の登録はマージ後に大佐。まだ未登録）
+  - `cd ~/git-repos && python3 scripts/jarvis_resource_611.py run`
+  - 既存314 runnerの使用量集計・日々の見張りはそのまま。週次フローの運用口は別で、既存集計を再度呼ばない。
 - [x] 変化・失敗を見回ったら: 枠逼迫・連続 Fail・「社員が動きすぎ／止まっている」指摘
 - [x] 時間: **毎日 08:20・18:20 使用量の見張り**（鮮度監視に相乗り・AI なし。`jarvis_ai_usage_watch.py`。流れは `49_` R13 の 7.）
 - 注: Mac 見張り（`/api/mac-watch`）の止まり判定は 15 分・2 回連続で初めて #ops に🔴（2026-11-28 変更。瞬断は通知しない。詳細は 59_）
@@ -40,7 +42,7 @@ ID: **611**。〔Grok:Resource〕ミックス。報告先: Slack `#ops`（判断
 |---|---|---|
 | チャット・検索 | ✅ | 週次材料・レビューコメント |
 | CLI | ✅ | 状態 JSON・ログ・`agents_registry` 読取（書込は提案→人確認） |
-| 外部連携 | △ | Slack 投稿は Webhook 配線後。秘密は env のみ |
+| 外部連携 | ✅ | 週次の Slack #ops・増減案がある時 #consult、sync_meta の専用キーだけ書込。秘密は env のみ |
 | ブラウザ | △ | 利用枠ダッシュボードの目視（値はチャットに貼らない） |
 
 **人が確かめる（必須）**: 頻度の本番変更、ツール有料枠の増減、代行・割り振りの切替（旧813を統合済み）。
@@ -66,7 +68,8 @@ ID: **611**。〔Grok:Resource〕ミックス。報告先: Slack `#ops`（判断
 
 ## 5. 成果物の置き場
 
-- 本フォルダ `logs/`（週次メモ）
+- `~/.jarvis_state/611/runs/`（週次メモ・送達結果。公開リポの外）
+- Supabase `sync_meta` の `resource_611_weekly_memo`（直近の週のメモ。既存キーを上書き）
 - 正本メモ: `docs/AIエージェントチーム/15_FlowForge全体系_進捗_20261010.md`（ツール方針）／`agents_registry.yaml`（頻度メモは note 欄提案）
 - FlowForge: `flow.md` の URL
 
@@ -88,7 +91,27 @@ ID: **611**。〔Grok:Resource〕ミックス。報告先: Slack `#ops`（判断
 | 315 | 連携健全性点検係 | 夜間 | 据置 | Failなし |
 ```
 
-## 6b. 試運転版（2026-12-26・余り枠シリーズ③・dry-run のみ）
+## 6b. 週次の運用（2026-12-29・アイテム520）
+
+松野さんの12/29決定「上げる（週1で枠の表を Slack へ・頻度は案だけ）」で運用へ。試運転3回（12/28 の `611-20261228-193124`・`611-20261228-202329`・`611-20261228-212315`）が続けて ok。PR #1431・#1434・#1550 はマージ済み。
+
+```bash
+cd ~/git-repos
+python3 scripts/jarvis_resource_611.py run --dry-run  # 読取と手元保存だけ
+python3 scripts/jarvis_resource_611.py run            # 運用（定時は大佐がマージ後に登録）
+python3 scripts/jarvis_resource_611_trial.py status
+```
+
+- `~/git-repos/.env.jarvis_private` の必要なキーだけを読み、値は表示しない。`JARVIS_RESOURCE_611_DISABLE=1` で投稿・DB書込を止める。
+- 出口: 毎週 `#ops` に Claude 週・Codex 週・Cursor 月（Gemini 週も併記）の枠と頻度の案の件数。減・増のある週だけ `#consult` に社員ごとの案と理由。全員の表は手元メモ、週の要点は `sync_meta`（key=`resource_611_weekly_memo`）。他の表・キー・DB関数は書き換えない。
+- 週は月曜始まり（JST・ISO週）。同じ週の結果を手元の `delivery-<週>.json` に固定し、成功した出口は再実行しない。失敗した出口だけ再試行。送信結果が `unknown`／中断時の `sending` なら自動再送せず、大佐が実投稿と receipt を照合する。配信記録は消して再送しない。
+- `ok`／`partial` は投稿・記録対象。入力失敗（`failed`）は投稿・DB書込を止めて exit 1。配信の失敗も exit 1（収集結果と配信結果は分けて残す）。本番投稿の初回確認はマージ・定時登録後。
+- Cursor 月の8日以内の控えは参考値（仮置き）。8日超・控えなしは `partial`。1/6〜1/9の請求月切替後は `partial` の見込みで、失敗扱いにしない。参考値で頻度の減・増を決めない。
+- **頻度の変更は案まで**。採用・定時・担当の変更は本人確認後。今回も定時登録・本番投稿・DB書込はしていない。
+- 残り: 定時登録（大佐）、初回の投稿とDB書込の実確認、Cursor8日基準の正式判断、n05の返事の保存・レビュー入口の運用・採用済み判断の自動適用。これらを未実装のまま自動で有効にしない。
+- テスト: `python3 -m unittest scripts/tests/test_resource_611.py scripts/tests/test_resource_611_trial.py`
+
+## 6c. 試運転の経緯（2026-12-26〜28・読むだけ）
 
 週次フロー（[`flow.json`](./flow.json) n01〜n07）を通しで動かす、読むだけの版。集計（週次）・見張り（毎日）・配車案は既存の実装のままで、呼ばない。
 
@@ -102,8 +125,8 @@ python3 scripts/jarvis_resource_611_trial.py status
 - 送信・削除・お金・Supabase への書き込み・定時の変更はしない。記録は `~/.jarvis_state/611/`。停止は `JARVIS_RESOURCE_611_DISABLE=1`。
 - 頻度の案（n04）は、分からなければ据置。レビュー結果を優先し、レビューの無い社員は「AI を使う・逼迫・毎日以上」の時だけ減（Q2）。
 - **仮置き（黄・2026-12-28）**: Cursor 月は直接読めない時、土曜の Chrome 取得の控え（ai-usage と同じ元）が8日以内なら「○日前の記録」の参考値として判定する（status は ok になれる）。8日超・控えなしは partial。参考値は頻度の減・増の根拠にしない（逼迫の値が増を止めるのはそのまま）。請求月が替わった控えは ai-usage が返さないので、次の土曜まで partial。
-- 2026-12-26 松野さん決定（`flow.json` の `decisions`）: 70% 注意・90% 逼迫／レビュー優先／レビューと採用済みの判断は `owner_decisions` から読む（読めない時は未確認・全員据置）／週のメモは `sync_meta`（`resource_611_weekly_memo`）／使用状況は毎週 Slack／状態は製作中。
-- 試運転は本番の表へ書かず Slack にも送らない。書く予定の行は `runs/<run_id>.sync_meta.json`、文面は `runs/<run_id>.slack.txt`。本番の書き込み・投稿は運用へ上げる時に別に入れる。
+- 2026-12-26 松野さん決定（`flow.json` の `decisions`）: 70% 注意・90% 逼迫／レビュー優先／レビューと採用済みの判断は `owner_decisions` から読む（読めない時は未確認・全員据置）／週のメモは `sync_meta`（`resource_611_weekly_memo`）／使用状況は毎週 Slack。状態は当時製作中（12/29の決定で運用へ）。
+- 試運転は本番の表へ書かず Slack にも送らない。書く予定の行は `runs/<run_id>.sync_meta.json`、文面は `runs/<run_id>.slack.txt`。運用口は§6b。
 - レビュー結果の記録: `python3 scripts/jarvis_owner_decision_log.py add --surface agent_review --employee <社員ID> --subject "頻度のレビュー" --final-text 動きすぎ|足りない|意図OK`。今回だけは7日で切れる（仮置き）。次回も使う時は `--scope standing`。手で試すには `--reviews`（`{"社員ID": "動きすぎ"}`）。
 - 型にした社員: 613 Zaim鮮度・二重取込係、615 円動向報告係。
 - テスト: `python3 -m unittest scripts/tests/test_resource_611_trial.py`
@@ -112,6 +135,7 @@ python3 scripts/jarvis_resource_611_trial.py status
 
 | 日付 | 内容 |
 |---|---|
+| 2026-12-29 | 松野さん決定で運用へ。週次runの出口をSlackとsync_meta専用キーへ限定し、週ごとの再送防止・出口ごとの再試行を追加。定時案は土曜09:00 JST、登録・初回本番確認は大佐。開発中の実行はdry-runのみ |
 | 2026-10-09 | Phase D スタブ |
 | 2026-10-10 | 使用状況把握＋レビュー連動の頻度コントロールを役割に追加 |
 | 2026-11-01 | 本人契約・使用量を4サービスで一次確認。詳細は `output/20261101_AI使用量管理_本人条件確認.md` とObsidian正本。請求日／月間補充／週次／短期枠を区別し、Genspark Standard無料枠をGenCode用に数えない。課金・起動頻度・代行チェーンは未変更 |
