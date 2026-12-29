@@ -1,33 +1,41 @@
-# TASK — 812 残り棚棚卸し係
-
-規格: [`30_共通Agentフォルダ規格_BCP`](../../30_共通Agentフォルダ規格_BCP_20261017.md)
+# TASK — 812 残り棚棚卸し係（運用）
 
 | 項目 | 値 |
 |---|---|
-| task_id | アイテム520（余り枠シリーズ③・試運転） |
+| task_id | アイテム520（余り枠シリーズ③・運用化） |
 | agent_id | 812 |
-| executor | claude_code（試運転）。定時は未登録 |
-| status | 試運転（未決 Q1〜Q5 は松野さんの決定待ち） |
-| started_at | 2026-12-27 |
-| finished_at | |
+| executor | Chappy（Codex） |
+| status | done（実装・dry-run完了。PRチェック確認・マージは別） |
+| started_at | 2026-12-29 |
+| finished_at | 2026-12-29 |
 
-## 依頼
+## 依頼・確定事項
 
-まだ動いていない 812 を、試運転で動く版まで作る。送信・削除・お金・本番の書き込みはしない。型は 314（業務品質監査係）と 715（家族会議週次係）。
+12/29 松野さんの「おすすめ（Q1〜Q5）全部で本番へ」を反映。
+Q1=A 報告のみ（更新・closeは寿限無・318）、Q2=B 土曜朝、Q3=B 停滞30日／閉じ確認90日、Q4=B #opsに件数と題名最大10件を1通、Q5=A Todoist＋残り棚md。
 
 ## 完了条件
 
-- [x] `flow.json` の工程8を埋め、未決（赤）・仮置き（黄）と問い Q1〜Q5 を並べた
-- [x] `python3 -m unittest scripts/tests/test_shelf_inventory_812.py` が通る
-- [x] 試運転を1回実行し `~/.jarvis_state/812/trial.log` に残した（run 812-20261227T172508・ok）
-- [ ] 未決の問い Q1〜Q5 を松野さんが決める
-- [ ] registry の段階を「候補」から上げる
+- [x] flow.json／flow.md／CLAUDE.md／README／登録簿を運用へ。Q1〜Q5回答とreview_logを記録
+- [x] run実行口・環境ファイルの安全な読取・トークン不足時の停止を追加
+- [x] 題名10件上限・送信なし・週の二重投稿防止・翌週同内容の投稿のテスト
+- [x] テスト20件OK・実データdry-runがok（run 812-20261229T231748）
+- [x] 定時案と実行コマンドをPRへ。定時登録はしない
+
+## 検証・安全
+
+実データdry-run: Todoist 11/11プロジェクト・未完了129件・残り棚md13件・閉じ確認2件。送信0・更新0。
+題名入りの本文は `~/.jarvis_state/812/reports/812-20261229T231748.slack.txt`（非公開・権限600）。実題名は公開リポ・PRへ転記しない。
+テストは架空の値のみ。本番Slack投稿・Todoist更新/close・削除・お金の操作なし。隊長のホーム・定時は触らない。
+
+## 暫定・残作業
+
+- 変化なしでも毎週1通を暫定採用（投稿省略の判断は今後）
+- 時刻案: 毎週土曜09:00 JST。大佐がPRマージ後にOrca定時へ登録する
+- 定時コマンド: `cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_shelf_inventory_812.py run`
+- 本番投稿は未検証。マージ後の初回定時で確認する
+- 候補マーカー・状態ボードは手で変更せず週次同期に任せる
 
 ## 成果物
 
-- `scripts/jarvis_shelf_inventory_812.py`・`scripts/tests/test_shelf_inventory_812.py`・`.github/workflows/shelf-trial-812-test.yml`
-- `flow.json`（n01〜n08）／`flow.md`
-
-## メモ・障害
-
-- 残り棚の md は 2026-08-30 が最後の更新。今も使う棚かは未確認（flow.json U2）。
+`scripts/jarvis_shelf_inventory_812.py`、`scripts/tests/test_shelf_inventory_812.py`、`.github/workflows/shelf-trial-812-test.yml`、社員文書・registry・ダッシュボード投影。

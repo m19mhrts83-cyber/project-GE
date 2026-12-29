@@ -702,13 +702,13 @@ agents:
     path: 800_俯瞰UI・投影更新室/812_残り棚棚卸し係
     flowforge_id: flow_Bg6KgS6OkPTWMeQZ1DnJLf59
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_Bg6KgS6OkPTWMeQZ1DnJLf59
-    status: 候補
+    status: 運用
     report: ops
     trigger: 時間
     tool_assigned: jarvis
     tool_fit: A
     tool_notes: 残り棚週次
-    schedule: 週次
+    schedule: 毎週土曜朝（時刻案09:00 JST・Orca定時はマージ後に登録）
   '813':
     name: 代行指揮枠切替係
     path: 800_俯瞰UI・投影更新室/813_代行指揮枠切替係
