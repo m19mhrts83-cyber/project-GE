@@ -434,7 +434,9 @@ class ReleaseDropTests(LaneHarness):
         lst = state["lanes"]["s9"]
         offered(lst, "mgmt-tel", 24 * 3, 24 * 2)
         runner.release_holds(lst, ["mgmt-tel"], by="松野さん")
-        _, ev = self.run_lane("s9", ledger, state, stale=False)
+        # 平日の本日分（2026-12-30〜）は別の決まり。ここでは戻す印だけで束が出ないことを見る
+        with mock.patch.object(runner, "s9_daily_handoff_due", return_value=""):
+            _, ev = self.run_lane("s9", ledger, state, stale=False)
         self.assertEqual(texts(ev, "outbox"), "")
         self.assertEqual(lst["released"], {})
         self.assertIn("メール／フォームだけ", lst["release_dropped"]["mgmt-tel"]["reason"])

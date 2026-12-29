@@ -313,6 +313,9 @@ def batch_days(state: dict[str, Any], lane: str) -> set[date]:
 
 
 BATCH_VALID_DAYS = 7  # S2 の束は週ごと。渡してから7日の間は「束あり」とみる
+# S9 の受け渡し（送信再開・本日分）はその日の分だけ。7日ありとみると、届いていない日も「束あり」と
+# 書いて送り手の「本日分が未着」と食い違った（2026-12-28・29）
+LANE_BATCH_VALID_DAYS = {"s2": BATCH_VALID_DAYS, "s9": 1}
 
 
 def day_breakdown(vendors: list[dict[str, Any]], marks: list[dict[str, Any]], lane: str, state: dict[str, Any],
@@ -338,14 +341,15 @@ def day_breakdown(vendors: list[dict[str, Any]], marks: list[dict[str, Any]], la
             1 for m in day_marks
             if str(m.get("status") or "") == "contacted" and _d((by_id.get(str(m.get("vendor_id"))) or {}).get("contacted_at")) != d
         )
-        has_batch = any(0 <= (d - g).days < BATCH_VALID_DAYS for g in given)
+        valid = LANE_BATCH_VALID_DAYS.get(lane, BATCH_VALID_DAYS)
+        has_batch = any(0 <= (d - g).days < valid for g in given)
         holiday = not is_send_day(lane, d)
         if sent:
             why = "送信あり"
         elif holiday:
             why = "休み（S9 は平日のみ）"
         elif not has_batch:
-            why = "束未着"
+            why = "束未着" if lane in EVERY_DAY_LANES else "束未着（本日分の受け渡しなし）"
         elif skips and not unsynced:
             why = "送れず（失敗のみ）"
         elif unsynced:
@@ -521,7 +525,7 @@ def render_html(rep: dict[str, Any]) -> str:
             drows.append([d["date"], LANE_LABEL[l], d["sent"], "あり" if d["batch"] else "未着", kind_day,
                           sk, d["unsynced"], d["why"]])
     p.append(_t(drows, ["日", "レーン", "送信", "束", "送る日か", "失敗（skip の理由別）", "台帳未反映", "送信0の理由"]))
-    p.append(f"<div class='sub'>束＝送り手へ候補を渡した記録（渡してから{BATCH_VALID_DAYS}日はありとみる）。台帳未反映＝送った印はあるが台帳の送信日がその日でない社。</div>")
+    p.append(f"<div class='sub'>束＝送り手へ候補を渡した記録（S2 は渡してから{BATCH_VALID_DAYS}日、S9 は渡した日だけありとみる）。台帳未反映＝送った印はあるが台帳の送信日がその日でない社。</div>")
     rows = [[r["sent"], LANE_LABEL[r["lane"]], r["name"], r["channel"], r["source"] or "-"]
             for l in LANES for r in rep["lanes"][l]["sent"]]
     p.append("<h3>送った先（S2 は前日・S9 は前営業日、と本日）</h3>")

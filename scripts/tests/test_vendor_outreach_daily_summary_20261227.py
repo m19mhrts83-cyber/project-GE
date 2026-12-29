@@ -72,8 +72,11 @@ class DayBreakdown(unittest.TestCase):
 
     def test_s9_zero_is_not_called_a_stall(self):
         st = {"lanes": {"s9": {"offers": {"x": {"days": ["2026-01-05"]}}}}}
-        d = rpt.day_breakdown([], [], "s9", st, date(2026, 1, 6), date(2026, 1, 6))[0]
+        # S9 の受け渡しはその日の分だけ（2026-12-30〜）。渡した日の送信0は週の目安の内
+        d = rpt.day_breakdown([], [], "s9", st, date(2026, 1, 5), date(2026, 1, 5))[0]
         self.assertEqual(d["why"], "束あり・送信0（週の目安の内）")
+        d2 = rpt.day_breakdown([], [], "s9", st, date(2026, 1, 6), date(2026, 1, 6))[0]
+        self.assertEqual(d2["why"], "束未着（本日分の受け渡しなし）")
 
     def test_slack_names_the_zero_reason(self):
         ledgers = {"s2": [v("s1", "contacted", "2026-01-08")], "s9": []}

@@ -462,7 +462,7 @@ def parse_iso(s: str | None) -> datetime | None:
 
 # 土日・休日も送るレーン（2026-12-29 松野さん: S2 は土日も送り、見張りも土日を見る）。
 # このレーンの止まりは暦日で数える。S9 は従来どおり平日だけ数える。
-# 年末年始の停止（12/29〜1/5）はここでは扱わない（既存の扱いのまま）。
+# 年末年始に送信を止める決まりは無い（2026-12-30 確認。台帳・docs・コードのどこにも無い）。
 EVERY_DAY_LANES = frozenset({"s2"})
 
 
@@ -1439,6 +1439,33 @@ def _slim_vendor_for_kick(v: dict[str, Any], lane: str = "") -> dict[str, Any]:
     return out
 
 
+def s9_daily_handoff_due(
+    lst: dict[str, Any], q: dict[str, Any], *, today: date | None = None
+) -> str:
+    """S9 の本日分をまだ渡していない平日なら理由文（渡す）。渡さない時は空。
+
+    S9 は平日だけ送る（土日は送らない）。送れる候補が無い・今日の上限まで送った・
+    今日すでに誰かを渡した（送信再開・保留の出口など）日は渡さない。
+    """
+    today = today or now_jst().date()
+    if today.weekday() >= 5:
+        return ""
+    if int(q.get("queue_ready") or 0) <= 0:
+        return ""
+    if int(q.get("contacted_today") or 0) >= max(1, int(q.get("daily_limit") or 1)):
+        return ""
+    ds = today.isoformat()
+    if str(lst.get("release_forced_day") or "") == ds:
+        return ""
+    last_resume = parse_iso(lst.get("last_send_resume_at"))
+    if last_resume and last_resume.astimezone(JST).date() == today:
+        return ""
+    for o in (lst.get("offers") or {}).values():
+        if isinstance(o, dict) and ds in (o.get("days") or []):
+            return ""
+    return f"今日（{ds}）の S9 の受け渡しがまだ無い"
+
+
 def write_send_resume(
     lane: str,
     *,
@@ -2145,6 +2172,16 @@ def run_lane(
         elif not rides_along:
             print(f"# {lane} 保留の出口: 今日は束を渡し済み・出し済みのため翌日に回す（{len(released)}社）")
 
+    # S9 は週次バッチが無く、本日分の受け渡しファイルは止まりの判定の後にしか出ていなかった。
+    # 送り手は本日分のファイルを待つので、止まり判定（平日2日）まで誰も送れない日が続いた（2026-12-28・29）。
+    # 平日は朝の実行で、その日の受け渡しがまだ無ければ本日分を渡す（2026-12-30）
+    s9_daily = ""
+    if lane == "s9" and not needs_send_resume and not release_only and not released and not skip_refill and not force_refill:
+        s9_daily = s9_daily_handoff_due(lst, q)
+        if s9_daily:
+            print(f"# s9 本日分の受け渡し: {s9_daily}")
+            needs_send_resume = True
+
     # 保留の判定はバッチ・送信再開を書く前にする（同じ実行で「送れ」と「保留」を出さない）。
     # 新しく保留になった社は #consult に 1 回だけ出す
     excluded = no_reoffer_ids(lst) - set(released)
@@ -2289,7 +2326,7 @@ def run_lane(
                 "mode": "send_resume",
             }
         else:
-            print(f"# {lane} send_resume: {stale_reason or 'released'}")
+            print(f"# {lane} send_resume: {stale_reason or s9_daily or 'released'}")
             refill_result = write_send_resume(
                 lane,
                 dry_run=dry,
