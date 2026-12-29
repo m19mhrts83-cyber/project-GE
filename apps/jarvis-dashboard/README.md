@@ -215,7 +215,9 @@ Site URL = `https://jarvis-dashboard-amber.vercel.app`、Redirect に `/auth/cal
 
 **通知と試し版を止めた（2026-12-02）**: `vercel.json` の `github.silent: true` で PR・コミットへの Vercel のコメントを止め、`git.deploymentEnabled` で `main` 以外の試し版（preview）を作らない。Vercel の決まりで複数パターンに当たる時は1つでも `true` があればデプロイするので、`"**": false` と `"main": true` で `main` の本番デプロイは残る。
 
-**取り残しに注意（2026-11-10）**: `vercel.json` の `ignoreCommand` は「main の一番新しいコミットがこのフォルダを変えたか」だけを見る。デプロイ回数の上限などでこのフォルダの変更が出そびれたあと、別フォルダの変更が main に入ると、その本番デプロイは「変更なし」でキャンセルされ、ダッシュボードの変更は出ないまま残る。そのときは Vercel の画面でこのフォルダを変えたコミットを指定して本番デプロイするか、このフォルダに触れる次の PR をマージする。
+**取り残しの直し（2026-12-30・アイテム520）**: `ignoreCommand` は `scripts/vercel_ignore_build.sh` を呼び、「最後に本番へ載ったコミット」（Vercel が渡す `VERCEL_GIT_PREVIOUS_SHA`）から見てこのフォルダに変更があるかを調べる。配備の上限でこのフォルダの変更が出そびれても、次に枠が空いた時の main の push で一緒に載る（以前は直前のコミットだけを見ていたので、次にこのフォルダを変えるまで残った）。急ぐ時は Vercel の画面で本番デプロイする。
+
+**配備の数（2026-12-30 に数えた）**: 飛ばした配備も上限の数に入る。このフォルダには Vercel のプロジェクトが2つ（`jarvis-dashboard` と `agent-team-builder-demo`）つながっていて、main への push 1回で2件ずつ作られる。同じ `vercel.json` を使うので、片方だけをこのファイルでは止められない。
 
 1. （初回のみ）Vercel にログインし、ルートを `apps/jarvis-dashboard` にして import
 2. Environment Variables:
