@@ -1,27 +1,25 @@
-# フロー（AIオートメーション／Flowforge 写し）
+# 711 家族Journal週次材料・試運転
 
-<!-- flow-source:begin（自動・scripts/agent_flow_source_links.py。手で直さない） -->
-- **フローの正**: [Jarvis ダッシュボード /agent-team/711](https://jarvis-dashboard-amber.vercel.app/agent-team/711)と、このフォルダの [`flow.json`](./flow.json)
-- FlowForge は移行期間の参考・読むだけ: [flow_RG36AFjCWVCR-1j3cp2GeLut](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_RG36AFjCWVCR-1j3cp2GeLut)
-- 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
-<!-- flow-source:end -->
+正本は [flow.json](flow.json)。候補のまま。送信・削除・お金なし。
 
-第2段階（動きの作り込み）の正。編成は第1段階（ビルダー）で先に固める。  
-作り方: [`06_社員の作り方_二段階_20261009.md`](../06_社員の作り方_二段階_20261009.md)
+```mermaid
+flowchart TD
+ n01[1 手動起動・排他] --> n02[2 ローカル材料読取]
+ n02 --> n03[3 抜粋・仮分類]
+ n03 --> n04[4 材料パック]
+ n04 --> n05[5 判断依頼のローカル案]
+ n05 -.未接続.-> n06{6 本人が選択}
+ n06 -.未実装.-> n07[7 ドラフト生成]
+ n07 --> n08{8 投影を承認するか}
+ n08 -->|承認時のみ・今回は無効| n09[9 既存Notion投影]
+ n08 -->|投影しない| n10{10 本人が完了確認}
+ n09 --> n10
+ n10 -.確認後の報告送信は未接続.-> n11[11 ローカル試運転記録・報告案]
+ n02 -->|入力修正後に新run| n02
+ n06 -->|構成の修正・未接続| n04
+ n10 -->|修正・未接続| n07
+ n11 -.次週・採用済み基準のみ.-> n01
+```
 
-- Flowforge 入口: https://flowforge-259747770348.asia-northeast1.run.app/
-- **動きの例**（たたき参考）: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_uGZ3apXgbHVdZJfnuqYA8_QZ
-- この体のフロー名／リンク: （作成後に記入）
-- Scribe（Day2使い方）: https://scribehow.com/o/MUSeldZITVCDSHZxIUBt2g/viewer/Day2__j1qzlxhBQEmPyfIdj9qVxw
-
-## 型（Day2サンプルと同型）
-
-1. 起動（合図）
-2. 取得・確認
-3. まとめ
-4. Slack へ報告
-
-## 手順メモ
-
-（Flowforge の各ノードでやること・使うツールを箇条書き）
-（磨き上げの相談メモ・「ここを検討」もここに残してよい）
+試運転入口は n01〜n05 と n11 のローカル記録を実行。n06〜n10は自動で通過しない。
+詳細・未決Q1〜Q3・停止条件は [CLAUDE.md](CLAUDE.md)。今回の結果は [TASK.md](TASK.md)。

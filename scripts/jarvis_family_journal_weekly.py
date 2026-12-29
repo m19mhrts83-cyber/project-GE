@@ -172,13 +172,14 @@ def pull_journal() -> None:
     subprocess.run(cmd, cwd=str(REPO), check=False)
 
 
-def find_journal_file(day: datetime) -> Path | None:
+def find_journal_file(day: datetime, journal_root: Path | None = None) -> Path | None:
+    root = JOURNAL_ROOT if journal_root is None else journal_root
     ymd = day.strftime("%Y-%m-%d")
     ym = day.strftime("%Y-%m")
     candidates = [
-        JOURNAL_ROOT / ym / f"{ymd}.md",
-        JOURNAL_ROOT / f"{ymd}.md",
-        JOURNAL_ROOT / ym / f"{ymd}.markdown",
+        root / ym / f"{ymd}.md",
+        root / f"{ymd}.md",
+        root / ym / f"{ymd}.markdown",
     ]
     for p in candidates:
         if p.is_file():
@@ -219,7 +220,9 @@ def extract_day_digest(text: str, day: datetime) -> dict[str, Any]:
     }
 
 
-def build_pack(days: int, end: datetime | None = None) -> dict[str, Any]:
+def build_pack(
+    days: int, end: datetime | None = None, *, journal_root: Path | None = None
+) -> dict[str, Any]:
     """既定は金締（土〜金）。end は金曜にスナップ（手動 --end も同様）。"""
     raw_end = end or now_jst()
     end_fri = friday_on_or_before(raw_end)
@@ -246,13 +249,17 @@ def build_pack(days: int, end: datetime | None = None) -> dict[str, Any]:
     missing: list[str] = []
     for i in range(span):
         d = start + timedelta(days=i)
-        path = find_journal_file(d)
+        path = find_journal_file(d, journal_root)
         if not path:
             missing.append(d.strftime("%Y-%m-%d"))
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
+        if journal_root is not None and not text.strip():
+            missing.append(d.strftime("%Y-%m-%d"))
+            continue
         row = extract_day_digest(text, d)
-        row["path"] = str(path.relative_to(JOURNAL_ROOT.parent.parent))
+        root = JOURNAL_ROOT.parent.parent if journal_root is None else journal_root
+        row["path"] = str(path.relative_to(root))
         day_rows.append(row)
 
     child_counts: dict[str, int] = {n: 0 for n, _ in CHILD_KEYWORDS}
