@@ -118,7 +118,9 @@ export default async function RealEstateDealsPage({
     try {
       const card = cardFor(await loadHoshitoriForDeal(supabase, highlightDeal), highlightDeal);
       hoshitoriRow = card ? starRow(card) : null;
-    } catch {
+    } catch (e) {
+      // 0件（null）と区別し、画面には失敗と出す。原因はサーバーのログに残す（ページのほかの部分は続ける）
+      console.error("[hoshitori] 物件ページの星取を読めませんでした:", e instanceof Error ? e.message : String(e));
       hoshitoriRow = undefined;
     }
   }

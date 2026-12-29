@@ -286,8 +286,8 @@ export default function DealDetailDrawer({
               </h2>
             </div>
             {hoshitori === undefined ? (
-              <p className="meta" style={{ margin: "6px 0 0" }}>
-                星取: 読めませんでした（0件ではありません）
+              <p className="hs-error" role="alert">
+                星取の読み込みに失敗しました（0件ではありません）。時間を置いて開き直しても出る時は、Miss Lemon に知らせてください。
               </p>
             ) : (
               <HoshitoriRow row={hoshitori} />
