@@ -79,6 +79,10 @@ export PATH="$HOME/.local/bin:$HOME/.genspark-tool-cli/bin:$PATH"
 
 （FlowForge 各ノードの磨きはここに追記）
 
+## 試運転（2026-12-30）
+
+`python3 scripts/jarvis_minutes_714_trial.py trial`（`--sample` で架空の見本）。控えを読み、Notion と 312 へ渡す予定を `~/.jarvis_state/714/` に出すだけ。工程ごとの定義と未決は `flow.json`。
+
 ## 話者の名前付け（Speakly 録音・アイテム364・2026-12-08〜 手動で1回通した段階）
 
 道具: `scripts/jarvis_speakly_label.py`（venv `~/.venvs/speaker_id`。今の python に依存が無ければ自動でその venv で起動し直す・手元 CPU・外部 AI/API へ音声も文字も送らない）。
