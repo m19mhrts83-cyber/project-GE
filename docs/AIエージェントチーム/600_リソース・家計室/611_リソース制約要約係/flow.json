@@ -3,13 +3,13 @@
   "agent_id": "611",
   "flow_id": "611-from-flowforge",
   "title": "リソース制約・配車係（週次の使用量と頻度の案・見張り・配車案）",
-  "version": "2026-12-26 Q1〜Q6 を反映（図の本人確認は前）",
-  "reference_date": "2026-12-26",
+  "version": "2026-12-29 運用へ（週次の枠と頻度の案）",
+  "reference_date": "2026-12-29",
   "purpose": "AI使用状況を把握し、レビュー結果を踏まえて各社員の動く頻度を減らす／増やす案を出す。本番の頻度変更は人確認後のみ。813代行指揮と連携。kintone不使用。",
   "plain": {
     "one_line": "AI の使用量を週ごとにまとめ、各社員が動く回数を減らす・増やす案を出す係。回数を実際に変えるのは松野さんの確認の後。",
     "when": [
-      "週に1度（今ある週次に相乗り）",
+      "週1回・土曜09:00 JST案（Orca定時はマージ後に大佐が登録）",
       "使用量が足りなくなりそうな時",
       "頼まれた時"
     ],
@@ -20,7 +20,7 @@
     "outputs": [
       "使用状況を Slack #ops へ",
       "増減の案を Slack #consult へ",
-      "週のメモを下書き保存"
+      "週のメモを sync_meta（resource_611_weekly_memo）へ保存"
     ],
     "owner_judges": [
       "動く回数の増減の案を採るか"
@@ -96,14 +96,14 @@
       "source_id": "611-FF-start",
       "number": 1,
       "lane": "main",
-      "title": "週次（314 の土曜 runner に相乗り）／人が頼む",
+      "title": "週1回（土曜09:00 JST案）／人が頼む",
       "actor": "プログラム",
       "runtime_ai": false,
       "source_kind": "start",
-      "executor": "launchd/weekly_review_314_runner.sh（週次集計）／試運転は手で起動",
-      "trigger": "土曜 9:00／手動",
+      "executor": "Orca定時（登録はマージ後に大佐）→ scripts/jarvis_resource_611.py run",
+      "trigger": "土曜09:00 JST案／手動",
       "input": "なし",
-      "process": "週次は既存の 314 runner に相乗りする。専用の定時は作らない。試運転は定時に登録していない。停止は JARVIS_RESOURCE_611_DISABLE=1",
+      "process": "runで週次を実行。今回定時は登録しない。既存314 runnerの集計は別に継続し、ここからは呼ばない。停止はJARVIS_RESOURCE_611_DISABLE=1",
       "output": "run_id",
       "screen": "なし",
       "report": "なし",
@@ -114,8 +114,8 @@
       "implementation": "稼働",
       "confirmed": "文書とコードで照合",
       "run_state": "一部",
-      "evidence": "weekly_review_314_runner.sh の 2.（jarvis_ai_usage_weekly.py --push）。「逼迫時の臨時起動」は実装を確認できず（見張り n08 が知らせるだけ）。FlowForge の「月曜 8:00」は実物と違う",
-      "plain_title": "週次・ひっ迫時・頼まれて始まる"
+      "evidence": "2026-12-29 松野さん決定で運用へ。定時の案は既存flowの土曜09:00を継承。Orca登録・初回本番確認は大佐",
+      "plain_title": "週1回・頼まれて始まる"
     },
     {
       "id": "n02",
@@ -126,7 +126,7 @@
       "actor": "プログラム",
       "runtime_ai": false,
       "source_kind": "tool/cli",
-      "executor": "scripts/jarvis_resource_611_trial.py（週次の集計は jarvis_ai_usage_weekly.py が稼働）",
+      "executor": "scripts/jarvis_resource_611.py run（試運転は run --dry-run または jarvis_resource_611_trial.py trial）",
       "trigger": "n01 の後",
       "input": "ai-usage --json／agentTeam.json／各社員の flow.json／agent_weekly_activity/latest.json／レビュー結果（渡した時だけ）",
       "process": "読むだけ。枠の％、運用・運用確認の社員の定時と担当ツール、実行時に AI を呼ぶか、直近の起動回数を集める。再試行はしない",
@@ -137,10 +137,10 @@
       "partial": "起動回数の写し・レビュー結果が無い（未確認として残す）",
       "failure": "使用量か社員登記が読めない（提案は全件据置）",
       "decision": "読めない値は不明。基準なしとは扱わない",
-      "implementation": "試運転",
-      "confirmed": "コードで照合",
+      "implementation": "稼働",
+      "confirmed": "コード・テストで照合（本番の初回確認はマージ後）",
       "run_state": "一部",
-      "evidence": "2026-12-26 試運転 dry-run（実データ）: 社員20件・使用量の読み取り成功",
+      "evidence": "2026-12-26 試運転 dry-run（実データ）: 社員20件・使用量の読み取り成功。12/28試運転3回連続ok（193124・202329・212315）。12/29運用口を追加（本番未実行）",
       "plain_title": "動きの記録と使用量を取る"
     },
     {
@@ -152,21 +152,21 @@
       "actor": "プログラム",
       "runtime_ai": false,
       "source_kind": "claude/think",
-      "executor": "scripts/jarvis_resource_611_trial.py",
+      "executor": "scripts/jarvis_resource_611.py run（試運転は run --dry-run または jarvis_resource_611_trial.py trial）",
       "trigger": "n02 の後",
       "input": "枠の％・回復時刻・値の古さ",
       "process": "Claude 週・Codex 週・Cursor 月・Gemini 週を 70% 以上＝注意、90% 以上＝逼迫に分ける。180分より古い値と回復時刻を過ぎた値は不明。例外: Cursor 月は直接読めない時の控え（土曜の取得）が8日以内なら「○日前の記録」の参考値として判定し、頻度の減・増の根拠にはしない（8日は仮置き）",
       "output": "枠ごとの判定",
-      "screen": "/ai-usage（既存の写し。試運転は書かない）",
+      "screen": "/ai-usage（既存の写し。この運用口からは書かない）",
       "report": "なし",
       "success": "4枠とも判定できた",
       "partial": "一部が不明",
       "failure": "4枠とも読めない",
       "decision": "逼迫の線は 70% 注意・90% 逼迫（Q1=A）",
-      "implementation": "試運転",
-      "confirmed": "一部確認",
+      "implementation": "稼働",
+      "confirmed": "コード・テストで照合（本番の初回確認はマージ後）",
       "run_state": "一部",
-      "evidence": "2026-12-26 松野さん決定。既存の週次集計の 70/90 と同じ",
+      "evidence": "2026-12-26 松野さん決定。既存の週次集計の 70/90 と同じ。12/28試運転3回連続ok（193124・202329・212315）。12/29運用口を追加（本番未実行）",
       "mark": "仮置き",
       "mark_reason": "Cursor の控えを読めた扱いにする線を8日以内に置いた（週1の取得＋余裕1日）",
       "plain_title": "使った割合と超えそうな兆しを出す"
@@ -180,7 +180,7 @@
       "actor": "プログラム",
       "runtime_ai": false,
       "source_kind": "claude/think",
-      "executor": "scripts/jarvis_resource_611_trial.py",
+      "executor": "scripts/jarvis_resource_611.py run（試運転は run --dry-run または jarvis_resource_611_trial.py trial）",
       "trigger": "n03 の後",
       "input": "枠の判定・社員の定時・AI を使うか・判断の記録（owner_decisions）のレビュー結果と採用済みの判断",
       "process": "レビュー結果を優先する。「動きすぎ」は減、「足りない」は増（枠が逼迫なら据置）、「意図OK」は据置。レビューの無い社員は、AI を使い・担当の枠が逼迫し・毎日以上の時だけ減。分からなければ据置。判断の記録が読めない時は「基準なし」と扱わず未確認として全員据置。案だけで定時は変えない",
@@ -191,10 +191,10 @@
       "partial": "判断の記録が読めない・AI を使うか未確認の社員がある",
       "failure": "社員登記が読めない",
       "decision": "レビュー優先（Q2=A）・読み先は owner_decisions（Q3=A）",
-      "implementation": "試運転",
-      "confirmed": "未確認",
+      "implementation": "稼働",
+      "confirmed": "コード・テストで照合（本番の初回確認はマージ後）",
       "run_state": "一部",
-      "evidence": "2026-12-26 松野さん決定。レビュー行の形（surface=agent_review・今回だけは7日）は実装側の仮の決めで、記録する入口の運用は未確認",
+      "evidence": "2026-12-26 松野さん決定。レビュー行の形（surface=agent_review・今回だけは7日）は実装側の仮の決めで、記録する入口の運用は未確認。12/28試運転3回連続ok（193124・202329・212315）。12/29運用口を追加（本番未実行）",
       "plain_title": "まとめと回数の調整表を作る"
     },
     {
@@ -232,22 +232,22 @@
       "actor": "プログラム",
       "runtime_ai": false,
       "source_kind": "tool/mcp",
-      "executor": "scripts/jarvis_resource_611_trial.py",
+      "executor": "scripts/jarvis_resource_611.py run（試運転は run --dry-run または jarvis_resource_611_trial.py trial）",
       "trigger": "n04 の後",
       "input": "枠の判定と頻度の表",
-      "process": "本番の置き場は Supabase の sync_meta（key=resource_611_weekly_memo）。試運転は本番の表へ書かず、書く予定の行を ~/.jarvis_state/611/runs/<run_id>.sync_meta.json に出すだけ。本番の書き込みは運用へ上げる時に別に入れる",
-      "output": "~/.jarvis_state/611/runs/（メモと sync_meta に書く予定の行）",
+      "process": "runは既存sync_metaのkey=resource_611_weekly_memoだけへupsert（key/value/updated_at）。他の表・キー・DB関数は触らない。dry-runは手元の予定行だけ。成功した出口は同じ週に再実行しない",
+      "output": "sync_metaの直近週メモ＋~/.jarvis_state/611/runs/とdelivery-<週>.json",
       "screen": "なし",
       "report": "なし",
-      "success": "ファイルができた",
+      "success": "sync_metaへ保存できた（dry-runは予定行だけ）",
       "partial": "—",
-      "failure": "書けない",
+      "failure": "書込失敗は記録してexit 1。成功したSlackは再送せず、同じ週の再実行でメモだけ再試行",
       "decision": "置き場は sync_meta（Q4=B）",
-      "implementation": "試運転",
-      "confirmed": "未確認",
+      "implementation": "稼働",
+      "confirmed": "コード・テストで照合（本番の初回確認はマージ後）",
       "run_state": "一部",
-      "evidence": "2026-12-26 松野さん決定。試運転は手元への出力だけ（本番の書き込みは未実装）",
-      "plain_title": "週のメモを下書き保存する"
+      "evidence": "2026-12-29 既存列key/value/updated_atをGETで確認（200）。書込はモックテストだけ。初回本番は未確認",
+      "plain_title": "週のメモをsync_metaに保存する"
     },
     {
       "id": "n07",
@@ -258,21 +258,21 @@
       "actor": "プログラム",
       "runtime_ai": false,
       "source_kind": "end",
-      "executor": "scripts/jarvis_resource_611_trial.py（送らない）→ 本番は jarvis_slack_webhook_post.py",
+      "executor": "scripts/jarvis_resource_611.py run（試運転は run --dry-run または jarvis_resource_611_trial.py trial）",
       "trigger": "n06 の後",
       "input": "週のメモ",
-      "process": "使用状況の文面は毎週 #ops へ。減・増の案がある週は #consult の文面も作る。試運転は送らず、出す予定の文面を手元に残すだけ",
-      "output": "文面（~/.jarvis_state/611/runs/<run_id>.slack.txt）",
+      "process": "毎週#opsへ枠と頻度案の件数、減・増のある週だけ#consultへ社員ごとの案と理由。既存jarvis_slack_webhook_post.pyを使用。指定先未設定なら代替先へ送らず失敗。月曜始まりで週ごとに結果を固定し、成功済みは再送しない。送達不明・中断時は人が照合。dry-runは送信しない",
+      "output": "Slackと手元の文面・送達記録",
       "screen": "なし",
-      "report": "#ops・#consult（未配線）",
+      "report": "#ops・#consult",
       "success": "投稿できた（試運転は対象外）",
       "partial": "片方だけ投稿",
-      "failure": "投稿できない",
+      "failure": "投稿失敗はexit 1。成功した出口は再実行しない。送達不明は自動再送しない",
       "decision": "毎週出す（Q5=B）",
-      "implementation": "器だけ",
-      "confirmed": "未確認",
+      "implementation": "稼働",
+      "confirmed": "コード・テストで照合（本番の初回確認はマージ後）",
       "run_state": "未検証",
-      "evidence": "2026-12-26 松野さん決定。試運転は送信0（本番の投稿は未配線）",
+      "evidence": "2026-12-29 #opsと#consultの出口設定を読取確認。投稿はモックテストのみ、実投稿なし",
       "plain_title": "使用状況と案を Slack で知らせる"
     },
     {
@@ -377,7 +377,13 @@
       "status": "未実装"
     }
   ],
-  "decided": [],
+  "decided": [
+    {
+      "id": "D1",
+      "date": "2026-12-29",
+      "item": "松野さん決定で製作中→運用。週1で枠の表をSlackへ、頻度は案だけ。運用口の書込はsync_meta専用キーのみ。定時登録はマージ後に大佐"
+    }
+  ],
   "unconfirmed": [
     {
       "id": "U1",
@@ -393,7 +399,15 @@
     },
     {
       "id": "U4",
-      "item": "n05 の返事の記録、レビュー結果（agent_review）を記録する入口の運用、採用済みの判断の自動適用、sync_meta と Slack への本番の書き込みは未実装"
+      "item": "n05の返事の保存、レビュー入口の運用、採用済み判断の自動適用は未実装。頻度は案のみ"
+    },
+    {
+      "id": "U5",
+      "item": "マージ後のOrca定時登録（土曜09:00 JST案）と初回のSlack投稿・sync_meta書込の実確認は大佐。開発中はdry-runだけ"
+    },
+    {
+      "id": "U6",
+      "item": "Cursor月の8日以内の控えは参考値（仮置き）。1/6〜1/9はpartial見込みで、失敗扱いにしない"
     }
   ],
   "decisions": [
@@ -533,6 +547,13 @@
       "decided_by": "大佐経由の依頼（アイテム520）",
       "why": "Cursor の控えは週1でしか増えず、180分の線だと試運転がずっと partial になる",
       "by": "Claude Code"
+    },
+    {
+      "date": "2026-12-29",
+      "change": "週次の枠と頻度の案を運用へ。runの出口はSlackとsync_meta専用キーのみ。週ごとに結果を固定し、成功済み出口の再実行を防ぐ。土曜09:00 JST案、定時登録はマージ後に大佐",
+      "decided_by": "松野さん（12/29・アイテム520、大佐経由）",
+      "why": "試運転3回連続okと運用へ上げる決定。頻度の変更は案まで",
+      "by": "Chappy（Codex）"
     }
   ]
 }

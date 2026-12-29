@@ -10,7 +10,11 @@
 - 指示書: [`CLAUDE.md`](CLAUDE.md)
 - 状態: **動きA（使用量集計）は稼働、動きB（配車案）は試行中（2026-11-09 更新）**。2026-11-05 に 611 と 813 の統合を了承。registry・索引・BCP・CLAUDE.md は統合後の姿に更新済み（PR #246）。FlowForge への写しは未実施
 
-## 現在地（2026-11-09）
+## 週次の運用（2026-12-29）
+
+松野さん決定で運用へ。`cd ~/git-repos && python3 scripts/jarvis_resource_611.py run` を週1回（土曜09:00 JST案）、Orcaから呼ぶ。登録・初回本番確認はマージ後に大佐。毎週 #ops、減・増がある週だけ #consult、週メモは sync_meta の `resource_611_weekly_memo`。頻度は案まで。`run --dry-run` は送信・DB書込なし。Cursor月の8日以内の控えは参考値、1/6〜1/9の partial 見込みは失敗扱いにしない。詳細は CLAUDE.md §6b。
+
+## 以前の現在地（2026-11-09・履歴）
 
 | 段 | 状態 |
 |---|---|
@@ -21,11 +25,11 @@
 | 未了 | 同じ週に2回書いても重複しないことの確認（11/14 の自動実行後）、ChatGPT・Genspark の画面確認（ログイン待ち）、FlowForge への写し |
 - 統合の経緯: [`813 flow.md`](../../800_俯瞰UI・投影更新室/813_代行指揮枠切替係/flow.md)（813 は本係に統合。旧案の現行確認とコメントは本ファイル §1・§2 に引き継いだ）
 
-## 流れ図（2026-12-26・`flow.json` の n01〜n09。未決・仮置きの工程なし）
+## 流れ図（`flow.json` の n01〜n09。現行の未確認・仮置きはflow.json参照）
 
 ```mermaid
 flowchart TD
-  n01["1 プログラム: 週次で始まる（314 runner）"] --> n02["2 プログラム: 使用量・定時・起動回数を読む"]
+  n01["1 プログラム: 週次（Orca・土曜09:00案）"] --> n02["2 プログラム: 使用量・定時・起動回数を読む"]
   n02 --> n03["3 プログラム: 枠の逼迫を出す"]
   n03 --> n04["4 プログラム: 社員ごとの減・据置・増の案"]
   n04 --> n06["6 プログラム: 週のメモを保存"]
@@ -40,7 +44,7 @@ flowchart TD
   end
 ```
 
-Q1〜Q6 は 2026-12-26 に回答済み（`flow.json` の `decisions`）。週のメモ（sync_meta）と Slack は、試運転では手元に出すだけ。試運転: `python3 scripts/jarvis_resource_611_trial.py trial`（[CLAUDE.md](CLAUDE.md) §6b）。
+Q1〜Q6 は 2026-12-26 に回答済み（`flow.json` の `decisions`）。12/29に運用へ上げる決定。週のメモ（sync_meta）と Slack は、試運転では手元に出すだけ。試運転: `python3 scripts/jarvis_resource_611_trial.py trial`（[CLAUDE.md](CLAUDE.md) §6c）。運用は同 §6b。
 
 ## 0. この係が何をするか（松野さんの理解どおり）
 
