@@ -412,18 +412,8 @@ def cmd_scan(args: argparse.Namespace) -> int:
     return 0
 
 
-def _create_notion_page(
-    *,
-    title: str,
-    body: str,
-    meeting_id: str,
-    project_url: str,
-    cfg: dict[str, Any],
-) -> dict[str, Any]:
-    token = _notion_token(cfg)
-    parent = _normalize_page_id(str(cfg.get("inbox_page_id") or ""))
-    if not parent:
-        raise SystemExit("config/notion_phone_meeting.yaml の inbox_page_id が空")
+def _page_children(body: str, meeting_id: str, project_url: str) -> list[dict[str, Any]]:
+    """承認済みの本文を Notion のブロックにする（通信なし。apply と 714 試運転で同じ形）。"""
     children: list[dict[str, Any]] = []
     # Keep all approved content; Notion rich text has a 2000-character limit per item.
     meta = f"meeting_id: {meeting_id}" + (f"\nurl: {project_url}" if project_url else "")
@@ -437,6 +427,22 @@ def _create_notion_page(
                 kind:{"rich_text":[{"type":"text","text":{"content":text[offset:offset+1900]}}]}})
     if len(children)>100:
         raise ValueError("approved minutes exceed 100 blocks; reduce before saving")
+    return children
+
+
+def _create_notion_page(
+    *,
+    title: str,
+    body: str,
+    meeting_id: str,
+    project_url: str,
+    cfg: dict[str, Any],
+) -> dict[str, Any]:
+    token = _notion_token(cfg)
+    parent = _normalize_page_id(str(cfg.get("inbox_page_id") or ""))
+    if not parent:
+        raise SystemExit("config/notion_phone_meeting.yaml の inbox_page_id が空")
+    children = _page_children(body, meeting_id, project_url)
     page = _notion_req(
         "POST",
         "/pages",
