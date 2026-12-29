@@ -661,7 +661,7 @@ html.theme-a[data-text-size="l"] body, html.theme-a[data-text-size="xl"] body { 
 .brand-hero-lead .nobr { white-space: nowrap; }
 /* トップの見出し（2026-11-18 松野さんの文面）: PCでは1行目を途中で折らない。スマホは自然に折り返す */
 @media (min-width: 641px) { .theme-a .brand-hero-title { font-size: 1.75rem; } }
-/* 見出しは「神大家の講座や／LINEの情報を、」のまとまりでだけ折り返す（2026-11-19 目黒さん: スマホで「を、」だけ1行になる） */
+/* 見出しは「神大家の講座や／LINEの情報を、」のまとまりでだけ折り返す（2026-11-19 運営: スマホで「を、」だけ1行になる） */
 .brand-hero-title .nobr { display: inline-block; white-space: nowrap; }
 @media (max-width: 640px) { .theme-a .brand-hero-lead { font-size: min(0.95rem, 3.6vw); } }
 
@@ -984,7 +984,7 @@ html.theme-a[data-text-size="l"] body, html.theme-a[data-text-size="xl"] body { 
   .openchat-table .openchat-thread-root-note { display: inline; margin: 0 .25rem 0 0; }
 }
 
-/* よくある質問の開け閉め・スマホの入力欄まわり（2026-11-19 目黒さん「スマホで少し使いにくい」） */
+/* よくある質問の開け閉め・スマホの入力欄まわり（2026-11-19 運営「スマホで少し使いにくい」） */
 .suggested-toggle { display: inline-flex; align-items: center; gap: .3rem; margin-bottom: .5rem; padding: .15rem .1rem; font-size: .75rem; color: #64748b; background: none; border: 0; cursor: pointer; }
 .suggested-toggle:hover, .suggested-toggle:focus-visible { color: #1e3a8a; outline: none; text-decoration: underline; text-underline-offset: 3px; }
 .suggested-count { color: #94a3b8; }

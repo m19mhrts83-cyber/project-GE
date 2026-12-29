@@ -141,7 +141,7 @@ class AttachmentModuleTests(unittest.TestCase):
 
     def test_describe_plan_lists_everything(self):
         files = [_write(self.attach / "手順書.pdf", 2048)]
-        text = ca.describe_plan(room_label="目黒さん", room_kind="個人チャット", room_id="9", body="こんにちは", files=files)
+        text = ca.describe_plan(room_label="運営", room_kind="個人チャット", room_id="9", body="こんにちは", files=files)
         self.assertIn("room_id=9", text)
         self.assertIn("こんにちは", text)
         self.assertIn("1. 手順書.pdf（2KB）", text)
@@ -204,7 +204,7 @@ class SendOnceEndToEndTests(unittest.TestCase):
 
     def test_dry_run_sends_and_moves_nothing(self):
         _write(self.partner / "3.送信添付" / "手順書.pdf", 100)
-        code, out, _, fake = self._run("--room", "meguro", "--dry-run")
+        code, out, _, fake = self._run("--room", "dm", "--dry-run")
         self.assertEqual(code, 0)
         self.assertEqual(fake.calls, [])
         self.assertIn("テスト個人", out)
@@ -216,7 +216,7 @@ class SendOnceEndToEndTests(unittest.TestCase):
     def test_send_with_attachments_records_and_moves(self):
         _write(self.partner / "3.送信添付" / "手順書.pdf", 100)
         _write(self.partner / "3.送信添付" / "プロンプト.txt", 50)
-        code, out, err, fake = self._run("--room", "meguro")
+        code, out, err, fake = self._run("--room", "dm")
         self.assertEqual(code, 0, err)
         self.assertEqual([c[0] for c in fake.calls], ["message", "file", "file"])
         self.assertTrue(all("/rooms/422374412/" in c[1] for c in fake.calls))
@@ -229,7 +229,7 @@ class SendOnceEndToEndTests(unittest.TestCase):
         self.assertIn("個人チャット", out)
 
     def test_no_attachments_is_body_only(self):
-        code, _, err, fake = self._run("--room", "meguro")
+        code, _, err, fake = self._run("--room", "dm")
         self.assertEqual(code, 0, err)
         self.assertEqual([c[0] for c in fake.calls], ["message"])
         md = (self.partner / "5.やり取り.md").read_text(encoding="utf-8")
@@ -237,7 +237,7 @@ class SendOnceEndToEndTests(unittest.TestCase):
 
     def test_over_limit_sends_nothing(self):
         _write(self.partner / "3.送信添付" / "big.pdf", 5 * 1024 * 1024 + 1)
-        code, _, err, fake = self._run("--room", "meguro")
+        code, _, err, fake = self._run("--room", "dm")
         self.assertEqual(code, 1)
         self.assertEqual(fake.calls, [])
         self.assertIn("big.pdf", err)
@@ -246,14 +246,14 @@ class SendOnceEndToEndTests(unittest.TestCase):
     def test_partial_failure_records_sent_part_and_keeps_rest(self):
         _write(self.partner / "3.送信添付" / "a.pdf", 10)
         _write(self.partner / "3.送信添付" / "b.pdf", 10)
-        code, _, err, _ = self._run("--room", "meguro", fake=FakeChatwork(fail_on="b.pdf"))
+        code, _, err, _ = self._run("--room", "dm", fake=FakeChatwork(fail_on="b.pdf"))
         self.assertEqual(code, 1)
         self.assertIn("--files-only", err)
         md = (self.partner / "5.やり取り.md").read_text(encoding="utf-8")
         self.assertIn("**添付ファイル**: a.pdf", md)
         self.assertEqual(self.draft.read_text(encoding="utf-8"), "")
         self.assertEqual([p.name for p in (self.partner / "3.送信添付").iterdir()], ["b.pdf"])
-        code, _, err, fake = self._run("--room", "meguro", "--files-only")
+        code, _, err, fake = self._run("--room", "dm", "--files-only")
         self.assertEqual(code, 0, err)
         self.assertEqual([c[0] for c in fake.calls], ["file"])
 
@@ -261,7 +261,7 @@ class SendOnceEndToEndTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             with redirect_stderr(io.StringIO()):
                 self.m.resolve_room(
-                    {"chatwork_room_id": ["422374412", "1"]}, room="meguro", room_id=None, folder="P899_他社"
+                    {"chatwork_room_id": ["422374412", "1"]}, room="dm", room_id=None, folder="P899_他社"
                 )
         rid, _ = self.m.resolve_room({"chatwork_room_id": "777"}, room=None, room_id=None, folder="P899_他社")
         self.assertEqual(rid, "777")

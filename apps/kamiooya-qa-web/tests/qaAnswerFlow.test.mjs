@@ -173,7 +173,7 @@ test('lesson selection requires the server rollout and carries the numeric sourc
  }
 });
 
-// 12/15 全員へ（目黒さん 12/14・松野さん 12/15）: 融資情報1・2を外す・補足は会員にも付ける
+// 12/15 全員へ（運営 12/14・松野さん 12/15）: 融資情報1・2を外す・補足は会員にも付ける
 test('semantic jobs pass loan_policy for every role',async()=>{
  for(const [role,expected] of [['user',true],['admin',true],['master_admin',true]]){
   const f=fixture({role}),token=await login(f);

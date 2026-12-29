@@ -117,7 +117,7 @@ Python を launchd から直接起動する仕組みを足すときも、この�
 
 ## 保存先
 
-運営さんの Dropbox 共有フォルダ「01_westudy」（目黒さんから matsuno.estate@gmail.com に共有）。
+運営さんの Dropbox 共有フォルダ「01_westudy」（運営の担当の方から matsuno.estate@gmail.com に共有）。
 Mac の Dropbox アプリ（matsuno.estate でサインイン）の同期フォルダ `~/Library/CloudStorage/Dropbox/01_westudy/` に書き、
 アプリが Dropbox へ上げる。
 

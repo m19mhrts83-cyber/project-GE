@@ -13,7 +13,7 @@ PARTNERS = [
     {
         "folder": "101_テスト社",
         "chatwork_room_id": ["111", "222"],
-        "chatwork_rooms": {"111": "目黒 啓太", "222": "運営グループ"},
+        "chatwork_rooms": {"111": "テスト 太郎", "222": "運営グループ"},
     },
     {"folder": "102_単独社", "chatwork_room_id": "333"},
     {"folder": "103_複数名なし", "chatwork_room_id": ["444", "555"]},

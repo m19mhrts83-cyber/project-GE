@@ -1,5 +1,5 @@
 // 12/9 第5回運営協議: コミュニティの「融資情報1・2」を検索・回答の根拠から外す。
-// 12/13 目黒さん依頼: 融資の質問はすべて成果報告など会員の事例から答え、末尾に補足を1行（決まった文面はやめた）。
+// 12/13 運営依頼: 融資の質問はすべて成果報告など会員の事例から答え、末尾に補足を1行（決まった文面はやめた）。
 import assert from 'node:assert/strict';
 import {handleSemanticSearch,buildAnswerPrompt} from './handler.ts';
 import {LOAN_POLICY_STAGE,isExcludedForumCategory,isLoanInfoRequest,isLoanCaseRequest,isLoanQuestion,withLoanCaseFooter,LOAN_CASE_FOOTER,LOAN_CASE_NOT_FOUND,LOAN_INFO_PROMPT_RULE,withoutExcludedForum} from '../../../lib/loanForum.ts';
@@ -33,7 +33,7 @@ Deno.test('latest-info and case questions are classified apart (both are answere
  for(const q of ['火災保険の見直し方','講座動画で融資を受けた事例を話している所は？','公庫の融資を受けるための準備は？'])assert.ok(!isLoanCaseRequest(q),q);
 });
 
-// 12/11 目黒さん依頼の分類: 成果報告・事例・実績を材料に指定した質問は「最新」「金利」が付いても事例。
+// 12/11 運営依頼の分類: 成果報告・事例・実績を材料に指定した質問は「最新」「金利」が付いても事例。
 Deno.test('questions that name 成果報告・事例・実績 as the source are classified as cases even with 最新・金利',()=>{
  const cases=['最新の成果報告から、オリックス銀行の金利情報を出して','成果報告から、オリックス銀行で購入した実績を出して',
   '成果報告から、地銀の融資条件を出して','最新の融資事例を一覧にして','最近、地銀で融資が通った例はある？','最新の成果報告で金利が低い銀行は？',
@@ -190,7 +190,7 @@ Deno.test('a loan case question without loan_policy gets the footer too (12/15 a
  }finally{restore();}
 });
 
-// 12/13 目黒さん依頼: 成果報告を指定しない質問も含め、5問とも成果報告から答え＋補足、融資情報1・2は根拠0件
+// 12/13 運営依頼: 成果報告を指定しない質問も含め、5問とも成果報告から答え＋補足、融資情報1・2は根拠0件
 Deno.test('the five 12/13 questions are all answered from 成果報告 with the footer, without 融資情報1・2',async()=>{
  for(const query of ['最新の融資情報を教えて','最新のオリックス銀行の金利は？','融資情報1を一覧にして','最新の成果報告から、オリックス銀行の金利情報を出して','最近、地銀で融資が通った例はある？']){
   const prompts:string[]=[],events:any[]=[];

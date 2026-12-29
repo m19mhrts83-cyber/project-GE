@@ -56,7 +56,6 @@ ROOM_ALIASES = {
     "meguro": "422374412",
     "meeting": "422374412",
     "dm": "422374412",
-    "目黒": "422374412",
     "group": "439357504",
     "スクール": "439357504",
     "グループ": "439357504",
@@ -114,7 +113,7 @@ def resolve_room(
 ) -> tuple[str, str]:
     """(room_id, room_name) を返す。複数ルームで未指定なら SystemExit。
 
-    --room の別名（meguro 等）は 806 専用。他のパートナーは表示名の部分一致か --room-id。
+    --room の別名（dm 等）は 806 専用。他のパートナーは表示名の部分一致か --room-id。
     """
     room_ids = _normalize_room_ids(partner.get("chatwork_room_id"))
     names = _room_name_map(partner)
@@ -150,7 +149,7 @@ def resolve_room(
         if not rid:
             print(
                 f"エラー: --room '{room}' を解決できません。"
-                " meguro（目黒）/ group（スクール運営）/ watabe（渡部 拓哉）を指定してください。",
+                " dm（運営の担当・個人チャット）/ group（スクール運営）/ watabe（渡部 拓哉）を指定してください。",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -164,7 +163,7 @@ def resolve_room(
         return rid, names.get(rid, rid)
 
     print("エラー: Chatwork 送信先が複数あります。--room を指定してください。", file=sys.stderr)
-    print("  目黒さん（1:1）     → --room meguro", file=sys.stderr)
+    print("  運営の担当（1:1）   → --room dm", file=sys.stderr)
     print("  スクール運営グループ → --room group", file=sys.stderr)
     print("  渡部さん（1:1）     → --room watabe", file=sys.stderr)
     for rid in room_ids:
@@ -214,7 +213,7 @@ def main():
     parser = argparse.ArgumentParser(description="パートナーの Chatwork 送信（本文＋送信添付フォルダのファイル）")
     parser.add_argument(
         "--room",
-        help="送信先（806）: meguro=目黒 啓太（1:1）, group=スクール運営, watabe=渡部 拓哉（1:1）",
+        help="送信先（806）: dm=運営の担当（1:1）, group=スクール運営, watabe=渡部 拓哉（1:1）",
     )
     parser.add_argument("--room-id", help="room_id を直接指定（上級者用・806 以外で部屋が複数の時）")
     parser.add_argument("--folder", default=FOLDER_806, help=f"パートナーフォルダ名（既定 {FOLDER_806}）")
