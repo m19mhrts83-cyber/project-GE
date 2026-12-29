@@ -103,3 +103,10 @@ Gmail の token 期限切れや **GMAIL_TOKEN_B64** の更新を扱うとき、W
   - 送信の道具は git-repos 側の `send_mail.py` を使う（`GMAIL_SCOPES_215` で更新し、縮んだ記録は refresh で戻す）。OneDrive の写しは 12/23 に `SCOPES` を3つへ直した（バックアップ `send_mail.py.bak_20261223`）。
   - `reauth_estate_gmail_send.py` は、同意の結果の実際の許可が3つ揃わない時に既存の token を上書きしない。
   - `scripts/jarvis_gmail_token_health.py` が `mail_automation/token_estate.json` も点検し、縮んでいれば自動で戻す。
+
+## estate の送信が急に「読み取りだけ」になったとき（2026-12-29）
+
+- **起きたこと**: 読み取り専用の道具（`jarvis_app_dev_cards_morning.py`。部長ボックスの15分ポーリングから呼ばれる）が 23:37 に `token_estate.json` を更新した。google-auth は指定した scopes を refresh に送るので、受け取る access token は読み取り専用。記録の scopes は3つに合流して保存していたため、ファイル上は正常に見えて、送信だけが約1時間 403 になった。
+- **見分け方**: 記録の scopes は3つ、Google への照会（tokeninfo）では readonly だけ。
+- **直り方**: 元の許可（refresh_token）は狭くならないので、ブラウザの再認可は要らない。access token の期限（約1時間）が切れた後の更新で戻る。すぐ戻す時は `1b_Cursorマニュアル` で `~/selenium_env/venv/bin/python reauth_estate_gmail_send.py`（`--force-consent` は付けない）。
+- **再発防止**: 許可が減る保存はしない（`scripts/jarvis_google_token_save.py` と `mail_automation/gmail_token_sync.py`）。token を保存する道具は、このどちらかを通す。

@@ -3,9 +3,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import jarvis_google_token_save as s
+
+MAIL_AUTOMATION = Path(__file__).resolve().parents[2] / "215_kamiooya/C1_cursor/mail_automation"
 
 RO = "https://www.googleapis.com/auth/gmail.readonly"
 MOD = "https://www.googleapis.com/auth/gmail.modify"
@@ -21,13 +24,35 @@ class FakeCreds:
 
 
 class SaveTests(unittest.TestCase):
-    def test_readonly_refresh_keeps_send(self):
-        """11/10 の不具合: readonly で読んで refresh → 上書きで send が消えていた。"""
+    def test_readonly_refresh_does_not_write(self):
+        """12/29: readonly の access token を保存すると、記録が 3 つでも送信が 403 になった。"""
         with tempfile.TemporaryDirectory() as t:
             p = Path(t) / "token_estate.json"
-            p.write_text(json.dumps({"refresh_token": "R", "scopes": [RO, MOD, SEND]}))
-            s.save_creds_keep_scopes(p, FakeCreds("R", [RO]))
-            self.assertEqual(json.loads(p.read_text())["scopes"], [RO, MOD, SEND])
+            before = json.dumps({"token": "full", "refresh_token": "R", "scopes": [RO, MOD, SEND]})
+            p.write_text(before)
+            self.assertFalse(s.save_creds_keep_scopes(p, FakeCreds("R", [RO])))
+            self.assertEqual(p.read_text(), before)
+
+    def test_same_scopes_writes(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / "token_estate.json"
+            p.write_text(json.dumps({"token": "old", "refresh_token": "R", "scopes": [RO, MOD]}))
+            self.assertTrue(s.save_creds_keep_scopes(p, FakeCreds("R", [MOD, RO, SEND])))
+            self.assertEqual(json.loads(p.read_text())["token"], "t")
+
+    def test_mirror_save_does_not_write_narrow_token(self):
+        sys.path.insert(0, str(MAIL_AUTOMATION))
+        import gmail_token_sync as g
+
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(g, "sync_token_mirrors") as sync:
+            p = Path(t) / "token_estate.json"
+            before = json.dumps({"refresh_token": "R", "scopes": [RO, SEND]})
+            p.write_text(before)
+            g.save_token_json_and_sync(p, FakeCreds("R", [RO]).to_json())
+            self.assertEqual(p.read_text(), before)
+            sync.assert_not_called()
+            g.save_token_json_and_sync(p, FakeCreds("NEW", [RO]).to_json())
+            self.assertEqual(json.loads(p.read_text())["refresh_token"], "NEW")
 
     def test_new_consent_uses_new_scopes(self):
         with tempfile.TemporaryDirectory() as t:
@@ -41,9 +66,8 @@ class SaveTests(unittest.TestCase):
             p = Path(t) / "x.json"
             s.save_creds_keep_scopes(p, FakeCreds("R", [RO]))
             self.assertEqual(json.loads(p.read_text())["scopes"], [RO])
-            out = s.merged_token_json(json.dumps({"refresh_token": "R", "scopes": f"{RO}"}),
-                                      {"refresh_token": "R", "scopes": f"{RO} {SEND}"})
-            self.assertEqual(json.loads(out)["scopes"], [RO, SEND])
+            self.assertTrue(s.narrows_scopes(json.dumps({"refresh_token": "R", "scopes": RO}),
+                                             {"refresh_token": "R", "scopes": f"{RO} {SEND}"}))
 
 
 if __name__ == "__main__":
