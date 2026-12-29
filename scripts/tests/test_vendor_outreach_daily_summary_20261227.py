@@ -38,7 +38,10 @@ class CarryKinds(unittest.TestCase):
         self.assertEqual((s["new"], s["continuing"], s["resolved"]), (1, 1, 1))
         self.assertEqual(sum(s["kinds"].values()), 2)
         s0 = rpt.carry_summary(carry, None, MON)
-        self.assertEqual((s0["new"], s0["resolved"]), (1, None))  # 前営業日（金）以降の返事だけ新規
+        # S2 は土日も送る（12/29〜）。前の送る日＝前日（日）以降の返事だけ新規。金の返事は継続
+        self.assertEqual((s0["new"], s0["resolved"]), (0, None))
+        s1 = rpt.carry_summary(carry + [c("n", 1, "estate返信受信", replied="2026-01-11")], None, MON)
+        self.assertEqual(s1["new"], 1)
 
 
 class DayBreakdown(unittest.TestCase):
@@ -57,8 +60,10 @@ class DayBreakdown(unittest.TestCase):
         self.assertEqual(days["2026-01-07"]["skips"], {"ロボット確認": 1, "営業お断り": 1})
         self.assertEqual(days["2026-01-08"]["why"], "台帳未反映")
         self.assertEqual(days["2026-01-09"]["why"], "束あり・送信0（止まりの疑い）")
-        self.assertEqual(days["2026-01-10"]["why"], "休日（土日）")
-        self.assertEqual(days["2026-01-11"]["why"], "休日（土日）")
+        # S2 は土日も送る日（12/29〜）。束がある土日の送信0は止まりの疑い
+        self.assertEqual(days["2026-01-10"]["why"], "束あり・送信0（止まりの疑い）")
+        self.assertEqual(days["2026-01-11"]["why"], "束あり・送信0（止まりの疑い）")
+        self.assertFalse(days["2026-01-10"]["holiday"])
         self.assertEqual(days["2026-01-12"]["why"], "束未着")  # 束を渡してから7日を過ぎた
 
     def test_import_pending_is_not_a_stall(self):
@@ -72,9 +77,9 @@ class DayBreakdown(unittest.TestCase):
 
     def test_slack_names_the_zero_reason(self):
         ledgers = {"s2": [v("s1", "contacted", "2026-01-08")], "s9": []}
-        rep = rpt.build_report(date(2026, 1, 11), ledgers=ledgers, marks=[], state=self.STATE)  # 日曜・前営業日=金
+        rep = rpt.build_report(date(2026, 1, 11), ledgers=ledgers, marks=[], state=self.STATE)  # 日曜・S2 の前日=土
         t = rpt.slack_text(rep)
-        self.assertIn("前営業日 0社（束あり・送信0（止まりの疑い））", t)
+        self.assertIn("S2 前日 0社（束あり・送信0（止まりの疑い））", t)
         self.assertLessEqual(len(t.splitlines()), 5)
         self.assertNotIn("架空", t)
 
