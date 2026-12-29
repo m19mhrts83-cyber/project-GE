@@ -1,25 +1,72 @@
 #!/usr/bin/env python3
-"""物件紹介メール → kurashift_re_deals 候補（送信なし・dry-run 既定）。
+"""物件紹介メール → kurashift_re_deals 候補（メールの送信なし・dry-run 既定）。
 
-使用アカウント: admin（主） + estate（補完） / Gmail API
+何をする物か:
+  Gmail の admin（主）と estate（補完）から物件紹介メールを、estate から [Grok調査] メールを読み、
+  点数を付けて「候補（viewing／info）」と「明らかに対象外（passed）」に分け、KURASHIFT の案件にする。AI は呼ばない。
 
 振り分け（二重経路可）:
   - 物件紹介・購入シグナル → 本スクリプト（KURASHIFT 評価）。**パートナー差出も含む**
   - パートナー差出は Jarvis「パートナー」レーンにも残る（管理軸）。排他ではない
   - その他の要確認／要約 → Jarvis ダッシュボード general
+  - 自分たちの問合せ依頼の控え・「紹介できる物件はない」返信は行を作らない（jarvis_kurashift_mail_not_listing.py）
 
+使い方（リポの checkout で。Google API と supabase の入った Python を使う）:
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_property_mail_match.py --dry-run
-  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_property_mail_match.py --apply
+  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_property_mail_match.py --check      # 設定と token の確認
+  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_property_mail_match.py --dry-run    # 読むだけ
+  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_property_mail_match.py --apply      # ★本番の取込
+  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_property_mail_match.py --grok-only --apply  # [Grok調査] だけ
   # 単件の手動既読（確認／対象外ジョブからも呼ばれる）
   ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_property_mail_match.py \\
     --mark-read-deal-id <uuid>
 
-取込時（2026-08-27〜）: deals へ insert 成功したら **候補も auto_pass も Gmail 既読**
-（KURASHIFT 上で判断する運用。取込＝見た印）。
-明らかに対象外は status=passed。
-自分たちの問合せ依頼の控え・「紹介できる物件はない」返信は行を作らない（2026-12-10・jarvis_kurashift_mail_not_listing）。受付終了掃除: --pass-uketsuke-existing --apply
-既存未既読の一括: --mark-read-all-imported --apply
+  --days／--limit  何日前まで／1つの箱から何通まで読むか（既定 120／40。--limit は 50 まで）
+
+dry-run と apply の違い（取込）:
+  --dry-run  Gmail と買い進め基準（Supabase）を読み、件数と上位の題名を出すだけ。案件の書き込みも既読付けもしない。
+             どちらも付けない時も同じ。本文の計測リンクは行き先を調べるために開く（apply と同じ）
+  --apply    案件を追加し、取り込めたメールを既読にする（取込＝見た印。候補も対象外も）。受付終了の見送り・
+             内見への繰り上げ・取込後の掃除（jarvis_kurashift_re_cleanup）・Obsidian の同期も続けて行う
+  ★取込では、両方付けると --apply が勝つ。
+
+取込以外（どれか1つ。取込はしない）:
+  --mark-read-all-imported    既存の未既読を一括既読。--apply で反映（--dry-run も付けると反映しない）
+  --backfill-interest-forms   紹介フォームの URL を既存の行へ埋める。同上
+  --mark-read-deal-id <uuid>  ★何も付けなくても既読にする。試す時は --dry-run
+  --pass-uketsuke-existing    ★何も付けなくても見送りにする。試す時は --dry-run（--apply と両方なら反映する）
+
+設定（値はリポに書かない。名前の一覧は config/personal.example.env）:
+  JARVIS_SUPABASE_URL・JARVIS_SUPABASE_SERVICE_ROLE_KEY
+      必須（dry-run でも基準を読む）。環境変数だけを見る。無ければ、足りない名前を出して終了コード 1 で止まる
+  次は任意で、環境変数 → .env.jarvis_private の順に読む（jarvis_personal_config.py）:
+  KURASHIFT_MAIL_TOKEN_DIR  Gmail の token の置き場（既定 このリポの 215 のマニュアルフォルダ）
+  CONTACT_LIST_PATH         パートナーの連絡先一覧（YAML）。無ければホームの OneDrive の従来の場所 →
+                            リポの写し（連絡先一覧.snapshot.yaml）。どれも無ければパートナーの印が付かないだけ
+  自分のアドレスの見分け（問合せ依頼の控えを除く）は jarvis_kurashift_re_inquiry_channel.py の設定に従う。
+  地域の語・点数の線・除外する件名は、このファイルの定数（CITY_HINTS・CANDIDATE_SCORE_MIN など）。
+
+秘密の読み方:
+  Gmail の token は token_livingsupport.json（admin）と token_estate.json（estate）。公開リポに入れない。
+  期限切れならその場で更新して使う（ファイルへは書き戻さない）。鍵・token の値は表示しない。
+  標準出力には物件メールの題名が出るので、公開の場所に貼らない。
+
+画面（ブラウザ）:
+  使わない。Gmail API と Supabase だけなので、launchd・SSH・GitHub Actions・画面ロック中でも動く（selenium_env は
+  共用の Python 環境の名前で、Selenium は使わず、--headless の指定も要らない）。token の再認可だけは本人の画面での
+  同意が要り、このスクリプトはしない（案内: jarvis_gmail_token_health.py）。
+
+終了コード:
+  0 最後まで動いた（片方の箱だけ読めない時も「FAIL」の行を出して続ける）／
+  1 Supabase の設定が無い・例外・--check で不足あり・既読などの失敗／
+  2 読む箱の token がどれも無い（何も書かずに止まる）・引数の誤り
+  結果は標準出力の「KURASHIFT_RESULT:」の行に JSON で出る。
+
+呼び出し元: 朝の Mac 更新・launchd/kurashift_grok_mail_noon_runner.sh・GHA（kurashift-re-daily-inquiry／
+  kurashift-grok-mail-noon）・jarvis_kurashift_job_worker.py
+テスト: scripts/tests/test_jarvis_kurashift_property_mail_match.py ほか test_kurashift_*mail*（ネット・本物の token なし）
+
+使用アカウント: admin（主） + estate（補完） / Gmail API
 """
 from __future__ import annotations
 
@@ -41,6 +88,7 @@ from googleapiclient.discovery import build
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from jarvis_kurashift_mail_not_listing import HANDOFF_SUBJECT_MARK, not_listing_reason  # noqa: E402
 from jarvis_kurashift_re_inquiry_channel import is_self_email  # noqa: E402
+from jarvis_personal_config import personal_value  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
@@ -50,7 +98,11 @@ SCOPES = [
     "https://www.googleapis.com/auth/gmail.send",
 ]
 
-# パートナー判定用（メタ付与。取込除外には使わない）
+SUPABASE_ENVS = ("JARVIS_SUPABASE_URL", "JARVIS_SUPABASE_SERVICE_ROLE_KEY")
+TOKEN_DIR_ENV = "KURASHIFT_MAIL_TOKEN_DIR"
+CONTACT_ENV = "CONTACT_LIST_PATH"
+
+# パートナー判定用（メタ付与。取込除外には使わない）。CONTACT_LIST_PATH が無い時の既定
 CONTACT_YAML = (
     Path.home()
     / "Library/CloudStorage/OneDrive-個人用/215_神・大家さん倶楽部"
@@ -136,7 +188,6 @@ TRACKING_CLICK_RE = re.compile(
 )
 KAMIOOYA_INTRO_SUBJECT_RE = re.compile(r"【神大家】\s*物件紹介")
 KAMIOOYA_INTRO_FROM_HINTS = (
-    "kami.ooyasan-club@sakulife.org",
     "kami.ooyasan-club@",
     "神・大家さん倶楽部事務局",
 )
@@ -694,24 +745,92 @@ def grok_match_score(grok: dict[str, Any], base_score: float) -> float:
     return round(score, 2)
 
 
+def _setting(name: str) -> str:
+    try:
+        return personal_value(name).strip()
+    except ValueError:  # 設定ファイルの引用符が崩れている時は環境変数だけ見る
+        return (os.environ.get(name) or "").strip()
+
+
+def token_dir() -> Path:
+    raw = _setting(TOKEN_DIR_ENV)
+    return Path(raw).expanduser() if raw else MANUAL
+
+
+def contact_yaml() -> Path:
+    """連絡先一覧。CONTACT_LIST_PATH → ホームの従来の場所 → リポの写し。"""
+    raw = _setting(CONTACT_ENV)
+    if raw:
+        path = Path(raw).expanduser()
+        if path.is_file():
+            return path
+        print(f"# {CONTACT_ENV} のファイルが無い（既定の場所を使う）", file=sys.stderr)
+    return CONTACT_YAML if CONTACT_YAML.is_file() else CONTACT_CI
+
+
+def missing_supabase_envs() -> list[str]:
+    return [name for name in SUPABASE_ENVS if not os.environ.get(name)]
+
+
+def missing_supabase_message(missing: list[str]) -> str:
+    return (
+        f"設定が足りません: {'・'.join(missing)}（.env.jarvis_private に書き、"
+        "set -a && source .env.jarvis_private && set +a をしてから動かしてください）"
+    )
+
+
 def sb_client() -> Any:
-    url = os.environ.get("JARVIS_SUPABASE_URL")
-    key = os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY")
-    if not url or not key:
-        raise SystemExit("JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY が必要です")
+    missing = missing_supabase_envs()
+    if missing:
+        raise SystemExit(missing_supabase_message(missing))
     from supabase import create_client
 
-    return create_client(url, key)
+    return create_client(*(os.environ[name] for name in SUPABASE_ENVS))
 
 
 def gmail_service(token_name: str):
-    path = MANUAL / token_name
+    path = token_dir() / token_name
     if not path.is_file():
-        raise FileNotFoundError(path)
+        raise FileNotFoundError(f"Gmail の token が無い: {token_name}（置き場は {TOKEN_DIR_ENV} で変えられる）")
     creds = Credentials.from_authorized_user_file(str(path), SCOPES)
     if creds.expired and creds.refresh_token:
         creds.refresh(Request())
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
+
+
+def check(*, grok_only: bool = False) -> int:
+    """設定と token のファイルだけを見る（通信・書き込みなし。値は出さない）。"""
+    ok = True
+    missing = missing_supabase_envs()
+    if missing:
+        ok = False
+        print(f"NG Supabase: {missing_supabase_message(missing)}")
+    else:
+        print("OK Supabase: 設定あり（つながるかは実行時に分かる）")
+    sources = ("mail_estate",) if grok_only else ("mail_admin", "mail_estate")
+    for name in (TOKEN_BY_SOURCE[source] for source in sources):
+        problem = ""
+        try:
+            data = json.loads((token_dir() / name).read_text(encoding="utf-8"))
+            # Credentials.from_authorized_user_file が求める項目
+            lacking = [k for k in ("refresh_token", "client_id", "client_secret") if not data.get(k)]
+            if lacking:
+                problem = f"に {'・'.join(lacking)} が無い（再認可が要る）"
+        except FileNotFoundError:
+            problem = f"が無い（置き場は {TOKEN_DIR_ENV} で変えられる）"
+        except (OSError, ValueError, AttributeError):
+            problem = "を読めない"
+        if problem:
+            ok = False
+            print(f"NG token: {name} {problem}")
+        else:
+            print(f"OK token: {name}（有効かどうかは実行時に分かる）")
+    if not grok_only:
+        if contact_yaml().is_file():
+            print("OK 連絡先一覧: あり")
+        else:
+            print(f"-- 連絡先一覧: 無い（任意。パートナーの印が付かない。{CONTACT_ENV} で指定できる）")
+    return 0 if ok else 1
 
 
 def _partner_filters() -> tuple[set[str], set[str]]:
@@ -721,7 +840,7 @@ def _partner_filters() -> tuple[set[str], set[str]]:
         resolve_contact_yaml,
     )
 
-    path = CONTACT_YAML if CONTACT_YAML.is_file() else CONTACT_CI
+    path = contact_yaml()
     return load_partner_filters(resolve_contact_yaml(path if path.is_file() else None))
 
 
@@ -729,7 +848,7 @@ def _partner_name_by_email() -> dict[str, str]:
     """email_lower → partner name（YAML）。"""
     import yaml
 
-    path = CONTACT_YAML if CONTACT_YAML.is_file() else CONTACT_CI
+    path = contact_yaml()
     if not path.is_file():
         return {}
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -2014,11 +2133,12 @@ def pass_deals_with_uketsuke_shuryo(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--days", type=int, default=120)
-    ap.add_argument("--limit", type=int, default=40)
-    ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--apply", action="store_true", help="kurashift_re_deals へ upsert")
+    ap = argparse.ArgumentParser(description="物件紹介メール → KURASHIFT の案件候補（詳しい使い方はファイル先頭の説明）")
+    ap.add_argument("--days", type=int, default=120, help="何日前までのメールを読むか（既定 120）")
+    ap.add_argument("--limit", type=int, default=40, help="1つの箱から読む数（既定 40・50 まで）")
+    ap.add_argument("--check", action="store_true", help="設定と token の確認だけ（通信・書き込みなし）")
+    ap.add_argument("--dry-run", action="store_true", help="読むだけ（取込の既定。案件の書き込み・既読付けなし）")
+    ap.add_argument("--apply", action="store_true", help="案件へ書き込み、取り込んだメールを既読にする")
     ap.add_argument(
         "--mark-read-deal-id",
         default="",
@@ -2045,6 +2165,9 @@ def main() -> int:
         help="神大家物件紹介の既存 deals に interest_form_url を全文から埋める",
     )
     args = ap.parse_args()
+
+    if args.check:
+        return check(grok_only=args.grok_only)
 
     if args.mark_read_deal_id:
         sb = sb_client()
@@ -2110,6 +2233,8 @@ def main() -> int:
     auto_pass_all: list[dict[str, Any]] = []
     report_mails: list[tuple[str, str]] = []
     unread_ids: set[str] = set()
+    boxes = 1 if args.grok_only else 3
+    no_token = 0
     if not args.grok_only:
         for token, source in (
             ("token_livingsupport.json", "mail_admin"),
@@ -2128,6 +2253,7 @@ def main() -> int:
                 auto_pass_all.extend(auto_pass)
                 report_mails.extend((source, gid) for gid in report_ids)
             except Exception as e:
+                no_token += isinstance(e, FileNotFoundError)
                 print(f"# {source}: FAIL {type(e).__name__}: {e}")
     try:
         grok_rows = fetch_grok_mails(
@@ -2136,7 +2262,14 @@ def main() -> int:
         print(f"# mail_grok: candidates={len(grok_rows)}")
         candidates.extend(grok_rows)
     except Exception as e:
+        no_token += isinstance(e, FileNotFoundError)
         print(f"# mail_grok: FAIL {type(e).__name__}: {e}")
+    if no_token == boxes:
+        print(
+            "Gmail の token がどれも無いので止めました（何も書いていません）。--check で足りない物を確かめてください",
+            file=sys.stderr,
+        )
+        return 2
 
     uniq = _dedupe_by_gmail(candidates)
     uniq_pass = _dedupe_by_gmail(auto_pass_all)
