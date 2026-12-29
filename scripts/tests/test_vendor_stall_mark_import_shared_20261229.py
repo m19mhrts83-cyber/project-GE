@@ -87,8 +87,9 @@ class SharedCutoffTests(unittest.TestCase):
 @mock.patch.object(runner, "date", FakeDate)
 class Incident20261229Tests(unittest.TestCase):
     def test_not_red_while_previous_day_sends_wait_for_import(self):
-        # 台帳の最終は 12/24(木)。12/28(月)の送信は 12/29 朝の取込待ち
-        qq = q()
+        # 台帳の最終は 12/26(土)。12/28(月)の送信は 12/29 朝の取込待ち
+        # （S2 を暦日で数えても平日で数えても、取込済みの日までなら止まりにならない日付）
+        qq = q(last_contacted="2026-12-26")
         ops, _ = runner.should_ops_alert(
             q=qq, lst={}, bridge_ok=True, threshold_days=2, lane="s2",
             import_cutoff=date(2026, 12, 27),
