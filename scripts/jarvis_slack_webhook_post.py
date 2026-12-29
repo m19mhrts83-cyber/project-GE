@@ -326,7 +326,13 @@ def main() -> int:
         action="store_true",
         help="同一本文でも直近投稿を無視して再投稿する（既定は TTL 内スキップ）",
     )
+    ap.add_argument("--thread-ts", default="", help="既存投稿のスレッドへ返信する")
+    ap.add_argument("--receipt-file", type=Path, help="送信結果と投稿 ts をローカルJSONに残す（本文・秘密は含まない）")
     args = ap.parse_args()
+
+    def receipt(status: str, *, ts: str = "", channel: str = "") -> None:
+        if args.receipt_file:
+            args.receipt_file.write_text(json.dumps({"status": status, "ts": ts, "channel": channel}), encoding="utf-8")
 
     requested = _normalize_channel(args.channel)
     display = _display_name(requested)
@@ -372,7 +378,7 @@ def main() -> int:
 
     # 同一本文の連投防止（別スクリプト間の二重投稿もここで潰す）
     ttl = _dedupe_ttl()
-    dedupe_key = _dedupe_key(resolved, text)
+    dedupe_key = _dedupe_key(resolved + (f"|{args.thread_ts}" if args.thread_ts else ""), text)
     if not args.allow_duplicate:
         age = recent_duplicate_age(dedupe_key, ttl=ttl)
         if age is not None:
@@ -383,8 +389,9 @@ def main() -> int:
             return 0
 
     no_unfurl = {"unfurl_links": False, "unfurl_media": False} if args.no_unfurl else {}
-    cap = captain.post_as_captain(url, {"text": text, **no_unfurl}, who)
+    cap = captain.post_as_captain(url, {"text": text, **no_unfurl}, who, thread_ts=args.thread_ts or None)
     if cap.sent:
+        receipt("sent", ts=cap.ts, channel=cap.channel)
         remember_post(dedupe_key, ttl=ttl)
         fb = " fallback→#report" if fallback else ""
         print(
@@ -393,12 +400,15 @@ def main() -> int:
         )
         return 0
     if cap.unknown:
+        receipt("unknown")
         print(f"❌ Slack post failed: {cap.reason}（結果不明: 届いた可能性あり）", file=sys.stderr)
         return EXIT_UNKNOWN
     if cap.reason not in ("disabled", "no_bot_token", "unknown_destination", f"missing_scope:{captain.SCOPE}"):
         print(f"# captain post → Webhook へ戻す: {cap.reason}", file=sys.stderr)
 
     payload = {"text": text, "username": args.username, **no_unfurl}
+    if args.thread_ts:
+        payload["thread_ts"] = args.thread_ts
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -409,6 +419,7 @@ def main() -> int:
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             body = resp.read().decode("utf-8", errors="replace")
+            receipt("sent")  # Incoming Webhook は ts を返さない。必要なら履歴で親を照合する。
             remember_post(dedupe_key, ttl=ttl)
             fb = " fallback→#report" if fallback else ""
             print(
@@ -422,6 +433,7 @@ def main() -> int:
         return 1
     except Exception as e:
         rc = classify_exception(e)
+        receipt("unknown" if rc == EXIT_UNKNOWN else "failed")
         print(
             f"❌ Slack webhook failed: {e}"
             + ("（結果不明: 届いた可能性あり）" if rc == EXIT_UNKNOWN else ""),
