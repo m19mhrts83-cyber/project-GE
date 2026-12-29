@@ -115,6 +115,14 @@ class OwnerWaitAllTest(unittest.TestCase):
         rows = [self.desk(created_at="2026-12-06T03:00:00.68633+00:00"), self.desk(created_at="2026-12-06T03:00:00Z")]
         self.assertEqual(m.desk_wait_days(rows, NOW), [2.0, 2.0])
 
+    def test_desk_days_twin_counted_once(self):
+        # 取込の経路が違う同じメールは1件。先に届いた方の日数を使う（画面の deskWaitRows と同じ）
+        o = {"kind": "mail", "subject": "RE: 募集のご案内", "received_at": "2026/12/05 10:17",
+             "original_body": "お世話になります。ご質問の件、ご教示いただきありがとうございました。引き続き募集いたします。"}
+        rows = [self.desk(id="b", created_at="2026-12-07T03:00:00Z", **o),
+                self.desk(id="a", created_at="2026-12-06T03:00:00Z", **o)]
+        self.assertEqual(m.desk_wait_days(rows, NOW), [2.0])
+
     def test_combined_median(self):
         cw = m.combined_wait([0.5, 4.0], [2.0, 9.0])
         self.assertEqual((cw["value"], cw["n"], cw["over3"], cw["orca_n"], cw["desk_n"]), (3.0, 4, 2, 2, 2))

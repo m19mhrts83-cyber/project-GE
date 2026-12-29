@@ -172,3 +172,17 @@ test('話者判定の迷い率: 直近10本を件数で割り、前の10本が�
   assert.deepEqual([v.rate, v.prev, v.n, v.each.length], [20, 30, 10, 9]);
   assert.equal(speakerUnsureView({ recordings: many.slice(1) }).prev, null);
 });
+
+test('デスクの確認待ち: 取込の経路が違う同じメールは1件（先に届いた方）・業者返信と見なくてよい行は除く', async () => {
+  const { deskWaitRows } = await import('../lib/kpiExtra.ts');
+  const body = 'サンプル様 お世話になります。ご質問の件、ご教示いただきありがとうございました。引き続き募集いたします。';
+  const mail = (id, o = {}) => ({ id, lane: 'partner', kind: 'mail', subject: 'RE: 募集のご案内', received_at: '2026/12/01 10:17', original_body: body, created_at: '2026-12-01T05:00:00Z', payload: {}, ...o });
+  const rows = [
+    mail('late', { created_at: '2026-12-02T05:00:00Z' }),
+    mail('gha-1', { lane: 'general', gmail_message_id: 'g1' }),
+    mail('other', { received_at: '2026/12/01 10:18' }),
+    mail('re-vendor-1', { received_at: '2026/12/01 10:19' }),
+    mail('skim', { lane: 'general', kind: 'skim', received_at: '2026/12/01 10:20' }),
+  ];
+  assert.deepEqual(deskWaitRows(rows).map((r) => r.id).sort(), ['gha-1', 'other']);
+});

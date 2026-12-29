@@ -21,9 +21,6 @@ import {
 } from "@/lib/aiUsage";
 import changesData from "@/data/agentTeamChanges.json";
 import {
-  deskWorthy,
-} from "@/lib/deskWorthy";
-import {
   BACKUP_TARGETS,
   BACKUP_WINDOW,
   TIME_MACHINE_HOLD,
@@ -41,6 +38,8 @@ import {
   waitDays,
   orcaWaitNow,
   waitStats,
+  deskWaitRows,
+  type DeskWaitRow,
   type HeartbeatLite,
   CF_PATH_TARGET_YEARS,
   CHECKIN_AREAS,
@@ -381,7 +380,7 @@ export async function loadKpi() {
     fetchDealWeekly(sb, weeks9),
     sb
       .from("triage_items")
-      .select("id,lane,kind,subject,from_email,original_body,payload,created_at")
+      .select("id,lane,kind,subject,from_email,original_body,payload,created_at,received_at,gmail_message_id")
       .eq("status", "pending")
       .in("lane", ["partner", "general"])
       .limit(1000),
@@ -1189,9 +1188,7 @@ export async function loadKpi() {
     const orcaOk = !!ow;
     // 日数は「今まで」にそろえてある（朝の写しは、写した時刻から今までを足す。アイテム589）
     const orcaDays = ow ? ow.days : null;
-    const deskRows = ((deskRes.data || []) as { id?: string | null; lane?: string | null; kind?: string | null; subject?: string | null; from_email?: string | null; original_body?: string | null; payload?: Record<string, unknown> | null; created_at?: string | null }[]).filter(
-      (r) => !String(r.id || "").startsWith("re-vendor-") && !(r.payload && (r.payload as Record<string, unknown>).re_vendor_reply) && deskWorthy(r),
-    );
+    const deskRows = deskWaitRows((deskRes.data || []) as DeskWaitRow[]);
     const deskOk = !deskRes.error;
     const deskDays = deskRows.map((r) => waitDays(r.created_at, now)).filter((v): v is number => v != null);
     const all = [...(orcaOk ? (orcaDays as number[]) : []), ...(deskOk ? deskDays : [])];
@@ -1249,7 +1246,7 @@ export async function loadKpi() {
       stale: !ow?.at,
       source: "Orca のアイテム（status=needs_you。朝の写し＝Mac の scripts/jarvis_kpi_mac_push.py／5分おきの写し＝scripts/request_deck_export.py --push の sync_meta kpi_key_board。新しい方から数える）と triage_items（status=pending・人が見るべき物＝lib/deskWorthy）",
       definition:
-        `待ち日数＝Orca は最後に動いた日から、デスクは受け取った日から今まで（Orca は朝の写しの日数に写した時刻から今までを足す）。Orca は、5分おきの写し（キー盤と同じ物）が朝の写しより新しければそちらの「今 Needs you の物」だけを数える（アイテム・Watch DM・通勤ブリーフなど他の入口で答えた物は、次の写しの後の読み込みで待ちから消える）。取れる物から数える: Orca の Needs you とデスクの確認待ち。Todoist・ループウェアの他の確認待ちはまだ入れていない（取れたら足す）。元が読めない時は 0 にせず「数えられていない」と出す。推移と前週比は合算の中央値（metrics ${WAIT_ALL_METRIC}・Mac の scripts/jarvis_kpi_mac_push.py --push が毎日残す）だけで出す。2026-12-19 までの推移は Orca の分だけ（kpi_wait_median_days）で物差しが違うため、合算の記録が前週分そろうまでは前週比を出さない。`,
+        `待ち日数＝Orca は最後に動いた日から、デスクは受け取った日から今まで（Orca は朝の写しの日数に写した時刻から今までを足す）。Orca は、5分おきの写し（キー盤と同じ物）が朝の写しより新しければそちらの「今 Needs you の物」だけを数える（アイテム・Watch DM・通勤ブリーフなど他の入口で答えた物は、次の写しの後の読み込みで待ちから消える）。取れる物から数える: Orca の Needs you とデスクの確認待ち（取込の経路が違う同じメールは1件に数える）。Todoist・ループウェアの他の確認待ちはまだ入れていない（取れたら足す）。元が読めない時は 0 にせず「数えられていない」と出す。推移と前週比は合算の中央値（metrics ${WAIT_ALL_METRIC}・Mac の scripts/jarvis_kpi_mac_push.py --push が毎日残す）だけで出す。2026-12-19 までの推移は Orca の分だけ（kpi_wait_median_days）で物差しが違うため、合算の記録が前週分そろうまでは前週比を出さない。`,
       href: "/mail",
     });
   }
@@ -1368,11 +1365,7 @@ export async function loadKpi() {
     const cur = latestOverdue(tdv.series);
     const odFailed = !!tdv.error;
     const deskOk = !deskRes.error;
-    const deskN = deskOk
-      ? ((deskRes.data || []) as { id?: string | null; lane?: string | null; payload?: Record<string, unknown> | null }[]).filter(
-          (r) => !String(r.id || "").startsWith("re-vendor-") && !(r.payload && r.payload.re_vendor_reply) && deskWorthy(r as never),
-        ).length
-      : null;
+    const deskN = deskOk ? deskWaitRows((deskRes.data || []) as DeskWaitRow[]).length : null;
     cards.push({
       id: "overdue_backlog",
       name: "期日切れと確認待ちの溜まり",

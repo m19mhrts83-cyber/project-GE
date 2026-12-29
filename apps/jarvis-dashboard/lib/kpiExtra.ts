@@ -2,7 +2,9 @@
  * KPI タブに足した5つ（アイテム457・ファーブル先生の棚卸し (b)）の数え方。純関数だけ（読み書きは app/kpi/page.tsx と Mac の送り元）。
  * 取れない値は 0 にせず「記録なし／取得失敗」と分けて出す。
  */
+import { deskWorthy } from "./deskWorthy.ts";
 import { weekStartJst } from "./kpi.ts";
+import { sameMailTwin, type TwinRow } from "./mailTwin.ts";
 
 const DAY = 86_400_000;
 const JST_MS = 9 * 3_600_000;
@@ -197,6 +199,28 @@ export function orcaWaitNow(
   }
   if (!macOk) return null;
   return { days: ageSnapshotDays(mac.days as number[], mac.generatedAt, nowMs), items: [], from: "mac", at: Number.isNaN(macAt) ? null : (mac.generatedAt as string) };
+}
+
+export type DeskWaitRow = TwinRow & {
+  lane?: string | null;
+  from_email?: string | null;
+  created_at?: string | null;
+  payload?: Record<string, unknown> | null;
+};
+
+/**
+ * デスクの確認待ちに数える行。業者返信の行と、人が見なくてよい行（lib/deskWorthy）は除く。
+ * 取込の経路が違う同じメール（lib/mailTwin の双子）は1件に数え、先に届いた方を残す（アイテム589）。
+ * Python の写し: scripts/jarvis_kpi_mac_push.py desk_wait_days（直すときは両方直す）。
+ */
+export function deskWaitRows(rows: DeskWaitRow[]): DeskWaitRow[] {
+  const kept: DeskWaitRow[] = [];
+  for (const r of [...rows].sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")))) {
+    if (String(r.id || "").startsWith("re-vendor-") || r.payload?.re_vendor_reply || !deskWorthy(r)) continue;
+    if (kept.some((k) => sameMailTwin(k, r))) continue;
+    kept.push(r);
+  }
+  return kept;
 }
 
 export function waitStats(days: number[]) {
