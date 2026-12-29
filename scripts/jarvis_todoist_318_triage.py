@@ -530,14 +530,18 @@ def is_hard(t: dict) -> bool:
     return bool(due_of(t) and (labels & FAMILY_LABELS or any(w in title for w in HARD_WORDS)))
 
 
+def is_mine_open(t: dict, user_id: str) -> bool:
+    """未完了で、担当が本人か未割当。"""
+    if t.get("checked") or t.get("is_deleted") or t.get("completed_at"):
+        return False
+    return t.get("responsible_uid") in (None, "", user_id)
+
+
 def candidate_filter(tasks: list[dict], user_id: str, today: date) -> list[dict]:
     """今日まで（今日＋期限切れ）か、締切（deadline）が近い未完了。担当は自分か未割当。"""
     out = []
     for t in tasks:
-        if t.get("checked") or t.get("is_deleted") or t.get("completed_at"):
-            continue
-        resp = t.get("responsible_uid")
-        if resp not in (None, "", user_id):
+        if not is_mine_open(t, user_id):
             continue
         du, dl = due_of(t), deadline_of(t)
         if (du and du <= today) or (dl and dl <= today + timedelta(days=DEADLINE_SOON_DAYS)):
@@ -668,9 +672,7 @@ def pick_old(
     n_stale, n_nodue = cfg["old_stale_per_day"], cfg["old_nodue_per_day"]
 
     def eligible(t: dict) -> bool:
-        if t.get("checked") or t.get("is_deleted") or t.get("completed_at"):
-            return False
-        return t.get("responsible_uid") in (None, "", user_id)
+        return is_mine_open(t, user_id)
 
     def order(t: dict) -> tuple:
         row = history.get(str(t.get("id"))) or {}
@@ -1166,15 +1168,25 @@ def execute(
             w = (hist_tasks.get(tid) or {}).get("work_318") or {}
             if w.get("state") == "awaiting_ai":
                 hist_tasks[tid]["work_318"] = {**w, "state": "parked"}
-        ranked = rank(candidate_filter(in_frame, user_id, today), today, hist_tasks)
+        # 枠が効いている時は、期日・追加日・件数の上限（max_tasks・old_*_per_day）に関係なく、本人か未割当の全件を毎朝見る
+        # （アイテム763）。見ても「変化なし・答え待ち・待ち期間中」なら作業・問い・コメントは重ねない（下の判定のまま）
+        look_all = slot_cfg["enabled"]
+        if look_all:
+            mine = [t for t in in_frame if is_mine_open(t, user_id)]
+            ranked = rank(mine, today, hist_tasks)
+            old_picks: list[tuple[dict, str]] = []
+            run["slot"].update(seen=0, other_assignee=len(in_frame) - len(mine), unseen_limit=0, unreadable=0)
+        else:
+            ranked = rank(candidate_filter(in_frame, user_id, today), today, hist_tasks)
+            # 古い物を毎回拾う（期限今日以前の候補とは別枠。上限 max_tasks には数えず、時間・コメント読取の上限は守る）
+            old_picks = pick_old(in_frame, user_id, today, hist_tasks, {str(t.get("id")) for t in ranked})
         run["counts"]["candidates"] = len(ranked)
-        # 古い物を毎回拾う（期限今日以前の候補とは別枠。上限 max_tasks には数えず、時間・コメント読取の上限は守る）
-        old_picks = pick_old(in_frame, user_id, today, hist_tasks, {str(t.get("id")) for t in ranked})
         run["counts"]["picked_old_stale"] = sum(1 for _, k in old_picks if k == "old_stale")
         run["counts"]["picked_old_nodue"] = sum(1 for _, k in old_picks if k == "old_nodue")
         picked_ids = {str(t.get("id")) for t, _ in old_picks}
         work_list: list[tuple[dict, str]] = [(t, "") for t in ranked if str(t.get("id")) not in picked_ids] + old_picks
         checked_changed: set[str] = set()  # 今回、変化があって見直した件（済み検出の対象）
+        looked_ids: set[str] = set()  # 枠で見た件（済み検出は 7 日ごと）
         capped = False
 
         known_comments = {}
@@ -1182,7 +1194,20 @@ def execute(
         for pos, (t, pick) in enumerate(work_list, 1):
             tid = str(t.get("id"))
             elapsed_min = (clock() - t0) / 60.0
-            if not pick:
+            prev = (hist_tasks.get(tid) or {}).get("snapshot")
+            nc = note_count_of(t)
+            # コメント数が前回と同じ → コメントは読まない（API を減らし、上限で下の段が後回しになるのを防ぐ）
+            count_only = bool(isinstance(prev, dict) and nc and prev.get("note_count") == nc and prev.get("comments"))
+            kept = jd313.is_kept(basis.judgments_313, tid, jd313.fingerprint(t))
+            if look_all:
+                over_time = elapsed_min >= opts.max_minutes
+                if over_time or (not kept and not count_only and comment_reads >= opts.comment_cap):
+                    run["counts"]["carried_over"] += 1
+                    run["slot"]["unseen_limit"] += 1  # 黙って飛ばさず報告に出す
+                    if over_time:
+                        run["stop_reason"] = f"時間上限 {opts.max_minutes} 分（安全な区切りで止めた）"
+                    continue
+            elif not pick:
                 if capped:
                     run["counts"]["carried_over"] += 1
                     continue
@@ -1206,18 +1231,16 @@ def execute(
             }
             run["counts"]["examined"] += 1
             # 313 で本人が「残す」と答え、内容が変わっていない → 本人の確定判断を尊重して触らない
-            if jd313.is_kept(basis.judgments_313, tid, jd313.fingerprint(t)):
+            if kept:
+                looked_ids.add(tid)
                 entry.update(status="skip_kept_313", skip_reason="313で本人が「残す」と回答・内容の変化なし")
                 entry["next_recheck"] = NEXT_RECHECK
                 run["counts"]["skipped_kept_313"] += 1
                 run["tasks"].append(entry)
                 _touch_history(hist_tasks, tid, run_id, started, None)
                 continue
-            prev = (hist_tasks.get(tid) or {}).get("snapshot")
-            nc = note_count_of(t)
             comments: list[dict] | None = None
-            if isinstance(prev, dict) and nc and prev.get("note_count") == nc and prev.get("comments"):
-                # コメント数が前回と同じ → コメントは読まない（API を減らし、上限で下の段が後回しになるのを防ぐ）
+            if count_only:
                 entry["comments_checked"] = "count_only"
             try:
                 if "comments_checked" not in entry:
@@ -1230,9 +1253,12 @@ def execute(
                 entry.update(status="hold", skip_reason=f"コメントが読めず判断不能（{code}）。推測で処理済みにしない")
                 entry["next_recheck"] = "次回の実行で読み直す"
                 run["counts"]["held"] += 1
+                if look_all:
+                    run["slot"]["unreadable"] += 1
                 run["errors"].append({"task_id": tid, "where": "comments", "error": code})
                 run["tasks"].append(entry)
                 continue
+            looked_ids.add(tid)
             snap = snapshot(
                 t, comments, children, owner_answer_sig(tid, basis),
                 comments_hash=str((prev or {}).get("comments") or "") if comments is None else "",
@@ -1365,13 +1391,17 @@ def execute(
                         comments = []
                 packet.append(_packet_row(t, comments, snap_id, cls))
 
+        if look_all:
+            run["slot"]["seen"] = len(looked_ids)
         stale_items, run["colonel_stale"] = colonel_stale(
             active, user_id, basis, reader, known_comments, opts.comment_cap - comment_reads,
             lambda: (clock() - t0) / 60 < opts.max_minutes, started,
         )
         if opts.detect_done:
             _run_done_detection(run, paths, opts, env, hist_tasks, slot_by_id, checked_changed,
-                                {str(t.get("id")) for t, k in old_picks}, started)
+                                # 回答待ちで止まっている物は「止まっている物」として当てる（数を分けるため）
+                                looked_ids - set(dn.stuck_owner_ids(hist_tasks, looked_ids)) if look_all
+                                else {str(t.get("id")) for t, k in old_picks}, started)
         if scope is not None:
             _run_work(run, paths, opts, env, reader, basis, hist_tasks, slot_by_id, children, scope,
                       old_packet, new_items, started, lambda: (clock() - t0) / 60.0,
@@ -1563,7 +1593,8 @@ def _run_done_detection(
     run: dict[str, Any], paths: Paths, opts: RunOptions, env: dict[str, str], hist_tasks: dict[str, Any],
     active_by_id: dict[str, dict], changed_ids: set[str], pick_ids: set[str], started: datetime,
 ) -> None:
-    """済み検出（件119の5）。対象: 今回見直した件・古い物の拾い・② で回答がなく止まっている物（7日ごと）。
+    """済み検出（件119の5）。対象: 今回見直した件・古い物の拾い（枠が効いている時は枠で見た件）・② で回答がなく止まっている物。
+    変化の無い物は 7 日ごと。
 
     根拠があれば判断履歴 done_check に残し、【318】済みらしい コメントの下書きを付ける（書くのは --write-comments の時だけ）。
     Todoist は閉じない。読み口が使えなかった時は「根拠なし」にせず done_sources に理由を残す。

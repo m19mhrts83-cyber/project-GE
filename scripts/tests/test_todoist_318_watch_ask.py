@@ -410,11 +410,13 @@ class FlowTest(FlowBase):
 
     def test_sweep_runs_even_without_slack(self):
         ts = self.tasks(2)
+        # 枠が効いていると期限が先でも毎日見るので、読み戻しの直しの道は「担当が他の人」で確かめる
         self.run_once(ts, send_slack=False, publish=False)
         self.sb.decisions = [{"id": "d1", "action": "defer", "target_id": "t0",
                               "decided_at": (NOW + timedelta(hours=1)).isoformat()}]
         # t0 は毎日の確認に入らない（期限が先）ようにして、読み戻しの直しで拾われることを見る
         ts[0]["due"] = {"date": (TODAY + timedelta(days=30)).isoformat()}
+        ts[0]["responsible_uid"] = "someone"
         run = self.run_once(ts, now=NOW + timedelta(days=1), send_slack=False, publish=False)
         self.assertEqual(run["counts"]["sweep_answered"], 1)
         self.assertEqual(self.hist()["t0"]["queue_state"], "answered")

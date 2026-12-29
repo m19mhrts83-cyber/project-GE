@@ -328,6 +328,11 @@ def slot_report_line(slot: dict[str, Any]) -> str:
     from jarvis_todoist_318_slot import count_line  # noqa: PLC0415
 
     line = count_line(slot["count"], slot["enabled"])
+    if "seen" in slot:  # 枠の件数と見た件数の差が分かるように内訳を出す
+        why = "・".join(f"{label}{slot[k]}" for k, label in (
+            ("other_assignee", "担当が他の人"), ("unseen_limit", "時間・コメント上限"), ("unreadable", "コメントが読めず保留"),
+        ) if slot.get(k))
+        line += f"・見た{slot['seen']}件" + (f"（見ていない: {why}）" if why else "")
     return line + (f"／枠の外の締切・繰り返し {slot['notice']}件（寿限無へ知らせる）" if slot.get("notice") else "")
 
 

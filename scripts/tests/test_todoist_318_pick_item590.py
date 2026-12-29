@@ -66,8 +66,8 @@ class PickStaleTest(unittest.TestCase):
 class RunTest(Base):
     def test_unchanged_old_task_is_reclassified_then_not_picked_next_day(self):
         ts = [old_task("a", days_over=40, content="古い件 見直し")]
-        r1 = self.run_once(FakeReader(ts))
-        r2 = self.run_once(FakeReader(ts))  # 2回目は「変化なし」になる状態
+        r1 = self.run_once(FakeReader(ts), slot_cfg_path=self.slot_off())
+        r2 = self.run_once(FakeReader(ts), slot_cfg_path=self.slot_off())  # 2回目は「変化なし」になる状態
         e2 = [e for e in r2["tasks"] if e["task_id"] == "a"]
         self.assertTrue(all(e.get("pick") != "old_stale" for e in e2))
         hist = json.loads(self.paths.history.read_text())["tasks"]["a"]
@@ -77,12 +77,12 @@ class RunTest(Base):
 
     def test_unchanged_stale_pick_is_not_skipped(self):
         ts = [old_task("a", ahead=9, content="古い件 見直し")]
-        self.run_once(FakeReader(ts))  # 履歴にスナップショットを作る
+        self.run_once(FakeReader(ts), slot_cfg_path=self.slot_off())  # 履歴にスナップショットを作る
         hist = json.loads(self.paths.history.read_text())
         hist["tasks"]["a"].pop("last_old_pick", None)
         hist["tasks"]["a"].pop("last_evaluated", None)
         self.paths.history.write_text(json.dumps(hist), encoding="utf-8")
-        run = self.run_once(FakeReader(ts))
+        run = self.run_once(FakeReader(ts), slot_cfg_path=self.slot_off())
         e = [x for x in run["tasks"] if x["task_id"] == "a"][0]
         self.assertEqual(e.get("pick"), "old_stale")
         self.assertNotEqual(e["status"], "unchanged")
