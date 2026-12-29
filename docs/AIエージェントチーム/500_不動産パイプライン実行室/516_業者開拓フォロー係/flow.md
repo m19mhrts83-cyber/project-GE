@@ -68,7 +68,7 @@
 - **しきい値**: 既定 3 回。`config/kurashift_re_vendor_reply_template.yaml` の `settings.thread_folder_min_replies`、環境変数 `JARVIS_VENDOR_THREAD_MIN_REPLIES`、`--min-replies` の順に上書き。
 - **置き場所**: 既存のパートナーやり取りと同じ `215_神・大家さん倶楽部/C2_ルーティン作業/26_パートナー社への相談/` の下に `V_<業者名>`。P 番号（連絡先一覧の名簿）には足さない（足すと業者返信カードが出なくなる）。
 - **書き方**: 既存の 5.やり取り.md と同じ見出し（`### 日時｜業者名｜相手から返信/自分から送信｜要約`、新しい順、`---` 区切り）。見出しの下に `<!-- gmail:<id> -->` を入れて二重追記を防ぐ。一度作った業者は件数に関係なく以後も追記。
-- 手で回す: `scripts/jarvis_vendor_thread_folder.py --dry-run`（既定）／`--apply`／`--email <業者アドレス>`。止める: 取込に `--no-thread-folder`。
+- 手で回す: `scripts/jarvis_vendor_thread_folder.py --check`（設定の確認だけ）／`--dry-run`（既定）／`--apply`／`--email <業者アドレス>`。止める: 取込に `--no-thread-folder`。
 
 ## やらないこと
 

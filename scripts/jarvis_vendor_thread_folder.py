@@ -1,43 +1,63 @@
 #!/usr/bin/env python3
-"""業者開拓のやり取りを、松野さんが数回返したら OneDrive のやり取りフォルダへ残す。
+"""業者開拓のやり取りを、自分が数回返したら OneDrive のやり取りフォルダへ残す。
 
-2026-12-04 松野さん（#consult）:
-  新規業者とのやり取りで私が3回くらい応答したら、215神大家さん・パートナーやり取りへ
-  フォルダを新設し、やり取りがスレッド形式で確認できるようにしてほしい。
+何をする物か:
+  業者からの返信（Supabase の triage_items）と、もうフォルダのある業者について、estate の Gmail から送受信を読み、
+  パートナー相談フォルダの V_<業者名>/5.やり取り.md に新しい順で書く。メールは読むだけで、送信はしない。AI は呼ばない。
+  正本: 516_業者開拓フォロー係/flow.md「業者返信の全文表示とやり取りフォルダ」
 
-決めたこと（報告済み・変えるならここと 516 flow.md）:
-  - 「松野さんの応答」= estate Gmail で、その業者から最初にメールが届いた後に
-    松野さん（estate）からその業者へ送ったメールの数。最初の問合せ（S2 送付）は数えない。
+使い方（token のあるリポの直下で。PyYAML・Google API・supabase の入った Python を使う）:
+  PY="${JARVIS_PYTHON_MAC:-python3}"
+  "$PY" scripts/jarvis_vendor_thread_folder.py --check                      # 設定の確認だけ
+  "$PY" scripts/jarvis_vendor_thread_folder.py                              # 予定を見るだけ（dry-run）
+  "$PY" scripts/jarvis_vendor_thread_folder.py --apply                      # ★本当に書く
+  "$PY" scripts/jarvis_vendor_thread_folder.py --apply --email <業者アドレス>  # ★1社だけ
+  ほかに --min-replies（フォルダを作る返信数）・--days（業者返信を何日さかのぼるか。既定 90）
+
+書き込みの有無:
+  --check             通信も書き込みもしない
+  引数なし／--dry-run  Supabase と Gmail を読んで予定を出すだけ（--apply と一緒でも --dry-run が勝つ）
+  --apply             ★5.やり取り.md を作る・追記する（消さない）。triage_items.payload.vendor_thread
+                      （my_replies / folder / threshold / synced_at）を書く。Slack カードとダッシュボードが読む
+
+設定（値はリポに書かない。環境変数 → .env.jarvis_private の順。名前の一覧は config/personal.example.env）:
+  JARVIS_SUPABASE_URL・JARVIS_SUPABASE_SERVICE_ROLE_KEY  必須
+  YORITOORI_BASE_PATH       パートナー相談フォルダ（任意。無ければ JARVIS_ONEDRIVE_ROOT の下、それも無ければホームの OneDrive の下）
+  KURASHIFT_MAIL_TOKEN_DIR  token_estate.json の置き場（任意。既定 このリポの 215 のマニュアルフォルダ）
+  GMAIL_ESTATE_EMAIL        estate のアドレス（任意）。入れてあれば、token が別のアカウントの物の時に止まる
+  JARVIS_VENDOR_THREAD_MIN_REPLIES  しきい値（任意）。--min-replies → これ →
+                            config/kurashift_re_vendor_reply_template.yaml の thread_folder_min_replies → 3 の順
+  鍵・token の値は表示しない。標準出力には業者名が出るので、公開の場所に貼らない。
+
+画面（ブラウザ）:
+  使わない。Gmail・Supabase の API とファイルだけなので、画面なし・画面ロック中でも動く。OneDrive の同期フォルダが
+  見えていることが要る（Mac の外では、置き場を YORITOORI_BASE_PATH で渡す）。
+  token が無い・切れている時は、同意の画面を開かずに止まる。token の再認可だけは、本人の画面での同意が要る。
+
+終了コード:
+  0 最後まで動いた／1 設定・token・置き場が無い、読めない・書けない業者があった、--check で不足あり／2 引数の誤り
+
+決めたこと（2026-12-04。変えるならここと flow.md）:
+  - 返信数 = その業者から最初にメールが届いた後に、estate からその業者へ送ったメールの数。最初の問合せは数えない。
     Slack の「この草案で送信」も Gmail 送信なので数に入る。
-  - しきい値の既定は 3。`config/kurashift_re_vendor_reply_template.yaml` の
-    `settings.thread_folder_min_replies`、環境変数 JARVIS_VENDOR_THREAD_MIN_REPLIES、
-    または --min-replies で変える（後ろほど優先）。
-  - 置き場所 = 既存のパートナーやり取りと同じ
-    `215_神・大家さん倶楽部/C2_ルーティン作業/26_パートナー社への相談/V_<業者名>/5.やり取り.md`。
-    P 番号（連絡先一覧の名簿）とは別の「V_」で始め、パートナー名簿には足さない
-    （足すと業者返信カードが #consult に出なくなるため）。
+  - 「V_」で始め、パートナー名簿（P 番号）には足さない（足すと業者返信カードが #consult に出なくなるため）。
   - 書き方は既存の 5.やり取り.md と同じ（見出し `### 日時｜相手名｜相手から返信/自分から送信｜要約`、
     新しい順、`---` 区切り）。各見出しの下に `<!-- gmail:<id> -->` を入れて二重追記を防ぐ。
   - フォルダができた業者は、以後は件数に関係なく新しいメールを追記する。
-  - 結果は triage_items.payload.vendor_thread（my_replies / folder / threshold / synced_at）に書き、
-    Slack カードとダッシュボードが読む。
 
-対外送信はしない（Gmail は読むだけ）。
-
-  cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_vendor_thread_folder.py --dry-run
-  ~/selenium_env/venv/bin/python scripts/jarvis_vendor_thread_folder.py --apply
-  ~/selenium_env/venv/bin/python scripts/jarvis_vendor_thread_folder.py --apply --email someone@example.jp
-
-正本: 516_業者開拓フォロー係/flow.md「業者返信の全文表示とやり取りフォルダ」
+呼び出し元: jarvis_kurashift_vendor_reply_triage.py --push（失敗しても取込は続く）
+テスト: scripts/tests/test_jarvis_vendor_thread_folder.py（ネット・本物の token なし）・test_vendor_reply_fulltext_thread.py
 """
 from __future__ import annotations
 
 import argparse
 import base64
+import importlib.util
+import json
 import os
 import re
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from email.utils import getaddresses, parseaddr
@@ -51,13 +71,22 @@ JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
+from jarvis_personal_config import personal_value  # noqa: E402
 from jarvis_vendor_mail_text import clean_mail_body, html_to_text  # noqa: E402
 
 PARTNER_BASE_REL = "215_神・大家さん倶楽部/C2_ルーティン作業/26_パートナー社への相談"
-ONEDRIVE_ROOT = Path(
-    os.environ.get("JARVIS_ONEDRIVE_ROOT")
-    or (Path.home() / "Library/CloudStorage/OneDrive-個人用")
-)
+MANUAL = REPO / "215_kamiooya" / "C1_cursor" / "1b_Cursorマニュアル"
+TOKEN_NAME = "token_estate.json"
+SCOPES = [
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.modify",
+]
+PARTNER_BASE_ENV = "YORITOORI_BASE_PATH"
+ONEDRIVE_ROOT_ENV = "JARVIS_ONEDRIVE_ROOT"
+TOKEN_DIR_ENV = "KURASHIFT_MAIL_TOKEN_DIR"
+ACCOUNT_ENV = "GMAIL_ESTATE_EMAIL"
+MIN_REPLIES_ENV = "JARVIS_VENDOR_THREAD_MIN_REPLIES"
+SUPABASE_ENVS = ("JARVIS_SUPABASE_URL", "JARVIS_SUPABASE_SERVICE_ROLE_KEY")
 YORITOORI_FILENAME = "5.やり取り.md"
 TIMELINE_HEADING = "## やり取り（時系列）"
 FOLDER_PREFIX = "V_"
@@ -68,6 +97,31 @@ META_RE = re.compile(r"<!--\s*(vendor_email|vendor_id):\s*([^\s>]+)\s*-->")
 # 複数の会社が同じアドレスで送る自動配信（アットホームの noreplyto@ など）。アドレスで集めると
 # 他社のメールが混ざるので対象外。apps/jarvis-dashboard/lib/vendorThread.ts の SHARED_SENDER_RE と同じ。
 SHARED_SENDER_RE = re.compile(r"^(no[-_.]?reply|do[-_.]?not[-_.]?reply)[^@]*@", re.I)
+
+
+class SetupError(Exception):
+    """設定・token・置き場が原因で進めない。文面に秘密の値を入れない。"""
+
+
+def setting(name: str) -> str:
+    """環境変数 → .env.jarvis_private の順に読む。"""
+    try:
+        return personal_value(name).strip()
+    except ValueError:  # 設定ファイルの引用符が崩れている時は環境変数だけ見る
+        return (os.environ.get(name) or "").strip()
+
+
+def path_setting(name: str) -> Path | None:
+    raw = setting(name)
+    return Path(os.path.expandvars(raw)).expanduser() if raw else None
+
+
+def error_label(exc: Exception) -> str:
+    """例外の種類と HTTP の番号だけ（本文には接続先やアドレスが混ざる）。"""
+    if isinstance(exc, SetupError):
+        return str(exc)
+    status = getattr(getattr(exc, "resp", None), "status", None)
+    return type(exc).__name__ + (f" {status}" if status else "")
 
 
 # ---------------------------------------------------------------- 純粋関数（テスト対象）
@@ -94,7 +148,7 @@ class VendorTarget:
 def min_replies_setting(cli: int | None = None) -> int:
     if cli and cli > 0:
         return cli
-    env = (os.environ.get("JARVIS_VENDOR_THREAD_MIN_REPLIES") or "").strip()
+    env = setting(MIN_REPLIES_ENV)
     if env.isdigit() and int(env) > 0:
         return int(env)
     try:
@@ -147,7 +201,7 @@ def new_file_text(vendor: VendorTarget, my_replies: int, threshold: int, today: 
         f"<!-- vendor_email: {vendor.email} -->\n"
         + (f"<!-- vendor_id: {vendor.vendor_id} -->\n" if vendor.vendor_id else "")
         + "\n"
-        f"- 業者開拓（516）から {today} に新設。松野さんの返信が {my_replies} 回（しきい値 {threshold} 回）になったため。\n"
+        f"- 業者開拓（516）から {today} に新設。自分の返信が {my_replies} 回（しきい値 {threshold} 回）になったため。\n"
         "- このMDは履歴のみ。送信は Gmail（estate）または Slack の業者返信カードから。\n"
         "- 新しいメールは朝の業者返信取込（jarvis_vendor_thread_folder.py）が `## やり取り（時系列）` の直下に足す。"
         "引用（過去メールの > 行）と署名は省いて書く。\n\n"
@@ -180,7 +234,7 @@ def plan_write(
     threshold: int,
     today: str,
 ) -> tuple[str | None, int, int]:
-    """(書く内容 or None, 松野さんの返信数, 追記した件数)。フォルダが無く未達なら None。"""
+    """(書く内容 or None, 自分の返信数, 追記した件数)。フォルダが無く未達なら None。"""
     mine = count_my_replies(msgs)
     if existing_content is None and mine < threshold:
         return None, mine, 0
@@ -196,7 +250,38 @@ def plan_write(
 
 
 def partner_base() -> Path:
-    return ONEDRIVE_ROOT / PARTNER_BASE_REL
+    """パートナー相談フォルダ: YORITOORI_BASE_PATH → JARVIS_ONEDRIVE_ROOT の下 → ホームの OneDrive の下。"""
+    base = path_setting(PARTNER_BASE_ENV)
+    if base:
+        return base
+    root = path_setting(ONEDRIVE_ROOT_ENV) or Path.home() / "Library/CloudStorage/OneDrive-個人用"
+    return root / PARTNER_BASE_REL
+
+
+def new_thread_path(base: Path, vendor: VendorTarget) -> Path:
+    """新しい業者の md の場所。同名の別業者・別アドレスの md があれば、名前を足して避ける（上書きしない）。"""
+    name = safe_folder_name(vendor.name)
+    local = vendor.email.split("@")[0]
+    for tail in ("", vendor.vendor_id[:20], local[:20], f"{vendor.vendor_id}_{local}"[:60]):
+        md = base / (name + (f"_{re.sub(r'[^0-9A-Za-z._-]', '_', tail)}" if tail else "")) / YORITOORI_FILENAME
+        if not md.exists():
+            return md
+    raise SetupError("同じ名前のやり取りフォルダが既にあり、新しい名前を決められません")
+
+
+def write_md(path: Path, text: str) -> None:
+    """一時ファイル → 置き換え。途中で止まっても、今までの履歴を壊さない。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
+    fd, tmp = tempfile.mkstemp(prefix=".", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def scan_existing_folders(base: Path) -> dict[str, Path]:
@@ -218,6 +303,55 @@ def scan_existing_folders(base: Path) -> dict[str, Path]:
 
 
 # ---------------------------------------------------------------- Gmail（estate・読むだけ）
+
+
+def token_path() -> Path:
+    return (path_setting(TOKEN_DIR_ENV) or MANUAL) / TOKEN_NAME
+
+
+def token_problem(path: Path) -> str:
+    """token のファイルだけを見る。使えそうなら空（通信しない。値は出さない）。"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        # Credentials.from_authorized_user_file が求める項目
+        lacking = [k for k in ("refresh_token", "client_id", "client_secret") if not data.get(k)]
+    except FileNotFoundError:
+        return f"が無い（置き場は {TOKEN_DIR_ENV} で変えられる）"
+    except (OSError, ValueError, AttributeError):
+        return "を読めない"
+    return f"に {'・'.join(lacking)} が無い（再認可が要る）" if lacking else ""
+
+
+def gmail_service() -> tuple[Any, str]:
+    """(Gmail, 自分のアドレス)。token が使えない時は、同意の画面を開かずに止まる。"""
+    path = token_path()
+    problem = token_problem(path)
+    if problem:
+        raise SetupError(f"{TOKEN_NAME} {problem}")
+    from google.auth.exceptions import RefreshError
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+
+    creds = Credentials.from_authorized_user_file(str(path), SCOPES)
+    if not creds.valid:
+        try:
+            creds.refresh(Request())
+        except RefreshError as exc:
+            raise SetupError(f"{TOKEN_NAME} の期限が切れています（再認可が要る）") from exc
+    svc = build("gmail", "v1", credentials=creds, cache_discovery=False)
+    return svc, own_address(svc)
+
+
+def own_address(svc: Any) -> str:
+    """token のアカウント。設定と違えば止まる（送信・受信の向きと返信数を取り違えるため）。"""
+    mine = str(svc.users().getProfile(userId="me").execute().get("emailAddress") or "").lower()
+    if not mine:
+        raise SetupError("token のアカウントを確かめられません")
+    expected = setting(ACCOUNT_ENV).lower()
+    if expected and expected != mine:
+        raise SetupError(f"token のアカウントが {ACCOUNT_ENV} と違います")
+    return mine
 
 
 def _header(headers: list[dict], name: str) -> str:
@@ -266,7 +400,7 @@ def dedupe_and_filter(msgs: list[ThreadMessage], is_newsletter: Any = None) -> l
 
 
 def fetch_vendor_messages(svc: Any, my_email: str, vendor_email: str, *, days: int, limit: int) -> list[ThreadMessage]:
-    # メルマガ判定は業者返信取込と同じもの（2026-11-21 松野さん「メルマガ。リアクション不要」）
+    # メルマガ判定は業者返信取込と同じもの（2026-11-21。メルマガは返信に数えない）
     from jarvis_kurashift_vendor_reply_triage import is_vendor_newsletter
 
     q = f"(from:{vendor_email} OR to:{vendor_email}) newer_than:{max(1, days)}d"
@@ -307,14 +441,19 @@ def fetch_vendor_messages(svc: Any, my_email: str, vendor_email: str, *, days: i
 # ---------------------------------------------------------------- Supabase
 
 
-def _sb():
+def missing_supabase_message() -> str:
+    """足りない設定の名前だけを知らせる文（値は出さない）。そろっていれば空。"""
+    missing = [name for name in SUPABASE_ENVS if not setting(name)]
+    return f"設定が足りません: {'・'.join(missing)}" if missing else ""
+
+
+def _sb() -> Any:
+    problem = missing_supabase_message()
+    if problem:
+        raise SetupError(problem)
     from supabase import create_client
 
-    url = (os.environ.get("JARVIS_SUPABASE_URL") or "").strip()
-    key = (os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
-    if not url or not key:
-        return None
-    return create_client(url, key)
+    return create_client(*(setting(name) for name in SUPABASE_ENVS))
 
 
 def targets_from_supabase(sb: Any, *, days: int) -> list[dict[str, Any]]:
@@ -357,7 +496,7 @@ def merge_targets(rows: Iterable[dict[str, Any]], folders: dict[str, Path]) -> d
 
 
 def mark_triage(sb: Any, ids: list[str], info: dict[str, Any], *, dry_run: bool) -> None:
-    if dry_run or not sb or not ids:
+    if dry_run or not ids:
         return
     for rid in ids:
         r = sb.table("triage_items").select("payload").eq("id", rid).maybe_single().execute()
@@ -378,27 +517,24 @@ def run(
     only_email: str | None = None,
     per_vendor_limit: int = 60,
 ) -> dict[str, int]:
-    from jarvis_kurashift_vendor_reply_triage import gmail_service
-
     stats = {"vendors": 0, "created": 0, "appended": 0, "below": 0, "fail": 0}
     base = partner_base()
     if not base.is_dir():
-        print(f"# OneDrive のやり取り置き場が見つかりません（Mac 以外では動かない）: {base}", file=sys.stderr)
-        stats["fail"] += 1
-        return stats
+        raise SetupError(f"パートナー相談フォルダが見つかりません（置き場は {PARTNER_BASE_ENV} で変えられる）")
+    base_rel = PARTNER_BASE_REL if base.as_posix().endswith(PARTNER_BASE_REL) else base.name
     folders = scan_existing_folders(base)
     sb = _sb()
     src_rows = list(rows or [])
-    if sb is not None:
-        try:
-            src_rows += targets_from_supabase(sb, days=days)
-        except Exception as e:  # 読めなくても今回の行だけで続ける
-            print(f"# supabase targets fail: {e}", file=sys.stderr)
+    try:
+        src_rows += targets_from_supabase(sb, days=days)
+    except Exception as e:  # 読めなくても、渡された行と今あるフォルダの分は続ける（失敗には数える）
+        stats["fail"] += 1
+        print(f"# supabase targets fail: {error_label(e)}", file=sys.stderr)
     targets = merge_targets(src_rows, folders)
     if only_email:
         only = only_email.strip().lower()
         if SHARED_SENDER_RE.search(only):
-            print(f"# skip shared sender: {only}", file=sys.stderr)
+            print("# skip shared sender（複数の会社が使う自動配信のアドレス）", file=sys.stderr)
             return stats
         targets = {k: v for k, v in targets.items() if k == only} or {only: VendorTarget(email=only, name=only.split("@")[1])}
     svc, my_email = gmail_service()
@@ -413,19 +549,15 @@ def run(
             folder_name = md.parent.name if md else None
             if content is not None:
                 if md is None:
-                    folder = base / safe_folder_name(vendor.name)
-                    if (folder / YORITOORI_FILENAME).exists():  # 同名の別業者
-                        folder = base / f"{safe_folder_name(vendor.name)}_{(vendor.vendor_id or email.split('@')[0])[:20]}"
-                    md = folder / YORITOORI_FILENAME
-                    folder_name = folder.name
+                    md = new_thread_path(base, vendor)
+                    folder_name = md.parent.name
                     stats["created"] += 1
                     print(f"# create {folder_name} replies={mine} msgs={len(msgs)}")
                 else:
                     stats["appended"] += 1
                     print(f"# append {folder_name} +{added}")
                 if not dry_run:
-                    md.parent.mkdir(parents=True, exist_ok=True)
-                    md.write_text(content, encoding="utf-8")
+                    write_md(md, content)
             elif md is None:
                 stats["below"] += 1
                 print(f"# below {vendor.name} replies={mine}/{threshold}")
@@ -433,28 +565,69 @@ def run(
                 "my_replies": mine,
                 "threshold": threshold,
                 "folder": folder_name,
-                "folder_rel": f"{PARTNER_BASE_REL}/{folder_name}/{YORITOORI_FILENAME}" if folder_name else None,
+                "folder_rel": f"{base_rel}/{folder_name}/{YORITOORI_FILENAME}" if folder_name else None,
                 "messages": len(msgs),
                 "synced_at": datetime.now(timezone.utc).isoformat(),
             }
             mark_triage(sb, vendor.triage_ids, info, dry_run=dry_run)
         except Exception as e:
             stats["fail"] += 1
-            print(f"# vendor thread fail {vendor.name}: {e}", file=sys.stderr)
+            print(f"# vendor thread fail {vendor.name}: {error_label(e)}", file=sys.stderr)
     return stats
+
+
+def check() -> int:
+    """設定・token・置き場だけを見る（通信・書き込みなし。値・場所は出さない）。"""
+    ok = True
+
+    def line(problem: str, label: str, good: str) -> None:
+        nonlocal ok
+        ok = ok and not problem
+        print(f"NG {label}: {problem}" if problem else f"OK {label}: {good}")
+
+    line(missing_supabase_message(), "Supabase", "設定あり（つながるかは実行時に分かる）")
+    problem = token_problem(token_path())
+    line(f"{TOKEN_NAME} {problem}" if problem else "", "Gmail の token", "あり（有効かどうかは実行時に分かる）")
+    base = partner_base()
+    line("" if base.is_dir() else f"見つからない（置き場は {PARTNER_BASE_ENV} で変えられる）", "パートナー相談フォルダ", "あり")
+    lacking = [m for m in ("supabase", "googleapiclient", "google_auth_httplib2") if not importlib.util.find_spec(m)]
+    line(f"{'・'.join(lacking)} が無い（別の Python で動かす）" if lacking else "", "Python の部品", "あり")
+    if not setting(ACCOUNT_ENV):
+        print(f"-- {ACCOUNT_ENV}: 無い（任意。token のアカウントの取り違えを確かめられない）")
+    raw = setting(MIN_REPLIES_ENV)
+    if raw and not (raw.isdigit() and int(raw) > 0):
+        print(f"-- {MIN_REPLIES_ENV}: 1 以上の整数ではないので使わない")
+    print(f"-- しきい値: 自分の返信 {min_replies_setting()} 回")
+    return 0 if ok else 1
+
+
+def positive_int(raw: str) -> int:
+    value = int(raw)
+    if value < 1:
+        raise ValueError
+    return value
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="業者開拓のやり取りを OneDrive のやり取りフォルダへ")
-    ap.add_argument("--apply", action="store_true", help="書き込む（既定は dry-run）")
-    ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--min-replies", type=int, default=None, help="フォルダを作る松野さんの返信数（既定3）")
-    ap.add_argument("--days", type=int, default=90, help="Supabase の業者返信を何日さかのぼって対象にするか")
+    ap.add_argument("--check", action="store_true", help="設定・token・置き場の確認だけ（通信・書き込みなし）")
+    ap.add_argument("--apply", action="store_true", help="★本当に書き込む（既定は dry-run）")
+    ap.add_argument("--dry-run", action="store_true", help="予定を見るだけ（既定。--apply と一緒でもこちらが勝つ）")
+    ap.add_argument("--min-replies", type=positive_int, help="フォルダを作る自分の返信数（1 以上。無ければ設定の値）")
+    ap.add_argument("--days", type=positive_int, default=90, help="Supabase の業者返信を何日さかのぼって対象にするか")
     ap.add_argument("--email", help="この業者アドレスだけ")
     args = ap.parse_args(argv)
+    if args.check:
+        return check()
+    if args.email is not None and not re.fullmatch(r"[^\s@()]+@[^\s@()]+", args.email.strip()):
+        ap.error("--email はメールアドレス1つで指定してください")
     dry = args.dry_run or not args.apply
     threshold = min_replies_setting(args.min_replies)
-    stats = run(dry_run=dry, threshold=threshold, days=args.days, only_email=args.email)
+    try:
+        stats = run(dry_run=dry, threshold=threshold, days=args.days, only_email=args.email)
+    except Exception as e:
+        print(f"❌ 途中で止まりました: {error_label(e)}", file=sys.stderr)
+        return 1
     print(f"📎 vendor thread folder (threshold={threshold}{' dry-run' if dry else ''}): {stats}")
     return 0 if stats["fail"] == 0 else 1
 
