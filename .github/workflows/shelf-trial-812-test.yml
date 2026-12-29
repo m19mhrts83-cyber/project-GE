@@ -1,4 +1,4 @@
-name: 812 shelf inventory trial tests
+name: 812 shelf inventory tests
 on:
   pull_request:
     paths:
@@ -17,4 +17,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - run: pip install python-dotenv PyYAML
       - run: python -m unittest scripts/tests/test_shelf_inventory_812.py
