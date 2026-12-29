@@ -18,6 +18,8 @@ Phase5 任意。Webhook 完了後に実装。
 
 ```bash
 cd ~/git-repos && set -a && source .env.jarvis_private && set +a
+# 設定の確認だけ（通信・書き込みなし）
+~/selenium_env/venv/bin/python scripts/jarvis_todoist_calendar_sync.py --check
 # ラベル作成（初回）
 ~/selenium_env/venv/bin/python scripts/jarvis_todoist_calendar_sync.py --ensure-label
 # 候補確認
@@ -35,7 +37,7 @@ Todoist 側: タスクに **期限**を付け、ラベル **`cal`** を付ける
 1. 未完了かつ `@cal`＋due のタスクを列挙
 2. 未同期 → GC に作成（extendedProperties に task_id）
 3. due／タイトル変更 → patch 更新
-4. `@cal` 外し・完了・due 削除 → GC イベント削除＋ state から除去
+4. `@cal` 外し・完了・due 削除 → GC イベント削除＋ state から除去（消せなかった予定は記録に残し、次回やり直す）
    （Mac 起動中は `bucho-inbox-poll` が15分ごと。画面ロック解除でも同じ runner が1回走る。終日も時刻付きも同じ）
 
 ## 設定
@@ -47,7 +49,11 @@ Todoist 側: タスクに **期限**を付け、ラベル **`cal`** を付ける
 | `enabled` | true で `--apply` 可 |
 | `due_label` | 既定 `cal` |
 | `default_duration_minutes` | 時刻付きの長さ（既定 60） |
-| `calendar_id` | 既定 `primary`（admin） |
+| `calendar_id` | 既定 `primary`（admin）。個人の ID は YAML に書かず `JARVIS_TODOIST_CALENDAR_ID` へ |
+
+環境変数（token・置き場・カレンダー ID）の名前は `config/personal.example.env`、意味と終了コードはスクリプトの先頭にある。
+
+画面なしで動く。`token_calendar.json` が無い・更新できない時はブラウザを開かずに止まるので、`--auth` で認可し直す。
 
 ## 関連
 
