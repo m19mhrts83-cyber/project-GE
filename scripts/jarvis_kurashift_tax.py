@@ -39,7 +39,7 @@ DB: kurashift_tax_cases・kurashift_tax_evidence・kurashift_tax_year_metrics、
       それも無ければマニュアルフォルダの token_livingsupport.json → token.json
 - KURASHIFT_TAX_GMAIL_CREDENTIALS   OAuth の credentials.json。無ければマニュアルフォルダの物
 - KURASHIFT_TAX_ACCOUNT_MAP    Zaim のカテゴリ → 弥生の勘定の表。無ければ config/kurashift_tax_account_map.yaml
-- KURASHIFT_TAX_CATALOG        KPI カタログ（--catalog が優先）。無ければ config/kurashift_tax_year_metrics.yaml
+- KURASHIFT_TAX_CATALOG        KPI カタログ（--catalog が優先）。無ければ非公開リポの同名ファイル（詳細は docs/Trade_Desk.md）
                                （書き方の見本は config/kurashift_tax_year_metrics.example.yaml）
 環境変数 → JARVIS_ENV_FILE のファイル → リポ直下の .env.jarvis_private → ~/git-repos/.env.jarvis_private の順に探す
 （jarvis_personal_config）。先に source しなくても動く。
@@ -856,7 +856,23 @@ def upsert_metrics(args: argparse.Namespace) -> dict:
 def catalog_path(raw: str) -> Path:
     if (raw or "").strip():
         return Path(raw.strip()).expanduser()
-    return path_setting("KURASHIFT_TAX_CATALOG") or REPO / "config" / "kurashift_tax_year_metrics.yaml"
+    configured = path_setting("KURASHIFT_TAX_CATALOG")
+    if configured:
+        return configured
+    candidates = (
+        Path.home() / "git-repos-private/project-GE-private/config/kurashift_tax_year_metrics.yaml",
+        REPO / "config/kurashift_tax_year_metrics.yaml",  # private-data restore 済みの環境
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    print("警告: 非公開の申告カタログがありません。架空の見本を読みます（保存はしません）。", file=sys.stderr)
+    return REPO / "config/kurashift_tax_year_metrics.example.yaml"
+
+
+def require_private_catalog_for_write(path: Path, args: argparse.Namespace) -> None:
+    if path.resolve() == (REPO / "config/kurashift_tax_year_metrics.example.yaml").resolve() and not args.dry_run:
+        raise SystemExit("見本カタログは保存できません。KURASHIFT_TAX_CATALOG を指定するか --dry-run で確認してください")
 
 
 def _find_re_statement(pdf: Path) -> Path | None:
@@ -910,6 +926,7 @@ def _evidence_already(sb: Any, *, scope: str, year: int, stored_path: str, filen
 def ingest_filed_returns(args: argparse.Namespace) -> dict:
     """KPIカタログの source_pdf（＋収支内訳書）を証憑化し Storage へ上げる。"""
     path = catalog_path(args.catalog)
+    require_private_catalog_for_write(path, args)
     data = load_yaml(path)
     year_filter = args.year
     want_scopes = ("personal", "corporate")
@@ -1052,6 +1069,7 @@ def ingest_filed_returns(args: argparse.Namespace) -> dict:
 def import_metrics_catalog(args: argparse.Namespace) -> dict:
     """KPI カタログ（YAML）から一括 upsert。"""
     path = catalog_path(args.catalog)
+    require_private_catalog_for_write(path, args)
     data = load_yaml(path)
     rows_out: list[dict[str, Any]] = []
     for scope in ("personal", "corporate"):
