@@ -55,6 +55,8 @@ def run_trial(*, end: datetime, source: Path | None, sample: bool) -> dict:
             result['result'] = ('success' if pack['days_found'] == 7 else
                                 'partial' if pack['days_found'] else 'failed')
             result['reason'] = 'unreviewed_pack' if pack['days_found'] else 'no_material'
+            if not pack['days_found']:
+                result['next_node'] = 'n02'
             write_private(out / 'materials.md', pack['markdown'])
             write_private(out / 'pack.json', json.dumps(pack, ensure_ascii=False, indent=2) + '\n')
         except (OSError, ValueError):

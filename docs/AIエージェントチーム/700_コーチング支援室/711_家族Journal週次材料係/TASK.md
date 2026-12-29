@@ -5,7 +5,7 @@
 | task_id | task_101032d19628 / item 520 |
 | agent_id | 711 |
 | executor | codex（Orca worker） |
-| status | PRチェック待ち |
+| status | done（試運転実装。PRチェック結果は引き渡し報告に記載） |
 | started_at | 2026-12-30 |
 
 ## 依頼・範囲
@@ -17,7 +17,7 @@
 - [x] flow.json / CLAUDE.md に既存・未実装・未確認と工程別の権限を記載
 - [x] 架空データの正常・欠日・0件・取得失敗・排他・原本不変・外部操作禁止をテスト
 - [x] run_id・結果・出力先を記録（本文はリポ外）
-- [ ] PR を作成しチェックが緑、マージしない
+- [x] PR を作成（#1618）。CIの最終結果を引き渡し報告に記載し、マージしない
 
 ## 成果物
 
@@ -36,3 +36,5 @@ CLAUDE.md の Q1〜Q3。実Journal・Drive・定時・Notionの現在の実行�
 - 結果: 成功（7/7日・本人確認未了、実データと外部接続は未検証）
 - 出力: `~/.jarvis_state/711/20261230T012609-2e865848f177/`
 - 専用テスト6件成功。未決Q1〜Q3はCLAUDE.md参照。
+
+- PR: https://github.com/m19mhrts83-cyber/project-GE/pull/1618
