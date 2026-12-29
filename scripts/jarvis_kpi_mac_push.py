@@ -205,12 +205,20 @@ def parse_ts(v: Any) -> datetime | None:
 
 
 def desk_wait_days(rows: list[dict[str, Any]], now: datetime) -> list[float]:
-    """デスクの確認待ち（triage_items status=pending・lane partner/general）の待ち日数。業者返信の行は除く（画面と同じ）。"""
+    """デスクの確認待ち（triage_items status=pending・lane partner/general）の待ち日数。業者返信の行は除く（画面と同じ）。
+    取込の経路が違う同じメール（双子）は1件に数え、先に届いた方の日数を使う（lib/kpiExtra.ts deskWaitRows と同じ）。"""
+    from jarvis_mail_twin import same_mail_twin
+
     days = []
+    kept: list[dict[str, Any]] = []
+    rows = sorted(rows, key=lambda r: str(r.get("created_at") or ""))
     for r in rows:
         pl = r.get("payload") if isinstance(r.get("payload"), dict) else {}
         if str(r.get("id") or "").startswith("re-vendor-") or pl.get("re_vendor_reply") or not desk_worthy(r):
             continue
+        if any(same_mail_twin(k, r) for k in kept):
+            continue
+        kept.append(r)
         t = parse_ts(r.get("created_at"))
         if t is None:
             continue
@@ -240,7 +248,7 @@ def read_desk_pending(sb: Any) -> list[dict[str, Any]]:
     for page in range(20):
         res = (
             sb.table("triage_items")
-            .select("id,lane,kind,subject,from_email,original_body,payload,created_at")
+            .select("id,lane,kind,subject,from_email,original_body,payload,created_at,received_at,gmail_message_id")
             .eq("status", "pending")
             .in_("lane", ["partner", "general"])
             .order("id")

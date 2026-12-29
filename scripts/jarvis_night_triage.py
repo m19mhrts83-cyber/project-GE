@@ -122,7 +122,9 @@ RE_PREFIX_RE = re.compile(r"^((re|fw|fwd|返信|転送)\s*[:：]\s*)+", re.I)
 # 自動スキップ（要返信判定を呼ばない）
 NOISE_SUBJECT_RE = re.compile(
     r"(password|パスワード|MailGates|mgc-filelink|配信漏れ|"
-    r"アーカイブ動画|プレゼントのご案内|\[toall\])",
+    r"アーカイブ動画|プレゼントのご案内|\[toall\]|"
+    # 神大家AIナビの登録完了の自動通知（返事も判断も要らない。「承認をお願いします」は残す）
+    r"AIナビ】\s*ご登録完了のお知らせ)",
     re.I,
 )
 NOISE_BODY_RE = re.compile(
@@ -392,6 +394,95 @@ def chat_last_speaker_is_self(body: str) -> bool:
             last = m.group(1).strip()
     pat = _self_speaker_re()
     return bool(last and pat and pat.search(last))
+
+
+def chat_entry_time(e: dict[str, Any]) -> str:
+    """発言の時刻。LINE の書き出しは見出しが日付だけなので、本文の発言行の時刻で補う。"""
+    at = str(e.get("received_at") or "").strip()
+    if len(at) >= 16:
+        return at
+    last = ""
+    for line in str(e.get("body") or "").splitlines():
+        if _CHAT_SPEAKER_LINE_RE.match(line):
+            m = re.match(r"\s*(\d{4})/(\d{1,2})/(\d{1,2})\s+(\d{1,2}):(\d{2})", line)
+            if m:
+                y, mo, d, h, mi = m.groups()
+                last = f"{y}/{int(mo):02d}/{int(d):02d} {int(h):02d}:{mi}"
+    return last if last[:10] == at[:10] and last else at
+
+
+def order_chat_entries(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """古い順に並べる。同じ時刻なら、ファイル（新しい順）で後ろにある方を古いとみなす。
+
+    日付だけで並べると、同じ日の一番古い発言が「最後の発言」になり、返信済みの会話が
+    未返信に残っていた（2026-12-30・アイテム589）。
+    """
+    return [e for _i, e in sorted(enumerate(items), key=lambda x: (chat_entry_time(x[1]), -x[0]))]
+
+
+def find_replied_chat_pending(
+    rows: list[dict[str, Any]], entries: list[dict[str, Any]]
+) -> list[tuple[dict[str, Any], datetime]]:
+    """LINE／iMessage の pending のうち、その発言より後に同じ会話で自分が発言している行と、その時刻。
+
+    行そのものが自分の発言だった時も含む。元の発言が記録の中に見つからない行・「迷った」行は触らない。
+    Chatwork とメールは GHA 側（jarvis_gha_partner_triage.find_replied_pending）が見る。
+    """
+
+    def norm(body: Any) -> str:
+        return "".join(str(body or "").split())
+
+    threads: dict[str, list[dict[str, Any]]] = {}
+    for e in entries:
+        ch = e.get("channel") or ""
+        kind = chat_channel_kind(ch)
+        if kind in ("LINE", "iMessage"):
+            threads.setdefault(chat_thread_key(e.get("folder") or "", ch, kind), []).append(e)
+
+    def is_self(e: dict[str, Any]) -> bool:
+        return "自分から送信" in (e.get("channel") or "") or chat_last_speaker_is_self(e.get("body") or "")
+
+    ordered = [order_chat_entries(v) for v in threads.values()]
+    out: list[tuple[dict[str, Any], datetime]] = []
+    for row in rows:
+        body = norm(row.get("original_body"))
+        if not body or (row.get("payload") or {}).get("loopware_hesitated_at"):
+            continue
+        hits = [
+            (items, i)
+            for items in ordered
+            for i, e in enumerate(items)
+            if e.get("folder") == row.get("folder")
+            and str(e.get("received_at") or "") == str(row.get("received_at") or "")
+            and norm(e.get("body")) == body
+        ]
+        if len(hits) != 1:  # 見つからない・どの会話か決められない
+            continue
+        items, i = hits[0]
+        mine = next((e for e in items[i:] if is_self(e)), None)
+        at = parse_received_at(chat_entry_time(mine)) if mine else None
+        if at:
+            out.append((row, at))
+    return out
+
+
+def close_replied_chat_pending(entries: list[dict[str, Any]]) -> int:
+    """返信済みの LINE／iMessage の pending を done にする。閉じた件数を返す。"""
+    from jarvis_gha_partner_triage import _readonly_client, close_replied_pending
+
+    sb = _readonly_client()
+    if sb is None:
+        return 0
+    r = (
+        sb.table("triage_items")
+        .select("id,folder,received_at,original_body,payload")
+        .eq("lane", "partner")
+        .eq("status", "pending")
+        .in_("channel", ["LINE", "iMessage"])
+        .limit(500)
+        .execute()
+    )
+    return close_replied_pending(sb, find_replied_chat_pending(r.data or [], entries))
 
 
 def is_chat_noise(summary: str, body: str, subject: str = "") -> bool:
@@ -788,7 +879,7 @@ def find_unreplied_chat(entries: list[dict[str, Any]], lookback_days: int) -> li
 
     candidates: list[dict[str, Any]] = []
     for _key, items in by_key.items():
-        ordered = sorted(items, key=lambda x: x.get("received_at") or "")
+        ordered = order_chat_entries(items)
         last = ordered[-1]
         if not last.get("inbound"):
             continue
@@ -1956,6 +2047,12 @@ def main() -> int:
         macos_notify("Jarvis 夜間トリアージ", notify_body)
         # ブラウザは夜間に開かない（ユーザーが開いた最初のタイミングは morning-open 側）
         print("# dashboard open: skipped at batch (morning-open handles first open of day)")
+        # 返信済みの LINE／iMessage を閉じる（push は閉じた行を pending に戻さない）
+        if do_partner:
+            try:
+                print(f"# replied chat closed: {close_replied_chat_pending(chat_md_entries)}")
+            except Exception as e:  # 閉じられなくても本線を止めない
+                print(f"# replied chat close soft-fail: {type(e).__name__}", file=sys.stderr)
         # 自分用 Supabase（jarvis-dashboard）へ push（SERVICE_ROLE 未設定ならスキップ）
         try:
             push = REPO / "scripts" / "jarvis_dashboard_push.py"
