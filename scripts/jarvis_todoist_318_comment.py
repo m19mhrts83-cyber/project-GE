@@ -149,6 +149,7 @@ def write_comments(
     now: datetime,
     *,
     cap: int = POST_CAP,
+    parked_ids: set[str] | frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """照合待ちの照合 → 再送 → 今回分の投稿。結果は run["comments"] と各 entry["comment"]、判断履歴の comment_318。"""
     at = now.isoformat(timespec="seconds")
@@ -168,7 +169,7 @@ def write_comments(
     # 1) 照合: 送信中・応答不明だった件は、Todoist のコメントを読んで処理ID を探す
     for tid, row in hist_tasks.items():
         c = row.get("comment_318") or {}
-        if c.get("state") not in ("sending", "unknown"):
+        if c.get("state") not in ("sending", "unknown") or tid in parked_ids:  # 枠の外は照合も再送もしないで残す
             continue
         if tid not in active_ids:
             c.update(state="dropped", note="タスクが無くなった（完了・削除）", at=at)
@@ -194,7 +195,7 @@ def write_comments(
         targets.append((tid, e["comment_draft"], run["run_id"], e))
     for tid, row in hist_tasks.items():
         c = row.get("comment_318") or {}
-        if tid in this_run or c.get("state") not in ("retry", "failed"):
+        if tid in this_run or c.get("state") not in ("retry", "failed") or tid in parked_ids:
             continue
         if tid not in active_ids:
             c.update(state="dropped", note="タスクが無くなった（完了・削除）", at=at)

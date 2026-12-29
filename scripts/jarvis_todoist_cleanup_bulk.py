@@ -20,6 +20,8 @@
 - AI・ボット担当（🤖・要Jarvis連携・AIへ・担当がボット名）は判断の列に出さず、件数（ai_stuck）だけ見せる。
 - やる事の期日を2回過ぎて手付かずなら、判断の列に「残すを続けるか決め直す」（origin=recheck）として戻す。無条件には戻さない。
 - 削除はしない。やめる（drop・close_only）も完了にする。
+- 本人の答え（済み・やめる）で閉じる時は、close の前に「【完了】本人回答（…）・日時・参照」の1行をコメントする
+  （2026-12-29・寿限無が枠の入れ替えに使う）。書けなければ閉じずに次の回でやり直す。同じ1行は重ねない。
 
 試す: python3 scripts/jarvis_todoist_cleanup_bulk.py --mode snapshot --dry-run
 """
@@ -55,6 +57,8 @@ MAX_CARDS = 120
 # 313 週の整理（scripts/jarvis_todoist_313_weekly.py）が金曜に置く B の待ち
 QUEUE_313_KEY = "todoist_313_weekly_queue"
 QUEUE_313_STALE_DAYS = 8
+DONE_PREFIX = "【完了】本人回答"  # 317 の除外（jarvis_todoist_webhook_handle.AGENT_COMMENT_PREFIXES）と同じ語
+_SLACK_REF_RE = re.compile(r"^slack:[A-Z0-9]+:([CDG][A-Z0-9]+):(?:[\d.]*:)?(\d+\.\d+)$")
 # ふるい分け（300 ラス隊長）のやめる候補。jarvis_todoist_triage_log.py queue が置く。形は QUEUE_313_KEY と同じ
 QUEUE_TRIAGE_KEY = "todoist_triage_drop_queue"
 
@@ -405,6 +409,49 @@ def has_open_children(c: Any, tid: str) -> bool:
     return True
 
 
+def closes_task(row: dict[str, Any]) -> bool:
+    """この判断の反映が Todoist の完了（close）になるか。"""
+    pl = row.get("payload") or {}
+    action, origin = row.get("action"), str(pl.get("origin") or "")
+    if action == "close":
+        return True
+    return action == "drop" and (origin in ("313", "318_watch") or bool(pl.get("close_only")))
+
+
+def owner_done_line(c: Any, row: dict[str, Any]) -> str:
+    """閉じる前に残す1行。同じ判断からはいつも同じ文になる（やり直しで重ねないため）。"""
+    pl = row.get("payload") or {}
+    word = "済み" if row.get("action") == "close" else "やめる"
+    raw = str(row.get("decided_at") or "")
+    try:
+        when = datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(JST).strftime("%Y-%m-%d %H:%M JST")
+    except ValueError:
+        when = raw[:16] or "日時不明"
+    ask = str(pl.get("ask_id") or pl.get("reply_ts") or "")
+    m = _SLACK_REF_RE.match(str(pl.get("ref") or ""))
+    ref = ask if ask.startswith("wa-") else f"owner_decisions #{row.get('id')}"
+    if m:
+        ref += f" {c.permalink(m.group(1), m.group(2))}"
+    return f"{DONE_PREFIX}（{word}）・{when}・参照 {ref}"
+
+
+def comment_once(c: Any, tid: str, line: str, extra: list[str] | None = None) -> None:
+    """1行目が同じコメントが無ければ書く。読めない・書けない時は例外（呼び出し側は閉じない）。"""
+    cursor = ""
+    for _ in range(20):
+        d = c.todoist(f"comments?task_id={tid}&limit=200" + (f"&cursor={urllib.parse.quote(cursor)}" if cursor else "")) or {}
+        if not isinstance(d, dict) or "results" not in d:
+            raise ValueError("コメント一覧の形が想定外")
+        if any((str(x.get("content") or "").strip().splitlines() or [""])[0] == line for x in d["results"]):
+            return
+        cursor = str(d.get("next_cursor") or "")
+        if not cursor:
+            break
+    else:
+        raise ValueError("コメントが多すぎて重複を確かめられない")
+    c.todoist("comments", method="POST", body={"task_id": tid, "content": "\n".join([line, *(extra or [])])[:1900]})
+
+
 def apply_one(row: dict[str, Any], *, dry: bool) -> str:
     """1件を Todoist に反映。戻り値は結果（ok / gone / failed:…）。"""
     c = _io()
@@ -428,31 +475,16 @@ def apply_one(row: dict[str, Any], *, dry: bool) -> str:
             if due:
                 body["due_date"] = due
             c.todoist(f"tasks/{tid}", method="POST", body=body)
-        elif origin == "313" and action in ("close", "drop"):
-            # 313 週の整理のカード: 済み・やめるとも完了にする（削除しない）。本人が選んだことをコメントに残す
-            word = "済み" if action == "close" else "やめる"
-            c.todoist("comments", method="POST", body={
-                "task_id": tid,
-                "content": f"【313】タスク完了したよ（週の整理・本人が「{word}」を選択）\nサマリ: /313/bulk で選んだ結果を反映",
-            })
-            c.todoist(f"tasks/{tid}/close", method="POST")
-        elif origin == "318_watch" and action in ("close", "drop"):
-            # 318 の番号選択 DM（Apple Watch）: 済み・やめるとも完了にする（削除しない）。答えのコメントは 318 が書く
-            c.todoist(f"tasks/{tid}/close", method="POST")
-        elif origin == "close_leak" and action == "close":
-            # 313 閉じ漏れ（外で済んだ検知）: 本人が「済み」を選んだ件だけ、根拠を添えて完了にする
-            if has_open_children(c, tid):
-                return "has_children"  # 子は子ごとに選んでもらう
-            ev = (row.get("payload") or {}).get("evidence") or []
-            lines = ["【313】タスク完了したよ（閉じ漏れ・本人が「済み」を選択）", "サマリ: /313?tab=misses で選んだ結果を反映"]
-            for e in ev[:3]:
-                lines.append(f"- 根拠: {e.get('folder', '')} / {str(e.get('subject', ''))[:60]}")
-            c.todoist("comments", method="POST", body={"task_id": tid, "content": "\n".join(lines)[:1900]})
-            c.todoist(f"tasks/{tid}/close", method="POST")
-        elif action == "close":
-            c.todoist(f"tasks/{tid}/close", method="POST")
-        elif action == "drop" and (row.get("payload") or {}).get("close_only"):
-            # やめる＝完了扱い（削除しない）
+        elif closes_task(row):
+            # 済み・やめるはどの入口の答えでも完了にする（削除しない）。閉じる前に本人回答の1行を残す
+            extra: list[str] = []
+            if origin == "close_leak" and action == "close":
+                # 313 閉じ漏れ（外で済んだ検知）: 本人が「済み」を選んだ件だけ、根拠を添えて完了にする
+                if has_open_children(c, tid):
+                    return "has_children"  # 子は子ごとに選んでもらう
+                ev = (row.get("payload") or {}).get("evidence") or []
+                extra = [f"- 根拠: {e.get('folder', '')} / {str(e.get('subject', ''))[:60]}" for e in ev[:3]]
+            comment_once(c, tid, owner_done_line(c, row), extra)
             c.todoist(f"tasks/{tid}/close", method="POST")
         elif action == "drop":
             c.todoist(f"tasks/{tid}", method="DELETE")  # 旧画面の「削除」（close_only が付く前の行）
@@ -467,6 +499,9 @@ def apply_one(row: dict[str, Any], *, dry: bool) -> str:
             return "gone"  # もう無い（別の場所で片付いた）
         print(f"::warning::{action} {tid}: HTTP {e.code} {e.read().decode(errors='replace')[:200]}")
         return f"failed:{e.code}"
+    except Exception as e:  # noqa: BLE001
+        print(f"::warning::{action} {tid}: {type(e).__name__}")
+        return "failed:error"
 
 
 def reflect(*, dry: bool, now: datetime) -> int:

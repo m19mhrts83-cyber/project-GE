@@ -21,6 +21,7 @@ CRITERIA = REPO / "config" / "todoist_318_criteria.yaml"
 NOW = datetime(2026, 11, 23, 14, 0, tzinfo=tr.JST)  # 313 の枠（10:15–11:30）の外
 TODAY = NOW.date()
 UID = "u1"
+SLOT = "同時3件"  # 318 が扱う枠のラベル（config/todoist_318_slot.yaml）
 
 
 def task(i: str, days_over: int = 3, content: str = "ダミー作業", **kw) -> dict:
@@ -29,7 +30,7 @@ def task(i: str, days_over: int = 3, content: str = "ダミー作業", **kw) -> 
         "content": content,
         "description": "",
         "due": {"date": (TODAY - timedelta(days=days_over)).isoformat()},
-        "labels": [],
+        "labels": [SLOT],
         "priority": 1,
         "responsible_uid": None,
     }
@@ -213,7 +214,7 @@ class ExtractTest(Base):
         # 313 の IMPORTANT_RE は「高」の部分一致で「高い棚」のような語にも加点していた
         a = task("a", content="高い棚を片付ける", days_over=3)
         b = task("b", content="【緊急】ほか", days_over=3)
-        c = task("c", content="ほか", days_over=3, labels=["要ボス"])
+        c = task("c", content="ほか", days_over=3, labels=["要ボス", SLOT])
         self.assertFalse(tr.is_important(a))
         self.assertTrue(tr.is_important(b))
         self.assertTrue(tr.is_important(c))

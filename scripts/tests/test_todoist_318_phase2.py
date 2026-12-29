@@ -239,7 +239,7 @@ class NotifyTest(P2Base):
 class Cleanup313Test(unittest.TestCase):
     def test_collect_items_skips_318_published(self):
         today = cl._today()
-        ts = [{"id": i, "content": "x", "due": {"date": (today - timedelta(days=3)).isoformat()}, "labels": []} for i in ("a", "b")]
+        ts = [{"id": i, "content": "x", "due": {"date": (today - timedelta(days=3)).isoformat()}, "labels": ["同時3件"]} for i in ("a", "b")]
         items, total = cl.collect_items(5, None, ts, exclude_ids={"a"})
         self.assertEqual([x["task_id"] for x in items], ["b"])
         self.assertEqual(total, 1)
@@ -285,7 +285,7 @@ class BulkMergeTest(unittest.TestCase):
 class WeeklyHandoffTest(unittest.TestCase):
     def test_unanswered_dm_has_weekly_judgment_reason(self):
         now = datetime(2026, 12, 19, 9, 0, tzinfo=timezone(timedelta(hours=9)))
-        tasks = [{"id": "1", "content": "🤖 判断待ち", "labels": [], "priority": 1, "added_at": "2026-12-01T00:00:00Z"}]
+        tasks = [{"id": "1", "content": "🤖 判断待ち", "labels": ["同時3件"], "priority": 1, "added_at": "2026-12-01T00:00:00Z"}]
         hist = {"1": {"last_category": "2", "queue_state": "pending", "watch_ask": {"state": "weekly"}}}
         doc = ho.handoff_doc("test", now, ho.build_weekly_handoff(hist, {"1": tasks[0]}), published=True)
         snap = wp.build_snapshot(tasks=tasks, completed_last_week=[], pick_history={}, inlet_topics=[], today=now.date(), now=now,
@@ -299,8 +299,8 @@ class WeeklyHandoffTest(unittest.TestCase):
         sun = date(2026, 11, 15)
         now = datetime(2026, 11, 15, 17, 0, tzinfo=JST)
         tasks = [
-            {"id": "1", "content": "🤖 窓口で受け取り", "labels": [], "priority": 1, "added_at": "2026-11-01T00:00:00Z"},
-            {"id": "2", "content": "ふつうの作業", "labels": [], "priority": 1, "added_at": "2026-11-01T00:00:00Z"},
+            {"id": "1", "content": "🤖 窓口で受け取り", "labels": ["同時3件"], "priority": 1, "added_at": "2026-11-01T00:00:00Z"},
+            {"id": "2", "content": "ふつうの作業", "labels": ["同時3件"], "priority": 1, "added_at": "2026-11-01T00:00:00Z"},
         ]
         doc = {"published": True, "generated_at": now.isoformat(), "items": [{"id": "1", "reason": ho.HANDOFF_REASON_TEXT}]}
         snap = wp.build_snapshot(tasks=tasks, completed_last_week=[], pick_history={}, inlet_topics=[], today=sun, now=now,

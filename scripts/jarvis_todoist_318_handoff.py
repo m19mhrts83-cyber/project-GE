@@ -324,6 +324,13 @@ def stale_report_line(counts: dict[str, int]) -> str:
             f"（新規{counts['new']}・継続{counts['continuing']}）／未確認{counts['unknown']}件")
 
 
+def slot_report_line(slot: dict[str, Any]) -> str:
+    from jarvis_todoist_318_slot import count_line  # noqa: PLC0415
+
+    line = count_line(slot["count"], slot["enabled"])
+    return line + (f"／枠の外の締切・繰り返し {slot['notice']}件（寿限無へ知らせる）" if slot.get("notice") else "")
+
+
 def hub_report_text(run: dict[str, Any]) -> str:
     c = run["counts"]
     sig = {"success": "🟢", "partial": "🟡", "failed": "🔴", "stopped": "⏸"}.get(run["result"], "")
@@ -337,6 +344,8 @@ def hub_report_text(run: dict[str, Any]) -> str:
         f"①{c['cat1']} ②{c['cat2']} ③{c['cat3']}／繰越 {c['carried_over']}",
         f"/313/bulk 待ち {c.get('queued', 0)}／週次へ {c.get('handoff', 0)}",
     ]
+    if run.get("slot"):
+        lines.append(slot_report_line(run["slot"]))
     if run.get("colonel_stale"):
         lines.append(stale_report_line(run["colonel_stale"]))
     if run.get("done"):

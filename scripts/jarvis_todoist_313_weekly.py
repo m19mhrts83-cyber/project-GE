@@ -40,6 +40,7 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import jarvis_todoist_313_http as http313  # noqa: E402
+import jarvis_todoist_318_slot as sl  # noqa: E402
 
 JST = timezone(timedelta(hours=9))
 CONFIG_PATH = REPO / "config" / "todoist_313_weekly.yaml"
@@ -163,7 +164,9 @@ def judge_done(
     """済みの判定。強い根拠なら level=strong（A）、弱い・保留語があれば level=weak（B で「済み？」）、無ければ None。
 
     status は (種類, キー) → {"done": True/False/None, "at": ISO, "url": …}（None は読めなかった）。
+    「【完了確認待ち】」のコメントは自分たちの印なので、根拠にも後のコメントにも数えない。
     """
+    comments = [c for c in comments if not sl.is_done_wait(c.get("content"))]
     blob = "\n".join([str(task.get("description") or "")] + [str(c.get("content") or "") for c in comments])
     links = extract_links(blob)
     ordered = sorted(comments, key=lambda c: str(c.get("posted_at") or ""))
@@ -245,8 +248,13 @@ def plan(
     exclude_ids: set[str],
     week9_ids: set[str],
     kept_ids: set[str],
+    scope_ids: set[str] | None = None,
+    skip_marked: bool = True,
 ) -> dict[str, Any]:
-    """A（閉じる）と B（選んでもらう）の案。副作用なし。"""
+    """A（閉じる・完了確認待ち）と B（選んでもらう）の案。副作用なし。
+
+    scope_ids は枠の中の task_id（親子の確認は全件で見る）。skip_marked は同じ根拠の完了確認待ちを書いた件を外す。
+    """
     a: list[dict[str, Any]] = []
     b: list[dict[str, Any]] = []
     skipped = {"recurring": 0, "by_318": 0, "week9": 0, "kept": 0, "subtask": 0}
@@ -254,7 +262,7 @@ def plan(
     parents = {str(t.get("parent_id")) for t in tasks if t.get("parent_id") and not t.get("checked")}
     for t in tasks:
         tid = str(t.get("id") or "")
-        if not tid or t.get("checked") or t.get("is_deleted"):
+        if not tid or t.get("checked") or t.get("is_deleted") or (scope_ids is not None and tid not in scope_ids):
             continue
         if is_recurring(t):
             skipped["recurring"] += 1
@@ -267,7 +275,8 @@ def plan(
         if done and done["level"] == "strong" and tid in parents:
             done = {**done, "level": "weak", "hold": [*done["hold"], "サブタスクが残っている"]}
         if done and done["level"] == "strong":
-            a.append({"task": t, "done": done})
+            if not (skip_marked and sl.has_done_wait(comments, done["url"])):
+                a.append({"task": t, "done": done})
             continue
         if tid in week9_ids:
             skipped["week9"] += 1
@@ -334,9 +343,12 @@ def close_comment(done: dict[str, Any], author: str, undo_days: int) -> str:
 
 def slack_text(run: dict[str, Any], a_rows: list[dict[str, Any]], b_cards: list[dict[str, Any]], url: str) -> str:
     c = run["counts"]
+    auto = run.get("auto_close", True)
     lines = [
         "【相談】313 週の整理",
-        f"✅ 済みました {c['closed']}件（閉じました・{run['undo_days']}日は戻せます）",
+        *([run["slot_line"]] if run.get("slot_line") else []),
+        f"✅ 済みました {c['closed']}件（閉じました・{run['undo_days']}日は戻せます）" if auto
+        else f"📝 完了確認待ち {c.get('marked', 0)}件（閉じていません・寿限無が確かめます）",
         f"🗑 やめる提案 {c['b_published']}件",
         "",
     ]
@@ -347,7 +359,7 @@ def slack_text(run: dict[str, Any], a_rows: list[dict[str, Any]], b_cards: list[
     if len(a_rows) > 5:
         lines.append(f"ほか {len(a_rows) - 5}件")
     if c.get("close_failed"):
-        lines.append(f"⚠ 閉じられなかった {c['close_failed']}件（次の金曜にもう一度）")
+        lines.append(f"⚠ {'閉じられなかった' if auto else 'コメントを書けなかった'} {c['close_failed']}件（次の金曜にもう一度）")
     if run.get("b_error"):
         lines.append(f"⚠ やめる提案は載せていません（{run['b_error']}）")
     lines += [
@@ -356,7 +368,7 @@ def slack_text(run: dict[str, Any], a_rows: list[dict[str, Any]], b_cards: list[
         "",
         "次: 人判断のみ（やめる提案）",
         "担当メモ: やめる＝完了扱い（削除しない）。残すは4週出しません",
-        "橋渡し: 戻すときは Todoist の完了済みから戻す／`--undo list`",
+        "橋渡し: 戻すときは Todoist の完了済みから戻す／`--undo list`" if auto else "橋渡し: 完了確認待ちは寿限無が閉じる",
     ]
     return "\n".join(lines)
 
@@ -588,6 +600,12 @@ def run(*, apply: bool, author: str, now: datetime, notify: bool = True) -> int:
     except ConfigError as e:
         print(f"❌ 313 週の整理: 基準が読めないので止めます（{e}）", file=sys.stderr)
         return 2
+    try:
+        slot_cfg = sl.load_slot()
+    except sl.SlotConfigError as e:
+        print(f"❌ 313 週の整理: {e}。全件には戻さず止めます", file=sys.stderr)
+        return 2
+    auto_close = slot_cfg["auto_close"]
     run_id = f"t313w-{now:%Y%m%d-%H%M}"
     counts = {"tasks": 0, "a": 0, "closed": 0, "close_failed": 0, "b": 0, "b_published": 0, "carried_a": 0, "carried_b": 0}
     result: dict[str, Any] = {"run_id": run_id, "at": now.isoformat(timespec="seconds"), "apply": apply,
@@ -598,6 +616,10 @@ def run(*, apply: bool, author: str, now: datetime, notify: bool = True) -> int:
         print(f"❌ Todoist が読めない（{type(e).__name__}）", file=sys.stderr)
         return 1
     counts["tasks"] = len(tasks)
+    scope = sl.slot_tasks(tasks, slot_cfg)  # 枠の中だけを扱う
+    scope_ids = {str(t.get("id")) for t in scope}
+    result.update(auto_close=auto_close, slot_line=sl.count_line(len(scope), slot_cfg["enabled"]))
+    counts["marked"] = 0
 
     # B に要る材料（読めなければ B は載せない。A は進める）
     sb = None
@@ -621,25 +643,31 @@ def run(*, apply: bool, author: str, now: datetime, notify: bool = True) -> int:
 
     # コメントを読む（API v1 の一覧の note_count は 0 のままなので当てにしない。318 が聞いている件・繰り返しは読まない）
     comments_by_id: dict[str, list[dict[str, Any]]] = {}
-    for t in tasks:
+    unread: set[str] = set()
+    for t in scope:
         if not is_recurring(t) and str(t.get("id")) not in exclude:
             try:
                 comments_by_id[str(t["id"])] = task_comments(str(t["id"]))
             except Exception as e:  # noqa: BLE001
                 result["errors"].append({"where": "comments", "task_id": str(t["id"]), "error": type(e).__name__})
                 comments_by_id[str(t["id"])] = []
+                unread.add(str(t["id"]))
     keys: set[tuple[str, str]] = set()
-    for t in tasks:
+    for t in scope:
         blob = "\n".join([str(t.get("description") or "")] + [str(c.get("content") or "") for c in comments_by_id.get(str(t["id"])) or []])
         keys |= {(k, key) for k, key, _ in extract_links(blob)}
     status = resolve_links(keys, gh_token=_github_token(), fetch_task=lambda i: todoist("GET", f"/tasks/{i}"))
 
-    p = plan(tasks, comments_by_id, status, cfg=cfg, now=now, exclude_ids=exclude, week9_ids=w9, kept_ids=kept)
+    p = plan(tasks, comments_by_id, status, cfg=cfg, now=now, exclude_ids=exclude, week9_ids=w9, kept_ids=kept,
+             scope_ids=scope_ids, skip_marked=not auto_close)
+    if not auto_close:  # コメントが読めない件は、書いたかどうか分からないので重ねない
+        p["a"] = [r for r in p["a"] if str(r["task"]["id"]) not in unread]
     counts.update(a=len(p["a"]), b=len(p["b"]), carried_a=p["carried_a"], carried_b=p["carried_b"])
     result["skipped"] = p["skipped"]
     cards = [b_card(r, now) for r in p["b"]]
 
-    print(f"📎 313 週の整理（{'本番' if apply else '下見'}）: タスク {len(tasks)}件 → A 済みました {len(p['a'])}件／B やめる提案 {len(cards)}件"
+    a_name = "済みました" if auto_close else "完了確認待ち"
+    print(f"📎 313 週の整理（{'本番' if apply else '下見'}）: {result['slot_line']}／タスク {len(tasks)}件 → A {a_name} {len(p['a'])}件／B やめる提案 {len(cards)}件"
           f"（上限で次週へ A {p['carried_a']}／B {p['carried_b']}・除外 {p['skipped']}）")
     if b_error:
         print(f"⚠ B は載せません: {b_error}")
@@ -655,6 +683,16 @@ def run(*, apply: bool, author: str, now: datetime, notify: bool = True) -> int:
     for r in p["a"]:
         t, d = r["task"], r["done"]
         tid = str(t["id"])
+        if not auto_close:  # 閉じない。根拠のコメントだけ（閉じるのは寿限無）
+            try:
+                todoist("POST", "/comments", {"task_id": tid, "content": sl.done_wait_comment(author, d)})
+            except Exception as e:  # noqa: BLE001
+                counts["close_failed"] += 1
+                result["errors"].append({"where": "done_wait", "task_id": tid, "error": type(e).__name__})
+                continue
+            counts["marked"] += 1
+            closed_rows.append(r)
+            continue
         try:
             todoist("POST", "/comments", {"task_id": tid, "content": close_comment(d, author, cfg["undo_days"])})
             todoist("POST", f"/tasks/{tid}/close", {})
@@ -705,7 +743,7 @@ def run(*, apply: bool, author: str, now: datetime, notify: bool = True) -> int:
         result["slack"] = "sent" if ok else "failed"
     result["result"] = "partial" if (counts["close_failed"] or result.get("b_error") or result.get("slack") == "failed") else "success"
     save_state(state)
-    print(f"結果: {result['result']}（閉じた {counts['closed']}・載せた {counts['b_published']}）")
+    print(f"結果: {result['result']}（閉じた {counts['closed']}・完了確認待ち {counts['marked']}・載せた {counts['b_published']}）")
     return 0
 
 

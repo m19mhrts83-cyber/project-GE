@@ -37,6 +37,7 @@ from typing import Any, Callable
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import jarvis_todoist_318_slot as sl  # noqa: E402
 import jarvis_todoist_318_watch_ask as wa  # noqa: E402
 
 JST = timezone(timedelta(hours=9))
@@ -61,7 +62,7 @@ def unsent(outbox: dict[str, Any], sent: dict[str, Any], now: datetime, within_h
     out = []
     for it in outbox.get("items") or []:
         aid = str(it.get("ask_id") or "")
-        if not aid or aid in sent:
+        if not aid or aid in sent or it.get("skipped_out_of_slot"):
             continue
         try:
             at = datetime.fromisoformat(str(it.get("created_at")))
@@ -70,6 +71,41 @@ def unsent(outbox: dict[str, Any], sent: dict[str, Any], now: datetime, within_h
         if now - at < timedelta(hours=within_hours):  # 古い物は 318 が次の朝に戻して選び直す
             out.append(it)
     return out
+
+
+def orca_post_text(to: str, text: str) -> tuple[int, str]:
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", prefix="slack-notice-", delete=False, encoding="utf-8") as f:
+        f.write(text)
+        path = f.name
+    try:
+        r = subprocess.run(["orca", "slack", "post", to, "--text-file", path], capture_output=True, text=True, timeout=60)
+    finally:
+        os.unlink(path)
+    if r.returncode != 0:
+        return r.returncode, (r.stderr or "").strip()[:200]
+    return 0, post_ref(r.stdout or "")
+
+
+def send_notice(state_dir: Path, *, post_text: Callable[[str, str], tuple[int, str]], now: datetime, dry: bool) -> int:
+    """枠の外の締切・繰り返しの知らせ（318 が置いた今日の控えを1日1通）。"""
+    root = state_dir / "todoist_318"
+    try:
+        doc = sl.pending_notice(root, now.date())
+    except Exception as e:  # noqa: BLE001
+        print(f"枠の外の知らせの控えが読めません（{type(e).__name__}）", file=sys.stderr)
+        return 1
+    if not doc:
+        return 0
+    if dry:
+        print("下見: 枠の外の知らせ 1通")
+        return 0
+    rc, ref = post_text(str(doc["to"]), str(doc["text"]))
+    if rc != 0:
+        print(f"枠の外の知らせを送れませんでした（{ref}）。次の回にまた送る", file=sys.stderr)
+        return 1
+    sl.mark_notice_sent(root, doc, now.date())
+    print("318 枠の外の知らせ 送った 1通")
+    return 0
 
 
 def orca_post(to: str, card: dict[str, Any]) -> tuple[int, str]:
@@ -165,8 +201,27 @@ def reply_card(card: dict[str, Any]) -> dict[str, Any]:
 def cmd_send(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int, str]] = orca_post,
              now: datetime | None = None, dry: bool = False,
              read_place: Callable[[str], tuple[int, str]] = orca_read_place,
-             sleep: Callable[[float], None] = time.sleep) -> int:
+             sleep: Callable[[float], None] = time.sleep,
+             eligible: Callable[[str], bool] | None = None,
+             post_text: Callable[[str, str], tuple[int, str]] | None = None) -> int:
     now = now or _now()
+    eligible, post_text = eligible or sl.task_eligible, post_text or orca_post_text
+    notice_rc = send_notice(state_dir, post_text=post_text, now=now, dry=dry)  # DM の見送り・停止に関係なく送る
+    rc = _send_asks(state_dir, post=post, now=now, dry=dry, read_place=read_place, sleep=sleep, eligible=eligible)
+    return rc or notice_rc
+
+
+def _write_outbox(state_dir: Path, outbox: dict[str, Any]) -> None:
+    path = state_dir / "todoist_318" / wa.OUTBOX_NAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(outbox, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _send_asks(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int, str]], now: datetime, dry: bool,
+               read_place: Callable[[str], tuple[int, str]], sleep: Callable[[float], None],
+               eligible: Callable[[str], bool]) -> int:
     cfg = wa.load_config()
     outbox, sent = _load(state_dir)
     if not cfg["enabled"]:
@@ -176,21 +231,29 @@ def cmd_send(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int
     if pending > cfg["max_pending"] or outbox.get("paused_on") == now.date().isoformat():
         if not dry and outbox.get("paused_on") != now.date().isoformat():
             outbox["paused_on"] = now.date().isoformat()
-            path = state_dir / "todoist_318" / wa.OUTBOX_NAME
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(path.name + ".tmp")
-            tmp.write_text(json.dumps(outbox, ensure_ascii=False) + "\n", encoding="utf-8")
-            os.replace(tmp, path)
+            _write_outbox(state_dir, outbox)
         print(f"318 DM見送り: 返事待ち{pending}件（上限{cfg['max_pending']}件）")
         return 0
     todo = unsent(outbox, sent, now, cfg["send_within_hours"])
     if not todo:
         print("送る問いはありません")
         return 0
-    n = 0
+    n = skipped = 0
+    failed = False
     for it in todo:
         if dry:
             print(f"下見: {it['label']} {it['card']['title']}")
+            continue
+        try:
+            ok = eligible(str(it.get("task_id") or ""))
+        except Exception as e:  # noqa: BLE001
+            print(f"Todoist で枠の中か確かめられません（{it['label']}・{type(e).__name__}）。送りません", file=sys.stderr)
+            failed = True
+            break
+        if not ok:  # 作った後に枠を出た（完了した）問いは送らない。翌朝の 318 が戻し、枠に入ったらまた聞く
+            it["skipped_out_of_slot"] = now.isoformat(timespec="seconds")
+            _write_outbox(state_dir, outbox)
+            skipped += 1
             continue
         card = reply_card(it["card"])
         rc, ref = post(str(it.get("to") or f"user:{cfg['dm_user']}"), card)
@@ -208,8 +271,9 @@ def cmd_send(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int
         if resolve_refs(sent, read_place):
             wa_write(state_dir, sent)
     left = sum(QUEUED_MARK in str((m or {}).get("ref") or "") for m in sent.values())
-    print(f"318 答え待ちDM 送った {n}／{len(todo)}件" + (f"（ref が仮のまま {left}件・次の replies で直す）" if left else ""))
-    return 0 if n == len(todo) or dry else 1
+    print(f"318 答え待ちDM 送った {n}／{len(todo)}件" + (f"（枠の外で送らない {skipped}件）" if skipped else "")
+          + (f"（ref が仮のまま {left}件・次の replies で直す）" if left else ""))
+    return 0 if dry or (not failed and n + skipped == len(todo)) else 1
 
 
 def wa_write(state_dir: Path, sent: dict[str, Any]) -> None:
@@ -376,6 +440,12 @@ def main(argv: list[str] | None = None) -> int:
     state_dir = Path(args.state_dir).expanduser()
     if args.cmd == "check":
         try:
+            if sl.pending_notice(state_dir / "todoist_318", _now().date()):
+                print("送る知らせ 1 通（枠の外の締切・繰り返し）")
+                return 0
+        except Exception as e:  # noqa: BLE001
+            print(f"知らせの控えが読めない（{type(e).__name__}）", file=sys.stderr)
+        try:
             cfg = wa.load_config()
             outbox, sent = _load(state_dir)
         except Exception as e:  # noqa: BLE001
@@ -395,10 +465,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"返事は {cfg['reply_check_min_hours']} 時間以内に確認済み")
             replies = 0
         return 0 if cfg["enabled"] and (n or replies) else 1
-    if args.cmd == "send":
-        return cmd_send(state_dir, dry=args.dry_run)
     import watch_ask_lib as lib  # noqa: PLC0415
 
+    if args.cmd == "send":
+        lib.load_private_env()  # 送る直前に Todoist で枠の中かを読む
+        return cmd_send(state_dir, dry=args.dry_run)
     lib.load_private_env()
     if args.cmd == "replies":
         return cmd_replies(state_dir)

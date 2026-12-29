@@ -16,6 +16,7 @@ sys.path.insert(0, str(REPO / "scripts" / "tests"))
 
 import jarvis_todoist_313_weekly as w313  # noqa: E402
 import jarvis_todoist_318_handoff as ho  # noqa: E402
+import jarvis_todoist_318_slot as sl  # noqa: E402
 import jarvis_todoist_318_triage as tr  # noqa: E402
 import jarvis_todoist_318_watch_ask as wa  # noqa: E402
 import jarvis_todoist_cleanup_bulk as cb  # noqa: E402
@@ -276,8 +277,9 @@ class FlowTest(FlowBase):
         self.assertNotIn("bulk", rows[tid_b]["payload"])
         self.assertEqual(ha[tid_a]["queue_state"], "answered")
         self.assertEqual(ha[tid_b]["recheck_on"], (TODAY + timedelta(days=15)).isoformat())
-        self.assertEqual(len(self.comments), 2)
-        self.assertTrue(all(c.startswith("【318】本人の答え") for _, c in self.comments))
+        # 済みは閉じる側（reflect）が【完了】の1行を書くので、318 は「残す」の答えだけコメントする
+        self.assertEqual([t for t, _ in self.comments], [tid_b])
+        self.assertTrue(self.comments[0][1].startswith("【318】本人の答え"))
         acks = [p["text"] for p in self.dm.posts if p["thread_ts"]]
         self.assertIn("受けました：1 済み/閉じる で進めます".replace(" で", "で"), acks)
         # 同じ返事は二度取り込まない
@@ -362,17 +364,44 @@ class FlowTest(FlowBase):
         self.assertEqual(self.dm.posts, [])
         self.assertEqual(run["watch_ask"]["mode"], "off")
 
-    def test_strong_done_is_closed_first_not_asked(self):
+    def strong_done_tasks(self, comments=()):
         ts = self.tasks(2)
         ts[0]["added_at"] = "2026-11-01T00:00:00Z"
         pr = "https://github.com/o/r/pull/9"
-        self.deps.task_comments = lambda tid: [{"content": f"PR {pr}", "posted_at": "2026-11-02T00:00:00Z"}] if tid == "t0" else []
+        base = [{"content": f"PR {pr}", "posted_at": "2026-11-02T00:00:00Z"}, *comments]
+        self.deps.task_comments = lambda tid: base if tid == "t0" else []
         self.deps.resolve_links = lambda keys: {k: {"done": True, "at": "2026-11-05T00:00:00Z"} for k in keys}
         self.deps.w313_cfg = w313.load_config()
         self.deps.close_done = lambda tid, comment: self.closed.append(tid)
         ts[0]["content"] = "鍵の置き場を作る"  # 保留語の無い題（② にするため説明に印）
         ts[0]["description"] = "どうするか決める"
-        run = self.run_once(ts)
+        return ts
+
+    def test_strong_done_gets_done_wait_comment_and_is_not_closed(self):
+        run = self.run_once(self.strong_done_tasks())
+        self.assertEqual(self.closed, [])
+        self.assertEqual([t for t, _ in self.comments], ["t0"])
+        body = self.comments[0][1]
+        self.assertTrue(body.startswith("【318】【完了確認待ち】"), body)
+        self.assertIn("https://github.com/o/r/pull/9", body)
+        self.assertEqual(run["counts"]["watch_closed"], 0)
+        self.assertEqual(run["counts"]["watch_sent"], 1)  # 聞くのは残りの1件
+        self.assertEqual(self.hist()["t0"]["queue_state"], "done_wait")
+        self.assertIn("完了確認待ちを書いた1", next(text for ch, text in self.posts if ch == "hub"))
+
+    def test_done_wait_comment_is_not_repeated(self):
+        mark = {"content": sl.done_wait_comment("318", {"line": "PR がマージ済み", "url": "https://github.com/o/r/pull/9"}),
+                "posted_at": "2026-11-20T00:00:00Z"}
+        ts = self.strong_done_tasks(comments=[mark])
+        ts[0]["content"] = "鍵の置き場を作り直す"  # 中身が変わって ② に戻っても
+        self.run_once(ts)
+        self.assertEqual(self.comments, [])
+        self.assertEqual(self.hist()["t0"]["queue_state"], "done_wait")
+
+    def test_strong_done_is_closed_when_auto_close_is_on(self):
+        on = self.state / "slot_auto_close.yaml"
+        on.write_text(sl.CONFIG_PATH.read_text(encoding="utf-8").replace("auto_close: false", "auto_close: true"), encoding="utf-8")
+        run = self.run_once(self.strong_done_tasks(), slot_cfg_path=on)
         self.assertEqual(self.closed, ["t0"])
         self.assertEqual(run["counts"]["watch_closed"], 1)
         self.assertEqual(run["counts"]["watch_sent"], 1)
@@ -425,6 +454,9 @@ class OrcaBotTest(FlowBase):
         self.deps.sign = lambda aid, bot, item, c, label: f"https://dash.example/api/g/wa/{aid}?b={bot}&i={item}&c={c}&s=x"
         self.deps.new_ask_id = new_id
         self.sent_posts: list[tuple[str, dict]] = []
+        p = mock.patch.object(sl, "task_eligible", lambda tid: True)  # 送る直前の Todoist の読取は差し替える
+        p.start()
+        self.addCleanup(p.stop)
 
     def cfg_with(self, *, links_valid_from: str, per_day: int = 3) -> Path:
         import re
@@ -500,7 +532,7 @@ class OrcaBotTest(FlowBase):
         self.assertEqual(self.picks.marked["wa-ffffffffffffffff"], "318: 問いが見つからない")
         h = self.hist()
         self.assertEqual(h[items[2]["task_id"]]["watch_ask"]["state"], "asked")  # 送った印 → asked
-        self.assertEqual(len(self.comments), 2)
+        self.assertEqual([t for t, _ in self.comments], [b["task_id"]])
         # 翌日の問いは残り1件だけ
         self.assertEqual(len(self.outbox()["items"]), 1)
 
@@ -836,12 +868,13 @@ class Peers313Test(unittest.TestCase):
 
         class C:
             def todoist(self, path, method="GET", body=None):
-                calls.append((method, path))
+                calls.append((method, path.split("?")[0]))
+                return {"results": []}
 
         with mock.patch.object(cb, "_io", lambda: C()):
             res = cb.apply_one({"target_id": "x", "action": "drop", "payload": {"origin": "318_watch", "bulk": True}}, dry=False)
         self.assertEqual(res, "ok")
-        self.assertEqual(calls, [("POST", "tasks/x/close")])
+        self.assertEqual(calls, [("GET", "comments"), ("POST", "comments"), ("POST", "tasks/x/close")])
 
 
 if __name__ == "__main__":

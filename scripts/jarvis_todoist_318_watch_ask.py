@@ -33,6 +33,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
+import jarvis_todoist_318_slot as sl
+
 REPO = Path(__file__).resolve().parents[1]
 CONFIG_PATH = REPO / "config" / "todoist_318_watch_ask.yaml"
 STATE_NAME = "watch_ask.json"  # .jarvis_state/todoist_318/ の下（DM の場所と処理済みの返事。題は書かない）
@@ -231,7 +233,8 @@ def pick_candidates(
     return sorted(out, key=lambda x: (pending_since(hist_tasks[x]), x))
 
 
-def context_line(t: dict, projects: dict[str, str], active_by_id: dict[str, dict]) -> str:
+def context_line(t: dict, projects: dict[str, str], active_by_id: dict[str, dict],
+                 hide: set[str] | frozenset[str] = frozenset()) -> str:
     parts = []
     pj = projects.get(str(t.get("project_id") or ""))
     if pj:
@@ -239,7 +242,7 @@ def context_line(t: dict, projects: dict[str, str], active_by_id: dict[str, dict
     parent = active_by_id.get(str(t.get("parent_id") or ""))
     if parent:
         parts.append(redact(parent.get("content") or "", 20))
-    labels = [str(x) for x in (t.get("labels") or [])][:2]
+    labels = [str(x) for x in (t.get("labels") or []) if str(x) not in hide][:2]
     if labels:
         parts.append("・".join(redact(x, 10) for x in labels))
     return "＞".join(parts) or "（プロジェクト不明）"
@@ -347,8 +350,6 @@ def todoist_comment(cfg: dict[str, Any], q: dict[str, Any], choice: str, run_id:
     if free_text:
         lines.append(f"自由回答: {redact(free_text, 200)}")
         lines.append("反映: 自由回答なので Todoist は変えない（ラス隊長が読んで次を決める）")
-    elif q.get("action") in ("close", "drop"):
-        lines.append("反映: /313/bulk と同じ仕組み（GHA）で完了にする（削除しない）")
     else:
         lines.append(f"反映: 残す。{HOLD_AFTER_DEFER_DAYS}日は聞かない")
     lines.append(f"処理ID: {run_id}")
@@ -375,6 +376,7 @@ class Deps:
     picks: Any = None  # watch_ask_lib.Picks 互換（pending(bot)／mark_delivered(ask_id, note, at)）・orca_bot の時
     sign: Callable[..., str] | None = None  # watch_ask_lib.button_url 互換（鍵が無ければ空文字）
     new_ask_id: Callable[[], str] | None = None  # テストで差し替え
+    slot: dict[str, Any] | None = None  # 枠の設定（sl.load_slot）。無ければ閉じない側
 
 
 def load_state(path: Path) -> dict[str, Any]:
@@ -395,6 +397,7 @@ def _owner_row(cfg: dict[str, Any], tid: str, q: dict[str, Any], o: dict[str, An
                                "reply_ts": msg_ts, "run_id": run_id, "choice": o["no"]}
     if o["action"] in ("close", "drop"):
         payload["bulk"] = True  # cleanup reflect が拾う印（/313/bulk と同じ経路で完了にする）
+        payload.update({k: q[k] for k in ("ask_id", "ref") if q.get(k)})  # 閉じる前の【完了】の参照に使う
     return contract_row(surface=ANSWER_SURFACE, action=o["action"], source="script_todoist_318_watch",
                         target_type="todoist_task", target_id=tid, employee="318", subject=f"318 DM {q.get('label')}",
                         payload=payload, idem_key=f"t318w:{tid}:{msg_ts}")
@@ -425,7 +428,8 @@ def _apply_answer(
         res["answered"] += 1
         res["by_action"][o["action"]] = res["by_action"].get(o["action"], 0) + 1
         choice = f"{o['no']} {o['label']}"
-    if deps.comment:
+    # 済み・やめるは閉じる側（GHA reflect）が「【完了】本人回答…」の1行を書くので、ここでは重ねない
+    if deps.comment and not (o and o["action"] in ("close", "drop")):
         try:
             deps.comment(tid, todoist_comment(cfg, q, choice, run_id, free_text=text if o is None else ""))
             res["writes_todoist"] += 1
@@ -554,15 +558,21 @@ def precheck_done(deps: Deps, t: dict) -> dict[str, Any] | None:
     if not keys:
         return None
     done = w313.judge_done(t, comments, deps.resolve_links(keys), deps.w313_cfg)
-    return done if done and done.get("level") == "strong" else None
+    if not done or done.get("level") != "strong":
+        return None
+    return {**done, "already_marked": sl.has_done_wait(comments, done.get("url"))}
 
 
 def choose(
     cfg: dict[str, Any], deps: Deps, hist_tasks: dict[str, Any], active_by_id: dict[str, dict], asked_313: set[str],
-    now: datetime, res: dict[str, Any], *, live: bool,
+    now: datetime, res: dict[str, Any], *, live: bool, eligible: set[str] | None = None,
 ) -> list[str]:
-    """待ちの古い順に per_day 件。live なら先に済みの照合（313 の A）に当て、当たった物は閉じて聞かない。"""
-    cands = pick_candidates(hist_tasks, active_by_id, asked_313)
+    """待ちの古い順に per_day 件。live なら先に済みの照合（313 の A）に当て、当たった物は聞かない。
+
+    eligible（枠の中の task_id）以外は聞かない。当たった物は、auto_close なら閉じ、既定は「【完了確認待ち】」を書くだけ。
+    """
+    cands = [t for t in pick_candidates(hist_tasks, active_by_id, asked_313) if eligible is None or t in eligible]
+    auto_close = bool((deps.slot or {}).get("auto_close"))
     res["waiting"] = len(cands)
     pending = sum((row.get("watch_ask") or {}).get("state") == "asked"
                   for tid, row in hist_tasks.items() if tid in active_by_id and row.get("queue_state") == "pending")
@@ -582,7 +592,7 @@ def choose(
             except Exception as e:  # noqa: BLE001
                 done = None
                 res["errors"].append({"where": "watch_precheck", "task_id": tid, "error": type(e).__name__})
-            if done and deps.close_done:
+            if done and auto_close and deps.close_done:
                 import jarvis_todoist_313_weekly as w313  # noqa: PLC0415
 
                 try:
@@ -594,6 +604,17 @@ def choose(
                                        closed_at=now.isoformat(timespec="seconds"))
                 res["closed"].append({"task_id": tid, "evidence": done.get("line"), "url": done.get("url")})
                 continue
+            if done and not auto_close and deps.comment:
+                if not done.get("already_marked"):  # 同じ根拠の確認待ちは重ねない
+                    try:
+                        deps.comment(tid, sl.done_wait_comment("318", done))
+                    except Exception as e:  # noqa: BLE001
+                        res["errors"].append({"where": "watch_done_wait", "task_id": tid, "error": type(e).__name__})
+                        continue  # 書けなかった物は聞かずに次回また照合する
+                    res["writes_todoist"] += 1
+                    res["done_wait"].append({"task_id": tid, "evidence": done.get("line"), "url": done.get("url")})
+                hist_tasks[tid].update(queue_state="done_wait", done_wait_at=now.isoformat(timespec="seconds"))
+                continue
         chosen.append(tid)
     res["precheck_checked"] = checked
     return chosen
@@ -602,13 +623,15 @@ def choose(
 def select_and_send(
     cfg: dict[str, Any], deps: Deps, hist_tasks: dict[str, Any], active_by_id: dict[str, dict], asked_313: set[str],
     now: datetime, run_id: str, res: dict[str, Any], *, live: bool, state: dict[str, Any],
+    eligible: set[str] | None = None,
 ) -> None:
     """slack_api の道: このプロセスが chat.postMessage で直接送る。"""
-    chosen = choose(cfg, deps, hist_tasks, active_by_id, asked_313, now, res, live=live)
+    chosen = choose(cfg, deps, hist_tasks, active_by_id, asked_313, now, res, live=live, eligible=eligible)
     for i, tid in enumerate(chosen):
         label = LABELS[i]
         t, row = active_by_id[tid], hist_tasks[tid]
-        text = build_text(cfg, label, t, row, context_line(t, deps.projects, active_by_id), now.date(), len(chosen))
+        ctx = context_line(t, deps.projects, active_by_id, sl.marker_labels(deps.slot) if deps.slot else frozenset())
+        text = build_text(cfg, label, t, row, ctx, now.date(), len(chosen))
         res["drafts"].append({"task_id": tid, "label": label, "text": text})
         if not live:
             continue
@@ -626,7 +649,7 @@ def select_and_send(
 
 def empty_result(mode: str) -> dict[str, Any]:
     return {"mode": mode, "unsent_dropped": 0, "reasked": 0, "sweep": {"gone": 0, "answered": 0}, "answered": 0, "by_action": {}, "free": 0, "ambiguous": 0,
-            "held": 0, "closed": [], "sent": 0, "drafts": [], "waiting": 0, "precheck_checked": 0, "errors": [],
+            "held": 0, "closed": [], "done_wait": [], "sent": 0, "drafts": [], "waiting": 0, "precheck_checked": 0, "errors": [],
             "writes_slack": 0, "writes_todoist": 0, "writes_supabase": 0, "why_off": ""}
 
 
@@ -642,6 +665,8 @@ def report_line(res: dict[str, Any]) -> str:
     head = "DM" if res["mode"] == "live" else "DM（出す予定・送っていない）"
     line = (f"{head} 聞いた{res['sent'] if res['mode'] == 'live' else len(res['drafts'])}／答え取込{res['answered']}"
             f"／返事待ち{s.get('open', 0)}／週次へ{s.get('hold_total', 0)}（今回{res['held']}）／先に閉じた{len(res['closed'])}")
+    if res.get("done_wait"):
+        line += f"／完了確認待ちを書いた{len(res['done_wait'])}"
     if res.get("unsent_dropped"):
         line += f"／送られず戻した{res['unsent_dropped']}"
     if res.get("reasked"):
@@ -763,7 +788,8 @@ def queue_cards(
         t, row = active_by_id[tid], hist_tasks[tid]
         aid = new_ask_id()
         sign = deps.sign if live and deps.sign else (lambda *a: "https://example.invalid/下見")  # 下見は署名しない
-        card = build_card(cfg, label, aid, t, row, context_line(t, deps.projects, active_by_id), now.date(), sign)
+        ctx = context_line(t, deps.projects, active_by_id, sl.marker_labels(deps.slot) if deps.slot else frozenset())
+        card = build_card(cfg, label, aid, t, row, ctx, now.date(), sign)
         res["drafts"].append({"task_id": tid, "label": label, "text": card_text(card)})
         if not live:
             continue
