@@ -1,15 +1,64 @@
 #!/usr/bin/env python3
-"""
-★Journal＋直近 Cursor チャットから関心シグナルを抽出し、
-その他メールの要確認を軽量アップデートする。
+"""★Journal＋直近の Cursor チャットから「いまの関心」を抽出し、その他メールの要確認を軽く更新する。
 
-負荷方針: 1日1回想定。常時監視なし。Gemini 1回／実行。昇格最大3件。
+何をする物か:
+  日誌とチャットを読み、いま考えているテーマを最大 6 件にまとめる。未読メールのうち関心に合う物を最大 3 件だけ
+  要確認（priority=high）へ上げ、ホームの「いまの関心」を更新する。メールの送信・削除はしない。
+  負荷方針: 1日1回想定（朝の Mac 更新に相乗り）。常時監視なし。AI は 1 回／実行。
+  AI は Mac の定額 AI（jarvis_flat_ai.py。GenCode → Codex → Cursor → Claude）。使えない時はキーワードの規則で抽出する。
 
+入力:
+  - 日誌: 直近 3 日の <vault>/01_Journaling/★Journal/YYYY-MM/YYYY-MM-DD.md（無ければ ★Journal 直下）
+  - Cursor の会話ログ: 直近 48 時間に更新された *.jsonl の、本人の発言だけ（subagents は除く）
+  - Supabase の triage_items（未処理で、パートナー以外のメール。最大 80 件）
+  日誌・発言・メールの件名と要約（120 字まで）は AI へ渡る。渡したくない時は --no-llm。
+
+出力:
+  - .jarvis_state/intent_digest.json（どの引数でも上書きする。--check の時だけ書かない）
+  - --push の時だけ: triage_items の昇格、sync_meta の intent_digest、その他メールの要約の作り直し
+    （jarvis_other_mail_digest.py）、.jarvis_state/intent_sync.json
+  - 標準出力に結果の JSON、標準エラーに経過。テーマやメールの件名を含むので公開の場所に貼らない。
+
+使い方（リポの checkout で。supabase の入った Python を使う）:
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
-  ~/selenium_env/venv/bin/python scripts/jarvis_intent_from_journal_chat.py --dry-run
-  ~/selenium_env/venv/bin/python scripts/jarvis_intent_from_journal_chat.py --push
-  ~/selenium_env/venv/bin/python scripts/jarvis_intent_from_journal_chat.py --pull-journal --push
-  ~/selenium_env/venv/bin/python scripts/jarvis_intent_from_journal_chat.py --no-llm --push
+  ~/selenium_env/venv/bin/python scripts/jarvis_intent_from_journal_chat.py --check           # 設定と置き場の確認
+  ~/selenium_env/venv/bin/python scripts/jarvis_intent_from_journal_chat.py --dry-run         # Supabase へ書かない
+  ~/selenium_env/venv/bin/python scripts/jarvis_intent_from_journal_chat.py --dry-run --no-llm
+  ~/selenium_env/venv/bin/python scripts/jarvis_intent_from_journal_chat.py --push            # 本番の反映
+  ~/selenium_env/venv/bin/python scripts/jarvis_intent_from_journal_chat.py --pull-journal --push  # 朝の更新と同じ
+
+  --check         設定と置き場だけを見る（通信・AI・書き込みなし。値は出さない）
+  --dry-run       Supabase へ書かない（読みはする）。--push と両方付けたら --dry-run が勝つ
+  --push          昇格と sync_meta の反映
+  --pull-journal  先に日誌を Drive から Mac へ取り込む（--dry-run を付けても取り込む）
+  --no-llm        AI を使わず規則だけで抽出
+  --skip-promote  抽出のみ（昇格しない）
+  --push も --dry-run も無い時は Supabase を読まず、抽出と intent_digest.json だけ。
+
+設定（値はリポに書かない。名前の一覧は config/personal.example.env）:
+  次の 2 つは環境変数だけを見る（子の処理も環境変数で見るため、上のように source してから動かす）:
+  JARVIS_SUPABASE_URL・JARVIS_SUPABASE_SERVICE_ROLE_KEY
+      --push では必須。無ければ何もせず終了コード 2 で止まる。--dry-run ではメールの照合を飛ばして続ける
+  次は任意で、環境変数 → .env.jarvis_private の順に読む（jarvis_personal_config.py）:
+  JARVIS_INTENT_PARTNER_KEYWORDS  規則で「パートナー・管理運用」と見分ける取引先の名前（| 区切り）。
+      無ければ一般の語だけで見分ける。AI で抽出できた時は使わない
+  JARVIS_OBSIDIAN_VAULT           Obsidian の vault（既定 $HOME/Documents/500_Obsidian_r1）。
+      --pull-journal の取込先は jarvis_obsidian_ogd_pull.py の既定の場所のまま（この設定では変わらない）
+  JARVIS_INTENT_TRANSCRIPT_DIRS   会話ログのフォルダ（: 区切り）。既定は $HOME/.cursor/projects の下の、
+      $HOME/Downloads と $HOME/git-repos の agent-transcripts
+  JARVIS_STATE_DIR                状態の置き場（既定 リポ直下の .jarvis_state）
+  JARVIS_PYTHON_MAC               日誌の取込を動かす Python（既定 $HOME/selenium_env/venv/bin/python、無ければ今の Python）
+
+画面（ブラウザ）:
+  使わない。launchd・SSH からも動く（selenium_env は共用の Python 環境の名前で、Selenium は使わず、
+  --headless の指定も要らない）。
+
+終了コード:
+  0 最後まで動いた（AI・日誌の取込・要約の作り直しの失敗は標準エラーに出して続ける）／
+  1 Supabase の失敗などの例外・--check で不足あり／2 --push に必要な設定が無い・引数の誤り
+
+呼び出し元: 朝の Mac 更新（jarvis_morning_mac_refresh.py が --pull-journal --push で呼ぶ）
+テスト: scripts/tests/test_jarvis_intent_from_journal_chat.py（ネット・AI・画面・本物の設定なし）
 """
 from __future__ import annotations
 
@@ -24,23 +73,15 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jarvis_personal_config import personal_value  # noqa: E402
+
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
-JOURNAL_DIR = (
-    Path.home() / "Documents" / "500_Obsidian_r1" / "01_Journaling" / "★Journal"
-)
-TRANSCRIPT_ROOTS = [
-    Path.home()
-    / ".cursor"
-    / "projects"
-    / "Users-matsunomasaharu2-Downloads"
-    / "agent-transcripts",
-    Path.home() / ".cursor" / "projects" / "Users-matsunomasaharu2-git-repos" / "agent-transcripts",
-]
-STATE_PATH = REPO / ".jarvis_state" / "intent_sync.json"
-OUT_PATH = REPO / ".jarvis_state" / "intent_digest.json"
+JOURNAL_REL = Path("01_Journaling") / "★Journal"
 OGD_PULL = REPO / "scripts" / "jarvis_obsidian_ogd_pull.py"
-PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
+SUPABASE_ENVS = ("JARVIS_SUPABASE_URL", "JARVIS_SUPABASE_SERVICE_ROLE_KEY")
+PARTNER_KEYWORDS_ENV = "JARVIS_INTENT_PARTNER_KEYWORDS"
 
 JOURNAL_DAYS = 3
 TRANSCRIPT_HOURS = 48
@@ -48,14 +89,105 @@ CHAT_CHAR_BUDGET = 15_000
 JOURNAL_CHAR_BUDGET = 12_000
 PROMOTE_MAX = 3
 
-# 規則フォールバック用（テーマ id → キーワード）
+# 規則フォールバック用（テーマ id → キーワード）。取引先の名前は公開リポに書かず、設定から partner_ops に足す
 RULE_THEMES: list[tuple[str, str, list[str]]] = [
     ("card_mig", "カード切替・年会費", ["カード", "Olive", "PP", "年会費", "CCNet", "Vpass", "切替"]),
     ("re_purchase", "不動産購入・物件紹介", ["物件紹介", "戸建", "買付", "利回り", "クラシフト", "KURASHIFT"]),
-    ("partner_ops", "パートナー・管理運用", ["ミニテック", "LEAF", "退去", "修繕", "空室", "パートナー"]),
+    ("partner_ops", "パートナー・管理運用", ["退去", "修繕", "空室", "パートナー"]),
     ("ai_tooling", "AI・Cursor・Jarvis", ["Jarvis", "Cursor", "AI", "プロンプト", "ダッシュボード"]),
     ("finance_cash", "家計・振分・引落", ["引落", "振分", "Olive", "給与", "Zaim", "契約者貸付"]),
 ]
+
+
+def _setting(name: str) -> str:
+    try:
+        return personal_value(name).strip()
+    except ValueError:  # 設定ファイルの引用符が崩れている時は環境変数だけ見る
+        return (os.environ.get(name) or "").strip()
+
+
+def _path_setting(name: str, default: Path) -> Path:
+    raw = _setting(name)
+    return Path(raw).expanduser() if raw else default
+
+
+def journal_dir() -> Path:
+    return _path_setting("JARVIS_OBSIDIAN_VAULT", Path.home() / "Documents" / "500_Obsidian_r1") / JOURNAL_REL
+
+
+def _cursor_project_slug(folder: Path) -> str:
+    """Cursor が会話ログのフォルダ名に使う形（先頭の / を除き、英数字以外を - にする）。"""
+    return re.sub(r"[^A-Za-z0-9]+", "-", str(folder)).strip("-")
+
+
+def transcript_roots() -> list[Path]:
+    raw = _setting("JARVIS_INTENT_TRANSCRIPT_DIRS")
+    if raw:
+        return [Path(p.strip()).expanduser() for p in raw.split(os.pathsep) if p.strip()]
+    home = Path.home()
+    return [
+        home / ".cursor" / "projects" / _cursor_project_slug(home / name) / "agent-transcripts"
+        for name in ("Downloads", "git-repos")
+    ]
+
+
+def state_dir() -> Path:
+    return _path_setting("JARVIS_STATE_DIR", REPO / ".jarvis_state")
+
+
+def child_python() -> str:
+    """日誌の取込を動かす Python。JARVIS_PYTHON_MAC → ホーム直下の既定 → 今の Python の順。"""
+    py = _path_setting("JARVIS_PYTHON_MAC", Path.home() / "selenium_env" / "venv" / "bin" / "python")
+    return str(py) if py.is_file() else sys.executable
+
+
+def partner_keywords() -> list[str]:
+    return [w.strip() for w in _setting(PARTNER_KEYWORDS_ENV).split("|") if w.strip()]
+
+
+def rule_themes() -> list[tuple[str, str, list[str]]]:
+    extra = partner_keywords()
+    return [
+        (tid, label, [*extra, *kws] if tid == "partner_ops" else kws)
+        for tid, label, kws in RULE_THEMES
+    ]
+
+
+def missing_supabase_envs() -> list[str]:
+    return [name for name in SUPABASE_ENVS if not (os.environ.get(name) or "").strip()]
+
+
+def missing_supabase_message(missing: list[str]) -> str:
+    return (
+        f"設定が足りません: {'・'.join(missing)}（.env.jarvis_private に書き、"
+        "set -a && source .env.jarvis_private && set +a をしてから動かしてください）"
+    )
+
+
+def check() -> int:
+    """設定と置き場だけを見る（通信・書き込みなし。値は出さない）。"""
+    ok = True
+    missing = missing_supabase_envs()
+    if missing:
+        ok = False
+        print(f"NG Supabase: {missing_supabase_message(missing)}")
+    else:
+        print("OK Supabase: 設定あり（つながるかは実行時に分かる）")
+    if journal_dir().is_dir():
+        print("OK 日誌: フォルダあり")
+    else:
+        ok = False
+        print("NG 日誌: フォルダが無い（JARVIS_OBSIDIAN_VAULT で vault を指定できる）")
+    roots = transcript_roots()
+    found = sum(root.is_dir() for root in roots)
+    if found:
+        print(f"OK 会話ログ: {found}/{len(roots)} フォルダあり")
+    else:
+        ok = False
+        print("NG 会話ログ: フォルダが無い（JARVIS_INTENT_TRANSCRIPT_DIRS で指定できる）")
+    words = len(partner_keywords())
+    print(f"OK 取引先の語: {words} 件" if words else f"-- 取引先の語: 未設定（任意。{PARTNER_KEYWORDS_ENV}）")
+    return 0 if ok else 1
 
 
 def now_iso() -> str:
@@ -67,28 +199,31 @@ def today_jst() -> datetime:
 
 
 def load_state() -> dict[str, Any]:
-    if not STATE_PATH.is_file():
+    path = state_dir() / "intent_sync.json"
+    if not path.is_file():
         return {}
     try:
-        return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return {}
 
 
+def write_json(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
 def save_state(state: dict[str, Any]) -> None:
-    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    STATE_PATH.write_text(
-        json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    write_json(state_dir() / "intent_sync.json", state)
 
 
 def sb_client() -> Any:
+    missing = missing_supabase_envs()
+    if missing:
+        raise SystemExit(missing_supabase_message(missing))
     from supabase import create_client
 
-    url = (os.environ.get("JARVIS_SUPABASE_URL") or "").strip()
-    key = (os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
-    if not url or not key:
-        raise SystemExit("JARVIS_SUPABASE_* 未設定")
+    url, key = (os.environ[name].strip() for name in SUPABASE_ENVS)
     return create_client(url, key)
 
 
@@ -96,13 +231,12 @@ def maybe_pull_journal() -> int:
     if not OGD_PULL.is_file():
         print("# ogd_pull missing", file=sys.stderr)
         return -1
-    exe = str(PY) if PY.is_file() else sys.executable
     r = subprocess.run(
         [
-            exe,
+            child_python(),
             str(OGD_PULL),
             "--prefix",
-            "01_Journaling/★Journal",
+            JOURNAL_REL.as_posix(),
         ],
         cwd=str(REPO),
         capture_output=True,
@@ -118,15 +252,16 @@ def maybe_pull_journal() -> int:
 
 def read_recent_journals(days: int = JOURNAL_DAYS) -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
-    if not JOURNAL_DIR.is_dir():
-        print(f"# journal dir missing: {JOURNAL_DIR}", file=sys.stderr)
+    base = journal_dir()
+    if not base.is_dir():
+        print(f"# 日誌のフォルダが無い: {base}（JARVIS_OBSIDIAN_VAULT で指定できる）", file=sys.stderr)
         return out
     for i in range(days):
         d = (today_jst() - timedelta(days=i)).strftime("%Y-%m-%d")
         # monthly folders: ★Journal/YYYY-MM/YYYY-MM-DD.md (flat fallback)
-        path = JOURNAL_DIR / d[:7] / f"{d}.md"
+        path = base / d[:7] / f"{d}.md"
         if not path.is_file():
-            path = JOURNAL_DIR / f"{d}.md"
+            path = base / f"{d}.md"
         if not path.is_file():
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
@@ -159,7 +294,7 @@ def read_recent_user_chats(
     """Returns (blob, list of transcript paths used)."""
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
     files: list[Path] = []
-    for root in TRANSCRIPT_ROOTS:
+    for root in transcript_roots():
         if not root.is_dir():
             continue
         for p in root.rglob("*.jsonl"):
@@ -253,7 +388,7 @@ def fetch_pending_other(sb: Any) -> list[dict[str, Any]]:
 def rule_extract_themes(blob: str) -> list[dict[str, Any]]:
     themes: list[dict[str, Any]] = []
     low = blob.lower()
-    for tid, label, kws in RULE_THEMES:
+    for tid, label, kws in rule_themes():
         hits = [k for k in kws if k.lower() in low or k in blob]
         if len(hits) >= 2 or (len(hits) == 1 and hits[0] in ("CCNet", "クラシフト", "KURASHIFT")):
             themes.append(
@@ -500,12 +635,21 @@ def build_digest(
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Journal/Chat → 要確認アップデート")
-    ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--push", action="store_true", help="昇格＋sync_meta 反映")
+    ap.add_argument("--dry-run", action="store_true", help="Supabase へ書かない")
+    ap.add_argument("--push", action="store_true", help="昇格＋sync_meta 反映（本番）")
     ap.add_argument("--pull-journal", action="store_true", help="先に OGD Journal pull")
-    ap.add_argument("--no-llm", action="store_true")
+    ap.add_argument("--no-llm", action="store_true", help="AI を使わず規則だけで抽出")
     ap.add_argument("--skip-promote", action="store_true", help="抽出のみ（昇格しない）")
+    ap.add_argument("--check", action="store_true", help="設定と置き場の確認だけ（通信・書き込みなし）")
     args = ap.parse_args(argv)
+
+    if args.check:
+        return check()
+    if args.push and not args.dry_run:
+        missing = missing_supabase_envs()
+        if missing:
+            print(missing_supabase_message(missing), file=sys.stderr)
+            return 2
 
     if args.pull_journal:
         maybe_pull_journal()
@@ -529,7 +673,7 @@ def main(argv: list[str] | None = None) -> int:
         except SystemExit:
             if args.push and not args.dry_run:
                 raise
-            print("# supabase skip (no env)", file=sys.stderr)
+            print(f"# メールの照合を飛ばします。{missing_supabase_message(missing_supabase_envs())}", file=sys.stderr)
         except Exception as e:
             if args.push and not args.dry_run:
                 raise
@@ -586,16 +730,12 @@ def main(argv: list[str] | None = None) -> int:
         journal_dates=[j["date"] for j in journals],
     )
 
-    OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PATH.write_text(
-        json.dumps(digest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    write_json(state_dir() / "intent_digest.json", digest)
 
     if args.push and not args.dry_run and sb is not None:
         push_intent_digest(sb, digest)
         # 要確認件数が変わったので digest 再生成（軽量）
         try:
-            sys.path.insert(0, str(REPO / "scripts"))
             from jarvis_other_mail_digest import build_and_maybe_push
 
             build_and_maybe_push(do_push=True, use_llm=False, reclassify=False)
