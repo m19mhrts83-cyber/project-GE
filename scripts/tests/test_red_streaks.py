@@ -16,6 +16,24 @@ def ev(key, d, color, ts=None):
     return R.Event(key, ts or f"{d.toordinal()}.{color}", d, color)
 
 
+class ApplicationRecoveryTest(unittest.TestCase):
+    def test_only_known_app_reply_closes_application_red_on_same_day(self):
+        from kamiooya_application_runner import RECOVERY_TEXT, SYNC_HEAD
+        parent = R.Event(R.norm_head(SYNC_HEAD), "1798502400.0", date(2026, 12, 29), "red", channel="ops")
+        for trusted, text, expected in ((True, RECOVERY_TEXT, 1), (False, RECOVERY_TEXT, 0),
+                                        (True, "🟢 たぶん戻りました", 0),
+                                        (True, RECOVERY_TEXT.replace("🟢", ":large_green_circle:"), 1)):
+            with self.subTest(trusted=trusted, text=text):
+                parent.replies = [{"ts": "1798502500.0", "text": text, "jarvis_app": trusted}]
+                recovered = R.application_thread_recoveries([parent])
+                self.assertEqual(len(recovered), expected)
+                if expected:
+                    runs = R.runs_of([parent, *recovered], date(2026, 12, 29))
+                    self.assertEqual(runs[-1].closed_why, "green")
+        parent.key = "別の処理"
+        self.assertEqual(R.application_thread_recoveries([parent]), [])
+
+
 class ParseTest(unittest.TestCase):
     def test_form_a_same_key_across_channels(self):
         ops = "【ops】516 業者開拓フォロー｜S2地場紹介\n判定: :red_circle: 要対応\n送信が止まっています（最終 12/1）"

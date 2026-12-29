@@ -206,6 +206,25 @@ class SharedScriptTests(Base):
         self.assertEqual(fake.calls[-1][1]["username"], "ラコ隊長")
         self.assertIn("Slack webhook OK", out)
 
+    def test_thread_and_receipt_use_captain_route(self):
+        fake = self.slack()
+        receipt = Path(self.tmp.name) / "receipt.json"
+        rc, _, _ = self.run_main("--channel", "ops", "--text", "戻りました", "--thread-ts", "100.200",
+                                 "--receipt-file", str(receipt))
+        self.assertEqual(rc, 0)
+        self.assertEqual(fake.calls[-1][1]["thread_ts"], "100.200")
+        self.assertEqual(json.loads(receipt.read_text()), {"status": "sent", "ts": "1.2", "channel": "C0C866FNU3C"})
+
+    def test_thread_is_preserved_in_webhook_fallback_and_dedupe_is_per_thread(self):
+        fake = self.slack(scopes="chat:write")
+        receipt = Path(self.tmp.name) / "receipt.json"
+        for ts in ("100.200", "100.300", "100.200"):
+            self.run_main("--channel", "ops", "--text", "戻りました", "--thread-ts", ts,
+                          "--receipt-file", str(receipt))
+        hooks = [body for url, body in fake.calls if url == HOOK_OPS]
+        self.assertEqual([body["thread_ts"] for body in hooks], ["100.200", "100.300"])
+        self.assertEqual(json.loads(receipt.read_text())["status"], "sent")
+
     def test_before_permission_uses_webhook_as_today(self):
         fake = self.slack(scopes="chat:write")
         rc, _, err = self.run_main("--channel", "report", "--agent", "614", "--text", "t")

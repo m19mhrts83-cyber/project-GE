@@ -551,12 +551,32 @@ def fetch_channel(cid: str, oldest: float, token: str) -> list[dict[str, Any]]:
 
 
 def fetch_replies(cid: str, ts: str, token: str, names: dict[str, str]) -> list[dict[str, Any]]:
+    from jarvis_slack_captain import is_jarvis_app
+
     d = slack_get("conversations.replies", {"channel": cid, "ts": ts, "limit": "50"}, token)
     reps = []
     for m in (d.get("messages") or [])[1:]:
         who = m.get("username") or (m.get("bot_profile") or {}).get("name") or names.get(m.get("user") or "", "") or "人"
-        reps.append({"ts": m.get("ts"), "who": who, "text": short(m.get("text") or "", 200)})
+        reps.append({"ts": m.get("ts"), "who": who, "text": short(m.get("text") or "", 200),
+                     "jarvis_app": is_jarvis_app(m)})
     return reps
+
+
+def application_thread_recoveries(events: Iterable[Event]) -> list[Event]:
+    """申込同期の既知の復旧返信だけを緑の観測にする（新しい定時・DB定義は不要）。"""
+    from kamiooya_application_runner import RECOVERY_TEXT, SYNC_HEAD
+
+    recovered = []
+    for event in events:
+        if event.color != "red" or event.key != norm_head(SYNC_HEAD):
+            continue
+        for reply in event.replies:
+            text = str(reply.get("text") or "").replace(":large_green_circle:", "🟢")
+            ts = str(reply.get("ts") or "")
+            if reply.get("jarvis_app") and text == RECOVERY_TEXT and ts and float(ts) > float(event.ts):
+                recovered.append(Event(event.key, ts, ts_day(ts), "green", RECOVERY_TEXT,
+                                       event.channel, permalink(CHANNELS[event.channel], ts), str(reply.get("who") or "")))
+    return recovered
 
 
 def poster_of(m: dict[str, Any], names: dict[str, str]) -> str:
@@ -745,6 +765,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
                 errors.append(f"replies: {e}")
     line_days = read_line_days() if args.push else DEFAULT_LINE_DAYS
     new_events = [ev for ev, _ in pairs]
+    new_events.extend(application_thread_recoveries(new_events))
     print(f"# 読んだ投稿 {sum(len(v) for v in msgs.values())}・信号の観測 {len(new_events)}（赤 {sum(1 for e in new_events if e.color == 'red')}）"
           f"・信号 {len(keep)}・スレッド {n_threads}・線 {line_days}日")
     if errors:
