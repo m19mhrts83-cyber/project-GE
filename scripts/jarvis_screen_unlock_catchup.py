@@ -5,7 +5,6 @@
 入口: macOS 通知 com.apple.screenIsUnlocked（スリープ後のロック解除を含む）
 確認: 解除のたびに下の RUNNERS だけ。時刻指定ジョブは原則起動しない
 例外: 111 夜枠（20:30以降・未実施）だけ「Macを開いたとき」回収（計画どおり）
-例外: Zaim 銀行連携（火・金 09:00）がネット未接続で見送った日は、同じ日のロック解除で launchd の回をやり直す
 履歴: ~/Library/Logs/jarvis_screen_unlock/catchup.log
 停止: JARVIS_SCREEN_UNLOCK_CATCHUP_DISABLE=1 のあと launchd を入れ直す
       または launchd/uninstall_screen_unlock_catchup_launchd.sh
@@ -39,10 +38,6 @@ RUNNERS = (
     "launchd/bucho_inbox_poll_runner.sh",
     "launchd/todoist_comment_inbox_runner.sh",
 )
-
-# runner がネット未接続で見送った日付（YYYY-MM-DD）。runner はつながれば消す
-ZAIM_BANK_SKIP_MARK = REPO / ".jarvis_state" / "zaim_bank_sync_friday_skip"
-ZAIM_BANK_LABEL = "com.matsunoma.jarvis.zaim-bank-sync-friday"
 
 NOTIFY_NAME = b"com.apple.screenIsUnlocked"
 STARTUP_GRACE_SEC = 120
@@ -137,29 +132,6 @@ def _maybe_partner_111_night() -> None:
         _log(f"fail partner_111_night: {exc}")
 
 
-def _zaim_bank_skipped_today() -> bool:
-    try:
-        marked = ZAIM_BANK_SKIP_MARK.read_text(encoding="utf-8").strip()
-    except OSError:
-        return False
-    return marked == datetime.now(JST).strftime("%Y-%m-%d")
-
-
-def _maybe_zaim_bank() -> None:
-    if not _zaim_bank_skipped_today():
-        return
-    # 10分を超える回があるので、ここでは待たず launchd に起こしてもらう（二重起動も launchd が防ぐ）
-    try:
-        proc = subprocess.run(
-            ["launchctl", "kickstart", f"gui/{os.getuid()}/{ZAIM_BANK_LABEL}"],
-            timeout=60,
-            check=False,
-        )
-        _log(f"kickstart zaim_bank_sync_friday (ネット未接続で見送った回) exit={proc.returncode}")
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        _log(f"fail zaim_bank_sync_friday: {type(exc).__name__}")
-
-
 def _run_catchup() -> None:
     for rel in RUNNERS:
         path = REPO / rel
@@ -180,7 +152,6 @@ def _run_catchup() -> None:
         except OSError as exc:
             _log(f"fail {rel}: {exc}")
     _maybe_partner_111_night()
-    _maybe_zaim_bank()
 
 
 def main() -> int:

@@ -12,12 +12,6 @@ LOCK_DIR="${LOG_DIR}/zaim_bank_sync_friday.lock"
 ts="$(date '+%Y-%m-%dT%H:%M:%S%z')"
 echo "[$ts] zaim_bank_sync_friday start" >>"${LOG_DIR}/bank_sync.out.log"
 
-if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-  echo "[$ts] skip: already running" >>"${LOG_DIR}/bank_sync.out.log"
-  exit 0
-fi
-trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT INT TERM
-
 if [[ -f "$ENV_FILE" ]]; then
   set +eu
   # emulate -R sh は allexport を無効化するため、set -a は emulate の内側で行う
@@ -32,18 +26,42 @@ if [[ "${JARVIS_ZAIM_BANK_SYNC_DISABLE:-}" == "1" ]]; then
 fi
 
 cd "$REPO_DIR"
-# ふた閉じの短い起床では、ネットがつながる前にこの回が走ることがある。つながるまで待ち（既定 30回×10秒）、
-# つながらなければ何も進めず印を残す。印がその日の物なら、ロック解除の回収（jarvis_screen_unlock_catchup.py）がやり直す。
-SKIP_MARK="${STATE_DIR}/zaim_bank_sync_friday_skip"
+
+# ふた閉じの短い起床（DarkWake）では、ネットが無いか、つながっても十数秒でまた眠る。
+# ふつうに起きていて（画面が使える状態）ネットがつながるまで、この回の中で待つ。眠っている間は
+# このプロセスも止まり、起きたら続きから確かめる。日をまたぐか上限（既定 12時間）を過ぎたら何もせず終わる。
 source "${REPO_DIR}/launchd/lib_wait_network.sh"
-if ! jarvis_wait_network "${JARVIS_ZAIM_NET_CHECK_URL:-https://zaim.net}" "${JARVIS_ZAIM_BANK_NET_WAIT_TRIES:-30}"; then
-  mkdir -p "$STATE_DIR"
-  date '+%Y-%m-%d' >"$SKIP_MARK"
-  echo "[$(date '+%Y-%m-%dT%H:%M:%S%z')] zaim_bank_sync_friday ネット未接続で見送り（同じ日にロック解除した時にやり直す）" \
-    >>"${LOG_DIR}/bank_sync.out.log"
+PMSET="${JARVIS_PMSET_BIN:-/usr/bin/pmset}"
+in_dark_wake() {
+  local caps
+  caps="$("$PMSET" -g systemstate 2>/dev/null)" || return 1
+  [[ "$caps" == *Capabilities* && "$caps" != *Graphics* ]]
+}
+start_day="$(date '+%Y-%m-%d')"
+deadline=$(( $(date +%s) + ${JARVIS_ZAIM_BANK_WAIT_MAX_SEC:-43200} ))
+waiting=0
+while in_dark_wake || ! jarvis_wait_network "${JARVIS_ZAIM_NET_CHECK_URL:-https://zaim.net}" 1; do
+  if [[ "$(date '+%Y-%m-%d')" != "$start_day" ]] || (( $(date +%s) >= deadline )); then
+    echo "[$(date '+%Y-%m-%dT%H:%M:%S%z')] zaim_bank_sync_friday ネット未接続で見送り（待っても始められなかった。次の火・金の回に任せる）" \
+      >>"${LOG_DIR}/bank_sync.out.log"
+    exit 0
+  fi
+  if (( ! waiting )); then
+    echo "[$(date '+%Y-%m-%dT%H:%M:%S%z')] zaim_bank_sync_friday ネット未接続か短い起床なので待つ" >>"${LOG_DIR}/bank_sync.out.log"
+    waiting=1
+  fi
+  sleep "${JARVIS_NET_WAIT_STEP_SEC:-30}"
+done
+if (( waiting )); then
+  echo "[$(date '+%Y-%m-%dT%H:%M:%S%z')] zaim_bank_sync_friday 待ち終わり。始める" >>"${LOG_DIR}/bank_sync.out.log"
+fi
+
+# ロックは待ちの後で取る（待っている間に再起動しても、ロックが残らない）
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+  echo "[$ts] skip: already running" >>"${LOG_DIR}/bank_sync.out.log"
   exit 0
 fi
-rm -f "$SKIP_MARK"
+trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT INT TERM
 
 # Zaim 連携設定ページの「最終更新」・エラー表示を読む（読み取り専用・押す操作なし）。
 # 取れなければ前回分を残し、check は従来の CSV 判定に戻る。週2回（火・金）だけ。
