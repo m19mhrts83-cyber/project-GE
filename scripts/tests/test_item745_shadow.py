@@ -60,6 +60,12 @@ class CompareTest(unittest.TestCase):
 
 
 class FetchTest(unittest.TestCase):
+    def test_repo_cert_is_public_only(self):
+        # .gitignore の *.pem で抜けたことがある。証明書があり、秘密鍵が混ざっていないこと
+        text = fetch.CERT.read_text(encoding="ascii")
+        self.assertIn("BEGIN CERTIFICATE", text)
+        self.assertNotIn("PRIVATE KEY", text)
+
     def test_rejected_key_raises(self):
         opener = lambda req, timeout: io.BytesIO(json.dumps({"ok": False, "kind": "not_authorized"}).encode())
         with self.assertRaises(RuntimeError):

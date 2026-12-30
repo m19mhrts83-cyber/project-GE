@@ -20,6 +20,8 @@ credentials_*.json
 **/credentials.json
 **/token.pickle
 **/*.pem
+# 公開側の証明書だけは入れる（アイテム745。秘密鍵は Mac の ~/.jarvis_state/item745/）
+!config/item745/shadow_cert.pem
 **/03_outputs/ai_news_save/token_for_github_secret_b64.txt
 **/03_outputs/ai_news_save/.github_token
 
