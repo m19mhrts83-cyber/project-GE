@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  HTML_HEADERS, findMaterial, isInlineHtml, isYear, materialHref,
+  HTML_HEADERS, findMaterial, isInlineHtml, isYear, materialHref, needsSaveLink, saveName,
 } from "../lib/privateMaterials.ts";
 
 const files = {
@@ -31,11 +31,23 @@ test("HTML は sandbox で返し、同じ出どころを許さない", () => {
   assert.doesNotMatch(HTML_HEADERS["Content-Security-Policy"], /allow-same-origin/);
 });
 
-test("ログインを確かめてから資料に触れる。middleware の素通しにも入れない", () => {
+test("保存の名前: zip はいつも、PDF・画像は頼まれた時だけ元の名前で保存する", () => {
+  assert.equal(saveName(["v3", encodeURIComponent("一式.zip")], false), "一式.zip");
+  assert.equal(saveName(["v3", "a.pdf"], false), false);
+  assert.equal(saveName(["v3", encodeURIComponent("まとめ.pdf")], true), "まとめ.pdf");
+  assert.ok(needsSaveLink("v3/a.pdf") && needsSaveLink("v3/a.png") && !needsSaveLink("v3/a.html"));
+});
+
+test("名簿を確かめてから資料に触れる。middleware の素通しにも入れない", () => {
   const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
   for (const p of ["app/materials/year/[year]/page.tsx", "app/materials/year/[year]/[...path]/route.ts"]) {
     const s = read(p);
-    assert.ok(s.indexOf("if (!user)") > 0 && s.indexOf("if (!user)") < s.indexOf("await loadManifest"));
+    const guard = s.indexOf("if (!(await isMaterialsMember()))");
+    assert.ok(guard > 0 && guard < s.indexOf("await loadManifest("));
   }
+  const store = read("lib/privateMaterialsStore.ts");
+  const check = store.slice(store.indexOf("isMaterialsMember"), store.indexOf("loadManifest"));
+  assert.match(check, /await createClient\(\)/); // 本人のログインで読む（service_role だと素通しになる）
+  assert.doesNotMatch(check, /createServiceClient/);
   assert.doesNotMatch(read("middleware.ts"), /\/materials/);
 });
