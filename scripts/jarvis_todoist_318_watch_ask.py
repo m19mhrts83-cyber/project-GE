@@ -33,6 +33,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
+import jarvis_todoist_318_ask_once as ao
 import jarvis_todoist_318_slot as sl
 
 REPO = Path(__file__).resolve().parents[1]
@@ -344,16 +345,28 @@ def option_of(cfg: dict[str, Any], no: int | None) -> dict[str, Any] | None:
     return next((o for o in cfg["options"] if o["no"] == no), None)
 
 
-def todoist_comment(cfg: dict[str, Any], q: dict[str, Any], choice: str, run_id: str, *, free_text: str = "") -> str:
-    lines = [f"【318】本人の答え（Slack DM・番号選択）: {choice}",
-             f"問い: {cfg['agent_label']}・{q.get('label')}（{str(q.get('asked_at') or '')[:16]}）"]
-    if free_text:
-        lines.append(f"自由回答: {redact(free_text, 200)}")
-        lines.append("反映: 自由回答なので Todoist は変えない（ラス隊長が読んで次を決める）")
-    else:
-        lines.append(f"反映: 残す。{HOLD_AFTER_DEFER_DAYS}日は聞かない")
-    lines.append(f"処理ID: {run_id}")
-    return "\n".join(lines)
+def answer_comment(q: dict[str, Any], at: str, *, words: str = "") -> str:
+    """残す・言葉の返事を残す1行（済み・やめるは閉じる側の「【完了】本人回答…」なので作らない）。"""
+    ref = str(q.get("ask_id") or q.get("ts") or "")
+    if str(q.get("ref") or "").startswith("slack:"):
+        ref = f"{ref} {q['ref']}".strip()
+    if not words:
+        return ao.answer_line("残す", at, ref)
+    return ao.answer_line("言葉の返事", at, ref, redact(words, 200) or "（本文なし）")
+
+
+def post_answer_comment(deps: "Deps", tid: str, row: dict[str, Any], res: dict[str, Any]) -> None:
+    """row["answer_comment"] を書く。書けなければ残して次の回にやり直し、もう同じ1行があれば書かない。"""
+    line = str(row.get("answer_comment") or "")
+    if not line or not deps.comment:
+        return
+    try:
+        if deps.task_comments is None or not any(str(c.get("content") or "").strip() == line for c in deps.task_comments(tid)):
+            deps.comment(tid, line)
+            res["writes_todoist"] += 1
+        row.pop("answer_comment", None)
+    except Exception as e:  # noqa: BLE001
+        res["errors"].append({"where": "watch_comment", "task_id": tid, "error": type(e).__name__})
 
 
 # ---------------------------------------------------------------------------
@@ -377,6 +390,7 @@ class Deps:
     sign: Callable[..., str] | None = None  # watch_ask_lib.button_url 互換（鍵が無ければ空文字）
     new_ask_id: Callable[[], str] | None = None  # テストで差し替え
     slot: dict[str, Any] | None = None  # 枠の設定（sl.load_slot）。無ければ閉じない側
+    ledger_lookup: Callable[..., dict[str, Any]] | None = None  # ao.ask_ledger_lookup。無ければ台帳を引かない
 
 
 def load_state(path: Path) -> dict[str, Any]:
@@ -430,11 +444,8 @@ def _apply_answer(
         choice = f"{o['no']} {o['label']}"
     # 済み・やめるは閉じる側（GHA reflect）が「【完了】本人回答…」の1行を書くので、ここでは重ねない
     if deps.comment and not (o and o["action"] in ("close", "drop")):
-        try:
-            deps.comment(tid, todoist_comment(cfg, q, choice, run_id, free_text=text if o is None else ""))
-            res["writes_todoist"] += 1
-        except Exception as e:  # noqa: BLE001
-            res["errors"].append({"where": "watch_comment", "task_id": tid, "error": type(e).__name__})
+        row["answer_comment"] = answer_comment(q, str(msg.get("at") or now.isoformat()), words=text if o is None else "")
+        post_answer_comment(deps, tid, row, res)
     if deps.dm is None or not q.get("ts"):
         return  # ボタン（orca_bot）の答えは押した画面が「受けました」を出す
     try:
@@ -563,6 +574,38 @@ def precheck_done(deps: Deps, t: dict) -> dict[str, Any] | None:
     return {**done, "already_marked": sl.has_done_wait(comments, done.get("url"))}
 
 
+def ask_once_cfg(deps: Deps) -> dict[str, Any]:
+    return (deps.slot or {}).get("ask_once") or {"question_plan_days": 7, "ledger": {"enabled": False, "live": False, "agent": ""}}
+
+
+def may_ask(deps: Deps, tid: str, ask_cfg: dict[str, Any], now: datetime, res: dict[str, Any], *, live: bool) -> bool:
+    """聞く前の確認（ほかの担当の【質問予定】と質問台帳）。聞かない時は理由を res に数える。下見は台帳を引かない。"""
+    comments: list[dict[str, Any]] = []
+
+    def read(task_id: str) -> list[dict[str, Any]]:
+        if deps.task_comments is None:
+            raise RuntimeError("コメントの読み口が無い")
+        comments[:] = deps.task_comments(task_id)
+        return comments
+
+    v = ao.gate(tid, read=read, now=now, cfg=ask_cfg, lookup=deps.ledger_lookup if live else None)
+    if v["ledger"] in ("no_key", "unreadable"):
+        res["ledger"][v["ledger"]] = res["ledger"].get(v["ledger"], 0) + 1
+    if v["ask"]:
+        if v["own_plan"]:
+            res["own_plan"].append(tid)
+        return True
+    res["not_asked"][v["why"]] = res["not_asked"].get(v["why"], 0) + 1
+    prev = v.get("previous")
+    if prev and live and deps.comment and not ao.has_previous_comment(comments, prev.get("ask_id")):
+        try:  # 閉じない。前の答えをタスクに残すだけ
+            deps.comment(tid, ao.previous_comment(prev))
+            res["writes_todoist"] += 1
+        except Exception as e:  # noqa: BLE001
+            res["errors"].append({"where": "watch_ledger_comment", "task_id": tid, "error": type(e).__name__})
+    return False
+
+
 def choose(
     cfg: dict[str, Any], deps: Deps, hist_tasks: dict[str, Any], active_by_id: dict[str, dict], asked_313: set[str],
     now: datetime, res: dict[str, Any], *, live: bool, eligible: set[str] | None = None,
@@ -581,6 +624,7 @@ def choose(
         return []
     checked = 0
     chosen: list[str] = []
+    ask_cfg = ask_once_cfg(deps)
     for tid in cands:
         if len(chosen) >= cfg["per_day"]:
             break
@@ -615,6 +659,8 @@ def choose(
                     res["done_wait"].append({"task_id": tid, "evidence": done.get("line"), "url": done.get("url")})
                 hist_tasks[tid].update(queue_state="done_wait", done_wait_at=now.isoformat(timespec="seconds"))
                 continue
+        if (live or deps.task_comments is not None) and not may_ask(deps, tid, ask_cfg, now, res, live=live):
+            continue
         chosen.append(tid)
     res["precheck_checked"] = checked
     return chosen
@@ -635,6 +681,16 @@ def select_and_send(
         res["drafts"].append({"task_id": tid, "label": label, "text": text})
         if not live:
             continue
+        if tid not in res["own_plan"]:  # 先に自分の【質問予定】を書く。書けなければ送らない
+            try:
+                if deps.comment is None:
+                    raise RuntimeError("コメントの書き口が無い")
+                deps.comment(tid, ao.plan_comment("", now))
+                res["writes_todoist"] += 1
+            except Exception as e:  # noqa: BLE001
+                res["not_asked"]["plan_write"] = res["not_asked"].get("plan_write", 0) + 1
+                res["errors"].append({"where": "watch_plan", "task_id": tid, "error": type(e).__name__})
+                continue
         try:
             channel, ts = deps.dm.post(text, channel=str(state.get("channel") or ""))
         except Exception as e:  # noqa: BLE001
@@ -650,7 +706,8 @@ def select_and_send(
 def empty_result(mode: str) -> dict[str, Any]:
     return {"mode": mode, "unsent_dropped": 0, "reasked": 0, "sweep": {"gone": 0, "answered": 0}, "answered": 0, "by_action": {}, "free": 0, "ambiguous": 0,
             "held": 0, "closed": [], "done_wait": [], "sent": 0, "drafts": [], "waiting": 0, "precheck_checked": 0, "errors": [],
-            "writes_slack": 0, "writes_todoist": 0, "writes_supabase": 0, "why_off": ""}
+            "writes_slack": 0, "writes_todoist": 0, "writes_supabase": 0, "why_off": "",
+            "not_asked": {}, "ledger": {}, "own_plan": [], "sent_skips": {}}
 
 
 def counts_summary(hist_tasks: dict[str, Any]) -> dict[str, int]:
@@ -676,9 +733,48 @@ def report_line(res: dict[str, Any]) -> str:
     sw = res.get("sweep") or {}
     if sw.get("gone") or sw.get("answered"):
         line += f"\n読み戻しの直し 回答済み{sw['answered']}／消えた{sw['gone']}"
+    part = ao.report_part(res.get("not_asked") or {}, res.get("ledger") or {})
+    if part:
+        line += f"\n{part}"
+    skips = res.get("sent_skips") or {}
+    if skips:
+        line += f"\n前回の送る直前に聞かなかった{sum(skips.values())}件（" + "・".join(f"{ao.WHY.get(k, k)}{n}" for k, n in skips.items()) + "）"
     if res.get("why_off"):
         line += f"\nDM 止め: {res['why_off']}"
     return line
+
+
+def count_send_skips(outbox: dict[str, Any], sent: dict[str, Any]) -> dict[str, int]:
+    """前に作った送る箱のうち、送る直前の確認で送らなかった件（理由ごと）。"""
+    out: dict[str, int] = {}
+    for it in outbox.get("items") or []:
+        if str(it.get("ask_id")) in sent:
+            continue
+        why = str((it.get("skipped_ask") or {}).get("why") or it.get("send_blocked") or "")
+        if why:
+            out[why] = out.get(why, 0) + 1
+    return out
+
+
+def retry_answer_comments(deps: Deps, hist_tasks: dict[str, Any], res: dict[str, Any]) -> None:
+    """前の回に書けなかった本人の答えの1行を書き直す。"""
+    for tid, row in hist_tasks.items():
+        if row.get("answer_comment"):
+            post_answer_comment(deps, tid, row, res)
+
+
+def ingest_words(cfg: dict[str, Any], deps: Deps, hist_tasks: dict[str, Any], sent: dict[str, Any], now: datetime,
+                 run_id: str, res: dict[str, Any]) -> None:
+    """orca_bot: 番号にならない言葉の返事（watch_send.py replies が送った印に残した物）を答えとして受ける。番号の答えが先。"""
+    for tid, row in hist_tasks.items():
+        q = row.get("watch_ask") or {}
+        if q.get("state") not in ACTIVE_STATES:
+            continue
+        mark = sent.get(str(q.get("ask_id"))) if isinstance(sent, dict) else None
+        if not isinstance(mark, dict) or mark.get("reply") or not mark.get("words"):
+            continue
+        w = mark["words"]
+        _apply_answer(cfg, deps, tid, row, None, {"ts": q.get("ask_id"), "text": w.get("text"), "at": w.get("at")}, now, run_id, res)
 
 
 # ---------------------------------------------------------------------------
@@ -764,7 +860,8 @@ def ingest_picks(cfg: dict[str, Any], deps: Deps, hist_tasks: dict[str, Any], no
                 note = "318: 選択肢の番号が合わない"
             else:
                 try:
-                    _apply_answer(cfg, deps, tid, hist_tasks[tid], o, {"ts": aid, "text": str(o["no"])}, now, run_id, res)
+                    _apply_answer(cfg, deps, tid, hist_tasks[tid], o, {"ts": aid, "text": str(o["no"]), "at": p.get("picked_at")},
+                                  now, run_id, res)
                     note = f"318: {o['action']}"
                 except Exception as e:  # noqa: BLE001
                     res["errors"].append({"where": "watch_apply", "task_id": tid,

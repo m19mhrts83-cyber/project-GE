@@ -62,7 +62,26 @@ def load_slot(path: Path | None = None) -> dict[str, Any]:
         cfg["notice"][k] = v
     if n["enabled"] and not cfg["notice"]["to"].startswith("slack:"):
         raise SlotConfigError("notice.to は slack: で始まる ref")
+    cfg["ask_once"] = _ask_once(d.get("ask_once"))
     return cfg
+
+
+def _ask_once(a: Any) -> dict[str, Any]:
+    """聞く前の確認（scripts/jarvis_todoist_318_ask_once.py）の設定。無い所は既定（7日・台帳は引かない）。"""
+    a = {} if a is None else a
+    led = a.get("ledger", {}) if isinstance(a, dict) else None
+    if not isinstance(led, dict):
+        raise SlotConfigError("ask_once の形が想定外")
+    days = a.get("question_plan_days", 7)
+    if type(days) is not int or days < 1:
+        raise SlotConfigError("ask_once.question_plan_days は1以上の整数")
+    enabled, live = led.get("enabled", False), led.get("live", False)
+    if not isinstance(enabled, bool) or not isinstance(live, bool):
+        raise SlotConfigError("ask_once.ledger の enabled・live は true か false")
+    agent = str(led.get("agent") or "").strip()
+    if enabled and not agent:
+        raise SlotConfigError("ask_once.ledger.agent が無い")
+    return {"question_plan_days": days, "ledger": {"enabled": enabled, "live": live, "agent": agent}}
 
 
 # ---------------------------------------------------------------------------

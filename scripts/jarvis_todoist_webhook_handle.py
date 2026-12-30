@@ -50,7 +50,8 @@ LOG = "📎 Todoist Webhookコメント"
 # 受領を返すと、その返しでまた相手が反応する循環になるので、本文の先頭で見分けて処理済みにする。
 # 318 Todoist消化係の【318】（FlowForge 318 node_format_log「317 が【318】コメントを処理しない」）
 # 本人の答えで閉じる前の1行（jarvis_todoist_cleanup_bulk.DONE_PREFIX）もプログラムの記録
-AGENT_COMMENT_PREFIXES = ("【318】", "【完了】本人回答")
+# 318 が「残す」・言葉の返事を残す1行（jarvis_todoist_318_ask_once.ANSWER_PREFIX）も同じ
+AGENT_COMMENT_PREFIXES = ("【318】", "【完了】本人回答", "【本人回答】")
 # 【300 ラス隊長 11/25 …】【3xx 名前】【Jarvis】など、AI 署名ヘッダで始まるコメント
 _AGENT_HEADER_RE = re.compile(
     r"^【(?:\d{3}(?:[\s\u3000][^】]*)?|Jarvis|ジャービス|ラス隊長|FRIDAY|フライデー|Miss Lemon|ミスレモン)】"
