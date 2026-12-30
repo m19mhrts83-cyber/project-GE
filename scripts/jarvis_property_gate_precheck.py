@@ -66,6 +66,9 @@ def is_multi_listing_digest(title: str) -> bool:
 def c_reason(kind: str) -> str:
     return KIND_C_REASON.get(kind) or f"物件ではない（{KIND_LABEL.get(kind, kind)}）"
 
+# 掲載の利回りと計算の差が何ポイント以上で「食い違い」を出すか（config の b_precheck.yield_mismatch）
+DEFAULT_YIELD_DIFF_PT = 1.0
+
 # 最低限の材料（どれかが無ければ「材料不足」）。config の b_precheck.required で変えられる
 DEFAULT_REQUIRED = ("location_town", "price", "kind_or_structure", "built", "yield_or_rent")
 REQUIRED_LABEL = {
@@ -118,6 +121,7 @@ def load_config() -> dict[str, Any]:
         "non_listing_to_c": bool(cfg.get("non_listing_to_c", True)),
         "hazard_radius_m": int(cfg.get("hazard_radius_m", 250)),
         "land_price": cfg.get("land_price") if isinstance(cfg.get("land_price"), dict) else {},
+        "yield_mismatch": cfg.get("yield_mismatch") if isinstance(cfg.get("yield_mismatch"), dict) else {},
     }
 
 
@@ -1011,6 +1015,47 @@ def _norm_place(text: Any) -> str:
     return re.sub(r"大字|字|\s", "", nfkc(text))
 
 
+# 番地の全部（「1丁目5番3号」「1-5-3」「10番地の3」）。価格・面積などの数字は番地にしない
+_LOT_RX = (
+    r"(\d+(?:(?:丁目|番地の|番地|番|の|[-‐‑–—―−ｰ])\d+)*)(丁目)?"
+    r"(?![\d.,]|万|億|円|%|㎡|m2|坪|戸|室|年|LDK|DK|K)"
+)
+
+
+def lot_numbers(place: str, full: str) -> set[tuple[int, ...]]:
+    """町名の直後に書かれた番地の一覧。丁目までしか無い物は番地に数えない。"""
+    out: set[tuple[int, ...]] = set()
+    if not full:
+        return out
+    for m in re.finditer(re.escape(full) + _LOT_RX, place):
+        nums = tuple(int(n) for n in re.findall(r"\d+", m.group(1)))
+        if len(nums) == 1 and m.group(2):
+            continue
+        out.add(nums)
+    return out
+
+
+def _city_of(location: Any) -> str:
+    t = re.sub(r"^.{2,3}?[都道府県]", "", _norm_place(location), count=1)
+    m = re.match(r"[^\d（(]+?郡[^\d（(]+?[町村]|[^\d（(]+?市|[^\d（(]{1,5}?区", t)
+    return m.group(0) if m else ""
+
+
+def price_change_note(price_man: float | None, prior_price: Any, day: str) -> str:
+    """前の判断の時と価格が違う時の「前回より◯%下がった（前回 ◯万円・日付）」。違わなければ ""。"""
+    try:
+        before = float(prior_price)
+    except (TypeError, ValueError):
+        return ""
+    if price_man is None or before <= 0 or abs(before - price_man) <= max(1.0, price_man * 0.01):
+        return ""
+    pct = abs(price_man - before) / before * 100
+    pct_s = f"{pct:.0f}" if pct >= 1 else f"{pct:.1f}"
+    move = "下がった" if price_man < before else "上がった"
+    when = f"・{day}" if day else ""
+    return f"前回より{pct_s}%{move}（前回 {before:,.0f}万円{when}）"
+
+
 def _prior_verdict(r: dict[str, Any]) -> tuple[str, str, str]:
     """(判断, 理由, 日付)。判断が読めなければ ("", "", "")。"""
     sj = sj_of(r)
@@ -1053,7 +1098,10 @@ def same_property_history(
 
     同じ物件の別の行（ホークの調査・前の判定）を探す。印（注意）は「同じ物件」と言い切れる行だけ：
     町名の全体＋番地が一致、または町名の全体が一致して価格も同じ（番地が食い違わない）。
-    町名の頭や価格だけで当たった行は「似た物件（同じか確かめられず）」として行に出し、印は付けない。
+    価格が1%を超えて違う行は、番地の全部（丁目・番・号まで）が一致し、市区町村が食い違わない時だけ
+    同じ物件とし、「前回より◯%下がった」を添える（値下げした物件にも前の見送りを出す）。
+    1% の線は、番地の無い所在を価格で照らすためと、番地の先頭の数字（丁目のことがある）だけ同じ
+    別の物件を拾わないためにある。町名の頭や価格だけで当たった行は「似た物件（同じか確かめられず）」として行に出し、印は付けない。
     見送り済みでも振分は変えない（B のまま出す。2026-12-16 松野さんの決定）。
     """
     key, full, num = town_key(location)
@@ -1075,6 +1123,8 @@ def same_property_history(
     lines: list[str] = []
     best: dict[str, str] = {}
     best_rank = 0
+    my_lots = lot_numbers(_norm_place(location), full)
+    my_city = _city_of(location)
     for r in res.data or []:
         if str(r.get("id")) == str(deal.get("id")):
             continue
@@ -1089,7 +1139,11 @@ def same_property_history(
         )
         nums = re.findall(rf"{re.escape(full)}(\d+)", place) if full else []
         same_addr = bool(full and full in place and (not num or num in nums))
-        if not (same_price or (same_addr and (price_man is None or rp in (None, "")))):
+        same_lot = False
+        if len(my_lots) == 1 and lot_numbers(place, full) == my_lots:
+            cities = [_city_of(x) for x in (grok_of(r).get("location"), sj_of(r).get("location"))]
+            same_lot = not (my_city and any(c and c != my_city for c in cities))
+        if not (same_price or same_lot or (same_addr and (price_man is None or rp in (None, "")))):
             continue
         verdict, reason, day = _prior_verdict(r)
         if not verdict:
@@ -1098,6 +1152,9 @@ def same_property_history(
         sure = (same_addr and bool(num)) or (same_price and bool(full) and full in place and not addr_conflict)
         why = f"：{reason[:70]}" if reason else ""
         ttl = str(r.get("title") or "")[:30]
+        change = price_change_note(price_man, rp, day) if same_lot else ""
+        if change:
+            why = f"・{change}{why}"
         if not sure:
             if len(lines) < 2:
                 lines.append(f"• 似た物件（同じ物件か確かめられず）の前の判断：{day} {verdict}{why}〔{ttl}〕")
@@ -1108,7 +1165,11 @@ def same_property_history(
         if rank > best_rank:
             best_rank = rank
             best = {"verdict": verdict, "day": day, "who": _prior_who(verdict), "reason": reason[:80]}
+            if change:
+                best["price_change"] = change
     flag = _prior_flag_text(best["verdict"], best["day"]) if best else ""
+    if best.get("price_change"):
+        flag += f"・{best['price_change']}"
     tried: list[str] = []
     try:  # 物件の町名でやり取り台帳も引く（相手の名前では出ない、こちらから送った分など）
         rows = (sb.rpc("comm_search", {"p_query": key, "p_limit": 5}).execute()).data or []
@@ -1420,6 +1481,11 @@ def run_precheck(
                 "利回り：メール・掲載に利回りも賃料も無い。近隣の賃料相場を自動で引ける道具はまだ無く、想定利回りは出していない"
             )
 
+    # P8c 掲載の利回りの検算（賃料・価格もそろう時）
+    mismatch = yield_mismatch(facts, price=price, units=units_count(facts), cfg=cfg.get("yield_mismatch"))
+    if mismatch:
+        out["yield_mismatch"] = mismatch
+
     # P8b 戸数・入居・想定利回り（1室分の家賃ではなく、戸数×賃料かレントロールの合計で出す）
     units = units_count(facts)
     out["units"] = units
@@ -1481,6 +1547,36 @@ def run_precheck(
         out["ask_draft"] = out["ask_draft"] or ask_draft_text(deal, out)
         out["proposal"] += " 倍率地域のため、土地値は固定資産税評価額×倍率です。評価額を紹介元へ聞く下書きを付けています（未送信）。"
     return out
+
+
+def yield_mismatch(
+    facts: dict[str, dict[str, str]], *, price: float | None, units: int | None, cfg: dict[str, Any] | None = None
+) -> dict[str, float] | None:
+    """掲載の利回りと、賃料÷価格の計算が大きく違う時だけ {"listed", "calc"}。材料がそろわなければ None。
+
+    賃料は 満室想定・現況・月額×12（1戸の時だけ。1室分の月額で一棟を割らないため）の全部で計算し、
+    どれか1つでも掲載に近ければ食い違いにしない（満室想定と現況の違いで知らせないため）。
+    """
+    cfg = cfg or {}
+    if not cfg.get("enabled", True) or not price:
+        return None
+    raw = nfkc((facts.get("yield") or {}).get("value") or "")
+    if re.search(r"\d\s*%?\s*[〜~\-–]\s*\d", raw):  # 幅で書かれた利回りは比べない
+        return None
+    listed = yield_number(raw) if raw else None
+    if listed is None:
+        return None
+    rents = [price_to_man(facts[k]["value"]) for k in ("rent_annual", "rent_current") if facts.get(k)]
+    if units == 1 and facts.get("rent_monthly"):
+        mon = price_to_man(facts["rent_monthly"]["value"])
+        rents.append(mon * 12 if mon else None)
+    calcs = [r / price * 100 for r in rents if r]
+    if not calcs:
+        return None
+    calc = min(calcs, key=lambda c: abs(c - listed))
+    if abs(calc - listed) < float(cfg.get("min_diff_pt", DEFAULT_YIELD_DIFF_PT)):
+        return None
+    return {"listed": round(listed, 2), "calc": round(calc, 2)}
 
 
 def units_count(facts: dict[str, dict[str, str]]) -> int | None:
@@ -1748,6 +1844,9 @@ def card_sections(pre: dict[str, Any]) -> list[str]:
         lines.append(f"• 掲載ページ：{pre['listing_url']}〔{pre.get('listing_url_source') or '元メールの本文'}〕")
     if pre.get("occupancy_note"):
         lines.append(f"• 入居の目安：{pre['occupancy_note']}")
+    ym = pre.get("yield_mismatch")
+    if ym:
+        lines.append(f"• 食い違い：掲載 {ym['listed']:g}% ／ 計算 {ym['calc']:g}%（賃料・値段から）")
     yc = pre.get("yield_calc")
     if yc:
         lines.append(f"• 利回り（計算）：{yc['pct']:g}%〔{yc['basis']}〕")
@@ -1785,7 +1884,10 @@ def card_sections(pre: dict[str, Any]) -> list[str]:
     lines += ["", "*■ これまでのやり取り*"]
     lines += pre.get("history") or ["• 見つかった記録はありません"]
     if pre.get("prior_flag"):
-        lines.append(f"• {pre['prior_flag']}の物ですが、Bカードのまま出しています（C には回していません）")
+        if (pre.get("prior") or {}).get("price_change"):
+            lines.append(f"• {pre['prior_flag']}。前の判断がありますが、Bカードのまま出しています（C には回していません）")
+        else:
+            lines.append(f"• {pre['prior_flag']}の物ですが、Bカードのまま出しています（C には回していません）")
     sv = pre.get("sieve_view") or []
     if sv:
         lines += ["", "*■ ふるい線で見ると（目安・振分は変えていません）*", f"• {sv[0]}"]
