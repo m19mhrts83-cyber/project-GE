@@ -7,36 +7,36 @@
 <!-- flow-source:end -->
 
 - 正本: [`flow.json`](./flow.json)（この図はそこから起こした写し。直す時は flow.json）
-- 状態: 試運転あり（2026-12-27）。赤＝未決、黄＝仮置き。AI は使わない
+- 状態: 運用（2026-12-31〜。見張りと記録だけ）。赤＝未決、黄＝仮置き。AI は使わない
 
 ```mermaid
 flowchart TD
-  n01["n01 起動（手動の試運転）"] --> n02["n02 本番の配備の版を読む"]
+  n01["n01 起動（毎日17:45・仮置き）"] --> n02["n02 本番の配備の版を読む"]
   n02 --> n03["n03 画面用データの更新差分"]
   n03 --> n04["n04 正本と突き合わせ"]
   n04 -->|食い違いがある| n05["n05 人が見る"]
   n04 --> n06["n06 記録"]
   n05 -.判断を残す.-> n06
-  n06 --> n07["n07 起票（件数の記録だけ）"]
-  n07 --> n08["n08 知らせ（今は送らない）"]
+  n06 --> n07["n07 起票（入れていない・件数の記録）"]
+  n07 --> n08["n08 知らせ（入れていない）"]
   n05 -.直した後・了承で1回.-> n02
   n05 -.仕様変更なら次回の比べ方.-> n04
   classDef red fill:#fdd,stroke:#c00,color:#000
   classDef yellow fill:#ffd,stroke:#b80,color:#000
-  class n01,n02,n05,n07,n08 red
-  class n03,n04,n06 yellow
+  class n02,n05,n07,n08 red
+  class n01,n03,n04,n06 yellow
 ```
 
 | 番号 | 工程 | 種別 | 実行者・道具 | 印 | 実装 | 成功／部分／失敗 |
 |---|---|---|---|---|---|---|
-| n01 | 起動（今は手で試運転） | 人 | 松野さん・エージェントが scripts/jarvis_dashboard_acceptance_811.py trial を実行 | 未決 | 手動 | 起動して run_id が付く／—／停止スイッチで何もしない（skipped_disabled と記録） |
-| n02 | 本番が配備しているコミットを読む（画面そのものは開かない） | プログラム | scripts/jarvis_dashboard_acceptance_811.py（gh で GitHub の deployments と commit status を読むだけ） | 未決 | 試運転 | 配備に main の画面の変更が入っている／配備を読めない／変更から30分以内／Vercel が pending で60分以内の配備待ち → unknown／Vercel の配備が失敗（回数の上限を含む）・pending のまま60分超 → failed／それ以外で30分を超えても入っていない → mismatch |
-| n03 | 画面用データの更新差分を取る（直近24時間） | プログラム | scripts/jarvis_dashboard_acceptance_811.py（git fetch と git log） | 仮置き | 試運転 | 一覧が取れる（0件でも成功）／git fetch に失敗・履歴を読めない → unknown／— |
-| n04 | 正本と、本番に出ている画面用データを突き合わせる | プログラム | scripts/jarvis_dashboard_acceptance_811.py（規則だけ。AI なし） | 仮置き | 試運転 | 食い違い 0 件／読めない物がある・配備コミットが分からない → unknown（OK にしない）／食い違いが1件以上 → failed |
+| n01 | 起動（毎日17:45。手でも動かせる） | プログラム | Mac の launchd → launchd/dashboard_acceptance_811_runner.sh → scripts/jarvis_dashboard_acceptance_811.py run | 仮置き | 試運転 | 起動して run_id が付く／—／停止スイッチ JARVIS_DASHBOARD_811_DISABLE=1 で何もしない（skipped_disabled と記録） |
+| n02 | 本番が配備しているコミットを読む（画面そのものは開かない） | プログラム | scripts/jarvis_dashboard_acceptance_811.py（gh で GitHub の deployments と commit status を読むだけ） | 未決 | 稼働 | 配備に main の画面の変更が入っている／配備を読めない／変更から30分以内／Vercel が pending で60分以内の配備待ち → unknown／Vercel の配備が失敗（回数の上限を含む）・pending のまま60分超 → failed／それ以外で30分を超えても入っていない → mismatch |
+| n03 | 画面用データの更新差分を取る（直近24時間） | プログラム | scripts/jarvis_dashboard_acceptance_811.py（git fetch と git log） | 仮置き | 稼働 | 一覧が取れる（0件でも成功）／git fetch に失敗・履歴を読めない → unknown／— |
+| n04 | 正本と、本番に出ている画面用データを突き合わせる | プログラム | scripts/jarvis_dashboard_acceptance_811.py（規則だけ。AI なし） | 仮置き | 稼働 | 食い違い 0 件／読めない物がある・配備コミットが分からない → unknown（OK にしない）／食い違いが1件以上 → failed |
 | n05 | 食い違いが誤りか仕様変更かを人が見る | 人 | 松野さん（一次の仕分けを誰がするかは Q6） | 未決 | 手動 | 判断が記録された／一部だけ判断した／判断できない → 保留のまま（次回も同じ食い違いが出る） |
-| n06 | 点検の結果を Mac の記録に残す | プログラム | scripts/jarvis_dashboard_acceptance_811.py save_run | 仮置き | 試運転 | 3つとも書けた／—／書けない → 終了コード1 |
-| n07 | 食い違いの起票（今は件数の記録だけ） | プログラム | scripts/jarvis_dashboard_acceptance_811.py（would_file に件数を残すだけ） | 未決 | 器だけ | —／—／— |
-| n08 | 結果の知らせ（今は送らない） | プログラム | scripts/jarvis_dashboard_acceptance_811.py（would_post を残し、画面には要約を出すだけ） | 未決 | 器だけ | —／—／— |
+| n06 | 点検の結果を Mac の記録に残す | プログラム | scripts/jarvis_dashboard_acceptance_811.py save_run | 仮置き | 稼働 | 3つとも書けた／—／書けない → 終了コード0以外（定時の失敗として残る） |
+| n07 | 食い違いの起票（入れていない。件数の記録だけ） | プログラム | scripts/jarvis_dashboard_acceptance_811.py（would_file に件数を残すだけ） | 未決 | 器だけ | —／—／— |
+| n08 | 結果の知らせ（入れていない） | プログラム | scripts/jarvis_dashboard_acceptance_811.py（would_post を残し、画面には要約を出すだけ） | 未決 | 器だけ | —／—／— |
 
 入力・保存先・画面反映先・報告先は `flow.json` の各工程にある。保存（n06）と画面に出たかの確認（n02・n04）は別。
 

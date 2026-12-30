@@ -165,7 +165,7 @@ agents:
     can_do: "家族会議の議事録MD→NLM→Studioインフォ→Notion当日ページ挿入・Slack報告（ページ複製は人）"
     site_logins: []
   "811":
-    can_do: "ダッシュボード受け入れ確認（設計中〜候補）"
+    can_do: "本番の画面用データと main の正本の突き合わせと記録（読むだけ・起票と投稿はしない）"
     site_logins: []
   "812":
     can_do: "残り棚の棚卸し（設計中〜候補）"

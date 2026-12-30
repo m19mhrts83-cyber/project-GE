@@ -690,13 +690,13 @@ agents:
     path: 800_俯瞰UI・投影更新室/811_ダッシュボード受け入れ係
     flowforge_id: flow_ju7-AkIAiaWd0Wustr5WjV-R
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_ju7-AkIAiaWd0Wustr5WjV-R
-    status: 候補
+    status: 運用
     report: ops
-    trigger: 人依頼
+    trigger: 時間
     tool_assigned: jarvis
     tool_fit: A
-    tool_notes: 受け入れ確認
-    schedule: 依頼時
+    tool_notes: 受け入れ確認（Python・launchd・AI なし）
+    schedule: 毎日17:45（Mac launchd）
   '812':
     name: 残り棚棚卸し係
     path: 800_俯瞰UI・投影更新室/812_残り棚棚卸し係

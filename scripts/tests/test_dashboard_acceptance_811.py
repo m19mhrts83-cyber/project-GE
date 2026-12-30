@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""811 ダッシュボード受け入れ係の試運転のテスト（ネット・gh に出ない）。"""
+"""811 ダッシュボード受け入れ係のテスト（ネット・gh に出ない）。"""
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import jarvis_dashboard_acceptance_811 as t  # noqa: E402
@@ -126,8 +128,30 @@ class Acceptance811Test(unittest.TestCase):
             self.assertEqual(run(repo, **kw)["status"], "partial")
 
     def test_stop_switch(self):
-        r = run(Fake(), env={"JARVIS_DASHBOARD_TRIAL_811_DISABLE": "1"})
-        self.assertEqual(r["status"], "skipped_disabled")
+        for key in t.DISABLE_ENVS:
+            self.assertEqual(run(Fake(), env={key: "1"}, mode="run")["status"], "skipped_disabled")
+
+    def test_production_run_records_only(self):
+        r = run(Fake(), mode="run", trigger="定時（launchd）")
+        self.assertEqual((r["mode"], r["status"], r["steps"][0]["trigger"]), ("run", "ok", "定時（launchd）"))
+        states = {s["step"]: s["state"] for s in r["steps"]}
+        self.assertEqual((states["n07"], states["n08"]), ("not_run", "not_run"))  # 起票・Slack は入れていない
+        with tempfile.TemporaryDirectory() as d:
+            t.save_run(r, Path(d))
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["latest.json", "run.log", "runs"])
+            self.assertIn("（本番）", (Path(d) / "run.log").read_text(encoding="utf-8"))
+
+    def test_run_exit_code_and_flags(self):
+        bad = Fake(files={"agentTeam.json": '{"agents": []}'})
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(t, "Repo", lambda: bad), \
+                mock.patch.dict(os.environ, {k: "" for k in t.DISABLE_ENVS}), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(t.main(["run", "--state-dir", d]), 0)  # 食い違いは定時の失敗にしない
+            self.assertIn('"status": "failed"', (Path(d) / "latest.json").read_text(encoding="utf-8"))
+            self.assertEqual(t.main(["trial", "--state-dir", d]), 1)
+            for flag in ("--sample", "--no-remote"):
+                with self.assertRaises(SystemExit):
+                    t.main(["run", flag, "--state-dir", d])
 
     def test_record_and_cli_sample(self):
         with tempfile.TemporaryDirectory() as d:

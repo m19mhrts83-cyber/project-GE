@@ -3,20 +3,21 @@
   "agent_id": "811",
   "flow_id": "811-dashboard-acceptance",
   "title": "ダッシュボード受け入れ係（811）作業フロー",
-  "version": "2026-12-29（n02 で配備の失敗と待ちを分ける。Q1〜Q6 は未決）",
+  "version": "2026-12-31（運用へ。本番の範囲は見張りと記録だけ。起票と Slack は入れない。Q1〜Q6 は未決）",
   "reference_date": "2026-12-27",
-  "purpose": "Jarvis ダッシュボードの本番に出ている画面用データが main の正本と合っているかを確かめ、食い違いを記録する。今は読むだけの試運転で、AI は使わない（規則だけ）。画面そのものは開かない。",
+  "purpose": "Jarvis ダッシュボードの本番に出ている画面用データが main の正本と合っているかを確かめ、食い違いを記録する。毎日読むだけで見張り（起票と知らせはまだしない）、AI は使わない（規則だけ）。画面そのものは開かない。",
   "plain": {
-    "one_line": "ダッシュボードの画面が元のデータと合っているかを点検し、食い違いを記録する係。",
+    "one_line": "ダッシュボードの画面が元のデータと合っているかを毎日点検し、結果を記録する係。",
     "when": [
-      "頼まれた時（今は手で試運転）"
+      "毎日17:45（時刻は仮置き）",
+      "頼まれた時"
     ],
     "looks_at": [
       "本番の画面がどの版か",
       "社員の一覧と工程表の元データ"
     ],
     "outputs": [
-      "点検の結果の記録（Slack にはまだ出さない）"
+      "点検の結果の記録（Slack には出さない）"
     ],
     "owner_judges": [
       "食い違いが誤りか仕様の変更か",
@@ -79,27 +80,27 @@
       "source_id": "811-FF-start",
       "number": 1,
       "lane": "main",
-      "title": "起動（今は手で試運転）",
-      "plain_title": "頼まれた時に始まる",
-      "actor": "人",
+      "title": "起動（毎日17:45。手でも動かせる）",
+      "plain_title": "毎日決まった時刻に始まる",
+      "actor": "プログラム",
       "runtime_ai": false,
-      "executor": "松野さん・エージェントが scripts/jarvis_dashboard_acceptance_811.py trial を実行",
-      "trigger": "手動。いつ自動で動かすかは未決（Q1）",
+      "executor": "Mac の launchd → launchd/dashboard_acceptance_811_runner.sh → scripts/jarvis_dashboard_acceptance_811.py run",
+      "trigger": "毎日17:45（launchd。時刻は仮置き・Q1）／手で run",
       "input": "なし",
-      "process": "n02〜n07 を順に動かす。停止スイッチ JARVIS_DASHBOARD_TRIAL_811_DISABLE=1",
+      "process": "n02〜n07 を順に動かす",
       "output": "run_id",
       "screen": "なし",
       "report": "なし",
       "success": "起動して run_id が付く",
       "partial": "—",
-      "failure": "停止スイッチで何もしない（skipped_disabled と記録）",
+      "failure": "停止スイッチ JARVIS_DASHBOARD_811_DISABLE=1 で何もしない（skipped_disabled と記録）",
       "decision": "いつ動かすか（Q1）",
-      "implementation": "手動",
+      "implementation": "試運転",
       "confirmed": "未確認",
-      "run_state": "テスト・dry-run 済",
-      "evidence": "登記（agents_registry.yaml）は『人依頼・依頼時』、FlowForge は『毎日 17:45』で食い違う。定時は登録していない",
-      "mark": "未決",
-      "mark_reason": "いつ動くか（頼まれた時だけか、毎日か）が決まっていない（Q1）"
+      "run_state": "テスト・手で本番の形を実行済。定時の登録はマージ後",
+      "evidence": "2026-12-31 本番の範囲は見張りと記録だけ（松野さん）。17:45 は FlowForge の下書きの時刻を仮置き",
+      "mark": "仮置き",
+      "mark_reason": "時刻 17:45 は仮置き（Q1）"
     },
     {
       "id": "n02",
@@ -121,7 +122,7 @@
       "partial": "配備を読めない／変更から30分以内／Vercel が pending で60分以内の配備待ち → unknown",
       "failure": "Vercel の配備が失敗（回数の上限を含む）・pending のまま60分超 → failed／それ以外で30分を超えても入っていない → mismatch",
       "decision": "描かれた画面の数字まで見るか（Q2）",
-      "implementation": "試運転",
+      "implementation": "稼働",
       "confirmed": "未確認",
       "run_state": "テスト・dry-run 済",
       "evidence": "test_dashboard_acceptance_811.py・試運転 run 811-20261229T012549（配備回数の上限を failed と判定）",
@@ -148,7 +149,7 @@
       "partial": "git fetch に失敗・履歴を読めない → unknown",
       "failure": "—",
       "decision": "見る範囲（Q3）",
-      "implementation": "試運転",
+      "implementation": "稼働",
       "confirmed": "未確認",
       "run_state": "テスト・dry-run 済",
       "evidence": "試運転 run 811-20261227T012606（9ファイル）",
@@ -175,7 +176,7 @@
       "partial": "読めない物がある・配備コミットが分からない → unknown（OK にしない）",
       "failure": "食い違いが1件以上 → failed",
       "decision": "見る範囲（Q3）",
-      "implementation": "試運転",
+      "implementation": "稼働",
       "confirmed": "未確認",
       "run_state": "テスト・dry-run 済",
       "evidence": "試運転 run 811-20261227T012606（社員50・工程表41・食い違い0）",
@@ -221,18 +222,18 @@
       "executor": "scripts/jarvis_dashboard_acceptance_811.py save_run",
       "trigger": "n04 の後（食い違いが無くても残す）",
       "input": "n02〜n04 の結果",
-      "process": "~/git-repos/.jarvis_state/811/ に trial.log・runs/<run_id>.json・latest.json（社員番号・件数・状態だけ。画面写真は撮らない）",
+      "process": "~/git-repos/.jarvis_state/811/ に run.log（手の試運転は trial.log）・runs/<run_id>.json・latest.json（社員番号・件数・状態だけ。画面写真は撮らない）",
       "output": "記録ファイル",
       "screen": "なし（画面には出ない）",
       "report": "なし",
       "success": "3つとも書けた",
       "partial": "—",
-      "failure": "書けない → 終了コード1",
+      "failure": "書けない → 終了コード0以外（定時の失敗として残る）",
       "decision": "—",
-      "implementation": "試運転",
+      "implementation": "稼働",
       "confirmed": "未確認",
       "run_state": "テスト・dry-run 済",
-      "evidence": "~/git-repos/.jarvis_state/811/trial.log",
+      "evidence": "~/git-repos/.jarvis_state/811/run.log",
       "mark": "仮置き",
       "mark_reason": "FlowForge の『点検管理アプリへ登録』は表の追加が要るので作らず、814 と同じ置き場にした"
     },
@@ -241,14 +242,14 @@
       "source_id": "811-FF-node_create_issue",
       "number": 7,
       "lane": "sub_record_ticket",
-      "title": "食い違いの起票（今は件数の記録だけ）",
+      "title": "食い違いの起票（入れていない。件数の記録だけ）",
       "plain_title": "食い違いを課題として登録する",
       "actor": "プログラム",
       "runtime_ai": false,
       "executor": "scripts/jarvis_dashboard_acceptance_811.py（would_file に件数を残すだけ）",
       "trigger": "食い違いがある時",
       "input": "食い違いの一覧",
-      "process": "起票しない。起票するはずの件数だけ記録する",
+      "process": "起票しない（本番の範囲に入れていない）。起票するはずの件数だけ記録する",
       "output": "would_file の件数",
       "screen": "なし",
       "report": "なし",
@@ -268,17 +269,17 @@
       "source_id": "811-FF-end",
       "number": 8,
       "lane": "main",
-      "title": "結果の知らせ（今は送らない）",
+      "title": "結果の知らせ（入れていない）",
       "plain_title": "結果を Slack で知らせる",
       "actor": "プログラム",
       "runtime_ai": false,
       "executor": "scripts/jarvis_dashboard_acceptance_811.py（would_post を残し、画面には要約を出すだけ）",
       "trigger": "n07 の後",
       "input": "判定 ok／partial／failed",
-      "process": "試運転は送らない。出すはずだったかだけ記録する",
+      "process": "送らない（本番の範囲に入れていない）。出すはずだったかだけ記録する",
       "output": "端末の要約",
       "screen": "なし",
-      "report": "Slack #ops（登記の報告先）。試運転では送らない",
+      "report": "Slack #ops（登記の報告先）。今は送らない",
       "success": "—",
       "partial": "—",
       "failure": "—",
@@ -382,6 +383,13 @@
       "item": "フローの正",
       "decision": "flow.json（会話→PR）。FlowForge は読むだけの保管",
       "note": "松野さん決定"
+    },
+    {
+      "id": "K2",
+      "date": "2026-12-31",
+      "item": "本番の範囲",
+      "decision": "毎回の見張りと記録だけ。起票（n07）と Slack（n08）は Q1〜Q6 を1問ずつ決めるまで入れない",
+      "note": "松野さん決定"
     }
   ],
   "unconfirmed": [
@@ -414,7 +422,7 @@
         "C: 画面の変更が main に入った後だけ"
       ],
       "recommend": "B（Mac が止まっていても動き、AI の使用量はゼロ）",
-      "if_held": "今のまま（手で試運転するだけ。送らない・起票しない）",
+      "if_held": "毎回の見張りと記録だけ（送らない・起票しない）。時刻は仮置きの毎日17:45",
       "answer": "",
       "answer_text": "",
       "answered_by": "",
@@ -433,7 +441,7 @@
         "C: 数字は週1回、人が目で見る"
       ],
       "recommend": "A（B はログインと壊れやすい画面操作が増える）",
-      "if_held": "今のまま（手で試運転するだけ。送らない・起票しない）",
+      "if_held": "毎回の見張りと記録だけ（送らない・起票しない）。時刻は仮置きの毎日17:45",
       "answer": "",
       "answer_text": "",
       "answered_by": "",
@@ -452,7 +460,7 @@
         "C: 物件の画面も"
       ],
       "recommend": "A で始め、食い違いを見逃した画面が出たら足す",
-      "if_held": "今のまま（手で試運転するだけ。送らない・起票しない）",
+      "if_held": "毎回の見張りと記録だけ（送らない・起票しない）。時刻は仮置きの毎日17:45",
       "answer": "",
       "answer_text": "",
       "answered_by": "",
@@ -471,7 +479,7 @@
         "C: 出さず記録だけ"
       ],
       "recommend": "A（814 と同じ出し方）",
-      "if_held": "今のまま（手で試運転するだけ。送らない・起票しない）",
+      "if_held": "毎回の見張りと記録だけ（送らない・起票しない）。時刻は仮置きの毎日17:45",
       "answer": "",
       "answer_text": "",
       "answered_by": "",
@@ -490,7 +498,7 @@
         "C: 室の隊長に渡す"
       ],
       "recommend": "B で始める（件数が出てから起票を考える）",
-      "if_held": "今のまま（手で試運転するだけ。送らない・起票しない）",
+      "if_held": "毎回の見張りと記録だけ（送らない・起票しない）。時刻は仮置きの毎日17:45",
       "answer": "",
       "answer_text": "",
       "answered_by": "",
@@ -508,7 +516,7 @@
         "B: ポン隊長が仕分けて、仕様変更か分からない物だけ松野さん"
       ],
       "recommend": "B（手間が少ない）",
-      "if_held": "今のまま（手で試運転するだけ。送らない・起票しない）",
+      "if_held": "毎回の見張りと記録だけ（送らない・起票しない）。時刻は仮置きの毎日17:45",
       "answer": "",
       "answer_text": "",
       "answered_by": "",
@@ -530,7 +538,14 @@
       "decided_by": "シャア大佐（振り分け）",
       "why": "試運転 811-20261229T012406 で、上限で止まった配備を「待ち」と判定した",
       "by": "Claude"
+    },
+    {
+      "date": "2026-12-31",
+      "change": "運用へ。本番の回 run と定時（launchd・毎日17:45 仮置き）を追加。起票と Slack は入れない",
+      "decided_by": "松野さん",
+      "why": "試運転 811-20261230T152341／202345／20261231T012317 が ok（食い違い0・送信0）",
+      "by": "Claude"
     }
   ],
-  "employee_status": "候補"
+  "employee_status": "運用"
 }
