@@ -460,6 +460,7 @@ export default async function TriageLanePage({
                         返信下書き
                       </h3>
                       <DraftWorkbench
+                        key={focus.id}
                         id={focus.id}
                         path={viewPath}
                         subject={focus.subject}
@@ -485,6 +486,7 @@ export default async function TriageLanePage({
                         手動で返信下書きを書く（任意）
                       </summary>
                       <DraftWorkbench
+                        key={focus.id}
                         id={focus.id}
                         path={viewPath}
                         subject={focus.subject}
