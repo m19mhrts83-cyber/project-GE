@@ -15,7 +15,7 @@ import {
   zaimItem,
   type AllItem,
 } from "@/lib/allCore";
-import type { CleanupSnapshot } from "@/lib/cleanupBulk";
+import { loadCleanupSnapshot } from "@/lib/cleanupLoad";
 import type { Snapshot as WeekSnapshot } from "@/lib/weekPick";
 
 export const runtime = "nodejs";
@@ -50,9 +50,7 @@ export async function GET() {
       items.push(...(await loadDeskCards(sb, { limit: 60 })).map(mailItem));
     }),
     wrap("片付け", async () => {
-      const { data, error } = await sb.from("sync_meta").select("value").eq("key", "todoist_cleanup_snapshot").maybeSingle();
-      if (error) throw new Error(error.message);
-      const snap = data?.value ? (JSON.parse(String(data.value)) as CleanupSnapshot) : null;
+      const snap = await loadCleanupSnapshot(sb);
       items.push(...(snap?.cards || []).map((c) => cleanupItem(c, today, weights)));
     }),
     wrap("お題", async () => {

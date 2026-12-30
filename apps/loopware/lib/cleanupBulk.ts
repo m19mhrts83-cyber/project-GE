@@ -265,6 +265,31 @@ export function pendingLast(rows: DecisionRow[], doneIds: Set<string>): Map<stri
   return last;
 }
 
+/** 反映待ちの判断を材料に重ねる。札の件数と開いた先の件数は、必ずこれを通した後の cards を数える */
+export function applyPending(snap: CleanupSnapshot, rows: DecisionRow[], doneIds: Set<string>): CleanupSnapshot {
+  const pend = pendingLast(rows, doneIds);
+  return {
+    ...snap,
+    cards: (snap.cards || []).filter((c) => !pend.has(String(c.id))),
+    actions: mergeActions(snap.actions || [], rows, doneIds),
+  };
+}
+
+const BREAKDOWN_LABEL: [ReturnType<typeof groupOf>, string][] = [
+  ["recheck", "やる事の決め直し"],
+  ["318", "318の判断依頼"],
+  ["313", "313 週の整理"],
+  ["star", "スター付きメール由来"],
+];
+
+/**
+ * 内訳は、画面に出すカードを出どころ別に数える（足すと必ず全体の件数になる）。
+ * snapshot の total / from_318 / from_313 は使わない（AI側を外す前の数なので、引き算すると合わない）
+ */
+export function cleanupBreakdown(cards: Pick<CleanupCard, "origin">[]): { label: string; n: number }[] {
+  return BREAKDOWN_LABEL.map(([g, label]) => ({ label, n: cards.filter((c) => groupOf(c) === g).length })).filter((x) => x.n > 0);
+}
+
 export function mergeActions(base: ActionItem[], rows: DecisionRow[], doneIds: Set<string>): ActionItem[] {
   const pend = pendingLast(rows, doneIds);
   const byId = new Map(base.map((a) => [a.id, a]));

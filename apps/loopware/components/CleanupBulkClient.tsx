@@ -10,6 +10,7 @@ import {
   actLabel,
   groupOf,
   buildCleanupDecisions,
+  cleanupBreakdown,
   dueOfWhen,
   initialKeepAction,
   validKeepAction,
@@ -138,11 +139,7 @@ export default function CleanupBulkClient() {
       <div className="glass wk-head">
         <div>
           <div className="meta">
-            {[
-              snap.from_318 ? `318の判断依頼 ${snap.from_318} 件` : "",
-              snap.from_313 ? `313 週の整理 ${snap.from_313} 件` : "",
-              `スター付きメール由来 ${snap.total - (snap.from_318 || 0) - (snap.from_313 || 0)} 件`,
-            ].filter(Boolean).join("＋")}
+            全{cards.length}件＝{cleanupBreakdown(cards).map((x) => `${x.label} ${x.n} 件`).join("＋")}
           </div>
           <div className="wk-progress">
             <b>{decided}</b>
