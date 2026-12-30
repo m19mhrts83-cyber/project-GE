@@ -1,16 +1,56 @@
 #!/usr/bin/env python3
 """
-Jarvis: 夜間トリアージ用ダッシュボード
+Jarvis: 夜間トリアージ用ダッシュボード（Mac のローカル画面）
 
-  python scripts/jarvis_triage_dashboard.py --write
-  python scripts/jarvis_triage_dashboard.py --serve   # http://127.0.0.1:8765/
-  python scripts/jarvis_triage_dashboard.py --open
+何をする: 夜間トリアージのキュー（queue.json）と状況ウォッチを1枚の HTML にする。
+  --serve では 127.0.0.1 だけで待ち受け、「後で」「スキップ」「アーカイブ」・下書きエンジンの切替を受け付ける。
+  メールやチャットは送らない（送信の指示文をコピーするボタンだけ）。
+
+使い方（リポの直下で。Mac の Python は ~/selenium_env/venv/bin/python）:
+  python scripts/jarvis_triage_dashboard.py --check            # 設定の確認だけ（書き込み・通信・画面なし）
+  python scripts/jarvis_triage_dashboard.py --write            # HTML を作るだけ
+  python scripts/jarvis_triage_dashboard.py --serve            # http://127.0.0.1:8765/
+  python scripts/jarvis_triage_dashboard.py --serve --no-gui   # 同上。Terminal を開かない
+  python scripts/jarvis_triage_dashboard.py --open             # HTML を作ってブラウザで開く（引数なしも同じ）
+  --port N   待ち受けるポート ／ --lane 名前   最初に出すタブ（partner / openchat / general / situation）
+
+設定（どれも任意。環境変数 → .env.jarvis_private の順。名前の見本は config/personal.example.env）:
+  JARVIS_TRIAGE_DASHBOARD_PORT       ポート（無ければ 8765。--port があればそちら）。
+                                     常駐の launchd/triage_dashboard_runner.sh は --port 8765 を渡すので、変える時は runner も直す
+  JARVIS_TRIAGE_DASHBOARD_STATE_DIR  .jarvis_state の代わりに見る場所（試し・確認用）。夜間トリアージと状況ウォッチの本体は
+                                     リポの .jarvis_state に書くので、指定中は状況ウォッチの再集約・アーカイブをしない
+  JARVIS_PYTHON_MAC                  状況ウォッチを動かす Python（無ければ ~/selenium_env/venv/bin/python、それも無ければ今の Python）
+  JARVIS_CURSOR_AGENT_BIN            Cursor Agent CLI の場所（無ければ PATH と ~/.local/bin の agent / cursor-agent）
+  JARVIS_NIGHT_TRIAGE_NO_GUI=1       ブラウザ・Terminal を開かない（--no-gui と同じ。夜間トリアージと共用）
+  パートナーの原文を探す場所は、夜間トリアージの設定（YORITOORI_BASE_PATH・JARVIS_ONEDRIVE_ROOT）に従う。
+
+前提: scripts/jarvis_night_triage.py が作ったキュー。無ければ空の画面になる。
+
+出力（どれも .jarvis_state の下。取引先の本文が入るので公開の場所へ貼らない）:
+  night_triage/dashboard.html                 画面
+  night_triage/queue.json                     状態の変更・原文の補い
+  night_triage/config.json                    下書きエンジンの選択
+  situation_watch.json ほか                   状況ウォッチ（書くのは jarvis_situation_watch.py）
+  situation_watch_popup_dismiss.json          「今日は閉じる」の控え
+  night_triage/_agent_login.sh                Cursor Agent のログインを開く時だけ
+  終了コード: 0 済んだ・--check で不足なし／1 --check で不足あり／2 引数・ポートの誤り
+
+画面: Selenium は使っていない（selenium_env は Python 環境の名前）。--write・--serve・--check は画面もロック解除も要らない。
+  画面に頼るのは2か所だけで、--no-gui（か Mac 以外）ならどちらも飛ばす。
+  1. --open（引数なしも）でブラウザを開く所
+  2. 画面で Cursor Agent を選んだ時、未ログインなら Terminal で agent login を開く所。
+     ログインは人がブラウザで行うので自動にはしない。--no-gui では手順の案内だけを出す
+
+launchd（常駐）: launchd/install_triage_dashboard_launchd.sh → triage_dashboard_runner.sh → これ（--serve --port 8765）
+テスト: python3 -m unittest scripts/tests/test_jarvis_triage_dashboard.py（外部の通信・本物のキューなし）
 """
 from __future__ import annotations
 
 import argparse
 import html
 import json
+import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -22,19 +62,49 @@ from zoneinfo import ZoneInfo
 
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
-STATE_DIR = REPO / ".jarvis_state" / "night_triage"
-JARVIS_STATE = REPO / ".jarvis_state"
+if str(REPO / "scripts") not in sys.path:
+    sys.path.insert(0, str(REPO / "scripts"))
+
+from jarvis_personal_config import personal_value  # noqa: E402
+
+PORT_ENV = "JARVIS_TRIAGE_DASHBOARD_PORT"
+STATE_DIR_ENV = "JARVIS_TRIAGE_DASHBOARD_STATE_DIR"
+PYTHON_ENV = "JARVIS_PYTHON_MAC"
+CURSOR_AGENT_ENV = "JARVIS_CURSOR_AGENT_BIN"
+NO_GUI_ENV = "JARVIS_NIGHT_TRIAGE_NO_GUI"
+HOST = "127.0.0.1"  # 認証が無く本文も出すので、この Mac の中だけ。設定では変えない
+DEFAULT_PORT = 8765
+
+
+def _setting(key: str) -> str:
+    """環境変数 → .env.jarvis_private の順に読む。"""
+    try:
+        return personal_value(key).strip()
+    except ValueError:  # 設定ファイルの引用符が崩れている時は環境変数だけ見る
+        return (os.environ.get(key) or "").strip()
+
+
+def _path_setting(key: str, default: Path) -> Path:
+    v = _setting(key)
+    return Path(v).expanduser().absolute() if v else default
+
+
+DEFAULT_STATE = REPO / ".jarvis_state"
+JARVIS_STATE = _path_setting(STATE_DIR_ENV, DEFAULT_STATE)
+STATE_DIR = JARVIS_STATE / "night_triage"
 QUEUE_PATH = STATE_DIR / "queue.json"
 CONFIG_PATH = STATE_DIR / "config.json"
 HTML_PATH = STATE_DIR / "dashboard.html"
 WATCH_OUT = JARVIS_STATE / "situation_watch.json"
 WATCH_POPUP_DISMISS = JARVIS_STATE / "situation_watch_popup_dismiss.json"
 WATCH_SCRIPT = REPO / "scripts" / "jarvis_situation_watch.py"
-PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
+PY = _path_setting(PYTHON_ENV, Path.home() / "selenium_env" / "venv" / "bin" / "python")
 TRIAGE = REPO / "scripts" / "jarvis_night_triage.py"
 
 # --serve で生成した HTML だけ操作リンクを有効にする
 _SERVE_MODE = False
+# 画面と案内に出すポート（main が --port・設定から決める）
+_PORT = DEFAULT_PORT
 
 MAIL_LANES = ("partner", "openchat", "general")
 ALL_LANES = ("partner", "openchat", "general", "situation")
@@ -45,6 +115,30 @@ SIDEBAR_PLACEHOLDERS = (
     ("ai_raimo", "AI・Raimo", "Phase 2"),
     ("metrics", "数値", "Phase 2"),
 )
+
+
+def parse_port(raw: str) -> int:
+    port = int(raw)
+    if not 1 <= port <= 65535:
+        raise ValueError("port")
+    return port
+
+
+def gui_available() -> bool:
+    """ブラウザ・Terminal を開いてよいか（--no-gui／JARVIS_NIGHT_TRIAGE_NO_GUI=1 と Mac 以外では開かない）。"""
+    if _setting(NO_GUI_ENV).lower() in ("1", "true", "yes", "on"):
+        return False
+    return sys.platform == "darwin" and shutil.which("osascript") is not None
+
+
+def watch_script_usable() -> bool:
+    """状況ウォッチの本体はリポの .jarvis_state に書く。別の場所を見ている時は動かさない。"""
+    return JARVIS_STATE == DEFAULT_STATE
+
+
+def _js_arg(value: str) -> str:
+    """onclick 属性の中に置く JavaScript の文字列（引用符で属性が切れないようにする）。"""
+    return html.escape(json.dumps(value), quote=True)
 
 
 def load_queue() -> dict:
@@ -76,16 +170,17 @@ def save_config(cfg: dict) -> None:
 def refresh_situation_watch() -> dict:
     """集約スクリプトを実行して最新 JSON を返す。失敗時は既存ファイルまたは空。"""
     py = str(PY) if PY.is_file() else sys.executable
-    try:
-        subprocess.run(
-            [py, str(WATCH_SCRIPT)],
-            cwd=str(REPO),
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-    except Exception as e:
-        print(f"# situation watch refresh failed: {e}")
+    if watch_script_usable():
+        try:
+            subprocess.run(
+                [py, str(WATCH_SCRIPT)],
+                cwd=str(REPO),
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        except Exception as e:
+            print(f"# situation watch refresh failed: {e}")
     if WATCH_OUT.is_file():
         try:
             return json.loads(WATCH_OUT.read_text(encoding="utf-8"))
@@ -104,6 +199,9 @@ def load_situation_watch(*, refresh: bool = False) -> dict:
 
 
 def archive_watch_item(item_id: str, *, unarchive: bool = False) -> bool:
+    if not watch_script_usable():
+        print(f"# watch archive skipped: {STATE_DIR_ENV} 指定中")
+        return False
     py = str(PY) if PY.is_file() else sys.executable
     flag = "--unarchive" if unarchive else "--archive"
     try:
@@ -153,12 +251,14 @@ def set_engine(engine: str) -> bool:
 
 
 def _applescript_string(s: str) -> str:
-    """AppleScript 用に二重引用符で囲む（内部の \" は \"\"）。"""
-    return '"' + s.replace('"', '""') + '"'
+    """AppleScript 用に二重引用符で囲む（内部の \\ と \" は \\ を前に付ける）。"""
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def launch_agent_login_in_terminal() -> tuple[bool, str]:
     """未ログイン時に Terminal.app で agent login を起動。戻り値: (ok, message)"""
+    if not gui_available():
+        return False, "画面なし（no-gui）のため Terminal を開きません"
     exe = find_cursor_agent()
     if not exe:
         return False, "Cursor Agent CLI が見つかりません（~/.local/bin/agent）"
@@ -168,9 +268,9 @@ def launch_agent_login_in_terminal() -> tuple[bool, str]:
     sh_path = STATE_DIR / "_agent_login.sh"
     sh_body = f"""#!/bin/bash
 export PATH="$HOME/.local/bin:$PATH"
-cd "$HOME/git-repos" || true
+cd {shlex.quote(str(REPO))} || true
 echo "Cursor Agent ログインを開始します…"
-"{exe}" login
+{shlex.quote(exe)} login
 status=$?
 # このセッションの Terminal ウィンドウだけ閉じる
 tty_name="$(basename "$(tty 2>/dev/null)" 2>/dev/null || true)"
@@ -194,7 +294,7 @@ exit "$status"
 """
     sh_path.write_text(sh_body, encoding="utf-8")
     sh_path.chmod(0o755)
-    as_path = _applescript_string(str(sh_path))
+    as_path = _applescript_string(shlex.quote(str(sh_path)))
     script = (
         'tell application "Terminal"\n'
         "  activate\n"
@@ -243,6 +343,10 @@ def prefer_engine(_q: dict | None = None) -> str:
 
 
 def find_cursor_agent() -> str | None:
+    configured = _setting(CURSOR_AGENT_ENV)
+    if configured:
+        p = Path(configured).expanduser()
+        return str(p) if p.is_file() and os_access_x(p) else None
     for name in ("agent", "cursor-agent"):
         p = shutil.which(name)
         if p:
@@ -256,8 +360,6 @@ def find_cursor_agent() -> str | None:
 
 
 def os_access_x(p: Path) -> bool:
-    import os
-
     return os.access(p, os.X_OK)
 
 
@@ -476,7 +578,7 @@ def render_html(
                 f"<span>{html.escape(label)}</span>{b}{n}</a>"
             )
         return (
-            f'<a class="{cls}" href="#" onclick="showLane({json.dumps(href_lane)});return false;">'
+            f'<a class="{cls}" href="#" onclick="showLane({_js_arg(href_lane)});return false;">'
             f"<span>{html.escape(label)}</span>{b}{n}</a>"
         )
 
@@ -534,7 +636,7 @@ def render_html(
           <a class="{tab_general_cls}" href="#" onclick="showLane('general');return false;">それ以外 <span class="badge">{pending_general}</span></a>
           <a class="{tab_situation_cls}" href="#" onclick="showLane('situation');return false;">状況 <span class="badge">{watch_attn}</span></a>
         </nav>
-        <p class="sub">静的表示。操作は <a href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a>（常時起動）で。</p>
+        <p class="sub">静的表示。操作は <a href="http://{HOST}:{_PORT}/">http://{HOST}:{_PORT}/</a>（常時起動）で。</p>
         """
         engine_panel = f"""
         <div class="engine-panel static">
@@ -597,7 +699,7 @@ def render_html(
         if st == "pending" and serve:
             actions = f"""
             <div class="actions">
-              <button type="button" onclick="copyCmd({json.dumps(f'夜間下書き #{seq} を送って')})">送信指示をコピー</button>
+              <button type="button" onclick="copyCmd({_js_arg(f'夜間下書き #{seq} を送って')})">送信指示をコピー</button>
               <a class="btn" href="/api/status?id={iid}&status=snoozed&lane={lane}">後で</a>
               <a class="btn" href="/api/status?id={iid}&status=skipped&lane={lane}">スキップ</a>
             </div>
@@ -605,7 +707,7 @@ def render_html(
         elif st == "pending" and not serve:
             actions = f"""
             <div class="actions">
-              <button type="button" onclick="copyCmd({json.dumps(f'夜間下書き #{seq} を送って')})">送信指示をコピー</button>
+              <button type="button" onclick="copyCmd({_js_arg(f'夜間下書き #{seq} を送って')})">送信指示をコピー</button>
             </div>
             """
         channel = str(it.get("channel") or "Gmail").strip() or "Gmail"
@@ -676,7 +778,7 @@ def render_html(
         detail = html.escape(str(it.get("detail") or ""))
         src = html.escape(str(it.get("source") or ""))
         prompt = str(it.get("cursor_prompt") or "").strip()
-        prompt_js = json.dumps(prompt)
+        prompt_js = _js_arg(prompt)
         if serve:
             if archived_section:
                 actions = f"""
@@ -1100,7 +1202,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
 
-def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
+def serve(host: str = HOST, port: int = DEFAULT_PORT) -> None:
     global _SERVE_MODE
     _SERVE_MODE = True
     write_html(serve_mode=True, refresh_watch=True)
@@ -1114,22 +1216,79 @@ def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
         _SERVE_MODE = False
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--write", action="store_true")
-    ap.add_argument("--serve", action="store_true")
-    ap.add_argument("--open", action="store_true")
-    ap.add_argument("--port", type=int, default=8765)
+def open_in_browser(path: Path) -> bool:
+    if not gui_available():
+        print("# 画面なし（no-gui）のためブラウザは開きません")
+        return False
+    subprocess.run(["open", str(path)], check=False)
+    return True
+
+
+def check() -> int:
+    """設定の確認だけ。書き込み・通信・画面操作・Cursor へのログイン確認をしない。設定の値は表示しない。"""
+    bad = 0
+
+    def row(ok: bool, name: str, note: str = "") -> None:
+        nonlocal bad
+        bad += not ok
+        print(f"{'OK' if ok else 'NG'} {name}" + (f": {note}" if note else ""))
+
+    raw_port = _setting(PORT_ENV)
+    try:
+        parse_port(raw_port or str(DEFAULT_PORT))
+        row(True, "ポート", "設定あり" if raw_port else "既定")
+    except ValueError:
+        row(False, "ポート", f"{PORT_ENV} は 1〜65535 の整数にしてください")
+    if _setting(STATE_DIR_ENV):
+        row(JARVIS_STATE.is_dir(), "状態の置き場", f"{STATE_DIR_ENV} を指定中（状況ウォッチは再集約しない）")
+    for label, path in (("キュー", QUEUE_PATH), ("下書きエンジンの設定", CONFIG_PATH), ("状況ウォッチ", WATCH_OUT)):
+        if not path.is_file():
+            row(True, label, "まだ無い（空・既定として扱う）")
+            continue
+        try:
+            ok = isinstance(json.loads(path.read_text(encoding="utf-8")), dict)
+        except (OSError, ValueError):
+            ok = False
+        row(ok, label, "" if ok else "JSON として読めない")
+    python_ok = PY.is_file()
+    row(python_ok or not _setting(PYTHON_ENV), "Python", "" if python_ok else "指定の場所に無いので、今の Python を使う")
+    for script in (WATCH_SCRIPT, TRIAGE):
+        row(script.is_file(), script.name)
+    agent = find_cursor_agent()
+    row(bool(agent) or not _setting(CURSOR_AGENT_ENV), "Cursor Agent CLI（任意）", "" if agent else "見つからない")
+    print(f"-- 画面: {'使う' if gui_available() else '使わない（ブラウザ・Terminal を開かない）'}")
+    return 1 if bad else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    global _PORT
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--write", action="store_true", help="HTML を作るだけ")
+    ap.add_argument("--serve", action="store_true", help="ローカルで待ち受ける")
+    ap.add_argument("--open", action="store_true", help="HTML を作ってブラウザで開く")
+    ap.add_argument("--check", action="store_true", help="設定の確認だけ（書き込み・通信・画面なし）")
+    ap.add_argument("--no-gui", action="store_true", help=f"ブラウザ・Terminal を開かない（{NO_GUI_ENV}=1 と同じ）")
+    ap.add_argument("--port", type=int, help=f"待ち受けるポート（無ければ {PORT_ENV}、それも無ければ {DEFAULT_PORT}）")
     ap.add_argument("--lane", default="partner", choices=list(ALL_LANES))
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
+
+    if args.no_gui:
+        os.environ[NO_GUI_ENV] = "1"
+    if args.check:
+        return check()
+    try:
+        _PORT = parse_port(str(args.port) if args.port is not None else _setting(PORT_ENV) or str(DEFAULT_PORT))
+    except ValueError:
+        print(f"ポートは 1〜65535 の整数にしてください（--port か {PORT_ENV}）", file=sys.stderr)
+        return 2
 
     if args.serve:
-        serve(port=args.port)
+        serve(port=_PORT)
         return 0
 
     path = write_html(serve_mode=False, lane=args.lane, refresh_watch=True)
     if args.open or not args.write:
-        subprocess.run(["open", str(path)], check=False)
+        open_in_browser(path)
     return 0
 
 
