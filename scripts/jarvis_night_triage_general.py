@@ -208,7 +208,7 @@ def metadata_exclusion_reason(
         return "self"
     if is_partner_address(from_email, partner_emails, partner_domains):
         return "partner"
-    if NOISE_SUBJECT_RE.search(subject or ""):
+    if NOISE_SUBJECT_RE.search(subject or "") or is_navi_approval_notice(subject or ""):
         return "noise"
     if NOISE_FROM_RE.search(from_email) or NOISE_FROM_RE.search(from_raw or ""):
         if not is_noreply_urgent_notice(from_email, subject):
@@ -260,6 +260,7 @@ def classify_general_kind(
     return "mail" if looks_human_mail(from_email, subject, body) else "skim"
 
 
+from jarvis_mail_human import is_navi_approval_notice  # noqa: E402
 from jarvis_mail_account import detect_to_account  # noqa: E402  アイテム443: 宛先が m19m かの見分け
 
 

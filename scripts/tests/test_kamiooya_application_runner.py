@@ -53,8 +53,10 @@ class RunnerTests(unittest.TestCase):
         self.run = mock.Mock(side_effect=self.fake_command)
         self.notify = mock.Mock(return_value={"status": "sent", "ts": "123.456", "channel": "TEST"})
         self.network = mock.Mock(return_value=True)
+        self.handoff = mock.Mock()
         self.r = runner.Runner(Path(self.tmp.name), network=self.network, run=self.run,
-                               sleep=mock.Mock(), now=lambda: self.time, notify=self.notify)
+                               sleep=mock.Mock(), now=lambda: self.time, notify=self.notify,
+                               handoff=self.handoff)
         self.r.wt.mkdir(parents=True)
         (self.r.wt / ".git").touch()
 
@@ -229,6 +231,61 @@ class RunnerTests(unittest.TestCase):
         self.r.execute(force=True)
         self.assertEqual(self.notify.call_count, 2)
         self.assertNotIn("sync_alert", self.state())
+
+    # ---- 人の確認が要る承認待ちを 002 へ渡す ----
+
+    def pending(self, review=0, switch=0, unpaid=0, none=0, missing=0):
+        import kamiooya_application_auto_approve as aa
+        counts = {"approve": 0, "review_duplicate": review, "review_approved": 0, "switch_off": switch,
+                  "unpaid": unpaid, "none": none, "missing": missing}
+        done = {"approved": 0, "mail_failed": 0, "failed": 0, "skipped": 0}
+        self.output = "qa_application_entries を反映しました\n" + aa.summary_line("on", sum(counts.values()), 0, counts, done)
+        self.time += 3600
+        self.assertEqual(self.r.execute(force=True), 0)
+
+    def test_unpaid_only_is_not_handed_over(self):
+        self.pending(unpaid=4)
+        self.handoff.assert_not_called()
+
+    def test_review_is_handed_over_once_then_on_increase(self):
+        self.pending(none=1, unpaid=2)
+        self.pending(none=1)
+        self.assertEqual(self.handoff.call_count, 1)
+        self.assertIn("シートになし 1人", self.handoff.call_args.args[1])
+        self.pending(none=1, review=1)
+        self.assertEqual(self.handoff.call_count, 2)
+        self.pending(none=1)  # 減った時は渡さない
+        self.assertEqual(self.handoff.call_count, 2)
+        self.pending(none=1, review=1)  # また増えたら渡す
+        self.assertEqual(self.handoff.call_count, 3)
+
+    def test_review_left_for_three_days_is_reminded_and_cleared(self):
+        self.pending(missing=1)
+        self.time += runner.REVIEW_REMIND_SEC
+        self.pending(missing=1)
+        self.assertEqual(self.handoff.call_count, 2)
+        self.pending()
+        self.assertNotIn("review_handoff", self.state())
+
+    def test_handoff_failure_retries_next_time_without_failing_the_sync(self):
+        self.handoff.side_effect = RuntimeError("見本")
+        self.pending(switch=1)
+        self.assertNotIn("review_handoff", self.state())
+        self.assertEqual(self.state()["consecutive_failures"], 0)
+        self.handoff.side_effect = subprocess.TimeoutExpired("orca", 60)
+        self.pending(switch=1)
+        self.pending(switch=1)  # 結果不明の後は重ねて渡さない
+        self.assertEqual(self.handoff.call_count, 2)
+
+    def test_send_to_bot_goes_to_002_inside_orca_only(self):
+        import jarvis_mail_action_dio as dio
+        with mock.patch.object(dio, "find_orca", return_value="/fake/orca"), \
+                mock.patch.object(dio.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+            self.r.send_to_bot("件名", "本文")
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[:4], ["/fake/orca", "orchestration", "send", "--to"])
+        self.assertTrue(cmd[4].startswith("bot:002"))
+        self.assertEqual(cmd[cmd.index("--from") + 1], runner.REVIEW_SENDER)
 
 
 if __name__ == "__main__":
