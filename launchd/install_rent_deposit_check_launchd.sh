@@ -49,4 +49,4 @@ launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (毎月 ${DAYS[*]} 日 ${HOUR}:${MINUTE}) → ${PLIST}"
 echo "logs: ${LOG_DIR}/"
 echo "無効化: JARVIS_RENT_CHECK_DISABLE=1 / launchd/uninstall_rent_deposit_check_launchd.sh"
-bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "${REPO_DIR}/scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

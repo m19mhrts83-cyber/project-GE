@@ -37,4 +37,4 @@ launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (every 300s) → ${PLIST}"
 echo "stop all: JARVIS_COMMENT_DISPATCH_DISABLE=1"
 echo "stop failover only: JARVIS_COMMENT_DISPATCH_FAILOVER=0"
-bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "${REPO_DIR}/scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

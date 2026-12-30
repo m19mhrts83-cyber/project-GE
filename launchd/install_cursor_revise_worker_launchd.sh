@@ -49,4 +49,4 @@ echo "Schedule: every 45s (queued Cursor revise + card/watch ask from dashboard)
 echo "Logs: ${LOG_DIR}/cursor_revise.*.log"
 echo "Also runs: scripts/jarvis_card_cursor_ask_worker.py + jarvis_ops_fail_local_worker.py + jarvis_openchat_recover_worker.py"
 launchctl print "gui/${UID_VALUE}/${LABEL}" | /usr/bin/awk '/state =|last exit code|runs =/'
-bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "${REPO_DIR}/scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

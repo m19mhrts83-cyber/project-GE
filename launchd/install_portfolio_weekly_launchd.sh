@@ -47,4 +47,4 @@ launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (daily 09:10 + RunAtLoad) → ${PLIST}"
 echo "logs: ${LOG_DIR}/"
 echo "週次スクリプト自体が ISO 週の成功済みなら起動時はスキップします"
-bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "${REPO_DIR}/scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

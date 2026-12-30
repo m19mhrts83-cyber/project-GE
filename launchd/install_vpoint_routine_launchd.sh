@@ -53,4 +53,4 @@ echo "logs: ${LOG_DIR}/"
 echo "手動: ${REPO_DIR}/scripts/jarvis_vpoint_routine.py --apply --push"
 echo "窓外で付与も: … --force-window-c --apply --push"
 echo "無効化: JARVIS_VPOINT_ROUTINE_DISABLE=1 または vpoint_monthly.json disabled"
-bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "${REPO_DIR}/scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

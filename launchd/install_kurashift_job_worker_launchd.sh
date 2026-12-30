@@ -42,4 +42,4 @@ launchctl kickstart -k "gui/$(id -u)/${LABEL}" 2>/dev/null || true
 echo "installed ${LABEL} (KeepAlive watch) → ${PLIST}"
 echo "logs: ${LOG_DIR}/watch.*.log"
 echo "heartbeat: ${REPO_DIR}/.jarvis_state/kurashift_job_watch.json"
-bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "${REPO_DIR}/scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

@@ -63,4 +63,4 @@ launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (weekday=${WEEKDAY} ${HOUR}:${MINUTE}) → ${PLIST}"
 echo "状態: ~/.local/share/jarvis/openchat-ops/thread_rotation_health.json"
 echo "manual: launchctl kickstart gui/$(id -u)/${LABEL}"
-bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "${REPO_DIR}/scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

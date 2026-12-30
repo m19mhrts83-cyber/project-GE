@@ -55,4 +55,4 @@ launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL}（毎朝 6:00 JST ＋ 起動時。その日成功済みならスキップ）→ ${PLIST}"
 echo "worktree: ${WT}"
 echo "logs: ${LOG_DIR}/sync.log"
-bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "$(dirname "$0")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
