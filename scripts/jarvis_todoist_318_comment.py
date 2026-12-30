@@ -27,6 +27,7 @@ from datetime import datetime
 from typing import Any, Callable, Protocol
 
 PREFIX = "【318】"
+ANSWER_PREFIX = "【本人回答】"  # 本人の答えの記録（残す・言葉の返事）。317 は人のコメントに数えない
 ID_LABEL = "処理ID: "
 POST_CAP = 25  # 1 回に書くコメントの上限（処理 15 件＋古い物・済みらしい分）
 MAX_ATTEMPTS = 3
@@ -50,8 +51,8 @@ class TodoistCommentWriter:
         self.calls = 0
 
     def post_comment(self, task_id: str, content: str) -> Any:
-        if not str(content).lstrip().startswith(PREFIX):
-            raise ValueError("【318】で始まらないコメントは書かない")
+        if not str(content).lstrip().startswith((PREFIX, ANSWER_PREFIX)):
+            raise ValueError("【318】・【本人回答】で始まらないコメントは書かない")
         self.calls += 1
         body = json.dumps({"task_id": str(task_id), "content": content}).encode("utf-8")
         req = urllib.request.Request(

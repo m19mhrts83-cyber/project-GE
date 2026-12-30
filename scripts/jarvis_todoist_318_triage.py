@@ -59,6 +59,7 @@ import jarvis_todoist_318_comment as cm  # noqa: E402  （Phase 3 準備: 【318
 import jarvis_todoist_morning_slot as ms  # noqa: E402  （Phase 3 準備: 10:30 の朝枠を 313 0.5 と取り合わない）
 import jarvis_todoist_318_work as wk  # noqa: E402  （①自律実行 2-1・2-2。--execute-auto の時だけ）
 import jarvis_todoist_318_done as dn  # noqa: E402  （済み検出: 根拠つきの「済みらしい」印と大佐向けの一覧）
+import jarvis_todoist_318_ask_once as ao  # noqa: E402
 import jarvis_todoist_318_watch_ask as wa  # noqa: E402  （答え待ちを1日3件ずつ番号選択 DM で聞く・読み戻しの直し）
 import jarvis_todoist_318_slot as sl  # noqa: E402  （「同時3件」の枠の判定・枠の外の知らせ）
 from jarvis_todoist_mark import AI_MARK, REQUESTED_MARK, strip_mark  # noqa: E402
@@ -82,7 +83,7 @@ DEADLINE_SOON_DAYS = 3
 OWN_COMMENT_PREFIX = "【318】"  # 自分のコメントは変化に数えない（Phase 3 の循環防止）
 # 317 の受領の返し（元のコメントを引用するだけで新しい情報が無い）も変化に数えない。
 # これを数えると、コメントが付くたびに 317 の返しでもう一度「変化あり」になる（2026-11-23 実データで確認）
-ACK_COMMENT_PREFIXES = ("【AIチーム】見たよ", "【完了】本人回答")  # 後ろは閉じる前の記録（reflect が書く）
+ACK_COMMENT_PREFIXES = ("【AIチーム】見たよ", "【完了】本人回答", "【本人回答】")  # 後ろ2つは本人の答えの記録（reflect と 318 が書く）
 WINDOW_313 = ((10, 15), (11, 30))  # 313 0.5（毎朝 10:30 ごろ）と重ねない時間帯
 API_BASE = "https://api.todoist.com/api/v1"
 
@@ -1706,6 +1707,8 @@ def _watch_deps(cfg: dict[str, Any], opts: RunOptions, env: dict[str, str], read
     except Exception:  # noqa: BLE001
         deps.projects = {}
     deps.sign = lambda *a: "https://example.invalid/下見（送る時に署名）"  # 下見のカード用
+    # 聞く前の確認（【質問予定】）は下見でも読む
+    deps.task_comments = lambda tid: paginate(reader, f"/comments?task_id={urllib.parse.quote(tid)}", limit=100)
     if not live:
         return deps
     import jarvis_todoist_313_weekly as w313  # noqa: PLC0415
@@ -1722,7 +1725,7 @@ def _watch_deps(cfg: dict[str, Any], opts: RunOptions, env: dict[str, str], read
             errors.append({"where": "watch_picks", "error": f"答えの表に届かない（{e}）"})
     tok = (env.get("TODOIST_API_TOKEN_OWNER") or "").strip()
     deps.comment = cm.TodoistCommentWriter(tok).post_comment
-    deps.task_comments = lambda tid: paginate(reader, f"/comments?task_id={urllib.parse.quote(tid)}", limit=100)
+    deps.ledger_lookup = ao.ask_ledger_lookup
     gh = w313._github_token()
     deps.resolve_links = lambda keys: w313.resolve_links(keys, gh_token=gh, fetch_task=lambda k: reader.get(f"/tasks/{urllib.parse.quote(k)}"))
     try:
@@ -1789,6 +1792,7 @@ def _run_watch_ask(
     state_path = paths.root / wa.STATE_NAME
     state = wa.load_state(state_path)
     if live:
+        wa.retry_answer_comments(deps, hist_tasks, res)
         if wa.ingest(cfg, deps, hist_tasks, state, started, run["run_id"], res):
             state["paused_on"] = wa.pause_new_dm(cfg, hist_tasks, active_by_id, started, res, state.get("paused_on", ""))
             res["held"] = wa.hold_stale(cfg, hist_tasks, started)
@@ -1822,9 +1826,12 @@ def _run_watch_orca_bot(
             res["errors"].append({"where": "watch_sent", "error": f"送った印が読めない（{type(e).__name__}）"})
         if sent is not None:
             wa.reconcile_sent(cfg, hist_tasks, sent, started, res)
+        wa.retry_answer_comments(deps, hist_tasks, res)
         if wa.ingest_picks(cfg, deps, hist_tasks, started, run["run_id"], res) and sent is not None:
-            previous = wa.read_json(outbox_path, {}).get("paused_on", "")
-            wa.pause_new_dm(cfg, hist_tasks, active_by_id, started, res, previous)
+            wa.ingest_words(cfg, deps, hist_tasks, sent, started, run["run_id"], res)
+            before = wa.read_json(outbox_path, {})
+            res["sent_skips"] = wa.count_send_skips(before, sent)
+            wa.pause_new_dm(cfg, hist_tasks, active_by_id, started, res, before.get("paused_on", ""))
             res["held"] = wa.hold_stale(cfg, hist_tasks, started)
             res["reasked"] = wa.reask_stale_links(cfg, hist_tasks, started)  # 週次へ回した問いは再DMしない
     chosen = wa.choose(cfg, deps, hist_tasks, active_by_id, asked, started, res, live=live, eligible=slot_ids)

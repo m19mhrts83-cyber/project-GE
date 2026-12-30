@@ -8,6 +8,8 @@
        check   … 未送信の問いがあるか、返信の確認が前回から reply_check_min_hours 以上あいていれば exit 0。
                  どちらも無ければ exit 1（AI を起こさない。10分おきに毎回起きて週100回になっていた・2026-12-26 314）
        send    … 1件ずつ `orca slack post user:<松野さん> --card-file …` で送り、watch_sent.json に印を付ける
+                送る直前に聞く前の確認（jarvis_todoist_318_ask_once: ほかの担当の【質問予定】・質問台帳）を通し、
+                自分の【質問予定】を Todoist にコメントしてから送る（書けなければ送らない）
        replies … 送った問いのスレッドを `orca slack read <ref>` で読み、番号・言葉の返事（Watch の声も）を
                  ボタンと同じ表 watch_ask_picks に入れる（送信見送り中・週次移行後も、未回答の問いを読む）
        answer  … 1件を手で入れる（返事で起こされた時など）: ボタンと同じ表 watch_ask_picks に入れる
@@ -37,6 +39,8 @@ from typing import Any, Callable
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import jarvis_todoist_318_ask_once as ao  # noqa: E402
+import jarvis_todoist_318_comment as cm  # noqa: E402
 import jarvis_todoist_318_slot as sl  # noqa: E402
 import jarvis_todoist_318_watch_ask as wa  # noqa: E402
 
@@ -62,7 +66,7 @@ def unsent(outbox: dict[str, Any], sent: dict[str, Any], now: datetime, within_h
     out = []
     for it in outbox.get("items") or []:
         aid = str(it.get("ask_id") or "")
-        if not aid or aid in sent or it.get("skipped_out_of_slot"):
+        if not aid or aid in sent or it.get("skipped_out_of_slot") or it.get("skipped_ask"):
             continue
         try:
             at = datetime.fromisoformat(str(it.get("created_at")))
@@ -203,11 +207,19 @@ def cmd_send(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int
              read_place: Callable[[str], tuple[int, str]] = orca_read_place,
              sleep: Callable[[float], None] = time.sleep,
              eligible: Callable[[str], bool] | None = None,
-             post_text: Callable[[str, str], tuple[int, str]] | None = None) -> int:
+             post_text: Callable[[str, str], tuple[int, str]] | None = None,
+             comments: Callable[[str], list[dict[str, Any]]] | None = None,
+             comment: Callable[[str, str], Any] | None = None,
+             lookup: Callable[..., dict[str, Any]] | None = None) -> int:
     now = now or _now()
     eligible, post_text = eligible or sl.task_eligible, post_text or orca_post_text
+    token = (os.environ.get("TODOIST_API_TOKEN_OWNER") or "").strip()
+    comments = comments or (lambda tid: ao.read_comments(token, tid))
+    comment = comment or cm.TodoistCommentWriter(token).post_comment
+    lookup = lookup or ao.ask_ledger_lookup
     notice_rc = send_notice(state_dir, post_text=post_text, now=now, dry=dry)  # DM の見送り・停止に関係なく送る
-    rc = _send_asks(state_dir, post=post, now=now, dry=dry, read_place=read_place, sleep=sleep, eligible=eligible)
+    rc = _send_asks(state_dir, post=post, now=now, dry=dry, read_place=read_place, sleep=sleep, eligible=eligible,
+                    comments=comments, comment=comment, lookup=lookup)
     return rc or notice_rc
 
 
@@ -221,7 +233,8 @@ def _write_outbox(state_dir: Path, outbox: dict[str, Any]) -> None:
 
 def _send_asks(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[int, str]], now: datetime, dry: bool,
                read_place: Callable[[str], tuple[int, str]], sleep: Callable[[float], None],
-               eligible: Callable[[str], bool]) -> int:
+               eligible: Callable[[str], bool], comments: Callable[[str], list[dict[str, Any]]],
+               comment: Callable[[str, str], Any], lookup: Callable[..., dict[str, Any]]) -> int:
     cfg = wa.load_config()
     outbox, sent = _load(state_dir)
     if not cfg["enabled"]:
@@ -238,14 +251,30 @@ def _send_asks(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[i
     if not todo:
         print("送る問いはありません")
         return 0
-    n = skipped = 0
+    try:
+        ask_cfg = sl.load_slot()["ask_once"]
+    except sl.SlotConfigError as e:
+        print(f"{e}。送りません", file=sys.stderr)
+        return 1
+    n = skipped = declined = 0
+    not_asked: dict[str, int] = {}
     failed = False
+
+    def held(it: dict[str, Any], why: str) -> None:  # 今は送らない。次の回にまた確かめる
+        nonlocal failed
+        failed = True
+        not_asked[why] = not_asked.get(why, 0) + 1
+        it["send_blocked"] = why
+        _write_outbox(state_dir, outbox)
+
     for it in todo:
+        tid = str(it.get("task_id") or "")
         if dry:
-            print(f"下見: {it['label']} {it['card']['title']}")
+            v = ao.gate(tid, read=comments, now=now, cfg=ask_cfg, lookup=None)  # 読むだけ。台帳は引かない（照会の記録が残るため）
+            print(f"下見: {it['label']} {it['card']['title']}" + ("" if v["ask"] else f"（聞かない: {ao.WHY[v['why']]}）"))
             continue
         try:
-            ok = eligible(str(it.get("task_id") or ""))
+            ok = eligible(tid)
         except Exception as e:  # noqa: BLE001
             print(f"Todoist で枠の中か確かめられません（{it['label']}・{type(e).__name__}）。送りません", file=sys.stderr)
             failed = True
@@ -255,6 +284,29 @@ def _send_asks(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[i
             _write_outbox(state_dir, outbox)
             skipped += 1
             continue
+        v = ao.gate(tid, read=comments, now=now, cfg=ask_cfg, lookup=lookup)
+        if v["ledger"] in ("no_key", "unreadable"):
+            it["ledger_note"] = v["ledger"]
+        if v["why"] == "unreadable":
+            print(f"コメントが読めません（{it['label']}）。次の回にまた確かめます", file=sys.stderr)
+            held(it, "unreadable")
+            continue
+        if not v["ask"]:  # ほかの担当が聞く・台帳が待つ／前の答え。翌朝の 318 が戻して確かめ直す
+            it["skipped_ask"] = {"why": v["why"], "at": now.isoformat(timespec="seconds")}
+            it.pop("send_blocked", None)
+            _write_outbox(state_dir, outbox)
+            not_asked[v["why"]] = not_asked.get(v["why"], 0) + 1
+            declined += 1
+            continue
+        if not v["own_plan"]:  # 先に自分の【質問予定】を書く。送り直しの回はもう書いてあるので重ねない
+            try:
+                comment(tid, ao.plan_comment(str(it["ask_id"]), now))
+            except Exception as e:  # noqa: BLE001
+                print(f"質問予定を書けません（{it['label']}・{type(e).__name__}）。送りません", file=sys.stderr)
+                held(it, "plan_write")
+                continue
+        if it.pop("send_blocked", None):
+            _write_outbox(state_dir, outbox)
         card = reply_card(it["card"])
         rc, ref = post(str(it.get("to") or f"user:{cfg['dm_user']}"), card)
         if rc != 0:
@@ -272,8 +324,9 @@ def _send_asks(state_dir: Path, *, post: Callable[[str, dict[str, Any]], tuple[i
             wa_write(state_dir, sent)
     left = sum(QUEUED_MARK in str((m or {}).get("ref") or "") for m in sent.values())
     print(f"318 答え待ちDM 送った {n}／{len(todo)}件" + (f"（枠の外で送らない {skipped}件）" if skipped else "")
+          + (("（聞かなかった " + "・".join(f"{ao.WHY[k]}{v}件" for k, v in not_asked.items()) + "）") if not_asked else "")
           + (f"（ref が仮のまま {left}件・次の replies で直す）" if left else ""))
-    return 0 if dry or (not failed and n + skipped == len(todo)) else 1
+    return 0 if dry or (not failed and n + skipped + declined == len(todo)) else 1
 
 
 def wa_write(state_dir: Path, sent: dict[str, Any]) -> None:
@@ -393,11 +446,14 @@ def cmd_replies(state_dir: Path, *, read: Callable[[str], tuple[int, str]] = orc
         if rc != 0:
             print(f"読めませんでした（{mark.get('task_label')}・{text}）", file=sys.stderr)
             continue
+        words = ""
         for body in owner_replies(text):
             p = wa.parse_reply(body, cfg, [])
             o = wa.option_of(cfg, p["no"])
             if o is None:
-                free += 1 if p["free"] else 0
+                if p["free"]:
+                    free += 1
+                    words = body
                 continue
             res = insert({"ask_id": aid, "bot": cfg["bot_code"], "item": str(cfg["item_no"]), "choice": o["no"],
                           "choice_label": o["label"], "picked_at": now.isoformat(timespec="seconds")})
@@ -405,8 +461,13 @@ def cmd_replies(state_dir: Path, *, read: Callable[[str], tuple[int, str]] = orc
             wa_write(state_dir, sent)
             got += 1
             break
+        else:  # 番号の答えが無い。言葉は翌朝の 318 がタスクに「【本人回答】」で残す（後から番号が来ればそちらが先）
+            text200 = wa.redact(words, 200)
+            if words and (mark.get("words") or {}).get("text") != text200:
+                mark["words"] = {"text": text200, "at": now.isoformat(timespec="seconds")}
+                wa_write(state_dir, sent)
     mark_replies_checked(state_dir, now)
-    print(f"318 答え待ちDM 返事の取り込み {got}件" + (f"（番号の分からない返事 {free}件・番号か言葉で）" if free else ""))
+    print(f"318 答え待ちDM 返事の取り込み {got}件" + (f"（番号にならない言葉の返事 {free}件・翌朝の318がタスクに残す）" if free else ""))
     return 0
 
 

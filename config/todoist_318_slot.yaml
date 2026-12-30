@@ -28,3 +28,13 @@ notice:
   deadline_within_days: 3  # 【差し替え】締切（deadline）が今日から何日先まで（超過は含む）
   recurring_within_days: 3  # 【差し替え】繰り返しの次の期日が何日先まで
   recurring_repeat_days: 7  # 【差し替え】繰り返しは同じタスクにつき何日に1回まで
+
+# 同じことを重ねて聞かないための確認（DM で聞く前・送る直前。scripts/jarvis_todoist_318_ask_once.py）
+ask_once:
+  # ほかの担当の【質問予定】は、本人の答えが後に無く、付いてから何日以内なら生きていると見るか
+  question_plan_days: 7  # 【差し替え】
+  # 質問台帳（docs/AIエージェントチーム/80_…）。タスクに「質問台帳の鍵: テーマ/対象/型」がある時だけ照会する（担当・送信権は取らない）
+  ledger:
+    enabled: true  # 【差し替え】
+    live: false  # 【差し替え】台帳は試しの段階。大佐が本番の運用に入れたら true
+    agent: captain_300  # 【差し替え】台帳に残る呼び手の名前（DM を送るのはラス隊長）

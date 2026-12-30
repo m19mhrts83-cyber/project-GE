@@ -16,6 +16,8 @@ sys.path.insert(0, str(REPO / "scripts" / "tests"))
 
 import jarvis_todoist_313_weekly as w313  # noqa: E402
 import jarvis_todoist_318_handoff as ho  # noqa: E402
+import jarvis_todoist_318_ask_once as ao
+import jarvis_todoist_318_comment as cm
 import jarvis_todoist_318_slot as sl  # noqa: E402
 import jarvis_todoist_318_triage as tr  # noqa: E402
 import jarvis_todoist_318_watch_ask as wa  # noqa: E402
@@ -203,8 +205,9 @@ class FlowBase(unittest.TestCase):
         self.dm = FakeDM()
         self.comments: list[tuple[str, str]] = []
         self.closed: list[str] = []
+        self.seeded: dict[str, list[dict]] = {}  # もう付いているコメント（task_id → 一覧）
         self.deps = wa.Deps(dm=self.dm, sb=self.sb, comment=lambda tid, c: self.comments.append((tid, c)),
-                            projects={"p1": "家族"})
+                            task_comments=self.read_comments, projects={"p1": "家族"})
         self.posts: list[tuple[str, str]] = []
         # この組のテストは slack_api の道（直接送って DM の返事を読む）。orca_bot の道は OrcaBotTest
         self.cfg_path = self.state / "watch_slack_api.yaml"
@@ -212,6 +215,13 @@ class FlowBase(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def read_comments(self, tid):  # 前からある物と、この回までに書いた物
+        return self.seeded.get(tid, []) + [{"content": c, "posted_at": NOW.isoformat()} for t, c in self.comments if t == tid]
+
+    def answers(self):
+        """書いたコメントから、DM の前の【質問予定】を除いた物。"""
+        return [(t, c) for t, c in self.comments if not c.startswith("【318】【質問予定】")]
 
     def run_once(self, tasks, *, now=NOW, dry=False, **kw):
         kw.setdefault("sb", self.sb)
@@ -278,8 +288,8 @@ class FlowTest(FlowBase):
         self.assertEqual(ha[tid_a]["queue_state"], "answered")
         self.assertEqual(ha[tid_b]["recheck_on"], (TODAY + timedelta(days=15)).isoformat())
         # 済みは閉じる側（reflect）が【完了】の1行を書くので、318 は「残す」の答えだけコメントする
-        self.assertEqual([t for t, _ in self.comments], [tid_b])
-        self.assertTrue(self.comments[0][1].startswith("【318】本人の答え"))
+        self.assertEqual([t for t, _ in self.answers()], [tid_b])
+        self.assertRegex(self.answers()[0][1], r"\A【本人回答】（残す）・2026-11-24 14:00 JST・参照 \S+\Z")
         acks = [p["text"] for p in self.dm.posts if p["thread_ts"]]
         self.assertIn("受けました：1 済み/閉じる で進めます".replace(" で", "で"), acks)
         # 同じ返事は二度取り込まない
@@ -334,7 +344,8 @@ class FlowTest(FlowBase):
         run = self.run_once(ts, now=NOW + timedelta(days=1))
         self.assertEqual(run["watch_ask"]["free"], 1)
         self.assertEqual(self.sb.inserted, [])
-        self.assertIn("自由回答", self.comments[0][1])
+        self.assertIn("【本人回答】（言葉の返事: 来週の会議で決める）・", self.answers()[0][1])
+        self.assertEqual(len(self.answers()), 1)
         self.assertEqual(self.hist()["t0"]["queue_state"], "answered_free")
 
     def test_missing_scope_does_not_send(self):
@@ -380,8 +391,8 @@ class FlowTest(FlowBase):
     def test_strong_done_gets_done_wait_comment_and_is_not_closed(self):
         run = self.run_once(self.strong_done_tasks())
         self.assertEqual(self.closed, [])
-        self.assertEqual([t for t, _ in self.comments], ["t0"])
-        body = self.comments[0][1]
+        self.assertEqual([t for t, _ in self.answers()], ["t0"])
+        body = self.answers()[0][1]
         self.assertTrue(body.startswith("【318】【完了確認待ち】"), body)
         self.assertIn("https://github.com/o/r/pull/9", body)
         self.assertEqual(run["counts"]["watch_closed"], 0)
@@ -395,7 +406,7 @@ class FlowTest(FlowBase):
         ts = self.strong_done_tasks(comments=[mark])
         ts[0]["content"] = "鍵の置き場を作り直す"  # 中身が変わって ② に戻っても
         self.run_once(ts)
-        self.assertEqual(self.comments, [])
+        self.assertEqual(self.answers(), [])
         self.assertEqual(self.hist()["t0"]["queue_state"], "done_wait")
 
     def test_strong_done_is_closed_when_auto_close_is_on(self):
@@ -456,9 +467,14 @@ class OrcaBotTest(FlowBase):
         self.deps.sign = lambda aid, bot, item, c, label: f"https://dash.example/api/g/wa/{aid}?b={bot}&i={item}&c={c}&s=x"
         self.deps.new_ask_id = new_id
         self.sent_posts: list[tuple[str, dict]] = []
-        p = mock.patch.object(sl, "task_eligible", lambda tid: True)  # 送る直前の Todoist の読取は差し替える
-        p.start()
-        self.addCleanup(p.stop)
+        # 送る直前の Todoist の読取と書き込み・台帳は差し替える
+        for target, name, fake in ((sl, "task_eligible", lambda tid: True),
+                                   (ao, "read_comments", lambda _token, tid: self.read_comments(tid)),
+                                   (cm.TodoistCommentWriter, "post_comment", lambda _w, tid, c: self.comments.append((tid, c))),
+                                   (ao, "ask_ledger_lookup", lambda *a: self.fail("鍵の無いタスクで台帳を引かない"))):
+            p = mock.patch.object(target, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
 
     def cfg_with(self, *, links_valid_from: str, per_day: int = 3) -> Path:
         import re
@@ -534,7 +550,8 @@ class OrcaBotTest(FlowBase):
         self.assertEqual(self.picks.marked["wa-ffffffffffffffff"], "318: 問いが見つからない")
         h = self.hist()
         self.assertEqual(h[items[2]["task_id"]]["watch_ask"]["state"], "asked")  # 送った印 → asked
-        self.assertEqual([t for t, _ in self.comments], [b["task_id"]])
+        self.assertEqual([t for t, _ in self.answers()], [b["task_id"]])
+        self.assertRegex(self.answers()[0][1], rf"\A【本人回答】（残す）・[\d\- :]+ JST・参照 {b['ask_id']} slack:\S+\Z")
         # 翌日の問いは残り1件だけ
         self.assertEqual(len(self.outbox()["items"]), 1)
 
