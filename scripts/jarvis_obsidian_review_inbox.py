@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -130,6 +131,72 @@ def daily_note_contents(review_id: str, review_date: str, raw_log: str, tactical
     # Preserve each submitted body, including its trailing whitespace.
     return (f"---\n{yaml}\n---\n\n# {review_date}\n\n## 生ログ\n\n"
             + raw_log + "\n\n## 戦術レビュー\n\n" + tactical + "\n")
+
+
+def short_id(review_id: str) -> str:
+    """Log label. Ids made in a row can share the first 8 characters, so the tail is shown too."""
+    return f"{review_id[:8]}..{review_id[-4:]}"
+
+
+def receipt_of(raw_log: str, tactical: str) -> str:
+    """Same hash as receiptOf() in apps/jarvis-dashboard/lib/obsidianReviewStatus.ts."""
+    return hashlib.sha256(f"{raw_log}\0{tactical}".encode("utf-8")).hexdigest()
+
+
+def readback_sha256(path: Path, raw_chars: int) -> str | None:
+    """Hash of the two bodies as they are on disk now. None when the note layout is not ours.
+
+    raw_chars (from intake) splits the bodies, so headings inside them do not matter.
+    """
+    text = path.read_bytes().decode("utf-8")
+    start, middle = "\n\n## 生ログ\n\n", "\n\n## 戦術レビュー\n\n"
+    at = text.find(start)
+    if at < 0:
+        return None
+    raw_from = at + len(start)
+    raw_to = raw_from + raw_chars
+    if text[raw_to:raw_to + len(middle)] != middle or not text.endswith("\n"):
+        return None
+    return receipt_of(text[raw_from:raw_to], text[raw_to + len(middle):-1])
+
+
+def save_error_code(exc: Exception) -> str:
+    text = str(exc)
+    if "different note" in text:
+        return "different_note_exists"
+    return "readback_mismatch" if "readback" in text else "save_failed"
+
+
+def notes_on_drive(paths: list[str]) -> set[str]:
+    """Vault paths whose Drive copy has the same md5 as the Mac note (read-only check)."""
+    if not paths:
+        return set()
+    try:
+        done = subprocess.run([sys.executable, str(OGD_RETAG), "--dry-run", *paths], capture_output=True,
+                              text=True, timeout=120, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    return {line[2:].strip() for line in done.stdout.splitlines() if line.startswith("ok ")} & set(paths)
+
+
+def report_drive(api: str, key: str, waiting: dict[str, list[str]], attempts: int = 3) -> None:
+    """Tell the cloud which saved reviews are on Drive. Unconfirmed ones are checked again next poll."""
+    left = {rid: paths for rid, paths in waiting.items() if paths}
+    for attempt in range(attempts):
+        found = notes_on_drive(sorted({p for paths in left.values() for p in paths}))
+        for rid in [r for r, paths in left.items() if set(paths) <= found]:
+            try:
+                api_request(f"{api}/api/obsidian-review/inbox", key, method="POST",
+                            payload={"review_id": rid, "drive_ok": True})
+                print(f"Drive verified {short_id(rid)}")
+            except InboxError as exc:
+                print(f"Drive report failed {short_id(rid)}: {exc}", file=sys.stderr)
+            del left[rid]
+        if not left or attempt == attempts - 1:
+            break
+        time.sleep(3)
+    for rid in left:
+        print(f"Drive not verified yet {short_id(rid)}")
 
 
 def write_review(item: dict, allow_second_note: bool = False) -> list[str]:
@@ -280,6 +347,11 @@ def main() -> int:
         print(f"warning: {expired_count} pending review(s) expired before Mac delivery", file=sys.stderr)
     failed = False
     saved_any = False
+    drive_waiting = {
+        str(row["review_id"]): [p for p in row.get("saved_paths") or [] if isinstance(p, str)]
+        for row in result.get("drive_pending") or [] if isinstance(row, dict) and row.get("review_id")
+    }
+    just_saved: set[str] = set()
     for item in items:
         review_id = str(item.get("review_id") or "") if isinstance(item, dict) else "unknown"
         if args.reads_only:
@@ -296,20 +368,34 @@ def main() -> int:
                 print(f"pending {review_id[:8]} {item.get('review_date')}")
                 continue
             paths = write_review(item, allow_second_note=str(item.get("review_date") or "") in second_note_dates)
+            readback = readback_sha256(VAULT.expanduser().resolve() / paths[0], len(item["raw_log"]))
+            if readback != receipt_of(item["raw_log"], item["tactical_review"]):
+                raise InboxError("readback does not match the received review")
             api_request(
                 f"{api}/api/obsidian-review/inbox",
                 key,
                 method="POST",
-                payload={"review_id": review_id, "saved_paths": paths},
+                payload={"review_id": review_id, "saved_paths": paths, "readback_sha256": readback},
             )
             saved_any = True
-            print(f"saved locally {review_id[:8]} {item.get('review_date')}; Drive upload follows")
+            drive_waiting[review_id] = paths
+            just_saved.add(review_id)
+            print(f"saved locally {short_id(review_id)} {item.get('review_date')}; readback ok; Drive upload follows")
         except (InboxError, OSError, ValueError) as exc:
             failed = True
-            print(f"review {review_id[:8]}: {exc}", file=sys.stderr)
+            print(f"review {short_id(review_id)}: {exc}", file=sys.stderr)
+            code = save_error_code(exc)
+            if not args.dry_run and not str(exc).startswith("handoff ") and item.get("save_error") != code:
+                try:
+                    api_request(f"{api}/api/obsidian-review/inbox", key, method="POST",
+                                payload={"review_id": review_id, "save_error": code})
+                except InboxError as report_exc:
+                    print(f"review {short_id(review_id)}: error report failed: {report_exc}", file=sys.stderr)
     if not args.dry_run and not args.reads_only and not args.no_ogd_push:
         if not push_monthly_notes_to_ogd(force=saved_any):
             failed = True
+    if drive_waiting and not args.dry_run and not args.reads_only and not args.no_ogd_push:
+        report_drive(api, key, drive_waiting, attempts=3 if just_saved else 1)
     read_items = result.get("vault_read_items") or []
     if read_key and not args.dry_run and not process_vault_read_requests(api, read_key, read_items):
         failed = True

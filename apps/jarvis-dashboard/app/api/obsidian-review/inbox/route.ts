@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
   }
   const { data, error } = await supabase
     .from("obsidian_review_inbox")
-    .select("review_id,review_date,raw_log,tactical_review,created_at")
+    .select("review_id,review_date,raw_log,tactical_review,created_at,save_error")
     .eq("status", "pending")
     .order("created_at", { ascending: true })
     .limit(limit);
@@ -54,6 +54,15 @@ export async function GET(request: NextRequest) {
     console.error("obsidian_review_poll_failed", error.code || "db_error");
     return NextResponse.json({ ok: false, error: "inbox_read_failed" }, { status: 500 });
   }
+  // Saved on the Mac, but the Drive copy (what iPhone pulls) is not confirmed yet.
+  const { data: drivePending, error: driveError } = await supabase
+    .from("obsidian_review_inbox")
+    .select("review_id,saved_paths")
+    .eq("status", "delivered")
+    .eq("drive_status", "pending")
+    .order("delivered_at", { ascending: false })
+    .limit(10);
+  if (driveError) console.error("obsidian_review_drive_pending_failed", driveError.code || "db_error");
   let vaultReadItems: Record<string, unknown>[] = [];
   const readPollAuthorized = secretMatches(request.headers.get("x-obsidian-vault-poll-key"), "OBSIDIAN_VAULT_POLL_KEY", [
     "OBSIDIAN_REVIEW_SUBMIT_KEY", "OBSIDIAN_REVIEW_POLL_KEY", "OBSIDIAN_REVIEW_READ_KEY", "OBSIDIAN_REVIEW_MONITOR_KEY",
@@ -96,12 +105,24 @@ export async function GET(request: NextRequest) {
     }
   }
   return NextResponse.json(
-    { ok: true, items: data || [], vault_read_items: vaultReadItems, expired_count: expiredCount },
+    {
+      ok: true,
+      items: data || [],
+      drive_pending: drivePending || [],
+      vault_read_items: vaultReadItems,
+      expired_count: expiredCount,
+    },
     { headers: { "Cache-Control": "no-store" } },
   );
 }
 
-/** Confirm local persistence. This receipt does not certify Drive or iPhone sync. */
+/**
+ * Mac reports, one kind per call:
+ * - { review_id, saved_paths, readback_sha256 }: saved, with the hash of the note re-read from disk
+ * - { review_id, drive_ok: true }: the Drive copy has the same md5 as the Mac note
+ * - { review_id, save_error }: could not save yet (short code only)
+ * None of them certifies the iPhone.
+ */
 export async function POST(request: NextRequest) {
   if (!authorized(request)) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   let body: Record<string, unknown>;
@@ -112,18 +133,44 @@ export async function POST(request: NextRequest) {
   }
   const reviewId = typeof body.review_id === "string" ? body.review_id.trim() : "";
   const paths = Array.isArray(body.saved_paths) ? body.saved_paths : [];
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(reviewId) ||
-      !validSavedReviewPaths(reviewId, paths)) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(reviewId)) {
+    return NextResponse.json({ ok: false, error: "invalid_ack" }, { status: 400 });
+  }
+  if (body.drive_ok === true || body.save_error !== undefined) return reportProgress(reviewId, body);
+  const readback = typeof body.readback_sha256 === "string" ? body.readback_sha256 : null;
+  if (!validSavedReviewPaths(reviewId, paths) || (readback !== null && !/^[0-9a-f]{64}$/.test(readback))) {
     return NextResponse.json({ ok: false, error: "invalid_ack" }, { status: 400 });
   }
   const supabase = createServiceClient();
   if (!supabase) return unavailable();
+  const now = new Date().toISOString();
+  let checked: Record<string, unknown> = {};
+  if (readback !== null) {
+    const received = await supabase
+      .from("obsidian_review_inbox").select("status,content_sha256").eq("review_id", reviewId).maybeSingle();
+    if (received.error) {
+      console.error("obsidian_review_ack_failed", received.error.code || "db_error");
+      return NextResponse.json({ ok: false, error: "ack_failed" }, { status: 500 });
+    }
+    const expected = received.data?.content_sha256 as string | null | undefined;
+    if (received.data?.status === "pending" && expected && expected !== readback) {
+      // Keep the body in the queue: the saved note is not what was received.
+      await supabase.from("obsidian_review_inbox")
+        .update({ readback_ok: false, readback_at: now, save_error: "readback_mismatch" })
+        .eq("review_id", reviewId).eq("status", "pending");
+      console.error("obsidian_review_readback_mismatch", reviewId.slice(0, 8));
+      return NextResponse.json({ ok: false, error: "readback_mismatch" }, { status: 409 });
+    }
+    checked = { readback_ok: expected ? true : null, readback_at: now, drive_status: "pending" };
+  }
   const { data, error } = await supabase
     .from("obsidian_review_inbox")
     .update({
       status: "delivered",
-      delivered_at: new Date().toISOString(),
+      delivered_at: now,
       saved_paths: paths,
+      save_error: null,
+      ...checked,
       raw_log: null,
       tactical_review: null,
     })
@@ -139,6 +186,22 @@ export async function POST(request: NextRequest) {
     const existing = await supabase.from("obsidian_review_inbox").select("status").eq("review_id", reviewId).maybeSingle();
     if (existing.data?.status === "delivered") return NextResponse.json({ ok: true, already_delivered: true });
     return NextResponse.json({ ok: false, error: "review_not_found" }, { status: 404 });
+  }
+  return NextResponse.json({ ok: true, review_id: reviewId });
+}
+
+async function reportProgress(reviewId: string, body: Record<string, unknown>) {
+  const supabase = createServiceClient();
+  if (!supabase) return unavailable();
+  const table = supabase.from("obsidian_review_inbox");
+  const { error } = body.drive_ok === true
+    ? await table.update({ drive_status: "ok", drive_checked_at: new Date().toISOString() })
+        .eq("review_id", reviewId).eq("status", "delivered")
+    : await table.update({ save_error: /^[a-z_]{1,60}$/.test(String(body.save_error)) ? body.save_error : "save_failed" })
+        .eq("review_id", reviewId).eq("status", "pending");
+  if (error) {
+    console.error("obsidian_review_progress_failed", error.code || "db_error");
+    return NextResponse.json({ ok: false, error: "progress_failed" }, { status: 500 });
   }
   return NextResponse.json({ ok: true, review_id: reviewId });
 }
