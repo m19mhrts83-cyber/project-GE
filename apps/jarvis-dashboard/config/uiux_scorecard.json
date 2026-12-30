@@ -5711,7 +5711,7 @@
             "next": "出すカードそのものを出どころ別に数え、除いた分は「AI側で止まっている」件数に寄せる。マイナスは出さない",
             "status": "done",
             "done_on": "2026-12-30",
-            "pr": "1627"
+            "pr": "https://github.com/m19mhrts83-cyber/project-GE/pull/1627"
           },
           {
             "axis": "feedback",
@@ -5719,7 +5719,7 @@
             "next": "一覧と札で同じ上限にするか、「お題は38件中20件を表示」と続きを出す",
             "status": "done",
             "done_on": "2026-12-30",
-            "pr": "1627"
+            "pr": "https://github.com/m19mhrts83-cyber/project-GE/pull/1627"
           }
         ]
       },
@@ -5730,7 +5730,7 @@
           "world": 6,
           "japan": 7,
           "note": "上昇(+1・12/27に下げた分が戻った): 本番のPC・スマホで、片付けの内訳は合計と一致しマイナスが消えた。ホームの札と開いた先の件数も一致(まとめて判断78・入口43・出口20)。元に戻すは押していない",
-          "pr": "1627"
+          "pr": "https://github.com/m19mhrts83-cyber/project-GE/pull/1627"
         }
       ]
     }
