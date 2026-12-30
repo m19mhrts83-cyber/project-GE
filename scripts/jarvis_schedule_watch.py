@@ -275,7 +275,8 @@ def judge_job(job: dict[str, Any], days: dict[str, dict[str, Any]], now: datetim
         recent = ran[:n]
         if len(recent) >= n and all(d.get("seen") == 0 for d in recent):
             return "yellow", f"見た件数0が{n}日続いた"
-        m = int(judge.get("never_woke_days", 14))
+        # 月1回だけ起きる定時（毎週走り、事前チェックが日付で見送る）は、14日では必ず「起きていない」に見える。定時ごとに窓を替えられる
+        m = int(job.get("never_woke_days") or judge.get("never_woke_days", 14))
         if job.get("has_precheck"):
             span = [days.get((now.astimezone(JST).date() - timedelta(days=i)).isoformat()) for i in range(m)]
             if all(d is not None for d in span) and sum(int(d.get("woke") or 0) for d in span) == 0:
@@ -564,7 +565,7 @@ def build_row(job: dict[str, Any], st: dict[str, Any], now: datetime, cfg: dict[
             exit_bad = False
     j = {**job, "plan": plan, "last_run_at": last, "last_result": result, "last_why": why_last, "exit_bad": exit_bad,
          "first_seen": _iso(st.get("first_seen")), "resumed_at": resumed_at, "observed_gap_min": obs,
-         "zero_ok": bool(o.get("zero_ok"))}
+         "zero_ok": bool(o.get("zero_ok")), "never_woke_days": o.get("never_woke_days")}
     if o.get("watch") is False:
         j.update({"watch": False, "why": o.get("why")})
     state, why = judge_job(j, days, now, judge)

@@ -33,7 +33,8 @@ collect:
   # 前回の収集からこの分数より空いたら「Mac が寝ていた」とみて、間隔で動く launchd の止まり判定を1周だけ待つ
   resume_gap_min: 90
   # 日ごとの控えを残す日数（Mac の状態ファイル）
-  keep_days: 35
+  # overrides の never_woke_days より長くする（短いと、その定時は「起きていない」を判定できない）
+  keep_days: 45
 
 # ---- 持ち主の室 ----
 # Orca 定時はボットの名前（例「300品質・タスク_◯◯隊長」）から室を読むので、ここには書かない。
@@ -152,6 +153,8 @@ owners:
 # watch: false      … 対象から外す（⚪見張りなし）。理由を why に書く
 # seen_regex: "…"   … Orca の事前チェックの出力から見た件数を拾う型（1つ目のグループ）。
 #                     既定は「seen=数字」だけ（ほかの数字は見た件数と決めつけない）
+# never_woke_days: 40 … 「1回も起きていない」を見る日数をこの定時だけ替える。月1回だけ起きる定時
+#                     （毎週走り、事前チェックが日付で見送る）に使う。見張りは外れない
 # interval_min: 60  … 予定を読めない定時の間隔（分）
 overrides:
   # 家族会議の週まとめ: その日の録音が無い週は「空振り」（zero）で終える。失敗でも 🟡 でもない（2026-12-12 松野さん）
@@ -159,6 +162,11 @@ overrides:
   # 715 が書く心拍も同じ ID（scripts/friday_family_meeting_weekly.py の WATCH_JOB_IDS）。
   "launchd:friday.family-meeting-weekly": { zero_ok: true }
   "launchd:friday.family-meeting-weekly-retry": { zero_ok: true }
+  # 毎週土曜に走り、事前チェックが「第1土曜」「第2土曜」だけ起こす月1回の定時。起きる間隔は最長35日なので40日で見る
+  # （14日のままだと、正しく動いていても毎月🟡になる。2026-12-30 アイテム589）
+  "orca:6cc18e6d": { never_woke_days: 40 }
+  "orca:7fa2820d": { never_woke_days: 40 }
+  "orca:d2c945ab": { never_woke_days: 40 }
 
 # ---- 外のサービスで動く定時 ----
 # こちらからは集められないので、何も書かれていない間は ⚪見張りなし で画面に出す。
