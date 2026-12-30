@@ -35,4 +35,4 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (毎晩 03:30) → ${PLIST}  実行: ${RUNNER}"
 echo "stop: launchctl bootout gui/$(id -u)/${LABEL}"
-bash "$(dirname "${BASH_SOURCE[0]}")/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "${REPO_DIR}/scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

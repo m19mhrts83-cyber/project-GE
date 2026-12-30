@@ -37,4 +37,4 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (30分ごと) → ${PLIST}"
 echo "stop: JARVIS_SCHEDULE_WATCH_DISABLE=1 または launchctl bootout gui/$(id -u)/${LABEL}"
-bash "$(dirname "${BASH_SOURCE[0]}")/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "${REPO_DIR}/scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
