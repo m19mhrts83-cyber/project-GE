@@ -13,6 +13,11 @@ backfill-dates [--limit 20] fills missing published_date from video metadata
 (manual only, never run by precheck). timed-caption --video-id ID prints the
 caption with [mm:ss] marks (only for captions fetched since times are kept).
 save-summary refuses to replace an existing summary without --replace.
+A source with "captions": false never gets captions fetched or stored and is
+skipped by precheck. Register its videos one by one with add-video --source NAME
+--video-id ID (metadata only; the printed description is not stored), then
+save-summary with summary_basis description_chapters (times must be chapter
+starts) or title_description (no times) and optional ai_notes.
 precheck exits 0 only for an eligible weekly spare-usage window with work;
 its local precheck-state.json explains closed windows. It never invokes AI.
 YT_KNOWLEDGE_CLAUDE_MAX_USED / YT_KNOWLEDGE_CODEX_MAX_USED default to 95 / 90.
@@ -38,13 +43,19 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import spare_window  # noqa: E402
 import yt_knowledge_remote as remote_store  # noqa: E402
 
 LOCK_WAIT_SECONDS = 120
+CAPTIONS_NOT_STORED = "not_stored"
+# What a summary was made from. Only "captions" needs a stored caption.
+BASES = {"captions": "字幕", "description_chapters": "題・概要欄・目次（字幕は未確認）",
+         "title_description": "題・概要欄だけ（字幕は未確認・時刻なし）"}
+REVIEW_DAYS = {"news": 7, "knowhow": 90}
+VERIFICATIONS = ("unverified", "trial", "adopted", "obsolete")
 
 
 def now():
@@ -67,9 +78,15 @@ def connect(root):
             PRIMARY KEY (video_id, source));
         CREATE TABLE IF NOT EXISTS source_state (
             source TEXT PRIMARY KEY, listed_on TEXT, last_error TEXT);
+        CREATE TABLE IF NOT EXISTS yt_ai_notes (
+            video_id TEXT PRIMARY KEY REFERENCES videos(video_id), domain TEXT NOT NULL,
+            kind TEXT NOT NULL, evidence TEXT NOT NULL, products TEXT NOT NULL, steps TEXT NOT NULL,
+            verification TEXT NOT NULL, verification_note TEXT, review_on TEXT NOT NULL,
+            rights TEXT NOT NULL, search_text TEXT NOT NULL, saved_at TEXT NOT NULL);
     """)
     # Additive migration preserves phase-0 metadata and caption progress.
-    for column in ("summary_meta", "caption_text", "caption_segments", "date_checked_at"):
+    for column in ("summary_meta", "caption_text", "caption_segments", "date_checked_at",
+                   "caption_policy", "summary_basis", "chapter_starts", "channel_id", "metadata_at"):
         if column not in {r[1] for r in db.execute("PRAGMA table_info(videos)")}:
             db.execute("ALTER TABLE videos ADD COLUMN " + column + " TEXT")
     if "list_position" not in {r[1] for r in db.execute("PRAGMA table_info(video_sources)")}:
@@ -106,6 +123,8 @@ def sources(root):
             raise ValueError("Invalid store for source " + name)
         if not isinstance(item.get("ai_navi", False), bool):
             raise ValueError("ai_navi must be true or false for source " + name)
+        if not isinstance(item.get("captions", True), bool):
+            raise ValueError("captions must be true or false for source " + name)
         if not re.fullmatch(r"https://(?:www\.)?youtube\.com/(?:@[^/?#]+|channel/[A-Za-z0-9_-]+)(?:/(?:videos|streams|shorts))?/?", item["url"]):
             raise ValueError("Expected a YouTube channel URL")
     return result
@@ -134,7 +153,9 @@ def entries(info, channel=None):
         yield dict(info, channel=channel) if channel else info
 
 
-def upsert(db, source, items):
+def upsert(db, source, items, captions_allowed=True):
+    # Once set, the policy stays on the row even if the source leaves sources.yaml.
+    policy = None if captions_allowed else CAPTIONS_NOT_STORED
     count = 0
     with db:
         for position, item in enumerate(items):
@@ -144,34 +165,64 @@ def upsert(db, source, items):
             availability = item.get("availability")
             members = 1 if availability == "subscriber_only" else (0 if availability in ("public", "unlisted") else None)
             db.execute("""INSERT INTO videos
-                (video_id,title,published_date,duration,url,view_count,channel_name,members_only,listed_at)
-                VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET
+                (video_id,title,published_date,duration,url,view_count,channel_name,members_only,listed_at,caption_policy)
+                VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET
                 title=coalesce(excluded.title,videos.title),
                 published_date=coalesce(excluded.published_date,videos.published_date),
                 duration=coalesce(excluded.duration,videos.duration),
                 view_count=coalesce(excluded.view_count,videos.view_count),
                 channel_name=coalesce(excluded.channel_name,videos.channel_name),
                 members_only=coalesce(excluded.members_only,videos.members_only),
+                caption_policy=coalesce(excluded.caption_policy,videos.caption_policy),
                 listed_at=excluded.listed_at""", (vid, item.get("title"), item.get("upload_date"),
                     item.get("duration"), "https://www.youtube.com/watch?v=" + vid,
-                    item.get("view_count"), item.get("channel") or item.get("uploader"), members, now()))
+                    item.get("view_count"), item.get("channel") or item.get("uploader"), members, now(), policy))
             db.execute("""INSERT INTO video_sources(video_id,source,list_position) VALUES (?,?,?)
                 ON CONFLICT(video_id,source) DO UPDATE SET list_position=excluded.list_position""", (vid, source, position))
             count += 1
     return count
 
 
-def list_source(db, name, url, timeout=600):
+def list_source(db, name, url, timeout=600, captions_allowed=True):
     # lang=ja keeps the original Japanese titles instead of translated ones.
     info = json.loads(ytdlp("--flat-playlist", "--skip-download", "--extractor-args", "youtube:lang=ja",
                             "--dump-single-json", url, timeout=timeout))
     before = db.execute("SELECT count(*) FROM videos").fetchone()[0]
-    listed = upsert(db, name, entries(info))
+    listed = upsert(db, name, entries(info), captions_allowed)
     if not listed:
         raise RuntimeError("Listing returned no videos")
     with db:
         db.execute("INSERT OR REPLACE INTO source_state VALUES (?,?,NULL)", (name, today()))
     return {"listed": listed, "new": db.execute("SELECT count(*) FROM videos").fetchone()[0] - before}
+
+
+def add_video(db, name, item, video_id, info=None):
+    """Register one video from its public metadata; no caption is requested.
+
+    The description is returned for writing the summary but never stored.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        raise ValueError("Invalid video ID")
+    if info is None:
+        info = json.loads(ytdlp("--skip-download", "--no-playlist", "--ignore-no-formats-error",
+                                "--extractor-args", "youtube:lang=ja", "--dump-single-json",
+                                "https://www.youtube.com/watch?v=" + video_id, timeout=90))
+    if info.get("id") != video_id:
+        raise ValueError("Metadata is for another video")
+    if info.get("availability") not in (None, "public", "unlisted"):
+        raise ValueError("Only public videos can be added")
+    expected = re.search(r"/channel/([A-Za-z0-9_-]+)", item["url"])
+    if expected and info.get("channel_id") != expected.group(1):
+        raise ValueError("The video belongs to another channel")
+    chapters = [{"start_sec": int(c["start_time"]), "title": c.get("title")} for c in info.get("chapters") or []]
+    collected = datetime.fromtimestamp(info["epoch"], timezone.utc).isoformat() if info.get("epoch") else now()
+    known = db.execute("SELECT 1 FROM videos WHERE video_id=?", (video_id,)).fetchone() is not None
+    upsert(db, name, [info], item.get("captions", True))
+    with db:
+        db.execute("UPDATE videos SET chapter_starts=?,channel_id=?,metadata_at=? WHERE video_id=?",
+                   (json.dumps([c["start_sec"] for c in chapters]), info.get("channel_id"), collected, video_id))
+    return {"video_id": video_id, "new": not known, "title": info.get("title"), "published_date": info.get("upload_date"),
+            "duration": info.get("duration"), "chapters": chapters, "description": info.get("description")}
 
 
 def today():
@@ -183,7 +234,7 @@ def refresh_lists(db, root, deadline):
     result = {}
     done = {r[0] for r in db.execute("SELECT source FROM source_state WHERE listed_on=?", (today(),))}
     for name, item in sources(root).items():
-        if name in done:
+        if name in done or not item.get("captions", True):
             continue
         left = deadline - time.monotonic()
         if left < 5:
@@ -275,7 +326,7 @@ def select_caption(info):
 
 
 def pending(db, source, limit, for_summary=False, newest=False):
-    condition = "v.caption_status='available' AND v.summary IS NULL" if for_summary else "v.caption_status IN ('pending','error') AND coalesce(v.members_only,0)=0"
+    condition = "v.caption_status='available' AND v.summary IS NULL" if for_summary else "v.caption_status IN ('pending','error') AND coalesce(v.members_only,0)=0 AND v.caption_policy IS NULL"
     where = "s.source=? AND " if source is not None else ""
     params = (source, limit) if source is not None else (limit,)
     order = "v.published_date DESC, min(s.list_position) ASC, v.rowid DESC" if newest else "v.rowid"
@@ -289,7 +340,9 @@ def stats(db):
     for row in db.execute("""SELECT s.source, count(*) AS total,
         sum(v.caption_status='available') AS captions_available,
         sum(v.caption_status='none') AS captions_none,
-        sum(v.caption_status IN ('pending','error')) AS captions_remaining,
+        sum(v.caption_status IN ('pending','error') AND v.caption_policy IS NULL) AS captions_remaining,
+        sum(v.caption_policy IS NOT NULL) AS captions_not_stored,
+        sum(v.summary IS NOT NULL AND coalesce(v.summary_basis,'captions')<>'captions') AS summaries_without_captions,
         sum(v.caption_status='available' AND v.summary IS NULL) AS summaries_remaining,
         sum(v.caption_status='error') AS errors,
         coalesce(sum(v.members_only=1),0) AS members_only_seen,
@@ -467,12 +520,79 @@ def precheck(db, root, limit=5, refresh=False):
     return state
 
 
+def check_time(value, basis, row):
+    """A time must be a real one: within the video, and a chapter start when no caption was read."""
+    if value is None:
+        return
+    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+        raise ValueError("start_sec must be a nonnegative number (omit it when the time is unknown)")
+    if row["duration"] and value > row["duration"]:
+        raise ValueError("start_sec is beyond the video duration")
+    if basis != "captions" and value not in json.loads(row["chapter_starts"] or "[]"):
+        raise ValueError("start_sec must be a chapter start when the summary is not based on captions")
+
+
+def ai_notes(payload, basis, row):
+    """Validated yt_ai_notes values. Times and steps that nobody confirmed are refused."""
+    def texts(value):
+        return isinstance(value, list) and all(isinstance(t, str) and t.strip() for t in value)
+
+    if not isinstance(payload, dict):
+        raise ValueError("ai_notes must be an object")
+    kind = payload.get("kind")
+    if kind not in REVIEW_DAYS:
+        raise ValueError("ai_notes.kind must be news or knowhow")
+    evidence = []
+    items = payload.get("evidence", [])
+    if not isinstance(items, list):
+        raise ValueError("ai_notes.evidence must be a list")
+    for item in items:
+        if not isinstance(item, dict) or not texts([item.get("claim")]):
+            raise ValueError("ai_notes.evidence must be a list of {claim, start_sec}")
+        start = item.get("start_sec")
+        check_time(start, basis, row)
+        evidence.append({"claim": item["claim"].strip(), "start_sec": start, "basis": basis,
+                         "evidence_url": row["url"] + ("" if start is None else "&t=" + str(int(start)) + "s")})
+    products = payload.get("products", [])
+    if not isinstance(products, list) or not all(isinstance(p, dict) and texts([p.get("name_in_video")]) for p in products):
+        raise ValueError("ai_notes.products must be a list of {name_in_video, official_name, version}")
+    steps = payload.get("steps", [])
+    if not texts(steps):
+        raise ValueError("ai_notes.steps must be a list of nonempty strings")
+    if steps and basis != "captions":
+        raise ValueError("ai_notes.steps must stay empty until the content itself was checked")
+    verification = payload.get("verification", "unverified")
+    note = payload.get("verification_note")
+    if verification not in VERIFICATIONS or (note is not None and not texts([note])):
+        raise ValueError("ai_notes.verification must be one of " + ", ".join(VERIFICATIONS))
+    if verification != "unverified" and not note:
+        raise ValueError("ai_notes.verification_note is required once the state is not unverified")
+    if payload.get("review_on") is not None:
+        review_on = date.fromisoformat(payload["review_on"])
+    elif row["published_date"]:
+        review_on = datetime.strptime(row["published_date"], "%Y%m%d").date() + timedelta(days=REVIEW_DAYS[kind])
+    else:
+        review_on = date.fromisoformat(today()) + timedelta(days=7)
+    rights = payload.get("rights", {"permission_status": "unconfirmed", "stored": "own_summary_times_url"})
+    if not isinstance(rights, dict):
+        raise ValueError("ai_notes.rights must be an object")
+    words = [e["claim"] for e in evidence] + [str(v) for p in products for v in p.values() if v]
+    return {"domain": "ai", "kind": kind, "evidence": evidence, "products": products,
+            "steps": steps, "verification": verification, "verification_note": note,
+            "review_on": review_on.isoformat(), "rights": rights, "search_text": "\n".join(words)}
+
+
 def save_summary(db, video_id, payload, replace=False):
     if not isinstance(payload, dict):
         raise ValueError("Summary JSON must be an object")
+    basis = payload.get("summary_basis", "captions")
+    if basis not in BASES:
+        raise ValueError("summary_basis must be one of " + ", ".join(BASES))
     summary = payload.get("summary")
-    if not isinstance(summary, str) or not 300 <= len(summary.strip()) <= 600 or not re.search(r"[ぁ-んァ-ヶ一-龯]", summary):
-        raise ValueError("summary must contain 300-600 Japanese characters")
+    # Without captions there is less to say; do not force padding.
+    shortest = 300 if basis == "captions" else 80
+    if not isinstance(summary, str) or not shortest <= len(summary.strip()) <= 600 or not re.search(r"[ぁ-んァ-ヶ一-龯]", summary):
+        raise ValueError("summary must contain {}-600 Japanese characters".format(shortest))
     tags = payload.get("tags")
     if not isinstance(tags, list) or not all(isinstance(t, str) and t.strip() for t in tags):
         raise ValueError("tags must be a list of nonempty strings")
@@ -480,27 +600,35 @@ def save_summary(db, video_id, payload, replace=False):
     if not isinstance(numbers, list) or not all(isinstance(n, dict) and isinstance(n.get("claim"), str)
             and n["claim"].strip() and isinstance(n.get("context"), str) and n["context"].strip() for n in numbers):
         raise ValueError("key_numbers must be a list of {claim: string, context: string}")
-    for number in numbers:
-        start = number.get("start_sec")
-        if start is not None and (type(start) not in (int, float) or not math.isfinite(start) or start < 0):
-            raise ValueError("start_sec must be a nonnegative number (omit it when the time is unknown)")
     if not isinstance(payload.get("model"), str) or not payload["model"].strip():
         raise ValueError("model must be a nonempty string")
-    row = db.execute("SELECT caption_status,summary,duration FROM videos WHERE video_id=?", (video_id,)).fetchone()
-    if row is None or row["caption_status"] != "available":
+    row = db.execute("SELECT * FROM videos WHERE video_id=?", (video_id,)).fetchone()
+    if row is None or (basis == "captions" and row["caption_status"] != "available"):
         raise ValueError("Unknown video or caption not available")
+    if basis != "captions" and row["chapter_starts"] is None:
+        raise ValueError("Register the video with add-video first so its chapters are known")
+    if (basis == "description_chapters") != bool(json.loads(row["chapter_starts"] or "[]")) and basis != "captions":
+        raise ValueError("Use description_chapters only for a video added with chapters, otherwise title_description")
     if row["summary"] is not None and not replace:
         raise ValueError("Summary already saved; pass --replace to overwrite it")
-    if row["duration"] and any((n.get("start_sec") or 0) > row["duration"] for n in numbers):
-        raise ValueError("start_sec is beyond the video duration")
+    if row["summary"] is not None and basis != "captions" and (row["summary_basis"] or "captions") == "captions":
+        raise ValueError("A caption-based summary cannot be replaced by one made without captions")
+    for number in numbers:
+        check_time(number.get("start_sec"), basis, row)
+    notes = None if payload.get("ai_notes") is None else ai_notes(payload["ai_notes"], basis, row)
     metadata = {"tags": tags, "key_numbers": numbers, "model": payload["model"], "saved_at": now()}
     with db:
-        saved = db.execute("UPDATE videos SET summary=?,summary_meta=? WHERE video_id=?"
+        saved = db.execute("UPDATE videos SET summary=?,summary_meta=?,summary_basis=? WHERE video_id=?"
                            + ("" if replace else " AND summary IS NULL"),
-                           (summary.strip(), json.dumps(metadata, ensure_ascii=False), video_id)).rowcount
+                           (summary.strip(), json.dumps(metadata, ensure_ascii=False), basis, video_id)).rowcount
+        if saved and notes is not None:
+            values = dict(notes, video_id=video_id, saved_at=metadata["saved_at"])
+            db.execute("INSERT OR REPLACE INTO yt_ai_notes ({}) VALUES ({})".format(
+                ",".join(values), ",".join("?" * len(values))),
+                [json.dumps(v, ensure_ascii=False) if isinstance(v, (list, dict)) else v for v in values.values()])
     if not saved:
         raise ValueError("Summary already saved; pass --replace to overwrite it")
-    return {"video_id": video_id, "saved": True}
+    return {"video_id": video_id, "saved": True, "summary_basis": basis}
 
 
 def hydrate_captions(db, root):
@@ -514,19 +642,39 @@ def hydrate_captions(db, root):
     db.commit()
 
 
-def search(db, root, terms, source=None, limit=20):
+def note_fields(row, terms):
+    """What the summary rests on, plus the matching evidence with links to its time."""
+    basis = row["summary_basis"] or "captions"
+    result = {"summary_basis": basis} if row["summary"] is not None else {}
+    if row["evidence"] is None:
+        return result
+    found = [dict(e, time=None if e["start_sec"] is None else clock(e["start_sec"] * 1000))
+             for e in json.loads(row["evidence"]) if any(t.casefold() in e["claim"].casefold() for t in terms)]
+    # Entries matching more of the terms come first.
+    found.sort(key=lambda e: -sum(t.casefold() in e["claim"].casefold() for t in terms))
+    result.update(kind=row["kind"], verification=row["verification"], review_on=row["review_on"],
+                  review_due=row["review_on"] <= today(), evidence=found)
+    timed = next((e for e in found if e["start_sec"] is not None), None)
+    if timed:
+        result.update(time=timed["time"], time_url=timed["evidence_url"])
+    return result
+
+
+def search(db, root, terms, source=None, limit=20, ai_only=False):
     terms = [term.strip() for term in terms if term.strip()]
     if not terms:
         raise ValueError("At least one nonempty search term is required")
     hydrate_captions(db, root)
     backend = "like"
+    summary_text = "coalesce(v.summary,'')||char(10)||coalesce(n.search_text,'')"
     fts_ids = None
     if all(len(term) >= 3 for term in terms):
         try:
             db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS video_fts USING fts5(video_id UNINDEXED,title,caption_text,summary,tokenize='trigram')")
             with db:
                 db.execute("DELETE FROM video_fts")
-                db.execute("INSERT INTO video_fts SELECT video_id,title,caption_text,summary FROM videos")
+                db.execute("INSERT INTO video_fts SELECT v.video_id,v.title,v.caption_text," + summary_text +
+                           " FROM videos v LEFT JOIN yt_ai_notes n USING(video_id)")
             query = " AND ".join('"' + term.replace('"', '""') + '"' for term in terms)
             fts_ids = [row[0] for row in db.execute("SELECT video_id FROM video_fts WHERE video_fts MATCH ?", (query,))]
             backend = "fts5_trigram"
@@ -537,16 +685,19 @@ def search(db, root, terms, source=None, limit=20):
     if source is not None:
         clauses.append("EXISTS(SELECT 1 FROM video_sources s WHERE s.video_id=v.video_id AND s.source=?)")
         params.append(source)
+    if ai_only:
+        clauses.append("n.video_id IS NOT NULL")
     if fts_ids is not None:
         clauses.append("v.video_id IN (SELECT video_id FROM video_fts WHERE video_fts MATCH ?)")
         params.append(query)
     else:
         for term in terms:
-            clauses.append("(coalesce(v.title,'') LIKE ? ESCAPE '\\' OR coalesce(v.caption_text,'') LIKE ? ESCAPE '\\' OR coalesce(v.summary,'') LIKE ? ESCAPE '\\')")
+            clauses.append("(coalesce(v.title,'') LIKE ? ESCAPE '\\' OR coalesce(v.caption_text,'') LIKE ? ESCAPE '\\' OR " + summary_text + " LIKE ? ESCAPE '\\')")
             pattern = "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             params.extend([pattern] * 3)
     params.append(limit)
-    rows = db.execute("SELECT v.* FROM videos v WHERE " + " AND ".join(clauses) + " ORDER BY v.published_date DESC,v.rowid LIMIT ?", params).fetchall()
+    rows = db.execute("SELECT v.*,n.kind,n.evidence,n.verification,n.review_on FROM videos v "
+                      "LEFT JOIN yt_ai_notes n USING(video_id) WHERE " + " AND ".join(clauses) + " ORDER BY v.published_date DESC,v.rowid LIMIT ?", params).fetchall()
     results = []
     for row in rows:
         text = row["caption_text"] or ""
@@ -556,11 +707,12 @@ def search(db, root, terms, source=None, limit=20):
         start = None
         if offset is not None and row["caption_segments"]:
             start = segment_at(json.loads(row["caption_segments"]), offset)
-        results.append({**({} if start is None else {
+        results.append({**note_fields(row, terms), **({} if start is None else {
                             "time": clock(start), "time_url": row["url"] + "&t=" + str(int(start // 1000)) + "s"}),
                         "video_id": row["video_id"], "title": row["title"], "published_date": row["published_date"],
                         "url": row["url"], "summary_head": (row["summary"] or "")[:180], "caption_context": snippet})
-    return {"backend": backend, "count": len(results), "results": results}
+    # No hit means the box does not know; callers must not fill the gap with a guess.
+    return {"backend": backend, "status": "found" if results else "unknown", "count": len(results), "results": results}
 
 
 def export_md(db, root, source=None):
@@ -581,7 +733,8 @@ def export_md(db, root, source=None):
         for row in rows:
             metadata = json.loads(row["summary_meta"] or "{}")
             title = (row["title"] or row["video_id"]).replace("\n", " ")
-            lines.extend(["## " + title, "", row["url"], "", row["summary"], "",
+            basis = row["summary_basis"] or "captions"
+            lines.extend(["## " + title, "", row["url"], ""] + ([] if basis == "captions" else ["根拠: " + BASES[basis], ""]) + [row["summary"], "",
                           "タグ: " + " / ".join(metadata.get("tags", [])), ""])
         with tempfile.NamedTemporaryFile(mode="w", dir=str(folder), delete=False, encoding="utf-8") as handle:
             handle.write("\n".join(lines))
@@ -620,6 +773,10 @@ def main():
     p.add_argument("--source")
     p.add_argument("--limit", type=int, default=20)
     p.add_argument("--interval", type=float, default=4)
+    p = sub.add_parser("add-video", help="register one video from public metadata (no captions)")
+    p.add_argument("--source", required=True)
+    p.add_argument("--video-id", required=True)
+    p.add_argument("--info", help="yt-dlp metadata JSON already on disk; no network access")
     p = sub.add_parser("timed-caption", help="caption with [mm:ss] marks")
     p.add_argument("--video-id", required=True)
     p = sub.add_parser("save-summary", help="key_numbers entries: {claim, context, start_sec (optional)}")
@@ -631,6 +788,7 @@ def main():
     p.add_argument("--source")
     p.add_argument("--limit", type=int, default=20)
     p.add_argument("--json", action="store_true")
+    p.add_argument("--ai", action="store_true", help="only videos with AI notes")
     p = sub.add_parser("push", help="copy changed rows to Supabase")
     p.add_argument("--full", action="store_true", help="resend every row")
     p.add_argument("--verify", action="store_true", help="compare counts and hashes only; no writes")
@@ -687,10 +845,16 @@ def main():
                 print(timed_caption(db, args.video_id))
                 return 0
             elif args.command == "search":
-                result = search(db, root, args.terms, args.source, args.limit)
+                result = search(db, root, args.terms, args.source, args.limit, args.ai)
                 if not args.json:
                     for item in result["results"]:
+                        if item.get("evidence") is not None:
+                            print("[{}] 根拠: {} / 検証: {} / 見直し日: {}{} / 時刻: {}".format(
+                                item["kind"], BASES[item["summary_basis"]], item["verification"], item["review_on"],
+                                "（過ぎている）" if item["review_due"] else "", item.get("time", "なし")))
                         print("{} | {}\n{}\n{}\n{}\n".format(item["title"], item["published_date"] or "未確認", item.get("time_url", item["url"]), item["summary_head"], item["caption_context"]))
+                    if not result["count"]:
+                        print("不明（手元に根拠がありません）")
                     print(str(result["count"]) + " results (" + result["backend"] + ")")
                     return 0
             elif args.command == "export-md":
@@ -700,8 +864,14 @@ def main():
                 if args.source not in config:
                     raise ValueError("Unknown source")
                 if args.command == "list":
-                    result = dict(list_source(db, args.source, config[args.source]["url"]), stats=stats(db))
+                    result = dict(list_source(db, args.source, config[args.source]["url"],
+                                              captions_allowed=config[args.source].get("captions", True)), stats=stats(db))
+                elif args.command == "add-video":
+                    info = json.loads(Path(args.info).read_text(encoding="utf-8")) if args.info else None
+                    result = add_video(db, args.source, config[args.source], args.video_id, info)
                 elif args.command == "captions":
+                    if not config[args.source].get("captions", True):
+                        raise ValueError("Captions are not stored for this source")
                     result = captions(db, root, args.source, args.limit, args.interval)
                 else:
                     # Times are read with timed-caption; keep them out of the already large batch.

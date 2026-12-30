@@ -448,5 +448,103 @@ class KnowledgeTests(unittest.TestCase):
                     {"claim": "c", "context": "x", "start_sec": bad}]), replace=True)
 
 
+    AI_URL = "https://www.youtube.com/channel/UCsynthetic"
+
+    def add_ai(self, vid="abcdefghijk", chapters=((0, "opening"), (90, "handover")), **fields):
+        info = dict({"id": vid, "title": "合成の題", "upload_date": "20261201", "duration": 600, "epoch": 1798400000,
+                     "channel_id": "UCsynthetic", "availability": "public", "description": "合成の概要欄",
+                     "chapters": [{"start_time": float(s), "title": t} for s, t in chapters]}, **fields)
+        return yt.add_video(self.db, "ai_x", {"url": self.AI_URL, "captions": False}, vid, info)
+
+    def ai_summary(self, basis="description_chapters", start=90, **notes):
+        return {"summary": "題と目次だけから作った合成の要約。" * 8, "tags": ["AI"], "key_numbers": [], "model": "m",
+                "summary_basis": basis, "ai_notes": dict({"kind": "knowhow", "evidence": [
+                    {"claim": "引き継ぎメモの話", "start_sec": start}]}, **notes)}
+
+    def test_source_without_captions_never_enters_the_hourly_run(self):
+        self.configure(ai_x={"captions": False})
+        with patch.object(yt, "ytdlp") as call:
+            self.assertEqual(yt.refresh_lists(self.db, self.root, yt.time.monotonic() + 30), {})
+            self.assertEqual(self.add_ai()["description"], "合成の概要欄")
+            self.assertEqual(yt.captions(self.db, self.root, None, 5, 3)["attempted"], 0)
+            # The policy is on the row, so a later listing by another source does not lift it.
+            yt.upsert(self.db, "other", [{"id": "abcdefghijk"}])
+            self.assertEqual(yt.captions(self.db, self.root, "other", 5, 3)["attempted"], 0)
+        call.assert_not_called()
+        stat = yt.stats(self.db)["ai_x"]
+        self.assertEqual((stat["captions_remaining"], stat["captions_not_stored"], stat["summaries_remaining"]), (0, 1, 0))
+        self.assertNotIn("合成の概要欄", "\n".join(self.db.iterdump()))
+        with self.assertRaises(ValueError):
+            self.add_ai(channel_id="UCanother")
+        with self.assertRaises(ValueError):
+            self.add_ai(availability="subscriber_only")
+        self.configure(ai_x={"captions": "no"})
+        with self.assertRaises(ValueError):
+            yt.sources(self.root)
+
+    def test_summary_without_captions_says_so_and_leads_to_a_chapter(self):
+        self.add_ai()
+        self.assertFalse(self.add_ai()["new"])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM videos").fetchone()[0], 1)
+        with self.assertRaises(ValueError):  # not passed off as caption-based
+            yt.save_summary(self.db, "abcdefghijk", dict(self.ai_summary(), summary="要約" * 200, summary_basis="captions"))
+        for bad in (self.ai_summary(start=91), self.ai_summary(basis="title_description", start=None),
+                    self.ai_summary(basis="guess"), self.ai_summary(steps=["設定する"]), self.ai_summary(kind="rumor"),
+                    self.ai_summary(verification="adopted"),
+                    dict(self.ai_summary(), key_numbers=[{"claim": "c", "context": "x", "start_sec": 5}])):
+            with self.assertRaises(ValueError):
+                yt.save_summary(self.db, "abcdefghijk", bad)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM yt_ai_notes").fetchone()[0], 0)
+        yt.save_summary(self.db, "abcdefghijk", self.ai_summary())
+        row = self.db.execute("SELECT * FROM videos").fetchone()
+        self.assertEqual((row["summary_basis"], row["caption_status"], row["caption_text"]),
+                         ("description_chapters", "pending", None))
+        for terms in (["引き継ぎメモ"], ["引き"]):  # FTS and LIKE
+            hit = yt.search(self.db, self.root, terms, ai_only=True)["results"][0]
+            self.assertEqual((hit["time"], hit["time_url"]), ("01:30", "https://www.youtube.com/watch?v=abcdefghijk&t=90s"))
+        self.assertEqual((hit["summary_basis"], hit["verification"], hit["review_on"]),
+                         ("description_chapters", "unverified", "2027-03-01"))
+        self.assertEqual(yt.search(self.db, self.root, ["必ず何倍"], ai_only=True)["status"], "unknown")
+        self.assertIn("字幕は未確認", Path(yt.export_md(self.db, self.root)[0]["path"]).read_text(encoding="utf-8"))
+
+    def test_video_without_chapters_has_no_time(self):
+        self.add(vid="01234567890")
+        with self.assertRaises(ValueError):  # chapters were never looked at
+            yt.save_summary(self.db, "01234567890", self.ai_summary(basis="title_description", start=None))
+        self.add_ai(chapters=())
+        for bad in (self.ai_summary(basis="description_chapters", start=None), self.ai_summary(basis="title_description", start=0)):
+            with self.assertRaises(ValueError):
+                yt.save_summary(self.db, "abcdefghijk", bad)
+        yt.save_summary(self.db, "abcdefghijk", self.ai_summary(basis="title_description", start=None, kind="news"))
+        hit = yt.search(self.db, self.root, ["引き継ぎ"])["results"][0]
+        self.assertNotIn("time_url", hit)
+        self.assertEqual((hit["evidence"][0]["start_sec"], hit["review_on"], hit["review_due"]),
+                         (None, "2026-12-08", yt.today() >= "2026-12-08"))
+
+    def test_caption_summary_is_not_downgraded(self):
+        self.add_ai()
+        self.db.execute("UPDATE videos SET caption_status='available',summary='字幕からの要約'")
+        self.db.commit()
+        with self.assertRaises(ValueError):
+            yt.save_summary(self.db, "abcdefghijk", self.ai_summary(), replace=True)
+
+    def test_push_sends_ai_notes_last_and_only_when_present(self):
+        self.add()
+        channels = self.channels(test="kamiooya", ai_x="kamiooya")
+        remote = self.fake_remote()
+        self.assertNotIn("ai_notes_changed", yt.remote_store.push(self.db, remote, channels))
+        # Columns of yt_videos stay the same, so the existing table and rows are untouched.
+        self.assertNotIn("summary_basis", remote.sent[0][1][0])
+        self.add_ai(vid="01234567890")
+        yt.save_summary(self.db, "01234567890", self.ai_summary())
+        remote.sent.clear()
+        self.assertEqual(yt.remote_store.push(self.db, remote, channels)["ai_notes_pushed"], 1)
+        self.assertEqual([t for t, _ in remote.sent], ["yt_videos", "yt_ai_notes"])
+        note = remote.sent[1][1][0]
+        self.assertEqual((note["summary_basis"], note["evidence"][0]["start_sec"]), ("description_chapters", 90))
+        channels["ai_x"] = {}
+        self.assertNotIn("ai_notes_changed", yt.remote_store.push(self.db, self.fake_remote(), channels, full=True))
+
+
 if __name__ == "__main__":
     unittest.main()
