@@ -127,6 +127,33 @@ def local_payloads(db, channels, store):
     return videos, captions
 
 
+def note_payloads(db, videos):
+    """送る動画に付いた AI の注釈（表 yt_ai_notes・migration 20261231_yt_ai_notes.sql）。"""
+    wanted, rows = {v["video_id"] for v in videos}, []
+    for row in db.execute("""SELECT n.*,v.summary_basis,v.channel_id,v.metadata_at FROM yt_ai_notes n
+            JOIN videos v USING(video_id) ORDER BY n.video_id"""):
+        if row["video_id"] not in wanted:
+            continue
+        payload = {k: row[k] for k in ("video_id", "domain", "kind", "summary_basis", "channel_id", "verification",
+                                       "verification_note", "review_on", "saved_at")}
+        payload["collected_at"] = row["metadata_at"]
+        payload.update({k: json.loads(row[k]) for k in ("evidence", "products", "steps", "rights")})
+        payload["row_hash"] = hashlib.md5(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+        rows.append(payload)
+    return rows
+
+
+def tables(db, channels, store):
+    """(種類, 表, 行, ハッシュの列, 束の上限)。yt_videos を参照する表は後。AI の注釈は最後で、無ければ表に触れない。"""
+    videos, captions = local_payloads(db, channels, store)
+    notes = note_payloads(db, videos)
+    result = [("videos", "yt_videos", videos, "row_hash", (VIDEO_BATCH, None)),
+              ("captions", "yt_captions", captions, "content_hash", (VIDEO_BATCH, CAPTION_BATCH_CHARS))]
+    if notes:
+        result.append(("ai_notes", "yt_ai_notes", notes, "row_hash", (VIDEO_BATCH, None)))
+    return result
+
+
 def batches(rows, max_rows, max_chars=None):
     batch, size = [], 0
     for row in rows:
@@ -145,12 +172,8 @@ def push(db, remote, channels, deadline=None, full=False):
     db.execute("""CREATE TABLE IF NOT EXISTS remote_state (remote TEXT, kind TEXT, video_id TEXT, hash TEXT,
         PRIMARY KEY (remote, kind, video_id))""")
     db.commit()
-    videos, captions = local_payloads(db, channels, remote.name)
     result = {"remote": remote.name}
-    # yt_captions は yt_videos を参照するので、動画を先に送る。
-    for kind, table, rows, column, limits in (
-            ("videos", "yt_videos", videos, "row_hash", (VIDEO_BATCH, None)),
-            ("captions", "yt_captions", captions, "content_hash", (VIDEO_BATCH, CAPTION_BATCH_CHARS))):
+    for kind, table, rows, column, limits in tables(db, channels, remote.name):
         known = {} if full else dict(db.execute(
             "SELECT video_id,hash FROM remote_state WHERE remote=? AND kind=?", (remote.name, kind)))
         changed = [r for r in rows if known.get(r["video_id"]) != r[column]]
@@ -170,10 +193,8 @@ def push(db, remote, channels, deadline=None, full=False):
 
 def verify(db, remote, channels):
     """件数とハッシュを手元と照合する（読むだけ）。"""
-    videos, captions = local_payloads(db, channels, remote.name)
     result = {"remote": remote.name, "ok": True}
-    for kind, table, rows, column in (("videos", "yt_videos", videos, "row_hash"),
-                                      ("captions", "yt_captions", captions, "content_hash")):
+    for kind, table, rows, column, _ in tables(db, channels, remote.name):
         local = {r["video_id"]: r[column] for r in rows}
         there = {r["video_id"]: r[column] for r in remote.fetch_all(table, "video_id," + column)}
         item = {"local": len(local), "remote": len(there),
