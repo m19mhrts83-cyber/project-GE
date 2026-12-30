@@ -1,0 +1,15 @@
+{
+  "_説明": "月次レポートの「全体の4段」（scripts/jarvis_four_stage_view.py）に渡す、Zaim から出せない数の見本。実際の値はリポの外（~/.jarvis_reports/cashflow_watch/four_stage_inputs.json など）に置く。分からない項目は消すか null にする（0 で埋めない。「まだ無い」と出る）。",
+  "as_of": "2027-01-08",
+  "cf_target_jpy": null,
+  "personal_deposit_jpy": null,
+  "rental_debt_service_monthly_jpy": null,
+  "total_debt_service_monthly_jpy": null,
+  "vacancy_units": null,
+  "vacancy_over_60d": null,
+  "big_payments_90d_jpy": null,
+  "ai_unpaid_jpy": null,
+  "ai_unpaid_overdue_30d": null,
+  "surplus_after_reserve_jpy": null,
+  "surplus_after_reserve_prev_jpy": null
+}
