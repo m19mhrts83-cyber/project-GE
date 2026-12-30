@@ -124,6 +124,25 @@ class JudgeTest(unittest.TestCase):
         days.pop("2026-12-01")  # 記録の無い日がある間は決めつけない
         self.assertEqual(sw.judge_job(j, days, jst(2026, 12, 11, 12), JUDGE)[0], "green")
 
+    def test_never_woke_window_per_job(self):
+        # 月1回だけ起きる定時: 14日では🟡に見える。40日の窓なら、起きた日が入っている間は🟢・本当に起きなくなれば🟡
+        now = jst(2026, 12, 30, 12)
+        days = {(now.date() - timedelta(days=i)).isoformat(): {"runs": 0, "woke": 0} for i in range(40)}
+        j = self.job(has_precheck=True, last_run_at=jst(2026, 12, 30, 9))
+        self.assertEqual(sw.judge_job(j, days, now, JUDGE)[0], "yellow")
+        days["2026-12-05"]["woke"] = 1
+        self.assertEqual(sw.judge_job(j, days, now, JUDGE)[0], "yellow")
+        self.assertEqual(sw.judge_job({**j, "never_woke_days": 40}, days, now, JUDGE)[0], "green")
+        days["2026-12-05"]["woke"] = 0
+        self.assertEqual(sw.judge_job({**j, "never_woke_days": 40}, days, now, JUDGE), ("yellow", "40日間1回も起きていない"))
+
+    def test_config_windows_fit_in_keep_days(self):
+        import yaml
+        cfg = yaml.safe_load(sw.CONFIG.read_text(encoding="utf-8"))
+        wins = [o["never_woke_days"] for o in cfg["overrides"].values() if o.get("never_woke_days")]
+        self.assertTrue(wins)
+        self.assertLess(max(wins), cfg["collect"]["keep_days"])
+
     def test_daemon_and_white(self):
         self.assertEqual(sw.judge_job({"plan": sw.Plan(daemon=True), "daemon_running": True}, {}, jst(2026, 12, 11), JUDGE)[0], "green")
         self.assertEqual(sw.judge_job({"plan": sw.Plan(daemon=True), "daemon_running": False}, {}, jst(2026, 12, 11), JUDGE)[0], "black")

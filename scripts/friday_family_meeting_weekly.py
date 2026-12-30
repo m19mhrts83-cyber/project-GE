@@ -887,8 +887,11 @@ def _heartbeat(job_id: str, result: str, note: str, seen: int | None = None) -> 
 
 def _heartbeat_skip(retry: bool) -> None:
     """家族会議が無い週は失敗ではなく「空振り」。定時の見張りへ zero＋理由で書く
-    （表の結果は ok/zero/alert/error だけ。zero は config/schedule_watch.yaml の zero_ok で 🟡 にもならない）。"""
-    _heartbeat(WATCH_JOB_IDS[retry], "zero", "今週は家族会議なし", seen=0)
+    （表の結果は ok/zero/alert/error だけ。zero は config/schedule_watch.yaml の zero_ok で 🟡 にもならない）。
+    再試行で「会議なし」と分かった週は、先に失敗した日曜の本番にも書く（_heartbeat_done と同じ理由。
+    書かないと本番だけ次の日曜まで 🔴 のまま残る）。"""
+    for job_id in (WATCH_JOB_IDS.values() if retry else [WATCH_JOB_IDS[False]]):
+        _heartbeat(job_id, "zero", "今週は家族会議なし", seen=0)
 
 
 def _heartbeat_done(iso: str) -> None:

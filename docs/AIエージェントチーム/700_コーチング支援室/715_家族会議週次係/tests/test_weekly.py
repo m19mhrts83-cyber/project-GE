@@ -421,6 +421,14 @@ class WatchJobIdTest(unittest.TestCase):
             self.assertEqual(f.WATCH_JOB_IDS[retry], f"launchd:{label}")
             self.assertIn(f.WATCH_JOB_IDS[retry], keys)
 
+    def test_skip_on_retry_also_settles_the_failed_sunday_run(self) -> None:
+        for retry, want in ((False, [f.WATCH_JOB_IDS[False]]), (True, list(f.WATCH_JOB_IDS.values()))):
+            calls: list[tuple] = []
+            with patch.object(f, "_heartbeat", side_effect=lambda *a, **k: calls.append(a)):
+                f._heartbeat_skip(retry)
+            self.assertEqual([c[0] for c in calls], want)
+            self.assertEqual({c[1] for c in calls}, {"zero"})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
