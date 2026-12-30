@@ -17,7 +17,7 @@ type Item = {
   filename?: string;
 };
 
-const LANE_ORDER = ["self", "dx", "kamiooya", "iketomo"];
+const LANE_ORDER = ["year", "self", "dx", "kamiooya", "iketomo"];
 
 export default function MaterialsPage() {
   const lanes = (catalog.lanes as Lane[]).slice().sort((a, b) => {
@@ -31,7 +31,7 @@ export default function MaterialsPage() {
     <Shell active="/materials">
       <h1>資料</h1>
       <p className="sub">
-        自分用・DX互助会・神大家運営・いけともWSの入口です。NotebookLM で確認 →
+        年の総括・自分用・DX互助会・神大家運営・いけともWSの入口です。NotebookLM で確認 →
         Downloads 保存 → <code>jarvis_materials_ingest_downloads.py</code> →
         git push で Pages 反映。いけとも受講資料の容量正本は admin Drive{" "}
         <code>240_いけとも</code>。
@@ -51,7 +51,9 @@ export default function MaterialsPage() {
               <strong>{lane.title}</strong>
             </header>
             {lane.note ? <p className="sum">{lane.note}</p> : null}
-            <p className="meta">GitHub Pages で開く ↗</p>
+            <p className="meta">
+              {lane.hub_url.includes("github.io") ? "GitHub Pages で開く ↗" : "ログインした人だけ開ける ↗"}
+            </p>
           </a>
         ))}
       </div>
