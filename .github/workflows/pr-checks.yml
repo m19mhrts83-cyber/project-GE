@@ -47,6 +47,9 @@ jobs:
             os: ubuntu-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    env:
+      # 実値の設定は非公開リポにある。テストは見本（架空の値）で動かす
+      KURASHIFT_RE_INQUIRY_CHANNEL_CONFIG: config/re_inquiry_channel.example.yaml
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

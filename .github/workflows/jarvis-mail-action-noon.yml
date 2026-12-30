@@ -39,6 +39,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      # 自分発信の見分けの実値（config/re_inquiry_channel.private.yaml）を置く。無いと投稿の前に止まる
+      - uses: ./.github/actions/private-data
+        with:
+          ssh-key: ${{ secrets.PRIVATE_DATA_DEPLOY_KEY }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"

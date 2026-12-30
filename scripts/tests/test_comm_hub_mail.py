@@ -13,6 +13,12 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 
 import jarvis_comm_hub_mail as mail  # noqa: E402
+import jarvis_kurashift_re_inquiry_channel as channel  # noqa: E402
+
+# 自分の見分けは見本の設定（架空の値）で動かす。本物の設定は読まない
+_CHANNEL_CONFIG = mock.patch.object(channel, "_config_cache", channel.load_config(REPO / channel.CONFIG_EXAMPLE))
+setUpModule = _CHANNEL_CONFIG.start
+tearDownModule = _CHANNEL_CONFIG.stop
 
 
 def _triage(**kw):
@@ -84,7 +90,7 @@ class SentTest(unittest.TestCase):
 
     def test_self_addressed_skipped(self):
         it = mail.item_from_sent(
-            _sent("admin@livingsupport-matsu.co.jp", subject="[Grok調査] 常滑市"),
+            _sent("admin@company.example.invalid", subject="[Grok調査] みほん市"),
             account="admin",
             partner_filter=lambda a: False,
         )
