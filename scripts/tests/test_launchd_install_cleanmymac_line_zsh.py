@@ -4,7 +4,7 @@
 zsh には BASH_SOURCE が無く、set -u では登録の直後に止まっていた。
 登録そのものは動かさない（git・launchctl・worktree を触らない）。各スクリプトから
 「置き場を求める行」と「確認の行」だけを抜き出し、仮のリポの同じ場所に置いて実行する。
-sh で呼ぶ案内があるスクリプトもあるので、zsh と sh の両方で走らせる。
+sh で呼ぶ案内があるスクリプトもあるので、zsh と Mac の sh（bash の posix モード。Ubuntu の dash ではない）で走らせる。
 """
 import os
 import re
@@ -44,7 +44,7 @@ class CleanMyMacLineTest(unittest.TestCase):
                 script.write_text("\n".join(
                     ["set -euo pipefail", "LABEL=com.example.test", "RETRY_LABEL=com.example.retry", *defs, *calls]
                 ) + "\n", encoding="utf-8")
-                for shell in (["zsh", "-f"], ["sh"]):
+                for shell in (["zsh", "-f"], ["bash", "--posix"]):  # bash --posix は Mac の sh と同じ
                     with self.subTest(script=path.name, shell=shell[0]):
                         r = subprocess.run([*shell, str(script)], capture_output=True, text=True, timeout=30,
                                            cwd=tmp, env={"HOME": tmp, "PATH": os.environ["PATH"]})
