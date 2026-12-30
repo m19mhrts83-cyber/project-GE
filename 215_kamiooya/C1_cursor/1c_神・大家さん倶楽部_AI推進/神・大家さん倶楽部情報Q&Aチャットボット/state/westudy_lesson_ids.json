@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-29T04:41:11.864929+00:00",
+  "updated_at": "2026-12-30T03:22:55.390214+00:00",
   "lessons": {
     "lesson_desc_kamiooya-otoiawase": "65e3e80c3d223720",
     "lesson_desc_toiawase_option": "0f7c6d842630f621",
@@ -288,6 +288,8 @@
     "lesson_desc_lesson-20260125_groupconsulting": "170dd31892fe0632",
     "lesson_desc_lesson-20251228_groupconsulting": "a20387dff2338e75",
     "lesson_desc_lesson-20251123_groupconsulting": "a698b82ad43f4379",
-    "lesson_desc_lesson-20261227_groupconsulting": "9daff9647e97418c"
+    "lesson_desc_lesson-20261227_groupconsulting": "9daff9647e97418c",
+    "lesson_desc_kamiooya_ainavi": "e51866c7f3a06d6b",
+    "lesson_desc_option_keieikakushin_soudan": "3f53a6a51f2565fb"
   }
 }
