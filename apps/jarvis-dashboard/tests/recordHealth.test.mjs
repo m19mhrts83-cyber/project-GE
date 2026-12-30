@@ -44,3 +44,14 @@ test("記録の健康: 既知の欠け（known）は欠けに数えず、灰色�
   assert.deepEqual(h.known.map((r) => r.check_name), ["diary:2026-11-30:drive", "diary:2026-11-30:mac"]);
   assert.equal(statusLabel("known"), "既知");
 });
+
+test("記録の健康: 日記の中身の一致と7日の届き方を出す。行が無い朝は null", () => {
+  const h = summarizeRecordHealth([
+    { check_date: "2027-01-08", check_name: "diary_match:30d", status: "ok", detail: "30日の日記 21 件のうち Mac と Drive が一致 21 件" },
+    { check_date: "2027-01-08", check_name: "diary_week:7d", status: "ok", detail: "7日のうち 6 日届いた（届いていない日 1/3）" },
+  ]);
+  assert.match(h.diaryMatch, /一致 21 件/);
+  assert.match(h.diaryWeek, /1\/3/);
+  assert.equal(h.problems.length, 0);
+  assert.equal(summarizeRecordHealth(rows).diaryMatch, null);
+});

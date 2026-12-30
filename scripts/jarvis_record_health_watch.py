@@ -8,6 +8,8 @@
   2. Orca アイテムの松野さんの答えのうち、判断ログに無いもの（--apply なら自分で取り込み、detail に残す）
   3. 日記: obsidian_review_inbox で delivered の日記が Mac の保存先にあるか・Drive に上がったか
      （Drive = OGD プラグインの driveIdToPath に載っている。索引が読めない時だけ inbox ログの「OGD upload ok」で代える）
+  4. 日記の中身: 直近30日の日記が Mac と Drive で同じ中身か（md5）。違う・確かめられないは欠け
+     直近7日に日記が届いた日・届いていない日（書かない日もあるので欠けにしない）
 結果は integrity_checks に1項目1行で残す（--apply のとき）。是正ループ:
   - miss の行には担当ボット（surface から決める。分からなければ大佐）を owner_bot に入れる
   - 翌朝また同じ項目を見て、直っていれば前の miss 行に fixed_at を入れる
@@ -27,8 +29,10 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -56,7 +60,7 @@ INBOX_LOG_DIR = Path.home() / "Library/Logs/jarvis_obsidian_review"
 # 既知の欠け: scope（check_name の先頭）・date（対象の日）・理由・決めた日。足すだけ（消すと翌朝から miss に戻る）
 KNOWN_GAPS: list[dict[str, str]] = [
     {"scope": "diary", "date": "2026-11-30",
-     "reason": "松野さん覚えていない・テストと推定（本文は配信後に消えて復元できない）", "decided": "2026-12-08"},
+     "reason": "松野さん覚えていない・テストと推定（テストの本文は Vault の外へ隔離済み。日記は無い）", "decided": "2026-12-08"},
 ]
 # ------------------------------------------------------------------------------
 
@@ -232,6 +236,81 @@ def fetch_deliveries(sb, *, delivered_since_iso: str, extra_dates: Iterable[str]
     return rows
 
 
+# 名前を "diary:" で始めない（前の欠けの2つ目を日付として読む所があるため）
+MATCH_NAME, WEEK_NAME = "diary_match:30d", "diary_week:7d"
+MATCH_DAYS, MATCH_MAX, MATCH_JOBS, MATCH_TIMEOUT = 30, 60, 3, 25
+
+
+def real_diaries(deliveries: Iterable[dict]) -> list[tuple[str, list[str]]]:
+    """(日付, 保存先)。テスト行（2099 年）と既知の欠けは除く。"""
+    out = []
+    for row in deliveries:
+        rd = str(row.get("review_date") or "")
+        if not re.fullmatch(r"20\d\d-\d\d-\d\d", rd) or rd.startswith("2099") or known_gap(f"diary:{rd}:"):
+            continue
+        out.append((rd, [p for p in (row.get("saved_paths") or []) if isinstance(p, str)]))
+    return out
+
+
+def drive_compare(paths: list[str]) -> dict[str, str]:
+    """path → ok（md5 一致）/ differ（違う・Drive に無い）/ missing（Mac に無い）。答えの無い path は入れない。
+
+    retag の --dry-run（読むだけ）を分けて同時に走らせる。precheck 全体の上限が60秒のため。
+    """
+    script = Path(__file__).resolve().parent / "jarvis_obsidian_ogd_retag.py"
+
+    def one(chunk: list[str]) -> str:
+        try:
+            return subprocess.run([sys.executable, str(script), "--dry-run", *chunk], capture_output=True, text=True,
+                                  timeout=MATCH_TIMEOUT, check=False).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+
+    chunks = [c for c in (paths[i::MATCH_JOBS] for i in range(MATCH_JOBS)) if c]
+    if not chunks:
+        return {}
+    with ThreadPoolExecutor(len(chunks)) as pool:
+        text = "\n".join(pool.map(one, chunks))
+    marks = {"ok": "ok", "would-up": "differ", "missing": "missing"}
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        head, _, rest = line.partition(" ")
+        if head in marks and rest.strip() in paths:
+            out[rest.strip()] = marks[head]
+    return out
+
+
+def diary_match_check(deliveries: Iterable[dict], *,
+                      compare: Callable[[list[str]], dict[str, str]] = drive_compare) -> Check:
+    found = {p for _, paths in real_diaries(deliveries) for p in paths}
+    paths = sorted(found, key=lambda p: Path(p).name)[-MATCH_MAX:]
+    result = compare(paths) if paths else {}
+    groups = {"differ": [], "missing": [], "unread": []}
+    for p in paths:
+        if result.get(p) != "ok":
+            groups[result.get(p, "unread")].append(Path(p).name)
+    same = len(paths) - sum(map(len, groups.values()))
+    words = {"differ": "Mac と Drive で違う", "missing": "Mac に無い", "unread": "確かめられない"}
+    bad = [f"{words[k]} {len(v)} 件: " + ", ".join(v[:5]) + (" ほか" if len(v) > 5 else "")
+           for k, v in groups.items() if v]
+    return Check(MATCH_NAME, "miss" if bad else "ok",
+                 detail=f"30日の日記 {len(paths)} 件のうち Mac と Drive が一致 {same} 件" + "".join(f"・{b}" for b in bad),
+                 metrics={"files": len(paths), "same": same, **{k: len(v) for k, v in groups.items()}},
+                 owner_bot=DIARY_OWNER if bad else None)
+
+
+def diary_week_check(deliveries: Iterable[dict], target: date) -> Check:
+    days = [(target - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
+    have = {rd for rd, _ in real_diaries(deliveries)}
+    got, none = [d for d in days if d in have], [d for d in days if d not in have]
+
+    def short(ds: list[str]) -> str:
+        return "・".join(f"{int(d[5:7])}/{int(d[8:])}" for d in ds)
+
+    return Check(WEEK_NAME, "ok", detail=f"7日のうち {len(got)} 日届いた" + (f"（届いていない日 {short(none)}）" if none else ""),
+                 metrics={"received": got, "none": none})
+
+
 # 保存と是正ループ ------------------------------------------------------------------
 
 def known_gap(name: str, gaps: Iterable[dict[str, str]] | None = None) -> dict[str, str] | None:
@@ -337,6 +416,9 @@ def run(argv: list[str] | None = None, *, sb=None, sync_fn=None, now: datetime |
         vault = VAULT.expanduser()
         checks += diary_checks(deliveries, vault=vault, known=ogd_known_paths(vault),
                                logged=ogd_logged_names(INBOX_LOG_DIR))
+        recent = fetch_deliveries(sb, delivered_since_iso=jst_day_bounds(target - timedelta(days=MATCH_DAYS - 1))[0],
+                                  extra_dates=())
+        checks += [diary_match_check(recent), diary_week_check(recent, target)]
         checks.append(Check("diary:summary", "ok", detail=f"delivered {len(deliveries)} 件を点検",
                             metrics={"delivered": len(deliveries), "since": since_day.isoformat()}))
     except Exception as exc:  # noqa: BLE001
@@ -358,6 +440,9 @@ def run(argv: list[str] | None = None, *, sb=None, sync_fn=None, now: datetime |
             summary = next((r for r in rows if r["check_name"] == "owner_decisions:summary"), None)
             if summary:
                 print(f"判断ログ {summary['detail']}・前日 {json.dumps(summary['metrics']['day'], ensure_ascii=False)}")
+            for r in rows:
+                if r["check_name"] in (MATCH_NAME, WEEK_NAME):
+                    print(f"日記 {r['detail']}")
             if fixed_ids:
                 print(f"直った前の欠け {len(fixed_ids)} 件に fixed_at")
             if not args.apply:
