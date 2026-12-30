@@ -45,7 +45,8 @@ def load_bridge_cfg() -> dict[str, Any]:
 
 def bridge_root(cfg: dict[str, Any] | None = None) -> Path:
     cfg = cfg or load_bridge_cfg()
-    root = Path(str(cfg.get("local_root") or "")).expanduser()
+    # 別の Mac・別アカウントでは JARVIS_GROK_BRIDGE_ROOT で差し替える（無ければ yaml のまま）
+    root = Path(os.environ.get("JARVIS_GROK_BRIDGE_ROOT") or str(cfg.get("local_root") or "")).expanduser()
     if not root.is_dir():
         raise FileNotFoundError(f"bridge root missing: {root}")
     return root

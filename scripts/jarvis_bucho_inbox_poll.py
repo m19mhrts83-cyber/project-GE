@@ -17,6 +17,11 @@ situation_watch（id: grok_bridge_inbox）→ dashboard に載る。
   ~/selenium_env/venv/bin/python scripts/jarvis_bucho_inbox_poll.py --skip-app-dev-cards-apply
   ~/selenium_env/venv/bin/python scripts/jarvis_bucho_inbox_poll.py --mark-seen FILE.md
   ~/selenium_env/venv/bin/python scripts/jarvis_bucho_inbox_poll.py --archive FILE.md
+  ~/selenium_env/venv/bin/python scripts/jarvis_bucho_inbox_poll.py --check   # 設定の確かめだけ（何も書かない）
+
+設定（任意。見本 config/bucho_inbox_poll_runner.example.env）:
+  JARVIS_PYTHON_MAC        子スクリプトを動かす Python（既定: ホーム直下 selenium_env/venv/bin/python）
+  JARVIS_GROK_BRIDGE_ROOT  部長ボックスの親フォルダ（既定: config/kurashift_grok_bridge_folders.yaml の local_root）
 """
 
 from __future__ import annotations
@@ -36,13 +41,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from jarvis_bucho_bridge_lib import (  # noqa: E402
     INBOX_STATE_PATH,
     STATE_DIR,
+    bridge_root,
     folder,
+    load_bridge_cfg,
     list_queue_files,
 )
 
 JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
-PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
+PY = Path(
+    os.environ.get("JARVIS_PYTHON_MAC") or Path.home() / "selenium_env" / "venv" / "bin" / "python"
+).expanduser()
 WEEKLY_SUMMARY_STATE_PATH = STATE_DIR / "hawk_weekly_summary.json"
 TODOIST_APPLY = REPO / "scripts" / "jarvis_hawk_todoist_tasks_apply.py"
 SLACK_REPORT_APPLY = REPO / "scripts" / "jarvis_grok_slack_report_apply.py"
@@ -684,6 +693,38 @@ def _err_line(tail: str | None, width: int = 160) -> str:
     return lines[-1][:width] if lines else ""
 
 
+def check() -> int:
+    """設定の確かめだけ。フォルダも state も作らない・子スクリプトも呼ばない。"""
+    problems: list[str] = []
+    try:
+        cfg = load_bridge_cfg()
+        root = bridge_root(cfg)
+        for key in ("inbox_from_grok", "archive"):
+            rel = (cfg.get("folders") or {}).get(key)
+            if not rel or not (root / str(rel)).is_dir():
+                problems.append(f"部長ボックスの {key} のフォルダが無い")
+    except (Exception, SystemExit) as e:  # yaml が無い時は SystemExit
+        # 例外の文には置き場（アカウント名入り）が出るので種類だけ
+        problems.append(f"部長ボックスの置き場が読めない（{type(e).__name__}。JARVIS_GROK_BRIDGE_ROOT か yaml の local_root）")
+    if not PY.is_file():
+        problems.append("子スクリプトの Python が無い（JARVIS_PYTHON_MAC）")
+    for script in (
+        TODOIST_APPLY,
+        SLACK_REPORT_APPLY,
+        SEND_GATE_311_APPLY,
+        APP_DEV_CARDS_APPLY,
+        S9_CANDIDATES_APPLY,
+        VENDOR_OUTREACH_STALL,
+    ):
+        if not script.is_file():
+            problems.append(f"子スクリプトが無い: {script.name}")
+    for p in problems:
+        print(f"- NG {p}")
+    if not problems:
+        print("- OK 部長ボックスの置き場・子スクリプト・Python")
+    return 1 if problems else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Poll 部長ボックス → state / dashboard")
     ap.add_argument("--push", action="store_true", help="situation_watch + dashboard push")
@@ -723,7 +764,10 @@ def main() -> int:
         help="S2 業者開拓 stall runner を呼ばない",
     )
     ap.add_argument("--json", action="store_true", help="state を JSON で stdout")
+    ap.add_argument("--check", action="store_true", help="設定の確かめだけ（反映・state 更新・push をしない）")
     args = ap.parse_args()
+    if args.check:
+        return check()
 
     apply_result: dict[str, Any] | None = None
     slack_apply_result: dict[str, Any] | None = None
