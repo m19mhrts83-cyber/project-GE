@@ -19,14 +19,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+from dx_shared_folder import find_in_shared_folder
+
 # デフォルト: いけともAIニュースのパス（gmail_ai_news_save と同じ）
 SCRIPT_DIR = Path(__file__).resolve().parent
-# 個人のマイドライブに同名の古いフォルダがあるため、共有ドライブの中だけを探す
-_DRIVE_REL = "共有ドライブ/東海DX互助会 メンバー共有/DX互助会_共有フォルダ/05_knowledge/いけともAIニュース"
-DEFAULT_BASE = next(
-    iter(sorted((Path.home() / "Library/CloudStorage").glob(f"GoogleDrive-*/{_DRIVE_REL}"))),
-    Path.home() / "Library/CloudStorage" / _DRIVE_REL,  # Drive 未接続時（存在しない）
-)
+# フォルダーの名前は config/dx_shared_folder_names.txt（新旧どちらの名前でも見つかる）
+DEFAULT_BASE = find_in_shared_folder("05_knowledge/いけともAIニュース")
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png"}
 INDEX_FILENAME = "画像テキスト索引.md"
