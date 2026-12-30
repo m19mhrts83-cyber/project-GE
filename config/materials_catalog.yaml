@@ -1,7 +1,11 @@
 version: 1
-updated: '2026-12-06'
+updated: '2026-12-30'
 pages_base: https://m19mhrts83-cyber.github.io/project-GE/docs
 lanes:
+- id: year
+  title: 年の総括（非公開）
+  hub_url: https://jarvis-dashboard-amber.vercel.app/materials/year/2026
+  note: 年の終わりにまとめた資料。ログインした人だけ開ける
 - id: self
   title: 自分の理解用
   hub_url: https://m19mhrts83-cyber.github.io/project-GE/docs/jarvis-self/
@@ -19,6 +23,11 @@ lanes:
   hub_url: https://m19mhrts83-cyber.github.io/project-GE/docs/iketomo-ws.html
   note: 受講済みワークショップ一覧。容量正本は admin Drive 240_いけとも
 items:
+- id: year-2026
+  lane: year
+  title: 2026年の総括
+  url: https://jarvis-dashboard-amber.vercel.app/materials/year/2026
+  note: 総括・提言・計画・発表用の全資料。最新版と旧版を分けて並べる。載せ方は docs/運用コマンド一覧.md「年の総括」
 - id: jarvis-dashboard-handover
   lane: self
   title: Jarvis Dashboard 引き継ぎ
