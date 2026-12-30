@@ -161,6 +161,6 @@ Vault正本は `~/Documents/500_Obsidian_r1`。Google DriveはOGD同期ハブ、
 - ChatGPT の道具 `get_review_status`（`/api/obsidian-review/mcp`）: `review_id` を渡すと `state`・`line`・`retry_after_seconds` を返す。2分たっても Mac に保存されていなければ「まだ保存されていません」。本文は返さない
 - 同じ `review_id` で日付か中身が違う送信は、黙って重複扱いにせず断る（submit API は 409）。同じ中身の再送は今までどおり重複として受ける
 - Mac に保存してから1時間たっても Drive に無い時は、5分監視が #ops に1行（1件につき1回・`drive_alerted_at`）
-- 入れる順番: ①migration `20261231_obsidian_review_receipt.sql` を適用 → ②マージ（Vercel へ反映）→ ③Mac の実行用コピーの worker を入れ替えてハッシュを照合 → ④ChatGPT の Site plugin に `get_review_status` を足す。**①より先に②をすると受付が失敗する**
+- 入れる順番: ①migration `20270105_obsidian_review_receipt.sql` を適用 → ②マージ（Vercel へ反映）→ ③Mac の実行用コピーの worker を入れ替えてハッシュを照合 → ④ChatGPT の Site plugin に `get_review_status` を足す。**①より先に②をすると受付が失敗する**
 - ②と③の間に保存された分は「読み戻しの照合は済んでいません」と出る（古い worker は読み戻しの値を送らないため）
-- 戻す時: コードを戻してから `supabase/rollback/20261231_obsidian_review_receipt_drop.sql`
+- 戻す時: コードを戻してから `supabase/rollback/20270105_obsidian_review_receipt_drop.sql`
