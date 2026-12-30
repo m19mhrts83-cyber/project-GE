@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   getCursorReviseStatus,
@@ -12,6 +12,9 @@ import {
 } from "@/app/actions/triage";
 import { researchWithTavily } from "@/app/actions/tavilyResearch";
 import { useToast } from "@/components/Toast";
+
+import { partnerDraftJob } from "@/app/actions/partnerDraft";
+import { preservePartnerDraft, shouldStartPartnerDraft } from "@/lib/partnerDraftState";
 
 type Payload = {
   draft_gemini?: string;
@@ -41,6 +44,7 @@ type Props = {
   /** partner のとき OneDrive やり取りの位置づけを表示 */
   lane?: string | null;
   draftText: string | null;
+  originalBody?: string | null;
   /** 英語下書きの読取用和訳（編集・送信は draftText） */
   draftJa?: string | null;
   payload: Payload | null | unknown;
@@ -95,6 +99,7 @@ export default function DraftWorkbench({
   folder,
   lane,
   draftText,
+  originalBody,
   draftJa,
   payload,
   status,
@@ -114,7 +119,7 @@ export default function DraftWorkbench({
   const [draft, setDraft] = useState(draftText || "");
   const [to, setTo] = useState(initialTo);
   const [instruction, setInstruction] = useState("");
-  const [engine, setEngine] = useState<ReviseEngine>("cursor");
+  const [engine, setEngine] = useState<ReviseEngine>("gemini");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(() =>
     typeof pl.last_send_error === "string" && pl.last_send_error.trim()
@@ -131,6 +136,32 @@ export default function DraftWorkbench({
     const cr = readCursorRevise(payload);
     return cr?.status === "queued" || cr?.status === "running";
   });
+
+  const [candidate, setCandidate] = useState("");
+  const [cloudAvailable, setCloudAvailable] = useState(false);
+  const [localStatus, setLocalStatus] = useState("");
+  const started = useRef(false);
+  const active = useRef(true);
+  const applied = useRef("");
+  useEffect(() => {
+    active.current = true;
+    if (lane !== "partner" || status !== "pending") return;
+    let cancelled = false;
+    const refresh = async (op: "start" | "status") => {
+      const r = await partnerDraftJob(id, op);
+      if (cancelled || !active.current) return;
+      if (!r.ok) { if (op === "start") setErr(r.error); return; }
+      setCloudAvailable(r.cloudAvailable);
+      setLocalStatus(r.status);
+      if (r.candidate) { setCandidate(r.candidate); if (applied.current !== r.jobId) { applied.current = r.jobId; setDraft(d => preservePartnerDraft(d, r.candidate)); } }
+    };
+    if (!started.current && shouldStartPartnerDraft(lane, status, originalBody || "", draftText || "")) {
+      started.current = true;
+      void refresh("start");
+    } else void refresh("status");
+    const timer = setInterval(() => void refresh("status"), 2500);
+    return () => { cancelled = true; active.current = false; clearInterval(timer); };
+  }, [id, lane, status, originalBody, draftText]);
 
   const previewSubject = useMemo(() => {
     const s = (subject || "").trim() || "（件名なし）";
@@ -248,6 +279,17 @@ export default function DraftWorkbench({
 
   return (
     <div className="draft-workbench">
+      {lane === "partner" && <section aria-label="定額AIの下書き">
+        <p>定額AI（CLIはMacで実行・推論にはネット接続が必要）</p>
+        <p role="status">{localStatus === "done" ? "新しい案ができました" : localStatus === "error" ? "定額AIが失敗しました" : localStatus ? "定額AIで作成中です" : "返信対象の全文を確認します"}</p>
+        {candidate && <details open><summary>新しい案（編集中の文面は保持）</summary><pre className="orig-body">{candidate}</pre><button type="button" className="btn" onClick={() => { setDraft(candidate); setTab("edit"); }}>この案を編集欄に入れる</button></details>}
+        {cloudAvailable && <button type="button" className="btn" disabled={pending} onClick={() => start(async () => {
+          active.current = false;
+          const r = await partnerDraftJob(id, "cloud");
+          if (!r.ok) { setErr(r.error); active.current = true; return; }
+          setCandidate(r.candidate); setLocalStatus("done");
+        })}>Cloudで作る（毎回選択・課金許可が必要）</button>}
+      </section>}
       <aside className="draft-positioning" aria-label="下書きの位置づけ">
         {lane === "partner" ? (
           <>
@@ -256,12 +298,11 @@ export default function DraftWorkbench({
               <li>
                 <strong>初稿</strong>
                 … OneDrive の <code>5.やり取り.md</code>{" "}
-                直近を踏まえて夜間トリアージが作成
+                全文と最近の履歴、採用済みの言い回しからMacで作成
               </li>
               <li>
                 <strong>見直し</strong>
-                … いまの下書き＋下の指示のみ。やり取り MD
-                は再読しません
+                … 元メール全文と最近の履歴、いまの下書きと指示から新しい案を作成
               </li>
               <li>
                 <strong>経緯を足すとき</strong>
@@ -442,13 +483,13 @@ export default function DraftWorkbench({
         </div>
       </div>
       <p className="draft-hint">
-        「見直しを実行」は、上の下書きとこの指示だけを見ます（{lane === "partner"
-          ? "やり取り.md は開き直さない"
+        {lane === "partner" ? "定額AIは元メール全文・最近の履歴・採用済みの言い回しと指示を参照します。" : "見直しは下書きと指示を参照します。"}（{lane === "partner"
+          ? "CLIはMacで実行、推論にはネット接続が必要"
           : "元メール全文は再読しない"}
         ）。Tavily は文脈注入のみで、送信確認ゲートは変わりません。
       </p>
 
-      <fieldset className="draft-engine">
+      <fieldset className="draft-engine" hidden={lane === "partner"}>
         <legend>見直しエンジン</legend>
         <label className="draft-engine-opt">
           <input
@@ -504,6 +545,11 @@ export default function DraftWorkbench({
           onClick={() =>
             start(async () => {
               setErr(null);
+              if (lane === "partner") {
+                const r = await partnerDraftJob(id, "start", instruction || "丁寧に整えて", draft);
+                if (!r.ok) setErr(r.error); else { active.current = true; setLocalStatus(r.status); setMsg("定額AIに見直しを依頼しました"); }
+                return;
+              }
               const r = await reviseTriageDraft(
                 id,
                 instruction,

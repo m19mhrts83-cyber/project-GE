@@ -199,6 +199,7 @@ export default async function MailDetailPage({
           <>
             <h2 style={{ fontSize: "1rem", marginTop: 16 }}>返信下書き</h2>
             <DraftWorkbench
+                        key={it.id}
               id={it.id}
               path={path}
               subject={it.subject}
@@ -206,6 +207,7 @@ export default async function MailDetailPage({
               partner={it.partner}
               folder={it.folder}
               lane={it.lane}
+              originalBody={it.original_body}
               draftText={it.draft_text}
               draftJa={draftJa}
               payload={it.payload}
@@ -224,6 +226,7 @@ export default async function MailDetailPage({
               手動で返信下書きを書く（任意）
             </summary>
             <DraftWorkbench
+                        key={it.id}
               id={it.id}
               path={path}
               subject={it.subject}
@@ -231,6 +234,7 @@ export default async function MailDetailPage({
               partner={it.partner}
               folder={it.folder}
               lane={it.lane}
+              originalBody={it.original_body}
               draftText={it.draft_text}
               draftJa={draftJa}
               payload={it.payload}

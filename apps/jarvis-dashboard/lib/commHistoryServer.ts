@@ -47,6 +47,11 @@ export async function loadPartySummaries(opts: { scan?: number; perParty?: numbe
 }
 
 export type PendingReply = {
+  original_body: string | null;
+  from_email: string | null;
+  folder: string | null;
+  partner: string | null;
+  payload: unknown;
   id: string;
   subject: string | null;
   summary: string | null;
@@ -77,7 +82,7 @@ export async function loadPartyTimeline(
   }
   const pendingQ = sb
     .from("triage_items")
-    .select("id,subject,summary,received_at,draft_text,channel")
+    .select("id,subject,summary,received_at,draft_text,channel,original_body,from_email,folder,partner,payload")
     .eq("status", "pending")
     .eq("lane", "partner")
     .neq("kind", "activity")
