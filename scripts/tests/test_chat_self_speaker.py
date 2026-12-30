@@ -98,7 +98,8 @@ class ChatSelfSpeakerTest(unittest.TestCase):
 
     def test_ai_navi_done_notice_is_noise(self) -> None:
         self.assertTrue(nt.is_noise_mail("【神大家AIナビ】ご登録完了のお知らせ", "登録が完了しました"))
-        self.assertFalse(nt.is_noise_mail("【神大家AIナビ】新規登録の承認をお願いします", "承認してください"))
+        # 承認依頼も返信は要らない。承認の見張りは 002 が持つ（2026-12-31。test_chat_ack_20261231・runner のテスト）
+        self.assertTrue(nt.is_noise_mail("【神大家AIナビ】新規登録の承認をお願いします", "承認してください"))
 
 
 if __name__ == "__main__":

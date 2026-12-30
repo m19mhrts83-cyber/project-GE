@@ -41,6 +41,16 @@ ROLE_TOKENS = {
     "store", "shop", "order", "orders", "billing", "press", "pr", "marketing",
 }
 
+# 神大家AIナビの「承認をお願いします」自動通知。返事は要らず、承認の見張りは 002 神大家AI推進の持ち物
+# （毎時の自動承認と、人の確認が要る分の受け渡し＝scripts/kamiooya_application_runner.py）。
+# 先頭からの一致だけ。人が返信した Re: や転送は外さない。
+NAVI_APPROVAL_SUBJECT_RE = re.compile(r"^\s*【[^】]{0,20}AIナビ】\s*新規登録の承認をお願いします")
+
+
+def is_navi_approval_notice(subject: str) -> bool:
+    return bool(NAVI_APPROVAL_SUBJECT_RE.match(str(subject or "")))
+
+
 def _addr(from_email: str) -> str:
     s = str(from_email or "").strip()
     m = re.search(r"<([^>]+)>", s)

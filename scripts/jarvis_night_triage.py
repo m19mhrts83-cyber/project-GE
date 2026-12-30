@@ -60,7 +60,9 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from jarvis_chat_ack import has_ask, is_ack_only, is_file_only
 from jarvis_cloud_file import read_text_cloud
+from jarvis_mail_human import is_navi_approval_notice
 from jarvis_thread_context import compact_context
 
 JST = ZoneInfo("Asia/Tokyo")
@@ -123,7 +125,7 @@ RE_PREFIX_RE = re.compile(r"^((re|fw|fwd|返信|転送)\s*[:：]\s*)+", re.I)
 NOISE_SUBJECT_RE = re.compile(
     r"(password|パスワード|MailGates|mgc-filelink|配信漏れ|"
     r"アーカイブ動画|プレゼントのご案内|\[toall\]|"
-    # 神大家AIナビの登録完了の自動通知（返事も判断も要らない。「承認をお願いします」は残す）
+    # 神大家AIナビの登録完了の自動通知（返事も判断も要らない。「承認をお願いします」は is_navi_approval_notice が見る）
     r"AIナビ】\s*ご登録完了のお知らせ)",
     re.I,
 )
@@ -264,7 +266,7 @@ def substantive_body(body: str) -> str:
 
 def is_noise_mail(subject: str, body: str, summary: str = "") -> bool:
     """パスワード通知・MailGatesのみはノイズ。ラッパ＋実本文はノイズにしない。"""
-    if NOISE_SUBJECT_RE.search(subject or ""):
+    if NOISE_SUBJECT_RE.search(subject or "") or is_navi_approval_notice(subject or ""):
         return True
     sub = substantive_body(body or "")
     if not sub:
@@ -848,8 +850,44 @@ def find_unreplied(entries: list[dict[str, Any]], lookback_days: int) -> list[di
     return candidates
 
 
+def pick_unreplied_index(ordered: list[dict[str, Any]]) -> int | None:
+    """古い順の会話から、要返信の候補にする発言の位置。無ければ None。
+
+    - 最後が自分の発言なら None。
+    - 最後の相手の発言が「お礼・了承だけ」「ファイルだけ」なら、すぐ前に続けて送られた相手の発言
+      （前日まで）に質問・依頼があるかを見て、あればそれを候補にする（質問を落とさないため）。
+    - 残りがファイルだけなら最後のファイル（赤にはせず参考の件数に残す。jarvis_mail_ops_signal）、
+      お礼・了承だけなら None。
+    """
+    if not ordered or not ordered[-1].get("inbound"):
+        return None
+    self_re = _self_speaker_re()
+    last_at = parse_received_at(str(ordered[-1].get("received_at") or ""))
+    file_at: int | None = None
+    for i in range(len(ordered) - 1, -1, -1):
+        e = ordered[i]
+        if not e.get("inbound"):
+            break
+        at = parse_received_at(str(e.get("received_at") or ""))
+        if last_at and at and (last_at.date() - at.date()).days > 1:
+            break
+        body = str(e.get("body") or "")
+        if is_file_only(body, self_re):
+            file_at = i if file_at is None else file_at
+        elif is_ack_only(body, self_re):
+            continue
+        elif i == len(ordered) - 1 or has_ask(body, self_re):
+            return i
+        else:  # すぐ前の話に質問・依頼が無い。雑談を越えてさらに古い問いかけまでは戻らない
+            break
+    return file_at
+
+
 def find_unreplied_chat(entries: list[dict[str, Any]], lookback_days: int) -> list[dict[str, Any]]:
-    """Chatwork／LINE／iMessage: folder|kind|room 単位で、最後が受信のものを未返信候補にする。"""
+    """Chatwork／LINE／iMessage: folder|kind|room 単位で、最後が受信のものを未返信候補にする。
+
+    お礼・了承だけの発言は候補にしない（pick_unreplied_index）。
+    """
     from datetime import timedelta
 
     by_key: dict[str, list[dict[str, Any]]] = {}
@@ -880,9 +918,11 @@ def find_unreplied_chat(entries: list[dict[str, Any]], lookback_days: int) -> li
     candidates: list[dict[str, Any]] = []
     for _key, items in by_key.items():
         ordered = order_chat_entries(items)
-        last = ordered[-1]
-        if not last.get("inbound"):
+        idx = pick_unreplied_index(ordered)
+        if idx is None:
             continue
+        ordered = ordered[: idx + 1]
+        last = ordered[-1]
         if cutoff:
             dt = parse_received_at(last.get("received_at") or "")
             if dt and dt < cutoff:

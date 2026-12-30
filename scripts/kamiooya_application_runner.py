@@ -49,9 +49,28 @@ def auto_failed(output: str) -> bool:
     ) for line in output.splitlines())
 
 
+# 自動承認では片付かず、人が管理画面で見る必要がある物（未払いは支払い後に自動で承認されるので入れない）
+REVIEW_KEYS = ("人の確認へ", "スイッチ外", "シートになし", "番号かメールが空")
+REVIEW_REMIND_SEC = 3 * 86400
+REVIEW_BOT_CODE = "002"  # 神大家AI推進（config/orca_bots.json）
+REVIEW_SENDER = "jarvis-002-kamiooya-approval"  # launchd から渡す時の差出人の名札
+
+
+def review_counts(auto_line: str) -> dict[str, int] | None:
+    """自動承認の行から、人の確認が要る件数を読む。行の形が違えば None（渡した記録を変えない）。"""
+    out = {}
+    for key in REVIEW_KEYS:
+        m = re.search(re.escape(key) + r" ([0-9]+)", auto_line)
+        if not m:
+            return None
+        out[key] = int(m.group(1))
+    return out
+
+
 class Runner:
     def __init__(self, home: Path, *, network=wait_for_network, run=subprocess.run,
-                 sleep=time.sleep, now=time.time, notify: Callable | None = None):
+                 sleep=time.sleep, now=time.time, notify: Callable | None = None,
+                 handoff: Callable[[str, str], None] | None = None):
         self.repo = home / "git-repos"
         self.wt = Path(os.environ.get("KAMIOOYA_APPLICATION_WT", str(home / ".jarvis_worktrees/kamiooya-application")))
         self.logs = home / "Library/Logs/kamiooya_application_sync"
@@ -59,6 +78,7 @@ class Runner:
         self.py = os.environ.get("JARVIS_PYTHON", str(home / "selenium_env/venv/bin/python"))
         self.network, self.run, self.sleep, self.now = network, run, sleep, now
         self.notify = notify or self.post
+        self.handoff = handoff or self.send_to_bot
         self.state: dict = {}
 
     def save(self):
@@ -163,6 +183,60 @@ class Runner:
         except (Exception, SystemExit):
             self.log("復旧通知保留（投稿先・送信結果を確認できず）")
 
+    def send_to_bot(self, subject: str, body: str):
+        """002 のボットへ Orca の中だけで渡す（メール・Slack には出さない）。"""
+        import jarvis_mail_action_dio as dio
+        bots = json.loads((dio.REPO / "config/orca_bots.json").read_text(encoding="utf-8"))["bots"]
+        name = next(b["name"] for b in bots if b["code"] == REVIEW_BOT_CODE)
+        orca = dio.find_orca()
+        if not orca:
+            raise RuntimeError("orca が見つからない")
+        dio.send_to_bot(orca, subject, body, {"bot": {"name": name}, "handoff": {"sender_handle": REVIEW_SENDER}})
+
+    def hand_over_review(self, auto_line: str):
+        """人の確認が要る承認待ちを 002 へ渡す。増えた時と、残ったまま3日たった時だけ。失敗は次の回にやり直す。
+
+        116 メール要対応が「承認をお願いします」の自動通知を赤から外した分の受け皿（2026-12-31）。
+        """
+        counts = review_counts(auto_line)
+        if counts is None:
+            return
+        prev = self.state.get("review_handoff") or {}
+        before = prev.get("counts") or {}
+        if not any(counts.values()):
+            if prev:
+                self.state.pop("review_handoff")
+                self.save()
+            return
+        grew = any(n > int(before.get(k, 0)) for k, n in counts.items())
+        if not grew and self.now() - float(prev.get("at", 0)) < REVIEW_REMIND_SEC:
+            if counts != before:  # 減った分は覚え直す（次に増えた時に気づくため）
+                self.state["review_handoff"] = {**prev, "counts": counts}
+                self.save()
+            return
+        detail = "・".join(f"{k} {n}人" for k, n in counts.items() if n)
+        try:
+            self.handoff(
+                "【002】AIナビ 新規登録の承認待ち: 人の確認が要る分",
+                "神大家AIナビの新規登録で、自動承認では片付かない承認待ちがあります。\n"
+                f"内訳: {detail}\n\n"
+                "やること:\n"
+                "1. 管理者メニュー「ユーザ一覧」の承認待ちと「申込シート」欄を見て、理由を確かめる\n"
+                "2. 承認するか・申込者へ連絡するかは松野さんか運営が決める（勝手に承認・送信しない）\n"
+                "3. 名前・メール・会員番号は公開リポや Slack に書かない\n\n"
+                "未払いの人は、支払い済みになれば毎時の取り込みで自動承認されるので、ここには入れていません。\n"
+                "残っている間は3日ごとにもう一度渡します。",
+            )
+        except subprocess.TimeoutExpired:
+            self.log("承認待ちの受け渡し: 結果不明（重ねて渡さず、残っていれば3日後にもう一度）")
+        except (Exception, SystemExit) as e:
+            self.log(f"承認待ちの受け渡しに失敗（次の回にやり直す） {type(e).__name__}")
+            return
+        else:
+            self.log(f"承認待ちを 002 へ渡した（{detail}）")
+        self.state["review_handoff"] = {"counts": counts, "at": self.now()}
+        self.save()
+
     def record(self, ok: bool, *, summary: str = "", reason: str = "", head: str = "?") -> int:
         now = datetime.fromtimestamp(self.now(), JST)
         fails = int(self.state.get("consecutive_failures", 0))
@@ -240,7 +314,9 @@ class Runner:
                 if re.search(r"^登録人数の記録(?: 失敗|: 表がまだ無い)", output, re.M):
                     summary += " 登録人数の記録に失敗"
                 ok = result.returncode == 0 and not auto_failed(output)
-                return self.record(ok, summary=summary, reason="取り込み後の処理に失敗" if not ok else "", head=head)
+                rc = self.record(ok, summary=summary, reason="取り込み後の処理に失敗" if not ok else "", head=head)
+                self.hand_over_review(auto)
+                return rc
             self.sleep(attempt * 30)
         # 外部エラー本文には個人情報が混ざり得るので、分類だけをログに残す。
         return self.record(False, reason="申込シートの読み取り・反映に失敗", head=head)

@@ -29,7 +29,8 @@ from typing import Any, Iterable
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
-from jarvis_mail_human import looks_human_mail  # noqa: E402
+from jarvis_chat_ack import is_ack_only, is_file_only  # noqa: E402
+from jarvis_mail_human import is_navi_approval_notice, looks_human_mail  # noqa: E402
 
 JST = timezone(timedelta(hours=9))
 STALE_WEEKDAYS = int(os.environ.get("JARVIS_MAIL_OPS_STALE_WEEKDAYS") or "3")
@@ -302,6 +303,25 @@ def is_agent_handoff(it: dict[str, Any]) -> bool:
     return bool(_AGENT_HANDOFF_SUBJECT.match(str(it.get("subject") or "")))
 
 
+def _self_re() -> re.Pattern[str] | None:
+    """本人の発言の見分け（設定から）。読めなければ None＝本文の全部を見る（赤を隠さない側）。"""
+    try:
+        from jarvis_night_triage import _self_speaker_re
+
+        return _self_speaker_re()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def is_chat_no_reply(it: dict[str, Any]) -> bool:
+    """チャットで、お礼・了承だけ／ファイルだけの発言。赤に入れず通知（参考の件数）に数える（2026-12-31）。"""
+    if it.get("kind") != "chat" and not re.match(r"\[(?:LINE|Chatwork|iMessage)\]", str(it.get("subject") or "")):
+        return False
+    body = str(it.get("original_body") or "")
+    self_re = _self_re()
+    return is_file_only(body, self_re) or is_ack_only(body, self_re)
+
+
 def is_inquiry_reminder(it: dict[str, Any]) -> bool:
     """511 の問合せ催促の下書き（こちらから出す1通の了承待ち）。届いたメールではないので 116 の赤に入れない。"""
     if str(it.get("id") or "").startswith("inquiry-reminder-"):
@@ -357,6 +377,9 @@ def is_human_item(it: dict[str, Any], vendors: VendorSenders | None = None) -> b
         return False
     # [Grok調査] などエージェント間の受け渡しは、パートナーのフォルダに入っていても人のメールではない
     if is_agent_handoff(it):
+        return False
+    # AIナビの承認依頼の自動通知は 002 の持ち物。お礼・了承だけ／ファイルだけのチャットは返信が要らない
+    if is_navi_approval_notice(str(it.get("subject") or "")) or is_chat_no_reply(it):
         return False
     lane = it.get("lane") or "partner"
     if lane == "openchat":
