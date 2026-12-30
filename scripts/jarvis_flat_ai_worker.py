@@ -111,7 +111,10 @@ def run_job(sb: Any, row: dict[str, Any]) -> str:
             if str(row.get("purpose", "")).startswith("partner_draft:"):
                 envelope = json.loads(prompt)
                 from jarvis_learned_rules import load_rulebook, rewrite_lines
-                rules = rewrite_lines(load_rulebook("211"), envelope)
+                book = load_rulebook("211")
+                if book.unavailable:
+                    raise RuntimeError("採用済みの言い回しを取得できません")
+                rules = rewrite_lines(book, envelope)
                 prompt = envelope["text"] + "\n【本人採用済みの言い回し】\n" + "\n".join(f"{rid}: {text}" for rid, text in rules)
                 sb.table("ai_jobs").update({"notes": [{"partnerPrompt": prompt}]}).eq("id", row["id"]).execute()
             res = flat.generate(prompt, interactive=bool(row.get("interactive", True)), images=images)
