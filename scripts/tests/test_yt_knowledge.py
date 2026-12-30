@@ -171,7 +171,7 @@ class KnowledgeTests(unittest.TestCase):
         self.db.commit()
         yt.save_summary(self.db, "abcdefghijk", self.summary())
         payload = self.summary(model="replacement")
-        yt.save_summary(self.db, "abcdefghijk", payload)
+        yt.save_summary(self.db, "abcdefghijk", payload, replace=True)
         row = self.db.execute("SELECT * FROM videos").fetchone()
         self.assertEqual(json.loads(row["summary_meta"])["model"], "replacement")
         self.assertEqual(yt.pending(self.db, "test", 10, True), [])
@@ -384,6 +384,68 @@ class KnowledgeTests(unittest.TestCase):
         with self.assertRaises(yt.remote_store.RemoteError) as caught:
             remote.request("GET", "yt_videos")
         self.assertEqual(str(caught.exception), "HTTP 409")
+
+    def test_times_are_kept_and_lead_search_to_the_moment(self):
+        raw = json.dumps({"events": [{"tStartMs": 1000, "segs": [{"utf8": "first words"}]},
+                                     {"tStartMs": 3723000, "segs": [{"utf8": "needle here"}]}]})
+        self.assertEqual(yt.caption_segments(raw, "json3"), [[1000, "first words"], [3723000, "needle here"]])
+        vtt = "WEBVTT\n\n00:01:02.500 --> 00:01:04.000 align:start\nhello\n"
+        self.assertEqual(yt.caption_segments(vtt, "vtt"), [[62500, "hello"]])
+        self.add()
+
+        def fake(*args, **kwargs):
+            if "-o" not in args:
+                return json.dumps({"automatic_captions": {"ja": [{"ext": "json3"}]}})
+            Path(args[args.index("-o") + 1].replace("%(ext)s", "ja.json3")).write_text(raw, encoding="utf-8")
+            return ""
+
+        with patch.object(yt, "ytdlp", side_effect=fake), patch.object(yt.time, "sleep"):
+            self.assertEqual(yt.captions(self.db, self.root, "test", 1, 3)["available"], 1)
+        hit = yt.search(self.db, self.root, ["needle"])["results"][0]
+        self.assertEqual((hit["time"], hit["time_url"]),
+                         ("1:02:03", "https://www.youtube.com/watch?v=abcdefghijk&t=3723s"))
+        self.assertIn("[1:02:03] needle here", yt.timed_caption(self.db, "abcdefghijk"))
+
+    def test_backfill_fills_only_missing_dates_and_stops_on_repeated_errors(self):
+        self.add(vid="abcdefghij0", upload_date="20200101")
+        self.add(vid="abcdefghij1")
+        self.db.execute("UPDATE videos SET summary='done', caption_status='available'")
+        self.db.commit()
+        with patch.object(yt, "ytdlp", return_value='{"upload_date": "20250203", "title": "other"}') as run:
+            result = yt.backfill_dates(self.db, limit=10, interval=0)
+        self.assertEqual((run.call_count, result["filled"], result["remaining"]), (1, 1, 0))
+        rows = self.db.execute("SELECT published_date,title,summary FROM videos ORDER BY video_id").fetchall()
+        self.assertEqual([tuple(r) for r in rows], [("20200101", "Synthetic title", "done"),
+                                                    ("20250203", "Synthetic title", "done")])
+        for i in range(2, 8):
+            self.add(vid="abcdefghij" + str(i))
+        with patch.object(yt, "ytdlp", side_effect=RuntimeError("boom")), patch.object(yt.time, "sleep"):
+            result = yt.backfill_dates(self.db, limit=10, interval=0)
+        self.assertEqual((result["attempted"], result["stopped_errors"], result["remaining"]), (3, True, 6))
+        with patch.object(yt, "ytdlp", return_value="{}"), patch.object(yt.time, "sleep"):
+            result = yt.backfill_dates(self.db, limit=3, interval=0)
+        self.assertEqual((result["no_date"], result["remaining"]), (3, 6))
+        # Videos never checked go first, so failures cannot block the queue.
+        checked = self.db.execute("SELECT count(*) FROM videos WHERE published_date IS NULL "
+                                  "AND date_checked_at IS NOT NULL").fetchone()[0]
+        self.assertEqual(checked, 6)
+
+    def test_saved_summary_is_not_overwritten_without_replace(self):
+        self.add(duration=100)
+        self.db.execute("UPDATE videos SET caption_status='available'")
+        self.db.commit()
+        payload = {"summary": "要約" * 150, "tags": [], "model": "m",
+                   "key_numbers": [{"claim": "c", "context": "x", "start_sec": 42}]}
+        yt.save_summary(self.db, "abcdefghijk", payload)
+        with self.assertRaises(ValueError):
+            yt.save_summary(self.db, "abcdefghijk", dict(payload, summary="別の" * 150))
+        self.assertTrue(self.db.execute("SELECT summary FROM videos").fetchone()[0].startswith("要約"))
+        yt.save_summary(self.db, "abcdefghijk", dict(payload, summary="別の" * 150), replace=True)
+        self.assertTrue(self.db.execute("SELECT summary FROM videos").fetchone()[0].startswith("別の"))
+        for bad in (-1, 101, "12"):
+            with self.assertRaises(ValueError):
+                yt.save_summary(self.db, "abcdefghijk", dict(payload, key_numbers=[
+                    {"claim": "c", "context": "x", "start_sec": bad}]), replace=True)
 
 
 if __name__ == "__main__":
