@@ -25,6 +25,7 @@ class Launchd811Test(unittest.TestCase):
             sub.mkdir(parents=True)
         for f in (INSTALL, RUNNER, Path("scripts/launchd_cleanmymac_check.sh")):
             shutil.copy(REPO / f, self.repo / f)
+        (self.repo / "launchd" / "cleanmymac_excluded.txt").write_text("", encoding="utf-8")
         for name in ("launchctl", "fake-python"):
             fake = self.d / "bin" / name
             fake.write_text(f'#!/bin/sh\necho "$@" >> "{self.calls}"\n', encoding="utf-8")
@@ -42,6 +43,9 @@ class Launchd811Test(unittest.TestCase):
         self.assertEqual(plist["ProgramArguments"], [str(self.repo / RUNNER)])
         self.assertEqual(plist["StartCalendarInterval"], {"Hour": 17, "Minute": 45})
         self.assertIn("bootstrap", self.calls.read_text(encoding="utf-8"))
+        # 登録の後の CleanMyMac の確認まで走る（zsh に無い変数で止まらない）
+        self.assertIn(f"CleanMyMac の除外に未登録: {LABEL}", r.stdout.decode("utf-8"))
+        self.assertEqual(r.stderr.decode("utf-8"), "")
 
     def test_install_refuses_worktree(self):
         (self.repo / ".git").write_text("gitdir: /nowhere\n", encoding="utf-8")
