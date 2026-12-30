@@ -25,7 +25,7 @@ BASH = shutil.which("bash") or "/bin/bash"
 
 class VacancyNotice515LaunchdTests(unittest.TestCase):
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory(prefix="tmp__")  # 名前に __ があっても通ること
         self.addCleanup(tmp.cleanup)
         self.d = Path(tmp.name).resolve()
         self.home = self.d / "home & <x>"  # XML の記号と空白を含む場所でも壊れないこと
@@ -75,7 +75,9 @@ class VacancyNotice515LaunchdTests(unittest.TestCase):
         self.assertEqual(d["StandardOutPath"], f"{logs}/vacancy_notice.out.log")
         self.assertEqual(d["StandardErrorPath"], f"{logs}/vacancy_notice.err.log")
         body = r.stdout.decode("utf-8").partition("<plist ")[2]
-        self.assertNotIn("__", body)
+        # 雛形の置き換え漏れだけを見る（一時フォルダの名前にも __ は入りうる）
+        for placeholder in re.findall(r"__[A-Z_]+__", TEMPLATE.read_text(encoding="utf-8").partition("<plist ")[2]):
+            self.assertNotIn(placeholder, body)
         self.assertFalse(self.calls.exists(), "表示だけなのに launchctl を呼んだ")
         self.assertFalse(self.agent.exists())
 

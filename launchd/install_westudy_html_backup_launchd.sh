@@ -37,4 +37,4 @@ launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL}（毎週 日曜 12:00）→ ${PLIST}"
 echo "今すぐ1回動かす: launchctl kickstart gui/$(id -u)/${LABEL}"
 echo "ログ: ${LOG_DIR}/launchd.out.log"
-bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "${REPO_DIR}/scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

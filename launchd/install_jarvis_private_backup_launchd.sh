@@ -44,4 +44,4 @@ launchctl enable "gui/$(id -u)/${LABEL}"
 echo "installed ${LABEL} (Sun 08:30 JST) → ${PLIST}"
 echo "logs: ${LOG_DIR}/"
 echo "初回は scripts/jarvis_private_backup_setup.sh → --backup → EasyPass2 に秘密鍵控え"
-bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "${REPO_DIR}/scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

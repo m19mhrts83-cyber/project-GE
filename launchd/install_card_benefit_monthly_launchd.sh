@@ -44,4 +44,4 @@ echo "installed ${LABEL} (毎月28日 09:50 JST) → ${PLIST}"
 echo "logs: ${LOG_DIR}/"
 echo "手動(投稿なし確認): ${REPO_DIR}/scripts/jarvis_card_benefit_monthly.py --force --dry-run"
 echo "無効化: JARVIS_CARD_BENEFIT_DISABLE=1"
-bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "${REPO_DIR}/scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

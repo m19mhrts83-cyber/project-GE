@@ -44,4 +44,4 @@ echo "installed ${LABEL} (daily 20:30 JST) → ${PLIST}"
 echo "logs: ${LOG_DIR}/"
 echo "manual: ${RUNNER}"
 echo "dry: cd ${REPO_DIR} && python scripts/jarvis_partner_night_pipeline.py --force --skip-line --dry-run-slack"
-bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "${REPO_DIR}/scripts/launchd_cleanmymac_check.sh" "$LABEL" || true

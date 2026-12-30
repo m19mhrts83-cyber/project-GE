@@ -69,4 +69,4 @@ echo "Installed: ${LABEL} (KeepAlive)"
 echo "URL: http://127.0.0.1:8765/"
 echo "Bookmark: ${WEBLOC}"
 launchctl print "gui/${UID_VALUE}/${LABEL}" | /usr/bin/awk '/state =|pid =|last exit code/'
-bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
+bash "${REPO_DIR}/scripts/launchd_cleanmymac_check.sh" "$LABEL" || true
