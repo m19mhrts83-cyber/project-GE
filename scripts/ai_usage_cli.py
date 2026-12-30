@@ -15,12 +15,14 @@ Claude と Codex は、公式 CLI の「残量を読む口」を毎回たたく�
   - 使用率100%以上は「制限中（回復 ○時）」。回復時刻を過ぎた値は「回復済みのはず（値は古い）」。
 """
 import datetime
+import fcntl
 import glob
 import json
 import os
 import queue
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -63,7 +65,7 @@ def window_text(label, w, now, age_min):
 
 RECORD_HINT = {"claude": "手元の記録は画面つきの Claude を使った時などにしか増えない",
                "codex": "手元の記録は Codex を使った時にしか増えない",
-               "cursor": "手元の記録は土曜の Chrome 取得でしか増えない"}
+               "cursor": "直し方: ターミナルで cursor-agent login を実行し、開いたブラウザーで承認する"}
 
 
 def line_text(name, windows, now, age_min, live_error=None):
@@ -450,21 +452,76 @@ def read_cursor():
         return call(tok2)
 
 
-# 週1（土曜）の Chrome 取得（scripts/jarvis_cursor_usage_fetch.py）が残す％。ログイン切れの時の控え
+# Chrome 取得（scripts/jarvis_cursor_usage_fetch.py・週1の土曜と、直接読めない時）が残す％。ログイン切れの時の控え
 CURSOR_WEB_STATE = os.path.expanduser(
     os.environ.get("JARVIS_CURSOR_USAGE_STATE") or "~/git-repos/.jarvis_state/cursor_usage_watch.json")
+CURSOR_WEB_SCRIPT = os.path.expanduser("~/git-repos/scripts/jarvis_cursor_usage_fetch.py")
+CURSOR_WEB_PYTHON = os.path.expanduser("~/selenium_env/venv/bin/python")
+CURSOR_WEB_REUSE_MIN = 60  # 控えがこれより新しければ、Chrome を開かない
+CURSOR_WEB_RETRY_MIN = 30
+CURSOR_WEB_TIMEOUT_SEC = 100
+CURSOR_WEB_LOGIN_HINT = f"直し方: {CURSOR_WEB_PYTHON} {CURSOR_WEB_SCRIPT} --login".replace(os.path.expanduser("~"), "~")
 
 
-def read_cursor_monthly(now, live=None, path=None):
-    """live（既定 read_cursor）で直接読む。失敗したら Chrome 取得の最後の値＋測った時刻＋理由（claude・codex と同じ形）。"""
+def read_cursor_monthly(now, live=None, path=None, web=None):
+    """live（既定 read_cursor）で直接読む。失敗したら Chrome 取得の値＋測った時刻＋理由（claude・codex と同じ形）。
+    控えが CURSOR_WEB_REUSE_MIN より古い（または無い）時は、web（Chrome 取得）で控えを取り直してから読む。
+    path を渡した時は、web も渡さない限り取り直さない。"""
+    if web is None and path is None:
+        web = refresh_cursor_web
     try:
         return {"monthly": (live or read_cursor)(), "age_min": 0}
     except Exception as e:
+        why = _short_error(e)
         saved = _read_cursor_web(now, path or CURSOR_WEB_STATE)
+        if web and (saved is None or saved["age_min"] > CURSOR_WEB_REUSE_MIN):
+            try:
+                web()
+            except Exception as we:
+                why += f"／Chrome 取得も失敗: {_short_error(we)}"
+            # 取り直した時刻は now より後になるので、いまの時刻で読む
+            saved = _read_cursor_web(max(now, time.time()), path or CURSOR_WEB_STATE) or saved
         if saved is None:
-            raise
-        saved["live_error"] = _short_error(e)
+            raise RuntimeError(why) from e
+        saved["live_error"] = why
         return saved
+
+
+def refresh_cursor_web(script=None, python=None, state_dir=None, timeout=CURSOR_WEB_TIMEOUT_SEC):
+    """ログイン済みの専用 Chrome（画面なし・約5秒）で控えを取り直す。秘密は受け取らない。
+    同時に1つだけ動かし、失敗した後は CURSOR_WEB_RETRY_MIN 分やり直さない。"""
+    script, python = script or CURSOR_WEB_SCRIPT, python or CURSOR_WEB_PYTHON
+    for f in (script, python):
+        if not os.path.exists(f):
+            raise RuntimeError(f"{os.path.basename(f)} が無い")
+    d = state_dir or STATE_DIR
+    os.makedirs(d, exist_ok=True)
+    failed = os.path.join(d, "cursor_web_failed")
+    with open(os.path.join(d, "cursor_web.lock"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise RuntimeError("ほかの処理が取得中") from None
+        if os.path.exists(failed) and time.time() - os.path.getmtime(failed) < CURSOR_WEB_RETRY_MIN * 60:
+            raise RuntimeError(f"直前に失敗したので{CURSOR_WEB_RETRY_MIN}分は待つ。{CURSOR_WEB_LOGIN_HINT}")
+        # Chrome も同じグループに入れ、時間切れの時に残さない
+        p = subprocess.Popen([python, script], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                             start_new_session=True)
+        try:
+            text, _ = p.communicate(timeout=timeout)
+            ok = json.loads(text)["status"]["summary"] == 200
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGTERM)
+            p.wait()
+            ok = False
+        except (ValueError, KeyError, TypeError):
+            ok = False
+        if not ok:
+            with open(failed, "w"):
+                pass
+            raise RuntimeError(CURSOR_WEB_LOGIN_HINT)
+        if os.path.exists(failed):
+            os.remove(failed)
 
 
 def _read_cursor_web(now, path):
