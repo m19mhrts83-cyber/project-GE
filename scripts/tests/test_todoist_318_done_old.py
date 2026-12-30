@@ -108,11 +108,11 @@ class MatchTest(unittest.TestCase):
 
 class DoneDetectionTest(Base):
     def docs(self):
-        return [FakeSource("slack", [{"source": "slack", "url": "https://s/1", "when": "2026-11-26", "text": "NURO光 請求書 支払いました"}]),
+        return [FakeSource("slack", [{"source": "slack", "url": "https://s/1", "when": "2026-11-20", "text": "NURO光 請求書 支払いました"}]),
                 FakeSource("github"), FakeSource("gmail", fail=True)]
 
     def test_marks_likely_with_link_and_never_closes(self):
-        ts = [task("a", content="NURO光 請求書 支払い確認")]
+        ts = [task("a", content="NURO光 請求書 支払い確認", added_at=OLD)]
         run = self.run_once(FakeReader(ts), detect_done=True, done_sources=self.docs())
         self.assertEqual(run["counts"]["done_likely"], 1)
         e = [x for x in run["tasks"] if x["task_id"] == "a" and x.get("done_likely")][0]
@@ -132,7 +132,7 @@ class DoneDetectionTest(Base):
         self.assertNotIn("done_check", json.loads(self.paths.history.read_text())["tasks"]["a"])
 
     def test_stuck_owner_rechecked_every_7_days_only(self):
-        ts = [task("a", content="NURO光 請求書 支払い確認")]
+        ts = [task("a", content="NURO光 請求書 支払い確認", added_at=OLD)]
         r1 = self.run_once(FakeReader(ts), detect_done=True, done_sources=[FakeSource("slack")])
         self.assertEqual(r1["counts"]["done_checked"], 1)
         # 2回目（変化なし・6日後）: 当て直さない
@@ -145,7 +145,8 @@ class DoneDetectionTest(Base):
         hist["tasks"]["a"]["queue_state"] = "pending"
         self.paths.history.write_text(json.dumps(hist), encoding="utf-8")
         t7 = NOW + timedelta(days=7)
-        src = [FakeSource("slack", [{"source": "slack", "url": "https://s/2", "text": "NURO光 請求書 支払いました"}])]
+        src = [FakeSource("slack", [{"source": "slack", "url": "https://s/2", "when": "2026-11-28",
+                                     "text": "NURO光 請求書 支払いました"}])]
         opts = tr.RunOptions(dry_run=False, sb=self.sb, poster=self.poster, detect_done=True, done_sources=src)
         r3 = tr.execute(self.paths, tr.REPO / "config" / "todoist_318_criteria.yaml", self.env, lambda _t: FakeReader(ts), opts, now_fn=lambda: t7)
         self.assertEqual(r3["counts"]["done_stuck_rechecked"], 1)
@@ -153,6 +154,120 @@ class DoneDetectionTest(Base):
 
     def test_default_is_off_in_runoptions(self):
         self.assertFalse(tr.RunOptions().detect_done)
+
+
+class StaleEvidenceTest(Base):
+    """2026-12-30 の回の形: 作った翌日のタスクに、作る前の一覧・依頼・送信メールが根拠として当たった。"""
+
+    ADDED = "2026-11-22T05:00:00Z"  # NOW（11/23 14:00 JST）の前日に作成
+    AFTER = "2026-11-23T09:00:00+09:00"  # 作成より後
+
+    def slack(self, when, text="NURO光 請求書 支払いました", url="https://s/1"):
+        return {"source": "slack", "url": url, "when": when, "text": text}
+
+    def mail(self, when):
+        return {"source": "gmail", "url": "https://m/1", "when": when, "text": "NURO光 請求書 支払いの件", "strong_done": True}
+
+    def detect(self, docs, comments=None, added=ADDED, content="NURO光 請求書 支払い確認", **kw):
+        t = task("a", content=content, **({"added_at": added} if added else {}))
+        src = [FakeSource("slack", [d for d in docs if d["source"] != "gmail"]),
+               FakeSource("gmail", [d for d in docs if d["source"] == "gmail"])]
+        return self.run_once(FakeReader([t], {"a": comments or []}), detect_done=True, done_sources=src, **kw)
+
+    def likely(self, *a, **kw):
+        run = self.detect(*a, **kw)
+        self.assertEqual(run["result"], "success", run["errors"])
+        return run["counts"]["done_likely"]
+
+    def comment(self, body, at):
+        return {"id": "c", "content": body, "posted_at": at}
+
+    def test_evidence_before_the_task_does_not_count(self):
+        docs = [self.slack("2026-10-31T20:21:10+09:00"), self.slack("2026-11-08T22:03:48+09:00", url="https://s/2"),
+                self.mail("Sun, 15 Nov 2026 08:44:47 -0500")]
+        remaining = [self.comment("【寿限無】残作業があります", "2026-11-23T06:30:00+09:00")]
+        run = self.detect(docs, remaining)
+        self.assertEqual(run["counts"]["done_likely"], 0)
+        self.assertFalse([e for e in run["tasks"] if "済みらしい" in str(e.get("comment_draft"))])
+        self.assertEqual(json.loads((self.paths.root / "done_likely.json").read_text(encoding="utf-8"))["items"], [])
+
+    def test_later_evidence_counts_and_the_text_names_the_closer(self):
+        run = self.detect([self.mail("Mon, 23 Nov 2026 09:00:00 +0900"), self.slack("2026-10-31T00:00:00+09:00")])
+        e = [x for x in run["tasks"] if x.get("done_likely")][0]
+        self.assertIn("gmail 2026-11-23 https://m/1", e["comment_draft"])
+        self.assertNotIn("https://s/1", e["comment_draft"])  # 作成前の根拠は並べない
+        self.assertIn("寿限無が確かめて閉じる", e["comment_draft"])
+        md = (self.paths.root / "done_likely.md").read_text(encoding="utf-8")
+        self.assertIn("寿限無", md)
+        self.assertNotIn("大佐", md + e["comment_draft"])
+
+    def test_undated_evidence_or_unknown_created_time_does_not_count(self):
+        self.assertEqual(self.likely([self.slack("")]), 0)
+        self.assertEqual(self.likely([self.slack("いつか")]), 0)
+        self.assertEqual(self.likely([self.slack(self.AFTER)], added=None), 0)
+
+    def test_later_comment_by_a_person_or_other_bot_blocks(self):
+        docs = [self.slack(self.AFTER)]
+        for body in ("まだ残っています", "【寿限無】残作業: 提出", "【FRIDAY】確認中"):
+            self.assertEqual(self.likely(docs, [self.comment(body, "2026-11-23T10:00:00+09:00")]), 0, body)
+
+    def test_own_and_receipt_comments_and_earlier_comments_do_not_block(self):
+        docs = [self.slack(self.AFTER)]
+        comments = [self.comment("前のメモ", "2026-11-23T08:00:00+09:00"),
+                    self.comment("【318】要判断", "2026-11-23T10:00:00+09:00"),
+                    self.comment("【AIチーム】見たよ（受けた）\n引用: …", "2026-11-23T11:00:00+09:00")]
+        self.assertEqual(self.likely(docs, comments), 1)
+
+    def test_unreadable_comments_leave_the_record_for_next_time(self):
+        t = task("a", content="NURO光 請求書 支払い確認", added_at=self.ADDED, note_count=1)
+        self.run_once(FakeReader([t]))  # 先に分類して、コメント数が同じなら読まない状態にする
+        run = self.run_once(FakeReader([t], fail_comments=("a",)), detect_done=True,
+                            done_sources=[FakeSource("slack", [self.slack(self.AFTER)])])
+        self.assertEqual(run["counts"]["done_likely"], 0)
+        self.assertIn("done_comments", [e["where"] for e in run["errors"]])
+        self.assertNotIn("done_check", json.loads(self.paths.history.read_text(encoding="utf-8"))["tasks"]["a"])
+
+    def test_old_rule_record_is_rechecked_and_not_listed(self):
+        self.detect([self.slack(self.AFTER)])
+        hist = json.loads(self.paths.history.read_text(encoding="utf-8"))
+        dc = hist["tasks"]["a"]["done_check"]
+        dc.pop("rule")  # 直す前の判定で付いた記録
+        self.assertTrue(dn.due_for_check(hist["tasks"]["a"], dc["checked_on"], changed=False))
+        t = {"a": {"content": "x"}}
+        self.assertEqual(dn.write_list(self.paths.root, hist["tasks"], t, NOW)["items"], [])
+
+    def test_same_evidence_already_on_the_task_is_not_written_again(self):
+        posted = self.comment("【318】済みらしい\n根拠:\n- slack 2026-11-23 https://s/1", "2026-11-23T10:00:00+09:00")
+        run = self.detect([self.slack(self.AFTER)], [posted])
+        self.assertEqual(run["counts"]["done_likely"], 1)
+        self.assertFalse([e for e in run["tasks"] if "済みらしい" in str(e.get("comment_draft"))])
+
+
+class WeakEvidenceTest(unittest.TestCase):
+    def doc(self, text):
+        return {"source": "slack", "url": "u", "text": text}
+
+    def test_digest_and_consult_posts_are_not_evidence(self):
+        for head in ("【大佐｜夜の総まとめ】", "番頭さんの夜まとめ", "相談です（依頼）"):
+            self.assertFalse(dn.match_doc("NURO光 請求書 確認", self.doc(f"{head} NURO光 請求書 支払いました")), head)
+
+    def test_name_with_number_is_one_term(self):
+        self.assertIn("ミカン205", dn.terms_of("ミカン205｜募集図面"))
+        self.assertNotIn("205", dn.terms_of("ミカン205｜募集図面"))
+        self.assertFalse(dn.match_doc("ミカン205", self.doc("ミカン205の返信は送信しました")))  # 名前だけでは当てない
+        self.assertTrue(dn.match_doc("ミカン205｜募集図面", self.doc("ミカン205の募集図面が完了しました")))
+        self.assertFalse(dn.match_doc("ミカン205｜募集図面", self.doc("ミカン205の返信は送信しました")))
+
+    def test_orca_done_carries_its_completion_time(self):
+        def fake(argv):
+            if "run-list" in argv:
+                return json.dumps({"result": {"runs": [{"id": "run_1"}]}})
+            self.assertIn("--full", argv)
+            return json.dumps({"result": {"tasks": [
+                {"id": "t1", "status": "completed", "task_title": "請求書 支払い", "completed_at": "2026-11-23T01:00:00.000Z"}]}})
+
+        d = dn.OrcaSource(runner=fake).fetch(NOW)[0]
+        self.assertEqual((d["title"], d["when"]), ("請求書 支払い", "2026-11-23T01:00:00.000Z"))
 
 
 if __name__ == "__main__":

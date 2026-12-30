@@ -5,8 +5,9 @@
 Gmail・Slack・GitHub・各ボットの報告（Slack ハブ）に「終わった」根拠がある Todoist タスクを見つけ、
 「済みらしい」印（【318】済みらしい コメント・根拠リンクつき）を付けるための材料を作る。
 
-- 318 自身は Todoist を close しない（close は 62_ の了承事項）。閉じるのは ★000 大佐（水・土 8:30）で、
-  この一覧（`done_likely.md`／`done_likely.json`）を見て閉じて事後報告する
+- 318 自身は Todoist を close しない（close は 62_ の了承事項）。閉じるのは寿限無で、
+  この一覧（`done_likely.md`／`done_likely.json`）と根拠リンクを見て確かめて閉じる
+- 根拠は、タスクの作成日時より後で、人か他のボットの最後のコメントより後の物だけ（日付が読めない根拠は数えない）
 - AI API は使わない（スクリプトだけ）。根拠の合致は「題の特徴語が2つ以上＋完了の手がかり」の機械判定で、
   あくまで「らしい」。確定ではない
 - 読み口（Gmail・Slack・GitHub）が使えない時は「根拠なし」ではなく「その読み口は使えなかった」と記録する
@@ -14,6 +15,7 @@ Gmail・Slack・GitHub・各ボットの報告（Slack ハブ）に「終わっ�
 """
 from __future__ import annotations
 
+import email.utils
 import json
 import os
 import re
@@ -21,7 +23,7 @@ import shutil
 import subprocess
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
@@ -34,6 +36,10 @@ SOURCE_PRIORITY = ("orca", "github", "slack", "gmail")
 RELATES_MAX = 40  # 「何に関係するか」の短い文に入れる題・件名の長さ
 ORCA_RUN_CAP = 60  # Orca の run を読む上限（古い方は読まない）
 DONE_LABEL = "済みらしい"
+RULE = 2  # 判定の版。古い版で「済みらしい」にした記録は、次の回で当て直す
+JST = timezone(timedelta(hours=9))
+# 「根拠より後のコメント」に数えない物（318 自身のコメントと 317 の受領の返し）
+UNCOUNTED_COMMENT_PREFIXES = ("【318】", "【AIチーム】見たよ")
 REPO_SLUG = "m19mhrts83-cyber/project-GE"
 SLACK_CHANNELS = ("hub", "report", "consult", "ops")  # config/slack_ai_team_hub.yaml のキー。各ボットの報告が出る所
 SLACK_LIMIT = 200
@@ -41,8 +47,10 @@ SLACK_LIMIT = 200
 DONE_HINT_RE = re.compile(r"済み|済んだ|済ませ|送信しました|送りました|返信しました|対応しました|提出しました|支払いました|払いました|完了しました|完了済|が完了|マージ|merged|✅|解決しました")
 HINT_WINDOW = 80  # 完了の手がかりの前後この文字数の中に、題の特徴語が要る（長い報告文に語が散らばっているだけでは当てない）
 # 318 自身の報告・コメントと、「これから判断してほしい物を並べた」まとめ・報告は根拠にしない（自分で自分を済みにしない・待ちの一覧は済みではない）
-OWN_POST_RE = re.compile(r"318 Todoist消化|【318】|判断待ち|ブリーフィング|週1レビュー|本日のタスク処置|要判断")
-TERM_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]*|[ァ-ヶー]+|[一-龥々]+")
+OWN_POST_RE = re.compile(r"318 Todoist消化|【318】|判断待ち|ブリーフィング|週1レビュー|本日のタスク処置|要判断|総まとめ|夜まとめ|相談です")
+# 「カタカナ＋番号」（物件名と部屋番号など）は1つの名前。2語に割ると、名前が出ただけの報告が「2語一致」になる
+TERM_RE = re.compile(r"[ァ-ヶー]+[0-9０-９]+(?![A-Za-z0-9])|[A-Za-z0-9][A-Za-z0-9_.\-]*|[ァ-ヶー]+|[一-龥々]+")
+NAME_NUM_RE = re.compile(r"[ァ-ヶー]+[0-9０-９]+")
 URL_RE = re.compile(r"https?://\S+")
 REF_RE = re.compile(r"(?:#|PR\s*|pull/)(\d{2,5})")
 # 特徴語にしない語（どのタスクにも出る・題だけでは何も分からない語）
@@ -87,8 +95,8 @@ def match_doc(title: str, doc: dict[str, Any]) -> bool:
     if doc.get("source") == "github" and doc.get("number") and str(doc["number"]) in refs_of(title):
         return True  # 題に PR 番号があり、その PR がマージ済み
     ts = terms_of(title)
-    if not ts:
-        return False
+    if not ts or (len(ts) == 1 and NAME_NUM_RE.fullmatch(ts[0])):
+        return False  # 手がかりが名前1つだけでは、何が終わったかを言えない
     # 題の特徴語の半分以上（最低2つ。特徴語が1つだけの題は4文字以上の語1つ）が同じ文脈に出ていること
     need = max(MIN_TERMS, (len(ts) + 1) // 2) if len(ts) >= MIN_TERMS else 1
     if doc.get("strong_done"):
@@ -125,14 +133,67 @@ def _priority(source: str) -> int:
     return SOURCE_PRIORITY.index(source) if source in SOURCE_PRIORITY else len(SOURCE_PRIORITY)
 
 
-def find_evidence(title: str, docs: list[dict[str, Any]], *, cap: int = MAX_EVIDENCE) -> list[dict[str, str]]:
-    """合致した根拠を、Orca の done → GitHub のマージ → Slack → 送信メールの順に cap 件まで。"""
+def time_of(value: Any) -> datetime | None:
+    """ISO（Todoist・GitHub・Orca・Slack）かメールの Date ヘッダ。読めなければ None。時差の無い物は日本時間。"""
+    s = str(value or "").strip()
+    if not s:
+        return None
+    try:
+        d = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            d = email.utils.parsedate_to_datetime(s)
+        except (TypeError, ValueError, IndexError):
+            return None
+    if d is None:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=JST)
+
+
+def evidence_since(task: dict[str, Any], comments: list[dict[str, Any]]) -> datetime | None:
+    """根拠として数えるのはこの時刻より後。作成日時と、人か他のボットの最後のコメントの遅い方。
+
+    どちらかの時刻が読めない時は None（前後を言えないので「済みらしい」にしない）。
+    """
+    since = time_of(task.get("added_at"))
+    if since is None:
+        return None
+    for c in comments:
+        if c.get("is_deleted") or str(c.get("content") or "").lstrip().startswith(UNCOUNTED_COMMENT_PREFIXES):
+            continue
+        at = time_of(c.get("posted_at"))
+        if at is None:
+            return None
+        since = max(since, at)
+    return since
+
+
+def find_evidence(
+    title: str, docs: list[dict[str, Any]], *, since: datetime | None = None, cap: int = MAX_EVIDENCE,
+) -> list[dict[str, str]]:
+    """合致した根拠を、Orca の done → GitHub のマージ → Slack → 送信メールの順に cap 件まで。
+
+    since を渡すと、それより後の日付が読める根拠だけ（件数の上限より先に絞る）。318 の本体は必ず渡す。
+    """
     hits = [d for d in docs if match_doc(title, d)]
+    if since is not None:
+        hits = [d for d in hits if (at := time_of(d.get("when"))) is not None and at > since]
     hits.sort(key=lambda d: _priority(str(d.get("source") or "")))  # 同じ種類の中は読み込み順のまま
-    return [
-        {"source": str(d["source"]), "url": str(d["url"]), "when": str(d.get("when") or "")[:10], "relates": relates_of(d)}
-        for d in hits[:cap]
-    ]
+
+    def day(d: dict[str, Any]) -> str:
+        at = time_of(d.get("when"))
+        return at.astimezone(JST).date().isoformat() if at else ""
+
+    return [{"source": str(d["source"]), "url": str(d["url"]), "when": day(d), "relates": relates_of(d)} for d in hits[:cap]]
+
+
+def already_marked(comments: list[dict[str, Any]], evidence: list[dict[str, str]]) -> bool:
+    """同じ根拠の「済みらしい」をもう書いたか（文面が変わっても重ねない）。"""
+    mark = f"【318】{DONE_LABEL}"
+    return any(
+        str(c.get("content") or "").lstrip().startswith(mark) and all(e["url"] in str(c.get("content")) for e in evidence)
+        for c in comments if not c.get("is_deleted")
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -159,10 +220,13 @@ class OrcaSource:
         docs: list[dict[str, Any]] = []
         for r in runs:
             rid = str(r["id"])
-            res = json.loads(self._run(["orchestration", "task-list", "--run", rid, "--status", "completed", "--json"]) or "{}")["result"]
+            # --full は完了時刻（completed_at）を持つ。題のキーは task_title になる
+            res = json.loads(self._run(
+                ["orchestration", "task-list", "--run", rid, "--status", "completed", "--full", "--json"]) or "{}")["result"]
             for t in res.get("tasks") or []:
-                if t.get("status") == "completed" and t.get("title"):
-                    docs.append({"source": "orca", "title": str(t["title"]), "text": str(t["title"]), "when": "",
+                title = str(t.get("title") or t.get("task_title") or "")
+                if t.get("status") == "completed" and title:
+                    docs.append({"source": "orca", "title": title, "text": title, "when": str(t.get("completed_at") or ""),
                                  "url": f"orca://orchestration/{rid}/{t['id']}", "strong_done": True})
         return docs
 
@@ -228,7 +292,7 @@ class SlackSource:
                 if not ts or not m.get("text"):
                     continue
                 docs.append({
-                    "source": "slack", "text": str(m["text"]), "when": datetime.fromtimestamp(float(ts)).isoformat(),
+                    "source": "slack", "text": str(m["text"]), "when": datetime.fromtimestamp(float(ts)).astimezone().isoformat(),
                     "url": f"https://{self._ws}/archives/{cid}/p{ts.replace('.', '')}",
                 })
         if failed and len(failed) == len(self._channels):
@@ -331,9 +395,10 @@ def load_docs(sources: list[DocSource], now: datetime) -> tuple[list[dict[str, A
 
 
 def due_for_check(row: dict[str, Any], today: str, *, changed: bool) -> bool:
-    """変化した件・まだ当てていない件・前回から DONE_CHECK_DAYS 日たった件。"""
-    last = str((row.get("done_check") or {}).get("checked_on") or "")
-    if changed or not last:
+    """変化した件・まだ当てていない件・前回から DONE_CHECK_DAYS 日たった件・古い版で「済みらしい」にした件。"""
+    prev = row.get("done_check") or {}
+    last = str(prev.get("checked_on") or "")
+    if changed or not last or (prev.get("likely") and prev.get("rule") != RULE):
         return True
     try:
         return (datetime.fromisoformat(today) - datetime.fromisoformat(last)).days >= DONE_CHECK_DAYS
@@ -347,7 +412,7 @@ def stuck_owner_ids(hist_tasks: dict[str, Any], active_ids: set[str]) -> list[st
 
 
 def format_done_comment(evidence: list[dict[str, str]], run_id: str, id_label: str, prefix: str) -> str:
-    lines = [f"{prefix}{DONE_LABEL}", "要約: Orca・GitHub・Slack・Gmail に終わった跡がある（318 は閉じない。大佐が確かめて閉じる）", "根拠:"]
+    lines = [f"{prefix}{DONE_LABEL}", "要約: Orca・GitHub・Slack・Gmail に終わった跡がある（318 は閉じない。寿限無が確かめて閉じる）", "根拠:"]
     for e in evidence:
         lines.append(f"- {e['source']} {e.get('when', '')} {e['url']}".rstrip())
         if e.get("relates"):
@@ -357,12 +422,12 @@ def format_done_comment(evidence: list[dict[str, str]], run_id: str, id_label: s
 
 
 def write_list(root: Path, hist_tasks: dict[str, Any], active_by_id: dict[str, dict], now: datetime) -> dict[str, Any]:
-    """大佐が水・土 8:30 に閉じて事後報告できる一覧。題を含むので非公開の置き場（.jarvis_state）だけ。"""
+    """寿限無が確かめて閉じるための一覧。題を含むので非公開の置き場（.jarvis_state）だけ。"""
     rows = []
     for tid, row in sorted(hist_tasks.items()):
         dc = row.get("done_check") or {}
         t = active_by_id.get(tid)
-        if not (dc.get("likely") and t):
+        if not (dc.get("likely") and dc.get("rule") == RULE and t):
             continue
         rows.append({
             "task_id": tid, "title": str(t.get("content") or "")[:120], "url": f"https://app.todoist.com/app/task/{tid}",
@@ -371,7 +436,7 @@ def write_list(root: Path, hist_tasks: dict[str, Any], active_by_id: dict[str, d
         })
     doc = {
         "version": 1, "updated_at": now.isoformat(timespec="seconds"),
-        "note": "318 は閉じない。大佐（000・水土 8:30）が根拠リンクを見て、明らかに終わった物だけ完了にして事後報告する。迷う物は松野さん",
+        "note": "318 は閉じない。寿限無が根拠リンクを見て確かめて閉じる（明らかに終わった物だけ。迷う物は松野さん）",
         "items": rows,
     }
     root.mkdir(parents=True, exist_ok=True)

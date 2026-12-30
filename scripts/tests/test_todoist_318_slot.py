@@ -278,7 +278,7 @@ class LookAllTest(Base):
         self.assertIn("枠の絞り込みなし（対象3件）", run["report_draft"])
 
     def test_same_done_evidence_is_not_commented_twice(self):
-        t = task("a", content="NURO光 請求書 支払い確認", days_over=-60)
+        t = task("a", content="NURO光 請求書 支払い確認", days_over=-60, added_at="2026-11-01T00:00:00Z")
         posted = []
 
         class Writer:
@@ -289,7 +289,8 @@ class LookAllTest(Base):
                 posted.append(body)
                 return {"id": f"c{len(posted)}"}
 
-        src = [FakeSource("slack", [{"source": "slack", "url": "https://s/1", "text": "NURO光 請求書 支払いました"}])]
+        src = [FakeSource("slack", [{"source": "slack", "url": "https://s/1", "when": "2026-11-20",
+                                     "text": "NURO光 請求書 支払いました"}])]
         for days in (0, 1, 8, 16):
             opts = tr.RunOptions(dry_run=False, sb=self.sb, poster=self.poster, detect_done=True, done_sources=src,
                                  write_comments=True, writer_factory=Writer)

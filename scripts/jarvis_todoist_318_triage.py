@@ -1401,7 +1401,8 @@ def execute(
             _run_done_detection(run, paths, opts, env, hist_tasks, slot_by_id, checked_changed,
                                 # 回答待ちで止まっている物は「止まっている物」として当てる（数を分けるため）
                                 looked_ids - set(dn.stuck_owner_ids(hist_tasks, looked_ids)) if look_all
-                                else {str(t.get("id")) for t, k in old_picks}, started)
+                                else {str(t.get("id")) for t, k in old_picks}, started,
+                                reader=reader, known_comments=known_comments)
         if scope is not None:
             _run_work(run, paths, opts, env, reader, basis, hist_tasks, slot_by_id, children, scope,
                       old_packet, new_items, started, lambda: (clock() - t0) / 60.0,
@@ -1592,6 +1593,7 @@ def _run_work(
 def _run_done_detection(
     run: dict[str, Any], paths: Paths, opts: RunOptions, env: dict[str, str], hist_tasks: dict[str, Any],
     active_by_id: dict[str, dict], changed_ids: set[str], pick_ids: set[str], started: datetime,
+    *, reader: Reader, known_comments: dict[str, list[dict]],
 ) -> None:
     """済み検出（件119の5）。対象: 今回見直した件・古い物の拾い（枠が効いている時は枠で見た件）・② で回答がなく止まっている物。
     変化の無い物は 7 日ごと。
@@ -1619,9 +1621,23 @@ def _run_done_detection(
     for tid, why in targets.items():
         t = active_by_id[tid]
         row = hist_tasks.setdefault(tid, {})
-        ev = dn.find_evidence(str(t.get("content") or ""), docs)
+        title = str(t.get("content") or "")
+        cs: list[dict] = []
+        since = dn.evidence_since(t, [])  # 作成日時より後だけ
+        ev = dn.find_evidence(title, docs, since=since) if since else []
+        if ev:  # 当たった時だけコメントを読み、人か他のボットの最後のコメントより後の根拠に絞る
+            try:
+                if tid in known_comments:
+                    cs = known_comments[tid]
+                elif note_count_of(t) != "0":
+                    cs = paginate(reader, f"/comments?task_id={urllib.parse.quote(tid)}", limit=100)
+            except Exception as e:  # noqa: BLE001
+                run["errors"].append({"task_id": tid, "where": "done_comments", "error": type(e).__name__})
+                continue  # 確かめられないので記録を書き換えず、次の回で当て直す
+            since = dn.evidence_since(t, cs)
+            ev = dn.find_evidence(title, docs, since=since) if since else []
         prev = row.get("done_check") or {}
-        dc: dict[str, Any] = {"checked_on": today, "likely": bool(ev), "evidence": ev, "why": why,
+        dc: dict[str, Any] = {"checked_on": today, "likely": bool(ev), "evidence": ev, "why": why, "rule": dn.RULE,
                               "found_on": (prev.get("found_on") if prev.get("likely") and ev else today) if ev else ""}
         row["done_check"] = dc
         run["counts"]["done_checked"] += 1
@@ -1629,6 +1645,8 @@ def _run_done_detection(
         if not ev:
             continue
         run["counts"]["done_likely"] += 1
+        if dn.already_marked(cs, ev):
+            continue  # 同じ根拠はもう書いてある
         body = dn.format_done_comment(ev, run["run_id"], cm.ID_LABEL, cm.PREFIX)
         if tid in by_tid:
             by_tid[tid]["comment_draft"] = body  # 同じ件の分類コメントは、済みらしい印に置き換える（コメントは1回に1つ）
