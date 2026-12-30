@@ -34,6 +34,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import date, datetime, timedelta
@@ -204,10 +205,22 @@ def parse_olive_period(body: str) -> tuple[str, str] | None:
     return max(periods, key=lambda p: p[1]) if periods else None
 
 
+ORCA_APP_CLI = Path("/Applications/Orca.app/Contents/Resources/bin/orca")
+
+
+def find_orca() -> str | None:
+    """orca の場所: ORCA_CLI_COMMAND → PATH → Orca.app の中（launchd の PATH には orca が無い）。"""
+    named = (os.environ.get("ORCA_CLI_COMMAND") or "").strip()
+    found = (shutil.which(named) if named else None) or shutil.which("orca")
+    if found:
+        return found
+    return str(ORCA_APP_CLI) if os.access(ORCA_APP_CLI, os.X_OK) else None
+
+
 def _orca_json(args: list[str], timeout: int = 60) -> dict[str, Any] | None:
     try:
         proc = subprocess.run(
-            ["orca", "gmail", *args, "--json"],
+            [find_orca() or "orca", "gmail", *args, "--json"],
             capture_output=True,
             text=True,
             timeout=timeout,

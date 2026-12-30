@@ -116,7 +116,8 @@ _last_push_tail = ""
 
 def default_pusher() -> int:
     global _last_push_tail
-    py = Path.home() / "selenium_env" / "venv" / "bin" / "python"
+    named = (os.environ.get("JARVIS_PYTHON_MAC") or "").strip()
+    py = Path(named).expanduser() if named else Path.home() / "selenium_env" / "venv" / "bin" / "python"
     exe = str(py) if py.is_file() else sys.executable
     env = os.environ.copy()
     for k, v in private_env().items():

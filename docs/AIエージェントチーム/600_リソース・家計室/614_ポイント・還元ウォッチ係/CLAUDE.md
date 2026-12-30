@@ -130,6 +130,8 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_agent_team_statu
 
 ```bash
 cd ~/git-repos
+# 設定と依存の確かめだけ（通信・送信・更新なし。足りなければ終了コード 1）
+zsh launchd/card_benefit_monthly_runner.sh --check
 # 先に投稿なしで確認（取込は行う・Slack は表示のみ）
 ~/selenium_env/venv/bin/python scripts/jarvis_card_benefit_monthly.py --force --dry-run
 # 導入（毎月28日 09:50）
@@ -138,6 +140,7 @@ zsh launchd/install_card_benefit_monthly_launchd.sh
 zsh launchd/uninstall_card_benefit_monthly_launchd.sh
 ```
 
+- 使い方・設定・要る環境変数の名前: `launchd/card_benefit_monthly_runner.sh` の先頭コメント（見本 `config/card_benefit_monthly_runner.example.env`）。画面・ブラウザは使わない
 - ログ: `~/Library/Logs/jarvis_card_benefit/`
 - **段ごとの期間（2026-12-08〜）**: state の `bonvoy.zaim.periods` に期間ごとの利用額を持つ（上位の欄はカードの既定の期間）。画面・短報は段ごとに期限・利用額・残り・月あたり必要額・判定を出し、寄せ先は全部の段から選ぶ。期間の集計がまだ無い段は「データ不足（再集計待ち）」で推奨は保留（`--refresh-bonvoy` で直る）
 - **年またぎの注意**: Zaim の CSV は暦年ごとの書き出し。1〜2月の無料宿泊（3/1 起点）は前年分が取込データに無いので、数字を出さず「前年分が未取込」・取込は部分成功（error_code `zaim_period_not_covered`）。前年 CSV の合算は未実装

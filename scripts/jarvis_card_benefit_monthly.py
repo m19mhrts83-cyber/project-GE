@@ -8,7 +8,9 @@
   失敗は --outcome failed で #ops。部分成功・取得待ちは月印を付けず、窓内（28日〜月末）の翌朝に
   未完了の取得元だけを1日1回やり直す。
 
-  python scripts/jarvis_card_benefit_monthly.py [--dry-run] [--force] [--all]
+  python scripts/jarvis_card_benefit_monthly.py [--check | --dry-run] [--force] [--all]
+
+  --check    設定と依存の確かめだけ（メール・Zaim の取込・Slack・画面・state に触れない）。足りなければ 1
 
   --force    28日前でも動かす（成功済みの取得元は取り直さない）
   --all      成功済みの取得元も取り直す（手動の全再取得）
@@ -21,6 +23,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -294,12 +298,64 @@ def run(args: argparse.Namespace, rec: runlog614.RunRecord) -> int:
     return 1 if failed else rc
 
 
+def check() -> int:
+    """設定と依存の確かめだけ。通信も書き込みも子プロセスの起動もしない。秘密の値・金額・CSV の場所は出さない。"""
+    rows: list[tuple[bool, str]] = []
+
+    def add(ok: bool, text: str) -> None:
+        rows.append((ok, text))
+
+    try:
+        cards = cbw.load_config().get("cards") or {}
+        missing = [sid for sid in cbw.SOURCE_IDS if sid not in cards]
+        add(not missing, "条件の設定 card_benefit_watch.yaml" + (f"（{'・'.join(missing)} が無い）" if missing else ""))
+    except Exception as e:  # noqa: BLE001 — 壊れ方によらず NG として出す
+        add(False, f"条件の設定 card_benefit_watch.yaml を読めない（{type(e).__name__}）")
+
+    sd = cbw.state_dir()
+    add(sd.is_dir() and os.access(sd, os.W_OK), "state の置き場（JARVIS_STATE_DIR）")
+    try:
+        st = cbw.load_state_strict()
+        add(True, "state card_benefit_watch.json" + ("" if st else "（まだ無い。初回は作る）"))
+    except cbw.StateReadError as e:
+        add(False, f"state: {e}")
+
+    try:
+        index = json.loads(cbw.zaim_index_path().read_text(encoding="utf-8"))
+        cbw.read_zaim_csv(Path(str(index["csv"])).expanduser())
+        add(True, "Zaim の取込 index と CSV")
+    except Exception as e:  # noqa: BLE001 — 例外の文には置き場が混ざるので種類だけ
+        add(False, f"Zaim の取込 index か CSV を読めない（{type(e).__name__}。週次の取込を確認）")
+
+    add(cbw.find_orca() is not None, "orca コマンド（メールの取込。つながっているかは見ていない）")
+    add(importlib.util.find_spec("supabase") is not None, "Python の supabase（画面反映）")
+    for script in (SLACK, ops614.POST, display614.PUSH):
+        add(script.is_file(), f"子スクリプト {script.name}")
+
+    fallback = display614.private_env()  # 画面反映は、環境変数に無い鍵をリポ直下の .env から補う
+    for name in ("JARVIS_SUPABASE_URL", "JARVIS_SUPABASE_SERVICE_ROLE_KEY"):
+        add(bool((os.environ.get(name) or fallback.get(name) or "").strip()), f"設定 {name}")
+    hooks = ("SLACK_WEBHOOK_AI_TEAM_OPS", "SLACK_WEBHOOK_AI_TEAM_REPORT")
+    add(any((os.environ.get(k) or "").strip() for k in hooks), "設定 " + " か ".join(hooks))
+
+    for ok, text in rows:
+        print(f"- {'OK' if ok else 'NG'} {text}")
+    if disabled():
+        print("- 停止中（JARVIS_CARD_BENEFIT_DISABLE か 614 全体停止）。本番で呼んでも何もしない")
+    elif slack_disabled():
+        print("- 短報だけ停止中")
+    return 0 if all(ok for ok, _ in rows) else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="取り込みは行い、Slack は投稿せず表示だけ")
     ap.add_argument("--force", action="store_true", help="28日前でも動かす（成功済みは取り直さない）")
     ap.add_argument("--all", action="store_true", help="成功済みの取得元も取り直す")
+    ap.add_argument("--check", action="store_true", help="設定と依存の確かめだけ（何も取らない・送らない・書かない）")
     args = ap.parse_args(argv)
+    if args.check:
+        return check()
 
     rec = runlog614.RunRecord(
         run_id=runlog614.new_run_id(SYS), dry_run=args.dry_run,
