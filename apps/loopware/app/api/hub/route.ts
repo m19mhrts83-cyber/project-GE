@@ -10,7 +10,7 @@ import { loadCloseLeak } from "@/lib/closeLeakLoad";
 import { loadProposalCandidates } from "@/lib/proposalCandidates";
 import { loadSlides } from "@/lib/slides";
 import { loadUiux } from "@/lib/uiux";
-import type { CleanupSnapshot } from "@/lib/cleanupBulk";
+import { loadCleanupSnapshot } from "@/lib/cleanupLoad";
 import type { Snapshot as WeekSnapshot } from "@/lib/weekPick";
 import { jstDayStartIso, medianDecideMs, todayBeads, type TodayBead } from "@/lib/homeToday";
 
@@ -136,17 +136,14 @@ export async function GET() {
       if (!dErr) c.week = done ? 0 : 1;
     }),
     safe(async () => {
-      topics = (await loadOpenTopics312(sb, 100)).length;
+      topics = (await loadOpenTopics312(sb)).length;
     }),
     safe(async () => {
       const got = await loadProposalCandidates(sb);
       c.proposalIds = got ? got.candidates.map((x) => x.id) : [];
     }),
     safe(async () => {
-      const { data, error } = await sb.from("sync_meta").select("value").eq("key", "todoist_cleanup_snapshot").maybeSingle();
-      if (error) return;
-      const snap = data?.value ? (JSON.parse(String(data.value)) as CleanupSnapshot) : null;
-      cleanup = snap?.cards?.length ?? 0;
+      cleanup = (await loadCleanupSnapshot(sb))?.cards?.length ?? 0;
     }),
     safe(async () => {
       const { snapshot, cards } = await loadCloseLeak(sb);

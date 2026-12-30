@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
-import type { CleanupSnapshot } from "@/lib/cleanupBulk";
+import { loadCleanupSnapshot } from "@/lib/cleanupLoad";
+import { loadOpenTopics312 } from "@/lib/topics312";
 import { loadCloseLeak } from "@/lib/closeLeakLoad";
 import { loadProposalCandidates } from "@/lib/proposalCandidates";
 
@@ -25,14 +26,11 @@ export async function GET() {
   };
   await Promise.all([
     (async () => {
-      const { data, error } = await sb
-        .from("task_loop_topics")
-        .select("id")
-        .eq("agent_id", "312")
-        .eq("status", "open")
-        .neq("source_kind", "seed")
-        .limit(100);
-      if (!error) out.topics = (data || []).length;
+      try {
+        out.topics = (await loadOpenTopics312(sb)).length;
+      } catch {
+        /* null のまま */
+      }
     })(),
     (async () => {
       try {
@@ -43,10 +41,8 @@ export async function GET() {
       }
     })(),
     (async () => {
-      const { data, error } = await sb.from("sync_meta").select("value").eq("key", "todoist_cleanup_snapshot").maybeSingle();
-      if (error) return;
       try {
-        const snap = data?.value ? (JSON.parse(String(data.value)) as CleanupSnapshot) : null;
+        const snap = await loadCleanupSnapshot(sb);
         out.cleanup = snap?.cards?.length ?? 0;
         out.actions = snap?.actions?.length ?? 0;
       } catch {
