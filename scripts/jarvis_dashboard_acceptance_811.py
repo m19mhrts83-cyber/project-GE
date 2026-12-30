@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""811 ダッシュボード受け入れ係 — 試運転（dry-run 専用・読むだけ・AI を呼ばない）。
+"""811 ダッシュボード受け入れ係 — 本番の見張りと記録（読むだけ・AI を呼ばない）。
 
+  python3 scripts/jarvis_dashboard_acceptance_811.py run                # 本番の回（定時 launchd が呼ぶ）
   python3 scripts/jarvis_dashboard_acceptance_811.py trial              # 本番の配備と main を突き合わせる
   python3 scripts/jarvis_dashboard_acceptance_811.py trial --no-remote  # fetch と配備の問い合わせをしない
   python3 scripts/jarvis_dashboard_acceptance_811.py trial --sample     # 架空の値で動かす（ネットに出ない）
-  python3 scripts/jarvis_dashboard_acceptance_811.py status             # 直近の試運転の要約
+  python3 scripts/jarvis_dashboard_acceptance_811.py status             # 直近の回の要約
 
 見るもの（ログインしない・画面そのものは開かない）:
   (1) 本番の Jarvis ダッシュボードが配備しているコミット（GitHub の deployments を読むだけ）。
@@ -16,10 +17,12 @@
 見ないもの: 描かれた画面の数字・見た目（ログインが要る。flow.json の未決）、Supabase の投影（814 が鮮度を見る）。
 
 守ること: 送らない・消さない・書かない（書くのは記録フォルダと git fetch の参照だけ）。--apply / --post は無い。
+本番の範囲は見張りと記録まで（2026-12-31 松野さん）。n07 起票と n08 Slack #ops は入れていない（Q1〜Q6 を決めてから）。
+終了コード: run は見張って記録できれば 0（食い違いは記録の status=failed）。記録できない等は 0 以外。trial は failed で 1。
 読めない所は OK にせず「未確認（unknown）」にして partial にする。
 814（鮮度）とは重ねない。CI の --check（PR 時に作業ツリーを比べる）は「main に入る前」、こちらは「本番に出た後」。
-記録: ~/git-repos/.jarvis_state/811/（trial.log・runs/<run_id>.json・latest.json）。社員番号・件数・状態だけ。
-停止: JARVIS_DASHBOARD_TRIAL_811_DISABLE=1
+記録: ~/git-repos/.jarvis_state/811/（run.log・trial.log・runs/<run_id>.json・latest.json）。社員番号・件数・状態だけ。
+停止: JARVIS_DASHBOARD_811_DISABLE=1（試運転の時の JARVIS_DASHBOARD_TRIAL_811_DISABLE=1 も効く）
 工程番号は 811 の flow.json の n01〜n08 に合わせる。
 """
 from __future__ import annotations
@@ -49,6 +52,7 @@ CANON_REF = "origin/main"
 STATUS_CONTEXT = "Vercel – jarvis-dashboard"  # Vercel がコミットに付ける status の名前（– は en dash）
 DEPLOY_GRACE_MIN = 30  # main に入ってからこの分数までは「配備待ち」（仮置き）
 PENDING_LIMIT_MIN = 60  # Vercel が pending のままでも、この分数を超えたら待ちにせず failed（仮置き）
+DISABLE_ENVS = ("JARVIS_DASHBOARD_811_DISABLE", "JARVIS_DASHBOARD_TRIAL_811_DISABLE")
 ACTORS = ("人", "AI", "プログラム", "外部サービス", "未確認")
 
 OK, MISMATCH, UNKNOWN, FAILED = "ok", "mismatch", "unknown", "failed"
@@ -302,12 +306,13 @@ class SampleRepo:
 
 
 def run_trial(repo: Any, now: datetime, env: dict[str, str], *, sample: bool = False,
-              remote: bool = True, trigger: str = "手動（試運転・dry-run）") -> dict[str, Any]:
+              remote: bool = True, trigger: Optional[str] = None, mode: str = "dry-run") -> dict[str, Any]:
+    trigger = trigger or ("手動（本番の回）" if mode == "run" else "手動（試運転・dry-run）")
     run_id = "811-" + now.strftime("%Y%m%dT%H%M%S") + ("-sample" if sample else "")
-    base = {"run_id": run_id, "mode": "dry-run", "sample": sample, "started_at": now.isoformat(),
+    base = {"run_id": run_id, "mode": mode, "sample": sample, "started_at": now.isoformat(),
             "writes": "記録フォルダと git fetch 以外は何も書かない／送らない"}
     steps: list[dict[str, Any]] = [{"step": "n01", "state": "executed", "trigger": trigger}]
-    if env.get("JARVIS_DASHBOARD_TRIAL_811_DISABLE", "").strip() in ("1", "true", "yes"):
+    if any(env.get(k, "").strip() in ("1", "true", "yes") for k in DISABLE_ENVS):
         return {**base, "status": "skipped_disabled", "problems": [], "steps": steps}
     fetched = repo.fetch() if remote and not sample else True
     n02 = step_deploy(repo, now, remote or sample)
@@ -324,8 +329,8 @@ def run_trial(repo: Any, now: datetime, env: dict[str, str], *, sample: bool = F
         {"step": "n05", "state": "not_run", "reason": "食い違いが誤りか仕様変更かは人が見る",
          "needed": mismatches > 0},
         {"step": "n06", "state": "executed", "note": "記録フォルダに保存（点検管理アプリへの登録はしない）"},
-        {"step": "n07", "state": "not_run", "reason": "課題の起票はしない（起票先が未決）", "would_file": mismatches},
-        {"step": "n08", "state": "not_run", "reason": "Slack #ops は送らない（試運転）",
+        {"step": "n07", "state": "not_run", "reason": "課題の起票は入れていない（起票先が未決）", "would_file": mismatches},
+        {"step": "n08", "state": "not_run", "reason": "Slack #ops への投稿は入れていない（いつ出すかが未決）",
          "would_post": status != "ok"},
     ]
     return {**base, "status": status, "problems": problems, "steps": steps,
@@ -335,7 +340,8 @@ def run_trial(repo: Any, now: datetime, env: dict[str, str], *, sample: bool = F
 
 
 def format_summary(r: dict[str, Any]) -> str:
-    head = f"【811 ダッシュボード受け入れ係（試運転 dry-run）】{r['status']}｜run {r['run_id']}"
+    kind = "本番" if r.get("mode") == "run" else "試運転 dry-run"
+    head = f"【811 ダッシュボード受け入れ係（{kind}）】{r['status']}｜run {r['run_id']}"
     if r["status"] == "skipped_disabled":
         return head + "｜停止スイッチで何もしなかった"
     s = r["summary"]
@@ -357,32 +363,37 @@ def save_run(result: dict[str, Any], state_dir: Path) -> Path:
     p.write_text(body, encoding="utf-8")
     if not result.get("sample") and result["status"] != "skipped_disabled":
         (state_dir / "latest.json").write_text(body, encoding="utf-8")
-    with (state_dir / "trial.log").open("a", encoding="utf-8") as f:
+    with (state_dir / ("run.log" if result.get("mode") == "run" else "trial.log")).open("a", encoding="utf-8") as f:
         f.write(f"{result['started_at']} {format_summary(result)}\n")
     return p
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    ap = argparse.ArgumentParser(description="811 ダッシュボード受け入れ（試運転・読むだけ）")
-    ap.add_argument("cmd", choices=("trial", "status"))
+    ap = argparse.ArgumentParser(description="811 ダッシュボード受け入れ（読むだけ・送らない）")
+    ap.add_argument("cmd", choices=("run", "trial", "status"))
     ap.add_argument("--sample", action="store_true", help="架空の値で動かす")
     ap.add_argument("--no-remote", action="store_true", help="fetch と配備の問い合わせをしない")
     ap.add_argument("--state-dir", type=Path, default=Path(os.environ.get("DASH811_STATE_DIR", DEFAULT_STATE)))
+    ap.add_argument("--trigger", help="起動のきっかけ（記録に残す。定時のランナーが渡す）")
     a = ap.parse_args(argv)
+    if a.cmd == "run" and (a.sample or a.no_remote):
+        ap.error("run に --sample・--no-remote は付けられない（確かめは trial）")
     if a.cmd == "status":
         try:
             print(format_summary(json.loads((a.state_dir / "latest.json").read_text(encoding="utf-8"))))
         except (OSError, ValueError):
-            print("試運転の記録なし")
+            print("記録なし")
             return 1
         return 0
     now = datetime.now(JST)
     repo: Any = SampleRepo(now) if a.sample else Repo()
-    result = run_trial(repo, now, dict(os.environ), sample=a.sample, remote=not a.no_remote)
+    result = run_trial(repo, now, dict(os.environ), sample=a.sample, remote=not a.no_remote,
+                       mode="run" if a.cmd == "run" else "dry-run", trigger=a.trigger)
     path = save_run(result, a.state_dir)
     print(format_summary(result))
     print(f"記録: {path}", file=sys.stderr)
-    return 1 if result["status"] == "failed" else 0
+    # 本番の回は食い違いを見つけても「定時の失敗」にしない（知らせは未決。結果は記録の status）
+    return 1 if a.cmd == "trial" and result["status"] == "failed" else 0
 
 
 if __name__ == "__main__":

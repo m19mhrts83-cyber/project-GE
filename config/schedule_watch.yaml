@@ -87,6 +87,7 @@ owners:
     - { match: "jarvis.property-gate-114", room: "100", owner: "114" }
     - { match: "jarvis.repair-summary-115", room: "100", owner: "115" }
     - { match: "jarvis.demand-persona-513", room: "500", owner: "513" }
+    - { match: "jarvis.dashboard-acceptance-811", room: "800", owner: "811" }
     - { match: "line.openchat.*", room: "100" }
     - { match: "jarvis.openchat-*", room: "100" }
     - { match: "jarvis.comm-hub-*", room: "100" }

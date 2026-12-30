@@ -6,8 +6,8 @@
 |---|---|
 | task_id | アイテム520（余り枠シリーズ③・試運転） |
 | agent_id | 811 |
-| executor | claude_code（試運転）。定時は未登録 |
-| status | 試運転（未決 Q1〜Q6 は松野さんの決定待ち） |
+| executor | Python（AI なし）。定時は launchd 毎日17:45（登録はマージ後） |
+| status | 運用（2026-12-31〜・見張りと記録だけ。Q1〜Q6 は未決） |
 | started_at | 2026-12-27 |
 | finished_at | |
 
@@ -22,11 +22,13 @@
 - [x] 試運転を1回実行し `~/git-repos/.jarvis_state/811/trial.log` に残した（run 811-20261227T012606・ok）
 - [x] 配備の失敗（回数の上限）を「待ち」と取り違えるバグを直した（2026-12-29・run 811-20261229T012549 で failed と判定）
 - [ ] 未決の問い Q1〜Q6 を松野さんが決める
-- [ ] registry の段階を「候補」から上げる
+- [x] registry の段階を「運用」に上げた（2026-12-31 松野さん了承）
+- [x] 本番の回 `run` と定時の入口を用意した
+- [ ] 定時を登録し、初回の回が記録に残るのを確かめる（マージ後）
 
 ## 成果物
 
-- `scripts/jarvis_dashboard_acceptance_811.py`・`scripts/tests/test_dashboard_acceptance_811.py`・`.github/workflows/dashboard-trial-811-test.yml`
+- `scripts/jarvis_dashboard_acceptance_811.py`・`scripts/tests/test_dashboard_acceptance_811.py`・`.github/workflows/dashboard-trial-811-test.yml`・`launchd/dashboard_acceptance_811_runner.sh`・`scripts/install_dashboard_acceptance_811_launchd.sh`
 - `flow.json`（n01〜n08）／`flow.md`
 
 ## メモ・障害

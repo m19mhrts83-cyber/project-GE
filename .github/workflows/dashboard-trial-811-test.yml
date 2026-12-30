@@ -1,9 +1,12 @@
-name: 811 dashboard acceptance trial tests
+name: 811 dashboard acceptance tests
 on:
   pull_request:
     paths:
       - scripts/jarvis_dashboard_acceptance_811.py
       - scripts/tests/test_dashboard_acceptance_811.py
+      - scripts/tests/test_install_dashboard_acceptance_811_launchd.py
+      - scripts/install_dashboard_acceptance_811_launchd.sh
+      - launchd/dashboard_acceptance_811_runner.sh
       - scripts/agent_stages.py
       - apps/jarvis-dashboard/config/agent_stages.json
       - .github/workflows/dashboard-trial-811-test.yml
@@ -20,4 +23,5 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install --quiet pyyaml
-      - run: python -m unittest scripts/tests/test_dashboard_acceptance_811.py
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
+      - run: python -m unittest scripts/tests/test_dashboard_acceptance_811.py scripts/tests/test_install_dashboard_acceptance_811_launchd.py

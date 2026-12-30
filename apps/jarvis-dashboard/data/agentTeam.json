@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-30T01:05:50+09:00",
+  "updated": "2026-12-31T07:35:54+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -11,11 +11,11 @@
     "share_id": "uksxiDIzE1AEckKH"
   },
   "counts": {
-    "候補": 8,
+    "候補": 7,
     "設計中": 6,
     "製作中": 4,
     "運用確認": 10,
-    "運用": 13,
+    "運用": 14,
     "停止": 9
   },
   "genres": [
@@ -8433,17 +8433,17 @@
       "department_name": "俯瞰UI・投影更新室",
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
-      "status": "候補",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "⚪",
+      "status_icon": "🟢",
       "report": "ops",
-      "trigger": "人依頼",
-      "schedule": "依頼時",
+      "trigger": "時間",
+      "schedule": "毎日17:45（Mac launchd）",
       "tool_assigned": "jarvis",
       "tool_fit": "A",
-      "tool_notes": "受け入れ確認",
+      "tool_notes": "受け入れ確認（Python・launchd・AI なし）",
       "note": "",
-      "summary": "画面が元のデータと合っているかの点検（今は読むだけの試運転）",
+      "summary": "画面が元のデータと合っているかの点検（読むだけ・運用）",
       "flow_summary": "",
       "builder_tag": "",
       "mixup_kind": "",
@@ -8453,7 +8453,7 @@
       "flowforge_share_url": "https://flowforge-259747770348.asia-northeast1.run.app/share/1QCq20LMom0NXais",
       "flowforge_edit_url": "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflowforge-259747770348.asia-northeast1.run.app%2Fflows%2Fflow_ju7-AkIAiaWd0Wustr5WjV-R",
       "permissions": {
-        "can_do": "ダッシュボード受け入れ確認（設計中〜候補）",
+        "can_do": "本番の画面用データと main の正本の突き合わせと記録（読むだけ・起票と投稿はしない）",
         "methods": [
           {
             "name": "チャット・検索",
@@ -8468,7 +8468,7 @@
           {
             "name": "CLI",
             "level": "○",
-            "detail": "git・試運転スクリプト"
+            "detail": "git・点検スクリプト"
           },
           {
             "name": "ブラウザ",
@@ -8495,14 +8495,14 @@
           {
             "id": "human",
             "on": true,
-            "detail": "人が頼む（今はこれだけ。自動で動かすかは未決＝flow.json の Q1）",
-            "raw": "人が頼む（今はこれだけ。自動で動かすかは未決＝flow.json の Q1）"
+            "detail": "人が頼む",
+            "raw": "人が頼む"
           },
           {
             "id": "schedule",
-            "on": false,
-            "detail": "（例: 毎朝9時）",
-            "raw": "時間（スケジュール）: （例: 毎朝9時）"
+            "on": true,
+            "detail": "毎日17:45（Mac の launchd `com.matsunoma.jarvis.dashboard-acceptance-811`。時刻は仮置き＝flow.json の Q1）",
+            "raw": "時間（スケジュール）: 毎日17:45（Mac の launchd `com.matsunoma.jarvis.dashboard-acceptance-811`。時刻は仮置き＝flow.json の Q1）"
           },
           {
             "id": "event",
@@ -8518,13 +8518,14 @@
           }
         ],
         "trigger_kinds_on": [
-          "human"
+          "human",
+          "schedule"
         ],
-        "trigger_kinds_label": "人依頼",
+        "trigger_kinds_label": "人依頼 · 時間",
         "triggers_filled": true,
-        "when": "依頼時",
-        "registry_trigger": "人依頼",
-        "registry_schedule": "依頼時",
+        "when": "毎日17:45（Mac launchd）",
+        "registry_trigger": "時間",
+        "registry_schedule": "毎日17:45（Mac launchd）",
         "primary_report": "ops",
         "report_channels": [
           "ops",
@@ -14497,7 +14498,7 @@
             {
               "id": "811",
               "name": "ダッシュボード受け入れ係",
-              "status": "候補"
+              "status": "運用"
             },
             {
               "id": "812",
