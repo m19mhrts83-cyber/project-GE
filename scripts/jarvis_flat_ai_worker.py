@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import json
 import os
 import sys
 import tempfile
@@ -106,7 +107,14 @@ def run_job(sb: Any, row: dict[str, Any]) -> str:
             except Exception:
                 continue
         try:
-            res = flat.generate(row["prompt"], interactive=bool(row.get("interactive", True)), images=images)
+            prompt = row["prompt"]
+            if str(row.get("purpose", "")).startswith("partner_draft:"):
+                envelope = json.loads(prompt)
+                from jarvis_learned_rules import load_rulebook, rewrite_lines
+                rules = rewrite_lines(load_rulebook("211"), envelope)
+                prompt = envelope["text"] + "\n【本人採用済みの言い回し】\n" + "\n".join(f"{rid}: {text}" for rid, text in rules)
+                sb.table("ai_jobs").update({"notes": [{"partnerPrompt": prompt}]}).eq("id", row["id"]).execute()
+            res = flat.generate(prompt, interactive=bool(row.get("interactive", True)), images=images)
         except Exception as e:  # FlatAIError ほか
             sb.table("ai_jobs").update(
                 {"status": "error", "error": str(e)[:900], "finished_at": now_iso()}
@@ -117,7 +125,7 @@ def run_job(sb: Any, row: dict[str, Any]) -> str:
             "status": "done",
             "result": res.text,
             "provider": res.provider,
-            "notes": res.notes or None,
+            "notes": ([{"partnerPrompt": prompt}] if str(row.get("purpose", "")).startswith("partner_draft:") else []) + (res.notes or []),
             "finished_at": now_iso(),
         }
     ).eq("id", row["id"]).execute()

@@ -467,6 +467,7 @@ export default async function TriageLanePage({
                         partner={focus.partner}
                         folder={focus.folder}
                         lane={lane}
+                        originalBody={focus.original_body}
                         draftText={focus.draft_text}
                         payload={focus.payload}
                         status={focus.status}
@@ -491,6 +492,7 @@ export default async function TriageLanePage({
                         partner={focus.partner}
                         folder={focus.folder}
                         lane={lane}
+                        originalBody={focus.original_body}
                         draftText={focus.draft_text}
                         payload={focus.payload}
                         status={focus.status}

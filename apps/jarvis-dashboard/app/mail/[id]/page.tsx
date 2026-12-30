@@ -206,6 +206,7 @@ export default async function MailDetailPage({
               partner={it.partner}
               folder={it.folder}
               lane={it.lane}
+              originalBody={it.original_body}
               draftText={it.draft_text}
               draftJa={draftJa}
               payload={it.payload}
@@ -231,6 +232,7 @@ export default async function MailDetailPage({
               partner={it.partner}
               folder={it.folder}
               lane={it.lane}
+              originalBody={it.original_body}
               draftText={it.draft_text}
               draftJa={draftJa}
               payload={it.payload}

@@ -1,3 +1,4 @@
+import PartnerReplySelection from "@/components/PartnerReplySelection";
 import Link from "next/link";
 import Shell from "@/components/Shell";
 import CommTimeline from "@/components/CommTimeline";
@@ -51,6 +52,7 @@ export default async function PartnerTimelinePage({ params }: { params: Promise<
             </section>
           ) : null}
           {r.items.length === 0 ? <p className="empty">やり取りはまだありません。</p> : null}
+          <PartnerReplySelection items={r.pending.filter(p => !p.channel || /gmail|mail/i.test(p.channel))} />
           <CommTimeline items={r.items} />
         </>
       ) : null}
