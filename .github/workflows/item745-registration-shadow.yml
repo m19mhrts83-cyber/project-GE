@@ -12,6 +12,7 @@ on:
     paths:
       - scripts/jarvis_item745_shadow_*.py
       - scripts/tests/test_item745_shadow.py
+      - config/item745/**
       - .github/workflows/item745-registration-shadow.yml
 
 permissions:
