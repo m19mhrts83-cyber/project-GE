@@ -31,7 +31,9 @@ if str(REPO / "scripts") not in sys.path:
 
 import jarvis_app_dev_cards_morning as cards  # noqa: E402
 
-PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
+PY = Path(
+    os.environ.get("JARVIS_PYTHON_MAC") or Path.home() / "selenium_env" / "venv" / "bin" / "python"
+).expanduser()
 API = REPO / "scripts" / "jarvis_todoist_api.py"
 LANE = "apps"
 MAX_PER_RUN = 10

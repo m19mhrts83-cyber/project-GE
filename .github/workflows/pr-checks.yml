@@ -17,6 +17,7 @@ on:
       - "launchd/install_vacancy_notice_515_launchd.sh"
       - "launchd/vacancy_notice_515_runner.sh"
       - "launchd/openchat_md_db_sync_runner.sh"
+      - "launchd/bucho_inbox_poll_runner.sh"
       - "launchd/westudy_gdrive_archive_runner.sh"
       - "launchd/westudy_html_backup_runner.sh"
       - "ProgramCode/alfred_python/westudy_forum_all.py"
