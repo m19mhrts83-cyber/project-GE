@@ -195,6 +195,14 @@ class OrcaEventTest(unittest.TestCase):
         self.assertIsNone(self.ev("dispatching"))
         self.assertEqual(self.ev("dispatch_failed")["result"], "error")
 
+    def test_skip_behind_waiting_run_is_not_error(self):
+        # Orca 1.4.328: 前の回が同じチャットで答え待ちの間は、次の回を skipped_unavailable で見送る（アイテム570）
+        run = {"scheduledFor": 1796981700000, "status": "skipped_unavailable", "runNumber": 4}
+        self.assertIsNone(sw.orca_event({**run, "errorCode": "earlierRunQueued"}, self.RE))
+        # ほかの理由の見送り（動かす先が無い等）は、今までどおり失敗として出す
+        self.assertEqual(sw.orca_event({**run, "errorCode": "targetUnavailable"}, self.RE)["result"], "error")
+        self.assertEqual(sw.orca_event(run, self.RE)["result"], "error")
+
 
 class FoldTest(unittest.TestCase):
     def test_counts_once_and_keeps_late_runs(self):

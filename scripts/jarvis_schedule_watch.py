@@ -311,13 +311,19 @@ BOT_RE = re.compile(r"^★?(\d{3})(.*?)_(.+)$")
 # 動いている途中の Orca の状態。ここで数えると、あとで completed になっても 🔴 が次の予定まで残る
 # （dispatching のまま拾った週1の回が1週間 🔴 だった。2026-12-23 アイテム589）
 ORCA_IN_PROGRESS = ("pending", "queued", "prechecking", "dispatching", "dispatched", "launching", "starting", "running")
+# 前の回が同じチャットで待っている（質問の答え待ち・使用量の上限）ため、Orca が重ねずに見送った回の印。
+# 1.4.328 から、チャットで続ける定時ではこの見送りが普通に起きる。失敗ではないので数えない。
+# 待ちが長引けば「予定を過ぎても走っていない」の ⚫ で出る（アイテム570）
+ORCA_WAITING_BEHIND = "earlierRunQueued"
 
 
 def orca_event(run: dict[str, Any], seen_re: re.Pattern[str]) -> dict[str, Any] | None:
-    """Orca の1回分 → {at, result, seen, woke, ref, why}。動いている途中の回は None。"""
+    """Orca の1回分 → {at, result, seen, woke, ref, why}。動いている途中の回・前の回を待って見送った回は None。"""
     at = _ms(run.get("scheduledFor")) or _ms(run.get("createdAt"))
     st = str(run.get("status") or "")
     if not at or st in ORCA_IN_PROGRESS:
+        return None
+    if st == "skipped_unavailable" and run.get("errorCode") == ORCA_WAITING_BEHIND:
         return None
     pre = run.get("precheckResult") or {}
     seen = None
