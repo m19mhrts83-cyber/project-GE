@@ -1,0 +1,34 @@
+# scripts/jarvis_kurashift_re_inquiry_channel.py の設定の見本（架空の値だけ）。
+# 本物は config/re_inquiry_channel.private.yaml に書く（.gitignore 済み。正本は非公開リポ project-GE-private の同じ場所）。
+# 別の場所に置く時は環境変数 KURASHIFT_RE_INQUIRY_CHANNEL_CONFIG で指す。
+# 項目はすべて必須。確認: python scripts/jarvis_kurashift_re_inquiry_channel.py --check
+
+# 自分のアドレス（ここから来たメールは「自分の発信」。問合せの宛先にもしない）
+self_emails:
+  - owner@example.invalid
+  - estate@example.invalid
+# 自分の会社のドメイン（@ の後ろ。どのアドレスでも自分とみなす）
+self_domains:
+  - company.example.invalid
+# 仲介のアドレスが分からない時に、調査の依頼を渡す先（環境変数 INQUIRY_GROK_HANDOFF_TO・PERSONAL_EMAIL が先）
+handoff_to: owner@example.invalid
+
+# ここから3つは正規表現の一覧（どれかに当たればよい。' ' で囲む）
+# 自分の名乗り（本文の先頭 400 字。当たれば自分が書いた本文）
+self_outbound_voice:
+  - 'オーナーの見本です'
+  - '(お世話になっております|お世話になります)[。、\s]*(株式会社見本商事\s*の?\s*)?見本(\s*太郎)?です'
+# 自分宛の宛名（本文の先頭 120 字。当たれば相手が書いた本文）
+addressed_to_self:
+  - '見本\s*(太郎\s*)?(様|さま)'
+# 相手の書き出し（行の頭。当たれば相手が書いた本文）
+partner_voice:
+  - '架空管理の'
+  - '架空です'
+
+# 運営・事務局のアドレス（仲介ではないので、問合せの宛先に絶対に使わない）
+ops_domains:
+  - ops.example.invalid
+# @ の前にこの文字を含むアドレスも運営とみなす
+ops_local_hints:
+  - mihon-unei

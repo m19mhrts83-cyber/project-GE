@@ -1,23 +1,52 @@
-"""第一問合せの経路仕分け（TS: apps/trade-desk/lib/reInquiryChannel.ts と同期）"""
+"""第一問合せの経路仕分けと、自分発信メールの見分け（部品。メールは送らない・DB に書かない）。
+
+何をする
+  1. classify_inquiry_channel(deal) … 物件の行を見て、第一問合せの行き先を決める
+     agent_email（仲介へメール）／listing_web（掲載ページ）／kamiooya_form（紹介フォーム）／
+     grok_handoff（自分宛に調査を依頼）／not_applicable（対象外）
+  2. is_self_email・looks_like_self_outbound_body … 自分のアドレス・自分が書いた本文かを見分ける
+     （要対応・未返信・返信の取込から自分の発信を外すために、メール系のスクリプトが共用する）
+  仕分けの決まりは apps/trade-desk/lib/reInquiryChannel.ts と、自分の見分けは
+  apps/jarvis-dashboard/lib/selfEmails.ts と揃える（TS 側はこの設定ファイルを読まない。変えたら両方直す）。
+
+入力  kurashift_re_deals の1行（dict。title・source・summary_json など）、またはアドレス・本文の文字列
+出力  {"channel", "to", "reason"} の dict、または True／False
+
+必要な設定（実値は公開リポに書かない）
+  config/re_inquiry_channel.private.yaml … 自分のアドレス・名乗り・相手の書き出し・運営のアドレス
+    見本 config/re_inquiry_channel.example.yaml。正本は非公開リポ project-GE-private の同じ場所。
+    探す順: 環境変数 KURASHIFT_RE_INQUIRY_CHANNEL_CONFIG → この checkout → 非公開リポの clone。
+    GHA では .github/actions/private-data が同じ場所に置く（使う workflow には必ずこの手順を入れる）。
+    無い・欠けている時は PrivateConfigError で止める（自分宛や運営宛に問合せを送らないため）。
+  環境変数（任意） PERSONAL_EMAIL・COMPANY_EMAIL・INQUIRY_GROK_HANDOFF_TO … 自分のアドレスに足す。
+    調査を渡す先は INQUIRY_GROK_HANDOFF_TO → PERSONAL_EMAIL → 設定の handoff_to の順
+  config/kurashift_re_vendor_list.yaml または Supabase の業者台帳（任意） … vendor_id から宛先を引く
+
+実行例（設定の確認だけ。画面・ネットは使わず、値は出さずに件数だけ出す。不備があれば終了コード 2）
+  ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_inquiry_channel.py --check
+"""
 
 from __future__ import annotations
 
+import argparse
 import os
 import re
+import sys
+from dataclasses import dataclass
 from email.utils import parseaddr
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from jarvis_private_config import EXIT_CODE, PrivateConfigError, resolve
+
 REPO = Path(__file__).resolve().parents[1]
 VENDOR_LIST = REPO / "config" / "kurashift_re_vendor_list.yaml"
 
-KNOWN_SELF = {
-    "matsuno.estate@gmail.com",
-    "admin@livingsupport-matsu.co.jp",
-    "m19m.hrts83@gmail.com",
-}
+CONFIG_ENV = "KURASHIFT_RE_INQUIRY_CHANNEL_CONFIG"
+CONFIG_REL = "config/re_inquiry_channel.private.yaml"
+CONFIG_EXAMPLE = "config/re_inquiry_channel.example.yaml"
 
 PORTAL_DOMAIN_HINTS = (
     "kenbiya.com",
@@ -45,21 +74,90 @@ NOT_APPLICABLE_TITLE_SUBSTR = (
     "運営事務局",
 )
 
-# 神大家運営・事務局（仲介ではない）。agent_email 解決・送信で絶対に使わない
-KAMIOOYA_OPS_DOMAINS = (
-    "ooya.academy",
-    "sakulife.org",
-    "orange-cloud7.com",
-)
-KAMIOOYA_OPS_LOCAL_HINTS = (
-    "kami.ooyasan",
-    "kami-ooyasan",
-    "kamiooyasan",
-)
-
 GROK_HANDOFF_SUBJECT_PREFIX = "[KURASHIFT問合せ依頼]"
 
 _vendor_cache: dict[str, str] | None = None
+
+
+@dataclass(frozen=True)
+class ChannelConfig:
+    """個人・取引先に固有の値。"""
+
+    self_emails: frozenset[str]
+    self_domains: tuple[str, ...]
+    handoff_to: str
+    self_outbound_voice: re.Pattern[str]
+    addressed_to_self: re.Pattern[str]
+    partner_voice: re.Pattern[str]
+    ops_domains: tuple[str, ...]
+    ops_local_hints: tuple[str, ...]
+
+
+_config_cache: ChannelConfig | None = None
+
+
+def find_config() -> Path:
+    raw = (os.environ.get(CONFIG_ENV) or "").strip()
+    if not raw:
+        return resolve(CONFIG_REL, REPO)
+    path = Path(raw).expanduser()
+    path = path if path.is_absolute() else REPO / path
+    if not path.is_file():
+        raise PrivateConfigError(f"{CONFIG_ENV} で指定した設定ファイルがありません")
+    return path
+
+
+def load_config(path: Path) -> ChannelConfig:
+    """設定を読む。欠け・誤りは項目名だけを出して止める（値は出さない）。"""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        # 例外の本文には中身の行が入るので、つなげて出さない
+        raise PrivateConfigError(f"問合せの経路の設定を YAML として読めません（見本 {CONFIG_EXAMPLE}）") from None
+    if not isinstance(data, dict):
+        raise PrivateConfigError(f"問合せの経路の設定が空です（見本 {CONFIG_EXAMPLE}）")
+
+    def words(key: str) -> tuple[str, ...]:
+        value = data.get(key)
+        if not isinstance(value, list) or not value or not all(isinstance(v, str) and v.strip() for v in value):
+            raise PrivateConfigError(f"問合せの経路の設定 {key} は1件以上の文字の一覧にしてください")
+        return tuple(value)
+
+    def lowered(key: str) -> tuple[str, ...]:
+        return tuple(v.strip().lower() for v in words(key))
+
+    def pattern(key: str, flags: int = 0, *, line_head: bool = False) -> re.Pattern[str]:
+        joined = "|".join(words(key))
+        try:
+            return re.compile(f"^({joined})" if line_head else joined, flags)
+        except re.error:
+            raise PrivateConfigError(f"問合せの経路の設定 {key} に正規表現の誤りがあります") from None
+
+    handoff = data.get("handoff_to")
+    if not isinstance(handoff, str) or "@" not in handoff:
+        raise PrivateConfigError("問合せの経路の設定 handoff_to はメールアドレスにしてください")
+    return ChannelConfig(
+        self_emails=frozenset(lowered("self_emails")),
+        self_domains=lowered("self_domains"),
+        handoff_to=handoff.strip(),
+        self_outbound_voice=pattern("self_outbound_voice"),
+        addressed_to_self=pattern("addressed_to_self"),
+        partner_voice=pattern("partner_voice", re.M, line_head=True),
+        ops_domains=lowered("ops_domains"),
+        ops_local_hints=lowered("ops_local_hints"),
+    )
+
+
+def config() -> ChannelConfig:
+    global _config_cache
+    if _config_cache is None:
+        try:
+            _config_cache = load_config(find_config())
+        except PrivateConfigError as e:
+            # 呼び出し側には例外を握って続ける所があるので、ここでも跡を残す
+            print(f"# 問合せの経路の設定を読めません: {e}", file=sys.stderr)
+            raise
+    return _config_cache
 
 
 def parse_email_addr(raw: str | None) -> str:
@@ -82,9 +180,10 @@ def is_self_email(email: str, extra: list[str] | None = None) -> bool:
     addr = parse_email_addr(email) or (email or "").strip().lower()
     if not addr or "@" not in addr:
         return False
-    if addr.endswith("@livingsupport-matsu.co.jp"):
+    cfg = config()
+    if any(addr.endswith(f"@{d}") for d in cfg.self_domains):
         return True
-    if addr in KNOWN_SELF:
+    if addr in cfg.self_emails:
         return True
     for e in extra or self_emails_extra():
         if e and addr == e.strip().lower():
@@ -94,19 +193,16 @@ def is_self_email(email: str, extra: list[str] | None = None) -> bool:
 
 # estate/admin 送信の BCC 控えが「相手から返信」誤ラベルされたときの本文判定
 # （引用内の自分文は頭400字に現れにくい／相手返信は先頭が相手の声）
-_SELF_OUTBOUND_VOICE = re.compile(
-    r"オーナーの松野です|Grandole志賀本通[ⅠI一二]*\s*オーナーの松野|"
-    r"リビングサポート\s*松|松野（0\d{1,4}-|"
-    # 「〇〇様 お世話になっております。松野です。」型（GHA パートナー行は from_email 無しのため本文で判定）
-    r"(お世話になっております|お世話になります)[。、\s]*(株式会社)?(リビングサポート松\s*の?\s*)?(オーナーの)?松野(\s*真治)?です",
-)
-# 相手が自分宛に書いた冒頭（宛名が「松野 様」）。行頭でなくても先頭付近なら相手の声
-_ADDRESSED_TO_SELF_HEAD = re.compile(r"松野\s*(真治\s*)?(様|さま)")
-_PARTNER_VOICE_HEAD = re.compile(
-    r"^(LEAFの|株式会社LEAFの|神野です|竹田です|"
-    r"松野\s*真治\s*様|松野様)",
-    re.M,
-)
+# 言い回しは設定の self_outbound_voice（自分の名乗り）・partner_voice（相手の書き出し）・
+# addressed_to_self（相手が自分宛に書いた宛名。行頭でなくても先頭付近なら相手の声）
+class _AddressedToSelf:
+    """宛名の決まり。import した時ではなく、使う時に設定を読む（reply_shape が名前で import する）。"""
+
+    def search(self, text: str) -> re.Match[str] | None:
+        return config().addressed_to_self.search(text)
+
+
+_ADDRESSED_TO_SELF_HEAD = _AddressedToSelf()
 
 
 def looks_like_self_outbound_body(body: str | None) -> bool:
@@ -115,9 +211,9 @@ def looks_like_self_outbound_body(body: str | None) -> bool:
     if not text:
         return False
     head = text[:400]
-    if _PARTNER_VOICE_HEAD.search(head) or _ADDRESSED_TO_SELF_HEAD.search(head[:120]):
+    if config().partner_voice.search(head) or _ADDRESSED_TO_SELF_HEAD.search(head[:120]):
         return False
-    return bool(_SELF_OUTBOUND_VOICE.search(head))
+    return bool(config().self_outbound_voice.search(head))
 
 
 def is_mail_action_excluded(
@@ -155,16 +251,17 @@ def is_kamiooya_ops_email(email: str) -> bool:
     if "@" not in addr:
         return False
     local, _, domain = addr.partition("@")
-    if any(domain == d or domain.endswith(f".{d}") for d in KAMIOOYA_OPS_DOMAINS):
+    cfg = config()
+    if any(domain == d or domain.endswith(f".{d}") for d in cfg.ops_domains):
         return True
-    return any(h in local for h in KAMIOOYA_OPS_LOCAL_HINTS)
+    return any(h in local for h in cfg.ops_local_hints)
 
 
 def handoff_to() -> str:
     return (
         (os.environ.get("INQUIRY_GROK_HANDOFF_TO") or "").strip()
         or (os.environ.get("PERSONAL_EMAIL") or "").strip()
-        or "m19m.hrts83@gmail.com"
+        or config().handoff_to
     )
 
 
@@ -385,3 +482,23 @@ def build_grok_handoff_body(
         "※ 業者開拓 A'（地場リストの顧客登録）とは別レーンです。",
     ]
     return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="第一問合せの経路仕分けの設定を確かめる（送信・書き込みなし）")
+    ap.add_argument("--check", action="store_true", required=True, help="設定を読めるかだけ見る（値は出さない）")
+    ap.parse_args(argv)
+    try:
+        cfg = load_config(find_config())
+    except PrivateConfigError as e:
+        print(f"NG 設定: {e}", file=sys.stderr)
+        return EXIT_CODE
+    print(
+        f"OK 設定: 自分のアドレス {len(cfg.self_emails)}件・自分のドメイン {len(cfg.self_domains)}件・"
+        f"運営のドメイン {len(cfg.ops_domains)}件"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

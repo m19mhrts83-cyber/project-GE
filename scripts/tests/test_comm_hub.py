@@ -14,9 +14,15 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 import jarvis_comm_hub as hub  # noqa: E402
 import jarvis_gha_partner_triage as pt  # noqa: E402
+import jarvis_kurashift_re_inquiry_channel as channel  # noqa: E402
 from jarvis_night_triage import find_unreplied, parse_yoritoori_text  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
+
+# 自分の見分けは見本の設定（架空の値）で動かす。本物の設定は読まない
+_CHANNEL_CONFIG = mock.patch.object(channel, "_config_cache", channel.load_config(REPO / channel.CONFIG_EXAMPLE))
+setUpModule = _CHANNEL_CONFIG.start
+tearDownModule = _CHANNEL_CONFIG.stop
 
 
 def _md(now: datetime) -> str:
@@ -160,7 +166,7 @@ class ItemTests(unittest.TestCase):
 
     def test_double_entry_collapsed(self):
         """同日時・同本文で「自分から送信」と誤ラベルの「相手から返信」が並ぶ分は1行。"""
-        body = "ミニテック 林 様\nお世話になっております。松野です。\n共用部アンペア変更の立ち会い完了のご連絡です。\n"
+        body = "例示設備 担当 様\nお世話になっております。見本です。\n共用部アンペア変更の立ち会い完了のご連絡です。\n"
         md = (
             "### 2026/10/11 07:58｜ミニテック｜自分から送信｜アンペア変更\n\n**件名**: アンペア変更\n" + body + "\n---\n\n"
             "### 2026/10/11 07:58｜ミニテック｜相手から返信｜アンペア変更\n\n**件名**: アンペア変更\n" + body + "\n---\n"

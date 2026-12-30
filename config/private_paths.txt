@@ -131,3 +131,6 @@ config/kurashift_tax_year_metrics.yaml
 
 # 個人間のメールの記録（アイテム771。中身は非公開リポの同じ相対パス。2026-12-30）
 dx_kyouyuu/06_projects/神・大家さん倶楽部_AI活用推進/運営担当とのやりとり.md
+
+# 問合せの経路仕分け・自分発信の見分けの実値（自分のアドレスと名乗り・相手の名前・運営のドメイン。見本 config/re_inquiry_channel.example.yaml は公開。2026-12-30）
+config/re_inquiry_channel.private.yaml
