@@ -5,6 +5,13 @@
 ------------
 Zaim（家計簿）の画面を開いて口座の残高とその週の収支を読み、2つの表に入れる。Zaim 側は書き換えない。
   - liquidity_snapshots: 銀行／現金／電子マネーの残高（口座×日付で1行。同じ日の再実行は上書き）
+    新しい列（liquidity_accounts.watch_id・liquidity_snapshots.source_fetched_at。アイテム827 段5）が DB にある時は、
+    同じログインのまま Zaim の連携設定ページ（online_accounts）も1枚読み（読むだけ）、各口座の「最終更新」を
+    「取れた時刻」として残す。as_of はその日付（JST）。連携が止まっていれば時刻が進まず、新しい日付の行は増えない。
+    書き方: 取れた時刻が前回より新しい→書く／前回と同じ→書かない（unchanged_source）／時刻が分からず残高が前回と同じ→
+    書かない（unchanged_value）、違う→実行日・時刻なしで書く／その口座が更新中→その回は書かない（skipped_processing）／
+    同じ日にもっと新しい時刻の行がある→上書きしない（newer_exists）。過去の行は書き換えない。
+    新しい列が無い間は、従来どおり実行日で書く（読む側も liquidity_latest が無ければ従来の読み方）。
   - cashflow_week_summaries: その週（月曜はじまり）の収入・支出・クレジット支出（週で1行。再実行は上書き）
 どの口座を拾うかは Supabase の liquidity_accounts（id・name・kind・zaim_match）で決める。
 
@@ -50,9 +57,10 @@ import json
 import re
 import sys
 from dataclasses import asdict, dataclass, fields
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "215_kamiooya" / "C1_cursor" / "finance" / "zaim_budget_sync"))
@@ -64,6 +72,11 @@ SECRET_KEYS = ("JARVIS_SUPABASE_URL", "JARVIS_SUPABASE_SERVICE_ROLE_KEY")
 LOGIN_KEYS = ("ZAIM_LOGIN_EMAIL", "ZAIM_PASSWORD")
 BALANCE_KINDS = ("bank", "cash", "emoney")
 ACCOUNT_PAGES = ("https://zaim.net/home", "https://zaim.net/accounts")
+ONLINE_URL = "https://zaim.net/online_accounts"  # 連携設定ページ。各口座の「最終更新」を読む（読むだけ）
+JST = ZoneInfo("Asia/Tokyo")
+BASE_ACCOUNT_COLUMNS = "id, name, kind, zaim_match, active, sort_order"
+SOURCE_ACCOUNT_COLUMNS = "watch_id, stale_after_hours, count_in_assets"  # 段5 の migration で足す列
+DEFAULT_STALE_AFTER_HOURS = 72
 
 
 class ConfigError(ValueError):
@@ -137,15 +150,22 @@ def load_accounts_file(path: str) -> list[dict[str, Any]]:
 
 
 def load_accounts_db(sb: Any) -> list[dict[str, Any]]:
-    return (
-        sb.table("liquidity_accounts")
-        .select("id, name, kind, zaim_match, active, sort_order")
-        .eq("active", True)
-        .order("sort_order")
-        .execute()
-        .data
-        or []
-    )
+    """liquidity_accounts。段5 の新しい列がまだ無い（migration 適用前）時は、従来の列だけで読む。"""
+
+    def read(columns: str) -> list[dict[str, Any]]:
+        return (
+            sb.table("liquidity_accounts").select(columns).eq("active", True).order("sort_order").execute().data or []
+        )
+
+    try:
+        return read(f"{BASE_ACCOUNT_COLUMNS}, {SOURCE_ACCOUNT_COLUMNS}")
+    except Exception:
+        return read(BASE_ACCOUNT_COLUMNS)
+
+
+def has_source_columns(liq_rows: list[dict[str, Any]]) -> bool:
+    """新しい列（watch_id など）が DB から返ってきたか。返らなければ従来の書き方。"""
+    return bool(liq_rows) and all("watch_id" in r for r in liq_rows)
 
 
 YEN_INLINE = re.compile(
@@ -265,11 +285,17 @@ def load_screen_json(path: str) -> dict[str, Any]:
         or not isinstance(data.get("cashflow", ""), str)
     ):
         raise ConfigError('--screen-json は {"pages": [文字, …], "cashflow": 文字} の形にしてください')
-    return {"pages": data["pages"], "cashflow": data.get("cashflow", "")}
+    out = {"pages": data["pages"], "cashflow": data.get("cashflow", "")}
+    if isinstance(data.get("online_html"), str):
+        out["online_html"] = data["online_html"]  # 連携設定ページの写し（任意。最終更新の試し用）
+    return out
 
 
-def fetch_screens(settings: Settings, day: date, *, headless: bool) -> dict[str, Any]:
-    """Zaim を1セッションで開き、口座の頁と週の一覧の文字を持ち帰る。押す操作はログインだけ。"""
+def fetch_screens(settings: Settings, day: date, *, headless: bool, want_online: bool = False) -> dict[str, Any]:
+    """Zaim を1セッションで開き、口座の頁と週の一覧の文字を持ち帰る。押す操作はログインだけ。
+
+    want_online なら、連携設定ページ（online_accounts）の HTML も持ち帰る（各口座の最終更新を読むため。読むだけ）。
+    取れなければ空文字（その口座の時刻は「不明」になる）。"""
     import zaim_budget_apply as zaim
     from playwright.sync_api import sync_playwright
 
@@ -296,6 +322,15 @@ def fetch_screens(settings: Settings, day: date, *, headless: bool) -> dict[str,
             page.wait_for_timeout(settings.accounts_wait_ms)
             texts.append(page.inner_text("body") or "")
 
+        online_html = ""
+        if want_online:
+            try:
+                page.goto(ONLINE_URL, wait_until="domcontentloaded", timeout=settings.page_timeout_ms)
+                page.wait_for_timeout(settings.accounts_wait_ms)
+                online_html = page.content() or ""
+            except Exception:
+                online_html = ""
+
         # 期間一覧（週）
         list_urls = [
             f"https://zaim.net/list?start_date={ws.isoformat()}&end_date={we.isoformat()}",
@@ -316,7 +351,10 @@ def fetch_screens(settings: Settings, day: date, *, headless: bool) -> dict[str,
         zaim.save_storage_state(ctx)
         if browser:
             browser.close()
-    return {"pages": texts, "cashflow": cashflow_text}
+    out: dict[str, Any] = {"pages": texts, "cashflow": cashflow_text}
+    if want_online:
+        out["online_html"] = online_html
+    return out
 
 
 def parse_accounts(pages: list[str]) -> list[dict[str, Any]]:
@@ -360,6 +398,193 @@ def parse_cashflow(cashflow_text: str, day: date) -> dict[str, Any]:
         "note": "; ".join(note_parts),
         "source": "zaim",
     }
+
+
+# ---------------------------------------------------------------- 取れた時刻（段5）
+
+
+def _now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _parse_time(raw: Any) -> datetime | None:
+    """ISO の時刻 → 時刻つきの datetime。読めなければ None。時刻帯が無ければ JST とみなす。"""
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("+0900", "+09:00").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=JST)
+
+
+def watch_accounts() -> dict[str, dict[str, Any]]:
+    """監視名簿（YAML＋非公開の上書き）の口座 id → 行。読めなければ空（その口座の時刻は不明になる）。"""
+    try:
+        import jarvis_zaim_bank_sync_check as bsc
+
+        return {str(a.get("id")): a for a in (bsc.load_cfg().get("accounts") or []) if a.get("id")}
+    except Exception as exc:
+        print(f"# WARN liquidity: 監視名簿を読めない（{type(exc).__name__}）→ 取れた時刻は不明として扱う", file=sys.stderr)
+        return {}
+
+
+def _needles(acc: dict[str, Any]) -> list[str]:
+    n = acc.get("online_match") or acc.get("match") or []
+    return [n] if isinstance(n, str) else [x for x in n if x]
+
+
+def source_times(
+    liq_rows: list[dict[str, Any]], online_html: str, watch: dict[str, dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """口座 id → {"fetched": 取れた時刻 or None, "processing": 更新中か, "why": 不明の理由の語}。
+
+    watch_id → 名簿の照合語 → 連携設定ページの行（ちょうど1行）の「最終更新」。
+    watch_id が無い・名簿に無い・行が決まらない・ページが読めない時は不明（None）。口座名は返さない。
+    """
+    import jarvis_zaim_online_accounts as zonline
+
+    rows = zonline.parse_online_accounts_html(online_html) if online_html else []
+    out: dict[str, dict[str, Any]] = {}
+    for liq in liq_rows:
+        info: dict[str, Any] = {"fetched": None, "processing": False, "why": "no_watch_id"}
+        wid = str(liq.get("watch_id") or "").strip()
+        if wid:
+            needles = _needles(watch.get(wid) or {})
+            if not rows:
+                info["why"] = "no_online_page"
+            elif not needles:
+                info["why"] = "not_in_watch"
+            else:
+                hits = zonline.match_online_rows(needles, rows)
+                if len(hits) != 1:
+                    info["why"] = "no_row" if not hits else "shared_row"
+                else:
+                    info["processing"] = bool(hits[0].get("processing"))
+                    info["fetched"] = _parse_time(hits[0].get("last_updated"))
+                    info["why"] = "ok" if info["fetched"] else "no_time"
+        out[str(liq["id"])] = info
+    return out
+
+
+def decide_write(
+    *,
+    balance: int,
+    fetched: datetime | None,
+    processing: bool,
+    prev: dict[str, Any] | None,
+    same_day: dict[str, Any] | None,
+    today: date,
+) -> dict[str, Any]:
+    """書くか・書かないかを決める（純粋関数）。
+
+    prev … その口座の直近の行 {"as_of", "balance_jpy", "source_fetched_at"(datetime or None)}。無ければ None。
+    same_day … 書こうとする日付と同じ日の行（同じ形）。無ければ None。
+    返り値: {"action": "write"|"skip", "write": 理由の語, "as_of": 書く日付（write の時）}
+    """
+    if processing:
+        return {"action": "skip", "write": "skipped_processing"}
+    if fetched is not None:
+        day = fetched.astimezone(JST).date()
+        for row in (same_day, prev):
+            seen = row.get("source_fetched_at") if row else None
+            if seen is not None and seen >= fetched:
+                return {"action": "skip", "write": "unchanged_source" if seen == fetched else "newer_exists"}
+        if prev and prev.get("source_fetched_at") is None and str(prev.get("as_of")) > day.isoformat() \
+                and prev.get("balance_jpy") == balance:
+            # 時刻の無い古い行の日付のほうが新しく、残高も同じ（移行の途中）。同じ値で新しい行は足さない
+            return {"action": "skip", "write": "unchanged_value"}
+        return {"action": "write", "write": "written_source", "as_of": day.isoformat()}
+    if same_day and same_day.get("source_fetched_at") is not None:
+        return {"action": "skip", "write": "newer_exists"}  # 時刻つきの行を、時刻不明の値で上書きしない
+    if prev and prev.get("balance_jpy") == balance:
+        return {"action": "skip", "write": "unchanged_value"}
+    return {"action": "write", "write": "written_unknown_time", "as_of": today.isoformat()}
+
+
+def _snap_row(raw: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "as_of": raw.get("as_of"),
+        "balance_jpy": int(float(raw["balance_jpy"])) if raw.get("balance_jpy") is not None else None,
+        "source": raw.get("source") or "zaim",
+        "source_fetched_at": _parse_time(raw.get("source_fetched_at")),
+    }
+
+
+def read_snapshots(sb: Any, account_id: str, day: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """(その口座の直近の行, 指定の日の行)。無ければ None。"""
+    cols = "as_of, balance_jpy, source, source_fetched_at"
+    latest = (
+        sb.table("liquidity_snapshots").select(cols).eq("account_id", account_id)
+        .order("as_of", desc=True).limit(1).execute().data or []
+    )
+    prev = _snap_row(latest[0]) if latest else None
+    if prev is None or prev["as_of"] == day:
+        return prev, prev if prev and prev["as_of"] == day else None
+    same = (
+        sb.table("liquidity_snapshots").select(cols).eq("account_id", account_id).eq("as_of", day).limit(1).execute().data
+        or []
+    )
+    return prev, (_snap_row(same[0]) if same else None)
+
+
+def write_liquidity_with_source(
+    sb: Any,
+    hits: list[dict[str, Any]],
+    today: date,
+    times: dict[str, dict[str, Any]],
+    *,
+    readbacks: dict | None = None,
+) -> tuple[int, dict[str, dict[str, Any]]]:
+    """取れた時刻つきで書く。(書いた件数, 口座 id → {"write": 語, "source_fetched_at": 時刻 or None})。"""
+    from jarvis_asset_618_readback import verify_snapshot
+
+    done: dict[str, dict[str, Any]] = {}
+    n = 0
+    for h in hits:
+        aid = h["account_id"]
+        t = times.get(aid) or {"fetched": None, "processing": False}
+        fetched = t.get("fetched")
+        day = (fetched.astimezone(JST).date() if fetched else today).isoformat()
+        prev, same = read_snapshots(sb, aid, day)
+        verdict = decide_write(
+            balance=h["balance_jpy"], fetched=fetched, processing=bool(t.get("processing")),
+            prev=prev, same_day=same, today=today,
+        )
+        stamp = fetched.astimezone(JST).isoformat(timespec="seconds") if fetched else None
+        done[aid] = {"write": verdict["write"], "source_fetched_at": stamp}
+        if verdict["action"] == "write":
+            row = {"account_id": aid, "as_of": verdict["as_of"], "balance_jpy": h["balance_jpy"], "source": "zaim",
+                   "note": f"Zaim {h['zaim_name']}"}
+            if stamp:
+                row["source_fetched_at"] = stamp
+            sb.table("liquidity_snapshots").upsert(row, on_conflict="account_id,as_of").execute()
+            check = verify_snapshot(sb, "liquidity_snapshots", row, source_as_of=day if stamp else None)
+            n += 1
+        elif prev is not None:
+            # 書かなかった口座は、前回の行を読み戻して「保存済み」と報告する（未取得とは別）
+            keep = {"account_id": aid, "as_of": prev["as_of"], "balance_jpy": prev["balance_jpy"], "source": prev["source"]}
+            check = verify_snapshot(sb, "liquidity_snapshots", keep)
+        else:
+            check = {"status": "not_collected"}
+        if readbacks is not None:
+            readbacks[aid] = {**check, "write": verdict["write"]}
+    return n, done
+
+
+def summarize_times(
+    hits: list[dict[str, Any]], liq_rows: list[dict[str, Any]], times: dict[str, dict[str, Any]], now: datetime
+) -> dict[str, int]:
+    """時刻が不明な口座の数と、取れた時刻が stale_after_hours より古い口座の数（口座名は出さない）。"""
+    hours = {str(r["id"]): int(r.get("stale_after_hours") or DEFAULT_STALE_AFTER_HOURS) for r in liq_rows}
+    unknown = stale = 0
+    for h in hits:
+        fetched = (times.get(h["account_id"]) or {}).get("fetched")
+        if fetched is None:
+            unknown += 1
+        elif now - fetched > timedelta(hours=hours.get(h["account_id"], DEFAULT_STALE_AFTER_HOURS)):
+            stale += 1
+    return {"stale_n": stale, "unknown_time_n": unknown}
 
 
 def upsert_liquidity(sb: Any, hits: list[dict[str, Any]], as_of: str, *, readbacks: dict | None = None) -> int:
@@ -427,6 +652,8 @@ def main(argv: list[str] | None = None) -> int:
             liq_rows = load_accounts_file(accounts_file) if accounts_file else []
             if not liq_rows:
                 print("# dry-run: 口座の YAML が無いので照合はしない（--accounts-file）", file=sys.stderr)
+        # 新しい列が DB にある時だけ、取れた時刻つきの書き方にする（無ければ従来どおり）
+        with_source = has_source_columns(liq_rows)
     except ConfigError as exc:
         return fail(str(exc), as_json=args.json)
 
@@ -435,7 +662,8 @@ def main(argv: list[str] | None = None) -> int:
         # （混ざると週次の親が読めず、保存確認が毎回エラーになる）
         with contextlib.redirect_stdout(sys.stderr):
             if screens is None:
-                screens = fetch_screens(settings, day, headless=not args.headed)
+                extra = {"want_online": True} if with_source else {}  # 新しい列が無い間は、従来どおり連携設定ページを読まない
+                screens = fetch_screens(settings, day, headless=not args.headed, **extra)
             zaim_accounts = parse_accounts(screens["pages"])
             cashflow = parse_cashflow(screens["cashflow"], day)
     except Exception as exc:
@@ -452,6 +680,13 @@ def main(argv: list[str] | None = None) -> int:
     # カードは残高0でもヒットしなければスキップ（支出は cashflow 側）
     bank_hits = [h for h in hits if h["kind"] in BALANCE_KINDS]
 
+    times: dict[str, dict[str, Any]] = {}
+    if with_source:
+        times = source_times(liq_rows, screens.get("online_html", ""), watch_accounts())
+        for h in bank_hits:
+            t = times.get(h["account_id"]) or {}
+            h["source_fetched_at"] = t["fetched"].astimezone(JST).isoformat(timespec="seconds") if t.get("fetched") else None
+
     out = {
         "status": "ok",
         "as_of": as_of,
@@ -462,10 +697,18 @@ def main(argv: list[str] | None = None) -> int:
         "cashflow": cashflow,
         "dry_run": args.dry_run,
     }
+    if with_source:
+        out["source_time_columns"] = True
+        out.update(summarize_times(bank_hits, liq_rows, times, _now_utc()))
 
     if not args.dry_run and sb is not None:
         readbacks: dict = {r["id"]: {"status": "not_collected"} for r in liq_rows if r.get("kind") in BALANCE_KINDS}
-        n = upsert_liquidity(sb, bank_hits, as_of, readbacks=readbacks)
+        if with_source:
+            n, written = write_liquidity_with_source(sb, bank_hits, day, times, readbacks=readbacks)
+            for h in bank_hits:
+                h["write"] = written[h["account_id"]]["write"]
+        else:
+            n = upsert_liquidity(sb, bank_hits, as_of, readbacks=readbacks)
         out["numeric_readbacks"] = readbacks
         upsert_cashflow(sb, cashflow)
         out["upserted_balances"] = n

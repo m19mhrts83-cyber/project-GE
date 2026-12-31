@@ -29,6 +29,7 @@ FlowForge（保存確認済み）: https://flowforge-259747770348.asia-northeast
 ## 3. アウトプットと保存先
 
 - 数値: 財務用Supabase `portfolio_snapshots` / `liquidity_snapshots`。口座×日付で保存。同日再取得は更新。画像なしでも数値記録の成功を判定する。
+- 残高の「取れた時刻」（アイテム827 段5・2026-12-31〜）: `liquidity_snapshots.source_fetched_at`＝銀行から取れた時刻（Zaim の連携設定ページの最終更新）。無い行（過去の行）は時刻不明のまま書き換えない。書く側 `jarvis_liquidity_weekly.py` は取れた時刻が前回より新しい時だけ、その日付（JST）で書く。同じ時刻・時刻不明で同じ残高・更新中の口座は書かず、結果に `unchanged_source`／`unchanged_value`／`skipped_processing`／`newer_exists` を出して前回の行を読み戻す（未取得とは別）。読む側は view `liquidity_latest`（口座ごとの最新1行＋ freshness ＝ none／unknown／stale／fresh・`count_in_assets`）を読み、「◯/◯ 時点」を必ず出す。合計は `count_in_assets=true` だけ、「うち古い・時刻不明 N 口座」「未決 N 口座（合計の外）」を添える。新しい列と view が DB に無い間は、書く側・読む側とも従来どおり動く（migration `20270109_liquidity_source_fetched_at.sql` の適用後に有効。適用は大佐の了承後）。口座の追加（楽天3・SBJ）は非公開の手順（Mac の `~/.jarvis_reports/item822/`）で、読む側の切り替えが入ったあと。
 - 最新画像: 同じSupabaseの非公開Storage `asset-evidence / 618/latest/{owner_uuid}/{scope}/{account_id}/{contract_key}/{view_key}.{a|b}.png`（本番適用済み）。正常参照は1組、更新用の2スロットを交互に使う。メタデータ `asset_evidence_latest`（本番適用済み）に撮影日時・基準日・パス・検証結果を持つ。
 - 社員フォルダ: 仕様・手順・機密を含まない記録のみ。画像や残高明細をGit・Driveへ載せない。
 - 古い画像・転記メモを今回の画面証拠に数えない。更新失敗は前回正常画像と撮影日を維持する。

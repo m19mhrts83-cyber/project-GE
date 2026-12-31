@@ -21,6 +21,7 @@ import {
 } from "@/lib/mqMonthCloseNotice";
 import MqMonthCloseNoticeCard from "@/components/MqMonthCloseNoticeCard";
 import { fmtRatePct, loadLiabilityRates } from "@/lib/liabilityRates";
+import { liquidityStamp, loadLiquidityLatest, summarizeLiquidity, summaryNote } from "@/lib/liquidityLatest";
 import {
   computeNextAction,
   countStalledQueued,
@@ -80,8 +81,7 @@ export default async function HomePage() {
     { data: annualDone },
     { data: planSnaps },
     { data: cashflow },
-    { data: liqSnaps },
-    { data: liqAccounts },
+    liqLatest,
     { data: moneyOps },
     { data: syncMeta },
     { data: queuedJobs },
@@ -139,16 +139,7 @@ export default async function HomePage() {
       )
       .eq("week_start", weekStart)
       .maybeSingle(),
-    supabase
-      .from("liquidity_snapshots")
-      .select("account_id, as_of, balance_jpy, source")
-      .order("as_of", { ascending: false })
-      .limit(80),
-    supabase
-      .from("liquidity_accounts")
-      .select("id, name, kind, sort_order")
-      .eq("active", true)
-      .order("sort_order"),
+    loadLiquidityLatest(supabase),
     supabase
       .from("kurashift_money_ops")
       .select("id, title, kind, amount_jpy, status, from_account, to_account")
@@ -413,34 +404,13 @@ export default async function HomePage() {
       return `${r.name}: ${fmtRatePct(rate?.rate_pct ?? null)}`;
     });
 
-  const liqName = new Map((liqAccounts ?? []).map((a) => [a.id, a.name]));
-  const latestLiq = new Map<
-    string,
-    { as_of: string; balance_jpy: number }
-  >();
-  for (const row of liqSnaps ?? []) {
-    if (!latestLiq.has(row.account_id)) {
-      latestLiq.set(row.account_id, {
-        as_of: row.as_of,
-        balance_jpy: Number(row.balance_jpy),
-      });
-    }
-  }
-  const bankRows = (liqAccounts ?? [])
-    .filter((a) => a.kind === "bank" || a.kind === "cash")
-    .map((a) => ({
-      id: a.id,
-      name: liqName.get(a.id) || a.name,
-      snap: latestLiq.get(a.id),
-    }))
-    .filter((r) => r.snap)
-    .sort(
-      (a, b) => (b.snap?.balance_jpy ?? 0) - (a.snap?.balance_jpy ?? 0)
-    );
-  const bankTotal = bankRows.reduce(
-    (s, r) => s + (r.snap?.balance_jpy ?? 0),
-    0
-  );
+  // 口座ごとの最新1行は view（liquidity_latest）から。view が無い間は従来の読み方（古さ・未決の表示は出ない）
+  const bankRows = liqLatest.rows
+    .filter((a) => (a.kind === "bank" || a.kind === "cash") && a.balance_jpy != null)
+    .sort((a, b) => (b.balance_jpy ?? 0) - (a.balance_jpy ?? 0));
+  const liqSummary = summarizeLiquidity(bankRows);
+  const bankTotal = liqSummary.totalJpy;
+  const bankNote = summaryNote(liqSummary, liqLatest.fromView);
 
   const notice = annualNoticeCopy();
   const showAnnualNotice =
@@ -1055,12 +1025,14 @@ export default async function HomePage() {
             <span className="lvl">銀行・現金</span>
             <strong>{fmtYen(bankTotal)}</strong>
           </header>
-          <p className="meta">Zaim 残高スポット（トップ）</p>
+          <p className="meta">
+            Zaim 残高スポット（トップ）{bankNote ? `・${bankNote}` : ""}
+          </p>
           <ul className="meta" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
             {bankRows.slice(0, 6).map((r) => (
-              <li key={r.id}>
-                {r.name}: {fmtYen(r.snap!.balance_jpy)}
-                <span className="meta"> ({r.snap!.as_of})</span>
+              <li key={r.account_id}>
+                {r.name}: {fmtYen(r.balance_jpy)}
+                <span className="meta"> ({liquidityStamp(r, liqLatest.fromView)})</span>
               </li>
             ))}
             {bankRows.length === 0 ? <li>未取得</li> : null}

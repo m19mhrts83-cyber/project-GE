@@ -1,3 +1,4 @@
+import { liquidityStamp, loadLiquidityLatest, summarizeLiquidity, summaryNote } from "@/lib/liquidityLatest";
 import Shell from "@/components/Shell";
 import MoneyOpStatusActions from "@/components/MoneyOpStatusActions";
 import MoneyOpRailsPanel from "@/components/MoneyOpRailsPanel";
@@ -29,7 +30,7 @@ export default async function MoneyOpsPage({
     data: { user },
   } = await supabase.auth.getUser();
 
-  const [{ data: ops }, { data: liqSnaps }, { data: liqAccounts }, { data: debitMeta }] =
+  const [{ data: ops }, liqLatest, { data: debitMeta }] =
     await Promise.all([
       supabase
         .from("kurashift_money_ops")
@@ -38,15 +39,7 @@ export default async function MoneyOpsPage({
         )
         .order("created_at", { ascending: false })
         .limit(40),
-      supabase
-        .from("liquidity_snapshots")
-        .select("account_id, as_of, balance_jpy")
-        .order("as_of", { ascending: false })
-        .limit(80),
-      supabase
-        .from("liquidity_accounts")
-        .select("id, name, kind")
-        .eq("active", true),
+      loadLiquidityLatest(supabase),
       supabase
         .from("sync_meta")
         .select("value")
@@ -77,40 +70,28 @@ export default async function MoneyOpsPage({
     }
   }
 
-  const accountById = new Map(
-    (liqAccounts ?? []).map((a) => [a.id, { name: a.name, kind: a.kind }])
-  );
-  const latest = new Map<string, { as_of: string; balance_jpy: number }>();
-  for (const row of liqSnaps ?? []) {
-    if (!latest.has(row.account_id)) {
-      latest.set(row.account_id, {
-        as_of: row.as_of,
-        balance_jpy: Number(row.balance_jpy),
-      });
-    }
-  }
+  // 口座ごとの最新1行は view（liquidity_latest）から。view が無い間は従来の読み方
+  const latestById = new Map(liqLatest.rows.map((r) => [r.account_id, r]));
 
   // 引落口座は smbc_kariya 1本（Oliveカード口座などを足し込まない）
-  const smbcSnap = latest.get(SMBC_SETTLEMENT_ACCOUNT_ID);
+  const smbcRow = latestById.get(SMBC_SETTLEMENT_ACCOUNT_ID);
   const smbcBalance =
-    smbcSnap != null && Number.isFinite(smbcSnap.balance_jpy)
-      ? smbcSnap.balance_jpy
+    smbcRow?.balance_jpy != null && Number.isFinite(smbcRow.balance_jpy)
+      ? smbcRow.balance_jpy
       : null;
+  const smbcStamp = smbcRow && smbcBalance != null ? liquidityStamp(smbcRow, liqLatest.fromView) : null;
+  // 古い・時刻不明の残高では「足りる・足りない」を言い切らない
+  const smbcOld = liqLatest.fromView && (smbcRow?.freshness === "stale" || smbcRow?.freshness === "unknown");
 
-  // 銀行＋現金のみ（カード・電子マネーは寄せ対象外）
-  let liquidityTotal = 0;
-  let hasLiquidity = false;
-  for (const [id, snap] of latest) {
-    const meta = accountById.get(id);
-    const kind = meta?.kind || "";
-    if (kind === "bank" || kind === "cash") {
-      liquidityTotal += snap.balance_jpy;
-      hasLiquidity = true;
-    }
-  }
+  // 銀行＋現金のみ（カード・電子マネーは寄せ対象外）。合計は count_in_assets が true の口座だけ
+  const cashRows = liqLatest.rows.filter((r) => r.kind === "bank" || r.kind === "cash");
+  const liqSummary = summarizeLiquidity(cashRows);
+  const liquidityTotal = liqSummary.totalJpy;
+  const hasLiquidity = liqSummary.countedN > 0;
+  const liquidityNote = summaryNote(liqSummary, liqLatest.fromView);
   const fundingGap =
     prefillNeed != null && smbcBalance != null ? Math.max(prefillNeed - smbcBalance, 0) : 0;
-  const moneyGateLabel =
+  const moneyGateLabelBase =
     fundingGap > 0
       ? "要寄せ / 要調達"
       : prefillNeed != null && smbcBalance != null && smbcBalance < prefillNeed * 1.2
@@ -118,6 +99,7 @@ export default async function MoneyOpsPage({
         : prefillNeed != null
           ? "余裕あり"
           : "確認待ち";
+  const moneyGateLabel = smbcOld ? `${moneyGateLabelBase}（残高が古いので参考）` : moneyGateLabelBase;
 
   return (
     <Shell active="/money-ops" email={user?.email ?? null}>
@@ -134,8 +116,10 @@ export default async function MoneyOpsPage({
           <strong>今月のキャッシュゲート: {moneyGateLabel}</strong>
         </header>
         <p className="meta" style={{ marginTop: 6 }}>
-          引落口座 {SMBC_SETTLEMENT_ACCOUNT_LABEL} {fmtYen(smbcBalance)} / 手元流動性{" "}
+          引落口座 {SMBC_SETTLEMENT_ACCOUNT_LABEL} {fmtYen(smbcBalance)}
+          {smbcStamp ? `（${smbcStamp}）` : ""} / 手元流動性{" "}
           {fmtYen(hasLiquidity ? liquidityTotal : null)}
+          {liquidityNote ? `（${liquidityNote}）` : ""}
           {prefillNeed != null ? ` / 今回必要額 ${fmtYen(prefillNeed)}` : ""}
         </p>
         <p className="meta" style={{ marginTop: 6 }}>

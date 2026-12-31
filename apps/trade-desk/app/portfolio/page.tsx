@@ -1,3 +1,4 @@
+import { loadLiquidityLatest, summarizeLiquidity, summaryNote } from "@/lib/liquidityLatest";
 import {Suspense} from "react";
 import Asset618Status from "@/components/Asset618Status";
 import Shell from "@/components/Shell";
@@ -79,8 +80,7 @@ export default async function PortfolioPage() {
     { data: advisorNotes },
     { data: holdingsRows },
     { data: premiumRows },
-    { data: liqAccounts },
-    { data: liqSnaps },
+    liqLatest,
   ] = await Promise.all([
     supabase
       .from("portfolio_accounts")
@@ -110,15 +110,7 @@ export default async function PortfolioPage() {
       .in("subcategory", ["ソニー生命", "アクサ生命", "プルデンシャル生命"])
       .gt("expense_jpy", 0)
       .limit(8000),
-    supabase
-      .from("liquidity_accounts")
-      .select("id, name, kind")
-      .eq("active", true),
-    supabase
-      .from("liquidity_snapshots")
-      .select("account_id, as_of, balance_jpy")
-      .order("as_of", { ascending: false })
-      .limit(80),
+    loadLiquidityLatest(supabase),
   ]);
 
   const latest = new Map<
@@ -309,14 +301,12 @@ export default async function PortfolioPage() {
   }, 0);
   const sbiPnl = (sbiH?.funds || []).reduce((s, f) => s + yen(f.pnl_jpy), 0);
 
-  const latestLiq = new Map<string, number>();
-  for (const row of liqSnaps ?? []) {
-    if (latestLiq.has(row.account_id)) continue;
-    latestLiq.set(row.account_id, Number(row.balance_jpy) || 0);
-  }
-  const cashTotal = (liqAccounts ?? [])
-    .filter((a) => a.kind === "bank" || a.kind === "cash")
-    .reduce((s, a) => s + (latestLiq.get(a.id) ?? 0), 0);
+  // 口座ごとの最新1行は view（liquidity_latest）から。合計は count_in_assets が true の口座だけ
+  const cashSummary = summarizeLiquidity(
+    liqLatest.rows.filter((a) => a.kind === "bank" || a.kind === "cash")
+  );
+  const cashTotal = cashSummary.totalJpy;
+  const cashNote = summaryNote(cashSummary, liqLatest.fromView);
 
   function fundRows(aid: string, funds: HoldingFund[]) {
     return funds.map((f, i) => {
@@ -358,7 +348,7 @@ export default async function PortfolioPage() {
           <strong>家計B/Sから見た回し先の目安</strong>
         </header>
         <p className="meta" style={{ marginTop: 6 }}>
-          現金土台 {fmtYen(cashTotal)}。証券・変額の受け皿 {fmtYen(secCombined)}、
+          現金土台 {fmtYen(cashTotal)}{cashNote ? `（${cashNote}）` : ""}。証券・変額の受け皿 {fmtYen(secCombined)}、
           衛星 {fmtYen(bloomoValue)}、保険貸付 {fmtYen(loanTotal)}。
         </p>
         <ul className="meta" style={{ marginTop: 8 }}>
@@ -792,7 +782,7 @@ export default async function PortfolioPage() {
         </p>
         <p>
           <strong>2. 現金と契約者貸付で今やること</strong>
-          …銀行＋財布は約 {fmtYen(cashTotal)}
+          …銀行＋財布は約 {fmtYen(cashTotal)}{cashNote ? `（${cashNote}）` : ""}
           。ソニー貸付は {fmtYen(sonyLoan)}・年2.50%・任意返済で、定額引き落としはありません。変額口座の期待リターンが金利を上回る前提なら、
           <strong>現金を空にして全額返済する必要はない</strong>
           。余った現金の使い道は①生活防衛＋物件バッファ → ②次の物件を買う金額はキープ →
