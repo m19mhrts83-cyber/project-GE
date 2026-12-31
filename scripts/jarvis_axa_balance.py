@@ -20,6 +20,10 @@ from pathlib import Path
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jarvis_axa_credentials import REASON as VAULT_REASON  # noqa: E402
+from jarvis_axa_credentials import VaultReadFailed, read_axa_credentials  # noqa: E402
+
 LOGIN_URL = "https://myweb.axa.co.jp/login"
 ACCOUNT_VALUE_URL = "https://myweb.axa.co.jp/fund-allocation/account-value"
 FUND_ALLOC_URL = "https://myweb.axa.co.jp/fund-allocation"
@@ -468,12 +472,29 @@ def _gmail_otp_simple(
     return None
 
 
-def fetch_axa_balance(*, headless: bool, timeout_ms: int, save_debug: bool) -> AxaResult:
-    user = (os.environ.get("AXA_MYAXA_ID") or "").strip()
-    password = (os.environ.get("AXA_MYAXA_PASSWORD") or "").strip()
-    if not user or not password:
-        raise RuntimeError("AXA_MYAXA_ID / AXA_MYAXA_PASSWORD が未設定です")
+def _redact(text: str, secrets: tuple[str, ...]) -> str:
+    for sec in secrets:
+        if sec:
+            text = text.replace(sec, "***")
+    return text
 
+
+def fetch_axa_balance(*, headless: bool, timeout_ms: int, save_debug: bool) -> AxaResult:
+    # 1Password「エージェント」保管庫から読む。読めなければ VaultReadFailed（.env へは戻さない）
+    user, password = read_axa_credentials()
+    try:
+        return _fetch_axa_balance(
+            user, password, headless=headless, timeout_ms=timeout_ms, save_debug=save_debug
+        )
+    except Exception as exc:
+        # Playwright の呼び出しログ等に入力値が混ざっても、例外の文面には出さない
+        msg = _redact(str(exc), (user, password))
+        raise RuntimeError(msg) from None
+
+
+def _fetch_axa_balance(
+    user: str, password: str, *, headless: bool, timeout_ms: int, save_debug: bool
+) -> AxaResult:
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=headless,
@@ -604,6 +625,12 @@ def main() -> int:
             timeout_ms=args.timeout_ms,
             save_debug=args.save_debug,
         )
+    except VaultReadFailed:
+        # 親（portfolio_weekly）は stdout の JSON の reason を失敗理由として拾う
+        print(f"取得失敗: {VAULT_REASON}", file=sys.stderr)
+        if args.json:
+            print(json.dumps({"status": "error", "reason": VAULT_REASON}, ensure_ascii=False))
+        return 1
     except Exception as exc:
         print(f"取得失敗: {exc}", file=sys.stderr)
         return 1
