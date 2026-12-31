@@ -714,7 +714,7 @@ def run_phase_b_hook(item: dict[str, Any], *, dry_run: bool, path: str) -> str:
             "【相談】317 コメント起動｜Mac復帰待ち／Cloud枠なし\n"
             f"- task: {item.get('task_title') or tid}\n"
             f"- comment: {(comment or '')[:80]}\n"
-            "次: Jarvisに依頼\n担当メモ: 枠回復または Mac 復帰後に --phase-b",
+            "次: 大佐に依頼\n担当メモ: 枠回復または Mac 復帰後に --phase-b",
             dry_run=False,
         )
         _todoist_phase_b_comment(
@@ -834,7 +834,7 @@ def build_report(
         if groups_n > 5:
             lines += ["", f"他{groups_n - 5}項目はTodoistで確認"]
         if must:
-            lines += ["", "次: 判断待ちはJarvisに一声（当面は人が橋）"]
+            lines += ["", "次: 判断待ちは大佐に一声（当面は人が橋）"]
 
     if phase_b:
         lines += ["", "対応済み（自動）"]

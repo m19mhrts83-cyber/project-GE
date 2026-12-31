@@ -244,7 +244,7 @@ def ensure_consult_handoff_footer(body: str) -> str:
     stub = (
         "\n\n次: 人判断のみ\n"
         "\n担当メモ: （Grok未記入・Jarvisが補完）了承後に担当を決めて一声\n"
-        "\n橋渡し: 松野が了承したら Grok／Jarvis へ一声（当面は人が橋）"
+        "\n橋渡し: 松野が了承したら Grok／大佐 へ一声（当面は人が橋）"
     )
     return normalize_consult_handoff_spacing(text + stub)
 
