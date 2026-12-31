@@ -423,6 +423,9 @@ class SendTest(Case):
         found = {
             "件名も宛先も違う": ("sent", {"Subject": "全く別の件名", "To": "someone@example.net", "In-Reply-To": ORIGINAL}, {}),
             "In-Reply-To が2つ": ("maybe", {"In-Reply-To": f"{ORIGINAL} <b@example.com>"}, {}),
+            "In-Reply-To にコメントがくっつく": ("maybe", {"Subject": "別", "To": "someone@example.net", "In-Reply-To": f"{ORIGINAL}(comment)"}, {}),
+            "In-Reply-To に空白なしで並ぶ": ("maybe", {"Subject": "別", "To": "someone@example.net", "In-Reply-To": f"<b@example.com>{ORIGINAL}<c@example.com>"}, {}),
+            "In-Reply-To が id の形でなく、References に元がある": ("maybe", {"Subject": "別", "To": "someone@example.net", "In-Reply-To": "your message", "References": f"<b@example.com>{ORIGINAL}"}, {}),
             "References だけ・元が末尾": ("maybe", {"Subject": "別", "To": "someone@example.net", "References": f"<a@example.com> {ORIGINAL}"}, {}),
             "References だけ・元の後に別のメール": ("maybe", {"Subject": "別", "To": "someone@example.net", "References": f"{ORIGINAL} <b@example.com>"}, {}),
             "見出しなし・同じスレッド": ("maybe", {"Subject": "別", "To": "someone@example.net"}, {"thread": "t1"}),

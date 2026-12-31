@@ -54,7 +54,8 @@ before(async () => {
   await db.exec(mig('20270110_send_approvals_versions.sql'));
   await db.exec(mig('20270111_send_rights.sql'));
   await db.exec(mig('20270112_send_right_release.sql'));
-  for (let i = 0; i < 2; i++) await db.exec(mig('20270113_send_right_wait.sql'));
+  await db.exec(mig('20270113_send_right_wait.sql'));
+  for (let i = 0; i < 2; i++) await db.exec(mig('20270114_send_right_resolve_atomic.sql'));
 });
 
 test('直接の道: 1回だけ取れる。別の行（同じ元メール）からも、送った後も取れない', async () => {

@@ -426,16 +426,18 @@ def sent_elsewhere(row: Mapping[str, Any], since: datetime, box_of: Boxes) -> di
             h = x["h"]
             if "SENT" not in x["labels"] or x["at"] < start * 1000 or (irt and h.get("message-id", "").strip() == irt):
                 continue
-            answers = h.get("in-reply-to", "").split()
-            if irt and answers == [irt]:
+            header = h.get("in-reply-to", "")
+            if irt and header.split() == [irt]:
                 return {"elsewhere": "sent", "account": account, "other_gmail_message_id": gid}  # 件名や宛先を変えていても、同じメールへの返信
-            if answers and irt not in answers:
+            # コメント付きや、id が空白なしで並ぶ形もある。元の id が少しでも入っていれば、別のメールとは決めない
+            mixed = bool(irt) and irt in "".join(header.split())
+            if not mixed and re.search(r"<[^<>]+>", header):
                 continue  # 別のメールへの返信
             # 返信先の見出しが無い物（デスクの直接の送信など）は、スレッドか、件名と相手で見る。
             # References は前のメールも全部含む。そこに元のメールがあっても、別のメールへの返信かもしれない
-            listed = irt and irt in re.findall(r"<[^<>\s]+>", h.get("references", ""))
+            listed = bool(irt) and irt in "".join(h.get("references", "").split())
             same = " ".join(h.get("subject", "").split()).lower() == subject and people & set(addresses([h.get("to", ""), h.get("cc", "")]))
-            if answers or listed or x["threadId"] in threads or same:
+            if mixed or listed or x["threadId"] in threads or same:
                 maybe = maybe or {"elsewhere": "maybe", "account": account, "other_gmail_message_id": gid}
     return maybe
 
