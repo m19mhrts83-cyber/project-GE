@@ -84,6 +84,15 @@ test('案件の鍵が無い行は、これまでどおり何件でも並べら�
 
 const clean = async () => { await db.exec('truncate public.send_approvals, public.owner_decisions'); };
 
+test('印: Python 側（scripts/tests/test_send_approval_mail.py）と同じ値になる', async () => {
+  await clean();
+  const f = JSON.parse(readFileSync(new URL('./fixtures/sendApprovalHash.json', import.meta.url), 'utf8'));
+  const [r] = await svc(`insert into public.send_approvals (id, requested_by, channel, title, destination, body, expires_at, case_key, mail)
+    values ($1, '001', 'mail', $2, 'x', $3, now() + interval '1 hour', $4, $5) returning content_hash, destination`,
+    [f.row.id, f.row.title, f.row.body, f.row.case_key, JSON.stringify(f.row.mail)]);
+  assert.deepEqual([r.content_hash, r.destination], [f.hash, f.row.destination]);
+});
+
 test('版: 新しい版を作ると前の待ちは押せない。最新だけ押せる', async () => {
   await clean();
   const a = await create(rid(1));

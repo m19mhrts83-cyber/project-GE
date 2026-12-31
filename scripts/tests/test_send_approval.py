@@ -48,6 +48,12 @@ class FakeStore:
     def expire_waiting(self, now_iso):
         return 0
 
+    def stop_stuck(self, before_iso):
+        return 0
+
+    def recent_stuck(self, after_iso):
+        return []
+
 
 def run(argv, store):
     o, e = io.StringIO(), io.StringIO()

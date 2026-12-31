@@ -13,6 +13,8 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { createGmailDraftViaEnv, sendGmailViaEnv } from "@/lib/gmail/sendFromEnv";
 import { DEFAULT_SENDER, normalizeSender } from "@/lib/gmail/senderAccounts";
+import type { SendEvidence } from "@/lib/sendApproval";
+import { readSentEvidence, releaseForDirectSend } from "@/lib/sendApprovalMail";
 import { mailboxAccount, threadIdForSend } from "@/lib/mailbox";
 import { downloadMaterialFiles } from "@/lib/materialFiles";
 import type { MailAttachment, MaterialSource } from "@/lib/materialFileSearch";
@@ -703,14 +705,16 @@ export async function applyMailActionSlack(
     chatworkRoomId?: string;
     /** 原文の全文を同じスレッドに分けて出してある（返信画面の表示上限を当てない） */
     fullTextShown?: boolean;
+    /** 送信の承認の道で送り終わった物（アイテム835）。ここでは送らず、送信済みの片付けだけする */
+    alreadySent?: SendEvidence;
   },
 ): Promise<MaApplyResult> {
   const row = await fetchMailActionTriage(id);
   if (!row) {
     return { ok: false, message: "対象のメール要対応が見つかりません" };
   }
-  if (!mailDecisionAllowed(row)) return { ok: false, message: "原文未確認。再取得するまで判断できません。" };
-  if (action === "reply" && !opts?.fullTextShown && !canReplyWithFullText(row)) return { ok: false, message: "原文が返信画面の全文表示上限を超えています。途中までの表示では送信できません。" };
+  if (!opts?.alreadySent && !mailDecisionAllowed(row)) return { ok: false, message: "原文未確認。再取得するまで判断できません。" };
+  if (action === "reply" && !opts?.alreadySent && !opts?.fullTextShown && !canReplyWithFullText(row)) return { ok: false, message: "原文が返信画面の全文表示上限を超えています。途中までの表示では送信できません。" };
   const st = String(row.status || "pending");
   if (st === "sent") {
     return { ok: false, message: "すでに送信済みです" };
@@ -1033,7 +1037,7 @@ export async function applyMailActionSlack(
   if (!to) {
     return { ok: false, message: "宛先がありません。宛先欄に入力してください" };
   }
-  if (!EMAIL_RE.test(to)) {
+  if (!opts?.alreadySent && !EMAIL_RE.test(to)) {
     return { ok: false, message: `宛先の形式が正しくありません: ${to}` };
   }
   let subject = String(row.subject || "").trim() || "（件名なし）";
@@ -1053,16 +1057,26 @@ export async function applyMailActionSlack(
     }
   }
 
+  if (!opts?.alreadySent) {
+    const stop = await releaseForDirectSend(sb, id);
+    if (stop) return { ok: false, message: stop };
+  }
+
   try {
-    const sent = await sendGmailViaEnv({
-      to,
-      subject,
-      body,
-      attachments,
-      // threadId は受信したメールボックスのものなので、送信元を変えたら付けない
-      threadId: threadIdForSend(row, account),
-      account,
-    });
+    const done = opts?.alreadySent;
+    const sent = done
+      ? { id: done.gmail_message_id, threadId: done.gmail_thread_id, from: done.from || "", account: done.account }
+      : await sendGmailViaEnv({
+          to,
+          subject,
+          body,
+          attachments,
+          // threadId は受信したメールボックスのものなので、送信元を変えたら付けない
+          threadId: threadIdForSend(row, account),
+          account,
+        });
+    // 送信済みを読み戻した証拠。承認の台帳の evidence と同じ形
+    payload.send_evidence = done || (await readSentEvidence(sent, to, source));
     payload.sent_at = now;
     payload.gmail_sent_id = sent.id;
     payload.gmail_sent_thread_id = sent.threadId || row.gmail_thread_id;

@@ -1,0 +1,466 @@
+"""送信の承認のメール（アイテム835）: 版・機械欄・1回だけ送る・unknown で止まる・読み戻し。架空の値だけ、外へは繋がない。"""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import sys
+import tempfile
+import unittest
+import urllib.error
+from contextlib import redirect_stderr, redirect_stdout
+from email import message_from_bytes, policy
+from pathlib import Path
+from unittest.mock import patch
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "scripts"))
+
+import send_approval as sa  # noqa: E402
+import send_approval_mail as sam  # noqa: E402
+
+ENV = {"SEND_APPROVAL_ACTION_TOKEN": "sa-key", "MAIL_ACTION_TOKEN": "ma-key"}
+ADDR = {"estate": "estate@example.com", "admin": "admin@example.com", "m19m": "me@example.com"}
+ORIGINAL = "<original@example.com>"
+NOW_MS = 1_900_000_000_000  # 案件の最初の版（2026-12-31）より後
+
+
+class FakeBox(sam.Mailbox):
+    """Gmail の代わり。送った物は messages に入り、読み戻せる。"""
+
+    def __init__(self, account):
+        super().__init__(account, google=object())
+        self.messages: dict[str, dict] = {}
+        self.sends = 0
+        self.fail: Exception | None = None
+        self.lose = False  # 送れたのに返事だけ失う
+        self.unreadable = False
+
+    def put(self, gid, headers, *, thread="t1", labels=("INBOX",), at=NOW_MS, raw=b""):
+        self.messages[gid] = {"id": gid, "threadId": thread, "labels": list(labels), "at": at, "h": {k.lower(): v for k, v in headers.items()}, "raw": raw}
+
+    def get(self, path, **params):
+        if self.unreadable:
+            raise sam.MailUnreadable("読めません")
+        if path == "profile":
+            return {"emailAddress": ADDR[self.account]}
+        if path.startswith("threads/"):
+            tid = path.split("/")[1]
+            return {"messages": [{"id": m["id"], "labelIds": m["labels"]} for m in self.messages.values() if m["threadId"] == tid]}
+        raise AssertionError(path)
+
+    def headers(self, gid):
+        m = self.messages[gid]
+        return {k: m[k] for k in ("id", "threadId", "labels", "at", "h")}
+
+    def search(self, q, limit=20):
+        if self.unreadable:
+            raise sam.MailUnreadable("読めません")
+        hits = []
+        for m in self.messages.values():
+            if "in:sent" in q and "SENT" not in m["labels"]:
+                continue
+            mid = next((w[len("rfc822msgid:"):] for w in q.split() if w.startswith("rfc822msgid:")), None)
+            if mid and m["h"].get("message-id", "").strip("<>") != mid:
+                continue
+            to = next((w[3:] for w in q.split() if w.startswith("to:")), None)
+            if to and to not in m["h"].get("to", ""):
+                continue
+            hits.append(m["id"])
+        return hits
+
+    def raw(self, gid):
+        m = self.messages[gid]
+        return {"id": gid, "threadId": m["threadId"], "internalDate": str(m["at"])}, m["raw"]
+
+    def send(self, raw, thread_id):
+        self.sends += 1
+        if self.fail:
+            raise self.fail
+        gid = f"sent{self.sends}"
+        msg = message_from_bytes(raw, policy=policy.default)
+        # Gmail は Message-ID を付け直す
+        self.put(gid, {**{k: str(v) for k, v in msg.items()}, "Message-ID": f"<{gid}@mail.example>"}, thread=thread_id or "tnew", labels=("SENT",), raw=raw, at=int(sam.time.time() * 1000))
+        if self.lose:
+            raise sam.SendUncertain("返事を受け取れませんでした")
+        return {"id": gid, "threadId": thread_id}
+
+
+class FakeStore:
+    """20270110 のトリガーと同じ動きのうち、道具側の試しに要る分だけ（本物の守りは PGlite のテスト）。"""
+
+    def __init__(self):
+        self.rows: dict[str, dict] = {}
+        self.desk: dict[str, dict] = {}
+
+    def insert(self, row):
+        prev = self.case(row.get("case_key") or "-")
+        if prev and prev[0]["state"] in ("pressed", "sending", "unknown", "sent"):
+            raise sa.SendApprovalError(f"case is {prev[0]['state']}")
+        if prev and prev[0]["state"] == "waiting":
+            self.rows[prev[0]["id"]]["state"] = "superseded"
+        r = {"state": "waiting", "created_at": "2026-12-31T00:00:00.09432+00:00", "version": len(prev) + 1, "supersedes": prev[0]["id"] if prev else None,
+             "pressed_hash": None, "evidence": None, "result_note": None, "case_key": None, "mail": None, **row}
+        r["content_hash"] = sam.content_hash(r)
+        self.rows[row["id"]] = r
+        return {k: r[k] for k in ("id", "version", "supersedes", "content_hash")}
+
+    def press(self, aid):
+        r = self.rows[aid]
+        assert r["state"] == "waiting"
+        r.update(state="pressed", pressed_hash=r["content_hash"])
+
+    def get(self, aid, cols="*"):
+        return json.loads(json.dumps(self.rows[aid]))
+
+    def case(self, key):
+        return sorted((json.loads(json.dumps(r)) for r in self.rows.values() if r.get("case_key") == key), key=lambda r: -r["version"])
+
+    def list(self, states, cols=""):
+        return [{"id": r["id"], "state": r["state"], "trial": (r["mail"] or {}).get("trial")} for r in self.rows.values() if r["state"] in states]
+
+    def move(self, aid, frm, fields, cols=""):
+        r = self.rows[aid]
+        if r["state"] not in frm:
+            return None
+        if fields["state"] == "sent" and r["mail"] and not (fields.get("evidence") or {}).get("gmail_message_id"):
+            raise sa.SendApprovalError("sent mail needs evidence")
+        r.update(fields)
+        return self.get(aid)
+
+    def triage(self, tid):
+        return self.desk.get(tid)
+
+    def set_draft(self, tid, body):
+        self.desk[tid]["draft_text"] = body
+        return True
+
+    def expire_waiting(self, now):
+        return 0
+
+    def stop_stuck(self, before):
+        n = 0
+        for r in self.rows.values():
+            if r["state"] == "sending" and r["mail"] and r["claimed_at"] < before:
+                r.update(state="unknown", result_note=sa.STUCK_NOTE, finished_at=sa.utc_now())
+                n += 1
+        return n
+
+    def recent_stuck(self, after):
+        return [{"id": r["id"], "state": "unknown", "trial": r["mail"]["trial"]} for r in self.rows.values() if r["state"] == "unknown" and r["result_note"] == sa.STUCK_NOTE and r["finished_at"] > after]
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = Path(d.name)
+        self.boxes = {a: FakeBox(a) for a in ADDR}
+        self.store = FakeStore()
+        self.boxes["admin"].put("g1", {"Message-ID": ORIGINAL, "Subject": "試しの件", "From": "相手 <partner@example.net>", "To": ADDR["m19m"]})
+        self.store.desk["triage-1"] = {"id": "triage-1", "status": "pending", "kind": "mail", "channel": "Gmail", "account": "m19m", "gmail_message_id": "g1", "payload": {"mailbox_account": "admin"}}
+        self.closed: list[str] = []
+        p = patch.object(sa, "close_desk", lambda row: self.closed.append(row["id"]) or "片付けた")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def run_cli(self, *argv):
+        o, e = io.StringIO(), io.StringIO()
+        with patch.object(sa, "load_private_env"), patch.dict(sa.os.environ, ENV), patch.object(sa.signal, "signal"), redirect_stdout(o), redirect_stderr(e):
+            rc = sa.main(list(argv), store=self.store, box_of=self.boxes.__getitem__)
+        return rc, [json.loads(x) for x in o.getvalue().splitlines()], e.getvalue()
+
+    def create(self, *extra, body="本文です\n", how=("--reply-triage", "triage-1")):
+        f = self.dir / "b.txt"
+        f.write_text(body, encoding="utf-8")
+        rc, o, e = self.run_cli("create", "--by", "001", "--body-file", str(f), *how, *extra)
+        self.assertEqual(rc, 0, e)
+        return o[0]
+
+    def pressed(self, *extra, **k):
+        r = self.create(*extra, **k)
+        self.store.press(r["id"])
+        return r["id"]
+
+    def send(self, aid, **k):
+        return sa.send(self.store, aid, "工兵", self.boxes.__getitem__, sleep=lambda s: None, **k)
+
+
+class HashTest(unittest.TestCase):
+    def test_same_as_db(self):
+        f = json.loads((REPO / "apps/jarvis-dashboard/tests/fixtures/sendApprovalHash.json").read_text(encoding="utf-8"))
+        self.assertEqual(sam.content_hash(f["row"]), f["hash"])
+        f["row"]["mail"]["cc"], f["row"]["mail"]["bcc"] = f["row"]["mail"]["bcc"], f["row"]["mail"]["cc"]
+        self.assertNotEqual(sam.content_hash(f["row"]), f["hash"])
+
+
+class CreateTest(Case):
+    def test_reply_from_desk_fills_machine_fields_and_card(self):
+        r = self.create("--card-file", str(self.dir / "c.json"))
+        row = self.store.rows[r["id"]]
+        m = row["mail"]
+        self.assertEqual(row["case_key"], f"mid:{ORIGINAL}")
+        self.assertEqual((m["from_account"], m["from"], m["to"], m["subject"], m["in_reply_to"]), ("estate", ADDR["estate"], ["partner@example.net"], "Re: 試しの件", ORIGINAL))
+        self.assertIsNone(m["thread_id"])  # 差出人の箱に元のメールが無い
+        self.assertEqual(self.store.desk["triage-1"]["draft_text"], "本文です\n")
+        card = json.loads((self.dir / "c.json").read_text(encoding="utf-8"))
+        self.assertEqual(card["blocks"][0]["links"][0]["url"], r["url"])
+        self.assertIn("v1", card["subtitle"])
+
+    def test_both_routes_make_versions_of_one_case(self):
+        att = self.dir / "a.pdf"
+        att.write_bytes(b"abc")
+        a = self.create("--attach", str(att), "--cc", "cc@example.net")
+        b = self.create(body="直した\n", how=("--reply-message", ORIGINAL, "--mailbox", "admin"))
+        self.assertEqual((b["version"], b["supersedes"], b["attachments"], b["cc"]), (2, a["id"], ["a.pdf"], ["cc@example.net"]))
+        c = self.create("--no-attach", body="もう一度\n", how=("--revise", b["id"]))
+        self.assertEqual((c["version"], c["attachments"], c["cc"]), (3, [], ["cc@example.net"]))
+        self.assertEqual([self.store.rows[x["id"]]["state"] for x in (a, b, c)], ["superseded", "superseded", "waiting"])
+        rc, _, e = self.run_cli("create", "--by", "001", "--body-file", str(self.dir / "b.txt"), "--revise", a["id"])
+        self.assertEqual(rc, 2)
+        self.assertIn("もう新しい版", e)
+
+    def test_thread_is_used_only_in_the_senders_mailbox(self):
+        self.boxes["estate"].put("e1", {"Message-ID": ORIGINAL}, thread="et")
+        self.assertEqual(self.store.rows[self.create()["id"]]["mail"]["thread_id"], "et")
+
+    def test_archive_copy_is_a_visible_bcc(self):
+        got = sam.with_archive_bcc("matsuno.estate@gmail.com", ["a@example.com"], [], [])  # public-ok: 業務用アドレス（既存の控えの決まり）
+        self.assertEqual(len(got), 1)
+        self.assertEqual(sam.with_archive_bcc("matsuno.estate@gmail.com", got, [], []), [])  # public-ok: 同上
+        self.assertEqual(sam.with_archive_bcc("x@example.com", ["a@example.com"], [], []), [])
+
+    def test_trial_goes_only_to_own_address(self):
+        r = self.create("--trial")
+        m = self.store.rows[r["id"]]["mail"]
+        self.assertEqual((m["to"], m["cc"], m["bcc"], m["trial"]), ([ADDR["m19m"]], [], [], True))
+        for bad in (["--to", "x@example.net"], ["--to", ADDR["m19m"], "--to", "x@example.net"], ["--from-account", "admin"]):
+            rc, _, e = self.run_cli("create", "--by", "001", "--body-file", str(self.dir / "b.txt"), "--reply-message", ORIGINAL, "--mailbox", "admin", "--trial", *bad)
+            self.assertEqual(rc, 2, bad)
+            self.assertIn("試し", e)
+
+    def test_refuses(self):
+        def no(*argv):
+            rc, _, e = self.run_cli("create", "--by", "001", "--body-file", str(self.dir / "b.txt"), *argv)
+            self.assertEqual(rc, 2, argv)
+            return e
+        (self.dir / "b.txt").write_text("x", encoding="utf-8")
+        self.assertIn("--reply-triage", no("--channel", "mail", "--title", "t", "--destination", "d"))
+        self.assertIn("noreply", no("--to", "no-reply@example.net", "--subject", "s"))
+        self.store.desk["triage-1"]["status"] = "sent"
+        self.assertIn("送信済み", no("--reply-triage", "triage-1"))
+        self.store.desk["triage-1"].update(status="pending", gmail_message_id=None)
+        self.assertIn("Gmail の id", no("--reply-triage", "triage-1"))
+        self.assertEqual(self.store.rows, {})
+
+
+class SendTest(Case):
+    def test_sends_once_reads_back_and_keeps_evidence(self):
+        att = self.dir / "資料.pdf"
+        att.write_bytes(b"\x00abc" * 100)
+        aid = self.pressed("--attach", str(att), body="一行目\n\n  字下げ 😀\n" + "長い" * 600 + "\n")
+        rc, o, e = self.run_cli("send", aid, "--by", "工兵")
+        self.assertEqual((rc, o[0]["state"], o[0]["gmail_message_id"], o[0]["account"]), (0, "sent", "sent1", "estate"), e)
+        ev = self.store.rows[aid]["evidence"]
+        self.assertTrue(ev["verified"])
+        self.assertEqual(self.closed, [aid])
+        h = self.boxes["estate"].messages["sent1"]["h"]
+        self.assertEqual((h["in-reply-to"], h["subject"]), (ORIGINAL, "Re: 試しの件"))
+        rc, _, e = self.run_cli("send", aid, "--by", "別の工兵")
+        self.assertEqual((rc, self.boxes["estate"].sends), (2, 1))
+
+    def test_only_one_claims_even_if_two_start_together(self):
+        aid = self.pressed()
+        real, seen = self.store.get, []
+
+        def both(a, cols="*"):  # 2人とも、押された状態を読んだ後に取りに行く
+            r = real(a)
+            if cols == "*" and not seen:
+                seen.append(1)
+                self.send(aid)
+            return r
+        with patch.object(self.store, "get", both), self.assertRaises(sa.SendApprovalError):
+            self.send(aid)
+        self.assertEqual(self.boxes["estate"].sends, 1)
+
+    def test_not_pressed_or_old_version_does_not_send(self):
+        a = self.create()
+        self.create(body="直した")
+        for aid in list(self.store.rows):
+            with self.assertRaises(sa.SendApprovalError):
+                self.send(aid)
+        self.assertEqual((self.store.rows[a["id"]]["state"], self.boxes["estate"].sends), ("superseded", 0))
+
+    def test_changed_content_is_not_sent(self):
+        aid = self.pressed()
+        self.store.rows[aid]["mail"]["to"] = ["evil@example.net"]
+        r = self.send(aid)
+        self.assertEqual((r["state"], self.boxes["estate"].sends), ("failed", 0))
+        self.assertIn("印", r["result_note"])
+
+    def test_db_refusal_of_changed_content_cancels(self):
+        aid = self.pressed()
+        real = self.store.move
+
+        def move(a, frm, fields, cols=""):
+            if fields["state"] == "sending":
+                raise sa.SendApprovalError("Supabase が断りました（400）send_approvals: content differs from what was pressed")
+            return real(a, frm, fields, cols)
+        with patch.object(self.store, "move", move), self.assertRaises(sa.SendApprovalError):
+            self.send(aid)
+        self.assertEqual((self.store.rows[aid]["state"], self.boxes["estate"].sends), ("cancelled", 0))
+
+    def test_stops_before_sending(self):
+        att = self.dir / "a.pdf"
+        att.write_bytes(b"abc")
+        cases = {
+            "添付": lambda: att.write_bytes(b"abd"),
+            "別の経路": lambda: self.boxes["admin"].put("x", {"Subject": "Re: 試しの件", "To": "partner@example.net"}, labels=("SENT",)),
+            "デスク": lambda: self.store.desk["triage-1"].update(status="sent"),
+        }
+        for word, change in cases.items():
+            with self.subTest(word):
+                self.setUp()
+                att = self.dir / "a.pdf"
+                att.write_bytes(b"abc")
+                aid = self.pressed("--attach", str(att))
+                change()
+                r = self.send(aid)
+                self.assertEqual((r["state"], self.boxes["estate"].sends), ("failed", 0))
+                self.assertIn(word, r["result_note"])
+
+    def test_reply_to_another_mail_is_not_a_duplicate(self):
+        aid = self.pressed()
+        self.boxes["estate"].put("x", {"Subject": "Re: 試しの件", "To": "partner@example.net", "In-Reply-To": "<other@example.com>"}, labels=("SENT",))
+        self.assertEqual(self.send(aid)["state"], "sent")
+
+    def test_unreadable_check_leaves_it_pressed(self):
+        aid = self.pressed()
+        self.boxes["admin"].unreadable = True
+        with self.assertRaises(sa.SendApprovalError):
+            self.send(aid)
+        self.assertEqual((self.store.rows[aid]["state"], self.boxes["estate"].sends), ("pressed", 0))
+
+    def test_rejected_is_failed_and_next_version_is_allowed(self):
+        aid = self.pressed()
+        self.boxes["estate"].fail = sam.SendRejected("Gmail が断りました（400）")
+        self.assertEqual(self.send(aid)["state"], "failed")
+        self.assertEqual(self.create()["version"], 2)
+
+    def test_no_answer_and_not_in_sent_stops_as_unknown(self):
+        aid = self.pressed()
+        self.boxes["estate"].fail = sam.SendUncertain("返事なし")
+        rc, o, _ = self.run_cli_nosleep("send", aid, "--by", "工兵")
+        self.assertEqual((rc, o[0]["state"], self.boxes["estate"].sends), (3, "unknown", 1))
+        rc, _, _ = self.run_cli("send", aid, "--by", "工兵")
+        self.assertEqual((rc, self.boxes["estate"].sends), (2, 1))
+        rc, _, e = self.run_cli_nosleep("verify", aid)
+        self.assertEqual((rc, self.store.rows[aid]["state"]), (2, "unknown"))
+        rc, _, _ = self.run_cli("finish", aid, "--result", "sent")
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.closed, [])
+
+    def run_cli_nosleep(self, *argv):
+        with patch.object(sa.time, "sleep"), patch.object(sa.send, "__kwdefaults__", {**sa.send.__kwdefaults__, "sleep": lambda s: None}), patch.object(sa.verify, "__kwdefaults__", {"sleep": lambda s: None}):
+            return self.run_cli(*argv)
+
+    def test_lost_answer_but_in_sent_is_sent(self):
+        aid = self.pressed()
+        self.boxes["estate"].lose = True
+        self.assertEqual((self.send(aid)["state"], self.boxes["estate"].sends), ("sent", 1))
+
+    def test_lost_answer_is_not_matched_to_another_mail(self):
+        aid = self.pressed()
+        self.boxes["estate"].fail = sam.SendUncertain("返事なし")
+        other = {**self.store.rows[aid], "body": "別の本文"}
+        self.boxes["estate"].put("x", {"To": "partner@example.net", "Subject": "別"}, labels=("SENT",), at=int(sam.time.time() * 1000), raw=sam.build_mime(other, []))
+        self.assertEqual(self.send(aid)["state"], "unknown")
+
+    def test_trial_stop_before_and_after(self):
+        aid = self.pressed("--trial")
+        r = self.send(aid, trial_stop="before")
+        self.assertEqual((r["state"], self.boxes["estate"].sends), ("unknown", 0))
+        self.setUp()
+        aid = self.pressed("--trial")
+        r = self.send(aid, trial_stop="after")
+        self.assertEqual((r["state"], self.boxes["estate"].sends), ("unknown", 1))
+        rc, o, _ = self.run_cli("verify", aid)
+        self.assertEqual((rc, o[0]["state"], self.boxes["estate"].sends, self.closed), (0, "sent", 1, [aid]))
+        self.setUp()
+        with self.assertRaises(sa.SendApprovalError):
+            self.send(self.pressed(), trial_stop="before")
+
+    def test_killed_process_is_stopped_by_the_watch(self):
+        aid = self.pressed()
+        self.store.rows[aid].update(state="sending", claimed_at=sa.utc_now(-sa.STUCK_MIN - 1))
+        rc, _, _ = self.run_cli("check")
+        self.assertEqual((rc, self.store.rows[aid]["state"]), (0, "unknown"))
+        _, o, _ = self.run_cli("pending")
+        self.assertEqual([(x["id"], x["next"]) for x in o], [(aid, "verify")])
+        self.store.rows[aid]["finished_at"] = sa.utc_now(-60)
+        self.assertEqual(self.run_cli("check")[0], 1)
+
+    def test_terminated_process_stops_as_unknown(self):
+        aid = self.pressed()
+        self.boxes["estate"].fail = SystemExit(143)
+        with self.assertRaises(SystemExit):
+            self.send(aid)
+        self.assertEqual(self.store.rows[aid]["state"], "unknown")
+
+    def test_different_sent_copy_is_unknown(self):
+        aid = self.pressed()
+        with patch.object(sam, "build_mime", lambda row, files: sam.MIMEText("別の文", "plain", "utf-8").as_bytes()):
+            r = self.send(aid)
+        self.assertEqual(r["state"], "unknown")
+        self.assertEqual(r["evidence"]["gmail_message_id"], "sent1")
+
+    def test_claim_and_pending_point_to_send(self):
+        aid = self.pressed()
+        self.assertEqual(self.run_cli("claim", aid, "--by", "x")[0], 2)
+        self.assertEqual(self.run_cli("pending")[1][0]["next"], "send")
+
+
+class GmailTest(unittest.TestCase):
+    def box(self, answer):
+        g = sam.Google("x.json", opener=answer)
+        g.access = "t"
+        return sam.Mailbox("estate", g)
+
+    def test_errors_after_the_request_are_split(self):
+        def http(code):
+            def f(req, timeout=0):
+                raise urllib.error.HTTPError("u", code, "x", {}, None)
+            return f
+
+        def cut(req, timeout=0):
+            raise TimeoutError()
+        for code, kind in ((400, sam.SendRejected), (403, sam.SendRejected), (429, sam.SendRejected), (408, sam.SendUncertain), (500, sam.SendUncertain), (503, sam.SendUncertain)):
+            with self.subTest(code), self.assertRaises(kind):
+                self.box(http(code)).send(b"x", None)
+        with self.assertRaises(sam.SendUncertain):
+            self.box(cut).send(b"x", None)
+        with self.assertRaises(sam.SendUncertain):
+            self.box(lambda req, timeout=0: io.BytesIO(b"{}")).send(b"x", None)
+
+    def test_send_puts_raw_and_thread(self):
+        seen = {}
+
+        def ok(req, timeout=0):
+            seen.update(json.loads(req.data))
+            return io.BytesIO(b'{"id":"a","threadId":"t"}')
+        self.assertEqual(self.box(ok).send(b"x\xff", "t")["id"], "a")
+        self.assertEqual((base64.urlsafe_b64decode(seen["raw"]), seen["threadId"]), (b"x\xff", "t"))
+
+
+class DeskTest(unittest.TestCase):
+    def test_close_desk_reports_only_what_was_confirmed(self):
+        row = {"id": "sa-0123456789abcdef", "mail": {"triage_id": "triage-1"}}
+        with patch.dict(sa.os.environ, ENV):
+            self.assertIn("送信済み", sa.close_desk(row, opener=lambda r, timeout=0: io.BytesIO(b'{"ok":true}')))
+            self.assertIn("未確認", sa.close_desk(row, opener=lambda r, timeout=0: io.BytesIO(b'{"ok":false}')))
+        self.assertEqual(sa.close_desk({"mail": {"triage_id": None}}), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

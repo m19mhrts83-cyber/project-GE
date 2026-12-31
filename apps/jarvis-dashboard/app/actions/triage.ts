@@ -10,6 +10,7 @@ import {
   sendGmailViaEnv,
 } from "@/lib/gmail/sendFromEnv";
 import { mailboxAccount, threadIdForSend } from "@/lib/mailbox";
+import { readSentEvidence, releaseForDirectSend } from "@/lib/sendApprovalMail";
 import { markGmailReadViaEnv } from "@/lib/gmail/markReadFromEnv";
 import type { CursorAskState } from "@/lib/localHandoff";
 import type { TriageStatus } from "@/lib/triageStatus";
@@ -770,6 +771,10 @@ export async function sendTriageAfterConfirm(
   let subject = String(it.subject || "").trim() || "（件名なし）";
   if (!/^re:/i.test(subject)) subject = `Re: ${subject}`;
 
+  const ledger = createServiceClient();
+  const stop = ledger ? await releaseForDirectSend(ledger, id) : "承認の台帳を読めないため、送っていません";
+  if (stop) return { ok: false, error: stop };
+
   try {
     const sent = await sendGmailViaEnv({
       to,
@@ -780,6 +785,7 @@ export async function sendTriageAfterConfirm(
     });
     let payload = asPayload(it.payload);
     payload.sent_at = new Date().toISOString();
+    payload.send_evidence = await readSentEvidence(sent, to, "dashboard_mail");
     payload.gmail_sent_id = sent.id;
     payload.gmail_sent_thread_id = sent.threadId || it.gmail_thread_id;
     payload.gmail_sent_from = sent.from;

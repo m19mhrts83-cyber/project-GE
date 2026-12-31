@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
+  applyMailActionSlack,
   createReplyGmailDraft,
+  dashboardBase,
   fetchMailActionTriage,
   isMailActionTriageId,
   maOpSigOk,
@@ -13,6 +15,9 @@ import { commHistoryForReply, loadChatworkRooms } from "@/lib/commHistoryServer"
 import { guessRoom, isChatworkRow } from "@/lib/chatworkSend";
 import { senderStatuses } from "@/lib/gmail/senderStatus";
 import { pickDefaultSender } from "@/lib/gmail/senderAccounts";
+import { isApprovalId } from "@/lib/sendApproval";
+import { createApprovalFromDesk, liveApproval, sentApproval } from "@/lib/sendApprovalMail";
+import { mailDecisionAllowed } from "@/lib/maFullTextView";
 
 export const runtime = "nodejs";
 // Mac の定額 AI を最大 55 秒待つ
@@ -27,6 +32,8 @@ export const maxDuration = 90;
  *   op=status    Mac の定額 AI の係が動いているか（最後の生存報告から何秒か）。AI は使わない
  *   op=senders   送信元（estate/admin/m19m）ごとに送れるか・既定（基本 estate）。Gmail の getProfile だけ
  *   op=gmail_draft 選んだ送信元の Gmail に下書きを保存するだけ（送らない）。draft=本文・to・account
+ *   op=approval  この文で送信の承認の新しい版を作り、承認ページの URL を返す（送らない・アイテム835）
+ *   op=approval_sent 承認の道で送り終わった後の片付け（Mac の send_approval.py から）。台帳が sent の時だけ効く
  * engine は受けても使わない（2026-12-13 従量課金の Gemini を外した。いつも Mac の定額 AI）。
  * 作った下書きは triage_items.draft_text に保存（Slack の返信モーダルと同じ置き場所）。
  * AI は従量課金を使わず、Mac の定額 AI（lib/flatAi.ts）に頼む。
@@ -42,6 +49,8 @@ type Body = {
   account?: string;
   /** 呼び出し元（loopware の currentActor）。gmail_draft で bot を止める */
   actor?: string;
+  /** approval_sent: 送信の承認の id */
+  approval?: string;
 };
 
 /** Mac の係（scripts/jarvis_flat_ai_worker.py）は 60 秒ごとに sync_meta へ生存報告する */
@@ -126,7 +135,44 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
     return out(r, r.ok ? 200 : 409);
   }
 
+  if (op === "approval") {
+    const actor = String(b.actor || "");
+    if (!actor || actor === "bot") {
+      return out({ ok: false, message: "ボット用の入り口では、この操作はできません。", code: "bot_forbidden" }, 403);
+    }
+    if (!mailDecisionAllowed(row)) return out({ ok: false, message: "原文未確認。再取得するまで判断できません。" }, 409);
+    // draft は 12000 字で切ってある。切れた文を版にしない
+    if (String(b.draft || "") !== draft) return out({ ok: false, message: "本文が長すぎます（12000字まで）。版は作っていません" }, 409);
+    const sb = createServiceClient();
+    if (!sb) return out({ ok: false, message: "保存先（Supabase）の設定が未設定です" }, 503);
+    const r = await createApprovalFromDesk(
+      sb,
+      row,
+      { body: draft, to: String(b.to || "").trim() || undefined, account: String(b.account || "").trim() || undefined },
+      { base: dashboardBase(), senders: () => senderStatuses() },
+    );
+    return out(r, r.ok ? 200 : 409);
+  }
+
+  if (op === "approval_sent") {
+    const sb = createServiceClient();
+    const aid = String(b.approval || "");
+    const done = sb && isApprovalId(aid) ? await sentApproval(sb, aid, id) : null;
+    if (!done) return out({ ok: false, message: "送り終わった承認が見つかりません" }, 409);
+    if (String(row.status || "") === "sent") return out({ ok: true, message: "すでに送信済みです" });
+    const r = await applyMailActionSlack(id, "reply", {
+      body: done.body,
+      to: done.mail.to.join(", "),
+      account: done.mail.from_account,
+      source: "send_approval",
+      alreadySent: done.evidence,
+    });
+    return out({ ok: r.ok, message: r.message }, r.ok ? 200 : 409);
+  }
+
   if (op === "context") {
+    const db = createServiceClient();
+    const approval = db ? await liveApproval(db, id, dashboardBase()).catch(() => null) : null;
     // Chatwork の返信待ちなら、送り先に選べる登録ルームと推定ルームも返す（判断デスクの送信先の選択肢）
     const chatwork = isChatworkRow(row)
       ? await loadChatworkRooms(row.folder).then((rooms) => ({
@@ -135,11 +181,11 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
         }))
       : null;
     const h = await history();
-    if (!h || !h.ok || !h.promptBlock) return out({ ok: true, log: null, chatwork, message: h?.notice || "" });
+    if (!h || !h.ok || !h.promptBlock) return out({ ok: true, log: null, chatwork, approval, message: h?.notice || "" });
     // 台帳の背景は最大 6000 字に整えてあるのでそのまま見せる。md は末尾 3500 字だけ
     const max = String(h.path || "").startsWith("台帳") ? 6000 : 3500;
     const tail = h.promptBlock.length > max ? `…\n${h.promptBlock.slice(-max)}` : h.promptBlock;
-    return out({ ok: true, log: { folder: h.path || "", notice: h.notice, tail }, chatwork });
+    return out({ ok: true, log: { folder: h.path || "", notice: h.notice, tail }, chatwork, approval });
   }
 
   if (String(row.status || "") === "sent") return out({ ok: false, message: "すでに送信済みです" }, 409);

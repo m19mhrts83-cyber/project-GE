@@ -1,0 +1,46 @@
+{
+ "_": "中身の印が DB と Python で同じになることを、両方のテストで確かめる（架空の値）",
+ "row": {
+  "id": "sa-aaaaaaaaaaaaaaa9",
+  "case_key": "mid:<original@example.com>",
+  "version": 1,
+  "channel": "mail",
+  "title": "題 😀",
+  "destination": "to@example.com, second@example.com",
+  "body": "本文です。\n  字下げ\r\n改行の種類と絵文字 😀\n",
+  "mail": {
+   "from_account": "estate",
+   "from": "sender@example.com",
+   "to": [
+    "to@example.com",
+    "second@example.com"
+   ],
+   "cc": [
+    "cc@example.com"
+   ],
+   "bcc": [
+    "bcc@example.com"
+   ],
+   "subject": "Re: 試しの件",
+   "in_reply_to": "<original@example.com>",
+   "references": [
+    "<first@example.com>",
+    "<original@example.com>"
+   ],
+   "thread_id": null,
+   "triage_id": "triage-1",
+   "trial": false,
+   "attachments": [
+    {
+     "name": "資料 1.pdf",
+     "mime": "application/pdf",
+     "size": 12,
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "source": "drive",
+     "ref": "driveid"
+    }
+   ]
+  }
+ },
+ "hash": "1fda9bfa319579333ef571ccef68ba306e9fc2a1e1cd3badecb54d4e6dc3b7be"
+}
