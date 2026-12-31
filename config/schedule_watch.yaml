@@ -163,6 +163,13 @@ overrides:
   # 715 が書く心拍も同じ ID（scripts/friday_family_meeting_weekly.py の WATCH_JOB_IDS）。
   "launchd:friday.family-meeting-weekly": { zero_ok: true }
   "launchd:friday.family-meeting-weekly-retry": { zero_ok: true }
+  # 起きないのが普通の定時（事前チェックが失敗・押下がある時だけ起こす）。🔴⚫ の判定はそのまま効く（2026-12-30 松野さん・アイテム778）
+  "orca:43c61eeb": { zero_ok: true }  # GenCode のリンクの張り直し（AIは失敗時だけ）
+  "orca:91eafd50": { zero_ok: true }  # KPI 仕事の流れの集計（AIは失敗時だけ）
+  "orca:18619422": { zero_ok: true }  # 蓋を閉じても寝ない設定の安全の線（AIは送れなかった時だけ）
+  "orca:73b0111b": { zero_ok: true }  # 自動実行の回数の書き残し（AIは起きない）
+  "orca:b618b3f6": { zero_ok: true }  # 002室の判断ボタンの受け取り（押された時だけ）
+  "orca:ec018fbd": { zero_ok: true }  # 004室の判断ボタンの受け取り（押された時だけ）
   # 毎週土曜に走り、事前チェックが「第1土曜」「第2土曜」だけ起こす月1回の定時。起きる間隔は最長35日なので40日で見る
   # （14日のままだと、正しく動いていても毎月🟡になる。2026-12-30 アイテム589）
   "orca:6cc18e6d": { never_woke_days: 40 }

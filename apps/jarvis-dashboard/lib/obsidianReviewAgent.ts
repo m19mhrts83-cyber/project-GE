@@ -74,7 +74,9 @@ export function validateReadRequest(input: Record<string, unknown>):
     const heading = input.heading == null ? null : String(input.heading).trim();
     if (!isAllowedVaultPath(sourcePath)) return { ok: false, error: "source_path is outside the read allowlist" };
     if (heading && (heading.length > 160 || /[\r\n]/.test(heading))) return { ok: false, error: "invalid heading" };
-    return { ok: true, requestType: "excerpt", payload: { source_path: sourcePath, heading } };
+    const offset = input.offset == null ? 0 : Number(input.offset);
+    if (!Number.isInteger(offset) || offset < 0 || offset > 2_000_000) return { ok: false, error: "invalid offset" };
+    return { ok: true, requestType: "excerpt", payload: { source_path: sourcePath, heading, offset } };
   }
   return { ok: false, error: "type must be search or excerpt" };
 }

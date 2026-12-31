@@ -6,6 +6,7 @@ import {
   validateDailyReview,
   validSavedReviewPaths,
 } from "../lib/obsidianReviewInbox.ts";
+import { describeReviewStatus, driveStuckRows, receiptOf } from "../lib/obsidianReviewStatus.ts";
 
 const valid = {
   review_id: "872d91d4-84c8-4d5d-9b9b-0e8ef76a2be3",
@@ -57,17 +58,27 @@ test("queue insert is idempotent and does not overwrite a duplicate review id", 
   });
   assert.equal(inserted.review_date, valid.date);
   assert.equal(inserted.raw_log, valid.raw_log);
+  assert.equal(inserted.raw_chars, 6);
+  assert.match(inserted.content_sha256, /^[0-9a-f]{64}$/);
 
+  let existing = { review_date: valid.date, content_sha256: receiptOf(valid.raw_log, valid.tactical_review).content_sha256 };
   client.from = () => ({
     insert: () => ({
       select() { return this; },
       async maybeSingle() { return { data: null, error: { code: "23505" } }; },
     }),
+    select() { return this; },
+    eq() { return this; },
+    async maybeSingle() { return { data: existing, error: null }; },
   });
-  assert.deepEqual(await enqueueDailyReview(client, { ...valid, date: valid.date }), {
-    accepted: true,
-    duplicate: true,
-  });
+  const retry = { accepted: true, duplicate: true };
+  assert.deepEqual(await enqueueDailyReview(client, valid), retry);
+  // 同じ番号で中身か日付が違う物は、黙って捨てずに断る
+  await assert.rejects(enqueueDailyReview(client, { ...valid, raw_log: "別の記録" }), /review_id_conflict/);
+  await assert.rejects(enqueueDailyReview(client, { ...valid, date: "2026-11-11" }), /review_id_conflict/);
+  // 列を足す前の行にはハッシュが無い
+  existing = { review_date: valid.date, content_sha256: null };
+  assert.deepEqual(await enqueueDailyReview(client, valid), retry);
 });
 
 
@@ -94,7 +105,7 @@ test("stuck pending alert fires once per newly stuck review and clears silently"
   const first = stuckPendingAlert(rows, null, now);
   assert.equal(first.notify, true);
   assert.equal(first.count, 2);
-  assert.equal(first.ids, "a35d74c8,b6c5e342");
+  assert.equal(first.ids, "a35d74c80000,b6c5e3420000");
   assert.equal(first.oldest, "2026-11-19T10:50:35Z");
   assert.equal(stuckPendingAlert(rows, first.ids, now).notify, false);
   const cleared = stuckPendingAlert([], first.ids, now);
@@ -106,4 +117,48 @@ test("saved path receipt accepts an owner-approved second note for the same day"
   const id = "9b6a6b45-0000-4000-8000-000000000000";
   assert.equal(validSavedReviewPaths(id, ["01_Journaling/★Journal/2026-11/2026-11-19_2.md"]), true);
   assert.equal(validSavedReviewPaths(id, ["01_Journaling/★Journal/2026-11/2026-11-19_x.md"]), false);
+});
+
+test("receipt hash is the one the Mac computes, counted in characters", () => {
+  // scripts/tests/test_obsidian_review_receipt.py と同じ値
+  assert.deepEqual(receiptOf("生ログ😀\n", "戦術"), {
+    content_sha256: "6c46bdbe3f5c4a50ab50cba64de779fafa7f09189f52183f370d490c736321f2",
+    raw_chars: 5,
+    tactical_chars: 2,
+  });
+  assert.notEqual(receiptOf("ab", "c").content_sha256, receiptOf("a", "bc").content_sha256);
+});
+
+test("status line never claims a save that is not confirmed", () => {
+  const t0 = Date.parse("2099-12-31T00:00:00Z");
+  const row = {
+    review_id: valid.review_id, review_date: "2099-12-31", status: "pending", created_at: "2099-12-31T00:00:00Z",
+    content_sha256: "a".repeat(64), raw_chars: 526, tactical_chars: 327, readback_ok: null, drive_status: null, save_error: null,
+  };
+  const at = (patch, seconds) => describeReviewStatus({ ...row, ...patch }, t0 + seconds * 1000);
+  assert.equal(describeReviewStatus(null, t0).state, "not_received");
+  assert.equal(at({}, 30).state, "saving");
+  assert.equal(at({}, 30).retry_after_seconds, 20);
+  assert.equal(at({}, 120).state, "not_saved");
+  assert.match(at({}, 120).line, /まだ保存されていません/);
+  assert.match(at({ save_error: "different_note_exists" }, 30).line, /まだ保存されていません（同じ日に/);
+  const saved = { status: "delivered", readback_ok: true, drive_status: "pending" };
+  assert.equal(at(saved, 30).state, "saved_drive_waiting");
+  assert.match(at(saved, 300).line, /Mac 保存 OK → Drive はまだ上がっていません/);
+  assert.deepEqual(at({ ...saved, drive_status: "ok" }, 30), {
+    state: "saved",
+    line: "12/31 のレビュー: 受付 OK → Mac 保存 OK → Drive OK → 読み戻し一致（生ログ526字・戦術327字）",
+    retry_after_seconds: null,
+  });
+  assert.equal(at({ status: "delivered", content_sha256: null }, 300).state, "saved_unverified");
+});
+
+test("Drive alert waits one hour and fires once", () => {
+  const now = Date.parse("2099-12-31T02:00:00Z");
+  const rows = [
+    { id: 1, delivered_at: "2099-12-31T00:59:00Z", drive_alerted_at: null },
+    { id: 2, delivered_at: "2099-12-31T01:30:00Z", drive_alerted_at: null },
+    { id: 3, delivered_at: "2099-12-31T00:00:00Z", drive_alerted_at: "2099-12-31T01:00:00Z" },
+  ];
+  assert.deepEqual(driveStuckRows(rows, now).map((r) => r.id), [1]);
 });

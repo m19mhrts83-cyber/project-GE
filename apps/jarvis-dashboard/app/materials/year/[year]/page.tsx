@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import Shell from "@/components/Shell";
-import { isYear, materialHref, type MaterialItem } from "@/lib/privateMaterials";
-import { loadManifest } from "@/lib/privateMaterialsStore";
-import { createClient } from "@/lib/supabase/server";
+import { isYear, materialHref, needsSaveLink, type MaterialItem } from "@/lib/privateMaterials";
+import { isMaterialsMember, loadManifest } from "@/lib/privateMaterialsStore";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "年の総括｜Jarvis", robots: { index: false, follow: false } };
@@ -26,6 +25,11 @@ function Items({ year, items }: { year: string; items: MaterialItem[] }) {
               ↗
             </span>
           </a>
+          {needsSaveLink(it.path) ? (
+            <a href={`${materialHref(year, it.path)}?save=1`} className="meta">
+              ファイルを保存
+            </a>
+          ) : null}
         </li>
       ))}
     </ul>
@@ -39,11 +43,7 @@ export default async function YearMaterialsPage({
 }) {
   const { year } = await params;
   if (!isYear(year)) notFound();
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) notFound();
+  if (!(await isMaterialsMember())) notFound();
   const loaded = await loadManifest(year);
   if (!loaded.ok) {
     return (

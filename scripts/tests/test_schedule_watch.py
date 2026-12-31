@@ -136,6 +136,19 @@ class JudgeTest(unittest.TestCase):
         days["2026-12-05"]["woke"] = 0
         self.assertEqual(sw.judge_job({**j, "never_woke_days": 40}, days, now, JUDGE), ("yellow", "40日間1回も起きていない"))
 
+    def test_config_idle_jobs_are_not_yellow(self):
+        # 起きないのが普通の6本（アイテム778）。14日起きなくても🟡にせず、失敗は🔴のまま
+        import yaml
+        cfg = yaml.safe_load(sw.CONFIG.read_text(encoding="utf-8"))
+        now = jst(2026, 12, 31, 12)
+        days = {(now.date() - timedelta(days=i)).isoformat(): {"runs": 5, "woke": 0, "seen": 0} for i in range(14)}
+        for ref in ("43c61eeb", "91eafd50", "18619422", "73b0111b", "b618b3f6", "ec018fbd"):
+            with self.subTest(ref=ref):
+                o = cfg["overrides"].get(f"orca:{ref}") or {}
+                j = self.job(has_precheck=True, last_run_at=now, zero_ok=bool(o.get("zero_ok")))
+                self.assertEqual(sw.judge_job(j, days, now, JUDGE)[0], "green")
+                self.assertEqual(sw.judge_job({**j, "last_result": "error"}, days, now, JUDGE)[0], "red")
+
     def test_config_windows_fit_in_keep_days(self):
         import yaml
         cfg = yaml.safe_load(sw.CONFIG.read_text(encoding="utf-8"))

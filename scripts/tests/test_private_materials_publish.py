@@ -37,6 +37,20 @@ class BuildTest(unittest.TestCase):
         body = '<a href="../a.html"><a href="../%E3%81%BE%E3%81%A8%E3%82%81.pdf"><img src="data:x">'
         self.assertEqual(pub.broken_links("v1/p/i.html", body, known), [])
 
+    def test_unquoted_and_parts(self):
+        self.assertEqual(pub.broken_links("v1/a.html", "<a href=b.pdf>x</a><a href='#t'>", set()), ["b.pdf"])
+        body = ('<img src=a.png><img srcset="b.png 1x, https://x.example/c.png 2x"><img src="data:image/png;base64,x">'
+                '<link rel="stylesheet" href="d.css"><p style="background:url(e.png)"><style>p{mask:url(#m)}'
+                'q{background:url("f.png")}</style><script src="https://x.example/g.js"></script><use href="#h">')
+        self.assertEqual(pub.outside_parts(body), ["a.png", "b.png", "d.css", "e.png", "f.png"])
+
+    def test_same_path(self):
+        for n in ("a.pdf", "b.pdf"):
+            (self.dir / n).write_bytes(n.encode())
+        one = {"path": "v1/a.pdf", "src": "a.pdf", "title": "A"}
+        self.assertEqual(pub.build(plan([one, one]), self.dir)[2], [])
+        self.assertEqual(len(pub.build(plan([one, {**one, "src": "b.pdf"}]), self.dir)[2]), 1)
+
     def test_missing_and_unknown_type(self):
         (self.dir / "x.exe").write_bytes(b"x")
         _, _, bad = pub.build(plan([{"path": "x.exe", "src": "x.exe", "title": "x"},

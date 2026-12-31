@@ -189,6 +189,12 @@ def _scope(row: dict[str, Any]) -> str | None:
     return None
 
 
+def revoked_ids(rows: list[dict[str, Any]]) -> set[int]:
+    """取り消しの行（action=revoke・payload.revokes）が指している、元の判断の ID。"""
+    ids = {str((r.get("payload") or {}).get("revokes") or "") for r in rows if r.get("action") == "revoke"}
+    return {int(x) for x in ids if x.isdigit()}
+
+
 def is_dead(row: dict[str, Any], now: datetime) -> bool:
     """取消・失効・未判断の行なら True。"""
     pl = row.get("payload") or {}
@@ -267,7 +273,8 @@ def find_similar(rows: list[dict[str, Any]], subject: str, keywords: list[str], 
                  now: datetime | None = None) -> list[Unit]:
     now = now or datetime.now(JST)
     sg = grams(subject)
-    live = [u for r in rows if not is_dead(r, now) for u in units_of(r)]
+    gone = revoked_ids(rows)
+    live = [u for r in rows if int(r.get("id") or 0) not in gone and not is_dead(r, now) for u in units_of(r)]
     idf = idf_of([grams(_unit_text(u)) | grams(u.answer) for u in live])
     found: list[Unit] = []
     for u in live:

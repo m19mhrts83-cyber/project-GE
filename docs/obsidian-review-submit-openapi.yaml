@@ -47,6 +47,8 @@ paths:
           description: Invalid review payload.
         "401":
           description: Missing or invalid Bearer key.
+        "409":
+          description: The same review_id was already received with a different date or body. Nothing was stored; resend with a new UUID.
         "503":
           description: Database or service configuration is missing.
 components:

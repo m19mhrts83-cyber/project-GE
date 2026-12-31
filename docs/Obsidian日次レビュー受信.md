@@ -34,7 +34,7 @@ Vault正本は `~/Documents/500_Obsidian_r1`。Google DriveはOGD同期ハブ、
   - `04_Permanent Note/`
 - クライアントが任意パスや他フォルダを指定できない。symlink、hidden path、Vault外参照、非Markdownを拒否する。
 - テーマ検索はMacでMarkdownを走査し、上位最大10件・最大2抜粋/ノート・短いsnippetだけ返す。単一日・7日・30日範囲も指定できる。検索語なしの日付検索も可能。走査は最大12,000ファイル・64MB/要求に制限する。
-- 詳細取得は過去検索で返した相対パスを使う。見出し指定があれば該当セクション、無ければ最大3,200文字を返す。
+- 詳細取得は過去検索で返した相対パスを使う。見出し指定があれば該当セクション、無ければノート全体を返す。1回は最大8,000文字で、超える時は `truncated: true`・`total_chars`・`next_offset` を返し、`offset` に `next_offset` を渡すと続きが読める。日次レビューの「生ログ」「戦術レビュー」は、本文の中に同じ高さの見出しがあっても最後まで返す（2026-12-31 修正。以前は見出しの1行だけになることがあった）。
 - 返却結果に相対パス・日付・見出し・取得時刻を含める。全文Vaultのアップロードや意味検索indexは作らない。
 - Queue request/resultは15分で失効し、Mac poll時または次の新規read request時に期限切れを掃除する。QueueのDBはRLS有効でservice_roleだけがアクセスする。
 - 検索語と抜粋は応答中にSupabaseを通る。保存時以外の一時データであり、ログには本文・検索語・鍵を出さない。
@@ -133,7 +133,7 @@ Vault正本は `~/Documents/500_Obsidian_r1`。Google DriveはOGD同期ハブ、
 - 監視: 5分監視が、pending が2時間以上 Mac に保存されないとき #ops に1行（新しく滞留した review_id ごとに1回。`obsidian_review_agent_status.pending_alert_ids`）
 - ログ: runner の14日超ログ削除が `exit` の後ろにあって動いていなかったのを修正
 - インストール: `zsh ~/.local/libexec/jarvis-obsidian-review/launchd/install_obsidian_review_inbox_launchd.sh [--reads-only] [--hold-date YYYY-MM-DD]... [--no-ogd-push]`。実行コピーの配置対象は worker・Vault reader・**OGD retag**・runner・installer の5ファイル
-- ChatGPT から review_id で保存状態を照会する道具は作らない（後で）。日常の確認は「iPhone で Pull → 出てこなければ Slack #ops を見る」
+- ChatGPT から review_id で保存状態を照会する道具は作らない（後で）→ 2026-12-31 に実装（下の「保存確認の1行」）。日常の確認は「iPhone で Pull → 出てこなければ Slack #ops を見る」
 
 ### 日常の確認
 
@@ -146,3 +146,21 @@ Vault正本は `~/Documents/500_Obsidian_r1`。Google DriveはOGD同期ハブ、
 - `submit_daily_review` は日付を引数で受ける（サーバで今日に固定しない）。11/30 の音声テストでは「2099-12-30」と頼んでも ChatGPT が今日の日付で送り、本番の `2026-11-30.md` に入った（Vault の外の `~/.jarvis_reports/obsidian_test_quarantine/` へ移し、OGD Drive はゴミ箱へ）。音声チャットモードから保存ツールが動くことは確認できた
 - 保存経路のテストは Miss Lemon が submit API で 2099-12-31 を使って行う。ChatGPT から試すときは文字のチャットで、確認カードの `date` を見てから許可する。本番の日付に入ったら隔離する
 - iPhone の OGD プラグイン（v3.1.1）では、丸い矢印のリボンアイコンは **Push**。Pull はコマンドパレットの「Pull from Google Drive」だけ。起動時に自動で Pull が走り、その最中は Pull/Push を押しても通知なしで何もしない
+
+## 2026-12-31 保存確認の1行（アイテム790・D3）
+
+「受け付けた」と「保存された」を分けて、毎回1行で確かめられるようにする。
+
+| 段 | 何を確かめるか | 残す列（`obsidian_review_inbox`） |
+|---|---|---|
+| 受付 | 文字数と `sha256(生ログ + NUL + 戦術レビュー)`（本文は今までどおり保存後に消す） | `content_sha256` `raw_chars` `tactical_chars` |
+| Mac 保存 | 書いたノートを読み戻し、ハッシュが受付と同じか。違えば 409 で本文を Cloud に残す | `readback_ok` `readback_at` |
+| Drive | iPhone が Pull する Drive の写しと md5 が同じか（60秒ごとに確かめ、同じになったら `ok`） | `drive_status` `drive_checked_at` |
+| 保存できない | 理由の短い符号だけ（本文は入れない）。例 `different_note_exists` | `save_error` |
+
+- ChatGPT の道具 `get_review_status`（`/api/obsidian-review/mcp`）: `review_id` を渡すと `state`・`line`・`retry_after_seconds` を返す。2分たっても Mac に保存されていなければ「まだ保存されていません」。本文は返さない
+- 同じ `review_id` で日付か中身が違う送信は、黙って重複扱いにせず断る（submit API は 409）。同じ中身の再送は今までどおり重複として受ける
+- Mac に保存してから1時間たっても Drive に無い時は、5分監視が #ops に1行（1件につき1回・`drive_alerted_at`）
+- 入れる順番: ①migration `20270105_obsidian_review_receipt.sql` を適用 → ②マージ（Vercel へ反映）→ ③Mac の実行用コピーの worker を入れ替えてハッシュを照合 → ④ChatGPT の Site plugin に `get_review_status` を足す。**①より先に②をすると受付が失敗する**
+- ②と③の間に保存された分は「読み戻しの照合は済んでいません」と出る（古い worker は読み戻しの値を送らないため）
+- 戻す時: コードを戻してから `supabase/rollback/20270105_obsidian_review_receipt_drop.sql`

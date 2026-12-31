@@ -6916,6 +6916,15 @@ a.kb-ban:hover { box-shadow: var(--shadow-hover); }
 .kb-ask-row { grid-template-columns: 5em minmax(0, 1fr) auto 7em 11em; }
 .kb-ask-row .kb-row-value { font-size: 1rem; }
 .kb-askweek-row { grid-template-columns: 5em minmax(0, 1fr) auto; }
+/* 質問の枚の期間限定の KPI: つながりの実証（アイテム642） */
+.kb-proof-head { grid-template-columns: 5em minmax(0, 1fr); }
+.kb-proof-table .kb-status { white-space: normal; }
+.kb-proof-more { margin-bottom: 8px; font-size: 0.95rem; }
+.kb-proof-more summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
+.kb-proof-more ul { margin: 4px 0; padding-left: 1.4em; }
+.kb-proof-more small { display: block; color: var(--muted); }
+.kb-proof-agent { padding: 8px 14px; margin-bottom: 6px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-chip); }
+.kb-proof-agent h3, .kb-proof-agent p { margin: 2px 0; }
 /* トークンの枚（9）: 区分の表・週次の表・タスク別の上位（アイテム649） */
 .kb-tok-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-chip); font-size: 0.95rem; }
 .kb-tok-table th, .kb-tok-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }

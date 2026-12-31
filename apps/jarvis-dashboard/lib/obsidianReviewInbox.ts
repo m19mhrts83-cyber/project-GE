@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { receiptOf } from "./obsidianReviewStatus.ts";
 
 export type DailyReview = {
   review_id: string;
@@ -45,10 +46,16 @@ export function submitKeyMatches(supplied: string, envName = "OBSIDIAN_REVIEW_SU
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+export const REVIEW_ID_CONFLICT = "review_id_conflict";
+export const REVIEW_ID_CONFLICT_TEXT =
+  "この review_id は、中身か日付の違うレビューで使用済みです。今回の内容は受け付けていません。新しい review_id で送り直してください";
+
+/** Same id + same content is a safe retry. Same id + different content is refused, never silently dropped. */
 export async function enqueueDailyReview(
   supabase: SupabaseClient,
   review: DailyReview,
 ): Promise<{ accepted: boolean; duplicate: boolean }> {
+  const receipt = receiptOf(review.raw_log, review.tactical_review);
   const { data, error } = await supabase
     .from("obsidian_review_inbox")
     .insert({
@@ -56,10 +63,24 @@ export async function enqueueDailyReview(
       review_date: review.date,
       raw_log: review.raw_log,
       tactical_review: review.tactical_review,
+      ...receipt,
     })
     .select("review_id")
     .maybeSingle();
-  if (error?.code === "23505") return { accepted: true, duplicate: true };
+  if (error?.code === "23505") {
+    const existing = await supabase
+      .from("obsidian_review_inbox")
+      .select("review_date,content_sha256")
+      .eq("review_id", review.review_id)
+      .maybeSingle();
+    if (existing.error || !existing.data) throw new Error(existing.error?.code || "db_error");
+    // Rows received before the receipt columns existed have no hash; only the date can be compared.
+    const { review_date: savedDate, content_sha256: savedHash } = existing.data;
+    if (savedDate !== review.date || (savedHash && savedHash !== receipt.content_sha256)) {
+      throw new Error(REVIEW_ID_CONFLICT);
+    }
+    return { accepted: true, duplicate: true };
+  }
   if (error) throw new Error(error.code || "db_error");
   return { accepted: Boolean(data), duplicate: false };
 }
@@ -97,7 +118,8 @@ export function stuckPendingAlert(
   const stuck = pending
     .filter((row) => now - Date.parse(row.created_at) >= STUCK_PENDING_MS)
     .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
-  const ids = stuck.map((row) => row.review_id.slice(0, 8));
+  // 続けて作られた id は先頭8文字が同じことがあるので、末尾4文字も使う
+  const ids = stuck.map((row) => `${row.review_id.slice(0, 8)}${row.review_id.slice(-4)}`);
   const previous = new Set((alreadyNotified || "").split(",").filter(Boolean));
   return {
     ids: ids.join(","),

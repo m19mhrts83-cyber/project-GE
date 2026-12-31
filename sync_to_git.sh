@@ -6,6 +6,7 @@
 # 使い方:
 #   手動実行:  ~/git-repos/sync_to_git.sh
 #   自動監視:  ~/git-repos/sync_to_git.sh --watch
+#   場所の確認: ~/git-repos/sync_to_git.sh --check（同期元が見つかるかを出すだけ。写さない）
 # =============================================
 
 GIT_REPOS="$HOME/git-repos"
@@ -20,10 +21,18 @@ COMMON_EXCLUDES=(
   --exclude='.obsidian'
   --exclude='.vscode'
   --exclude='.DS_Store'
+  # プログラムの正本は git 側。Drive に残る古い写しで上書きしない
+  --exclude='/03_outputs/ai_news_save/'
 )
 
-# 互助会の共有フォルダ（法人 Drive の共有ドライブ。個人のマイドライブにある同名の古いフォルダは使わない）。見つからない時は存在しないパスになり、同期を飛ばす
-DX_SRC=("$HOME"/Library/CloudStorage/GoogleDrive-*/"共有ドライブ/東海DX互助会 メンバー共有/DX互助会_共有フォルダ"(N[1]))
+# 互助会の共有フォルダー（法人 Drive の共有ドライブ。個人のマイドライブにある同名の古いフォルダは使わない）。
+# 名前は config/dx_shared_folder_names.txt を上から順に探す。見つからない時は存在しないパスになり、同期を飛ばす
+DX_SRC=()
+while IFS= read -r name || [ -n "$name" ]; do
+  [[ -z "$name" || "$name" == \#* ]] && continue
+  DX_SRC=("$HOME"/Library/CloudStorage/GoogleDrive-*/"共有ドライブ/東海DX互助会 メンバー共有/$name"(N/[1]))
+  (( ${#DX_SRC} )) && break
+done < "${0:A:h}/config/dx_shared_folder_names.txt"
 
 # 同期ペア（元 → 先）を配列で定義
 SYNC_SRCS=(
@@ -70,7 +79,11 @@ sync_all() {
   echo ""
 }
 
-if [ "${1:-}" = "--watch" ]; then
+if [ "${1:-}" = "--check" ]; then
+  for src in "${SYNC_SRCS[@]}"; do
+    [ -d "$src" ] && echo "✓ $src" || echo "⚠ 見つからない: $src"
+  done
+elif [ "${1:-}" = "--watch" ]; then
   echo "=== 自動同期モード（ファイル変更を監視中）==="
   echo "終了するには Ctrl+C を押してください"
   echo ""

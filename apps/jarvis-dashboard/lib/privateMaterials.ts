@@ -51,6 +51,18 @@ export function materialHref(year: string, path: string): string {
   return `/materials/year/${year}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
+/** PDF・画像は画面で開くのが普段の動き。名前を付けて保存する入口を別に出す */
+export function needsSaveLink(path: string): boolean {
+  return /\.(pdf|png)$/i.test(path);
+}
+
+/** 保存する時のファイル名。false は「画面で開く」。zip は開けないので、いつも保存にする */
+export function saveName(segments: string[], save: boolean): string | false {
+  const last = segments[segments.length - 1] || "";
+  if (!save && !/\.zip$/i.test(last)) return false;
+  return decodeURIComponent(last).normalize("NFC");
+}
+
 /** HTML は画面で組んで返す。それ以外（PDF・画像・zip）は署名付き URL へ送る */
 export function isInlineHtml(f: MaterialFile): boolean {
   return f.type.startsWith("text/html");

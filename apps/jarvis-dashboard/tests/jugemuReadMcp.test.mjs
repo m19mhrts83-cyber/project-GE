@@ -137,9 +137,9 @@ test("鍵なし・違う鍵・URL の鍵・DB の鍵・使い回し・短い鍵�
   assert.equal(calls.length, 0);
 });
 
-test("道具は読みの2つだけ。一覧は許した13のビュー", async () => {
+test("道具は読みの3つだけ。一覧は許した13のビュー", async () => {
   const { result } = await (await send(LIST)).json();
-  assert.deepEqual(result.tools.map((t) => [t.name, t.annotations.readOnlyHint, t.inputSchema.additionalProperties]), [["list_views", true, false], ["read_view", true, false]]);
+  assert.deepEqual(result.tools.map((t) => [t.name, t.annotations.readOnlyHint, t.inputSchema.additionalProperties]), [["list_views", true, false], ["read_view", true, false], ["lookup_decision", true, false]]);
   const r = await call("list_views");
   assert.equal(r.isError, false);
   assert.deepEqual(r.views.map((v) => v.view), VIEWS);

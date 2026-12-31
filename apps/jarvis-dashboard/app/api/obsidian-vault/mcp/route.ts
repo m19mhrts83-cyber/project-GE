@@ -100,12 +100,13 @@ export async function POST(request: NextRequest) {
         },
         {
           name: "get_vault_note_excerpt",
-          description: "検索結果のsource_pathを指定し、許可フォルダ内のノートまたは見出し部分だけを追加取得する。返されたrequest_idをget_vault_read_resultへ渡す。",
+          description: "検索結果のsource_pathを指定し、許可フォルダ内のノートまたは見出し部分だけを追加取得する。返されたrequest_idをget_vault_read_resultへ渡す。結果のtruncatedがtrueなら続きがある。next_offsetをoffsetに渡して続きを取得し、途中までの内容を全文として扱わない。",
           inputSchema: {
             type: "object",
             properties: {
               source_path: { type: "string", description: "検索結果に含まれるVault相対パス" },
               heading: { type: "string", description: "任意の見出し名" },
+              offset: { type: "integer", minimum: 0, description: "続きを読む位置。前の結果のnext_offsetを渡す。省略時は先頭から" },
             },
             required: ["source_path"],
             additionalProperties: false,

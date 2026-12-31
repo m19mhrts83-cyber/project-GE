@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { bearerMatches } from "@/lib/obsidianReviewAgent";
 import { stuckPendingAlert } from "@/lib/obsidianReviewInbox";
+import { driveStuckRows } from "@/lib/obsidianReviewStatus";
 import { sendSlackAsCaptain } from "@/lib/slackCaptain";
 
 export const runtime = "nodejs";
@@ -45,6 +46,7 @@ export async function POST(request: NextRequest) {
 
   // Reviews accepted from ChatGPT but not saved on the Mac (e.g. --reads-only, errors). Never blocks the poll check.
   await reportStuckPending(supabase);
+  await reportStuckDrive(supabase);
 
   const now = Date.now();
   const lastPoll = state.last_poll_at ? Date.parse(state.last_poll_at) : null;
@@ -132,4 +134,34 @@ async function reportStuckPending(supabase: NonNullable<ReturnType<typeof create
       .eq("agent_id", "mac");
     if (updateError) console.error("obsidian_review_stuck_memo_failed", updateError.code || "db_error");
   }
+}
+
+/** Saved on the Mac 1h+ ago but still not on Drive (iPhone cannot see it). One line per review. */
+async function reportStuckDrive(supabase: NonNullable<ReturnType<typeof createServiceClient>>): Promise<void> {
+  const { data, error } = await supabase
+    .from("obsidian_review_inbox")
+    .select("review_id,review_date,delivered_at,drive_alerted_at")
+    .eq("status", "delivered")
+    .eq("drive_status", "pending")
+    .is("drive_alerted_at", null)
+    .limit(50);
+  if (error) {
+    console.error("obsidian_review_drive_check_failed", error.code || "db_error");
+    return;
+  }
+  const stuck = driveStuckRows(data || [], Date.now());
+  if (!stuck.length) return;
+  const webhook = (process.env.SLACK_WEBHOOK_AI_TEAM_OPS || "").trim();
+  if (!webhook) return;
+  const dates = [...new Set(stuck.map((r) => String(r.review_date)))].sort().join("・");
+  const text = `【要確認】814 Obsidian日次連携\nDrive に1時間上がっていないレビュー ${stuck.length}件（${dates}）。Mac には保存済み。iPhone ではまだ読めません。`;
+  if (!(await sendSlackAsCaptain(webhook, text, "814"))) {
+    console.error("obsidian_review_drive_slack_failed");
+    return;
+  }
+  const { error: updateError } = await supabase
+    .from("obsidian_review_inbox")
+    .update({ drive_alerted_at: new Date().toISOString() })
+    .in("review_id", stuck.map((r) => r.review_id));
+  if (updateError) console.error("obsidian_review_drive_memo_failed", updateError.code || "db_error");
 }
