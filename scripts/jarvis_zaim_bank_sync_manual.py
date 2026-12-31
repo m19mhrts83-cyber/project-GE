@@ -53,7 +53,7 @@ Zaim の連携設定ページ（https://zaim.net/online_accounts）を Playwrigh
 - JARVIS_ZAIM_HEADLESS=1             --headless を付けなくても画面なしで動かす
 - ZAIM_QUESTION_SENDERS_PAYPAY_CARD   question_auto で許可する送り主（"|" 区切り。.env.jarvis_private だけに置く）。
                                      無ければ自動入力は働かず、今までどおり人へ回す。
-- ZAIM_QUESTION_SENDERS_V_POINT       Vポイントサイトの見るだけ（observe）で届いたかを見る送り主（同上。無ければその口座は働かない）
+- ZAIM_QUESTION_SENDERS_V_POINT       Vポイントサイトの見るだけ（observe）で届いたかを見る送り主（同上。空の間は観察の回で、ちょうど1通届いた時だけ自動で置く）
 - JARVIS_ZAIM_QUESTION_DISABLE=1     question_auto を止める
 - JARVIS_CAPTCHA_AI=1                --try-captcha-ai を既定で有効にする
 - 秘密（OTP を読む Gmail のトークンなど）は .env.jarvis_private と jarvis_login_otp 側が持つ。

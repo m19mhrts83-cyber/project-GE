@@ -48,11 +48,15 @@ ALLOWED_FIELDS = frozenset(
         "check",  # 事前点検の項目名
         # 確認コードの「見るだけ」の真偽（zaim_question_observe。値は入らない・bool だけ）
         "heading_match", "question_match", "one_field", "one_submit", "code_arrived", "body_match",
+        # 送り主を覚える観察の回: 窓の中の確認コードSMSの通数（数だけ）と、置いたか／置かない理由の短い語（値は入らない）
+        "sms_count", "sender_learn", "sender_saved",
     }
 )
 
 # bool 以外は受けない項目（真偽に見せかけた値を書かせない）
-BOOL_FIELDS = frozenset({"heading_match", "question_match", "one_field", "one_submit", "code_arrived", "body_match"})
+BOOL_FIELDS = frozenset(
+    {"heading_match", "question_match", "one_field", "one_submit", "code_arrived", "body_match", "sender_saved"}
+)
 _MAX_STR = 80
 _CODE_LIKE = re.compile(r"^\d{4,8}$")
 _secrets_lock = threading.Lock()
