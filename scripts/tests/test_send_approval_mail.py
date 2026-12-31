@@ -124,8 +124,17 @@ class FakeStore:
             return None
         if fields["state"] == "sent" and r["mail"] and not (fields.get("evidence") or {}).get("gmail_message_id"):
             raise sa.SendApprovalError("sent mail needs evidence")
+        if r["mail"] and r["state"] == "sending" and not (fields["state"] == "unknown" and r["claimed_at"] < sa.utc_now(-9)):
+            raise sa.SendApprovalError("still sending (only the sender can finish)")
         r.update(fields)
         return self.get(aid)
+
+    def finish_claimed(self, aid, mark, state, note, evidence):
+        r = self.rows[aid]
+        if r["claimed_by"] != mark or not (r["state"] == "sending" or (r["state"] == "unknown" and state != "unknown")):
+            return False
+        r.update(state=state, result_note=note, finished_at=sa.utc_now(), **({"evidence": evidence} if evidence else {}))
+        return True
 
     def triage(self, tid):
         return self.desk.get(tid)
@@ -150,7 +159,7 @@ class FakeStore:
             raise sa.SendApprovalError("見つかりません")
         return self.rights[holder]
 
-    def finish_right(self, holder, state, evidence, note):
+    def resolve_right(self, holder, state, evidence, note):
         r = self.rights[holder]
         assert r["state"] == "unknown"
         r.update(state=state, evidence=evidence, note=note)
@@ -260,7 +269,16 @@ class CreateTest(Case):
         b = self.create("--from-account", "estate", how=("--revise", a["id"]))
         self.assertEqual(sender(b), ("estate", ADDR["estate"], False))
         # 次の版は、決めた差出人を黙って戻さない
-        self.assertEqual(sender(self.create())[0], "estate")
+        # スレッドも、その差出人の箱の物だけを使う（元のメールがある admin の thread_id を混ぜない）
+        self.assertEqual(sender(self.create()), ("estate", ADDR["estate"], False))
+        self.boxes["estate"].put("e1", {"Message-ID": ORIGINAL}, thread="estate-thread")
+        c = self.create()
+        self.assertEqual((sender(c), self.store.rows[c["id"]]["mail"]["thread_id"]), (("estate", ADDR["estate"], True), "estate-thread"))
+        d = self.create("--from-account", "admin")
+        self.assertEqual((sender(d)[0], self.store.rows[d["id"]]["mail"]["thread_id"]), ("admin", "t1"))
+        self.boxes["estate"].put("e2", {"Message-ID": ORIGINAL}, thread="other")  # 1つに決まらない
+        e = self.create("--from-account", "estate")
+        self.assertIsNone(self.store.rows[e["id"]]["mail"]["thread_id"])
         # 新しいメールは estate
         self.assertEqual(sender(self.create("--to", "new@example.net", "--subject", "s", how=())), ("estate", ADDR["estate"], False))
 
@@ -355,8 +373,6 @@ class SendTest(Case):
         att.write_bytes(b"abc")
         cases = {
             "添付": lambda: att.write_bytes(b"abd"),
-            "別の経路": lambda: self.boxes["admin"].put("x", {"Subject": "Re: 試しの件", "To": "partner@example.net"}, labels=("SENT",)),
-            "デスクではもう": lambda: self.store.desk["triage-1"].update(status="sent"),
             "行が見つかりません": lambda: self.store.desk.clear(),
         }
         for word, change in cases.items():
@@ -375,24 +391,87 @@ class SendTest(Case):
         self.boxes["estate"].put("x", {"Subject": "Re: 試しの件", "To": "partner@example.net", "In-Reply-To": "<other@example.com>"}, labels=("SENT",))
         self.assertEqual(self.send(aid)["state"], "sent")
 
-    def test_other_reply_is_found_by_message_id_not_by_subject(self):
+    def test_other_reply_fixes_the_case_or_waits_for_a_person(self):
         sent = {"labels": ("SENT",)}
         found = {
-            "件名も宛先も違う": ({"Subject": "全く別の件名", "To": "someone@example.net", "In-Reply-To": ORIGINAL}, {}),
-            "References だけ": ({"Subject": "別", "To": "someone@example.net", "References": f"<a@example.com> {ORIGINAL}"}, {}),
-            "見出しなし・同じスレッド": ({"Subject": "別", "To": "someone@example.net"}, {"thread": "t1"}),
-            "見出しなし・相手は Cc": ({"Subject": "RE:  試しの件", "To": "x@example.net", "Cc": "Partner <partner@example.net>"}, {"thread": "t9"}),
+            "件名も宛先も違う": ("sent", {"Subject": "全く別の件名", "To": "someone@example.net", "In-Reply-To": ORIGINAL}, {}),
+            "References だけ": ("sent", {"Subject": "別", "To": "someone@example.net", "References": f"<a@example.com> {ORIGINAL}"}, {}),
+            "見出しなし・同じスレッド": ("maybe", {"Subject": "別", "To": "someone@example.net"}, {"thread": "t1"}),
+            "見出しなし・相手は Cc": ("maybe", {"Subject": "RE:  試しの件", "To": "x@example.net", "Cc": "Partner <partner@example.net>"}, {"thread": "t9"}),
         }
-        for name, (h, extra) in found.items():
+        for name, (kind, h, extra) in found.items():
             with self.subTest(name):
                 self.setUp()
-                aid = self.pressed()
+                att = self.dir / "a.pdf"
+                att.write_bytes(b"abc")
+                aid = self.pressed("--attach", str(att))
+                att.write_bytes(b"abd")  # ほかにも止まる理由がある時でも、返信が出ていることを先に見る
                 for i in range(30):
                     self.boxes["admin"].put(f"n{i}", {"Subject": "無関係", "To": "z@example.net"}, thread=f"n{i}", **sent)
                 self.boxes["admin"].put("x", h, **{"thread": "t9", **sent, **extra})
-                r = self.send(aid)
-                self.assertEqual((r["state"], self.boxes["estate"].sends), ("failed", 0))
+                rc, _, _ = self.run_cli("send", aid, "--by", "工兵")
+                r = self.store.rows[aid]
+                self.assertEqual((rc, r["state"]), (1, "failed") if kind == "sent" else (3, "unknown"))
+                self.assertEqual((r["evidence"]["elsewhere"], r["evidence"]["other_gmail_message_id"], self.boxes["estate"].sends), (kind, "x", 0))
                 self.assertIn("別の経路", r["result_note"])
+                self.assertNotIn("gmail_message_id", r["evidence"])
+
+    def test_sure_reply_wins_over_a_guess(self):
+        aid = self.pressed()
+        self.boxes["estate"].put("guess", {"Subject": "Re: 試しの件", "To": "partner@example.net"}, labels=("SENT",))
+        self.boxes["m19m"].put("sure", {"In-Reply-To": ORIGINAL}, labels=("SENT",))
+        self.assertEqual(self.send(aid)["evidence"]["other_gmail_message_id"], "sure")
+
+    def test_desk_already_sent(self):
+        for payload, state, kind in (({"gmail_sent_id": "g7"}, "failed", "sent"), ({"send_evidence": {"gmail_message_id": "g8"}}, "failed", "sent"), ({}, "unknown", "maybe")):
+            with self.subTest(state):
+                self.setUp()
+                aid = self.pressed()
+                self.store.desk["triage-1"].update(status="sent", payload=payload)
+                r = self.send(aid)
+                self.assertEqual((r["state"], r["evidence"]["elsewhere"], self.boxes["estate"].sends), (state, kind, 0))
+                self.assertIn("デスクではもう", r["result_note"])
+
+    def test_waiting_for_a_person_is_settled_by_hand(self):
+        for flag, want in (([], None), (["--already-replied"], "sent")):
+            self.setUp()
+            aid = self.pressed()
+            self.boxes["admin"].put("x", {"Subject": "Re: 試しの件", "To": "partner@example.net"}, labels=("SENT",))
+            self.assertEqual(self.send(aid)["state"], "unknown")
+            self.assertEqual(self.run_cli_nosleep("verify", aid)[0], 2)
+            self.assertEqual(self.store.rows[aid]["state"], "unknown")
+            self.assertEqual(self.run_cli("finish", aid, "--result", "failed", "--note", "人が確かめた", *flag)[0], 0)
+            r = self.store.rows[aid]
+            self.assertEqual((r["state"], r["result_note"]), ("failed", "人が確かめた"))
+            if want:
+                self.assertEqual((r["evidence"]["elsewhere"], r["evidence"]["confirmed"]), ("sent", "human"))
+
+    def test_hand_finish_does_not_touch_a_running_send(self):
+        aid = self.pressed()
+        box, real = self.boxes["estate"], self.boxes["estate"].send
+        seen = []
+
+        def during(raw, thread):
+            for result in ("failed", "unknown", "sent"):
+                rc, _, e = self.run_cli("finish", aid, "--result", result)
+                seen.append((rc, self.store.rows[aid]["state"]))
+            with self.assertRaises(sa.SendApprovalError):  # CLI の検査を抜けても DB が断る
+                sa.finish(self.store, aid, "failed", "")
+            return real(raw, thread)
+        with patch.object(box, "send", during):
+            self.assertEqual(self.send(aid)["state"], "sent")
+        self.assertEqual(seen, [(2, "sending")] * 3)
+
+    def test_state_changed_just_before_sending_stops(self):
+        aid = self.pressed()
+        real = sam.build_mime
+
+        def slow(row, files):  # 組み立てている間に Mac が眠り、見回りが unknown にした
+            self.store.rows[aid].update(state="unknown")
+            return real(row, files)
+        with patch.object(sam, "build_mime", slow), self.assertRaises(sa.SendApprovalError):
+            self.send(aid)
+        self.assertEqual((self.store.rows[aid]["state"], self.boxes["estate"].sends), ("unknown", 0))
 
     def test_sent_before_the_first_version_and_the_original_itself_do_not_stop(self):
         aid = self.pressed()
@@ -555,16 +634,20 @@ class GmailTest(unittest.TestCase):
         return sam.Mailbox("estate", g)
 
     def test_search_follows_every_page_or_stops(self):
-        def pages(total):
+        def pages(*sizes):
             def f(req, timeout=0):
                 q = sam.urllib.parse.parse_qs(sam.urllib.parse.urlparse(req.full_url).query)
                 n = int(q.get("pageToken", ["0"])[0])
-                more = {"nextPageToken": str(n + 1)} if n + 1 < total else {}
-                return io.BytesIO(json.dumps({"messages": [{"id": f"{n}-{i}"} for i in range(100)], **more}).encode())
+                more = {"nextPageToken": str(n + 1)} if n + 1 < len(sizes) else {}
+                return io.BytesIO(json.dumps({"messages": [{"id": f"{n}-{i}"} for i in range(sizes[n])], **more}).encode())
             return f
-        self.assertEqual(len(self.box(pages(3)).search("in:sent")), 300)
-        with self.assertRaises(sam.MailUnreadable):
-            self.box(pages(99)).search("in:sent")
+        for sizes, ok in (((100, 100, 100), True), ((100,) * 5, True), ((100, 100, 100, 100, 90, 10), True), ((100, 100, 100, 100, 90, 20), False), ((100,) * 5 + (1,), False), ((100,) * 5 + (0,), False), ((100,) * 9, False)):
+            with self.subTest(sizes):
+                if ok:
+                    self.assertEqual(len(self.box(pages(*sizes)).search("in:sent")), sum(sizes))
+                else:
+                    with self.assertRaises(sam.MailUnreadable):
+                        self.box(pages(*sizes)).search("in:sent")
 
     def test_errors_after_the_request_are_split(self):
         def http(code):

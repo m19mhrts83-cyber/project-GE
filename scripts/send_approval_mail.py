@@ -172,11 +172,12 @@ class Mailbox:
         while True:
             r = self.get("messages", q=q, maxResults=100, **page)
             out += [str(m["id"]) for m in r.get("messages") or []]
-            if not r.get("nextPageToken"):
-                return out
-            if len(out) >= MAX_SCAN:
+            more = r.get("nextPageToken")
+            if len(out) > MAX_SCAN or (more and len(out) == MAX_SCAN):
                 raise MailUnreadable(f"{self.account} の送信済みが多く、全部は確かめられません（{MAX_SCAN}通まで）")
-            page = {"pageToken": r["nextPageToken"]}
+            if not more:
+                return out
+            page = {"pageToken": more}
 
     def raw(self, gmail_id: str) -> tuple[dict[str, Any], bytes]:
         m = self.get(f"messages/{urllib.parse.quote(gmail_id, safe='')}", format="raw")
@@ -271,6 +272,10 @@ def find_original(box: Mailbox, ref: str) -> dict[str, Any]:
     return o
 
 
+def case_key_of(o: Mapping[str, Any]) -> str:
+    return f"mid:{o['h']['message-id'].strip()}"
+
+
 def reply_parts(o: Mapping[str, Any], sender: Mailbox, same_box: bool) -> dict[str, Any]:
     """元のメール → 案件の鍵・返信先の欄。thread は、差出人の箱に同じメールがある時だけ付ける。"""
     h = o["h"]
@@ -281,7 +286,7 @@ def reply_parts(o: Mapping[str, Any], sender: Mailbox, same_box: bool) -> dict[s
         ids = sender.search(f"rfc822msgid:{mid.strip('<>')}")
         thread = sender.headers(ids[0])["threadId"] if len(ids) == 1 else None
     return {
-        "case_key": f"mid:{mid}",
+        "case_key": case_key_of(o),
         "to": addresses([h.get("reply-to") or h.get("from") or ""])[:1],
         "subject": reply_subject(" ".join(h.get("subject", "").split())),
         "in_reply_to": mid,
@@ -393,8 +398,10 @@ def read_back(box: Mailbox, row: Mapping[str, Any], gmail_id: str) -> tuple[dict
     }, diff
 
 
-def sent_elsewhere(row: Mapping[str, Any], since: datetime, box_of: Boxes) -> str:
-    """この案件の最初の版より後に、別の経路で返信が出ていれば、その箱の名前。
+def sent_elsewhere(row: Mapping[str, Any], since: datetime, box_of: Boxes) -> dict[str, Any] | None:
+    """この案件の最初の版より後に、別の経路で出た返信。無ければ None。
+
+    elsewhere が sent なら、返信先の見出しが元のメールを指す確かな物。maybe は、件名と相手かスレッドだけの推定。
 
     3つの箱の、その間の送信済みを全部見る。全部は見られない時は MailUnreadable（送らない）。
     """
@@ -403,6 +410,7 @@ def sent_elsewhere(row: Mapping[str, Any], since: datetime, box_of: Boxes) -> st
     subject = " ".join(m["subject"].split()).lower()
     people = {*m["to"], *m["cc"]}
     start = int(since.timestamp()) - 60
+    maybe: dict[str, Any] | None = None
     for account in TOKENS:
         box = box_of(account)
         threads = {box.headers(x)["threadId"] for x in box.search(f"rfc822msgid:{irt.strip('<>')}")} if irt else set()
@@ -413,15 +421,14 @@ def sent_elsewhere(row: Mapping[str, Any], since: datetime, box_of: Boxes) -> st
                 continue
             answers = re.findall(r"<[^<>\s]+>", h.get("in-reply-to") or h.get("references") or "")
             if irt and irt in answers:
-                return account  # 件名や宛先を変えていても、同じメールへの返信
+                return {"elsewhere": "sent", "account": account, "other_gmail_message_id": gid}  # 件名や宛先を変えていても、同じメールへの返信
             if h.get("in-reply-to", "").strip():
                 continue  # 別のメールへの返信
             # 返信先の見出しが無い物（デスクの直接の送信など）は、スレッドか、件名と相手で見る
-            if x["threadId"] in threads:
-                return account
-            if " ".join(h.get("subject", "").split()).lower() == subject and people & set(addresses([h.get("to", ""), h.get("cc", "")])):
-                return account
-    return ""
+            same = " ".join(h.get("subject", "").split()).lower() == subject and people & set(addresses([h.get("to", ""), h.get("cc", "")]))
+            if x["threadId"] in threads or same:
+                maybe = maybe or {"elsewhere": "maybe", "account": account, "other_gmail_message_id": gid}
+    return maybe
 
 
 def find_sent(box: Mailbox, mark: str, since: datetime, *, tries: int = 1, wait: float = 5, sleep: Callable[[float], None] = time.sleep) -> str:

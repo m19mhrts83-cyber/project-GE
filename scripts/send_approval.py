@@ -223,15 +223,19 @@ class Store:
     def _rpc(self, name: str, body: dict[str, Any]) -> Any:
         return self._req("POST", {}, body, f"rpc/{name}")
 
-    def finish_right(self, holder: str, state: str, evidence: dict[str, Any] | None, note: str) -> None:
-        if self._rpc("send_right_finish", {"p_holder": holder, "p_state": state, "p_evidence": evidence, "p_note": note}) is not True:
-            raise SendApprovalError("結果を残せません（もう決着しているか、送っている途中です）")
+    def resolve_right(self, holder: str, state: str, evidence: dict[str, Any] | None, note: str) -> None:
+        if self._rpc("send_right_resolve", {"p_holder": holder, "p_state": state, "p_evidence": evidence, "p_note": note}) is not True:
+            raise SendApprovalError("結果を残せません（決着させられるのは unknown の物だけです）")
 
     def open_direct(self, after_iso: str = "") -> list[dict[str, Any]]:
         """途中で落ちた分を unknown にしてから、不明のままの物を返す。"""
         self._rpc("send_right_stop_stuck", {})
         q = {"select": "id:holder,state,via,account,triage_id,note,finished_at", "holder": "like.sd-*", "state": "eq.unknown", "order": "finished_at.asc"}
         return self._req("GET", {**q, **({"finished_at": f"gt.{after_iso}"} if after_iso else {})}, table="send_rights")
+
+    def finish_claimed(self, aid: str, mark: str, state: str, note: str, evidence: dict[str, Any] | None) -> bool:
+        body = {"p_id": check_id(aid), "p_claim": mark, "p_state": state, "p_note": note or None, "p_evidence": evidence}
+        return self._rpc("send_approval_finish", body) is True
 
     def expire_waiting(self, now_iso: str) -> int:
         return len(self._req("PATCH", {"select": "id", "state": "eq.waiting", "expires_at": f"lte.{now_iso}"}, {"state": "expired", "images": []}))
@@ -248,16 +252,23 @@ def utc_now(minutes: float = 0) -> str:
 
 
 def claim(store: Any, aid: str, by: str) -> dict[str, Any]:
-    row = store.move(aid, ("pressed",), {"state": "sending", "claimed_by": by, "claimed_at": utc_now()}, "*")
+    # 自分だけの印。メールは、この印を渡した処理だけが結果を残せる（DB が見る）
+    mark = f"{by}#{secrets.token_hex(8)}"
+    row = store.move(aid, ("pressed",), {"state": "sending", "claimed_by": mark, "claimed_at": utc_now()}, "*")
     if row is None:
         state = store.get(aid, BRIEF)["state"]
         raise SendApprovalError(f"送り始められません（今の状態: {state}）。押された物を1人だけが取れます")
     return row
 
 
-def finish(store: Any, aid: str, result: str, note: str, evidence: dict[str, Any] | None = None) -> dict[str, Any]:
+def finish(store: Any, aid: str, result: str, note: str, evidence: dict[str, Any] | None = None, mark: str = "") -> dict[str, Any]:
+    """結果を残す。mark は、送る処理が自分で取った印。印なしでは、送っている途中のメールは閉じられない。"""
     if result not in RESULTS:
         raise SendApprovalError("結果は sent / failed / unknown のどれかです")
+    if mark:
+        if not store.finish_claimed(aid, mark, result, note[:500], evidence):
+            raise SendApprovalError(f"結果を残せません（今の状態: {store.get(aid, BRIEF)['state']}）")
+        return store.get(aid)
     frm = ("sending",) if result == "unknown" else ("sending", "unknown")
     fields = {"state": result, "result_note": note[:500] or None, "finished_at": utc_now(), "images": []}
     if evidence:
@@ -317,13 +328,14 @@ def build_mail(store: Any, a: Any, box_of: sam.Boxes) -> tuple[str, dict[str, An
             raise SendApprovalError("元のメールがある受信箱（--mailbox estate / admin / m19m）が要ります")
         if not a.reply_triage:
             received = mailbox
-        account = account or ("estate" if a.trial else received)  # 返信は、届いた箱から返す
+        original = sam.find_original(box_of(mailbox), ref)
+        last = next(iter(store.case(sam.case_key_of(original))), None)
+        # 差出人を先に決める: 指定 → 前の版と同じ → 試しは estate → 届いた箱。スレッドは、その箱の物だけを使う
+        account = account or ((last or {}).get("mail") or {}).get("from_account") or ("estate" if a.trial else received)
         if account not in sam.TOKENS:
             raise SendApprovalError("届いた箱から返せません。--from-account で差出人を指定してください")
-        original = sam.find_original(box_of(mailbox), ref)
         parts = sam.reply_parts(original, box_of(account), mailbox == account)
         case_key = parts.pop("case_key")
-        last = next(iter(store.case(case_key)), None)
     else:
         case_key, account = sam.new_case_key(), account or "estate"
 
@@ -333,9 +345,8 @@ def build_mail(store: Any, a: Any, box_of: sam.Boxes) -> tuple[str, dict[str, An
     if last and not a.revise and old:
         # 別の経路で直した宛先・件名を、黙って元に戻さない
         parts["to"], parts["subject"] = old["to"], old["subject"]
-        account = a.from_account or old["from_account"]
         triage_id = triage_id or old["triage_id"]
-    if last and old and account != old["from_account"]:
+    if a.revise and account != old["from_account"]:
         parts["thread_id"] = None
         if parts["in_reply_to"]:
             ids = box_of(account).search(f"rfc822msgid:{parts['in_reply_to'].strip('<>')}")
@@ -400,7 +411,7 @@ class TrialStop(BaseException):
     """試しで、送信の途中に止める。"""
 
 
-def settle(store: Any, row: Mapping[str, Any], box: sam.Mailbox, gid: str, why: str, *, sleep: Callable[[float], None]) -> dict[str, Any]:
+def settle(store: Any, row: Mapping[str, Any], box: sam.Mailbox, gid: str, why: str, *, sleep: Callable[[float], None], mark: str = "") -> dict[str, Any]:
     """送る要求を出した後。送信済みを読み戻して sent か unknown に決める。"""
     ev: dict[str, Any] | None = {"gmail_message_id": gid, "account": box.account, "verified": False, "via": "send_approval"} if gid else None
     try:
@@ -415,7 +426,7 @@ def settle(store: Any, row: Mapping[str, Any], box: sam.Mailbox, gid: str, why: 
                         raise
                     sleep(3)
             if not diff:
-                return finish(store, row["id"], "sent", "送信済みを読み戻して確かめました", ev)
+                return finish(store, row["id"], "sent", "送信済みを読み戻して確かめました", ev, mark)
             why = f"送信済みの中身が版と違います（{diff}）"
         else:
             why = f"{why}。送信済みにも見つかりません"
@@ -423,7 +434,7 @@ def settle(store: Any, row: Mapping[str, Any], box: sam.Mailbox, gid: str, why: 
         why = f"{why or '送信済みを読み戻せません'}（{e}）"
     if row["state"] == "unknown":
         raise SendApprovalError(f"まだ決着していません: {why}")
-    return finish(store, row["id"], "unknown", why, ev)
+    return finish(store, row["id"], "unknown", why, ev, mark)
 
 
 def send(store: Any, aid: str, by: str, box_of: sam.Boxes, *, trial_stop: str = "", sleep: Callable[[float], None] = time.sleep) -> dict[str, Any]:
@@ -438,23 +449,27 @@ def send(store: Any, aid: str, by: str, box_of: sam.Boxes, *, trial_stop: str = 
 
     # 1. 取る前に、読むだけの確かめ。読めない時は押された状態のまま終わる（見回りがもう一度やる）
     stop, files = "", []
+    other: dict[str, Any] | None = None  # 別の経路で出ていた返信
     box = box_of(mail["from_account"])
     try:
-        tid = mail["triage_id"]
-        if tid:
-            desk = store.triage(tid)
-            if not desk:
-                raise sam.MailStop("デスクの行が見つかりません")
-            if desk["status"] == "sent":
-                raise sam.MailStop("デスクではもう送信済みです")
+        # 別の経路の返信を最初に見る。後の理由で止まると、返信が出ているのに権利を戻してしまうため
+        first = sam.parse_ts(store.case(row["case_key"])[-1]["created_at"])
+        other = sam.sent_elsewhere(row, first, box_of)
+        desk = store.triage(mail["triage_id"]) if mail["triage_id"] else {"status": ""}
+        if desk and desk["status"] == "sent" and (other or {}).get("elsewhere") != "sent":
+            p = desk.get("payload") or {}
+            gid = str((p.get("send_evidence") or {}).get("gmail_message_id") or p.get("gmail_sent_id") or "")
+            other = {"elsewhere": "sent" if gid else "maybe", "account": p.get("gmail_sent_account"), "other_gmail_message_id": gid or None}
+            raise sam.MailStop("デスクではもう送信済みです" + ("" if gid else "（送ったメールの id は残っていません）"))
+        if other:
+            sure = other["elsewhere"] == "sent"
+            raise sam.MailStop(f"同じ返信が別の経路で{'もう出ています' if sure else '出ているようです'}（{other['account']} の送信済み）")
+        if not desk:
+            raise sam.MailStop("デスクの行が見つかりません")
         if box.address() != mail["from"]:
             raise sam.MailStop("差出人のアカウントが、承認された物と違います")
         sam.check_mail(mail, lambda: box_of("m19m").address())
         files = sam.load_attachments(mail["attachments"])
-        first = sam.parse_ts(store.case(row["case_key"])[-1]["created_at"])
-        where = sam.sent_elsewhere(row, first, box_of)
-        if where:
-            raise sam.MailStop(f"同じ返信が別の経路でもう出ています（{where} の送信済み）")
     except sam.MailUnreadable as e:
         raise SendApprovalError(f"確かめられないので送っていません（押された状態のままです）: {e}") from None
     except sam.MailStop as e:
@@ -474,34 +489,41 @@ def send(store: Any, aid: str, by: str, box_of: sam.Boxes, *, trial_stop: str = 
         cancel(store, aid, "中身が、押された版と違うため止めました。送っていません")
         raise SendApprovalError("中身が、押された版と違うため止めました。送っていません") from None
 
-    asked = False
+    asked, mark = False, row["claimed_by"]
     try:
         if not stop and sam.content_hash(row) != row["pressed_hash"]:
             stop = "中身の印が、押された版と違います"
+        if stop and other and other["elsewhere"] == "maybe":
+            # 推定だけでは、権利を戻すことも送信済みにすることもしない。人が決めるまで両方の経路を止める
+            return finish(store, aid, "unknown", f"この版は送っていません。確認待ちです：{stop}", other, mark)
         if stop:
-            return finish(store, aid, "failed", f"送っていません：{stop}")
+            return finish(store, aid, "failed", f"送っていません：{stop}", other, mark)
         raw = sam.build_mime(row, files)
         diff = sam.mismatch(row, raw)  # 送った後の読み戻しと同じ物差しで、送る前にも見る
         if diff:
-            return finish(store, aid, "failed", f"送っていません：組み立てたメールが版と違います（{diff}）")
+            return finish(store, aid, "failed", f"送っていません：組み立てたメールが版と違います（{diff}）", None, mark)
         if trial_stop == "before":
             raise TrialStop("送る直前で止めました")
         gid, why = "", ""
+        # Mac が眠っていた間などに、見回りが unknown にしていたら送らない
+        now = store.get(aid)
+        if (now["state"], now["claimed_by"]) != ("sending", mark):
+            raise SendApprovalError(f"送る直前に状態が変わっていたため、送っていません（今の状態: {now['state']}）")
         asked = True
         try:
             gid = str(box.send(raw, mail["thread_id"])["id"])
         except (sam.SendRejected, sam.MailUnreadable) as e:
-            return finish(store, aid, "failed", f"送っていません：{e}")
+            return finish(store, aid, "failed", f"送っていません：{e}", None, mark)
         except sam.SendUncertain as e:
             why = str(e)
         if trial_stop == "after":
             raise TrialStop("送った直後に止めました")
-        return settle(store, row, box, gid, why, sleep=sleep)
+        return settle(store, row, box, gid, why, sleep=sleep, mark=mark)
     except SendApprovalError:
         raise  # 台帳に書けない。sending のまま残り、見回りが unknown にする
     except BaseException as e:
         # 途中で落ちた時は、送り直さずに unknown で止める
-        finish(store, aid, "unknown", f"途中で止まりました（{type(e).__name__}・{'送る要求の後' if asked else '送る要求の前'}）")
+        finish(store, aid, "unknown", f"途中で止まりました（{type(e).__name__}・{'送る要求の後' if asked else '送る要求の前'}）", None, mark)
         if isinstance(e, (TrialStop, Exception)):
             return store.get(aid)
         raise
@@ -517,7 +539,7 @@ def verify_direct(store: Any, holder: str, box_of: sam.Boxes) -> dict[str, Any]:
     if not gid:
         raise SendApprovalError("まだ決着していません: 送信済みに見つかりません")
     x = box.headers(gid)
-    store.finish_right(holder, "sent", {
+    store.resolve_right(holder, "sent", {
         "gmail_message_id": gid, "gmail_thread_id": x["threadId"], "account": box.account, "to": sam.addresses([x["h"].get("to", "")]),
         "message_id": x["h"].get("message-id", ""), "sent_at": x["at"], "verified": True, "via": r["via"],
     }, "送信済みを探して確かめました")
@@ -581,6 +603,8 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("id")
         for x in extra:
             p.add_argument(f"--{x}", required=x != "note", default="" if x == "note" else None, choices=RESULTS if x == "result" else None)
+        if name == "finish":
+            p.add_argument("--already-replied", action="store_true", help="確認待ちのメールを、人が「別の経路で返信済み」と確かめた時に failed と一緒に付ける。どの道からも送れないままになる")
     return ap
 
 
@@ -672,12 +696,20 @@ def main(argv: list[str] | None = None, *, store: Any = None, box_of: sam.Boxes 
         elif a.cmd == "finish" and DIRECT_RE.match(a.id):
             if a.result != "failed":
                 raise SendApprovalError("直接の送信（sd-）は、verify で決めるか、送信済みに無いと人が確かめた時だけ --result failed にします")
-            store.finish_right(a.id, "released", None, a.note)
+            store.resolve_right(a.id, "released", None, a.note)
             out({"id": a.id, "state": "released"})
         elif a.cmd == "finish":
-            if a.result == "sent" and store.get(a.id).get("mail"):
-                raise SendApprovalError("メールの sent は、verify で送信済みを読み戻して決めます")
-            out(finish(store, a.id, a.result, a.note))
+            ev = None
+            r = store.get(a.id)
+            if r.get("mail"):
+                if a.result != "failed":
+                    raise SendApprovalError("メールの sent は、verify で送信済みを読み戻して決めます。unknown は、送る処理と見回りが付けます")
+                if r["state"] != "unknown":
+                    raise SendApprovalError(f"手で failed にできるのは unknown のメールだけです（今の状態: {r['state']}）")
+                ev = {**(r.get("evidence") or {}), "elsewhere": "sent", "confirmed": "human"} if a.already_replied else None
+            elif a.already_replied:
+                raise SendApprovalError("--already-replied はメールだけに使えます")
+            out(finish(store, a.id, a.result, a.note, ev))
         elif a.cmd == "cancel":
             out(cancel(store, a.id, a.reason))
     except (SendApprovalError, sam.MailStop, sam.MailUnreadable, OSError, UnicodeDecodeError) as e:
