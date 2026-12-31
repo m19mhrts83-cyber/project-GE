@@ -14,6 +14,13 @@
       - 自分の問合せへの業者の返信の形の行は、点数・エリアでは退避しない（30日放置・受付終了は対象。2026-12-29）
   - 退避先は status = "passed"（見送りタブに残るため、過去データ・相場参照は100%可能）
 
+Grok 依頼の時間切れ（アイテム813。既定は無効）:
+  - inquiry_status=awaiting_grok のまま KURASHIFT_GROK_TIMEOUT_DAYS（または --grok-timeout-days）日を
+    超えた物件を、自分で第一問合せする側（awaiting_first_inquiry）へ回す。
+  - 日数の既定は 0（＝無効）。GHA の定時 --apply は、日数を明示するまで何も回さない。
+    初回は --dry-run（--apply なし）の一覧を人が了承してから、日数を指定して --apply する。
+  - 表・許可値・関数は変えない。回した物件は summary_json.grok_timeout_at が付く（二重に回さない）。
+
 実行:
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_re_cleanup.py
@@ -24,6 +31,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -253,12 +261,183 @@ def run_cleanup(
     }
 
 
+GROK_TIMEOUT_ENV = "KURASHIFT_GROK_TIMEOUT_DAYS"
+
+
+def _parse_dt(value: Any) -> datetime.datetime | None:
+    if not value:
+        return None
+    try:
+        dt = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except Exception:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return dt
+
+
+def resolve_grok_timeout_days(cli_value: int | None) -> int:
+    """日数の決め方。CLI > 環境変数 > 既定0（無効）。数でない・負の値は無効（0）。"""
+    if cli_value is not None:
+        return max(int(cli_value), 0)
+    raw = (os.environ.get(GROK_TIMEOUT_ENV) or "").strip()
+    try:
+        return max(int(raw), 0) if raw else 0
+    except ValueError:
+        return 0
+
+
+def _last_grok_handoff_at(sb: Any, deal: dict[str, Any]) -> datetime.datetime | None:
+    """最後の Grok 依頼の日時。イベントの読取に失敗したら例外を投げる（無いものとは扱わない）。"""
+    res = (
+        sb.table("kurashift_re_deal_events")
+        .select("occurred_at")
+        .eq("deal_id", deal["id"])
+        .eq("event_type", "grok_handoff_sent")
+        .order("occurred_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    if rows:
+        return _parse_dt(rows[0].get("occurred_at"))
+    sj = deal.get("summary_json") or {}
+    return _parse_dt(deal.get("inquiry_sent_at") or (sj.get("inquiry_sent_at") if isinstance(sj, dict) else None))
+
+
+def expire_awaiting_grok(
+    sb: Any,
+    *,
+    days: int,
+    apply: bool = False,
+    limit: int = 200,
+    now: datetime.datetime | None = None,
+) -> dict[str, Any]:
+    """awaiting_grok が days 日を超えた物件を awaiting_first_inquiry へ回す。
+
+    days<=0 は無効（何も読まず何も書かない）。apply=False は一覧だけ（書かない）。
+    根拠の日時が分からない物件・イベントの読取に失敗した物件は回さない（skipped に数える）。
+    """
+    out: dict[str, Any] = {
+        "enabled": days > 0, "days": days, "apply": apply,
+        "targets": [], "applied": 0, "skipped": {}, "errors": [],
+    }
+    if days <= 0:
+        return out
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    now_iso = now.isoformat()
+
+    def skip(reason: str) -> None:
+        out["skipped"][reason] = out["skipped"].get(reason, 0) + 1
+
+    res = (
+        sb.table("kurashift_re_deals")
+        .select("id, title, status, inquiry_status, inquiry_sent_at, summary_json")
+        .eq("inquiry_status", "awaiting_grok")
+        .in_("status", ["info", "viewing"])
+        .limit(500)
+        .execute()
+    )
+    for deal in res.data or []:
+        sj = deal.get("summary_json")
+        sj = dict(sj) if isinstance(sj, dict) else {}
+        try:
+            last = _last_grok_handoff_at(sb, deal)
+        except Exception:
+            skip("event_read_failed")
+            continue
+        if last is None:
+            skip("no_handoff_date")
+            continue
+        done_at = _parse_dt(sj.get("grok_timeout_at"))
+        if done_at is not None and done_at >= last:
+            skip("already_expired")
+            continue
+        age = (now - last).days
+        if age < days:
+            skip("within_days")
+            continue
+        if len(out["targets"]) >= (limit if limit > 0 else 10**9):
+            skip("over_limit")
+            continue
+        out["targets"].append({
+            "id": deal["id"], "title": deal.get("title"), "status": deal.get("status"),
+            "last_handoff_at": last.isoformat(), "days": age,
+        })
+        if not apply:
+            continue
+        sj.update({
+            "grok_timeout_at": now_iso,
+            "grok_timeout_from": "awaiting_grok",
+            "awaiting_kurashift_first_inquiry": True,
+            "s1_inquiry_action": "grok_timeout",
+        })
+        try:
+            # 読んだ時から変わっていた（返信が来た等）なら当たらないよう、元の値も条件にする
+            upd = (
+                sb.table("kurashift_re_deals")
+                .update({"inquiry_status": "awaiting_first_inquiry", "summary_json": sj, "updated_at": now_iso})
+                .eq("id", deal["id"])
+                .eq("inquiry_status", "awaiting_grok")
+                .execute()
+            )
+            if not (getattr(upd, "data", None) or []):
+                skip("changed_meanwhile")
+                out["targets"].pop()
+                continue
+            insert_deal_event(
+                sb,
+                deal_id=deal["id"],
+                event_type="grok_handoff_ready",
+                actor="grok_timeout",
+                summary=f"Grok 依頼が{days}日返らず → 自分で第一問合せ待ちへ",
+                from_status="awaiting_grok",
+                to_status="awaiting_first_inquiry",
+                payload={"days": days, "last_handoff_at": last.isoformat()},
+                occurred_at=now_iso,
+            )
+            out["applied"] += 1
+            try:  # 段階（依頼デッキ）。失敗しても止めない
+                from jarvis_deal_stage import safe_set_stage
+
+                safe_set_stage(deal["id"], "candidate", actor="jarvis_kurashift_re_cleanup", note="grok_timeout")
+            except Exception as se:  # noqa: BLE001
+                print(f"# deal_stage import/書き込み失敗: {type(se).__name__}")
+        except Exception as e:  # noqa: BLE001
+            out["errors"].append(f"{deal['id']}: {type(e).__name__}")
+    return out
+
+
+def write_grok_timeout_list(result: dict[str, Any], path: str) -> None:
+    """一覧（物件名つき）を、リポの外のファイルへ書く。標準出力には物件名を出さない。"""
+    lines = [
+        f"# awaiting_grok 時間切れ {'適用' if result.get('apply') else 'dry-run'}一覧（{result.get('days')}日）",
+        "",
+        f"- 対象 {len(result['targets'])}件 / 適用 {result['applied']}件 / 見送り {result['skipped']}",
+        "",
+        "| id | status | 最後の依頼 | 経過日 | 物件名 |",
+        "|---|---|---|---|---|",
+    ]
+    for t in result["targets"]:
+        title = str(t.get("title") or "").replace("|", "/")
+        lines.append(f"| {t['id']} | {t['status']} | {str(t['last_handoff_at'])[:10]} | {t['days']} | {title} |")
+    Path(path).expanduser().write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="KURASHIFT stale deal auto cleanup")
     ap.add_argument("--apply", action="store_true", help="実際に DB を更新して退避")
     ap.add_argument("--stale-days", type=int, default=30, help="放置日数（既定30日）")
     ap.add_argument("--low-score-threshold", type=float, default=4.0, help="低スコア閾値（既定4.0点）")
     ap.add_argument("--limit", type=int, default=200, help="1回の最大処理件数（既定200件）")
+    ap.add_argument(
+        "--grok-timeout-days", type=int, default=None,
+        help=f"awaiting_grok の時間切れ日数。未指定は環境変数 {GROK_TIMEOUT_ENV}、それも無ければ無効（0）",
+    )
+    ap.add_argument(
+        "--grok-timeout-list", default="",
+        help="時間切れ一覧（物件名つき）を書くファイル（リポの外を指定。標準出力には物件名を出さない）",
+    )
     args = ap.parse_args()
 
     sb = sb_client()
@@ -269,6 +448,18 @@ def main() -> int:
         low_score_threshold=args.low_score_threshold,
         limit=args.limit,
     )
+    gdays = resolve_grok_timeout_days(args.grok_timeout_days)
+    g = expire_awaiting_grok(sb, days=gdays, apply=args.apply, limit=args.limit)
+    if g["enabled"]:
+        print(
+            f"⏱ awaiting_grok 時間切れ({gdays}日): 対象{len(g['targets'])}件 / 適用{g['applied']}件 / 見送り{g['skipped']}"
+            f" ({'APPLY' if args.apply else 'DRY-RUN'})"
+        )
+        if args.grok_timeout_list:
+            write_grok_timeout_list(g, args.grok_timeout_list)
+    res["grok_timeout"] = {k: v for k, v in g.items() if k != "targets"} | {"target_count": len(g["targets"])}
+    if g["errors"]:
+        res["ok"] = False
     print("KURASHIFT_RESULT:" + json.dumps(res, ensure_ascii=False))
     return 0 if res.get("ok") else 1
 

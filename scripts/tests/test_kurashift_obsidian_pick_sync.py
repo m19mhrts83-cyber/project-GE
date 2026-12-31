@@ -318,6 +318,20 @@ class SyncTest(unittest.TestCase):
         # ノートは書き換えない
         self.assertIn("deal_id: 未取得", (self.dir / "2026-01-01_見本町_S3.md").read_text(encoding="utf-8"))
 
+    def test_after_grok_timeout_keeps_inquiry_status(self):
+        self.deal["inquiry_status"] = "awaiting_first_inquiry"
+        self.deal["summary_json"] = {"grok_timeout_at": "2027-01-10T00:00:00+00:00"}
+        res, _ = self._sync(apply=False)
+        up = res[0]["updates"]
+        self.assertNotIn("inquiry_status", up)
+        self.assertIn("s3_investigation", up["summary_json"])
+        self.assertEqual(up["summary_json"]["grok_timeout_at"], "2027-01-10T00:00:00+00:00")
+
+    def test_timed_out_flag_blocks_has_reply_even_if_status_is_grok(self):
+        self.deal["summary_json"] = {"grok_timeout_at": "2027-01-10T00:00:00+00:00"}
+        res, _ = self._sync(apply=False)
+        self.assertNotIn("inquiry_status", res[0]["updates"])
+
     def test_apply_writes_deal_meta_and_note(self):
         with mock.patch.dict(sys.modules, {"jarvis_deal_stage": mock.Mock()}):
             res, sb = self._sync(apply=True)
