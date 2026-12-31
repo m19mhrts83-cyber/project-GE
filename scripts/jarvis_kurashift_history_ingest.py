@@ -87,11 +87,14 @@ BUDGET_TABLE = "表1.月別予算設定"
 CANONICAL_KEY = "260621"
 
 sys.path.insert(0, str(ZAIM_SYNC))
-from column_utils import month_cols_for_year  # noqa: E402
-from numbers_budget_extract import (  # noqa: E402
-    extract_raw_table,
-    load_mapping,
-    rows_to_budget_records,
+sys.path.insert(0, str(REPO / "scripts"))
+from numbers_budget_extract import extract_plan, load_mapping  # noqa: E402
+from jarvis_kurashift_abg import (  # noqa: E402
+    classify_abg,
+    is_total_row,
+    split_mark,
+    summary_marks,
+    zaim_raw_csv_beside,
 )
 
 
@@ -183,21 +186,6 @@ def yen_num(raw: str | None) -> float:
         return float(str(raw or "0").replace(",", "").replace("円", "") or 0)
     except ValueError:
         return 0.0
-
-
-def classify_abg(category: str) -> str:
-    c = (category or "").strip()
-    if c.startswith("α") or "α." in c[:4]:
-        return "alpha"
-    if c.startswith("β") or "β." in c[:4]:
-        return "beta"
-    if c.startswith("γ") or "γ." in c[:4]:
-        return "gamma"
-    if c.startswith("δ") or c.startswith("19") or "不動産" in c:
-        return "delta_re"
-    if re.match(r"^0\.", c):
-        return "income"
-    return "other"
 
 
 # ----- finance -----
@@ -391,12 +379,15 @@ def ingest_zaim_raw(sb: Any, year: int, path: Path, *, dry_run: bool, push_metri
 def ingest_zaim_summary(sb: Any, year: int, path: Path, *, dry_run: bool) -> dict:
     source_key = f"zaim_summary_{year}"
     st = path.stat()
+    marks, marks_from = summary_marks(path, year)
+    raw = zaim_raw_csv_beside(path, year)
     cats: list[dict] = []
     with path.open(encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         for row in reader:
-            cat = (row.get("カテゴリ") or "").strip()
-            if not cat:
+            mark, cat = split_mark(row.get("カテゴリ"))
+            # 「合計」の行を入れると、足した時に2倍になる
+            if not cat or is_total_row(cat):
                 continue
             income = yen_num(row.get("収入（円）") or row.get("収入"))
             expense = yen_num(row.get("支出（円）") or row.get("支出"))
@@ -410,10 +401,16 @@ def ingest_zaim_summary(sb: Any, year: int, path: Path, *, dry_run: bool) -> dic
                     "income_jpy": income,
                     "expense_jpy": expense,
                     "net_jpy": net,
-                    "abg": classify_abg(cat),
+                    "abg": classify_abg(cat, mark or marks.get(cat)),
                 }
             )
-    out = {"year": year, "path": str(path), "categories": len(cats), "dry_run": dry_run}
+    out = {
+        "year": year,
+        "path": str(path),
+        "categories": len(cats),
+        "marks_from": marks_from,
+        "dry_run": dry_run,
+    }
     if dry_run:
         return out
     meta = {
@@ -424,7 +421,13 @@ def ingest_zaim_summary(sb: Any, year: int, path: Path, *, dry_run: bool) -> dic
         "row_count": len(cats),
         "checksum": file_checksum(path),
         "file_mtime": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(),
-        "metadata": {},
+        # 画面の「◯月◯日時点」は、サマリーと元の明細の古い方で出す
+        "metadata": {
+            "marks_from": marks_from,
+            "raw_file_mtime": datetime.fromtimestamp(raw.stat().st_mtime, tz=timezone.utc).isoformat()
+            if raw
+            else None,
+        },
     }
     src = (
         sb.table("kurashift_finance_sources")
@@ -456,14 +459,11 @@ def find_summary_csv(year: int) -> Path | None:
     return None
 
 
-def strip_abg_prefix(cat: str) -> str:
-    return re.sub(r"^[αβγδε]\.", "", (cat or "").strip())
-
-
 def build_category_year_from_txns(sb: Any, year: int, *, dry_run: bool = False) -> dict:
     """サマリーCSVが無い年度向け。取引明細から費目年次を作る。"""
     source_key = f"zaim_txn_rollup_{year}"
     totals: dict[str, dict[str, float]] = {}
+    marks: dict[str, str] = {}
     start = 0
     page = 1000
     scanned = 0
@@ -472,6 +472,7 @@ def build_category_year_from_txns(sb: Any, year: int, *, dry_run: bool = False) 
             sb.table("kurashift_finance_transactions")
             .select("category,method,aggregation,income_jpy,expense_jpy")
             .eq("fiscal_year", year)
+            .order("id")
             .range(start, start + page - 1)
             .execute()
         )
@@ -486,9 +487,11 @@ def build_category_year_from_txns(sb: Any, year: int, *, dry_run: bool = False) 
             method = str(row.get("method") or "")
             if method in ("balance", "transfer"):
                 continue
-            cat = strip_abg_prefix(str(row.get("category") or ""))
-            if not cat or cat in ("-", "合計"):
+            mark, cat = split_mark(str(row.get("category") or ""))
+            if not cat or cat == "-" or is_total_row(cat):
                 continue
+            if mark:
+                marks.setdefault(cat, mark)
             bucket = totals.setdefault(cat, {"income": 0.0, "expense": 0.0})
             bucket["income"] += float(row.get("income_jpy") or 0)
             bucket["expense"] += float(row.get("expense_jpy") or 0)
@@ -509,7 +512,7 @@ def build_category_year_from_txns(sb: Any, year: int, *, dry_run: bool = False) 
                 "income_jpy": income,
                 "expense_jpy": expense,
                 "net_jpy": income - expense,
-                "abg": classify_abg(cat),
+                "abg": classify_abg(cat, marks.get(cat)),
             }
         )
     out = {
@@ -586,7 +589,7 @@ def run_finance(*, dry_run: bool, push_metrics: bool) -> dict:
         summary = find_summary_csv(year)
         if summary:
             if dry_run:
-                results.append({"year": year, "summary": str(summary)})
+                results.append({"year": year, "summary": str(summary), "marks_from": summary_marks(summary, year)[1]})
             else:
                 results.append(ingest_zaim_summary(sb, year, summary, dry_run=False))
                 print(f"# finance summary {year}: {results[-1].get('categories')} cats", flush=True)
@@ -841,35 +844,38 @@ def register_versions(sb: Any, files: list[Path], *, dry_run: bool) -> list[dict
 
 
 def extract_structured_budget(sb: Any, version: dict, years: list[int]) -> dict:
+    """表1 の計画を年ごとに取り込む。列は見出しから決める（plan_layout）。
+
+    月別の12列はそのファイルの計画年の分だけ。ほかの年は年計の列しか無いので、
+    年計を12等分して入れる（合計は Numbers の年計と一致する。月ごとの配分は実際の計画ではない）。
+    """
     path = Path(version["source_path"])
     version_id = version["id"]
     exact, skip_patterns = load_mapping(ZAIM_SYNC / "budget_category_map.yaml")
-    all_recs: list[dict] = []
-    errors: list[str] = []
-    for year in years:
-        try:
-            month_cols = month_cols_for_year(year)
-            raw = extract_raw_table(path, BUDGET_SHEET, BUDGET_TABLE, month_cols)
-            records, _unmapped = rows_to_budget_records(raw, year, exact, skip_patterns)
-            for rec in records:
-                all_recs.append(
-                    {
-                        "version_id": version_id,
-                        "plan_year": year,
-                        "month": rec["month"],
-                        "numbers_category": rec["numbers_category"],
-                        "category_key": rec.get("category_key"),
-                        "amount_yen": rec["amount_yen"],
-                        "series": "plan",
-                    }
-                )
-        except Exception as e:
-            errors.append(f"{year}:{e}")
-    # 差し替え
+    plan = extract_plan(path, BUDGET_SHEET, BUDGET_TABLE, years, exact, skip_patterns)
+    all_recs = [
+        {
+            "version_id": version_id,
+            "plan_year": rec["year"],
+            "month": rec["month"],
+            "numbers_category": rec["numbers_category"],
+            "category_key": rec.get("category_key"),
+            "amount_yen": rec["amount_yen"],
+            "series": "plan",
+        }
+        for rec in plan.records
+    ]
+    # 差し替え（読めた時だけ。上で例外になれば前の行を残す）
     sb.table("kurashift_lifeplan_budget_rows").delete().eq("version_id", version_id).execute()
     for i in range(0, len(all_recs), 200):
         sb.table("kurashift_lifeplan_budget_rows").insert(all_recs[i : i + 200]).execute()
-    return {"budget_rows": len(all_recs), "errors": errors}
+    return {
+        "budget_rows": len(all_recs),
+        "errors": [f"{plan.monthly_year}:月別の合計が年計と違う {label}" for label in plan.mismatched],
+        "monthly_year": plan.monthly_year,
+        "annual_only_years": plan.annual_only_years,
+        "years_without_plan": plan.missing_years,
+    }
 
 
 def extract_one_version(sb: Any, version: dict, *, dump_sheet: bool, structured_years: list[int] | None) -> dict:
@@ -941,6 +947,9 @@ def extract_one_version(sb: Any, version: dict, *, dump_sheet: bool, structured_
                 "budget_rows": result.get("budget_rows"),
                 "sheet_dumps": result.get("sheet_dumps"),
                 "structured_years": years,
+                "monthly_year": result.get("monthly_year"),
+                "annual_only_years": result.get("annual_only_years"),
+                "years_without_plan": result.get("years_without_plan"),
             },
         }
     ).eq("id", version["id"]).execute()

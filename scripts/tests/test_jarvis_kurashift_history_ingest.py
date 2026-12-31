@@ -94,10 +94,6 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(hi.classify_abg("0.給与"), "income")
         self.assertEqual(hi.classify_abg("雑費"), "other")
 
-    def test_strip_abg_prefix(self):
-        self.assertEqual(hi.strip_abg_prefix(" α.食費 "), "食費")
-        self.assertEqual(hi.strip_abg_prefix("食費"), "食費")
-
 
 class ClassifyTxnTest(unittest.TestCase):
     CFG = {
@@ -268,6 +264,62 @@ class FilesTest(unittest.TestCase):
         out = hi.ingest_zaim_summary(None, 2024, tax / "2024年度" / "Zaim_ライフプラン_サマリー_2024年度.csv",
                                      dry_run=True)
         self.assertEqual(out["categories"], 2)
+
+    def capture_client(self):
+        """insert・upsert された行を表ごとに残す架空の DB"""
+        saved = {}
+
+        class Query:
+            data = [{"id": "s1"}]
+
+            def __init__(self, table):
+                self.table = table
+
+            def __getattr__(self, name):
+                def call(*args, **_kw):
+                    if name in ("insert", "upsert"):
+                        saved.setdefault(self.table, []).extend(args[0] if isinstance(args[0], list) else [args[0]])
+                    return self
+                return call
+
+        class Client:
+            def table(self, name):
+                return Query(name)
+
+        return Client(), saved
+
+    def test_ingest_summary_uses_marks_and_skips_total(self):
+        d = self.root / "2024年度"
+        write_csv(d / "Zaim.2024年度.csv", ZAIM_HEADER, [
+            ["2024-01-05", "payment", "γ.6.2C 自己投資", "", "財布", "", "", "", "JPY", "0", "10", "", ""],
+            ["2024-01-06", "payment", "α.13.1F.生命保険", "", "財布", "", "", "", "JPY", "0", "20", "", ""],
+        ])
+        path = d / "Zaim_ライフプラン_サマリー_2024年度.csv"
+        write_csv(path, ["カテゴリ", "収入（円）", "支出（円）"],
+                  [["6.2C 自己投資", "0", "10"], ["13.1F.生命保険", "0", "20"], [], ["合計", "0", "30"]])
+        client, saved = self.capture_client()
+        out = hi.ingest_zaim_summary(client, 2024, path, dry_run=False)
+        self.assertEqual(out["marks_from"], "raw")
+        self.assertEqual({r["category"]: r["abg"] for r in saved["kurashift_finance_category_year"]},
+                         {"6.2C 自己投資": "gamma", "13.1F.生命保険": "alpha"})
+        self.assertTrue(saved["kurashift_finance_sources"][0]["metadata"]["raw_file_mtime"])
+
+    def test_structured_budget_records_years(self):
+        plan = hi.extract_plan.__globals__["PlanExtract"](
+            monthly_year=2026,
+            records=[{"year": 2026, "month": 1, "numbers_category": "x", "category_key": "y", "amount_yen": 3}],
+            annual_only_years=[2025], missing_years=[2027])
+        client, saved = self.capture_client()
+        version = {"id": "v1", "source_path": "x.numbers"}
+        with patch.object(hi, "extract_plan", return_value=plan):
+            out = hi.extract_structured_budget(client, version, [2025, 2026, 2027])
+        self.assertEqual((out["monthly_year"], out["annual_only_years"], out["years_without_plan"], out["errors"]),
+                         (2026, [2025], [2027], []))
+        self.assertEqual(saved["kurashift_lifeplan_budget_rows"][0]["plan_year"], 2026)
+
+    def test_structured_budget_keeps_old_rows_when_unreadable(self):
+        with patch.object(hi, "extract_plan", side_effect=ValueError("列が無い")), self.assertRaises(ValueError):
+            hi.extract_structured_budget(no_network, {"id": "v1", "source_path": "x.numbers"}, [2026])
 
     def test_find_summary_csv(self):
         tax = self.make_tax_dir()

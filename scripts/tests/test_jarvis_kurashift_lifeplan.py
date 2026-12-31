@@ -175,6 +175,21 @@ class IngestTest(LifeplanTestBase):
         self.assertTrue(res["ready_for_revise"])
         self.assertFalse(res["numbers_exists"])
 
+    def test_marks_from_raw_and_ai_is_not_real_estate(self) -> None:
+        d = self.tax / "2025年度"
+        d.mkdir(parents=True)
+        (d / "Zaim_ライフプラン_サマリー_2025年度.csv").write_text(
+            "カテゴリ,収入（円）,支出（円）\n0.給与,1000,0\n3C.光熱,0,7\n21F.AI,0,40\n19F.賃貸,0,60\n合計,1000,107\n",
+            encoding="utf-8",
+        )
+        (d / "Zaim.2025年度.csv").write_text(
+            "日付,カテゴリ,支出\n2025-01-01,γ.3C.光熱,7\n2025-01-01,δ.21F.AI,40\n2025-01-01,δ.19F.賃貸,60\n",
+            encoding="utf-8",
+        )
+        m = self.run_main("--step", "ingest_actuals", "--year", "2025", "--dry-run")["metrics"]
+        self.assertEqual((m["expense_gamma_jpy"], m["expense_beta_jpy"]), (7, 0))
+        self.assertEqual((m["expense_delta_re_jpy"], m["re19"]["expense_jpy"]), (100, 60))
+
     def test_apply_without_keys_saves_state_only(self) -> None:
         self._put_summary()
         res = self.run_main("--step", "ingest_actuals", "--year", "2025")
@@ -285,6 +300,10 @@ class WorkerCompatTest(unittest.TestCase):
             self.assertEqual(cmd[1], str(REPO / "scripts" / "jarvis_kurashift_lifeplan.py"))
         cmd = w.command_for("lifeplan_push_zaim", {"fiscal_year": 2026, "confirm_apply": True})
         self.assertEqual(cmd[2:], ["--step", "push_zaim", "--year", "2026", "--confirm-apply"])
+        # 試しは --dry-run を渡す。本番反映の印が一緒に来ても試しを優先する
+        for payload in ({"dry_run": True}, {"dry_run": True, "confirm_apply": True}):
+            cmd = w.command_for("lifeplan_push_zaim", {"fiscal_year": 2026, **payload})
+            self.assertEqual(cmd[2:], ["--step", "push_zaim", "--year", "2026", "--dry-run"])
 
 
 if __name__ == "__main__":

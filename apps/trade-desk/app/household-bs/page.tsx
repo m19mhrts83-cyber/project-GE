@@ -76,6 +76,7 @@ async function composeLive(
       .from("kurashift_finance_category_year")
       .select("fiscal_year, category, income_jpy, expense_jpy")
       .eq("fiscal_year", yNum)
+      .neq("category", "合計")
       .limit(200),
     supabase
       .from("sync_meta")

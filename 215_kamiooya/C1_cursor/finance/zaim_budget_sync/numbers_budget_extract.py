@@ -12,8 +12,16 @@ from pathlib import Path
 
 import yaml
 
-from column_utils import month_cols_for_year
+from column_utils import num_to_col
 from mansion_budget_split import mansion_split_records
+from plan_layout import (
+    SUM_TOLERANCE,
+    PlanExtract,
+    PlanLayout,
+    detect_layout,
+    pick_monthly_year,
+    split_annual,
+)
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_NUMBERS_PATH = Path(
@@ -104,6 +112,47 @@ end tell
 '''
 
 
+def build_header_applescript(numbers_path: Path, sheet: str, table: str) -> str:
+    """1行目の見出しを1列1行で出す。日付は言語設定で書き方が変わるので「@M<月>」にする。"""
+    return f'''
+set docPath to POSIX file "{numbers_path}"
+tell application "Numbers"
+    open docPath
+    delay 1
+    set theTable to table "{table}" of sheet "{sheet}" of front document
+    set out to "HEAD\\n"
+    repeat with i from 1 to (column count of theTable)
+        set t to ""
+        try
+            set v to value of cell 1 of column i of theTable
+            if class of v is date then
+                set t to "@M" & ((month of v) as integer)
+            else if v is not missing value then
+                set t to v as text
+            end if
+        end try
+        if (count of paragraphs of t) > 1 then set t to paragraph 1 of t
+        set out to out & i & "|" & t & "\\n"
+    end repeat
+    return out
+end tell
+'''
+
+
+def extract_headers(numbers_path: Path, sheet: str, table: str) -> list[str]:
+    proc = subprocess.run(
+        ["osascript", "-e", build_header_applescript(numbers_path, sheet, table)],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"AppleScript failed: {proc.stderr.strip()}")
+    lines = proc.stdout.strip().splitlines()
+    if not lines or lines[0] != "HEAD":
+        raise RuntimeError("unexpected AppleScript output")
+    return [ln.partition("|")[2] for ln in lines[1:] if "|" in ln]
+
+
 def extract_raw_table(numbers_path: Path, sheet: str, table: str, month_cols: list[str]) -> list[tuple[int, str, list[str]]]:
     script = build_applescript(numbers_path, sheet, table, month_cols)
     proc = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
@@ -155,6 +204,70 @@ def rows_to_budget_records(
     return records, unmapped
 
 
+def plan_from_rows(
+    raw_rows: list[tuple[int, str, list[str]]],
+    layout: PlanLayout,
+    years: list[int],
+    exact: dict[str, str],
+    skip_patterns: list[str],
+) -> PlanExtract:
+    """raw_rows の値は「月別12列 → 年計の列（年の順）」の並び。
+
+    月別の計画年は月の値のまま、ほかの年は年計を12等分する。見出しに無い年は入れない。
+    """
+    annual_years = sorted(layout.annual_cols)
+    rows: list[tuple[str, str, list[int | None], dict[int, int | None]]] = []
+    for _row_num, category_raw, values in raw_rows:
+        zaim = resolve_zaim_category(category_raw, exact, skip_patterns)
+        if zaim is None:
+            continue
+        nums = [parse_amount(v) for v in values]
+        months, annual = nums[:12], dict(zip(annual_years, nums[12:]))
+        rows.append((normalize_numbers_label(category_raw), zaim, months, annual))
+
+    out = PlanExtract(monthly_year=pick_monthly_year([(m, a) for _, _, m, a in rows]))
+    for year in years:
+        if year not in layout.annual_cols:
+            out.missing_years.append(year)
+            continue
+        if year != out.monthly_year:
+            out.annual_only_years.append(year)
+        for label, zaim, months, annual in rows:
+            total = annual.get(year)
+            if year == out.monthly_year:
+                amounts = months
+                if abs(sum(v or 0 for v in months) - (total or 0)) > SUM_TOLERANCE:
+                    out.mismatched.append(label)
+            else:
+                amounts = split_annual(total) if total is not None else []
+            out.records.extend(
+                {
+                    "year": year,
+                    "month": i,
+                    "numbers_category": label,
+                    "category_key": zaim,
+                    "amount_yen": amount,
+                }
+                for i, amount in enumerate(amounts, start=1)
+                if amount is not None
+            )
+    return out
+
+
+def extract_plan(
+    numbers_path: Path,
+    sheet: str,
+    table: str,
+    years: list[int],
+    exact: dict[str, str],
+    skip_patterns: list[str],
+) -> PlanExtract:
+    layout = detect_layout(extract_headers(numbers_path, sheet, table))
+    cols = [*layout.month_cols, *(layout.annual_cols[y] for y in sorted(layout.annual_cols))]
+    raw = extract_raw_table(numbers_path, sheet, table, [num_to_col(c + 1) for c in cols])
+    return plan_from_rows(raw, layout, years, exact, skip_patterns)
+
+
 def write_csv(records: list[dict], out_path: Path) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = ["year", "month", "numbers_category", "category_key", "amount_yen"]
@@ -166,7 +279,7 @@ def write_csv(records: list[dict], out_path: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Numbers 予算表 → 中間 CSV")
-    parser.add_argument("--year", type=int, default=2026, help="予算年度（2026 なら 1月=AK）")
+    parser.add_argument("--year", type=int, default=2026, help="予算年度（月別の列がその年の分でなければ止まる）")
     parser.add_argument("--numbers", type=Path, default=DEFAULT_NUMBERS_PATH)
     parser.add_argument("--sheet", default=DEFAULT_SHEET)
     parser.add_argument("--table", default=DEFAULT_TABLE)
@@ -179,11 +292,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    month_cols = month_cols_for_year(args.year)
+    exact, skip_patterns = load_mapping(args.map)
+    layout = detect_layout(extract_headers(args.numbers, args.sheet, args.table))
+    month_cols = [num_to_col(c + 1) for c in layout.month_cols]
+    annual_cols = [num_to_col(layout.annual_cols[y] + 1) for y in sorted(layout.annual_cols)]
+    raw = extract_raw_table(args.numbers, args.sheet, args.table, month_cols + annual_cols)
+    monthly_year = plan_from_rows(raw, layout, [], exact, skip_patterns).monthly_year
+    if monthly_year != args.year:
+        print(
+            f"❌ この Numbers の月別予算は {monthly_year}年の分です。{args.year}年の月別はありません（書き出しません）",
+            file=sys.stderr,
+        )
+        return 1
     print(f"📎 {args.year}年度: 1月={month_cols[0]} … 12月={month_cols[11]}")
 
-    exact, skip_patterns = load_mapping(args.map)
-    raw = extract_raw_table(args.numbers, args.sheet, args.table, month_cols)
+    raw = [(n, label, values[:12]) for n, label, values in raw]
     records, unmapped = rows_to_budget_records(raw, args.year, exact, skip_patterns)
     records.extend(mansion_split_records(args.year, args.numbers, args.sheet))
 

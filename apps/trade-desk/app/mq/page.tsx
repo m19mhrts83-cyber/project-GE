@@ -240,6 +240,7 @@ export default async function MqPage({
   const { data: financeCategoryYearRaw } = await supabase
     .from("kurashift_finance_category_year")
     .select("fiscal_year,category,income_jpy,expense_jpy,net_jpy")
+    .neq("category", "合計")
     .order("fiscal_year", { ascending: false })
     .limit(400);
 

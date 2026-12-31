@@ -3,6 +3,7 @@ import LifeplanSheetsNav from "@/components/LifeplanSheetsNav";
 import BudgetComposer from "@/components/BudgetComposer";
 import EnqueueJobButton from "@/components/EnqueueJobButton";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllPages } from "@/lib/fetchAllPages";
 import {
   budgetLookbackYears,
   composeBudgetLines,
@@ -40,26 +41,34 @@ export default async function LifeplanBudgetPage({
     .eq("is_canonical", true)
     .maybeSingle();
 
-  const [{ data: budgetRows }, { data: actuals }] = await Promise.all([
-    canonical
-      ? supabase
-          .from("kurashift_lifeplan_budget_rows")
-          .select(
-            "plan_year, month, numbers_category, category_key, amount_yen"
-          )
-          .eq("version_id", canonical.id)
-          .in("plan_year", fetchYears)
-          .limit(4000)
-      : Promise.resolve({ data: [] as BudgetRow[] }),
+  // 1年で約300行 × 5年。1回の読み取りは1000行で切れるので、全件そろうまで読む
+  let budgetError: string | null = null;
+  const loadBudgetRows = (versionId: string) =>
+    fetchAllPages<BudgetRow>((from, to) =>
+      supabase
+        .from("kurashift_lifeplan_budget_rows")
+        .select("plan_year, month, numbers_category, category_key, amount_yen")
+        .eq("version_id", versionId)
+        .in("plan_year", fetchYears)
+        .order("id")
+        .range(from, to)
+    ).catch((e: unknown) => {
+      budgetError = e instanceof Error ? e.message : String(e);
+      return [] as BudgetRow[];
+    });
+
+  const [budgetRows, { data: actuals }] = await Promise.all([
+    canonical ? loadBudgetRows(canonical.id) : Promise.resolve([] as BudgetRow[]),
     supabase
       .from("kurashift_finance_category_year")
       .select("fiscal_year, category, income_jpy, expense_jpy")
       .in("fiscal_year", fetchYears)
-      .limit(2000),
+      .neq("category", "合計")
+      .limit(1000),
   ]);
 
   const lines = composeBudgetLines(
-    (budgetRows ?? []) as BudgetRow[],
+    budgetRows,
     (actuals ?? []) as ActualYearCat[],
     planYear,
     lookback
@@ -109,9 +118,9 @@ export default async function LifeplanBudgetPage({
         <p style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 8 }}>
           <EnqueueJobButton
             jobType="lifeplan_ingest_actuals"
-            title="財務実績を取り込む"
-            label="実績取込"
-            payload={{ fiscal_year: planYear }}
+            title={`${notice.actualsYear}年の財務実績を取り込む`}
+            label={`${notice.actualsYear}年の実績取込`}
+            payload={{ fiscal_year: notice.actualsYear, plan_year: planYear }}
           />
           <EnqueueJobButton
             jobType="lifeplan_push_zaim"
@@ -129,6 +138,15 @@ export default async function LifeplanBudgetPage({
           />
         </p>
       </div>
+
+      {budgetError ? (
+        <div className="notice" style={{ marginBottom: 16 }}>
+          <strong>計画を読めませんでした</strong>
+          <p style={{ margin: "6px 0 0" }}>
+            下の表の計画は空のままです（計画が無いのではありません）。再読み込みしてください。
+          </p>
+        </div>
+      ) : null}
 
       {lines.length ? (
         <BudgetComposer

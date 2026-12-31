@@ -1,4 +1,4 @@
-/** αβγ 分類。`scripts/jarvis_kurashift_lifeplan.py` の classify_abg と揃える。 */
+/** αβγ 分類。区分は明細の印が正しく、名前からの推測は印が無い時だけ。 */
 
 export type AbgBucket =
   | "alpha"
@@ -107,6 +107,8 @@ export type FinanceCategoryYearRow = {
   category: string | null;
   income_jpy: number | null;
   expense_jpy: number | null;
+  /** 取込が明細の印から決めた区分 */
+  abg?: string | null;
 };
 
 export type AbgYear = {
@@ -135,50 +137,45 @@ export type AbgYear = {
   controlFlexPct: number | null;
 };
 
-export function classifyAbg(category: string): AbgBucket {
+/**
+ * 印の無い費目を名前から推測する。実際の Zaim の印（2022〜2026年）と同じ結果になる規則。
+ * `scripts/jarvis_kurashift_abg.py` の guess_abg とそろえる。
+ */
+export function guessAbg(category: string): AbgBucket {
   const c = (category || "").trim();
-  if (!c || c === "合計") return "other";
-  if (c.startsWith("α") || c.slice(0, 4).includes("α.")) return "alpha";
-  if (c.startsWith("β") || c.slice(0, 4).includes("β.")) return "beta";
-  if (c.startsWith("γ") || c.slice(0, 4).includes("γ.")) return "gamma";
-  if (c.startsWith("δ") || c.startsWith("19") || c.slice(0, 4).includes("19")) {
-    return "delta_re";
-  }
-  if (/^0\./.test(c)) return "income";
-  if (c.startsWith("19") || c.includes("不動産") || c.includes("賃貸") || c.includes("不労所得")) {
-    return "delta_re";
-  }
-  // 「自己投資」も「投資」を含むため、γ より先に α になる（Python と同じ）
+  if (!c || c.startsWith("合計")) return "other";
+  if (c.startsWith("0.")) return "income";
+  if (c.startsWith("19") || /不動産|賃貸|不労所得/.test(c)) return "delta_re";
+  if (c.startsWith("21") || /AIリスキリング|AIコンサル/.test(c)) return "delta_re";
+  if (c.startsWith("6.2") || c.includes("自己投資")) return "gamma";
   if (c.startsWith("B.") || c.includes("投資")) return "alpha";
-  if (
-    [
-      "6.2",
-      "自己投資",
-      "10.2",
-      "こども教育",
-      "こども学費",
-      "21F",
-      "AIリスキリング",
-      "10.3",
-      "学資",
-    ].some((x) => c.includes(x))
-  ) {
-    return "gamma";
-  }
-  if (c.startsWith("A.") || c.includes("会社費用")) return "other";
-  if (
-    c.startsWith("G.") ||
-    c.startsWith("H.") ||
-    c.startsWith("J.") ||
-    c.includes("借換") ||
-    c.includes("株売却")
-  ) {
-    return "other";
-  }
-  if (/^(?:\d|1[0-7]|20)/.test(c) || /住まい|食費|水道|通信|医療|交通|保険|帰省/.test(c)) {
-    return "beta";
-  }
+  if (/^(?:10\.3|13\.1)/.test(c) || /学資|生命保険/.test(c)) return "alpha";
+  if (c.startsWith("10.2") || /こども教育|こども学費/.test(c)) return "gamma";
+  if (c.includes("会社費用")) return c.includes("収入") ? "other" : "beta";
+  if (/^[A-Z]\./.test(c) || /借換|株売却/.test(c)) return "other";
+  if (/^\d/.test(c) || /住まい|食費|水道|通信|医療|交通|保険|帰省/.test(c)) return "beta";
   return "other";
+}
+
+const MARK_BUCKET: Record<string, AbgBucket> = {
+  α: "alpha",
+  β: "beta",
+  γ: "gamma",
+  δ: "delta_re",
+  ε: "other",
+};
+
+/**
+ * 区分。取込が明細の印から決めた値（kurashift_finance_category_year.abg）→ 費目名の先頭の印 → 推測、の順。
+ * 古い取込は印を落として abg に other / income を入れているので、その2つは印とみなさず推測に回す。
+ */
+export function classifyAbg(category: string, stored?: string | null): AbgBucket {
+  if (stored === "alpha" || stored === "beta" || stored === "gamma" || stored === "delta_re") {
+    return stored;
+  }
+  const c = (category || "").trim();
+  const m = /^([αβγδε])[.．]?\s*/.exec(c);
+  return m ? MARK_BUCKET[m[1]] : guessAbg(c);
 }
 
 /** Zaim 費目コード: F=固定 / C=変動 / S=スペシャル（年度固有） */
@@ -281,7 +278,7 @@ export function aggregateAbgFromCategoryYear(
     if (r.fiscal_year !== year) continue;
     const cat = (r.category || "").trim();
     if (!cat || cat === "合計") continue;
-    const bucket = classifyAbg(cat);
+    const bucket = classifyAbg(cat, r.abg);
     const inc = Number(r.income_jpy) || 0;
     const exp = Number(r.expense_jpy) || 0;
     if (bucket === "income") {

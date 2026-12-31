@@ -145,6 +145,7 @@ export default async function TaxPage() {
     supabase
       .from("kurashift_finance_category_year")
       .select("fiscal_year, category, income_jpy, expense_jpy, net_jpy")
+      .neq("category", "合計")
       .gte("fiscal_year", minYear - 1),
   ]);
 

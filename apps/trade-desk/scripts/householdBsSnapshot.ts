@@ -55,7 +55,7 @@ async function main() {
     loadLiquidityLatest(sb),
     sb.from("kurashift_mq_period_facts").select("id,business_line,entity,period_month,scenario_kind,plan_variant_id,q,pq,vq,f,f_annual,cash_in,cash_out,cash_end,depreciation_jpy").eq("scenario_kind", "actual").eq("business_line", "realestate").gte("period_month", `${year}-01-01`).lte("period_month", `${year}-12-31`).order("period_month", { ascending: false }).limit(80),
     sb.from("kurashift_loan_tracker_loans").select("id, name, balance_jpy, monthly_payment_jpy, category_major, tags, payload"),
-    sb.from("kurashift_finance_category_year").select("fiscal_year, category, income_jpy, expense_jpy").eq("fiscal_year", Number(year)).limit(200),
+    sb.from("kurashift_finance_category_year").select("fiscal_year, category, income_jpy, expense_jpy").eq("fiscal_year", Number(year)).neq("category", "合計").limit(200),
     sb.from("sync_meta").select("value").eq("key", "card_debit_watch_summary").maybeSingle(),
     sb.from("property_units").select("property_id, property_name, room, status, rent, note, payload"),
     sb.from("kurashift_tax_year_metrics").select("scope,fiscal_year,filing_status,filed_on,taxable_income_jpy,income_tax_jpy,refund_or_pay,revenue_jpy,ordinary_income_jpy,corporate_tax_jpy,tax_payable_jpy,payload,note,source").order("fiscal_year", { ascending: false }).limit(24),

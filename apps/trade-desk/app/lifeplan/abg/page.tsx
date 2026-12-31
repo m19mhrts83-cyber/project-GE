@@ -9,7 +9,7 @@ import {
   parseLifeplanMode,
   type LifeplanMode,
 } from "@/lib/lifeplanNotices";
-import { monthsElapsedInYear } from "@/lib/reFinanceYtd";
+import { financeAsOf, periodLabel, type FinanceSourceRow } from "@/lib/financeAsOf";
 import {
   ABG_MEANING,
   CONTROL_MEANING,
@@ -220,8 +220,7 @@ export default async function LifeplanPage({
     data: { user },
   } = await supabase.auth.getUser();
 
-  const monthsElapsed = monthsElapsedInYear();
-  const [{ data: snaps }, { data: jobs }, { data: financeCats }] =
+  const [{ data: snaps }, { data: jobs }, { data: financeCats }, { data: financeSources }] =
     await Promise.all([
       supabase
         .from("kurashift_plan_snapshots")
@@ -236,9 +235,14 @@ export default async function LifeplanPage({
         .limit(15),
       supabase
         .from("kurashift_finance_category_year")
-        .select("fiscal_year, category, income_jpy, expense_jpy")
+        .select("fiscal_year, category, income_jpy, expense_jpy, abg")
         .in("fiscal_year", [notice.actualsYear, notice.planYear])
+        .neq("category", "合計")
         .limit(400),
+      supabase
+        .from("kurashift_finance_sources")
+        .select("fiscal_year, kind, file_mtime, metadata")
+        .in("fiscal_year", [notice.actualsYear, notice.planYear]),
     ]);
 
   const actualsSnap = (snaps ?? []).find((s) => {
@@ -246,6 +250,8 @@ export default async function LifeplanPage({
     return m?.kind === "actuals";
   });
   const actuals = (actualsSnap?.metrics || null) as Metrics | null;
+  // 下の3枚は控えの数字。上のカードと年が違うことがあるので、どの年かを必ず添える
+  const snapYear = actualsSnap?.fiscal_year ? `${actualsSnap.fiscal_year}年 ` : "";
 
   const fiscalPayload =
     mode === "re_purchase"
@@ -270,19 +276,29 @@ export default async function LifeplanPage({
     gamma: targets.gamma_self_pct ?? 20,
   };
   const catRows = (financeCats || []) as FinanceCategoryYearRow[];
+  const sources = (financeSources || []) as FinanceSourceRow[];
+  const labelFor = (year: number) =>
+    catRows.some((r) => r.fiscal_year === year)
+      ? periodLabel(year, financeAsOf(sources, year))
+      : "まだ取込なし";
   const fromCatsPrev = aggregateAbgFromCategoryYear(
     catRows,
     notice.actualsYear,
-    "通年"
+    labelFor(notice.actualsYear)
   );
+  // 控えの集計で補うのは、同じ年の控えがある時だけ（別の年の数字を出さない）
   const yearPrev =
     fromCatsPrev.spendTotal > 0
       ? fromCatsPrev
-      : abgYearFromSnapshot(notice.actualsYear, "通年", actuals) ?? fromCatsPrev;
+      : abgYearFromSnapshot(
+          notice.actualsYear,
+          `${actualsSnap?.snapshot_at ?? ""} の集計`,
+          actualsSnap?.fiscal_year === notice.actualsYear ? actuals : null
+        ) ?? fromCatsPrev;
   const yearNow = aggregateAbgFromCategoryYear(
     catRows,
     notice.planYear,
-    `YTD（1〜${monthsElapsed}月）`
+    labelFor(notice.planYear)
   );
   const hasNow = yearNow.spendTotal > 0;
 
@@ -309,7 +325,7 @@ export default async function LifeplanPage({
         </header>
         <p className="meta" style={{ margin: "0 0 8px" }}>
           分母は世帯収入ではなく、暮らしの支出合計です。目標は α20 / β60 / γ20。
-          ここの ○△× は目標との差（±3pt / ±8pt）です。下の固定→変動の識別（変えにくさ）とは別です。δ不動産は分母に含めません。
+          ここの ○△× は目標との差（±3pt / ±8pt）です。下の固定→変動の識別（変えにくさ）とは別です。αβγ は Zaim の費目に付けた印で分け、δ（不動産・事業）は分母に含めません。
         </p>
         <ul className="meta" style={{ margin: 0, paddingLeft: 18 }}>
           {ABG_MEANING.map((x) => (
@@ -344,7 +360,7 @@ export default async function LifeplanPage({
           {actuals.re19 ? (
             <article className="card">
               <header>
-                <span className="lvl">19不動産</span>
+                <span className="lvl">{snapYear}19不動産</span>
                 <strong>
                   CF {actuals.re19.cf_jpy != null ? fmtYen(actuals.re19.cf_jpy) : "—"}
                 </strong>
@@ -373,7 +389,7 @@ export default async function LifeplanPage({
           {actuals.education ? (
             <article className="card">
               <header>
-                <span className="lvl">10.2 教育</span>
+                <span className="lvl">{snapYear}教育</span>
                 <strong>
                   {actuals.education.expense_jpy != null
                     ? fmtYen(actuals.education.expense_jpy)
@@ -385,7 +401,7 @@ export default async function LifeplanPage({
                 {actuals.education.share_of_household_pct != null
                   ? `${actuals.education.share_of_household_pct}%`
                   : "—"}
-                （γ に含む）
+                （学資保険は α、ほかは γ）
               </p>
               <ul className="meta" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
                 {(actuals.education.rows ?? []).map((r) => (
@@ -399,7 +415,7 @@ export default async function LifeplanPage({
           {actuals.roi ? (
             <article className="card">
               <header>
-                <span className="lvl">ROI 要約</span>
+                <span className="lvl">{snapYear}ROI 要約</span>
                 <strong>
                   CF {actuals.roi.re_cf_jpy != null ? fmtYen(actuals.roi.re_cf_jpy) : "—"}
                 </strong>
@@ -502,7 +518,7 @@ export default async function LifeplanPage({
         <header>
           <span className="lvl">比較</span>
           <strong>
-            {notice.actualsYear}通年 vs {notice.planYear} YTD（支出比）
+            {notice.actualsYear}年 vs {notice.planYear}年（支出比）
           </strong>
         </header>
         <p className="meta">
@@ -513,9 +529,9 @@ export default async function LifeplanPage({
             <tr>
               <th>項目</th>
               <th>目標</th>
-              <th>{notice.actualsYear} 通年</th>
+              <th>{notice.actualsYear} {yearPrev.periodLabel}</th>
               <th>
-                {notice.planYear} YTD（1〜{monthsElapsed}月）
+                {notice.planYear} {yearNow.periodLabel}
               </th>
               <th>差</th>
             </tr>
@@ -597,9 +613,9 @@ export default async function LifeplanPage({
           <thead>
             <tr>
               <th>識別</th>
-              <th>{notice.actualsYear} 通年</th>
+              <th>{notice.actualsYear} {yearPrev.periodLabel}</th>
               <th>
-                {notice.planYear} YTD（1〜{monthsElapsed}月）
+                {notice.planYear} {yearNow.periodLabel}
               </th>
               <th>差</th>
             </tr>
@@ -674,9 +690,9 @@ export default async function LifeplanPage({
           <thead>
             <tr>
               <th>費目コード</th>
-              <th>{notice.actualsYear} 通年</th>
+              <th>{notice.actualsYear} {yearPrev.periodLabel}</th>
               <th>
-                {notice.planYear} YTD（1〜{monthsElapsed}月）
+                {notice.planYear} {yearNow.periodLabel}
               </th>
               <th>差</th>
             </tr>
