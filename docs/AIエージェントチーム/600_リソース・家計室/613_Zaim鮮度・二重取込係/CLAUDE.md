@@ -115,7 +115,7 @@
    - **パスワードの保存（2026-12-06 アイテム321 P1）**：`jarvis_credential_store.py` の `exists／read／save_next／promote` が唯一の入口。保存先は `JARVIS_CRED_BACKEND`（`1password`＝エージェント保管庫・書込み鍵 jarvis-agents-rw／`keychain`＝暫定）。項目は `relogin_<サイト>`（セキュアノート）、欄は `password_current／_next／_previous`。変えたら `#ai-hub` に項目と時刻だけ一報（値なし）。消さない（空にするだけ）。旧キーチェーンからの一度きりの移行は `jarvis_credential_migrate.py`（既定は計画だけ・`--apply` で実行・移し先に違う値があれば上書きしない）
    - **人に頼む口（2026-12-07 アイテム321 P2）**：人が要る結果（コードを自動で取れない・分からない画面）は、手続きを始めず依頼の行（Supabase `relogin_requests`）にして待つ。知らせは `#ai-hub` に 7:00〜22:00 だけ（夜の分は朝）・定型・［今やる］［あとで］［このサイトは手動］の署名つきリンク（窓口 `relogin`・環境変数 `RELOGIN_ACTION_TOKEN`・12時間）。押されなければ朝 7 時・夕 19 時のまとめに 1 行だけ。押された依頼だけ `jarvis_relogin_listener.py`（launchd 1分・`launchd/install_relogin_listener_launchd.sh yes` で登録）が Mac で始め、入力ページの値を 1 回だけ受けて入れる（受けるのはログインのコードと画像文字だけ・読んだら消す・時間切れは何も送らず閉じる）
    - **画像文字（2026-12-07 アイテム321 P3）**：文字入力型だけ。`jarvis_captcha.py` が画像文字の要素だけを切り抜き（ページ全体は撮らない）、`--try-captcha-ai`（または `JARVIS_CAPTCHA_AI=1`）の時だけ AI が **1 回**読む（`JARVIS_CAPTCHA_AI_CMD`＝既定は `jarvis_captcha_ai_reader.py`・Claude Code の定額枠・画像だけ渡す・従量課金 API なし）。答えは英数字3〜12文字の形でなければ捨てる。外れた・AI 未許可・設定なしは人へ（入力ページで画像を見て入れる＝依頼の kind `captcha`）。YAML は口座ごとに `captcha_type: text`・`captcha_image_selector`・`captcha_input_selector`・`captcha_submit_selector|captcha_submit_text`（無ければ押さない）。`captcha_type` が text 以外（パズル型・チェック型）は最初から人（kind `decision`）
-   - **金融機関の公式サイト（L3・2026-12-07 アイテム321 P4）**：設定は `config/relogin_sites.yaml`（型だけ・公開）＋ `.jarvis_state/relogin_sites.private.json`（実 URL・セレクタ・非公開。見本 `.jarvis_state/relogin_sites.private.example.json`）。してよい操作は login_check／password_change（強制された時だけ）／logout の 3 つ。許可ホスト以外・振込/送金などのパスは開く前に遮断。設定が足りないサイトは動かない。手順は 1 サイトずつ `scripts/jarvis_relogin_site_run.py --site <id> --dry-run` → 通れば `--live-once --yes`（設定を変えたら dry-run からやり直し・同じ設定での本番は 1 回だけ）。パスワードが違うと言われたら即停止（打ち直し 0 回）・ロック/見たことのない画面は押さずに停止して自動を止める。強制変更は「次を保存→読み戻し→変更→新しい方で確認→昇格」で、結果が不明なら今と次を両方残して止まる。保存先の既定は 1Password（エージェント保管庫）。618 の取得器の共通部品化は後段（Orca で動かすかの判断待ち）
+   - **金融機関の公式サイト（L3・2026-12-07 アイテム321 P4）**：設定は `config/relogin_sites.yaml`（型だけ・公開）＋ `.jarvis_state/relogin_sites.private.json`（実 URL・セレクタ・非公開。見本 `.jarvis_state/relogin_sites.private.example.json`）。してよい操作は login_check／password_change（強制された時だけ）／logout／consent_renew（Zaim 連携の同意の更新・読み取りだけ。2026-12-31 アイテム822・A-6）の 4 つ。許可ホスト以外・振込/送金などのパスは開く前に遮断。設定が足りないサイトは動かない。手順は 1 サイトずつ `scripts/jarvis_relogin_site_run.py --site <id> --dry-run` → 通れば `--live-once --yes`（設定を変えたら dry-run からやり直し・同じ設定での本番は 1 回だけ）。パスワードが違うと言われたら即停止（打ち直し 0 回）・ロック/見たことのない画面は押さずに停止して自動を止める。強制変更は「次を保存→読み戻し→変更→新しい方で確認→昇格」で、結果が不明なら今と次を両方残して止まる。保存先の既定は 1Password（エージェント保管庫）。618 の取得器の共通部品化は後段（Orca で動かすかの判断待ち）
 3. `jarvis_zaim_watch_runner.py --skip-finance`（二重取込・費目の安全適用）
 4. 残留 stale／失敗があれば Todoist または `#ops`（dedupe あり）
 
@@ -177,15 +177,30 @@ Zaim が PayPayカードの更新中に「追加の質問（確認コード）�
 
 ### A-5. 同意の台帳と知らせ（2026-12-31・アイテム822 の段3・松野さんの答え D8・読むだけ）
 
-API 銀行の同意の期限を口座ごとに持ち、期限の前に人へ知らせ、切れたらすぐ知らせる。**銀行のサイトも、Zaim の「連携データを更新」も触らない**（同意の自動更新は段6で、まだ着手しない）。口座は名簿の `id` で持ち、口座名・番号・金額・人名は台帳にもログにも書かない。
+API 銀行の同意の期限を口座ごとに持ち、期限の前に人へ知らせ、切れたらすぐ知らせる。**銀行のサイトも、Zaim の「連携データを更新」も触らない**（同意の自動更新は A-6。枠組みだけ入っていて、銀行ごとに有効にするまで動かない）。口座は名簿の `id` で持ち、口座名・番号・金額・人名は台帳にもログにも書かない。
 
 - **台帳**: `.jarvis_state/zaim_consent_ledger.private.json`（`JARVIS_ZAIM_CONSENT_LEDGER` で差し替え・公開リポに入れない・読めない時は作り直さず止める）。初期値は非公開の `.jarvis_state/zaim_consent_seed.private.json`（`JARVIS_ZAIM_CONSENT_SEED`）から1回だけ。対象は名簿の `link_method: api`（`consent_track: false` の口座＝銀行側の停止中の住信SBI 2口は除く）
 - **期限の決め方（推測で延ばさない）**: ①画面・規約で確かめた期限（基準「画面で確認」「規定」）→ ②延長型（口座R1〜R3）は「最後の更新成功＋7日」→ ③非延長型は「最終同意日＋日数」。日数が分からなければ **90日を仮に置き、基準を「推定」と明記**（観測した寿命があれば短い方）→ ④最終同意日が分からなければ**「未確認」**（期限を作らない）。最終同意日は、切れを観測したあと更新が通った日（誰がしたかは行動の記録に `consent_renew` の成功があれば bot、無ければ不明）か、松野さんが済んだと伝えた日（`--mark-owner`）
-- **次の更新は誰か（`renew_mode`）**: `human`（人）→ `observe`（見るだけ）→ `armed_once`（1回だけ）→ `auto`。止める `stopped` はどこからでも。進める順はコードで固定（`--set-mode`）。今は全口座 `human`。段6までは `auto` にしない
+- **次の更新は誰か（`renew_mode`）**: `human`（人）→ `observe`（見るだけ）→ `armed_once`（1回だけ）→ `auto`。止める `stopped` はどこからでも。進める順はコードで固定（`--set-mode`）。今は全口座 `human`。`auto` は、「1回だけ本番」の同意を `--update` が確かめた時に上がる（A-6。人が `--set-mode` で `auto` にしても、確かめた記録と設定のハッシュが合わない間は動かない）。プログラムが止まった時は `stopped`（理由の語つき）になり、人が `human` に戻す所からやり直す
 - **知らせ（D8）**: ①**止まった時**はすぐ #ai-hub に1行（`--update` の中。夜22〜7時は出さない・同じ止まりでは1回・同意し直し待ちの印がある口座は出さない）②**正常に更新した時**（bot が同意を更新・延長型の残り2日以下・手動の銀行が期限14日以内）は朝(7時以降の最初の再ログイン listener の周)に1通にまとめて1回だけ（Slack に届いたと確かめられた時だけ「出した」と記録・同意し直し待ちの印がある口座は出さない）③**手動の銀行**は期限の14日前に Todoist へ1件起票（期日は期限の7日前・口座の呼び名・期限・基準・店番号や1Password の項目名のような手がかりだけで、口座番号・ID・パスワードは書かない）。**重複起票しない・閉じない・コメントまで**（復旧を確認したら「同意の更新を確認。最終更新 ◯/◯」と1回コメント。同じ期間で期限の見込みだけ変わったら新しい起票でなくコメント）。起票に失敗したら記録せず次の回にやり直す
 - **KPI**: `jarvis_zaim_link_kpi.py` が台帳を読み、口座の行の `consent`（期限・残り日数・基準・次は誰）と `consent_due`／`consent_due_human`／`consent_unknown` を埋める。台帳が読めない・空の時は「測っていない」（0件と書かない）
 - **いつ**: 毎日 12:00 の CSV runner の中、写しの読み直しの後に `jarvis_zaim_consent_ledger.py --update --seed --notify`（読むだけ・失敗しても続ける・止める: `JARVIS_ZAIM_CONSENT_DISABLE=1`）。朝の1通は `jarvis_relogin_listener.py` の周
 - **テスト**: `python3 -m unittest scripts/tests/test_zaim_consent_ledger.py scripts/tests/test_zaim_link_kpi.py scripts/tests/test_zaim_csv_daily_schedule.py`（架空の口座・日付だけ。Todoist・Slack は実際には呼ばない）
+
+### A-6. 同意の自動更新の枠組み（2027-01-01・アイテム822 の段6a・**まだどの銀行でも動かない**）
+
+同意の期限が切れた銀行について、定時のプログラムが番号とパスワードを入れ、**読み取りだけと確かめた時だけ**同意を押すための枠組み（松野さんの答え 2026-12-31: パスワードはボットに任せる・読み取りだけの同意はボットが押してよい）。段6a で入れたのは、対象選び・手順と止まる条件・同意ページの確かめ・台帳への記録・dry-run とテストだけ。**銀行のページを開く実装（ブラウザを動かす側）・本番の引数・launchd への配線・実際の設定は入っていない**（銀行ごとの有効化＝段6b）。
+
+- **場所**: `scripts/jarvis_zaim_consent_renew.py`（Z09 `select_targets`・Z10 `renew_one`・`check_consent_page`・`dry_run`）。操作は `jarvis_relogin_sites.ALLOWED_OPS` の4つ目 `consent_renew`。設定は `config/relogin_sites.yaml` の `consent:`（公開は型の説明だけ・中身は非公開の上書き）
+- **AI は銀行のサイトを開かない**。動かしてよいのは `--dry-run` だけ（何も開かない・何も押さない・値を取り出さない。本番の引数は無い）。見るだけ・1回だけ本番・定時は、段6b で launchd の定時の中だけに足す
+- **試してよい条件（全部・1つでも外れたら動かない。理由の語を返す）**: ①方針の記録 `.jarvis_state/zaim_auto_policy.private.json` に、全体の答え（`zaim-q1`・`zaim-q3`）と、その銀行の「パスワードの写しの了承」（`kind: password_copy`・`site` か `account`。記録日の新しい物だけを見る＝取消が勝つ）が、採用済み・次回基準・期限内である（**読めない時は「了承なし」ではなく「読めない」で止まる**。適用した decision_id は結果に残す）②エージェント保管庫に要る欄が全部ある（有無だけ見る）③設定がそろい dry-run が通っている（設定のハッシュが一致。変えたら dry-run からやり直し）④同意の台帳の `renew_mode` が `observe`／`armed_once`／`auto`、かつ**切れを観測している**（期限の前に同意し直すことはしない）⑤再ログイン台帳が可（その銀行で1日1回・22〜7時なし・停止中でない・読める）⑥確認コードが要る銀行は、届く道（SMS・メール）が使える（銀行アプリの中のコードの銀行は対象外）⑦止めスイッチ `JARVIS_ZAIM_CONSENT_RENEW_DISABLE=1`／全体停止 `JARVIS_RELOGIN_DISABLE=1`／`DEBUG=pw:*` が無い。加えて、1つの止まりにつき押すのは1回・`armed_once` は1回使ったら人が改めて `armed_once` にするまで動かない・`auto` は確かめた時と設定のハッシュが同じ時だけ
+- **同意ページの確かめ（押す前・3つ全部）**: 権限の項目が、その銀行の「読み取りの許可リスト」に全部入っている（空白と全角半角の違いは無視・完全一致）／権限の欄に 振込・送金・振替・出金・支払・登録の変更 などの語が無い（サイトの設定では足すことしかできない。「入出金」は照会の語として扱う）／同意ページの文の指紋（空白を除いた sha256）が確かめ済みの物と同じ。項目が読めない時も「読み取りだけ」とは見なさない
+- **止まる理由の語**: `password_wrong`（パスワード違い・打ち直し0回）／`locked`（ロック）／`scope_not_readonly`（権限が照会だけでない）／`terms_changed`（規約の文が変わった）／`unknown_screen`／`relink_menu_ambiguous`（Zaim の再連携が1つに決まらない・「解除」「リセット」しか無い）／`url_blocked`／`form_ambiguous`／`otp_unavailable`／`otp_again`／`agree_ambiguous`／`unknown_result`（押した後が分からない。もう押さない）／`session_error`。**止まったら**: 再ログイン台帳で止める＋同意の台帳を `stopped`（理由の語）＋依頼の行（kind は既存の `password_wrong`／`locked`／`unknown_screen`／`decision` だけ）＋行動の記録に理由の語。同じ回にやり直さない。解くのは人（再ログイン台帳の停止を解き、`--set-mode 口座id human` から）
+- **同意の台帳への記録**: 同意を押した時に `bot_consent_at`・run・設定のハッシュ・結果（`returned`／`unknown`）を残し、行動の記録にも `consent_renew`／`renewed`。**「押した」だけでは同意日を動かさない**。翌日までの `--update` が「注意文が消え、最終更新が進んだ」のを見た時に、はじめて `granted_by: bot`（朝のまとめに「同意を更新しました」が1行）。押してから24時間を過ぎて通った更新は、ボットの成果と数えない（その間に人が直したかもしれないので不明のまま）。`armed_once` は、この確かめが取れた時だけ `auto` に上がる
+- **見るだけ（`observe`）**: 同意ページに着くまで進み、ページの形（欄の名前・ボタンの文字・権限の項目・文の指紋）を `.jarvis_state/zaim_consent_observe.private.jsonl` に残して、**同意を押さずに閉じる**（規約の文そのもの・入れた値・4桁以上続く数字は残さない）。同じ止まりで見るのは1回。その回の同意は本人
+- **値を出さない**: 番号・パスワード・確認コードは、戻り値・監査・行動の記録・台帳・見るだけの記録・例外のどれにも出さない（画面を動かす側の例外文は捨てる）。監査に残すのは、いつ・どの銀行・どこで止まったか・権限の項目の数・読み取りだけか・指紋が一致したか（数と真偽）
+- **銀行を1つ有効にする順（段6b・1行ずつ）**: 写しの了承（1件ずつ）→ 写しの回 → 設定づくり → 見るだけの回 → 権限の文を本人に見せて了承 → 許可リスト・指紋を設定へ → dry-run → 1回だけ本番 → 定時。了承を取る時は「銀行の案内（保存しない）と合わないこと・補償が減る恐れがあること」を添える
+- **テスト**: `python3 -m unittest scripts/tests/test_zaim_consent_renew.py scripts/tests/test_zaim_consent_ledger.py scripts/tests/test_relogin_p4.py`（偽の銀行・偽の画面・架空の値だけ。ブラウザ・保管庫・Supabase には触れない）
 
 ### B. 毎日 12:00（CSV＋学習。前年 metrics・MQ月次 refresh・エアウォレット確認は金曜のみ）
 
@@ -296,6 +311,7 @@ cd ~/git-repos && python3 scripts/precheck_zaim_613.py   # 0=起こす 1=見送�
 | 2026-12-29 | 09:00 の回が短い起床のネット未接続で落ちた（写しの取得・Todoist 起票）。runner の最初でネットを待ち、だめなら見送って同じ日のロック解除でやり直す（§6 A） |
 | 2026-12-29 | ロック解除の回収は通知を一度も受け取れていないと分かったので、やり直しをやめ、runner が同じ回の中で起きるまで待つ形にした（§6 A） |
 | 2026-12-31 | PayPayカードの「追加の質問（確認コード）」を、iMessage のコードで自動入力する形にした（松野さんの依頼・§6 A-2）。1日1回だけ更新を押し、質問が出た時だけ働く。前の期限切れの注意文が残っているせいで更新が押されない・押した直後に人待ちと誤判定するのも直した。火・金 09:00 の共有ロックの待ちを3分→10分に |
+| 2027-01-01 | 同意の自動更新の枠組みを入れた（アイテム822 段6a・§6 A-6）。操作に `consent_renew` を足し（3つ→4つ）、対象選び・止まる条件・読み取りだけの確かめ・規約の文の指紋・台帳への「ボットが同意した」記録・dry-run を用意。銀行のページを開く実装・本番の設定・定時への配線は入れていない（どの銀行でも動かない） |
 
 ## Slack は異常の時だけ（2026-12-11 松野さん「報告を減らす枠組み」）
 

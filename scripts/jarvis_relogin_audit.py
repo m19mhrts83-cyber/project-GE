@@ -50,13 +50,20 @@ ALLOWED_FIELDS = frozenset(
         "heading_match", "question_match", "one_field", "one_submit", "code_arrived", "body_match",
         # 送り主を覚える観察の回: 窓の中の確認コードSMSの通数（数だけ）と、置いたか／置かない理由の短い語（値は入らない）
         "sms_count", "sender_learn", "sender_saved",
+        # 同意の更新（consent_renew・アイテム822 段6a）: 動かし方の語・権限の項目の数・権限が読み取りだけか・規約の文の指紋が一致したか
+        # （数と真偽だけ。権限の文・規約の文・番号は入らない）
+        "mode", "scope_items", "scope_ok", "terms_match",
     }
 )
 
 # bool 以外は受けない項目（真偽に見せかけた値を書かせない）
 BOOL_FIELDS = frozenset(
-    {"heading_match", "question_match", "one_field", "one_submit", "code_arrived", "body_match", "sender_saved"}
+    {"heading_match", "question_match", "one_field", "one_submit", "code_arrived", "body_match", "sender_saved",
+     "scope_ok", "terms_match"}
 )
+# 小さな数だけを受ける項目（数に見せかけた番号を書かせない）
+COUNT_FIELDS = frozenset({"scope_items"})
+_COUNT_MAX = 999
 _MAX_STR = 80
 _CODE_LIKE = re.compile(r"^\d{4,8}$")
 _secrets_lock = threading.Lock()
@@ -111,7 +118,12 @@ def sanitize(fields: dict[str, Any]) -> dict[str, Any]:
     for k, v in fields.items():
         if k not in ALLOWED_FIELDS:
             continue
-        out[k] = bool(v) if k in BOOL_FIELDS else _scrub(v)
+        if k in BOOL_FIELDS:
+            out[k] = bool(v)
+        elif k in COUNT_FIELDS:
+            out[k] = v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= _COUNT_MAX else None
+        else:
+            out[k] = _scrub(v)
     return out
 
 
