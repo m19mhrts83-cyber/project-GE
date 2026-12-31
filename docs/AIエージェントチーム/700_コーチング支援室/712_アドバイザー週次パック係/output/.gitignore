@@ -1,0 +1,5 @@
+# 試運転の成果物は公開リポに入れない
+*
+!.gitignore
+!.gitkeep
+!README.md

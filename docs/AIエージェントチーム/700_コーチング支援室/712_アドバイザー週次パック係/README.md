@@ -2,7 +2,13 @@
 
 - **AIオートメーション（FlowForge）**: [flow_IiBZKm1hgAZJ5AH7Vv6p9ZLl](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_IiBZKm1hgAZJ5AH7Vv6p9ZLl)
 
-候補（Phase D スタブ）
+候補。事業の数字と進み具合から、アドバイザーへの週次報告の下書きを作る係（送らない）。試運転版あり。
+
+```bash
+python3 scripts/jarvis_advisor_pack_trial_712.py --sample
+```
+
+役割・権限・未決は [CLAUDE.md](./CLAUDE.md)。
 
 ## AIオートメーション（作業フロー）
 
