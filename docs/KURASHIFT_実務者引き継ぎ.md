@@ -121,7 +121,8 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 
 | 用途 | アカウント |
 |---|---|
-| KURASHIFT / Jarvis ダッシュボード | `JARVIS_DASHBOARD_LOGIN_EMAIL` |
+| KURASHIFT / Jarvis ダッシュボード（松野さん） | 本人のログイン（`.env.jarvis_private` には置かない） |
+| KURASHIFT / Jarvis ダッシュボード（ボット） | `JARVIS_DASHBOARD_LOGIN_EMAIL`（ボット用） |
 | 物件メール主走査 | **admin** `token_livingsupport.json` |
 | 物件メール補完・loan-tracker Google | **estate** |
 | WeStudy スクレイプ知識 | admin Drive `215_神大家_WeStudyスクレイプ/` |

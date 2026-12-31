@@ -2,7 +2,7 @@
 
 **読者**: 自分の振り返り／DX50・神大家への引き継ぎの入口  
 **本番**: https://jarvis-dashboard-amber.vercel.app/  
-**ログイン**: `.env.jarvis_private` の `PERSONAL_EMAIL`（38行）＋ `JARVIS_DASHBOARD_PASSWORD`（406行）  
+**ログイン**: 松野さんは本人のログイン。`.env.jarvis_private` の `JARVIS_DASHBOARD_LOGIN_EMAIL`・`JARVIS_DASHBOARD_PASSWORD` はボット用（2027-01-01〜）  
 **スタイル資料**: いけともゆるキャラ（cute-illustration）※説明スライド用
 
 ---

@@ -90,7 +90,7 @@ alwaysApply: true
 | `RAIMO_PORTAL_EMAIL` / `RAIMO_PORTAL_PASSWORD` | Raimo / Lime（raimo.buzz）ポータル・MyPrompt |
 | `RAIMO_APP_EMAIL` / `RAIMO_APP_PASSWORD` | Raimo miniApp 用（ポータルと違う場合のみ） |
 | `JARVIS_DASHBOARD_URL` | 自分用ダッシュボード（Vercel。iPhone 可） |
-| `JARVIS_DASHBOARD_PASSWORD` / `JARVIS_DASHBOARD_LOGIN_EMAIL` | ダッシュボードログイン（メールは PERSONAL_EMAIL と同系） |
+| `JARVIS_DASHBOARD_PASSWORD` / `JARVIS_DASHBOARD_LOGIN_EMAIL` | ダッシュボードの**ボット用**ログイン（名簿の役は bot・1Password の `JARVIS_DASHBOARD_BOT` と同じ）。松野さん本人のログインは置かない |
 | `JARVIS_DASHBOARD_NOTION_URL` | DB_マサハルのログイン情報ページ（メモ用） |
 | `NOTION_API_TOKEN` | Notion Internal Integration。ダッシュボード／KURASHIFT／Jarvis CLI 本線。チャットに出さない |
 | `TODOIST_API_TOKEN` | Todoist API 本線（**Jarvis 分身** `jarvis.livingsupport.matsu@gmail.com`）。チャットに出さない。CLI: `scripts/jarvis_todoist_api.py` |
