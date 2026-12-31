@@ -10,7 +10,7 @@ const sha = (s) => createHash('sha256').update(s).digest('hex');
 const TOK = { banto: 'b'.repeat(64), jugemu: 'j'.repeat(64) };
 const OPS = '20261229_ask_ledger_dup_mark_and_allowed_ops.sql';
 const LAST = '20261230_ask_ledger_lookup_log.sql';
-const NAMES = '20270107_ask_ledger_specialist_names.sql';
+const NAMES = '20270108_ask_ledger_specialist_names.sql';
 const K = ['zz_theme', 'zz_target', 'zz_go'];
 let db;
 

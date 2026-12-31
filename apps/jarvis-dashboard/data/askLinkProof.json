@@ -482,7 +482,7 @@
      "state": "fail",
      "note": "名前は登録済み（specialist_001・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
      "evidence": [
-      "migration 20270107_ask_ledger_specialist_names.sql（12/31 適用）",
+      "migration 20270108_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
      ]
     },
@@ -527,7 +527,7 @@
      "state": "fail",
      "note": "名前は登録済み（specialist_002・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
      "evidence": [
-      "migration 20270107_ask_ledger_specialist_names.sql（12/31 適用）",
+      "migration 20270108_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
      ]
     },
@@ -572,7 +572,7 @@
      "state": "fail",
      "note": "名前は登録済み（specialist_003・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
      "evidence": [
-      "migration 20270107_ask_ledger_specialist_names.sql（12/31 適用）",
+      "migration 20270108_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
      ]
     },
@@ -617,7 +617,7 @@
      "state": "fail",
      "note": "名前は登録済み（specialist_004・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
      "evidence": [
-      "migration 20270107_ask_ledger_specialist_names.sql（12/31 適用）",
+      "migration 20270108_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
      ]
     },
@@ -662,7 +662,7 @@
      "state": "fail",
      "note": "名前は登録済み（specialist_005・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
      "evidence": [
-      "migration 20270107_ask_ledger_specialist_names.sql（12/31 適用）",
+      "migration 20270108_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
      ]
     },
@@ -707,7 +707,7 @@
      "state": "fail",
      "note": "名前は登録済み（specialist_006・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
      "evidence": [
-      "migration 20270107_ask_ledger_specialist_names.sql（12/31 適用）",
+      "migration 20270108_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
      ]
     },
