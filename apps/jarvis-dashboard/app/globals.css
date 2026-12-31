@@ -6763,7 +6763,7 @@ a.kpi-owner:hover { text-decoration: underline; }
   .kpi-all .kpi-flow-bots summary { min-height: 40px; padding: 9px 0; }
 
   /* 字は13px以上 */
-  .kpi-all :is(.kpi-sig, .kpi-sig small, .kpi-draft, .kpi-spark-read-tag, .kpi-spark-legend, .kpi-spark figcaption, .kpi-spark-empty, .kpi-flow-tile-label, .kpi-flow-chart figcaption, .kpi-flow-legend) { font-size: 0.8125rem; }
+  .kpi-all :is(.kpi-sig, .kpi-sig small, .kpi-draft, .kpi-spark-read-tag, .kpi-spark-legend, .kpi-spark figcaption, .kpi-spark-empty, .kpi-flow-tile-label, .kpi-flow-chart figcaption, .kpi-flow-legend, .billing-summary-kicker) { font-size: 0.8125rem; }
 }
 
 /* ---------- KPI ボード（/kpi・アイテム592）----------
