@@ -34,6 +34,16 @@ before(async () => {
     create table public.owner_decisions (id bigserial primary key, decided_at timestamptz not null default now(), surface text not null, action text not null, target_type text not null default 'item',
       target_id text not null default '-', subject text, ai_proposal text, final_text text, note text, partner text default '取引先の欄', payload jsonb not null default '{}');
     create table public.ask_ledger (id bigserial primary key, owner_decision_id bigint, status text, valid_until timestamptz, is_test boolean default false);
+    alter table public.owner_decisions add folder text;
+    create table public.triage_items (partner text, folder text); create table public.comm_parties (name text, partner_folder text);
+    create table public.kurashift_ops_consult_events (partner_folder text); create table public.ai_advisory_ledger (counterparty text);
+    create table public.kurashift_re_vendors (name text); create table public.kurashift_re_mgmt_vendors (name text); create table public.kurashift_re_repair_vendors (name text);
+    create table public.kurashift_lenders (name text, display_name text); create table public.kurashift_loan_tracker_loans (name text, lender text);
+    create table public.kurashift_buy_plan_events (bank text, property_name text); create table public.kurashift_re_loan_consults (via_person text);
+    create table public.property_units (property_name text); create table public.property_occupancy_events (property_name text); create table public.re_properties (nickname text);
+    create table public.jfc_fund_usage_ledger (property_name text, payee text); create table public.kurashift_re_gl_lines (counterparty text);
+    insert into public.kurashift_re_vendors values ('株式会社カクウ商店　架空山'), ('KAKU-U Trading（本店）'), ('部屋'); insert into public.property_units values ('ソラノイエ');
+    insert into public.triage_items values ('通知便ナナ　第二係', null), ('窓口ナナシ', 'P999_LINE_ナナシ企画'); insert into public.jfc_fund_usage_ledger values (null, '未確認');
     alter table public.owner_decisions enable row level security; alter table public.ask_ledger enable row level security;
     insert into public.owner_decisions (surface, action, target_id, subject, final_text, payload) values ('orca_chat', 'decide', '1', '試験題目 ${REAL}', '${REAL}', '{"scope":"standing"}');`);
   await db.exec(`${base}\ncommit;`);
@@ -176,6 +186,36 @@ test("正本 scope の書き方: 書く側が unknown・読み替えで残す形
   assert.deepEqual(got.at(-1).map((x) => x[0]), [["decided", "standing", true, null], ["decided", "standing", true, null]]); // next も書く側と同じ読み替え
 });
 
+test("名前の一覧に当たる行は、題目も本文も出さず参照だけ。名前は返さず、引けない時は止まる", async () => {
+  const texts = { 401: "カクウ商店へ頼む", 402: "ソラノイエの札", 403: "kaku-u  tradingの件", 404: "ﾅﾅｼ企画に合わせる", 405: "mytradingroomの件", 406: "部屋の明かりは未確認", 407: "第二係に任せる", 409: "通知便ナナ　第二係の件" };
+  for (const [id, t] of Object.entries(texts)) await db.query("insert into public.owner_decisions (id, surface, action, target_id, subject, final_text, payload) values ($1::int, 'orca_chat', 'decide', 'n' || $1::int, '架空の名前つき' || $1::int, $2, '{\"scope\":\"standing\"}')", [id, t]);
+  await db.exec("insert into public.owner_decisions (id, surface, action, target_id, subject, final_text, payload) values (408, 'orca_chat', 'hesitated', 'n408', '架空の保留 ソラノイエ', '迷う', '{}')");
+  await db.exec(LIVE);
+  const got = {};
+  for (let id = 401; id <= 409; id++) got[id] = (await look({ decision_id: id })).rows[0];
+  for (const id of [401, 402, 403, 404, 409]) {
+    const x = got[id];
+    assert.deepEqual([x.not_reusable_reason, x.subject, x.decision, x.question, x.owner_reason, x.condition, x.decision_id], ["text_withheld", null, null, null, null, null, id]);
+  }
+  for (const id of [405, 406, 407]) assert.equal(got[id].decision, texts[id]); // 別の英単語・2文字・ふつうの言葉・担当フォルダの無い差出人の名前の一部では伏せない
+  assert.deepEqual([got[408].state, got[408].subject], ["on_hold", null]); // 題目だけ出る行も同じ
+  assert.equal((await look({ topic: "架空の名前つき401" })).rows[0].subject, null);
+  // 口の役割は、名前の表も伏せる前の文も直接読めない。補助関数が返すのは ID だけ
+  await db.exec("set session authorization postgres");
+  for (const t of ["public.kurashift_re_vendors", "public.property_units", "public.triage_items"]) await assert.rejects(as("jugemu_reader", `select * from ${t}`), /permission denied/);
+  for (const role of ["anon", "authenticated", "service_role"]) await assert.rejects(as(role, "select jugemu_private.known_name_ids(array[401])"), /permission denied/);
+  assert.deepEqual(await as("jugemu_reader", "select jugemu_private.known_name_ids(array[401, 405])::int id"), [{ id: 401 }]);
+  await db.exec("set session authorization supa_postgres");
+  // 名前が1つも引けない時は、伏せずに出すのではなく止まる
+  await db.exec("begin");
+  await db.exec("delete from public.kurashift_re_vendors; delete from public.property_units; delete from public.triage_items; update public.owner_decisions set partner = null");
+  await db.exec("savepoint s");
+  await assert.rejects(db.query("select jugemu_private.known_name_ids(array[405])"), /names are empty/);
+  await db.exec("rollback");
+  await db.exec("delete from public.owner_decisions where id between 401 and 409");
+  await db.exec(TO_TRIAL);
+});
+
 test("正本への切り替え: 許した入口だけを読み、後の保留・コメント・台帳の期限を見る。試験へ戻せ、消しても正本は残る", async () => {
   await db.exec(`insert into public.owner_decisions (id, decided_at, surface, action, target_id, subject, ai_proposal, final_text, payload) values
     (101, '2026-12-01', 'triage', 'decide', '1', '架空メールの件', null, '見えてはいけない', '{"scope":"standing"}'),
@@ -215,5 +255,5 @@ test("正本への切り替え: 許した入口だけを読み、後の保留・
   assert.equal((await look({ topic: "試験題目01" })).data, "trial");
   assert.equal((await look({ topic: REAL })).result, "no_match");
   await db.exec(sql("rollback/20270107_jugemu_decision_lookup_drop.sql"));
-  assert.deepEqual((await db.query("select (select count(*)::int from pg_proc where proname in ('jugemu_decision_lookup', 'norm', 'until_at', 'looks_private')) f, (select count(*)::int from public.owner_decisions) o")).rows[0], { f: 0, o: 11 });
+  assert.deepEqual((await db.query("select (select count(*)::int from pg_proc where proname in ('jugemu_decision_lookup', 'norm', 'until_at', 'looks_private', 'known_name_ids')) f, (select count(*)::int from public.owner_decisions) o")).rows[0], { f: 0, o: 11 });
 });
