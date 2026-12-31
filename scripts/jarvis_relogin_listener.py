@@ -117,6 +117,23 @@ def run_once(
     return out
 
 
+def consent_morning() -> int:
+    """朝(7時以降の最初の周)に、Zaim 連携の同意の台帳から出す行を #ai-hub へ 1 回（アイテム822 段3）。
+
+    台帳が無い・読めない・出す行が無い時は何もしない。失敗しても再ログインの処理は止めない。
+    """
+    try:
+        import jarvis_zaim_consent_ledger as consent
+
+        ledger = consent.load_ledger()
+        n = consent.post_morning(ledger, consent._load_cfg(), req.now_jst(), req.slack_poster)
+        if n:
+            consent.save_ledger(ledger)
+        return n
+    except Exception:  # noqa: BLE001 — 台帳側の不具合で再ログインの知らせを止めない
+        return -1
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--once", action="store_true", default=True)
@@ -136,6 +153,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"ok": False, "reason": str(e)}))
             return 0
         res = run_once(store, attempt_zaim, dry_run=args.dry_run)
+        if not args.dry_run:
+            res["consent_morning"] = consent_morning()
         print(json.dumps({"ok": True, **res}, ensure_ascii=False))
     return 0
 

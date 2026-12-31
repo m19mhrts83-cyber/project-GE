@@ -30,7 +30,7 @@ class DailyScheduleTests(unittest.TestCase):
         j = RUNNER.index('PW_LOCK="${LOG_DIR}/zaim_playwright.lock"')
         self.assertLess(i, j)  # 共有ロックを持った後では fetch 自身がロックを取れない
         # 写しの読み直しの段だけを見る（前の段の question-only／先回りの行は含めない）
-        block = RUNNER[RUNNER.index("連携設定ページの写しが今日の物でなければ"):j]
+        block = RUNNER[RUNNER.index("連携設定ページの写しが今日の物でなければ"):RUNNER.index("同意の台帳を更新する")]
         self.assertIn("JARVIS_ZAIM_SNAPSHOT_DAILY_DISABLE", block)
         self.assertIn("jarvis_zaim_online_accounts.py --fetch --headless", block)
         for pressing in ("--keepalive", "--manual-only", "--from-stale", "jarvis_zaim_reconnect"):
