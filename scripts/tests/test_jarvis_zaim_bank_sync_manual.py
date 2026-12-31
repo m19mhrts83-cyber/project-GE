@@ -342,6 +342,71 @@ class MainArgsTest(Base):
         self.assertFalse(run.call_args.kwargs["headless"])
 
 
+class ActionLogTest(Base):
+    """アイテム825: 押した結果が、値なしの行動の記録（zaim_link_actions.jsonl）に残る。"""
+
+    CFG = {"accounts": [{"id": "bank_a", "label": "架空銀行A", "match": "架空銀行A"}]}
+
+    def log_lines(self, path: Path) -> list[dict]:
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
+
+    def test_log_pressed_question_and_manual_rows(self) -> None:
+        m = self.mod()
+        log = self.dir / "actions.jsonl"
+        os.environ["JARVIS_ZAIM_LINK_LOG"] = str(log)
+        row = {"website": "架空銀行A", "account": "架空銀行A 本店"}
+        m._log_pressed(row, False, "updated", None, self.CFG, "run1")
+        m._log_pressed({"website": "架空カード", "account": ""}, True, "needs_human", ("no_code", 1.0), self.CFG, "run1")
+        got = self.log_lines(log)
+        self.assertEqual([(e["action"], e["trigger"], e["result"]) for e in got], [
+            ("update_press", "manual_only", "updated"),
+            ("update_press", "question", "needs_human"),
+            ("question_code", "question", "no_code"),
+        ])
+        self.assertEqual(got[0]["key"], "bank_a")
+        self.assertTrue(got[1]["key"].startswith("x_"))
+        self.assertNotIn("架空", log.read_text(encoding="utf-8"))
+
+    def test_log_failure_does_not_stop_main_line(self) -> None:
+        m = self.mod()
+        os.environ["JARVIS_ZAIM_LINK_LOG"] = str(self.dir)  # ディレクトリ＝書けない
+        m._log_pressed({"website": "架空銀行A", "account": ""}, False, "updated", None, self.CFG, "run1")  # 例外を出さない
+
+    def test_stale_path_records_each_result(self) -> None:
+        self.storage.write_text("{}", encoding="utf-8")
+        st = self.dir / "st"
+        st.mkdir()
+        cfgp = self.dir / "cfg.yaml"
+        cfgp.write_text("accounts:\n  - id: bank_a\n    label: 架空銀行A\n    match: 架空銀行A\n", encoding="utf-8")
+        log = self.dir / "actions.jsonl"
+        os.environ["JARVIS_ZAIM_LINK_LOG"] = str(log)
+        m = self.mod(JARVIS_ZAIM_STATE_DIR=str(st), JARVIS_ZAIM_BANK_SYNC_CFG=str(cfgp))
+        results = [{"name": "架空銀行A", "ok": True, "clicked": "連携データを更新"},
+                   {"name": "架空別口座", "ok": False, "reason": "otp_required"}]
+        pw = mock.MagicMock()
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(m, "gate_names", return_value=(["架空銀行A", "架空別口座"], [])), \
+            mock.patch.object(m.audit, "new_run_id", return_value="run-test"), \
+            mock.patch.object(m.login_otp, "launched_by_launchd", return_value=False), \
+            mock.patch.object(m, "build_human", return_value=None), \
+            mock.patch.object(m, "acquire_playwright_lock", return_value=True), \
+            mock.patch.object(m, "release_playwright_lock"), \
+            mock.patch.object(m, "sync_playwright", return_value=pw), \
+            mock.patch.object(m, "open_session", return_value=(mock.Mock(), mock.Mock(), mock.Mock(url="https://zaim.net/online_accounts"))), \
+            mock.patch.object(m, "update_one", side_effect=results), \
+            mock.patch.object(m, "log_attempt"), \
+            mock.patch.object(m, "open_help_requests"), \
+            redirect_stdout(out), redirect_stderr(err):
+            code = m.main(["--names", "架空銀行A", "架空別口座", "--try-otp"])
+        self.assertEqual(code, 3)
+        got = self.log_lines(log)
+        self.assertEqual([(e["key"].startswith("x_") or e["key"], e["action"], e["trigger"], e["result"]) for e in got], [
+            ("bank_a", "update_press", "request", "pressed"),
+            (True, "update_press", "request", "otp_required"),
+        ])
+        self.assertNotIn("架空", log.read_text(encoding="utf-8"))
+
+
 class OtpNotLoggedTest(Base):
     def test_try_fill_otp_never_prints_code(self) -> None:
         m = self.mod()

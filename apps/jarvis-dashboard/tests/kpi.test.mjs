@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   sortCards, weekStartJst, lastWeeks, deltaText, decisionWho, decisionWeekly, promotedCount, paceWeekly,
-  scheduleHealth, monthlyCf, rentalAverages, parseZaimKpi, zaimState, zaimSnapshotOld, kpiSignal as signalOf, weeklyLast, valueDaysAgo, splitGraduated, diaryDays, projectEta,
+  scheduleHealth, monthlyCf, rentalAverages, parseZaimKpi, zaimState, zaimSnapshotOld, zaimTiles, zaimSuccessRows, zaimRemainingRows, zaimHowLabel, zaimConsentLabel, zaimMethodLabel, zaimTurnLabel, zaimJstMdHm, kpiSignal as signalOf, weeklyLast, valueDaysAgo, splitGraduated, diaryDays, projectEta,
   judgeChange, worseningStreak, achievement, deltaInfo, kpiSignal, sortBySignal,
   deltaLine, diaryScore, diaryAverage, parsePortabilityKpi, splitLowered, GRADUATED,
 } from '../lib/kpi.ts';
@@ -295,4 +295,123 @@ test('動きを良し悪しに使えないカードは、悪化が続いても�
   const z = { state: 'behind', better: 'up', spark: [91.4, 88.6, 73.5], num: 73.5, goal: 100 };
   assert.equal(signalOf(z), 'red');
   assert.equal(signalOf({ ...z, noTrend: true }), 'yellow');
+});
+
+
+/* ---- Zaim 連携の「成功」と「残り」（アイテム825・段1）。口座名はすべて架空 ---- */
+
+const oldShape = parseZaimKpi(JSON.stringify({
+  generated_at: '2026-12-08T12:00:00+0900',
+  kpi: { ok_ratio: 50, ok: 1, linkable: 2, stopped: 1, owner_actions: 1, screen_total: 2, off_list: 0, max_stopped_days: 20 },
+  accounts: [
+    { name: '架空銀行A', status: 'ok', on_list: true, age_days: 1.2 },
+    { name: '架空銀行C', status: 'stopped', on_list: true, age_days: 20, cause: '再認証', fix: '連携設定でログインし直す', owner: false },
+    null,
+  ],
+}));
+
+const newShape = parseZaimKpi(JSON.stringify({
+  generated_at: '2026-12-31T12:00:00+0900',
+  kpi: {
+    ok_ratio: 66.7, ok: 2, linkable: 3, stopped: 1, owner_actions: 0, screen_total: 4, off_list: 0, max_stopped_days: 21,
+    hands_free_ratio: 33.3, hands_free_n: 1, hands_free_unknown: 0, hands_free_measuring: true, observed_days: 5,
+    consent_due: null, consent_due_human: null, consent_unknown: null, mttr_days: 3, mttr_n: 2,
+    bank_stopped: 1, self_fixable_stopped: 0, history_status: 'ok', actions_status: 'ok',
+  },
+  accounts: [
+    { name: '架空銀行A', key: 'a', status: 'ok', on_list: true, age_days: 0.1, method: 'api', last_updated: '2026-12-31T11:58:00+0900',
+      how: { by: 'bot', action: 'update_press', at: '2026-12-30T12:00:00+0900', n30: 3, basis: 'observed' },
+      consent: { expires_at: '2027-03-31', days_left: 90, renew_mode: 'auto' }, turn: null },
+    { name: '架空カードB', key: 'b', status: 'ok', on_list: true, age_days: 1, method: 'none', how: { by: 'zaim_auto', basis: 'inferred' }, consent: null },
+    { name: '架空銀行S', key: 'x_1', status: 'stopped', on_list: true, age_days: 21, method: 'api', blocked_by: 'bank', turn: 'bank',
+      cause: '銀行側の停止', fix: '待つ。連携は解除しない', stopped_since: '2026-12-10' },
+    { name: '架空除外', key: 'x_2', status: 'excluded', on_list: false, age_days: 99 },
+  ],
+}));
+
+test('Zaim: 古い形（新しい項目なし）でも成功・残り・6枚が落ちずに出る', () => {
+  const ok = zaimSuccessRows(oldShape);
+  assert.equal(ok.length, 1);
+  assert.deepEqual([ok[0].method, ok[0].how, ok[0].consent, ok[0].lastUpdated], ['不明', '—', '不明', '1日前']);
+  const rest = zaimRemainingRows(oldShape);
+  assert.equal(rest.length, 1);
+  assert.deepEqual([rest[0].days, rest[0].reason, rest[0].turn], ['20日', '止まり（再認証）', '未定']);
+  const tiles = zaimTiles(oldShape);
+  assert.equal(tiles.length, 6);
+  assert.equal(tiles[0].value, '50%');
+  assert.deepEqual(tiles.slice(1, 5).map((t) => t.value), ['未計測', '未計測', '未計測', '—']);
+  assert.equal(tiles[5].value, '1件'); // 止まり − 銀行側の停止（項目が無ければ止まりの全部）
+  // データそのものが無い時も落ちない
+  assert.deepEqual(zaimSuccessRows(null), []);
+  assert.deepEqual(zaimRemainingRows(undefined), []);
+  assert.equal(zaimTiles(null).length, 6);
+  assert.ok(zaimTiles(null).every((t) => t.muted || t.id === 'self_fixable'));
+});
+
+test('Zaim: 成功の表は「何をして成功か」と同意の期限を出す', () => {
+  const rows = zaimSuccessRows(newShape);
+  assert.equal(rows.length, 2);
+  assert.deepEqual([rows[0].method, rows[0].lastUpdated, rows[0].how], ['API', '12/31 11:58', 'ボットが更新を押した（30日で3回）']);
+  assert.equal(rows[0].consent, '2027/3/31（あと90日・次は自動）');
+  assert.deepEqual([rows[1].method, rows[1].how, rows[1].consent], ['手動', 'Zaim の自動更新（推定）', '不明']);
+});
+
+test('Zaim: 残りの表は止まった日数・理由・次の一手・誰の番', () => {
+  const rows = zaimRemainingRows(newShape);
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].days, rows[0].since, rows[0].reason, rows[0].next, rows[0].turn, rows[0].turnKey],
+    ['21日', '12/10', '止まり（銀行側の停止）', '待つ。連携は解除しない', '銀行', 'bank']);
+  // 分母外は成功にも残りにも入れない
+  assert.equal([...zaimSuccessRows(newShape), ...zaimRemainingRows(newShape)].some((r) => r.name === '架空除外'), false);
+});
+
+test('Zaim: 6枚は、測れない物・測っていない物を 0 や 100 にしない', () => {
+  const t = Object.fromEntries(zaimTiles(newShape).map((x) => [x.id, x]));
+  assert.equal(t.hands_free.value, '33.3%');
+  assert.match(t.hands_free.note, /計測中（5日分）/);
+  assert.equal(t.hands_free.muted, true);
+  assert.equal(t.consent_due.value, '未計測');
+  assert.equal(t.consent_unknown.value, '未計測');
+  assert.equal(t.mttr.value, '3日');
+  assert.equal(t.self_fixable.value, '0件');
+  assert.match(t.self_fixable.note, /銀行側の停止 1件は別/);
+  const unreadable = parseZaimKpi(JSON.stringify({
+    generated_at: 'x', kpi: { ok_ratio: 80, ok: 4, linkable: 5, stopped: 1, history_status: 'unreadable', hands_free_ratio: null, mttr_days: null },
+  }));
+  const u = Object.fromEntries(zaimTiles(unreadable).map((x) => [x.id, x]));
+  assert.equal(u.hands_free.value, '測れない');
+  assert.equal(u.mttr.value, '測れない');
+  assert.equal(u.ok_ratio.value, '80%');
+  // 30日たった後は、計測中の断りが消える
+  const done = parseZaimKpi(JSON.stringify({ generated_at: 'x', kpi: { ok_ratio: 90, ok: 9, linkable: 10, stopped: 1, hands_free_ratio: 80, hands_free_n: 8, hands_free_measuring: false, observed_days: 30, history_status: 'ok', mttr_days: null } }));
+  const d = Object.fromEntries(zaimTiles(done).map((x) => [x.id, x]));
+  assert.equal(d.hands_free.muted, false);
+  assert.doesNotMatch(d.hands_free.note, /計測中/);
+  assert.equal(d.mttr.value, '—'); // 終わった止まりが無い（0日とは出さない）
+});
+
+test('Zaim: 一言の組み立て', () => {
+  assert.equal(zaimHowLabel({ by: 'human', at: '2026-12-29', basis: 'inferred' }), '人が直した（12/29・推定）');
+  assert.equal(zaimHowLabel({ by: 'human', at: '2026-12-29', basis: 'observed' }), '人が直した（12/29）');
+  assert.equal(zaimHowLabel({ by: 'bot', action: 'question_code', n30: 2 }), 'ボットが確認コードを入れた（30日で2回）');
+  assert.equal(zaimHowLabel({ by: 'bot', action: 'consent_renew', n30: 1 }), 'ボットが同意を更新した（30日で1回）');
+  assert.equal(zaimHowLabel({ by: 'unknown' }), '不明（行動の記録を読めない）');
+  assert.equal(zaimHowLabel({ by: 'manual' }), '手動で続ける（決めた区分）');
+  assert.equal(zaimHowLabel(null), '—');
+  assert.equal(zaimConsentLabel({ expires_at: '2027-03-31', days_left: 5, renew_mode: 'human' }), '2027/3/31（あと5日・次は人）');
+  assert.equal(zaimConsentLabel({ expires_at: '2027-03-31' }), '2027/3/31');
+  assert.equal(zaimConsentLabel({}), '不明');
+  assert.equal(zaimMethodLabel('idpw'), 'ID/PW');
+  assert.equal(zaimMethodLabel(undefined), '不明');
+  assert.equal(zaimTurnLabel('owner'), '松野さん');
+  assert.equal(zaimTurnLabel('???'), '未定');
+  assert.equal(zaimJstMdHm('2026-12-31T02:58:00Z'), '12/31 11:58');
+  assert.equal(zaimJstMdHm('not a date'), null);
+});
+
+test('Zaim: 画面の部品が成功・残り・6枚・古い形の入口を持つ', () => {
+  const page = readFileSync(new URL('../app/kpi/all/page.tsx', import.meta.url), 'utf8');
+  for (const w of ['zaimTiles(zaim)', '成功（', '残り（', '何をして成功か', '誰の番', 'id="zaim-detail"']) assert.ok(page.includes(w), w);
+  // 表の中身は lib/kpi.ts の部品を通す（古い形・null でも落ちない）
+  assert.ok(page.includes('zaimSuccessRows(zaim)') && page.includes('zaimRemainingRows(zaim)'));
 });

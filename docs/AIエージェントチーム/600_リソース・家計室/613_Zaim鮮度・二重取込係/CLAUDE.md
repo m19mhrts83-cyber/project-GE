@@ -136,6 +136,18 @@ Zaim が PayPayカードの更新中に「追加の質問（確認コード）�
 - **送り主の設定**: `.env.jarvis_private` の `ZAIM_QUESTION_SENDERS_PAYPAY_CARD`（1か所だけ・値はリポに書かない）。無ければこの機能は働かず、今までどおり人へ回る。番号が変わったら、ここだけ直す
 - **止める**: `JARVIS_ZAIM_QUESTION_DISABLE=1`
 
+### A-3. Zaim 連携の「成功」と「残り」を見える形に（2026-12-31・アイテム822 の段1・読むだけ）
+
+「成功した口座と、何をして成功したか／残り」を `/kpi/all#zaim-detail` に出す。段1は**記録と表だけ**で、先回りの更新・同意の台帳・同意の自動更新・確認コードの拡張・残高の「取れた時刻」は入れていない（段2以降。本人の了承待ちの物は了承が出るまで入れない）。口座名・人名・金額・値は、記録にも表にも入れない（口座は名簿の id か、名前の短いハッシュ）。
+
+- **行動の記録**: `scripts/jarvis_zaim_link_log.py`。更新を押した・確認コードを入れた・再接続した結果を、`.jarvis_state/zaim_link_actions.jsonl` に1行ずつ足す（at・key・action・trigger・result・run_id だけ。値なし）。`jarvis_zaim_bank_sync_manual.py` の3つの出口（`--manual-only`／`--question-only` の押した口座・確認コード・`--from-stale`／`--names`）と `jarvis_zaim_reconnect.py` から呼ぶ。書けなくても本線は止めない。件数だけ見る: `python3 scripts/jarvis_zaim_link_log.py --status`
+- **口座×日の記録**: Supabase `zaim_link_daily`（migration `apps/jarvis-dashboard/supabase/migrations/20270105_zaim_link_daily.sql`。**適用は大佐の了承後**。画面は名簿の人が読むだけ・書くのは Mac の service_role）。毎日 12:00 の `jarvis_zaim_link_kpi.py --push` が同じ日の行を上書きする。その日の連携設定ページの写しが今日の物でない日は `unverified`（正常とも止まりとも数えない）。表が無い間は、過去分を「読めない」として新しい物差しを「測れない」と出し、今の KPI だけを送る
+- **12:00 の回の写し**: runner が、写しが今日の物でなければ `jarvis_zaim_online_accounts.py --fetch --headless` を1回だけ（読むだけ・押さない・共有ロックの前）。火・金 09:00 や `--question-only` で今日の写しが取れていれば画面は開かない。止める: `JARVIS_ZAIM_SNAPSHOT_DAILY_DISABLE=1`。ログ: `~/Library/Logs/jarvis_zaim/snapshot_daily.log`
+- **KPI の追加項目**: 口座の行に `key`・`method`・`how`・`consent`・`blocked_by`・`stopped_since`・`turn`。`kpi` に `hands_free_ratio`・`hands_free_n`・`observed_days`・`consent_due`・`consent_due_human`・`consent_unknown`・`mttr_days`・`self_fixable_stopped`。`metrics` に `kpi_zaim_hands_free_ratio`（記録が30日に満たない間は送らない）。今の「正常な口座の割合」の定義・分母・目標は**変えていない**。同意の期限（`consent_*`）は同意の台帳（段3）が入るまで「未計測」
+- **銀行側の停止**: `.jarvis_state/zaim_link_decisions.private.json` に `{"decisions": {"口座名の一部": {"kind": "external", "until": "YYYY-MM-DD", "note": "…"}}}`。期限つきだけ読み、期限を過ぎたら自動で外れる。止まりのまま数え（割合は動かさない）、「自分たちで直せる止まり」からは外す
+- **人の手なしの数え方**: 今の分母のうち、今日 ok で、直近30日に止まりの日（銀行側の停止の日を除く）も人の行動も無く、「手動で続ける」でない口座。30日のうち写しの無い日が6日以上の口座は「判定できない」。誰が直したかは、ボットの成功の記録があれば bot（見た）、無ければ原因の型から human／zaim_auto（**推定**と表示）
+- **テスト（ネット・ブラウザ・本番の表に出ない）**: `python3 -m unittest scripts/tests/test_zaim_link_kpi.py scripts/tests/test_zaim_link_log.py scripts/tests/test_zaim_reconnect_log.py scripts/tests/test_jarvis_zaim_bank_sync_manual.py scripts/tests/test_zaim_csv_daily_schedule.py`、画面側は `cd apps/jarvis-dashboard && node --experimental-strip-types --test tests/kpi.test.mjs`
+
 ### B. 毎日 12:00（CSV＋学習。前年 metrics・MQ月次 refresh・エアウォレット確認は金曜のみ）
 
 1. Zaim CSV export（Playwright・`zaim_playwright.lock` 共有）

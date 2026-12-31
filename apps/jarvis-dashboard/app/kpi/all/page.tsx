@@ -35,8 +35,10 @@ import {
   splitGraduated,
   splitLowered,
   type KpiCard,
-  ZAIM_STATUS_LABEL,
+  zaimRemainingRows,
   zaimSnapshotOld,
+  zaimSuccessRows,
+  zaimTiles,
   flowJudgeWeek,
   flowMet,
   flowOut,
@@ -641,6 +643,9 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
   const filter = SIGNALS.includes(sp.sig as KpiSignal) ? (sp.sig as KpiSignal) : null;
   const zaimOpen = sp.zaim === "open";
   const { now, weeks9, cards, flows, vol, decError, tdv, zaim, port } = await loadKpi();
+  const success = zaimSuccessRows(zaim);
+  const remaining = zaimRemainingRows(zaim);
+  const excluded = (zaim?.accounts ?? []).filter((a) => a.status === "excluded");
   const { active: activeAll, graduated } = splitGraduated(cards);
   const { upper: active, lowered } = splitLowered(activeAll);
   const shown = sortBySignal(active);
@@ -738,7 +743,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       ) : (
         <>
           <p className="meta">
-            判定 {formatJstYmdHm(zaim.generated_at)}・連携設定ページの写し {zaim.snapshot_at ? formatJstYmdHm(zaim.snapshot_at) : "なし"}（週2回）{zaimSnapshotOld(zaim.snapshot_at, now) ? "・写しが古いので、止まりの判定は今と違うことがある" : ""}・
+            判定 {formatJstYmdHm(zaim.generated_at)}・連携設定ページの写し {zaim.snapshot_at ? formatJstYmdHm(zaim.snapshot_at) : "なし"}（毎日 12:00・火金は朝にも）{zaimSnapshotOld(zaim.snapshot_at, now) ? "・写しが古いので、止まりの判定は今と違うことがある" : ""}・
             決めた区分 {zaim.decisions_n ?? 0}件。再連携はここからは行いません。
           </p>
           {zaim.kpi.hidden_status !== "ok" ? (
@@ -762,41 +767,113 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
               </ul>
             )}
           </section>
+          <section className="zaim-tiles" aria-label="Zaim 連携の6つの数">
+            {zaimTiles(zaim).map((t) => (
+              <div key={t.id} className={`card zaim-tile${t.muted ? " is-muted" : ""}`}>
+                <p className="billing-summary-kicker">{t.label}</p>
+                <p className="zaim-tile-value">{t.value}</p>
+                <p className="meta">{t.note}</p>
+              </div>
+            ))}
+          </section>
+          {zaim.kpi.history_status === "unreadable" ? (
+            <p className="empty metrics-callout">
+              過去の記録（Supabase の zaim_link_daily）をいま読めないので、「人の手なし」「止まり→直り」は測れません（0 や 100 とは出しません）。
+            </p>
+          ) : null}
           <section className="card kpi-list">
-            <p className="billing-summary-kicker">全口座（{zaim.accounts.length}件・止まりの長い順）</p>
+            <p className="billing-summary-kicker">成功（{success.length}口座）</p>
             <table className="prop-event-table">
               <thead>
                 <tr>
                   <th>口座</th>
-                  <th>状態</th>
+                  <th>方式</th>
                   <th>最終更新</th>
-                  <th>直し方</th>
+                  <th>何をして成功か</th>
+                  <th>同意の期限</th>
                 </tr>
               </thead>
               <tbody>
-                {zaim.accounts.map((x) => (
-                  <tr key={x.name}>
-                    <td>
-                      {x.name}
-                      {x.on_list ? "" : <span className="kpi-draft">名簿外</span>}
-                    </td>
-                    <td>
-                      {ZAIM_STATUS_LABEL[x.status] || x.status}
-                      {x.cause ? `（${x.cause}）` : ""}
-                      {x.excluded_why ? `（${x.excluded_why}）` : ""}
-                      {x.hidden_partial ? "（先頭の口座は非表示・まとまりの他は表示中のため分母に残す）" : ""}
-                    </td>
-                    <td>{x.age_days != null ? `${Math.round(x.age_days)}日前` : "—"}</td>
-                    <td className="meta">{x.fix || "—"}</td>
+                {success.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="meta">いま成功している口座はありません。</td>
                   </tr>
-                ))}
+                ) : (
+                  success.map((x, i) => (
+                    <tr key={`${x.name}-${i}`}>
+                      <td>
+                        {x.name}
+                        {x.offList ? <span className="kpi-draft">名簿外</span> : null}
+                        {x.note ? <span className="meta">（{x.note}）</span> : null}
+                      </td>
+                      <td>{x.method}</td>
+                      <td>{x.lastUpdated}</td>
+                      <td>{x.how}</td>
+                      <td className="meta">{x.consent}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </section>
+          <section className="card kpi-list">
+            <p className="billing-summary-kicker">残り（{remaining.length}口座・止まりの長い順）</p>
+            <table className="prop-event-table">
+              <thead>
+                <tr>
+                  <th>口座</th>
+                  <th>止まって</th>
+                  <th>理由</th>
+                  <th>次の一手</th>
+                  <th>誰の番</th>
+                </tr>
+              </thead>
+              <tbody>
+                {remaining.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="meta">残りはありません。</td>
+                  </tr>
+                ) : (
+                  remaining.map((x, i) => (
+                    <tr key={`${x.name}-${i}`}>
+                      <td>
+                        {x.name}
+                        {x.offList ? <span className="kpi-draft">名簿外</span> : null}
+                      </td>
+                      <td>{x.days}</td>
+                      <td>
+                        {x.reason}
+                        {x.since ? <span className="meta">（{x.since} から）</span> : null}
+                      </td>
+                      <td className="meta">{x.next}</td>
+                      <td>{x.turn}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
             <p className="meta">
-              既知の連携不可 {zaim.unlinkable.length}件と、Zaim で非表示の口座（{zaim.kpi.hidden_status === "ok" ? `${zaim.kpi.hidden ?? 0}件` : "読めない"}）は分母から外します。名簿外の口座を名簿に入れる・手動で続ける・解除するは松野さんが決め、
-              Mac の .jarvis_state/zaim_link_decisions.private.json に置きます。
+              「何をして成功か」は直近30日の行動から選びます（人が直した → ボットの操作 → Zaim の自動更新）。推定には「推定」と付けます。
+              同意の期限は、同意の台帳が入るまで「不明」です。
             </p>
           </section>
+          {excluded.length ? (
+            <details className="card kpi-list">
+              <summary>分母から外している口座（{excluded.length}件）</summary>
+              <ul>
+                {excluded.map((x, i) => (
+                  <li key={`${x.name}-${i}`}>
+                    {x.name}
+                    <span className="meta">（{x.excluded_why || "分母外"}）</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+          <p className="meta">
+            既知の連携不可 {zaim.unlinkable.length}件と、Zaim で非表示の口座（{zaim.kpi.hidden_status === "ok" ? `${zaim.kpi.hidden ?? 0}件` : "読めない"}）は分母から外します。名簿外の口座を名簿に入れる・手動で続ける・解除するは松野さんが決め、
+            Mac の .jarvis_state/zaim_link_decisions.private.json に置きます。銀行側の停止は、同じファイルに期限つきで <code>{'{"kind": "external", "until": "YYYY-MM-DD"}'}</code> と書きます（期限を過ぎると自動で外れます）。
+          </p>
         </>
       )}
       </details>

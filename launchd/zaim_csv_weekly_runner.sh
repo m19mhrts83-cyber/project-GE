@@ -40,6 +40,26 @@ trap '[[ "$PW_HELD" -eq 1 ]] && rm -rf "$PW_LOCK" 2>/dev/null; rmdir "$LOCK_DIR"
   echo "# question_update rc=$?"
 ) >>"${LOG_DIR}/question_update.log" 2>&1 || true
 
+# 連携設定ページの写しが今日の物でなければ、1回だけ読み直す（アイテム825・読むだけ。押す操作なし）。
+# KPI の「口座×日」の記録は、その日の写しが無い日を「確かめられなかった」にする。火・金 09:00 と上の question-only で
+# 今日の写しが取れていれば、画面は開かない。失敗しても CSV 取込みは続ける。止める: JARVIS_ZAIM_SNAPSHOT_DAILY_DISABLE=1
+(
+  set +eu
+  set -a
+  source "${REPO_DIR}/.env.jarvis_private" 2>/dev/null
+  set +a
+  cd "$REPO_DIR" || exit 0
+  if [[ "${JARVIS_ZAIM_SNAPSHOT_DAILY_DISABLE:-0}" == "1" ]]; then
+    echo "# snapshot_daily disabled"
+  elif "$PY" scripts/jarvis_zaim_link_kpi.py --snapshot-today; then
+    echo "# snapshot_daily: 今日の写しあり。画面は開かない"
+  else
+    echo "# start $(date +%Y-%m-%dT%H:%M:%S%z)"
+    "$PY" scripts/jarvis_zaim_online_accounts.py --fetch --headless --lock-wait 120
+    echo "# snapshot_daily rc=$?"
+  fi
+) >>"${LOG_DIR}/snapshot_daily.log" 2>&1 || true
+
 # 銀行更新（bank_sync_manual）と共有 — 同時 Playwright でセッション破壊しない
 PW_LOCK="${LOG_DIR}/zaim_playwright.lock"
 PW_WAIT_UNTIL=$(( $(date +%s) + 180 ))

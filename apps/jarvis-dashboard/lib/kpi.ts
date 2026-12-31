@@ -399,6 +399,38 @@ export type ZaimAccount = {
   fix?: string;
   owner?: boolean;
   owner_note?: string;
+  /* ---- 2026-12-31 アイテム825（段1）で足した項目。どれも無い古い形でも画面は落とさない ---- */
+  /** 名簿の id、または名簿外は x_ ＋名前の短いハッシュ（名前そのものではない） */
+  key?: string;
+  method?: ZaimMethod | string | null;
+  last_updated?: string | null;
+  /** 何をして成功か（直近30日）。止まりの行は null */
+  how?: ZaimHow | null;
+  /** 同意の期限。同意の台帳（段3）が入るまで null */
+  consent?: ZaimConsent | null;
+  /** 銀行側の停止（決めた区分 external）なら "bank" */
+  blocked_by?: "bank" | null;
+  stopped_since?: string | null;
+  /** 誰の番か */
+  turn?: ZaimTurn | null;
+  hands_free?: "yes" | "no" | "unknown" | null;
+};
+
+export type ZaimMethod = "api" | "idpw" | "apikey" | "none" | "unknown";
+export type ZaimTurn = "bot" | "owner" | "bank" | "undecided";
+export type ZaimHow = {
+  by: "human" | "bot" | "zaim_auto" | "manual" | "unknown" | string;
+  action?: string | null;
+  at?: string | null;
+  n30?: number;
+  /** observed＝見て分かった／inferred＝推定 */
+  basis?: "observed" | "inferred" | null;
+};
+export type ZaimConsent = {
+  expires_at?: string | null;
+  days_left?: number | null;
+  basis?: string | null;
+  renew_mode?: string | null;
 };
 
 /**
@@ -432,6 +464,23 @@ export type ZaimKpi = {
     off_list: number;
     off_list_stopped?: number;
     owner_actions: number;
+    /* ---- 2026-12-31 アイテム825（段1）。null＝測っていない／測れない。0 とは別 ---- */
+    hands_free_ratio?: number | null;
+    hands_free_n?: number | null;
+    hands_free_unknown?: number | null;
+    /** 記録が30日に満たない間 true（達成の判定をしない） */
+    hands_free_measuring?: boolean;
+    observed_days?: number;
+    consent_due?: number | null;
+    consent_due_human?: number | null;
+    consent_unknown?: number | null;
+    mttr_days?: number | null;
+    mttr_n?: number | null;
+    bank_stopped?: number;
+    self_fixable_stopped?: number;
+    /** 過去90日（zaim_link_daily）を読めたか。unreadable の間は新しい物差しを「測れない」と出す */
+    history_status?: "ok" | "none" | "unreadable";
+    actions_status?: "ok" | "unreadable";
   };
   top_stopped: { name: string; days: number | null; cause?: string; on_list: boolean }[];
   accounts: ZaimAccount[];
@@ -453,10 +502,11 @@ export function parseZaimKpi(raw: unknown): ZaimKpi | null {
   try {
     const v = typeof raw === "string" ? JSON.parse(raw) : raw;
     if (!v || typeof v !== "object" || !v.kpi || typeof v.kpi !== "object") return null;
+    const isRow = (x: unknown) => !!x && typeof x === "object";
     return {
       ...v,
-      top_stopped: Array.isArray(v.top_stopped) ? v.top_stopped : [],
-      accounts: Array.isArray(v.accounts) ? v.accounts : [],
+      top_stopped: Array.isArray(v.top_stopped) ? v.top_stopped.filter(isRow) : [],
+      accounts: Array.isArray(v.accounts) ? v.accounts.filter(isRow) : [],
       unlinkable: Array.isArray(v.unlinkable) ? v.unlinkable : [],
       owner_actions: Array.isArray(v.owner_actions) ? v.owner_actions : [],
     } as ZaimKpi;
@@ -485,6 +535,174 @@ export function zaimSnapshotOld(snapshotAt: string | null | undefined, nowMs: nu
 export function zaimState(k: ZaimKpi["kpi"] | null | undefined): "ok" | "behind" | "unconnected" {
   if (!k || k.ok_ratio == null) return "unconnected";
   return k.ok_ratio >= 100 && k.stopped === 0 && !(k.needs_decision ?? 0) ? "ok" : "behind";
+}
+
+/* ---------- Zaim 連携の「成功」と「残り」（アイテム825・段1） ---------- */
+
+export const ZAIM_METHOD_LABEL: Record<string, string> = {
+  api: "API",
+  idpw: "ID/PW",
+  apikey: "APIキー",
+  none: "手動",
+  unknown: "不明",
+};
+export function zaimMethodLabel(m: string | null | undefined): string {
+  return ZAIM_METHOD_LABEL[String(m ?? "unknown")] ?? "不明";
+}
+
+export const ZAIM_ACTION_LABEL: Record<string, string> = {
+  update_press: "更新を押した",
+  question_code: "確認コードを入れた",
+  relogin: "再接続した",
+  consent_renew: "同意を更新した",
+};
+
+export const ZAIM_TURN_LABEL: Record<ZaimTurn, string> = {
+  bot: "ボット",
+  owner: "松野さん",
+  bank: "銀行",
+  undecided: "未定",
+};
+export function zaimTurnLabel(t: string | null | undefined): string {
+  return ZAIM_TURN_LABEL[(t ?? "undecided") as ZaimTurn] ?? "未定";
+}
+
+/** 12/31 11:58 の形（日本時間）。読めなければ null */
+export function zaimJstMdHm(iso: string | null | undefined): string | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(t)) return null;
+  const d = new Date(t + JST_MS);
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+function zaimMd(v: string | null | undefined): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ""));
+  return m ? `${Number(m[2])}/${Number(m[3])}` : null;
+}
+
+/** 「何をして成功か」の一言。推定には「推定」を付ける（理由を作らない） */
+export function zaimHowLabel(how: ZaimHow | null | undefined): string {
+  if (!how || typeof how !== "object") return "—";
+  const guess = how.basis === "inferred" ? "・推定" : "";
+  switch (how.by) {
+    case "human": {
+      const md = zaimMd(how.at);
+      return `人が直した（${md ? `${md}` : "日付なし"}${guess}）`;
+    }
+    case "bot": {
+      const act = ZAIM_ACTION_LABEL[String(how.action ?? "")] ?? "操作した";
+      return `ボットが${act}（30日で${how.n30 ?? 1}回）`;
+    }
+    case "zaim_auto":
+      return "Zaim の自動更新（推定）";
+    case "manual":
+      return "手動で続ける（決めた区分）";
+    default:
+      return "不明（行動の記録を読めない）";
+  }
+}
+
+/** 同意の期限の欄。同意の台帳（段3）が入るまでは「不明」 */
+export function zaimConsentLabel(c: ZaimConsent | null | undefined): string {
+  if (!c || typeof c !== "object" || !c.expires_at) return "不明";
+  const ymd = /^(\d{4})-(\d{2})-(\d{2})/.exec(c.expires_at);
+  const date = ymd ? `${ymd[1]}/${Number(ymd[2])}/${Number(ymd[3])}` : c.expires_at;
+  const left = typeof c.days_left === "number" ? `あと${c.days_left}日` : null;
+  const next = c.renew_mode === "human" ? "次は人"
+    : c.renew_mode === "stopped" ? "自動は停止中"
+    : c.renew_mode === "observe" || c.renew_mode === "armed_once" || c.renew_mode === "auto" ? "次は自動"
+    : null;
+  const tail = [left, next].filter(Boolean).join("・");
+  return tail ? `${date}（${tail}）` : date;
+}
+
+export type ZaimSuccessRow = { name: string; method: string; lastUpdated: string; how: string; consent: string; offList: boolean; note: string | null };
+export type ZaimRemainingRow = { name: string; days: string; since: string | null; reason: string; next: string; turn: string; turnKey: string; offList: boolean };
+
+function zaimLastUpdated(a: ZaimAccount): string {
+  const at = zaimJstMdHm(a.last_updated);
+  if (at) return at;
+  return a.age_days != null ? `${Math.round(a.age_days)}日前` : "—";
+}
+
+/** 成功の表: 正常（動いている・手動で続ける）の口座。古い形（項目なし）でも落ちない */
+export function zaimSuccessRows(z: ZaimKpi | null | undefined): ZaimSuccessRow[] {
+  return (z?.accounts ?? [])
+    .filter((a) => a.status === "ok" || a.status === "manual_kept")
+    .map((a) => ({
+      name: String(a.name ?? "（名前なし）"),
+      method: zaimMethodLabel(a.method),
+      lastUpdated: zaimLastUpdated(a),
+      how: zaimHowLabel(a.how),
+      consent: zaimConsentLabel(a.consent),
+      offList: a.on_list === false,
+      note: a.hidden_partial ? "先頭の口座は非表示・まとまりの他は表示中のため分母に残す" : null,
+    }));
+}
+
+/** 残りの表: 止まり・手動のみ・長期停止。止まりの長い順 */
+export function zaimRemainingRows(z: ZaimKpi | null | undefined): ZaimRemainingRow[] {
+  return (z?.accounts ?? [])
+    .filter((a) => a.status === "stopped" || a.status === "manual_only" || a.status === "long_dead")
+    .slice()
+    .sort((a, b) => (b.age_days ?? -1) - (a.age_days ?? -1))
+    .map((a) => {
+      const turnKey = a.turn ?? (a.blocked_by === "bank" ? "bank" : a.owner ? "owner" : "undecided");
+      return {
+        name: String(a.name ?? "（名前なし）"),
+        days: a.age_days != null ? `${Math.round(a.age_days)}日` : "—",
+        since: zaimMd(a.stopped_since),
+        reason: `${ZAIM_STATUS_LABEL[a.status] ?? a.status}${a.cause ? `（${a.cause}）` : ""}`,
+        next: a.fix || "—",
+        turn: zaimTurnLabel(turnKey),
+        turnKey,
+        offList: a.on_list === false,
+      };
+    });
+}
+
+export type ZaimTile = { id: string; label: string; value: string; note: string; muted: boolean };
+
+/** 上の6枚。測っていない・測れない物は、0 や 100 にせず、そう書く */
+export function zaimTiles(z: ZaimKpi | null | undefined): ZaimTile[] {
+  const k = z?.kpi;
+  const unreadable = k?.history_status === "unreadable";
+  const none = (id: string, label: string, value: string, note: string): ZaimTile => ({ id, label, value, note, muted: true });
+  const tiles: ZaimTile[] = [];
+  // 1. 正常な割合（今のまま）
+  tiles.push(k && k.ok_ratio != null
+    ? { id: "ok_ratio", label: "正常な口座の割合", value: `${k.ok_ratio}%`, note: `正常 ${k.ok}/${k.linkable}`, muted: false }
+    : none("ok_ratio", "正常な口座の割合", "—", "まだ値がありません"));
+  // 2. 人の手なし（30日）
+  if (!k) tiles.push(none("hands_free", "人の手なし（30日）", "未計測", "この形のデータにはまだありません"));
+  else if (unreadable) tiles.push(none("hands_free", "人の手なし（30日）", "測れない", "過去の記録（zaim_link_daily）を読めない"));
+  else if (k.hands_free_ratio == null) tiles.push(none("hands_free", "人の手なし（30日）", "未計測", "この形のデータにはまだありません"));
+  else {
+    const days = k.observed_days ?? 0;
+    tiles.push({
+      id: "hands_free", label: "人の手なし（30日）", value: `${k.hands_free_ratio}%`,
+      note: `${k.hands_free_n ?? "—"}/${k.linkable}口座${k.hands_free_measuring ? `・計測中（${days}日分）` : ""}${k.hands_free_unknown ? `・判定できない ${k.hands_free_unknown}` : ""}`,
+      muted: !!k.hands_free_measuring,
+    });
+  }
+  // 3. 期限の近い同意 / 4. 期限が不明の同意（同意の台帳＝段3 が入るまで未計測）
+  tiles.push(k?.consent_due == null
+    ? none("consent_due", "期限の近い同意", "未計測", "同意の台帳が入るまで")
+    : { id: "consent_due", label: "期限の近い同意", value: `${k.consent_due}件`, note: `人の番 ${k.consent_due_human ?? "—"}件`, muted: false });
+  tiles.push(k?.consent_unknown == null
+    ? none("consent_unknown", "期限が不明の同意", "未計測", "方式と同意の日数が名簿に入るまで")
+    : { id: "consent_unknown", label: "期限が不明の同意", value: `${k.consent_unknown}件`, note: "API 連携で同意の日数が未登録", muted: false });
+  // 5. 止まり→直りの中央値
+  if (!k) tiles.push(none("mttr", "止まり→直りの中央値", "未計測", "この形のデータにはまだありません"));
+  else if (unreadable) tiles.push(none("mttr", "止まり→直りの中央値", "測れない", "過去の記録（zaim_link_daily）を読めない"));
+  else if (k.mttr_days == null) tiles.push(none("mttr", "止まり→直りの中央値", "—", "直近90日に終わった止まりがまだありません"));
+  else tiles.push({ id: "mttr", label: "止まり→直りの中央値", value: `${k.mttr_days}日`, note: `直近90日に終わった ${k.mttr_n ?? "—"}件（銀行側の停止は別）`, muted: false });
+  // 6. 自分たちで直せる止まり（止まり − 銀行側の停止）
+  const fix = k ? (k.self_fixable_stopped ?? Math.max(0, k.stopped - (k.bank_stopped ?? 0))) : null;
+  tiles.push(fix == null
+    ? none("self_fixable", "自分たちで直せる止まり", "—", "まだ値がありません")
+    : { id: "self_fixable", label: "自分たちで直せる止まり", value: `${fix}件`, note: `銀行側の停止 ${k?.bank_stopped ?? 0}件は別`, muted: false });
+  return tiles;
 }
 
 /* ---------- 人に渡せる作り（アイテム455） ---------- */

@@ -22,6 +22,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +61,22 @@ def run_capture(cmd: list[str], *, dry: bool) -> tuple[int, str]:
     if proc.stderr:
         print(proc.stderr, file=sys.stderr)
     return proc.returncode, out
+
+
+def log_relogin(stale_rows: list[dict[str, Any]], result: str, *, dry: bool) -> None:
+    """再接続を試した結果を、止まっていた口座ごとに行動の記録へ1行残す（値なし。書けなくても止めない）。"""
+    if dry:
+        return
+    try:
+        import jarvis_zaim_link_log as linklog
+
+        cfg = yaml.safe_load(CFG.read_text(encoding="utf-8")) if CFG.is_file() else {}
+        run_id = f"reconnect-{datetime.now(linklog.JST).strftime('%Y%m%dT%H%M%S')}"
+        for row in stale_rows:
+            key = str(row.get("id") or "") or linklog.account_key(str(row.get("match") or row.get("label") or ""), cfg)
+            linklog.record(key, "relogin", "request", result, run_id=run_id)
+    except Exception as e:  # noqa: BLE001
+        print(f"# zaim_link_log skip: {type(e).__name__}", file=sys.stderr)
 
 
 def preflight_for_stale(*, dry: bool) -> list[dict[str, Any]]:
@@ -138,9 +155,11 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     stale_n = 0
+    stale_rows: list[dict[str, Any]] = []
     if STATE.is_file():
         try:
-            stale_n = len(json.loads(STATE.read_text(encoding="utf-8")).get("stale") or [])
+            stale_rows = [r for r in json.loads(STATE.read_text(encoding="utf-8")).get("stale") or [] if isinstance(r, dict)]
+            stale_n = len(stale_rows)
         except Exception:
             stale_n = 0
     print(
@@ -179,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
 
     rc, out = run_capture(manual, dry=args.dry_run)
     notify_reason = ""
+    log_relogin(stale_rows, {0: "pressed", 2: "session_expired", 3: "otp_required", 4: "lock_busy"}.get(rc, "update_failed"), dry=args.dry_run)
     if rc == 4:
         print(
             json.dumps(
