@@ -3,6 +3,7 @@
  * 正本: config/household_kiyosaki_bs.json
  */
 
+import { fetchedDayJst, liquidityStamp } from "./liquidityLatest";
 import fs from "fs";
 import path from "path";
 import {
@@ -108,7 +109,15 @@ export type HouseholdConfig = {
 };
 
 type Snap = { as_of: string; value_jpy: number; source?: string | null };
-type LiqSnap = { account_id: string; as_of: string; balance_jpy: number };
+type LiqSnap = {
+  account_id: string;
+  as_of: string;
+  balance_jpy: number;
+  /** 以下は view liquidity_latest から読んだ時だけ付く（アイテム822 段5）。無ければ今までと同じ扱い */
+  count_in_assets?: boolean | null;
+  freshness?: "fresh" | "stale" | "unknown" | "none" | "legacy";
+  source_fetched_at?: string | null;
+};
 type LoanRow = {
   id: string;
   name: string | null;
@@ -651,15 +660,26 @@ export function composeHouseholdBs(args: {
   const liqLatest = latestLiq(args.liquiditySnaps);
   for (const [id, snap] of liqLatest) {
     const name = args.liquidityLabels?.get(id) ?? id;
+    // view から読んだ行だけ、取れた時刻・古さ・合計に入れるかが付く。付いていない（従来の読み方）時は今までと同じ
+    const fromView = snap.freshness !== undefined && snap.freshness !== "legacy";
+    const stamp = fromView
+      ? liquidityStamp({
+          account_id: id, name, kind: "", sort_order: 0, balance_jpy: snap.balance_jpy, source: null,
+          as_of: snap.as_of, source_fetched_at: snap.source_fetched_at ?? null,
+          count_in_assets: snap.count_in_assets ?? null, freshness: snap.freshness ?? "unknown",
+        })
+      : null;
     rows.push({
       id: `liq_${id}`,
       label: name,
       quadrant: "asset",
       band: "cash",
       amountJpy: num(snap.balance_jpy),
-      countsTowardTotal: true,
-      asOf: snap.as_of,
+      // 合計は count_in_assets が true の口座だけ。未決(null)・false は合計の外
+      countsTowardTotal: fromView ? snap.count_in_assets === true : true,
+      asOf: fromView ? fetchedDayJst(snap.source_fetched_at) ?? snap.as_of : snap.as_of,
       source: "liquidity",
+      ...(stamp ? { hint: stamp } : {}),
     });
   }
 

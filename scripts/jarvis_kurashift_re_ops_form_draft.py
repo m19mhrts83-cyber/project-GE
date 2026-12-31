@@ -114,6 +114,37 @@ def _zaim_bank_total_yen(sb: Any | None = None) -> tuple[int, str]:
     """liquidity_snapshots の銀行口座残高合計（money-ops と同系）。"""
     try:
         client = sb or sb_client()
+    except Exception as e:
+        return 0, f"銀行残高取得失敗:{type(e).__name__}"
+    # 口座ごとの最新1行は view（liquidity_latest）から。合計は count_in_assets が true の口座だけ。
+    # view が無い間は下の従来の読み方。
+    try:
+        v = (
+            client.table("liquidity_latest")
+            .select("account_id,kind,balance_jpy,as_of,count_in_assets,freshness")
+            .eq("kind", "bank")
+            .execute()
+            .data
+            or []
+        )
+        if v:
+            counted = [r for r in v if r.get("count_in_assets") is True and r.get("balance_jpy") is not None]
+            total = int(sum(float(r.get("balance_jpy") or 0) for r in counted))
+            as_of = max((str(r.get("as_of") or "") for r in counted), default="")
+            old_n = sum(1 for r in counted if r.get("freshness") in ("stale", "unknown"))
+            undecided_n = sum(1 for r in v if r.get("count_in_assets") is None)
+            note = f"銀行残高合計 約{total // 10000}万円（{len(counted)}口座"
+            if as_of:
+                note += f"・{as_of}"
+            note += "）"
+            if old_n:
+                note += f"うち古い・時刻不明 {old_n}口座"
+            if undecided_n:
+                note += f"・未決 {undecided_n}口座は合計の外"
+            return total, note
+    except Exception:
+        pass  # view 未適用
+    try:
         acc_rows = (
             client.table("liquidity_accounts")
             .select("id,name,kind,active")

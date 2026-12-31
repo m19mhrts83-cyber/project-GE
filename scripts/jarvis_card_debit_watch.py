@@ -322,6 +322,38 @@ def fetch_smbc_balance(acct: str) -> int | None:
         return None
 
 
+def fetch_smbc_freshness(acct: str) -> str | None:
+    """引落口座の残高の古さ（liquidity_latest view）。view が無い・読めない時は None（従来どおり）。
+
+    stale / unknown の時だけ文字列を返す（「残高が古いので参考」と出す用）。"""
+    if not acct:
+        return None
+    try:
+        sb = _sb()
+        if not sb:
+            return None
+        rows = (
+            sb.table("liquidity_latest")
+            .select("account_id, freshness")
+            .eq("account_id", acct)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if not rows:
+            return None
+        f = str(rows[0].get("freshness") or "")
+        if f == "stale":
+            return "古い"
+        if f == "unknown":
+            return "取れた時刻不明"
+        return None
+    except Exception:
+        # view 未適用（従来の動き）
+        return None
+
+
 def _ymd(s: Any) -> date | None:
     if not s:
         return None
@@ -813,7 +845,13 @@ def summary_for_meta(state: dict[str, Any], smbc: int | None) -> dict[str, Any]:
 
 def print_block(state: dict[str, Any], smbc: int | None) -> None:
     print("📎 カード引落ウォッチ")
-    print(f"- {account_label()}: " + (f"{smbc:,}円" if smbc is not None else "—"))
+    old_note = state.get("smbc_balance_old")
+    print(
+        f"- {account_label()}: "
+        + (f"{smbc:,}円" if smbc is not None else "—")
+        + (f"（残高が{old_note}ので参考）" if old_note == "古い" else "")
+        + (f"（残高は{old_note}・参考）" if old_note and old_note != "古い" else "")
+    )
     cards = state.get("cards") or {}
     for cid in ("olive_infinite", "amazon_master", "smcc_pp", "paypay_card", "amex"):
         c = cards.get(cid)
@@ -915,6 +953,7 @@ def main(argv: list[str] | None = None) -> int:
     acct = account_id(state)
     smbc = fetch_smbc_balance(acct)
     state["smbc_balance_jpy"] = smbc
+    state["smbc_balance_old"] = fetch_smbc_freshness(acct) if smbc is not None else None
     if acct:
         state["smbc_account_id"] = acct  # 設定が無い時、次回はこれを使う
     state["alerts"] = build_alerts(

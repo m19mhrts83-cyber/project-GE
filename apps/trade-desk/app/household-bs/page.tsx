@@ -23,6 +23,7 @@ import {
   TAX_YEAR_METRICS_SELECT,
 } from "@/lib/mqLeanSelect";
 import type { TaxYearMetricRow } from "@/lib/taxInsights";
+import { loadLiquidityLatest, toBsInputs } from "@/lib/liquidityLatest";
 import { createClient } from "@/lib/supabase/server";
 import type { MqFactRow } from "@/lib/mqAggregate";
 
@@ -40,8 +41,7 @@ async function composeLive(
   const [
     { data: portfolioSnaps },
     { data: securitiesSnaps },
-    { data: liqAccounts },
-    { data: liqSnaps },
+    liqLatest,
     { data: mqRaw },
     { data: loans },
     { data: categoryYear },
@@ -59,12 +59,7 @@ async function composeLive(
       .select("account_id, as_of, value_jpy, source")
       .order("as_of", { ascending: false })
       .limit(40),
-    supabase.from("liquidity_accounts").select("id, name").eq("active", true),
-    supabase
-      .from("liquidity_snapshots")
-      .select("account_id, as_of, balance_jpy")
-      .order("as_of", { ascending: false })
-      .limit(80),
+    loadLiquidityLatest(supabase),
     supabase
       .from("kurashift_mq_period_facts")
       .select(MQ_FACT_SELECT)
@@ -115,16 +110,15 @@ async function composeLive(
     }
   }
 
-  const liqLabels = new Map(
-    (liqAccounts ?? []).map((a) => [a.id as string, a.name as string])
-  );
+  const liq = toBsInputs(liqLatest.rows, liqLatest.fromView);
+  const liqLabels = liq.liquidityLabels;
 
   return composeHouseholdBs({
     year,
     grain: "year",
     portfolioSnaps: withoutPaperSnapshots(portfolioSnaps),
     securitiesSnaps: securitiesSnaps ?? [],
-    liquiditySnaps: liqSnaps ?? [],
+    liquiditySnaps: liq.liquiditySnaps,
     liquidityLabels: liqLabels,
     mqFacts: (mqRaw ?? []) as MqFactRow[],
     loanTracker: loans ?? [],
