@@ -22,6 +22,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -46,24 +47,53 @@ def now_iso() -> str:
     return datetime.now(JST).strftime("%Y-%m-%dT%H:%M:%S%z")
 
 
-def apply_private_matches(cfg: dict[str, Any], path: Path) -> dict[str, Any]:
-    """非公開ファイルの {"online_match": {口座id: [画面上の名前, …]}} を YAML より優先して重ねる。
+PRIVATE_FIELDS = ("online_match", "match", "label")
 
+
+def apply_private_matches(cfg: dict[str, Any], path: Path) -> dict[str, Any]:
+    """非公開ファイルの {"online_match"|"match"|"label": {口座id: 値}} を YAML より優先して重ねる。
+
+    online_match … 画面上の名前（配列）。match … CSV の支払元・入金先。label … 表示名（人名の入る名前はここだけに置く）。
+    {"keepalive": {...}} は先回りの設定（enabled・only_ids など）を重ねる。
+    {"hold": {口座id: 理由の語}} は「同意し直すまで」の印（既定の語は pending_reconsent）。印のある口座は先回りで押さず、
+    止まりの判定・知らせ（stale・Todoist）にも出さない（画面の KPI には止まりのまま出る）。印は非公開の上書きにだけ置く。
+    online_match か match が重なった口座には _private_applied を付ける（private_only の口座の判定に使う）。
     ファイルが無い・読めないときは何もしない（その口座は「更新日時未確認」のまま＝安全側）。
     """
     if not path.is_file():
         return cfg
     try:
-        matches = json.loads(path.read_text(encoding="utf-8")).get("online_match") or {}
-        items = dict(matches).items()
+        data = json.loads(path.read_text(encoding="utf-8"))
+        layers = {f: dict(data.get(f) or {}) for f in PRIVATE_FIELDS}
+        keepalive = data.get("keepalive")
+        hold = dict(data.get("hold") or {})
     except (OSError, ValueError, TypeError, AttributeError) as e:
         print(f"# {path.name} を読めないので無視: {type(e).__name__}", file=sys.stderr)
         return cfg
     by_id = {str(a.get("id") or ""): a for a in cfg.get("accounts") or []}
-    for aid, needles in items:
-        if aid in by_id and needles:
-            by_id[aid]["online_match"] = needles
+    for field, items in layers.items():
+        for aid, value in items.items():
+            if aid in by_id and value:
+                by_id[aid][field] = value
+                if field in ("online_match", "match"):
+                    by_id[aid]["_private_applied"] = True
+    if isinstance(keepalive, dict):
+        cfg["keepalive"] = {**(cfg.get("keepalive") or {}), **keepalive}
+    for aid, why in hold.items():
+        if aid in by_id:
+            by_id[aid]["_private_hold"] = hold_reason(why)
     return cfg
+
+
+def hold_reason(raw: Any) -> str:
+    """同意し直し待ちの印の理由の語。英小文字と _ だけ（自由な文は受けない）。"""
+    t = str(raw or "").strip().lower()
+    return t if re.fullmatch(r"[a-z][a-z0-9_]{0,29}", t) else "pending_reconsent"
+
+
+def is_private_unresolved(acc: dict[str, Any]) -> bool:
+    """private_only の口座で、非公開の上書き（名前の結び付け）が重なっていない。この環境では判定できない。"""
+    return bool(acc.get("private_only")) and not acc.get("_private_applied")
 
 
 def load_cfg() -> dict[str, Any]:
@@ -235,6 +265,8 @@ def evaluate(
     missing: list[dict[str, Any]] = []
     ok_list: list[dict[str, Any]] = []
     unlinkable: list[dict[str, Any]] = []
+    private_skipped: list[str] = []
+    reconsent_wait: list[str] = []
 
     for acc in cfg.get("accounts") or []:
         aid = str(acc.get("id") or "")
@@ -254,6 +286,12 @@ def evaluate(
         if acc.get("unlinkable"):
             row["status"] = "unlinkable"
             unlinkable.append(row)
+            continue
+        if acc.get("_private_hold"):  # 同意し直し待ち: 止まりの判定・知らせの対象から外す（KPI は止まりのまま数える）
+            reconsent_wait.append(aid)
+            continue
+        if is_private_unresolved(acc):  # 非公開の上書きが読めない環境（GHA など）では判定しない（未検出にしない）
+            private_skipped.append(aid)
             continue
 
         name, info = match_account(acc, sources)
@@ -414,6 +452,8 @@ def evaluate(
         "ok": ok_list,
         "alive_no_txn": alive_no_txn,
         "unlinkable": unlinkable,
+        "private_skipped": private_skipped,
+        "reconsent_wait": reconsent_wait,
         "online_check": {
             **{k: v for k, v in online_info.items() if k != "last_failed"},
             "last_failed": online_info.get("last_failed"),

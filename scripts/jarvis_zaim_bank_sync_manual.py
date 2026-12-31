@@ -14,12 +14,18 @@ Zaim の連携設定ページ（https://zaim.net/online_accounts）を Playwrigh
   $PY scripts/jarvis_zaim_bank_sync_manual.py --names '<口座名の一部>'
   $PY scripts/jarvis_zaim_bank_sync_manual.py --manual-only --headless
   $PY scripts/jarvis_zaim_bank_sync_manual.py --question-only --headless
+  $PY scripts/jarvis_zaim_bank_sync_manual.py --keepalive --list --headless   # 先回りの対象を出すだけ（押さない・id と理由だけ）
+  $PY scripts/jarvis_zaim_bank_sync_manual.py --question-only --keepalive --headless --lock-wait 120 --wait-sec 420
   （$PY は playwright を入れた Python。Mac では $HOME/selenium_env/venv/bin/python。
     --manual-only は『自動取得非対応』の口座をまとめて更新する。--list を足すと対象を出すだけで押さない。
     画像認証が出るモバイルSuicaと、追加の入力を求めている口座は押さずに人へ回す。値は入力しない。
     例外は YAML の question_auto（許可リスト。今は PayPayカードだけ）の口座: 1日1回だけ更新を押し、
     「追加の質問（確認コード）」が出た時だけ iMessage のコードを1回入れる。jarvis_zaim_question_otp.py。
-    --question-only はその口座だけを扱う。毎日 12:00 の CSV 取込みの前に runner から動く）
+    --question-only はその口座だけを扱う。毎日 12:00 の CSV 取込みの前に runner から動く。
+    --keepalive は先回りの更新（アイテム822 段2）: YAML の keepalive_days がある API 銀行の口座のうち、最終更新が
+    その日数以上前の口座だけを押す。1口座1日1回・22〜7時なし・1回6件まで。**YAML の keepalive.enabled が true の時だけ**
+    押す（--list は enabled に関わらず対象を出すだけ。出力は id と理由だけで、口座名は出さない）。
+    止める: JARVIS_ZAIM_KEEPALIVE_DISABLE=1。3日続けて進まない口座は再ログイン台帳で止めて依頼の行を作る）
 
 前提
 ----
@@ -115,11 +121,16 @@ import zaim_budget_apply as zaim  # noqa: E402
 from jarvis_zaim_online_accounts import (  # noqa: E402
     build_snapshot,
     is_automation_off,
+    keepalive_cooldown_names,
+    keepalive_progress,
+    keepalive_settings,
     manual_update_result,
     parse_online_accounts_html,
     save_snapshot,
+    select_keepalive,
     select_manual_only,
 )
+import jarvis_zaim_bank_sync_check as bsc  # noqa: E402  非公開の上書き（apply_private_matches）を共有
 import jarvis_captcha as captcha_mod  # noqa: E402
 import jarvis_login_otp as login_otp  # noqa: E402
 import jarvis_relogin_audit as audit  # noqa: E402
@@ -142,6 +153,7 @@ from jarvis_relogin_gate import (  # noqa: E402
 JST = ZoneInfo("Asia/Tokyo")
 ONLINE = "https://zaim.net/online_accounts"
 DEFAULT_NAMES_ENV = "JARVIS_ZAIM_BANK_SYNC_DEFAULT_NAMES"
+KEEPALIVE_DISABLE_ENV = "JARVIS_ZAIM_KEEPALIVE_DISABLE"
 OTP_MARKERS = (
     "ワンタイム",
     "認証コード",
@@ -182,9 +194,11 @@ def default_names(
 
 
 def load_cfg() -> dict[str, Any]:
+    """名簿 YAML ＋ 非公開の上書き（online_match・match・label・keepalive。人名の入る名前はここだけ）。"""
     if not CFG_PATH.is_file():
         return {}
-    return yaml.safe_load(CFG_PATH.read_text(encoding="utf-8")) or {}
+    cfg = yaml.safe_load(CFG_PATH.read_text(encoding="utf-8")) or {}
+    return bsc.apply_private_matches(cfg, PRIVATE_CFG_PATH)
 
 
 def load_json(path: Path) -> dict[str, Any]:
@@ -476,7 +490,11 @@ def press_update(page, row: dict[str, Any], *, before_click=None) -> bool:
     before_click は押す直前に呼ぶ（時刻と回数の記録用。例外が出たら押さない）。
     """
     if row.get("account"):
-        el = page.locator('[class*="accountName"]', has_text=row["account"])
+        # 完全一致（同じ銀行名の別の口座・名前が前方一致する口座を取り違えない）
+        el = page.locator(
+            '[class*="accountName"]',
+            has_text=re.compile(rf"^\s*{re.escape(row['account'])}\s*$"),
+        )
     else:
         el = page.locator(
             '[class*="websiteName"]',
@@ -500,6 +518,44 @@ def press_update(page, row: dict[str, Any], *, before_click=None) -> bool:
     return True
 
 
+def keepalive_block_reason(cfg: dict[str, Any], now: datetime | None = None) -> str:
+    """先回りを全体として動かしてよいか。よければ空。理由: disabled_env／disabled／night。"""
+    if (os.environ.get(KEEPALIVE_DISABLE_ENV) or "").strip() == "1":
+        return "disabled_env"
+    if not keepalive_settings(cfg)["enabled"]:
+        return "disabled"
+    if ledger.is_night(now or datetime.now(JST)):
+        return "night"
+    return ""
+
+
+def keepalive_gate(site: str, now: datetime) -> str:
+    """再ログイン台帳の判定（1日1回・夜なし・停止中でない・読める）。押してよければ空、だめなら理由の語。"""
+    dec = ledger.check(site, now=now, daily_limit=1)
+    return "" if dec.ok else dec.reason
+
+
+def open_keepalive_stop_requests(ids: list[str], cfg: dict[str, Any], *, run_id: str, store=None) -> list[dict]:
+    """先回りが続けて進まず止めた口座の「依頼の行」を作る（kind は unknown_screen。何も始めない・口座名は入れない）。"""
+    if not ids:
+        return []
+    try:
+        from jarvis_relogin_requests import SupabaseStore, create_request
+
+        store = store or SupabaseStore()
+    except Exception:
+        return []
+    labels = {str(a.get("id") or ""): str(a.get("label") or "") for a in cfg.get("accounts") or [] if isinstance(a, dict)}
+    made: list[dict] = []
+    for sid in ids:
+        try:
+            row, _new = create_request(store, site=sid, kind="unknown_screen", label=labels.get(sid) or sid, run_id=run_id)
+            made.append(row)
+        except Exception:
+            continue
+    return made
+
+
 def run_manual_only(
     *,
     headless: bool,
@@ -508,18 +564,27 @@ def run_manual_only(
     list_only: bool,
     question_only: bool = False,
     ignore_recent: bool = False,
+    keepalive: bool = False,
+    keepalive_only: bool = False,
 ) -> int:
     """『自動取得非対応』の口座をまとめて更新し、最終更新が進んだかを画面で確かめる。
 
     question_auto（許可リスト）の口座は「自動取得非対応」の表示に関係なく 1 日 1 回だけ押し、
     「追加の質問」が出たら確認コードを 1 回だけ入れる。question_only ならその口座だけを扱う。
+    keepalive は先回りの更新（YAML の keepalive_days の口座。keepalive.enabled が true の時だけ押す。list_only なら対象を出すだけ）。
+    keepalive_only なら先回りだけを扱う（手動口座も確認コードの口座も押さない）。
     """
     cfg = load_cfg()
-    rules = question.load_rules(cfg)
-    if question_only and not list_only:
+    rules = [] if keepalive_only else question.load_rules(cfg)
+    if (question_only or keepalive_only) and not list_only:
         gates = {r.site: question.ledger_gate(r) for r in rules}
-        if all(w and w != "ledger_unreadable" for w in gates.values()):  # 今日はもう押した・夜間・許可リストが空なら、画面を開かずに終わる
-            print(json.dumps({"ok": True, "results": [], "skipped": gates}, ensure_ascii=False))
+        q_closed = all(w and w != "ledger_unreadable" for w in gates.values())
+        k_closed = (not keepalive) or bool(keepalive_block_reason(cfg))
+        if q_closed and k_closed:  # 今日はもう押した・夜間・許可リストが空・先回りが無効なら、画面を開かずに終わる
+            skipped: dict[str, Any] = dict(gates)
+            if keepalive:
+                skipped["keepalive"] = keepalive_block_reason(cfg)
+            print(json.dumps({"ok": True, "results": [], "skipped": skipped}, ensure_ascii=False))
             return 0
     if not zaim.STORAGE_STATE.is_file():
         print(f"先に login: {zaim.STORAGE_STATE}", file=sys.stderr)
@@ -546,7 +611,7 @@ def run_manual_only(
                 print(json.dumps({"ok": False, "reason": "parse_empty"}, ensure_ascii=False))
                 return 1
             press, held = select_manual_only(
-                [] if question_only else [a for a in accounts if not question.rule_for(rules, a)]
+                [] if (question_only or keepalive_only) else [a for a in accounts if not question.rule_for(rules, a)]
             )
             results = [
                 {"name": label(a), "result": "needs_human", "reason": a["reason"]} for a in held
@@ -561,11 +626,32 @@ def run_manual_only(
                 else:
                     kind = "needs_human" if verdict == "human" else "skipped"
                     results.append({"name": rule.website, "result": kind, "reason": why})
+            keep_sel: list[dict[str, Any]] = []  # 先回りで選ばれた口座（id・行・最終更新からの日数）
+            keep_held: list[dict[str, Any]] = []
+            keep_block = ""
+            if keepalive:
+                keep_now = datetime.now(JST)
+                keep_block = keepalive_block_reason(cfg, keep_now)
+                if list_only or not keep_block:  # --list は無効でも対象を出す（有効にする前の目視確認）
+                    keep_sel, keep_held = select_keepalive(
+                        accounts, cfg, keep_now, load_json(AUTO_STATE), gate=lambda sid: keepalive_gate(sid, keep_now)
+                    )
             if list_only:
                 browser.close()
                 targets = [label(a) for a in press]
-                print(json.dumps({"press": targets, "held": results}, ensure_ascii=False, indent=2))
+                out: dict[str, Any] = {"press": targets, "held": results}
+                if keepalive:  # id と理由だけ（口座名は出さない）
+                    picked = [{"id": c["id"], "age_days": c["age_days"]} for c in keep_sel]
+                    out["keepalive"] = {
+                        "enabled": keepalive_settings(cfg)["enabled"],
+                        "blocked": keep_block,
+                        ("would_press" if keep_block else "press"): picked,
+                        "held": keep_held,
+                    }
+                print(json.dumps(out, ensure_ascii=False, indent=2))
                 return 0
+            keep: dict[tuple[str, str], dict[str, Any]] = {key(c["row"]): c for c in keep_sel}
+            press.extend(c["row"] for c in keep.values())
             # 画面の最終更新は秒まで。同じ書式の文字列で比べる
             started = now_iso()
             waiting: dict[tuple[str, str], dict[str, Any]] = {}
@@ -575,13 +661,32 @@ def run_manual_only(
 
             def mark_press(k: tuple[str, str]) -> None:
                 # 押す前に数える（途中で落ちても、同じ日にもう一度押さない）
-                ledger.record_attempt(q_rules[k].site, "pressed", run_id=run_id)
-                pressed_at[k] = time.time()
+                if k in q_rules:
+                    ledger.record_attempt(q_rules[k].site, "pressed", run_id=run_id)
+                    pressed_at[k] = time.time()
+                elif k in keep:
+                    ledger.record_attempt(keep[k]["id"], "keepalive", run_id=run_id)
 
+            keep_no_menu: list[str] = []  # 先回りで、行かメニューが1つに決まらず押せなかった口座の id
             for a in press:
                 k = key(a)
-                if press_update(page, a, before_click=(lambda k=k: mark_press(k)) if k in q_rules else None):
-                    waiting[key(a)] = a
+                try:
+                    pressed = press_update(
+                        page, a, before_click=(lambda k=k: mark_press(k)) if (k in q_rules or k in keep) else None
+                    )
+                except Exception as e:  # noqa: BLE001 — 先回りの記録が書けない時は押さない。他の口座は続ける
+                    if k not in keep:
+                        raise
+                    print(f"# keepalive press skipped: {type(e).__name__}", file=sys.stderr)
+                    pressed = False
+                if pressed:
+                    waiting[k] = a
+                elif k in keep:
+                    keep_no_menu.append(keep[k]["id"])
+                    results.append(
+                        {"name": keep[k]["id"], "id": keep[k]["id"], "trigger": "keepalive",
+                         "result": "needs_human", "reason": "no_menu"}
+                    )
                 else:
                     results.append({"name": label(a), "result": "needs_human", "reason": "no_menu"})
                 open_online(page)
@@ -623,15 +728,22 @@ def run_manual_only(
                 open_online(page)
             for k, a in waiting.items():
                 row = now_rows.get(k) or {}
-                _log_pressed(a, k in q_rules, states[k], answered.get(k), cfg, run_id)
+                _log_pressed(a, k in q_rules, states[k], answered.get(k), cfg, run_id, keepalive=k in keep)
                 results.append(
                     {
-                        "name": label(a),
+                        # 先回りの結果は口座名でなく id で残す（ログに口座名を書かない）
+                        "name": keep[k]["id"] if k in keep else label(a),
+                        **({"id": keep[k]["id"], "trigger": "keepalive"} if k in keep else {}),
                         "result": states[k],
                         "last_updated": row.get("last_updated"),
                         "notice": row.get("notice"),
                         **({"question": answered[k][0]} if k in answered else {}),
                     }
+                )
+            keep_stopped: list[str] = []
+            if keep:
+                keep_stopped = finish_keepalive(
+                    cfg, keep, waiting, states, keep_no_menu, run_id=run_id,
                 )
             if accounts:
                 save_snapshot(build_snapshot(accounts))
@@ -641,20 +753,73 @@ def run_manual_only(
         release_playwright_lock()
 
     failed = [r for r in results if r["result"] == "pending" or r.get("reason") == "no_menu"]
-    print(json.dumps({"ok": not failed, "results": results}, ensure_ascii=False, indent=2))
+    summary: dict[str, Any] = {"ok": not failed, "results": results}
+    if keepalive:
+        summary["keepalive"] = {"blocked": keep_block, "held": keep_held, "stopped": keep_stopped}
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
     if failed:
         return 1
     return 3 if any(r["result"] == "needs_human" for r in results) else 0
 
 
+def finish_keepalive(
+    cfg: dict[str, Any],
+    keep: dict[tuple[str, str], dict[str, Any]],
+    waiting: dict[tuple[str, str], dict[str, Any]],
+    states: dict[tuple[str, str], str],
+    no_menu: list[str],
+    *,
+    run_id: str,
+    day: str | None = None,
+    store=None,
+) -> list[str]:
+    """先回りの後始末: 冷却の記録・続けて進まなかった回数・3回で止める（再ログイン台帳の stop＋依頼の行）。
+
+    戻り値は止めた口座の id。値・口座名は残さない（id と状態の語だけ）。
+    """
+    outcomes: dict[str, str] = {}
+    auto = load_json(AUTO_STATE)
+    attempts = dict(auto.get("attempts") or {})
+    for k, c in keep.items():
+        if k in waiting:
+            outcomes[c["id"]] = states.get(k, "pending")
+            attempts[keepalive_cooldown_names(c["acc"])[0]] = {  # --from-stale と冷却を共有する
+                "at": now_iso(), "ok": states.get(k) == "updated", "reason": None, "otp": None,
+            }
+            audit.record(
+                "keepalive_press", run_id=run_id, site=c["id"], step="Z05", actor="program",
+                result=states.get(k, "pending"),
+            )
+    for sid in no_menu:
+        outcomes[sid] = "no_menu"
+    auto["attempts"] = attempts
+    st = keepalive_settings(cfg)
+    day = day or datetime.now(JST).strftime("%Y-%m-%d")
+    auto, stops = keepalive_progress(auto, outcomes, day=day, stop_after=int(st["stop_after_no_progress"]))
+    auto["updated_at"] = now_iso()
+    save_json(AUTO_STATE, auto)
+    for sid in stops:
+        ledger.stop(sid, "keepalive_no_progress", run_id=run_id)
+        audit.record(
+            "keepalive_stop", run_id=run_id, site=sid, step="Z05", actor="program",
+            result="stopped", reason="keepalive_no_progress",
+        )
+        try:
+            linklog.record(sid, "update_press", "keepalive", "stopped", run_id=run_id)
+        except Exception:  # noqa: BLE001
+            pass
+    open_keepalive_stop_requests(stops, cfg, run_id=run_id, store=store)
+    return stops
+
+
 def _log_pressed(
     row: dict[str, Any], is_question: bool, state: str, answered: tuple[str, float] | None,
-    cfg: dict[str, Any], run_id: str,
+    cfg: dict[str, Any], run_id: str, *, keepalive: bool = False,
 ) -> None:
     """押した口座の結果を行動の記録に1行ずつ残す（値なし。書けなくても本線は止めない）。"""
     try:
         key = linklog.account_key(row, cfg)
-        trigger = "question" if is_question else "manual_only"
+        trigger = "keepalive" if keepalive else ("question" if is_question else "manual_only")
         linklog.record(key, "update_press", trigger, state, run_id=run_id)
         if answered:
             linklog.record(key, "question_code", trigger, answered[0], run_id=run_id)
@@ -697,6 +862,12 @@ def main(argv: list[str] | None = None) -> int:
         "--question-only",
         action="store_true",
         help="YAML の question_auto の口座だけを 1 日 1 回更新（確認コードは iMessage から 1 回だけ入れる）",
+    )
+    ap.add_argument(
+        "--keepalive",
+        action="store_true",
+        help="先回りの更新: YAML の keepalive_days がある API 銀行で、最終更新が古い口座だけ押す（keepalive.enabled が true の時だけ。"
+        "--list は対象を出すだけ。単独なら先回りだけ、--question-only / --manual-only と一緒ならその口座も扱う）",
     )
     ap.add_argument(
         "--ignore-recent",
@@ -746,8 +917,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
     headed = not args.headless
-    if args.manual_only or args.question_only:
+    if args.manual_only or args.question_only or args.keepalive:
         return run_manual_only(
+            keepalive=args.keepalive,
+            keepalive_only=args.keepalive and not (args.manual_only or args.question_only),
             question_only=args.question_only,
             ignore_recent=args.ignore_recent,
             headless=args.headless,

@@ -25,10 +25,10 @@ import os
 import re
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 JST = ZoneInfo("Asia/Tokyo")
@@ -315,6 +315,204 @@ def select_manual_only(
         else:
             press.append(a)
     return press, held
+
+
+# ---- 先回りの更新（keepalive・アイテム822 段2・工程 Z04）--------------------------------
+
+KEEPALIVE_DEFAULTS: dict[str, Any] = {
+    "enabled": False,            # 有効にするのは、規約確認・--list の確認・1口座の確認の後（大佐の了承）
+    "max_press_per_run": 6,      # 1回の実行で押す上限（古い順）
+    "stop_after_no_progress": 3,  # 続けて進まなければ、その口座の先回りを止める
+    "only_ids": [],              # 空でなければ、この id の口座だけ（1口座の確かめ用）
+}
+KEEPALIVE_COOLDOWN_HOURS = 20
+
+
+def keepalive_settings(cfg: dict[str, Any] | None) -> dict[str, Any]:
+    """YAML の keepalive: を既定値に重ねる。型が違う値は既定のまま（安全側）。"""
+    raw = (cfg or {}).get("keepalive")
+    out = dict(KEEPALIVE_DEFAULTS)
+    out["only_ids"] = []
+    if not isinstance(raw, dict):
+        return out
+    if raw.get("enabled") is True:
+        out["enabled"] = True
+    for k in ("max_press_per_run", "stop_after_no_progress"):
+        v = raw.get(k)
+        if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+            out[k] = v
+    ids = raw.get("only_ids")
+    if isinstance(ids, list):
+        out["only_ids"] = [str(i) for i in ids if str(i).strip()]
+    return out
+
+
+def match_online_rows(needles: str | list[str], accounts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """match_online_account と同じ当て方で、合う行を全部返す（先回りは「ちょうど1つ」の時だけ押すので件数が要る）。"""
+    if isinstance(needles, str):
+        needles = [needles]
+    keys = [_norm_name(n) for n in needles if n and _norm_name(n)]
+    if not keys:
+        return []
+    return [
+        a
+        for a in accounts
+        if any(k in _norm_name(a.get("account") or "") or k in _norm_name(a.get("website") or "") for k in keys)
+    ]
+
+
+def _acc_needles(acc: dict[str, Any]) -> list[str]:
+    n = acc.get("online_match") or acc.get("match") or []
+    return [n] if isinstance(n, str) else [x for x in n if x]
+
+
+def _parse_when(raw: Any) -> datetime | None:
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("+0900", "+09:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=JST)
+
+
+def keepalive_cooldown_names(acc: dict[str, Any]) -> list[str]:
+    """冷却（zaim_bank_auto.json の attempts）の名前。--from-stale と同じ名前（match）を先に、無ければ id。"""
+    out = [str(acc.get("match") or "").strip(), str(acc.get("id") or "").strip()]
+    return [n for n in out if n]
+
+
+def in_keepalive_cooldown(
+    auto_state: dict[str, Any], names: list[str], hours: float, now: datetime
+) -> bool:
+    attempts = (auto_state or {}).get("attempts") or {}
+    for n in names:
+        at = _parse_when((attempts.get(n) or {}).get("at"))
+        if at is not None and now - at < timedelta(hours=max(1.0, float(hours))):
+            return True
+    return False
+
+
+def select_keepalive(
+    accounts: list[dict[str, Any]],
+    cfg: dict[str, Any],
+    now: datetime,
+    auto_state: dict[str, Any] | None,
+    *,
+    gate: Callable[[str], str] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """先回りで「連携データを更新」を押す口座を選ぶ（画面を開かずにテストできる純粋な関数）。
+
+    accounts … 連携設定ページの行（parse_online_accounts_html の出力）。cfg … 名簿（非公開の上書き済み）。
+    gate … 再ログイン台帳の判定（サイト id → 押してよければ ""、だめなら理由の語）。None なら見ない。
+    戻り値は (押す, 押さない)。押す＝{"id","acc","row","age_days"}（古い順・上限まで）。
+    押さない＝{"id","reason"}。名簿に keepalive_days がある口座だけを評価する（無い口座は対象の外で、何も返さない）。
+    押す条件は全部: 対象の口座／写しの行がちょうど1つ／更新中でない／定期更新のみ・自動取得非対応でない／
+    注意文・連携不可の表示なし／最終更新が keepalive_days 日以上前／冷却の外／台帳が可／question_auto の口座でない。
+    """
+    now = now.astimezone(JST) if now.tzinfo else now.replace(tzinfo=JST)
+    st = keepalive_settings(cfg)
+    cooldown_h = float((cfg or {}).get("auto_update_cooldown_hours") or KEEPALIVE_COOLDOWN_HOURS)
+    question_ids = {str(q.get("id") or "") for q in (cfg or {}).get("question_auto") or [] if isinstance(q, dict)}
+    only = set(st["only_ids"])
+    cands: list[dict[str, Any]] = []
+    held: list[dict[str, Any]] = []
+    used_rows: set[tuple[str, str]] = set()
+
+    def hold(aid: str, reason: str) -> None:
+        held.append({"id": aid, "reason": reason})
+
+    for acc in (cfg or {}).get("accounts") or []:
+        if not isinstance(acc, dict) or acc.get("keepalive_days") in (None, ""):
+            continue
+        aid = str(acc.get("id") or "").strip()
+        try:
+            days = float(acc["keepalive_days"])
+        except (TypeError, ValueError):
+            days = 0.0
+        if not aid or days <= 0 or acc.get("unlinkable") or is_automation_off(acc):
+            hold(aid or "?", "not_target")
+            continue
+        if aid in question_ids:
+            hold(aid, "question_site")
+            continue
+        if acc.get("_private_hold"):  # 同意し直し待ち（非公開の上書きの印）。同意が生きるまで押さない
+            hold(aid, str(acc["_private_hold"]))
+            continue
+        if only and aid not in only:
+            hold(aid, "not_allowed")
+            continue
+        rows = match_online_rows(_acc_needles(acc), accounts)
+        if len(rows) != 1:
+            hold(aid, "row_not_single")
+            continue
+        row = rows[0]
+        rk = (row.get("website") or "", row.get("account") or "")
+        if rk in used_rows:
+            hold(aid, "row_shared")
+            continue
+        used_rows.add(rk)
+        if row.get("processing"):
+            hold(aid, "in_progress")
+            continue
+        if row.get("periodic_only"):
+            hold(aid, "no_button")
+            continue
+        if row.get("auto_unsupported"):
+            hold(aid, "manual_only")
+            continue
+        if has_zaim_error(row):
+            hold(aid, "notice")
+            continue
+        last = _parse_when(row.get("last_updated"))
+        if last is None:
+            hold(aid, "no_last_updated")
+            continue
+        age = (now - last).total_seconds() / 86400
+        if age < days:
+            hold(aid, "fresh")
+            continue
+        if in_keepalive_cooldown(auto_state or {}, keepalive_cooldown_names(acc), cooldown_h, now):
+            hold(aid, "cooldown")
+            continue
+        if gate is not None:
+            why = gate(aid)
+            if why:
+                hold(aid, why)
+                continue
+        cands.append({"id": aid, "acc": acc, "row": row, "age_days": round(age, 1), "_last": last})
+    cands.sort(key=lambda c: c["_last"])  # 古い順
+    limit = int(st["max_press_per_run"])
+    press = cands[:limit]
+    for c in cands[limit:]:
+        hold(c["id"], "over_limit")
+    for c in press:
+        c.pop("_last", None)
+    return press, held
+
+
+def keepalive_progress(
+    auto_state: dict[str, Any] | None, outcomes: dict[str, str], *, day: str, stop_after: int
+) -> tuple[dict[str, Any], list[str]]:
+    """先回りの結果から、口座ごとの「続けて進まなかった回数」を更新する。
+
+    outcomes … {口座 id: updated / pending / needs_human / no_menu}。updated で 0 に戻す。pending・no_menu は
+    1日1回だけ数える（同じ日の2回目は数えない）。needs_human（注意文が出た）は数えない（同意の更新の持ち場）。
+    stop_after 回に届いた口座は止める対象（戻り値の2つ目）にして、回数を 0 に戻す（人が解いた後に数え直す）。
+    """
+    auto = dict(auto_state or {})
+    prog = {k: dict(v) for k, v in (auto.get("keepalive") or {}).items() if isinstance(v, dict)}
+    stops: list[str] = []
+    for aid, state in outcomes.items():
+        row = prog.get(aid, {"no_progress": 0, "last_day": ""})
+        if state == "updated":
+            row = {"no_progress": 0, "last_day": day}
+        elif state in ("pending", "no_menu") and row.get("last_day") != day:
+            row = {"no_progress": int(row.get("no_progress") or 0) + 1, "last_day": day}
+            if row["no_progress"] >= max(1, int(stop_after)):
+                stops.append(aid)
+                row = {"no_progress": 0, "last_day": day}
+        prog[aid] = row
+    auto["keepalive"] = prog
+    return auto, stops
 
 
 def manual_update_result(row: dict[str, Any] | None, *, started_at: str) -> str:
