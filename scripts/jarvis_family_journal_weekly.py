@@ -187,6 +187,47 @@ def find_journal_file(day: datetime, journal_root: Path | None = None) -> Path |
     return None
 
 
+def find_journal_files(day: datetime, journal_root: Path | None = None) -> list[Path]:
+    """その日のノートを全部返す。1つ目のあとに、同じ日の2つ目以降（_2〜_9）が番号順で続く。"""
+    root = JOURNAL_ROOT if journal_root is None else journal_root
+    ymd = day.strftime("%Y-%m-%d")
+    first = find_journal_file(day, journal_root)
+    found = [first] if first else []
+    for n in range(2, 10):
+        for p in (root / day.strftime("%Y-%m") / f"{ymd}_{n}.md", root / f"{ymd}_{n}.md"):
+            if p.is_file():
+                found.append(p)
+                break
+    return found
+
+
+def merge_day_digests(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """同じ日のノートを1日分にまとめる。抜粋は合計 PER_DAY_MAX 字まで（短いノートの余りは長い方へ回す）。"""
+    if len(rows) == 1:
+        return rows[0]
+    sep = "\n\n"
+    left = PER_DAY_MAX - len(sep) * (len(rows) - 1)
+    excerpts = [""] * len(rows)
+    order = sorted(range(len(rows)), key=lambda i: len(rows[i]["excerpt"]))
+    for done, i in enumerate(order):
+        share = left // (len(rows) - done)
+        text = rows[i]["excerpt"]
+        if len(text) > share:
+            text = text[: share - 20].rstrip() + "\n…（省略）"
+        excerpts[i] = text
+        left -= len(text)
+    return {
+        "date": rows[0]["date"],
+        "path": ", ".join(r["path"] for r in rows),
+        "chars": sum(r["chars"] for r in rows),
+        "children": [n for n, _ in CHILD_KEYWORDS if any(n in r["children"] for r in rows)],
+        "qol_keywords": [
+            k for k in QOL_KEYWORDS if any(k in r["qol_keywords"] for r in rows)
+        ][:8],
+        "excerpt": sep.join(e for e in excerpts if e),
+    }
+
+
 def extract_day_digest(text: str, day: datetime) -> dict[str, Any]:
     # Prefer 生ログ section if present
     m = re.search(
@@ -249,17 +290,21 @@ def build_pack(
     missing: list[str] = []
     for i in range(span):
         d = start + timedelta(days=i)
-        path = find_journal_file(d, journal_root)
-        if not path:
-            missing.append(d.strftime("%Y-%m-%d"))
-            continue
-        text = path.read_text(encoding="utf-8", errors="replace")
-        if journal_root is not None and not text.strip():
-            missing.append(d.strftime("%Y-%m-%d"))
-            continue
-        row = extract_day_digest(text, d)
         root = JOURNAL_ROOT.parent.parent if journal_root is None else journal_root
-        row["path"] = str(path.relative_to(root))
+        rows: list[dict[str, Any]] = []
+        paths = find_journal_files(d, journal_root)
+        for path in paths:
+            text = path.read_text(encoding="utf-8", errors="replace")
+            # 空のノート: 試走と、同じ日に2つ以上ある時は数えない
+            if not text.strip() and (journal_root is not None or len(paths) > 1):
+                continue
+            row = extract_day_digest(text, d)
+            row["path"] = str(path.relative_to(root))
+            rows.append(row)
+        if not rows:
+            missing.append(d.strftime("%Y-%m-%d"))
+            continue
+        row = merge_day_digests(rows)
         day_rows.append(row)
 
     child_counts: dict[str, int] = {n: 0 for n, _ in CHILD_KEYWORDS}
