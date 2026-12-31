@@ -65,7 +65,7 @@ export default function NewThemeForm() {
           padding: 8,
           borderRadius: 8,
           border: "1px solid var(--line)",
-          background: "#0f1419",
+          background: "var(--card)",
           color: "var(--ink)",
         }}
       />
@@ -83,7 +83,7 @@ export default function NewThemeForm() {
           padding: 8,
           borderRadius: 8,
           border: "1px solid var(--line)",
-          background: "#0f1419",
+          background: "var(--card)",
           color: "var(--ink)",
         }}
       />
@@ -98,7 +98,7 @@ export default function NewThemeForm() {
             padding: 8,
             borderRadius: 8,
             border: "1px solid var(--line)",
-            background: "#0f1419",
+            background: "var(--card)",
             color: "var(--ink)",
           }}
         />
@@ -112,7 +112,7 @@ export default function NewThemeForm() {
             padding: 8,
             borderRadius: 8,
             border: "1px solid var(--line)",
-            background: "#0f1419",
+            background: "var(--card)",
             color: "var(--ink)",
           }}
         />

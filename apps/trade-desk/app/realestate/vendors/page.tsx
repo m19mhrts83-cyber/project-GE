@@ -36,11 +36,11 @@ function judgmentBadgeStyle(label: string | null): Record<string, string | numbe
     padding: "1px 6px",
     borderRadius: 4,
     fontSize: 11,
-    border: "1px solid var(--border, #ccc)",
+    border: "1px solid var(--border)",
   };
-  if (label === "担当待ち") return { ...base, background: "#fffbeb", borderColor: "#fcd34d" };
-  if (label === "確認済") return { ...base, background: "#ecfdf5", borderColor: "#a7f3d0" };
-  if (label === "後で") return { ...base, background: "#f1f5f9" };
+  if (label === "担当待ち") return { ...base, background: "var(--warn-soft)", borderColor: "var(--warn-line)" };
+  if (label === "確認済") return { ...base, background: "var(--ok-soft)", borderColor: "var(--ok-line)" };
+  if (label === "後で") return { ...base, background: "var(--card-soft)" };
   return base;
 }
 
@@ -71,12 +71,12 @@ function chipStyle(status: string): Record<string, string | number> {
     padding: "2px 8px",
     borderRadius: 4,
     fontSize: 12,
-    border: "1px solid var(--border, #ccc)",
+    border: "1px solid var(--border)",
   };
-  if (status === "replied") return { ...base, background: "#ecfdf5" };
-  if (status === "contacted") return { ...base, background: "#eff6ff" };
+  if (status === "replied") return { ...base, background: "var(--ok-soft)" };
+  if (status === "contacted") return { ...base, background: "var(--info-soft)" };
   if (status === "pending" || status === "discovered")
-    return { ...base, background: "#f8fafc" };
+    return { ...base, background: "var(--card-soft)" };
   return base;
 }
 
@@ -314,7 +314,7 @@ export default async function RealEstateVendorsPage({
                   ? undefined
                   : {
                       padding: "4px 10px",
-                      border: "1px solid var(--border, #ccc)",
+                      border: "1px solid var(--border)",
                       borderRadius: 6,
                       textDecoration: "none",
                       fontSize: 13,
@@ -337,7 +337,7 @@ export default async function RealEstateVendorsPage({
           </strong>
         </header>
         {error ? (
-          <p className="meta" style={{ color: "var(--danger, #b45309)" }}>
+          <p className="meta" style={{ color: "var(--danger)" }}>
             {error.message} — migration 未適用の可能性があります
           </p>
         ) : rows.length === 0 ? (

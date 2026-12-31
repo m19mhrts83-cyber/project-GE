@@ -128,7 +128,7 @@ function AbgBar({
           style={{
             width: `${width}%`,
             height: "100%",
-            background: "var(--accent, #e8762a)",
+            background: "var(--accent)",
           }}
         />
       </div>

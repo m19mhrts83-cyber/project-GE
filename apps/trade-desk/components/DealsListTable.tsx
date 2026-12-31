@@ -61,24 +61,24 @@ function inquiryChipStyle(status: string): Record<string, string | number> {
     borderRadius: 4,
     fontSize: 12,
     fontWeight: 600,
-    border: "1px solid var(--border, #ccc)",
+    border: "1px solid var(--border)",
   };
   if (status === "has_reply")
-    return { ...base, background: "#d1fae5", borderColor: "#6ee7b7" };
+    return { ...base, background: "var(--ok-soft)", borderColor: "var(--ok-line)" };
   if (
     status === "awaiting_reply" ||
     status === "sent" ||
     status === "sending" ||
     status === "awaiting_grok"
   )
-    return { ...base, background: "#dbeafe", borderColor: "#93c5fd" };
+    return { ...base, background: "var(--info-soft)", borderColor: "var(--info-line)" };
   if (status === "awaiting_first_inquiry")
-    return { ...base, background: "#e0e7ff", borderColor: "#a5b4fc", color: "#3730a3" };
+    return { ...base, background: "var(--info-soft)", borderColor: "var(--info-line)", color: "var(--info)" };
   return {
     ...base,
-    background: "#fef3c7",
-    borderColor: "#fcd34d",
-    color: "#92400e",
+    background: "var(--warn-soft)",
+    borderColor: "var(--warn-line)",
+    color: "var(--med)",
   };
 }
 
@@ -105,12 +105,12 @@ function ScoreCell({
         </div>
       ) : null}
       {showPursue && row.buyPush ? (
-        <div className="meta" style={{ color: "#047857", fontSize: 11 }}>
+        <div className="meta" style={{ color: "var(--ok)", fontSize: 11 }}>
           買い進め中
         </div>
       ) : null}
       {showPursue && row.inProgress && !row.buyPush ? (
-        <div className="meta" style={{ color: "#1d4ed8", fontSize: 11 }}>
+        <div className="meta" style={{ color: "var(--info)", fontSize: 11 }}>
           進行中
         </div>
       ) : null}
@@ -135,7 +135,7 @@ function TitleCell({ row, showBadges }: { row: DealsListRow; showBadges: boolean
                 padding: "1px 6px",
                 borderRadius: 4,
                 fontSize: 11,
-                background: b === "再検討" ? "#fef3c7" : "#eff6ff",
+                background: b === "再検討" ? "var(--warn-soft)" : "var(--info-soft)",
               }}
             >
               {b}
@@ -154,10 +154,10 @@ function TitleCell({ row, showBadges }: { row: DealsListRow; showBadges: boolean
               fontSize: 11,
               background:
                 row.originChip === "Grok"
-                  ? "#f3e8ff"
+                  ? "var(--plum-soft)"
                   : row.originChip === "メール"
-                    ? "#e0f2fe"
-                    : "#f3f4f6",
+                    ? "var(--info-soft)"
+                    : "var(--card-soft)",
             }}
           >
             {row.originChip}
@@ -337,7 +337,7 @@ export default function DealsListTable({
                                 {d.buyPush ? (
                                   <div
                                     className="meta"
-                                    style={{ color: "#047857", fontSize: 11 }}
+                                    style={{ color: "var(--ok)", fontSize: 11 }}
                                   >
                                     買い進め中
                                   </div>
@@ -345,7 +345,7 @@ export default function DealsListTable({
                                 {d.inProgress && !d.buyPush ? (
                                   <div
                                     className="meta"
-                                    style={{ color: "#1d4ed8", fontSize: 11 }}
+                                    style={{ color: "var(--info)", fontSize: 11 }}
                                   >
                                     進行中
                                   </div>

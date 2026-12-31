@@ -380,7 +380,7 @@ export default function DealInquiryActions({
         問合せ: {inquiryPhase(status).label}
       </div>
       {lastSendJobFailed ? (
-        <div className="meta" style={{ marginBottom: 4, color: "#b00020" }}>
+        <div className="meta" style={{ marginBottom: 4, color: "var(--high)" }}>
           送信失敗: {lastSendJobFailed.slice(0, 80)}
         </div>
       ) : null}
@@ -433,8 +433,8 @@ export default function DealInquiryActions({
                   padding: 8,
                   fontSize: 11,
                   whiteSpace: "pre-wrap",
-                  background: "var(--panel, #f8fafc)",
-                  border: "1px solid var(--border, #e2e8f0)",
+                  background: "var(--panel)",
+                  border: "1px solid var(--border)",
                   borderRadius: 6,
                   maxHeight: 160,
                   overflow: "auto",
@@ -548,7 +548,7 @@ export default function DealInquiryActions({
               style={{
                 fontSize: 12,
                 padding: "4px 8px",
-                background: "#059669",
+                background: "var(--accent)",
                 color: "#fff",
                 border: "none",
               }}
@@ -574,7 +574,7 @@ export default function DealInquiryActions({
           style={{
             marginTop: 8,
             padding: 8,
-            border: "1px solid var(--border, #ccc)",
+            border: "1px solid var(--border)",
             borderRadius: 6,
             maxWidth: 360,
           }}
@@ -587,17 +587,17 @@ export default function DealInquiryActions({
                 </p>
               ) : null}
               {isHandoff ? (
-                <p className="meta" style={{ color: "#4338ca", marginBottom: 6 }}>
+                <p className="meta" style={{ color: "var(--info)", marginBottom: 6 }}>
                   仲介メールなし → 自分宛に依頼（Grok が拾う）
                 </p>
               ) : null}
               {landMethodBairitsu && channel === "agent_email" ? (
-                <p className="meta" style={{ color: "#b45309", marginBottom: 6 }}>
+                <p className="meta" style={{ color: "var(--med)", marginBottom: 6 }}>
                   倍率地域 — 固定資産税（課税明細）の依頼を本文に含めます
                 </p>
               ) : null}
               {bairitsuMissing ? (
-                <p className="meta" style={{ color: "#b00020", marginBottom: 6 }}>
+                <p className="meta" style={{ color: "var(--high)", marginBottom: 6 }}>
                   【倍率地域のため】の固定資産税依頼が欠けています
                 </p>
               ) : null}
@@ -612,7 +612,7 @@ export default function DealInquiryActions({
                     display: "block",
                     width: "100%",
                     marginTop: 2,
-                    background: isHandoff ? "#f1f5f9" : undefined,
+                    background: isHandoff ? "var(--card-soft)" : undefined,
                   }}
                 />
               </label>

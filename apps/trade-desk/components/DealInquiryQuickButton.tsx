@@ -158,8 +158,8 @@ export default function DealInquiryQuickButton({
         style={{
           fontSize: 12,
           padding: compact ? "4px 8px" : undefined,
-          background: isHandoff ? "#e0e7ff" : "#fef3c7",
-          borderColor: isHandoff ? "#6366f1" : "#f59e0b",
+          background: isHandoff ? "var(--info-soft)" : "var(--warn-soft)",
+          borderColor: isHandoff ? "var(--info-line)" : "var(--warn-line)",
         }}
         title={
           badgeText ||
@@ -208,13 +208,13 @@ export default function DealInquiryQuickButton({
               {badgeText ? ` · ${badgeText}` : ""}
             </p>
             {isHandoff ? (
-              <p className="meta" style={{ color: "#4338ca", marginTop: 8 }}>
+              <p className="meta" style={{ color: "var(--info)", marginTop: 8 }}>
                 仲介メールが無いため、自分宛に依頼メールを送ります。Grok
                 が拾って Web／調査します。
               </p>
             ) : null}
             {!hasTo && !isHandoff ? (
-              <p className="meta" style={{ color: "#b45309", marginTop: 8 }}>
+              <p className="meta" style={{ color: "var(--med)", marginTop: 8 }}>
                 宛先が空です。下記に入力してください。
               </p>
             ) : null}
@@ -229,7 +229,7 @@ export default function DealInquiryQuickButton({
                   display: "block",
                   width: "100%",
                   marginTop: 4,
-                  background: isHandoff ? "#f1f5f9" : undefined,
+                  background: isHandoff ? "var(--card-soft)" : undefined,
                 }}
               />
             </label>
@@ -245,7 +245,7 @@ export default function DealInquiryQuickButton({
                 overflow: "auto",
                 marginTop: 8,
                 padding: 8,
-                background: "#f8fafc",
+                background: "var(--card-soft)",
               }}
             >
               {body || "読込中…"}
@@ -271,7 +271,7 @@ export default function DealInquiryQuickButton({
               </span>
             </label>
             {msg ? (
-              <p className="meta" style={{ color: "#b91c1c", marginTop: 8 }}>
+              <p className="meta" style={{ color: "var(--high)", marginTop: 8 }}>
                 {msg}
               </p>
             ) : null}

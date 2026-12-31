@@ -67,7 +67,7 @@ export default function OverlayLineChart({
     const y = h - pad - ((v - min) / span) * (h - pad * 2);
     return { x, y };
   };
-  const colors = ["#0d47a1", "#6a1b9a", "#2e7d32", "#c62828", "#546e7a"];
+  const colors = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
 
   return (
     <div style={{ position: "relative" }}>
@@ -83,7 +83,7 @@ export default function OverlayLineChart({
           x2={w - pad}
           y1={xy(x0, 0).y}
           y2={xy(x0, 0).y}
-          stroke="var(--border, #ccc)"
+          stroke="var(--border)"
           strokeWidth={1}
         />
         {goalYen != null ? (
@@ -92,7 +92,7 @@ export default function OverlayLineChart({
             x2={w - pad}
             y1={xy(x0, goalYen).y}
             y2={xy(x1, goalYen).y}
-            stroke="#c45c26"
+            stroke="var(--med)"
             strokeWidth={1.5}
             strokeDasharray="6 4"
           />
@@ -106,14 +106,14 @@ export default function OverlayLineChart({
                 x2={x}
                 y1={pad}
                 y2={h - pad}
-                stroke="var(--border, #bbb)"
+                stroke="var(--border)"
                 strokeDasharray="2 3"
               />
               <text
                 x={x + 3}
                 y={pad + 10}
                 fontSize={10}
-                fill="var(--muted, #666)"
+                fill="var(--muted)"
               >
                 {m.label}
               </text>
@@ -134,7 +134,7 @@ export default function OverlayLineChart({
                 cy={y}
                 r={s.emphasis ? 5.2 : 4.2}
                 fill={colors[i % colors.length]}
-                stroke="#fff"
+                stroke="var(--card)"
                 strokeWidth={1.5}
               />
             );
@@ -169,7 +169,7 @@ export default function OverlayLineChart({
                   cy={y}
                   r={s.emphasis ? 4.8 : 3.8}
                   fill={color}
-                  stroke="#fff"
+                  stroke="var(--card)"
                   strokeWidth={1.5}
                 />
                 <circle
@@ -203,10 +203,10 @@ export default function OverlayLineChart({
             ];
           });
         })}
-        <text x={pad} y={14} fontSize={10} fill="var(--muted, #666)">
+        <text x={pad} y={14} fontSize={10} fill="var(--muted)">
           {formatValue ? formatValue(max) : Math.round(max).toLocaleString("ja-JP")}
         </text>
-        <text x={pad} y={h - pad + 4} fontSize={10} fill="var(--muted, #666)">
+        <text x={pad} y={h - pad + 4} fontSize={10} fill="var(--muted)">
           {formatValue ? formatValue(min) : Math.round(min).toLocaleString("ja-JP")}
         </text>
         {years.map((year) => {
@@ -218,7 +218,7 @@ export default function OverlayLineChart({
               y={h - 6}
               fontSize={10}
               textAnchor="middle"
-              fill="var(--muted, #666)"
+              fill="var(--muted)"
             >
               {year}
             </text>
@@ -231,8 +231,8 @@ export default function OverlayLineChart({
             position: "absolute",
             left: `clamp(8px, calc(${((tip.x / w) * 100).toFixed(2)}% + 10px), calc(100% - 200px))`,
             top: `clamp(8px, calc(${((tip.y / h) * 100).toFixed(2)}% - 8px), calc(100% - 80px))`,
-            background: "rgba(28,25,23,0.94)",
-            color: "#fafaf9",
+            background: "var(--ink)",
+            color: "#fff",
             borderRadius: 10,
             padding: "8px 10px",
             fontSize: 12,
@@ -275,7 +275,7 @@ export default function OverlayLineChart({
               style={{
                 width: 14,
                 height: 0,
-                borderTop: "2px dashed #c45c26",
+                borderTop: "2px dashed var(--med)",
                 display: "inline-block",
               }}
             />

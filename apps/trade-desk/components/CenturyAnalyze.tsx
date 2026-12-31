@@ -41,7 +41,7 @@ function OverlayChart({
     const y = h - pad - ((v - min) / span) * (h - pad * 2);
     return { x, y };
   };
-  const colors = ["var(--ink-blue)", "#6b8cae", "#9aa8b5", "#c4a574"];
+  const colors = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)"];
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="lp-spark lp-analyze-spark" role="img" aria-label="計画版の重ね合わせ">
       <line x1={pad} x2={w - pad} y1={xy(x0, 0).y} y2={xy(x0, 0).y} className="lp-spark-zero" />

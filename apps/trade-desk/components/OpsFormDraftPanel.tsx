@@ -147,8 +147,8 @@ export default function OpsFormDraftPanel({
       style={{
         marginTop: 12,
         padding: 12,
-        border: isSubmitted ? "1px solid #f59e0b" : "1px solid #a7f3d0",
-        background: isSubmitted ? "#fffbeb" : "#f0fdf4",
+        border: isSubmitted ? "1px solid var(--warn-line)" : "1px solid var(--ok-line)",
+        background: isSubmitted ? "var(--warn-soft)" : "var(--ok-soft)",
       }}
     >
       <strong style={{ fontSize: 14 }}>
@@ -178,7 +178,7 @@ export default function OpsFormDraftPanel({
           style={{
             fontSize: 13,
             padding: "6px 12px",
-            background: "#059669",
+            background: "var(--accent)",
             color: "#fff",
             border: "none",
             fontWeight: 600,
@@ -194,7 +194,7 @@ export default function OpsFormDraftPanel({
           style={{
             fontSize: 13,
             padding: "6px 12px",
-            background: isSubmitted ? "#d97706" : "#b45309",
+            background: isSubmitted ? "var(--med)" : "var(--med)",
             color: "#fff",
             border: "none",
             fontWeight: 600,
@@ -237,7 +237,7 @@ export default function OpsFormDraftPanel({
       </div>
 
       {fill?.status ? (
-        <p className="meta" style={{ marginBottom: 8, color: "#065f46" }}>
+        <p className="meta" style={{ marginBottom: 8, color: "var(--ok)" }}>
           転記状態: {fill.status}
           {fill.filled_count != null ? `（${fill.filled_count}項目）` : ""}
           {fill.note ? ` — ${fill.note}` : ""}
@@ -245,7 +245,7 @@ export default function OpsFormDraftPanel({
         </p>
       ) : null}
       {msg ? (
-        <p className="meta" style={{ marginBottom: 8, color: "#1e40af" }}>
+        <p className="meta" style={{ marginBottom: 8, color: "var(--info)" }}>
           {msg}
         </p>
       ) : null}
@@ -257,9 +257,9 @@ export default function OpsFormDraftPanel({
         style={{
           maxHeight: 420,
           overflowY: "auto",
-          border: "1px solid #bbf7d0",
+          border: "1px solid var(--ok-line)",
           borderRadius: 6,
-          background: "#fff",
+          background: "var(--card)",
         }}
       >
         {filled.map((f, i) => {
@@ -272,7 +272,7 @@ export default function OpsFormDraftPanel({
               key={key}
               style={{
                 padding: "8px 10px",
-                borderBottom: "1px solid #ecfdf5",
+                borderBottom: "1px solid var(--ok-line)",
               }}
             >
               <div
@@ -288,7 +288,7 @@ export default function OpsFormDraftPanel({
                     style={{
                       fontSize: 11,
                       fontWeight: 700,
-                      color: "#065f46",
+                      color: "var(--ok)",
                       marginBottom: 2,
                     }}
                   >
@@ -315,7 +315,7 @@ export default function OpsFormDraftPanel({
                         border: "none",
                         background: "none",
                         padding: 0,
-                        color: "#2563eb",
+                        color: "var(--accent)",
                         cursor: "pointer",
                         fontSize: 11,
                         marginTop: 2,

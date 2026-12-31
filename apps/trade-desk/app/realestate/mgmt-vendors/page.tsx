@@ -40,13 +40,13 @@ function chipStyle(status: string): Record<string, string | number> {
     padding: "2px 8px",
     borderRadius: 4,
     fontSize: 12,
-    border: "1px solid var(--border, #ccc)",
+    border: "1px solid var(--border)",
   };
-  if (status === "replied") return { ...base, background: "#ecfdf5" };
-  if (status === "contacted") return { ...base, background: "#eff6ff" };
-  if (status === "ok") return { ...base, background: "#ecfdf5" };
+  if (status === "replied") return { ...base, background: "var(--ok-soft)" };
+  if (status === "contacted") return { ...base, background: "var(--info-soft)" };
+  if (status === "ok") return { ...base, background: "var(--ok-soft)" };
   if (status === "fail" || status === "stale")
-    return { ...base, background: "#fff7ed" };
+    return { ...base, background: "var(--warn-soft)" };
   return base;
 }
 
@@ -259,7 +259,7 @@ export default async function MgmtVendorsPage({
                   ? undefined
                   : {
                       padding: "4px 10px",
-                      border: "1px solid var(--border, #ccc)",
+                      border: "1px solid var(--border)",
                       borderRadius: 6,
                       textDecoration: "none",
                       fontSize: 13,
@@ -278,7 +278,7 @@ export default async function MgmtVendorsPage({
           <strong>一覧（{rows.length} 件）</strong>
         </header>
         {error ? (
-          <p className="meta" style={{ color: "var(--danger, #b45309)" }}>
+          <p className="meta" style={{ color: "var(--danger)" }}>
             {error.message} — migration 未適用の可能性があります
           </p>
         ) : rows.length === 0 ? (

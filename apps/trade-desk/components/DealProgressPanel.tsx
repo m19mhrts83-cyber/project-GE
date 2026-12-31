@@ -38,7 +38,7 @@ const smallBtn: React.CSSProperties = { fontSize: 12, padding: "4px 8px" };
 const input: React.CSSProperties = {
   fontSize: 13,
   padding: "4px 6px",
-  border: "1px solid #cbd5e1",
+  border: "1px solid var(--line)",
   borderRadius: 4,
   maxWidth: "100%",
 };
@@ -51,8 +51,8 @@ function NextLine({ label, urgent }: { label: string; urgent: boolean }) {
         fontWeight: 600,
         padding: "6px 8px",
         borderRadius: 4,
-        background: urgent ? "#fef3c7" : "#f1f5f9",
-        color: urgent ? "#92400e" : "#334155",
+        background: urgent ? "var(--warn-soft)" : "var(--card-soft)",
+        color: urgent ? "var(--med)" : "var(--ink)",
         margin: "8px 0",
       }}
     >
@@ -131,15 +131,15 @@ export default function DealProgressPanel({
     const rentSourceLabel =
       gate.rentSource === "manual" ? "手入力" : gate.rentSource ? "S3" : "未設定";
     return (
-      <div style={{ ...box, border: "2px solid #0ea5e9", background: "#f0f9ff" }}>
+      <div style={{ ...box, border: "2px solid var(--info-line)", background: "var(--info-soft)" }}>
         <strong>🚶 内見（{VIEWING_STEP_LABEL[step]}）</strong>
         <NextLine {...next} />
 
         <div
           style={{
             fontSize: 12,
-            background: "#fff",
-            border: `1px solid ${gate.verdict === "go" ? "#16a34a" : "#bae6fd"}`,
+            background: "var(--card)",
+            border: `1px solid ${gate.verdict === "go" ? "var(--ok-line)" : "var(--info-line)"}`,
             borderRadius: 6,
             padding: "8px 10px",
             marginBottom: 8,
@@ -210,7 +210,7 @@ export default function DealProgressPanel({
               onClick={() => save({ kind: "viewing", patch: { step: s } })}
               style={{
                 ...smallBtn,
-                background: s === step ? "#0369a1" : undefined,
+                background: s === step ? "var(--accent)" : undefined,
                 color: s === step ? "#fff" : undefined,
               }}
             >
@@ -342,14 +342,14 @@ export default function DealProgressPanel({
           </button>
         </div>
 
-        <div style={{ marginTop: 12, borderTop: "1px solid #bae6fd", paddingTop: 8 }}>
+        <div style={{ marginTop: 12, borderTop: "1px solid var(--info-line)", paddingTop: 8 }}>
           <div style={{ fontSize: 12, fontWeight: 600 }}>内見の結果</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4 }}>
             <button
               type="button"
               className="btn"
               disabled={busy}
-              style={{ ...smallBtn, background: "#16a34a", color: "#fff" }}
+              style={{ ...smallBtn, background: "var(--accent)", color: "#fff" }}
               onClick={() => {
                 if (window.confirm("買付準備へ進めます（status=買付）。よろしいですか？")) {
                   void save({ kind: "start_acquisition" }, "買付準備に進めました");
@@ -398,7 +398,7 @@ export default function DealProgressPanel({
   const next = acquisitionNextStep(deal);
   const nextDef = ACQ_STAGES[idx + 1];
   return (
-    <div style={{ ...box, border: "2px solid #16a34a", background: "#f0fdf4" }}>
+    <div style={{ ...box, border: "2px solid var(--ok-line)", background: "var(--ok-soft)" }}>
       <strong>🧾 買付〜引渡し（{def.label}）</strong>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 2, marginTop: 8 }}>
         {ACQ_STAGES.map((s, i) => (
@@ -417,10 +417,10 @@ export default function DealProgressPanel({
               fontSize: 11,
               padding: "3px 6px",
               borderRadius: 4,
-              border: "1px solid #86efac",
+              border: "1px solid var(--ok-line)",
               cursor: "pointer",
-              background: i < idx ? "#bbf7d0" : i === idx ? "#15803d" : "#fff",
-              color: i === idx ? "#fff" : "#166534",
+              background: i < idx ? "var(--ok-soft)" : i === idx ? "var(--accent)" : "var(--card)",
+              color: i === idx ? "#fff" : "var(--ok)",
               fontWeight: i === idx ? 700 : 400,
             }}
           >
@@ -483,7 +483,7 @@ export default function DealProgressPanel({
             type="button"
             className="btn"
             disabled={busy}
-            style={{ ...smallBtn, background: "#16a34a", color: "#fff" }}
+            style={{ ...smallBtn, background: "var(--accent)", color: "#fff" }}
             onClick={() => {
               if (window.confirm(`「${nextDef.label}」へ進めます。よろしいですか？`)) {
                 void save({ kind: "acquisition", patch: { stage: nextDef.key } });

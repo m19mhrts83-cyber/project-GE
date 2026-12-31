@@ -89,7 +89,7 @@ export default function MoneyOpRailsPanel({
             marginBottom: 8,
             padding: 8,
             borderRadius: 8,
-            background: "var(--card-soft, #f6f6f4)",
+            background: "var(--card-soft)",
           }}
         >
           <strong>{FUND_MOVE_UX.title}</strong>
@@ -105,7 +105,7 @@ export default function MoneyOpRailsPanel({
       ) : null}
 
       {remaining.length > 0 ? (
-        <div className="meta" style={{ marginBottom: 6, color: "#a40" }}>
+        <div className="meta" style={{ marginBottom: 6, color: "var(--med)" }}>
           残り {remaining.length} レール
           {remaining
             .map((r) => r.label || r.id)
@@ -135,11 +135,11 @@ export default function MoneyOpRailsPanel({
               {label}
               {r.otp_channel ? ` · OTP:${r.otp_channel}` : ""}
               {r.remind_at ? (
-                <div style={{ color: "#a40" }}>リマインド: {r.remind_at}</div>
+                <div style={{ color: "var(--med)" }}>リマインド: {r.remind_at}</div>
               ) : null}
               {r.note ? <div>{r.note}</div> : null}
               {r.last_error ? (
-                <div style={{ color: "#a40" }}>err: {r.last_error}</div>
+                <div style={{ color: "var(--med)" }}>err: {r.last_error}</div>
               ) : null}
               {r.evidence ? <div>証跡: {r.evidence}</div> : null}
               {r.manual_iphone ? <div>{r.manual_iphone}</div> : null}

@@ -145,7 +145,7 @@ a:hover {
 
 .side-link {
   display: block;
-  color: #334155;
+  color: var(--side-muted);
   padding: 8px 12px;
   border-radius: 8px;
   margin-bottom: 2px;
@@ -157,13 +157,13 @@ a:hover {
 
 .side-link.active {
   background: var(--accent-soft);
-  border-color: #f0c9a8;
+  border-color: var(--side-active);
   color: var(--accent-deep);
   font-weight: 600;
 }
 
 .side-link:hover:not(.active) {
-  background: #eef3f8;
+  background: var(--side-active);
   color: var(--ink);
 }
 
@@ -384,27 +384,27 @@ tr.sold td {
 }
 
 .status-pill.owned {
-  background: #e8f5ee;
-  border-color: #b7dcc8;
-  color: #1e6b45;
+  background: var(--ok-soft);
+  border-color: var(--ok-line);
+  color: var(--ok);
 }
 
 .status-pill.ingested {
-  background: #e8f5ee;
-  border-color: #b7dcc8;
-  color: #1e6b45;
+  background: var(--ok-soft);
+  border-color: var(--ok-line);
+  color: var(--ok);
 }
 
 .status-pill.failed {
-  background: #fdecea;
-  border-color: #f1b5ae;
+  background: var(--bad-soft);
+  border-color: var(--bad-line);
   color: var(--high);
 }
 
 .status-pill.pending {
-  background: #fff6e8;
-  border-color: #f0c9a8;
-  color: var(--accent-deep);
+  background: var(--warn-soft);
+  border-color: var(--warn-line);
+  color: var(--med);
 }
 
 .ratio-tone {
@@ -414,14 +414,14 @@ tr.sold td {
   font-weight: 700;
 }
 .ratio-tone.ok {
-  color: #1e6b45;
+  color: var(--ok);
 }
 .ratio-tone.mid {
-  color: #b45309;
+  color: var(--med);
 }
 .ratio-tone.high,
 .ratio-tone.out {
-  color: #b42318;
+  color: var(--high);
 }
 
 .tax-check {
@@ -457,7 +457,7 @@ tr.sold td {
   border: 1px solid var(--line);
   border-radius: 6px;
   font: inherit;
-  background: #fff;
+  background: var(--card);
   color: var(--ink);
 }
 
@@ -599,8 +599,8 @@ tr.sold td {
 .mq-box-pq {
   grid-column: 1;
   grid-row: 1 / span 3;
-  background: #eef5fb;
-  border-color: #c5d8ee;
+  background: var(--info-soft);
+  border-color: var(--info-line);
 }
 .mq-box-vq {
   grid-column: 2 / span 3;
@@ -609,8 +609,8 @@ tr.sold td {
 .mq-box-mq {
   grid-column: 2 / span 2;
   grid-row: 2 / span 2;
-  background: #fff6eb;
-  border-color: #f0c9a8;
+  background: var(--warn-soft);
+  border-color: var(--warn-line);
 }
 .mq-box-f {
   grid-column: 4;
@@ -619,8 +619,8 @@ tr.sold td {
 .mq-box-g {
   grid-column: 4;
   grid-row: 3;
-  background: #eef8f2;
-  border-color: #b7dfc8;
+  background: var(--ok-soft);
+  border-color: var(--ok-line);
 }
 .mq-box.clickable {
   cursor: pointer;
@@ -636,7 +636,7 @@ tr.sold td {
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--card);
 }
 .mq-detail-title {
   font-weight: 800;
@@ -714,7 +714,7 @@ tr.sold td {
 .mq-lane-btn-off {
   border: 1px solid var(--line);
   color: var(--ink);
-  background: #fff;
+  background: var(--card);
 }
 .mq-cashflow-card {
   margin-top: 0;
@@ -778,16 +778,16 @@ tr.sold td {
   box-shadow: 4px 0 6px -4px rgba(0, 0, 0, 0.12);
 }
 .mq-cashflow-sign-plus {
-  color: #1a7a45;
+  color: var(--ok);
 }
 .mq-cashflow-sign-minus {
-  color: #b54a3a;
+  color: var(--high);
 }
 .mq-cashflow-sign-pm {
-  color: #2a5ea8;
+  color: var(--info);
 }
 .mq-cashflow-sign-carry {
-  color: #1565c0;
+  color: var(--info);
 }
 .mq-cashflow-sign-none {
   color: var(--muted);
@@ -796,14 +796,13 @@ tr.sold td {
   margin: 8px 0 0;
   padding: 10px 12px;
   border-radius: 8px;
-  background: #fff3e0;
-  border: 1px solid #ffb74d;
-  color: #e65100;
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-line);
+  color: var(--med);
   font-size: 0.92rem;
 }
 .mq-cashflow-row-virtual td {
   font-style: italic;
-  opacity: 0.92;
 }
 .mq-cashflow-tax-card {
   margin-top: 12px;
@@ -833,8 +832,8 @@ tr.sold td {
   transform: translateX(-50%);
   z-index: 42;
   width: min(420px, calc(100vw - 24px));
-  background: var(--card, #fff);
-  border: 1px solid var(--border, #ddd);
+  background: var(--card);
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 16px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
@@ -857,19 +856,19 @@ tr.sold td {
   gap: 8px;
   align-items: center;
   padding: 6px 0;
-  border-bottom: 1px solid var(--border, #eee);
+  border-bottom: 1px solid var(--border);
 }
 .mq-reconcile-card {
   margin-top: 0;
 }
 .mq-cashflow-alert-negative {
-  background: #ffebee !important;
-  color: #c62828 !important;
+  background: var(--bad-soft) !important;
+  color: var(--high) !important;
   font-weight: 600;
 }
 .mq-cashflow-row-balance .mq-cashflow-sticky-col,
 .mq-cashflow-row-balance td {
-  background: #fafafa;
+  background: var(--card-soft);
 }
 .mq-cashflow-cell-clickable {
   padding: 0;
@@ -889,7 +888,7 @@ tr.sold td {
   text-underline-offset: 2px;
 }
 .mq-cashflow-cell-btn:hover {
-  background: rgba(42, 94, 168, 0.08);
+  background: color-mix(in srgb, var(--info) 8%, transparent);
 }
 .mq-cashflow-detail-backdrop {
   position: fixed;
@@ -909,8 +908,8 @@ tr.sold td {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--card, #fff);
-  border-left: 1px solid var(--border, #ddd);
+  background: var(--card);
+  border-left: 1px solid var(--border);
   box-shadow: -4px 0 24px rgba(0, 0, 0, 0.12);
   padding: 16px;
 }
@@ -929,7 +928,7 @@ tr.sold td {
 .mq-cashflow-detail-hint {
   margin-bottom: 10px;
   font-size: 0.82rem;
-  color: var(--muted, #666);
+  color: var(--muted);
   flex-shrink: 0;
 }
 .mq-cashflow-detail-scroll {
@@ -947,29 +946,28 @@ tr.sold td {
   padding: 6px 8px;
 }
 .mq-cashflow-detail-row-residual {
-  opacity: 0.75;
   font-style: italic;
 }
 .mq-cashflow-detail-row-reclassifiable {
   cursor: pointer;
 }
 .mq-cashflow-detail-row-reclassifiable:hover {
-  background: rgba(42, 94, 168, 0.06);
+  background: color-mix(in srgb, var(--info) 6%, transparent);
 }
 .mq-cashflow-detail-row-active {
-  background: rgba(42, 94, 168, 0.1);
+  background: color-mix(in srgb, var(--info) 10%, transparent);
 }
 .mq-cashflow-detail-inline-reclassify td {
   padding: 4px 6px 12px 6px !important;
-  background: rgba(42, 94, 168, 0.04);
-  border-bottom: 2px solid #2a5ea8;
+  background: color-mix(in srgb, var(--info) 4%, transparent);
+  border-bottom: 2px solid var(--info);
 }
 .mq-cashflow-reclassify-menu {
   margin: 4px 0 0 0;
   padding: 12px 14px;
-  border: 1px solid #c7d5e8;
+  border: 1px solid var(--info-line);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--card);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 .mq-cashflow-reclassify-menu-header {
@@ -1002,7 +1000,7 @@ tr.sold td {
   display: block;
   font-size: 0.82rem;
   font-weight: 600;
-  color: var(--muted, #666);
+  color: var(--muted);
   margin-bottom: 4px;
 }
 .mq-cashflow-reclassify-options {
@@ -1011,29 +1009,29 @@ tr.sold td {
   gap: 6px;
 }
 .mq-cashflow-reclassify-option {
-  border: 1px solid var(--border, #ccc);
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 4px 10px;
-  background: #fff;
+  background: var(--card);
   font-size: 0.85rem;
   cursor: pointer;
 }
 .mq-cashflow-reclassify-option:hover:not(:disabled) {
-  border-color: #2a5ea8;
-  background: rgba(42, 94, 168, 0.06);
+  border-color: var(--info);
+  background: color-mix(in srgb, var(--info) 6%, transparent);
 }
 .mq-cashflow-reclassify-option-current {
   opacity: 0.55;
   cursor: default;
 }
 .mq-cashflow-reclassify-option-exclude {
-  border-color: #b45309;
-  color: #92400e;
+  border-color: var(--med);
+  color: var(--med);
   font-weight: 600;
 }
 .mq-cashflow-reclassify-option-exclude:hover:not(:disabled) {
-  border-color: #92400e;
-  background: rgba(180, 83, 9, 0.08);
+  border-color: var(--med);
+  background: color-mix(in srgb, var(--med) 8%, transparent);
 }
 .mq-cashflow-reclassify-reset {
   margin-top: 10px;
@@ -1049,21 +1047,21 @@ tr.sold td {
   border-radius: 4px;
   font-size: 0.75rem;
   font-weight: 600;
-  color: #1a5a8a;
-  background: rgba(42, 94, 168, 0.12);
+  color: var(--info);
+  background: color-mix(in srgb, var(--info) 12%, transparent);
   white-space: nowrap;
 }
 .mq-cashflow-cell-plus {
-  color: #1a7a45;
+  color: var(--ok);
   font-weight: 600;
 }
 .mq-cashflow-cell-minus {
-  color: #b54a3a;
+  color: var(--high);
   font-weight: 600;
 }
 .mq-cashflow-sticky-col {
   position: sticky;
-  background: #fff;
+  background: var(--card);
 }
 .mq-cashflow-matrix thead .mq-cashflow-sticky-col {
   z-index: 3;
@@ -1078,22 +1076,22 @@ tr.sold td {
 .mq-cashflow-row-income .mq-cashflow-col-group,
 .mq-cashflow-row-income .mq-cashflow-col-sign,
 .mq-cashflow-row-income .mq-cashflow-col-item {
-  background: rgba(34, 139, 87, 0.04);
+  background: color-mix(in srgb, var(--ok) 4%, transparent);
 }
 .mq-cashflow-row-expense .mq-cashflow-col-group,
 .mq-cashflow-row-expense .mq-cashflow-col-sign,
 .mq-cashflow-row-expense .mq-cashflow-col-item {
-  background: rgba(220, 80, 60, 0.035);
+  background: color-mix(in srgb, var(--high) 3.5%, transparent);
 }
 .mq-cashflow-row-summary .mq-cashflow-col-group,
 .mq-cashflow-row-summary .mq-cashflow-col-sign,
 .mq-cashflow-row-summary .mq-cashflow-col-item {
-  background: rgba(30, 100, 200, 0.05);
+  background: color-mix(in srgb, var(--info) 5%, transparent);
 }
 .mq-cashflow-row-metric .mq-cashflow-col-group,
 .mq-cashflow-row-metric .mq-cashflow-col-sign,
 .mq-cashflow-row-metric .mq-cashflow-col-item {
-  background: rgba(120, 90, 20, 0.04);
+  background: color-mix(in srgb, var(--med) 4%, transparent);
 }
 .mq-cashflow-month-head {
   font-size: 0.8rem;
@@ -1103,29 +1101,29 @@ tr.sold td {
   border-top: 2px solid rgba(0, 0, 0, 0.14);
 }
 .mq-cashflow-row-income td {
-  background: rgba(34, 139, 87, 0.04);
+  background: color-mix(in srgb, var(--ok) 4%, transparent);
 }
 .mq-cashflow-row-expense td {
-  background: rgba(220, 80, 60, 0.035);
+  background: color-mix(in srgb, var(--high) 3.5%, transparent);
 }
 .mq-cashflow-row-summary td {
-  background: rgba(30, 100, 200, 0.05);
+  background: color-mix(in srgb, var(--info) 5%, transparent);
   font-weight: 600;
 }
 .mq-cashflow-row-metric td {
-  background: rgba(120, 90, 20, 0.04);
+  background: color-mix(in srgb, var(--med) 4%, transparent);
 }
 .mq-cashflow-section-income {
-  color: #1a7a45;
+  color: var(--ok);
 }
 .mq-cashflow-section-expense {
-  color: #b54a3a;
+  color: var(--high);
 }
 .mq-cashflow-section-summary {
-  color: #2a5ea8;
+  color: var(--info);
 }
 .mq-cashflow-section-metric {
-  color: #8a6a18;
+  color: var(--med);
 }
 .mq-cashflow-notes {
   margin-top: 12px;
@@ -1140,16 +1138,16 @@ tr.sold td {
   padding: 8px 10px;
 }
 .mq-cashflow-note-income {
-  border-left: 3px solid #1a7a45;
+  border-left: 3px solid var(--ok);
 }
 .mq-cashflow-note-expense {
-  border-left: 3px solid #b54a3a;
+  border-left: 3px solid var(--high);
 }
 .mq-cashflow-note-summary {
-  border-left: 3px solid #2a5ea8;
+  border-left: 3px solid var(--info);
 }
 .mq-cashflow-note-metric {
-  border-left: 3px solid #8a6a18;
+  border-left: 3px solid var(--med);
 }
 .mq-cashflow-note-label {
   font-size: 0.78rem;
@@ -1175,7 +1173,7 @@ tr.sold td {
 }
 .mq-bar-track {
   height: 10px;
-  background: #e8eef5;
+  background: var(--surface-2);
   border-radius: 4px;
   overflow: hidden;
 }
@@ -1292,8 +1290,8 @@ tr:hover td {
   flex-direction: column;
   justify-content: flex-end;
   background:
-    linear-gradient(160deg, #1f4e79 0%, #243b55 48%, #152033 100%);
-  color: #f4f7fb;
+    linear-gradient(160deg, var(--surface-1) 0%, var(--side-bg) 48%, var(--side-active) 100%);
+  color: var(--side-text);
   overflow: hidden;
 }
 
@@ -1302,7 +1300,7 @@ tr:hover td {
   position: absolute;
   inset: auto -20% -30% 20%;
   height: 70%;
-  background: radial-gradient(circle, #e8762a55, transparent 70%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--green-bright) 40%, transparent), transparent 70%);
   pointer-events: none;
 }
 
@@ -1349,7 +1347,7 @@ tr:hover td {
 .login-hero .diff {
   margin-top: 28px;
   padding-top: 16px;
-  border-top: 1px solid #ffffff33;
+  border-top: 1px solid var(--side-line);
   font-size: 0.82rem;
   opacity: 0.75;
 }
@@ -1381,20 +1379,20 @@ tr:hover td {
   margin: 4px 0 14px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--card);
   color: var(--ink);
   font-family: var(--font-body);
   font-size: 0.95rem;
 }
 
 .login-card input:focus {
-  outline: 2px solid #e8762a55;
+  outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
   border-color: var(--accent);
 }
 
 .notice {
-  background: linear-gradient(120deg, #fff7ed, #ffffff);
-  border: 1px solid #f0c9a8;
+  background: var(--card);
+  border: 1px solid var(--warn-line);
   border-left: 4px solid var(--accent);
   border-radius: var(--radius);
   padding: 16px 18px;
@@ -1562,7 +1560,7 @@ code {
 }
 
 .century-table th.year-100 .age {
-  color: #d6e4f0;
+  color: var(--accent-soft);
 }
 
 .century-table .section-row td {
@@ -1581,7 +1579,7 @@ code {
 }
 
 .century-table .group-row td {
-  background: #f3f6fa;
+  background: var(--card-soft);
   font-weight: 700;
   font-size: 0.74rem;
   color: var(--ink-blue);
@@ -1589,11 +1587,11 @@ code {
 }
 
 .century-table tr.event-row td {
-  background: #f7f4ee;
+  background: var(--warn-soft);
 }
 
 .century-table tr.event-row .sticky-col {
-  background: #f3eee4;
+  background: var(--warn-soft);
 }
 
 .century-table td.event-cell {
@@ -1606,11 +1604,11 @@ code {
 }
 
 .century-table td.event-cell.has-ev {
-  background: #efe6d4;
+  background: var(--warn-soft);
 }
 
 .century-table td.event-hit {
-  box-shadow: inset 0 -2px 0 #c4a574;
+  box-shadow: inset 0 -2px 0 var(--warn-line);
 }
 
 .event-hint {
@@ -1627,27 +1625,27 @@ code {
 }
 
 .century-table tr.row-plan td {
-  background: #eef4fb;
+  background: var(--info-soft);
 }
 
 .century-table tr.row-plan .sticky-col {
-  background: #e8eef8;
+  background: var(--info-soft);
 }
 
 .century-table tr.row-actual td {
-  background: #fff6ee;
+  background: var(--ok-soft);
 }
 
 .century-table tr.row-actual .sticky-col {
-  background: #ffefe3;
+  background: var(--ok-soft);
 }
 
 .century-table tr.row-plan.total-row td {
-  background: #dce7f3;
+  background: color-mix(in srgb, var(--info) 14%, var(--card));
 }
 
 .century-table tr.row-actual.total-row td {
-  background: #fde6d4;
+  background: color-mix(in srgb, var(--ok) 16%, var(--card));
 }
 
 .century-table th.hi-year {
@@ -1655,11 +1653,11 @@ code {
 }
 
 .century-table td.diff-pos {
-  box-shadow: inset 0 0 0 1px #8fcdb0;
+  box-shadow: inset 0 0 0 1px var(--ok-line);
 }
 
 .century-table td.diff-neg {
-  box-shadow: inset 0 0 0 1px #f0b4ae;
+  box-shadow: inset 0 0 0 1px var(--bad-line);
 }
 
 .century-table td.num {
@@ -1678,11 +1676,11 @@ code {
 }
 
 .lp-delta.up {
-  color: #1a7f4c;
+  color: var(--ok);
 }
 
 .lp-delta.down {
-  color: #c0392b;
+  color: var(--high);
 }
 
 .series-pill {
@@ -1694,8 +1692,8 @@ code {
 }
 
 .series-pill.plan {
-  background: #d9e6f2;
-  color: var(--ink-blue);
+  background: var(--info-soft);
+  color: var(--info);
 }
 
 .series-pill.actual {
@@ -1704,8 +1702,8 @@ code {
 }
 
 .series-pill.event {
-  background: #efe6d4;
-  color: #6b5428;
+  background: var(--warn-soft);
+  color: var(--med);
 }
 
 .item-lab {
@@ -1714,7 +1712,7 @@ code {
 
 .note-dot {
   border: 1px solid var(--line-strong);
-  background: #fff;
+  background: var(--card);
   color: var(--muted);
   border-radius: 999px;
   font-size: 0.62rem;
@@ -1764,7 +1762,7 @@ code {
 }
 
 .lp-spark-line.plan {
-  stroke: var(--ink-blue);
+  stroke: var(--info);
 }
 
 .lp-spark-line.actual {
@@ -1790,13 +1788,13 @@ code {
 }
 
 .lp-spark-actuals {
-  stroke: #2a9d6a;
+  stroke: var(--ok);
   stroke-width: 1.2;
   stroke-dasharray: 5 3;
 }
 
 .lp-spark-peak {
-  stroke: #c4a574;
+  stroke: var(--med);
   stroke-width: 1.4;
 }
 
@@ -1815,11 +1813,11 @@ code {
 }
 
 .lp-ms.actuals {
-  border-color: #8fcdb0;
+  border-color: var(--ok-line);
 }
 
 .lp-ms.peak {
-  border-color: #c4a574;
+  border-color: var(--warn-line);
 }
 
 .lp-ms.age100 {
@@ -1915,7 +1913,7 @@ code {
   min-height: 640px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--card);
   object-fit: contain;
 }
 
@@ -2229,16 +2227,16 @@ code {
 }
 
 .deals-list-table tr.deals-row-pursue td {
-  background: #f0fdf4;
+  background: var(--ok-soft);
 }
 
 .deals-list-table tr.deals-row-pursue td.deals-col-open,
 .deals-list-table tr.deals-row-pursue td.deals-col-actions {
-  background: #f0fdf4;
+  background: var(--ok-soft);
 }
 
 .deals-list-table tr.deals-row-highlight {
-  outline: 2px solid var(--danger, #b45309);
+  outline: 2px solid var(--danger);
   outline-offset: -2px;
 }
 
@@ -2265,7 +2263,7 @@ code {
   white-space: nowrap;
 }
 .mq-pq-table tr.mq-pq-hl td {
-  background: color-mix(in srgb, var(--accent, #4a7) 10%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 .mq-pq-eq-phone {
   display: none;
@@ -2495,5 +2493,5 @@ main:has(.hs-page) { max-width: 1400px; }
 .mv-scroll th, .mv-scroll td { white-space: nowrap; }
 .mv-scroll td.mv-title, .mv-scroll td.mv-next { white-space: normal; min-width: 12rem; }
 .mv-red { color: var(--high); font-weight: 700; }
-.mv-wait { display: inline-block; padding: 1px 8px; border-radius: 4px; background: #fef3c7; color: #92400e; font-weight: 700; }
+.mv-wait { display: inline-block; padding: 1px 8px; border-radius: 4px; background: var(--warn-soft); color: var(--med); font-weight: 700; }
 .mv-line { margin: 4px 0 0; font-size: 0.85rem; }

@@ -229,8 +229,8 @@ export default function DealDetailDrawer({
           width: "min(480px, 100vw)",
           height: "100vh",
           overflowY: "auto",
-          background: "var(--bg, #fff)",
-          borderLeft: "1px solid var(--border, #ccc)",
+          background: "var(--bg)",
+          borderLeft: "1px solid var(--border)",
           zIndex: 901,
           padding: "16px 20px 32px",
           boxShadow: "-4px 0 24px rgba(0,0,0,0.12)",
@@ -253,7 +253,7 @@ export default function DealDetailDrawer({
               {sj.s3_investigation ? (
                 <span
                   style={{
-                    background: "#312e81",
+                    background: "var(--accent-deep)",
                     color: "#fff",
                     fontSize: 11,
                     fontWeight: 700,
@@ -320,7 +320,7 @@ export default function DealDetailDrawer({
         {loading ? (
           <p className="meta">読込中…</p>
         ) : err ? (
-          <p className="meta" style={{ color: "var(--danger, #b45309)" }}>
+          <p className="meta" style={{ color: "var(--danger)" }}>
             {err}
           </p>
         ) : deal ? (
@@ -330,8 +330,8 @@ export default function DealDetailDrawer({
                 marginBottom: 12,
                 padding: "10px 12px",
                 borderRadius: 8,
-                background: "#eff6ff",
-                border: "1px solid #bfdbfe",
+                background: "var(--info-soft)",
+                border: "1px solid var(--info-line)",
               }}
             >
               <div style={{ fontSize: 13, fontWeight: 600 }}>
@@ -368,9 +368,9 @@ export default function DealDetailDrawer({
                       rel="noreferrer"
                       style={{
                         fontWeight: 600,
-                        background: "#1d4ed8",
+                        background: "var(--accent)",
                         color: "#fff",
-                        borderColor: "#1d4ed8",
+                        borderColor: "var(--info-line)",
                       }}
                     >
                       元メールを開く
@@ -386,9 +386,9 @@ export default function DealDetailDrawer({
                       rel="noreferrer"
                       style={{
                         fontWeight: 600,
-                        background: "#0f766e",
+                        background: "var(--accent)",
                         color: "#fff",
-                        borderColor: "#0f766e",
+                        borderColor: "var(--ok-line)",
                       }}
                     >
                       紹介フォームを開く
@@ -400,9 +400,9 @@ export default function DealDetailDrawer({
                       className="btn"
                       style={{
                         fontWeight: 600,
-                        background: "#0f766e",
+                        background: "var(--accent)",
                         color: "#fff",
-                        borderColor: "#0f766e",
+                        borderColor: "var(--ok-line)",
                       }}
                       onClick={() => {
                         void openInGoogleChrome(listingUrl);
@@ -483,7 +483,7 @@ export default function DealDetailDrawer({
                       {yi.label}
                     </span>
                     {yi.monthlyRentStr ? (
-                      <span style={{ fontSize: 12, color: "#047857", fontWeight: 600 }}>
+                      <span style={{ fontSize: 12, color: "var(--ok)", fontWeight: 600 }}>
                         （{yi.monthlyRentStr}）
                       </span>
                     ) : null}
@@ -520,7 +520,7 @@ export default function DealDetailDrawer({
                         {li.badgeLabel}
                       </span>
                       {li.appraisalManStr ? (
-                        <span style={{ fontSize: 12, fontWeight: 700, color: "#1e1b4b" }}>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
                           積算: {li.appraisalManStr}
                         </span>
                       ) : null}
@@ -539,7 +539,7 @@ export default function DealDetailDrawer({
                           href={li.basisUrl}
                           target="_blank"
                           rel="noreferrer"
-                          style={{ fontSize: 11, color: "#2563eb", textDecoration: "underline" }}
+                          style={{ fontSize: 11, color: "var(--accent)", textDecoration: "underline" }}
                         >
                           国税庁路線価図 ↗
                         </a>
@@ -561,8 +561,8 @@ export default function DealDetailDrawer({
                   style={{
                     marginTop: 12,
                     padding: 12,
-                    background: allAtts.length > 0 ? "#f0fdf4" : "#f8fafc",
-                    border: `1px solid ${allAtts.length > 0 ? "#86efac" : "#cbd5e1"}`,
+                    background: allAtts.length > 0 ? "var(--ok-soft)" : "var(--card-soft)",
+                    border: `1px solid ${allAtts.length > 0 ? "var(--ok-line)" : "var(--line)"}`,
                     boxShadow: "0 2px 8px rgba(0,0,0,0.03)",
                   }}
                 >
@@ -577,7 +577,7 @@ export default function DealDetailDrawer({
                     <div>
                       <span
                         style={{
-                          background: allAtts.length > 0 ? "#10b981" : "#64748b",
+                          background: allAtts.length > 0 ? "var(--accent)" : "var(--muted)",
                           color: "#fff",
                           fontSize: 10,
                           fontWeight: 700,
@@ -588,12 +588,12 @@ export default function DealDetailDrawer({
                       >
                         {allAtts.length > 0 ? "返信受領・資料あり" : "返信あり"}
                       </span>
-                      <strong style={{ fontSize: 13, color: "#1e293b" }}>
+                      <strong style={{ fontSize: 13, color: "var(--ink)" }}>
                         受領資料・マイソクPDF（{allAtts.length}件）
                       </strong>
                     </div>
                     {allAtts.length > 0 ? (
-                      <span style={{ fontSize: 11, color: "#047857", fontWeight: 600 }}>
+                      <span style={{ fontSize: 11, color: "var(--ok)", fontWeight: 600 }}>
                         Google Drive保管済
                       </span>
                     ) : null}
@@ -628,27 +628,27 @@ export default function DealDetailDrawer({
                               borderRadius: 5,
                               textDecoration: "none",
                               background: isMaisoku
-                                ? "#eff6ff"
+                                ? "var(--info-soft)"
                                 : isContract
-                                ? "#f5f3ff"
-                                : "#fff",
+                                ? "var(--plum-soft)"
+                                : "var(--card)",
                               color: isMaisoku
-                                ? "#1d4ed8"
+                                ? "var(--info)"
                                 : isContract
-                                ? "#6d28d9"
-                                : "#334155",
+                                ? "var(--plum)"
+                                : "var(--ink)",
                               border: `1px solid ${
                                 isMaisoku
-                                  ? "#3b82f6"
+                                  ? "var(--info-line)"
                                   : isContract
-                                  ? "#8b5cf6"
-                                  : "#cbd5e1"
+                                  ? "var(--plum-line)"
+                                  : "var(--line)"
                               }`,
                             }}
                           >
                             <span>{isMaisoku ? "📄" : isContract ? "📑" : "📎"}</span>
                             <span>{a.filename}</span>
-                            <span style={{ fontSize: 10, opacity: 0.7 }}>↗</span>
+                            <span style={{ fontSize: 10 }}>↗</span>
                           </a>
                         );
                       })}
@@ -698,13 +698,13 @@ export default function DealDetailDrawer({
                         marginTop: 10,
                         padding: "8px 10px",
                         borderRadius: 6,
-                        background: "#f8fafc",
-                        border: "1px solid #e2e8f0",
+                        background: "var(--card-soft)",
+                        border: "1px solid var(--line)",
                         fontSize: 12,
                       }}
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <strong style={{ color: "#1e293b" }}>
+                        <strong style={{ color: "var(--ink)" }}>
                           📊 土地値積算 ({li.method || "路線価"}):{" "}
                           <span style={{ color: li.badgeColor, fontSize: 13, fontWeight: 800 }}>
                             {li.ratioStr}
@@ -715,7 +715,7 @@ export default function DealDetailDrawer({
                             href={li.basisUrl}
                             target="_blank"
                             rel="noreferrer"
-                            style={{ fontSize: 11, color: "#2563eb", textDecoration: "underline" }}
+                            style={{ fontSize: 11, color: "var(--accent)", textDecoration: "underline" }}
                           >
                             国税庁 路線価図 ↗
                           </a>
@@ -727,22 +727,22 @@ export default function DealDetailDrawer({
                           gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
                           gap: 6,
                           marginTop: 6,
-                          color: "#475569",
+                          color: "var(--muted)",
                         }}
                       >
                         {li.appraisalManStr ? (
                           <div>
-                            積算額: <strong style={{ color: "#0f172a" }}>{li.appraisalManStr}</strong>
+                            積算額: <strong style={{ color: "var(--ink)" }}>{li.appraisalManStr}</strong>
                           </div>
                         ) : null}
                         {li.tsuboPriceStr ? (
                           <div>
-                            坪単価: <strong style={{ color: "#0f172a" }}>{li.tsuboPriceStr}</strong>
+                            坪単価: <strong style={{ color: "var(--ink)" }}>{li.tsuboPriceStr}</strong>
                           </div>
                         ) : null}
                         {li.landAreaStr ? (
                           <div>
-                            地積: <strong style={{ color: "#0f172a" }}>{li.landAreaStr}</strong>
+                            地積: <strong style={{ color: "var(--ink)" }}>{li.landAreaStr}</strong>
                           </div>
                         ) : null}
                       </div>
@@ -777,8 +777,8 @@ export default function DealDetailDrawer({
                 style={{
                   marginTop: 12,
                   padding: 12,
-                  background: "#ecfdf5",
-                  border: "1px solid #a7f3d0",
+                  background: "var(--ok-soft)",
+                  border: "1px solid var(--ok-line)",
                 }}
               >
                 <strong>返信あり — 次の一手</strong>
@@ -820,10 +820,10 @@ export default function DealDetailDrawer({
               const v = (s3.verdict || "").toLowerCase();
               const vColor =
                 v === "go"
-                  ? { bg: "#d1fae5", border: "#10b981", text: "#065f46", label: "GO (推進)" }
+                  ? { bg: "var(--ok-soft)", border: "var(--ok-line)", text: "var(--ok)", label: "GO (推進)" }
                   : v === "hold"
-                  ? { bg: "#fef3c7", border: "#f59e0b", text: "#92400e", label: "HOLD (保留・要確認)" }
-                  : { bg: "#fee2e2", border: "#ef4444", text: "#991b1b", label: "PASS (見送り)" };
+                  ? { bg: "var(--warn-soft)", border: "var(--warn-line)", text: "var(--med)", label: "HOLD (保留・要確認)" }
+                  : { bg: "var(--bad-soft)", border: "var(--bad-line)", text: "var(--high)", label: "PASS (見送り)" };
 
               const obsidianFile = s3.filename || "";
               const obsidianUri = obsidianFile
@@ -838,8 +838,8 @@ export default function DealDetailDrawer({
                   style={{
                     marginTop: 12,
                     padding: 14,
-                    borderColor: "#818cf8",
-                    background: "#fdf4ff",
+                    borderColor: "var(--info-line)",
+                    background: "var(--card-soft)",
                     borderWidth: 2,
                   }}
                 >
@@ -848,7 +848,7 @@ export default function DealDetailDrawer({
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
-                      borderBottom: "1px solid #e0e7ff",
+                      borderBottom: "1px solid var(--info-line)",
                       paddingBottom: 8,
                       marginBottom: 10,
                     }}
@@ -856,7 +856,7 @@ export default function DealDetailDrawer({
                     <div>
                       <span
                         style={{
-                          background: "#4f46e5",
+                          background: "var(--accent)",
                           color: "#fff",
                           fontSize: 10,
                           fontWeight: 700,
@@ -867,7 +867,7 @@ export default function DealDetailDrawer({
                       >
                         Grok S3×S5
                       </span>
-                      <strong style={{ fontSize: 14, color: "#1e1b4b" }}>
+                      <strong style={{ fontSize: 14, color: "var(--ink)" }}>
                         Obsidian詳細調査レポート
                       </strong>
                     </div>
@@ -890,8 +890,8 @@ export default function DealDetailDrawer({
                     <div
                       style={{
                         fontSize: 12,
-                        color: "#334155",
-                        background: "#fff",
+                        color: "var(--ink)",
+                        background: "var(--card)",
                         borderLeft: `3px solid ${vColor.border}`,
                         padding: "6px 8px",
                         marginBottom: 10,
@@ -903,15 +903,15 @@ export default function DealDetailDrawer({
                   ) : null}
 
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, fontSize: 12, marginBottom: 10 }}>
-                    <div style={{ background: "#fff", padding: 8, borderRadius: 4, border: "1px solid #e2e8f0" }}>
-                      <div style={{ color: "#64748b", fontSize: 11 }}>想定家賃 (需給三次)</div>
-                      <div style={{ fontWeight: 700, color: "#1e1b4b", marginTop: 2 }}>
+                    <div style={{ background: "var(--card)", padding: 8, borderRadius: 4, border: "1px solid var(--line)" }}>
+                      <div style={{ color: "var(--muted)", fontSize: 11 }}>想定家賃 (需給三次)</div>
+                      <div style={{ fontWeight: 700, color: "var(--ink)", marginTop: 2 }}>
                         {s3.expected_rent || "—"}
                       </div>
                     </div>
-                    <div style={{ background: "#fff", padding: 8, borderRadius: 4, border: "1px solid #e2e8f0" }}>
-                      <div style={{ color: "#64748b", fontSize: 11 }}>ターゲット層 (ペルソナ)</div>
-                      <div style={{ fontWeight: 600, color: "#1e293b", marginTop: 2 }}>
+                    <div style={{ background: "var(--card)", padding: 8, borderRadius: 4, border: "1px solid var(--line)" }}>
+                      <div style={{ color: "var(--muted)", fontSize: 11 }}>ターゲット層 (ペルソナ)</div>
+                      <div style={{ fontWeight: 600, color: "var(--ink)", marginTop: 2 }}>
                         {s3.persona?.target_class || "—"}
                         {s3.persona?.layout ? ` (${s3.persona.layout})` : ""}
                       </div>
@@ -922,8 +922,8 @@ export default function DealDetailDrawer({
                     <div
                       style={{
                         fontSize: 11,
-                        color: "#92400e",
-                        background: "#fef3c7",
+                        color: "var(--med)",
+                        background: "var(--warn-soft)",
                         padding: "6px 8px",
                         borderRadius: 4,
                         marginBottom: 10,
@@ -937,17 +937,17 @@ export default function DealDetailDrawer({
                     <div
                       style={{
                         fontSize: 12,
-                        background: "#fff",
+                        background: "var(--card)",
                         padding: "8px 10px",
                         borderRadius: 4,
-                        border: "1px solid #c7d2fe",
+                        border: "1px solid var(--info-line)",
                         marginBottom: 10,
                       }}
                     >
-                      <div style={{ fontWeight: 600, color: "#4338ca", marginBottom: 6 }}>
+                      <div style={{ fontWeight: 600, color: "var(--info)", marginBottom: 6 }}>
                         📋 内見・業者・神大家さん運営相談ヒアリング項目（{s3.hearing_questions.length}件）:
                       </div>
-                      <ol style={{ margin: 0, paddingLeft: 18, color: "#334155", lineHeight: 1.5 }}>
+                      <ol style={{ margin: 0, paddingLeft: 18, color: "var(--ink)", lineHeight: 1.5 }}>
                         {s3.hearing_questions.map((q, idx) => (
                           <li key={idx} style={{ marginBottom: 4 }}>
                             {q}
@@ -958,7 +958,7 @@ export default function DealDetailDrawer({
                   ) : null}
 
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11 }}>
-                    <span style={{ color: "#64748b" }}>
+                    <span style={{ color: "var(--muted)" }}>
                       {s3.filename || "S3レポート"}
                     </span>
                     <div style={{ display: "flex", gap: 8 }}>
@@ -966,7 +966,7 @@ export default function DealDetailDrawer({
                         <a
                           href={obsidianUri}
                           style={{
-                            color: "#7c3aed",
+                            color: "var(--plum)",
                             textDecoration: "underline",
                             fontWeight: 600,
                           }}
@@ -980,7 +980,7 @@ export default function DealDetailDrawer({
                           target="_blank"
                           rel="noopener noreferrer"
                           style={{
-                            color: "#2563eb",
+                            color: "var(--accent)",
                             textDecoration: "underline",
                           }}
                         >
@@ -1014,7 +1014,7 @@ export default function DealDetailDrawer({
                         style={{
                           marginBottom: 12,
                           paddingBottom: 12,
-                          borderBottom: "1px solid var(--border, #eee)",
+                          borderBottom: "1px solid var(--border)",
                         }}
                       >
                         <div>
@@ -1114,7 +1114,7 @@ export default function DealDetailDrawer({
                     marginBottom: 10,
                     padding: "8px 10px",
                     borderRadius: 6,
-                    background: "#eff6ff",
+                    background: "var(--info-soft)",
                     fontSize: 13,
                   }}
                 >

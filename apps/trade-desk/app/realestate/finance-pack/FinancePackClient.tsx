@@ -207,7 +207,7 @@ export default function FinancePackClient({
           style={{
             marginTop: 8,
             padding: "8px 10px",
-            background: "var(--warn-bg, #fff8e1)",
+            background: "var(--warn-bg)",
             borderRadius: 6,
           }}
         >

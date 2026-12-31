@@ -22,14 +22,14 @@ import {
 const input: React.CSSProperties = {
   fontSize: 13,
   padding: "3px 6px",
-  border: "1px solid #cbd5e1",
+  border: "1px solid var(--line)",
   borderRadius: 4,
   width: "100%",
   boxSizing: "border-box",
 };
 const smallBtn: React.CSSProperties = { fontSize: 12, padding: "3px 8px" };
 const box: React.CSSProperties = {
-  border: "1px solid #e2e8f0",
+  border: "1px solid var(--line)",
   borderRadius: 6,
   padding: "8px 10px",
   marginTop: 8,
@@ -155,7 +155,7 @@ function FieldLine({
 }) {
   const verified = Boolean(row?.verified_at) || row?.status === "verified";
   return (
-    <div style={{ padding: "4px 0", borderTop: "1px dashed #e2e8f0" }}>
+    <div style={{ padding: "4px 0", borderTop: "1px dashed var(--line)" }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
         <span style={{ fontSize: 13 }}>
           {def.label}: <strong>{shown(row)}</strong>
@@ -330,7 +330,7 @@ export default function DealPipelineFieldsPanel({ dealId }: { dealId: string }) 
         );
       })}
       {saveErr ? (
-        <p className="meta" style={{ color: "#b91c1c" }}>
+        <p className="meta" style={{ color: "var(--high)" }}>
           {saveErr}
         </p>
       ) : null}

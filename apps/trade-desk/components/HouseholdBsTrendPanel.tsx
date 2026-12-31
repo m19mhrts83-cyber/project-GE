@@ -78,7 +78,7 @@ function LineChartView({
           x2={w - pad}
           y1={xy(x0, 0).y}
           y2={xy(x0, 0).y}
-          stroke="var(--border, #ccc)"
+          stroke="var(--border)"
           strokeWidth={1}
         />
         {[max, (max + min) / 2, min].map((tick, idx) => {
@@ -90,11 +90,11 @@ function LineChartView({
                 x2={w - pad}
                 y1={y}
                 y2={y}
-                stroke="var(--border, #e4e4e4)"
+                stroke="var(--border)"
                 strokeWidth={1}
                 strokeDasharray="3 4"
               />
-              <text x={4} y={y + 4} fontSize={12} fill="var(--muted, #666)">
+              <text x={4} y={y + 4} fontSize={12} fill="var(--muted)">
                 {miniAmount(tick)}
               </text>
             </g>
@@ -125,7 +125,7 @@ function LineChartView({
               x={x - 12}
               y={h - 10}
               fontSize={12}
-              fill="var(--muted, #666)"
+              fill="var(--muted)"
             >
               {r.year}
             </text>
@@ -173,7 +173,7 @@ function LineChartView({
                   cx={p.x}
                   cy={p.y}
                   r={r.estimated ? 4.2 : 5}
-                  fill={r.estimated ? "#fff" : s.color}
+                  fill={r.estimated ? "var(--card)" : s.color}
                   stroke={s.color}
                   strokeWidth={r.estimated ? 2 : 1.6}
                   opacity={r.estimated ? 0.55 : 1}
@@ -184,7 +184,7 @@ function LineChartView({
                     y={p.y - 6}
                     fontSize={r.estimated ? 10 : 11}
                     fill={s.color}
-                    opacity={r.estimated ? 0.55 : 0.92}
+                    opacity={1}
                   >
                     {miniAmount(r[s.key])}
                   </text>
@@ -200,8 +200,8 @@ function LineChartView({
             position: "absolute",
             left: `clamp(8px, calc(${((tip.x / w) * 100).toFixed(2)}% + 10px), calc(100% - 220px))`,
             top: `clamp(8px, calc(${((tip.y / h) * 100).toFixed(2)}% - 8px), calc(100% - 84px))`,
-            background: "rgba(28,25,23,0.94)",
-            color: "#fafaf9",
+            background: "var(--ink)",
+            color: "#fff",
             borderRadius: 10,
             padding: "8px 10px",
             fontSize: 12,
@@ -243,7 +243,7 @@ function LineChartView({
               width: 10,
               height: 10,
               borderRadius: "50%",
-              background: "#999",
+              background: "var(--muted)",
               opacity: 0.3,
               display: "inline-block",
             }}
@@ -288,10 +288,10 @@ export default function HouseholdBsTrendPanel({
         <LineChartView
           rows={sorted}
           series={[
-            { key: "incomeJpy", label: "収入", color: "#2e7d32", showLabel: true },
-            { key: "expenseJpy", label: "会計上の支出", color: "#ef6c00", dash: true },
-            { key: "cashExpenseJpy", label: "返済込みキャッシュ支出", color: "#c62828", showLabel: true },
-            { key: "cashflowAfterDebtJpy", label: "返済後キャッシュ収支", color: "#1565c0", showLabel: true },
+            { key: "incomeJpy", label: "収入", color: "var(--chart-1)", showLabel: true },
+            { key: "expenseJpy", label: "会計上の支出", color: "var(--chart-2)", dash: true },
+            { key: "cashExpenseJpy", label: "返済込みキャッシュ支出", color: "var(--high)", showLabel: true },
+            { key: "cashflowAfterDebtJpy", label: "返済後キャッシュ収支", color: "var(--chart-3)", showLabel: true },
           ]}
           ariaLabel="収入と返済込みキャッシュ収支の推移"
           note="赤はローン元本返済を含む実際のキャッシュ流出です。青がプラスで積み上がるほど、Cash is King の土台が厚くなります。"
@@ -306,9 +306,9 @@ export default function HouseholdBsTrendPanel({
         <LineChartView
           rows={sorted}
           series={[
-            { key: "cashJpy", label: "キャッシュ残高", color: "#0d47a1", showLabel: true },
-            { key: "netWorthJpy", label: "純資産", color: "#2e7d32", showLabel: true },
-            { key: "liabilityJpy", label: "負債残高", color: "#8e24aa" },
+            { key: "cashJpy", label: "キャッシュ残高", color: "var(--chart-3)", showLabel: true },
+            { key: "netWorthJpy", label: "純資産", color: "var(--chart-1)", showLabel: true },
+            { key: "liabilityJpy", label: "負債残高", color: "var(--chart-4)" },
           ]}
           ariaLabel="キャッシュ残高と純資産の推移"
           note="青は手元資金の厚み、緑は積み上がった純資産、紫は負債残高です。純資産が増え、負債が下がり、キャッシュが薄くなりすぎない流れが理想です。"

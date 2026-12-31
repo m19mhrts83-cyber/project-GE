@@ -47,8 +47,8 @@ export function scoreCellStyle(band: ScoreBand): Record<string, string | number>
     fontWeight: 600,
     whiteSpace: "nowrap",
   };
-  if (band === "high") return { ...base, color: "#047857" };
-  if (band === "mid") return { ...base, color: "#b45309" };
-  if (band === "low") return { ...base, color: "#6b7280" };
+  if (band === "high") return { ...base, color: "var(--ok)" };
+  if (band === "mid") return { ...base, color: "var(--med)" };
+  if (band === "low") return { ...base, color: "var(--muted)" };
   return base;
 }

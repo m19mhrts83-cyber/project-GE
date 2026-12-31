@@ -162,7 +162,7 @@ export default function JobFailBanner({
         補助: <a href="/jobs">ジョブ一覧</a>
       </p>
       {err ? (
-        <p className="meta" style={{ marginTop: 6, color: "var(--danger, #b45309)" }}>
+        <p className="meta" style={{ marginTop: 6, color: "var(--danger)" }}>
           {err}
         </p>
       ) : null}

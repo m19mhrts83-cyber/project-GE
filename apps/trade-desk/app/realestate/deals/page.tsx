@@ -75,21 +75,21 @@ function inquiryChipStyle(status: string): Record<string, string | number> {
     borderRadius: 4,
     fontSize: 12,
     fontWeight: 600,
-    border: "1px solid var(--border, #ccc)",
+    border: "1px solid var(--border)",
   };
   if (status === "has_reply")
-    return { ...base, background: "#d1fae5", borderColor: "#6ee7b7" };
+    return { ...base, background: "var(--ok-soft)", borderColor: "var(--ok-line)" };
   if (
     status === "awaiting_reply" ||
     status === "sent" ||
     status === "sending" ||
     status === "awaiting_grok"
   )
-    return { ...base, background: "#dbeafe", borderColor: "#93c5fd" };
+    return { ...base, background: "var(--info-soft)", borderColor: "var(--info-line)" };
   if (status === "awaiting_first_inquiry")
-    return { ...base, background: "#e0e7ff", borderColor: "#a5b4fc", color: "#3730a3" };
+    return { ...base, background: "var(--info-soft)", borderColor: "var(--info-line)", color: "var(--info)" };
   // none / draft = 未問合せ
-  return { ...base, background: "#fef3c7", borderColor: "#fcd34d", color: "#92400e" };
+  return { ...base, background: "var(--warn-soft)", borderColor: "var(--warn-line)", color: "var(--med)" };
 }
 
 export default async function RealEstateDealsPage({
@@ -508,8 +508,8 @@ export default async function RealEstateDealsPage({
         className="card"
         style={{
           marginBottom: 20,
-          borderColor: "#3b82f6",
-          background: "linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%)",
+          borderColor: "var(--info-line)",
+          background: "linear-gradient(135deg, var(--info-soft) 0%, var(--card-soft) 100%)",
           padding: "16px 20px",
           borderRadius: 8,
           boxShadow: "0 2px 4px rgba(0,0,0,0.04)",
@@ -529,7 +529,7 @@ export default async function RealEstateDealsPage({
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span
                 style={{
-                  background: "#2563eb",
+                  background: "var(--accent)",
                   color: "#fff",
                   fontSize: 11,
                   fontWeight: 700,
@@ -539,11 +539,11 @@ export default async function RealEstateDealsPage({
               >
                 CLOUD TIER3
               </span>
-              <strong style={{ fontSize: 16, color: "#1e3a8a" }}>
+              <strong style={{ fontSize: 16, color: "var(--ink)" }}>
                 ☀️ 第一問合せ（資料請求）自動化ステータス
               </strong>
             </div>
-            <p className="meta" style={{ marginTop: 4, marginBottom: 0, color: "#475569" }}>
+            <p className="meta" style={{ marginTop: 4, marginBottom: 0, color: "var(--muted)" }}>
               朝07:30にGitHub Actionsが完全自走で優良物件に最速問合せ（上限5件）。夕方18:00にGrokBotが返信を詳細調査します。
             </p>
           </div>
@@ -553,7 +553,7 @@ export default async function RealEstateDealsPage({
               href="/realestate/deals/tier2"
               className="btn"
               style={{
-                background: "#2563eb",
+                background: "var(--accent)",
                 color: "#fff",
                 fontWeight: 600,
                 fontSize: 13,
@@ -568,7 +568,7 @@ export default async function RealEstateDealsPage({
               <span>⚡️ 送信待ち一覧（Tier2）を確認・一括送信</span>
               <span
                 style={{
-                  background: "#1d4ed8",
+                  background: "var(--accent)",
                   padding: "1px 7px",
                   borderRadius: 10,
                   fontSize: 12,
@@ -587,40 +587,40 @@ export default async function RealEstateDealsPage({
             gap: 12,
             marginTop: 12,
             paddingTop: 12,
-            borderTop: "1px solid #dbeafe",
+            borderTop: "1px solid var(--info-line)",
           }}
         >
-          <div style={{ background: "#ffffff", padding: "10px 14px", borderRadius: 6, border: "1px solid #bfdbfe" }}>
+          <div style={{ background: "var(--card)", padding: "10px 14px", borderRadius: 6, border: "1px solid var(--info-line)" }}>
             <div className="meta" style={{ fontSize: 12 }}>本日送信実績</div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: "#1e40af" }}>
+            <div style={{ fontSize: 20, fontWeight: 700, color: "var(--info)" }}>
               {tier2Summary.sent_today}{" "}
-              <span style={{ fontSize: 13, fontWeight: 400, color: "#64748b" }}>
+              <span style={{ fontSize: 13, fontWeight: 400, color: "var(--muted)" }}>
                 / {tier2Summary.daily_cap} 件 (残 {tier2Summary.remaining} 件)
               </span>
             </div>
           </div>
 
-          <div style={{ background: "#ffffff", padding: "10px 14px", borderRadius: 6, border: "1px solid #bfdbfe" }}>
+          <div style={{ background: "var(--card)", padding: "10px 14px", borderRadius: 6, border: "1px solid var(--info-line)" }}>
             <div className="meta" style={{ fontSize: 12 }}>本日送信待ち（Tier2）</div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: tier2Count > 0 ? "#d97706" : "#1e40af" }}>
+            <div style={{ fontSize: 20, fontWeight: 700, color: tier2Count > 0 ? "var(--med)" : "var(--info)" }}>
               {tier2Count}{" "}
-              <span style={{ fontSize: 13, fontWeight: 400, color: "#64748b" }}>件</span>
+              <span style={{ fontSize: 13, fontWeight: 400, color: "var(--muted)" }}>件</span>
             </div>
           </div>
 
-          <div style={{ background: "#ffffff", padding: "10px 14px", borderRadius: 6, border: "1px solid #bfdbfe" }}>
+          <div style={{ background: "var(--card)", padding: "10px 14px", borderRadius: 6, border: "1px solid var(--info-line)" }}>
             <div className="meta" style={{ fontSize: 12 }}>安全ガード装備</div>
-            <div style={{ fontSize: 12, fontWeight: 600, color: "#166534", marginTop: 4 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ok)", marginTop: 4 }}>
               ✅ 1社1通最高スコア選定<br />
               ✅ 即死KW除外（再建築不可等）<br />
               ✅ スパム防止ジッター (60-120秒)
             </div>
           </div>
 
-          <div style={{ background: "#ffffff", padding: "10px 14px", borderRadius: 6, border: "1px solid #bfdbfe" }}>
+          <div style={{ background: "var(--card)", padding: "10px 14px", borderRadius: 6, border: "1px solid var(--info-line)" }}>
             <div className="meta" style={{ fontSize: 12 }}>自動化設定</div>
-            <div style={{ fontSize: 12, fontWeight: 600, color: "#1e3a8a", marginTop: 4 }}>
-              稼働状態: <span style={{ color: "#16a34a" }}>完全クラウド自走 (有効)</span><br />
+            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink)", marginTop: 4 }}>
+              稼働状態: <span style={{ color: "var(--ok)" }}>完全クラウド自走 (有効)</span><br />
               実行定刻: 毎朝 07:30 JST<br />
               レポート: 専用LINE ＆ Jarvis Box
             </div>
@@ -635,8 +635,8 @@ export default async function RealEstateDealsPage({
           className="card"
           style={{
             marginBottom: 16,
-            borderColor: "#86efac",
-            background: "#f0fdf4",
+            borderColor: "var(--ok-line)",
+            background: "var(--ok-soft)",
           }}
         >
           <header>
@@ -755,8 +755,8 @@ export default async function RealEstateDealsPage({
           className="card"
           style={{
             marginBottom: 16,
-            borderColor: "#93c5fd",
-            background: "#eff6ff",
+            borderColor: "var(--info-line)",
+            background: "var(--info-soft)",
           }}
         >
           <header
@@ -785,9 +785,9 @@ export default async function RealEstateDealsPage({
             style={{
               maxHeight: "min(42vh, 320px)",
               overflow: "auto",
-              border: "1px solid #bfdbfe",
+              border: "1px solid var(--info-line)",
               borderRadius: 6,
-              background: "#fff",
+              background: "var(--card)",
             }}
           >
             <table style={{ margin: 0 }}>
@@ -797,7 +797,7 @@ export default async function RealEstateDealsPage({
                     style={{
                       position: "sticky",
                       top: 0,
-                      background: "#eff6ff",
+                      background: "var(--info-soft)",
                       zIndex: 1,
                     }}
                   >
@@ -807,7 +807,7 @@ export default async function RealEstateDealsPage({
                     style={{
                       position: "sticky",
                       top: 0,
-                      background: "#eff6ff",
+                      background: "var(--info-soft)",
                       zIndex: 1,
                     }}
                   >
@@ -817,7 +817,7 @@ export default async function RealEstateDealsPage({
                     style={{
                       position: "sticky",
                       top: 0,
-                      background: "#eff6ff",
+                      background: "var(--info-soft)",
                       zIndex: 1,
                     }}
                   >
@@ -827,7 +827,7 @@ export default async function RealEstateDealsPage({
                     style={{
                       position: "sticky",
                       top: 0,
-                      background: "#eff6ff",
+                      background: "var(--info-soft)",
                       zIndex: 1,
                     }}
                   >
@@ -837,7 +837,7 @@ export default async function RealEstateDealsPage({
                     style={{
                       position: "sticky",
                       top: 0,
-                      background: "#eff6ff",
+                      background: "var(--info-soft)",
                       zIndex: 1,
                     }}
                   >
@@ -847,7 +847,7 @@ export default async function RealEstateDealsPage({
                     style={{
                       position: "sticky",
                       top: 0,
-                      background: "#eff6ff",
+                      background: "var(--info-soft)",
                       zIndex: 1,
                     }}
                   >
@@ -857,7 +857,7 @@ export default async function RealEstateDealsPage({
                     style={{
                       position: "sticky",
                       top: 0,
-                      background: "#eff6ff",
+                      background: "var(--info-soft)",
                       zIndex: 1,
                     }}
                   >
@@ -867,7 +867,7 @@ export default async function RealEstateDealsPage({
                     style={{
                       position: "sticky",
                       top: 0,
-                      background: "#eff6ff",
+                      background: "var(--info-soft)",
                       zIndex: 1,
                     }}
                   >
@@ -877,7 +877,7 @@ export default async function RealEstateDealsPage({
                     style={{
                       position: "sticky",
                       top: 0,
-                      background: "#eff6ff",
+                      background: "var(--info-soft)",
                       zIndex: 1,
                     }}
                   >
@@ -887,7 +887,7 @@ export default async function RealEstateDealsPage({
                     style={{
                       position: "sticky",
                       top: 0,
-                      background: "#eff6ff",
+                      background: "var(--info-soft)",
                       zIndex: 1,
                     }}
                   >
@@ -1005,7 +1005,7 @@ export default async function RealEstateDealsPage({
                   ? undefined
                   : {
                       padding: "4px 10px",
-                      border: "1px solid var(--border, #ccc)",
+                      border: "1px solid var(--border)",
                       borderRadius: 6,
                       textDecoration: "none",
                       fontSize: 13,
@@ -1070,10 +1070,10 @@ export default async function RealEstateDealsPage({
               <div
                 key={c.label}
                 style={{
-                  border: "1px solid var(--border, #e2e8f0)",
+                  border: "1px solid var(--border)",
                   borderRadius: 8,
                   padding: "8px 10px",
-                  background: "#fafafa",
+                  background: "var(--card-soft)",
                 }}
               >
                 <div className="meta" style={{ fontSize: 11 }}>

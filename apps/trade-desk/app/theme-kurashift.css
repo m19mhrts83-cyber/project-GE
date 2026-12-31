@@ -2,44 +2,76 @@
  * KURASHIFT テーマ（Personal Board デザインシステム「kurashift」）
  * globals.css の後に読み込み、色・背景・カード・サイドバー・注目カード・柱の金額だけを上書きする。
  * 正本: https://claude.ai/artifact/F9dySGWWbRcU6yT3WW4nJj （tokens.json / bundle.css）
- * Jarvis（紺＋シアン）とは被せない：アイボリーの紙＋深い森の緑＋真鍮。
+ * Jarvis（紺＋シアン）とは被せない：白い壁＋若葉の緑（2026-12-30 アイボリー＋深い森の緑から変更）。
  */
 
 :root {
-  /* Personal Board tokens — kurashift */
-  --surface-0: #f4efe4;
-  --surface-1: #fffdf8;
-  --surface-2: #ede6d6;
-  --side-bg: #13302a;
-  --side-text: #f2ede1;
-  --side-muted: #a9bdb3;
-  --pb-line: #ddd3bf;
-  --pb-ink: #1b2420;
-  --pb-ink-muted: #5e665f;
-  --green: #1f6b52;
+  /* E「若葉」（2026-12-30 松野さん決定・アイテム694）。白い壁と若葉。
+     文字と下地の組はすべて WCAG AA（4.5以上）。色を変える時は tests/themeContrast.test.mjs も通す。 */
+  --surface-0: #fafdf9;
+  --surface-1: #ffffff;
+  --surface-2: #e8f3ea;
+  --side-bg: #edf8ee;
+  --side-text: #274032;
+  --side-muted: #50685a;
+  --side-active: #cdedd6;
+  --side-active-text: #14532f;
+  --side-line: #cfe3d2;
+  --pb-line: #dcebdd;
+  --pb-ink: #1f2d25;
+  --pb-ink-muted: #56675c;
+  --green: #1f7a4d;
   --green-bright: #5fc79d;
-  --green-soft: #e1eee6;
+  --green-soft: #e0f4e6;
   --brass: #8a5a00;
   --brass-bright: #e2b65a;
-  --brass-soft: #f6e7c4;
-  --alert: #a8321f;
+  --brass-soft: #fff1cc;
+  --alert: #b8322a;
+
+  /* 状態の色：文字・淡い下地・枠の3つ組（文字は必ず同じ組の下地か白の上に置く） */
+  --ok-soft: var(--green-soft);
+  --ok-line: #a5d6b5;
+  --warn: var(--brass);
+  --warn-soft: var(--brass-soft);
+  --warn-bg: var(--brass-soft);
+  --warn-line: #e6c675;
+  --danger: var(--alert);
+  --bad-soft: #fde7e4;
+  --bad-line: #eeb0a9;
+  /* 案内（送信済み・資料など）。成功の緑と見分けるための青緑と、資料の種類分け用の藤色 */
+  --info: #1f6178;
+  --info-soft: #e4f2f6;
+  --info-line: #a3cbd8;
+  --plum: #6b4a8c;
+  --plum-soft: #f2ebf8;
+  --plum-line: #cfbce0;
+  /* グラフの系列。順番を固定して使う（凡例かラベルを必ず添える） */
+  --chart-1: #1f7a4d;
+  --chart-2: #c96a12;
+  --chart-3: #2b6cb0;
+  --chart-4: #b0418f;
+  --chart-5: #8a7a00;
+
   /* 見出し・大きな金額も本文と同じゴシック（ダッシュボードに合わせる。2026-11-10 松野さん） */
   --font-serif: var(--font-sans);
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", monospace;
-  --shadow-card: 0 1px 2px rgba(27, 36, 32, 0.06), 0 10px 28px rgba(60, 48, 20, 0.07);
-  --shadow-focus: 0 0 0 1px rgba(138, 90, 0, 0.35), 0 12px 32px rgba(138, 90, 0, 0.12);
+  --shadow-card: 0 1px 2px rgba(31, 45, 37, 0.04), 0 8px 22px rgba(31, 45, 37, 0.05);
+  --shadow-focus: 0 0 0 1px rgba(138, 90, 0, 0.3), 0 10px 26px rgba(138, 90, 0, 0.09);
 
   /* 既存変数を新しい色に寄せる（globals.css 全体に効く） */
   --bg: var(--surface-0);
-  --bg-wash: #fffaf0;
+  --bg-wash: #ffffff;
   --ink: var(--pb-ink);
+  --fg: var(--pb-ink);
   --muted: var(--pb-ink-muted);
   --line: var(--pb-line);
-  --line-strong: #c9bca2;
+  --border: var(--pb-line);
+  --line-strong: #73937b;
   --card: var(--surface-1);
-  --card-soft: #f8f3e8;
+  --card-soft: #f4faf4;
+  --panel: var(--card-soft);
   --accent: var(--green);
-  --accent-deep: #174f3d;
+  --accent-deep: #165c39;
   --accent-soft: var(--green-soft);
   --ink-blue: var(--green);
   --high: var(--alert);
@@ -57,13 +89,11 @@
   vertical-align: middle;
 }
 
-/* ---------- 背景：アイボリーの紙に真鍮と緑の光 ---------- */
+/* ---------- 背景：白に近い若葉色 ---------- */
 body {
   background-color: var(--surface-0);
   background-image:
-    radial-gradient(900px 520px at 92% -10%, color-mix(in srgb, var(--green-bright) 18%, transparent), transparent 62%),
-    radial-gradient(700px 480px at 20% 110%, color-mix(in srgb, var(--brass-bright) 22%, transparent), transparent 60%),
-    linear-gradient(180deg, #fffaf0 0%, var(--surface-0) 55%);
+    linear-gradient(180deg, var(--surface-1) 0%, var(--surface-0) 55%);
   background-attachment: fixed;
 }
 
@@ -71,15 +101,15 @@ a:hover {
   color: var(--accent-deep);
 }
 
-/* ---------- サイドバー：深い森の緑＋アイコン ---------- */
+/* ---------- サイドバー：淡い若葉色＋アイコン ---------- */
 .sidebar {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--green-bright) 12%, var(--side-bg)) 0%, var(--side-bg) 40%);
+  background: var(--side-bg);
   color: var(--side-muted);
-  border-right: 1px solid rgba(242, 237, 225, 0.08);
+  border-right: 1px solid var(--side-line);
 }
 
 .side-brand-block {
-  border-bottom-color: rgba(242, 237, 225, 0.12);
+  border-bottom-color: var(--side-line);
 }
 
 .side-brand-mark {
@@ -92,9 +122,8 @@ a:hover {
   width: 32px;
   height: 32px;
   border-radius: 10px;
-  color: #13302a;
-  background: linear-gradient(145deg, #f3dc9e, var(--brass-bright));
-  box-shadow: 0 6px 18px rgba(226, 182, 90, 0.35);
+  color: #fff;
+  background: var(--green);
   flex-shrink: 0;
 }
 
@@ -108,13 +137,13 @@ a:hover {
 }
 
 .side-group-title {
-  color: rgba(169, 189, 179, 0.9);
+  color: var(--side-muted);
   letter-spacing: 0.12em;
 }
 
 .side-group-title--rule,
 .side-footer {
-  border-top-color: rgba(242, 237, 225, 0.12);
+  border-top-color: var(--side-line);
 }
 
 .side-link {
@@ -127,19 +156,19 @@ a:hover {
 }
 
 .side-link:hover:not(.active) {
-  background: rgba(242, 237, 225, 0.07);
+  background: color-mix(in srgb, var(--side-active) 55%, transparent);
   color: var(--side-text);
 }
 
 .side-link.active {
-  color: var(--side-text);
+  color: var(--side-active-text);
   font-weight: 600;
-  background: linear-gradient(90deg, rgba(95, 199, 157, 0.26), rgba(95, 199, 157, 0.06));
-  border-color: rgba(95, 199, 157, 0.32);
+  background: var(--side-active);
+  border-color: var(--side-active);
 }
 
 .side-link.active .pb-i {
-  color: var(--green-bright);
+  color: var(--green);
 }
 
 .side-footer .meta {
@@ -178,10 +207,19 @@ h1.hq-title {
 
 /* ---------- ボタン ---------- */
 .btn.primary {
-  background: linear-gradient(180deg, #2b8467, var(--green));
+  background: var(--green);
   border-color: var(--green);
-  color: #fffdf8;
-  box-shadow: 0 6px 16px rgba(31, 107, 82, 0.22);
+  color: var(--surface-1);
+  box-shadow: 0 4px 12px rgba(31, 122, 77, 0.18);
+}
+
+/* 不動産レーンの選択中タブ（RealEstateLaneNav）。詳細度を上げず .btn の後に置く */
+.btn.lane-on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-deep);
+  font-weight: 700;
+  padding: 5px 12px;
 }
 
 /* ---------- 注目カード（いまやること） ---------- */
@@ -198,9 +236,9 @@ h1.hq-title {
   border-radius: 18px;
   background: linear-gradient(
     120deg,
-    color-mix(in srgb, var(--brass-bright) 34%, #fffdf8) 0%,
-    color-mix(in srgb, var(--brass-bright) 12%, #fffdf8) 45%,
-    rgba(255, 253, 248, 0.88) 100%
+    color-mix(in srgb, var(--brass-bright) 34%, var(--surface-1)) 0%,
+    color-mix(in srgb, var(--brass-bright) 12%, var(--surface-1)) 45%,
+    var(--surface-1) 100%
   );
   box-shadow: var(--shadow-focus);
 }
@@ -228,13 +266,13 @@ h1.hq-title {
   width: 46px;
   height: 46px;
   border-radius: 14px;
-  color: #fffdf8;
-  background: linear-gradient(145deg, #c08a2a, var(--brass));
+  color: var(--surface-1);
+  background: var(--brass);
   box-shadow: 0 8px 22px rgba(138, 90, 0, 0.28);
 }
 
 .hq-focus.is-warn .pb-ficon {
-  background: linear-gradient(145deg, #c9563f, var(--alert));
+  background: var(--alert);
 }
 
 .hq-focus .pb-eyebrow {
@@ -257,7 +295,7 @@ h1.hq-title {
   align-items: center;
   gap: 6px;
   white-space: nowrap;
-  background: linear-gradient(180deg, #a87515, var(--brass)) !important;
+  background: var(--brass) !important;
   border-color: var(--brass) !important;
   box-shadow: 0 6px 18px rgba(138, 90, 0, 0.28) !important;
 }
@@ -359,7 +397,7 @@ details.hq-fresh[open] > summary::after {
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgba(19, 48, 42, 0.38);
+  background: rgba(31, 45, 37, 0.38);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   animation: dn-fade 0.16s ease-out;
@@ -375,7 +413,7 @@ details.hq-fresh[open] > summary::after {
   border-radius: 18px;
   background: var(--surface-1);
   border: 1px solid var(--pb-line);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 24px 64px rgba(19, 48, 42, 0.28);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 24px 64px rgba(31, 45, 37, 0.28);
   color: var(--pb-ink);
   text-align: left;
   animation: dn-rise 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -392,7 +430,7 @@ details.hq-fresh[open] > summary::after {
 }
 .dn-sheet.tone-stop {
   --tone: var(--alert);
-  --tone-soft: #f7e3de;
+  --tone-soft: var(--bad-soft);
 }
 .dn-sheet.tone-hold {
   --tone: var(--brass);
@@ -425,8 +463,8 @@ details.hq-fresh[open] > summary::after {
   margin-top: 12px;
   padding: 9px 12px;
   border-radius: 10px;
-  background: #f7e3de;
-  color: #7a2416;
+  background: var(--bad-soft);
+  color: var(--alert);
   font-size: 0.78rem;
   line-height: 1.6;
 }
@@ -499,7 +537,7 @@ details.hq-fresh[open] > summary::after {
   padding: 5px 13px;
   border-radius: 999px;
   border: 1px solid var(--pb-line);
-  background: #fff;
+  background: var(--surface-1);
   color: var(--pb-ink);
   font: inherit;
   font-size: 0.82rem;
@@ -539,7 +577,7 @@ details.hq-fresh[open] > summary::after {
   padding: 10px 12px;
   border: 1px solid var(--pb-line);
   border-radius: 10px;
-  background: #fff;
+  background: var(--surface-1);
   color: var(--pb-ink);
   font: inherit;
   font-size: 0.88rem;
@@ -558,21 +596,21 @@ details.hq-fresh[open] > summary::after {
 .dn-scope-q {
   font-size: 0.78rem;
   line-height: 1.55;
-  color: #5c3d00;
+  color: var(--brass);
 }
 .dn-seg {
   display: inline-flex;
   margin-top: 8px;
   padding: 3px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.7);
+  background: var(--surface-1);
 }
 .dn-seg button {
   padding: 5px 14px;
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: #5c3d00;
+  color: var(--brass);
   font: inherit;
   font-size: 0.78rem;
   cursor: pointer;
@@ -686,7 +724,7 @@ details.hq-fresh[open] > summary::after {
   padding: 5px 12px;
   border-radius: 999px;
   border: 1px solid var(--pb-line);
-  background: #fff;
+  background: var(--surface-1);
   color: var(--pb-ink);
   font: inherit;
   font-size: 0.78rem;
@@ -707,7 +745,7 @@ details.hq-fresh[open] > summary::after {
 .retro-btn.q-regret:hover,
 .retro-btn.q-regret.on {
   border-color: var(--alert);
-  background: #f7e3de;
+  background: var(--bad-soft);
   color: var(--alert);
 }
 .retro-note {
@@ -755,7 +793,7 @@ details.hq-fresh[open] > summary::after {
   color: var(--brass);
 }
 .retro-badge.q-regret {
-  background: #f7e3de;
+  background: var(--bad-soft);
   color: var(--alert);
 }
 
@@ -776,24 +814,24 @@ details.hq-fresh[open] > summary::after {
   gap: 7px;
   padding: 9px 15px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: var(--side-bg);
-  color: var(--side-text);
+  border: 1px solid var(--green);
+  background: var(--green);
+  color: #fff;
   font: inherit;
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   cursor: pointer;
-  box-shadow: 0 10px 26px rgba(19, 48, 42, 0.3);
+  box-shadow: 0 10px 26px rgba(31, 45, 37, 0.3);
   transition: transform 0.12s ease, background 0.12s ease;
 }
 .fb-fab svg {
-  color: var(--brass-bright);
+  color: inherit;
 }
 .fb-fab:hover,
 .fb-fab.on {
   transform: translateY(-1px);
-  background: #1a4038;
+  background: var(--accent-deep);
 }
 .fb-pop {
   width: min(340px, calc(100vw - 36px));
@@ -801,7 +839,7 @@ details.hq-fresh[open] > summary::after {
   border-radius: 16px;
   border: 1px solid var(--pb-line);
   background: var(--surface-1);
-  box-shadow: 0 20px 52px rgba(19, 48, 42, 0.26);
+  box-shadow: 0 20px 52px rgba(31, 45, 37, 0.26);
   animation: dn-rise 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .fb-title {
@@ -909,7 +947,7 @@ details.hq-fresh[open] > summary::after {
 }
 .o-later,
 .o-note {
-  --o: #a9b3ad;
+  --o: #8a9a90;
 }
 .dl-bar i,
 .dl-dot {
@@ -1018,7 +1056,7 @@ details.hq-fresh[open] > summary::after {
   background: var(--surface-1);
   color: var(--pb-ink);
   font-weight: 700;
-  box-shadow: 0 1px 3px rgba(27, 36, 32, 0.12);
+  box-shadow: 0 1px 3px rgba(31, 45, 37, 0.12);
 }
 .dl-day {
   margin-top: 14px;

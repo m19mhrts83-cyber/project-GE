@@ -23,7 +23,7 @@
     "test:paper": "npx --yes tsx lib/paperScorecard.selftest.ts && npx --yes tsx lib/paperScorecardKpi.selftest.ts && npx --yes tsx lib/paperSnapshots.selftest.ts",
     "paper:scorecard": "npx --yes tsx scripts/paperScorecard.ts",
     "pretest:assets": "node scripts/gen-private-data.mjs",
-    "test:assets": "node --test tests/asset618.test.mjs",
+    "test:assets": "node --test tests/asset618.test.mjs tests/themeContrast.test.mjs",
     "test:lenders": "npx --yes tsx lib/lenderTimeline.selftest.ts && node --test tests/lenderLoans.test.mjs"
   },
   "dependencies": {

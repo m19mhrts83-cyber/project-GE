@@ -367,7 +367,7 @@ export default async function RealEstatePage({
           style={{
             marginTop: 12,
             height: 10,
-            background: "var(--border, #e0e0e0)",
+            background: "var(--border)",
             borderRadius: 5,
             overflow: "hidden",
           }}
@@ -379,10 +379,10 @@ export default async function RealEstatePage({
               height: "100%",
               background:
                 (planProg.pct ?? 0) >= 100
-                  ? "#2e7d32"
+                  ? "var(--accent)"
                   : (planProg.pct ?? 0) >= 80
-                    ? "#f9a825"
-                    : "#c62828",
+                    ? "var(--brass-bright)"
+                    : "var(--high)",
             }}
           />
         </div>
@@ -545,7 +545,7 @@ export default async function RealEstatePage({
         )}
       </div>
 
-      <div className="card" style={{ borderColor: "var(--accent, #c45c26)" }}>
+      <div className="card" style={{ borderColor: "var(--accent)" }}>
         <header>
           <span className="lvl">目標</span>
           <strong>CF 月50万円</strong>

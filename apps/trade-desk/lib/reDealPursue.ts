@@ -261,9 +261,9 @@ export function getOpsConsultBadge(d: PursueDealFields): OpsConsultBadge {
     return {
       stage,
       label: "運営回答あり",
-      bg: "#d1fae5",
-      border: "#10b981",
-      color: "#065f46",
+      bg: "var(--ok-soft)",
+      border: "var(--ok-line)",
+      color: "var(--ok)",
       submittedAt,
     };
   }
@@ -271,9 +271,9 @@ export function getOpsConsultBadge(d: PursueDealFields): OpsConsultBadge {
     return {
       stage,
       label: "運営相談済・回答待ち",
-      bg: "#fef3c7",
-      border: "#f59e0b",
-      color: "#92400e",
+      bg: "var(--warn-soft)",
+      border: "var(--warn-line)",
+      color: "var(--med)",
       submittedAt,
     };
   }
@@ -281,26 +281,26 @@ export function getOpsConsultBadge(d: PursueDealFields): OpsConsultBadge {
     return {
       stage,
       label: "転記済・未送信",
-      bg: "#e0e7ff",
-      border: "#818cf8",
-      color: "#3730a3",
+      bg: "var(--info-soft)",
+      border: "var(--info-line)",
+      color: "var(--info)",
     };
   }
   if (stage === "draft") {
     return {
       stage,
       label: "下書きあり",
-      bg: "#f1f5f9",
-      border: "#94a3b8",
-      color: "#475569",
+      bg: "var(--card-soft)",
+      border: "var(--line)",
+      color: "var(--muted)",
     };
   }
   return {
     stage: "none",
     label: "運営相談まだ",
-    bg: "#f8fafc",
-    border: "#cbd5e1",
-    color: "#64748b",
+    bg: "var(--card-soft)",
+    border: "var(--line)",
+    color: "var(--muted)",
   };
 }
 
@@ -435,9 +435,9 @@ export function getYieldDisplayInfo(d: PursueDealFields): YieldDisplayInfo {
         typeof yi?.monthly_rent_yen === "number"
           ? `${(yi.monthly_rent_yen / 10000).toFixed(1)}万円/月`
           : undefined,
-      badgeBg: "#ecfdf5",
-      badgeBorder: "#10b981",
-      badgeColor: "#047857",
+      badgeBg: "var(--ok-soft)",
+      badgeBorder: "var(--ok-line)",
+      badgeColor: "var(--ok)",
     };
   }
 
@@ -455,9 +455,9 @@ export function getYieldDisplayInfo(d: PursueDealFields): YieldDisplayInfo {
           : typeof yi.monthly_rent_yen === "number"
           ? `${(yi.monthly_rent_yen / 10000).toFixed(1)}万円/月`
           : undefined,
-      badgeBg: isConfirmed ? "#ecfdf5" : "#f0fdf4",
-      badgeBorder: isConfirmed ? "#10b981" : "#86efac",
-      badgeColor: isConfirmed ? "#047857" : "#15803d",
+      badgeBg: isConfirmed ? "var(--ok-soft)" : "var(--ok-soft)",
+      badgeBorder: isConfirmed ? "var(--ok-line)" : "var(--ok-line)",
+      badgeColor: isConfirmed ? "var(--ok)" : "var(--ok)",
     };
   }
 
@@ -473,9 +473,9 @@ export function getYieldDisplayInfo(d: PursueDealFields): YieldDisplayInfo {
       label: `表面 ${pctMatch[1]}% (机上)`,
       rateStr: `${pctMatch[1]}%`,
       notes: "S3記載机上利回り",
-      badgeBg: "#f0fdf4",
-      badgeBorder: "#86efac",
-      badgeColor: "#15803d",
+      badgeBg: "var(--ok-soft)",
+      badgeBorder: "var(--ok-line)",
+      badgeColor: "var(--ok)",
     };
   }
 
@@ -494,9 +494,9 @@ export function getYieldDisplayInfo(d: PursueDealFields): YieldDisplayInfo {
           rateStr: `${minYield.toFixed(1)}%〜${maxYield.toFixed(1)}%`,
           notes: `需給試算 (家賃${minRent}〜${maxRent}万/月)`,
           monthlyRentStr: `${minRent}〜${maxRent}万円/月`,
-          badgeBg: "#f0fdf4",
-          badgeBorder: "#86efac",
-          badgeColor: "#15803d",
+          badgeBg: "var(--ok-soft)",
+          badgeBorder: "var(--ok-line)",
+          badgeColor: "var(--ok)",
         };
       }
     }
@@ -513,9 +513,9 @@ export function getYieldDisplayInfo(d: PursueDealFields): YieldDisplayInfo {
           rateStr: `${y.toFixed(1)}%`,
           notes: `需給試算 (家賃${rent}万/月)`,
           monthlyRentStr: `${rent}万円/月`,
-          badgeBg: "#f0fdf4",
-          badgeBorder: "#86efac",
-          badgeColor: "#15803d",
+          badgeBg: "var(--ok-soft)",
+          badgeBorder: "var(--ok-line)",
+          badgeColor: "var(--ok)",
         };
       }
     }
@@ -524,9 +524,9 @@ export function getYieldDisplayInfo(d: PursueDealFields): YieldDisplayInfo {
   return {
     type: "none",
     label: "利回り未算定",
-    badgeBg: "#f1f5f9",
-    badgeBorder: "#cbd5e1",
-    badgeColor: "#64748b",
+    badgeBg: "var(--card-soft)",
+    badgeBorder: "var(--line)",
+    badgeColor: "var(--muted)",
   };
 }
 
@@ -604,26 +604,26 @@ export function getLandValueDisplayInfo(d: PursueDealFields): LandValueDisplayIn
   const basisUrl = typeof grok.land_basis_url === "string" ? grok.land_basis_url : undefined;
 
   if (ratioStr || appraisalManStr) {
-    let badgeBg = "#ecfdf5";
-    let badgeBorder = "#10b981";
-    let badgeColor = "#047857";
+    let badgeBg = "var(--ok-soft)";
+    let badgeBorder = "var(--ok-line)";
+    let badgeColor = "var(--ok)";
 
     if (ratioNum != null && ratioNum >= 150) {
-      badgeBg = "#fef3c7";
-      badgeBorder = "#f59e0b";
-      badgeColor = "#b45309";
+      badgeBg = "var(--warn-soft)";
+      badgeBorder = "var(--warn-line)";
+      badgeColor = "var(--med)";
     } else if (ratioNum != null && ratioNum >= 100) {
-      badgeBg = "#ecfdf5";
-      badgeBorder = "#10b981";
-      badgeColor = "#047857";
+      badgeBg = "var(--ok-soft)";
+      badgeBorder = "var(--ok-line)";
+      badgeColor = "var(--ok)";
     } else if (ratioNum != null && ratioNum >= 60) {
-      badgeBg = "#eff6ff";
-      badgeBorder = "#3b82f6";
-      badgeColor = "#1d4ed8";
+      badgeBg = "var(--info-soft)";
+      badgeBorder = "var(--info-line)";
+      badgeColor = "var(--info)";
     } else if (ratioNum != null) {
-      badgeBg = "#f8fafc";
-      badgeBorder = "#cbd5e1";
-      badgeColor = "#475569";
+      badgeBg = "var(--card-soft)";
+      badgeBorder = "var(--line)";
+      badgeColor = "var(--muted)";
     }
 
     const badgeLabel = ratioStr ? `土地値 ${ratioStr}` : `積算 ${appraisalManStr}`;
@@ -652,9 +652,9 @@ export function getLandValueDisplayInfo(d: PursueDealFields): LandValueDisplayIn
     hasData: false,
     ratioStr: "不明",
     badgeLabel: "土地値未算定",
-    badgeBg: "#f1f5f9",
-    badgeBorder: "#cbd5e1",
-    badgeColor: "#64748b",
+    badgeBg: "var(--card-soft)",
+    badgeBorder: "var(--line)",
+    badgeColor: "var(--muted)",
   };
 }
 

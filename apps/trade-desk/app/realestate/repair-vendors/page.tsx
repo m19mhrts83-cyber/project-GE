@@ -40,13 +40,13 @@ function chipStyle(status: string): Record<string, string | number> {
     padding: "2px 8px",
     borderRadius: 4,
     fontSize: 12,
-    border: "1px solid var(--border, #ccc)",
+    border: "1px solid var(--border)",
   };
   if (status === "replied" || status === "ok")
-    return { ...base, background: "#ecfdf5", color: "#065f46" };
-  if (status === "contacted") return { ...base, background: "#eff6ff", color: "#1e40af" };
+    return { ...base, background: "var(--ok-soft)", color: "var(--ok)" };
+  if (status === "contacted") return { ...base, background: "var(--info-soft)", color: "var(--info)" };
   if (status === "fail" || status === "stale")
-    return { ...base, background: "#fff7ed", color: "#9a3412" };
+    return { ...base, background: "var(--warn-soft)", color: "var(--med)" };
   return base;
 }
 
@@ -59,9 +59,9 @@ function recommendBadge(recommend?: string | null, soleScore?: string | null) {
       rank: "A",
       label: "推奨 A (一人親方)",
       stars: "★★★",
-      bg: "#d1fae5",
-      border: "#10b981",
-      color: "#065f46",
+      bg: "var(--ok-soft)",
+      border: "var(--ok-line)",
+      color: "var(--ok)",
     };
   }
   if (r === "B" || s === "mid") {
@@ -69,9 +69,9 @@ function recommendBadge(recommend?: string | null, soleScore?: string | null) {
       rank: "B",
       label: "推奨 B (地域密着)",
       stars: "★★",
-      bg: "#dbeafe",
-      border: "#60a5fa",
-      color: "#1e40af",
+      bg: "var(--info-soft)",
+      border: "var(--info-line)",
+      color: "var(--info)",
     };
   }
   if (r === "C" || s === "low") {
@@ -79,9 +79,9 @@ function recommendBadge(recommend?: string | null, soleScore?: string | null) {
       rank: "C",
       label: "推奨 C (一般/大手)",
       stars: "★",
-      bg: "#f1f5f9",
-      border: "#cbd5e1",
-      color: "#475569",
+      bg: "var(--card-soft)",
+      border: "var(--line)",
+      color: "var(--muted)",
     };
   }
   if (r === "D") {
@@ -89,18 +89,18 @@ function recommendBadge(recommend?: string | null, soleScore?: string | null) {
       rank: "D",
       label: "除外 D",
       stars: "✕",
-      bg: "#fee2e2",
-      border: "#f87171",
-      color: "#991b1b",
+      bg: "var(--bad-soft)",
+      border: "var(--bad-line)",
+      color: "var(--high)",
     };
   }
   return {
     rank: "-",
     label: "未評価",
     stars: "—",
-    bg: "#f8fafc",
-    border: "#e2e8f0",
-    color: "#64748b",
+    bg: "var(--card-soft)",
+    border: "var(--line)",
+    color: "var(--muted)",
   };
 }
 
@@ -291,12 +291,12 @@ export default async function RepairVendorsPage({
           <span
             style={{
               padding: "4px 10px",
-              background: "#d1fae5",
-              color: "#065f46",
+              background: "var(--ok-soft)",
+              color: "var(--ok)",
               borderRadius: 6,
               fontSize: 13,
               fontWeight: 700,
-              border: "1px solid #10b981",
+              border: "1px solid var(--ok-line)",
             }}
           >
             ★★★ 推奨A (一人親方): {rankACount} 件
@@ -304,12 +304,12 @@ export default async function RepairVendorsPage({
           <span
             style={{
               padding: "4px 10px",
-              background: "#dbeafe",
-              color: "#1e40af",
+              background: "var(--info-soft)",
+              color: "var(--info)",
               borderRadius: 6,
               fontSize: 13,
               fontWeight: 600,
-              border: "1px solid #60a5fa",
+              border: "1px solid var(--info-line)",
             }}
           >
             ★★ 推奨B (地域密着): {rankBCount} 件
@@ -317,11 +317,11 @@ export default async function RepairVendorsPage({
           <span
             style={{
               padding: "4px 10px",
-              background: "#ecfdf5",
-              color: "#065f46",
+              background: "var(--ok-soft)",
+              color: "var(--ok)",
               borderRadius: 6,
               fontSize: 13,
-              border: "1px solid #a7f3d0",
+              border: "1px solid var(--ok-line)",
             }}
           >
             📞 すぐ連絡可 (生存OK): {aliveOk} 件
@@ -329,11 +329,11 @@ export default async function RepairVendorsPage({
           <span
             style={{
               padding: "4px 10px",
-              background: "#f8fafc",
-              color: "#475569",
+              background: "var(--card-soft)",
+              color: "var(--muted)",
               borderRadius: 6,
               fontSize: 13,
-              border: "1px solid #e2e8f0",
+              border: "1px solid var(--line)",
             }}
           >
             候補: {(counts.pending || 0) + (counts.discovered || 0)} 件 · 連絡済: {counts.contacted || 0} 件
@@ -399,11 +399,11 @@ export default async function RepairVendorsPage({
                   ? undefined
                   : {
                       padding: "4px 10px",
-                      border: "1px solid var(--border, #ccc)",
+                      border: "1px solid var(--border)",
                       borderRadius: 6,
                       textDecoration: "none",
                       fontSize: 13,
-                      background: "#fff",
+                      background: "var(--card)",
                     }
               }
             >
@@ -427,12 +427,12 @@ export default async function RepairVendorsPage({
             gap: 6,
             marginBottom: 16,
             padding: "8px 12px",
-            background: "#f8fafc",
+            background: "var(--card-soft)",
             borderRadius: 6,
-            border: "1px solid #e2e8f0",
+            border: "1px solid var(--line)",
           }}
         >
-          <span style={{ fontSize: 12, fontWeight: 600, color: "#64748b", marginRight: 4 }}>
+          <span style={{ fontSize: 12, fontWeight: 600, color: "var(--muted)", marginRight: 4 }}>
             職種別:
           </span>
           <Link
@@ -443,11 +443,11 @@ export default async function RepairVendorsPage({
                 ? undefined
                 : {
                     padding: "2px 8px",
-                    border: "1px solid var(--border, #ccc)",
+                    border: "1px solid var(--border)",
                     borderRadius: 4,
                     textDecoration: "none",
                     fontSize: 12,
-                    background: "#fff",
+                    background: "var(--card)",
                   }
             }
           >
@@ -465,11 +465,11 @@ export default async function RepairVendorsPage({
                     ? undefined
                     : {
                         padding: "2px 8px",
-                        border: "1px solid var(--border, #ccc)",
+                        border: "1px solid var(--border)",
                         borderRadius: 4,
                         textDecoration: "none",
                         fontSize: 12,
-                        background: "#fff",
+                        background: "var(--card)",
                       }
                 }
               >
@@ -507,7 +507,7 @@ export default async function RepairVendorsPage({
         </header>
 
         {error ? (
-          <p className="meta" style={{ color: "var(--danger, #b45309)" }}>
+          <p className="meta" style={{ color: "var(--danger)" }}>
             {error.message} — migration 未適用の可能性があります
           </p>
         ) : rows.length === 0 ? (
@@ -518,7 +518,7 @@ export default async function RepairVendorsPage({
           <div style={{ overflowX: "auto", marginTop: 8 }}>
             <table style={{ minWidth: 980, borderCollapse: "collapse", width: "100%" }}>
               <thead>
-                <tr style={{ background: "#f1f5f9", borderBottom: "2px solid #cbd5e1" }}>
+                <tr style={{ background: "var(--card-soft)", borderBottom: "2px solid var(--line)" }}>
                   <th style={{ width: 145, padding: "8px 10px" }}>レーティング評価</th>
                   <th style={{ width: 95, padding: "8px 10px" }}>生存確認</th>
                   <th style={{ width: 85, padding: "8px 10px" }}>状態</th>
@@ -539,8 +539,8 @@ export default async function RepairVendorsPage({
                     <tr
                       key={v.id}
                       style={{
-                        borderBottom: "1px solid #e2e8f0",
-                        background: badge.rank === "A" ? "#fafffd" : "#fff",
+                        borderBottom: "1px solid var(--line)",
+                        background: badge.rank === "A" ? "var(--ok-soft)" : "var(--card)",
                       }}
                     >
                       {/* レーティング評価 */}
@@ -563,7 +563,7 @@ export default async function RepairVendorsPage({
                           <div
                             style={{
                               fontSize: 11,
-                              color: "#64748b",
+                              color: "var(--muted)",
                               marginTop: 4,
                               lineHeight: 1.3,
                             }}
@@ -580,7 +580,7 @@ export default async function RepairVendorsPage({
                           {ALIVE_STATUS_LABEL[alive] || alive}
                         </span>
                         {v.alive_checked_at ? (
-                          <div style={{ fontSize: 10, color: "#64748b", marginTop: 2 }}>
+                          <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 2 }}>
                             {String(v.alive_checked_at).slice(5)}
                           </div>
                         ) : null}
@@ -595,7 +595,7 @@ export default async function RepairVendorsPage({
 
                       {/* 業者名 / 屋号 */}
                       <td style={{ verticalAlign: "top", padding: "10px 8px" }}>
-                        <div style={{ fontWeight: 600, color: "#1e293b" }}>
+                        <div style={{ fontWeight: 600, color: "var(--ink)" }}>
                           {v.name}
                         </div>
                         <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
@@ -606,7 +606,7 @@ export default async function RepairVendorsPage({
                               rel="noopener noreferrer"
                               style={{
                                 fontSize: 11,
-                                color: "#2563eb",
+                                color: "var(--accent)",
                                 textDecoration: "underline",
                               }}
                             >
@@ -620,7 +620,7 @@ export default async function RepairVendorsPage({
                               rel="noopener noreferrer"
                               style={{
                                 fontSize: 11,
-                                color: "#4f46e5",
+                                color: "var(--accent)",
                                 textDecoration: "underline",
                               }}
                             >
@@ -632,11 +632,11 @@ export default async function RepairVendorsPage({
 
                       {/* 職種 */}
                       <td style={{ verticalAlign: "top", padding: "10px 8px" }}>
-                        <div style={{ fontWeight: 600, color: "#334155" }}>
+                        <div style={{ fontWeight: 600, color: "var(--ink)" }}>
                           {tradeName}
                         </div>
                         {tradeName !== v.trade && v.trade ? (
-                          <div style={{ fontSize: 11, color: "#94a3b8" }}>
+                          <div style={{ fontSize: 11, color: "var(--muted)" }}>
                             {v.trade}
                           </div>
                         ) : null}
@@ -644,9 +644,9 @@ export default async function RepairVendorsPage({
 
                       {/* エリア */}
                       <td style={{ verticalAlign: "top", padding: "10px 8px" }}>
-                        <div style={{ color: "#334155" }}>{v.area || "—"}</div>
+                        <div style={{ color: "var(--ink)" }}>{v.area || "—"}</div>
                         {v.city && v.city !== v.area ? (
-                          <div style={{ fontSize: 11, color: "#94a3b8" }}>
+                          <div style={{ fontSize: 11, color: "var(--muted)" }}>
                             {v.city}
                           </div>
                         ) : null}
@@ -659,7 +659,7 @@ export default async function RepairVendorsPage({
                             href={`tel:${v.phone.replace(/[^0-9]/g, "")}`}
                             style={{
                               fontWeight: 600,
-                              color: "#0369a1",
+                              color: "var(--info)",
                               textDecoration: "none",
                               fontSize: 13,
                             }}
@@ -667,10 +667,10 @@ export default async function RepairVendorsPage({
                             📞 {v.phone}
                           </a>
                         ) : (
-                          <span style={{ color: "#94a3b8" }}>—</span>
+                          <span style={{ color: "var(--muted)" }}>—</span>
                         )}
                         {v.contact_email ? (
-                          <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
+                          <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
                             ✉️ {v.contact_email}
                           </div>
                         ) : null}
@@ -678,15 +678,15 @@ export default async function RepairVendorsPage({
 
                       {/* 備考・評価メモ */}
                       <td style={{ verticalAlign: "top", padding: "10px 8px" }}>
-                        <div style={{ fontSize: 12, color: "#334155", lineHeight: 1.4 }}>
+                        <div style={{ fontSize: 12, color: "var(--ink)", lineHeight: 1.4 }}>
                           {v.notes || v.alive_note || "—"}
                         </div>
                         {v.rating_evidence ? (
                           <div
                             style={{
                               fontSize: 11,
-                              color: "#065f46",
-                              background: "#ecfdf5",
+                              color: "var(--ok)",
+                              background: "var(--ok-soft)",
                               padding: "2px 6px",
                               borderRadius: 4,
                               marginTop: 4,
@@ -696,7 +696,7 @@ export default async function RepairVendorsPage({
                           </div>
                         ) : null}
                         {v.source ? (
-                          <div style={{ fontSize: 10, color: "#94a3b8", marginTop: 3 }}>
+                          <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 3 }}>
                             出典: {v.source}
                           </div>
                         ) : null}
