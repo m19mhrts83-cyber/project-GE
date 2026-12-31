@@ -58,6 +58,7 @@ SIGNATURES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg
 BRIEF = "id,item,requested_by,channel,title,version,state,created_at,expires_at,pressed_at"
 WAKE = BRIEF + ",thread_url,result_note,trial:mail->trial"
 STUCK_MIN = 10  # メールが sending のままこれだけたったら、途中で落ちたとみなす
+SEND_WITHIN = 30  # 最後の確かめから、送る要求を出すまでの秒数の上限
 STUCK_NOTE = "途中で止まりました。送れたか確かめられていません"
 
 
@@ -169,6 +170,8 @@ class Store:
                 msg = str(json.loads(e.read().decode("utf-8")).get("message") or "")[:200]
             except (ValueError, OSError, AttributeError):
                 msg = ""
+            if "may still be running" in msg:
+                raise SendApprovalError("まだ戻せません。送る処理が残っているかもしれないので、見回りが unknown にしてから30分待ってください") from None
             raise SendApprovalError(f"Supabase が断りました（{e.code}）{msg}") from None
         except (urllib.error.URLError, OSError) as e:
             raise SendApprovalError(f"Supabase に届きませんでした（{type(e).__name__}）") from None
@@ -505,13 +508,17 @@ def send(store: Any, aid: str, by: str, box_of: sam.Boxes, *, trial_stop: str = 
         if trial_stop == "before":
             raise TrialStop("送る直前で止めました")
         gid, why = "", ""
-        # Mac が眠っていた間などに、見回りが unknown にしていたら送らない
+        # Mac が眠っていた間などに、見回りが unknown にしていたら送らない。
+        # この確かめの後で眠った時のため、確かめ始めてから SEND_WITHIN 秒を過ぎたら送る所で止まる
+        start = time.time()
         now = store.get(aid)
         if (now["state"], now["claimed_by"]) != ("sending", mark):
             raise SendApprovalError(f"送る直前に状態が変わっていたため、送っていません（今の状態: {now['state']}）")
         asked = True
         try:
-            gid = str(box.send(raw, mail["thread_id"])["id"])
+            gid = str(box.send(raw, mail["thread_id"], start + SEND_WITHIN)["id"])
+        except sam.SendLate as e:
+            return finish(store, aid, "unknown", str(e), None, mark)
         except (sam.SendRejected, sam.MailUnreadable) as e:
             return finish(store, aid, "failed", f"送っていません：{e}", None, mark)
         except sam.SendUncertain as e:
@@ -694,6 +701,8 @@ def main(argv: list[str] | None = None, *, store: Any = None, box_of: sam.Boxes 
             r["images"] = len(r.get("images") or [])
             out(r)
         elif a.cmd == "finish" and DIRECT_RE.match(a.id):
+            if a.already_replied:
+                raise SendApprovalError("直接の送信（sd-）に --already-replied は使えません。何も変えていません（不明のままなら、どの道からも送れません）")
             if a.result != "failed":
                 raise SendApprovalError("直接の送信（sd-）は、verify で決めるか、送信済みに無いと人が確かめた時だけ --result failed にします")
             store.resolve_right(a.id, "released", None, a.note)

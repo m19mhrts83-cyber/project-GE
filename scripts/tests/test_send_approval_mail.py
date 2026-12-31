@@ -23,6 +23,7 @@ import send_approval_mail as sam  # noqa: E402
 ENV = {"SEND_APPROVAL_ACTION_TOKEN": "sa-key", "MAIL_ACTION_TOKEN": "ma-key"}
 ADDR = {"estate": "estate@example.com", "admin": "admin@example.com", "m19m": "me@example.com"}
 ORIGINAL = "<original@example.com>"
+NEVER = float("inf")
 NOW_MS = 1_900_000_000_000  # 案件の最初の版（2026-12-31）より後
 
 
@@ -71,7 +72,9 @@ class FakeBox(sam.Mailbox):
         m = self.messages[gid]
         return {"id": gid, "threadId": m["threadId"], "internalDate": str(m["at"])}, m["raw"]
 
-    def send(self, raw, thread_id):
+    def send(self, raw, thread_id, before):
+        if sam.time.time() > before:
+            raise sam.SendLate("時間がたっていたため、送っていません")
         self.sends += 1
         if self.fail:
             raise self.fail
@@ -341,6 +344,30 @@ class SendTest(Case):
             self.send(aid)
         self.assertEqual(self.boxes["estate"].sends, 1)
 
+    def test_sleep_after_the_last_check_does_not_send(self):
+        for swept in (False, True):  # 眠っている間に、見回りが unknown にしていない時・していた時
+            with self.subTest(swept):
+                self.setUp()
+                aid = self.pressed()
+                real_get, real_time, slept, reads = self.store.get, sam.time.time, [], []
+
+                def get(a, cols="*"):
+                    r = real_get(a, cols)
+                    if r["state"] == "sending":
+                        reads.append(1)
+                    if len(reads) == 2 and not slept:  # 1回目は受け取った時。2回目（最後の確かめ）を読んだ直後に、2時間眠る
+                        slept.append(7200)
+                        if swept:
+                            self.store.rows[aid].update(state="unknown", result_note=sa.STUCK_NOTE)
+                    return r
+                with patch.object(self.store, "get", get), patch.object(sam.time, "time", lambda: real_time() + sum(slept)):
+                    if swept:
+                        with self.assertRaises(sa.SendApprovalError):
+                            self.send(aid)
+                    else:
+                        self.assertIn("送っていません", self.send(aid)["result_note"])
+                self.assertEqual((slept, self.store.rows[aid]["state"], self.boxes["estate"].sends), ([7200], "unknown", 0))
+
     def test_not_pressed_or_old_version_does_not_send(self):
         a = self.create()
         self.create(body="直した")
@@ -395,7 +422,9 @@ class SendTest(Case):
         sent = {"labels": ("SENT",)}
         found = {
             "件名も宛先も違う": ("sent", {"Subject": "全く別の件名", "To": "someone@example.net", "In-Reply-To": ORIGINAL}, {}),
-            "References だけ": ("sent", {"Subject": "別", "To": "someone@example.net", "References": f"<a@example.com> {ORIGINAL}"}, {}),
+            "In-Reply-To が2つ": ("maybe", {"In-Reply-To": f"{ORIGINAL} <b@example.com>"}, {}),
+            "References だけ・元が末尾": ("maybe", {"Subject": "別", "To": "someone@example.net", "References": f"<a@example.com> {ORIGINAL}"}, {}),
+            "References だけ・元の後に別のメール": ("maybe", {"Subject": "別", "To": "someone@example.net", "References": f"{ORIGINAL} <b@example.com>"}, {}),
             "見出しなし・同じスレッド": ("maybe", {"Subject": "別", "To": "someone@example.net"}, {"thread": "t1"}),
             "見出しなし・相手は Cc": ("maybe", {"Subject": "RE:  試しの件", "To": "x@example.net", "Cc": "Partner <partner@example.net>"}, {"thread": "t9"}),
         }
@@ -451,13 +480,13 @@ class SendTest(Case):
         box, real = self.boxes["estate"], self.boxes["estate"].send
         seen = []
 
-        def during(raw, thread):
+        def during(raw, thread, before):
             for result in ("failed", "unknown", "sent"):
                 rc, _, e = self.run_cli("finish", aid, "--result", result)
                 seen.append((rc, self.store.rows[aid]["state"]))
             with self.assertRaises(sa.SendApprovalError):  # CLI の検査を抜けても DB が断る
                 sa.finish(self.store, aid, "failed", "")
-            return real(raw, thread)
+            return real(raw, thread, before)
         with patch.object(box, "send", during):
             self.assertEqual(self.send(aid)["state"], "sent")
         self.assertEqual(seen, [(2, "sending")] * 3)
@@ -508,6 +537,10 @@ class SendTest(Case):
         rc, o, _ = self.run_cli("verify", h)
         self.assertEqual((rc, o[0]["gmail_message_id"], self.store.rights[h]["state"]), (0, "y", "sent"))
         self.store.rights[h]["state"] = "unknown"
+        for result in ("failed", "sent"):
+            rc, _, e = self.run_cli("finish", h, "--result", result, "--already-replied")
+            self.assertEqual((rc, self.store.rights[h]["state"]), (2, "unknown"))
+            self.assertIn("--already-replied", e)
         self.assertEqual(self.run_cli("finish", h, "--result", "failed", "--note", "無い")[0], 0)
         self.assertEqual((self.store.rights[h]["state"], self.boxes["estate"].sends), ("released", 0))
 
@@ -551,7 +584,7 @@ class SendTest(Case):
         box = self.boxes["estate"]
         same = {**self.store.rows[aid], "id": "sa-ffffffffffffffff"}  # 中身は全部同じで、別の回に送った物
 
-        def lost(raw, thread):  # 送る前の確かめの後に、同じ文のメールが別に出た
+        def lost(raw, thread, before):  # 送る前の確かめの後に、同じ文のメールが別に出た
             box.sends += 1
             for gid, mark in (("x", {}), ("y", {sam.MARK: same["id"]})):
                 box.put(gid, {"To": "partner@example.net", "Subject": "Re: 試しの件", "In-Reply-To": ORIGINAL, **mark}, labels=("SENT",), at=int(sam.time.time() * 1000), raw=sam.build_mime(same, []))
@@ -649,6 +682,12 @@ class GmailTest(unittest.TestCase):
                     with self.assertRaises(sam.MailUnreadable):
                         self.box(pages(*sizes)).search("in:sent")
 
+    def test_late_request_is_not_made(self):
+        def no(req, timeout=0):
+            raise AssertionError("送る要求を出した")
+        with self.assertRaises(sam.SendLate):
+            self.box(no).send(b"x", None, sam.time.time() - 1)
+
     def test_errors_after_the_request_are_split(self):
         def http(code):
             def f(req, timeout=0):
@@ -659,11 +698,11 @@ class GmailTest(unittest.TestCase):
             raise TimeoutError()
         for code, kind in ((400, sam.SendRejected), (403, sam.SendRejected), (429, sam.SendRejected), (408, sam.SendUncertain), (500, sam.SendUncertain), (503, sam.SendUncertain)):
             with self.subTest(code), self.assertRaises(kind):
-                self.box(http(code)).send(b"x", None)
+                self.box(http(code)).send(b"x", None, NEVER)
         with self.assertRaises(sam.SendUncertain):
-            self.box(cut).send(b"x", None)
+            self.box(cut).send(b"x", None, NEVER)
         with self.assertRaises(sam.SendUncertain):
-            self.box(lambda req, timeout=0: io.BytesIO(b"{}")).send(b"x", None)
+            self.box(lambda req, timeout=0: io.BytesIO(b"{}")).send(b"x", None, NEVER)
 
     def test_send_puts_raw_and_thread(self):
         seen = {}
@@ -671,11 +710,19 @@ class GmailTest(unittest.TestCase):
         def ok(req, timeout=0):
             seen.update(json.loads(req.data))
             return io.BytesIO(b'{"id":"a","threadId":"t"}')
-        self.assertEqual(self.box(ok).send(b"x\xff", "t")["id"], "a")
+        self.assertEqual(self.box(ok).send(b"x\xff", "t", NEVER)["id"], "a")
         self.assertEqual((base64.urlsafe_b64decode(seen["raw"]), seen["threadId"]), (b"x\xff", "t"))
 
 
 class DeskTest(unittest.TestCase):
+    def test_db_asks_to_wait(self):
+        def refuse(req, timeout=0):
+            raise urllib.error.HTTPError("u", 400, "x", {}, io.BytesIO(b'{"message":"send_rights: the sender may still be running (wait 30 minutes)"}'))
+        store = sa.Store({"JARVIS_SUPABASE_URL": "https://x.example", "JARVIS_SUPABASE_SERVICE_ROLE_KEY": "k"}, opener=refuse)
+        with self.assertRaises(sa.SendApprovalError) as c:
+            store.resolve_right("sd-0123456789abcdef", "released", None, "")
+        self.assertIn("30分", str(c.exception))
+
     def test_close_desk_reports_only_what_was_confirmed(self):
         row = {"id": "sa-0123456789abcdef", "mail": {"triage_id": "triage-1"}}
         with patch.dict(sa.os.environ, ENV):

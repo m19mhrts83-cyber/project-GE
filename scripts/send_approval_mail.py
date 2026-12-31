@@ -54,6 +54,10 @@ class SendRejected(Exception):
     """Gmail が送信を断った（届いていない）。"""
 
 
+class SendLate(Exception):
+    """最後の確かめから時間がたちすぎた。送る要求は出していない。"""
+
+
 class SendUncertain(Exception):
     """送る要求は出したが、送れたか分からない。"""
 
@@ -183,11 +187,14 @@ class Mailbox:
         m = self.get(f"messages/{urllib.parse.quote(gmail_id, safe='')}", format="raw")
         return m, base64.urlsafe_b64decode(m["raw"] + "=" * (-len(m["raw"]) % 4))
 
-    def send(self, raw: bytes, thread_id: str | None) -> dict[str, Any]:
+    def send(self, raw: bytes, thread_id: str | None, before: float) -> dict[str, Any]:
+        """before（壁の時計）を過ぎていたら送らない。最後の確かめの後で Mac が眠っていた時のため。"""
         body: dict[str, Any] = {"raw": base64.urlsafe_b64encode(raw).decode()}
         if thread_id:
             body["threadId"] = thread_id
         self.g._auth()  # ここで落ちるのは、送る要求を出す前
+        if time.time() > before:
+            raise SendLate("最後の確かめから時間がたっていたため、送っていません")
         try:
             sent = json.loads(self.g.call(GMAIL + "messages/send", body, timeout=120))
         except urllib.error.HTTPError as e:
@@ -401,7 +408,7 @@ def read_back(box: Mailbox, row: Mapping[str, Any], gmail_id: str) -> tuple[dict
 def sent_elsewhere(row: Mapping[str, Any], since: datetime, box_of: Boxes) -> dict[str, Any] | None:
     """この案件の最初の版より後に、別の経路で出た返信。無ければ None。
 
-    elsewhere が sent なら、返信先の見出しが元のメールを指す確かな物。maybe は、件名と相手かスレッドだけの推定。
+    elsewhere が sent なら、返信先の見出しが元のメールを指す確かな物。maybe は、References・スレッド・件名と相手からの推定。
 
     3つの箱の、その間の送信済みを全部見る。全部は見られない時は MailUnreadable（送らない）。
     """
@@ -419,14 +426,16 @@ def sent_elsewhere(row: Mapping[str, Any], since: datetime, box_of: Boxes) -> di
             h = x["h"]
             if "SENT" not in x["labels"] or x["at"] < start * 1000 or (irt and h.get("message-id", "").strip() == irt):
                 continue
-            answers = re.findall(r"<[^<>\s]+>", h.get("in-reply-to") or h.get("references") or "")
-            if irt and irt in answers:
+            answers = h.get("in-reply-to", "").split()
+            if irt and answers == [irt]:
                 return {"elsewhere": "sent", "account": account, "other_gmail_message_id": gid}  # 件名や宛先を変えていても、同じメールへの返信
-            if h.get("in-reply-to", "").strip():
+            if answers and irt not in answers:
                 continue  # 別のメールへの返信
-            # 返信先の見出しが無い物（デスクの直接の送信など）は、スレッドか、件名と相手で見る
+            # 返信先の見出しが無い物（デスクの直接の送信など）は、スレッドか、件名と相手で見る。
+            # References は前のメールも全部含む。そこに元のメールがあっても、別のメールへの返信かもしれない
+            listed = irt and irt in re.findall(r"<[^<>\s]+>", h.get("references", ""))
             same = " ".join(h.get("subject", "").split()).lower() == subject and people & set(addresses([h.get("to", ""), h.get("cc", "")]))
-            if x["threadId"] in threads or same:
+            if answers or listed or x["threadId"] in threads or same:
                 maybe = maybe or {"elsewhere": "maybe", "account": account, "other_gmail_message_id": gid}
     return maybe
 

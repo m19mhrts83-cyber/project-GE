@@ -53,7 +53,8 @@ before(async () => {
   await db.exec(mig('20270102_send_approvals.sql'));
   await db.exec(mig('20270110_send_approvals_versions.sql'));
   await db.exec(mig('20270111_send_rights.sql'));
-  for (let i = 0; i < 2; i++) await db.exec(mig('20270112_send_right_release.sql'));
+  await db.exec(mig('20270112_send_right_release.sql'));
+  for (let i = 0; i < 2; i++) await db.exec(mig('20270113_send_right_wait.sql'));
 });
 
 test('直接の道: 1回だけ取れる。別の行（同じ元メール）からも、送った後も取れない', async () => {
@@ -169,6 +170,50 @@ test('落ちた処理: 9分たてば、見回りが unknown にできる（faile
   assert.equal((await right(key)).state, 'sent');
 });
 
+const later = (key) => db.query(`update public.send_rights set finished_at = now() - interval '31 minutes' where case_key = $1`, [key]);
+
+test('見回りが unknown にした物は、30分たつまで手で戻せない（承認の道）。送信済みを見つけて sent にするのは、いつでもできる', async () => {
+  const stuck = async () => {
+    const key = newKey();
+    const v = await version(key);
+    await press(v);
+    await svc(`update public.send_approvals set state = 'sending', claimed_by = 'w#1', claimed_at = now() - interval '5 hours' where id = $1`, [v]);
+    await byHand(v, 'unknown');
+    return [key, v];
+  };
+  const [key, v] = await stuck();
+  assert.equal((await right(key)).sender_done, false);
+  await assert.rejects(byHand(v, 'failed'), /may still be running/, '5時間前に取った物でも、unknown になってから数える');
+  await assert.rejects(byHand(v, 'failed', { elsewhere: 'sent' }), /may still be running/);
+  assert.deepEqual([(await row(v)).state, (await right(key)).state, (await take(key)).ok], ['unknown', 'unknown', false]);
+  await later(key);
+  await byHand(v, 'failed');
+  assert.equal((await right(key)).state, 'released');
+  // 古い処理が起きて、自分で「送っていない」と決めた時は待たない
+  const [k2, w] = await stuck();
+  assert.equal(await done(w, 'failed', null, 'w#1'), true);
+  assert.equal((await right(k2)).state, 'released');
+  const [k3, x] = await stuck();
+  await byHand(x, 'sent', EV);
+  assert.equal((await right(k3)).state, 'sent');
+});
+
+test('見回りが unknown にした直接の送信も、30分たつまで手で戻せない', async () => {
+  const resolve = async (h, s, ev = null) => (await svc('select public.send_right_resolve($1, $2, $3, null) r', [h, s, ev && JSON.stringify(ev)]))[0].r;
+  const key = newKey();
+  const a = await take(key);
+  await db.query(`update public.send_rights set taken_at = now() - interval '5 hours' where case_key = $1`, [key]);
+  await svc('select public.send_right_stop_stuck()');
+  await assert.rejects(resolve(a.holder, 'released'), /may still be running/);
+  assert.equal((await right(key)).state, 'unknown');
+  await later(key);
+  assert.equal(await resolve(a.holder, 'released'), true);
+  // 次に取った人が自分で unknown にした物は待たない
+  const b = await take(key);
+  await finish(b.holder, 'unknown');
+  assert.equal(await resolve(b.holder, 'released'), true);
+});
+
 test('ほかの経路でもう返信が出ていた時: この版は failed でも、案件は送信済みとして止まる', async () => {
   const key = newKey();
   const v = await version(key);
@@ -240,9 +285,17 @@ test('案件の鍵が無い前の形の依頼は、今までどおり押して�
 
 test('戻す SQL: 承認の道は前と同じに動き、記録は残る', async () => {
   await db.exec('begin');
-  for (const f of ['20270112_send_right_release_revert.sql', '20270111_send_rights_revert.sql']) {
-    await db.exec(readFileSync(new URL(`../supabase/rollback/${f}`, import.meta.url), 'utf8').replace(/^(begin|commit);$/gm, ''));
-  }
+  const run = async (dir, f) => db.exec(readFileSync(new URL(`../supabase/${dir}/${f}`, import.meta.url), 'utf8').replace(/^(begin|commit);$/gm, ''));
+  await run('migrations', '20270111_send_rights.sql');
+  await run('migrations', '20270112_send_right_release.sql');
+  await run('rollback', '20270113_send_right_wait_revert.sql');
+  const w = await version(newKey());
+  await press(w);
+  await move(w, 'sending');
+  await move(w, 'unknown');
+  await byHand(w, 'failed');
+  await run('rollback', '20270112_send_right_release_revert.sql');
+  await run('rollback', '20270111_send_rights_revert.sql');
   const v = await version(newKey());
   await press(v);
   await byHand(v, 'sending');
