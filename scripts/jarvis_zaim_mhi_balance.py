@@ -109,11 +109,14 @@ def _is_account_name(name: str) -> bool:
     return True
 
 
-def parse_accounts_from_text(text: str, *, all_balances: bool = False) -> list[dict[str, Any]]:
+def parse_accounts_from_text(
+    text: str, *, all_balances: bool = False, mark_duplicates: bool = False
+) -> list[dict[str, Any]]:
     """画面テキストから「口座名 → 残高」を拾う。
 
     既定は 1,000 円以上だけ（評価額の取得で雑音を避ける）。
     all_balances=True は、口座名の次の行が金額だけの行なら、マイナス・0・少額も残高として拾う。
+    mark_duplicates=True は、同じ名前の行が2件以上ある口座に row_count（行の件数）を付ける（既定は付けない＝従来の形）。
     """
     rows: list[dict[str, Any]] = []
     lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
@@ -138,10 +141,18 @@ def parse_accounts_from_text(text: str, *, all_balances: bool = False) -> list[d
             rows.append({"name": name, "value_jpy": yen})
         i += 1
     best: dict[str, dict[str, Any]] = {}
+    seen: dict[str, int] = {}
     for r in rows:
+        seen[r["name"]] = seen.get(r["name"], 0) + 1
         prev = best.get(r["name"])
         if not prev or r["value_jpy"] > prev["value_jpy"]:
             best[r["name"]] = r
+    # mark_duplicates の時だけ、同じ名前の行が同じ画面に2件以上ある口座に row_count を付ける（切り詰められた名前が重なった口座の見分け用。
+    # 残高は従来どおり大きい方を残す。使う側が「どちらか分からない」と扱えるように件数だけ渡す）
+    if mark_duplicates:
+        for name, n in seen.items():
+            if n > 1:
+                best[name]["row_count"] = n
     return list(best.values())
 
 

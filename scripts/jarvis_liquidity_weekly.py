@@ -219,6 +219,9 @@ def match_balances(
       2. 照合語を含む口座がちょうど1つ → その口座。
       3. 照合語を含む口座が複数 → 選ばず「未確定」。unresolved に理由を積む。
       4. すでに別の行が使った口座に当たる行 → 同じく未確定（同じ口座を二重に数えない）。
+      5. 照合語を含む口座が画面に1つも無い → 未確定（reason=no_match・候補0件）。
+      6. 当たった口座の名前が同じ画面に2件以上ある（切り詰められた名前が重なった）→ どの行か分からないので未確定
+         （reason=duplicate_name・候補は行の件数）。名前が重なった行は、残高の大きい方を取らない。
     未確定の行は残高を書かない。照合語を一意な語に直すまで「未取得」のまま見える。
     unresolved には口座IDと件数だけを積む（口座名は出力に残さない）。
     """
@@ -235,6 +238,8 @@ def match_balances(
         if exact:
             found = exact[:1]
         if not found:
+            if unresolved is not None:
+                unresolved.append({"account_id": liq["id"], "reason": "no_match", "candidate_count": 0})
             continue
         if len(found) > 1:
             if unresolved is not None:
@@ -247,6 +252,16 @@ def match_balances(
                 )
             continue
         best = found[0]
+        if int(best.get("row_count") or 1) > 1:
+            if unresolved is not None:
+                unresolved.append(
+                    {
+                        "account_id": liq["id"],
+                        "reason": "duplicate_name",
+                        "candidate_count": int(best["row_count"]),
+                    }
+                )
+            continue
         owner = used_zaim.get(best["name"])
         if owner is not None:
             if unresolved is not None:
@@ -363,10 +378,14 @@ def parse_accounts(pages: list[str]) -> list[dict[str, Any]]:
     merged: dict[str, dict[str, Any]] = {}
     for t in pages:
         # 残高の記録なので、マイナスや少額の口座も落とさない（落とすと「未取得」になる）
-        for acc in zaim_acc.parse_accounts_from_text(t, all_balances=True):
+        for acc in zaim_acc.parse_accounts_from_text(t, all_balances=True, mark_duplicates=True):
             prev = merged.get(acc["name"])
+            # 同じ画面に同じ名前の行が2件以上あった印（row_count）は、頁をまたいでも落とさない
+            rows_n = max(acc.get("row_count", 1), (prev or {}).get("row_count", 1))
             if not prev or acc["value_jpy"] > prev["value_jpy"]:
                 merged[acc["name"]] = acc
+            if rows_n > 1:
+                merged[acc["name"]]["row_count"] = rows_n
     return list(merged.values())
 
 
@@ -672,9 +691,14 @@ def main(argv: list[str] | None = None) -> int:
     unresolved: list[dict[str, Any]] = []
     hits = match_balances(zaim_accounts, liq_rows, unresolved)
     for u in unresolved:
+        hint = (
+            "照合語に当たる口座が画面に無い — zaim_match を画面の表示に合わせる（カード等で残高を取らない口座なら不要）"
+            if u["reason"] == "no_match"
+            else "liquidity_accounts.zaim_match を一意な語に直す"
+        )
         print(
-            f"# WARN liquidity: 照合が曖昧で未確定 id={u['account_id']} ({u['reason']}) "
-            f"候補{u['candidate_count']}件 — liquidity_accounts.zaim_match を一意な語に直す",
+            f"# WARN liquidity: 照合が未確定 id={u['account_id']} ({u['reason']}) "
+            f"候補{u['candidate_count']}件 — {hint}",
             file=sys.stderr,
         )
     # カードは残高0でもヒットしなければスキップ（支出は cashflow 側）
