@@ -1,21 +1,23 @@
-/** Lifeplan UI triggers (not the daily HQ focus). */
+/** Lifeplan UI triggers (not the daily HQ focus). 年・月は日本時間で決める（サーバーは UTC）。 */
+
+import { tokyoYmd } from "./reFinanceYtd";
 
 export type LifeplanMode = "annual" | "re_purchase" | "default";
 
 /** After Dec closes: Jan–Feb window to run annual actuals → budget → LP update. */
 export function isAnnualLifeplanWindow(now = new Date()): boolean {
-  const m = now.getMonth() + 1;
+  const m = tokyoYmd(now).month;
   return m === 1 || m === 2;
 }
 
 /** Fiscal year whose actuals just closed (for Jan 2026 → 2025). */
 export function closedActualsFiscalYear(now = new Date()): number {
-  return now.getFullYear() - 1;
+  return tokyoYmd(now).year - 1;
 }
 
 /** Budget / forward plan year to update (for Jan 2026 → 2026). */
 export function forwardPlanYear(now = new Date()): number {
-  return now.getFullYear();
+  return tokyoYmd(now).year;
 }
 
 export function annualNoticeCopy(now = new Date()): {

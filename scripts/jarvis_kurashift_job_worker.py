@@ -244,7 +244,12 @@ def command_for(job_type: str, payload: dict[str, Any]) -> list[str]:
             "push_zaim",
             "--year",
             year,
-            *(["--confirm-apply"] if payload.get("confirm_apply") else []),
+            # 試し（dry_run）を優先し、その時は本番反映の印を渡さない
+            *(
+                ["--dry-run"]
+                if payload.get("dry_run")
+                else ["--confirm-apply"] if payload.get("confirm_apply") else []
+            ),
         ],
         "lifeplan_snapshot": [
             py,

@@ -64,6 +64,14 @@ from typing import Any, Mapping
 import yaml
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "scripts"))
+from jarvis_kurashift_abg import (  # noqa: E402
+    classify_abg,
+    is_total_row,
+    split_mark,
+    summary_marks,
+)
+
 DEFAULT_PLAYBOOK = REPO / "config" / "trade_theme_playbook.yaml"
 STATE = REPO / ".jarvis_state" / "kurashift_lifeplan"
 ZAIM_SYNC_DIR = (
@@ -197,60 +205,15 @@ def parse_yen(raw: str) -> int:
         return 0
 
 
-def classify_abg(category: str) -> str:
-    """α貯蓄投資 / β生活 / γ自己・教育 / δ不動産 / other。"""
-    c = (category or "").strip()
-    cl = c.lower()
-    # 明示プレフィックス（明細CSV）
-    if c.startswith("α") or c.startswith("α.") or "α." in c[:4]:
-        return "alpha"
-    if c.startswith("β") or c.startswith("β.") or "β." in c[:4]:
-        return "beta"
-    if c.startswith("γ") or c.startswith("γ.") or "γ." in c[:4]:
-        return "gamma"
-    if c.startswith("δ") or "19" in c[:4] or c.startswith("19"):
-        return "delta_re"
-    # サマリー行
-    if re.match(r"^0\.", c):
-        return "income"
-    if c.startswith("19") or "不動産" in c or "賃貸" in c or "不労所得" in c:
-        return "delta_re"
-    if c.startswith("B.") or "投資" in c:
-        return "alpha"
-    if any(
-        x in c
-        for x in (
-            "6.2",
-            "自己投資",
-            "10.2",
-            "こども教育",
-            "こども学費",
-            "21F",
-            "AIリスキリング",
-            "10.3",
-            "学資",
-        )
-    ):
-        return "gamma"
-    if c.startswith("A.") or "会社費用" in c:
-        return "other"
-    if c.startswith("G.") or c.startswith("H.") or "借換" in c or "株売却" in c:
-        return "other"
-    # 生活費系
-    if re.match(r"^(\d|1[0-7]|20)", c) or any(
-        x in c for x in ("住まい", "食費", "水道", "通信", "医療", "交通", "保険", "帰省")
-    ):
-        return "beta"
-    return "other"
-
-
-def load_summary_csv(path: Path) -> list[dict[str, Any]]:
+def load_summary_csv(path: Path, year: int) -> list[dict[str, Any]]:
+    """費目ごとの収入・支出。区分は明細の印（無い時だけ費目名からの推測）。"""
+    marks, _source = summary_marks(path, year)
     rows: list[dict[str, Any]] = []
     with path.open(encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         for r in reader:
-            cat = (r.get("カテゴリ") or r.get("category") or "").strip()
-            if not cat or cat == "合計" or cat.startswith("合計"):
+            mark, cat = split_mark(r.get("カテゴリ") or r.get("category"))
+            if not cat or is_total_row(cat):
                 continue
             income = parse_yen(r.get("収入（円）") or r.get("収入") or "0")
             expense = parse_yen(r.get("支出（円）") or r.get("支出") or "0")
@@ -259,7 +222,7 @@ def load_summary_csv(path: Path) -> list[dict[str, Any]]:
                     "category": cat,
                     "income": income,
                     "expense": expense,
-                    "bucket": classify_abg(cat),
+                    "bucket": classify_abg(cat, mark or marks.get(cat)),
                 }
             )
     return rows
@@ -313,7 +276,13 @@ def aggregate_abg(rows: list[dict[str, Any]]) -> dict[str, Any]:
     targets = abg_targets()
 
     # 19不動産・教育の内訳
-    re19_rows = [r for r in by_cat if r["bucket"] == "delta_re" or str(r["category"]).startswith("19")]
+    # δ の印は AI の事業（21F）にも付くので、不動産は費目名で選ぶ
+    re19_rows = [
+        r
+        for r in by_cat
+        if str(r["category"]).startswith("19")
+        or any(x in str(r["category"]) for x in ("不動産", "賃貸", "不労所得"))
+    ]
     edu_rows = [
         r
         for r in by_cat
@@ -401,7 +370,7 @@ def step_ingest_actuals(year: int, dry_run: bool) -> dict:
     agg: dict[str, Any] | None = None
 
     if summary:
-        rows = load_summary_csv(summary)
+        rows = load_summary_csv(summary, year)
         agg = aggregate_abg(rows)
         source = str(summary)
     elif raw:

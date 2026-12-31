@@ -80,40 +80,42 @@ export function sectionFor(categoryKey: string | null, category: string): Budget
   return "household";
 }
 
-function matchActualRow(
-  category: string,
-  categoryKey: string | null,
-  actuals: ActualYearCat[],
-  year: number
-): ActualYearCat | null {
-  const yearRows = actuals.filter((a) => a.fiscal_year === year);
-  if (!yearRows.length) return null;
-  const keyN = normCat(categoryKey);
-  const nameN = normCat(category);
-  const hit =
-    yearRows.find((a) => keyN && normCat(a.category) === keyN) ||
-    yearRows.find((a) => nameN && normCat(a.category) === nameN) ||
-    yearRows.find(
-      (a) =>
-        keyN &&
-        (normCat(a.category).includes(keyN) || keyN.includes(normCat(a.category)))
-    ) ||
-    yearRows.find(
-      (a) =>
-        nameN &&
-        (normCat(a.category).includes(nameN) ||
-          nameN.includes(normCat(a.category)))
-    );
-  return hit || null;
+/** 計画行と実績行の対応。1つの実績行は1つの計画行にだけ付ける（二重に数えない）。 */
+function assignActuals(
+  planLines: BudgetLine[],
+  yearRows: ActualYearCat[]
+): Map<BudgetLine, ActualYearCat> {
+  const out = new Map<BudgetLine, ActualYearCat>();
+  const used = new Set<ActualYearCat>();
+  const passes: ((line: BudgetLine, a: ActualYearCat) => boolean)[] = [
+    (line, a) => normCat(line.categoryKey) === normCat(a.category),
+    (line, a) => normCat(line.category) === normCat(a.category),
+    // 表記ゆれ。計画は支出の表なので、収入だけの実績（会社費用の戻りなど）は当てない
+    (line, a) =>
+      yen(a.expense_jpy) !== 0 &&
+      [normCat(line.categoryKey), normCat(line.category)].some(
+        (n) => n && (normCat(a.category).includes(n) || n.includes(normCat(a.category)))
+      ),
+  ];
+  for (const same of passes) {
+    for (const line of planLines) {
+      if (out.has(line)) continue;
+      const hit = yearRows.find((a) => !used.has(a) && same(line, a));
+      if (hit) {
+        out.set(line, hit);
+        used.add(hit);
+      }
+    }
+  }
+  return out;
 }
 
 function actualExpense(hit: ActualYearCat | null): number | null {
   if (!hit) return null;
   const exp = yen(hit.expense_jpy);
-  const inc = yen(hit.income_jpy);
-  if (exp > 0) return exp;
-  if (inc > 0) return null; // 収入専用は expense 側に載せない
-  return 0;
+  // 戻りが多い費目はマイナスになる。0 に丸めると合計がずれる
+  if (exp !== 0) return exp;
+  return yen(hit.income_jpy) > 0 ? null : 0; // 収入専用は expense 側に載せない
 }
 
 function actualIncome(hit: ActualYearCat | null): number | null {
@@ -127,7 +129,8 @@ function lineKey(category: string, categoryKey: string | null): string {
 }
 
 /**
- * 計画行を軸にしつつ、実績にだけある教育・不動産費目も行として足す。
+ * 計画行を軸にしつつ、計画に無い実績の費目（外国債・車売却・借換など）も1行ずつ足す。
+ * 実績の行は、計画行に付くか、自分の行になるかのどちらか（黙って落とさない）。
  */
 export function composeBudgetLines(
   rows: BudgetRow[],
@@ -137,11 +140,7 @@ export function composeBudgetLines(
 ): BudgetLine[] {
   const cats = new Map<string, BudgetLine>();
 
-  const ensure = (
-    category: string,
-    categoryKey: string | null,
-    fromPlan: boolean
-  ): BudgetLine => {
+  const ensure = (category: string, categoryKey: string | null): BudgetLine => {
     const k = lineKey(category, categoryKey);
     let line = cats.get(k);
     if (!line) {
@@ -153,15 +152,9 @@ export function composeBudgetLines(
         planAnnual: {},
         actualAnnual: {},
         actualIncomeAnnual: {},
-        fromPlan,
+        fromPlan: true,
       };
       cats.set(k, line);
-    } else if (fromPlan) {
-      line.fromPlan = true;
-      if (categoryKey && !line.categoryKey) line.categoryKey = categoryKey;
-      // 表示名は計画側を優先
-      if (fromPlan && category) line.category = category;
-      line.section = sectionFor(line.categoryKey, line.category);
     }
     return line;
   };
@@ -169,7 +162,7 @@ export function composeBudgetLines(
   for (const r of rows) {
     const cat = (r.numbers_category || r.category_key || "").trim();
     if (!cat) continue;
-    const line = ensure(cat, r.category_key, true);
+    const line = ensure(cat, r.category_key);
     const amt = yen(r.amount_yen);
     if (r.plan_year === planYear && r.month >= 1 && r.month <= 12) {
       line.months[r.month - 1] += amt;
@@ -177,43 +170,58 @@ export function composeBudgetLines(
     line.planAnnual[r.plan_year] = (line.planAnnual[r.plan_year] ?? 0) + amt;
   }
 
-  // 実績だけの教育・不動産（＋収入参考）を足す
-  const yearsForExtras = [...new Set([...lookbackYears, planYear])];
-  for (const a of actuals) {
-    if (!yearsForExtras.includes(a.fiscal_year)) continue;
-    const cat = (a.category || "").trim();
-    if (!cat || cat === "合計") continue;
-    const sec = sectionFor(cat, cat);
-    if (sec !== "education" && sec !== "realestate" && sec !== "income") {
-      continue;
+  const years = [...new Set([...lookbackYears, planYear])];
+  const planLines = [...cats.values()];
+  const hits = new Map<number, Map<BudgetLine, ActualYearCat>>();
+  const rest = new Map<string, ActualYearCat[]>();
+  for (const y of years) {
+    const yearRows = actuals.filter(
+      (a) => a.fiscal_year === y && a.category?.trim() && !a.category.trim().startsWith("合計")
+    );
+    const assigned = assignActuals(planLines, yearRows);
+    hits.set(y, assigned);
+    const used = new Set(assigned.values());
+    for (const a of yearRows) {
+      if (used.has(a)) continue;
+      // 金額の無い費目は行にしない
+      if (!yen(a.income_jpy) && !yen(a.expense_jpy)) continue;
+      const k = normCat(a.category);
+      rest.set(k, [...(rest.get(k) ?? []), a]);
     }
-    const k = lineKey(cat, cat);
-    if (cats.has(k)) continue;
-    // 既存計画キーと部分一致するならスキップ（二重行防止）
-    const already = [...cats.values()].some((line) => {
-      const nk = normCat(line.categoryKey);
-      const nc = normCat(line.category);
-      const na = normCat(cat);
-      return (nk && (nk === na || nk.includes(na) || na.includes(nk))) ||
-        (nc && (nc === na || nc.includes(na) || na.includes(nc)));
-    });
-    if (already) continue;
-    ensure(cat, cat, false);
+  }
+  for (const rows of rest.values()) {
+    const cat = rows[0].category.trim();
+    const line: BudgetLine = {
+      category: cat,
+      categoryKey: cat,
+      section: sectionFor(cat, cat),
+      months: Array(12).fill(0),
+      planAnnual: {},
+      actualAnnual: {},
+      actualIncomeAnnual: {},
+      fromPlan: false,
+    };
+    // 収入しか無い費目（外国債の受取・車売却・借換の入金など）は、支出の合計に混ぜない
+    if (line.section === "household" && rows.every((a) => !yen(a.expense_jpy))) {
+      line.section = "income";
+    }
+    cats.set(`actual:${normCat(cat)}`, line);
+    for (const a of rows) hits.get(a.fiscal_year)!.set(line, a);
   }
 
   for (const line of cats.values()) {
-    for (const y of lookbackYears) {
-      const hit = matchActualRow(line.category, line.categoryKey, actuals, y);
+    for (const y of years) {
+      const hit = hits.get(y)!.get(line) ?? null;
       const exp = actualExpense(hit);
       const inc = actualIncome(hit);
-      // 支出が無い収入行は income を actualAnnual に載せる（表で1列に見せる）
-      if (line.section === "income" || (exp == null && inc != null)) {
-        line.actualAnnual[y] = inc;
-        line.actualIncomeAnnual![y] = inc;
-      } else {
-        line.actualAnnual[y] = exp;
-        line.actualIncomeAnnual![y] = inc;
-      }
+      line.actualIncomeAnnual![y] = inc;
+      // 収入・不動産の行は、支出が無ければ収入の額を見せる。家計・教育は支出だけ（合計に収入を混ぜない）
+      line.actualAnnual[y] =
+        line.section === "income"
+          ? inc ?? exp
+          : line.section === "realestate"
+            ? exp ?? inc
+            : exp;
     }
   }
 

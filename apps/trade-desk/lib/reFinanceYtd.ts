@@ -93,10 +93,6 @@ export function tokyoYmd(now = new Date()): {
   };
 }
 
-export function monthsElapsedInYear(now = new Date()): number {
-  return Math.max(1, tokyoYmd(now).month);
-}
-
 /** 月次ランレート用。当月20日未満なら前月まで（未完了月を割らない）。 */
 export function completeMonthsElapsed(now = new Date()): number {
   const { month, day } = tokyoYmd(now);

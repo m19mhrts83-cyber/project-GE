@@ -110,6 +110,7 @@ export default async function RealEstatePage({
         .from("kurashift_finance_category_year")
         .select("fiscal_year, category, income_jpy, expense_jpy, net_jpy")
         .eq("fiscal_year", calendarYear)
+        .neq("category", "合計")
         .limit(500),
     ]);
 

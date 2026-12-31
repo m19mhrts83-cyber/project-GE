@@ -46,11 +46,17 @@ function BarChart({
   );
 }
 
-function SectionHint({ section }: { section: BudgetSection }) {
+function SectionHint({
+  section,
+  planYear,
+}: {
+  section: BudgetSection;
+  planYear: number;
+}) {
   if (section === "education") {
     return (
       <p className="meta" style={{ margin: "0 0 8px" }}>
-        こども教育・学費・学資・雑費。過去実績を見ながら 2026 の月別を確認します。
+        こども教育・学費・学資・雑費。過去実績を見ながら {planYear} の月別を確認します。
       </p>
     );
   }
@@ -65,13 +71,13 @@ function SectionHint({ section }: { section: BudgetSection }) {
   if (section === "income") {
     return (
       <p className="meta" style={{ margin: "0 0 8px" }}>
-        給与・賞与など（参考）。予算月別の対象外です。
+        給与・賞与・外国債の受取・車の売却・借換の入金など（参考）。予算月別の対象外です。
       </p>
     );
   }
   return (
     <p className="meta" style={{ margin: "0 0 8px" }}>
-      住まい・食費・交際・保険・クルマ・投資など。
+      住まい・食費・交際・保険・クルマ・投資など。計画表に無い費目は、実績だけの行で出します。
     </p>
   );
 }
@@ -125,7 +131,9 @@ function LinesTable({
                   <td key={`a${y}`} className="num">
                     {line.actualAnnual[y] != null
                       ? fmtYen(line.actualAnnual[y])
-                      : "—"}
+                      : line.actualIncomeAnnual?.[y] != null
+                        ? `入 ${fmtYen(line.actualIncomeAnnual[y])}`
+                        : "—"}
                   </td>
                 ))}
                 {lookbackYears.map((y) => (
@@ -180,7 +188,7 @@ export default function BudgetComposer({
 
       <p className="meta" style={{ marginBottom: 12 }}>
         {planYear}
-        年の月別予算を、過去実績（とくに2022・2023）と教育・不動産の内訳を横に置いて確認する表です。セル編集と年次更新の実行はまだ使いません。
+        年の月別予算を、過去実績と教育・不動産の内訳を横に置いて確認する表です。セル編集と年次更新の実行はまだ使いません。
       </p>
 
       {groups.map((g) => (
@@ -197,7 +205,7 @@ export default function BudgetComposer({
             </span>
             <strong>{g.label}</strong>
           </header>
-          <SectionHint section={g.section} />
+          <SectionHint section={g.section} planYear={planYear} />
           <LinesTable
             planYear={planYear}
             lookbackYears={lookbackYears}
@@ -207,7 +215,7 @@ export default function BudgetComposer({
       ))}
 
       <p className="meta" style={{ marginTop: 4 }}>
-        月別の数字は Numbers「表1.月別予算設定」の最新版です。実績は Zaim
+        計画の数字は Numbers「表1.月別予算設定」の最新版です。実績は Zaim
         財務（サマリーまたは取引ロールアップ）です。
       </p>
     </>
