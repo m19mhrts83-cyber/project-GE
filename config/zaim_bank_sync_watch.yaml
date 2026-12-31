@@ -96,6 +96,7 @@ zaim_home_url: "https://zaim.net/"
 # link_method: api（銀行の API 連携）| idpw（ID・パスワード連携）| apikey | none（自動取得なし）。KPI の「方式」と同意の台帳の対象決めに使う
 # keepalive_days: 最終更新がこの日数以上前なら、先回りで更新を押す（無い口座は押さない）
 # consent_days / consent_rolling: 同意の期限（日）と、使うたびに延びる型か。分かっている物だけ書く（不明は書かない）
+# consent_track: false → 同意の台帳（jarvis_zaim_consent_ledger.py）の対象外（銀行側の停止中など。同意切れと取り違えない）
 # private_only: true → 名前の結び付けを非公開の上書き（online_match・match・label）にだけ置く口座。
 #   人名の入る口座名は YAML に書かない。上書きが読めない環境（GHA）では判定から外す（未検出を出さない）
 # ※ 銀行「連携データを更新」ボタン押しは Mac 専有（zaim_playwright.lock）。GHA は check のみ。
@@ -153,6 +154,7 @@ accounts:
   - id: sbi
     label: "住信SBI（その他出費）"
     link_method: api   # 銀行側の API 停止中（〜2027/1/31）。再開後に keepalive_days を付ける
+    consent_track: false   # 同意の台帳の対象外（銀行側の停止は同意切れではない。再開後に外す）
     match: "★住信SBIネット銀行"
     stale_days: 10
     env_hint: []
@@ -161,6 +163,7 @@ accounts:
   - id: sbi_hybrid
     label: "住信SBI ハイブリッド"
     link_method: api   # 同上
+    consent_track: false   # 同上
     match: "★住信 SBI ネット銀行 SBIハイブリッド"
     stale_days: 21
     env_hint: []

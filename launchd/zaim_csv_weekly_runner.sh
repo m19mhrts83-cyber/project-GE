@@ -63,6 +63,26 @@ trap '[[ "$PW_HELD" -eq 1 ]] && rm -rf "$PW_LOCK" 2>/dev/null; rmdir "$LOCK_DIR"
   fi
 ) >>"${LOG_DIR}/snapshot_daily.log" 2>&1 || true
 
+# 同意の台帳を更新する（アイテム822 段3・読むだけ。銀行サイトも Zaim の更新ボタンも触らない）。
+# 上の写しから「切れ・復旧・延長型の最後の更新」を台帳に写し、止まった口座はすぐ #ai-hub へ（夜は出さない）。
+# 手動の銀行で期限が14日以内になった口座は Todoist に1件だけ起票する（重複起票・閉じるはしない）。
+# 台帳の初期値は非公開の seed（.jarvis_state/zaim_consent_seed.private.json）から1回だけ。失敗しても CSV 取込みは続ける。
+# 止める: JARVIS_ZAIM_CONSENT_DISABLE=1
+(
+  set +eu
+  set -a
+  source "${REPO_DIR}/.env.jarvis_private" 2>/dev/null
+  set +a
+  cd "$REPO_DIR" || exit 0
+  if [[ "${JARVIS_ZAIM_CONSENT_DISABLE:-0}" == "1" ]]; then
+    echo "# consent_ledger disabled"
+  else
+    echo "# start $(date +%Y-%m-%dT%H:%M:%S%z)"
+    "$PY" scripts/jarvis_zaim_consent_ledger.py --update --seed --notify
+    echo "# consent_ledger rc=$?"
+  fi
+) >>"${LOG_DIR}/consent_ledger.log" 2>&1 || true
+
 # 銀行更新（bank_sync_manual）と共有 — 同時 Playwright でセッション破壊しない
 PW_LOCK="${LOG_DIR}/zaim_playwright.lock"
 PW_WAIT_UNTIL=$(( $(date +%s) + 180 ))

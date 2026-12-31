@@ -33,7 +33,7 @@ KPI（2026-12-08 改め。オーナーの感覚「止まっている物がある
   今の「正常な口座の割合」は定義も分母も目標も変えない。
   過去分（zaim_link_daily の90日）を読めない時、新しい物差しは「測れない」（0 や 100 にしない）。
   連携設定ページの写しが当日の物でない日は、その日の口座の行を unverified にする（正常とも止まりとも数えない）。
-  同意の期限（consent_*）は同意の台帳（段3）が入るまで None（測っていない）。
+  同意の期限（consent_*）は同意の台帳（jarvis_zaim_consent_ledger.py・段3）から入れる。台帳が読めない時は None（0件と書かない）。
   python3 scripts/jarvis_zaim_link_kpi.py --snapshot-today   # 写しが今日の物なら終了コード 0（runner が使う）
 """
 from __future__ import annotations
@@ -313,7 +313,8 @@ def unique_keys(rows: list[dict[str, Any]]) -> None:
 
 def build(bank: dict[str, Any], snap: dict[str, Any], cfg: dict[str, Any], now: datetime,
           decisions: dict[str, str] | None = None, decisions_error: str | None = None,
-          *, actions: list[dict[str, Any]] | None = None, history: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+          *, actions: list[dict[str, Any]] | None = None, history: list[dict[str, Any]] | None = None,
+          consent: dict[str, Any] | None = None) -> dict[str, Any]:
     """分母＝画面の全口座（＋名簿にあるが画面で個別に見えない口座）−既知の連携不可−オーナーが解除と決めた口座。
 
     actions … ボットの行動の記録（jarvis_zaim_link_log.load。None＝読めない）
@@ -454,7 +455,7 @@ def build(bank: dict[str, Any], snap: dict[str, Any], cfg: dict[str, Any], now: 
         "unlinkable": [{"label": u.get("label") or u.get("note")} for u in bank.get("unlinkable") or []],
         "status_label": STATUS_LABEL,
     }
-    enrich(rep, cfg, snap, now, actions, history)
+    enrich(rep, cfg, snap, now, actions, history, consent)
     return rep
 
 
@@ -571,8 +572,44 @@ def stop_episodes(days: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dic
     return done, cur
 
 
+def consent_view(consent: dict[str, Any] | None, key: str, now: datetime) -> dict[str, Any] | None:
+    """口座の行の consent。台帳（load_ledger の結果）が無い・その口座の期限が分からない時は None。"""
+    if not consent:
+        return None
+    e = (consent.get("accounts") or {}).get(key)
+    if not isinstance(e, dict):
+        return None
+    import jarvis_zaim_consent_ledger as cl
+
+    return cl.view(e, now)
+
+
+def consent_counts(consent: dict[str, Any] | None, cfg: dict[str, Any], now: datetime,
+                   api_rows: list[dict[str, Any]], has_method_cfg: bool) -> dict[str, Any]:
+    if consent is None:
+        return {"consent_due": None, "consent_due_human": None,
+                "consent_unknown": (sum(1 for r in api_rows if not r.get("consent")) if has_method_cfg else None)}
+    import jarvis_zaim_consent_ledger as cl
+
+    n = cl.kpi_numbers(consent, cfg, now)
+    return {"consent_due": n["consent_due"], "consent_due_human": n["consent_due_human"],
+            "consent_unknown": n["consent_unknown"]}
+
+
+def load_consent() -> dict[str, Any] | None:
+    """同意の台帳を読む。読めない時は None（作り直さない・0件と書かない）。"""
+    import jarvis_zaim_consent_ledger as cl
+
+    try:
+        led = cl.load_ledger()
+    except cl.LedgerError:
+        return None
+    return led if led.get("accounts") else None  # まだ何も入っていない台帳は「測っていない」
+
+
 def enrich(rep: dict[str, Any], cfg: dict[str, Any], snap: dict[str, Any], now: datetime,
-           acts: list[dict[str, Any]] | None, history: list[dict[str, Any]] | None) -> None:
+           acts: list[dict[str, Any]] | None, history: list[dict[str, Any]] | None,
+           consent: dict[str, Any] | None = None) -> None:
     """口座の行と kpi に新しい項目を足し、日々の行（rep["daily"]）を作る。今の KPI の数は動かさない。"""
     today = now.astimezone(JST).date()
     rows = rep["accounts"]
@@ -603,7 +640,7 @@ def enrich(rep: dict[str, Any], cfg: dict[str, Any], snap: dict[str, Any], now: 
         daily.append(d)
         today_rows[key] = {**d, "_day": today}
         # 画面用の項目
-        r["consent"] = None  # 同意の台帳（段3）が入るまで None（測っていない）
+        r["consent"] = consent_view(consent, key, now)  # 台帳が読めない・期限が分からない時は None（測っていない）
         r["stopped_since"] = None
         if r["status"] in STOPPED_LIKE and r.get("age_days") is not None:
             r["stopped_since"] = (base - timedelta(days=float(r["age_days"]))).astimezone(JST).date().isoformat()
@@ -669,10 +706,8 @@ def enrich(rep: dict[str, Any], cfg: dict[str, Any], snap: dict[str, Any], now: 
         "hands_free_unknown": n_unknown if history is not None else None,
         "hands_free_measuring": observed < WINDOW_DAYS,
         "observed_days": observed,
-        # 同意の期限は同意の台帳（段3）が入るまで測っていない（0件と書かない）
-        "consent_due": None,
-        "consent_due_human": None,
-        "consent_unknown": (sum(1 for r in api_rows if not r.get("consent")) if has_method_cfg else None),
+        # 同意の期限は同意の台帳から。台帳が読めない時は測っていない（0件と書かない）
+        **consent_counts(consent, cfg, now, api_rows, has_method_cfg),
         "mttr_days": mttr,
         "mttr_n": len(durations) if history is not None else None,
         "bank_stopped": sum(1 for r in stopped_rows if r.get("blocked_by") == "bank"),
@@ -837,7 +872,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     decisions, derr = load_decisions(today=now.date())
     history = load_history(now.date()) if (args.push or args.history) else None
-    rep = build(bank, snap, cfg, now, decisions, derr, actions=linklog.load(days=WINDOW_DAYS, now=now), history=history)
+    rep = build(bank, snap, cfg, now, decisions, derr, actions=linklog.load(days=WINDOW_DAYS, now=now), history=history,
+                consent=load_consent())
     print(json.dumps(rep, ensure_ascii=False, indent=1) if args.json else render(rep))
     if args.push:
         ok = push(rep)
