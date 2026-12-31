@@ -8,6 +8,7 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -131,6 +132,13 @@ class WatchTest(unittest.TestCase):
         self.assertEqual(row["check_name"], "partner:901:aaaaaaaa")
         self.assertNotIn("架空商会", json.dumps(row, ensure_ascii=False))
         self.assertFalse(row["metrics"]["todoist"][0]["ok"])
+
+    def test_todoist_token_comes_from_env_file_owner_first(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict("os.environ", {}, clear=True):
+            f = Path(d) / "env"
+            f.write_text('TODOIST_API_TOKEN=a\nexport TODOIST_API_TOKEN_OWNER="b"\n')
+            self.assertEqual(pm.todoist_token((f,)), "b")
+            self.assertEqual(pm.todoist_token((Path(d) / "none",)), "")
 
     def test_dry_run_writes_nothing(self):
         sb = FakeSB(comm_items=[matter()])

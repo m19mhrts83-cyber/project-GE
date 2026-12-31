@@ -104,9 +104,28 @@ def load_links(sb, ids: list[str]) -> dict[str, list[str]]:
     return out
 
 
+ENV_FILES = (Path.home() / "git-repos/.env.jarvis_private", Path(__file__).resolve().parents[1] / ".env.jarvis_private")
+
+
+def todoist_token(files: tuple[Path, ...] = ENV_FILES) -> str:
+    """読むだけに使う鍵。共通の _load_env_file は Supabase の分しか読まないので、ここで同じファイルから拾う（値は出さない）。
+
+    松野さんの個人プロジェクトのタスクは分身の鍵では見えない（404）ので、OWNER を先に使う。
+    """
+    names = ("TODOIST_API_TOKEN_OWNER", "TODOIST_API_TOKEN")
+    found = {k: os.environ[k] for k in names if os.environ.get(k)}
+    path = next((f for f in files if f.is_file()), None)
+    for line in path.read_text(encoding="utf-8").splitlines() if path else []:
+        k, eq, v = line.strip().partition("=")
+        k = k.replace("export ", "").strip()
+        if eq and k in names:
+            found.setdefault(k, v.strip().strip('"').strip("'"))
+    return next((found[k].strip() for k in names if found.get(k, "").strip()), "")
+
+
 def read_todoist(task_id: str) -> bool:
     """完了していれば True。読めなければ例外（0件や未完了と混ぜない）。"""
-    token = (os.environ.get("TODOIST_API_TOKEN_OWNER") or os.environ.get("TODOIST_API_TOKEN") or "").strip()
+    token = todoist_token()
     if not token or not re.fullmatch(r"[A-Za-z0-9]+", task_id):
         raise RuntimeError("Todoist を読む設定が無い")
     req = urllib.request.Request(f"https://api.todoist.com/api/v1/tasks/{task_id}", headers={"Authorization": f"Bearer {token}"})
