@@ -6699,6 +6699,73 @@ a.kpi-owner:hover { text-decoration: underline; }
 .kpi-back { margin: 0 0 4px; font-size: 0.9rem; }
 .kpi-back a { color: var(--accent); text-decoration: none; }
 
+/* ---------- /kpi/all のスマホ幅（全部の数字を短く見る）----------
+   カードと長い3節は、たたんで要点だけ出す。PC はボタン・飛び先・要点の行を出さず、今まで通り全部開いたまま。 */
+.kpi-all .kpi-top,
+.kpi-all .kpi-sec-top { display: contents; }
+.kpi-all .kpi-tg,
+.kpi-all .kpi-sec-line,
+.kpi-jump { display: none; }
+
+@media (max-width: 640px) {
+  .kpi-jump { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: -8px 0 16px; }
+  .kpi-jump a {
+    display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 2px 4px;
+    border: 1px solid var(--line); border-radius: var(--radius-chip); background: var(--card);
+    color: var(--accent); font-size: 0.875rem; font-weight: 600; text-align: center; text-decoration: none;
+  }
+  .kpi-all :is(.kpi-card, .kpi-sec, .kpi-fold, .kpi-flow-panel, .kpi-grid, #details-top) { scroll-margin-top: 68px; }
+
+  .kpi-all .kpi-tg {
+    display: flex; align-items: center; justify-content: flex-end; position: absolute; inset: 0;
+    width: 100%; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer;
+  }
+  .kpi-all .kpi-tg::after { content: "▾"; font-size: 1.1rem; }
+  .kpi-all .kpi-tg[aria-expanded="true"]::after { content: "▴"; }
+  .kpi-all .kpi-top {
+    display: flex; flex-direction: column; justify-content: center; gap: 4px;
+    position: relative; min-height: 44px; padding-right: 20px;
+  }
+
+  /* カード: 赤と黄は目標までの残り・あわせて見る条件・松野さんがする事まで出す。緑と印なしは短い行 */
+  .kpi-all .kpi-grid { gap: 8px; }
+  .kpi-all .kpi-card:not(.is-open):is(.sig-red, .sig-yellow) > :not(.kpi-top, .kpi-meter, .kpi-gap, .kpi-issue, .kpi-owner),
+  .kpi-all .kpi-card:not(.is-open):is(.sig-green, .sig-none) > :not(.kpi-top) { display: none; }
+  .kpi-all .kpi-card:not(.is-open):is(.sig-green, .sig-none) { padding: 5px 12px; }
+  .kpi-all .kpi-card:not(.is-open):is(.sig-green, .sig-none) .kpi-top { gap: 0; }
+  .kpi-all .kpi-card:not(.is-open):is(.sig-green, .sig-none) .kpi-card-head { flex-direction: row; align-items: baseline; gap: 6px; }
+  .kpi-all .kpi-card:not(.is-open):is(.sig-green, .sig-none) .kpi-sig { flex: none; padding: 0; background: none; }
+  .kpi-all .kpi-card:not(.is-open):is(.sig-green, .sig-none) .kpi-sig-word {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .kpi-all .kpi-card:not(.is-open):is(.sig-green, .sig-none) h3 { font-size: 0.875rem; min-width: 0; overflow-wrap: anywhere; }
+  .kpi-all .kpi-card:not(.is-open):is(.sig-green, .sig-none) .kpi-hero { margin: 0; }
+  .kpi-all .kpi-card:not(.is-open):is(.sig-green, .sig-none) .kpi-big { font-size: 1.15rem; }
+  .kpi-all .kpi-card:not(.is-open):is(.sig-green, .sig-none) .kpi-delta { font-size: 0.8125rem; }
+
+  /* 長い3節: kpi-fold と同じ見た目の見出し行＋要点1行だけ */
+  .kpi-all .kpi-sec { margin-bottom: 14px; }
+  .kpi-all .kpi-sec-top {
+    display: block; position: relative; min-height: 52px; margin-bottom: 0; padding: 10px 36px 10px 16px;
+    border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card);
+  }
+  .kpi-all .kpi-sec-top h2 { margin: 0; font-size: 1.02rem; }
+  .kpi-all .kpi-sec-line { display: block; margin: 2px 0 0; font-size: 0.8125rem; color: var(--muted); }
+  .kpi-all .kpi-sec-top .kpi-tg { padding-right: 14px; border-radius: var(--radius-card); }
+  .kpi-all .kpi-sec:not(.is-open) > :not(.kpi-sec-top) { display: none; }
+  .kpi-all .kpi-sec.is-open > .kpi-sec-top { margin-bottom: 10px; }
+
+  /* 押し所は40px以上 */
+  .kpi-all :is(.kpi-back a, .kpi-filter-note a, .kpi-decide a, a.kpi-owner) { display: inline-flex; align-items: center; min-height: 40px; }
+  .kpi-all a.kpi-owner { display: flex; }
+  .kpi-all .kpi-more { min-height: 40px; }
+  .kpi-all .kpi-def summary { min-height: 40px; }
+  .kpi-all .kpi-flow-bots summary { min-height: 40px; padding: 9px 0; }
+
+  /* 字は13px以上 */
+  .kpi-all :is(.kpi-sig, .kpi-sig small, .kpi-draft, .kpi-spark-read-tag, .kpi-spark-legend, .kpi-spark figcaption, .kpi-spark-empty, .kpi-flow-tile-label, .kpi-flow-chart figcaption, .kpi-flow-legend, .billing-summary-kicker) { font-size: 0.8125rem; }
+}
+
 /* ---------- KPI ボード（/kpi・アイテム592）----------
    状態は 4色（赤・黄・緑・灰）。量は青だけ。緑は状態にだけ使う。字は長い画面より1段大きく。 */
 .kb {

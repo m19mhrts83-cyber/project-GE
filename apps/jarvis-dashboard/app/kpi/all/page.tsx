@@ -1,6 +1,7 @@
 import Shell from "@/components/Shell";
 import KpiSpark from "@/components/kpi/KpiSpark";
 import FlowChart from "@/components/kpi/FlowChart";
+import { FoldButton, HashOpener } from "./KpiFold";
 import {
   formatJstYmdHm,
 } from "@/lib/formatJst";
@@ -112,17 +113,24 @@ function Card({ c }: { c: KpiCard & { signal: KpiSignal; graduatedOn?: string } 
   const gap = a == null && restText && c.goal != null ? `目標 ${fmtNum(c.goal, c.unit)} まで ${restText}` : null;
   const longDetail = !!c.detail && c.detail.length > 70;
   return (
-    <article className={`kpi-card sig-${c.signal}`} id={`kpi-${c.id}`}>
+    <article className={`kpi-card sig-${c.signal}`} id={`kpi-${c.id}`} data-kpi-fold>
+      {/* スマホはこの中だけを見せて、押すと残りを開く */}
+      <div className="kpi-top">
       <header className="kpi-card-head">
         <span className={`kpi-sig sig-${c.signal}`}>
-          {sig.mark} {c.signal === "none" ? reason : sig.text}
-          {c.signal !== "none" && reason ? <small>（{reason}）</small> : null}
+          {sig.mark}{" "}
+          <span className="kpi-sig-word">
+            {c.signal === "none" ? reason : sig.text}
+            {c.signal !== "none" && reason ? <small>（{reason}）</small> : null}
+          </span>
         </span>
         <h3>{c.name}</h3>
       </header>
       <div className={`kpi-hero${noData ? " is-empty" : ""}`}>
         <span className="kpi-big">{c.value}</span>
         {d ? <span className={`kpi-delta j${d.judge ?? "n"}`}>{keepNumbers(d.text)}</span> : !noData && c.deltaNote ? <span className="kpi-delta jn">{keepNumbers(`（${c.deltaNote}）`)}</span> : null}
+      </div>
+      <FoldButton label={`${c.name}の詳しい内容`} />
       </div>
       {c.valueLabel ? <p className="kpi-value-label">{c.valueLabel}</p> : null}
       {c.subValue ? <p className="kpi-value-label">{c.subValue}</p> : null}
@@ -298,6 +306,13 @@ function FlowPanel({ f, weeks9 }: { f: FlowView; weeks9: string[] }) {
   );
 }
 
+/** たたんだ「仕事の流れ」に出す要点。印は開いた中の見出しと同じ判定（済んだ週のアウト ≧ イン） */
+function flowLine(f: FlowView) {
+  const met = flowMet(flowJudgeWeek(f.series));
+  const open = f.series[f.series.length - 1]?.open_end;
+  return `${met == null ? "⚪" : met ? "🟢" : "🟡"} ${f.label} 残${open ?? "—"}`;
+}
+
 function TodoistCountsSection({ v }: { v: TodoistView }) {
   const label = (d: string) => d.slice(5).replace("-", "/");
   const t = v.series[v.series.length - 1];
@@ -305,8 +320,12 @@ function TodoistCountsSection({ v }: { v: TodoistView }) {
   const byWho = (s: NonNullable<TodoistView["s30"]>) => (Object.keys(WHO_LABEL) as (keyof Who)[]).map((k) => `${WHO_LABEL[k]} ${s.byWho[k]}`).join("・");
   const projects = t?.by_project ? Object.entries(t.by_project).sort((a, b) => b[1] - a[1]) : [];
   return (
-    <section className="kpi-flow" id="todoist-counts" aria-labelledby="kpi-td-h">
-      <h2 id="kpi-td-h">Todoist の件数（残り・新規・処置）</h2>
+    <section className="kpi-flow kpi-sec" id="todoist-counts" aria-labelledby="kpi-td-h" data-kpi-fold>
+      <div className="kpi-sec-top">
+        <h2 id="kpi-td-h">Todoist の件数（残り・新規・処置）</h2>
+        <p className="kpi-sec-line">{t ? `残り ${t.remaining ?? "—"}件・今日の新規 ${t.added}・完了 ${sumWho(t.completed)}` : "記録なし"}</p>
+        <FoldButton label="Todoist の件数の中身" />
+      </div>
       <p className="meta">
         タスクの進み具合を見る数。新規＋戻し−処置が＋なら残りが増えている（戻し＝完了から開き直した数）。線は<strong>仮</strong>（土曜の KPI 見直しで決める）。今日は朝の集計の時点まで、過去の残りはその日の終わりの値で activity からのさかのぼり（近似）。
       </p>
@@ -408,8 +427,12 @@ function DecisionVolumeSection({ v, decError }: { v: VolView; decError?: string 
   const ownerDaily = v.daily.map((d) => d.owner);
   const askDaily = v.asks.map((a) => (a ? a.asked : null));
   return (
-    <section className="kpi-flow" id="decision-volume" aria-labelledby="kpi-vol-h">
-      <h2 id="kpi-vol-h">判断の量（松野さん／AI・日ごと）</h2>
+    <section className="kpi-flow kpi-sec" id="decision-volume" aria-labelledby="kpi-vol-h" data-kpi-fold>
+      <div className="kpi-sec-top">
+        <h2 id="kpi-vol-h">判断の量（松野さん／AI・日ごと）</h2>
+        <p className="kpi-sec-line">直近7日 松野さん {v.cur.owner}件・AI {v.cur.ai}件{pend ? `・今の待ち ${pend.n}件` : ""}</p>
+        <FoldButton label="判断の量の中身" />
+      </div>
       <p className="meta">
         多いほど良い数ではない。①松野さんの判断が要る所で答えられているか（答えた数・待ちの数と日数）②どれくらい対応しているか を見て、AI に任せる範囲を決める材料にする。目標・色の線は<strong>仮</strong>（土曜の KPI 見直しで決める）。
       </p>
@@ -629,7 +652,8 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
   return (
     <Shell active="/kpi">
       <span id="value" />
-      <div className="kpi-page">
+      <div className="kpi-page kpi-all">
+      <HashOpener />
       <p className="kpi-back">
         <a href="/kpi">← ボードへ戻る</a>
       </p>
@@ -665,20 +689,31 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
           );
         })}
       </nav>
+      <nav className="kpi-jump" aria-label="このページの中へ飛ぶ">
+        <a href="#cards">カード</a>
+        <a href="#work-flow">仕事の流れ</a>
+        <a href="#decision-volume">判断の量</a>
+        <a href="#todoist-counts">Todoist の件数</a>
+        <a href="#details-top">詳細</a>
+      </nav>
       {filter ? (
         <p className="kpi-filter-note">
           {SIGNAL_LABEL[filter].mark} {SIGNAL_LABEL[filter].text}の {visible.length}件だけを表示中。<a href="/kpi/all">全部を見る（{shown.length}件）</a>
         </p>
       ) : null}
 
-      <div className="kpi-grid">
+      <div className="kpi-grid" id="cards">
         {visible.map((c) => (
           <Card key={c.id} c={c} />
         ))}
       </div>
 
-      <section className="kpi-flow" aria-labelledby="kpi-flow-h">
-        <h2 id="kpi-flow-h">仕事の流れ（イン・アウト・残数）</h2>
+      <section className="kpi-flow kpi-sec" id="work-flow" aria-labelledby="kpi-flow-h" data-kpi-fold>
+        <div className="kpi-sec-top">
+          <h2 id="kpi-flow-h">仕事の流れ（イン・アウト・残数）</h2>
+          <p className="kpi-sec-line">{flows.map(flowLine).join("／")}</p>
+          <FoldButton label="仕事の流れの中身" />
+        </div>
         <p className="meta">
           数の多さではなく、回っているか（閉じる数が増える数に追いついているか）を見る。目標は仮置きで「アウト ≧ イン」。判定は済んだ週で、今週は途中の値。
         </p>
@@ -690,6 +725,7 @@ export default async function KpiPage({ searchParams }: { searchParams: Promise<
       </section>
       <DecisionVolumeSection v={vol} decError={decError} />
       <TodoistCountsSection v={tdv} />
+      <span id="details-top" />
       <details className="kpi-fold" id="zaim-detail" open={zaimOpen}>
         <summary>
           <span>Zaim 連携の詳細</span>
