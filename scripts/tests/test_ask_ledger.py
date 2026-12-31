@@ -1,4 +1,5 @@
 """質問の予約・照会台帳の CLI（アイテム642）。通信はしない。"""
+import argparse
 import contextlib
 import io
 import json
@@ -214,6 +215,16 @@ class SendTest(unittest.TestCase):
     def test_refused_is_not_posted(self):
         r, n = self.send(led({"ok": False, "kind": "not_holder"})[0])
         self.assertEqual((r["ok"], n), (False, 0))
+
+
+class SpecialistNames(unittest.TestCase):
+    def test_names(self):
+        for n in ("specialist_001", "specialist_006", "captain_300"):
+            self.assertEqual(al.agent_arg(n), n)
+        for n in ("specialist_000", "specialist_007", "specialist_0011"):
+            with self.assertRaises(argparse.ArgumentTypeError):
+                al.agent_arg(n)
+        self.assertEqual(al.who("specialist_004"), "ワムウ")
 
 
 if __name__ == "__main__":

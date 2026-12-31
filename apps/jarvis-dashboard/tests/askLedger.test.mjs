@@ -10,6 +10,7 @@ const sha = (s) => createHash('sha256').update(s).digest('hex');
 const TOK = { banto: 'b'.repeat(64), jugemu: 'j'.repeat(64) };
 const OPS = '20261229_ask_ledger_dup_mark_and_allowed_ops.sql';
 const LAST = '20261230_ask_ledger_lookup_log.sql';
+const NAMES = '20270107_ask_ledger_specialist_names.sql';
 const K = ['zz_theme', 'zz_target', 'zz_go'];
 let db;
 
@@ -23,7 +24,7 @@ before(async () => {
   // どれも2回当たる。ただし direct は read_only の前だけ（後は止まる。下のテスト）
   for (const f of ['20261227_ask_ledger.sql', '20261227_ask_ledger_direct.sql']) for (let i = 0; i < 2; i++) await db.exec(mig(f));
   for (let i = 0; i < 2; i++) await db.exec(mig('20261228_ask_ledger_direct_read_only.sql'));
-  for (const f of [OPS, LAST]) for (let i = 0; i < 2; i++) await db.exec(mig(f));
+  for (const f of [OPS, LAST, NAMES]) for (let i = 0; i < 2; i++) await db.exec(mig(f));
   for (const [agent, t] of Object.entries(TOK)) await db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256) values ($1,'test',$2)`, [agent, sha(t)]);
 });
 beforeEach(async () => {
@@ -504,4 +505,15 @@ test('照会の記録: 言葉は印に入れられず、名乗れず、読みだ
   finally { await db.exec('alter table public.ask_ledger_lookups drop constraint zz_stop'); }
   await rpc('ask_purge_test');
   assert.equal((await logs()).length, 0);
+});
+
+test('スペシャリスト6体の名前だけが増え、前からの名前・権限・直接の口の鍵は変わらない', async () => {
+  const ok = async (n) => (await db.query('select ask_private.agent_ok($1) r', [n])).rows[0].r;
+  for (const n of ['taisa', 'banto', 'hawk', 'jugemu', 'miss_lemon', 'captain_300', 'specialist_001', 'specialist_006']) assert.equal(await ok(n), true, n);
+  for (const n of ['specialist_000', 'specialist_007', 'specialist_0011', 'xspecialist_001', 'specialist_001\n', 'specialist', '', null]) assert.equal(await ok(n), false, String(n));
+  assert.equal((await take('specialist_004')).holder, 'specialist_004');
+  await rpc('ask_lookup_logged', ...K, 'specialist_004', 'adhoc', 'c-1', false, true);
+  assert.equal((await db.query('select agent from public.ask_ledger_lookups order by id desc limit 1')).rows[0].agent, 'specialist_004');
+  await assert.rejects(() => db.query(`insert into ask_private.direct_tokens (agent,label,token_sha256) values ('specialist_004','x',$1)`, [sha('s'.repeat(64))]), /direct_tokens_agent_check/);
+  await assert.rejects(() => asRole('anon', `select ask_private.agent_ok('taisa') r`), /permission denied/);
 });
