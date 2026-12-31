@@ -28,6 +28,7 @@
   Q3 置き場は了承の時に内容別の案を出す。案は承認用 md と Notion の予定 JSON に書くだけ（Notion へは書かない）。
      置き場の一覧は非公開の config/meeting_places.private.json（見本 config/meeting_places.example.json）。
      一覧が無い・語が当たらない・同点の時は電話・面談の _Inbox を案にする。一覧が壊れている時は案を出さない（未確認）。
+     整理待ちの件は題と要約だけで仮の案を付ける（整理済み本文ができたら本文も入れて出し直す）。
   Q4 出す範囲は直近14日・点数順に5件。見送った会議は skipped.json に記録し、二度と出さない。
      見送りの記録が読めない時は失敗にする（見送りなしとは扱わない）。理由は本人が言った時だけ --reason で残す。
   Q5 朝の候補は知らせない（このスクリプトは Slack に送らない）。
@@ -228,11 +229,16 @@ def step(steps: list[dict[str, Any]], node: str, status: str, note: str) -> None
 def build_meeting(p: dict[str, Any], prepared_dir: Path, out: Path, *, voice: bool,
                   places: list[dict[str, Any]] | None = None, places_status: str = "missing",
                   inbox: dict[str, Any] | None = None) -> dict[str, Any]:
-    """1会議ぶんの n04〜n06。整理済み本文が無ければ「整理待ち」で止める。"""
+    """1会議ぶんの n04〜n06。整理済み本文が無ければ「整理待ち」で止める（置き場の案は題と要約だけで付ける）。"""
+    inbox = inbox or {"key": "inbox", "title": "_Inbox", "page_id": ""}
     mid = str(p.get("meeting_id") or "")
     path = prepared_dir / prepared_name(mid)
     if not path.is_file():
-        return {"meeting_id": mid, "title": p.get("title"), "status": "waiting_curate"}
+        place = propose_place(f"{p.get('title', '')}\n{p.get('summary_preview', '')}",
+                              places or [], places_status, inbox)
+        return {"meeting_id": mid, "title": p.get("title"), "status": "waiting_curate",
+                "place": {"status": place["status"], "reason": place["reason"],
+                          "key": (place["proposal"] or {}).get("key"), "basis": "title_summary"}}
     try:
         art = mt.prepared(mt.load_json(path), mid)
     except (OSError, ValueError, KeyError, TypeError) as e:
@@ -249,7 +255,7 @@ def build_meeting(p: dict[str, Any], prepared_dir: Path, out: Path, *, voice: bo
     handoff = [c for c in cands if c["status"] == "queued"]
     held = [c for c in cands if c["status"] != "queued"]
     place = propose_place(f"{p.get('title', '')}\n{p.get('summary_preview', '')}\n{body}",
-                          places or [], places_status, inbox or {"key": "inbox", "title": "_Inbox", "page_id": ""})
+                          places or [], places_status, inbox)
     if place["proposal"]:
         lines = [f"案: {place['proposal']['title']}（{place['reason']}）", "選べる置き場:"]
         lines += [f"  {i}. {c['title']}" for i, c in enumerate(place["choices"], 1)]
@@ -349,7 +355,12 @@ def format_summary(r: dict[str, Any]) -> str:
         lines.append(f"  内訳: 保存済み {c['saved']}・見送り {c.get('skipped', 0)}・家族会議 {c['family']}・"
                      f"古い/日付なし {c['old_or_no_date']}・上限で出さない {c['not_shown_by_limit']}")
     for i, m in enumerate(r.get("meetings") or [], 1):
-        lines.append(f"  {i}. {m['status']}" + (f"（置き場の案 {m['place']['key'] or 'なし'}）" if m.get("place") else ""))
+        place = m.get("place")
+        note = ""
+        if place:
+            early = "・題と要約だけの仮の案" if place.get("basis") == "title_summary" else ""
+            note = f"（置き場の案 {place['key'] or 'なし'}{early}）"
+        lines.append(f"  {i}. {m['status']}{note}")
     if r.get("owner_config") == "missing":
         lines.append("  注意: 本人の呼び名の設定が無いので、候補はすべて保留になる")
     if r.get("places_config") == "broken":
