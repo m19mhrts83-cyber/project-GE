@@ -127,7 +127,7 @@ python3 scripts/jarvis_resource_611_trial.py status
 - **仮置き（黄・2026-12-28）**: Cursor 月は直接読めない時、土曜の Chrome 取得の控え（ai-usage と同じ元）が8日以内なら「○日前の記録」の参考値として判定する（status は ok になれる）。8日超・控えなしは partial。参考値は頻度の減・増の根拠にしない（逼迫の値が増を止めるのはそのまま）。請求月が替わった控えは ai-usage が返さないので、次の土曜まで partial。
 - 2026-12-26 松野さん決定（`flow.json` の `decisions`）: 70% 注意・90% 逼迫／レビュー優先／レビューと採用済みの判断は `owner_decisions` から読む（読めない時は未確認・全員据置）／週のメモは `sync_meta`（`resource_611_weekly_memo`）／使用状況は毎週 Slack。状態は当時製作中（12/29の決定で運用へ）。
 - 試運転は本番の表へ書かず Slack にも送らない。書く予定の行は `runs/<run_id>.sync_meta.json`、文面は `runs/<run_id>.slack.txt`。運用口は§6b。
-- レビュー結果の記録: `python3 scripts/jarvis_owner_decision_log.py add --surface agent_review --employee <社員ID> --subject "頻度のレビュー" --final-text 動きすぎ|足りない|意図OK`。今回だけは7日で切れる（仮置き）。次回も使う時は `--scope standing`。手で試すには `--reviews`（`{"社員ID": "動きすぎ"}`）。
+- レビュー結果の記録: `python3 scripts/jarvis_owner_decision_log.py add --surface agent_review --employee <社員ID> --subject "頻度のレビュー" --scope once --final-text 動きすぎ|足りない|意図OK`。今回だけは7日で切れる（仮置き）。次回も使う時は `--scope standing`。手で試すには `--reviews`（`{"社員ID": "動きすぎ"}`）。
 - 型にした社員: 613 Zaim鮮度・二重取込係、615 円動向報告係。
 - テスト: `python3 -m unittest scripts/tests/test_resource_611_trial.py`
 
