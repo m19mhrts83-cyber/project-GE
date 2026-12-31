@@ -17,11 +17,16 @@
   同じ実行の中で二度使わない。
 - mode: observe の口座は、質問が出た時に小窓の形と通知の型を確かめるだけで、何も入れずに閉じる。残すのは真偽だけ
   （監査の zaim_question_observe）。active に替えるのは別の PR。
+- learn_sender: true の observe の口座で、送り主がまだ置かれていない時だけ、観察の回で送り主を1度だけ覚える。
+  小窓の形が全部合い、決めた時間内に届いた確認コードSMS（他の許可口座の送り主は除く）がちょうど1通の時に限り、
+  その送り主を .env.jarvis_private の sender_env の1行にだけ追記する（置く前にバックアップ。すでに値があれば触らない）。
+  0通・2通以上なら置かない。残すのは通数と「置いた/置かない」の語だけ（本文・コード・送り主は残さない）。
 """
 from __future__ import annotations
 
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import time
@@ -75,6 +80,8 @@ class Rule:
     skip_recent_hours: float = 6
     mode: str = "active"  # active＝入れる／observe＝見るだけ（何も入れずに閉じる）
     press_weekdays: tuple[int, ...] = ()  # 空＝毎日。月=0…日=6（見るだけの口座を火・金だけ押す時に使う）
+    learn_env: str = ""  # 送り主を覚える先の変数名（送り主が未設定の observe の口座だけ。空＝覚えない）
+    exclude_senders: tuple[str, ...] = ()  # 覚える時に数えない送り主（ほかの許可口座の送り主）
 
     def __repr__(self) -> str:  # 送り主を出さない
         return f"Rule({self.site})"
@@ -86,21 +93,30 @@ def load_rules(cfg: dict[str, Any], environ: dict[str, str] | None = None) -> li
     if (env.get(DISABLE_ENV) or "").strip() == "1":
         return []
     out: list[Rule] = []
-    for raw in cfg.get("question_auto") or []:
+    entries = list(cfg.get("question_auto") or [])
+
+    def senders_of(raw: dict[str, Any]) -> tuple[str, ...]:
+        return tuple(s.strip() for s in (env.get(str(raw.get("sender_env") or "")) or "").split("|") if s.strip())
+
+    all_senders = tuple(dict.fromkeys(x for raw in entries for x in senders_of(raw)))
+    for raw in entries:
         site = str(raw.get("id") or "").strip()
         website = str(raw.get("website") or "").strip()
         question = str(raw.get("question_text") or "").strip()
-        senders = tuple(
-            s.strip() for s in (env.get(str(raw.get("sender_env") or "")) or "").split("|") if s.strip()
-        )
+        senders = senders_of(raw)
         try:
             body_re = re.compile(str(raw.get("body_pattern") or ""))
         except re.error:
             body_re = re.compile("")
         mode = str(raw.get("mode") or "active").strip()
         days = tuple(int(d) for d in (raw.get("press_weekdays") or []) if isinstance(d, int) and 0 <= d <= 6)
-        # 送り主・型がそろっていなければ、入れる口座も見るだけの口座も使わない（今までどおり人へ回る）
-        if mode not in ("active", "observe") or not (site and website and question and senders and "code" in body_re.groupindex):
+        sender_env = str(raw.get("sender_env") or "").strip()
+        # 送り主を覚えるのは、見るだけの口座で、送り主がまだ無く、YAML が learn_sender: true と言っている時だけ
+        learn = bool(raw.get("learn_sender")) and mode == "observe" and not senders and bool(sender_env)
+        # 送り主・型がそろっていなければ、入れる口座も見るだけの口座も使わない（今までどおり人へ回る）。覚える口座だけは送り主なしで働く
+        if mode not in ("active", "observe") or not (
+            site and website and question and (senders or learn) and "code" in body_re.groupindex
+        ):
             print(f"# question_auto {site or '?'}: 設定が足りないので使わない", file=sys.stderr)
             continue
         out.append(
@@ -115,6 +131,8 @@ def load_rules(cfg: dict[str, Any], environ: dict[str, str] | None = None) -> li
                 skip_recent_hours=float(raw.get("skip_recent_hours") or 6),
                 mode=mode,
                 press_weekdays=days,
+                learn_env=sender_env if learn else "",
+                exclude_senders=all_senders if learn else (),
             )
         )
     return out
@@ -242,6 +260,113 @@ def observe_notification(
     return bool(rows), matched
 
 
+# ---------------------------------------------------------------- 送り主を覚える（観察の回だけ）
+
+# 確認コードの SMS らしい本文（言葉＋4〜8桁の数字）。本文は数えるためだけに読み、どこにも残さない
+_CODE_SMS_WORDS = re.compile(r"(確認|認証|ワンタイム|セキュリティ)(コード|番号|パスワード)|パスコード")
+_CODE_SMS_DIGITS = re.compile(r"(?<!\d)\d{4,8}(?!\d)")
+_HANDLE_OK = re.compile(r"[A-Za-z0-9+._@\-]{3,64}")
+
+
+def looks_like_code_sms(text: str) -> bool:
+    return bool(_CODE_SMS_WORDS.search(text or "") and _CODE_SMS_DIGITS.search(text or ""))
+
+
+def scan_code_sms(
+    rule: Rule, *, since_epoch: float, until_epoch: float, db: Path | None = None, exclude: Any = ()
+) -> tuple[int, str | None, bool]:
+    """(窓の中に届いた確認コードSMSの通数, ちょうど1通の時だけその送り主, その1通の本文が型に全文一致したか)。
+
+    ほかの許可口座の送り主（rule.exclude_senders）と、この実行で使った通知（exclude）は数えない。
+    chat.db は読み取り専用。時間の窓の中の受信だけを見て、本文は数えるためだけに読む。
+    """
+    path = db or login_otp.MESSAGES_DB
+    rows: list[Any] = []
+    failed = False
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try:
+            rows = con.execute(
+                """
+                SELECT m.text, m.attributedBody, m.ROWID, h.id
+                FROM message m JOIN handle h ON m.handle_id = h.ROWID
+                WHERE m.is_from_me = 0 AND m.date > ? AND m.date <= ?
+                ORDER BY m.date ASC, m.ROWID ASC LIMIT 200
+                """,
+                (_apple_ns(since_epoch), _apple_ns(until_epoch)),
+            ).fetchall()
+        finally:
+            con.close()
+    except Exception:
+        failed = True
+    if failed:
+        raise login_otp.OtpFetchError("messages_db_unreadable")
+    hits: list[tuple[str, bool]] = []
+    for text, body, rowid, handle in rows:
+        if rowid in exclude or str(handle or "") in rule.exclude_senders:
+            continue
+        t = (text or login_otp._decode_attributed_body(body)).strip()
+        if looks_like_code_sms(t):
+            hits.append((str(handle or ""), bool(rule.body_re.fullmatch(t))))
+    if len(hits) == 1:
+        return 1, hits[0][0], hits[0][1]
+    return len(hits), None, False
+
+
+def _env_file_path() -> Path:
+    raw = (os.environ.get("JARVIS_ENV_FILE") or "").strip()
+    return Path(raw).expanduser() if raw else Path.home() / "git-repos" / ".env.jarvis_private"
+
+
+def save_sender(env_name: str, handle: str, *, path: Path | None = None, now: datetime | None = None) -> str:
+    """送り主を env ファイルの 1 行だけに置く。返すのは短い語だけ（saved / already_set / bad_handle / write_failed）。
+
+    すでに値がある時は触らない。置く前にバックアップ（同じ場所の .bak-日付-sender）。ほかの行は 1 文字も変えない。
+    """
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{2,60}", env_name or "") or not _HANDLE_OK.fullmatch(handle or ""):
+        return "bad_handle"
+    p = path or _env_file_path()
+    try:
+        raw = p.read_text(encoding="utf-8")
+        lines = raw.splitlines(keepends=True)
+        idx = None
+        for i, line in enumerate(lines):
+            name, sep, val = line.strip().removeprefix("export ").partition("=")
+            if sep and name.strip() == env_name:
+                if val.strip().strip("'\"").strip():
+                    return "already_set"
+                idx = i
+        stamp = (now or datetime.now(JST)).strftime("%Y%m%d")
+        bak = p.with_name(f"{p.name}.bak-{stamp}-sender")
+        n = 2
+        while bak.exists():
+            bak = p.with_name(f"{p.name}.bak-{stamp}-sender{n}")
+            n += 1
+        shutil.copy2(p, bak)
+        os.chmod(bak, 0o600)
+        entry = f"{env_name}={handle}\n"
+        if idx is not None:
+            lines[idx] = entry
+        else:
+            if lines and not lines[-1].endswith("\n"):
+                lines[-1] += "\n"
+            lines.append(entry)
+        tmp = p.with_name(p.name + ".tmp")
+        tmp.write_text("".join(lines), encoding="utf-8")
+        os.chmod(tmp, os.stat(p).st_mode & 0o777)
+        os.replace(tmp, p)
+        # 読み戻し: 置いた行が読めて、ほかの行が変わっていないこと
+        after = p.read_text(encoding="utf-8").splitlines(keepends=True)
+        before_rest = [l for i, l in enumerate(lines) if i != (idx if idx is not None else len(lines) - 1)]
+        after_rest = [l for l in after if l != entry]
+        if entry not in after or [l for l in before_rest if l != entry] != after_rest:
+            shutil.copy2(bak, p)
+            return "write_failed"
+        return "saved"
+    except OSError:
+        return "write_failed"
+
+
 def wait_code(
     rule: Rule,
     *,
@@ -320,24 +445,48 @@ def inspect_form(page, rule: Rule) -> tuple[dict[str, bool], str]:
 
 def _observe(
     page, rule: Rule, *, since_epoch: float, budget_sec: float, db: Path | None, used: set[int]
-) -> tuple[str, dict[str, bool]]:
-    """小窓を開いて形と通知の型を確かめ、何も入れずに閉じる。(理由の語, 真偽 6 つ)。"""
+) -> tuple[str, dict[str, bool], dict[str, Any]]:
+    """小窓を開いて形と通知の型を確かめ、何も入れずに閉じる。(理由の語, 真偽 6 つ, 送り主を覚えた結果)。
+
+    送り主を覚える口座（rule.learn_env）は、窓の間に届いた確認コードSMSの通数を数え、ちょうど1通で小窓の形が全部合った時だけ置く。
+    """
     truths = {k: False for k in OBSERVE_KEYS}
+    extra: dict[str, Any] = {}
     if _pw_debug_on():
-        return "debug_logging", truths
+        return "debug_logging", truths, extra
     if not open_question(page, rule):
-        return "no_question_menu", truths
+        return "no_question_menu", truths, extra
     form, why = inspect_form(page, rule)
     truths.update(form)
     deadline = time.time() + max(0.0, min(rule.code_wait_sec, budget_sec))
     deadline = min(deadline, since_epoch + rule.window_sec)
+    if rule.learn_env and not rule.senders:
+        count, handle, matched = 0, None, False
+        while True:
+            count, handle, matched = scan_code_sms(
+                rule, since_epoch=since_epoch, until_epoch=time.time() + 1, db=db, exclude=used
+            )
+            if count >= 2 or time.time() >= deadline:
+                break
+            time.sleep(3.0)
+        truths["code_arrived"], truths["body_match"] = count >= 1, count == 1 and matched
+        extra["sms_count"] = count
+        form_ok = why == "ok" and all(form.values())
+        if count != 1:
+            extra["sender_learn"] = "count_0" if count == 0 else "count_2plus"
+        elif not form_ok:
+            extra["sender_learn"] = "form_not_ok"
+        else:
+            extra["sender_learn"] = save_sender(rule.learn_env, handle or "")
+        extra["sender_saved"] = extra["sender_learn"] == "saved"
+        return ("observed" if why == "ok" else why), truths, extra
     while True:
         arrived, matched = observe_notification(rule, since_epoch=since_epoch, db=db, exclude=used)
         truths["code_arrived"], truths["body_match"] = arrived, matched
         if (arrived and matched) or time.time() >= deadline:
             break
         time.sleep(3.0)
-    return ("observed" if why == "ok" else why), truths
+    return ("observed" if why == "ok" else why), truths, extra
 
 
 def open_question(page, rule: Rule) -> bool:
@@ -443,8 +592,9 @@ def observe_question(
 ) -> str:
     """見るだけ。何も入れずに閉じ、監査に真偽 6 つだけを残す。例外は外へ出さない。"""
     truths = {k: False for k in OBSERVE_KEYS}
+    extra: dict[str, Any] = {}
     try:
-        result, truths = _observe(
+        result, truths, extra = _observe(
             page, rule, since_epoch=since_epoch, budget_sec=budget_sec, db=db, used=used if used is not None else set()
         )
     except login_otp.OtpFetchError:
@@ -458,7 +608,7 @@ def observe_question(
     audit.record(
         "zaim_question_observe", run_id=run_id, site=rule.site, actor="program",
         result="ok" if all(truths.values()) else "partial", reason=result,
-        launchd=login_otp.launched_by_launchd(), **truths,
+        launchd=login_otp.launched_by_launchd(), **truths, **extra,
     )
     return result
 

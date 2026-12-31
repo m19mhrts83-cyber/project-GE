@@ -106,7 +106,8 @@ class RulesTest(Base):
 
     def test_no_sender_or_disabled_means_off(self) -> None:
         with redirect_stderr(io.StringIO()):
-            self.assertEqual(q.load_rules(CFG, {}), [])
+            # 入れる口座（PayPayカード）は送り主が無ければ働かない。働くのは送り主を覚える Vポイントサイトの観察だけ
+            self.assertEqual([r.site for r in q.load_rules(CFG, {})], ["v_point"])
         self.assertEqual(q.load_rules(CFG, {**ENV, "JARVIS_ZAIM_QUESTION_DISABLE": "1"}), [])
 
     def test_sender_value_is_not_in_the_repo_or_repr(self) -> None:
@@ -485,7 +486,19 @@ class ModeRulesTest(Base):
 
     def test_observe_also_needs_a_sender_and_a_valid_mode(self) -> None:
         with redirect_stderr(io.StringIO()):
-            self.assertEqual([r.site for r in q.load_rules(CFG, ENV)], ["paypay_card"])  # V の送り主が無ければ働かない
+            # V の送り主が無くても、送り主を覚える設定（learn_sender）の観察だけは働く。覚えたあとは普通の見るだけ
+            rules = {r.site: r for r in q.load_rules(CFG, ENV)}
+            self.assertEqual(list(rules), ["paypay_card", "v_point"])
+            self.assertEqual((rules["v_point"].senders, rules["v_point"].mode), ((), "observe"))
+            self.assertEqual((rules["v_point"].learn_env, rules["v_point"].exclude_senders), ("ZAIM_QUESTION_SENDERS_V_POINT", (SENDER,)))
+            self.assertEqual((rules["paypay_card"].learn_env, rules["paypay_card"].exclude_senders), ("", ()))
+            learned = {r.site: r for r in q.load_rules(CFG, ENV_V)}
+            self.assertEqual((learned["v_point"].senders, learned["v_point"].learn_env), ((SENDER,), ""))
+            # 覚えるのは「見るだけ」の口座で、YAML が learn_sender: true と言っている時だけ
+            off = {"question_auto": [{**CFG["question_auto"][1], "learn_sender": False}]}
+            self.assertEqual(q.load_rules(off, {}), [])
+            active = {"question_auto": [{**CFG["question_auto"][1], "mode": "active"}]}
+            self.assertEqual(q.load_rules(active, {}), [])
             cfg = {"question_auto": [{**CFG["question_auto"][0], "mode": "armed"}]}
             self.assertEqual(q.load_rules(cfg, ENV), [])
 
@@ -754,6 +767,172 @@ class WiringTest(unittest.TestCase):
             and p.name != "jarvis_zaim_question_otp.py"
         ]
         self.assertEqual(users, ["jarvis_zaim_bank_sync_manual.py"])
+
+
+# ---------------------------------------------------------------- 観察の回で送り主を1度だけ覚える
+
+
+V_HANDLE = "OTHERSENDER"  # このテストでは、Vポイントの送り主として覚える側（PayPayカードの送り主は SENDER）
+
+
+class LearnSenderUnitTest(Base):
+    def setUp(self) -> None:
+        super().setUp()
+        os.environ.pop("ZAIM_QUESTION_SENDERS_V_POINT", None)
+        self.v = next(r for r in q.load_rules(CFG) if r.site == "v_point")
+        self.env = self.dir / "env_dir" / ".env.jarvis_private"
+        self.env.parent.mkdir()
+        self.env.write_text(f"A=1\nZAIM_QUESTION_SENDERS_PAYPAY_CARD={SENDER}\nZ='x y'", encoding="utf-8")
+        os.chmod(self.env, 0o600)
+
+    def scan(self, *, until: float | None = None, exclude=()):
+        return q.scan_code_sms(self.v, since_epoch=self.t0, until_epoch=until or self.t0 + 100, db=self.db, exclude=exclude)
+
+    def test_no_sms_and_two_sms_are_not_a_single_sender(self) -> None:
+        self.assertEqual(self.scan(), (0, None, False))
+        add(self.db, body(CODE), self.t0 + 5, sender=OTHER)
+        add(self.db, body(CODE2), self.t0 + 6, sender=OTHER)
+        self.assertEqual(self.scan(), (2, None, False))  # 2通なら送り主は決めない（同じ送り主からでも）
+
+    def test_exactly_one_gives_its_sender_and_whether_the_body_matches(self) -> None:
+        add(self.db, f"認証コード {CODE}", self.t0 + 5, sender=OTHER)
+        self.assertEqual(self.scan(), (1, OTHER, False))
+        self.db.unlink()
+        make_db(self.db)
+        add(self.db, attributed(body(CODE)), self.t0 + 5, sender=OTHER)
+        self.assertEqual(self.scan(), (1, OTHER, True))
+
+    def test_other_sms_do_not_count(self) -> None:
+        add(self.db, body(CODE), self.t0 + 5, sender=SENDER)  # PayPayカードの送り主は数えない
+        add(self.db, "荷物をお届けします 123456", self.t0 + 6, sender=OTHER)  # 確認コードではない
+        add(self.db, body(CODE), self.t0 + 7, sender=OTHER, from_me=1)  # 自分が送った物
+        add(self.db, body(CODE), self.t0 - 5, sender=OTHER)  # 押す前
+        add(self.db, body(CODE), self.t0 + 500, sender=OTHER)  # 窓の外
+        self.assertEqual(self.scan(), (0, None, False))
+        add(self.db, body(CODE2), self.t0 + 9, sender=OTHER)
+        self.assertEqual(self.scan(), (1, OTHER, True))
+        rowid = sqlite3.connect(self.db).execute("SELECT MAX(ROWID) FROM message").fetchone()[0]
+        self.assertEqual(self.scan(exclude={rowid}), (0, None, False))  # この実行で使った通知は数えない
+
+    def test_unreadable_db_raises_without_a_value(self) -> None:
+        with self.assertRaises(OtpFetchError):
+            q.scan_code_sms(self.v, since_epoch=self.t0, until_epoch=self.t0 + 9, db=self.dir / "none.db")
+
+    def test_save_sender_adds_one_line_after_a_backup(self) -> None:
+        before = self.env.read_text(encoding="utf-8")
+        self.assertEqual(q.save_sender("ZAIM_QUESTION_SENDERS_V_POINT", V_HANDLE, path=self.env, now=datetime(2026, 12, 31, tzinfo=q.JST)), "saved")
+        after = self.env.read_text(encoding="utf-8")
+        self.assertEqual(after, before + f"\nZAIM_QUESTION_SENDERS_V_POINT={V_HANDLE}\n")  # 元の最後に改行が無くても、ほかの行は変えない
+        bak = self.env.with_name(".env.jarvis_private.bak-20261231-sender")
+        self.assertEqual(bak.read_text(encoding="utf-8"), before)
+        self.assertEqual(oct(os.stat(bak).st_mode & 0o777), "0o600")
+        self.assertEqual(oct(os.stat(self.env).st_mode & 0o777), "0o600")
+        with mock.patch.dict(os.environ, {"JARVIS_ENV_FILE": str(self.env)}):
+            os.environ.pop("ZAIM_QUESTION_SENDERS_V_POINT", None)
+            from jarvis_personal_config import personal_value
+
+            self.assertEqual(personal_value("ZAIM_QUESTION_SENDERS_V_POINT"), V_HANDLE)  # 本番の読み方で読める
+
+    def test_save_sender_never_overwrites_and_rejects_odd_values(self) -> None:
+        self.env.write_text(f"ZAIM_QUESTION_SENDERS_V_POINT=EXISTING\n", encoding="utf-8")
+        self.assertEqual(q.save_sender("ZAIM_QUESTION_SENDERS_V_POINT", V_HANDLE, path=self.env), "already_set")
+        self.assertEqual(self.env.read_text(encoding="utf-8"), "ZAIM_QUESTION_SENDERS_V_POINT=EXISTING\n")
+        self.assertEqual(list(self.env.parent.glob("*.bak*")), [])  # 触らない時はバックアップも作らない
+        for bad in ("", "a b", "x|y", "a;rm", "a'b", "ab", "\n"):
+            self.assertEqual(q.save_sender("ZAIM_QUESTION_SENDERS_V_POINT", bad, path=self.env), "bad_handle")
+        self.assertEqual(q.save_sender("bad name", V_HANDLE, path=self.env), "bad_handle")
+
+    def test_save_sender_fills_an_empty_line_and_keeps_two_backups(self) -> None:
+        self.env.write_text("A=1\nZAIM_QUESTION_SENDERS_V_POINT=\nB=2\n", encoding="utf-8")
+        day = datetime(2026, 12, 31, tzinfo=q.JST)
+        self.assertEqual(q.save_sender("ZAIM_QUESTION_SENDERS_V_POINT", V_HANDLE, path=self.env, now=day), "saved")
+        self.assertEqual(self.env.read_text(encoding="utf-8"), f"A=1\nZAIM_QUESTION_SENDERS_V_POINT={V_HANDLE}\nB=2\n")
+        self.assertEqual(q.save_sender("ZAIM_QUESTION_SENDERS_V_POINT", "OTHER2", path=self.env, now=day), "already_set")
+
+    def test_unwritable_file_is_reported_not_raised(self) -> None:
+        self.assertEqual(q.save_sender("ZAIM_QUESTION_SENDERS_V_POINT", V_HANDLE, path=self.dir / "none" / ".env"), "write_failed")
+
+
+@unittest.skipUnless(HAS_BROWSER, "Playwright の Chromium が無い")
+class LearnSenderFlowTest(ScreenBase):
+    """観察の回: 送り主がまだ無い Vポイントサイトで、ちょうど1通の時だけ送り主を置く。何も入れずに閉じる。"""
+
+    ONLY = ("v_point",)
+
+    def setUp(self) -> None:
+        super().setUp()
+        os.environ.pop("ZAIM_QUESTION_SENDERS_V_POINT", None)
+        orig = q.load_rules
+
+        def rules(cfg, environ=None):
+            return [q.Rule(**{**r.__dict__, "press_weekdays": (), "code_wait_sec": 1}) for r in orig(cfg, environ)]
+
+        p = mock.patch.object(q, "load_rules", rules)
+        p.start()
+        self.addCleanup(p.stop)
+        envdir = tempfile.TemporaryDirectory()  # 送り主を含むファイルは、出力の検査の対象（self.dir）の外に置く
+        self.addCleanup(envdir.cleanup)
+        self.env = Path(envdir.name) / ".env.jarvis_private"
+        self.env.write_text(f"A=1\nZAIM_QUESTION_SENDERS_PAYPAY_CARD={SENDER}\n", encoding="utf-8")
+        os.chmod(self.env, 0o600)
+        e = mock.patch.dict(os.environ, {"JARVIS_ENV_FILE": str(self.env)})
+        e.start()
+        self.addCleanup(e.stop)
+
+    def rows(self) -> list[dict]:
+        import json
+
+        path = audit.audit_path()
+        return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if '"zaim_question_observe"' in l]
+
+    def run_with(self, arrive, **kw):
+        fake = FakeZaim(arrive, site="Vポイントサイト", **kw)
+        rc, text = self.run_flow(fake)
+        self.assertEqual((rc, fake.presses, fake.answers), (3, 1, []), text)  # 押す・何も入れない・人へ回る
+        (row,) = self.rows()
+        audit_text = audit.audit_path().read_text(encoding="utf-8")
+        for secret in (V_HANDLE, CODE, CODE2):
+            self.assertNotIn(secret, text + audit_text)  # 送り主・コードは出力にも監査にも残さない
+        return row
+
+    def v_lines(self) -> list[str]:
+        return [l for l in self.env.read_text(encoding="utf-8").splitlines() if l.startswith("ZAIM_QUESTION_SENDERS_V_POINT")]
+
+    def test_exactly_one_sms_puts_the_sender_once(self) -> None:
+        row = self.run_with(lambda: (add(self.db, body(CODE), time.time() + 0.1, sender=OTHER), add(self.db, body(CODE2), time.time() + 0.2, sender=SENDER)))
+        self.assertEqual((row["sms_count"], row["sender_learn"], row["sender_saved"]), (1, "saved", True))
+        self.assertEqual(self.v_lines(), [f"ZAIM_QUESTION_SENDERS_V_POINT={V_HANDLE}"])
+        self.assertEqual(len(list(self.env.parent.glob(".env.jarvis_private.bak-*-sender"))), 1)  # 置く前のバックアップ
+        self.assertTrue(all(row[k] for k in OBSERVE_KEYS), row)  # 形も全部合い、型にも一致
+        self.assertEqual(self.audit_text_has_no_value(), True)
+
+    def audit_text_has_no_value(self) -> bool:
+        return V_HANDLE not in audit.audit_path().read_text(encoding="utf-8")
+
+    def test_zero_sms_puts_nothing(self) -> None:
+        row = self.run_with(lambda: None)
+        self.assertEqual((row["sms_count"], row["sender_learn"], row["sender_saved"]), (0, "count_0", False))
+        self.assertEqual((self.v_lines(), list(self.env.parent.glob("*.bak*"))), ([], []))
+
+    def test_two_sms_put_nothing(self) -> None:
+        row = self.run_with(lambda: (add(self.db, body(CODE), time.time() + 0.1, sender=OTHER), add(self.db, body(CODE2), time.time() + 0.2, sender=OTHER)))
+        self.assertEqual((row["sms_count"], row["sender_learn"], row["sender_saved"]), (2, "count_2plus", False))
+        self.assertEqual((self.v_lines(), list(self.env.parent.glob("*.bak*"))), ([], []))
+
+    def test_a_form_that_does_not_match_puts_nothing(self) -> None:
+        row = self.run_with(lambda: add(self.db, body(CODE), time.time() + 0.1, sender=OTHER), modal="other")
+        self.assertEqual((row["sms_count"], row["sender_learn"], row["sender_saved"]), (1, "form_not_ok", False))
+        self.assertEqual(self.v_lines(), [])
+
+    def test_a_value_already_there_is_not_touched_and_the_rule_is_normal(self) -> None:
+        self.env.write_text(self.env.read_text(encoding="utf-8") + "ZAIM_QUESTION_SENDERS_V_POINT=EXISTING\n", encoding="utf-8")
+        os.environ["ZAIM_QUESTION_SENDERS_V_POINT"] = "EXISTING"  # 起動時に読まれた値（普通の見るだけになる）
+        self.addCleanup(os.environ.pop, "ZAIM_QUESTION_SENDERS_V_POINT", None)
+        fake = FakeZaim(lambda: add(self.db, body(CODE), time.time() + 0.1, sender=OTHER), site="Vポイントサイト")
+        rc, _ = self.run_flow(fake)
+        (row,) = self.rows()
+        self.assertNotIn("sms_count", row)  # 覚える道は通らない
+        self.assertEqual(self.v_lines(), ["ZAIM_QUESTION_SENDERS_V_POINT=EXISTING"])
 
 
 if __name__ == "__main__":

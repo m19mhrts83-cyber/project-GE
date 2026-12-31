@@ -83,6 +83,11 @@ question_auto:
     mode: observe
     press_weekdays: [1, 4]
     sender_env: ZAIM_QUESTION_SENDERS_V_POINT
+    # 送り主がまだ置かれていない間だけ、観察の回で1度だけ覚える（2026-12-31 大佐了承）。
+    # 小窓の形が全部合い、決めた時間内に届いた確認コードSMS（PayPayカードの送り主は除く）がちょうど1通の時だけ、
+    # その送り主を上の変数に置く（置く前にバックアップ・すでに値があれば触らない）。0通・2通以上なら置かず、通数だけ監査に残す。
+    # 置いたあとも mode: observe のまま（何も入れずに閉じる）。
+    learn_sender: true
     question_text: "送信された確認コードを入力してください"
     body_pattern: 'ヤフー\s*確認コード[:：]\s*(?P<code>\d{4,8})\s[^@]*@login\.yahoo\.co\.jp #(?P=code)'
     window_sec: 300
