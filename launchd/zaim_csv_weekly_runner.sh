@@ -28,6 +28,9 @@ trap '[[ "$PW_HELD" -eq 1 ]] && rm -rf "$PW_LOCK" 2>/dev/null; rmdir "$LOCK_DIR"
 
 # CSV を取る前に、許可リスト（config の question_auto。今は PayPayカードだけ）の連携更新を 1 日 1 回だけ押す。
 # 「追加の質問」が出た時だけ iMessage の確認コードを入れる（値はログに出ない）。その日に押し済みなら画面も開かない。
+# 同じ回に、先回りの更新（--keepalive・アイテム822 段2）も動く: 名簿の keepalive_days がある API 銀行のうち、最終更新が
+# 3日以上前の口座だけを、1口座1日1回・22〜7時なし・1回6件までで押す。**YAML の keepalive.enabled が true の時だけ**
+# 押す（既定は false。大佐の了承まで有効にしない）。止める: JARVIS_ZAIM_KEEPALIVE_DISABLE=1／keepalive.enabled: false
 # 失敗しても CSV 取込みは続ける。止める: JARVIS_ZAIM_QUESTION_DISABLE=1
 (
   set +eu
@@ -36,7 +39,7 @@ trap '[[ "$PW_HELD" -eq 1 ]] && rm -rf "$PW_LOCK" 2>/dev/null; rmdir "$LOCK_DIR"
   set +a
   cd "$REPO_DIR" || exit 0
   echo "# start $(date +%Y-%m-%dT%H:%M:%S%z)"
-  "$PY" scripts/jarvis_zaim_bank_sync_manual.py --question-only --headless --lock-wait 120
+  "$PY" scripts/jarvis_zaim_bank_sync_manual.py --question-only --keepalive --headless --lock-wait 120 --wait-sec 420
   echo "# question_update rc=$?"
 ) >>"${LOG_DIR}/question_update.log" 2>&1 || true
 

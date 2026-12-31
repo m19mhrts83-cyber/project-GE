@@ -31,6 +31,20 @@ prompt_interval_days: 6
 # 自動「連携データを更新」のクールダウン（同一 match への連続押し防止）
 auto_update_cooldown_hours: 20
 
+# 先回りの更新（アイテム822 段2・2026-12-31 松野さん D4）。同意の期限が切れる前に、API 銀行の「連携データを更新」を押す。
+# 押す口座: 下の accounts の keepalive_days がある12口座のうち、画面の最終更新がその日数以上前で、更新ボタンがあり、
+#   注意文・連携不可の表示が無く、冷却と再ログイン台帳（1日1回・22〜7時なし・停止中でない）が可の時だけ。
+# 実装: scripts/jarvis_zaim_online_accounts.py select_keepalive ／ scripts/jarvis_zaim_bank_sync_manual.py --keepalive。
+# 規約の確認結果は 613 の CLAUDE.md。**enabled は大佐の了承までは false のまま**（--keepalive --list は enabled に関わらず対象を出すだけ）。
+# 有効にする順: --keepalive --list（押さない）→ only_ids で1口座 → only_ids を空にして全部。
+# 非公開の上書き（.jarvis_state/zaim_bank_sync_watch.private.json の "keepalive"）でも enabled・only_ids を重ねられる（外す時もここ）。
+# 止める: JARVIS_ZAIM_KEEPALIVE_DISABLE=1（環境変数）／enabled: false／再ログイン台帳の stop（人が解くまで）
+keepalive:
+  enabled: false
+  max_press_per_run: 6        # 1回の実行で押す上限（古い順）
+  stop_after_no_progress: 3   # 続けて進まなければ、その口座の先回りを止める（再ログイン台帳の stop＋依頼の行）
+  only_ids: []                # 空でなければ、この id の口座だけ（1口座の確かめ用）
+
 # stale / OTP / session 失敗時の Todoist 通知（レーン ai_raimo・ラベル 要Jarvis連携）
 todoist_notify:
   enabled: true
@@ -79,10 +93,18 @@ zaim_home_url: "https://zaim.net/"
 # otp_submit_selector / otp_submit_text: 送信ボタン（CSS か、ボタン／リンクの文字の完全一致）。
 #   どちらも無ければ押さない＝コードを取らずに人へ回す。実際の画面を見て 1 サイトずつ設定する
 #   （2026-12-06 アイテム321 P0。以前は「最初の text 欄」「確認・OK を含むボタン」を推測で押していた）
+# link_method: api（銀行の API 連携）| idpw（ID・パスワード連携）| apikey | none（自動取得なし）。KPI の「方式」と同意の台帳の対象決めに使う
+# keepalive_days: 最終更新がこの日数以上前なら、先回りで更新を押す（無い口座は押さない）
+# consent_days / consent_rolling: 同意の期限（日）と、使うたびに延びる型か。分かっている物だけ書く（不明は書かない）
+# private_only: true → 名前の結び付けを非公開の上書き（online_match・match・label）にだけ置く口座。
+#   人名の入る口座名は YAML に書かない。上書きが読めない環境（GHA）では判定から外す（未検出を出さない）
 # ※ 銀行「連携データを更新」ボタン押しは Mac 専有（zaim_playwright.lock）。GHA は check のみ。
 accounts:
   - id: paypay_corp
     label: "PayPay銀行（法人）"
+    link_method: api
+    keepalive_days: 3
+    consent_days: 90   # 同意画面の表示（2026-12-31）
     match: "★PayPay銀行"
     stale_days: 10
     env_hint: ["PAYPAY_STORE_NO", "PAYPAY_ACCOUNT_NO", "PAYPAY_PASSWORD"]
@@ -90,6 +112,8 @@ accounts:
     otp_channel: none
   - id: mufg_ap
     label: "MUFG アパート経営"
+    link_method: api
+    keepalive_days: 3
     match: "★MUFG(アパート経営)"
     stale_days: 14
     env_hint: []
@@ -98,28 +122,37 @@ accounts:
     otp_sender_hint: "三菱UFJ|ＭＵＦＧ"
   - id: shiga
     label: "滋賀銀行"
+    link_method: api
+    keepalive_days: 3
     match: "★滋賀銀行"
     stale_days: 10
     note: "2026-11-09 から取込が止まった実績あり（閾値 14→10 日）"
     env_hint: []
   - id: nagoya
     label: "名古屋銀行（生活）"
+    link_method: api
+    keepalive_days: 3
     match: "★名古屋銀行"
     stale_days: 10
     env_hint: ["COMPANY_BANK_NAME", "COMPANY_BANK_BRANCH"]
     note: "個人生活。法人口座1とは別名義の可能性あり"
   - id: ogaki
     label: "大垣共立銀行"
+    link_method: api
+    keepalive_days: 3
     match: "★大垣共立銀行"
     stale_days: 12
     env_hint: []
   - id: tokai_rokin
     label: "東海労金"
+    link_method: api
+    keepalive_days: 3
     match: "★東海労金"
     stale_days: 12
     env_hint: []
   - id: sbi
     label: "住信SBI（その他出費）"
+    link_method: api   # 銀行側の API 停止中（〜2027/1/31）。再開後に keepalive_days を付ける
     match: "★住信SBIネット銀行"
     stale_days: 10
     env_hint: []
@@ -127,27 +160,80 @@ accounts:
     otp_sender_hint: "住信|SBI"
   - id: sbi_hybrid
     label: "住信SBI ハイブリッド"
+    link_method: api   # 同上
     match: "★住信 SBI ネット銀行 SBIハイブリッド"
     stale_days: 21
     env_hint: []
     note: "低頻度でも可。長期停止だけ見る"
   - id: smbc_kariya
     label: "三井住友銀行 刈谷"
+    link_method: api
+    keepalive_days: 3
     match: "★三井住友銀行"
     stale_days: 21
     env_hint: []
   - id: kyoto
     label: "京都銀行"
+    link_method: api   # 定期更新のみ（更新ボタンが無い）。keepalive の対象にしない
     match: "★京都銀行"
     stale_days: 21
     env_hint: []
+  # ---- 2026-12-31 追加（アイテム822 段2）。名前の結び付けは非公開の上書きだけに置く ----
+  - id: bank_r1
+    label: "API銀行（口座R1）"
+    private_only: true
+    link_method: api
+    keepalive_days: 3
+    consent_days: 7          # API 規定の許可は7日
+    consent_rolling: true    # 使うたびに延びる型（Zaim の更新で延びるかは14日の観測で確かめる）
+    stale_days: 10
+    env_hint: []
+    note: "名前は非公開の上書きで結び付ける"
+  - id: bank_r2
+    label: "API銀行（口座R2）"
+    private_only: true
+    link_method: api
+    keepalive_days: 3
+    consent_days: 7
+    consent_rolling: true
+    stale_days: 10
+    env_hint: []
+    note: "名前は非公開の上書きで結び付ける"
+  - id: bank_r3
+    label: "API銀行（口座R3）"
+    private_only: true
+    link_method: api
+    keepalive_days: 3
+    consent_days: 7
+    consent_rolling: true
+    stale_days: 10
+    env_hint: []
+    note: "名前は非公開の上書きで結び付ける"
+  - id: bank_j
+    label: "API銀行（口座J）"
+    private_only: true
+    link_method: api
+    keepalive_days: 3
+    stale_days: 10
+    env_hint: []
+    note: "名前は非公開の上書きで結び付ける"
+  - id: bank_m2
+    label: "API銀行（口座M2）"
+    private_only: true
+    link_method: api
+    keepalive_days: 3
+    stale_days: 14
+    env_hint: []
+    note: "名前は非公開の上書きで結び付ける。名簿の MUFG アパート経営とは別の口座"
   - id: olive
     label: "三井住友 Olive"
+    link_method: idpw
     match: "Olive INF"
     stale_days: 10
     env_hint: []
   - id: amex_marriott
     label: "AMEX Marriott"
+    link_method: idpw
     match: "MARRIOTT BONVOY"
     online_match: ["アメリカン・エキスプレス"]
     stale_days: 10
@@ -156,11 +242,13 @@ accounts:
     note: "カード系。自動更新は慎重に手動優先"
   - id: paypay_card
     label: "PayPayカード"
+    link_method: idpw
     match: "PayPayカード"
     stale_days: 14
     env_hint: []
   - id: orix
     label: "オリックス銀行（ローン）"
+    link_method: none
     match: "オリックス"
     stale_days: 45
     env_hint: ["ORIX_LOGIN_ID", "ORIX_PASSWORD"]
@@ -170,6 +258,7 @@ accounts:
 
   - id: mhi_espp
     label: "三菱重工 持株会（野村マイ・ターゲット）"
+    link_method: idpw
     match: "野村持株WEBサービス"
     stale_days: 40
     env_hint: ["ZAIM_MHI_ACCOUNT_MATCH"]
