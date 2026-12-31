@@ -177,6 +177,9 @@ SYNC_NEEDS_REAUTH = "needs_reauth"  # Zaim が再ログイン要・連携でき�
 SYNC_ERROR = "sync_error"  # Zaim がエラー表示（再ログイン以外）
 SYNC_STOPPED = "sync_stopped"  # 更新日時が閾値より古い
 SYNC_UNVERIFIED = "unverified"  # 更新日時を確かめられなかった（従来の CSV 判定のまま）
+# 同意し直しの記録（台帳の同意日・owner か bot）が、画面の写しの取得日と同じ日かそれより後。写しが同意の前に取られた
+# 可能性があるので、その写しの「古い最終更新」では止まり扱いにしない（次の写しで判定する。needs_reauth・エラー表示は従来どおり）
+SYNC_AFTER_CONSENT = "after_consent"
 
 OnlineInfo = tuple[list[dict[str, Any]], "datetime | None", dict[str, Any]]
 
@@ -235,8 +238,28 @@ def load_online(cfg: dict[str, Any]) -> OnlineInfo:
     )
 
 
+def load_consent_days() -> dict[str, date]:
+    """同意の台帳から「口座 id → 同意日」（本人 owner か bot が記録した物だけ）。読めなければ空（従来の判定）。"""
+    try:
+        import jarvis_zaim_consent_ledger as ledger
+
+        data = ledger.load_ledger()
+        out: dict[str, date] = {}
+        for aid, e in (data.get("accounts") or {}).items():
+            if isinstance(e, dict) and e.get("granted_by") in ("owner", "bot"):
+                d = ledger._day(e.get("granted_at"))
+                if d:
+                    out[str(aid)] = d
+        return out
+    except Exception:
+        return {}
+
+
 def evaluate(
-    cfg: dict[str, Any], year: int, online: OnlineInfo | None = None
+    cfg: dict[str, Any],
+    year: int,
+    online: OnlineInfo | None = None,
+    consent: dict[str, date] | None = None,
 ) -> dict[str, Any]:
     path = resolve_csv(cfg, year)
     if not path.is_file():
@@ -259,6 +282,7 @@ def evaluate(
     online_accounts, online_fetched, online_info = (
         online if online is not None else load_online(cfg)
     )
+    consent_days = consent if consent is not None else load_consent_days()
     alive_no_txn: list[dict[str, Any]] = []
     online_only: list[dict[str, Any]] = []  # CSV に取引行が無く、更新日時で遅れなしと判定
     stale: list[dict[str, Any]] = []
@@ -267,6 +291,7 @@ def evaluate(
     unlinkable: list[dict[str, Any]] = []
     private_skipped: list[str] = []
     reconsent_wait: list[str] = []
+    after_consent: list[dict[str, Any]] = []
 
     for acc in cfg.get("accounts") or []:
         aid = str(acc.get("id") or "")
@@ -303,6 +328,17 @@ def evaluate(
         needles = acc.get("online_match") or acc.get("match")
         online_row = zonline.match_online_account(needles, online_accounts)
         is_stale, sync_state, extra = judge_sync(csv_stale, online_row, thresh, online_fetched)
+        # 同意し直しの日が写しの取得日と同じ日かそれより後なら、その写しの古い最終更新では止まり扱いにしない
+        consent_day = consent_days.get(aid)
+        if (
+            is_stale
+            and sync_state == SYNC_STOPPED
+            and consent_day is not None
+            and online_fetched is not None
+            and online_fetched.astimezone(JST).date() <= consent_day
+        ):
+            is_stale, sync_state = False, SYNC_AFTER_CONSENT
+            extra["consent_day"] = consent_day.isoformat()
         # CSV に無く、更新日時も確かめられない → 従来どおり「未検出」
         if not in_csv and sync_state == SYNC_UNVERIFIED:
             row["status"] = "missing"
@@ -332,7 +368,9 @@ def evaluate(
             ok_list.append(row)
             if sync_state == SYNC_ALIVE_NO_TXN:
                 alive_no_txn.append(row)
-            if not in_csv:
+            if sync_state == SYNC_AFTER_CONSENT:
+                after_consent.append(row)
+            elif not in_csv:
                 online_only.append(row)
 
     for note in cfg.get("unlinkable_notes") or []:
@@ -383,6 +421,10 @@ def evaluate(
             lines.append(
                 f"- {s['label']}: 最終取引 {s.get('last') or '—'}／Zaim 最終更新 {s.get('zaim_update_age_days')}日前"
             )
+    if after_consent:
+        lines.append("■ 同意し直しの後で、画面の写しがまだ新しくない（次の写しで判定する・止まり扱いにしない）")
+        for s in after_consent:
+            lines.append(f"- {s['label']}: 同意 {s.get('consent_day')}・写しの最終更新は {s.get('zaim_update_age_days')}日前")
     if online_only:
         lines.append("■ CSV に取引行はないが、Zaim の更新日時は閾値内（残高だけの口座など）")
         for s in online_only:
@@ -427,6 +469,8 @@ def evaluate(
         summary_parts.append(f"連携遅れ {len(stale)}件")
     if alive_no_txn:
         summary_parts.append(f"取引なし・連携OK {len(alive_no_txn)}件")
+    if after_consent:
+        summary_parts.append(f"同意し直し後の写し待ち {len(after_consent)}件")
     if online_info.get("status") != "ok":
         summary_parts.append("更新日時は確認できず（CSVのみで判定）")
     elif unverified:
@@ -451,6 +495,7 @@ def evaluate(
         "missing": missing,
         "ok": ok_list,
         "alive_no_txn": alive_no_txn,
+        "after_consent": [r["id"] for r in after_consent],
         "unlinkable": unlinkable,
         "private_skipped": private_skipped,
         "reconsent_wait": reconsent_wait,
