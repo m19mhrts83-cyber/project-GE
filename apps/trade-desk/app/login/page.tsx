@@ -23,7 +23,7 @@ export default function LoginPage() {
       const raw = error.message || "";
       if (/invalid login credentials/i.test(raw)) {
         setMsg(
-          "メールまたはパスワードが違います。新しいサイトなので自動入力が Gmail 用になっていることがあります。正本は .env.jarvis_private の JARVIS_DASHBOARD_PASSWORD です。"
+          "メールまたはパスワードが違います。新しいサイトなので自動入力が Gmail 用になっていることがあります。Jarvis ダッシュボードと同じ、本人のログインを入れてください。"
         );
         return;
       }
@@ -78,8 +78,7 @@ export default function LoginPage() {
             </button>
           </form>
           <p className="meta" style={{ marginTop: 14 }}>
-            正本: <code>JARVIS_DASHBOARD_LOGIN_EMAIL</code> ＋{" "}
-            <code>JARVIS_DASHBOARD_PASSWORD</code>
+            Jarvis ダッシュボードと同じログインで入れます。ボットはボット用のログインを使います。
           </p>
           {msg ? <p className="bad">{msg}</p> : null}
         </div>

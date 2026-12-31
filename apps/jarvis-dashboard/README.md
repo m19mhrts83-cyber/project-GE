@@ -10,7 +10,7 @@ cd ~/git-repos/apps/jarvis-dashboard
 npm run dev   # http://localhost:3001
 ```
 
-ログイン: `.env.jarvis_private` の `PERSONAL_EMAIL` / `JARVIS_DASHBOARD_PASSWORD`
+ログイン: 松野さんは本人のログイン。ボットは `.env.jarvis_private` の `JARVIS_DASHBOARD_LOGIN_EMAIL` / `JARVIS_DASHBOARD_PASSWORD`（ボット用。承認は押せない）
 
 ## 左ナビの見出し開閉（C案）
 
