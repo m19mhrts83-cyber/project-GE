@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  HTML_HEADERS, findMaterial, isInlineHtml, isYear, materialHref, needsSaveLink, saveName,
+  HTML_HEADERS, findMaterial, isInlineHtml, isYear, materialHref, needsSaveLink, saveName, withSaveName,
 } from "../lib/privateMaterials.ts";
 
 const files = {
@@ -36,6 +36,19 @@ test("保存の名前: zip はいつも、PDF・画像は頼まれた時だけ�
   assert.equal(saveName(["v3", "a.pdf"], false), false);
   assert.equal(saveName(["v3", encodeURIComponent("まとめ.pdf")], true), "まとめ.pdf");
   assert.ok(needsSaveLink("v3/a.pdf") && needsSaveLink("v3/a.png") && !needsSaveLink("v3/a.html"));
+});
+
+test("保存の名前は1回だけ変換して URL に付ける（日本語・記号も元に戻る）", () => {
+  const base = "https://x.example/object/sign/b/k.pdf?token=t";
+  for (const n of ["まとめ_v3.pdf", "a.pdf", "一式 & 100%.zip"]) {
+    const u = withSaveName(base, n);
+    assert.equal(new URL(u).searchParams.get("download"), n);
+    assert.equal(new URL(u).searchParams.get("token"), "t");
+  }
+  assert.equal(withSaveName(base, false), base);
+  // 部品の download に渡すと二重に変換される
+  const route = readFileSync(new URL("../app/materials/year/[year]/[...path]/route.ts", import.meta.url), "utf8");
+  assert.match(route, /createSignedUrl\(file\.key, SIGNED_URL_SECONDS\)/);
 });
 
 test("名簿を確かめてから資料に触れる。middleware の素通しにも入れない", () => {
